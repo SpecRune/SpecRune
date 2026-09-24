@@ -1,0 +1,18 @@
+{
+  "name": "specrune-pi-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SpecRune 的 Pi Agent 扩展薄壳：连接守护进程做会话握手、规范注入与工具调用只读审计。由 Pi 经 jiti 加载，无编译步骤。",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "smoke": "node --experimental-strip-types scripts/smoke.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "^5.5.4"
+  }
+}
