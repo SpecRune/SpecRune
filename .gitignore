@@ -37,3 +37,13 @@ reference/
 Thumbs.db
 *.swp
 *.swo
+
+# ---- Node / 前端依赖与构建中间产物 ----------------------------------------
+# console-web 与 pi-extension 的 node_modules 可随时 npm install 重建。
+# package-lock.json 必须保留：它锁定依赖版本，是 reproducible 构建的前提。
+node_modules/
+.srtmp/
+*.local
+
+# Vite 在加载 TS 配置时生成的临时文件（每次构建都会变，纯中间产物）
+*.timestamp-*.mjs

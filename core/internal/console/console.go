@@ -7,9 +7,11 @@
 package console
 
 import (
+	"embed"
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -24,6 +26,16 @@ import (
 	"specrune/internal/platform"
 	"specrune/internal/trellis"
 )
+
+// webroot 是 console-web 项目的构建产物（经 `npm run build` 落盘）。
+//
+// 看板前端由 TS + Vite 维护，构建后内嵌进二进制，因此 `go build ./...`
+// 不需要本机装 npm 也能编译——前提是 webroot 目录已存在（提交进仓库）。
+// 构建产物缺失时 handleIndex 回退到 pageHTML 内联常量，保证二进制永远
+// 不会吐出一个坏页面。
+//
+//go:embed all:webroot
+var webrootFS embed.FS
 
 // DefaultAddr 是控制台默认监听地址。
 //
@@ -76,6 +88,14 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("/api/sessions", s.handleSessions)
 	mux.HandleFunc("/api/subagents", s.handleSubagents)
 	mux.HandleFunc("/api/events", s.handleEvents)
+
+	// 内嵌前端构建产物的静态资源（console-web 构建后落盘于 webroot/assets/）。
+	// index.html 由 handleIndex 直接读取；其引用的 ./assets/* 走这里。
+	// 注意：目录层级是 webroot/assets，因此子文件系统要切成 webroot/assets，
+	// 再 StripPrefix("/assets/")，否则路径会多一层 /assets 导致 404。
+	if assetsSub, err := fs.Sub(webrootFS, "webroot/assets"); err == nil {
+		mux.Handle("/assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(assetsSub))))
+	}
 
 	// 只读：任何写方法直接 405。落在 handler 层而不是仅靠文档约定，
 	// 因为「文档说不写」拦不住一个手滑的 curl。
@@ -154,9 +174,14 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	// 用占位符替换而不是 printf 模板：CSS 里到处都是 `%`，
-	// 走 printf 就得把它们全部写成 `%%`，而漏掉一个就是一个
-	// 「页面能打开但样式莫名其妙坏掉」的 bug。
+	// 优先服务内嵌的构建产物（console-web 产出的 index.html）。
+	if data, err := webrootFS.ReadFile("webroot/index.html"); err == nil && len(data) > 0 {
+		_, _ = w.Write(data)
+		return
+	}
+	// 兜底：构建产物缺失时仍提供一个可用的页面（极少见，保证二进制不坏）。
+	// 用占位符替换而不是 printf 模板：CSS 里到处都是 `%`，走 printf 就得
+	// 把它们全部写成 `%%`，而漏掉一个就是一个「页面能打开但样式坏掉」的 bug。
 	_, _ = io.WriteString(w, strings.ReplaceAll(pageHTML, "{{VERSION}}", s.opts.Version))
 }
 
