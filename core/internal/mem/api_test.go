@@ -193,9 +193,11 @@ func seedZcodeCorrupt(t *testing.T) {
 	}
 }
 
-// seedOpencodeParentChild 建一个 OpenCode 库：一个父会话 + 一个子智能体会话，
-// 各含一条用户发言。OpenCode 是唯一有原生 parent_id 的平台，所以
+// seedOpencodeParentChild 建一个 OpenCode v2 库：一个父会话 + 一个子智能体
+// 会话，各含一条用户发言。OpenCode 是唯一有原生 parent_id 的平台，所以
 // `--include-children` 的合并只能在这里端到端验证。
+//
+// 表形状对准 OpenCode 2.0.x 的真实 schema（只建本适配器读的列）。
 func seedOpencodeParentChild(t *testing.T) {
 	t.Helper()
 	path := filepath.Join(opencodeDataDir(), "opencode.db")
@@ -209,15 +211,14 @@ func seedOpencodeParentChild(t *testing.T) {
 	defer db.Close()
 
 	stmts := []string{
-		`CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT, title TEXT, directory TEXT, time_created INTEGER, time_updated INTEGER)`,
-		`CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT)`,
-		`CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT)`,
-		`INSERT INTO session VALUES ('ses_parent', NULL, 'parent', '` + projectCwd + `', 1000, 2000)`,
-		`INSERT INTO session VALUES ('ses_child', 'ses_parent', 'sub-agent', '` + projectCwd + `', 1100, 1900)`,
-		`INSERT INTO message VALUES ('m_parent', 'ses_parent', 1000, '{"role":"user"}')`,
-		`INSERT INTO message VALUES ('m_child', 'ses_child', 1100, '{"role":"user"}')`,
-		`INSERT INTO part VALUES ('p1', 'm_parent', 'ses_parent', 1000, '{"type":"text","text":"parent mentions orchards"}')`,
-		`INSERT INTO part VALUES ('p2', 'm_child', 'ses_child', 1100, '{"type":"text","text":"child found the marmalade recipe"}')`,
+		`CREATE TABLE session_v2 (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, slug TEXT, directory TEXT, title TEXT, version TEXT, time_created INTEGER, time_updated INTEGER)`,
+		`CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT)`,
+		`INSERT INTO session_v2 (id, parent_id, title, directory, time_created, time_updated) VALUES ('ses_parent', NULL, 'parent', '` + projectCwd + `', 1000, 2000)`,
+		`INSERT INTO session_v2 (id, parent_id, title, directory, time_created, time_updated) VALUES ('ses_child', 'ses_parent', 'sub-agent', '` + projectCwd + `', 1100, 1900)`,
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
+			` ('m_parent', 'ses_parent', 'user', 4, 1000, 1000, '{"time":{"created":1000},"text":"parent mentions orchards"}')`,
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
+			` ('m_child', 'ses_child', 'user', 4, 1100, 1100, '{"time":{"created":1100},"text":"child found the marmalade recipe"}')`,
 	}
 	for _, stmt := range stmts {
 		if _, err := db.Exec(stmt); err != nil {
@@ -748,6 +749,104 @@ func TestAPIOpencodeSubagentMerge(t *testing.T) {
 		}
 		if got := turnTexts(result.Turns); !equalStrings(got, []string{"parent mentions orchards"}) {
 			t.Fatalf("轮次 = %v", got)
+		}
+	})
+}
+
+// seedOpencodeV2Dialogue 铺一个覆盖 v2 消息类型全集的会话：user / assistant
+// 之外还有 compaction 与四类非对话消息（system / synthetic / idle /
+// model-switched），assistant 的分片内联在 data.content 里。
+func seedOpencodeV2Dialogue(t *testing.T) {
+	t.Helper()
+	path := filepath.Join(opencodeDataDir(), "opencode.db")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	const sid = "ses_v2"
+	stmts := []string{
+		`CREATE TABLE session_v2 (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, slug TEXT, directory TEXT, title TEXT, version TEXT, time_created INTEGER, time_updated INTEGER)`,
+		`CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT)`,
+		`INSERT INTO session_v2 (id, title, directory, time_created, time_updated) VALUES ('` + sid + `', 'v2 shapes', '` + projectCwd + `', 1000, 9000)`,
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
+			` ('v1', '` + sid + `', 'user', 4, 1000, 1000, '{"time":{"created":1000},"text":"v2 user asks about orchards"}')`,
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
+			` ('v2', '` + sid + `', 'assistant', 5, 2000, 2500, '{"time":{"created":2000},"content":[{"type":"reasoning","text":"internal scratchpad"},{"type":"text","text":"v2 assistant replies about orchards"},{"type":"tool","tool":"read"}]}')`,
+		// 只调工具没说话的 assistant 轮：清洗后无文本，应整轮丢弃。
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
+			` ('v3', '` + sid + `', 'assistant', 6, 3000, 3500, '{"time":{"created":3000},"content":[{"type":"tool","tool":"bash"}]}')`,
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
+			` ('v4', '` + sid + `', 'compaction', 7, 4000, 4500, '{"time":{"created":4000},"status":"completed","reason":"auto","summary":"earlier turns were compacted"}')`,
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
+			` ('v5', '` + sid + `', 'user', 8, 5000, 5000, '{"time":{"created":5000},"text":"v2 user continues after compaction"}')`,
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
+			` ('v6', '` + sid + `', 'system', 9, 6000, 6000, '{"time":{"created":6000},"text":"New instructions apply from: AGENTS.md"}')`,
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
+			` ('v7', '` + sid + `', 'synthetic', 10, 6500, 6500, '{"time":{"created":6500},"text":"shell output"}')`,
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
+			` ('v8', '` + sid + `', 'idle', 11, 7000, 7000, '{"time":{"created":7000},"outcome":"succeeded"}')`,
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES` +
+			` ('v9', '` + sid + `', 'model-switched', 12, 8000, 8000, '{"time":{"created":8000},"model":{"id":"other"}}')`,
+	}
+	for _, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("执行 %q 失败: %v", stmt, err)
+		}
+	}
+}
+
+func TestAPIOpencodeV2Dialogue(t *testing.T) {
+	t.Run("只保留对话轮次并在原位渲染压缩边界", func(t *testing.T) {
+		isolateHome(t)
+		seedOpencodeV2Dialogue(t)
+
+		result, err := ExtractMemDialogue(ExtractOptions{
+			SessionID: "ses_v2",
+			Filter:    Filter{Platform: "opencode", Cwd: projectCwd},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		boundary := compactionBoundaryTurn(opencodeCompactionDetail, "earlier turns were compacted")
+		want := []string{
+			"v2 user asks about orchards",
+			"v2 assistant replies about orchards",
+			boundary.Text,
+			"v2 user continues after compaction",
+		}
+		if got := turnTexts(result.Turns); !equalStrings(got, want) {
+			t.Fatalf("轮次 = %v, want %v", got, want)
+		}
+		if !result.Turns[2].Marker {
+			t.Fatal("压缩边界应标记为 marker（不参与检索计分）")
+		}
+		if result.Turns[1].Role != RoleAssistant {
+			t.Fatalf("第 2 轮角色 = %q, want assistant", result.Turns[1].Role)
+		}
+	})
+
+	t.Run("检索不把压缩摘要与非对话消息算作命中", func(t *testing.T) {
+		isolateHome(t)
+		seedOpencodeV2Dialogue(t)
+
+		result := SearchMemSessions("compacted", Filter{Platform: "opencode", Cwd: projectCwd, Limit: intPtr(50)}, false)
+		if len(result.Matches) != 0 {
+			t.Fatalf("标记里的词不应计入命中，得到 %v", matchIDs(result))
+		}
+
+		result = SearchMemSessions("orchards", Filter{Platform: "opencode", Cwd: projectCwd, Limit: intPtr(50)}, false)
+		if got := matchIDs(result); !equalStrings(got, []string{"ses_v2"}) {
+			t.Fatalf("匹配 = %v, want [ses_v2]", got)
+		}
+		hit := result.Matches[0].Hit
+		if hit.Count != 2 || hit.UserCount != 1 || hit.AsstCount != 1 {
+			t.Fatalf("命中统计 = %+v, want count=2 user=1 asst=1", hit)
 		}
 	})
 }
