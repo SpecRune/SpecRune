@@ -29,7 +29,7 @@ import (
 	"specrune/internal/trellis"
 )
 
-// webroot 是 console-web 项目的构建产物（经 `npm run build` 落盘）。
+// webroot 是 web/ 项目的构建产物（经 `npm run build` 落盘）。
 //
 // 看板前端由 TS + Vite 维护，构建后内嵌进二进制，因此 `go build ./...`
 // 不需要本机装 npm 也能编译——前提是 webroot 目录已存在（提交进仓库）。
@@ -102,7 +102,7 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("/api/subagents", s.handleSubagents)
 	mux.HandleFunc("/api/events", s.handleEvents)
 
-	// 内嵌前端构建产物的静态资源（console-web 构建后落盘于 webroot/assets/）。
+	// 内嵌前端构建产物的静态资源（web/ 构建后落盘于 webroot/assets/）。
 	// index.html 由 handleIndex 直接读取；其引用的 ./assets/* 走这里。
 	// 注意：目录层级是 webroot/assets，因此子文件系统要切成 webroot/assets，
 	// 再 StripPrefix("/assets/")，否则路径会多一层 /assets 导致 404。
@@ -252,7 +252,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	// 优先服务内嵌的构建产物（console-web 产出的 index.html）。
+	// 优先服务内嵌的构建产物（web/ 产出的 index.html）。
 	if data, err := webrootFS.ReadFile("webroot/index.html"); err == nil && len(data) > 0 {
 		_, _ = w.Write(data)
 		return

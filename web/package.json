@@ -1,5 +1,5 @@
 {
-  "name": "specrune-console-web",
+  "name": "specrune-web",
   "version": "0.1.0",
   "private": true,
   "description": "SpecRune 只读控制台前端（TS + Vite），构建产物经 go:embed 内嵌进守护进程二进制。",

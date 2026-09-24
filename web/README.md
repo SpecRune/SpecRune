@@ -1,4 +1,4 @@
-# SpecRune 控制台前端（console-web）
+# SpecRune 控制台前端（web）
 
 只读看板的前端，TS + Vite，**零运行时依赖**（vanilla TS，不引框架，避免给单二进制附带构建链负担）。
 
