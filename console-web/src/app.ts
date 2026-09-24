@@ -3,6 +3,7 @@ import type {
   TasksResponse,
   SpecFile,
   SnapshotMeta,
+  SubagentEvent,
 } from "./types";
 import {
   fetchStatus,
@@ -25,6 +26,7 @@ interface AppState {
   openSnap: Record<string, boolean>;
   diffBase: string | null;
   diffTarget: string | null;
+  events: SubagentEvent[];
 }
 
 // App 持有全部看板状态，负责拉取、汇总与渲染。
@@ -40,6 +42,7 @@ class App {
     openSnap: {},
     diffBase: null,
     diffTarget: null,
+    events: [],
   };
   private unsub: (() => void) | null = null;
 
@@ -68,6 +71,7 @@ class App {
         <h2>会话指针</h2>
         <div class="panel" id="sessions"><div class="empty">—</div></div>
         <h2>子代理</h2>
+        <div class="panel sublive" id="sublive" style="display:none"></div>
         <div class="panel" id="subagents"><div class="empty">—</div></div>
       </main>
     `;
@@ -78,10 +82,23 @@ class App {
       auto.className = this.state.live ? "on" : "";
       auto.textContent = "实时刷新: " + (this.state.live ? "开" : "关");
     });
-    this.unsub = subscribeEvents(() => {
-      if (this.state.live) this.refresh();
+    this.unsub = subscribeEvents({
+      onChange: () => {
+        if (this.state.live) this.refresh();
+      },
+      onSubagent: (ev) => this.onSubagentEvent(ev),
     });
     void this.refresh();
+  }
+
+  // onSubagentEvent 记录一条子代理推送进来的进度事件。
+  //
+  // 只保留最近若干条：这是「正在发生什么」的滚动条，不是审计日志。
+  // 想要全量历史去看会话留痕，别让浏览器标签页攒一个无上限的数组。
+  private onSubagentEvent(ev: SubagentEvent): void {
+    this.state.events.unshift(ev);
+    if (this.state.events.length > 12) this.state.events.length = 12;
+    this.renderSubagentActivity();
   }
 
   destroy(): void {
@@ -541,6 +558,44 @@ class App {
       .catch(() => {
         box.innerHTML = '<div class="empty">守护进程未运行</div>';
       });
+  }
+
+  // renderSubagentActivity 画子代理的实时活动条。
+  //
+  // 这一栏只由 SSE 推送填充——没有任何 HTTP 端点提供它。这不是偷懒：
+  // 进度是流式的，轮询拿到的只能是某一瞬间的快照，而用户真正想看的
+  // 是「刚刚到哪一步了」这条线索本身。
+  private renderSubagentActivity(): void {
+    const box = document.getElementById("sublive") as HTMLElement | null;
+    if (!box) return;
+    const evs = this.state.events;
+    if (evs.length === 0) {
+      box.style.display = "none";
+      return;
+    }
+    box.style.display = "";
+    const rows = evs
+      .map((e) => {
+        const pct = typeof e.percent === "number" ? e.percent : null;
+        const bar =
+          pct === null
+            ? ""
+            : `<span class="bar"><i style="width:${Math.max(
+                0,
+                Math.min(100, pct),
+              )}%"></i></span><span class="mono pct">${pct}%</span>`;
+        const note = e.detail || e.tool || "";
+        return (
+          `<div class="sl-row"><span class="mono role">${esc(e.role || "—")}</span>` +
+          `<span class="pill ${esc(e.event)}">${esc(e.event)}</span>` +
+          bar +
+          `<span class="muted note">${esc(note)}</span></div>`
+        );
+      })
+      .join("");
+    box.innerHTML =
+      '<div class="sl-head">最近活动<span class="muted"> · 由守护进程推送，未经刷新</span></div>' +
+      rows;
   }
 }
 

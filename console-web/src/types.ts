@@ -166,3 +166,15 @@ export interface SubagentsResponse {
   subagents: SubagentEntry[];
   error?: string;
 }
+
+// SubagentEvent 是 SSE 上 subagent 事件的负载。
+// 字段名对齐 Go 侧 internal/ipc/methods.go 的 SubagentEvent。
+export interface SubagentEvent {
+  id: string;
+  role: string;
+  // started | tool | message | progress | ended | failed
+  event: string;
+  detail?: string;
+  tool?: string;
+  percent?: number;
+}
