@@ -30,7 +30,7 @@ npm run dev      # 本地 dev server，配合已启动的守护进程（或 go r
 npm run build    # tsc 类型检查 + vite build
 ```
 
-构建产物**直接输出到 `../core/internal/console/webroot`**，`core` 包通过 `//go:embed all:webroot` 内嵌进 `specrune-daemon` 二进制。因此：
+构建产物**直接输出到 `../core/internal/console/webroot`**，`core` 包通过 `//go:embed all:webroot` 内嵌进唯一的 `specrune` 二进制。因此：
 
 - `core/internal/console/webroot/` 是**提交进仓库**的构建产物（go:embed 要求编译时目录存在，`go build ./...` 才能始终可编译）。
 - 改了前端源码后，必须 `npm run build` 再 `go build`，否则二进制里还是旧页面。
