@@ -805,8 +805,15 @@ type InitParams struct {
 	ProjectType SpecProjectType
 	// Platform 指定要落盘的宿主平台适配。空值等同 "pi"（本项目的主平台）；
 	// "none" 表示只建 `.trellis/`，不碰宿主的配置目录。
+	//
+	// 多选走 Platforms，本字段只服务单选（CLI 的 --platform 与存量调用）。
 	Platform string
-	Force    bool
+	// Platforms 是多选入口：CLI 的 --pi/--opencode 或 init 交互勾选的产物，
+	// 元素取值 pi / opencode / none（none 只允许单独出现）。
+	// nil 表示未使用多选、沿用 Platform 的单选语义；非 nil 时 Platform 被忽略。
+	// 空切片是调用方的编程错误，报错而不是静默变成「什么都不装」。
+	Platforms []string
+	Force     bool
 	// Recorder 收集本次真正写出的路径，供 `.template-hashes.json` 使用。
 	// 调用方可传入自己的记录器（init 与 update 共用一条写入通道时有用）；
 	// 为空时 InitProject 自建一份，并通过 InitResult 回传。
@@ -1054,35 +1061,47 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	// 这一步决定了 `.trellis/` 里的东西是被真正使用的，还是只是一堆
 	// 没人读的文件。缺了它，用户在编辑器里打开项目后什么都不会发生：
 	// 没有会话上下文、没有逐轮状态、也没有可派发的子代理。
-	platform := strings.TrimSpace(p.Platform)
-	if platform == "" {
-		platform = "pi"
+	platforms := p.Platforms
+	if platforms == nil {
+		one := strings.TrimSpace(p.Platform)
+		if one == "" {
+			one = "pi"
+		}
+		platforms = []string{one}
 	}
-	switch platform {
-	case "none":
-		res.Notes = append(res.Notes,
-			"已跳过平台适配（--platform none）。`.trellis/` 不会被宿主自动加载，"+
-				"需要时重跑 `specrune init` 补上。")
-	case "pi":
-		piRes, perr := InstallPiPlatform(repoRoot, p.Force, recorder)
-		if perr != nil {
-			return nil, perr
+	if len(platforms) == 0 {
+		return nil, fmt.Errorf("平台列表为空：至少选一个平台，或用 none 显式跳过")
+	}
+	for _, platform := range platforms {
+		if platform == "none" && len(platforms) > 1 {
+			return nil, fmt.Errorf("none 只能单独出现（收到了 %v）", platforms)
 		}
-		res.Created = append(res.Created, piRes.Created...)
-		res.Updated = append(res.Updated, piRes.Updated...)
-		res.Skipped = append(res.Skipped, piRes.Skipped...)
-		res.Notes = append(res.Notes, piRes.Notes...)
-	case "opencode":
-		ocRes, oerr := InstallOpencodePlatform(repoRoot, p.Force, recorder)
-		if oerr != nil {
-			return nil, oerr
+		switch platform {
+		case "none":
+			res.Notes = append(res.Notes,
+				"已跳过平台适配。`.trellis/` 不会被宿主自动加载，"+
+					"需要时重跑 `specrune init` 补上。")
+		case "pi":
+			piRes, perr := InstallPiPlatform(repoRoot, p.Force, recorder)
+			if perr != nil {
+				return nil, perr
+			}
+			res.Created = append(res.Created, piRes.Created...)
+			res.Updated = append(res.Updated, piRes.Updated...)
+			res.Skipped = append(res.Skipped, piRes.Skipped...)
+			res.Notes = append(res.Notes, piRes.Notes...)
+		case "opencode":
+			ocRes, oerr := InstallOpencodePlatform(repoRoot, p.Force, recorder)
+			if oerr != nil {
+				return nil, oerr
+			}
+			res.Created = append(res.Created, ocRes.Created...)
+			res.Updated = append(res.Updated, ocRes.Updated...)
+			res.Skipped = append(res.Skipped, ocRes.Skipped...)
+			res.Notes = append(res.Notes, ocRes.Notes...)
+		default:
+			return nil, fmt.Errorf("未知平台 %q（当前支持 pi / opencode / none）", platform)
 		}
-		res.Created = append(res.Created, ocRes.Created...)
-		res.Updated = append(res.Updated, ocRes.Updated...)
-		res.Skipped = append(res.Skipped, ocRes.Skipped...)
-		res.Notes = append(res.Notes, ocRes.Notes...)
-	default:
-		return nil, fmt.Errorf("未知平台 %q（当前支持 pi / opencode / none）", platform)
 	}
 
 	// 项目根的 `.gitattributes`：journal 用 merge=union 归并。

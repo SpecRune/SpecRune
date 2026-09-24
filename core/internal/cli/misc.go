@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/term"
+
 	"specrune/internal/daemon"
 	"specrune/internal/ipc"
 	"specrune/internal/platform"
@@ -23,9 +25,143 @@ func statPath(path string) (bool, error) {
 	return info.IsDir(), nil
 }
 
+// pickPlatforms 弹一个勾选框选择要初始化的平台，返回勾选项（顺序固定）。
+//
+// 只应在 isTerminal 校验通过后调用。raw 模式用 x/term，按键自己解析：
+// x/term 只管模式切换，方向键序列（ESC [ A/B）是 VT 标准、数字是普通
+// 字节——两条路都支持，于是没有方向键输入的老 Windows 控制台也能靠数字
+// 完成选择。全不勾返回空切片（调用方解释为 none）；Esc/Ctrl-C/q 返回错误，
+// 此时 init 尚未写入任何文件。
+func (a *App) pickPlatforms() ([]string, error) {
+	f, ok := a.Stdin.(*os.File)
+	if !ok {
+		return nil, fmt.Errorf("stdin 不是终端，无法弹出平台勾选框")
+	}
+	state, err := term.MakeRaw(int(f.Fd()))
+	if err != nil {
+		return nil, fmt.Errorf("进入 raw 模式失败: %w", err)
+	}
+	defer func() { _ = term.Restore(int(f.Fd()), state) }()
+
+	items := []struct {
+		label string
+		desc  string
+		on    bool
+	}{
+		{"pi", "Pi 扩展 + 代理/技能资产（.pi/）", true},
+		{"opencode", "OpenCode 插件（.opencode/plugins/specrune.ts）", true},
+	}
+	const header = "选择要初始化的平台（空格或数字切换，↑↓ 移动，回车确认，Esc 取消）："
+	cursor := 0
+	drawn := 0
+
+	// render 全量重绘：先把上一次画的行原地清掉，再写一遍。终端里看到的
+	// 是同一个位置的原地刷新，而不是每次按键刷一屏。
+	render := func() {
+		if drawn > 0 {
+			fmt.Fprintf(a.Stdout, "\x1b[%dA\r\x1b[J", drawn)
+		}
+		var b strings.Builder
+		b.WriteString(header + "\n")
+		for i, it := range items {
+			mark, cur := " ", "  "
+			if it.on {
+				mark = "x"
+			}
+			if i == cursor {
+				cur = "> "
+			}
+			fmt.Fprintf(&b, "%s[%s] %-9s %s\n", cur, mark, it.label, it.desc)
+		}
+		fmt.Fprint(a.Stdout, b.String())
+		drawn = 1 + len(items)
+	}
+	clearFrame := func() {
+		if drawn > 0 {
+			fmt.Fprintf(a.Stdout, "\x1b[%dA\r\x1b[J", drawn)
+			drawn = 0
+		}
+	}
+
+	render()
+	buf := make([]byte, 16)
+	for {
+		n, rerr := f.Read(buf)
+		if n == 0 || rerr != nil {
+			clearFrame()
+			return nil, fmt.Errorf("读取勾选输入失败，已取消（未写入任何文件）")
+		}
+		// 逐字节走完整个缓冲区：管道喂进来的 pty 会把 "1\r" 合并成一次
+		// read，只看首字节会把回车吞掉——表现是回车确认没反应、EOF 报错。
+		key := buf[:n]
+		for i := 0; i < len(key); {
+			b := key[i]
+			switch {
+			case b == 0x1b && i+2 < len(key) && key[i+1] == '[' && (key[i+2] == 'A' || key[i+2] == 'B'):
+				if key[i+2] == 'A' && cursor > 0 { // ↑
+					cursor--
+				}
+				if key[i+2] == 'B' && cursor < len(items)-1 { // ↓
+					cursor++
+				}
+				i += 3
+				continue
+			case b == ' ' || (b >= '1' && b <= '9'):
+				// 空格切光标项；数字直接切对应项（并把光标移过去）。
+				idx := cursor
+				if b != ' ' {
+					idx = int(b - '1')
+				}
+				if idx >= 0 && idx < len(items) {
+					cursor = idx
+					items[idx].on = !items[idx].on
+				}
+			case b == '\r' || b == '\n':
+				var picked []string
+				for _, it := range items {
+					if it.on {
+						picked = append(picked, it.label)
+					}
+				}
+				clearFrame()
+				labels := strings.Join(picked, ", ")
+				if labels == "" {
+					labels = "不安装"
+				}
+				fmt.Fprintf(a.Stdout, "已选平台: %s\n", labels)
+				return picked, nil
+			case b == 0x03 || b == 'q' || b == 'Q':
+				clearFrame()
+				return nil, fmt.Errorf("已取消 init（未写入任何文件）")
+			case b == 0x1b:
+				// 单独的 Esc = 取消；带尾巴的是转义序列，整段跳过——
+				// 尤其是修饰过的方向键（Shift+↑ 形如 ESC[1;2A），跳不干净
+				// 会让里面的 '1' 落进数字分支误触切换。
+				if i+1 == len(key) {
+					clearFrame()
+					return nil, fmt.Errorf("已取消 init（未写入任何文件）")
+				}
+				i += 2 // 跳过 ESC 与紧跟的字节
+				if key[i-1] == '[' {
+					// CSI：读到终止字节（0x40–0x7E）为止。
+					for i < len(key) && (key[i] < 0x40 || key[i] > 0x7e) {
+						i++
+					}
+					if i < len(key) {
+						i++
+					}
+				}
+				continue
+			}
+			i++
+		}
+		render()
+	}
+}
+
 // cmdInit 建立 `.trellis/` 结构。
 func (a *App) cmdInit(args []string) error {
-	flags := parseArgs(args, "force", "json")
+	flags := parseArgs(args, "force", "json", "pi", "opencode")
 
 	// init 的目标目录是**当前目录**，不做向上查找。
 	//
@@ -75,11 +211,49 @@ func (a *App) cmdInit(args []string) error {
 			flags.flag("type"))
 	}
 
+	// 平台选择。--pi/--opencode 是显式多选（可同给 = 都装）；--platform 是
+	// 存量单选（pi|opencode|none，extension.ts 的提示语在用它）。两者同时
+	// 出现意味着意图不明确，报错而不是替用户挑一个。
+	wantPi := flags.boolFlag("pi")
+	wantOC := flags.boolFlag("opencode")
+	platformFlag := strings.TrimSpace(flags.flag("platform"))
+	if platformFlag != "" && (wantPi || wantOC) {
+		return usagef("--pi/--opencode 与 --platform 不能同时给（用 --pi/--opencode 多选，或 --platform pi|opencode|none 单选）")
+	}
+	var platforms []string
+	switch {
+	case wantPi && wantOC:
+		platforms = []string{"pi", "opencode"}
+	case wantPi:
+		platforms = []string{"pi"}
+	case wantOC:
+		platforms = []string{"opencode"}
+	case platformFlag != "":
+		platforms = []string{platformFlag} // 取值合法性由 scaffold 校验并报错
+	default:
+		// 一个平台都没指定：交互终端弹勾选框；非交互环境（CI、管道、测试）
+		// 报错要求显式指定——静默挑个默认平台会让脚本产出的仓库和终端里
+		// 跑出来的不一致，而这种不一致只会在很久以后被发现。
+		if !isTerminal(a.Stdin) || !isTerminalWriter(a.Stdout) {
+			return fmt.Errorf("非交互环境下必须显式选择平台：\n" +
+				"  --pi 装 Pi 扩展；--opencode 装 OpenCode 插件；两者可同给。\n" +
+				"  或沿用 --platform pi|opencode|none。交互式终端里裸跑会弹勾选框。")
+		}
+		picked, perr := a.pickPlatforms()
+		if perr != nil {
+			return perr
+		}
+		if len(picked) == 0 {
+			picked = []string{"none"} // 全不勾 = 显式跳过，scaffold 会打警告
+		}
+		platforms = picked
+	}
+
 	res, err := trellis.InitProject(root, trellis.InitParams{
 		Developer:   flags.flag("developer", "dev", "assignee"),
 		Packages:    packages,
 		ProjectType: projectType,
-		Platform:    flags.flag("platform"),
+		Platforms:   platforms,
 		Force:       flags.boolFlag("force"),
 	})
 	if err != nil {

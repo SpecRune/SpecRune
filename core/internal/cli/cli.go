@@ -141,9 +141,12 @@ func (a *App) printHelp() {
 
 项目:
   init [--developer N] [--type T] [--package NAME=PATH]
+                           [--pi] [--opencode]
                            在当前目录建立 .trellis/ 结构
                             --type: backend | frontend | fullstack，
                             留空按磁盘线索探测（探测不出按 fullstack）
+                            --pi / --opencode 选宿主平台（可同给）；
+                            不给且在终端里会弹勾选框，非交互必须显式指定
   context [--mode MODE]    输出会话上下文（default / record / packages / phase）
   inject [--prompt TEXT]   输出逐轮状态面包屑（供钩子调用）
   packages                 输出包与规范目录信息
