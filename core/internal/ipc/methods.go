@@ -88,7 +88,12 @@ type StatusResult struct {
 	SnapshotCount   int             `json:"snapshotCount"`
 	Subagents       []SubagentEntry `json:"subagents"`
 	WatcherActive   bool            `json:"watcherActive"`
-	ConsoleAddr     string          `json:"consoleAddr,omitempty"`
+	// TokenEnforced 表示本次请求实际经过了访问令牌校验。
+	// 为 false 有且只有一个成因：令牌文件在启动时读/写失败，守护进程
+	// 降级为无鉴权（目录 ACL / peer-UID 仍在兜底）。这是安全姿态的
+	// 降级，必须可见而不是可被发现——见规格 §3.4。
+	TokenEnforced bool   `json:"tokenEnforced"`
+	ConsoleAddr   string `json:"consoleAddr,omitempty"`
 }
 
 // HandshakeParams 是 session.handshake 的入参。

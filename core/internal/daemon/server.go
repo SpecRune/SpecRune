@@ -176,11 +176,27 @@ func (s *Server) Serve() error {
 	if err == nil {
 		_ = platform.WritePid(pidPath)
 	}
-	tokenPath, err := platform.TokenPath()
-	if err == nil {
-		if tok, terr := platform.EnsureToken(tokenPath); terr == nil {
+	var tokenErr error
+	tokenPath, terr := platform.TokenPath()
+	if terr == nil {
+		var tok string
+		if tok, tokenErr = platform.EnsureToken(tokenPath); tokenErr == nil {
 			s.token = tok
 		}
+	} else {
+		tokenErr = terr
+	}
+	if s.token == "" {
+		// 降级为无鉴权是规格 §3.4 明确允许的最后手段（一个把自己锁死的
+		// 守护进程比少一道校验更糟），但绝不能静默：daemon.status 的
+		// tokenEnforced=false、CLI 与看板都据此提示。这里补上启动日志这一路。
+		hint := "运行时目录下的令牌文件"
+		if terr == nil {
+			hint = tokenPath
+		}
+		s.Logf("警告: 访问令牌不可用（%v），本实例以无令牌校验模式运行。"+
+			"同机防护依赖目录 ACL / 对端 UID 校验；请检查 %s 的权限后重启守护进程。",
+			tokenErr, hint)
 	}
 
 	s.mu.Lock()

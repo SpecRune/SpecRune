@@ -278,7 +278,9 @@ const pageHTML = `<!DOCTYPE html>
     el("dstatus").className = "dot " + (up ? "on" : "off");
     el("dtext").textContent = up
       ? ("守护进程 pid " + s.daemon.pid + " · 已运行 " + Math.round(s.daemon.uptimeSeconds) + " 秒" +
-         (s.daemon.watcherActive ? " · 文件监听已启用" : " · 文件监听不可用"))
+         (s.daemon.watcherActive ? " · 文件监听已启用" : " · 文件监听不可用") +
+         // 访问令牌降级是安全事件：正常实例不该出现这句话（规格 §3.4）。
+         (s.daemon.tokenEnforced === false ? " · ⚠ 令牌未启用（无鉴权模式）" : ""))
       : "守护进程未运行（磁盘直读）";
   }
 

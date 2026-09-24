@@ -180,6 +180,7 @@ func (h *handler) status() (any, *ipc.Error) {
 		SnapshotCount:   snapCount,
 		Subagents:       h.server.agents.List(),
 		WatcherActive:   h.server.watch.WatcherActive(),
+		TokenEnforced:   h.server.Token() != "",
 		ConsoleAddr:     h.server.consoleAddress(),
 	}, nil
 }
