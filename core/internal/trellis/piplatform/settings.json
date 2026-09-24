@@ -2,5 +2,8 @@
   "enableSkillCommands": true,
   "extensions": [
     "./extensions/specrune/index.ts"
+  ],
+  "prompts": [
+    "./prompts"
   ]
 }

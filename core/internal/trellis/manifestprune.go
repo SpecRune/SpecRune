@@ -53,6 +53,7 @@ func PruneOrphanManifestKeys(cwd string, hashes TemplateHashes, options PruneOpt
 	// uninstall 的清单自愈阶段被当孤立数据剪掉——文件永远删不掉，且只在
 	// 真正卸载时才暴露症状。
 	known := map[string]bool{}
+	migrationRoots := []string{}
 	configured := ConfiguredPlatforms(cwd)
 	for p := range PlatformTemplates() {
 		if configured[PlatformOfTemplate(p)] {
@@ -60,11 +61,16 @@ func PruneOrphanManifestKeys(cwd string, hashes TemplateHashes, options PruneOpt
 		}
 	}
 	for _, item := range AllMigrations() {
+		// 迁移路径按前缀保留，不只精确匹配：rename-dir 的源是目录，清单里
+		// 记的是它下面的具体文件（`.pi/skills/specrune-channel/SKILL.md`）。
+		// 只认 `.pi/skills` 这个键本身，会把整目录的清单键当孤儿剪光——
+		// 而 dirHasManifestEntries 一旦查不到旧路径，这条迁移就永远被 Skip，
+		// 文件留在旧位置成为永久孤儿。
 		if item.From != "" {
-			known[toPosixPath(item.From)] = true
+			migrationRoots = append(migrationRoots, toPosixPath(item.From))
 		}
 		if item.To != "" {
-			known[toPosixPath(item.To)] = true
+			migrationRoots = append(migrationRoots, toPosixPath(item.To))
 		}
 	}
 
@@ -84,6 +90,17 @@ func PruneOrphanManifestKeys(cwd string, hashes TemplateHashes, options PruneOpt
 			continue
 		}
 		if known[key] {
+			result.Hashes[key] = value
+			continue
+		}
+		underMigration := false
+		for _, root := range migrationRoots {
+			if key == root || strings.HasPrefix(key, root+"/") {
+				underMigration = true
+				break
+			}
+		}
+		if underMigration {
 			result.Hashes[key] = value
 			continue
 		}
@@ -139,12 +156,22 @@ type MigrationItem struct {
 
 // AllMigrations 返回全部历史迁移。
 //
-// 当前为空——本工具是从零起的，没有任何「旧版本写出去的路径」需要搬走。
-// 但数据结构与执行引擎必须在这里就位：等第一次出现破坏性变更时再补，代价是
-// 那时已经有一批项目卡在半迁移状态，而补上的引擎没有历史可以验证。
+// 第一条：技能从 `.pi/skills` 搬到共享根 `.agents/skills`（正文改为两平台
+// 同源后，Pi 侧落位随之迁移）。Version 用 0.1.1 而**不** bump
+// ScaffoldVersion——后者抬高会让新 init 的项目版本高于二进制，触发「安装
+// 版本高于工具」的降级闸门。当前版本窗口算不到这条迁移，它靠
+// CollectOrphanedMigrations（源在、目标不在）生效。
 //
-// 想新增迁移就往这里加，并同步提升 ScaffoldVersion。
-func AllMigrations() []MigrationItem { return nil }
+// 想新增迁移就往这里加；破坏性变更才需要同步提升 ScaffoldVersion。
+func AllMigrations() []MigrationItem {
+	return []MigrationItem{{
+		Type:        MigrationRenameDir,
+		From:        ".pi/skills",
+		To:          ".agents/skills",
+		Version:     "0.1.1",
+		Description: "Pi 技能目录迁移到共享根 .agents/skills",
+	}}
+}
 
 // ProtectedPaths 是任何迁移与模板更新都不得触碰的用户数据路径。
 //

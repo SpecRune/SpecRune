@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"specrune/internal/trellis/assets"
 	"specrune/internal/trellis/ocplatform"
 	"specrune/internal/trellis/piplatform"
 )
@@ -28,10 +29,19 @@ const (
 // 顺序有意义：`.trellis` 在首位，因为 uninstall 的目录清理按这个顺序做，
 // 而 `.trellis` 必须最后整体删除（它是唯一一个「整体删」而不是「清空的
 // 子目录也删」的目录）。
-var AllManagedDirs = []string{DirWorkflow, PiConfigDir, ocplatform.PlatformDir}
+//
+// `.agents` 是共享技能根：它可能早于本工具就存在（用户自己的技能），
+// 所以它只作为「受管根、不可删」登记，删的永远是清单里记过的具体文件。
+var AllManagedDirs = []string{DirWorkflow, PiConfigDir, agentsSharedDir, ocplatform.PlatformDir}
 
 // PiConfigDir 是 Pi 平台的配置目录。
 const PiConfigDir = ".pi"
+
+// agentsSharedDir 是跨平台共享技能的根目录。
+//
+// 值等于 piplatform.SkillDir 的前两级。单独声明是因为受管目录登记的是
+// **根**（`.agents`，不可删），而 SkillDir 指向其下的具体落盘点。
+const agentsSharedDir = ".agents"
 
 // PlatformTemplate 是平台模板注册表里的一条。
 type PlatformTemplate struct {
@@ -53,8 +63,17 @@ func PlatformTemplates() map[string]string {
 	for _, a := range piplatform.Agents() {
 		out[piplatform.AgentDir+"/"+a.Name] = a.Content
 	}
-	for _, s := range piplatform.Skills() {
+	// 共享技能与命令的正文各只有一份（assets 包），但落位按平台拼装：
+	// Pi 侧 skills 在 `.agents/skills/`、commands 在 `.pi/prompts/specrune-*.md`，
+	// OpenCode 侧各自在 `.opencode/` 下。这张表登记的是**落位**，
+	// update / uninstall 都按落位认领，不关心正文同不同源。
+	for _, s := range assets.Skills() {
 		out[piplatform.SkillDir+"/"+s.Name+"/"+s.Rel] = s.Content
+		out[ocplatform.SkillDir+"/"+s.Name+"/"+s.Rel] = s.Content
+	}
+	for _, c := range assets.Commands() {
+		out[piplatform.CommandDir+"/specrune-"+c.Name+".md"] = c.Content
+		out[ocplatform.CommandDir+"/"+c.Name+".md"] = c.Content
 	}
 	out[piplatform.ExtensionPath] = piplatform.ExtensionSource()
 	// settings.json 的模板取默认值，而默认值本身已经带着这条挂载——也就是
@@ -65,8 +84,11 @@ func PlatformTemplates() map[string]string {
 	// （见 managedremoval.go 的受管结构化文件表），因为用户往往在里面还有
 	// 自己的键。
 	out[piplatform.SettingsPath] = piplatform.SettingsJSON()
-	// OpenCode 的插件是纯自有文件，落盘即全部内容，模板就是源码本身。
+	// OpenCode 的插件与代理是纯自有文件，落盘即全部内容，模板就是源码本身。
 	out[ocplatform.PluginRelPath] = ocplatform.PluginSource()
+	for _, a := range ocplatform.Agents() {
+		out[ocplatform.AgentDir+"/"+a.Name] = a.Content
+	}
 	return out
 }
 
@@ -79,6 +101,11 @@ func PlatformOfTemplate(posixPath string) string {
 	normalized := toPosixPath(posixPath)
 	switch {
 	case strings.HasPrefix(normalized, PiConfigDir+"/"):
+		return "pi"
+	case strings.HasPrefix(normalized, agentsSharedDir+"/"):
+		// 共享技能根按 Pi 归属：`.agents/skills/` 下的受管条目只有 Pi 侧
+		// 安装器写。归空串会让 update 把这些清单键当孤儿剪掉——技能文件
+		// 留在盘上却脱离清单，uninstall 永远删不掉它们。
 		return "pi"
 	case strings.HasPrefix(normalized, ocplatform.PlatformDir+"/"):
 		return "opencode"
@@ -99,7 +126,7 @@ func ConfiguredPlatforms(cwd string) map[string]bool {
 		if hashes[p] == "" {
 			continue
 		}
-		if strings.HasPrefix(p, PiConfigDir+"/") {
+		if strings.HasPrefix(p, PiConfigDir+"/") || strings.HasPrefix(p, agentsSharedDir+"/") {
 			out["pi"] = true
 		}
 		if strings.HasPrefix(p, ocplatform.PlatformDir+"/") {
