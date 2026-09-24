@@ -163,6 +163,11 @@ func (a *App) daemonStatus(args []string) error {
 	fmt.Fprintf(a.Stdout, "  启动于:     %s\n", res.StartedAt)
 	fmt.Fprintf(a.Stdout, "  已运行:     %s\n", (time.Duration(res.UptimeSeconds) * time.Second).Truncate(time.Second))
 	fmt.Fprintf(a.Stdout, "  文件监听:   %s\n", yesNo(res.WatcherActive))
+	if res.TokenEnforced {
+		fmt.Fprintf(a.Stdout, "  访问令牌:   已启用\n")
+	} else {
+		fmt.Fprintf(a.Stdout, "  访问令牌:   未启用（令牌文件读写失败，已降级为无鉴权；详见 daemon.log）\n")
+	}
 	fmt.Fprintf(a.Stdout, "  快照数:     %d\n", res.SnapshotCount)
 	if res.ConsoleAddr != "" {
 		fmt.Fprintf(a.Stdout, "  控制台:     %s\n", res.ConsoleAddr)
