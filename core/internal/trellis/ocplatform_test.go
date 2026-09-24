@@ -3,6 +3,7 @@ package trellis
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"specrune/internal/trellis/ocplatform"
@@ -98,4 +99,38 @@ func TestInitPlatformNoneStillWorks(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(ocplatform.PluginRelPath))); !os.IsNotExist(err) {
 		t.Fatal("platform=none 不应落任何平台文件")
 	}
+}
+
+// =============================================================================
+// 多平台选择（Platforms）
+// =============================================================================
+
+func TestInitPlatformsMultiSelect(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InitProject(root, InitParams{Developer: "alice", Platforms: []string{"pi", "opencode"}}); err != nil {
+		t.Fatalf("多平台初始化失败: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".pi")); err != nil {
+		t.Errorf(".pi 未落盘: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(ocplatform.PluginRelPath))); err != nil {
+		t.Errorf(".opencode 插件未落盘: %v", err)
+	}
+}
+
+func TestInitPlatformsValidation(t *testing.T) {
+	// 空列表是调用方的编程错误：静默变成「什么都不装」会把错误藏到
+	// 用户发现仓库没被宿主加载的那天。
+	t.Run("空列表报错", func(t *testing.T) {
+		_, err := InitProject(t.TempDir(), InitParams{Developer: "alice", Platforms: []string{}})
+		if err == nil || !strings.Contains(err.Error(), "平台列表为空") {
+			t.Fatalf("err = %v，期望「平台列表为空」", err)
+		}
+	})
+	t.Run("none 混排报错", func(t *testing.T) {
+		_, err := InitProject(t.TempDir(), InitParams{Developer: "alice", Platforms: []string{"none", "pi"}})
+		if err == nil || !strings.Contains(err.Error(), "none 只能单独出现") {
+			t.Fatalf("err = %v，期望「none 只能单独出现」", err)
+		}
+	})
 }
