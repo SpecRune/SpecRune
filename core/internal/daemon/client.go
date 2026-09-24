@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -35,7 +36,20 @@ func Connect() (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("连接守护进程失败 %s: %w", socketPath, err)
 	}
-	return &Client{conn: ipc.NewConn(conn)}, nil
+	return &Client{conn: ipc.NewConnWithToken(conn, currentToken())}, nil
+}
+
+// currentToken 读取本用户的访问令牌；读不到时返回空串。
+//
+// 刻意不在客户端生成令牌：生成是守护进程启动时的事。客户端拿着空令牌去
+// 连一个要求令牌的守护进程会被拒，而拒绝本身是对的信息——它说明这次调用
+// 的资格有问题，不该被「顺手造一个」掩盖过去。
+func currentToken() string {
+	p, err := platform.TokenPath()
+	if err != nil {
+		return ""
+	}
+	return platform.ReadToken(p)
 }
 
 // Call 调用一个方法。
@@ -55,6 +69,23 @@ func (c *Client) Close() error { return c.conn.Close() }
 // ErrDaemonUnavailable 表示守护进程不可用，调用方应降级为进程内直调。
 var ErrDaemonUnavailable = fmt.Errorf("SpecRune 守护进程不可用")
 
+// ErrTokenMismatch 表示守护进程在，但不认可本次调用携带的访问令牌。
+//
+// 它必须是一条独立的错误：令牌不对时守护进程是健康的，任何「说说错了就
+// 杀掉重来」的处理都会沿着令牌问题把用户的数据服务一起误伤。
+var ErrTokenMismatch = fmt.Errorf("SpecRune 访问令牌不匹配")
+
+// maxSpawnFailures 是连续拉起失败的上限。
+//
+// 规格 §3.4 要求「连续失败 3 次后停止重试并明确告警」。这里的价值不在
+// 计数本身，而在**不再静默地一遍遍重试**：拉起失败通常是环境性的（二进制
+// 不在 PATH、AF_UNIX 被策略禁用、磁盘只读），重试一万次也不会变好，
+// 反而会让每一次 Agent 调用都在启动超时上多等 5 秒。
+const maxSpawnFailures = 3
+
+// spawnFailures 记录本进程内连续拉起失败的次数，成功一次即清零。
+var spawnFailures atomic.Int32
+
 // EnsureDaemon 保证守护进程在运行，必要时把它拉起来。
 //
 // 这是「惰性启动」与「崩溃自愈」的同一个实现：调用方从不关心
@@ -65,8 +96,21 @@ var ErrDaemonUnavailable = fmt.Errorf("SpecRune 守护进程不可用")
 // 启动留下的证据，进程可能已经不在了；而连接成功本身就是「活着且就绪」
 // 的证明，比任何记录都可靠。
 func EnsureDaemon() error {
+	if spawnFailures.Load() >= maxSpawnFailures {
+		return fmt.Errorf("%w：已连续 %d 次拉起守护进程失败，停止重试。"+
+			"请用 `specrune daemon run` 前台启动一次看具体报错，"+
+			"或检查 %s 下的 daemon.log",
+			ErrDaemonUnavailable, spawnFailures.Load(), runtimeDirHint())
+	}
+
 	if err := probeDaemon(); err == nil {
+		spawnFailures.Store(0)
 		return nil
+	} else if errors.Is(err, ErrTokenMismatch) {
+		// 守护进程活着，只是不认这张票。杀掉它重来只会把一个健康的
+		// 服务换成另一个同样不认我们、而起不来的服务。
+		return fmt.Errorf("%w：%v。令牌位于 %s，删掉后重启守护进程会重新生成",
+			ErrDaemonUnavailable, err, runtimeDirHint())
 	} else if !isDialFailure(err) {
 		// 连得上但对不上协议（或响应异常）：留下的是一个僵尸。
 		// 僵尸比「没有守护进程」更糟——它会让每次调用都失败在一个
@@ -75,6 +119,7 @@ func EnsureDaemon() error {
 	}
 
 	if err := spawnDaemon(); err != nil {
+		spawnFailures.Add(1)
 		return fmt.Errorf("%w：%v", ErrDaemonUnavailable, err)
 	}
 
@@ -82,6 +127,7 @@ func EnsureDaemon() error {
 	var lastErr error
 	for time.Now().Before(deadline) {
 		if err := probeDaemon(); err == nil {
+			spawnFailures.Store(0)
 			return nil
 		} else {
 			lastErr = err
@@ -91,7 +137,27 @@ func EnsureDaemon() error {
 	if lastErr == nil {
 		lastErr = fmt.Errorf("等待超时")
 	}
+	spawnFailures.Add(1)
+	if spawnFailures.Load() >= maxSpawnFailures {
+		return fmt.Errorf("%w：守护进程在 %s 内未就绪（%v）。"+
+			"已连续 %d 次失败，后续调用将直接降级而不重试——"+
+			"详细原因见 %s/daemon.log",
+			ErrDaemonUnavailable, DefaultSocketWait, lastErr,
+			spawnFailures.Load(), runtimeDirHint())
+	}
 	return fmt.Errorf("%w：守护进程在 %s 内未就绪（%v）", ErrDaemonUnavailable, DefaultSocketWait, lastErr)
+}
+
+// runtimeDirHint 返回运行时目录；定位失败时退回一个可读的说明。
+//
+// 告警里必须带上真实路径：让用户自己去猜「日志在哪」是这类提示最常见的
+// 失败方式——而它出现的时刻恰恰是用户最需要看日志的时刻。
+func runtimeDirHint() string {
+	dir, err := platform.RuntimeDir()
+	if err != nil {
+		return "用户缓存目录下的 SpecRune/"
+	}
+	return dir
 }
 
 // probeDaemon 连接并做一次 ping。
@@ -114,9 +180,13 @@ func probeDaemon() error {
 	// 所以这个上限是真的上限，不是「大概」。
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
 
-	c := ipc.NewConn(conn)
+	c := ipc.NewConnWithToken(conn, currentToken())
 	var ping ipc.PingResult
 	if err := c.Call(1, ipc.MethodDaemonPing, struct{}{}, &ping); err != nil {
+		var rpcErr *ipc.Error
+		if errors.As(err, &rpcErr) && rpcErr.Code == ipc.CodeUnauthorized {
+			return fmt.Errorf("%w: %s", ErrTokenMismatch, rpcErr.Message)
+		}
 		return fmt.Errorf("守护进程无响应: %w", err)
 	}
 	if !ping.OK {

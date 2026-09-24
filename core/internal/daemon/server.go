@@ -14,6 +14,8 @@ package daemon
 
 import (
 	"context"
+	"crypto/subtle"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -223,9 +225,9 @@ func (s *Server) Serve() error {
 var ErrAlreadyRunning = fmt.Errorf("已有一个 SpecRune 守护进程在运行")
 
 func (s *Server) serveConn(raw net.Conn) {
-	// 身份校验：Unix 上比对 UID；Windows 上由用户目录 ACL 覆盖。
-	// 失败了也不拒绝——令牌才是主防线，而拒绝会让异常环境下的守护
-	// 进程整体不可用。
+	// 身份校验：Unix 上比对 UID；Windows 上没有对应能力，由「用户目录
+	// ACL + 访问令牌」覆盖。身份确实不符才断开——取不出身份（平台不支持）
+	// 不算不符，那种情况下继续由令牌把关，而不是把守护进程变成不可用。
 	if ok, unsupported := platform.VerifyPeerOwner(raw); !ok && !unsupported {
 		s.Logf("拒绝来自其他用户的连接: %s", raw.RemoteAddr())
 		_ = raw.Close()
@@ -245,12 +247,35 @@ func (s *Server) serveConn(raw net.Conn) {
 	}()
 
 	h := &handler{server: s, conn: conn}
-	if err := ipc.ServeConn(conn, h); err != nil {
+	if err := ipc.ServeConnWithAuth(conn, h, s.authorize()); err != nil {
 		select {
 		case <-conn.Done():
 		default:
-			s.Logf("连接结束: %v", err)
+			// 令牌不对是安全事件，必须留痕：它能解释「为什么某个客户端
+			// 今天突然全都调不通」，否则用户只会看到一片RPC错误。
+			if errors.Is(err, ipc.ErrUnauthorized) {
+				s.Logf("拒绝未授权连接: %v", err)
+			} else {
+				s.Logf("连接结束: %v", err)
+			}
 		}
+	}
+}
+
+// authorize 返回本守护进程的鉴权函数。
+//
+// 令牌是空的唯一情况是令牌文件读不出来（首次启动写失败）。此时不校验：
+// 一个把自己锁死、任何客户端都连不上的守护进程，比少一道校验更糟。
+func (s *Server) authorize() ipc.AuthFunc {
+	expected := s.Token()
+	if expected == "" {
+		return nil
+	}
+	return func(req *ipc.Request) *ipc.Error {
+		if subtle.ConstantTimeCompare([]byte(req.Token), []byte(expected)) != 1 {
+			return ipc.NewError(ipc.CodeUnauthorized, "访问令牌无效")
+		}
+		return nil
 	}
 }
 

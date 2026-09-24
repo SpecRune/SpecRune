@@ -29,15 +29,32 @@ const (
 	CodeMethodNotFound = -32601
 	CodeInvalidParams  = -32602
 	CodeInternalError  = -32603
+	// CodeUnauthorized 是本项目的自定义错误码（-32000 段为 JSON-RPC
+	// 预留给实现的区间）：访问令牌缺失或不匹配。
+	//
+	// 它必须有别于「方法不存在」这类普通错误：客户端要靠这个码区分
+	// 「守护进程在，但我没有资格调它」与「守护进程坏了」。前者要去核
+	// 令牌文件，后者才需要杀进程重来——混在一起会导致客户端在令牌
+	// 不一致时反复杀掉一个健康的守护进程。
+	CodeUnauthorized = -32001
 )
 
 // Request 是一条 JSON-RPC 请求（ID 为空表示通知）。
+//
+// Token 是本项目的扩展字段：JSON-RPC 本身没有「请求头」的位置，
+// 而守护进程能读写任意已注册仓库，调用资格必须在每一次请求上校验。
+// 放在顶层而不是塞进每个方法的 params 里，是为了让校验只有一处实现——
+// 三十多个方法各带一个 token 字段，迟早会漏掉其中的某一个。
 type Request struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id,omitempty"`
 	Method  string          `json:"method"`
 	Params  json.RawMessage `json:"params,omitempty"`
+	Token   string          `json:"token,omitempty"`
 }
+
+// ErrUnauthorized 表示一条连接因鉴权失败被服务端关闭。
+var ErrUnauthorized = errors.New("specrune: 访问令牌无效")
 
 // IsNotification 判断是否为通知（无需回复）。
 func (r *Request) IsNotification() bool { return len(r.ID) == 0 }
@@ -80,16 +97,22 @@ type Conn struct {
 	raw    io.ReadWriteCloser
 	reader *bufio.Reader
 	writeM sync.Mutex
+	// token 是每条请求都要捎上的访问令牌，见 Request.Token。
+	token string
 
 	closeOnce sync.Once
 	closed    chan struct{}
 }
 
 // NewConn 包装一条底层连接。
-func NewConn(rw io.ReadWriteCloser) *Conn {
+func NewConn(rw io.ReadWriteCloser) *Conn { return NewConnWithToken(rw, "") }
+
+// NewConnWithToken 包装一条底层连接并附带访问令牌。
+func NewConnWithToken(rw io.ReadWriteCloser, token string) *Conn {
 	return &Conn{
 		raw:    rw,
 		reader: bufio.NewReaderSize(rw, 64<<10),
+		token:  token,
 		closed: make(chan struct{}),
 	}
 }
@@ -111,7 +134,7 @@ func (c *Conn) Notify(method string, params any) error {
 	if err != nil {
 		return err
 	}
-	return c.Send(&Request{JSONRPC: "2.0", Method: method, Params: raw})
+	return c.Send(&Request{JSONRPC: "2.0", Method: method, Params: raw, Token: c.token})
 }
 
 // ReadRequest 读取并解析一条请求。
@@ -202,11 +225,23 @@ func (c *Conn) Close() error {
 // Done 在连接关闭时关闭，供 select 使用。
 func (c *Conn) Done() <-chan struct{} { return c.closed }
 
+// AuthFunc 校验一条请求的调用资格，返回非 nil 表示拒绝。
+type AuthFunc func(req *Request) *Error
+
 // ServeConn 在一条连接上跑请求循环，直到连接关闭。
 //
 // 单连接串行处理：本项目并发量极小，串行反而让「同一客户端的请求
 // 按发出顺序生效」成为可依赖的语义（任务状态变更尤其需要）。
-func ServeConn(c *Conn, h Handler) error {
+func ServeConn(c *Conn, h Handler) error { return ServeConnWithAuth(c, h, nil) }
+
+// ServeConnWithAuth 在一条连接上跑请求循环，每条请求先过 auth。
+//
+// 鉴权失败的处置是「回一条错误 + 关闭连接」而不是「每次都回错误继续聊」：
+// 令牌不对意味着对面不是我们认可的调用方，它没有资格占用这条连接，
+// 也没有资格靠反复试探来猜令牌。
+//
+// auth 为 nil 表示不校验（测试与进程内直连场景）。
+func ServeConnWithAuth(c *Conn, h Handler, auth AuthFunc) error {
 	for {
 		req, err := c.ReadRequest()
 		if err != nil {
@@ -217,6 +252,15 @@ func ServeConn(c *Conn, h Handler) error {
 				continue
 			}
 			return err
+		}
+
+		if auth != nil {
+			if authErr := auth(req); authErr != nil {
+				if !req.IsNotification() {
+					_ = c.Send(&Response{JSONRPC: "2.0", ID: req.ID, Error: authErr})
+				}
+				return fmt.Errorf("%w: %s", ErrUnauthorized, authErr.Message)
+			}
 		}
 
 		result, rpcErr := h.Handle(req)
@@ -244,7 +288,7 @@ func (c *Conn) Call(id int64, method string, params, out any) error {
 		return err
 	}
 	// Send 内部已经持有写锁；这里再加一次会是同一把不可重入锁上的自死锁。
-	if err := c.Send(&Request{JSONRPC: "2.0", ID: rawID, Method: method, Params: rawParams}); err != nil {
+	if err := c.Send(&Request{JSONRPC: "2.0", ID: rawID, Method: method, Params: rawParams, Token: c.token}); err != nil {
 		return err
 	}
 

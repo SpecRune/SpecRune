@@ -28,6 +28,14 @@ func AFUnixSupported() error {
 		// 退到系统临时目录，探测本身不应因为缓存目录问题而失败
 		dir = os.TempDir()
 	}
+	// 清理上一次留下的过期探针文件，再开始本次探测。
+	//
+	// Windows 上 ln.Close() 之后紧接着 os.Remove 偶尔仍返回 Access is denied
+	//（内核释放那个文件对象要晚一步），于是每次启动都可能留一个 0 字节残骸。
+	// 文件名带 PID 让它们互相不冲突，但没人回收的话 %LOCALAPPDATA%\SpecRune
+	// 里会越堆越多——而用户完全不知道那是什么。
+	sweepStaleProbes(dir)
+
 	probe, err := checkSocketPath(filepath.Join(dir, fmt.Sprintf("specrune-probe-%d.sock", os.Getpid())))
 	if err != nil {
 		// 路径太长也要能探测：换临时目录里的极短名
@@ -56,6 +64,33 @@ func AFUnixSupported() error {
 	_ = ln.Close()
 	_ = os.Remove(probe)
 	return nil
+}
+
+// sweepStaleProbes 删掉一天前的探针残骸。
+//
+// 只碰自己认得的文件（specrune-probe-*.sock），且只看修改时间：删别人的
+// 套接字文件会让别的守护进程下次起不来，那种错误既难归因也不可恢复。
+// 删除失败的忽略——它们是零字节垃圾，不值得为它们阻塞启动。
+func sweepStaleProbes(dir string) {
+	const maxAge = 24 * time.Hour
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasPrefix(name, "specrune-probe-") || !strings.HasSuffix(name, ".sock") {
+			continue
+		}
+		info, ierr := e.Info()
+		if ierr != nil {
+			continue
+		}
+		if time.Since(info.ModTime()) < maxAge {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, name))
+	}
 }
 
 // DialTimeout 以带超时的方式连接本地套接字。

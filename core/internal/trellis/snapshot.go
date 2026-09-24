@@ -30,9 +30,14 @@ const (
 	// SnapshotIndexVersion 是索引格式版本。
 	SnapshotIndexVersion = 1
 	// MaxSnapshotIndex 是索引里保留的条目上限（超出后淘汰最旧）。
-	MaxSnapshotIndex = 500
+	//
+	// 规格 §3.4 与 §8 定的是「单仓库快照保留最近 50 份」，对齐这个数而不
+	// 是给一个更宽松的值是有意的：快照是可丢弃的观测数据，它的价值集中在
+	// 最近几轮（解释这一轮为什么注入/没注入某条规范），攒到几百份只会让
+	// 看板变慢、让真正该看的那几条淹没在列表里。
+	MaxSnapshotIndex = 50
 	// MaxSnapshotFiles 是磁盘上保留的快照文件上限。
-	MaxSnapshotFiles = 500
+	MaxSnapshotFiles = 50
 )
 
 // SnapshotEntry 是一条被选中并注入的规范/研究文件。
@@ -180,6 +185,7 @@ func SaveSnapshot(repoRoot string, rec *SnapshotRecord) error {
 		items = items[:MaxSnapshotIndex]
 	}
 	idx.Items = items
+	pruneSnapshotFiles(repoRoot)
 
 	enc, err := json.MarshalIndent(idx, "", "  ")
 	if err != nil {
@@ -246,6 +252,35 @@ func ListSnapshots(repoRoot string) []SnapshotMeta {
 	copy(out, idx.Items)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt > out[j].CreatedAt })
 	return out
+}
+
+// pruneSnapshotFiles 把磁盘上的快照正文文件裁到 MaxSnapshotFiles 份。
+//
+// 索引与磁盘是两份独立的真相，只裁索引不删文件会留下「索引里查不到、
+// 磁盘上还在」的孤儿——它们会一直累积，而用户从看板上完全看不见这件事
+// （看板读的是索引）。文件名自带 UTC 时间戳且字典序等于时间序，
+// 直接排序取最旧的删即可，不需要读正文。
+func pruneSnapshotFiles(repoRoot string) {
+	dir := snapshotsDir(repoRoot)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		n := e.Name()
+		if e.IsDir() || !strings.HasSuffix(n, ".json") || n == "index.json" {
+			continue
+		}
+		names = append(names, n)
+	}
+	if len(names) <= MaxSnapshotFiles {
+		return
+	}
+	sort.Strings(names)
+	for _, n := range names[:len(names)-MaxSnapshotFiles] {
+		_ = os.Remove(filepath.Join(dir, n))
+	}
 }
 
 // CountSnapshots 返回磁盘上的快照数量。
