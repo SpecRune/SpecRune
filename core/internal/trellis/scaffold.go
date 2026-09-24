@@ -1072,8 +1072,17 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		res.Updated = append(res.Updated, piRes.Updated...)
 		res.Skipped = append(res.Skipped, piRes.Skipped...)
 		res.Notes = append(res.Notes, piRes.Notes...)
+	case "opencode":
+		ocRes, oerr := InstallOpencodePlatform(repoRoot, p.Force, recorder)
+		if oerr != nil {
+			return nil, oerr
+		}
+		res.Created = append(res.Created, ocRes.Created...)
+		res.Updated = append(res.Updated, ocRes.Updated...)
+		res.Skipped = append(res.Skipped, ocRes.Skipped...)
+		res.Notes = append(res.Notes, ocRes.Notes...)
 	default:
-		return nil, fmt.Errorf("未知平台 %q（当前支持 pi / none）", platform)
+		return nil, fmt.Errorf("未知平台 %q（当前支持 pi / opencode / none）", platform)
 	}
 
 	// 项目根的 `.gitattributes`：journal 用 merge=union 归并。
