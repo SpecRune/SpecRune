@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"specrune/internal/trellis/ocplatform"
 	"specrune/internal/trellis/piplatform"
 )
 
@@ -27,7 +28,7 @@ const (
 // 顺序有意义：`.trellis` 在首位，因为 uninstall 的目录清理按这个顺序做，
 // 而 `.trellis` 必须最后整体删除（它是唯一一个「整体删」而不是「清空的
 // 子目录也删」的目录）。
-var AllManagedDirs = []string{DirWorkflow, PiConfigDir}
+var AllManagedDirs = []string{DirWorkflow, PiConfigDir, ocplatform.PlatformDir}
 
 // PiConfigDir 是 Pi 平台的配置目录。
 const PiConfigDir = ".pi"
@@ -40,12 +41,13 @@ type PlatformTemplate struct {
 	Content string
 }
 
-// PlatformTemplates 返回 Pi 平台的模板集合。
+// PlatformTemplates 返回全部平台的模板集合。
 //
 // 这张表是 `specrune update` 的「应当是什么」与清单里「曾经写过什么」之间的
 // 桥梁，也是 uninstall 判断「这个路径归不归我们」的依据。它必须与
-// InstallPiPlatform 实际写出的文件逐项一致——两边一旦漂移，uninstall 就会
-// 漏删（模板里有、清单里没有）或误删（清单里有、模板里没有且无人认领）。
+// InstallPiPlatform / InstallOpencodePlatform 实际写出的文件逐项一致——两边
+// 一旦漂移，uninstall 就会漏删（模板里有、清单里没有）或误删（清单里有、
+// 模板里没有且无人认领）。
 func PlatformTemplates() map[string]string {
 	out := map[string]string{}
 	for _, a := range piplatform.Agents() {
@@ -63,21 +65,45 @@ func PlatformTemplates() map[string]string {
 	// （见 managedremoval.go 的受管结构化文件表），因为用户往往在里面还有
 	// 自己的键。
 	out[piplatform.SettingsPath] = piplatform.SettingsJSON()
+	// OpenCode 的插件是纯自有文件，落盘即全部内容，模板就是源码本身。
+	out[ocplatform.PluginRelPath] = ocplatform.PluginSource()
 	return out
+}
+
+// PlatformOfTemplate 返回一条受管模板路径所属的平台 id。
+//
+// update 靠它决定「这个模板要不要纳入本次更新」：只有清单里已有对应平台
+// 条目的项目才认领该模板。返回空串表示不属于任何平台（不该发生，模板表
+// 里目前只有两个平台的路径；空串在调用方按「跳过」处理）。
+func PlatformOfTemplate(posixPath string) string {
+	normalized := toPosixPath(posixPath)
+	switch {
+	case strings.HasPrefix(normalized, PiConfigDir+"/"):
+		return "pi"
+	case strings.HasPrefix(normalized, ocplatform.PlatformDir+"/"):
+		return "opencode"
+	default:
+		return ""
+	}
 }
 
 // ConfiguredPlatforms 探测当前项目已装配的平台。
 //
 // 判据是「清单里有该平台的模板条目」，而不是「该平台的目录存在」。目录可能
-// 早于本工具就存在（用户自己的 Pi 配置），只看目录会把用户配置当成我们装的，
-// 于是 update 往里铺模板、uninstall 把它删掉。
+// 早于本工具就存在（用户自己的 Pi / OpenCode 配置），只看目录会把用户配置
+// 当成我们装的，于是 update 往里铺模板、uninstall 把它删掉。
 func ConfiguredPlatforms(cwd string) map[string]bool {
 	out := map[string]bool{}
 	hashes := LoadHashes(cwd)
 	for p := range PlatformTemplates() {
-		if strings.HasPrefix(p, PiConfigDir+"/") && hashes[p] != "" {
+		if hashes[p] == "" {
+			continue
+		}
+		if strings.HasPrefix(p, PiConfigDir+"/") {
 			out["pi"] = true
-			return out
+		}
+		if strings.HasPrefix(p, ocplatform.PlatformDir+"/") {
+			out["opencode"] = true
 		}
 	}
 	return out
@@ -95,11 +121,12 @@ type PlatformInfo struct {
 
 // platformDisplay 是各平台 id 对应的展示信息。
 //
-// 目前只有一个平台（pi）。上游是 22 个平台一张大表，我们刻意不照搬：
-// 多平台那套「一份 workflow.md 用 [Platform] 标记块切分」的机制只在
-// 真有多个平台时才有意义，单平台硬塞只会让维护者永远不知道哪块该改。
+// 上游是 22 个平台一张大表，我们刻意不照搬：多平台那套「一份 workflow.md 用
+// [Platform] 标记块切分」的机制只在真有多个平台时才有意义。目前的两个平台
+// 各自独立成目录（`.pi/` 与 `.opencode/`），共享 `.trellis/` 数据层。
 var platformDisplay = map[string]PlatformInfo{
-	"pi": {ID: "pi", DisplayName: "Pi Agent", ConfigDir: PiConfigDir + "/"},
+	"pi":       {ID: "pi", DisplayName: "Pi Agent", ConfigDir: PiConfigDir + "/"},
+	"opencode": {ID: "opencode", DisplayName: "OpenCode v2", ConfigDir: ocplatform.PlatformDir + "/"},
 }
 
 // ConfiguredPlatformInfos 返回当前项目已装配平台的展示信息。

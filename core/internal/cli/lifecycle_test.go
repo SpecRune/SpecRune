@@ -147,6 +147,21 @@ func TestUninstallRemovesEverythingManaged(t *testing.T) {
 	}
 }
 
+func TestUninstallRemovesOpencodePlugin(t *testing.T) {
+	root := t.TempDir()
+	if _, err := trellis.InitProject(root, trellis.InitParams{Developer: "alice", Platform: "opencode"}); err != nil {
+		t.Fatalf("初始化失败: %v", err)
+	}
+	app := &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
+	t.Setenv("TRELLIS_ALLOW_DIRTY_UNINSTALL", "1")
+	if err := app.cmdUninstall([]string{"--yes"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".opencode")); !os.IsNotExist(err) {
+		t.Fatal(".opencode/ 里的插件删完之后目录也应被清理")
+	}
+}
+
 func TestUninstallRefusesWithoutManifest(t *testing.T) {
 	root, _ := initProject(t)
 	if err := os.Remove(trellis.HashesPath(root)); err != nil {

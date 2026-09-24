@@ -425,12 +425,10 @@ func (a *App) collectUpdateTemplates(root string, hashes trellis.TemplateHashes)
 	}
 
 	// 平台模板只在「清单里已经有该平台的条目」时才纳入——目录存在不等于我们
-	// 装的（用户可能比本工具更早就在用 Pi）。
-	for platform := range trellis.ConfiguredPlatforms(root) {
-		if platform != "pi" {
-			continue
-		}
-		for p, content := range trellis.PlatformTemplates() {
+	// 装的（用户可能比本工具更早就在用 Pi 或 OpenCode）。
+	configured := trellis.ConfiguredPlatforms(root)
+	for p, content := range trellis.PlatformTemplates() {
+		if configured[trellis.PlatformOfTemplate(p)] {
 			out[p] = content
 		}
 	}

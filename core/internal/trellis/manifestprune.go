@@ -48,15 +48,15 @@ func PruneOrphanManifestKeys(cwd string, hashes TemplateHashes, options PruneOpt
 		persist = *options.Persist
 	}
 
+	// 已配置平台的模板并集。按 PlatformOfTemplate 归属过滤，而不是硬编码
+	// 平台名：新平台（opencode）接入时如果漏改这里，它的清单条目会在
+	// uninstall 的清单自愈阶段被当孤立数据剪掉——文件永远删不掉，且只在
+	// 真正卸载时才暴露症状。
 	known := map[string]bool{}
-	for platform := range ConfiguredPlatforms(cwd) {
-		if platform == "pi" {
-			for p := range PlatformTemplates() {
-				if !strings.HasPrefix(p, PiConfigDir+"/") {
-					continue
-				}
-				known[p] = true
-			}
+	configured := ConfiguredPlatforms(cwd)
+	for p := range PlatformTemplates() {
+		if configured[PlatformOfTemplate(p)] {
+			known[p] = true
 		}
 	}
 	for _, item := range AllMigrations() {
