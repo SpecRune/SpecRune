@@ -1,0 +1,459 @@
+// Package cli 实现 specrune 命令行入口。
+//
+// 分层约定：命令**优先走守护进程**，守护进程不可用时降级为进程内直调。
+// 这条降级路径不是「容错」而是一条硬约束：一个起不来的守护进程不该让
+// 用户的 Agent 停在原地等它。降级时命令仍然完整工作，只是失去了
+// 「跨会话共享状态」与「实时看板」这两个只有常驻进程才能提供的价值。
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"specrune/internal/daemon"
+	"specrune/internal/trellis"
+)
+
+// App 是一次 CLI 调用的上下文。
+type App struct {
+	Version string
+	Stdout  io.Writer
+	Stderr  io.Writer
+	Stdin   io.Reader
+	Cwd     string
+}
+
+// New 构造一个 App。
+func New(version string) *App {
+	cwd, _ := os.Getwd()
+	return &App{Version: version, Stdout: os.Stdout, Stderr: os.Stderr, Stdin: os.Stdin, Cwd: cwd}
+}
+
+// UsageError 表示调用方式有误（退出码 2，与「执行失败」区分开）。
+type UsageError struct{ Msg string }
+
+func (e *UsageError) Error() string { return e.Msg }
+
+func usagef(format string, args ...any) error {
+	return &UsageError{Msg: fmt.Sprintf(format, args...)}
+}
+
+// Run 解析并执行一条命令，返回进程退出码。
+func (a *App) Run(args []string) int {
+	if len(args) == 0 {
+		a.printHelp()
+		return 0
+	}
+
+	command := args[0]
+	rest := args[1:]
+
+	var err error
+	switch command {
+	case "help", "-h", "--help":
+		a.printHelp()
+		return 0
+	case "version", "-v", "--version":
+		fmt.Fprintln(a.Stdout, a.Version)
+		return 0
+
+	case "init":
+		err = a.cmdInit(rest)
+	case "context":
+		err = a.cmdContext(rest)
+	case "inject":
+		err = a.cmdInject(rest)
+	case "packages":
+		err = a.cmdPackages(rest)
+	case "specs", "spec":
+		err = a.cmdSpecs(rest)
+
+	case "task":
+		err = a.cmdTask(rest)
+	case "tasks":
+		err = a.cmdTask(append([]string{"list"}, rest...))
+	case "session":
+		err = a.cmdSession(rest)
+	case "mem":
+		err = a.cmdMem(rest)
+
+	case "daemon":
+		err = a.cmdDaemon(rest)
+	case "console":
+		err = a.cmdConsole(rest)
+	case "repo":
+		err = a.cmdRepo(rest)
+	case "snapshot", "snapshots":
+		err = a.cmdSnapshot(rest)
+	case "subagent":
+		err = a.cmdSubagent(rest)
+	case "channel":
+		err = a.cmdChannel(rest)
+
+	case "update":
+		err = a.cmdUpdate(rest)
+	case "uninstall":
+		err = a.cmdUninstall(rest)
+	case "ablate":
+		err = a.cmdAblate(rest)
+	case "restore":
+		err = a.cmdRestore(rest)
+	case "platforms":
+		err = a.cmdPlatforms(rest)
+	case "workflow":
+		err = a.cmdWorkflow(rest)
+
+	default:
+		fmt.Fprintf(a.Stderr, "未知命令: %s\n\n", command)
+		a.printHelp()
+		return 2
+	}
+
+	if err == nil {
+		return 0
+	}
+	var ue *UsageError
+	if errors.As(err, &ue) {
+		fmt.Fprintln(a.Stderr, "错误: "+ue.Msg)
+		return 2
+	}
+	// silentExit：结果已经输出过，只需要一个退出码。
+	// 它不打印任何东西——把「没有活跃任务」渲染成一行红色错误，
+	// 会让脚本里常见的 `if specrune task current >/dev/null` 噪声满屏。
+	var se *silentExit
+	if errors.As(err, &se) {
+		return se.code
+	}
+	fmt.Fprintln(a.Stderr, "错误: "+err.Error())
+	return 1
+}
+
+func (a *App) printHelp() {
+	fmt.Fprint(a.Stdout, `specrune — spec-driven workflow for AI coding agents
+
+用法:
+  specrune <命令> [参数]
+
+项目:
+  init [--developer N] [--type T] [--package NAME=PATH]
+                           在当前目录建立 .trellis/ 结构
+                            --type: backend | frontend | fullstack，
+                            留空按磁盘线索探测（探测不出按 fullstack）
+  context [--mode MODE]    输出会话上下文（default / record / packages / phase）
+  inject [--prompt TEXT]   输出逐轮状态面包屑（供钩子调用）
+  packages                 输出包与规范目录信息
+  specs [--package PKG]    列出规范文件
+
+任务:
+  task create <标题> --description <描述>
+  task start <任务> [--allow-empty-context]
+  task current [--source] [--json]
+  task finish
+  task list [--mine] [--status S] [--json]
+  task show <任务>
+  task archive <任务> [--skip-branch-validation] [--no-commit]
+  task rename <任务> <新slug> [--dry-run]
+  task add-context <任务> <implement|check> <文件> [原因]
+  task list-context <任务>
+  task validate <任务>
+  task add-subtask <父> <子>
+  task remove-subtask <父> <子>
+  task set-branch <任务> <分支>
+  task set-meta <任务> <键> <值>
+
+会话:
+  session record --title <标题>  把本轮会话记入 journal 并更新 index.md
+                    [--summary S] [--commit oid,...] [--change X] [--test Y]
+                    [--next-step Z] [--package P] [--branch B] [--no-commit]
+
+历史会话检索:
+  mem [list]               列出各平台的历史会话
+  mem search <关键词>       按关键词检索历史会话内容
+  mem context <会话 id>     下钻：命中密度最高的若干轮 + 上下文
+  mem extract <会话 id>     导出清洗后的完整对话（--phase / --grep 过滤）
+  mem projects             列出有活动的项目目录
+  mem help                 查看 mem 的完整选项说明
+
+守护进程:
+  daemon run               前台运行守护进程
+  daemon start             后台启动（惰性启动也会自动做这件事）
+  daemon status [--json]   查看状态
+  daemon stop              停止守护进程
+  daemon restart           重启
+  daemon logs [--tail N]   查看日志
+
+生命周期:
+  update [--dry-run]        把模板更新到当前版本（三向合并：你改过的文件会问）
+             [-f|--force]      全部覆盖
+             [-s|--skip-all]   全部跳过
+             [-n|--create-new] 全部另存为 .new
+             [--allow-downgrade] 允许降级
+             [--migrate]       应用待处理的路径迁移
+  uninstall [-y] [--dry-run]  移除本工具写入的全部文件与 .trellis/
+  ablate [-y] [--dry-run]     临时抹掉全部痕迹（可精确还原，用于对照实验）
+  restore [-y] [--dry-run]    从 ablate 事务精确还原
+
+观察:
+  console [--addr HOST:PORT] [--open]   启动只读控制台
+  snapshot list            列出注入快照
+  snapshot show <id>        查看一份快照
+  snapshot diff <from> <to> 比较两份快照（前缀缓存友好性）
+  repo list                列出已注册仓库
+  repo register <路径>      登记一个仓库
+  subagent list            列出子代理运行实例
+
+通用:
+  --json                   以 JSON 输出（在支持的子命令上）
+  --repo <路径>             指定仓库根（默认从当前目录向上寻找）
+  version                  打印版本
+  help                     显示本帮助
+`)
+}
+
+// =============================================================================
+// 参数解析
+// =============================================================================
+
+// argSet 是一次解析后的参数集合。
+type argSet struct {
+	positional []string
+	flags      map[string]string
+	bools      map[string]bool
+	// multis 保留可重复选项的全部取值（如 `--meta a=1 --meta b=2`）。
+	// flags 只留最后一个——对单选选项，那是自然语义；对 --meta，
+	// 静默丢掉前面几个会让用户以为设置成功了。
+	multis map[string][]string
+}
+
+// parseArgs 解析参数。
+//
+// 手写而不是用 flag 包：这里需要「子命令 + 位置参数 + 可出现在任意位置的
+// 长选项」这一组合，而 flag 包在遇到第一个位置参数后就会停止解析选项，
+// `task create <title> --slug x` 这种最自然的写法会直接失败。
+func parseArgs(args []string, boolFlags ...string) *argSet {
+	boolSet := map[string]bool{}
+	for _, b := range boolFlags {
+		boolSet[b] = true
+	}
+	out := &argSet{flags: map[string]string{}, bools: map[string]bool{}, multis: map[string][]string{}}
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			out.positional = append(out.positional, args[i+1:]...)
+			break
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			out.positional = append(out.positional, arg)
+			continue
+		}
+		name := strings.TrimLeft(arg, "-")
+		if eq := strings.Index(name, "="); eq >= 0 {
+			key, val := name[:eq], name[eq+1:]
+			out.flags[key] = val
+			out.multis[key] = append(out.multis[key], val)
+			continue
+		}
+		if boolSet[name] {
+			out.bools[name] = true
+			continue
+		}
+		// 短选项聚合：`-abc` 等价于 -a -b -c（仅当全是布尔）
+		if len(name) > 1 && !strings.HasPrefix(arg, "--") {
+			allBool := true
+			for _, r := range name {
+				if !boolSet[string(r)] {
+					allBool = false
+					break
+				}
+			}
+			if allBool {
+				for _, r := range name {
+					out.bools[string(r)] = true
+				}
+				continue
+			}
+		}
+		if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+			out.flags[name] = args[i+1]
+			out.multis[name] = append(out.multis[name], args[i+1])
+			i++
+			continue
+		}
+		out.bools[name] = true
+	}
+	return out
+}
+
+func (s *argSet) flag(names ...string) string {
+	for _, n := range names {
+		if v, ok := s.flags[n]; ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// raw 返回选项的原始取值，以及它**是否出现过**。
+//
+// flag 把「没写」和「写成了空串」都折叠成 ""，对多数选项没问题；但当空串
+// 与非空串语义不同时（`--grep ""` 是「切不出 token 的关键词」，不是「没写
+// 关键词」），必须能区分这两者。
+func (s *argSet) raw(name string) (string, bool) {
+	v, ok := s.flags[name]
+	return v, ok
+}
+
+func (s *argSet) boolFlag(names ...string) bool {
+	for _, n := range names {
+		if s.bools[n] {
+			return true
+		}
+		if v, ok := s.flags[n]; ok {
+			switch strings.ToLower(v) {
+			case "true", "yes", "1", "on":
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// multi 返回一个可重复选项的全部取值。
+func (s *argSet) multi(names ...string) []string {
+	for _, n := range names {
+		if v, ok := s.multis[n]; ok {
+			return v
+		}
+	}
+	return nil
+}
+
+func (s *argSet) arg(i int) string {
+	if i < len(s.positional) {
+		return s.positional[i]
+	}
+	return ""
+}
+
+// =============================================================================
+// 仓库定位
+// =============================================================================
+
+// repoRoot 解析仓库根。
+//
+// 顺序：显式 --repo → 环境变量 → 从当前目录向上找 `.trellis/`。
+// 找不到时返回当前目录（而不是报错），让具体命令给出更贴切的提示——
+// 「没有 .trellis」和「任务不存在」是两个不同的诊断。
+func (a *App) repoRoot(flags *argSet) string {
+	if v := flags.flag("repo", "root"); v != "" {
+		abs, err := filepath.Abs(v)
+		if err == nil {
+			return abs
+		}
+		return v
+	}
+	if v := strings.TrimSpace(os.Getenv("SPECRUNE_REPO")); v != "" {
+		if abs, err := filepath.Abs(v); err == nil {
+			return abs
+		}
+		return v
+	}
+	return trellis.FindRepoRoot(a.Cwd)
+}
+
+// requireRepo 在需要 `.trellis/` 存在的命令里做前置校验。
+func (a *App) requireRepo(flags *argSet) (string, error) {
+	root := a.repoRoot(flags)
+	if info, err := os.Stat(trellis.WorkflowDir(root)); err != nil || !info.IsDir() {
+		return root, fmt.Errorf("当前目录不是一个 SpecRune 项目：%s 不存在。\n  在仓库根目录运行 specrune init 初始化。",
+			trellis.WorkflowDir(root))
+	}
+	return root, nil
+}
+
+func (a *App) session(flags *argSet) (platform, contextKey string) {
+	return trellis.ResolveSession(flags.flag("context-key", "contextKey"))
+}
+
+// sessionForTask 解析会话身份，并把「本轮将要执行的 task 子命令」告诉解析器。
+//
+// 多出来的这两个参数是给 shell 票据用的。宿主把会话 id 交给钩子、却不交给
+// 钩子派生出的 shell 子进程，所以钩子在 shell 命令执行前写一张 30 秒的票据，
+// 命令侧再读回来。票据只有在「新鲜 + 属于本仓库 + 匹配正在执行的子命令」
+// 三条同时成立时才算数——因此必须把命令名与任务引用传下去，否则票据通道
+// 要么用不上，要么会被一条不相干的命令误用。
+func (a *App) sessionForTask(command, taskRef string, flags *argSet) (platform, contextKey string) {
+	return trellis.ResolveSessionFor(trellis.ResolveOptions{
+		ContextKeyOverride: flags.flag("context-key", "contextKey"),
+		TicketCommand:      command,
+		TicketTaskRef:      taskRef,
+		Cwd:                a.Cwd,
+	})
+}
+
+// =============================================================================
+// 远程优先 / 本地兜底
+// =============================================================================
+
+// call 优先通过守护进程执行，失败则退回本地执行。
+//
+// `local` 为 nil 表示这条命令没有本地实现（只有常驻进程能做，例如
+// 看板与子代理派发），此时守护进程不可用就是真正的失败。
+func (a *App) call(method string, params any, out any, local func() error) error {
+	if local == nil {
+		client, err := daemon.ClientWithDaemon()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = client.Close() }()
+		return client.Call(method, params, out)
+	}
+	return daemon.CallWithFallback(method, params, out, local)
+}
+
+// printJSON 以 JSON 输出。
+func (a *App) printJSON(v any) error {
+	enc, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(a.Stdout, string(enc))
+	return err
+}
+
+// =============================================================================
+// 输出小工具
+// =============================================================================
+
+func statusLabel(status string) string {
+	switch status {
+	case trellis.StatusPlanning:
+		return "planning"
+	case trellis.StatusInProgress:
+		return "in_progress"
+	case trellis.StatusCompleted, trellis.StatusDone:
+		return "completed"
+	case "active":
+		return "active"
+	case "":
+		return "unknown"
+	}
+	return status
+}
+
+func padRight(s string, n int) string {
+	w := 0
+	for range s {
+		w++
+	}
+	if w >= n {
+		return s
+	}
+	return s + strings.Repeat(" ", n-w)
+}

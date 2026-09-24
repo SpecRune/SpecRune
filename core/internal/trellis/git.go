@@ -1,0 +1,259 @@
+package trellis
+
+import (
+	"context"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+// gitTimeout 与上游一致：git 探测设 2 秒硬上限。
+//
+// 为什么要设：网络文件系统或巨大仓库上 `git status` 可能挂住，
+// 而上下文生成在每次会话启动的关键路径上，不能无限等待。
+const gitTimeout = 2 * time.Second
+
+// ProbeTimeout 是「跨引用探测」这类可能慢得多的 git 调用的超时。
+//
+// 上游 `add_session.py` 给 `for-each-ref` / `git grep <多个 ref>` 设了 15 秒，
+// 而不是 2 秒：前者要枚举一个真实仓库里可能上千个引用，后者要在多个引用的
+// 历史里搜文本，都是与仓库体量成正比的活。沿用 2 秒会把「仓库大了」变成
+// 「功能随机失灵」，且只在别人的机器上复现。
+const ProbeTimeout = 15 * time.Second
+
+// RunGit 执行 git 命令，返回 (退出码, 标准输出, 错误)。
+//
+// 丢弃 stderr：绝大多数调用点只关心「成不成」。需要读 stderr 做判定的
+// （例如把 `ignored by .gitignore` 与其它 git add 失败区分开）用 RunGitFull。
+func RunGit(args []string, dir string) (int, string, error) {
+	code, out, _, err := RunGitFull(args, dir, gitTimeout)
+	return code, out, err
+}
+
+// RunGitFull 执行 git 命令，额外返回标准错误，并可指定超时。
+//
+// stderr 是这里的必需产物而非调试信息：`git add` 失败时，「被 .gitignore
+// 挡了」与「索引被锁了」需要走完全不同的分支——前者说明用户有意让 git
+// 别碰这棵树，重试永远不会成功；后者是瞬时的。只拿到一个非零退出码就
+// 分不出来。
+func RunGitFull(args []string, dir string, timeout time.Duration) (int, string, string, error) {
+	if timeout <= 0 {
+		timeout = gitTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	// `-c i18n.logOutputEncoding=UTF-8` 与上游逐字一致：不设它，非 ASCII 的
+	// 提交标题会按用户 locale 输出，同一份仓库在两台机器上解析出不同的
+	// 「提交主题」，而提交主题会被写进 journal 的表格里。
+	argv := append([]string{"-c", "i18n.logOutputEncoding=UTF-8"}, args...)
+	cmd := exec.CommandContext(ctx, "git", argv...)
+	cmd.Dir = dir
+	var out, errBuf strings.Builder
+	cmd.Stdout = &out
+	cmd.Stderr = &errBuf
+	err := cmd.Run()
+	code := 0
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		} else {
+			return -1, "", errBuf.String(), err
+		}
+	}
+	return code, out.String(), errBuf.String(), nil
+}
+
+// IsGitWorktree 判断目录是否位于 git 工作树内。
+func IsGitWorktree(dir string) bool {
+	code, out, _ := RunGit([]string{"rev-parse", "--is-inside-work-tree"}, dir)
+	return code == 0 && strings.TrimSpace(strings.ToLower(out)) == "true"
+}
+
+// GitBranch 返回当前分支名。
+func GitBranch(dir string) string {
+	_, out, _ := RunGit([]string{"branch", "--show-current"}, dir)
+	if b := strings.TrimSpace(out); b != "" {
+		return b
+	}
+	return "unknown"
+}
+
+// GitStatusPorcelain 返回 porcelain 格式的状态行。
+func GitStatusPorcelain(dir string) []string {
+	code, out, _ := RunGit([]string{"status", "--porcelain"}, dir)
+	if code != 0 {
+		return nil
+	}
+	return nonEmptyLines(out)
+}
+
+// GitStatusShort 返回 `status --short` 的行。
+func GitStatusShort(dir string) []string {
+	_, out, _ := RunGit([]string{"status", "--short"}, dir)
+	return nonEmptyLines(out)
+}
+
+// GitLogOneline 返回最近 n 条提交。
+func GitLogOneline(dir string, n int) []Commit {
+	_, out, _ := RunGit([]string{"log", "--oneline", "-" + itoa(n)}, dir)
+	var commits []Commit
+	for _, line := range nonEmptyLines(out) {
+		hash, msg, found := strings.Cut(line, " ")
+		if !found {
+			commits = append(commits, Commit{Hash: hash})
+			continue
+		}
+		commits = append(commits, Commit{Hash: hash, Message: msg})
+	}
+	return commits
+}
+
+// Commit 是一条提交记录。
+type Commit struct {
+	Hash    string `json:"hash"`
+	Message string `json:"message"`
+}
+
+// HasGitRemote 判断仓库是否配置了至少一个远端。
+func HasGitRemote(dir string) bool {
+	code, out, err := RunGit([]string{"remote"}, dir)
+	return err == nil && code == 0 && strings.TrimSpace(out) != ""
+}
+
+// BranchExistsLocally 判断本地是否存在该分支引用。
+func BranchExistsLocally(branch, dir string) bool {
+	if branch == "" {
+		return false
+	}
+	code, _, err := RunGit([]string{"rev-parse", "--verify", "--quiet", "refs/heads/" + branch}, dir)
+	return err == nil && code == 0
+}
+
+// CurrentBranchName 返回当前检出的分支名；分离头指针或非 git 仓库返回 ""。
+//
+// 与 GitBranch 的区别：后者把「拿不到」写成 "unknown"，适合展示；
+// 这里保留「没有分支」与「分支名恰好是 unknown」的差别，适合写进文件。
+func CurrentBranchName(dir string) string {
+	code, out, err := RunGit([]string{"branch", "--show-current"}, dir)
+	if err != nil || code != 0 {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// DefaultBranch 尝试解析仓库的默认分支（origin/HEAD）。
+//
+// 上游用这个来避免「从特性分支建任务时把特性分支写成 PR 目标」。
+// 先读本地符号引用（不触网），失败再退回 `git remote show origin`
+// ——后者可能触网，但也能修复缺失/过期的符号引用。
+func DefaultBranch(dir string) string {
+	code, out, err := RunGit([]string{"symbolic-ref", "refs/remotes/origin/HEAD"}, dir)
+	if err == nil && code == 0 {
+		if line := strings.TrimSpace(out); line != "" {
+			if idx := strings.LastIndex(line, "/"); idx >= 0 {
+				return line[idx+1:]
+			}
+			return line
+		}
+	}
+	code, out, err = RunGit([]string{"remote", "show", "origin"}, dir)
+	if err != nil || code != 0 {
+		return ""
+	}
+	for _, line := range nonEmptyLines(out) {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "HEAD branch:") {
+			continue
+		}
+		branch := strings.TrimSpace(strings.TrimPrefix(line, "HEAD branch:"))
+		if branch != "" && branch != "(unknown)" {
+			return branch
+		}
+	}
+	return ""
+}
+
+// BranchRefExists 判断分支在本地存在，或以本地 origin 远程跟踪引用的形式存在。
+//
+// 为什么要看 `refs/remotes/origin/<b>`：会话记录里的分支名来自 task.json，
+// 而 task.json 可能是另一台机器（或同一个人的另一个 clone）建的任务——
+// 那种情况下本地确实没有这个分支，但 origin/<b> 有，它就是有效的。
+// 只查 refs/heads 会把「别人的分支」误判成「分支已删除」。
+func BranchRefExists(branch, dir string) bool {
+	if branch == "" {
+		return false
+	}
+	for _, ref := range []string{"refs/heads/" + branch, "refs/remotes/origin/" + branch} {
+		code, _, _, err := RunGitFull([]string{"show-ref", "--verify", "--quiet", ref}, dir, gitTimeout)
+		if err == nil && code == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// DefaultBranchLocal 解析默认分支名，但**绝不触网**。
+//
+// 上游为会话记录专门写了这个「本地版」：`DefaultBranch` 会退回
+// `git remote show origin`，而那一步可能阻塞在一次 fetch 上，把一次
+// 「记一笔会话」变成一个能挂住几十秒的操作。会话记录在关键路径上，
+// 所以它只看本地符号引用与 main / master 两个约定名。
+func DefaultBranchLocal(dir string) string {
+	code, out, _, err := RunGitFull([]string{"symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"}, dir, ProbeTimeout)
+	if err == nil && code == 0 {
+		if line := strings.TrimSpace(out); line != "" {
+			if idx := strings.LastIndex(line, "/"); idx >= 0 {
+				return line[idx+1:]
+			}
+			return line
+		}
+	}
+	for _, candidate := range []string{"main", "master"} {
+		if BranchExistsLocally(candidate, dir) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// IndexLockHeld 判断一次 git 失败是否因为 `.git/index.lock` 被别的进程持有。
+//
+// 只有这种情况值得重试：路径写错、没有可提交的内容、钩子拒绝，重试都只是
+// 把真正的错误推迟几秒才报出来。
+func IndexLockHeld(stderr string) bool {
+	return strings.Contains(strings.ToLower(stderr), "index.lock")
+}
+
+func nonEmptyLines(s string) []string {
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if strings.TrimSpace(line) != "" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
+}

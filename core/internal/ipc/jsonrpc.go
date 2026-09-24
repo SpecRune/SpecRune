@@ -1,0 +1,214 @@
+// Package ipc 实现 SpecRune 守护进程与客户端之间的 JSON-RPC 2.0 通信。
+//
+// 传输层是本地 AF_UNIX 流式套接字，分帧见 frame.go。
+// 不监听 TCP：避免端口冲突与防火墙弹窗。
+package ipc
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+)
+
+// ProtocolVersion 由客户端与守护进程双向校验。
+//
+// 版本不一致时客户端应当请求守护进程重启——这是守护进程架构最经典的
+// 坑：升级后旧实例还在跑，新客户端与旧协议对不上（僵尸进程）。
+const ProtocolVersion = 1
+
+// JSON-RPC 2.0 标准错误码。
+const (
+	CodeParseError     = -32700
+	CodeInvalidRequest = -32600
+	CodeMethodNotFound = -32601
+	CodeInvalidParams  = -32602
+	CodeInternalError  = -32603
+)
+
+// Request 是一条 JSON-RPC 请求（ID 为空表示通知）。
+type Request struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+// IsNotification 判断是否为通知（无需回复）。
+func (r *Request) IsNotification() bool { return len(r.ID) == 0 }
+
+// Response 是一条 JSON-RPC 响应。
+type Response struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Result  any             `json:"result,omitempty"`
+	Error   *Error          `json:"error,omitempty"`
+}
+
+// Error 是 JSON-RPC 错误对象。
+type Error struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
+}
+
+func (e *Error) Error() string { return fmt.Sprintf("rpc %d: %s", e.Code, e.Message) }
+
+// NewError 构造一个错误响应体。
+func NewError(code int, format string, args ...any) *Error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// Handler 处理一条请求并返回结果。
+type Handler interface {
+	Handle(req *Request) (any, *Error)
+}
+
+// HandlerFunc 让普通函数满足 Handler。
+type HandlerFunc func(req *Request) (any, *Error)
+
+// Handle 实现 Handler。
+func (f HandlerFunc) Handle(req *Request) (any, *Error) { return f(req) }
+
+// Conn 是一条已建立的消息通道，可并发发送。
+type Conn struct {
+	raw    io.ReadWriteCloser
+	reader *bufio.Reader
+	writeM sync.Mutex
+
+	closeOnce sync.Once
+	closed    chan struct{}
+}
+
+// NewConn 包装一条底层连接。
+func NewConn(rw io.ReadWriteCloser) *Conn {
+	return &Conn{
+		raw:    rw,
+		reader: bufio.NewReaderSize(rw, 64<<10),
+		closed: make(chan struct{}),
+	}
+}
+
+// Send 发送一条 JSON 值（自动加 Content-Length 分帧）。
+func (c *Conn) Send(v any) error {
+	payload, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	c.writeM.Lock()
+	defer c.writeM.Unlock()
+	return WriteMessage(c.raw, payload)
+}
+
+// Notify 发送一条通知（无 ID）。
+func (c *Conn) Notify(method string, params any) error {
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	return c.Send(&Request{JSONRPC: "2.0", Method: method, Params: raw})
+}
+
+// ReadRequest 读取并解析一条请求。
+func (c *Conn) ReadRequest() (*Request, error) {
+	payload, err := ReadMessage(c.reader)
+	if err != nil {
+		return nil, err
+	}
+	var req Request
+	if err := json.Unmarshal(payload, &req); err != nil {
+		return nil, &Error{Code: CodeParseError, Message: "请求不是合法 JSON: " + err.Error()}
+	}
+	if req.Method == "" {
+		return nil, &Error{Code: CodeInvalidRequest, Message: "缺少 method 字段"}
+	}
+	return &req, nil
+}
+
+// Close 关闭底层连接，可重复调用。
+func (c *Conn) Close() error {
+	var err error
+	c.closeOnce.Do(func() {
+		close(c.closed)
+		err = c.raw.Close()
+	})
+	return err
+}
+
+// Done 在连接关闭时关闭，供 select 使用。
+func (c *Conn) Done() <-chan struct{} { return c.closed }
+
+// ServeConn 在一条连接上跑请求循环，直到连接关闭。
+//
+// 单连接串行处理：本项目并发量极小，串行反而让「同一客户端的请求
+// 按发出顺序生效」成为可依赖的语义（任务状态变更尤其需要）。
+func ServeConn(c *Conn, h Handler) error {
+	for {
+		req, err := c.ReadRequest()
+		if err != nil {
+			var rpcErr *Error
+			if errors.As(err, &rpcErr) {
+				// 解析类错误不回 ID（可能根本没有 ID），按规范回 null
+				_ = c.Send(&Response{JSONRPC: "2.0", Error: rpcErr})
+				continue
+			}
+			return err
+		}
+
+		result, rpcErr := h.Handle(req)
+		if req.IsNotification() {
+			continue
+		}
+		resp := &Response{JSONRPC: "2.0", ID: req.ID, Error: rpcErr}
+		if rpcErr == nil {
+			resp.Result = result
+		}
+		if err := c.Send(resp); err != nil {
+			return err
+		}
+	}
+}
+
+// Call 以同步请求-响应方式调用远端方法（客户端侧使用）。
+func (c *Conn) Call(id int64, method string, params, out any) error {
+	rawParams, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	rawID, err := json.Marshal(id)
+	if err != nil {
+		return err
+	}
+	// Send 内部已经持有写锁；这里再加一次会是同一把不可重入锁上的自死锁。
+	if err := c.Send(&Request{JSONRPC: "2.0", ID: rawID, Method: method, Params: rawParams}); err != nil {
+		return err
+	}
+
+	for {
+		payload, err := ReadMessage(c.reader)
+		if err != nil {
+			return err
+		}
+		var resp Response
+		if err := json.Unmarshal(payload, &resp); err != nil {
+			return fmt.Errorf("响应不是合法 JSON: %w", err)
+		}
+		// 跳过通知与服务端主动推送
+		if len(resp.ID) == 0 {
+			continue
+		}
+		if resp.Error != nil {
+			return resp.Error
+		}
+		if out == nil {
+			return nil
+		}
+		raw, err := json.Marshal(resp.Result)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(raw, out)
+	}
+}

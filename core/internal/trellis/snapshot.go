@@ -1,0 +1,362 @@
+package trellis
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// =============================================================================
+// 注入快照
+// =============================================================================
+//
+// 快照回答三个上游无法回答的问题：
+//
+//  1. 这一轮到底注入了什么？（Block 是逐字节的原文）
+//  2. 为什么某个规范没被注入？（Dropped 带原因，Limits 带预算）
+//  3. 上一轮的注入块变了吗？（Hash + Stable，直接对应前缀缓存是否失效）
+//
+// 落盘位置在 `.trellis/.specrune/` 这个自有命名空间里：整目录删除都不会
+// 影响规范与任务，所以它是「可丢弃的观测数据」，而不是状态。
+
+const (
+	// SnapshotIndexVersion 是索引格式版本。
+	SnapshotIndexVersion = 1
+	// MaxSnapshotIndex 是索引里保留的条目上限（超出后淘汰最旧）。
+	MaxSnapshotIndex = 500
+	// MaxSnapshotFiles 是磁盘上保留的快照文件上限。
+	MaxSnapshotFiles = 500
+)
+
+// SnapshotEntry 是一条被选中并注入的规范/研究文件。
+type SnapshotEntry struct {
+	File   string `json:"file"`
+	Reason string `json:"reason"`
+	// Source 取 manifest | artifact | scope | guide | directory
+	Source string `json:"source"`
+	Bytes  int    `json:"bytes"`
+	// Truncated 表示该文件因单文件上限被截断
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// DroppedEntry 是一条被裁掉的候选，附带被裁原因。
+//
+// 上游在这里是黑盒：规范没被注入时只能靠猜。这份「为什么没被选中」
+// 是本项目最核心的差异化——它把注入过程从「结果」变成了「可解释的结果」。
+type DroppedEntry struct {
+	File   string `json:"file"`
+	Reason string `json:"reason"`
+	Source string `json:"source"`
+	Bytes  int    `json:"bytes"`
+}
+
+// SnapshotMeta 是快照的元信息（不含正文）。
+type SnapshotMeta struct {
+	ID           string `json:"id"`
+	RepoRoot     string `json:"repoRoot"`
+	TaskRef      string `json:"taskRef,omitempty"`
+	TaskName     string `json:"taskName,omitempty"`
+	Agent        string `json:"agent,omitempty"`
+	ContextKey   string `json:"contextKey,omitempty"`
+	CreatedAt    string `json:"createdAt"`
+	Bytes        int    `json:"bytes"`
+	EntryCount   int    `json:"entryCount"`
+	DroppedCount int    `json:"droppedCount"`
+	// Stable 表示本次注入块与上一轮逐字节相同
+	Stable bool `json:"stable"`
+	// Hash 是注入块内容的 sha256，用于跨会话比较字节稳定性
+	Hash string `json:"hash"`
+}
+
+// DiffLine 是快照 diff 的一行。
+type DiffLine struct {
+	Kind string `json:"kind"` // add | del | same
+	Text string `json:"text"`
+}
+
+// SnapshotDiff 是两份快照的差异。
+type SnapshotDiff struct {
+	From        SnapshotMeta `json:"from"`
+	To          SnapshotMeta `json:"to"`
+	Lines       []DiffLine   `json:"lines"`
+	AddedFiles  []string     `json:"addedFiles"`
+	RemovedFls  []string     `json:"removedFiles"`
+	FirstDiffAt int          `json:"firstDiffAt"`
+	Identical   bool         `json:"identical"`
+}
+
+// SnapshotRecord 是一份完整快照（元信息 + 正文 + 取舍明细）。
+type SnapshotRecord struct {
+	Meta    SnapshotMeta    `json:"meta"`
+	Block   string          `json:"block"`
+	Entries []SnapshotEntry `json:"entries"`
+	Dropped []DroppedEntry  `json:"dropped"`
+	// Limits 记录本次编译生效的三个预算上限，让事后能复算
+	Limits map[string]int `json:"limits,omitempty"`
+}
+
+// snapshotIndex 是快照的轻量索引。
+type snapshotIndex struct {
+	Version int               `json:"version"`
+	Latest  map[string]string `json:"latest"`
+	Items   []SnapshotMeta    `json:"items"`
+}
+
+var snapshotMu sync.Mutex
+
+// NewSnapshotID 生成一个按时间可排序的快照 ID。
+func NewSnapshotID() string {
+	var buf [3]byte
+	_, _ = rand.Read(buf[:])
+	return time.Now().UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(buf[:])
+}
+
+func snapshotsDir(repoRoot string) string {
+	return filepath.Join(SpecruneDir(repoRoot), DirSnapshots)
+}
+
+func snapshotPath(repoRoot, id string) string {
+	return filepath.Join(snapshotsDir(repoRoot), id+".json")
+}
+
+func snapshotIndexPath(repoRoot string) string {
+	return filepath.Join(snapshotsDir(repoRoot), "index.json")
+}
+
+// latestKey 是同一任务同一角色的「最近一次」索引键。
+func latestKey(taskRef, agent string) string {
+	if taskRef == "" {
+		taskRef = "-"
+	}
+	return taskRef + "|" + agent
+}
+
+// SaveSnapshot 落盘一份快照并更新索引。
+func SaveSnapshot(repoRoot string, rec *SnapshotRecord) error {
+	if rec == nil || rec.Meta.ID == "" {
+		return fmt.Errorf("快照缺少 ID")
+	}
+	snapshotMu.Lock()
+	defer snapshotMu.Unlock()
+
+	if err := EnsureSpecruneDirs(repoRoot); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := WriteFileAtomic(snapshotPath(repoRoot, rec.Meta.ID), append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+
+	idx := readSnapshotIndex(repoRoot)
+	idx.Version = SnapshotIndexVersion
+	if idx.Latest == nil {
+		idx.Latest = map[string]string{}
+	}
+	idx.Latest[latestKey(rec.Meta.TaskRef, rec.Meta.Agent)] = rec.Meta.ID
+
+	// 最新在前，便于看板按时间倒序展示
+	items := make([]SnapshotMeta, 0, len(idx.Items)+1)
+	items = append(items, rec.Meta)
+	for _, m := range idx.Items {
+		if m.ID != rec.Meta.ID {
+			items = append(items, m)
+		}
+	}
+	// 淘汰：索引裁到上限，同时删掉磁盘上被裁掉的文件，避免无限增长
+	if len(items) > MaxSnapshotIndex {
+		for _, m := range items[MaxSnapshotIndex:] {
+			_ = os.Remove(snapshotPath(repoRoot, m.ID))
+		}
+		items = items[:MaxSnapshotIndex]
+	}
+	idx.Items = items
+
+	enc, err := json.MarshalIndent(idx, "", "  ")
+	if err != nil {
+		return err
+	}
+	return WriteFileAtomic(snapshotIndexPath(repoRoot), append(enc, '\n'), 0o644)
+}
+
+func readSnapshotIndex(repoRoot string) snapshotIndex {
+	var idx snapshotIndex
+	raw, err := os.ReadFile(snapshotIndexPath(repoRoot))
+	if err != nil {
+		return snapshotIndex{Version: SnapshotIndexVersion, Latest: map[string]string{}}
+	}
+	if err := json.Unmarshal(raw, &idx); err != nil {
+		return snapshotIndex{Version: SnapshotIndexVersion, Latest: map[string]string{}}
+	}
+	if idx.Latest == nil {
+		idx.Latest = map[string]string{}
+	}
+	return idx
+}
+
+// LoadSnapshot 读取一份完整快照。
+func LoadSnapshot(repoRoot, id string) (*SnapshotRecord, error) {
+	raw, err := os.ReadFile(snapshotPath(repoRoot, id))
+	if err != nil {
+		return nil, err
+	}
+	var rec SnapshotRecord
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return nil, fmt.Errorf("快照 %s 不是合法 JSON: %w", id, err)
+	}
+	return &rec, nil
+}
+
+// LoadLatestSnapshotMeta 返回同一任务同一角色最近一次快照的元信息。
+//
+// 读不到时返回 (nil, nil)：没有上一次是个正常状态（首次编译），
+// 调用方据此认定 Stable=false，而不是报错。
+func LoadLatestSnapshotMeta(repoRoot, taskRef, agent string) (*SnapshotMeta, error) {
+	idx := readSnapshotIndex(repoRoot)
+	id := idx.Latest[latestKey(taskRef, agent)]
+	if id == "" {
+		return nil, nil
+	}
+	for i := range idx.Items {
+		if idx.Items[i].ID == id {
+			return &idx.Items[i], nil
+		}
+	}
+	// 索引里没有但 latest 指向它：退回直接读文件
+	rec, err := LoadSnapshot(repoRoot, id)
+	if err != nil {
+		return nil, nil
+	}
+	return &rec.Meta, nil
+}
+
+// ListSnapshots 返回快照元信息，最新在前。
+func ListSnapshots(repoRoot string) []SnapshotMeta {
+	idx := readSnapshotIndex(repoRoot)
+	out := make([]SnapshotMeta, len(idx.Items))
+	copy(out, idx.Items)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt > out[j].CreatedAt })
+	return out
+}
+
+// CountSnapshots 返回磁盘上的快照数量。
+func CountSnapshots(repoRoot string) int {
+	return len(readSnapshotIndex(repoRoot).Items)
+}
+
+// =============================================================================
+// 差异
+// =============================================================================
+
+// DiffSnapshots 比较两份快照。
+//
+// 行级 diff 用 LCS（最长公共子序列）。注入块的规模在数百行量级，
+// O(n·m) 的内存与时间完全可接受，而这个场景下正确的 diff 比省内存重要：
+// 「上一轮到底改了哪一行」是排查前缀缓存失效时的第一个问题。
+func DiffSnapshots(from, to *SnapshotRecord) *SnapshotDiff {
+	diff := &SnapshotDiff{}
+	if from != nil {
+		diff.From = from.Meta
+	}
+	if to != nil {
+		diff.To = to.Meta
+	}
+	if from == nil || to == nil {
+		return diff
+	}
+
+	a := strings.Split(from.Block, "\n")
+	b := strings.Split(to.Block, "\n")
+
+	fromFiles := map[string]bool{}
+	for _, e := range from.Entries {
+		fromFiles[e.File] = true
+	}
+	toFiles := map[string]bool{}
+	for _, e := range to.Entries {
+		toFiles[e.File] = true
+	}
+	for f := range toFiles {
+		if !fromFiles[f] {
+			diff.AddedFiles = append(diff.AddedFiles, f)
+		}
+	}
+	for f := range fromFiles {
+		if !toFiles[f] {
+			diff.RemovedFls = append(diff.RemovedFls, f)
+		}
+	}
+	sort.Strings(diff.AddedFiles)
+	sort.Strings(diff.RemovedFls)
+
+	// 快速路径：内容完全相同
+	if from.Meta.Hash != "" && from.Meta.Hash == to.Meta.Hash {
+		diff.Identical = true
+		diff.FirstDiffAt = -1
+		return diff
+	}
+
+	ops := lcsDiff(a, b)
+	diff.FirstDiffAt = -1
+	for _, op := range ops {
+		diff.Lines = append(diff.Lines, op)
+		if diff.FirstDiffAt < 0 && op.Kind != "same" {
+			diff.FirstDiffAt = len(diff.Lines) - 1
+		}
+	}
+	diff.Identical = diff.FirstDiffAt < 0
+	return diff
+}
+
+func lcsDiff(a, b []string) []DiffLine {
+	n, m := len(a), len(b)
+	// dp[i][j] = a[i:] 与 b[j:] 的最长公共子序列长度
+	dp := make([][]int, n+1)
+	for i := range dp {
+		dp[i] = make([]int, m+1)
+	}
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				dp[i][j] = dp[i+1][j+1] + 1
+			} else if dp[i+1][j] >= dp[i][j+1] {
+				dp[i][j] = dp[i+1][j]
+			} else {
+				dp[i][j] = dp[i][j+1]
+			}
+		}
+	}
+
+	var out []DiffLine
+	i, j := 0, 0
+	for i < n && j < m {
+		switch {
+		case a[i] == b[j]:
+			out = append(out, DiffLine{Kind: "same", Text: a[i]})
+			i++
+			j++
+		case dp[i+1][j] >= dp[i][j+1]:
+			out = append(out, DiffLine{Kind: "del", Text: a[i]})
+			i++
+		default:
+			out = append(out, DiffLine{Kind: "add", Text: b[j]})
+			j++
+		}
+	}
+	for ; i < n; i++ {
+		out = append(out, DiffLine{Kind: "del", Text: a[i]})
+	}
+	for ; j < m; j++ {
+		out = append(out, DiffLine{Kind: "add", Text: b[j]})
+	}
+	return out
+}

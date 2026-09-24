@@ -1,0 +1,184 @@
+package cli
+
+import (
+	"bufio"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"specrune/internal/trellis"
+)
+
+// workflowHashKey 是 workflow.md 在 .template-hashes.json 里的清单键。
+//
+// 必须恒为 POSIX 相对路径，且与 InitProject 写清单时用的一致——否则 switch 后
+// update 会把用户选定的变体静默覆盖回 native。
+const workflowHashKey = trellis.DirWorkflow + "/" + trellis.FileWorkflowMD
+
+// cmdWorkflow 实现 `specrune workflow`：列出或切换当前项目的
+// `.trellis/workflow.md` 模板。
+//
+// 哈希边界契约（与上游一致）：
+//   - 写入 native 内容后，刷新哈希条目（它就是我们的范本，update 应当保持它）；
+//   - 写入非 native 内容后，移除哈希条目（否则 update 会把它覆盖回 native）。
+//
+// marketplace 模板依赖网络注册表拉取，离线构建不支持——显式报错比静默忽略更诚实。
+func (a *App) cmdWorkflow(args []string) error {
+	fs := flag.NewFlagSet("workflow", flag.ContinueOnError)
+	listFlag := fs.Bool("list", false, "列出可用模板并退出")
+	template := fs.String("template", "", "要切换到的模板 id（native / tdd / channel-driven-subagent-dispatch）")
+	templateShort := fs.String("t", "", "同 --template")
+	marketplace := fs.String("marketplace", "", "自定义市场源（离线构建不支持）")
+	marketplaceShort := fs.String("m", "", "同 --marketplace")
+	force := fs.Bool("force", false, "覆盖被改动过的 workflow.md 而不询问")
+	createNew := fs.Bool("create-new", false, "写入 workflow.md.new 而非替换当前 workflow")
+
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	if *marketplace != "" || *marketplaceShort != "" {
+		return fmt.Errorf("marketplace 模板源在离线构建中不可用：workflow 仅内置 native / tdd / channel-driven-subagent-dispatch")
+	}
+
+	tmplID := *template
+	if tmplID == "" {
+		tmplID = *templateShort
+	}
+
+	// --list 或无任何切换意图时，只列出来源。
+	if *listFlag || (tmplID == "" && !*createNew) {
+		a.printWorkflowListing()
+		return nil
+	}
+
+	if tmplID == "" {
+		return fmt.Errorf("需要 --template <id>（或 --list 查看可用模板）")
+	}
+
+	tmpl, ok := trellis.ResolveWorkflowTemplate(tmplID)
+	if !ok {
+		fmt.Fprintln(a.Stderr, "未知的 workflow 模板："+tmplID)
+		a.printWorkflowListing()
+		return fmt.Errorf("未知模板: %s", tmplID)
+	}
+
+	path := filepath.Join(a.Cwd, trellis.DirWorkflow, trellis.FileWorkflowMD)
+
+	// --create-new：写一份 .new，不动哈希，也不碰当前文件。
+	if *createNew {
+		newPath := path + ".new"
+		if err := trellis.WriteFileAtomic(newPath, []byte(tmpl.Content), 0o644); err != nil {
+			return err
+		}
+		fmt.Fprintf(a.Stdout, "已写入 %s（未替换当前 workflow.md，哈希清单未改动）。\n", newPath)
+		return nil
+	}
+
+	// 被改动保护：文件在磁盘上、哈希不匹配、且内容并不等于目标模板时，
+	// 需要 --force 或交互确认，避免覆盖用户的手写改动。
+	if !*force {
+		if changed, reason := workflowModified(a.Cwd, path, tmpl.Content); changed {
+			if !isTerminal(a.Stdin) {
+				return fmt.Errorf("%s 已被改动（%s）。覆盖请加 --force 或改用 --create-new。", path, reason)
+			}
+			overwrite, err := promptOverwrite(a, path)
+			if err != nil {
+				return err
+			}
+			if !overwrite {
+				fmt.Fprintln(a.Stdout, "已取消。当前 workflow.md 未改动。")
+				return nil
+			}
+		}
+	}
+
+	if err := trellis.WriteFileAtomic(path, []byte(tmpl.Content), 0o644); err != nil {
+		return err
+	}
+
+	// 哈希边界契约。
+	if tmpl.ID == trellis.NativeWorkflowID {
+		if err := trellis.UpdateHashFromFile(a.Cwd, workflowHashKey); err != nil {
+			return err
+		}
+	} else {
+		if err := trellis.RemoveHash(a.Cwd, workflowHashKey); err != nil {
+			return err
+		}
+	}
+
+	fmt.Fprintf(a.Stdout, "已切换到 workflow 模板 '%s'（%s）。\n", tmpl.ID, tmpl.DisplayName)
+	return nil
+}
+
+// workflowModified 判断磁盘上的 workflow.md 是否被用户改动过。
+//
+// 判据与上游一致：哈希缺失（清单里没有这条）一律视为「不是本工具装的」，
+// 不拦截；哈希存在但不匹配、且内容也不等于目标模板，才算改动。
+func workflowModified(cwd, path, targetContent string) (bool, string) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false, ""
+	}
+	content := string(raw)
+	hashes := trellis.LoadHashes(cwd)
+	stored := hashes[workflowHashKey]
+	if stored == "" {
+		return false, ""
+	}
+	if trellis.ComputeHash(content) == stored {
+		return false, ""
+	}
+	if content == targetContent {
+		return false, ""
+	}
+	return true, "哈希不匹配且内容与目标模板不同"
+}
+
+func (a *App) printWorkflowListing() {
+	templates := trellis.ListWorkflowTemplates()
+	fmt.Fprintln(a.Stdout, "可用 workflow 模板：")
+	for _, t := range templates {
+		fmt.Fprintf(a.Stdout, "  %-38s %s\n", t.ID, t.DisplayName)
+		fmt.Fprintf(a.Stdout, "       %s\n", t.Description)
+	}
+	fmt.Fprintln(a.Stdout, "\n用法：")
+	fmt.Fprintln(a.Stdout, "  specrune workflow --list                      列出模板")
+	fmt.Fprintln(a.Stdout, "  specrune workflow --template tdd             切换到 tdd")
+	fmt.Fprintln(a.Stdout, "  specrune workflow --template tdd --force     覆盖被改动的文件")
+	fmt.Fprintln(a.Stdout, "  specrune workflow --template tdd --create-new 写入 workflow.md.new")
+}
+
+// promptOverwrite 向用户确认是否覆盖被改动过的 workflow.md。
+//
+// 只接受 y/yes（大小写不敏感）。任何其它输入都视为放弃——覆盖用户手写内容是
+// 不可逆的，默认安全一侧。
+func promptOverwrite(a *App, path string) (bool, error) {
+	fmt.Fprintf(a.Stdout, "%s 已被改动。覆盖它？[y/N] ", path)
+	reader := bufio.NewReader(a.Stdin)
+	line, err := reader.ReadString('\n')
+	if err != nil && line == "" {
+		return false, err
+	}
+	ans := strings.TrimSpace(strings.ToLower(line))
+	return ans == "y" || ans == "yes", nil
+}
+
+// isTerminal 判断一个 Reader 是否来自终端。
+//
+// 仅对 *os.File 做判断：测试与管道里注入的 Stdin 是 bytes.Reader 之类，
+// 类型断言失败即视为非终端，于是命令走「报错退出」分支而不是卡在等待输入。
+func isTerminal(r interface{ Read([]byte) (int, error) }) bool {
+	f, ok := r.(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return (fi.Mode() & os.ModeCharDevice) != 0
+}

@@ -1,0 +1,931 @@
+package cli
+
+import (
+	"fmt"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"specrune/internal/ipc"
+	"specrune/internal/trellis"
+)
+
+// cmdTask 分发 task 子命令。
+func (a *App) cmdTask(args []string) error {
+	if len(args) == 0 {
+		return usagef("task 需要一个子命令（create / start / current / finish / list / show / archive / rename / add-context / validate ...）")
+	}
+	sub, rest := args[0], args[1:]
+	switch sub {
+	case "create":
+		return a.taskCreate(rest)
+	case "start":
+		return a.taskStart(rest)
+	case "current":
+		return a.taskCurrent(rest)
+	case "finish":
+		return a.taskFinish(rest)
+	case "list", "ls":
+		return a.taskList(rest)
+	case "show", "get":
+		return a.taskShow(rest)
+	case "archive":
+		return a.taskArchive(rest)
+	case "rename":
+		return a.taskRename(rest)
+	case "add-context":
+		return a.taskAddContext(rest)
+	case "list-context":
+		return a.taskListContext(rest)
+	case "validate":
+		return a.taskValidate(rest)
+	case "add-subtask":
+		return a.taskLinkSubtask(rest, true)
+	case "remove-subtask":
+		return a.taskLinkSubtask(rest, false)
+	case "set-branch":
+		return a.taskSetField(rest, "branch")
+	case "set-base-branch":
+		return a.taskSetField(rest, "base_branch")
+	case "set-meta":
+		return a.taskSetField(rest, "meta")
+	}
+	return usagef("未知的 task 子命令: %s", sub)
+}
+
+// =============================================================================
+// create
+// =============================================================================
+
+func (a *App) taskCreate(args []string) error {
+	flags := parseArgs(args, "force", "no-start", "json")
+	title := strings.TrimSpace(flags.arg(0))
+	if title == "" {
+		return usagef("需要标题：specrune task create \"<标题>\" --description \"<描述>\"")
+	}
+
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	platform, contextKey := a.session(flags)
+
+	meta := map[string]string{}
+	for _, pair := range flags.multi("meta") {
+		key, value, ok := strings.Cut(pair, "=")
+		if !ok || key == "" {
+			return usagef("--meta 格式错误 %q（应为 key=value）", pair)
+		}
+		meta[key] = value
+	}
+
+	params := trellis.CreateParams{
+		Title:       title,
+		Slug:        flags.flag("slug"),
+		Description: flags.flag("description", "desc"),
+		Assignee:    flags.flag("assignee"),
+		Priority:    flags.flag("priority"),
+		Parent:      flags.flag("parent"),
+		Package:     flags.flag("package"),
+		BaseBranch:  flags.flag("base-branch"),
+		Meta:        meta,
+		Force:       flags.boolFlag("force"),
+		NoStart:     flags.boolFlag("no-start"),
+		ContextKey:  contextKey,
+		Platform:    platform,
+	}
+
+	var remote struct {
+		TaskRef   string   `json:"taskRef"`
+		DirName   string   `json:"dirName"`
+		TaskDir   string   `json:"taskDir"`
+		Activated bool     `json:"activated"`
+		CreatedJL bool     `json:"createdJl"`
+		Warnings  []string `json:"warnings"`
+	}
+	err = a.call(ipc.MethodTaskCreate, map[string]any{
+		"repoRoot":    root,
+		"title":       params.Title,
+		"slug":        params.Slug,
+		"description": params.Description,
+		"priority":    params.Priority,
+		"package":     params.Package,
+		"parent":      params.Parent,
+		"assignee":    params.Assignee,
+		"baseBranch":  params.BaseBranch,
+		"contextKey":  contextKey,
+		"platform":    platform,
+		"force":       params.Force,
+		"noStart":     params.NoStart,
+		"meta":        meta,
+	}, &remote, func() error {
+		res, lerr := trellis.CreateTask(root, params)
+		if lerr != nil {
+			return lerr
+		}
+		remote.TaskRef, remote.DirName, remote.TaskDir = res.TaskRef, res.DirName, res.TaskDir
+		remote.Activated, remote.CreatedJL, remote.Warnings = res.Activated, res.CreatedJL, res.Warnings
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	if flags.boolFlag("json") {
+		return a.printJSON(remote)
+	}
+
+	for _, w := range remote.Warnings {
+		fmt.Fprintln(a.Stderr, "警告: "+w)
+	}
+	fmt.Fprintf(a.Stdout, "已创建任务: %s\n\n", remote.DirName)
+	fmt.Fprintln(a.Stdout, "下一步:")
+	fmt.Fprintln(a.Stdout, "  - 用需求与验收标准填充 prd.md")
+	fmt.Fprintln(a.Stdout, "  - 轻量任务: 只写 PRD 是合法的")
+	fmt.Fprintln(a.Stdout, "  - 复杂任务: 在 task start 之前补上 design.md 与 implement.md")
+	if remote.CreatedJL {
+		fmt.Fprintln(a.Stdout, "  - 整理 implement.jsonl / check.jsonl（已创建为空）:")
+		fmt.Fprintln(a.Stdout, "      每行一个 JSON 对象 — {\"file\": \"<路径>\", \"reason\": \"<原因>\"}")
+		fmt.Fprintln(a.Stdout, "      只放规范/研究文档，不放代码路径")
+		fmt.Fprintln(a.Stdout, "      列出可用规范: specrune packages")
+	}
+	if remote.Activated {
+		fmt.Fprintf(a.Stdout, "\n已为本次会话激活: %s\n", remote.TaskRef)
+	}
+	_ = filepath.Separator
+	return nil
+}
+
+// =============================================================================
+// start / current / finish
+// =============================================================================
+
+func (a *App) taskStart(args []string) error {
+	flags := parseArgs(args, "allow-empty-context", "json")
+	ref := strings.TrimSpace(flags.arg(0))
+	if ref == "" {
+		return usagef("需要一个任务名或路径：specrune task start <任务>")
+	}
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	platform, contextKey := a.sessionForTask("start", ref, flags)
+
+	var remote struct {
+		TaskRef    string   `json:"taskRef"`
+		Degraded   bool     `json:"degraded"`
+		StatusFlip bool     `json:"statusFlip"`
+		Branch     string   `json:"branch"`
+		Warnings   []string `json:"warnings"`
+	}
+	allowEmpty := flags.boolFlag("allow-empty-context")
+	err = a.call(ipc.MethodTaskStart, map[string]any{
+		"repoRoot":          root,
+		"taskRef":           ref,
+		"contextKey":        contextKey,
+		"platform":          platform,
+		"allowEmptyContext": allowEmpty,
+	}, &remote, func() error {
+		res, lerr := trellis.StartTask(root, ref, contextKey, platform, allowEmpty)
+		if lerr != nil {
+			return lerr
+		}
+		remote.TaskRef, remote.Degraded = res.TaskRef, res.Degraded
+		remote.StatusFlip, remote.Branch, remote.Warnings = res.StatusFlip, res.Branch, res.Warnings
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	if flags.boolFlag("json") {
+		return a.printJSON(remote)
+	}
+	for _, w := range remote.Warnings {
+		fmt.Fprintln(a.Stderr, "说明: "+w)
+	}
+	if remote.Degraded {
+		// 降级不是失败：任务状态仍然翻转过，AI 会靠对话上下文继续。
+		fmt.Fprintf(a.Stdout, "任务已启动（降级模式，未持久化会话指针）: %s\n", remote.TaskRef)
+		return nil
+	}
+	fmt.Fprintf(a.Stdout, "✓ 当前任务已设为: %s\n", remote.TaskRef)
+	fmt.Fprintf(a.Stdout, "来源: session:%s\n", contextKey)
+	if remote.StatusFlip {
+		fmt.Fprintln(a.Stdout, "✓ 状态: planning → in_progress")
+	}
+	if remote.Branch != "" {
+		fmt.Fprintf(a.Stdout, "✓ 已记录分支: %s\n", remote.Branch)
+	}
+	fmt.Fprintln(a.Stdout)
+	fmt.Fprintln(a.Stdout, "逐轮钩子现在会从该任务的 jsonl 清单注入上下文。")
+	return nil
+}
+
+func (a *App) taskCurrent(args []string) error {
+	flags := parseArgs(args, "source", "json")
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	platform, contextKey := a.sessionForTask("current", "", flags)
+
+	var res ipc.CurrentTaskResult
+	err = a.call(ipc.MethodTaskCurrent, map[string]any{
+		"repoRoot": root, "contextKey": contextKey, "platform": platform,
+	}, &res, func() error {
+		active := trellis.ResolveActiveTask(root, contextKey)
+		res = ipc.CurrentTaskResult{
+			TaskRef: active.TaskRef, Source: active.Describe(),
+			ContextKey: active.ContextKey, Stale: active.Stale,
+		}
+		if active.TaskRef != "" && !active.Stale {
+			if abs, rerr := trellis.ResolveTaskRef(active.TaskRef, root); rerr == nil {
+				if t, lerr := trellis.LoadTask(abs); lerr == nil && t != nil {
+					res.TaskPath, res.TaskName, res.Title, res.Status = active.TaskRef, t.Name(), t.Title, t.Status
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	if flags.boolFlag("json") {
+		if err := a.printJSON(res); err != nil {
+			return err
+		}
+		if res.TaskRef == "" {
+			return &silentExit{code: 1}
+		}
+		return nil
+	}
+	if flags.boolFlag("source") {
+		ref := res.TaskRef
+		if ref == "" {
+			ref = "(无)"
+		}
+		fmt.Fprintf(a.Stdout, "当前任务: %s\n来源: %s\n", ref, res.Source)
+		if res.Stale {
+			fmt.Fprintln(a.Stdout, "状态: 已失效（指针指向的目录不存在）")
+		}
+		if res.TaskRef == "" {
+			return &silentExit{code: 1}
+		}
+		return nil
+	}
+	if res.TaskRef == "" {
+		return &silentExit{code: 1}
+	}
+	fmt.Fprintln(a.Stdout, res.TaskRef)
+	return nil
+}
+
+func (a *App) taskFinish(args []string) error {
+	flags := parseArgs(args, "json")
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	platform, contextKey := a.sessionForTask("finish", "", flags)
+
+	var remote struct {
+		PreviousRef string   `json:"previousRef"`
+		Cleared     bool     `json:"cleared"`
+		Warnings    []string `json:"warnings"`
+	}
+	err = a.call(ipc.MethodTaskFinish, map[string]any{
+		"repoRoot": root, "contextKey": contextKey, "platform": platform,
+	}, &remote, func() error {
+		res, lerr := trellis.FinishTask(root, contextKey)
+		if lerr != nil {
+			return lerr
+		}
+		remote.PreviousRef, remote.Cleared, remote.Warnings = res.PreviousRef, res.Cleared, res.Warnings
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if flags.boolFlag("json") {
+		return a.printJSON(remote)
+	}
+	for _, w := range remote.Warnings {
+		fmt.Fprintln(a.Stderr, "警告: "+w)
+	}
+	if !remote.Cleared {
+		fmt.Fprintln(a.Stdout, "当前没有设置活跃任务")
+		return nil
+	}
+	fmt.Fprintf(a.Stdout, "✓ 已清除当前任务（原为: %s）\n", remote.PreviousRef)
+	return nil
+}
+
+// =============================================================================
+// list / show
+// =============================================================================
+
+func (a *App) taskList(args []string) error {
+	flags := parseArgs(args, "mine", "json", "all")
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	_, contextKey := a.session(flags)
+
+	var res ipc.TaskListResult
+	err = a.call(ipc.MethodTaskList, map[string]any{
+		"repoRoot": root, "contextKey": contextKey,
+	}, &res, func() error {
+		return localTaskList(root, contextKey, &res)
+	})
+	if err != nil {
+		return err
+	}
+
+	dev := trellis.Developer(root)
+	statusFilter := flags.flag("status")
+	mine := flags.boolFlag("mine")
+
+	filter := func(items []ipc.TaskSummary) []ipc.TaskSummary {
+		var out []ipc.TaskSummary
+		for _, t := range items {
+			if mine && (t.Assignee == "" || t.Assignee != dev) {
+				continue
+			}
+			if statusFilter != "" && t.Status != statusFilter {
+				continue
+			}
+			out = append(out, t)
+		}
+		return out
+	}
+
+	active := filter(res.Tasks)
+	archived := filter(res.Archive)
+
+	// 按创建时间倒序。上游把任务目录名做成 `MM-DD-slug`，跨年之后
+	// 目录名字典序就不再等于时间序（`01-05` 会排在 `12-20` 前面），
+	// 所以这里用 task.json 里的 createdAt 而不是目录名。缺失 createdAt 的
+	// 任务（手工建目录、旧数据）排到最后，而不是被当成「最早」。
+	sortByCreatedDesc := func(items []ipc.TaskSummary) {
+		sort.SliceStable(items, func(i, j int) bool {
+			a, b := items[i].CreatedAt, items[j].CreatedAt
+			if a == "" || b == "" {
+				return a != "" && b == ""
+			}
+			if a != b {
+				return a > b
+			}
+			return items[i].Dir < items[j].Dir
+		})
+	}
+	sortByCreatedDesc(active)
+	sortByCreatedDesc(archived)
+
+	if flags.boolFlag("json") {
+		return a.printJSON(map[string]any{"tasks": active, "archive": archived})
+	}
+
+	if len(active) == 0 {
+		fmt.Fprintln(a.Stdout, "没有活跃任务。")
+	} else {
+		fmt.Fprintf(a.Stdout, "活跃任务 (%d):\n", len(active))
+		for _, t := range active {
+			marker := "  "
+			if t.Active {
+				marker = "→ "
+			}
+			line := fmt.Sprintf("%s%-34s %-12s %-4s %s",
+				marker, t.Dir, statusLabel(t.Status), t.Priority, t.Title)
+			if done := childProgress(t); done != "" {
+				line += done
+			}
+			if t.Assignee != "" {
+				line += "  @" + t.Assignee
+			}
+			fmt.Fprintln(a.Stdout, line)
+			if t.ContextCount == 0 {
+				fmt.Fprintf(a.Stdout, "     注意: 上下文清单为空，子代理将在零规范上下文下运行\n")
+			}
+		}
+	}
+
+	if len(archived) > 0 && flags.boolFlag("all") {
+		fmt.Fprintf(a.Stdout, "\n已归档 (%d):\n", len(archived))
+		for _, t := range archived {
+			fmt.Fprintf(a.Stdout, "  %-34s %-12s %-4s %s  [%s]\n",
+				t.Dir, statusLabel(t.Status), t.Priority, t.Title, t.ArchiveMonth)
+		}
+	}
+	return nil
+}
+
+func childProgress(t ipc.TaskSummary) string {
+	if len(t.Children) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" [%d/%d done]", t.ChildDone, len(t.Children))
+}
+
+func localTaskList(root, contextKey string, res *ipc.TaskListResult) error {
+	active := trellis.ResolveActiveTask(root, contextKey)
+	activeRef := ""
+	if active.TaskRef != "" && !active.Stale {
+		activeRef = filepath.Base(active.TaskRef)
+	}
+	tasks, err := trellis.IterActiveTasks(trellis.TasksDir(root))
+	if err != nil {
+		return err
+	}
+	statuses := trellis.StatusMap(tasks)
+	res.Tasks = make([]ipc.TaskSummary, 0, len(tasks))
+	res.TotalActive = len(tasks)
+	for _, t := range tasks {
+		res.Tasks = append(res.Tasks, summaryFrom(t, statuses, activeRef))
+	}
+	archived, _ := trellis.IterArchivedTasks(root)
+	res.Archive = make([]ipc.TaskSummary, 0, len(archived))
+	for _, t := range archived {
+		res.Archive = append(res.Archive, summaryFrom(t, statuses, activeRef))
+	}
+	return nil
+}
+
+func summaryFrom(t *trellis.TaskInfo, statuses map[string]string, activeRef string) ipc.TaskSummary {
+	raw := trellis.TaskSummaryOf(t, statuses, activeRef)
+	s := ipc.TaskSummary{
+		Dir: t.DirName, Name: t.Name(), Title: t.Title,
+		Status: trellis.DisplayStatus(t, statuses), Priority: t.Priority,
+		Assignee: t.Assignee, Package: t.Package, Children: t.Children, Parent: t.Parent,
+		CreatedAt: t.CreatedAt(), CompletedAt: t.CompletedAt(),
+		Path: t.Directory, Active: t.DirName == activeRef,
+	}
+	if v, ok := raw["hasPrd"].(bool); ok {
+		s.HasPRD = v
+	}
+	if v, ok := raw["hasDesign"].(bool); ok {
+		s.HasDesign = v
+	}
+	if v, ok := raw["hasImpl"].(bool); ok {
+		s.HasImplement = v
+	}
+	if v, ok := raw["contextCnt"].(int); ok {
+		s.ContextCount = v
+	}
+	if v, ok := raw["childDone"].(int); ok {
+		s.ChildDone = v
+	}
+	if v, ok := raw["archived"].(bool); ok {
+		s.Archived = v
+	}
+	if v, ok := raw["archiveMonth"].(string); ok {
+		s.ArchiveMonth = v
+	}
+	return s
+}
+
+func (a *App) taskShow(args []string) error {
+	flags := parseArgs(args, "json")
+	ref := strings.TrimSpace(flags.arg(0))
+	if ref == "" {
+		return usagef("需要一个任务名：specrune task show <任务>")
+	}
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	_, contextKey := a.session(flags)
+
+	var res ipc.TaskSummary
+	err = a.call(ipc.MethodTaskGet, map[string]any{
+		"repoRoot": root, "taskRef": ref, "contextKey": contextKey,
+	}, &res, func() error {
+		t, lerr := trellis.FindTask(root, ref)
+		if lerr != nil {
+			return lerr
+		}
+		tasks, _ := trellis.IterActiveTasks(trellis.TasksDir(root))
+		active := trellis.ResolveActiveTask(root, contextKey)
+		activeRef := ""
+		if active.TaskRef != "" {
+			activeRef = filepath.Base(active.TaskRef)
+		}
+		res = summaryFrom(t, trellis.StatusMap(tasks), activeRef)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if flags.boolFlag("json") {
+		return a.printJSON(res)
+	}
+
+	fmt.Fprintf(a.Stdout, "%s\n", res.Title)
+	fmt.Fprintf(a.Stdout, "  目录:     %s\n", res.Dir)
+	fmt.Fprintf(a.Stdout, "  状态:     %s\n", statusLabel(res.Status))
+	fmt.Fprintf(a.Stdout, "  优先级:   %s\n", res.Priority)
+	fmt.Fprintf(a.Stdout, "  负责人:   %s\n", dashIfEmpty(res.Assignee))
+	fmt.Fprintf(a.Stdout, "  创建:     %s\n", dashIfEmpty(res.CreatedAt))
+	if res.Parent != "" {
+		fmt.Fprintf(a.Stdout, "  父任务:   %s\n", res.Parent)
+	}
+	if len(res.Children) > 0 {
+		fmt.Fprintf(a.Stdout, "  子任务:   %s (%d/%d 完成)\n",
+			strings.Join(res.Children, ", "), res.ChildDone, len(res.Children))
+	}
+	if res.Archived {
+		fmt.Fprintf(a.Stdout, "  已归档:   %s\n", res.ArchiveMonth)
+	}
+	fmt.Fprintln(a.Stdout, "  产物:")
+	fmt.Fprintf(a.Stdout, "    prd.md         %s\n", presence(res.HasPRD))
+	fmt.Fprintf(a.Stdout, "    design.md      %s\n", presence(res.HasDesign))
+	fmt.Fprintf(a.Stdout, "    implement.md   %s\n", presence(res.HasImplement))
+	fmt.Fprintf(a.Stdout, "    上下文条目     %d\n", res.ContextCount)
+	return nil
+}
+
+func presence(ok bool) string {
+	if ok {
+		return "✓"
+	}
+	return "-"
+}
+
+func dashIfEmpty(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "-"
+	}
+	return s
+}
+
+// =============================================================================
+// archive / rename
+// =============================================================================
+
+func (a *App) taskArchive(args []string) error {
+	flags := parseArgs(args, "skip-branch-validation", "no-commit", "json")
+	ref := strings.TrimSpace(flags.arg(0))
+	if ref == "" {
+		return usagef("需要一个任务名：specrune task archive <任务>")
+	}
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	skip, noCommit := flags.boolFlag("skip-branch-validation"), flags.boolFlag("no-commit")
+
+	var remote struct {
+		DirName     string   `json:"dirName"`
+		ArchivedRef string   `json:"archivedRef"`
+		Month       string   `json:"month"`
+		Committed   bool     `json:"committed"`
+		Warnings    []string `json:"warnings"`
+	}
+	err = a.call(ipc.MethodTaskArchive, map[string]any{
+		"repoRoot": root, "taskRef": ref,
+		"skipBranchValidation": skip, "noCommit": noCommit,
+	}, &remote, func() error {
+		res, lerr := trellis.ArchiveTask(root, trellis.ArchiveParams{
+			Ref: ref, SkipBranchValidation: skip, NoCommit: noCommit,
+		})
+		if lerr != nil {
+			return lerr
+		}
+		remote.DirName, remote.ArchivedRef = res.DirName, res.ArchivedRef
+		remote.Month, remote.Committed, remote.Warnings = res.Month, res.Committed, res.Warnings
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if flags.boolFlag("json") {
+		return a.printJSON(remote)
+	}
+	for _, w := range remote.Warnings {
+		fmt.Fprintln(a.Stderr, "警告: "+w)
+	}
+	fmt.Fprintf(a.Stdout, "已归档: %s -> archive/%s/\n", remote.DirName, remote.Month)
+	if remote.Committed {
+		fmt.Fprintf(a.Stdout, "✓ 已自动提交: chore(task): archive %s\n", remote.DirName)
+	}
+	fmt.Fprintln(a.Stdout, remote.ArchivedRef)
+	return nil
+}
+
+func (a *App) taskRename(args []string) error {
+	flags := parseArgs(args, "dry-run", "json")
+	ref := strings.TrimSpace(flags.arg(0))
+	newSlug := strings.TrimSpace(flags.arg(1))
+	if ref == "" || newSlug == "" {
+		return usagef("用法: specrune task rename <任务> <新slug> [--dry-run]")
+	}
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	dry := flags.boolFlag("dry-run")
+
+	res, rerr := trellis.RenameTask(root, trellis.RenameParams{Ref: ref, NewSlug: newSlug, DryRun: dry})
+	if rerr != nil {
+		return rerr
+	}
+	if flags.boolFlag("json") {
+		return a.printJSON(res)
+	}
+
+	prefix := ""
+	if dry {
+		prefix = "[dry-run] "
+	}
+	fmt.Fprintf(a.Stdout, "%srename: %s -> %s\n", prefix, res.OldName, res.NewName)
+	fmt.Fprintf(a.Stdout, "  dir: %s -> %s\n", res.OldRel, res.NewRel)
+	for _, id := range res.Identity {
+		fmt.Fprintf(a.Stdout, "  task.json %s: %q -> %q\n", id[0], id[1], id[2])
+	}
+	for _, p := range res.JSONL {
+		fmt.Fprintf(a.Stdout, "  jsonl: %s\n", p)
+	}
+	for _, p := range res.Backrefs {
+		fmt.Fprintf(a.Stdout, "  backref: %s\n", p)
+	}
+	for _, w := range res.Warnings {
+		fmt.Fprintln(a.Stderr, "警告: "+w)
+	}
+	if len(res.Reported) > 0 {
+		fmt.Fprintf(a.Stdout, "\n以下位置仍提到旧名（未自动改写，请人工确认）:\n")
+		for _, r := range res.Reported {
+			fmt.Fprintf(a.Stdout, "  %s:%d\n", r.Path, r.Line)
+		}
+	}
+	if len(res.Unreadable) > 0 {
+		fmt.Fprintf(a.Stdout, "\n以下 task.json 读取失败，其中的引用既未改写也无法排除:\n")
+		for _, p := range res.Unreadable {
+			fmt.Fprintf(a.Stdout, "  %s\n", p)
+		}
+	}
+	if !dry {
+		if res.SessionsMoved > 0 {
+			fmt.Fprintf(a.Stdout, "\n已重指 %d 个会话指针。\n", res.SessionsMoved)
+		}
+	}
+	return nil
+}
+
+// =============================================================================
+// 上下文清单
+// =============================================================================
+
+func (a *App) taskAddContext(args []string) error {
+	flags := parseArgs(args, "json")
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	ref, action, file := flags.arg(0), flags.arg(1), flags.arg(2)
+	reason := flags.arg(3)
+	if reason == "" {
+		reason = flags.flag("reason")
+	}
+	if ref == "" || action == "" || file == "" {
+		return usagef("用法: specrune task add-context <任务> <implement|check> <文件> [原因]")
+	}
+
+	var remote struct {
+		Added   bool   `json:"added"`
+		Already bool   `json:"already"`
+		File    string `json:"file"`
+		Reason  string `json:"reason"`
+		Count   int    `json:"count"`
+	}
+	err = a.call(ipc.MethodTaskAddContext, map[string]any{
+		"repoRoot": root, "taskRef": ref, "action": action, "file": file, "reason": reason,
+	}, &remote, func() error {
+		return localAddContext(root, ref, action, file, reason, &remote)
+	})
+	if err != nil {
+		return err
+	}
+	if flags.boolFlag("json") {
+		return a.printJSON(remote)
+	}
+	if remote.Already {
+		fmt.Fprintf(a.Stdout, "已存在，跳过: %s\n", remote.File)
+		return nil
+	}
+	fmt.Fprintf(a.Stdout, "✓ 已加入 %s: %s\n", action, remote.File)
+	return nil
+}
+
+func localAddContext(root, ref, action, file, reason string, out *struct {
+	Added   bool   `json:"added"`
+	Already bool   `json:"already"`
+	File    string `json:"file"`
+	Reason  string `json:"reason"`
+	Count   int    `json:"count"`
+}) error {
+	var name string
+	switch strings.ToLower(action) {
+	case "implement":
+		name = trellis.FileImplementJL
+	case "check":
+		name = trellis.FileCheckJL
+	default:
+		return usagef("action 必须是 implement 或 check，收到 %q", action)
+	}
+	taskDir, err := trellis.ResolveTaskDir(ref, root)
+	if err != nil {
+		return err
+	}
+	exists, count := trellis.ContainsContextEntry(taskDir, name, file)
+	if exists {
+		out.Already, out.File, out.Count = true, filepath.ToSlash(file), count
+		return nil
+	}
+	if err := trellis.AppendContextEntry(taskDir, name, file, reason); err != nil {
+		return err
+	}
+	out.Added, out.File, out.Reason = true, filepath.ToSlash(file), reason
+	return nil
+}
+
+func (a *App) taskListContext(args []string) error {
+	flags := parseArgs(args, "json")
+	ref := flags.arg(0)
+	if ref == "" {
+		return usagef("用法: specrune task list-context <任务>")
+	}
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	taskDir, err := trellis.ResolveTaskDir(ref, root)
+	if err != nil {
+		return err
+	}
+
+	out := map[string]any{}
+	for _, name := range []string{trellis.FileImplementJL, trellis.FileCheckJL} {
+		rows, rerr := trellis.ReadContextFile(filepath.Join(taskDir, name))
+		if rerr != nil {
+			out[name] = map[string]any{"error": rerr.Error()}
+			continue
+		}
+		real := trellis.RealEntries(rows)
+		entries := make([]map[string]string, 0, len(real))
+		for _, r := range real {
+			entries = append(entries, map[string]string{"file": r.File, "reason": r.Reason})
+		}
+		out[name] = map[string]any{"entries": entries, "count": len(real)}
+	}
+	if flags.boolFlag("json") {
+		return a.printJSON(out)
+	}
+	for _, name := range []string{trellis.FileImplementJL, trellis.FileCheckJL} {
+		m, _ := out[name].(map[string]any)
+		if m == nil {
+			continue
+		}
+		entries, _ := m["entries"].([]map[string]string)
+		fmt.Fprintf(a.Stdout, "%s (%d 条)\n", name, len(entries))
+		if len(entries) == 0 {
+			fmt.Fprintln(a.Stdout, "  （空——子代理会拿到零规范上下文）")
+		}
+		for _, e := range entries {
+			fmt.Fprintf(a.Stdout, "  %s\n      %s\n", e["file"], e["reason"])
+		}
+	}
+	return nil
+}
+
+func (a *App) taskValidate(args []string) error {
+	flags := parseArgs(args, "json")
+	ref := flags.arg(0)
+	if ref == "" {
+		return usagef("用法: specrune task validate <任务>")
+	}
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	_, contextKey := a.session(flags)
+	problems := trellis.ValidateProject(root, ref, contextKey)
+
+	if flags.boolFlag("json") {
+		return a.printJSON(map[string]any{"ok": len(problems) == 0, "problems": problems})
+	}
+	if len(problems) == 0 {
+		fmt.Fprintln(a.Stdout, "✓ 校验通过")
+		return nil
+	}
+	fmt.Fprintf(a.Stdout, "发现 %d 个问题:\n", len(problems))
+	for _, p := range problems {
+		fmt.Fprintln(a.Stdout, "  - "+p)
+	}
+	return &silentExit{code: 1}
+}
+
+// =============================================================================
+// 子任务与字段设置
+// =============================================================================
+
+func (a *App) taskLinkSubtask(args []string, link bool) error {
+	flags := parseArgs(args, "json")
+	parent, child := flags.arg(0), flags.arg(1)
+	if parent == "" || child == "" {
+		verb := "add-subtask"
+		if !link {
+			verb = "remove-subtask"
+		}
+		return usagef("用法: specrune task %s <父任务> <子任务>", verb)
+	}
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+
+	method := ipc.MethodTaskAddSubtask
+	if !link {
+		method = ipc.MethodTaskRmSubtask
+	}
+	var remote map[string]any
+	err = a.call(method, map[string]any{"repoRoot": root, "parent": parent, "child": child}, &remote,
+		func() error {
+			parentName, childName, lerr := trellis.LinkSubtask(root, parent, child, link)
+			if lerr != nil {
+				return lerr
+			}
+			remote = map[string]any{"ok": true, "linked": link, "parent": parentName, "child": childName}
+			return nil
+		})
+	if err != nil {
+		return err
+	}
+	if flags.boolFlag("json") {
+		return a.printJSON(remote)
+	}
+	verb := "链接"
+	if !link {
+		verb = "解除链接"
+	}
+	fmt.Fprintf(a.Stdout, "✓ 已%s: %s <- %s\n", verb, parent, child)
+	return nil
+}
+
+func (a *App) taskSetField(args []string, field string) error {
+	flags := parseArgs(args, "json")
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	ref := flags.arg(0)
+	if ref == "" {
+		return usagef("用法: specrune task set-%s <任务> <值>", strings.ReplaceAll(field, "_", "-"))
+	}
+
+	taskDir, err := trellis.ResolveTaskDir(ref, root)
+	if err != nil {
+		return err
+	}
+
+	switch field {
+	case "branch", "base_branch":
+		value := flags.arg(1)
+		if value == "" {
+			return usagef("需要一个分支名")
+		}
+		if err := trellis.SetTaskField(taskDir, field, value); err != nil {
+			return err
+		}
+		fmt.Fprintf(a.Stdout, "✓ %s = %s\n", field, value)
+	case "meta":
+		key, value := flags.arg(1), flags.arg(2)
+		if key == "" {
+			return usagef("用法: specrune task set-meta <任务> <键> <值>")
+		}
+		if err := trellis.SetTaskMeta(taskDir, key, value); err != nil {
+			return err
+		}
+		fmt.Fprintf(a.Stdout, "✓ meta.%s = %s\n", key, value)
+	}
+	return nil
+}
+
+// silentExit 表示「已经输出过结果，只需要一个非零退出码」。
+//
+// 单独立一个类型而不是直接返回 error：`task current` 在「没有活跃任务」
+// 时是**正常结果**，打印一行「错误: ...」会把脚本里常见的
+// `if specrune task current >/dev/null` 变成噪声满屏。
+type silentExit struct{ code int }
+
+func (e *silentExit) Error() string { return fmt.Sprintf("exit %d", e.code) }
+
+// exitCode 从错误里提取退出码。
+func exitCode(err error) int {
+	if se, ok := err.(*silentExit); ok {
+		return se.code
+	}
+	return 1
+}

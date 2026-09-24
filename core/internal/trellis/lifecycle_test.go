@@ -1,0 +1,1155 @@
+package trellis
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// 本文件的测试集中在「所有权」上。
+//
+// 这几个命令（update / uninstall / ablate / restore）共用一个事实来源：
+// .template-hashes.json。清单错一次，uninstall 就删错文件。所以这里的用例
+// 大多不是「功能对不对」，而是「会不会误伤用户」。
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("建目录失败 %s: %v", path, err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("写文件失败 %s: %v", path, err)
+	}
+}
+
+// mkWorkflowDir 建立 .trellis/ 目录。
+//
+// 不能用「写一个叫 .trellis 的文件」来占位：后续 MkdirAll 会失败，
+// 而失败信息（"系统找不到指定的路径"）完全指不到真正的原因。
+func mkWorkflowDir(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, DirWorkflow), 0o755); err != nil {
+		t.Fatalf("建 .trellis/ 失败: %v", err)
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读文件失败 %s: %v", path, err)
+	}
+	return string(raw)
+}
+
+// =============================================================================
+// 清单
+// =============================================================================
+
+func TestComputeHashNormalizesCRLF(t *testing.T) {
+	lf := ComputeHash("a\nb\n")
+	crlf := ComputeHash("a\r\nb\r\n")
+	if lf != crlf {
+		t.Fatalf("CRLF 与 LF 的同一份逻辑内容必须得到同一个哈希：%q vs %q", lf, crlf)
+	}
+	if ComputeHash("a\nb\n") == ComputeHash("a\nc\n") {
+		t.Fatal("不同内容不能得到同一个哈希")
+	}
+}
+
+func TestLoadHashesDropsLegacyFlatFormat(t *testing.T) {
+	dir := t.TempDir()
+	mkWorkflowDir(t, dir)
+	// 旧扁平格式：没有 __version。
+	writeFile(t, HashesPath(dir), `{"foo/bar.md":"deadbeef"}`)
+	if got := LoadHashes(dir); len(got) != 0 {
+		t.Fatalf("旧扁平格式必须被丢弃，实际读到 %d 条", len(got))
+	}
+
+	writeFile(t, HashesPath(dir), `{ not json`)
+	if got := LoadHashes(dir); len(got) != 0 {
+		t.Fatalf("非法 JSON 必须被当成空清单，实际读到 %d 条", len(got))
+	}
+
+	// v1 schema 也要丢弃：只有 v2 是契约。
+	writeFile(t, HashesPath(dir), `{"__version":1,"hashes":{"a":"b"}}`)
+	if got := LoadHashes(dir); len(got) != 0 {
+		t.Fatalf("v1 schema 必须被丢弃，实际读到 %d 条", len(got))
+	}
+}
+
+func TestHashesRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	mkWorkflowDir(t, dir)
+	want := TemplateHashes{"a/b.md": ComputeHash("hello"), "c.md": ComputeHash("world")}
+	if err := SaveHashes(dir, want); err != nil {
+		t.Fatalf("保存失败: %v", err)
+	}
+	got := LoadHashes(dir)
+	if len(got) != 2 || got["a/b.md"] != want["a/b.md"] {
+		t.Fatalf("往返不一致: %#v", got)
+	}
+	raw := readFile(t, HashesPath(dir))
+	var parsed struct {
+		Version int `json:"__version"`
+	}
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil || parsed.Version != 2 {
+		t.Fatalf("落盘必须是 v2 schema: %v / %d", err, parsed.Version)
+	}
+}
+
+func TestRemoveAndRenameHash(t *testing.T) {
+	dir := t.TempDir()
+	mkWorkflowDir(t, dir)
+	if err := SaveHashes(dir, TemplateHashes{"a.md": "1", "b.md": "2"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveHash(dir, "a.md"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := LoadHashes(dir)["a.md"]; ok {
+		t.Fatal("删除后不应还有该条目")
+	}
+	if err := RenameHash(dir, "b.md", "c.md"); err != nil {
+		t.Fatal(err)
+	}
+	got := LoadHashes(dir)
+	if got["c.md"] != "2" {
+		t.Fatalf("重命名后值必须跟着走: %#v", got)
+	}
+	// 不存在的旧键应当是静默 no-op，而不是报错。
+	if err := RenameHash(dir, "nope.md", "d.md"); err != nil {
+		t.Fatalf("重命名不存在的键不应报错: %v", err)
+	}
+}
+
+func TestIsTemplateModifiedConservativeWhenUntracked(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.md"), "content")
+	// 没有存过哈希 → 保守判为「改过」，这样它会进入需要确认的队列，
+	// 而不是被模板静默覆盖。
+	if !IsTemplateModified(dir, "a.md", TemplateHashes{}) {
+		t.Fatal("未追踪的文件必须判为已改动")
+	}
+	hashes := TemplateHashes{"a.md": ComputeHash("content")}
+	if IsTemplateModified(dir, "a.md", hashes) {
+		t.Fatal("哈希对得上时不应判为已改动")
+	}
+	// 文件不存在 → 不算改动。
+	if IsTemplateModified(dir, "missing.md", hashes) {
+		t.Fatal("不存在的文件不应判为已改动")
+	}
+}
+
+func TestShouldExcludeFromHash(t *testing.T) {
+	cases := map[string]bool{
+		".trellis/.version":                true,
+		".trellis/.template-hashes.json":   true,
+		".trellis/.developer":              true,
+		".trellis/spec/backend/index.md":   true,
+		".trellis/tasks/01-01-x/task.json": true,
+		".trellis/workspace/alice/j.md":    true,
+		".trellis/workflow.md":             false,
+		".trellis/config.yaml":             false,
+		".trellis/agents/architect.md":     false,
+	}
+	for path, want := range cases {
+		if got := ShouldExcludeFromHash(path); got != want {
+			t.Errorf("ShouldExcludeFromHash(%q) = %v, 期望 %v", path, got, want)
+		}
+	}
+}
+
+func TestInitializeHashesUsesTrackedPathsOnly(t *testing.T) {
+	dir := t.TempDir()
+	// 我们写出的文件。
+	writeFile(t, filepath.Join(dir, ".pi/agents/a.md"), "ours")
+	// 用户自己的运行时数据，躺在同一个平台目录里但**没有**被我们写出。
+	writeFile(t, filepath.Join(dir, ".pi/sessions/2026.jsonl"), "user chat history")
+	// .trellis/ 走递归扫描。
+	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
+
+	n, err := InitializeHashes(dir, InitializeHashesOptions{
+		TrackedPaths: map[string]bool{".pi/agents/a.md": true},
+	})
+	if err != nil {
+		t.Fatalf("InitializeHashes 失败: %v", err)
+	}
+	hashes := LoadHashes(dir)
+	if _, ok := hashes[".pi/sessions/2026.jsonl"]; ok {
+		t.Fatal("未被写出的用户运行时数据绝不能进清单——uninstall 会逐条 unlink 它")
+	}
+	if _, ok := hashes[".pi/agents/a.md"]; !ok {
+		t.Fatal("本次写出的平台文件必须进清单")
+	}
+	if _, ok := hashes[".trellis/workflow.md"]; !ok {
+		t.Fatal(".trellis/ 下的文件必须进清单（update 的三向合并靠它）")
+	}
+	if n != len(hashes) {
+		t.Fatalf("返回值 %d 应等于条目数 %d", n, len(hashes))
+	}
+}
+
+func TestInitializeHashesMergeKeepsHistory(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".pi/agents/a.md"), "ours")
+	if _, err := InitializeHashes(dir, InitializeHashesOptions{
+		TrackedPaths: map[string]bool{".pi/agents/a.md": true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// 补装平台：只记录新写入，merge 必须保留历史条目。
+	writeFile(t, filepath.Join(dir, ".pi/extensions/x/index.ts"), "ext")
+	if _, err := InitializeHashes(dir, InitializeHashesOptions{
+		TrackedPaths: map[string]bool{".pi/extensions/x/index.ts": true},
+		Merge:        true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	hashes := LoadHashes(dir)
+	if _, ok := hashes[".pi/agents/a.md"]; !ok {
+		t.Fatal("merge 模式必须保留历史条目")
+	}
+	if _, ok := hashes[".pi/extensions/x/index.ts"]; !ok {
+		t.Fatal("merge 模式必须纳入本次写入")
+	}
+}
+
+func TestWriteRecorder(t *testing.T) {
+	r := NewWriteRecorder()
+	r.Record(".pi/settings.json")
+	r.RecordAll([]string{"a.md", "b.md"})
+	tracked := r.Tracked()
+	for _, k := range []string{".pi/settings.json", "a.md", "b.md"} {
+		if !tracked[k] {
+			t.Fatalf("%s 未被记录", k)
+		}
+	}
+	if NewWriteRecorder().Record(".pi/x"); true {
+		// nil 安全：未初始化的记录器上调用 Record 不应 panic。
+		var nilR *WriteRecorder
+		nilR.Record("x")
+		if len(nilR.Tracked()) != 0 {
+			t.Fatal("nil 记录器应返回空集合")
+		}
+	}
+}
+
+// =============================================================================
+// 受管路径与擦除
+// =============================================================================
+
+func TestValidateManagedRelativePath(t *testing.T) {
+	bad := []string{"", ".", "..", "a/../b", "/abs", "a\\b", "C:/x", "a//b", "a/./b", "a\x00b"}
+	for _, p := range bad {
+		if err := ValidateManagedRelativePath(p); err == nil {
+			t.Errorf("%q 应当被拒绝", p)
+		}
+	}
+	good := []string{"a.md", ".pi/settings.json", ".trellis/workflow.md"}
+	for _, p := range good {
+		if err := ValidateManagedRelativePath(p); err != nil {
+			t.Errorf("%q 应当被接受: %v", p, err)
+		}
+	}
+}
+
+func TestAssertSafeManagedPathRejectsSymlinkEscape(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, "escape")); err != nil {
+		t.Skip("本平台不支持符号链接")
+	}
+	if _, err := AssertSafeManagedPath(dir, "escape/x.md"); err == nil {
+		t.Fatal("父级是符号链接且指向仓库外时必须拒绝")
+	}
+	abs, err := AssertSafeManagedPath(dir, ".pi/settings.json")
+	if err != nil {
+		t.Fatalf("正常路径不应报错: %v", err)
+	}
+	if !strings.HasSuffix(filepath.ToSlash(abs), ".pi/settings.json") {
+		t.Fatalf("解析结果不对: %s", abs)
+	}
+}
+
+func TestScrubPiSettingsKeepsUserKeys(t *testing.T) {
+	content := `{
+  "enableSkillCommands": true,
+  "extensions": ["./extensions/specrune/index.ts", "./extensions/mine.ts"],
+  "model": "opus"
+}`
+	got := ScrubPiSettings(content)
+	if got.FullyEmpty {
+		t.Fatal("还有用户键时不该判成全空")
+	}
+	// 我们写进去的开关与挂载必须消失。
+	for _, needle := range []string{"enableSkillCommands", "./extensions/specrune/index.ts"} {
+		if strings.Contains(got.Content, needle) {
+			t.Errorf("%s 应当被擦掉，实际内容:\n%s", needle, got.Content)
+		}
+	}
+	// 用户的键必须留下。
+	for _, needle := range []string{"./extensions/mine.ts", `"model": "opus"`} {
+		if !strings.Contains(got.Content, needle) {
+			t.Errorf("%s 必须保留，实际内容:\n%s", needle, got.Content)
+		}
+	}
+}
+
+func TestScrubPiSettingsFullyEmpty(t *testing.T) {
+	got := ScrubPiSettings(`{"enableSkillCommands": true, "extensions": ["./extensions/specrune/index.ts"]}`)
+	if !got.FullyEmpty {
+		t.Fatalf("剥掉本工具内容后什么都不剩时应判为全空，实际:\n%s", got.Content)
+	}
+}
+
+func TestScrubPiSettingsMalformedIsUntouched(t *testing.T) {
+	got := ScrubPiSettings("{ not json")
+	if got.FullyEmpty || got.Content != "{ not json" {
+		t.Fatalf("非法 JSON 必须原样返回: %#v", got)
+	}
+}
+
+func TestScrubManagedMarkdownBlock(t *testing.T) {
+	content := "# My project\n\n" + TrellisBlockStart + "\nmanaged\n" + TrellisBlockEnd + "\n\n## Own section\n"
+	got := ScrubManagedMarkdownBlock(content, TrellisBlockStart, TrellisBlockEnd)
+	if got.FullyEmpty {
+		t.Fatal("还有用户内容时不该判成全空")
+	}
+	if strings.Contains(got.Content, "managed") {
+		t.Fatalf("受管块必须被移除:\n%s", got.Content)
+	}
+	for _, needle := range []string{"# My project", "## Own section"} {
+		if !strings.Contains(got.Content, needle) {
+			t.Errorf("%s 必须保留:\n%s", needle, got.Content)
+		}
+	}
+
+	// 没有标记 → 原样返回。删任何东西都是删用户的内容。
+	plain := "# Just mine\n"
+	if got := ScrubManagedMarkdownBlock(plain, TrellisBlockStart, TrellisBlockEnd); got.Content != plain || got.FullyEmpty {
+		t.Fatalf("无标记文件必须原样返回: %#v", got)
+	}
+}
+
+// =============================================================================
+// 删除计划
+// =============================================================================
+
+func TestBuildManagedRemovalPlanSplitsStructuredFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".pi/agents/a.md"), "opaque")
+	writeFile(t, filepath.Join(dir, ".pi/settings.json"),
+		`{"extensions":["./extensions/specrune/index.ts"],"model":"opus"}`)
+	hashes := TemplateHashes{
+		".pi/agents/a.md":   ComputeHash("opaque"),
+		".pi/settings.json": ComputeHash("x"),
+	}
+
+	plan, err := BuildManagedRemovalPlan(dir, hashes, BuildManagedRemovalPlanOptions{})
+	if err != nil {
+		t.Fatalf("建计划失败: %v", err)
+	}
+	if len(plan.Modifications) != 1 || plan.Modifications[0].PosixPath != ".pi/settings.json" {
+		t.Fatalf(".pi/settings.json 应走擦除，实际: %#v", plan.Modifications)
+	}
+	if len(plan.Deletions) != 1 || plan.Deletions[0].PosixPath != ".pi/agents/a.md" {
+		t.Fatalf("不透明文件应走删除，实际: %#v", plan.Deletions)
+	}
+}
+
+func TestBuildManagedRemovalPlanDeletesWhenScrubEmpties(t *testing.T) {
+	dir := t.TempDir()
+	content := `{"extensions":["./extensions/specrune/index.ts"]}`
+	writeFile(t, filepath.Join(dir, ".pi/settings.json"), content)
+	hashes := TemplateHashes{".pi/settings.json": ComputeHash(content)}
+
+	plan, err := BuildManagedRemovalPlan(dir, hashes, BuildManagedRemovalPlanOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Deletions) != 1 || len(plan.Modifications) != 0 {
+		t.Fatalf("擦完之后为空就应降级成删除: %#v / %#v", plan.Deletions, plan.Modifications)
+	}
+}
+
+func TestBuildManagedRemovalPlanStrictProvesRemoval(t *testing.T) {
+	dir := t.TempDir()
+	// 结构化文件里完全没有我们的痕迹，且擦除器原样吐回 → ablate 无法证明
+	// 「我们写的东西被移除了」，必须失败而不是继续删除。
+	// 恰好是擦除器会原样吐回的形态（两空格缩进 + 结尾换行）。
+	content := "{\n  \"model\": \"opus\"\n}\n"
+	writeFile(t, filepath.Join(dir, ".pi/settings.json"), content)
+	hashes := TemplateHashes{".pi/settings.json": ComputeHash(content)}
+
+	if _, err := BuildManagedRemovalPlan(dir, hashes, BuildManagedRemovalPlanOptions{StrictPaths: true}); err == nil {
+		t.Fatal("严格模式下「擦除后一字未变」必须失败，否则会删掉用户的文件")
+	}
+}
+
+func TestExecuteManagedRemovalPlanRemovesWorkflowDir(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".pi/agents/a.md"), "x")
+	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
+	hashes := TemplateHashes{".pi/agents/a.md": ComputeHash("x")}
+
+	plan, err := BuildManagedRemovalPlan(dir, hashes, BuildManagedRemovalPlanOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := ExecuteManagedRemovalPlan(dir, plan)
+	if summary.DeletedFiles != 1 {
+		t.Fatalf("应删除 1 个文件，实际 %d", summary.DeletedFiles)
+	}
+	if _, err := os.Stat(filepath.Join(dir, DirWorkflow)); !os.IsNotExist(err) {
+		t.Fatal(".trellis/ 必须被整体移除")
+	}
+	// .pi/ 空了也应当被清理掉。
+	if _, err := os.Stat(filepath.Join(dir, ".pi")); !os.IsNotExist(err) {
+		t.Fatal(".pi/ 变空后应被清理")
+	}
+}
+
+func TestCleanupEmptyDirsRefusesManagedRoot(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".pi"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	CleanupEmptyDirs(dir, ".pi")
+	if _, err := os.Stat(filepath.Join(dir, ".pi")); err != nil {
+		t.Fatal("受管根目录即使为空也不能删")
+	}
+}
+
+func TestCleanupEmptyDirsRefusesEscape(t *testing.T) {
+	dir := t.TempDir()
+	CleanupEmptyDirs(dir, "../outside")
+	CleanupEmptyDirs(dir, "/etc")
+	CleanupEmptyDirs(dir, "a/../../b")
+	// 走到这里不 panic、且没有删掉任何东西即可。
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("仓库根被误删: %v", err)
+	}
+}
+
+// =============================================================================
+// 清单自愈
+// =============================================================================
+
+func TestPruneOrphanManifestKeys(t *testing.T) {
+	dir := t.TempDir()
+	// 用注册表里真实存在的模板路径，否则 pi 不会被判为「已配置平台」。
+	writeFile(t, filepath.Join(dir, ".pi/agents/trellis-check.md"), "x")
+	hashes := TemplateHashes{
+		".pi/agents/trellis-check.md": ComputeHash("x"),
+		".pi/sessions/user.jsonl":     "poisoned",
+		".trellis/workflow.md":        "keep",
+		".trellis/spec/x/index.md":    "keep",
+		".some-other-tool/config.md":  "poisoned",
+	}
+	// ConfiguredPlatforms 从磁盘上的清单判定「装了哪些平台」，所以必须先落盘。
+	if err := SaveHashes(dir, hashes); err != nil {
+		t.Fatal(err)
+	}
+	persist := false
+	got, err := PruneOrphanManifestKeys(dir, hashes, PruneOptions{Persist: &persist})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got.Hashes[".pi/sessions/user.jsonl"]; ok {
+		t.Fatal("平台目录下未被认领的用户运行时数据必须被剪掉")
+	}
+	if _, ok := got.Hashes[".some-other-tool/config.md"]; ok {
+		t.Fatal("不属于任何平台的条目必须被剪掉")
+	}
+	if _, ok := got.Hashes[".trellis/workflow.md"]; !ok {
+		t.Fatal(".trellis/ 条目必须恒保留")
+	}
+	if _, ok := got.Hashes[".trellis/spec/x/index.md"]; !ok {
+		t.Fatal(".trellis/ 下的用户数据条目也必须保留（update 靠它做三向合并）")
+	}
+	if len(got.Pruned) != 2 {
+		t.Fatalf("应剪掉 2 条，实际 %#v", got.Pruned)
+	}
+	for _, p := range got.Pruned {
+		if strings.HasPrefix(p, ".trellis/") {
+			t.Fatalf(".trellis/ 条目绝不能被剪掉: %s", p)
+		}
+	}
+}
+
+func TestIsProtectedPath(t *testing.T) {
+	protected := []string{
+		".trellis/workspace/alice/j.md",
+		".trellis/tasks/01-01-x/prd.md",
+		".trellis/spec/backend/index.md",
+		".trellis/.developer",
+		".trellis/.current-task",
+	}
+	for _, p := range protected {
+		if !IsProtectedPath(p) {
+			t.Errorf("%s 必须被视为用户数据", p)
+		}
+	}
+	if IsProtectedPath(".trellis/workflow.md") {
+		t.Error(".trellis/workflow.md 是模板文件，不是用户数据")
+	}
+}
+
+// =============================================================================
+// 变更分析
+// =============================================================================
+
+func TestAnalyzeChangesFourWay(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "same.md"), "v1")
+	writeFile(t, filepath.Join(dir, "auto.md"), "v1")
+	writeFile(t, filepath.Join(dir, "conflict.md"), "mine")
+	// gone.md 在清单里、磁盘上没有。
+
+	templates := map[string]string{
+		"same.md":     "v1",
+		"auto.md":     "v2",
+		"conflict.md": "v2",
+		"gone.md":     "v1",
+		"new.md":      "v1",
+	}
+	hashes := TemplateHashes{
+		"same.md":     ComputeHash("v1"),
+		"auto.md":     ComputeHash("v1"),
+		"conflict.md": ComputeHash("v1"),
+		"gone.md":     ComputeHash("v1"),
+	}
+
+	changes, err := AnalyzeChanges(dir, hashes, templates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertOne := func(name string, got []FileChange, want string) {
+		t.Helper()
+		if len(got) != 1 || got[0].RelativePath != want {
+			t.Fatalf("%s 应恰含 %s，实际 %#v", name, want, got)
+		}
+	}
+	assertOne("unchanged", changes.Unchanged, "same.md")
+	assertOne("auto-update", changes.AutoUpdate, "auto.md")
+	assertOne("conflict", changes.Conflict, "conflict.md")
+	assertOne("user-deleted", changes.UserDeleted, "gone.md")
+	assertOne("new", changes.New, "new.md")
+}
+
+func TestAnalyzeChangesUntrackedIsConflict(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.md"), "user wrote this")
+	changes, err := AnalyzeChanges(dir, TemplateHashes{}, map[string]string{"a.md": "template"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes.Conflict) != 1 {
+		t.Fatalf("没有清单记录时必须保守判为冲突，实际 %#v", changes)
+	}
+}
+
+func TestCollectUnchangedFileHashRepairs(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.md"), "v1")
+	changes, err := AnalyzeChanges(dir, TemplateHashes{}, map[string]string{"a.md": "v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 条目缺失 + 文件已是模板 → 应当被补上。
+	repairs := CollectUnchangedFileHashRepairs(changes, TemplateHashes{})
+	if repairs["a.md"] != "v1" {
+		t.Fatalf("缺失条目应被补上: %#v", repairs)
+	}
+	// 条目是错值 → 应当被修。
+	repairs = CollectUnchangedFileHashRepairs(changes, TemplateHashes{"a.md": "deadbeef"})
+	if repairs["a.md"] != "v1" {
+		t.Fatalf("错值条目应被修复: %#v", repairs)
+	}
+	// 条目正确 → 什么都不做。
+	repairs = CollectUnchangedFileHashRepairs(changes, TemplateHashes{"a.md": ComputeHash("v1")})
+	if len(repairs) != 0 {
+		t.Fatalf("正确条目不应被改动: %#v", repairs)
+	}
+}
+
+// =============================================================================
+// update.skip / 备份
+// =============================================================================
+
+func TestLoadUpdateSkipPaths(t *testing.T) {
+	dir := t.TempDir()
+	cfg := `# comment
+update:
+  skip:
+    - .pi/commands
+    - ".pi/agents"
+    - '.pi/skills'
+
+other: value
+`
+	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), cfg)
+	got := LoadUpdateSkipPaths(dir)
+	if len(got) != 3 {
+		t.Fatalf("应读到 3 条，实际 %#v", got)
+	}
+	if got[0] != ".pi/commands" || got[1] != ".pi/agents" || got[2] != ".pi/skills" {
+		t.Fatalf("引号应被剥掉: %#v", got)
+	}
+}
+
+func TestLoadUpdateSkipPathsIgnoresCommentedExamples(t *testing.T) {
+	dir := t.TempDir()
+	// 模板里大量键是注释掉的示例；把它们读进来会让整个平台被跳过。
+	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), "# packages:\n#   - .pi/\nsession_commit_message: \"x\"\n")
+	if got := LoadUpdateSkipPaths(dir); len(got) != 0 {
+		t.Fatalf("注释里的示例不应被当成 skip 规则: %#v", got)
+	}
+}
+
+func TestPathSkippedAndApplyUpdateSkip(t *testing.T) {
+	skips := []string{".pi/commands", ".pi/agents"}
+	if !pathSkipped(".pi/commands/x.md", skips) {
+		t.Error("目录前缀应当覆盖子路径")
+	}
+	if pathSkipped(".pi/agents-other.md", skips) {
+		t.Error("前缀匹配不能把相似名字也算进去")
+	}
+	out := ApplyUpdateSkip(map[string]string{".pi/commands/a.md": "1", ".pi/keep.md": "2"}, skips)
+	if len(out) != 1 || out[".pi/keep.md"] != "2" {
+		t.Fatalf("skip 过滤不对: %#v", out)
+	}
+}
+
+func TestShouldExcludeFromBackup(t *testing.T) {
+	cases := map[string]bool{
+		".trellis/.backup-2026/x":   true,
+		".pi/node_modules/x":        true,
+		".trellis/workspace/a/j.md": true,
+		".trellis/tasks/x/prd.md":   true,
+		".trellis/spec/x/index.md":  true,
+		".pi/worktrees/foo/a.md":    true,
+		".pi/agents/a.md":           false,
+		".trellis/workflow.md":      false,
+	}
+	for p, want := range cases {
+		if got := ShouldExcludeFromBackup(p); got != want {
+			t.Errorf("ShouldExcludeFromBackup(%q) = %v, 期望 %v", p, got, want)
+		}
+	}
+	// Windows 上 filepath.Rel 给的是反斜杠路径，归一化之后仍必须命中。
+	if !ShouldExcludeFromBackup(".pi\\worktrees\\foo\\a.md") {
+		t.Error("反斜杠路径归一化后也必须命中 /worktrees/")
+	}
+}
+
+func TestCreateBackupSkipsUserData(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".pi/agents/a.md"), "managed")
+	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
+	writeFile(t, filepath.Join(dir, DirWorkflow, "workspace/alice/journal-1.md"), "private")
+
+	backup, err := CreateBackup(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backup == "" {
+		t.Fatal("有受管文件时必须建立备份")
+	}
+	if _, err := os.Stat(filepath.Join(backup, ".pi/agents/a.md")); err != nil {
+		t.Fatal("受管文件应进备份")
+	}
+	if _, err := os.Stat(filepath.Join(backup, DirWorkflow, "workspace/alice/journal-1.md")); !os.IsNotExist(err) {
+		t.Fatal("用户数据不应进备份")
+	}
+}
+
+// =============================================================================
+// config.yaml 用户段落
+// =============================================================================
+
+func TestPreserveExistingConfigSections(t *testing.T) {
+	dir := t.TempDir()
+	template := "session_commit_message: \"x\"\n# packages:\n#   api:\n"
+	disk := template + "\n# Auto-detected monorepo packages\npackages:\n  api:\n    path: services/api\ndefault_package: api\n"
+	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), disk)
+
+	got := PreserveExistingConfigSections(dir, template)
+	if !strings.Contains(got, "path: services/api") {
+		t.Fatalf("monorepo 包声明必须保留:\n%s", got)
+	}
+	if !strings.Contains(got, "default_package: api") {
+		t.Fatalf("default_package 必须保留:\n%s", got)
+	}
+	// 模板自身的注释示例不应被当成用户段落重复追加。
+	if strings.Count(got, "session_commit_message") != 1 {
+		t.Fatalf("模板内容不应被重复:\n%s", got)
+	}
+}
+
+func TestExtractUserConfigBlocksKeepsUpdateSkip(t *testing.T) {
+	template := "session_commit_message: \"x\"\n"
+	disk := template + "\nupdate:\n  skip:\n    - .pi/commands\n"
+	got := ExtractUserConfigBlocks(disk, template)
+	if !strings.Contains(got, "- .pi/commands") {
+		t.Fatalf("update.skip 必须保留:\n%s", got)
+	}
+}
+
+// =============================================================================
+// 迁移
+// =============================================================================
+
+func TestSortMigrationsForExecution(t *testing.T) {
+	items := []MigrationItem{
+		{Type: MigrationRename, From: "a.md", To: "b.md"},
+		{Type: MigrationRenameDir, From: "x", To: "y"},
+		{Type: MigrationRenameDir, From: "x/deep/er", To: "y/deep/er"},
+	}
+	got := SortMigrationsForExecution(items)
+	if got[0].From != "x/deep/er" {
+		t.Fatalf("最深的 rename-dir 必须先执行: %#v", got)
+	}
+	if got[1].From != "x" {
+		t.Fatalf("浅的 rename-dir 其次: %#v", got)
+	}
+	if got[2].From != "a.md" {
+		t.Fatalf("文件级迁移最后: %#v", got)
+	}
+}
+
+func TestClassifyMigrationsNeverMovesProtected(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, DirWorkflow, "tasks/x/prd.md"), "user")
+	item := MigrationItem{Type: MigrationRename, From: ".trellis/tasks/x/prd.md", To: "elsewhere.md"}
+	got := ClassifyMigrations([]MigrationItem{item}, dir, TemplateHashes{}, map[string]string{})
+	if len(got.Skip) != 1 {
+		t.Fatalf("受保护路径的迁移必须被跳过: %#v", got)
+	}
+}
+
+func TestClassifyMigrationsRenameDirRequiresManifest(t *testing.T) {
+	dir := t.TempDir()
+	// 目录存在，但清单里没有任何属于它的条目 → 很可能是用户自己的目录。
+	writeFile(t, filepath.Join(dir, ".windsurf/x.md"), "user config")
+	item := MigrationItem{Type: MigrationRenameDir, From: ".windsurf", To: ".newplace"}
+	got := ClassifyMigrations([]MigrationItem{item}, dir, TemplateHashes{}, map[string]string{})
+	if len(got.Skip) != 1 {
+		t.Fatalf("本工具没有创建过的目录不能被自动搬走: %#v", got)
+	}
+
+	// 清单里有了条目 → 是我们建的，可以自动搬。
+	hashes := TemplateHashes{".windsurf/x.md": ComputeHash("user config")}
+	got = ClassifyMigrations([]MigrationItem{item}, dir, hashes, map[string]string{})
+	if len(got.Auto) != 1 {
+		t.Fatalf("清单记过就应自动迁移: %#v", got)
+	}
+}
+
+func TestClassifySafeFileDeletesHashGate(t *testing.T) {
+	dir := t.TempDir()
+	pristine := "old template bytes"
+	writeFile(t, filepath.Join(dir, "old.md"), pristine)
+	writeFile(t, filepath.Join(dir, "edited.md"), "user edited it")
+
+	items := []MigrationItem{
+		{Type: MigrationSafeFileDelete, From: "old.md", AllowedHashes: []string{ComputeHash(pristine)}},
+		{Type: MigrationSafeFileDelete, From: "edited.md", AllowedHashes: []string{ComputeHash(pristine)}},
+		{Type: MigrationSafeFileDelete, From: "no-hashes.md", AllowedHashes: nil},
+	}
+	got := ClassifySafeFileDeletes(items, dir, nil, map[string]bool{}, false)
+	want := map[string]string{
+		"old.md":       "delete",
+		"edited.md":    "skip-modified",
+		"no-hashes.md": "skip-missing",
+	}
+	for _, c := range got {
+		if want[c.Item.From] != c.Action {
+			t.Errorf("%s 期望 %s，实际 %s", c.Item.From, want[c.Item.From], c.Action)
+		}
+	}
+}
+
+func TestClassifySafeFileDeletesRespectsCurrentTemplateOwnership(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "old.md"), "x")
+	items := []MigrationItem{
+		{Type: MigrationSafeFileDelete, From: "old.md", AllowedHashes: []string{ComputeHash("x")}},
+	}
+	// 当前模板仍然拥有这个路径 → 历史迁移不该删它。
+	got := ClassifySafeFileDeletes(items, dir, nil, map[string]bool{"old.md": true}, false)
+	if len(got) != 0 {
+		t.Fatalf("当前模板拥有的路径不应被历史迁移删掉: %#v", got)
+	}
+}
+
+func TestExecuteMigrationsRenameAndDelete(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "old.md"), "v1")
+	writeFile(t, filepath.Join(dir, "gone.md"), "v1")
+	hashes := TemplateHashes{"old.md": ComputeHash("v1"), "gone.md": ComputeHash("v1")}
+	if err := SaveHashes(dir, hashes); err != nil {
+		t.Fatal(err)
+	}
+
+	classified := ClassifyMigrations([]MigrationItem{
+		{Type: MigrationRename, From: "old.md", To: "sub/new.md"},
+		{Type: MigrationDelete, From: "gone.md"},
+	}, dir, hashes, map[string]string{})
+
+	if len(classified.Auto) != 2 {
+		t.Fatalf("两条都应自动执行: %#v", classified)
+	}
+	result, err := ExecuteMigrations(classified, dir, map[string]string{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Renamed != 1 || result.Deleted != 1 {
+		t.Fatalf("计数不对: %#v", result)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sub/new.md")); err != nil {
+		t.Fatal("重命名后的文件应存在")
+	}
+	// 清单条目必须跟着走，否则下次 update 会以为用户删了它。
+	if _, ok := LoadHashes(dir)["sub/new.md"]; !ok {
+		t.Fatal("重命名后清单条目必须跟着迁移")
+	}
+	if _, ok := LoadHashes(dir)["gone.md"]; ok {
+		t.Fatal("删除后清单条目必须被移除")
+	}
+}
+
+// =============================================================================
+// 版本
+// =============================================================================
+
+func TestCompareVersions(t *testing.T) {
+	cases := []struct {
+		l, r string
+		want int
+	}{
+		{"0.1.0", "0.1.0", 0},
+		{"0.2.0", "0.1.0", 1},
+		{"0.1.0", "0.2.0", -1},
+		{"0.1.10", "0.1.9", 1},
+		{"1.0.0", "0.9.9", 1},
+		{"0.1.0-dev", "0.1.0", 0},
+		{"unknown", "0.1.0", -1},
+	}
+	for _, c := range cases {
+		if got := CompareVersions(c.l, c.r); got != c.want {
+			t.Errorf("CompareVersions(%q,%q) = %d, 期望 %d", c.l, c.r, got, c.want)
+		}
+	}
+}
+
+func TestVersionFileRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	mkWorkflowDir(t, dir)
+	if got := ReadInstalledVersion(dir); got != "unknown" {
+		t.Fatalf("缺版本文件应返回 unknown，实际 %q", got)
+	}
+	if err := WriteInstalledVersion(dir, "0.3.0"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ReadInstalledVersion(dir); got != "0.3.0" {
+		t.Fatalf("往返不一致: %q", got)
+	}
+	// 与 init 一致：不带结尾换行。
+	raw := readFile(t, filepath.Join(dir, DirWorkflow, FileVersion))
+	if raw != "0.3.0" {
+		t.Fatalf("版本戳不应有结尾换行: %q", raw)
+	}
+}
+
+// =============================================================================
+// 指纹与消融事务
+// =============================================================================
+
+func TestFingerprintPathKinds(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.md")
+	writeFile(t, file, "hello")
+
+	fp, err := FingerprintPath(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fp.Kind != PathFile || fp.Size != 5 {
+		t.Fatalf("文件指纹不对: %#v", fp)
+	}
+
+	absent, err := FingerprintPath(filepath.Join(dir, "nope"))
+	if err != nil || absent.Kind != PathAbsent {
+		t.Fatalf("不存在的路径应得到 absent: %#v / %v", absent, err)
+	}
+
+	dirFp, err := FingerprintPath(dir)
+	if err != nil || dirFp.Kind != PathDirectory || dirFp.SHA256 == "" {
+		t.Fatalf("目录指纹不对: %#v / %v", dirFp, err)
+	}
+
+	// 目录内容变了，目录指纹必须变——只哈希文件名会让改动被漏掉。
+	writeFile(t, filepath.Join(dir, "b.md"), "more")
+	dirFp2, err := FingerprintPath(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirFp2.SHA256 == dirFp.SHA256 {
+		t.Fatal("目录内容变化后目录指纹必须变化")
+	}
+}
+
+func TestFingerprintsEqual(t *testing.T) {
+	if !FingerprintsEqual(PathFingerprint{Kind: PathAbsent}, PathFingerprint{Kind: PathAbsent}) {
+		t.Fatal("两个 absent 应相等")
+	}
+	if FingerprintsEqual(PathFingerprint{Kind: PathAbsent}, PathFingerprint{Kind: PathFile}) {
+		t.Fatal("不同形态不能相等")
+	}
+	if !FingerprintsEqual(
+		PathFingerprint{Kind: PathFile, SHA256: "a", Size: 1, Mode: 0644},
+		PathFingerprint{Kind: PathFile, SHA256: "a", Size: 1, Mode: 0644},
+	) {
+		t.Fatal("同内容同权限的文件指纹应相等")
+	}
+	if FingerprintsEqual(
+		PathFingerprint{Kind: PathFile, SHA256: "a", Size: 1, Mode: 0644},
+		PathFingerprint{Kind: PathFile, SHA256: "a", Size: 1, Mode: 0755},
+	) {
+		t.Fatal("权限不同不应相等")
+	}
+}
+
+func TestAblationRoundTrip(t *testing.T) {
+	project := t.TempDir()
+	stateRoot := t.TempDir()
+	t.Setenv(AblationStateRootEnv, stateRoot)
+
+	secret := "# my private spec\n"
+	writeFile(t, filepath.Join(project, DirWorkflow, "spec/backend/index.md"), secret)
+	writeFile(t, filepath.Join(project, ".pi/agents/a.md"), "agent")
+	writeFile(t, filepath.Join(project, ".pi/settings.json"), `{"extensions":["./extensions/specrune/index.ts"]}`)
+
+	hashes := TemplateHashes{
+		".pi/agents/a.md":   ComputeHash("agent"),
+		".pi/settings.json": ComputeHash(`{"extensions":["./extensions/specrune/index.ts"]}`),
+	}
+	if err := SaveHashes(project, hashes); err != nil {
+		t.Fatal(err)
+	}
+
+	plan, err := BuildManagedRemovalPlan(project, hashes, BuildManagedRemovalPlanOptions{StrictPaths: true})
+	if err != nil {
+		t.Fatalf("建计划失败: %v", err)
+	}
+	entries, err := buildEntriesForTest(project, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tx, err := StageAblationTransaction(StageAblationInput{
+		ProjectRoot:         project,
+		ConfiguredPlatforms: []string{"pi"},
+		Manifest:            hashes,
+		Entries:             entries,
+	}, StageAblationOptions{Version: "0.1.0"})
+	if err != nil {
+		t.Fatalf("暂存失败: %v", err)
+	}
+	if tx.State.Status != AblationPreparing {
+		t.Fatalf("暂存后状态应为 preparing，实际 %s", tx.State.Status)
+	}
+
+	// 事务必须落在项目外。
+	if withinPath(tx.Paths.TransactionDir, project) {
+		t.Fatal("事务目录绝不能落在项目内")
+	}
+
+	// 应用消融。
+	if err := os.RemoveAll(filepath.Join(project, DirWorkflow)); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range plan.Deletions {
+		if isWorkflowPath(d.PosixPath) {
+			continue
+		}
+		_ = os.Remove(d.AbsPath)
+	}
+	if err := VerifyAblatedState(tx); err != nil {
+		t.Fatalf("消融校验失败: %v", err)
+	}
+	if err := TransitionAblationState(tx, AblationApplied); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(project, DirWorkflow)); !os.IsNotExist(err) {
+		t.Fatal(".trellis/ 应已被移除")
+	}
+
+	// 还原。
+	reloaded, err := LoadAblationTransaction(project)
+	if err != nil || reloaded == nil {
+		t.Fatalf("加载事务失败: %v", err)
+	}
+	if err := RestoreAblationTransaction(reloaded, RestoreAblationOptions{DeleteAfterRestore: true}); err != nil {
+		t.Fatalf("还原失败: %v", err)
+	}
+	if got := readFile(t, filepath.Join(project, DirWorkflow, "spec/backend/index.md")); got != secret {
+		t.Fatalf("用户数据未精确还原: %q", got)
+	}
+	if got := readFile(t, filepath.Join(project, ".pi/agents/a.md")); got != "agent" {
+		t.Fatalf("受管文件未还原: %q", got)
+	}
+	if _, err := os.Stat(reloaded.Paths.TransactionDir); !os.IsNotExist(err) {
+		t.Fatal("还原后事务必须被删除")
+	}
+}
+
+func TestRestoreDetectsConflict(t *testing.T) {
+	project := t.TempDir()
+	stateRoot := t.TempDir()
+	t.Setenv(AblationStateRootEnv, stateRoot)
+
+	writeFile(t, filepath.Join(project, ".pi/agents/a.md"), "agent")
+	hashes := TemplateHashes{".pi/agents/a.md": ComputeHash("agent")}
+
+	plan, err := BuildManagedRemovalPlan(project, hashes, BuildManagedRemovalPlanOptions{StrictPaths: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := buildEntriesForTest(project, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := StageAblationTransaction(StageAblationInput{
+		ProjectRoot: project,
+		Manifest:    hashes,
+		Entries:     entries,
+	}, StageAblationOptions{Version: "0.1.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(project, ".pi/agents/a.md"))
+	if err := TransitionAblationState(tx, AblationApplied); err != nil {
+		t.Fatal(err)
+	}
+
+	// 消融期间用户又建了同名文件 → 还原必须被拒绝且零写入。
+	writeFile(t, filepath.Join(project, ".pi/agents/a.md"), "user recreated it")
+
+	reloaded, err := LoadAblationTransaction(project)
+	if err != nil || reloaded == nil {
+		t.Fatal(err)
+	}
+	err = RestoreAblationTransaction(reloaded, RestoreAblationOptions{DeleteAfterRestore: true})
+	if err == nil {
+		t.Fatal("存在冲突时还原必须失败")
+	}
+	if got := readFile(t, filepath.Join(project, ".pi/agents/a.md")); got != "user recreated it" {
+		t.Fatalf("冲突时不得写入任何东西，实际内容: %q", got)
+	}
+}
+
+func TestAssertExternalStateRoot(t *testing.T) {
+	project := t.TempDir()
+	if err := AssertExternalStateRoot(project, filepath.Join(project, "inside")); err == nil {
+		t.Fatal("项目内的事务根目录必须被拒绝")
+	}
+	outside := t.TempDir()
+	if err := AssertExternalStateRoot(project, outside); err != nil {
+		t.Fatalf("项目外的位置应被接受: %v", err)
+	}
+}
+
+func TestValidateAblationStateRejectsBadShape(t *testing.T) {
+	base := func() AblationState {
+		return AblationState{
+			SchemaVersion:      AblationSchemaVersion,
+			Status:             AblationPreparing,
+			ProjectRoot:        "/p",
+			ProjectKey:         "k",
+			TrellisVersion:     "0.1.0",
+			Capabilities:       []string{FullAblationCapability},
+			CreatedAt:          "2026-01-01T00:00:00Z",
+			ConfiguredPlatform: []string{},
+			Manifest:           map[string]string{},
+			Entries: []AblationEntry{{
+				RelativePath: ".trellis",
+				Pre:          PathFingerprint{Kind: PathDirectory, SHA256: "a"},
+				BackupPath:   "backup/.trellis",
+			}},
+		}
+	}
+	if err := validateAblationState(base()); err != nil {
+		t.Fatalf("合法状态不应报错: %v", err)
+	}
+	bad := base()
+	bad.Entries = nil
+	if err := validateAblationState(bad); err == nil {
+		t.Fatal("没有条目的事务必须被拒绝")
+	}
+	bad = base()
+	bad.Entries[0].RelativePath = "../escape"
+	if err := validateAblationState(bad); err == nil {
+		t.Fatal("逃出仓库的路径必须被拒绝")
+	}
+	bad = base()
+	bad.Entries[0].BackupPath = "somewhere/else"
+	if err := validateAblationState(bad); err == nil {
+		t.Fatal("备份路径必须与项目路径匹配")
+	}
+}
+
+// =============================================================================
+// 辅助
+// =============================================================================
+
+// buildEntriesForTest 复用 CLI 层的建条目逻辑的等价实现。
+//
+// 这里不能直接用 cli 包的私有函数（会形成循环依赖），所以按同样的规则
+// 重新实现一遍：删除项 → 期望 absent；擦除项 → 期望擦除后的文件指纹。
+func buildEntriesForTest(projectRoot string, plan *ManagedRemovalPlan) ([]AblationEntry, error) {
+	var entries []AblationEntry
+	seen := map[string]bool{}
+	add := func(rel string, pre, expected PathFingerprint) {
+		if seen[rel] {
+			return
+		}
+		seen[rel] = true
+		e := AblationEntry{RelativePath: rel, Pre: pre, ExpectedAblated: expected}
+		if pre.Kind != PathAbsent {
+			e.BackupPath = "backup/" + rel
+		}
+		entries = append(entries, e)
+	}
+	for _, d := range plan.Deletions {
+		if isWorkflowPath(d.PosixPath) {
+			continue
+		}
+		pre, err := FingerprintPath(d.AbsPath)
+		if err != nil {
+			return nil, err
+		}
+		add(d.PosixPath, pre, PathFingerprint{Kind: PathAbsent})
+	}
+	for _, m := range plan.Modifications {
+		pre, err := FingerprintPath(m.AbsPath)
+		if err != nil {
+			return nil, err
+		}
+		add(m.PosixPath, pre, ExpectedFileFingerprint(m.Result.Content, pre.Mode))
+	}
+	pre, err := FingerprintPath(filepath.Join(projectRoot, DirWorkflow))
+	if err != nil {
+		return nil, err
+	}
+	add(DirWorkflow, pre, PathFingerprint{Kind: PathAbsent})
+	return entries, nil
+}
+
+func isWorkflowPath(p string) bool {
+	return p == DirWorkflow || strings.HasPrefix(p, DirWorkflow+"/")
+}

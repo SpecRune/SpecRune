@@ -1,0 +1,1295 @@
+package trellis
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+)
+
+// =============================================================================
+// 空白判定
+// =============================================================================
+
+// BlankChars 是判定 title / description 是否为空时要剔除的字符集合。
+//
+// 取 Python `str.strip()` 与 ECMAScript `String.trim()` 的**并集**：
+// 两者并不一致——Python 剥离 U+0085(NEL) 与 U+001C-U+001F，JS 不剥离；
+// JS 剥离 U+FEFF(BOM)，Python 不剥离。剥离并集意味着「在这里被接受」
+// 的字符串在任何一侧 trim 之后都不会变成空，于是不会出现「创建通过、
+// 归档时被另一个实现判为空标题」这种跨实现不一致。
+const BlankChars = "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680" +
+	"\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
+	"\u2028\u2029\u202f\u205f\u3000\ufeff"
+
+// StripBlank 剥离首尾的空白类字符。
+func StripBlank(v string) string { return strings.Trim(v, BlankChars) }
+
+// PyBlankChars 是 Python `str.strip()` 会剥离的字符集合。
+//
+// 与 BlankChars 的差别只有一项：不含 U+FEFF（BOM）。需要与 Python 产物
+// 逐字节比对的地方（workflow.md 的章节切分）必须用这一份，否则一个
+// 结尾的 BOM 会让我们的输出比上游少一行。
+const PyBlankChars = "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680" +
+	"\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
+	"\u2028\u2029\u202f\u205f\u3000"
+
+// PyRStrip 等价于 Python 的 `s.rstrip()`。
+func PyRStrip(v string) string { return strings.TrimRight(v, PyBlankChars) }
+
+// PyStrip 等价于 Python 的 `s.strip()`。
+func PyStrip(v string) string { return strings.Trim(v, PyBlankChars) }
+
+// =============================================================================
+// task.json 序列化
+// =============================================================================
+
+// taskFieldOrder 是 task.json 的字段输出顺序，与上游构造字面量的顺序一致。
+//
+// 在意顺序的原因很实际：两个实现的产物要能直接 `diff`。JSON 对象本无序，
+// 但字段顺序不同会让人误以为数据结构不同，从而去查一个不存在的兼容问题。
+var taskFieldOrder = []string{
+	"id", "name", "title", "description", "status", "dev_type", "scope",
+	"package", "priority", "creator", "assignee", "createdAt", "completedAt",
+	"branch", "base_branch", "worktree_path", "commit", "pr_url", "subtasks",
+	"children", "parent", "relatedFiles", "notes", "meta",
+}
+
+func isKnownTaskField(key string) bool {
+	for _, k := range taskFieldOrder {
+		if k == key {
+			return true
+		}
+	}
+	return false
+}
+
+// MarshalTaskJSON 按上游格式序列化 task.json：indent=2、不转义非 ASCII、
+// 无结尾换行（`json.dumps(indent=2, ensure_ascii=False)` 的等价物）。
+//
+// 未知字段不会被丢弃——排序后追加在已知字段之后。丢掉未知字段等于
+// 让本实现成为「写入即降级」的工具，那是兼容性的反面。
+func MarshalTaskJSON(data map[string]any) ([]byte, error) {
+	var buf bytes.Buffer
+	buf.WriteString("{\n")
+	written := 0
+
+	emit := func(key string) error {
+		raw, ok := data[key]
+		if !ok {
+			return nil
+		}
+		enc, err := json.MarshalIndent(raw, "", "  ")
+		if err != nil {
+			return fmt.Errorf("序列化 task.json 字段 %q 失败: %w", key, err)
+		}
+		if written > 0 {
+			buf.WriteString(",\n")
+		}
+		keyJSON, _ := json.Marshal(key)
+		buf.WriteString("  ")
+		buf.Write(keyJSON)
+		buf.WriteString(": ")
+		buf.WriteString(indentBlock(string(enc), 2))
+		written++
+		return nil
+	}
+
+	for _, key := range taskFieldOrder {
+		if err := emit(key); err != nil {
+			return nil, err
+		}
+	}
+	var rest []string
+	for key := range data {
+		if !isKnownTaskField(key) {
+			rest = append(rest, key)
+		}
+	}
+	sort.Strings(rest)
+	for _, key := range rest {
+		if err := emit(key); err != nil {
+			return nil, err
+		}
+	}
+
+	if written == 0 {
+		buf.WriteString("}")
+		return buf.Bytes(), nil
+	}
+	buf.WriteString("\n}")
+	return buf.Bytes(), nil
+}
+
+// indentBlock 把多行 JSON 的续行缩进 n 个空格，使其与「键在同一行开始」的
+// 排版对齐。
+func indentBlock(s string, n int) string {
+	lines := strings.Split(s, "\n")
+	if len(lines) == 1 {
+		return s
+	}
+	pad := strings.Repeat(" ", n)
+	for i := 1; i < len(lines); i++ {
+		lines[i] = pad + lines[i]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// WriteTaskJSON 以原子方式写入 task.json。
+//
+// 走 Python 换行语义：上游的 task.json 由 `common/io.py` 的 `write_json`
+// 写出，那条路径是 Python 文本模式，Windows 上落 CRLF。编码本身仍然与
+// `json.dumps(indent=2, ensure_ascii=False)` 逐字节对齐——键序、缩进、
+// 以及**没有结尾换行**这三件事都由 MarshalTaskJSON 保证，这里只改行终止符。
+func WriteTaskJSON(path string, data map[string]any) error {
+	enc, err := MarshalTaskJSON(data)
+	if err != nil {
+		return err
+	}
+	return WriteTextHostNewline(path, string(enc), 0o644)
+}
+
+// =============================================================================
+// 子代理平台探测
+// =============================================================================
+
+// SubagentConfigDirs 是「会消费 jsonl 清单」的平台配置目录。
+//
+// 不在此列的平台（Kilo / Antigravity / Devin）通过 skill 加载规范，
+// 不读 jsonl；Codex 单独判断，因为它的 inline 模式同样不读 jsonl。
+var SubagentConfigDirs = []string{
+	".claude",
+	".cursor",
+	".kiro",
+	".gemini",
+	".opencode",
+	".qoder",
+	".codebuddy",
+	".factory", // Factory Droid
+	".github/copilot",
+	".pi",        // Pi Agent
+	".trae",      // Trae IDE
+	".omp",       // Oh My Pi
+	".zcode",     // ZCode
+	".grok",      // Grok Build
+	".kimi-code", // Kimi Code
+}
+
+// HasSubagentPlatform 判断仓库是否配置了子代理平台。
+func HasSubagentPlatform(repoRoot string, cfg *Config) bool {
+	for _, d := range SubagentConfigDirs {
+		if info, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(d))); err == nil && info.IsDir() {
+			return true
+		}
+	}
+	if info, err := os.Stat(filepath.Join(repoRoot, ".codex")); err == nil && info.IsDir() {
+		if cfg == nil {
+			cfg, _ = LoadConfig(repoRoot)
+		}
+		if cfg != nil {
+			return cfg.CodexDispatchMode() == "auto"
+		}
+	}
+	return false
+}
+
+// =============================================================================
+// 路径解析与收敛
+// =============================================================================
+
+var taskDirNameRe = regexp.MustCompile(`^(\d{2})-(\d{2})-(.+)$`)
+
+// FindTaskByName 在 tasks 目录下按目录名查找任务。
+//
+// 语义（对齐上游）：
+//   - 精确匹配优先；
+//   - 否则按 `-<name>` 后缀匹配，且**必须唯一**——同一天/不同天复用同名
+//     slug 是常见意外，而 `ReadDir` 的顺序是文件系统顺序，静默取第一个
+//     等于「换台机器就选到另一个任务」；
+//   - 名字里带路径分隔符或 `.`/`..` 直接拒绝，不进入拼接。
+func FindTaskByName(name, tasksDir string) (string, error) {
+	if name == "" || tasksDir == "" {
+		return "", fmt.Errorf("任务名为空")
+	}
+	if info, err := os.Stat(tasksDir); err != nil || !info.IsDir() {
+		return "", fmt.Errorf("任务目录不存在: %s", tasksDir)
+	}
+	if strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
+		return "", fmt.Errorf("非法任务名: %s", name)
+	}
+
+	exact := filepath.Join(tasksDir, name)
+	if info, err := os.Stat(exact); err == nil && info.IsDir() {
+		return exact, nil
+	}
+
+	entries, err := os.ReadDir(tasksDir)
+	if err != nil {
+		return "", err
+	}
+	var matches []string
+	for _, e := range entries {
+		if e.IsDir() && strings.HasSuffix(e.Name(), "-"+name) {
+			matches = append(matches, e.Name())
+		}
+	}
+	sort.Strings(matches)
+	switch len(matches) {
+	case 0:
+		return "", fmt.Errorf("在 %s 下找不到任务 %q", tasksDir, name)
+	case 1:
+		return filepath.Join(tasksDir, matches[0]), nil
+	default:
+		return "", fmt.Errorf("任务名 %q 有歧义，匹配到多个目录: %s\n  请传完整的任务目录名。",
+			name, strings.Join(matches, ", "))
+	}
+}
+
+// IsWithinTasksDir 判断路径是否是 tasks 目录的**直接**子目录。
+//
+// 这一条比「在 tasks 树内」更严：`archive/<YYYY-MM>/<task>` 也在 tasks 树内，
+// 但把已归档的任务再归档一次会在归档目录里套出一层同名子目录，最终打印出
+// 一个任务并不在那里的路径。
+func IsWithinTasksDir(taskDir, repoRoot string) bool {
+	resolved, err := filepath.EvalSymlinks(taskDir)
+	if err != nil {
+		resolved = filepath.Clean(taskDir)
+	}
+	tasksResolved, err := filepath.EvalSymlinks(TasksDir(repoRoot))
+	if err != nil {
+		tasksResolved = filepath.Clean(TasksDir(repoRoot))
+	}
+	if normForCompare(filepath.Dir(resolved)) != normForCompare(tasksResolved) {
+		return false
+	}
+	return filepath.Base(resolved) != DirArchive
+}
+
+// ResolveTaskDir 把任务引用解析为 tasks 目录内的绝对路径。
+//
+// 这是所有接受「任务目录」参数的命令的**唯一收敛点**：候选路径解析符号
+// 链接后必须严格落在 `.trellis/tasks/` 之内。`../victim`、仓库外的绝对
+// 路径、被软链到任务树之外的目录、以及 tasks 目录自身，都在这里被拒。
+// 包含基准取 tasks 目录自身的真实位置，因此 `.trellis` 本身是指向外部
+// 共享存储的软链时（上游 #567）依然工作。
+func ResolveTaskDir(target, repoRoot string) (string, error) {
+	if strings.TrimSpace(target) == "" {
+		return "", fmt.Errorf("任务目录不能为空")
+	}
+	normalized := strings.ReplaceAll(target, "\\", "/")
+	for strings.HasPrefix(normalized, "./") {
+		normalized = normalized[2:]
+	}
+
+	tasksDir := TasksDir(repoRoot)
+
+	var candidate string
+	switch {
+	case filepath.IsAbs(target):
+		candidate = target
+	case strings.Contains(normalized, "/") || strings.HasPrefix(normalized, DirWorkflow):
+		candidate = filepath.Join(repoRoot, filepath.FromSlash(normalized))
+	default:
+		found, err := FindTaskByName(target, tasksDir)
+		if err != nil {
+			return "", err
+		}
+		candidate = found
+	}
+
+	resolved, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
+		resolved, err = filepath.Abs(candidate)
+		if err != nil {
+			return "", fmt.Errorf("无法解析任务目录 %q: %w", target, err)
+		}
+	}
+	rootResolved, err := filepath.EvalSymlinks(repoRoot)
+	if err != nil {
+		rootResolved = repoRoot
+	}
+	tasksLexical := TasksDir(rootResolved)
+	tasksResolved, err := filepath.EvalSymlinks(tasksLexical)
+	if err != nil {
+		tasksResolved = filepath.Clean(tasksLexical)
+	}
+
+	if normForCompare(resolved) == normForCompare(tasksResolved) {
+		return "", fmt.Errorf("拒绝使用 %q：%s 是任务目录本身，不是一个任务", target, tasksResolved)
+	}
+	if !within(resolved, tasksResolved) {
+		return "", fmt.Errorf("拒绝使用 %q：%s 不在 %s 之内", target, resolved, tasksResolved)
+	}
+
+	// 用 tasks 目录的**词法**形式拼回，而不是 resolved：
+	// `.trellis` 可能是指向仓库外共享存储的软链（#567），此时 resolved
+	// 位于仓库外，而任务本身完全合法；调用方把它转成仓库相对引用时会被拒。
+	rel, err := filepath.Rel(tasksResolved, resolved)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(tasksLexical, rel), nil
+}
+
+// ArchiveDestinationFor 返回任务将被归档到的路径
+// `<tasks>/archive/<YYYY-MM>/<name>`。
+func ArchiveDestinationFor(taskDir string) string {
+	return filepath.Join(filepath.Dir(taskDir), DirArchive, ArchiveMonth(), filepath.Base(taskDir))
+}
+
+// CuratedEntryCount 统计 jsonl 清单里的真实条目数。
+//
+// 第二个返回值表示文件是否存在：`create` 只在子代理平台上播种清单，
+// 文件不存在意味着没有子代理会读它，调用方不应据此拦人。真实条目是
+// 带非空 `file`（或旧版 `path`）的 JSON 行——与注入钩子物化的是同一批行。
+func CuratedEntryCount(path string) (count int, exists bool) {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return 0, false
+	}
+	rows, err := ReadContextFile(path)
+	if err != nil {
+		return 0, true
+	}
+	return len(RealEntries(rows)), true
+}
+
+// =============================================================================
+// 创建
+// =============================================================================
+
+// CreateParams 是创建任务的输入。
+type CreateParams struct {
+	Title       string
+	Description string
+	// Slug 显式指定；为空时由 Title 推导
+	Slug     string
+	Assignee string
+	Priority string
+	// Parent 是父任务的目录名或引用
+	Parent string
+	// Package 仅多仓库模式生效
+	Package    string
+	BaseBranch string
+	// Meta 是用户自定义元数据（扁平字符串键值）
+	Meta map[string]string
+	// Force 允许覆盖已存在任务的 task.json
+	Force bool
+	// NoStart 跳过自动绑定当前会话
+	NoStart bool
+	// ContextKey / Platform 用于自动绑定（由调用方解析后传入）
+	ContextKey string
+	Platform   string
+}
+
+// CreateResult 是创建结果。
+type CreateResult struct {
+	DirName    string
+	TaskDir    string
+	TaskRef    string // .trellis/tasks/<MM-DD-slug>
+	CreatedDir bool
+	CreatedJL  bool
+	Activated  bool
+	Warnings   []string
+}
+
+// CreateTask 创建任务，返回仓库相对引用。
+//
+// 顺序刻意与上游一致：**所有校验都在任何写入之前**。被拒绝的创建必须
+// 让工作树保持原样——先建目录再校验会把「一次失败的请求」变成一个
+// 需要人工清理的半成品。
+func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
+	title := StripBlank(p.Title)
+	if title == "" {
+		return nil, fmt.Errorf("标题不能为空（纯空白不算）。\n" +
+			"  空标题的任务在归档时同样会被拒绝——在这里拦住，代价是重敲一次命令。")
+	}
+	description := StripBlank(p.Description)
+	if description == "" {
+		return nil, fmt.Errorf("描述不能为空（纯空白不算）。\n" +
+			"  传 --description \"<这个任务交付什么>\"。")
+	}
+
+	cfg, err := LoadConfig(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+
+	// 包校验：单仓库忽略 --package，多仓库必须命中已定义的包
+	pkg := strings.TrimSpace(p.Package)
+	var warnings []string
+	if !cfg.IsMonorepo() {
+		if pkg != "" {
+			warnings = append(warnings, "单仓库项目：--package 已忽略")
+		}
+		pkg = ""
+	} else if pkg != "" {
+		if _, ok := cfg.Packages()[pkg]; !ok {
+			avail := make([]string, 0)
+			for name := range cfg.Packages() {
+				avail = append(avail, name)
+			}
+			sort.Strings(avail)
+			list := "(无)"
+			if len(avail) > 0 {
+				list = strings.Join(avail, ", ")
+			}
+			return nil, fmt.Errorf("未知的包 %q。可选：%s", pkg, list)
+		}
+	} else {
+		pkg = cfg.DefaultPackage()
+	}
+
+	assignee := strings.TrimSpace(p.Assignee)
+	if assignee == "" {
+		assignee = Developer(repoRoot)
+	}
+	if assignee == "" {
+		return nil, fmt.Errorf("没有设置开发者身份。\n" + DeveloperHint)
+	}
+
+	creator := Developer(repoRoot)
+	if creator == "" {
+		creator = assignee
+	}
+
+	slug := strings.TrimSpace(p.Slug)
+	explicitSlug := slug != ""
+	if !explicitSlug {
+		slug = Slugify(title)
+	}
+	if slug == "" {
+		return nil, fmt.Errorf("无法从标题推导 slug（非 ASCII 标题会得到空串）。\n  请显式传 --slug。")
+	}
+	if explicitSlug && (strings.ContainsAny(slug, `/\`) || strings.Contains(slug, "..")) {
+		return nil, fmt.Errorf("--slug 必须是普通名字，不能含路径分隔符或 '..': %s", slug)
+	}
+
+	datePrefix := DatePrefix()
+	if explicitSlug {
+		// 防「把完整任务目录名粘进 --slug」，否则会得到 MM-DD-MM-DD-slug（上游 #377）
+		if m := taskDirNameRe.FindStringSubmatch(slug); m != nil {
+			mm, _ := parseIntSafe(m[1])
+			dd, _ := parseIntSafe(m[2])
+			if mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 {
+				gotPrefix := m[1] + "-" + m[2]
+				if gotPrefix == datePrefix {
+					slug = m[3]
+					warnings = append(warnings,
+						fmt.Sprintf("--slug 不应含 MM-DD 前缀，已规范化为 %q", slug))
+				} else {
+					return nil, fmt.Errorf("--slug 以日期前缀 (%s-) 开头，但 create 始终使用今天的日期 (%s)。\n"+
+						"  只传 slug 主体，例如 --slug %s", gotPrefix, datePrefix, m[3])
+				}
+			}
+		}
+	}
+
+	// 父任务在任何写入之前解析：显式指定的父任务解析失败是一次失败的请求，
+	// 不是一条警告——照样把任务建出来会留下一个「看起来成功了」的半成品关系。
+	var parentDir string
+	var parentData map[string]any
+	if strings.TrimSpace(p.Parent) != "" {
+		pd, err := ResolveTaskDir(p.Parent, repoRoot)
+		if err != nil {
+			return nil, fmt.Errorf("父任务无法解析: %s\n  未创建任何任务。请传一个已存在的任务目录。", p.Parent)
+		}
+		parentJSON := filepath.Join(pd, FileTaskJSON)
+		if !fileExists(parentJSON) {
+			return nil, fmt.Errorf("父任务的 task.json 不存在: %s\n  未创建任何任务。", p.Parent)
+		}
+		data, err := ReadJSONMap(parentJSON)
+		if err != nil {
+			return nil, fmt.Errorf("父任务 task.json 读取失败: %w\n  未创建任何任务。请先修好它再重试。", err)
+		}
+		parentDir, parentData = pd, data
+	}
+
+	if err := EnsureTasksDir(repoRoot); err != nil {
+		return nil, err
+	}
+
+	dirName := datePrefix + "-" + slug
+	taskDir := filepath.Join(TasksDir(repoRoot), dirName)
+	taskJSON := filepath.Join(taskDir, FileTaskJSON)
+
+	// 归档同名冲突检查：在任何变更之前
+	if archived := findArchivedByName(TasksDir(repoRoot), dirName); archived != "" {
+		return nil, fmt.Errorf("该任务已归档: %s\n  归档位置: %s\n  若要新建任务，请换一个 slug。",
+			dirName, repoRel(archived, repoRoot))
+	}
+
+	createdDir := true
+	if info, err := os.Stat(taskDir); err == nil && info.IsDir() {
+		if !p.Force {
+			return nil, fmt.Errorf("任务已存在: %s\n  已存在位置: %s\n  请换一个 --slug，或传 --force 覆盖其 task.json。",
+				dirName, repoRel(taskDir, repoRoot))
+		}
+		warnings = append(warnings,
+			fmt.Sprintf("--force：正在覆盖已存在任务的 task.json: %s", dirName))
+		createdDir = false
+	} else {
+		if err := os.MkdirAll(taskDir, 0o755); err != nil {
+			return nil, err
+		}
+	}
+
+	today := Today()
+
+	// 记录 PR 目标分支。优先用仓库真实默认分支（origin/HEAD），
+	// 这样从特性分支建的任务不会把自己的分支写成 PR 目标。
+	currentBranch := CurrentBranchName(repoRoot)
+	if currentBranch == "" {
+		currentBranch = "main"
+	}
+	baseBranch := strings.TrimSpace(p.BaseBranch)
+	if baseBranch == "" {
+		if resolved := DefaultBranch(repoRoot); resolved != "" {
+			baseBranch = resolved
+		} else {
+			baseBranch = currentBranch
+			warnings = append(warnings, fmt.Sprintf(
+				"无法解析仓库默认分支（未配置远端、离线等）；base_branch 暂记为当前分支 %q。传 --base-branch 可覆盖。",
+				baseBranch))
+		}
+	}
+
+	meta := map[string]string{}
+	for k, v := range p.Meta {
+		meta[k] = v
+	}
+
+	taskData := map[string]any{
+		"id":            slug,
+		"name":          slug,
+		"title":         p.Title,
+		"description":   description,
+		"status":        StatusPlanning,
+		"dev_type":      nil,
+		"scope":         nil,
+		"package":       nilIfEmpty(pkg),
+		"priority":      priorityOrDefault(p.Priority),
+		"creator":       creator,
+		"assignee":      assignee,
+		"createdAt":     today,
+		"completedAt":   nil,
+		"branch":        nil,
+		"base_branch":   baseBranch,
+		"worktree_path": nil,
+		"commit":        nil,
+		"pr_url":        nil,
+		"subtasks":      []any{},
+		"children":      []any{},
+		"parent":        nil,
+		"relatedFiles":  []any{},
+		"notes":         "",
+		"meta":          toAnyMap(meta),
+	}
+
+	if err := WriteTaskJSON(taskJSON, taskData); err != nil {
+		if createdDir {
+			_ = os.Remove(taskDir)
+		}
+		return nil, fmt.Errorf("写入 task.json 失败: %w\n  未创建任何任务: %s", err, dirName)
+	}
+
+	prdPath := filepath.Join(taskDir, FilePRD)
+	if !fileExists(prdPath) {
+		if err := WriteTextHostNewline(prdPath, DefaultPRDContent(p.Title, description), 0o644); err != nil {
+			return nil, fmt.Errorf("写入 prd.md 失败: %w", err)
+		}
+	}
+
+	createdJL := false
+	if HasSubagentPlatform(repoRoot, cfg) {
+		for _, name := range []string{FileImplementJL, FileCheckJL} {
+			jl := filepath.Join(taskDir, name)
+			if !fileExists(jl) {
+				if err := WriteFileAtomic(jl, nil, 0o644); err != nil {
+					return nil, fmt.Errorf("写入 %s 失败: %w", name, err)
+				}
+			}
+		}
+		createdJL = true
+	}
+
+	if parentDir != "" && parentData != nil {
+		parentJSON := filepath.Join(parentDir, FileTaskJSON)
+		children := ensureChildrenList(parentData)
+		found := false
+		for _, c := range children {
+			if s, ok := c.(string); ok && s == dirName {
+				found = true
+				break
+			}
+		}
+		if !found {
+			children = append(children, dirName)
+			parentData["children"] = children
+			if err := WriteTaskJSON(parentJSON, parentData); err != nil {
+				return nil, fmt.Errorf("写入父任务失败: %w\n"+
+					"  任务已在 %s，但未与 %s 建立链接。请用 add-subtask 手动重连。",
+					err, repoRel(taskDir, repoRoot), filepath.Base(parentDir))
+			}
+		}
+		taskData["parent"] = filepath.Base(parentDir)
+		if err := WriteTaskJSON(taskJSON, taskData); err != nil {
+			return nil, fmt.Errorf("写入 task.json 失败: %w\n"+
+				"  链接处于半写状态：%s 已把 %q 记为子任务，但新任务没有记录父任务。",
+				err, filepath.Base(parentDir), dirName)
+		}
+	}
+
+	res := &CreateResult{
+		DirName:    dirName,
+		TaskDir:    taskDir,
+		TaskRef:    DirWorkflow + "/" + DirTasks + "/" + dirName,
+		CreatedDir: createdDir,
+		CreatedJL:  createdJL,
+		Warnings:   warnings,
+	}
+
+	// 自动绑定到当前会话，让逐轮面包屑从 planning 态开始工作。
+	// 尽力而为：没有会话身份（在 AI 会话之外跑 CLI）时静默降级——
+	// 任务照样建出来，用户可以稍后手动 start。指针是会话级的，不会影响其他会话。
+	if !p.NoStart && p.ContextKey != "" {
+		if err := SetActiveTask(repoRoot, res.TaskRef, ResolveOptions{
+			ContextKeyOverride: p.ContextKey,
+			Platform:           p.Platform,
+		}); err == nil {
+			res.Activated = true
+		} else {
+			res.Warnings = append(res.Warnings,
+				fmt.Sprintf("会话绑定失败（指针持久化）: %v", err))
+		}
+	}
+
+	if err := RunTaskHooks("after_create", taskJSON, repoRoot, cfg); err != nil {
+		res.Warnings = append(res.Warnings, err.Error())
+	}
+	return res, nil
+}
+
+// =============================================================================
+// 启动 / 完成
+// =============================================================================
+
+// StartResult 是 start 的结果。
+type StartResult struct {
+	TaskRef    string
+	RelDir     string
+	Degraded   bool
+	StatusFlip bool
+	Branch     string
+	Warnings   []string
+}
+
+// StartTask 绑定活跃任务并把 planning 翻到 in_progress。
+//
+// 两处更新共用一次读写：状态翻转，以及在 `branch` 仍为空时记录当前分支。
+// 「在启动时记录」是 `branch` 在归档时可信的前提——只靠手工设置的分支，
+// 到归档时往往是 `null`。
+//
+// 宽容是刻意的：task.json 坏掉不该让 start 失败，因为会话指针才是这个
+// 命令的目的。但读写会覆盖刚读到的文件，所以任何失败都不能沉默。
+func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext bool) (*StartResult, error) {
+	taskDir, err := ResolveTaskDir(ref, repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(taskDir); err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("找不到任务: %s\n  提示：用任务名（如 'my-task'）或完整路径（如 '.trellis/tasks/01-31-my-task'）", ref)
+	}
+	taskDirRef := CanonicalTaskRefOrRaw(taskDir, repoRoot)
+	taskJSON := filepath.Join(taskDir, FileTaskJSON)
+
+	res := &StartResult{TaskRef: taskDirRef, RelDir: taskDirRef}
+
+	// 上下文清单闸门（上游 #573）：一个「已播种但未整理」的 implement/check
+	// 清单意味着为这个任务派发的每个子代理都在零规范上下文下运行，而且
+	// 下游没有任何地方会把这件事暴露给主会话。清单**不存在**不拦——
+	// create 只在子代理平台上播种它们，不存在就等于没有子代理会读它。
+	if !allowEmptyContext {
+		var empty []string
+		for _, name := range []string{FileImplementJL, FileCheckJL} {
+			if n, exists := CuratedEntryCount(filepath.Join(taskDir, name)); exists && n == 0 {
+				empty = append(empty, name)
+			}
+		}
+		if len(empty) > 0 {
+			return nil, fmt.Errorf("%s 没有未整理的条目\n"+
+				"  子代理（implement/check）将在零规范上下文下运行。\n"+
+				"  整理:  specrune task add-context %s implement <path> \"<原因>\"\n"+
+				"  校验:  specrune task validate %s\n"+
+				"  确实要留空？重跑 start 并加 --allow-empty-context",
+				strings.Join(empty, " 与 "), ref, ref)
+		}
+	}
+
+	if contextKey == "" {
+		// 降级模式：拿不到会话身份（钩子未注入 TRELLIS_CONTEXT_ID、
+		// --continue 恢复路径、fork 分发、钩子被禁用等）。跳过会话级指针写入，
+		// AI 依靠对话上下文继续。
+		res.Degraded = true
+		res.Warnings = append(res.Warnings,
+			"会话身份不可用；本次未持久化活跃任务指针（降级模式）。",
+			"提示：在没有会话身份的终端里运行任务命令，或先设置 "+EnvContextID+"。")
+		if fileExists(taskJSON) {
+			flip, branch, warns := recordStartState(taskJSON, repoRoot, "（降级）")
+			res.StatusFlip, res.Branch, res.Warnings = flip, branch, append(res.Warnings, warns...)
+			cfg, _ := LoadConfig(repoRoot)
+			if err := RunTaskHooks("after_start", taskJSON, repoRoot, cfg); err != nil {
+				res.Warnings = append(res.Warnings, err.Error())
+			}
+		}
+		return res, nil
+	}
+
+	if err := SetActiveTask(repoRoot, taskDirRef, ResolveOptions{
+		ContextKeyOverride: contextKey,
+		Platform:           platform,
+	}); err != nil {
+		return nil, fmt.Errorf("设置活跃任务失败: %w", err)
+	}
+	if fileExists(taskJSON) {
+		flip, branch, warns := recordStartState(taskJSON, repoRoot, "")
+		res.StatusFlip, res.Branch, res.Warnings = flip, branch, warns
+	}
+	cfg, _ := LoadConfig(repoRoot)
+	if err := RunTaskHooks("after_start", taskJSON, repoRoot, cfg); err != nil {
+		res.Warnings = append(res.Warnings, err.Error())
+	}
+	return res, nil
+}
+
+// recordStartState 把刚启动的任务移到 in_progress 并记录分支。
+func recordStartState(taskJSON, repoRoot, label string) (flipped bool, branch string, warnings []string) {
+	data, err := ReadJSONMap(taskJSON)
+	if err != nil {
+		warnings = append(warnings, fmt.Sprintf("task.json 读取失败；task.json 未更新。%v", err))
+		return
+	}
+	changed := false
+
+	if str(data["status"]) == StatusPlanning {
+		data["status"] = StatusInProgress
+		flipped = true
+		changed = true
+	}
+
+	// 只填空字段：显式 set-branch 必须能挺过一次后续的 start
+	// （切完分支再重新 start 是常规操作）。
+	baseBranchConflict := ""
+	if str(data["branch"]) == "" {
+		if b := CurrentBranchName(repoRoot); b != "" {
+			data["branch"] = b
+			branch = b
+			changed = true
+			if b == str(data["base_branch"]) {
+				baseBranchConflict = b
+			}
+		} else {
+			warnings = append(warnings,
+				"没有检出的分支（分离头指针，或不是 git 仓库）；未记录任务分支。")
+		}
+	}
+
+	if !changed {
+		return
+	}
+	if err := WriteTaskJSON(taskJSON, data); err != nil {
+		warnings = append(warnings,
+			fmt.Sprintf("写入 %s 失败；状态与分支未改变。%v", taskJSON, err))
+		flipped, branch = false, ""
+		return
+	}
+	if baseBranchConflict != "" {
+		// 值是真的，只是无法描述一个 PR——归档会拒绝这个形状，
+		// 所以现在就说，而不是等到闸门那里。
+		warnings = append(warnings,
+			fmt.Sprintf("%q 同时也是本任务的 base_branch；PR 无法以自身分支为目标，归档会拒绝。", baseBranchConflict),
+			"切出特性分支后运行：specrune task set-branch <task> <feature-branch>")
+	}
+	return
+}
+
+// FinishResult 是 finish 的结果。
+type FinishResult struct {
+	PreviousRef string
+	Cleared     bool
+	Warnings    []string
+}
+
+// FinishTask 清除当前会话的活跃任务（不改任务状态）。
+func FinishTask(repoRoot, contextKey string) (*FinishResult, error) {
+	active := ResolveActiveTask(repoRoot, contextKey)
+	res := &FinishResult{}
+	if active.TaskRef == "" {
+		return res, nil
+	}
+	res.PreviousRef = active.TaskRef
+
+	taskJSON := filepath.Join(repoRoot, filepath.FromSlash(active.TaskRef), FileTaskJSON)
+	ClearActiveTask(repoRoot, ResolveOptions{ContextKeyOverride: contextKey})
+	res.Cleared = true
+	if fileExists(taskJSON) {
+		cfg, _ := LoadConfig(repoRoot)
+		if err := RunTaskHooks("after_finish", taskJSON, repoRoot, cfg); err != nil {
+			res.Warnings = append(res.Warnings, err.Error())
+		}
+	}
+	return res, nil
+}
+
+// =============================================================================
+// 归档
+// =============================================================================
+
+// ArchiveParams 是归档输入。
+type ArchiveParams struct {
+	Ref string
+	// SkipBranchValidation 跳过分支元数据校验（任务从未以 PR 形式落地时用）
+	SkipBranchValidation bool
+	// NoCommit 跳过 git 自动提交
+	NoCommit bool
+}
+
+// ArchiveResult 是归档结果。
+type ArchiveResult struct {
+	DirName     string
+	ArchivedRef string
+	Month       string
+	Committed   bool
+	Warnings    []string
+}
+
+// ArchiveTask 归档一个已完成任务。
+//
+// 顺序是这里最重要的东西：**目的地冲突检查在任何状态变更之前**。
+// 移动器自己也会拒绝冲突，但到那时这个命令已经把这个任务标成完成、
+// 改掉了子任务的 parent、清空了指向它的会话指针——这些都得手工撤销。
+func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
+	if strings.TrimSpace(p.Ref) == "" {
+		return nil, fmt.Errorf("必须提供任务名")
+	}
+	taskDir, err := ResolveTaskDir(p.Ref, repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(taskDir); err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("找不到任务: %s\n%s", p.Ref, activeTasksHint(repoRoot))
+	}
+	// 只允许归档 `.trellis/tasks/` 的直接子目录：resolve 已经保证了在
+	// tasks 树内，这里进一步收窄，免得已归档的任务被二次归档。
+	if !IsWithinTasksDir(taskDir, repoRoot) {
+		return nil, fmt.Errorf("拒绝归档 %q：%s 不是 %s 下的一个任务",
+			p.Ref, taskDir, TasksDir(repoRoot))
+	}
+
+	dest := ArchiveDestinationFor(taskDir)
+	if _, err := os.Stat(dest); err == nil {
+		return nil, fmt.Errorf("拒绝归档 %q：归档目的地已存在: %s\n  任务仍在: %s\n  请先移动或重命名那个已归档的任务，再重试。",
+			p.Ref, repoRel(dest, repoRoot), repoRel(taskDir, repoRoot))
+	}
+
+	cfg, _ := LoadConfig(repoRoot)
+	dirName := filepath.Base(taskDir)
+	taskJSON := filepath.Join(taskDir, FileTaskJSON)
+	res := &ArchiveResult{DirName: dirName}
+	var modifiedChildren []string
+
+	if fileExists(taskJSON) {
+		data, err := ReadJSONMap(taskJSON)
+		if err != nil {
+			// task.json 坏掉的任务仍然应该被归档——但要说出来，
+			// 否则缺失的 "completed" 状态看起来像归档只干了一半。
+			res.Warnings = append(res.Warnings,
+				fmt.Sprintf("task.json 读取失败，归档时不更新状态/子任务：%v", err))
+		} else {
+			// 在任何变更之前：任务一旦离开活跃树，分支元数据就不可重建。
+			if err := validateBranchMetadata(data, p.Ref, repoRoot, p.SkipBranchValidation); err != nil {
+				return nil, fmt.Errorf("%w\n  未归档：%s 保持原样。", err, repoRel(taskDir, repoRoot))
+			}
+
+			data["status"] = StatusCompleted
+			data["completedAt"] = Today()
+			if err := WriteTaskJSON(taskJSON, data); err != nil {
+				return nil, fmt.Errorf("写入 %s 失败: %w\n  未归档：%s 保持原样。把仍在进行中的任务归档，"+
+					"会让它以错误的状态从 list 里消失。", taskJSON, err, repoRel(taskDir, repoRoot))
+			}
+
+			// 归档时的子任务关系处理：把这个任务保留在父任务的 children 里，
+			// 以便进度计数保持一致——不在活跃集合里的子任务按已完成计。
+			children := toStringSlice(data["children"])
+			unlinked := map[string]any{} // childJSON -> 原始 parent 值
+			for _, childName := range children {
+				childDir, ferr := FindTaskByName(childName, TasksDir(repoRoot))
+				if ferr != nil || childDir == "" {
+					continue
+				}
+				childJSON := filepath.Join(childDir, FileTaskJSON)
+				if !fileExists(childJSON) {
+					continue
+				}
+				childData, cErr := ReadJSONMap(childJSON)
+				if cErr != nil {
+					res.Warnings = append(res.Warnings,
+						fmt.Sprintf("子任务 %s 的 task.json 读取失败；它保留父任务引用。%v", filepath.Base(childDir), cErr))
+					continue
+				}
+				firstVisit := true
+				if _, ok := unlinked[childJSON]; ok {
+					firstVisit = false
+				}
+				if firstVisit {
+					unlinked[childJSON] = childData["parent"]
+				}
+				childData["parent"] = nil
+				if wErr := WriteTaskJSON(childJSON, childData); wErr != nil {
+					// 在移动之前停下：子任务指向一个已经离开 .trellis/tasks/ 的
+					// 父任务，是一个之后没有任何东西会修复的悬空引用。
+					if firstVisit {
+						delete(unlinked, childJSON)
+					}
+					restoreChildLinks(unlinked)
+					return nil, fmt.Errorf("写入子任务 %s 失败: %w\n"+
+						"  未归档：%s 已被标为 completed，但因无法解除子任务链接而留在原地。请修好子任务后重跑归档。",
+						filepath.Base(childDir), wErr, repoRel(taskDir, repoRoot))
+				}
+				modifiedChildren = append(modifiedChildren, filepath.Base(childDir))
+			}
+		}
+	}
+
+	// 在路径移动之前，清掉所有仍指向这个任务的会话指针。
+	ClearTaskFromSessions(repoRoot, repoRel(taskDir, repoRoot))
+
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return nil, fmt.Errorf("创建归档目录失败: %w", err)
+	}
+	if err := moveDir(taskDir, dest); err != nil {
+		return nil, fmt.Errorf("移动到归档目录失败: %w", err)
+	}
+
+	refRel, relErr := filepath.Rel(repoRoot, dest)
+	if relErr != nil {
+		refRel = dest
+	}
+	res.ArchivedRef = filepath.ToSlash(refRel)
+	res.Month = filepath.Base(filepath.Dir(dest))
+
+	if !p.NoCommit {
+		if err := autoCommitArchive(dirName, repoRoot, modifiedChildren, cfg); err != nil {
+			res.Warnings = append(res.Warnings,
+				fmt.Sprintf("归档已在磁盘上移动，但 git 自动提交未完成：%v。继续之前请先处理 git status。", err))
+		} else {
+			res.Committed = true
+		}
+	}
+
+	if hErr := RunTaskHooks("after_archive", filepath.Join(dest, FileTaskJSON), repoRoot, cfg); hErr != nil {
+		res.Warnings = append(res.Warnings, hErr.Error())
+	}
+	return res, nil
+}
+
+// validateBranchMetadata 在任务离开活跃树之前检查分支元数据。
+//
+// 「有 PR 支撑」的判定刻意务实：在一个有远端的仓库里带着 base_branch 的
+// 任务，创建时就是奔着 PR 去的，因此缺失 `branch` 意味着元数据从未被记录，
+// 而不是这份工作没有分支。纯本地仓库、以及没有 base_branch 的任务不受影响。
+//
+// 已记录但本地已不存在的分支只给警告：合并之后特性分支通常会被删除，
+// 那时拒绝归档是反过来的。
+func validateBranchMetadata(data map[string]any, taskName, repoRoot string, skip bool) error {
+	branch := StripBlank(str(data["branch"]))
+	baseBranch := StripBlank(str(data["base_branch"]))
+
+	if branch != "" && !BranchExistsLocally(branch, repoRoot) {
+		// 只警告，不返回错误
+		_ = branch
+	}
+
+	if skip {
+		return nil
+	}
+
+	if branch != "" && baseBranch != "" && branch == baseBranch {
+		return fmt.Errorf("拒绝归档 %q：branch 与 base_branch 都是 %q。"+
+			"PR 无法以自身分支为目标，因此这份元数据无法描述被合并的工作。\n"+
+			"  修好其中出错的那个字段：\n"+
+			"    specrune task set-branch %s <feature-branch>\n"+
+			"    specrune task set-base-branch %s <target-branch>\n"+
+			"    specrune task archive %s --skip-branch-validation   # 仅当这个任务从未以 PR 形式落地",
+			taskName, branch, taskName, taskName, taskName)
+	}
+
+	if branch == "" && baseBranch != "" && HasGitRemote(repoRoot) {
+		return fmt.Errorf("拒绝归档 %q：没有记录分支，但该任务在一个有远端的仓库里"+
+			"以 base_branch %q 为目标——它所在的分支从未被写下来。\n"+
+			"  修复：\n"+
+			"    specrune task set-branch %s <branch>\n"+
+			"    specrune task archive %s --skip-branch-validation   # 仅当这份工作没有自己的分支",
+			taskName, baseBranch, taskName, taskName)
+	}
+	return nil
+}
+
+// restoreChildLinks 把这次归档尝试已经移除的父链接放回去。
+func restoreChildLinks(unlinked map[string]any) {
+	for childJSON, original := range unlinked {
+		data, err := ReadJSONMap(childJSON)
+		if err != nil {
+			continue
+		}
+		data["parent"] = original
+		_ = WriteTaskJSON(childJSON, data)
+	}
+}
+
+// autoCommitArchive 暂存并提交归档相关的任务路径。
+//
+// 范围收得很窄：被归档任务的源路径 + 目的地路径，加上任何 task.json 被
+// 编辑过的子任务目录（parent → children 关系更新）。其他活跃任务目录里的
+// 脏改动**不会**被打包进这次归档提交。
+func autoCommitArchive(taskName, repoRoot string, modifiedChildren []string, cfg *Config) error {
+	if cfg == nil {
+		cfg, _ = LoadConfig(repoRoot)
+	}
+	if !cfg.SessionAutoCommit() {
+		return nil
+	}
+
+	sourceRel := DirWorkflow + "/" + DirTasks + "/" + taskName
+	code, trackedOut, _ := RunGit([]string{"ls-files", "--", sourceRel}, repoRoot)
+	sourceWasTracked := code == 0 && strings.TrimSpace(trackedOut) != ""
+
+	archiveDestRel := DirWorkflow + "/" + DirTasks + "/" + DirArchive + "/" + ArchiveMonth() + "/" + taskName
+	paths := []string{
+		DirWorkflow + "/" + DirTasks + "/" + DirArchive,
+		DirWorkflow + "/" + DirTasks + "/" + FileRepoIndex,
+	}
+	for _, child := range modifiedChildren {
+		paths = append(paths, DirWorkflow+"/"+DirTasks+"/"+child)
+	}
+	paths = append(paths, archiveDestRel)
+
+	addArgs := append([]string{"add", "--"}, paths...)
+	if code, _, err := RunGit(addArgs, repoRoot); err != nil {
+		return err
+	} else if code != 0 {
+		return fmt.Errorf("git add 失败")
+	}
+
+	// 幽灵删除的保险：`git add`（不带 -A）只暂存新增/修改。源任务目录已经被
+	// 移走，它的文件需要显式 `git rm --cached` 才能在同一次提交里暂存删除，
+	// 否则它们会以「未提交的幽灵删除」形式一直挂在 HEAD 对比里。
+	_, _, _ = RunGit([]string{"rm", "-r", "--cached", "--ignore-unmatch", "--", sourceRel}, repoRoot)
+
+	code, _, _ = RunGit(append([]string{"diff", "--cached", "--quiet", "--"}, append(paths, sourceRel)...), repoRoot)
+	if code == 0 {
+		return nil
+	}
+
+	msg := "chore(task): archive " + taskName
+	// 带显式 pathspec 提交：裸 `git commit` 会把开发者归档前已暂存的无关
+	// 条目一起卷进这个 chore 提交（上游 #579）。
+	commitArgs := append([]string{"commit", "-m", msg, "--"}, append(paths, sourceRel)...)
+	code, _, err := RunGit(commitArgs, repoRoot)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		if !sourceWasTracked {
+			return nil
+		}
+		return fmt.Errorf("git commit 退出码 %d", code)
+	}
+	return nil
+}
+
+// =============================================================================
+// 小工具
+// =============================================================================
+
+func nilIfEmpty(s string) any {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	return s
+}
+
+func priorityOrDefault(p string) string {
+	p = strings.TrimSpace(p)
+	switch p {
+	case "P0", "P1", "P2", "P3":
+		return p
+	case "":
+		return "P2"
+	default:
+		return p
+	}
+}
+
+func toAnyMap(m map[string]string) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func parseIntSafe(s string) (int, bool) {
+	n := 0
+	if s == "" {
+		return 0, false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+		n = n*10 + int(r-'0')
+	}
+	return n, true
+}
+
+// ensureChildrenList 返回任务的 children 列表，并在它不是列表时就地修复。
+//
+// `map[key]` 只在该键**缺失**时给出零值；一个携带 `"children": null` 的
+// task.json（旧格式，或手工编辑过）会给出 nil，而下面每个调用方都把它
+// 当列表用。在 create 里，那会发生在新的 task.json 已经写完之后，
+// 留下一个父任务并不引用的任务。
+func ensureChildrenList(data map[string]any) []any {
+	children, ok := data["children"].([]any)
+	if !ok {
+		children = []any{}
+		data["children"] = children
+	}
+	return children
+}
+
+func findArchivedByName(tasksDir, dirName string) string {
+	archiveDir := filepath.Join(tasksDir, DirArchive)
+	months, err := os.ReadDir(archiveDir)
+	if err != nil {
+		return ""
+	}
+	names := make([]string, 0, len(months))
+	for _, m := range months {
+		if m.IsDir() {
+			names = append(names, m.Name())
+		}
+	}
+	sort.Strings(names)
+	for _, month := range names {
+		candidate := filepath.Join(archiveDir, month, dirName)
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func repoRel(path, repoRoot string) string {
+	rel, err := filepath.Rel(repoRoot, path)
+	if err != nil {
+		return path
+	}
+	return filepath.ToSlash(rel)
+}
+
+// CanonicalTaskRefOrRaw 尽量把绝对路径转成仓库相对引用；失败时原样返回。
+func CanonicalTaskRefOrRaw(taskDir, repoRoot string) string {
+	if ref, err := CanonicalTaskRef(taskDir, repoRoot); err == nil {
+		return ref
+	}
+	return filepath.ToSlash(taskDir)
+}
+
+func activeTasksHint(repoRoot string) string {
+	tasks, _ := IterActiveTasks(TasksDir(repoRoot))
+	if len(tasks) == 0 {
+		return "活跃任务： (无)"
+	}
+	var b strings.Builder
+	b.WriteString("活跃任务：")
+	for _, t := range tasks {
+		b.WriteString("\n  - " + t.DirName + "/")
+	}
+	return b.String()
+}
+
+// DisplayStatus 返回 list 输出里要显示的状态标签。
+//
+// 一个父任务在自己被直接 start 之前，存储状态会一直停在 planning——
+// 即使它的子任务正在被积极推进。这对扫列表的人来说是个误导性标签，
+// 所以「至少有一个子任务越过了 planning」时改显示 active，
+// 存储的 status 值保持不动（上游 #399 第 3 条）。
+func DisplayStatus(t *TaskInfo, allStatuses map[string]string) string {
+	if t.Status == StatusPlanning && len(t.Children) > 0 {
+		for _, c := range t.Children {
+			if st, ok := allStatuses[c]; ok && st != StatusPlanning {
+				return "active"
+			}
+		}
+	}
+	return t.Status
+}
+
+// moveDir 移动目录，跨设备时退化为「复制 + 删除」。
+func moveDir(src, dst string) error {
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	if err := copyTree(src, dst); err != nil {
+		return err
+	}
+	return os.RemoveAll(src)
+}
+
+func copyTree(src, dst string) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		data, err := os.ReadFile(src)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dst, data, info.Mode().Perm())
+	}
+	if err := os.MkdirAll(dst, info.Mode().Perm()); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := copyTree(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DirMTime 返回目录内容的最新修改时间（用于看板排序的兜底）。
+func DirMTime(dir string) time.Time {
+	var newest time.Time
+	_ = filepath.Walk(dir, func(_ string, info os.FileInfo, err error) error {
+		if err != nil || info == nil {
+			return nil
+		}
+		if info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+		return nil
+	})
+	return newest
+}

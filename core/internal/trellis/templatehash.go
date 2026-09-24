@@ -1,0 +1,393 @@
+package trellis
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+// 本文件实现 `.trellis/.template-hashes.json`——「哪些文件是本工具写的」的唯一
+// 权威记录。
+//
+// 它不是缓存，而是**所有权边界**：`uninstall` 按清单逐条 unlink，`update` 按
+// 清单判断「这份文件是被用户改过、还是只是模板升级了」。清单一旦污染（把用户
+// 自己的文件记成模板），uninstall 就会删掉用户数据——上游真出过这个事故
+// （早期版本盲扫 `.codex/` / `.claude/`，把会话 JSONL 收进了清单），所以这里
+// 的三条规则都是硬约束：
+//
+//  1. 键恒为 POSIX 风格（`/`），任何平台都不出现 `\`。
+//  2. 哈希对 **LF 归一化后**的内容计算，CRLF 与 LF 同一份逻辑内容同哈希。
+//  3. 落盘 schema 是 `{ "__version": 2, "hashes": {...} }`；没有 `__version`
+//     的旧扁平格式一律丢弃（静默），下次 init/update 重建。
+
+// FileHashes 是哈希清单文件的名字。
+const FileHashes = ".template-hashes.json"
+
+// hashesSchemaVersion 是当前清单 schema 版本。
+//
+// 老格式（无 `__version`）在 Windows 上同时踩了两个坑：反斜杠键、以及按 CRLF
+// 算出的哈希。两者都与 v2 契约不符，因此不做迁移、直接丢弃——迁移需要猜用户
+// 意图，而猜错的代价是删掉用户文件。
+const hashesSchemaVersion = 2
+
+// TemplateHashes 是「POSIX 相对路径 → SHA256」的映射。
+type TemplateHashes map[string]string
+
+// ComputeHash 计算内容的清单哈希。
+//
+// 先把 `\r\n` 归一成 `\n` 再哈希：同一份逻辑内容在 Windows 上被写成 CRLF、
+// 在 Linux 上是 LF，若不归一化，两个平台算出的哈希不同，于是「文件没变」会被
+// 判成「用户改过」，每次 update 都弹出一堆假冲突。
+func ComputeHash(content string) string {
+	sum := sha256.Sum256([]byte(strings.ReplaceAll(content, "\r\n", "\n")))
+	return hex.EncodeToString(sum[:])
+}
+
+// HashesPath 返回清单文件的绝对路径。
+func HashesPath(cwd string) string {
+	return filepath.Join(cwd, DirWorkflow, FileHashes)
+}
+
+// LoadHashes 读取清单。
+//
+// 返回空表（而非错误）的情形：文件不存在、JSON 非法、旧扁平格式、形状不符。
+// 「读不到」与「清单是空的」对调用方是同一件事——都意味着「本次还没有任何
+// 所有权记录」，而 update 会自己重建它。
+func LoadHashes(cwd string) TemplateHashes {
+	raw, err := os.ReadFile(HashesPath(cwd))
+	if err != nil {
+		return TemplateHashes{}
+	}
+	var parsed struct {
+		Version float64        `json:"__version"`
+		Hashes  TemplateHashes `json:"hashes"`
+	}
+	if json.Unmarshal(raw, &parsed) != nil {
+		return TemplateHashes{}
+	}
+	if int(parsed.Version) != hashesSchemaVersion || parsed.Hashes == nil {
+		return TemplateHashes{}
+	}
+	// 防御：即便某个写入方漏了归一化，这里再强制一次。
+	out := TemplateHashes{}
+	for k, v := range parsed.Hashes {
+		out[toPosixPath(k)] = v
+	}
+	return out
+}
+
+// SaveHashes 原子写入清单（恒为 v2 schema、POSIX 键）。
+func SaveHashes(cwd string, hashes TemplateHashes) error {
+	payload := struct {
+		Version int            `json:"__version"`
+		Hashes  TemplateHashes `json:"hashes"`
+	}{
+		Version: hashesSchemaVersion,
+		Hashes:  normalizeHashKeys(hashes),
+	}
+	data, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	return WriteFileAtomic(HashesPath(cwd), data, 0o644)
+}
+
+func normalizeHashKeys(hashes TemplateHashes) TemplateHashes {
+	out := TemplateHashes{}
+	for k, v := range hashes {
+		out[toPosixPath(k)] = v
+	}
+	return out
+}
+
+func toPosixPath(p string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ReplaceAll(p, "\\", "/")
+	}
+	return p
+}
+
+// UpdateHashes 把一批「路径 → 内容」并入清单并落盘。
+func UpdateHashes(cwd string, files map[string]string) error {
+	hashes := LoadHashes(cwd)
+	for rel, content := range files {
+		hashes[toPosixPath(rel)] = ComputeHash(content)
+	}
+	return SaveHashes(cwd, hashes)
+}
+
+// UpdateHashFromFile 读取磁盘上的当前内容，登记该路径的哈希。
+func UpdateHashFromFile(cwd, relativePath string) error {
+	abs := filepath.Join(cwd, filepath.FromSlash(relativePath))
+	raw, err := os.ReadFile(abs)
+	if err != nil {
+		return nil
+	}
+	hashes := LoadHashes(cwd)
+	hashes[toPosixPath(relativePath)] = ComputeHash(string(raw))
+	return SaveHashes(cwd, hashes)
+}
+
+// RemoveHash 删除一个清单条目（文件被删之后必须同步做，否则清单里会留下一条
+// 指向不存在文件的「删除项」，让 update 永远以为用户删了它）。
+func RemoveHash(cwd, relativePath string) error {
+	hashes := LoadHashes(cwd)
+	delete(hashes, toPosixPath(relativePath))
+	return SaveHashes(cwd, hashes)
+}
+
+// RenameHash 重命名一个清单条目。旧键不存在时不做任何事——调用方只在
+// 「路径确实改了」时调它，静默 no-op 比抛错更符合迁移场景。
+func RenameHash(cwd, oldPath, newPath string) error {
+	hashes := LoadHashes(cwd)
+	oldKey, newKey := toPosixPath(oldPath), toPosixPath(newPath)
+	v, ok := hashes[oldKey]
+	if !ok {
+		return nil
+	}
+	delete(hashes, oldKey)
+	hashes[newKey] = v
+	return SaveHashes(cwd, hashes)
+}
+
+// IsTemplateModified 判断文件是否已被用户改动。
+//
+// 关键在「没有存过哈希」这一支：返回 true（保守）。清单是所有权记录，没有记录
+// 意味着我们不知道这份文件的原始内容，把它判成「用户改过」会进入需要确认的
+// 冲突队列；判成「没改过」则会被模板静默覆盖——后者才是不可逆的错误。
+func IsTemplateModified(cwd, relativePath string, hashes TemplateHashes) bool {
+	abs := filepath.Join(cwd, filepath.FromSlash(relativePath))
+	raw, err := os.ReadFile(abs)
+	if err != nil {
+		return false
+	}
+	posixKey := toPosixPath(relativePath)
+	stored := hashes[posixKey]
+	if stored == "" {
+		stored = hashes[relativePath]
+	}
+	if stored == "" {
+		return true
+	}
+	return ComputeHash(string(raw)) != stored
+}
+
+// MatchesOriginalTemplate 判断磁盘内容是否与模板原文逐字节相同。
+func MatchesOriginalTemplate(cwd, relativePath, originalContent string) bool {
+	abs := filepath.Join(cwd, filepath.FromSlash(relativePath))
+	raw, err := os.ReadFile(abs)
+	if err != nil {
+		return false
+	}
+	return string(raw) == originalContent
+}
+
+// GetModificationStatus 批量取改动状态。
+func GetModificationStatus(cwd string, relativePaths []string, hashes TemplateHashes) map[string]bool {
+	out := make(map[string]bool, len(relativePaths))
+	for _, p := range relativePaths {
+		out[p] = IsTemplateModified(cwd, p, hashes)
+	}
+	return out
+}
+
+// hashExcludePatterns 是不进清单的路径片段。
+//
+// 每一条都对应一类「既是用户数据、又恰好躺在受管目录里」的文件：
+//   - `.template-hashes.json` / `.version`：清单自身与版本戳，哈希自身是自指。
+//   - `workspace/` `tasks/`：用户写的规范、任务 PRD、journal——这些是产品存在的
+//     理由，绝不能因为「匹配了模板」被覆盖。
+//   - `.trellis/spec/`：init 铺的是骨架，之后由用户定制。
+//   - `tasks/` 里的 `.current-task`：运行时指针，每次切换任务都在变。
+var hashExcludePatterns = []string{
+	".template-hashes.json",
+	".version",
+	".gitignore",
+	".developer",
+	"workspace/",
+	"tasks/",
+	".current-task",
+	".trellis/spec/",
+	".backup-",
+}
+
+// ShouldExcludeFromHash 判断路径是否不进清单。
+func ShouldExcludeFromHash(relativePath string) bool {
+	normalized := toPosixPath(relativePath)
+	for _, pattern := range hashExcludePatterns {
+		if strings.Contains(normalized, pattern) {
+			return true
+		}
+	}
+	return false
+}
+
+// InitializeHashesOptions 是 initializeHashes 的选项。
+type InitializeHashesOptions struct {
+	// TrackedPaths 是本次运行**真正写出**的 POSIX 相对路径集合。
+	// 平台目录与根级文件的清单覆盖只来自它；集合外的路径哪怕存在也不收。
+	// nil 或空集表示「本次没有平台/根级覆盖」，历史条目通过 Merge 保留。
+	TrackedPaths map[string]bool
+	// Merge 为真时把 TrackedPaths 派生的哈希并入已有清单，而不是替换。
+	// init 的「补装平台」流程用它，避免只记录新平台写入时把其它平台的
+	// 条目抹掉。默认 false（替换）。
+	Merge bool
+}
+
+// InitializeHashes 在 init 之后建立清单，返回最终条目数。
+//
+// 两段式的理由很重要：
+//
+//   - **平台/根级**只哈希 TrackedPaths。历史上这里是盲扫 `.codex/` / `.claude/`
+//     递归目录，结果把 `.codex/sessions/*`、`.claude/projects/*.jsonl` 这类
+//     平台运行时数据收进清单，uninstall 逐条 unlink 就删掉了聊天记录。
+//     改成「只记本次写出的」之后，用户放在同一目录里的文件永远不会被记。
+//
+//   - **`.trellis/`** 仍然递归扫描。uninstall 对整个 `.trellis/` 做 `rm -rf`，
+//     清单准不准不影响数据丢失，只影响 update 的三向合并精度——而三向合并
+//     恰恰需要这份精度：workflow.md / config.yaml 被用户改过时必须能被识别出来。
+func InitializeHashes(cwd string, options InitializeHashesOptions) (int, error) {
+	hashes := TemplateHashes{}
+	if options.Merge {
+		hashes = LoadHashes(cwd)
+	}
+
+	if options.TrackedPaths != nil {
+		for rel := range options.TrackedPaths {
+			// `.trellis/` 由下面的递归扫描负责，不要重复计入。
+			if rel == DirWorkflow || strings.HasPrefix(rel, DirWorkflow+"/") {
+				continue
+			}
+			if ShouldExcludeFromHash(rel) {
+				continue
+			}
+			abs := filepath.Join(cwd, filepath.FromSlash(rel))
+			raw, err := os.ReadFile(abs)
+			if err != nil {
+				// 读不到（被删了、权限、二进制）就跳过，不记一条空哈希。
+				continue
+			}
+			hashes[toPosixPath(rel)] = ComputeHash(string(raw))
+		}
+	}
+
+	for _, rel := range collectHashableFiles(cwd, DirWorkflow) {
+		abs := filepath.Join(cwd, filepath.FromSlash(rel))
+		raw, err := os.ReadFile(abs)
+		if err != nil {
+			continue
+		}
+		hashes[rel] = ComputeHash(string(raw))
+	}
+
+	if err := SaveHashes(cwd, hashes); err != nil {
+		return 0, err
+	}
+	return len(hashes), nil
+}
+
+// collectHashableFiles 递归收集目录下应进清单的文件（POSIX 相对路径）。
+func collectHashableFiles(cwd, dir string) []string {
+	fullDir := filepath.Join(cwd, filepath.FromSlash(dir))
+	entries, err := os.ReadDir(fullDir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, entry := range entries {
+		rel := dir + "/" + entry.Name()
+		if ShouldExcludeFromHash(rel) {
+			continue
+		}
+		if entry.IsDir() {
+			out = append(out, collectHashableFiles(cwd, rel)...)
+			continue
+		}
+		if entry.Type().IsRegular() {
+			out = append(out, rel)
+		}
+	}
+	return out
+}
+
+// =============================================================================
+// 写入记录
+// =============================================================================
+
+// WriteRecorder 记录一次 init / update 真正写出的路径。
+//
+// 它存在的唯一理由是给 InitializeHashes 提供 TrackedPaths。没有它就得盲扫
+// 平台目录，而盲扫会把用户运行时数据收进清单——那是 uninstall 删用户数据的
+// 直接原因。
+//
+// 记录的是「写出**或**内容逐字节相同地认领」两种情形：init 在文件已存在且非
+// force 时会跳过，但那份文件仍然是我们上一次写出去的模板，所有权依然归我们，
+// 不认领就会在下一次 update 里被当成「用户自建文件」。
+type WriteRecorder struct {
+	tracked map[string]bool
+}
+
+// NewWriteRecorder 建立一份空的写入记录。
+func NewWriteRecorder() *WriteRecorder {
+	return &WriteRecorder{tracked: map[string]bool{}}
+}
+
+// Record 记录一次写出。relativePath 是仓库内 POSIX 相对路径。
+func (r *WriteRecorder) Record(relativePath string) {
+	if r == nil || relativePath == "" {
+		return
+	}
+	r.tracked[toPosixPath(relativePath)] = true
+}
+
+// RecordAll 批量记录。
+func (r *WriteRecorder) RecordAll(paths []string) {
+	for _, p := range paths {
+		r.Record(p)
+	}
+}
+
+// Tracked 返回记录到的路径集合（副本）。
+func (r *WriteRecorder) Tracked() map[string]bool {
+	out := map[string]bool{}
+	if r == nil {
+		return out
+	}
+	for k, v := range r.tracked {
+		out[k] = v
+	}
+	return out
+}
+
+// =============================================================================
+// 文件系统小工具
+// =============================================================================
+
+// lstatIfPresent 区分「路径不存在」与「其它文件系统错误」。
+//
+// 这两个必须分开：ENOENT 在规划里是合法状态（清单里有一条、磁盘上已经没了），
+// 而 EACCES 是必须往上抛的真错误——把它当成「没了」会让后续步骤在一个无法
+// 访问的路径上继续操作。
+func lstatIfPresent(absPath string) (fs.FileInfo, error) {
+	info, err := os.Lstat(absPath)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return info, nil
+}
+
+// LstatIfPresent 是 lstatIfPresent 的导出版本。
+//
+// CLI 层需要区分「不存在」和「真错误」——清单里的一条可能指向一个被权限挡住
+// 的路径，把 EACCES 当成 ENOENT 会让后续步骤在一条不可访问的路径上继续操作。
+func LstatIfPresent(absPath string) (fs.FileInfo, error) { return lstatIfPresent(absPath) }

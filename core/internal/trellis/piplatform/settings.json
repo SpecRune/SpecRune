@@ -1,0 +1,6 @@
+{
+  "enableSkillCommands": true,
+  "extensions": [
+    "./extensions/specrune/index.ts"
+  ]
+}

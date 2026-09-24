@@ -1,0 +1,456 @@
+package trellis
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// 本文件生成与上游 `get_context.py` 逐字对齐的 SESSION CONTEXT 文本。
+//
+// 逐字对齐是刻意的：这是注入到 AI 上下文里的内容，任何格式差异都会
+// 改变模型对项目的理解。上游用户切过来时，看到的应当是同一份上下文。
+
+// GitInfo 是一个仓库的 git 状态快照。
+type GitInfo struct {
+	Name               string   `json:"name,omitempty"`
+	Path               string   `json:"path,omitempty"`
+	IsRepo             bool     `json:"isRepo"`
+	Branch             string   `json:"branch"`
+	IsClean            bool     `json:"isClean"`
+	UncommittedChanges int      `json:"uncommittedChanges"`
+	StatusShort        []string `json:"statusShort,omitempty"`
+	RecentCommits      []Commit `json:"recentCommits"`
+}
+
+// CollectRootGitInfo 收集仓库根的 git 状态。
+//
+// 非 git 仓库时不假装「干净」——上游特意区分了这三种情况，
+// 因为把「不是仓库」显示成「无改动」会误导模型。
+func CollectRootGitInfo(repoRoot string) GitInfo {
+	if !IsGitWorktree(repoRoot) {
+		return GitInfo{IsRepo: false}
+	}
+	status := GitStatusPorcelain(repoRoot)
+	return GitInfo{
+		IsRepo:             true,
+		Branch:             GitBranch(repoRoot),
+		IsClean:            len(status) == 0,
+		UncommittedChanges: len(status),
+		StatusShort:        GitStatusShort(repoRoot),
+		RecentCommits:      GitLogOneline(repoRoot, 5),
+	}
+}
+
+// CollectPackageGitInfo 收集标记为独立仓库的包的 git 状态。
+func CollectPackageGitInfo(repoRoot string, cfg *Config) []GitInfo {
+	gitPkgs := cfg.GitPackages()
+	if len(gitPkgs) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(gitPkgs))
+	for name := range gitPkgs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	var out []GitInfo
+	for _, name := range names {
+		rel := gitPkgs[name]
+		dir := filepath.Join(repoRoot, rel)
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+			continue
+		}
+		status := GitStatusPorcelain(dir)
+		if status == nil {
+			continue
+		}
+		out = append(out, GitInfo{
+			Name:               name,
+			Path:               rel,
+			IsRepo:             true,
+			Branch:             GitBranch(dir),
+			IsClean:            len(status) == 0,
+			UncommittedChanges: len(status),
+			RecentCommits:      GitLogOneline(dir, 5),
+		})
+	}
+	return out
+}
+
+// SessionContext 是会话上下文的完整数据（对应 --json 模式）。
+type SessionContext struct {
+	Developer    string         `json:"developer"`
+	Git          GitInfo        `json:"git"`
+	PackageGit   []GitInfo      `json:"packageGit,omitempty"`
+	Tasks        ContextTasks   `json:"tasks"`
+	Journal      ContextJournal `json:"journal"`
+	CurrentTask  *CurrentTask   `json:"currentTask,omitempty"`
+	MyTasks      []MyTask       `json:"myTasks,omitempty"`
+	Source       string         `json:"source"`
+	Status       string         `json:"status"`
+	NotInit      bool           `json:"notInitialized,omitempty"`
+	RepoRoot     string         `json:"repoRoot"`
+	ProjectVer   string         `json:"projectVersion,omitempty"`
+	SchemaMarker string         `json:"schema,omitempty"`
+}
+
+// ContextTasks 是任务聚合信息。
+type ContextTasks struct {
+	Active    []TaskBrief `json:"active"`
+	Directory string      `json:"directory"`
+}
+
+// TaskBrief 是上下文里的任务精简形式。
+type TaskBrief struct {
+	Dir      string   `json:"dir"`
+	Name     string   `json:"name"`
+	Status   string   `json:"status"`
+	Assignee string   `json:"assignee,omitempty"`
+	Children []string `json:"children"`
+	Parent   string   `json:"parent,omitempty"`
+}
+
+// ContextJournal 是 journal 文件信息。
+type ContextJournal struct {
+	File      string `json:"file"`
+	Lines     int    `json:"lines"`
+	NearLimit bool   `json:"nearLimit"`
+}
+
+// CurrentTask 是活跃任务信息。
+type CurrentTask struct {
+	Path        string `json:"path"`
+	Name        string `json:"name"`
+	Title       string `json:"title,omitempty"`
+	Status      string `json:"status"`
+	CreatedAt   string `json:"createdAt,omitempty"`
+	Description string `json:"description,omitempty"`
+	Source      string `json:"source"`
+	ContextKey  string `json:"contextKey,omitempty"`
+	Stale       bool   `json:"stale,omitempty"`
+	HasPRD      bool   `json:"hasPrd"`
+}
+
+// MyTask 是「分配给我」的任务。
+type MyTask struct {
+	Dir       string         `json:"dir"`
+	Title     string         `json:"title"`
+	Status    string         `json:"status"`
+	Priority  string         `json:"priority"`
+	Children  []string       `json:"children"`
+	ChildDone int            `json:"childrenDone"`
+	Parent    string         `json:"parent,omitempty"`
+	Meta      map[string]any `json:"meta,omitempty"`
+}
+
+// BuildSessionContext 收集会话上下文数据。
+//
+// 一次遍历收集任务、状态与进度，避免像上游那样在多个函数里重复扫描。
+func BuildSessionContext(repoRoot, contextKey string) (*SessionContext, error) {
+	cfg, err := LoadConfig(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	dev := Developer(repoRoot)
+	ctx := &SessionContext{
+		Developer:  dev,
+		RepoRoot:   repoRoot,
+		ProjectVer: ReadProjectVersion(repoRoot),
+		NotInit:    dev == "",
+		Git:        CollectRootGitInfo(repoRoot),
+		Tasks: ContextTasks{
+			Directory: DirWorkflow + "/" + DirTasks,
+		},
+		SchemaMarker: "specrune/1",
+	}
+	ctx.PackageGit = CollectPackageGitInfo(repoRoot, cfg)
+
+	tasks, err := IterActiveTasks(TasksDir(repoRoot))
+	if err != nil {
+		return nil, err
+	}
+	statuses := StatusMap(tasks)
+	for _, t := range tasks {
+		ctx.Tasks.Active = append(ctx.Tasks.Active, TaskBrief{
+			Dir:      t.DirName,
+			Name:     t.Name(),
+			Status:   t.Status,
+			Assignee: t.Assignee,
+			Children: t.Children,
+			Parent:   t.Parent,
+		})
+	}
+
+	active := ResolveActiveTask(repoRoot, contextKey)
+	ctx.Source = active.Describe()
+	if active.TaskRef != "" {
+		if t, loadErr := LoadTask(mustAbs(repoRoot, active.TaskRef)); loadErr == nil && t != nil {
+			ctx.CurrentTask = &CurrentTask{
+				Path:        NormalizeTaskRef(active.TaskRef),
+				Name:        t.Name(),
+				Title:       t.Title,
+				Status:      t.Status,
+				CreatedAt:   t.CreatedAt(),
+				Description: t.Description(),
+				Source:      active.Describe(),
+				ContextKey:  active.ContextKey,
+				Stale:       active.Stale,
+				HasPRD:      fileExists(t.PRDPath()),
+			}
+		}
+	}
+
+	for _, t := range tasks {
+		if dev != "" && t.Assignee == dev && t.Status != StatusDone {
+			ctx.MyTasks = append(ctx.MyTasks, MyTask{
+				Dir:       t.DirName,
+				Title:     t.Title,
+				Status:    t.Status,
+				Priority:  t.Priority,
+				Children:  t.Children,
+				ChildDone: countDone(t.Children, statuses),
+				Parent:    t.Parent,
+				Meta:      t.Meta(),
+			})
+		}
+	}
+
+	if journal := ActiveJournalFile(repoRoot); journal != "" {
+		lines := CountLines(journal)
+		rel := filepath.ToSlash(filepath.Join(DirWorkflow, DirWorkspace, dev, filepath.Base(journal)))
+		ctx.Journal = ContextJournal{
+			File:      rel,
+			Lines:     lines,
+			NearLimit: lines > 1800,
+		}
+	}
+
+	ctx.Status = DeriveWorkflowStatus(active)
+	return ctx, nil
+}
+
+// RenderSessionText 生成与上游逐字对齐的 SESSION CONTEXT 文本。
+func RenderSessionText(ctx *SessionContext, cfg *Config) string {
+	lines := []string{
+		"========================================",
+		"SESSION CONTEXT",
+		"========================================",
+		"",
+	}
+
+	lines = append(lines, "## DEVELOPER")
+	if ctx.NotInit {
+		lines = append(lines,
+			"ERROR: Not initialized. Run: specrune init --developer <name>")
+		return strings.Join(lines, "\n")
+	}
+	lines = append(lines, "Name: "+ctx.Developer, "")
+
+	lines = appendGitContext(lines, ctx.Git, "")
+	for _, pkg := range ctx.PackageGit {
+		lines = appendGitContext(lines, pkg, fmt.Sprintf(" (%s: %s)", pkg.Name, pkg.Path))
+	}
+
+	lines = append(lines, "## CURRENT TASK")
+	if ctx.CurrentTask != nil {
+		cur := ctx.CurrentTask
+		lines = append(lines, "Path: "+cur.Path)
+		lines = append(lines, "Source: "+cur.Source)
+		lines = append(lines, "Name: "+cur.Name)
+		lines = append(lines, "Status: "+cur.Status)
+		if cur.CreatedAt != "" {
+			lines = append(lines, "Created: "+cur.CreatedAt)
+		} else {
+			lines = append(lines, "Created: unknown")
+		}
+		if cur.Description != "" {
+			lines = append(lines, "Description: "+cur.Description)
+		}
+		if cur.Stale {
+			lines = append(lines, "[!] 该任务目录已不存在（指针失效），请用 task start 重新绑定")
+		}
+		if cur.HasPRD {
+			lines = append(lines, "")
+			lines = append(lines, "[!] This task has prd.md - read it for task details")
+		}
+	} else {
+		lines = append(lines, "(none)")
+	}
+	lines = append(lines, "")
+
+	lines = append(lines, "## ACTIVE TASKS")
+	statuses := map[string]string{}
+	byDir := map[string]TaskBrief{}
+	for _, t := range ctx.Tasks.Active {
+		statuses[t.Dir] = t.Status
+		byDir[t.Dir] = t
+	}
+	dirs := make([]string, 0, len(byDir))
+	for d := range byDir {
+		dirs = append(dirs, d)
+	}
+	sort.Strings(dirs)
+
+	count := 0
+	var printTree func(dir string, indent int)
+	printTree = func(dir string, indent int) {
+		t, ok := byDir[dir]
+		if !ok {
+			return
+		}
+		progress := ChildrenProgress(t.Children, statuses)
+		lines = append(lines, fmt.Sprintf("%s- %s/ (%s)%s @%s",
+			strings.Repeat("  ", indent), dir, t.Status, progress, dashIfEmpty(t.Assignee)))
+		count++
+		for _, child := range t.Children {
+			printTree(child, indent+1)
+		}
+	}
+	for _, d := range dirs {
+		if byDir[d].Parent == "" {
+			printTree(d, 0)
+		}
+	}
+	if count == 0 {
+		lines = append(lines, "(no active tasks)")
+	}
+	lines = append(lines, fmt.Sprintf("Total: %d active task(s)", count), "")
+
+	lines = append(lines, "## MY TASKS (Assigned to me)")
+	if len(ctx.MyTasks) == 0 {
+		lines = append(lines, "(no tasks assigned to you)")
+	} else {
+		for _, t := range ctx.MyTasks {
+			progress := ChildrenProgress(t.Children, statuses)
+			lines = append(lines, fmt.Sprintf("- [%s] %s (%s)%s", t.Priority, t.Title, t.Status, progress))
+		}
+	}
+	lines = append(lines, "")
+
+	lines = append(lines, "## JOURNAL FILE")
+	if ctx.Journal.File != "" {
+		lines = append(lines, "Active file: "+ctx.Journal.File)
+		lines = append(lines, fmt.Sprintf("Line count: %d / %d", ctx.Journal.Lines, cfg.MaxJournalLines()))
+		if ctx.Journal.NearLimit {
+			lines = append(lines, "[!] WARNING: Approaching "+itoa(cfg.MaxJournalLines())+" line limit!")
+		}
+	} else {
+		lines = append(lines, "No journal file found")
+	}
+	lines = append(lines, "")
+
+	if section := RenderPackagesSection(ctx.RepoRoot, cfg); section != "" {
+		lines = append(lines, section, "")
+	}
+
+	lines = append(lines, "## PATHS")
+	lines = append(lines, "Workspace: "+DirWorkflow+"/"+DirWorkspace+"/"+ctx.Developer+"/")
+	lines = append(lines, "Tasks: "+DirWorkflow+"/"+DirTasks+"/")
+	lines = append(lines, "Spec: "+DirWorkflow+"/"+DirSpec+"/")
+	lines = append(lines, "")
+	lines = append(lines, "========================================")
+
+	return strings.Join(lines, "\n")
+}
+
+func appendGitContext(lines []string, g GitInfo, suffix string) []string {
+	lines = append(lines, "## GIT STATUS"+suffix)
+	if !g.IsRepo {
+		lines = append(lines, "Root is not a Git repository.")
+		lines = append(lines, "Run Git commands from the package repository paths listed below.")
+	} else {
+		lines = append(lines, "Branch: "+g.Branch)
+		if g.IsClean {
+			lines = append(lines, "Working directory: Clean")
+		} else {
+			lines = append(lines, fmt.Sprintf("Working directory: %d uncommitted change(s)", g.UncommittedChanges))
+			lines = append(lines, "", "Changes:")
+			limit := len(g.StatusShort)
+			if limit > 10 {
+				limit = 10
+			}
+			lines = append(lines, g.StatusShort[:limit]...)
+		}
+	}
+	lines = append(lines, "")
+
+	lines = append(lines, "## RECENT COMMITS"+suffix)
+	switch {
+	case !g.IsRepo:
+		lines = append(lines, "Root has no Git commit history because it is not a Git repository.")
+	case len(g.RecentCommits) > 0:
+		for _, c := range g.RecentCommits {
+			lines = append(lines, strings.TrimSpace(c.Hash+" "+c.Message))
+		}
+	default:
+		lines = append(lines, "(no commits)")
+	}
+	lines = append(lines, "")
+	return lines
+}
+
+// RenderRecordModeText 生成与上游 record 模式对齐的文本。
+//
+// 用途：会话收尾时提醒「哪些任务该归档了」。
+func RenderRecordModeText(ctx *SessionContext, statuses map[string]string) string {
+	lines := []string{
+		"========================================",
+		"SESSION CONTEXT (RECORD MODE)",
+		"========================================",
+		"",
+	}
+	if ctx.NotInit {
+		lines = append(lines,
+			"ERROR: Not initialized. Run: specrune init --developer <name>")
+		return strings.Join(lines, "\n")
+	}
+
+	lines = append(lines, fmt.Sprintf("## [!!!] MY ACTIVE TASKS (Assigned to %s)", ctx.Developer))
+	lines = append(lines, "[!] Review whether any should be archived before recording this session.")
+	lines = append(lines, "")
+	if len(ctx.MyTasks) == 0 {
+		lines = append(lines, "(no active tasks assigned to you)")
+	} else {
+		for _, t := range ctx.MyTasks {
+			progress := ChildrenProgress(t.Children, statuses)
+			lines = append(lines, fmt.Sprintf("- [%s] %s (%s)%s — %s", t.Priority, t.Title, t.Status, progress, t.Dir))
+		}
+	}
+	lines = append(lines, "")
+
+	lines = appendGitContext(lines, ctx.Git, "")
+	for _, pkg := range ctx.PackageGit {
+		lines = appendGitContext(lines, pkg, fmt.Sprintf(" (%s: %s)", pkg.Name, pkg.Path))
+	}
+
+	lines = append(lines, "## CURRENT TASK")
+	if ctx.CurrentTask != nil {
+		lines = append(lines, "Path: "+ctx.CurrentTask.Path)
+		lines = append(lines, "Source: "+ctx.CurrentTask.Source)
+		lines = append(lines, "Name: "+ctx.CurrentTask.Name)
+		lines = append(lines, "Status: "+ctx.CurrentTask.Status)
+	} else {
+		lines = append(lines, "(none)")
+	}
+	lines = append(lines, "")
+	lines = append(lines, "========================================")
+	return strings.Join(lines, "\n")
+}
+
+func dashIfEmpty(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "-"
+	}
+	return s
+}
+
+func mustAbs(repoRoot, ref string) string {
+	abs, err := ResolveTaskRef(ref, repoRoot)
+	if err != nil {
+		return filepath.Join(repoRoot, filepath.FromSlash(NormalizeTaskRef(ref)))
+	}
+	return abs
+}

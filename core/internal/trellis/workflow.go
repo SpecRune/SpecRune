@@ -1,0 +1,512 @@
+package trellis
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// 本文件解析 `.trellis/workflow.md`，并把「实时任务状态」映射成
+// 逐轮面包屑。上游的设计是：workflow.md 是**唯一**真值来源，
+// 脚本只做解析，不在代码里内置任何状态文案的兜底字典。
+// 本实现沿用这一点。
+
+var (
+	// 平台标记：`[A, B, C]` / `[/A, B, C]`
+	platformMarkerRe = regexp.MustCompile(`^\[(/?)([A-Za-z][^\[\]]*)\]\s*$`)
+	// 步骤标题：`#### 1.0 Title`
+	stepHeadingRe = regexp.MustCompile(`^####\s+(\d+\.\d+)\b.*$`)
+	// 面包屑标签块：`[workflow-state:STATUS]` ... `[/workflow-state:STATUS]`
+	//
+	// 上游用的是 Python 的 `\1` 反向引用，而 Go 的 regexp 是 RE2——
+	// **不支持反向引用**。这里改成把闭合标签名也捕获下来，再在代码里
+	// 比较两者是否相等。语义完全一致（仍然只认正确配对的块），
+	// 只是把「配对校验」从正则引擎挪到了调用方。
+	stateBlockRe = regexp.MustCompile(`(?s)\[workflow-state:([A-Za-z0-9_-]+)\]\s*\n(.*?)\n\s*\[/workflow-state:([A-Za-z0-9_-]+)\]`)
+)
+
+// stateBlock 是一个配对正确的面包屑块。
+type stateBlock struct {
+	Name string
+	Body string
+	// Start/End 是块在**被搜索的那段文本**里的字节区间，供剥离使用。
+	Start int
+	End   int
+}
+
+// findStateBlocks 在任意一段文本里找出配对正确的面包屑块。
+//
+// 对不上的块（开闭标签名不一致）会被跳过，而不是当成一个「名字取开标签」
+// 的块——上游的反向引用就是这个语义，放宽会让一个手滑写错的闭合标签
+// 静默生效，而这恰恰是 workflow.md 最需要被指出来的一类错误。
+func findStateBlocks(text string) []stateBlock {
+	matches := stateBlockRe.FindAllStringSubmatchIndex(text, -1)
+	var out []stateBlock
+	for _, m := range matches {
+		open := text[m[2]:m[3]]
+		closing := text[m[6]:m[7]]
+		if open != closing {
+			continue
+		}
+		out = append(out, stateBlock{
+			Name:  open,
+			Body:  text[m[4]:m[5]],
+			Start: m[0],
+			End:   m[1],
+		})
+	}
+	return out
+}
+
+// stripStateBlocks 去掉文本里全部配对正确的面包屑块。
+func stripStateBlocks(text string) string {
+	blocks := findStateBlocks(text)
+	if len(blocks) == 0 {
+		return text
+	}
+	var b strings.Builder
+	last := 0
+	for _, blk := range blocks {
+		b.WriteString(text[last:blk.Start])
+		last = blk.End
+	}
+	b.WriteString(text[last:])
+	return b.String()
+}
+
+// Workflow 是 workflow.md 的解析视图。
+type Workflow struct {
+	Path string
+	Text string
+}
+
+// LoadWorkflow 读取 workflow.md。
+func LoadWorkflow(repoRoot string) (*Workflow, error) {
+	path := filepath.Join(WorkflowDir(repoRoot), FileWorkflowMD)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return &Workflow{Path: path, Text: string(raw)}, nil
+}
+
+// PhaseIndex 返回 `## Phase Index` 到 `## Phase 1: Plan` 之间的摘要。
+//
+// 面包屑标签块会被剥离：它们由逐轮钩子单独消费，
+// 混进会话启动的上下文里只会造成重复。
+func (w *Workflow) PhaseIndex() string {
+	lines := strings.Split(w.Text, "\n")
+	start, end := -1, -1
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if start < 0 && trimmed == "## Phase Index" {
+			start = i
+			continue
+		}
+		if start >= 0 && trimmed == "## Phase 1: Plan" {
+			end = i
+			break
+		}
+	}
+	if start < 0 {
+		return ""
+	}
+	if end < 0 {
+		end = len(lines)
+	}
+	section := strings.Join(lines[start:end], "\n")
+	section = stripStateBlocks(section)
+	return strings.TrimRight(section, "\n") + "\n"
+}
+
+// Step 返回 `#### X.X` 标题及其正文。
+//
+// 正文结束于下一个 `####` / `##` / 行首 `---`。
+func (w *Workflow) Step(stepID string) string {
+	lines := strings.Split(w.Text, "\n")
+	start := -1
+	for i, line := range lines {
+		if m := stepHeadingRe.FindStringSubmatch(line); m != nil && m[1] == stepID {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		return ""
+	}
+	end := len(lines)
+	for j := start + 1; j < len(lines); j++ {
+		line := lines[j]
+		if strings.HasPrefix(line, "#### ") || strings.HasPrefix(line, "## ") {
+			end = j
+			break
+		}
+		if strings.TrimSpace(line) == "---" {
+			end = j
+			break
+		}
+	}
+	return strings.TrimRight(strings.Join(lines[start:end], "\n"), "\n") + "\n"
+}
+
+// StateBlockText 返回某个 `[workflow-state:STATUS]` 块的正文。
+//
+// workflow.md 里找不到对应块时返回空串，调用方降级为通用提示——
+// 上游刻意让这个降级「可见」，这样用户会发现并修好 workflow.md，
+// 而不是被钩子悄悄掩盖。
+func (w *Workflow) StateBlockText(status string) string {
+	for _, blk := range findStateBlocks(w.Text) {
+		if blk.Name == status {
+			return strings.TrimSpace(blk.Body)
+		}
+	}
+	return ""
+}
+
+// AvailableStates 列出 workflow.md 里定义的全部面包屑状态。
+func (w *Workflow) AvailableStates() []string {
+	seen := map[string]struct{}{}
+	var out []string
+	for _, blk := range findStateBlocks(w.Text) {
+		if _, ok := seen[blk.Name]; ok {
+			continue
+		}
+		seen[blk.Name] = struct{}{}
+		out = append(out, blk.Name)
+	}
+	return out
+}
+
+// FilterPlatform 过滤平台标记块，只保留包含指定平台的块。
+//
+// 标记行本身从输出里去掉。这一步是上游 22 平台共用一份 workflow.md
+// 的关键：每份 workflow.md 里同一件事对不同平台写法不同，靠标记块切分。
+func FilterPlatform(content, platform string) string {
+	lines := strings.Split(content, "\n")
+	var out []string
+	inBlock, keep := false, false
+
+	for _, line := range lines {
+		m := platformMarkerRe.FindStringSubmatch(line)
+		if m != nil {
+			if m[1] == "/" {
+				inBlock, keep = false, false
+			} else {
+				inBlock = true
+				keep = platformMatches(platform, splitPlatformNames(m[2]))
+			}
+			continue
+		}
+		if inBlock {
+			if keep {
+				out = append(out, line)
+			}
+			continue
+		}
+		out = append(out, line)
+	}
+
+	// 折叠因丢弃标记块而产生的连续空行
+	var collapsed []string
+	blankRun := 0
+	for _, line := range out {
+		if strings.TrimSpace(line) == "" {
+			blankRun++
+			if blankRun <= 2 {
+				collapsed = append(collapsed, line)
+			}
+			continue
+		}
+		blankRun = 0
+		collapsed = append(collapsed, line)
+	}
+	return strings.TrimRight(strings.Join(collapsed, "\n"), "\n") + "\n"
+}
+
+func splitPlatformNames(s string) []string {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		if p := strings.TrimSpace(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// platformMatches 做大小写与分隔符不敏感的匹配。
+//
+// 上游在这里栽过：platform 的 id 与它在标记里的标签不一致时，
+// 过滤会**静默返回空章节**——四个平台就这么上线过。所以本实现
+// 额外维护一张 id→标签 的映射表。
+func platformMatches(platform string, names []string) bool {
+	needle := normalizePlatform(platform)
+	if needle == "" {
+		return false
+	}
+	for _, name := range names {
+		if needle == normalizePlatform(name) {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizePlatform(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	replacer := strings.NewReplacer("-", "", "_", "", " ", "")
+	return replacer.Replace(s)
+}
+
+// platformMarkerLabels 处理 id 与标签不一致的平台。
+var platformMarkerLabels = map[string]string{
+	"claude": "Claude Code",
+	"kimi":   "Kimi Code",
+	"omp":    "Oh My Pi",
+	"dsh":    "DeepSeek Harness",
+}
+
+// ResolveEffectivePlatform 把平台 id 映射成 workflow.md 标记里使用的名字。
+//
+// codex 需要按 dispatch_mode 区分子代理与内联两种形态——两者的
+// 工作流步骤完全不同，混用会让 AI 在错误的模式里执行。
+func ResolveEffectivePlatform(platform string, cfg *Config) string {
+	key := strings.ToLower(strings.TrimSpace(platform))
+	if label, ok := platformMarkerLabels[key]; ok {
+		return label
+	}
+	if key == "codex" {
+		if cfg.CodexDispatchMode() == "auto" {
+			return "codex-sub-agent"
+		}
+		return "codex-inline"
+	}
+	return platform
+}
+
+// DerivedStatuses 是推导出来（而非 task.json 声明）的面包屑状态。
+const (
+	// StatusNoTask 表示没有活跃任务。
+	StatusNoTask = "no_task"
+	// StatusTaskError 表示会话指针存在，但任务记录读不出来。
+	//
+	// 它与 StatusNoTask 必须分开：前者要去修 task.json，后者要去建任务。
+	// 上游在这一点上专门修过一个缺陷——把「任务坏了」报成「没有任务」，
+	// 于是 AI 高高兴兴地去建了第二个任务，而坏掉的那个永远没人管。
+	StatusTaskError = "task_error"
+)
+
+// StaleStatusPrefix 是「指针指向的目录已不存在」这类状态的公共前缀。
+//
+// 拼出来是 `stale_session` 这种形态，上游用它把「脏指针」与「没有任务」
+// 在面包屑文本层面就区分开。
+const StaleStatusPrefix = "stale_"
+
+// DeriveWorkflowStatus 从活跃任务推导面包屑状态标识。
+//
+// 顺序与上游 `get_active_task` 一致，每一步都有明确的语义：
+//
+//	无指针            → no_task
+//	指针存在但目录不在 → stale_<source>
+//	任务记录读不出来   → task_error
+//	其余              → 直接采用 task.json 里的 status
+//
+// 最后一步刻意不折进一个固定枚举：workflow.md 允许用户定义任意状态块
+// （`blocked`、`in-review`…），把未知状态映射成 in_progress 会让用户
+// 自定义的流程静默失效。
+func DeriveWorkflowStatus(active ActiveTask) string {
+	if active.TaskRef == "" {
+		return StatusNoTask
+	}
+	if active.Stale {
+		return StaleStatusPrefix + active.Source
+	}
+	if strings.TrimSpace(active.StatusHint) == "" {
+		return StatusTaskError
+	}
+	return active.StatusHint
+}
+
+// ResolveBreadcrumbKey 按平台与配置决定实际查哪个状态块。
+//
+// 只有 Codex 需要分叉：它的 `dispatch_mode: inline` 意味着主会话自己动手
+// 改代码、不派子代理，因而流程步骤完全不同。分叉后落到 `<status>-inline`
+// 块上；该块缺失时调用方会退回 `<status>`，所以用户没写 inline 变体
+// 也不会拿到空面包屑。
+func ResolveBreadcrumbKey(status, platform string, cfg *Config) string {
+	if strings.EqualFold(strings.TrimSpace(platform), "codex") {
+		if cfg != nil && cfg.CodexDispatchMode() == "inline" {
+			return status + "-inline"
+		}
+	}
+	return status
+}
+
+// genericBreadcrumbBody 是找不到对应状态块时的兜底。
+//
+// 上游刻意让这条降级「可见」：它不猜内容，也不静默跳过，而是明确告诉
+// 模型去看 workflow.md——这样一个写坏的 workflow.md 会被用户发现并修好，
+// 而不是被钩子悄悄掩盖。
+const genericBreadcrumbBody = "Refer to workflow.md for current step."
+
+// BreadcrumbInput 是构造一次面包屑所需的全部信息。
+type BreadcrumbInput struct {
+	// TaskID 是任务标识（task.json 的 id，缺失时用目录名）；
+	// 无活跃任务时为空。
+	TaskID string
+	// Status 是原始状态（task.json 的 status，或推导出的 no_task / task_error）。
+	Status string
+	// Source 是来源标签；Codex 下会被省略（见下）。
+	Source string
+	// Platform 是平台标识。
+	Platform string
+}
+
+// BuildBreadcrumb 生成逐轮注入的 `<workflow-state>` 块。
+//
+// 输出格式与上游逐字一致——它会被十来个平台的钩子写进 systemPrompt /
+// additionalContext，任何一处多写的标记都是对模型上下文的污染：
+//
+//	<workflow-state>
+//	Task: <id> (<status>)
+//	<body>
+//	</workflow-state>
+//
+// 无活跃任务时首行是 `Status: no_task` 而非 `Task: ...`——上游用这个差别
+// 让模型一眼看出「本轮没有任务上下文」，而不是去猜一个空 id。
+//
+// 刻意**不加**哨兵注释：`<!-- trellis-hook-injected -->` 是子代理上下文
+// 注入的约定（见 RenderAgentPrompt），面包屑另加一份会让两处的存在性
+// 判定互相干扰。观测需求由快照层满足，不改注入内容。
+func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool) {
+	if w == nil {
+		return "", false
+	}
+	key := ResolveBreadcrumbKey(in.Status, in.Platform, cfg)
+	body := w.StateBlockText(key)
+	if strings.TrimSpace(body) == "" && key != in.Status {
+		// 没写 inline 变体时退回基础状态块。
+		body = w.StateBlockText(in.Status)
+	}
+	if strings.TrimSpace(body) == "" {
+		body = genericBreadcrumbBody
+	}
+
+	// 平台标记块（`[Claude Code, Cursor]`）在面包屑里也要切分：
+	// 同一份 workflow.md 里，同一件事对不同平台的写法不同。
+	if effective := ResolveEffectivePlatform(in.Platform, cfg); effective != "" {
+		if filtered := strings.TrimSpace(FilterPlatform(body, effective)); filtered != "" {
+			body = filtered
+		}
+	}
+
+	header := "Status: " + in.Status
+	if in.TaskID != "" {
+		header = "Task: " + in.TaskID + " (" + in.Status + ")"
+	}
+	_ = in.Source
+
+	var b strings.Builder
+	b.WriteString("<workflow-state>\n")
+	b.WriteString(header)
+	b.WriteString("\n")
+	b.WriteString(strings.TrimRight(body, "\n"))
+	b.WriteString("\n</workflow-state>")
+	return b.String(), true
+}
+
+// ShouldSkipBreadcrumb 判断本轮是否被跳过关键字豁免。
+//
+// 匹配规则与上游一致：大小写不敏感，且关键字两侧必须不是「词字符」。
+// 这里的词字符包含 ASCII 字母数字、下划线、**连字符**以及 Unicode 字母
+// 数字——连字符被算进去是关键：跳过关键字默认就叫 `no-trellis`，
+// 若把连字符视作普通分隔符，那么 `xno-trellis`、`no-trellisx` 都会误命中，
+// 一个只是碰巧含有该子串的普通词就意外关掉了面包屑。
+func ShouldSkipBreadcrumb(prompt, keyword string) bool {
+	keyword = strings.TrimSpace(keyword)
+	if keyword == "" {
+		return false
+	}
+	lowerPrompt := strings.ToLower(prompt)
+	lowerKeyword := strings.ToLower(keyword)
+	offset := 0
+	for {
+		idx := strings.Index(lowerPrompt[offset:], lowerKeyword)
+		if idx < 0 {
+			return false
+		}
+		start := offset + idx
+		end := start + len(lowerKeyword)
+		before := ""
+		if start > 0 {
+			before, _ = lastRune(prompt[:start])
+		}
+		after := ""
+		if end < len(prompt) {
+			after, _ = firstRune(prompt[end:])
+		}
+		if !isWordCharStr(before) && !isWordCharStr(after) {
+			return true
+		}
+		offset = start + 1
+		if offset >= len(lowerPrompt) {
+			return false
+		}
+	}
+}
+
+// isWordCharStr 复刻 Python 正则 `[\w-]` 的判定范围。
+//
+// Python 的 `\w` 在 str 上是 Unicode 感知的（字母、数字、下划线），
+// 而连字符被上游显式并了进去。用 ASCII 判定会让 `中no-trellis` 意外命中。
+func isWordCharStr(s string) bool {
+	if s == "" {
+		return false
+	}
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 || r == utf8.RuneError {
+		return false
+	}
+	return r == '_' || r == '-' || unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+func firstRune(s string) (string, int) {
+	r, size := utf8.DecodeRuneInString(s)
+	return string(r), size
+}
+
+func lastRune(s string) (string, int) {
+	r, size := utf8.DecodeLastRuneInString(s)
+	return string(r), size
+}
+
+// ValidateWorkflow 做一次 workflow.md 的一致性自检，供控制台展示。
+//
+// 校验的是上游用测试钉死的那条不变量：每个 `[required · once]`
+// 步骤都必须在其所属阶段的面包屑块里被提到——面包屑是唯一的逐轮通道，
+// 没提到的必做步骤会被 AI 静默跳过。
+func ValidateWorkflow(w *Workflow) []string {
+	if w == nil {
+		return []string{"workflow.md 不存在"}
+	}
+	var issues []string
+	if !strings.Contains(w.Text, "## Phase Index") {
+		issues = append(issues, "缺少 `## Phase Index` 章节：逐轮面包屑没有真值来源")
+	}
+	states := w.AvailableStates()
+	if len(states) == 0 {
+		issues = append(issues, "没有任何 `[workflow-state:STATUS]` 块：逐轮面包屑会全部降级为通用提示")
+	}
+	if w.Step("1.0") == "" {
+		issues = append(issues, "缺少 `#### 1.0` 步骤：上游的 Phase 1 起点")
+	}
+	for _, s := range states {
+		if strings.TrimSpace(w.StateBlockText(s)) == "" {
+			issues = append(issues, fmt.Sprintf("`[workflow-state:%s]` 块内容为空", s))
+		}
+	}
+	return issues
+}

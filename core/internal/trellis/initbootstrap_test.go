@@ -1,0 +1,353 @@
+package trellis
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestSlugifyDeveloperName 锁定开发者名到目录名的转换。
+//
+// 这个转换的输入是用户手输的名字，可能是任何东西；输出会被直接当作目录名。
+// 两边都不能出错：转换失败（空目录名）会让 init 报一个看起来莫名其妙的错，
+// 而转换不严（保留 `..` 或路径分隔符）会让文件落到预期之外的位置。
+func TestSlugifyDeveloperName(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"alice", "alice"},
+		{"ALICE", "alice"},
+		{"Alice Smith", "alice-smith"},
+		{"  spaced  out  ", "spaced-out"},
+		{"a.b_c", "a-b-c"},
+		{"李四", "李四"},
+		{"张三 Zhang San", "张三-zhang-san"},
+		// NFKD：预组合字符拆成「基字母 + 组合记号」，而组合记号属于 Mark 类别、
+		// 不匹配 Letter，于是落进「非字母数字」那一类。记号在末尾时被 trim 掉，
+		// 在中间时变成一个分隔符 —— 后者看着多余，但改它会同时改变所有名字。
+		{"José", "jose"},
+		{"García", "garci-a"},
+		{"José García", "jose-garci-a"},
+		{"Ångström", "a-ngstro-m"},
+		{"ǅungla", "dz-ungla"},
+		// full case mapping：`İ` 拆成 `i` + U+0307，而 simple 映射只给 `i`。
+		{"İstanbul", "i-stanbul"},
+		// 全标点 / 全空白无法构成目录名，兜底成 "user"。
+		{"!!!@@@", "user"},
+		{"   ", "user"},
+		{"", "user"},
+		// 路径分隔符必须被吃掉，不能留下可以上跳的片段。
+		{"../../etc", "etc"},
+		{"a/b\\c", "a-b-c"},
+	}
+	for _, c := range cases {
+		if got := SlugifyDeveloperName(c.in); got != c.want {
+			t.Errorf("SlugifyDeveloperName(%q) = %q, 期望 %q", c.in, got, c.want)
+		}
+	}
+	// 无论输入如何，结果都不能含有路径分隔符或上跳片段。
+	for _, in := range []string{"../x", "a/../b", `..\..\c`, "\\", "/"} {
+		got := SlugifyDeveloperName(in)
+		if strings.ContainsAny(got, `/\`) || got == "." || got == ".." {
+			t.Errorf("SlugifyDeveloperName(%q) = %q 含路径片段", in, got)
+		}
+	}
+}
+
+// TestInitCreatesBootstrapTaskOnFirstRun 锁定首次 init 的引导任务。
+func TestInitCreatesBootstrapTaskOnFirstRun(t *testing.T) {
+	root := t.TempDir()
+	res, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.InitTask != BootstrapTaskName {
+		t.Fatalf("InitTask = %q, 期望 %q", res.InitTask, BootstrapTaskName)
+	}
+
+	taskDir := filepath.Join(root, DirWorkflow, DirTasks, BootstrapTaskName)
+	rawTask, err := os.ReadFile(filepath.Join(taskDir, FileTaskJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawPRD, err := os.ReadFile(filepath.Join(taskDir, FilePRD))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 换行与结尾：TS 侧写入者（字面 LF、task.json 无结尾换行）。
+	// 与 `specrune task create` 的 CRLF 不同，两条路径对应上游两个不同的写入者。
+	for name, b := range map[string][]byte{"task.json": rawTask, "prd.md": rawPRD} {
+		if strings.Contains(string(b), "\r") {
+			t.Errorf("%s 含 CR（应为纯 LF）", name)
+		}
+	}
+	if strings.HasSuffix(string(rawTask), "\n") {
+		t.Error("task.json 结尾不应有换行")
+	}
+
+	var task map[string]any
+	if err := json.Unmarshal(rawTask, &task); err != nil {
+		t.Fatal(err)
+	}
+	// 规范 24 字段一个都不能少：`字段缺失` 与 `字段为 null` 在读取侧是两回事。
+	for _, key := range taskFieldOrder {
+		if _, ok := task[key]; !ok {
+			t.Errorf("task.json 缺字段 %q", key)
+		}
+	}
+	if n := len(task); n != len(taskFieldOrder) {
+		t.Errorf("task.json 有 %d 个字段，期望 %d（规范形状）", n, len(taskFieldOrder))
+	}
+	checks := map[string]any{
+		"id":       BootstrapTaskName,
+		"name":     BootstrapTaskName,
+		"status":   "in_progress",
+		"dev_type": "docs",
+		"priority": "P1",
+		"creator":  "alice",
+		"assignee": "alice",
+	}
+	for key, want := range checks {
+		if got := task[key]; got != want {
+			t.Errorf("task.json[%q] = %v, 期望 %v", key, got, want)
+		}
+	}
+
+	// PRD 必须点名清单项，否则任务归档时无从判断做没做完。
+	prd := string(rawPRD)
+	for _, want := range []string{"## Status", "- [ ] ", "## Spec files to populate", BootstrapTaskName} {
+		if !strings.Contains(prd, want) {
+			t.Errorf("prd.md 缺少 %q", want)
+		}
+	}
+	// 本工具没有 Python 运行时，PRD 里出现 `*.py` 指令会把 AI 引向不存在的文件。
+	for _, bad := range []string{"task.py", "python3", ".trellis/scripts"} {
+		if strings.Contains(prd, bad) {
+			t.Errorf("prd.md 含 Python 运行时引用 %q", bad)
+		}
+	}
+}
+
+// TestInitTaskCreationIsIdempotent 锁定「重复 init 不再造任务」。
+func TestInitTaskCreationIsIdempotent(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	taskDir := filepath.Join(root, DirWorkflow, DirTasks, BootstrapTaskName)
+
+	// 用户在任务里写了东西，第二次 init 不能把它盖掉。
+	prdPath := filepath.Join(taskDir, FilePRD)
+	if err := os.WriteFile(prdPath, []byte("user edited\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.InitTask != "" {
+		t.Errorf("重复 init 不应创建任务，却报了 %q", res.InitTask)
+	}
+	got, err := os.ReadFile(prdPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "user edited\n" {
+		t.Errorf("重复 init 改写了任务内容: %q", got)
+	}
+	// 同一开发者重复 init 不该冒出一个 onboarding 任务。
+	entries, err := os.ReadDir(filepath.Join(root, DirWorkflow, DirTasks))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), JoinerTaskPrefix) {
+			t.Errorf("同一开发者重复 init 创建了 onboarding 任务 %q", e.Name())
+		}
+	}
+}
+
+// TestInitCreatesJoinerTaskWhenDeveloperFileMissing 锁定「新同事 clone 后 init」。
+func TestInitCreatesJoinerTaskWhenDeveloperFileMissing(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟另一个人 clone：`.trellis/` 在，本机身份文件不在。
+	if err := os.Remove(filepath.Join(root, DirWorkflow, FileDeveloper)); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := InitProject(root, InitParams{Developer: "Bob Lee", Platform: "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := JoinerTaskPrefix + "bob-lee"
+	if res.InitTask != want {
+		t.Fatalf("InitTask = %q, 期望 %q", res.InitTask, want)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, DirWorkflow, DirTasks, want, FileTaskJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var task map[string]any
+	if err := json.Unmarshal(raw, &task); err != nil {
+		t.Fatal(err)
+	}
+	if task["assignee"] != "Bob Lee" {
+		t.Errorf("assignee = %v, 期望原始拼写 Bob Lee", task["assignee"])
+	}
+	if !strings.Contains(task["title"].(string), "Bob Lee") {
+		t.Errorf("title 应保留原始拼写: %v", task["title"])
+	}
+}
+
+// TestInitTaskFallbackWhenTasksEmpty 锁定 issue #204 的兜底。
+//
+// 场景：`.trellis/` 存在、`.developer` 存在，但上次 init 在创建引导任务之前
+// 就中断了，于是规范目录是空的而没有任何任务提示去填。此时补一个引导任务。
+func TestInitTaskFallbackWhenTasksEmpty(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	// 删掉引导任务，模拟中断；只留 archive/ 与 .gitkeep，它们不算任务。
+	taskDir := filepath.Join(root, DirWorkflow, DirTasks, BootstrapTaskName)
+	if err := os.RemoveAll(taskDir); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.InitTask != BootstrapTaskName {
+		t.Fatalf("tasks 为空时应补建引导任务，InitTask = %q", res.InitTask)
+	}
+}
+
+// TestBootstrapTaskScopesToProjectType 锁定清单项与 relatedFiles 的类型分派。
+func TestBootstrapTaskScopesToProjectType(t *testing.T) {
+	cases := []struct {
+		name        string
+		projectType SpecProjectType
+		packages    []InitPackage
+		wantItems   []string
+		wantFiles   []string
+	}{
+		{
+			name:        "backend",
+			projectType: SpecTypeBackend,
+			wantItems:   []string{"Fill backend guidelines", "Add code examples"},
+			wantFiles:   []string{".trellis/spec/backend/"},
+		},
+		{
+			name:        "frontend",
+			projectType: SpecTypeFrontend,
+			wantItems:   []string{"Fill frontend guidelines", "Add code examples"},
+			wantFiles:   []string{".trellis/spec/frontend/"},
+		},
+		{
+			name:        "fullstack",
+			projectType: SpecTypeFullstack,
+			wantItems:   []string{"Fill backend guidelines", "Fill frontend guidelines", "Add code examples"},
+			wantFiles:   []string{".trellis/spec/backend/", ".trellis/spec/frontend/"},
+		},
+		{
+			name:        "unknown 归一为 fullstack",
+			projectType: SpecTypeUnknown,
+			wantItems:   []string{"Fill backend guidelines", "Fill frontend guidelines", "Add code examples"},
+			wantFiles:   []string{".trellis/spec/backend/", ".trellis/spec/frontend/"},
+		},
+		{
+			name:        "monorepo 逐包一条",
+			projectType: SpecTypeFullstack,
+			packages: []InitPackage{
+				{Name: "@acme/api", Path: "packages/api", Type: SpecTypeBackend},
+				{Name: "web", Path: "packages/web", Type: SpecTypeFrontend},
+			},
+			wantItems: []string{"Fill guidelines for @acme/api", "Fill guidelines for web", "Add code examples"},
+			// scope 被剥掉：`@acme/api` 里的斜杠会凭空多出一层目录。
+			wantFiles: []string{".trellis/spec/api/", ".trellis/spec/web/"},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			items := bootstrapChecklistItems(c.projectType, c.packages)
+			if strings.Join(items, "|") != strings.Join(c.wantItems, "|") {
+				t.Errorf("清单项 = %v, 期望 %v", items, c.wantItems)
+			}
+			files := bootstrapRelatedFiles(c.projectType, c.packages)
+			if strings.Join(files, "|") != strings.Join(c.wantFiles, "|") {
+				t.Errorf("relatedFiles = %v, 期望 %v", files, c.wantFiles)
+			}
+
+			// PRD 的清单区块必须与上面的项一一对应——两处不一致时，
+			// 使用者会在复选框里看到一条、在任务描述里看到另一条。
+			prd := bootstrapPRDContent(c.projectType, c.packages)
+			for _, item := range c.wantItems {
+				if !strings.Contains(prd, "- [ ] "+item) {
+					t.Errorf("prd.md 缺少清单项 %q", item)
+				}
+			}
+			// monorepo 的 PRD 应逐包列出规范目录。
+			for _, pkg := range c.packages {
+				if !strings.Contains(prd, pkg.Name) {
+					t.Errorf("prd.md 未提及包 %q", pkg.Name)
+				}
+			}
+		})
+	}
+}
+
+// TestBootstrapPRDMatchesScaffoldedSpecFiles 锁定 PRD 指向的规范文件真实存在。
+//
+// 一张指向不存在文件的表格比没有表格更糟：照着做的 AI 会以为规范已经铺好了。
+func TestBootstrapPRDMatchesScaffoldedSpecFiles(t *testing.T) {
+	for _, tc := range []struct {
+		projectType SpecProjectType
+		wantDirs    []string
+	}{
+		{SpecTypeBackend, []string{"backend"}},
+		{SpecTypeFrontend, []string{"frontend"}},
+		{SpecTypeFullstack, []string{"backend", "frontend"}},
+	} {
+		root := t.TempDir()
+		if _, err := InitProject(root, InitParams{
+			Developer:   "alice",
+			Platform:    "none",
+			ProjectType: tc.projectType,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		prd, err := os.ReadFile(filepath.Join(root, DirWorkflow, DirTasks, BootstrapTaskName, FilePRD))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(prd)
+
+		for _, layer := range tc.wantDirs {
+			if !strings.Contains(text, "### "+strings.Title(layer)+" guidelines") {
+				continue
+			}
+			dir := filepath.Join(root, DirWorkflow, DirSpec, layer)
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatalf("PRD 指向的规范目录不存在: %v", err)
+			}
+			// 表格里列出的每个文件都要在磁盘上。
+			for _, e := range entries {
+				if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") || e.Name() == FileRepoIndex {
+					continue
+				}
+				rel := ".trellis/spec/" + layer + "/" + e.Name()
+				if !strings.Contains(text, "`"+rel+"`") {
+					t.Errorf("%s 类型的 PRD 未列出已铺出的规范文件 %q", tc.projectType, rel)
+				}
+			}
+		}
+	}
+}

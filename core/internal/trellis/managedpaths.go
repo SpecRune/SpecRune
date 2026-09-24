@@ -1,0 +1,231 @@
+package trellis
+
+import (
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+
+	"specrune/internal/trellis/piplatform"
+)
+
+// TrellisBlockStart / TrellisBlockEnd 是受管 markdown 块的起止标记。
+//
+// 混合所有权文件（上游是根级 AGENTS.md、Copilot instructions；本项目的对应物
+// 是任何被追加了自有内容的 markdown）靠这两个标记把「本工具负责的段落」与
+// 「用户自己的内容」分开。没有标记就只能整文件覆盖，而那意味着用户写的东西
+// 在下一次 update 里消失。
+const (
+	TrellisBlockStart = "<!-- TRELLIS:START -->"
+	TrellisBlockEnd   = "<!-- TRELLIS:END -->"
+)
+
+// AllManagedDirs 是本工具会往里写文件的顶层目录。
+//
+// 顺序有意义：`.trellis` 在首位，因为 uninstall 的目录清理按这个顺序做，
+// 而 `.trellis` 必须最后整体删除（它是唯一一个「整体删」而不是「清空的
+// 子目录也删」的目录）。
+var AllManagedDirs = []string{DirWorkflow, PiConfigDir}
+
+// PiConfigDir 是 Pi 平台的配置目录。
+const PiConfigDir = ".pi"
+
+// PlatformTemplate 是平台模板注册表里的一条。
+type PlatformTemplate struct {
+	// RelativePath 是仓库内 POSIX 相对路径。
+	RelativePath string
+	// Content 是模板内容。
+	Content string
+}
+
+// PlatformTemplates 返回 Pi 平台的模板集合。
+//
+// 这张表是 `specrune update` 的「应当是什么」与清单里「曾经写过什么」之间的
+// 桥梁，也是 uninstall 判断「这个路径归不归我们」的依据。它必须与
+// InstallPiPlatform 实际写出的文件逐项一致——两边一旦漂移，uninstall 就会
+// 漏删（模板里有、清单里没有）或误删（清单里有、模板里没有且无人认领）。
+func PlatformTemplates() map[string]string {
+	out := map[string]string{}
+	for _, a := range piplatform.Agents() {
+		out[piplatform.AgentDir+"/"+a.Name] = a.Content
+	}
+	for _, s := range piplatform.Skills() {
+		out[piplatform.SkillDir+"/"+s.Name+"/"+s.Rel] = s.Content
+	}
+	out[piplatform.ExtensionPath] = piplatform.ExtensionSource()
+	// settings.json 的模板取默认值，而默认值本身已经带着这条挂载——也就是
+	// 「全新安装后磁盘上的样子」。update 拿它做比对基准，缺了挂载会让每次
+	// update 都把刚装好的文件判成「用户改过」。
+	//
+	// 注意它不是 uninstall 的删除目标：这个文件走的是**擦除**路径
+	// （见 managedremoval.go 的受管结构化文件表），因为用户往往在里面还有
+	// 自己的键。
+	out[piplatform.SettingsPath] = piplatform.SettingsJSON()
+	return out
+}
+
+// ConfiguredPlatforms 探测当前项目已装配的平台。
+//
+// 判据是「清单里有该平台的模板条目」，而不是「该平台的目录存在」。目录可能
+// 早于本工具就存在（用户自己的 Pi 配置），只看目录会把用户配置当成我们装的，
+// 于是 update 往里铺模板、uninstall 把它删掉。
+func ConfiguredPlatforms(cwd string) map[string]bool {
+	out := map[string]bool{}
+	hashes := LoadHashes(cwd)
+	for p := range PlatformTemplates() {
+		if strings.HasPrefix(p, PiConfigDir+"/") && hashes[p] != "" {
+			out["pi"] = true
+			return out
+		}
+	}
+	return out
+}
+
+// PlatformInfo 是 `platforms` 命令展示的一条平台信息。
+type PlatformInfo struct {
+	// ID 是内部平台标识（清单与受管路径里用的那个）。
+	ID string
+	// DisplayName 是给用户看的名字。
+	DisplayName string
+	// ConfigDir 是仓库内的配置目录（POSIX 相对路径，带尾斜杠）。
+	ConfigDir string
+}
+
+// platformDisplay 是各平台 id 对应的展示信息。
+//
+// 目前只有一个平台（pi）。上游是 22 个平台一张大表，我们刻意不照搬：
+// 多平台那套「一份 workflow.md 用 [Platform] 标记块切分」的机制只在
+// 真有多个平台时才有意义，单平台硬塞只会让维护者永远不知道哪块该改。
+var platformDisplay = map[string]PlatformInfo{
+	"pi": {ID: "pi", DisplayName: "Pi Agent", ConfigDir: PiConfigDir + "/"},
+}
+
+// ConfiguredPlatformInfos 返回当前项目已装配平台的展示信息。
+//
+// 与 ConfiguredPlatforms 的区别只在于带上名字和配置目录——`platforms`
+// 命令要给人看，光给内部 id 没用。
+func ConfiguredPlatformInfos(cwd string) []PlatformInfo {
+	configured := ConfiguredPlatforms(cwd)
+	var out []PlatformInfo
+	for id := range configured {
+		if meta, ok := platformDisplay[id]; ok {
+			out = append(out, meta)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// IsManagedPath 判断一个 POSIX 相对路径是否落在受管目录里。
+func IsManagedPath(posixPath string) bool {
+	normalized := toPosixPath(posixPath)
+	for _, dir := range AllManagedDirs {
+		if normalized == dir || strings.HasPrefix(normalized, dir+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// IsManagedRootDir 判断一个目录名是否是受管根目录（不可删除）。
+func IsManagedRootDir(dirName string) bool {
+	normalized := toPosixPath(dirName)
+	for _, dir := range AllManagedDirs {
+		if normalized == dir {
+			return true
+		}
+	}
+	return false
+}
+
+// CleanupEmptyDirs 自下而上删除变空的受管父目录。
+//
+// 三条闸门都不能省：
+//   - 路径里出现 `.` / `..` / 绝对路径 → 直接返回。目录清理在删除流程的最
+//     末端运行，输入来自「刚删掉的文件的父目录」，而那份路径是从清单里读的——
+//     清单是数据，不是可信输入。
+//   - 不在受管目录里 → 返回。删掉用户的空目录虽然不丢数据，但会让用户在
+//     `git status` 里看到无法解释的变更。
+//   - 是受管根目录 → 返回。`.pi/` 空了也不删：删掉它之后 Pi 会认为这个项目
+//     没有配置，而「配置为空」与「没有配置目录」对它来说是两件事。
+func CleanupEmptyDirs(cwd, dirPath string) {
+	dirPosix := toPosixPath(dirPath)
+	segments := strings.Split(dirPosix, "/")
+	for _, seg := range segments {
+		if seg == "" || seg == "." || seg == ".." {
+			return
+		}
+	}
+	if posixIsAbs(dirPosix) || !IsManagedPath(dirPosix) || IsManagedRootDir(dirPosix) {
+		return
+	}
+
+	canonicalCwd, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		canonicalCwd = cwd
+	}
+	fullPath := filepath.Join(append([]string{canonicalCwd}, segments...)...)
+	relative, rerr := filepath.Rel(canonicalCwd, fullPath)
+	if rerr != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
+		return
+	}
+	if _, err := os.Lstat(fullPath); err != nil {
+		return
+	}
+
+	canonicalFull, err := filepath.EvalSymlinks(fullPath)
+	if err != nil {
+		return
+	}
+	canonicalRel, cerr := filepath.Rel(canonicalCwd, canonicalFull)
+	if cerr != nil || canonicalRel == ".." ||
+		strings.HasPrefix(canonicalRel, ".."+string(filepath.Separator)) ||
+		filepath.IsAbs(canonicalRel) {
+		return
+	}
+
+	info, err := os.Lstat(fullPath)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return
+	}
+	entries, err := os.ReadDir(fullPath)
+	if err != nil || len(entries) != 0 {
+		return
+	}
+	// 清理是 best-effort：权限不足或并发竞争时留着目录，比让整条 uninstall
+	// 因为一个空目录失败要好。
+	if err := os.Remove(fullPath); err != nil {
+		return
+	}
+	parent := path.Dir(dirPosix)
+	if parent != "." && parent != dirPosix && !IsManagedRootDir(parent) {
+		CleanupEmptyDirs(cwd, parent)
+	}
+}
+
+// SortManagedDirsByDepth 按路径深度倒序排受管目录。
+//
+// 目录删除必须从深到浅：先删 `.pi/skills/x/`，`.pi/skills/` 才可能变空、才
+// 能被删掉。正序排会留下一条由空目录组成的尾巴。
+func SortManagedDirsByDepth(dirs []string) []string {
+	out := append([]string(nil), dirs...)
+	sort.SliceStable(out, func(i, j int) bool {
+		return strings.Count(out[i], "/") > strings.Count(out[j], "/")
+	})
+	return out
+}
+
+// posixIsAbs 判断一个 POSIX 风格路径是否绝对。
+//
+// 用 `path` 包会踩坑：它按宿主机规则判定，Windows 上 `C:\x` 也算绝对，而清单
+// 键是 POSIX 契约，那里 `\` 根本不该出现。
+func posixIsAbs(p string) bool { return strings.HasPrefix(p, "/") }
+
+// IsWindows 报告当前是否是 Windows。
+//
+// 权限位在 Windows 上没有 POSIX 语义，ablation 的 mode 记录与恢复必须跳过它
+// ——照抄 Unix 的 mode 会写出一个在非 Windows 上权限错乱、在 Windows 上被忽略
+// 的值，两边都不对。
+func IsWindows() bool { return runtime.GOOS == "windows" }
