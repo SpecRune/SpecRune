@@ -6,11 +6,14 @@ package ipc
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"sync"
+	"time"
 )
 
 // ProtocolVersion 由客户端与守护进程双向校验。
@@ -125,6 +128,65 @@ func (c *Conn) ReadRequest() (*Request, error) {
 		return nil, &Error{Code: CodeInvalidRequest, Message: "缺少 method 字段"}
 	}
 	return &req, nil
+}
+
+// Notification 是服务端主动推送的通知（无 ID）。
+type Notification struct {
+	JSONRPC string          `json:"jsonrpc"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+// ReadNotification 读取一条服务端推送的通知。
+//
+// 为什么必须有一条「只收通知」的专用连接：Call 在等待自己的响应时会跳过
+// 所有无 ID 的消息（见 Call 里 len(resp.ID) == 0 那个 continue），所以在
+// 一条并发发起 Call 的连接上收通知必然丢事件——而守护进程恰恰只在状态
+// 变化的那一刻推一次，丢掉就再也不会重来。
+func (c *Conn) ReadNotification() (*Notification, error) {
+	payload, err := ReadMessage(c.reader)
+	if err != nil {
+		return nil, err
+	}
+	var n Notification
+	if err := json.Unmarshal(payload, &n); err != nil {
+		return nil, &Error{Code: CodeParseError, Message: "通知不是合法 JSON: " + err.Error()}
+	}
+	if n.Method == "" {
+		return nil, &Error{Code: CodeInvalidRequest, Message: "通知缺少 method 字段"}
+	}
+	return &n, nil
+}
+
+// ReadNotifications 持续读取通知直到 ctx 取消或连接断开，逐条交给 fn。
+//
+// 为什么要轮流设读超时而不是裸读：ReadMessage 会一直阻塞到有数据为止，
+// 而 ctx 的取消只发生在调用方的 goroutine 里。不设超时的话，一条已经
+// 没人要的连接会永远卡在读上——Shutdown 看起来成功了，goroutine 却泄漏了。
+// 超时因此可以算是「定期醒来问一次还要不要我」的机制，而不是超时本身。
+func (c *Conn) ReadNotifications(ctx context.Context, fn func(*Notification)) error {
+	const readDeadline = 500 * time.Millisecond
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if d, ok := c.raw.(interface{ SetReadDeadline(time.Time) error }); ok {
+			_ = d.SetReadDeadline(time.Now().Add(readDeadline))
+		}
+		n, err := c.ReadNotification()
+		if err != nil {
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				continue
+			}
+			// ctx 取消时连接通常也被关掉，此时真正的退出原因是取消，
+			// 而不是那个 i/o 错误——别把「正常退出」报成故障。
+			if cerr := ctx.Err(); cerr != nil {
+				return cerr
+			}
+			return err
+		}
+		fn(n)
+	}
 }
 
 // Close 关闭底层连接，可重复调用。

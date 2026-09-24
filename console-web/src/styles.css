@@ -165,3 +165,25 @@ button.on { border-color: var(--accent); color: var(--accent); background: var(-
 .diff .ctx { color: var(--fg-soft); }
 .diff .unchanged-banner { color: var(--fg-faint); padding: 8px 14px; }
 .snap-actions { padding: 0 14px 10px; }
+
+/* 子代理实时活动条：内容只由 SSE 推送填充 */
+.sublive { padding: 12px 14px; }
+.sublive .sl-head {
+  font-size: 12px; text-transform: uppercase; letter-spacing: .6px;
+  color: var(--fg-soft); margin-bottom: 8px;
+}
+.sublive .sl-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 5px 0; border-top: 1px solid var(--border);
+}
+.sublive .sl-row:first-of-type { border-top: none; }
+.sublive .role { min-width: 130px; color: var(--fg); font-size: 12.5px; }
+.sublive .bar {
+  flex: 1; min-width: 60px; max-width: 220px; height: 5px;
+  background: var(--bg-sunken); border-radius: 3px; overflow: hidden;
+}
+.sublive .bar i { display: block; height: 100%; background: var(--accent); }
+.sublive .pct { min-width: 38px; text-align: right; color: var(--fg-soft); }
+.sublive .note {
+  flex: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}

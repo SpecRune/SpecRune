@@ -7,8 +7,10 @@
 package console
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -54,14 +56,25 @@ type Options struct {
 	NoDaemon bool
 }
 
+// sseEvent 是一条待推送给浏览器的 SSE 消息。
+type sseEvent struct {
+	event string
+	data  string
+}
+
 // Server 是控制台 HTTP 服务。
 type Server struct {
 	opts Options
 	http *http.Server
 	ln   net.Listener
 
+	// stopNotify 停止订阅守护进程通知的那个 goroutine。
+	// 与 http.Server 分开管：它们是一条生命周期里的两件东西，少了这个
+	// cancel，关掉控制台会留下一条永远退不出去的订阅 goroutine。
+	stopNotify context.CancelFunc
+
 	mu       sync.Mutex
-	clients  map[chan struct{}]struct{}
+	clients  map[chan sseEvent]struct{}
 	lastSeen map[string]time.Time
 }
 
@@ -75,7 +88,7 @@ func New(opts Options) (*Server, error) {
 	}
 	s := &Server{
 		opts:     opts,
-		clients:  map[chan struct{}]struct{}{},
+		clients:  map[chan sseEvent]struct{}{},
 		lastSeen: map[string]time.Time{},
 	}
 	mux := http.NewServeMux()
@@ -114,8 +127,9 @@ func (s *Server) Serve() error {
 		return fmt.Errorf("监听 %s 失败: %w\n  用 --addr 指定其他地址。", s.opts.Addr, err)
 	}
 	s.ln = ln
-	// 通知守护进程控制台地址，让 daemon.status 能带上它
-	s.broadcast()
+	s.startNotifyWatch()
+	defer s.stopNotifyWatch()
+
 	err = s.http.Serve(ln)
 	if err == http.ErrServerClosed {
 		return nil
@@ -125,19 +139,83 @@ func (s *Server) Serve() error {
 
 // Shutdown 停止服务。
 func (s *Server) Shutdown() {
-	ctx := s.http
-	if ctx != nil {
-		_ = ctx.Close()
+	s.stopNotifyWatch()
+	if s.http != nil {
+		_ = s.http.Close()
 	}
 }
 
-// broadcast 唤醒所有 SSE 客户端重新拉取数据。
-func (s *Server) broadcast() {
+// logf 写控制台日志。Logger 缺省为 io.Discard，因此这里不必判空。
+func (s *Server) logf(format string, args ...any) {
+	fmt.Fprintf(s.opts.Logger, "控制台: "+format+"\n", args...)
+}
+
+// startNotifyWatch 起一条到守护进程的常驻订阅连接。
+//
+// 这条线是看板实时性的真正来源：守护进程在任务/会话/快照被改写时广播
+// state.changed，这里收到后转成一次 SSE 推送。它断了也不致命——
+// handleEvents 里留了 5s 兜底 tick，看板退化成轮询而不是停住。
+//
+// NoDaemon 模式不自连：那种模式的语义就是「直接读盘看一眼」，拉一条
+// 守护进程连接等于把它悄悄改成了「需要守护进程」。
+func (s *Server) startNotifyWatch() {
+	if s.opts.NoDaemon {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.mu.Lock()
+	s.stopNotify = cancel
+	s.mu.Unlock()
+
+	go func() {
+		// 先等守护进程就绪再看订阅结果：内嵌看板的场景下套接字比控制台
+		// 端口晚一点点才绑上，那不是故障。
+		_ = daemon.WaitForDaemon(daemon.DefaultSocketWait)
+		err := daemon.WatchNotifications(ctx, s.logf, s.onDaemonEvent)
+		// ctx 取消是 Shutdown 的正常退出路径，不是故障。
+		if err != nil && !errors.Is(err, context.Canceled) {
+			s.logf("守护进程通知订阅结束: %v", err)
+		}
+	}()
+}
+
+func (s *Server) stopNotifyWatch() {
+	s.mu.Lock()
+	cancel := s.stopNotify
+	s.stopNotify = nil
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// onDaemonEvent 把守护进程的通知翻译成 SSE 事件。
+func (s *Server) onDaemonEvent(ev daemon.NotifyEvent) {
+	switch ev.Method {
+	case ipc.NotifySubagentEvent:
+		// 子代理事件原样转发：它是流式进度，让前端自己决定怎么画，
+		// 比在后端把它压平成一句「变了」信息量大得多。
+		s.publish(sseEvent{event: "subagent", data: string(ev.Params)})
+	default:
+		// state.changed 以及将来新增的通知一律走 changed。
+		// 宁可多刷一次，也不要因为不认识新方法就停在旧画面上。
+		s.publish(sseEvent{event: "changed", data: string(ev.Params)})
+	}
+}
+
+// publish 把一条事件推给所有 SSE 客户端。
+//
+// 队列满时丢弃而不是阻塞：一个卡住的浏览器标签页不该反过来拖住广播者，
+// 漏掉的那次下一次兜底 tick 会自己补上。
+func (s *Server) publish(ev sseEvent) {
+	if ev.data == "" {
+		ev.data = "{}"
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for ch := range s.clients {
 		select {
-		case ch <- struct{}{}:
+		case ch <- ev:
 		default:
 		}
 	}
@@ -428,7 +506,10 @@ func (s *Server) handleSubagents(w http.ResponseWriter, r *http.Request) {
 //
 // 为什么不轮询：看板的价值在于「变化立刻可见」。轮询要么慢（用户觉得
 // 卡）要么频繁（每个打开的标签页都在打磁盘）。SSE 让服务端决定何时推送，
-// 而推送的触发源是守护进程的文件监听——同一个真相来源。
+// 而推送的触发源现在是守护进程的通知广播——同一个真相来源。
+//
+// changed 有两个来源：守护进程通知（秒以下的延迟），以及下面那个 5s
+// 兜底 tick（通知连接不可用时的保底）。前端对两者一视同仁。
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -441,7 +522,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	ch := make(chan struct{}, 8)
+	ch := make(chan sseEvent, 8)
 	s.mu.Lock()
 	s.clients[ch] = struct{}{}
 	s.mu.Unlock()
@@ -458,8 +539,8 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// 但收不到更新」的看板比明确断开更难排查。
 	heartbeat := time.NewTicker(25 * time.Second)
 	defer heartbeat.Stop()
-	// 兜底轮询：文件监听可能不可用（fsnotify 初始化失败、网络盘），
-	// 此时定期唤醒仍能让看板自己刷新。
+	// 兜底 tick：通知连接可能不可用（守护进程没跑、AF_UNIX 被禁、
+	// 或 NoDaemon 模式），此时定期推送仍能让看板自己刷新。
 	fallback := time.NewTicker(5 * time.Second)
 	defer fallback.Stop()
 
@@ -467,7 +548,10 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-ch:
+		case ev := <-ch:
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.event, ev.data)
+			flusher.Flush()
+		case <-fallback.C:
 			fmt.Fprintf(w, "event: changed\ndata: %s\n\n", time.Now().Format(time.RFC3339))
 			flusher.Flush()
 		case <-fallback.C:

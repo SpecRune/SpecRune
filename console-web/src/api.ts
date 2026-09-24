@@ -6,6 +6,7 @@ import type {
   SpecsResponse,
   SessionsResponse,
   SubagentsResponse,
+  SubagentEvent,
 } from "./types";
 
 // 控制台后端（守护进程内嵌的只读 HTTP 服务）的所有端点封装。
@@ -61,27 +62,53 @@ export function fetchSubagents(): Promise<SubagentsResponse> {
   }));
 }
 
-// 订阅 SSE 推送。后端在状态变化时推 `changed`，并有 5s 兜底 `tick`；
-// 任意一个都触发一次刷新。返回取消函数。
-export function subscribeEvents(onChange: () => void): () => void {
+// EventHandlers 是 SSE 的三类事件的去向。
+export interface EventHandlers {
+  // onChange 在任何「可能变了」的信号到达时被调用（含 5s 兜底 tick）。
+  onChange: () => void;
+  // onSubagent 收到子代理的流式进度事件。
+  onSubagent?: (ev: SubagentEvent) => void;
+}
+
+// 订阅 SSE 推送。
+//
+// 三类事件：
+//   changed   守护进程广播「状态变了」（任务/会话/快照被改写），或 5s 兜底 tick
+//   subagent  子代理的流式进度，带 role / event / percent
+//   tick      保留兼容：后端早期版本推的是 tick
+//
+// 返回取消函数。
+export function subscribeEvents(h: EventHandlers): () => void {
   let es: EventSource | null = null;
   try {
     es = new EventSource("/api/events");
     let pending: number | null = null;
     const fire = () => {
+      // 去抖：一次批量写操作会打出一串通知，逐个刷等于替用户做了一轮
+      // 分布式压力测试，而画面到最后都是一样的。
       if (pending !== null) return;
       pending = window.setTimeout(() => {
         pending = null;
-        onChange();
+        h.onChange();
       }, 150);
     };
     es.addEventListener("changed", fire);
     es.addEventListener("tick", fire);
+    es.addEventListener("subagent", (e) => {
+      if (!h.onSubagent) return;
+      try {
+        h.onSubagent(JSON.parse((e as MessageEvent).data) as SubagentEvent);
+      } catch {
+        // 数据不是合法 JSON：丢掉这一条即可，下一次刷新会把画面纠正回来。
+        // 这里不重试也不报错——一条进度事件没有那么重要。
+      }
+      fire();
+    });
     es.addEventListener("error", () => {
       /* EventSource 自行重连 */
     });
   } catch {
-    const id = window.setInterval(onChange, 5000);
+    const id = window.setInterval(h.onChange, 5000);
     return () => window.clearInterval(id);
   }
   return () => {
