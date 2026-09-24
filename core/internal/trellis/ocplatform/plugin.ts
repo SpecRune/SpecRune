@@ -29,7 +29,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 
 // =============================================================================
-// 守护进程定位（与 Go 侧 platform.RuntimeDir 及 pi-extension/daemon.ts 一致）
+// 守护进程定位（与 Go 侧 platform.RuntimeDir 一致）
 // =============================================================================
 
 // specRuneDir 是用户级运行时目录：套接字、pid、令牌、日志都在这里。
