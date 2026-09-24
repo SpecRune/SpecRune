@@ -38,11 +38,26 @@ func (a *App) cmdDaemon(args []string) error {
 }
 
 // daemonRun 在前台运行守护进程（被惰性启动时就是这条命令）。
+//
+// 这也是唯一的守护进程入口。曾经有一个独立的 `specrune-daemon` 二进制，
+// 现在合并掉了。理由写在 cmd/specrune/main.go 里，核心是一条：惰性启动
+// 要用 `os.Executable()` 重新拉起自己，两个二进制意味着用户可以升级了
+// 其中一个而没升级另一个，症状是随机的协议解析失败——一个很难归因的
+// 故障类别，而去消除它只需要少发布一个文件。
 func (a *App) daemonRun(args []string) error {
 	flags := parseArgs(args, "json", "no-console")
 	server, err := daemon.New(a.Version)
 	if err != nil {
 		return err
+	}
+
+	// 单例判断要放在起控制台之前：控制台的端口正被那个实例占着，晚一步
+	// 再判断就会先打一条 bind: address already in use，把真正的原因
+	// （守护进程一次只许有一个）藏在这条更难读的消息后面。
+	if c, cerr := daemon.Connect(); cerr == nil {
+		_ = c.Close()
+		fmt.Fprintln(a.Stderr, "已有一个 SpecRune 守护进程在运行；本次启动退出。")
+		return nil
 	}
 
 	// 控制台内嵌在守护进程里，而不是要求用户另开一个终端跑
@@ -51,7 +66,13 @@ func (a *App) daemonRun(args []string) error {
 	// 单独的 `specrune console` 仍然保留，用于守护进程没起来时直接读盘。
 	var cs *console.Server
 	if !flags.boolFlag("no-console") {
+		// 环境变量兜底是从被合并掉的 specrune-daemon 带过来的：systemd /
+		// launchd 这类托管配置写在 unit 文件里，改命令行参数要改 unit，
+		// 而环境变量可以写在 unit 的 Environment= 里原地覆盖。
 		addr := flags.flag("console-addr")
+		if addr == "" {
+			addr = os.Getenv("SPECRUNE_CONSOLE_ADDR")
+		}
 		if addr == "" {
 			addr = console.DefaultAddr
 		}
@@ -91,13 +112,17 @@ func (a *App) daemonRun(args []string) error {
 	if err := server.Serve(); err != nil {
 		if err == daemon.ErrAlreadyRunning {
 			// 已有实例在跑不是错误——这正是单例语义想要的结果。
-			// 客户端调用路径上根本不会看到这条消息，只有手动 `daemon run`
-			// 重复执行时才会。
+			// 托管场景（systemd 重启策略、被某个客户端 retry）下这条路径
+			// 走得很频繁，退出码必须是 0，否则会被当成崩溃反复拉起。
 			fmt.Fprintln(a.Stderr, "已有一个 SpecRune 守护进程在运行；本次启动退出。")
 			return nil
 		}
 		return err
 	}
+	// Serve 返回说明已经在收尾了，但后台 goroutine（连接收尾、监听拆除）
+	// 未必都跑完。等到它们真正结束再让进程退出，日志与套接字清理才不会
+	// 被 exit 拦腰截断。
+	server.Wait()
 	return nil
 }
 
