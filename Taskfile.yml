@@ -14,7 +14,7 @@ vars:
   MAIN: ./cmd/specrune
   # 相对 core/（Go 任务 dir: core），即仓库的 core/bin/。
   OUT: bin
-  LDFLAGS: '-X main.version={{.VERSION}}'
+  LDFLAGS: '-w -s -X main.version={{.VERSION}}'
 
 tasks:
   default:
