@@ -128,3 +128,34 @@ func TestListenRejectsOversizedPath(t *testing.T) {
 		t.Fatalf("错误信息应当说明路径超限: %v", err)
 	}
 }
+
+// TestSweepStaleProbesRemovesOnlyOldProbes 保证回收既不漏也不越界：
+// - 过期的探针要走；
+// - 当天创建的要留着（它可能是另一个进程正在用的）；
+// - 名字不像探针的文件绝不能碰。
+func TestSweepStaleProbesRemovesOnlyOldProbes(t *testing.T) {
+	dir := t.TempDir()
+	old := filepath.Join(dir, "specrune-probe-111.sock")
+	fresh := filepath.Join(dir, "specrune-probe-999.sock")
+	unrelated := filepath.Join(dir, "daemon.sock")
+	for _, p := range []string{old, fresh, unrelated} {
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatalf("准备测试文件失败: %v", err)
+		}
+	}
+	stale := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(old, stale, stale); err != nil {
+		t.Fatalf("修改文件时间失败: %v", err)
+	}
+
+	sweepStaleProbes(dir)
+
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("过期探针应被回收，实际仍在: %v", err)
+	}
+	for _, keep := range []string{fresh, unrelated} {
+		if _, err := os.Stat(keep); err != nil {
+			t.Fatalf("%s 不应被删除: %v", keep, err)
+		}
+	}
+}

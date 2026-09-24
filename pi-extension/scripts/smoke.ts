@@ -10,9 +10,17 @@
 // 覆盖分帧、超时降级、错误传播、服务端通知、微缓存这几个真正容易错的点。
 
 import net from "node:net";
+import os from "node:os";
+import path from "node:path";
 import { encodeFrame, FrameReader } from "../src/framing.ts";
 import { DaemonClient, RpcError, TimeoutError } from "../src/client.ts";
-import { socketReachable, resolveSocketPath } from "../src/daemon.ts";
+import {
+  socketReachable,
+  resolveSocketPath,
+  ensureDaemon,
+  resetDaemonFailures,
+  daemonFailureState,
+} from "../src/daemon.ts";
 
 let failures = 0;
 
@@ -29,7 +37,9 @@ function check(name: string, ok: boolean, detail = ""): void {
 // 之所以用 TCP 而不是 AF_UNIX：这才是本脚本要绕开的那个不可用的传输。
 interface MockDaemon {
   port: number;
-  requests: Array<{ method: string; params: unknown }>;
+  // token 一并记录：令牌是「每条请求都带」的东西，漏掉一条就等于那条请求
+  // 没有资格——而守护进程侧的拒绝是静默的（连接被关），不查这里看不出来。
+  requests: Array<{ method: string; params: unknown; token?: unknown }>;
   // 让下一个 context.compile 请求故意挂住（用于验证 200ms 注入预算）。
   stallNextCompile: boolean;
   close: () => Promise<void>;
@@ -37,7 +47,7 @@ interface MockDaemon {
 }
 
 async function startMockDaemon(): Promise<MockDaemon> {
-  const requests: Array<{ method: string; params: unknown }> = [];
+  const requests: Array<{ method: string; params: unknown; token?: unknown }> = [];
   const sockets: net.Socket[] = [];
   const server = net.createServer((sock) => {
     sockets.push(sock);
@@ -45,7 +55,7 @@ async function startMockDaemon(): Promise<MockDaemon> {
       const method = msg["method"] as string;
       const id = msg["id"] as number | undefined;
       if (id === undefined) return; // 客户端通知，忽略
-      requests.push({ method, params: msg["params"] });
+      requests.push({ method, params: msg["params"], token: msg["token"] });
       const reply = (result: unknown) => sock.write(encodeFrame({ jsonrpc: "2.0", id, result }));
       const fail = (code: number, message: string) =>
         sock.write(encodeFrame({ jsonrpc: "2.0", id, error: { code, message } }));
@@ -204,6 +214,22 @@ async function testProtocol(): Promise<void> {
     const cached = client.cacheGet(client.cacheKey("C:\\repo", undefined, undefined));
     check("成功注入写入微缓存", cached !== undefined && cached.snapshotId === "mock-snap-1");
 
+    // 令牌：每条请求都得带上它。守护进程能读写任意已注册仓库，调用资格
+    // 不能只在「握手那一次」证明过就算数。
+    const withToken = new DaemonClient(`mock://token`, {
+      dial,
+      callTimeoutMs: 300,
+      connectTimeoutMs: 1000,
+      token: "smoke-token",
+    });
+    try {
+      await withToken.ping();
+      const seen = daemon.requests.at(-1);
+      check("请求携带访问令牌", seen?.token === "smoke-token", String(seen?.token));
+    } finally {
+      withToken.close();
+    }
+
     // 超时降级：守护进程挂住 → 必须走 fallback 而不是把 Agent 卡死。
     daemon.stallNextCompile = true;
     const degraded = await client.compileOrFallback({ repoRoot: "C:\\repo" });
@@ -321,7 +347,35 @@ async function testHooks(): Promise<void> {
   }
 }
 
-// ---- 4) 真实守护进程（如果本机可达） ----
+// ---- 4) 崩溃自愈的边界：连续失败后必须停止重试并告警 ----
+//
+// 「注灵的那个进程起不来」这件事最糟的形态不是失败本身，而是每一轮 Agent
+// 调用都安静地重试一遍、每遍都等满超时——用户只感觉到「变慢了」，却拿不到
+// 任何可以据此行动的信息。规格 §3.4 要的就是把这种行为掐掉。
+async function testCrashRecoveryCircuitBreaker(): Promise<void> {
+  resetDaemonFailures();
+  const deadSocket = path.join(os.tmpdir(), `specrune-nonexistent-${process.pid}.sock`);
+  const opts = { spawnBinary: "specrune-binary-that-does-not-exist", timeoutMs: 200 };
+
+  for (let i = 0; i < 3; i++) {
+    const ok = await ensureDaemon(deadSocket, opts);
+    check(`第 ${i + 1} 次拉起失败并返回 false`, !ok);
+  }
+
+  const st = daemonFailureState();
+  check("连续 3 次失败后进入熔断", st.failures >= 3 && st.coolingDown, `failures=${st.failures}`);
+
+  // 熔断期内的调用必须立刻返回：再去 spawn 一遍只是把同样的失败重演一次，
+  // 而这一轮的成本算在 Agent 的响应延迟里。
+  const started = Date.now();
+  await ensureDaemon(deadSocket, opts);
+  check("熔断期内不再重试（不付出等待代价）", Date.now() - started < 150, `${Date.now() - started}ms`);
+
+  resetDaemonFailures();
+  check("恢复后计数清零", !daemonFailureState().coolingDown && daemonFailureState().failures === 0);
+}
+
+// ---- 5) 真实守护进程（如果本机可达） ----
 async function testLive(): Promise<void> {
   const socketPath = resolveSocketPath();
   if (!(await socketReachable(socketPath, 400))) {
@@ -349,6 +403,7 @@ async function main(): Promise<void> {
   testFraming();
   await testProtocol();
   await testHooks();
+  await testCrashRecoveryCircuitBreaker();
   await testLive();
 
   if (failures > 0) {

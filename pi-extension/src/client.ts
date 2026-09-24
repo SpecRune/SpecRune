@@ -45,6 +45,11 @@ export interface RpcClientOptions {
   callTimeoutMs?: number;
   // 自定义底层传输（测试用）。不传则连 AF_UNIX 域套接字。
   dial?: SocketDialer;
+  // 访问令牌。守护进程对每条请求校验它；为空表示「我没有票」。
+  //
+  // 不做「连接时握手一次」那种优化：令牌的存在意义是让轮换立即失效旧
+  // 客户端，而握手一次就意味着一条长连接终生不校验——轮换形同虚设。
+  token?: string;
 }
 
 interface Pending {
@@ -78,12 +83,14 @@ export class DaemonClient {
   private readonly connectTimeoutMs: number;
   private readonly callTimeoutMs: number;
   private readonly dial: SocketDialer;
+  private readonly token: string;
 
   constructor(socketPath: string, opts: RpcClientOptions = {}) {
     this.socketPath = socketPath;
     this.connectTimeoutMs = opts.connectTimeoutMs ?? 1500;
     this.callTimeoutMs = opts.callTimeoutMs ?? 200;
     this.dial = opts.dial ?? ((target) => net.connect({ path: target }));
+    this.token = opts.token ?? "";
     this.reader = new FrameReader((msg) => this.handleMessage(msg));
   }
 
@@ -161,7 +168,7 @@ export class DaemonClient {
 
     const id = this.nextId++;
     const budget = timeoutMs ?? this.callTimeoutMs;
-    const payload = { jsonrpc: "2.0", id, method, params };
+    const payload = { jsonrpc: "2.0", id, method, params, token: this.token };
     const resp = await new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
@@ -191,7 +198,7 @@ export class DaemonClient {
   notify(method: string, params: unknown): void {
     if (!this.sock || this.sock.destroyed) return;
     try {
-      this.sock.write(encodeFrame({ jsonrpc: "2.0", method, params }));
+      this.sock.write(encodeFrame({ jsonrpc: "2.0", method, params, token: this.token }));
     } catch {
       /* 通知失败静默丢弃：注入降级已经处理，不值得为通知再报错 */
     }
@@ -245,6 +252,16 @@ export class DaemonClient {
 
   async handshake(params: HandshakeParams): Promise<HandshakeResult> {
     return this.call<HandshakeResult>("session.handshake", params);
+  }
+
+  // shutdown 请求守护进程优雅退出。
+  //
+  // 唯一的实际用途是「版本不一致时换一个新实例」：旧守护进程握着旧协议，
+  // 不让它退出就没有新实例的位置（单例锁握在它手里）。这条路径必须存在，
+  // 否则握手返回 needsRestart 就成了只能给人看、没人去执行的空话。
+  async shutdown(): Promise<void> {
+    await this.call("daemon.shutdown", {});
+    this.close();
   }
 
   // compile 注入编译，成功则写入微缓存；调用方负责在超时/失败时回退缓存。

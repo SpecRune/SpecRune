@@ -1,6 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import net from "node:net";
+import { existsSync, readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 
 // normalizeSocketPath 把分隔符统一成当前平台的形式。
@@ -12,12 +13,11 @@ function normalizeSocketPath(p: string): string {
   return process.platform === "win32" ? p.split("/").join("\\") : p;
 }
 
-// 解析守护进程套接字路径。与 Go 侧 core/internal/platform 的运行时目录选择保持一致：
-// 套接字落在用户级缓存目录下的 SpecRune/，因为它跨仓库全局单例且受 108 字节路径上限约束。
-export function resolveSocketPath(): string {
-  const fromEnv = process.env["SPEC_RUNE_SOCKET"];
-  if (fromEnv && fromEnv.length > 0) return normalizeSocketPath(fromEnv);
-
+// specRuneDir 是用户级运行时目录，与 Go 侧 platform.RuntimeDir 保持一致。
+//
+// 套接字、pid、令牌、日志都在这里：它们跨仓库共享（守护进程是全局单例），
+// 且受 Windows 108 字节 AF_UNIX 路径上限约束，必须短。
+function specRuneDir(): string {
   const home = os.homedir();
   let cacheDir: string;
   if (process.platform === "win32") {
@@ -27,9 +27,38 @@ export function resolveSocketPath(): string {
   } else {
     cacheDir = process.env["XDG_CACHE_HOME"] ?? path.join(home, ".cache");
   }
+  return path.join(cacheDir, "SpecRune");
+}
+
+// 解析守护进程套接字路径。与 Go 侧 core/internal/platform 的运行时目录选择保持一致：
+// 套接字落在用户级缓存目录下的 SpecRune/，因为它跨仓库全局单例且受 108 字节路径上限约束。
+export function resolveSocketPath(): string {
+  const fromEnv = process.env["SPEC_RUNE_SOCKET"];
+  if (fromEnv && fromEnv.length > 0) return normalizeSocketPath(fromEnv);
+
   // 注意：规格 §10.4 文本写的是 specrune.sock，但 Go 侧 platform/dirs.go 的
   // SocketFileName 实际是 daemon.sock——以 Go 侧源码为准。
-  return normalizeSocketPath(path.join(cacheDir, "SpecRune", "daemon.sock"));
+  return normalizeSocketPath(path.join(specRuneDir(), "daemon.sock"));
+}
+
+// resolveTokenPath 返回访问令牌文件路径（Go 侧 platform.TokenPath）。
+export function resolveTokenPath(): string {
+  return path.join(specRuneDir(), "daemon.token");
+}
+
+// readDaemonToken 读取守护进程生成的访问令牌。
+//
+// 读不到时返回空串而不是抛错：令牌缺失要由守护进程一侧拒绝时不难校对，
+// 而在这里抛异常会把「没有令牌」变成「宿主会话启动失败」——那是把一个
+// 可降级的问题升级成了不可用的问题。
+export function readDaemonToken(): string {
+  try {
+    const p = resolveTokenPath();
+    if (!existsSync(p)) return "";
+    return readFileSync(p, "utf8").trim();
+  } catch {
+    return "";
+  }
 }
 
 // 定位 specrune 二进制。优先用 SPEC_RUNE_BIN 环境变量（本地开发期指向
@@ -73,11 +102,40 @@ export function socketReachable(socketPath: string, timeoutMs = 400): Promise<bo
 //
 // 这是「惰性单例启动」的客户端侧实现：任何客户端发现守护进程不在都可以拉起它，
 // 因此不需要安装系统服务，控制台 / 注入想要就有。
+// 连续拉起失败的上限与冷却时长（规格 §3.4 健壮性）。
+//
+// 为什么不是「失败了下次再试」那么简单：拉起失败几乎总是环境性的（二进制
+// 不在 PATH、本机禁用 AF_UNIX、运行时目录不可写），重试一万次也不会变好。
+// 而每次重试都要等满超时，这些等待全都发生在 Agent 的关键路径上——
+// 静默重试的代价是用户看到「Agent 变慢了」却不知道为什么。
+const MAX_SPAWN_FAILURES = 3;
+const RETRY_COOLDOWN_MS = 30_000;
+
+let spawnFailures = 0;
+let cooldownUntil = 0;
+
+// resetDaemonFailures 清空失败计数（供测试与「用户手动修好后」使用）。
+export function resetDaemonFailures(): void {
+  spawnFailures = 0;
+  cooldownUntil = 0;
+}
+
+// daemonFailureState 暴露内部计数，便于冒烟测试断言熔断是否真的生效。
+export function daemonFailureState(): { failures: number; coolingDown: boolean } {
+  return { failures: spawnFailures, coolingDown: Date.now() < cooldownUntil };
+}
+
 export async function ensureDaemon(
   socketPath = resolveSocketPath(),
   opts: { timeoutMs?: number; spawnBinary?: string } = {},
 ): Promise<boolean> {
-  if (await socketReachable(socketPath, 400)) return true;
+  if (await socketReachable(socketPath, 400)) {
+    spawnFailures = 0;
+    return true;
+  }
+  // 熔断期内不再拉起。降级路径（微缓存 / 跳过本轮注入）照常工作，
+  // Agent 不会被阻塞——只是这段时间里 nobody 在白等一个起不来的进程。
+  if (Date.now() < cooldownUntil) return false;
 
   const binary = opts.spawnBinary ?? locateSpecruneBinary();
   try {
@@ -101,8 +159,27 @@ export async function ensureDaemon(
 
   const deadline = Date.now() + (opts.timeoutMs ?? 4000);
   while (Date.now() < deadline) {
-    if (await socketReachable(socketPath, 300)) return true;
+    if (await socketReachable(socketPath, 300)) {
+      spawnFailures = 0;
+      return true;
+    }
     await new Promise((r) => setTimeout(r, 200));
+  }
+
+  spawnFailures += 1;
+  if (spawnFailures >= MAX_SPAWN_FAILURES) {
+    cooldownUntil = Date.now() + RETRY_COOLDOWN_MS;
+    // 明确告警，且告警要说清「发生了什么 + 下一步怎么办」。
+    // 「在 TUI 明确告警，不静默失败」是规格的原话：静默的失败会让用户
+    // 在完全不知道 SpecRune 没工作的情况下，继续用没有规范注入的 Agent。
+    process.stderr.write(
+      `[specrune] 警告：已连续 ${spawnFailures} 次无法启动守护进程，接下来 ${Math.round(
+        RETRY_COOLDOWN_MS / 1000,
+      )} 秒内将不再重试，本次会话的规范注入降级为「跳过/微缓存」。\n` +
+        `  排查：① 确认 \`${binary}\` 在 PATH 上（可用 SPEC_RUNE_BIN 指定绝对路径）；\n` +
+        `        ② 手动执行 \`${binary} daemon run\` 看前台报错；\n` +
+        `        ③ 查看 ${resolveSocketPath().replace(/daemon\.sock$/, "daemon.log")}\n`,
+    );
   }
   return false;
 }

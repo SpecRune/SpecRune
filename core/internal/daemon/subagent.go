@@ -44,6 +44,80 @@ type subagentRun struct {
 	// 用一份数据同时满足只会让其中一边失真。
 	output strings.Builder
 	done   chan struct{}
+	// readers 等两个输出消费 goroutine（stdout / stderr）跑完。
+	//
+	// 判定前必须等它们：**进程退出不等于它的输出已经被解析**。最后一行
+	// agent_end 可能还躺在 scanner 的缓冲里，此刻就去判定，一次成功的
+	// 子代理会被判成「退出码 0 但没有 agent_end」——在 Windows 上这不是
+	// 理论风险，而是稳定复现（内核报告进程退出的时机早于管道数据到齐）。
+	readers sync.WaitGroup
+
+	// agentEnded 标记事件流里出现过 agent_end（Pi 侧表现为 result / done /
+	// completed 之一）；sawFailure 标记出现过显式的失败事件。
+	//
+	// 为什么结束判定要靠这两个标记而不是退出码：上游 #625 / #626 的全部
+	// 教训就是「退出码 0 但什么都没干」。子进程可能在拿到任務后立刻优雅
+	// 退出（0），也可能把错误写进事件流再退出 0——两种情况下 exit code
+	// 都说成功，而任务实际上一次工具都没跑完。
+	agentEnded bool
+	sawFailure bool
+}
+
+// mark 记录「我们真的看到了 agent_end」这件事。
+func (r *subagentRun) markEnded() {
+	r.mu.Lock()
+	r.agentEnded = true
+	r.mu.Unlock()
+}
+
+func (r *subagentRun) markFailed() {
+	r.mu.Lock()
+	r.sawFailure = true
+	r.mu.Unlock()
+}
+
+func (r *subagentRun) hasEnded() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.agentEnded
+}
+
+func (r *subagentRun) hasFailureEvent() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sawFailure
+}
+
+// digest 返回最近若干条事件的紧凑摘要，作为失败原因附带的诊断信息。
+//
+// 只给摘要而不是整条事件流：失败信息最终会显示在 TUI 与看板的格子里，
+// 一份几 MB 的原始 JSON 流既看不了，也会把它们撑爆。真要深挖就去翻
+// `subagent.list` 的事件列表。
+func (r *subagentRun) digest() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	const keep = 6
+	evs := r.events
+	if len(evs) > keep {
+		evs = evs[len(evs)-keep:]
+	}
+	parts := make([]string, 0, len(evs))
+	for _, e := range evs {
+		d := strings.TrimSpace(e.Detail)
+		if n := len([]rune(d)); n > 120 {
+			d = string([]rune(d)[:120]) + "…"
+		}
+		if d == "" {
+			parts = append(parts, e.Event)
+		} else {
+			parts = append(parts, e.Event+": "+d)
+		}
+	}
+	if len(parts) == 0 {
+		return "事件流为空"
+	}
+	return strings.Join(parts, " | ")
 }
 
 // appendOutput 累积一段回复文本。
@@ -190,8 +264,15 @@ func (m *SubagentManager) Spawn(ctx context.Context, request ipc.SubagentSpawnPa
 
 	m.emit(ipc.SubagentEvent{ID: id, Role: request.Role, Event: "started", Detail: fmt.Sprintf("pid=%d", cmd.Process.Pid)})
 
-	go m.consume(id, run, stdout, false)
-	go m.consume(id, run, stderr, true)
+	run.readers.Add(2)
+	go func() {
+		defer run.readers.Done()
+		m.consume(id, run, stdout, false)
+	}()
+	go func() {
+		defer run.readers.Done()
+		m.consume(id, run, stderr, true)
+	}()
 	go m.wait(id, run, runCtx)
 
 	return &SpawnResult{ID: id, Role: request.Role, PID: cmd.Process.Pid, State: "running"}, nil
@@ -219,6 +300,14 @@ func (m *SubagentManager) consume(id string, run *subagentRun, r io.Reader, isSt
 		// 派发方拿到的正文要完整。
 		if ev.Event == "message" {
 			run.appendOutput(assistantText(line))
+		}
+		// 结束信号要在事件进入广播之前就落到 run 上：wait() 与这里的
+		// 时序是并行的，晚一步就可能读到「进程已退出、标记还没設」的中间态。
+		switch ev.Event {
+		case "ended":
+			run.markEnded()
+		case "failed":
+			run.markFailed()
 		}
 		m.emit(ev)
 	}
@@ -337,6 +426,14 @@ func firstString(obj map[string]any, keys ...string) string {
 
 func (m *SubagentManager) wait(id string, run *subagentRun, runCtx context.Context) {
 	err := run.cmd.Wait()
+
+	// 先把两份输出读完，再做结束判定。理由见 subagentRun.readers 的注释：
+	// 少了这一步，Windows 上几乎每次都会把「还没看清最后一行」误判成失败。
+	//
+	// 被取消 / 超时时这一步不会挂住：cmd.Wait 返回意味着子进程已死，
+	// 它的管道随即关闭，scanner 会立刻读到 EOF 退出循环。
+	run.readers.Wait()
+
 	exitCode := 0
 	if run.cmd.ProcessState != nil {
 		exitCode = run.cmd.ProcessState.ExitCode()
@@ -351,6 +448,24 @@ func (m *SubagentManager) wait(id string, run *subagentRun, runCtx context.Conte
 		state, message = "cancelled", "已取消"
 	case err != nil:
 		state, message = "failed", err.Error()
+	case run.hasFailureEvent():
+		// 事件流里明确报了失败，而进程恰好以 0 退出。这种「体面地失败」
+		// 是最难发现的一类：日志里看不到崩溃，监控里看不到非零退出码，
+		// 只有派发方知道这一轮什么都没做。
+		state, message = "failed", "事件流中出现失败事件"
+	case !run.hasEnded():
+		// 规格 §4.5：退出码为 0 但未发出 agent_end 时判定为失败。
+		//
+		// 这不是防御性编程——它是这类子代理最常见的真实故障形态：进程
+		// 正常退出，但它在做任何事之前就退出了（比如启动参数被拒、
+		// 等待 stdin 立即 EOF）。把它算成成功，用户看到的是「implement
+		// 子代理跑完了，代码却一行没改」。
+		state = "failed"
+		message = fmt.Sprintf("退出码为 0 但事件流中没有 agent_end，判定为失败（摘要：%s）", run.digest())
+	}
+	if state == "succeeded" && !run.hasEnded() {
+		// 兜底：走到这里说明上面某一支分支判断被改坏了，宁可疑罪从有。
+		state, message = "failed", "内部判定缺失：未能确认 agent_end"
 	}
 
 	// entry 只由 run.mu 保护。早先这里借的是 m.mu，而读取侧（List /
@@ -361,6 +476,7 @@ func (m *SubagentManager) wait(id string, run *subagentRun, runCtx context.Conte
 	run.entry.ExitCode = &exitCode
 	run.entry.EndedAt = time.Now().UTC().Format(time.RFC3339)
 	run.entry.Message = message
+	run.entry.AgentEnded = run.agentEnded
 	run.mu.Unlock()
 
 	ev := ipc.SubagentEvent{ID: id, Role: run.entry.Role, Event: state}

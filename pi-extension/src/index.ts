@@ -11,7 +11,7 @@ import type { RpcClientOptions } from "./client.ts";
 import type { TuiSink } from "./render.ts";
 import { DaemonClient } from "./client.ts";
 import { SubagentTui } from "./render.ts";
-import { resolveSocketPath, ensureDaemon } from "./daemon.ts";
+import { resolveSocketPath, ensureDaemon, readDaemonToken } from "./daemon.ts";
 import { selectAdapter } from "./adapter.ts";
 
 const adapter = selectAdapter();
@@ -41,6 +41,9 @@ function getClient(): DaemonClient {
   if (!client) {
     client = new DaemonClient(clientConfig.target ?? resolveSocketPath(), {
       callTimeoutMs: 200,
+      // 令牌每次请求都捎上（见 client.ts 的注释）：守护进程能读写任意
+      // 已注册仓库，调用资格没有「上次验证过了」这种说法。
+      token: readDaemonToken(),
       ...clientConfig.opts,
     });
   }
@@ -84,19 +87,57 @@ export async function sessionStart(raw: unknown): Promise<void> {
     // 注入了自定义传输（测试）时跳过：那条通道是自己搭的，不该再去探本机守护进程。
     if (!clientConfig.target) await ensureDaemon();
     const c = getClient();
-    const res = await c.handshake({
+    const handshakeParams = {
       repoRoot,
       clientVersion: ctx.clientVersion,
       protocolVersion: 1,
       contextKey: ctx.contextKey,
       platform: ctx.platform,
-    });
+    };
+    const res = await c.handshake(handshakeParams);
     if (res.needsRestart) {
-      process.stderr.write(`[specrune] 守护进程建议重启：${res.restartReason ?? ""}\n`);
+      process.stderr.write(`[specrune] 协议不一致，正在重启守护进程：${res.restartReason ?? ""}\n`);
+      await restartDaemon(handshakeParams);
     }
   } catch (e) {
     // 握手失败绝不阻断会话启动：注入降级会兜底。
     process.stderr.write(`[specrune] 握手失败（已降级）：${(e as Error).message}\n`);
+  }
+}
+
+// restartDaemon 让旧守护进程退出并拉起一个新的，然后用新连接重握手一次。
+//
+// 为什么必须由客户端来做：单例锁握在旧实例手里，不让它退出就没有新实例的
+// 位置。而 handshake 只能返回一个「该重启了」的布尔值——它自己退出了就没人
+// 把它拉起来，会话会掉进「守护进程不在」的降级里，直到用户手动干预。
+async function restartDaemon(handshakeParams: {
+  repoRoot: string;
+  clientVersion?: string;
+  protocolVersion?: number;
+  contextKey?: string;
+  platform?: string;
+}): Promise<void> {
+  const old = client;
+  try {
+    await old?.shutdown();
+  } catch {
+    // shutdown 最常见的失败是「守护进程在回包之前就退出了」——而这恰好
+    // 就是我们要的结果，不值得为此报错。
+  }
+  client = null;
+  old?.close();
+
+  const ready = await ensureDaemon();
+  if (!ready) {
+    process.stderr.write(
+      "[specrune] 重启守护进程失败，本次会话继续降级运行（拿不到最新能力，但不影响基本注入）\n",
+    );
+    return;
+  }
+  try {
+    await getClient().handshake(handshakeParams);
+  } catch (e) {
+    process.stderr.write(`[specrune] 重启后重握手失败：${(e as Error).message}\n`);
   }
 }
 
