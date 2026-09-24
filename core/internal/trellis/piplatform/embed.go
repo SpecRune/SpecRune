@@ -16,19 +16,27 @@ package piplatform
 import (
 	"embed"
 	"io/fs"
-	"path/filepath"
 	"sort"
 	"strings"
 )
 
-//go:embed extension.ts settings.json agents/*.md skills/**/SKILL.md skills/**/references/*.md
+//go:embed extension.ts settings.json agents/*.md
 var assets embed.FS
 
 const (
 	// AgentDir 是代理定义的落盘目录（仓库内 POSIX 相对路径）。
 	AgentDir = ".pi/agents"
 	// SkillDir 是技能的落盘目录。
-	SkillDir = ".pi/skills"
+	//
+	// 在 `.agents/` 而非 `.pi/` 下：技能正文是平台无关的操作说明，与 OpenCode
+	// 落 `.opencode/skills/` 共享同一份内容（见 assets 包）。放共享根还能让
+	// 用户在两个平台并存的仓库里只维护一份。
+	SkillDir = ".agents/skills"
+	// CommandDir 是命令模板（Pi prompts）的落盘目录。
+	//
+	// Pi 按 settings.json 的 `prompts` 数组挂载该目录，文件名即命令名
+	// （`/specrune-<name>` 由 `specrune-` 前缀决定）。
+	CommandDir = ".pi/prompts"
 	// ExtensionPath 是扩展的落盘路径。
 	ExtensionPath = ".pi/extensions/specrune/index.ts"
 	// SettingsPath 是 Pi 的配置文件路径。
@@ -85,47 +93,6 @@ func Agents() []AgentFile {
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
-}
-
-// SkillFile 是一个技能内的单个文件，路径相对技能根目录。
-type SkillFile struct {
-	// Name 是技能名（目录名），例如 `specrune-channel`。
-	Name string
-	// Rel 是技能内的相对路径，例如 `SKILL.md` 或 `references/forum.md`。
-	Rel string
-	// Content 是文件正文。
-	Content string
-}
-
-// Skills 返回全部技能文件，按 (技能名, 相对路径) 排序。
-//
-// `**` 在 embed 里匹配任意层目录，所以这里用 fs.WalkDir 而不是 ReadDir 去
-// 拿到嵌套的 references/。缺了递归，技能会落成一个只有 SKILL.md 的空壳，
-// 而索引里指向的 references/*.md 全都 404。
-func Skills() []SkillFile {
-	var out []SkillFile
-	_ = fs.WalkDir(assets, "skills", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil
-		}
-		parts := strings.Split(filepath.ToSlash(p), "/")
-		if len(parts) < 3 {
-			return nil
-		}
-		out = append(out, SkillFile{
-			Name:    parts[1],
-			Rel:     strings.Join(parts[2:], "/"),
-			Content: readAsset(filepath.ToSlash(p)),
-		})
-		return nil
-	})
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Name != out[j].Name {
-			return out[i].Name < out[j].Name
-		}
-		return out[i].Rel < out[j].Rel
-	})
 	return out
 }
 

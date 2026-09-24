@@ -3,6 +3,7 @@ package trellis
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -60,8 +61,26 @@ func TestInitOpencodeIsIdempotent(t *testing.T) {
 	if len(res.Updated) != 0 || len(res.Created) != 0 {
 		t.Fatalf("重复安装应跳过而不是重写，得到 %+v", res)
 	}
-	if len(res.Skipped) != 1 || res.Skipped[0] != ocplatform.PluginRelPath {
-		t.Fatalf("skipped = %v, want [%s]", res.Skipped, ocplatform.PluginRelPath)
+	// 跳过集合必须恰好等于全部安装产物：多一个说明有文件没被首次安装认领，
+	// 少一个说明重复安装在偷偷重写。
+	want := map[string]bool{}
+	for p := range PlatformTemplates() {
+		if PlatformOfTemplate(p) == "opencode" {
+			want[p] = true
+		}
+	}
+	got := map[string]bool{}
+	for _, p := range res.Skipped {
+		got[p] = true
+	}
+	if len(got) != len(want) {
+		t.Fatalf("skipped 数量 = %d, want %d\n多余: %v\n缺失: %v",
+			len(got), len(want), diffKeys(got, want), diffKeys(want, got))
+	}
+	for p := range want {
+		if !got[p] {
+			t.Fatalf("skipped 缺少 %s", p)
+		}
 	}
 
 	// force 才允许覆盖：这是「本工具生成的文件」，与用户文件不同。
@@ -69,9 +88,21 @@ func TestInitOpencodeIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Updated) != 1 {
-		t.Fatalf("force 更新应记 Updated，得到 %+v", res)
+	if len(res.Updated) != len(want) {
+		t.Fatalf("force 更新应记 Updated 全部 %d 项，得到 %d 项", len(want), len(res.Updated))
 	}
+}
+
+// diffKeys 返回在 a 里但不在 b 里的键。
+func diffKeys(a, b map[string]bool) []string {
+	var out []string
+	for k := range a {
+		if !b[k] {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func TestConfiguredPlatformsDetectsOpencode(t *testing.T) {

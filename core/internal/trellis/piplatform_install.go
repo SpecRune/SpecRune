@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"specrune/internal/trellis/assets"
 	"specrune/internal/trellis/piplatform"
 )
 
@@ -21,13 +22,14 @@ type PiInstallResult struct {
 
 // InstallPiPlatform 把 Pi Agent 平台的适配资产落到仓库里。
 //
-// 落三样东西：
+// 落四样东西：
 //   - `.pi/agents/*.md`    子代理定义（implement / check / research）
-//   - `.pi/skills/specrune-channel/**`  channel 协作技能
+//   - `.agents/skills/specrune-*/**`  共享技能（正文在 assets 包）
+//   - `.pi/prompts/specrune-*.md`     命令模板（正文在 assets 包）
 //   - `.pi/extensions/specrune/index.ts`  扩展本体
-//   - `.pi/settings.json`  挂载扩展
+//   - `.pi/settings.json`  挂载扩展与 prompts
 //
-// 前两样是本工具生成的，可以按 force 覆盖；第三样是**用户的文件**，
+// 前几样是本工具生成的，可以按 force 覆盖；settings.json 是**用户的文件**，
 // 只做合并。一个 init 把用户自己写的 extensions 列表冲掉，是那种
 // 「跑完看起来成功了、损失要等两天后才被发现」的破坏。
 func InstallPiPlatform(repoRoot string, force bool, recorder *WriteRecorder) (*PiInstallResult, error) {
@@ -62,9 +64,17 @@ func InstallPiPlatform(repoRoot string, force bool, recorder *WriteRecorder) (*P
 	// 技能是给 Pi 读的操作说明，也是给「下一个接手这个项目的人」的说明。
 	// 少了它，channel 那套命令就只存在于 `specrune channel help` 里——能用，
 	// 但没人知道什么时候该用哪一条。
-	for _, s := range piplatform.Skills() {
+	for _, s := range assets.Skills() {
 		rel := piplatform.SkillDir + "/" + s.Name + "/" + s.Rel
 		if err := writeGenerated(rel, s.Content); err != nil {
+			return nil, err
+		}
+	}
+	// 命令模板落 `.pi/prompts/`，由 settings.json 的 `prompts` 数组挂载。
+	// 文件名加 `specrune-` 前缀，避免与用户自己写的 prompt 撞名。
+	for _, c := range assets.Commands() {
+		rel := piplatform.CommandDir + "/specrune-" + c.Name + ".md"
+		if err := writeGenerated(rel, c.Content); err != nil {
 			return nil, err
 		}
 	}
@@ -135,16 +145,34 @@ func mergePiSettings(repoRoot string) (string, string, string, error) {
 		list = arr
 	}
 
+	extensionPresent := false
+	changed := false
 	for _, item := range list {
 		if s, ok := item.(string); ok && sameExtensionMount(s, piplatform.ExtensionMount) {
-			return rel, "skipped", "", nil
+			extensionPresent = true
+			break
 		}
 	}
+	if !extensionPresent {
+		// 放在数组最前面：Pi 按声明顺序加载扩展，让我们的钩子先注册，
+		// 后面的扩展若也介入 tool_call，改到的才是同一份 input。
+		doc["extensions"] = append([]any{piplatform.ExtensionMount}, list...)
+		changed = true
+	}
 
-	// 放在数组最前面：Pi 按声明顺序加载扩展，让我们的钩子先注册，
-	// 后面的扩展若也介入 tool_call，改到的才是同一份 input。
-	doc["extensions"] = append([]any{piplatform.ExtensionMount}, list...)
+	// prompts 挂载与扩展挂载是不同时期引入的，老项目可能只有前一个：
+	// 两条都要检查，缺哪个补哪个。
+	promptsNote, promptsChanged, promptsOK := ensurePromptsMount(doc)
+	if !promptsOK {
+		return rel, "skipped", promptsNote, nil
+	}
+	if promptsChanged {
+		changed = true
+	}
 
+	if !changed {
+		return rel, "skipped", "", nil
+	}
 	out, merr := json.MarshalIndent(doc, "", "  ")
 	if merr != nil {
 		return rel, "skipped", "", fmt.Errorf("序列化 %s 失败: %w", rel, merr)
@@ -154,6 +182,37 @@ func mergePiSettings(repoRoot string) (string, string, string, error) {
 		return rel, "", "", fmt.Errorf("写入 %s 失败: %w", rel, werr)
 	}
 	return rel, "updated", "", nil
+}
+
+// PromptsMount 是 settings.json 里要挂载的 prompts 目录。
+//
+// Pi 按相对配置文件所在目录解析，与 ExtensionMount 同理。
+const PromptsMount = "./prompts"
+
+// ensurePromptsMount 幂等挂载 `prompts: ["./prompts"]`，只改内存里的 doc。
+//
+// 返回 (备注, 是否改动, 是否可写)。可写为 false 表示 prompts 键存在但不是
+// 数组——那是用户的结构，动它等于丢配置，调用方应跳过整个文件。
+// 「改动」与「备注」分开：补挂成功是改动但无需打扰用户，
+// 用备注非空当改动信号会在静默分支漏写文件。
+func ensurePromptsMount(doc map[string]any) (string, bool, bool) {
+	if arr, ok := doc["prompts"].([]any); ok {
+		for _, item := range arr {
+			if s, isStr := item.(string); isStr && sameExtensionMount(s, PromptsMount) {
+				return "", false, true
+			}
+		}
+		doc["prompts"] = append([]any{PromptsMount}, arr...)
+		return "", true, true
+	}
+	if doc["prompts"] != nil {
+		return fmt.Sprintf(
+			"%s 里的 prompts 不是数组，已保留原文件未改动；请手工加入 %q",
+			piplatform.SettingsPath, PromptsMount,
+		), false, false
+	}
+	doc["prompts"] = []any{PromptsMount}
+	return "", true, true
 }
 
 // sameExtensionMount 判断两个挂载路径是否指向同一个扩展。

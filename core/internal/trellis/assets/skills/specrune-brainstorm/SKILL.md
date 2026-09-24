@@ -1,0 +1,117 @@
+---
+name: specrune-brainstorm
+description: Turn a request into requirements and planning artifacts during Phase 1. Use when a new feature or unclear requirement arrives, when prd.md is missing or stale, before specrune task start, or when the user asks to brainstorm or refine scope.
+---
+
+# specrune-brainstorm
+
+## Planning contract (non-negotiable)
+
+- A request to build, implement, fix, refactor, or "go ahead" is not approval
+  to leave planning. Task-creation consent is not implementation approval
+  either.
+- For every non-trivial task, the user must respond at least once after the
+  initial request before implementation begins. If no clarification is needed,
+  that response must approve the final planning summary below.
+- While any user-owned product, scope, UX, compatibility, risk, or acceptance
+  decision remains unresolved: end the turn with exactly one highest-value
+  question, and do not edit product code or run `specrune task start`.
+
+## Evidence rule (non-negotiable)
+
+If a question can be answered by exploring the repository — code, tests,
+configs, docs, existing specs, task history, past sessions — explore instead
+of asking. Ask only for product intent, preference, scope, risk tolerance, or
+decisions inspection leaves ambiguous. Existing patterns are recommendation
+evidence, not decisions; the user's intended behavior is never answerable
+from repository evidence alone.
+
+## Preconditions
+
+Use this skill after task-creation consent, when the user is ready to enter
+planning. If no task exists yet:
+
+```bash
+specrune task create "<short task title>" --description "<one-line summary>"
+```
+
+Both title and description must be non-empty — `create` rejects blanks and
+`archive` refuses an empty record later. `create` scaffolds `prd.md`; fill in
+your current understanding before asking follow-up questions.
+
+## Planning flow
+
+1. Capture the request and initial known facts in `prd.md`.
+2. Inspect available evidence before asking questions: code, tests, fixtures,
+   configs, docs, existing specs, related tasks and research files, and prior
+   discussion (`specrune mem search "<topic>"`).
+3. Separate what you found into: confirmed facts / product intent still needed
+   / scope or risk decisions still needed / likely out-of-scope items.
+4. If a user-owned decision remains → ask the single highest-value question,
+   with your recommendation and the trade-off, then stop. Do no implementation
+   work in the same turn.
+5. After each answer → update `prd.md`, recompute the decision inventory, and
+   repeat from step 2.
+6. When no user-owned decision remains → create or update `design.md` and
+   `implement.md` for complex tasks.
+7. Run the convergence gates below.
+8. Present the final planning summary and stop. Do not run
+   `specrune task start` or edit product code in the same turn.
+9. Only a subsequent user message that explicitly approves that summary
+   authorizes `specrune task start` and implementation. If the artifacts
+   change materially after approval, repeat the final review.
+
+## Question rules
+
+One question per message. Each question carries: the decision needed, why the
+answer matters, your recommended answer, and the trade-off of choosing
+differently. Do not ask process questions ("should I search?") — do the
+evidence work directly. Recommendations are not default selections: never
+choose a product decision on the user's behalf just because they asked for
+implementation. When evidence plus the request already resolve everything, go
+straight to the final summary — which still requires explicit approval.
+
+## Artifact rules
+
+- `prd.md` — goal and value, confirmed facts, requirements, checkable
+  acceptance criteria, out of scope, blocking open questions.
+- `design.md` (complex tasks) — architecture and boundaries, data flow and
+  contracts, compatibility/migration notes, trade-offs, rollback considerations.
+- `implement.md` (complex tasks) — ordered checklist, validation commands,
+  risky files / rollback points, pre-start checks. It does **not** replace the
+  manifests.
+
+Lightweight tasks may stay PRD-only. Before `specrune task start`, complex
+tasks need all three artifacts, and both manifests need at least one real
+spec/research entry:
+
+```bash
+specrune task add-context <task> implement <spec-or-research-file> "<reason>"
+specrune task add-context <task> check <spec-or-research-file> "<reason>"
+specrune task list-context <task>
+```
+
+An empty manifest means every sub-agent runs with zero spec context;
+`specrune task start` refuses that unless you pass `--allow-empty-context`.
+
+## Convergence gates
+
+Before presenting the final summary, verify:
+
+- user outcome and product value are explicit
+- in-scope and out-of-scope behavior are explicit
+- acceptance criteria describe observable outcomes
+- user-owned product / scope / UX / compatibility / risk decisions are resolved
+- blocking open questions are empty
+- technical unknowns are researched or deferred without changing MVP behavior
+- `prd.md` passed a convergence pass: repeated facts collapsed, resolved
+  temporary sections folded in, no lost file:line anchors, decisions, or
+  acceptance mappings
+
+The final summary shows Goal, In Scope, Out of Scope, Acceptance Criteria,
+Key Decisions, Risks / Deferred items, and artifact status.
+
+## Quality bar
+
+Do not start implementation because the user originally asked for
+implementation. Start only when they explicitly approve the latest summary.

@@ -50,3 +50,5 @@ node_modules/
 
 # Vite 在加载 TS 配置时生成的临时文件（每次构建都会变，纯中间产物）
 *.timestamp-*.mjs
+
+skills-lock.json
