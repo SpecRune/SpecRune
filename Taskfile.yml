@@ -1,7 +1,8 @@
 # SpecRune 构建任务（go-task / task）。
 #
 # 仓库约定：Go 代码只在 core/（独立 module），go 命令一律在 core/ 下执行，
-# 所以 Go 任务都用 dir: core。产物落 core/bin/（.gitignore 已预留）。
+# 所以 Go 任务都用 dir: core。产物落仓库根 bin/（.gitignore 已预留），
+# 用 OUT: ../bin 相对 core/ 折算，保证 go build 仍在 core/ 下跑。
 # 版本号唯一来源是根 package.json，构建时经 -ldflags 注入 main.version
 # （见 core/cmd/specrune/main.go）。
 version: '3'
@@ -12,8 +13,8 @@ vars:
   VERSION:
     sh: git describe --tags 2>/dev/null || echo 0.0.0-dev
   MAIN: ./cmd/specrune
-  # 相对 core/（Go 任务 dir: core），即仓库的 core/bin/。
-  OUT: bin
+  # 相对 core/（Go 任务 dir: core），即仓库根的 bin/。
+  OUT: ../bin
   LDFLAGS: '-w -s -X main.version={{.VERSION}}'
 
 tasks:
@@ -23,14 +24,14 @@ tasks:
       - task: build
 
   build:
-    desc: 本机平台构建 → core/bin/specrune[.exe]
+    desc: 本机平台构建 → bin/specrune[.exe]
     dir: core
     cmds:
       # CGO_ENABLED=0 出静态单二进制（需求规格 §10）；-trimpath 抹掉本机路径。
       - CGO_ENABLED=0 go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.OUT}}/specrune{{exeExt}} {{.MAIN}}
 
   release:
-    desc: 交叉编译三平台 × amd64/arm64 → core/bin/specrune_<版本>_<os>_<arch>[.exe]
+    desc: 交叉编译三平台 × amd64/arm64 → bin/specrune_<版本>_<os>_<arch>[.exe]
     dir: core
     cmds:
       - for:
@@ -40,10 +41,10 @@ tasks:
         cmd: CGO_ENABLED=0 GOOS={{.ITEM.GOOS}} GOARCH={{.ITEM.GOARCH}} go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.OUT}}/specrune_{{.VERSION}}_{{.ITEM.GOOS}}_{{.ITEM.GOARCH}}{{exeExt}} {{.MAIN}}
 
   build:console:
-    desc: 重建 console-web → core/internal/console/webroot（前端有改动后、release 前跑一次）
+    desc: 重建 web → core/internal/console/webroot（前端有改动后、release 前跑一次）
     # dir 必须挂在 task 级：cmd 级 dir 在 go-task 3.53.1 会被静默忽略，
     # npm 会在仓库根执行然后报「lock 不存在」这种误导性错误。
-    dir: console-web
+    dir: web
     cmds:
       - npm ci
       - npm run build
@@ -55,7 +56,9 @@ tasks:
       - go test ./...
 
   clean:
-    desc: 删除 core/bin 构建产物
+    desc: 删除仓库根 bin/ 构建产物
     dir: core
+    # OUT=../bin，从 core/ 执行即仓库根 bin/；不加 dir 会在仓库根跑 rm -rf bin，
+    # 语义相同但与其余 Go 任务的 dir 约定保持一致。
     cmds:
       - rm -rf {{.OUT}}
