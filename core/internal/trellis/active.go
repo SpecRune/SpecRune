@@ -911,7 +911,18 @@ func SetActiveTask(repoRoot, taskRef string, o ResolveOptions) error {
 	return nil
 }
 
+// hasExplicitIdentity 报告调用方是否显式给出了会话身份。
+//
+// 显式 contextKey 本身就是身份：CLI 侧已经按三通道解析完成（--context-key /
+// TRELLIS_CONTEXT_ID / 票据，见 ResolveSessionFor），经 IPC 原样传入。守卫
+// 此前只认 Platform/PlatformInput，裸终端按错误提示设了 TRELLIS_CONTEXT_ID
+// 仍被拒——提示与行为自相矛盾，也与 §5「会话身份三通道」的第一、二通道
+// 相悖。守卫要拦的是「什么显式输入都没有、想靠推断蒙混」的调用，不是
+// 已经拿到键的调用。
 func hasExplicitIdentity(o ResolveOptions) bool {
+	if strings.TrimSpace(o.ContextKeyOverride) != "" {
+		return true
+	}
 	return strings.TrimSpace(o.Platform) != "" || o.PlatformInput != nil
 }
 
