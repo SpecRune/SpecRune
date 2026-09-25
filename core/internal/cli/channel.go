@@ -78,10 +78,20 @@ func (a *App) cmdChannel(args []string) error {
 
 	case "__supervisor":
 		return a.channelSupervisor(rest)
+	case "__parse-trace":
+		return a.channelParseTrace(rest)
 
 	default:
-		return usagef("未知的 channel 子命令 %q（用 `specrune channel help` 看用法）", sub)
+		return usagef("未知的 channel 子命令 %q（可用: %s，或用 `specrune channel help` 看用法）",
+			sub, strings.Join(channelSubcommands, " "))
 	}
+}
+
+// channelSubcommands 是 channel 子命令清单（帮助与一致性测试共用）。
+// 双下划线开头的开发期命令不进本表：它们不面向用户，也不该被资产文档引用。
+var channelSubcommands = []string{
+	"create", "send", "wait", "interrupt", "spawn", "run", "rm", "prune",
+	"list", "messages", "kill", "post", "forum", "thread", "context", "title",
 }
 
 // =============================================================================

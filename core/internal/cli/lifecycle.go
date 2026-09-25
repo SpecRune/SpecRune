@@ -30,16 +30,7 @@ import (
 // 注释：脚本里 `trellis update --force` 是明确同意，而 `trellis update` 在
 // CI 里静默覆盖文件是事故。
 func (a *App) confirmPrompt(message string) bool {
-	if a.Stdin == nil {
-		return false
-	}
-	if f, ok := a.Stdin.(*os.File); ok {
-		info, err := f.Stat()
-		if err == nil && info.Mode()&os.ModeCharDevice == 0 {
-			// 不是字符设备（终端）→ 管道或重定向，读它只会得到 EOF。
-			return false
-		}
-	} else {
+	if !a.stdinInteractive() {
 		return false
 	}
 	fmt.Fprintf(a.Stdout, "%s [Y/n] ", message)
@@ -292,8 +283,15 @@ func (a *App) cmdUpdate(args []string) error {
 			if skipAll {
 				return trellis.MigrationActionSkip
 			}
-			// 没有批处理开关又不是交互环境 → 默认最安全的「先备份再执行」。
-			// 它保留用户的当前内容，任何情况下都不会丢东西。
+			// 交互环境逐条三选一（备份执行 / 直接执行 / 跳过），与上游一致；
+			// 拿不到交互（管道 / CI）落回最安全的「先备份再执行」——它在
+			// 任何磁盘状态下都不会丢内容。
+			if a.stdinInteractive() {
+				choice := a.chooseOption(fmt.Sprintf("迁移项 %s：", item.From), migrationOptions(item), 0)
+				if act := applyMigrationChoice(choice); act != "" {
+					return act
+				}
+			}
 			return trellis.MigrationActionBackupRename
 		})
 		if merr != nil {
@@ -342,14 +340,22 @@ func (a *App) cmdUpdate(args []string) error {
 
 	if len(changes.Conflict) > 0 {
 		fmt.Fprintln(a.Stdout, "\n--- 处理冲突 ---")
+		// applyAll 记住 a/s/n 的「对本批生效」选择，后续冲突不再重复问。
+		applyAll := ""
+		nonInteractiveSkipped := false
 		for _, file := range changes.Conflict {
 			action := resolveConflictAction(force, skipAll, createNew)
-			if action == "" && !a.confirmPrompt(fmt.Sprintf("%s 有改动，用新版本覆盖？", file.RelativePath)) {
-				fmt.Fprintf(a.Stdout, "  ○ 跳过: %s\n", file.RelativePath)
-				skipped++
-				continue
+			if action == "" {
+				action = applyAll
 			}
-			if action == "skip" {
+			if action == "" {
+				choice := a.chooseOption(fmt.Sprintf("%s 有改动：", file.RelativePath), conflictOptions(), 1)
+				action = applyConflictChoice(choice, &applyAll)
+				if action == "" {
+					nonInteractiveSkipped = true
+				}
+			}
+			if action == "" || action == "skip" {
 				fmt.Fprintf(a.Stdout, "  ○ 跳过: %s\n", file.RelativePath)
 				skipped++
 				continue
@@ -369,8 +375,13 @@ func (a *App) cmdUpdate(args []string) error {
 			filesToHash[file.RelativePath] = file.NewContent
 			updated++
 		}
+		// action=="" 只出现在非交互环境（chooseOption 拿不到输入）：按最
+		// 安全的跳过处理了，但得让用户知道有东西没动，以及怎么显式处理。
+		if nonInteractiveSkipped {
+			fmt.Fprintln(a.Stderr, "! 有冲突文件被跳过（非交互环境拿不到选择）。"+
+				"用 --force / --skip-all / --create-new 显式处理，或在交互终端重跑。")
+		}
 	}
-
 	if err := trellis.WriteInstalledVersion(root, cliVersion); err != nil {
 		return err
 	}

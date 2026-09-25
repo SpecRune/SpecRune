@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -14,10 +16,16 @@ import (
 	"specrune/internal/platform"
 )
 
+// daemonSubcommands 是 daemon 子命令清单（usage 提示与一致性测试共用）。
+var daemonSubcommands = []string{
+	"run", "start", "status", "stop", "restart", "logs",
+	"install-autostart", "uninstall-autostart",
+}
+
 // cmdDaemon 分发 daemon 子命令。
 func (a *App) cmdDaemon(args []string) error {
 	if len(args) == 0 {
-		return usagef("daemon 需要一个子命令（run / start / status / stop / restart / logs）")
+		return usagef("daemon 需要一个子命令（%s）", strings.Join(daemonSubcommands, " / "))
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -33,6 +41,10 @@ func (a *App) cmdDaemon(args []string) error {
 		return a.daemonRestart(rest)
 	case "logs", "log":
 		return a.daemonLogs(rest)
+	case "install-autostart":
+		return a.daemonInstallAutostart(rest)
+	case "uninstall-autostart":
+		return a.daemonUninstallAutostart(rest)
 	}
 	return usagef("未知的 daemon 子命令: %s", sub)
 }
@@ -163,6 +175,13 @@ func (a *App) daemonStatus(args []string) error {
 	fmt.Fprintf(a.Stdout, "  启动于:     %s\n", res.StartedAt)
 	fmt.Fprintf(a.Stdout, "  已运行:     %s\n", (time.Duration(res.UptimeSeconds) * time.Second).Truncate(time.Second))
 	fmt.Fprintf(a.Stdout, "  文件监听:   %s\n", yesNo(res.WatcherActive))
+	// 自启动是本机登记，不属于守护进程状态的一部分，所以不进 StatusResult、
+	// 只在文本输出里补一行；--json 消费者拿不到它是有意为之。
+	if st := platform.GetAutostartStatus(); st.Installed {
+		fmt.Fprintf(a.Stdout, "  开机自启:   ✓ (%s)\n", st.Detail)
+	} else {
+		fmt.Fprintf(a.Stdout, "  开机自启:   未登记（specrune daemon install-autostart 可开启）\n")
+	}
 	if res.TokenEnforced {
 		fmt.Fprintf(a.Stdout, "  访问令牌:   已启用\n")
 	} else {
@@ -243,6 +262,35 @@ func (a *App) daemonRestart(args []string) error {
 	}
 	time.Sleep(100 * time.Millisecond)
 	return a.daemonStart(args)
+}
+
+func (a *App) daemonInstallAutostart(args []string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("定位自身可执行文件失败: %w", err)
+	}
+	if abs, aerr := filepath.Abs(exe); aerr == nil {
+		exe = abs
+	}
+	st, err := platform.InstallAutostart(exe)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(a.Stdout, "✓ 开机自启已登记（%s）\n", st.Detail)
+	fmt.Fprintf(a.Stdout, "  登录后将以: %s daemon run 拉起守护进程\n", exe)
+	return nil
+}
+
+func (a *App) daemonUninstallAutostart(args []string) error {
+	if err := platform.RemoveAutostart(); err != nil {
+		if errors.Is(err, platform.ErrAutostartNotInstalled) {
+			fmt.Fprintln(a.Stdout, "开机自启本来就未登记。")
+			return nil
+		}
+		return err
+	}
+	fmt.Fprintln(a.Stdout, "✓ 开机自启已移除（正在运行的守护进程不受影响）")
+	return nil
 }
 
 func (a *App) daemonLogs(args []string) error {

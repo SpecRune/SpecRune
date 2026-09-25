@@ -34,6 +34,7 @@ const (
 	MethodTaskAddSubtask  = "task.addSubtask"
 	MethodTaskRmSubtask   = "task.removeSubtask"
 	MethodTaskSetBranch   = "task.setBranch"
+	MethodTaskSetScope    = "task.setScope"
 	MethodTaskSetMeta     = "task.setMeta"
 
 	MethodSnapshotList = "snapshot.list"

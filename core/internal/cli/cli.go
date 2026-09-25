@@ -146,7 +146,9 @@ func (a *App) printHelp() {
                             --type: backend | frontend | fullstack，
                             留空按磁盘线索探测（探测不出按 fullstack）
                             --pi / --opencode 选宿主平台（可同给）；
-                            不给且在终端里会弹勾选框，非交互必须显式指定
+                            不给且在终端里会弹勾选框，非交互必须显式指定；
+                            对已初始化项目重跑时会弹菜单（补平台 /
+                            重设开发者身份 / 完整重初始化）
   context [--mode MODE]    输出会话上下文（default / record / packages / phase）
   inject [--prompt TEXT]   输出逐轮状态面包屑（供钩子调用）
   packages                 输出包与规范目录信息
@@ -157,7 +159,8 @@ func (a *App) printHelp() {
   task start <任务> [--allow-empty-context]
   task current [--source] [--json]
   task finish
-  task list [--mine] [--status S] [--json]
+  task list [--mine] [--status S] [--all] [--json]
+  task list-archive [YYYY-MM]
   task show <任务>
   task archive <任务> [--skip-branch-validation] [--no-commit]
   task rename <任务> <新slug> [--dry-run]
@@ -167,6 +170,7 @@ func (a *App) printHelp() {
   task add-subtask <父> <子>
   task remove-subtask <父> <子>
   task set-branch <任务> <分支>
+  task set-scope <任务> <scope>
   task set-meta <任务> <键> <值>
 
 会话:
@@ -189,6 +193,8 @@ func (a *App) printHelp() {
   daemon stop              停止守护进程
   daemon restart           重启
   daemon logs [--tail N]   查看日志
+  daemon install-autostart    登记开机自启（登录后拉起守护进程）
+  daemon uninstall-autostart  移除开机自启
 
 生命周期:
   update [--dry-run]        把模板更新到当前版本（三向合并：你改过的文件会问）

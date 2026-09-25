@@ -814,6 +814,10 @@ type InitParams struct {
 	// 空切片是调用方的编程错误，报错而不是静默变成「什么都不装」。
 	Platforms []string
 	Force     bool
+	// OverwriteDeveloper 只豁免 `.developer` 一个文件的「已存在即跳过」：
+	// 服务 init 重初始化菜单的「重设本机开发者身份」动作（上游
+	// init_developer.py 的语义）。其余文件不受影响；默认 false 维持幂等。
+	OverwriteDeveloper bool
 	// Recorder 收集本次真正写出的路径，供 `.template-hashes.json` 使用。
 	// 调用方可传入自己的记录器（init 与 update 共用一条写入通道时有用）；
 	// 为空时 InitProject 自建一份，并通过 InitResult 回传。
@@ -910,12 +914,13 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		res.Created = append(res.Created, rel)
 		return nil
 	}
-	// writeHostNL 是宿主换行语义：Windows 上把换行翻成 CRLF。属于
-	// 「宿主换行」那一组的文件（.developer / workspace 下的 index.md 与
-	// journal）走它，理由见 io.go 顶部的双写入器说明。
-	writeHostNL := func(rel string, content string, perm os.FileMode) error {
+	// writeHostNLForce 是带单文件豁免的版本：force=true 时即使文件已存在也
+	// 覆写（记入 Updated 而不是 Skipped）。目前只有 `.developer` 用得上
+	// （OverwriteDeveloper），不做成全局写模式。
+	writeHostNLForce := func(rel string, content string, perm os.FileMode, force bool) error {
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
-		if fileExists(abs) && !p.Force {
+		existed := fileExists(abs)
+		if existed && !force && !p.Force {
 			recorder.Record(rel)
 			res.Skipped = append(res.Skipped, rel)
 			return nil
@@ -924,8 +929,19 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 			return fmt.Errorf("写入 %s 失败: %w", rel, err)
 		}
 		recorder.Record(rel)
-		res.Created = append(res.Created, rel)
+		if existed {
+			res.Updated = append(res.Updated, rel)
+		} else {
+			res.Created = append(res.Created, rel)
+		}
 		return nil
+	}
+	// writeHostNL 是宿主换行语义：Windows 上把换行翻成 CRLF。属于
+	// 「宿主换行」那一组的文件（workspace 下的 index.md 与 journal）走它，
+	// 理由见 io.go 顶部的双写入器说明。`.developer` 走带豁免的
+	// writeHostNLForce（OverwriteDeveloper）。
+	writeHostNL := func(rel string, content string, perm os.FileMode) error {
+		return writeHostNLForce(rel, content, perm, false)
 	}
 	mkdir := func(rel string) error {
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
@@ -983,8 +999,9 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	}
 	// .developer 归宿主换行那一组：内容是 `name=` 与 `initialized_at=` 两行。第二行只有展示价值，但它是文件格式的
 	// 一部分——少写它，别人对着这个文件就看不出身份是什么时候建立的。
+	// OverwriteDeveloper 豁免跳过：重设身份的语义就是覆写。
 	devContent := fmt.Sprintf("name=%s\ninitialized_at=%s\n", dev, time.Now().Format("2006-01-02T15:04:05.000000"))
-	if err := writeHostNL(DirWorkflow+"/"+FileDeveloper, devContent, 0o644); err != nil {
+	if err := writeHostNLForce(DirWorkflow+"/"+FileDeveloper, devContent, 0o644, p.OverwriteDeveloper); err != nil {
 		return nil, err
 	}
 	if err := write(DirWorkflow+"/.gitignore", TrellisGitignore(), 0o644); err != nil {
@@ -1005,18 +1022,38 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	if err := writeGuidesDocs(write, mkdir); err != nil {
 		return nil, err
 	}
-	if len(p.Packages) == 0 {
+	packages := p.Packages
+	packagesFromConfig := false
+	if len(packages) == 0 {
+		// config.yaml 已声明包时以声明为准：monorepo 项目裸跑重 init（含重
+		// 初始化菜单的三个动作）不能往仓库根铺一套单仓规范目录，那会把
+		// 「幂等」打破。config 来源不回写 EnsureMonorepoConfig——写回同样的
+		// 数据只会产生无谓的格式抖动。
+		if cfg, cfgErr := LoadConfig(repoRoot); cfgErr == nil && cfg != nil {
+			if declared := cfg.Packages(); declared != nil {
+				packages = make(map[string]string, len(declared))
+				for name, pc := range declared {
+					packages[name] = pc.Path
+				}
+				packagesFromConfig = true
+			}
+		}
+	}
+
+	if len(packages) == 0 {
 		if err := writeSpecDocs(projectType, "", write, mkdir); err != nil {
 			return nil, err
 		}
 	} else {
 		// 包声明必须落进 config.yaml，否则「init 铺出了 api/ 规范目录」与
 		// 「task create --package api 说这个包不存在」会同时成立。
-		if err := EnsureMonorepoConfig(repoRoot, p.Packages); err != nil {
-			return nil, err
+		if !packagesFromConfig {
+			if err := EnsureMonorepoConfig(repoRoot, packages); err != nil {
+				return nil, err
+			}
 		}
-		names := make([]string, 0, len(p.Packages))
-		for name := range p.Packages {
+		names := make([]string, 0, len(packages))
+		for name := range packages {
 			names = append(names, name)
 		}
 		sortStrings(names)
@@ -1025,7 +1062,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 			if dir == "" {
 				return nil, fmt.Errorf("包名 %q 去掉 scope 后为空，无法作为目录名", name)
 			}
-			pkgType := resolvePkgSpecProjectType(repoRoot, p.Packages[name])
+			pkgType := resolvePkgSpecProjectType(repoRoot, packages[name])
 			if err := writeSpecDocs(pkgType, dir, write, mkdir); err != nil {
 				return nil, err
 			}
@@ -1136,18 +1173,18 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	//
 	// 包的类型在这里重新探测一次，而不是复用上面的循环——那个循环只在
 	// monorepo 分支里跑，而这里两条分支都要用。
-	initPkgs := make([]InitPackage, 0, len(p.Packages))
-	if len(p.Packages) > 0 {
-		names := make([]string, 0, len(p.Packages))
-		for name := range p.Packages {
+	initPkgs := make([]InitPackage, 0, len(packages))
+	if len(packages) > 0 {
+		names := make([]string, 0, len(packages))
+		for name := range packages {
 			names = append(names, name)
 		}
 		sortStrings(names)
 		for _, name := range names {
 			initPkgs = append(initPkgs, InitPackage{
 				Name: name,
-				Path: p.Packages[name],
-				Type: resolvePkgSpecProjectType(repoRoot, p.Packages[name]),
+				Path: packages[name],
+				Type: resolvePkgSpecProjectType(repoRoot, packages[name]),
 			})
 		}
 	}

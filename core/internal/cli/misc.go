@@ -220,6 +220,77 @@ func (a *App) cmdInit(args []string) error {
 	if platformFlag != "" && (wantPi || wantOC) {
 		return usagef("--pi/--opencode 与 --platform 不能同时给（用 --pi/--opencode 多选，或 --platform pi|opencode|none 单选）")
 	}
+	forceFlag := flags.boolFlag("force")
+	developerFlag := flags.flag("developer", "dev", "assignee")
+
+	// 重初始化菜单。条件全部满足才弹：项目已初始化且任务目录非空（空 =
+	// 上次 init 中断，走完整流程补齐，与上游 issue #204 的恢复路径一致）、
+	// 交互终端、没给任何显式旗标——给了旗标就是明确意图，不该被菜单拦一道。
+	if a.initializedWithTasks(root) && a.stdinInteractive() &&
+		!forceFlag && !wantPi && !wantOC && platformFlag == "" &&
+		developerFlag == "" && len(packages) == 0 &&
+		flags.flag("type") == "" && !flags.boolFlag("json") {
+		switch a.chooseOption("该项目已初始化。要做什么？", []optionItem{
+			{label: "补装平台适配（pi / opencode）", value: "add-platform"},
+			{label: "重设本机开发者身份", value: "add-developer"},
+			{label: "完整重初始化（补齐缺失文件，不改已有内容）", value: "full"},
+		}, 2) {
+		case "add-platform":
+			return a.reinitAddPlatforms(root)
+		case "add-developer":
+			return a.reinitAddDeveloper(root)
+		case "full":
+			// 落到下面的正常流程。
+		default:
+			fmt.Fprintln(a.Stdout, "已取消。")
+			return nil
+		}
+	}
+
+	// ---- 开发者身份 ----
+	// 解析顺序：旗标 → 环境变量 → 既有 .developer → 交互询问（必答）。
+	// git config user.name 只在询问里作回车默认建议，不静默采用：共享机器
+	// 的全局配置经常不是本项目身份，写错会进 .developer 与 workspace 目录。
+	developer := developerFlag
+	if developer == "" {
+		developer = os.Getenv(trellis.EnvDeveloper)
+	}
+	if developer == "" {
+		developer = trellis.Developer(root)
+	}
+	if developer == "" && a.stdinInteractive() {
+		name, nerr := a.askDeveloperName()
+		if nerr != nil {
+			return nerr
+		}
+		developer = name
+	}
+
+	// ---- monorepo 探测 ----
+	// --package 显式声明优先；config.yaml 已声明包的重跑不再问（InitProject
+	// 会以声明为准铺各包目录）。探测到线索但非交互时不自动启用：CI 里
+	// 悄悄改变 spec 目录布局是惊吓，stderr 提示即可。
+	if len(packages) == 0 {
+		alreadyDeclared := false
+		if cfg, cfgErr := trellis.LoadConfig(root); cfgErr == nil && cfg != nil {
+			alreadyDeclared = cfg.IsMonorepo()
+		}
+		if detected := trellis.DetectMonorepoPackages(root); !alreadyDeclared && len(detected) > 0 {
+			if a.stdinInteractive() {
+				fmt.Fprintln(a.Stdout, "检测到 monorepo 包：")
+				for _, pair := range sortedDetectedPackages(detected) {
+					fmt.Fprintf(a.Stdout, "  - %s (%s)\n", pair.name, pair.path)
+				}
+				if a.confirmPrompt("启用 monorepo 模式？（按包铺规范目录）") {
+					packages = detected
+				}
+			} else {
+				fmt.Fprintf(a.Stderr, "! 检测到 monorepo 线索（go.work / workspace 清单等）。"+
+					"非交互未启用；需要时用 --package <name>=<path> 显式声明。\n")
+			}
+		}
+	}
+
 	var platforms []string
 	switch {
 	case wantPi && wantOC:
@@ -249,21 +320,32 @@ func (a *App) cmdInit(args []string) error {
 		platforms = picked
 	}
 
-	res, err := trellis.InitProject(root, trellis.InitParams{
-		Developer:   flags.flag("developer", "dev", "assignee"),
+	return a.runInit(root, trellis.InitParams{
+		Developer:   developer,
 		Packages:    packages,
 		ProjectType: projectType,
 		Platforms:   platforms,
-		Force:       flags.boolFlag("force"),
-	})
+		Force:       forceFlag,
+	}, flags.boolFlag("json"))
+}
+
+// runInit 调 InitProject 并打印结果，是 cmdInit 与重初始化菜单动作共用的
+// 收尾通道：菜单三个动作最终也走同一条落盘与报告路径，保证输出形状一致。
+func (a *App) runInit(root string, params trellis.InitParams, jsonOut bool) error {
+	res, err := trellis.InitProject(root, params)
 	if err != nil {
 		return err
 	}
-
-	if flags.boolFlag("json") {
+	if jsonOut {
 		return a.printJSON(res)
 	}
+	a.printInitResult(res)
+	return nil
+}
 
+// printInitResult 打印 init 结果。脚本读 stdout 的行式输出（+ / ~ / =），
+// 所以「需要知道但不构成失败」的提示必须留在 stderr。
+func (a *App) printInitResult(res *trellis.InitResult) {
 	fmt.Fprintf(a.Stdout, "✓ 已初始化: %s\n  开发者: %s\n  规范类型: %s\n\n",
 		res.RepoRoot, res.Developer, res.ProjectType)
 	if len(res.Created) > 0 {
@@ -299,7 +381,6 @@ func (a *App) cmdInit(args []string) error {
 	fmt.Fprintln(a.Stdout, "  - 编辑 .trellis/workflow.md，让它描述你们真实的工作方式")
 	fmt.Fprintln(a.Stdout, "  - 在 .trellis/spec/<层>/index.md 下写入本层的约定")
 	fmt.Fprintln(a.Stdout, "  - specrune task create \"<标题>\" --description \"<描述>\"")
-	return nil
 }
 
 // cmdRepo 管理仓库注册表。
