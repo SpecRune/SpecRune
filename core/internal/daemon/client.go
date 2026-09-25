@@ -267,6 +267,20 @@ var spawnMu sync.Mutex
 //  3. **加锁**：并发调用时只启一个。没有这把锁时，两个同时到达的调用
 //     会各起一个进程，其中一个 bind 失败退出——而用户看到的是随机失败。
 func spawnDaemon() error {
+	// 测试态绝不拉起。SPECRUNE_NO_DAEMON_SPAWN=1 由各测试包的 TestMain
+	// 设置（internal/cli、internal/daemon；维护契约见那份 TestMain 注释）。
+	// go test 下 os.Executable() 是测试二进制，它没有 "daemon run" 的分发
+	// 入口——生成的测试 main 把参数当位置参数忽略、直接再跑一遍完整测试
+	// 套件，套件里的惰性启动又拉起下一generation：2026-09-25 这条递归链
+	// 曾两分钟倍增出上百进程拖垮开发机（详见
+	// .agents/notes/implemented/testing/2026-09-25-no-daemon-spawn-under-go-test.md）。
+	// 所有带本地实现的命令都有 call() 的本地兑底，测试不需要真守护进程；
+	// 用环境变量而不是 testing.Testing() 是有意的裁决：生产文件不 import
+	// testing（代价与维护契约见同一篇笔记）。
+	if os.Getenv("SPECRUNE_NO_DAEMON_SPAWN") == "1" {
+		return errors.New("测试态禁止拉起守护进程（SPECRUNE_NO_DAEMON_SPAWN）：测试二进制会递归执行测试套件")
+	}
+
 	spawnMu.Lock()
 	defer spawnMu.Unlock()
 
