@@ -1,0 +1,8 @@
+# Trellis: append-only developer journals should merge cleanly across
+# parallel sessions and worktrees — each session only appends a new block,
+# so there is nothing to actually conflict on.
+#
+# No rule for workspace/*/index.md on purpose: it is fully regenerated every
+# session, so a genuine conflict there is expected and safe to resolve by
+# picking either side (task state lives in task.json, not index.md).
+.trellis/workspace/*/journal-*.md merge=union
