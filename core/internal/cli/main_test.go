@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"testing"
 )
@@ -13,7 +14,24 @@ import (
 // ../../../../../.agents/notes/implemented/testing/2026-09-25-no-daemon-spawn-under-go-test.md）。
 // 维护契约：任何会触发惰性启动链路的测试包都要有这份 TestMain。已覆盖：
 // internal/cli、internal/daemon。生产二进制不经过任何 TestMain，不受影响。
+//
+// 同一个生命周期还负责另一条契约（规格 §10.4）：套件不在用户级仓库注册表
+// 留残留。禁拉起不禁连接——本机守护进程在线时，经 call() 的命令会把
+// t.TempDir() 的临时仓库根登记进 repos.json，测试结束目录删除后就是死路径。
+// 所以运行前快照、运行后差集注销（实现见 registry_cleanup_test.go）。
 func TestMain(m *testing.M) {
 	os.Setenv("SPECRUNE_NO_DAEMON_SPAWN", "1")
-	os.Exit(m.Run())
+	before, snapErr := registeredRoots()
+	if snapErr != nil {
+		fmt.Fprintf(os.Stderr, "specrune 测试: 快照仓库注册表失败（跳过退出时清理）: %v\n", snapErr)
+	}
+	code := m.Run()
+	if snapErr == nil {
+		if err := purgeNewRegistryEntries(before); err != nil {
+			// 卫生清理失败不翻转退出码：套件本身的成败以测试结果为准，
+			// 残留是否复发由 TestSuiteLeavesNoRepoRegistryResidue 哨兵盯住。
+			fmt.Fprintf(os.Stderr, "specrune 测试: 注销测试期间新增的仓库注册失败: %v\n", err)
+		}
+	}
+	os.Exit(code)
 }
