@@ -175,8 +175,12 @@ type ReportedRef struct {
 // ——见 RepointTaskInSessions。把它们列在这里说「未改写」，
 // 是对「唯一一个真会破坏下一条命令的文件」的错误陈述。
 func planReportedRefs(repoRoot, taskDir string, rewritten map[string]bool, oldName string) []ReportedRef {
+	// 边界锚定用非捕获组改写：Go 的 RE2 没有 lookbehind/lookahead（上游
+	// Python re 有——这是移植陷阱），照搬写法 Compile 当场 panic，任何
+	// rename 都过不去。MatchString 是布尔判定，边界字符并入匹配不改变
+	// 接受/拒绝结果。
 	pattern := regexp.MustCompile(
-		`(?<![0-9A-Za-z_-])` + regexp.QuoteMeta(oldName) + `(?![0-9A-Za-z_-])`)
+		`(?:^|[^0-9A-Za-z_-])` + regexp.QuoteMeta(oldName) + `(?:[^0-9A-Za-z_-]|$)`)
 
 	trellisDir := WorkflowDir(repoRoot)
 	if info, err := os.Stat(trellisDir); err != nil || !info.IsDir() {

@@ -1,0 +1,83 @@
+package trellis
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestRenameReportedRefsBoundary 锁定 rename 的残留提及报告路径。
+//
+// 此前的边界锚定正则照搬上游 Python 的 lookbehind/lookahead 写法，而 Go 的
+// RE2 不支持两种断言，Compile 当场 panic——任何 rename（含 --dry-run）都
+// 过不去。此前 trellis 包没有任何 rename 测试，panic 一直没暴露。见
+// .agents/notes/implemented/bug-fix/2026-09-25-rename-lookaround-regexp.md。
+//
+// 同时锁三个边界语义：
+//  1. 独立提及 → 报告（journal 是自由文本，只报告绝不改写）；
+//  2. 更长任务名的一段 → 不报告（边界锚定的本意）；
+//  3. 行首/行尾/标点邻接 → 报告（^、$ 与空白都是边界）。
+func TestRenameReportedRefsBoundary(t *testing.T) {
+	root := t.TempDir()
+	oldName := "09-25-old"
+	taskDir := filepath.Join(TasksDir(root), oldName)
+	if err := os.MkdirAll(taskDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(taskDir, FileTaskJSON),
+		[]byte(`{"id":"old","name":"old","title":"T"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	journal := filepath.Join(root, DirWorkflow, DirWorkspace, "dev", "journal-1.md")
+	if err := os.MkdirAll(filepath.Dir(journal), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(journal, []byte(strings.Join([]string{
+		"see 09-25-old for context",     // 独立提及 → 报告
+		"09-25-old-suffix is a sibling", // 更长名字的一段 → 不报告
+		"prefix-09-25-old ditto",        // 同上，前侧边界
+		"- 09-25-old done",              // 空白邻接 → 报告
+		"09-25-old",                     // 整行即任务名（^ 与 $ 边界）
+	}, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := RenameTask(root, RenameParams{Ref: oldName, NewSlug: "new", DryRun: true})
+	if err != nil {
+		t.Fatalf("dry-run 不应失败（回归：RE2 lookaround panic）: %v", err)
+	}
+	hits := map[int]bool{}
+	for _, r := range res.Reported {
+		if strings.Contains(filepath.ToSlash(r.Path), "workspace/dev/journal-1.md") {
+			hits[r.Line] = true
+		}
+	}
+	for _, want := range []int{1, 4, 5} {
+		if !hits[want] {
+			t.Errorf("第 %d 行的独立提及应被报告，实际: %v", want, res.Reported)
+		}
+	}
+	for _, deny := range []int{2, 3} {
+		if hits[deny] {
+			t.Errorf("第 %d 行是更长名字的一段，不应被报告", deny)
+		}
+	}
+
+	// 真跑：目录移动到新 slug，journal 一字不动。
+	if _, err := RenameTask(root, RenameParams{Ref: oldName, NewSlug: "new"}); err != nil {
+		t.Fatalf("rename 不应失败: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(TasksDir(root), "09-25-new")); err != nil {
+		t.Fatalf("目录未移动: %v", err)
+	}
+	raw, err := os.ReadFile(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, keep := range []string{"see 09-25-old for context", "09-25-old-suffix"} {
+		if !strings.Contains(string(raw), keep) {
+			t.Errorf("journal 只报告不改写，%q 不应变化", keep)
+		}
+	}
+}
