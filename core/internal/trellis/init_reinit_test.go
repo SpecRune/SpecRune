@@ -30,7 +30,10 @@ func TestInitOverwriteDeveloperReplacesIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(raw), "name=alice\n") {
+	// .developer 归宿主换行组（io.go 磁盘格式契约），Windows 上是 CRLF；
+	// 断言只锁身份内容，对换行符归一后比较。
+	norm := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	if !strings.HasPrefix(norm, "name=alice\n") {
 		t.Errorf("无豁免时身份被改动: %q", string(raw))
 	}
 	found := false
@@ -52,7 +55,8 @@ func TestInitOverwriteDeveloperReplacesIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(raw), "name=bob\n") {
+	norm = strings.ReplaceAll(string(raw), "\r\n", "\n")
+	if !strings.HasPrefix(norm, "name=bob\n") {
 		t.Errorf("豁免后身份未覆写: %q", string(raw))
 	}
 	found = false

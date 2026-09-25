@@ -184,9 +184,11 @@ func TestAblateRestoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// ablate
+	// ablate/restore 都用 --repo 显式锚定：ablate 会删掉 root 里的 .trellis，
+	// restore 若靠 FindRepoRoot 向上爬，开发机的任意上级 .trellis（家目录、
+	// 外层仓库）都会被误认为仓库根——环境链路不可假设。
 	app.Stdout = &strings.Builder{}
-	if err := app.cmdAblate([]string{"--yes"}); err != nil {
+	if err := app.cmdAblate([]string{"--yes", "--repo", root}); err != nil {
 		t.Fatalf("ablate 失败: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".trellis")); !os.IsNotExist(err) {
@@ -197,7 +199,7 @@ func TestAblateRestoreRoundTrip(t *testing.T) {
 	}
 
 	// restore
-	if err := app.cmdRestore([]string{"--yes"}); err != nil {
+	if err := app.cmdRestore([]string{"--yes", "--repo", root}); err != nil {
 		t.Fatalf("restore 失败: %v", err)
 	}
 	got, err := os.ReadFile(specFile)
