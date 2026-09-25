@@ -214,6 +214,7 @@ func (a *App) printHelp() {
   snapshot diff <from> <to> 比较两份快照（前缀缓存友好性）
   repo list                列出已注册仓库
   repo register <路径>      登记一个仓库
+  repo unregister <路径>    移除一个仓库
   subagent list            列出子代理运行实例
 
 通用:
