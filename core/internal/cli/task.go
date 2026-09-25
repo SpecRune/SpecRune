@@ -2,7 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -10,10 +12,17 @@ import (
 	"specrune/internal/trellis"
 )
 
+// taskSubcommands 是 task 子命令清单（usage 提示与一致性测试共用）。
+var taskSubcommands = []string{
+	"create", "start", "current", "finish", "list", "show", "archive",
+	"rename", "add-context", "list-context", "validate", "add-subtask",
+	"remove-subtask", "set-branch", "set-base-branch", "set-scope", "set-meta",
+}
+
 // cmdTask 分发 task 子命令。
 func (a *App) cmdTask(args []string) error {
 	if len(args) == 0 {
-		return usagef("task 需要一个子命令（create / start / current / finish / list / show / archive / rename / add-context / validate ...）")
+		return usagef("task 需要一个子命令（%s）", strings.Join(taskSubcommands, " / "))
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -27,6 +36,8 @@ func (a *App) cmdTask(args []string) error {
 		return a.taskFinish(rest)
 	case "list", "ls":
 		return a.taskList(rest)
+	case "list-archive":
+		return a.taskListArchive(rest)
 	case "show", "get":
 		return a.taskShow(rest)
 	case "archive":
@@ -47,6 +58,8 @@ func (a *App) cmdTask(args []string) error {
 		return a.taskSetField(rest, "branch")
 	case "set-base-branch":
 		return a.taskSetField(rest, "base_branch")
+	case "set-scope":
+		return a.taskSetField(rest, "scope")
 	case "set-meta":
 		return a.taskSetField(rest, "meta")
 	}
@@ -419,6 +432,68 @@ func (a *App) taskList(args []string) error {
 			fmt.Fprintf(a.Stdout, "  %-34s %-12s %-4s %s  [%s]\n",
 				t.Dir, statusLabel(t.Status), t.Priority, t.Title, t.ArchiveMonth)
 		}
+	}
+	return nil
+}
+
+// archiveMonthRe 限制 list-archive 的月份入参形态。
+//
+// 上游不校验，但月份要直接拼进归档路径，一个 `../../` 就能把列表命令
+// 变成目录探测；这里收窄成 YYYY-MM，同时与归档目录的命名一致。
+var archiveMonthRe = regexp.MustCompile(`^\d{4}-\d{2}$`)
+
+// taskListArchive 实现 `task list-archive [month]`，与上游 task.py 同名命令对齐：
+// 不带月份列出各归档月份与任务数；带月份列出该月归档的任务目录。
+// 刻意不走守护进程：纯本地目录读取，同 task list-context 的处理。
+func (a *App) taskListArchive(args []string) error {
+	flags := parseArgs(args)
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	month := flags.arg(0)
+	if month != "" && !archiveMonthRe.MatchString(month) {
+		return usagef("月份格式应为 YYYY-MM，得到 %q", month)
+	}
+
+	archiveDir := filepath.Join(trellis.TasksDir(root), "archive")
+	fmt.Fprintln(a.Stdout, "已归档任务:")
+	fmt.Fprintln(a.Stdout)
+
+	if month != "" {
+		entries, err := os.ReadDir(filepath.Join(archiveDir, month))
+		if err != nil {
+			fmt.Fprintf(a.Stdout, "  %s 没有归档\n", month)
+			return nil
+		}
+		fmt.Fprintf(a.Stdout, "[%s]\n", month)
+		for _, e := range entries {
+			if e.IsDir() {
+				fmt.Fprintf(a.Stdout, "  - %s/\n", e.Name())
+			}
+		}
+		return nil
+	}
+
+	entries, err := os.ReadDir(archiveDir)
+	if err != nil {
+		// 没有归档目录 = 从未归档过任务，这是正常状态不是错误。
+		fmt.Fprintln(a.Stdout, "  (无)")
+		return nil
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		count := 0
+		if months, err := os.ReadDir(filepath.Join(archiveDir, e.Name())); err == nil {
+			for _, m := range months {
+				if m.IsDir() {
+					count++
+				}
+			}
+		}
+		fmt.Fprintf(a.Stdout, "[%s] - %d 个任务\n", e.Name(), count)
 	}
 	return nil
 }
@@ -891,10 +966,10 @@ func (a *App) taskSetField(args []string, field string) error {
 	}
 
 	switch field {
-	case "branch", "base_branch":
+	case "branch", "base_branch", "scope":
 		value := flags.arg(1)
 		if value == "" {
-			return usagef("需要一个分支名")
+			return usagef("需要一个取值")
 		}
 		if err := trellis.SetTaskField(taskDir, field, value); err != nil {
 			return err

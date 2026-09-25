@@ -139,11 +139,12 @@ func ConfiguredPlatforms(cwd string) map[string]bool {
 // PlatformInfo 是 `platforms` 命令展示的一条平台信息。
 type PlatformInfo struct {
 	// ID 是内部平台标识（清单与受管路径里用的那个）。
-	ID string
+	// json tag 与上游 `trellis platforms --json` 的输出字段一致，切平台时脚本不用改。
+	ID string `json:"id"`
 	// DisplayName 是给用户看的名字。
-	DisplayName string
+	DisplayName string `json:"displayName"`
 	// ConfigDir 是仓库内的配置目录（POSIX 相对路径，带尾斜杠）。
-	ConfigDir string
+	ConfigDir string `json:"configDir"`
 }
 
 // platformDisplay 是各平台 id 对应的展示信息。

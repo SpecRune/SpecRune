@@ -276,8 +276,8 @@ creator and an assignee.
 ### Channel Subsystem
 
 specrune channel create <name> makes a channel directory under .trellis/.
-Each worker writes events.jsonl there; specrune channel read is the read side.
-specrune channel ablate removes a channel's runtime entirely.
+Each worker writes events.jsonl there; specrune channel messages is the read side.
+specrune channel rm removes a channel's runtime entirely.
 
 ## Phase Index
 
@@ -379,7 +379,7 @@ Red result means the requirement is unmet; re-plan, do not patch blindly.
 
 #### 2.4 Read & aggregate [required · repeatable]
 
-    specrune channel read <channel> --tail
+    specrune channel messages <channel> --last 50
 
 Pull worker output into the task artifacts.
 

@@ -102,6 +102,8 @@ func (h *handler) Handle(req *ipc.Request) (any, *ipc.Error) {
 		return h.taskLinkSubtask(req, false)
 	case ipc.MethodTaskSetBranch:
 		return h.taskSetField(req, "branch")
+	case ipc.MethodTaskSetScope:
+		return h.taskSetField(req, "scope")
 	case ipc.MethodTaskSetMeta:
 		return h.taskSetField(req, "meta")
 
@@ -929,7 +931,7 @@ func (h *handler) taskLinkSubtask(req *ipc.Request, link bool) (any, *ipc.Error)
 	return map[string]any{"ok": true, "linked": link, "parent": parent, "child": child}, nil
 }
 
-// setFieldParams 是 task.setBranch / task.setMeta 的入参。
+// setFieldParams 是 task.setBranch / task.setScope / task.setMeta 的入参。
 type setFieldParams struct {
 	RepoRoot string `json:"repoRoot"`
 	TaskRef  string `json:"taskRef"`
@@ -951,8 +953,8 @@ func (h *handler) taskSetField(req *ipc.Request, field string) (any, *ipc.Error)
 	}
 
 	switch field {
-	case "branch":
-		if err := trellis.SetTaskField(taskDir, "branch", p.Value); err != nil {
+	case "branch", "scope":
+		if err := trellis.SetTaskField(taskDir, field, p.Value); err != nil {
 			return nil, internalErr(err)
 		}
 	default: // meta
