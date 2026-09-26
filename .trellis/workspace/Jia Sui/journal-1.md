@@ -184,3 +184,35 @@ task start/finish 在 pi 会话里全部降级、会话指针建立不起来的�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 8: CLI 帮助信息补盲区：根帮助全覆盖+意图路由，六组帮助路径统一
+<!-- trellis-session: v=2 fp=4c66046e20c2f829 -->
+
+**Date**: 2026-09-26
+**Task**: CLI 帮助信息补盲区：根帮助全覆盖+意图路由，六组帮助路径统一
+**Branch**: `master`
+
+### Summary
+
+按 2026-09-26 实测的 9 项盲区补齐 CLI 帮助：根帮助补 platforms/workflow/set-base-branch、文档化根级别名、新增意图路由段；snapshot/repo/subagent 补 help/-h/--help；context --help 不再吞掉执行；§14.2 扩为全组覆盖并新增 §14.5 根帮助契约；help_test.go 清单驱动锁死。全程在新 worktree（feature/cli-agent-help）完成，合回 master 后归档。
+
+### Main Changes
+
+- core/internal/cli/cli.go:根帮助补条目+意图路由段
+- core/internal/cli/misc.go:三组帮助路径+清单化报错
+- core/internal/cli/context.go:帮助令牌前置短路
+- core/internal/cli/help_test.go:helpGroups 扩六组+根帮助测试
+- docs/需求规格.md:§14.2 修订+§14.5 追加
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] go test ./...（core/）全绿；specs --check 通过；未知命令 exit 2 实测
+
+### Status
+
+[OK] **Completed**
