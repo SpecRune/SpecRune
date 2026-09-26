@@ -48,7 +48,7 @@ func ValidateManagedRelativePath(posixPath string) error {
 		driveLetterRe.MatchString(posixPath) {
 		return fmt.Errorf("非法的受管清单路径: %q", posixPath)
 	}
-	for _, seg := range strings.Split(posixPath, "/") {
+	for seg := range strings.SplitSeq(posixPath, "/") {
 		if seg == "" || seg == "." || seg == ".." {
 			return fmt.Errorf("非法的受管清单路径: %q", posixPath)
 		}

@@ -513,7 +513,7 @@ func TestMonorepoConfigIsAppendedNotRewritten(t *testing.T) {
 	}
 	// 只数顶层声明行：模板里本来就有一行注释掉的 `# packages:`。
 	decl := 0
-	for _, line := range strings.Split(string(again), "\n") {
+	for line := range strings.SplitSeq(string(again), "\n") {
 		if strings.HasPrefix(line, "packages:") {
 			decl++
 		}

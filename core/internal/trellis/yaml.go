@@ -327,12 +327,12 @@ func ParseFrontmatter(content string) (meta map[string]any, body string, ok bool
 		return nil, content, false
 	}
 	rest := normalized[len("---\n"):]
-	end := strings.Index(rest, "\n---")
-	if end < 0 {
+	before, after, ok := strings.Cut(rest, "\n---")
+	if !ok {
 		return nil, content, false
 	}
-	block := rest[:end]
-	tail := rest[end+len("\n---"):]
+	block := before
+	tail := after
 	tail = strings.TrimPrefix(tail, "\n")
 
 	parsed, err := ParseYAMLSubset(block)

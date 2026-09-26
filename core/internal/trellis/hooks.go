@@ -82,7 +82,7 @@ func formatHookStreams(stdout, stderr string) string {
 				fmt.Sprintf("\n… （另有 %d 个字符被截断）", len(text)-HookOutputLimitBytes)
 		}
 		b.WriteString("\n  " + name + ":")
-		for _, line := range strings.Split(text, "\n") {
+		for line := range strings.SplitSeq(text, "\n") {
 			b.WriteString("\n    " + line)
 		}
 	}

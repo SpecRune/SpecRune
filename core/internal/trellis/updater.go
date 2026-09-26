@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -181,7 +182,7 @@ func LoadUpdateSkipPaths(cwd string) []string {
 	}
 	var out []string
 	inUpdate, inSkip := false, false
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		trimmed := strings.TrimRight(line, " \t\r")
 
 		switch {
@@ -599,13 +600,7 @@ func ClassifySafeFileDeletes(migrations []MigrationItem, cwd string, skipPaths [
 			continue
 		}
 		hash := ComputeHash(string(raw))
-		matched := false
-		for _, allowed := range item.AllowedHashes {
-			if allowed == hash {
-				matched = true
-				break
-			}
-		}
+		matched := slices.Contains(item.AllowedHashes, hash)
 		if matched {
 			out = append(out, SafeFileDelete{Item: item, Action: "delete"})
 		} else {
@@ -833,10 +828,7 @@ func applyDelete(cwd string, item MigrationItem, action MigrationAction) error {
 func CompareVersions(left, right string) int {
 	l := versionSegments(left)
 	r := versionSegments(right)
-	n := len(l)
-	if len(r) > n {
-		n = len(r)
-	}
+	n := max(len(r), len(l))
 	for i := 0; i < n; i++ {
 		lv, rv := 0, 0
 		if i < len(l) {
@@ -968,7 +960,7 @@ func ExtractUserConfigBlocks(diskContent, templateContent string) string {
 
 func topLevelKeys(content string) map[string]bool {
 	out := map[string]bool{}
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		trimmed := strings.TrimRight(line, " \t\r")
 		if topLevelKeyRe.MatchString(trimmed) {
 			out[trimmed[:strings.Index(trimmed, ":")]] = true

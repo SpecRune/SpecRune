@@ -3,6 +3,7 @@ package trellis
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -54,8 +55,7 @@ func DetectPlatform() string {
 	// 退一步：从可执行文件路径里认目录名（`.claude/`、`.pi/` 等）。
 	if exe, err := os.Executable(); err == nil {
 		parts := strings.Split(filepath.ToSlash(exe), "/")
-		for i := len(parts) - 1; i >= 0; i-- {
-			name := parts[i]
+		for _, name := range slices.Backward(parts) {
 			if !strings.HasPrefix(name, ".") {
 				continue
 			}
@@ -123,8 +123,8 @@ func platformFromContextKey(contextKey string) string {
 		return ""
 	}
 	prefix := contextKey
-	if i := strings.Index(contextKey, "_"); i >= 0 {
-		prefix = contextKey[:i]
+	if before, _, ok := strings.Cut(contextKey, "_"); ok {
+		prefix = before
 	}
 	if knownPlatforms[prefix] {
 		return prefix

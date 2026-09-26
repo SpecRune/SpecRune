@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -374,9 +376,7 @@ func computeRecordFingerprint(payload map[string]any) string {
 // computeLegacyFingerprint 是 v1 指纹，只用于**读取**旧标记。
 func computeLegacyFingerprint(payload map[string]any, date string) string {
 	merged := make(map[string]any, len(payload)+1)
-	for k, v := range payload {
-		merged[k] = v
-	}
+	maps.Copy(merged, payload)
 	merged["date"] = date
 	return hashPayload(merged)
 }
@@ -611,7 +611,7 @@ func parseCommitTokens(commit string) ([]string, error) {
 	}
 	var tokens []string
 	seen := map[string]bool{}
-	for _, part := range strings.Split(raw, ",") {
+	for part := range strings.SplitSeq(raw, ",") {
 		token := strings.TrimSpace(part)
 		if token == "" {
 			continue
@@ -634,11 +634,11 @@ func parseCommitTokens(commit string) ([]string, error) {
 func parseSubjectOverrides(values []string) (map[string]string, error) {
 	overrides := map[string]string{}
 	for _, raw := range values {
-		idx := strings.Index(raw, "=")
-		if idx < 0 {
+		before, after, ok := strings.Cut(raw, "=")
+		if !ok {
 			return nil, fmt.Errorf("非法的 --commit-subject %q：需要 <oid>=<subject> 形式", raw)
 		}
-		oidPart, subject := raw[:idx], raw[idx+1:]
+		oidPart, subject := before, after
 		oid := strings.ToLower(strings.TrimSpace(oidPart))
 		subject = strings.TrimSpace(subject)
 		if !commitTokenRe.MatchString(oid) {
@@ -708,13 +708,7 @@ func buildCommitEvidence(repoRoot string, tokens []string, overrides map[string]
 
 	var unused []string
 	for oid := range overrides {
-		found := false
-		for _, t := range tokens {
-			if t == oid {
-				found = true
-				break
-			}
-		}
+		found := slices.Contains(tokens, oid)
 		if !found {
 			unused = append(unused, oid)
 		}
@@ -841,10 +835,7 @@ func findMarkerEntries(devDir, marker string) []struct {
 				continue
 			}
 			num := -1
-			low := i - 3
-			if low < 0 {
-				low = 0
-			}
+			low := max(i-3, 0)
 			for j := i - 1; j >= low; j-- {
 				if m := sessionHeadingRe.FindStringSubmatch(lines[j]); m != nil {
 					num, _ = strconv.Atoi(m[1])
@@ -907,10 +898,7 @@ func indexHasSessionRow(indexFile string, sessionNum int) bool {
 // 上游在标记下方两行渲染它。这里扫一个短窗口而不是取固定偏移：这样即使
 // 表头周围的空行数以后变了也还成立，同时在能碰到下一条记录之前就停住。
 func entryDateOf(lines []string, markerIndex int) string {
-	end := markerIndex + 6
-	if end > len(lines) {
-		end = len(lines)
-	}
+	end := min(markerIndex+6, len(lines))
 	for _, line := range lines[markerIndex+1 : end] {
 		if m := entryDateRe.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
 			return m[1]
@@ -1606,9 +1594,7 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 	for state.State == SessionStateCommitted {
 		generation++
 		gen := make(map[string]any, len(payload)+1)
-		for k, v := range payload {
-			gen[k] = v
-		}
+		maps.Copy(gen, payload)
 		gen["generation"] = generation
 		marker = renderMarker(computeRecordFingerprint(gen))
 		state, err = classifyRecord(repoRoot, devDir, indexFile, marker)

@@ -5,6 +5,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -212,12 +213,7 @@ func IsManagedPath(posixPath string) bool {
 // IsManagedRootDir 判断一个目录名是否是受管根目录（不可删除）。
 func IsManagedRootDir(dirName string) bool {
 	normalized := toPosixPath(dirName)
-	for _, dir := range AllManagedDirs {
-		if normalized == dir {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(AllManagedDirs, normalized)
 }
 
 // CleanupEmptyDirs 自下而上删除变空的受管父目录。

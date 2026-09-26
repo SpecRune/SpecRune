@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -463,9 +464,7 @@ func StageAblationTransaction(input StageAblationInput, options StageAblationOpt
 		configPlatforms = []string{}
 	}
 	manifest := map[string]string{}
-	for k, v := range input.Manifest {
-		manifest[k] = v
-	}
+	maps.Copy(manifest, input.Manifest)
 
 	entries := append([]AblationEntry(nil), input.Entries...)
 	// 浅路径在前：还原与回滚都按这个顺序，父目录必须先于子项就位。
@@ -1079,7 +1078,7 @@ func acquireAblationLock(paths TransactionPaths) error {
 	if err := ensurePrivateDir(paths.StateRoot); err != nil {
 		return err
 	}
-	for attempt := 0; attempt < 2; attempt++ {
+	for range 2 {
 		f, err := os.OpenFile(paths.LockFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err == nil {
 			_, _ = f.WriteString(fmt.Sprintf("%d", os.Getpid()))

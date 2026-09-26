@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -61,12 +63,7 @@ var taskFieldOrder = []string{
 }
 
 func isKnownTaskField(key string) bool {
-	for _, k := range taskFieldOrder {
-		if k == key {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(taskFieldOrder, key)
 }
 
 // MarshalTaskJSON 按上游格式序列化 task.json：indent=2、不转义非 ASCII、
@@ -560,9 +557,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	}
 
 	meta := map[string]string{}
-	for k, v := range p.Meta {
-		meta[k] = v
-	}
+	maps.Copy(meta, p.Meta)
 
 	taskData := map[string]any{
 		"id":            slug,

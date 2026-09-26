@@ -272,7 +272,7 @@ func SubmodulePaths(repoRoot string) map[string]string {
 	}
 	out := map[string]string{}
 	name := ""
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		t := strings.TrimSpace(line)
 		if m := submoduleHeaderRe.FindStringSubmatch(t); m != nil {
 			name = m[1]

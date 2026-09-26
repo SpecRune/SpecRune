@@ -90,10 +90,7 @@ func DecodeUTF8Lossy(b []byte) string {
 			i = j
 			continue
 		}
-		consumed := j - i
-		if consumed < 1 {
-			consumed = 1
-		}
+		consumed := max(j-i, 1)
 		sb.WriteString("\uFFFD")
 		i += consumed
 	}
