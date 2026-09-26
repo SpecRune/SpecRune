@@ -363,7 +363,7 @@ export default function specruneExtension(pi: PiApi): void {
     description:
       "Dispatch a SpecRune workflow sub-agent (implement / check / research) with the active task's curated context. Blocks until the sub-agent finishes and returns its report.",
     promptGuidelines: [
-      "Use trellis_subagent for Trellis workflow work: implementation goes to trellis-implement, review goes to trellis-check, and codebase investigation goes to trellis-research.",
+      "Use trellis_subagent for Trellis workflow work: implementation goes to trellis-implement, review goes to trellis-check, and investigation goes to trellis-research when the reading spans five or more files, the answers live outside the repository yet affect requirements, or the reading itself would crowd out the main session's context.",
       "The sub-agent already receives the task's curated spec and research context; do not paste file contents into the prompt.",
     ],
     parameters: {
