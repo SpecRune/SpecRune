@@ -22,7 +22,12 @@ import {
 } from "./api";
 import { diffLines } from "./diff";
 import { esc, bytes, ago, statusPill, statePill } from "./ui";
-import { renderMarkdown, fallbackHtml } from "./md";
+import { renderMarkdown, fallbackHtml, type LinkResolver } from "./md";
+
+// 列表截断上限：数值与既有行为一致，只是从「静默丢弃」改为「可见截断」
+// 并可展开（需求规格 §18.5）。
+const SPEC_LIMIT = 40;
+const SNAP_LIMIT = 30;
 
 interface AppState {
   snap: StatusSnapshot | null;
@@ -46,6 +51,10 @@ interface AppState {
   // 子代理 / 会话行展开（键 = id / contextKey）
   openSub: Record<string, boolean>;
   openSess: Record<string, boolean>;
+  // 列表截断展开态（§18.5）：默认保留前 N 条，点「显示全部」后全量渲染；
+  // 与详情缓存同一批在切仓库时重置，防串仓。
+  showAllSpecs: boolean;
+  showAllSnaps: boolean;
 }
 
 // App 持有全部看板状态，负责拉取、汇总与渲染。
@@ -69,6 +78,8 @@ class App {
     openSpec: {},
     openSub: {},
     openSess: {},
+    showAllSpecs: false,
+    showAllSnaps: false,
   };
   private unsub: (() => void) | null = null;
 
@@ -85,22 +96,40 @@ class App {
       <main>
         <div id="alerts"></div>
         <div class="grid cards" id="stats"></div>
-        <h2>仓库</h2>
+        <h2 id="sec-repos">仓库</h2>
         <div class="grid cols">
           <div class="panel"><ul class="repos" id="repos"></ul></div>
           <div id="repodetail"><div class="empty">选择一个仓库查看详情</div></div>
         </div>
-        <h2>注入快照</h2>
+        <h2 id="sec-snapshots">注入快照</h2>
         <div id="diffbar"></div>
         <div class="panel" id="snapshots"><div class="empty">—</div></div>
         <div class="panel" id="snapdiff" style="display:none"></div>
         <h2>会话指针</h2>
         <div class="panel" id="sessions"><div class="empty">—</div></div>
-        <h2>子代理</h2>
+        <h2 id="sec-subagents">子代理</h2>
         <div class="panel sublive" id="sublive" style="display:none"></div>
         <div class="panel" id="subagents"><div class="empty">—</div></div>
       </main>
     `;
+    // 统计卡片点击滚动到对应区块（§18.5）。委托挂在 #stats 上：
+    // 卡片随刷新重画，容器不动，这里只需挂一次。
+    document.getElementById("stats")!.addEventListener("click", (ev) => {
+      const card = (ev.target as HTMLElement).closest<HTMLElement>(".card[data-target]");
+      if (!card) return;
+      document.getElementById(card.getAttribute("data-target")!)?.scrollIntoView({ behavior: "smooth" });
+    });
+    // 文档正文里的站内链接（§18.5）：委托挂在 #repodetail 容器上，
+    // 正文随展开重画，容器不动，同样只挂一次。阻断冒泡：不让外层
+    // 行点击把正在阅读的展开区收起。
+    document.getElementById("repodetail")!.addEventListener("click", (ev) => {
+      const link = (ev.target as HTMLElement).closest<HTMLElement>("a.md-link-internal");
+      if (!link) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const path = link.getAttribute("data-spec-path");
+      if (path) this.openSpecRow(path);
+    });
     document.getElementById("refresh")!.addEventListener("click", () => this.refresh());
     const auto = document.getElementById("autobtn")!;
     auto.addEventListener("click", () => {
@@ -171,23 +200,26 @@ class App {
         k: "仓库",
         v: repos.length,
         sub: repos.filter((r) => r.missing).length + " 个路径失效",
+        target: "sec-repos",
       },
       {
         k: "活跃任务",
         v: activeCount,
         sub: "共 " + taskCount + " 个未归档任务",
+        target: "repodetail",
       },
-      { k: "注入快照", v: snaps.length, sub: "当前仓库保留量" },
+      { k: "注入快照", v: snaps.length, sub: "当前仓库保留量", target: "sec-snapshots" },
       {
         k: "子代理",
         v: (s.daemon && s.daemon.subagents ? s.daemon.subagents.length : 0),
         sub: "已记录的运行实例",
+        target: "sec-subagents",
       },
     ];
     document.getElementById("stats")!.innerHTML = cards
       .map(
         (c) =>
-          `<div class="card"><div class="k">${esc(c.k)}</div><div class="v">${esc(
+          `<div class="card" data-target="${esc(c.target)}"><div class="k">${esc(c.k)}</div><div class="v">${esc(
             c.v,
           )}</div><div class="sub">${esc(c.sub)}</div></div>`,
       )
@@ -249,6 +281,8 @@ class App {
         this.state.openSpec = {};
         this.state.openSess = {};
         this.state.openArchive = false;
+        this.state.showAllSpecs = false;
+        this.state.showAllSnaps = false;
         void this.loadRepo();
         this.renderRepos();
         this.renderDiffBar();
@@ -273,13 +307,23 @@ class App {
     let html = "";
 
     if (r.activeTask) {
-      html += `<div class="panel"><div style="padding:14px 16px"><div class="row"><b style="font-size:15px">${esc(
-        r.activeTaskName || r.activeTask,
-      )}</b>${statusPill(r.activeStatus)}<span class="muted">当前活跃任务</span></div><dl class="kv" style="margin-top:10px"><dt>引用</dt><dd>${esc(
-        r.activeTask,
-      )}</dd><dt>开发者</dt><dd>${esc(r.developer || "—")}</dd><dt>最近活动</dt><dd>${esc(
-        ago(r.lastActive),
-      )}</dd></dl></div></div>`;
+      // 面板可点开任务详情（§18.5）：复用任务行的 openTask 状态与三态渲染。
+      // ref 优先取 /api/tasks 的 active（目录名形式，与任务行的展开键一致），
+      // 任务列表拉取失败时退回 status 里的仓库相对路径——两种形式
+      // ResolveTaskRef 都认（trellis/paths.go 收敛点）。
+      const ref = (t && t.active) || r.activeTask;
+      const open = !!this.state.openTask[ref];
+      html +=
+        `<div class="panel activetask" data-ref="${esc(ref)}">` +
+        `<div class="activetask-head"><div class="row"><b style="font-size:15px">${esc(
+          r.activeTaskName || r.activeTask,
+        )}</b>${statusPill(r.activeStatus)}<span class="muted">当前活跃任务</span></div><dl class="kv" style="margin-top:10px"><dt>引用</dt><dd>${esc(
+          r.activeTask,
+        )}</dd><dt>开发者</dt><dd>${esc(r.developer || "—")}</dd><dt>最近活动</dt><dd>${esc(
+          ago(r.lastActive),
+        )}</dd></dl></div>` +
+        (open ? `<div class="detail-panel">${this.taskDetailInnerHtml(ref)}</div>` : "") +
+        "</div>";
     } else {
       html += `<div class="warnbox">该仓库没有活跃任务。没有会话指针时注入只能落在 <code>no_task</code> 状态。</div>`;
     }
@@ -305,8 +349,14 @@ class App {
     const specs = this.state.specs || [];
     if (specs.length > 0) {
       html += `<div class="panel"><div style="padding:10px 16px" class="muted">规范文件 ${specs.length} 个（点击行展开正文）</div><table><thead><tr><th></th><th>路径</th><th>标题</th><th>大小</th></tr></thead><tbody>`;
-      html += specs.slice(0, 40).map((sp) => this.specRowHtml(sp)).join("");
-      html += "</tbody></table></div>";
+      const shown = this.state.showAllSpecs ? specs : specs.slice(0, SPEC_LIMIT);
+      html += shown.map((sp) => this.specRowHtml(sp)).join("");
+      html += "</tbody></table>";
+      if (!this.state.showAllSpecs && specs.length > SPEC_LIMIT) {
+        // 截断必须可见（§18.5）：被隐藏的条目数量明确给出
+        html += `<button class="show-all" data-show="specs">显示全部（共 ${specs.length} 条）</button>`;
+      }
+      html += "</div>";
     }
 
     document.getElementById("repodetail")!.innerHTML = html;
@@ -385,7 +435,7 @@ class App {
         : "";
       let body: string;
       try {
-        body = renderMarkdown(doc.content);
+        body = renderMarkdown(doc.content, this.mdLinkResolver(d.path));
       } catch {
         body = fallbackHtml(doc.content);
       }
@@ -448,7 +498,10 @@ class App {
     if (open) {
       let body: string;
       try {
-        body = renderMarkdown(sp.content || "");
+        // mdLinkResolver 的基准是文件所在目录；sp.path 含文件名，直接拼
+        // 会得到「文件名/链接」这种永不命中的路径，必须先取目录。
+        const dir = sp.path.split("/").slice(0, -1).join("/");
+        body = renderMarkdown(sp.content || "", this.mdLinkResolver(dir));
       } catch {
         body = fallbackHtml(sp.content || "");
       }
@@ -482,6 +535,75 @@ class App {
         this.renderRepoDetail();
       });
     });
+    // 活跃任务面板点击展开详情（§18.5）：展开区内部的点击
+    // （选正文、站内链接）不应把面板收起。
+    document.querySelectorAll<HTMLElement>("#repodetail .activetask").forEach((p) => {
+      p.addEventListener("click", (ev) => {
+        if ((ev.target as HTMLElement).closest(".detail-panel")) return;
+        const ref = p.getAttribute("data-ref")!;
+        this.state.openTask[ref] = !this.state.openTask[ref];
+        this.renderRepoDetail();
+        if (this.state.openTask[ref]) void this.loadTaskDetail(ref);
+      });
+    });
+    document.querySelectorAll<HTMLElement>("#repodetail .show-all").forEach((b) => {
+      b.addEventListener("click", () => {
+        this.state.showAllSpecs = true;
+        this.renderRepoDetail();
+      });
+    });
+  }
+
+  // -------------------------------------------------------------- 站内链接解析（§18.5）
+
+  // mdLinkResolver 生成文档正文的站内链接解析器。fromDir 是所在文件的
+  // 仓库相对目录（规范文件 / 任务目录），相对链接以它为基准归一化后查
+  // 当前规范列表：命中 → 站内跳转；未命中 → 不可用态。任务产物里指向
+  // 任务目录自身文件的引用也走同一套：不在规范列表里，自然落 missing，
+  // 不为它们扩大 §18.2 收窄的 API 可读面。
+  private mdLinkResolver(fromDir: string): LinkResolver {
+    return (href: string, text: string): string | null => {
+      // 页内锚点 / 仓库根绝对路径 / 带 scheme 的目标（含 http(s):）：
+      // 交回渲染器默认行为，转义模型不变。
+      if (href.startsWith("#") || href.startsWith("/")) return null;
+      if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return null;
+      const target = this.resolveSpecTarget(href, fromDir);
+      if (target) {
+        return `<a class="md-link-internal" data-spec-path="${esc(target)}">${text}</a>`;
+      }
+      return `<span class="md-link-missing" title="控制台内不可用">${text}</span>`;
+    };
+  }
+
+  // resolveSpecTarget 把相对链接归一化为仓库相对路径并在规范列表里查找，
+  // 命中返回该路径。纯字符串演算不碰磁盘；`..` 越出仓库根视为未命中。
+  private resolveSpecTarget(href: string, fromDir: string): string | null {
+    const rel = href.split("#")[0].trim();
+    if (!rel) return null;
+    const parts: string[] = [];
+    for (const seg of (fromDir ? fromDir + "/" : "").concat(rel).split("/")) {
+      if (seg === "" || seg === ".") continue;
+      if (seg === "..") {
+        parts.pop();
+        continue;
+      }
+      parts.push(seg);
+    }
+    if (parts.length === 0) return null;
+    const norm = parts.join("/");
+    return this.state.specs.some((sp) => sp.path === norm) ? norm : null;
+  }
+
+  // openSpecRow 展开指定规范行并滚动可见；目标行被截断隐藏时先展开全量。
+  private openSpecRow(path: string): void {
+    this.state.openSpec[path] = true;
+    this.renderRepoDetail();
+    const sel = `#repodetail tr.spec-row[data-path="${cssEscape(path)}"]`;
+    if (!document.querySelector(sel) && !this.state.showAllSpecs) {
+      this.state.showAllSpecs = true;
+      this.renderRepoDetail();
+    }
+    document.querySelector<HTMLElement>(sel)?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   // -------------------------------------------------------------- 快照
@@ -493,12 +615,22 @@ class App {
         '<div class="empty">还没有注入快照。运行 <code>specrune task start &lt;任务&gt;</code> 或让子代理派发一次即可生成。</div>';
       return;
     }
-    const html = snaps
-      .slice(0, 30)
-      .map((s) => this.snapshotRow(s))
-      .join("");
+    const shown = this.state.showAllSnaps ? snaps : snaps.slice(0, SNAP_LIMIT);
+    const html =
+      shown
+        .map((s) => this.snapshotRow(s))
+        .join("") +
+      (!this.state.showAllSnaps && snaps.length > SNAP_LIMIT
+        ? `<button class="show-all" data-show="snaps">显示全部（共 ${snaps.length} 条）</button>`
+        : "");
     document.getElementById("snapshots")!.innerHTML = html;
 
+    document.querySelectorAll<HTMLElement>("#snapshots .show-all").forEach((b) => {
+      b.addEventListener("click", () => {
+        this.state.showAllSnaps = true;
+        this.renderSnapshots();
+      });
+    });
     document.querySelectorAll<HTMLElement>("#snapshots .snap-head").forEach((h) => {
       h.addEventListener("click", (ev) => {
         const id = h.getAttribute("data-id")!;
@@ -828,7 +960,7 @@ class App {
               )}%"></i></span><span class="mono pct">${pct}%</span>`;
         const note = e.detail || e.tool || "";
         return (
-          `<div class="sl-row"><span class="mono role">${esc(e.role || "—")}</span>` +
+          `<div class="sl-row" data-id="${esc(e.id)}"><span class="mono role">${esc(e.role || "—")}</span>` +
           `<span class="pill ${esc(e.event)}">${esc(e.event)}</span>` +
           bar +
           `<span class="muted note">${esc(note)}</span></div>`
@@ -838,6 +970,33 @@ class App {
     box.innerHTML =
       '<div class="sl-head">最近活动<span class="muted"> · 由守护进程推送，未经刷新</span></div>' +
       rows;
+    box.querySelectorAll<HTMLElement>(".sl-row").forEach((row) => {
+      row.addEventListener("click", () => {
+        const id = row.getAttribute("data-id");
+        if (id) this.locateSubagent(id, row);
+      });
+    });
+  }
+
+  // locateSubagent 把活动条点击定位到子代理表对应行并展开（§18.5）。
+  // 守护进程不再持有该实例（已结束）时表里无对应行：行内退化为空态提示，
+  // 比静默无响应诚实。
+  private locateSubagent(id: string, row: HTMLElement): void {
+    if (row.classList.contains("sl-missing")) return;
+    const target = document.querySelector<HTMLElement>(
+      `#subagents tr.sub-row[data-id="${cssEscape(id)}"]`,
+    );
+    if (!target) {
+      row.classList.add("sl-missing");
+      row.removeAttribute("data-id");
+      row.innerHTML = `<span class="muted">实例 ${esc(id)} 已结束，子代理表中没有对应行。</span>`;
+      return;
+    }
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (!this.state.openSub[id]) {
+      this.state.openSub[id] = true;
+      this.renderSubagents();
+    }
   }
 }
 

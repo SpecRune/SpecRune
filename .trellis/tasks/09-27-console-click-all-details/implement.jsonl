@@ -1,0 +1,2 @@
+{"file":"docs/需求规格.md","reason":"§18 控制台契约：markdown 转义优先模型、API 键名对齐、只读边界与非目标，本次交互增补必须维持"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"构建入口（task build:console / task build）与提交前自查"}
