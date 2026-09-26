@@ -1,0 +1,357 @@
+# Development Workflow
+
+This document defines how a development session runs in this repository. It is
+read by the AI at session start and parsed by tooling for the per-turn state
+breadcrumb. Change it deliberately — the blocks below are load-bearing.
+
+## Core Principles
+
+1. **Specs before code.** Spec files under `.trellis/spec/` describe how this project
+   does things. Read the relevant ones before writing code that touches them.
+2. **One active task at a time.** Work is scoped to a task. The per-turn
+   breadcrumb reports which one, and its state decides what happens next.
+3. **Artifacts are the handoff.** Requirements, design and plan live in the task
+   directory as markdown. They are the contract between planning and execution.
+4. **Context is curated, not dumped.** Sub-agents receive exactly the spec and
+   research files listed in their jsonl manifest. Adding a file to a manifest is
+   a deliberate act.
+
+## SpecRune System
+
+### Developer Identity
+
+`.trellis/.developer` holds your name and is gitignored — identity is per person,
+not per project. In a linked git worktree the file is read from the main
+checkout, so `git worktree add` does not lose it.
+
+Override with the `TRELLIS_DEVELOPER` environment variable. Tasks record both a
+`creator` and an `assignee`; assignee defaults to you.
+
+### Spec System
+
+```
+.trellis/spec/<package>/<layer>/index.md    spec entry point for one layer
+.trellis/spec/guides/index.md               cross-cutting thinking guides
+```
+
+Spec files are plain markdown with no frontmatter. A file named `index.md` is an
+entry point and may carry a `## Guidelines Index` table linking to sibling files;
+those links are followed when the index is injected.
+
+Package is omitted in a single-repo project. Declare `packages:` in
+`config.yaml` to scope specs per package in a monorepo.
+
+### Task System
+
+```
+.trellis/tasks/<MM-DD-slug>/
+  task.json          metadata (status, assignee, parent/children, branch)
+  prd.md             requirements and acceptance criteria
+  design.md          technical design          (complex tasks)
+  implement.md       execution plan            (complex tasks)
+  implement.jsonl    context manifest for the implement sub-agent
+  check.jsonl        context manifest for the check sub-agent
+  research/          research output
+.trellis/tasks/archive/<YYYY-MM>/...            archived tasks
+```
+
+`implement.jsonl` and `check.jsonl` are seeded empty on sub-agent-capable
+platforms and curated during planning: one JSON object per line,
+`{"file": "<path>", "reason": "<why>"}`. Spec and research documents only —
+never code paths.
+
+### Workspace System
+
+```
+.trellis/workspace/<developer>/index.md     your task index
+.trellis/workspace/<developer>/journal-N.md session journal (rotates)
+```
+
+The journal is an append-only record of what happened, written at the end of a
+session. It is not a changelog of code — that is what git history is for.
+
+### Active Task
+
+The active task is a **session-scoped pointer**, stored at
+`.trellis/.runtime/sessions/<context-key>.json`. The context key is derived from the
+platform and that session's own id.
+
+There is no fallback and no guessing. If a session has no identity, it has no
+active task, and every command says so plainly. Inferring "the active task"
+from how many session files happen to exist is how a session ends up writing to
+another session's task.
+
+## Phase Index
+
+The three phases below are the whole workflow. Each has a step list; steps
+marked `[required]` are gates, the rest are tool calls you reach for when the
+task needs them.
+
+### Request Triage
+
+Not every request is a task. Fix a typo, answer a question, adjust a comment —
+just do it. Create a task when the work has requirements worth writing down and
+an outcome someone can accept or reject.
+
+### Planning Artifacts
+
+A lightweight task can stay PRD-only. Add `design.md` when there is a real
+technical decision to make, and `implement.md` when execution needs an ordered
+plan. Adding an artifact you will not use is worse than not adding it.
+
+### Parent / Child Task Trees
+
+A task that is too large to finish in one session becomes a parent with child
+tasks. Children are full tasks: they get their own directory, their own
+artifacts, their own manifest. The parent tracks progress and nothing else.
+
+<!-- Per-turn breadcrumb: no active task (before Phase 1) -->
+```
+[workflow-state:no_task]
+No active task. If this request is task-shaped, start Phase 1 by creating one:
+  specrune task create "<title>" --description "<what it delivers>"
+Otherwise just answer it. Do not invent a task to look busy.
+[/workflow-state:no_task]
+```
+
+### Phase 1: Plan
+
+Understand the request, write it down, gather the context the executor will
+need, then activate the task.
+
+<!-- Per-turn breadcrumb: Phase 1 (status='planning') -->
+```
+[workflow-state:planning]
+Phase 1 — Plan. Active task: {task}
+Fill prd.md with requirements and acceptance criteria. Add design.md for real
+technical decisions. Curate implement.jsonl / check.jsonl before activating, or
+the sub-agents run with no spec context at all.
+Do not write implementation code in this phase.
+[/workflow-state:planning]
+```
+
+<!-- Per-turn breadcrumb: Phase 1 with codex.dispatch_mode=inline -->
+```
+[workflow-state:planning-inline]
+Phase 1 — Plan (inline mode). Active task: {task}
+Codex inline mode: specs are loaded through skills, not jsonl manifests. Read
+the relevant spec files directly. Fill prd.md, add design.md when needed.
+Do not write implementation code in this phase.
+[/workflow-state:planning-inline]
+```
+
+### Phase 2: Execute
+
+Implement against the specs and the plan, then check the result against both.
+
+<!-- Per-turn breadcrumb: Phase 2/3 (status='in_progress') -->
+```
+[workflow-state:in_progress]
+Phase 2 — Execute. Active task: {task}
+Implement following the specs and the task artifacts. Then run the check pass
+against check.jsonl. Fix what it finds before moving to Phase 3.
+[/workflow-state:in_progress]
+```
+
+<!-- Per-turn breadcrumb: Phase 2/3 with codex.dispatch_mode=inline -->
+```
+[workflow-state:in_progress-inline]
+Phase 2 — Execute (inline mode). Active task: {task}
+Codex inline mode: do the implement and check passes in this session. Read the
+relevant spec files directly instead of relying on injected context.
+[/workflow-state:in_progress-inline]
+```
+
+### Phase 3: Finish
+
+Verify, update the specs that the change made stale, commit, and archive.
+
+<!-- Per-turn breadcrumb: Phase 3 (status='completed') -->
+```
+[workflow-state:completed]
+Phase 3 — Finish. Active task: {task}
+Verify every acceptance criterion in prd.md. Update any spec this change made
+stale. Then commit and archive:
+  specrune task archive <task>
+[/workflow-state:completed]
+```
+
+### Rules
+
+- One active task per session. Switching tasks is `task start`, not a second pointer.
+- Archive before starting something unrelated. A task tree full of finished work
+  is a task tree nobody reads.
+- Never archive with an empty title or description — archive refuses it, and it
+  refuses it late.
+
+### Active Task Routing
+
+Commands take a task by name, by relative path, or by full path:
+
+```
+specrune task start my-task                        # suffix match, must be unique
+specrune task start .trellis/tasks/01-31-my-task   # exact
+specrune task start /abs/path/.trellis/tasks/...   # absolute
+```
+
+A bare name that matches more than one task is a failure, not a coin flip.
+Pass the full directory name.
+
+### Guardrails
+
+- Task references are confined to `.trellis/tasks/`. A reference that resolves
+  outside it is rejected — including one already written into a session file by
+  an older tool version.
+- Session pointers are never inferred. No identity means no active task.
+- Writes are atomic (temp file + rename). A crash mid-write leaves the previous
+  content intact rather than a truncated file.
+
+### Loading Step Detail
+
+This file carries the index and the phase summaries. The full body of a single
+step is loaded on demand:
+
+```bash
+specrune context --mode phase --step 1.1
+```
+
+## Phase 1: Plan
+
+#### 1.0 Create task `[required · once]`
+
+```bash
+specrune task create "<title>" --description "<what this task delivers>"
+```
+
+Creating a task activates it for this session, which moves the breadcrumb to
+`[workflow-state:planning]`. A task is a commit point: once it exists, the rest of
+this phase has somewhere to write its conclusions.
+
+#### 1.1 Requirement exploration `[required · repeatable]`
+
+Read the request against the codebase before writing requirements. The goal is
+to find the parts of the request that are underspecified — those are where the
+implementation will guess, and guesses are where rework comes from.
+
+Write findings into `prd.md`:
+
+- **Goal** — one paragraph, what changes for the user.
+- **Requirements** — what must be true when this is done.
+- **Acceptance Criteria** — how someone else verifies it. Checkable boxes, not
+  adjectives.
+
+#### 1.2 Research `[optional · repeatable]`
+
+Dispatch a research sub-agent when any of these trigger lines is met:
+
+- The investigation is expected to span five or more files, or needs to
+  reconstruct the shape of a large subsystem or historical module.
+- The answer lives outside this repository (dependency behavior, external APIs,
+  protocol docs) and the conclusion affects the requirements.
+- The reading itself would crowd out the main session's context — the kind of
+  reading whose details are no longer needed once the conclusions are written
+  down.
+
+Research output goes to `research/*.md` and is cited from a manifest. Research
+describes what exists; it does not recommend changes.
+
+#### 1.3 Configure context `[required · once]`
+
+Curate `implement.jsonl` and `check.jsonl` — one JSON object per line:
+
+```json
+{"file": ".trellis/spec/<pkg>/<layer>/index.md", "reason": "conventions for the code being changed"}
+```
+
+Spec and research documents only. A manifest with no real entries means every
+sub-agent runs with zero spec context, and `task start` refuses to activate such a
+task unless you pass `--allow-empty-context`.
+
+List what is available:
+
+```bash
+specrune packages
+specrune specs
+```
+
+#### 1.4 Activate task `[required · once]`
+
+```bash
+specrune task start <task>
+```
+
+This binds the task to this session, flips `planning` → `in_progress`, and records
+the checked-out branch. The breadcrumb moves to `[workflow-state:in_progress]`.
+
+#### 1.5 Completion criteria
+
+Phase 1 is done when `prd.md` has checkable acceptance criteria, `design.md` exists
+if there was a real design decision, both manifests have real entries, and the
+task is activated. Anything short of that means Phase 2 starts by guessing.
+
+## Phase 2: Execute
+
+#### 2.1 Implement `[required · repeatable]`
+
+Dispatch the implement sub-agent with the task's prompt. It receives the curated
+manifests plus `prd.md`, `design.md` and `implement.md`.
+
+The implement agent modifies code and does not commit. If the injected context is
+missing something it needs, add it to `implement.jsonl` and re-dispatch — do not
+paste the spec into the prompt by hand, because the next dispatch will not have
+it.
+
+#### 2.2 Quality check `[required · repeatable]`
+
+Dispatch the check sub-agent. It compares the working tree against the specs and
+fixes what it finds rather than only reporting it.
+
+The check pass reads `check.jsonl`, which is a different list from
+`implement.jsonl` on purpose: implementation needs conventions, verification needs
+the contracts those conventions are supposed to satisfy.
+
+#### 2.3 Rollback `[on demand]`
+
+If an approach turns out to be wrong, discard the changes and re-plan. Do not
+layer a correction on top of a wrong shape — the result reads as intentional.
+
+## Phase 3: Finish
+
+#### 3.2 Debug retrospective `[on demand]`
+
+If this task cost more than it should have, write down why while it is still
+fresh. A retrospective that names a specific cause ("the spec said X but the code
+did Y") is worth keeping; one that says "more testing needed" is not.
+
+#### 3.3 Spec update `[required · once]`
+
+If this change introduced a pattern, contract or convention that the specs do not
+describe, update them now. Read the target spec file before editing it — a
+duplicate section is worse than a missing one.
+
+Skip this for changes that introduce nothing new. Updating specs for a typo fix
+is noise that makes the real spec changes harder to find.
+
+#### 3.4 Commit changes `[required · once]`
+
+Commit the code and the spec updates together. A spec change without the code it
+describes cannot be reviewed.
+
+#### 3.5 Wrap-up reminder
+
+Verify every acceptance criterion in `prd.md` before archiving. Then:
+
+```bash
+specrune task archive <task>
+```
+
+Archive flips the status to `completed`, records the date, unlinks children, clears
+the session pointers aimed at it, moves the directory to
+`.trellis/tasks/archive/<YYYY-MM>/`, and commits.
+
+## Customizing the Workflow
+
+This file is yours. The parser depends on the structure described at the top of
+this document — the `## Phase Index` heading, the `[workflow-state:*]` blocks, and
+`#### N.M` step headings. Everything else is prose you can rewrite to match how your
+team actually works.

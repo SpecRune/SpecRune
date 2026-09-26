@@ -1,0 +1,87 @@
+# 质量规范
+
+> 覆盖依赖纪律、构建入口、测试纪律、jscompat 铁律与注释约定。
+> 这些多数是**发生过事故或被明确裁决过**的规则，来源笔记都给出链接。
+
+---
+
+## 构建与工具链
+
+- **唯一入口是仓库根 `Taskfile.yml`**：`task build` / `release`（三平台×两架构矩阵）/
+  `test` / `build:console` / `clean`。Go 任务统一 `dir: core`。
+- 静态单二进制：`CGO_ENABLED=0 go build -trimpath`（需求规格 §10）；版本号唯一
+  来源是 `git describe --tags`，经 `-ldflags -X main.version` 注入。忘打 tag
+  会出 `0.0.0-dev` 产物——发版清单里打 tag 在 release 之前。
+- 构建产物落仓库根 `bin/`，不进 Go module。
+- go-task 的 `dir` 必须写 task 级——**cmd 级 `dir` 会被静默忽略**（go-task 3.53.1
+  实测）。
+
+## 依赖纪律：stdlib 优先
+
+判断流程与完整选型表见需求规格 §10.3。直接依赖仅 4 个：
+`fsnotify`（文件监听）、`golang.org/x/sys`（对端凭据）、`golang.org/x/text`
+（jscompat 底座）、`modernc.org/sqlite`（纯 Go SQLite）。加新依赖必须先回答：
+stdlib 为什么不够、维护状态如何、是否破坏 `CGO_ENABLED=0`。
+
+已被否的选型（防重犯）：
+
+| 被否方案 | 原因 |
+|----------|------|
+| `flag` 包做子命令解析 | 在第一个位置参数后停止解析选项，`task create <title> --slug x` 直接失败 → 手写分发（`internal/cli/cli.go`；需求规格 §10.3） |
+| 第三方 YAML 库 | 子集解析器约 340 行可控，不支持的形态明确报错 |
+
+命令面未采用任何第三方框架（含 cobra 类）：手写分发已覆盖「子命令 + 位置参数 + 任意位置长选项 + 布尔短选项聚合 + 可重复选项」的现实需求；若将来替换分发器，先写决策笔记并更新本表。
+
+## jscompat 铁律
+
+任何包需要 JS 语义（完整大小写映射、UTF-16 码元长度、ECMAScript 空白集、
+ISO 毫秒时间戳、UTF-8 容错解码）**必须 import `internal/jscompat`**，禁止就地
+用 `strings.ToLower` / `strings.EqualFold` / `len(s)` 近似——偏差会让 Go 读不懂
+上游写下的磁盘格式，且逐处漂移无法审计。
+
+自查命令（应只命中与磁盘格式无关的纯内部展示路径）：
+
+```bash
+cd core && rg "strings.ToLower|strings.EqualFold" internal/
+```
+
+## 测试纪律
+
+- **`go test` 下禁止拉起守护进程**：任何会触发惰性启动链路的测试包必须带
+  TestMain 设置 `SPECRUNE_NO_DAEMON_SPAWN=1`（照抄 `internal/cli/main_test.go`）。
+  漏设的包一旦走到 spawn 就会递归拉起测试套件直至资源耗尽——2026-09-25 事故。
+  守护进程自身行为由 `internal/daemon` 的进程内 server 测试覆盖。
+- **测试不得在用户级仓库注册表留残留**：闸门只禁拉起不禁连接——本机守护进程
+  在线时，经 `call()` 的命令会把临时仓库根登记进 `repos.json`（规格 §10.4）。
+  凡会把临时仓库根送达守护进程的测试包，TestMain 必须「运行前快照 → 运行后
+  差集注销」，注销优先走 IPC（只改文件会被内存名单写回）。照抄
+  `internal/cli/main_test.go` + `registry_cleanup_test.go`。
+- **`go test` 前必须剥离 `SPECRUNE_REPO`**：仓库定位解析顺序是 `--repo` →
+  `SPECRUNE_REPO` → 从 Cwd 向上找，而扩展拉起 daemon 时会把 `SPECRUNE_REPO`
+  注入进程环境并经 `childEnv()` 全量透传给子代理——在子代理会话里跑
+  `go test` 时，`t.TempDir()` 隔离全部失效，生命周期测试会对**真实仓库**
+  执行 `uninstall --yes`（2026-09-26 事故，整个 dogfood `.trellis/` 被删）。
+  防线是 `internal/cli/main_test.go` 的 TestMain 剥离 + 哨兵测试
+  （`TestSuiteStartsWithoutRepoEnv`）；新增会消费该变量的包必须同批补同样的闸门。
+- 全量套件基线约 25 秒、退出码 0、零残留进程；明显变慢先查是否有人绕过了闸门。
+- 结构性约束用测试锁死，不靠约定：单 main（`TestSingleBinaryEntrypoint`）、
+  清单剪枝契约（`TestPruneKeepsMigrationDirKeys`）、spawn 闸门
+  （`TestSpawnDaemonRefusedUnderGoTest`）、平台一致性（`parity_test.go`）、
+  上游行为对照（`upstream_gaps_test.go`）。**修 bug 时先加复现测试再修。**
+- 命令行为测试走 `call()` 的本地兜底路径（daemon 不可用时的进程内直调），
+  不依赖真实守护进程。
+
+## 注释与文档约定
+
+- 注释解释**为什么**，不解释做了什么；复杂业务逻辑、模块限制、设计权衡必须注释。
+  `internal/mem/sqlite.go` 的包注释（三段式：约束→实测依据→策略）是范本。
+- 引用需求规格用 §N（如 §10.3），指 `docs/需求规格.md` 的节号；行为改动
+  先改规格再改代码。
+- 改机制必须同批写决策笔记（`.agents/notes/`，格式见其 README），
+  写前先检索历史：`rg --hidden --glob '!.agents/notes/archived/**' "<关键词>" .agents/notes/`。
+
+## 提交前自查
+
+```bash
+cd core && gofmt -l . && go vet ./... && go test ./... -count=1
+```

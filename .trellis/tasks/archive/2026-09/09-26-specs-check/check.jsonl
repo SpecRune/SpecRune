@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "审查测试纪律"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "审查退出码与错误路径"}

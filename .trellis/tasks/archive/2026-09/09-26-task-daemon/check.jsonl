@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "核对 UsageError/退出码 2 与帮助路径退出码 0 的实现是否符合契约"}
+{"file": "docs/需求规格.md", "reason": "对照 §14 契约逐条验收帮助三态、未知子命令清单与守护测试"}

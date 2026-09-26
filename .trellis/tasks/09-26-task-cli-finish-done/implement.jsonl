@@ -1,0 +1,6 @@
+{"file":"docs/需求规格.md","reason":"§15 状态终结契约（本任务新增的权威）；§4.2 状态词表、§14 CLI 自发现契约同在此文"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"UsageError/退出码 2 与可操作错误文案的约定"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"测试纪律：清单与帮助文案一致性锁死、提交前全绿"}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"新符号落在哪个文件/包：set-* 族、store/ops、cli 的模块边界"}
+{"file":".trellis/spec/backend/index.md","reason":"core/ 硬约束与 Go 惯例入口（go 命令只在 core/ 下执行）"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用 ClearTaskFromSessions 与 set-* 族写入模式，别重造指针清理/字段写入"}
