@@ -16,22 +16,25 @@ the questions that get skipped under time pressure.
 
 | Guide | Purpose | When to Use |
 |-------|---------|-------------|
+| [Karpathy-Ponytail Thinking Guide](./karpathy-ponytail-thinking-guide.md) | Smallest change that works: ladder, surgical diffs, root-cause fixes | Before every implementation and every review |
 | [Code Reuse Thinking Guide](./code-reuse-thinking-guide.md) | Spot a repeated pattern before it becomes a fifth implementation | When what you are about to write feels familiar |
 | [Cross-Layer Thinking Guide](./cross-layer-thinking-guide.md) | Trace data across layer boundaries | When a change touches three or more layers |
+| [Failure-Mode Thinking Guide](./failure-mode-thinking-guide.md) | Decide the failure path before the happy path | Any I/O, parsing, batching, fallback, or timeout |
+| [Test Thinking Guide](./test-thinking-guide.md) | Know what each test proves | Writing, trusting, or reviewing any test |
 
 ---
 
 ## Quick Reference: Thinking Triggers
 
-### Cross-Layer
+### Simplicity & Discipline
 
-- [ ] Does the change touch three or more layers?
-- [ ] Does the data format change between layers?
-- [ ] Do several consumers need the same value?
-- [ ] Are you unsure which layer a piece of logic belongs to?
-- [ ] Are you adding an event kind, a record format, a payload field, or a config key?
+- [ ] Are you about to build something that was never asked for?
+- [ ] Does an existing helper, the stdlib, or an installed dependency already do this?
+- [ ] Does every changed line trace to the task?
+- [ ] Does the bug fix land in the shared function, or only in the path the report named?
+- [ ] Does the non-trivial logic have one runnable check?
 
-→ Read the [Cross-Layer Thinking Guide](./cross-layer-thinking-guide.md)
+→ Read the [Karpathy-Ponytail Thinking Guide](./karpathy-ponytail-thinking-guide.md)
 
 ### Code Reuse
 
@@ -43,12 +46,43 @@ the questions that get skipped under time pressure.
 
 → Read the [Code Reuse Thinking Guide](./code-reuse-thinking-guide.md)
 
+### Cross-Layer
+
+- [ ] Does the change touch three or more layers?
+- [ ] Does the data format change between layers?
+- [ ] Do several consumers need the same value?
+- [ ] Are you unsure which layer a piece of logic belongs to?
+- [ ] Are you adding an event kind, a record format, a payload field, or a config key?
+
+→ Read the [Cross-Layer Thinking Guide](./cross-layer-thinking-guide.md)
+
+### Failure Modes
+
+- [ ] Does the change do I/O — files, network, sockets, processes?
+- [ ] Can step 4 fail after step 2 already took effect?
+- [ ] Are you about to write `_ =` in front of an error?
+- [ ] Are you choosing a default value, a fallback, or a timeout?
+- [ ] Is untrusted data entering the system here?
+
+→ Read the [Failure-Mode Thinking Guide](./failure-mode-thinking-guide.md)
+
+### Tests
+
+- [ ] Have you seen the new test fail?
+- [ ] Would it still pass if the feature it covers were deleted?
+- [ ] Would a pure refactor force you to change it?
+- [ ] Are the boundary and invalid inputs covered, or just the happy middle?
+
+→ Read the [Test Thinking Guide](./test-thinking-guide.md)
+
 ### Reviewing a Change
 
 - [ ] Is the finding verified against the code, or inferred from the diff?
-- [ ] Is the flagged data actually untrusted, or internal and already validated?
+- [ ] Does the diff contain refactors, formatting, or abstractions the task never asked for?
+- [ ] Do intentional simplifications carry a `ponytail:` comment naming the ceiling?
+- [ ] What happens when each new call fails — and would anyone notice?
 - [ ] Does a comment say the flagged behaviour is intentional?
-- [ ] Does the test still pass if the feature it covers is deleted?
+- [ ] Do new tests survive the deletion test?
 
 ---
 
@@ -67,7 +101,7 @@ This one habit prevents most "forgot to update the other place" defects.
 ## How to Use This Directory
 
 1. **Before coding** — skim the guide that matches the change you are about to make.
-2. **While coding** — when something feels repetitive, stop and read the reuse guide.
+2. **While coding** — when something feels repetitive or risky, stop and read the matching guide.
 3. **After a bug** — add the question that would have caught it to the relevant guide.
 
 ---

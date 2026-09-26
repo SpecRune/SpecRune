@@ -92,6 +92,23 @@ When adding a kind, a record format, a payload field or a config key, walk this 
 Each consumer declaring its own local type for a shared payload. It compiles, and
 it means a schema change has as many blast radii as there are consumers.
 
+```go
+// Wrong: three private shapes for one payload. Dropping a field in any hop
+// compiles fine — the flag just silently dies at the boundary.
+type cliOpts struct{ force bool }
+type rpcParams struct{ Force bool } // ← force never mapped in; nobody notices
+type daemonOpts struct{ force bool }
+
+// Correct: one shared wire type; every hop reads the same struct.
+type CreateParams struct {
+    Force bool `json:"force"`
+}
+```
+
+This repository has paid for this exact shape: a behavior switch parsed at the CLI,
+shipped over JSON-RPC to the daemon, lost in a hop that re-declared the payload —
+the feature "worked" everywhere except at the one boundary nobody traced.
+
 ### The Silent Boundary
 
 A layer that converts a failure into a default value. The caller cannot distinguish

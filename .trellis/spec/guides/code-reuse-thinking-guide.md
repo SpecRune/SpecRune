@@ -23,9 +23,20 @@ bend around.
 - **Second occurrence** — look at both. Are they the same rule, or the same shape?
 - **Third occurrence** — extract, and name it after the rule, not after the code.
 
-"Same shape" duplicates can stay duplicated; "same rule" duplicates cannot. Two
-functions that both loop over a list are not sharing a rule. Two functions that both
-compute the same cut-off date are.
+"Same shape" duplicates can stay duplicated; "same rule" duplicates cannot.
+
+```go
+// Same shape: both loop and count. Leave them alone — extracting would couple
+// Task and File for no shared rule, and the helper would grow flags.
+func activeTasks(tasks []Task) int   { /* loop */ }
+func openFiles(files []File) int     { /* loop */ }
+
+// Same rule: "finished work stays visible for 30 days". Two independent
+// copies of this deadline WILL drift. Extract once, name the rule.
+func archiveDeadline(now time.Time) time.Time {
+    return now.AddDate(0, 0, -30) // finished tasks archive after 30 days
+}
+```
 
 ---
 
@@ -67,9 +78,9 @@ A shared helper in `utils` has no owner and no reason to exist, which is why
 
 ## Naming the Extraction
 
-Name it after the rule it enforces, and say the rule in a comment. A function named
-after the operation it performs (`processData`) cannot be reused, because nobody
-can tell whether their case is included.
+Name it after the rule it enforces, and state the rule in a comment. A function
+named after the operation it performs (`processData`) cannot be reused, because
+nobody can tell whether their case is included.
 
 ---
 
