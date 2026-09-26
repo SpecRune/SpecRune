@@ -19,7 +19,7 @@ type PlatformInstallResult = PiInstallResult
 //
 // 落三样东西：
 //   - `.opencode/plugins/specrune.ts`       插件本体
-//   - `.opencode/agents/trellis-*.md`       子代理定义
+//   - `.opencode/agents/specrune-*.md`      子代理定义
 //   - `.opencode/commands/specrune/*.md`    命令（正文在 assets 包）
 //
 // 技能不在这个函数里：OpenCode v2 的发现路径包含共享根 `.agents/skills`

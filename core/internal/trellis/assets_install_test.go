@@ -181,7 +181,7 @@ func TestPlatformOfTemplateSharedAndNewPaths(t *testing.T) {
 		".pi/prompts/specrune-start.md":            "pi",
 		".opencode/skills/specrune-check/SKILL.md": "opencode",
 		".opencode/commands/specrune/start.md":     "opencode",
-		".opencode/agents/trellis-check.md":        "opencode",
+		".opencode/agents/specrune-check.md":       "opencode",
 	}
 	for p, want := range cases {
 		if got := PlatformOfTemplate(p); got != want {
@@ -249,12 +249,12 @@ func TestSkillsMigrationRegistered(t *testing.T) {
 // dirHasManifestEntries 随即判假，迁移永远卡在 Skip。
 func TestPruneKeepsMigrationDirKeys(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, ".pi/agents/trellis-check.md"), "x")
+	writeFile(t, filepath.Join(dir, ".pi/agents/specrune-check.md"), "x")
 	// 迁移源必须真的在盘上：分类器第一道闸门就是「源不在 → Skip」，
 	// 不写源会让测试测的变成那道闸门，而不是清单键保留。
 	writeFile(t, filepath.Join(dir, ".pi/skills/specrune-channel/SKILL.md"), "skill")
 	hashes := TemplateHashes{
-		".pi/agents/trellis-check.md":          ComputeHash("x"),
+		".pi/agents/specrune-check.md":         ComputeHash("x"),
 		".pi/skills/specrune-channel/SKILL.md": ComputeHash("skill"),
 		".pi/sessions/user.jsonl":              "poisoned",
 	}

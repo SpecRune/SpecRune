@@ -17,7 +17,7 @@ import (
 //	快照在编译成功处落盘，snapshotId 可回查；
 //	research 无 task 走规范目录树概览，implement / check 无 task 报错。
 //
-// 消费方是扩展的 trellis_subagent（execFile 异步读一行、解析一行），
+// 消费方是扩展的 specrune_subagent（execFile 异步读一行、解析一行），
 // 输出形态的任何漂移都会让派发链路第一跳就断。
 
 // runCompile 跑一次 context compile 并解析 stdout 的单行 JSON。

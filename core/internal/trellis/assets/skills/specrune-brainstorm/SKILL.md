@@ -47,7 +47,7 @@ your current understanding before asking follow-up questions.
    discussion (`specrune mem search "<topic>"`). When the investigation exceeds
    the research trigger lines — five or more files to read, answers outside the
    repository that affect requirements, or reading that would crowd out this
-   session's context — dispatch a `trellis-research` sub-agent to do the legwork
+   session's context — dispatch a `specrune-research` sub-agent to do the legwork
    and bring its conclusions back before continuing the question loop, instead
    of reading everything in this session.
 3. Separate what you found into: confirmed facts / product intent still needed
@@ -108,7 +108,7 @@ Before presenting the final summary, verify:
 - acceptance criteria describe observable outcomes
 - user-owned product / scope / UX / compatibility / risk decisions are resolved
 - blocking open questions are empty
-- technical unknowns are researched (a `trellis-research` sub-agent dispatch
+- technical unknowns are researched (a `specrune-research` sub-agent dispatch
   satisfies this gate) or deferred without changing MVP behavior
 - `prd.md` passed a convergence pass: repeated facts collapsed, resolved
   temporary sections folded in, no lost file:line anchors, decisions, or

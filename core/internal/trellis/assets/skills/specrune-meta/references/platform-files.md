@@ -6,7 +6,7 @@ Where each host picks SpecRune up, and what each file is for.
 
 | Path | Role |
 |------|------|
-| `.pi/agents/trellis-{implement,check,research}.md` | sub-agent definitions for Pi's native dispatch; frontmatter carries name / description / tools |
+| `.pi/agents/specrune-{implement,check,research}.md` | sub-agent definitions for Pi's native dispatch; frontmatter carries name / description / tools |
 | `.pi/prompts/specrune-{start,continue,finish-work}.md` | slash-command prompts, mounted via settings |
 | `.pi/extensions/specrune/index.ts` | extension: session identity, hook wiring, sub-agent isolation |
 | `.pi/settings.json` | **mixed-ownership** file: we add `"extensions": ["./extensions/specrune/index.ts"]`, `"prompts": ["./prompts"]`, and `enableSkillCommands`; every other key is the user's |
@@ -18,7 +18,7 @@ it, uninstall scrubs only our keys and leaves the rest.
 
 | Path | Role |
 |------|------|
-| `.opencode/agents/trellis-{implement,check,research}.md` | sub-agents (`description` + `mode: subagent` frontmatter; body is the system prompt) |
+| `.opencode/agents/specrune-{implement,check,research}.md` | sub-agents (`description` + `mode: subagent` frontmatter; body is the system prompt) |
 | `.opencode/commands/specrune/{start,continue,finish-work}.md` | slash commands → `/specrune/start` etc.; body is the prompt template |
 | `.opencode/plugins/specrune.ts` | plugin: session identity and hook wiring; auto-loaded from the directory |
 

@@ -441,13 +441,13 @@ func TestCleanupEmptyDirsRefusesEscape(t *testing.T) {
 func TestPruneOrphanManifestKeys(t *testing.T) {
 	dir := t.TempDir()
 	// 用注册表里真实存在的模板路径，否则 pi 不会被判为「已配置平台」。
-	writeFile(t, filepath.Join(dir, ".pi/agents/trellis-check.md"), "x")
+	writeFile(t, filepath.Join(dir, ".pi/agents/specrune-check.md"), "x")
 	hashes := TemplateHashes{
-		".pi/agents/trellis-check.md": ComputeHash("x"),
-		".pi/sessions/user.jsonl":     "poisoned",
-		".trellis/workflow.md":        "keep",
-		".trellis/spec/x/index.md":    "keep",
-		".some-other-tool/config.md":  "poisoned",
+		".pi/agents/specrune-check.md": ComputeHash("x"),
+		".pi/sessions/user.jsonl":      "poisoned",
+		".trellis/workflow.md":         "keep",
+		".trellis/spec/x/index.md":     "keep",
+		".some-other-tool/config.md":   "poisoned",
 	}
 	// ConfiguredPlatforms 从磁盘上的清单判定「装了哪些平台」，所以必须先落盘。
 	if err := SaveHashes(dir, hashes); err != nil {
