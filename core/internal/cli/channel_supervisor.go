@@ -903,6 +903,7 @@ func (a *App) channelSupervisor(args []string) error {
 	cmd := exec.Command(command, fullArgs...)
 	cmd.Dir = config.Cwd
 	cmd.Env = env
+	applyWorkerSpawnAttrs(cmd) // 无控制台宿主链派生 worker 不闪黑框，见 workerspawn_windows.go
 	stdinPipe, err := cmd.StdinPipe()
 	if err != nil {
 		return err
