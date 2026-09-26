@@ -272,11 +272,10 @@ func spawnDaemon() error {
 	// go test 下 os.Executable() 是测试二进制，它没有 "daemon run" 的分发
 	// 入口——生成的测试 main 把参数当位置参数忽略、直接再跑一遍完整测试
 	// 套件，套件里的惰性启动又拉起下一generation：2026-09-25 这条递归链
-	// 曾两分钟倍增出上百进程拖垮开发机（详见
-	// .agents/notes/implemented/testing/2026-09-25-no-daemon-spawn-under-go-test.md）。
+	// 曾两分钟倍增出上百进程拖垮开发机。
 	// 所有带本地实现的命令都有 call() 的本地兑底，测试不需要真守护进程；
 	// 用环境变量而不是 testing.Testing() 是有意的裁决：生产文件不 import
-	// testing（代价与维护契约见同一篇笔记）。
+	// testing，而环境变量是进程级可注入的最简通道。
 	if os.Getenv("SPECRUNE_NO_DAEMON_SPAWN") == "1" {
 		return errors.New("测试态禁止拉起守护进程（SPECRUNE_NO_DAEMON_SPAWN）：测试二进制会递归执行测试套件")
 	}

@@ -11,8 +11,7 @@ import (
 //
 // 此前的边界锚定正则照搬上游 Python 的 lookbehind/lookahead 写法，而 Go 的
 // RE2 不支持两种断言，Compile 当场 panic——任何 rename（含 --dry-run）都
-// 过不去。此前 trellis 包没有任何 rename 测试，panic 一直没暴露。见
-// .agents/notes/implemented/bug-fix/2026-09-25-rename-lookaround-regexp.md。
+// 过不去。此前 trellis 包没有任何 rename 测试，panic 一直没暴露。
 //
 // 同时锁三个边界语义：
 //  1. 独立提及 → 报告（journal 是自由文本，只报告绝不改写）；
