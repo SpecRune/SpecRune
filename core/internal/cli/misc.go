@@ -382,10 +382,19 @@ func (a *App) printInitResult(res *trellis.InitResult) {
 	fmt.Fprintln(a.Stdout, "  - specrune task create \"<标题>\" --description \"<描述>\"")
 }
 
+// repoSubcommands 是 repo 子命令清单（usage 提示与一致性测试共用）。
+var repoSubcommands = []string{"list", "register", "unregister"}
+
 // cmdRepo 管理仓库注册表。
 func (a *App) cmdRepo(args []string) error {
 	if len(args) == 0 {
 		args = []string{"list"}
+	}
+	// §14：帮助路径与 task/daemon 同构——不能是死胡同。
+	switch args[0] {
+	case "help", "-h", "--help":
+		a.repoHelp()
+		return nil
 	}
 	flags := parseArgs(args, "json")
 	sub := flags.arg(0)
@@ -472,13 +481,41 @@ func (a *App) cmdRepo(args []string) error {
 		fmt.Fprintf(a.Stdout, "✓ 已移除: %s\n", abs)
 		return nil
 	}
-	return usagef("未知的 repo 子命令: %s", sub)
+	return usagef("未知的 repo 子命令: %s（可用：%s）", sub, strings.Join(repoSubcommands, " / "))
+}
+
+// repoHelp 打印 repo 子命令的完整用法（§14）。文本与 repoSubcommands 的
+// 一致性由 help_test.go 锁死：清单加项漏改这里会先红。
+func (a *App) repoHelp() {
+	fmt.Fprint(a.Stdout, `specrune repo — 仓库注册表管理
+
+用法:
+  specrune repo <子命令> [参数]
+
+子命令:
+  list [--json]            列出已注册仓库（裸调用时的默认）
+  register <路径> [--alias A]
+                           登记一个仓库（缺省为当前目录；须已 specrune init）
+  unregister <路径>        从注册表移除一个仓库
+
+说明:
+  注册表是用户级文件（不在任何仓库内），守护进程按它决定监听哪些仓库。
+  守护进程未运行时 list 退为显示注册表文件的位置。
+
+  help, -h, --help         显示本帮助
+`)
 }
 
 // cmdSnapshot 查看注入快照。
 func (a *App) cmdSnapshot(args []string) error {
 	if len(args) == 0 {
 		args = []string{"list"}
+	}
+	// §14：帮助路径与 task/daemon 同构——不能是死胡同。
+	switch args[0] {
+	case "help", "-h", "--help":
+		a.snapshotHelp()
+		return nil
 	}
 	flags := parseArgs(args, "json", "full")
 	sub := flags.arg(0)
@@ -623,7 +660,32 @@ func (a *App) cmdSnapshot(args []string) error {
 		}
 		return nil
 	}
-	return usagef("未知的 snapshot 子命令: %s", sub)
+	return usagef("未知的 snapshot 子命令: %s（可用：%s）", sub, strings.Join(snapshotSubcommands, " / "))
+}
+
+// snapshotSubcommands 是 snapshot 子命令清单（usage 提示与一致性测试共用）。
+var snapshotSubcommands = []string{"list", "show", "diff"}
+
+// snapshotHelp 打印 snapshot 子命令的完整用法（§14）。文本与
+// snapshotSubcommands 的一致性由 help_test.go 锁死。
+func (a *App) snapshotHelp() {
+	fmt.Fprint(a.Stdout, `specrune snapshot — 注入快照回放与比较（可观测性，§4.4）
+
+用法:
+  specrune snapshot <子命令> [参数]
+
+子命令:
+  list [--json]            列出注入快照（每仓库保留最近 50 份；裸调用时的默认）
+  show <id> [--json] [--full]
+                           查看一份快照：命中清单、被裁原因、注入条目
+                           （--full 附注入块全文）
+  diff <旧id> <新id> [--json]
+                           比较两份快照的注入块（诊断前缀缓存失效）
+
+通用参数:
+  --repo <路径>            指定仓库根（默认从当前目录向上寻找）
+  help, -h, --help         显示本帮助
+`)
 }
 
 // cmdSubagent 查看子代理运行实例。
@@ -634,6 +696,12 @@ func (a *App) cmdSnapshot(args []string) error {
 func (a *App) cmdSubagent(args []string) error {
 	if len(args) == 0 {
 		args = []string{"list"}
+	}
+	// §14：帮助路径与 task/daemon 同构——不能是死胡同。
+	switch args[0] {
+	case "help", "-h", "--help":
+		a.subagentHelp()
+		return nil
 	}
 	flags := parseArgs(args, "json")
 	sub := flags.arg(0)
@@ -660,7 +728,30 @@ func (a *App) cmdSubagent(args []string) error {
 		}
 		return nil
 	}
-	return usagef("未知的 subagent 子命令: %s", sub)
+	return usagef("未知的 subagent 子命令: %s（可用：%s）", sub, strings.Join(subagentSubcommands, " / "))
+}
+
+// subagentSubcommands 是 subagent 子命令清单（usage 提示与一致性测试共用）。
+var subagentSubcommands = []string{"list"}
+
+// subagentHelp 打印 subagent 子命令的完整用法（§14）。文本与
+// subagentSubcommands 的一致性由 help_test.go 锁死。
+func (a *App) subagentHelp() {
+	fmt.Fprint(a.Stdout, `specrune subagent — 子代理运行实例查询
+
+用法:
+  specrune subagent <子命令>
+
+子命令:
+  list [--json]            列出子代理运行实例（裸调用时的默认）
+
+说明:
+  自研 spawn 链路已删除（§4.5：运输层在 pi-subagents 进程内），守护进程
+  不再持有子代理，list 当前恒为空集——保留命令面是为了与看板契约同步，
+  不是遗漏。
+
+  help, -h, --help         显示本帮助
+`)
 }
 
 func truncate(s string, n int) string {
