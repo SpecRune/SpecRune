@@ -125,18 +125,12 @@ func TestCheckSpecRefsSkipsSectionWhenDocMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 需求规格缺失：只报一条全局警告，§9 不再逐条报（否则全是噪声）
-	section := 0
+	// 需求规格缺失：§ 检查整体静默跳过，不产生任何 section-ref——
+	// 带编号的需求规格是本仓库约定，通用项目没有它，缺失不该让闸门常红（§12.3）
 	for _, p := range problems {
 		if p.Kind == RefKindSection {
-			section++
-			if p.SpecPath != RequirementDocRel {
-				t.Fatalf("需求规格缺失时 section-ref 只允许全局警告: %+v", p)
-			}
+			t.Fatalf("需求规格缺失时不应有任何 section-ref: %+v", p)
 		}
-	}
-	if section != 1 {
-		t.Fatalf("应只有一条需求规格缺失警告，实际 %d 条: %+v", section, problems)
 	}
 	if got := findProblems(problems, RefKindPath, ".agents/notes/implemented/architecture/2026-09-23-x.md"); len(got) != 1 {
 		t.Fatalf("路径检查不应受需求规格缺失影响: %+v", problems)

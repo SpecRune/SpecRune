@@ -14,6 +14,8 @@ import (
 // 不判断被引用内容的语义是否过时（§12.4 非目标）。
 
 // RequirementDocRel 是需求规格文档的仓库相对路径，§N 引用的对齐目标。
+// 带编号的需求规格是本仓库约定而非通用约定：文档缺失时 § 校验整体静默
+// 跳过（§12.3），不记 problem，否则 specs --check 在无此文档的项目永远失败。
 const RequirementDocRel = "docs/需求规格.md"
 
 // 引用问题类型（§12.3）。
@@ -134,12 +136,8 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 		}
 	}
 
-	if !specDocExists {
-		problems = append(problems, RefProblem{
-			SpecPath: RequirementDocRel, Kind: RefKindSection, Ref: RequirementDocRel,
-			Message: "需求规格文件不存在，已跳过全部 §N 校验",
-		})
-	}
+	// 需求规格缺失时 § 检查已在逐行扫描里跳过；这里不再补记全局警告——
+	// 该文档是可选约定，缺失是常态，警告会让没有它的项目 CI 闸门常红（§12.3）。
 	sort.Slice(problems, func(i, j int) bool {
 		if problems[i].SpecPath != problems[j].SpecPath {
 			return problems[i].SpecPath < problems[j].SpecPath
