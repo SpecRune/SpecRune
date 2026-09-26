@@ -12,9 +12,18 @@
 
 import { esc } from "./ui";
 
+// LinkResolver 决定一个 markdown 链接的最终渲染形态（需求规格 §18.5）。
+// href 已整体转义；text 已转义并应用粗斜体（可能含代码占位符，由渲染器
+// 在后续步骤统一还原），可直接放进元素正文。返回完整链接 HTML；返回
+// null 交回默认行为（safeHref 放行的前缀渲染为外链 <a target="_blank">，
+// 其余保留原文）。安全契约：返回的 HTML 里除 text 之外的动态值必须先经
+// esc() 再进属性。
+export type LinkResolver = (href: string, text: string) => string | null;
+
 // renderMarkdown 把 markdown 源文渲染为 HTML 字符串。
 // 输入被视为完全不可信（规范文件与任务产物都来自仓库工作区）。
-export function renderMarkdown(src: string): string {
+// linkResolver 缺省时保持纯外链行为（与既有渲染逐字节兼容）。
+export function renderMarkdown(src: string, linkResolver?: LinkResolver): string {
   const lines = esc(src).split(/\r?\n/);
   const out: string[] = [];
   let i = 0;
@@ -46,7 +55,7 @@ export function renderMarkdown(src: string): string {
     const h = line.match(/^(#{1,4})\s+(.+)$/);
     if (h) {
       const level = h[1].length;
-      out.push(`<h${level}>${inline(h[2])}</h${level}>`);
+      out.push(`<h${level}>${inline(h[2], linkResolver)}</h${level}>`);
       i++;
       continue;
     }
@@ -67,7 +76,7 @@ export function renderMarkdown(src: string): string {
         body.push(lines[i].replace(/^&gt;\s?/, ""));
         i++;
       }
-      out.push(`<blockquote><p>${body.map(inline).join("<br>")}</p></blockquote>`);
+      out.push(`<blockquote><p>${body.map((l) => inline(l, linkResolver)).join("<br>")}</p></blockquote>`);
       continue;
     }
 
@@ -82,10 +91,10 @@ export function renderMarkdown(src: string): string {
       }
       out.push(
         "<table><thead><tr>" +
-          header.map((c) => `<th>${inline(c)}</th>`).join("") +
+          header.map((c) => `<th>${inline(c, linkResolver)}</th>`).join("") +
           "</tr></thead><tbody>" +
           rows
-            .map((r) => "<tr>" + header.map((_, c) => `<td>${inline(r[c] ?? "")}</td>`).join("") + "</tr>")
+            .map((r) => "<tr>" + header.map((_, c) => `<td>${inline(r[c] ?? "", linkResolver)}</td>`).join("") + "</tr>")
             .join("") +
           "</tbody></table>",
       );
@@ -98,7 +107,7 @@ export function renderMarkdown(src: string): string {
       const items: string[] = [];
       const re = ordered ? /^\s*\d+[.)]\s+/ : /^\s*[-*]\s+/;
       while (i < lines.length && re.test(lines[i])) {
-        items.push(inline(lines[i].replace(re, "")));
+        items.push(inline(lines[i].replace(re, ""), linkResolver));
         i++;
       }
       const tag = ordered ? "ol" : "ul";
@@ -123,14 +132,14 @@ export function renderMarkdown(src: string): string {
       !/^\s*[-*]\s+/.test(lines[i]) &&
       !/^\s*\d+[.)]\s+/.test(lines[i])
     ) {
-      para.push(inline(lines[i]));
+      para.push(inline(lines[i], linkResolver));
       i++;
     }
     if (para.length > 0) {
       out.push(`<p>${para.join("\n")}</p>`);
     } else {
       // 理论不可达（上方各分支已消费所有行型）；保底推进防死循环
-      out.push(`<p>${inline(line)}</p>`);
+      out.push(`<p>${inline(line, linkResolver)}</p>`);
       i++;
     }
   }
@@ -139,7 +148,7 @@ export function renderMarkdown(src: string): string {
 
 // inline 处理行内语法：代码、链接、粗体、斜体。
 // 输入已是 HTML 转义文本；这里只叠加结构标签。
-function inline(s: string): string {
+function inline(s: string, linkResolver?: LinkResolver): string {
   // 代码 span 先摘出来占位：其内部的 *、[ 等字符不参与后续转换
   const codes: string[] = [];
   s = s.replace(/`([^`]+)`/g, (_m, c: string) => {
@@ -147,11 +156,19 @@ function inline(s: string): string {
     return `\u0000${codes.length - 1}\u0000`;
   });
 
-  // 链接：href 白名单前缀（阻断 javascript: 等方案）。
-  // 转义已把引号变成实体，属性注入无路；href 里出现的 &amp; 是合法实体。
+  // 链接：resolver 优先（§18.5 站内解析），未接手再走 href 白名单前缀
+  // （阻断 javascript: 等方案）。转义已把引号变成实体，属性注入无路；
+  // href 里出现的 &amp; 是合法实体。
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, text: string, href: string) => {
+    // 粗斜体在 resolver 与默认路径之前统一做掉：站内链接的文本渲染与
+    // 外链完全一致，resolver 不必感知行内样式。
+    const rich = boldItalic(text);
+    if (linkResolver) {
+      const html = linkResolver(href, rich);
+      if (html !== null) return html;
+    }
     if (!safeHref(href)) return m;
-    return `<a href="${href}" target="_blank" rel="noreferrer">${boldItalic(text)}</a>`;
+    return `<a href="${href}" target="_blank" rel="noreferrer">${rich}</a>`;
   });
 
   s = boldItalic(s);

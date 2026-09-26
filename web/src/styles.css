@@ -250,3 +250,50 @@ tr.is-example td { color: var(--fg-faint); font-style: italic; }
 .md th, .md td { border: 1px solid var(--border); padding: 5px 10px; font-size: 12.5px; }
 .md th { background: var(--bg-sunken); position: static; }
 .md hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
+
+/* ---- 全量可点击与截断可见化（需求规格 §18.5）---- */
+
+/* 统计卡片：点击定位到对应区块，hover 给出与可点行一致的暗示 */
+.card[data-target] { cursor: pointer; }
+.card[data-target]:hover { border-color: var(--border-strong); }
+.card[data-target]:hover .k { color: var(--accent); }
+
+/* 活跃任务面板：点击展开任务详情（展开区内部点击不收起） */
+.activetask { cursor: pointer; }
+.activetask:hover { border-color: var(--border-strong); }
+.activetask-head { padding: 14px 16px; }
+.activetask .detail-panel {
+  border-top: 1px dashed var(--border-strong);
+  cursor: default;
+}
+
+/* 「显示全部」：列表截断的可见出口 */
+.show-all {
+  display: block; width: 100%; padding: 8px 14px;
+  border: none; border-top: 1px solid var(--border); border-radius: 0;
+  background: var(--bg-sunken); color: var(--accent); text-align: center;
+}
+.show-all:hover { background: var(--accent-soft); }
+/* 快照区里按钮独立在面板之外，给完整边框与圆角 */
+#snapshots .show-all {
+  margin-top: 4px;
+  border: 1px solid var(--border); border-radius: 6px;
+}
+
+/* markdown 站内链接与不可用态 */
+.md a.md-link-internal { cursor: pointer; }
+.md .md-link-missing {
+  color: var(--fg-faint);
+  text-decoration: underline dotted;
+  cursor: not-allowed;
+}
+
+/* 子代理活动条：可点定位；空态退化后不可点 */
+.sublive .sl-row[data-id] { cursor: pointer; border-radius: 6px; }
+.sublive .sl-row[data-id]:hover { background: var(--bg-sunken); }
+.sublive .sl-row.sl-missing { cursor: default; }
+
+/* 滚动定位补偿吸顶 header 的高度 */
+h2, tr.task-row, tr.spec-row, tr.sub-row, .snap-head, .activetask {
+  scroll-margin-top: 56px;
+}
