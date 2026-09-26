@@ -15,6 +15,10 @@ breadcrumb. Change it deliberately — the blocks below are load-bearing.
 4. **Context is curated, not dumped.** Sub-agents receive exactly the spec and
    research files listed in their jsonl manifest. Adding a file to a manifest is
    a deliberate act.
+5. **Smallest change that wins.** Climb the simplicity ladder before writing
+   code, keep every changed line traceable to the task, and fix causes rather
+   than symptoms. The working rules live in the
+   [Karpathy-Ponytail Thinking Guide](spec/guides/karpathy-ponytail-thinking-guide.md).
 
 ## SpecRune System
 
@@ -296,6 +300,11 @@ task is activated. Anything short of that means Phase 2 starts by guessing.
 Dispatch the implement sub-agent with the task's prompt. It receives the curated
 manifests plus `prd.md`, `design.md` and `implement.md`.
 
+The implement pass follows the karpathy-ponytail rules: climb the simplicity
+ladder (reuse → stdlib → installed dependency → minimum code), touch only what
+the task needs, mark intentional shortcuts with a `ponytail:` comment, and
+leave one runnable check behind non-trivial logic.
+
 The implement agent modifies code and does not commit. If the injected context is
 missing something it needs, add it to `implement.jsonl` and re-dispatch — do not
 paste the spec into the prompt by hand, because the next dispatch will not have
@@ -309,6 +318,9 @@ fixes what it finds rather than only reporting it.
 The check pass reads `check.jsonl`, which is a different list from
 `implement.jsonl` on purpose: implementation needs conventions, verification needs
 the contracts those conventions are supposed to satisfy.
+
+Scope creep is a finding too: unrequested refactors, abstractions nobody asked
+for, or "improvements" to adjacent code are reverted, not kept.
 
 #### 2.3 Rollback `[on demand]`
 
