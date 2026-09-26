@@ -187,3 +187,66 @@ button.on { border-color: var(--accent); color: var(--accent); background: var(-
 .sublive .note {
   flex: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+
+/* ---- 详情视图（需求规格 §18）：行点击展开 + markdown 正文 ---- */
+
+/* 可点击的行：任务 / 归档 / 规范 / 会话 / 子代理 */
+tr.task-row, tr.spec-row, tr.sess-row, tr.sub-row, .archive-head { cursor: pointer; }
+tr.task-row .tw, tr.spec-row .tw, tr.sess-row .tw, tr.sub-row .tw,
+.archive-head .tw {
+  width: 18px; color: var(--fg-faint); user-select: none;
+}
+tr.detail-row > td {
+  background: var(--bg);
+  border-top: 1px dashed var(--border-strong);
+  padding: 0;
+}
+.detail-panel { padding: 14px 16px; }
+.detail-panel .kv { margin-bottom: 10px; }
+
+/* 归档折叠头 */
+.archive-head {
+  display: flex; align-items: center; gap: 6px;
+  padding: 10px 16px; color: var(--fg-soft); font-size: 13px;
+}
+.archive-head:hover { background: var(--bg-sunken); }
+
+/* 任务产物块 */
+.doc-block { margin: 12px 0; }
+.doc-block:first-child { margin-top: 0; }
+.doc-title {
+  font-size: 12px; text-transform: uppercase; letter-spacing: .6px;
+  color: var(--fg-soft); margin-bottom: 6px; font-weight: 600;
+}
+
+/* 清单里的示例行（research 代理写出的占位行，如实标注） */
+tr.is-example td { color: var(--fg-faint); font-style: italic; }
+
+/* markdown 正文排版：与暗色/亮色变量同一套 token */
+.md { font-size: 13.5px; line-height: 1.65; overflow-wrap: break-word; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md h1, .md h2, .md h3, .md h4 { margin: 14px 0 6px; line-height: 1.35; }
+.md h1 { font-size: 18px; } .md h2 { font-size: 16px; }
+.md h3 { font-size: 14.5px; } .md h4 { font-size: 13.5px; }
+.md p { margin: 6px 0; white-space: pre-wrap; }
+.md ul, .md ol { margin: 6px 0; padding-left: 22px; }
+.md li { margin: 2px 0; }
+.md blockquote {
+  margin: 8px 0; padding: 2px 12px;
+  border-left: 3px solid var(--border-strong); color: var(--fg-soft);
+}
+.md code {
+  background: var(--bg-sunken); border: 1px solid var(--border);
+  border-radius: 4px; padding: 1px 5px; font-family: var(--mono); font-size: 12px;
+}
+.md pre.md-code {
+  margin: 8px 0; padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--bg-sunken);
+  max-height: 420px; overflow: auto;
+}
+.md pre.md-code code { background: none; border: none; padding: 0; }
+.md table { margin: 8px 0; border: 1px solid var(--border); width: auto; }
+.md th, .md td { border: 1px solid var(--border); padding: 5px 10px; font-size: 12.5px; }
+.md th { background: var(--bg-sunken); position: static; }
+.md hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
