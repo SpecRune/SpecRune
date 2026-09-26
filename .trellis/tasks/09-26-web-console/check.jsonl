@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "check 阶段对新增端点测试覆盖与命名的一致性基线"}
+{"file": "docs/需求规格.md", "reason": "§18 契约与实现的一致性、编号只追加纪律、§6.2 非目标未被突破"}

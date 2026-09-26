@@ -1,0 +1,4 @@
+{"file": "docs/需求规格.md", "reason": "§6.1-7 控制台只读定位与 §6.2 非目标是本任务边界；规格追加纪律（编号只追加）决定 §18 的写法"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "新增 /api/task 端点的错误路径（400/404）须遵循仓库错误处理规范"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "console 测试与 struct json tag 改动须过质量基线"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "console 包内新文件（taskdetail.go）与 web/src 新文件（md.ts）的落位须符合目录结构规范"}
