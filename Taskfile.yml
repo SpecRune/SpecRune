@@ -21,6 +21,7 @@ tasks:
   default:
     desc: 本机平台构建（= build）
     cmds:
+      - task: build:console
       - task: build
 
   build:
