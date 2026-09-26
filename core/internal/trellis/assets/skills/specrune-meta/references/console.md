@@ -2,7 +2,7 @@
 
 How to view task state: the read-only web console (kanban) and the
 `specrune task list` CLI view. Everything here is read-only — mutations
-always go through `specrune task ...` / `specrune subagent ...` commands.
+always go through `specrune task ...` commands.
 
 ## Console (web kanban)
 

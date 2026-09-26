@@ -45,9 +45,7 @@ const (
 	MethodRepoList       = "repo.list"
 	MethodRepoUnregister = "repo.unregister"
 
-	MethodSubagentSpawn  = "subagent.spawn"
-	MethodSubagentCancel = "subagent.cancel"
-	MethodSubagentList   = "subagent.list"
+	MethodSubagentList = "subagent.list"
 
 	// 服务端 → 客户端
 	NotifySubagentEvent = "subagent.event"
@@ -307,22 +305,14 @@ type ContextEntry struct {
 	Example bool `json:"-"`
 }
 
-// SubagentSpawnParams 是 subagent.spawn 的入参。
-type SubagentSpawnParams struct {
-	RepoRoot  string   `json:"repoRoot"`
-	TaskRef   string   `json:"taskRef,omitempty"`
-	Role      string   `json:"role"` // implement | check | research
-	Prompt    string   `json:"prompt,omitempty"`
-	Command   string   `json:"command,omitempty"`
-	Args      []string `json:"args,omitempty"`
-	Dir       string   `json:"dir,omitempty"`
-	TimeoutMS int      `json:"timeoutMs,omitempty"`
-	// Wait 为真时阻塞到子代理结束，返回完整的 SubagentOutcome 而不是
-	// 只返回一个运行句柄。同步派发方（编辑器扩展的工具调用）需要它：
-	// 工具必须返回结果，而「返回一个还在跑的 id」对模型没有意义。
-	Wait bool `json:"wait,omitempty"`
-	// WaitTimeoutMS 是等待上限；<= 0 表示交给 Spawn 自己的 TimeoutMS。
-	WaitTimeoutMS int `json:"waitTimeoutMs,omitempty"`
+// ContextCompileOut 是 `specrune context compile --json` 的单行 stdout 契约。
+// 字段名即 JSON 键：扩展派发子代理时按 role/task/context/snapshotId 解析
+// （§4.5），四个键恒在，消费方不需要判缺。
+type ContextCompileOut struct {
+	Role       string `json:"role"`
+	Task       string `json:"task"`
+	Context    string `json:"context"`
+	SnapshotID string `json:"snapshotId"`
 }
 
 // SubagentEntry 描述一个子代理运行实例。

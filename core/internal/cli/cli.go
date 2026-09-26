@@ -150,6 +150,9 @@ func (a *App) printHelp() {
                             对已初始化项目重跑时会弹菜单（补平台 /
                             重设开发者身份 / 完整重初始化）
   context [--mode MODE]    输出会话上下文（default / record / packages / phase）
+  context compile          编译子代理上下文，输出单行 JSON
+                             --role implement|check|research [--task <ref>]
+                             [--context-key <key>]（供扩展派发前调用）
   inject [--prompt TEXT]   输出逐轮状态面包屑（供钩子调用）
   packages                 输出包与规范目录信息
   specs [--package PKG]    列出规范文件
@@ -215,7 +218,7 @@ func (a *App) printHelp() {
   repo list                列出已注册仓库
   repo register <路径>      登记一个仓库
   repo unregister <路径>    移除一个仓库
-  subagent list            列出子代理运行实例
+  subagent list            列出子代理运行实例（spawn 链路已移除，恒为空）
 
 通用:
   --json                   以 JSON 输出（在支持的子命令上）

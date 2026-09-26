@@ -13,7 +13,6 @@
 package daemon
 
 import (
-	"context"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -51,12 +50,11 @@ type Server struct {
 	logger     *log.Logger
 	logFile    *os.File
 
-	ln     net.Listener
-	lock   *platform.Lock
-	token  string
-	repos  *RepoRegistry
-	watch  *Watcher
-	agents *SubagentManager
+	ln    net.Listener
+	lock  *platform.Lock
+	token string
+	repos *RepoRegistry
+	watch *Watcher
 
 	mu         sync.Mutex
 	startedAt  time.Time
@@ -94,7 +92,6 @@ func New(version string) (*Server, error) {
 		return nil, err
 	}
 	s.repos = NewRepoRegistry(registryPath, s.logger)
-	s.agents = NewSubagentManager(s.logger)
 	return s, nil
 }
 
@@ -205,11 +202,10 @@ func (s *Server) Serve() error {
 
 	s.Logf("守护进程已启动 pid=%d socket=%s", os.Getpid(), socketPath)
 
-	// 文件监听与子代理回收在后台跑，失败不影响主循环：
+	// 文件监听在后台跑，失败不影响主循环：
 	// 监听只是加速通知，真实状态始终从磁盘读。
 	s.watch = NewWatcher(s.logger, s.broadcastStateChanged)
 	go s.watch.Run(s.shutdown)
-	go s.agents.Reap(s.shutdown)
 
 	go func() {
 		<-s.shutdown
@@ -308,27 +304,6 @@ func (s *Server) broadcastStateChanged(ev ipc.StateChangedEvent) {
 		_ = c.Notify(ipc.NotifyStateChanged, ev)
 	}
 }
-
-// broadcastSubagentEvent 向所有连接推送一条子代理事件。
-func (s *Server) broadcastSubagentEvent(ev ipc.SubagentEvent) {
-	s.mu.Lock()
-	conns := make([]*ipc.Conn, 0, len(s.conns))
-	for c := range s.conns {
-		conns = append(conns, c)
-	}
-	s.mu.Unlock()
-
-	for _, c := range conns {
-		_ = c.Notify(ipc.NotifySubagentEvent, ev)
-	}
-}
-
-// contextBackground 是子代理派发的根上下文。
-//
-// 刻意不用请求连接的生命周期：客户端（编辑器扩展）可能是短命的，
-// 而一次 implement 子代理要跑几分钟。挂到连接上会在扩展一重启时
-// 把所有运行中的子代理一起杀掉。
-func contextBackground() context.Context { return context.Background() }
 
 // Shutdown 停止守护进程。
 func (s *Server) Shutdown() {

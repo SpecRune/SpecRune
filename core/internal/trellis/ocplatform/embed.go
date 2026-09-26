@@ -35,9 +35,6 @@ const (
 	// v2 把该目录下的 *.md 注册为命令：`.opencode/commands/specrune/start.md`
 	// → `/specrune/start`。子目录名即命令组前缀。
 	CommandDir = PlatformDir + "/commands/specrune"
-	// ChildEnvVar 是「本进程是 SpecRune 派发的子代理」的标记，
-	// 与 piplatform.ChildEnvVar 保持同一个名字：隔离语义不分宿主。
-	ChildEnvVar = "SPECRUNE_SUBAGENT_CHILD"
 )
 
 // PluginSource 返回插件源码。

@@ -379,7 +379,7 @@ type BreadcrumbInput struct {
 // 让模型一眼看出「本轮没有任务上下文」，而不是去猜一个空 id。
 //
 // 刻意**不加**哨兵注释：`<!-- trellis-hook-injected -->` 是子代理上下文
-// 注入的约定（见 RenderAgentPrompt），面包屑另加一份会让两处的存在性
+// 注入的约定（§4.5：扩展把哨兵置于编译产物之首），面包屑另加一份会让两处的存在性
 // 判定互相干扰。观测需求由快照层满足，不改注入内容。
 func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool) {
 	if w == nil {

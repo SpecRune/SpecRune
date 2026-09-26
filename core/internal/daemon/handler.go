@@ -121,12 +121,11 @@ func (h *handler) Handle(req *ipc.Request) (any, *ipc.Error) {
 	case ipc.MethodRepoUnregister:
 		return h.repoUnregister(req)
 
-	case ipc.MethodSubagentSpawn:
-		return h.subagentSpawn(req)
-	case ipc.MethodSubagentCancel:
-		return h.subagentCancel(req)
 	case ipc.MethodSubagentList:
-		return map[string]any{"subagents": h.server.agents.List()}, nil
+		// 自研 spawn 链路删除后守护进程不再持有子代理（§4.5：运输层在
+		// pi-subagents 进程内）。恒返空集是为看板前端保留的契约，前端
+		// 不必随本裁决同步重建。
+		return map[string]any{"subagents": []ipc.SubagentEntry{}}, nil
 	}
 	return nil, ipc.NewError(ipc.CodeMethodNotFound, "未知方法: %s", req.Method)
 }
@@ -180,7 +179,7 @@ func (h *handler) status() (any, *ipc.Error) {
 		UptimeSeconds:   h.server.Uptime().Seconds(),
 		Repos:           repos,
 		SnapshotCount:   snapCount,
-		Subagents:       h.server.agents.List(),
+		Subagents:       []ipc.SubagentEntry{},
 		WatcherActive:   h.server.watch.WatcherActive(),
 		TokenEnforced:   h.server.Token() != "",
 		ConsoleAddr:     h.server.consoleAddress(),
@@ -1070,69 +1069,4 @@ func (h *handler) repoUnregister(req *ipc.Request) (any, *ipc.Error) {
 	}
 	removed := h.server.repos.Unregister(p.Root)
 	return map[string]any{"removed": removed}, nil
-}
-
-// =============================================================================
-// 子代理
-// =============================================================================
-
-func (h *handler) subagentSpawn(req *ipc.Request) (any, *ipc.Error) {
-	p, rpcErr := decodeParams[ipc.SubagentSpawnParams](req)
-	if rpcErr != nil {
-		return nil, rpcErr
-	}
-	if _, err := ensureTrellisRepo(p.RepoRoot); err != nil {
-		return nil, internalErr(err)
-	}
-
-	// 上下文由守护进程编译，而不是由调用方拼好再传进来：
-	// 注入块的字节稳定性是可观测性的一部分，把它放在一处编译，
-	// 才能保证「看板看到的快照」和「子代理实际收到的上下文」是同一份。
-	compiled, err := trellis.CompileContext(trellis.CompileParams{
-		RepoRoot: p.RepoRoot,
-		TaskRef:  p.TaskRef,
-		Agent:    p.Role,
-	})
-	if err != nil {
-		return nil, internalErr(err)
-	}
-
-	prompt := p.Prompt
-	if strings.TrimSpace(prompt) == "" {
-		prompt = "（未提供任务描述；请依据上下文中的任务产物执行你的角色职责。）"
-	}
-	full := trellis.RenderAgentPrompt(p.Role, compiled.Block, prompt)
-
-	h.server.agents.SetNotifier(h.server.broadcastSubagentEvent)
-	res, err := h.server.agents.Spawn(contextBackground(), p, full)
-	if err != nil {
-		return nil, internalErr(err)
-	}
-	if compiled.Snapshot != nil {
-		res.SnapshotID = compiled.Snapshot.Meta.ID
-	}
-
-	// 同步派发：工具调用方要的是一个结果，而不是一个还在跑的句柄。
-	if p.Wait {
-		timeout := time.Duration(p.WaitTimeoutMS) * time.Millisecond
-		outcome, aerr := h.server.agents.Await(contextBackground(), res.ID, timeout)
-		if aerr != nil {
-			return nil, internalErr(aerr)
-		}
-		return outcome, nil
-	}
-	return res, nil
-}
-
-func (h *handler) subagentCancel(req *ipc.Request) (any, *ipc.Error) {
-	var p struct {
-		ID string `json:"id"`
-	}
-	if rpcErr := decodeRequired(req, &p); rpcErr != nil {
-		return nil, rpcErr
-	}
-	if err := h.server.agents.Cancel(p.ID); err != nil {
-		return nil, internalErr(err)
-	}
-	return map[string]any{"ok": true}, nil
 }
