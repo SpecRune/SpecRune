@@ -173,6 +173,7 @@ func (a *App) printHelp() {
   task set-branch <任务> <分支>
   task set-scope <任务> <scope>
   task set-meta <任务> <键> <值>
+  task set-status <任务> <状态> [--note <文本>]
 
 会话:
   session record --title <标题>  把本轮会话记入 journal 并更新 index.md

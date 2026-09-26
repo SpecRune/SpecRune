@@ -21,6 +21,41 @@ const (
 	StatusDone       = "done"
 )
 
+// taskStatusWhitelist 是**写入口**唯一接受的状态值（§15.2）。
+//
+// 读侧（§4.2）仍兼容任意字符串——上游与自定义扩展写下的状态不能被本实现
+// 拒之门外；白名单只收窄本工具自己要写下去的值。四值即 §4.2 词表的全集，
+// 其中 `done` 此前读得到、写不到（§15.1）。
+var taskStatusWhitelist = []string{StatusPlanning, StatusInProgress, StatusCompleted, StatusDone}
+
+// TaskStatusValues 返回白名单的稳定顺序副本。
+// 报错要**一次列出全部可用值**（§14.2：一次报错即可自我纠错），
+// 复制一份是防止调用方就地改动词表。
+func TaskStatusValues() []string {
+	return append([]string(nil), taskStatusWhitelist...)
+}
+
+// ValidTaskStatus 判断 status 是否在写入白名单内。
+func ValidTaskStatus(status string) bool {
+	for _, s := range taskStatusWhitelist {
+		if status == s {
+			return true
+		}
+	}
+	return false
+}
+
+// IsTerminalStatus 判断终态：写入终态会解绑会话并写 completedAt（§15.2）。
+//
+// 这是「什么算完成」的唯一规则：写侧（SetTaskStatus）与读侧的子任务进度
+// 计数（ChildrenProgress / countDone）共用它——各写一遍
+// `== completed || == done` 的话，词表加一项必然漏改。
+// cli.go 的 statusLabel 是**展示**映射（done 显示为 completed），语义不同，
+// 刻意不用本谓词，别顺手收敛。
+func IsTerminalStatus(status string) bool {
+	return status == StatusCompleted || status == StatusDone
+}
+
 // TaskInfo 是一个已加载任务的不可变视图。
 //
 // Raw 保留 task.json 的完整原始 map：写回时必须用它，
@@ -209,7 +244,7 @@ func ChildrenProgress(children []string, statuses map[string]string) string {
 	done := 0
 	for _, c := range children {
 		st, ok := statuses[c]
-		if !ok || st == StatusCompleted || st == StatusDone {
+		if !ok || IsTerminalStatus(st) {
 			done++
 		}
 	}
@@ -283,7 +318,7 @@ func countDone(children []string, statuses map[string]string) int {
 	done := 0
 	for _, c := range children {
 		st, ok := statuses[c]
-		if !ok || st == StatusCompleted || st == StatusDone {
+		if !ok || IsTerminalStatus(st) {
 			done++
 		}
 	}

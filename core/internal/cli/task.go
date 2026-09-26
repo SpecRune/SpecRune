@@ -17,7 +17,7 @@ var taskSubcommands = []string{
 	"create", "start", "current", "finish", "list", "show", "archive",
 	"list-archive", "rename", "add-context", "list-context", "validate",
 	"add-subtask", "remove-subtask", "set-branch", "set-base-branch",
-	"set-scope", "set-meta",
+	"set-scope", "set-meta", "set-status",
 }
 
 // cmdTask 分发 task 子命令。
@@ -69,6 +69,8 @@ func (a *App) cmdTask(args []string) error {
 		return a.taskSetField(rest, "scope")
 	case "set-meta":
 		return a.taskSetField(rest, "meta")
+	case "set-status":
+		return a.taskSetStatus(rest)
 	}
 	// §14：报错附完整清单，一次报错即可完成自我纠正，不必再敲裸命令。
 	return usagef("未知的 task 子命令: %s（可用：%s）", sub, strings.Join(taskSubcommands, " / "))
@@ -93,7 +95,7 @@ func (a *App) taskHelp() {
                           （清单零条目时须显式 --allow-empty-context 才放行）
   current [--source] [--json]
                           显示当前会话绑定的活跃任务
-  finish [--json]         完成当前活跃任务
+  finish [--json]         清除本会话的任务绑定（不改任务状态）
   list [--mine] [--status S] [--all] [--json]
                           列出任务
   list-archive [YYYY-MM]  列出已归档任务
@@ -117,6 +119,9 @@ func (a *App) taskHelp() {
   set-base-branch <任务> <分支>  设置任务基线分支
   set-scope <任务> <scope>       设置任务领域分类
   set-meta <任务> <键> <值>      设置任务元数据
+  set-status <任务> <状态> [--note <文本>]
+                          设置状态（planning / in_progress / completed / done）
+                          --note 追加一条备注；终态会解除全部会话绑定
 
 通用参数:
   --repo <路径>            指定仓库根（默认从当前目录向上寻找）
@@ -129,6 +134,7 @@ func (a *App) taskHelp() {
   specrune task start 09-26-rate-limit
   specrune task current --source
   specrune task add-context 09-26-rate-limit implement .trellis/spec/backend/error-handling.md "降级契约"
+  specrune task set-status 09-26-rate-limit done --note "已上线，回滚窗口结束"
   specrune task help
 `)
 }
@@ -1053,6 +1059,69 @@ func (a *App) taskSetField(args []string, field string) error {
 		fmt.Fprintf(a.Stdout, "✓ meta.%s = %s\n", key, value)
 	}
 	return nil
+}
+
+// taskSetStatus 写任务状态（§15：状态终结的正式通路）。
+//
+// 参数校验放在 requireRepo 之前：用法错误必须以退出码 2 报出，而不是先被
+// 「这里不是 SpecRune 项目」的环境错误抢答——agent 靠一次报错自我纠错（§14.2）。
+func (a *App) taskSetStatus(args []string) error {
+	flags := parseArgs(args, "json")
+	ref := strings.TrimSpace(flags.arg(0))
+	status := strings.TrimSpace(flags.arg(1))
+	if ref == "" {
+		return usagef("用法: specrune task set-status <任务> <状态> [--note <文本>]\n  可用状态: %s",
+			statusValues())
+	}
+	if status == "" {
+		return usagef("需要一个状态：specrune task set-status <任务> <状态> [--note <文本>]\n  可用状态: %s",
+			statusValues())
+	}
+	if !trellis.ValidTaskStatus(status) {
+		// 不做状态转移图校验（§15.2）：只收窄取值，终态可逆回 in_progress。
+		return usagef("非法状态 %q\n  可用状态: %s", status, statusValues())
+	}
+
+	// 裸 `--note`（末尾无值、或后跟的是另一个选项）会被 parseArgs 折成布尔
+	// 标志，`--note=""` 同样没有内容——不拦就会静默丢掉备注还打印成功。
+	// 失败必须可见（error-handling）：这是用法错误，退出码 2。
+	note, notePresent := flags.raw("note")
+	if strings.TrimSpace(note) == "" && (notePresent || flags.bools["note"]) {
+		return usagef("--note 需要非空文本：specrune task set-status <任务> <状态> --note <文本>")
+	}
+
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	taskDir, err := trellis.ResolveTaskDir(ref, root)
+	if err != nil {
+		return err
+	}
+
+	res, err := trellis.SetTaskStatus(root, taskDir, status, note)
+	if err != nil {
+		return err
+	}
+	if flags.boolFlag("json") {
+		return a.printJSON(res)
+	}
+	for _, w := range res.Warnings {
+		fmt.Fprintln(a.Stderr, "警告: "+w)
+	}
+	fmt.Fprintf(a.Stdout, "✓ status = %s\n", res.Status)
+	// 解绑提示只在真有指针被清时出现：没绑会话的终端上打印「已解除 0 个」
+	// 会让人以为发生了什么。
+	if res.ClearedPointers > 0 {
+		fmt.Fprintf(a.Stdout, "✓ 已解除 %d 个会话的任务绑定\n", res.ClearedPointers)
+	}
+	return nil
+}
+
+// statusValues 拼出错误文本里的状态清单：一次列出全部可用值，
+// 让「试一下 + 看报错」这条自我纠错通道一次就走通（§14.2 / §15.2）。
+func statusValues() string {
+	return strings.Join(trellis.TaskStatusValues(), " / ")
 }
 
 // silentExit 表示「已经输出过结果，只需要一个非零退出码」。

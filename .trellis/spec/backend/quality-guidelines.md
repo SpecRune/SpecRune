@@ -77,8 +77,8 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   `internal/mem/sqlite.go` 的包注释（三段式：约束→实测依据→策略）是范本。
 - 引用需求规格用 §N（如 §10.3），指 `docs/需求规格.md` 的节号；行为改动
   先改规格再改代码。
-- 改机制必须同批写决策笔记（`.agents/notes/`，格式见其 README），
-  写前先检索历史：`rg --hidden --glob '!.agents/notes/archived/**' "<关键词>" .agents/notes/`。
+- 改机制必须同批写决策记录（会话 journal 与任务执行记录，格式沿用既有条目），
+  写前先检索历史：`rg "<关键词>" .trellis/workspace .trellis/tasks`。
 
 ## 提交前自查
 

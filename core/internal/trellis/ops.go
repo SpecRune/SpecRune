@@ -166,6 +166,92 @@ func SetTaskMeta(taskDir, key, value string) error {
 	return WriteTaskJSON(path, data)
 }
 
+// SetStatusResult 是 set-status 的结构化结果（§15.2），人读与 --json 输出共用。
+type SetStatusResult struct {
+	Status          string   `json:"status"`
+	CompletedAt     string   `json:"completedAt"`
+	ClearedPointers int      `json:"clearedPointers"`
+	Notes           string   `json:"notes"`
+	Warnings        []string `json:"warnings"`
+}
+
+// SetTaskStatus 写任务状态，并按状态值联动完成日期、会话指针与备注追加。
+//
+// 与 SetTaskField 的差别是这三件事都由**状态值本身**决定，而不是让调用方
+// 逐个传参：终态即解绑、completedAt 跟随状态、备注只追加不覆盖（§15.2）。
+// 让调用方自己组合这三步，迟早会出现「状态写了、指针没清」的半截状态——
+// 那种状态不会报错，只会让某个会话一直往一个已完成的任务上注入上下文。
+//
+// taskDir 由调用方经 ResolveTaskDir 解析（与 set-* 族同一收敛点）；
+// repoRoot 只用于清指针——会话文件在仓库内。
+func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, error) {
+	if !ValidTaskStatus(status) {
+		// 白名单的权威列表在 taskStatusWhitelist；CLI 层把这条错误转成
+		// UsageError（退出码 2），这里兜底拦截绕过 CLI 的调用方。
+		return nil, fmt.Errorf("不允许的状态值 %q（可用：%s）",
+			status, strings.Join(TaskStatusValues(), " / "))
+	}
+	path := filepath.Join(taskDir, FileTaskJSON)
+	data, err := ReadJSONMap(path)
+	if err != nil {
+		return nil, err
+	}
+
+	res := &SetStatusResult{Status: status, Warnings: []string{}}
+	data["status"] = status
+	if IsTerminalStatus(status) {
+		res.CompletedAt = Today()
+		data["completedAt"] = res.CompletedAt
+	} else {
+		// 置空而不是留着旧日期：终态 → 进行中的回退要能逆干净，
+		// 否则 list 里会出现「状态在跑、完成日期已填」的自相矛盾（§15.2）。
+		data["completedAt"] = nil
+	}
+
+	if strings.TrimSpace(note) != "" {
+		if existing, present := data["notes"]; !present || existing == nil {
+			data["notes"] = noteLine(note)
+		} else if old, ok := existing.(string); ok {
+			data["notes"] = appendNote(old, noteLine(note))
+		} else {
+			// notes 不是字符串（手工改成数组之类）：绝不覆盖，但也别假装写成功了。
+			res.Warnings = append(res.Warnings,
+				fmt.Sprintf("notes 字段不是字符串，--note 未写入；请手工合并: %q", noteLine(note)))
+		}
+	}
+	res.Notes = str(data["notes"])
+
+	if err := WriteTaskJSON(path, data); err != nil {
+		return nil, err
+	}
+
+	// 写盘成功**之后**才清指针：反过来（先清后写）一旦写失败，会话已经
+	// 丢了绑定而状态没变，那是没有任何命令能自动收敛的半截状态。
+	// 清指针与 archive 同一行为，绝不在此处另写一份遍历逻辑。
+	if IsTerminalStatus(status) {
+		res.ClearedPointers = ClearTaskFromSessions(repoRoot, CanonicalTaskRefOrRaw(taskDir, repoRoot))
+	}
+	return res, nil
+}
+
+// noteLine 生成一条备注行（§15.2 的 `- [YYYY-MM-DD] <text>` 形态）。
+func noteLine(note string) string {
+	return fmt.Sprintf("- [%s] %s", Today(), strings.TrimSpace(note))
+}
+
+// appendNote 把新行接到已有 notes 之后：已有内容**逐字节保留**，
+// 只在缺结尾换行时补一个分隔换行。用 TrimRight 去尾再拼会改写历史内容，
+// 与「绝不覆盖」相悖——手写的老条目、缺换行的旧文件都要原样留着。
+func appendNote(existing, line string) string {
+	if existing == "" {
+		return line
+	}
+	if !strings.HasSuffix(existing, "\n") {
+		existing += "\n"
+	}
+	return existing + line
+}
+
 // ValidateProject 收集一个仓库的结构性问题。
 //
 // 返回空切片表示通过。检查项刻意是「会导致静默失效」的那些：
