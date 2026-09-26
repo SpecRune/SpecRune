@@ -118,3 +118,25 @@ task start/finish 在 pi 会话里全部降级、会话指针建立不起来的�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 5: specs --check 悬空引用清零：reference/ 脱钩改写落地
+<!-- trellis-session: v=2 fp=965abc4af161c70e -->
+
+**Date**: 2026-09-26
+**Task**: specs --check 悬空引用清零：reference/ 脱钩改写落地
+**Branch**: `master`
+
+### Summary
+
+裁决路径 2（脱钩）后落地：spec 文件 4 处、需求规格 §3.1 两处、AGENTS.md、.gitignore 的 reference/ 表述全部改为不指名本地路径（clean-room 纪律保留，历史脉络注明 2026-09 脱钩）；顺修 0353d59 引入的 guides utils/ 误报（泛指目录名去尾斜杠）。specs --check 恢复 0 悬空退出码 0，go test 全绿。期间 go test 再现 4 用例失败——忘了剥 TRELLIS_CONTEXT_ID，第三次实证 daemon NoStart 缺陷（任务 09-26-create-nostart-no-start-ipc 待修）。archive 自动提交再次失败（git add 失败，有警告），手工补提交。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9e8155f` | fix: specs --check 悬空引用清零——reference/ 本地克隆脱钩，utils/ 误报改写 |
+
+### Status
+
+[OK] **Completed**
