@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/index.md","reason":"core/ Go 改动入口规范"}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"daemon/cli/ipc 模块边界"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"RPC 与 CLI 错误路径约定"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"改动质量门槛"}
