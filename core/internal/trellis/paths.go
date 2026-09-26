@@ -62,11 +62,6 @@ const (
 	DirSpecrune  = ".specrune"
 	DirSnapshots = "snapshots"
 	DirContext   = "context"
-	// DirAgents 是 channel worker 的 agent 定义目录。
-	//
-	// `specrune channel spawn --agent <name>` 从这里读 `<name>.md`：frontmatter
-	// 给出 provider / model / labels，正文成为 worker 的系统提示词。
-	DirAgents = "agents"
 
 	// EnvDeveloper 是覆盖开发者身份的环境变量（优先级高于 .developer 文件）。
 	EnvDeveloper = "TRELLIS_DEVELOPER"

@@ -23,8 +23,8 @@ const ScaffoldVersion = "0.1.0"
 // 插件）只认键名和值，注释写了什么它们不在乎。所以这里的约束是
 // 「解析出的键值集合相同」，而不是「文件看起来像」。
 //
-// 上游模板里 `session_commit_message`、`max_journal_lines` 和
-// `channel.worker_guard` 是**未注释的**（其余是注释掉的示例）。这一区别
+// 上游模板里 `session_commit_message` 和 `max_journal_lines` 是**未注释的**
+// （其余是注释掉的示例）。这一区别
 // 有实际后果：把它们注释掉，本工具靠内置默认值行为相同，但上游读取器
 // 会看到「用户没配置」而走它自己的默认——两边默认值一旦漂移就是静默的行为差。
 func DefaultConfigYAML() string {
@@ -116,33 +116,6 @@ max_journal_lines: 2000
 #   after_start:   []
 #   after_finish:  []
 #   after_archive: []
-
-#-------------------------------------------------------------------------------
-# Channel Worker Guard
-#-------------------------------------------------------------------------------
-#
-# Budgets for long-lived channel workers. The guard runs at spawn time
-# (reaping expired idle workers, then enforcing the live-worker budget) and
-# inside every supervisor, which self-terminates a worker that stays
-# continuously idle past idle_timeout.
-#
-# Precedence: CLI flag > environment variable > this config > built-in default.
-# A value of 0 disables the corresponding check: idle_timeout 0 lets workers
-# sit idle forever, max_live_workers 0 skips the spawn-time budget.
-#
-# trusted_context_dirs widens the containment check for --file / --jsonl /
-# --agent beyond the worker cwd — needed when .trellis/tasks or
-# .trellis/workspace is a symlink pointing outside the repository.
-# auto_trust_trellis_symlinks: false turns off the narrow automatic trust
-# that is otherwise applied when either of those two is itself a symlink.
-#
-channel:
-  worker_guard:
-    idle_timeout: 5m
-    max_live_workers: 6
-  # trusted_context_dirs:
-  #   - /work/user/trellis_workspace
-  # auto_trust_trellis_symlinks: false
 
 #-------------------------------------------------------------------------------
 # Codex
@@ -988,18 +961,6 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 
 	if err := write(DirWorkflow+"/"+FileConfig, DefaultConfigYAML(), 0o644); err != nil {
 		return nil, err
-	}
-	// channel worker 的 agent 定义。
-	//
-	// 它们是 `specrune channel spawn --agent <name>` 的输入，缺了就只能用
-	// `--provider` 裸起一个没有任何角色设定的 worker。放在 config 之后、
-	// 规范之前：它们引用规范目录，所以先落规范会更顺，但它们不属于规范，
-	// 放在这里让 `.trellis/` 的顶层目录顺序保持稳定。
-	for _, def := range AgentDefs() {
-		rel := DirWorkflow + "/" + DirAgents + "/" + def.Name + ".md"
-		if err := write(rel, RenderAgentFile(def), 0o644); err != nil {
-			return nil, err
-		}
 	}
 	// tasks/.gitkeep：空目录进不了 git，缺了它一次 clone 之后 tasks/ 就没了。
 	if err := write(DirWorkflow+"/"+DirTasks+"/"+FileTasksKeep, "", 0o644); err != nil {
