@@ -24,7 +24,7 @@
  *    走持久化消息（append-only 历史，不进前缀）。
  *
  * 2. CLI 调用全部异步。
- *    曾经 `trellis_subagent` 同步等待子代理跑完（阻塞 pi 主进程事件循环，
+ *    曾经 `specrune_subagent` 同步等待子代理跑完（阻塞 pi 主进程事件循环，
  *    上限 30 分钟，派发期间 TUI 完全卡死）。
  *    现在扩展内禁止任何同步 exec：编译走 execFile 异步（毫秒级），
  *    等待子代理走事件订阅 + 轮询，主进程始终可响应。
@@ -33,7 +33,7 @@
  *    进程内子会话与父会话共享进程环境，环境变量闸门因此失效。替代判据：
  *    pi-subagents（以及 /fork、/clone）创建的子会话经 newSession({parentSession})
  *    产生，会话头首行含 parentSession 字段——扩展在 session_start 读该字段，
- *    是子会话就摘除 trellis_subagent、不做工作流注入。判定宁漏关不误关：
+ *    是子会话就摘除 specrune_subagent、不做工作流注入。判定宁漏关不误关：
  *    读失败按主会话处理并告警，误关会让主会话失去派发能力。
  */
 
@@ -47,7 +47,7 @@ const BIN = (process.env.SPECRUNE_BIN || "").trim() || "specrune";
 const TURN_CACHE_MS = 1500;
 const CLI_TIMEOUT_MS = 20000;
 const RUNTIME_CONTEXT_TYPE = "specrune-runtime-context";
-const TOOL_NAME = "trellis_subagent";
+const TOOL_NAME = "specrune_subagent";
 
 // 与守护进程侧 trellis.InjectionSentinel 同值：编译产物不含哨兵，由扩展
 // 置于 prompt 之首，保持「上下文块可被识别去重」的约定（§4.3-2）。
@@ -274,11 +274,11 @@ function hasContextExport(cmd: string): boolean {
 // ── 子代理定义 ────────────────────────────────────────────────────────
 
 const AGENT_ROLES: Record<string, string> = {
-  "trellis-implement": "implement",
+  "specrune-implement": "implement",
   implement: "implement",
-  "trellis-check": "check",
+  "specrune-check": "check",
   check: "check",
-  "trellis-research": "research",
+  "specrune-research": "research",
   research: "research",
 };
 
@@ -464,14 +464,14 @@ export default function specruneExtension(pi: PiApi): void {
         const active = pi.getActiveTools?.() || [];
         pi.setActiveTools?.(active.filter((n) => n !== TOOL_NAME));
       } catch (err) {
-        console.warn("[specrune] 子会话中摘除 trellis_subagent 失败:", err);
+        console.warn("[specrune] 子会话中摘除 specrune_subagent 失败:", err);
       }
       return undefined;
     }
     const root = resolveRoot(ctx);
     if (!isSpecruneProject(root)) return undefined;
     ctx?.ui?.notify?.(
-      "SpecRune project context is available. Use trellis_subagent to dispatch implement / check / research agents.",
+      "SpecRune project context is available. Use specrune_subagent to dispatch implement / check / research agents.",
       "info",
     );
     return undefined;
@@ -567,7 +567,7 @@ export default function specruneExtension(pi: PiApi): void {
     description:
       "Dispatch a SpecRune workflow sub-agent (implement / check / research) with the active task's curated context. Blocks until the sub-agent finishes and returns its report.",
     promptGuidelines: [
-      "Use trellis_subagent for Trellis workflow work: implementation goes to trellis-implement, review goes to trellis-check, and investigation goes to trellis-research when the reading spans five or more files, the answers live outside the repository yet affect requirements, or the reading itself would crowd out the main session's context.",
+      "Use specrune_subagent for SpecRune workflow work: implementation goes to specrune-implement, review goes to specrune-check, and investigation goes to specrune-research when the reading spans five or more files, the answers live outside the repository yet affect requirements, or the reading itself would crowd out the main session's context.",
       "The sub-agent already receives the task's curated spec and research context; do not paste file contents into the prompt.",
     ],
     parameters: {
@@ -576,7 +576,7 @@ export default function specruneExtension(pi: PiApi): void {
         agent: {
           type: "string",
           description:
-            "Agent name: trellis-implement, trellis-check, or trellis-research.",
+            "Agent name: specrune-implement, specrune-check, or specrune-research.",
         },
         prompt: {
           type: "string",
@@ -604,13 +604,13 @@ export default function specruneExtension(pi: PiApi): void {
     ): Promise<PiToolResult> => {
       const root = resolveRoot(ctx);
       const requested = normalizeAgent(String(input?.agent || ""));
-      const agent = roleOf(requested) ? requested : `trellis-${requested}`;
+      const agent = roleOf(requested) ? requested : `specrune-${requested}`;
       const role = roleOf(agent);
 
       if (!role) {
         return textResult(
           `Unknown agent: ${requested || "(empty)"}.\n` +
-            "Available: trellis-implement, trellis-check, trellis-research.",
+            "Available: specrune-implement, specrune-check, specrune-research.",
         );
       }
       if (!hasDefinition(root, agent)) {
@@ -623,7 +623,7 @@ export default function specruneExtension(pi: PiApi): void {
 
       const prompt = String(input?.prompt || "").trim();
       if (!prompt) {
-        throw new Error("trellis_subagent requires a non-empty prompt");
+        throw new Error("specrune_subagent requires a non-empty prompt");
       }
 
       // 服务缺失：新环境 init 后默认没有 pi-subagents。报可操作错误，
@@ -635,7 +635,7 @@ export default function specruneExtension(pi: PiApi): void {
             {
               type: "text",
               text:
-                "pi-subagents extension is not installed or not enabled; trellis_subagent cannot dispatch.\n" +
+                "pi-subagents extension is not installed or not enabled; specrune_subagent cannot dispatch.\n" +
                 "  Install: pi install npm:@gotgenes/pi-subagents\n" +
                 '  Or add "@gotgenes/pi-subagents" to the packages list in your global pi settings and restart pi.',
             },

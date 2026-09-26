@@ -1,5 +1,5 @@
 ---
-name: trellis-implement
+name: specrune-implement
 description: |
   Implementation agent for the SpecRune workflow. Reads the task's requirements and curated specs, then writes the code. Never commits.
 tools: read, write, edit, bash, find, grep

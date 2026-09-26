@@ -71,7 +71,7 @@ func TestUpdateDetectsUserModification(t *testing.T) {
 
 func TestUpdateRespectsUserDeletion(t *testing.T) {
 	root, app := initProject(t)
-	if err := os.Remove(filepath.Join(root, ".pi", "agents", "trellis-check.md")); err != nil {
+	if err := os.Remove(filepath.Join(root, ".pi", "agents", "specrune-check.md")); err != nil {
 		t.Fatal(err)
 	}
 	var out strings.Builder
@@ -82,7 +82,7 @@ func TestUpdateRespectsUserDeletion(t *testing.T) {
 	if !strings.Contains(out.String(), "被你删除") {
 		t.Fatalf("用户删除的文件应被识别为删除:\n%s", out.String())
 	}
-	if _, err := os.Stat(filepath.Join(root, ".pi", "agents", "trellis-check.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, ".pi", "agents", "specrune-check.md")); !os.IsNotExist(err) {
 		t.Fatal("用户删掉的文件不该被重建")
 	}
 }

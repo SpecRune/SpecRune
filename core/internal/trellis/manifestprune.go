@@ -164,13 +164,59 @@ type MigrationItem struct {
 //
 // 想新增迁移就往这里加；破坏性变更才需要同步提升 ScaffoldVersion。
 func AllMigrations() []MigrationItem {
-	return []MigrationItem{{
-		Type:        MigrationRenameDir,
-		From:        ".pi/skills",
-		To:          ".agents/skills",
-		Version:     "0.1.1",
-		Description: "Pi 技能目录迁移到共享根 .agents/skills",
-	}}
+	return []MigrationItem{
+		{
+			Type:        MigrationRenameDir,
+			From:        ".pi/skills",
+			To:          ".agents/skills",
+			Version:     "0.1.1",
+			Description: "Pi 技能目录迁移到共享根 .agents/skills",
+		},
+		// 子代理更名 trellis-* → specrune-*（去上游品牌残留）：文件名即代理
+		// 名，旧文件不迁走会让 pi / opencode 同时加载两套角色定义。
+		{
+			Type:        MigrationRename,
+			From:        ".pi/agents/trellis-implement.md",
+			To:          ".pi/agents/specrune-implement.md",
+			Version:     "0.1.1",
+			Description: "子代理 trellis-implement 更名为 specrune-implement",
+		},
+		{
+			Type:        MigrationRename,
+			From:        ".pi/agents/trellis-check.md",
+			To:          ".pi/agents/specrune-check.md",
+			Version:     "0.1.1",
+			Description: "子代理 trellis-check 更名为 specrune-check",
+		},
+		{
+			Type:        MigrationRename,
+			From:        ".pi/agents/trellis-research.md",
+			To:          ".pi/agents/specrune-research.md",
+			Version:     "0.1.1",
+			Description: "子代理 trellis-research 更名为 specrune-research",
+		},
+		{
+			Type:        MigrationRename,
+			From:        ".opencode/agents/trellis-implement.md",
+			To:          ".opencode/agents/specrune-implement.md",
+			Version:     "0.1.1",
+			Description: "子代理 trellis-implement 更名为 specrune-implement",
+		},
+		{
+			Type:        MigrationRename,
+			From:        ".opencode/agents/trellis-check.md",
+			To:          ".opencode/agents/specrune-check.md",
+			Version:     "0.1.1",
+			Description: "子代理 trellis-check 更名为 specrune-check",
+		},
+		{
+			Type:        MigrationRename,
+			From:        ".opencode/agents/trellis-research.md",
+			To:          ".opencode/agents/specrune-research.md",
+			Version:     "0.1.1",
+			Description: "子代理 trellis-research 更名为 specrune-research",
+		},
+	}
 }
 
 // ProtectedPaths 是任何迁移与模板更新都不得触碰的用户数据路径。

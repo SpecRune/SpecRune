@@ -57,7 +57,7 @@ func SettingsJSON() string {
 
 // AgentFile 是一个代理定义文件。
 type AgentFile struct {
-	// Name 是文件名，例如 `trellis-implement.md`。
+	// Name 是文件名，例如 `specrune-implement.md`。
 	Name string
 	// Content 是文件正文。
 	Content string

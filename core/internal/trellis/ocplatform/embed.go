@@ -26,9 +26,9 @@ const (
 	PluginRelPath = PlatformDir + "/plugins/specrune.ts"
 	// AgentDir 是代理定义的落盘目录。
 	//
-	// 文件名即代理名（`trellis-implement.md` → `trellis-implement`），
+	// 文件名即代理名（`specrune-implement.md` → `specrune-implement`），
 	// 与 Pi 侧按名匹配的约定保持一致——子代理按名派发，两个平台的名字
-	// 必须相同，否则同一句「dispatch trellis-check」在一边能跑、另一边落空。
+	// 必须相同，否则同一句「dispatch specrune-check」在一边能跑、另一边落空。
 	AgentDir = PlatformDir + "/agents"
 	// CommandDir 是命令模板的落盘目录。
 	//
@@ -42,7 +42,7 @@ func PluginSource() string { return readAsset("plugin.ts") }
 
 // AgentFile 是一个代理定义文件。
 type AgentFile struct {
-	// Name 是文件名，例如 `trellis-implement.md`。
+	// Name 是文件名，例如 `specrune-implement.md`。
 	Name string
 	// Content 是文件正文。
 	Content string
