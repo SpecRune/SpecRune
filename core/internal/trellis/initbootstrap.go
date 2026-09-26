@@ -261,7 +261,7 @@ func WriteInitTaskSkeleton(repoRoot, taskName string, taskJSON map[string]any, p
 	return true, nil
 }
 
-// EnsureInitTasks 按 init 的三分支规则创建引导/加入任务。
+// EnsureInitTasks 按 init 的两分支规则创建引导/加入任务。
 //
 // 分支依据的是 **init 开始前** 的磁盘状态，不是本次 init 刚产出的状态：
 //
@@ -269,29 +269,17 @@ func WriteInitTaskSkeleton(repoRoot, taskName string, taskJSON map[string]any, p
 //	已有项目 + 本机没有 `.developer`        → 加入任务（新同事 clone）
 //	已有项目 + `.developer` 已存在          → 什么都不做（同一个人重复 init）
 //
-// 另有兜底：`.trellis/` 存在但 `tasks/` 是空的，说明上一次 init 在创建引导任务
-// 之前中断了，此时无论属于哪个分支都补一个引导任务。
+// 引导任务的触发条件收窄为仅首次 init（§6.1-1）。曾有「`.trellis/` 存在但
+// `tasks/` 为空则补建」的兜底，原意是恢复中断在创建引导任务之前的 init，但
+// 它无法区分「中断」与「用户已把引导任务做完归档」——后者每次重跑 init
+// （补平台/重设身份）都会冒出一个重复的 00-bootstrap-guidelines，故移除。
+// 取舍：中断恢复只补脚手架不补引导任务，需要时手动 `specrune task create`，
+// 或删除 `.trellis` 重新 init。
 //
 // 返回实际创建的任务目录名（未创建时为空串）。
 func EnsureInitTasks(repoRoot, developer string, t SpecProjectType, packages []InitPackage, isFirstInit, hadDeveloperFile bool) (string, error) {
-	tasksDir := filepath.Join(repoRoot, DirWorkflow, DirTasks)
-	tasksEmpty := true
-	if entries, err := os.ReadDir(tasksDir); err == nil {
-		for _, e := range entries {
-			// 只数「任务目录」。`.gitkeep` 是 init 用来占位的，`archive/` 是
-			// 归档目录——两者都不是任务。把它们算进去，这个判断会永远为假，
-			// 兜底分支就成了死代码。
-			name := e.Name()
-			if !e.IsDir() || name == DirArchive {
-				continue
-			}
-			tasksEmpty = false
-			break
-		}
-	}
-
 	switch {
-	case isFirstInit || tasksEmpty:
+	case isFirstInit:
 		taskJSON := bootstrapTaskJSON(developer, t, packages)
 		prd := bootstrapPRDContent(t, packages)
 		created, err := WriteInitTaskSkeleton(repoRoot, BootstrapTaskName, taskJSON, prd)

@@ -21,9 +21,10 @@ import (
 
 // initializedWithTasks 判断项目是否「已初始化且任务目录非空」。
 //
-// 任务目录为空意味着上次 init 在创建引导任务之前中断了——那种状态该走
-// 完整流程补齐，而不是弹菜单（与上游 issue #204 的恢复路径一致）。
-// 判据与 EnsureInitTasks 相同：只数「任务目录」，.gitkeep 与 archive/ 不算。
+// 任务目录为空只用来决定菜单交互：任务目录非空（项目确实在用）才值得弹
+// 菜单，空目录直接走完整流程。它不再是「中断恢复」的判据——引导任务只在
+// 首次 init 创建（见 EnsureInitTasks），任务目录为空无法区分中断与已归档。
+// 判据与任务读取侧一致：只数「任务目录」，.gitkeep 与 archive/ 不算。
 func (a *App) initializedWithTasks(root string) bool {
 	if _, err := os.Stat(filepath.Join(root, trellis.DirWorkflow, trellis.FileWorkflowMD)); err != nil {
 		return false

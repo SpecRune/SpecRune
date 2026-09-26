@@ -204,18 +204,23 @@ func TestInitCreatesJoinerTaskWhenDeveloperFileMissing(t *testing.T) {
 	}
 }
 
-// TestInitTaskFallbackWhenTasksEmpty 锁定 issue #204 的兜底。
+// TestInitNoBootstrapWhenTasksDirExists 锁定新契约：引导任务只在首次 init 创建。
 //
-// 场景：`.trellis/` 存在、`.developer` 存在，但上次 init 在创建引导任务之前
-// 就中断了，于是规范目录是空的而没有任何任务提示去填。此时补一个引导任务。
-func TestInitTaskFallbackWhenTasksEmpty(t *testing.T) {
+// 核心场景：用户做完并归档引导任务后，tasks 目录只剩 .gitkeep 与 archive/。
+// 此后任何一次重跑 init（补平台/重设身份）都不该再冒出一个
+// 00-bootstrap-guidelines——旧的「tasks 为空则补」兜底无法区分「中断」与
+// 「已归档」，已随 §6.1-1 的行为修订移除。
+func TestInitNoBootstrapWhenTasksDirExists(t *testing.T) {
 	root := t.TempDir()
 	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
 		t.Fatal(err)
 	}
-	// 删掉引导任务，模拟中断；只留 archive/ 与 .gitkeep，它们不算任务。
-	taskDir := filepath.Join(root, DirWorkflow, DirTasks, BootstrapTaskName)
-	if err := os.RemoveAll(taskDir); err != nil {
+	// 模拟归档后的状态：删掉引导任务，只留 .gitkeep 与 archive/（都不是任务）。
+	tasksDir := filepath.Join(root, DirWorkflow, DirTasks)
+	if err := os.RemoveAll(filepath.Join(tasksDir, BootstrapTaskName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(tasksDir, DirArchive), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -223,8 +228,41 @@ func TestInitTaskFallbackWhenTasksEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.InitTask != BootstrapTaskName {
-		t.Fatalf("tasks 为空时应补建引导任务，InitTask = %q", res.InitTask)
+	if res.InitTask != "" {
+		t.Errorf("tasks 目录已存在（即使为空）时重跑 init 不应创建引导任务，却报了 %q", res.InitTask)
+	}
+	if _, err := os.Stat(filepath.Join(tasksDir, BootstrapTaskName)); !os.IsNotExist(err) {
+		t.Error("tasks 目录被清空后重跑 init 仍生成了引导任务")
+	}
+}
+
+// TestInitJoinerTaskWhenTasksDirEmpty 锁定 joiner 分支不受收窄影响：
+// tasks 目录存在且为空 + 本机无 .developer → 加入任务照常创建。
+func TestInitJoinerTaskWhenTasksDirEmpty(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟「引导任务已归档 + 另一位同事 clone」：tasks 只剩 .gitkeep/archive，
+	// 本机身份文件不在。
+	tasksDir := filepath.Join(root, DirWorkflow, DirTasks)
+	if err := os.RemoveAll(filepath.Join(tasksDir, BootstrapTaskName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(tasksDir, DirArchive), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, DirWorkflow, FileDeveloper)); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := InitProject(root, InitParams{Developer: "Bob Lee", Platform: "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := JoinerTaskPrefix + "bob-lee"
+	if res.InitTask != want {
+		t.Fatalf("InitTask = %q, 期望加入任务 %q", res.InitTask, want)
 	}
 }
 

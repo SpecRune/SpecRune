@@ -1232,9 +1232,10 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	}
 	taskName, terr := EnsureInitTasks(repoRoot, dev, projectType, initPkgs, isFirstInit, hadDeveloperFile)
 	if terr != nil {
-		// 引导任务创建失败不该让整个 init 失败：`.trellis/` 已经完整落盘，
-		// 用户重跑一次 init 就能补上（这条路径是幂等的）。把它降级成提示。
-		res.Notes = append(res.Notes, "引导任务创建失败（可重跑 init 补上）: "+terr.Error())
+		// 引导/加入任务创建失败不该让整个 init 失败：`.trellis/` 已经完整落盘。
+		// 但此时 isFirstInit / hadDeveloperFile 的磁盘状态已被本次 init 改写，
+		// 重跑 init 不会再走进任何建任务分支——提示手动创建或删掉重来。
+		res.Notes = append(res.Notes, "引导任务创建失败（可手动 task create，或删除 .trellis 后重新 init）: "+terr.Error())
 	} else if taskName != "" {
 		res.InitTask = taskName
 	}
