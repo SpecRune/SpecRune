@@ -14,7 +14,13 @@ import (
 // 这是上游 `get_context.py` 的等价物：会话启动时由钩子调用，把
 // 「我是谁、仓库在哪、任务长什么样」一次性交给模型。
 func (a *App) cmdContext(args []string) error {
-	flags := parseArgs(args, "json")
+	flags := parseArgs(args, "json", "help", "h")
+	// §14「帮助路径不得触发执行」：--help 曾被当参数吞掉、直接编译输出
+	// 会话上下文。help/h 必须在任何仓库定位与编译之前短路。
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.contextHelp()
+		return nil
+	}
 	if flags.arg(0) == "compile" {
 		return a.cmdContextCompile(flags)
 	}
@@ -55,6 +61,35 @@ func (a *App) cmdContext(args []string) error {
 	}
 	_, werr := fmt.Fprint(a.Stdout, text)
 	return werr
+}
+
+// contextHelp 打印 context 的完整用法（§14：帮助路径不得触发执行）。
+func (a *App) contextHelp() {
+	fmt.Fprint(a.Stdout, `specrune context — 会话上下文输出与子代理上下文编译
+
+用法:
+  specrune context [--mode MODE]
+  specrune context compile --role <角色> [--task <ref>]
+
+模式（--mode，缺省 default）:
+  default                  会话启动上下文：身份、仓库、当前任务
+  record                   记录模式：活跃任务清单（session record 前查看用）
+  packages                 包与规范目录信息
+  phase [--step <步骤>]    workflow.md 阶段索引或单步内容
+
+子命令:
+  compile                  编译子代理上下文，stdout 恒为单行 JSON（§4.5）
+    --role implement|check|research
+                           角色（必填）
+    --task <ref>           任务引用；省略时 research 走规范目录树概览，
+                           其余角色报错
+    --context-key <key>    显式指定会话身份
+
+通用参数:
+  --repo <路径>            指定仓库根（默认从当前目录向上寻找）
+  --json                   以 JSON 输出
+  help, -h, --help         显示本帮助
+`)
 }
 
 func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res *ipc.SessionContextResult) error {
