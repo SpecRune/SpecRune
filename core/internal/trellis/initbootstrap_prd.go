@@ -106,6 +106,16 @@ func frontendSpecSection() string {
 func bootstrapHowToSection() string {
 	var b strings.Builder
 	b.WriteString("## How to fill the spec\n\n")
+	// Step 0 是程序化入口：装了技能的平台用它端到端驱动，比对话式逐文件
+	// 问答快且稳定。没装就落到 Step 1-3 的手工路径——两条路的交付物相同：
+	// 被真实代码佐证撑起来的规范文件。不写死「运行某条命令」：技能的触发
+	// 方式因平台而异（pi/claude 自动加载，其它平台看各自约定）。
+	b.WriteString("### Step 0: Use the spec-bootstrap skill if available (fastest path)\n\n")
+	b.WriteString("If a skill named " + bq("specrune-spec-bootstrap") + " is installed in this ")
+	b.WriteString("environment, invoke it and let it drive the whole population flow end to end — ")
+	b.WriteString("it owns repository analysis, spec boundary choices, doc writing, and ")
+	b.WriteString("verification against the real codebase. The steps below remain useful as the ")
+	b.WriteString("manual fallback and explain the principles either way.\n\n")
 	b.WriteString("### Step 1: Import from existing convention files first (preferred)\n\n")
 	b.WriteString("Search the repo for convention docs that already exist. If any do, read them and extract ")
 	b.WriteString("the relevant rules into the matching spec files — this is almost always faster, and more ")

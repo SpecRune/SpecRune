@@ -344,6 +344,24 @@ func TestBootstrapTaskScopesToProjectType(t *testing.T) {
 // TestBootstrapPRDMatchesScaffoldedSpecFiles 锁定 PRD 指向的规范文件真实存在。
 //
 // 一张指向不存在文件的表格比没有表格更糟：照着做的 AI 会以为规范已经铺好了。
+// TestBootstrapPRDNamesSkillEntry 锁住「明确给出填写入口」的链路要求：
+// 引导任务的 prd 必须指向 specrune-spec-bootstrap 技能这个程序化入口，
+// 否则执行任务的 AI 只能靠对话式逐文件问答，容易跑完就归档而规范
+// 还是占位（todo #4 的原始症状）。
+func TestBootstrapPRDNamesSkillEntry(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	prd, err := os.ReadFile(filepath.Join(root, DirWorkflow, DirTasks, BootstrapTaskName, FilePRD))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(prd), "specrune-spec-bootstrap") {
+		t.Fatal("引导任务 prd 未指明 specrune-spec-bootstrap 技能入口")
+	}
+}
+
 func TestBootstrapPRDMatchesScaffoldedSpecFiles(t *testing.T) {
 	for _, tc := range []struct {
 		projectType SpecProjectType
