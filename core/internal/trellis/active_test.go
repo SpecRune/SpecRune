@@ -12,8 +12,7 @@ import (
 // 历史背景：守卫曾只认 Platform/PlatformInput，裸终端按 errNoSessionIdentity
 // 的提示设置 TRELLIS_CONTEXT_ID（CLI 解析成显式 contextKey 经 IPC 传入）仍被
 // 拒绝——`task start` 一到无平台环境的 shell 就必失败，而错误提示自己推荐的
-// 正是这条通道。2026-09-25 冒烟测试发现，见
-// .agents/notes/implemented/bug-fix/2026-09-25-explicit-context-key-binding.md。
+// 正是这条通道。2026-09-25 冒烟测试发现。
 
 func newBindingFixture(t *testing.T) string {
 	t.Helper()

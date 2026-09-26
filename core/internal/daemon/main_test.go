@@ -9,8 +9,7 @@ import (
 //
 // 维护契约：任何会触发惰性启动链路（daemon.EnsureDaemon）的测试包都必须
 // 有这份 TestMain——漏设的包一旦走到 spawn，测试二进制会递归执行测试套件
-// （根因与事故复盘见
-// ../../../../../.agents/notes/implemented/testing/2026-09-25-no-daemon-spawn-under-go-test.md）。
+// （2026-09-25 事故复盘）。
 // 已覆盖：internal/cli、internal/daemon。生产二进制不经过任何 TestMain，
 // 不受影响。
 func TestMain(m *testing.M) {
