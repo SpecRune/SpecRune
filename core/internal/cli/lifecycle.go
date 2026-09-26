@@ -431,9 +431,6 @@ func (a *App) collectUpdateTemplates(root string, hashes trellis.TemplateHashes)
 	// 所以只能整份更新：按标签块做局部合并会留下一个路由标记与正文不配套的
 	// 半新半旧文件，而那种文件解析出来的结果是错的。
 	out[trellis.DirWorkflow+"/"+trellis.FileWorkflowMD] = trellis.DefaultWorkflowMD()
-	for _, def := range trellis.AgentDefs() {
-		out[trellis.DirWorkflow+"/"+trellis.DirAgents+"/"+def.Name+".md"] = trellis.RenderAgentFile(def)
-	}
 
 	// 平台模板只在「清单里已经有该平台的条目」时才纳入——目录存在不等于我们
 	// 装的（用户可能比本工具更早就在用 Pi 或 OpenCode）。
@@ -824,7 +821,7 @@ func (a *App) cmdAblate(args []string) error {
 
 	fmt.Fprintln(a.Stdout, "本项目已完整消融。")
 	fmt.Fprintln(a.Stdout, "开始对照前请先新开一个 agent 会话。")
-	fmt.Fprintln(a.Stdout, "git 里可能显示受管文件被删除；全局 CLI、channel 日志与宿主会话记录未被移除。")
+	fmt.Fprintln(a.Stdout, "git 里可能显示受管文件被删除；全局 CLI 与宿主会话记录未被移除。")
 	return nil
 }
 

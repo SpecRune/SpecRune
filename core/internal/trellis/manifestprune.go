@@ -62,7 +62,7 @@ func PruneOrphanManifestKeys(cwd string, hashes TemplateHashes, options PruneOpt
 	}
 	for _, item := range AllMigrations() {
 		// 迁移路径按前缀保留，不只精确匹配：rename-dir 的源是目录，清单里
-		// 记的是它下面的具体文件（`.pi/skills/specrune-channel/SKILL.md`）。
+		// 记的是它下面的具体文件（`.pi/skills/specrune-meta/SKILL.md`）。
 		// 只认 `.pi/skills` 这个键本身，会把整目录的清单键当孤儿剪光——
 		// 而 dirHasManifestEntries 一旦查不到旧路径，这条迁移就永远被 Skip，
 		// 文件留在旧位置成为永久孤儿。
