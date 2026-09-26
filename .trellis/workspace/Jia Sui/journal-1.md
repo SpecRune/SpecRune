@@ -219,3 +219,26 @@ task start/finish 在 pi 会话里全部降级、会话指针建立不起来的�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 10: web console 查看详情：任务/规范/子代理三类盲区补齐
+<!-- trellis-session: v=2 fp=32d87023c51ad3a0 -->
+
+**Date**: 2026-09-27
+**Task**: web console 查看详情：任务/规范/子代理三类盲区补齐
+**Branch**: `master`
+
+### Summary
+
+补齐只读控制台三类「有列表无详情」盲区：新增 /api/task 任务详情端点（ResolveTaskRef 收窄+固定枚举+1MB 截断，越界统一 404）；任务行（含归档可折叠表格）/规范行/子代理与会话行全部可点开，自写 escape-first markdown 渲染器维持零运行时依赖；顺带修复 SpecFile 无 json tag 导致规范覆盖表格空白的现存缺陷；规格追加 §18。实现走 worktree（feature/web-console-detail），check 抓出 md.ts 围栏不认语言标注、详情缓存跨仓库串仓竞态两处真问题并修复。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1131f58` | feat(console): 补齐任务/规范/子代理详情视图（需求规格 §18） |
+| `8de76a5` | Merge branch 'feature/web-console-detail' |
+
+### Status
+
+[OK] **Completed**
