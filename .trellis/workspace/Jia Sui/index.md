@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 6
+- **Total Sessions**: 7
 - **Last Active**: 2026-09-26
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~164 | Active |
+| `journal-1.md` | ~186 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 7 | 2026-09-26 | specs --check 需求规格缺失静默跳过 §N 校验 | `8dd97b3` | `master` |
 | 6 | 2026-09-26 | 守护进程 NoStart 丢失与 archive 自动提交缺陷修复，规格 §16 落地 | `617270d` | `master` |
 | 5 | 2026-09-26 | specs --check 悬空引用清零：reference/ 脱钩改写落地 | `9e8155f` | `master` |
 | 4 | 2026-09-26 | task set-status 状态终结通路落地，收尾中发现守护进程 NoStart 丢失缺陷 | `cd58e98`, `9efb483` | `master` |
