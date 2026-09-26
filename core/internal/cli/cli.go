@@ -155,7 +155,7 @@ func (a *App) printHelp() {
                              [--context-key <key>]（供扩展派发前调用）
   inject [--prompt TEXT]   输出逐轮状态面包屑（供钩子调用）
   packages                 输出包与规范目录信息
-  specs [--package PKG]    列出规范文件
+  specs [--package PKG] [--check]  列出规范文件 / 校验规格内引用
 
 任务:
   task create <标题> --description <描述>

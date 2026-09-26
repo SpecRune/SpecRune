@@ -174,6 +174,45 @@ func localContextCompile(root, role, taskRef, contextKey string, res *ipc.Compil
 	return nil
 }
 
+// specsCheck 校验规格内引用的存在性（§12）。
+// 进程内实现、不经守护进程：检查无状态、纯只读、面向 CI 闸门，
+// 不值得为它扩 §3.3 的 RPC 方法表。
+func (a *App) specsCheck(root string, flags *argSet) error {
+	problems, err := trellis.CheckSpecRefs(root)
+	if err != nil {
+		return err
+	}
+	// 退出码与输出形态无关（§12.2）：悬空即 1，json 也不例外，
+	// 否则 CI 里 --json 会让闸门静默失效。
+	code := 0
+	if len(problems) > 0 {
+		code = 1
+	}
+	if flags.boolFlag("json") {
+		if perr := a.printJSON(trellis.CheckOutput{Problems: problems}); perr != nil {
+			return perr
+		}
+		if code != 0 {
+			return &silentExit{code: code}
+		}
+		return nil
+	}
+	for _, p := range problems {
+		fmt.Fprintf(a.Stdout, "%s", p.SpecPath)
+		if p.Line > 0 {
+			fmt.Fprintf(a.Stdout, ":L%d", p.Line)
+		}
+		fmt.Fprintf(a.Stdout, "  [%s] %s  %s\n", p.Kind, p.Ref, p.Message)
+	}
+	if len(problems) > 0 {
+		fmt.Fprintf(a.Stdout, "\n共 %d 个悬空引用。\n", len(problems))
+		// 正文已经输出，用 silentExit 避免把清单再渲染成一遍错误噪声。
+		return &silentExit{code: code}
+	}
+	fmt.Fprintln(a.Stdout, "规格引用校验通过：没有悬空引用。")
+	return nil
+}
+
 // cmdInject 输出逐轮状态面包屑。
 //
 // 钩子每轮调用一次，所以它必须**极快且无副作用**：它只读会话指针与
@@ -287,12 +326,15 @@ func (a *App) cmdPackages(args []string) error {
 	return werr
 }
 
-// cmdSpecs 列出规范文件。
+// cmdSpecs 列出规范文件；--check 切换为引用存在性校验（§12）。
 func (a *App) cmdSpecs(args []string) error {
-	flags := parseArgs(args, "json")
+	flags := parseArgs(args, "json", "check")
 	root, err := a.requireRepo(flags)
 	if err != nil {
 		return err
+	}
+	if flags.boolFlag("check") {
+		return a.specsCheck(root, flags)
 	}
 	pkg := flags.flag("package")
 
