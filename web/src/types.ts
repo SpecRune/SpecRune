@@ -115,6 +115,7 @@ export interface SpecFile {
   title?: string;
   isIndex: boolean;
   bytes: number;
+  content: string;
   hasFrontmatter: boolean;
   scope?: string;
   globs?: string[];
@@ -122,6 +123,34 @@ export interface SpecFile {
   priority?: number;
   always?: boolean;
   indexRefs?: string[];
+}
+
+// /api/task 返回的任务详情（对齐 core/internal/console/taskdetail.go 的 TaskDetail）。
+export interface TaskDoc {
+  content: string;
+  bytes: number;
+  truncated?: boolean;
+}
+
+export interface CtxRow {
+  file: string;
+  reason: string;
+  example?: boolean;
+}
+
+export interface TaskContext {
+  implement: CtxRow[];
+  check: CtxRow[];
+}
+
+export interface TaskDetail {
+  ref: string;
+  dir: string;
+  path: string;
+  meta: Record<string, unknown>;
+  files: Record<string, boolean>;
+  docs: Record<string, TaskDoc>;
+  context: TaskContext;
 }
 
 // /api/sessions 返回的是动态 map（见 trellis.ListSessions），这里宽松处理。

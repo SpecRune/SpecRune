@@ -7,6 +7,7 @@ import type {
   SessionsResponse,
   SubagentsResponse,
   SubagentEvent,
+  TaskDetail,
 } from "./types";
 
 // 控制台后端（守护进程内嵌的只读 HTTP 服务）的所有端点封装。
@@ -34,6 +35,12 @@ export function fetchTasks(root: string): Promise<TasksResponse> {
     archive: [],
     active: "",
   }));
+}
+
+// fetchTask 拉单个任务的详情。ref 语义与 CLI 一致：
+// 活跃 = 目录名；归档 = archive/<月>/<目录>。前端不做路径拼接。
+export function fetchTask(root: string, ref: string): Promise<TaskDetail> {
+  return getJSON<TaskDetail>(`/api/task?root=${q(root)}&ref=${q(ref)}`);
 }
 
 export function fetchSnapshots(root: string): Promise<SnapshotsResponse> {
