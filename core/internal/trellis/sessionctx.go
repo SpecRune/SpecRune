@@ -12,6 +12,10 @@ import (
 //
 // 逐字对齐是刻意的：这是注入到 AI 上下文里的内容，任何格式差异都会
 // 改变模型对项目的理解。上游用户切过来时，看到的应当是同一份上下文。
+//
+// 唯一登记偏差：PATHS 段的 Archive 行（规格 §17）。归档路径不进注入文本，
+// agent 就拿「Tasks: .trellis/tasks/」外推出不存在的 `.trellis/tasks-archive`
+// （2026-09-26 实录）——一行静态路径换掉一类反复的路径幻觉，收益大于逐字一致。
 
 // GitInfo 是一个仓库的 git 状态快照。
 type GitInfo struct {
@@ -350,6 +354,9 @@ func RenderSessionText(ctx *SessionContext, cfg *Config) string {
 	lines = append(lines, "Workspace: "+DirWorkflow+"/"+DirWorkspace+"/"+ctx.Developer+"/")
 	lines = append(lines, "Tasks: "+DirWorkflow+"/"+DirTasks+"/")
 	lines = append(lines, "Spec: "+DirWorkflow+"/"+DirSpec+"/")
+	// 规格 §17（登记偏差）：上游 PATHS 段没有归档路径，agent 冷启动只能凭
+	// 上面的 Tasks 行猜，实测猜出 `.trellis/tasks-archive`。静态行，不影响前缀缓存。
+	lines = append(lines, "Archive: "+DirWorkflow+"/"+DirTasks+"/"+DirArchive+"/<YYYY-MM>/")
 	lines = append(lines, "")
 	lines = append(lines, "========================================")
 
