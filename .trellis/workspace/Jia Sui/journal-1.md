@@ -268,3 +268,25 @@ task start/finish 在 pi 会话里全部降级、会话指针建立不起来的�
 ### Next Steps
 
 - 发版前打 tag（版本号来源 git describe，现产物为 0.0.0-dev）
+
+
+## Session 12: 复核 init 跳过 spec 并补齐 bootstrap 去模板指令
+<!-- trellis-session: v=2 fp=65bb2835bd73f00a -->
+
+**Date**: 2026-09-27
+**Task**: 复核 init 跳过 spec 并补齐 bootstrap 去模板指令
+**Branch**: `master`
+
+### Summary
+
+复核确认重 init 跳过 .trellis/spec/ 已由 98aee75 的 specDirExisted 闸门覆盖（三条铺设路径全受控、update 与模板清单均不涉 spec，实测手写内容不被覆盖），无需改动；实际缺口在引导任务 prd 只讲填不讲删，照做的 AI 会填满不适用模板（无数据库项目也产出 database-guidelines.md）。给 prd 增加 Templates are a starting point 指令段、index.md 同步要求、guides 差异化措辞与 Remove templates 清单项（monorepo 逐包路径同效），需求规格追加 §19，测试同步锁定，check 代理修复两处注释归属问题。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1743a70` | feat(init): 引导任务 prd 增加去模板指令（需求规格 §19） |
+
+### Status
+
+[OK] **Completed**
