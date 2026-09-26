@@ -132,10 +132,26 @@ func (a *App) Run(args []string) int {
 }
 
 func (a *App) printHelp() {
+	// §14.5：根帮助是 agent 从零起步的唯一入口，必须覆盖全部分发 switch
+	// 里的命令与别名，并含意图路由段（位置：用法之后、分组清单之前）。
+	// 一致性由 help_test.go 的根帮助测试锁死。
 	fmt.Fprint(a.Stdout, `specrune — spec-driven workflow for AI coding agents
 
 用法:
   specrune <命令> [参数]
+
+常用意图速查（我想做 X → 用哪条命令）:
+  看当前绑定的任务         task current
+  开始/切换任务            task start <任务>
+  建一个新任务             task create "<标题>" --description "<描述>"
+  记录本轮会话             session record --title <标题>
+  查历史会话               mem search <关键词>
+  看会话上下文             context
+  编译子代理上下文         context compile --role implement|check|research
+  看注入快照               snapshot list
+  看守护进程状态           daemon status
+  列已装配平台             platforms
+  切工作流模板             workflow --list
 
 项目:
   init [--developer N] [--type T] [--package NAME=PATH]
@@ -154,6 +170,8 @@ func (a *App) printHelp() {
   inject [--prompt TEXT]   输出逐轮状态面包屑（供钩子调用）
   packages                 输出包与规范目录信息
   specs [--package PKG] [--check]  列出规范文件 / 校验规格内引用
+  workflow [--list] [--template ID]
+                           列出/切换 .trellis/workflow.md 模板（native / tdd）
 
 任务:
   task create <标题> --description <描述>
@@ -171,6 +189,7 @@ func (a *App) printHelp() {
   task add-subtask <父> <子>
   task remove-subtask <父> <子>
   task set-branch <任务> <分支>
+  task set-base-branch <任务> <分支>
   task set-scope <任务> <scope>
   task set-meta <任务> <键> <值>
   task set-status <任务> <状态> [--note <文本>]
@@ -218,12 +237,18 @@ func (a *App) printHelp() {
   repo register <路径>      登记一个仓库
   repo unregister <路径>    移除一个仓库
   subagent list            列出子代理运行实例（spawn 链路已移除，恒为空）
+  platforms [--json]       列出当前项目已装配的平台
 
 通用:
   --json                   以 JSON 输出（在支持的子命令上）
   --repo <路径>             指定仓库根（默认从当前目录向上寻找）
   version                  打印版本
   help                     显示本帮助
+
+别名:
+  tasks                    等价 task list
+  spec                     等价 specs
+  snapshots                等价 snapshot
 `)
 }
 
