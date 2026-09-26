@@ -1,0 +1,2 @@
+{"file":"docs/需求规格.md","reason":"§18 契约与非目标是检查基线：不新增 API 面、不改转义模型"}
+{"file":".trellis/spec/guides/failure-mode-thinking-guide.md","reason":"链接解析与空态提示需区分「命中/未命中/加载失败」三种失败面，禁止静默退化成 404 导航"}
