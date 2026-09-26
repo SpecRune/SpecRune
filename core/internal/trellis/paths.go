@@ -179,10 +179,10 @@ func ReadDeveloperFile(path string) string {
 	if err != nil {
 		return ""
 	}
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		line = strings.TrimRight(line, "\r")
-		if strings.HasPrefix(line, "name=") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "name="))
+		if after, ok := strings.CutPrefix(line, "name="); ok {
+			return strings.TrimSpace(after)
 		}
 	}
 	return ""

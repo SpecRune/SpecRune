@@ -253,7 +253,7 @@ func TestAPIListMemSessions(t *testing.T) {
 		isolateHome(t)
 		seedPi(t, "pi-list-session")
 
-		rows := ListMemSessions(Filter{Platform: "pi", Cwd: projectCwd, Limit: intPtr(50)}, nil)
+		rows := ListMemSessions(Filter{Platform: "pi", Cwd: projectCwd, Limit: new(50)}, nil)
 		found := false
 		for _, s := range rows {
 			if s.ID == "pi-list-session" && s.Platform == SourcePi {
@@ -269,7 +269,7 @@ func TestAPIListMemSessions(t *testing.T) {
 		isolateHome(t)
 		seedClaude(t)
 
-		rows := ListMemSessions(Filter{Platform: "all", Cwd: projectCwd, Limit: intPtr(50)}, nil)
+		rows := ListMemSessions(Filter{Platform: "all", Cwd: projectCwd, Limit: new(50)}, nil)
 		if !hasSession(rows, claudeSessionID) {
 			t.Fatalf("未列出 %s，得到 %v", claudeSessionID, sessionIDs(rows))
 		}
@@ -279,7 +279,7 @@ func TestAPIListMemSessions(t *testing.T) {
 		isolateHome(t)
 		seedClaude(t)
 
-		rows := ListMemSessions(Filter{Platform: "all", Cwd: projectCwd, Limit: intPtr(0)}, nil)
+		rows := ListMemSessions(Filter{Platform: "all", Cwd: projectCwd, Limit: new(0)}, nil)
 		if len(rows) != 0 {
 			t.Fatalf("limit=0 应返回空，得到 %d 条", len(rows))
 		}
@@ -289,7 +289,7 @@ func TestAPIListMemSessions(t *testing.T) {
 		isolateHome(t)
 		seedClaude(t)
 
-		rows := ListMemSessions(Filter{Platform: "all", Cwd: projectCwd, Limit: intPtr(1)}, nil)
+		rows := ListMemSessions(Filter{Platform: "all", Cwd: projectCwd, Limit: new(1)}, nil)
 		if len(rows) != 1 {
 			t.Fatalf("limit=1 应返回 1 条，得到 %d 条", len(rows))
 		}
@@ -318,7 +318,7 @@ func TestAPISearchMemSessions(t *testing.T) {
 		isolateHome(t)
 		seedPi(t, "pi-search-session")
 
-		result := SearchMemSessions("orchards", Filter{Platform: "pi", Cwd: projectCwd, Limit: intPtr(50)}, false)
+		result := SearchMemSessions("orchards", Filter{Platform: "pi", Cwd: projectCwd, Limit: new(50)}, false)
 		if len(result.Matches) != 1 {
 			t.Fatalf("匹配数 = %d, want 1", len(result.Matches))
 		}
@@ -334,7 +334,7 @@ func TestAPISearchMemSessions(t *testing.T) {
 		isolateHome(t)
 		seedClaude(t)
 
-		result := SearchMemSessions("memory", Filter{Platform: "all", Cwd: projectCwd, Limit: intPtr(50)}, false)
+		result := SearchMemSessions("memory", Filter{Platform: "all", Cwd: projectCwd, Limit: new(50)}, false)
 		if len(result.Matches) != 1 || result.TotalMatches != 1 {
 			t.Fatalf("匹配数 = %d, totalMatches = %d, want 1/1", len(result.Matches), result.TotalMatches)
 		}
@@ -368,7 +368,7 @@ func TestAPISearchMemSessions(t *testing.T) {
 		seedClaude(t)
 		seedPi(t, "pi-search-second")
 
-		result := SearchMemSessions("orchards", Filter{Platform: "all", Cwd: projectCwd, Limit: intPtr(1)}, false)
+		result := SearchMemSessions("orchards", Filter{Platform: "all", Cwd: projectCwd, Limit: new(1)}, false)
 		if len(result.Matches) != 1 {
 			t.Fatalf("展示匹配数 = %d, want 1", len(result.Matches))
 		}
@@ -388,8 +388,8 @@ func TestAPIReadMemContext(t *testing.T) {
 			SessionID: claudeSessionID,
 			Filter:    Filter{Cwd: projectCwd},
 			Grep:      "memory",
-			Turns:     intPtr(1),
-			Around:    intPtr(0),
+			Turns:     new(1),
+			Around:    new(0),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -419,8 +419,8 @@ func TestAPIReadMemContext(t *testing.T) {
 			SessionID: "pi-context-session",
 			Filter:    Filter{Platform: "pi", Cwd: projectCwd},
 			Grep:      "orchards",
-			Turns:     intPtr(1),
-			Around:    intPtr(0),
+			Turns:     new(1),
+			Around:    new(0),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -654,7 +654,7 @@ func TestAPIOpencodeSubagentMerge(t *testing.T) {
 		isolateHome(t)
 		seedOpencodeParentChild(t)
 
-		rows := ListMemSessions(Filter{Platform: "opencode", Cwd: projectCwd, Limit: intPtr(50)}, nil)
+		rows := ListMemSessions(Filter{Platform: "opencode", Cwd: projectCwd, Limit: new(50)}, nil)
 		if len(rows) != 2 {
 			t.Fatalf("会话数 = %d, want 2", len(rows))
 		}
@@ -676,7 +676,7 @@ func TestAPIOpencodeSubagentMerge(t *testing.T) {
 		isolateHome(t)
 		seedOpencodeParentChild(t)
 
-		result := SearchMemSessions("marmalade", Filter{Platform: "opencode", Cwd: projectCwd, Limit: intPtr(50)}, false)
+		result := SearchMemSessions("marmalade", Filter{Platform: "opencode", Cwd: projectCwd, Limit: new(50)}, false)
 		if got := matchIDs(result); !equalStrings(got, []string{"ses_child"}) {
 			t.Fatalf("匹配 = %v, want [ses_child]", got)
 		}
@@ -686,7 +686,7 @@ func TestAPIOpencodeSubagentMerge(t *testing.T) {
 		isolateHome(t)
 		seedOpencodeParentChild(t)
 
-		result := SearchMemSessions("marmalade", Filter{Platform: "opencode", Cwd: projectCwd, Limit: intPtr(50)}, true)
+		result := SearchMemSessions("marmalade", Filter{Platform: "opencode", Cwd: projectCwd, Limit: new(50)}, true)
 		if got := matchIDs(result); !equalStrings(got, []string{"ses_parent"}) {
 			t.Fatalf("匹配 = %v, want [ses_parent]", got)
 		}
@@ -703,7 +703,7 @@ func TestAPIOpencodeSubagentMerge(t *testing.T) {
 			SessionID:       "ses_parent",
 			Filter:          Filter{Platform: "opencode", Cwd: projectCwd},
 			IncludeChildren: true,
-			Turns:           intPtr(10),
+			Turns:           new(10),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -719,7 +719,7 @@ func TestAPIOpencodeSubagentMerge(t *testing.T) {
 		alone, err := ReadMemContext(ContextOptions{
 			SessionID: "ses_parent",
 			Filter:    Filter{Platform: "opencode", Cwd: projectCwd},
-			Turns:     intPtr(10),
+			Turns:     new(10),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -835,12 +835,12 @@ func TestAPIOpencodeV2Dialogue(t *testing.T) {
 		isolateHome(t)
 		seedOpencodeV2Dialogue(t)
 
-		result := SearchMemSessions("compacted", Filter{Platform: "opencode", Cwd: projectCwd, Limit: intPtr(50)}, false)
+		result := SearchMemSessions("compacted", Filter{Platform: "opencode", Cwd: projectCwd, Limit: new(50)}, false)
 		if len(result.Matches) != 0 {
 			t.Fatalf("标记里的词不应计入命中，得到 %v", matchIDs(result))
 		}
 
-		result = SearchMemSessions("orchards", Filter{Platform: "opencode", Cwd: projectCwd, Limit: intPtr(50)}, false)
+		result = SearchMemSessions("orchards", Filter{Platform: "opencode", Cwd: projectCwd, Limit: new(50)}, false)
 		if got := matchIDs(result); !equalStrings(got, []string{"ses_v2"}) {
 			t.Fatalf("匹配 = %v, want [ses_v2]", got)
 		}
@@ -973,8 +973,6 @@ func TestAPIExtractClaudePhaseWindows(t *testing.T) {
 // -----------------------------------------------------------------------------
 // 测试辅助
 // -----------------------------------------------------------------------------
-
-func intPtr(n int) *int { return &n }
 
 func hasSession(rows []Session, id string) bool {
 	for _, s := range rows {

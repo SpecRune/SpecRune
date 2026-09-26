@@ -70,7 +70,7 @@ func TestPublishDoesNotBlockOnStuckClient(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for i := 0; i < 50; i++ {
+		for range 50 {
 			srv.publish(sseEvent{event: "changed", data: "{}"})
 		}
 	}()

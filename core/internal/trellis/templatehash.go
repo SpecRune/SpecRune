@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -360,9 +361,7 @@ func (r *WriteRecorder) Tracked() map[string]bool {
 	if r == nil {
 		return out
 	}
-	for k, v := range r.tracked {
-		out[k] = v
-	}
+	maps.Copy(out, r.tracked)
 	return out
 }
 

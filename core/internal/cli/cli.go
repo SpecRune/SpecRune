@@ -115,16 +115,14 @@ func (a *App) Run(args []string) int {
 	if err == nil {
 		return 0
 	}
-	var ue *UsageError
-	if errors.As(err, &ue) {
+	if ue, ok := errors.AsType[*UsageError](err); ok {
 		fmt.Fprintln(a.Stderr, "错误: "+ue.Msg)
 		return 2
 	}
 	// silentExit：结果已经输出过，只需要一个退出码。
 	// 它不打印任何东西——把「没有活跃任务」渲染成一行红色错误，
 	// 会让脚本里常见的 `if specrune task current >/dev/null` 噪声满屏。
-	var se *silentExit
-	if errors.As(err, &se) {
+	if se, ok := errors.AsType[*silentExit](err); ok {
 		return se.code
 	}
 	fmt.Fprintln(a.Stderr, "错误: "+err.Error())
@@ -290,8 +288,8 @@ func parseArgs(args []string, boolFlags ...string) *argSet {
 			continue
 		}
 		name := strings.TrimLeft(arg, "-")
-		if eq := strings.Index(name, "="); eq >= 0 {
-			key, val := name[:eq], name[eq+1:]
+		if before, after, ok := strings.Cut(name, "="); ok {
+			key, val := before, after
 			out.flags[key] = val
 			out.multis[key] = append(out.multis[key], val)
 			continue

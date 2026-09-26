@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -79,10 +80,8 @@ func IsBinaryContent(data []byte) bool {
 	if len(data) == 0 {
 		return false
 	}
-	for _, b := range data {
-		if b == 0 {
-			return true
-		}
+	if slices.Contains(data, 0) {
+		return true
 	}
 	return !isValidUTF8(data)
 }
@@ -427,7 +426,7 @@ func readManifest(repoRoot, taskDir, agent string) ([]candidate, []string) {
 
 	var out []candidate
 	depth := 0
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

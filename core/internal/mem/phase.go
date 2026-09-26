@@ -78,8 +78,8 @@ func ParseTaskPyCommands(cmd string) []ParsedTaskCommand {
 		}
 		slice := cmd[cur.bodyStart:end]
 		restRaw := ""
-		if nl := strings.IndexByte(slice, '\n'); nl >= 0 {
-			restRaw = jsTrim(slice[:nl])
+		if before, _, ok := strings.Cut(slice, "\n"); ok {
+			restRaw = jsTrim(before)
 		} else {
 			restRaw = jsTrim(slice)
 		}

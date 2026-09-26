@@ -63,8 +63,8 @@ func piCandidateFiles(f Filter) []string {
 // piIDFromFile 从 `<时间戳>_<id>.jsonl` 里取出 id 部分。
 func piIDFromFile(filePath string) string {
 	base := strings.TrimSuffix(filepath.Base(filePath), ".jsonl")
-	if i := strings.IndexByte(base, '_'); i >= 0 {
-		return base[i+1:]
+	if _, after, ok := strings.Cut(base, "_"); ok {
+		return after
 	}
 	return base
 }

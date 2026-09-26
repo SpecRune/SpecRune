@@ -118,8 +118,7 @@ func TestContextCompileUnknownRoleIsUsageError(t *testing.T) {
 	if err == nil {
 		t.Fatal("未知角色应当报错")
 	}
-	var ue *UsageError
-	if !errors.As(err, &ue) {
+	if _, ok := errors.AsType[*UsageError](err); !ok {
 		t.Fatalf("角色写错属调用方式有误（退出码 2），实际: %T %v", err, err)
 	}
 }

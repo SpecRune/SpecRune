@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -135,7 +136,7 @@ func (a *App) cmdUpdate(args []string) error {
 	isFirstHashTracking := len(hashes) == 0
 
 	// 清单自愈：剪掉当前平台模板表不认领的条目。
-	prune, perr := trellis.PruneOrphanManifestKeys(root, hashes, trellis.PruneOptions{Persist: boolPtr(!dryRun)})
+	prune, perr := trellis.PruneOrphanManifestKeys(root, hashes, trellis.PruneOptions{Persist: new(!dryRun)})
 	if perr != nil {
 		return perr
 	}
@@ -310,9 +311,7 @@ func (a *App) cmdUpdate(args []string) error {
 
 	added, autoUpdated, updated, skipped, createdNew := 0, 0, 0, 0, 0
 	filesToHash := map[string]string{}
-	for k, v := range repairs {
-		filesToHash[k] = v
-	}
+	maps.Copy(filesToHash, repairs)
 
 	if len(changes.New) > 0 {
 		fmt.Fprintln(a.Stdout, "\n新增文件...")
@@ -554,8 +553,6 @@ func (a *App) printChangeSummary(changes *trellis.ChangeAnalysis, root string) {
 	}
 }
 
-func boolPtr(v bool) *bool { return &v }
-
 // =============================================================================
 // uninstall
 // =============================================================================
@@ -584,7 +581,7 @@ func (a *App) cmdUninstall(args []string) error {
 
 	// 清单自愈必须在建计划之前跑：被污染的条目一旦进了删除列表，
 	// 用户的平台运行时数据就会被 unlink。
-	prune, perr := trellis.PruneOrphanManifestKeys(root, hashes, trellis.PruneOptions{Persist: boolPtr(!dryRun)})
+	prune, perr := trellis.PruneOrphanManifestKeys(root, hashes, trellis.PruneOptions{Persist: new(!dryRun)})
 	if perr != nil {
 		return perr
 	}
@@ -659,7 +656,7 @@ func collectUncommittedTrellisData(root string) []string {
 		return nil
 	}
 	var files []string
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -754,7 +751,7 @@ func (a *App) cmdAblate(args []string) error {
 	for p := range trellis.ConfiguredPlatforms(projectRoot) {
 		configured = append(configured, p)
 	}
-	prune, prerr := trellis.PruneOrphanManifestKeys(projectRoot, hashes, trellis.PruneOptions{Persist: boolPtr(false)})
+	prune, prerr := trellis.PruneOrphanManifestKeys(projectRoot, hashes, trellis.PruneOptions{Persist: new(false)})
 	if prerr != nil {
 		return prerr
 	}

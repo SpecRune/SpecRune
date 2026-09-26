@@ -323,7 +323,7 @@ type codexAgentEnvelope struct {
 // `Payload:`）；明文负载跟在 `Payload:` 之后，非明文则放在同级的
 // `encrypted_content` 分片里。
 func parseCodexAgentEnvelope(parts []any) (codexAgentEnvelope, bool) {
-	header := ""
+	var header strings.Builder
 	encrypted := false
 	for _, p := range parts {
 		part := obj(p)
@@ -339,20 +339,20 @@ func parseCodexAgentEnvelope(parts []any) (codexAgentEnvelope, bool) {
 			continue
 		}
 		if text, ok := part["text"].(string); ok {
-			header += text
+			header.WriteString(text)
 		}
 	}
-	if header == "" {
+	if header.String() == "" {
 		return codexAgentEnvelope{}, false
 	}
-	kindMatch := agentEnvelopeKindRe.FindStringSubmatch(header)
+	kindMatch := agentEnvelopeKindRe.FindStringSubmatch(header.String())
 	if kindMatch == nil {
 		return codexAgentEnvelope{}, false
 	}
-	marker := strings.Index(header, "Payload:")
+	marker := strings.Index(header.String(), "Payload:")
 	body := ""
 	if marker != -1 {
-		body = header[marker+len("Payload:"):]
+		body = header.String()[marker+len("Payload:"):]
 	}
 	return codexAgentEnvelope{
 		Kind:      kindMatch[1],

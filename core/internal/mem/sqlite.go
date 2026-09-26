@@ -217,7 +217,7 @@ func OpenSQLiteReadOnly(mainPath string) (*SQLiteReadOnly, error) {
 	walPath := mainPath + "-wal"
 
 	var lastErr error
-	for attempt := 0; attempt < sqliteSnapshotAttempts; attempt++ {
+	for range sqliteSnapshotAttempts {
 		before, ok := statSQLiteStamp(mainPath)
 		if !ok {
 			return nil, newSQLiteParse("cannot read db file: " + mainPath)
@@ -375,6 +375,7 @@ func copyFileTo(dst, src string) error {
 }
 
 // primaryCodeOf 取 SQLite 错误的主结果码；不是 SQLite 错误时返回 -1。
+// 不能换成 errors.AsType：它约束 T 满足 error，而这里只关心 Code()。
 func primaryCodeOf(err error) int {
 	var se interface{ Code() int }
 	if errors.As(err, &se) {

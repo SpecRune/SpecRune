@@ -31,7 +31,7 @@ func TestSingleBinaryEntrypoint(t *testing.T) {
 		if rerr != nil {
 			return rerr
 		}
-		for _, line := range strings.Split(string(raw), "\n") {
+		for line := range strings.SplitSeq(string(raw), "\n") {
 			if strings.TrimSpace(line) == "package main" {
 				// 统一成斜杠：fs.WalkDir 给的是斜杠，filepath.Join 在 Windows
 				// 上给反斜杠，直接比会在这台机器上通过、在 CI 上失败。

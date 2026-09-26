@@ -475,7 +475,7 @@ func TestWithSQLiteDBDegradesAndWarnsOnce(t *testing.T) {
 		UnreadableMessage:    func(p string, err error) string { return "unreadable: " + err.Error() },
 	}
 	run := func(*SQLiteReadOnly) (string, error) { return "ran", nil }
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		if got := WithSQLiteDB(path, &warnings, copy, "fallback", run); got != "fallback" {
 			t.Fatalf("got %q, want fallback", got)
 		}

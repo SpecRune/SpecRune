@@ -100,10 +100,7 @@ func SelectContextTurns(turns []Turn, grep string, nTurns, around, maxChars int)
 			hitIndices = append(hitIndices, r.idx)
 		}
 	} else {
-		limit := nTurns
-		if limit > len(turns) {
-			limit = len(turns)
-		}
+		limit := min(nTurns, len(turns))
 		for i := 0; i < limit; i++ {
 			hitIndices = append(hitIndices, i)
 		}
@@ -112,14 +109,8 @@ func SelectContextTurns(turns []Turn, grep string, nTurns, around, maxChars int)
 	// 每个命中向两侧各扩 around 轮；用 set 去重，多个命中常常共享上下文。
 	display := map[int]bool{}
 	for _, idx := range hitIndices {
-		lo := idx - around
-		if lo < 0 {
-			lo = 0
-		}
-		hi := idx + around
-		if hi > len(turns)-1 {
-			hi = len(turns) - 1
-		}
+		lo := max(idx-around, 0)
+		hi := min(idx+around, len(turns)-1)
 		for j := lo; j <= hi; j++ {
 			display[j] = true
 		}
@@ -137,10 +128,7 @@ func SelectContextTurns(turns []Turn, grep string, nTurns, around, maxChars int)
 
 	// cap 用 maxChars 的一半：一个超长轮次（整段代码、整份日志）如果不截断
 	// 就会独占预算，把周围真正提供语境的几轮全挤出去。
-	cap := maxChars / 2
-	if cap < 0 {
-		cap = 0
-	}
+	cap := max(maxChars/2, 0)
 
 	out := []ContextTurn{}
 	used := 0

@@ -22,7 +22,7 @@ func TestSnapshotRetentionMatchesSpec(t *testing.T) {
 
 	root := t.TempDir()
 	base := time.Now().UTC().Add(-time.Hour)
-	for i := 0; i < MaxSnapshotIndex+12; i++ {
+	for i := range MaxSnapshotIndex + 12 {
 		rec := &SnapshotRecord{
 			Meta: SnapshotMeta{
 				// 后缀保证字典序 == 时间序，即使 NewSnapshotID 在同一秒内重复

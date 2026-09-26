@@ -375,10 +375,7 @@ func appendGitContext(lines []string, g GitInfo, suffix string) []string {
 		} else {
 			lines = append(lines, fmt.Sprintf("Working directory: %d uncommitted change(s)", g.UncommittedChanges))
 			lines = append(lines, "", "Changes:")
-			limit := len(g.StatusShort)
-			if limit > 10 {
-				limit = 10
-			}
+			limit := min(len(g.StatusShort), 10)
 			lines = append(lines, g.StatusShort[:limit]...)
 		}
 	}

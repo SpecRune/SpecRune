@@ -138,8 +138,7 @@ func TestBareGroupStaysUsageError(t *testing.T) {
 		t.Run(g.name, func(t *testing.T) {
 			app := newHelpApp(t)
 			err := g.run(app, nil)
-			var ue *UsageError
-			if !errors.As(err, &ue) {
+			if _, ok := errors.AsType[*UsageError](err); !ok {
 				t.Fatalf("裸 specrune %s 应返回 UsageError: %v", g.name, err)
 			}
 		})

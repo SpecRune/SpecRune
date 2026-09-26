@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -856,8 +857,8 @@ func sessionMetadata(o ResolveOptions, contextKey string) map[string]any {
 	platformName := detectPlatform(data, o.Platform)
 	if platformName == "session" && contextKey != "" {
 		prefix := contextKey
-		if i := strings.Index(contextKey, "_"); i >= 0 {
-			prefix = contextKey[:i]
+		if before, _, ok := strings.Cut(contextKey, "_"); ok {
+			prefix = before
 		}
 		if knownPlatforms[prefix] {
 			platformName = prefix
@@ -898,9 +899,7 @@ func SetActiveTask(repoRoot, taskRef string, o ResolveOptions) error {
 	if ctx == nil {
 		ctx = map[string]any{}
 	}
-	for k, v := range sessionMetadata(o, contextKey) {
-		ctx[k] = v
-	}
+	maps.Copy(ctx, sessionMetadata(o, contextKey))
 	ctx[keyCurrentTask] = canonical
 	if _, ok := ctx[keyCurrentRun]; !ok {
 		ctx[keyCurrentRun] = nil

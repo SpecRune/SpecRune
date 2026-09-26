@@ -46,10 +46,7 @@ func chunkAround(text string, hitIdx, maxChars int) (start, end int, truncated b
 	end = byteToUnit(text, endB)
 
 	if end-start > maxChars {
-		start = hitIdx - maxChars/2
-		if start < 0 {
-			start = 0
-		}
+		start = max(hitIdx-maxChars/2, 0)
 		end = hitIdx + (maxChars+1)/2
 		if n := utf16Length(text); end > n {
 			end = n
@@ -75,10 +72,7 @@ func jsLastIndexOf(text, sub string, from int) int {
 	if from < 0 {
 		from = 0
 	}
-	end := from + len(sub)
-	if end > len(text) {
-		end = len(text)
-	}
+	end := min(from+len(sub), len(text))
 	return strings.LastIndex(text[:end], sub)
 }
 

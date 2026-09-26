@@ -245,8 +245,7 @@ func ServeConnWithAuth(c *Conn, h Handler, auth AuthFunc) error {
 	for {
 		req, err := c.ReadRequest()
 		if err != nil {
-			var rpcErr *Error
-			if errors.As(err, &rpcErr) {
+			if rpcErr, ok := errors.AsType[*Error](err); ok {
 				// 解析类错误不回 ID（可能根本没有 ID），按规范回 null
 				_ = c.Send(&Response{JSONRPC: "2.0", Error: rpcErr})
 				continue

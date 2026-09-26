@@ -129,7 +129,7 @@ func detectGoWorkUses(root string) []string {
 	}
 	var out []string
 	inBlock := false
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		if i := strings.Index(line, "//"); i >= 0 {
 			line = line[:i]
 		}
@@ -157,7 +157,7 @@ func detectGitmodulesPaths(root string) []string {
 		return nil
 	}
 	var out []string
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "path") {
 			if _, val, ok := strings.Cut(line, "="); ok {
@@ -179,7 +179,7 @@ func detectPnpmWorkspaceGlobs(root string) []string {
 	}
 	var out []string
 	inPackages := false
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(line, "packages:") {
 			inPackages = true
@@ -191,8 +191,8 @@ func detectPnpmWorkspaceGlobs(root string) []string {
 				inPackages = false
 				continue
 			}
-			if strings.HasPrefix(trimmed, "- ") {
-				out = append(out, strings.TrimPrefix(trimmed, "- "))
+			if after, ok := strings.CutPrefix(trimmed, "- "); ok {
+				out = append(out, after)
 			}
 		}
 	}

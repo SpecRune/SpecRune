@@ -228,7 +228,7 @@ func IndexLockHeld(stderr string) bool {
 
 func nonEmptyLines(s string) []string {
 	var out []string
-	for _, line := range strings.Split(s, "\n") {
+	for line := range strings.SplitSeq(s, "\n") {
 		line = strings.TrimRight(line, "\r")
 		if strings.TrimSpace(line) != "" {
 			out = append(out, line)

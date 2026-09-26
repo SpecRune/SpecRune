@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -37,12 +38,7 @@ func TaskStatusValues() []string {
 
 // ValidTaskStatus 判断 status 是否在写入白名单内。
 func ValidTaskStatus(status string) bool {
-	for _, s := range taskStatusWhitelist {
-		if status == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(taskStatusWhitelist, status)
 }
 
 // IsTerminalStatus 判断终态：写入终态会解绑会话并写 completedAt（§15.2）。
@@ -348,7 +344,7 @@ func ReadContextFile(path string) ([]ContextEntryRow, error) {
 		return nil, err
 	}
 	var out []ContextEntryRow
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

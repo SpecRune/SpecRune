@@ -129,7 +129,7 @@ func ISODatePrefix(t time.Time) string {
 // TrimLines 把逐行 trim 后的非空行收集起来——纯便利函数，供输出层使用。
 func TrimLines(s string) []string {
 	out := []string{}
-	for _, line := range strings.Split(s, "\n") {
+	for line := range strings.SplitSeq(s, "\n") {
 		if t := Trim(line); t != "" {
 			out = append(out, t)
 		}

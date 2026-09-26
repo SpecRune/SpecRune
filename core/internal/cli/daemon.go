@@ -279,7 +279,7 @@ func (a *App) daemonStop(args []string) error {
 
 	// 等套接字消失，给调用方一个确定的「已停止」而不是竞态。
 	socketPath, _ := platform.SocketPath()
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		if _, serr := os.Stat(socketPath); os.IsNotExist(serr) {
 			break
 		}

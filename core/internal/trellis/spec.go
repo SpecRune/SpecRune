@@ -98,10 +98,10 @@ func LoadSpecFile(repoRoot, absPath string) SpecFile {
 
 // firstHeading 取正文里第一个 `# ` 标题。
 func firstHeading(body string) string {
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "# ") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "# "))
+		if after, ok := strings.CutPrefix(line, "# "); ok {
+			return strings.TrimSpace(after)
 		}
 	}
 	return ""
@@ -118,7 +118,7 @@ func parseIndexRefs(indexRel, body string) []string {
 	var out []string
 
 	inSection := false
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "## ") {
 			lower := strings.ToLower(trimmed)
