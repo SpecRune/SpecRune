@@ -2,10 +2,8 @@ package cli
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"golang.org/x/term"
@@ -628,7 +626,11 @@ func (a *App) cmdSnapshot(args []string) error {
 	return usagef("未知的 snapshot 子命令: %s", sub)
 }
 
-// cmdSubagent 查看子代理。
+// cmdSubagent 查看子代理运行实例。
+//
+// 自研 spawn 链路删除后（§4.5：运输层在 pi-subagents 进程内），守护进程
+// 不再持有子代理，这里只剩一个恒空的 list——保留它是为了命令面与看板
+// 契约不随本裁决同步收缩。
 func (a *App) cmdSubagent(args []string) error {
 	if len(args) == 0 {
 		args = []string{"list"}
@@ -657,152 +659,8 @@ func (a *App) cmdSubagent(args []string) error {
 				s.Role, s.State, s.PID, s.StartedAt, s.TaskRef)
 		}
 		return nil
-	case "spawn":
-		return a.subagentSpawn(flags)
-	case "events":
-		id := flags.arg(1)
-		if id == "" {
-			return usagef("用法: specrune subagent events <id>")
-		}
-		events, err := fetchSubagentEvents(id)
-		if err != nil {
-			return err
-		}
-		if flags.boolFlag("json") {
-			return a.printJSON(map[string]any{"events": events})
-		}
-		for _, e := range events {
-			fmt.Fprintf(a.Stdout, "%-10s %-10s %s\n", e.Event, e.Tool, e.Detail)
-		}
-		return nil
 	}
 	return usagef("未知的 subagent 子命令: %s", sub)
-}
-
-// subagentSpawn 派发一个子代理。
-//
-// 默认**同步等待**并打印子代理的回复。这不是为了省事：派发子代理的主要
-// 调用方是编辑器扩展里的一次工具调用，模型需要拿到结果才能继续推理。
-// 「返回一个还在跑的 id」对模型没有意义——它没法用这个 id 做任何事。
-// 需要拿到句柄就走的场景（脚本、批量派发）用 --detach。
-func (a *App) subagentSpawn(flags *argSet) error {
-	role := strings.TrimSpace(flags.flag("role"))
-	if role == "" {
-		return usagef("用法: specrune subagent spawn --role implement|check|research [--task <ref>] [--prompt <text>] [--detach] [--json]")
-	}
-	switch role {
-	case "implement", "check", "research":
-	default:
-		return usagef("--role 只能是 implement / check / research，收到 %q", role)
-	}
-
-	root, err := a.requireRepo(flags)
-	if err != nil {
-		return err
-	}
-
-	prompt := flags.flag("prompt")
-	if prompt == "" {
-		if pf := flags.flag("prompt-file"); pf != "" {
-			var b []byte
-			var rerr error
-			if pf == "-" {
-				// 从 stdin 读：调用方（编辑器扩展）拿到的派发说明可能很长，
-				// 而 Windows 的命令行上限是 32767 字符。走 argv 会在那里
-				// 静默截断，走 stdin 不会。
-				b, rerr = io.ReadAll(a.Stdin)
-			} else {
-				b, rerr = os.ReadFile(pf)
-			}
-			if rerr != nil {
-				return fmt.Errorf("读取 prompt 失败: %w", rerr)
-			}
-			prompt = string(b)
-		}
-	}
-
-	timeoutMS := 0
-	if v := strings.TrimSpace(flags.flag("timeout")); v != "" {
-		n, cerr := strconv.Atoi(v)
-		if cerr != nil || n < 0 {
-			return usagef("--timeout 需要一个非负的毫秒数，收到 %q", v)
-		}
-		timeoutMS = n
-	}
-
-	detach := flags.boolFlag("detach", "async")
-	params := map[string]any{
-		"repoRoot":  root,
-		"role":      role,
-		"taskRef":   flags.flag("task"),
-		"prompt":    prompt,
-		"timeoutMs": timeoutMS,
-		"wait":      !detach,
-		// 等待上限与运行上限分开传：Spawn 用 timeoutMs 给子进程设 deadline，
-		// 而 Await 的等待窗口要略宽一点，否则子进程在最后一刻被杀掉时，
-		// 等待方会先超时返回，永远看不到那个「超时失败」的真实结论。
-		"waitTimeoutMs": waitWindow(timeoutMS),
-	}
-
-	var out map[string]any
-	if err := a.call(ipc.MethodSubagentSpawn, params, &out, nil); err != nil {
-		return err
-	}
-	if flags.boolFlag("json") {
-		return a.printJSON(out)
-	}
-	return a.printSpawnOutcome(out, detach)
-}
-
-// waitWindow 给出比运行超时略宽的等待窗口。
-func waitWindow(timeoutMS int) int {
-	if timeoutMS <= 0 {
-		return 0
-	}
-	return timeoutMS + 5000
-}
-
-func (a *App) printSpawnOutcome(out map[string]any, detach bool) error {
-	id, _ := out["id"].(string)
-	role, _ := out["role"].(string)
-
-	if detach {
-		fmt.Fprintf(a.Stdout, "已派发 %s（%s）\n", id, role)
-		if snap, _ := out["snapshotId"].(string); snap != "" {
-			fmt.Fprintf(a.Stdout, "注入快照 %s\n", snap)
-		}
-		return nil
-	}
-
-	entry, _ := out["entry"].(map[string]any)
-	state, _ := entry["state"].(string)
-	message, _ := entry["message"].(string)
-	if output, _ := out["output"].(string); output != "" {
-		if _, err := fmt.Fprintln(a.Stdout, output); err != nil {
-			return err
-		}
-	}
-
-	// 状态行走 stderr：stdout 只留给子代理的正文，这样
-	// `specrune subagent spawn ... > result.md` 拿到的是一份干净的文件。
-	line := "子代理 " + id + " 结束：" + state
-	if message != "" {
-		line += "（" + message + "）"
-	}
-	fmt.Fprintln(a.Stderr, line)
-
-	if state == "failed" || state == "cancelled" {
-		return &silentExit{code: 1}
-	}
-	return nil
-}
-
-func fetchSubagentEvents(id string) ([]ipc.SubagentEvent, error) {
-	// 事件是连接级推送，没有独立的查询方法；这里返回空集合并说明，
-	// 而不是假装查到了——一个「永远返回空」的接口比没有这个接口更误导。
-	_ = id
-	return nil, fmt.Errorf("子代理事件通过 %s 通知实时推送，不提供历史查询。\n"+
-		"  看板（specrune console）会实时展示这些事件。", ipc.NotifySubagentEvent)
 }
 
 func truncate(s string, n int) string {

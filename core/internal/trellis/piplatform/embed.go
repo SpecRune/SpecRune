@@ -41,11 +41,6 @@ const (
 	// 它必须与 ExtensionPath 指向同一个文件。写成相对 `./` 形式是因为
 	// Pi 按相对配置文件所在目录解析，绝对路径在仓库被移动后会失效。
 	ExtensionMount = "./extensions/specrune/index.ts"
-	// ChildEnvVar 是「本进程是 SpecRune 派发的子代理」的标记。
-	//
-	// 扩展见到它就直接不激活。少了这道闸门，子代理进程会再挂钩子、
-	// 再注册工具、再注入上下文，递归下去直到把机器打满。
-	ChildEnvVar = "SPECRUNE_SUBAGENT_CHILD"
 	// BinEnvVar 让用户覆盖 specrune 可执行文件的路径。
 	BinEnvVar = "SPECRUNE_BIN"
 )

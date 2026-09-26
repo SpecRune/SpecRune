@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -14,6 +15,9 @@ import (
 // 「我是谁、仓库在哪、任务长什么样」一次性交给模型。
 func (a *App) cmdContext(args []string) error {
 	flags := parseArgs(args, "json")
+	if flags.arg(0) == "compile" {
+		return a.cmdContextCompile(flags)
+	}
 	mode := flags.flag("mode")
 	if mode == "" {
 		mode = "default"
@@ -86,6 +90,87 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 	if wantJSON {
 		res.JSON = ctx
 	}
+	return nil
+}
+
+// cmdContextCompile 处理 `specrune context compile` 子命令（§4.5）。
+//
+// 这是扩展派发子代理的第一步：编译产物 + 快照 id。stdout 恒为**单行**
+// JSON——这是扩展直接解析的机器接口，MarshalIndent 的人读排版会破坏
+// 「读一行、解析一行」的消费方式。
+func (a *App) cmdContextCompile(flags *argSet) error {
+	role := strings.TrimSpace(flags.flag("role"))
+	if role == "" {
+		return usagef("用法: specrune context compile --role implement|check|research [--task <ref>] [--context-key <key>]")
+	}
+	switch role {
+	case "implement", "check", "research":
+	default:
+		return usagef("--role 只能是 implement / check / research，收到 %q", role)
+	}
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	_, contextKey := a.session(flags)
+
+	out, err := a.compileContext(root, role, flags.flag("task"), contextKey)
+	if err != nil {
+		return err
+	}
+	enc, merr := json.Marshal(out)
+	if merr != nil {
+		return merr
+	}
+	_, werr := fmt.Fprintln(a.Stdout, string(enc))
+	return werr
+}
+
+// compileContext 取一份编译后的子代理上下文：优先守护进程 RPC（仓库注册、
+// 快照落盘与看板可观测都在 daemon 侧），daemon 不可用时降级为进程内直调
+// ——快照由数据层 CompileContext 自己落盘，两条路径的可观测性等价。
+func (a *App) compileContext(root, role, taskRef, contextKey string) (*ipc.ContextCompileOut, error) {
+	var res ipc.CompileResult
+	err := a.call(ipc.MethodContextCompile, map[string]any{
+		"repoRoot": root, "taskRef": taskRef, "agent": role, "contextKey": contextKey,
+	}, &res, func() error {
+		return localContextCompile(root, role, taskRef, contextKey, &res)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &ipc.ContextCompileOut{
+		Role:       res.Agent,
+		Task:       res.TaskRef,
+		Context:    res.Block,
+		SnapshotID: res.SnapshotID,
+	}, nil
+}
+
+// localContextCompile 是 compileContext 的进程内兜底路径。
+func localContextCompile(root, role, taskRef, contextKey string, res *ipc.CompileResult) error {
+	compiled, err := trellis.CompileContext(trellis.CompileParams{
+		RepoRoot: root, TaskRef: taskRef, Agent: role, ContextKey: contextKey,
+	})
+	if err != nil {
+		return err
+	}
+	snapshotID := ""
+	if compiled.Snapshot != nil {
+		snapshotID = compiled.Snapshot.Meta.ID
+	}
+	res.Block = compiled.Block
+	res.SnapshotID = snapshotID
+	res.TaskRef = compiled.TaskRef
+	res.TaskName = compiled.TaskName
+	res.Agent = compiled.Agent
+	res.Bytes = compiled.Bytes
+	res.Budget = compiled.Budget
+	res.Entries = compiled.Entries
+	res.Dropped = compiled.Dropped
+	res.Stable = compiled.Stable
+	res.PreviousSnapshotID = compiled.PreviousSnapshotID
+	res.CompileMillis = compiled.CompileMillis
 	return nil
 }
 

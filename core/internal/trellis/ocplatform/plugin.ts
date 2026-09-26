@@ -592,10 +592,6 @@ function auditToolCall(ev: ToolEvent): void {
 // 插件入口
 // =============================================================================
 
-// SPECRUNE_SUBAGENT_CHILD 与 piplatform.ChildEnvVar 同名：本进程是 SpecRune
-// 派发的子代理时直接不激活，否则子代理会再挂钩子再注入，递归下去直到把
-// 机器打满。
-//
 // 钩子注册在 setup 闭包里而不是模块顶层：OpenCode 可能以不同项目目录多次
 // 实例化同一份插件，repoRoot 必须跟各自的 location.directory 走，共享的
 // 只有连接与微缓存。
@@ -604,8 +600,6 @@ const setup = async (ctx: {
   session: { hook: (name: string, handler: (ev: any) => Promise<void>) => void };
   tool: { hook: (name: string, handler: (ev: any) => Promise<void>) => void };
 }) => {
-  if (process.env["SPECRUNE_SUBAGENT_CHILD"]) return;
-
   const baseDir = ctx.location?.directory || process.cwd();
   const repoRoot = () => resolveRepoRoot(baseDir);
 
