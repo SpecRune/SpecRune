@@ -11,10 +11,10 @@
     ".agents/skills/specrune-channel/references/workers.md": "060ccbedf620a32cfa30aa9cbc520b3a73e7ef03188903fcc690adc4cde21c1c",
     ".agents/skills/specrune-channel/references/workflows.md": "42a37ff220fdec6ae88b7d238fe4f8324c0d787e7ec4e8eb06866b853753b59b",
     ".agents/skills/specrune-check/SKILL.md": "868e2775eea059251631467b9c0e5435b607f8ddec840de0064e5ff5e7934a3c",
-    ".agents/skills/specrune-meta/SKILL.md": "3aa61aaa5c33fe90ec878c4b305fd36684aead809068cd9adb87b8c85ab91329",
-    ".agents/skills/specrune-meta/references/architecture.md": "293d91ad54460f570cdf9575a900aff9923fdb72bf6b5bd625c357ee88d4907b",
+    ".agents/skills/specrune-meta/SKILL.md": "78f75dbcb4d28b4e53f0a6ddb4970e9d1359a6990b2e3118a1203ce37fb6b3a8",
+    ".agents/skills/specrune-meta/references/architecture.md": "5adb3ea1b82c538daaebcb715b873b52e7f1eb7ee7475246ba361dd2180419b6",
     ".agents/skills/specrune-meta/references/console.md": "cb22df0e01ed5227347264e37c058a385b89465c0ee6fe42b62ec1e6fc3c2710",
-    ".agents/skills/specrune-meta/references/customization.md": "6c28b46ae5de0738ff7af8ce502461b07f7d73eb361878cf3015d5d617d6707b",
+    ".agents/skills/specrune-meta/references/customization.md": "e00c7c8ea319ba7094271cefb7c307caa569f78de866d31189ed19bc87c39d9c",
     ".agents/skills/specrune-meta/references/platform-files.md": "6d38593bdd4aeaa0e8f966f4d58a8425a72b4128ffb4f09ac894f84b01a3e6d9",
     ".agents/skills/specrune-session-insight/SKILL.md": "71a669a0563849e5455eb1d678156fcc767d36cb76a6fc1eeed6710f7d198101",
     ".agents/skills/specrune-session-insight/references/cli-quick-reference.md": "c2e121a8205f621602a8d81f2e176f06c4a359428068100bf2eb9cba83f19e9b",
@@ -25,7 +25,7 @@
     ".pi/agents/specrune-check.md": "0c3c48830ff5bf1afe904245ff587a6263ac8b992fb97bdc2d0cba40e1048144",
     ".pi/agents/specrune-implement.md": "4ddf4447fbe35ab4d175e42a86989c50f1730bc2826550a5c60a667daf91f507",
     ".pi/agents/specrune-research.md": "80477c142cf489d3e0c40e5117ddf74b65a79a182d5f9145c0ae3da2d0f1a10d",
-    ".pi/extensions/specrune/index.ts": "476bba69022f60beed223749f0988fe245f7564e93e22577a886b484d1f5d24a",
+    ".pi/extensions/specrune/index.ts": "68da5939432586606bda1d87a24cb588e829430ba1af66b1881365efd3d56594",
     ".pi/prompts/specrune-continue.md": "0cf02850616842e4681baa81b4db4b6580cdeb8afd3c9e9073227b0f03e905f1",
     ".pi/prompts/specrune-finish-work.md": "49cded5388befae5fb95160ce80ef271847fdc522eca0a672a6bad473e65675c",
     ".pi/prompts/specrune-start.md": "54585851a6b530f37e4374312b7035080ce205ed1b9bac5158b91d536ffb2b55",
@@ -35,7 +35,7 @@
     ".trellis/agents/implement.md": "371982bdce46cc1ccec29fe342929dc1da8ee3ede3138e5d7a24582fce16f752",
     ".trellis/agents/plan.md": "692755d53e10d1fcedfd6d70a9019f365b838ae56da7b5c7c93c1db44f0948d2",
     ".trellis/agents/research.md": "9643879001e916bd9714ed2d3354b4d0b9ddfa2632e08c5b85233f6f598c09c2",
-    ".trellis/config.yaml": "cc32607d36d9dd90a938c9d84dcc08e374b24bc90b61dbd10b4bffc28476648f",
+    ".trellis/config.yaml": "b3e5432c29d2f38a4e31f539b1d37ebabecec2f7e9cd3e5c34db50a447b61874",
     ".trellis/workflow.md": "c10767bb5f7221c2371e567428519fc1956397e71ec3072beffb342a2ba7147f"
   }
 }
