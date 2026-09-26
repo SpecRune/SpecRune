@@ -632,6 +632,9 @@ func (h *handler) taskCreate(req *ipc.Request) (any, *ipc.Error) {
 		Parent:      p.Parent,
 		Package:     p.Package,
 		BaseBranch:  p.BaseBranch,
+		Force:       p.Force,
+		NoStart:     p.NoStart,
+		Meta:        p.Meta,
 		ContextKey:  contextKey,
 		Platform:    p.Platform,
 	})

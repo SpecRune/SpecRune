@@ -758,6 +758,11 @@ func (a *App) taskArchive(args []string) error {
 	fmt.Fprintf(a.Stdout, "已归档: %s -> archive/%s/\n", remote.DirName, remote.Month)
 	if remote.Committed {
 		fmt.Fprintf(a.Stdout, "✓ 已自动提交: chore(task): archive %s\n", remote.DirName)
+	} else if !noCommit {
+		// §16.2：用户没显式 --no-commit 却没提交，必须是可见的如实说明。
+		// 文案不预设原因——禁用、pathspec 过滤、无需提交都会走到这里，
+		// 操作层失败另有 stderr 警告。
+		fmt.Fprintln(a.Stdout, "说明: 归档移动未进 git（未执行自动提交）。")
 	}
 	fmt.Fprintln(a.Stdout, remote.ArchivedRef)
 	return nil

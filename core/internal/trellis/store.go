@@ -984,11 +984,15 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	res.Month = filepath.Base(filepath.Dir(dest))
 
 	if !p.NoCommit {
-		if err := autoCommitArchive(dirName, repoRoot, modifiedChildren, cfg); err != nil {
+		committed, acErr := autoCommitArchive(dirName, repoRoot, modifiedChildren, cfg)
+		if acErr != nil {
 			res.Warnings = append(res.Warnings,
-				fmt.Sprintf("归档已在磁盘上移动，但 git 自动提交未完成：%v。继续之前请先处理 git status。", err))
+				fmt.Sprintf("归档已在磁盘上移动，但 git 自动提交未完成：%v。继续之前请先处理 git status。", acErr))
+			res.Committed = false
 		} else {
-			res.Committed = true
+			// 只有真实 commit 成功才可为 true；禁用/无需提交/边缘未提交
+			// 都必须落在这里，否则 CLI 会打印「✓ 已自动提交」的假报告（§16.2）。
+			res.Committed = committed
 		}
 	}
 
@@ -1057,12 +1061,19 @@ func restoreChildLinks(unlinked map[string]any) {
 // 范围收得很窄：被归档任务的源路径 + 目的地路径，加上任何 task.json 被
 // 编辑过的子任务目录（parent → children 关系更新）。其他活跃任务目录里的
 // 脏改动**不会**被打包进这次归档提交。
-func autoCommitArchive(taskName, repoRoot string, modifiedChildren []string, cfg *Config) error {
+// autoCommitArchive 在 session_auto_commit 开启时把归档移动提交进 git，
+// 返回「是否真的发生了 commit」。
+//
+// 返回值与错误是两个独立维度：error 只代表 git 操作本身失败（调用方
+// 已有的警告路径），而 bool 必须**只**在 commit 真实成功时为 true——
+// 禁用、无需提交、提交被拒等一切「没提交」的路径都必须返回 false，
+// 否则上层会把它们误报成「✓ 已自动提交」（§16.2 的诚实性契约）。
+func autoCommitArchive(taskName, repoRoot string, modifiedChildren []string, cfg *Config) (bool, error) {
 	if cfg == nil {
 		cfg, _ = LoadConfig(repoRoot)
 	}
 	if !cfg.SessionAutoCommit() {
-		return nil
+		return false, nil
 	}
 
 	sourceRel := DirWorkflow + "/" + DirTasks + "/" + taskName
@@ -1079,38 +1090,63 @@ func autoCommitArchive(taskName, repoRoot string, modifiedChildren []string, cfg
 	}
 	paths = append(paths, archiveDestRel)
 
-	addArgs := append([]string{"add", "--"}, paths...)
+	// git 对 add/commit 的 pathspec 只要有一个不匹配就整体 fatal（exit 128），
+	// 一个文件都处理不了。tasks/index.md 这类可选工件可能从未生成，
+	// 不过滤会让自动提交在所有仓库里永久失败（§16.2）；archiveDestRel
+	// 刚在磁盘上生成，存在性恒真。
+	addPaths := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if pathExists(filepath.Join(repoRoot, filepath.FromSlash(p))) {
+			addPaths = append(addPaths, p)
+		}
+	}
+
+	addArgs := append([]string{"add", "--"}, addPaths...)
 	if code, _, err := RunGit(addArgs, repoRoot); err != nil {
-		return err
+		return false, err
 	} else if code != 0 {
-		return fmt.Errorf("git add 失败")
+		return false, fmt.Errorf("git add 失败")
 	}
 
 	// 幽灵删除的保险：`git add`（不带 -A）只暂存新增/修改。源任务目录已经被
 	// 移走，它的文件需要显式 `git rm --cached` 才能在同一次提交里暂存删除，
-	// 否则它们会以「未提交的幽灵删除」形式一直挂在 HEAD 对比里。
-	_, _, _ = RunGit([]string{"rm", "-r", "--cached", "--ignore-unmatch", "--", sourceRel}, repoRoot)
+	// 否则它们会以「未提交的幽灵删除」形式一直挂在 HEAD 对比里。只在源
+	// 目录确实被跟踪过时才有意义。
+	if sourceWasTracked {
+		_, _, _ = RunGit([]string{"rm", "-r", "--cached", "--ignore-unmatch", "--", sourceRel}, repoRoot)
+	}
 
-	code, _, _ = RunGit(append([]string{"diff", "--cached", "--quiet", "--"}, append(paths, sourceRel)...), repoRoot)
+	diffArgs := append([]string{"diff", "--cached", "--quiet", "--"}, addPaths...)
+	if sourceWasTracked {
+		diffArgs = append(diffArgs, sourceRel)
+	}
+	code, _, _ = RunGit(diffArgs, repoRoot)
 	if code == 0 {
-		return nil
+		return false, nil
 	}
 
 	msg := "chore(task): archive " + taskName
 	// 带显式 pathspec 提交：裸 `git commit` 会把开发者归档前已暂存的无关
-	// 条目一起卷进这个 chore 提交（上游 #579）。
-	commitArgs := append([]string{"commit", "-m", msg, "--"}, append(paths, sourceRel)...)
+	// 条目一起卷进这个 chore 提交（上游 #579）。源目录从未被跟踪时不进
+	// pathspec——commit 对 HEAD 与暂存区都不存在的路径会整体 fatal。
+	commitPaths := append([]string{}, addPaths...)
+	if sourceWasTracked {
+		commitPaths = append(commitPaths, sourceRel)
+	}
+	commitArgs := append([]string{"commit", "-m", msg, "--"}, commitPaths...)
 	code, _, err := RunGit(commitArgs, repoRoot)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if code != 0 {
 		if !sourceWasTracked {
-			return nil
+			// 源目录从未被跟踪：提交没有实际产物，按「未提交」如实回报，
+			// 不能把非零退出吞成成功（§16.2）。
+			return false, nil
 		}
-		return fmt.Errorf("git commit 退出码 %d", code)
+		return false, fmt.Errorf("git commit 退出码 %d", code)
 	}
-	return nil
+	return true, nil
 }
 
 // =============================================================================

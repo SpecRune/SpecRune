@@ -23,6 +23,10 @@ import (
 // 刻意 `--no-start`：set-status 按任务引用写，起点就不该有会话绑定。
 func newStatusTestTask(t *testing.T, slug string) (*App, string, string, *strings.Builder) {
 	t.Helper()
+	// 隔离宿主注入的会话身份（pi 等平台会向 shell 工具注入 TRELLIS_CONTEXT_ID，
+	// 测试进程会继承）：否则 create/start 在临时仓库里多写一个宿主指针，
+	// 「恰有 1 个指针」类断言随宿主环境波动（§16.3）。
+	t.Setenv("TRELLIS_CONTEXT_ID", "")
 	app, root, out := newGapTestApp(t)
 	if err := app.cmdTask([]string{"create", "状态", "--slug", slug, "--description", "d", "--no-start"}); err != nil {
 		t.Fatalf("create: %v", err)
