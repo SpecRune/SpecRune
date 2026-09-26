@@ -1,0 +1,97 @@
+# Journal - Jia Sui (Part 1)
+
+> AI development session journal
+> Started: 2026-09-26
+
+---
+
+
+
+## Session 1: research 触发契约落地 + 子代理派发迁移到 pi-subagents 进程内
+<!-- trellis-session: v=2 fp=601fdb3ebb145681 -->
+
+**Date**: 2026-09-26
+**Task**: research 触发契约落地 + 子代理派发迁移到 pi-subagents 进程内
+**Branch**: `master`
+
+### Summary
+
+1) 修复 research 角色从未被派发的文案矛盾：规格 §4.5 立量化触发契约（≥5 文件/仓库外且影响需求/挤占上下文），workflow §1.2、brainstorm skill、promptGuidelines 三处对齐，dogfood 同步（d62a590）。2) 根因当日 .trellis 被删事故：扩展注入的 SPECRUNE_REPO 经 childEnv 透传子代理，go test 劫持 repoRoot 对真实仓库执行 uninstall——TestMain 剥离 + 哨兵测试 + 规范测试纪律锁死（097f3ef）。3) 子代理派发迁移到 pi-subagents 进程内：消除 execFileSync 终端卡死，新增 context compile 子命令，递归闸门改会话头 parentSession 检测，daemon 收窄为状态机+编译+快照，删 spawn 编排 +638/−1751，决策笔记入 .agents/notes（fcaadcb）。遗留：新 trellis_subagent 的实弹验收待下一 pi 会话首次派发；规范中 2026-09-25 两条笔记引用悬空；Taskfile 版本注释漂移。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d62a590` | feat: research 子代理量化触发线——规格 §4.5 与三处消费文案同批落地 |
+| `097f3ef` | fix: go test 剥离 SPECRUNE_REPO——子代理环境继承劫持 repoRoot 导致真实仓库被 uninstall |
+| `fcaadcb` | feat: 子代理派发迁移到 pi-subagents 进程内——daemon 收窄为状态机与上下文编译 |
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 2: 工作流子代理更名 specrune-*：双平台模板、派发工具与迁移链路
+<!-- trellis-session: v=2 fp=184ac1955fbf5045 -->
+
+**Date**: 2026-09-26
+**Task**: 工作流子代理更名 specrune-*：双平台模板、派发工具与迁移链路
+**Branch**: `master`
+
+### Summary
+
+agent 面 trellis 残留一次清干净：① 6 个子代理模板重命名（pi frontmatter name + opencode 文件名即代理名）；② 派发工具 trellis_subagent → specrune_subagent（TOOL_NAME、角色表、promptGuidelines、错误文案、裸名回退前缀共 12 处）；③ 规格 §2/§4.5/§5 七处先行（含 .pi/agents/specrune-*.md 路径契约）；④ 嵌入技能两处 + Go 注释/测试四处同步，go test 全绿；⑤ AllMigrations 补 6 条 rename 迁移（Version 0.1.1，靠 CollectOrphanedMigrations 覆盖存量项目），并在本仓库恢复旧态实测 update --migrate -f 全链路：6 条迁移执行、清单键经 RenameHash 平移、模板内容二次 update 收敛、dry-run 报干净；⑥ 本地实装九组文件与模板字节一致，bin 重编。协议类 trellis 命名（TRELLIS_* 环境变量、会话/钩子哨兵标记、.trellis 目录、internal/trellis 包名）按跨版本兼容约定保留不动。同会话归档了使命早已完成的入职任务 00-join-jia-sui（archive 的 git 自动提交警告是预期误报：.trellis/ 在本仓库整体 gitignore）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `c574062` | feat: 工作流子代理与派发工具更名 specrune-*——agent 面 trellis 残留一次清干净 |
+
+### Status
+
+[OK] **Completed**
+
+## Session 3: pi 扩展会话身份桥接双断裂修复
+<!-- trellis-session: v=2 fp=pi-bridge-fix -->
+
+**Date**: 2026-09-26
+**Task**: pi 扩展会话身份桥接修复（09-26-pi）
+**Branch**: `master`
+
+### Summary
+
+task start/finish 在 pi 会话里全部降级、会话指针建立不起来的根因是两条断裂叠加：① 扩展 tool_call 钩子只拦 bash，Windows 上 pi 的 shell 工具叫 powershell（ToolName 联合类型），整条注入链路断死；② 注入变量名 SPECRUNE_CONTEXT_ID 从未被 Go 侧读取（权威名 TRELLIS_CONTEXT_ID=EnvContextID），POSIX 上注入了也等于没注入。修复统一到权威名并双工具拦截（bash 用 export、powershell 用 $env:，引号转义各按 POSIX 单引号三段式与 PS 双写），hasContextExport 识别两种前缀防重复注入。规格 §13.3/§13.4 原本自相矛盾（表说注入 TRELLIS_CONTEXT_ID、备注说 SPECRUNE_CONTEXT_ID），已修订一致；TestPiExtensionSessionBridge 按 §13.4 惯例用 Go 测试钉住嵌入扩展源码。教训：npx tsc 对照检查逮住了一处删中间变量漏改引用的 TS2304，嵌入 TS 资产改动必须过类型检查。同会话并行保护：主检出有另一会话 09-26-task-daemon 的未提交修改，合并走 stash→ff-merge→pop，零冲突。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `083bc67` | fix: pi 扩展会话身份桥接双断裂——tool_call 补拦 powershell 工具、注入变量名统一为 TRELLIS_CONTEXT_ID |
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 3: task/daemon 用法自发现契约落地并合入 channel 移除分支
+<!-- trellis-session: v=2 fp=b1641475f16a889e -->
+
+**Date**: 2026-09-26
+**Task**: task/daemon 用法自发现契约落地并合入 channel 移除分支
+**Branch**: `master`
+
+### Summary
+
+根因 agent 反复猜错 task 子命令：CLI 无 help 路径、未知子命令报错不带清单。落地规格 §14（help/-h/--help 三态 + 未知子命令附完整清单 + help_test.go 清单驱动锁死）。随后合并 refactor/remove-channel（bbb641c），解决分叉语义冲突：删 channel 专属 spawn 机器、§13.3 契约表与 env_contract_test 摘除 TRELLIS_CHANNEL_*/PATH、§14 组清单收窄、help_test 去 channel 行；specs --check 回到既有 14 条悬空。遗留：finish 无法置 done/记备注已登记任务 09-26-task-cli-finish-done
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e98f35d` | feat: task/daemon 用法自发现契约——help/-h/--help 三态与未知子命令报错附完整清单，§14 先行 |
+| `bbb641c` | Merge branch 'refactor/remove-channel' |
+
+### Status
+
+[OK] **Completed**
