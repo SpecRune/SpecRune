@@ -15,7 +15,7 @@ customization entry points well enough to modify generated files on request.
   the management manifest `.template-hashes.json`.
 - Platform directories:
   - `.pi/` — agents, prompts (commands), extensions, settings.json
-  - `.opencode/` — agents, skills, commands, plugins
+  - `.opencode/` — agents, commands, plugins
 - Shared skill layer: `.agents/skills/` — SpecRune's skills live here so both
   platforms discover them; a project may host non-SpecRune skills here too.
 - Outside the project tree (user-owned, never written by us):

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/trellis/assets"
 	"specrune/internal/trellis/ocplatform"
 )
 
@@ -47,6 +48,27 @@ func TestInitOpencodeWritesPlugin(t *testing.T) {
 	}
 	if !IsManagedPath(ocplatform.PluginRelPath) {
 		t.Fatal("插件路径必须被识别为受管路径")
+	}
+}
+
+// TestInitOpencodeLandsSharedSkillsOnce 锁定「OpenCode 不再单独拷一份技能」：
+// 技能只落共享根 `.agents/skills`，`.opencode/skills` 必须不被创建——那边的
+// 发现优先级更高，副本一旦存在就会压过共享根里的新内容。
+func TestInitOpencodeLandsSharedSkillsOnce(t *testing.T) {
+	root := initOpencode(t)
+
+	for _, s := range assets.Skills() {
+		rel := SharedSkillDir + "/" + s.Name + "/" + s.Rel
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("技能文件未落盘 %s: %v", rel, err)
+		}
+		if string(raw) != s.Content {
+			t.Fatalf("%s 内容应与内嵌资产一致", rel)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, ".opencode/skills")); !os.IsNotExist(err) {
+		t.Fatal(".opencode/skills 不应再被创建")
 	}
 }
 
@@ -112,6 +134,21 @@ func TestConfiguredPlatformsDetectsOpencode(t *testing.T) {
 	if !configured["opencode"] {
 		t.Fatalf("应探测到 opencode 平台，得到 %v", configured)
 	}
+	// 共享技能不属于任何单一平台，但只要装了平台就该随它一起纳入更新。
+	if !configured[PlatformShared] {
+		t.Fatalf("装了 opencode 时共享技能也应被视为已配置，得到 %v", configured)
+	}
+	if configured["pi"] {
+		t.Fatalf("OpenCode-only 项目不应误报装了 Pi，得到 %v", configured)
+	}
+	// update 对每个模板都会问 configured[PlatformOfTemplate(p)]：共享技能必须
+	// 在这条真实路径上被判为已配置，否则 OpenCode-only 项目永远收不到技能更新。
+	for _, s := range assets.Skills() {
+		p := SharedSkillDir + "/" + s.Name + "/" + s.Rel
+		if !configured[PlatformOfTemplate(p)] {
+			t.Fatalf("OpenCode-only 项目未认领共享技能路径 %s", p)
+		}
+	}
 	// 判据是清单条目而不是目录存在：用户手工 mkdir 的目录不算我们装的。
 	empty := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(empty, ocplatform.PlatformDir, "plugins"), 0o755); err != nil {
@@ -129,6 +166,9 @@ func TestInitPlatformNoneStillWorks(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(ocplatform.PluginRelPath))); !os.IsNotExist(err) {
 		t.Fatal("platform=none 不应落任何平台文件")
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(SharedSkillDir))); !os.IsNotExist(err) {
+		t.Fatal("platform=none 不应落共享技能")
 	}
 }
 

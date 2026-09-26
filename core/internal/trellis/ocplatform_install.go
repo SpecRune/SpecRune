@@ -17,11 +17,15 @@ type PlatformInstallResult = PiInstallResult
 
 // InstallOpencodePlatform 把 OpenCode v2 平台的适配资产落到仓库里。
 //
-// 落四样东西：
+// 落三样东西：
 //   - `.opencode/plugins/specrune.ts`       插件本体
 //   - `.opencode/agents/trellis-*.md`       子代理定义
-//   - `.opencode/skills/specrune-*/**`      共享技能（正文在 assets 包）
 //   - `.opencode/commands/specrune/*.md`    命令（正文在 assets 包）
+//
+// 技能不在这个函数里：OpenCode v2 的发现路径包含共享根 `.agents/skills`
+// （Project compatibility），所以技能只由 InstallSharedSkills 落一份；往
+// `.opencode/skills` 再写一份副本没有收益，反而因为那边优先级更高，副本一旧
+// 就会压过共享根里的新内容。
 //
 // 全部是纯自有文件：OpenCode v2 启动时自动加载该目录，没有任何需要合并的
 // 用户配置——这与 Pi 的「生成物 + 混合所有权 settings.json」两段式不同，
@@ -55,11 +59,6 @@ func InstallOpencodePlatform(repoRoot string, force bool, recorder *WriteRecorde
 	}
 	for _, a := range ocplatform.Agents() {
 		if err := writeGenerated(ocplatform.AgentDir+"/"+a.Name, a.Content); err != nil {
-			return nil, err
-		}
-	}
-	for _, s := range assets.Skills() {
-		if err := writeGenerated(ocplatform.SkillDir+"/"+s.Name+"/"+s.Rel, s.Content); err != nil {
 			return nil, err
 		}
 	}

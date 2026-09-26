@@ -160,6 +160,9 @@ func TestUninstallRemovesOpencodePlugin(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".opencode")); !os.IsNotExist(err) {
 		t.Fatal(".opencode/ 里的插件删完之后目录也应被清理")
 	}
+	if _, err := os.Stat(filepath.Join(root, ".agents")); !os.IsNotExist(err) {
+		t.Fatal(".agents/ 里的共享技能删完之后目录也应被清理")
+	}
 }
 
 func TestUninstallRefusesWithoutManifest(t *testing.T) {
