@@ -1,0 +1,240 @@
+package trellis
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// 规格引用校验（需求规格 §12）：规格文件里的路径引用、index 链接与 §N 节号
+// 一旦悬空，规格就从「权威」退化为「误导」。本文件只做存在性检查，
+// 不判断被引用内容的语义是否过时（§12.4 非目标）。
+
+// RequirementDocRel 是需求规格文档的仓库相对路径，§N 引用的对齐目标。
+const RequirementDocRel = "docs/需求规格.md"
+
+// 引用问题类型（§12.3）。
+const (
+	RefKindIndex   = "index-ref"   // index.md 指南表链接断链
+	RefKindPath    = "path-ref"    // 正文路径引用无法解析
+	RefKindSection = "section-ref" // §N 在需求规格中不存在
+)
+
+// RefProblem 是一条悬空引用。Line 为 1 基行号，0 表示无法定位到行
+// （如 index 级引用由解析器聚合、§N 校验的全局警告）。
+type RefProblem struct {
+	SpecPath string `json:"specPath"`
+	Line     int    `json:"line"`
+	Kind     string `json:"kind"`
+	Ref      string `json:"ref"`
+	Message  string `json:"message"`
+}
+
+// CheckOutput 是 `specs --check --json` 的输出契约（§12.2）。
+type CheckOutput struct {
+	Problems []RefProblem `json:"problems"`
+}
+
+var (
+	// 需求规格的顶层节标题：## 12. 标题
+	reqSectionRe = regexp.MustCompile(`(?m)^##\s+(\d+)\.`)
+	// 正文行内的 §N 引用
+	sectionRefRe = regexp.MustCompile(`§\s*(\d+)`)
+	// 反引号包裹的行内代码 token
+	backtickRe = regexp.MustCompile("`([^`\n]+)`")
+	// 行内 markdown 链接目标（不含空格的括号目标；空格目标是标题式链接，不查）
+	inlineLinkRe = regexp.MustCompile(`\]\(([^)\s]+)\)`)
+	// 域名风格的首段（golang.org/x/sys 是模块路径不是文件）
+	domainLeadRe = regexp.MustCompile(`(?i)^[a-z0-9-]+\.[a-z]{2,}(/|$)`)
+)
+
+// specKnownExt 全后缀集：带 / 的路径 token 只要在集合内就值得检查。
+var specKnownExt = map[string]bool{
+	".md": true, ".go": true, ".ts": true, ".tsx": true, ".js": true, ".mjs": true,
+	".json": true, ".jsonl": true, ".yaml": true, ".yml": true, ".sql": true,
+	".mod": true, ".html": true, ".py": true,
+}
+
+// specBareExt 裸文件名（不带 /）的白名单后缀。裸 .go/.ts 文件名（如 main_test.go）
+// 在正文里多为举例而非引用，解析基准链也覆盖不到深层目录，放进去只会制造误报——
+// 检查器每多一个误报，用户就少一分对悬空报告的信任。
+var specBareExt = map[string]bool{
+	".md": true, ".yaml": true, ".yml": true, ".json": true, ".jsonl": true,
+}
+
+// CheckSpecRefs 校验 .trellis/spec/ 下所有规格文件内的引用，返回悬空清单。
+// 顺序稳定（按规格路径、行号），保证两次运行输出可 diff。
+func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
+	cfg, err := LoadConfig(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	specs := ListSpecs(repoRoot, cfg, "")
+
+	sections := map[int]bool{}
+	specDocExists := false
+	if raw, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(RequirementDocRel))); err == nil {
+		specDocExists = true
+		for _, m := range reqSectionRe.FindAllStringSubmatch(string(raw), -1) {
+			var n int
+			if _, err := fmt.Sscanf(m[1], "%d", &n); err == nil {
+				sections[n] = true
+			}
+		}
+	}
+
+	// 非 nil 初始化：§12.2 契约要求无问题时输出空数组，而非 null。
+	problems := []RefProblem{}
+	for _, sf := range specs {
+		// index-ref：指南表是「这个层有哪些规范」的权威清单（parseIndexRefs），
+		// 断链直接让清单失真，优先级最高。
+		missingIndex := map[string]bool{}
+		for _, ref := range sf.IndexRefs {
+			if pathExists(filepath.Join(repoRoot, filepath.FromSlash(ref))) {
+				continue
+			}
+			missingIndex[filepath.Clean(filepath.FromSlash(ref))] = true
+			problems = append(problems, RefProblem{
+				SpecPath: sf.Path, Kind: RefKindIndex, Ref: ref,
+				Message: "index 指向的文件不存在",
+			})
+		}
+
+		specDir := filepath.Dir(sf.AbsPath)
+		for i, line := range strings.Split(sf.Content, "\n") {
+			lineNo := i + 1
+			for _, tok := range pathTokensInLine(line) {
+				// index 表里已报告过的断链，正文扫描不重复报
+				if missingIndex[filepath.Clean(filepath.Join(specDir, filepath.FromSlash(tok)))] {
+					continue
+				}
+				if resolveSpecRef(repoRoot, specDir, tok) {
+					continue
+				}
+				problems = append(problems, RefProblem{
+					SpecPath: sf.Path, Line: lineNo, Kind: RefKindPath, Ref: tok,
+					Message: "引用的路径不存在",
+				})
+			}
+			if !specDocExists {
+				continue
+			}
+			for _, m := range sectionRefRe.FindAllStringSubmatch(line, -1) {
+				var n int
+				if _, err := fmt.Sscanf(m[1], "%d", &n); err == nil && !sections[n] {
+					problems = append(problems, RefProblem{
+						SpecPath: sf.Path, Line: lineNo, Kind: RefKindSection, Ref: "§" + m[1],
+						Message: fmt.Sprintf("需求规格不存在顶层节 §%d", n),
+					})
+				}
+			}
+		}
+	}
+
+	if !specDocExists {
+		problems = append(problems, RefProblem{
+			SpecPath: RequirementDocRel, Kind: RefKindSection, Ref: RequirementDocRel,
+			Message: "需求规格文件不存在，已跳过全部 §N 校验",
+		})
+	}
+	sort.Slice(problems, func(i, j int) bool {
+		if problems[i].SpecPath != problems[j].SpecPath {
+			return problems[i].SpecPath < problems[j].SpecPath
+		}
+		return problems[i].Line < problems[j].Line
+	})
+	return problems, nil
+}
+
+// pathTokensInLine 抽出一行里值得做存在性检查的路径 token。
+// 来源：反引号行内代码、行内 markdown 链接目标。
+func pathTokensInLine(line string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(tok string) {
+		tok = strings.TrimSpace(tok)
+		if !pathLikeToken(tok) || seen[tok] {
+			return
+		}
+		seen[tok] = true
+		out = append(out, tok)
+	}
+	for _, m := range backtickRe.FindAllStringSubmatch(line, -1) {
+		add(m[1])
+	}
+	for _, m := range inlineLinkRe.FindAllStringSubmatch(line, -1) {
+		add(m[1])
+	}
+	return out
+}
+
+// pathLikeToken 判定 token 是否像仓库路径。规则从窄不从宽（§12.3：宁漏报不误报）。
+func pathLikeToken(tok string) bool {
+	if len(tok) < 4 {
+		return false
+	}
+	if strings.ContainsAny(tok, " \t{}*?\"'()`|") {
+		return false
+	}
+	// 相对路径修饰与命令行开关不是引用
+	if strings.HasPrefix(tok, "-") || strings.Contains(tok, "..") || strings.Contains(tok, "=") {
+		return false
+	}
+	lower := strings.ToLower(tok)
+	if strings.Contains(lower, "://") || strings.HasPrefix(lower, "mailto:") || strings.HasPrefix(tok, "#") {
+		return false
+	}
+	if strings.Contains(tok, "§") {
+		return false
+	}
+	// 首段是域名的（golang.org/x/sys、modernc.org/sqlite）是模块路径，不是仓库内文件
+	if domainLeadRe.MatchString(tok) {
+		return false
+	}
+	if strings.Contains(tok, "/") {
+		return filepath.Ext(lower) == "" || specKnownExt[filepath.Ext(lower)]
+	}
+	// 不带 / 的裸文件名只认文档与配置后缀
+	return specBareExt[filepath.Ext(lower)]
+}
+
+// resolveSpecRef 按 §12.3 的基准链解析 token：
+// 规格所在目录 → 仓库根 → core/ → core/internal/ → .trellis/。
+// 规格作者的路径习惯是以 core/internal/ 为基准（如 daemon/client_unix.go），
+// 所以它必须是基准链的一员。命中文件或目录都算存在。
+func resolveSpecRef(repoRoot, specDir, tok string) bool {
+	bases := []string{
+		specDir,
+		repoRoot,
+		filepath.Join(repoRoot, "core"),
+		filepath.Join(repoRoot, "core", "internal"),
+		filepath.Join(repoRoot, DirWorkflow),
+	}
+	for _, base := range bases {
+		if pathExists(filepath.Join(base, filepath.FromSlash(tok))) {
+			return true
+		}
+	}
+	// 任务工件（prd.md / implement.jsonl 等）按任务逐目录存在，
+	// 静态解析只能确认「至少有一个任务里有它」。
+	if taskArtifactNames[tok] {
+		if hits, err := filepath.Glob(filepath.Join(repoRoot, DirWorkflow, "tasks", "*", tok)); err == nil && len(hits) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// taskArtifactNames 是任务目录下的标准工件名，裸文件名引用按「任意任务中存在」解析。
+var taskArtifactNames = map[string]bool{
+	"prd.md": true, "design.md": true, "implement.md": true,
+	"implement.jsonl": true, "check.jsonl": true,
+}
+
+func pathExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
