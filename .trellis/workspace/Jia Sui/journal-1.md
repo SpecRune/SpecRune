@@ -242,3 +242,29 @@ task start/finish 在 pi 会话里全部降级、会话指针建立不起来的�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 11: 控制台全量可点击与规范显示修复
+<!-- trellis-session: v=2 fp=68d31acc154088a6 -->
+
+**Date**: 2026-09-27
+**Task**: 控制台全量可点击与规范显示修复
+**Branch**: `master`
+
+### Summary
+
+修复看板规范文件显示错误：根因是守护进程自 09-26 13:02 未重启，运行旧映像返回 PascalCase 键 + AbsPath 泄露（1131f58 已修但进程未换血）；用新构建覆盖安装位并重启守护进程。随后完成 09-27-console-click-all-details 任务：统计卡片滚动定位、活跃任务面板可展开、markdown 相对链接站内解析（missing 态防 404）、规范/快照截断可见化、子代理活动条定位。纯前端改动（web/src），零 Go 改动零新端点；复查修复了 fromDir 传 path 的真 bug。规格追加 §18.5。清理了 18 个目录失效的仓库注册。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b534497` | feat(console): 补齐全量可点击与截断可见化（需求规格 §18.5） |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 发版前打 tag（版本号来源 git describe，现产物为 0.0.0-dev）
