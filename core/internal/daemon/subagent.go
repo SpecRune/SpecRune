@@ -52,8 +52,9 @@ type subagentRun struct {
 	// 理论风险，而是稳定复现（内核报告进程退出的时机早于管道数据到齐）。
 	readers sync.WaitGroup
 
-	// agentEnded 标记事件流里出现过 agent_end（Pi 侧表现为 result / done /
-	// completed 之一）；sawFailure 标记出现过显式的失败事件。
+	// agentEnded 标记事件流里出现过结束事件：Pi `--mode json` 的真实结束
+	// 事件是 agent_end，result/done/completed 只是为自定义 --command 的输出
+	// 保留的兼容别名，真实流里不出现；sawFailure 标记出现过显式的失败事件。
 	//
 	// 为什么结束判定要靠这两个标记而不是退出码：上游 #625 / #626 的全部
 	// 教训就是「退出码 0 但什么都没干」。子进程可能在拿到任務后立刻优雅
@@ -313,7 +314,11 @@ func (m *SubagentManager) consume(id string, run *subagentRun, r io.Reader, isSt
 	}
 }
 
-// assistantText 从一行 Pi JSON 输出里取回复正文；不是回复行时返回空串。
+// assistantText 从一行 Pi JSON 输出里取 assistant 回复正文；不是回复行时返回空串。
+//
+// Pi `--mode json` 的真实形态是 {"type":"message_end","message":{"role":
+// "assistant","content":[...]}——正文藏在 message 字段里，且 user 消息
+// 也是同样的信封，必须按 role 过滤，否则把任务描述当成回复累积。
 func assistantText(line string) string {
 	var obj map[string]any
 	if err := json.Unmarshal([]byte(line), &obj); err != nil {
@@ -322,6 +327,12 @@ func assistantText(line string) string {
 	switch firstString(obj, "type", "event", "kind") {
 	case "message", "assistant", "text", "output":
 		return extractText(obj)
+	case "message_end":
+		if inner, ok := obj["message"].(map[string]any); ok {
+			if firstString(inner, "role") == "assistant" {
+				return extractText(inner)
+			}
+		}
 	}
 	return ""
 }
@@ -354,6 +365,11 @@ func (m *SubagentManager) Await(ctx context.Context, id string, timeout time.Dur
 }
 
 // parsePiEvent 把子代理输出的一行转成统一事件。
+//
+// 事件类型以 Pi `--mode json` 的真实输出为准（docs/json.md）：会话结束
+// 是 `agent_end`，单个回答完成是 `message_end`，逐 token 进度是
+// `message_update`。早先凭想象写的 `result`/`done` 在真实流里从未出现，
+// 导致 agent_end 被当普通进度、每次成功的子代理都被误判为失败。
 func parsePiEvent(id, role, line string) ipc.SubagentEvent {
 	ev := ipc.SubagentEvent{ID: id, Role: role}
 
@@ -366,22 +382,32 @@ func parsePiEvent(id, role, line string) ipc.SubagentEvent {
 
 	kind := firstString(obj, "type", "event", "kind")
 	switch kind {
-	case "tool_call", "tool_use", "tool":
+	case "tool_call", "tool_use", "tool", "tool_execution_start", "tool_execution_update", "tool_execution_end":
 		ev.Event = "tool"
-		ev.Tool = firstString(obj, "name", "tool", "tool_name")
+		ev.Tool = firstString(obj, "name", "tool", "toolName", "tool_name")
 		ev.Detail = firstString(obj, "detail", "input", "arguments")
+		if ev.Detail == "" {
+			if inner, ok := obj["result"].(map[string]any); ok {
+				ev.Detail = extractText(inner)
+			}
+		}
 		if len(ev.Detail) > 500 {
 			ev.Detail = ev.Detail[:500] + "…"
 		}
-	case "result", "end", "done", "completed":
+	case "result", "end", "done", "completed", "agent_end":
 		ev.Event = "ended"
 		ev.Detail = firstString(obj, "result", "text", "message")
 	case "error", "failed":
 		ev.Event = "failed"
 		ev.Detail = firstString(obj, "message", "error", "detail")
-	case "message", "assistant", "text", "output":
+	case "message", "assistant", "text", "output", "message_end":
 		ev.Event = "message"
 		ev.Detail = extractText(obj)
+		if ev.Detail == "" {
+			if inner, ok := obj["message"].(map[string]any); ok {
+				ev.Detail = extractText(inner)
+			}
+		}
 	default:
 		ev.Event = "progress"
 		if kind != "" {
