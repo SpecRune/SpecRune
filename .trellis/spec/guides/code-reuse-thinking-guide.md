@@ -31,9 +31,9 @@ compute the same cut-off date are.
 
 ## Before Writing Anything New
 
-" + tick + "" + fence + " + tick + "bash
+```bash
 grep -rn "the_thing_you_are_about_to_write" .
-" + tick + "" + fence + " + tick + "
+```
 
 Search by meaning, not by name — the existing implementation is usually called
 something else.
@@ -58,17 +58,17 @@ something else.
 | A rule about the domain | The domain layer, next to the data it constrains |
 | A format or a wire contract | The boundary module that owns serialization |
 | A path or file name | The module that owns the directory layout |
-| A UI pattern | The component directory, not a generic " + tick + ""utils/" + tick + " |
+| A UI pattern | The component directory, not a generic `utils/` |
 
-A shared helper in " + tick + ""utils/" + tick + " has no owner and no reason to exist, which is why
-" + tick + ""utils/" + tick + " grows and nobody can say what may be deleted from it.
+A shared helper in `utils/` has no owner and no reason to exist, which is why
+`utils/` grows and nobody can say what may be deleted from it.
 
 ---
 
 ## Naming the Extraction
 
 Name it after the rule it enforces, and say the rule in a comment. A function named
-after the operation it performs (" + tick + ""processData" + tick + ") cannot be reused, because nobody
+after the operation it performs (`processData`) cannot be reused, because nobody
 can tell whether their case is included.
 
 ---
