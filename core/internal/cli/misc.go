@@ -223,9 +223,10 @@ func (a *App) cmdInit(args []string) error {
 	forceFlag := flags.boolFlag("force")
 	developerFlag := flags.flag("developer", "dev", "assignee")
 
-	// 重初始化菜单。条件全部满足才弹：项目已初始化且任务目录非空（空 =
-	// 上次 init 中断，走完整流程补齐，与上游 issue #204 的恢复路径一致）、
-	// 交互终端、没给任何显式旗标——给了旗标就是明确意图，不该被菜单拦一道。
+	// 重初始化菜单。条件全部满足才弹：项目已初始化且任务目录非空（非空
+	// 说明项目确实在用，弹菜单才有意义；空目录直接走完整流程，但这不再是
+	// 「中断补建引导任务」的语义——引导任务只在首次 init 创建）、交互终端、
+	// 没给任何显式旗标——给了旗标就是明确意图，不该被菜单拦一道。
 	if a.initializedWithTasks(root) && a.stdinInteractive() &&
 		!forceFlag && !wantPi && !wantOC && platformFlag == "" &&
 		developerFlag == "" && len(packages) == 0 &&
