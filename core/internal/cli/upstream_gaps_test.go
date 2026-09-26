@@ -1,9 +1,9 @@
 package cli
 
-// 对齐缺口修复的端到端回归：task set-scope、task list-archive、
-// channel __parse-trace。三者都是 2026-09-25 上游对照时发现的缺失面，
-// 这里的测试不只锁「命令能跑」，也锁与上游 task.py / dev-parse-trace
-// 对齐的关键语义（scope 落 task.json、归档月份过滤、trace 行号与副作用）。
+// 对齐缺口修复的端到端回归：task set-scope、task list-archive。两者都是
+// 2026-09-25 上游对照时发现的缺失面，这里的测试不只锁「命令能跑」，
+// 也锁与上游 task.py 对齐的关键语义（scope 落 task.json、归档月份过滤）。
+// （当时并列的第三个缺口属另一套已移除的运行时，回归测试随之取消。）
 
 import (
 	"os"
@@ -92,50 +92,5 @@ func TestTaskListArchive(t *testing.T) {
 	}
 	if got := out.String(); !strings.Contains(got, "1999-01") {
 		t.Fatalf("空月份输出应提到该月份: %s", got)
-	}
-}
-
-func TestChannelParseTrace(t *testing.T) {
-	trace := strings.Join([]string{
-		`{"type":"system","subtype":"init","session_id":"s1"}`,
-		`{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}`,
-		"",
-	}, "\n")
-	file := filepath.Join(t.TempDir(), "trace.jsonl")
-	if err := os.WriteFile(file, []byte(trace), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	app := &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}}
-	if err := app.cmdChannel([]string{"__parse-trace", "claude", file}); err != nil {
-		t.Fatalf("__parse-trace: %v", err)
-	}
-	got := app.Stdout.(*strings.Builder).String()
-	for _, want := range []string{`"line":1`, "<side-effect>", "s1", `"line":2`, `"kind":"message"`, "hi"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("输出缺 %s:\n%s", want, got)
-		}
-	}
-}
-
-// TestChannelParseTraceCodexPreseed 锁定 codex 的 pending 预置：探针录制
-// 的轨迹只含入站行，出站 id=1/2/3（initialize / thread/start / turn/start）
-// 必须预置才能对上号——id=1 的应答（thread 对象）应被解析成 rpc-resolved，
-// 而不是当成无关行丢弃。
-func TestChannelParseTraceCodexPreseed(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "trace.jsonl")
-	if err := os.WriteFile(file, []byte(`{"jsonrpc":"2.0","id":1,"result":{"thread":{"id":"t-1"}}}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	app := &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}}
-	if err := app.cmdChannel([]string{"__parse-trace", "codex", file}); err != nil {
-		t.Fatalf("__parse-trace: %v", err)
-	}
-	got := app.Stdout.(*strings.Builder).String()
-	for _, want := range []string{"<rpc-resolved>", "t-1"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("输出缺 %s:\n%s", want, got)
-		}
 	}
 }

@@ -7,7 +7,7 @@ editing; local content is authoritative.
 |---|---|
 | phases, step order, triage rules, breadcrumbs | `.trellis/workflow.md` (keep the parsed contract intact) |
 | coding conventions, contracts, checklists | `.trellis/spec/<pkg>/<layer>/*.md` or `spec/guides/` |
-| what a sub-agent does | `.pi/agents/<name>.md` / `.opencode/agents/<name>.md` (host dispatch), `.trellis/agents/<name>.md` (channel runtime workers) |
+| what a sub-agent does | `.pi/agents/<name>.md` / `.opencode/agents/<name>.md` (host dispatch) |
 | when/what context is injected | `implement.jsonl` / `check.jsonl` per task; injection keywords in `.trellis/config.yaml` |
 | skills (AI-facing operating instructions) | bundled `specrune-*` skills are overwritten by `specrune update` — add a project-local skill directory instead |
 | slash commands | Pi: `.pi/prompts/*.md`; OpenCode: `.opencode/commands/**/*.md` |

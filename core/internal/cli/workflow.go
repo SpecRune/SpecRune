@@ -26,7 +26,7 @@ const workflowHashKey = trellis.DirWorkflow + "/" + trellis.FileWorkflowMD
 func (a *App) cmdWorkflow(args []string) error {
 	fs := flag.NewFlagSet("workflow", flag.ContinueOnError)
 	listFlag := fs.Bool("list", false, "列出可用模板并退出")
-	template := fs.String("template", "", "要切换到的模板 id（native / tdd / channel-driven-subagent-dispatch）")
+	template := fs.String("template", "", "要切换到的模板 id（native / tdd）")
 	templateShort := fs.String("t", "", "同 --template")
 	marketplace := fs.String("marketplace", "", "自定义市场源（离线构建不支持）")
 	marketplaceShort := fs.String("m", "", "同 --marketplace")
@@ -38,7 +38,7 @@ func (a *App) cmdWorkflow(args []string) error {
 	}
 
 	if *marketplace != "" || *marketplaceShort != "" {
-		return fmt.Errorf("marketplace 模板源在离线构建中不可用：workflow 仅内置 native / tdd / channel-driven-subagent-dispatch")
+		return fmt.Errorf("marketplace 模板源在离线构建中不可用：workflow 仅内置 native / tdd")
 	}
 
 	tmplID := *template

@@ -7,21 +7,22 @@ import (
 	"testing"
 )
 
-// 本文件锁死需求规格 §14（CLI 用法自发现契约）：四个多子命令组的帮助路径
+// 本文件锁死需求规格 §14（CLI 用法自发现契约）：各多子命令组的帮助路径
 // 与未知子命令报错。agent 靠「试一下 + 看报错」自我纠错，帮助路径缺失或
 // 报错不给清单都会把这条通道堵死（§14.1 的 task record 实录）。
 //
 // 一致性用「清单驱动」保证：帮助输出逐一与 xxxSubcommands 比对，清单加项
 // 而帮助漏改时这里先红，而不是等用户撞上。
+//
+// （channel 组已随 §6.1-10 墓碑化移除，不再进本表；§14.2 的组清单同步收窄。）
 
-// helpGroups 覆盖四个多子命令组；新增组在表里加一行即可同时被下述测试覆盖。
+// helpGroups 覆盖现存多子命令组；新增组在表里加一行即可同时被下述测试覆盖。
 var helpGroups = []struct {
 	name string
 	list []string
 	run  func(*App, []string) error
 }{
 	{"task", taskSubcommands, (*App).cmdTask},
-	{"channel", channelSubcommands, (*App).cmdChannel},
 	{"daemon", daemonSubcommands, (*App).cmdDaemon},
 	{"mem", memSubcommands, (*App).cmdMem},
 }
@@ -91,7 +92,7 @@ func TestUnknownSubcommandErrorListsAll(t *testing.T) {
 }
 
 // TestBareGroupStaysUsageError：裸调用组名保持既有行为（usagef 列清单，
-// 退出码 2）。channel 裸调用打印帮助、mem 裸调用默认 list，语义不同，不进本表。
+// 退出码 2）。mem 裸调用默认 list，语义不同，不进本表。
 func TestBareGroupStaysUsageError(t *testing.T) {
 	for _, g := range []struct {
 		name string

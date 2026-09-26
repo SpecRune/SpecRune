@@ -30,16 +30,11 @@ var envContract = map[string]string{
 	"SPECRUNE_REPO":                 "strip-in-test",
 	"TRELLIS_ALLOW_HOMEDIR":         "strip-in-test",
 	"TRELLIS_ALLOW_DIRTY_UNINSTALL": "strip-in-test",
-	"TRELLIS_CHANNEL_ROOT":          "strip-in-test",
-	"TRELLIS_CHANNEL_PROJECT":       "strip-in-test",
 	// propagate：跨进程语义依赖
-	"SPECRUNE_NO_DAEMON_SPAWN":            "propagate",
-	"SPECRUNE_CONSOLE_ADDR":               "propagate",
-	"TRELLIS_DEVELOPER":                   "propagate",
-	"TRELLIS_CONTEXT_ID":                  "propagate",
-	"TRELLIS_CHANNEL_WORKER_IDLE_TIMEOUT": "propagate",
-	"TRELLIS_CHANNEL_MAX_LIVE_WORKERS":    "propagate",
-	"TRELLIS_CHANNEL_AS":                  "propagate",
+	"SPECRUNE_NO_DAEMON_SPAWN": "propagate",
+	"SPECRUNE_CONSOLE_ADDR":    "propagate",
+	"TRELLIS_DEVELOPER":        "propagate",
+	"TRELLIS_CONTEXT_ID":       "propagate",
 	// test-only：仅测试注入
 	"MEM_CASE_CORPUS":  "test-only",
 	"MEM_TIME_CORPUS":  "test-only",
@@ -56,7 +51,6 @@ var envContract = map[string]string{
 	"DEVIN_DB_PATH":               "host-native",
 	"PI_CODING_AGENT_DIR":         "host-native",
 	"PI_CODING_AGENT_SESSION_DIR": "host-native",
-	"PATH":                        "host-native",
 	// ts-side：仅 pi 扩展读取，§13.4
 	"SPECRUNE_BIN": "ts-side",
 }
@@ -134,14 +128,6 @@ func TestEnvReadsAreContracted(t *testing.T) {
 func TestDynamicEnvReadsStayContracted(t *testing.T) {
 	root := repoRootFromTest(t)
 	mustContain := map[string][]string{
-		"core/internal/channel/paths.go": {
-			// 常量 envChannelRoot / envChannelProject 的字面量定义
-			"TRELLIS_CHANNEL_ROOT", "TRELLIS_CHANNEL_PROJECT",
-		},
-		"core/internal/cli/channel_guard.go": {
-			// 常量 envIdleTimeout / envMaxLiveWorkers 的字面量定义
-			"TRELLIS_CHANNEL_WORKER_IDLE_TIMEOUT", "TRELLIS_CHANNEL_MAX_LIVE_WORKERS",
-		},
 		"core/internal/trellis/paths.go": {
 			// 常量 EnvDeveloper / EnvContextID 的字面量定义
 			"TRELLIS_DEVELOPER", "TRELLIS_CONTEXT_ID",

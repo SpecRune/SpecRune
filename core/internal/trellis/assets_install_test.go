@@ -252,11 +252,11 @@ func TestPruneKeepsMigrationDirKeys(t *testing.T) {
 	writeFile(t, filepath.Join(dir, ".pi/agents/specrune-check.md"), "x")
 	// 迁移源必须真的在盘上：分类器第一道闸门就是「源不在 → Skip」，
 	// 不写源会让测试测的变成那道闸门，而不是清单键保留。
-	writeFile(t, filepath.Join(dir, ".pi/skills/specrune-channel/SKILL.md"), "skill")
+	writeFile(t, filepath.Join(dir, ".pi/skills/specrune-meta/SKILL.md"), "skill")
 	hashes := TemplateHashes{
-		".pi/agents/specrune-check.md":         ComputeHash("x"),
-		".pi/skills/specrune-channel/SKILL.md": ComputeHash("skill"),
-		".pi/sessions/user.jsonl":              "poisoned",
+		".pi/agents/specrune-check.md":      ComputeHash("x"),
+		".pi/skills/specrune-meta/SKILL.md": ComputeHash("skill"),
+		".pi/sessions/user.jsonl":           "poisoned",
 	}
 	if err := SaveHashes(dir, hashes); err != nil {
 		t.Fatal(err)
@@ -266,7 +266,7 @@ func TestPruneKeepsMigrationDirKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := got.Hashes[".pi/skills/specrune-channel/SKILL.md"]; !ok {
+	if _, ok := got.Hashes[".pi/skills/specrune-meta/SKILL.md"]; !ok {
 		t.Fatal("迁移源目录下的清单键必须保留，否则迁移永远不触发")
 	}
 	if _, ok := got.Hashes[".pi/sessions/user.jsonl"]; ok {

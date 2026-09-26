@@ -1,9 +1,10 @@
 package trellis
 
 // 本文件提供可切换的 workflow.md 模板，对应上游 `trellis workflow` 命令的
-// 模板清单。上游有 native / tdd / channel-driven-subagent-dispatch 三种，
-// 外加从注册表网络拉取的 marketplace 模板；后者依赖网络且在离线构建里没有
-// 意义，本实现只内置前三种。
+// 模板清单。上游有三种内置模板，外加从注册表网络拉取的 marketplace 模板；
+// 后者依赖网络且在离线构建里没有意义，本实现只内置 native / tdd 两种——
+// 上游第三种（经专用运行时派发子代理的变体）随该运行时在 v0.1.2 移除，
+// 见需求规格 §6.1-10 墓碑。
 //
 // 关键契约（与上游一致）：
 //   - 模板内容只是「应当长什么样」的范本，写入磁盘后由 .template-hashes.json
@@ -45,12 +46,6 @@ func WorkflowTemplates() []WorkflowTemplate {
 			DisplayName: "Test-Driven Development",
 			Description: "先在 Phase 2 写失败测试，再让实现通过；验收以测试为准。",
 			Content:     tddWorkflowMD(),
-		},
-		{
-			ID:          "channel-driven-subagent-dispatch",
-			DisplayName: "Channel-driven Subagent Dispatch",
-			Description: "Phase 2 的每个步骤经 channel 子系统派发给独立 worker，主会话只编排。",
-			Content:     channelDispatchWorkflowMD(),
 		},
 	}
 }
@@ -241,166 +236,5 @@ Verify every acceptance criterion in prd.md is backed by a passing test, then:
 This file is yours. The parser depends on ## Phase Index, the
 [workflow-state:*] blocks, and #### N.M step headings. Everything else is prose
 you can rewrite.
-`
-}
-
-// channelDispatchWorkflowMD 是「经 channel 子系统派发」变体。
-//
-// Phase 2 不再由主会话直接改代码，而是把每个步骤作为一个 worker 经
-// specrune channel 派发，主会话只负责编排与汇总。这正好对接我们已实现
-// 的 channel 子系统（见 internal/channel）。
-func channelDispatchWorkflowMD() string {
-	return `# Development Workflow — Channel-driven Subagent Dispatch
-
-This variant runs Phase 2 through the channel subsystem. The main session does
-not edit code directly; it spawns workers, one per step, and aggregates their
-results. Read this document at session start.
-
-## Core Principles
-
-1. The channel is the work queue. Each step is a worker spawned via
-   specrune channel; the worker's events are the audit trail.
-2. One active task at a time. The per-turn breadcrumb reports which task.
-3. Workers are isolated. A worker that crashes does not corrupt the main
-   session's context. Ablate the channel to remove every worker artifact at once.
-4. Aggregate, don't interleave. Wait for each worker to finish before
-   starting the next dependent step.
-
-## SpecRune System
-
-### Developer Identity
-
-.trellis/.developer holds your name and is gitignored. Tasks record a
-creator and an assignee.
-
-### Channel Subsystem
-
-specrune channel create <name> makes a channel directory under .trellis/.
-Each worker writes events.jsonl there; specrune channel messages is the read side.
-specrune channel rm removes a channel's runtime entirely.
-
-## Phase Index
-
-### Request Triage
-
-Create a task when the work has requirements worth writing down.
-
-~~~ Per-turn breadcrumb: no active task
-[workflow-state:no_task]
-No active task. Create one if this request is task-shaped:
-  specrune task create "<title>" --description "<what it delivers>"
-[/workflow-state:no_task]
-~~~
-
-### Phase 1: Plan
-
-Understand the request, write artifacts, then activate the task.
-
-~~~ Per-turn breadcrumb: Phase 1 (status='planning')
-[workflow-state:planning]
-Phase 1 — Plan. Active task: {task}
-Fill prd.md. Decide which Phase 2 steps become channel workers. Activate the
-task only after both manifests have real entries.
-[/workflow-state:planning]
-~~~
-
-### Phase 2: Execute (channel dispatch)
-
-Each step is a worker. The main session orchestrates.
-
-~~~ Per-turn breadcrumb: Phase 2 (status='in_progress')
-[workflow-state:in_progress]
-Phase 2 — Execute via channel. Active task: {task}
-For each step: specrune channel spawn <worker> with the step prompt. Wait for
-done before the next dependent step. Aggregate results into the task artifacts.
-[/workflow-state:in_progress]
-~~~
-
-### Phase 3: Finish
-
-Verify, update specs, commit, archive.
-
-~~~ Per-turn breadcrumb: Phase 3 (status='completed')
-[workflow-state:completed]
-Phase 3 — Finish. Active task: {task}
-Verify every acceptance criterion. Then archive the task and prune ephemeral
-channels:
-  specrune task archive <task>
-  specrune channel prune --ephemeral --yes
-[/workflow-state:completed]
-~~~
-
-### Rules
-
-- A worker is a unit of work, not a thread. Spawn, await done, then proceed.
-- Ephemeral channels are cleaned by prune --ephemeral; persistent channels stay.
-
-### Loading Step Detail
-
-    specrune context --mode phase --step 1.1
-
-## Phase 1: Plan
-
-#### 1.0 Create task [required · once]
-
-    specrune task create "<title>" --description "<what this task delivers>"
-
-#### 1.1 Requirement exploration [required · repeatable]
-
-Write acceptance criteria into prd.md. Mark which steps will run as workers.
-
-#### 1.2 Configure context [required · once]
-
-Curate implement.jsonl and check.jsonl so workers receive the right spec.
-
-#### 1.3 Activate task [required · once]
-
-    specrune task start <task>
-
-## Phase 2: Execute (channel)
-
-#### 2.1 Create channel [required · once]
-
-    specrune channel create <channel>
-
-A channel groups the workers for this task. Ephemeral flag removes it on run.
-
-#### 2.2 Spawn implement worker [required · repeatable]
-
-    specrune channel spawn <channel> implement --message "$(cat prd.md)"
-
-Wait for done before spawning dependent workers.
-
-#### 2.3 Spawn check worker [required · repeatable]
-
-    specrune channel spawn <channel> check --message "verify against check.jsonl"
-
-Red result means the requirement is unmet; re-plan, do not patch blindly.
-
-#### 2.4 Read & aggregate [required · repeatable]
-
-    specrune channel messages <channel> --last 50
-
-Pull worker output into the task artifacts.
-
-## Phase 3: Finish
-
-#### 3.1 Spec update [required · once]
-
-Update specs if the change introduced a new contract.
-
-#### 3.2 Commit changes [required · once]
-
-Commit code and spec updates together.
-
-#### 3.3 Wrap-up
-
-    specrune task archive <task>
-    specrune channel prune --ephemeral --yes
-
-## Customizing the Workflow
-
-This file is yours. The parser depends on ## Phase Index, the
-[workflow-state:*] blocks, and #### N.M step headings.
 `
 }
