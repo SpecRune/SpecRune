@@ -15,8 +15,9 @@ import (
 // taskSubcommands 是 task 子命令清单（usage 提示与一致性测试共用）。
 var taskSubcommands = []string{
 	"create", "start", "current", "finish", "list", "show", "archive",
-	"rename", "add-context", "list-context", "validate", "add-subtask",
-	"remove-subtask", "set-branch", "set-base-branch", "set-scope", "set-meta",
+	"list-archive", "rename", "add-context", "list-context", "validate",
+	"add-subtask", "remove-subtask", "set-branch", "set-base-branch",
+	"set-scope", "set-meta",
 }
 
 // cmdTask 分发 task 子命令。

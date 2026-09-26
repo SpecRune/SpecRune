@@ -32,7 +32,9 @@ are the extension surface.
    `references/platform-files.md`.
 3. If the request is "change how X works", read
    `references/customization.md`.
-4. Before editing, read the actual files in the project — local content is
+4. If the request involves viewing task state (the console kanban,
+   `specrune task list`), read `references/console.md`.
+5. Before editing, read the actual files in the project — local content is
    authoritative over this skill.
 
 ## Key rules
