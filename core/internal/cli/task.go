@@ -27,6 +27,12 @@ func (a *App) cmdTask(args []string) error {
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
+	// §14：agent 靠「试一下 + 看报错」自我纠错，help/-h/--help 必须是
+	// 可用路径而不是报错——「未知的 task 子命令: --help」正是 §14.1 的实录病灶。
+	case "help", "-h", "--help":
+		a.taskHelp()
+		return nil
+
 	case "create":
 		return a.taskCreate(rest)
 	case "start":
@@ -64,7 +70,67 @@ func (a *App) cmdTask(args []string) error {
 	case "set-meta":
 		return a.taskSetField(rest, "meta")
 	}
-	return usagef("未知的 task 子命令: %s", sub)
+	// §14：报错附完整清单，一次报错即可完成自我纠正，不必再敲裸命令。
+	return usagef("未知的 task 子命令: %s（可用：%s）", sub, strings.Join(taskSubcommands, " / "))
+}
+
+// taskHelp 打印 task 子命令的完整用法（§14）。文本与 taskSubcommands 的
+// 一致性由 help_test.go 锁死：清单加项漏改这里会先红。
+func (a *App) taskHelp() {
+	fmt.Fprint(a.Stdout, `specrune task — 任务全生命周期管理
+
+用法:
+  specrune task <子命令> [参数]
+
+生命周期:
+  create <标题> --description <描述>
+        [--slug S] [--assignee A] [--priority P] [--parent P]
+        [--package NAME=PATH] [--base-branch B] [--meta K=V]
+        [--no-start] [--force]
+                          建立任务并绑定为本会话活跃任务（--no-start 只建不绑）
+  start <任务> [--allow-empty-context]
+                          把任务绑定为本会话活跃任务
+                          （清单零条目时须显式 --allow-empty-context 才放行）
+  current [--source] [--json]
+                          显示当前会话绑定的活跃任务
+  finish [--json]         完成当前活跃任务
+  list [--mine] [--status S] [--all] [--json]
+                          列出任务
+  list-archive [YYYY-MM]  列出已归档任务
+  show <任务> [--json]    查看任务详情
+  archive <任务> [--skip-branch-validation] [--no-commit] [--json]
+                          归档任务
+
+内容与结构:
+  rename <任务> <新slug> [--dry-run] [--json]
+                          重命名任务
+  add-context <任务> <implement|check> <文件> [原因]
+                          向任务的 implement/check 清单添加规范条目
+  list-context <任务>     列出任务清单条目
+  validate <任务>         校验任务清单
+  add-subtask <父> <子>   建立父子任务关联
+  remove-subtask <父> <子>
+                          解除父子任务关联
+
+字段:
+  set-branch <任务> <分支>       设置任务分支
+  set-base-branch <任务> <分支>  设置任务基线分支
+  set-scope <任务> <scope>       设置任务领域分类
+  set-meta <任务> <键> <值>      设置任务元数据
+
+通用参数:
+  --repo <路径>            指定仓库根（默认从当前目录向上寻找）
+  --context-key <key>      显式指定会话身份
+  --json                   以 JSON 输出（在支持的子命令上）
+  help, -h, --help         显示本帮助
+
+示例:
+  specrune task create "接入限流" --description "给网关加令牌桶限流"
+  specrune task start 09-26-rate-limit
+  specrune task current --source
+  specrune task add-context 09-26-rate-limit implement .trellis/spec/backend/error-handling.md "降级契约"
+  specrune task help
+`)
 }
 
 // =============================================================================

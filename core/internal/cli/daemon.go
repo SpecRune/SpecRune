@@ -29,6 +29,11 @@ func (a *App) cmdDaemon(args []string) error {
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
+	// §14：帮助路径与 task 同构——agent 自我纠错的最后一环，不能是死胡同。
+	case "help", "-h", "--help":
+		a.daemonHelp()
+		return nil
+
 	case "run", "foreground", "fg":
 		return a.daemonRun(rest)
 	case "start":
@@ -46,7 +51,38 @@ func (a *App) cmdDaemon(args []string) error {
 	case "uninstall-autostart":
 		return a.daemonUninstallAutostart(rest)
 	}
-	return usagef("未知的 daemon 子命令: %s", sub)
+	// §14：报错附完整清单，一次报错即可完成自我纠正，不必再敲裸命令。
+	return usagef("未知的 daemon 子命令: %s（可用：%s）", sub, strings.Join(daemonSubcommands, " / "))
+}
+
+// daemonHelp 打印 daemon 子命令的完整用法（§14）。文本与 daemonSubcommands
+// 的一致性由 help_test.go 锁死：清单加项漏改这里会先红。
+func (a *App) daemonHelp() {
+	fmt.Fprint(a.Stdout, `specrune daemon — 常驻守护进程（本地套接字 JSON-RPC 服务）
+
+用法:
+  specrune daemon <子命令> [参数]
+
+进程:
+  run [--no-console] [--console-addr HOST:PORT]
+                          前台运行守护进程（客户端惰性启动拉起的就是它）
+  start                   后台启动（守护进程不在时任何客户端都会自动做）
+  status [--json]         查看状态（版本、协议版本、已注册仓库、活跃会话）
+  stop                    停止守护进程
+  restart                 重启守护进程
+
+日志与开机自启:
+  logs [--tail N]         查看守护进程日志
+  install-autostart       登记开机自启（登录后拉起守护进程）
+  uninstall-autostart     移除开机自启
+
+说明:
+  守护进程是全局单例，绑定套接字即为加锁；已有实例在跑时重复 start
+  会直接退出。版本/协议不一致时客户端会自动重启守护进程，通常不需要
+  手动干预。
+
+  help, -h, --help        显示本帮助
+`)
 }
 
 // daemonRun 在前台运行守护进程（被惰性启动时就是这条命令）。
