@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 8
+- **Total Sessions**: 9
 - **Last Active**: 2026-09-26
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~218 | Active |
+| `journal-1.md` | ~221 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,7 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
-| 8 | 2026-09-26 | CLI 帮助信息补盲区：根帮助全覆盖+意图路由，六组帮助路径统一 | - | `master` |
+| 9 | 2026-09-26 | CLI 帮助信息补盲区：根帮助全覆盖+意图路由，六组帮助路径统一 | `9b77e00`, `d49d813` | `master` |
 | 7 | 2026-09-26 | specs --check 需求规格缺失静默跳过 §N 校验 | `8dd97b3` | `master` |
 | 6 | 2026-09-26 | 守护进程 NoStart 丢失与 archive 自动提交缺陷修复，规格 §16 落地 | `617270d` | `master` |
 | 5 | 2026-09-26 | specs --check 悬空引用清零：reference/ 脱钩改写落地 | `9e8155f` | `master` |

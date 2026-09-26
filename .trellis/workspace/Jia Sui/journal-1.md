@@ -186,8 +186,8 @@ task start/finish 在 pi 会话里全部降级、会话指针建立不起来的�
 [OK] **Completed**
 
 
-## Session 8: CLI 帮助信息补盲区：根帮助全覆盖+意图路由，六组帮助路径统一
-<!-- trellis-session: v=2 fp=4c66046e20c2f829 -->
+## Session 9: CLI 帮助信息补盲区：根帮助全覆盖+意图路由，六组帮助路径统一
+<!-- trellis-session: v=2 fp=d4f406e83a9e7a6b -->
 
 **Date**: 2026-09-26
 **Task**: CLI 帮助信息补盲区：根帮助全覆盖+意图路由，六组帮助路径统一
@@ -207,7 +207,10 @@ task start/finish 在 pi 会话里全部降级、会话指针建立不起来的�
 
 ### Git Commits
 
-(No commits - planning session)
+| Hash | Message |
+|------|---------|
+| `9b77e00` | feat(cli): 补齐根帮助盲区并统一组帮助路径（需求规格 §14） |
+| `d49d813` | Merge branch 'feature/cli-agent-help' |
 
 ### Testing
 
