@@ -6,7 +6,7 @@
 
 ## Why This Matters
 
-Most expensive bugs live between layers, not inside them. Each layer is internally
+Most expensive bugs live between layers, not inside a layer. Each layer is internally
 consistent; the defect is in what one layer assumes about another.
 
 Typical shapes:
@@ -56,9 +56,9 @@ different meanings for the same name is a bug that reads as correct code.
 
 Search for every reader before changing a producer.
 
-" + tick + "" + fence + " + tick + "bash
+```bash
 grep -rn "field_or_event_name" .
-" + tick + "" + fence + " + tick + "
+```
 
 The cost of this search is seconds. The cost of skipping it is a defect in the one
 consumer you did not think of.

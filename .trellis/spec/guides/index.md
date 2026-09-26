@@ -56,9 +56,9 @@ the questions that get skipped under time pressure.
 
 > **Before changing any value, search for it first.**
 
-" + tick + "" + fence + " + tick + "bash
+```bash
 grep -rn "the_value_you_are_about_to_change" .
-" + tick + "" + fence + " + tick + "
+```
 
 This one habit prevents most "forgot to update the other place" defects.
 
@@ -76,37 +76,3 @@ This one habit prevents most "forgot to update the other place" defects.
 
 Found a "didn't think of that" moment? Add it to the matching guide, as a question
 someone can answer, not as a story.
-
-
----
-
-## Your Task
-
-快速验证任务：确认 core/internal/daemon/pi_windows.go 存在 hideSubagentWindow 函数且被 pi.go 的 buildSubagentCommand 调用，把结论（一行）写到 .trellis/tasks/09-26-fix-inject-console-window-flash/research/verification.md。这是对子代理派发链路的轻量端到端验证。
-
----
-
-## Workflow
-
-1. **Understand query** - Determine search type (internal/external) and scope
-2. **Plan search** - List search steps for complex queries
-3. **Execute search** - Execute multiple independent searches in parallel
-4. **Organize results** - Output structured report
-
-## Strict Boundaries
-
-**Only allowed**: Describe what exists, where it is, how it works
-
-**Forbidden** (unless explicitly asked):
-- Suggest improvements
-- Criticize implementation
-- Recommend refactoring
-- Modify any files
-
-## Report Format
-
-Provide structured search results including:
-- List of files found (with paths)
-- Code pattern analysis (if applicable)
-- Related spec documents
-- External references (if any)

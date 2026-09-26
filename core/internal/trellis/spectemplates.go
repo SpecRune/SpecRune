@@ -490,12 +490,12 @@ Questions worth answering:
 
 ## Directory Layout
 
-" + tick + "" + fence + " + tick + "
+` + fence + `
 <!-- Replace with this project's real tree -->
 src/
 ├── ...
 └── ...
-" + tick + "" + fence + " + tick + "
+` + fence + `
 
 ---
 
@@ -803,12 +803,12 @@ Questions worth answering:
 
 ## Directory Layout
 
-" + tick + "" + fence + " + tick + "
+` + fence + `
 <!-- Replace with this project's real tree -->
 src/
 ├── ...
 └── ...
-" + tick + "" + fence + " + tick + "
+` + fence + `
 
 ---
 
@@ -1182,9 +1182,9 @@ the questions that get skipped under time pressure.
 
 > **Before changing any value, search for it first.**
 
-" + tick + "" + fence + " + tick + "bash
+` + fence + `bash
 grep -rn "the_value_you_are_about_to_change" .
-" + tick + "" + fence + " + tick + "
+` + fence + `
 
 This one habit prevents most "forgot to update the other place" defects.
 
@@ -1264,9 +1264,9 @@ different meanings for the same name is a bug that reads as correct code.
 
 Search for every reader before changing a producer.
 
-" + tick + "" + fence + " + tick + "bash
+` + fence + `bash
 grep -rn "field_or_event_name" .
-" + tick + "" + fence + " + tick + "
+` + fence + `
 
 The cost of this search is seconds. The cost of skipping it is a defect in the one
 consumer you did not think of.
@@ -1357,9 +1357,9 @@ compute the same cut-off date are.
 
 ## Before Writing Anything New
 
-" + tick + "" + fence + " + tick + "bash
+` + fence + `bash
 grep -rn "the_thing_you_are_about_to_write" .
-" + tick + "" + fence + " + tick + "
+` + fence + `
 
 Search by meaning, not by name — the existing implementation is usually called
 something else.
@@ -1384,17 +1384,17 @@ something else.
 | A rule about the domain | The domain layer, next to the data it constrains |
 | A format or a wire contract | The boundary module that owns serialization |
 | A path or file name | The module that owns the directory layout |
-| A UI pattern | The component directory, not a generic " + tick + ""utils/" + tick + " |
+| A UI pattern | The component directory, not a generic ` + tick + `utils/` + tick + ` |
 
-A shared helper in " + tick + ""utils/" + tick + " has no owner and no reason to exist, which is why
-" + tick + ""utils/" + tick + " grows and nobody can say what may be deleted from it.
+A shared helper in ` + tick + `utils/` + tick + ` has no owner and no reason to exist, which is why
+` + tick + `utils/` + tick + ` grows and nobody can say what may be deleted from it.
 
 ---
 
 ## Naming the Extraction
 
 Name it after the rule it enforces, and say the rule in a comment. A function named
-after the operation it performs (" + tick + ""processData" + tick + ") cannot be reused, because nobody
+after the operation it performs (` + tick + `processData` + tick + `) cannot be reused, because nobody
 can tell whether their case is included.
 
 ---

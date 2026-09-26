@@ -276,6 +276,24 @@ func TestSpecDocsAreLF(t *testing.T) {
 	}
 }
 
+// TestSpecDocsContainNoSpliceJunk 锁死模板拼接事故：fence/tick 必须在原始字符串
+// 字面量外拼接。拼接表达式一旦写进字面量，就会原样落盘到用户仓库（2026-09-26
+// 事故：三份 guides 文档与两个 directory 模板的代码围栏全部损坏）。
+func TestSpecDocsContainNoSpliceJunk(t *testing.T) {
+	var docs []SpecDoc
+	docs = append(docs, backendSpecDocs()...)
+	docs = append(docs, frontendSpecDocs()...)
+	docs = append(docs, GuidesSpecDocs()...)
+	for _, doc := range docs {
+		for _, junk := range []string{"+ tick +", "+ fence +"} {
+			if strings.Contains(doc.Content, junk) {
+				t.Errorf("%s 含拼接残渣 %q——fence/tick 必须在字面量外拼接",
+					filepath.ToSlash(doc.Rel), junk)
+			}
+		}
+	}
+}
+
 // TestSpecDocsNeverOverwriteUserEdits 检查重跑 init 不会覆盖用户填过的规范。
 //
 // 这是 init 的核心承诺：规范目录的内容是用户写的，一次重跑就把它换回模板，
