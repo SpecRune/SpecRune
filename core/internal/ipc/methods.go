@@ -265,6 +265,11 @@ type TaskCreateParams struct {
 	ContextKey  string `json:"contextKey,omitempty"`
 	Platform    string `json:"platform,omitempty"`
 	BaseBranch  string `json:"baseBranch,omitempty"`
+	// 行为开关跨 IPC 保真（§16.2）：CLI 发了、daemon 必须消费，
+	// 否则 --no-start / --force / --meta 在守护进程路径下静默失效。
+	Force   bool              `json:"force,omitempty"`
+	NoStart bool              `json:"noStart,omitempty"`
+	Meta    map[string]string `json:"meta,omitempty"`
 }
 
 // TaskMutateParams 是多数任务变更类方法的通用入参。
