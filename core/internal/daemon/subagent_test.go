@@ -86,9 +86,11 @@ func TestSubagentExitCodeZeroWithoutAgentEndIsFailure(t *testing.T) {
 	}
 }
 
-// TestSubagentEndsSuccessfullyWithAgentEnd 是上面那条的正面对照：
-// 有 agent_end 时退出码 0 才算成功。
-func TestSubagentEndsSuccessfullyWithAgentEnd(t *testing.T) {
+// TestSubagentEndsSuccessfullyWithEndedAlias 是上面那条的正面对照：
+// 事件流报了结束且退出码 0 才算成功。事件刻意用 result 别名而非真实流的
+// agent_end——真实事件已由 TestSubagentEndsWithRealPiAgentEnd 端到端覆盖，
+// 这里守住 result/done 等兼容别名（自定义 --command 输出）也能驱动结束判定。
+func TestSubagentEndsSuccessfullyWithEndedAlias(t *testing.T) {
 	m := newTestManager()
 	cmd, args := emitLine(t, `{"type":"result","text":"all good"}`)
 
@@ -99,6 +101,60 @@ func TestSubagentEndsSuccessfullyWithAgentEnd(t *testing.T) {
 	}
 	if !entry.AgentEnded {
 		t.Fatalf("事件流里有 agent_end，AgentEnded 应为 true")
+	}
+}
+
+// TestSubagentEndsWithRealPiAgentEnd 锁住 Pi `--mode json` 的真实结束事件：
+// 真实流里没有 result/done，会话结束是 {"type":"agent_end"}。曾经它被
+// 当成普通进度，每次成功的子代理都被误判为失败（退出码 0 但「没有」
+// agent_end）——这条用例就是那次事故的回归。
+func TestSubagentEndsWithRealPiAgentEnd(t *testing.T) {
+	m := newTestManager()
+	cmd, args := emitLine(t, `{"type":"agent_end","messages":[],"willRetry":false}`)
+
+	entry := awaitEntry(t, m, cmd, args)
+
+	if entry.State != "succeeded" {
+		t.Fatalf("真实 agent_end 事件且退出码 0 应判成功，实际 state=%s message=%q", entry.State, entry.Message)
+	}
+	if !entry.AgentEnded {
+		t.Fatalf("收到 agent_end，AgentEnded 应为 true")
+	}
+}
+
+// TestParsePiEventClassifiesRealPiStream 对照 docs/json.md 的真实事件流，
+// 防止解析器再漂回凭想象写的类型表。
+func TestParsePiEventClassifiesRealPiStream(t *testing.T) {
+	cases := []struct {
+		line string
+		evt  string
+	}{
+		{`{"type":"agent_start"}`, "progress"},
+		{`{"type":"turn_start"}`, "progress"},
+		{`{"type":"message_update","assistantMessageEvent":{"type":"text_delta"}}`, "progress"},
+		{`{"type":"agent_end","messages":[]}`, "ended"},
+		{`{"type":"message_end","message":{"role":"user","content":"task"}}`, "message"},
+		{`{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{}}`, "tool"},
+	}
+	for _, tc := range cases {
+		got := parsePiEvent("id", "check", tc.line)
+		if got.Event != tc.evt {
+			t.Errorf("%s -> %s, want %s", tc.line, got.Event, tc.evt)
+		}
+	}
+}
+
+// TestAssistantTextExtractsPiMessageEnd 锁住回复正文的真实信封：
+// assistant 正文在 message_end 的 message 字段里，且 user 消息必须被滤掉，
+// 否则任务描述会被当成子代理的回复返回给派发方。
+func TestAssistantTextExtractsPiMessageEnd(t *testing.T) {
+	assistant := `{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"check report"}]}}`
+	if got := assistantText(assistant); got != "check report" {
+		t.Fatalf("assistant 正文提取失败, got %q", got)
+	}
+	user := `{"type":"message_end","message":{"role":"user","content":"the task description"}}`
+	if got := assistantText(user); got != "" {
+		t.Fatalf("user 消息不应累积为回复, got %q", got)
 	}
 }
 

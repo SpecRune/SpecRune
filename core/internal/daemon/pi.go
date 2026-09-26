@@ -30,8 +30,13 @@ import (
 // 正确做法是读 shim 内容，拿到真正的 node 入口脚本，改用
 // `node.exe <entry.js>` 启动。
 
-// piShimPathRe 从 `.cmd` shim 里提取 `%~dp0` 形式的相对路径。
-var piShimPathRe = regexp.MustCompile(`%~dp0[\\/]?([^"\s]+\.js)`)
+// piShimPathRe 从 `.cmd` shim 里提取指向 node 入口脚本的相对路径。
+//
+// 兼容两种 npm 模板：旧版内联 `%~dp0` + 相对路径；新版（npm 10+）两段式，
+// `dp0` 由 `:find_dp0` 段计算，入口写成 `%dp0%\...`。新版 shim 里不再出现
+// 内联的 `%~dp0`，只认旧写法会把所有新装机器上的子代理派发打成
+// 「无法解析入口脚本」。
+var piShimPathRe = regexp.MustCompile(`%~?dp0%?[\\/]?([^"\s]+\.js)`)
 
 // PiCommand 描述解析出的 Pi 启动方式。
 type PiCommand struct {
@@ -62,15 +67,13 @@ func ResolvePiCommand() (*PiCommand, error) {
 	if err != nil {
 		return nil, fmt.Errorf("读取 Pi shim 失败 %s: %w", shim, err)
 	}
-	shimDir := filepath.Dir(shim)
-	m := piShimPathRe.FindStringSubmatch(string(raw))
-	if m == nil {
-		return nil, fmt.Errorf(
-			"无法从 %s 解析出 Pi 的 node 入口脚本。\n"+
-				"  Windows 上 npm 生成的 .cmd shim 不能直接 exec（CreateProcess 只认 .exe）。\n"+
-				"  请确认 Pi 安装完整，或用 --command 显式指定启动命令。", shim)
+	rel, err := shimEntryRel(string(raw))
+	if err != nil {
+		return nil, fmt.Errorf("%w\n  shim: %s", err, shim)
 	}
-	entry := filepath.Join(shimDir, filepath.FromSlash(strings.ReplaceAll(m[1], "\\", "/")))
+	// rel 是纯斜杠路径；Join 内部 Clean 会把它统一成本平台分隔符。
+	shimDir := filepath.Dir(shim)
+	entry := filepath.Join(shimDir, rel)
 	if _, err := os.Stat(entry); err != nil {
 		return nil, fmt.Errorf("Pi 入口脚本不存在: %s", entry)
 	}
@@ -80,6 +83,23 @@ func ResolvePiCommand() (*PiCommand, error) {
 		return nil, err
 	}
 	return &PiCommand{Program: node, Entry: entry, Shim: shim}, nil
+}
+
+// shimEntryRel 从 shim 文本里提取入口脚本相对 shim 目录的斜杠路径。
+//
+// 独立成纯函数是为了让两种 npm 模板的回归用例不必绕道 LookPath 与
+// 真实文件系统——伪造一个 shim 字符串就能测全部分析逻辑。
+func shimEntryRel(raw string) (string, error) {
+	m := piShimPathRe.FindStringSubmatch(raw)
+	if m == nil {
+		return "", fmt.Errorf(
+			"无法从 Pi shim 解析出 node 入口脚本。\n" +
+				"  Windows 上 npm 生成的 .cmd shim 不能直接 exec（CreateProcess 只认 .exe）。\n" +
+				"  请确认 Pi 安装完整，或用 SPECRUNE_PI_BIN / --command 显式指定。")
+	}
+	// 返回纯斜杠路径（/），不掺 filepath 平台语义——这样跨平台测试
+	// 用同一份期望值，拼接交给调用方的 filepath.Join 处理。
+	return strings.ReplaceAll(m[1], "\\", "/"), nil
 }
 
 func findPiShim() (string, error) {
