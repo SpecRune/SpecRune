@@ -279,7 +279,8 @@ func TestSpecDocsAreLF(t *testing.T) {
 // TestSpecDocsNeverOverwriteUserEdits 检查重跑 init 不会覆盖用户填过的规范。
 //
 // 这是 init 的核心承诺：规范目录的内容是用户写的，一次重跑就把它换回模板，
-// 等于让所有人不敢再重跑 init。
+// 等于让所有人不敢再重跑 init。spec 目录已存在时走的是「整块跳过」而非
+// 逐文件跳过，所以也不会再往 Skipped/Created 里塞 spec 条目。
 func TestSpecDocsNeverOverwriteUserEdits(t *testing.T) {
 	root := t.TempDir()
 	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
@@ -305,14 +306,20 @@ func TestSpecDocsNeverOverwriteUserEdits(t *testing.T) {
 	if len(res.Updated) != 0 {
 		t.Errorf("非 Force 运行时不该有覆写: %v", res.Updated)
 	}
+	specPrefix := DirWorkflow + "/" + DirSpec
+	for _, entry := range append(append([]string{}, res.Skipped...), res.Created...) {
+		if strings.HasPrefix(filepath.ToSlash(entry), specPrefix) {
+			t.Errorf("spec 目录已存在时不应出现 spec 条目: %q", entry)
+		}
+	}
 	found := false
-	for _, s := range res.Skipped {
-		if strings.HasSuffix(filepath.ToSlash(s), "spec/backend/index.md") {
+	for _, note := range res.Notes {
+		if strings.Contains(note, "spec") {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("被保留的文件没有出现在 Skipped 里: %v", res.Skipped)
+		t.Errorf("spec 跳过时应有 Notes 说明: %v", res.Notes)
 	}
 }
 

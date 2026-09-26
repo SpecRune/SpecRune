@@ -877,6 +877,13 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	isFirstInit := os.IsNotExist(statErr)
 	hadDeveloperFile := fileExists(filepath.Join(workflowRoot, FileDeveloper))
 
+	// spec 目录的判据同样取 init **开始前** 的磁盘状态：spec 的铺设动作
+	// 发生在本次 init 内部，写完再判就永远是「已存在」。已存在即整块跳过
+	// （spec 是用户领地），不存在才照常铺设。用 IsDir 排除同名普通文件的
+	// 意外占位——那种坏状态沿用旧路径让 mkdir 报错，比静默跳过更早暴露。
+	specInfo, specStatErr := os.Stat(filepath.Join(workflowRoot, DirSpec))
+	specDirExisted := specStatErr == nil && specInfo.IsDir()
+
 	// 闸门：拒绝把脚手架铺进文件系统根。
 	//
 	// 这条路径曾经真实发生过——仓库根解析在找不到 `.trellis/` 时退到了 `C:\`，
@@ -956,11 +963,14 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	// repoRoot 拼起来。早先这一行写的是 SpecruneDir(repoRoot)，那是个
 	// 绝对路径，拼完变成 `<root>\<root>\...`，在 Windows 上手到一个
 	// 中间带冒号的路径直接失败。
+	// 注意 spec 目录不在这一批里：它的创建与铺设是同一件事，由下方
+	// writeGuidesDocs / writeSpecDocs 内部的 mkdir（MkdirAll 隐式建父目录）
+	// 完成且受 specDirExisted 闸门控制。无条件 MkdirAll 会让重复 init 往
+	// Created 里混入 spec 噪音，也与「已存在即零操作」的判据相抵。
 	for _, d := range []string{
 		DirWorkflow,
 		DirWorkflow + "/" + DirTasks,
 		DirWorkflow + "/" + DirTasks + "/" + DirArchive,
-		DirWorkflow + "/" + DirSpec,
 		DirWorkflow + "/" + DirWorkspace,
 		DirWorkflow + "/" + DirSpecrune + "/" + DirSnapshots,
 	} {
@@ -1019,7 +1029,16 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	projectType := resolveSpecProjectType(repoRoot, p.ProjectType)
 	res.ProjectType = string(projectType)
 
-	if err := writeGuidesDocs(write, mkdir); err != nil {
+	// spec 目录是用户领地：init 开始前它已存在，说明用户已在其中沉淀过规范，
+	// 本次对它零操作——不补铺缺文件、不覆盖、不认领清单条目。Force 的语义是
+	// 「覆写本工具的脚手架」，不延伸到用户亲手维护的规范；补平台/重设身份这些
+	// 重初始化动作同样不例外。monorepo 的 spec/<pkg>/ 也被这个顶层判据覆盖。
+	if specDirExisted {
+		res.Notes = append(res.Notes,
+			"已跳过 spec/ 铺设：`.trellis/spec/` 已存在，视为用户领地，"+
+				"本次未改动其中任何文件（--force 也不例外）。"+
+				"如需重新铺设，删除该目录后重跑 init。")
+	} else if err := writeGuidesDocs(write, mkdir); err != nil {
 		return nil, err
 	}
 	packages := p.Packages
@@ -1041,8 +1060,10 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	}
 
 	if len(packages) == 0 {
-		if err := writeSpecDocs(projectType, "", write, mkdir); err != nil {
-			return nil, err
+		if !specDirExisted {
+			if err := writeSpecDocs(projectType, "", write, mkdir); err != nil {
+				return nil, err
+			}
 		}
 	} else {
 		// 包声明必须落进 config.yaml，否则「init 铺出了 api/ 规范目录」与
@@ -1063,8 +1084,12 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 				return nil, fmt.Errorf("包名 %q 去掉 scope 后为空，无法作为目录名", name)
 			}
 			pkgType := resolvePkgSpecProjectType(repoRoot, packages[name])
-			if err := writeSpecDocs(pkgType, dir, write, mkdir); err != nil {
-				return nil, err
+			// 包名校验照跑：空名在任何路径下都该报错。只有铺设本身受
+			// specDirExisted 控制，与单仓分支同一判据。
+			if !specDirExisted {
+				if err := writeSpecDocs(pkgType, dir, write, mkdir); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
