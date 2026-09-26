@@ -8,7 +8,7 @@
 ## module 只在 `core/`
 
 - `core/go.mod`（`module specrune`）是唯一 module，仓库根没有 `go.mod`。
-  Go 工具链的递归边界就是 module 根，`reference/` 与 `web/node_modules/` 因此被
+  Go 工具链的递归边界就是 module 根，`web/node_modules/` 因此被
   **结构性排除**在 `go build ./...` 之外，不靠任何忽略配置。
 - 所有 go 命令（build / vet / test）一律 `cd core` 后执行。根目录跑 `go build`
   报 `no go.mod` 是刻意的失败信号。
@@ -28,7 +28,7 @@ CLI、守护进程、控制台共用 `core/cmd/specrune/` 一个 main 包。
 | `internal/cli` | 全部子命令入口、参数解析（手写分发，不用 `flag`）、help | 业务逻辑下沉到对应包 |
 | `internal/daemon` | 常驻进程：server、client（惰性拉起/降级拨号）、watch（fsnotify）、subagent 管理 | — |
 | `internal/ipc` | AF_UNIX 帧（Content-Length 分帧）、JSON-RPC、鉴权 | 任何 TCP |
-| `internal/trellis` | `.trellis/` 读写核心：任务、规范、清单、快照、迁移、init/update、YAML 子集解析 | import 上游 `reference/` |
+| `internal/trellis` | `.trellis/` 读写核心：任务、规范、清单、快照、迁移、init/update、YAML 子集解析 | import 任何上游 Trellis 代码 |
 | `internal/mem` | 跨平台 AI 会话记忆读取（JSONL / SQLite），平台适配器 `platform_*.go` | 写任何源库 |
 | `internal/jscompat` | 与 JS 运行时逐位等价的原语（唯一出处） | 各包就地近似实现 |
 | `internal/platform` | 用户级目录定位、AF_UNIX 探测、对端凭据、平台分支 | 业务逻辑 |
@@ -62,4 +62,5 @@ Windows 命名管道分支。
 - 在仓库根放 Go 代码或 `go.mod`。
 - 按进程名识别守护进程（CLI 与 daemon 同名 `specrune.exe`）——身份判定走
   IPC 套接字 + `daemon status`。
-- 把 `reference/trellis/` 的代码或文案复制进任何自有路径（clean-room 纪律）。
+- 把上游 Trellis 的代码或文案复制进任何自有路径（clean-room 纪律；上游语料不随
+  本仓库分发，2026-09 起本地对照克隆也已移除）。

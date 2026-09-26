@@ -24,8 +24,8 @@
 
 1. **所有 go 命令只在 `core/` 下执行**——仓库根没有 `go.mod`，在根目录跑
    `go build` 报 `no go.mod` 是刻意的失败，提醒你换目录。
-2. **`reference/trellis/` 禁止 import 与复制**——它是 AGPL 上游的只读对照语料，
-   本仓库是 clean-room 重写。
+2. **禁止 import 与复制上游 Trellis 代码**——本仓库是对 AGPL 上游的 clean-room
+   重写；上游语料不随仓库分发，2026-09 起本地对照克隆也已移除。
 3. **JS 语义（大小写折叠、UTF-16 长度、ECMAScript 空白、ISO 毫秒时间戳）只能
    import `internal/jscompat`**，禁止就地用 `strings.ToLower` / `len(s)` 近似——
    否则读不懂上游写下的磁盘格式。

@@ -20,16 +20,23 @@
 - `AGENTS.md` 仍声明 `reference/trellis/` 是只读对照语料（clean-room 纪律的前提设施）。
 - 本仓库无远端（`git branch -r` 为空），无法从 git 配置反推上游 URL。
 
-## Requirements（二选一，待裁决）
+## Requirements（已裁决：路径 2 脱钩改写，Jia Sui 2026-09-26）
 
-1. **恢复克隆**：拿到上游 URL 后按本地流程重新浅克隆到 `reference/`，
-   `specs --check` 回到 0 悬空；同时在 `.trellis/spec/` 或 README 记录 URL 与
-   拉取命令，消除「丢一次克隆就丢自愈能力」的单点。
-2. **脱钩改写**：确认不再需要本地语料，把 4 条 path-ref 改为普通文本
-   （去掉路径引用标记）或改写引用对象；`AGENTS.md` 对 `reference/trellis/`
-   的表述同步修改。
-- 无论哪条路径：不触碰 `docs/需求规格.md` 的 §N 编号；完成后长期保持
-  `specs --check` 0 悬空。
+不再需要本地语料，把所有 `reference/` 路径引用改为不指名本地路径的表述：
+
+1. `.trellis/spec/backend/directory-structure.md` L11（工具链递归边界举例）、
+   L31（internal/trellis 禁止列）、L65（反模式 clean-room 条目）——纪律保留，
+   去掉反引号路径 token，改指「上游 Trellis」。
+2. `.trellis/spec/backend/index.md` L27（硬约束速览第 2 条）——同上改写。
+3. `AGENTS.md` L4——`reference/trellis/` 表述改为「上游 Trellis 代码禁止
+   import 与复制（clean-room）」，注明本地克隆已脱钩移除。
+4. `.gitignore` L22–24——上游参考克隆段整体删除（目录约定不复存在）。
+5. `docs/需求规格.md` §3.1 两处（L72 架构图、L105 理由句，实施阶段新发现）——
+   修订为脱钩后的事实，保留 web/node_modules 理由句；不触碰 §N 编号。
+6. `.trellis/spec/guides/code-reuse-thinking-guide.md` 三处 `utils/`（0353d59 引入，
+   实施阶段新发现）——泛指目录名被 path-ref 误判为仓库路径；去尾斜杠改写，
+   语义不变，specs --check 恢复退出码 0。
+- 完成后长期保持 `specs --check` 0 悬空。
 
 ## Acceptance Criteria
 
@@ -40,6 +47,7 @@
 
 ## Notes
 
-- 阻塞点：路径 1 需要用户提供上游 URL；路径 2 需要用户确认放弃本地语料。
-  拿到裁决前本任务不可 start。
-- 发现于 2026-09-26 收尾会话（journal 会话 4）。
+- 裁决：Jia Sui 于 2026-09-26 选路径 2（脱钩改写）；发现于同日收尾会话（journal 会话 4）。
+- 实施阶段新发现：`docs/需求规格.md` §3.1 有两处 `reference/` 表述（L72、L105），
+  已纳入 Requirements；需求规格不在 specs --check 扫描范围，但脱钩后表述过时，
+  一并修订。
