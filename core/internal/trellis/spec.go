@@ -9,27 +9,34 @@ import (
 )
 
 // SpecFile 是一个规范文件的元数据与正文。
+//
+// json tag 是硬契约：本结构会直接序列化给控制台的 /api/specs，
+// 键名必须与 web/src/types.ts 的 SpecFile 逐字一致（需求规格 §18.2）；
+// 漂移的表现是「规范覆盖视图显示空白」，而不是编译错误。
 type SpecFile struct {
 	// Path 是仓库内 POSIX 相对路径
-	Path           string
-	AbsPath        string
-	Package        string
-	Layer          string
-	Title          string
-	IsIndex        bool
-	Bytes          int
-	Content        string
-	HasFrontmatter bool
+	Path           string `json:"path"`
+	Package        string `json:"package,omitempty"`
+	Layer          string `json:"layer,omitempty"`
+	Title          string `json:"title,omitempty"`
+	IsIndex        bool   `json:"isIndex"`
+	Bytes          int    `json:"bytes"`
+	Content        string `json:"content"`
+	HasFrontmatter bool   `json:"hasFrontmatter"`
 	// Scope / Globs / Tags / Priority / Always 来自可选 frontmatter。
 	// 上游的规范文件没有 frontmatter，所以这些字段全部是可选的增强：
 	// 缺失时用「路径推导」兜底，行为与上游一致。
-	Scope    string
-	Globs    []string
-	Tags     []string
-	Priority int
-	Always   bool
+	Scope    string   `json:"scope,omitempty"`
+	Globs    []string `json:"globs,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
+	Priority int      `json:"priority,omitempty"`
+	Always   bool     `json:"always,omitempty"`
 	// IndexRefs 是 index.md 的 Guidelines Index 表里指向的子文件（仓库相对路径）
-	IndexRefs []string
+	IndexRefs []string `json:"indexRefs,omitempty"`
+
+	// AbsPath 只供进程内使用：把它序列化给浏览器没有收益，
+	// 还平白泄露本机目录布局，这里显式排除（需求规格 §18.2）。
+	AbsPath string `json:"-"`
 }
 
 var (

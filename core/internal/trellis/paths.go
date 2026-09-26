@@ -49,6 +49,7 @@ const (
 	FilePRD         = "prd.md"
 	FileDesign      = "design.md"
 	FileImplement   = "implement.md"
+	FileRecord      = "record.md"
 	FileImplementJL = "implement.jsonl"
 	FileCheckJL     = "check.jsonl"
 	FileVersion     = ".version"
