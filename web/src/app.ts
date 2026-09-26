@@ -4,10 +4,16 @@ import type {
   SpecFile,
   SnapshotMeta,
   SubagentEvent,
+  SubagentEntry,
+  SessionInfo,
+  TaskSummary,
+  TaskDetail,
+  CtxRow,
 } from "./types";
 import {
   fetchStatus,
   fetchTasks,
+  fetchTask,
   fetchSnapshot,
   fetchSpecs,
   fetchSessions,
@@ -16,6 +22,7 @@ import {
 } from "./api";
 import { diffLines } from "./diff";
 import { esc, bytes, ago, statusPill, statePill } from "./ui";
+import { renderMarkdown, fallbackHtml } from "./md";
 
 interface AppState {
   snap: StatusSnapshot | null;
@@ -27,6 +34,18 @@ interface AppState {
   diffBase: string | null;
   diffTarget: string | null;
   events: SubagentEvent[];
+  // 任务详情展开（键 = 任务 ref）。缓存已加载的详情；
+  // 切仓库时必须整体清空，防串仓。
+  openTask: Record<string, boolean>;
+  taskDetail: Record<string, TaskDetail>;
+  taskError: Record<string, string>;
+  // 归档区折叠态（默认收起，只显示计数）
+  openArchive: boolean;
+  // 规范正文展开（键 = path）。content 已随 /api/specs 返回，纯前端渲染。
+  openSpec: Record<string, boolean>;
+  // 子代理 / 会话行展开（键 = id / contextKey）
+  openSub: Record<string, boolean>;
+  openSess: Record<string, boolean>;
 }
 
 // App 持有全部看板状态，负责拉取、汇总与渲染。
@@ -43,6 +62,13 @@ class App {
     diffBase: null,
     diffTarget: null,
     events: [],
+    openTask: {},
+    taskDetail: {},
+    taskError: {},
+    openArchive: false,
+    openSpec: {},
+    openSub: {},
+    openSess: {},
   };
   private unsub: (() => void) | null = null;
 
@@ -216,6 +242,13 @@ class App {
         this.state.openSnap = {};
         this.state.diffBase = null;
         this.state.diffTarget = null;
+        // 任务/规范详情都是仓库内数据，切仓库一并清空防串仓
+        this.state.openTask = {};
+        this.state.taskDetail = {};
+        this.state.taskError = {};
+        this.state.openSpec = {};
+        this.state.openSess = {};
+        this.state.openArchive = false;
         void this.loadRepo();
         this.renderRepos();
         this.renderDiffBar();
@@ -255,46 +288,200 @@ class App {
     if (tasks.length === 0) {
       html += '<div class="panel"><div class="empty">没有未归档的任务</div></div>';
     } else {
-      html += `<div class="panel"><table><thead><tr><th>目录</th><th>状态</th><th>标题</th><th>产物</th><th>上下文</th><th>负责人</th></tr></thead><tbody>`;
-      tasks.forEach((x) => {
-        html += `<tr class="${x.active ? "is-active" : ""}"><td class="mono">${
-          x.active ? "→ " : ""
-        }${esc(x.dir)}</td><td>${statusPill(x.status)}</td><td>${esc(
-          x.title,
-        )}${
-          x.children && x.children.length
-            ? `<div class="muted">子任务 ${x.childDone}/${x.children.length}</div>`
-            : ""
-        }</td><td class="mono">${
-          x.hasPrd ? "prd " : ""
-        }${x.hasDesign ? "design " : ""}${x.hasImplement ? "impl" : ""}${
-          !x.hasPrd && !x.hasDesign && !x.hasImplement ? "—" : ""
-        }</td><td>${
-          x.contextCount > 0
-            ? `<span class="tag ok">${x.contextCount} 条</span>`
-            : '<span class="tag empty">0 条</span>'
-        }</td><td>${esc(x.assignee || "—")}</td></tr>`;
-      });
-      html += "</tbody></table></div>";
+      html += `<div class="panel">${this.tasksTableHtml(tasks)}</div>`;
     }
 
+    // 归档区：默认收起只显示计数，展开后与活跃任务同构（行也可点开详情）
     const archived = (t && t.archive) || [];
     if (archived.length > 0) {
-      html += `<div class="panel"><div style="padding:10px 16px" class="muted">已归档 ${archived.length} 个</div></div>`;
+      html +=
+        `<div class="panel"><div class="archive-head"><span class="tw">${
+          this.state.openArchive ? "▾" : "▸"
+        }</span>已归档 ${archived.length} 个</div>` +
+        (this.state.openArchive ? this.tasksTableHtml(archived) : "") +
+        "</div>";
     }
 
     const specs = this.state.specs || [];
     if (specs.length > 0) {
-      html += `<div class="panel"><div style="padding:10px 16px" class="muted">规范文件 ${specs.length} 个</div><table><tbody>`;
-      specs.slice(0, 40).forEach((sp) => {
-        html += `<tr><td class="mono">${esc(sp.path)}</td><td>${esc(
-          sp.title || "",
-        )}</td><td class="muted">${bytes(sp.bytes)}</td></tr>`;
-      });
+      html += `<div class="panel"><div style="padding:10px 16px" class="muted">规范文件 ${specs.length} 个（点击行展开正文）</div><table><thead><tr><th></th><th>路径</th><th>标题</th><th>大小</th></tr></thead><tbody>`;
+      html += specs.slice(0, 40).map((sp) => this.specRowHtml(sp)).join("");
       html += "</tbody></table></div>";
     }
 
     document.getElementById("repodetail")!.innerHTML = html;
+    this.attachRepoHandlers();
+  }
+
+  // -------------------------------------------------------------- 任务详情
+
+  // taskRef 把表格行映射回 API 的任务引用：活跃 = 目录名；
+  // 归档 = archive/<月>/<目录>，与 CLI 语义一致，前端不做路径拼接。
+  private taskRef(x: TaskSummary): string {
+    return x.archived && x.archiveMonth ? `archive/${x.archiveMonth}/${x.dir}` : x.dir;
+  }
+
+  private tasksTableHtml(list: TaskSummary[]): string {
+    return (
+      '<table><thead><tr><th></th><th>目录</th><th>状态</th><th>标题</th><th>产物</th><th>上下文</th><th>负责人</th></tr></thead><tbody>' +
+      list.map((x) => this.taskRowHtml(x)).join("") +
+      "</tbody></table>"
+    );
+  }
+
+  private taskRowHtml(x: TaskSummary): string {
+    const ref = this.taskRef(x);
+    const open = !!this.state.openTask[ref];
+    let html =
+      `<tr class="task-row${x.active ? " is-active" : ""}" data-ref="${esc(ref)}"><td class="tw">${
+        open ? "▾" : "▸"
+      }</td><td class="mono">${x.active ? "→ " : ""}${esc(
+        x.dir,
+      )}</td><td>${statusPill(x.status)}</td><td>${esc(x.title)}${
+        x.children && x.children.length
+          ? `<div class="muted">子任务 ${x.childDone}/${x.children.length}</div>`
+          : ""
+      }</td><td class="mono">${
+        x.hasPrd ? "prd " : ""
+      }${x.hasDesign ? "design " : ""}${x.hasImplement ? "impl" : ""}${
+        !x.hasPrd && !x.hasDesign && !x.hasImplement ? "—" : ""
+      }</td><td>${
+        x.contextCount > 0
+          ? `<span class="tag ok">${x.contextCount} 条</span>`
+          : '<span class="tag empty">0 条</span>'
+      }</td><td>${esc(x.assignee || "—")}</td></tr>`;
+    if (open) {
+      html += `<tr class="detail-row"><td colspan="7"><div class="detail-panel">${this.taskDetailInnerHtml(
+        ref,
+      )}</div></td></tr>`;
+    }
+    return html;
+  }
+
+  // taskDetailInnerHtml 渲染展开区内部：加载中 / 加载失败 / 详情三态。
+  private taskDetailInnerHtml(ref: string): string {
+    const err = this.state.taskError[ref];
+    if (err) return `<div class="errbox">加载失败: ${esc(err)}</div>`;
+    const d = this.state.taskDetail[ref];
+    if (!d) return '<div class="empty">加载中…</div>';
+    return this.taskDetailHtml(d);
+  }
+
+  private taskDetailHtml(d: TaskDetail): string {
+    // task.json 原样 kv：观测面不挑拣字段，上游或未来版本的新字段原样透出
+    let html = '<dl class="kv">';
+    for (const [k, v] of Object.entries(d.meta || {})) {
+      const val = typeof v === "string" ? v : JSON.stringify(v);
+      html += `<dt>${esc(k)}</dt><dd>${esc(val)}</dd>`;
+    }
+    html += "</dl>";
+
+    // 产物正文：markdown 渲染失败退化为 <pre>，截断的产物如实标注
+    for (const key of ["prd", "design", "implement", "record"] as const) {
+      const doc = d.docs && d.docs[key];
+      if (!doc) continue;
+      const note = doc.truncated
+        ? ' <span class="tag empty">超过 1MB，已截断</span>'
+        : "";
+      let body: string;
+      try {
+        body = renderMarkdown(doc.content);
+      } catch {
+        body = fallbackHtml(doc.content);
+      }
+      html += `<div class="doc-block"><div class="doc-title">${esc(
+        key,
+      )}.md<span class="muted"> ${bytes(doc.bytes)}</span>${note}</div><div class="md">${body}</div></div>`;
+    }
+
+    html += this.ctxTable("implement.jsonl", d.context && d.context.implement);
+    html += this.ctxTable("check.jsonl", d.context && d.context.check);
+    return html;
+  }
+
+  // ctxTable 画上下文清单。示例行保留并标注：
+  // 「为什么上下文少了这条」本身就是观测信息，不静默过滤。
+  private ctxTable(name: string, rows: CtxRow[] | undefined): string {
+    if (!rows || rows.length === 0) return "";
+    return (
+      `<div class="doc-title">${esc(name)}</div><table class="ctx"><thead><tr><th>文件</th><th>入选原因</th></tr></thead><tbody>` +
+      rows
+        .map(
+          (r) =>
+            `<tr class="${r.example ? "is-example" : ""}"><td class="mono">${esc(
+              r.file,
+            )}${r.example ? ' <span class="tag">示例行</span>' : ""}</td><td>${esc(
+              r.reason,
+            )}</td></tr>`,
+        )
+        .join("") +
+      "</tbody></table>"
+    );
+  }
+
+  private async loadTaskDetail(ref: string): Promise<void> {
+    const root = this.state.root;
+    if (!root || this.state.taskDetail[ref] || this.state.taskError[ref]) return;
+    try {
+      const detail = await fetchTask(root, ref);
+      // 缓存键只有 ref（不含 root）：await 期间用户切了仓库的话，
+      // 旧仓库的详情不得写进新仓库的同名 ref 条目（防串仓）
+      if (this.state.root !== root) return;
+      this.state.taskDetail[ref] = detail;
+    } catch (e) {
+      if (this.state.root !== root) return;
+      this.state.taskError[ref] = e instanceof Error ? e.message : String(e);
+    }
+    this.renderRepoDetail();
+  }
+
+  // -------------------------------------------------------------- 规范正文
+
+  private specRowHtml(sp: SpecFile): string {
+    const open = !!this.state.openSpec[sp.path];
+    let html =
+      `<tr class="spec-row" data-path="${esc(sp.path)}"><td class="tw">${
+        open ? "▾" : "▸"
+      }</td><td class="mono">${esc(sp.path)}</td><td>${esc(
+        sp.title || "",
+      )}</td><td class="muted">${bytes(sp.bytes)}</td></tr>`;
+    if (open) {
+      let body: string;
+      try {
+        body = renderMarkdown(sp.content || "");
+      } catch {
+        body = fallbackHtml(sp.content || "");
+      }
+      html += `<tr class="detail-row"><td colspan="4"><div class="detail-panel"><div class="md">${body}</div></div></td></tr>`;
+    }
+    return html;
+  }
+
+  // attachRepoHandlers 在整区重渲染后重新挂行点击事件。
+  // 事件跟着 innerHTML 一起被抹掉，所以每次渲染后都要重挂——
+  // 与快照区同一套范式。
+  private attachRepoHandlers(): void {
+    document.querySelectorAll<HTMLElement>("#repodetail tr.task-row").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const ref = tr.getAttribute("data-ref")!;
+        this.state.openTask[ref] = !this.state.openTask[ref];
+        this.renderRepoDetail();
+        if (this.state.openTask[ref]) void this.loadTaskDetail(ref);
+      });
+    });
+    document.querySelectorAll<HTMLElement>("#repodetail tr.spec-row").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const p = tr.getAttribute("data-path")!;
+        this.state.openSpec[p] = !this.state.openSpec[p];
+        this.renderRepoDetail();
+      });
+    });
+    document.querySelectorAll<HTMLElement>("#repodetail .archive-head").forEach((h) => {
+      h.addEventListener("click", () => {
+        this.state.openArchive = !this.state.openArchive;
+        this.renderRepoDetail();
+      });
+    });
   }
 
   // -------------------------------------------------------------- 快照
@@ -511,23 +698,49 @@ class App {
             '<div class="empty">没有会话指针。指针由 <code>specrune task start</code> 写入，是活跃任务的唯一来源。</div>';
           return;
         }
-        box.innerHTML =
-          "<table><thead><tr><th>会话键</th><th>平台</th><th>活跃任务</th><th>最近活动</th></tr></thead><tbody>" +
-          list
-            .map(
-              (s) =>
-                `<tr><td class="mono">${esc(s.contextKey)}</td><td>${esc(
-                  s.platform,
-                )}</td><td class="mono">${esc(s.taskRef || "—")}</td><td class="muted">${esc(
-                  ago(s.lastSeenAt),
-                )}</td></tr>`,
-            )
-            .join("") +
-          "</tbody></table>";
+        this.renderSessionsBody(list);
       })
       .catch(() => {
         box.innerHTML = '<div class="empty">读取失败</div>';
       });
+  }
+
+  private renderSessionsBody(list: SessionInfo[]): void {
+    const box = document.getElementById("sessions")!;
+    box.innerHTML =
+      '<table><thead><tr><th></th><th>会话键</th><th>平台</th><th>活跃任务</th><th>最近活动</th></tr></thead><tbody>' +
+      list.map((s, i) => this.sessionRowHtml(s, i)).join("") +
+      "</tbody></table>";
+    box.querySelectorAll<HTMLElement>("tr.sess-row").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const k = tr.getAttribute("data-key")!;
+        this.state.openSess[k] = !this.state.openSess[k];
+        this.renderSessionsBody(list);
+      });
+    });
+  }
+
+  // 会话行展开画出该 map 的全部键值：字段是动态的，不挑拣。
+  private sessionRowHtml(s: SessionInfo, i: number): string {
+    const key = String(s.contextKey || `#${i}`);
+    const open = !!this.state.openSess[key];
+    let html =
+      `<tr class="sess-row" data-key="${esc(key)}"><td class="tw">${
+        open ? "▾" : "▸"
+      }</td><td class="mono">${esc(s.contextKey)}</td><td>${esc(
+        s.platform,
+      )}</td><td class="mono">${esc(s.taskRef || "—")}</td><td class="muted">${esc(
+        ago(s.lastSeenAt),
+      )}</td></tr>`;
+    if (open) {
+      let kv = "";
+      for (const [k, v] of Object.entries(s)) {
+        const val = typeof v === "string" ? v : JSON.stringify(v);
+        kv += `<dt>${esc(k)}</dt><dd>${esc(val)}</dd>`;
+      }
+      html += `<tr class="detail-row"><td colspan="5"><div class="detail-panel"><dl class="kv">${kv}</dl></div></td></tr>`;
+    }
+    return html;
   }
 
   private renderSubagents(): void {
@@ -539,25 +752,54 @@ class App {
           box.innerHTML = '<div class="empty">没有子代理运行实例。</div>';
           return;
         }
-        box.innerHTML =
-          "<table><thead><tr><th>角色</th><th>状态</th><th>PID</th><th>任务</th><th>开始</th><th>事件</th></tr></thead><tbody>" +
-          list
-            .map(
-              (s) =>
-                `<tr><td>${esc(s.role)}</td><td>${statePill(
-                  s.state,
-                )}</td><td class="mono">${s.pid}</td><td class="mono">${esc(
-                  s.taskRef || "—",
-                )}</td><td class="muted">${esc(ago(s.startedAt))}</td><td class="muted">${
-                  s.turnCount || 0
-                }</td></tr>`,
-            )
-            .join("") +
-          "</tbody></table>";
+        this.renderSubagentsBody(list, res.error);
       })
       .catch(() => {
         box.innerHTML = '<div class="empty">守护进程未运行</div>';
       });
+  }
+
+  private renderSubagentsBody(list: SubagentEntry[], error?: string): void {
+    const box = document.getElementById("subagents")!;
+    box.innerHTML =
+      '<table><thead><tr><th></th><th>角色</th><th>状态</th><th>PID</th><th>任务</th><th>开始</th><th>事件</th></tr></thead><tbody>' +
+      list.map((s) => this.subagentRowHtml(s)).join("") +
+      "</tbody></table>" +
+      (error ? `<div class="muted" style="padding:8px 14px">${esc(error)}</div>` : "");
+    box.querySelectorAll<HTMLElement>("tr.sub-row").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        const id = tr.getAttribute("data-id")!;
+        this.state.openSub[id] = !this.state.openSub[id];
+        this.renderSubagentsBody(list, error);
+      });
+    });
+  }
+
+  // 子代理行展开：工具可见集 / message / exitCode / endedAt，
+  // 这些字段后端早就返回，只是此前没有画出来。
+  private subagentRowHtml(s: SubagentEntry): string {
+    const open = !!this.state.openSub[s.id];
+    let html =
+      `<tr class="sub-row" data-id="${esc(s.id)}"><td class="tw">${
+        open ? "▾" : "▸"
+      }</td><td>${esc(s.role)}</td><td>${statePill(
+        s.state,
+      )}</td><td class="mono">${s.pid}</td><td class="mono">${esc(
+        s.taskRef || "—",
+      )}</td><td class="muted">${esc(ago(s.startedAt))}</td><td class="muted">${
+        s.turnCount || 0
+      }</td></tr>`;
+    if (open) {
+      const tools = (s.toolsSeen || []).map((t) => `<span class="tag">${esc(t)}</span>`).join(" ");
+      html += `<tr class="detail-row"><td colspan="7"><div class="detail-panel"><dl class="kv">` +
+        `<dt>ID</dt><dd>${esc(s.id)}</dd>` +
+        `<dt>工具可见集</dt><dd>${tools || "—"}</dd>` +
+        `<dt>message</dt><dd>${esc(s.message || "—")}</dd>` +
+        `<dt>exitCode</dt><dd>${esc(s.exitCode ?? "—")}</dd>` +
+        `<dt>endedAt</dt><dd>${esc(s.endedAt || "—")}</dd>` +
+        `</dl></div></td></tr>`;
+    }
+    return html;
   }
 
   // renderSubagentActivity 画子代理的实时活动条。

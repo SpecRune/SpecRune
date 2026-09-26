@@ -95,6 +95,7 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("/", s.handleIndex)
 	mux.HandleFunc("/api/status", s.handleStatus)
 	mux.HandleFunc("/api/tasks", s.handleTasks)
+	mux.HandleFunc("/api/task", s.handleTask)
 	mux.HandleFunc("/api/snapshots", s.handleSnapshots)
 	mux.HandleFunc("/api/snapshot", s.handleSnapshot)
 	mux.HandleFunc("/api/specs", s.handleSpecs)
