@@ -1,0 +1,43 @@
+# Workspace Index - Jia Sui
+
+> Journal tracking for AI development sessions.
+
+---
+
+## Current Status
+
+<!-- @@@auto:current-status -->
+- **Active File**: `journal-1.md`
+- **Total Sessions**: 3
+- **Last Active**: 2026-09-26
+<!-- @@@/auto:current-status -->
+
+---
+
+## Active Documents
+
+<!-- @@@auto:active-documents -->
+| File | Lines | Status |
+|------|-------|--------|
+| `journal-1.md` | ~97 | Active |
+<!-- @@@/auto:active-documents -->
+
+---
+
+## Session History
+
+<!-- @@@auto:session-history -->
+| # | Date | Title | Commits | Branch |
+|---|------|-------|---------|--------|
+| 3 | 2026-09-26 | task/daemon 用法自发现契约落地并合入 channel 移除分支 | `e98f35d`, `bbb641c` | `master` |
+| 2 | 2026-09-26 | 工作流子代理更名 specrune-*：双平台模板、派发工具与迁移链路 | `c574062` | `master` |
+| 1 | 2026-09-26 | research 触发契约落地 + 子代理派发迁移到 pi-subagents 进程内 | `d62a590`, `097f3ef`, `fcaadcb` | `master` |
+<!-- @@@/auto:session-history -->
+
+---
+
+## Notes
+
+- Sessions are appended to journal files.
+- A new journal file is started once the active one exceeds 2000 lines.
+- Record a session with `specrune session record`.
