@@ -207,7 +207,10 @@ function getKey(event: unknown, ctx?: PiContext): string {
   if (fromEvent) return fromEvent;
   const fromCtx = lookup(ctx);
   if (fromCtx) return fromCtx;
-  const fromEnv = (process.env.SPECRUNE_CONTEXT_ID || "").trim();
+  // 变量名必须与 Go 侧权威名一致（trellis.EnvContextID，§13.3 契约表）。
+  // 曾写成 SPECRUNE_CONTEXT_ID，CLI 从不读这个名字——注入了也等于没注入，
+  // task start/finish 全部降级。改名时同步守护测试 TestPiExtensionSessionBridge。
+  const fromEnv = (process.env.TRELLIS_CONTEXT_ID || "").trim();
   if (fromEnv) return fromEnv;
   if (!fallbackKey) fallbackKey = `pi_process_${process.pid}`;
   return fallbackKey;
@@ -262,12 +265,21 @@ function shellQuote(v: string): string {
   return `'${v.replace(/'/g, `'\\''`)}'`;
 }
 
+function psQuote(v: string): string {
+  // PowerShell 单引号字面量：内部单引号只能双写转义，不支持 POSIX 的
+  // 跨引号拼接。会话 id 通常不含单引号，但桥接代码不能赌这一点。
+  return `'${v.replace(/'/g, "''")}'`;
+}
+
 function hasContextExport(cmd: string): boolean {
   const t = cmd.trimStart();
+  // 两组前缀对应两个 shell 工具：bash（POSIX）与 powershell（Windows）。
+  // 漏掉任何一组，对应平台的命令会被重复注入前缀。
   return (
-    /^export\s+SPECRUNE_CONTEXT_ID=/.test(t) ||
-    /^SPECRUNE_CONTEXT_ID=/.test(t) ||
-    /^env\s+.*SPECRUNE_CONTEXT_ID=/.test(t)
+    /^export\s+TRELLIS_CONTEXT_ID=/.test(t) ||
+    /^TRELLIS_CONTEXT_ID=/.test(t) ||
+    /^env\s+.*TRELLIS_CONTEXT_ID=/.test(t) ||
+    /^\$env:TRELLIS_CONTEXT_ID\s*=/.test(t)
   );
 }
 
@@ -526,17 +538,27 @@ export default function specruneExtension(pi: PiApi): void {
    * 给 shell 命令带上会话标识。
    *
    * 宿主把会话 id 交给钩子，却不交给钩子派生出的 shell 子进程。没有这一步，
-   * 用户在终端里手动跑 `specrune task current` 会解析不出活跃任务。
+   * AI 派生的 `specrune task start/finish` 拿不到身份，只能降级——不写
+   * / 清不掉会话指针。
+   *
+   * 必须同时拦两个 shell 工具：POSIX 上是 `bash`，Windows 上是
+   * `powershell`（pi 的 ToolName 联合类型里两者并存）。曾只拦 bash，
+   * Windows 上整条身份链路断死，这是本次修复的主因。注入语法与引号
+   * 转义按目标 shell 分别处理，变量名用 Go 侧权威名 TRELLIS_CONTEXT_ID。
    * 这是身份通道而非工作流注入，子会话里同样保留。
    */
   pi.on?.("tool_call", (event, ctx) => {
     const ev = event as
       | { toolName?: string; input?: Record<string, unknown> }
       | undefined;
-    if (!ev || ev.toolName !== "bash" || !ev.input) return undefined;
+    if (!ev || !ev.input) return undefined;
     const command = ev.input.command;
     if (typeof command !== "string" || hasContextExport(command)) return undefined;
-    ev.input.command = `export SPECRUNE_CONTEXT_ID=${shellQuote(getKey(event, ctx))}; ${command}`;
+    if (ev.toolName === "bash") {
+      ev.input.command = `export TRELLIS_CONTEXT_ID=${shellQuote(getKey(event, ctx))}; ${command}`;
+    } else if (ev.toolName === "powershell") {
+      ev.input.command = `$env:TRELLIS_CONTEXT_ID = ${psQuote(getKey(event, ctx))}; ${command}`;
+    }
     return undefined;
   });
 
