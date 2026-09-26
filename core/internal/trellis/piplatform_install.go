@@ -24,10 +24,12 @@ type PiInstallResult struct {
 //
 // 落四样东西：
 //   - `.pi/agents/*.md`    子代理定义（implement / check / research）
-//   - `.agents/skills/specrune-*/**`  共享技能（正文在 assets 包）
 //   - `.pi/prompts/specrune-*.md`     命令模板（正文在 assets 包）
 //   - `.pi/extensions/specrune/index.ts`  扩展本体
 //   - `.pi/settings.json`  挂载扩展与 prompts
+//
+// 技能不在这个函数里：它平台无关，只落共享根一份，由 InstallSharedSkills
+// 统一负责（见该函数注释）。
 //
 // 前几样是本工具生成的，可以按 force 覆盖；settings.json 是**用户的文件**，
 // 只做合并。一个 init 把用户自己写的 extensions 列表冲掉，是那种
@@ -58,15 +60,6 @@ func InstallPiPlatform(repoRoot string, force bool, recorder *WriteRecorder) (*P
 
 	for _, a := range piplatform.Agents() {
 		if err := writeGenerated(piplatform.AgentDir+"/"+a.Name, a.Content); err != nil {
-			return nil, err
-		}
-	}
-	// 技能是给 Pi 读的操作说明，也是给「下一个接手这个项目的人」的说明。
-	// 少了它，channel 那套命令就只存在于 `specrune channel help` 里——能用，
-	// 但没人知道什么时候该用哪一条。
-	for _, s := range assets.Skills() {
-		rel := piplatform.SkillDir + "/" + s.Name + "/" + s.Rel
-		if err := writeGenerated(rel, s.Content); err != nil {
 			return nil, err
 		}
 	}

@@ -2,8 +2,8 @@
 //
 // 这两类正文对 Pi 与 OpenCode 是同一份：宿主读的是 SKILL.md / prompt 模板
 // 本身，路径与命名规则由各平台的安装器决定。内容因此只嵌在这里一处——
-// 两份副本（piplatform/skills 与 ocplatform/skills）随时间漂移是必然的，
-// 而漂移的症状是「一个平台行为悄悄变了、另一个没有」，极难发现。
+// 按平台各存一份副本随时间漂移是必然的，而漂移的症状是「一个平台行为悄悄
+// 变了、另一个没有」，极难发现。
 //
 // 平台专属的资产不进来：agents 的 frontmatter 两平台 schema 不同、
 // settings.json / 插件只有单边使用，它们留在 piplatform / ocplatform。

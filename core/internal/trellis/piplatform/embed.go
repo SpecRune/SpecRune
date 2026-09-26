@@ -6,8 +6,9 @@
 // 语法高亮，改错一个引号只能靠运行时才发现；而作为真实文件，它至少能
 // 被类型检查、被 diff 阅读、被单独打开。
 //
-// 本项目深度适配两个平台：Pi（本包——扩展 + 代理/技能资产落盘）与
-// OpenCode v2（ocplatform 包——`.opencode/plugins/specrune.ts` 插件）。
+// 本项目深度适配两个平台：Pi（本包——扩展 + 代理/命令资产落盘）与
+// OpenCode v2（ocplatform 包——插件、代理与命令落盘）。技能正文平台无关，
+// 由 assets 包统一提供、trellis.InstallSharedSkills 落共享根，不属本包。
 // 上游为 24 个平台各自维护一套安装/升级/迁移矩阵（`init.ts` 2079 行 +
 // `update.ts` 2924 行只做这件事），把每个平台做到可靠，比把 24 个做到
 // 「大概能装」更有价值。
@@ -26,12 +27,6 @@ var assets embed.FS
 const (
 	// AgentDir 是代理定义的落盘目录（仓库内 POSIX 相对路径）。
 	AgentDir = ".pi/agents"
-	// SkillDir 是技能的落盘目录。
-	//
-	// 在 `.agents/` 而非 `.pi/` 下：技能正文是平台无关的操作说明，与 OpenCode
-	// 落 `.opencode/skills/` 共享同一份内容（见 assets 包）。放共享根还能让
-	// 用户在两个平台并存的仓库里只维护一份。
-	SkillDir = ".agents/skills"
 	// CommandDir 是命令模板（Pi prompts）的落盘目录。
 	//
 	// Pi 按 settings.json 的 `prompts` 数组挂载该目录，文件名即命令名

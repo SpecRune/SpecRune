@@ -39,9 +39,25 @@ const PiConfigDir = ".pi"
 
 // agentsSharedDir 是跨平台共享技能的根目录。
 //
-// 值等于 piplatform.SkillDir 的前两级。单独声明是因为受管目录登记的是
-// **根**（`.agents`，不可删），而 SkillDir 指向其下的具体落盘点。
+// 单独声明根（`.agents`，受管但不可由 CleanupEmptyDirs 删除）与下面的落盘点
+// （`SharedSkillDir`），是因为二者在两个判断里角色不同：受管路径判断看根，
+// 模板与清单认的是具体文件。
 const agentsSharedDir = ".agents"
+
+// SharedSkillDir 是跨平台共享技能的落盘目录（仓库内 POSIX 相对路径）。
+//
+// 技能正文平台无关，只落这一份：Pi 直接读共享根；OpenCode v2 的发现路径也
+// 包含 `.agents/skills`（Project compatibility），只是优先级低于
+// `.opencode/skills`——所以那边不能再留我们写的旧副本，否则旧内容会一直压过
+// 共享根里的新内容。
+const SharedSkillDir = agentsSharedDir + "/skills"
+
+// PlatformShared 是共享模板的归属 id（非真实平台）。
+//
+// 共享技能随「任一平台已装配」纳入 update / 保留在清单里；把它归给 pi 或
+// opencode 任一边都会让只有另一边的项目误判：要么 OpenCode-only 项目被当成
+// 装了 Pi，要么 update 不再更新共享技能。
+const PlatformShared = "shared"
 
 // PlatformTemplate 是平台模板注册表里的一条。
 type PlatformTemplate struct {
@@ -55,22 +71,23 @@ type PlatformTemplate struct {
 //
 // 这张表是 `specrune update` 的「应当是什么」与清单里「曾经写过什么」之间的
 // 桥梁，也是 uninstall 判断「这个路径归不归我们」的依据。它必须与
-// InstallPiPlatform / InstallOpencodePlatform 实际写出的文件逐项一致——两边
-// 一旦漂移，uninstall 就会漏删（模板里有、清单里没有）或误删（清单里有、
-// 模板里没有且无人认领）。
+// InstallPiPlatform / InstallOpencodePlatform / InstallSharedSkills 实际写出
+// 的文件逐项一致——两边一旦漂移，uninstall 就会漏删（模板里有、清单里
+// 没有）或误删（清单里有、模板里没有且无人认领）。
 func PlatformTemplates() map[string]string {
 	out := map[string]string{}
 	for _, a := range piplatform.Agents() {
 		out[piplatform.AgentDir+"/"+a.Name] = a.Content
 	}
-	// 共享技能与命令的正文各只有一份（assets 包），但落位按平台拼装：
-	// Pi 侧 skills 在 `.agents/skills/`、commands 在 `.pi/prompts/specrune-*.md`，
-	// OpenCode 侧各自在 `.opencode/` 下。这张表登记的是**落位**，
-	// update / uninstall 都按落位认领，不关心正文同不同源。
+	// 共享技能正文只有一份，落位也只有一处（见 SharedSkillDir），所以这里不
+	// 按平台各登记一条：落位同源，模板表天然去重；归属靠 PlatformOfTemplate
+	// 单独判成 PlatformShared。
 	for _, s := range assets.Skills() {
-		out[piplatform.SkillDir+"/"+s.Name+"/"+s.Rel] = s.Content
-		out[ocplatform.SkillDir+"/"+s.Name+"/"+s.Rel] = s.Content
+		out[SharedSkillDir+"/"+s.Name+"/"+s.Rel] = s.Content
 	}
+	// 命令模板按平台各落一份：Pi 在 `.pi/prompts/specrune-*.md`，OpenCode 在
+	// `.opencode/commands/specrune/*.md`（子目录名即命令组）。这张表登记的是
+	// **落位**，update / uninstall 都按落位认领，不关心正文同不同源。
 	for _, c := range assets.Commands() {
 		out[piplatform.CommandDir+"/specrune-"+c.Name+".md"] = c.Content
 		out[ocplatform.CommandDir+"/"+c.Name+".md"] = c.Content
@@ -96,17 +113,16 @@ func PlatformTemplates() map[string]string {
 //
 // update 靠它决定「这个模板要不要纳入本次更新」：只有清单里已有对应平台
 // 条目的项目才认领该模板。返回空串表示不属于任何平台（不该发生，模板表
-// 里目前只有两个平台的路径；空串在调用方按「跳过」处理）。
+// 里目前只有两个平台的路径与共享技能；空串在调用方按「跳过」处理）。
 func PlatformOfTemplate(posixPath string) string {
 	normalized := toPosixPath(posixPath)
 	switch {
 	case strings.HasPrefix(normalized, PiConfigDir+"/"):
 		return "pi"
 	case strings.HasPrefix(normalized, agentsSharedDir+"/"):
-		// 共享技能根按 Pi 归属：`.agents/skills/` 下的受管条目只有 Pi 侧
-		// 安装器写。归空串会让 update 把这些清单键当孤儿剪掉——技能文件
-		// 留在盘上却脱离清单，uninstall 永远删不掉它们。
-		return "pi"
+		// 共享技能根不属于单一平台：归 pi 会让 OpenCode-only 项目误报装了
+		// Pi，归空串会让 update 不再更新技能、prune 把清单键当孤儿剪掉。
+		return PlatformShared
 	case strings.HasPrefix(normalized, ocplatform.PlatformDir+"/"):
 		return "opencode"
 	default:
@@ -119,6 +135,10 @@ func PlatformOfTemplate(posixPath string) string {
 // 判据是「清单里有该平台的模板条目」，而不是「该平台的目录存在」。目录可能
 // 早于本工具就存在（用户自己的 Pi / OpenCode 配置），只看目录会把用户配置
 // 当成我们装的，于是 update 往里铺模板、uninstall 把它删掉。
+//
+// 返回的 map 里额外带一个 PlatformShared：共享技能不属于任何单一平台，只要
+// 项目装过任一平台就随它一起纳入；只剩共享条目（平台文件被手工删过）时也认，
+// 否则 update 会停止更新它们。
 func ConfiguredPlatforms(cwd string) map[string]bool {
 	out := map[string]bool{}
 	hashes := LoadHashes(cwd)
@@ -126,12 +146,17 @@ func ConfiguredPlatforms(cwd string) map[string]bool {
 		if hashes[p] == "" {
 			continue
 		}
-		if strings.HasPrefix(p, PiConfigDir+"/") || strings.HasPrefix(p, agentsSharedDir+"/") {
+		switch {
+		case strings.HasPrefix(p, PiConfigDir+"/"):
 			out["pi"] = true
-		}
-		if strings.HasPrefix(p, ocplatform.PlatformDir+"/") {
+		case strings.HasPrefix(p, ocplatform.PlatformDir+"/"):
 			out["opencode"] = true
+		case strings.HasPrefix(p, agentsSharedDir+"/"):
+			out[PlatformShared] = true
 		}
+	}
+	if out["pi"] || out["opencode"] {
+		out[PlatformShared] = true
 	}
 	return out
 }

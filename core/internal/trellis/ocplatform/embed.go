@@ -30,11 +30,6 @@ const (
 	// 与 Pi 侧按名匹配的约定保持一致——子代理按名派发，两个平台的名字
 	// 必须相同，否则同一句「dispatch trellis-check」在一边能跑、另一边落空。
 	AgentDir = PlatformDir + "/agents"
-	// SkillDir 是技能的落盘目录。
-	//
-	// OpenCode 只认自己的配置目录，不共享 `.agents/`，所以技能内容虽与
-	// Pi 同源（assets 包），落位各自独立。
-	SkillDir = PlatformDir + "/skills"
 	// CommandDir 是命令模板的落盘目录。
 	//
 	// v2 把该目录下的 *.md 注册为命令：`.opencode/commands/specrune/start.md`

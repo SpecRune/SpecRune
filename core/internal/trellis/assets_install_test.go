@@ -48,7 +48,7 @@ func TestInstallPiLandsSharedAssets(t *testing.T) {
 
 	// skills 落共享根，不落 .pi/skills。
 	for _, s := range assets.Skills() {
-		rel := piplatform.SkillDir + "/" + s.Name + "/" + s.Rel
+		rel := SharedSkillDir + "/" + s.Name + "/" + s.Rel
 		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {
 			t.Fatalf("技能文件未落盘 %s: %v", rel, err)
@@ -177,7 +177,7 @@ func TestMergePiSettingsPromptsIdempotent(t *testing.T) {
 
 func TestPlatformOfTemplateSharedAndNewPaths(t *testing.T) {
 	cases := map[string]string{
-		".agents/skills/specrune-check/SKILL.md":   "pi",
+		".agents/skills/specrune-check/SKILL.md":   PlatformShared,
 		".pi/prompts/specrune-start.md":            "pi",
 		".opencode/skills/specrune-check/SKILL.md": "opencode",
 		".opencode/commands/specrune/start.md":     "opencode",
@@ -203,9 +203,9 @@ func TestPlatformOfTemplateSharedAndNewPaths(t *testing.T) {
 func TestPlatformTemplatesCoverInstallOutputs(t *testing.T) {
 	tpl := PlatformTemplates()
 
-	// Pi 侧：skills（共享根）+ commands（prompts）。
+	// 共享技能：只登记共享根一处落位。
 	for _, s := range assets.Skills() {
-		p := piplatform.SkillDir + "/" + s.Name + "/" + s.Rel
+		p := SharedSkillDir + "/" + s.Name + "/" + s.Rel
 		if tpl[p] != s.Content {
 			t.Errorf("模板表缺少或内容不符 %s", p)
 		}
@@ -216,10 +216,14 @@ func TestPlatformTemplatesCoverInstallOutputs(t *testing.T) {
 			t.Errorf("模板表缺少或内容不符 %s", p)
 		}
 	}
-	// 模板表里不该再有旧落位。
+	// 模板表里不该再有旧落位；`.opencode/skills` 尤其危险——它优先级高于共享
+	// 根，残留模板会让 update 继续往那边写副本、压过共享根的新内容。
 	for p := range tpl {
 		if strings.HasPrefix(p, ".pi/skills/") {
 			t.Errorf("模板表残留旧落位 %s", p)
+		}
+		if strings.HasPrefix(p, ".opencode/skills/") {
+			t.Errorf("模板表不应再登记 .opencode/skills 落位 %s", p)
 		}
 	}
 }

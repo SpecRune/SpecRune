@@ -19,18 +19,22 @@ it, uninstall scrubs only our keys and leaves the rest.
 | Path | Role |
 |------|------|
 | `.opencode/agents/trellis-{implement,check,research}.md` | sub-agents (`description` + `mode: subagent` frontmatter; body is the system prompt) |
-| `.opencode/skills/specrune-*/SKILL.md` | skills, discovered by path; `description` frontmatter is required for advertising |
 | `.opencode/commands/specrune/{start,continue,finish-work}.md` | slash commands → `/specrune/start` etc.; body is the prompt template |
 | `.opencode/plugins/specrune.ts` | plugin: session identity and hook wiring; auto-loaded from the directory |
 
 OpenCode has no merged config file — discovery is path-based, so install and
 uninstall are pure file operations recorded in the manifest.
 
+Skills are deliberately **not** installed under `.opencode/skills/`: OpenCode v2
+discovers the shared `.agents/skills/` layer as a project compatibility source.
+Keep it that way — a same-ID skill under `.opencode/skills/` wins over the shared
+copy, so a stale duplicate there silently shadows skill updates.
+
 ## Shared — `.agents/`
 
 | Path | Role |
 |------|------|
-| `.agents/skills/` | shared skill layer. SpecRune's `specrune-*` skills live here; OpenCode also reads it, but a same-ID skill under `.opencode/skills/` wins. User-managed skills may coexist — never touch skills you didn't install (check the manifest) |
+| `.agents/skills/` | shared skill layer, the **only** place SpecRune installs `specrune-*` skills. Pi reads it directly; OpenCode v2 discovers it as a project compatibility source. User-managed skills may coexist — never touch skills you didn't install (check the manifest). A same-ID skill under `.opencode/skills/` (user's own, or a legacy duplicate from before this layout) takes precedence over the shared copy |
 
 ## Manifest coupling
 

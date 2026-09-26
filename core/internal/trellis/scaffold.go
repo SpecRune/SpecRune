@@ -1109,6 +1109,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	if len(platforms) == 0 {
 		return nil, fmt.Errorf("平台列表为空：至少选一个平台，或用 none 显式跳过")
 	}
+	sharedNeeded := false
 	for _, platform := range platforms {
 		if platform == "none" && len(platforms) > 1 {
 			return nil, fmt.Errorf("none 只能单独出现（收到了 %v）", platforms)
@@ -1119,6 +1120,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 				"已跳过平台适配。`.trellis/` 不会被宿主自动加载，"+
 					"需要时重跑 `specrune init` 补上。")
 		case "pi":
+			sharedNeeded = true
 			piRes, perr := InstallPiPlatform(repoRoot, p.Force, recorder)
 			if perr != nil {
 				return nil, perr
@@ -1128,6 +1130,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 			res.Skipped = append(res.Skipped, piRes.Skipped...)
 			res.Notes = append(res.Notes, piRes.Notes...)
 		case "opencode":
+			sharedNeeded = true
 			ocRes, oerr := InstallOpencodePlatform(repoRoot, p.Force, recorder)
 			if oerr != nil {
 				return nil, oerr
@@ -1139,6 +1142,20 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		default:
 			return nil, fmt.Errorf("未知平台 %q（当前支持 pi / opencode / none）", platform)
 		}
+	}
+
+	// 共享技能只落一份 `.agents/skills/`：正文平台无关，两个平台读的是同一份，
+	// 按平台各拷一份副本只会随时间漂移。选了任一真实平台就装；`none` 是显式
+	// 跳过平台适配，没有宿主会加载它们。
+	if sharedNeeded {
+		sharedRes, serr := InstallSharedSkills(repoRoot, p.Force, recorder)
+		if serr != nil {
+			return nil, serr
+		}
+		res.Created = append(res.Created, sharedRes.Created...)
+		res.Updated = append(res.Updated, sharedRes.Updated...)
+		res.Skipped = append(res.Skipped, sharedRes.Skipped...)
+		res.Notes = append(res.Notes, sharedRes.Notes...)
 	}
 
 	// 项目根的 `.gitattributes`：journal 用 merge=union 归并。
