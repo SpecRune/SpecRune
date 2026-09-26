@@ -92,8 +92,6 @@ func (a *App) Run(args []string) int {
 		err = a.cmdSnapshot(rest)
 	case "subagent":
 		err = a.cmdSubagent(rest)
-	case "channel":
-		err = a.cmdChannel(rest)
 
 	case "update":
 		err = a.cmdUpdate(rest)

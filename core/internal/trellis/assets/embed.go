@@ -57,7 +57,7 @@ func Commands() []CommandFile {
 
 // SkillFile 是一个技能内的单个文件，路径相对技能根目录。
 type SkillFile struct {
-	// Name 是技能名（目录名），例如 `specrune-channel`。
+	// Name 是技能名（目录名），例如 `specrune-meta`。
 	Name string
 	// Rel 是技能内的相对路径，例如 `SKILL.md` 或 `references/forum.md`。
 	Rel string

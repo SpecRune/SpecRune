@@ -48,11 +48,10 @@ is shared. Context reaches the model through two routes:
 
 ## 4. Runtime services
 
-- **Channel runtime** — `specrune channel`: multi-agent collaboration over
-  append-only JSONL event logs under `~/.trellis/channels/`, with forum
-  channels, spawned workers, and durable waits. Bundled worker definitions
-  live in `.trellis/agents/`; per-platform sub-agent files (`.pi/agents/`,
-  `.opencode/agents/`) serve host-native dispatch instead.
+- **Sub-agent dispatch** — the main session dispatches implement / check /
+  research sub-agents in-process via pi-subagents; each sub-agent is defined
+  by a per-platform file (`.pi/agents/`, `.opencode/agents/`) and runs with
+  its own gating (no dispatch tools, no re-injection inside the sub-session).
 - **Memory** — `specrune mem`: read-only search over the hosts' session logs
   on local disk. Nothing is uploaded.
 - **Lifecycle** — `specrune update` / `uninstall` / `ablate` / `restore`,

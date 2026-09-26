@@ -2,11 +2,11 @@ package cli
 
 // 嵌入资产 ↔ 命令面 的一致性护栏。
 //
-// 缘起（2026-09-25 上游对齐检查）：channel 派发工作流模板引用了不存在的
-// `specrune channel read` 与 `specrune channel ablate`——workflow 模板、
-// skills、扩展脚本与 Go 命令分发表分散在不同文件里，靠人记是对不住的，
-// 模板改了命令没改（或反过来）必然复发。这里把「资产里出现的每一条
-// `specrune <组> <子命令>`」钉在测试上：引用不存在的子命令直接红。
+// 缘起（2026-09-25 上游对齐检查）：一份 workflow 模板引用了不存在的
+// 子命令——workflow 模板、skills、扩展脚本与 Go 命令分发
+// 表分散在不同文件里，靠人记是对不住的，模板改了命令没改（或反过来）
+// 必然复发。这里把「资产里出现的每一条 `specrune <组> <子命令>`」钉在
+// 测试上：引用不存在的子命令直接红。
 
 import (
 	"encoding/json"
@@ -52,17 +52,16 @@ func toSet(items []string) map[string]bool {
 func TestEmbeddedAssetsOnlyReferenceExistingSubcommands(t *testing.T) {
 	// help 是每个命令组都有的隐式子命令，不算进各组清单。
 	known := map[string]map[string]bool{
-		"channel": toSet(channelSubcommands),
-		"task":    toSet(taskSubcommands),
-		"daemon":  toSet(daemonSubcommands),
-		"mem":     toSet(memSubcommands),
+		"task":   toSet(taskSubcommands),
+		"daemon": toSet(daemonSubcommands),
+		"mem":    toSet(memSubcommands),
 	}
 	for _, m := range known {
 		m["help"] = true
 	}
 
 	// 只匹配 `specrune <组> <单词>`；`--flag`、`<占位符>` 起始的都不是子命令。
-	re := regexp.MustCompile(`specrune (channel|task|daemon|mem) ([a-z][a-z0-9-]*)`)
+	re := regexp.MustCompile(`specrune (task|daemon|mem) ([a-z][a-z0-9-]*)`)
 
 	for name, content := range assetDocs(t) {
 		for _, m := range re.FindAllStringSubmatch(content, -1) {

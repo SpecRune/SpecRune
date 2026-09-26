@@ -1,6 +1,6 @@
 ---
 name: specrune-meta
-description: Understand and customize the SpecRune installation inside a user project — .trellis/ structure, workflow.md, task/spec/workspace systems, platform files (.pi/, .opencode/), skills, commands, agents, context injection, the channel runtime, and specrune mem. Use when modifying any generated SpecRune file or mechanism.
+description: Understand and customize the SpecRune installation inside a user project — .trellis/ structure, workflow.md, task/spec/workspace systems, platform files (.pi/, .opencode/), skills, commands, agents, context injection, and specrune mem. Use when modifying any generated SpecRune file or mechanism.
 ---
 
 # specrune-meta
@@ -19,8 +19,7 @@ customization entry points well enough to modify generated files on request.
 - Shared skill layer: `.agents/skills/` — SpecRune's skills live here so both
   platforms discover them; a project may host non-SpecRune skills here too.
 - Outside the project tree (user-owned, never written by us):
-  `~/.trellis/channels/<project>/` event logs and the hosts' own session
-  stores read via `specrune mem`.
+  the hosts' own session stores read via `specrune mem`.
 
 Do not assume the SpecRune source repository is available — the local files
 are the extension surface.
@@ -68,5 +67,3 @@ are the extension surface.
   `.trellis/.template-hashes.json` first; `specrune update` will ask.
 - Do not describe mechanisms the installed CLI doesn't have; cross-check
   against `specrune help` and `.trellis/workflow.md` first.
-- Do not hand-edit channel event logs — sequence numbers are assigned under a
-  file lock; go through `specrune channel`.
