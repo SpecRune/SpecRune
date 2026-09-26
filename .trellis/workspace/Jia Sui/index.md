@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 3
+- **Total Sessions**: 4
 - **Last Active**: 2026-09-26
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~97 | Active |
+| `journal-1.md` | ~120 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 4 | 2026-09-26 | task set-status 状态终结通路落地，收尾中发现守护进程 NoStart 丢失缺陷 | `cd58e98`, `9efb483` | `master` |
 | 3 | 2026-09-26 | task/daemon 用法自发现契约落地并合入 channel 移除分支 | `e98f35d`, `bbb641c` | `master` |
 | 2 | 2026-09-26 | 工作流子代理更名 specrune-*：双平台模板、派发工具与迁移链路 | `c574062` | `master` |
 | 1 | 2026-09-26 | research 触发契约落地 + 子代理派发迁移到 pi-subagents 进程内 | `d62a590`, `097f3ef`, `fcaadcb` | `master` |
