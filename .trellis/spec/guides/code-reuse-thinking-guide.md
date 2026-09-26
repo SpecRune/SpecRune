@@ -58,10 +58,10 @@ something else.
 | A rule about the domain | The domain layer, next to the data it constrains |
 | A format or a wire contract | The boundary module that owns serialization |
 | A path or file name | The module that owns the directory layout |
-| A UI pattern | The component directory, not a generic `utils/` |
+| A UI pattern | The component directory, not a generic `utils` |
 
-A shared helper in `utils/` has no owner and no reason to exist, which is why
-`utils/` grows and nobody can say what may be deleted from it.
+A shared helper in `utils` has no owner and no reason to exist, which is why
+`utils` grows and nobody can say what may be deleted from it.
 
 ---
 
