@@ -413,8 +413,15 @@ Write findings into ` + "`prd.md`" + `:
 
 #### 1.2 Research ` + "`[optional · repeatable]`" + `
 
-Dispatch a research sub-agent when the answer is not in this repository, or when
-the relevant part of it is large enough that finding it is the work.
+Dispatch a research sub-agent when any of these trigger lines is met:
+
+- The investigation is expected to span five or more files, or needs to
+  reconstruct the shape of a large subsystem or historical module.
+- The answer lives outside this repository (dependency behavior, external APIs,
+  protocol docs) and the conclusion affects the requirements.
+- The reading itself would crowd out the main session's context — the kind of
+  reading whose details are no longer needed once the conclusions are written
+  down.
 
 Research output goes to ` + "`research/*.md`" + ` and is cited from a manifest. Research
 describes what exists; it does not recommend changes.
