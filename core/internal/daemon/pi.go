@@ -153,6 +153,7 @@ func buildSubagentCommand(ctx context.Context, request ipc.SubagentSpawnParams, 
 			cmd.Dir = request.Dir
 		}
 		cmd.Env = childEnv()
+		hideSubagentWindow(cmd)
 		return cmd, nil
 	}
 
@@ -171,6 +172,7 @@ func buildSubagentCommand(ctx context.Context, request ipc.SubagentSpawnParams, 
 		cmd.Dir = request.Dir
 	}
 	cmd.Env = childEnv()
+	hideSubagentWindow(cmd)
 	return cmd, nil
 }
 

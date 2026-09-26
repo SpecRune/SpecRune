@@ -165,6 +165,11 @@ function runCli(
     cwd: root,
     encoding: "utf8",
     timeout,
+    // windowsHide：钩子在无控制台可继承的宿主（RPC/GUI 集成）里跑时，
+    // 每次派生 console 程序都会让系统分配一个新控制台——用户看到
+    // 的就是闪黑框。CREATE_NO_WINDOW 让子进程根本不分配控制台；
+    // stdout/stderr 走管道，不受影响。
+    windowsHide: true,
     // stderr 一律不接：钩子在后台跑，把 CLI 的诊断信息打到用户终端上
     // 只会变成噪音；真正的错误通过返回内容体现。
     stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "ignore"],
