@@ -39,7 +39,23 @@ func bootstrapPRDContent(t SpecProjectType, packages []InitPackage) string {
 	}
 
 	b.WriteString("\n---\n\n")
-	b.WriteString("## Spec files to populate\n")
+	b.WriteString("## Templates are a starting point, not a contract\n\n")
+	b.WriteString("The scaffolded files listed below are a candidate set for a typical project of this type ")
+	b.WriteString("— not a checklist. Delete every template that has no counterpart in this repository: a ")
+	b.WriteString("backend with no database should not ship ")
+	b.WriteString(bq(DirWorkflow+"/"+DirSpec+"/backend/database-guidelines.md") + ", a frontend with no ")
+	b.WriteString("client state library should not ship ")
+	b.WriteString(bq(DirWorkflow+"/"+DirSpec+"/frontend/state-management.md") + ". A spec file describing ")
+	b.WriteString("something the project doesn't do is worse than a missing one — sub-agents read specs as ")
+	b.WriteString("ground truth and will invent architecture to match.\n\n")
+	b.WriteString("When you delete or rename a file, update that layer's ")
+	b.WriteString(bq("index.md") + " (the Guidelines Index table) so it lists only files that actually exist.\n\n")
+	b.WriteString("Exception: ")
+	b.WriteString(bq(DirWorkflow+"/"+DirSpec+"/"+DirGuides+"/") + " ships pre-filled with general thinking ")
+	b.WriteString("guides. Keep it unless a guide clearly doesn't fit this project — that one is ")
+	b.WriteString("customize-or-remove, not fill.\n\n")
+	b.WriteString("---\n\n")
+	b.WriteString("## Spec files to populate (survivors of the step above)\n")
 
 	if len(packages) > 0 {
 		// monorepo：逐包列出，包的类型决定列哪几层。
@@ -71,7 +87,9 @@ func bootstrapPRDContent(t SpecProjectType, packages []InitPackage) string {
 
 	b.WriteString("\n### Thinking guides (already populated)\n\n")
 	b.WriteString(bq(DirWorkflow+"/"+DirSpec+"/"+DirGuides+"/") + " contains general thinking guides ")
-	b.WriteString("pre-filled with best practices. Customize only if something clearly doesn't fit this project.\n\n")
+	b.WriteString("pre-filled with best practices. Customize them to this project, or remove a guide that ")
+	b.WriteString("clearly doesn't fit — then update ")
+	b.WriteString(bq(DirWorkflow+"/"+DirSpec+"/"+DirGuides+"/index.md") + ".\n\n")
 	b.WriteString("---\n\n")
 	b.WriteString(bootstrapHowToSection())
 	b.WriteString(bootstrapRuntimeSection())

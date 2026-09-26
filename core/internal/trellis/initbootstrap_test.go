@@ -278,25 +278,25 @@ func TestBootstrapTaskScopesToProjectType(t *testing.T) {
 		{
 			name:        "backend",
 			projectType: SpecTypeBackend,
-			wantItems:   []string{"Fill backend guidelines", "Add code examples"},
+			wantItems:   []string{"Fill backend guidelines", removeTemplateItem, "Add code examples"},
 			wantFiles:   []string{".trellis/spec/backend/"},
 		},
 		{
 			name:        "frontend",
 			projectType: SpecTypeFrontend,
-			wantItems:   []string{"Fill frontend guidelines", "Add code examples"},
+			wantItems:   []string{"Fill frontend guidelines", removeTemplateItem, "Add code examples"},
 			wantFiles:   []string{".trellis/spec/frontend/"},
 		},
 		{
 			name:        "fullstack",
 			projectType: SpecTypeFullstack,
-			wantItems:   []string{"Fill backend guidelines", "Fill frontend guidelines", "Add code examples"},
+			wantItems:   []string{"Fill backend guidelines", "Fill frontend guidelines", removeTemplateItem, "Add code examples"},
 			wantFiles:   []string{".trellis/spec/backend/", ".trellis/spec/frontend/"},
 		},
 		{
 			name:        "unknown 归一为 fullstack",
 			projectType: SpecTypeUnknown,
-			wantItems:   []string{"Fill backend guidelines", "Fill frontend guidelines", "Add code examples"},
+			wantItems:   []string{"Fill backend guidelines", "Fill frontend guidelines", removeTemplateItem, "Add code examples"},
 			wantFiles:   []string{".trellis/spec/backend/", ".trellis/spec/frontend/"},
 		},
 		{
@@ -306,7 +306,7 @@ func TestBootstrapTaskScopesToProjectType(t *testing.T) {
 				{Name: "@acme/api", Path: "packages/api", Type: SpecTypeBackend},
 				{Name: "web", Path: "packages/web", Type: SpecTypeFrontend},
 			},
-			wantItems: []string{"Fill guidelines for @acme/api", "Fill guidelines for web", "Add code examples"},
+			wantItems: []string{"Fill guidelines for @acme/api", "Fill guidelines for web", removeTemplateItem, "Add code examples"},
 			// scope 被剥掉：`@acme/api` 里的斜杠会凭空多出一层目录。
 			wantFiles: []string{".trellis/spec/api/", ".trellis/spec/web/"},
 		},
@@ -341,9 +341,6 @@ func TestBootstrapTaskScopesToProjectType(t *testing.T) {
 	}
 }
 
-// TestBootstrapPRDMatchesScaffoldedSpecFiles 锁定 PRD 指向的规范文件真实存在。
-//
-// 一张指向不存在文件的表格比没有表格更糟：照着做的 AI 会以为规范已经铺好了。
 // TestBootstrapPRDNamesSkillEntry 锁住「明确给出填写入口」的链路要求：
 // 引导任务的 prd 必须指向 specrune-spec-bootstrap 技能这个程序化入口，
 // 否则执行任务的 AI 只能靠对话式逐文件问答，容易跑完就归档而规范
@@ -362,6 +359,38 @@ func TestBootstrapPRDNamesSkillEntry(t *testing.T) {
 	}
 }
 
+// TestBootstrapPRDInstructsTemplateRemoval 锁住「模板是起点不是清单」的指令链路。
+//
+// prd 是执行引导任务的 AI 的直接指令。只讲「填」不讲「删」时，无数据库的
+// 项目也会被指导填满 database-guidelines.md，而一份描述项目不做之事的规范
+// 会被子代理当成项目事实（需求规格 §19.2）。
+func TestBootstrapPRDInstructsTemplateRemoval(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	prd, err := os.ReadFile(filepath.Join(root, DirWorkflow, DirTasks, BootstrapTaskName, FilePRD))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(prd)
+	for _, want := range []string{
+		"starting point, not a contract",
+		"Delete every template",
+		"database-guidelines.md",
+		// 删除/改名后必须同步 index.md，否则 Guidelines Index 指向不存在的文件。
+		"index.md",
+		"- [ ] " + removeTemplateItem,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("prd 缺少去模板指令 %q", want)
+		}
+	}
+}
+
+// TestBootstrapPRDMatchesScaffoldedSpecFiles 锁定 PRD 指向的规范文件真实存在。
+//
+// 一张指向不存在文件的表格比没有表格更糟：照着做的 AI 会以为规范已经铺好了。
 func TestBootstrapPRDMatchesScaffoldedSpecFiles(t *testing.T) {
 	for _, tc := range []struct {
 		projectType SpecProjectType
