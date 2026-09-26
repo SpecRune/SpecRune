@@ -49,6 +49,7 @@ func RunGitFull(args []string, dir string, timeout time.Duration) (int, string, 
 	argv := append([]string{"-c", "i18n.logOutputEncoding=UTF-8"}, args...)
 	cmd := exec.CommandContext(ctx, "git", argv...)
 	cmd.Dir = dir
+	hideChildWindow(cmd) // 无控制台宿主派生 git 不闪黑框，见 childproc_windows.go
 	var out, errBuf strings.Builder
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
