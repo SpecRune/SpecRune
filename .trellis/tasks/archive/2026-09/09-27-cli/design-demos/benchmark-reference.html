@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>specrune CLI · 标杆迁移（GitHub CLI 实测输出语法）</title>
+<style>
+  /* ============ ANSI 色板提案 · 深色主题（窗口内即真实色值） ============
+     迁移自 gh 的输出语法（本机 gh 2.101.0 ANSI 实测）：
+     结构用 bold，不用色；颜色只给「数据语义」。
+     对比度均在 #12161C 窗口底上 ≥ 4.5:1（正文 11.8 / muted 7.3 / accent 8.0 / ok 8.0 / warn 7.8 / danger 6.3） */
+  :root{
+    --page-bg:#1B1F26;
+    --win-bg:#12161C;
+    --chrome:#1A1F27;
+    --border:#2C333D;
+    --fg:#C9D1D9;        /* 正文（默认前景） */
+    --emphasis:#E9EEF3;  /* 高亮 = bold 白 */
+    --muted:#9AA6B2;     /* 弱化 = 亮黑 90 */
+    --ok:#4EC177;        /* 成功 = 绿 32 */
+    --accent:#6CB2ED;    /* 进行中/交互 = 亮蓝 */
+    --warn:#D9A03C;      /* 警告/优先级 = 黄 33 */
+    --danger:#F26D78;    /* 错误 = 红 31 */
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    background:var(--page-bg);
+    color:var(--fg);
+    font-family:ui-monospace,"Cascadia Code","JetBrains Mono",Menlo,Consolas,"Microsoft YaHei","PingFang SC",monospace;
+    padding:44px 40px 56px;
+  }
+  .wrap{max-width:1020px;margin:0 auto}
+
+  /* ---- 页头 ---- */
+  header{margin-bottom:34px}
+  .kicker{color:var(--accent);font-size:14px;letter-spacing:.12em;margin-bottom:10px}
+  h1{color:var(--emphasis);font-size:26px;font-weight:700;margin-bottom:10px}
+  .sub{color:var(--muted);font-size:14px;line-height:1.7}
+
+  /* ---- 终端窗口（直角、无阴影、无渐变——整页都在 ANSI 能力域内） ---- */
+  .term{background:var(--win-bg);border:1px solid var(--border);margin-bottom:32px}
+  .bar{
+    background:var(--chrome);border-bottom:1px solid var(--border);
+    padding:7px 16px;font-size:14px;color:var(--muted);
+    display:flex;justify-content:space-between;
+  }
+  pre{
+    font-family:inherit;font-size:15px;line-height:1.8;
+    padding:22px 28px 26px;white-space:pre;overflow-x:auto;
+  }
+  /* 语义 token：对应 SGR 属性 */
+  .b{color:var(--emphasis);font-weight:700}   /* 结构标题 / 实体名 = bold */
+  .m{color:var(--muted)}                      /* 弱化 = 90 亮黑 */
+  .ok{color:var(--ok)}                        /* 成功 = 32 */
+  .a{color:var(--accent)}                     /* 进行中 / 交互前缀 */
+  .w{color:var(--warn)}                       /* 注意 = 33 */
+  .e{color:var(--danger)}                     /* 错误 = 31 */
+  .eb{color:var(--danger);font-weight:700}    /* 错误 + bold */
+
+  /* ---- 色板 ---- */
+  .palette{margin-top:44px}
+  .palette h2{color:var(--emphasis);font-size:16px;font-weight:700;margin-bottom:14px}
+  .row{display:flex;gap:14px}
+  .cell{flex:1;border:1px solid var(--border);padding:12px 12px 10px}
+  .swatch{height:26px;margin-bottom:8px}
+  .tname{color:var(--emphasis);font-size:14px;font-weight:700}
+  .thex{color:var(--muted);font-size:13px;line-height:1.55;margin-top:3px}
+  .pnote{color:var(--muted);font-size:14px;line-height:1.8;margin-top:14px}
+  .pnote code{color:var(--fg)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker">方向一 · BENCHMARK REFERENCE —— 标杆迁移</div>
+    <h1>借 GitHub CLI 的输出语法，讲 specrune 的任务生命周期</h1>
+    <div class="sub">参照标准：gh（本机 gh 2.101.0 逐字节实测 ANSI + cli.github.com 交叉核实）。迁移的是「输出语法」：结构用 bold 不用色、颜色只给数据语义、符号带 ASCII 回退、管道即裸文本。</div>
+  </header>
+
+  <!-- ================= 窗口 A ================= -->
+  <div class="term">
+    <div class="bar"><span>specrune --help</span><span>终端示意</span></div>
+    <pre><span class="m">$</span> specrune --help
+specrune — spec-driven workflow for AI coding agents
+
+<span class="b">常用意图速查（我想做 X → 用哪条命令）:</span>
+  看当前绑定的任务         task current
+  开始/切换任务            task start <span class="m">&lt;任务&gt;</span>
+  建一个新任务             task create <span class="m">"&lt;标题&gt;"</span> <span class="m">--description</span> <span class="m">"&lt;描述&gt;"</span>
+  查历史会话               mem search <span class="m">&lt;关键词&gt;</span>
+  看守护进程状态           daemon status
+
+<span class="b">命令:</span>
+  task      任务全生命周期管理<span class="m">（create/start/current/finish/list/archive…）</span>
+  session   会话记录与 journal
+  mem       历史会话检索
+  context   会话上下文输出与编译
+  daemon    守护进程<span class="m">（start/stop/status/logs）</span>
+  console   启动只读 Web 控制台
+  init      在当前目录建立 <span class="m">.trellis/</span> 结构
+  update    把模板更新到当前版本<span class="m">（三向合并）</span>
+
+<span class="b">通用:</span>
+  --json     以 JSON 输出<span class="m">（在支持的子命令上）</span>
+  --repo <span class="m">&lt;路径&gt;</span>  指定仓库根
+  version    打印版本
+  help       显示本帮助</pre>
+  </div>
+
+  <!-- ================= 窗口 B ================= -->
+  <div class="term">
+    <div class="bar"><span>specrune task</span><span>终端示意</span></div>
+    <pre><span class="m">$</span> specrune task list
+<span class="b">活跃任务</span> <span class="m">(1):</span>
+  <span class="b">09-27-cli</span>        <span class="a">in_progress</span>   <span class="m">40%</span>  重设计 CLI 交互样式
+
+<span class="b">已归档</span> <span class="m">(2):</span>
+  <span class="b">09-27-bootstrap-prd</span>   <span class="ok">completed</span>   引导任务 PRD
+  <span class="b">09-26-specs-check</span>     <span class="ok">completed</span>   规格引用校验
+
+<span class="m">$</span> specrune task show <span class="b">09-27-cli</span>
+<span class="b">重设计 CLI 交互样式</span>
+  <span class="m">目录:</span>     .trellis/tasks/09-27-cli
+  <span class="m">状态:</span>     <span class="a">in_progress</span>
+  <span class="m">优先级:</span>   <span class="w">P1</span>
+  <span class="m">负责人:</span>   Jia Sui
+  <span class="m">创建:</span>     <span class="m">2026-09-27</span>
+  <span class="m">子任务:</span>   3 <span class="m">(1/3 完成)</span></pre>
+  </div>
+
+  <!-- ================= 窗口 C ================= -->
+  <div class="term">
+    <div class="bar"><span>specrune init</span><span>终端示意</span></div>
+    <pre><span class="m">$</span> specrune init
+<span class="a">?</span> 选择要初始化的平台（空格或数字切换，↑↓ 移动，回车确认，Esc 取消）：
+<span class="a">&gt;</span> <span class="ok">[x]</span> pi        Pi 扩展 + 代理/技能资产（.pi/）
+  <span class="m">[ ]</span> opencode  OpenCode 插件（.opencode/plugins/specrune.ts）
+
+<span class="ok">✓</span> 已创建 .trellis/ 结构
+<span class="ok">✓</span> 当前任务已设为: <span class="b">09-27-cli</span>
+<span class="e">✗</span> <span class="eb">错误:</span><span class="e"> 套接字路径超长（108 字节上限），请配置短路径</span>
+
+<span class="m">── 同一内容 · 无 ANSI 降级（管道重定向时，符号承担状态语义）──</span>
+✓ 已创建 .trellis/ 结构
+✓ 当前任务已设为: 09-27-cli
+✗ 错误: 套接字路径超长（108 字节上限），请配置短路径</pre>
+  </div>
+
+  <!-- ================= 色板提案 ================= -->
+  <div class="palette">
+    <h2>ANSI 色板提案（深 / 浅双主题 · 深色值即上方窗口实色，对比度均 ≥ 4.5:1）</h2>
+    <div class="row">
+      <div class="cell"><div class="swatch" style="background:#4EC177"></div><div class="tname">ok 成功</div><div class="thex">深 #4EC177 · 32<br>浅 #147A38 · 32</div></div>
+      <div class="cell"><div class="swatch" style="background:#6CB2ED"></div><div class="tname">accent 进行中</div><div class="thex">深 #6CB2ED · 94<br>浅 #0B62C4 · 94</div></div>
+      <div class="cell"><div class="swatch" style="background:#D9A03C"></div><div class="tname">warn 注意</div><div class="thex">深 #D9A03C · 33<br>浅 #8A5A00 · 33</div></div>
+      <div class="cell"><div class="swatch" style="background:#F26D78"></div><div class="tname">danger 错误</div><div class="thex">深 #F26D78 · 91<br>浅 #C22731 · 31</div></div>
+      <div class="cell"><div class="swatch" style="background:#9AA6B2"></div><div class="tname">muted 弱化</div><div class="thex">深 #9AA6B2 · 90<br>浅 #59636E · 90</div></div>
+      <div class="cell"><div class="swatch" style="background:#E9EEF3"></div><div class="tname">emphasis 高亮</div><div class="thex">深 #E9EEF3 · bold<br>浅 #1F2328 · bold</div></div>
+    </div>
+    <div class="pnote">
+      属性规则（迁移 gh 实测）：结构层级用 <code>bold</code>，不用色；表头/字段名可用 <code>dim + underline</code>；颜色只落在数据语义上。<br>
+      符号带 ASCII 回退：✓→ok / ✗→X / <code>?</code>→提问（青）/ <code>&gt;</code>→选中光标 / <code>-</code>→中性列表，老 conhost 下退化为字母前缀。
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

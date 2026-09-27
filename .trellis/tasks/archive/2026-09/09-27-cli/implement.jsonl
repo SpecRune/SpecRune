@@ -1,0 +1,3 @@
+{"file":"docs/需求规格.md","reason":"§20 交互样式契约、§10.3 依赖表、§14 帮助契约（改帮助必须保内容不变）"}
+{"file":".trellis/tasks/09-27-cli/design.md","reason":"ISOTYPE 方向精确化：色板/符号回退表/组件规格/降级矩阵"}
+{"file":".trellis/tasks/09-27-cli/design-spec.md","reason":"三方向共同 spec，含交付内容与 ANSI 能力域纪律"}
