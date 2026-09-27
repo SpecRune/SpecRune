@@ -56,6 +56,12 @@ func (a *App) cmdContext(args []string) error {
 	if mode == "phase" && res.Text == "" {
 		text = "（workflow.md 里找不到该步骤）"
 	}
+	// split 的正文分列在 Stable/Volatile 两个字段，Text 为空。不在这里把它们
+	// 拼出来的话，`context --mode split` 会「成功但什么都不打印」——退出码 0、
+	// 零输出，正是规格 §16.2 反对的谎报成功（2026-09-27 check pass 实测发现）。
+	if mode == "split" && text == "" {
+		text = res.Stable + "\n" + res.Volatile
+	}
 	if !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
@@ -75,6 +81,7 @@ func (a *App) contextHelp() {
   default                  会话启动上下文：身份、仓库、当前任务
   stable                   仅会话内不变项（身份/包/路径），供 systemPrompt 注入
   volatile                 仅易变项（git/任务/journal），供逐轮增量注入
+  split                    stable + volatile 两段分列（宿主逐轮注入用；一次构建两段渲染）
   record                   记录模式：活跃任务清单（session record 前查看用）
   packages                 包与规范目录信息
   phase [--step <步骤>]    workflow.md 阶段索引或单步内容
@@ -112,6 +119,11 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 	case "volatile":
 		// 逐轮可能变化的 git/任务/journal，供逐轮增量注入。
 		res.Text = trellis.RenderSessionVolatile(ctx, cfg)
+	case "split":
+		// 一次构建、两段渲染。与 daemon 的同名模式同构（需求规格 §23）：
+		// 调用方要的是「两段分开」，不该为拆分付两次 BuildSessionContext 的 git 代价。
+		res.Stable = trellis.RenderSessionStable(ctx, cfg)
+		res.Volatile = trellis.RenderSessionVolatile(ctx, cfg)
 	case "record":
 		tasks, _ := trellis.IterActiveTasks(trellis.TasksDir(root))
 		res.Text = trellis.RenderRecordModeText(ctx, trellis.StatusMap(tasks))

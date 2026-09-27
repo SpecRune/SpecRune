@@ -1,0 +1,2 @@
+{"file":"docs/需求规格.md","reason":"改行为先改规格；§4.3 注入管线与 §6.1-8 OpenCode 宿主契约是本次修复的规格依据"}
+{"file":"core/internal/trellis/piplatform/extension.ts","reason":"逐轮注入的正确参照实现：session.context(stable/volatile) + workflow.state，经 hook-serve 桥"}

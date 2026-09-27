@@ -60,14 +60,16 @@ type hookRequest struct {
 }
 
 // hookResponse 是逐轮注入桥的统一响应形状。字段按方法互斥使用：
-// session.context 用 Text/Status，workflow.state 用 Block/Skipped/Status。
+// session.context 用 Text/Stable/Volatile/Status，workflow.state 用 Block/Skipped/Status。
 type hookResponse struct {
-	ID      int    `json:"id"`
-	Text    string `json:"text,omitempty"`
-	Block   string `json:"block,omitempty"`
-	Skipped bool   `json:"skipped,omitempty"`
-	Status  string `json:"status,omitempty"`
-	Error   string `json:"error,omitempty"`
+	ID       int    `json:"id"`
+	Text     string `json:"text,omitempty"`
+	Stable   string `json:"stable,omitempty"`
+	Volatile string `json:"volatile,omitempty"`
+	Block    string `json:"block,omitempty"`
+	Skipped  bool   `json:"skipped,omitempty"`
+	Status   string `json:"status,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 // hookDispatch 把一条桥请求映射到进程内的只读实现。
@@ -91,6 +93,8 @@ func (a *App) hookDispatch(method string, params json.RawMessage, resp *hookResp
 			return err
 		}
 		resp.Text = res.Text
+		resp.Stable = res.Stable
+		resp.Volatile = res.Volatile
 		resp.Status = res.Status
 	case "workflow.state":
 		var p struct {

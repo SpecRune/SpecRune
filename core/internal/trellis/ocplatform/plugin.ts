@@ -14,9 +14,13 @@
 //     名字打错就静默不触发——所以下面的名字全部经过真机触发验证。
 //   - `session/prompt`  ：每条用户发言触发，载荷含 sessionID / prompt.text。
 //   - `session/context` ：每轮组装 LLM 上下文时触发，载荷含 sessionID / agent /
-//     system（{type:"text",text} 块数组）。往 system **追加**文本块即完成注入：
-//     前面的块保持逐字节不变，provider 的前缀缓存不受影响（规格 §4.3-1）；
-//     每轮重新组装、每轮重新注入，压缩后照常存活（§4.3-2）。
+//     system（{type:"text",text} 块数组）/ messages。往 system **追加**文本块即完成
+//     稳定段注入：前面的块保持逐字节不变，provider 的前缀缓存不受影响
+//     （规格 §4.3-1）。易变段与 workflow-state 面包屑改走 messages——易变内容
+//     禁入 system（§4.3-1），而 messages 的改动只影响当次模型调用、不进持久历史。
+//     messages 的 Message 形状实测为 { id, role, content:[{type,text}], metadata }，
+//     字段是 `content` **不是** `parts`；push 无运行时校验，写错字段不报错但内容
+//     不会到达模型（静默失效）。见需求规格 §23。
 //   - `tool/execute.before`：工具调用前触发，载荷含 tool / input，只读审计用。
 //
 // 注入与审计逻辑与具体 OpenCode 版本解耦：若 2.x 后续小版本改了钩子名，
@@ -274,10 +278,10 @@ class DaemonClient {
     p.resolve({ ok: true, value: msg["result"] });
   }
 
-  call<T>(method: string, params: unknown): Promise<CallResult<T>> {
+  call<T>(method: string, params: unknown, budgetMs?: number): Promise<CallResult<T>> {
     return this.connect().then((connected) => {
       if (!connected) return { ok: false, reason: "dead" } as CallResult<T>;
-      return this.send<T>(method, params).then((res) => {
+      return this.send<T>(method, params, budgetMs).then((res) => {
         // 首次尝试被拒且令牌与刚才不同 → 大概率是「守护进程刚写好 token」
         // 的启动竞态（或轮换），拿新令牌重试一次。令牌没变还被拒就是真实
         // 错误，重试只会重复同一份拒绝。
@@ -289,7 +293,7 @@ class DaemonClient {
         this.sock?.destroy();
         this.sock = null;
         return this.connect().then((reconnected) =>
-          reconnected ? this.send<T>(method, params) : ({ ok: false, reason: "dead" } as CallResult<T>),
+          reconnected ? this.send<T>(method, params, budgetMs) : ({ ok: false, reason: "dead" } as CallResult<T>),
         );
       });
     });
@@ -297,7 +301,7 @@ class DaemonClient {
 
   private lastToken = "";
 
-  private send<T>(method: string, params: unknown): Promise<CallResult<T>> {
+  private send<T>(method: string, params: unknown, budgetMs?: number): Promise<CallResult<T>> {
     const sock = this.sock;
     if (!sock || sock.destroyed) return Promise.resolve({ ok: false, reason: "dead" } as CallResult<T>);
     const id = this.nextId++;
@@ -311,7 +315,7 @@ class DaemonClient {
         // 只有销毁才是真实取消（规格 §4.3-3）。
         sock.destroy();
         resolve({ ok: false, reason: "timeout" });
-      }, this.callTimeoutMs);
+      }, budgetMs ?? this.callTimeoutMs);
       this.pending.set(id, { resolve, timer });
       try {
         sock.write(encodeFrame({ jsonrpc: "2.0", id, method, params, token }));
@@ -353,7 +357,22 @@ class DaemonClient {
 
 const PLUGIN_VERSION = "0.1.0";
 const PROTOCOL_VERSION = 1;
-const COMPILE_BUDGET_MS = 200;
+
+// 逐轮注入的预算是**按方法分档**的（需求规格 §25）。
+//
+// 原来只有一个 200ms，来自规格 §4.3-3。那个数是给 `session.context` 定的，
+// 而 `session.context` 每次要跑 `BuildSessionContext`（git status / for-each-ref
+// / log），本机实测净成本 **372ms**——于是这个 deadline 从写下那天起就没成立过，
+// 稳定段与易变段每轮静默超时，只有不跑 git 的 workflow.state 面包屑能到。
+//
+// 分档的依据是「这个方法要付多少钱」，不是「一个数管全部」：
+//   - 纯读盘的方法（workflow.state 等）：DEFAULT_BUDGET_MS 足够，且短到
+//     「守护进程卡死」不会拖慢任何一次调用。
+//   - session.context：SESSION_CTX_BUDGET_MS，取实测值的 2 倍余量。它仍远小于
+//     「Agent 推理循环不可阻塞」能接受的量级；守护进程侧另有缓存（§25）让稳态
+//     根本不花钱，所以高预算只在缓存失效的首轮兑现。
+const DEFAULT_BUDGET_MS = 200;
+const SESSION_CTX_BUDGET_MS = 800;
 
 // SPECRUNE_PLUGIN_DEBUG 打开后，握手与注入的关键节点各打一行到 stderr。
 // 插件跑在宿主进程里，出问题时唯一的观测口就是宿主日志——没有这个开关，
@@ -364,35 +383,33 @@ function debug(msg: string): void {
   if (DEBUG) process.stderr.write(`[specrune] ${msg}\n`);
 }
 
-const client = new DaemonClient(resolveSocketPath(), readDaemonToken, COMPILE_BUDGET_MS);
+const client = new DaemonClient(resolveSocketPath(), readDaemonToken, DEFAULT_BUDGET_MS);
 const handshaked = new Set<string>();
 let daemonDown = false; // 一轮会话里「守护进程不在」只告警一次，不刷屏
 
-// mapAgent 把 OpenCode 的 agent 名翻译成 SpecRune 的子代理角色。
+// lastPrompt 暂存本会话最近一条用户 prompt。
 //
-// 两边的命名体系是独立演化的：OpenCode 是 build/plan/general，SpecRune 是
-// implement/check/research，直接透传会让守护进程校验报错，注入整轮失败。
-// SpecRune 自己落的子代理（specrune-implement / -check / -research）也会作为
-// agent 名回到这里，必须一并收录——否则它们会落到下面的默认 implement 上，
-// check / research 子代理拿到的是实现角色的上下文。
-// 未收录的自定义 agent 返回空串——调用方**不传** agent 字段，守护进程回落
-// 默认的 implement；这比猜一个映射更安全（SpecRune 的实现角色是最常见默认）。
-function mapAgent(agent: string | undefined): string | undefined {
-  switch (agent) {
-    case "build", "specrune-implement":
-      return "implement"; // OpenCode 的执行角色 / SpecRune 实现子代理
-    case "plan", "specrune-research":
-      return "research"; // 规划以读与调研为主 / SpecRune 调研子代理
-    case "specrune-check":
-      return "check";
-    default:
-      return undefined;
+// `workflow.state` 需要 prompt 判定跳过关键字（`prompt_injection.skip_keyword`），
+// 而 `context` 钩子不携带 prompt——同一会话里只有 `prompt` 钩子拿得到。两个事件
+// 是先后关系，暂存足够；取不到时按空串传，跳过关键字判定失效（面包屑照发，
+// 不是故障，故不告警）。上限 64 条：只为防长会话无界增长，LRU 不做——逐轮覆盖
+// 同一 sessionID，实际占用是「活跃会话数」量级。
+const lastPrompt = new Map<string, string>();
+const LAST_PROMPT_LIMIT = 64;
+
+function stashPrompt(sessionID: string, text: string | undefined): void {
+  if (!text) return;
+  if (lastPrompt.size >= LAST_PROMPT_LIMIT) {
+    const oldest = lastPrompt.keys().next();
+    if (!oldest.done) lastPrompt.delete(oldest.value);
   }
+  lastPrompt.set(sessionID, text);
 }
 
 interface PromptEvent {
   sessionID: string;
   messageID?: string;
+  prompt?: { text?: string };
 }
 
 interface ContextEvent {
@@ -400,6 +417,23 @@ interface ContextEvent {
   agent?: string;
   // system 是 {type:"text",text} 块数组；追加块 = 注入，前缀保持逐字节稳定。
   system: Array<{ type: string; text: string }>;
+  // messages 是本次模型调用的消息数组（形状见文件头）。易变段与面包屑走这里。
+  messages?: Array<{ id?: string; role?: string; content?: Array<{ type: string; text: string }>; metadata?: unknown }>;
+}
+
+// session.context 与 workflow.state 的响应形状（对齐 Go 侧 ipc 包）。
+interface SessionCtxResult {
+  // mode="split" 时两段分列；其余 mode 只有 text。
+  text?: string;
+  stable?: string;
+  volatile?: string;
+  status?: string;
+}
+
+interface WorkflowStateResult {
+  block?: string;
+  skipped?: boolean;
+  status?: string;
 }
 
 interface ToolEvent {
@@ -470,48 +504,80 @@ async function handshake(ev: PromptEvent, repoRoot: string): Promise<void> {
   }
 }
 
-// injectContext 在每轮上下文组装时编译并追加注入块。
+// injectContext 在每轮上下文组装时注入会话上下文。
 //
-// 为什么每轮都调：任务状态在会话中途可能切换（task start / finish），
-// 注入块必须跟着走；块内容由守护进程按快照编译，任务不变则逐字节相同，
-// 前缀缓存不会因此失效。守护进程超时或不在时回退微缓存，再不行就跳过。
+// 与 Pi 侧同构：稳定段进 system，易变段与 workflow-state 面包屑进 messages
+// （§4.3-1 的二分在两个宿主上必须一致，否则「前缀稳定」这条承诺只对 Pi 成立）。
+//
+// 为什么每轮都调：任务状态在会话中途可能切换（task start / finish），注入内容
+// 必须跟着走。守护进程超时或不在时回退微缓存，再不行就跳过——本轮注入失败
+// 绝不允许阻断 Agent 的推理循环。
+//
+// 曾经这里调的是 `context.compile`（子代理派发专用），于是无活跃任务时整轮
+// 零注入、且永远拿不到 no_task 引导块。修复见需求规格 §23。
 async function injectContext(ev: ContextEvent, repoRoot: string): Promise<void> {
   try {
-    if (!Array.isArray(ev.system)) return;
-    const key = client.cacheKey(repoRoot, ev.agent);
-    const agent = mapAgent(ev.agent);
-    const params: Record<string, unknown> = {
-      repoRoot,
-      contextKey: `opencode_${ev.sessionID}`,
-      platform: "opencode",
-    };
-    // 未映射到角色时不带 agent 字段，守护进程回落默认 implement——比猜一个
-    // 映射再吃校验错误安全。
-    if (agent) params["agent"] = agent;
-    const res = await client.call<{ block?: string }>("context.compile", params);
-    if (res.ok && res.value?.block) {
-      client.cacheSet(key, res.value.block);
-      ev.system.push({ type: "text", text: res.value.block });
-      debug(`注入 ${Buffer.byteLength(res.value.block, "utf8")} 字节（agent=${agent ?? "默认"} session=${ev.sessionID}）`);
-      return;
+    const params = { repoRoot, contextKey: `opencode_${ev.sessionID}`, platform: "opencode" };
+    // 一次 session.context(mode=split) 拿两段，不分两次调。BuildSessionContext
+    // 每次都要跑 git（status / for-each-ref / log），两次调用等于把 git 成本翻倍，
+    // 而逐轮预算是 200ms（§4.3-3）——翻倍直接把它顶穿。实测：分两次调时首次
+    // stable 段 timeout、紧接着的 volatile 段却能过，冷热差异就是证据。
+    const split = await client.call<SessionCtxResult>("session.context", { ...params, mode: "split" }, SESSION_CTX_BUDGET_MS);
+
+    // ① 稳定段 → system。内容是身份/包/路径，逐轮相同即逐字节稳定，进 system
+    //    不破前缀缓存（§4.3-1）。守护进程缺席时回退微缓存。
+    if (Array.isArray(ev.system)) {
+      const key = client.cacheKey(repoRoot);
+      const stable = split.ok ? split.value?.stable : undefined;
+      if (stable) {
+        client.cacheSet(key, stable);
+        ev.system.push({ type: "text", text: stable });
+        debug(`注入 STABLE ${Buffer.byteLength(stable, "utf8")} 字节 session=${ev.sessionID}`);
+      } else if (!split.ok && split.reason !== "error") {
+        const cached = client.cacheGet(key);
+        if (cached) {
+          ev.system.push({ type: "text", text: cached });
+          debug(`注入 STABLE 微缓存 ${Buffer.byteLength(cached, "utf8")} 字节（split ${split.reason}）`);
+        } else {
+          debug(`跳过 STABLE：${split.reason} 且无微缓存`);
+        }
+      } else if (split.ok) {
+        debug("跳过 STABLE：守护进程返回空段");
+      } else {
+        // dead / timeout / error 三种都要说话：降级可以，静默不行（§3.4）。
+        // 「没打这行日志」与「注入了但内容为空」在外部看来是同一件事——
+        // 那是上一轮把 context.compile 的失败静默掉之后踩过的坑。
+        debug(`跳过 STABLE：${split.reason}${split.reason === "error" ? `（${split.message ?? ""}）` : ""}`);
+      }
     }
-    if (!res.ok && res.reason === "error") {
-      // 守护进程应答了业务错误——最常见是「没有活跃任务」。这是**正常**状态
-      // （无任务即无上下文），静默跳过；告警留给真正的故障。
-      debug(`跳过注入：${res.message ?? ""}`);
-      return;
+
+    // ② 易变段 + workflow-state 面包屑 → messages。易变内容禁入 system
+    //    （§4.3-1）；messages 的改动只影响当次模型调用，不进持久历史。
+    //    无活跃任务时 workflow.state 仍会回 no_task 引导块——这正是「恰好在
+    //    最需要引导的状态下引导为空」那个缺口的修复点（需求规格 §23）。
+    if (Array.isArray(ev.messages)) {
+      const wf = await client.call<WorkflowStateResult>("workflow.state", {
+        ...params,
+        prompt: lastPrompt.get(ev.sessionID) ?? "",
+      });
+      const parts: string[] = [];
+      if (split.ok && split.value?.volatile) parts.push(split.value.volatile);
+      const hasBreadcrumb = Boolean(wf.ok && wf.value?.block && !wf.value.skipped);
+      if (hasBreadcrumb) parts.push(wf.value!.block!);
+      if (parts.length > 0) {
+        const text = parts.join("\n\n");
+        ev.messages.push({
+          id: `specrune_${ev.sessionID}_${ev.messages.length}`,
+          role: "user",
+          content: [{ type: "text", text }],
+          metadata: { specrune: true },
+        });
+        debug(`注入易变段 ${Buffer.byteLength(text, "utf8")} 字节（面包屑 ${hasBreadcrumb ? "有" : "无"}）`);
+      } else {
+        debug(`跳过易变段：volatile=${split.ok ? "空段" : split.reason} 面包屑=${hasBreadcrumb ? "有" : "无"}`);
+      }
     }
-    if (res.ok) {
-      debug("跳过注入：compile 返回空块");
-      return;
-    }
-    const cached = client.cacheGet(key);
-    if (cached) {
-      ev.system.push({ type: "text", text: cached });
-      debug(`注入微缓存 ${Buffer.byteLength(cached, "utf8")} 字节（compile ${res.reason}）`);
-      return;
-    }
-    warnOnceDaemonDown();
+    if (!split.ok && split.reason !== "error") warnOnceDaemonDown();
   } catch (e) {
     process.stderr.write(`[specrune] 注入失败（已跳过本轮）：${(e as Error).message}\n`);
   }
@@ -525,11 +591,16 @@ async function injectContext(ev: ContextEvent, repoRoot: string): Promise<void> 
 // 哪个会话，任务指针写不到 `opencode_<sessionID>` 名下，注入就永远不会发生。
 // 钩子恰好在 shell 命令执行**前**触发，这里是唯一能桥接的时机。
 //
-// 只认显式 `specrune task start/current/finish`（带路径前缀也认）；解析不出
-// 任务引用的 start 不写——票据侧 taskRefsMatch 对空引用本来也判不中。
+// 只认显式 `specrune task start/current/finish`（带路径前缀与 .exe 后缀也认）；
+// 解析不出任务引用的 start 不写——票据侧 taskRefsMatch 对空引用本来也判不中。
+//
+// 路径前缀不是可选项：Windows 上二进制叫 specrune.exe，且 agent 几乎总是用
+// 相对路径调它（bin\specrune.exe）。原正则只认裸 `specrune`，于是 Windows 上
+// 票据桥**从未生效过**——`task start` 一律走降级模式、指针绑不上。症状是
+// 「OpenCode 绑不上 session」，与 worktree 缺陷表象相同，两个问题极易互相掩盖。
 function parseTaskSubcommands(command: string): Array<{ name: string; task_ref?: string }> {
   const out: Array<{ name: string; task_ref?: string }> = [];
-  const re = /\bspecrune\s+task\s+(start|current|finish)\b(?:\s+([^\s;&|]+))?/g;
+  const re = /\b(?:[^\s;&|]*[\\/])?specrune(?:\.exe)?\s+task\s+(start|current|finish)\b(?:\s+([^\s;&|]+))?/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(command)) !== null) {
     const name = m[1];
@@ -610,6 +681,7 @@ const setup = async (ctx: {
   const repoRoot = () => resolveRepoRoot(baseDir);
 
   ctx.session.hook("prompt", async (ev: PromptEvent) => {
+    stashPrompt(ev.sessionID, ev.prompt?.text);
     try {
       await handshake(ev, repoRoot());
     } catch {

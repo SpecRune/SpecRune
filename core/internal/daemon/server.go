@@ -55,6 +55,11 @@ type Server struct {
 	token string
 	repos *RepoRegistry
 	watch *Watcher
+	// sessCtx 缓存 BuildSessionContext 的结果（§25）。它每次要跑 git，
+	// 实测净成本 372ms，而逐轮预算是按方法分档的——预算是为了不阻塞推理
+	// 循环，缓存是为了让稳态根本不花钱。两者一起才成立：只有预算没有缓存，
+	// 每轮固定多花 372ms；只有缓存没有预算，失效后的首轮仍会超时。
+	sessCtx *sessionCtxCache
 
 	mu         sync.Mutex
 	startedAt  time.Time
@@ -92,6 +97,7 @@ func New(version string) (*Server, error) {
 		return nil, err
 	}
 	s.repos = NewRepoRegistry(registryPath, s.logger)
+	s.sessCtx = newSessionCtxCache(SessionCtxTTL)
 	return s, nil
 }
 
@@ -293,7 +299,14 @@ func (s *Server) authorize() ipc.AuthFunc {
 }
 
 // broadcastStateChanged 向所有连接推送一条状态变更通知。
+//
+// 它同时是会话上下文缓存的失效钩子（§25）：watcher 的文件事件与任务写操作
+// 都在这里汇流，所以这是唯一一个「状态确实变了」的全集收口。放在这里而不是
+// 各调用点逐个清，是因为漏一个调用点就等于缓存脏着——而脏缓存的表现是
+// 「模型看到过时的任务状态」，属于静默出错。
 func (s *Server) broadcastStateChanged(ev ipc.StateChangedEvent) {
+	s.sessCtx.invalidateRepo(ev.RepoRoot)
+
 	s.mu.Lock()
 	conns := make([]*ipc.Conn, 0, len(s.conns))
 	for c := range s.conns {

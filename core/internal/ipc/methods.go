@@ -137,6 +137,13 @@ type SessionContextResult struct {
 	Mode string `json:"mode"`
 	Text string `json:"text"`
 	JSON any    `json:"json,omitempty"`
+	// Stable / Volatile 是 mode="split" 的两段产物。拆成两个字段而不是让调用方
+	// 连发两次 mode=stable/volatile，是因为 BuildSessionContext 每次都要跑 git
+	// （status / for-each-ref / log），两次调用等于把 git 成本翻倍——而逐轮注入
+	// 的超时预算只有 200ms（§4.3-3），翻倍直接把它顶穿。构建一次、渲染两次
+	// 是这里的正确形状。
+	Stable   string `json:"stable,omitempty"`
+	Volatile string `json:"volatile,omitempty"`
 	// Source 是活跃任务来源，形如 "session:<key>" / "none"
 	Source string `json:"source,omitempty"`
 	// Status 是用于逐轮面包屑的状态标识（no_task / planning / in_progress ...）

@@ -246,12 +246,29 @@ func (h *handler) sessionContext(req *ipc.Request) (any, *ipc.Error) {
 		return nil, internalErr(err)
 	}
 
+	// BuildSessionContext 要跑 git（status / for-each-ref / log），实测净成本
+	// 372ms。逐轮注入的预算按方法分档（§25），但预算是为了不阻塞推理循环，
+	// 不是为了让每轮都付 372ms——所以先查缓存。失效由 broadcastStateChanged
+	// 按仓库清 + TTL 兜底（watcher 看不见源码改动，GIT STATUS 靠 TTL）。
+	if cached, hit := h.server.sessCtx.get(p.RepoRoot, p.ContextKey); hit {
+		res := splitResult(cached, cfg, p.Mode, false)
+		return res, nil
+	}
 	ctx, err := trellis.BuildSessionContext(p.RepoRoot, p.ContextKey)
 	if err != nil {
 		return nil, internalErr(err)
 	}
+	h.server.sessCtx.put(p.RepoRoot, p.ContextKey, ctx)
 
-	res := ipc.SessionContextResult{Mode: p.Mode, Source: ctx.Source, Status: ctx.Status}
+	return splitResult(ctx, cfg, p.Mode, p.WantJSON), nil
+}
+
+// splitResult 把一次构建出的 SessionContext 渲染成各 mode 对应的响应。
+//
+// 抽出来是因为「命中缓存」与「未命中」必须渲染出**完全一致**的结果：两份
+// 渲染逻辑一旦分叉，缓存就会变成一个「有时给新数据、有时给旧数据」的东西。
+func splitResult(ctx *trellis.SessionContext, cfg *trellis.Config, mode string, wantJSON bool) ipc.SessionContextResult {
+	res := ipc.SessionContextResult{Mode: mode, Source: ctx.Source, Status: ctx.Status}
 	if res.Mode == "" {
 		res.Mode = "default"
 	}
@@ -260,18 +277,24 @@ func (h *handler) sessionContext(req *ipc.Request) (any, *ipc.Error) {
 		res.Text = trellis.RenderSessionStable(ctx, cfg)
 	case "volatile":
 		res.Text = trellis.RenderSessionVolatile(ctx, cfg)
+	case "split":
+		// 一次 BuildSessionContext、两段渲染。逐轮注入走这条（需求规格 §23）：
+		// stable 进 system、volatile 进 messages，宿主侧要的是「两段分开」，
+		// 但不该为这个拆分付两次 git 的代价。
+		res.Stable = trellis.RenderSessionStable(ctx, cfg)
+		res.Volatile = trellis.RenderSessionVolatile(ctx, cfg)
 	case "record":
-		tasks, _ := trellis.IterActiveTasks(trellis.TasksDir(p.RepoRoot))
+		tasks, _ := trellis.IterActiveTasks(trellis.TasksDir(ctx.RepoRoot))
 		res.Text = trellis.RenderRecordModeText(ctx, trellis.StatusMap(tasks))
 	case "packages":
-		res.Text = trellis.GetPackagesText(p.RepoRoot, cfg)
+		res.Text = trellis.GetPackagesText(ctx.RepoRoot, cfg)
 	default:
 		res.Text = trellis.RenderSessionText(ctx, cfg)
 	}
-	if p.WantJSON {
+	if wantJSON {
 		res.JSON = ctx
 	}
-	return res, nil
+	return res
 }
 
 // sessionRecord 记录一次会话（对齐上游 add_session.py）。
