@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>SpecRune 控制台 · benchmark: Linear</title>
+<!-- 标杆迁移：Linear（linear.app 生产 CSS 一手令牌，2026-09 抓取核实）
+     取：近黑深底 #08090a / 发丝边框 #23252a / 四级灰阶文字 / 低饱和语义色「点+文字」徽章
+         / Inter Variable + 系统等宽栈 / 450-600 字重 / 13-14px 紧凑行 / focus 光环 / kbd 胶囊
+     舍：Inbox 周报、飞船动画、营销页 Grain 噪点、渐变大标题、命令面板（只读观测台无写操作） -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap" rel="stylesheet">
+<style>
+  /* ===== 设计令牌（Linear 生产 CSS 核实值） ===== */
+  :root{
+    --bg:#08090a;            /* Linear --color-bg-primary */
+    --bg-panel:#0f1011;      /* Linear --color-bg-panel */
+    --bg-raise:#1c1c1f;      /* Linear --color-bg-secondary */
+    --bg-hover:rgba(255,255,255,.045);
+    --line:#23252a;          /* Linear --color-border-primary（发丝线） */
+    --line-strong:#34343a;   /* Linear --color-border-secondary */
+    --fg:#f7f8f8;            /* Linear --color-text-primary */
+    --fg-2:#d0d6e0;          /* Linear --color-text-secondary */
+    --fg-3:#8a8f98;          /* Linear --color-text-tertiary */
+    --brand:#5e6ad2;         /* Linear indigo：仅作底/边/选中，不作深底文字（对比 4.24 不达标） */
+    --link:#828fff;          /* Linear --color-link-primary，深底文字达标 6.9:1 */
+    --blue:#5eb0ff;  --green:#27a644;  --orange:#fc7840;
+    --yellow:#f0bf00; --teal:#00b8cc;  --red:#eb5757;
+    --sans:"Inter Variable","Inter",system-ui,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    --mono:"Berkeley Mono","Cascadia Code",ui-monospace,Consolas,"SF Mono",Menlo,monospace;
+    --ring:0 0 0 1px var(--bg),0 0 0 3px rgba(130,143,255,.55); /* focus 光环 */
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    background:var(--bg);color:var(--fg-2);
+    font:400 14px/1.5 var(--sans);
+    letter-spacing:-.011em;               /* Linear 负字距 */
+    -webkit-font-smoothing:antialiased;
+  }
+  ::selection{background:rgba(94,106,210,.45);color:#fff}
+  a{color:var(--link);text-decoration:none}
+  a:hover{color:#fff}
+  .mono{font-family:var(--mono);letter-spacing:0}
+  .num{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:0}
+  .icon{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+
+  /* ===== 顶部窄导航（app 感骨架：顶栏 + 全宽列表流） ===== */
+  .topbar{
+    position:sticky;top:0;z-index:20;height:48px;
+    display:flex;align-items:center;gap:16px;
+    padding:0 24px;background:rgba(8,9,10,.92);backdrop-filter:blur(8px);
+    border-bottom:1px solid var(--line);
+  }
+  .brand{display:flex;align-items:center;gap:9px;color:var(--fg);font-size:13.5px;font-weight:600;letter-spacing:-.014em}
+  .brand .ver{font:500 11.5px/1 var(--mono);color:var(--fg-3);border:1px solid var(--line-strong);border-radius:999px;padding:3px 7px}
+  .daemon{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--fg-3);white-space:nowrap}
+  .daemon b{color:var(--fg-2);font-weight:500}
+  .topbar .spacer{flex:1}
+  .addr{font:400 12px/1 var(--mono);color:var(--fg-3)}
+
+  .dot{width:7px;height:7px;border-radius:50%;flex:none}
+  .dot-green{background:var(--green)} .dot-orange{background:var(--orange)}
+  .dot-yellow{background:var(--yellow)} .dot-blue{background:var(--blue)}
+  .dot-teal{background:var(--teal)} .dot-gray{background:var(--fg-3)}
+  .dot-red{background:var(--red)}
+
+  /* 实时开关 */
+  .live{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--fg-3)}
+  .toggle{position:relative;width:34px;height:19px;border-radius:999px;background:var(--brand);flex:none}
+  .toggle::after{content:"";position:absolute;top:2.5px;right:2.5px;width:14px;height:14px;border-radius:50%;background:#fff}
+
+  .btn{
+    display:inline-flex;align-items:center;gap:7px;
+    height:28px;padding:0 10px;border-radius:6px;
+    border:1px solid var(--line-strong);background:var(--bg-raise);
+    color:var(--fg-2);font:500 13px/1 var(--sans);cursor:pointer;white-space:nowrap;
+  }
+  .btn:hover{background:#232326;border-color:#3e3e44}
+  .btn:focus-visible{outline:none;box-shadow:var(--ring)}
+  .btn-primary{background:var(--brand);border-color:var(--brand);color:#fff}
+  .btn-primary:hover{background:#6b77dd}
+  .kbd{
+    display:inline-block;min-width:17px;text-align:center;
+    font:500 12px/1.2 var(--mono);color:var(--fg-3);
+    border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:4px;
+    padding:1px 4px;background:rgba(255,255,255,.03);
+  }
+
+  /* ===== 警告条 ===== */
+  .warning{
+    display:flex;align-items:center;gap:11px;
+    margin:14px 24px 0;padding:10px 14px;
+    background:var(--bg-panel);border:1px solid var(--line);border-radius:8px;
+    font-size:13.5px;color:var(--fg-2);
+  }
+  .warning .icon{color:var(--orange);width:16px;height:16px}
+  .warning .num{color:var(--orange)}
+  .warning a{font-size:13px;white-space:nowrap;margin-left:auto}
+
+  /* ===== 主体栅格 ===== */
+  .wrap{max-width:1400px;margin:0 auto;padding:0 24px}
+  section{border-bottom:1px solid var(--line);padding:26px 0 30px}
+  .sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:14px}
+  .eyebrow{
+    font-size:12px;font-weight:600;letter-spacing:.09em;color:var(--fg-3);
+    display:flex;align-items:center;gap:8px;
+  }
+  .eyebrow::before{content:"";width:6px;height:6px;background:var(--fg-3)} /* 小节刻度记号 */
+  .sec-head .meta{font:400 12px/1.4 var(--mono);color:var(--fg-3)}
+  .sec-head .right{margin-left:auto;display:flex;align-items:center;gap:10px}
+
+  /* ===== 统计条：四格 hairline 栅格（非卡片） ===== */
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:8px;background:var(--bg-panel);overflow:hidden;margin-top:14px}
+  .stat{padding:16px 18px 14px;border-left:1px solid var(--line)}
+  .stat:first-child{border-left:none}
+  .stat .label{font-size:12px;color:var(--fg-3);letter-spacing:.05em;margin-bottom:8px}
+  .stat .value{font:500 22px/1 var(--mono);color:var(--fg);letter-spacing:-.02em;display:flex;align-items:center;gap:10px}
+  .stat .note{font-size:12px;color:var(--fg-3);margin-top:7px}
+
+  /* 固定格刻度阵列（ISOTYPE 语料同源：状态=离散记号） */
+  .ticks{display:inline-flex;gap:2px;align-items:center}
+  .ticks i{width:6px;height:11px;border-radius:1px;background:var(--line-strong)}
+  .ticks i.u{background:var(--orange)} .ticks i.s{background:var(--green)}
+  .ticks.sm i{width:4px;height:9px}
+
+  /* ===== 仓库区 ===== */
+  .repos{display:grid;grid-template-columns:300px 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg-panel)}
+  .repo-list{border-right:1px solid var(--line)}
+  .repo-list .hd, .pane .hd{
+    font-size:12px;color:var(--fg-3);letter-spacing:.05em;
+    padding:9px 14px;border-bottom:1px solid var(--line);
+  }
+  .repo-item{display:block;padding:12px 14px;background:rgba(94,106,210,.10);border-left:2px solid var(--brand)}
+  .repo-item .name{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--fg)}
+  .repo-item .path{font:400 11.5px/1.5 var(--mono);color:var(--fg-3);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .repo-item .sub{font-size:12px;color:var(--fg-3);margin-top:5px}
+  .pane{padding:14px 18px 16px}
+  .kv{display:grid;grid-template-columns:120px 1fr;row-gap:9px;column-gap:16px;font-size:13.5px}
+  .kv dt{color:var(--fg-3);font-size:12.5px}
+  .kv dd{color:var(--fg-2);min-width:0}
+  .kv dd .mono{font-size:12.5px}
+
+  /* ===== 徽章：低饱和点 + 淡底胶囊（一色一义，全页复用） ===== */
+  .badge{
+    display:inline-flex;align-items:center;gap:6px;
+    font:500 12px/1.5 var(--sans);border-radius:999px;padding:2px 9px 2px 7px;white-space:nowrap;
+  }
+  .badge.planning{color:var(--yellow);background:rgba(240,191,0,.09)}
+  .badge.in_progress{color:var(--blue);background:rgba(94,176,255,.10)}
+  .badge.completed{color:var(--fg-3);background:rgba(255,255,255,.05)}
+  .badge.unstable{color:var(--orange);background:rgba(252,120,64,.10)}
+  .badge.stable{color:var(--green);background:rgba(39,166,68,.10)}
+  .badge.nocontext{color:var(--teal);background:rgba(0,184,204,.10)}
+  .badge.plain{background:none;padding:2px 0}
+  .badge .dot{width:6px;height:6px}
+
+  /* ===== 表格：紧凑行 + 发丝行线 ===== */
+  table{width:100%;border-collapse:collapse}
+  th{
+    text-align:left;font:500 12px/1.4 var(--sans);color:var(--fg-3);letter-spacing:.04em;
+    padding:7px 12px;border-bottom:1px solid var(--line);white-space:nowrap;
+  }
+  td{padding:8px 12px;border-bottom:1px solid var(--line);font-size:14px;color:var(--fg-2);vertical-align:middle}
+  tr:last-child td{border-bottom:none}
+  tbody tr.rowlink{cursor:pointer}
+  tbody tr.rowlink:hover td{background:var(--bg-hover)}
+  td .mono, td .num{font-size:13px}
+  td.dim, .dim{color:var(--fg-3)}
+  .tablebox{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg-panel)}
+  .nowrap{white-space:nowrap}
+
+  /* 产物记号：实心=有，空心=无（离散记号语言） */
+  .art{display:inline-flex;gap:4px;align-items:center}
+  .art i{width:9px;height:9px;border-radius:2px;border:1px solid var(--line-strong)}
+  .art i.on{background:var(--fg-2);border-color:var(--fg-2)}
+  .art b{font:400 11.5px/1 var(--mono);color:var(--fg-3);font-weight:400;margin-left:2px}
+
+  /* 行内展开态（产品契约：无弹层无路由，点击行原位展开） */
+  tr.expanded td{background:var(--bg-raise);border-bottom:none}
+  .chev{width:12px;height:12px;transition:transform .12s}
+  tr.expanded .chev{transform:rotate(90deg)}
+  .expand-body{background:var(--bg-raise)}
+  .expand-body > td{padding:0 14px 16px 40px;border-bottom:1px solid var(--line)}
+  .expanel{border:1px solid var(--line-strong);border-radius:8px;background:var(--bg-panel);overflow:hidden}
+  .expanel .exhd{
+    display:flex;align-items:center;gap:8px;padding:8px 13px;
+    font:600 12px/1.5 var(--sans);color:var(--fg-3);letter-spacing:.05em;
+    border-bottom:1px solid var(--line);
+  }
+  .expanel .exhd .right{margin-left:auto;font:400 11.5px/1 var(--mono)}
+  .exgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line)}
+  .exgrid .cell{background:var(--bg-panel);padding:10px 13px}
+  .cell .k{font-size:12px;color:var(--fg-3);margin-bottom:4px}
+  .cell .v{font-size:13.5px;color:var(--fg-2)}
+  .cell .v.mono{font-size:12.5px}
+  blockquote.prd{
+    margin:0;padding:12px 15px;border-left:2px solid var(--line-strong);
+    font-size:13.5px;line-height:1.65;color:var(--fg-2);
+  }
+  blockquote.prd .mark{font-size:12px;color:var(--fg-3);display:block;margin-bottom:5px}
+  .empty{
+    padding:22px 14px;text-align:center;color:var(--fg-3);font-size:13px;
+  }
+  .empty .big{display:block;font-size:14px;color:var(--fg-2);margin-bottom:4px}
+  .empty .icon{width:18px;height:18px;color:var(--fg-3);margin-bottom:8px}
+
+  /* 归档折叠行 */
+  .archrow{
+    display:flex;align-items:center;gap:10px;padding:10px 14px;
+    border:1px solid var(--line);border-radius:8px;background:var(--bg-panel);
+    font-size:13.5px;color:var(--fg-3);cursor:pointer;
+  }
+  .archrow:hover{background:var(--bg-hover)}
+  .archrow .num{color:var(--fg-2)}
+  .archrow .month{margin-left:auto;font:400 12px/1 var(--mono)}
+
+  /* 规范表分组小节 */
+  .group-hd{padding:7px 12px;font:500 12px/1.4 var(--mono);color:var(--fg-3);background:rgba(255,255,255,.02);border-bottom:1px solid var(--line)}
+  .idx{font:500 11.5px/1.5 var(--mono);color:var(--fg-3);border:1px solid var(--line-strong);border-radius:4px;padding:1px 5px}
+
+  /* ===== 快照区 ===== */
+  .snap-selected td{background:rgba(94,106,210,.09) !important}
+  .snap-selected td:first-child{box-shadow:inset 2px 0 0 var(--brand)}
+  .cb{
+    appearance:none;width:14px;height:14px;border-radius:4px;
+    border:1px solid var(--line-strong);background:var(--bg);cursor:pointer;vertical-align:-2px;
+  }
+  .cb:checked{background:var(--brand);border-color:var(--brand);
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3.5 7.2l2.4 2.4 4.6-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+  .cb:focus-visible{outline:none;box-shadow:var(--ring)}
+  .diffbar{
+    display:flex;align-items:center;gap:12px;
+    margin:-4px 0 12px;padding:8px 12px;
+    border:1px solid rgba(94,106,210,.5);border-radius:8px;background:rgba(94,106,210,.08);
+    font-size:13px;color:var(--fg-2);
+  }
+  .diffbar .mono{font-size:12px}
+
+  /* ===== 子代理区 ===== */
+  .activity-demo{position:relative;border:1px dashed var(--line-strong);border-radius:8px;background:var(--bg-panel);padding:14px 16px 15px}
+  .activity-demo .tag{
+    position:absolute;top:-9px;right:12px;padding:1px 8px;
+    font-size:12px;color:var(--fg-3);background:var(--bg);
+    border:1px dashed var(--line-strong);border-radius:999px;
+  }
+  .act{display:flex;align-items:center;gap:12px}
+  .act .role{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:600;color:var(--fg)}
+  .act .task{font:400 12.5px/1.4 var(--mono);color:var(--fg-3)}
+  .act .pct{margin-left:auto;font:500 14px/1 var(--mono);color:var(--blue)}
+  .act-ticks{display:flex;gap:3px;margin-top:10px}
+  .act-ticks i{flex:1;height:8px;border-radius:1px;background:var(--line-strong)}
+  .act-ticks i.on{background:var(--blue)}
+
+  /* ===== 徽章图例（板块 12） ===== */
+  .legend{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 24px}
+  .legend .li{display:flex;gap:9px;align-items:flex-start;font-size:13px;color:var(--fg-3)}
+  .legend .badge{flex:none}
+  .legend .li b{color:var(--fg-2);font-weight:500;display:block;font-size:13px}
+  .legend .li span{font-size:12px;line-height:1.5;display:block}
+
+  footer{
+    display:flex;gap:18px;flex-wrap:wrap;align-items:center;
+    padding:16px 24px 22px;font:400 12px/1.6 var(--mono);color:var(--fg-3);
+  }
+  footer .right{margin-left:auto}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-logo" viewBox="0 0 16 16">
+      <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1" fill="#5e6ad2" stroke="none"/>
+      <rect x="9" y="1.5" width="5.5" height="5.5" rx="1" fill="none" stroke="#8a8f98" stroke-width="1.2"/>
+      <rect x="1.5" y="9" width="5.5" height="5.5" rx="1" fill="none" stroke="#8a8f98" stroke-width="1.2"/>
+      <rect x="9" y="9" width="5.5" height="5.5" rx="1" fill="#8a8f98" stroke="none"/>
+    </symbol>
+    <symbol id="i-refresh" viewBox="0 0 16 16">
+      <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 1.5v3h-3"/>
+    </symbol>
+    <symbol id="i-pulse" viewBox="0 0 16 16">
+      <path d="M1.5 8.5h3l2-4.5 3 8 2-3.5h3"/>
+    </symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 16 16">
+      <path d="M8 2 14.5 13.5H1.5L8 2z"/><path d="M8 6.5v3"/><circle cx="8" cy="11.6" r=".4" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-repo" viewBox="0 0 16 16">
+      <path d="M8 1.8 14 5v6L8 14.2 2 11V5l6-3.2z"/><path d="M2 5l6 3.2L14 5M8 8.2v6"/>
+    </symbol>
+    <symbol id="i-inbox" viewBox="0 0 16 16">
+      <path d="M2 9.5h3.5L7 11.5h2l1.5-2H14"/><path d="M3.5 3h9L14 9.5V13H2V9.5L3.5 3z"/>
+    </symbol>
+  </defs>
+</svg>
+
+<!-- 板块 1 · 页头 -->
+<header class="topbar">
+  <span class="brand">
+    <svg class="icon" style="width:16px;height:16px"><use href="#i-logo"/></svg>
+    SpecRune 控制台 <span class="ver">v0.0.0-dev</span>
+  </span>
+  <span class="daemon" title="startedAt 2026-09-26T20:30:45Z · protocol v1">
+    <span class="dot dot-green"></span>守护进程运行中 · <b>pid <span class="num">22620</span></b> · 已运行约 <span class="num">13504</span> 秒 · 文件监听已启用
+  </span>
+  <span class="spacer"></span>
+  <span class="live"><span class="toggle" role="switch" aria-checked="true" tabindex="0"></span>实时<span class="kbd">SSE</span></span>
+  <button class="btn"><svg class="icon"><use href="#i-refresh"/></svg>刷新<span class="kbd">R</span></button>
+  <span class="addr">http://127.0.0.1:7717</span>
+</header>
+
+<!-- 板块 2 · 警告条 -->
+<div class="warning" role="alert">
+  <svg class="icon"><use href="#i-warn"/></svg>
+  <span>最近 <span class="num">12</span> 次注入块的字节内容发生了变化——systemPrompt 前缀缓存会从变化处失效……</span>
+  <a href="#snapshots">查看注入快照 ↓</a>
+</div>
+
+<main class="wrap">
+
+  <!-- 板块 3 · 统计 ×4 -->
+  <section>
+    <div class="sec-head">
+      <span class="eyebrow">总览</span>
+      <span class="meta">serverTime 2026-09-27T08:15:49+08:00</span>
+    </div>
+    <div class="stats">
+      <div class="stat">
+        <div class="label">仓库</div>
+        <div class="value">1</div>
+        <div class="note"><span class="num">0</span> 个路径失效</div>
+      </div>
+      <div class="stat">
+        <div class="label">活跃任务</div>
+        <div class="value">1</div>
+        <div class="note">共 <span class="num">2</span> 个未归档任务</div>
+      </div>
+      <div class="stat">
+        <div class="label">注入快照 · 当前仓库保留量</div>
+        <div class="value">16
+          <span class="ticks" title="12 unstable / 4 stable">
+            <i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="s"></i><i class="s"></i><i class="s"></i><i class="s"></i>
+          </span>
+        </div>
+        <div class="note"><span class="num">12</span> unstable · <span class="num">4</span> stable</div>
+      </div>
+      <div class="stat">
+        <div class="label">子代理</div>
+        <div class="value">0</div>
+        <div class="note">已记录的运行实例</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 板块 4 · 仓库区 -->
+  <section>
+    <div class="sec-head"><span class="eyebrow">仓库</span><span class="meta">1 个已注册</span></div>
+    <div class="repos">
+      <div class="repo-list">
+        <div class="hd">已注册仓库</div>
+        <div class="repo-item">
+          <div class="name"><svg class="icon"><use href="#i-repo"/></svg>SpecRune</div>
+          <div class="path">C:\Users\jiasui\Documents\Repos\SpecRune</div>
+          <div class="sub">2 任务 · 12 规范 · @Jia Sui</div>
+        </div>
+      </div>
+      <div class="pane">
+        <dl class="kv">
+          <dt>活跃任务指针</dt>
+          <dd><span class="mono">.trellis/tasks/09-27-web</span> <span class="badge planning"><span class="dot"></span>planning</span></dd>
+          <dt>活跃任务名称</dt><dd>重设计 Web 控制台界面</dd>
+          <dt>最近活动</dt><dd>1 分钟前 <span class="dim mono" style="font-size:12px">2026-09-27T00:14:46Z</span></dd>
+          <dt>快照保留</dt><dd><span class="num">16</span> 份 · 其中 <span class="num">12</span> 份 unstable</dd>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <!-- 板块 5 · 活跃任务面板（含行内展开态） -->
+  <section>
+    <div class="sec-head">
+      <span class="eyebrow">活跃任务</span>
+      <span class="meta">指针指向 1 个任务 · 点击行原位展开（无弹层、无路由）</span>
+    </div>
+    <div class="tablebox">
+      <table>
+        <tbody>
+          <tr class="expanded">
+            <td style="width:24px;padding-left:14px"><svg class="icon chev"><use href="#i-chev"/></svg></td>
+            <td>
+              <span style="font-weight:600;color:var(--fg)">重设计 Web 控制台界面</span>
+              <span class="badge planning" style="margin-left:10px"><span class="dot"></span>planning</span>
+            </td>
+            <td class="mono dim nowrap" style="width:230px">.trellis/tasks/09-27-web</td>
+            <td class="dim nowrap" style="width:150px">开发者 Jia Sui</td>
+            <td class="dim nowrap" style="width:110px;text-align:right;padding-right:14px">最近活动 1 分钟前</td>
+          </tr>
+          <tr class="expand-body">
+            <td colspan="5">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start">
+                <!-- task.json 字段（api-tasks.json 原值） -->
+                <div class="expanel">
+                  <div class="exhd">task.json <span class="right">.trellis/tasks/09-27-web/task.json</span></div>
+                  <div class="exgrid">
+                    <div class="cell"><div class="k">status</div><div class="v mono">planning</div></div>
+                    <div class="cell"><div class="k">priority</div><div class="v mono">P2</div></div>
+                    <div class="cell"><div class="k">assignee</div><div class="v">Jia Sui</div></div>
+                    <div class="cell"><div class="k">createdAt</div><div class="v mono">2026-09-27</div></div>
+                    <div class="cell"><div class="k">contextCount</div><div class="v mono">0</div></div>
+                    <div class="cell"><div class="k">archived</div><div class="v mono">false</div></div>
+                  </div>
+                </div>
+                <!-- prd 正文节选（真实 prd.md） -->
+                <div class="expanel">
+                  <div class="exhd">prd.md · Goal 节选 <span class="right">hasPrd: true</span></div>
+                  <blockquote class="prd">
+                    <span class="mark">prd 正文 · 前 1 段（共 1 段已定稿，Requirements 待补）</span>
+                    在不破坏 §18/§18.5 只读契约（行内展开、截断可见、无路由无弹层、零 npm 运行时依赖）的前提下重设计 console Web 页面：信息架构、视觉语言（评估与 CLI ISOTYPE 方向的产品一致性）、布局与交互质感；纯前端改造（web/src），Go 侧零改动。
+                  </blockquote>
+                </div>
+              </div>
+              <!-- implement.jsonl 上下文条目表：0 条告警 -->
+              <div class="expanel" style="margin-top:14px">
+                <div class="exhd">implement.jsonl · 上下文条目 <span class="right">0 条</span></div>
+                <table>
+                  <thead><tr><th style="width:90px">来源</th><th>文件</th><th>入选原因</th></tr></thead>
+                  <tbody>
+                    <tr><td colspan="3" style="border-bottom:none">
+                      <div class="empty">
+                        <svg class="icon"><use href="#i-inbox"/></svg>
+                        <span class="big">尚无上下文条目 <span class="badge nocontext" style="vertical-align:1px"><span class="dot"></span>0 条上下文</span></span>
+                        implement.jsonl 尚未建立（hasImplement: false）——进入实现阶段后，注入条目与其入选原因在此逐条积累
+                      </div>
+                    </td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 板块 6 · 任务表 -->
+  <section>
+    <div class="sec-head">
+      <span class="eyebrow">任务</span>
+      <span class="meta">2 个未归档 · 产物记号：实心=有，空心=无</span>
+    </div>
+    <div class="tablebox">
+      <table>
+        <thead>
+          <tr><th style="width:24px"></th><th style="width:110px">目录</th><th style="width:110px">状态</th><th>标题</th><th style="width:170px">产物</th><th style="width:110px">上下文</th><th style="width:90px">负责人</th></tr>
+        </thead>
+        <tbody>
+          <tr class="rowlink">
+            <td style="padding-left:14px"><svg class="icon chev"><use href="#i-chev"/></svg></td>
+            <td class="mono">09-27-cli</td>
+            <td><span class="badge in_progress"><span class="dot"></span>in_progress</span></td>
+            <td>重设计 CLI 交互样式</td>
+            <td><span class="art" title="prd 有 · design 有 · implement 有"><i class="on"></i><i class="on"></i><i class="on"></i><b>prd design impl</b></span></td>
+            <td><span class="num">6</span> 条</td>
+            <td class="dim">Jia Sui</td>
+          </tr>
+          <!-- 第二个行内展开态：implement.jsonl 真实条目 -->
+          <tr class="expanded">
+            <td style="padding-left:14px"><svg class="icon chev" style="transform:rotate(90deg)"><use href="#i-chev"/></svg></td>
+            <td class="mono">09-27-cli</td>
+            <td><span class="badge in_progress"><span class="dot"></span>in_progress</span></td>
+            <td>重设计 CLI 交互样式</td>
+            <td><span class="art"><i class="on"></i><i class="on"></i><i class="on"></i><b>prd design impl</b></span></td>
+            <td><span class="num">6</span> 条</td>
+            <td class="dim">Jia Sui</td>
+          </tr>
+          <tr class="expand-body">
+            <td colspan="7">
+              <div class="expanel">
+                <div class="exhd">implement.jsonl · 上下文条目 <span class="right">3 条入选 · check.jsonl 另有 3 条</span></div>
+                <table>
+                  <thead><tr><th style="width:90px">来源</th><th style="width:340px">文件</th><th>入选原因</th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono dim">implement</td>
+                      <td class="mono">docs/需求规格.md</td>
+                      <td>§20 交互样式契约、§10.3 依赖表、§14 帮助契约（改帮助必须保内容不变）</td>
+                    </tr>
+                    <tr>
+                      <td class="mono dim">implement</td>
+                      <td class="mono">.trellis/tasks/09-27-cli/design.md</td>
+                      <td>ISOTYPE 方向精确化：色板/符号回退表/组件规格/降级矩阵</td>
+                    </tr>
+                    <tr style="border-bottom:none">
+                      <td class="mono dim">implement</td>
+                      <td class="mono">.trellis/tasks/09-27-cli/design-spec.md</td>
+                      <td>三方向共同 spec，含交付内容与 ANSI 能力域纪律</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </td>
+          </tr>
+          <tr class="rowlink">
+            <td style="padding-left:14px"><svg class="icon chev"><use href="#i-chev"/></svg></td>
+            <td class="mono">09-27-web</td>
+            <td><span class="badge planning"><span class="dot"></span>planning</span></td>
+            <td>重设计 Web 控制台界面</td>
+            <td><span class="art" title="prd 有 · design 无 · implement 无"><i class="on"></i><i></i><i></i><b>prd</b></span></td>
+            <td><span class="badge nocontext"><span class="dot"></span>0 条</span></td>
+            <td class="dim">Jia Sui</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 板块 7 · 归档折叠行 -->
+  <section style="padding:18px 0 22px">
+    <div class="archrow" tabindex="0">
+      <svg class="icon chev"><use href="#i-chev"/></svg>
+      已归档 <span class="num">16</span> 个 <span class="dim">· 默认收起，点击展开按月分组</span>
+      <span class="month">2026-09</span>
+    </div>
+  </section>
+
+  <!-- 板块 8 · 规范文件表 -->
+  <section>
+    <div class="sec-head">
+      <span class="eyebrow">规范文件</span>
+      <span class="meta">12 个 · 点击行展开正文（示例已展开 1 行）</span>
+    </div>
+    <div class="tablebox">
+      <table>
+        <thead><tr><th style="width:24px"></th><th>路径</th><th>标题</th><th style="width:90px">大小</th><th style="width:70px">类型</th></tr></thead>
+        <tbody>
+          <tr class="group-hd"><td colspan="5">.trellis/spec/backend/ · 6 个</td></tr>
+          <!-- 展开态示例：正文节选取自 api-specs.json content -->
+          <tr class="expanded">
+            <td style="padding-left:14px"><svg class="icon chev" style="transform:rotate(90deg)"><use href="#i-chev"/></svg></td>
+            <td class="mono">.trellis/spec/backend/directory-structure.md</td>
+            <td>目录结构与模块边界</td>
+            <td class="num">3.7 KB</td><td></td>
+          </tr>
+          <tr class="expand-body">
+            <td colspan="5"><blockquote class="prd">
+              <span class="mark">directory-structure.md 正文节选</span>
+              覆盖 core/ 的物理布局、各 internal 包的职责边界、平台分支文件与运行时落盘位置。不覆盖：存储格式（见 storage-guidelines.md）、前端布局（见 ../frontend/）。—— module 只在 core/：core/go.mod（module specrune）是唯一 module，仓库根没有 go.mod。Go 工具链的递归边界就是 module 根，web/node_modules/ 因此被结构性排除在 go build ./... 之外，不靠任何忽略配置。所有 go 命令（build / vet / test）一律 cd core 后执行。
+            </blockquote></td>
+          </tr>
+          <tr class="rowlink">
+            <td style="padding-left:14px"><svg class="icon chev"><use href="#i-chev"/></svg></td>
+            <td class="mono">.trellis/spec/backend/error-handling.md</td>
+            <td>错误处理</td><td class="num">3.4 KB</td><td></td>
+          </tr>
+          <tr class="rowlink">
+            <td style="padding-left:14px"><svg class="icon chev"><use href="#i-chev"/></svg></td>
+            <td class="mono">.trellis/spec/backend/index.md</td>
+            <td>Backend 开发规范（Go · core/）</td><td class="num">2.3 KB</td><td><span class="idx">index</span></td>
+          </tr>
+          <tr class="rowlink">
+            <td style="padding-left:14px"><svg class="icon chev"><use href="#i-chev"/></svg></td>
+            <td class="mono">.trellis/spec/backend/logging-guidelines.md</td>
+            <td>日志约定</td><td class="num">1.9 KB</td><td></td>
+          </tr>
+          <tr class="rowlink">
+            <td style="padding-left:14px"><svg class="icon chev"><use href="#i-chev"/></svg></td>
+            <td class="mono">.trellis/spec/backend/quality-guidelines.md</td>
+            <td>质量规范</td><td class="num">5.2 KB</td><td></td>
+          </tr>
+          <tr class="rowlink">
+            <td style="padding-left:14px"><svg class="icon chev"><use href="#i-chev"/></svg></td>
+            <td class="mono">.trellis/spec/backend/storage-guidelines.md</td>
+            <td>存储与数据契约</td><td class="num">3.5 KB</td><td></td>
+          </tr>
+          <tr class="group-hd"><td colspan="5">.trellis/spec/guides/ · 6 个</td></tr>
+          <tr class="rowlink">
+            <td style="padding-left:14px"><svg class="icon chev"><use href="#i-chev"/></svg></td>
+            <td class="mono">.trellis/spec/guides/code-reuse-thinking-guide.md</td>
+            <td>Code Reuse Thinking Guide</td><td class="num">3.1 KB</td><td></td>
+          </tr>
+          <tr class="rowlink">
+            <td style="padding-left:14px"><svg class="icon chev"><use href="#i-chev"/></svg></td>
+            <td class="mono">.trellis/spec/guides/cross-layer-thinking-guide.md</td>
+            <td>Cross-Layer Thinking Guide</td><td class="num">3.9 KB</td><td></td>
+          </tr>
+          <tr class="rowlink">
+            <td style="padding-left:14px"><svg class="icon chev"><use href="#i-chev"/></svg></td>
+            <td class="mono">.trellis/spec/guides/failure-mode-thinking-guide.md</td>
+            <td>Failure-Mode Thinking Guide</td><td class="num">4.2 KB</td><td></td>
+          </tr>
+          <tr class="rowlink">
+            <td style="padding-left:14px"><svg class="icon chev"><use href="#i-chev"/></svg></td>
+            <td class="mono">.trellis/spec/guides/index.md</td>
+            <td>Thinking Guides</td><td class="num">4.4 KB</td><td><span class="idx">index</span></td>
+          </tr>
+          <tr class="rowlink">
+            <td style="padding-left:14px"><svg class="icon chev"><use href="#i-chev"/></svg></td>
+            <td class="mono">.trellis/spec/guides/karpathy-ponytail-thinking-guide.md</td>
+            <td>Karpathy-Ponytail Thinking Guide</td><td class="num">4.8 KB</td><td></td>
+          </tr>
+          <tr class="rowlink">
+            <td style="padding-left:14px"><svg class="icon chev"><use href="#i-chev"/></svg></td>
+            <td class="mono">.trellis/spec/guides/test-thinking-guide.md</td>
+            <td>Test Thinking Guide</td><td class="num">3.6 KB</td><td></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 板块 9 · 注入快照区（核心叙事：stable:false 漂移 + 两份 diff） -->
+  <section id="snapshots">
+    <div class="sec-head">
+      <span class="eyebrow">注入快照</span>
+      <span class="ticks sm" title="12 unstable / 4 stable">
+        <i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i><i class="s"></i><i class="s"></i><i class="s"></i><i class="s"></i>
+      </span>
+      <span class="meta">16 份 · 12 unstable —— 勾选任意两份做 diff</span>
+      <span class="right"><button class="btn btn-primary">比较 2 份快照 <span class="kbd" style="border-color:rgba(255,255,255,.35);color:#fff;background:rgba(255,255,255,.12)">D</span></button></span>
+    </div>
+    <div class="diffbar">
+      <span class="badge plain" style="color:var(--link)"><span class="dot" style="background:var(--brand)"></span>已选 2 份</span>
+      <span class="mono">072827Z-7e23c8</span>×<span class="mono">051755Z-2e2be5</span>
+      <span class="dim" style="font-size:12.5px">两份 hash 同为 <span class="mono">dfc8d954</span> · 47,717 B · 18 条——预期零差异</span>
+    </div>
+    <div class="tablebox">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:34px"></th><th>ID</th><th style="width:250px">任务</th><th style="width:90px">代理</th>
+            <th style="width:140px">时间 (UTC)</th><th style="width:80px;text-align:right">字节</th>
+            <th style="width:60px;text-align:right">条目</th><th style="width:90px">hash</th><th style="width:100px">稳定性</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="rowlink"><td style="padding-left:14px"><input type="checkbox" class="cb" aria-label="选择快照"></td><td class="mono">20260926T224722Z-07c421</td><td class="mono dim">.trellis/tasks/09-27-bootstrap-prd</td><td>check</td><td class="num dim">09-26 22:47:22Z</td><td class="num" style="text-align:right">723</td><td class="num" style="text-align:right">1</td><td class="mono dim">987cec76</td><td><span class="badge unstable plain"><span class="dot"></span>unstable</span></td></tr>
+          <tr class="rowlink"><td style="padding-left:14px"><input type="checkbox" class="cb" aria-label="选择快照"></td><td class="mono">20260926T201958Z-61a50e</td><td class="mono dim">.trellis/tasks/09-27-console-click-all-details</td><td>check</td><td class="num dim">09-26 20:19:58Z</td><td class="num" style="text-align:right">46221</td><td class="num" style="text-align:right">4</td><td class="mono dim">c7d0b398</td><td><span class="badge unstable plain"><span class="dot"></span>unstable</span></td></tr>
+          <tr class="rowlink"><td style="padding-left:14px"><input type="checkbox" class="cb" aria-label="选择快照"></td><td class="mono">20260926T200023Z-90e097</td><td class="mono dim">.trellis/tasks/09-27-console-click-all-details</td><td>implement</td><td class="num dim">09-26 20:00:23Z</td><td class="num" style="text-align:right">47158</td><td class="num" style="text-align:right">4</td><td class="mono dim">a06696c3</td><td><span class="badge unstable plain"><span class="dot"></span>unstable</span></td></tr>
+          <tr class="rowlink"><td style="padding-left:14px"><input type="checkbox" class="cb" aria-label="选择快照"></td><td class="mono">20260926T153714Z-c57f38</td><td class="mono dim">.trellis/tasks/09-26-web-console</td><td>check</td><td class="num dim">09-26 15:37:14Z</td><td class="num" style="text-align:right">55351</td><td class="num" style="text-align:right">5</td><td class="mono dim">1a8dd9e4</td><td><span class="badge unstable plain"><span class="dot"></span>unstable</span></td></tr>
+          <tr class="rowlink"><td style="padding-left:14px"><input type="checkbox" class="cb" aria-label="选择快照"></td><td class="mono">20260926T151308Z-e53d75</td><td class="mono dim">.trellis/tasks/09-26-web-console</td><td>implement</td><td class="num dim">09-26 15:13:08Z</td><td class="num" style="text-align:right">62669</td><td class="num" style="text-align:right">7</td><td class="mono dim">662b18d0</td><td><span class="badge unstable plain"><span class="dot"></span>unstable</span></td></tr>
+          <tr class="rowlink"><td style="padding-left:14px"><input type="checkbox" class="cb" aria-label="选择快照"></td><td class="mono">20260926T143156Z-f2c877</td><td class="mono dim">.trellis/tasks/09-26-cli-agent</td><td>check</td><td class="num dim">09-26 14:31:56Z</td><td class="num" style="text-align:right">37282</td><td class="num" style="text-align:right">2</td><td class="mono dim">8be5b2a1</td><td><span class="badge unstable plain"><span class="dot"></span>unstable</span></td></tr>
+          <tr class="rowlink"><td style="padding-left:14px"><input type="checkbox" class="cb" aria-label="选择快照"></td><td class="mono">20260926T141304Z-d82130</td><td class="mono dim">.trellis/tasks/09-26-cli-agent</td><td>implement</td><td class="num dim">09-26 14:13:04Z</td><td class="num" style="text-align:right">37282</td><td class="num" style="text-align:right">2</td><td class="mono dim">8be5b2a1</td><td><span class="badge unstable plain"><span class="dot"></span>unstable</span></td></tr>
+          <tr class="rowlink"><td style="padding-left:14px"><input type="checkbox" class="cb" aria-label="选择快照"></td><td class="mono">20260926T084853Z-ba3d43</td><td class="mono dim">09-26-task-daemon</td><td>check</td><td class="num dim">09-26 08:48:53Z</td><td class="num" style="text-align:right">2171</td><td class="num" style="text-align:right">1</td><td class="mono dim">507cd1fd</td><td><span class="badge unstable plain"><span class="dot"></span>unstable</span></td></tr>
+          <tr class="rowlink"><td style="padding-left:14px"><input type="checkbox" class="cb" aria-label="选择快照"></td><td class="mono">20260926T081941Z-5dc75c</td><td class="dim">—</td><td>check</td><td class="num dim">09-26 08:19:41Z</td><td class="num" style="text-align:right">261</td><td class="num" style="text-align:right">0</td><td class="mono dim">92ff5219</td><td><span class="badge stable plain"><span class="dot"></span>stable</span></td></tr>
+          <tr class="rowlink"><td style="padding-left:14px"><input type="checkbox" class="cb" aria-label="选择快照"></td><td class="mono">20260926T081833Z-a051a1</td><td class="mono dim">09-26-task-daemon</td><td>implement</td><td class="num dim">09-26 08:18:33Z</td><td class="num" style="text-align:right">46726</td><td class="num" style="text-align:right">5</td><td class="mono dim">1fb2e984</td><td><span class="badge unstable plain"><span class="dot"></span>unstable</span></td></tr>
+          <tr class="rowlink"><td style="padding-left:14px"><input type="checkbox" class="cb" aria-label="选择快照"></td><td class="mono">20260926T080129Z-355d5a</td><td class="dim">—</td><td>implement</td><td class="num dim">09-26 08:01:29Z</td><td class="num" style="text-align:right">265</td><td class="num" style="text-align:right">0</td><td class="mono dim">8cc4d1ae</td><td><span class="badge unstable plain"><span class="dot"></span>unstable</span></td></tr>
+          <tr class="rowlink"><td style="padding-left:14px"><input type="checkbox" class="cb" aria-label="选择快照"></td><td class="mono">20260926T074144Z-4ec869</td><td class="dim">—</td><td>check</td><td class="num dim">09-26 07:41:44Z</td><td class="num" style="text-align:right">261</td><td class="num" style="text-align:right">0</td><td class="mono dim">92ff5219</td><td><span class="badge unstable plain"><span class="dot"></span>unstable</span></td></tr>
+          <tr class="rowlink snap-selected"><td style="padding-left:14px"><input type="checkbox" class="cb" checked aria-label="选择快照"></td><td class="mono">20260926T072827Z-7e23c8</td><td class="dim">—</td><td>research</td><td class="num dim">09-26 07:28:27Z</td><td class="num" style="text-align:right">47717</td><td class="num" style="text-align:right">18</td><td class="mono dim">dfc8d954</td><td><span class="badge stable plain"><span class="dot"></span>stable</span></td></tr>
+          <tr class="rowlink"><td style="padding-left:14px"><input type="checkbox" class="cb" aria-label="选择快照"></td><td class="mono">20260926T053624Z-7e0555</td><td class="dim">—</td><td>research</td><td class="num dim">09-26 05:36:24Z</td><td class="num" style="text-align:right">47717</td><td class="num" style="text-align:right">18</td><td class="mono dim">dfc8d954</td><td><span class="badge stable plain"><span class="dot"></span>stable</span></td></tr>
+          <tr class="rowlink"><td style="padding-left:14px"><input type="checkbox" class="cb" aria-label="选择快照"></td><td class="mono">20260926T051805Z-2b77af</td><td class="dim">—</td><td>research</td><td class="num dim">09-26 05:18:05Z</td><td class="num" style="text-align:right">47717</td><td class="num" style="text-align:right">18</td><td class="mono dim">dfc8d954</td><td><span class="badge stable plain"><span class="dot"></span>stable</span></td></tr>
+          <tr class="rowlink snap-selected"><td style="padding-left:14px"><input type="checkbox" class="cb" checked aria-label="选择快照"></td><td class="mono">20260926T051755Z-2e2be5</td><td class="dim">—</td><td>research</td><td class="num dim">09-26 05:17:55Z</td><td class="num" style="text-align:right">47717</td><td class="num" style="text-align:right">18</td><td class="mono dim">dfc8d954</td><td><span class="badge unstable plain"><span class="dot"></span>unstable</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="dim" style="font-size:12px;margin-top:10px">stable:false 表示该次注入与上一次相比字节内容发生变化——即顶部警告条所述的前缀缓存漂移；同一 hash 的 4 份 research 快照中，最早一份即为漂移起点。</p>
+  </section>
+
+  <!-- 板块 10 · 会话指针区 -->
+  <section>
+    <div class="sec-head"><span class="eyebrow">会话指针</span><span class="meta">2 个活跃会话 · 数据取自 /api/sessions</span></div>
+    <div class="tablebox">
+      <table>
+        <thead><tr><th>contextKey</th><th style="width:110px">平台</th><th style="width:300px">任务指针</th><th style="width:180px">最近心跳</th><th style="width:110px"></th></tr></thead>
+        <tbody>
+          <tr>
+            <td class="mono">pi_process_16996</td><td>pi</td>
+            <td class="mono dim">.trellis/tasks/09-27-web</td>
+            <td class="dim">1 分钟前 <span class="num" style="font-size:12px">00:14:46Z</span></td>
+            <td><span class="badge in_progress"><span class="dot"></span>活跃指针</span></td>
+          </tr>
+          <tr>
+            <td class="mono">pi_process_14008</td><td>pi</td>
+            <td class="mono dim">.trellis/tasks/09-27-cli</td>
+            <td class="dim">17 分钟前 <span class="num" style="font-size:12px">23:58:01Z</span></td>
+            <td></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 板块 11 · 子代理区：实时活动条样式 + 空态表 -->
+  <section>
+    <div class="sec-head">
+      <span class="eyebrow">子代理</span>
+      <span class="meta">SSE 推送 · 无事件时活动区隐藏，仅保留历史实例表</span>
+    </div>
+    <div class="activity-demo">
+      <span class="tag">样式示意 · 实际由 SSE 事件驱动</span>
+      <div class="act">
+        <span class="role"><span class="dot dot-blue"></span>implement</span>
+        <span class="task">.trellis/tasks/09-27-cli</span>
+        <span class="badge in_progress"><span class="dot"></span>运行中</span>
+        <span class="pct">62%</span>
+      </div>
+      <div class="act-ticks" aria-hidden="true">
+        <i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+    </div>
+    <div class="tablebox" style="margin-top:14px">
+      <table>
+        <thead><tr><th>角色</th><th>任务</th><th style="width:120px">状态</th><th style="width:150px">开始时间</th><th style="width:110px">时长</th></tr></thead>
+        <tbody>
+          <tr><td colspan="5" style="border-bottom:none">
+            <div class="empty">
+              <svg class="icon"><use href="#i-inbox"/></svg>
+              <span class="big">已记录的运行实例 <span class="num">0</span> 个</span>
+              子代理启动后由 SSE 实时推送（角色 / 状态 / 百分比），结束后归档为此表的一行
+            </div>
+          </td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 板块 12 · 状态徽章体系（一色一义，全页复用） -->
+  <section>
+    <div class="sec-head"><span class="eyebrow">状态语义</span><span class="meta">一色一义 · 同一语义色不表达第二含义</span></div>
+    <div class="legend">
+      <div class="li"><span class="badge planning"><span class="dot"></span>planning</span><span><b>待规划</b>任务未进入实现；产物通常仅 prd</span></div>
+      <div class="li"><span class="badge in_progress"><span class="dot"></span>in_progress</span><span><b>进行中</b>任务执行中；亦用于子代理实时活动与会话活跃指针</span></div>
+      <div class="li"><span class="badge completed"><span class="dot dot-gray"></span>completed</span><span><b>已完成</b>刻意降权为中性灰——完成的事不应再抢扫读注意力</span></div>
+      <div class="li"><span class="badge stable"><span class="dot"></span>stable</span><span><b>注入稳定</b>本次注入与上次字节一致，前缀缓存有效</span></div>
+      <div class="li"><span class="badge unstable"><span class="dot"></span>unstable</span><span><b>注入漂移</b>字节内容变化，systemPrompt 前缀缓存从变化处失效</span></div>
+      <div class="li"><span class="badge nocontext"><span class="dot"></span>0 条上下文</span><span><b>上下文缺失</b>implement.jsonl 无条目——实现阶段尚未开始或缺注入</span></div>
+      <div class="li"><span class="badge plain" style="color:#fff"><span class="dot" style="background:var(--brand)"></span>选中 / 主操作</span><span><b>indigo 交互色</b>仅用于勾选、diff 主按钮与实时开关，不作语义状态</span></div>
+      <div class="li"><span class="badge plain" style="color:var(--red)"><span class="dot dot-red"></span>错误（预留）</span><span><b>失联 / 故障</b>本页守护进程在线未触发；守护进程失联时整页仅此色变红</span></div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <span>http://127.0.0.1:7717</span>
+  <span>protocol v1</span>
+  <span>token 已启用</span>
+  <span>socket daemon.sock</span>
+  <span class="right">SpecRune 控制台 · 只读观测 · 无写操作</span>
+</footer>
+
+<!--
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+design-spec §7 · form 推导五问（benchmark-linear 方向作答）
+
+1. 叙事角色：「仪器面板」，不是任务叙事也不是日志流——按数据域分 12 节的状态总览，
+   每节独立回答一个「正常吗」，节与节之间不讲故事。
+2. 观众距离：1m 桌面、5–30 秒扫读。对策：语义色只出现在 7px 圆点上；
+   16 格刻度阵列让「12/16 unstable」不需读数字就能被余光感知；
+   等宽字体承包全部路径/hash/数字，扫读时形成「数据纹理带」。
+3. 视觉温度：安静与权威之间取「冷静的权威」——近黑底、发丝线、零渐变零动效
+   （唯一动效是 chevron 旋转 0.12s），标题全部降为 12px 灰色小节标，让位给数据。
+4. 容量：一页放得下。归档默认收起（板块 7）；活跃任务与任务表并置（同一任务
+   在两处以不同粒度出现，不算重复）；规范表 12 行全列但按 backend/guides 分组；
+   快照 16 行全列——它是本页核心叙事，不折叠、不截断。
+5. 视觉母题：三组二元状态（planning/in_progress/completed、stable/unstable、
+   入选/落选）→ 全页统一的「离散记号」语言：圆点徽章、实心/空心方块产物记号、
+   固定格刻度阵列。记号排布呼应 CLI 端 ISOTYPE 版画语料（有限套色、平涂、刻度阵），
+   Web 与 CLI 共享「状态 = 可扫读的记号」这一产品级母题。
+
+form 来自内容的哪里：来自「stable/unstable」这组二元状态——注入快照区 16 行里
+12 行橙色记号打破 4 行绿色的秩序，整页形式即「发丝线分割的记号面板，
+异常 = 橙色记号破坏绿色秩序」，5 秒内回答「哪里不对劲」。
+
+深色模式策略：主推近黑深色（#08090a 系）——观测仪常驻屏幕角落、深色降低环境
+眩光、低饱和语义色在近黑底上辨识度与疲劳度最优；实现上全部颜色经 CSS 变量
+收敛为约 20 个 token，亮色主题只需在 [data-theme="light"]（或
+prefers-color-scheme: light）下重映射 token：背景反转为白/#f7f8f8 阶、
+文字反转四级灰阶、发丝边框换 #e4e5e6 系、五个语义色换深化变体以维持 ≥4.5:1
+（如 green→#1b7a38、blue→#1f7aec），indigo 交互色小幅加深；组件尺寸、布局、
+记号体系零改动，切换不引起回流。与现有实现一致，默认跟随系统 + 手动开关持久化。
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+-->
+</body>
+</html>

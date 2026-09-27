@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpecRune 控制台 · 0.0.0-dev</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ============ 基础 ============ */
+:root{
+  --sans:"Inter",-apple-system,"Segoe UI",system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"Cascadia Code","SF Mono",Consolas,monospace;
+  --ink:#0F172A; --body:#334155; --mut:#64748B;
+  --line:#E2E8F0; --line-soft:#F1F5F9; --wash:#F8FAFC;
+  --teal:#14B8A6; --cyan:#06B6D4; --sky:#38BDF8;
+  --grad:linear-gradient(90deg,#14B8A6,#06B6D4,#38BDF8);
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:var(--sans);font-size:14px;line-height:1.55;color:var(--body);background:#fff;-webkit-font-smoothing:antialiased}
+a{color:#0369A1;text-decoration:none}
+a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--sec,#0284C7);outline-offset:2px;border-radius:4px}
+.mono{font-family:var(--mono)}
+summary{list-style:none;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+.chev{flex:none;color:#94A3B8;transition:transform .15s ease}
+details[open]>summary .chev,details[open].specrow>summary .chev{transform:rotate(0deg)}
+details:not([open])>summary .chev{transform:rotate(-90deg)}
+
+/* ============ 分类色（彩虹分类：一段流水线一个色相） ============ */
+.c-grad {--c:#0EA5E9;--deep:#0369A1;--sec50:#F0F9FF}
+.c-violet{--c:#A855F7;--deep:#6D28D9;--sec50:#F5F3FF;--brd:#DDD6FE}
+.c-sky   {--c:#38BDF8;--deep:#0369A1;--sec50:#F0F9FF;--brd:#BAE6FD}
+.c-teal  {--c:#14B8A6;--deep:#0F766E;--sec50:#F0FDFA;--brd:#99F6E4}
+.c-orange{--c:#F97316;--deep:#C2410C;--sec50:#FFF7ED;--brd:#FED7AA}
+.c-emerald{--c:#10B981;--deep:#047857;--sec50:#ECFDF5;--brd:#A7F3D0}
+.c-pink  {--c:#EC4899;--deep:#BE185D;--sec50:#FDF2F8;--brd:#FBCFE8}
+.sq{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--c);flex:none}
+.sq-grad{background:var(--grad)}
+
+/* ============ 顶部页头 ============ */
+.topbar{position:sticky;top:0;z-index:40;background:#fff;border-bottom:1px solid var(--line)}
+.topbar::after{content:"";display:block;height:2px;background:var(--grad)}
+.topbar-in{max-width:1440px;margin:0 auto;height:56px;display:flex;align-items:center;gap:14px;padding:0 24px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;color:var(--ink);letter-spacing:-.01em}
+.brand .mark{width:18px;height:18px;border-radius:4px;background:var(--grad);flex:none}
+.ver{font-family:var(--mono);font-size:12px;font-weight:500;color:#475569;background:var(--line-soft);border:1px solid var(--line);border-radius:4px;padding:1px 7px}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:18px}
+.daemon{display:flex;align-items:center;gap:8px;font-size:14px;color:#475569;white-space:nowrap}
+.daemon .mono{color:#0F172A;font-weight:500}
+.dot{width:8px;height:8px;border-radius:50%;background:#10B981;flex:none;box-shadow:0 0 0 3px #ECFDF5}
+.switch{display:flex;align-items:center;gap:8px;font-size:14px;color:#475569;cursor:pointer;white-space:nowrap}
+.switch input{position:absolute;opacity:0}
+.switch .track{width:32px;height:18px;border-radius:999px;background:#CBD5E1;position:relative;transition:background .15s;flex:none}
+.switch .track::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}
+.switch input:checked+.track{background:#0284C7}
+.switch input:checked+.track::after{left:16px}
+.switch input:focus-visible+.track{outline:2px solid #0284C7;outline-offset:2px}
+.switch .st{font-size:12px;font-weight:600;color:#0369A1}
+.btn{display:inline-flex;align-items:center;gap:7px;font-family:var(--sans);font-size:14px;font-weight:500;color:#334155;background:#fff;border:1px solid #CBD5E1;border-radius:6px;padding:5px 13px;cursor:pointer}
+.btn:hover{background:var(--wash)}
+.btn-primary{background:#0369A1;border-color:#0369A1;color:#fff;font-weight:600}
+.btn-primary:hover{background:#075985}
+
+/* ============ 三栏骨架：侧栏 + 内容列（+快照宽幅专区） ============ */
+.shell{max-width:1440px;margin:0 auto;display:flex;align-items:flex-start}
+.sidenav{width:248px;flex:none;position:sticky;top:58px;height:calc(100vh - 58px);overflow-y:auto;background:var(--wash);border-right:1px solid var(--line);padding:20px 14px 16px;display:flex;flex-direction:column;gap:2px}
+.nav-title{font-size:12px;font-weight:600;color:var(--mut);letter-spacing:.05em;padding:0 8px 8px}
+.sidenav a{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:6px;font-size:14px;color:#475569;border-left:3px solid transparent}
+.sidenav a:hover{background:#fff;color:var(--ink);text-decoration:none}
+.sidenav a.on{background:#fff;border:1px solid var(--line);border-left:3px solid var(--c);color:var(--deep);font-weight:600}
+.sidenav a.sub{padding-left:30px;font-size:14px;color:var(--mut)}
+.sidenav a.sub .sq{width:7px;height:7px}
+.sidenav a.sub.arch .sq{background:#CBD5E1}
+.sidenav .guide{margin:6px 8px;border-top:1px solid var(--line)}
+.side-meta{margin-top:auto;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 14px;font-size:12px;color:var(--mut);line-height:1.9}
+.side-meta b{display:block;font-size:12px;font-weight:600;color:#475569;font-family:var(--sans);margin-bottom:2px}
+.side-meta .mono{color:#475569;word-break:break-all}
+
+main{flex:1;min-width:0;padding:30px 40px 72px}
+.col{max-width:920px}
+.wide{margin:0 -40px;padding:0 40px}
+section{margin-bottom:44px;scroll-margin-top:78px}
+.wide section,.wide section:last-child{margin-bottom:44px}
+
+/* ============ 板块标题 ============ */
+.sec-head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.sec-head h2{font-size:18px;font-weight:600;color:var(--ink);letter-spacing:-.01em}
+.cnt{font-family:var(--mono);font-size:12px;font-weight:500;color:#475569;background:var(--line-soft);border:1px solid var(--line);border-radius:999px;padding:1px 9px}
+.note{margin-left:auto;font-size:12px;color:var(--mut);text-align:right}
+.sub-label{font-size:12px;font-weight:600;color:var(--mut);letter-spacing:.04em;margin:20px 0 8px}
+.sub-label:first-child{margin-top:0}
+
+/* ============ 面板与表格 ============ */
+.panel{background:#fff;border:1px solid var(--line);border-radius:8px}
+.panel--flush{overflow:hidden}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;font-weight:600;color:var(--mut);text-align:left;padding:9px 14px;background:var(--wash);border-top:2px solid var(--c,#CBD5E1);border-bottom:1px solid var(--line);white-space:nowrap}
+td{font-size:14px;padding:10px 14px;border-bottom:1px solid var(--line-soft);vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tbody tr:hover td{background:#FAFBFC}
+.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.ctr{text-align:center}
+
+/* ============ 徽章体系（一色一义，全页复用） ============ */
+.badge{display:inline-block;font-family:var(--mono);font-size:12px;font-weight:600;line-height:1;padding:4px 9px;border-radius:999px;white-space:nowrap}
+.b-planning  {background:#F0F9FF;color:#0369A1;border:1px solid #BAE6FD}
+.b-inprogress{background:#F5F3FF;color:#6D28D9;border:1px solid #DDD6FE}
+.b-completed {background:#ECFDF5;color:#047857;border:1px solid #A7F3D0}
+.b-stable    {background:#F0FDFA;color:#0F766E;border:1px solid #99F6E4}
+.b-unstable  {background:#FFFBEB;color:#B45309;border:1px solid #FDE68A}
+.b-zero      {background:#FFF1F2;color:#BE123C;border:1px solid #FECDD3}
+.chip{display:inline-block;font-family:var(--mono);font-size:12px;font-weight:500;line-height:1;padding:4px 8px;border-radius:4px;background:var(--line-soft);border:1px solid var(--line);color:#475569;white-space:nowrap}
+.chip--off{background:transparent;border-style:dashed;color:var(--mut)}
+
+/* ============ 警告条 ============ */
+.alert{display:flex;gap:12px;align-items:flex-start;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:13px 16px;margin-bottom:26px}
+.alert .sq{background:#F59E0B;margin-top:5px}
+.alert b{color:#92400E;font-weight:600}
+.alert p{font-size:14px;color:#92400E}
+
+/* ============ 统计卡 ============ */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:8px;padding:15px 18px 13px}
+.stat .lab{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:500;color:var(--mut)}
+.stat .v{font-family:var(--mono);font-size:30px;font-weight:600;color:var(--ink);line-height:1.25;margin-top:6px;font-variant-numeric:tabular-nums}
+.stat .sub{font-size:12px;color:var(--mut);margin-top:2px}
+
+/* ============ 仓库区 ============ */
+.repo-grid{display:grid;grid-template-columns:280px 1fr;gap:16px;align-items:start}
+.repo-list{padding:8px}
+.repo-item{border:1px solid var(--brd);background:var(--sec50);border-radius:6px;padding:11px 13px}
+.repo-item .p{font-family:var(--mono);font-size:14px;font-weight:500;color:var(--ink);word-break:break-all;line-height:1.45}
+.repo-item .m{font-size:12px;color:var(--mut);margin-top:5px}
+.dl{display:grid;grid-template-columns:118px 1fr;row-gap:9px;column-gap:14px;padding:16px 20px}
+.dl dt{font-size:12px;color:var(--mut);padding-top:2px}
+.dl dd{font-size:14px;color:var(--ink)}
+.dl dd.mono{font-size:14px;word-break:break-all}
+.dl dd .rel{font-size:12px;color:var(--mut);margin-left:8px;font-family:var(--sans)}
+
+/* ============ 活跃任务面板 + 行内展开 ============ */
+.task-head{padding:16px 20px 14px;border-bottom:1px solid var(--line-soft)}
+.task-head .r1{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.task-head h3{font-size:16px;font-weight:600;color:var(--ink)}
+.tag{font-size:12px;font-weight:600;color:var(--deep);background:var(--sec50);border:1px solid var(--brd);border-radius:4px;padding:2px 8px}
+.task-head .r2{margin-top:8px;font-size:14px;color:var(--mut);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.task-head .r2 .mono{color:#334155}
+.task-details>summary{display:flex;align-items:center;gap:9px;padding:11px 20px;background:var(--wash);font-size:14px;font-weight:500;color:#475569}
+.task-details>summary:hover{color:var(--ink)}
+.task-details>summary .hint{margin-left:auto;font-size:12px;font-weight:400;color:var(--mut)}
+.expand{padding:16px 20px 18px;display:grid;gap:16px}
+.expand h4{font-size:12px;font-weight:600;color:var(--mut);letter-spacing:.04em;margin-bottom:8px}
+.fields{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 22px}
+.field dt{font-family:var(--mono);font-size:12px;color:var(--mut)}
+.field dd{font-family:var(--mono);font-size:14px;color:var(--ink);word-break:break-all}
+pre.code{background:var(--wash);border:1px solid var(--line);border-radius:6px;padding:13px 16px;font-family:var(--mono);font-size:14px;line-height:1.65;color:#334155;white-space:pre-wrap;word-break:break-word}
+.cap{font-size:12px;color:var(--mut);margin-top:6px}
+.artifacts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.artifacts .lb{font-size:12px;color:var(--mut)}
+
+/* ============ 归档折叠 ============ */
+.archive>summary{display:flex;align-items:center;gap:10px;padding:12px 16px;font-size:14px;font-weight:500;color:#334155}
+.archive>summary:hover{background:var(--wash)}
+
+/* ============ 规范行（点击行展开正文） ============ */
+.specrow>summary{display:grid;grid-template-columns:20px minmax(300px,1.35fr) 1fr 70px 56px;gap:12px;align-items:center;padding:9px 14px;font-size:14px}
+.specrow>summary:hover{background:#FAFBFC}
+.specrow .path{font-family:var(--mono);font-size:14px;color:var(--ink);word-break:break-all}
+.specrow .ttl{color:#334155}
+.specrow .size{font-family:var(--mono);font-size:12px;color:var(--mut);text-align:right}
+.specrow .idx{justify-self:end}
+.specrow .x{padding:0 14px 14px 46px}
+.specrow+ .specrow{border-top:1px solid var(--line-soft)}
+
+/* ============ 快照宽幅专区 ============ */
+.difftool{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--wash);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-bottom:14px}
+.difftool .lb{font-size:12px;font-weight:600;color:var(--mut)}
+.difftool .pair{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:12px;color:#334155}
+.difftool .delta{font-family:var(--mono);font-size:12px;color:var(--mut)}
+.difftool .hint{font-size:12px;color:var(--mut);margin-left:auto}
+.snap td{font-family:var(--mono);font-size:14px}
+.snap td.taskname{font-family:var(--sans);color:#334155}
+.snap td.mut{color:var(--mut)}
+.snap tr.sel td{background:#F0F9FF}
+.snap tr.sel:hover td{background:#E0F2FE}
+.snap input[type=checkbox]{width:14px;height:14px;accent-color:#0284C7;cursor:pointer;display:block}
+.legend{display:flex;gap:14px;align-items:center;font-size:12px;color:var(--mut)}
+
+/* ============ 会话 ============ */
+.plat{font-family:var(--mono);font-size:12px;font-weight:600;color:#475569;background:var(--line-soft);border:1px solid var(--line);border-radius:4px;padding:3px 8px}
+
+/* ============ 子代理 ============ */
+.live{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line-soft);font-size:14px;color:#475569}
+.live .right{margin-left:auto;font-size:12px;color:var(--mut)}
+.anatomy{margin:14px 16px 16px;background:var(--wash);border:1px dashed #CBD5E1;border-radius:8px;padding:13px 16px}
+.anatomy .bar{display:flex;align-items:center;gap:12px;font-family:var(--mono);font-size:14px;color:var(--mut)}
+.anatomy .bar .sq{width:8px;height:8px;background:#EC4899}
+.anatomy .track{flex:1;height:6px;border-radius:3px;background:var(--line);position:relative;overflow:hidden}
+.anatomy .cap{margin-top:9px}
+.empty-cell{text-align:center;color:var(--mut);padding:26px 14px !important;font-family:var(--sans) !important}
+
+/* ============ 页脚 ============ */
+footer{border-top:1px solid var(--line);background:var(--wash)}
+.foot-in{max-width:1440px;margin:0 auto;padding:18px 24px;display:flex;gap:8px 22px;flex-wrap:wrap;font-size:12px;color:var(--mut)}
+.foot-in .mono{color:#475569}
+</style>
+</head>
+<body>
+
+<!-- ═══ 1 · 页头 ═══ -->
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand"><span class="mark"></span>SpecRune 控制台<span class="ver">0.0.0-dev</span></div>
+    <div class="top-right">
+      <span class="daemon"><span class="dot"></span>守护进程 <span class="mono">pid 22620</span> · 已运行约 <span class="mono">13504</span> 秒 · 文件监听已启用</span>
+      <label class="switch"><input type="checkbox" checked><span class="track"></span>实时刷新<span class="st">开</span></label>
+      <button class="btn" type="button"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.6 8a5.6 5.6 0 1 1-1.7-4M13.6 1.6v2.8h-2.8"/></svg>刷新</button>
+    </div>
+  </div>
+</header>
+
+<div class="shell">
+
+  <!-- ═══ 左栏 · 板块导航（色相即目录） ═══ -->
+  <aside class="sidenav">
+    <div class="nav-title">板块导航</div>
+    <a class="c-grad on" href="#overview"><span class="sq sq-grad"></span>概览</a>
+    <a class="c-violet" href="#repos"><span class="sq"></span>仓库</a>
+    <a class="c-sky" href="#tasks"><span class="sq"></span>任务</a>
+    <a class="c-sky sub" href="#active-task"><span class="sq"></span>活跃任务</a>
+    <a class="c-sky sub" href="#task-table"><span class="sq"></span>任务表</a>
+    <a class="c-sky sub arch" href="#archive"><span class="sq"></span>归档</a>
+    <a class="c-teal" href="#specs"><span class="sq"></span>规范文件</a>
+    <a class="c-orange" href="#snapshots"><span class="sq"></span>注入快照</a>
+    <a class="c-emerald" href="#sessions"><span class="sq"></span>会话指针</a>
+    <a class="c-pink" href="#subagents"><span class="sq"></span>子代理</a>
+    <div class="guide"></div>
+    <div class="side-meta">
+      <b>连接</b>
+      <span class="mono">http://127.0.0.1:7717</span><br>
+      <span class="mono">protocol 1</span> · 令牌校验 启用<br>
+      <b style="margin-top:8px">服务器时间</b>
+      <span class="mono">2026-09-27T08:15:49+08:00</span>
+    </div>
+  </aside>
+
+  <main>
+
+    <!-- ═══ 2 · 警告条 ═══ -->
+    <div class="alert" role="alert">
+      <span class="sq"></span>
+      <p>最近 <b>12</b> 次注入块的字节内容发生了变化——systemPrompt 前缀缓存会从变化处失效。展开或对比快照可以看到具体差异。</p>
+    </div>
+
+    <div class="col">
+
+      <!-- ═══ 3 · 概览 · 统计卡 ═══ -->
+      <section id="overview" class="c-grad">
+        <div class="sec-head"><span class="sq sq-grad"></span><h2>概览</h2><span class="note">每 5 秒随实时刷新更新</span></div>
+        <div class="stats">
+          <div class="stat c-violet"><div class="lab"><span class="sq"></span>仓库</div><div class="v">1</div><div class="sub">0 个路径失效</div></div>
+          <div class="stat c-sky"><div class="lab"><span class="sq"></span>活跃任务</div><div class="v">1</div><div class="sub">共 2 个未归档任务</div></div>
+          <div class="stat c-orange"><div class="lab"><span class="sq"></span>注入快照</div><div class="v">16</div><div class="sub">当前仓库保留量</div></div>
+          <div class="stat c-pink"><div class="lab"><span class="sq"></span>子代理</div><div class="v">0</div><div class="sub">已记录的运行实例</div></div>
+        </div>
+      </section>
+
+      <!-- ═══ 4 · 仓库区 ═══ -->
+      <section id="repos" class="c-violet">
+        <div class="sec-head"><span class="sq"></span><h2>仓库</h2><span class="cnt">1</span><span class="note">文件监听已启用</span></div>
+        <div class="repo-grid">
+          <div class="panel repo-list">
+            <div class="repo-item">
+              <div class="p">C:\Users\jiasui\Documents\Repos\SpecRune</div>
+              <div class="m">2 任务 · 12 规范 · @Jia Sui</div>
+            </div>
+          </div>
+          <div class="panel">
+            <dl class="dl">
+              <dt>根目录</dt><dd class="mono">C:\Users\jiasui\Documents\Repos\SpecRune</dd>
+              <dt>开发者</dt><dd>Jia Sui</dd>
+              <dt>活跃任务</dt><dd class="mono">.trellis/tasks/09-27-web</dd>
+              <dt>任务名称</dt><dd>重设计 Web 控制台界面 <span class="badge b-planning">planning</span></dd>
+              <dt>未归档任务</dt><dd class="mono">2</dd>
+              <dt>规范</dt><dd class="mono">12</dd>
+              <dt>最近活动</dt><dd class="mono">2026-09-27T00:14:46Z<span class="rel">1 分钟前</span></dd>
+            </dl>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ 5+6+7 · 任务（活跃面板 / 任务表 / 归档折叠） ═══ -->
+      <section id="tasks" class="c-sky">
+        <div class="sec-head"><span class="sq"></span><h2>任务</h2><span class="cnt">2</span><span class="note">未归档</span></div>
+
+        <!-- 活跃任务面板（含行内展开态示例） -->
+        <div id="active-task" style="scroll-margin-top:78px">
+          <div class="sub-label">活跃任务</div>
+          <div class="panel">
+            <div class="task-head">
+              <div class="r1">
+                <h3>重设计 Web 控制台界面</h3>
+                <span class="badge b-planning">planning</span>
+                <span class="tag">当前活跃</span>
+              </div>
+              <div class="r2">
+                引用 <span class="mono">.trellis/tasks/09-27-web</span> · 开发者 Jia Sui · 最近活动 <span class="mono">1</span> 分钟前
+              </div>
+              <div class="r2 artifacts">
+                <span class="lb">产物</span>
+                <span class="chip">prd</span><span class="chip chip--off">design</span><span class="chip chip--off">impl</span>
+              </div>
+            </div>
+            <details class="task-details" open>
+              <summary><svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>任务详情 · task.json / prd.md / implement.jsonl<span class="hint">行内展开 · 本产品不使用弹层与路由</span></summary>
+              <div class="expand">
+                <div>
+                  <h4>task.json</h4>
+                  <dl class="fields">
+                    <div class="field"><dt>dir</dt><dd>09-27-web</dd></div>
+                    <div class="field"><dt>name</dt><dd>web</dd></div>
+                    <div class="field"><dt>status</dt><dd>planning</dd></div>
+                    <div class="field"><dt>priority</dt><dd>P2</dd></div>
+                    <div class="field"><dt>assignee</dt><dd>Jia Sui</dd></div>
+                    <div class="field"><dt>createdAt</dt><dd>2026-09-27</dd></div>
+                    <div class="field"><dt>hasPrd</dt><dd>true</dd></div>
+                    <div class="field"><dt>hasDesign</dt><dd>false</dd></div>
+                    <div class="field"><dt>hasImplement</dt><dd>false</dd></div>
+                    <div class="field"><dt>contextCount</dt><dd>0</dd></div>
+                    <div class="field"><dt>archived</dt><dd>false</dd></div>
+                    <div class="field"><dt>path</dt><dd>C:\Users\jiasui\Documents\Repos\SpecRune\.trellis\tasks\09-27-web</dd></div>
+                  </dl>
+                </div>
+                <div>
+                  <h4>prd.md · 正文节选</h4>
+                  <pre class="code"># 重设计 Web 控制台界面
+
+## Goal
+
+在不破坏 §18/§18.5 只读契约（行内展开、截断可见、无路由无弹层、零 npm 运行时依赖）的前提下重设计 console Web 页面：信息架构、视觉语言（评估与 CLI ISOTYPE 方向的产品一致性）、布局与交互质感；纯前端改造（web/src），Go 侧零改动
+
+## Requirements
+
+- TBD</pre>
+                  <div class="cap">hasPrd true · 节选自 prd.md 开头</div>
+                </div>
+                <div>
+                  <h4>implement.jsonl · 上下文条目</h4>
+                  <div class="panel panel--flush">
+                    <table>
+                      <thead><tr><th style="width:52px">#</th><th>来源</th><th style="width:110px">入选</th><th>说明</th></tr></thead>
+                      <tbody>
+                        <tr><td colspan="4" class="empty-cell"><span class="badge b-zero">0 条</span>&nbsp;&nbsp;本任务尚无上下文条目——状态 planning，产物仅 prd</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <!-- 任务表 -->
+        <div id="task-table" style="scroll-margin-top:78px">
+          <div class="sub-label">任务表</div>
+          <div class="panel panel--flush">
+            <table>
+              <thead><tr><th style="width:130px">目录</th><th style="width:120px">状态</th><th>标题</th><th style="width:200px">产物</th><th style="width:90px" class="ctr">上下文</th><th style="width:90px">负责人</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td class="mono">09-27-cli</td>
+                  <td><span class="badge b-inprogress">in_progress</span></td>
+                  <td>重设计 CLI 交互样式</td>
+                  <td><span class="chip">prd</span> <span class="chip">design</span> <span class="chip">impl</span></td>
+                  <td class="ctr"><span class="chip">6 条</span></td>
+                  <td>Jia Sui</td>
+                </tr>
+                <tr>
+                  <td class="mono">09-27-web</td>
+                  <td><span class="badge b-planning">planning</span></td>
+                  <td>重设计 Web 控制台界面</td>
+                  <td><span class="chip">prd</span> <span class="chip chip--off">design</span> <span class="chip chip--off">impl</span></td>
+                  <td class="ctr"><span class="badge b-zero">0 条</span></td>
+                  <td>Jia Sui</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 归档折叠行 -->
+        <div id="archive" style="scroll-margin-top:78px;margin-top:14px">
+          <details class="panel archive">
+            <summary><svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>已归档<span class="cnt">16</span><span class="chip">2026-09</span><span class="note" style="margin-left:auto">默认收起</span></summary>
+            <div class="panel--flush" style="border-top:1px solid var(--line)">
+              <table>
+                <thead><tr><th style="width:300px">目录</th><th>标题</th><th style="width:120px">状态</th><th style="width:80px" class="ctr">上下文</th><th style="width:110px">完成于</th></tr></thead>
+                <tbody>
+                  <tr><td class="mono">00-join-jia-sui</td><td>Joining: Onboard to this project (Jia Sui)</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">0</td><td class="mono">2026-09-26</td></tr>
+                  <tr><td class="mono">09-26-cli-agent</td><td>优化 CLI 帮助信息以提高 agent 命中</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">2</td><td class="mono">2026-09-26</td></tr>
+                  <tr><td class="mono">09-26-create-nostart-no-start-ipc</td><td>守护进程 create 丢 NoStart——--no-start 在 IPC 路径下仍自动绑定会话指针</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">0</td><td class="mono">2026-09-26</td></tr>
+                  <tr><td class="mono">09-26-env-contract</td><td>环境变量继承契约：审计表与守护测试</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">2</td><td class="mono">2026-09-26</td></tr>
+                  <tr><td class="mono">09-26-frontend-n</td><td>规格卫生：清理 frontend 死规格层与确立 §N 只追加约定</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">0</td><td class="mono">2026-09-26</td></tr>
+                  <tr><td class="mono">09-26-pi</td><td>pi 扩展会话身份桥接修复</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">0</td><td class="mono">2026-09-26</td></tr>
+                  <tr><td class="mono">09-26-pi-subagents</td><td>子代理派发迁移到 pi-subagents 进程内机制</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">6</td><td class="mono">2026-09-26</td></tr>
+                  <tr><td class="mono">09-26-specs-check</td><td>specs --check：规格内引用存在性校验</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">5</td><td class="mono">2026-09-26</td></tr>
+                  <tr><td class="mono">09-26-specs-check-dangling-refs</td><td>specs --check 悬空引用——reference/ 本地克隆缺失，恢复或脱钩</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">0</td><td class="mono">2026-09-26</td></tr>
+                  <tr><td class="mono">09-26-task-cli-finish-done</td><td>task 状态终结无 CLI 通路——finish 只清指针，无法置 done/记备注</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">9</td><td class="mono">2026-09-26</td></tr>
+                  <tr><td class="mono">09-26-task-daemon</td><td>task/daemon 子命令帮助与未知子命令清单</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">6</td><td class="mono">2026-09-26</td></tr>
+                  <tr><td class="mono">09-26-trellis-research</td><td>让 trellis-research 真正被触发</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">5</td><td class="mono">2026-09-26</td></tr>
+                  <tr><td class="mono">09-26-web-console</td><td>web console 查看详情：任务/规范/子代理与会话</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">6</td><td class="mono">2026-09-26</td></tr>
+                  <tr><td class="mono">09-26-windows-git-worker-create-no-window</td><td>Windows 无控制台子进程闪黑框——git/worker 启动补 CREATE_NO_WINDOW</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">0</td><td class="mono">2026-09-26</td></tr>
+                  <tr><td class="mono">09-27-bootstrap-prd</td><td>bootstrap prd 增加按项目实际去模板的指令</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">0</td><td class="mono">2026-09-27</td></tr>
+                  <tr><td class="mono">09-27-console-click-all-details</td><td>console-click-all-details</td><td><span class="badge b-completed">completed</span></td><td class="ctr mono">4</td><td class="mono">2026-09-27</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- ═══ 8 · 规范文件表（点击行展开正文） ═══ -->
+      <section id="specs" class="c-teal">
+        <div class="sec-head"><span class="sq"></span><h2>规范文件</h2><span class="cnt">12</span><span class="note">点击行展开正文</span></div>
+        <div class="panel panel--flush">
+          <div style="display:grid;grid-template-columns:20px minmax(300px,1.35fr) 1fr 70px 56px;gap:12px;padding:9px 14px;background:var(--wash);border-top:2px solid var(--c);border-bottom:1px solid var(--line);font-size:12px;font-weight:600;color:var(--mut)"><span></span><span>路径</span><span>标题</span><span style="text-align:right">大小</span><span></span></div>
+
+          <details class="specrow" open>
+            <summary><svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="path">.trellis/spec/backend/directory-structure.md</span><span class="ttl">目录结构与模块边界</span><span class="size">3.7 KB</span><span class="idx"></span></summary>
+            <div class="x"><pre class="code"># 目录结构与模块边界
+
+&gt; 覆盖 `core/` 的物理布局、各 internal 包的职责边界、平台分支文件与运行时落盘位置。
+&gt; 不覆盖：存储格式（见 storage-guidelines.md）、前端布局（见 ../frontend/）。</pre></div>
+          </details>
+
+          <details class="specrow">
+            <summary><svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="path">.trellis/spec/backend/error-handling.md</span><span class="ttl">错误处理</span><span class="size">3.3 KB</span><span class="idx"></span></summary>
+            <div class="x"><pre class="code"># 错误处理
+
+&gt; 覆盖错误类型分层、哨兵错误、降级契约与退出码。核心原则：本地工具的故障绝不让用户的 Agent 停在原地等——一切故障转化为「降级」，且降级必须可观测。</pre></div>
+          </details>
+
+          <details class="specrow">
+            <summary><svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="path">.trellis/spec/backend/index.md</span><span class="ttl">Backend 开发规范（Go · core/）</span><span class="size">2.3 KB</span><span class="idx"><span class="chip">index</span></span></summary>
+            <div class="x"><pre class="code"># Backend 开发规范（Go · `core/`）
+
+&gt; 覆盖 `core/`（Go module `specrune`）的编写与组织约定。跨领域思考清单见 `../guides/`。本文档描述现状，不是愿望清单。</pre></div>
+          </details>
+
+          <details class="specrow">
+            <summary><svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="path">.trellis/spec/backend/logging-guidelines.md</span><span class="ttl">日志约定</span><span class="size">1.8 KB</span><span class="idx"></span></summary>
+            <div class="x"><pre class="code"># 日志约定
+
+&gt; 覆盖日志的注入方式、去向与取舍。原则：日志给排障用，不给「正常路径打点」用；成功路径安静，故障路径可观测。</pre></div>
+          </details>
+
+          <details class="specrow">
+            <summary><svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="path">.trellis/spec/backend/quality-guidelines.md</span><span class="ttl">质量规范</span><span class="size">5.0 KB</span><span class="idx"></span></summary>
+            <div class="x"><pre class="code"># 质量规范
+
+&gt; 覆盖依赖纪律、构建入口、测试纪律、jscompat 铁律与注释约定。这些多数是发生过事故或被明确裁决过的规则，来源笔记都给出链接。</pre></div>
+          </details>
+
+          <details class="specrow">
+            <summary><svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="path">.trellis/spec/backend/storage-guidelines.md</span><span class="ttl">存储与数据契约</span><span class="size">3.4 KB</span><span class="idx"></span></summary>
+            <div class="x"><pre class="code"># 存储与数据契约
+
+&gt; 覆盖两个存储世界：只读兼容上游格式，与自有 `.trellis/.specrune` 写命名空间，以及 SQLite 读取器、清单剪枝与 YAML 子集解析的约定。</pre></div>
+          </details>
+
+          <details class="specrow">
+            <summary><svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="path">.trellis/spec/guides/code-reuse-thinking-guide.md</span><span class="ttl">Code Reuse Thinking Guide</span><span class="size">3.0 KB</span><span class="idx"></span></summary>
+            <div class="x"><pre class="code"># Code Reuse Thinking Guide
+
+&gt; The second occurrence is the one that decides.</pre></div>
+          </details>
+
+          <details class="specrow">
+            <summary><svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="path">.trellis/spec/guides/cross-layer-thinking-guide.md</span><span class="ttl">Cross-Layer Thinking Guide</span><span class="size">3.8 KB</span><span class="idx"></span></summary>
+            <div class="x"><pre class="code"># Cross-Layer Thinking Guide
+
+&gt; Trace the data, not just the call.</pre></div>
+          </details>
+
+          <details class="specrow">
+            <summary><svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="path">.trellis/spec/guides/failure-mode-thinking-guide.md</span><span class="ttl">Failure-Mode Thinking Guide</span><span class="size">4.1 KB</span><span class="idx"></span></summary>
+            <div class="x"><pre class="code"># Failure-Mode Thinking Guide
+
+&gt; The happy path writes itself. The failure path is the part you are actually paid to think about.</pre></div>
+          </details>
+
+          <details class="specrow">
+            <summary><svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="path">.trellis/spec/guides/index.md</span><span class="ttl">Thinking Guides</span><span class="size">4.3 KB</span><span class="idx"><span class="chip">index</span></span></summary>
+            <div class="x"><pre class="code"># Thinking Guides
+
+&gt; Questions worth asking before writing the code.</pre></div>
+          </details>
+
+          <details class="specrow">
+            <summary><svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="path">.trellis/spec/guides/karpathy-ponytail-thinking-guide.md</span><span class="ttl">Karpathy-Ponytail Thinking Guide</span><span class="size">4.7 KB</span><span class="idx"></span></summary>
+            <div class="x"><pre class="code"># Karpathy-Ponytail Thinking Guide
+
+&gt; The best code is the code never written — and the smallest diff that fixes the real cause.</pre></div>
+          </details>
+
+          <details class="specrow">
+            <summary><svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="path">.trellis/spec/guides/test-thinking-guide.md</span><span class="ttl">Test Thinking Guide</span><span class="size">3.5 KB</span><span class="idx"></span></summary>
+            <div class="x"><pre class="code"># Test Thinking Guide
+
+&gt; A test that cannot fail is worse than no test: it costs runtime, fakes coverage, and teaches the next reader a contract that does not exist.</pre></div>
+          </details>
+        </div>
+      </section>
+    </div>
+
+    <!-- ═══ 9 · 注入快照区（宽幅专区 · stable:false 漂移叙事） ═══ -->
+    <div class="wide">
+      <section id="snapshots" class="c-orange">
+        <div class="sec-head">
+          <span class="sq"></span><h2>注入快照</h2><span class="cnt">16</span>
+          <span class="legend"><span class="badge b-stable">stable 4</span><span class="badge b-unstable">unstable 12</span></span>
+          <span class="note">unstable = 字节内容与上一份注入不同，前缀缓存从变化处失效（对应顶部警告）</span>
+        </div>
+
+        <!-- 选两份做 diff 的交互暗示 -->
+        <div class="difftool">
+          <span class="lb">对比快照</span>
+          <span class="pair">A <span class="chip">20260926T200023Z-90e097</span><span class="chip">implement</span></span>
+          <span class="pair">B <span class="chip">20260926T201958Z-61a50e</span><span class="chip">check</span></span>
+          <span class="delta">字节差 −937 B · 条目差 0 · 相隔 19 分 35 秒</span>
+          <button class="btn btn-primary" type="button">比较两份快照</button>
+          <span class="hint">在表格中勾选任意两份即可对比（只读）</span>
+        </div>
+
+        <div class="panel panel--flush">
+          <table class="snap">
+            <thead><tr><th style="width:40px" class="ctr"></th><th style="width:196px">ID</th><th>任务</th><th style="width:96px">代理</th><th style="width:176px">创建时间</th><th style="width:84px" class="num">字节</th><th style="width:64px" class="ctr">条目</th><th style="width:104px">稳定性</th></tr></thead>
+            <tbody>
+              <tr><td class="ctr"><input type="checkbox" aria-label="选择快照 20260926T224722Z-07c421"></td><td>20260926T224722Z-07c421</td><td class="taskname">bootstrap-prd</td><td><span class="chip">check</span></td><td>2026-09-26T22:47:22Z</td><td class="num">723</td><td class="ctr">1</td><td><span class="badge b-unstable">unstable</span></td></tr>
+              <tr class="sel"><td class="ctr"><input type="checkbox" checked aria-label="选择快照 20260926T201958Z-61a50e"></td><td>20260926T201958Z-61a50e</td><td class="taskname">console-click-all-details</td><td><span class="chip">check</span></td><td>2026-09-26T20:19:58Z</td><td class="num">46,221</td><td class="ctr">4</td><td><span class="badge b-unstable">unstable</span></td></tr>
+              <tr class="sel"><td class="ctr"><input type="checkbox" checked aria-label="选择快照 20260926T200023Z-90e097"></td><td>20260926T200023Z-90e097</td><td class="taskname">console-click-all-details</td><td><span class="chip">implement</span></td><td>2026-09-26T20:00:23Z</td><td class="num">47,158</td><td class="ctr">4</td><td><span class="badge b-unstable">unstable</span></td></tr>
+              <tr><td class="ctr"><input type="checkbox" aria-label="选择快照 20260926T153714Z-c57f38"></td><td>20260926T153714Z-c57f38</td><td class="taskname">web-console</td><td><span class="chip">check</span></td><td>2026-09-26T15:37:14Z</td><td class="num">55,351</td><td class="ctr">5</td><td><span class="badge b-unstable">unstable</span></td></tr>
+              <tr><td class="ctr"><input type="checkbox" aria-label="选择快照 20260926T151308Z-e53d75"></td><td>20260926T151308Z-e53d75</td><td class="taskname">web-console</td><td><span class="chip">implement</span></td><td>2026-09-26T15:13:08Z</td><td class="num">62,669</td><td class="ctr">7</td><td><span class="badge b-unstable">unstable</span></td></tr>
+              <tr><td class="ctr"><input type="checkbox" aria-label="选择快照 20260926T143156Z-f2c877"></td><td>20260926T143156Z-f2c877</td><td class="taskname">cli-agent</td><td><span class="chip">check</span></td><td>2026-09-26T14:31:56Z</td><td class="num">37,282</td><td class="ctr">2</td><td><span class="badge b-unstable">unstable</span></td></tr>
+              <tr><td class="ctr"><input type="checkbox" aria-label="选择快照 20260926T141304Z-d82130"></td><td>20260926T141304Z-d82130</td><td class="taskname">cli-agent</td><td><span class="chip">implement</span></td><td>2026-09-26T14:13:04Z</td><td class="num">37,282</td><td class="ctr">2</td><td><span class="badge b-unstable">unstable</span></td></tr>
+              <tr><td class="ctr"><input type="checkbox" aria-label="选择快照 20260926T084853Z-ba3d43"></td><td>20260926T084853Z-ba3d43</td><td class="taskname">task-daemon</td><td><span class="chip">check</span></td><td>2026-09-26T08:48:53Z</td><td class="num">2,171</td><td class="ctr">1</td><td><span class="badge b-unstable">unstable</span></td></tr>
+              <tr><td class="ctr"><input type="checkbox" aria-label="选择快照 20260926T081941Z-5dc75c"></td><td>20260926T081941Z-5dc75c</td><td class="taskname mut">—</td><td><span class="chip">check</span></td><td>2026-09-26T08:19:41Z</td><td class="num">261</td><td class="ctr">0</td><td><span class="badge b-stable">stable</span></td></tr>
+              <tr><td class="ctr"><input type="checkbox" aria-label="选择快照 20260926T081833Z-a051a1"></td><td>20260926T081833Z-a051a1</td><td class="taskname">task-daemon</td><td><span class="chip">implement</span></td><td>2026-09-26T08:18:33Z</td><td class="num">46,726</td><td class="ctr">5</td><td><span class="badge b-unstable">unstable</span></td></tr>
+              <tr><td class="ctr"><input type="checkbox" aria-label="选择快照 20260926T080129Z-355d5a"></td><td>20260926T080129Z-355d5a</td><td class="taskname mut">—</td><td><span class="chip">implement</span></td><td>2026-09-26T08:01:29Z</td><td class="num">265</td><td class="ctr">0</td><td><span class="badge b-unstable">unstable</span></td></tr>
+              <tr><td class="ctr"><input type="checkbox" aria-label="选择快照 20260926T074144Z-4ec869"></td><td>20260926T074144Z-4ec869</td><td class="taskname mut">—</td><td><span class="chip">check</span></td><td>2026-09-26T07:41:44Z</td><td class="num">261</td><td class="ctr">0</td><td><span class="badge b-unstable">unstable</span></td></tr>
+              <tr><td class="ctr"><input type="checkbox" aria-label="选择快照 20260926T072827Z-7e23c8"></td><td>20260926T072827Z-7e23c8</td><td class="taskname mut">—</td><td><span class="chip">research</span></td><td>2026-09-26T07:28:27Z</td><td class="num">47,717</td><td class="ctr">18</td><td><span class="badge b-stable">stable</span></td></tr>
+              <tr><td class="ctr"><input type="checkbox" aria-label="选择快照 20260926T053624Z-7e0555"></td><td>20260926T053624Z-7e0555</td><td class="taskname mut">—</td><td><span class="chip">research</span></td><td>2026-09-26T05:36:24Z</td><td class="num">47,717</td><td class="ctr">18</td><td><span class="badge b-stable">stable</span></td></tr>
+              <tr><td class="ctr"><input type="checkbox" aria-label="选择快照 20260926T051805Z-2b77af"></td><td>20260926T051805Z-2b77af</td><td class="taskname mut">—</td><td><span class="chip">research</span></td><td>2026-09-26T05:18:05Z</td><td class="num">47,717</td><td class="ctr">18</td><td><span class="badge b-stable">stable</span></td></tr>
+              <tr><td class="ctr"><input type="checkbox" aria-label="选择快照 20260926T051755Z-2e2be5"></td><td>20260926T051755Z-2e2be5</td><td class="taskname mut">—</td><td><span class="chip">research</span></td><td>2026-09-26T05:17:55Z</td><td class="num">47,717</td><td class="ctr">18</td><td><span class="badge b-unstable">unstable</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="col">
+
+      <!-- ═══ 10 · 会话指针区 ═══ -->
+      <section id="sessions" class="c-emerald">
+        <div class="sec-head"><span class="sq"></span><h2>会话指针</h2><span class="cnt">2</span><span class="note">最近上报 = 会话最近一次可见活动</span></div>
+        <div class="panel panel--flush">
+          <table>
+            <thead><tr><th style="width:180px">指针</th><th style="width:90px">平台</th><th>任务引用</th><th>任务</th><th style="width:210px">最近上报</th></tr></thead>
+            <tbody>
+              <tr>
+                <td class="mono">pi_process_16996</td>
+                <td><span class="plat">pi</span></td>
+                <td class="mono">.trellis/tasks/09-27-web</td>
+                <td>重设计 Web 控制台界面 <span class="badge b-planning">planning</span></td>
+                <td class="mono">2026-09-27T00:14:46Z <span class="rel" style="font-family:var(--sans);font-size:12px;color:var(--mut)">1 分钟前</span></td>
+              </tr>
+              <tr>
+                <td class="mono">pi_process_14008</td>
+                <td><span class="plat">pi</span></td>
+                <td class="mono">.trellis/tasks/09-27-cli</td>
+                <td>重设计 CLI 交互样式 <span class="badge b-inprogress">in_progress</span></td>
+                <td class="mono">2026-09-26T23:58:01Z <span class="rel" style="font-family:var(--sans);font-size:12px;color:var(--mut)">18 分钟前</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ═══ 11 · 子代理区（实时活动条 + 空态表） ═══ -->
+      <section id="subagents" class="c-pink">
+        <div class="sec-head"><span class="sq"></span><h2>子代理</h2><span class="cnt">0</span><span class="note">已记录的运行实例</span></div>
+        <div class="panel">
+          <div class="live">
+            <span class="dot"></span>事件流已连接 · 等待子代理事件
+            <span class="right">SSE · 实时推送</span>
+          </div>
+          <div class="anatomy">
+            <div class="bar">
+              <span class="sq"></span><span>role</span>·<span>status</span>
+              <span class="track"></span>
+              <span>pct</span>
+            </div>
+            <div class="cap">活动条样式——SSE 推送角色、状态与百分比；运行实例出现后在此实时刷新，角色点使用本区分类色</div>
+          </div>
+          <div class="panel--flush" style="border-top:1px solid var(--line-soft)">
+            <table>
+              <thead><tr><th style="width:130px">角色</th><th>任务</th><th style="width:120px">状态</th><th style="width:190px">开始时间</th><th style="width:90px" class="num">时长</th></tr></thead>
+              <tbody>
+                <tr><td colspan="5" class="empty-cell">已记录的运行实例 0 个</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<!-- ═══ 12 · 页脚 ═══ -->
+<footer>
+  <div class="foot-in">
+    <span>SpecRune 控制台 <span class="mono">0.0.0-dev</span></span>
+    <span>只读观测台 · 无写操作</span>
+    <span class="mono">http://127.0.0.1:7717</span>
+    <span>协议 <span class="mono">1</span></span>
+    <span>服务器时间 <span class="mono">2026-09-27T08:15:49+08:00</span></span>
+  </div>
+</footer>
+
+<!--
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+交付说明 · 风格 #15 实用主义彩虹分类文档（Tailwind CSS Docs 语系）
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+【form 推导五问】
+1. 叙事角色：「审计日志」的文档化变体——不讲任务故事，而是按排查顺序组织的仪器读数：
+   活着吗（页头/警告）→ 哪里在跑（仓库/任务）→ 产物长什么样（规范/快照）→ 谁在消费（会话/子代理）。
+2. 观众距离：1m 桌面显示器、5–30 秒扫读 → 左栏「色相即目录」支持按色寻区，徽章一色一义
+   支持余光扫描；正文 14px 保证瞟一眼可读，等宽字承担全部路径/hash/数字。
+3. 视觉温度：权威优先、安静其次——白底细边框、Slate 灰阶承担约 95% 面积；彩虹色相只落
+   在板块方块、表头细条、focus 态与徽章上，绝不铺底；渐变仅存两处（页头下缘 2px 细条、概览标记）。
+4. 容量：12 板块一页放下——统计卡 4 列并置；归档默认折叠（16 行收进 details，闭合态）；
+   快照区升格为宽幅专区容纳 8 列 × 16 行；其余走 920px 文档阅读列，左右留白维持文档气质。
+5. 视觉母题：来自 stable/unstable 二元状态——12 枚 unstable 琥珀徽章纵向排成全页最大的
+   异常信号阵列，与顶部警告条的「最近 12 次」互为印证；任务三态徽章与「0 条」玫瑰告警
+   复用同一套「离散记号」语言，5 秒扫读即可回答「哪里不对劲」。
+
+【form 来自内容的哪里】来自「规格流水线的分段」：仓库→任务→规范→注入→会话→子代理，
+流水线每一段分配一个专属分类色（紫/蓝/青/橙/绿/粉），色相即目录、目录即流水线阶段。
+
+【深色模式策略】结构完全不动，只换刻度：背景与面板切换到 Slate 深阶（页底 #0F172A、
+面板 #1E293B、正文 #E2E8F0、次级 #94A3B8），六组分类色相整体上移一档——板块方块与
+表头细条改用 400 档亮度，徽章改为「分类色 500 档 15% 透明底 + 300 档文字」以在深底上
+保住 ≥4.5:1 对比；青蓝渐变细条与品牌标记保持不变，作为页面上唯一的「品牌常量」；跟随
+prefers-color-scheme 自动切换并提供手动开关，一色一义的语义映射在深浅两套下完全一致，
+不引入任何新的语义色。
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+-->
+</body>
+</html>
