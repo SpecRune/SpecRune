@@ -1,17 +1,17 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/term"
-
 	"specrune/internal/daemon"
 	"specrune/internal/ipc"
 	"specrune/internal/platform"
 	"specrune/internal/trellis"
+	"specrune/internal/ui"
 )
 
 // statPath 返回路径是否存在且是目录。
@@ -25,136 +25,32 @@ func statPath(path string) (bool, error) {
 
 // pickPlatforms 弹一个勾选框选择要初始化的平台，返回勾选项（顺序固定）。
 //
-// 只应在 isTerminal 校验通过后调用。raw 模式用 x/term，按键自己解析：
-// x/term 只管模式切换，方向键序列（ESC [ A/B）是 VT 标准、数字是普通
-// 字节——两条路都支持，于是没有方向键输入的老 Windows 控制台也能靠数字
-// 完成选择。全不勾返回空切片（调用方解释为 none）；Esc/Ctrl-C/q 返回错误，
-// 此时 init 尚未写入任何文件。
+// 只应在 isTerminal 校验通过后调用。交互实现（raw 模式、按键解析、原地
+// 重绘）已统一到 internal/ui（§20.2 交互组件统一）；这里只管 init 的语义：
+// 全不勾 = 不安装，取消 = 未写入任何文件。
 func (a *App) pickPlatforms() ([]string, error) {
 	f, ok := a.Stdin.(*os.File)
 	if !ok {
 		return nil, fmt.Errorf("stdin 不是终端，无法弹出平台勾选框")
 	}
-	state, err := term.MakeRaw(int(f.Fd()))
+	picked, err := a.ui().Checkbox(f,
+		"选择要初始化的平台（空格或数字切换，↑↓ 移动，回车确认，Esc 取消）：",
+		[]ui.CheckItem{
+			{Label: "pi", Desc: "Pi 扩展 + 代理/技能资产（.pi/）", On: true},
+			{Label: "opencode", Desc: "OpenCode 插件（.opencode/plugins/specrune.ts）", On: true},
+		})
+	if errors.Is(err, ui.ErrCanceled) {
+		return nil, fmt.Errorf("已取消 init（未写入任何文件）")
+	}
 	if err != nil {
-		return nil, fmt.Errorf("进入 raw 模式失败: %w", err)
+		return nil, err
 	}
-	defer func() { _ = term.Restore(int(f.Fd()), state) }()
-
-	items := []struct {
-		label string
-		desc  string
-		on    bool
-	}{
-		{"pi", "Pi 扩展 + 代理/技能资产（.pi/）", true},
-		{"opencode", "OpenCode 插件（.opencode/plugins/specrune.ts）", true},
+	labels := strings.Join(picked, ", ")
+	if labels == "" {
+		labels = "不安装"
 	}
-	const header = "选择要初始化的平台（空格或数字切换，↑↓ 移动，回车确认，Esc 取消）："
-	cursor := 0
-	drawn := 0
-
-	// render 全量重绘：先把上一次画的行原地清掉，再写一遍。终端里看到的
-	// 是同一个位置的原地刷新，而不是每次按键刷一屏。
-	render := func() {
-		if drawn > 0 {
-			fmt.Fprintf(a.Stdout, "\x1b[%dA\r\x1b[J", drawn)
-		}
-		var b strings.Builder
-		b.WriteString(header + "\n")
-		for i, it := range items {
-			mark, cur := " ", "  "
-			if it.on {
-				mark = "x"
-			}
-			if i == cursor {
-				cur = "> "
-			}
-			fmt.Fprintf(&b, "%s[%s] %-9s %s\n", cur, mark, it.label, it.desc)
-		}
-		fmt.Fprint(a.Stdout, b.String())
-		drawn = 1 + len(items)
-	}
-	clearFrame := func() {
-		if drawn > 0 {
-			fmt.Fprintf(a.Stdout, "\x1b[%dA\r\x1b[J", drawn)
-			drawn = 0
-		}
-	}
-
-	render()
-	buf := make([]byte, 16)
-	for {
-		n, rerr := f.Read(buf)
-		if n == 0 || rerr != nil {
-			clearFrame()
-			return nil, fmt.Errorf("读取勾选输入失败，已取消（未写入任何文件）")
-		}
-		// 逐字节走完整个缓冲区：管道喂进来的 pty 会把 "1\r" 合并成一次
-		// read，只看首字节会把回车吞掉——表现是回车确认没反应、EOF 报错。
-		key := buf[:n]
-		for i := 0; i < len(key); {
-			b := key[i]
-			switch {
-			case b == 0x1b && i+2 < len(key) && key[i+1] == '[' && (key[i+2] == 'A' || key[i+2] == 'B'):
-				if key[i+2] == 'A' && cursor > 0 { // ↑
-					cursor--
-				}
-				if key[i+2] == 'B' && cursor < len(items)-1 { // ↓
-					cursor++
-				}
-				i += 3
-				continue
-			case b == ' ' || (b >= '1' && b <= '9'):
-				// 空格切光标项；数字直接切对应项（并把光标移过去）。
-				idx := cursor
-				if b != ' ' {
-					idx = int(b - '1')
-				}
-				if idx >= 0 && idx < len(items) {
-					cursor = idx
-					items[idx].on = !items[idx].on
-				}
-			case b == '\r' || b == '\n':
-				var picked []string
-				for _, it := range items {
-					if it.on {
-						picked = append(picked, it.label)
-					}
-				}
-				clearFrame()
-				labels := strings.Join(picked, ", ")
-				if labels == "" {
-					labels = "不安装"
-				}
-				fmt.Fprintf(a.Stdout, "已选平台: %s\n", labels)
-				return picked, nil
-			case b == 0x03 || b == 'q' || b == 'Q':
-				clearFrame()
-				return nil, fmt.Errorf("已取消 init（未写入任何文件）")
-			case b == 0x1b:
-				// 单独的 Esc = 取消；带尾巴的是转义序列，整段跳过——
-				// 尤其是修饰过的方向键（Shift+↑ 形如 ESC[1;2A），跳不干净
-				// 会让里面的 '1' 落进数字分支误触切换。
-				if i+1 == len(key) {
-					clearFrame()
-					return nil, fmt.Errorf("已取消 init（未写入任何文件）")
-				}
-				i += 2 // 跳过 ESC 与紧跟的字节
-				if key[i-1] == '[' {
-					// CSI：读到终止字节（0x40–0x7E）为止。
-					for i < len(key) && (key[i] < 0x40 || key[i] > 0x7e) {
-						i++
-					}
-					if i < len(key) {
-						i++
-					}
-				}
-				continue
-			}
-			i++
-		}
-		render()
-	}
+	a.ui().Printf("已选平台: %s\n", labels)
+	return picked, nil
 }
 
 // cmdInit 建立 `.trellis/` 结构。
@@ -229,10 +125,10 @@ func (a *App) cmdInit(args []string) error {
 		!forceFlag && !wantPi && !wantOC && platformFlag == "" &&
 		developerFlag == "" && len(packages) == 0 &&
 		flags.flag("type") == "" && !flags.boolFlag("json") {
-		switch a.chooseOption("该项目已初始化。要做什么？", []optionItem{
-			{label: "补装平台适配（pi / opencode）", value: "add-platform"},
-			{label: "重设本机开发者身份", value: "add-developer"},
-			{label: "完整重初始化（补齐缺失文件，不改已有内容）", value: "full"},
+		switch a.chooseOption("该项目已初始化。要做什么？", []ui.Option{
+			{Label: "补装平台适配（pi / opencode）", Value: "add-platform"},
+			{Label: "重设本机开发者身份", Value: "add-developer"},
+			{Label: "完整重初始化（补齐缺失文件，不改已有内容）", Value: "full"},
 		}, 2) {
 		case "add-platform":
 			return a.reinitAddPlatforms(root)
@@ -344,42 +240,50 @@ func (a *App) runInit(root string, params trellis.InitParams, jsonOut bool) erro
 
 // printInitResult 打印 init 结果。脚本读 stdout 的行式输出（+ / ~ / =），
 // 所以「需要知道但不构成失败」的提示必须留在 stderr。
+// 视觉层次（§20）：✓ 行走统一反馈语法，分组标题 bold；文件清单标记是
+// 结构性符号，保持素面不落语义色。
 func (a *App) printInitResult(res *trellis.InitResult) {
-	fmt.Fprintf(a.Stdout, "✓ 已初始化: %s\n  开发者: %s\n  规范类型: %s\n\n",
-		res.RepoRoot, res.Developer, res.ProjectType)
+	u := a.ui()
+	u.OK(res.RepoRoot, "已初始化")
+	u.Printf("%s %s\n", u.Muted("  开发者:"), res.Developer)
+	u.Printf("%s %s\n", u.Muted("  规范类型:"), res.ProjectType)
+	u.Println()
 	if len(res.Created) > 0 {
-		fmt.Fprintf(a.Stdout, "新建 %d 项:\n", len(res.Created))
+		u.Println(u.Bold(fmt.Sprintf("新建 %d 项:", len(res.Created))))
 		for _, c := range res.Created {
-			fmt.Fprintln(a.Stdout, "  + "+c)
+			u.Println("  + " + c)
 		}
 	}
 	if len(res.Updated) > 0 {
-		fmt.Fprintf(a.Stdout, "\n覆写 %d 项:\n", len(res.Updated))
+		u.Println()
+		u.Println(u.Bold(fmt.Sprintf("覆写 %d 项:", len(res.Updated))))
 		for _, c := range res.Updated {
-			fmt.Fprintln(a.Stdout, "  ~ "+c)
+			u.Println("  ~ " + c)
 		}
 	}
 	if len(res.Skipped) > 0 {
-		fmt.Fprintf(a.Stdout, "\n保留 %d 项已有内容（未覆盖）:\n", len(res.Skipped))
+		u.Println()
+		u.Println(u.Bold(fmt.Sprintf("保留 %d 项已有内容（未覆盖）:", len(res.Skipped))))
 		for _, c := range res.Skipped {
-			fmt.Fprintln(a.Stdout, "  = "+c)
+			u.Println("  = " + c)
 		}
-		fmt.Fprintln(a.Stdout, "\n要覆盖请显式传 --force。")
+		u.Println()
+		u.Println("要覆盖请显式传 --force。")
 	}
 	// 提示走 stderr：它们是「你需要知道但没让它失败」的事，
 	// 混进 stdout 会让脚本里的 init 输出多出无法解析的行。
 	for _, n := range res.Notes {
-		fmt.Fprintln(a.Stderr, "! "+n)
+		a.uiErr().Warn("! %s", n)
 	}
-	fmt.Fprintln(a.Stdout, "\n下一步:")
+	u.Println()
+	u.Println(u.Bold("下一步:"))
 	if res.InitTask != "" {
-		fmt.Fprintf(a.Stdout,
-			"  - 规范目录现在是空骨架，任务 %s 负责把它填成本项目真实的约定：\n"+
-				"      specrune task start %s\n", res.InitTask, res.InitTask)
+		u.Printf("  - 规范目录现在是空骨架，任务 %s 负责把它填成本项目真实的约定：\n"+
+			"      specrune task start %s\n", u.Bold(res.InitTask), res.InitTask)
 	}
-	fmt.Fprintln(a.Stdout, "  - 编辑 .trellis/workflow.md，让它描述你们真实的工作方式")
-	fmt.Fprintln(a.Stdout, "  - 在 .trellis/spec/<层>/index.md 下写入本层的约定")
-	fmt.Fprintln(a.Stdout, "  - specrune task create \"<标题>\" --description \"<描述>\"")
+	u.Println("  - 编辑 .trellis/workflow.md，让它描述你们真实的工作方式")
+	u.Println("  - 在 .trellis/spec/<层>/index.md 下写入本层的约定")
+	u.Println("  - specrune task create \"<标题>\" --description \"<描述>\"")
 }
 
 // repoSubcommands 是 repo 子命令清单（usage 提示与一致性测试共用）。
@@ -455,7 +359,8 @@ func (a *App) cmdRepo(args []string) error {
 		}, &out, nil); err != nil {
 			return err
 		}
-		fmt.Fprintf(a.Stdout, "✓ 已注册: %s\n", abs)
+		// §20 反馈行语法：repo 注册/移除也是 ✓ 反馈行，必须走 ui 出口。
+		a.ui().OK(abs, "已注册")
 		return nil
 
 	case "unregister", "remove", "rm":
@@ -478,7 +383,7 @@ func (a *App) cmdRepo(args []string) error {
 			fmt.Fprintf(a.Stdout, "该仓库不在注册表里: %s\n", abs)
 			return nil
 		}
-		fmt.Fprintf(a.Stdout, "✓ 已移除: %s\n", abs)
+		a.ui().OK(abs, "已移除")
 		return nil
 	}
 	return usagef("未知的 repo 子命令: %s（可用：%s）", sub, strings.Join(repoSubcommands, " / "))

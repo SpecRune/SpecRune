@@ -249,7 +249,8 @@ func (a *App) cmdUpdate(args []string) error {
 	if cmp > 0 {
 		fmt.Fprintf(a.Stdout, "这将升级：%s → %s\n\n", projectVersion, cliVersion)
 	} else if cmp < 0 {
-		fmt.Fprintf(a.Stdout, "⚠ 这将降级：%s → %s\n\n", projectVersion, cliVersion)
+		a.ui().Warn("⚠ 这将降级：%s → %s", projectVersion, cliVersion)
+		fmt.Fprintln(a.Stdout)
 	}
 
 	if dryRun {
@@ -271,7 +272,8 @@ func (a *App) cmdUpdate(args []string) error {
 	}
 	if backupDir != "" {
 		rel, _ := filepath.Rel(root, backupDir)
-		fmt.Fprintf(a.Stdout, "\n备份已建立: %s/\n", filepath.ToSlash(rel))
+		fmt.Fprintln(a.Stdout)
+		a.ui().OK(filepath.ToSlash(rel)+"/", "备份已建立")
 	}
 
 	if migrate && classified != nil {
@@ -363,21 +365,23 @@ func (a *App) cmdUpdate(args []string) error {
 				if err := trellis.WriteFileAtomic(file.AbsPath+".new", []byte(file.NewContent), 0o644); err != nil {
 					return err
 				}
-				fmt.Fprintf(a.Stdout, "  ✓ 已生成: %s.new\n", file.RelativePath)
+				// 列表行保持两空格缩进（与上下行的 ○ 跳过同级）；
+				// OKf 自由形态，实体不在行尾。
+				a.ui().OKf("  %s 已生成: %s", a.ui().OkMark(), a.ui().Bold(file.RelativePath+".new"))
 				createdNew++
 				continue
 			}
 			if err := writeTemplateFile(file); err != nil {
 				return err
 			}
-			fmt.Fprintf(a.Stdout, "  ✓ 已覆盖: %s\n", file.RelativePath)
+			a.ui().OKf("  %s 已覆盖: %s", a.ui().OkMark(), a.ui().Bold(file.RelativePath))
 			filesToHash[file.RelativePath] = file.NewContent
 			updated++
 		}
 		// action=="" 只出现在非交互环境（chooseOption 拿不到输入）：按最
 		// 安全的跳过处理了，但得让用户知道有东西没动，以及怎么显式处理。
 		if nonInteractiveSkipped {
-			fmt.Fprintln(a.Stderr, "! 有冲突文件被跳过（非交互环境拿不到选择）。"+
+			a.uiErr().Warn("! 有冲突文件被跳过（非交互环境拿不到选择）。" +
 				"用 --force / --skip-all / --create-new 显式处理，或在交互终端重跑。")
 		}
 	}
@@ -600,7 +604,7 @@ func (a *App) cmdUninstall(args []string) error {
 	// uninstall 整棵树删掉且不备份，所以先列出来。
 	uncommitted := collectUncommittedTrellisData(root)
 	if len(uncommitted) > 0 {
-		fmt.Fprintf(a.Stdout, "\n⚠ .trellis/ 下有 %d 个未提交文件（spec/tasks/workspace）将被永久删除且无备份：\n", len(uncommitted))
+		a.ui().Warn("\n⚠ .trellis/ 下有 %d 个未提交文件（spec/tasks/workspace）将被永久删除且无备份：", len(uncommitted))
 		shown := uncommitted
 		if len(shown) > 20 {
 			shown = shown[:20]
@@ -1135,14 +1139,14 @@ func (a *App) printMigrationSummary(c *trellis.ClassifiedMigrations) {
 		return
 	}
 	if len(c.Auto) > 0 {
-		fmt.Fprintln(a.Stdout, "  ✓ 将自动迁移（未被改动）：")
+		a.ui().OKf("  %s 将自动迁移（未被改动）：", a.ui().OkMark())
 		for _, item := range c.Auto {
 			a.printMigrationItem("    ", item)
 		}
 		fmt.Fprintln(a.Stdout)
 	}
 	if len(c.Confirm) > 0 {
-		fmt.Fprintln(a.Stdout, "  ⚠ 需要确认（被你改动过）：")
+		a.ui().Warn("  ⚠ 需要确认（被你改动过）：")
 		for _, item := range c.Confirm {
 			a.printMigrationItem("    ", item)
 		}

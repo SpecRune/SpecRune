@@ -10,6 +10,7 @@ import (
 
 	"specrune/internal/ipc"
 	"specrune/internal/trellis"
+	"specrune/internal/ui"
 )
 
 // taskSubcommands 是 task 子命令清单（usage 提示与一致性测试共用）。
@@ -222,21 +223,25 @@ func (a *App) taskCreate(args []string) error {
 	}
 
 	for _, w := range remote.Warnings {
-		fmt.Fprintln(a.Stderr, "警告: "+w)
+		a.uiErr().Warn("警告: %s", w)
 	}
-	fmt.Fprintf(a.Stdout, "已创建任务: %s\n\n", remote.DirName)
-	fmt.Fprintln(a.Stdout, "下一步:")
-	fmt.Fprintln(a.Stdout, "  - 用需求与验收标准填充 prd.md")
-	fmt.Fprintln(a.Stdout, "  - 轻量任务: 只写 PRD 是合法的")
-	fmt.Fprintln(a.Stdout, "  - 复杂任务: 在 task start 之前补上 design.md 与 implement.md")
+	// 反馈行统一走 ui 语法（§20）：绿✓ + 默认文本 + 实体名 bold。
+	u := a.ui()
+	u.OK(remote.DirName, "已创建任务")
+	u.Println()
+	u.Println(u.Bold("下一步:"))
+	u.Println("  - 用需求与验收标准填充 prd.md")
+	u.Println("  - 轻量任务: 只写 PRD 是合法的")
+	u.Println("  - 复杂任务: 在 task start 之前补上 design.md 与 implement.md")
 	if remote.CreatedJL {
-		fmt.Fprintln(a.Stdout, "  - 整理 implement.jsonl / check.jsonl（已创建为空）:")
-		fmt.Fprintln(a.Stdout, "      每行一个 JSON 对象 — {\"file\": \"<路径>\", \"reason\": \"<原因>\"}")
-		fmt.Fprintln(a.Stdout, "      只放规范/研究文档，不放代码路径")
-		fmt.Fprintln(a.Stdout, "      列出可用规范: specrune packages")
+		u.Println("  - 整理 implement.jsonl / check.jsonl（已创建为空）:")
+		u.Println("      每行一个 JSON 对象 — {\"file\": \"<路径>\", \"reason\": \"<原因>\"}")
+		u.Println("      只放规范/研究文档，不放代码路径")
+		u.Println("      列出可用规范: specrune packages")
 	}
 	if remote.Activated {
-		fmt.Fprintf(a.Stdout, "\n已为本次会话激活: %s\n", remote.TaskRef)
+		u.Println()
+		u.OK(remote.TaskRef, "已为本次会话激活")
 	}
 	_ = filepath.Separator
 	return nil
@@ -289,23 +294,27 @@ func (a *App) taskStart(args []string) error {
 		return a.printJSON(remote)
 	}
 	for _, w := range remote.Warnings {
-		fmt.Fprintln(a.Stderr, "说明: "+w)
+		// 「说明」是中性注记（元数据语义），不冒充警告也不上错误色。
+		// Muted 是 token 方法只负责着色，落地必须经打印出口，否则整行丢失。
+		a.uiErr().Println(a.uiErr().Muted("说明: " + w))
 	}
+	u := a.ui()
 	if remote.Degraded {
 		// 降级不是失败：任务状态仍然翻转过，AI 会靠对话上下文继续。
-		fmt.Fprintf(a.Stdout, "任务已启动（降级模式，未持久化会话指针）: %s\n", remote.TaskRef)
+		// 注意色提示「有折衷」，而不是错误红。
+		u.Warn("任务已启动（降级模式，未持久化会话指针）: %s", remote.TaskRef)
 		return nil
 	}
-	fmt.Fprintf(a.Stdout, "✓ 当前任务已设为: %s\n", remote.TaskRef)
-	fmt.Fprintf(a.Stdout, "来源: session:%s\n", contextKey)
+	u.OK(remote.TaskRef, "当前任务已设为")
+	u.Println(u.Muted("来源: session:" + contextKey))
 	if remote.StatusFlip {
-		fmt.Fprintln(a.Stdout, "✓ 状态: planning → in_progress")
+		u.OKf("%s 状态: planning → in_progress", u.OkMark())
 	}
 	if remote.Branch != "" {
-		fmt.Fprintf(a.Stdout, "✓ 已记录分支: %s\n", remote.Branch)
+		u.OK(remote.Branch, "已记录分支")
 	}
-	fmt.Fprintln(a.Stdout)
-	fmt.Fprintln(a.Stdout, "逐轮钩子现在会从该任务的 jsonl 清单注入上下文。")
+	u.Println()
+	u.Println("逐轮钩子现在会从该任务的 jsonl 清单注入上下文。")
 	return nil
 }
 
@@ -349,13 +358,15 @@ func (a *App) taskCurrent(args []string) error {
 		return nil
 	}
 	if flags.boolFlag("source") {
+		u := a.ui()
 		ref := res.TaskRef
 		if ref == "" {
 			ref = "(无)"
 		}
-		fmt.Fprintf(a.Stdout, "当前任务: %s\n来源: %s\n", ref, res.Source)
+		u.Printf("%s %s\n", u.Muted("当前任务:"), u.Bold(ref))
+		u.Printf("%s %s\n", u.Muted("来源:"), res.Source)
 		if res.Stale {
-			fmt.Fprintln(a.Stdout, "状态: 已失效（指针指向的目录不存在）")
+			u.Warn("状态: 已失效（指针指向的目录不存在）")
 		}
 		if res.TaskRef == "" {
 			return &silentExit{code: 1}
@@ -399,13 +410,15 @@ func (a *App) taskFinish(args []string) error {
 		return a.printJSON(remote)
 	}
 	for _, w := range remote.Warnings {
-		fmt.Fprintln(a.Stderr, "警告: "+w)
+		a.uiErr().Warn("警告: %s", w)
 	}
 	if !remote.Cleared {
 		fmt.Fprintln(a.Stdout, "当前没有设置活跃任务")
 		return nil
 	}
-	fmt.Fprintf(a.Stdout, "✓ 已清除当前任务（原为: %s）\n", remote.PreviousRef)
+	// 实体在括号内，不在行尾——用自由形态组装（§20：实体 bold）。
+	u := a.ui()
+	u.OKf("%s 已清除当前任务（原为: %s）", u.OkMark(), u.Bold(remote.PreviousRef))
 	return nil
 }
 
@@ -478,32 +491,45 @@ func (a *App) taskList(args []string) error {
 	if len(active) == 0 {
 		fmt.Fprintln(a.Stdout, "没有活跃任务。")
 	} else {
-		fmt.Fprintf(a.Stdout, "活跃任务 (%d):\n", len(active))
+		u := a.ui()
+		u.Println(u.Bold(fmt.Sprintf("活跃任务 (%d):", len(active))))
 		for _, t := range active {
+			// 列扫读线：活跃指示（活动色）→ ID（bold）→ 状态药丸（语义色）
+			// → 优先级（P1 注意色）→ 标题 → 进度阵列 → 负责人（弱化）。
+			// 补齐在着色前做：着色后的串混入 ANSI，pad 会数错。
 			marker := "  "
 			if t.Active {
-				marker = "→ "
+				marker = u.Accent(u.Sym(ui.SymCurrent) + " ")
 			}
-			line := fmt.Sprintf("%s%-34s %-12s %-4s %s",
-				marker, t.Dir, statusLabel(t.Status), t.Priority, t.Title)
-			if done := childProgress(t); done != "" {
-				line += done
+			line := fmt.Sprintf("%s%s %s %s %s",
+				marker,
+				u.Bold(fmt.Sprintf("%-34s", t.Dir)),
+				u.StatusPill(statusLabel(t.Status), 12),
+				priorityCell(u, t.Priority),
+				t.Title)
+			if done := childProgress(u, t); done != "" {
+				line += "  " + done
 			}
 			if t.Assignee != "" {
-				line += "  @" + t.Assignee
+				line += "  " + u.Muted("@"+t.Assignee)
 			}
-			fmt.Fprintln(a.Stdout, line)
+			u.Println(line)
 			if t.ContextCount == 0 {
-				fmt.Fprintf(a.Stdout, "     注意: 上下文清单为空，子代理将在零规范上下文下运行\n")
+				u.Warn("     注意: 上下文清单为空，子代理将在零规范上下文下运行")
 			}
 		}
 	}
 
 	if len(archived) > 0 && flags.boolFlag("all") {
-		fmt.Fprintf(a.Stdout, "\n已归档 (%d):\n", len(archived))
+		u := a.ui()
+		u.Println(u.Bold(fmt.Sprintf("\n已归档 (%d):", len(archived))))
 		for _, t := range archived {
-			fmt.Fprintf(a.Stdout, "  %-34s %-12s %-4s %s  [%s]\n",
-				t.Dir, statusLabel(t.Status), t.Priority, t.Title, t.ArchiveMonth)
+			u.Printf("  %s %s %s %s  %s\n",
+				u.Bold(fmt.Sprintf("%-34s", t.Dir)),
+				u.StatusPill(statusLabel(t.Status), 12),
+				priorityCell(u, t.Priority),
+				t.Title,
+				u.Muted("["+t.ArchiveMonth+"]"))
 		}
 	}
 	return nil
@@ -571,11 +597,22 @@ func (a *App) taskListArchive(args []string) error {
 	return nil
 }
 
-func childProgress(t ipc.TaskSummary) string {
+// childProgress 子任务进度阵列：1 ■ = 1 项（§20）；无子任务不显示。
+func childProgress(u *ui.Env, t ipc.TaskSummary) string {
 	if len(t.Children) == 0 {
 		return ""
 	}
-	return fmt.Sprintf(" [%d/%d done]", t.ChildDone, len(t.Children))
+	return u.Items(t.ChildDone, len(t.Children))
+}
+
+// priorityCell 优先级列：P1 落注意色（design.md §1），其余素面；
+// 定宽补齐在着色前完成。
+func priorityCell(u *ui.Env, prio string) string {
+	cell := fmt.Sprintf("%-4s", prio)
+	if prio == "P1" {
+		return u.WarnText(cell)
+	}
+	return cell
 }
 
 func localTaskList(root, contextKey string, res *ipc.TaskListResult) error {
@@ -671,35 +708,40 @@ func (a *App) taskShow(args []string) error {
 		return a.printJSON(res)
 	}
 
-	fmt.Fprintf(a.Stdout, "%s\n", res.Title)
-	fmt.Fprintf(a.Stdout, "  目录:     %s\n", res.Dir)
-	fmt.Fprintf(a.Stdout, "  状态:     %s\n", statusLabel(res.Status))
-	fmt.Fprintf(a.Stdout, "  优先级:   %s\n", res.Priority)
-	fmt.Fprintf(a.Stdout, "  负责人:   %s\n", dashIfEmpty(res.Assignee))
-	fmt.Fprintf(a.Stdout, "  创建:     %s\n", dashIfEmpty(res.CreatedAt))
+	// 详情页：字段标签弱化（元数据语义），状态用药丸，实体标题 bold；
+	// 子任务进度用固定刻度阵列（1 ■ = 1 项，§20）。对齐空格随标签
+	// 进弱化段，与原版面逐字一致。
+	u := a.ui()
+	u.Println(u.Bold(res.Title))
+	u.Printf("%s%s\n", u.Muted("  目录:     "), res.Dir)
+	u.Printf("%s%s\n", u.Muted("  状态:     "), u.StatusPill(statusLabel(res.Status), 0))
+	u.Printf("%s%s\n", u.Muted("  优先级:   "), res.Priority)
+	u.Printf("%s%s\n", u.Muted("  负责人:   "), dashIfEmpty(res.Assignee))
+	u.Printf("%s%s\n", u.Muted("  创建:     "), dashIfEmpty(res.CreatedAt))
 	if res.Parent != "" {
-		fmt.Fprintf(a.Stdout, "  父任务:   %s\n", res.Parent)
+		u.Printf("%s%s\n", u.Muted("  父任务:   "), res.Parent)
 	}
 	if len(res.Children) > 0 {
-		fmt.Fprintf(a.Stdout, "  子任务:   %s (%d/%d 完成)\n",
-			strings.Join(res.Children, ", "), res.ChildDone, len(res.Children))
+		u.Printf("%s%s %s\n", u.Muted("  子任务:   "),
+			strings.Join(res.Children, ", "), u.Items(res.ChildDone, len(res.Children)))
 	}
 	if res.Archived {
-		fmt.Fprintf(a.Stdout, "  已归档:   %s\n", res.ArchiveMonth)
+		u.Printf("%s%s\n", u.Muted("  已归档:   "), u.Muted(res.ArchiveMonth))
 	}
-	fmt.Fprintln(a.Stdout, "  产物:")
-	fmt.Fprintf(a.Stdout, "    prd.md         %s\n", presence(res.HasPRD))
-	fmt.Fprintf(a.Stdout, "    design.md      %s\n", presence(res.HasDesign))
-	fmt.Fprintf(a.Stdout, "    implement.md   %s\n", presence(res.HasImplement))
-	fmt.Fprintf(a.Stdout, "    上下文条目     %d\n", res.ContextCount)
+	u.Println(u.Bold("  产物:"))
+	u.Printf("%s%s\n", u.Muted("    prd.md         "), presence(u, res.HasPRD))
+	u.Printf("%s%s\n", u.Muted("    design.md      "), presence(u, res.HasDesign))
+	u.Printf("%s%s\n", u.Muted("    implement.md   "), presence(u, res.HasImplement))
+	u.Printf("%s%d\n", u.Muted("    上下文条目     "), res.ContextCount)
 	return nil
 }
 
-func presence(ok bool) string {
+// presence 产物存在性：✓ 落成功色，缺失保持弱化的 -。
+func presence(u *ui.Env, ok bool) string {
 	if ok {
-		return "✓"
+		return u.OkMark()
 	}
-	return "-"
+	return u.Muted("-")
 }
 
 func dashIfEmpty(s string) string {
@@ -753,11 +795,12 @@ func (a *App) taskArchive(args []string) error {
 		return a.printJSON(remote)
 	}
 	for _, w := range remote.Warnings {
-		fmt.Fprintln(a.Stderr, "警告: "+w)
+		a.uiErr().Warn("警告: %s", w)
 	}
-	fmt.Fprintf(a.Stdout, "已归档: %s -> archive/%s/\n", remote.DirName, remote.Month)
+	u := a.ui()
+	u.OKf("%s 已归档: %s -> archive/%s/", u.OkMark(), u.Bold(remote.DirName), remote.Month)
 	if remote.Committed {
-		fmt.Fprintf(a.Stdout, "✓ 已自动提交: chore(task): archive %s\n", remote.DirName)
+		u.OK(fmt.Sprintf("chore(task): archive %s", remote.DirName), "已自动提交")
 	} else if !noCommit {
 		// §16.2：用户没显式 --no-commit 却没提交，必须是可见的如实说明。
 		// 文案不预设原因——禁用、pathspec 过滤、无需提交都会走到这里，
@@ -868,7 +911,7 @@ func (a *App) taskAddContext(args []string) error {
 		fmt.Fprintf(a.Stdout, "已存在，跳过: %s\n", remote.File)
 		return nil
 	}
-	fmt.Fprintf(a.Stdout, "✓ 已加入 %s: %s\n", action, remote.File)
+	a.ui().OK(remote.File, "已加入 %s", action)
 	return nil
 }
 
@@ -970,10 +1013,11 @@ func (a *App) taskValidate(args []string) error {
 		return a.printJSON(map[string]any{"ok": len(problems) == 0, "problems": problems})
 	}
 	if len(problems) == 0 {
-		fmt.Fprintln(a.Stdout, "✓ 校验通过")
+		a.ui().OK("", "校验通过")
 		return nil
 	}
-	fmt.Fprintf(a.Stdout, "发现 %d 个问题:\n", len(problems))
+	u := a.ui()
+	u.Println(u.Danger(fmt.Sprintf("发现 %d 个问题:", len(problems))))
 	for _, p := range problems {
 		fmt.Fprintln(a.Stdout, "  - "+p)
 	}
@@ -1023,7 +1067,7 @@ func (a *App) taskLinkSubtask(args []string, link bool) error {
 	if !link {
 		verb = "解除链接"
 	}
-	fmt.Fprintf(a.Stdout, "✓ 已%s: %s <- %s\n", verb, parent, child)
+	a.ui().OKf("%s 已%s: %s <- %s", a.ui().OkMark(), verb, a.ui().Bold(parent), child)
 	return nil
 }
 
@@ -1052,7 +1096,7 @@ func (a *App) taskSetField(args []string, field string) error {
 		if err := trellis.SetTaskField(taskDir, field, value); err != nil {
 			return err
 		}
-		fmt.Fprintf(a.Stdout, "✓ %s = %s\n", field, value)
+		a.ui().OKf("%s %s = %s", a.ui().OkMark(), field, a.ui().Bold(value))
 	case "meta":
 		key, value := flags.arg(1), flags.arg(2)
 		if key == "" {
@@ -1061,7 +1105,7 @@ func (a *App) taskSetField(args []string, field string) error {
 		if err := trellis.SetTaskMeta(taskDir, key, value); err != nil {
 			return err
 		}
-		fmt.Fprintf(a.Stdout, "✓ meta.%s = %s\n", key, value)
+		a.ui().OKf("%s meta.%s = %s", a.ui().OkMark(), key, a.ui().Bold(value))
 	}
 	return nil
 }
@@ -1112,13 +1156,14 @@ func (a *App) taskSetStatus(args []string) error {
 		return a.printJSON(res)
 	}
 	for _, w := range res.Warnings {
-		fmt.Fprintln(a.Stderr, "警告: "+w)
+		a.uiErr().Warn("警告: %s", w)
 	}
-	fmt.Fprintf(a.Stdout, "✓ status = %s\n", res.Status)
+	u := a.ui()
+	u.OKf("%s status = %s", u.OkMark(), u.Bold(res.Status))
 	// 解绑提示只在真有指针被清时出现：没绑会话的终端上打印「已解除 0 个」
 	// 会让人以为发生了什么。
 	if res.ClearedPointers > 0 {
-		fmt.Fprintf(a.Stdout, "✓ 已解除 %d 个会话的任务绑定\n", res.ClearedPointers)
+		u.OKf("%s 已解除 %d 个会话的任务绑定", u.OkMark(), res.ClearedPointers)
 	}
 	return nil
 }

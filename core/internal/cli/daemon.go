@@ -14,6 +14,7 @@ import (
 	"specrune/internal/daemon"
 	"specrune/internal/ipc"
 	"specrune/internal/platform"
+	"specrune/internal/ui"
 )
 
 // daemonSubcommands 是 daemon 子命令清单（usage 提示与一致性测试共用）。
@@ -183,7 +184,9 @@ func (a *App) daemonStart(args []string) error {
 	if flags.boolFlag("json") {
 		return a.printJSON(map[string]any{"started": true, "socketPath": socketPath})
 	}
-	fmt.Fprintf(a.Stdout, "✓ 守护进程已就绪\n  套接字: %s\n", socketPath)
+	u := a.ui()
+	u.OK("", "守护进程已就绪")
+	u.Printf("%s %s\n", u.Muted("  套接字:"), socketPath)
 	return nil
 }
 
@@ -203,66 +206,75 @@ func (a *App) daemonStatus(args []string) error {
 		return a.printJSON(res)
 	}
 
-	fmt.Fprintf(a.Stdout, "SpecRune 守护进程\n")
-	fmt.Fprintf(a.Stdout, "  版本:       %s (协议 %d)\n", res.DaemonVersion, res.ProtocolVersion)
-	fmt.Fprintf(a.Stdout, "  PID:        %d\n", res.PID)
-	fmt.Fprintf(a.Stdout, "  套接字:     %s\n", res.SocketPath)
-	fmt.Fprintf(a.Stdout, "  运行时目录: %s\n", res.RuntimeDir)
-	fmt.Fprintf(a.Stdout, "  启动于:     %s\n", res.StartedAt)
-	fmt.Fprintf(a.Stdout, "  已运行:     %s\n", (time.Duration(res.UptimeSeconds) * time.Second).Truncate(time.Second))
-	fmt.Fprintf(a.Stdout, "  文件监听:   %s\n", yesNo(res.WatcherActive))
+	// 状态页视觉层次（§20）：标题与分组标题 bold，字段标签弱化（元数据），
+	// 数据语义（自启、仓库缺失、活跃任务状态）落语义色。标签对齐空格
+	// 保留在弱化段内，与既有版面一致；补齐/着色次序同 task list。
+	u := a.ui()
+	u.Println(u.Bold("SpecRune 守护进程"))
+	// 对齐空格随标签一起进弱化段（design §4.5 双列对齐；着色前版面已定）。
+	u.Printf("%s%s (协议 %d)\n", u.Muted("  版本:       "), res.DaemonVersion, res.ProtocolVersion)
+	u.Printf("%s%d\n", u.Muted("  PID:        "), res.PID)
+	u.Printf("%s%s\n", u.Muted("  套接字:     "), res.SocketPath)
+	u.Printf("%s%s\n", u.Muted("  运行时目录: "), res.RuntimeDir)
+	u.Printf("%s%s\n", u.Muted("  启动于:     "), res.StartedAt)
+	u.Printf("%s%s\n", u.Muted("  已运行:     "), (time.Duration(res.UptimeSeconds) * time.Second).Truncate(time.Second))
+	u.Printf("%s%s\n", u.Muted("  文件监听:   "), yesNo(u, res.WatcherActive))
 	// 自启动是本机登记，不属于守护进程状态的一部分，所以不进 StatusResult、
 	// 只在文本输出里补一行；--json 消费者拿不到它是有意为之。
 	if st := platform.GetAutostartStatus(); st.Installed {
-		fmt.Fprintf(a.Stdout, "  开机自启:   ✓ (%s)\n", st.Detail)
+		u.Printf("%s%s (%s)\n", u.Muted("  开机自启:   "), u.OkMark(), st.Detail)
 	} else {
-		fmt.Fprintf(a.Stdout, "  开机自启:   未登记（specrune daemon install-autostart 可开启）\n")
+		u.Printf("%s未登记（specrune daemon install-autostart 可开启）\n", u.Muted("  开机自启:   "))
 	}
 	if res.TokenEnforced {
-		fmt.Fprintf(a.Stdout, "  访问令牌:   已启用\n")
+		u.Printf("%s已启用\n", u.Muted("  访问令牌:   "))
 	} else {
-		fmt.Fprintf(a.Stdout, "  访问令牌:   未启用（令牌文件读写失败，已降级为无鉴权；详见 daemon.log）\n")
+		u.Printf("%s未启用（令牌文件读写失败，已降级为无鉴权；详见 daemon.log）\n", u.Muted("  访问令牌:   "))
 	}
-	fmt.Fprintf(a.Stdout, "  快照数:     %d\n", res.SnapshotCount)
+	u.Printf("%s%d\n", u.Muted("  快照数:     "), res.SnapshotCount)
 	if res.ConsoleAddr != "" {
-		fmt.Fprintf(a.Stdout, "  控制台:     %s\n", res.ConsoleAddr)
+		u.Printf("%s%s\n", u.Muted("  控制台:     "), res.ConsoleAddr)
 	}
 
 	if len(res.Repos) == 0 {
-		fmt.Fprintln(a.Stdout, "\n已注册仓库: (无)")
+		u.Println("\n已注册仓库: (无)")
 	} else {
-		fmt.Fprintf(a.Stdout, "\n已注册仓库 (%d):\n", len(res.Repos))
+		u.Println(u.Bold(fmt.Sprintf("\n已注册仓库 (%d):", len(res.Repos))))
 		for _, r := range res.Repos {
 			state := ""
 			if r.Missing {
-				state = "  [目录不存在]"
+				state = "  " + u.Danger("[目录不存在]")
 			}
-			fmt.Fprintf(a.Stdout, "  %s%s\n", r.Root, state)
+			u.Printf("  %s%s\n", r.Root, state)
 			if r.Developer != "" {
-				fmt.Fprintf(a.Stdout, "    开发者: %s   任务: %d   规范: %d\n",
-					r.Developer, r.TaskCount, r.SpecCount)
+				u.Printf("%s%s   %s %d   %s %d\n",
+					u.Muted("    开发者: "), r.Developer,
+					u.Muted("任务:"), r.TaskCount,
+					u.Muted("规范:"), r.SpecCount)
 			}
 			if r.ActiveTask != "" {
-				fmt.Fprintf(a.Stdout, "    活跃:   %s (%s) — %s\n",
-					r.ActiveTaskName, r.ActiveStatus, r.ActiveTask)
+				u.Printf("%s%s (%s) — %s\n",
+					u.Muted("    活跃:   "), u.Bold(r.ActiveTaskName),
+					u.StatusPill(r.ActiveStatus, 0), r.ActiveTask)
 			}
 		}
 	}
 
 	if len(res.Subagents) > 0 {
-		fmt.Fprintf(a.Stdout, "\n子代理 (%d):\n", len(res.Subagents))
+		u.Println(u.Bold(fmt.Sprintf("\n子代理 (%d):", len(res.Subagents))))
 		for _, s := range res.Subagents {
-			fmt.Fprintf(a.Stdout, "  %-10s %-10s pid=%-7d %s\n", s.Role, s.State, s.PID, s.ID)
+			u.Printf("  %-10s %-10s pid=%-7d %s\n", s.Role, s.State, s.PID, s.ID)
 		}
 	}
 	return nil
 }
 
-func yesNo(v bool) string {
+// yesNo 文件监听等布尔状态：✓ 落成功色，- 保持弱化。
+func yesNo(u *ui.Env, v bool) string {
 	if v {
-		return "✓"
+		return u.OkMark()
 	}
-	return "-"
+	return u.Muted("-")
 }
 
 func (a *App) daemonStop(args []string) error {
@@ -288,7 +300,7 @@ func (a *App) daemonStop(args []string) error {
 	if flags.boolFlag("json") {
 		return a.printJSON(map[string]any{"stopped": true})
 	}
-	fmt.Fprintln(a.Stdout, "✓ 守护进程已停止")
+	a.ui().OK("", "守护进程已停止")
 	return nil
 }
 
@@ -312,8 +324,10 @@ func (a *App) daemonInstallAutostart(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.Stdout, "✓ 开机自启已登记（%s）\n", st.Detail)
-	fmt.Fprintf(a.Stdout, "  登录后将以: %s daemon run 拉起守护进程\n", exe)
+	u := a.ui()
+	// 保留原括号文案（用 OKf 显式组装）：统一的是符号与色彩，不是标点。
+	u.OKf("%s 开机自启已登记（%s）", u.OkMark(), st.Detail)
+	u.Printf("%s %s daemon run 拉起守护进程\n", u.Muted("  登录后将以:"), exe)
 	return nil
 }
 
@@ -325,7 +339,7 @@ func (a *App) daemonUninstallAutostart(args []string) error {
 		}
 		return err
 	}
-	fmt.Fprintln(a.Stdout, "✓ 开机自启已移除（正在运行的守护进程不受影响）")
+	a.ui().OK("", "开机自启已移除（正在运行的守护进程不受影响）")
 	return nil
 }
 

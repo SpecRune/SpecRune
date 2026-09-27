@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"specrune/internal/trellis"
+	"specrune/internal/ui"
 )
 
 // workflowHashKey 是 workflow.md 在 .template-hashes.json 里的清单键。
@@ -178,11 +179,11 @@ func (a *App) printWorkflowListing() {
 // 也是默认项——它是 init 的默认内容，回车即回到默认。
 func (a *App) chooseWorkflowTemplate() string {
 	templates := trellis.WorkflowTemplates()
-	items := make([]optionItem, 0, len(templates))
+	items := make([]ui.Option, 0, len(templates))
 	for _, t := range templates {
-		items = append(items, optionItem{
-			label: fmt.Sprintf("%s — %s：%s", t.ID, t.DisplayName, t.Description),
-			value: t.ID,
+		items = append(items, ui.Option{
+			Label: fmt.Sprintf("%s — %s：%s", t.ID, t.DisplayName, t.Description),
+			Value: t.ID,
 		})
 	}
 	return a.chooseOption("选择 workflow 模板：", items, 0)
@@ -191,11 +192,11 @@ func (a *App) chooseWorkflowTemplate() string {
 // workflowConflictOptions 是被改动的 workflow.md 的三选一。
 // 默认项是覆盖（与上游 inquirer 首项默认一致）：用户已显式选定模板，
 // 覆盖是主意图；想保守可手动选 .new 或跳过。
-func workflowConflictOptions() []optionItem {
-	return []optionItem{
-		{label: "覆盖（替换本地改动，可先 --create-new 留副本）", value: "overwrite"},
-		{label: "写入 workflow.md.new，保留当前文件", value: "create-new"},
-		{label: "跳过（不做任何改动）", value: "skip"},
+func workflowConflictOptions() []ui.Option {
+	return []ui.Option{
+		{Label: "覆盖（替换本地改动，可先 --create-new 留副本）", Value: "overwrite"},
+		{Label: "写入 workflow.md.new，保留当前文件", Value: "create-new"},
+		{Label: "跳过（不做任何改动）", Value: "skip"},
 	}
 }
 
