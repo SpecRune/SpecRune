@@ -1,6 +1,6 @@
 # 质量规范
 
-> 覆盖依赖纪律、构建入口、测试纪律、jscompat 铁律与注释约定。
+> 覆盖依赖纪律、构建入口、静态检查（go fix）、测试纪律、jscompat 铁律与注释约定。
 > 这些多数是**发生过事故或被明确裁决过**的规则，来源笔记都给出链接。
 
 ---
@@ -15,6 +15,30 @@
 - 构建产物落仓库根 `bin/`，不进 Go module。
 - go-task 的 `dir` 必须写 task 级——**cmd 级 `dir` 会被静默忽略**（go-task 3.53.1
   实测）。
+
+## 静态检查：`go fix` 必跑
+
+本仓库工具链（go 1.27）的 `go fix`（cmd/fix）内置了 26 个现代化分析器
+（rangeint、minmax、stringsseq、mapsloop、slicescontains、errorsastype、newexpr
+等，全集见 `go tool fix help`）。现代化债**随工具链演进持续新增**：2d96590 一次
+清扫约 40 个文件后，同一检查立刻又命中 2 处 rangeint——一次性清理追不上，必须
+进常规门禁。
+
+- **提交前必跑 `go fix -diff ./...`**：只读检查，有可现代化项时打统一补丁并以
+  非零码退出。注意带 `./...`——裸 `go fix` 只作用于当前目录的包。
+- **命中后的处置二选一**：
+  - **应用**：`go fix ./...` 原地改写，随后**必须全量编译 + 测试**——fixer 建议
+    可能编译不过（见下「已知坏建议」），盲目接受会破坏构建。
+  - **拒绝**：确属误报或损害可读性时保持原样，并在现场留「为什么不能换」注释
+    （范本：`internal/mem/sqlite.go` 的 `primaryCodeOf`）。拒绝类残留会让
+    `-diff` 恒非零（cmd/fix 没有逐行抑制指令），属已知噪声：门禁看「每条命中
+    都已处置且留痕」，不硬卡退出码。
+- **已知坏建议**（拒绝前先对号）：`errorsastype` 对「非 error 接口的 `errors.As`
+  目标」会给出编译不过的建议——`errors.As` 允许任意接口类型作 target，而
+  `errors.AsType[E]` 约束 `E error`，cmd/fix 不识别这个差异（2026-09-27 实测：
+  建议代码报 `interface{Code() int} does not satisfy error`）。
+- 现代化改写**单独成 `chore:` 提交**（沿用 2d96590 形态），不与功能改动混提，
+  便于回溯与还原。
 
 ## 依赖纪律：stdlib 优先
 
@@ -83,5 +107,8 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 ## 提交前自查
 
 ```bash
-cd core && gofmt -l . && go vet ./... && go test ./... -count=1
+cd core && go fix -diff ./... && gofmt -l . && go vet ./... && go test ./... -count=1
 ```
+
+`go fix -diff` 因拒绝类残留恒非零时，以上一条命令的「逐条处置并留痕」为准
+（见「静态检查：`go fix` 必跑」）。
