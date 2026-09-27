@@ -15,7 +15,6 @@ package mem
 
 import (
 	"encoding/json"
-	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -393,9 +392,6 @@ func toISOFromEpoch(v any) string {
 
 // isoFromTime 按 JS 的格式输出时间。
 func isoFromTime(t time.Time) string { return t.UTC().Format(isoMillisFormat) }
-
-// nowISO 返回当前时间的 ISO 字符串。
-func nowISO() string { return isoFromTime(time.Now()) }
 
 // parseISOMillis 把时间戳字符串解析成 Unix 毫秒；不可解析返回 ok=false。
 //
@@ -786,46 +782,9 @@ func absClean(p string) string {
 	return filepath.Clean(abs)
 }
 
-// jsonObject 解析一个 JSON 对象；非对象返回 nil。
-func jsonObject(raw []byte) map[string]any {
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil
-	}
-	obj, ok := v.(map[string]any)
-	if !ok {
-		return nil
-	}
-	return obj
-}
-
-// parseJSONValue 解析 JSON 字符串里的对象（SQLite 的 data 列用它）。
-func parseJSONValue(raw string) map[string]any {
-	if strings.TrimSpace(raw) == "" {
-		return nil
-	}
-	return jsonObject([]byte(raw))
-}
-
 func str(v any) string {
 	s, _ := v.(string)
 	return s
-}
-
-func strNonEmpty(v any) string {
-	s, _ := v.(string)
-	if s == "" {
-		return ""
-	}
-	return s
-}
-
-func num(v any) (float64, bool) {
-	f, ok := v.(float64)
-	if !ok {
-		return 0, false
-	}
-	return f, true
 }
 
 func obj(v any) map[string]any {
@@ -895,12 +854,4 @@ func (w *Warnings) List() []Warning {
 		return nil
 	}
 	return w.items
-}
-
-func fmtCode(code, message string) Warning {
-	return Warning{Code: code, Message: message}
-}
-
-func errf(format string, args ...any) error {
-	return fmt.Errorf(format, args...)
 }

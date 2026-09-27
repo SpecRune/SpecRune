@@ -13,6 +13,6 @@ import (
 // 已覆盖：internal/cli、internal/daemon。生产二进制不经过任何 TestMain，
 // 不受影响。
 func TestMain(m *testing.M) {
-	os.Setenv("SPECRUNE_NO_DAEMON_SPAWN", "1")
+	_ = os.Setenv("SPECRUNE_NO_DAEMON_SPAWN", "1")
 	os.Exit(m.Run())
 }

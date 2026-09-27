@@ -415,7 +415,9 @@ func TestBootstrapPRDMatchesScaffoldedSpecFiles(t *testing.T) {
 		text := string(prd)
 
 		for _, layer := range tc.wantDirs {
-			if !strings.Contains(text, "### "+strings.Title(layer)+" guidelines") {
+			// 层名是固定的小写单词（backend/frontend），整篇小写比较即可，
+			// 无需 strings.Title（Go 1.18 起已废弃）。
+			if !strings.Contains(strings.ToLower(text), "### "+strings.ToLower(layer)+" guidelines") {
 				continue
 			}
 			dir := filepath.Join(root, DirWorkflow, DirSpec, layer)

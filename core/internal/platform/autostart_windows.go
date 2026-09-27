@@ -24,7 +24,7 @@ func autostartStatus() (AutostartStatus, error) {
 		// 键不存在 = 从未登记过，属正常状态。
 		return AutostartStatus{}, nil
 	}
-	defer key.Close()
+	defer func() { _ = key.Close() }()
 	val, _, err := key.GetStringValue(autostartValueName)
 	if err == registry.ErrNotExist {
 		return AutostartStatus{}, nil
@@ -40,7 +40,7 @@ func installAutostart(exe string) (AutostartStatus, error) {
 	if err != nil {
 		return AutostartStatus{}, err
 	}
-	defer key.Close()
+	defer func() { _ = key.Close() }()
 	cmd := AutostartCommand(exe)
 	if err := key.SetStringValue(autostartValueName, cmd); err != nil {
 		return AutostartStatus{}, err
@@ -60,7 +60,7 @@ func removeAutostart() error {
 	if err != nil {
 		return err
 	}
-	defer key.Close()
+	defer func() { _ = key.Close() }()
 	if err := key.DeleteValue(autostartValueName); err != nil {
 		return fmt.Errorf("删除 Run 键值失败: %w", err)
 	}

@@ -19,7 +19,7 @@ func newTestDB(t *testing.T, name string, statements ...string) string {
 	}
 	for _, stmt := range statements {
 		if _, err := db.Exec(stmt); err != nil {
-			db.Close()
+			_ = db.Close()
 			t.Fatalf("exec %q: %v", stmt, err)
 		}
 	}
@@ -41,7 +41,7 @@ func TestSQLiteScanTableValueTypes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenSQLiteReadOnly: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	rows, err := db.ScanTable("t")
 	if err != nil {
@@ -94,7 +94,7 @@ func TestSQLiteSeesUncheckpointedWAL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open writer: %v", err)
 	}
-	defer writer.Close()
+	defer func() { _ = writer.Close() }()
 	if _, err := writer.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		t.Fatalf("journal_mode=WAL: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestSQLiteSeesUncheckpointedWAL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenSQLiteReadOnly: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	rows, err := db.ScanTable("t")
 	if err != nil {
@@ -132,7 +132,7 @@ func TestSQLiteMissingTableAndRootPage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenSQLiteReadOnly: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	tables, err := db.ListTables()
 	if err != nil {
@@ -173,7 +173,7 @@ func TestSQLiteScanTableWhereAndDiscard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenSQLiteReadOnly: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	rows, err := db.ScanTableWhere("t", func(row SQLiteRow) bool {
 		return row["session_id"] == "s1"
@@ -210,7 +210,7 @@ func TestSQLiteSnapshotDriftDetected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenSQLiteReadOnly: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// 打开之后再动源文件，指纹就与打开时不一致了。
 	writer, err := sql.Open("sqlite", path)
@@ -220,7 +220,7 @@ func TestSQLiteSnapshotDriftDetected(t *testing.T) {
 	if _, err := writer.Exec("INSERT INTO t VALUES('b')"); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
-	writer.Close()
+	_ = writer.Close()
 	// 确保 size/mtime 确实变了（文件系统 mtime 粒度可能较粗）。
 	if fi, err := os.Stat(path); err == nil {
 		if db.stamp.sameAs(sqliteStamp{size: fi.Size(), modTime: fi.ModTime(), info: fi}) {
@@ -413,14 +413,14 @@ func TestSQLitePathWithHashReadsCorrectFile(t *testing.T) {
 		t.Fatalf("open writer: %v", err)
 	}
 	if _, err := db.Exec("CREATE TABLE t(id TEXT)"); err != nil {
-		db.Close()
+		_ = db.Close()
 		t.Fatalf("create: %v", err)
 	}
 	if _, err := db.Exec("INSERT INTO t VALUES('found')"); err != nil {
-		db.Close()
+		_ = db.Close()
 		t.Fatalf("insert: %v", err)
 	}
-	db.Close()
+	_ = db.Close()
 
 	path := filepath.Join(dir, "hash#tag.db")
 	if err := os.Rename(plain, path); err != nil {
@@ -431,7 +431,7 @@ func TestSQLitePathWithHashReadsCorrectFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenSQLiteReadOnly: %v", err)
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 	rows, err := reader.ScanTable("t")
 	if err != nil {
 		t.Fatalf("ScanTable: %v", err)

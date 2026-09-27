@@ -533,19 +533,6 @@ func ShellTicketDirs(repoRoot string) []string {
 	}
 }
 
-// shellTicket 是票据的磁盘结构。
-type shellTicket struct {
-	contextKey string
-	cwd        string
-	fresh      bool
-	subs       []ticketSubcommand
-}
-
-type ticketSubcommand struct {
-	name    string
-	taskRef string
-}
-
 // lookupShellTicketContextKey 从一张短命票据里解析会话身份。
 //
 // 这个机制存在的理由是实测结论：**没有任何被调研的平台会把会话 id

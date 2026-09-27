@@ -170,7 +170,7 @@ func WithSQLiteDB[T any](
 		PushSQLiteWarning(warnings, dbPath, err, copy)
 		return fallback
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	value, err := run(db)
 	if err != nil {

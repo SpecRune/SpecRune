@@ -19,14 +19,14 @@ import (
 // t.TempDir() 的临时仓库根登记进 repos.json，测试结束目录删除后就是死路径。
 // 所以运行前快照、运行后差集注销（实现见 registry_cleanup_test.go）。
 func TestMain(m *testing.M) {
-	os.Setenv("SPECRUNE_NO_DAEMON_SPAWN", "1")
+	_ = os.Setenv("SPECRUNE_NO_DAEMON_SPAWN", "1")
 	// 剥离仓库定位环境变量：repoRoot() 的解析顺序是 --repo → SPECRUNE_REPO →
 	// 从 Cwd 向上找。测试全靠 App.Cwd 指向 t.TempDir() 隔离，但在 SpecRune
 	// 自家会话（子代理）里跑 go test 时，环境带着 SPECRUNE_REPO 指向真实
 	// 仓库根，所有隔离全部失效——2026-09-26 事故：生命周期测试对真实仓库
 	// 执行了 uninstall --yes，删掉了整个 dogfood .trellis/。环境变量只能在
 	// 进程级预设，TestMain 是唯一能赶在所有测试之前剥掉它的位置。
-	os.Unsetenv("SPECRUNE_REPO")
+	_ = os.Unsetenv("SPECRUNE_REPO")
 	before, snapErr := registeredRoots()
 	if snapErr != nil {
 		fmt.Fprintf(os.Stderr, "specrune 测试: 快照仓库注册表失败（跳过退出时清理）: %v\n", snapErr)

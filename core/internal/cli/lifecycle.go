@@ -914,7 +914,7 @@ func collectPrunableDirectories(projectRoot string, plan *trellis.ManagedRemoval
 				empty = false
 				break
 			}
-			if !(childInfo.IsDir() && childInfo.Mode()&os.ModeSymlink == 0 && candidates[child] && willBeEmpty(child)) {
+			if !childInfo.IsDir() || childInfo.Mode()&os.ModeSymlink != 0 || !candidates[child] || !willBeEmpty(child) {
 				empty = false
 				break
 			}

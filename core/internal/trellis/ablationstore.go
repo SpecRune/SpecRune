@@ -1081,7 +1081,7 @@ func acquireAblationLock(paths TransactionPaths) error {
 	for range 2 {
 		f, err := os.OpenFile(paths.LockFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err == nil {
-			_, _ = f.WriteString(fmt.Sprintf("%d", os.Getpid()))
+			_, _ = fmt.Fprintf(f, "%d", os.Getpid())
 			_ = f.Close()
 			return nil
 		}

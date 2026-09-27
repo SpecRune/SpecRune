@@ -177,7 +177,7 @@ func TestCheckboxRejectsNonTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	e := NewEnvWith(&strings.Builder{}, true, true, true)
 	if _, err := e.Checkbox(f, "标题", []CheckItem{{Label: "a", Desc: "d"}}); err == nil {
 		t.Error("非终端文件应报错，得到 nil")

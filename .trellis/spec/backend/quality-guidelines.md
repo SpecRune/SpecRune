@@ -1,6 +1,7 @@
 # 质量规范
 
-> 覆盖依赖纪律、构建入口、静态检查（go fix）、测试纪律、jscompat 铁律与注释约定。
+> 覆盖依赖纪律、构建入口、静态检查（go fix / golangci-lint）、测试纪律、jscompat
+> 铁律与注释约定。
 > 这些多数是**发生过事故或被明确裁决过**的规则，来源笔记都给出链接。
 
 ---
@@ -8,7 +9,7 @@
 ## 构建与工具链
 
 - **唯一入口是仓库根 `Taskfile.yml`**：`task build` / `release`（三平台×两架构矩阵）/
-  `test` / `build:console` / `clean`。Go 任务统一 `dir: core`。
+  `test` / `lint` / `build:console` / `clean`。Go 任务统一 `dir: core`。
 - 静态单二进制：`CGO_ENABLED=0 go build -trimpath`（需求规格 §10）；版本号唯一
   来源是 `git describe --tags`，经 `-ldflags -X main.version` 注入。忘打 tag
   会出 `0.0.0-dev` 产物——发版清单里打 tag 在 release 之前。
@@ -39,6 +40,78 @@
   建议代码报 `interface{Code() int} does not satisfy error`）。
 - 现代化改写**单独成 `chore:` 提交**（沿用 2d96590 形态），不与功能改动混提，
   便于回溯与还原。
+
+## 静态检查：`golangci-lint` 必过
+
+`go fix` 只覆盖工具链自带的 26 个现代化分析器。另一半静态检查——未检出的错误
+返回值、无效赋值、staticcheck 规则、死代码——此前**没有任何门禁**，全靠人眼；
+2026-09-27 起 `task lint` 硬卡退出码。
+
+- **入口**：`task lint`（Taskfile.yml，`dir: core`）= `cd core && golangci-lint run ./...`。
+  退出码即门禁，不做「有命中也放过」。
+- **linter 集合 = v2 默认 `standard`**：errcheck / govet / ineffassign /
+  staticcheck / unused。配置文件是 `core/.golangci.yml`（golangci-lint v2
+  schema），只做两件事：豁免一类打印调用、关掉会截断告警的去重上限。
+  除这两条外**不钉任何东西**——linter 集合跟着默认走，要加规则先改本节。
+- **`max-same-issues` 必须为 0**：golangci-lint 默认 `max-same-issues: 3`，
+  同一类告警只吐 3 条，实测 268 条 errcheck 只显示出 12 条，「看着快修完了」
+  是截断造成的错觉。配置里关掉上限，报出来的才是全部。
+- **必须带 `./...`、必须在 `core/` 下跑**（module 边界见
+  [directory-structure.md](./directory-structure.md)）。
+- **工具缺失即失败**：不在 PATH 就该失败。Taskfile 的 precondition 打印安装
+  命令，而不是让「没跑」长得像「通过」。
+- **typecheck 先于 linter**：某包编译不过时该包所有 linter 被静默跳过，只报一条
+  `[linters_context] typechecking error`。输出里只剩编译错误时先修编译，别急着调规则。
+- **不配 Go 测试**：门禁本身就是执行时检查，跑一次即验证。Taskfile 属配置层，
+  本仓无「读配置断言内容」的测试先例（现有结构性测试锁的都是 Go 代码）——改
+  Taskfile 时同批核对本节与文末自查链。
+
+### 错误矩阵
+
+| 条件 | 现象 | 处置 |
+|------|------|------|
+| `golangci-lint` 不在 PATH | precondition 失败并打印安装命令 | 装完重跑 |
+| 某包编译不过 | `[linters_context] typechecking error`，该包零 linter 命中 | 先修编译，再看门禁结论 |
+| linter 命中 | 退出码 1，逐条 `file:line:col: message` | 修；确属无害的用显式 `_ =`，禁止整包豁免（`exclude-files` / 关 linter） |
+| 干净 | 退出码 0、无输出（缓存命中约 2s） | — |
+
+### 忽略一个错误返回值：资源 Close 写在代码里，打印豁免写在配置里
+
+两类未检查的错误分开处置，界限是**「调用方拿它能做什么」**。
+
+**一、资源 Close：写在代码里。** 关不掉就没法做任何补救，必须逐条显式承担
+（范本 `internal/daemon/client.go:176`）：
+
+```go
+// 错：defer 里静默丢掉 Close 的错误
+defer key.Close()
+
+// 对：空白赋值 = 显式承担这个错误，不靠配置白名单藏起来
+defer func() { _ = key.Close() }()
+```
+
+测试代码同样受管（`--tests` 默认开启）。2026-09-27 一次全仓清扫把这些统一成
+`_ =` / `_, _ =` 写法；清扫未完成的期间门禁保持红。
+
+**二、往 stdout/stderr 打印：豁免在配置里。** `fmt.Fprint*` 的返回值是
+`(n int, err error)`，而 CLI 的输出目标（`a.Stdout` / `a.Stderr`）断了之后
+**调用方没有任何可做的事**——管道关了命令只能退出，重写一遍也送不出去。给它
+逐条加 `_, _ =` 是 258 处纯噪声，且每个新命令都要重复一遍样板。所以这一类
+写进 `core/.golangci.yml` 的 `exclude-functions`：
+
+```yaml
+linters:
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+```
+
+**判据：能补救的写代码，补救不了的写配置。** 豁免只此三项、只豁免函数本身
+（不分调用点），别扩到 `os.ReadFile`、`db.Query` 之类真能重试或该报错的地方。
+新增豁免必须同批改本节。
 
 ## 依赖纪律：stdlib 优先
 
@@ -107,8 +180,9 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 ## 提交前自查
 
 ```bash
-cd core && go fix -diff ./... && gofmt -l . && go vet ./... && go test ./... -count=1
+# task lint 从仓库根跑（go-task 从 cwd 向上找 Taskfile.yml），其余命令在 core/
+task lint && cd core && go fix -diff ./... && gofmt -l . && go vet ./... && go test ./... -count=1
 ```
 
 `go fix -diff` 因拒绝类残留恒非零时，以上一条命令的「逐条处置并留痕」为准
-（见「静态检查：`go fix` 必跑」）。
+（见「静态检查：`go fix` 必跑」）。`task lint` 没有这种豁免：它必须零。

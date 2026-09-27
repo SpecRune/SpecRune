@@ -28,6 +28,3 @@ func unitToByte(text string, unitOff int) int { return jscompat.UnitToByte(text,
 
 // unitSlice 等价于 JS 的 `text.slice(start, end)`（单位为码元）。
 func unitSlice(text string, start, end int) string { return jscompat.UnitSlice(text, start, end) }
-
-// runeUnits 是一个字符占用的 UTF-16 码元数（BMP 1，星形 2）。
-func runeUnits(r rune) int { return jscompat.RuneUnits(r) }

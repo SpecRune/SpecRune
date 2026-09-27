@@ -31,7 +31,7 @@ func signalProbe(p *os.Process) bool {
 	if h == 0 {
 		return false
 	}
-	defer procCloseHandle.Call(h)
+	defer func() { _, _, _ = procCloseHandle.Call(h) }()
 
 	var code uint32
 	ret, _, _ := procGetExitCodeProcess.Call(h, uintptr(unsafe.Pointer(&code)))
