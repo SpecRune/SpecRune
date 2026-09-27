@@ -1,0 +1,3 @@
+{"file": "docs/需求规格.md", "reason": "验收对照：§18.2 转义模型与 API 键名不动、§18.5 全量可点击与截断可见逐项回归"}
+{"file": ".trellis/tasks/09-27-web/prd.md", "reason": "验收标准清单（R1-R4 与 4 条验收项）"}
+{"file": ".trellis/tasks/09-27-web/design.md", "reason": "视觉系统唯一权威：token/色相纪律/布局规格，检查实现走样"}
