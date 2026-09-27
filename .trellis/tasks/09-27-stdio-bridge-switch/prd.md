@@ -32,11 +32,11 @@
 
 ### B2 `hook-serve` 接管缓存与预算
 
-- `sessionctxcache`（现 `daemon/sessionctxcache.go`，134 行）移入 `hook-serve`。
+- `sessionctxcache`（现 `daemon/sessionctxcache.go`，实测 120 行）移入 `hook-serve`。
   键、TTL 1s、上限 256、NUL 分隔全部沿用（`:60-62` 的防路径歧义理由保留）。
 - **失效改为哨兵文件 mtime 比对**：写操作在 `.trellis/.runtime/` 落一个
   哨兵文件；子进程每次请求 `os.Stat` 比对 mtime，变了就清该仓库条目。
-  取代 `daemon/watch.go`（226 行 fsnotify）+ `broadcastStateChanged` 漏斗。
+  取代 `daemon/watch.go`（实测 202 行 fsnotify）+ `broadcastStateChanged` 漏斗。
   净简化：CLI 写操作天然被覆盖，而现在的 watcher 恰恰看不见它们。
 - 命中与未命中必须共用同一个 `splitResult`（`daemon/handler.go:270` 要一并搬），
   两份渲染逻辑分叉等于缓存变成「有时新有时旧」。
@@ -44,7 +44,10 @@
 
 ### B3 预算分档在桥这一侧统一
 
-- `session.context` → 800ms，其余方法 → 200ms（`需求规格.md:1332-1335`）。
+- `session.context` → 800ms，其余方法 → 200ms。**契约落点已随前序任务迁移**：
+  分档数字沿用 §25.2（`需求规格.md:1363-1368` 的表格，数字不变），
+  而「生效点移到桥这一侧」的**权威表述是新节 §26.2**（`需求规格.md:1426-1442`）。
+  实现照 §26.2 走。
 - 生效点在 `cli/hookserve.go` 侧按方法查表；TS 侧不再自带 deadline 常数。
 - **顺带修掉 Pi 的活 bug**：`extension.ts:48` 至今是单一
   `CONTEXT_DEADLINE_MS = 200`，`send()`（`:238`）对所有方法统一使用——
