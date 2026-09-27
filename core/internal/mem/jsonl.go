@@ -44,7 +44,7 @@ func ReadJSONL(file string, visit JSONLVisitor) {
 	if err != nil {
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	buf := make([]byte, jsonlChunkSize)
 	leftover := ""

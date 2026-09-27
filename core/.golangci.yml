@@ -1,0 +1,18 @@
+version: "2"
+
+linters:
+  settings:
+    errcheck:
+      # CLI 往 stdout/stderr 写输出的返回值不检查：管道断了命令也只能退出，
+      # 逐条加 `_, _ =` 是纯噪声（本仓库曾有 258 处）。真正的资源泄漏
+      # （db.Close / f.Close / rows.Close）不在豁免内，仍然逐条显式处理。
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+
+issues:
+  # 默认的 max-same-issues=3 会把同类告警截断成 3 条，让人误以为问题只有十几条
+  # （实测 268 条只报出 12 条）。关掉上限，报出来的就是全部。
+  max-same-issues: 0
+  max-issues-per-linter: 0

@@ -259,17 +259,18 @@ func (s *Server) serveConn(raw net.Conn) {
 	}()
 
 	h := &handler{server: s, conn: conn}
-	if err := ipc.ServeConnWithAuth(conn, h, s.authorize()); err != nil {
-		select {
-		case <-conn.Done():
-		default:
-			// 令牌不对是安全事件，必须留痕：它能解释「为什么某个客户端
-			// 今天突然全都调不通」，否则用户只会看到一片RPC错误。
-			if errors.Is(err, ipc.ErrUnauthorized) {
-				s.Logf("拒绝未授权连接: %v", err)
-			} else {
-				s.Logf("连接结束: %v", err)
-			}
+	// ServeConnWithAuth 的请求循环没有正常返回路径（读失败/鉴权失败/写失败
+	// 才会 return），返回值恒非 nil，故不判断错误是否为空。
+	err := ipc.ServeConnWithAuth(conn, h, s.authorize())
+	select {
+	case <-conn.Done():
+	default:
+		// 令牌不对是安全事件，必须留痕：它能解释「为什么某个客户端
+		// 今天突然全都调不通」，否则用户只会看到一片RPC错误。
+		if errors.Is(err, ipc.ErrUnauthorized) {
+			s.Logf("拒绝未授权连接: %v", err)
+		} else {
+			s.Logf("连接结束: %v", err)
 		}
 	}
 }

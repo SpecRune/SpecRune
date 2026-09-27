@@ -361,10 +361,7 @@ func walkMainChain(bundle *sessionBundle) ([]slimNode, bool) {
 	var chain []slimNode
 	seen := map[float64]bool{}
 	cur := tip
-	for {
-		if seen[cur.NodeID] {
-			break
-		}
+	for !seen[cur.NodeID] {
 		seen[cur.NodeID] = true
 		chain = append(chain, cur)
 		if cur.ParentNodeID == nil {

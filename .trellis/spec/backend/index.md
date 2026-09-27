@@ -16,7 +16,7 @@
 | [storage-guidelines.md](./storage-guidelines.md) | SQLite 只读读取器、`.trellis/.specrune` 写命名空间、清单与迁移 |
 | [error-handling.md](./error-handling.md) | 错误类型、哨兵错误、降级契约、退出码 |
 | [logging-guidelines.md](./logging-guidelines.md) | 注入式 `log.Logger`、daemon.log、stdout/stderr 约定 |
-| [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix）、测试纪律、jscompat 铁律、构建入口、注释约定 |
+| [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、测试纪律、jscompat 铁律、构建入口、注释约定 |
 
 ---
 

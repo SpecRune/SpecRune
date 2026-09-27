@@ -305,7 +305,6 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 
 	budget := &Budget{MaxTotal: maxTotal}
 	var parts []string
-	var blocks []materialized
 
 	for _, c := range cands {
 		items := materializeCandidate(repoRoot, c, budget, maxFile, maxArtifact)
@@ -338,7 +337,6 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 				})
 			}
 			parts = append(parts, m.Block)
-			blocks = append(blocks, m)
 		}
 	}
 

@@ -277,7 +277,7 @@ func validateSQLiteHeader(mainPath string) error {
 	if err != nil {
 		return newSQLiteParseCause("cannot read db file: "+mainPath, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	head := make([]byte, sqliteDBHeaderSize)
 	if _, err := io.ReadFull(f, head); err != nil {
@@ -310,10 +310,10 @@ func openSQLiteHandle(mainPath string) (*sql.DB, func(), error) {
 	// 一个连接足够，也让「同一个句柄内」的读都落在同一份快照上。
 	db.SetMaxOpenConns(1)
 	if err := db.Ping(); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, nil, err
 	}
-	return db, func() { db.Close() }, nil
+	return db, func() { _ = db.Close() }, nil
 }
 
 // openViaTempCopy 把 db/-wal/-shm 复制到临时目录后再只读打开。
@@ -325,7 +325,7 @@ func openViaTempCopy(mainPath string) (*sql.DB, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	cleanup := func() { os.RemoveAll(dir) }
+	cleanup := func() { _ = os.RemoveAll(dir) }
 
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		src := mainPath + suffix
@@ -347,12 +347,12 @@ func openViaTempCopy(mainPath string) (*sql.DB, func(), error) {
 	}
 	db.SetMaxOpenConns(1)
 	if err := db.Ping(); err != nil {
-		db.Close()
+		_ = db.Close()
 		cleanup()
 		return nil, nil, err
 	}
 	return db, func() {
-		db.Close()
+		_ = db.Close()
 		cleanup()
 	}, nil
 }
@@ -362,13 +362,13 @@ func copyFileTo(dst, src string) error {
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	out, err := os.Create(dst)
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
+		_ = out.Close()
 		return err
 	}
 	return out.Close()
@@ -458,7 +458,7 @@ func (db *SQLiteReadOnly) ListTables() ([]SQLiteTableInfo, error) {
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		var collected []SQLiteTableInfo
 		for rows.Next() {
 			var name string
@@ -540,7 +540,7 @@ func (db *SQLiteReadOnly) ScanTableWhere(tableName string, pred func(SQLiteRow) 
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 
 		cols, err := rows.Columns()
 		if err != nil {

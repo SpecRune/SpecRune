@@ -25,7 +25,7 @@ import (
 // JS 剥离 U+FEFF(BOM)，Python 不剥离。剥离并集意味着「在这里被接受」
 // 的字符串在任何一侧 trim 之后都不会变成空，于是不会出现「创建通过、
 // 归档时被另一个实现判为空标题」这种跨实现不一致。
-const BlankChars = "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680" +
+const BlankChars = "\t\n\v\f\r\x1c\x1d\x1e\x1f \u0085\u00a0\u1680" +
 	"\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
 	"\u2028\u2029\u202f\u205f\u3000\ufeff"
 
@@ -37,7 +37,7 @@ func StripBlank(v string) string { return strings.Trim(v, BlankChars) }
 // 与 BlankChars 的差别只有一项：不含 U+FEFF（BOM）。需要与 Python 产物
 // 逐字节比对的地方（workflow.md 的章节切分）必须用这一份，否则一个
 // 结尾的 BOM 会让我们的输出比上游少一行。
-const PyBlankChars = "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680" +
+const PyBlankChars = "\t\n\v\f\r\x1c\x1d\x1e\x1f \u0085\u00a0\u1680" +
 	"\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
 	"\u2028\u2029\u202f\u205f\u3000"
 

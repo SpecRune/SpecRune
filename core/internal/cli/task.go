@@ -1182,11 +1182,3 @@ func statusValues() string {
 type silentExit struct{ code int }
 
 func (e *silentExit) Error() string { return fmt.Sprintf("exit %d", e.code) }
-
-// exitCode 从错误里提取退出码。
-func exitCode(err error) int {
-	if se, ok := err.(*silentExit); ok {
-		return se.code
-	}
-	return 1
-}

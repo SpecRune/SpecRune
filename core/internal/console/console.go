@@ -18,14 +18,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"specrune/internal/daemon"
 	"specrune/internal/ipc"
-	"specrune/internal/platform"
 	"specrune/internal/trellis"
 )
 
@@ -509,8 +507,8 @@ func (s *Server) handleSubagents(w http.ResponseWriter, r *http.Request) {
 // 卡）要么频繁（每个打开的标签页都在打磁盘）。SSE 让服务端决定何时推送，
 // 而推送的触发源现在是守护进程的通知广播——同一个真相来源。
 //
-// changed 有两个来源：守护进程通知（秒以下的延迟），以及下面那个 5s
-// 兜底 tick（通知连接不可用时的保底）。前端对两者一视同仁。
+// changed 只有一个来源：守护进程通知（秒以下的延迟）。通知连接不可用时
+// 由下面那个 5s 兜底 tick 顶上（事件名是 tick）。前端对两者一视同仁。
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -553,9 +551,6 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.event, ev.data)
 			flusher.Flush()
 		case <-fallback.C:
-			fmt.Fprintf(w, "event: changed\ndata: %s\n\n", time.Now().Format(time.RFC3339))
-			flusher.Flush()
-		case <-fallback.C:
 			fmt.Fprintf(w, "event: tick\ndata: %s\n\n", time.Now().Format(time.RFC3339))
 			flusher.Flush()
 		case <-heartbeat.C:
@@ -572,9 +567,3 @@ func (s *Server) Addr() string {
 	}
 	return s.opts.Addr
 }
-
-// openBrowser 尝试打开系统浏览器。
-func openBrowser(url string) error { return platform.OpenURL(url) }
-
-// itoa 供模板拼接使用。
-func itoa(n int) string { return strconv.Itoa(n) }
