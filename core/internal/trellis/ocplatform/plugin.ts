@@ -441,8 +441,13 @@ async function injectContext(ev: ContextEvent, repoRoot: string): Promise<void> 
       }, repoRoot);
       const parts: string[] = [];
       if (split.ok && split.value?.volatile) parts.push(split.value.volatile);
-      const hasBreadcrumb = Boolean(wf.ok && wf.value?.block && !wf.value.skipped);
-      if (hasBreadcrumb) parts.push(wf.value!.block!);
+      // 面包屑取一次并就地判空：skipped 的空块不是故障，是「本轮按配置不注入」。
+      // 用三元取值而不是 Boolean(...) 中间别名：别名会切断控制流窄化，
+      // 迫使后面用 `!` 断言 `wf.value`（tsc TS2339）。
+      const crumb =
+        wf.ok && wf.value?.block && !wf.value.skipped ? wf.value.block : undefined;
+      if (crumb) parts.push(crumb);
+      const hasBreadcrumb = crumb !== undefined;
       if (parts.length > 0) {
         const text = parts.join("\n\n");
         ev.messages.push({

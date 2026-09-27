@@ -67,6 +67,19 @@ const TOOL_NAME = "specrune_subagent";
 // 置于 prompt 之首，保持「上下文块可被识别去重」的约定（§4.3-2）。
 const INJECTION_SENTINEL = "<!-- trellis-hook-injected -->";
 
+// SPECRUNE_PLUGIN_DEBUG 打开后，注入的关键节点各打一行到 stderr，格式与
+// `ocplatform/plugin.ts` 逐字对齐。
+//
+// 为什么 Pi 侧也需要：Pi 曾经每轮静默丢掉稳定段与易变段（单一 200ms 预算对
+// 372ms 实测成本，§25.1），而**外部看不出任何异常**——「没注入」和「注入了
+// 但内容为空」在宿主日志里是同一件事。修好之后如果仍然没有观测口，下一次
+// 静默退化又会无人察觉。§26.2 的验收口径「Pi 侧首次出现这两行」依赖它。
+const DEBUG = process.env["SPECRUNE_PLUGIN_DEBUG"] === "1";
+
+function debug(msg: string): void {
+  if (DEBUG) process.stderr.write(`[specrune] ${msg}\n`);
+}
+
 
 // ── per-call 注入桥（§4.3-3 / §26.1） ──────────────────────────────────
 //
@@ -721,6 +734,11 @@ export default function specruneExtension(pi: PiApi): void {
       if (fetched !== null) {
         stable = fetched;
         boundedSet(stableCache, scoped, stable);
+        debug(`注入 STABLE ${Buffer.byteLength(stable, "utf8")} 字节 session=${key}`);
+      } else {
+        // stable 为 undefined 即微缓存本就没命中，没有可回退的东西——如实记跳过。
+        // 「没注入」与「注入了但内容为空」在宿主日志里必须能被区分（§3.4）。
+        debug("跳过 STABLE：桥不可用（本轮无微缓存）");
       }
     }
 
@@ -744,7 +762,17 @@ export default function specruneExtension(pi: PiApi): void {
           content: `${INJECTION_SENTINEL}\n${combined}`,
           display: false,
         };
+        const hasCrumb = !!breadcrumb && breadcrumb.trim().length > 0;
+        debug(`注入易变段 ${Buffer.byteLength(combined, "utf8")} 字节（面包屑 ${hasCrumb ? "有" : "无"}）`);
+      } else if (combined) {
+        // append-only 的正常结果：与上一轮逐字节相同就不重复送达（§4.3-1）。
+        // 这不是降级，如实记成「未变化」而不是「跳过」，免得被误读成故障。
+        debug("易变段未变化：与上一轮逐字节相同，按 append-only 不重复送达");
+      } else {
+        debug("跳过易变段：桥返回空段");
       }
+    } else {
+      debug("跳过易变段：桥不可用（保留上一轮的块，不阻塞本轮）");
     }
 
     if (!stable) return message ? { message } : undefined;
