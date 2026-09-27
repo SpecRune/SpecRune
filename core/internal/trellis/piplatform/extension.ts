@@ -17,11 +17,13 @@
  *
  * 三个必须遵守的契约：
  *
- * 1. 逐轮上下文走常驻连接，不 spawn。
- *    §4.3-3：每轮禁止创建进程。稳定段进 pi 的结构化 prompt 段
- *    （systemPromptOptions.sections，pi 负责逐字节稳定与 delta 追补）；
- *    易变段与面包屑走 append-only 消息。单次往返 200ms deadline，超时即降级，
- *    不阻塞推理循环。只有子代理的 context compile（非逐轮）仍走异步 execFile。
+ * 1. 逐轮上下文走 per-call stdio 桥：每次请求 spawn 一个 `specrune hook-serve`
+ *    子进程，发一帧、读一帧、随即终止（需求规格 §26.1）。
+ *    §4.3-3 的意图是「注入不阻塞推理循环」，它的实现形态是 per-call：宿主永远
+ *    只等 BRIDGE_FALLBACK_MS，超时即降级，绝不把进程留在后台。
+ *    稳定段进 pi 的结构化 prompt 段（systemPromptOptions.sections，pi 负责
+ *    逐字节稳定与 delta 追补）；易变段与面包屑走 append-only 消息。
+ *    只有子代理的 context compile（非逐轮）仍走异步 execFile。
  *
  * 2. CLI 调用全部异步。
  *    曾经 `specrune_subagent` 同步等待子代理跑完（阻塞 pi 主进程事件循环，
@@ -44,10 +46,19 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 const BIN = (process.env.SPECRUNE_BIN || "").trim() || "specrune";
-// 单次取上下文的硬超时（§4.3-3）：超时即降级，绝不阻塞推理循环。
-const CONTEXT_DEADLINE_MS = 200;
+// BRIDGE_FALLBACK_MS 是「等不到响应就降级」的兜底，**不是**决定成败的预算。
+//
+// 预算档位表只在 Go 侧（`cli/hookserve.go` 按方法查表，需求规格 §26.2）：两个宿主
+// 共用同一座桥，预算只能有一个来源。这里曾是一个对所有方法统一使用的 200ms，
+// 于是 Pi 的 `session.context`（实测净成本 372ms）**至今每轮静默超时**——稳定段
+// 与易变段一直在丢，只有不跑 git 的面包屑能到，症状是「注入只有一点引导」且零
+// 报错（§25.1）。
+//
+// 它必须大于桥的最高档（800ms），否则兜底会抢在档位之前掐掉请求，那等于把预算
+// 又搬回 TS 侧。它只负责「桥已经没了 / 卡住了」这两种情况。
+const BRIDGE_FALLBACK_MS = 1_500;
 // 子代理 context compile 不是逐轮调用，给进程启动留更宽裕的余量；
-// 逐轮路径已不 spawn，这个上限不落在用户每一轮的关键路径上。
+// 逐轮路径由 BRIDGE_FALLBACK_MS 兜底，这个上限不落在每一轮的关键路径上。
 const CLI_TIMEOUT_MS = 20000;
 const RUNTIME_CONTEXT_TYPE = "specrune-runtime-context";
 const TOOL_NAME = "specrune_subagent";
@@ -57,15 +68,15 @@ const TOOL_NAME = "specrune_subagent";
 const INJECTION_SENTINEL = "<!-- trellis-hook-injected -->";
 
 
-// ── 常驻注入桥（§4.3-3） ──────────────────────────────────────────────
+// ── per-call 注入桥（§4.3-3 / §26.1） ──────────────────────────────────
 //
-// 逐轮上下文获取必须走已建立的常驻连接、硬 deadline——不得每轮 spawn。
+// 逐轮上下文获取走「每次调用 spawn 一个 `specrune hook-serve` 子进程，发一帧、
+// 读一帧、随即终止」。宿主只等 BRIDGE_FALLBACK_MS，超时即降级，绝不阻塞推理循环。
 //
 // 为什么不是直连守护进程套接字：Pi 由 Node 启动，而 Node 在 Windows 上不
 // 支持 AF_UNIX（Node v26 实测连自己建的 .sock 都 EACCES）；OpenCode 能直连
-// 是因为它跑在 Bun 上。于是改由本扩展 spawn 一个常驻的 `specrune hook-serve`
-// 子进程，复用它的 stdin/stdout 帧管道——一次建立、逐轮往返，跨平台可行，
-// 领域逻辑仍全在 Go 一处（§4.3-5）。
+// 是因为它跑在 Bun 上。于是改由本扩展 spawn `hook-serve` 子进程，用它的
+// stdin/stdout 帧管道——跨平台可行，领域逻辑仍全在 Go 一处（§4.3-5）。
 
 const MAX_SPAWN_FAILURES = 3;
 const RETRY_COOLDOWN_MS = 30_000;
@@ -82,6 +93,25 @@ function encodeFrame(obj: unknown): Buffer {
   return Buffer.concat([Buffer.from(`Content-Length: ${payload.length}${HEADER_END}`, "utf8"), payload]);
 }
 
+// decodeFrame 从缓冲里解出**一帧**。
+//
+// 返回 undefined 表示半截帧（等更多字节），null 表示头坏了（整条流已废）。
+// per-call 下只读一帧，所以解出即返回，不扫「缓冲里剩下的所有帧」。
+function decodeFrame(buf: Buffer): Record<string, unknown> | undefined | null {
+  const headerEnd = buf.indexOf(HEADER_END);
+  if (headerEnd < 0) return undefined;
+  const m = /Content-Length:\s*(\d+)/i.exec(buf.subarray(0, headerEnd).toString("utf8"));
+  if (!m) return null;
+  const length = parseInt(m[1], 10);
+  const start = headerEnd + HEADER_END.length;
+  if (buf.length < start + length) return undefined;
+  try {
+    return JSON.parse(buf.subarray(start, start + length).toString("utf8")) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 interface CallResult<T> {
   ok: boolean;
   value?: T;
@@ -89,162 +119,141 @@ interface CallResult<T> {
   message?: string;
 }
 
-// HookBridge 持有一个常驻 `specrune hook-serve` 子进程。
+// HookBridge 是一次性的注入桥：**每次调用 spawn 一个 `specrune hook-serve`
+// 子进程，发一帧、读一帧、随即终止**（需求规格 §26.1）。
 //
-// 超时或子进程退出时销毁它、让下一次调用重起：挂在管道上的等待无法真正取消，
-// 只有丢弃整条流才能保证随后的响应不会被错配（与 §4.3-3 对套接字的
-// 「超时销毁连接」同一理由）。
+// 为什么不常驻：常驻唯一的收益是省掉重复的 `BuildSessionContext`（实测净成本
+// 372ms），而那个节省**从不发生**——缓存 TTL 1s，而 `session.context` 每轮只调
+// 一次、轮次间隔秒到分钟，缓存永远命中不了（§26.3 的实测：睡 1.5s 后的第三次
+// 调用 367ms ≈ 首次 378ms）。于是常驻每轮都在白养一个进程，只多付约 18ms 的
+// 启动成本，换来的却是一整类「长命进程里的状态需要保持新鲜」的 bug。
+// per-call 之后新进程没有状态，也就不需要新鲜。
+//
+// 一句话推论，也是这套实现比常驻版简单得多的原因：**一次调用只发一帧、只读
+// 一帧，所以响应错配在结构上不可能发生**。child 引用、请求表、按 id 配对、
+// 存活探测、跨调用的缓冲累积全都不需要——它们都是为常驻服务的。
 class HookBridge {
-  private child: ReturnType<typeof spawn> | null = null;
-  private buf = Buffer.alloc(0);
-  private pending = new Map<
-    number,
-    { resolve: (v: CallResult<unknown>) => void; timer: ReturnType<typeof setTimeout> }
-  >();
-  private nextId = 1;
-  private starting: Promise<boolean> | null = null;
   private failures = 0;
   private cooldownUntil = 0;
 
-  private alive(): boolean {
-    return !!this.child && this.child.exitCode === null && !this.child.killed;
+  call<T>(method: string, params: unknown, root: string): Promise<CallResult<T>> {
+    if (Date.now() < this.cooldownUntil) {
+      return Promise.resolve({ ok: false, reason: "dead" } as CallResult<T>);
+    }
+    return this.exchange<T>(method, params, root);
   }
 
-  private start(root: string): Promise<boolean> {
-    if (this.alive()) return Promise.resolve(true);
-    if (this.starting) return this.starting;
-    if (Date.now() < this.cooldownUntil) return Promise.resolve(false);
-    this.starting = new Promise<boolean>((resolve) => {
+  // exchange 完成一次「spawn → 发一帧 → 读一帧 → 终止」。
+  private exchange<T>(method: string, params: unknown, root: string): Promise<CallResult<T>> {
+    return new Promise<CallResult<T>>((resolve) => {
       let child: ReturnType<typeof spawn>;
       try {
+        // detached: false —— 父子同生共死，不做后台进程（§26.1）。
         child = spawn(locateSpecruneBinary(), ["hook-serve"], {
           cwd: root,
           windowsHide: true,
           stdio: ["pipe", "pipe", "ignore"],
+          detached: false,
           env: { ...process.env, SPECRUNE_REPO: root },
         });
       } catch {
         this.noteFailure();
-        this.starting = null;
-        resolve(false);
+        resolve({ ok: false, reason: "dead" } as CallResult<T>);
         return;
       }
-      this.child = child;
-      this.buf = Buffer.alloc(0);
-      child.stdout?.on("data", (chunk: Buffer) => this.feed(chunk));
+
+      // buf 是**这一次调用**的局部累积，不跨调用：进程随调用而生灭。
+      let buf = Buffer.alloc(0);
+      let settled = false;
+      const finish = (result: CallResult<T>): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        // 读完即毁：关 stdin 让 Go 侧读到 EOF 正常退出，再 kill 兜底。
+        // 不留活进程是 per-call 的硬要求（§26.1）。
+        try {
+          child.stdin?.end();
+        } catch {
+          /* 已关闭 */
+        }
+        try {
+          if (child.exitCode === null) child.kill();
+        } catch {
+          /* 已经死了 */
+        }
+        resolve(result);
+      };
+      const timer = setTimeout(
+        () => finish({ ok: false, reason: "timeout" } as CallResult<T>),
+        BRIDGE_FALLBACK_MS,
+      );
+
       // spawn 失败是异步的：二进制不在 PATH 时若没有 'error' 监听者会变成
-      // 未捕获异常。收到后按「流已死」处理。
+      // 未捕获异常。收到即判本轮失败（下一轮是另一个全新进程）。
       child.on("error", () => {
         this.noteFailure();
-        this.drop();
-        resolve(false);
+        finish({ ok: false, reason: "dead" } as CallResult<T>);
       });
-      child.once("exit", () => {
-        if (this.child === child) this.child = null;
-        this.failAll("dead");
+      child.stdout?.on("data", (chunk: Buffer) => {
+        buf = Buffer.concat([buf, chunk]);
+        const frame = decodeFrame(buf);
+        if (frame === undefined) return; // 半截帧，等下一块
+        if (frame === null) {
+          // 头解不出来：整条流已废，丢弃它。
+          finish({ ok: false, reason: "dead" } as CallResult<T>);
+          return;
+        }
+        // 桥的 error 是**裸字符串**（不是 JSON-RPC 的那个对象）：hook-serve
+        // 刻意不走守护进程那套带 jsonrpc 字段与令牌的自研协议（§26.1 无鉴权面）。
+        const err = frame["error"];
+        if (typeof err === "string" && err.length > 0) {
+          finish({ ok: false, reason: "error", message: err } as CallResult<T>);
+          return;
+        }
+        finish({ ok: true, value: frame as unknown as T });
       });
-      this.starting = null;
-      resolve(true);
+
+      // 桥没给出任何帧就收流了（超预算退出、崩溃、半截帧）——立刻判本轮失败，
+      // 不让宿主干等 BRIDGE_FALLBACK_MS 走完。
+      //
+      // 为什么监听 stdout 的 'close' 而不是子进程的 'exit'：'exit' 可能早于
+      // stdout 排空触发（进程已经死了，管道里的字节还没被父进程读走），那一刻
+      // 判失败会把**已经写完、正在路上的**应答丢掉。'close' 保证排在所有
+      // 'data' 之后，于是顺序是确定的：先 data（拿到应答或拿到 error），
+      // 后 close（什么都没拿到）。settled 标志让两者只有一次生效。
+      child.stdout?.on("close", () => finish({ ok: false, reason: "dead" }));
+
+      try {
+        // 刻意不带 jsonrpc / token 字段：hook-serve 协议不含这两样。
+        // id 恒为 1 —— 它只是协议要求的字段，不用于配对（每进程只有一个请求）。
+        child.stdin?.write(encodeFrame({ id: 1, method, params }));
+      } catch {
+        this.noteFailure();
+        finish({ ok: false, reason: "dead" } as CallResult<T>);
+      }
     });
-    return this.starting;
   }
 
+  // noteFailure 累计 spawn 失败并决定是否进入冷却。
+  //
+  // 熔断在 per-call 下**比常驻版更要紧**：常驻版一次会话只 spawn 一次，
+  // per-call 每轮都 spawn——二进制缺失会让每轮都失败，熔断是唯一的止血手段
+  // （§26.5）。
+  //
+  // 冷却要**显式告警**而不静默失败：降级还在跑（保留上一轮的块），用户看到的
+  // 现象只是「规范好像没生效」，没人知道原因（§3.4 / §26.5）。
   private noteFailure(): void {
     this.failures += 1;
-    if (this.failures >= MAX_SPAWN_FAILURES) {
-      this.cooldownUntil = Date.now() + RETRY_COOLDOWN_MS;
-      this.failures = 0;
-    }
-  }
-
-  private drop(): void {
-    const c = this.child;
-    this.child = null;
-    this.buf = Buffer.alloc(0);
-    try {
-      if (c && c.exitCode === null) c.kill();
-    } catch {
-      /* 已经死了 */
-    }
-  }
-
-  private failAll(reason: CallResult<unknown>["reason"]): void {
-    for (const [, p] of this.pending) {
-      clearTimeout(p.timer);
-      p.resolve({ ok: false, reason });
-    }
-    this.pending.clear();
-  }
-
-  private feed(chunk: Buffer): void {
-    this.buf = Buffer.concat([this.buf, chunk]);
-    for (;;) {
-      const headerEnd = this.buf.indexOf(HEADER_END);
-      if (headerEnd < 0) return;
-      const header = this.buf.subarray(0, headerEnd).toString("utf8");
-      const m = /Content-Length:\s*(\d+)/i.exec(header);
-      if (!m) {
-        // 头部无法解析：丢弃这条流，让下一次调用重起。
-        this.drop();
-        this.failAll("dead");
-        return;
-      }
-      const length = parseInt(m[1], 10);
-      const start = headerEnd + HEADER_END.length;
-      if (this.buf.length < start + length) return;
-      const payload = this.buf.subarray(start, start + length);
-      this.buf = this.buf.subarray(start + length);
-      try {
-        this.handle(JSON.parse(payload.toString("utf8")) as Record<string, unknown>);
-      } catch {
-        /* 半截 JSON：请求侧有超时兜底 */
-      }
-    }
-  }
-
-  private handle(msg: Record<string, unknown>): void {
-    const id = Number(msg["id"]);
-    const p = this.pending.get(id);
-    if (!p) return;
-    clearTimeout(p.timer);
-    this.pending.delete(id);
-    const err = msg["error"];
-    if (typeof err === "string" && err.length > 0) {
-      p.resolve({ ok: false, reason: "error", message: err });
-      return;
-    }
-    p.resolve({ ok: true, value: msg });
-  }
-
-  call<T>(method: string, params: unknown, root: string): Promise<CallResult<T>> {
-    return this.start(root).then((ready) => {
-      if (!ready) return { ok: false, reason: "dead" } as CallResult<T>;
-      return this.send<T>(method, params);
-    });
-  }
-
-  private send<T>(method: string, params: unknown): Promise<CallResult<T>> {
-    const child = this.child;
-    const stdin = child?.stdin;
-    if (!child || !stdin) return Promise.resolve({ ok: false, reason: "dead" } as CallResult<T>);
-    const id = this.nextId++;
-    return new Promise<CallResult<T>>((resolve) => {
-      const timer = setTimeout(() => {
-        // 超时只能靠丢弃整条流来「取消」：挂在管道上的读不会自己结束。
-        this.pending.delete(id);
-        this.drop();
-        this.failAll("dead");
-        resolve({ ok: false, reason: "timeout" });
-      }, CONTEXT_DEADLINE_MS);
-      this.pending.set(id, { resolve: resolve as (v: CallResult<unknown>) => void, timer });
-      try {
-        stdin.write(encodeFrame({ id, method, params }));
-      } catch {
-        clearTimeout(timer);
-        this.pending.delete(id);
-        resolve({ ok: false, reason: "dead" });
-      }
-    });
+    if (this.failures < MAX_SPAWN_FAILURES) return;
+    this.cooldownUntil = Date.now() + RETRY_COOLDOWN_MS;
+    this.failures = 0;
+    const binary = locateSpecruneBinary();
+    process.stderr.write(
+      `[specrune] 警告：已连续 ${MAX_SPAWN_FAILURES} 次无法启动注入桥，接下来 ` +
+        `${Math.round(RETRY_COOLDOWN_MS / 1000)} 秒内不再重试，规范注入降级为「跳过/微缓存」。\n` +
+        `  排查：① 确认 \`${binary}\` 在 PATH 上（可用 SPECRUNE_BIN 指定绝对路径）；\n` +
+        `        ② 手动执行 \`${binary} hook-serve\` 看前台报错。\n`,
+    );
   }
 }
 
@@ -722,7 +731,8 @@ export default function specruneExtension(pi: PiApi): void {
     const volatile = await fetchContext(root, key, "volatile");
     const breadcrumb = await fetchBreadcrumb(root, key);
     // 两者都为 null 表示桥不可用：保留上一次的块，本轮不追加、不阻塞（§3.2
-    // 降级）；下一次调用会尝试重起子进程（带熔断）。
+    // 降级）。per-call 之下没有「重起」这个动作——下一次调用本来就是另一个
+    // 全新子进程（冷却期内除外，见 §26.5）。
     if (volatile !== null || breadcrumb !== null) {
       const combined = [breadcrumb, volatile]
         .filter((s): s is string => !!s && s.trim().length > 0)
