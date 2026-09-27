@@ -3,24 +3,25 @@ package cli
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
+	"time"
 
 	"specrune/internal/ipc"
 )
 
-// cmdHookServe 是 Pi 扩展逐轮注入的常驻桥（需求规格 §4.3-3）。
+// cmdHookServe 是两个宿主（Pi 扩展 / OpenCode 插件）共用的注入桥。
 //
-// 为什么需要它：Pi 由 Node 启动，而 Node 在 Windows 上不支持 AF_UNIX——
-// 扩展无法直连守护进程套接字（Node v26 实测 EACCES；OpenCode 能直连是因为
-// 它跑在 Bun 上）。于是由这个长驻 Go 子进程承担 transport：扩展在会话首次
-// 需要注入时 spawn 一次，之后逐轮复用它的 stdin/stdout 帧管道。领域逻辑
-// 仍只在 Go 一处（§4.3-5），逐轮不再创建进程。
+// 进程形态与理由见需求规格 §26.1：**每次调用 spawn 一个子进程，发一帧、
+// 读一帧、随即终止**。不做逐轮复用——复用原本只为省掉重复的上下文构建，
+// 而实测证明那个节省从不发生（§26.3 的推翻过程）。
 //
-// 协议与 ipc 套接字同一分帧（LSP 式 Content-Length）。每个子进程只服务
-// 一个宿主：读一帧请求、写一帧响应，直到 stdin 关闭或出现不可恢复的解帧
-// 错误——后者直接结束服务，让扩展重起一个新桥，比在坏流上继续猜更安全。
+// 协议与 ipc 套接字同一分帧（LSP 式 Content-Length），但**刻意不走守护进程
+// 的 JSON-RPC**：那套带 `jsonrpc` 字段与访问令牌，宿主侧实现没有、也不该有
+// 鉴权面（§26.1「无常驻进程、无监听端口、无鉴权面」）。形状不同不是 bug。
+//
+// 正常形态是「一帧请求 → 一帧响应 → stdin 关闭」，所以这个循环在实践中只跑
+// 一轮。保留循环而不是直接跑一次是为了让 EOF 与畸形输入都有确定的收束方式：
+// 出现不可恢复的解帧错误即结束服务，不在坏流上继续读（§4.3-3）。
 func (a *App) cmdHookServe(args []string) error {
 	if a.Stdin == nil {
 		return fmt.Errorf("hook-serve 需要 stdin")
@@ -28,10 +29,9 @@ func (a *App) cmdHookServe(args []string) error {
 	reader := bufio.NewReader(a.Stdin)
 	for {
 		payload, err := ipc.ReadMessage(reader)
+		// EOF 与不可恢复的解帧错误同路：结束服务。宿主每次调用都是新进程，
+		// 不存在「重起」——下一轮自然是另一个全新的桥（§26.5）。
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
 			return nil
 		}
 		var req hookRequest
@@ -40,17 +40,89 @@ func (a *App) cmdHookServe(args []string) error {
 			continue
 		}
 		resp := hookResponse{ID: req.ID}
-		if derr := a.hookDispatch(req.Method, req.Params, &resp); derr != nil {
-			resp.Error = derr.Error()
+		derr := a.serveHookRequest(&req, &resp, func(method string, params json.RawMessage, out *hookResponse) error {
+			return hookDispatch(method, params, out)
+		})
+		if !derr.served {
+			// 超预算：不在坏流上继续读（§4.3-3 / §26.2）。进程退出即关闭管道，
+			// 宿主那侧挂着的读被真正取消，本轮降级，下一轮是新进程。
+			return nil
+		}
+		if derr.err != nil {
+			resp.Error = derr.err.Error()
 		}
 		out, merr := json.Marshal(resp)
 		if merr != nil {
 			continue
 		}
+		// 写响应带 deadline：宿主停止读时管道会填满，写调用会一直挂着。
+		// 到期即返回错误，与其它 I/O 失败同路——结束服务。
+		//
+		// 为什么只有写这一侧有截止时间：写是对端**已经在等**的应答，宿主刚发了
+		// 请求却不再读，5s 不动就说明流已经废了。读那一侧则由宿主侧兜底
+		// （BRIDGE_FALLBACK_MS，超时即杀子进程，§26.5）——per-call 下宿主
+		// 一定是「刚写完、正在等」，所以读与写的判据不再冲突。
+		setStdioWriteDeadline(a.Stdout, time.Now().Add(hookServeStdioWriteBudget))
 		if werr := ipc.WriteMessage(a.Stdout, out); werr != nil {
 			return nil
 		}
 	}
+}
+
+// hookServeBudgets 是逐轮往返的预算档位表（需求规格 §26.2）。
+//
+// 数字沿用 §25.2，**生效点在这里**：两个宿主共用同一座桥，预算只能有一个
+// 来源，TS 侧不再自带 deadline 常数。依据是「这个方法要付多少钱」：
+//   - session.context 要跑 BuildSessionContext（git status / for-each-ref /
+//     log），实测净成本 372ms（§25.1），原定的 200ms 从写下那天起就没成立过。
+//   - 其余方法是纯读盘，短到「桥卡住」不会拖慢调用。
+var hookServeBudgets = map[string]time.Duration{
+	"session.context": 800 * time.Millisecond,
+}
+
+// hookServeDefaultBudget 是档位表里没有的方法的预算。
+const hookServeDefaultBudget = 200 * time.Millisecond
+
+// hookServeStdioWriteBudget 是写**一帧响应**的上限，与按方法的预算档位无关。
+//
+// 档位管的是「这个方法付多少钱」，这里管的是「对端还在不在读」：管道写满后
+// write 会一直挂着，宿主刚发了请求却不再读时 5s 不动就说明流已经废了。
+// 这是防畸形输入（与 ipc.MaxMessageSize 同类），不是延迟指标。
+const hookServeStdioWriteBudget = 5 * time.Second
+
+// hookServeBudget 按方法查预算。
+func hookServeBudget(method string) time.Duration {
+	if d, ok := hookServeBudgets[method]; ok {
+		return d
+	}
+	return hookServeDefaultBudget
+}
+
+// hookServeResult 是一次派发的结局。
+type hookServeResult struct {
+	served bool // 预算内完成；false 表示超预算，调用方应结束服务
+	err    error
+}
+
+// serveHookRequest 在该方法的预算内完成一次派发。
+//
+// 超预算不写响应：迟到几百毫秒的答案对宿主与「本轮没拿到」价值相同，但它会让
+// 日志显示「注入成功」而实际超出了这一档能接受的等待——§25.1 记录的静默超时
+// 正是从这种「超时了但看不出来」开始的。
+//
+// 这里不做「context 竞速 + 假装取消」：派发同步跑完，判定落在耗时上，真正的
+// I/O 取消由**进程退出**完成（管道随之关闭，宿主侧的挂起读被真正解除）。
+func (a *App) serveHookRequest(
+	req *hookRequest,
+	resp *hookResponse,
+	dispatch func(string, json.RawMessage, *hookResponse) error,
+) hookServeResult {
+	start := time.Now()
+	derr := dispatch(req.Method, req.Params, resp)
+	if elapsed := time.Since(start); elapsed > hookServeBudget(req.Method) {
+		return hookServeResult{served: false}
+	}
+	return hookServeResult{served: true, err: derr}
 }
 
 type hookRequest struct {
@@ -76,8 +148,8 @@ type hookResponse struct {
 //
 // 刻意不走守护进程：这两个方法都是纯读盘（BuildSessionContext /
 // LoadWorkflow），进程内实现让注入链在守护进程缺席时依然完整工作——桥的存在
-// 本就是为了摆脱对「Node 能连套接字」的依赖，不该再引入新的运行时依赖。
-func (a *App) hookDispatch(method string, params json.RawMessage, resp *hookResponse) error {
+// 本就是为了摆脱对「宿主能连套接字」的依赖，不该再引入新的运行时依赖。
+func hookDispatch(method string, params json.RawMessage, resp *hookResponse) error {
 	switch method {
 	case "session.context":
 		var p struct {
@@ -89,6 +161,8 @@ func (a *App) hookDispatch(method string, params json.RawMessage, resp *hookResp
 			return err
 		}
 		var res ipc.SessionContextResult
+		// 直接走 CLI 直调那条实现，不包缓存：per-call 之后进程内没有可缓存的
+		// 跨调用状态，进程内的缓存恒为空，也就没有任何东西会陈旧（§26.3）。
 		if err := localSessionContext(p.RepoRoot, p.Mode, "", p.ContextKey, false, &res); err != nil {
 			return err
 		}
@@ -124,4 +198,25 @@ func blankJSON(raw json.RawMessage) json.RawMessage {
 		return json.RawMessage("{}")
 	}
 	return raw
+}
+
+// writeDeadliner 让 stdio 的写端能带真实 I/O deadline（§4.3-3）。
+//
+// 载体从 net.Conn 换成 os.File 后，deadline 不再是「给连接设个时间」而是
+// 「给这一个 fd 设」。**但它不是到处都成立**：deadline 只对 pollable 的 fd
+// 生效，而 Windows 上从父进程继承来的管道句柄（os.Stdin / os.Stdout）不是。
+// 2026-09-27 实测：os.Stdin.SetReadDeadline 与 os.Pipe() 两端都返回
+// `file type does not support deadline`。所以「设了就有保护」是错的——
+// 下面必须容忍它失败，且**不能**把任何正确性押在它生效上。
+type writeDeadliner interface{ SetWriteDeadline(time.Time) error }
+
+// setStdioWriteDeadline 尽力给写端设 deadline；载体不支持时静默跳过。
+//
+// 跳过是安全的，而且必须跳过：这条 deadline 是对「宿主停止读」的加固，不是
+// 协议前提。写失败一律由 ipc.WriteMessage 的返回值兜住，宿主那侧还有一层
+// 兜底超时（§26.5），任何一层都足以结束服务。
+func setStdioWriteDeadline(f any, at time.Time) {
+	if d, ok := f.(writeDeadliner); ok {
+		_ = d.SetWriteDeadline(at)
+	}
 }

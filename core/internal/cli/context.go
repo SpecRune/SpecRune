@@ -111,17 +111,31 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 		return err
 	}
 	res.Mode, res.Source, res.Status = mode, ctx.Source, ctx.Status
+	if err := renderSessionMode(res, ctx, cfg, root, mode, step); err != nil {
+		return err
+	}
+	if wantJSON {
+		res.JSON = ctx
+	}
+	return nil
+}
 
+// renderSessionMode 把一个已构建的 SessionContext 渲染成各 mode 对应的响应。
+//
+// 它是 split 渲染的**唯一实现**：mode=split 一次构建、两段渲染（§23），调用方要
+// 的是「两段分开」，不该为拆分付两次 BuildSessionContext 的 git 代价。CLI 直调与
+// hook-serve 桥共用它，渲染语义只有一份。
+func renderSessionMode(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, root, mode, step string) error {
 	switch mode {
 	case "stable":
-		// 会话内不变的身份与路径，供 pi 扩展注入 systemPrompt 段（§4.3-1）。
+		// 会话内不变的身份与路径，供宿主注入 systemPrompt 段（§4.3-1）。
 		res.Text = trellis.RenderSessionStable(ctx, cfg)
 	case "volatile":
 		// 逐轮可能变化的 git/任务/journal，供逐轮增量注入。
 		res.Text = trellis.RenderSessionVolatile(ctx, cfg)
 	case "split":
-		// 一次构建、两段渲染。与 daemon 的同名模式同构（需求规格 §23）：
-		// 调用方要的是「两段分开」，不该为拆分付两次 BuildSessionContext 的 git 代价。
+		// 一次构建、两段渲染（需求规格 §23）：调用方要的是「两段分开」，
+		// 不该为拆分付两次 BuildSessionContext 的 git 代价。
 		res.Stable = trellis.RenderSessionStable(ctx, cfg)
 		res.Volatile = trellis.RenderSessionVolatile(ctx, cfg)
 	case "record":
@@ -141,9 +155,6 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 		}
 	default:
 		res.Text = trellis.RenderSessionText(ctx, cfg)
-	}
-	if wantJSON {
-		res.JSON = ctx
 	}
 	return nil
 }
