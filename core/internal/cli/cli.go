@@ -264,6 +264,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   repo list                列出已注册仓库
   repo register <路径>      登记一个仓库
   repo unregister <路径>    移除一个仓库
+  repo prune               一次性剪除全部失效仓库条目
   subagent list            列出子代理运行实例（spawn 链路已移除，恒为空）
   platforms [--json]       列出当前项目已装配的平台
 

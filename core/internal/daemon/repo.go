@@ -98,6 +98,35 @@ func (r *RepoRegistry) Unregister(root string) bool {
 	return true
 }
 
+// PruneMissing 剪除全部失效条目（项目标记目录不在了），返回被剪除的根路径。
+//
+// 判定复用 repoMissing，与 `repo list` 的 `[路径不存在]`、看板的「路径失效」
+// 同一口径（规格 §22.2）：剪掉的必须是用户已经看得见的那批失效项。
+//
+// 不设交互确认也不需要回滚方案：失效条目迟早会回来——在该项目里再跑任何
+// specrune 命令，握手就会重新注册，剪除只损失 firstSeen / lastSeen 与别名。
+// 无可剪条目时不重写文件：这份注册表是用户级常驻状态，没必要为一次空操作
+// 换掉 inode 与 mtime。
+func (r *RepoRegistry) PruneMissing() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var removed []string
+	for key, e := range r.repos {
+		if !repoMissing(e.Root) {
+			continue
+		}
+		removed = append(removed, e.Root)
+		delete(r.repos, key)
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	sort.Strings(removed)
+	r.persistLocked()
+	return removed
+}
+
 // Entries 返回全部注册记录，按根路径排序。
 func (r *RepoRegistry) Entries() []RepoEntry {
 	r.mu.Lock()
@@ -133,14 +162,23 @@ func (r *RepoRegistry) persistLocked() {
 	}
 }
 
+// repoMissing 判定一个注册条目是否已失效：项目标记目录 `.trellis/` 不在了
+// （Stat 失败，或在但不是目录）。
+//
+// RepoStatusOf 的 Missing 与 PruneMissing 的剪除判定共用它，两个口径因此不会
+// 分叉——「list 说不失效、prune 却剪掉」是这类命令最难查的一类不一致。
+func repoMissing(root string) bool {
+	info, err := os.Stat(trellis.WorkflowDir(root))
+	return err != nil || !info.IsDir()
+}
+
 // RepoStatusOf 收集一个仓库的实时状态，供看板与 daemon.status 使用。
 //
 // 任何一项失败都降级为「该项为空」而不是整体失败：看板的职责是展示，
 // 一个坏掉的 task.json 不该让整个仓库从看板上消失。
 func RepoStatusOf(entry RepoEntry) RepoStatusSnapshot {
 	snap := RepoStatusSnapshot{Root: entry.Root, Alias: entry.Alias}
-	info, err := os.Stat(trellis.WorkflowDir(entry.Root))
-	if err != nil || !info.IsDir() {
+	if repoMissing(entry.Root) {
 		snap.Missing = true
 		return snap
 	}

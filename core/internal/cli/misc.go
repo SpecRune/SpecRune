@@ -290,7 +290,7 @@ func (a *App) printInitResult(res *trellis.InitResult) {
 }
 
 // repoSubcommands 是 repo 子命令清单（usage 提示与一致性测试共用）。
-var repoSubcommands = []string{"list", "register", "unregister"}
+var repoSubcommands = []string{"list", "register", "unregister", "prune"}
 
 // cmdRepo 管理仓库注册表。
 func (a *App) cmdRepo(args []string) error {
@@ -388,6 +388,50 @@ func (a *App) cmdRepo(args []string) error {
 		}
 		a.ui().OK(abs, "已移除")
 		return nil
+
+	case "prune":
+		// §22.2：本地兜底**只在守护进程不可达时**才允许。
+		//
+		// 这里刻意不用 a.call 的「远程失败即降级」：a.call 拿一个存活守护
+		// 进程的拒绝（方法不存在 / 内部错误）也走文件兜底，而剪除是写操作
+		// ——文件改完守护进程内存里的旧名单还在，下一次持久化就把死路径原样
+		// 写回，用户却已经看到「已清理」（2026-09-27 实测：旧守护进程缺
+		// repo.prune，命令报成功而 list 里条目依旧）。所以：连不上才降级，
+		// 连上了但拒绝就是硬错误。
+		var res ipc.RepoPruneResult
+		client, cerr := daemon.ClientWithDaemon()
+		if cerr != nil {
+			if err := pruneRegistryFile(&res); err != nil {
+				return err
+			}
+		} else {
+			defer func() { _ = client.Close() }()
+			if err := client.Call(ipc.MethodRepoPrune, map[string]any{}, &res); err != nil {
+				return fmt.Errorf("守护进程拒绝了剪除请求：%w\n"+
+					"  它的内存名单仍是权威，直接改注册表文件会被它下次持久化写回。\n"+
+					"  守护进程版本比这个二进制旧时，先 `specrune daemon restart`。", err)
+			}
+		}
+		// 空集在两条路径（守护进程 / 本地兜底）上都是空数组，`--json` 的
+		// 字节因此一致（§22.2）。
+		if res.Removed == nil {
+			res.Removed = []string{}
+		}
+		if flags.boolFlag("json") {
+			return a.printJSON(res)
+		}
+		if len(res.Removed) == 0 {
+			fmt.Fprintln(a.Stdout, "没有失效的仓库条目。")
+			return nil
+		}
+		// 一行汇总 + 逐条列出：条目数可能很多，逐条 ✓ 行会被噪声淹没，
+		// 而删了哪些路径必须逐条可见。
+		u := a.ui()
+		u.Printf("%s 已清理 %d 个失效仓库条目:\n", u.OkMark(), len(res.Removed))
+		for _, root := range res.Removed {
+			u.Println("  " + u.Muted(root))
+		}
+		return nil
 	}
 	return usagef("未知的 repo 子命令: %s（可用：%s）", sub, strings.Join(repoSubcommands, " / "))
 }
@@ -405,10 +449,13 @@ func (a *App) repoHelp() {
   register <路径> [--alias A]
                            登记一个仓库（缺省为当前目录；须已 specrune init）
   unregister <路径>        从注册表移除一个仓库
+  prune [--json]           一次性剪除全部失效条目（路径已不在的仓库）
 
 说明:
   注册表是用户级文件（不在任何仓库内），守护进程按它决定监听哪些仓库。
   守护进程未运行时 list 退为显示注册表文件的位置。
+  prune 的失效判定与 list 的 [路径不存在] 同一口径；失效条目会在你下次
+  进入该项目用 specrune 时自动重新注册，所以剪除不需要确认。
 
   help, -h, --help         显示本帮助
 `)
@@ -676,6 +723,30 @@ func truncate(s string, n int) string {
 func filepathAbs(p string) (string, error) { return filepath.Abs(p) }
 
 func repoRegistryPath() (string, error) { return platform.RepoRegistryPath() }
+
+// pruneRegistryFile 是 `repo prune` 的本地兜底：守护进程不可达时直接剪注册表
+// 文件（§22.2）。
+//
+// 只有守护进程不可达才会走到这里——那时没有任何进程持有内存名单，文件就是最终
+// 事实；可达时必须走 IPC，绕过内存名单改文件会被它下次持久化原样写回。
+//
+// 剪除判定与写回都复用 daemon.RepoRegistry：判定的单一来源在注册表实现里
+// （RepoStatusOf 与剪除共用 repoMissing），格式知识也只有一份，CLI 侧不必再
+// 复刻一遍 repos.json 的读写。
+func pruneRegistryFile(out *ipc.RepoPruneResult) error {
+	path, err := repoRegistryPath()
+	if err != nil {
+		return err
+	}
+	return pruneRegistryFileAt(path, out)
+}
+
+// pruneRegistryFileAt 是 pruneRegistryFile 的可测形态（测试用临时注册表文件，
+// 不碰用户级注册表）。
+func pruneRegistryFileAt(path string, out *ipc.RepoPruneResult) error {
+	out.Removed = daemon.NewRepoRegistry(path, nil).PruneMissing()
+	return nil
+}
 
 // ensureDaemonForConsole 让控制台启动时顺便把守护进程拉起来。
 //
