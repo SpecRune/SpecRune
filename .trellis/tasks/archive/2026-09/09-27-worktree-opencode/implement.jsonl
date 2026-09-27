@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Go 包边界与 trellis/cli 两层职责，决定改动落在哪个包"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "测试与质量门禁：新增测试必须能抓住回归"}
+{"file": ".trellis/spec/guides/test-thinking-guide.md", "reason": "回归测试的强度标准（合成夹具 vs 真机）"}
+{"file": ".trellis/spec/guides/karpathy-ponytail-thinking-guide.md", "reason": "最小改动原则：只修根因，不顺手重构"}

@@ -51,13 +51,22 @@ var envContract = map[string]string{
 	"DEVIN_DB_PATH":               "host-native",
 	"PI_CODING_AGENT_DIR":         "host-native",
 	"PI_CODING_AGENT_SESSION_DIR": "host-native",
-	// ts-side：仅 pi 扩展读取，§13.4
-	"SPECRUNE_BIN": "ts-side",
+	// ts-side：平台扩展 / 插件读取，§13.4
+	"SPECRUNE_BIN":          "ts-side",
+	"SPEC_RUNE_SOCKET":      "ts-side",
+	"SPECRUNE_PLUGIN_DEBUG": "ts-side",
 }
 
 // envReadRe 匹配字面量形式的环境变量读取（"NAME" 为变量名占位）。
 // 注意：本文件注释里不能出现与匹配形状相同的字面量，否则扫描器会扫到自己。
 var envReadRe = regexp.MustCompile(`os\.(?:Getenv|LookupEnv)\(\s*"([A-Z][A-Z0-9_]*)"\s*\)`)
+
+// tsEnvReadRe 匹配内嵌 TS 资产里的 process.env 读取（点号与下标两种写法）。
+var tsEnvReadRe = regexp.MustCompile(`process\.env(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*\])`)
+
+// tsProjectEnvPrefixes 是需要在契约表登记的项目自有前缀。
+// 宿主 OS 变量（LOCALAPPDATA / XDG_CACHE_HOME 等）不在守护范围内。
+var tsProjectEnvPrefixes = []string{"SPECRUNE_", "SPEC_RUNE_", "TRELLIS_"}
 
 // repoRootFromTest 用 runtime.Caller 定位仓库根：本文件在 core/internal/cli 下，
 // 向上三级即仓库根。不依赖测试进程 cwd，worktree 与主检出都能跑。
@@ -120,6 +129,50 @@ func TestEnvReadsAreContracted(t *testing.T) {
 		t.Fatalf("发现未登记的环境变量读取（先补需求规格 §13.3 契约表与本表，再新增读取）：\n  %s",
 			strings.Join(uncontracted, "\n  "))
 	}
+}
+
+// TestTsEnvReadsAreContracted 把契约守护扩到内嵌 TS 资产。
+//
+// TS 侧没有类型检查设施，读取名写错（SPEC_RUNE_BIN 而不是 SPECRUNE_BIN）在
+// Go 侧完全不可见——OpenCode 插件就这么带着两处错名存活，直到有人实测。
+func TestTsEnvReadsAreContracted(t *testing.T) {
+	root := repoRootFromTest(t)
+	files := []string{
+		"core/internal/trellis/piplatform/extension.ts",
+		"core/internal/trellis/ocplatform/plugin.ts",
+	}
+	found := 0
+	for _, rel := range files {
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("%s 读取失败: %v", rel, err)
+		}
+		for _, m := range tsEnvReadRe.FindAllStringSubmatch(string(raw), -1) {
+			name := m[1]
+			if name == "" {
+				name = m[2]
+			}
+			if !hasAnyPrefix(name, tsProjectEnvPrefixes) {
+				continue
+			}
+			found++
+			if _, ok := envContract[name]; !ok {
+				t.Errorf("%s 读取了未登记的环境变量 %s——先补需求规格 §13.3 契约表与本表", rel, name)
+			}
+		}
+	}
+	if found == 0 {
+		t.Fatal("TS 资产扫描没有发现任何项目自有环境变量读取——扫描器可能坏了，而不是仓库变干净了")
+	}
+}
+
+func hasAnyPrefix(s string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // TestDynamicEnvReadsStayContracted 覆盖常量间接读取点：

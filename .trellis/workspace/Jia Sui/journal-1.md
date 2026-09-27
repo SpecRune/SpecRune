@@ -339,3 +339,25 @@ task start/finish 在 pi 会话里全部降级、会话指针建立不起来的�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 15: worktree 身份继承修复 + OpenCode 插件契约校准
+<!-- trellis-session: v=2 fp=9fd2fe4bc184f169 -->
+
+**Date**: 2026-09-27
+**Task**: worktree 身份继承修复 + OpenCode 插件契约校准
+**Branch**: `feature/opencode-session-inject`
+
+### Summary
+
+修复 MainWorktreeRoot 多算一层 Dir：linked worktree 读不到主检出 .developer，导致 task start 报错、逐轮注入只剩 ERROR（表象是 OpenCode 绑不上 session/注不进上下文）；补 MainWorktreeRoot 与 Developer 继承回归测试。顺带校准 OpenCode 插件：mapAgent 补 specrune-implement/-check/-research 三个子代理角色，SPEC_RUNE_BIN→SPECRUNE_BIN、SPECRUNE_REPO_ROOT→SPECRUNE_REPO；env 契约守护扩到内嵌 TS 资产，§13.3/§13.4/§13.5 同步。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f80458b` | fix(worktree): 修复 linked worktree 身份继承并校准 OpenCode 插件契约（需求规格 §13） |
+
+### Status
+
+[OK] **Completed**
