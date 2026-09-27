@@ -25,16 +25,19 @@ func statPath(path string) (bool, error) {
 
 // pickPlatforms 弹一个勾选框选择要初始化的平台，返回勾选项（顺序固定）。
 //
-// 只应在 isTerminal 校验通过后调用。交互实现（raw 模式、按键解析、原地
-// 重绘）已统一到 internal/ui（§20.2 交互组件统一）；这里只管 init 的语义：
+// 交互实现是 internal/ui 的 huh 表单（§20.2）；这里只管 init 的语义：
 // 全不勾 = 不安装，取消 = 未写入任何文件。
+//
+// 非终端的判定放在这里（而不是 ui 层），因为「弹不出勾选框」对 init 意味着
+// 必须改用显式旗标——这句提示是 init 专有的。
 func (a *App) pickPlatforms() ([]string, error) {
 	f, ok := a.Stdin.(*os.File)
-	if !ok {
+	if !ok || !a.stdinInteractive() {
 		return nil, fmt.Errorf("stdin 不是终端，无法弹出平台勾选框")
 	}
-	picked, err := a.ui().Checkbox(f,
-		"选择要初始化的平台（空格或数字切换，↑↓ 移动，回车确认，Esc 取消）：",
+	// 标题只写「选什么」，按键提示由 huh 自己渲染帮助行（空格/回车/Esc），
+	// 手写在标题里会和真实键位漂移。
+	picked, err := a.ui().Checkbox(f, "选择要初始化的平台",
 		[]ui.CheckItem{
 			{Label: "pi", Desc: "Pi 扩展 + 代理/技能资产（.pi/）", On: true},
 			{Label: "opencode", Desc: "OpenCode 插件（.opencode/plugins/specrune.ts）", On: true},
