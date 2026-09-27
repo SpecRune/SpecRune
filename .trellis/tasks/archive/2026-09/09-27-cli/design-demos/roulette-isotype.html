@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>specrune 终端交互样式 · ISOTYPE 方向（风格轮盘 No.5）</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    --board:#e8e1cf; --paper:#f8f3e6; --ink:#1d1e22; --plate:#d3c8ad;
+    --g:#5f5e57; --a:#2b5f9e; --ok:#27693a; --w:#8a5e0c; --d:#b5352e;
+    --hair:rgba(29,30,34,.30);
+    background:var(--board); color:var(--ink); font-size:14px; line-height:1.7;
+    font-family:ui-monospace,"Cascadia Code","JetBrains Mono",Menlo,Consolas,"Microsoft YaHei","PingFang SC",monospace;
+    padding:56px 24px 64px;
+  }
+  .wrap{max-width:880px;margin:0 auto}
+  .overline{font-size:14px;letter-spacing:.26em;color:var(--g)}
+  h1{font-size:52px;font-weight:800;letter-spacing:.24em;margin:8px 0 4px}
+  .tagline{color:var(--ink)}
+  .law{font-weight:700;letter-spacing:.08em;margin-top:4px}
+  .law i{font-style:normal;color:var(--g)}
+  .chain{margin:28px 0 16px;padding:14px 0;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair);font-size:15px;font-weight:700}
+  .chain .arr{color:var(--g);font-weight:400}
+  .chain .note{display:block;font-weight:400;font-size:14px;color:var(--g);margin-top:6px}
+  .legend{background:var(--paper);border:1.5px solid var(--ink);box-shadow:8px 8px 0 var(--ink);padding:18px 22px 16px}
+  .lg-title{font-weight:800;letter-spacing:.14em;margin-bottom:12px}
+  .lg-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 22px}
+  .lg-item{display:flex;gap:10px;line-height:1.5}
+  .sw{font-size:19px;line-height:1.2}
+  .lg-item b{display:block}
+  .lg-item small{font-size:14px;font-style:normal;color:var(--g);display:block}
+  .lg-sym{margin-top:14px;padding-top:12px;border-top:1px solid var(--hair)}
+  .lg-meta{color:var(--g);margin-top:4px}
+  .term{background:var(--paper);border:1.5px solid var(--ink);box-shadow:8px 8px 0 var(--plate);padding:0 26px 20px;margin-top:44px}
+  .tbar{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--hair);padding:12px 0 10px;margin-bottom:16px;color:var(--g);letter-spacing:.14em}
+  .tbar b{color:var(--ink)}
+  pre{font-family:inherit;font-size:14px;line-height:1.8;white-space:pre}
+  .a{color:var(--a);font-weight:700}
+  .ok{color:var(--ok);font-weight:700}
+  .w{color:var(--w);font-weight:700}
+  .d{color:var(--d);font-weight:700}
+  .g{color:var(--g)}
+  .b{font-weight:700}
+  .sel{background:var(--ink);color:var(--paper);font-weight:700;padding:2px 8px;margin-left:-8px}
+  .cap{color:var(--g);margin-top:14px}
+  footer{margin-top:60px;text-align:center;color:var(--g);letter-spacing:.12em}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="overline">STYLE WHEEL NO.5 — ISOTYPE · NEURATH / ARNTZ · VIENNA 1920S</div>
+    <h1>SPECRUNE</h1>
+    <p class="tagline">spec-driven workflow for AI coding agents · CLI 终端交互样式方向稿</p>
+    <p class="law">多 = 重复，不是放大 <i>·</i> 一色一义，绝不复用 <i>·</i> 平涂无饰</p>
+    <div class="chain">
+      <span class="g">□</span> create <span class="arr">──▸</span> <span class="a">●</span> start <span class="arr">──▸</span> <span class="ok">■</span> finish <span class="arr">──▸</span> <span class="g">■ archive</span>
+      <span class="note">任务生命周期路径 · 状态即符号 · 归档出注意力域，转灰不转形</span>
+    </div>
+    <div class="legend">
+      <div class="lg-title">图例 · 一色一义，重复表数量</div>
+      <div class="lg-grid">
+        <div class="lg-item"><span class="sw" style="color:var(--a)">■</span><span><b>活动域 · 蓝</b><small>进行中 / 命令 / 选中</small></span></div>
+        <div class="lg-item"><span class="sw" style="color:var(--ok)">■</span><span><b>成功域 · 绿</b><small>已完成 / 成功反馈</small></span></div>
+        <div class="lg-item"><span class="sw" style="color:var(--w)">■</span><span><b>注意域 · 赭</b><small>警告 / 高优先级</small></span></div>
+        <div class="lg-item"><span class="sw" style="color:var(--d)">■</span><span><b>错误域 · 红</b><small>失败 / 中断</small></span></div>
+        <div class="lg-item"><span class="sw" style="color:var(--g)">■</span><span><b>弱化域 · 灰</b><small>元数据 / 待办单元</small></span></div>
+        <div class="lg-item"><span class="sw" style="color:var(--ink)">■</span><span><b>正文 / 强调 · 墨</b><small>强调只用字重，不加色</small></span></div>
+      </div>
+      <div class="lg-sym">● 进行中 · ■ 已完成 · □ 待办 · ✓ 成功 · ✗ 错误 · <b>&gt;</b> 选中光标 · <b>反色行</b> = 当前选中</div>
+      <div class="lg-meta">刻度：进度 1 ■ = 20%（五格制）· 子任务 1 ■ = 1 项 · ASCII 替代：■→# □→- ●→o ✓→ok ✗→x</div>
+      <div class="lg-meta">媒介降级：ISOTYPE 剪影图形阵列 → 终端安全符号阵列；几何无衬线 → 等宽字重 / 大写 / 字距</div>
+    </div>
+  </header>
+
+  <section class="term">
+    <div class="tbar"><span><b>TERM A</b> · SPECRUNE --HELP</span><span>MONO · FLAT</span></div>
+<pre><span class="g">$</span> <span class="b">specrune --help</span>
+<span class="b">specrune</span> — spec-driven workflow for AI coding agents
+
+<span class="b">常用意图速查（我想做 X → 用哪条命令）:</span>
+  看当前绑定的任务         <span class="a">task current</span>
+  开始/切换任务            <span class="a">task start</span> <span class="g">&lt;任务&gt;</span>
+  建一个新任务             <span class="a">task create</span> <span class="g">"&lt;标题&gt;"</span> <span class="a">--description</span> <span class="g">"&lt;描述&gt;"</span>
+  查历史会话               <span class="a">mem search</span> <span class="g">&lt;关键词&gt;</span>
+  看守护进程状态           <span class="a">daemon status</span>
+
+<span class="b">命令:</span>
+  <span class="a">task</span>      任务全生命周期管理（create/start/current/finish/list/archive…）
+  <span class="a">session</span>   会话记录与 journal
+  <span class="a">mem</span>       历史会话检索
+  <span class="a">context</span>   会话上下文输出与编译
+  <span class="a">daemon</span>    守护进程（start/stop/status/logs）
+  <span class="a">console</span>   启动只读 Web 控制台
+  <span class="a">init</span>      在当前目录建立 .trellis/ 结构
+  <span class="a">update</span>    把模板更新到当前版本（三向合并）
+
+<span class="b">通用:</span>
+  <span class="a">--json</span>     以 JSON 输出（在支持的子命令上）
+  <span class="a">--repo</span> <span class="g">&lt;路径&gt;</span>  指定仓库根
+  <span class="a">version</span>    打印版本
+  <span class="a">help</span>       显示本帮助</pre>
+  </section>
+
+  <section class="term">
+    <div class="tbar"><span><b>TERM B</b> · TASK LIST / TASK SHOW</span><span>数量 = 重复</span></div>
+<pre><span class="g">$</span> <span class="b">specrune task list</span>
+<span class="b">活跃任务 (1):</span>
+  09-27-cli           <span class="a">● in_progress</span>  <span class="ok">■■</span><span class="g">□□□</span> <span class="g">40%</span> 重设计 CLI 交互样式
+
+<span class="b">已归档 (2):</span>
+  <span class="g">09-27-bootstrap-prd</span> <span class="ok">■ completed</span>    <span class="ok">■■■■■</span>     <span class="g">引导任务 PRD</span>
+  <span class="g">09-26-specs-check</span>   <span class="ok">■ completed</span>    <span class="ok">■■■■■</span>     <span class="g">规格引用校验</span>
+
+<span class="g">$</span> <span class="b">specrune task show 09-27-cli</span>
+<span class="b">重设计 CLI 交互样式</span>
+  <span class="g">目录:</span>     .trellis/tasks/09-27-cli
+  <span class="g">状态:</span>     <span class="a">● in_progress</span>
+  <span class="g">优先级:</span>   <span class="w">P1</span>
+  <span class="g">负责人:</span>   Jia Sui
+  <span class="g">创建:</span>     2026-09-27
+  <span class="g">子任务:</span>   <span class="ok">■</span><span class="g">□□ 3 (1/3 完成)</span></pre>
+  </section>
+
+  <section class="term">
+    <div class="tbar"><span><b>TERM C</b> · SPECRUNE INIT — 交互与反馈</span><span>反色 = 选中</span></div>
+<pre><span class="g">$</span> <span class="b">specrune init</span>
+<span class="g">选择要初始化的平台（空格或数字切换，↑↓ 移动，回车确认，Esc 取消）：</span>
+<span class="sel">&gt; [x] pi        Pi 扩展 + 代理/技能资产（.pi/）</span>
+  <span class="g">[ ]</span> opencode  <span class="g">OpenCode 插件（.opencode/plugins/specrune.ts）</span>
+
+<span class="ok">✓</span> 已创建 .trellis/ 结构
+<span class="ok">✓</span> 当前任务已设为: 09-27-cli
+<span class="d">✗ 错误:</span> 套接字路径超长（108 字节上限），请配置短路径</pre>
+  </section>
+
+  <section class="term">
+    <div class="tbar"><span><b>TERM D</b> · 无色降级 — PIPED / LEGACY</span><span>NO COLOR · NO BOLD</span></div>
+<pre>$ specrune task list
+活跃任务 (1):
+  09-27-cli           ● in_progress  ■■□□□ 40% 重设计 CLI 交互样式
+已归档 (2):
+  09-27-bootstrap-prd ■ completed    ■■■■■     引导任务 PRD
+  09-26-specs-check   ■ completed    ■■■■■     规格引用校验
+
+✓ 已创建 .trellis/ 结构
+✗ 错误: 套接字路径超长（108 字节上限），请配置短路径</pre>
+    <p class="cap">无色降级说明：颜色与字重全部剥离（管道重定向 / 老式 conhost）后，状态语义仍由符号形状、缩进与空行完整承载——ISOTYPE 单色印刷传统的直接继承。</p>
+  </section>
+
+  <footer>SPECRUNE TERMINAL UI · ISOTYPE DIRECTION · 剪影 → 符号阵列 · 套色 → 五语义域 · 几何无衬线 → 等宽秩序</footer>
+</div>
+</body>
+</html>
