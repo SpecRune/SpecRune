@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"核对删除后 build/vet/test 与双平台要求"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"确认降级路径在无守护进程下仍完整"}

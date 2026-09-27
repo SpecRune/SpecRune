@@ -15,7 +15,7 @@
 | [directory-structure.md](./directory-structure.md) | module 边界、internal 包职责、平台分支、落盘位置 |
 | [storage-guidelines.md](./storage-guidelines.md) | SQLite 只读读取器、`.trellis/.specrune` 写命名空间、清单与迁移 |
 | [error-handling.md](./error-handling.md) | 错误类型、哨兵错误、降级契约、退出码 |
-| [logging-guidelines.md](./logging-guidelines.md) | 注入式 `log.Logger`、daemon.log、stdout/stderr 约定 |
+| [logging-guidelines.md](./logging-guidelines.md) | 注入式 `log.Logger`、桥的调试输出、stdout/stderr 约定 |
 | [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、测试纪律、jscompat 铁律、构建入口、注释约定 |
 
 ---
@@ -29,10 +29,9 @@
 3. **JS 语义（大小写折叠、UTF-16 长度、ECMAScript 空白、ISO 毫秒时间戳）只能
    import `internal/jscompat`**，禁止就地用 `strings.ToLower` / `len(s)` 近似——
    否则读不懂上游写下的磁盘格式。
-4. **写路径只进 `.trellis/.specrune/` 命名空间**（每仓库）与用户级目录（跨仓库），
-   绝不写上游格式的文件。
-5. **守护进程故障必须转化为「降级」，不是「等待」**：`Timeout`＝卡死只降级本轮，
-   `EOF`＝已死才拉起进程，绝不用笼统的「连不上就重启」兜底。
-6. **新测试包若会触发惰性启动链路，必须带设置 `SPECRUNE_NO_DAEMON_SPAWN` 的
-   TestMain**（照抄 `internal/cli/main_test.go`），否则 `go test` 会递归拉起
-   测试套件直至资源耗尽。
+4. **写路径只进 `.trellis/.specrune/` 命名空间**（每仓库），绝不写上游格式的文件。
+   守护进程删除后**只有仓库内这一层**，不再有用户级目录（需求规格 §10.4 墓碑）。
+5. **注入链故障必须转化为「降级」，不是「等待」**：子进程不可用时降级到 TS 微缓存、
+   再降级为跳过本轮，熔断 3 次 / 冷却 30s，**绝不阻塞 Agent 的推理循环**。
+6. **降级必须可观测**：微缓存回退、跳过注入、熔断进入冷却都留 debug 日志。
+   「功能还在跑但少了东西」是最难归因的一类失败。

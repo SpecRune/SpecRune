@@ -1,0 +1,2 @@
+{"file":".trellis/tasks/09-27-spec-daemon-retire/prd.md","reason":"本任务实现的规格契约由该子任务定义"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"核对新增 hook-serve 测试覆盖"}

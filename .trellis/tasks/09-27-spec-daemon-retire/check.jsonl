@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"验收时核对 §N 只追加不重排与废弃标记"}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"降级事件留日志的约定随 daemon 删除需复核"}

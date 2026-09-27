@@ -24,7 +24,7 @@
 
 | 维度 | 结论 |
 |---|---|
-| **工程基座** | SpecRune 全面占优：单静态二进制（无 Node/Python 运行时）、守护进程常驻、传输层 AF_UNIX 三平台统一。代价是二进制 5–12MB、平台覆盖从 22 降到 2。 |
+| **工程基座** | SpecRune 全面占优：单静态二进制（无 Node/Python 运行时）、注入链为常驻 stdio 子进程（父子同生共死，三平台统一）。代价是二进制 5–12MB、平台覆盖从 22 降到 2。 |
 | **注入正确性** | SpecRune 占优：前缀逐字节稳定、稳定段/易变段二分、零条目门控、取消会话身份推断。上游在这几处有已登记的 issue（#595 / #573 / #608 / #511 / #415）。 |
 | **可观测性** | SpecRune 独有：只读 Web 控制台 + 注入快照回放/diff + 跨仓库中控。上游注入过程是纯黑盒。 |
 | **CLI 工程面** | SpecRune 独有：帮助自发现契约、根帮助意图路由、输出样式体系与环境变量契约、`specs --check` 引用 CI 闸门。上游无对应机制。 |
@@ -57,12 +57,12 @@
 | 规范目录约定 | `.trellis/spec/<package>/<layer>/<file>.md`，「层 = 含 index.md 的目录」 | 同一约定，包与层从路径推导 | ✅ |
 | 选取机制 | 人工清单 `implement.jsonl` / `check.jsonl` + `get_context.py --mode packages` 发现 | 同一机制，**明确不做** scope 自动匹配（§4.1 裁决） | ✅ |
 | 零条目门控 | 无（#573：大量任务在无规范上下文下运行） | `task start` 报错拒绝，`--allow-empty-context` 显式 bypass | ⬆ |
-| 注入载体 | 宿主 hook / extension 调 Python 脚本，1500ms 缓存打补丁 | 守护进程编译；Pi 侧稳定内容进 `systemPromptOptions.sections`，易变内容走 append-only 消息 | ⬆ |
+| 注入载体 | 宿主 hook / extension 调 Python 脚本，1500ms 缓存打补丁 | Go 侧编译（进程内，跨进程自调用已塌陷）；Pi 侧稳定内容进 `systemPromptOptions.sections`，易变内容走 append-only 消息 | ⬆ |
 | 前缀缓存稳定 | 无保证（#595） | 稳定段/易变段二分 + 哨兵标记，字节稳定为硬约束（§4.3-1） | ⬆ |
-| 逐轮取上下文成本 | 每轮 spawn Python 子进程 | Pi 走常驻 `specrune hook-serve` 帧管道复用；`net.Conn` 200ms deadline（§4.3-3） | ⬆ |
+| 逐轮取上下文成本 | 每轮 spawn Python 子进程 | 两个宿主都走常驻 `specrune hook-serve` 子进程的 stdio 帧管道复用；预算按方法分档 800ms / 200ms（§26.2） | ⬆ |
 | 动态规范加载 | 0.7 beta 有：spec frontmatter `paths` 匹配，触碰文件时投递；`spec_injection` 预算 + 刷新窗口 + 首次变更阻断握手 | 无 | ❌ |
 | 注入预算 | `max_spec_chars` / `max_total_chars` / `refresh_window_seconds` | `context_injection.max_file_bytes` / `max_artifact_bytes` / `max_total_bytes` | ✅ |
-| 逐轮 workflow-state 面包屑 | `UserPromptSubmit` hook 注入 `[workflow-state:*]` | `workflow.state` RPC + `prompt_injection.skip_keyword` 逃生阀 | ✅ |
+| 逐轮 workflow-state 面包屑 | `UserPromptSubmit` hook 注入 `[workflow-state:*]` | `workflow.state` 经常驻 `hook-serve` 桥 + `prompt_injection.skip_keyword` 逃生阀 | ✅ |
 | 注入可观测性 | 无 | 注入快照：全文 + 逐条「为何被选中」+ 逐条「因预算被裁」，保留 50 份，支持 diff（§4.4） | ⬆ |
 
 ### 2.3 任务与工作流
@@ -89,7 +89,7 @@
 
 | 能力 | 上游 Trellis | SpecRune | 判定 |
 |---|---|---|---|
-| workspace journal | `.trellis/workspace/<dev>/journal-N.md` + `add_session.py` + 自动提交 + `max_journal_lines` 轮转 | 同（`session.record` RPC） | ✅ |
+| workspace journal | `.trellis/workspace/<dev>/journal-N.md` + `add_session.py` + 自动提交 + `max_journal_lines` 轮转 | 同（`session.record`，进程内直调） | ✅ |
 | `mem` 子命令 | `list` / `search` / `context` / `extract` / `projects` | 同五个，参数形态基本一致 | ✅ |
 | `mem` 平台来源 | Claude Code / Codex / Devin CLI / Grok / OpenCode / Pi / ZCode（7） | **完全重合的同 7 家**（claude / codex / grok / opencode / pi / zcode / devin），JSONL + 纯 Go SQLite | ✅ |
 | `mem` 的平台盲区 | 未在文档中逐平台标注 | OpenCode 会话表无 `task.py` 边界事件，`--phase` 对其告警并返回全量；其余 6 家支持切片 | ⬆ 更诚实 |
@@ -105,7 +105,7 @@
 | 能力 | 上游 Trellis | SpecRune | 判定 |
 |---|---|---|---|
 | 三个子代理 | `trellis-research` / `implement` / `check`（18 平台真子代理，Kilo/Antigravity/Devin inline） | 同三角色，Pi 进程内派发（pi-subagents `SubagentsService`） | ✅ |
-| 派发上下文供给 | hook 注入或 pull-based prelude（JSONL → prd → design → implement） | `context.compile` 一次编译 + 进程内 spawn，编译—派发两步模型（§4.5） | ✅ |
+| 派发上下文供给 | hook 注入或 pull-based prelude（JSONL → prd → design → implement） | `context compile` 一次编译（异步 CLI）+ 进程内 spawn，编译—派发两步模型（§4.5） | ✅ |
 | 失败呈现 | 退出码会说谎（#625 / #626） | 终态 `completed/failed/aborted/timeout`，非 `completed` 一律 `isError: true` | ⬆ |
 | 角色工具集 | 平台 agent frontmatter `tools` | `.pi/agents/specrune-*.md` frontmatter 声明，pi-subagents 原生加载，本仓不重复维护 | ✅ |
 | 递归闸门 | 弱（环境变量） | `parentSession` 会话头字段，判定宁漏关不误关 | ⬆ |
@@ -123,7 +123,7 @@
 | 能力矩阵公开 | 有（逐平台勾选表） | `specrune platforms` 查询命令 | 🟡 |
 | 宿主原生物境变量 | 分散在各 configurator | 统一 `platformProjectEnv` 表（14 个 `*_PROJECT_DIR`，表序敏感：`CLAUDE_PROJECT_DIR` 最后查）+ 契约测试 | ⬆ |
 | 会话身份三通道 | 主要靠 shell 前缀 | 显式传入 → 环境变量 → 30 秒 shell 票据（须新鲜 + 属本仓库 + 匹配子命令且唯一命中） | ⬆ |
-| Windows 支持 | Python 脚本 + `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` 修 cwd | 交叉编译静态二进制，无 Python / Node 依赖；启动期探测 AF_UNIX 可用性与 108 字节路径上限 | ⬆ |
+| Windows 支持 | Python 脚本 + `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` 修 cwd | 交叉编译静态二进制，无 Python / Node 依赖；注入链为 stdio 管道，**无最低系统版本约束**（stdio 管道在旧系统上同样可用，不再需要 AF_UNIX 探针与 108 字节路径断言） | ⬆ |
 | 工作区隔离 | `.trellis/.runtime/` + worktree 各自目录 | 同 | ✅ |
 
 ### 2.7 可观测性与运行时
@@ -132,11 +132,11 @@
 |---|---|---|---|
 | 只读 Web 控制台 | 无 | HTTP + SSE，六板块导航、任务/规范/快照详情、快照 diff、深浅双主题、统计卡定位、列表截断可见化（§18 / §21） | ⬆ |
 | 注入快照 | 无 | 有（§4.4），控制台可回放任意两份 | ⬆ |
-| 常驻守护进程 | 无（每次 hook 起进程） | 全局惰性单例，AF_UNIX + JSON-RPC（Content-Length 分帧），默认不开 TCP | ⬆ |
-| 守护进程安全 | 不适用 | 访问令牌（降级时 `tokenEnforced` 显式暴露）、Unix 对端 UID 校验（Linux `SO_PEERCRED` / macOS `LOCAL_PEERCRED`）、仓库路径白名单、0600 / `%LOCALAPPDATA%` ACL | ⬆ |
-| 版本一致性 | 不适用 | 握手返回 protocolVersion / daemonVersion，不一致自动 shutdown 重启（无 `upgrade` 命令） | ⬆ |
-| 跨仓库中控 | 无守护进程，天然做不到 | `repo` 注册表（用户配置目录）+ 单一 watcher + `repo prune` 剪除失效条目 | ⬆ |
-| 注入降级 | 缓存 1500ms | 扩展侧微缓存 + 200ms 硬超时，「卡死」与「已死」可区分（`net.Error.Timeout()`） | ⬆ |
+| ~~常驻守护进程~~ **已随守护进程一并删除** | 无（每次 hook 起进程） | 注入链是宿主各自的常驻 `specrune hook-serve` **子进程** + stdio 帧管道，父子同生共死、不开任何端口（§26.1） | 🟡 换了个更小的形态 |
+| ~~守护进程安全~~ **不适用** | 不适用 | **无套接字即无鉴权面**：桥只与自己的父进程通信，不接受外部连接；令牌 / 对端 UID 校验 / 路径白名单四类防线随对象消失 | 🚫 不适用 |
+| ~~版本一致性~~ **不适用** | 不适用 | 父子必然同版本，**无跨进程版本协商故无错配**；`upgrade` 命令仍不设（§3.4、§6.2） | 🚫 不适用 |
+| ~~跨仓库中控~~ **已随注册表一并删除** | 无守护进程，天然做不到 | 看板只服务当前 cwd 的仓库（D1，§6.1-7） | 🚫 有意 |
+| 注入降级 | 缓存 1500ms | 扩展侧微缓存 + 按方法分档硬超时（`session.context` 800ms / 其余 200ms）+ 熔断 3 次 / 冷却 30s（§26.2 / §26.5） | ⬆ |
 
 ### 2.8 生命周期与版本管理
 
@@ -180,7 +180,7 @@
 
 1. **只读 Web 控制台**——任务看板、规范覆盖视图、注入快照回放与 diff、跨仓库中控。
 2. **注入快照**——命中原因与裁剪原因逐条落盘，使「上一轮注入了什么、为何」可反查（§4.4）。
-3. **常驻守护进程**——单例、AF_UNIX JSON-RPC、令牌、peer credentials、路径白名单、版本一致性自愈。
+3. **注入链的跨运行时统一**——stdio 帧管道在 Node（Pi）与 Bun（OpenCode）上行为一致，两个宿主共用同一座 `hook-serve` 桥，**不必各写一份传输层**（§26.1）。~~常驻守护进程~~ 已随其整层删除。
 4. **前缀缓存字节稳定硬约束**——稳定段/易变段二分 + 哨兵幂等。
 5. **零条目门控 + 显式 bypass**——把「静默地没有规范」变成「显式地选择没有规范」。
 6. **取消会话身份推断**——从结构上消灭 #608 / #511 / #415 那一类误绑定。
@@ -195,9 +195,10 @@
 |---|---|
 | 单二进制 | 5–12MB（上游 TS + Python 依赖树更大但按需安装）；放弃了「技术挑战」这一项（§2、§10.6） |
 | 只保留 2 个深度宿主 | 团队成员用 Cursor / Codex / Copilot 等时，只吃得到 `.agents/skills` 共享层，**拿不到会话注入、逐轮面包屑、子代理上下文** |
-| 注入经守护进程 | 守护进程是单点故障；靠扩展侧微缓存 + 200ms 超时降级，崩溃会短暂失去注入 |
+| ~~注入经守护进程~~ **已消解（2026-09-27）** | ~~守护进程是单点故障~~ → 注入链是宿主各自的子进程，**父子同生共死**：不存在「另一个进程挂掉、全局失去注入」。剩余的降级面是本进程内桥异常，靠微缓存 + 分档预算 + 熔断兜底（§26.5） |
+| N 宿主 = N 子进程 = N 份缓存 | 多窗口场景下每个宿主各有一份冷缓存（单仓库下 N=1）。**明确接受的性能退化**，换取父子同生共死与整类跨进程故障的消失；不做跨窗口共享缓存（那等于把刚删掉的全局单例换个名字请回来，§26.4） |
 | 子代理进程内化 | 明确放弃「主会话崩溃后子代理继续存活」；`subagent list` 恒空、SSE 无生产者（为免前端重建而保留的兼容壳） |
-| 无 `upgrade` 命令 | 版本更替依赖本仓库构建分发；错配由握手自动兜底（§3.4） |
+| 无 `upgrade` 命令 | 版本更替依赖本仓库构建分发；父子进程必然同版本，**无跨进程版本协商故无错配**（§3.4、§6.2） |
 | 无 marketplace | 团队跨仓库统一规范起点要自己同步 `.trellis/spec/` |
 | 去模板指令（§19） | 依赖执行引导任务的 AI 真的照做；是提示词约束，不是机制约束 |
 
@@ -248,14 +249,14 @@
 
 | 规格承诺 | 代码状态 | 影响 |
 |---|---|---|
-| 内存缓存上限可配，防长跑无界增长（§3.4 资源上限、§8） | 只有磁盘侧 50 份快照上限；内存缓存无上限（全仓无上限常量） | **中**：长期常驻的守护进程有未封顶的增长面 |
-| 崩溃恢复「连续失败 3 次后停止重试并在 TUI 明确告警」（§3.4 健壮性） | `EnsureDaemon` 无重试计数，无告警载体 | **中**：daemon 持续失败时会无限重试拉起 |
-| `daemon.reload` 重载配置与规范索引（§3.3 RPC 表） | daemon 侧已实现，但全仓仅两处引用（方法常量 + handler switch），**无任何客户端调用面** | 低：能力在但没人用 |
+| ~~内存缓存上限可配，防长跑无界增长~~ **已消解** | ~~只有磁盘侧 50 份快照上限；内存缓存无上限~~ → 桥内会话上下文缓存**上限 256 条**已写进规格（§25.2 / §26.3）并随缓存迁入子进程 | 🚫 已消解 |
+| ~~崩溃恢复「连续失败 3 次后停止重试并在 TUI 明确告警」~~ **已消解** | ~~`EnsureDaemon` 无重试计数，无告警载体~~ → 熔断 3 次 / 冷却 30s **本来就实现在两个 TS 侧**（`MAX_SPAWN_FAILURES` / `RETRY_COOLDOWN_MS`），并被规格 §26.5 收为契约 | 🚫 已消解（前提本身是 daemon） |
+| ~~`daemon.reload` 重载配置与规范索引~~ **已随守护进程一并删除** | 零调用者（方法常量 + handler switch，无客户端）——10 个死方法之一 | 🚫 已删除 |
 | 用注入快照做前缀字节稳定的回归验证（§8） | `CompileResult.Stable` / `PreviousSnapshotID` 已实现但**无测试断言**；stable/volatile **渲染层**另有字节稳定回归测试（`sessionctx_render_test.go`），两者覆盖面不等价 | **中高**：§4.3-1 的核心承诺缺自动化闸门 |
 | 归档时生成任务摘要并回写规范（§7 #597） | `ArchiveTask` 无摘要回写路径 | 中：#597 未真正闭环 |
-| 「上下文编译逻辑只存在于 Go 一处」（§4.3-5 单实现） | 6 个 RPC 方法 daemon 已分发、CLI 一律本地直调：`workflow.phase` / `task.rename` / `task.validate` / `task.listContext` / `snapshot.get` / `snapshot.diff` | **中高**：与「单实现」原则相悖，同一逻辑两套路径 |
+| 「上下文编译逻辑只存在于 Go 一处」（§4.3-5 单实现） | **已消解（2026-09-27）**：6 个 RPC 方法 daemon 已分发、CLI 一律本地直调（`workflow.phase` / `task.rename` / `task.validate` / `task.listContext` / `snapshot.get` / `snapshot.diff`）——跨进程自调用塌陷后**只塌成一条路径**，「同一逻辑两套路径」在结构上不再可能 | 🚫 已消解 |
 | `record.md` 出现在控制台任务产物枚举里 | 常量与枚举存在，无生成侧代码 | 低 |
-| 未登记在规格的已实现选项 | `init --dir`、`console --no-daemon`、`snapshot show --full`、`inject --quiet`、`mem --include-children`、`daemon status` 的开机自启行、`context --mode` 取值清单 | 低：规格漂移 |
+| 未登记在规格的已实现选项 | `init --dir`、`snapshot show --full`、`inject --quiet`、`mem --include-children`、`context --mode` 取值清单（~~`console --no-daemon`~~ 读盘已升为唯一路径不再是选项，§6.1-7；~~`daemon status` 的开机自启行~~ 随自启删除） | 低：规格漂移 |
 | 解析但从不读取的选项 | `console --json`、`update --json`、`uninstall --json`；`task set-branch/base-branch/scope/meta` 的 `--json`（§15.2 已自认是「同族怪癖」） | 低 |
 | 死常量 | `trellis.DirContext` 全仓无引用 | 低 |
 
@@ -279,7 +280,7 @@
 | `.trellis/.runtime/sessions/<key>.json` | 读 + 写 | §4.2 |
 | `.trellis/scripts/**`（Python） | **不提供**；`mem extract --phase` 反而会解析其中的 `task.py create/start` 边界 | `core/internal/mem/phase.go` |
 | `.trellis/.specrune/` | SpecRune 自有命名空间（快照 / 索引 / 状态），默认 gitignore，可整目录删除重建 | §5 |
-| 用户级 `SpecRune/`（缓存）与配置目录 | 套接字 / pid / 令牌 / 日志 / `repos.json` | §10.4 |
+| ~~用户级 `SpecRune/`（缓存）与配置目录~~ **已随守护进程一并删除** | ~~套接字 / pid / 令牌 / 日志 / `repos.json`~~ → **终态只有仓库内 `.trellis/.specrune/` 一层**（快照 / 索引 / 状态），外加 `.trellis/.runtime/` 下的缓存失效哨兵文件（§10.4 墓碑、§26.3） |
 
 ---
 
@@ -304,6 +305,6 @@
 
 ## 9. 一句话总结
 
-**SpecRune 用「窄而深」换掉了上游的「宽而全」**：它在注入正确性、运行时工程与可观测性上把上游的已登记缺陷逐条堵死并做了上游没有的差异化能力（控制台、快照、守护进程、CLI 契约、引用闸门），代价是平台覆盖从 22 降到 2、生态与定制面基本清空、以及三项需要主动复核的判断（动态规范加载、workflow 变体库、迁移兼容）。channel 的移除是一次「零使用事实压过上游一致性」的裁决，先例已记录在案。
+**SpecRune 用「窄而深」换掉了上游的「宽而全」**：它在注入正确性、运行时工程与可观测性上把上游的已登记缺陷逐条堵死并做了上游没有的差异化能力（控制台、快照、CLI 契约、引用闸门、跨运行时统一的 stdio 注入桥），代价是平台覆盖从 22 降到 2、生态与定制面基本清空、以及三项需要主动复核的判断（动态规范加载、workflow 变体库、迁移兼容）。channel 的移除是一次「零使用事实压过上游一致性」的裁决；守护进程的移除是第二次——理由是「它唯一不可替代的能力（§25 缓存）只需要一个活得够久的进程，不需要一个跨进程共享的进程」（需求规格 §26）。两次裁决的共同形状：**上游一致性让位于本仓库的实测事实**。
 
-对比之外还有一笔内部账（§6.4）：规格承诺的内存缓存上限、崩溃重试上限、快照字节稳定的端到端闸门都未落地，且 6 个 RPC 方法在 daemon 与 CLI 各有一套实现——这几条与「上游比缺什么」无关，但它们动的是 SpecRune 自己对外承诺的那几项硬约束。
+对比之外还有一笔内部账（§6.4）：**内存缓存上限、崩溃重试上限、6 个 RPC 方法两套实现这三条已随守护进程退役消解**（前两条本就实现在两个 TS 侧，第三条因跨进程自调用塌陷而不可能再发生）。**仍挂账的是快照字节稳定的端到端闸门**——`CompileResult.Stable` / `PreviousSnapshotID` 已实现但无测试断言，渲染层的字节稳定回归测试不与之等价，§4.3-1 的核心承诺仍缺自动化闸门。这条与「上游比缺什么」无关，它动的是 SpecRune 自己对外承诺的硬约束。

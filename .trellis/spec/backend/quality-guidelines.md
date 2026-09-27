@@ -80,7 +80,8 @@
 两类未检查的错误分开处置，界限是**「调用方拿它能做什么」**。
 
 **一、资源 Close：写在代码里。** 关不掉就没法做任何补救，必须逐条显式承担
-（范本 `internal/daemon/client.go:176`）：
+（~~范本 `internal/daemon/client.go:176`~~ **该范本随守护进程删除而留档**——`defer` 里
+静默丢 `Close` 错误的反例本身继续是反例；终态下子进程由宿主侧管，**规则本身不变**）：
 
 ```go
 // 错：defer 里静默丢掉 Close 的错误
@@ -116,9 +117,14 @@ linters:
 ## 依赖纪律：stdlib 优先
 
 判断流程与完整选型表见需求规格 §10.3。直接依赖仅 4 个：
-`fsnotify`（文件监听）、`golang.org/x/sys`（对端凭据）、`golang.org/x/text`
-（jscompat 底座）、`modernc.org/sqlite`（纯 Go SQLite）。加新依赖必须先回答：
-stdlib 为什么不够、维护状态如何、是否破坏 `CGO_ENABLED=0`。
+`fsnotify`（文件监听）、`golang.org/x/sys`（~~对端凭据~~ **已随守护进程删除**）、
+`golang.org/x/text`（jscompat 底座）、`modernc.org/sqlite`（纯 Go SQLite）。加新依赖
+必须先回答：stdlib 为什么不够、维护状态如何、是否破坏 `CGO_ENABLED=0`。
+
+> **2026-09-27**：`x/sys` 与 `fsnotify` 的消费面随守护进程删除而消失（前者只服务
+> `platform/peercred*`，后者只服务 `daemon/watch.go`；缓存失效改用哨兵文件 mtime 比对，
+> 需求规格 §26.3）。**最终依赖个数以删除任务的 `go mod tidy` 实测为准**——
+> 在代码尚未删除时先改数字，是让规格比代码先说谎。
 
 已被否的选型（防重犯）：
 
@@ -144,29 +150,31 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 
 ## 测试纪律
 
-- **`go test` 下禁止拉起守护进程**：任何会触发惰性启动链路的测试包必须带
-  TestMain 设置 `SPECRUNE_NO_DAEMON_SPAWN=1`（照抄 `internal/cli/main_test.go`）。
-  漏设的包一旦走到 spawn 就会递归拉起测试套件直至资源耗尽——2026-09-25 事故。
-  守护进程自身行为由 `internal/daemon` 的进程内 server 测试覆盖。
-- **测试不得在用户级仓库注册表留残留**：闸门只禁拉起不禁连接——本机守护进程
-  在线时，经 `call()` 的命令会把临时仓库根登记进 `repos.json`（规格 §10.4）。
-  凡会把临时仓库根送达守护进程的测试包，TestMain 必须「运行前快照 → 运行后
-  差集注销」，注销优先走 IPC（只改文件会被内存名单写回）。照抄
-  `internal/cli/main_test.go` + `registry_cleanup_test.go`。
-- **`go test` 前必须剥离 `SPECRUNE_REPO`**：仓库定位解析顺序是 `--repo` →
-  `SPECRUNE_REPO` → 从 Cwd 向上找，而扩展拉起 daemon 时会把 `SPECRUNE_REPO`
-  注入进程环境并经 `childEnv()` 全量透传给子代理——在子代理会话里跑
+- **~~`go test` 下禁止拉起守护进程**：任何会触发惰性启动链路的测试包必须带
+  TestMain 设置 `SPECRUNE_NO_DAEMON_SPAWN=1`~~ **已随守护进程删除（2026-09-27）**——
+  注入链改为宿主 spawn **自己的子进程**、父子同生共死，递归拉起在结构上不可能
+  （这正是 2026-09-25 事故的根治），闸门与 `internal/daemon` 的 server 测试一并退休。
+  **留下的教训**：闸门是事故的补丁，父子同生共死才是结构上的修复。
+- **~~测试不得在用户级仓库注册表留残留~~** **已随 `repos.json` 与注册表删除而失效**
+  （规格 §22 墓碑）。**同类纪律仍然有效**：哨兵文件与桥内缓存不得跨测试残留——
+  缓存按 `(CleanPath(repoRoot), contextKey)` 分桶，临时仓库根天然隔离（规格 §26.3）。
+- **`go test` 前必须剥离 `SPECRUNE_REPO`**：**继续有效，与守护进程无关**。仓库定位解析
+  顺序是 `--repo` → `SPECRUNE_REPO` → 从 Cwd 向上找，而扩展拉起 CLI 时会把
+  `SPECRUNE_REPO` 注入进程环境并经 `childEnv()` 全量透传——在子代理会话里跑
   `go test` 时，`t.TempDir()` 隔离全部失效，生命周期测试会对**真实仓库**
   执行 `uninstall --yes`（2026-09-26 事故，整个 dogfood `.trellis/` 被删）。
   防线是 `internal/cli/main_test.go` 的 TestMain 剥离 + 哨兵测试
   （`TestSuiteStartsWithoutRepoEnv`）；新增会消费该变量的包必须同批补同样的闸门。
 - 全量套件基线约 25 秒、退出码 0、零残留进程；明显变慢先查是否有人绕过了闸门。
 - 结构性约束用测试锁死，不靠约定：单 main（`TestSingleBinaryEntrypoint`）、
-  清单剪枝契约（`TestPruneKeepsMigrationDirKeys`）、spawn 闸门
-  （`TestSpawnDaemonRefusedUnderGoTest`）、平台一致性（`parity_test.go`）、
+  清单剪枝契约（`TestPruneKeepsMigrationDirKeys`）、~~spawn 闸门
+  （`TestSpawnDaemonRefusedUnderGoTest`）~~（随守护进程删除而退休，2026-09-27）、
+  平台一致性（`parity_test.go`）、
   上游行为对照（`upstream_gaps_test.go`）。**修 bug 时先加复现测试再修。**
-- 命令行为测试走 `call()` 的本地兜底路径（daemon 不可用时的进程内直调），
-  不依赖真实守护进程。
+- ~~命令行为测试走 `call()` 的本地兜底路径（daemon 不可用时的进程内直调），
+  不依赖真实守护进程。~~ **已随 `call()` 间接层删除而失效（2026-09-27）**——
+  终态下命令本就只走进程内直调，「不依赖真实守护进程」从一条可选项变成默认事实，
+  不再需要声明为测试纪律。
 
 ## 注释与文档约定
 

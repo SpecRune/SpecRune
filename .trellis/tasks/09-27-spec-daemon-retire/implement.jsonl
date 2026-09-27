@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/index.md","reason":"spec 层总纲，本次同步目标之一"}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"daemon/ 与 platform 套接字层的目录约定，需改为 stdio 桥表述"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"降级契约里守护进程卡死一档需删除"}
