@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 13
+- **Total Sessions**: 14
 - **Last Active**: 2026-09-27
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~319 | Active |
+| `journal-1.md` | ~341 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 14 | 2026-09-27 | repo prune：一键剪除失效仓库条目 | `34de9b1` | `master` |
 | 13 | 2026-09-27 | CLI 交互样式体系（ISOTYPE）与交互组件改用 huh；控制台任务归档 | `c685260`, `31785f2`, `87ab0c7`, `e7b3817`, `4cc247f`, `20b3252` | `master` |
 | 12 | 2026-09-27 | 复核 init 跳过 spec 并补齐 bootstrap 去模板指令 | `1743a70` | `master` |
 | 11 | 2026-09-27 | 控制台全量可点击与规范显示修复 | `b534497` | `master` |
