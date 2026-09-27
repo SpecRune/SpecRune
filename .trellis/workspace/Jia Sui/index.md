@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 14
+- **Total Sessions**: 15
 - **Last Active**: 2026-09-27
 <!-- @@@/auto:current-status -->
 
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 15 | 2026-09-27 | worktree 身份继承修复 + OpenCode 插件契约校准 | `f80458b` | `feature/opencode-session-inject` |
 | 14 | 2026-09-27 | repo prune：一键剪除失效仓库条目 | `34de9b1` | `master` |
 | 13 | 2026-09-27 | CLI 交互样式体系（ISOTYPE）与交互组件改用 huh；控制台任务归档 | `c685260`, `31785f2`, `87ab0c7`, `e7b3817`, `4cc247f`, `20b3252` | `master` |
 | 12 | 2026-09-27 | 复核 init 跳过 spec 并补齐 bootstrap 去模板指令 | `1743a70` | `master` |
