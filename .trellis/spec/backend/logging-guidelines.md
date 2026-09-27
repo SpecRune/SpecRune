@@ -10,22 +10,33 @@
 logger 由构造函数注入，不引第三方日志库、不用全局 `log` 默认实例：
 
 ```go
-// daemon/repo.go
-func NewRepoRegistry(path string, logger *log.Logger) *RepoRegistry
-// daemon/watch.go
-func NewWatcher(logger *log.Logger, notify func(ipc.StateChangedEvent)) *Watcher
+// trellis/paths.go
+func ResolveRepoRoot(...) (string, error)
+// mem/filter.go
+func NewFilter(logger *log.Logger) *Filter
 ```
 
-- 生产去向：`daemon/server.go` 用 `log.New(io.MultiWriter(lf), "", log.LstdFlags|log.Lmicroseconds)`
-  写到运行时目录的 `daemon.log`（用户级缓存目录，见 directory-structure.md）。
 - 测试去向：`log.New(io.Discard, "", 0)`，测试静音。
+- 注入链的观测口在 **TS 侧**：`SPECRUNE_PLUGIN_DEBUG=1` 时把桥的启动 / 注入关键节点
+  打到宿主 stderr（需求规格 §13.3）——**那是插件唯一的观测口**。
+
+> **2026-09-27 退役**：生产日志去向原为 `daemon/server.go` 写用户级缓存目录下的
+> `daemon.log`（`log.New(io.MultiWriter(lf), "", log.LstdFlags|log.Lmicroseconds)`），
+> 随 `internal/daemon/` 整包删除——**没有常驻进程就没有进程级日志文件**。
+> `log.New(io.Discard, ...)` 的测试静音约定继续有效。
 
 ## 什么必须记
 
 - **降级事件**：注入回退到微缓存、跳过注入、熔断进入冷却——这些是「功能还在
   跑但少了东西」的静默失败，不记就无法归因（error-handling.md 降级契约）。
-- **探针与自愈**：AF_UNIX 探测结果、套接字残骸清理、守护进程拉起。
-- 守护进程排障所需的生命周期事件（启动、仓库注册、watch 触发）。
+- **子进程生命周期**：spawn 成功 / 异常退出 / 熔断进入冷却。**没有日志文件兜底了**，
+  这些事件只能靠 `SPECRUNE_PLUGIN_DEBUG` 打到 stderr。
+
+> **2026-09-27 退役**：「探针与自愈（AF_UNIX 探测结果、套接字残骸清理、守护进程拉起）」
+> 与「仓库注册 / watch 触发」两类随守护进程删除**整体失效**——探针对象、套接字残骸、
+> 跨仓库注册表、fsnotify watcher 都不复存在（需求规格 §10.5 / §26.1）。
+> **留下的教训**：「探针 + 可操作报错，不静默降级」这条做法本身继续有效，
+> 只是探针对象没有了；stdio 管道在旧系统上同样可用，故无最低系统版本约束。
 
 ## 什么不记
 

@@ -1,0 +1,3 @@
+{"file":".trellis/tasks/09-27-rpc-stdio/prd.md","reason":"父任务总纲：可删体量表与已确认事实"}
+{"file":".trellis/tasks/09-27-stdio-bridge-switch/prd.md","reason":"前置子任务：注入链已独立可用是本任务可回滚的前提"}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"daemon/ 与 platform 套接字层的目录约定要删"}

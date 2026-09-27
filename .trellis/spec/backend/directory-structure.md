@@ -16,51 +16,56 @@
 
 ## 唯一的 main 包
 
-CLI、守护进程、控制台共用 `core/cmd/specrune/` 一个 main 包。
+CLI、注入桥（`hook-serve`）与控制台共用 `core/cmd/specrune/` 一个 main 包。
 **加新子命令 = 在 `internal/cli/` 加文件，永远不加新的 main 包。**
 这条由测试锁死：`internal/cli/entrypoint_test.go` 的 `TestSingleBinaryEntrypoint`
-扫描 `cmd/` 目录断言。动机：双二进制会出现「CLI 升了 daemon 没升」的版本错配。
+扫描 `cmd/` 目录断言。动机：宿主 spawn 到的必然是 PATH 上那一个二进制，两个二进制
+意味着可能 spawn 到旧版本子进程，症状是随机的协议解析失败（需求规格 §3.2「单二进制」）。
 
 ## internal 包职责
 
 | 包 | 职责 | 禁止 |
 |----|------|------|
-| `internal/cli` | 全部子命令入口、参数解析（手写分发，不用 `flag`）、help | 业务逻辑下沉到对应包 |
-| `internal/daemon` | 常驻进程：server、client（惰性拉起/降级拨号）、watch（fsnotify）、subagent 管理 | — |
-| `internal/ipc` | AF_UNIX 帧（Content-Length 分帧）、JSON-RPC、鉴权 | 任何 TCP |
+| `internal/cli` | 全部子命令入口、参数解析（手写分发，不用 `flag`）、help、`hook-serve` 桥 | 业务逻辑下沉到对应包 |
+| `internal/ipc` | LSP 式 Content-Length 分帧（stdio 桥与 cli 共用） | 任何 TCP；~~JSON-RPC 编解码~~ 已随守护进程删除（需求规格 §26.1） |
 | `internal/trellis` | `.trellis/` 读写核心：任务、规范、清单、快照、迁移、init/update、YAML 子集解析 | import 任何上游 Trellis 代码 |
 | `internal/mem` | 跨平台 AI 会话记忆读取（JSONL / SQLite），平台适配器 `platform_*.go` | 写任何源库 |
 | `internal/jscompat` | 与 JS 运行时逐位等价的原语（唯一出处） | 各包就地近似实现 |
-| `internal/platform` | 用户级目录定位、AF_UNIX 探测、对端凭据、平台分支 | 业务逻辑 |
+| `internal/platform` | 平台差异收敛点：用户级目录定位、平台分支 | 业务逻辑。~~套接字路径、peer credentials、单例锁、自启~~ 已随守护进程删除 |
 | `internal/console` | 只读 HTTP + SSE 服务，`go:embed all:webroot` 内嵌前端产物 | 任何写操作 |
 
-导入方向大致为 `cli/daemon → trellis/mem → jscompat/platform/ipc`；
-`jscompat`、`ipc`、`platform` 是被依赖的底座，不得反向依赖上层。
+导入方向大致为 `cli/trellis → mem → jscompat`；
+`jscompat`、`ipc` 是被依赖的底座，不得反向依赖上层。
+
+> **2026-09-27**：`internal/daemon/` 整包删除（需求规格 §3.2 / §26.1）。注入链改为宿主
+> popen 常驻 `hook-serve` 子进程 + stdio 帧管道，父子同生共死、不做 detached。
 
 ## 平台分支文件
 
 同一能力跨平台实现时用文件名后缀分文件（build tag 分离），不写在同一文件里
-运行时 if：`daemon/client_unix.go` / `client_windows.go`、
-`trellis/hookproc_unix.go` / `hookproc_windows.go`、
+运行时 if：`trellis/hookproc_unix.go` / `hookproc_windows.go`、
 `trellis/childproc_unix.go` / `childproc_windows.go`。
-传输层例外：AF_UNIX 三平台一套代码（`net.Listen("unix", ...)`），**不需要**
-Windows 命名管道分支。
+**注入链不再是例外**：`hook-serve` 的传输层是 stdio 双向管道，三平台天然一致，
+**不需要任何平台分支**（需求规格 §26.1）。
 
 ## 运行时落盘位置
 
 | 内容 | 位置 | 定位方式 |
 |------|------|----------|
-| 套接字、pid、令牌、锁、daemon.log | 用户级缓存目录（Windows `%LOCALAPPDATA%\SpecRune\` 等） | `platform/dirs.go`（`os.UserCacheDir()`） |
-| 仓库注册表 `repos.json` | 用户级配置目录 | `os.UserConfigDir()` |
 | 快照、索引、任务运行时状态 | 仓库内 `.trellis/.specrune/` | `trellis/paths.go` 收敛 |
+| 缓存失效哨兵文件 | 仓库内 `.trellis/.runtime/` | `trellis/paths.go`（`DirRuntime`） |
 
-套接字路径必须 < `UNIX_PATH_MAX`（108 字节），启动时断言——超长路径的
-`bind` 报错是 `invalid argument`，完全看不出是长度问题，断言是必需品。
+> **2026-09-27**：~~套接字、pid、令牌、锁、daemon.log 在用户级缓存目录；仓库注册表
+> `repos.json` 在用户级配置目录~~ **全部删除**（需求规格 §10.4 墓碑）。终态**只有仓库内
+> 一层**，故**没有「按路径寻址的本地资源」，也没有 `UNIX_PATH_MAX` 108 字节的路径长度
+> 约束与启动时长度断言**（stdio 管道无路径）。
 
 ## 反模式
 
 - 在仓库根放 Go 代码或 `go.mod`。
-- 按进程名识别守护进程（CLI 与 daemon 同名 `specrune.exe`）——身份判定走
-  IPC 套接字 + `daemon status`。
+- ~~按进程名识别守护进程（CLI 与 daemon 同名 `specrune.exe`）——身份判定走
+  IPC 套接字 + `daemon status`。~~ **已随守护进程删除而失效（2026-09-27）**：全局单例
+  与套接字都不存在了，「按进程名认领一个全局实例」这个反模式随之失去对象。**留下的
+  纪律仍然有效**：身份判定不得依赖进程名或任何可伪造的外部特征。
 - 把上游 Trellis 的代码或文案复制进任何自有路径（clean-room 纪律；上游语料不随
   本仓库分发，2026-09 起本地对照克隆也已移除）。
