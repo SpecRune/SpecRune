@@ -45,13 +45,20 @@ func MainWorktreeRoot(repoRoot string) string {
 	if !filepath.IsAbs(gitdir) {
 		gitdir = filepath.Join(repoRoot, gitdir)
 	}
-	// <main>/.git/worktrees/<name> → 向上两级到 .git，再上一层是主仓库根
-	worktrees := filepath.Dir(filepath.Dir(gitdir))
-	mainGit := filepath.Dir(worktrees)
-	if filepath.Base(mainGit) != ".git" {
+	// <main>/.git/worktrees/<name> → 向上两级到 <main>/.git，再上一层是主仓库根。
+	// 两道判定缺一不可：
+	//   - 倒数第二段必须是 `worktrees`：submodule 的 `.git` 文件同样以 gitdir:
+	//     指路（`<super>/.git/modules/<name>`），只认 `.git` 会把父仓库误当主检出；
+	//   - 再上一级必须是 `.git`：早先这里多算了一层 Dir，拿到的是仓库根本身，
+	//     `Base != ".git"` 恒成立，函数对所有 worktree 都返回空串。
+	if filepath.Base(filepath.Dir(gitdir)) != "worktrees" {
 		return ""
 	}
-	mainRoot := filepath.Dir(mainGit)
+	mainGitDir := filepath.Dir(filepath.Dir(gitdir))
+	if filepath.Base(mainGitDir) != ".git" {
+		return ""
+	}
+	mainRoot := filepath.Dir(mainGitDir)
 	if _, err := os.Stat(mainRoot); err != nil {
 		return ""
 	}
