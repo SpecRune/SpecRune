@@ -139,3 +139,18 @@ before_agent_start
 - 全部改动在 `fix/injection-flow` worktree/branch 内；`git revert` 单提交即可。
 - extension.ts 有嵌入副本，回滚需同时还原两处；`.pi/extensions` 可由 `specrune update` 重铺。
 - Go 侧改动（context.go / sessionctx.go / handler.go）互相独立，可分别 revert。
+
+## 机制前史（补记，2026-09-27）
+
+本任务的「Node/Windows 不能用 AF_UNIX」不是新发现，是有前科的：
+
+- `36ccd9c` 引入 `pi-extension/`（Node 直连 AF_UNIX 的 TS 扩展），其 README 已逐字记下
+  「libuv 在部分 Windows 机器上直接报 EACCES」；`114d35b` 因「无人加载的平行实现」将其
+  整体删除，Pi 回落逐轮 CLI，这堵墙随之被遗忘。
+- 同批删掉的 `client.ts` 带一个可注入的传输层（`RpcClientOptions.dial`），即后来被
+  反复提议的「通用传输层」——它建过、没人用、删了。结论：通用传输层属 YAGNI，真正
+  缺的是「一条在每个宿主运行时都真能用的传输」，而不是抽象。
+- §10.2 已明确否决 Win32 命名管道（选 AF_UNIX 的收益就是「命名管道工作量归零」）。
+
+因此本次改走常驻 stdio 桥，而不是重提 socket / 命名管道 / 通用层。前史已同批补记到
+需求规格 §4.3-3。
