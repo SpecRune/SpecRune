@@ -19,40 +19,12 @@ func mustWrite(t *testing.T, root, rel, content string) {
 	}
 }
 
-// 本文件覆盖交互命令面的纯逻辑：选项解析（parseChoice）、apply-to-all
-// 状态机（applyConflictChoice）、迁移三选一映射（applyMigrationChoice）、
-// 以及 init 助手的非交互行为。真实终端读入不在这里测（需要真 TTY，见
+// 本文件覆盖交互命令面的纯逻辑：apply-to-all 状态机
+// （applyConflictChoice）、迁移三选一映射（applyMigrationChoice）、
+// 以及 init 助手的非交互行为。选项解析（ParseChoice）随组件统一移入
+// internal/ui/select_test.go；真实终端读入不在这里测（需要真 TTY，见
 // init_test.go 顶部注释）；chooseOption 在非交互 stdin 上的空返回是
 // 「安全兜底」契约的一部分，单独锁定。
-
-func TestParseChoice(t *testing.T) {
-	items := []optionItem{
-		{label: "覆盖", value: "overwrite"},
-		{label: "跳过", value: "skip"},
-		{label: "生成副本", value: "create-new"},
-	}
-	cases := []struct {
-		line       string
-		defaultIdx int
-		want       int
-	}{
-		{line: "", defaultIdx: 1, want: 1},            // 回车 = 默认
-		{line: "\n", defaultIdx: 0, want: 0},          // 换行也算回车
-		{line: "  \n", defaultIdx: 2, want: 2},        // 空白 = 回车
-		{line: "1", defaultIdx: 1, want: 0},           // 序号从 1 起
-		{line: "3\n", defaultIdx: 0, want: 2},         // 序号带换行
-		{line: "skip", defaultIdx: 0, want: 1},        // 选项值直输
-		{line: "OVERWRITE\n", defaultIdx: 0, want: 0}, // 值匹配大小写不敏感
-		{line: "0", defaultIdx: 0, want: -1},          // 序号越界（下）
-		{line: "4", defaultIdx: 0, want: -1},          // 序号越界（上）
-		{line: "abc", defaultIdx: 0, want: -1},        // 无匹配
-	}
-	for _, tc := range cases {
-		if got := parseChoice(tc.line, items, tc.defaultIdx); got != tc.want {
-			t.Errorf("parseChoice(%q, default=%d) = %d, 期望 %d", tc.line, tc.defaultIdx, got, tc.want)
-		}
-	}
-}
 
 func TestApplyConflictChoice(t *testing.T) {
 	var applyAll string

@@ -17,6 +17,7 @@ import (
 
 	"specrune/internal/daemon"
 	"specrune/internal/trellis"
+	"specrune/internal/ui"
 )
 
 // App 是一次 CLI 调用的上下文。
@@ -26,6 +27,28 @@ type App struct {
 	Stderr  io.Writer
 	Stdin   io.Reader
 	Cwd     string
+
+	// 样式环境（§20）惰性构建：TTY/NO_COLOR/背景色探测在首次输出时做一次。
+	// App 以指针流转不做值拷贝，字段可以安全挂在结构上。
+	uiOut    *ui.Env
+	uiErrEnv *ui.Env
+}
+
+// ui 返回绑定 Stdout 的样式环境（§20：业务代码不手写 ANSI，统一经 ui 出口）。
+// --json 路径不调用本方法——机器输出禁止接触样式层（§20）。
+func (a *App) ui() *ui.Env {
+	if a.uiOut == nil {
+		a.uiOut = ui.NewEnv(a.Stdout, a.Stdin, os.Environ())
+	}
+	return a.uiOut
+}
+
+// uiErr 返回绑定 Stderr 的样式环境（警告/错误行的落点）。
+func (a *App) uiErr() *ui.Env {
+	if a.uiErrEnv == nil {
+		a.uiErrEnv = ui.NewEnv(a.Stderr, a.Stdin, os.Environ())
+	}
+	return a.uiErrEnv
 }
 
 // New 构造一个 App。
@@ -116,7 +139,8 @@ func (a *App) Run(args []string) int {
 		return 0
 	}
 	if ue, ok := errors.AsType[*UsageError](err); ok {
-		fmt.Fprintln(a.Stderr, "错误: "+ue.Msg)
+		// §20 反馈行语法：错误 = 红✗ + 整行红 +「错误: 」前缀锚点。
+		a.uiErr().ERR("%s", ue.Msg)
 		return 2
 	}
 	// silentExit：结果已经输出过，只需要一个退出码。
@@ -125,15 +149,21 @@ func (a *App) Run(args []string) int {
 	if se, ok := errors.AsType[*silentExit](err); ok {
 		return se.code
 	}
-	fmt.Fprintln(a.Stderr, "错误: "+err.Error())
+	a.uiErr().ERR("%s", err.Error())
 	return 1
 }
 
 func (a *App) printHelp() {
 	// §14.5：根帮助是 agent 从零起步的唯一入口，必须覆盖全部分发 switch
 	// 里的命令与别名，并含意图路由段（位置：用法之后、分组清单之前）。
-	// 一致性由 help_test.go 的根帮助测试锁死。
-	fmt.Fprint(a.Stdout, `specrune — spec-driven workflow for AI coding agents
+	// 一致性由 help_test.go 的根帮助测试锁死；§20 样式只叠加：
+	// bold 节标题、muted 选项 token，文本逐字不变（TestRootHelpStylingKeepsContent）。
+	a.ui().Print(a.ui().StyleHelp(rootHelpText))
+}
+
+// rootHelpText 是根帮助原文（§14 契约文本）。样式器以它为唯一输入，
+// 剥离 ANSI 后必须与本常量逐字节一致——内容改动只改这里，样式器不动。
+const rootHelpText = `specrune — spec-driven workflow for AI coding agents
 
 用法:
   specrune <命令> [参数]
@@ -247,8 +277,7 @@ func (a *App) printHelp() {
   tasks                    等价 task list
   spec                     等价 specs
   snapshots                等价 snapshot
-`)
-}
+`
 
 // =============================================================================
 // 参数解析

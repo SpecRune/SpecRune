@@ -81,6 +81,27 @@ func newHelpApp(t *testing.T) *App {
 	}
 }
 
+// stripANSI 剥离 ANSI 转义序列（§20：帮助一致性测试断言前剥离后比对）。
+// 这是本文件相对 §14.4 原口径的唯一变更：内容锁死不变，只是允许输出
+// 携带纯视觉叠加的转义序列。
+func stripANSI(s string) string {
+	var b strings.Builder
+	inSeq := false
+	for _, r := range s {
+		switch {
+		case inSeq:
+			if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+				inSeq = false
+			}
+		case r == 0x1b:
+			inSeq = true
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // TestGroupHelpCoversSubcommandList：help/-h/--help 位于子命令位时打印该组
 // 用法（err == nil，经 Run 映射即退出码 0），且输出覆盖清单全部条目。
 func TestGroupHelpCoversSubcommandList(t *testing.T) {
@@ -91,7 +112,7 @@ func TestGroupHelpCoversSubcommandList(t *testing.T) {
 				if err := g.run(app, []string{h}); err != nil {
 					t.Fatalf("specrune %s %s 应成功: %v", g.name, h, err)
 				}
-				out := app.Stdout.(*bytes.Buffer).String()
+				out := stripANSI(app.Stdout.(*bytes.Buffer).String())
 				for _, sub := range g.list {
 					if !strings.Contains(out, sub) {
 						t.Errorf("specrune %s %s 的输出缺少清单条目 %q（帮助文本与清单失去一致性）",
@@ -150,7 +171,7 @@ func TestBareGroupStaysUsageError(t *testing.T) {
 func TestRootHelpCoversCommands(t *testing.T) {
 	app := newHelpApp(t)
 	app.printHelp()
-	out := app.Stdout.(*bytes.Buffer).String()
+	out := stripANSI(app.Stdout.(*bytes.Buffer).String())
 	for _, name := range rootCommands {
 		if !strings.Contains(out, name) {
 			t.Errorf("根帮助缺少根命令 %q（§14.5：根帮助必须覆盖全部分发命令）", name)
@@ -175,7 +196,7 @@ func TestRootHelpCoversCommands(t *testing.T) {
 func TestRootHelpIntentRouting(t *testing.T) {
 	app := newHelpApp(t)
 	app.printHelp()
-	out := app.Stdout.(*bytes.Buffer).String()
+	out := stripANSI(app.Stdout.(*bytes.Buffer).String())
 	if !strings.Contains(out, "常用意图速查") {
 		t.Fatal("根帮助缺少意图路由段（§14.5）")
 	}
