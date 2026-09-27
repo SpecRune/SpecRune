@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 15
+- **Total Sessions**: 16
 - **Last Active**: 2026-09-27
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~341 | Active |
+| `journal-1.md` | ~386 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 16 | 2026-09-27 | pi 注入流程修复：常驻 hook-serve 桥 + 记账/哨兵/前缀段 | `6ecf8f0`, `3131de9` | `master` |
 | 15 | 2026-09-27 | worktree 身份继承修复 + OpenCode 插件契约校准 | `f80458b` | `feature/opencode-session-inject` |
 | 14 | 2026-09-27 | repo prune：一键剪除失效仓库条目 | `34de9b1` | `master` |
 | 13 | 2026-09-27 | CLI 交互样式体系（ISOTYPE）与交互组件改用 huh；控制台任务归档 | `c685260`, `31785f2`, `87ab0c7`, `e7b3817`, `4cc247f`, `20b3252` | `master` |
