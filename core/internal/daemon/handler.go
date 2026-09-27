@@ -256,6 +256,10 @@ func (h *handler) sessionContext(req *ipc.Request) (any, *ipc.Error) {
 		res.Mode = "default"
 	}
 	switch res.Mode {
+	case "stable":
+		res.Text = trellis.RenderSessionStable(ctx, cfg)
+	case "volatile":
+		res.Text = trellis.RenderSessionVolatile(ctx, cfg)
 	case "record":
 		tasks, _ := trellis.IterActiveTasks(trellis.TasksDir(p.RepoRoot))
 		res.Text = trellis.RenderRecordModeText(ctx, trellis.StatusMap(tasks))

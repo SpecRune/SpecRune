@@ -91,6 +91,8 @@ func (a *App) Run(args []string) int {
 		err = a.cmdContext(rest)
 	case "inject":
 		err = a.cmdInject(rest)
+	case "hook-serve":
+		err = a.cmdHookServe(rest)
 	case "packages":
 		err = a.cmdPackages(rest)
 	case "specs", "spec":
@@ -196,6 +198,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                              --role implement|check|research [--task <ref>]
                              [--context-key <key>]（供扩展派发前调用）
   inject [--prompt TEXT]   输出逐轮状态面包屑（供钩子调用）
+  hook-serve               常驻注入桥：stdin/stdout 帧协议，供扩展逐轮复用（内部）
   packages                 输出包与规范目录信息
   specs [--package PKG] [--check]  列出规范文件 / 校验规格内引用
   workflow [--list] [--template ID]
