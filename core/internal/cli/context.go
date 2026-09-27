@@ -73,6 +73,8 @@ func (a *App) contextHelp() {
 
 模式（--mode，缺省 default）:
   default                  会话启动上下文：身份、仓库、当前任务
+  stable                   仅会话内不变项（身份/包/路径），供 systemPrompt 注入
+  volatile                 仅易变项（git/任务/journal），供逐轮增量注入
   record                   记录模式：活跃任务清单（session record 前查看用）
   packages                 包与规范目录信息
   phase [--step <步骤>]    workflow.md 阶段索引或单步内容
@@ -104,6 +106,12 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 	res.Mode, res.Source, res.Status = mode, ctx.Source, ctx.Status
 
 	switch mode {
+	case "stable":
+		// 会话内不变的身份与路径，供 pi 扩展注入 systemPrompt 段（§4.3-1）。
+		res.Text = trellis.RenderSessionStable(ctx, cfg)
+	case "volatile":
+		// 逐轮可能变化的 git/任务/journal，供逐轮增量注入。
+		res.Text = trellis.RenderSessionVolatile(ctx, cfg)
 	case "record":
 		tasks, _ := trellis.IterActiveTasks(trellis.TasksDir(root))
 		res.Text = trellis.RenderRecordModeText(ctx, trellis.StatusMap(tasks))

@@ -1,0 +1,5 @@
+{"file": "docs/需求规格.md", "reason": "验收锚：§4.3 三条硬约束是否被满足、§4.4 快照 Dropped 记账、§13 环境契约"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "检查静态检查/测试/注释纪律是否被遵循"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "检查降级路径：连接超时是否真的只降级本轮、错误是否正确分类"}
+{"file": ".trellis/spec/guides/test-thinking-guide.md", "reason": "检查新测试是否能在功能被删时变红、是否覆盖边界而非仅happy path"}
+{"file": ".trellis/spec/guides/index.md", "reason": "评审触发清单：范围蔓延、失败路径、删除测试"}

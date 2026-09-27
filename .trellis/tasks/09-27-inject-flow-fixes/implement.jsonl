@@ -1,0 +1,7 @@
+{"file": "docs/需求规格.md", "reason": "行为权威：§4.3 注入管线硬约束（前缀稳定/幂等/禁 spawn/单实现）、§13.3 环境变量契约表、§4.4 快照可观测性"}
+{"file": ".trellis/spec/backend/index.md", "reason": "core 硬约束速览：守护进程故障必须降级不等待、写路径命名空间、测试包 TestMain"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "依赖纪律、静态检查、测试纪律、注释约定（本次改 Go 与嵌入 TS）"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "错误类型与降级契约：socket 超时/断连必须降级本轮而非阻塞"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "internal 包职责与平台分支落盘位置：扩展真源在 piplatform/"}
+{"file": ".trellis/spec/guides/failure-mode-thinking-guide.md", "reason": "I/O/超时/降级路径先于happy path：常驻连接失败与缓存退化"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "移植 OpenCode 既有 DaemonClient 而非另造一份 transport"}

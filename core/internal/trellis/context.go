@@ -156,6 +156,13 @@ type materialized struct {
 	Original  int
 	Truncated bool
 	Count     int // 目录型条目实际展开的文件数
+	// Inlined 表示正文是否真的写进了 Block。二进制文件与「总预算耗尽、仅保留
+	// 索引行」两种情形为 false——它们仍出现在 Block 里（作为说明/索引行），但不含
+	// 正文，必须在快照里如实计为 Dropped（§4.4）。此前靠字符串前缀嗅探判定，
+	// 而 Block 以 "=== … ===" 开头，判断永不命中，两类都错记成了 Entries。
+	Inlined bool
+	// DropReason 是未内联的原因，仅在 Inlined=false 时有效。
+	DropReason string
 }
 
 // =============================================================================
@@ -319,11 +326,11 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 			continue
 		}
 		for _, m := range items {
-			if strings.HasPrefix(m.Block, "[Trellis: not inlined") {
-				// 预算耗尽后降级成索引行——它进了块，但不含正文
+			if !m.Inlined {
+				// 二进制或预算耗尽：块进了 prompt（作索引/说明行），但不含正文。
 				res.Dropped = append(res.Dropped, DroppedEntry{
 					File:   m.Rel,
-					Reason: m.Reason + "（总预算已耗尽，仅保留索引行）",
+					Reason: m.DropReason,
 					Source: m.Source,
 					Bytes:  m.Original,
 				})
@@ -582,10 +589,12 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 		notice := binaryNotice(c.Rel, size, c.Reason)
 		budget.Add(len(notice))
 		return &materialized{
-			candidate: c,
-			Block:     "=== " + c.HeaderLabel + " ===\n" + notice,
-			Bytes:     len(notice),
-			Original:  size,
+			candidate:  c,
+			Block:      "=== " + c.HeaderLabel + " ===\n" + notice,
+			Bytes:      len(notice),
+			Original:   size,
+			Inlined:    false,
+			DropReason: c.Reason + "（二进制文件，未内联）",
 		}
 	}
 
@@ -606,11 +615,13 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 		notice := indexNotice(c.Rel, size, c.Reason)
 		budget.Add(len(notice))
 		return &materialized{
-			candidate: c,
-			Block:     "=== " + c.HeaderLabel + " ===\n" + notice,
-			Bytes:     len(notice),
-			Original:  size,
-			Truncated: true,
+			candidate:  c,
+			Block:      "=== " + c.HeaderLabel + " ===\n" + notice,
+			Bytes:      len(notice),
+			Original:   size,
+			Truncated:  true,
+			Inlined:    false,
+			DropReason: c.Reason + "（总预算已耗尽，仅保留索引行）",
 		}
 	}
 	budget.Add(blockBytes)
@@ -620,6 +631,7 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 		Bytes:     blockBytes,
 		Original:  size,
 		Truncated: wasTruncated,
+		Inlined:   true,
 	}
 }
 

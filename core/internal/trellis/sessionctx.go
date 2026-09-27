@@ -238,26 +238,88 @@ func BuildSessionContext(repoRoot, contextKey string) (*SessionContext, error) {
 
 // RenderSessionText 生成与上游逐字对齐的 SESSION CONTEXT 文本。
 func RenderSessionText(ctx *SessionContext, cfg *Config) string {
-	lines := []string{
+	lines := sessionHeader("SESSION CONTEXT")
+	lines, ok := appendDeveloperSection(lines, ctx)
+	if !ok {
+		return strings.Join(lines, "\n")
+	}
+	lines = appendGitSection(lines, ctx)
+	lines = appendCurrentTaskSection(lines, ctx)
+	lines = appendActiveTasksSection(lines, ctx)
+	lines = appendMyTasksSection(lines, ctx)
+	lines = appendJournalSection(lines, ctx, cfg)
+	if section := RenderPackagesSection(ctx.RepoRoot, cfg); section != "" {
+		lines = append(lines, section, "")
+	}
+	lines = appendPathsSection(lines, ctx)
+	return strings.Join(lines, "\n")
+}
+
+// RenderSessionStable 只渲染会话内不变的上下文：身份、包布局、路径。
+//
+// 与 RenderSessionVolatile 配对使用：稳定部分进 pi 的 systemPrompt 段（前缀
+// 缓存安全），易变部分按变化走 append-only 消息（规格 §4.3-1）。default 模式
+// 的 RenderSessionText 仍逐字节保留既有输出，本函数不改变它。
+func RenderSessionStable(ctx *SessionContext, cfg *Config) string {
+	lines := sessionHeader("SESSION CONTEXT (STABLE)")
+	lines, ok := appendDeveloperSection(lines, ctx)
+	if !ok {
+		return strings.Join(lines, "\n")
+	}
+	if section := RenderPackagesSection(ctx.RepoRoot, cfg); section != "" {
+		lines = append(lines, section, "")
+	}
+	lines = appendPathsSection(lines, ctx)
+	return strings.Join(lines, "\n")
+}
+
+// RenderSessionVolatile 只渲染会随会话推进变化的上下文：git 状态、当前任务、
+// 活跃任务清单、journal 行数。供逐轮增量注入使用。
+func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string {
+	lines := sessionHeader("SESSION CONTEXT (VOLATILE)")
+	if ctx.NotInit {
+		return strings.Join(lines, "\n")
+	}
+	lines = appendGitSection(lines, ctx)
+	lines = appendCurrentTaskSection(lines, ctx)
+	lines = appendActiveTasksSection(lines, ctx)
+	lines = appendMyTasksSection(lines, ctx)
+	lines = appendJournalSection(lines, ctx, cfg)
+	lines = append(lines, "========================================")
+	return strings.Join(lines, "\n")
+}
+
+func sessionHeader(title string) []string {
+	return []string{
 		"========================================",
-		"SESSION CONTEXT",
+		title,
 		"========================================",
 		"",
 	}
+}
 
+// appendDeveloperSection 追加开发者身份段。第二返回值为 false 表示未初始化，
+// 调用方应立即收尾返回（与上游在 ERROR 行后截断文本一致）。
+func appendDeveloperSection(lines []string, ctx *SessionContext) ([]string, bool) {
 	lines = append(lines, "## DEVELOPER")
 	if ctx.NotInit {
 		lines = append(lines,
 			"ERROR: Not initialized. Run: specrune init --developer <name>")
-		return strings.Join(lines, "\n")
+		return lines, false
 	}
 	lines = append(lines, "Name: "+ctx.Developer, "")
+	return lines, true
+}
 
+func appendGitSection(lines []string, ctx *SessionContext) []string {
 	lines = appendGitContext(lines, ctx.Git, "")
 	for _, pkg := range ctx.PackageGit {
 		lines = appendGitContext(lines, pkg, fmt.Sprintf(" (%s: %s)", pkg.Name, pkg.Path))
 	}
+	return lines
+}
 
+func appendCurrentTaskSection(lines []string, ctx *SessionContext) []string {
 	lines = append(lines, "## CURRENT TASK")
 	if ctx.CurrentTask != nil {
 		cur := ctx.CurrentTask
@@ -284,14 +346,23 @@ func RenderSessionText(ctx *SessionContext, cfg *Config) string {
 		lines = append(lines, "(none)")
 	}
 	lines = append(lines, "")
+	return lines
+}
 
-	lines = append(lines, "## ACTIVE TASKS")
+// taskIndex 由活跃任务清单建立按目录名的状态索引，供 ACTIVE / MY TASKS 两段共用。
+func taskIndex(ctx *SessionContext) (map[string]string, map[string]TaskBrief) {
 	statuses := map[string]string{}
 	byDir := map[string]TaskBrief{}
 	for _, t := range ctx.Tasks.Active {
 		statuses[t.Dir] = t.Status
 		byDir[t.Dir] = t
 	}
+	return statuses, byDir
+}
+
+func appendActiveTasksSection(lines []string, ctx *SessionContext) []string {
+	lines = append(lines, "## ACTIVE TASKS")
+	statuses, byDir := taskIndex(ctx)
 	dirs := make([]string, 0, len(byDir))
 	for d := range byDir {
 		dirs = append(dirs, d)
@@ -322,18 +393,25 @@ func RenderSessionText(ctx *SessionContext, cfg *Config) string {
 		lines = append(lines, "(no active tasks)")
 	}
 	lines = append(lines, fmt.Sprintf("Total: %d active task(s)", count), "")
+	return lines
+}
 
+func appendMyTasksSection(lines []string, ctx *SessionContext) []string {
 	lines = append(lines, "## MY TASKS (Assigned to me)")
 	if len(ctx.MyTasks) == 0 {
 		lines = append(lines, "(no tasks assigned to you)")
 	} else {
+		statuses, _ := taskIndex(ctx)
 		for _, t := range ctx.MyTasks {
 			progress := ChildrenProgress(t.Children, statuses)
 			lines = append(lines, fmt.Sprintf("- [%s] %s (%s)%s", t.Priority, t.Title, t.Status, progress))
 		}
 	}
 	lines = append(lines, "")
+	return lines
+}
 
+func appendJournalSection(lines []string, ctx *SessionContext, cfg *Config) []string {
 	lines = append(lines, "## JOURNAL FILE")
 	if ctx.Journal.File != "" {
 		lines = append(lines, "Active file: "+ctx.Journal.File)
@@ -345,11 +423,10 @@ func RenderSessionText(ctx *SessionContext, cfg *Config) string {
 		lines = append(lines, "No journal file found")
 	}
 	lines = append(lines, "")
+	return lines
+}
 
-	if section := RenderPackagesSection(ctx.RepoRoot, cfg); section != "" {
-		lines = append(lines, section, "")
-	}
-
+func appendPathsSection(lines []string, ctx *SessionContext) []string {
 	lines = append(lines, "## PATHS")
 	lines = append(lines, "Workspace: "+DirWorkflow+"/"+DirWorkspace+"/"+ctx.Developer+"/")
 	lines = append(lines, "Tasks: "+DirWorkflow+"/"+DirTasks+"/")
@@ -359,8 +436,7 @@ func RenderSessionText(ctx *SessionContext, cfg *Config) string {
 	lines = append(lines, "Archive: "+DirWorkflow+"/"+DirTasks+"/"+DirArchive+"/<YYYY-MM>/")
 	lines = append(lines, "")
 	lines = append(lines, "========================================")
-
-	return strings.Join(lines, "\n")
+	return lines
 }
 
 func appendGitContext(lines []string, g GitInfo, suffix string) []string {

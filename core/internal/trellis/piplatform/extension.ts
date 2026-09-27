@@ -17,11 +17,11 @@
  *
  * 三个必须遵守的契约：
  *
- * 1. systemPrompt 里只放逐字节稳定的内容。
- *    provider 的 prefix cache 在 system prompt 任何字节变化时从第 0 字节
- *    失效。把逐轮变化的进度塞进去，等于每一轮都让缓存全部重算。所以
- *    会话上下文进 systemPrompt（每个会话算一次就不再变），逐轮变化的内容
- *    走持久化消息（append-only 历史，不进前缀）。
+ * 1. 逐轮上下文走常驻连接，不 spawn。
+ *    §4.3-3：每轮禁止创建进程。稳定段进 pi 的结构化 prompt 段
+ *    （systemPromptOptions.sections，pi 负责逐字节稳定与 delta 追补）；
+ *    易变段与面包屑走 append-only 消息。单次往返 200ms deadline，超时即降级，
+ *    不阻塞推理循环。只有子代理的 context compile（非逐轮）仍走异步 execFile。
  *
  * 2. CLI 调用全部异步。
  *    曾经 `specrune_subagent` 同步等待子代理跑完（阻塞 pi 主进程事件循环，
@@ -37,14 +37,17 @@
  *    读失败按主会话处理并告警，误关会让主会话失去派发能力。
  */
 
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 const BIN = (process.env.SPECRUNE_BIN || "").trim() || "specrune";
-const TURN_CACHE_MS = 1500;
+// 单次取上下文的硬超时（§4.3-3）：超时即降级，绝不阻塞推理循环。
+const CONTEXT_DEADLINE_MS = 200;
+// 子代理 context compile 不是逐轮调用，给进程启动留更宽裕的余量；
+// 逐轮路径已不 spawn，这个上限不落在用户每一轮的关键路径上。
 const CLI_TIMEOUT_MS = 20000;
 const RUNTIME_CONTEXT_TYPE = "specrune-runtime-context";
 const TOOL_NAME = "specrune_subagent";
@@ -52,6 +55,200 @@ const TOOL_NAME = "specrune_subagent";
 // 与守护进程侧 trellis.InjectionSentinel 同值：编译产物不含哨兵，由扩展
 // 置于 prompt 之首，保持「上下文块可被识别去重」的约定（§4.3-2）。
 const INJECTION_SENTINEL = "<!-- trellis-hook-injected -->";
+
+
+// ── 常驻注入桥（§4.3-3） ──────────────────────────────────────────────
+//
+// 逐轮上下文获取必须走已建立的常驻连接、硬 deadline——不得每轮 spawn。
+//
+// 为什么不是直连守护进程套接字：Pi 由 Node 启动，而 Node 在 Windows 上不
+// 支持 AF_UNIX（Node v26 实测连自己建的 .sock 都 EACCES）；OpenCode 能直连
+// 是因为它跑在 Bun 上。于是改由本扩展 spawn 一个常驻的 `specrune hook-serve`
+// 子进程，复用它的 stdin/stdout 帧管道——一次建立、逐轮往返，跨平台可行，
+// 领域逻辑仍全在 Go 一处（§4.3-5）。
+
+const MAX_SPAWN_FAILURES = 3;
+const RETRY_COOLDOWN_MS = 30_000;
+const HEADER_END = "\r\n\r\n";
+
+function locateSpecruneBinary(): string {
+  const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
+  if (fromEnv) return fromEnv;
+  return process.platform === "win32" ? "specrune.exe" : "specrune";
+}
+
+function encodeFrame(obj: unknown): Buffer {
+  const payload = Buffer.from(JSON.stringify(obj), "utf8");
+  return Buffer.concat([Buffer.from(`Content-Length: ${payload.length}${HEADER_END}`, "utf8"), payload]);
+}
+
+interface CallResult<T> {
+  ok: boolean;
+  value?: T;
+  reason?: "dead" | "timeout" | "error";
+  message?: string;
+}
+
+// HookBridge 持有一个常驻 `specrune hook-serve` 子进程。
+//
+// 超时或子进程退出时销毁它、让下一次调用重起：挂在管道上的等待无法真正取消，
+// 只有丢弃整条流才能保证随后的响应不会被错配（与 §4.3-3 对套接字的
+// 「超时销毁连接」同一理由）。
+class HookBridge {
+  private child: ReturnType<typeof spawn> | null = null;
+  private buf = Buffer.alloc(0);
+  private pending = new Map<
+    number,
+    { resolve: (v: CallResult<unknown>) => void; timer: ReturnType<typeof setTimeout> }
+  >();
+  private nextId = 1;
+  private starting: Promise<boolean> | null = null;
+  private failures = 0;
+  private cooldownUntil = 0;
+
+  private alive(): boolean {
+    return !!this.child && this.child.exitCode === null && !this.child.killed;
+  }
+
+  private start(root: string): Promise<boolean> {
+    if (this.alive()) return Promise.resolve(true);
+    if (this.starting) return this.starting;
+    if (Date.now() < this.cooldownUntil) return Promise.resolve(false);
+    this.starting = new Promise<boolean>((resolve) => {
+      let child: ReturnType<typeof spawn>;
+      try {
+        child = spawn(locateSpecruneBinary(), ["hook-serve"], {
+          cwd: root,
+          windowsHide: true,
+          stdio: ["pipe", "pipe", "ignore"],
+          env: { ...process.env, SPECRUNE_REPO: root },
+        });
+      } catch {
+        this.noteFailure();
+        this.starting = null;
+        resolve(false);
+        return;
+      }
+      this.child = child;
+      this.buf = Buffer.alloc(0);
+      child.stdout?.on("data", (chunk: Buffer) => this.feed(chunk));
+      // spawn 失败是异步的：二进制不在 PATH 时若没有 'error' 监听者会变成
+      // 未捕获异常。收到后按「流已死」处理。
+      child.on("error", () => {
+        this.noteFailure();
+        this.drop();
+        resolve(false);
+      });
+      child.once("exit", () => {
+        if (this.child === child) this.child = null;
+        this.failAll("dead");
+      });
+      this.starting = null;
+      resolve(true);
+    });
+    return this.starting;
+  }
+
+  private noteFailure(): void {
+    this.failures += 1;
+    if (this.failures >= MAX_SPAWN_FAILURES) {
+      this.cooldownUntil = Date.now() + RETRY_COOLDOWN_MS;
+      this.failures = 0;
+    }
+  }
+
+  private drop(): void {
+    const c = this.child;
+    this.child = null;
+    this.buf = Buffer.alloc(0);
+    try {
+      if (c && c.exitCode === null) c.kill();
+    } catch {
+      /* 已经死了 */
+    }
+  }
+
+  private failAll(reason: CallResult<unknown>["reason"]): void {
+    for (const [, p] of this.pending) {
+      clearTimeout(p.timer);
+      p.resolve({ ok: false, reason });
+    }
+    this.pending.clear();
+  }
+
+  private feed(chunk: Buffer): void {
+    this.buf = Buffer.concat([this.buf, chunk]);
+    for (;;) {
+      const headerEnd = this.buf.indexOf(HEADER_END);
+      if (headerEnd < 0) return;
+      const header = this.buf.subarray(0, headerEnd).toString("utf8");
+      const m = /Content-Length:\s*(\d+)/i.exec(header);
+      if (!m) {
+        // 头部无法解析：丢弃这条流，让下一次调用重起。
+        this.drop();
+        this.failAll("dead");
+        return;
+      }
+      const length = parseInt(m[1], 10);
+      const start = headerEnd + HEADER_END.length;
+      if (this.buf.length < start + length) return;
+      const payload = this.buf.subarray(start, start + length);
+      this.buf = this.buf.subarray(start + length);
+      try {
+        this.handle(JSON.parse(payload.toString("utf8")) as Record<string, unknown>);
+      } catch {
+        /* 半截 JSON：请求侧有超时兜底 */
+      }
+    }
+  }
+
+  private handle(msg: Record<string, unknown>): void {
+    const id = Number(msg["id"]);
+    const p = this.pending.get(id);
+    if (!p) return;
+    clearTimeout(p.timer);
+    this.pending.delete(id);
+    const err = msg["error"];
+    if (typeof err === "string" && err.length > 0) {
+      p.resolve({ ok: false, reason: "error", message: err });
+      return;
+    }
+    p.resolve({ ok: true, value: msg });
+  }
+
+  call<T>(method: string, params: unknown, root: string): Promise<CallResult<T>> {
+    return this.start(root).then((ready) => {
+      if (!ready) return { ok: false, reason: "dead" } as CallResult<T>;
+      return this.send<T>(method, params);
+    });
+  }
+
+  private send<T>(method: string, params: unknown): Promise<CallResult<T>> {
+    const child = this.child;
+    const stdin = child?.stdin;
+    if (!child || !stdin) return Promise.resolve({ ok: false, reason: "dead" } as CallResult<T>);
+    const id = this.nextId++;
+    return new Promise<CallResult<T>>((resolve) => {
+      const timer = setTimeout(() => {
+        // 超时只能靠丢弃整条流来「取消」：挂在管道上的读不会自己结束。
+        this.pending.delete(id);
+        this.drop();
+        this.failAll("dead");
+        resolve({ ok: false, reason: "timeout" });
+      }, CONTEXT_DEADLINE_MS);
+      this.pending.set(id, { resolve: resolve as (v: CallResult<unknown>) => void, timer });
+      try {
+        stdin.write(encodeFrame({ id, method, params }));
+      } catch {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        resolve({ ok: false, reason: "dead" });
+      }
+    });
+  }
+}
+
+const bridge = new HookBridge();
 
 // ── pi-subagents 进程内服务（§4.5） ──────────────────────────────────
 
@@ -252,15 +449,6 @@ async function runCli(args: string[], root: string, timeout: number): Promise<st
   return stdout;
 }
 
-/** 调用失败返回空串：钩子失败必须静默降级，不能打断用户的这一轮提问。 */
-async function safeCli(args: string[], root: string): Promise<string> {
-  try {
-    return (await runCli(args, root, CLI_TIMEOUT_MS)).trim();
-  } catch {
-    return "";
-  }
-}
-
 function shellQuote(v: string): string {
   return `'${v.replace(/'/g, `'\\''`)}'`;
 }
@@ -272,15 +460,11 @@ function psQuote(v: string): string {
 }
 
 function hasContextExport(cmd: string): boolean {
-  const t = cmd.trimStart();
-  // 两组前缀对应两个 shell 工具：bash（POSIX）与 powershell（Windows）。
-  // 漏掉任何一组，对应平台的命令会被重复注入前缀。
-  return (
-    /^export\s+TRELLIS_CONTEXT_ID=/.test(t) ||
-    /^TRELLIS_CONTEXT_ID=/.test(t) ||
-    /^env\s+.*TRELLIS_CONTEXT_ID=/.test(t) ||
-    /^\$env:TRELLIS_CONTEXT_ID\s*=/.test(t)
-  );
+  // 整串匹配，而不是只看行首：`cd x && export TRELLIS_CONTEXT_ID=…` 这类写法
+  // 也要认出来，否则会被再前缀一层（会话标识被覆盖是本函数要防的唯一后果）。
+  // 单条正则同时覆盖 POSIX（`export X=` / `X=` / `env … X=`）与 PowerShell
+  // （`$env:X =`，等号前可有空白）。TRELLIS_CONTEXT_ID 是 Go 侧权威名（§13.3）。
+  return /TRELLIS_CONTEXT_ID\s*=/.test(cmd);
 }
 
 // ── 子代理定义 ────────────────────────────────────────────────────────
@@ -311,40 +495,49 @@ function hasDefinition(root: string, agent: string): boolean {
   }
 }
 
-// ── 缓存 ──────────────────────────────────────────────────────────────
+// ── 会话内缓存（有界） ────────────────────────────────────────────────
 
-// 按「会话 + 项目根」做键。一个会话的生命周期里 cwd 可能变化
-// （项目切换、多项目宿主），只按会话键会让 A 项目的启动上下文泄进 B 项目。
-// 值是 Promise：CLI 调用异步化后，用 in-flight 去重避免同一轮并发重算。
-const startupCache = new Map<string, Promise<string>>();
-const lastTurn = new Map<string, string>();
-let turnCache: { key: string; at: number; text: string } | null = null;
+// 按「会话 + 项目根」做键。一个会话的生命周期里 cwd 可能变化（项目切换、
+// 多项目宿主），只按会话键会让 A 项目的上下文泄进 B 项目。
+// 上限是硬性的：未发 session_shutdown 的宿主（RPC / 长期进程）否则会无界增长。
+const CACHE_LIMIT = 16;
+const stableCache = new Map<string, string>(); // scopedKey -> stable 文本
+const lastTurn = new Map<string, string>(); // scopedKey -> 上次送达的易变文本
+
+function boundedSet(map: Map<string, string>, key: string, value: string): void {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > CACHE_LIMIT) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
 
 function scopedKey(key: string, root: string): string {
   return `${key}::${root}`;
 }
 
-function startupContext(key: string, root: string): Promise<string> {
-  let cached = startupCache.get(key);
-  if (!cached) {
-    // 这个值会被写进 systemPrompt，所以每个「会话+根」只算一次，
-    // 之后即使磁盘上的任务变了也不重算——变化通过消息通道送达。
-    cached = safeCli(["context", "--context-key", key], root);
-    startupCache.set(key, cached);
-  }
-  return cached;
+/** 取指定模式的会话上下文；守护进程不可用时返回 null（调用方降级）。 */
+async function fetchContext(root: string, key: string, mode: string): Promise<string | null> {
+  const res = await bridge.call<{ text?: string }>(
+    "session.context",
+    { repoRoot: root, mode, contextKey: key },
+    root,
+  );
+  if (res.ok && typeof res.value?.text === "string") return res.value.text;
+  return null;
 }
 
-async function turnBreadcrumb(key: string, root: string): Promise<string> {
-  const now = Date.now();
-  if (turnCache && turnCache.key === key && now - turnCache.at < TURN_CACHE_MS) {
-    return turnCache.text;
-  }
-  // 一轮里 before_agent_start 可能被触发多次（重试、多代理启动），
-  // 短的合并窗口避免同一轮里反复起进程。
-  const text = await safeCli(["inject", "--quiet", "--context-key", key], root);
-  turnCache = { key, at: now, text };
-  return text;
+/** 取逐轮面包屑；守护进程不可用时返回 null（调用方降级）。空块（skipped）返回 ""。 */
+async function fetchBreadcrumb(root: string, key: string): Promise<string | null> {
+  const res = await bridge.call<{ block?: string }>(
+    "workflow.state",
+    { repoRoot: root, contextKey: key },
+    root,
+  );
+  if (res.ok) return res.value?.block ?? "";
+  return null;
 }
 
 // ── 子代理派发（编译—派发两步模型，§4.5） ────────────────────────────
@@ -490,18 +683,19 @@ export default function specruneExtension(pi: PiApi): void {
   });
 
   pi.on?.("session_shutdown", () => {
-    startupCache.clear();
+    stableCache.clear();
     lastTurn.clear();
-    turnCache = null;
     childSession = false;
   });
 
   /**
    * 逐轮注入。
    *
-   * 返回值分两路：systemPrompt 只承载稳定内容，逐轮变化的部分走 message。
-   * 这不是风格选择——systemPrompt 一变，provider 的 prefix cache 就从
-   * 第 0 字节失效，整段上下文都要重算。
+   * 稳定内容写进 pi 的结构化 prompt 段（systemPromptOptions.sections）：pi 会
+   * 按段名包标签、只在变化时向 transcript 追补 delta，前缀缓存因此天然安全
+   * （§4.3-1）。返回 systemPrompt 是「整体替换该 run 的 prompt」的重手段，
+   * 只在老宿主没有 sections 时才退化为它。
+   * 逐轮变化的易变项与面包屑走 append-only 消息，变化时才追加（§4.3-1）。
    */
   pi.on?.("before_agent_start", async (event, ctx) => {
     if (childSession) return undefined;
@@ -510,27 +704,60 @@ export default function specruneExtension(pi: PiApi): void {
 
     const key = getKey(event, ctx);
     const scoped = scopedKey(key, root);
+
+    // ① 稳定段：每「会话 + 根」只算一次，进结构化 prompt 段。
+    let stable = stableCache.get(scoped);
+    if (stable === undefined) {
+      const fetched = await fetchContext(root, key, "stable");
+      if (fetched !== null) {
+        stable = fetched;
+        boundedSet(stableCache, scoped, stable);
+      }
+    }
+
+    // ② 易变段 + 面包屑：逐轮取，变化时才作为 append-only 消息送达。
+    let message:
+      | { customType: string; content: string; display: boolean }
+      | undefined;
+    const volatile = await fetchContext(root, key, "volatile");
+    const breadcrumb = await fetchBreadcrumb(root, key);
+    // 两者都为 null 表示桥不可用：保留上一次的块，本轮不追加、不阻塞（§3.2
+    // 降级）；下一次调用会尝试重起子进程（带熔断）。
+    if (volatile !== null || breadcrumb !== null) {
+      const combined = [breadcrumb, volatile]
+        .filter((s): s is string => !!s && s.trim().length > 0)
+        .join("\n\n");
+      if (combined && combined !== lastTurn.get(scoped)) {
+        boundedSet(lastTurn, scoped, combined);
+        message = {
+          customType: RUNTIME_CONTEXT_TYPE,
+          content: `${INJECTION_SENTINEL}\n${combined}`,
+          display: false,
+        };
+      }
+    }
+
+    if (!stable) return message ? { message } : undefined;
+
+    const options = (
+      event as
+        | { systemPromptOptions?: { sections?: Record<string, string> } }
+        | undefined
+    )?.systemPromptOptions;
+    if (options?.sections) {
+      options.sections["specrune-context"] = `${INJECTION_SENTINEL}\n${stable}`;
+      return message ? { message } : undefined;
+    }
+
+    // 老宿主没有 systemPromptOptions：退化为整体替换该 run 的 prompt。
     const current = String(
       (event as { systemPrompt?: string } | undefined)?.systemPrompt || "",
     );
-
-    const updates: string[] = [];
-    const turn = await turnBreadcrumb(key, root);
-    if (turn && turn !== lastTurn.get(scoped)) {
-      lastTurn.set(scoped, turn);
-      updates.push(turn);
-    }
-
-    const startup = await startupContext(key, root);
     return {
-      message: updates.length
-        ? {
-            customType: RUNTIME_CONTEXT_TYPE,
-            content: updates.join("\n\n"),
-            display: false,
-          }
-        : undefined,
-      systemPrompt: [current, startup].filter(Boolean).join("\n\n"),
+      message,
+      systemPrompt: [current, `${INJECTION_SENTINEL}\n${stable}`]
+        .filter(Boolean)
+        .join("\n\n"),
     };
   });
 

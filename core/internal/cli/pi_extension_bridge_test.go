@@ -49,9 +49,38 @@ func TestPiExtensionSessionBridge(t *testing.T) {
 		t.Errorf("SPECRUNE_CONTEXT_ID 出现 %d 次（至多允许教训注释里的 1 次）——注入变量名回归了", got)
 	}
 
-	// hasContextExport 必须识别 PowerShell 风格前缀，否则对应平台的
-	// 命令会被重复注入。
-	if !strings.Contains(src, `/^\$env:TRELLIS_CONTEXT_ID\s*=/`) {
-		t.Error("hasContextExport 缺少 PowerShell 前缀识别——命令会被重复注入")
+	// hasContextExport 必须整串识别 TRELLIS_CONTEXT_ID 赋值（POSIX 与 PowerShell
+	// 两种写法都命中），而不是只看行首：`cd x && export TRELLIS_CONTEXT_ID=…`
+	// 这类写法曾经被漏检，命令会被再前缀一层。
+	if !strings.Contains(src, `/TRELLIS_CONTEXT_ID\s*=/`) {
+		t.Error("hasContextExport 应整串匹配 TRELLIS_CONTEXT_ID 赋值——只看行首会让非行首写法被重复注入")
+	}
+}
+
+// TestPiExtensionUsesResidentConnection 钉住 §4.3-3 的修复：逐轮上下文获取
+// 必须走常驻连接，不得每轮 spawn CLI（也不得回退到 1500ms 缓存补丁）。
+//
+// 为什么是常驻子进程 stdio 桥而非直连套接字：Pi 由 Node 启动，Node 在 Windows
+// 上不支持 AF_UNIX（实测 EACCES），只有 Bun 能直连。桥子进程一次 spawn、逐轮
+// 复用 stdin/stdout——这是「怎么取」的契约，不是实现细节：一旦有人把 bridge.call
+// 换回 execFile，用户的每一轮推理关键路径上就又多了一次进程创建。
+func TestPiExtensionUsesResidentConnection(t *testing.T) {
+	src := trellispi.ExtensionSource()
+	for _, want := range []string{
+		`"hook-serve"`,
+		"class HookBridge",
+		`"session.context"`,
+		`"workflow.state"`,
+		"systemPromptOptions",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("pi 扩展缺少常驻桥/结构化 prompt 段的关键实现 %q", want)
+		}
+	}
+	if strings.Contains(src, `"inject"`) {
+		t.Error("逐轮注入仍在调 CLI `inject`——违反 §4.3-3（每轮禁止创建进程）")
+	}
+	if strings.Contains(src, "TURN_CACHE_MS") {
+		t.Error("1500ms 缓存补丁回归——它是常驻连接的替代品，不是补丁")
 	}
 }
