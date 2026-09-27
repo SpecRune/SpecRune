@@ -317,3 +317,25 @@ task start/finish 在 pi 会话里全部降级、会话指针建立不起来的�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 14: repo prune：一键剪除失效仓库条目
+<!-- trellis-session: v=2 fp=5b5137d27ec20100 -->
+
+**Date**: 2026-09-27
+**Task**: repo prune：一键剪除失效仓库条目
+**Branch**: `master`
+
+### Summary
+
+给 repo 子命令加 prune，一次剪除注册表里路径已失效的条目。失效判定抽成 daemon.repoMissing，与 repo list 的 [路径不存在]、看板的「路径失效」同源，两个口径不会分叉。端到端验证时发现并修掉一个真问题：剪除是写操作，不能走 a.call 的「远程失败即降级」——守护进程可达但拒绝时若仍改文件并报成功，它内存里的旧名单会在下次持久化把死路径写回（实测打印「已清理 1 个」而 list 里条目依旧）。现改为连不上才降级改文件、可达但拒绝报硬错误并提示 daemon restart。规格落 §22，go build/vet/test 全绿、golangci-lint 0 issues。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `34de9b1` | feat(cli): 新增 repo prune，一键剪除失效仓库条目 |
+
+### Status
+
+[OK] **Completed**
