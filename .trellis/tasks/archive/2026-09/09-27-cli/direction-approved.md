@@ -22,3 +22,5 @@ ask_user 应答：`{"tab":"方向选择","answer":"方向一 · ISOTYPE 版画"}
 设计系统以 ISOTYPE 方向深化：有限套色一色一义、进度=符号阵列（子任务 1■=1 项，任务级完成度由子任务派生）、平涂无框线、秩序感优先；细节数值（自适应色板、ASCII 回退表、组件规格）固化为 design.md。
 
 > 实现期偏离：原稿「1■=20% 任务百分比阵列」在真实数据上无源（TaskSummary 无百分比字段），且 5 格刻度会压扁数量、劣于 1■=1 项；已删去百分比阵列（ui.Progress），契约与 design.md 同步。
+
+> 注：上表的 *.png 截图不入库（见根 .gitignore 的 design-demos 规则）——它们是可再生的过程证据。同目录的 .html 已入库，用 playwright 以 1440×900 视口截图即可复原：`npx playwright screenshot file:///<abs>/<name>.html <name>.png --viewport-size=1440,900`。
