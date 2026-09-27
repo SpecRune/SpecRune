@@ -120,6 +120,8 @@ func (h *handler) Handle(req *ipc.Request) (any, *ipc.Error) {
 		return h.repoList()
 	case ipc.MethodRepoUnregister:
 		return h.repoUnregister(req)
+	case ipc.MethodRepoPrune:
+		return h.repoPrune()
 
 	case ipc.MethodSubagentList:
 		// 自研 spawn 链路删除后守护进程不再持有子代理（§4.5：运输层在
@@ -1072,4 +1074,14 @@ func (h *handler) repoUnregister(req *ipc.Request) (any, *ipc.Error) {
 	}
 	removed := h.server.repos.Unregister(p.Root)
 	return map[string]any{"removed": removed}, nil
+}
+
+// repoPrune 一次剪除全部失效条目（§22.2）：内存名单与文件同步更新，不给
+// 「文件改了、内存没改」留下窗口。
+func (h *handler) repoPrune() (any, *ipc.Error) {
+	removed := h.server.repos.PruneMissing()
+	if removed == nil {
+		removed = []string{}
+	}
+	return ipc.RepoPruneResult{Removed: removed}, nil
 }

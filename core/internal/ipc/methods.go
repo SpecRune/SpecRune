@@ -44,6 +44,7 @@ const (
 	MethodRepoRegister   = "repo.register"
 	MethodRepoList       = "repo.list"
 	MethodRepoUnregister = "repo.unregister"
+	MethodRepoPrune      = "repo.prune"
 
 	MethodSubagentList = "subagent.list"
 
@@ -72,6 +73,11 @@ type RepoStatus struct {
 	SpecCount      int    `json:"specCount"`
 	LastActive     string `json:"lastActive,omitempty"`
 	Missing        bool   `json:"missing,omitempty"`
+}
+
+// RepoPruneResult 是 repo.prune 的返回：被剪除的仓库根（已排序）。
+type RepoPruneResult struct {
+	Removed []string `json:"removed"`
 }
 
 // StatusResult 是 daemon.status 的返回。
