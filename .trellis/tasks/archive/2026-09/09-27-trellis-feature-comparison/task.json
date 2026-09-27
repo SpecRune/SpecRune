@@ -3,7 +3,7 @@
   "name": "trellis-feature-comparison",
   "title": "对比整理 SpecRune 与上游 Trellis 功能清单",
   "description": "输出一份 md 对比清单，覆盖能力等价、独有、缺失、刻意不一致与数据格式兼容矩阵，并标注需复核的判断",
-  "status": "done",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
