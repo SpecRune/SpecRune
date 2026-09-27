@@ -84,34 +84,64 @@ class App {
   private unsub: (() => void) | null = null;
 
   mount(): void {
+    // 骨架：页头（含唯一品牌常量渐变细条）+ 侧栏板块导航 + 主列。
+    // 侧栏色点序列就是规格流水线目录（design.md §5「色相即目录」）。
     this.root.innerHTML = `
       <header>
-        <h1>SpecRune 控制台</h1>
-        <span class="ver" id="ver">—</span>
+        <span class="brand"><span class="logo-mark"></span><h1>SpecRune 控制台</h1><span class="ver" id="ver">—</span></span>
         <span class="spacer"></span>
-        <span class="muted"><span id="dstatus" class="dot off"></span><span id="dtext">连接中…</span></span>
+        <span class="muted daemon"><span id="dstatus" class="dot off"></span><span id="dtext">连接中…</span></span>
         <button id="autobtn" class="on" title="由服务端推送触发刷新">实时刷新: 开</button>
         <button id="refresh">刷新</button>
       </header>
-      <main>
-        <div id="alerts"></div>
-        <div class="grid cards" id="stats"></div>
-        <h2 id="sec-repos">仓库</h2>
-        <div class="grid cols">
-          <div class="panel"><ul class="repos" id="repos"></ul></div>
-          <div id="repodetail"><div class="empty">选择一个仓库查看详情</div></div>
-        </div>
-        <h2 id="sec-snapshots">注入快照</h2>
-        <div id="diffbar"></div>
-        <div class="panel" id="snapshots"><div class="empty">—</div></div>
-        <div class="panel" id="snapdiff" style="display:none"></div>
-        <h2>会话指针</h2>
-        <div class="panel" id="sessions"><div class="empty">—</div></div>
-        <h2 id="sec-subagents">子代理</h2>
-        <div class="panel sublive" id="sublive" style="display:none"></div>
-        <div class="panel" id="subagents"><div class="empty">—</div></div>
-      </main>
+      <div class="shell">
+        <aside class="sidebar">
+          <div class="side-title">板块导航</div>
+          <nav id="nav">
+            <button class="nav-item active" data-target="sec-overview" style="--nav-cat:var(--accent-mark)"><span class="cat cat-ov"></span>概览</button>
+            <button class="nav-item" data-target="sec-repos" style="--nav-cat:var(--cat-repo)"><span class="cat cat-repo"></span>仓库<span class="n" id="nav-repos"></span></button>
+            <button class="nav-item nav-sub" data-target="sec-active" style="--nav-cat:var(--cat-task)">活跃任务</button>
+            <button class="nav-item nav-sub" data-target="sec-tasks" style="--nav-cat:var(--cat-task)">任务表</button>
+            <button class="nav-item nav-sub" data-target="sec-archive" style="--nav-cat:var(--cat-task)">归档</button>
+            <button class="nav-item nav-sub" data-target="sec-specs" style="--nav-cat:var(--cat-spec)">规范文件</button>
+            <button class="nav-item" data-target="sec-snapshots" style="--nav-cat:var(--cat-snap)"><span class="cat cat-snap"></span>注入快照<span class="n" id="nav-snaps"></span></button>
+            <button class="nav-item" data-target="sec-sessions" style="--nav-cat:var(--cat-sess)"><span class="cat cat-sess"></span>会话指针</button>
+            <button class="nav-item" data-target="sec-subagents" style="--nav-cat:var(--cat-sub)"><span class="cat cat-sub"></span>子代理</button>
+          </nav>
+          <div class="side-card">
+            <div class="side-card-title">连接</div>
+            <dl id="sideinfo-dl"><dt>状态</dt><dd>连接中…</dd></dl>
+          </div>
+        </aside>
+        <main>
+          <div id="alerts"></div>
+          <div class="sec-head" id="sec-overview" style="margin-top:0"><span class="cat cat-ov"></span><h2>概览</h2><span class="sec-note">事件驱动即时刷新 · 5 秒兜底轮询</span></div>
+          <div class="grid cards" id="stats"></div>
+          <div class="sec-head" id="sec-repos"><span class="cat cat-repo"></span><h2>仓库</h2><span class="count" id="repo-count"></span><span class="sec-note">注入快照按仓库归属统计</span></div>
+          <div class="grid cols">
+            <div class="panel c-repo"><ul class="repos" id="repos"></ul></div>
+            <div id="repodetail"><div class="empty">选择一个仓库查看详情</div></div>
+          </div>
+          <div class="sec-head" id="sec-snapshots"><span class="cat cat-snap"></span><h2>注入快照</h2><span class="sec-note">字节稳定 = 前缀缓存有效</span></div>
+          <div class="snap-toolbar" id="snaptoolbar"></div>
+          <div id="diffbar"></div>
+          <div class="panel c-snap" id="snapshots"><div class="empty">—</div></div>
+          <div class="panel c-snap" id="snapdiff" style="display:none"></div>
+          <div class="sec-head" id="sec-sessions"><span class="cat cat-sess"></span><h2>会话指针</h2><span class="sec-note">活跃任务的唯一来源</span></div>
+          <div class="panel c-sess" id="sessions"><div class="empty">—</div></div>
+          <div class="sec-head" id="sec-subagents"><span class="cat cat-sub"></span><h2>子代理</h2><span class="sec-note">实时活动由守护进程推送</span></div>
+          <div class="panel sublive" id="sublive" style="display:none"></div>
+          <div class="panel c-sub" id="subagents"><div class="empty">—</div></div>
+        </main>
+      </div>
     `;
+    // 板块导航定位（§18.5 同款纯前端跳转，无路由）：目标区块随详情区
+    // 重画而重建，所以点击时现查——元素不存在就静默跳过，导航不缓存。
+    document.getElementById("nav")!.addEventListener("click", (ev) => {
+      const item = (ev.target as HTMLElement).closest<HTMLElement>(".nav-item");
+      if (item) this.scrollToSection(item.getAttribute("data-target") || "");
+    });
+    window.addEventListener("scroll", () => this.syncNav(), { passive: true });
     // 统计卡片点击滚动到对应区块（§18.5）。委托挂在 #stats 上：
     // 卡片随刷新重画，容器不动，这里只需挂一次。
     document.getElementById("stats")!.addEventListener("click", (ev) => {
@@ -160,6 +190,33 @@ class App {
     if (this.unsub) this.unsub();
   }
 
+  // -------------------------------------------------------------- 板块导航
+
+  // scrollToSection 定位区块并同步高亮。同步设 rather than 等滚动事件：
+  // smooth 滚动途中样式延后会显得点不动的迟钝感。
+  private scrollToSection(id: string): void {
+    if (!id) return;
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    this.setActiveNav(id);
+  }
+
+  private setActiveNav(id: string): void {
+    document.querySelectorAll<HTMLElement>(".nav-item").forEach((el) => {
+      el.classList.toggle("active", el.getAttribute("data-target") === id);
+    });
+  }
+
+  // syncNav 做滚动高亮：取「已越过页头、且离页头最近」的区块。
+  // 区块是重画出来的，所以每次滚动现查 DOM，不缓存列表。
+  private syncNav(): void {
+    const offset = 80;
+    let current = "sec-overview";
+    document.querySelectorAll<HTMLElement>("main .sec-head[id]").forEach((el) => {
+      if (el.getBoundingClientRect().top - offset <= 0) current = el.id;
+    });
+    this.setActiveNav(current);
+  }
+
   private async refresh(): Promise<void> {
     try {
       const s = await fetchStatus();
@@ -195,21 +252,36 @@ class App {
     const activeCount = repos.filter((r) => r.activeTask).length;
     const taskCount = repos.reduce((acc, r) => acc + (r.taskCount || 0), 0);
     const snaps = s.snapshots || [];
+    // 漂移计数：卡片不再只说「保留量」，把 unstable 的份数直接摆出来——
+    // 与快照区的琥珀徽章阵列互为印证（design.md §5 的 120% 细节）。
+    const unstableCount = snaps.filter((x) => x.stable === false).length;
     const cards = [
       {
+        cat: "cat-repo",
         k: "仓库",
         v: repos.length,
         sub: repos.filter((r) => r.missing).length + " 个路径失效",
         target: "sec-repos",
       },
       {
+        cat: "cat-task",
         k: "活跃任务",
         v: activeCount,
         sub: "共 " + taskCount + " 个未归档任务",
         target: "repodetail",
       },
-      { k: "注入快照", v: snaps.length, sub: "当前仓库保留量", target: "sec-snapshots" },
       {
+        cat: "cat-snap",
+        k: "注入快照",
+        v: snaps.length,
+        sub:
+          unstableCount > 0
+            ? `<span class="hint-warn">${unstableCount} 份字节已变化</span>`
+            : "当前仓库保留量",
+        target: "sec-snapshots",
+      },
+      {
+        cat: "cat-sub",
         k: "子代理",
         v: (s.daemon && s.daemon.subagents ? s.daemon.subagents.length : 0),
         sub: "已记录的运行实例",
@@ -219,11 +291,19 @@ class App {
     document.getElementById("stats")!.innerHTML = cards
       .map(
         (c) =>
-          `<div class="card" data-target="${esc(c.target)}"><div class="k">${esc(c.k)}</div><div class="v">${esc(
-            c.v,
-          )}</div><div class="sub">${esc(c.sub)}</div></div>`,
+          `<div class="card" data-target="${esc(c.target)}"><div class="k"><span class="cat ${c.cat}"></span>${esc(
+            c.k,
+          )}</div><div class="v">${esc(c.v)}</div><div class="sub">${c.sub}</div></div>`,
       )
       .join("");
+    // 侧栏导航计数 + 仓库计数：导航里的数字与区块标题的计数同源
+    const setCount = (id: string, n: number | string): void => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = String(n);
+    };
+    setCount("nav-repos", repos.length);
+    setCount("nav-snaps", snaps.length);
+    setCount("repo-count", repos.length);
 
     const alerts: string[] = [];
     if (s.error) alerts.push(`<div class="warnbox">${esc(s.error)}</div>`);
@@ -243,6 +323,15 @@ class App {
           s.daemon.uptimeSeconds,
         )} 秒${s.daemon.watcherActive ? " · 文件监听已启用" : " · 文件监听不可用"}`
       : "守护进程未运行（磁盘直读）";
+    // 侧栏连接信息卡：全部字段都来自 /api/status 的真实响应，不造字段。
+    const dl = document.getElementById("sideinfo-dl");
+    if (dl) {
+      dl.innerHTML = up
+        ? `<dt>地址</dt><dd>${esc(s.daemon.consoleAddr || "—")}</dd>` +
+          `<dt>协议</dt><dd>v${esc(s.daemon.protocolVersion)}</dd>` +
+          `<dt>服务器时间</dt><dd>${esc(s.serverTime || "—")}</dd>`
+        : `<dt>状态</dt><dd>守护进程未运行</dd>`;
+    }
   }
 
   // -------------------------------------------------------------- 仓库
@@ -253,10 +342,15 @@ class App {
         '<div class="empty">没有已注册的仓库</div>';
       return;
     }
-    if (!this.state.root) this.state.root = repos[0].root;
+    // 默认选中「第一个可用仓库」：失效路径（临时测试仓库残留）排后。
+    // 否则一进页面就落在空详情上，用户还得自己从列表里找对仓库。
+    if (!this.state.root) {
+      const usable = repos.find((r) => !r.missing) || repos[0];
+      this.state.root = usable.root;
+    }
     document.getElementById("repos")!.innerHTML = repos
       .map((r) => {
-        const sel = r.root === this.state.root ? " class=sel" : "";
+        const sel = r.root === this.state.root ? ' class="sel"' : "";
         const name = r.alias || r.root;
         return `<li data-root="${esc(r.root)}"${sel}><div class="p">${esc(
           name,
@@ -306,6 +400,9 @@ class App {
     const t = this.state.tasks;
     let html = "";
 
+    html +=
+      '<div class="sec-head" id="sec-active" style="margin-top:0"><span class="cat cat-task"></span><h2>活跃任务</h2><span class="sec-note">行内展开 · 无路由无弹层</span></div>';
+
     if (r.activeTask) {
       // 面板可点开任务详情（§18.5）：复用任务行的 openTask 状态与三态渲染。
       // ref 优先取 /api/tasks 的 active（目录名形式，与任务行的展开键一致），
@@ -329,17 +426,19 @@ class App {
     }
 
     const tasks = (t && t.tasks) || [];
+    html +=
+      `<div class="sec-head" id="sec-tasks"><span class="cat cat-task"></span><h2>任务表</h2><span class="count">${tasks.length}</span><span class="sec-note">未归档 · 点击行展开详情</span></div>`;
     if (tasks.length === 0) {
-      html += '<div class="panel"><div class="empty">没有未归档的任务</div></div>';
+      html += '<div class="panel c-task"><div class="empty">没有未归档的任务</div></div>';
     } else {
-      html += `<div class="panel">${this.tasksTableHtml(tasks)}</div>`;
+      html += `<div class="panel c-task">${this.tasksTableHtml(tasks)}</div>`;
     }
 
     // 归档区：默认收起只显示计数，展开后与活跃任务同构（行也可点开详情）
     const archived = (t && t.archive) || [];
     if (archived.length > 0) {
       html +=
-        `<div class="panel"><div class="archive-head"><span class="tw">${
+        `<div class="panel c-task"><div class="archive-head" id="sec-archive"><span class="tw">${
           this.state.openArchive ? "▾" : "▸"
         }</span>已归档 ${archived.length} 个</div>` +
         (this.state.openArchive ? this.tasksTableHtml(archived) : "") +
@@ -348,7 +447,9 @@ class App {
 
     const specs = this.state.specs || [];
     if (specs.length > 0) {
-      html += `<div class="panel"><div style="padding:10px 16px" class="muted">规范文件 ${specs.length} 个（点击行展开正文）</div><table><thead><tr><th></th><th>路径</th><th>标题</th><th>大小</th></tr></thead><tbody>`;
+      html +=
+        `<div class="sec-head" id="sec-specs"><span class="cat cat-spec"></span><h2>规范文件</h2><span class="count">${specs.length}</span><span class="sec-note">点击行展开正文</span></div>`;
+      html += `<div class="panel c-spec"><table><thead><tr><th></th><th>路径</th><th>标题</th><th>大小</th></tr></thead><tbody>`;
       const shown = this.state.showAllSpecs ? specs : specs.slice(0, SPEC_LIMIT);
       html += shown.map((sp) => this.specRowHtml(sp)).join("");
       html += "</tbody></table>";
@@ -610,6 +711,7 @@ class App {
   private renderSnapshots(): void {
     const snaps = (this.state.snap && this.state.snap.snapshots) || [];
     this.renderDiffBar();
+    this.renderSnapToolbar(snaps);
     if (snaps.length === 0) {
       document.getElementById("snapshots")!.innerHTML =
         '<div class="empty">还没有注入快照。运行 <code>specrune task start &lt;任务&gt;</code> 或让子代理派发一次即可生成。</div>';
@@ -652,6 +754,25 @@ class App {
     });
   }
 
+  // renderSnapToolbar 画快照区工具条：保留量 + stable/unstable 计数。
+  // 计数徽章与表内每行的 stable 标记同源（同一份 SnapshotMeta 数组），
+  // 所以工具条的「12 unstable」永远等于下方琥珀徽章的行数。
+  private renderSnapToolbar(snaps: SnapshotMeta[]): void {
+    const box = document.getElementById("snaptoolbar");
+    if (!box) return;
+    if (snaps.length === 0) {
+      box.innerHTML = '<span class="muted">当前仓库还没有注入快照</span>';
+      return;
+    }
+    const stable = snaps.filter((x) => x.stable !== false).length;
+    box.innerHTML =
+      `<span class="muted">保留 ${snaps.length} 份 · 按时间倒序</span>` +
+      `<span class="snap-tally"><span class="tag ok">${stable} stable</span>` +
+      `<span class="tag warn">${snaps.length - stable} unstable</span></span>` +
+      '<span class="spacer"></span>' +
+      '<span class="muted">unstable = 字节内容已变化，systemPrompt 前缀缓存从首个差异处失效</span>';
+  }
+
   private snapshotRow(s: SnapshotMeta): string {
     const open = this.state.openSnap[s.id];
     const base = this.state.diffBase === s.id;
@@ -663,7 +784,7 @@ class App {
     )}</span>${
       s.taskRef ? `<span class="mono muted">${esc(s.taskRef)}</span>` : ""
     }<span class="spacer"></span>${
-      s.stable ? '<span class="tag ok">字节稳定</span>' : '<span class="tag empty">已变化</span>'
+      s.stable ? '<span class="tag ok">字节稳定</span>' : '<span class="tag warn">已变化</span>'
     }<span class="muted">${bytes(s.bytes)} · ${s.entryCount} 项 · 裁掉 ${
       s.droppedCount
     } 项 · ${esc(ago(s.createdAt))}</span><button class="snap-diff-btn${
