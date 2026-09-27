@@ -38,3 +38,10 @@ node_modules/
 *.timestamp-*.mjs
 
 skills-lock.json
+
+# 设计方向稿的截图：可由同目录 HTML 用 playwright 随时重新生成（命令见
+# .trellis/tasks/archive/*/*/direction-approved.md 记录），属于过程证据而非产品资产，
+# 不入库。只圈截图目录，不按文件类型全局忽略——全局 *.png 会让将来任何
+# 正常图片都静默提交不了，进而诱发 `git add -f`（见 internal/trellis/session.go
+# 记录的那次 548 文件事故）。
+.trellis/tasks/**/design-demos/*.png
