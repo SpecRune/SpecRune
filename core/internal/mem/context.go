@@ -101,7 +101,7 @@ func SelectContextTurns(turns []Turn, grep string, nTurns, around, maxChars int)
 		}
 	} else {
 		limit := min(nTurns, len(turns))
-		for i := 0; i < limit; i++ {
+		for i := range limit {
 			hitIndices = append(hitIndices, i)
 		}
 	}

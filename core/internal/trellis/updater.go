@@ -829,7 +829,7 @@ func CompareVersions(left, right string) int {
 	l := versionSegments(left)
 	r := versionSegments(right)
 	n := max(len(r), len(l))
-	for i := 0; i < n; i++ {
+	for i := range n {
 		lv, rv := 0, 0
 		if i < len(l) {
 			lv = l[i]
