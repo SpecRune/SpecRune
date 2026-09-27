@@ -74,12 +74,12 @@ func buildStyles(dark bool) styleSet {
 	}
 	return styleSet{
 		bold:   lipgloss.NewStyle().Bold(true),
-		accent: fg("#2b5f9e", "#6ba1ff"),
-		ok:     fg("#27693a", "#56c596"),
-		warn:   fg("#8a5e0c", "#e0b341"),
-		danger: fg("#b5352e", "#ef7a6d"),
+		accent: fg(colLightAccent, colDarkAccent),
+		ok:     fg(colLightOK, colDarkOK),
+		warn:   fg(colLightWarn, colDarkWarn),
+		danger: fg(colLightDanger, colDarkDanger),
 		// 弱化 = dim + 减淡的墨色（design.md §1：灰不算色相，是墨的减淡）。
-		muted: lipgloss.NewStyle().Faint(true).Foreground(lightDark(lipgloss.Color("#5f5e57"), lipgloss.Color("#8b939e"))),
+		muted: lipgloss.NewStyle().Faint(true).Foreground(lightDark(lipgloss.Color(colLightMuted), lipgloss.Color(colDarkMuted))),
 	}
 }
 

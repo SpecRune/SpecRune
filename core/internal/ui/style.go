@@ -1,5 +1,15 @@
 package ui
 
+// 语义色值对（design.md §1）：输出层（buildStyles）与 huh 主题（theme.go）
+// 共用同一组常量——两套色板各自维护必然漂移，而「一色一义」正是本体系的立身点。
+const (
+	colLightAccent, colDarkAccent = "#2b5f9e", "#6ba1ff"
+	colLightOK, colDarkOK         = "#27693a", "#56c596"
+	colLightWarn, colDarkWarn     = "#8a5e0c", "#e0b341"
+	colLightDanger, colDarkDanger = "#b5352e", "#ef7a6d"
+	colLightMuted, colDarkMuted   = "#5f5e57", "#8b939e"
+)
+
 // 语义样式原语（§20 一色一义）。
 //
 // 色只绑语义、绝不复用；灰（muted）不算色相。token 方法在零 ANSI 档
