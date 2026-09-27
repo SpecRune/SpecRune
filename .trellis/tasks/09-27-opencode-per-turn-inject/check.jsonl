@@ -1,0 +1,1 @@
+{"file":"core/internal/cli/env_contract_test.go","reason":"内嵌 TS 资产的 process.env 扫描守护，插件改动后必须仍通过"}
