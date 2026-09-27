@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "验收标准：测试/静态检查是否真的覆盖了改动"}
+{"file": ".trellis/spec/guides/failure-mode-thinking-guide.md", "reason": "路径解析的边界与失败模式（畸形 gitdir、非 worktree）"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Go 契约表与内嵌 TS 资产跨层一致性"}
+{"file": ".trellis/spec/guides/test-thinking-guide.md", "reason": "新增测试是否会在缺陷复现时变红"}

@@ -78,10 +78,10 @@ function readDaemonToken(): string {
   }
 }
 
-// 定位 specrune 可执行文件。SPEC_RUNE_BIN 供本地开发期指向 go build 产物，
-// 其余交给 PATH。不做目录扫描。
+// 定位 specrune 可执行文件。SPECRUNE_BIN 供本地开发期指向 go build 产物
+// （与 pi 扩展同名，见需求规格 §13.3），其余交给 PATH。不做目录扫描。
 function locateSpecruneBinary(): string {
-  const fromEnv = process.env["SPEC_RUNE_BIN"];
+  const fromEnv = process.env["SPECRUNE_BIN"];
   if (fromEnv && fromEnv.length > 0) return fromEnv;
   return process.platform === "win32" ? "specrune.exe" : "specrune";
 }
@@ -156,7 +156,7 @@ function ensureDaemon(): Promise<boolean> {
       process.stderr.write(
         `[specrune] 警告：已连续 ${spawnFailures} 次无法启动守护进程，接下来 ` +
           `${Math.round(RETRY_COOLDOWN_MS / 1000)} 秒内不再重试，规范注入降级为「跳过/微缓存」。\n` +
-          `  排查：① 确认 \`${binary}\` 在 PATH 上（可用 SPEC_RUNE_BIN 指定绝对路径）；\n` +
+          `  排查：① 确认 \`${binary}\` 在 PATH 上（可用 SPECRUNE_BIN 指定绝对路径）；\n` +
           `        ② 手动执行 \`${binary} daemon run\` 看前台报错。\n`,
       );
     }
@@ -372,14 +372,19 @@ let daemonDown = false; // 一轮会话里「守护进程不在」只告警一�
 //
 // 两边的命名体系是独立演化的：OpenCode 是 build/plan/general，SpecRune 是
 // implement/check/research，直接透传会让守护进程校验报错，注入整轮失败。
+// SpecRune 自己落的子代理（specrune-implement / -check / -research）也会作为
+// agent 名回到这里，必须一并收录——否则它们会落到下面的默认 implement 上，
+// check / research 子代理拿到的是实现角色的上下文。
 // 未收录的自定义 agent 返回空串——调用方**不传** agent 字段，守护进程回落
 // 默认的 implement；这比猜一个映射更安全（SpecRune 的实现角色是最常见默认）。
 function mapAgent(agent: string | undefined): string | undefined {
   switch (agent) {
-    case "build":
-      return "implement"; // OpenCode 的执行角色：写代码
-    case "plan":
-      return "research"; // 规划以读与调研为主，最接近 research
+    case "build", "specrune-implement":
+      return "implement"; // OpenCode 的执行角色 / SpecRune 实现子代理
+    case "plan", "specrune-research":
+      return "research"; // 规划以读与调研为主 / SpecRune 调研子代理
+    case "specrune-check":
+      return "check";
     default:
       return undefined;
   }
@@ -409,8 +414,9 @@ interface ToolEvent {
 // 当 repoRoot 会让守护进程回答「这不是一个 Trellis 项目」——注入静默消失，
 // 而症状看起来像守护进程坏了。向上走到根为止，找不到就原样返回（交给守护
 // 进程去明确报错，那条错误比这里猜一个仓库强）。
+// SPECRUNE_REPO 是显式覆盖（与 CLI 同名，见 §13.3），优先于向上查找。
 function resolveRepoRoot(baseDir: string): string {
-  const start = process.env["SPECRUNE_REPO_ROOT"] || baseDir;
+  const start = process.env["SPECRUNE_REPO"] || baseDir;
   let dir = path.resolve(start);
   for (;;) {
     if (existsSync(path.join(dir, ".trellis"))) return dir;
