@@ -101,6 +101,13 @@ func TestFeedbackLines(t *testing.T) {
 		// 测试 buffer 非 TTY，用 CLICOLOR_FORCE=1 让库保留序列——这同时
 		// 验证了「显式穿透管道」链路上序列不被误剥。
 		t.Setenv("CLICOLOR_FORCE", "1")
+		// 断言写死 TrueColor 序列，而 profile 由 lipgloss 读进程环境推导：
+		// 无 COLORTERM 时 Windows 走 WT_SESSION 得真彩、Linux 得 ANSI256、
+		// CI(无 TERM) 得 ANSI16，同一份测试在三处结论不一（2026-09-28 CI 实测
+		// \x1b[91m 红）。显式钉死 COLORTERM 才让断言与运行机器无关。
+		// 不能改用 NO_COLOR：colorprofile 的 NO_COLOR 判定带 isatty 前置条件，
+		// 非 TTY 出口根本不认它——加了是空操作，真生效了反而剥掉序列让断言红。
+		t.Setenv("COLORTERM", "truecolor")
 		var buf strings.Builder
 		e := NewEnvWith(&buf, true, true, true)
 		e.OK("", "完成")

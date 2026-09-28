@@ -168,6 +168,20 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   防线是 `internal/cli/main_test.go` 的 TestMain 剥离 + 哨兵测试
   （`TestSuiteStartsWithoutRepoEnv`）；新增会消费该变量的包必须同批补同样的闸门。
 - 全量套件基线约 25 秒、退出码 0、零残留进程；明显变慢先查是否有人绕过了闸门。
+- **断言渲染输出的测试必须钉死终端 profile 变量**：styled 档的降级档位由
+  lipgloss 在**出口处读进程环境**推导（`colorprofile.Detect`），而探测输入按平台
+  分叉——Windows 看 `WT_SESSION`（无 `TERM` 时回落 Win32 版本号）、Linux 看
+  `TERM`/`COLORTERM`、CI 什么都没有。同一条真彩断言在 Windows Terminal / 裸 Linux
+  / GitHub Actions 三处分别落真彩 / ANSI256 / ANSI16，**本地绿而 CI 红**（2026-09-28
+  `TestFeedbackLines` 的 styled 锚点子用例在 release 门禁炸出 `\x1b[91m`，
+  release 卡在 `task test`）。
+  - 修法：测试内 `t.Setenv("COLORTERM", "truecolor")` 把断言前提钉死，是一行，不是产品改动。
+  - **不能用 `NO_COLOR` 代替**：colorprofile 处理 `NO_COLOR` 的分支带 `isatty` 前置条件，
+    非 TTY 出口根本不读它——加了是空操作，**真生效时反而剥掉序列让断言变红**。
+    不要为图省事换成它。
+  - 验证手段：Windows 上 `go test` 过**不构成**证据。跨平台差异用 WSL 复现——
+    `wsl -e bash -c "cd core && env -u COLORTERM -u WT_SESSION go test ./... -count=1"`，
+    与 CI 的 Linux 环境等价。
 - 结构性约束用测试锁死，不靠约定：单 main（`TestSingleBinaryEntrypoint`）、
   清单剪枝契约（`TestPruneKeepsMigrationDirKeys`）、~~spawn 闸门
   （`TestSpawnDaemonRefusedUnderGoTest`）~~（随守护进程删除而退休，2026-09-27）、
