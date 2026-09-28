@@ -1,0 +1,78 @@
+# 发布流水线：推 v* tag → 门禁 → 构建 → 创建 GitHub Release。
+#
+# 构建逻辑一律复用根 Taskfile（build:console / test / lint / release），
+# 不在这份文件里重写 go build：CI 与本机 `task release` 走同一条命令，
+# 产物命名、ldflags 版本注入逐字一致，避免两份构建配置漂移（见 Taskfile.yml 头注）。
+#
+# 必须 fetch-depth: 0：Taskfile 的 VERSION 取自 `git describe --tags`，
+# 浅克隆拿不到 tag 会退化成 0.0.0-dev，6 个产物的文件名会全错。
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write # 创建 Release + 上传产物，其余权限一概不给
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # git describe 需要完整 tag 历史，见文件头注
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod # toolchain go1.27.1 单一事实来源
+          cache-dependency-path: core/go.sum
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22' # web/package.json engines: ^20.19 || >=22.12
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: arduino/setup-task@v3
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # 先重建前端：webroot 经 go:embed 进二进制，后面的 test/lint/构建
+      # 都必须看到最终树——用已提交 webroot 会把过期前端发出去。
+      - name: 重建 web 前端
+        run: task build:console
+
+      - name: 测试
+        run: task test
+
+      # 官方安装脚本钉死与本机一致的版本：门禁跑 `task lint`，与本地同命令同配置，
+      # 结果可直接对照（不用 golangci-lint-action，它要额外的 checks: write 才有注解）。
+      - name: 安装 golangci-lint
+        # GitHub 默认 shell 是 `bash -e`（无 pipefail），curl 失败会让 sh 吃空输入静默通过；
+        # 虽然下一步 task lint 的 precondition 会兜底，但不让假绿有机会出现。
+        run: |
+          set -o pipefail
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.14.0/install.sh |
+            sh -s -- -b "$(go env GOPATH)/bin" v2.14.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: 静态检查
+        run: task lint
+
+      - name: 交叉编译 6 平台
+        run: task release
+
+      # 独立校验文件：用户下载后可核对产物是否被篡改/损坏。
+      - name: 生成 checksums
+        run: cd bin && sha256sum specrune_* > checksums.txt
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          # 含 `-` 的 tag（如 v0.2.0-rc.1）标为预发布，不占用 latest 位。
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: bin/*
