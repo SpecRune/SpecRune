@@ -500,3 +500,25 @@ task start/finish 在 pi 会话里全部降级、会话指针建立不起来的�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 22: 新增 release CI 工作流
+<!-- trellis-session: v=2 fp=0aaaedf6bb5fc84a -->
+
+**Date**: 2026-09-28
+**Task**: 新增 release CI 工作流
+**Branch**: `master`
+
+### Summary
+
+新增 .github/workflows/release.yml：推 v* tag 后跑 test + lint 门禁、重建 web 前端、复用 Taskfile release 交叉编译 6 平台产物，生成 checksums 并创建 GitHub Release。决策（用户确认）：复用 Taskfile 而非 GoReleaser、CI 重建前端、发布前跑 test+lint。验证：task test/lint/build:console/release 本地全绿，actionlint 通过，specrune-check 子代理核对 PRD 全部 AC 通过（唯一非阻塞项 curl|sh 缺 pipefail 已修复）。真实 tag 推送验证留待用户。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d5f9fdd` | ci(release): 打 v* tag 自动门禁、构建 6 平台产物并创建 Release |
+
+### Status
+
+[OK] **Completed**
