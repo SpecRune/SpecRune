@@ -21,7 +21,8 @@
   "children": [
     "09-27-spec-daemon-retire",
     "09-27-stdio-bridge-switch",
-    "09-27-daemon-teardown"
+    "09-27-daemon-teardown",
+    "09-28-inject-bridge-behavioral"
   ],
   "parent": null,
   "relatedFiles": [],

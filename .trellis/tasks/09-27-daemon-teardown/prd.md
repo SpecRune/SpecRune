@@ -1,8 +1,23 @@
 # 拆除守护进程：删除 daemon 与 socket 平台层
 
 > 父任务 `09-27-rpc-stdio` 的第三个子任务。
-> 前置：`09-27-spec-daemon-retire`（规格已改）、`09-27-stdio-bridge-switch`（两条路已并存）。
+> 前置：`09-27-spec-daemon-retire`（规格已改）、`09-27-stdio-bridge-switch`（两条路已并存）、
+> `09-28-inject-bridge-behavioral`（注入桥熔断/快败/微缓存三项行为基线已取证）。
 > **本任务动刀删除，不可逆。**
+
+## 前置条件（来自 09-28-inject-bridge-behavioral 的 check pass）
+
+- **跑任何 Pi e2e 前先同步安装副本**：`.pi/extensions/specrune/index.ts` 落后
+  `core/internal/trellis/piplatform/extension.ts` 6 行（缺 6f032a8 的缓存命中
+  debug 行）。`.pi` 是 gitignored，`git status` 不会提示它旧了——直接复制 core
+  源文件过去（**不要用 `specrune update`**，它会卡在 `.trellis/workflow.md`
+  改动确认上）。此坑已让本仓库 e2e 静默测过一轮旧代码。
+- **AC5 补验（受阻项，可与本任务并行）**：「Pi 注入内容确实到达模型」在
+  2026-09-28 10 时被 10 个 provider/模型全拒（zai 429 配额 **22:11:38 重置**、
+  opencode 403），受阻未验证。补验 harness 与命令留档在
+  `C:\Users\jiasui\AppData\Local\Temp\opencode\bridge-evidence\`，
+  见 `09-28-inject-bridge-behavioral/prd.md` 的 AC5 与取证结果段。
+  不阻塞本任务（本任务删 Go 侧 daemon/socket，与 Pi 到模型一环无交集）。
 
 ## Goal
 
