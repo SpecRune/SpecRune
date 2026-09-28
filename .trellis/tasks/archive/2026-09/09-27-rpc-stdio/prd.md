@@ -323,11 +323,14 @@ const CONTEXT_DEADLINE_MS = 200;
 | 10 | 规格标废弃、编号未重排 | ✅ | `spec-daemon-retire` 定契约 + teardown 段3 墓碑化；收口时核过 `-8` 行全为行内改写，无 `##` 标题删除、§N 零重排 |
 | 11 | 净减 ≥3,000 行 prod Go | ✅ | 提交信息口径 **5,344 行**（tracked +100/-5,495 + `cli/console.go` 51 行回补）；check pass 复算 console.go 实为 58 行 → **5,337 行**（「untracked」是测量时状态，该文件随后已 tracked）。两口径均 ≥3,000，结论不受影响 |
 
-### 未验证项（如实）
+### 遗留项核验（2026-09-28 补验，已闭合）
 
-- **Pi 注入内容确实到达模型**：`inject-bridge-behavioral` 11 次尝试全被配额/403
-  拒绝（zai 429 于 2026-09-28 22:11:38 重置，opencode 403）——注入侧 11/11
-  出现两行，失败纯在模型调用层，非注入链问题。补验 harness 与命令留档
-  `Temp\opencode\bridge-evidence\`，与本收口无阻塞关系。
+- **Pi 注入内容确实到达模型**：**已于 2026-09-28 14:54 补验通过**。首轮
+  `inject-bridge-behavioral` 11 次尝试全被配额/403 拒（zai 429 于
+  2026-09-28 22:11:38 重置，opencode 403）——注入侧 11/11 出现两行，失败纯在
+  模型调用层。用户将 pi 默认模型改为 `opencode/space-bunny-free` 后一次成功：
+  `--no-tools` 禁工具，模型仅凭系统提示注入内容复述出 5 项独有事实（开发者 /
+  Spec 层 / 归档模板 / 最近提交 hash / journal 行数）。证据
+  `Temp\opencode\bridge-evidence\results\b4-verify-*.txt`。
 - 熔断/close 快败/微缓存三项的行为级证据由 `inject-bridge-behavioral`
   补齐（AC1-4 全过、check pass 判定无自证陷阱），证据文件同上目录。

@@ -57,11 +57,12 @@ per-call，二次 check pass 如实留下四项未验证——不是没跑，而
       （行为级）**通过，2026-09-28 实测**
 - [x] AC4（B3）：两侧「成功后失败→同 key 返回非空缓存内容」各一轮通过。
       （行为级）**通过，2026-09-28 实测**
-- [ ] AC5（B4）：Pi e2e 中模型复述出注入独有事实；provider 与配额状态如实
+- [x] AC5（B4）：Pi e2e 中模型复述出注入独有事实；provider 与配额状态如实
       记录（opencode 优先，否则等 22:11 用 zai-coding-cn）。（行为级）
-      **受阻：11 次模型尝试全部被拒（opencode 整账号 403 / zai 配额 429 至
-      22:11:38 / 其余 not_ready），注入两行 11/11 出现但模型调用无一成功，
-      按 PRD Risks 如实标记，未验证。**
+      **通过，2026-09-28 14:54 补验**：首轮受阻（11 次尝试全被配额/403 拒，
+      见下取证结果段），用户将 pi 默认模型改为 `opencode/space-bunny-free`
+      后一次通过——`--no-tools` 禁工具，模型仅凭系统提示注入内容原样复述
+      5 项独有事实（见下取证结果段的「AC5 ✅ 补验通过」）。
 - [x] AC6：门禁全过——`gofmt -l` clean、`go build/vet/test ./...` exit 0、
       `tsc --strict` exit 0；工作树无 package.json/node_modules 等新增依赖。
       **通过，2026-09-28 实测**
@@ -107,17 +108,27 @@ stub 每次启动追加的启动日志 + `SPECRUNE_PLUGIN_DEBUG` 逐调用归属
   出现两行**（「注入 STABLE 365 字节」+「注入易变段 1555 字节（面包屑 有）」，
   干净 UTF-8 证据 `results\b4-clean-stderr.txt`）；失败全部发生在模型调用层，
   按 PRD 与 AC5 原文如实标记**未验证**，非注入链问题。
+- **AC5 ✅ 补验通过（2026-09-28 14:54）**：用户将 pi 默认模型改为
+  `opencode/space-bunny-free`（`~/.pi/agent/settings.json:18-19`；opencode
+  key 在 `~/.pi/agent/auth.json`）后一次成功。命令：`pi -p "<复述注入事实>"
+  --no-tools --no-session --model opencode/space-bunny-free`，耗时 5.9s、
+  exit 0。**`--no-tools` 禁掉全部工具**，模型无法自行 `git log`/读文件——
+  回答只能来自注入。模型回答与注入逐条吻合：开发者 `Jia Sui`、Spec 层
+  `backend`、归档模板 `.trellis/tasks/archive/<YYYY-MM>/`（STABLE 段）、
+  最近提交 `d01aabf`、journal `448 / 2000`（VOLATILE 段）。stderr 同轮两段
+  注入齐出（STABLE 365 字节 + 易变段 1025 字节）。干净证据：
+  `results\b4-verify-stdout.txt` / `results\b4-verify-stderr.txt`。
 - **AC6 ✅**：core/ 下 `gofmt -l` 空、`go build ./...`/`go vet ./...`/
   `go test ./...` exit 0；`tsc --strict`（临时工程 tsc-check，files=两个注入
   源文件）exit 0；`git status --porcelain` 仅既有 3 项（09-27-rpc-stdio/
   task.json 修改 + journal Session 18 条目 + 本任务目录），无
   package.json/node_modules 进仓。
 
-**发现项（未修，取证不改源码）**：`.pi/extensions/specrune/index.ts`（Pi 实际
-加载的安装副本）落后 `core/internal/trellis/piplatform/extension.ts` 6 行——
-缺 6f032a8 补的「缓存命中」debug 行（`注入 STABLE 微缓存 …`）。行为差异仅为
-该观测行，B4 注入不受影响（11 次运行均注入成功）；同步副本属 `specrune init`
-/刷资产动作，建议交由下一任务或单独小改处理。
+**发现项（已闭合）**：`.pi/extensions/specrune/index.ts`（Pi 实际加载的安装副本）
+当时落后 `core/internal/trellis/piplatform/extension.ts` 6 行——缺 6f032a8 补的
+「缓存命中」debug 行（`注入 STABLE 微缓存 …`）。**2026-09-28 14:49 核验：副本
+已同步**（两侧各 1040 行、`git diff --no-index` 零差异），AC5 补验在其之后运行，
+不受旧副本影响。同步副本属 `specrune init`/刷资产动作。
 
 ## Out of Scope
 
