@@ -446,3 +446,35 @@ task start/finish 在 pi 会话里全部降级、会话指针建立不起来的�
 ### Status
 
 [OK] **Completed**（09-27-rpc-stdio 系列 4/4 子任务 + 父任务全部归档；Pi 到模型一环留 22:11 后补验，路径在 `Temp\opencode\bridge-evidence\`）
+
+
+## Session 20: 补验 Pi 注入到达模型（AC5 遗留闭合）
+<!-- trellis-session: v=2 fp=ed21ad049a0c480f -->
+
+**Date**: 2026-09-28
+**Task**: 补验 Pi 注入到达模型（AC5 遗留闭合）
+**Branch**: `master`
+
+### Summary
+
+09-27-rpc-stdio 系列唯一遗留项「Pi 注入内容确实到达模型」补验通过。首轮 11 次尝试全被配额/403 拒；用户将 pi 默认模型改为 opencode/space-bunny-free 后，pi -p --no-tools --no-session 一次成功。--no-tools 禁掉全部工具，模型仅凭系统提示注入内容原样复述 5 项独有事实（开发者 Jia Sui、Spec 层 backend、归档模板 .trellis/tasks/archive/<YYYY-MM>/、最近提交 d01aabf、journal 448/2000），5.9s exit 0；stderr 同轮两段注入齐出（STABLE 365B + 易变段 1025B）。同步闭合 .pi 安装副本落后 6 行的前置条件（已同步、1040 行零差异）。无代码改动。
+
+### Main Changes
+
+- AC5 补验通过：--no-tools 下模型复述注入独有事实，证明注入内容确实到达模型
+- 闭合 .pi 安装副本前置条件：两侧 1040 行、git diff --no-index 零差异
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0dea4f5` | docs(task): 补验 Pi 注入到达模型，闭合 AC5 遗留项 |
+
+### Testing
+
+- [OK] pi -p --no-tools --no-session --model opencode/space-bunny-free，exit 0、5.9s，回答与注入逐条吻合
+- [OK] b4-verify-stderr.txt 两段注入齐出（STABLE 365 字节 + 易变段 1025 字节）
+
+### Status
+
+[OK] **Completed**
