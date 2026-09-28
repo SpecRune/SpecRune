@@ -19,6 +19,7 @@ export interface RepoStatus {
 
 export interface SnapshotMeta {
   id: string;
+  kind?: string;
   repoRoot: string;
   taskRef?: string;
   taskName?: string;

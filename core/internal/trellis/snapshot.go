@@ -2,6 +2,7 @@ package trellis
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -40,6 +41,14 @@ const (
 	MaxSnapshotFiles = 50
 )
 
+// 快照来源类型（§27）：区别「子代理实际收到的上下文」与「逐轮注入的稳定段」。
+const (
+	// SnapshotKindSubagent 是 context.compile 在编译成功处落的子代理快照（§4.4）。
+	SnapshotKindSubagent = "subagent"
+	// SnapshotKindSession 是逐轮注入稳定段在字节变化时落的会话快照（§27）。
+	SnapshotKindSession = "session"
+)
+
 // SnapshotEntry 是一条被选中并注入的规范/研究文件。
 type SnapshotEntry struct {
 	File   string `json:"file"`
@@ -64,7 +73,10 @@ type DroppedEntry struct {
 
 // SnapshotMeta 是快照的元信息（不含正文）。
 type SnapshotMeta struct {
-	ID           string `json:"id"`
+	ID string `json:"id"`
+	// Kind 区分快照来源：subagent（context.compile）或 session（逐轮稳定段，§27）。
+	// 旧记录无此字段，读取时按 subagent 处理，不重写旧文件。
+	Kind         string `json:"kind,omitempty"`
 	RepoRoot     string `json:"repoRoot"`
 	TaskRef      string `json:"taskRef,omitempty"`
 	TaskName     string `json:"taskName,omitempty"`
@@ -135,8 +147,14 @@ func snapshotIndexPath(repoRoot string) string {
 	return filepath.Join(snapshotsDir(repoRoot), "index.json")
 }
 
-// latestKey 是同一任务同一角色的「最近一次」索引键。
-func latestKey(taskRef, agent string) string {
+// latestKey 是同一来源同一身份的「最近一次」索引键。
+//
+// 会话快照按 contextKey 分命名空间（§27），与子代理快照（taskRef|agent）互不覆盖：
+// 两类快照的 Stable/Hash 比较基准本就不同，共用一个键会让它们互相串味。
+func latestKey(kind, taskRef, agent, contextKey string) string {
+	if kind == SnapshotKindSession {
+		return "session|" + contextKey
+	}
 	if taskRef == "" {
 		taskRef = "-"
 	}
@@ -167,7 +185,7 @@ func SaveSnapshot(repoRoot string, rec *SnapshotRecord) error {
 	if idx.Latest == nil {
 		idx.Latest = map[string]string{}
 	}
-	idx.Latest[latestKey(rec.Meta.TaskRef, rec.Meta.Agent)] = rec.Meta.ID
+	idx.Latest[latestKey(rec.Meta.Kind, rec.Meta.TaskRef, rec.Meta.Agent, rec.Meta.ContextKey)] = rec.Meta.ID
 
 	// 最新在前，便于看板按时间倒序展示
 	items := make([]SnapshotMeta, 0, len(idx.Items)+1)
@@ -222,13 +240,25 @@ func LoadSnapshot(repoRoot, id string) (*SnapshotRecord, error) {
 	return &rec, nil
 }
 
-// LoadLatestSnapshotMeta 返回同一任务同一角色最近一次快照的元信息。
+// LoadLatestSnapshotMeta 返回同一任务同一角色最近一次子代理快照的元信息（§4.4）。
 //
 // 读不到时返回 (nil, nil)：没有上一次是个正常状态（首次编译），
 // 调用方据此认定 Stable=false，而不是报错。
 func LoadLatestSnapshotMeta(repoRoot, taskRef, agent string) (*SnapshotMeta, error) {
+	return loadLatestSnapshotMeta(repoRoot, latestKey("", taskRef, agent, ""))
+}
+
+// LoadLatestSessionSnapshotMeta 返回同一会话最近一份会话快照的元信息（§27）。
+//
+// 与会话快照的 Latest 键同源；读不到时同样返回 (nil, nil)，调用方据此认定
+// 「本次稳定段相对上一份发生了变化」并落盘。
+func LoadLatestSessionSnapshotMeta(repoRoot, contextKey string) (*SnapshotMeta, error) {
+	return loadLatestSnapshotMeta(repoRoot, latestKey(SnapshotKindSession, "", "", contextKey))
+}
+
+func loadLatestSnapshotMeta(repoRoot, key string) (*SnapshotMeta, error) {
 	idx := readSnapshotIndex(repoRoot)
-	id := idx.Latest[latestKey(taskRef, agent)]
+	id := idx.Latest[key]
 	if id == "" {
 		return nil, nil
 	}
@@ -241,6 +271,49 @@ func LoadLatestSnapshotMeta(repoRoot, taskRef, agent string) (*SnapshotMeta, err
 	rec, err := LoadSnapshot(repoRoot, id)
 	if err != nil {
 		return nil, nil
+	}
+	return &rec.Meta, nil
+}
+
+// SaveSessionSnapshot 在逐轮注入稳定段字节变化时落一份会话快照（§27）。
+//
+// 变化门是这里的全部意义：稳定段通常整会话不变，若每轮无条件落盘，50 份保留额度
+// 会被同一份内容迅速填满，看板反而看不出「哪一轮变了」。与上一份 hash 相同即返回
+// (nil, nil)，把逐轮热路径的写盘压到「每会话一次基线 + 偶发变化点」。
+//
+// 没有 contextKey 就不记：匿名会话会全部挤在同一个 Latest 键上互相覆盖，
+// 那样的比较基准没有意义。
+func SaveSessionSnapshot(repoRoot, contextKey, stableText, taskRef, taskName string) (*SnapshotMeta, error) {
+	if contextKey == "" {
+		return nil, nil
+	}
+	sum := sha256.Sum256([]byte(stableText))
+	hash := hex.EncodeToString(sum[:])
+	prev, err := LoadLatestSessionSnapshotMeta(repoRoot, contextKey)
+	if err != nil {
+		return nil, err
+	}
+	if prev != nil && prev.Hash == hash {
+		return nil, nil
+	}
+	rec := &SnapshotRecord{
+		Meta: SnapshotMeta{
+			ID:         NewSnapshotID(),
+			Kind:       SnapshotKindSession,
+			RepoRoot:   repoRoot,
+			TaskRef:    taskRef,
+			TaskName:   taskName,
+			ContextKey: contextKey,
+			CreatedAt:  time.Now().UTC().Format(time.RFC3339),
+			Bytes:      len(stableText),
+			Hash:       hash,
+			// 记录本身即「相对上一份发生了变化」，故 Stable 恒为 false（§27.2）。
+			Stable: false,
+		},
+		Block: stableText,
+	}
+	if err := SaveSnapshot(repoRoot, rec); err != nil {
+		return nil, err
 	}
 	return &rec.Meta, nil
 }

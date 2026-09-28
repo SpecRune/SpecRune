@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"specrune/internal/ipc"
+	"specrune/internal/trellis"
 )
 
 // 本文件锁住 hook-serve 常驻桥的帧协议、缓存与预算档位（§4.3-3 / §26）。
@@ -284,6 +285,54 @@ func TestHookServeBudgetTier(t *testing.T) {
 // 用 300ms 的假派发模拟一次慢构建：它在 200ms 档下必然被判超预算，在 800ms 档
 // 下必须正常应答。方法名走真实档位表，所以把 session.context 改回 200ms 会让
 // 这条断言变红——这正是 Pi 侧至今每轮静默超时的那个洞。
+// TestHookServeSessionContextRecordsSnapshot 钉住 §27：逐轮 stable 段字节变化时
+// 落一份会话快照，未变则不落——这是 OpenCode 宿主看板不再恒空的根。
+func TestHookServeSessionContextRecordsSnapshot(t *testing.T) {
+	root, _ := initProject(t)
+	seedSpec(t, root)
+
+	countSession := func() int {
+		n := 0
+		for _, m := range trellis.ListSnapshots(root) {
+			if m.Kind == trellis.SnapshotKindSession {
+				n++
+			}
+		}
+		return n
+	}
+
+	serveHook(t, root, []map[string]any{ctxReq(1, root, "stable", "snapsess")})
+	if got := countSession(); got != 1 {
+		t.Fatalf("首次 stable 注入后应有 1 份会话快照，实际 %d", got)
+	}
+
+	// 快照必须能反查到会话身份与稳定段正文（看板回放的前提）。
+	latest, err := trellis.LoadLatestSessionSnapshotMeta(root, "snapsess")
+	if err != nil || latest == nil {
+		t.Fatalf("读会话快照元信息失败: %v / %+v", err, latest)
+	}
+	rec, err := trellis.LoadSnapshot(root, latest.ID)
+	if err != nil {
+		t.Fatalf("读会话快照正文失败: %v", err)
+	}
+	if !strings.Contains(rec.Block, "## PATHS") {
+		t.Errorf("会话快照应记录稳定段全文（含 PATHS）：\n%s", rec.Block)
+	}
+
+	// 同内容再调一次：变化门拦住，不增。
+	serveHook(t, root, []map[string]any{ctxReq(1, root, "stable", "snapsess")})
+	if got := countSession(); got != 1 {
+		t.Fatalf("稳定段未变不应新增会话快照，实际 %d", got)
+	}
+
+	// 稳定段变化（改开发者）：再落一份。
+	setDeveloper(t, root, "bob")
+	serveHook(t, root, []map[string]any{ctxReq(1, root, "stable", "snapsess")})
+	if got := countSession(); got != 2 {
+		t.Fatalf("稳定段变化后应新增 1 份会话快照，实际 %d", got)
+	}
+}
+
 func TestHookServeBudgetServesSlowContext(t *testing.T) {
 	app := &App{}
 	slow := func(string, json.RawMessage, *hookResponse) error {
