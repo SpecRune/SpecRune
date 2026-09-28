@@ -190,33 +190,12 @@ func (a *App) taskCreate(args []string) error {
 		CreatedJL bool     `json:"createdJl"`
 		Warnings  []string `json:"warnings"`
 	}
-	err = a.call(ipc.MethodTaskCreate, map[string]any{
-		"repoRoot":    root,
-		"title":       params.Title,
-		"slug":        params.Slug,
-		"description": params.Description,
-		"priority":    params.Priority,
-		"package":     params.Package,
-		"parent":      params.Parent,
-		"assignee":    params.Assignee,
-		"baseBranch":  params.BaseBranch,
-		"contextKey":  contextKey,
-		"platform":    platform,
-		"force":       params.Force,
-		"noStart":     params.NoStart,
-		"meta":        meta,
-	}, &remote, func() error {
-		res, lerr := trellis.CreateTask(root, params)
-		if lerr != nil {
-			return lerr
-		}
-		remote.TaskRef, remote.DirName, remote.TaskDir = res.TaskRef, res.DirName, res.TaskDir
-		remote.Activated, remote.CreatedJL, remote.Warnings = res.Activated, res.CreatedJL, res.Warnings
-		return nil
-	})
+	res, err := trellis.CreateTask(root, params)
 	if err != nil {
 		return err
 	}
+	remote.TaskRef, remote.DirName, remote.TaskDir = res.TaskRef, res.DirName, res.TaskDir
+	remote.Activated, remote.CreatedJL, remote.Warnings = res.Activated, res.CreatedJL, res.Warnings
 
 	if flags.boolFlag("json") {
 		return a.printJSON(remote)
@@ -271,24 +250,12 @@ func (a *App) taskStart(args []string) error {
 		Warnings   []string `json:"warnings"`
 	}
 	allowEmpty := flags.boolFlag("allow-empty-context")
-	err = a.call(ipc.MethodTaskStart, map[string]any{
-		"repoRoot":          root,
-		"taskRef":           ref,
-		"contextKey":        contextKey,
-		"platform":          platform,
-		"allowEmptyContext": allowEmpty,
-	}, &remote, func() error {
-		res, lerr := trellis.StartTask(root, ref, contextKey, platform, allowEmpty)
-		if lerr != nil {
-			return lerr
-		}
-		remote.TaskRef, remote.Degraded = res.TaskRef, res.Degraded
-		remote.StatusFlip, remote.Branch, remote.Warnings = res.StatusFlip, res.Branch, res.Warnings
-		return nil
-	})
+	res, err := trellis.StartTask(root, ref, contextKey, platform, allowEmpty)
 	if err != nil {
 		return err
 	}
+	remote.TaskRef, remote.Degraded = res.TaskRef, res.Degraded
+	remote.StatusFlip, remote.Branch, remote.Warnings = res.StatusFlip, res.Branch, res.Warnings
 
 	if flags.boolFlag("json") {
 		return a.printJSON(remote)
@@ -324,12 +291,12 @@ func (a *App) taskCurrent(args []string) error {
 	if err != nil {
 		return err
 	}
-	platform, contextKey := a.sessionForTask("current", "", flags)
+	// platform 只服务于跨进程调用的入参；进程内直调不消费它，
+	// 但会话解析必须照跑（shell 票据在解析过程中生效）。
+	_, contextKey := a.sessionForTask("current", "", flags)
 
 	var res ipc.CurrentTaskResult
-	err = a.call(ipc.MethodTaskCurrent, map[string]any{
-		"repoRoot": root, "contextKey": contextKey, "platform": platform,
-	}, &res, func() error {
+	{
 		active := trellis.ResolveActiveTask(root, contextKey)
 		res = ipc.CurrentTaskResult{
 			TaskRef: active.TaskRef, Source: active.Describe(),
@@ -342,10 +309,6 @@ func (a *App) taskCurrent(args []string) error {
 				}
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		return err
 	}
 
 	if flags.boolFlag("json") {
@@ -386,26 +349,18 @@ func (a *App) taskFinish(args []string) error {
 	if err != nil {
 		return err
 	}
-	platform, contextKey := a.sessionForTask("finish", "", flags)
+	_, contextKey := a.sessionForTask("finish", "", flags)
 
 	var remote struct {
 		PreviousRef string   `json:"previousRef"`
 		Cleared     bool     `json:"cleared"`
 		Warnings    []string `json:"warnings"`
 	}
-	err = a.call(ipc.MethodTaskFinish, map[string]any{
-		"repoRoot": root, "contextKey": contextKey, "platform": platform,
-	}, &remote, func() error {
-		res, lerr := trellis.FinishTask(root, contextKey)
-		if lerr != nil {
-			return lerr
-		}
-		remote.PreviousRef, remote.Cleared, remote.Warnings = res.PreviousRef, res.Cleared, res.Warnings
-		return nil
-	})
+	fres, err := trellis.FinishTask(root, contextKey)
 	if err != nil {
 		return err
 	}
+	remote.PreviousRef, remote.Cleared, remote.Warnings = fres.PreviousRef, fres.Cleared, fres.Warnings
 	if flags.boolFlag("json") {
 		return a.printJSON(remote)
 	}
@@ -435,12 +390,7 @@ func (a *App) taskList(args []string) error {
 	_, contextKey := a.session(flags)
 
 	var res ipc.TaskListResult
-	err = a.call(ipc.MethodTaskList, map[string]any{
-		"repoRoot": root, "contextKey": contextKey,
-	}, &res, func() error {
-		return localTaskList(root, contextKey, &res)
-	})
-	if err != nil {
+	if err := localTaskList(root, contextKey, &res); err != nil {
 		return err
 	}
 
@@ -685,9 +635,7 @@ func (a *App) taskShow(args []string) error {
 	_, contextKey := a.session(flags)
 
 	var res ipc.TaskSummary
-	err = a.call(ipc.MethodTaskGet, map[string]any{
-		"repoRoot": root, "taskRef": ref, "contextKey": contextKey,
-	}, &res, func() error {
+	{
 		t, lerr := trellis.FindTask(root, ref)
 		if lerr != nil {
 			return lerr
@@ -699,10 +647,6 @@ func (a *App) taskShow(args []string) error {
 			activeRef = filepath.Base(active.TaskRef)
 		}
 		res = summaryFrom(t, trellis.StatusMap(tasks), activeRef)
-		return nil
-	})
-	if err != nil {
-		return err
 	}
 	if flags.boolFlag("json") {
 		return a.printJSON(res)
@@ -774,23 +718,14 @@ func (a *App) taskArchive(args []string) error {
 		Committed   bool     `json:"committed"`
 		Warnings    []string `json:"warnings"`
 	}
-	err = a.call(ipc.MethodTaskArchive, map[string]any{
-		"repoRoot": root, "taskRef": ref,
-		"skipBranchValidation": skip, "noCommit": noCommit,
-	}, &remote, func() error {
-		res, lerr := trellis.ArchiveTask(root, trellis.ArchiveParams{
-			Ref: ref, SkipBranchValidation: skip, NoCommit: noCommit,
-		})
-		if lerr != nil {
-			return lerr
-		}
-		remote.DirName, remote.ArchivedRef = res.DirName, res.ArchivedRef
-		remote.Month, remote.Committed, remote.Warnings = res.Month, res.Committed, res.Warnings
-		return nil
+	ares, err := trellis.ArchiveTask(root, trellis.ArchiveParams{
+		Ref: ref, SkipBranchValidation: skip, NoCommit: noCommit,
 	})
 	if err != nil {
 		return err
 	}
+	remote.DirName, remote.ArchivedRef = ares.DirName, ares.ArchivedRef
+	remote.Month, remote.Committed, remote.Warnings = ares.Month, ares.Committed, ares.Warnings
 	if flags.boolFlag("json") {
 		return a.printJSON(remote)
 	}
@@ -896,11 +831,7 @@ func (a *App) taskAddContext(args []string) error {
 		Reason  string `json:"reason"`
 		Count   int    `json:"count"`
 	}
-	err = a.call(ipc.MethodTaskAddContext, map[string]any{
-		"repoRoot": root, "taskRef": ref, "action": action, "file": file, "reason": reason,
-	}, &remote, func() error {
-		return localAddContext(root, ref, action, file, reason, &remote)
-	})
+	err = localAddContext(root, ref, action, file, reason, &remote)
 	if err != nil {
 		return err
 	}
@@ -1043,23 +974,11 @@ func (a *App) taskLinkSubtask(args []string, link bool) error {
 		return err
 	}
 
-	method := ipc.MethodTaskAddSubtask
-	if !link {
-		method = ipc.MethodTaskRmSubtask
-	}
-	var remote map[string]any
-	err = a.call(method, map[string]any{"repoRoot": root, "parent": parent, "child": child}, &remote,
-		func() error {
-			parentName, childName, lerr := trellis.LinkSubtask(root, parent, child, link)
-			if lerr != nil {
-				return lerr
-			}
-			remote = map[string]any{"ok": true, "linked": link, "parent": parentName, "child": childName}
-			return nil
-		})
+	parentName, childName, err := trellis.LinkSubtask(root, parent, child, link)
 	if err != nil {
 		return err
 	}
+	remote := map[string]any{"ok": true, "linked": link, "parent": parentName, "child": childName}
 	if flags.boolFlag("json") {
 		return a.printJSON(remote)
 	}

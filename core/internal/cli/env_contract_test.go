@@ -31,10 +31,9 @@ var envContract = map[string]string{
 	"TRELLIS_ALLOW_HOMEDIR":         "strip-in-test",
 	"TRELLIS_ALLOW_DIRTY_UNINSTALL": "strip-in-test",
 	// propagate：跨进程语义依赖
-	"SPECRUNE_NO_DAEMON_SPAWN": "propagate",
-	"SPECRUNE_CONSOLE_ADDR":    "propagate",
-	"TRELLIS_DEVELOPER":        "propagate",
-	"TRELLIS_CONTEXT_ID":       "propagate",
+	"SPECRUNE_CONSOLE_ADDR": "propagate",
+	"TRELLIS_DEVELOPER":     "propagate",
+	"TRELLIS_CONTEXT_ID":    "propagate",
 	// test-only：仅测试注入
 	"MEM_CASE_CORPUS":  "test-only",
 	"MEM_TIME_CORPUS":  "test-only",
@@ -53,7 +52,6 @@ var envContract = map[string]string{
 	"PI_CODING_AGENT_SESSION_DIR": "host-native",
 	// ts-side：平台扩展 / 插件读取，§13.4
 	"SPECRUNE_BIN":          "ts-side",
-	"SPEC_RUNE_SOCKET":      "ts-side",
 	"SPECRUNE_PLUGIN_DEBUG": "ts-side",
 }
 

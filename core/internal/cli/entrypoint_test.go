@@ -8,14 +8,15 @@ import (
 	"testing"
 )
 
-// TestSingleBinaryEntrypoint 锁住「CLI 与守护进程共用一个可执行文件」。
+// TestSingleBinaryEntrypoint 锁住「只有一个可执行入口」。
 //
 // 曾经有一个独立的 cmd/specrune-daemon，两个二进制链接了几乎相同的依赖、
 // 各占十几 MB，也意味着用户可以升级其中一个而不升级另一个，症状是随机的
-// 协议解析失败。
+// 协议解析失败。守护进程本身已删除（见需求规格 §26.1），这条护栏继续
+// 防的是同一种病：再加一个入口就重新引入「版本不对齐」这类故障。
 //
 // 把它写成测试而不是文档段落，是因为这类决定最容易被半年后一句「再加个
-// 单独的 XX 入口吧」悄悄推翻——而它失效的代价是一整套难归因的线上故障。
+// 单独的 XX 入口吧」悄悄推翻。
 func TestSingleBinaryEntrypoint(t *testing.T) {
 	cmdRoot := filepath.Join("..", "..", "cmd")
 
@@ -49,8 +50,7 @@ func TestSingleBinaryEntrypoint(t *testing.T) {
 	if len(mains) != 1 || mains[0] != want {
 		t.Fatalf(
 			"cmd/ 下应当只有一个 main 包（%s），实际 %d 个: %v\n"+
-				"  守护进程是 `specrune daemon run`；再加第二个可执行文件会把\n"+
-				"  「两个版本不对齐」这类故障重新请回来。",
+				"  再加第二个可执行文件会把「两个版本不对齐」这类故障重新请回来。",
 			want, len(mains), mains)
 	}
 }

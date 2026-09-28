@@ -52,16 +52,15 @@ func toSet(items []string) map[string]bool {
 func TestEmbeddedAssetsOnlyReferenceExistingSubcommands(t *testing.T) {
 	// help 是每个命令组都有的隐式子命令，不算进各组清单。
 	known := map[string]map[string]bool{
-		"task":   toSet(taskSubcommands),
-		"daemon": toSet(daemonSubcommands),
-		"mem":    toSet(memSubcommands),
+		"task": toSet(taskSubcommands),
+		"mem":  toSet(memSubcommands),
 	}
 	for _, m := range known {
 		m["help"] = true
 	}
 
 	// 只匹配 `specrune <组> <单词>`；`--flag`、`<占位符>` 起始的都不是子命令。
-	re := regexp.MustCompile(`specrune (task|daemon|mem) ([a-z][a-z0-9-]*)`)
+	re := regexp.MustCompile(`specrune (task|mem) ([a-z][a-z0-9-]*)`)
 
 	for name, content := range assetDocs(t) {
 		for _, m := range re.FindAllStringSubmatch(content, -1) {
