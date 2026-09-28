@@ -1,5 +1,9 @@
 # 移除守护进程与 RPC，注入链改为常驻 stdio 子进程
 
+> **终态说明（2026-09-28 收口）**：标题保留「常驻」是历史原貌——该方案已被
+> 实测推翻，终态为 **per-call（每帧一进程、用完即毁）且缓存整条删除**。
+> 见文末「执行结果」的 D6/D7 与正文 Goal/R1/R2 的对照；正文不改写，它是决策记录。
+
 ## Goal
 
 把 SpecRune 的注入链从「全局单例守护进程 + AF_UNIX 套接字 + 自研 JSON-RPC」改成
@@ -281,3 +285,49 @@ const CONTEXT_DEADLINE_MS = 200;
   切分理由：合成一笔约 4,000 行 diff 时，中间过程无法独立验证，
   e2e 一旦失败分不清是新注入链坏了还是删除搞坏了别的东西。
   任务 2 结束时的「双路并存」状态就是回滚点。
+
+## 执行结果（2026-09-28 收口）
+
+四个子任务全部归档：`spec-daemon-retire` → `stdio-bridge-switch` →
+`inject-bridge-behavioral`（补三项行为级取证，见 D6）→ `daemon-teardown`。
+
+### 追加决策
+
+- **D6（2026-09-28，实测推翻）**：**per-call 取代常驻，进程内缓存整条删除**
+  （`stdio-bridge-switch` 的 `b25ef38`，规格 §26 改写）。推翻依据是实测中位数
+  （各 5 次）：per-call 现开进程 385ms；常驻首次 378ms；常驻 TTL 1s 内命中 0ms；
+  常驻睡 1.5s 后 367ms。那 0ms 要在 1 秒内连打两帧才测得出，而 `session.context`
+  全仓仅 1 个调用点、每轮一次、轮次间隔秒到分钟——TTL 1s 遇秒级间隔缓存永不命中，
+  常驻每轮白养，唯一收益从未兑现。**正文 R2（`sessionctxcache` 移入 hook-serve +
+  哨兵 mtime 失效）随之作废**：哨兵与缓存一并删除（`cli/sessionctxcache.go` 215 行 +
+  测试 188 行），失效质量问题因「新进程无状态」而消失。R2 原文保留作决策记录。
+- **D7（2026-09-28）**：**R1 的「常驻子进程」改为每帧 spawn 一个、用完即毁**。
+  熔断语义（3 次/30s）与 16 条微缓存（仅失败降级，不是加速器）保留；
+  `stdout close` 快败新增（超预算退出/崩溃/半截帧时不再干等 1.5s 兜底）。
+  同批修掉三个「长命进程状态需新鲜」类 bug：读 deadline 周期性杀桥、
+  哨兵对某参数类型静默失效、改名路径不落哨兵。
+
+### AC 逐条证据
+
+| # | AC | 状态 | 证据 |
+|---|---|---|---|
+| 1 | 5 类文件不存在 | ✅ | teardown 复核：`internal/daemon/`、`afunix*|peercred*|lock|autostart*` 已删（点名类别 31 文件，全任务 D 状态共 45 文件；提交信息里的「78 文件」是**改动**文件数口径，非删除数） |
+| 2 | `grep -ri daemon` 无实质命中 + `daemon` 子命令消失 | ✅ | 收口复核 5 文件 10 行（较 check pass 的 9 行多出 `console.go:18` 的 specrune-daemon 历史注释）——逐条为历史注释或反向守护断言，无实质命中；`specrune daemon` → 未知命令 |
+| 3 | `go build` + `go vet` Windows 通过 | ✅ | 独立复跑 exit 0；`GOOS=linux` 交叉 build/vet 亦 0 |
+| 4 | `go test` 全过 + hook-serve 往返测试 | ✅（口径随 D6 调整） | 原「缓存命中、哨兵 mtime 失效」两类用例随缓存删除作废；实际落地 5 个 per-call 用例（独立性/子进程死后重建/split/预算/往返），全绿 |
+| 5 | OpenCode e2e：STABLE+VOLATILE 两段注入 | ✅ | `stdio-bridge-switch` 实测两行；teardown 后复跑仍输出（注入 STABLE 365B + 易变段 1632B），模型回 OK |
+| 6 | 守护进程缺席下注入链完整工作 | ✅ | `stdio-bridge-switch` check 阶段会话内实测：停 daemon 后 OpenCode e2e 两行齐出（该次运行的持久化日志未留存，此为会话记录证据；旁证 `Temp\opencode\e2e4.log` 两行齐出且无降级行） |
+| 7 | 间隔 >1s 两轮注入 GIT STATUS 现算 | ✅ | `stdio-bridge-switch` AC4 探针实测第 1 轮不含 probe（False）/ 第 2 轮含（True）；check pass 复核产物时间 7:32 晚于 per-call 提交 6:53——即该实测是 **per-call 后**的复跑，现算结论与终态一致（原「哨兵阶段」归属无法从产物确认，已修正） |
+| 8 | console 无 daemon 启动显示任务状态 | ✅ | teardown 实起看板：`/api/status` 200 无 daemon 键、`/api/subagents` 恒空集、SSE `event: tick` |
+| 9 | task start 后 1s 内注入不显旧状态 | ✅ | CURRENT TASK/工作区状态属**易变段**，每轮经桥现算（无跨请求状态）；pi-b3 实测印证：稳定段吃缓存（spawn=2）而易变段每轮走桥。桥失败时稳定段回退 16 条微缓存（Pi 侧 stableCache 为先查缓存）。原「哨兵 mtime 失效」退化点随 D6 缓存删除连根消失 |
+| 10 | 规格标废弃、编号未重排 | ✅ | `spec-daemon-retire` 定契约 + teardown 段3 墓碑化；收口时核过 `-8` 行全为行内改写，无 `##` 标题删除、§N 零重排 |
+| 11 | 净减 ≥3,000 行 prod Go | ✅ | 提交信息口径 **5,344 行**（tracked +100/-5,495 + `cli/console.go` 51 行回补）；check pass 复算 console.go 实为 58 行 → **5,337 行**（「untracked」是测量时状态，该文件随后已 tracked）。两口径均 ≥3,000，结论不受影响 |
+
+### 未验证项（如实）
+
+- **Pi 注入内容确实到达模型**：`inject-bridge-behavioral` 11 次尝试全被配额/403
+  拒绝（zai 429 于 2026-09-28 22:11:38 重置，opencode 403）——注入侧 11/11
+  出现两行，失败纯在模型调用层，非注入链问题。补验 harness 与命令留档
+  `Temp\opencode\bridge-evidence\`，与本收口无阻塞关系。
+- 熔断/close 快败/微缓存三项的行为级证据由 `inject-bridge-behavioral`
+  补齐（AC1-4 全过、check pass 判定无自证陷阱），证据文件同上目录。
