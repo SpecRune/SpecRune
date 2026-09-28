@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"测试可复现性：断言不得依赖运行机器环境"}
+{"file":".trellis/spec/guides/test-thinking-guide.md","reason":"测试意图与断言强度的取舍"}
