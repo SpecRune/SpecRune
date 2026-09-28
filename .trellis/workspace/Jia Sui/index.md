@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 22
+- **Total Sessions**: 23
 - **Last Active**: 2026-09-28
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~524 | Active |
+| `journal-1.md` | ~561 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 23 | 2026-09-28 | 修复 styled 锚点测试的 profile 环境依赖 | `b0c8d17` | `master` |
 | 22 | 2026-09-28 | 新增 release CI 工作流 | `d5f9fdd` | `master` |
 | 21 | 2026-09-28 | OpenCode 逐轮注入快照补齐（§27） | `08b7f05` | `master` |
 | 20 | 2026-09-28 | 补验 Pi 注入到达模型（AC5 遗留闭合） | `0dea4f5` | `master` |
