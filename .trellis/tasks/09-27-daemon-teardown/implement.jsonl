@@ -1,3 +1,5 @@
 {"file":".trellis/tasks/09-27-rpc-stdio/prd.md","reason":"父任务总纲：可删体量表与已确认事实"}
 {"file":".trellis/tasks/09-27-stdio-bridge-switch/prd.md","reason":"前置子任务：注入链已独立可用是本任务可回滚的前提"}
 {"file":".trellis/spec/backend/directory-structure.md","reason":"daemon/ 与 platform 套接字层的目录约定要删"}
+{"file":"docs/需求规格.md","reason":"行为与范围权威；本任务删除 daemon/socket 后相关节需按 append-only 规则墓碑化，§N 只追加不重排"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"门禁链（task lint / go fix / gofmt / vet / test）、依赖纪律随删除联动（x/sys/fsnotify 消费面消失）"}

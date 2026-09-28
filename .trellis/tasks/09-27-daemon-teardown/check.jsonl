@@ -1,2 +1,3 @@
 {"file":".trellis/spec/backend/quality-guidelines.md","reason":"核对删除后 build/vet/test 与双平台要求"}
 {"file":".trellis/spec/backend/error-handling.md","reason":"确认降级路径在无守护进程下仍完整"}
+{"file":".trellis/spec/guides/failure-mode-thinking-guide.md","reason":"删除任务的失败模式核查：漏改调用点、embed 旧产物、看板空转"}
