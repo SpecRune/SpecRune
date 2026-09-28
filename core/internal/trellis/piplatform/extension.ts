@@ -740,6 +740,12 @@ export default function specruneExtension(pi: PiApi): void {
         // 「没注入」与「注入了但内容为空」在宿主日志里必须能被区分（§3.4）。
         debug("跳过 STABLE：桥不可用（本轮无微缓存）");
       }
+    } else {
+      // 缓存命中是逐轮注入的**常态**（第一轮之后每轮都走这里）。不打这行的话，
+      // 开了 SPECRUNE_PLUGIN_DEBUG 的第二轮起日志里只有易变段——外部会读成
+      // 「稳定段没注入」，正是本次补观测口要消除的那类歧义（与 OpenCode 侧
+      // plugin.ts 的「注入 STABLE 微缓存」对齐）。
+      debug(`注入 STABLE 微缓存 ${Buffer.byteLength(stable, "utf8")} 字节 session=${key}`);
     }
 
     // ② 易变段 + 面包屑：逐轮取，变化时才作为 append-only 消息送达。
