@@ -3,8 +3,6 @@ import type {
   TasksResponse,
   SpecFile,
   SnapshotMeta,
-  SubagentEvent,
-  SubagentEntry,
   SessionInfo,
   TaskSummary,
   TaskDetail,
@@ -17,12 +15,16 @@ import {
   fetchSnapshot,
   fetchSpecs,
   fetchSessions,
-  fetchSubagents,
   subscribeEvents,
 } from "./api";
 import { diffLines } from "./diff";
-import { esc, bytes, ago, statusPill, statePill } from "./ui";
+import { esc, bytes, ago, statusPill } from "./ui";
 import { renderMarkdown, fallbackHtml, type LinkResolver } from "./md";
+
+// APP_VERSION 是构建期常量（vite.config.ts 的 define 注入 package.json 版本）。
+// 后端 /api/status 不再带 daemonVersion——没有守护进程就没有「进程版本」可报，
+// 看板显示的是这份前端产物自身的版本。
+declare const APP_VERSION: string;
 
 // 列表截断上限：数值与既有行为一致，只是从「静默丢弃」改为「可见截断」
 // 并可展开（需求规格 §18.5）。
@@ -38,7 +40,6 @@ interface AppState {
   openSnap: Record<string, boolean>;
   diffBase: string | null;
   diffTarget: string | null;
-  events: SubagentEvent[];
   // 任务详情展开（键 = 任务 ref）。缓存已加载的详情；
   // 切仓库时必须整体清空，防串仓。
   openTask: Record<string, boolean>;
@@ -48,8 +49,7 @@ interface AppState {
   openArchive: boolean;
   // 规范正文展开（键 = path）。content 已随 /api/specs 返回，纯前端渲染。
   openSpec: Record<string, boolean>;
-  // 子代理 / 会话行展开（键 = id / contextKey）
-  openSub: Record<string, boolean>;
+  // 会话行展开（键 = contextKey）
   openSess: Record<string, boolean>;
   // 列表截断展开态（§18.5）：默认保留前 N 条，点「显示全部」后全量渲染；
   // 与详情缓存同一批在切仓库时重置，防串仓。
@@ -70,13 +70,11 @@ class App {
     openSnap: {},
     diffBase: null,
     diffTarget: null,
-    events: [],
     openTask: {},
     taskDetail: {},
     taskError: {},
     openArchive: false,
     openSpec: {},
-    openSub: {},
     openSess: {},
     showAllSpecs: false,
     showAllSnaps: false,
@@ -90,8 +88,8 @@ class App {
       <header>
         <span class="brand"><span class="logo-mark"></span><h1>SpecRune 控制台</h1><span class="ver" id="ver">—</span></span>
         <span class="spacer"></span>
-        <span class="muted daemon"><span id="dstatus" class="dot off"></span><span id="dtext">连接中…</span></span>
-        <button id="autobtn" class="on" title="由服务端推送触发刷新">实时刷新: 开</button>
+        <span class="muted"><span id="dstatus" class="dot off"></span><span id="dtext">连接中…</span></span>
+        <button id="autobtn" class="on" title="由服务端推送触发刷新">自动刷新: 开</button>
         <button id="refresh">刷新</button>
       </header>
       <div class="shell">
@@ -106,7 +104,6 @@ class App {
             <button class="nav-item nav-sub" data-target="sec-specs" style="--nav-cat:var(--cat-spec)">规范文件</button>
             <button class="nav-item" data-target="sec-snapshots" style="--nav-cat:var(--cat-snap)"><span class="cat cat-snap"></span>注入快照<span class="n" id="nav-snaps"></span></button>
             <button class="nav-item" data-target="sec-sessions" style="--nav-cat:var(--cat-sess)"><span class="cat cat-sess"></span>会话指针</button>
-            <button class="nav-item" data-target="sec-subagents" style="--nav-cat:var(--cat-sub)"><span class="cat cat-sub"></span>子代理</button>
           </nav>
           <div class="side-card">
             <div class="side-card-title">连接</div>
@@ -129,9 +126,6 @@ class App {
           <div class="panel c-snap" id="snapdiff" style="display:none"></div>
           <div class="sec-head" id="sec-sessions"><span class="cat cat-sess"></span><h2>会话指针</h2><span class="sec-note">活跃任务的唯一来源</span></div>
           <div class="panel c-sess" id="sessions"><div class="empty">—</div></div>
-          <div class="sec-head" id="sec-subagents"><span class="cat cat-sub"></span><h2>子代理</h2><span class="sec-note">实时活动由守护进程推送</span></div>
-          <div class="panel sublive" id="sublive" style="display:none"></div>
-          <div class="panel c-sub" id="subagents"><div class="empty">—</div></div>
         </main>
       </div>
     `;
@@ -165,25 +159,14 @@ class App {
     auto.addEventListener("click", () => {
       this.state.live = !this.state.live;
       auto.className = this.state.live ? "on" : "";
-      auto.textContent = "实时刷新: " + (this.state.live ? "开" : "关");
+      auto.textContent = "自动刷新: " + (this.state.live ? "开" : "关");
     });
     this.unsub = subscribeEvents({
       onChange: () => {
         if (this.state.live) this.refresh();
       },
-      onSubagent: (ev) => this.onSubagentEvent(ev),
     });
     void this.refresh();
-  }
-
-  // onSubagentEvent 记录一条子代理推送进来的进度事件。
-  //
-  // 只保留最近若干条：这是「正在发生什么」的滚动条，不是审计日志。
-  // 想要全量历史去看会话留痕，别让浏览器标签页攒一个无上限的数组。
-  private onSubagentEvent(ev: SubagentEvent): void {
-    this.state.events.unshift(ev);
-    if (this.state.events.length > 12) this.state.events.length = 12;
-    this.renderSubagentActivity();
   }
 
   destroy(): void {
@@ -225,7 +208,6 @@ class App {
       this.renderRepos();
       this.renderSnapshots();
       this.renderSessions();
-      this.renderSubagents();
       if (this.state.root) await this.loadRepo();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -280,13 +262,6 @@ class App {
             : "当前仓库保留量",
         target: "sec-snapshots",
       },
-      {
-        cat: "cat-sub",
-        k: "子代理",
-        v: (s.daemon && s.daemon.subagents ? s.daemon.subagents.length : 0),
-        sub: "已记录的运行实例",
-        target: "sec-subagents",
-      },
     ];
     document.getElementById("stats")!.innerHTML = cards
       .map(
@@ -306,7 +281,6 @@ class App {
     setCount("repo-count", repos.length);
 
     const alerts: string[] = [];
-    if (s.error) alerts.push(`<div class="warnbox">${esc(s.error)}</div>`);
     const unstable = snaps.filter((x) => x.stable === false);
     if (unstable.length > 0) {
       alerts.push(
@@ -314,23 +288,18 @@ class App {
       );
     }
     document.getElementById("alerts")!.innerHTML = alerts.join("");
-    document.getElementById("ver")!.textContent = s.daemon.daemonVersion || "—";
+    document.getElementById("ver")!.textContent = APP_VERSION || "—";
 
-    const up = s.daemonUp;
-    document.getElementById("dstatus")!.className = "dot " + (up ? "on" : "off");
-    document.getElementById("dtext")!.textContent = up
-      ? `守护进程 pid ${s.daemon.pid} · 已运行 ${Math.round(
-          s.daemon.uptimeSeconds,
-        )} 秒${s.daemon.watcherActive ? " · 文件监听已启用" : " · 文件监听不可用"}`
-      : "守护进程未运行（磁盘直读）";
+    // 状态点只表示「本轮拉取是否成功」：没有常驻进程可探，看板是磁盘直读。
+    document.getElementById("dstatus")!.className = "dot on";
+    document.getElementById("dtext")!.textContent =
+      `磁盘直读 · ${new Date().toLocaleTimeString()}`;
     // 侧栏连接信息卡：全部字段都来自 /api/status 的真实响应，不造字段。
     const dl = document.getElementById("sideinfo-dl");
     if (dl) {
-      dl.innerHTML = up
-        ? `<dt>地址</dt><dd>${esc(s.daemon.consoleAddr || "—")}</dd>` +
-          `<dt>协议</dt><dd>v${esc(s.daemon.protocolVersion)}</dd>` +
-          `<dt>服务器时间</dt><dd>${esc(s.serverTime || "—")}</dd>`
-        : `<dt>状态</dt><dd>守护进程未运行</dd>`;
+      dl.innerHTML =
+        `<dt>刷新</dt><dd>5 秒 tick</dd>` +
+        `<dt>服务器时间</dt><dd>${esc(s.serverTime || "—")}</dd>`;
     }
   }
 
@@ -994,130 +963,6 @@ class App {
       html += `<tr class="detail-row"><td colspan="5"><div class="detail-panel"><dl class="kv">${kv}</dl></div></td></tr>`;
     }
     return html;
-  }
-
-  private renderSubagents(): void {
-    const box = document.getElementById("subagents")!;
-    void fetchSubagents()
-      .then((res) => {
-        const list = res.subagents || [];
-        if (list.length === 0) {
-          box.innerHTML = '<div class="empty">没有子代理运行实例。</div>';
-          return;
-        }
-        this.renderSubagentsBody(list, res.error);
-      })
-      .catch(() => {
-        box.innerHTML = '<div class="empty">守护进程未运行</div>';
-      });
-  }
-
-  private renderSubagentsBody(list: SubagentEntry[], error?: string): void {
-    const box = document.getElementById("subagents")!;
-    box.innerHTML =
-      '<table><thead><tr><th></th><th>角色</th><th>状态</th><th>PID</th><th>任务</th><th>开始</th><th>事件</th></tr></thead><tbody>' +
-      list.map((s) => this.subagentRowHtml(s)).join("") +
-      "</tbody></table>" +
-      (error ? `<div class="muted" style="padding:8px 14px">${esc(error)}</div>` : "");
-    box.querySelectorAll<HTMLElement>("tr.sub-row").forEach((tr) => {
-      tr.addEventListener("click", () => {
-        const id = tr.getAttribute("data-id")!;
-        this.state.openSub[id] = !this.state.openSub[id];
-        this.renderSubagentsBody(list, error);
-      });
-    });
-  }
-
-  // 子代理行展开：工具可见集 / message / exitCode / endedAt，
-  // 这些字段后端早就返回，只是此前没有画出来。
-  private subagentRowHtml(s: SubagentEntry): string {
-    const open = !!this.state.openSub[s.id];
-    let html =
-      `<tr class="sub-row" data-id="${esc(s.id)}"><td class="tw">${
-        open ? "▾" : "▸"
-      }</td><td>${esc(s.role)}</td><td>${statePill(
-        s.state,
-      )}</td><td class="mono">${s.pid}</td><td class="mono">${esc(
-        s.taskRef || "—",
-      )}</td><td class="muted">${esc(ago(s.startedAt))}</td><td class="muted">${
-        s.turnCount || 0
-      }</td></tr>`;
-    if (open) {
-      const tools = (s.toolsSeen || []).map((t) => `<span class="tag">${esc(t)}</span>`).join(" ");
-      html += `<tr class="detail-row"><td colspan="7"><div class="detail-panel"><dl class="kv">` +
-        `<dt>ID</dt><dd>${esc(s.id)}</dd>` +
-        `<dt>工具可见集</dt><dd>${tools || "—"}</dd>` +
-        `<dt>message</dt><dd>${esc(s.message || "—")}</dd>` +
-        `<dt>exitCode</dt><dd>${esc(s.exitCode ?? "—")}</dd>` +
-        `<dt>endedAt</dt><dd>${esc(s.endedAt || "—")}</dd>` +
-        `</dl></div></td></tr>`;
-    }
-    return html;
-  }
-
-  // renderSubagentActivity 画子代理的实时活动条。
-  //
-  // 这一栏只由 SSE 推送填充——没有任何 HTTP 端点提供它。这不是偷懒：
-  // 进度是流式的，轮询拿到的只能是某一瞬间的快照，而用户真正想看的
-  // 是「刚刚到哪一步了」这条线索本身。
-  private renderSubagentActivity(): void {
-    const box = document.getElementById("sublive") as HTMLElement | null;
-    if (!box) return;
-    const evs = this.state.events;
-    if (evs.length === 0) {
-      box.style.display = "none";
-      return;
-    }
-    box.style.display = "";
-    const rows = evs
-      .map((e) => {
-        const pct = typeof e.percent === "number" ? e.percent : null;
-        const bar =
-          pct === null
-            ? ""
-            : `<span class="bar"><i style="width:${Math.max(
-                0,
-                Math.min(100, pct),
-              )}%"></i></span><span class="mono pct">${pct}%</span>`;
-        const note = e.detail || e.tool || "";
-        return (
-          `<div class="sl-row" data-id="${esc(e.id)}"><span class="mono role">${esc(e.role || "—")}</span>` +
-          `<span class="pill ${esc(e.event)}">${esc(e.event)}</span>` +
-          bar +
-          `<span class="muted note">${esc(note)}</span></div>`
-        );
-      })
-      .join("");
-    box.innerHTML =
-      '<div class="sl-head">最近活动<span class="muted"> · 由守护进程推送，未经刷新</span></div>' +
-      rows;
-    box.querySelectorAll<HTMLElement>(".sl-row").forEach((row) => {
-      row.addEventListener("click", () => {
-        const id = row.getAttribute("data-id");
-        if (id) this.locateSubagent(id, row);
-      });
-    });
-  }
-
-  // locateSubagent 把活动条点击定位到子代理表对应行并展开（§18.5）。
-  // 守护进程不再持有该实例（已结束）时表里无对应行：行内退化为空态提示，
-  // 比静默无响应诚实。
-  private locateSubagent(id: string, row: HTMLElement): void {
-    if (row.classList.contains("sl-missing")) return;
-    const target = document.querySelector<HTMLElement>(
-      `#subagents tr.sub-row[data-id="${cssEscape(id)}"]`,
-    );
-    if (!target) {
-      row.classList.add("sl-missing");
-      row.removeAttribute("data-id");
-      row.innerHTML = `<span class="muted">实例 ${esc(id)} 已结束，子代理表中没有对应行。</span>`;
-      return;
-    }
-    target.scrollIntoView({ behavior: "smooth", block: "center" });
-    if (!this.state.openSub[id]) {
-      this.state.openSub[id] = true;
-      this.renderSubagents();
-    }
   }
 }
 

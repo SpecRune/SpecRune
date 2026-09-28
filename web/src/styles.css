@@ -92,7 +92,6 @@
 .cat-spec { background: var(--cat-spec); }
 .cat-snap { background: var(--cat-snap); }
 .cat-sess { background: var(--cat-sess); }
-.cat-sub  { background: var(--cat-sub); }
 .cat-ov   { background: var(--accent-mark); }
 
 /* 面板的表头下缘细条：板块色在「表格」上的唯一落点 */
@@ -101,7 +100,6 @@
 .panel.c-spec thead th { border-bottom: 2px solid var(--cat-spec); }
 .panel.c-snap thead th { border-bottom: 2px solid var(--cat-snap); }
 .panel.c-sess thead th { border-bottom: 2px solid var(--cat-sess); }
-.panel.c-sub  thead th { border-bottom: 2px solid var(--cat-sub); }
 
 /* -------------------------------------------------------------- ③ 基础排版 */
 * { box-sizing: border-box; }
@@ -140,7 +138,6 @@ header .logo-mark {
 }
 header h1 { font-size: 15px; font-weight: 650; margin: 0; letter-spacing: .2px; }
 header .ver { color: var(--fg-faint); font-family: var(--mono); font-size: 12px; }
-header .daemon { display: inline-flex; align-items: center; }
 
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
 .dot.on { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
@@ -325,30 +322,9 @@ button.on { border-color: var(--accent); color: var(--accent); background: var(-
 }
 .snap-toolbar .snap-tally { display: flex; align-items: center; gap: 6px; }
 
-/* 子代理实时活动条：内容只由 SSE 推送填充 */
-.sublive { padding: 12px 14px; }
-.sublive .sl-head {
-  font-size: 11.5px; text-transform: uppercase; letter-spacing: .6px;
-  color: var(--fg-soft); font-weight: 600; margin-bottom: 8px;
-}
-.sublive .sl-row {
-  display: flex; align-items: center; gap: 10px;
-  padding: 5px 0; border-top: 1px solid var(--border); cursor: pointer;
-}
-.sublive .sl-row:first-of-type { border-top: none; }
-.sublive .sl-row:hover { background: var(--bg-sunken); }
-.sublive .role { min-width: 130px; color: var(--fg); font-size: 12.5px; }
-.sublive .bar {
-  flex: 1; min-width: 60px; max-width: 220px; height: 5px;
-  background: var(--bg-sunken); border-radius: 3px; overflow: hidden;
-}
-.sublive .bar i { display: block; height: 100%; background: var(--cat-sub); }
-.sublive .pct { min-width: 38px; text-align: right; color: var(--fg-soft); }
-.sublive .note { flex: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 /* ------------------------------------------------ ⑥ 详情视图、markdown、diff */
-tr.task-row, tr.spec-row, tr.sess-row, tr.sub-row, .archive-head { cursor: pointer; }
-tr.task-row .tw, tr.spec-row .tw, tr.sess-row .tw, tr.sub-row .tw,
+tr.task-row, tr.spec-row, tr.sess-row, .archive-head { cursor: pointer; }
+tr.task-row .tw, tr.spec-row .tw, tr.sess-row .tw,
 .archive-head .tw {
   width: 18px; color: var(--fg-faint); user-select: none;
 }

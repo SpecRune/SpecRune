@@ -5,13 +5,11 @@ import type {
   SnapshotRecord,
   SpecsResponse,
   SessionsResponse,
-  SubagentsResponse,
-  SubagentEvent,
   TaskDetail,
 } from "./types";
 
-// 控制台后端（守护进程内嵌的只读 HTTP 服务）的所有端点封装。
-// 后端严格只读：所有写操作都在 CLI / IPC 上，看板永远不是「另一个真相来源」。
+// 控制台后端（`specrune console` 内嵌的只读 HTTP 服务）的所有端点封装。
+// 后端严格只读：所有写操作都在 CLI 上，看板永远不是「另一个真相来源」。
 
 const q = encodeURIComponent;
 
@@ -62,27 +60,17 @@ export function fetchSessions(root: string): Promise<SessionsResponse> {
   return getJSON<SessionsResponse>(`/api/sessions?root=${q(root)}`);
 }
 
-export function fetchSubagents(): Promise<SubagentsResponse> {
-  return getJSON<SubagentsResponse>("/api/subagents").catch(() => ({
-    subagents: [],
-    error: "守护进程未运行",
-  }));
-}
-
-// EventHandlers 是 SSE 的三类事件的去向。
+// EventHandlers 是 SSE 的事件的去向。
 export interface EventHandlers {
   // onChange 在任何「可能变了」的信号到达时被调用（含 5s 兜底 tick）。
   onChange: () => void;
-  // onSubagent 收到子代理的流式进度事件。
-  onSubagent?: (ev: SubagentEvent) => void;
 }
 
 // 订阅 SSE 推送。
 //
-// 三类事件：
-//   changed   守护进程广播「状态变了」（任务/会话/快照被改写），或 5s 兜底 tick
-//   subagent  子代理的流式进度，带 role / event / percent
-//   tick      保留兼容：后端早期版本推的是 tick
+// 后端只推两类内容：5s tick（前端对它整页刷新）与 25s 心跳注释。
+// 没有「状态变了」的即时广播——那需要常驻进程监听磁盘，已随守护进程
+// 删除。5s tick 是唯一的刷新源（需求规格 §4.5 的设计好的降级形态）。
 //
 // 返回取消函数。
 export function subscribeEvents(h: EventHandlers): () => void {
@@ -99,18 +87,7 @@ export function subscribeEvents(h: EventHandlers): () => void {
         h.onChange();
       }, 150);
     };
-    es.addEventListener("changed", fire);
     es.addEventListener("tick", fire);
-    es.addEventListener("subagent", (e) => {
-      if (!h.onSubagent) return;
-      try {
-        h.onSubagent(JSON.parse((e as MessageEvent).data) as SubagentEvent);
-      } catch {
-        // 数据不是合法 JSON：丢掉这一条即可，下一次刷新会把画面纠正回来。
-        // 这里不重试也不报错——一条进度事件没有那么重要。
-      }
-      fire();
-    });
     es.addEventListener("error", () => {
       /* EventSource 自行重连 */
     });

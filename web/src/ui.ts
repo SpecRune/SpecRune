@@ -32,8 +32,3 @@ export function statusPill(status?: string): string {
   const s = String(status || "unknown");
   return `<span class="pill ${esc(s)}">${esc(s)}</span>`;
 }
-
-export function statePill(state?: string): string {
-  const s = String(state || "unknown");
-  return `<span class="pill ${esc(s)}">${esc(s)}</span>`;
-}
