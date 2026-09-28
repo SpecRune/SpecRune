@@ -116,15 +116,17 @@ linters:
 
 ## 依赖纪律：stdlib 优先
 
-判断流程与完整选型表见需求规格 §10.3。直接依赖仅 4 个：
-`fsnotify`（文件监听）、`golang.org/x/sys`（~~对端凭据~~ **已随守护进程删除**）、
-`golang.org/x/text`（jscompat 底座）、`modernc.org/sqlite`（纯 Go SQLite）。加新依赖
-必须先回答：stdlib 为什么不够、维护状态如何、是否破坏 `CGO_ENABLED=0`。
+判断流程与完整选型表见需求规格 §10.3。直接依赖仅 5 个：
+`charm.land/bubbletea/v2`、`charm.land/huh/v2`、`charm.land/lipgloss/v2`
+（TUI 呈现）、`golang.org/x/text`（jscompat 底座）、`modernc.org/sqlite`
+（纯 Go SQLite）。加新依赖必须先回答：stdlib 为什么不够、维护状态如何、
+是否破坏 `CGO_ENABLED=0`。
 
-> **2026-09-27**：`x/sys` 与 `fsnotify` 的消费面随守护进程删除而消失（前者只服务
-> `platform/peercred*`，后者只服务 `daemon/watch.go`；缓存失效改用哨兵文件 mtime 比对，
-> 需求规格 §26.3）。**最终依赖个数以删除任务的 `go mod tidy` 实测为准**——
-> 在代码尚未删除时先改数字，是让规格比代码先说谎。
+> **2026-09-28 实测（`go mod tidy` 后）**：`fsnotify` 与 `x/sys` 从直接依赖
+> 消失——前者只服务 `daemon/watch.go`，后者只服务 `platform/peercred*`，
+> 均随守护进程删除；`x/sys` 仅因 sqlite 依赖链保留为 indirect。缓存失效改用
+> 哨兵文件 mtime 比对（需求规格 §26.3）。数字与 `core/go.mod` 的 require
+> 块一一对应，改依赖先改这里。
 
 已被否的选型（防重犯）：
 
