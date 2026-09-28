@@ -1,4 +1,4 @@
-// 与守护进程 / Go 后端的 JSON 契约保持一一对应。
+// 与 Go 后端的 JSON 契约保持一一对应。
 //
 // 字段名严格对齐 core/internal/ipc/methods.go、core/internal/trellis/snapshot.go、
 // core/internal/trellis/spec.go、core/internal/console/console.go 里的 struct tag，
@@ -15,36 +15,6 @@ export interface RepoStatus {
   specCount: number;
   lastActive?: string;
   missing?: boolean;
-}
-
-export interface SubagentEntry {
-  id: string;
-  role: string;
-  taskRef?: string;
-  pid: number;
-  state: "running" | "succeeded" | "failed" | "cancelled" | string;
-  startedAt: string;
-  endedAt?: string;
-  exitCode?: number | null;
-  agentEnded: boolean;
-  message?: string;
-  toolsSeen?: string[];
-  turnCount: number;
-}
-
-export interface StatusResult {
-  daemonVersion: string;
-  protocolVersion: number;
-  pid: number;
-  socketPath: string;
-  runtimeDir: string;
-  startedAt: string;
-  uptimeSeconds: number;
-  repos: RepoStatus[];
-  snapshotCount: number;
-  subagents: SubagentEntry[];
-  watcherActive: boolean;
-  consoleAddr?: string;
 }
 
 export interface SnapshotMeta {
@@ -164,12 +134,9 @@ export interface SessionInfo {
 
 // /api/status 的整体包装（见 console.go 的 Snapshot 结构）。
 export interface StatusSnapshot {
-  daemon: StatusResult;
-  daemonUp: boolean;
   repos: RepoStatus[];
   snapshots: SnapshotMeta[];
   serverTime: string;
-  error?: string;
 }
 
 export interface TasksResponse {
@@ -189,21 +156,4 @@ export interface SpecsResponse {
 
 export interface SessionsResponse {
   sessions: SessionInfo[];
-}
-
-export interface SubagentsResponse {
-  subagents: SubagentEntry[];
-  error?: string;
-}
-
-// SubagentEvent 是 SSE 上 subagent 事件的负载。
-// 字段名对齐 Go 侧 internal/ipc/methods.go 的 SubagentEvent。
-export interface SubagentEvent {
-  id: string;
-  role: string;
-  // started | tool | message | progress | ended | failed
-  event: string;
-  detail?: string;
-  tool?: string;
-  percent?: number;
 }
