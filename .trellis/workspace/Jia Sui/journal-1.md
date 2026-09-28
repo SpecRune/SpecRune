@@ -424,21 +424,25 @@ task start/finish 在 pi 会话里全部降级、会话指针建立不起来的�
 [OK] **Completed**（AC1-AC4/AC6 通过；AC5 受阻如实标记）
 
 
-## Session 19: AC8 smoke
+## Session 19: 守护进程拆除与父任务收口
 <!-- trellis-session: v=2 fp=30d547d7e36289de -->
 
 **Date**: 2026-09-28
-**Task**: AC8 smoke
+**Task**: 09-27-daemon-teardown + 父任务 09-27-rpc-stdio 收口
 **Branch**: `master`
 
 ### Summary
 
-Session summary was not supplied.
+拆除守护进程层（T1-T5）：塌陷 `cli/cli.go` 的 `a.call` 跨进程间接层与 `CallWithFallback`（20 处调用点升进程内直调），删 `internal/daemon` 整包、`ipc/jsonrpc.go`、`platform/afunix|peercred|lock|autostart`、`cli/daemon.go` 命令族、`repos.json` 注册表、`SPEC_RUNE_SOCKET` 契约；`ipc/frame.go` 保留（hook-serve 在用）、`ipc/methods.go` 部分保留（CLI 引用类型逐个确认）。看板去 daemon 化（T5）：删状态区与子代理区块，SSE 换 5s tick，`npm run build` 同步 webroot embed 产物。prod Go 净减 5,344 行（78 文件 +249/-7,318），check pass 复算 5,337（console.go 58 行非 51），均过 3,000 门槛。12 条 AC 中 11 条独立复核通过；AC9/AC12 的「Pi 到模型」一环因 429 配额受阻如实标注（22:11:38 重置，与 Session 18 的 AC5 同一项）。scope creep 判定合理：`platform/dirs|process|rand|sysinfo` 逐符号核查零消费者后一并删除。提交分三段（core 删除 `053c4fb` / web `8666e0f` / 规格文档 `4148616`），规格墓碑化核过纯新增行内改写（-8 行全为改写，§N 零重排）。
+
+父任务收口：11 条 AC 证据表 + D6（per-call 实测推翻常驻：385/378/0/367ms，TTL 1s 遇秒级轮次永不命中，缓存与哨兵整条删除而非搬家）、D7（每帧 spawn 用完即毁，熔断与 16 条微缓存保留）追加进 prd 正文尾，原文一字未改写（diff +50/-0）。check pass 核验 9/11 证据确凿，修 4 处：AC1「78 文件」是改动数非删除数、AC6 停 daemon 实测为会话记录证据（日志未留存）、AC7 探针时点晚于 per-call 提交（「哨兵阶段」归属不成立）、AC11 行数双口径并列。
+
+坑与记：pwsh heredoc `<<'MSG'` 语法不支持（ParserError），改用消息文件 `-F`；`bin/specrune.exe` 被守护进程锁定时须先 `daemon stop` 才能重建——停掉后 git 是唯一回滚点，故分段提交保证可 revert。
 
 ### Git Commits
 
-(No commits - planning session)
+`b828346` 取证记录 → `1bb8eec` 归档 behavioral → `053c4fb` core 删除 → `8666e0f` web → `4148616` 规格 → `5547c31` 归档 teardown → `c47b9cf` 父任务收口 → `7cc4026` 归档父任务
 
 ### Status
 
-[OK] **Completed**
+[OK] **Completed**（09-27-rpc-stdio 系列 4/4 子任务 + 父任务全部归档；Pi 到模型一环留 22:11 后补验，路径在 `Temp\opencode\bridge-evidence\`）
