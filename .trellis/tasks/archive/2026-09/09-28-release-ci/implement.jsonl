@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/directory-structure.md","reason":"新工作流须符合仓库目录与模块边界约定"}
+{"file":"Taskfile.yml","reason":"workflow 要复用的构建任务定义（build:console/test/lint/release）"}
