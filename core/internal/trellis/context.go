@@ -377,6 +377,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	rec := &SnapshotRecord{
 		Meta: SnapshotMeta{
 			ID:           NewSnapshotID(),
+			Kind:         SnapshotKindSubagent,
 			RepoRoot:     repoRoot,
 			TaskRef:      res.TaskRef,
 			TaskName:     res.TaskName,

@@ -746,11 +746,13 @@ class App {
     const open = this.state.openSnap[s.id];
     const base = this.state.diffBase === s.id;
     const target = this.state.diffTarget === s.id;
+    // 类型徽章（§27）：会话快照无角色，落一个「会话」标签；子代理快照按角色标。
+    const kindLabel = s.kind === "session" ? "会话" : "子代理";
+    const kindTag = `<span class="tag">${esc(kindLabel)}</span>`;
+    const agentTag = s.agent ? `<span class="tag">${esc(s.agent)}</span>` : "";
     return `<div class="panel" style="margin-bottom:8px"><div class="snap-head" data-id="${esc(
       s.id,
-    )}"><span class="id">${esc(s.id)}</span><span class="tag">${esc(
-      s.agent || "?",
-    )}</span>${
+    )}"><span class="id">${esc(s.id)}</span>${kindTag}${agentTag}${
       s.taskRef ? `<span class="mono muted">${esc(s.taskRef)}</span>` : ""
     }<span class="spacer"></span>${
       s.stable ? '<span class="tag ok">字节稳定</span>' : '<span class="tag warn">已变化</span>'
