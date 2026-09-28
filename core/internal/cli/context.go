@@ -110,10 +110,35 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 	if err := renderSessionMode(res, ctx, cfg, root, mode, step); err != nil {
 		return err
 	}
+	recordSessionSnapshot(root, contextKey, mode, res, ctx)
 	if wantJSON {
 		res.JSON = ctx
 	}
 	return nil
+}
+
+// recordSessionSnapshot 在逐轮注入稳定段字节变化时落一份会话快照（§27）。
+//
+// 只对逐轮的两个 mode 记录：stable 用 Text、split 用 Stable；其余 mode（default /
+// volatile / record / packages / phase）不是逐轮注入面，不记。
+//
+// best-effort：这是纯观测，失败绝不能把「注入成功」变成「注入失败」，也不在热路径
+// 写 stderr——变化门失败会每轮重复，刷屏比缺失更难归因（§27.2 / logging-guidelines）。
+func recordSessionSnapshot(root, contextKey, mode string, res *ipc.SessionContextResult, ctx *trellis.SessionContext) {
+	var stable string
+	switch mode {
+	case "stable":
+		stable = res.Text
+	case "split":
+		stable = res.Stable
+	default:
+		return
+	}
+	var taskRef, taskName string
+	if ctx.CurrentTask != nil {
+		taskRef, taskName = ctx.CurrentTask.Path, ctx.CurrentTask.Title
+	}
+	_, _ = trellis.SaveSessionSnapshot(root, contextKey, stable, taskRef, taskName)
 }
 
 // renderSessionMode 把一个已构建的 SessionContext 渲染成各 mode 对应的响应。

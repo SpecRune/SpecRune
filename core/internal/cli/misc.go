@@ -317,8 +317,8 @@ func (a *App) cmdSnapshot(args []string) error {
 			fmt.Fprintln(a.Stdout, "还没有注入快照。")
 			return nil
 		}
-		fmt.Fprintf(a.Stdout, "%-24s %-11s %-28s %9s %6s %6s %s\n",
-			"ID", "角色", "任务", "字节", "条目", "裁掉", "稳定")
+		fmt.Fprintf(a.Stdout, "%-24s %-6s %-11s %-28s %9s %6s %6s %s\n",
+			"ID", "类型", "角色", "任务", "字节", "条目", "裁掉", "稳定")
 		for _, s := range out.Snapshots {
 			stable := "变化"
 			if s.Stable {
@@ -328,8 +328,8 @@ func (a *App) cmdSnapshot(args []string) error {
 			if task == "" {
 				task = s.TaskRef
 			}
-			fmt.Fprintf(a.Stdout, "%-24s %-11s %-28s %9d %6d %6d %s\n",
-				s.ID, s.Agent, truncate(task, 28), s.Bytes, s.EntryCount, s.DroppedCount, stable)
+			fmt.Fprintf(a.Stdout, "%-24s %-6s %-11s %-28s %9d %6d %6d %s\n",
+				s.ID, snapshotKindLabel(s.Kind), s.Agent, truncate(task, 28), s.Bytes, s.EntryCount, s.DroppedCount, stable)
 		}
 		return nil
 
@@ -350,6 +350,7 @@ func (a *App) cmdSnapshot(args []string) error {
 			return a.printJSON(rec)
 		}
 		fmt.Fprintf(a.Stdout, "快照 %s\n", rec.Meta.ID)
+		fmt.Fprintf(a.Stdout, "  类型:   %s\n", snapshotKindLabel(rec.Meta.Kind))
 		fmt.Fprintf(a.Stdout, "  任务:   %s (%s)\n", rec.Meta.TaskName, rec.Meta.TaskRef)
 		fmt.Fprintf(a.Stdout, "  角色:   %s\n", rec.Meta.Agent)
 		fmt.Fprintf(a.Stdout, "  会话:   %s\n", dashIfEmpty(rec.Meta.ContextKey))
@@ -460,6 +461,15 @@ func (a *App) snapshotHelp() {
   --repo <路径>            指定仓库根（默认从当前目录向上寻找）
   help, -h, --help         显示本帮助
 `)
+}
+
+// snapshotKindLabel 把快照来源渲染成人读标签（§27）：会话快照与会话内逐轮注入
+// 对应，子代理快照对应 context.compile；升级前的旧记录无 Kind，按子代理处理。
+func snapshotKindLabel(kind string) string {
+	if kind == trellis.SnapshotKindSession {
+		return "会话"
+	}
+	return "子代理"
 }
 
 func truncate(s string, n int) string {

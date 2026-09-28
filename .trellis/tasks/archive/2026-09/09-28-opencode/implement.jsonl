@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/storage-guidelines.md","reason":"快照落盘/索引写入与保留策略的存储约定"}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"trellis/cli 包边界与新增文件位置"}
+{"file":".trellis/tasks/09-28-opencode/research/snapshot-data-model.md","reason":"快照数据模型与唯一落盘点证据"}
+{"file":".trellis/tasks/09-28-opencode/research/spec-constraints.md","reason":"规格禁令与热路径约束证据"}
