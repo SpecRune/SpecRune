@@ -201,7 +201,7 @@ func pathLikeToken(tok string) bool {
 
 // resolveSpecRef 按 §12.3 的基准链解析 token：
 // 规格所在目录 → 仓库根 → core/ → core/internal/ → .trellis/。
-// 规格作者的路径习惯是以 core/internal/ 为基准（如 daemon/client_unix.go），
+// 规格作者的路径习惯是以 core/internal/ 为基准（如 ipc/frame.go），
 // 所以它必须是基准链的一员。命中文件或目录都算存在。
 func resolveSpecRef(repoRoot, specDir, tok string) bool {
 	bases := []string{

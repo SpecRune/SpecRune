@@ -99,20 +99,9 @@ func (a *App) cmdSessionRecord(args []string) error {
 	}
 
 	var res ipc.SessionRecordResult
-	var localRes trellis.SessionRecordResult
-	err = a.call(ipc.MethodSessionRecord, params, &res, func() error {
-		var lerr error
-		localRes, lerr = trellis.AddSession(root, params.Options())
-		return lerr
-	})
+	res, err = trellis.AddSession(root, params.Options())
 	if err != nil {
 		return err
-	}
-	// 降级到进程内直调时，返回结构不在 IPC 的 out 参数上，而在闭包手里。
-	// 两条路径必须汇成一份结果再输出，否则「守护进程在跑」与「守护进程没跑」
-	// 会打印出不同的东西。
-	if res.Journal == "" && localRes.Journal != "" {
-		res = localRes
 	}
 
 	if flags.boolFlag("json") {

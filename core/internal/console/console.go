@@ -7,10 +7,8 @@
 package console
 
 import (
-	"context"
 	"embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -19,10 +17,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
-	"specrune/internal/daemon"
 	"specrune/internal/ipc"
 	"specrune/internal/trellis"
 )
@@ -49,15 +45,6 @@ type Options struct {
 	Addr    string
 	Version string
 	Logger  io.Writer
-	// NoDaemon 为 true 时只读磁盘，不尝试连守护进程。
-	// 用于「守护进程没起来也想看看」的场景。
-	NoDaemon bool
-}
-
-// sseEvent 是一条待推送给浏览器的 SSE 消息。
-type sseEvent struct {
-	event string
-	data  string
 }
 
 // Server 是控制台 HTTP 服务。
@@ -65,15 +52,6 @@ type Server struct {
 	opts Options
 	http *http.Server
 	ln   net.Listener
-
-	// stopNotify 停止订阅守护进程通知的那个 goroutine。
-	// 与 http.Server 分开管：它们是一条生命周期里的两件东西，少了这个
-	// cancel，关掉控制台会留下一条永远退不出去的订阅 goroutine。
-	stopNotify context.CancelFunc
-
-	mu       sync.Mutex
-	clients  map[chan sseEvent]struct{}
-	lastSeen map[string]time.Time
 }
 
 // New 构造控制台服务。
@@ -84,11 +62,7 @@ func New(opts Options) (*Server, error) {
 	if opts.Logger == nil {
 		opts.Logger = io.Discard
 	}
-	s := &Server{
-		opts:     opts,
-		clients:  map[chan sseEvent]struct{}{},
-		lastSeen: map[string]time.Time{},
-	}
+	s := &Server{opts: opts}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleIndex)
 	mux.HandleFunc("/api/status", s.handleStatus)
@@ -126,8 +100,6 @@ func (s *Server) Serve() error {
 		return fmt.Errorf("监听 %s 失败: %w\n  用 --addr 指定其他地址。", s.opts.Addr, err)
 	}
 	s.ln = ln
-	s.startNotifyWatch()
-	defer s.stopNotifyWatch()
 
 	err = s.http.Serve(ln)
 	if err == http.ErrServerClosed {
@@ -138,85 +110,8 @@ func (s *Server) Serve() error {
 
 // Shutdown 停止服务。
 func (s *Server) Shutdown() {
-	s.stopNotifyWatch()
 	if s.http != nil {
 		_ = s.http.Close()
-	}
-}
-
-// logf 写控制台日志。Logger 缺省为 io.Discard，因此这里不必判空。
-func (s *Server) logf(format string, args ...any) {
-	fmt.Fprintf(s.opts.Logger, "控制台: "+format+"\n", args...)
-}
-
-// startNotifyWatch 起一条到守护进程的常驻订阅连接。
-//
-// 这条线是看板实时性的真正来源：守护进程在任务/会话/快照被改写时广播
-// state.changed，这里收到后转成一次 SSE 推送。它断了也不致命——
-// handleEvents 里留了 5s 兜底 tick，看板退化成轮询而不是停住。
-//
-// NoDaemon 模式不自连：那种模式的语义就是「直接读盘看一眼」，拉一条
-// 守护进程连接等于把它悄悄改成了「需要守护进程」。
-func (s *Server) startNotifyWatch() {
-	if s.opts.NoDaemon {
-		return
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	s.mu.Lock()
-	s.stopNotify = cancel
-	s.mu.Unlock()
-
-	go func() {
-		// 先等守护进程就绪再看订阅结果：内嵌看板的场景下套接字比控制台
-		// 端口晚一点点才绑上，那不是故障。
-		_ = daemon.WaitForDaemon(daemon.DefaultSocketWait)
-		err := daemon.WatchNotifications(ctx, s.logf, s.onDaemonEvent)
-		// ctx 取消是 Shutdown 的正常退出路径，不是故障。
-		if err != nil && !errors.Is(err, context.Canceled) {
-			s.logf("守护进程通知订阅结束: %v", err)
-		}
-	}()
-}
-
-func (s *Server) stopNotifyWatch() {
-	s.mu.Lock()
-	cancel := s.stopNotify
-	s.stopNotify = nil
-	s.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-}
-
-// onDaemonEvent 把守护进程的通知翻译成 SSE 事件。
-func (s *Server) onDaemonEvent(ev daemon.NotifyEvent) {
-	switch ev.Method {
-	case ipc.NotifySubagentEvent:
-		// 子代理事件原样转发：它是流式进度，让前端自己决定怎么画，
-		// 比在后端把它压平成一句「变了」信息量大得多。
-		s.publish(sseEvent{event: "subagent", data: string(ev.Params)})
-	default:
-		// state.changed 以及将来新增的通知一律走 changed。
-		// 宁可多刷一次，也不要因为不认识新方法就停在旧画面上。
-		s.publish(sseEvent{event: "changed", data: string(ev.Params)})
-	}
-}
-
-// publish 把一条事件推给所有 SSE 客户端。
-//
-// 队列满时丢弃而不是阻塞：一个卡住的浏览器标签页不该反过来拖住广播者，
-// 漏掉的那次下一次兜底 tick 会自己补上。
-func (s *Server) publish(ev sseEvent) {
-	if ev.data == "" {
-		ev.data = "{}"
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for ch := range s.clients {
-		select {
-		case ch <- ev:
-		default:
-		}
 	}
 }
 
@@ -264,52 +159,19 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 
 // Snapshot 描述控制台看到的一份状态。
 type Snapshot struct {
-	Daemon     ipc.StatusResult       `json:"daemon"`
-	DaemonUp   bool                   `json:"daemonUp"`
 	Repos      []ipc.RepoStatus       `json:"repos"`
 	Snapshots  []trellis.SnapshotMeta `json:"snapshots"`
 	ServerTime string                 `json:"serverTime"`
-	Error      string                 `json:"error,omitempty"`
 }
 
-// collect 汇总一次状态快照。
+// collect 汇总一次状态快照：纯磁盘直读。
 //
-// 优先从守护进程取（它有跨仓库的实时视图），守护进程不可用时退回磁盘
-// 直读。两条路径都失败时也返回一个结构化的结果而不是 5xx——看板应该
-// 显示「守护进程没在跑」，而不是一个白屏。
+// 守护进程删除后看板只剩这一条路径，「从哪读」不再是运行时选择而是结构
+// 事实——看板显示的就是当前仓库在磁盘上的样子。
 func (s *Server) collect() Snapshot {
 	out := Snapshot{ServerTime: time.Now().Format(time.RFC3339)}
 
-	if !s.opts.NoDaemon {
-		client, err := daemon.Connect()
-		if err == nil {
-			defer func() { _ = client.Close() }()
-			var st ipc.StatusResult
-			callErr := client.Call(ipc.MethodDaemonStatus, map[string]any{}, &st)
-			if callErr == nil {
-				out.Daemon = st
-				out.DaemonUp = true
-				repos := st.Repos
-				if repos == nil {
-					repos = []ipc.RepoStatus{}
-				}
-				out.Repos = repos
-				for _, r := range repos {
-					if r.Missing {
-						continue
-					}
-					out.Snapshots = append(out.Snapshots, trellis.ListSnapshots(r.Root)...)
-					break
-				}
-				return out
-			}
-			out.Error = "守护进程响应异常: " + callErr.Error()
-		} else {
-			out.Error = "守护进程未运行（显示的是磁盘直读结果）"
-		}
-	}
-
-	// 磁盘直读兜底：至少让用户看到当前仓库
+	// 至少让用户看到当前仓库
 	root := trellis.FindRepoRoot("")
 	if info, err := os.Stat(trellis.WorkflowDir(root)); err == nil && info.IsDir() {
 		snap := localRepoStatus(root)
@@ -482,33 +344,19 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSubagents(w http.ResponseWriter, r *http.Request) {
-	client, err := daemon.Connect()
-	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"subagents": []any{}, "error": "守护进程未运行"})
-		return
-	}
-	defer func() { _ = client.Close() }()
-	var out struct {
-		Subagents []ipc.SubagentEntry `json:"subagents"`
-	}
-	if err := client.Call(ipc.MethodSubagentList, map[string]any{}, &out); err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"subagents": []any{}, "error": err.Error()})
-		return
-	}
-	if out.Subagents == nil {
-		out.Subagents = []ipc.SubagentEntry{}
-	}
-	writeJSON(w, http.StatusOK, out)
+	// 自研 spawn 链路与守护进程都已删除（§4.5：运输层在 pi-subagents 进程内），
+	// 看板不再有子代理实例可列——返回恒空集合而不是 404，前端契约保持不变。
+	writeJSON(w, http.StatusOK, map[string]any{"subagents": []any{}})
 }
 
 // handleEvents 是 SSE 端点。
 //
 // 为什么不轮询：看板的价值在于「变化立刻可见」。轮询要么慢（用户觉得
-// 卡）要么频繁（每个打开的标签页都在打磁盘）。SSE 让服务端决定何时推送，
-// 而推送的触发源现在是守护进程的通知广播——同一个真相来源。
+// 卡）要么频繁（每个打开的标签页都在打磁盘）。SSE 让服务端决定何时推送。
 //
-// changed 只有一个来源：守护进程通知（秒以下的延迟）。通知连接不可用时
-// 由下面那个 5s 兜底 tick 顶上（事件名是 tick）。前端对两者一视同仁。
+// 推送内容只有两类：下面那个 5s tick（事件名 tick，前端对它整页刷新）
+// 与心跳。守护进程的 state.changed 广播已随守护进程删除，5s tick 从
+// 降级分支升为唯一刷新路径（console.go 注释明写这是设计好的降级形态）。
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -521,16 +369,6 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	ch := make(chan sseEvent, 8)
-	s.mu.Lock()
-	s.clients[ch] = struct{}{}
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(s.clients, ch)
-		s.mu.Unlock()
-	}()
-
 	fmt.Fprint(w, ": connected\n\n")
 	flusher.Flush()
 
@@ -538,19 +376,15 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// 但收不到更新」的看板比明确断开更难排查。
 	heartbeat := time.NewTicker(25 * time.Second)
 	defer heartbeat.Stop()
-	// 兜底 tick：通知连接可能不可用（守护进程没跑、AF_UNIX 被禁、
-	// 或 NoDaemon 模式），此时定期推送仍能让看板自己刷新。
-	fallback := time.NewTicker(5 * time.Second)
-	defer fallback.Stop()
+	// 刷新 tick：看板的唯一推送源，定期让前端重读磁盘状态。
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
 
 	for {
 		select {
 		case <-r.Context().Done():
 			return
-		case ev := <-ch:
-			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.event, ev.data)
-			flusher.Flush()
-		case <-fallback.C:
+		case <-tick.C:
 			fmt.Fprintf(w, "event: tick\ndata: %s\n\n", time.Now().Format(time.RFC3339))
 			flusher.Flush()
 		case <-heartbeat.C:

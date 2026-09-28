@@ -1,9 +1,10 @@
 // Package cli 实现 specrune 命令行入口。
 //
-// 分层约定：命令**优先走守护进程**，守护进程不可用时降级为进程内直调。
-// 这条降级路径不是「容错」而是一条硬约束：一个起不来的守护进程不该让
-// 用户的 Agent 停在原地等它。降级时命令仍然完整工作，只是失去了
-// 「跨会话共享状态」与「实时看板」这两个只有常驻进程才能提供的价值。
+// 分层约定：命令**只走进程内直调**（`trellis.*` 或本包内的实现），
+// 不经任何跨进程间接层。曾经的「远程优先 / 本地兜底」两跳已随守护进程
+// 删除塌陷为一跳——「一个起不来的常驻进程不该让用户的 Agent 停在原地」
+// 这条硬约束仍然成立，只是现在的形态变成了**结构上根本没有第二个进程**
+// （需求规格 §26.1）。
 package cli
 
 import (
@@ -15,7 +16,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"specrune/internal/daemon"
 	"specrune/internal/trellis"
 	"specrune/internal/ui"
 )
@@ -107,16 +107,10 @@ func (a *App) Run(args []string) int {
 	case "mem":
 		err = a.cmdMem(rest)
 
-	case "daemon":
-		err = a.cmdDaemon(rest)
 	case "console":
 		err = a.cmdConsole(rest)
-	case "repo":
-		err = a.cmdRepo(rest)
 	case "snapshot", "snapshots":
 		err = a.cmdSnapshot(rest)
-	case "subagent":
-		err = a.cmdSubagent(rest)
 
 	case "update":
 		err = a.cmdUpdate(rest)
@@ -179,7 +173,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   看会话上下文             context
   编译子代理上下文         context compile --role implement|check|research
   看注入快照               snapshot list
-  看守护进程状态           daemon status
+  看当前工作流阶段          workflow --list
   列已装配平台             platforms
   切工作流模板             workflow --list
 
@@ -238,16 +232,6 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   mem projects             列出有活动的项目目录
   mem help                 查看 mem 的完整选项说明
 
-守护进程:
-  daemon run               前台运行守护进程
-  daemon start             后台启动（惰性启动也会自动做这件事）
-  daemon status [--json]   查看状态
-  daemon stop              停止守护进程
-  daemon restart           重启
-  daemon logs [--tail N]   查看日志
-  daemon install-autostart    登记开机自启（登录后拉起守护进程）
-  daemon uninstall-autostart  移除开机自启
-
 生命周期:
   update [--dry-run]        把模板更新到当前版本（三向合并：你改过的文件会问）
              [-f|--force]      全部覆盖
@@ -264,11 +248,6 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   snapshot list            列出注入快照
   snapshot show <id>        查看一份快照
   snapshot diff <from> <to> 比较两份快照（前缀缓存友好性）
-  repo list                列出已注册仓库
-  repo register <路径>      登记一个仓库
-  repo unregister <路径>    移除一个仓库
-  repo prune               一次性剪除全部失效仓库条目
-  subagent list            列出子代理运行实例（spawn 链路已移除，恒为空）
   platforms [--json]       列出当前项目已装配的平台
 
 通用:
@@ -463,26 +442,6 @@ func (a *App) sessionForTask(command, taskRef string, flags *argSet) (platform, 
 		TicketTaskRef:      taskRef,
 		Cwd:                a.Cwd,
 	})
-}
-
-// =============================================================================
-// 远程优先 / 本地兜底
-// =============================================================================
-
-// call 优先通过守护进程执行，失败则退回本地执行。
-//
-// `local` 为 nil 表示这条命令没有本地实现（只有常驻进程能做，例如
-// 看板与子代理派发），此时守护进程不可用就是真正的失败。
-func (a *App) call(method string, params any, out any, local func() error) error {
-	if local == nil {
-		client, err := daemon.ClientWithDaemon()
-		if err != nil {
-			return err
-		}
-		defer func() { _ = client.Close() }()
-		return client.Call(method, params, out)
-	}
-	return daemon.CallWithFallback(method, params, out, local)
 }
 
 // printJSON 以 JSON 输出。

@@ -18,17 +18,15 @@ import (
 // （channel 组已随 §6.1-10 墓碑化移除，不再进本表；§14.2 的组清单同步收窄。）
 
 // helpGroups 覆盖现存多子命令组；新增组在表里加一行即可同时被下述测试覆盖。
+// （daemon / repo / subagent 组已随守护进程拆除任务整体删除。）
 var helpGroups = []struct {
 	name string
 	list []string
 	run  func(*App, []string) error
 }{
 	{"task", taskSubcommands, (*App).cmdTask},
-	{"daemon", daemonSubcommands, (*App).cmdDaemon},
 	{"mem", memSubcommands, (*App).cmdMem},
 	{"snapshot", snapshotSubcommands, (*App).cmdSnapshot},
-	{"repo", repoSubcommands, (*App).cmdRepo},
-	{"subagent", subagentSubcommands, (*App).cmdSubagent},
 }
 
 // rootCommands 是根帮助必须覆盖的全部根命令名，人工对齐 cli.go Run 的分发
@@ -39,8 +37,8 @@ var helpGroups = []struct {
 // 消费），属根帮助结构重构，本任务明确不做。
 var rootCommands = []string{
 	"init", "context", "inject", "hook-serve", "packages", "specs", "task",
-	"session", "mem", "daemon", "console", "repo", "snapshot",
-	"subagent", "update", "uninstall", "ablate", "restore",
+	"session", "mem", "console", "snapshot",
+	"update", "uninstall", "ablate", "restore",
 	"platforms", "workflow", "version", "help",
 }
 
@@ -63,9 +61,8 @@ var rootIntents = []struct{ intent, command string }{
 	{"看会话上下文", "context"},
 	{"编译子代理上下文", "context compile"},
 	{"看注入快照", "snapshot list"},
-	{"看守护进程状态", "daemon status"},
+	{"看当前工作流阶段", "workflow --list"},
 	{"列已装配平台", "platforms"},
-	{"切工作流模板", "workflow --list"},
 }
 
 // newHelpApp 构造只走纯打印路径的 App：帮助与 usage 报错都不触仓库、
@@ -146,15 +143,14 @@ func TestUnknownSubcommandErrorListsAll(t *testing.T) {
 }
 
 // TestBareGroupStaysUsageError：裸调用组名保持既有行为（usagef 列清单，
-// 退出码 2）。mem / snapshot / repo / subagent 裸调用默认 list，是既有高频
-// 捷径而非帮助路径（§14.2），不进本表。
+// 退出码 2）。mem / snapshot 裸调用默认 list，是既有高频捷径而非帮助路径
+// （§14.2），不进本表。
 func TestBareGroupStaysUsageError(t *testing.T) {
 	for _, g := range []struct {
 		name string
 		run  func(*App, []string) error
 	}{
 		{"task", (*App).cmdTask},
-		{"daemon", (*App).cmdDaemon},
 	} {
 		t.Run(g.name, func(t *testing.T) {
 			app := newHelpApp(t)

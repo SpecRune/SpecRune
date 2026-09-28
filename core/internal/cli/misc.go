@@ -7,9 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"specrune/internal/daemon"
-	"specrune/internal/ipc"
-	"specrune/internal/platform"
 	"specrune/internal/trellis"
 	"specrune/internal/ui"
 )
@@ -289,184 +286,12 @@ func (a *App) printInitResult(res *trellis.InitResult) {
 	u.Println("  - specrune task create \"<标题>\" --description \"<描述>\"")
 }
 
-// repoSubcommands 是 repo 子命令清单（usage 提示与一致性测试共用）。
-var repoSubcommands = []string{"list", "register", "unregister", "prune"}
-
-// cmdRepo 管理仓库注册表。
-func (a *App) cmdRepo(args []string) error {
-	if len(args) == 0 {
-		args = []string{"list"}
-	}
-	// §14：帮助路径与 task/daemon 同构——不能是死胡同。
-	switch args[0] {
-	case "help", "-h", "--help":
-		a.repoHelp()
-		return nil
-	}
-	flags := parseArgs(args, "json")
-	sub := flags.arg(0)
-	rest := args[1:]
-
-	switch sub {
-	case "list", "ls":
-		var res ipc.RepoListResult
-		err := a.call(ipc.MethodRepoList, map[string]any{}, &res, nil)
-		if err != nil {
-			// 守护进程不可用时退回读注册表文件本身
-			path, perr := repoRegistryPath()
-			if perr != nil {
-				return err
-			}
-			if _, serr := os.Stat(path); serr != nil {
-				fmt.Fprintln(a.Stdout, "还没有注册任何仓库（注册表不存在）。")
-				return nil
-			}
-			fmt.Fprintf(a.Stdout, "守护进程未运行。注册表: %s\n", path)
-			return nil
-		}
-		if flags.boolFlag("json") {
-			return a.printJSON(res)
-		}
-		if len(res.Repos) == 0 {
-			fmt.Fprintln(a.Stdout, "还没有注册任何仓库。")
-			return nil
-		}
-		for _, r := range res.Repos {
-			state := ""
-			if r.Missing {
-				state = "  [路径不存在]"
-			}
-			fmt.Fprintf(a.Stdout, "%s%s\n", r.Root, state)
-			if r.ActiveTask != "" {
-				fmt.Fprintf(a.Stdout, "    %s (%s) · %d 任务\n", r.ActiveTaskName, r.ActiveStatus, r.TaskCount)
-			}
-		}
-		return nil
-
-	case "register", "add":
-		sub2 := parseArgs(rest, "json")
-		target := sub2.arg(0)
-		if target == "" {
-			target = a.Cwd
-		}
-		abs, err := filepathAbs(target)
-		if err != nil {
-			return err
-		}
-		if _, err := os.Stat(trellis.WorkflowDir(abs)); err != nil {
-			return fmt.Errorf("不是一个 SpecRune 项目：%s 不存在", trellis.WorkflowDir(abs))
-		}
-		var out map[string]any
-		if err := a.call(ipc.MethodRepoRegister, map[string]any{
-			"root": abs, "alias": sub2.flag("alias"),
-		}, &out, nil); err != nil {
-			return err
-		}
-		// §20 反馈行语法：repo 注册/移除也是 ✓ 反馈行，必须走 ui 出口。
-		a.ui().OK(abs, "已注册")
-		return nil
-
-	case "unregister", "remove", "rm":
-		sub2 := parseArgs(rest, "json")
-		target := sub2.arg(0)
-		if target == "" {
-			return usagef("用法: specrune repo unregister <路径>")
-		}
-		abs, err := filepathAbs(target)
-		if err != nil {
-			return err
-		}
-		var out struct {
-			Removed bool `json:"removed"`
-		}
-		if err := a.call(ipc.MethodRepoUnregister, map[string]any{"root": abs}, &out, nil); err != nil {
-			return err
-		}
-		if !out.Removed {
-			fmt.Fprintf(a.Stdout, "该仓库不在注册表里: %s\n", abs)
-			return nil
-		}
-		a.ui().OK(abs, "已移除")
-		return nil
-
-	case "prune":
-		// §22.2：本地兜底**只在守护进程不可达时**才允许。
-		//
-		// 这里刻意不用 a.call 的「远程失败即降级」：a.call 拿一个存活守护
-		// 进程的拒绝（方法不存在 / 内部错误）也走文件兜底，而剪除是写操作
-		// ——文件改完守护进程内存里的旧名单还在，下一次持久化就把死路径原样
-		// 写回，用户却已经看到「已清理」（2026-09-27 实测：旧守护进程缺
-		// repo.prune，命令报成功而 list 里条目依旧）。所以：连不上才降级，
-		// 连上了但拒绝就是硬错误。
-		var res ipc.RepoPruneResult
-		client, cerr := daemon.ClientWithDaemon()
-		if cerr != nil {
-			if err := pruneRegistryFile(&res); err != nil {
-				return err
-			}
-		} else {
-			defer func() { _ = client.Close() }()
-			if err := client.Call(ipc.MethodRepoPrune, map[string]any{}, &res); err != nil {
-				return fmt.Errorf("守护进程拒绝了剪除请求：%w\n"+
-					"  它的内存名单仍是权威，直接改注册表文件会被它下次持久化写回。\n"+
-					"  守护进程版本比这个二进制旧时，先 `specrune daemon restart`。", err)
-			}
-		}
-		// 空集在两条路径（守护进程 / 本地兜底）上都是空数组，`--json` 的
-		// 字节因此一致（§22.2）。
-		if res.Removed == nil {
-			res.Removed = []string{}
-		}
-		if flags.boolFlag("json") {
-			return a.printJSON(res)
-		}
-		if len(res.Removed) == 0 {
-			fmt.Fprintln(a.Stdout, "没有失效的仓库条目。")
-			return nil
-		}
-		// 一行汇总 + 逐条列出：条目数可能很多，逐条 ✓ 行会被噪声淹没，
-		// 而删了哪些路径必须逐条可见。
-		u := a.ui()
-		u.Printf("%s 已清理 %d 个失效仓库条目:\n", u.OkMark(), len(res.Removed))
-		for _, root := range res.Removed {
-			u.Println("  " + u.Muted(root))
-		}
-		return nil
-	}
-	return usagef("未知的 repo 子命令: %s（可用：%s）", sub, strings.Join(repoSubcommands, " / "))
-}
-
-// repoHelp 打印 repo 子命令的完整用法（§14）。文本与 repoSubcommands 的
-// 一致性由 help_test.go 锁死：清单加项漏改这里会先红。
-func (a *App) repoHelp() {
-	fmt.Fprint(a.Stdout, `specrune repo — 仓库注册表管理
-
-用法:
-  specrune repo <子命令> [参数]
-
-子命令:
-  list [--json]            列出已注册仓库（裸调用时的默认）
-  register <路径> [--alias A]
-                           登记一个仓库（缺省为当前目录；须已 specrune init）
-  unregister <路径>        从注册表移除一个仓库
-  prune [--json]           一次性剪除全部失效条目（路径已不在的仓库）
-
-说明:
-  注册表是用户级文件（不在任何仓库内），守护进程按它决定监听哪些仓库。
-  守护进程未运行时 list 退为显示注册表文件的位置。
-  prune 的失效判定与 list 的 [路径不存在] 同一口径；失效条目会在你下次
-  进入该项目用 specrune 时自动重新注册，所以剪除不需要确认。
-
-  help, -h, --help         显示本帮助
-`)
-}
-
 // cmdSnapshot 查看注入快照。
 func (a *App) cmdSnapshot(args []string) error {
 	if len(args) == 0 {
 		args = []string{"list"}
 	}
-	// §14：帮助路径与 task/daemon 同构——不能是死胡同。
+	// §14：帮助路径与 task 同构——不能是死胡同。
 	switch args[0] {
 	case "help", "-h", "--help":
 		a.snapshotHelp()
@@ -484,13 +309,7 @@ func (a *App) cmdSnapshot(args []string) error {
 		var out struct {
 			Snapshots []trellis.SnapshotMeta `json:"snapshots"`
 		}
-		err = a.call(ipc.MethodSnapshotList, map[string]any{"repoRoot": root}, &out, func() error {
-			out.Snapshots = trellis.ListSnapshots(root)
-			return nil
-		})
-		if err != nil {
-			return err
-		}
+		out.Snapshots = trellis.ListSnapshots(root)
 		if flags.boolFlag("json") {
 			return a.printJSON(out)
 		}
@@ -643,72 +462,6 @@ func (a *App) snapshotHelp() {
 `)
 }
 
-// cmdSubagent 查看子代理运行实例。
-//
-// 自研 spawn 链路删除后（§4.5：运输层在 pi-subagents 进程内），守护进程
-// 不再持有子代理，这里只剩一个恒空的 list——保留它是为了命令面与看板
-// 契约不随本裁决同步收缩。
-func (a *App) cmdSubagent(args []string) error {
-	if len(args) == 0 {
-		args = []string{"list"}
-	}
-	// §14：帮助路径与 task/daemon 同构——不能是死胡同。
-	switch args[0] {
-	case "help", "-h", "--help":
-		a.subagentHelp()
-		return nil
-	}
-	flags := parseArgs(args, "json")
-	sub := flags.arg(0)
-
-	switch sub {
-	case "list", "ls":
-		var out struct {
-			Subagents []ipc.SubagentEntry `json:"subagents"`
-		}
-		if err := a.call(ipc.MethodSubagentList, map[string]any{}, &out, nil); err != nil {
-			return err
-		}
-		if flags.boolFlag("json") {
-			return a.printJSON(out)
-		}
-		if len(out.Subagents) == 0 {
-			fmt.Fprintln(a.Stdout, "没有子代理运行实例。")
-			return nil
-		}
-		fmt.Fprintf(a.Stdout, "%-10s %-11s %-8s %-12s %s\n", "角色", "状态", "PID", "开始", "任务")
-		for _, s := range out.Subagents {
-			fmt.Fprintf(a.Stdout, "%-10s %-11s %-8d %-12s %s\n",
-				s.Role, s.State, s.PID, s.StartedAt, s.TaskRef)
-		}
-		return nil
-	}
-	return usagef("未知的 subagent 子命令: %s（可用：%s）", sub, strings.Join(subagentSubcommands, " / "))
-}
-
-// subagentSubcommands 是 subagent 子命令清单（usage 提示与一致性测试共用）。
-var subagentSubcommands = []string{"list"}
-
-// subagentHelp 打印 subagent 子命令的完整用法（§14）。文本与
-// subagentSubcommands 的一致性由 help_test.go 锁死。
-func (a *App) subagentHelp() {
-	fmt.Fprint(a.Stdout, `specrune subagent — 子代理运行实例查询
-
-用法:
-  specrune subagent <子命令>
-
-子命令:
-  list [--json]            列出子代理运行实例（裸调用时的默认）
-
-说明:
-  自研 spawn 链路已删除（§4.5：运输层在 pi-subagents 进程内），守护进程
-  不再持有子代理，list 当前恒为空集——保留命令面是为了与看板契约同步，
-  不是遗漏。
-
-  help, -h, --help         显示本帮助
-`)
-}
-
 func truncate(s string, n int) string {
 	runes := []rune(s)
 	if len(runes) <= n {
@@ -718,40 +471,4 @@ func truncate(s string, n int) string {
 		return string(runes[:n])
 	}
 	return string(runes[:n-1]) + "…"
-}
-
-func filepathAbs(p string) (string, error) { return filepath.Abs(p) }
-
-func repoRegistryPath() (string, error) { return platform.RepoRegistryPath() }
-
-// pruneRegistryFile 是 `repo prune` 的本地兜底：守护进程不可达时直接剪注册表
-// 文件（§22.2）。
-//
-// 只有守护进程不可达才会走到这里——那时没有任何进程持有内存名单，文件就是最终
-// 事实；可达时必须走 IPC，绕过内存名单改文件会被它下次持久化原样写回。
-//
-// 剪除判定与写回都复用 daemon.RepoRegistry：判定的单一来源在注册表实现里
-// （RepoStatusOf 与剪除共用 repoMissing），格式知识也只有一份，CLI 侧不必再
-// 复刻一遍 repos.json 的读写。
-func pruneRegistryFile(out *ipc.RepoPruneResult) error {
-	path, err := repoRegistryPath()
-	if err != nil {
-		return err
-	}
-	return pruneRegistryFileAt(path, out)
-}
-
-// pruneRegistryFileAt 是 pruneRegistryFile 的可测形态（测试用临时注册表文件，
-// 不碰用户级注册表）。
-func pruneRegistryFileAt(path string, out *ipc.RepoPruneResult) error {
-	out.Removed = daemon.NewRepoRegistry(path, nil).PruneMissing()
-	return nil
-}
-
-// ensureDaemonForConsole 让控制台启动时顺便把守护进程拉起来。
-//
-// 看板在守护进程没跑时也能工作（磁盘直读），但「能看到实时变化」和
-// 「要手动刷新」的体验差别很大，所以顺手拉一次，失败也不拦着启动。
-func ensureDaemonForConsole() {
-	_ = daemon.EnsureDaemon()
 }

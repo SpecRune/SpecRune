@@ -10,8 +10,7 @@ import (
 
 // createNoWindow = CREATE_NO_WINDOW，系统不再为子进程分配新控制台。
 //
-// syscall 包在 Windows 上没有导出这个名字（同 daemon 的 detachedProcess
-// 的处理），按 Win32 的值定义。
+// syscall 包在 Windows 上没有导出这个名字，按 Win32 的值定义。
 const createNoWindow = 0x08000000
 
 // detachHookProcess 隔离钩子进程：不随父控制台收事件、不闪黑框。

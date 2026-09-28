@@ -178,7 +178,7 @@ const pageHTML = `<!DOCTYPE html>
   <span class="ver">{{VERSION}}</span>
   <span class="spacer"></span>
   <span class="muted"><span id="dstatus" class="dot off"></span><span id="dtext">连接中…</span></span>
-  <button id="autobtn" class="on" title="由服务端推送触发刷新">实时刷新: 开</button>
+  <button id="autobtn" class="on" title="由服务端推送触发刷新">自动刷新: 开</button>
   <button id="refresh">刷新</button>
 </header>
 
@@ -198,9 +198,6 @@ const pageHTML = `<!DOCTYPE html>
 
   <h2>会话指针</h2>
   <div class="panel" id="sessions"><div class="empty">—</div></div>
-
-  <h2>子代理</h2>
-  <div class="panel" id="subagents"><div class="empty">—</div></div>
 </main>
 
 <script>
@@ -256,8 +253,7 @@ const pageHTML = `<!DOCTYPE html>
     var cards = [
       { k: "仓库", v: repos.length, sub: repos.filter(function (r) { return r.missing; }).length + " 个路径失效" },
       { k: "活跃任务", v: activeCount, sub: "共 " + taskCount + " 个未归档任务" },
-      { k: "注入快照", v: snaps.length, sub: "当前仓库保留量" },
-      { k: "子代理", v: (s.daemon && s.daemon.subagents ? s.daemon.subagents.length : 0), sub: "已记录的运行实例" }
+      { k: "注入快照", v: snaps.length, sub: "当前仓库保留量" }
     ];
     el("stats").innerHTML = cards.map(function (c) {
       return '<div class="card"><div class="k">' + esc(c.k) + '</div><div class="v">' +
@@ -265,7 +261,6 @@ const pageHTML = `<!DOCTYPE html>
     }).join("");
 
     var alerts = [];
-    if (s.error) alerts.push('<div class="warnbox">' + esc(s.error) + "</div>");
     var unstable = snaps.filter(function (x) { return x.stable === false; });
     if (unstable.length > 0) {
       alerts.push('<div class="warnbox">最近 <b>' + unstable.length +
@@ -274,14 +269,9 @@ const pageHTML = `<!DOCTYPE html>
     }
     el("alerts").innerHTML = alerts.join("");
 
-    var up = s.daemonUp;
-    el("dstatus").className = "dot " + (up ? "on" : "off");
-    el("dtext").textContent = up
-      ? ("守护进程 pid " + s.daemon.pid + " · 已运行 " + Math.round(s.daemon.uptimeSeconds) + " 秒" +
-         (s.daemon.watcherActive ? " · 文件监听已启用" : " · 文件监听不可用") +
-         // 访问令牌降级是安全事件：正常实例不该出现这句话（规格 §3.4）。
-         (s.daemon.tokenEnforced === false ? " · ⚠ 令牌未启用（无鉴权模式）" : ""))
-      : "守护进程未运行（磁盘直读）";
+    // 磁盘直读模式：状态点只表示「本轮拉取是否成功」，没有常驻进程可探。
+    el("dstatus").className = "dot on";
+    el("dtext").textContent = "磁盘直读 · " + (new Date()).toLocaleTimeString();
   }
 
   // ---------------------------------------------------------------- 仓库
@@ -487,26 +477,6 @@ const pageHTML = `<!DOCTYPE html>
     });
   }
 
-  function renderSubagents() {
-    get("/api/subagents").then(function (res) {
-      var list = res.subagents || [];
-      if (list.length === 0) {
-        el("subagents").innerHTML = '<div class="empty">没有子代理运行实例。</div>';
-        return;
-      }
-      el("subagents").innerHTML = "<table><thead><tr><th>角色</th><th>状态</th>" +
-        "<th>PID</th><th>任务</th><th>开始</th><th>事件</th></tr></thead><tbody>" +
-        list.map(function (s) {
-          return "<tr><td>" + esc(s.role) + "</td><td>" + pill(s.state) + "</td>" +
-            '<td class="mono">' + s.pid + '</td><td class="mono">' + esc(s.taskRef || "—") +
-            '</td><td class="muted">' + esc(ago(s.startedAt)) + '</td><td class="muted">' +
-            (s.turnCount || 0) + "</td></tr>";
-        }).join("") + "</tbody></table>";
-    }).catch(function () {
-      el("subagents").innerHTML = '<div class="empty">守护进程未运行</div>';
-    });
-  }
-
   function refresh() {
     return get("/api/status").then(function (s) {
       state.snap = s;
@@ -514,7 +484,6 @@ const pageHTML = `<!DOCTYPE html>
       renderRepos();
       renderSnapshots();
       renderSessions();
-      renderSubagents();
       if (state.root) loadRepo();
     }).catch(function (e) {
       el("alerts").innerHTML = '<div class="errbox">连接控制台后端失败: ' + esc(e.message) + "</div>";
@@ -525,11 +494,11 @@ const pageHTML = `<!DOCTYPE html>
   el("autobtn").addEventListener("click", function () {
     state.live = !state.live;
     el("autobtn").className = state.live ? "on" : "";
-    el("autobtn").textContent = "实时刷新: " + (state.live ? "开" : "关");
+    el("autobtn").textContent = "自动刷新: " + (state.live ? "开" : "关");
   });
 
-  // SSE：服务端推送 + 兜底 tick 都会触发一次拉取。
-  // 用事件驱动而不是定时轮询，是因为「看板」的价值全在「变化立刻可见」。
+  // SSE：后端只推 5s tick（唯一刷新源）与心跳注释，没有即时变更广播——
+  // 那需要常驻进程监听磁盘，已随守护进程删除。
   try {
     var es = new EventSource("/api/events");
     var pending = null;
@@ -538,7 +507,6 @@ const pageHTML = `<!DOCTYPE html>
       if (pending) return;
       pending = setTimeout(function () { pending = null; refresh(); }, 150);
     }
-    es.addEventListener("changed", onChange);
     es.addEventListener("tick", onChange);
     es.addEventListener("open", function () {
       el("dstatus").classList.add("on");

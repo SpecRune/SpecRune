@@ -11,18 +11,13 @@ specrune console          # print the URL
 specrune console --open   # print and open in the default browser
 ```
 
-- Fixed address `http://127.0.0.1:7717` — it is meant to be bookmarked;
-  the port does not change between daemon restarts.
+- Fixed address `http://127.0.0.1:7717` — it is meant to be bookmarked.
 - Read-only by design. It renders task cards (status, priority, assignee,
-  subtask progress), session identity, snapshots, and the sub-agent event
-  stream.
-- Real-time updates come from daemon event broadcasts, with a 5 s fallback
-  tick. If the daemon is not running, `specrune console` still serves the
-  board by reading `.trellis/` directly — but you must refresh manually and
-  nothing updates live.
-- `--addr <host:port>` starts a standalone console instance bound to that
-  address instead of reusing the daemon's; `--no-daemon` skips the daemon
-  autostart attempt entirely.
+  subtask progress), session identity, and snapshots.
+- The board reads `.trellis/` directly and refreshes on a 5 s SSE tick —
+  there is no resident process to push instant change events, so updates
+  appear within one tick of a change on disk.
+- `--addr <host:port>` binds the console to a different address.
 
 When the user asks "what's the current state of all tasks", prefer pointing
 them at the console — parent/subtask progress (e.g. "parent 3/5 done") is

@@ -32,16 +32,12 @@ func (a *App) cmdContext(args []string) error {
 	if err != nil {
 		return err
 	}
-	platform, contextKey := a.session(flags)
+	// platform 已无跨进程调用方消费（守护进程已删除），进程内直调的
+	// 渲染不消费它，但会话解析仍必须跑——shell 票据在解析过程中生效。
+	_, contextKey := a.session(flags)
 
 	var res ipc.SessionContextResult
-	err = a.call(ipc.MethodSessionContext, map[string]any{
-		"repoRoot": root, "mode": mode, "step": flags.flag("step"),
-		"platform": platform, "contextKey": contextKey, "wantJson": flags.boolFlag("json"),
-	}, &res, func() error {
-		return localSessionContext(root, mode, flags.flag("step"), contextKey, flags.boolFlag("json"), &res)
-	})
-	if err != nil {
+	if err := localSessionContext(root, mode, flags.flag("step"), contextKey, flags.boolFlag("json"), &res); err != nil {
 		return err
 	}
 
@@ -192,17 +188,11 @@ func (a *App) cmdContextCompile(flags *argSet) error {
 	return werr
 }
 
-// compileContext 取一份编译后的子代理上下文：优先守护进程 RPC（仓库注册、
-// 快照落盘与看板可观测都在 daemon 侧），daemon 不可用时降级为进程内直调
-// ——快照由数据层 CompileContext 自己落盘，两条路径的可观测性等价。
+// compileContext 取一份编译后的子代理上下文：进程内直调，
+// 快照由数据层 CompileContext 自己落盘。
 func (a *App) compileContext(root, role, taskRef, contextKey string) (*ipc.ContextCompileOut, error) {
 	var res ipc.CompileResult
-	err := a.call(ipc.MethodContextCompile, map[string]any{
-		"repoRoot": root, "taskRef": taskRef, "agent": role, "contextKey": contextKey,
-	}, &res, func() error {
-		return localContextCompile(root, role, taskRef, contextKey, &res)
-	})
-	if err != nil {
+	if err := localContextCompile(root, role, taskRef, contextKey, &res); err != nil {
 		return nil, err
 	}
 	return &ipc.ContextCompileOut{
@@ -301,12 +291,7 @@ func (a *App) cmdInject(args []string) error {
 	prompt := flags.flag("prompt")
 
 	var res ipc.WorkflowStateResult
-	err := a.call(ipc.MethodWorkflowState, map[string]any{
-		"repoRoot": root, "contextKey": contextKey, "platform": platform, "prompt": prompt,
-	}, &res, func() error {
-		return localWorkflowState(root, contextKey, platform, prompt, &res)
-	})
-	if err != nil {
+	if err := localWorkflowState(root, contextKey, platform, prompt, &res); err != nil {
 		if flags.boolFlag("quiet") {
 			return nil
 		}
@@ -371,17 +356,11 @@ func (a *App) cmdPackages(args []string) error {
 	var out struct {
 		Text string `json:"text"`
 	}
-	err = a.call(ipc.MethodContextPackages, map[string]any{"repoRoot": root}, &out, func() error {
-		cfg, cerr := trellis.LoadConfig(root)
-		if cerr != nil {
-			return cerr
-		}
-		out.Text = trellis.GetPackagesText(root, cfg)
-		return nil
-	})
-	if err != nil {
-		return err
+	cfg, cerr := trellis.LoadConfig(root)
+	if cerr != nil {
+		return cerr
 	}
+	out.Text = trellis.GetPackagesText(root, cfg)
 	if flags.boolFlag("json") {
 		return a.printJSON(out)
 	}
@@ -405,27 +384,19 @@ func (a *App) cmdSpecs(args []string) error {
 	pkg := flags.flag("package")
 
 	var res ipc.SpecListResult
-	err = a.call(ipc.MethodContextSpecList, map[string]any{
-		"repoRoot": root, "package": pkg,
-	}, &res, func() error {
-		cfg, cerr := trellis.LoadConfig(root)
-		if cerr != nil {
-			return cerr
-		}
-		specs := trellis.ListSpecs(root, cfg, pkg)
-		res.Entries = make([]ipc.SpecEntry, 0, len(specs))
-		for _, s := range specs {
-			res.Entries = append(res.Entries, ipc.SpecEntry{
-				Path: s.Path, Package: s.Package, Layer: s.Layer, Title: s.Title,
-				IsIndex: s.IsIndex, Scope: s.Scope, Globs: s.Globs, Tags: s.Tags,
-				Priority: s.Priority, Always: s.Always, Bytes: s.Bytes,
-				HasFrontmatter: s.HasFrontmatter, IndexRefs: s.IndexRefs,
-			})
-		}
-		return nil
-	})
-	if err != nil {
-		return err
+	cfg, cerr := trellis.LoadConfig(root)
+	if cerr != nil {
+		return cerr
+	}
+	specs := trellis.ListSpecs(root, cfg, pkg)
+	res.Entries = make([]ipc.SpecEntry, 0, len(specs))
+	for _, s := range specs {
+		res.Entries = append(res.Entries, ipc.SpecEntry{
+			Path: s.Path, Package: s.Package, Layer: s.Layer, Title: s.Title,
+			IsIndex: s.IsIndex, Scope: s.Scope, Globs: s.Globs, Tags: s.Tags,
+			Priority: s.Priority, Always: s.Always, Bytes: s.Bytes,
+			HasFrontmatter: s.HasFrontmatter, IndexRefs: s.IndexRefs,
+		})
 	}
 	if flags.boolFlag("json") {
 		return a.printJSON(res)
