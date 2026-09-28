@@ -12,12 +12,18 @@
   debug 行）。`.pi` 是 gitignored，`git status` 不会提示它旧了——直接复制 core
   源文件过去（**不要用 `specrune update`**，它会卡在 `.trellis/workflow.md`
   改动确认上）。此坑已让本仓库 e2e 静默测过一轮旧代码。
+  **已闭合（2026-09-28 14:49 核验）**：两侧各 1040 行、`git diff --no-index`
+  零差异。
 - **AC5 补验（受阻项，可与本任务并行）**：「Pi 注入内容确实到达模型」在
   2026-09-28 10 时被 10 个 provider/模型全拒（zai 429 配额 **22:11:38 重置**、
   opencode 403），受阻未验证。补验 harness 与命令留档在
   `C:\Users\jiasui\AppData\Local\Temp\opencode\bridge-evidence\`，
   见 `09-28-inject-bridge-behavioral/prd.md` 的 AC5 与取证结果段。
   不阻塞本任务（本任务删 Go 侧 daemon/socket，与 Pi 到模型一环无交集）。
+  **已闭合（2026-09-28 14:54 补验通过）**：用户将 pi 默认模型改为
+  `opencode/space-bunny-free` 后一次成功——`--no-tools` 禁工具，模型仅凭
+  系统提示注入内容复述出 5 项独有事实；证据
+  `bridge-evidence\results\b4-verify-*.txt`。
 
 ## Goal
 
