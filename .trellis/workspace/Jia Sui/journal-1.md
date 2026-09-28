@@ -422,3 +422,23 @@ task start/finish 在 pi 会话里全部降级、会话指针建立不起来的�
 ### Status
 
 [OK] **Completed**（AC1-AC4/AC6 通过；AC5 受阻如实标记）
+
+
+## Session 19: AC8 smoke
+<!-- trellis-session: v=2 fp=30d547d7e36289de -->
+
+**Date**: 2026-09-28
+**Task**: AC8 smoke
+**Branch**: `master`
+
+### Summary
+
+Session summary was not supplied.
+
+### Git Commits
+
+(No commits - planning session)
+
+### Status
+
+[OK] **Completed**
