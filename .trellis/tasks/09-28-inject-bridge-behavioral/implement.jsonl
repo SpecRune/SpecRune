@@ -1,0 +1,2 @@
+{"file":"docs/需求规格.md","reason":"§26 per-call 注入桥契约与 §3.4 静默失败禁令，是 B1-B3 取证断言的唯一行为依据"}
+{"file":".trellis/spec/guides/test-thinking-guide.md","reason":"行为级测试怎么设计才真咬合（非自证），B2 的 500ms 阈值与 B1 的计数断言照此推敲"}

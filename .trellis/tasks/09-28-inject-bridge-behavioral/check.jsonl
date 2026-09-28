@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"门禁与证据标准，AC6 兜底"}
+{"file":".trellis/spec/guides/failure-mode-thinking-guide.md","reason":"核查取证断言是否覆盖失败模式（配额受阻、harness 驱动力不足时是否如实标记）"}
