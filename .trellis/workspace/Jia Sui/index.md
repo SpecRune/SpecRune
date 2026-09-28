@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 17
-- **Last Active**: 2026-09-27
+- **Total Sessions**: 19
+- **Last Active**: 2026-09-28
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~408 | Active |
+| `journal-1.md` | ~444 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 19 | 2026-09-28 | AC8 smoke | - | `master` |
 | 17 | 2026-09-27 | 修复 OpenCode 注入链三缺陷并校准逐轮预算 | `a1b73ea` | `master` |
 | 16 | 2026-09-27 | pi 注入流程修复：常驻 hook-serve 桥 + 记账/哨兵/前缀段 | `6ecf8f0`, `3131de9` | `master` |
 | 15 | 2026-09-27 | worktree 身份继承修复 + OpenCode 插件契约校准 | `f80458b` | `feature/opencode-session-inject` |
