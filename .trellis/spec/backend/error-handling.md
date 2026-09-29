@@ -10,7 +10,8 @@
 ### 1. `UsageError`——调用方式有误，退出码 2
 
 `internal/cli/cli.go`：命令参数错误用 `usagef()` 构造，与「执行失败」（退出码 1）
-区分。`App.Run` 用 `errors.As` 判定并映射退出码；`silentExit` 用于「结果已输出，
+区分。`App.Run` 用 `errors.AsType` 判定并映射退出码（`UsageError` 在
+`cli.go:137`、`silentExit` 在 `cli.go:145`）；`silentExit` 用于「结果已输出，
 只需退出码」的场景。
 
 ```go
@@ -23,27 +24,44 @@ type UsageError struct{ Msg string }
 跨包需要判定的失败条件定义成哨兵错误，消息带包前缀、用中文说明原因：
 
 ```go
-var ErrMessageTooLarge = errors.New("ipc: 消息超过大小上限")   // ipc/frame.go
-var ErrUnauthorized    = errors.New("specrune: 访问令牌无效")  // ipc/jsonrpc.go
-var ErrNotInitialized  = errors.New("specrune: 运行时目录不存在") // platform/dirs.go
-var ErrUnsafeName      = errors.New("unsafe name")             // trellis/paths.go
+var ErrMessageTooLarge = errors.New("ipc: 消息超过大小上限")        // ipc/frame.go:24
+var ErrNoBrowser       = errors.New("specrune: 找不到可用的浏览器启动器") // platform/browser.go:11
+var ErrCanceled        = errors.New("交互已取消")                   // ui/prompt.go:24
 ```
 
-仅包内使用的错误用非导出形式（`mem/filter.go` 的 `errURI`、`platform/autostart_other.go`
-的 `errAutostartUnsupported`）。按平台分文件时，不支持的平台返回明确的
-「不支持」错误，**不静默成功**。
+仅包内使用的错误用非导出形式：`mem/filter.go:42` 的 `errURI`、
+`trellis/active.go:916` 的 `errNoSessionIdentity`、
+`trellis/active.go:1039` 的 `ErrNoTaskRecord`（**导出但属 trellis 内部约定**，
+不构成跨包 API）。按平台分文件时，不支持的平台返回明确的
+「不支持」错误，**不静默成功**——`platform/openurl_other.go` 走
+`ErrNoBrowser` 同一路径，调用方拿到的错误与各平台实现一致。
 
-> **2026-09-27 退役**：上表两条随守护进程删除——`ErrUnauthorized`（访问令牌）出自
-> `ipc/jsonrpc.go`，`ErrNotInitialized`（运行时目录）出自 `platform/dirs.go`，两者
-> 的对象（鉴权面、用户级目录）均已消失。`ErrMessageTooLarge`（`ipc/frame.go`）与
-> `ErrUnsafeName`（`trellis/paths.go`）**继续有效**。**上表原样留档**以示范
-> 「哨兵错误的写法」：消息带包前缀、中文说明原因、注释指出定义处。
+> **2026-09-27 退役**：`ErrUnauthorized`（访问令牌，出自已删的 `ipc/jsonrpc.go`）、
+> `ErrNotInitialized`（运行时目录，出自已删的 `platform/dirs.go`）——两者的对象
+> （鉴权面、用户级目录）均已消失。
+>
+> **2026-09-29 复核**：`ErrUnsafeName`（`trellis/paths.go`）与
+> `errAutostartUnsupported`（`platform/autostart_other.go`）在本文件上一版被列为
+> 「继续有效 / 仍在用」，实测**两者在代码中都不存在**（`rg ErrUnsafeName
+> core/internal` 零命中；`internal/platform` 下没有 `autostart_*.go`）。
+> **教训**：把一条引用写进 spec 之后，它就没人再查了——「继续有效」这种措辞
+> 会被下一轮当成既成事实继续引用。**退役段与生效段必须可区分**，见下表。
+>
+> | 引用 | 状态 | 处置 |
+> |------|------|------|
+> | `ErrUnauthorized` / `ErrNotInitialized` | 文件已删 | 留在退役注，示范写法 |
+> | `ErrUnsafeName` / `errAutostartUnsupported` | **从未复核，写错** | 移出正文；见上一条教训 |
 
 ### 3. 包装传播——`%w` 保留因果链
 
-跨层传播一律 `fmt.Errorf("...: %w", err)`（全仓 80+ 处），加的上下文说明
-「在哪一步、对什么对象」，不重复底层已说的原因。判定语义用 `errors.Is` /
-`errors.As`，禁止对错误文本做字符串匹配。
+跨层传播一律 `fmt.Errorf("...: %w", err)`（`rg -c "%w" core/internal` 现有 48 处），
+加的上下文说明「在哪一步、对什么对象」，不重复底层已说的原因。判定语义用
+`errors.Is` / `errors.As`，禁止对错误文本做字符串匹配。
+
+> `errors.AsType[E]`（go 1.26+）在 `cli/cli.go:145` 用于 `silentExit` 这类
+> 私有类型判定。**它约束 `E error`**，`errors.As` 不约束——所以不能拿它去
+> 匹配「非 error 接口」的 target，`go fix` 的 `errorsastype` 会给出编译不过的
+> 建议（见 quality-guidelines.md「已知坏建议」）。
 
 ## 降级契约（注入路径硬约束）
 

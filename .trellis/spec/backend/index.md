@@ -15,7 +15,9 @@
 | [directory-structure.md](./directory-structure.md) | module 边界、internal 包职责、平台分支、落盘位置 |
 | [storage-guidelines.md](./storage-guidelines.md) | SQLite 只读读取器、`.trellis/.specrune` 写命名空间、清单与迁移 |
 | [error-handling.md](./error-handling.md) | 错误类型、哨兵错误、降级契约、退出码 |
-| [logging-guidelines.md](./logging-guidelines.md) | 注入式 `log.Logger`、桥的调试输出、stdout/stderr 约定 |
+| [logging-guidelines.md](./logging-guidelines.md) | 输出目标、注入链 `SPECRUNE_PLUGIN_DEBUG` 观测口、降级记录 |
+| [ui-guidelines.md](./ui-guidelines.md) | `internal/ui` 样式出口、降级矩阵、符号表、huh 表单契约 |
+| [console-api.md](./console-api.md) | `internal/console` 只读 HTTP/SSE 契约、`TaskDetail` 读面边界 |
 | [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、测试纪律、jscompat 铁律、构建入口、注释约定 |
 
 ---
@@ -35,3 +37,11 @@
    再降级为跳过本轮，熔断 3 次 / 冷却 30s，**绝不阻塞 Agent 的推理循环**。
 6. **降级必须可观测**：微缓存回退、跳过注入、熔断进入冷却都留 debug 日志。
    「功能还在跑但少了东西」是最难归因的一类失败。
+   观测口只有两个：用户看 CLI 的 `App.Stderr`，开发者看 `SPECRUNE_PLUGIN_DEBUG`
+   （Go 侧**没有**日志层，见 logging-guidelines.md）。
+7. **含样式的输出必须经 `internal/ui` 的 `Env`**，业务代码不得手写 ANSI 转义，
+   也不得 `fmt.Print` 到原始流——降级剥离发生在出口处，绕过它就会把转义序列
+   漏进管道。`--json` 路径**根本不经过** `ui`。
+8. **控制台只读**：`internal/console` 的 `readOnly` 中间件在路由层拦所有非
+   `GET`/`HEAD`，这不是文档约定而是代码（`console.go:118-131`）。改端点时同步
+   改 Go 结构体 tag、`console-api.md` 与 `web/src/types.ts`。

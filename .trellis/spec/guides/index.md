@@ -86,6 +86,18 @@ the questions that get skipped under time pressure.
 - [ ] Does a comment say the flagged behaviour is intentional?
 - [ ] Do new tests survive the deletion test?
 
+### Writing or Updating Specs
+
+- [ ] **Did you re-open the file behind every `file:line` anchor you just wrote?** A wrong
+      anchor is worse than no anchor — it reads as verified.
+- [ ] Does every `file:line` you *inherited* still point where it claims? Assume
+      previous spec text is stale until you ran the command.
+- [ ] Is every "still valid" claim (`继续有效` / `仍在用`) backed by a search you just ran?
+- [ ] Does each relative link in `.trellis/spec/` resolve to a file that exists?
+- [ ] For a package you documented, does the package list match the filesystem?
+
+→ Read [specrune-update-spec](../backend/index.md) for the mandatory code-spec shape.
+
 ---
 
 ## Pre-Modification Rule
