@@ -86,6 +86,32 @@ the questions that get skipped under time pressure.
 - [ ] Does a comment say the flagged behaviour is intentional?
 - [ ] Do new tests survive the deletion test?
 
+### Investigating a Claim
+
+Companion to the first item above: that one asks whether a *review finding* was
+verified; this one asks whether the probe you ran was the *subject* at all. Three
+same-shaped misses on 2026-09-29, all while cleaning up `.trellis/spec` — in each, a
+lookalike stood in for the real thing:
+
+- [ ] **Did you call the subject, or a hand-copy of it?** `trellis.Slugify` was
+      re-implemented into a scratch `main` to probe it; the copy silently dropped
+      `strings.Trim(out, "-")`, so the probe reported a **phantom bug** — "degenerate
+      slugs bypass the empty-slug guard" — out of which an entire requirement was
+      derived. Re-typing a function is not calling it. Call it, or read it.
+- [ ] **Does your sample state the context it sits in?** A per-character table showed
+      `Σ → σ` (U+03C3) on both sides, which read as "no divergence here" — until
+      Final_Sigma: *word-final*, Python's `str.lower()` gives `ς` (U+03C2) while Go's
+      `strings.ToLower` has no context and stays `σ`. Name the mapping you compared
+      against: the divergence is against the **simple** mapping, which is why the
+      repo's full-mapping `jscompat.LowerCase` produces `ς` too. An isolated sample is
+      one data point, not the domain.
+- [ ] **Did you trace where the value comes from, or read a constraint sitting beside
+      it?** `DetectPlatform` is declared just above a table of all-ASCII platform
+      literals, which made "platform values are ASCII, so case mapping cannot diverge"
+      look settled. Those literals cover only the `*_PROJECT_DIR` branch, checked
+      *after* the two env vars in question — arbitrary user input whose result lands in
+      session-key files. Ask which branch produces the value you are reasoning about.
+
 ### Writing or Updating Specs
 
 - [ ] **Did you re-open the file behind every `file:line` anchor you just wrote?** A wrong
