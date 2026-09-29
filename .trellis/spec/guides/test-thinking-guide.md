@@ -52,6 +52,32 @@ the reason you expect, then make it pass.
 A test that was green from birth is proving something — you just don't know
 what.
 
+### 3a. When It Stays Green
+
+Break the implementation on purpose and the test *still* passes. Three causes, three
+different responses. Check them in order — the first two are cheap and certain, the
+third is the one you are tempted to assume.
+
+1. **The mutation never took effect.** Does it still build, and is the line you broke
+   the line you meant to break? A change that orphans an import does not fail a test —
+   it fails to compile, and a build error read as "the test stayed green" ends the
+   investigation before it starts. Never diagnose a test from a run that produced no
+   test result.
+2. **The scenario cannot be expressed here.** The behaviour may be unreachable on the
+   platform you are standing on. `filepath.EvalSymlinks` does not resolve a Windows
+   directory junction, so a test mixing a linked root with a resolved target passes
+   vacuously: both sides stay unresolved, nothing is exercised. This one needs a
+   probe to establish — ask what the platform actually produced, not what you assumed
+   it did. The precondition-expressibility rule and how to write a defensible skip
+   live in [`../backend/console-api.md`](../backend/console-api.md); a test that skips
+   for a stated reason is honest, one that passes for an unstated reason is not.
+3. **The assertion is too weak.** Conclude this only after (1) and (2) are ruled out.
+   Two tasks, two opposite misdiagnoses of the same symptom: a mutation stayed green
+   and got blamed on a weak assertion when the real cause was an unrepresentable
+   scenario, and a mutation was written off as "a platform thing" when the real cause
+   was that it had never compiled. Same symptom, unrelated root causes, opposite fixes
+   — which is exactly why the order matters.
+
 ---
 
 ## 4. The Five Values
@@ -115,3 +141,8 @@ func TestRegister_MakesEntryRetrievable(t *testing.T) {
 - [ ] Name states the conclusion; failure message locates it
 - [ ] No comment claims something is untestable that you did not try
 - [ ] For visual/terminal code: something asserts what the **user sees**
+- [ ] If it skips, the skip states *why* and that reason is a real property of the
+      platform — not a stand-in for a scenario the test could have expressed
+      ("When It Stays Green" above)
+- [ ] If breaking the implementation leaves it green, its three causes were checked
+      in order before blaming the assertion
