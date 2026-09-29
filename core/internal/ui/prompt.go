@@ -77,7 +77,18 @@ func (e *Env) checkboxForm(header string, items []CheckItem, chosen *[]string) *
 		label := fmt.Sprintf("%-9s %s", it.Label, it.Desc)
 		opts = append(opts, huh.NewOption(label, it.Label).Selected(it.On))
 	}
-	return e.newForm(huh.NewMultiSelect[string]().Title(header).Options(opts...).Value(chosen))
+	// 必须显式给高度，不能让 huh 自动算：它的自动分支（field_multiselect.go
+	// updateViewportSize）先按选项数取满高，再把标题行从 yoffset 里减一次，
+	// 等于把标题算了两遍——两个选项的视口只剩 1 行，看上去「少一个平台」。
+	// 单选没这个问题（Select 的自动分支不减 yoffset），所以只有多选要钉。
+	//
+	// +1 是标题那一行。终端不够高时 huh 会把字段压回视口内并滚动，
+	// 那才是我们想要的行为：宁可滚动，不要静默藏选项。
+	return e.newForm(huh.NewMultiSelect[string]().
+		Title(header).
+		Options(opts...).
+		Height(len(items) + 1).
+		Value(chosen))
 }
 
 // Select 弹一个单选列表，返回选中项下标；拿不到选择返回 -1。

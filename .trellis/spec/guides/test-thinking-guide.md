@@ -113,3 +113,5 @@ func TestRegister_MakesEntryRetrievable(t *testing.T) {
 - [ ] Refactoring internals would not touch it
 - [ ] Boundaries and invalid inputs covered, not just the happy middle
 - [ ] Name states the conclusion; failure message locates it
+- [ ] No comment claims something is untestable that you did not try
+- [ ] For visual/terminal code: something asserts what the **user sees**
