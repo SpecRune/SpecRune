@@ -1,0 +1,2 @@
+{"file":".trellis/spec/guides/index.md","reason":"thinking triggers 清单；「Writing or Updating Specs」已覆盖错锚点，缺取证纪律"}
+{"file":".trellis/spec/guides/test-thinking-guide.md","reason":"§1 Deletion Test / §3 Watch It Fail 已覆盖变异，缺「变异不红时如何区分断言弱 vs 场景不可表达」"}
