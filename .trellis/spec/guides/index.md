@@ -72,6 +72,8 @@ the questions that get skipped under time pressure.
 - [ ] Would it still pass if the feature it covers were deleted?
 - [ ] Would a pure refactor force you to change it?
 - [ ] Are the boundary and invalid inputs covered, or just the happy middle?
+- [ ] Is there a comment claiming something can't be tested — did you verify that?
+- [ ] For TUI/visual code: does any assertion check what the **user sees**, not just return values?
 
 → Read the [Test Thinking Guide](./test-thinking-guide.md)
 

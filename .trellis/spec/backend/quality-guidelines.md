@@ -182,6 +182,26 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   - 验证手段：Windows 上 `go test` 过**不构成**证据。跨平台差异用 WSL 复现——
     `wsl -e bash -c "cd core && env -u COLORTERM -u WT_SESSION go test ./... -count=1"`，
     与 CI 的 Linux 环境等价。
+- **组件交给 TUI 库后，行为测试不覆盖布局，渲染必须单独钉**：**功能全绿但画面说谎**
+  是本仓 TUI 层唯一系统性存在的测试盲区，2026-09-29 已实际发生一次。
+  `internal/ui` 把交互组件交给 `charm.land/huh/v2` 后，**返回值、按键语义、选项装载
+  全在 huh 内部**，我们的测试只能观测它们；**渲染结果（谁可见、框多高、几行）不在任何
+  既有断言里**。真机报「候选框太矮，第二个平台看不见」，而全套测试绿的——选项确实都在
+  `filteredOptions` 里、按键也确实对，只是被视口裁掉了。
+  - **后果**：这类 bug 靠用户看见。测试全绿不构成「交互层没问题」的证据。
+  - **断言**：`prompt_test.go` 的 `drive()` 展开 `tea.BatchMsg` 后，`View()` 里
+    **选项文本确实可断言**——不需要引 pty，只有「真终端接管」才需要。凡是用户能用眼睛
+    发现的属性（选项是否全露、框是否过高、标题是否缺失），就要有一条 `View()` 断言。
+    范本 `TestCheckboxShowsEveryOption`。
+  - **交出去之前先读库源码，别读文档**：`huh v2.0.3` 的 `MultiSelect` 不显式设 `Height`
+    时走自动分支（`field_multiselect.go` `updateViewportSize`），先按选项数取满高、
+    再从 `yoffset` 里减一次标题行——**标题被算两遍**，2 个选项的视口只剩 1 行。
+    修法是显式 `Height(len(items) + 1)`。`Select` 无此问题（自动分支不减 yoffset），
+    **别拿单选正常去推断多选正常**。
+  - **别把「我以为测不了」写进注释当理由**：修复前的
+    `TestFormsRenderTitleAndOptions` 写着「多选选项列表不在断言范围，异步链展不开，
+    硬断言只会得到假失败」——这是**没试就下的结论**。跑一遍就知道选项装载没问题，
+    真问题是视口裁剪。注释里的托辞会让下一个读者以为「这里测过了」，比不写更糟。
 - 结构性约束用测试锁死，不靠约定：单 main（`TestSingleBinaryEntrypoint`）、
   清单剪枝契约（`TestPruneKeepsMigrationDirKeys`）、~~spawn 闸门
   （`TestSpawnDaemonRefusedUnderGoTest`）~~（随守护进程删除而退休，2026-09-27）、

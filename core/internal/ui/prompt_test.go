@@ -110,11 +110,11 @@ func TestCheckboxSpaceTogglesAndEnterConfirms(t *testing.T) {
 // TestFormsRenderTitleAndOptions：表单确实渲染出标题（与单选的选项文本），
 // 验证主题/选项接线，而不是只看「能编译」。
 //
-// 多选的**选项列表**不在断言范围：它的装载走 huh 的异步链
-// （updateFieldMsg → updateOptionsMsg），而该链由 tea.Sequence 驱动，
-// sequenceMsg 未导出——手写事件循环展不开，硬断言只会得到假失败。
-// 选项列表的正确性由上面的按键行为测试（空格切换）间接覆盖；首帧观感
-// 留给人工跑 init 时看一眼。
+// 这里只断言标题：多选的**选项列表**由 TestCheckboxShowsEveryOption 专门钉。
+// （2026-09-29 修正：本文早前写着「选项装载走 huh 异步链、硬断言只会假失败」
+// ——错的。装载确实走 updateFieldMsg → updateOptionsMsg，但 drive() 展开
+// tea.BatchMsg 后选项照样进 filteredOptions；当时是没人试过就写下了「测不了」。
+// 断言渲染不需要引 pty，只有真终端接管才需要。）
 func TestFormsRenderTitleAndOptions(t *testing.T) {
 	e := NewEnvWith(&strings.Builder{}, true, true, true)
 
@@ -128,6 +128,28 @@ func TestFormsRenderTitleAndOptions(t *testing.T) {
 	cbView := stripANSI(drive(t, e.checkboxForm("选择要初始化的平台", []CheckItem{{Label: "pi", Desc: "Pi 扩展"}}, &picked), size).View())
 	if !strings.Contains(cbView, "选择要初始化的平台") {
 		t.Errorf("多选表单未渲染标题:\n%s", cbView)
+	}
+}
+
+// TestCheckboxShowsEveryOption：多选框必须一次列出全部选项，不许只露一个。
+//
+// 这条钉的是 huh v2 的一个陷阱：MultiSelect 不显式设 Height 时，它的自动分支
+// 先按选项数取满高、再把标题行从 yoffset 里减一次（标题被算两遍），两个选项
+// 的视口只剩 1 行。真机上表现为「候选框太矮，第二个平台看不见」——功能测试
+// 全绿（选项都在、按键都对），只有渲染结果说谎。
+func TestCheckboxShowsEveryOption(t *testing.T) {
+	e := NewEnvWith(&strings.Builder{}, true, true, true)
+	items := []CheckItem{
+		{Label: "pi", Desc: "Pi 扩展", On: true},
+		{Label: "opencode", Desc: "OpenCode 插件", On: true},
+	}
+
+	var picked []string
+	view := stripANSI(drive(t, e.checkboxForm("选择要初始化的平台", items, &picked), size).View())
+	for _, it := range items {
+		if !strings.Contains(view, it.Label) {
+			t.Errorf("多选框未显示选项 %q:\n%s", it.Label, view)
+		}
 	}
 }
 
