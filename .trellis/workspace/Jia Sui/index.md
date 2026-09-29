@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 24
+- **Total Sessions**: 25
 - **Last Active**: 2026-09-29
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~606 | Active |
+| `journal-1.md` | ~647 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 25 | 2026-09-29 | 补齐 console 未覆盖契约的测试 | `6fa68b2` | `master` |
 | 24 | 2026-09-29 | 按仓库代码校准 backend spec | `5aa00fd` | `master` |
 | 23 | 2026-09-28 | 修复 styled 锚点测试的 profile 环境依赖 | `b0c8d17` | `master` |
 | 22 | 2026-09-28 | 新增 release CI 工作流 | `d5f9fdd` | `master` |
