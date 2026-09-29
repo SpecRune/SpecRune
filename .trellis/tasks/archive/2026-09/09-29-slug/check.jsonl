@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"核对 jscompat 铁律与「绕开唯一出处」第三类是否需随本任务更新"}
+{"file":"docs/需求规格.md","reason":"核对 §N 是否已定义 slug 生成规则且与实现一致"}
+{"file":"core/internal/trellis/io.go","reason":"核对 Slugify 实现与测试断言逐条一致"}
