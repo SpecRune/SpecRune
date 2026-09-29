@@ -1,0 +1,6 @@
+{"file":".trellis/spec/backend/index.md","reason":"spec 文件清单与硬约束速览，R6 要改"}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"internal 包职责表漏 internal/ui，R3 要改"}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"整份前提失效：无注入式 logger，R1 重写"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"哨兵错误表与 %w 计数失真，R2 要改"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"jscompat 自查命令实跑有 30+ 命中，验收自查时需核对"}
+{"file":".trellis/spec/backend/storage-guidelines.md","reason":"SQLite 只读与 YAML 子集段落，R2 中 openViaTempCopy 证据出处"}
