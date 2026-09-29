@@ -155,19 +155,50 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 > 磁盘内容的路径。正确的判据不是「命中处都是展示」，而是**逐处能说清为什么这里
 > 用 `strings.ToLower` 是安全的**。
 
-三类命中，按判据分类：
+两类命中，按判据分类：
 
 | 类别 | 判据 | 实例 |
 |------|------|------|
 | **ASCII-only，构造上就安全** | 值域被正则或字面量约束成 ASCII，大小写映射不可能分叉 | `session.go:624,642` 折叠 git OID（`commitTokenRe` 已限定 7-40 位十六进制）；`yaml.go:275` 解析布尔标量；`cli.go:365` / `task.go:857` 折叠 flag 取值 |
-| **刻意的 ASCII 语义** | 上游本身就是这个行为，注释已写明 | `io.go:134` `Slugify`——「仅对 ASCII 生效，非 ASCII 压成连字符……与上游一致」 |
 | **走别的等价实现，理由在案** | 不是 `jscompat`，但同样是 full case mapping，且现场有论证 | `initbootstrap.go:54` `var lowerCaser = cases.Lower(language.Und)`（x/text）而非 `jscompat`——理由是 slug 语义要求「先小写再 NFKD 分解」，组合记号要落进非字母数字类被换成 `-` |
 
-**真正该盯的是第三类**：它绕开了「唯一出处」这条纪律，靠现场注释自证。
+**真正该盯的是第二类**：它绕开了「唯一出处」这条纪律，靠现场注释自证。
 新增这类实现时，注释必须写清**为什么 `jscompat` 在这里不适用**——
-`initbootstrap.go:47-54`（`lowerCaser` 的注释 + 声明）是范本。剩下的命中
-（`git.go` 读 git 输出、`speccheck.go` 匹配关键词、`lifecycle.go` 比路径）
-都是进程内比较，不落盘、不跨进程。
+`initbootstrap.go:47-54`（`lowerCaser` 的注释 + 声明）是范本。
+
+> **不要给「剩下的命中」打包票。** 上一版在这里写「其余命中……是进程内比较，
+> 不落盘、不跨进程」——**已被 `platform.go` 证伪**：`DetectPlatform` 读
+> `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM` 两个**任意用户输入**的环境变量，
+> 结果进平台键与**会话键**（`.trellis/.runtime/sessions/<key>.json`），明确落盘。
+> 它之所以一度被当成安全，是因为紧挨着 `platformProjectEnv` 那张**全 ASCII 字面量表**
+> ——那张表只管**回退路径**，管不到 env 路径。**看着相邻就以为同一条路径，
+> 是这个文件里第二类判断最常见的错法。**
+> 逐处判定时先问「这个值的来源是什么」，再问「它下游流到哪」，两者都要落到
+> 具体分支，不能靠邻近代码推断。
+
+> **2026-09-29 修订（两处，同源同修）**：审计发现两处 `strings.ToLower` 落在
+> **落盘路径**上，都不是「刻意的 ASCII 语义」而是**漏掉的完整映射**，均已改为
+> `jscompat.LowerCase`：
+>
+> | 位置 | 落盘去向 | 分叉 |
+> |------|---------|------|
+> | `io.go` `Slugify`（任务目录 slug） | `.trellis/tasks/<MM-DD-slug>/` | `İstanbul` → `istanbul` / `i-stanbul` |
+> | `platform.go:45,48` `DetectPlatform` 的 env 路径 | 平台键与**会话键** `.trellis/.runtime/sessions/<key>.json` | `SPECRUNE_PLATFORM=İstanbul` → `istanbul` / `i_stanbul` |
+>
+> 契约见需求规格 §28。两者都配了变异验证：退回 `strings.ToLower` 时
+> `TestSlugify` / `TestDetectPlatformFullCaseMapping` 的 U+0130 子用例变红。
+>
+> `platform.go` 那处值得单独记：它紧挨着 `platformProjectEnv` 那张**全 ASCII
+> 字面量表**，极易被当成「平台值必然是 ASCII」。**那张表只管回退路径**——
+> 上面两个环境变量是任意用户输入。这就是上面「不要给剩下的命中打包票」那条的实例。
+>
+> **教训**：把一个 bug 归类成「刻意设计」，能让自己不必去查上游。
+> 分类动作本身有**掩盖缺陷的结构性倾向**——写下「刻意的」那一刻，
+> 就不再有理由去验证它是不是刻意的。本仓这次是**同族函数已经给出反证**
+> （`SlugifyDeveloperName` 用 full mapping 且注释写明「差异不可接受」），
+> 才没让「刻意设计」这个说法活下来。
+> **判据收紧**：凡要写「刻意如此」，必须能指出**上游或某处显式决策记录**为据；
+> 指不出就不许写，改成「待核实」。
 
 ## 测试纪律
 
