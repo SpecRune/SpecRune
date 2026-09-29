@@ -144,11 +144,30 @@ ISO 毫秒时间戳、UTF-8 容错解码）**必须 import `internal/jscompat`**
 用 `strings.ToLower` / `strings.EqualFold` / `len(s)` 近似——偏差会让 Go 读不懂
 上游写下的磁盘格式，且逐处漂移无法审计。
 
-自查命令（应只命中与磁盘格式无关的纯内部展示路径）：
+### 自查命令与它的真实输出
 
 ```bash
 cd core && rg "strings.ToLower|strings.EqualFold" internal/
 ```
+
+> **2026-09-29 实测**：本命令当前**命中 30+ 处**。本节上一版声称「应只命中与磁盘
+> 格式无关的纯内部展示路径」——**这是错的**，实测里既有纯展示路径，也有直接决定
+> 磁盘内容的路径。正确的判据不是「命中处都是展示」，而是**逐处能说清为什么这里
+> 用 `strings.ToLower` 是安全的**。
+
+三类命中，按判据分类：
+
+| 类别 | 判据 | 实例 |
+|------|------|------|
+| **ASCII-only，构造上就安全** | 值域被正则或字面量约束成 ASCII，大小写映射不可能分叉 | `session.go:624,642` 折叠 git OID（`commitTokenRe` 已限定 7-40 位十六进制）；`yaml.go:275` 解析布尔标量；`cli.go:365` / `task.go:857` 折叠 flag 取值 |
+| **刻意的 ASCII 语义** | 上游本身就是这个行为，注释已写明 | `io.go:134` `Slugify`——「仅对 ASCII 生效，非 ASCII 压成连字符……与上游一致」 |
+| **走别的等价实现，理由在案** | 不是 `jscompat`，但同样是 full case mapping，且现场有论证 | `initbootstrap.go:54` `var lowerCaser = cases.Lower(language.Und)`（x/text）而非 `jscompat`——理由是 slug 语义要求「先小写再 NFKD 分解」，组合记号要落进非字母数字类被换成 `-` |
+
+**真正该盯的是第三类**：它绕开了「唯一出处」这条纪律，靠现场注释自证。
+新增这类实现时，注释必须写清**为什么 `jscompat` 在这里不适用**——
+`initbootstrap.go:47-54`（`lowerCaser` 的注释 + 声明）是范本。剩下的命中
+（`git.go` 读 git 输出、`speccheck.go` 匹配关键词、`lifecycle.go` 比路径）
+都是进程内比较，不落盘、不跨进程。
 
 ## 测试纪律
 

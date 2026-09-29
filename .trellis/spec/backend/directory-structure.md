@@ -1,7 +1,8 @@
 # 目录结构与模块边界
 
 > 覆盖 `core/` 的物理布局、各 internal 包的职责边界、平台分支文件与运行时落盘位置。
-> 不覆盖：存储格式（见 storage-guidelines.md）、前端布局（见 ../frontend/）。
+> 不覆盖：存储格式（见 storage-guidelines.md）、样式与交互契约（见 ui-guidelines.md）、
+> 控制台 API 面（见 console-api.md）。
 
 ---
 
@@ -27,15 +28,22 @@ CLI、注入桥（`hook-serve`）与控制台共用 `core/cmd/specrune/` 一个 
 | 包 | 职责 | 禁止 |
 |----|------|------|
 | `internal/cli` | 全部子命令入口、参数解析（手写分发，不用 `flag`）、help、`hook-serve` 桥 | 业务逻辑下沉到对应包 |
-| `internal/ipc` | LSP 式 Content-Length 分帧（stdio 桥与 cli 共用） | 任何 TCP；~~JSON-RPC 编解码~~ 已随守护进程删除（需求规格 §26.1） |
+| `internal/ipc` | 两块底座：`frame.go` 的 LSP 式 Content-Length 分帧（stdio 桥与 cli 共用）+ `methods.go` 的跨层 JSON DTO（`RepoStatus` / `TaskSummary` / `SessionContextResult` …） | 任何 TCP；~~JSON-RPC 方法注册与编解码~~ 已随守护进程删除（需求规格 §26.1），但 **DTO 保留**——它是 CLI、注入桥、控制台三方共享的字段契约唯一定义处 |
 | `internal/trellis` | `.trellis/` 读写核心：任务、规范、清单、快照、迁移、init/update、YAML 子集解析 | import 任何上游 Trellis 代码 |
 | `internal/mem` | 跨平台 AI 会话记忆读取（JSONL / SQLite），平台适配器 `platform_*.go` | 写任何源库 |
 | `internal/jscompat` | 与 JS 运行时逐位等价的原语（唯一出处） | 各包就地近似实现 |
-| `internal/platform` | 平台差异收敛点：用户级目录定位、平台分支 | 业务逻辑。~~套接字路径、peer credentials、单例锁、自启~~ 已随守护进程删除 |
-| `internal/console` | 只读 HTTP + SSE 服务，`go:embed all:webroot` 内嵌前端产物 | 任何写操作 |
+| `internal/platform` | 平台差异收敛点：浏览器启动器定位（`browser.go`）、`openurl` 分支（4 个平台文件） | 业务逻辑。~~用户级目录定位、套接字路径、peer credentials、单例锁、自启~~ 前者与 `dirs.go` 一同随守护进程删除，其余同上 |
+| `internal/ui` | CLI 唯一样式出口：语义色板、符号集、反馈行、交互表单、主题（§20） | 手写 ANSI 转义；在业务包自定义颜色 |
+| `internal/console` | 只读 HTTP + SSE 服务，`go:embed all:webroot` 内嵌前端产物 | 任何写操作（`readOnly` 中间件在路由层拦） |
 
-导入方向大致为 `cli/trellis → mem → jscompat`；
-`jscompat`、`ipc` 是被依赖的底座，不得反向依赖上层。
+导入方向大致为 `cli/console → {trellis, ipc, ui} → mem → jscompat`；
+`jscompat`、`ipc` 是被依赖的底座，不得反向依赖上层。**`ui` 不反向依赖 `cli`**
+（`ui/env.go:136-138`：TTY 判据 `isTerminalFile` 在 `ui` 与 `cli` 各存一份，
+正是因为反向依赖会形成环）。
+
+> `internal/platform` 现有 5 个文件：`browser.go`（唯一哨兵 `ErrNoBrowser`，
+> `browser.go:11`）与 `openurl_{darwin,unix,windows,other}.go`。
+> `other.go` 走 `ErrNoBrowser` 同一路径，不静默成功。
 
 > **2026-09-27**：`internal/daemon/` 整包删除（需求规格 §3.2 / §26.1）。注入链改为宿主
 > popen 常驻 `hook-serve` 子进程 + stdio 帧管道，父子同生共死、不做 detached。
@@ -44,9 +52,13 @@ CLI、注入桥（`hook-serve`）与控制台共用 `core/cmd/specrune/` 一个 
 
 同一能力跨平台实现时用文件名后缀分文件（build tag 分离），不写在同一文件里
 运行时 if：`trellis/hookproc_unix.go` / `hookproc_windows.go`、
-`trellis/childproc_unix.go` / `childproc_windows.go`。
+`trellis/childproc_unix.go` / `childproc_windows.go`、
+`platform/openurl_{darwin,unix,windows,other}.go`。
 **注入链不再是例外**：`hook-serve` 的传输层是 stdio 双向管道，三平台天然一致，
 **不需要任何平台分支**（需求规格 §26.1）。
+
+`other.go` 兜底不是「不支持就什么都不做」——它与各平台实现走同一个
+`ErrNoBrowser` 路径，调用方拿到的错误一致。
 
 ## 运行时落盘位置
 
