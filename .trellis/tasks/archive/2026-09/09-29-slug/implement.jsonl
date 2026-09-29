@@ -1,0 +1,4 @@
+{"file":"docs/需求规格.md","reason":"R4：改行为先改规格，规格当前完全没有 slug 生成规则，需新增 §N"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"jscompat 铁律与「绕开唯一出处」第三类；文末「附带发现」段需随本任务结论更新"}
+{"file":"core/internal/trellis/io.go","reason":"Slugify 实现（:132），唯一调用点 store.go:461"}
+{"file":"core/internal/jscompat/jscompat.go","reason":"LowerCase 的完整映射实现与 ASCII 快路径（:45）"}
