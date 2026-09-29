@@ -181,6 +181,9 @@ func TestTaskDetailRejectsEscape(t *testing.T) {
 }
 
 // TestTaskDetailReadOnly POST 被 readOnly 中间件挡下（405）。
+//
+// Allow 头一并断言：它告诉调用方「这里只接什么」，被删掉时没有症状——
+// 405 照样是 405，只是客户端拿不到该改用哪个方法。头是有契约的。
 func TestTaskDetailReadOnly(t *testing.T) {
 	root := newFixtureRepo(t)
 	srv, err := New(Options{})
@@ -192,6 +195,35 @@ func TestTaskDetailReadOnly(t *testing.T) {
 	srv.http.Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST 应为 405，实际 %d", rec.Code)
+	}
+	if got := rec.Header().Get("Allow"); got != "GET, HEAD" {
+		t.Fatalf("405 响应应带 Allow: GET, HEAD，实际 %q", got)
+	}
+	// 文案要指向 CLI——只读是设计约束，报错得说清状态变更去哪做。
+	if !strings.Contains(rec.Body.String(), "specrune CLI") {
+		t.Fatalf("405 响应应指向 CLI 作为写入口，实际: %s", rec.Body.String())
+	}
+	// 只读边界不止 POST：PUT/DELETE/PATCH 走的是同一条中间件，
+	// 只测一个方法等于没测「这是路由层的统一拦截」。这几次请求故意不带
+	// root/ref —— 参数校验在路由之后，读参数只会在中间件失效时把 405
+	// 换成 400，反而让「统一拦截」这件事测不出来。
+	for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodPatch} {
+		sub := httptest.NewRecorder()
+		srv.http.Handler.ServeHTTP(sub, httptest.NewRequest(method, "/api/task", nil))
+		if sub.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("%s 应为 405，实际 %d", method, sub.Code)
+		}
+		if got := sub.Header().Get("Allow"); got != "GET, HEAD" {
+			t.Fatalf("%s 的 Allow 头应为 GET, HEAD，实际 %q", method, got)
+		}
+	}
+	// Allow 头承诺了 HEAD，HEAD 就必须真的通：只测「写方法被挡」的话，
+	// 「HEAD 也被一起挡了」这种改坏方式没有任何症状。
+	head := httptest.NewRecorder()
+	srv.http.Handler.ServeHTTP(head,
+		httptest.NewRequest(http.MethodHead, "/api/task?root="+queryEscape(root)+"&ref=09-26-demo", nil))
+	if head.Code != http.StatusOK {
+		t.Fatalf("HEAD 应与 GET 同为 200，实际 %d: %s", head.Code, head.Body.String())
 	}
 }
 

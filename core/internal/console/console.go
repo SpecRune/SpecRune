@@ -144,17 +144,26 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	serveIndex(w, s.opts.Version, webrootFS)
+}
+
+// serveIndex 输出索引页：优先回内嵌构建产物，缺失时回退到内联 pageHTML。
+//
+// 为什么从 handleIndex 抽出来：//go:embed 在编译期固化，测试没法真的造出
+// 「构建产物缺失」——想覆盖回退分支只能写一个永远为真的假测试。把文件系统
+// 作为参数注入，回退路径才可被真正走到（见 console_contracts_test.go）。
+func serveIndex(w http.ResponseWriter, version string, webroot fs.FS) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	// 优先服务内嵌的构建产物（web/ 产出的 index.html）。
-	if data, err := webrootFS.ReadFile("webroot/index.html"); err == nil && len(data) > 0 {
+	if data, err := fs.ReadFile(webroot, "webroot/index.html"); err == nil && len(data) > 0 {
 		_, _ = w.Write(data)
 		return
 	}
 	// 兜底：构建产物缺失时仍提供一个可用的页面（极少见，保证二进制不坏）。
 	// 用占位符替换而不是 printf 模板：CSS 里到处都是 `%`，走 printf 就得
 	// 把它们全部写成 `%%`，而漏掉一个就是一个「页面能打开但样式坏掉」的 bug。
-	_, _ = io.WriteString(w, strings.ReplaceAll(pageHTML, "{{VERSION}}", s.opts.Version))
+	_, _ = io.WriteString(w, strings.ReplaceAll(pageHTML, "{{VERSION}}", version))
 }
 
 // Snapshot 描述控制台看到的一份状态。
