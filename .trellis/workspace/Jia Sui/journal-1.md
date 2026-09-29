@@ -559,3 +559,48 @@ CI release 门禁在 task test 炸出 TestFeedbackLines/styled锚点：断言写
 ### Next Steps
 
 - v0.1.2 Release 未生成（tag 已推、CI 在测试步失败，后续步骤全部跳过），需决定重推 v0.1.2 还是改打新 tag
+
+
+## Session 24: 按仓库代码校准 backend spec
+<!-- trellis-session: v=2 fp=568bcb4b53566793 -->
+
+**Date**: 2026-09-29
+**Task**: 按仓库代码校准 backend spec
+**Branch**: `master`
+
+### Summary
+
+审计 .trellis/spec/backend 全部 8 份文件与 core/ 实际代码的偏差。发现 4 处失真陈述与 2 个零覆盖的包：logging-guidelines 整节建立在不存在的 log.Logger 约定上（全仓 0 处 log.Logger、0 处 \
+
+### Main Changes
+
+- .trellis/spec/backend/logging-guidelines.md: 全文重写，删掉不存在的「注入式 logger」约定，改为「Go 侧无日志层」+ 观测口对照表 + SPECRUNE_PLUGIN_DEBUG 两个宿主锚点
+- .trellis/spec/backend/error-handling.md: 哨兵表换成真实存在的 ErrMessageTooLarge/ErrNoBrowser/ErrCanceled 与 3 个包内私有；失效引用移入「从未复核」表；%w 计数 80+ → 48；补 errors.AsType 约束说明
+- .trellis/spec/backend/directory-structure.md: 包表补 internal/ui、修正 internal/platform 与 internal/ipc 描述、删两处 ../frontend/ 死链、补 ui 不反向依赖 cli 的理由
+- .trellis/spec/backend/quality-guidelines.md: jscompat 自查命令改为按三类判据分述并逐处给锚点（实测 30+ 处命中，含直接决定磁盘内容的路径）
+- .trellis/spec/backend/ui-guidelines.md (新): 降级矩阵、符号表、反馈行语法、huh 表单契约、必测项与断言点、huh MultiSelect 高度反例对照
+- .trellis/spec/backend/console-api.md (新): 11 行端点表、只读中间件、TaskDetail 读面两层收敛与路径陷阱、embed 层级坑、已锁住/尚未覆盖两张测试表
+- .trellis/spec/guides/index.md: 增补「Writing or Updating Specs」清单
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5aa00fd` | docs(spec): 按 core/ 实际代码校准 backend 规范 |
+
+### Testing
+
+- [OK] task lint 0 issues
+- [OK] go test ./... -count=1 全绿（cli/console/mem/trellis/ui 五个有测试的包）
+- [OK] 包表 8 行 == Get-ChildItem core/internal -Directory 8 个子包
+- [OK] index.md 清单 7 份 == backend 目录 8 个 md 减去 index 自身
+- [OK] .trellis/spec/ 下无悬空相对链接
+- [OK] check 环节自查出新写文件里 8 处锚点/事实错误，已全部修正并复核
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- quality-guidelines.md 的 jscompat 段留了「附带发现」：io.go:134 Slugify 与 platform.go:45,48 平台键折叠直接决定磁盘内容却用 strings.ToLower，本任务只改文档未动代码；若要收紧应另开任务，先改 docs/需求规格.md
