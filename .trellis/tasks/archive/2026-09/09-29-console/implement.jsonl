@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/console-api.md","reason":"6 条缺口的权威清单（第 6 节「尚未覆盖」）与各契约的准确语义"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"测试纪律：errcheck 下 _ = / //nolint 写法、断言渲染输出要钉环境、必测项纪律"}
+{"file":".trellis/spec/guides/test-thinking-guide.md","reason":"每条测试该证明什么；避免快照式断言"}
