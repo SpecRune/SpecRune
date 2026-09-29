@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 26
+- **Total Sessions**: 27
 - **Last Active**: 2026-09-30
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~689 | Active |
+| `journal-1.md` | ~728 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 27 | 2026-09-30 | 回灌 09-29 两任务的取证与测试纪律 | `79b192d` | `master` |
 | 26 | 2026-09-30 | 校准 slug 生成的大小写映射并补测试 | `2e4d08f` | `master` |
 | 25 | 2026-09-29 | 补齐 console 未覆盖契约的测试 | `6fa68b2` | `master` |
 | 24 | 2026-09-29 | 按仓库代码校准 backend spec | `5aa00fd` | `master` |

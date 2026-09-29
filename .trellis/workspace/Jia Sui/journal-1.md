@@ -687,3 +687,42 @@ Slugify（任务目录）与 DetectPlatform 的 env 路径（平台/会话键）
 
 - 本任务最贵的教训是取证方法，连错三次：①手抄 Slugify 当探针（漏了 Trim）报出假 bug「退化 slug 绕过守卫」，还派生了整条 R3；②只查孤立字符就断言 U+03A3 两边一致，漏掉 Final_Sigma 的词尾分叉；③看一眼相邻的 ASCII 字面量表就断言 platform.go 值域安全，漏掉 env 路径。共同形态是拿「看起来相关」的东西当依据、没回到被测对象本身
 - §28.2/§28.4 写明 Final_Sigma 类分叉在本仓两处都不可观测、非 ASCII 一律被压成 - 或 _，测试不覆盖——下个人不要当成遗漏去补
+
+
+## Session 27: 回灌 09-29 两任务的取证与测试纪律
+<!-- trellis-session: v=2 fp=50a6a9bf08cb516a -->
+
+**Date**: 2026-09-30
+**Task**: 回灌 09-29 两任务的取证与测试纪律
+**Branch**: `master`
+
+### Summary
+
+Phase 3.3 的 spec 回灌。先盘点后动笔：t.Parallel 约束、自证前提、错锚点纪律都已在 spec 里，真正缺的只有两条，故只补这两条。补的过程中自己又犯了三类错，被 check 抓出——包括把两起独立事故并成一条因果链、把「Go 给 σ」说成对当前代码成立、以及差点去修一个 grep 渲染假象。写纪律的那一版最容易违反纪律本身：它读起来已经像结论了，写的人不再有理由回去查。
+
+### Main Changes
+
+- .trellis/spec/guides/index.md: 新增 Investigating a Claim 章节，3 个条目（手抄被测对象当探针 / 孤立样本不说明语境 / 邻近约束当取值来源），每条配本仓真实事故；开头写明与 Reviewing a Change 首条互补以免被当重复
+- .trellis/spec/guides/test-thinking-guide.md: 新增 3a. When It Stays Green，按「变异未生效 → 场景不可表达 → 断言弱」的成本顺序排列；checklist 补 2 条
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `79b192d` | docs(guides): 回灌取证纪律与「变异不红时」的诊断顺序 |
+
+### Testing
+
+- [OK] 核对 3 条断言：手抄探针漏 Trim 的假 bug、Final_Sigma 词尾分叉、DetectPlatform 的 env 路径不受 ASCII 表约束
+- [OK] 探针实测 jscompat.LowerCase(ΟΔΟΣ) → U+03C2（ς，与 Python 一致），只有 strings.ToLower 给 U+03C3 —— 证实我原写的「Go yields σ」对当前代码不成立
+- [OK] 探针实测 Windows 下 mklink /J 成功后 EvalSymlinks 原样返回，场景确实不可表达
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Check 抓出我 3 处错：①「Go yields σ」说的是修复前状态 ②「fallback probe path」不准确——那张 ASCII 表是 *_PROJECT_DIR 主分支(:61)，真 fallback 是 :67 的 exe 回退 ③把两起独立事故并成一条因果链（「实际缺陷是漏了 EvalSymlinks 调用」不存在）
+- Check 问「编译失败算通用诊断还是一次性细节」——结论是写成通用规则「不要从一次没有产出测试结果的运行里做诊断」，而非「Go 未使用 import 会编译失败」（那是语言常识不是纪律）。这个判断标准可复用
+- check 抓到我用 §3a 引用本文件小节，但 backend/index.md:6 规定 §N 专指 docs/需求规格.md 的节号，checklist 已改用小节名指代
