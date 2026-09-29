@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"specrune/internal/jscompat"
 )
 
 // 这棵目录树里有两个写入器，换行行为不同。这不是风格差异，而是必须保留的
@@ -129,9 +131,16 @@ func ReadJSONMap(path string) (map[string]any, error) {
 //
 // 中文标题会得到空串——这与上游一致，调用方必须提供 -slug 或
 // 用日期前缀兜底。
+//
+// 大小写走 jscompat.LowerCase（完整映射）而非 strings.ToLower（简单映射），
+// 因为 slug 是磁盘格式的一部分，读不懂上游写下的目录名就等于读不懂老仓库
+// （需求规格 §28）。可观测的分叉只在 U+0130 这类「完整映射展开成多码点」的
+// 字符上：`İstanbul 功能` 用简单映射得 `istanbul`，用完整映射得 `i-stanbul`
+// ——与上游一致。同族的 SlugifyDeveloperName 早就是完整映射，这里是同一条
+// 纪律的另一半，不跟着走就会出现「开发者名对、任务名不对」的分裂。
 func Slugify(title string) string {
 	var b strings.Builder
-	for _, r := range strings.ToLower(title) {
+	for _, r := range jscompat.LowerCase(title) {
 		switch {
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
 			b.WriteRune(r)
