@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 32
+- **Total Sessions**: 33
 - **Last Active**: 2026-09-30
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~882 | Active |
+| `journal-1.md` | ~921 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 33 | 2026-09-30 | 合并回 master、清理 worktree、任务归档 | `7f7aa16`, `e6f96de`, `39dac23`, `44b431f`, `8efa889`, `6510812` | `master` |
 | 32 | 2026-09-30 | NB 实机冒烟与形状对齐收尾 | `39dac23`, `44b431f` | `research/subagent-compat` |
 | 31 | 2026-09-30 | 质检轮：回归修复、e2e 资产入库、提交卫生 | `7f7aa16`, `e6f96de` | `research/subagent-compat` |
 | 30 | 2026-09-30 | 子代理运输层多扩展兼容：GG+NB 双适配器落地 | - | `research/subagent-compat` |
