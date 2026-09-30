@@ -772,3 +772,41 @@ upgrade 测试 fixture 资产名 8 处改 runtime.GOOS（含 0755 断言的 Wind
 ### Status
 
 [OK] **Completed**
+
+
+## Session 30: 子代理运输层多扩展兼容：GG+NB 双适配器落地
+<!-- trellis-session: v=2 fp=7ec460a0c36b9653 -->
+
+**Date**: 2026-09-30
+**Task**: 子代理运输层多扩展兼容：GG+NB 双适配器落地
+**Branch**: `research/subagent-compat`
+
+### Summary
+
+specrune_subagent 的运输层从单一 GG 接缝改为 SubagentTransport 可插拔接口 + GG/NB 双完整适配器：GG 现路径下沉（终态词表补 steered 修悬挂、服务探测禁止缓存），NB 新增（rpc v1 ping 探测/spawn/status/stop + async-complete 事件 + run 工件防御式判别）；等待编排收敛为运输无关的通用层；降级文案按三态归因（未安装/GG 服务被撤销/Lite 不受支持）；agent 定义 frontmatter 收敛为三家交集扁平标量。规格侧：§2 子代理行改写、§4.5 墓碑+新裁决、新增 §30 钉全部接缝字面量契约。落盘经 init --pi/update --force 重建并与 embed 源逐字节校验一致。
+
+### Main Changes
+
+- core/internal/trellis/piplatform/extension.ts：常量区收拢接缝字面量；SubagentTransport 接口 + GG/NB 两适配器；dispatchSubagent 拆通用编排；resolveTransport 探测（GG 现查不缓存、NB ping/ready 按会话缓存）
+- core/internal/trellis/piplatform/agents/specrune-{implement,check,research}.md：description 由 YAML 块标量压成单行扁平标量（§30.5 交集约束）
+- core/internal/cli/pi_extension_bridge_test.go：+TestPiExtensionSubagentTransportContract（接口/字面量唯一性/探测顺序/steered/无 GG 缓存）与 +TestPiAgentDefinitionsIntersectionFrontmatter
+- docs/需求规格.md：§2 子代理决策行改写（2026-09-30）、§3.1 组件树、§4.5 运输层裁决转墓碑+新裁决段、§6.1-6、§7 #625/626、新增 §30（探测顺序/两适配器接缝契约/状态归一/agent 交集/守护机制/非目标）
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] core: go test ./... 全过（含新增 2 个守卫测试）；go vet ./... 干净
+- [OK] Node26 type-stripping 加载扩展通过；14 项端到端模拟（假宿主+假服务+假 CLI）全过：GG 事件路径、steered 纯轮询收敛、超时中止、failed→isError、裸装/GG 撤销/Lite 三态降级、NB ping+rpc spawn+async-complete、stop 即发即忘、details 形状不变
+- [OK] 落盘同步：init --pi / update --force 重建 .pi/，与 embed 源 diff 逐字节一致；specs --check 需求规格 0 悬空引用
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- NB 实机冒烟（GG/NB 互斥安装需临时换装用户级 packages）：确认 RPC spawn 回信字段名、async-complete payload 形状、NB 子会话可被 parentSession 判据识别
+- .trellis/spec/backend/ 指南存在 36 条既有悬空 path-ref（webroot、/api/*、internal/daemon 等，基线 44 条），与本任务无关待另行清理
