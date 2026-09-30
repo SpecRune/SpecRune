@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 30
+- **Total Sessions**: 31
 - **Last Active**: 2026-09-30
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~812 | Active |
+| `journal-1.md` | ~847 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 31 | 2026-09-30 | 质检轮：回归修复、e2e 资产入库、提交卫生 | `7f7aa16`, `e6f96de` | `research/subagent-compat` |
 | 30 | 2026-09-30 | 子代理运输层多扩展兼容：GG+NB 双适配器落地 | - | `research/subagent-compat` |
 | 29 | 2026-09-30 | 升级测试跨平台化 + webroot 漂移锁落地 | `0474be5` | `master` |
 | 28 | 2026-09-30 | CLI upgrade 命令：推翻自更新禁令并落地 GitHub Release 自更新 | `eed240d`, `2f1b9f4`, `09ee0d5` | `master` |
