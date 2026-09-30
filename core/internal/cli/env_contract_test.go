@@ -42,6 +42,9 @@ var envContract = map[string]string{
 	// propagate：跨进程语义依赖（平台检测覆盖）
 	"SPECRUNE_PLATFORM": "propagate",
 	"TRELLIS_PLATFORM":  "propagate",
+	// propagate：upgrade 的可选 GitHub 令牌（§29.2，规格 §13.3 同步登记）
+	"GITHUB_TOKEN": "propagate",
+	"GH_TOKEN":     "propagate",
 	// host-native：宿主 / 第三方原生
 	"HOME":                        "host-native",
 	"APPDATA":                     "host-native",
