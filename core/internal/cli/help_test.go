@@ -38,7 +38,7 @@ var helpGroups = []struct {
 var rootCommands = []string{
 	"init", "context", "inject", "hook-serve", "packages", "specs", "task",
 	"session", "mem", "console", "snapshot",
-	"update", "uninstall", "ablate", "restore",
+	"update", "uninstall", "ablate", "restore", "upgrade",
 	"platforms", "workflow", "version", "help",
 }
 
