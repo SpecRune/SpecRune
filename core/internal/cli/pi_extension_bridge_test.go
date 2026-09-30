@@ -202,8 +202,21 @@ func TestPiExtensionSubagentTransportContract(t *testing.T) {
 	}
 
 	// steered 在 GG 终态集合里：终态集合七值全收，缺它就是一条悬挂路径（§30.3）。
-	if !strings.Contains(src, `"steered"`) {
-		t.Error("pi 扩展终态集合缺少 steered——事件丢失退化为纯轮询时会悬挂到超时（§30.3）")
+	// 断言必须钉在集合的初始化式上，不能只查全源裸串——"steered" 同时出现在
+	// 状态类型联合与归一分支里，只查全源会在集合漏掉它时假通过（实测：把
+	// steered 从 GG_TERMINAL_STATES 删掉，裸串断言仍绿）。
+	tsStart := strings.Index(src, "const GG_TERMINAL_STATES")
+	if tsStart < 0 {
+		t.Fatal("pi 扩展缺少 GG 终态集合常量（§30.3）")
+	}
+	terminalSet := src[tsStart:]
+	if end := strings.Index(terminalSet, "]"); end >= 0 {
+		terminalSet = terminalSet[:end]
+	}
+	for _, want := range []string{"completed", "steered", "aborted", "stopped", "error"} {
+		if !strings.Contains(terminalSet, `"`+want+`"`) {
+			t.Errorf("GG 终态集合缺 %q——事件丢失退化为纯轮询时会悬挂到超时（§30.3）", want)
+		}
 	}
 
 	// 探测顺序 GG → NB（§30.2）：服务符号强信号先于 ping 往返。
@@ -225,6 +238,9 @@ func TestPiExtensionSubagentTransportContract(t *testing.T) {
 
 	// GG 探测结果禁止缓存：服务可在会话中途被任一子会话关停拆除（§30.2）。
 	// NB 的正结果缓存变量叫 nbAvailable；GG 侧出现同型缓存名即回归。
+	// 这条是按变量名拦的（文本守卫的固有上限）：改了名又缓存仍会漏网，
+	// 真正的兜底是上面「resolveTransport 体内现查 getGotgenesService()」——
+	// 把查找搬出派发路径会被那条抓住。
 	for _, banned := range []string{"ggAvailable", "ggCache", "gotgenesAvailable"} {
 		if strings.Contains(src, banned) {
 			t.Errorf("pi 扩展出现 GG 探测缓存 %q——GG 服务可被子会话关停拆除，必须每次派发现查（§30.2）", banned)
