@@ -346,6 +346,17 @@ interface TransportTerminal {
   error?: string;
 }
 
+// 状态查询的一次回读。terminal=false 表示「记录在、但还没到终态」：编排层据此
+// 继续等（不能据此收敛），只在超时/中止的抓取里取它的 result 当部分产出。
+// 保留这条是为了不丢「跑到一半的产出」——改造前超时路径直接回传 getRecord
+// 记录，无论是否终态，模型拿得到半截结果。
+interface TransportProbe {
+  terminal: boolean;
+  state?: "completed" | "failed" | "aborted";
+  result?: string;
+  error?: string;
+}
+
 /**
  * 可插拔运输层接缝（§30）。一个实现 = 一种 subagent 扩展的进程内接缝。
  *
@@ -373,8 +384,12 @@ interface SubagentTransport {
       onStarted?: () => void;
     },
   ): { id: string; dispose: () => void } | Promise<{ id: string; dispose: () => void }>;
-  /** 状态查询兜底：非终态或查不到返回 null。NB 走 RPC，故为异步。 */
-  pollOnce(id: string): Promise<TransportTerminal | null>;
+  /**
+   * 状态查询兜底：查不到（id 不存在/无回信）返回 null。查得到但未终态时返回
+   * `{terminal: false, result?, error?}`——编排层不据此收敛，只在超时/中止的
+   * 抓取里取部分产出。NB 走 RPC，故为异步。
+   */
+  pollOnce(id: string): Promise<TransportProbe | null>;
   abort(id: string): boolean;
 }
 
@@ -429,14 +444,19 @@ function createGotgenesTransport(pi: PiApi, svc: SubagentsService): SubagentTran
     },
     async pollOnce(id) {
       const rec = svc.getRecord(id);
-      if (!rec || !GG_TERMINAL_STATES.has(rec.status)) return null;
+      if (!rec) return null;
+      // 记录在但未终态（queued/running）也要回传：超时/中止的抓取要拿它的
+      // result 保住「跑到一半的产出」。编排层看 terminal 决定是否收敛。
+      const terminal = GG_TERMINAL_STATES.has(rec.status);
       return {
-        state:
-          rec.status === "completed" || rec.status === "steered"
+        terminal,
+        state: terminal
+          ? rec.status === "completed" || rec.status === "steered"
             ? "completed"
             : rec.status === "error"
               ? "failed"
-              : "aborted",
+              : "aborted"
+          : undefined,
         result: rec.result,
         error: rec.error,
       };
@@ -632,7 +652,9 @@ function createNicobailonTransport(pi: PiApi): SubagentTransport {
       try {
         const reply = await nbRpc(pi, "status", { id }, NB_RPC_TIMEOUT_MS);
         if (reply.success !== true) return null;
-        return parseNbTerminal(reply.data);
+        const t = parseNbTerminal(reply.data);
+        if (!t) return null;
+        return { terminal: true, state: t.state, result: t.result, error: t.error };
       } catch {
         return null;
       }
@@ -988,7 +1010,8 @@ interface WaitOutcome {
  * 等待编排运输无关（§30：订阅/轮询/超时/中止四路收敛，settled 一次性）：
  *   1. 终态事件订阅先于 spawn（由 SubagentTransport 契约约束在实现内部完成）；
  *   2. pollOnce 每 500ms 轮询兜底——事件丢失（宿主不发、订阅失败）
- *      也不能让等待悬挂；
+ *      也不能让等待悬挂；回读出 terminal=false 只当「还在跑」，不据此收敛
+ *      （但超时/中止的抓取会取它的 result 保住部分产出）；
  *   3. timeoutMs > 0 时到点 abort，外层信号中止同样映射为 aborted。
  */
 async function dispatchSubagent(
@@ -1030,9 +1053,10 @@ async function dispatchSubagent(
       resolveWait(outcome);
     };
 
-    // 超时/中止路径的收尾：先 abort，再尽力抓一次终态记录保留部分产出
-    //（与改造前行为一致）。抓取限时 250ms——中止的交付及时性优先于部分产出
-    // 的完整性（NB 的 status 是真 RPC，总线卡住时不能让它拖住中止）。
+    // 超时/中止路径的收尾：先 abort，再尽力抓一次状态保留部分产出
+    //（与改造前行为一致：当时直接回传 getRecord 记录，无论是否终态，半截产出
+    // 也要交给模型）。抓取限时 250ms——中止的交付及时性优先于部分产出的
+    // 完整性（NB 的 status 是真 RPC，总线卡住时不能让它拖住中止）。
     const settleWith = (state: "timeout" | "aborted") => {
       const id = agentId;
       if (id === null) {
@@ -1076,8 +1100,15 @@ async function dispatchSubagent(
       polling = true;
       transport
         .pollOnce(agentId)
-        .then((t) => {
-          if (t) finish({ state: t.state, subagentId: agentId ?? undefined, result: t.result, error: t.error });
+        .then((probe) => {
+          // terminal=false 只是「还在跑」，不能据此收敛（否则半个 run 被当终态）。
+          if (!probe?.terminal) return;
+          finish({
+            state: probe.state ?? "failed",
+            subagentId: agentId ?? undefined,
+            result: probe.result,
+            error: probe.error,
+          });
         })
         .catch(() => {
           // 单轮查询失败不致命，下一轮再试。
