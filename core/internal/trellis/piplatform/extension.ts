@@ -478,6 +478,10 @@ const NB_RPC_TIMEOUT_MS = 10_000;
 // NB 正探测结果的会话内缓存：宿主介导接缝不会被模块状态拆除（§30.2），ping
 // 往返没必要每次派发都付。负结果不缓存（NB 可能稍后才加载完）。
 let nbAvailable = false;
+// ping 广告的 capabilities.status：NB 明确说它支不支持 status RPC。false 时
+// pollOnce 直接省掉那次必无回应的往返（实测广告形状：{status:true,
+// statusProjection, asyncSpawn, steer, stop, resume, processTerminalProof…}）。
+let nbStatusSupported: boolean | undefined;
 
 interface NbRpcReply {
   version?: number;
@@ -529,28 +533,58 @@ function nbRpc(
   });
 }
 
-// NB 的终态词不在信封上而在 run 工件 outcome 体系里（§30.3），payload 形状无
-// 稳定文档，这里按防御式顺序读常见字段；判定不了返回 null，让轮询兜底收敛——
-// 宁多等一个轮询周期，不误判成败。
-const NB_OUTCOME_OK = new Set(["ok", "success", "succeeded", "completed", "complete", "done"]);
-const NB_OUTCOME_FAILED = new Set(["error", "failed", "failure"]);
+// NB 的终态证据与形状全部来自 2026-09-30 实机探测（research/nb-real-shapes.md，
+// 抓 ping/spawn/status 回信与 async 事件原始载荷）。终态事件（NB_EVENT_ASYNC_COMPLETE
+// 通道）的载荷顶层是 `state`（实测 "complete"）与 `success`，
+// **没有** outcome 字段——初版按 outcome/status 解析，实机全部落空：run 照样跑完，
+// 但同步抛了「spawn reply carried no run id」把成功误报成失败。故词源含 state。
+// 判定不了返回 null 交给下一条路径，只在有确凿终态证据时才收敛。
+const NB_OUTCOME_OK = new Set(["ok", "success", "succeeded", "completed", "complete", "done", "finished"]);
+const NB_OUTCOME_FAILED = new Set(["error", "failed", "failure", "timeout", "timed-out"]);
 const NB_OUTCOME_ABORTED = new Set(["aborted", "abort", "cancelled", "canceled", "stopped", "stop"]);
 
 function nbText(v: unknown): string | undefined {
   return typeof v === "string" && v.trim() ? v : undefined;
 }
 
+function nbRecord(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+}
+
+function nbRecords(v: unknown): Record<string, unknown>[] {
+  return Array.isArray(v) ? v.map(nbRecord).filter((r): r is Record<string, unknown> => r !== null) : [];
+}
+
+// 产出口径：results[].output 最干净（实测顶层 summary 带 "agent:\\n" 前缀）。
+// 多结果按空行拼接；空则退回 output/result/summary。
+function nbOutputs(o: Record<string, unknown>): string | undefined {
+  const parts: string[] = [];
+  for (const r of nbRecords(o["results"])) {
+    const out = nbText(r["output"]) ?? nbText(r["summary"]);
+    if (out) parts.push(out);
+  }
+  if (parts.length > 0) return parts.join("\n\n");
+  return nbText(o["output"]) ?? nbText(o["result"]) ?? nbText(o["summary"]);
+}
+
+function nbErrorText(o: Record<string, unknown>): string | undefined {
+  return (
+    nbText(o["error"]) ??
+    nbText(o["reason"]) ??
+    nbText(nbRecords(o["results"]).find((r) => r["success"] === false)?.["error"]) ??
+    nbText(o["summary"])
+  );
+}
+
 function parseNbTerminal(data: unknown): TransportTerminal | null {
-  const o = data as Record<string, unknown>;
-  if (!o || typeof o !== "object") return null;
-  const words = `${String(o["outcome"] ?? "")} ${String(o["status"] ?? "")}`.toLowerCase();
+  const o = nbRecord(data);
+  if (!o) return null;
+  const words =
+    `${String(o["outcome"] ?? "")} ${String(o["status"] ?? "")} ${String(o["state"] ?? "")}`.toLowerCase();
   // 只信 success:false（run 级失败标志），不信 success:true——它也可能是
   // 「这次调用成功」而不是「这个 run 成功」，误判成功比多等一轮轮询危险。
   if (o["success"] === false) {
-    return {
-      state: "failed",
-      error: nbText(o["error"]) ?? nbText(o["reason"]) ?? "subagent run failed",
-    };
+    return { state: "failed", error: nbErrorText(o) ?? "subagent run failed" };
   }
   if (o["timedOut"] === true) {
     return {
@@ -560,13 +594,59 @@ function parseNbTerminal(data: unknown): TransportTerminal | null {
   }
   const has = (set: Set<string>): boolean => words.split(/[^a-z]+/).some((w) => set.has(w));
   if (has(NB_OUTCOME_OK)) {
-    return { state: "completed", result: nbText(o["result"]) ?? nbText(o["output"]), error: nbText(o["error"]) };
+    return { state: "completed", result: nbOutputs(o), error: nbText(o["error"]) };
   }
   if (has(NB_OUTCOME_FAILED)) {
-    return { state: "failed", error: nbText(o["error"]) ?? nbText(o["reason"]) ?? "subagent run failed" };
+    return { state: "failed", error: nbErrorText(o) ?? "subagent run failed" };
   }
   if (has(NB_OUTCOME_ABORTED)) {
-    return { state: "aborted", error: nbText(o["error"]) };
+    return { state: "aborted", error: nbErrorText(o) };
+  }
+  return null;
+}
+
+// status DTO 与终态事件是两种形状（实测）：status 的 data 是
+// {text, details:{results, lifecycleStatus:{processTerminal:{state}}},
+//  asyncSnapshot:{runs:[{id, state}]}}。终态判定顺序：run 快照的 state 词 →
+// details.results[].success/output → 进程退出证明 processTerminal.state
+// （pending|observed|unknown|not-started）。三者都读不出成败词时，只在
+// observed（进程确已退出）时收敛，且按「不误判成功」报 failed 并注明结果不可读——
+// 不无限等，也不谎报成功。
+function parseNbStatus(data: unknown, id: string): TransportProbe {
+  const o = nbRecord(data) ?? {};
+  const details = nbRecord(o["details"]) ?? {};
+  const results = nbRecords(details["results"]);
+  const run = nbRecords(nbRecord(o["asyncSnapshot"])?.["runs"]).find((r) => r["id"] === id);
+  if (run) {
+    const t = parseNbTerminal({ state: run["state"], success: run["success"], results });
+    if (t) return { terminal: true, ...t };
+  }
+  if (results.length > 0) {
+    const failed = results.find((r) => r["success"] === false);
+    if (failed) {
+      return { terminal: true, state: "failed", error: nbErrorText(failed) ?? "subagent run failed" };
+    }
+    return { terminal: true, state: "completed", result: nbOutputs({ results }) };
+  }
+  const ptState = String(nbRecord(nbRecord(details["lifecycleStatus"])?.["processTerminal"])?.["state"] ?? "");
+  if (ptState === "observed") {
+    return {
+      terminal: true,
+      state: "failed",
+      error: "subagent run ended without a readable outcome (NB process terminal observed)",
+    };
+  }
+  return { terminal: false };
+}
+
+// RPC 回信信封是 {version, requestId, method, success, data:{text, details}}——
+// run id 在 data.details.runId（实测；顶层 runId/id 与 asyncId 只作防御性退回项）。
+function nbRunIdFromReply(data: unknown): string | null {
+  const o = nbRecord(data) ?? {};
+  const details = nbRecord(o["details"]) ?? {};
+  for (const v of [details["runId"], details["asyncId"], o["runId"], o["id"]]) {
+    const s = nbText(v);
+    if (s) return s;
   }
   return null;
 }
@@ -618,13 +698,7 @@ function createNicobailonTransport(pi: PiApi): SubagentTransport {
         { agent: agentType, task: prompt, description: opts.description, async: true },
         NB_RPC_TIMEOUT_MS,
         (reply) => {
-          const data = (reply.data || {}) as Record<string, unknown>;
-          runId =
-            typeof data["runId"] === "string"
-              ? (data["runId"] as string)
-              : typeof data["id"] === "string"
-                ? (data["id"] as string)
-                : null;
+          runId = nbRunIdFromReply(reply.data);
         },
       ).then((reply) => {
         if (reply.success !== true) {
@@ -647,14 +721,14 @@ function createNicobailonTransport(pi: PiApi): SubagentTransport {
       });
     },
     async pollOnce(id) {
-      // status 的 DTO 形状与 GG record 完全不同（§30.3）：仍走防御式解析，
-      // 判定不了就返回 null 继续等。单轮查询失败不致命，下一轮再试。
+      // status DTO 与 GG record 完全不同（§30.3 实测）：终态证据在
+      // details.lifecycleStatus / asyncSnapshot.runs[]，产出在 details.results。
+      // ping 广告说没有 status 能力时省掉这次必无回应的往返。
+      if (nbStatusSupported === false) return null;
       try {
-        const reply = await nbRpc(pi, "status", { id }, NB_RPC_TIMEOUT_MS);
+        const reply = await nbRpc(pi, "status", { runId: id }, NB_RPC_TIMEOUT_MS);
         if (reply.success !== true) return null;
-        const t = parseNbTerminal(reply.data);
-        if (!t) return null;
-        return { terminal: true, state: t.state, result: t.result, error: t.error };
+        return parseNbStatus(reply.data, id);
       } catch {
         return null;
       }
@@ -663,7 +737,12 @@ function createNicobailonTransport(pi: PiApi): SubagentTransport {
       // stop 即发即忘：接口要求同步返回，而回信异步到达，无从对应这次调用。
       // 请求发出即视为已受理，真正的收敛由终态事件或轮询完成。
       try {
-        pi.events?.emit?.(NB_RPC_REQUEST, { version: 1, requestId: nbRequestId(), method: "stop", params: { id } });
+        pi.events?.emit?.(NB_RPC_REQUEST, {
+          version: 1,
+          requestId: nbRequestId(),
+          method: "stop",
+          params: { runId: id },
+        });
         return true;
       } catch {
         return false;
@@ -678,8 +757,13 @@ async function detectNicobailon(pi: PiApi): Promise<boolean> {
   if (nbAvailable) return true;
   try {
     const reply = await nbRpc(pi, "ping", {}, NB_PING_TIMEOUT_MS);
-    // ping 的能力广告（capabilities）本版不消费：探测只回答「接缝在不在」。
-    if (reply.success === true) nbAvailable = true;
+    // 探测只回答「接缝在不在」；能力广告只取 status 一项（决定要不要做轮询兜底），
+    // 其余能力位（steer/resume/cost…）本版不消费。
+    if (reply.success === true) {
+      nbAvailable = true;
+      const caps = nbRecord(nbRecord(reply.data)?.["capabilities"]);
+      if (caps && typeof caps["status"] === "boolean") nbStatusSupported = caps["status"];
+    }
   } catch {
     // 超时或无回信 = 未安装或未就绪；负结果不缓存。
   }
@@ -1197,6 +1281,7 @@ export default function specruneExtension(pi: PiApi): void {
     childSession = false;
     // NB 探测缓存按会话生效：新会话重新 ping，不把上一会话的结论带过去。
     nbAvailable = false;
+    nbStatusSupported = undefined;
   });
 
   /**
