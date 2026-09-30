@@ -1,10 +1,8 @@
 package console
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,7 +11,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"specrune/internal/trellis"
 )
@@ -36,70 +33,44 @@ func newEmptyRepo(t *testing.T) string {
 	return root
 }
 
-// firstEmbeddedAsset 从内嵌 FS 取一个真实资产名。
+// TestIndexPlainText GET / 是一行纯文本：版本号 + 前端去向。
 //
-// 刻意不硬编码 index-XXXX.js 这类带内容哈希的文件名：前端重构建一次哈希就变，
-// 硬编码的测试会假红，而它守护的契约（路径层级）与哈希毫无关系。
-func firstEmbeddedAsset(t *testing.T) string {
-	t.Helper()
-	var name string
-	err := fs.WalkDir(webrootFS, "webroot/assets", func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !d.IsDir() {
-			name = strings.TrimPrefix(p, "webroot/assets/")
-			return fs.SkipAll
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("枚举内嵌资源失败: %v", err)
-	}
-	if name == "" {
-		t.Skip("webroot/assets 为空：前端尚未构建，本用例无从断言")
-	}
-	return name
-}
-
-// TestAssetsServeEmbeddedBuild 内嵌静态资源的路径层级。
-//
-// 这是本文件里最贵的一条回归：New() 里那行 fs.Sub(webrootFS, "webroot/assets")
-// 一旦被删或改错层级，资源路径就多一层 /assets，**页面照样能打开**（内联的
-// index.html 还在），只是没有 JS/CSS——一个纯观感损坏、没有任何报错通道的故障。
-// 断言 200 + 与内嵌字节逐字节一致，两者缺一都不够。
-//
-// 比长度更严也比长度更稳：want 是**测试当刻从 webrootFS 读出来的**，不是写死的
-// 数字，所以前端重新构建一次两边一起变，不会假红；而只比长度会让「内容不同、
-// 长度相同」蒙混过关。
-func TestAssetsServeEmbeddedBuild(t *testing.T) {
-	srv, err := New(Options{})
+// 前端迁出后本端点的全部职责就是告诉来访者「API 在这、前端在那」。
+// 逐字节断言而不是 Contains：一行文本没有任何理由膨胀成 HTML 占位页——
+// 那是被 R 明确否决过的形态（不留占位页）。
+func TestIndexPlainText(t *testing.T) {
+	srv, err := New(Options{Version: "9.9.9-probe"})
 	if err != nil {
 		t.Fatalf("构造控制台失败: %v", err)
 	}
-	name := firstEmbeddedAsset(t)
-	want, err := fs.ReadFile(webrootFS, "webroot/assets/"+name)
-	if err != nil {
-		t.Fatalf("读取内嵌资源失败: %v", err)
-	}
-
 	rec := httptest.NewRecorder()
-	srv.http.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets/"+name, nil))
+	srv.http.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("/assets/%s 应为 200，实际 %d（fs.Sub 层级错会让全部资源 404）", name, rec.Code)
+		t.Fatalf("应为 200，实际 %d", rec.Code)
 	}
-	if !bytes.Equal(rec.Body.Bytes(), want) {
-		t.Fatalf("资源内容应与内嵌字节一致（%d 字节），实际 %d 字节", len(want), rec.Body.Len())
+	if got := rec.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
+		t.Fatalf("Content-Type 应为 text/plain; charset=utf-8，实际 %q", got)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control 应为 no-store，实际 %q", got)
+	}
+	want := "SpecRune console API v9.9.9-probe — 前端已迁出：github.com/52mzd/SpecRune\n"
+	if rec.Body.String() != want {
+		t.Fatalf("GET / 应逐字节等于一行纯文本，实际 %q", rec.Body.String())
 	}
 
-	// 穿越：ServeMux 先 cleanPath，/assets/../../x 会被 301 重定向走。
-	// 断言落在「没放行」这个区间，而不是钉死 301 或 404——钉死某个码只会让
-	// 测试跟着 ServeMux 的实现细节抖。5xx 单列出来：那是 handler 崩了，
-	// 与「没放行」是两回事。
+	// 非 "/" 路径维持 404：判断必须留在 handleIndex（它属于路由不属于渲染）。
 	rec = httptest.NewRecorder()
-	srv.http.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets/../../go.mod", nil))
-	if rec.Code == http.StatusOK || rec.Code >= 500 {
-		t.Fatalf("穿越路径不应被放行（也不应是 5xx），实际 %d: %s", rec.Code, clip(rec.Body.String()))
+	srv.http.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/not-the-index", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("非 / 路径应为 404，实际 %d", rec.Code)
+	}
+	// /assets/ 随内嵌产物一并消失：mux 里已无该模式，请求落入 "/" 兜底
+	// 后由路径判断归 404。不得 200（旧二进制会吐静态资源）也不得 5xx。
+	rec = httptest.NewRecorder()
+	srv.http.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets/index-probe.js", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("/assets/* 应已消失（404），实际 %d", rec.Code)
 	}
 }
 
@@ -297,87 +268,6 @@ func makeDirLink(target, link string) error {
 		return nil
 	}
 	return os.Symlink(target, link)
-}
-
-// TestIndexServesEmbeddedBuild GET / 优先服务 web/ 的构建产物。
-//
-// 走完整 handler 链而不是直接调 serveIndex：serveIndex 是从 handleIndex 抽出来
-// 的，只测它等于放过了「抽取时把接线接错」这种改坏方式（比如 mux 仍指向
-// 旧路径、或 handleIndex 忘了调 serveIndex）。顺带把 handleIndex 自己剩下的
-// 那个 `r.URL.Path != "/"` 分支钉住。
-func TestIndexServesEmbeddedBuild(t *testing.T) {
-	want, err := fs.ReadFile(webrootFS, "webroot/index.html")
-	if err != nil || len(want) == 0 {
-		t.Fatalf("内嵌构建产物缺失或为空，本用例无从断言: %v", err)
-	}
-	srv, err := New(Options{Version: "v0.0.0-test"})
-	if err != nil {
-		t.Fatalf("构造控制台失败: %v", err)
-	}
-	rec := httptest.NewRecorder()
-	srv.http.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("应为 200，实际 %d", rec.Code)
-	}
-	if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
-		t.Fatalf("Content-Type 应为 text/html，实际 %q", got)
-	}
-	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
-		t.Fatalf("Cache-Control 应为 no-store，实际 %q", got)
-	}
-	// 逐字节等于内嵌 index.html：这条同时证明「服务了构建产物」与
-	// 「没有落进内联回退」，且不依赖打包器把 base 配成 "./" 还是 "/"。
-	if !bytes.Equal(rec.Body.Bytes(), want) {
-		t.Fatalf("GET / 应原样服务 webroot/index.html（%d 字节），实际 %d 字节: %s",
-			len(want), rec.Body.Len(), clip(rec.Body.String()))
-	}
-	// 非 "/" 路径仍归 handleIndex 的 404：抽取时这条判断必须留在 handleIndex。
-	rec = httptest.NewRecorder()
-	srv.http.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/not-the-index", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("非 / 路径应为 404，实际 %d", rec.Code)
-	}
-}
-
-// TestIndexFallsBackToInlinePage 构建产物缺失时回退到内联 pageHTML。
-//
-// //go:embed 在编译期固化，真实场景下「产物缺失」几乎无法复现——
-// 硬要用真实缺失去构造就只能写成假测试。因此 serveIndex 把文件系统作为
-// 参数注入，这条回退路径才被真正走到。
-//
-// 守护的故障是「二进制吐出一个坏页面」：回退页里的 {{VERSION}} 没被替换，
-// 或者干脆返回空白，症状是用户看到一个没有版本号的页面，且没有任何报错。
-func TestIndexFallsBackToInlinePage(t *testing.T) {
-	rec := httptest.NewRecorder()
-	serveIndex(rec, "v9.9.9-probe", fstest.MapFS{}) // 空 FS == 构建产物缺失
-	if rec.Code != http.StatusOK {
-		t.Fatalf("回退也应是 200，实际 %d", rec.Code)
-	}
-	// 回退分支与正常分支共用同一段响应头，头在这里同样必须成立。
-	if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
-		t.Fatalf("Content-Type 应为 text/html，实际 %q", got)
-	}
-	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
-		t.Fatalf("Cache-Control 应为 no-store，实际 %q", got)
-	}
-	body := rec.Body.String()
-	if body == "" {
-		t.Fatalf("回退页不得为空")
-	}
-	if strings.Contains(body, "{{VERSION}}") {
-		t.Fatalf("版本占位符未被替换: %s", clip(body))
-	}
-	if !strings.Contains(body, "v9.9.9-probe") {
-		t.Fatalf("内联页应带上注入的版本号，实际: %s", clip(body))
-	}
-	// 逐字节等于「pageHTML 替换掉占位符」的结果：这同时钉住「走的是内联
-	// 页」与「没有多写/少写任何东西」。比断言某个 CSS 类名稳——改一次样式
-	// 就会假红，而它守护的契约跟样式毫无关系。
-	want := strings.ReplaceAll(pageHTML, "{{VERSION}}", "v9.9.9-probe")
-	if body != want {
-		t.Fatalf("回退页应逐字节等于内联 pageHTML（占位符已替换，%d 字节），实际 %d 字节",
-			len(want), len(body))
-	}
 }
 
 // assertJSONArray 断言若干键存在，且其原始 JSON 是数组而不是 null。

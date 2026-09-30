@@ -1,7 +1,7 @@
-# PR 门禁流水线：开 PR / 同步 PR → 重建前端 → 测试 → 静态检查 → 构建。
+# PR 门禁流水线：开 PR / 同步 PR → 测试 → 静态检查 → 构建。
 #
 # 与 release.yml 的分工：本文件只做「合不进来」的门禁，不产出任何 Release 产物；
-# 门禁步骤（build:console / test / lint）刻意与 release.yml 逐字一致，
+# 门禁步骤（test / lint）刻意与 release.yml 逐字一致，
 # 因为两边跑的是同一批 Taskfile 任务——PR 绿了不等于 tag 构建一定绿，
 # 但 PR 红了一定是代码问题，不会浪费发布流程的时间。
 #
@@ -32,31 +32,10 @@ jobs:
           go-version-file: core/go.mod # toolchain go1.27.1 单一事实来源
           cache-dependency-path: core/go.sum
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22' # web/package.json engines: ^20.19 || >=22.12
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
       - uses: arduino/setup-task@v3
         with:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      # 必须先重建前端：webroot 经 go:embed 进二进制，test/lint/build 都要
-      # 看到最终树，否则会拿已提交的过期 webroot 跑门禁。
-      - name: 重建 web 前端
-        run: task build:console
-
-      # webroot 是提交进仓库的（无 npm 的纯 Go 环境靠它也能出二进制），
-      # runner 上重建后必须与已提交版本逐字节一致；不一致 = 改了 web/ 却忘了
-      # 重建并提交 webroot——重建只救了这次 CI，救不了下游的纯 Go 构建。
-      - name: webroot 漂移检查
-        run: |
-          git diff --exit-code core/internal/console/webroot || {
-            echo "::error::web/ 有改动但未提交重建后的 core/internal/console/webroot：本地跑 task build:console 后把 webroot 一并提交。"
-            exit 1
-          }
 
       - name: 测试
         run: task test

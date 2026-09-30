@@ -1,6 +1,6 @@
 # 发布流水线：推 v* tag → 门禁 → 构建 → 创建 GitHub Release。
 #
-# 构建逻辑一律复用根 Taskfile（build:console / test / lint / release），
+# 构建逻辑一律复用根 Taskfile（test / lint / release），
 # 不在这份文件里重写 go build：CI 与本机 `task release` 走同一条命令，
 # 产物命名、ldflags 版本注入逐字一致，避免两份构建配置漂移（见 Taskfile.yml 头注）。
 #
@@ -29,31 +29,10 @@ jobs:
           go-version-file: core/go.mod # toolchain go1.27.1 单一事实来源
           cache-dependency-path: core/go.sum
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22' # web/package.json engines: ^20.19 || >=22.12
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
       - uses: arduino/setup-task@v3
         with:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      # 先重建前端：webroot 经 go:embed 进二进制，后面的 test/lint/构建
-      # 都必须看到最终树——用已提交 webroot 会把过期前端发出去。
-      - name: 重建 web 前端
-        run: task build:console
-
-      # 发布二进制内嵌的是刚重建的 webroot，但 tag 必须指向自洽的树：
-      # 若已提交 webroot 过期，此后任何人纯 Go 构建（无 npm）得到的都是旧前端，
-      # 与发布产物不一致。发布前判红，先把 webroot 提交进去。
-      - name: webroot 漂移检查
-        run: |
-          git diff --exit-code core/internal/console/webroot || {
-            echo "::error::web/ 有改动但未提交重建后的 core/internal/console/webroot：本地跑 task build:console 一并提交，再重新打 tag。"
-            exit 1
-          }
 
       - name: 测试
         run: task test
