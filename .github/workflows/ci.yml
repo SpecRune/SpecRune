@@ -1,0 +1,81 @@
+# PR 门禁流水线：开 PR / 同步 PR → 重建前端 → 测试 → 静态检查 → 构建。
+#
+# 与 release.yml 的分工：本文件只做「合不进来」的门禁，不产出任何 Release 产物；
+# 门禁步骤（build:console / test / lint）刻意与 release.yml 逐字一致，
+# 因为两边跑的是同一批 Taskfile 任务——PR 绿了不等于 tag 构建一定绿，
+# 但 PR 红了一定是代码问题，不会浪费发布流程的时间。
+#
+# 版本号注入（-ldflags）在 CI 里是占位符：Taskfile 的 VERSION 取自
+# `git describe --tags`，PR 浅克隆里没有 tag 也没有关切的 tag，
+# 所以这里不需要 fetch-depth: 0（那是 release.yml 存 6 个产物文件名的硬需求）。
+name: ci
+
+on:
+  pull_request:
+
+# 同一 PR 的新 push 取消上一个还在跑的 CI：避免排队等一个已知过期的结果。
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read # 只读代码，不要把 GITHUB_TOKEN 写成可写
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: core/go.mod # toolchain go1.27.1 单一事实来源
+          cache-dependency-path: core/go.sum
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22' # web/package.json engines: ^20.19 || >=22.12
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: arduino/setup-task@v3
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # 必须先重建前端：webroot 经 go:embed 进二进制，test/lint/build 都要
+      # 看到最终树，否则会拿已提交的过期 webroot 跑门禁。
+      - name: 重建 web 前端
+        run: task build:console
+
+      # webroot 是提交进仓库的（无 npm 的纯 Go 环境靠它也能出二进制），
+      # runner 上重建后必须与已提交版本逐字节一致；不一致 = 改了 web/ 却忘了
+      # 重建并提交 webroot——重建只救了这次 CI，救不了下游的纯 Go 构建。
+      - name: webroot 漂移检查
+        run: |
+          git diff --exit-code core/internal/console/webroot || {
+            echo "::error::web/ 有改动但未提交重建后的 core/internal/console/webroot：本地跑 task build:console 后把 webroot 一并提交。"
+            exit 1
+          }
+
+      - name: 测试
+        run: task test
+
+      # 官方安装脚本钉死版本：门禁跑 `task lint`，与本地同命令同配置，
+      # 结果可直接对照（不用 golangci-lint-action，它要额外的 checks: write 才有注解）。
+      - name: 安装 golangci-lint
+        # GitHub 默认 shell 是 `bash -e`（无 pipefail），curl 失败会让 sh 吃空输入
+        # 静默通过；虽然下一步 task lint 的 precondition 会兜底，但不让假绿有机会出现。
+        run: |
+          set -o pipefail
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.14.0/install.sh |
+            sh -s -- -b "$(go env GOPATH)/bin" v2.14.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: 静态检查
+        run: task lint
+
+      # 显式构建一次：test 会编译包，但不会走 ldflags 注入和 CGO_ENABLED=0 的
+      # 链接路径。这条命令在 Linux 上跑，才能提前发现「只在本机能过」的问题。
+      - name: 构建本机平台二进制
+        run: task build
