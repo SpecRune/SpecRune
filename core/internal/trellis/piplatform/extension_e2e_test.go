@@ -35,9 +35,10 @@ import (
 	"testing"
 )
 
-// minE2EChecks 是断言条数的下限：原 16 条一条都不能少。防止「删用例让测试变绿」——
-// 删掉失败的那条也算一种「让它好跑」，所以条数本身要被钉住。
-const minE2EChecks = 16
+// minE2EChecks 是断言条数的下限：原 16 条一条都不能少，2026-09-30 NB 形状对齐
+// 新增的 19/20 两条也计入。防止「删用例让测试变绿」——删掉失败的那条也算一种
+// 「让它好跑」，所以条数本身要被钉住。
+const minE2EChecks = 23
 
 // harnessRel 是 harness 相对本包目录的路径（go test 的工作目录就是包目录）。
 var harnessRel = filepath.Join("testdata", "e2e", "harness.mjs")

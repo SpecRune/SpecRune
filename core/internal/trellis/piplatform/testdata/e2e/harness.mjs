@@ -11,6 +11,10 @@
 //     路径上出现，任何按「跑完的用例」写的测试都看不见它。
 //   - steered 假守卫：GG 终态集合漏 steered 时，事件路径照常收敛、纯轮询路径
 //     悬挂到超时——只在「事件丢失」这个分支炸，日常怎么测都测不出来。
+//   - NB 载荷形状错位（2026-09-30 实机冒烟）：夹具按「形状假设」造的载荷与真机
+//     三处不符（runId 的层级、终态词源、status DTO 结构），于是整套断言为一个
+//     现实中不存在的接口全绿，而真机上把成功误报成失败。夹具与现实脱节比没有
+//     覆盖更坏——它给错误形状背书。
 // 同理，「运行中记录不可当终态」这条不变量也是它钉的：漏了就等于半个 run 被
 // 判成功，模型拿到一句空结论还以为子代理跑完了。
 //
@@ -163,9 +167,184 @@ function fakeNb(bus, onRequest) {
     setTimeout(() => {
       onRequest(env, (body) =>
         bus.emit(`subagents:rpc:v1:reply:${env.requestId}`,
-          { version: 1, requestId: env.requestId, success: true, ...body }));
+          { version: 1, requestId: env.requestId, method: env.method, success: true, ...body }));
     }, 5);
   });
+}
+
+// ── NB 载荷夹具（2026-09-30 实机原始载荷，取证见 research/nb-real-shapes.md） ──
+//
+// 下面每个 builder 的键名都照真机抄，别顺手「简化」：NB 的载荷没有稳定文档，而本
+// 文件的价值恰恰是「形状错了会红」。简化掉的键正是当初把三条断言一起骗过的键。
+// 值（run id 用短串、时间戳用当前时刻）不参与判定，不追求仿真。
+const NB_STAMP = () => new Date().toISOString();
+const NB_ASYNC_DIR = (runId) => `/tmp/nb-async/${runId}`;
+
+// ping 回信：methods 清单、capabilities（含 status 与 processTerminalProof 版本）、
+// events 通道名自述、session 三元组。capabilities.status 是本扩展唯一消费的能力位
+// （决定要不要做 status 轮询兜底），其余广告位本版不读——照抄是为了形状对齐，不是
+// 为了让它们生效。
+function nbPingData() {
+  return {
+    version: 1,
+    methods: ["ping", "status", "manage", "spawn", "steer", "interrupt", "stop", "resume", "cost"],
+    capabilities: {
+      status: true,
+      statusProjection: { version: 1, untargeted: "in-memory-when-ready", targeted: "executor" },
+      asyncSpawn: true,
+      steer: true,
+      stop: true,
+      resume: true,
+      processTerminalProof: { version: 1, lifecycleArtifactVersion: 3 },
+      cost: { version: 1 },
+    },
+    // NB 自述它广播/消费的通道名：ready、request、replyPrefix、asyncComplete、
+    // childStatus、processTerminal。与我们订阅的 subagent:async-complete 对得上。
+    events: ["ready", "request", "replyPrefix", "asyncComplete", "childStatus", "processTerminal"],
+    session: { cwd: PROJECT, sessionId: "nb-session", sessionFile: "/tmp/nb-session.jsonl" },
+  };
+}
+
+// spawn 回信：data 顶层只有 text 与 details，**run id 在 data.details.runId**
+// （顶层没有 runId/id）。这是 2026-09-30 实机冒烟抓出的第一处形状错位。
+function nbSpawnData(runId) {
+  return {
+    text: `Run fan-out: 1/64 used, 63 remaining. Spawned run ${runId}.`,
+    details: {
+      mode: "single",
+      runId,
+      results: [],
+      asyncId: `${runId}-async`,
+      asyncDir: NB_ASYNC_DIR(runId),
+      launchContractDigest: "sha256:stub",
+      launchResolvedExtensions: [],
+      context: "fresh",
+      timeoutMs: 900_000,
+      deadlineAt: new Date(Date.now() + 900_000).toISOString(),
+      runFanoutBudget: { used: 1, limit: 64, remaining: 63 },
+      missionId: null,
+      missionPath: null,
+      mission: null,
+    },
+  };
+}
+
+// results[] 里的一条产出记录。顶层 summary 带 "agent:\n" 前缀，output 干净——
+// 扩展的产出口径取 output 就是为了躲开那个前缀（见 20 号用例的判据）。
+function nbResultRecord(agent, output, over = {}) {
+  return {
+    agent,
+    sessionName: `${agent}-session`,
+    context: "fresh",
+    output,
+    outputState: "present",
+    success: true,
+    sessionFile: `/tmp/nb-${agent}.jsonl`,
+    model: "stub-model",
+    usage: { inputTokens: 128, outputTokens: 256, totalTokens: 384 },
+    acceptance: "auto",
+    status: "completed",
+    summary: `${agent}:\n${output}`,
+    ...over,
+  };
+}
+
+// status 回信 DTO：三个终态证据来源各就各位——details.results[]（产出）、
+// details.lifecycleStatus.processTerminal.state（进程退出证明，状态词表
+// pending|observed|unknown|not-started）、asyncSnapshot.runs[].state（run 快照）。
+// 顶层没有可直接当终态词的字段，只有 text 摘要。
+function nbStatusData(runId, { state = "running", processTerminal = "pending", results = [] } = {}) {
+  return {
+    text: `Status target: run ${runId}\nState: ${state}\nResults: ${results.length}`,
+    details: {
+      mode: "single",
+      results,
+      runFanoutBudget: { used: 1, limit: 64, remaining: 63 },
+      lifecycleStatus: {
+        processTerminal: {
+          version: 1,
+          state: processTerminal,
+          runId,
+          runnerProcessInstanceId: `proc-${runId}`,
+        },
+      },
+      spawnBudget: { used: 1, limit: 64, remaining: 63 },
+      activeAsyncCapacity: { used: 1, limit: 8, remaining: 7 },
+    },
+    fleet: { version: 1, entries: [], totalActive: state === "running" ? 1 : 0 },
+    asyncSnapshot: {
+      kind: "async-runs",
+      version: 1,
+      generatedAt: NB_STAMP(),
+      caps: { limit: 8 },
+      omitted: 0,
+      runs: [
+        {
+          id: runId,
+          kind: "async",
+          label: "specrune-research",
+          state,
+          startedAt: NB_STAMP(),
+          updatedAt: NB_STAMP(),
+          activity: "running",
+          children: [],
+        },
+      ],
+    },
+  };
+}
+
+// subagent:async-started：run id 在 id 键（不是 runId）。
+function nbAsyncStarted(runId, { agent = "specrune-research", task = "" } = {}) {
+  return {
+    lifecycleArtifactVersion: 3,
+    id: runId,
+    pid: 4242,
+    sessionId: "nb-child-session",
+    completionOwnerId: "nb-owner-1",
+    mode: "single",
+    agent,
+    task,
+    goal: task,
+    cwd: PROJECT,
+    asyncDir: NB_ASYNC_DIR(runId),
+  };
+}
+
+// subagent:async-complete：终态词在顶层 state（实测 "complete"），**没有 outcome
+// 字段**；id 与 runId 同值都在。summary 带 agent 前缀，干净产出在 results[].output。
+// 刻意不放顶层 status/outcome：放了就等于给「词源正确」这条判据开后门。
+function nbAsyncComplete(runId, { agent = "specrune-research", output = "NB-OK", summary } = {}) {
+  return {
+    lifecycleArtifactVersion: 3,
+    id: runId,
+    runId,
+    agent,
+    mode: "single",
+    success: true,
+    state: "complete",
+    summary: summary ?? `${agent}:\n${output}`,
+    timeoutMs: 900_000,
+    deadlineAt: new Date(Date.now() + 900_000).toISOString(),
+    results: [nbResultRecord(agent, output)],
+    outputs: [output],
+    exitCode: 0,
+    timestamp: NB_STAMP(),
+    durationMs: 1234,
+    totalTokens: 384,
+    totalCost: 0.0004,
+    truncated: false,
+    artifactsDir: `/tmp/nb-artifacts/${runId}`,
+    cwd: PROJECT,
+    asyncDir: NB_ASYNC_DIR(runId),
+    sessionId: "nb-child-session",
+    completionOwnerId: "nb-owner-1",
+    sessionFile: `/tmp/nb-${agent}.jsonl`,
+    intercomTarget: "main",
+    notificationDeliveredAt: NB_STAMP(),
+    triggerTurn: 3,
+    intercomDelivered: true,
+  };
 }
 
 // ── 1. GG 事件路径：completed → state completed，details 形状不变 ──
@@ -290,14 +469,17 @@ function fakeNb(bus, onRequest) {
   const host = makeHost({});
   const bus = host.bus;
   let spawnParams = null;
-  // NB 侧：应答 ping、spawn；async-complete 事件由 fake NB 发
+  // NB 侧：应答 ping、spawn；async-started/async-complete 事件由 fake NB 发。
+  // spawn 回信的 run id 藏在 data.details.runId（实机形状）——顶层不给 id，
+  // 真实 NB 就是这样回的。
   fakeNb(bus, (env, reply) => {
     if (env.method === "ping") {
-      reply({ data: { capabilities: {} } });
+      reply({ data: nbPingData() });
     } else if (env.method === "spawn") {
       spawnParams = env.params;
-      reply({ data: { runId: "nb1" } });
-      setTimeout(() => bus.emit("subagent:async-complete", { runId: "nb1", outcome: "success", result: "NB-OK" }), 30);
+      reply({ data: nbSpawnData("nb1") });
+      setTimeout(() => bus.emit("subagent:async-started", nbAsyncStarted("nb1")), 10);
+      setTimeout(() => bus.emit("subagent:async-complete", nbAsyncComplete("nb1", { output: "NB-OK" })), 30);
     }
   });
   const r = await dispatch(host, { timeout: 5000 });
@@ -317,10 +499,21 @@ function fakeNb(bus, onRequest) {
 {
   const host = makeHost({});
   fakeNb(host.bus, (env, reply) => {
-    if (env.method === "ping") reply({ data: {} });
-    else if (env.method === "spawn") reply({ data: { id: "nb2" } });
+    if (env.method === "ping") reply({ data: nbPingData() });
+    else if (env.method === "spawn") reply({ data: nbSpawnData("nb2") });
     else if (env.method === "status") {
-      reply({ data: { id: env.params.id, status: "completed", output: "NB-POLL-OK" } });
+      // 实机：status 的请求参数是 {runId}，回信是 status DTO。参数形状漂了就不
+      // 回信——真 NB 同样会因定位不到 run 而拿不出终态证据，用例会超时变红，
+      // 不会静悄悄退化成别的路径。
+      const target = env.params?.runId;
+      if (typeof target !== "string" || !target) return;
+      reply({
+        data: nbStatusData(target, {
+          state: "completed",
+          processTerminal: "observed",
+          results: [nbResultRecord("specrune-research", "NB-POLL-OK")],
+        }),
+      });
     }
   });
   const r = await dispatch(host, { timeout: 5000 });
@@ -332,7 +525,7 @@ function fakeNb(bus, onRequest) {
 {
   const host = makeHost({});
   fakeNb(host.bus, (env, reply) => {
-    if (env.method === "ping") reply({ data: {} });
+    if (env.method === "ping") reply({ data: nbPingData() });
     // 失败形态：只有 error，没有 data。
     else if (env.method === "spawn") reply({ success: false, error: { code: "E", message: "no such agent" } });
   });
@@ -346,26 +539,32 @@ function fakeNb(bus, onRequest) {
   const host = makeHost({});
   let stopSeen = false;
   fakeNb(host.bus, (env, reply) => {
-    if (env.method === "ping") reply({ data: {} });
-    else if (env.method === "spawn") reply({ data: { runId: "nb3" } }); // 永不完成
-    else if (env.method === "status") reply({ data: { runId: "nb3", status: "running" } });
+    if (env.method === "ping") reply({ data: nbPingData() });
+    else if (env.method === "spawn") reply({ data: nbSpawnData("nb3") }); // 永不完成
+    else if (env.method === "status") {
+      const target = env.params?.runId;
+      if (typeof target !== "string" || !target) return;
+      // 进程退出证明停在 pending：正在跑，不是终态（无「进程已退但读不出词」语义）。
+      reply({ data: nbStatusData(target, { state: "running", processTerminal: "pending" }) });
+    }
     else if (env.method === "stop") stopSeen = true;
   });
   const r = await dispatch(host, { timeout: 400 });
   check("NB stop 即发即忘 + timeout", r.details?.state === "timeout" && r.isError === true && stopSeen, `stopSeen=${stopSeen}`);
 }
 
-// ── 13. NB payload 判定不了终态就不判（保守化）：success:true + 无 outcome 词 → 继续等 ──
+// ── 13. NB payload 判定不了终态就不判（保守化）：success:true + 无任何终态词 → 继续等 ──
 {
   const host = makeHost({});
   const bus = host.bus;
   fakeNb(bus, (env, reply) => {
-    if (env.method === "ping") reply({ data: {} });
+    if (env.method === "ping") reply({ data: nbPingData() });
     else if (env.method === "spawn") {
-      reply({ data: { runId: "nb4" } });
-      // success:true + 不可判定的 payload——若被误判成功即回归
-      bus.emit("subagent:async-complete", { runId: "nb4", success: true, weird: "shape" });
-      setTimeout(() => bus.emit("subagent:async-complete", { runId: "nb4", outcome: "ok", result: "NB-LATE" }), 400);
+      reply({ data: nbSpawnData("nb4") });
+      // 实机形状、但抽掉终态词：success、results、lifecycleArtifactVersion 都在，
+      // 独缺 state/outcome/status 任何一个词——若被误判成功即回归。
+      bus.emit("subagent:async-complete", { ...nbAsyncComplete("nb4", { output: "NB-PRE" }), state: undefined });
+      setTimeout(() => bus.emit("subagent:async-complete", nbAsyncComplete("nb4", { output: "NB-LATE" })), 400);
     }
   });
   const r = await dispatch(host, { timeout: 5000 });
@@ -380,9 +579,9 @@ function fakeNb(bus, onRequest) {
   let releaseSpawn;
   const gate = new Promise((res) => { releaseSpawn = res; });
   fakeNb(bus, (env, reply) => {
-    if (env.method === "ping") reply({ data: {} });
+    if (env.method === "ping") reply({ data: nbPingData() });
     else if (env.method === "spawn") {
-      gate.then(() => reply({ data: { runId: "nb5" } }));
+      gate.then(() => reply({ data: nbSpawnData("nb5") }));
     }
   });
   const before = bus.listenerCount();
@@ -474,6 +673,65 @@ function fakeNb(bus, onRequest) {
     && compiles.every((c) => argValue(c, "--role") === "research" && argValue(c, "--context-key") === "s1"
       && c.includes("--json")),
     `compiles=${JSON.stringify(compiles.slice(0, 2))}`);
+}
+
+// ── 19. NB spawn 回信封：run id 只在 data.details.runId（实机形状回归） ──
+//
+// 钉住 2026-09-30 实机冒烟抓出的第一处形状错位：初版只读顶层 data.runId，而真机
+// 把它放在 data.details.runId，于是**跑成功的 NB run 被同步抛成** “spawn reply
+// carried no run id”，成功误报成失败。判据：回信顶层一个 id 键都不给（照实机：顶层
+// 只有 text 与 details），派发仍要拿到那个 id 并走完终态。
+{
+  const host = makeHost({});
+  const bus = host.bus;
+  const id = "nb-details-only";
+  fakeNb(bus, (env, reply) => {
+    if (env.method === "ping") reply({ data: nbPingData() });
+    else if (env.method === "spawn") {
+      const data = nbSpawnData(id);
+      // 夹具自身的形状守卫：实机顶层没有 runId/id，有的话这条用例就名不副实了。
+      if (data.runId !== undefined || data.id !== undefined) {
+        throw new Error("夹具形状漂了：实机 spawn 回信的 data 顶层没有 runId/id");
+      }
+      reply({ data });
+      setTimeout(() => bus.emit("subagent:async-complete", nbAsyncComplete(id, { output: "NB-DETAILS-OK" })), 30);
+    }
+  });
+  const r = await dispatch(host, { timeout: 5000 });
+  check("NB spawn 回信：runId 只在 data.details.runId 仍派发成功", r.details?.state === "completed"
+    && r.details?.subagentId === id && r.isError !== true
+    && String(r.content[0].text).includes("NB-DETAILS-OK"), JSON.stringify(r.details));
+}
+
+// ── 20. NB 终态事件：只有 state（无 outcome）+ 产出取 results[].output ──
+//
+// 钉住第二处错位：初版终态词源只有 outcome，实机的词在顶层 state 且**没有**
+// outcome 字段，于是终态事件判不了、只能靠轮询兜底；同时顶层 summary 带
+// "agent:\n" 前缀，拿它当产出会把前缀一起交给模型。判据两条同时钉：
+//   ① 只有 state:"complete" 也必须收敛为 completed（退化成 timeout 即回归）；
+//   ② 产出文本取 results[0].output，summary 里的哨兵不得泄进结果。
+{
+  const host = makeHost({});
+  const bus = host.bus;
+  const id = "nb-state-only";
+  const output = "NB-STATE-OUTPUT";
+  const summaryLeak = "SUMMARY-PREFIX-MUST-NOT-LEAK";
+  fakeNb(bus, (env, reply) => {
+    if (env.method === "ping") reply({ data: nbPingData() });
+    else if (env.method === "spawn") {
+      reply({ data: nbSpawnData(id) });
+      const ev = nbAsyncComplete(id, { output, summary: `specrune-research:\n${summaryLeak}` });
+      // 同样一道夹具守卫：放了 outcome 就等于给「词源正确」这条判据开后门。
+      if (ev.outcome !== undefined) throw new Error("夹具形状漂了：实机 async-complete 没有 outcome 字段");
+      setTimeout(() => bus.emit("subagent:async-complete", ev), 30);
+    }
+  });
+  const r = await dispatch(host, { timeout: 5000 });
+  const t = String(r.content[0].text);
+  check("NB 终态：state 收敛 + 产出取 results[].output（不取带前缀 summary）",
+    r.details?.state === "completed" && r.details?.subagentId === id && r.isError !== true
+    && t.includes(output) && !t.includes(summaryLeak),
+    `details=${JSON.stringify(r.details)} text=${t.slice(0, 120)}`);
 }
 
 const failed = results.filter((r) => !r.ok);
