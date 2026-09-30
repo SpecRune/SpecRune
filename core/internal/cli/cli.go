@@ -114,6 +114,8 @@ func (a *App) Run(args []string) int {
 
 	case "update":
 		err = a.cmdUpdate(rest)
+	case "upgrade":
+		err = a.cmdUpgrade(rest)
 	case "uninstall":
 		err = a.cmdUninstall(rest)
 	case "ablate":
@@ -233,6 +235,8 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   mem help                 查看 mem 的完整选项说明
 
 生命周期:
+  upgrade [--check]         从 GitHub Release 下载最新二进制并替换本地版本
+                            --check: 只查询不安装
   update [--dry-run]        把模板更新到当前版本（三向合并：你改过的文件会问）
              [-f|--force]      全部覆盖
              [-s|--skip-all]   全部跳过
