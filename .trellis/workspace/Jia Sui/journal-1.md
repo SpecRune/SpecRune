@@ -726,3 +726,27 @@ Phase 3.3 的 spec 回灌。先盘点后动笔：t.Parallel 约束、自证前�
 - Check 抓出我 3 处错：①「Go yields σ」说的是修复前状态 ②「fallback probe path」不准确——那张 ASCII 表是 *_PROJECT_DIR 主分支(:61)，真 fallback 是 :67 的 exe 回退 ③把两起独立事故并成一条因果链（「实际缺陷是漏了 EvalSymlinks 调用」不存在）
 - Check 问「编译失败算通用诊断还是一次性细节」——结论是写成通用规则「不要从一次没有产出测试结果的运行里做诊断」，而非「Go 未使用 import 会编译失败」（那是语言常识不是纪律）。这个判断标准可复用
 - check 抓到我用 §3a 引用本文件小节，但 backend/index.md:6 规定 §N 专指 docs/需求规格.md 的节号，checklist 已改用小节名指代
+
+
+## Session 28: CLI upgrade 命令：推翻自更新禁令并落地 GitHub Release 自更新
+<!-- trellis-session: v=2 fp=4cb8f322a92c3451 -->
+
+**Date**: 2026-09-30
+**Task**: CLI upgrade 命令：推翻自更新禁令并落地 GitHub Release 自更新
+**Branch**: `master`
+
+### Summary
+
+推翻 v0.1.1「不设 upgrade」裁决（前提失效：GitHub Releases 已分发平台二进制），规格升 v0.1.3：四处锚点保留编号标推翻，新行为入 §29，GITHUB_TOKEN/GH_TOKEN 登记 §13.3。实现 specrune upgrade [--check]：releases/latest 查询、分段数字版本比较（dev 一律可升级）、API 资产端点下载（私有仓 browser_download_url 对 Bearer 无效——实测 404，教训写入 §29.2）、SHA256 校验、rename 链替换（Windows 兼容），失败安全有单测锁死。真机验证 dev→v0.1.5 完整升级。go fix/golangci-lint/go test 全绿。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `eed240d` | docs(spec): 推翻「不设 upgrade」裁决，新增 §29 自更新契约 |
+| `2f1b9f4` | feat(cli): upgrade 命令从 GitHub Release 自更新二进制（需求规格 §29） |
+| `09ee0d5` | Merge branch 'task/09-30-cli-upgrade' |
+
+### Status
+
+[OK] **Completed**
