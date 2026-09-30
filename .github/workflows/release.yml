@@ -45,6 +45,16 @@ jobs:
       - name: 重建 web 前端
         run: task build:console
 
+      # 发布二进制内嵌的是刚重建的 webroot，但 tag 必须指向自洽的树：
+      # 若已提交 webroot 过期，此后任何人纯 Go 构建（无 npm）得到的都是旧前端，
+      # 与发布产物不一致。发布前判红，先把 webroot 提交进去。
+      - name: webroot 漂移检查
+        run: |
+          git diff --exit-code core/internal/console/webroot || {
+            echo "::error::web/ 有改动但未提交重建后的 core/internal/console/webroot：本地跑 task build:console 一并提交，再重新打 tag。"
+            exit 1
+          }
+
       - name: 测试
         run: task test
 
