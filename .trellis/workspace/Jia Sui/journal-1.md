@@ -750,3 +750,25 @@ Phase 3.3 的 spec 回灌。先盘点后动笔：t.Parallel 约束、自证前�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 29: 升级测试跨平台化 + webroot 漂移锁落地
+<!-- trellis-session: v=2 fp=96ba55b135e1070d -->
+
+**Date**: 2026-09-30
+**Task**: 升级测试跨平台化 + webroot 漂移锁落地
+**Branch**: `master`
+
+### Summary
+
+upgrade 测试 fixture 资产名 8 处改 runtime.GOOS（含 0755 断言的 Windows 守卫），套件任意 GOOS 成立；ci.yml 首次入库，与 release.yml 一同在 build:console 后加 git diff --exit-code webroot 漂移锁，构建确定性经实测（同源产物逐字节一致）。流程教训：动代码的请求先建 task 再动手，本次系补录（task→PRD→manifest→check→spec 更新→特性分支提交→归档）。遗留：push 后观察真实 CI 判红/判绿。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0474be5` | test(cli): 升级测试资产名跟宿主 GOOS；ci: 落地 PR 门禁与 webroot 漂移锁 |
+
+### Status
+
+[OK] **Completed**
