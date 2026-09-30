@@ -772,3 +772,111 @@ upgrade 测试 fixture 资产名 8 处改 runtime.GOOS（含 0755 断言的 Wind
 ### Status
 
 [OK] **Completed**
+
+
+## Session 30: 子代理运输层多扩展兼容：GG+NB 双适配器落地
+<!-- trellis-session: v=2 fp=7ec460a0c36b9653 -->
+
+**Date**: 2026-09-30
+**Task**: 子代理运输层多扩展兼容：GG+NB 双适配器落地
+**Branch**: `research/subagent-compat`
+
+### Summary
+
+specrune_subagent 的运输层从单一 GG 接缝改为 SubagentTransport 可插拔接口 + GG/NB 双完整适配器：GG 现路径下沉（终态词表补 steered 修悬挂、服务探测禁止缓存），NB 新增（rpc v1 ping 探测/spawn/status/stop + async-complete 事件 + run 工件防御式判别）；等待编排收敛为运输无关的通用层；降级文案按三态归因（未安装/GG 服务被撤销/Lite 不受支持）；agent 定义 frontmatter 收敛为三家交集扁平标量。规格侧：§2 子代理行改写、§4.5 墓碑+新裁决、新增 §30 钉全部接缝字面量契约。落盘经 init --pi/update --force 重建并与 embed 源逐字节校验一致。
+
+### Main Changes
+
+- core/internal/trellis/piplatform/extension.ts：常量区收拢接缝字面量；SubagentTransport 接口 + GG/NB 两适配器；dispatchSubagent 拆通用编排；resolveTransport 探测（GG 现查不缓存、NB ping/ready 按会话缓存）
+- core/internal/trellis/piplatform/agents/specrune-{implement,check,research}.md：description 由 YAML 块标量压成单行扁平标量（§30.5 交集约束）
+- core/internal/cli/pi_extension_bridge_test.go：+TestPiExtensionSubagentTransportContract（接口/字面量唯一性/探测顺序/steered/无 GG 缓存）与 +TestPiAgentDefinitionsIntersectionFrontmatter
+- docs/需求规格.md：§2 子代理决策行改写（2026-09-30）、§3.1 组件树、§4.5 运输层裁决转墓碑+新裁决段、§6.1-6、§7 #625/626、新增 §30（探测顺序/两适配器接缝契约/状态归一/agent 交集/守护机制/非目标）
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] core: go test ./... 全过（含新增 2 个守卫测试）；go vet ./... 干净
+- [OK] Node26 type-stripping 加载扩展通过；14 项端到端模拟（假宿主+假服务+假 CLI）全过：GG 事件路径、steered 纯轮询收敛、超时中止、failed→isError、裸装/GG 撤销/Lite 三态降级、NB ping+rpc spawn+async-complete、stop 即发即忘、details 形状不变
+- [OK] 落盘同步：init --pi / update --force 重建 .pi/，与 embed 源 diff 逐字节一致；specs --check 需求规格 0 悬空引用
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- NB 实机冒烟（GG/NB 互斥安装需临时换装用户级 packages）：确认 RPC spawn 回信字段名、async-complete payload 形状、NB 子会话可被 parentSession 判据识别
+- .trellis/spec/backend/ 指南存在 36 条既有悬空 path-ref（webroot、/api/*、internal/daemon 等，基线 44 条），与本任务无关待另行清理
+
+
+## Session 31: 质检轮：回归修复、e2e 资产入库、提交卫生
+<!-- trellis-session: v=2 fp=e273906e11393625 -->
+
+**Date**: 2026-09-30
+**Task**: 质检轮：回归修复、e2e 资产入库、提交卫生
+**Branch**: `research/subagent-compat`
+
+### Summary
+
+独立 specrune-check 检出 1 个行为回归（超时/中止丢掉部分产出）与 1 个假通过守卫（steered 裸串匹配），均已修复；一次性 e2e harness 入库为 21 断言可复现回归资产（打 7f7aa16 旧扩展 20/21，当前 21/21）；订正 Session 30 记录；回退 .version 误改、摘除模板清单机器态条目
+
+### Main Changes
+
+- extension.ts：TransportProbe.terminal 标志区分「记录在但未终态」与「取不到记录」；守卫测试 steered 断言钉在 GG_TERMINAL_STATES 初始化式；新增 extension_e2e_test.go + testdata/e2e/harness.mjs；需求规格 §30.4 补 250ms 抓取窗口语义、§30.6 补 e2e 守护条目；.trellis/.version 回退 0.0.0-dev；.template-hashes.json 摘 3 条机器态条目
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7f7aa16` | feat(piplatform): 子代理运输层可插拔，GG+NB 双适配器（§30） |
+| `e6f96de` | fix(piplatform): 修复质检发现的回归与假守卫，e2e 模拟入库 |
+
+### Testing
+
+- [OK] [OK] go test ./... 全过（含 TestSubagentE2E 21/21、TestNodeVersionGate）；go vet 干净；golangci-lint 0 issues；变异实测：旧扩展 20/21、删 steered 终态则 case2 FAIL、去掉 session_shutdown 隔离则 case15+17 FAIL
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- NB 实机冒烟（临时换装 pi-subagents 验证 RPC 字段名与 async-complete payload）；遗留：NB status DTO 不可判定时的无超时悬挂（schema 语义变更，另议）；.template-hashes 排除表补 .runtime/ 与 .specrune/ 前缀（另开任务）；.trellis/spec/backend/ 36 条既有悬空引用清理
+
+
+## Session 32: NB 实机冒烟与形状对齐收尾
+<!-- trellis-session: v=2 fp=0affc4154449d4c1 -->
+
+**Date**: 2026-09-30
+**Task**: NB 实机冒烟与形状对齐收尾
+**Branch**: `research/subagent-compat`
+
+### Summary
+
+临时换装 pi-subagents 实机冒烟：初版 NB 适配器三处形状假设全错（最严重是 spawn 回信 runId 实际在 data.details.runId，导致每次派发把成功误报为失败），已按实测原始载荷对齐；e2e 夹具同步改用真实形状并加 3 条断言钉住（runId 只在 details、state 无 outcome、无证据收敛按 failed）；二次冒烟 details.state=completed 全绿
+
+### Main Changes
+
+- extension.ts：nbRunIdFromReply 取 data.details.runId；终态词源加 state；status DTO 走 parseNbStatus 三级证据（run 快照→results→processTerminal observed）；status/stop 参数改 runId；消费 ping 广告 capabilities.status；harness 24 断言；§7 #625/#626 与 §30.2/§30.3 订正；新增 research/nb-real-shapes.md
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `39dac23` | fix(piplatform): NB 适配器对齐实机形状（实机冒烟抓出三处错位） |
+| `44b431f` | test(piplatform): 补 e2e 用例 21「无证据收敛」不变量，双向可追 |
+
+### Testing
+
+- [OK] [OK] go test ./... 全过；go vet 干净；e2e 24/24（变异：顶层 runId→17/23，词源去 state→19/23，删 observed 支→红 1 条）；实机冒烟二次 state=completed/isError=false/subagentId 有值（首轮因提示把 150 当秒实为 150ms 而 timeout，会话记录核出，模型转述不可信）；settings 与备份逐字节一致
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 遗留（另开任务）：template-hashes 排除表补 .runtime/ 与 .specrune/ 前缀；.trellis/spec/backend/ 36 条陈旧悬空清理；短别名 research/check/implement 必然落空的既有怪癖；e2e 套件 Windows 跳过（假 CLI 为 POSIX sh）

@@ -157,3 +157,143 @@ func TestPiExtensionHasNoBudgetConstant(t *testing.T) {
 		t.Error("pi 扩展缺少桥不可用时的降级兜底超时——桥挂住会拖住推理循环（§26.5）")
 	}
 }
+
+// TestPiExtensionSubagentTransportContract 钉住子代理运输层的字面量契约
+// （需求规格 §30）。
+//
+// 缘起：接缝字面量（GG 的服务符号、事件名，NB 的 RPC 通道名）在扩展里都是
+// 裸字符串，无 import 可依赖，上游改名只会静默失联——服务取不到还有「未安装」
+// 兜底，事件名变了则事件路径死、轮询路径活，半失效更难察觉。集中常量区 +
+// 「每个字面量全源恰一次」是可机械检查的形态：字面量再出现必是有人绕过了常量。
+// 另钉住两个教训：GG 探测结果禁止缓存（2026-09-30 实测：任一子会话关停会
+// unpublish 共享服务且无再发布，接缝可在会话中途消失）；steered 必须在 GG
+// 终态集合里（它不走失败事件，事件丢失退化为纯轮询时漏掉它会悬挂到超时）。
+func TestPiExtensionSubagentTransportContract(t *testing.T) {
+	src := trellispi.ExtensionSource()
+
+	// 接口存在：运输层可插拔是 §30 的裁决本体，不是内部重构细节。
+	for _, want := range []string{
+		"interface SubagentTransport",
+		`name: "gotgenes" | "nicobailon"`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("pi 扩展缺少运输层契约要素 %q（§30）", want)
+		}
+	}
+
+	// 接缝字面量集中在常量区：每个恰好出现一次（定义处），其余引用常量。
+	for _, lit := range []string{
+		"@gotgenes/pi-subagents:service",
+		"subagents:completed",
+		"subagents:failed",
+		"subagents:started",
+		"subagents:rpc:v1:ready",
+		"subagents:rpc:v1:request",
+		"subagents:rpc:v1:reply:",
+		"subagent:async-complete",
+		"subagent:async-started",
+		"pi install npm:@gotgenes/pi-subagents",
+		"pi install npm:pi-subagents",
+		"pi-subagents-lite",
+	} {
+		if n := strings.Count(src, lit); n != 1 {
+			t.Errorf("接缝字面量 %q 出现 %d 次（应为 1：常量区定义一次，其余引用常量，§30.6）", lit, n)
+		}
+	}
+
+	// steered 在 GG 终态集合里：终态集合七值全收，缺它就是一条悬挂路径（§30.3）。
+	// 断言必须钉在集合的初始化式上，不能只查全源裸串——"steered" 同时出现在
+	// 状态类型联合与归一分支里，只查全源会在集合漏掉它时假通过（实测：把
+	// steered 从 GG_TERMINAL_STATES 删掉，裸串断言仍绿）。
+	tsStart := strings.Index(src, "const GG_TERMINAL_STATES")
+	if tsStart < 0 {
+		t.Fatal("pi 扩展缺少 GG 终态集合常量（§30.3）")
+	}
+	terminalSet := src[tsStart:]
+	if end := strings.Index(terminalSet, "]"); end >= 0 {
+		terminalSet = terminalSet[:end]
+	}
+	for _, want := range []string{"completed", "steered", "aborted", "stopped", "error"} {
+		if !strings.Contains(terminalSet, `"`+want+`"`) {
+			t.Errorf("GG 终态集合缺 %q——事件丢失退化为纯轮询时会悬挂到超时（§30.3）", want)
+		}
+	}
+
+	// 探测顺序 GG → NB（§30.2）：服务符号强信号先于 ping 往返。
+	start := strings.Index(src, "async function resolveTransport")
+	if start < 0 {
+		t.Fatal("pi 扩展缺少 resolveTransport——探测顺序是 §30.2 的字面量契约")
+	}
+	body := src[start:]
+	if end := strings.Index(body, "\n}\n"); end >= 0 {
+		body = body[:end]
+	}
+	gg := strings.Index(body, "getGotgenesService()")
+	nb := strings.Index(body, "detectNicobailon(pi)")
+	if gg < 0 || nb < 0 {
+		t.Error("resolveTransport 缺少 GG/NB 探测调用（§30.2）")
+	} else if gg > nb {
+		t.Error("探测顺序回归：GG 服务符号必须先于 NB ping（§30.2）")
+	}
+
+	// GG 探测结果禁止缓存：服务可在会话中途被任一子会话关停拆除（§30.2）。
+	// NB 的正结果缓存变量叫 nbAvailable；GG 侧出现同型缓存名即回归。
+	// 这条是按变量名拦的（文本守卫的固有上限）：改了名又缓存仍会漏网，
+	// 真正的兜底是上面「resolveTransport 体内现查 getGotgenesService()」——
+	// 把查找搬出派发路径会被那条抓住。
+	for _, banned := range []string{"ggAvailable", "ggCache", "gotgenesAvailable"} {
+		if strings.Contains(src, banned) {
+			t.Errorf("pi 扩展出现 GG 探测缓存 %q——GG 服务可被子会话关停拆除，必须每次派发现查（§30.2）", banned)
+		}
+	}
+}
+
+// TestPiAgentDefinitionsIntersectionFrontmatter 钉住 agent 定义的交集约束
+// （需求规格 §30.5）：三份定义的 frontmatter 只能用三家交集字段的扁平标量。
+//
+// GG 的解析器是真 YAML，Lite 是朴素解析器；`|` 块标量之类的 YAML 专有写法
+// 在 Lite 侧会解析失败。定义层不排它（Lite 虽不进本期运输，文件要能被读）。
+func TestPiAgentDefinitionsIntersectionFrontmatter(t *testing.T) {
+	agents := trellispi.Agents()
+	if len(agents) < 3 {
+		t.Fatalf("embed 代理定义只有 %d 份，embed 资产可能缺失", len(agents))
+	}
+	for _, a := range agents {
+		lines := strings.Split(a.Content, "\n")
+		if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
+			t.Fatalf("%s 缺少 frontmatter", a.Name)
+		}
+		end := -1
+		for i := 1; i < len(lines); i++ {
+			if strings.TrimSpace(lines[i]) == "---" {
+				end = i
+				break
+			}
+		}
+		if end < 0 {
+			t.Fatalf("%s frontmatter 未闭合", a.Name)
+		}
+		for _, line := range lines[1:end] {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+				continue
+			}
+			idx := strings.Index(trimmed, ":")
+			if idx < 0 {
+				t.Errorf("%s frontmatter 行不是扁平键值: %q（§30.5）", a.Name, line)
+				continue
+			}
+			key := strings.TrimSpace(trimmed[:idx])
+			value := strings.TrimSpace(trimmed[idx+1:])
+			switch key {
+			case "name", "description", "tools", "model", "thinking", "max_turns":
+				// 三家交集字段（§30.5）。
+			default:
+				t.Errorf("%s frontmatter 字段 %q 不在三家交集内（§30.5）", a.Name, key)
+			}
+			if strings.HasPrefix(value, "|") || strings.HasPrefix(value, ">") {
+				t.Errorf("%s frontmatter 字段 %q 用了块标量——Lite 朴素解析器会解析失败（§30.5）", a.Name, key)
+			}
+		}
+	}
+}
