@@ -15,6 +15,9 @@
 //     三处不符（runId 的层级、终态词源、status DTO 结构），于是整套断言为一个
 //     现实中不存在的接口全绿，而真机上把成功误报成失败。夹具与现实脱节比没有
 //     覆盖更坏——它给错误形状背书。
+//   - 「无证据收敛」的不变量（21 号用例）：NB 进程已 observed 但三处证据源全
+//     交白卷时，删掉那一支就会退化成干等到超时——结果与合法的超时不可区分，
+//     既不收敛也不谎报的中间地带一旦被清掉，失败模式对用户完全隐形。
 // 同理，「运行中记录不可当终态」这条不变量也是它钉的：漏了就等于半个 run 被
 // 判成功，模型拿到一句空结论还以为子代理跑完了。
 //
@@ -732,6 +735,75 @@ function nbAsyncComplete(runId, { agent = "specrune-research", output = "NB-OK",
     r.details?.state === "completed" && r.details?.subagentId === id && r.isError !== true
     && t.includes(output) && !t.includes(summaryLeak),
     `details=${JSON.stringify(r.details)} text=${t.slice(0, 120)}`);
+}
+
+// ── 21. NB 进程已退出但读不出成败词 → 收敛为 failed（不是等到超时，也不是谎报成功）──
+//
+// 规格 §30.3 允许「无证据收敛」的唯一情形，实机 DTO 形状：终态词表里没有 run 的
+// 任何词（run 快照的 state 是 unknown 这类不可解码值），details.results 空，但
+// processTerminal.state 是 observed——NB 明确说子进程退出了，只是不给出可解码的
+// 成败证据。三个终态证据源（run 快照词 / results[] / 进程退出证明）里前两个交白卷，
+// 第三个证明「别再等了」。
+//
+// 错法各有一种，且都静默：把 observed 当成「还在跑」就一直轮询，编排器等到超时，
+// 子代理白跑一轮（症状与 12 号用例的合法超时一模一样，从结果上分不开）；反过来
+// 拿 observed 直接判 completed 则是把没证据的 run 说成成功，模型拿着一句空结论
+// 以为子代理跑完了。判据因此必须同时钉住三件事：
+//   ① 收敛为 failed 且 isError，措辞含「结果不可读」（without a readable outcome）——
+//      证明走的是 observed 分支而不是别的失败路径；
+//   ② 用时远小于本例的 timeout——证明是轮询拿到证据后主动收敛，不是被超时兜底；
+//   ③ results 为空，所以文本里既没有产出也不该出现成功措辞。
+{
+  const host = makeHost({});
+  const bus = host.bus;
+  const id = "nb-no-outcome";
+  // 不可解码的 run 状态词。守卫用的词表是扩展 NB_OUTCOME_OK/FAILED/ABORTED 的
+  // 镜像：镜像漂了就红在这里，而不是让本用例悄悄退化成「靠 run 快照的词收敛」，
+  // 那正是它要防的近邻误判。
+  const UNDECODABLE = "unknown";
+  const OUTFALL_WORDS = new Set([
+    "ok", "success", "succeeded", "completed", "complete", "done", "finished",
+    "error", "failed", "failure", "timeout", "timed-out",
+    "aborted", "abort", "cancelled", "canceled", "stopped", "stop",
+  ]);
+  if (UNDECODABLE.toLowerCase().split(/[^a-z]+/).some((w) => OUTFALL_WORDS.has(w))) {
+    throw new Error("夹具形状漂了：用于本用例的 state 变成可解码词，判据会退化成走 run 快照");
+  }
+  fakeNb(bus, (env, reply) => {
+    if (env.method === "ping") reply({ data: nbPingData() });
+    else if (env.method === "spawn") {
+      // 刻意不发 subagent:async-started/async-complete：事件路径整条抽掉，
+      // 逼适配器只能靠 status 轮询收敛。
+      reply({ data: nbSpawnData(id) });
+    } else if (env.method === "status") {
+      const target = env.params?.runId;
+      if (typeof target !== "string" || !target) return;
+      const data = nbStatusData(target, {
+        state: UNDECODABLE,      // run 快照有记录，但状态词不可解码
+        processTerminal: "observed", // 进程确已退出
+        results: [],             // 产出为空
+      });
+      // 形状守卫：三处证据源必须同时是「交白卷」形态，任一被顺手填上真值
+      // （比如给 results 塞一条记录）本用例就名不副实了。
+      const run = data.asyncSnapshot.runs[0];
+      if (data.details.results.length !== 0 || run.state !== UNDECODABLE
+        || data.details.lifecycleStatus.processTerminal.state !== "observed") {
+        throw new Error("夹具形状漂了：observed 分支需要 run 词不可解码 + results 空 + 进程已退出");
+      }
+      reply({ data });
+    }
+  });
+  const t0 = Date.now();
+  // timeout 给 4s，轮询间隔 500ms：真收敛应落在 1s 上下，用时上限取 2s，
+  // 夹在「远小于 timeout」与「不会因机器慢而假红」之间。
+  const r = await dispatch(host, { timeout: 4000 });
+  const elapsed = Date.now() - t0;
+  const t = String(r.content[0].text);
+  check("NB 进程已退出但无可解码成败词 → 收敛 failed（结果不可读，且非等到超时）",
+    r.details?.state === "failed" && r.isError === true && r.details?.subagentId === id
+    && t.includes("without a readable outcome") && !t.includes("completed")
+    && elapsed < 2000,
+    `details=${JSON.stringify(r.details)} elapsed=${elapsed}ms text=${t.slice(0, 120)}`);
 }
 
 const failed = results.filter((r) => !r.ok);
