@@ -2,13 +2,14 @@
  * SpecRune — Pi Agent 扩展
  *
  * 职责边界（有意做窄）：这个文件不做任何领域逻辑。
- * 会话上下文编译、任务状态推导、注入快照留存，全部在 SpecRune 守护进程里；
- * 子代理的运输层是 pi-subagents 的进程内派发服务（§4.5）。扩展只做四件事：
+ * 会话上下文编译、任务状态推导、注入快照留存，全部在 Go 侧；子代理的运输层
+ * 可插拔（SubagentTransport 接口，§4.5 / §30）：GG 与 NB 双适配器，每次派发
+ * 现场探测、探测到哪个用哪个。扩展只做四件事：
  *   1. 解析项目根；
  *   2. 按 Pi 的事件契约转发；
  *   3. 把结果摆到 Pi 能消费的位置；
  *   4. 派发子代理：先异步调 `context compile` 拿编译产物与快照 id，
- *      再交给 pi-subagents 起进程内子会话并等待终态。
+ *      再交给所选适配器起子会话，经通用等待编排收敛终态。
  *
  * 上游 Trellis 的等价扩展有 2100 余行，因为它在扩展进程内重新实现了一遍
  * 上下文编译（YAML 解析、JSONL 读取、路径归一化）。那份实现与它命令行侧的
@@ -62,6 +63,29 @@ const BRIDGE_FALLBACK_MS = 1_500;
 const CLI_TIMEOUT_MS = 20000;
 const RUNTIME_CONTEXT_TYPE = "specrune-runtime-context";
 const TOOL_NAME = "specrune_subagent";
+
+// ── 子代理运输层接缝字面量（§30） ──────────────────────────────────
+//
+// 这些裸字符串是各 subagent 扩展的跨扩展接缝，没有 import 可依赖：上游改名
+// 只会静默失联——服务取不到还有「未安装」兜底，事件名变了则事件路径死、轮询
+// 路径活，半失效更难察觉（D1/D9/D11 教训）。它们全部集中在这里，每个字面量
+// 在本源里恰好出现一次（定义处），其余位置一律引用常量；守卫测试按此钉住。
+
+// GG（@gotgenes/pi-subagents）：Symbol 服务 + 复数前缀生命周期事件。
+const GG_SERVICE_KEY = "@gotgenes/pi-subagents:service";
+const GG_EVENT_COMPLETED = "subagents:completed";
+const GG_EVENT_FAILED = "subagents:failed";
+const GG_EVENT_STARTED = "subagents:started";
+const GG_INSTALL_CMD = "pi install npm:@gotgenes/pi-subagents";
+
+// NB（pi-subagents，nicobailon）：版本化事件 RPC + 单数前缀生命周期事件
+// （与 GG 的复数前缀相向，别混）。
+const NB_RPC_READY = "subagents:rpc:v1:ready";
+const NB_RPC_REQUEST = "subagents:rpc:v1:request";
+const NB_RPC_REPLY_PREFIX = "subagents:rpc:v1:reply:";
+const NB_EVENT_ASYNC_COMPLETE = "subagent:async-complete";
+const NB_EVENT_ASYNC_STARTED = "subagent:async-started";
+const NB_INSTALL_CMD = "pi install npm:pi-subagents";
 
 // 与守护进程侧 trellis.InjectionSentinel 同值：编译产物不含哨兵，由扩展
 // 置于 prompt 之首，保持「上下文块可被识别去重」的约定（§4.3-2）。
@@ -272,38 +296,530 @@ class HookBridge {
 
 const bridge = new HookBridge();
 
-// ── pi-subagents 进程内服务（§4.5） ──────────────────────────────────
+// ── 子代理运输层（§4.5 / §30：可插拔，GG+NB 双适配器） ──────────────────
+
+// GG 的七值状态词表（§30.3）。steered 是终态但非错误：事件路径它走完成通道；
+// 事件丢失退化为纯轮询时，终态集合若漏了它，等待会悬挂到 timeout。
+type GotgenesStatus = "queued" | "running" | "completed" | "steered" | "aborted" | "stopped" | "error";
+
+// GG 终态集合（七值全收，缺一个就是一种悬挂路径）；归一映射在适配器内。
+const GG_TERMINAL_STATES = new Set<GotgenesStatus>(["completed", "steered", "aborted", "stopped", "error"]);
+const POLL_INTERVAL_MS = 500;
 
 interface SubagentRecord {
   id: string;
   type: string;
-  status: "queued" | "running" | "completed" | "steered" | "aborted" | "stopped" | "error";
+  status: GotgenesStatus;
   result?: string;
   error?: string;
 }
 
+// GG 服务接口：本扩展只声明结构化子集，真服务实现更多方法即可。
 interface SubagentsService {
   spawn(type: string, prompt: string, options?: { description?: string; foreground?: boolean }): string;
   getRecord(id: string): SubagentRecord | undefined;
   abort(id: string): boolean;
 }
 
-// 服务经 Symbol.for 发布在 globalThis（pi-subagents 的跨扩展公共接缝）。
-// 不走动态 import：扩展落在项目目录里，模块解析看不到 agent 级 npm 树，
-// 而发布路径对「装没装、开没开」的判定语义完全一致。
-const SUBAGENTS_SERVICE_KEY = Symbol.for("@gotgenes/pi-subagents:service");
+// 服务经 Symbol.for 发布在 globalThis（GG 的跨扩展公共接缝）。不走动态 import：
+// 扩展落在项目目录里，模块解析看不到 agent 级 npm 树，而发布路径对「装没装、
+// 开没开」的判定语义完全一致。
+const SUBAGENTS_SERVICE_KEY = Symbol.for(GG_SERVICE_KEY);
 
-function getSubagentsService(): SubagentsService | undefined {
+// 返回值**禁止缓存**（§30.2）：GG 在任一 in-process 子会话关停时会 unpublish
+// 共享服务且无再发布路径（2026-09-30 实测，接缝在本进程内永久失效直至重启
+// pi），服务可在会话中途消失——每次派发现查。
+function getGotgenesService(): SubagentsService | undefined {
   return (globalThis as Record<symbol, unknown>)[SUBAGENTS_SERVICE_KEY] as
     | SubagentsService
     | undefined;
 }
 
-// 终态集合与状态映射对齐 pi-subagents 的 SubagentStatus：completed 之外
-// 的终态（error / aborted / stopped）全部按失败呈现，绝不把「体面地失败」
-// 当成功报给模型。
-const TERMINAL_STATES = new Set(["completed", "aborted", "stopped", "error"]);
-const POLL_INTERVAL_MS = 500;
+// 扩展自有四值词表（§4.5 / §30.4）：接口只出口这四个，各包词表（GG 七值、
+// NB run 工件 outcome 体系）关进各自适配器内部。
+type SubagentState = "completed" | "failed" | "aborted" | "timeout";
+
+// 归一后的终态（不含 timeout——它由通用编排的计时器产生，适配器不感知）。
+interface TransportTerminal {
+  state: "completed" | "failed" | "aborted";
+  result?: string;
+  error?: string;
+}
+
+// 状态查询的一次回读。terminal=false 表示「记录在、但还没到终态」：编排层据此
+// 继续等（不能据此收敛），只在超时/中止的抓取里取它的 result 当部分产出。
+// 保留这条是为了不丢「跑到一半的产出」——改造前超时路径直接回传 getRecord
+// 记录，无论是否终态，模型拿得到半截结果。
+interface TransportProbe {
+  terminal: boolean;
+  state?: "completed" | "failed" | "aborted";
+  result?: string;
+  error?: string;
+}
+
+/**
+ * 可插拔运输层接缝（§30）。一个实现 = 一种 subagent 扩展的进程内接缝。
+ *
+ * 前提（递归闸门，§30.3）：实现创建的子会话必须能被 session_start 的
+ * parentSession 判据识别（GG 与 NB 的进程内子会话都经 newSession({parentSession})）；
+ * 做不到的实现必须自行承担递归风险并在适配器内另设闸门。
+ *
+ * 完成通知由实现收敛为一次性 onTerminal，不得重复打扰父会话；终态事件订阅
+ * 必须先于实际 spawn 完成（同一轮事件循环内同步完成，事件派发不能插进订阅
+ * 与 spawn 之间）——这是 GG 现路径的竞态约束，NB 同构遵守。
+ */
+interface SubagentTransport {
+  readonly name: "gotgenes" | "nicobailon";
+  /**
+   * 派发并注册终态/进度回调。GG 同步返回 id；NB 经 RPC 往返，返回 Promise
+   * （回信失败或超时则 reject，编排层把它呈现为 failed）。dispose 退订 spawn
+   * 内部注册的全部监听，由编排层在收敛时调用，不让监听器跨派发泄漏。
+   */
+  spawn(
+    agentType: string,
+    prompt: string,
+    opts: {
+      description?: string;
+      onTerminal: (t: TransportTerminal) => void;
+      onStarted?: () => void;
+    },
+  ): { id: string; dispose: () => void } | Promise<{ id: string; dispose: () => void }>;
+  /**
+   * 状态查询兜底：查不到（id 不存在/无回信）返回 null。查得到但未终态时返回
+   * `{terminal: false, result?, error?}`——编排层不据此收敛，只在超时/中止的
+   * 抓取里取部分产出。NB 走 RPC，故为异步。
+   */
+  pollOnce(id: string): Promise<TransportProbe | null>;
+  abort(id: string): boolean;
+}
+
+// ── GG 适配器（现状下沉，行为不变，§30.3） ──────────────────────────
+
+function createGotgenesTransport(pi: PiApi, svc: SubagentsService): SubagentTransport {
+  return {
+    name: "gotgenes",
+    spawn(agentType, prompt, opts) {
+      let agentId: string | null = null;
+      const matches = (data: unknown): data is SubagentRecord =>
+        !!data && typeof data === "object" && agentId !== null && (data as { id?: unknown }).id === agentId;
+      const offs: Array<() => void> = [];
+      const subscribe = (channel: string, handler: (data: unknown) => void) => {
+        const off = pi.events?.on?.(channel, handler);
+        if (typeof off === "function") offs.push(off);
+      };
+
+      // 先订阅后 spawn：两者在同一轮事件循环里同步完成，事件派发不可能插进中间。
+      // GG 的完成事件对 steered 一并发出（非错误终态都走它），这里一律按成功收敛。
+      subscribe(GG_EVENT_COMPLETED, (data) => {
+        if (matches(data)) opts.onTerminal({ state: "completed", result: data.result, error: data.error });
+      });
+      subscribe(GG_EVENT_FAILED, (data) => {
+        if (!matches(data)) return;
+        opts.onTerminal({
+          state: data.status === "error" ? "failed" : "aborted",
+          result: data.result,
+          error: data.error,
+        });
+      });
+      subscribe(GG_EVENT_STARTED, (data) => {
+        if (matches(data)) opts.onStarted?.();
+      });
+
+      // foreground: true 绕过并发队列、让 GG 内联渲染进度；服务本身仍立即返回
+      // id，等待逻辑在通用编排这边。
+      const id = svc.spawn(agentType, prompt, { foreground: true, description: opts.description });
+      agentId = id;
+      return {
+        id,
+        dispose: () => {
+          for (const off of offs) {
+            try {
+              off();
+            } catch {
+              // 退订失败不影响结果交付。
+            }
+          }
+        },
+      };
+    },
+    async pollOnce(id) {
+      const rec = svc.getRecord(id);
+      if (!rec) return null;
+      // 记录在但未终态（queued/running）也要回传：超时/中止的抓取要拿它的
+      // result 保住「跑到一半的产出」。编排层看 terminal 决定是否收敛。
+      const terminal = GG_TERMINAL_STATES.has(rec.status);
+      return {
+        terminal,
+        state: terminal
+          ? rec.status === "completed" || rec.status === "steered"
+            ? "completed"
+            : rec.status === "error"
+              ? "failed"
+              : "aborted"
+          : undefined,
+        result: rec.result,
+        error: rec.error,
+      };
+    },
+    abort(id) {
+      return svc.abort(id);
+    },
+  };
+}
+
+// ── NB 适配器（新增，§30.3） ──────────────────────────────────────
+
+// NB 没有同步服务对象，事件总线 RPC 是它唯一的程序化调用形态。这些超时只覆盖
+// 一次事件总线往返：ping 探测在派发关键路径上，必须远小于用户可感知；spawn/status
+// 已经在等待编排内部，宽一些不阻塞主进程。
+const NB_PING_TIMEOUT_MS = 2_000;
+const NB_RPC_TIMEOUT_MS = 10_000;
+
+// NB 正探测结果的会话内缓存：宿主介导接缝不会被模块状态拆除（§30.2），ping
+// 往返没必要每次派发都付。负结果不缓存（NB 可能稍后才加载完）。
+let nbAvailable = false;
+// ping 广告的 capabilities.status：NB 明确说它支不支持 status RPC。false 时
+// pollOnce 直接省掉那次必无回应的往返（实测广告形状：{status:true,
+// statusProjection, asyncSpawn, steer, stop, resume, processTerminalProof…}）。
+let nbStatusSupported: boolean | undefined;
+
+interface NbRpcReply {
+  version?: number;
+  requestId?: string;
+  success?: boolean;
+  data?: unknown;
+  error?: { code?: string; message?: string };
+}
+
+function nbRequestId(): string {
+  return `specrune-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// 单次 RPC 往返：发请求信封，等按 requestId 定址的回信。onReply 在回信处理内
+// **同步**回调：spawn 的 runId 必须在事件循环继续之前就位，否则紧随回信到达的
+// 终态事件会因 id 未填而漏配。
+function nbRpc(
+  pi: PiApi,
+  method: string,
+  params: unknown,
+  timeoutMs: number,
+  onReply?: (reply: NbRpcReply) => void,
+): Promise<NbRpcReply> {
+  return new Promise<NbRpcReply>((resolveRpc, rejectRpc) => {
+    const requestId = nbRequestId();
+    const on = pi.events?.on;
+    const emit = pi.events?.emit;
+    if (typeof on !== "function" || typeof emit !== "function") {
+      rejectRpc(new Error("pi.events bus is unavailable"));
+      return;
+    }
+    let settled = false;
+    const off = on(`${NB_RPC_REPLY_PREFIX}${requestId}`, (data: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (typeof off === "function") off();
+      const reply = (data || {}) as NbRpcReply;
+      onReply?.(reply);
+      resolveRpc(reply);
+    });
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      if (typeof off === "function") off();
+      rejectRpc(new Error(`pi-subagents RPC ${method} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    emit.call(pi.events, NB_RPC_REQUEST, { version: 1, requestId, method, params });
+  });
+}
+
+// NB 的终态证据与形状全部来自 2026-09-30 实机探测（research/nb-real-shapes.md，
+// 抓 ping/spawn/status 回信与 async 事件原始载荷）。终态事件（NB_EVENT_ASYNC_COMPLETE
+// 通道）的载荷顶层是 `state`（实测 "complete"）与 `success`，
+// **没有** outcome 字段——初版按 outcome/status 解析，实机全部落空：run 照样跑完，
+// 但同步抛了「spawn reply carried no run id」把成功误报成失败。故词源含 state。
+// 判定不了返回 null 交给下一条路径，只在有确凿终态证据时才收敛。
+const NB_OUTCOME_OK = new Set(["ok", "success", "succeeded", "completed", "complete", "done", "finished"]);
+const NB_OUTCOME_FAILED = new Set(["error", "failed", "failure", "timeout", "timed-out"]);
+const NB_OUTCOME_ABORTED = new Set(["aborted", "abort", "cancelled", "canceled", "stopped", "stop"]);
+
+function nbText(v: unknown): string | undefined {
+  return typeof v === "string" && v.trim() ? v : undefined;
+}
+
+function nbRecord(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+}
+
+function nbRecords(v: unknown): Record<string, unknown>[] {
+  return Array.isArray(v) ? v.map(nbRecord).filter((r): r is Record<string, unknown> => r !== null) : [];
+}
+
+// 产出口径：results[].output 最干净（实测顶层 summary 带 "agent:\\n" 前缀）。
+// 多结果按空行拼接；空则退回 output/result/summary。
+function nbOutputs(o: Record<string, unknown>): string | undefined {
+  const parts: string[] = [];
+  for (const r of nbRecords(o["results"])) {
+    const out = nbText(r["output"]) ?? nbText(r["summary"]);
+    if (out) parts.push(out);
+  }
+  if (parts.length > 0) return parts.join("\n\n");
+  return nbText(o["output"]) ?? nbText(o["result"]) ?? nbText(o["summary"]);
+}
+
+function nbErrorText(o: Record<string, unknown>): string | undefined {
+  return (
+    nbText(o["error"]) ??
+    nbText(o["reason"]) ??
+    nbText(nbRecords(o["results"]).find((r) => r["success"] === false)?.["error"]) ??
+    nbText(o["summary"])
+  );
+}
+
+function parseNbTerminal(data: unknown): TransportTerminal | null {
+  const o = nbRecord(data);
+  if (!o) return null;
+  const words =
+    `${String(o["outcome"] ?? "")} ${String(o["status"] ?? "")} ${String(o["state"] ?? "")}`.toLowerCase();
+  // 只信 success:false（run 级失败标志），不信 success:true——它也可能是
+  // 「这次调用成功」而不是「这个 run 成功」，误判成功比多等一轮轮询危险。
+  if (o["success"] === false) {
+    return { state: "failed", error: nbErrorText(o) ?? "subagent run failed" };
+  }
+  if (o["timedOut"] === true) {
+    return {
+      state: "failed",
+      error: nbText(o["error"]) ?? "subagent run hit its time/turn limit",
+    };
+  }
+  const has = (set: Set<string>): boolean => words.split(/[^a-z]+/).some((w) => set.has(w));
+  if (has(NB_OUTCOME_OK)) {
+    return { state: "completed", result: nbOutputs(o), error: nbText(o["error"]) };
+  }
+  if (has(NB_OUTCOME_FAILED)) {
+    return { state: "failed", error: nbErrorText(o) ?? "subagent run failed" };
+  }
+  if (has(NB_OUTCOME_ABORTED)) {
+    return { state: "aborted", error: nbErrorText(o) };
+  }
+  return null;
+}
+
+// status DTO 与终态事件是两种形状（实测）：status 的 data 是
+// {text, details:{results, lifecycleStatus:{processTerminal:{state}}},
+//  asyncSnapshot:{runs:[{id, state}]}}。终态判定顺序：run 快照的 state 词 →
+// details.results[].success/output → 进程退出证明 processTerminal.state
+// （pending|observed|unknown|not-started）。三者都读不出成败词时，只在
+// observed（进程确已退出）时收敛，且按「不误判成功」报 failed 并注明结果不可读——
+// 不无限等，也不谎报成功。
+function parseNbStatus(data: unknown, id: string): TransportProbe {
+  const o = nbRecord(data) ?? {};
+  const details = nbRecord(o["details"]) ?? {};
+  const results = nbRecords(details["results"]);
+  const run = nbRecords(nbRecord(o["asyncSnapshot"])?.["runs"]).find((r) => r["id"] === id);
+  if (run) {
+    const t = parseNbTerminal({ state: run["state"], success: run["success"], results });
+    if (t) return { terminal: true, ...t };
+  }
+  if (results.length > 0) {
+    const failed = results.find((r) => r["success"] === false);
+    if (failed) {
+      return { terminal: true, state: "failed", error: nbErrorText(failed) ?? "subagent run failed" };
+    }
+    return { terminal: true, state: "completed", result: nbOutputs({ results }) };
+  }
+  const ptState = String(nbRecord(nbRecord(details["lifecycleStatus"])?.["processTerminal"])?.["state"] ?? "");
+  if (ptState === "observed") {
+    return {
+      terminal: true,
+      state: "failed",
+      error: "subagent run ended without a readable outcome (NB process terminal observed)",
+    };
+  }
+  return { terminal: false };
+}
+
+// RPC 回信信封是 {version, requestId, method, success, data:{text, details}}——
+// run id 在 data.details.runId（实测；顶层 runId/id 与 asyncId 只作防御性退回项）。
+function nbRunIdFromReply(data: unknown): string | null {
+  const o = nbRecord(data) ?? {};
+  const details = nbRecord(o["details"]) ?? {};
+  for (const v of [details["runId"], details["asyncId"], o["runId"], o["id"]]) {
+    const s = nbText(v);
+    if (s) return s;
+  }
+  return null;
+}
+
+function createNicobailonTransport(pi: PiApi): SubagentTransport {
+  const subscribe = (channel: string, handler: (data: unknown) => void): (() => void) => {
+    const off = pi.events?.on?.(channel, handler);
+    return typeof off === "function" ? off : () => {};
+  };
+  return {
+    name: "nicobailon",
+    spawn(agentType, prompt, opts) {
+      // 先订阅终态/进度事件，后发 spawn 请求：runId 在回信里才知道，闭包先拿
+      // null，事件到达时 runId 已由回信的同步钩子填上——与 GG 的「订阅先于
+      // spawn」竞态约束同构。
+      let runId: string | null = null;
+      let done = false;
+      const offs: Array<() => void> = [];
+      const matches = (data: unknown): boolean => {
+        if (!data || typeof data !== "object" || runId === null) return false;
+        const o = data as Record<string, unknown>;
+        return o["runId"] === runId || o["id"] === runId;
+      };
+      const finishOnce = (t: TransportTerminal): void => {
+        if (done) return;
+        done = true;
+        for (const off of offs) off();
+        opts.onTerminal(t);
+      };
+      offs.push(
+        subscribe(NB_EVENT_ASYNC_COMPLETE, (data) => {
+          if (!matches(data)) return;
+          const t = parseNbTerminal(data);
+          // payload 判定不了终态就不判（不 finishOnce），留给轮询路径收敛。
+          if (t) finishOnce(t);
+        }),
+      );
+      offs.push(
+        subscribe(NB_EVENT_ASYNC_STARTED, (data) => {
+          if (matches(data)) opts.onStarted?.();
+        }),
+      );
+
+      // spawn 仅异步：前台语义由通用编排的等待达成，与现有异步等待模型天然
+      // 吻合，不阻塞主进程。async:true 显式声明我们要的是后台运行 + 自管等待。
+      return nbRpc(
+        pi,
+        "spawn",
+        { agent: agentType, task: prompt, description: opts.description, async: true },
+        NB_RPC_TIMEOUT_MS,
+        (reply) => {
+          runId = nbRunIdFromReply(reply.data);
+        },
+      ).then((reply) => {
+        if (reply.success !== true) {
+          throw new Error(nbText(reply.error?.message) ?? "pi-subagents RPC spawn failed");
+        }
+        if (runId === null) throw new Error("pi-subagents RPC spawn reply carried no run id");
+        return {
+          id: runId,
+          dispose: () => {
+            for (const off of offs) off();
+          },
+        };
+      })
+      .catch((err) => {
+        // 派发失败也要退订：否则每次失败的派发都漏两个事件监听器。
+        // 成功路径不走这里（dispose 交给编排层在收敛时调用）；finishOnce
+        // 已退订过的 off 重复调用无害（退订是幂等的）。
+        for (const off of offs) off();
+        throw err;
+      });
+    },
+    async pollOnce(id) {
+      // status DTO 与 GG record 完全不同（§30.3 实测）：终态证据在
+      // details.lifecycleStatus / asyncSnapshot.runs[]，产出在 details.results。
+      // ping 广告说没有 status 能力时省掉这次必无回应的往返。
+      if (nbStatusSupported === false) return null;
+      try {
+        const reply = await nbRpc(pi, "status", { runId: id }, NB_RPC_TIMEOUT_MS);
+        if (reply.success !== true) return null;
+        return parseNbStatus(reply.data, id);
+      } catch {
+        return null;
+      }
+    },
+    abort(id) {
+      // stop 即发即忘：接口要求同步返回，而回信异步到达，无从对应这次调用。
+      // 请求发出即视为已受理，真正的收敛由终态事件或轮询完成。
+      try {
+        pi.events?.emit?.(NB_RPC_REQUEST, {
+          version: 1,
+          requestId: nbRequestId(),
+          method: "stop",
+          params: { runId: id },
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+// ── 运输层探测与降级（§30.2，每次派发现场执行） ────────────────────
+
+async function detectNicobailon(pi: PiApi): Promise<boolean> {
+  if (nbAvailable) return true;
+  try {
+    const reply = await nbRpc(pi, "ping", {}, NB_PING_TIMEOUT_MS);
+    // 探测只回答「接缝在不在」；能力广告只取 status 一项（决定要不要做轮询兜底），
+    // 其余能力位（steer/resume/cost…）本版不消费。
+    if (reply.success === true) {
+      nbAvailable = true;
+      const caps = nbRecord(nbRecord(reply.data)?.["capabilities"]);
+      if (caps && typeof caps["status"] === "boolean") nbStatusSupported = caps["status"];
+    }
+  } catch {
+    // 超时或无回信 = 未安装或未就绪；负结果不缓存。
+  }
+  return nbAvailable;
+}
+
+type TransportResolution = { transport: SubagentTransport } | { error: string };
+
+/**
+ * 每次派发现场选择运输层（§30.2）。顺序是契约：GG 服务符号 → NB ping/ready。
+ * GG 结果不缓存（服务可在会话中途被任一子会话关停拆除）；NB 正结果按会话缓存。
+ */
+async function resolveTransport(pi: PiApi): Promise<TransportResolution> {
+  const svc = getGotgenesService();
+  if (svc && typeof svc.spawn === "function") {
+    return { transport: createGotgenesTransport(pi, svc) };
+  }
+  if (await detectNicobailon(pi)) {
+    return { transport: createNicobailonTransport(pi) };
+  }
+  return { error: transportDegradeMessage(pi) };
+}
+
+// 降级文案必须能归因（§30.2 三态）：GG 装了但服务被撤销 ≠ 没装 ≠ Lite。
+// 工具面只用于文案归因，不参与运输层选择——「探测看接缝，不看工具名」。
+function transportDegradeMessage(pi: PiApi): string {
+  const tools = new Set<string>();
+  try {
+    for (const t of pi.getActiveTools?.() || []) tools.add(t);
+  } catch {
+    // 工具面拿不到就按最普通情况处理。
+  }
+  if (tools.has("get_subagent_result") || tools.has("steer_subagent")) {
+    return (
+      "@gotgenes/pi-subagents is installed but its service has been unpublished " +
+      "(known flaw: any finished in-process subagent tears the shared service down).\n" +
+      "  Restart pi to restore it, or switch to the nicobailon package:\n" +
+      `  ${NB_INSTALL_CMD}\n` +
+      '  Then add "npm:pi-subagents" to the packages list in your global pi settings and restart pi.'
+    );
+  }
+  if (tools.has("Agent")) {
+    return (
+      "pi-subagents-lite is detected, but it exposes no programmatic seam (no events, no service); " +
+      "specrune_subagent cannot drive it.\n" +
+      `  Install a supported transport instead: ${GG_INSTALL_CMD} or ${NB_INSTALL_CMD}\n` +
+      "  (add the package to the packages list in your global pi settings and restart pi)."
+    );
+  }
+  return (
+    "No compatible subagent extension is installed or enabled; specrune_subagent cannot dispatch.\n" +
+    `  Install one of: ${GG_INSTALL_CMD}\n` +
+    `                  ${NB_INSTALL_CMD}\n` +
+    "  Then add the package to the packages list in your global pi settings and restart pi."
+  );
+}
 
 interface PiContext {
   cwd?: string;
@@ -340,6 +856,7 @@ interface PiApi {
       channel: string,
       handler: (data: unknown) => void,
     ) => void | (() => void);
+    emit?: (channel: string, payload: unknown) => void;
   };
 }
 
@@ -562,26 +1079,28 @@ async function fetchBreadcrumb(root: string, key: string): Promise<string | null
   return null;
 }
 
-// ── 子代理派发（编译—派发两步模型，§4.5） ────────────────────────────
+// ── 子代理派发编排（编译—派发两步模型的第②③步，§4.5） ────────────────
 
 interface WaitOutcome {
-  state: "completed" | "failed" | "aborted" | "timeout";
-  record: SubagentRecord | null;
+  state: SubagentState;
+  subagentId?: string;
+  result?: string;
+  error?: string;
 }
 
 /**
- * spawn 一个进程内子代理并等待终态。
+ * 经所选运输层派发一个子代理并等待终态。
  *
- * 等待有三重保险：
- *   1. pi.events 订阅 subagents:completed / failed（先订阅后 spawn，
- *      两者在同一轮事件循环里同步完成，事件派发不可能插进中间）；
- *   2. getRecord 每 500ms 轮询兜底——事件丢失（宿主不发、订阅失败）
- *      也不能让等待悬挂；
- *   3. timeoutMs > 0 时到点 abort，外层信号中止同样映射为 abort。
+ * 等待编排运输无关（§30：订阅/轮询/超时/中止四路收敛，settled 一次性）：
+ *   1. 终态事件订阅先于 spawn（由 SubagentTransport 契约约束在实现内部完成）；
+ *   2. pollOnce 每 500ms 轮询兜底——事件丢失（宿主不发、订阅失败）
+ *      也不能让等待悬挂；回读出 terminal=false 只当「还在跑」，不据此收敛
+ *      （但超时/中止的抓取会取它的 result 保住部分产出）；
+ *   3. timeoutMs > 0 时到点 abort，外层信号中止同样映射为 aborted。
  */
-function dispatchSubagent(
+async function dispatchSubagent(
   pi: PiApi,
-  svc: SubagentsService,
+  transport: SubagentTransport,
   agentType: string,
   prompt: string,
   description: string,
@@ -590,13 +1109,15 @@ function dispatchSubagent(
   onUpdate?: (r: PiToolResult) => void,
 ): Promise<WaitOutcome> {
   let agentId: string | null = null;
+  let dispose: (() => void) | undefined;
   let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let poll: ReturnType<typeof setInterval> | undefined;
+  let polling = false;
   const offs: Array<() => void> = [];
 
   return new Promise<WaitOutcome>((resolveWait) => {
-    const finish = (state: WaitOutcome["state"], record: SubagentRecord | null) => {
+    const finish = (outcome: WaitOutcome) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
@@ -608,50 +1129,46 @@ function dispatchSubagent(
           // 取消订阅失败不影响结果交付。
         }
       }
-      resolveWait({ state, record });
-    };
-
-    const matches = (data: unknown): data is SubagentRecord =>
-      !!data &&
-      typeof data === "object" &&
-      agentId !== null &&
-      (data as { id?: unknown }).id === agentId;
-
-    const subscribe = (channel: string, handler: (data: unknown) => void) => {
-      const off = pi.events?.on?.(channel, handler);
-      if (typeof off === "function") offs.push(off);
-    };
-
-    subscribe("subagents:completed", (data) => {
-      if (matches(data)) finish("completed", data);
-    });
-    subscribe("subagents:failed", (data) => {
-      if (!matches(data)) return;
-      finish(data.status === "error" ? "failed" : "aborted", data);
-    });
-
-    poll = setInterval(() => {
-      if (agentId === null) return;
-      const rec = svc.getRecord(agentId);
-      if (rec && TERMINAL_STATES.has(rec.status)) {
-        finish(
-          rec.status === "completed" ? "completed" : rec.status === "error" ? "failed" : "aborted",
-          rec,
-        );
+      try {
+        dispose?.();
+      } catch {
+        // 同上：实现内部的退订失败不影响结果交付。
       }
-    }, POLL_INTERVAL_MS);
+      resolveWait(outcome);
+    };
+
+    // 超时/中止路径的收尾：先 abort，再尽力抓一次状态保留部分产出
+    //（与改造前行为一致：当时直接回传 getRecord 记录，无论是否终态，半截产出
+    // 也要交给模型）。抓取限时 250ms——中止的交付及时性优先于部分产出的
+    // 完整性（NB 的 status 是真 RPC，总线卡住时不能让它拖住中止）。
+    const settleWith = (state: "timeout" | "aborted") => {
+      const id = agentId;
+      if (id === null) {
+        finish({ state });
+        return;
+      }
+      transport.abort(id);
+      const grab = transport.pollOnce(id).then(
+        (t) => ({ result: t?.result, error: t?.error }),
+        () => ({ result: undefined, error: undefined }),
+      );
+      const cap = new Promise<{ result?: string; error?: string }>((done) =>
+        setTimeout(() => done({}), 250),
+      );
+      void Promise.race([grab, cap]).then((partial) =>
+        finish({ state, subagentId: id, result: partial.result, error: partial.error }),
+      );
+    };
 
     if (timeoutMs > 0) {
       timer = setTimeout(() => {
-        if (agentId !== null) svc.abort(agentId);
-        finish("timeout", agentId === null ? null : svc.getRecord(agentId) ?? null);
+        settleWith("timeout");
       }, timeoutMs);
     }
 
     if (signal) {
       const abortNow = () => {
-        if (agentId !== null) svc.abort(agentId);
-        finish("aborted", agentId === null ? null : svc.getRecord(agentId) ?? null);
+        settleWith("aborted");
       };
       if (signal.aborted) {
         abortNow();
@@ -661,16 +1178,63 @@ function dispatchSubagent(
       offs.push(() => signal.removeEventListener("abort", abortNow));
     }
 
-    // foreground: true 绕过并发队列、让 pi-subagents 内联渲染进度；
-    // 服务本身仍然立即返回 id，等待逻辑在我们这边。
-    agentId = svc.spawn(agentType, prompt, { foreground: true, description });
+    // 单飞标志：上一轮查询还没回来就跳过本轮，不让未完成的 RPC 堆积。
+    poll = setInterval(() => {
+      if (agentId === null || polling) return;
+      polling = true;
+      transport
+        .pollOnce(agentId)
+        .then((probe) => {
+          // terminal=false 只是「还在跑」，不能据此收敛（否则半个 run 被当终态）。
+          if (!probe?.terminal) return;
+          finish({
+            state: probe.state ?? "failed",
+            subagentId: agentId ?? undefined,
+            result: probe.result,
+            error: probe.error,
+          });
+        })
+        .catch(() => {
+          // 单轮查询失败不致命，下一轮再试。
+        })
+        .finally(() => {
+          polling = false;
+        });
+    }, POLL_INTERVAL_MS);
 
-    subscribe("subagents:started", (data) => {
-      if (!matches(data)) return;
-      onUpdate?.({
-        content: [{ type: "text", text: `${agentType} started (${agentId}).` }],
+    // spawn 内部完成「先订阅后派发」；GG 同步返回 id，NB 等一跳 RPC 回信。
+    // spawn 失败（同步抛出、回信 success:false / 超时）呈现为 failed，绝不静默。
+    try {
+      const spawned = transport.spawn(agentType, prompt, {
+        description,
+        onStarted: () => onUpdate?.({ content: [{ type: "text", text: `${agentType} started.` }] }),
+        onTerminal: (t) =>
+          finish({ state: t.state, subagentId: agentId ?? undefined, result: t.result, error: t.error }),
       });
-    });
+      void Promise.resolve(spawned)
+        .then((s) => {
+          if (settled) {
+            // 收敛已先行（超时/中止早于 spawn 回信，NB 的 RPC 往返可达 10s）：
+            // 此刻才拿到的 dispose 必须就地调用，否则实现内部的终态/进度
+            // 监听跨派发泄漏（编排层 finish 里的 dispose 还是 undefined）。
+            try {
+              s.dispose();
+            } catch {
+              // 退订失败无补于事，不影响已交付的结果。
+            }
+            return;
+          }
+          agentId = s.id;
+          dispose = s.dispose;
+        })
+        .catch((err) => {
+          const message = err instanceof Error ? err.message : String(err);
+          finish({ state: "failed", subagentId: agentId ?? undefined, error: message });
+        });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      finish({ state: "failed", subagentId: agentId ?? undefined, error: message });
+    }
   });
 }
 
@@ -682,6 +1246,13 @@ export default function specruneExtension(pi: PiApi): void {
   // 缺省 false＝闸门开：session_start 不触发（极少数宿主）时按主会话
   // 处理，宁可漏关不误关。
   let childSession = false;
+
+  // NB 就绪广播的早到监听（§30.2）：扩展加载顺序不定（NB 可能在本项目扩展之后
+  // 才加载），就绪广播一旦出现就记下，首次派发可省一次 ping 往返。只加速探测，
+  // 不替代探测——接缝在不在仍以派发时的 ping/缓存为准。
+  pi.events?.on?.(NB_RPC_READY, () => {
+    nbAvailable = true;
+  });
 
   pi.on?.("session_start", (_event, ctx) => {
     childSession = isChildSession(ctx);
@@ -708,6 +1279,9 @@ export default function specruneExtension(pi: PiApi): void {
     stableCache.clear();
     lastTurn.clear();
     childSession = false;
+    // NB 探测缓存按会话生效：新会话重新 ping，不把上一会话的结论带过去。
+    nbAvailable = false;
+    nbStatusSupported = undefined;
   });
 
   /**
@@ -919,20 +1493,12 @@ export default function specruneExtension(pi: PiApi): void {
         throw new Error("specrune_subagent requires a non-empty prompt");
       }
 
-      // 服务缺失：新环境 init 后默认没有 pi-subagents。报可操作错误，
-      // 绝不静默失败——静默的表现是「工具从此不可用」却无人知道原因。
-      const svc = getSubagentsService();
-      if (!svc) {
+      // 运输层选择（§30.2）：GG 服务符号 → NB ping/ready，现场探测，GG 结果
+      // 不跨派发缓存。探测不到时按成因归因报可操作错误，绝不静默失败。
+      const resolution = await resolveTransport(pi);
+      if ("error" in resolution) {
         return {
-          content: [
-            {
-              type: "text",
-              text:
-                "pi-subagents extension is not installed or not enabled; specrune_subagent cannot dispatch.\n" +
-                "  Install: pi install npm:@gotgenes/pi-subagents\n" +
-                '  Or add "@gotgenes/pi-subagents" to the packages list in your global pi settings and restart pi.',
-            },
-          ],
+          content: [{ type: "text", text: resolution.error }],
           details: { kind: "specrune-subagent", state: "failed", agent },
           isError: true,
         };
@@ -985,7 +1551,7 @@ export default function specruneExtension(pi: PiApi): void {
         };
       }
 
-      // ② 派发：curated context + 用户 prompt，经 pi-subagents 进程内子会话。
+      // ② 派发：curated context + 用户 prompt，经所选运输层的子会话。
       const description = `${agent}: ${prompt.slice(0, 80)}`;
       onUpdate?.({
         content: [{ type: "text", text: `Dispatching ${agent}…` }],
@@ -993,7 +1559,7 @@ export default function specruneExtension(pi: PiApi): void {
       const timeoutMs = Number(input?.timeout || 0);
       const outcome = await dispatchSubagent(
         pi,
-        svc,
+        resolution.transport,
         agent,
         `${INJECTION_SENTINEL}\n${context}\n\n---\n\n${prompt}`,
         description,
@@ -1002,25 +1568,24 @@ export default function specruneExtension(pi: PiApi): void {
         onUpdate,
       );
 
-      const record = outcome.record;
-      const output = String(record?.result || "").trim();
       const details: Record<string, unknown> = {
         kind: "specrune-subagent",
         state: outcome.state,
         agent,
-        subagentId: record?.id,
+        subagentId: outcome.subagentId,
         snapshotId: compiled.snapshotId,
         task: String(compiled.task || task || ""),
       };
 
       if (outcome.state === "completed") {
+        const output = String(outcome.result || "").trim();
         return {
           content: [{ type: "text", text: output || `${agent} completed.` }],
           details,
         };
       }
 
-      const reason = String(record?.error || "").trim();
+      const reason = String(outcome.error || "").trim();
       let text: string;
       if (outcome.state === "timeout") {
         text = `${agent} timed out after ${Math.floor(timeoutMs)}ms and was aborted.`;
@@ -1029,7 +1594,8 @@ export default function specruneExtension(pi: PiApi): void {
       } else {
         text = `${agent} failed${reason ? `: ${reason}` : "."}`;
       }
-      if (output) text += `\n\nPartial output:\n${output}`;
+      const partial = String(outcome.result || "").trim();
+      if (partial) text += `\n\nPartial output:\n${partial}`;
       return { content: [{ type: "text", text }], details, isError: true };
     },
   });

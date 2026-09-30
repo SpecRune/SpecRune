@@ -1,7 +1,6 @@
 ---
 name: specrune-research
-description: |
-  Investigation agent for the SpecRune workflow. Finds the relevant code, patterns and docs, and writes each finding to the task's research/ directory.
+description: Investigation agent for the SpecRune workflow. Finds the relevant code, patterns and docs, and writes each finding to the task's research/ directory.
 tools: read, write, bash, find, grep
 ---
 # Research Agent

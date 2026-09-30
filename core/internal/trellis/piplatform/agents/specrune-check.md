@@ -1,7 +1,6 @@
 ---
 name: specrune-check
-description: |
-  Review agent for the SpecRune workflow. Compares the change against the task requirements and the project specs, fixes what it finds. Never commits.
+description: Review agent for the SpecRune workflow. Compares the change against the task requirements and the project specs, fixes what it finds. Never commits.
 tools: read, write, edit, bash, find, grep
 ---
 # Check Agent
