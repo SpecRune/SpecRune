@@ -169,7 +169,7 @@ func (fx *upgradeFixture) deps(exePath string) upgradeDeps {
 // 令牌时，API 请求必须挂 Bearer 头。
 func TestUpgradeSendsBearerToken(t *testing.T) {
 	dir := t.TempDir()
-	fx := newUpgradeFixture(t, "v9.9.9", upgradeAssetName("v9.9.9", "linux"))
+	fx := newUpgradeFixture(t, "v9.9.9", upgradeAssetName("v9.9.9", runtime.GOOS))
 	exe := fx.writeOldBinary(dir)
 
 	deps := fx.deps(exe)
@@ -195,7 +195,7 @@ func (fx *upgradeFixture) writeOldBinary(dir string) string {
 
 func TestUpgradeSuccessReplacesBinary(t *testing.T) {
 	dir := t.TempDir()
-	fx := newUpgradeFixture(t, "v9.9.9", upgradeAssetName("v9.9.9", "linux"))
+	fx := newUpgradeFixture(t, "v9.9.9", upgradeAssetName("v9.9.9", runtime.GOOS))
 	exe := fx.writeOldBinary(dir)
 
 	app := newUpgradeTestApp("v0.1.4")
@@ -210,8 +210,12 @@ func TestUpgradeSuccessReplacesBinary(t *testing.T) {
 		t.Errorf("升级后内容 = %q, want %q", got, fx.newBody)
 	}
 	// Unix 上执行位必须补上（§29.2：下载落盘 0644，替换后 0755）。
-	if info, err := os.Stat(exe); err != nil || info.Mode().Perm() != 0o755 {
-		t.Errorf("升级后权限 = %v, want 0755 (err=%v)", info.Mode().Perm(), err)
+	// Windows 的 chmod 只翻只读位，os.Stat 的 Perm() 恒为 0666，
+	// 该断言仅对 Unix 有意义；swapBinary 内部同样按 GOOS 跳过 chmod。
+	if runtime.GOOS != "windows" {
+		if info, err := os.Stat(exe); err != nil || info.Mode().Perm() != 0o755 {
+			t.Errorf("升级后权限 = %v, want 0755 (err=%v)", info.Mode().Perm(), err)
+		}
 	}
 	// 临时文件不残留。
 	if entries, _ := filepath.Glob(filepath.Join(dir, ".specrune.upgrade.*")); len(entries) != 0 {
@@ -221,7 +225,7 @@ func TestUpgradeSuccessReplacesBinary(t *testing.T) {
 
 func TestUpgradeChecksumMismatchKeepsOldBinary(t *testing.T) {
 	dir := t.TempDir()
-	fx := newUpgradeFixture(t, "v9.9.9", upgradeAssetName("v9.9.9", "linux"))
+	fx := newUpgradeFixture(t, "v9.9.9", upgradeAssetName("v9.9.9", runtime.GOOS))
 	exe := fx.writeOldBinary(dir)
 	// 资产内容在 fixture 拍下 checksum 之后被替换——模拟传输损坏/投毒。
 	fx.newBody = []byte("TAMPERED")
@@ -243,7 +247,7 @@ func TestUpgradeChecksumMismatchKeepsOldBinary(t *testing.T) {
 
 func TestUpgradeAlreadyLatest(t *testing.T) {
 	dir := t.TempDir()
-	fx := newUpgradeFixture(t, "v0.1.5", upgradeAssetName("v0.1.5", "linux"))
+	fx := newUpgradeFixture(t, "v0.1.5", upgradeAssetName("v0.1.5", runtime.GOOS))
 	exe := fx.writeOldBinary(dir)
 
 	app := newUpgradeTestApp("v0.1.5")
@@ -257,7 +261,7 @@ func TestUpgradeAlreadyLatest(t *testing.T) {
 
 func TestUpgradeCheckOnlyDoesNotTouchBinary(t *testing.T) {
 	dir := t.TempDir()
-	fx := newUpgradeFixture(t, "v9.9.9", upgradeAssetName("v9.9.9", "linux"))
+	fx := newUpgradeFixture(t, "v9.9.9", upgradeAssetName("v9.9.9", runtime.GOOS))
 	exe := fx.writeOldBinary(dir)
 
 	app := newUpgradeTestApp("v0.1.4")
@@ -271,7 +275,7 @@ func TestUpgradeCheckOnlyDoesNotTouchBinary(t *testing.T) {
 
 func TestUpgradeAPIDown(t *testing.T) {
 	dir := t.TempDir()
-	fx := newUpgradeFixture(t, "v9.9.9", upgradeAssetName("v9.9.9", "linux"))
+	fx := newUpgradeFixture(t, "v9.9.9", upgradeAssetName("v9.9.9", runtime.GOOS))
 	exe := fx.writeOldBinary(dir)
 	fx.server.Close() // 模拟网络不可达
 
@@ -302,7 +306,7 @@ func TestUpgradeMissingPlatformAsset(t *testing.T) {
 
 func TestUpgradeDevVersionUpgrades(t *testing.T) {
 	dir := t.TempDir()
-	fx := newUpgradeFixture(t, "v0.1.5", upgradeAssetName("v0.1.5", "linux"))
+	fx := newUpgradeFixture(t, "v0.1.5", upgradeAssetName("v0.1.5", runtime.GOOS))
 	exe := fx.writeOldBinary(dir)
 
 	// dev 构建即便版本号「更大」（0.1.0-dev vs 0.1.5 的段比较不可信），
@@ -318,7 +322,7 @@ func TestUpgradeDevVersionUpgrades(t *testing.T) {
 
 func TestUpgradeLocalNewerThanLatest(t *testing.T) {
 	dir := t.TempDir()
-	fx := newUpgradeFixture(t, "v0.1.5", upgradeAssetName("v0.1.5", "linux"))
+	fx := newUpgradeFixture(t, "v0.1.5", upgradeAssetName("v0.1.5", runtime.GOOS))
 	exe := fx.writeOldBinary(dir)
 
 	// 本地比远端新（如本地构建的新 tag）：不动。
