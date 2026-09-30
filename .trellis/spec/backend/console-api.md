@@ -188,7 +188,13 @@ var webrootFS embed.FS
 
 - 看板前端由 `web/`（TS + Vite）维护，`npm run build` 落盘到
   `core/internal/console/webroot/`，**提交进仓库**。所以 `go build ./...`
-  不需要本机装 npm 也能编译。
+  不需要本机装 npm 也能编译。改了 `web/` 必须跑 `task build:console` 把
+  webroot 一并提交——ci.yml 与 release.yml 在重建后用
+  `git diff --exit-code core/internal/console/webroot` 把不同步判红。
+  **该锁成立的前提是构建确定性**：产物不得引入时间戳或环境差异
+  （`SPECRUNE_VERSION` 无任何任务设置、恒走 `pkg.version`，见 `vite.config.ts:17`；
+  `emptyOutDir: true`）。往构建里加非确定内容，漂移锁会永久红——
+  那是在报构建坏了，不是在报忘了提交。
 - **`fs.Sub` 的层级不能省**（`:78-84`）：目录层级是 `webroot/assets`，必须先
   `fs.Sub(webrootFS, "webroot/assets")` 切掉一层，再 `http.StripPrefix("/assets/")`。
   少切或多切一层都表现为**全部静态资源 404**。
