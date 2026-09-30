@@ -9,8 +9,10 @@
 ## module 只在 `core/`
 
 - `core/go.mod`（`module specrune`）是唯一 module，仓库根没有 `go.mod`。
-  Go 工具链的递归边界就是 module 根，`web/node_modules/` 因此被
-  **结构性排除**在 `go build ./...` 之外，不靠任何忽略配置。
+  Go 工具链的递归边界就是 module 根，`go build ./...` 只扫 Go 代码，仓库其余
+  目录（文档、任务、CI 配置）不进编译视野（历史上仓库根放过 `web/node_modules/`
+  与上游浅克隆，前者已随 2026-09-30 前端迁出删除、后者早已移除——独立 module
+  的结论不依赖它们的存在）。
 - 所有 go 命令（build / vet / test / lint）一律 `cd core` 后执行。根目录跑
   `go build` 报 `no go.mod` 是刻意的失败信号。
 - 新增含 Go 文件的顶层目录＝不属于本 module；新服务应自建 module，不塞进 `core/`。
@@ -34,7 +36,7 @@ CLI、注入桥（`hook-serve`）与控制台共用 `core/cmd/specrune/` 一个 
 | `internal/jscompat` | 与 JS 运行时逐位等价的原语（唯一出处） | 各包就地近似实现 |
 | `internal/platform` | 平台差异收敛点：浏览器启动器定位（`browser.go`）、`openurl` 分支（4 个平台文件） | 业务逻辑。~~用户级目录定位、套接字路径、peer credentials、单例锁、自启~~ 前者与 `dirs.go` 一同随守护进程删除，其余同上 |
 | `internal/ui` | CLI 唯一样式出口：语义色板、符号集、反馈行、交互表单、主题（§20） | 手写 ANSI 转义；在业务包自定义颜色 |
-| `internal/console` | 只读 HTTP + SSE 服务，`go:embed all:webroot` 内嵌前端产物 | 任何写操作（`readOnly` 中间件在路由层拦） |
+| `internal/console` | 只读 HTTP + SSE 服务（纯 JSON/SSE API，前端已迁出至 52mzd fork，契约锚点 console-api.md） | 任何写操作（`readOnly` 中间件在路由层拦） |
 
 导入方向大致为 `cli/console → {trellis, ipc, ui} → mem → jscompat`；
 `jscompat`、`ipc` 是被依赖的底座，不得反向依赖上层。**`ui` 不反向依赖 `cli`**

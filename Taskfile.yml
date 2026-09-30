@@ -3,13 +3,13 @@
 # 仓库约定：Go 代码只在 core/（独立 module），go 命令一律在 core/ 下执行，
 # 所以 Go 任务都用 dir: core。产物落仓库根 bin/（.gitignore 已预留），
 # 用 OUT: ../bin 相对 core/ 折算，保证 go build 仍在 core/ 下跑。
-# 版本号唯一来源是根 package.json，构建时经 -ldflags 注入 main.version
-# （见 core/cmd/specrune/main.go）。
+# 版本号唯一来源是 git tag（git describe --tags，见 vars.VERSION），
+# 构建时经 -ldflags 注入 main.version（见 core/cmd/specrune/main.go）。
 version: '3'
 
 vars:
   # 版本号跟随 git tag（单一事实来源）；无 tag 时退化为占位符，
-  # 保证新克隆/纯 Go 环境也能出二进制（webroot 已提交，无需 npm）。
+  # 保证新克隆/纯 Go 环境也能出二进制。
   VERSION:
     sh: git describe --tags 2>/dev/null || echo 0.0.0-dev
   MAIN: ./cmd/specrune
@@ -21,7 +21,6 @@ tasks:
   default:
     desc: 本机平台构建（= build）
     cmds:
-      - task: build:console
       - task: build
 
   build:
@@ -42,15 +41,6 @@ tasks:
         # 扩展名必须跟 matrix 的 GOOS 走：{{exeExt}} 反映的是宿主 OS，
         # 在 Windows 上会给 linux/darwin 产物也加 .exe。
         cmd: CGO_ENABLED=0 GOOS={{.ITEM.GOOS}} GOARCH={{.ITEM.GOARCH}} go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.OUT}}/specrune_{{.VERSION}}_{{.ITEM.GOOS}}_{{.ITEM.GOARCH}}{{if eq .ITEM.GOOS "windows"}}.exe{{end}} {{.MAIN}}
-
-  build:console:
-    desc: 重建 web → core/internal/console/webroot（前端有改动后、release 前跑一次）
-    # dir 必须挂在 task 级：cmd 级 dir 在 go-task 3.53.1 会被静默忽略，
-    # npm 会在仓库根执行然后报「lock 不存在」这种误导性错误。
-    dir: web
-    cmds:
-      - npm ci
-      - npm run build
 
   lint:
     desc: golangci-lint 静态检查（v2 默认 standard 集合，退出码即门禁）

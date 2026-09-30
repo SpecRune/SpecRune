@@ -2,16 +2,14 @@
 //
 // 「只读」是设计约束而不是尚未实现的功能：控制台的职责是**观察**，
 // 一旦它能改状态，它就必须自己回答权限、并发与冲突问题，而这些问题的
-// 正确答案都在守护进程那边。把写操作留在 CLI 与 IPC 上，控制台就永远
+// 正确答案都在 CLI 那边。把写操作留在 CLI 上，控制台就永远
 // 不可能成为「另一个真相来源」。
 package console
 
 import (
-	"embed"
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -22,16 +20,6 @@ import (
 	"specrune/internal/ipc"
 	"specrune/internal/trellis"
 )
-
-// webroot 是 web/ 项目的构建产物（经 `npm run build` 落盘）。
-//
-// 看板前端由 TS + Vite 维护，构建后内嵌进二进制，因此 `go build ./...`
-// 不需要本机装 npm 也能编译——前提是 webroot 目录已存在（提交进仓库）。
-// 构建产物缺失时 handleIndex 回退到 pageHTML 内联常量，保证二进制永远
-// 不会吐出一个坏页面。
-//
-//go:embed all:webroot
-var webrootFS embed.FS
 
 // DefaultAddr 是控制台默认监听地址。
 //
@@ -74,14 +62,6 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("/api/sessions", s.handleSessions)
 	mux.HandleFunc("/api/subagents", s.handleSubagents)
 	mux.HandleFunc("/api/events", s.handleEvents)
-
-	// 内嵌前端构建产物的静态资源（web/ 构建后落盘于 webroot/assets/）。
-	// index.html 由 handleIndex 直接读取；其引用的 ./assets/* 走这里。
-	// 注意：目录层级是 webroot/assets，因此子文件系统要切成 webroot/assets，
-	// 再 StripPrefix("/assets/")，否则路径会多一层 /assets 导致 404。
-	if assetsSub, err := fs.Sub(webrootFS, "webroot/assets"); err == nil {
-		mux.Handle("/assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(assetsSub))))
-	}
 
 	// 只读：任何写方法直接 405。落在 handler 层而不是仅靠文档约定，
 	// 因为「文档说不写」拦不住一个手滑的 curl。
@@ -139,31 +119,21 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = enc.Encode(v)
 }
 
+// handleIndex 是 mux 的「/」兜底。
+//
+// 前端已迁出本仓库（由 github.com/52mzd/SpecRune 独立实现，消费 /api/*），
+// 这里不再服务任何 HTML，只回答一行纯文本：版本号 + 前端去向。
+// Cache-Control 维持 no-store：版本随二进制变，缓存这个端点没有意义。
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return
 	}
-	serveIndex(w, s.opts.Version, webrootFS)
-}
-
-// serveIndex 输出索引页：优先回内嵌构建产物，缺失时回退到内联 pageHTML。
-//
-// 为什么从 handleIndex 抽出来：//go:embed 在编译期固化，测试没法真的造出
-// 「构建产物缺失」——想覆盖回退分支只能写一个永远为真的假测试。把文件系统
-// 作为参数注入，回退路径才可被真正走到（见 console_contracts_test.go）。
-func serveIndex(w http.ResponseWriter, version string, webroot fs.FS) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	// 优先服务内嵌的构建产物（web/ 产出的 index.html）。
-	if data, err := fs.ReadFile(webroot, "webroot/index.html"); err == nil && len(data) > 0 {
-		_, _ = w.Write(data)
-		return
-	}
-	// 兜底：构建产物缺失时仍提供一个可用的页面（极少见，保证二进制不坏）。
-	// 用占位符替换而不是 printf 模板：CSS 里到处都是 `%`，走 printf 就得
-	// 把它们全部写成 `%%`，而漏掉一个就是一个「页面能打开但样式坏掉」的 bug。
-	_, _ = io.WriteString(w, strings.ReplaceAll(pageHTML, "{{VERSION}}", version))
+	// 归一 v 前缀：git tag 自带 v（v0.2.0），退化占位符不带（0.0.0-dev），
+	// 直接拼接会出「vv」；与 upgrade.go needsUpgrade 的去前缀纪律同源。
+	fmt.Fprintf(w, "SpecRune console API v%s — 前端已迁出：github.com/52mzd/SpecRune\n", strings.TrimPrefix(s.opts.Version, "v"))
 }
 
 // Snapshot 描述控制台看到的一份状态。
@@ -354,7 +324,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSubagents(w http.ResponseWriter, r *http.Request) {
 	// 自研 spawn 链路与守护进程都已删除（§4.5：运输层在 pi-subagents 进程内），
-	// 看板不再有子代理实例可列——返回恒空集合而不是 404，前端契约保持不变。
+	// 没有子代理实例可列——返回恒空集合而不是 404，API 契约保持不变。
 	writeJSON(w, http.StatusOK, map[string]any{"subagents": []any{}})
 }
 

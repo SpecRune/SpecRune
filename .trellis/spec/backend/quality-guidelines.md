@@ -9,7 +9,7 @@
 ## 构建与工具链
 
 - **唯一入口是仓库根 `Taskfile.yml`**：`task build` / `release`（三平台×两架构矩阵）/
-  `test` / `lint` / `build:console` / `clean`。Go 任务统一 `dir: core`。
+  `test` / `lint` / `clean`。Go 任务统一 `dir: core`。
 - 静态单二进制：`CGO_ENABLED=0 go build -trimpath`（需求规格 §10）；版本号唯一
   来源是 `git describe --tags`，经 `-ldflags -X main.version` 注入。忘打 tag
   会出 `0.0.0-dev` 产物——发版清单里打 tag 在 release 之前。

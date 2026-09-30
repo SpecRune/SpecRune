@@ -43,5 +43,6 @@
    也不得 `fmt.Print` 到原始流——降级剥离发生在出口处，绕过它就会把转义序列
    漏进管道。`--json` 路径**根本不经过** `ui`。
 8. **控制台只读**：`internal/console` 的 `readOnly` 中间件在路由层拦所有非
-   `GET`/`HEAD`，这不是文档约定而是代码（`console.go:118-131`）。改端点时同步
-   改 Go 结构体 tag、`console-api.md` 与 `web/src/types.ts`。
+   `GET`/`HEAD`，这不是文档约定而是代码（`console.go:99-112`）。改端点时同步
+   改 Go 结构体 tag 与 `console-api.md`——它是 API 契约的唯一锚点，前端已迁出至
+   github.com/52mzd/SpecRune，fork 侧按它对齐。

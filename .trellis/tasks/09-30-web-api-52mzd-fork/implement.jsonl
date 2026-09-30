@@ -1,0 +1,5 @@
+{"file": ".trellis/tasks/09-30-web-api-52mzd-fork/prd.md", "reason": "任务需求与验收标准（R1-R4 全量范围清单）"}
+{"file": ".trellis/spec/backend/console-api.md", "reason": "API 契约锚点：改后须与之一致；文件本身也要按 R3 改写"}
+{"file": ".trellis/spec/backend/index.md", "reason": "索引中的 types.ts 三方对齐表述要改"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "目录结构规范中 web/ 的表述要改"}
+{"file": "docs/需求规格.md", "reason": "权威规格：§2/§3.1/§6.1/§10.3/§18.2/§21 等，§N 只追加不重排"}

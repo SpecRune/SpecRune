@@ -11,8 +11,9 @@ import (
 // SpecFile 是一个规范文件的元数据与正文。
 //
 // json tag 是硬契约：本结构会直接序列化给控制台的 /api/specs，
-// 键名必须与 web/src/types.ts 的 SpecFile 逐字一致（需求规格 §18.2）；
-// 漂移的表现是「规范覆盖视图显示空白」，而不是编译错误。
+// 键名契约以 .trellis/spec/backend/console-api.md 为唯一锚点（需求规格 §18.2；
+// 前端已迁出至 github.com/52mzd/SpecRune，fork 侧按该锚点对齐）；
+// 漂移在运行时才暴露「规范覆盖视图显示空白」这类症状，而不是编译错误。
 type SpecFile struct {
 	// Path 是仓库内 POSIX 相对路径
 	Path           string `json:"path"`

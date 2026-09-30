@@ -29,7 +29,9 @@ import (
 // prd.md），超过它浏览器渲染也没有意义。
 const maxDocBytes = 1 << 20
 
-// TaskDetail 是 /api/task 的响应。字段名与 web/src/types.ts 的 TaskDetail 一一对应。
+// TaskDetail 是 /api/task 的响应。字段契约的唯一锚点是
+// .trellis/spec/backend/console-api.md（前端已迁出至 github.com/52mzd/SpecRune，
+// fork 侧按该规范对齐；需求规格 §18.2）。
 type TaskDetail struct {
 	// Ref 是归一化后的任务引用（活跃 = 目录名；归档 = archive/<月>/<目录>）
 	Ref  string `json:"ref"`
