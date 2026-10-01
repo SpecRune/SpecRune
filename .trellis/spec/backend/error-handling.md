@@ -33,7 +33,7 @@ var ErrCanceled        = errors.New("交互已取消")                   // ui/p
 `trellis/active.go:1039` 的 `ErrNoTaskRecord`（**导出但属 trellis 内部约定**，
 不构成跨包 API）。按平台分文件时，不支持的平台返回明确的
 「不支持」错误，**不静默成功**（~~`platform/openurl_other.go` 走
-`ErrNoBrowser` 同一路径~~ 例随 v0.1.6 platform 包删除，纪律不变；
+`ErrNoBrowser` 同一路径~~ 例随 v0.4.0 platform 包删除，纪律不变；
 `ErrNoBrowser` 同批退役，见下方退役注）。
 
 > **2026-09-27 退役**：`ErrUnauthorized`（访问令牌，出自已删的 `ipc/jsonrpc.go`）、

@@ -4,9 +4,9 @@
 > 键集、任务目录命名、产物文件、快照结构与 spec frontmatter。
 > 不覆盖：读取语义与 JS 兼容原语（见 storage-guidelines.md、quality-guidelines.md
 > 的 jscompat 铁律）、CLI 行为（见 `docs/需求规格.md`）。
-> **HTTP API 已随 v0.1.6 删除，不存在 API 契约**——本文件只覆盖磁盘形态。
+> **HTTP API 已随 v0.4.0 删除，不存在 API 契约**——本文件只覆盖磁盘形态。
 
-> **2026-10-01（需求规格 v0.1.6）**：fork 客户端改为 Rust 直读 `.trellis/` 文件，
+> **2026-10-01（需求规格 v0.4.0）**：fork 客户端改为 Rust 直读 `.trellis/` 文件，
 > 不再消费 `/api/*`；本文件取代已删除的 console-api.md，成为**跨语言契约的唯一锚点**。
 
 ---
