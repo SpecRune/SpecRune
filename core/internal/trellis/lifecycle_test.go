@@ -846,6 +846,26 @@ func TestCompareVersions(t *testing.T) {
 	}
 }
 
+func TestIsPlaceholderVersion(t *testing.T) {
+	cases := []struct {
+		v    string
+		want bool
+	}{
+		{"0.1.0", false},
+		{"v0.3.0", false},
+		{"v0.3.0-2-g4d09c2d", false}, // git describe 的发布间描述，可信
+		{"0.1.0-dev", true},          // main.go 无 ldflags 兜底
+		{"0.0.0-dev", true},          // Taskfile 无 tag 兜底
+		{"", true},
+		{"unknown", true},
+	}
+	for _, c := range cases {
+		if got := IsPlaceholderVersion(c.v); got != c.want {
+			t.Errorf("IsPlaceholderVersion(%q) = %v, 期望 %v", c.v, got, c.want)
+		}
+	}
+}
+
 func TestVersionFileRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	mkWorkflowDir(t, dir)

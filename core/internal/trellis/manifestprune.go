@@ -261,3 +261,20 @@ func ReadInstalledVersion(cwd string) string {
 func WriteInstalledVersion(cwd, version string) error {
 	return WriteFileAtomic(filepath.Join(cwd, DirWorkflow, FileVersion), []byte(version), 0o644)
 }
+
+// IsPlaceholderVersion 判断版本串是否为构建占位符而非真实发布版本。
+//
+// 占位符有两个来源：cmd/specrune/main.go 的无 ldflags 兜底（0.1.0-dev）、
+// Taskfile 在拿不到 git tag 时的兜底（0.0.0-dev）。它们表达的是「构建时
+// 不知道版本」，不属于任何一次发布。历史上占位符经 update 落进
+// `.trellis/.version` 并被反复提交（0.1.0-dev 与 0.0.0-dev 来回横跳），
+// 而版本号的唯一来源是 git tag——所以版本戳与降级判定都必须绕开占位符：
+// 它既证明不了「比项目新」，也证明不了「更旧」。git describe 在两个 tag
+// 之间的输出（如 v0.3.0-2-g4d09c2d）不是占位符，可信。
+func IsPlaceholderVersion(v string) bool {
+	v = strings.TrimSpace(v)
+	if v == "" || v == "unknown" {
+		return true
+	}
+	return strings.HasSuffix(v, "-dev")
+}
