@@ -117,6 +117,9 @@ func (a *App) cmdUpdate(args []string) error {
 
 	projectVersion := trellis.ReadInstalledVersion(root)
 	cliVersion := a.Version
+	// 占位符版本（无 ldflags 的 go build、无 tag 环境的 task build）不可信：
+	// 不能参与降级判定，也不能写进版本戳，见 IsPlaceholderVersion。
+	devBuild := trellis.IsPlaceholderVersion(cliVersion)
 	cmp := trellis.CompareVersions(cliVersion, projectVersion)
 
 	fmt.Fprintln(a.Stdout, "\nSpecRune Update")
@@ -124,7 +127,9 @@ func (a *App) cmdUpdate(args []string) error {
 	fmt.Fprintf(a.Stdout, "项目版本: %s\n", projectVersion)
 	fmt.Fprintf(a.Stdout, "工具版本: %s\n\n", cliVersion)
 
-	if cmp < 0 {
+	if devBuild {
+		fmt.Fprintf(a.Stdout, "工具版本是开发构建（未注入 git tag 版本），跳过降级判定；版本戳保持 %s 不变。\n\n", projectVersion)
+	} else if cmp < 0 {
 		fmt.Fprintf(a.Stdout, "无法更新：工具版本（%s）低于项目版本（%s），这会降级你的项目。\n\n", cliVersion, projectVersion)
 		if !allowDowngrade {
 			return fmt.Errorf("  解决方式：升级本工具，或加 --allow-downgrade 明确降级。")
@@ -237,7 +242,7 @@ func (a *App) cmdUpdate(args []string) error {
 			fmt.Fprintln(a.Stdout, "已经是最新的。")
 			return nil
 		}
-		if !dryRun {
+		if !dryRun && !devBuild {
 			if err := trellis.WriteInstalledVersion(root, cliVersion); err != nil {
 				return err
 			}
@@ -248,7 +253,7 @@ func (a *App) cmdUpdate(args []string) error {
 
 	if cmp > 0 {
 		fmt.Fprintf(a.Stdout, "这将升级：%s → %s\n\n", projectVersion, cliVersion)
-	} else if cmp < 0 {
+	} else if cmp < 0 && !devBuild {
 		a.ui().Warn("⚠ 这将降级：%s → %s", projectVersion, cliVersion)
 		fmt.Fprintln(a.Stdout)
 	}
@@ -385,8 +390,12 @@ func (a *App) cmdUpdate(args []string) error {
 				"用 --force / --skip-all / --create-new 显式处理，或在交互终端重跑。")
 		}
 	}
-	if err := trellis.WriteInstalledVersion(root, cliVersion); err != nil {
-		return err
+	// 版本戳只能记录真实发布版本（唯一来源是 git tag）。开发构建同步完
+	// 模板后保留原戳，等真正的发布版跑 update 时再推进。
+	if !devBuild {
+		if err := trellis.WriteInstalledVersion(root, cliVersion); err != nil {
+			return err
+		}
 	}
 	if len(filesToHash) > 0 {
 		if err := trellis.UpdateHashes(root, filesToHash); err != nil {
@@ -412,7 +421,7 @@ func (a *App) cmdUpdate(args []string) error {
 	}
 
 	actionWord := "更新"
-	if cmp < 0 {
+	if cmp < 0 && !devBuild {
 		actionWord = "降级"
 	}
 	fmt.Fprintf(a.Stdout, "\n%s完成。（%s → %s）\n", actionWord, projectVersion, cliVersion)

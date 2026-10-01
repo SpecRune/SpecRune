@@ -23,6 +23,33 @@ func initProject(t *testing.T) (string, *App) {
 	return root, &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
 }
 
+func TestUpdateDevBuildKeepsVersionStamp(t *testing.T) {
+	root, _ := initProject(t)
+	// 项目上次由 v0.3.0 发布版同步；随后一个忘了注 ldflags 的开发构建（main.go
+	// 兜底 0.1.0-dev）跑 update：既不能被降级闸门挡住，也不能把占位符写进版本戳。
+	if err := trellis.WriteInstalledVersion(root, "v0.3.0"); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{Version: "0.1.0-dev", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
+	if err := app.cmdUpdate([]string{"--force"}); err != nil {
+		t.Fatalf("开发构建不应被降级闸门拒绝: %v", err)
+	}
+	if got := trellis.ReadInstalledVersion(root); got != "v0.3.0" {
+		t.Fatalf("占位符版本不得写入版本戳，戳被改成 %q", got)
+	}
+}
+
+func TestUpdateRefusesDowngrade(t *testing.T) {
+	root, app := initProject(t)
+	if err := trellis.WriteInstalledVersion(root, "v9.9.9"); err != nil {
+		t.Fatal(err)
+	}
+	err := app.cmdUpdate([]string{})
+	if err == nil || !strings.Contains(err.Error(), "--allow-downgrade") {
+		t.Fatalf("真实版本低于项目版本必须拒绝并提示 --allow-downgrade: %v", err)
+	}
+}
+
 func TestUpdateIsIdempotent(t *testing.T) {
 	root, app := initProject(t)
 	if err := app.cmdUpdate([]string{"--dry-run"}); err != nil {
