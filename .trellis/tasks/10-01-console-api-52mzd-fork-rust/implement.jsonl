@@ -1,0 +1,6 @@
+{"file": "docs/需求规格.md", "reason": "行为与范围的权威；v0.1.6 修订记录与全部锚点先行改写，§N 只追加不重排"}
+{"file": ".trellis/spec/backend/disk-format.md", "reason": "新契约锚点：内容必须与写盘代码（trellis.Task json tag、目录布局、快照索引）逐键核对"}
+{"file": ".trellis/spec/backend/index.md", "reason": "文件清单 console-api.md → disk-format.md；硬约束第 8 条改写"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "包职责表删 platform/console 行、ipc DTO 两方、main 包说明"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "承接 console-api.md §6 迁出的两条假绿陷阱（junction 不可解析、t.Chdir 禁 t.Parallel）"}
+{"file": ".trellis/spec/guides/test-thinking-guide.md", "reason": "console-api.md 死链改指 quality-guidelines.md"}

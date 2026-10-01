@@ -17,8 +17,8 @@
 | [error-handling.md](./error-handling.md) | 错误类型、哨兵错误、降级契约、退出码 |
 | [logging-guidelines.md](./logging-guidelines.md) | 输出目标、注入链 `SPECRUNE_PLUGIN_DEBUG` 观测口、降级记录 |
 | [ui-guidelines.md](./ui-guidelines.md) | `internal/ui` 样式出口、降级矩阵、符号表、huh 表单契约 |
-| [console-api.md](./console-api.md) | `internal/console` 只读 HTTP/SSE 契约、`TaskDetail` 读面边界 |
-| [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、测试纪律、jscompat 铁律、构建入口、注释约定 |
+| [disk-format.md](./disk-format.md) | `.trellis/` 磁盘格式契约：task.json 键集、目录布局、快照结构（fork Rust 直读的锚点） |
+| [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、测试纪律、jscompat 铁律、构建入口、分支纪律、注释约定 |
 
 ---
 
@@ -42,7 +42,8 @@
 7. **含样式的输出必须经 `internal/ui` 的 `Env`**，业务代码不得手写 ANSI 转义，
    也不得 `fmt.Print` 到原始流——降级剥离发生在出口处，绕过它就会把转义序列
    漏进管道。`--json` 路径**根本不经过** `ui`。
-8. **控制台只读**：`internal/console` 的 `readOnly` 中间件在路由层拦所有非
-   `GET`/`HEAD`，这不是文档约定而是代码（`console.go:99-112`）。改端点时同步
-   改 Go 结构体 tag 与 `console-api.md`——它是 API 契约的唯一锚点，前端已迁出至
-   github.com/52mzd/SpecRune，fork 侧按它对齐。
+8. **磁盘格式改动先改 disk-format.md**：`.trellis/` 的落盘形态（task.json 键集、
+   目录布局、快照结构）是跨语言契约——fork（github.com/52mzd/SpecRune）的桌面
+   客户端用 Rust 直读这些文件，Go 侧改键名 fork 运行时才炸。改磁盘格式必须
+   **先改 `disk-format.md`**，再改代码，fork 按语义化版本感知。
+   ~~控制台只读约束~~ 已随 v0.1.6 控制台删除而消解（本仓库零网络服务面）。
