@@ -10,10 +10,10 @@ import (
 
 // SpecFile 是一个规范文件的元数据与正文。
 //
-// json tag 是硬契约：本结构会直接序列化给控制台的 /api/specs，
-// 键名契约以 .trellis/spec/backend/console-api.md 为唯一锚点（需求规格 §18.2；
-// 前端已迁出至 github.com/52mzd/SpecRune，fork 侧按该锚点对齐）；
-// 漂移在运行时才暴露「规范覆盖视图显示空白」这类症状，而不是编译错误。
+// json tag 是硬契约：本结构经 ListSpecs 序列化给 specs --json（控制台删除后
+// （v0.1.6）这是唯一序列化出口）。本结构不落盘，磁盘格式契约另见
+// .trellis/spec/backend/disk-format.md。
+// 漂移在运行时才暴露（--json 消费方拿到错误键名），而不是编译错误。
 type SpecFile struct {
 	// Path 是仓库内 POSIX 相对路径
 	Path           string `json:"path"`
@@ -35,8 +35,8 @@ type SpecFile struct {
 	// IndexRefs 是 index.md 的 Guidelines Index 表里指向的子文件（仓库相对路径）
 	IndexRefs []string `json:"indexRefs,omitempty"`
 
-	// AbsPath 只供进程内使用：把它序列化给浏览器没有收益，
-	// 还平白泄露本机目录布局，这里显式排除（需求规格 §18.2）。
+	// AbsPath 只供进程内使用：序列化出去没有收益，还平白泄露本机目录
+	// 布局，这里显式排除。
 	AbsPath string `json:"-"`
 }
 

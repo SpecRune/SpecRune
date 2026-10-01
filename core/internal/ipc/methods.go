@@ -3,25 +3,12 @@ package ipc
 import "specrune/internal/trellis"
 
 // 本文件曾集中定义跨进程 JSON-RPC 方法名与入参/返回结构。守护进程删除后
-// （需求规格 §26.1）方法表失去唯一消费者，全部退役；保留下来的只有仍被
-// CLI 与看板消费的**数据形状**——它们是进程内直调的返回结构与 /api 载荷，
-// 与「跨进程」无关。
+// （需求规格 §26.1）方法表失去唯一消费者，全部退役；控制台删除后
+// （v0.1.6，§6.1-7 墓碑）连 /api 载荷也不复存在，~~RepoStatus~~ 一并删除。
+// 保留下来的只有仍被 CLI 与注入桥消费的**数据形状**——进程内直调的
+// 返回结构，与「跨进程」无关。
 //
 // frame.go 的帧协议（hook-serve 在用）独立于本文件，见该文件。
-
-// RepoStatus 描述一个仓库的状态（看板 /api/status 与 /api/tasks 的载荷）。
-type RepoStatus struct {
-	Root           string `json:"root"`
-	Alias          string `json:"alias,omitempty"`
-	Developer      string `json:"developer,omitempty"`
-	ActiveTask     string `json:"activeTask,omitempty"`
-	ActiveTaskName string `json:"activeTaskName,omitempty"`
-	ActiveStatus   string `json:"activeStatus,omitempty"`
-	TaskCount      int    `json:"taskCount"`
-	SpecCount      int    `json:"specCount"`
-	LastActive     string `json:"lastActive,omitempty"`
-	Missing        bool   `json:"missing,omitempty"`
-}
 
 // SessionContextResult 同时返回文本与结构化两种形态。
 type SessionContextResult struct {

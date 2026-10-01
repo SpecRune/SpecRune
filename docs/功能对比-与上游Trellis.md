@@ -255,9 +255,9 @@
 | 用注入快照做前缀字节稳定的回归验证（§8） | §27 补上了**逐轮稳定段**的自动化闸门：同段两次不落盘、变段落一份（`session_snapshot_test.go` + `TestHookServeRoundTrip` 家族）；稳定段 hash 即字节稳定的可观测口径。子代理 `context.compile` 的 `CompileResult.Stable` / `PreviousSnapshotID` 仍**无测试断言**，渲染层 `sessionctx_render_test.go` 覆盖的是另一段 | **中**：逐轮路径已闭环，子代理路径仍缺断言 |
 | 归档时生成任务摘要并回写规范（§7 #597） | `ArchiveTask` 无摘要回写路径 | 中：#597 未真正闭环 |
 | 「上下文编译逻辑只存在于 Go 一处」（§4.3-5 单实现） | **已消解（2026-09-27）**：6 个 RPC 方法 daemon 已分发、CLI 一律本地直调（`workflow.phase` / `task.rename` / `task.validate` / `task.listContext` / `snapshot.get` / `snapshot.diff`）——跨进程自调用塌陷后**只塌成一条路径**，「同一逻辑两套路径」在结构上不再可能 | 🚫 已消解 |
-| `record.md` 出现在控制台任务产物枚举里 | 常量与枚举存在，无生成侧代码 | 低 |
-| 未登记在规格的已实现选项 | `init --dir`、`snapshot show --full`、`inject --quiet`、`mem --include-children`、`context --mode` 取值清单（~~`console --no-daemon`~~ 读盘已升为唯一路径不再是选项，§6.1-7；~~`daemon status` 的开机自启行~~ 随自启删除） | 低：规格漂移 |
-| 解析但从不读取的选项 | `console --json`、`update --json`、`uninstall --json`；`task set-branch/base-branch/scope/meta` 的 `--json`（§15.2 已自认是「同族怪癖」） | 低 |
+| ~~`record.md` 出现在控制台任务产物枚举里~~ **已随 v0.1.6 控制台删除而消解** | 枚举随 `internal/console` 删除；`FileRecord` 常量保留（磁盘格式合法产物名，disk-format.md §1），无生成侧代码不变 | 🚫 已消解 |
+| 未登记在规格的已实现选项 | `init --dir`、`snapshot show --full`、`inject --quiet`、`mem --include-children`、`context --mode` 取值清单（~~`console --no-daemon`~~ 读盘已升为唯一路径不再是选项，§6.1-7；~~`daemon status` 的开机自启行~~ 随自启删除；~~`console --addr/--open`~~ 随 v0.1.6 控制台删除） | 低：规格漂移 |
+| 解析但从不读取的选项 | `update --json`、`uninstall --json`；~~`console --json`~~（随 v0.1.6 控制台删除）；`task set-branch/base-branch/scope/meta` 的 `--json`（§15.2 已自认是「同族怪癖」） | 低 |
 | 死常量 | `trellis.DirContext` 全仓无引用 | 低 |
 
 ---

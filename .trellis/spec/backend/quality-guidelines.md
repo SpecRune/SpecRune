@@ -1,7 +1,7 @@
 # 质量规范
 
 > 覆盖依赖纪律、构建入口、静态检查（go fix / golangci-lint）、测试纪律、jscompat
-> 铁律与注释约定。
+> 铁律、分支纪律与注释约定。
 > 这些多数是**发生过事故或被明确裁决过**的规则，来源笔记都给出链接。
 
 ---
@@ -261,6 +261,16 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   不依赖真实守护进程。~~ **已随 `call()` 间接层删除而失效（2026-09-27）**——
   终态下命令本就只走进程内直调，「不依赖真实守护进程」从一条可选项变成默认事实，
   不再需要声明为测试纪律。
+- **跳过必须先自证前提可表达**。平台可能根本表达不了场景：`filepath.EvalSymlinks`
+  在 Windows 上**不解析目录联接**（junction 建得出来、原样返回），「仓库根是
+  链接 + 解析后基准」这类用例在该平台上两侧同样未被解析——场景不成立，用例
+  会永远绿。造完前提后必须探测它**真的生效了**（问平台实际产出了什么，不是你
+  假设它产出了什么），解析不了就跳过并写明原因。同类陷阱：测试要用 `t.Chdir`
+  到临时目录前，先确认祖先链上没有真实 `.trellis/`——仓库查找从 CWD 向上，
+  命中就会让测试读到真实仓库。（源自 console 包契约测试的实战，2026-09-29。）
+- **改 cwd 是全进程级的，用了 `t.Chdir` 的包内禁 `t.Parallel`**。两者同用会
+  直接 panic——这是硬约束，不是风格偏好。`t.Chdir` 是标准库 API，该约束随之
+  通用化：任何包只要用了它，整包不得并行。
 
 ## 注释与文档约定
 
@@ -271,9 +281,29 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 - 改机制必须同批写决策记录（会话 journal 与任务执行记录，格式沿用既有条目），
   写前先检索历史：`rg "<关键词>" .trellis/workspace .trellis/tasks`。
 
+## 分支纪律：禁止直接在 master 上提交
+
+**所有新的 Feature / bug 修复必须基于 `master` 开分支进行修改，禁止直接在
+`master` 分支上提交**（2026-10-01 裁决）。master 是基线与合并目标，直接提交
+没有主题边界——不能按分支审查、不能整体回滚，进行中的半成品会混进基线历史。
+
+- **开工第一步先确认不在 master 上**：
+
+  ```bash
+  git branch --show-current   # 输出 master 时先切分支，再动手改
+  git switch -c feature/<主题>
+  ```
+
+- 命名沿用既有形态：`feature/<主题>`（如 `feature/remove-console-api`）、
+  `research/<主题>`（如 `research/subagent-compat`）。
+- **改完才发现站在 master 上**：`git switch -c <branch>` 会把未提交的工作区
+  改动一并带过去——先切再提交，不要先提交再搬迁。
+
 ## 提交前自查
 
 ```bash
+# 0. 分支闸门：站在 master 上就拒绝自查（见「分支纪律」）
+[ "$(git branch --show-current)" != "master" ] || { echo "在 master 上：先 git switch -c <branch> 再动手（见「分支纪律」）"; exit 1; }
 # task lint 从仓库根跑（go-task 从 cwd 向上找 Taskfile.yml），其余命令在 core/
 task lint && cd core && go fix -diff ./... && gofmt -l . && go vet ./... && go test ./... -count=1
 ```

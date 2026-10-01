@@ -107,8 +107,6 @@ func (a *App) Run(args []string) int {
 	case "mem":
 		err = a.cmdMem(rest)
 
-	case "console":
-		err = a.cmdConsole(rest)
 	case "snapshot", "snapshots":
 		err = a.cmdSnapshot(rest)
 
@@ -248,7 +246,6 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   restore [-y] [--dry-run]    从 ablate 事务精确还原
 
 观察:
-  console [--addr HOST:PORT] [--open]   启动只读控制台
   snapshot list            列出注入快照
   snapshot show <id>        查看一份快照
   snapshot diff <from> <to> 比较两份快照（前缀缓存友好性）

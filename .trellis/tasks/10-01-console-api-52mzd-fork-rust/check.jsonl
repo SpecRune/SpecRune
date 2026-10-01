@@ -1,0 +1,3 @@
+{"file": "docs/需求规格.md", "reason": "核对 §N 零重排、PRD 15 处锚点无漏改、历史留档区一字未动"}
+{"file": ".trellis/spec/backend/disk-format.md", "reason": "核对与写盘代码逐键一致，边界声明清楚（不含已删除的 HTTP API）"}
+{"file": ".trellis/spec/backend/index.md", "reason": "核对文件清单与链接无死链"}

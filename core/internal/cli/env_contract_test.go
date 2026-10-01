@@ -31,9 +31,8 @@ var envContract = map[string]string{
 	"TRELLIS_ALLOW_HOMEDIR":         "strip-in-test",
 	"TRELLIS_ALLOW_DIRTY_UNINSTALL": "strip-in-test",
 	// propagate：跨进程语义依赖
-	"SPECRUNE_CONSOLE_ADDR": "propagate",
-	"TRELLIS_DEVELOPER":     "propagate",
-	"TRELLIS_CONTEXT_ID":    "propagate",
+	"TRELLIS_DEVELOPER":  "propagate",
+	"TRELLIS_CONTEXT_ID": "propagate",
 	// test-only：仅测试注入
 	"MEM_CASE_CORPUS":  "test-only",
 	"MEM_TIME_CORPUS":  "test-only",
