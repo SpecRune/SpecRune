@@ -11,7 +11,7 @@ import (
 // SpecFile 是一个规范文件的元数据与正文。
 //
 // json tag 是硬契约：本结构经 ListSpecs 序列化给 specs --json（控制台删除后
-// （v0.1.6）这是唯一序列化出口）。本结构不落盘，磁盘格式契约另见
+// （v0.4.0）这是唯一序列化出口）。本结构不落盘，磁盘格式契约另见
 // .trellis/spec/backend/disk-format.md。
 // 漂移在运行时才暴露（--json 消费方拿到错误键名），而不是编译错误。
 type SpecFile struct {

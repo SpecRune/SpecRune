@@ -30,7 +30,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 | 包 | 职责 | 禁止 |
 |----|------|------|
 | `internal/cli` | 全部子命令入口、参数解析（手写分发，不用 `flag`）、help、`hook-serve` 桥 | 业务逻辑下沉到对应包 |
-| `internal/ipc` | 两块底座：`frame.go` 的 LSP 式 Content-Length 分帧（stdio 桥与 cli 共用）+ `methods.go` 的跨层 JSON DTO（`TaskSummary` / `SessionContextResult` …） | 任何 TCP；~~JSON-RPC 方法注册与编解码~~ 已随守护进程删除（需求规格 §26.1），但 **DTO 保留**——它是 CLI 与注入桥两方共享的字段契约唯一定义处（~~控制台~~为第三方，已随 v0.1.6 删除；~~`RepoStatus`~~ 其唯一消费者随之删除） |
+| `internal/ipc` | 两块底座：`frame.go` 的 LSP 式 Content-Length 分帧（stdio 桥与 cli 共用）+ `methods.go` 的跨层 JSON DTO（`TaskSummary` / `SessionContextResult` …） | 任何 TCP；~~JSON-RPC 方法注册与编解码~~ 已随守护进程删除（需求规格 §26.1），但 **DTO 保留**——它是 CLI 与注入桥两方共享的字段契约唯一定义处（~~控制台~~为第三方，已随 v0.4.0 删除；~~`RepoStatus`~~ 其唯一消费者随之删除） |
 | `internal/trellis` | `.trellis/` 读写核心：任务、规范、清单、快照、迁移、init/update、YAML 子集解析 | import 任何上游 Trellis 代码 |
 | `internal/mem` | 跨平台 AI 会话记忆读取（JSONL / SQLite），平台适配器 `platform_*.go` | 写任何源库 |
 | `internal/jscompat` | 与 JS 运行时逐位等价的原语（唯一出处） | 各包就地近似实现 |
@@ -45,7 +45,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 > popen 常驻 `hook-serve` 子进程 + stdio 帧管道，父子同生共死、不做 detached。
 >
 > **2026-10-01**：`internal/console/` 与 `internal/platform/`（浏览器启动器，
-> 唯一消费者是 `console --open`）整包删除（需求规格 §6.1-7 墓碑 / v0.1.6 修订记录）。
+> 唯一消费者是 `console --open`）整包删除（需求规格 §6.1-7 墓碑 / v0.4.0 修订记录）。
 > fork 客户端 Rust 直读磁盘，本仓库回归纯 CLI、零网络服务面。
 
 ## 平台分支文件
@@ -56,7 +56,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 **注入链不再是例外**：`hook-serve` 的传输层是 stdio 双向管道，三平台天然一致，
 **不需要任何平台分支**（需求规格 §26.1）。
 ~~`platform/openurl_{darwin,unix,windows,other}.go` 及其 `ErrNoBrowser` 兜底说明~~
-已随 v0.1.6 platform 包整包删除（需求规格 v0.1.6 修订记录）。
+已随 v0.4.0 platform 包整包删除（需求规格 v0.4.0 修订记录）。
 
 ## 运行时落盘位置
 
