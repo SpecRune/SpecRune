@@ -262,7 +262,7 @@ func TestBuildSessionContextCarriesTimeline(t *testing.T) {
 		timelineEntry(9, "接线用例", "2026-10-02", "接线任务", "master", "Completed",
 			[]string{"abc1234def"}, []string{"接着接线"}))
 
-	ctx, err := BuildSessionContext(root, "")
+	ctx, err := BuildSessionContext(root, "", SessionBuildOptions{})
 	if err != nil {
 		t.Fatalf("BuildSessionContext: %v", err)
 	}
@@ -289,7 +289,7 @@ func TestBuildSessionContextEmptyTimelineWhenNoJournal(t *testing.T) {
 	t.Setenv("SPECRUNE_REPO", "")
 	root := timelineFixture(t, "alice") // 有身份、无 journal 文件
 
-	ctx, err := BuildSessionContext(root, "")
+	ctx, err := BuildSessionContext(root, "", SessionBuildOptions{})
 	if err != nil {
 		t.Fatalf("BuildSessionContext: %v", err)
 	}

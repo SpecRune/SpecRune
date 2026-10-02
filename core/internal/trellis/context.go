@@ -144,8 +144,6 @@ type candidate struct {
 	IsArtifact bool
 	// HeaderLabel 是注入块的标题（对齐上游）
 	HeaderLabel string
-	// Depth 决定排序权重：数字越小越靠前
-	Depth int
 }
 
 // materialized 是一条已经物化完成的注入条目。
@@ -299,16 +297,25 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	}
 
 	var cands []candidate
+	// manifestWarnings 单独留一份：它要进 prompt 正文（见下方），而
+	// res.Warnings 只走 stderr——子代理读不到 stderr。
+	var manifestWarnings []string
 	if agent == "research" {
 		cands = researchCandidates(repoRoot)
 	} else if taskDir != "" {
-		manifestEntries, _ := readManifest(repoRoot, taskDir, agent)
+		// 告警必须收下：readManifest 刻意构造了「清单不存在」与「读取失败」
+		// 两种不同的失败（见其 428/430 行），丢弃返回值等于把它们一起丢进
+		// 地板——子代理只会以为自己拿到了完整的规范上下文（上游 #573 的教训）。
+		manifestEntries, warns := readManifest(repoRoot, taskDir, agent)
+		res.Warnings = append(res.Warnings, warns...)
+		manifestWarnings = warns
 		cands = append(cands, manifestEntries...)
 		cands = append(cands, artifactCandidates(repoRoot, taskDir)...)
 	} else {
 		res.Warnings = append(res.Warnings,
 			"没有可用的任务目录，本次只注入任务无关的规范上下文。")
 	}
+	cands = dedupeCandidates(cands)
 
 	budget := &Budget{MaxTotal: maxTotal}
 	var parts []string
@@ -316,10 +323,13 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	for _, c := range cands {
 		items := materializeCandidate(repoRoot, c, budget, maxFile, maxArtifact)
 		if len(items) == 0 {
-			// 记录淘汰原因，而不是静默丢弃
+			// 记录淘汰原因，而不是静默丢弃。**不能用清单里声明的 reason**：
+			// 那是「为什么选中它」，不是「为什么没注入」。路径打错时沿用声明
+			// 理由会把一次故障显示成「精心挑选」，而 Dropped 的唯一用途就是
+			// 回答「为什么某条规范没被注入」。
 			res.Dropped = append(res.Dropped, DroppedEntry{
 				File:   c.Rel,
-				Reason: c.Reason,
+				Reason: materializeFailureReason(repoRoot, c),
 				Source: c.Source,
 				Bytes:  0,
 			})
@@ -345,6 +355,16 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 			}
 			parts = append(parts, m.Block)
 		}
+	}
+
+	// 清单读不到必须说进 prompt 本身：stderr 的告警进不了任何会话（上游 #573
+	// 的真实教训）。而这一条不能由下面的「没有条目」分支代劳——清单缺失时
+	// 任务产物（prd/design/implement）通常照常注入，Entries 非空，分支不触发，
+	// 子代理看到的是一份「看起来完整」的上下文，完全看不出规范清单根本没读到。
+	if len(manifestWarnings) > 0 {
+		parts = append([]string{fmt.Sprintf(
+			"[Trellis] 规范清单**未能读取**，本次只注入了任务产物上下文，没有注入任何"+
+				"清单里挑选的规范/研究条目。原因：%s", strings.Join(manifestWarnings, "；"))}, parts...)
 	}
 
 	// 清单为空时把这件事说进 prompt 本身：stderr 的告警进不了任何会话
@@ -393,6 +413,8 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		Block:   res.Block,
 		Entries: res.Entries,
 		Dropped: res.Dropped,
+		// 告警随记录一起落盘：「这次编译出过什么问题」必须在事后仍可回答。
+		Warnings: res.Warnings,
 		// 记录三个预算上限，让「为什么被截断」在事后可复算
 		Limits: map[string]int{
 			"maxFileBytes":     maxFile,
@@ -431,7 +453,6 @@ func readManifest(repoRoot, taskDir, agent string) ([]candidate, []string) {
 	}
 
 	var out []candidate
-	depth := 0
 	for line := range strings.SplitSeq(string(raw), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -459,11 +480,107 @@ func readManifest(repoRoot, taskDir, agent string) ([]candidate, []string) {
 			Reason:      reason,
 			Kind:        kind,
 			HeaderLabel: rel,
-			Depth:       depth,
 		})
-		depth++
 	}
 	return out, nil
+}
+
+// dedupeCandidates 按规范化路径去重，保留**首次**出现的那条。
+//
+// 同一份文件可能被收进来两次：清单里手写了一遍、artifactCandidates 又收了一遍，
+// 或同一路径在多行里重复。后果是正文内联两遍并双倍计费——上游 #532 实测过一次
+// 单次注入 1,015,618 字节（约 253,905 tokens）。
+//
+// 按规范化后的 Rel 去重而不是 real path：真实路径要在读文件时才解析得到，
+// 而去重发生在读之前。清单里同一份文件被写成两种等价写法时 normalizeCandidatePath
+// 已把它们收敛成同一个 Rel，那正是需要消掉的重复。
+//
+// 保留首次而非最后一条：清单的书写顺序就是人的编排意图，artifact 候选是兜底
+// 追加的，被 manifest 条目覆盖才是对的。
+//
+// 但产物身份要**并集**而不是随首条丢失：IsArtifact 决定单文件上限走
+// max_artifact_bytes 还是 max_file_bytes（默认 64KB vs 32KB），它是「这个文件
+// 是什么角色」的事实，与它是被清单还是被兜底发现出来的无关。丢掉它会让
+// 「清单里也写了 prd.md」这种最常见的重叠把产物预算悄悄砍半——去重本是为了
+// 少注入一份，不该顺带少注入内容。
+func dedupeCandidates(cands []candidate) []candidate {
+	if len(cands) < 2 {
+		return cands
+	}
+	seen := make(map[string]int, len(cands))
+	out := cands[:0]
+	for _, c := range cands {
+		if i, dup := seen[c.Rel]; dup {
+			out[i].IsArtifact = out[i].IsArtifact || c.IsArtifact
+			continue
+		}
+		seen[c.Rel] = len(out)
+		out = append(out, c)
+	}
+	return out
+}
+
+// materializeFailureReason 说清「这条候选为什么没能物化成任何注入块」。
+//
+// 清单声明的 reason 回答的是「为什么选中它」，不是「为什么没注入」——两者混用
+// 会把路径打错显示成「精心挑选」，而 Dropped 记录的全部价值就是回答后者
+// （快照契约第 2 问：为什么某个规范没被注入）。
+//
+// 这里重跑一次读取只为拿到真实错误：materializeFile 读不到时只返回 nil，
+// 不携带原因。代价只落在失败路径上（成功路径一次都不执行）。
+func materializeFailureReason(repoRoot string, c candidate) string {
+	full := filepath.Join(repoRoot, filepath.FromSlash(c.Rel))
+	info, err := os.Stat(full)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return c.Reason + "（路径不存在——清单里写的路径可能错了）"
+		}
+		return c.Reason + fmt.Sprintf("（无法访问：%v）", err)
+	}
+	// 目录型候选必须单独判：materializeDirectory 的失败点全在 ReadDir 与
+	// 「目录里没有 markdown」上，与文件型的读取失败毫无关系。混用一条路径会
+	// 说反话——空目录会被报成「读取失败：is a directory」（目录其实好得很），
+	// 而「声明成目录的路径其实是个文件」会被报成「未能物化」（真实原因是
+	// 类型不符）。两者都恰好是 W5 要消灭的那类张冠李戴。
+	if c.Kind == "directory" {
+		if !info.IsDir() {
+			return c.Reason + "（该路径不是目录，无法展开其中的规范文件）"
+		}
+		names, rerr := directoryMarkdown(full)
+		if rerr != nil {
+			return c.Reason + fmt.Sprintf("（目录读取失败：%v）", rerr)
+		}
+		if len(names) == 0 {
+			return c.Reason + "（目录下没有 markdown 文件）"
+		}
+		return c.Reason + fmt.Sprintf("（目录下 %d 个 markdown 全部未能物化）", len(names))
+	}
+	if info.IsDir() {
+		return c.Reason + "（该路径是目录，清单却按单文件声明）"
+	}
+	if _, rerr := readContained(repoRoot, full); rerr != nil {
+		return c.Reason + fmt.Sprintf("（读取失败：%v）", rerr)
+	}
+	return c.Reason + "（未能物化为注入块）"
+}
+
+// directoryMarkdown 列出目录下的 markdown 文件名（已排序）。
+//
+// 与 materializeDirectory 共用同一份筛选规则：两处各写一遍的话，裁决理由会
+// 悄悄和实际行为分叉——那正是「原因说真话」最容易被自己破坏的地方。
+func directoryMarkdown(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var mds []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
+			mds = append(mds, e.Name())
+		}
+	}
+	sort.Strings(mds)
+	return mds, nil
 }
 
 // normalizeCandidatePath 把清单里的引用规范化成仓库相对 POSIX 路径。
@@ -525,7 +642,6 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 			Kind:        "file",
 			IsArtifact:  true,
 			HeaderLabel: s.label,
-			Depth:       1000,
 		})
 	}
 	return out
@@ -552,7 +668,7 @@ func researchCandidates(repoRoot string) []candidate {
 		}
 	}
 	sort.Strings(names)
-	for i, name := range names {
+	for _, name := range names {
 		rel := DirWorkflow + "/" + DirSpec + "/" + name
 		out = append(out, candidate{
 			Rel:         rel,
@@ -560,7 +676,6 @@ func researchCandidates(repoRoot string) []candidate {
 			Reason:      "规范包 " + name,
 			Kind:        "directory",
 			HeaderLabel: rel,
-			Depth:       i,
 		})
 	}
 	return out
@@ -638,28 +753,37 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 
 func materializeDirectory(repoRoot string, c candidate, budget *Budget, maxFile, maxArtifact int) []materialized {
 	full := filepath.Join(repoRoot, filepath.FromSlash(c.Rel))
-	entries, err := os.ReadDir(full)
+	mds, err := directoryMarkdown(full)
 	if err != nil {
 		return nil
 	}
-	var mds []string
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
-			mds = append(mds, e.Name())
-		}
-	}
-	sort.Strings(mds)
+	var out []materialized
 	if len(mds) > maxDirectoryFiles {
+		// 上限截断必须留下裁决记录。被砍掉的文件此前既不在 Entries 也不在
+		// Dropped，读者无从区分「这个目录里就只有这么多规范」与「还有，但被
+		// 上限砍了」——后者是会随上限调整而变化的实质缺失。
+		omitted := len(mds) - maxDirectoryFiles
+		notice := fmt.Sprintf(
+			"[Trellis] 目录 %s 下共有 %d 个 markdown，上限 %d，只注入了排序后的前 %d 个；"+
+				"其余 %d 个（%s 起）未被注入。",
+			c.Rel, len(mds), maxDirectoryFiles, maxDirectoryFiles, omitted, mds[maxDirectoryFiles])
+		budget.Add(len(notice))
+		out = append(out, materialized{
+			candidate:  c,
+			Block:      "=== " + c.HeaderLabel + " ===\n" + notice,
+			Bytes:      len(notice),
+			Original:   len(mds),
+			Truncated:  true,
+			Inlined:    false,
+			DropReason: fmt.Sprintf("目录 markdown 数量超过上限 %d，%d 个未注入", maxDirectoryFiles, omitted),
+		})
 		mds = mds[:maxDirectoryFiles]
 	}
-
-	var out []materialized
-	for i, name := range mds {
+	for _, name := range mds {
 		sub := c
 		sub.Rel = c.Rel + "/" + name
 		sub.Kind = "file"
 		sub.HeaderLabel = sub.Rel
-		sub.Depth = c.Depth*100 + i
 		if m := materializeFile(repoRoot, sub, budget, maxFile, maxArtifact); m != nil {
 			out = append(out, *m)
 		}

@@ -115,6 +115,13 @@ type SnapshotRecord struct {
 	Block   string          `json:"block"`
 	Entries []SnapshotEntry `json:"entries"`
 	Dropped []DroppedEntry  `json:"dropped"`
+	// Warnings 是本次编译的告警（清单读不到、快照落盘失败等）。
+	//
+	// 为什么不能只留在返回值：告警只走 stderr，而 stderr 进不了任何会话——子代理
+	// 只会以为自己拿到了完整的规范上下文（上游 #573）。落盘是唯一能让「这次编译
+	// 出过什么问题」在事后仍可被回答的地方，与 Entries/Dropped 同一职责（答「为什么」）。
+	// omitempty：绝大多数编译没有告警，不该给每份快照都添一个空数组。
+	Warnings []string `json:"warnings,omitempty"`
 	// Limits 记录本次编译生效的三个预算上限，让事后能复算
 	Limits map[string]int `json:"limits,omitempty"`
 }
@@ -187,13 +194,23 @@ func SaveSnapshot(repoRoot string, rec *SnapshotRecord) error {
 	}
 	idx.Latest[latestKey(rec.Meta.Kind, rec.Meta.TaskRef, rec.Meta.Agent, rec.Meta.ContextKey)] = rec.Meta.ID
 
-	// 最新在前，便于看板按时间倒序展示
+	// 最新在前，便于看板按时间倒序展示。
+	//
+	// 既有 ID **就地更新**而不顶到最前：稳定段连续多轮未变时会被反复标记
+	// stable（markSnapshotStable），每次都顶到最前会把「哪一轮变了」的时序
+	// 冲成一串标记轮次——那正是变化门当初要保住的信息。
 	items := make([]SnapshotMeta, 0, len(idx.Items)+1)
-	items = append(items, rec.Meta)
+	updated := false
 	for _, m := range idx.Items {
-		if m.ID != rec.Meta.ID {
-			items = append(items, m)
+		if m.ID == rec.Meta.ID {
+			items = append(items, rec.Meta)
+			updated = true
+			continue
 		}
+		items = append(items, m)
+	}
+	if !updated {
+		items = append([]SnapshotMeta{rec.Meta}, items...)
 	}
 	// 淘汰：索引裁到上限，同时删掉磁盘上被裁掉的文件，避免无限增长
 	if len(items) > MaxSnapshotIndex {
@@ -203,6 +220,11 @@ func SaveSnapshot(repoRoot string, rec *SnapshotRecord) error {
 		items = items[:MaxSnapshotIndex]
 	}
 	idx.Items = items
+	// Latest 里指向已淘汰文件的键必须同步清掉。残留键的后果不是报错而是**静默
+	// 误判**：loadLatestSnapshotMeta 读不到文件时返回 (nil, nil)，调用方据此
+	// 认定「没有上一次」——「基准被淘汰」与「首次编译」在返回值上无法区分，
+	// 稳定性比较于是悄悄从头开始（§27）。
+	pruneLatestKeys(&idx, items)
 	pruneSnapshotFiles(repoRoot)
 
 	enc, err := json.MarshalIndent(idx, "", "  ")
@@ -225,6 +247,27 @@ func readSnapshotIndex(repoRoot string) snapshotIndex {
 		idx.Latest = map[string]string{}
 	}
 	return idx
+}
+
+// pruneLatestKeys 清掉 Latest 中指向已不在 items 里的键。
+//
+// Latest 是「最近一次」的指针，items 才是保留集合：指针比集合活得久，于是
+// 淘汰后它会指向一个已被 os.Remove 的文件。必须同批清理，否则「基准被淘汰」
+// 会被 loadLatestSnapshotMeta 读成「没有基准」，调用方拿 (nil, nil) 无从区分
+// 两者——而它据此把本次编译判成首次（Stable=false），稳定性比较静默重置。
+func pruneLatestKeys(idx *snapshotIndex, items []SnapshotMeta) {
+	if len(idx.Latest) == 0 {
+		return
+	}
+	alive := make(map[string]struct{}, len(items))
+	for _, m := range items {
+		alive[m.ID] = struct{}{}
+	}
+	for k, id := range idx.Latest {
+		if _, ok := alive[id]; !ok {
+			delete(idx.Latest, k)
+		}
+	}
 }
 
 // LoadSnapshot 读取一份完整快照。
@@ -294,7 +337,7 @@ func SaveSessionSnapshot(repoRoot, contextKey, stableText, taskRef, taskName str
 		return nil, err
 	}
 	if prev != nil && prev.Hash == hash {
-		return nil, nil
+		return markSnapshotStable(repoRoot, prev.ID)
 	}
 	rec := &SnapshotRecord{
 		Meta: SnapshotMeta{
@@ -312,6 +355,38 @@ func SaveSessionSnapshot(repoRoot, contextKey, stableText, taskRef, taskName str
 		},
 		Block: stableText,
 	}
+	if err := SaveSnapshot(repoRoot, rec); err != nil {
+		return nil, err
+	}
+	return &rec.Meta, nil
+}
+
+// markSnapshotStable 把既有会话快照标成「本次核对未变化」。
+//
+// 为什么不直接返回 (nil, nil)：子代理路径有 Stable 字段可查，逐轮路径此前只能
+// 靠「有没有新快照」反推前缀是否稳定——而那恰恰是唯一真正依赖 prompt 前缀缓存
+// 的路径，最需要正面答案的地方反而只能间接推断（§27）。
+//
+// 为什么不新建一份记录：50 份保留额度会被同一份内容迅速填满，看板上真正要回答
+// 的「哪一轮变了」就被标记轮次淹了（见 MaxSnapshotIndex 的取舍）。就地改既有
+// 记录的 stable 标记，两边都保住：正面可查，且不新增文件、不消耗额度、不打乱
+// 「变化点」的时序（就地更新不打乱顺序由 SaveSnapshot 保证）。
+func markSnapshotStable(repoRoot, id string) (*SnapshotMeta, error) {
+	if id == "" {
+		return nil, nil
+	}
+	rec, err := LoadSnapshot(repoRoot, id)
+	if err != nil || rec == nil {
+		// 基线读不到（已淘汰 / 文件缺失）：返回 nil 让调用方按「无基准」处理。
+		// 这里不伪造一条 stable 记录——没有比较基准就没有「稳定」可言。
+		return nil, nil
+	}
+	if rec.Meta.Stable {
+		// 已经是稳定态，不必重写。逐轮命中这条正是 W2 想让前缀缓存健康度
+		// 可查的常态路径，省掉一次无谓写盘。
+		return &rec.Meta, nil
+	}
+	rec.Meta.Stable = true
 	if err := SaveSnapshot(repoRoot, rec); err != nil {
 		return nil, err
 	}
