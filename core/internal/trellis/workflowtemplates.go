@@ -118,7 +118,7 @@ not per task.
 ~~~ Per-turn breadcrumb: no active task
 [workflow-state:no_task]
 No active task. If this request is task-shaped, start by creating one:
-  specrune task create "<title>" --description "<what it delivers>"
+  specrune task create "<title>" --slug <ascii-slug> --description "<what it delivers>"
 Otherwise just answer it.
 [/workflow-state:no_task]
 ~~~
@@ -175,7 +175,7 @@ Update any spec this change made stale, then commit and archive:
 
 #### 1.0 Create task [required · once]
 
-    specrune task create "<title>" --description "<what this task delivers>"
+    specrune task create "<title>" --slug <ascii-slug> --description "<what this task delivers>"
 
 Creating a task activates it, moving the breadcrumb to [workflow-state:planning].
 

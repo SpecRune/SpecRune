@@ -93,7 +93,8 @@ verified; this one asks whether the probe you ran was the *subject* at all. Thre
 same-shaped misses on 2026-09-29, all while cleaning up `.trellis/spec` — in each, a
 lookalike stood in for the real thing:
 
-- [ ] **Did you call the subject, or a hand-copy of it?** `trellis.Slugify` was
+- [ ] **Did you call the subject, or a hand-copy of it?** `trellis.Slugify`
+      (since deleted, 需求规格 §31) was
       re-implemented into a scratch `main` to probe it; the copy silently dropped
       `strings.Trim(out, "-")`, so the probe reported a **phantom bug** — "degenerate
       slugs bypass the empty-slug guard" — out of which an entire requirement was

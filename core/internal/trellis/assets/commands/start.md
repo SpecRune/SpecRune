@@ -48,7 +48,7 @@ From Step 1 you know the bound task and its status:
   one-off answer, just answer it. For work with requirements worth writing
   down, ask whether to create a task:
   ```bash
-  specrune task create "<title>" --description "<what it delivers>"
+  specrune task create "<title>" --slug <ascii-slug> --description "<what it delivers>"
   ```
 - **Status `planning` + no `prd.md`** → Phase 1. Load the `specrune-brainstorm`
   skill and run requirement exploration (step 1.1).

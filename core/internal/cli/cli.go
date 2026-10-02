@@ -167,7 +167,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
 常用意图速查（我想做 X → 用哪条命令）:
   看当前绑定的任务         task current
   开始/切换任务            task start <任务>
-  建一个新任务             task create "<标题>" --description "<描述>"
+  建一个新任务             task create "<标题>" --slug <S> --description "<描述>"
   记录本轮会话             session record --title <标题>
   查历史会话               mem search <关键词>
   看会话上下文             context
@@ -199,7 +199,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                            列出/切换 .trellis/workflow.md 模板（native / tdd）
 
 任务:
-  task create <标题> --description <描述>
+  task create <标题> --slug <S> --description <描述>
   task start <任务> [--allow-empty-context]
   task current [--source] [--json]
   task finish

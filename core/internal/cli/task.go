@@ -86,11 +86,12 @@ func (a *App) taskHelp() {
   specrune task <子命令> [参数]
 
 生命周期:
-  create <标题> --description <描述>
-        [--slug S] [--assignee A] [--priority P] [--parent P]
+  create <标题> --slug <S> --description <描述>
+        [--assignee A] [--priority P] [--parent P]
         [--package NAME=PATH] [--base-branch B] [--meta K=V]
         [--no-start] [--force]
                           建立任务并绑定为本会话活跃任务（--no-start 只建不绑）
+                          --slug 必填：ASCII 字母/数字/连字符，标题不做推导
   start <任务> [--allow-empty-context]
                           把任务绑定为本会话活跃任务
                           （清单零条目时须显式 --allow-empty-context 才放行）
@@ -131,7 +132,7 @@ func (a *App) taskHelp() {
   help, -h, --help         显示本帮助
 
 示例:
-  specrune task create "接入限流" --description "给网关加令牌桶限流"
+  specrune task create "接入限流" --slug rate-limit --description "给网关加令牌桶限流"
   specrune task start 09-26-rate-limit
   specrune task current --source
   specrune task add-context 09-26-rate-limit implement .trellis/spec/backend/error-handling.md "降级契约"
@@ -148,7 +149,7 @@ func (a *App) taskCreate(args []string) error {
 	flags := parseArgs(args, "force", "no-start", "json")
 	title := strings.TrimSpace(flags.arg(0))
 	if title == "" {
-		return usagef("需要标题：specrune task create \"<标题>\" --description \"<描述>\"")
+		return usagef("需要标题：specrune task create \"<标题>\" --slug <S> --description \"<描述>\"")
 	}
 
 	root, err := a.requireRepo(flags)

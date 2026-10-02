@@ -113,7 +113,7 @@ artifacts, their own manifest. The parent tracks progress and nothing else.
 ```
 [workflow-state:no_task]
 No active task. If this request is task-shaped, start Phase 1 by creating one:
-  specrune task create "<title>" --description "<what it delivers>"
+  specrune task create "<title>" --slug <ascii-slug> --description "<what it delivers>"
 Otherwise just answer it. Do not invent a task to look busy.
 [/workflow-state:no_task]
 ```
@@ -224,7 +224,7 @@ specrune context --mode phase --step 1.1
 #### 1.0 Create task `[required · once]`
 
 ```bash
-specrune task create "<title>" --description "<what this task delivers>"
+specrune task create "<title>" --slug <ascii-slug> --description "<what this task delivers>"
 ```
 
 Creating a task activates it for this session, which moves the breadcrumb to
