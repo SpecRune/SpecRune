@@ -297,7 +297,22 @@ const (
 	// 上游在这一点上专门修过一个缺陷——把「任务坏了」报成「没有任务」，
 	// 于是 AI 高高兴兴地去建了第二个任务，而坏掉的那个永远没人管。
 	StatusTaskError = "task_error"
+	// StatusDelegated 表示「本会话是子代理，且自己名下没有任务指针」（§32）。
+	//
+	// 它替代 no_task 出现在在岗子代理的面包屑上：no_task 的建任务引导对子代理
+	// 是毒性引导——它受命实现的任务的会话指针确实存在，只是绑在主会话键下。
+	// 推导见 DeriveWorkflowStatusForRole：role=subagent × 无指针 ⇒ delegated，
+	// 有指针 ⇒ 现行为（子代理自己 start 了任务就如实显示），role 缺省不产生它。
+	StatusDelegated = "delegated"
 )
+
+// RoleSubagent 是 workflow.state 的可选 role 参数取值（§32.3）。
+//
+// 由宿主插件传入：插件经宿主持久化的 parentID 判定本会话是子代理。Go 拿不到
+// 宿主的父子关系，插件是唯一知情者，所以它只传事实（与传 contextKey 同构，
+// §4.3-5「TS 侧不含业务逻辑」），delegated 的语义在这里落地。
+// 参数缺省 = 主会话，逐字节现行为（§23/§31 语义锁定）。
+const RoleSubagent = "subagent"
 
 // StaleStatusPrefix 是「指针指向的目录已不存在」这类状态的公共前缀。
 //
@@ -330,6 +345,25 @@ func DeriveWorkflowStatus(active ActiveTask) string {
 	return active.StatusHint
 }
 
+// DeriveWorkflowStatusForRole 在 DeriveWorkflowStatus 之上叠加「子代理角色」修正。
+//
+// role 来自宿主插件（见 RoleSubagent）。语义（§32.3，design D2）：
+//
+//	subagent × 无指针            → delegated（替代 no_task——建任务引导到不了在岗子代理）
+//	subagent × 有指针            → 现行为（子代理自己 start 了任务就如实显示，语义诚实）
+//	subagent × 指针坏（stale/task_error）→ 现行为（指针存在，「去修」的指向不变）
+//	role 缺省                    → 逐字节现行为（主会话路径零改动，§23/§31 锁定）
+//
+// 只折 no_task 一档是有意的：其余每档的动作指引（修 task.json / 修指针 / 任务自身
+// 状态）对子代理同样成立，替换它们反而会掩盖真实的坏状态。
+func DeriveWorkflowStatusForRole(active ActiveTask, role string) string {
+	status := DeriveWorkflowStatus(active)
+	if role == RoleSubagent && status == StatusNoTask {
+		return StatusDelegated
+	}
+	return status
+}
+
 // ResolveBreadcrumbKey 按平台与配置决定实际查哪个状态块。
 //
 // 只有 Codex 需要分叉：它的 `dispatch_mode: inline` 意味着主会话自己动手
@@ -351,6 +385,29 @@ func ResolveBreadcrumbKey(status, platform string, cfg *Config) string {
 // 模型去看 workflow.md——这样一个写坏的 workflow.md 会被用户发现并修好，
 // 而不是被钩子悄悄掩盖。
 const genericBreadcrumbBody = "Refer to workflow.md for current step."
+
+// delegatedBreadcrumbBody 是 delegated 状态缺块时的内建兜底正文（§32.3 硬约束）。
+//
+// 为什么 genericBreadcrumbBody 不够：用户 workflow.md 缺 `[workflow-state:delegated]`
+// 块有三条命运（.template-hashes.json 机制，research/04 §4）——新装有、未改过
+// update 后有、**改过永远没有**。第三类用户只有内建兜底能覆盖；而「Refer to
+// workflow.md」对一个被禁止建任务的子代理零信息。兜底正文 = delegated 块正文
+// 的浓缩版：角色宣告 + 禁生命周期操作 + 异常上报主会话。降级可见但不空洞，
+// 与「上游刻意让降级可见」的哲学不冲突。
+const delegatedBreadcrumbBody = "You are a subagent session: your task context arrives in the curated prompt, " +
+	"not via a session pointer. Do not create, start, finish, or set the status of tasks - " +
+	"report mismatches to the main session and continue your assigned work."
+
+// DelegatedFallbackBreadcrumb 返回 delegated 的整块兜底面包屑。
+//
+// 用于 workflow.md 文件整体缺失的退化档：那档原本落纯状态标记
+// `[workflow-state:delegated]`（context.go 的 localWorkflowState），对子代理同样
+// 零信息，同样走内建兜底（§32.3）。格式与 BuildBreadcrumb 的输出逐字对齐
+// （delegated 无 TaskID，头部走 `Status:` 分支）。
+func DelegatedFallbackBreadcrumb() string {
+	return "<workflow-state>\nStatus: " + StatusDelegated + "\n" +
+		delegatedBreadcrumbBody + "\n</workflow-state>"
+}
 
 // BreadcrumbInput 是构造一次面包屑所需的全部信息。
 type BreadcrumbInput struct {
@@ -392,7 +449,14 @@ func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool
 		body = w.StateBlockText(in.Status)
 	}
 	if strings.TrimSpace(body) == "" {
-		body = genericBreadcrumbBody
+		// delegated 的缺块兜底是专用正文而不是通用文案：delegated 的模板到达
+		// 路径覆盖不了改过 workflow.md 的存量用户（§32.3），这条内建兜底是
+		// 他们唯一能拿到的角色宣告，不能落成对子代理零信息的「Refer to …」。
+		if in.Status == StatusDelegated {
+			body = delegatedBreadcrumbBody
+		} else {
+			body = genericBreadcrumbBody
+		}
 	}
 
 	// 平台标记块（`[Claude Code, Cursor]`）在面包屑里也要切分：

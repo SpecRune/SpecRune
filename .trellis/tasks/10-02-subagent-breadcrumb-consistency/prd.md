@@ -63,14 +63,21 @@
 
 ## Acceptance Criteria
 
-- [ ] 主会话 `task start` 后派发子代理，行为测试能断言子代理首轮注入含口径矛盾
+- [x] 主会话 `task start` 后派发子代理，行为测试能断言子代理首轮注入含口径矛盾
       （仿 pi harness：假 ctx + 假 CLI，Node type-stripping 加载 plugin.ts，见 research/05）。
-- [ ] 修复后同场景：子代理首轮注入不含 no_task 建任务引导，注入块内无口径矛盾。
-- [ ] 主会话无任务时仍收到 no_task 引导（含 `--slug` 示例），行为不回归。
-- [ ] pi 侧 `before_agent_start` 子会话抑制补上断言（research/05 指出的便宜补测点）。
-- [ ] `core/` 下 `go build ./... && go test ./...` 全绿；若动嵌入 TS 资产，过类型检查
-      （§13.4 教训：npx tsc 对照检查）。
-- [ ] §32 与实现一致，机制裁决已回填 §32.3，pi 不同病结论已回填 §32.4。
+      ✅ 新 harness 12 断言；咬合力独立复核：Temp 副本删 role 传参 → 恰红 3 条（9/12，exit 1）。
+- [x] 修复后同场景：子代理首轮注入不含 no_task 建任务引导，注入块内无口径矛盾。
+      ✅ harness 12/12（临时 Go 假 CLI 驱动同一份；含「注入链活着」防假绿锚点）。
+- [x] 主会话无任务时仍收到 no_task 引导（含 `--slug` 示例），行为不回归。
+      ✅ harness 主会话轮绿 + `TestBreadcrumbDefaultRoleByteCompatible` 逐字节对照 +
+      `workflowtemplates_notask_test.go` 钉双模板源。
+- [x] pi 侧 `before_agent_start` 子会话抑制补上断言（research/05 指出的便宜补测点）。
+      ✅ harness 用例 22；`minE2EChecks` 24→25（只抬不放宽）。
+- [x] `core/` 下 `go build ./... && go test ./...` 全绿；若动嵌入 TS 资产，过类型检查
+      （§13.4 教训：npx tsc 对照检查）。✅ 质检以 `-count=1` 强制重跑全 6 包绿 +
+      `tsc --noEmit --strict`（typescript@5.7.3 + @types/node@22, nodenext）退出码 0。
+      注：两条 e2e harness 在 Windows 跳过，CI ubuntu+node22 实跑兜底。
+- [x] §32 与实现一致，机制裁决已回填 §32.3，pi 不同病结论已回填 §32.4。✅（9f376cd）
 
 ## Out of Scope
 

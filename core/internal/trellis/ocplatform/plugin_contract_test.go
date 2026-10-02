@@ -173,3 +173,42 @@ func TestPluginPushesVolatileViaContentNotParts(t *testing.T) {
 		t.Error("插件出现 parts: 字段——Message 用 content，parts 会静默丢失注入内容")
 	}
 }
+
+// no_task 模板源的 --slug 守护不在本包：ocplatform 的测试 import trellis 会成环
+// （trellis 经 managedpaths.go 反向依赖 ocplatform），该断言落在模板的家
+// （trellis 包 workflowtemplates_notask_test.go 的 TestNoTaskTemplatesKeepSlugExample），
+// 且它钉的本就是模板源自己。
+
+// TestPluginConsultsHostForSubagentDetection 钉子代理判定咨询宿主（规格 §32.3）。
+//
+// 失效模式：删掉 ctx.session.get 的调用后插件照常注入、一切走主会话路径——
+// §32 的矛盾口径静默回归，子代理重新收到 no_task 建任务引导，而全部测试
+// （除 harness）都还绿着。parentID 判据必须同场：agent 名单会漂移（内置改名、
+// 用户自定义），只配辅助信号，不做主判定（research/01 §4 旁路评级）。
+func TestPluginConsultsHostForSubagentDetection(t *testing.T) {
+	src := PluginSource()
+	if !strings.Contains(src, "session.get") {
+		t.Error("插件不再调用 ctx.session.get——子代理判定脱离宿主事实，矛盾口径静默回归（规格 §32.3）")
+	}
+	if !strings.Contains(src, "parentID") {
+		t.Error("插件不再以 parentID 判定子代理——agent 名单会漂移，不得做主判定（规格 §32.3）")
+	}
+}
+
+// TestPluginPassesRoleForSubagentSessions 钉 role 传参（规格 §32.3）。
+//
+// 失效模式：判定在、传参丢——workflow.state 永远不带 role，Go 侧的 delegated
+// 分支不可达，修了等于没修；症状与病灶期完全相同（子代理收 no_task 引导），
+// 且 Go 侧自己的测试全绿（语义在 Go，接线断了只有这里看得见）。
+func TestPluginPassesRoleForSubagentSessions(t *testing.T) {
+	src := PluginSource()
+	if !strings.Contains(src, `role: "subagent"`) {
+		t.Error("插件未向 workflow.state 传 role: \"subagent\"——delegated 分支不可达，§32 修复形同虚设")
+	}
+	// 判定失败降级的方向性：role 只在判定成立时出现，缺省路径不得带上它
+	// （缺省 = 逐字节现行为，§23/§31 语义锁定）。条件展开写法是唯一形态，
+	// 换成无条件 params.role = ... 会把主会话也标成子代理。
+	if !strings.Contains(src, "isSub ? { role: \"subagent\" } : {}") {
+		t.Error("role 传参未做条件展开——缺省路径必须逐字节现行为（规格 §32.3 design D2）")
+	}
+}

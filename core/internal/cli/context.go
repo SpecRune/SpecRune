@@ -316,7 +316,9 @@ func (a *App) cmdInject(args []string) error {
 	prompt := flags.flag("prompt")
 
 	var res ipc.WorkflowStateResult
-	if err := localWorkflowState(root, contextKey, platform, prompt, &res); err != nil {
+	// role 缺省传空：`inject` 的 CLI 面不区分子代理（§32.3 的判定在宿主插件的
+	// SDK 面，CLI 钩子拿不到宿主父子关系），主会话语义逐字节不变。
+	if err := localWorkflowState(root, contextKey, platform, prompt, "", &res); err != nil {
 		if flags.boolFlag("quiet") {
 			return nil
 		}
@@ -333,13 +335,18 @@ func (a *App) cmdInject(args []string) error {
 	return werr
 }
 
-func localWorkflowState(root, contextKey, platform, prompt string, res *ipc.WorkflowStateResult) error {
+// localWorkflowState 是逐轮面包屑的进程内实现（CLI `inject` 与 hook-serve 共用）。
+//
+// role 是可选的会话角色标记（§32.3）：宿主插件经 parentID 判定本会话是子代理时
+// 传 trellis.RoleSubagent；缺省传空串 = 主会话，逐字节现行为。语义在
+// trellis.DeriveWorkflowStatusForRole 落地——本函数只负责把参数接进去。
+func localWorkflowState(root, contextKey, platform, prompt, role string, res *ipc.WorkflowStateResult) error {
 	cfg, err := trellis.LoadConfig(root)
 	if err != nil {
 		return err
 	}
 	active := trellis.ResolveActiveTask(root, contextKey)
-	res.Status = trellis.DeriveWorkflowStatus(active)
+	res.Status = trellis.DeriveWorkflowStatusForRole(active, role)
 
 	if keyword := cfg.PromptInjectionSkipKeyword(); keyword != "" &&
 		trellis.ShouldSkipBreadcrumb(prompt, keyword) {
@@ -352,9 +359,16 @@ func localWorkflowState(root, contextKey, platform, prompt string, res *ipc.Work
 	if err != nil {
 		// workflow.md 缺失时退化成纯状态标记，而不是让整条注入链断掉：
 		// 一个「没有面包屑」的会话会静默失去任务上下文，而原因只在
-		// 一条没人看的 stderr 里。
-		res.Block = fmt.Sprintf("[workflow-state:%s]", res.Status)
-		res.Reason = "workflow.md 不存在，已退化为纯状态标记"
+		// 一条没人看的 stderr 里。delegated 是唯一例外：纯状态标记对
+		// 子代理零信息，走内建兜底整块（§32.3——改过 workflow.md 的存量
+		// 用户没有 delegated 块，文件缺失档更没有，内建兜底是唯一到达路径）。
+		if res.Status == trellis.StatusDelegated {
+			res.Block = trellis.DelegatedFallbackBreadcrumb()
+			res.Reason = "workflow.md 不存在，delegated 走内建兜底"
+		} else {
+			res.Block = fmt.Sprintf("[workflow-state:%s]", res.Status)
+			res.Reason = "workflow.md 不存在，已退化为纯状态标记"
+		}
 		return nil
 	}
 	block, ok := trellis.BuildBreadcrumb(w, trellis.BreadcrumbInput{
