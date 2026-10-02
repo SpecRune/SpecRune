@@ -21,6 +21,31 @@
   处置正确，但正确性靠模型自觉，机制上每次派发都复现一次同样的仲裁。
 - 现状 OpenCode 插件对子代理会话零特判（plugin.ts 内无 subagent / parentSession 分支）。
 
+## 研究结论（2026-10-02，research/00-summary.md）
+
+- **(a)/(b) 在 OpenCode 均可行 now，无宿主能力缺口**。判定前置已满足：宿主持久化
+  `session_v2.parent_id`（本机 opencode.db v2.0.21 实证；研究子代理会话的 parent_id
+  指向主会话），插件 SDK `ctx.session.get` 可取 `Session.Info.parentID`，第三方插件
+  （gotgenes/opencode-session-context）已跑通同路线。
+- **判定机制选 parentID 而非 agent 名单**（研究裁定，证据充分）：parentID 是宿主持久化的
+  权威事实、子会话一经创建不变、可按 sessionID 无限缓存；agent 名单会漂移（内置改名、
+  用户自定义），只配做辅助信号。
+- **(a) 三条方向性缺陷**（研究确认）：① in_progress 正文按主会话流程撰写
+  （`scaffold.go:293-297`），镜像诱导子代理做主会话的活；② 主会话 finish 后父键被删
+  （`active.go:925-934`），镜像退化为 no_task，把建任务引导还给可能还在收尾的子代理——
+  毒性回归；③ CURRENT TASK 误读。技术优点仅 Go 侧 RPC 零改动（换传父键即可）。
+- **(b) 接缝小但必须带 Go 内建兜底文案**：用户 workflow.md 缺 `delegated` 块时落
+  `genericBreadcrumbBody`（"Refer to workflow.md"，对子代理零信息）；模板迁移覆盖不了
+  改过 workflow.md 的存量用户（`.template-hashes.json` 机制）。详见 research/04。
+- **pi 不同病**：pi 子会话逐轮注入整体关闭（`piplatform/extension.ts:1297`
+  `if (childSession) return undefined`），任务上下文唯一来源是 curated prompt——
+  没有矛盾块，只有静默。残留风险（运输层不触发 session_start 时闸门失效）记录于 research/02。
+- **活体实证**：研究子代理自身在研究期间每轮收到矛盾注入（原文存档 research/01 附录 A）；
+  opencode.db 中找到 §32.1 实录的 octagram 实现子代理（`agent="specrune-implement"`），
+  其推理文本自述同一矛盾。「每次派发都复现一次仲裁」获得实证。
+- **未证实点**（实现期一行日志可证，低风险）：`context` 事件 `agent` 字段在子会话的取值；
+  GG/NB 真机 session_start 触发（现为 §30.3 契约前提 + 假宿主断言）。
+
 ## Requirements
 
 - R1 块内自洽：任何会话收到的逐轮注入，不得同时出现「本会话无任务」与「全局在册任务
@@ -29,31 +54,37 @@
   无论绑在哪个会话键下）。
 - R3 角色指引：子代理会话的注入应表明其角色——任务上下文来自 curated prompt（§4.5 哨兵块），
   create/finish 等任务生命周期操作不归它管。
-- R4 规格先行：§32 已随本任务登记追加（本次提交完成），机制裁决后回填 §32.3。
+- R4 规格先行：§32 已随本任务登记追加（f6238f1），机制裁决后回填 §32.3 与 §32.4
+  （pi 不同病结论）。
 - R5 主会话语义不回归：无任务的主会话仍收到 §23 的 no_task 引导（含 §31 的 `--slug` 示例）。
+- R6 若裁 (b)：新状态块必须带 Go 内建兜底文案（缺块/改过 workflow.md 的存量用户不落空引导），
+  且完成 workflowtemplates/scaffold 模板源、安装副本 `.trellis/workflow.md`、
+  DerivedStatuses 常量的同批更新（先例：R4 之 §31 安装副本先例 dd7a5b7）。
 
 ## Acceptance Criteria
 
-- [ ] 主会话 `task start` 后派发子代理，复现用例能断言子代理首轮注入含口径矛盾
-      （回归资产形态在 design 定）。
+- [ ] 主会话 `task start` 后派发子代理，行为测试能断言子代理首轮注入含口径矛盾
+      （仿 pi harness：假 ctx + 假 CLI，Node type-stripping 加载 plugin.ts，见 research/05）。
 - [ ] 修复后同场景：子代理首轮注入不含 no_task 建任务引导，注入块内无口径矛盾。
 - [ ] 主会话无任务时仍收到 no_task 引导（含 `--slug` 示例），行为不回归。
+- [ ] pi 侧 `before_agent_start` 子会话抑制补上断言（research/05 指出的便宜补测点）。
 - [ ] `core/` 下 `go build ./... && go test ./...` 全绿；若动嵌入 TS 资产，过类型检查
       （§13.4 教训：npx tsc 对照检查）。
-- [ ] §32 与实现一致，机制裁决已回填 §32.3。
+- [ ] §32 与实现一致，机制裁决已回填 §32.3，pi 不同病结论已回填 §32.4。
 
 ## Out of Scope
 
 - 不改 §4.5 的 curated context 派发模型（子代理任务上下文的权威来源不变）。
 - 不动 §23 的主会话 no_task 引导语义。
-- pi 侧子代理是否同病：实现前 research 查证，结论回填 §32.4；同病同批修，
-  不同病记录即可，不在本条写死范围。
+- pi 侧不修：研究已证不同病（子会话零逐轮注入），§32.4 回填记录即可；残留风险
+  （运输层不触发 session_start）登记为观察项，不在本任务展开。
+- agent 名单判定不做主判定（研究裁定：会漂移），至多辅助信号。
 
 ## Blocking Open Questions
 
-- Q1（用户裁决）：子代理注入的目标形态——(a) 解析父会话指针，镜像真实任务状态；
-  (b) 新增 delegated 类中性状态块，宣告角色并禁 create/finish。推荐 (b)，
-  理由与取舍见任务对话；裁决后回填 §32.3 并产出 design.md。
+- Q1（用户裁决，最后一项）：机制形态——(a) 父指针镜像 vs (b) delegated 中性块。
+  research/00 裁决矩阵维持推荐 (b) + parentID 判定 + 内建兜底文案。
+  裁决后：回填 §32.3/§32.4 → design.md → implement.md → 终版摘要。
 
 ## Notes
 
