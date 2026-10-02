@@ -999,3 +999,28 @@ task create 的 slug 改为必须显式传入：CreateTask 删除 Slugify 从标
 ### Status
 
 [OK] **Completed**
+
+
+## Session 37: §32 子代理注入口径一致性：诊断到真机自证全闭环
+<!-- trellis-session: v=2 fp=6d26fbca5f857fb3 -->
+
+**Date**: 2026-10-02
+**Task**: §32 子代理注入口径一致性：诊断到真机自证全闭环
+**Branch**: `master`
+
+### Summary
+
+octagram 实现子代理上报「工作流状态块与实际不符」确诊为机制缺口：面包屑按会话指针推导、ACTIVE/MY TASKS 按全局口径，子代理会话键下无指针→no_task 建任务引导直达在岗子代理（workflow.go 无指针→no_task + plugin.ts contextKey=自身 sessionID）。research 证实 (a)/(b) 在 OpenCode 均可行（宿主 session_v2.parent_id v2.0.21 第一手实证）、pi 不同病（子会话逐轮注入整体关闭）；裁决 (b) delegated 中性块 + parentID 判定（f6238f1 登记并追加 §32、053edd6 研究入库、9f376cd 规划三件套与 manifest）。实现：plugin.ts parentID 判定（按会话缓存确定性结论、失败降级主会话）+ workflow.state 可选 role 参数（subagent×无指针⇒delegated、缺省逐字节现行为）+ Go 内建兜底（覆盖改过 workflow.md 的存量用户，genericBreadcrumbBody 对子代理零信息）+ 模板×2 与安装副本同批（no_task 一字未动）+ OpenCode 插件行为 harness 12 断言（先红后绿）+ pi 子会话抑制断言（minE2EChecks 24→25）。偏差两处均成立：第三条断言挪 trellis 包（managedpaths 反向依赖 ocplatform 致测试 import 成环）、假 CLI 流式解帧（等 EOF 与插件互等死锁）。质检修 2 处轻微问题；-count=1 全绿 + tsc --strict 过；真机自证：真实子代理收到 delegated 块（角色宣告+禁生命周期+矛盾上报主会话），no_task 建任务引导消失。bin\specrune.exe 与 .opencode\plugins\specrune.ts 已刷新，本仓立即生效；octagram 等其他项目需重装新版才有此修复。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f6238f1` | chore(task): 登记 10-02-subagent-breadcrumb-consistency，需求规格追加 §32（子代理注入口径一致性） |
+| `053edd6` | chore(task): 10-02-subagent-breadcrumb-consistency 研究结论入库——(a)/(b) 均可行，pi 不同病，推荐 (b)+parentID 判定 |
+| `9f376cd` | chore(task): subagent-breadcrumb-consistency 规划定稿——§32.3/32.4 回填裁决与查证结论，design/implement 三件套齐，manifest 就绪 |
+| `d08d0b3` | feat(core): 子代理会话逐轮注入 delegated 状态块（需求规格 §32）——parentID 判定 + workflow.state 可选 role 参数 + Go 内建兜底；新增 OpenCode 插件行为 harness（12 断言）与 pi 子会话抑制断言；模板×2 与安装副本同批（no_task 一字未动） |
+
+### Status
+
+[OK] **Completed**
