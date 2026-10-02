@@ -28,7 +28,7 @@
     ".opencode/commands/specrune/continue.md": "0cf02850616842e4681baa81b4db4b6580cdeb8afd3c9e9073227b0f03e905f1",
     ".opencode/commands/specrune/finish-work.md": "853c9f24689ed547c82a40b5eb76b6ea36f482095c3642de66a7b0843ba58685",
     ".opencode/commands/specrune/start.md": "d1c1a1eafd8d4bdb3beac0f51864a6079526a33a84c8f462a3d451b8f27e29c5",
-    ".opencode/plugins/specrune.ts": "674adc8b265edab3fc7bdb41915c4c4945b15badc243c5d207039e577c045f74",
+    ".opencode/plugins/specrune.ts": "1f2b3b2316f6660bd14587bf61eb1b81167e0211518d1ce40aeebab01e855e39",
     ".pi/agents/specrune-check.md": "20a41684a75cdac2f8482c1f0f579ba49776bfd436c83e17bc68ab744c1b43ac",
     ".pi/agents/specrune-implement.md": "963a203a34fe8e05e77ed078476f4f27609f6c6e9fcb6d38ad4d72a7f627aebe",
     ".pi/agents/specrune-research.md": "ab8289832deb6b58c2e5b527cecac412069b58aa8d01b601125d9fedbacedba0",
@@ -43,6 +43,6 @@
     ".trellis/agents/plan.md": "692755d53e10d1fcedfd6d70a9019f365b838ae56da7b5c7c93c1db44f0948d2",
     ".trellis/agents/research.md": "9643879001e916bd9714ed2d3354b4d0b9ddfa2632e08c5b85233f6f598c09c2",
     ".trellis/config.yaml": "c695100b1982cf4be603943f6d26d9c168c33ac3353c0e8c2d5b28c2c59b6ca0",
-    ".trellis/workflow.md": "c10767bb5f7221c2371e567428519fc1956397e71ec3072beffb342a2ba7147f"
+    ".trellis/workflow.md": "8d52fbe17515496e212e0507c2f4f5c041758090df5111bae7cd6f493aa8fc96"
   }
 }
