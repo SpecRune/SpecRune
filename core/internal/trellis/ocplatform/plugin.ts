@@ -349,33 +349,31 @@ function stashPrompt(sessionID: string, text: string | undefined): void {
 // 哨兵会让两处的存在性判定互相干扰（同 workflow.go:438）。
 const INJECTION_SENTINEL = "<!-- trellis-hook-injected -->";
 
-// lastTurn 暂存本会话最近一次**已送达**的易变段文本。
+// 易变段**不做**逐轮去重，且这是刻意的——不要照抄 pi 侧的 `lastTurn`。
 //
-// 存在的理由与 pi 侧 `lastTurn` 完全一致：append-only 消息每轮都追加，而易变段
-// 内含 git 状态与近期提交，一轮里内容常常逐字节不变。逐字节相同的块再发一遍
-// 就是纯噪声——模型看到的是同一段话，历史里却多了一份。本插件此前无此去重，
-// 与 pi 侧行为不对称。
+// 两个宿主的持久化语义相反，所以同一段代码在一侧是优化、在另一侧是信息丢失：
 //
-// 键按「会话 + 仓库根」复合：OpenCode 可按目录多次实例化插件，同一 sessionID
-// 在不同根下不应共享易变文本。上限 16，与 pi 侧 CACHE_LIMIT 一致。
-const lastTurn = new Map<string, string>();
-const LAST_TURN_LIMIT = 16;
-
-function scopedTurnKey(sessionID: string, repoRoot: string): string {
-  return `${sessionID}::${repoRoot}`;
-}
-
-// markTurn 记下本轮送达的易变段（重新插入以刷新插入序，配合定长淘汰）。
-function markTurn(sessionID: string, repoRoot: string, text: string): void {
-  const key = scopedTurnKey(sessionID, repoRoot);
-  if (lastTurn.has(key)) lastTurn.delete(key);
-  lastTurn.set(key, text);
-  while (lastTurn.size > LAST_TURN_LIMIT) {
-    const oldest = lastTurn.keys().next();
-    if (oldest.done) break;
-    lastTurn.delete(oldest.value);
-  }
-}
+//   pi       `before_agent_start` 返回 `{ message }`，是 append-only 消息，
+//            **进 transcript 历史**。内容逐字节未变时不再重复投递是对的——
+//            历史里已经有一份，再发只是噪声（`extension.ts:1338` 的 lastTurn）。
+//
+//   opencode `session/context` 的 `ev.messages` **只影响当次模型调用、不进持久
+//            历史**（见下方三处证据）。于是「未变就不投递」等于**这一轮的上下文里
+//            根本没有易变段与面包屑**——模型会突然失去 git 状态、当前任务和
+//            workflow 引导。那不是省 token，是丢信息。
+//
+// 三处独立证据（2026-10-03 取证）：
+//   1. 本文件 `:20` 与 `injectContext` 内注释：「messages 的改动只影响当次模型
+//      调用、不进持久历史」——原作者的显式声明。
+//   2. `testdata/e2e/harness.mjs` 每轮构造**全新**的 `ev = { messages: [] }`。
+//   3. `session.hook("context")` 语义即「每轮注入」。
+//
+// 原实现的无条件 `ev.messages.push` 是正确的，不是疏漏。曾被误判为「与 pi 不对称」
+// 并加上 lastTurn 去重（`10-02-injection-confirmed-defects` W1），已由
+// `10-03-revert-oc-volatile-dedupe` 撤销——那次只对齐了**写法**，没对齐**语义**。
+//
+// 判据（改动这段之前先答）：**这份内容下一轮还在不在？** 在 → 可以去重；
+// 不在 → 去重就是丢信息。
 
 // subagentCache 暂存「会话 → 是否子代理」的判定结果（§32.3）。
 //
@@ -570,21 +568,17 @@ async function injectContext(
       const hasBreadcrumb = crumb !== undefined;
       if (parts.length > 0) {
         const text = parts.join("\n\n");
-        // 逐字节相同就不重复送达（对齐 pi 侧 extension.ts:1338 的 lastTurn 判定）。
-        // 这不是降级：内容没变就是没变，如实记成「未变化」而非「跳过」，免得被
-        // 误读成故障（§4.3-1append-only）。
-        if (text === lastTurn.get(scopedTurnKey(ev.sessionID, repoRoot))) {
-          debug("易变段未变化：与上一轮逐字节相同，按 append-only 不重复送达");
-        } else {
-          markTurn(ev.sessionID, repoRoot, text);
-          ev.messages.push({
-            id: `specrune_${ev.sessionID}_${ev.messages.length}`,
-            role: "user",
-            content: [{ type: "text", text: `${INJECTION_SENTINEL}\n${text}` }],
-            metadata: { specrune: true },
-          });
-          debug(`注入易变段 ${Buffer.byteLength(text, "utf8")} 字节（面包屑 ${hasBreadcrumb ? "有" : "无"}）`);
-        }
+        // 每轮**无条件**投递，不做逐字节去重：ev.messages 不进持久历史，未变而不
+        // 投递 = 这一轮的上下文里没有易变段与面包屑（模型会失去 git 状态、当前
+        // 任务与 workflow 引导）。判据与 pi 侧 lastTurn 的差别见 INJECTION_SENTINEL
+        // 上方的注释——不要照抄，详见 10-03-revert-oc-volatile-dedupe。
+        ev.messages.push({
+          id: `specrune_${ev.sessionID}_${ev.messages.length}`,
+          role: "user",
+          content: [{ type: "text", text: `${INJECTION_SENTINEL}\n${text}` }],
+          metadata: { specrune: true },
+        });
+        debug(`注入易变段 ${Buffer.byteLength(text, "utf8")} 字节（面包屑 ${hasBreadcrumb ? "有" : "无"}）`);
       } else {
         debug(`跳过易变段：volatile=${split.ok ? "空段" : split.reason} 面包屑=${hasBreadcrumb ? "有" : "无"}`);
       }
