@@ -91,3 +91,66 @@ func TestRenderSessionVolatileExcludesStable(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderSessionStableIncludesRecentSessions 锁住时间线摘要进 stable 段。
+//
+// 段名刻意不叫 `JOURNAL FILE`：那个字样说的是「日志文件在哪、写到第几行」，属于
+// volatile，且被 TestRenderSessionStableExcludesVolatile 列为 stable 的禁用词。
+// 这里要说的是「已发生过什么」。
+func TestRenderSessionStableIncludesRecentSessions(t *testing.T) {
+	ctx := &SessionContext{
+		Developer: "tester",
+		RepoRoot:  t.TempDir(),
+		Timeline: []TimelineEntry{
+			{
+				Num: 12, Title: "补齐写侧", Date: "2026-10-02",
+				Task: "写侧补 next-step", Status: "Completed",
+				Commits: []string{"9f376cd1bb"}, NextStep: "跑真实 record",
+			},
+		},
+	}
+	stable := RenderSessionStable(ctx, &Config{})
+
+	for _, want := range []string{
+		"## RECENT SESSIONS",
+		"#12 2026-10-02 · 补齐写侧",
+		"task=写侧补 next-step",
+		"Completed",
+		"9f376cd",
+		"next: 跑真实 record",
+		"specrune session log",
+	} {
+		if !strings.Contains(stable, want) {
+			t.Errorf("stable 缺 %q\n%s", want, stable)
+		}
+	}
+	if strings.Contains(stable, "摘要正文") {
+		t.Errorf("### Summary 正文不该进注入（实测最长的能占一整屏）\n%s", stable)
+	}
+	if strings.Contains(stable, "JOURNAL FILE") {
+		t.Errorf("stable 不该出现 JOURNAL FILE（那是 volatile 的段名）\n%s", stable)
+	}
+}
+
+// TestRenderSessionStableOmitsEmptyTimeline 无条目时整段省略，不输出空标题。
+func TestRenderSessionStableOmitsEmptyTimeline(t *testing.T) {
+	if stable := RenderSessionStable(minimalSessionContext(t), &Config{}); strings.Contains(stable, "RECENT SESSIONS") {
+		t.Errorf("无条目时不该输出空标题\n%s", stable)
+	}
+}
+
+// TestRenderSessionTextDefaultExcludesTimeline 钉住摘要不进 default 模式。
+//
+// default 逐字节对齐上游 get_context.py（goldenDefaultSessionText 是它的回归闸门）。
+// 时间线是本仓自有的增强，只能走 stable——把它塞进 default 会让「与上游对齐」这句
+// 悄悄失效，而这种失效没有任何报错。
+func TestRenderSessionTextDefaultExcludesTimeline(t *testing.T) {
+	ctx := &SessionContext{
+		Developer: "tester",
+		RepoRoot:  t.TempDir(),
+		Timeline:  []TimelineEntry{{Num: 12, Title: "补齐写侧", Task: "t", Status: "Completed"}},
+	}
+	if got := RenderSessionText(ctx, &Config{}); strings.Contains(got, "RECENT SESSIONS") {
+		t.Errorf("default 模式不该出现时间线段\n%s", got)
+	}
+}

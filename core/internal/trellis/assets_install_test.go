@@ -39,6 +39,73 @@ func TestAssetsAreNonEmpty(t *testing.T) {
 	}
 }
 
+// TestSkillFrontmatterIsHostLoadable 锁住「技能能被宿主加载」这个最小前提。
+//
+// 2026-10-02 实测事故：`specrune-session-insight` 的 description 里写了
+// `journal: what was done`，而 YAML 的 plain scalar 不允许出现 `: `（冒号加空格）。
+// 宿主解析 frontmatter 失败后**静默不注册**该技能——技能在宿主里直接消失，而全套
+// 测试当时全绿：TestAssetsAreNonEmpty 只查文件非空，全仓没有一处校验 frontmatter。
+//
+// 这类缺陷的特征是「本地看不出来、跑起来才发现、且没有任何报错」，只能靠测试钉。
+func TestSkillFrontmatterIsHostLoadable(t *testing.T) {
+	checked := 0
+	for _, s := range assets.Skills() {
+		if s.Rel != "SKILL.md" {
+			continue
+		}
+		checked++
+		t.Run(s.Name, func(t *testing.T) {
+			lines := strings.Split(strings.ReplaceAll(s.Content, "\r\n", "\n"), "\n")
+			if len(lines) < 3 || strings.TrimSpace(lines[0]) != "---" {
+				t.Fatalf("首行必须是 ---，实际 %q", lines[0])
+			}
+			end := -1
+			for i := 1; i < len(lines); i++ {
+				if strings.TrimSpace(lines[i]) == "---" {
+					end = i
+					break
+				}
+			}
+			if end < 0 {
+				t.Fatal("frontmatter 没有闭合的 ---")
+			}
+
+			fields := map[string]string{}
+			for _, line := range lines[1:end] {
+				k, v, ok := strings.Cut(line, ": ")
+				if !ok {
+					continue
+				}
+				fields[k] = v
+				// plain scalar 里的 ": " 是 frontmatter 解析失败的头号原因。
+				// 带引号的标量是安全的，跳过。
+				if strings.HasPrefix(v, `"`) || strings.HasPrefix(v, `'`) {
+					continue
+				}
+				if idx := strings.Index(v, ": "); idx >= 0 {
+					t.Errorf("%s 的值里出现 %q\n"+
+						"YAML plain scalar 不允许「冒号+空格」，宿主会解析失败并**静默不注册**该技能。"+
+						"改写成破折号，或给整个值加引号。",
+						k, v[idx:min(idx+24, len(v))])
+				}
+			}
+
+			if fields["name"] == "" {
+				t.Error("frontmatter 缺 name")
+			} else if fields["name"] != s.Name {
+				// 宿主以 name 注册技能；与目录名不一致会加载成另一个 ID。
+				t.Errorf("name %q 与目录名 %q 不一致", fields["name"], s.Name)
+			}
+			if fields["description"] == "" {
+				t.Error("frontmatter 缺 description——没有它宿主不会触发这个技能")
+			}
+		})
+	}
+	if checked < 2 {
+		t.Fatalf("只校验了 %d 个技能的 frontmatter，资产枚举可能已失效", checked)
+	}
+}
+
 // TestInstallPiLandsSharedAssets 校验 Pi 侧三类新落位。
 func TestInstallPiLandsSharedAssets(t *testing.T) {
 	root := t.TempDir()

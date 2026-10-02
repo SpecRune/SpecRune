@@ -1024,3 +1024,56 @@ octagram 实现子代理上报「工作流状态块与实际不符」确诊为�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 38: workspace 时间线读回：注入 stable + session log 下钻
+<!-- trellis-session: v=2 fp=c00c39181e352040 -->
+
+**Date**: 2026-10-02
+**Task**: workspace 时间线读回：注入 stable + session log 下钻
+**Branch**: `feature/workspace-timeline-readback`
+
+### Summary
+
+把 .trellis/workspace 的 journal 从只写不读改为可读（需求规格 §33）：新增 internal/trellis/timeline.go 解析层、RenderSessionStable 的 ## RECENT SESSIONS 段（实测 462 字节）、specrune session log 下钻命令（排序复用 journalFiles 的数字序），补写侧 finish-work 的 --next-step，并把 specrune-session-insight 重写为 journal/mem 分流表。磁盘格式未变。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1471091` | feat(core): workspace journal 读侧：时间线注入 stable + session log 下钻（需求规格 §33） |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 决定 .trellis/.template-hashes.json 的 7 条陈旧记录怎么处理：本次刻意没跑 specrune update --yes（会连带重写 .trellis/workflow.md），但它是本仓既有状态、且本次又添了 7 条，值得单独一个任务收敛
+
+
+## Session 39: 模板哈希同步收尾：闭合 #38 的待办
+<!-- trellis-session: v=2 fp=5c910115972b8593 -->
+
+**Date**: 2026-10-02
+**Task**: 模板哈希同步收尾：闭合 #38 的待办
+**Branch**: `feature/workspace-timeline-readback`
+
+### Summary
+
+闭合上一场会话记下的待办：改动资产时同步手改安装副本会让 .trellis/.template-hashes.json 的记录哈希陈旧，specrune update 因此把 7 个文件报成「被你改过」。本次只重录哈希（2543604 单文件 9 处），未跑 update --yes，因而没有连带重写 .trellis/workflow.md。核实结果：update --dry-run 现在只把 .trellis/workflow.md 列为需决策（那是 d08d0b3 起的既有状态，非本次引入）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1471091` | feat(core): workspace journal 读侧：时间线注入 stable + session log 下钻（需求规格 §33） |
+| `2543604` | chore(trellis): 同步模板哈希——brainstorm/break-loop/session-insight、start/finish-work 与 .pi/.opencode 安装副本 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 验证时间线是否真被读：跑几场真实会话后回看有没有出现过模型引用 RECENT SESSIONS 或主动调 specrune session log。若始终零命中，说明注入到位而路由没生效，要改的是 skill 路由而不是往注入里加字节——这是测试证不了、只能靠实跑观察的一条

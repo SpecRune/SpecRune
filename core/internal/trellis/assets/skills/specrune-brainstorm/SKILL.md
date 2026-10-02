@@ -45,8 +45,10 @@ understanding before asking follow-up questions.
 
 1. Capture the request and initial known facts in `prd.md`.
 2. Inspect available evidence before asking questions: code, tests, fixtures,
-   configs, docs, existing specs, related tasks and research files, and prior
-   discussion (`specrune mem search "<topic>"`). When the investigation exceeds
+   configs, docs, existing specs, related tasks and research files, prior
+   sessions (`specrune session log --grep "<topic>"`), and prior discussion
+   (`specrune mem search "<topic>"` — load `specrune-session-insight` to pick
+   between them). When the investigation exceeds
    the research trigger lines — five or more files to read, answers outside the
    repository that affect requirements, or reading that would crowd out this
    session's context — dispatch a `specrune-research` sub-agent to do the legwork

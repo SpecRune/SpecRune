@@ -14,7 +14,22 @@ Identity, git status, the session's bound task, and the journal location:
 specrune context
 ```
 
-## Step 2: Workflow overview
+## Step 2: Recent sessions
+
+```bash
+specrune session log
+```
+
+What happened recently, with the task each session belonged to and where it
+left off. Hook-driven platforms get the same three entries injected into their
+stable context automatically — this step is for platforms that only get
+`specrune context`, and it is the same list either way.
+
+Use it before asking the user what they were working on. For the reasoning
+behind an old decision, `specrune mem` — see the `specrune-session-insight`
+skill for which to reach for.
+
+## Step 3: Workflow overview
 
 The phase index, request triage rules, and step list parsed from
 `.trellis/workflow.md`:
@@ -25,7 +40,7 @@ specrune context --mode phase
 
 The full guide lives in `.trellis/workflow.md` (read on demand).
 
-## Step 3: Spec indexes
+## Step 4: Spec indexes
 
 Discover packages and their spec layers, then read the index of each layer
 you expect to touch:
@@ -40,7 +55,7 @@ cat .trellis/spec/guides/index.md              # cross-cutting guides
 Index files point at the concrete guideline docs; the index is not the
 guideline.
 
-## Step 4: Decide the next action
+## Step 5: Decide the next action
 
 From Step 1 you know the bound task and its status:
 
