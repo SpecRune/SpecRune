@@ -86,19 +86,20 @@ func CollectPackageGitInfo(repoRoot string, cfg *Config) []GitInfo {
 
 // SessionContext 是会话上下文的完整数据（对应 --json 模式）。
 type SessionContext struct {
-	Developer    string         `json:"developer"`
-	Git          GitInfo        `json:"git"`
-	PackageGit   []GitInfo      `json:"packageGit,omitempty"`
-	Tasks        ContextTasks   `json:"tasks"`
-	Journal      ContextJournal `json:"journal"`
-	CurrentTask  *CurrentTask   `json:"currentTask,omitempty"`
-	MyTasks      []MyTask       `json:"myTasks,omitempty"`
-	Source       string         `json:"source"`
-	Status       string         `json:"status"`
-	NotInit      bool           `json:"notInitialized,omitempty"`
-	RepoRoot     string         `json:"repoRoot"`
-	ProjectVer   string         `json:"projectVersion,omitempty"`
-	SchemaMarker string         `json:"schema,omitempty"`
+	Developer    string          `json:"developer"`
+	Git          GitInfo         `json:"git"`
+	PackageGit   []GitInfo       `json:"packageGit,omitempty"`
+	Tasks        ContextTasks    `json:"tasks"`
+	Journal      ContextJournal  `json:"journal"`
+	Timeline     []TimelineEntry `json:"timeline,omitempty"`
+	CurrentTask  *CurrentTask    `json:"currentTask,omitempty"`
+	MyTasks      []MyTask        `json:"myTasks,omitempty"`
+	Source       string          `json:"source"`
+	Status       string          `json:"status"`
+	NotInit      bool            `json:"notInitialized,omitempty"`
+	RepoRoot     string          `json:"repoRoot"`
+	ProjectVer   string          `json:"projectVersion,omitempty"`
+	SchemaMarker string          `json:"schema,omitempty"`
 }
 
 // ContextTasks 是任务聚合信息。
@@ -232,6 +233,10 @@ func BuildSessionContext(repoRoot, contextKey string) (*SessionContext, error) {
 		}
 	}
 
+	// 最近会话摘要（stable 段消费，见 appendTimelineSection）。条数用包内缺省，
+	// 不走配置：只有一个消费者时，常量比配置项少一条需要同步的路径。
+	ctx.Timeline = RecentTimeline(repoRoot, TimelineDefaultLimit)
+
 	ctx.Status = DeriveWorkflowStatus(active)
 	return ctx, nil
 }
@@ -269,6 +274,7 @@ func RenderSessionStable(ctx *SessionContext, cfg *Config) string {
 	if section := RenderPackagesSection(ctx.RepoRoot, cfg); section != "" {
 		lines = append(lines, section, "")
 	}
+	lines = appendTimelineSection(lines, ctx)
 	lines = appendPathsSection(lines, ctx)
 	return strings.Join(lines, "\n")
 }
@@ -408,6 +414,30 @@ func appendMyTasksSection(lines []string, ctx *SessionContext) []string {
 		}
 	}
 	lines = append(lines, "")
+	return lines
+}
+
+// appendTimelineSection 追加最近会话摘要段（stable 专用）。
+//
+// 放 stable 而非 volatile：journal 条目只在 finish-work 写一次，会话中途永不变，
+// 符合 stable「会话内不变」的定义；放进逐轮面是白付每轮字节。
+//
+// 段名不叫 `JOURNAL FILE` —— 那个字样属于 volatile（`appendJournalSection`，说的是
+// 「日志文件在哪、写到第几行」），且被 `TestRenderSessionStableExcludesVolatile`
+// 列为 stable 的禁用词。这里要说的是「已发生过什么」，不是「文件在哪」。
+//
+// 无条目时整段省略，不输出空标题。
+func appendTimelineSection(lines []string, ctx *SessionContext) []string {
+	if len(ctx.Timeline) == 0 {
+		return lines
+	}
+	lines = append(lines, "## RECENT SESSIONS")
+	lines = append(lines, RenderTimelineLines(ctx.Timeline)...)
+	// 一行说完两条路由，不复述选项形式（那些在 `session log --help` 里）：这段每轮
+	// 都注入，元信息本身就是成本——dogfood 初版两行提示语占 130 字节，约为整段 1/6。
+	lines = append(lines,
+		"Detail: specrune session log | decision rationale: specrune mem",
+		"")
 	return lines
 }
 

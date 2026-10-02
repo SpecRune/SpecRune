@@ -67,12 +67,22 @@ aimed at it, and commits. Skip this step when there is no task to archive.
 ```bash
 specrune session record --title "Session title" \
   --commit "hash1,hash2" \
-  --summary "Brief summary of what happened"
+  --summary "Brief summary of what happened" \
+  --next-step "What the next session should pick up first"
 ```
 
 Use the work-commit hashes from Step 1 (`git log --oneline` also shows them),
 not the archive commits from Step 3. This appends the journal entry, updates
 `workspace/index.md`, and commits.
+
+**`--next-step` is for the next session, not this one.** It is the only field
+that answers "where did I leave off" — the summary says what happened, the
+Next Steps say what to do about it first. Write it for a session with no
+memory of this one: name the concrete next action, not a topic. Repeat the
+flag for several items; the first one is what gets surfaced.
+
+Journal entries written before this existed have no Next Steps. Their absence
+in `specrune session log` is normal — do not go back and backfill them.
 
 Final git log order: `<work commits from 3.4>` → `chore(task): archive ...`
 → the journal commit.

@@ -21,6 +21,11 @@ Thirty minutes of analysis saves thirty hours of future debugging.
 
 ## 2. Why earlier fixes failed (if applicable)
 
+First check whether this was hit before: `specrune session log --grep
+"<symptom>"` — load `specrune-session-insight` if you need the reasoning
+behind those older entries. A repeat is the strongest available evidence for
+which category below actually applies.
+
 - **Surface Fix** — treated the symptom, not the root cause
 - **Incomplete Scope** — found the cause, didn't cover all cases
 - **Tool Limitation** — grep missed it, type checker wasn't strict enough
