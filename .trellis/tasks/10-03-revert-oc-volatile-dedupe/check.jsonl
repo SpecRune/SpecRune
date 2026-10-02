@@ -1,0 +1,2 @@
+{"file":"docs/需求规格.md","reason":"验收需确认 §34.1 已修正、不再声称两宿主都去重"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"验收门禁：task lint 零问题、go vet、go test 全绿"}

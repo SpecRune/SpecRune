@@ -72,40 +72,192 @@ func TestPluginCountsBridgeTimeoutAsFailure(t *testing.T) {
 	}
 }
 
-// TestBothHostsDedupUnchangedVolatileSegment 钉住两宿主对易变段做**同一个**去重（W1）。
+// TestHostDedupFollowsPersistenceNotSymmetry 钉住「去重必须服从持久化语义，
+// 而不是服从两宿主要看起来一致」。
 //
-// 失效模式：易变段内含 GIT STATUS + RECENT COMMITS，一轮之内内容常常逐字节不变。
-// 缺去重时同一段话每轮重发——模型看到的是重复内容，历史里却多了一份，成本上升且
-// 没有任何报错。此前只有 Pi 做去重，OpenCode 无条件 push，两宿主行为不对称而
-// 「两宿主同构」的说法仍然成立。
+// 这条断言是**反向**的：它在 OpenCode 侧要求「不存在」逐轮去重。原因是一次真实事故
+// （`10-03-revert-oc-volatile-dedupe`）——此前把 pi 侧的 lastTurn 去重照抄到
+// OpenCode，而两者的持久化语义相反：
 //
-// 这里钉的是**结构**而非运行时行为：真实投递要靠 plugin_e2e_test.go（假 CLI 是
-// POSIX 脚本，Windows 上 skip，在 CI 的 ubuntu + node22 上跑）。跨语言没有编译器
-// 兜底，少一侧的结构在本机只能靠断言发现，所以这一层不能省。
-func TestBothHostsDedupUnchangedVolatileSegment(t *testing.T) {
-	// Pi：判「与上次不同才发」；OpenCode：判「与上次相同就不发」。方向相反但同源。
-	for _, host := range []struct {
-		name string
-		src  string
-	}{
-		{"pi/extension.ts", piplatform.ExtensionSource()},
-		{"opencode/plugin.ts", ocplatform.PluginSource()},
+//	pi       append-only 消息**进历史** → 未变不重发是对的（历史已有一份）
+//	opencode ev.messages**不进历史**    → 未变不投递 = 该轮没有易变段与面包屑
+//
+// 后者不是省 token，是**丢信息**：模型会突然失去 git 状态、当前任务与 workflow 引导，
+// 且没有任何报错——「注入好像偶尔不生效」正是最难归因的症状。
+//
+// 写这条测试的动机：那个 bug 之所以能通过 check 环节，是因为当时的断言只验**结构**
+// （表在、比较在、push 被门控），没人问「不投递时这一轮还剩什么」。断言的方向对了，
+// 问题问错了。同样的直觉（两宿主要对齐）必须在这里被明确挡住。
+func TestHostDedupFollowsPersistenceNotSymmetry(t *testing.T) {
+	oc := ocplatform.PluginSource()
+	pi := piplatform.ExtensionSource()
+
+	// Pi 侧**必须**保留 lastTurn：它的消息进历史，不去重才有意义。
+	if !strings.Contains(pi, "lastTurn.get(") {
+		t.Error("pi/extension.ts 缺少 lastTurn 去重——pi 的易变段是 append-only 消息、进历史，" +
+			"逐字节未变时重复投递才是噪声（§4.3-1）")
+	}
+
+	// OpenCode 侧**必须没有**去重：ev.messages 不进持久历史。
+	//
+	// 判据分两层，缺一不可：
+	//  1. 标识符层——去重的表/键/记录函数一个都不该存在。
+	//  2. 结构层——`parts.length > 0` 判定块内，投递**无条件**：不容任何分支、
+	//     短路或提前返回。
+	//
+	// 只做第 1 层会被「换个名字再造一次」绕过，那恰恰是最自然的重犯方式。
+	ocCode := stripTSComments(oc)
+	for _, banned := range []struct{ ident, why string }{
+		{"lastTurn", "去重表不该存在：ev.messages 不进持久历史，跳过投递会让该轮丢失易变段与面包屑"},
+		{"markTurn", "送达状态记录函数不该存在——没有跨轮留存的对象可记"},
+		{"scopedTurnKey", "去重键不该存在——同上"},
+		{"LAST_TURN_LIMIT", "去重表容量上限不该存在：表本身就不该有"},
 	} {
-		if !strings.Contains(host.src, "lastTurn.get(") {
-			t.Errorf("%s 没有逐轮去重：易变段内容未变时仍会被重复投递（§4.3-1 append-only）", host.name)
+		// 匹配**剥掉注释后的代码**而不是裸标识符：plugin.ts 会正当引用
+		// `lastTurn` 来解释「为何不去重」，不剥注释就只能退回声明式正则
+		// （`const x =` / `function x`），而那种判据会漏掉 `let`/`var`、带
+		// 类型标注的声明与箭头函数——也就是漏掉同一处去重的不同写法。
+		if regexp.MustCompile(`\b` + banned.ident + `\b`).MatchString(ocCode) {
+			t.Errorf("ocplatform/plugin.ts 仍含去重代码（标识符 %s）：%s"+
+				"\n  判据：这份内容下一轮还在不在？在 → 可去重；不在 → 去重即丢信息。"+
+				"\n  见 10-03-revert-oc-volatile-dedupe（该去重由 10-02 的 W1 引入，已撤销）。",
+				banned.ident, banned.why)
 		}
 	}
 
-	// 去重表的容量必须封顶：宿主进程可能长时间不退出，逐轮覆盖同一 sessionID 时
-	// 实际占用是「活跃会话数」量级，不封顶就是无界增长。
-	if !strings.Contains(ocplatform.PluginSource(), "LAST_TURN_LIMIT") {
-		t.Error("OpenCode 的去重表未设容量上限——长会话里是无界增长")
+	// 结构层分两步：先把长度守卫钉死，再检查守卫块体内部。
+	//
+	// 守卫必须**恰好**是长度检查。写成 `if (parts.length > 0 && !alreadySent) {`
+	// 就把门控藏进了条件里——它落在下面那个窗口之外，只靠窗口查不出来。
+	if !regexp.MustCompile(`parts\.length > 0\) \{`).MatchString(ocCode) {
+		t.Error("易变段的长度守卫不再是纯长度判断（应为 `if (parts.length > 0) {`）：" +
+			"多出来的条件就是投递门控——ev.messages 不进持久历史，跳过即该轮丢失易变段与面包屑")
 	}
 
-	// OpenCode 的 push 必须真的被去重门控住（未变的分支在 if 里，push 在 else 里）。
-	// 只断言「表存在」不够：一个永不读该表的空壳同样能通过。
-	gated := regexp.MustCompile(`(?s)lastTurn\.get\([\s\S]{0,400}?\} else \{[\s\S]{0,400}?ev\.messages\.push\(`)
-	if !gated.MatchString(ocplatform.PluginSource()) {
-		t.Error("OpenCode 的易变段 push 未被去重门控——表在、比较在，但没有守在 push 之前")
+	// 窗口取该守卫的**整个块体**：起于守卫之后（守卫本身合法），止于「注入易变段」
+	// 那行 debug 之前。
+	//
+	// 终点为什么卡在那行 debug：它自身含一个日志用的三元表达式
+	// （`${hasBreadcrumb ? "有" : "无"}`），窗口再往后收一格就会把正常代码判成门控。
+	// 别把这个锚点"简化"成后面的 `跳过易变段`——那会让下面 `?` 的检查必然误报。
+	const (
+		beginAnchor = "if (parts.length > 0) {"
+		endAnchor   = "debug(`注入易变段"
+	)
+	window := extractBetween(ocCode, beginAnchor, endAnchor)
+	if window == "" {
+		// 取不到窗口 = 锚点漂移。这**必须**报错而不是跳过：静默跳过等于把这条
+		// 反向断言整个关掉，而它唯一的职责就是拦住「两宿主要对齐」的直觉。
+		t.Fatalf("取不到易变段投递窗口（锚点 %q → %q）：plugin.ts 的形状变了，这条断言"+
+			"必须同步复核，否则反向断言形同虚设", beginAnchor, endAnchor)
 	}
+	if !strings.Contains(window, "ev.messages.push(") {
+		t.Errorf("OpenCode 的易变段组装窗口里找不到 ev.messages.push：投递路径变了，需复核。\n%s", window)
+	}
+	// 换名的同类门控（`const alreadySent = …; if (!alreadySent) push`、
+	// `alreadySent ? … : push`、提前 `return`）都在这组关键字的覆盖范围内。
+	for _, kw := range []string{"if (", "switch (", "while (", "return", "break", "continue", "throw", "&&", "||", "?"} {
+		if strings.Contains(window, kw) {
+			t.Errorf("OpenCode 的易变段投递仍被条件化（组装到 push 之间出现 %q）：\n%s\n"+
+				"ev.messages 不进持久历史，任何条件投递都可能让该轮丢失易变上下文。", kw, window)
+		}
+	}
+}
+
+// TestStripTSCommentsKeepsCodeAndDropsProse 钉住 stripTSComments 自己。
+//
+// 它是反向断言的地基：一旦它把代码误当注释吞掉（最典型的是把字符串里的 `//`
+// 当成注释），下面那条「去重标识符不存在」的断言就会**永远绿**——症状与「bug 已
+// 修」完全一样，是最坏的一类假阴性。
+func TestStripTSCommentsKeepsCodeAndDropsProse(t *testing.T) {
+	for _, c := range []struct{ name, src, want string }{
+		{"行注释", "a // lastTurn\nb", "a \nb"},
+		{"块注释", "a /* lastTurn */ b", "a   b"},
+		{"字符串里的 //", "a = \"http://x\"; // c", "a = \"http://x\"; "},
+		{"模板内的转义反引号", "a = `\\`x\\` // y`;", "a = `\\`x\\` // y`;"},
+		{"模板内的普通引号", "a = `${x ? \"y\" : \"z\"}`;", "a = `${x ? \"y\" : \"z\"}`;"},
+		// plugin.ts:538 真有一行这种形状（`${cond ? \`…\` : ""}`）。本实现不追踪
+		// `${}` 嵌套，反引号按出现次序两两配对——内容因此被逐字保留，只是状态机
+		// 并不知道自己在插值里。这条用例把这个已知边界钉住：将来若有人改成会误吞
+		// `//` 的实现，它会先在这里变红。
+		{"模板内的嵌套反引号", "a = `${x ? `y` : `z`}`;", "a = `${x ? `y` : `z`}`;"},
+	} {
+		if got := stripTSComments(c.src); got != c.want {
+			t.Errorf("%s：\n  got  %q\n  want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// extractBetween 取 src 中 begin..end 之间的片段（不含 end 本身）。找不到返回 ""。
+func extractBetween(src, begin, end string) string {
+	i := strings.Index(src, begin)
+	if i < 0 {
+		return ""
+	}
+	rest := src[i+len(begin):]
+	j := strings.Index(rest, end)
+	if j < 0 {
+		return ""
+	}
+	return rest[:j]
+}
+
+// stripTSComments 去掉 TS 源码里的注释，只留代码。
+//
+// 反向断言要在**代码**里找去重标识符，而 plugin.ts 有大段注释正当引用 `lastTurn`
+// 来解释「为何不去重」。剥掉注释之后判据就能用裸标识符：既不会把说明文字当成
+// 代码而误报，也不会漏掉 `let`/`var`、带类型标注的声明这些声明式正则照顾不到的
+// 写法。
+//
+// 只处理 `//` 与块注释，并跳过字符串/模板字面量（含反斜杠转义）：把字面量里的
+// `//` 当成注释会把后半行代码整段吞掉，那是假阴性里最糟的一种——症状与「bug 已
+// 修」一模一样。正则字面量不特殊处理：本文件的两处正则不含 `//`、块注释记号或
+// 引号，逐字符透传即可。
+func stripTSComments(src string) string {
+	var b strings.Builder
+	b.Grow(len(src))
+	for i := 0; i < len(src); i++ {
+		c := src[i]
+		switch {
+		case c == '/' && i+1 < len(src) && src[i+1] == '/':
+			// 丢弃到行尾，换行本身保留（保住行数，报错时才读得懂）。
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+			if i < len(src) {
+				b.WriteByte('\n')
+			}
+		case c == '/' && i+1 < len(src) && src[i+1] == '*':
+			// 整段丢弃后补一个空格：直接拼接会把两侧记号粘成一个（`a/**/b` → `ab`）。
+			i += 2
+			for i+1 < len(src) && (src[i] != '*' || src[i+1] != '/') {
+				i++
+			}
+			if i+1 < len(src) {
+				i++ // 落在 '/' 上，外层再 ++ 越过它
+			}
+			b.WriteByte(' ')
+		case c == '"' || c == '\'' || c == '`':
+			// 连引号带转义整段透传，避免把内容里的 `//` 误判成注释。
+			q := c
+			b.WriteByte(c)
+			i++
+			for i < len(src) {
+				if src[i] == '\\' && i+1 < len(src) {
+					b.WriteByte(src[i])
+					b.WriteByte(src[i+1])
+					i += 2
+					continue
+				}
+				b.WriteByte(src[i])
+				if src[i] == q {
+					break
+				}
+				i++
+			}
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
