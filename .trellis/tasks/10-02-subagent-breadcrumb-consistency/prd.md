@@ -80,11 +80,18 @@
   （运输层不触发 session_start）登记为观察项，不在本任务展开。
 - agent 名单判定不做主判定（研究裁定：会漂移），至多辅助信号。
 
+## Key Decisions
+
+- D1（2026-10-02 用户裁决）：机制形态采 **(b) delegated 中性状态块**，判定用宿主
+  parentID；(a) 父指针镜像否决留档（§32.3）。
+- D2（design 裁量）：`role` 参数语义——subagent × 无指针 ⇒ delegated（替代 no_task）；
+  有指针 ⇒ 现行为；缺省 ⇒ 逐字节现行为。
+- D3（design 裁量）：volatile 块不动——delegated 面包屑为口径并存提供「所指」，
+  R1 已自洽；改传父键 / 抑制 volatile 留作后续观察。
+
 ## Blocking Open Questions
 
-- Q1（用户裁决，最后一项）：机制形态——(a) 父指针镜像 vs (b) delegated 中性块。
-  research/00 裁决矩阵维持推荐 (b) + parentID 判定 + 内建兜底文案。
-  裁决后：回填 §32.3/§32.4 → design.md → implement.md → 终版摘要。
+（无——Q1 已裁决为 (b)，规划收敛，见 design.md / implement.md）
 
 ## Notes
 
