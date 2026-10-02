@@ -102,7 +102,12 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 	if err != nil {
 		return err
 	}
-	ctx, err := trellis.BuildSessionContext(root, contextKey)
+	// 只有「渲染稳定段且不要完整 JSON」才跳过 git 采集（§4.3-1：易变内容禁入
+	// 稳定段，而 git 是构建阶段最贵的一步，实测约 372ms）。JSON 路径要的是给人
+	// 看的完整快照，缺 git 会让 `--json` 与真实仓库状态不符——那是数据错误，
+	// 不是省时间。
+	skipGit := mode == "stable" && !wantJSON
+	ctx, err := trellis.BuildSessionContext(root, contextKey, trellis.SessionBuildOptions{SkipGit: skipGit})
 	if err != nil {
 		return err
 	}

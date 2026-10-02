@@ -1,0 +1,2 @@
+{"file":"docs/需求规格.md","reason":"§4.3 / §34.1 注入契约：§34.1 需修正（它把「两宿主都对易变段去重」写成正确形态）"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"提交前自查链与测试纪律（变异验证要求）"}

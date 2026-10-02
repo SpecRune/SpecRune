@@ -1,0 +1,2 @@
+{"file":"research/00-verified-defects.md","reason":"W1-W11 全部缺陷的 file:line 锚点；含已排除的不可靠观测证据说明"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"R9 两条防回归断言（体量 \u003c15KB、前缀逐字节稳定）需符合本仓质量基线"}

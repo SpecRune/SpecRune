@@ -1077,3 +1077,88 @@ octagram 实现子代理上报「工作流状态块与实际不符」确诊为�
 ### Next Steps
 
 - 验证时间线是否真被读：跑几场真实会话后回看有没有出现过模型引用 RECENT SESSIONS 或主动调 specrune session log。若始终零命中，说明注入到位而路由没生效，要改的是 skill 路由而不是往注入里加字节——这是测试证不了、只能靠实跑观察的一条
+
+
+## Session 40: 注入链缺陷修复：两宿主去重对称 + 诚实降级 + 前缀稳定可观测
+<!-- trellis-session: v=2 fp=e140c5382b3a56c7 -->
+
+**Date**: 2026-10-03
+**Task**: 注入链缺陷修复：两宿主去重对称 + 诚实降级 + 前缀稳定可观测
+**Branch**: `feature/injection-confirmed-defects`
+
+### Summary
+
+全面复核逐轮注入链并修掉 11 个缺陷。两宿主对称：OpenCode 补 lastTurn 字节级去重（此前只有 Pi 做）、哨兵两宿主统一、熔断覆盖超时且成功清零。会话快照：未变时就地标 stable=true（此前只能靠「没有新快照」反推前缀稳定）、淘汰时清 Latest 残留指针。诚实降级：manifest 告警进 prompt 正文、丢弃原因不再沿用清单声明的 reason、目录上限截断留裁决、候选去重时产物身份取并集。性能：新增 SkipGit，stable 段不再白跑 git，实测 466ms→33ms。补两条防回归断言（体量 15KB 上限、稳定段不随易变事实漂移），均经变异验证。规格按只追加规则新增 §34。check 环节独立复核后修了 6 处，其中 3 处是本次改动自身引入（熔断计数永不重置、去重悄悄砍半产物预算、W4 告警只进 stderr 未进正文）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `35cec93` | fix(injection): 修 11 个注入链缺陷 + 两条防回归断言 |
+| `1096458` | test(injection): 补 W1 跨宿主去重契约断言 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- CI（ubuntu + node22）跑 plugin e2e 验证 W1 真实运行时行为——本机 e2e 被 Windows skip 且无 WSL，W1 的「连续两轮字节相同则不投递」目前只有结构断言。
+- review 并合并 feature/injection-confirmed-defects 到 master（PR 目标 master；分支与 base_branch 都曾是 master 导致归档被拒，已 set-branch 修正）。
+- 10-02-manifest-index-upstream-alignment 待你裁决 D1（清单要不要内联正文，推荐分层：小文件内联、大文件降级索引行），裁决后产出 design.md 再开工。
+
+
+## Session 41: 上游注入机制四项裁决：收敛为零实施
+<!-- trellis-session: v=2 fp=45a42fe2d034f4ea -->
+
+**Date**: 2026-10-03
+**Task**: 上游注入机制四项裁决：收敛为零实施
+**Branch**: `feature/injection-confirmed-defects`
+
+### Summary
+
+对上游三项注入机制做设计裁决，四条问题全部收敛为「不做」，本任务零代码实施。性质各不相同：D2 围栏经查证早已实现（context.go:794-815 readContained，materializeFile 必经，within 用分隔符前缀不会把 /repo-evil 误判为在内）；D4 的前提在我们这里不成立——上游陈旧内容问题源于 session_start 读一次写进持久消息，而我们的清单每次派发现编译（context.compile 独立进程无跨调用缓存），没有长命副本会陈旧，且该方向在上游已付出 #533→#541→#595 两次回归；D1 维持内联 + 保留 128KB 封顶；D3 与 D1 同源。按需投递解决「无关规范污染」，但清单已由 AI 规划阶段逐任务策展，再叠一层是重复机制。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9ccac54` | docs(alignment): 上游注入机制四项裁决收敛为零实施 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- review 并合并 feature/injection-confirmed-defects 到 master（现有 5 个提交：两个缺陷修复 + 测试补齐 + 裁决记录 + 两次归档）。
+- Deferred：readContained（安全边界）无直接测试，建议下个碰 context.go 读取路径的任务顺带补，不单开任务。
+- Deferred：单次派发体积监控未自动化（D1 监控项，实测最高 86.8KB 逼近 128KB 预算），当前人工看 context compile 输出字节数。
+
+
+## Session 42: 撤销 OpenCode 易变段去重：修掉自引入的去重 bug
+<!-- trellis-session: v=2 fp=77cb40004af1699a -->
+
+**Date**: 2026-10-03
+**Task**: 撤销 OpenCode 易变段去重：修掉自引入的去重 bug
+**Branch**: `feature/injection-confirmed-defects`
+
+### Summary
+
+修掉我在 10-02 任务（W1）自引入的一个 bug：把 pi 侧 lastTurn 字节去重照抄到 OpenCode，而两宿主持久化语义相反——pi 的 append-only 消息进历史，未变不重发是对的；OpenCode 的 ev.messages 不进持久历史（只影响当次模型调用），未变不投递等于那一轮上下文里没有易变段与面包屑，模型会突然失去 GIT STATUS、当前任务与 workflow 引导且无任何报错。三处独立证据确立该语义：插件内注释声明、e2e harness 每轮构造全新 ev={messages:[]}、session.hook(context) 语义即每轮注入。判据：这份内容下一轮还在不在？在→可去重；不在→去重即丢信息。反向断言重写两次——第一版有洞（声明式正则漏 let/带类型声明/箭头函数；extractBetween 取不到窗口时静默跳过整条检查，会永久绿着测不到东西）。两次变异验证均实际执行：加回 lastTurn 变红、门控折进长度守卫亦变红（该形状落在窗口外）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5520936` | fix(injection): 撤销 OpenCode 易变段去重——去重在不持久消息上等于丢信息 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Deferred（需另开任务）：.opencode/ 与 .pi/ 下的生成副本与 go:embed 源不同步——这是本次事故直接成因，我改的是源而宿主加载安装副本，导致「代码已修」与「实际生效」之间无提示差距，我据此得出方向相反的结论。对策：把副本纳入追踪并加一致性测试，或提交后自动 update。
+- Deferred：W10 哨兵在 OpenCode 侧价值有限（标记的是持久化注入块，而 ev.messages 不持久）。按最小改动保留，与 pi 形状一致；确认无价值后可单独清理。
+- feature/injection-confirmed-defects 分支仍未合并 master，现共 9 个提交待 review。
