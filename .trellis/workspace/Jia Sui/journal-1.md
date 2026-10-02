@@ -986,3 +986,36 @@ Session summary was not supplied.
 ### Status
 
 [OK] **Completed**
+
+
+## Session 36: task create 必须显式传 slug：废除缺省 Slugify 推导，引导面全补 --slug（§31）
+<!-- trellis-session: v=2 fp=96d3d4fddb6783a6 -->
+
+**Date**: 2026-10-02
+**Task**: task create 必须显式传 slug：废除缺省 Slugify 推导，引导面全补 --slug（§31）
+**Branch**: `master`
+
+### Summary
+
+task create 的 slug 改为必须显式传入：CreateTask 删除 Slugify 从标题推导的兜底（非 ASCII 标题会得到空串），io.go 的 Slugify 与其测试随之删除；8 处引导面（CLI 帮助、根帮助、init 提示、native/tdd 模板、start.md、brainstorm SKILL）的 create 示例全部补 --slug；规格追加 §31 并按墓碑格式修订 .trellis/spec 三处过时描述。收尾轮按用户确认一并归档了遗留任务 10-01（console API 删除，工作在 bf8136b）。
+
+### Main Changes
+
+- CreateTask 废除缺省 slug 推导，--slug 必填；io.go Slugify 函数与 io_test.go 整文件删除
+- 引导面 8 处补 --slug <ascii-slug>；本仓 .trellis/workflow.md 安装副本同提交同步（dd7a5b7 先例）
+- 需求规格追加 §31（取代 §28.3 守卫现状裁决）；disk-format / quality-guidelines / guides index 三处 Slugify 描述修订
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9a72ca4` | feat(core): task create 必须显式传 --slug，废除缺省 Slugify 推导（需求规格 §31） |
+
+### Testing
+
+- [OK] 新增 TestTaskCreateSlugRequired：缺 --slug 报错并引导、不留半成品目录、显式路径可用
+- [OK] task lint 0 issues；go fix -diff 两处命中均为任务外存量文件，未扩大 diff；gofmt / go vet 干净；go test -count=1 全绿
+
+### Status
+
+[OK] **Completed**
