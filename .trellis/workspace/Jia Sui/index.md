@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 38
+- **Total Sessions**: 39
 - **Last Active**: 2026-10-02
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1052 | Active |
+| `journal-1.md` | ~1079 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 39 | 2026-10-02 | 模板哈希同步收尾：闭合 #38 的待办 | `1471091`, `2543604` | `feature/workspace-timeline-readback` |
 | 38 | 2026-10-02 | workspace 时间线读回：注入 stable + session log 下钻 | `1471091` | `feature/workspace-timeline-readback` |
 | 37 | 2026-10-02 | §32 子代理注入口径一致性：诊断到真机自证全闭环 | `f6238f1`, `053edd6`, `9f376cd`, `d08d0b3` | `master` |
 | 36 | 2026-10-02 | task create 必须显式传 slug：废除缺省 Slugify 推导，引导面全补 --slug（§31） | `9a72ca4` | `master` |
