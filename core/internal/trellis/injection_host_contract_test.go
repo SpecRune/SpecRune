@@ -8,6 +8,7 @@ package trellis
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 
 	"specrune/internal/trellis/ocplatform"
@@ -68,5 +69,43 @@ func TestPluginCountsBridgeTimeoutAsFailure(t *testing.T) {
 	// 重置必须真的接在成功分支上，否则 noteSuccess 只是一个没人调的死函数。
 	if !regexp.MustCompile(`noteSuccess\(\);\s*\n\s*finish\(\{ ok: true`).MatchString(src) {
 		t.Error("noteSuccess 未接在成功分支上——定义了却不被调用，计数器仍只增不减")
+	}
+}
+
+// TestBothHostsDedupUnchangedVolatileSegment 钉住两宿主对易变段做**同一个**去重（W1）。
+//
+// 失效模式：易变段内含 GIT STATUS + RECENT COMMITS，一轮之内内容常常逐字节不变。
+// 缺去重时同一段话每轮重发——模型看到的是重复内容，历史里却多了一份，成本上升且
+// 没有任何报错。此前只有 Pi 做去重，OpenCode 无条件 push，两宿主行为不对称而
+// 「两宿主同构」的说法仍然成立。
+//
+// 这里钉的是**结构**而非运行时行为：真实投递要靠 plugin_e2e_test.go（假 CLI 是
+// POSIX 脚本，Windows 上 skip，在 CI 的 ubuntu + node22 上跑）。跨语言没有编译器
+// 兜底，少一侧的结构在本机只能靠断言发现，所以这一层不能省。
+func TestBothHostsDedupUnchangedVolatileSegment(t *testing.T) {
+	// Pi：判「与上次不同才发」；OpenCode：判「与上次相同就不发」。方向相反但同源。
+	for _, host := range []struct {
+		name string
+		src  string
+	}{
+		{"pi/extension.ts", piplatform.ExtensionSource()},
+		{"opencode/plugin.ts", ocplatform.PluginSource()},
+	} {
+		if !strings.Contains(host.src, "lastTurn.get(") {
+			t.Errorf("%s 没有逐轮去重：易变段内容未变时仍会被重复投递（§4.3-1 append-only）", host.name)
+		}
+	}
+
+	// 去重表的容量必须封顶：宿主进程可能长时间不退出，逐轮覆盖同一 sessionID 时
+	// 实际占用是「活跃会话数」量级，不封顶就是无界增长。
+	if !strings.Contains(ocplatform.PluginSource(), "LAST_TURN_LIMIT") {
+		t.Error("OpenCode 的去重表未设容量上限——长会话里是无界增长")
+	}
+
+	// OpenCode 的 push 必须真的被去重门控住（未变的分支在 if 里，push 在 else 里）。
+	// 只断言「表存在」不够：一个永不读该表的空壳同样能通过。
+	gated := regexp.MustCompile(`(?s)lastTurn\.get\([\s\S]{0,400}?\} else \{[\s\S]{0,400}?ev\.messages\.push\(`)
+	if !gated.MatchString(ocplatform.PluginSource()) {
+		t.Error("OpenCode 的易变段 push 未被去重门控——表在、比较在，但没有守在 push 之前")
 	}
 }
