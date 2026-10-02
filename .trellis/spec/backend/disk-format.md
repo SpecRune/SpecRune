@@ -116,7 +116,13 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
   `createdAt`、`bytes`、`entryCount`、`droppedCount`、`stable`、`hash`（注入块
   sha256，跨会话比较字节稳定性）。
 - **`SnapshotRecord` 键**：`meta`、`block`（注入正文）、`entries`、`dropped`
-  （被裁候选 + 原因）、`limits`（生效预算，复算用）。
+  （被裁候选 + 原因）、`warnings`（本次编译的告警，缺失即无告警）、
+  `limits`（生效预算，复算用）。
+- **`stable` 的两种语义**（同一个键，按 `kind` 分）：`kind=subagent` 时是「本次注入块与
+  上一轮**同任务同角色**逐字节相同」；`kind=session` 时是「这条记录（变化点）在之后的
+  某一轮被逐字节复现过」——会话路径在稳定段未变时**不新建记录**，只把既有记录就地
+  标成 `true`，所以同一会话里最新那份通常为 `false`、更早那份为 `true`。
+  读侧不能把会话记录当子代理语义直接用。
 - **`index.json` 键**：`version`、`latest`（`latestKey → snapshotID` 映射）、
   `items`（`SnapshotMeta[]`）。
 

@@ -182,10 +182,13 @@ class HookBridge {
         }
         resolve(result);
       };
-      const timer = setTimeout(
-        () => finish({ ok: false, reason: "timeout" } as CallResult<T>),
-        BRIDGE_FALLBACK_MS,
-      );
+      // 超时**必须**计入熔断（§26.5）：这段预算防的是「桥还在但不回话」——卡死、
+      // 死锁、git 探测挂起。只计 spawn 失败的话，这类卡死每轮都重试、永不冷却，
+      // 症状恰好是熔断当初要消灭的「注入时灵时不灵且零报错」。
+      const timer = setTimeout(() => {
+        this.noteFailure();
+        finish({ ok: false, reason: "timeout" } as CallResult<T>);
+      }, BRIDGE_FALLBACK_MS);
 
       // spawn 失败是异步的：二进制不在 PATH 时若没有 'error' 监听者会变成
       // 未捕获异常。收到即判本轮失败（下一轮是另一个全新进程）。
@@ -212,6 +215,7 @@ class HookBridge {
         }
         // 整帧交给调用方：响应字段按方法互斥（text / stable+volatile / block），
         // 与 ipc.SessionContextResult、WorkflowStateResult 的 json tag 一一对应。
+        this.noteSuccess();
         finish({ ok: true, value: frame as unknown as T });
       });
 
@@ -236,13 +240,17 @@ class HookBridge {
     });
   }
 
-  // noteFailure 累计 spawn 失败并决定是否进入冷却。
+  // noteFailure 累计失败并决定是否进入冷却。
   //
   // 熔断在 per-call 下**比常驻版更要紧**：常驻版一次会话只 spawn 一次，
   // per-call 每轮都 spawn——二进制缺失会让每轮都失败，熔断是唯一的止血手段。
   //
   // 冷却要**显式告警**而不静默失败：降级还在跑（微缓存 / 跳过），用户看到的
   // 现象只是「规范好像没生效」，没人知道原因（§3.4 / §26.5）。
+  //
+  // 告警措辞必须覆盖两类失败：spawn 失败（桥起不来）与超时（桥起来了但不回话）。
+  // 只写「无法启动」的话，超时熔断会打出一条与真实故障相反的日志——排障第一步
+  // 就是错的，这正是本任务要消灭的那类「说反话的降级」。
   private noteFailure(): void {
     this.failures += 1;
     if (this.failures < MAX_SPAWN_FAILURES) return;
@@ -250,11 +258,23 @@ class HookBridge {
     this.failures = 0;
     const binary = locateSpecruneBinary();
     process.stderr.write(
-      `[specrune] 警告：已连续 ${MAX_SPAWN_FAILURES} 次无法启动注入桥，接下来 ` +
+      `[specrune] 警告：注入桥已连续 ${MAX_SPAWN_FAILURES} 次没能应答（启动失败或超时未回），接下来 ` +
         `${Math.round(RETRY_COOLDOWN_MS / 1000)} 秒内不再重试，规范注入降级为「跳过/微缓存」。\n` +
         `  排查：① 确认 \`${binary}\` 在 PATH 上（可用 SPECRUNE_BIN 指定绝对路径）；\n` +
-        `        ② 手动执行 \`${binary} hook-serve\` 看前台报错。\n`,
+        `        ② 手动执行 \`${binary} hook-serve\` 看前台报错；\n` +
+        `        ③ 若能启动但经常超时，多半是仓库过大或 git 探测挂起，先复现本条告警再调预算。\n`,
     );
+  }
+
+  // noteSuccess 清零连续失败计数。
+  //
+  // 为什么必须有：超时是**瞬时**故障（机器某刻繁忙、git 探测偶尔挂起），而
+  // 熔断要判的是「连续失败」。若成功不重置，插件进程活得越久、偶发超时攒得越多，
+  // 总有一天凑满三次就把一个基本健康的桥打进 30 秒冷却——而告警里写的却是
+  // 「连续 3 次」，与事实相反。成功后清零让「连续」名副其实，也让真正卡死的桥
+  // （每轮都超时，没有成功可清）照样在三次后冷却。
+  private noteSuccess(): void {
+    this.failures = 0;
   }
 
   cacheKey(repoRoot: string, agent?: string): string {
@@ -318,6 +338,42 @@ function stashPrompt(sessionID: string, text: string | undefined): void {
   }
   lastPrompt.set(sessionID, text);
 }
+
+// INJECTION_SENTINEL 标记「以下内容由 specrune 注入」。
+//
+// 值必须与 Go 侧 `context.go` 的 InjectionSentinel 和 pi 扩展三处逐字一致
+// （需求规格 §4.5 的跨宿主约定）。此前只有 pi 侧发出，本插件全文无引用，
+// 约定实际只对一半宿主成立。
+//
+// 刻意不加在 `<workflow-state>` 面包屑上：那是 workflow 块自己的格式，
+// 哨兵会让两处的存在性判定互相干扰（同 workflow.go:438）。
+const INJECTION_SENTINEL = "<!-- trellis-hook-injected -->";
+
+// 易变段**不做**逐轮去重，且这是刻意的——不要照抄 pi 侧的 `lastTurn`。
+//
+// 两个宿主的持久化语义相反，所以同一段代码在一侧是优化、在另一侧是信息丢失：
+//
+//   pi       `before_agent_start` 返回 `{ message }`，是 append-only 消息，
+//            **进 transcript 历史**。内容逐字节未变时不再重复投递是对的——
+//            历史里已经有一份，再发只是噪声（`extension.ts:1338` 的 lastTurn）。
+//
+//   opencode `session/context` 的 `ev.messages` **只影响当次模型调用、不进持久
+//            历史**（见下方三处证据）。于是「未变就不投递」等于**这一轮的上下文里
+//            根本没有易变段与面包屑**——模型会突然失去 git 状态、当前任务和
+//            workflow 引导。那不是省 token，是丢信息。
+//
+// 三处独立证据（2026-10-03 取证）：
+//   1. 本文件 `:20` 与 `injectContext` 内注释：「messages 的改动只影响当次模型
+//      调用、不进持久历史」——原作者的显式声明。
+//   2. `testdata/e2e/harness.mjs` 每轮构造**全新**的 `ev = { messages: [] }`。
+//   3. `session.hook("context")` 语义即「每轮注入」。
+//
+// 原实现的无条件 `ev.messages.push` 是正确的，不是疏漏。曾被误判为「与 pi 不对称」
+// 并加上 lastTurn 去重（`10-02-injection-confirmed-defects` W1），已由
+// `10-03-revert-oc-volatile-dedupe` 撤销——那次只对齐了**写法**，没对齐**语义**。
+//
+// 判据（改动这段之前先答）：**这份内容下一轮还在不在？** 在 → 可以去重；
+// 不在 → 去重就是丢信息。
 
 // subagentCache 暂存「会话 → 是否子代理」的判定结果（§32.3）。
 //
@@ -463,12 +519,12 @@ async function injectContext(
       const stable = split.ok ? split.value?.stable : undefined;
       if (stable) {
         client.cacheSet(key, stable);
-        ev.system.push({ type: "text", text: stable });
+        ev.system.push({ type: "text", text: `${INJECTION_SENTINEL}\n${stable}` });
         debug(`注入 STABLE ${Buffer.byteLength(stable, "utf8")} 字节 session=${ev.sessionID}`);
       } else if (!split.ok && split.reason !== "error") {
         const cached = client.cacheGet(key);
         if (cached) {
-          ev.system.push({ type: "text", text: cached });
+          ev.system.push({ type: "text", text: `${INJECTION_SENTINEL}\n${cached}` });
           debug(`注入 STABLE 微缓存 ${Buffer.byteLength(cached, "utf8")} 字节（split ${split.reason}）`);
         } else {
           debug(`跳过 STABLE：${split.reason} 且无微缓存`);
@@ -512,10 +568,14 @@ async function injectContext(
       const hasBreadcrumb = crumb !== undefined;
       if (parts.length > 0) {
         const text = parts.join("\n\n");
+        // 每轮**无条件**投递，不做逐字节去重：ev.messages 不进持久历史，未变而不
+        // 投递 = 这一轮的上下文里没有易变段与面包屑（模型会失去 git 状态、当前
+        // 任务与 workflow 引导）。判据与 pi 侧 lastTurn 的差别见 INJECTION_SENTINEL
+        // 上方的注释——不要照抄，详见 10-03-revert-oc-volatile-dedupe。
         ev.messages.push({
           id: `specrune_${ev.sessionID}_${ev.messages.length}`,
           role: "user",
-          content: [{ type: "text", text }],
+          content: [{ type: "text", text: `${INJECTION_SENTINEL}\n${text}` }],
           metadata: { specrune: true },
         });
         debug(`注入易变段 ${Buffer.byteLength(text, "utf8")} 字节（面包屑 ${hasBreadcrumb ? "有" : "无"}）`);
