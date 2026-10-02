@@ -806,6 +806,22 @@ function nbAsyncComplete(runId, { agent = "specrune-research", output = "NB-OK",
     `details=${JSON.stringify(r.details)} elapsed=${elapsed}ms text=${t.slice(0, 120)}`);
 }
 
+// ── 22. 子会话逐轮注入整体关闭（§32.4 不同病）：before_agent_start 返回 undefined ──
+//
+// extension.ts 对子会话的 before_agent_start 短路（`if (childSession) return
+// undefined`）：pi 的子会话任务上下文唯一来源是 curated prompt（§4.5），逐轮
+// 注入整体关闭——没有矛盾块，只有静默。此前这一行**无断言**：删掉它，其余
+// 各条照样全绿。§32 回补这条：子会话触发 before_agent_start 必须原样返回
+// undefined，不产生任何注入。
+{
+  const host = makeHost({});
+  host.childHeader = "parent-xyz";
+  host.sessionHandlers["session_start"](undefined, host.ctx); // 置 childSession 标记
+  const out = await host.sessionHandlers["before_agent_start"]({ prompt: "hi" }, host.ctx);
+  check("递归闸门：子会话 before_agent_start 返回 undefined（§32.4 零逐轮注入）",
+    out === undefined, `returned ${JSON.stringify(out)}`);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);

@@ -319,6 +319,50 @@ function stashPrompt(sessionID: string, text: string | undefined): void {
   lastPrompt.set(sessionID, text);
 }
 
+// subagentCache 暂存「会话 → 是否子代理」的判定结果（§32.3）。
+//
+// 判据是宿主持久化的 parentID：子会话创建时写死、此后不变，所以**确定性的**
+// 结论（含「确认主会话」，主会话 parentID 为 NULL）可以按 sessionID 缓存，
+// 每会话只付一次 SDK 往返。`session.get` 的异常**不缓存**：那不是确定性结论，
+// 下一轮重试；失败方向遵循「宁漏关不误关」——判不出子代理就按主会话处理
+// （= 现状，不会比今天更坏），而 parentID 判据天然不会把主会话误报成子代理。
+const subagentCache = new Map<string, boolean>();
+const SUBAGENT_CACHE_LIMIT = 64;
+
+function cacheSubagentFlag(sessionID: string, isSub: boolean): void {
+  if (subagentCache.size >= SUBAGENT_CACHE_LIMIT) {
+    const oldest = subagentCache.keys().next();
+    if (!oldest.done) subagentCache.delete(oldest.value);
+  }
+  subagentCache.set(sessionID, isSub);
+}
+
+// HostSessionApi 是子代理判定用到的最小宿主 SDK 面（ctx 就是 OpenCode server
+// client，`session.get` 返回 Session.Info；这里只声明消费到的字段）。
+interface HostSessionApi {
+  get?: (args: { sessionID: string }) => Promise<{ parentID?: string } | undefined>;
+}
+
+// resolveSubagent 判定会话是否子代理（宿主派生的独立 session）。
+//
+// 判据用 parentID 而不是 agent 名单：名单会漂移（内置改名、用户自定义），只配
+// 做辅助信号；parentID 是宿主持久化的权威事实（research/01 §4 的旁路评级）。
+// 宿主没有 `session.get`（老版本）时按主会话处理 = 现状。
+async function resolveSubagent(sessionApi: HostSessionApi | undefined, sessionID: string): Promise<boolean> {
+  const cached = subagentCache.get(sessionID);
+  if (cached !== undefined) return cached;
+  if (!sessionApi?.get) return false;
+  try {
+    const info = await sessionApi.get({ sessionID });
+    const isSub = typeof info?.parentID === "string" && info.parentID.length > 0;
+    cacheSubagentFlag(sessionID, isSub);
+    return isSub;
+  } catch (e) {
+    debug(`session.get 失败，按主会话处理：${(e as Error).message}`);
+    return false; // 异常不缓存，下轮重试
+  }
+}
+
 interface PromptEvent {
   sessionID: string;
   messageID?: string;
@@ -394,7 +438,16 @@ function warnOnceBridgeDown(): void {
 //
 // 曾经这里调的是 `context.compile`（子代理派发专用），于是无活跃任务时整轮
 // 零注入、且永远拿不到 no_task 引导块。修复见需求规格 §23。
-async function injectContext(ev: ContextEvent, repoRoot: string): Promise<void> {
+//
+// sessionApi 是宿主 SDK 面（setup 的 ctx.session），供子代理判定用（§32.3）：
+// 判定成立时 workflow.state 带 `role: "subagent"`，Go 侧对无指针的子代理渲染
+// delegated——no_task 的建任务引导到不了在岗子代理。TS 只传事实（§4.3-5），
+// delegated 的语义在 Go/模板侧；sessionApi 缺席（老宿主）= 现状。
+async function injectContext(
+  ev: ContextEvent,
+  repoRoot: string,
+  sessionApi?: HostSessionApi,
+): Promise<void> {
   try {
     const params = { repoRoot, contextKey: `opencode_${ev.sessionID}`, platform: "opencode" };
     // 一次 session.context(mode=split) 拿两段，不分两次调。BuildSessionContext
@@ -435,8 +488,17 @@ async function injectContext(ev: ContextEvent, repoRoot: string): Promise<void> 
     //    无活跃任务时 workflow.state 仍会回 no_task 引导块——这正是「恰好在
     //    最需要引导的状态下引导为空」那个缺口的修复点（需求规格 §23）。
     if (Array.isArray(ev.messages)) {
+      // 子代理判定（§32.3）：parentID 非空 ⇒ 子代理。判定只服务 workflow.state
+      // 的 role 传参，放这里而不是函数入口——messages 缺席时无需付 SDK 往返。
+      // ev.agent 只作 debug 观测不参与判定（名单会漂移，research/01 §4）。
+      const isSub = await resolveSubagent(sessionApi, ev.sessionID);
+      if (isSub) {
+        debug(`子代理判定成立（parentID 非空）session=${ev.sessionID} agent=${ev.agent ?? "-"}`);
+      }
       const wf = await client.call<WorkflowStateResult>("workflow.state", {
         ...params,
+        // role 只在判定成立时出现：缺省（主会话 / 判定失败降级）= 逐字节现行为。
+        ...(isSub ? { role: "subagent" } : {}),
         prompt: lastPrompt.get(ev.sessionID) ?? "",
       }, repoRoot);
       const parts: string[] = [];
@@ -558,7 +620,13 @@ function auditToolCall(ev: ToolEvent): void {
 // 只有连接与微缓存。
 const setup = async (ctx: {
   location?: { directory?: string };
-  session: { hook: (name: string, handler: (ev: any) => Promise<void>) => void };
+  session: {
+    hook: (name: string, handler: (ev: any) => Promise<void>) => void;
+    // get 是宿主 SDK 面：`session.get({ sessionID })` 返回 Session.Info
+    // （本插件只消费 parentID，§32.3 子代理判定）。可选：宿主缺它时按主会话
+    // 处理（= 现状，宁漏关不误关）。
+    get?: (args: { sessionID: string }) => Promise<{ parentID?: string } | undefined>;
+  };
   tool: { hook: (name: string, handler: (ev: any) => Promise<void>) => void };
 }) => {
   const baseDir = ctx.location?.directory || process.cwd();
@@ -573,7 +641,7 @@ const setup = async (ctx: {
   });
 
   ctx.session.hook("context", async (ev: ContextEvent) => {
-    await injectContext(ev, repoRoot());
+    await injectContext(ev, repoRoot(), ctx.session);
   });
 
   ctx.tool.hook("execute.before", async (ev: ToolEvent) => {

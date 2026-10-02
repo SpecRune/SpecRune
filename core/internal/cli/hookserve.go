@@ -175,12 +175,15 @@ func hookDispatch(method string, params json.RawMessage, resp *hookResponse) err
 			RepoRoot   string `json:"repoRoot"`
 			ContextKey string `json:"contextKey"`
 			Prompt     string `json:"prompt"`
+			// Role 是可选的会话角色标记（§32.3，取值见 trellis.RoleSubagent）。
+			// 由宿主插件按 parentID 判定后传入；缺省 = 主会话，逐字节现行为。
+			Role string `json:"role"`
 		}
 		if err := json.Unmarshal(blankJSON(params), &p); err != nil {
 			return err
 		}
 		var res ipc.WorkflowStateResult
-		if err := localWorkflowState(p.RepoRoot, p.ContextKey, "", p.Prompt, &res); err != nil {
+		if err := localWorkflowState(p.RepoRoot, p.ContextKey, "", p.Prompt, p.Role, &res); err != nil {
 			return err
 		}
 		resp.Block = res.Block

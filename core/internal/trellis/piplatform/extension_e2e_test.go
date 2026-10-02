@@ -41,7 +41,8 @@ import (
 // minE2EChecks 是断言条数的下限：原 16 条一条都不能少，2026-09-30 NB 形状对齐
 // 新增的 19/20 两条、以及 21 号（进程已退出但读不出成败词）那条也计入。防止
 // 「删用例让测试变绿」——删掉失败的那条也算一种「让它好跑」，所以条数本身要被钉住。
-const minE2EChecks = 24
+// 2026-10-02 §32 回补 22 号（子会话 before_agent_start 返回 undefined）再抬到 25。
+const minE2EChecks = 25
 
 // harnessRel 是 harness 相对本包目录的路径（go test 的工作目录就是包目录）。
 var harnessRel = filepath.Join("testdata", "e2e", "harness.mjs")

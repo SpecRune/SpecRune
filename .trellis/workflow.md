@@ -118,6 +118,17 @@ Otherwise just answer it. Do not invent a task to look busy.
 [/workflow-state:no_task]
 ```
 
+<!-- Per-turn breadcrumb: subagent session without its own task pointer -->
+```
+[workflow-state:delegated]
+You are a subagent session: your task context arrives in the curated prompt,
+not via a session pointer. Do not create, start, finish, or set the status of
+tasks - that belongs to the main session. If reality contradicts this block,
+report the mismatch to the main session and continue your assigned work. Do
+not invent a task to fix it.
+[/workflow-state:delegated]
+```
+
 ### Phase 1: Plan
 
 Understand the request, write it down, gather the context the executor will
