@@ -364,7 +364,7 @@ func CuratedEntryCount(path string) (count int, exists bool) {
 type CreateParams struct {
 	Title       string
 	Description string
-	// Slug 显式指定；为空时由 Title 推导
+	// Slug 必填：任务目录名的主体（ASCII 字母/数字/连字符），不做标题推导（§31）
 	Slug     string
 	Assignee string
 	Priority string
@@ -456,33 +456,28 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	}
 
 	slug := strings.TrimSpace(p.Slug)
-	explicitSlug := slug != ""
-	if !explicitSlug {
-		slug = Slugify(title)
-	}
 	if slug == "" {
-		return nil, fmt.Errorf("无法从标题推导 slug（非 ASCII 标题会得到空串）。\n  请显式传 --slug。")
+		return nil, fmt.Errorf("缺少 --slug（必填；标题不用于推导，非 ASCII 标题推导会得到空目录名）。\n" +
+			"  传 ASCII 字母/数字/连字符的主体，例如 --slug rate-limit。")
 	}
-	if explicitSlug && (strings.ContainsAny(slug, `/\`) || strings.Contains(slug, "..")) {
+	if strings.ContainsAny(slug, `/\`) || strings.Contains(slug, "..") {
 		return nil, fmt.Errorf("--slug 必须是普通名字，不能含路径分隔符或 '..': %s", slug)
 	}
 
 	datePrefix := DatePrefix()
-	if explicitSlug {
-		// 防「把完整任务目录名粘进 --slug」，否则会得到 MM-DD-MM-DD-slug（上游 #377）
-		if m := taskDirNameRe.FindStringSubmatch(slug); m != nil {
-			mm, _ := parseIntSafe(m[1])
-			dd, _ := parseIntSafe(m[2])
-			if mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 {
-				gotPrefix := m[1] + "-" + m[2]
-				if gotPrefix == datePrefix {
-					slug = m[3]
-					warnings = append(warnings,
-						fmt.Sprintf("--slug 不应含 MM-DD 前缀，已规范化为 %q", slug))
-				} else {
-					return nil, fmt.Errorf("--slug 以日期前缀 (%s-) 开头，但 create 始终使用今天的日期 (%s)。\n"+
-						"  只传 slug 主体，例如 --slug %s", gotPrefix, datePrefix, m[3])
-				}
+	// 防「把完整任务目录名粘进 --slug」，否则会得到 MM-DD-MM-DD-slug（上游 #377）
+	if m := taskDirNameRe.FindStringSubmatch(slug); m != nil {
+		mm, _ := parseIntSafe(m[1])
+		dd, _ := parseIntSafe(m[2])
+		if mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 {
+			gotPrefix := m[1] + "-" + m[2]
+			if gotPrefix == datePrefix {
+				slug = m[3]
+				warnings = append(warnings,
+					fmt.Sprintf("--slug 不应含 MM-DD 前缀，已规范化为 %q", slug))
+			} else {
+				return nil, fmt.Errorf("--slug 以日期前缀 (%s-) 开头，但 create 始终使用今天的日期 (%s)。\n"+
+					"  只传 slug 主体，例如 --slug %s", gotPrefix, datePrefix, m[3])
 			}
 		}
 	}

@@ -199,6 +199,11 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 > 才没让「刻意设计」这个说法活下来。
 > **判据收紧**：凡要写「刻意如此」，必须能指出**上游或某处显式决策记录**为据；
 > 指不出就不许写，改成「待核实」。
+>
+> **2026-10-02 更新**：上表第一行的 `Slugify` 已随「缺省 slug 推导废除」整体
+> 删除（需求规格 §31），`TestSlugify` 变异验证随之退休——slug 一律显式传入、
+> 不经程序化映射，该纪律对任务目录 slug 不再适用。第二行（`DetectPlatform`
+> env 路径）仍然有效，`TestDetectPlatformFullCaseMapping` 是它现存的变异验证。
 
 ## 测试纪律
 

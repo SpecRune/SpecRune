@@ -283,7 +283,7 @@ func (a *App) printInitResult(res *trellis.InitResult) {
 	}
 	u.Println("  - 编辑 .trellis/workflow.md，让它描述你们真实的工作方式")
 	u.Println("  - 在 .trellis/spec/<层>/index.md 下写入本层的约定")
-	u.Println("  - specrune task create \"<标题>\" --description \"<描述>\"")
+	u.Println("  - specrune task create \"<标题>\" --slug <S> --description \"<描述>\"")
 }
 
 // cmdSnapshot 查看注入快照。

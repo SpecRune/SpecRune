@@ -32,12 +32,14 @@ Use this skill after task-creation consent, when the user is ready to enter
 planning. If no task exists yet:
 
 ```bash
-specrune task create "<short task title>" --description "<one-line summary>"
+specrune task create "<short task title>" --slug <ascii-slug> --description "<one-line summary>"
 ```
 
-Both title and description must be non-empty — `create` rejects blanks and
-`archive` refuses an empty record later. `create` scaffolds `prd.md`; fill in
-your current understanding before asking follow-up questions.
+Title, slug and description must all be passed — `create` rejects blanks and
+`archive` refuses an empty record later. `--slug` is required: ASCII letters,
+digits, hyphens; the title is never converted (non-ASCII titles would derive
+an empty slug). `create` scaffolds `prd.md`; fill in your current
+understanding before asking follow-up questions.
 
 ## Planning flow
 

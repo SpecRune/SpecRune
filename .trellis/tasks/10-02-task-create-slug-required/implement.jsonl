@@ -1,0 +1,3 @@
+{"file":"docs/需求规格.md","reason":"§28 slug 现状与 §N 只追加纪律——改行为先改规格"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"create 缺 slug 的报错文案属于错误信息约定"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"测试与注释约定"}

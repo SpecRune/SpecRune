@@ -86,13 +86,14 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 
 ## 3. 任务目录命名与 slug
 
-- 形态 `<MM-DD>-<slug>`，`Slugify` 输出 ASCII `[a-z0-9-]`，首尾 `-` 裁剪。
-- **大小写映射必须走 `jscompat.LowerCase`**（完整映射），禁止 `strings.ToLower`
-  ——分叉面与实测依据见需求规格 §28（U+0130 类字符会固化成两个不同目录名）。
-- 全非 ASCII 标题得到空 slug → 报错要求显式 `--slug`，与上游一致，是既定行为。
-- 开发者工作区目录 `<dev>` 走另一套 `SlugifyDeveloperName`：NFKD 分解 +
-  保留 Unicode 字母数字 + 同样的完整大小写映射。**两套 slug 规则只有大小写
-  映射这一项统一**，别顺手合并。
+- 形态 `<MM-DD>-<slug>`。slug 一律由用户显式 `--slug` 传入（约定 ASCII
+  `[a-z0-9-]`），**不做标题推导**——推导已于 2026-10-02 废除（需求规格 §31，
+  非 ASCII 标题推导会得到空目录名）；缺 `--slug` 直接报错并引导传 slug。
+- **落盘键的大小写映射纪律**（`jscompat.LowerCase` 完整映射，禁
+  `strings.ToLower`，分叉面与实测依据见需求规格 §28）如今只剩平台/会话键与
+  `SlugifyDeveloperName` 两处适用；任务目录 slug 不经过任何程序化映射。
+- 开发者工作区目录 `<dev>` 走 `SlugifyDeveloperName`：NFKD 分解 +
+  保留 Unicode 字母数字 + 同样的完整大小写映射。
 
 ## 4. 产物文件与清单
 
