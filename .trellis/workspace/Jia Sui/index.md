@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 36
+- **Total Sessions**: 37
 - **Last Active**: 2026-10-02
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1021 | Active |
+| `journal-1.md` | ~1026 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 37 | 2026-10-02 | §32 子代理注入口径一致性：诊断到真机自证全闭环 | `f6238f1`, `053edd6`, `9f376cd`, `d08d0b3` | `master` |
 | 36 | 2026-10-02 | task create 必须显式传 slug：废除缺省 Slugify 推导，引导面全补 --slug（§31） | `9a72ca4` | `master` |
 | 33 | 2026-09-30 | 合并回 master、清理 worktree、任务归档 | `7f7aa16`, `e6f96de`, `39dac23`, `44b431f`, `8efa889`, `6510812` | `master` |
 | 32 | 2026-09-30 | NB 实机冒烟与形状对齐收尾 | `39dac23`, `44b431f` | `research/subagent-compat` |
