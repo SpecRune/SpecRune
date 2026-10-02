@@ -1024,3 +1024,29 @@ octagram 实现子代理上报「工作流状态块与实际不符」确诊为�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 38: workspace 时间线读回：注入 stable + session log 下钻
+<!-- trellis-session: v=2 fp=c00c39181e352040 -->
+
+**Date**: 2026-10-02
+**Task**: workspace 时间线读回：注入 stable + session log 下钻
+**Branch**: `feature/workspace-timeline-readback`
+
+### Summary
+
+把 .trellis/workspace 的 journal 从只写不读改为可读（需求规格 §33）：新增 internal/trellis/timeline.go 解析层、RenderSessionStable 的 ## RECENT SESSIONS 段（实测 462 字节）、specrune session log 下钻命令（排序复用 journalFiles 的数字序），补写侧 finish-work 的 --next-step，并把 specrune-session-insight 重写为 journal/mem 分流表。磁盘格式未变。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1471091` | feat(core): workspace journal 读侧：时间线注入 stable + session log 下钻（需求规格 §33） |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 决定 .trellis/.template-hashes.json 的 7 条陈旧记录怎么处理：本次刻意没跑 specrune update --yes（会连带重写 .trellis/workflow.md），但它是本仓既有状态、且本次又添了 7 条，值得单独一个任务收敛
