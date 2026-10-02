@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"specrune/internal/ipc"
@@ -25,10 +26,20 @@ func (a *App) cmdSession(args []string) error {
 	switch sub {
 	case "record", "add":
 		return a.cmdSessionRecord(args)
+	case "log":
+		return a.cmdSessionLog(args)
 	case "", "help", "-h", "--help":
-		fmt.Fprint(a.Stdout, `用法: specrune session record --title <标题> [选项]
+		fmt.Fprint(a.Stdout, `用法: specrune session <子命令> [选项]
 
-把一次会话追加到 workspace 的 journal 并更新 index.md。
+子命令:
+  record   把一次会话追加到 workspace 的 journal 并更新 index.md（写）
+  log      读回会话时间线：最近会话摘要 / 关键词检索 / 单条正文（读）
+
+读与写分立是有意的：读失败只是没显示，写失败会留下半条记录。
+
+── record ────────────────────────────────────────────────────────────
+用法: specrune session record --title <标题> [选项]
+
 重复执行同一条命令不会产生第二条记录：它会定位到自己上次写下的那条
 （靠条目里的指纹标记），从被打断的那一步接着做。
 
@@ -40,17 +51,110 @@ func (a *App) cmdSession(args []string) error {
                               必须与 --commit 一对一）
   --change <条目>             Main Changes 的一条（可重复）
   --test <条目>               Testing 的一条（可重复）
-  --next-step <条目>          Next Steps 的一条（可重复）
+  --next-step <条目>          Next Steps 的一条（可重复）——给**下次**会话接续用
   --content-file <路径>       用文件内容作为 Main Changes 正文
   --stdin                     从标准输入读 Main Changes 正文
   --package <包名>            monorepo 里标注归属包
   --branch <分支名>           显式指定分支（默认从任务/当前分支推断）
   --idempotency-key <键>      幂等键：让一条已提交的相同记录变成空操作
   --no-commit                 不自动提交（journal/index 仍会写盘）
+
+── log ───────────────────────────────────────────────────────────────
+用法: specrune session log [选项]
+
+按编号倒序列出最近的会话。跨 journal-N.md 轮转文件时按**数字**排序，
+不是文件名字典序——journal-10 必须排在 journal-2 之后。
+
+选项:
+  -n <条数>                   列出的条数（默认 3）
+  --grep <关键词>             跨全部 journal 检索，输出命中条目与上下文
+  --session <编号>            输出该条会话的完整正文
+  --json                      结构化输出
+
+本命令给的是「做过什么、属于哪个任务、结果如何、接到哪」；问「当初为什么
+那么定」用 specrune mem（宿主原始对话记录，本机私有）。
 `)
 		return nil
 	}
 	return usagef("未知的 session 子命令: %s", sub)
+}
+
+// cmdSessionLog 读回 workspace 的会话时间线（journal 的读侧，写侧是 cmdSessionRecord）。
+//
+// 摘要行与注入 stable 段走 trellis.RenderTimelineLines 同一份实现——两处各写一套
+// 是同规则的两份副本，必然分叉成同一个仓库里两种「最近会话」长相。
+func (a *App) cmdSessionLog(args []string) error {
+	flags := parseArgs(args, "json")
+
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+
+	if kw := flags.flag("grep"); kw != "" {
+		if flags.flag("session") != "" {
+			return usagef("--grep 与 --session 不能同时用")
+		}
+		hits := trellis.RenderTimelineSearch(trellis.AllTimelineEntries(root), kw)
+		if flags.boolFlag("json") {
+			if hits == nil {
+				hits = []string{} // 空数组而非 null，与下面列表分支同一口径
+			}
+			return a.printJSON(map[string]any{"matches": hits})
+		}
+		if len(hits) == 0 {
+			fmt.Fprintf(a.Stdout, "没有会话命中 %q\n", kw)
+			return nil
+		}
+		for _, l := range hits {
+			fmt.Fprintln(a.Stdout, l)
+		}
+		return nil
+	}
+
+	if raw := flags.flag("session"); raw != "" {
+		num, cerr := strconv.Atoi(raw)
+		if cerr != nil || num <= 0 {
+			return usagef("--session 需要一个正整数编号，收到 %q", raw)
+		}
+		body, ok := trellis.TimelineEntryBody(root, num)
+		if !ok {
+			// 退出码 1（执行失败）而非 2（用法错误）：调用方式没错，是这条不存在。
+			return fmt.Errorf("没有编号为 %d 的会话记录；先跑 specrune session log 看现有编号", num)
+		}
+		if flags.boolFlag("json") {
+			return a.printJSON(map[string]any{"num": num, "body": body})
+		}
+		fmt.Fprintln(a.Stdout, body)
+		return nil
+	}
+
+	limit := trellis.TimelineDefaultLimit
+	if raw := flags.flag("n"); raw != "" {
+		n, cerr := strconv.Atoi(raw)
+		if cerr != nil || n <= 0 {
+			return usagef("-n 需要一个正整数，收到 %q", raw)
+		}
+		limit = n
+	}
+
+	entries := trellis.RecentTimeline(root, limit)
+	if flags.boolFlag("json") {
+		if entries == nil {
+			entries = []trellis.TimelineEntry{} // 空数组而非 null，脚本少一个分支
+		}
+		return a.printJSON(entries)
+	}
+	if len(entries) == 0 {
+		// 查询无结果是查询结果，不是失败：退出码 0。
+		fmt.Fprintf(a.Stdout, "还没有会话记录（journal 目录：%s）\n",
+			filepath.ToSlash(trellis.WorkspaceDir(root)))
+		return nil
+	}
+	for _, l := range trellis.RenderTimelineLines(entries) {
+		fmt.Fprintln(a.Stdout, l)
+	}
+	return nil
 }
 
 func (a *App) cmdSessionRecord(args []string) error {

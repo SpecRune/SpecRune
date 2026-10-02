@@ -1,66 +1,64 @@
 ---
 name: specrune-session-insight
-description: Reach into past AI conversation history through `specrune mem`. Use whenever the user asks "how did we solve X last time", "have we discussed this before", "what was the decision on X", "上次怎么解的", "之前讨论过吗", when starting a brainstorm that overlaps prior work, debugging a familiar bug, continuing a task across sessions, or doing a finish-work retrospective.
+description: Recall earlier sessions through two sources with different jobs — `specrune session log` (the committed workspace journal — what was done, which task it belonged to, how it ended, where it left off) and `specrune mem` (raw host conversation logs — why a decision was made). Use whenever the user asks "how did we solve X last time", "have we discussed this before", "what was the decision on X", "where were we", "上次怎么解的", "之前讨论过吗", when starting a brainstorm that overlaps prior work, debugging a familiar bug, continuing a task across sessions, or doing a finish-work retrospective.
 ---
 
 # specrune-session-insight
 
-This skill teaches an AI **how to call `specrune mem`** — cross-session memory
-over the conversation logs hosts already keep on disk — and **when reaching
-for it is the right move**.
+Cross-session recall has **two sources** here, and they answer different
+questions. Choosing wrongly is the actual failure mode: `mem` will cheerfully
+return a week of unrelated sessions when you asked "who touched this", and the
+journal will confidently summarize how a decision turned out without ever
+saying why it was made.
 
-It is a **capability skill, not a workflow**: there is no output file, no
-required write-back, no "always run at finish-work" rule. What to do with what
-`mem` returns is a judgement call made in the moment.
+It is a **capability skill, not a workflow**: no output file, no required
+write-back, no "always run at finish-work" rule. What to do with what you find
+is a judgement call made in the moment.
 
-## What `specrune mem` is
+## The two sources
 
-A local CLI that indexes past AI conversation logs (Pi, OpenCode, and other
-hosts' session stores) and lets you list, search, drill into, and export
-cleaned dialogue from them. All reads are local; nothing is uploaded.
+| Question | Source | Why that one |
+|---|---|---|
+| What did we do, which task was it, how did it end, where do we pick up? | `specrune session log` | Committed to the repo, distilled when recorded, survives session-store cleanup, present on every machine and every host |
+| What did we decide, and **why**? | `specrune mem` | Only raw dialogue carries the reasoning; a journal summary is a deliberately lossy one-paragraph digest |
+| What rule does the team follow? | `.trellis/spec/` | Neither — specs are normative, both sources are descriptive |
+| What is this task meant to deliver? | the task's `prd.md` | — |
 
-## When to reach for it
+## Order matters
 
-The bar is "would a senior teammate ask: didn't we already talk about this?"
+Start with `session log`. Escalate to `mem` only when the question is really
+about reasoning.
 
-- **Brainstorm rerun risk** — starting work in an area the user has been in
-  before; check for existing decisions before re-asking.
-- **Familiar-bug debugging** — the pattern feels seen before; the past session
-  can save a full debugging loop.
-- **Cross-session continuation** — "where were we" / "继续上次的" without specifics.
-- **Decision retrieval** — "the decision we made about X" lives in an old
-  discussion, not in `prd.md` or `.trellis/spec/`.
-- **Finish-work retrospective** — when the user explicitly asks what was
-  decided / what hurt / what surprised them.
-- **Pattern spotting** — "do I keep making this mistake on X".
+- `session log --grep` is a text scan over committed markdown: cheap,
+  deterministic, nothing to rank or argue with.
+- `mem search` ranks across every session on this machine from every host.
+  Recall is good, but a keyword like `config` matches a hundred sessions and
+  none of them may be the one you want.
 
-If none of these apply, don't call `mem`. It is a tool, not a ceremony.
+This order means the common questions — "what did we do with this", "where
+were we" — cost one cheap command, and only genuine *why* questions pay for a
+search.
 
-## When NOT to reach for it
+## The journal, concretely
 
-- The relevant context is already in the current turn, `prd.md`, recent
-  `git log`, or the open files.
-- The question is about a fact in the code — `grep` / reading the file is
-  faster and more authoritative.
-- You are a sub-agent whose dispatch prompt already includes the curated
-  `implement.jsonl` / `check.jsonl` context; piling `mem` on top just clutters.
-- The user said not to dig through history.
+```bash
+specrune session log                 # last 3: title, task, status, next step
+specrune session log -n 10           # more of them
+specrune session log --grep slug     # scan every journal-N.md, oldest first
+specrune session log --session 37    # one session in full
+specrune session log --json          # structured
+```
 
-## What to do with the result
+Entries carry **Next Steps** — the "pick up here" breadcrumb written when that
+session ended. Entries recorded before that field existed simply lack it;
+their absence is normal, not a defect to go back and backfill.
 
-Raw material, not a deliverable:
+The journal is also injected into your context automatically (the
+`RECENT SESSIONS` block), so the last few sessions are usually already in
+front of you — run the command when you need more than three, or when the
+injected list is stale.
 
-- **Quote inline** and cite the session id so the user can verify.
-- **Fold a load-bearing decision into `prd.md` / `design.md`** — surface the
-  proposed edit first.
-- **Append to task notes** when it belongs to this task's record but not the PRD.
-- **Promote to `.trellis/spec/`** via `specrune-update-spec` when it is a
-  project-wide rule — this skill ends at the discovery.
-- **Just absorb it** and answer better. Often right for one-off recall.
-
-## How to call it
-
-Full options: `specrune mem help`. The 80% cases:
+## `mem`, concretely
 
 ```bash
 specrune mem search "<keyword>"          # sessions mentioning a keyword
@@ -74,9 +72,39 @@ specrune mem projects                    # known project directories, then narro
 `task start` boundaries: brainstorm recovers planning, implement recovers the
 execution loop. Most subcommands accept `--cwd <project>` and `--json`.
 
+Reach for `mem` **only when the reasoning is the answer**. It reads the
+platform's own session stores — single-machine, per-host, and gone once those
+stores are cleaned or rotated. That asymmetry is why the journal is the
+default and `mem` is the escalation: the questions worth asking about a repo
+should be answerable from what is in the repo.
+
+## When NOT to reach for either
+
+- The context is already in this turn, `prd.md`, recent `git log`, or the
+  open files.
+- The question is about a fact in the code — `grep` / reading the file is
+  faster and more authoritative than either source.
+- You are a sub-agent whose dispatch prompt already carries the curated
+  `implement.jsonl` / `check.jsonl` context; piling recall on top just
+  clutters it.
+- The user said not to dig through history.
+
+## What to do with the result
+
+Raw material, not a deliverable:
+
+- **Quote inline** and cite the session number (or id) so the user can verify.
+- **Fold a load-bearing decision into `prd.md` / `design.md`** — surface the
+  proposed edit first.
+- **Append to task notes** when it belongs to this task's record but not the
+  PRD.
+- **Promote to `.trellis/spec/`** via `specrune-update-spec` when it is a
+  project-wide rule — this skill ends at the discovery.
+- **Just absorb it** and answer better. Often right for one-off recall.
+
 ## Out of scope
 
-- `mem` never edits code or files; any write-back is your moment's decision.
-- It is read-only over the platform stores and never pushes to a remote.
-- It does not replace `specrune-update-spec` (promoting a finding) or the
+- Neither source edits code or files; any write-back is your moment's decision.
+- `mem` is read-only over the platform stores and never pushes to a remote.
+- Neither replaces `specrune-update-spec` (promoting a finding) or the
   task/spec workflow itself.
