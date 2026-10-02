@@ -1077,3 +1077,32 @@ octagram 实现子代理上报「工作流状态块与实际不符」确诊为�
 ### Next Steps
 
 - 验证时间线是否真被读：跑几场真实会话后回看有没有出现过模型引用 RECENT SESSIONS 或主动调 specrune session log。若始终零命中，说明注入到位而路由没生效，要改的是 skill 路由而不是往注入里加字节——这是测试证不了、只能靠实跑观察的一条
+
+
+## Session 40: 注入链缺陷修复：两宿主去重对称 + 诚实降级 + 前缀稳定可观测
+<!-- trellis-session: v=2 fp=e140c5382b3a56c7 -->
+
+**Date**: 2026-10-03
+**Task**: 注入链缺陷修复：两宿主去重对称 + 诚实降级 + 前缀稳定可观测
+**Branch**: `feature/injection-confirmed-defects`
+
+### Summary
+
+全面复核逐轮注入链并修掉 11 个缺陷。两宿主对称：OpenCode 补 lastTurn 字节级去重（此前只有 Pi 做）、哨兵两宿主统一、熔断覆盖超时且成功清零。会话快照：未变时就地标 stable=true（此前只能靠「没有新快照」反推前缀稳定）、淘汰时清 Latest 残留指针。诚实降级：manifest 告警进 prompt 正文、丢弃原因不再沿用清单声明的 reason、目录上限截断留裁决、候选去重时产物身份取并集。性能：新增 SkipGit，stable 段不再白跑 git，实测 466ms→33ms。补两条防回归断言（体量 15KB 上限、稳定段不随易变事实漂移），均经变异验证。规格按只追加规则新增 §34。check 环节独立复核后修了 6 处，其中 3 处是本次改动自身引入（熔断计数永不重置、去重悄悄砍半产物预算、W4 告警只进 stderr 未进正文）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `35cec93` | fix(injection): 修 11 个注入链缺陷 + 两条防回归断言 |
+| `1096458` | test(injection): 补 W1 跨宿主去重契约断言 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- CI（ubuntu + node22）跑 plugin e2e 验证 W1 真实运行时行为——本机 e2e 被 Windows skip 且无 WSL，W1 的「连续两轮字节相同则不投递」目前只有结构断言。
+- review 并合并 feature/injection-confirmed-defects 到 master（PR 目标 master；分支与 base_branch 都曾是 master 导致归档被拒，已 set-branch 修正）。
+- 10-02-manifest-index-upstream-alignment 待你裁决 D1（清单要不要内联正文，推荐分层：小文件内联、大文件降级索引行），裁决后产出 design.md 再开工。

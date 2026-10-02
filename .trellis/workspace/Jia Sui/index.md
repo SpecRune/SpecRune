@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 39
-- **Last Active**: 2026-10-02
+- **Total Sessions**: 40
+- **Last Active**: 2026-10-03
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1079 | Active |
+| `journal-1.md` | ~1108 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 40 | 2026-10-03 | 注入链缺陷修复：两宿主去重对称 + 诚实降级 + 前缀稳定可观测 | `35cec93`, `1096458` | `feature/injection-confirmed-defects` |
 | 39 | 2026-10-02 | 模板哈希同步收尾：闭合 #38 的待办 | `1471091`, `2543604` | `feature/workspace-timeline-readback` |
 | 38 | 2026-10-02 | workspace 时间线读回：注入 stable + session log 下钻 | `1471091` | `feature/workspace-timeline-readback` |
 | 37 | 2026-10-02 | §32 子代理注入口径一致性：诊断到真机自证全闭环 | `f6238f1`, `053edd6`, `9f376cd`, `d08d0b3` | `master` |
