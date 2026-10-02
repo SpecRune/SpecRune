@@ -1,0 +1,5 @@
+{"file":".trellis/tasks/10-02-subagent-breadcrumb-consistency/research/00-summary.md","reason":"裁决矩阵与两机制接缝总览"}
+{"file":".trellis/tasks/10-02-subagent-breadcrumb-consistency/research/01-opencode-subagent-detection.md","reason":"parentID 判定路径、缓存与降级不对称"}
+{"file":".trellis/tasks/10-02-subagent-breadcrumb-consistency/research/04-delegated-block-seam.md","reason":"(b) 八处改动清单、缺块行为链、内建兜底依据"}
+{"file":".trellis/tasks/10-02-subagent-breadcrumb-consistency/research/05-test-assets.md","reason":"harness 路径 B 细节与 AC 映射"}
+{"file":"docs/需求规格.md","reason":"§32 契约（含回填后 32.3/32.4）与 §4.3-5/§4.5/§23/§31 边界"}
