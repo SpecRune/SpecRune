@@ -1134,3 +1134,31 @@ octagram 实现子代理上报「工作流状态块与实际不符」确诊为�
 - review 并合并 feature/injection-confirmed-defects 到 master（现有 5 个提交：两个缺陷修复 + 测试补齐 + 裁决记录 + 两次归档）。
 - Deferred：readContained（安全边界）无直接测试，建议下个碰 context.go 读取路径的任务顺带补，不单开任务。
 - Deferred：单次派发体积监控未自动化（D1 监控项，实测最高 86.8KB 逼近 128KB 预算），当前人工看 context compile 输出字节数。
+
+
+## Session 42: 撤销 OpenCode 易变段去重：修掉自引入的去重 bug
+<!-- trellis-session: v=2 fp=77cb40004af1699a -->
+
+**Date**: 2026-10-03
+**Task**: 撤销 OpenCode 易变段去重：修掉自引入的去重 bug
+**Branch**: `feature/injection-confirmed-defects`
+
+### Summary
+
+修掉我在 10-02 任务（W1）自引入的一个 bug：把 pi 侧 lastTurn 字节去重照抄到 OpenCode，而两宿主持久化语义相反——pi 的 append-only 消息进历史，未变不重发是对的；OpenCode 的 ev.messages 不进持久历史（只影响当次模型调用），未变不投递等于那一轮上下文里没有易变段与面包屑，模型会突然失去 GIT STATUS、当前任务与 workflow 引导且无任何报错。三处独立证据确立该语义：插件内注释声明、e2e harness 每轮构造全新 ev={messages:[]}、session.hook(context) 语义即每轮注入。判据：这份内容下一轮还在不在？在→可去重；不在→去重即丢信息。反向断言重写两次——第一版有洞（声明式正则漏 let/带类型声明/箭头函数；extractBetween 取不到窗口时静默跳过整条检查，会永久绿着测不到东西）。两次变异验证均实际执行：加回 lastTurn 变红、门控折进长度守卫亦变红（该形状落在窗口外）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5520936` | fix(injection): 撤销 OpenCode 易变段去重——去重在不持久消息上等于丢信息 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Deferred（需另开任务）：.opencode/ 与 .pi/ 下的生成副本与 go:embed 源不同步——这是本次事故直接成因，我改的是源而宿主加载安装副本，导致「代码已修」与「实际生效」之间无提示差距，我据此得出方向相反的结论。对策：把副本纳入追踪并加一致性测试，或提交后自动 update。
+- Deferred：W10 哨兵在 OpenCode 侧价值有限（标记的是持久化注入块，而 ev.messages 不持久）。按最小改动保留，与 pi 形状一致；确认无价值后可单独清理。
+- feature/injection-confirmed-defects 分支仍未合并 master，现共 9 个提交待 review。
