@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 33
-- **Last Active**: 2026-09-30
+- **Total Sessions**: 35
+- **Last Active**: 2026-10-02
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~921 | Active |
+| `journal-1.md` | ~988 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 35 | 2026-10-02 | task create 必须显式传 slug：废除缺省 Slugify 推导，引导面全补 --slug（§31） | - | `master` |
 | 33 | 2026-09-30 | 合并回 master、清理 worktree、任务归档 | `7f7aa16`, `e6f96de`, `39dac23`, `44b431f`, `8efa889`, `6510812` | `master` |
 | 32 | 2026-09-30 | NB 实机冒烟与形状对齐收尾 | `39dac23`, `44b431f` | `research/subagent-compat` |
 | 31 | 2026-09-30 | 质检轮：回归修复、e2e 资产入库、提交卫生 | `7f7aa16`, `e6f96de` | `research/subagent-compat` |

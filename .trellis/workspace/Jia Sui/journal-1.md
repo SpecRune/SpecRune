@@ -966,3 +966,23 @@ specrune_subagent 运输层多扩展兼容（GG+NB 双适配器）收尾：独�
 
 - merge 到 master 与 v0.1.6 tag 发布由用户决策（牵涉 fork 侧按 disk-format.md 对齐的节奏）；任务归档随 merge 走
 - 需同步 52mzd：`/api/*` 已删（fork 存量消费方会断，属预期）；磁盘格式锚点是 `.trellis/spec/backend/disk-format.md`，流程为「先改该文件再改代码、fork 按语义化版本感知」
+
+
+## Session 35: task create 必须显式传 slug：废除缺省 Slugify 推导，引导面全补 --slug（§31）
+<!-- trellis-session: v=2 fp=a39d653487875111 -->
+
+**Date**: 2026-10-02
+**Task**: task create 必须显式传 slug：废除缺省 Slugify 推导，引导面全补 --slug（§31）
+**Branch**: `master`
+
+### Summary
+
+Session summary was not supplied.
+
+### Git Commits
+
+(No commits - planning session)
+
+### Status
+
+[OK] **Completed**
