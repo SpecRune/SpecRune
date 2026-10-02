@@ -166,7 +166,15 @@ func TestPluginTicketRegexAcceptsWindowsPaths(t *testing.T) {
 // 表现为「注入日志打了字节数、模型却看不见」，是纯静默失效。
 func TestPluginPushesVolatileViaContentNotParts(t *testing.T) {
 	src := PluginSource()
-	if !strings.Contains(src, "content: [{ type: \"text\", text }]") {
+	// 只钉字段名与形状，不钉 text 的**表达式**：`text` 已随哨兵与去重改造而变
+	// （`${INJECTION_SENTINEL}\n${text}`），钉字面量会在每次内容组装调整时
+	// 假报，而这条契约要防的从来不是表达式本身。
+	//
+	// 但载荷键名 `text` 仍必须钉住：宿主 Message 的正文读 `.text`，写成
+	// `.body` 之类不会编译报错、不会打日志，只是模型**看不见内容**——正是
+	// 本用例要防的静默失效。断点取在 `text:`（键名末的冒号），既容忍表达式
+	// 变化又保住字段形状。
+	if !strings.Contains(src, `content: [{ type: "text", text:`) {
 		t.Error("易变段 push 未用 content 字段（规格 §23.2；Message 形状实测为 content 而非 parts）")
 	}
 	if strings.Contains(src, "parts: [") {

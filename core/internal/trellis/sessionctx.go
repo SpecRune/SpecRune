@@ -151,10 +151,25 @@ type MyTask struct {
 	Meta      map[string]any `json:"meta,omitempty"`
 }
 
+// SessionBuildOptions 是 BuildSessionContext 的采集开关。
+type SessionBuildOptions struct {
+	// SkipGit 不采集 git 状态（仓库根 status/branch/log 与包子仓库）。
+	//
+	// 为什么需要这个开关：稳定段渲染（RenderSessionStable）根本不读 git——易变
+	// 内容禁入稳定段是前缀稳定的前提（§4.3-1）——但 git 采集发生在构建阶段，
+	// 与渲染模式无关，于是 `mode=stable` 白跑一遍实测约 372ms 的 git 调用
+	// （§26.2 预算表自己记着这个数）。三个 mode 实测同档（~466ms）就是这个原因。
+	SkipGit bool
+}
+
 // BuildSessionContext 收集会话上下文数据。
 //
 // 一次遍历收集任务、状态与进度，避免像上游那样在多个函数里重复扫描。
-func BuildSessionContext(repoRoot, contextKey string) (*SessionContext, error) {
+//
+// 只有渲染稳定段且不需要完整 JSON 时才应传 SkipGit：git 是构建阶段最贵的一步，
+// 而它在稳定段里没有任何读者。完整 JSON 输出仍需 git（那是要给人看的完整快照，
+// 不是渲染结果），拿不准就别开这个开关。
+func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) (*SessionContext, error) {
 	cfg, err := LoadConfig(repoRoot)
 	if err != nil {
 		return nil, err
@@ -165,13 +180,15 @@ func BuildSessionContext(repoRoot, contextKey string) (*SessionContext, error) {
 		RepoRoot:   repoRoot,
 		ProjectVer: ReadProjectVersion(repoRoot),
 		NotInit:    dev == "",
-		Git:        CollectRootGitInfo(repoRoot),
 		Tasks: ContextTasks{
 			Directory: DirWorkflow + "/" + DirTasks,
 		},
 		SchemaMarker: "specrune/1",
 	}
-	ctx.PackageGit = CollectPackageGitInfo(repoRoot, cfg)
+	if !opts.SkipGit {
+		ctx.Git = CollectRootGitInfo(repoRoot)
+		ctx.PackageGit = CollectPackageGitInfo(repoRoot, cfg)
+	}
 
 	tasks, err := IterActiveTasks(TasksDir(repoRoot))
 	if err != nil {

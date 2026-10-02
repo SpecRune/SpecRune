@@ -1,0 +1,2 @@
+{"file":"research/00-verified-defects.md","reason":"验收需逐条比对 W1-W11 是否真修，含注入体量实测基线 1825 字节"}
+{"file":".trellis/spec/backend/disk-format.md","reason":"W2/W3/W5 改动快照 stable 字段与 Dropped.Reason 语义；§5 已声明 stable，无需格式迁移"}
