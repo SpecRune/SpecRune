@@ -1,0 +1,5 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"测试纪律（含变异验证）、golangci-lint 零容忍、分支纪律与提交前自查链"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"四个退出码契约（0/0+提示/1/2）与中文消息措辞是否逐条兑现"}
+{"file":".trellis/spec/backend/disk-format.md","reason":"确认未意外改磁盘格式：index.md 列未动、Next Steps 段落形态未动"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"CLI / 渲染 / 模板 / 安装副本四处口径是否一致，有无改了一处漏了另一处"}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"包边界、导入方向、新增文件落位是否合规"}

@@ -1,0 +1,5 @@
+{"file":".trellis/spec/backend/directory-structure.md","reason":"新增文件落位 internal/trellis、CLI 加子命令不加 main 包、包边界与导入方向"}
+{"file":".trellis/spec/backend/disk-format.md","reason":"journal 条目形状是契约而非排版，解析必须遵守；确认本任务不改磁盘格式"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"usagef 退出码 2 / 执行失败 1 / 查询无结果 0 的分层、中文错误消息、不静默成功"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"注释写为什么、stdlib 优先不引 flag、测试纪律、分支纪律与提交前自查链"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"排序复用 journalFiles 而非重写第二份实现"}
