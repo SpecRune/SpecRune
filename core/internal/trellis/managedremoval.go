@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"specrune/internal/trellis/ccplatform"
 	"specrune/internal/trellis/piplatform"
 )
 
@@ -246,12 +247,17 @@ type StructuredFileSpec struct {
 // 完整验证。上游要为 24 个平台维护 settings.json / hooks.json / config.toml
 // 三套不同 schema 的擦除器，任何一套漂移都是静默的配置残留。
 func BuildStructuredFileSpecs() map[string]StructuredFileSpec {
-	spec := StructuredFileSpec{
+	pi := StructuredFileSpec{
 		PosixPath: piplatform.SettingsPath,
 		Reason:    "移除 specrune 的扩展挂载，保留用户的其它配置",
 		Scrub:     ScrubPiSettings,
 	}
-	return map[string]StructuredFileSpec{spec.PosixPath: spec}
+	claude := StructuredFileSpec{
+		PosixPath: ccplatform.SettingsPath,
+		Reason:    "移除 specrune 的 hook 条目与 env 键，保留用户的其它配置",
+		Scrub:     ScrubClaudeSettings,
+	}
+	return map[string]StructuredFileSpec{pi.PosixPath: pi, claude.PosixPath: claude}
 }
 
 // PlannedDeletion 是一项待删除。
