@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"specrune/internal/trellis/assets"
+	"specrune/internal/trellis/ccplatform"
 	"specrune/internal/trellis/ocplatform"
 	"specrune/internal/trellis/piplatform"
 )
@@ -22,7 +23,7 @@ import (
 //
 // `.agents` 是共享技能根：它可能早于本工具就存在（用户自己的技能），
 // 所以它只作为「受管根、不可删」登记，删的永远是清单里记过的具体文件。
-var AllManagedDirs = []string{DirWorkflow, PiConfigDir, agentsSharedDir, ocplatform.PlatformDir}
+var AllManagedDirs = []string{DirWorkflow, PiConfigDir, agentsSharedDir, ocplatform.PlatformDir, ccplatform.PlatformDir}
 
 // PiConfigDir 是 Pi 平台的配置目录。
 const PiConfigDir = ".pi"
@@ -96,6 +97,10 @@ func PlatformTemplates() map[string]string {
 	for _, a := range ocplatform.Agents() {
 		out[ocplatform.AgentDir+"/"+a.Name] = a.Content
 	}
+	// Claude Code 的模板落位由 ccplatform 自描述（fork 自有平台注册点）。
+	for k, v := range ccplatform.TemplateEntries() {
+		out[k] = v
+	}
 	return out
 }
 
@@ -144,6 +149,8 @@ func PlatformOfTemplate(posixPath string) string {
 		return PlatformShared
 	case strings.HasPrefix(normalized, ocplatform.PlatformDir+"/"):
 		return "opencode"
+	case strings.HasPrefix(normalized, ccplatform.PlatformDir+"/"):
+		return "claude"
 	default:
 		return ""
 	}
@@ -170,11 +177,13 @@ func ConfiguredPlatforms(cwd string) map[string]bool {
 			out["pi"] = true
 		case strings.HasPrefix(p, ocplatform.PlatformDir+"/"):
 			out["opencode"] = true
+		case strings.HasPrefix(p, ccplatform.PlatformDir+"/"):
+			out["claude"] = true
 		case strings.HasPrefix(p, agentsSharedDir+"/"):
 			out[PlatformShared] = true
 		}
 	}
-	if out["pi"] || out["opencode"] {
+	if out["pi"] || out["opencode"] || out["claude"] {
 		out[PlatformShared] = true
 	}
 	return out
@@ -199,6 +208,7 @@ type PlatformInfo struct {
 var platformDisplay = map[string]PlatformInfo{
 	"pi":       {ID: "pi", DisplayName: "Pi Agent", ConfigDir: PiConfigDir + "/"},
 	"opencode": {ID: "opencode", DisplayName: "OpenCode v2", ConfigDir: ocplatform.PlatformDir + "/"},
+	"claude":   {ID: "claude", DisplayName: "Claude Code", ConfigDir: ccplatform.PlatformDir + "/"},
 }
 
 // ConfiguredPlatformInfos 返回当前项目已装配平台的展示信息。

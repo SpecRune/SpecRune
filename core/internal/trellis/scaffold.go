@@ -1182,8 +1182,18 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 			res.Updated = append(res.Updated, ocRes.Updated...)
 			res.Skipped = append(res.Skipped, ocRes.Skipped...)
 			res.Notes = append(res.Notes, ocRes.Notes...)
+		case "claude":
+			sharedNeeded = true
+			ccRes, cerr := InstallClaudePlatform(repoRoot, p.Force, recorder)
+			if cerr != nil {
+				return nil, cerr
+			}
+			res.Created = append(res.Created, ccRes.Created...)
+			res.Updated = append(res.Updated, ccRes.Updated...)
+			res.Skipped = append(res.Skipped, ccRes.Skipped...)
+			res.Notes = append(res.Notes, ccRes.Notes...)
 		default:
-			return nil, fmt.Errorf("未知平台 %q（当前支持 pi / opencode / none）", platform)
+			return nil, fmt.Errorf("未知平台 %q（当前支持 pi / opencode / claude / none）", platform)
 		}
 	}
 
