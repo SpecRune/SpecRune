@@ -1,0 +1,247 @@
+package trellis
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// import 备份/恢复（10-02-trellis）：接管前全量快照与文件级回拷。
+//
+// 与 update 的备份（updater.go CreateBackup）是两套语义：update 只改
+// 平台文件，BackupExcludePatterns 排除 /tasks/ /workspace/ /spec/ 用户
+// 领地天经地义；import 是「接管前完整留档」，任务/journal/规范正是用户
+// 要保住的核心资产，恢复语义（回到导入前状态）也只有全量快照才成立。
+
+// FullBackupExcludePatterns 是 import 全量备份的排除清单。
+//
+// 仍然排除的六项各有明确理由：
+//   - .backup- 防递归备份（同 update）。
+//   - /node_modules /worktrees/ /worktree/ /agent-traces/ 体积巨大且
+//     可再生（依赖缓存/整份工作树拷贝/平台轨迹）。
+//   - /.specrune 是 SpecRune 自写运行时数据（操作日志/快照），storage
+//     契约「整目录可删自动重建」；且 import 日志建在备份**之前**
+//     （newImportLog 先于 CreateFullBackup），不排除会让备份携带
+//     .specrune/、恢复 undo 段「备份里有→不删」判据失灵——恢复后
+//     detect 无法把项目识别回可导入（10-03 实测反馈）。
+var FullBackupExcludePatterns = []string{
+	".backup-",
+	"/node_modules",
+	"/worktrees/",
+	"/worktree/",
+	"/agent-traces/",
+	"/.specrune",
+}
+
+// KnownUnmanagedPlatformDirs 是上游生态已知平台目录（SpecRune 不装配
+// 不管理）。import 的检测报告与全量备份共用此名单——单一权威源：
+// 备份面必须含它们（「回到导入前」的恢复语义），报告面如实列出。
+var KnownUnmanagedPlatformDirs = []string{
+	".cursor", ".codex", ".gemini", ".copilot", ".kiro", ".qoder",
+	".codebuddy", ".trae", ".zcode", ".factory", ".grok", ".kimi-code",
+}
+
+// shouldExcludeFromFullBackup 判断路径是否不进 import 全量备份。
+// 与 ShouldExcludeFromBackup 同法：`\` → `/` 归一，Windows 反斜杠
+// 相对路径才能命中模式。
+func shouldExcludeFromFullBackup(relativePath string) bool {
+	normalized := strings.ReplaceAll(relativePath, "\\", "/")
+	for _, pattern := range FullBackupExcludePatterns {
+		if strings.Contains(normalized, pattern) {
+			return true
+		}
+	}
+	return false
+}
+
+// CreateFullBackup 为 import 建立接管前全量快照（含用户领地与上游
+// 平台装配），返回备份目录（无内容时返回空串）。
+func CreateFullBackup(cwd string) (string, error) {
+	timestamp := time.Now().UTC().Format(backupTimestampLayout)
+	backupDir := filepath.Join(cwd, DirWorkflow, ".backup-"+timestamp)
+	// 同秒重复调用（连跑两次 import）复用首次目录且不再写：合并快照
+	// 会混入前次补缺产物（如 .gitattributes），恢复 undo 的「备份里
+	// 有→不删」判据随即失灵；保持快照 = 首次时刻。
+	if _, err := os.Stat(backupDir); err == nil {
+		return backupDir, nil
+	}
+
+	var collected []string
+	dirs := append([]string{}, AllManagedDirs...)
+	dirs = append(dirs, KnownUnmanagedPlatformDirs...)
+	for _, dir := range dirs {
+		abs := filepath.Join(cwd, filepath.FromSlash(dir))
+		collected = append(collected, collectFilesWith(abs, cwd, shouldExcludeFromFullBackup)...)
+	}
+	for _, rel := range []string{".gitattributes"} {
+		abs := filepath.Join(cwd, filepath.FromSlash(rel))
+		if info, err := os.Stat(abs); err == nil && info.Mode().IsRegular() {
+			collected = append(collected, abs)
+		}
+	}
+
+	written := 0
+	for _, abs := range collected {
+		rel, err := filepath.Rel(cwd, abs)
+		if err != nil || shouldExcludeFromFullBackup(rel) {
+			continue
+		}
+		if err := copyFileToBackup(abs, filepath.Join(backupDir, rel)); err != nil {
+			continue
+		}
+		written++
+	}
+	if written == 0 {
+		return "", nil
+	}
+	return backupDir, nil
+}
+
+// BackupEntry 描述一个已存在的 .backup-* 目录。
+type BackupEntry struct {
+	// Name 目录名（.backup-<时间戳>）。
+	Name string
+	// Path 绝对路径。
+	Path string
+	// When 解析出的时间戳；解析失败为零值，排在有效条目之后。
+	When time.Time
+	// Files 备份内文件数（顶层 stat，不重扫内容树）。
+	Files int
+}
+
+// backupTimestampLayout 与 CreateBackup/CreateFullBackup 的时间戳格式一致。
+const backupTimestampLayout = "2006-01-02T15-04-05"
+
+// ListBackups 列出 .trellis/ 下的 .backup-* 备份目录，新→旧排序；
+// 时间戳解析失败的排在最后（组内目录名字典序，保证稳定）。
+func ListBackups(root string) []BackupEntry {
+	entries, err := os.ReadDir(filepath.Join(root, DirWorkflow))
+	if err != nil {
+		return nil
+	}
+	var out []BackupEntry
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), ".backup-") {
+			continue
+		}
+		entry := BackupEntry{Name: e.Name(), Path: filepath.Join(root, DirWorkflow, e.Name())}
+		if when, perr := time.Parse(backupTimestampLayout, strings.TrimPrefix(e.Name(), ".backup-")); perr == nil {
+			entry.When = when
+		}
+		if files, ferr := os.ReadDir(entry.Path); ferr == nil {
+			entry.Files = len(files)
+		}
+		out = append(out, entry)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].When.Equal(out[j].When) {
+			return out[i].Name > out[j].Name
+		}
+		return out[i].When.After(out[j].When)
+	})
+	return out
+}
+
+// RestoreResult 是恢复执行的产物：成功回拷的相对路径与失败清单。
+type RestoreResult struct {
+	// Restored 回拷成功的相对路径（相对项目根，POSIX 斜杠口径）。
+	Restored []string
+	// Failed 失败项，格式「相对路径: 原因」——单文件失败不中断
+	//（Windows 上被占用文件的 sharing violation 是恢复时编辑器还
+	// 开着的常态，对齐 CreateBackup 的 continue 容错语义）。
+	Failed []string
+	// Removed 随恢复移除的 import 补缺产物（备份里不存在的脚手架：
+	// .specrune/、缺失时新建的 .developer/.gitattributes）——「恢复 =
+	// 回到导入前」要求 undo 这些新增，否则向导 detect 判据残留、
+	// 项目不再被识别为可导入。用户后续新增的文件（任务/规范等）
+	// 仍然不动：删除面封闭在脚手架清单内。
+	Removed []string
+}
+
+// restoreScaffoldUndo 是恢复时按「备份里没有 → 现场 → 移除」处理的
+// import 补缺产物清单（相对项目根）。.specrune/ 是 SpecRune 自写命名
+// 空间（storage 契约：整目录可删并自动重建），删它安全且必要——它
+// 是 detect 判「已是自家项目」的依据。
+var restoreScaffoldUndo = []string{
+	DirWorkflow + "/" + DirSpecrune,
+	DirWorkflow + "/" + FileDeveloper,
+	".gitattributes",
+}
+
+// RestoreBackup 把备份目录内容按相对路径回拷到 root，并移除备份里
+// 不存在的 import 补缺产物（restoreScaffoldUndo 清单）。用户在备份
+// 之后新增的文件（清单外）不删——「把备份里的文件放回去 + 撤销本
+// 工具建的东西」的语义，CLI 文案须明示边界。backupName 必须是
+// .backup-* 目录名，防路径穿越。
+func RestoreBackup(root, backupName string, dryRun bool) (*RestoreResult, error) {
+	if backupName != filepath.Base(backupName) || !strings.HasPrefix(backupName, ".backup-") {
+		return nil, errors.New("非法备份目录名: " + backupName)
+	}
+	backupDir := filepath.Join(root, DirWorkflow, backupName)
+	if info, err := os.Stat(backupDir); err != nil || !info.IsDir() {
+		return nil, errors.New("备份目录不存在: " + backupName)
+	}
+
+	res := &RestoreResult{}
+	// 遍历备份树收集文件，相对路径以备份目录为根；不剪枝（备份里
+	// 的内容都是当初有意留下的）。~/ 前缀是家目录文件的约定路径
+	//（LegacyTrellisCleanup 的 ~/AGENTS.md），展开到真实家目录回拷。
+	files := collectFilesWith(backupDir, backupDir, func(string) bool { return false })
+	sort.Strings(files)
+	for _, abs := range files {
+		rel, err := filepath.Rel(backupDir, abs)
+		if err != nil {
+			continue
+		}
+		posixRel := filepath.ToSlash(rel)
+		if dryRun {
+			res.Restored = append(res.Restored, posixRel)
+			continue
+		}
+		var dst string
+		if strings.HasPrefix(posixRel, BackupHomePrefix) {
+			home, herr := os.UserHomeDir()
+			if herr != nil {
+				res.Failed = append(res.Failed, posixRel+": 取不到家目录: "+herr.Error())
+				continue
+			}
+			dst = filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(posixRel, BackupHomePrefix)))
+		} else {
+			dst = filepath.Join(root, filepath.FromSlash(rel))
+		}
+		if err := copyFileToBackup(abs, dst); err != nil {
+			res.Failed = append(res.Failed, posixRel+": "+err.Error())
+			continue
+		}
+		res.Restored = append(res.Restored, posixRel)
+	}
+	// 移除面 = 脚手架清单 + import 装配产物清单（AssembledManifestUndo
+	// 做路径闸门与受管面前缀校验）。读取在前——.specrune/ 本身就在下面
+	// 的移除清单里，先读后删顺序不能反。
+	undo := restoreScaffoldUndo
+	if manifest := AssembledManifestUndo(root); len(manifest) > 0 {
+		undo = append(append([]string{}, restoreScaffoldUndo...), manifest...)
+	}
+	for _, rel := range undo {
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		if _, err := os.Stat(filepath.Join(backupDir, filepath.FromSlash(rel))); err == nil {
+			continue // 备份里有 → 已被回拷覆盖，不删
+		}
+		if _, err := os.Lstat(abs); err != nil {
+			continue // 现场也没有（从未补缺/已移除）
+		}
+		if dryRun {
+			res.Removed = append(res.Removed, filepath.ToSlash(rel))
+			continue
+		}
+		if err := os.RemoveAll(abs); err != nil {
+			res.Failed = append(res.Failed, filepath.ToSlash(rel)+": 移除失败: "+err.Error())
+			continue
+		}
+		res.Removed = append(res.Removed, filepath.ToSlash(rel))
+	}
+	return res, nil
+}
