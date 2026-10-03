@@ -1,0 +1,229 @@
+package trellis
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// import 备份/恢复的测试集中在「全量语义」上——与 lifecycle_test.go 的
+// TestCreateBackupSkipsUserData 互为对偶：update 备份排用户领地，import
+// 备份必须包含用户领地（接管前完整留档，恢复语义依赖全量快照）。
+
+func TestCreateFullBackupIncludesUserData(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".pi/agents/a.md"), "managed")
+	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
+	writeFile(t, filepath.Join(dir, DirWorkflow, "tasks/01-01-x/task.json"), "{}")
+	writeFile(t, filepath.Join(dir, DirWorkflow, "spec/frontend/index.md"), "spec")
+	writeFile(t, filepath.Join(dir, DirWorkflow, "workspace/alice/journal-1.md"), "private")
+	writeFile(t, filepath.Join(dir, ".cursor/rules/x.md"), "upstream")
+	writeFile(t, filepath.Join(dir, ".gitattributes"), "*.md text\n")
+
+	backup, err := CreateFullBackup(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backup == "" {
+		t.Fatal("有内容时必须建立备份")
+	}
+	for _, rel := range []string{
+		".pi/agents/a.md",
+		filepath.Join(DirWorkflow, "workflow.md"),
+		filepath.Join(DirWorkflow, "tasks/01-01-x/task.json"),
+		filepath.Join(DirWorkflow, "spec/frontend/index.md"),
+		filepath.Join(DirWorkflow, "workspace/alice/journal-1.md"),
+		".cursor/rules/x.md",
+		".gitattributes",
+	} {
+		if _, err := os.Stat(filepath.Join(backup, rel)); err != nil {
+			t.Fatalf("import 备份应包含 %s: %v", rel, err)
+		}
+	}
+}
+
+func TestCreateFullBackupStillExcludesRegenerable(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, DirWorkflow, "tasks/01-01-x/task.json"), "{}")
+	// 嵌在受管目录内的可再生物必须被排除清单拦下。
+	writeFile(t, filepath.Join(dir, ".pi/node_modules/pkg/index.js"), "dep")
+	// import 日志建在备份之前（newImportLog 先于 CreateFullBackup）——
+	// .specrune/ 若不排除，恢复 undo 的「备份里有→不删」判据失灵。
+	writeFile(t, filepath.Join(dir, DirWorkflow, DirSpecrune, "import-x.log"), "log")
+
+	backup, err := CreateFullBackup(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backup == "" {
+		t.Fatal("有内容时必须建立备份")
+	}
+	if _, err := os.Stat(filepath.Join(backup, ".pi/node_modules/pkg/index.js")); !os.IsNotExist(err) {
+		t.Fatal("受管目录内嵌 node_modules 不应进备份")
+	}
+	if _, err := os.Stat(filepath.Join(backup, DirWorkflow, DirSpecrune, "import-x.log")); !os.IsNotExist(err) {
+		t.Fatal(".specrune/ 运行时数据不应进备份（否则恢复无法把它 undo）")
+	}
+}
+
+func TestCreateFullBackupSameSecondReuse(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
+
+	first, err := CreateFullBackup(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 模拟同秒二次 import：首次的补缺产物出现了。
+	writeFile(t, filepath.Join(dir, ".gitattributes"), "*.md text\n")
+	second, err := CreateFullBackup(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second {
+		t.Fatalf("同秒应复用同一备份目录：%s vs %s", first, second)
+	}
+	// 快照保持首次时刻：补缺产物不得混进「导入前」快照（否则恢复
+	// undo 的「备份里有→不删」判据失灵，.gitattributes 恢复后残留）。
+	if _, err := os.Stat(filepath.Join(second, ".gitattributes")); !os.IsNotExist(err) {
+		t.Fatal("同秒复用不得补写首次快照之后出现的文件")
+	}
+}
+
+func TestListBackupsOrdersNewestFirst(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{
+		".backup-2026-10-01T00-00-00",
+		".backup-2026-10-03T12-30-00",
+		".backup-2026-10-02T23-59-59",
+		"not-a-backup",
+	} {
+		if err := os.MkdirAll(filepath.Join(dir, DirWorkflow, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := ListBackups(dir)
+	if len(got) != 3 {
+		t.Fatalf("应识别 3 个备份目录，得到 %d", len(got))
+	}
+	want := ".backup-2026-10-03T12-30-00"
+	if got[0].Name != want {
+		t.Fatalf("最新备份应排最前：want %s got %s", want, got[0].Name)
+	}
+	if got[0].When.Format(backupTimestampLayout) != "2026-10-03T12-30-00" {
+		t.Fatalf("时间戳解析失败: %v", got[0].When)
+	}
+}
+
+func TestRestoreBackupRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "原内容")
+	writeFile(t, filepath.Join(dir, DirWorkflow, "tasks/01-01-x/task.json"), `{"id":"x"}`)
+
+	backup, err := CreateFullBackup(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Base(backup)
+
+	// 导入「改坏」两个文件 + 留下补缺产物（.specrune/ 日志、新建的
+	// .developer——备份里都没有）。
+	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "改动后")
+	writeFile(t, filepath.Join(dir, DirWorkflow, "tasks/01-01-x/task.json"), "broken")
+	writeFile(t, filepath.Join(dir, DirWorkflow, DirSpecrune, "import-x.log"), "log")
+	writeFile(t, filepath.Join(dir, DirWorkflow, FileDeveloper), "name=x\n")
+
+	// dry-run 零写入（Removed 预览补缺产物）。
+	dry, err := RestoreBackup(dir, name, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dry.Restored) != 2 || len(dry.Failed) != 0 {
+		t.Fatalf("dry-run 应列 2 个文件且零失败: %+v", dry)
+	}
+	if len(dry.Removed) != 2 { // .specrune/ 与 .developer（.gitattributes 现场没有）
+		t.Fatalf("dry-run 应预览移除 2 个补缺产物: %+v", dry.Removed)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, DirWorkflow, "workflow.md")); string(got) != "改动后" {
+		t.Fatal("dry-run 不得写入")
+	}
+	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, DirSpecrune)); err != nil {
+		t.Fatal("dry-run 不得移除")
+	}
+
+	res, err := RestoreBackup(dir, name, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Restored) != 2 || len(res.Failed) != 0 || len(res.Removed) != 2 {
+		t.Fatalf("应回拷 2 个文件、移除 2 个补缺产物: %+v", res)
+	}
+	for _, c := range []struct{ path, want string }{
+		{filepath.Join(DirWorkflow, "workflow.md"), "原内容"},
+		{filepath.Join(DirWorkflow, "tasks/01-01-x/task.json"), `{"id":"x"}`},
+	} {
+		if got, _ := os.ReadFile(filepath.Join(dir, c.path)); string(got) != c.want {
+			t.Fatalf("%s 应恢复为 %q，得到 %q", c.path, c.want, string(got))
+		}
+	}
+	// undo：补缺产物随恢复移除（detect 判据归零——项目回到可导入状态）。
+	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, DirSpecrune)); !os.IsNotExist(err) {
+		t.Fatal("恢复应移除备份中不存在的 .specrune/")
+	}
+	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, FileDeveloper)); !os.IsNotExist(err) {
+		t.Fatal("恢复应移除备份中不存在的 .developer")
+	}
+}
+
+func TestRestoreBackupFailureDoesNotAbort(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
+	writeFile(t, filepath.Join(dir, DirWorkflow, "tasks/01-01-x/task.json"), "{}")
+
+	backup, err := CreateFullBackup(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 在恢复目标处放一个与备份文件同名的**目录**：WriteFile 落进去必
+	// 失败（EISDIR）——稳定复现「单文件失败不中断、进 Failed 清单」
+	//（Windows 上对应被占用文件的 sharing violation）。
+	blocked := filepath.Join(dir, DirWorkflow, "tasks/01-01-x")
+	if err := os.RemoveAll(blocked); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(blocked, "task.json/占位"), "目录占位")
+
+	res, err := RestoreBackup(dir, filepath.Base(backup), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Failed) == 0 || !strings.Contains(res.Failed[0], "task.json") {
+		t.Fatalf("阻塞文件应进 Failed 清单: %+v", res)
+	}
+	if len(res.Restored) == 0 {
+		t.Fatal("其余文件仍应回拷成功")
+	}
+	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, "workflow.md")); err != nil {
+		t.Fatal("非阻塞文件应已恢复")
+	}
+}
+
+func TestRestoreBackupRejectsTraversal(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, DirWorkflow), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"../..", ".backup-x/../../elsewhere", "plain"} {
+		if _, err := RestoreBackup(dir, name, false); err == nil {
+			t.Fatalf("非法备份名 %q 必须被拒绝", name)
+		}
+	}
+}
+
+func TestListBackupsEmptyWhenNoWorkflowDir(t *testing.T) {
+	if got := ListBackups(t.TempDir()); len(got) != 0 {
+		t.Fatalf("无 .trellis 时应返回空，得到 %d", len(got))
+	}
+}

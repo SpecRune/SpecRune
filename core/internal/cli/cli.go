@@ -95,6 +95,8 @@ func (a *App) Run(args []string) int {
 		err = a.cmdInject(rest)
 	case "hook-serve":
 		err = a.cmdHookServe(rest)
+	case "import":
+		err = a.cmdImport(rest)
 	case "hook-claude":
 		if len(rest) > 0 && (rest[0] == "help" || rest[0] == "-h" || rest[0] == "--help") {
 			a.hookClaudeHelp()
