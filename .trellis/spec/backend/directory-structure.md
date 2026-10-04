@@ -63,12 +63,45 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 | 内容 | 位置 | 定位方式 |
 |------|------|----------|
 | 快照、索引、任务运行时状态 | 仓库内 `.trellis/.specrune/` | `trellis/paths.go` 收敛 |
-| 缓存失效哨兵文件 | 仓库内 `.trellis/.runtime/` | `trellis/paths.go`（`DirRuntime`） |
+| 会话指针、shell 票据 | 仓库内 `.trellis/.runtime/` | `trellis/paths.go`（`DirRuntime`） |
+| ~~缓存失效哨兵文件~~ **已随 per-call 改写删除** | ~~仓库内 `.trellis/.runtime/`~~ | 需求规格 §26.3：无进程内缓存、无 TTL、无哨兵失效 |
 
 > **2026-09-27**：~~套接字、pid、令牌、锁、daemon.log 在用户级缓存目录；仓库注册表
 > `repos.json` 在用户级配置目录~~ **全部删除**（需求规格 §10.4 墓碑）。终态**只有仓库内
 > 一层**，故**没有「按路径寻址的本地资源」，也没有 `UNIX_PATH_MAX` 108 字节的路径长度
 > 约束与启动时长度断言**（stdio 管道无路径）。
+
+### `.runtime/` 与 `.specrune/` 的判据：清空后能否重建
+
+两者都被 `.gitignore` 忽略（`scaffold.go` 的 `TrellisGitignore()` 写两条），因此
+「都是机器本地的运行时数据」**不构成搬迁理由**。
+
+**判据：这份数据被清空后能否重建？能 → `.runtime/`；不能 → `.specrune/`。**
+
+**不要用「谁写的」当判据。** `.runtime/` 里的 shell 票据（`.runtime/shell-tickets/`）
+是本工具的机制（上游靠 shell 前缀改写传会话身份，`docs/功能对比-与上游Trellis.md` §2.6
+标 ⬆），自有数据落 `.runtime/` 完全正常——因为它 30 秒 TTL，下个钩子立刻重写，清空
+无损失。同理 `ShellTicketLegacyDirName`（`active.go:53`，Cursor 专用的旧票据目录名，
+只读不写）也在 `.runtime/` 下。归属不构成隔离理由。
+
+| | `.runtime/`（可重建的状态） | `.specrune/`（不可重建的历史） |
+|---|---|---|
+| 现有内容 | `.runtime/sessions/`、`.runtime/shell-tickets/` | `snapshots/*.json` + `index.json` |
+| 清空后 | 会话指针 → 重跑 `task start` 恢复；票据 → 下个钩子重写 | 丢「子代理实际收到了什么」的唯一记录，**无法重建** |
+| 外部消费者 | 无 | fork Rust 直读 + `specrune snapshot diff`（`disk-format.md` §5） |
+| 重建方式 | 随用随建 | `EnsureSpecruneDirs` 保证整目录可删可重建（`io.go:173`） |
+
+快照之所以属于后者：**它是证据而非状态**——需求规格 §4.4 明确这是「上游完全缺失的
+能力」（上游注入过程是黑盒）。把它放进一个语义为「清它没事」的目录是陷阱：用户为
+了排查问题清 runtime，会顺手毁掉唯一的排查依据。
+
+反向合并同样不可行：把会话指针收进 `.specrune/` 会破坏「整目录可删不影响状态」的
+保证（需求规格 §5）；而 `.runtime/sessions/` 是与上游 `paths.py` 逐字对齐的路径
+（`paths.go:24`、`platform.go:51`），改它零收益。
+
+**错误做法**：因为「快照也是 runtime 数据」把快照挪到 `.runtime/` 下面。
+**正确做法**：留在 `.trellis/.specrune/snapshots/`，判据是它是不可重建的历史证据，
+且 fork 按 `disk-format.md` §5 直读该路径。
 
 ## 反模式
 
