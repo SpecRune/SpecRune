@@ -100,6 +100,9 @@ func (a *App) cmdImport(args []string) error {
 	if lerr != nil {
 		return fmt.Errorf("建操作日志失败: %w", lerr)
 	}
+	// import 路径不删 .specrune/，defer 到尾关闭是安全的；但若将来
+	// 在此路径上删除该目录，必须像 restore 一样先 releaseRestoreLog
+	// （Windows 不允许删除打开中的文件，见 cmdImportRestore）。
 	defer func() { _ = lg.file.Close() }()
 
 	// ---------------------------------------------------------- 检测报告
@@ -400,7 +403,17 @@ func (a *App) cmdImportRestore(flags *argSet) error {
 	if lerr != nil {
 		return fmt.Errorf("建操作日志失败: %w", lerr)
 	}
-	defer func() { _ = lg.file.Close() }()
+	// 日志相对路径提前取：fd 马上要释放，file 置 nil 后 Name() 会 panic。
+	logRel, logRelOK := "", false
+	if r, err := filepath.Rel(root, lg.file.Name()); err == nil {
+		logRel, logRelOK = r, true
+	}
+	// fd 必须在 RestoreBackup 之前释放：Windows 对打开中的文件做
+	// RemoveAll 直接失败，.specrune/ 删不掉则 detect 判据不归零，
+	// 「回到导入前」的恢复语义破产。置 nil 后 tee 的文件半边自动
+	// 停写、stdout 回显照旧——与 POSIX 下写孤儿 fd 的可观察效果
+	// 逐字等价（盘上日志本就随目录消亡，回拷清单只进回显）。
+	releaseRestoreLog(lg)
 
 	fmt.Fprintln(a.Stdout, "\nSpecRune 恢复")
 	lg.log("项目根：%s", root)
@@ -438,10 +451,10 @@ func (a *App) cmdImportRestore(flags *argSet) error {
 		}
 		fmt.Fprintln(a.Stdout)
 	}
-	if logRel, err := filepath.Rel(root, lg.file.Name()); err == nil {
+	if logRelOK {
 		if !dryRun && len(res.Removed) > 0 {
-			// .specrune/ 随恢复移除，日志文件已一并消失（fd 指向孤儿
-			// inode，tee 写入无害）——完整输出就在上方回显里。
+			// fd 已在 RestoreBackup 前释放，.specrune/ 随恢复移除在
+			// 两个平台都真实成立（不再依赖「孤儿 inode」的 POSIX 推理）。
 			fmt.Fprintf(a.Stdout, "操作日志：已随恢复移除（完整输出见上方回显）\n")
 		} else {
 			fmt.Fprintf(a.Stdout, "操作日志：%s\n", logRel)
@@ -456,6 +469,14 @@ func importBackupNames(list []trellis.BackupEntry) string {
 		names[i] = b.Name
 	}
 	return strings.Join(names, ", ")
+}
+
+// releaseRestoreLog 关闭并停用 restore 日志的盘上半边（stdout 回显不受
+// 影响）。RestoreBackup 会移除 .trellis/.specrune/，Windows 不允许删除
+// 打开中的文件——fd 必须在此之前释放。
+func releaseRestoreLog(lg *importLog) {
+	_ = lg.file.Close()
+	lg.file = nil
 }
 
 // pickBackupIndex 交互读一个 1..n 的序号（空输入取 1=最新，非法重问）。
