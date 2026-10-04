@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +27,18 @@ func newHookClaudeApp(t *testing.T, stdin string, env map[string]string) (*App, 
 	return app, app.Stdout.(*strings.Builder), app.Stderr.(*strings.Builder)
 }
 
+// hookEvent 把事件对象序列化为合法 JSON。路径必须经 Marshal 转义：
+// 手拼进字符串时 Windows 临时目录的反斜杠会变成非法转义序列
+// （`\U`），stdin 在产品侧被当坏 JSON 静默降级，测试就测不到目标分支。
+func hookEvent(t *testing.T, event map[string]any) string {
+	t.Helper()
+	raw, err := json.Marshal(event)
+	if err != nil {
+		t.Fatalf("序列化事件失败: %v", err)
+	}
+	return string(raw)
+}
+
 // newHookClaudeRepo 建一个已初始化的临时仓库（带一个活跃任务，保证注入块非空）。
 func newHookClaudeRepo(t *testing.T) string {
 	t.Helper()
@@ -44,7 +57,7 @@ func newHookClaudeRepo(t *testing.T) string {
 func TestHookClaudeSessionStart(t *testing.T) {
 	root := newHookClaudeRepo(t)
 	app, out, errOut := newHookClaudeApp(t,
-		`{"session_id":"abc-123","cwd":"`+root+`","hook_event_name":"SessionStart","source":"startup"}`, nil)
+		hookEvent(t, map[string]any{"session_id": "abc-123", "cwd": root, "hook_event_name": "SessionStart", "source": "startup"}), nil)
 	if err := app.cmdHookClaude(nil); err != nil {
 		t.Fatalf("SessionStart 不该报错（恒 exit 0 语义）: %v", err)
 	}
@@ -61,7 +74,7 @@ func TestHookClaudeSessionStart(t *testing.T) {
 func TestHookClaudeUserPromptSubmit(t *testing.T) {
 	root := newHookClaudeRepo(t)
 	app, out, _ := newHookClaudeApp(t,
-		`{"session_id":"abc-123","cwd":"`+root+`","hook_event_name":"UserPromptSubmit","prompt":"hi"}`, nil)
+		hookEvent(t, map[string]any{"session_id": "abc-123", "cwd": root, "hook_event_name": "UserPromptSubmit", "prompt": "hi"}), nil)
 	if err := app.cmdHookClaude(nil); err != nil {
 		t.Fatalf("UserPromptSubmit 不该报错: %v", err)
 	}
@@ -94,7 +107,7 @@ func TestHookClaudeBadJSON(t *testing.T) {
 func TestHookClaudeEmptySessionID(t *testing.T) {
 	root := newHookClaudeRepo(t)
 	app, out, _ := newHookClaudeApp(t,
-		`{"session_id":"","cwd":"`+root+`","hook_event_name":"SessionStart"}`, nil)
+		hookEvent(t, map[string]any{"session_id": "", "cwd": root, "hook_event_name": "SessionStart"}), nil)
 	if err := app.cmdHookClaude(nil); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +133,7 @@ func TestHookClaudeNotARepo(t *testing.T) {
 func TestHookClaudeUnknownEventSilent(t *testing.T) {
 	root := newHookClaudeRepo(t)
 	app, out, _ := newHookClaudeApp(t,
-		`{"session_id":"abc","cwd":"`+root+`","hook_event_name":"Stop"}`, nil)
+		hookEvent(t, map[string]any{"session_id": "abc", "cwd": root, "hook_event_name": "Stop"}), nil)
 	if err := app.cmdHookClaude(nil); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +150,7 @@ func TestHookClaudePersistsEnvFile(t *testing.T) {
 
 	// 第一次：文件不存在，写入身份行。
 	app, _, _ := newHookClaudeApp(t,
-		`{"session_id":"s1","cwd":"`+root+`","hook_event_name":"UserPromptSubmit","prompt":"x"}`,
+		hookEvent(t, map[string]any{"session_id": "s1", "cwd": root, "hook_event_name": "UserPromptSubmit", "prompt": "x"}),
 		map[string]string{"CLAUDE_ENV_FILE": envFile})
 	if err := app.cmdHookClaude(nil); err != nil {
 		t.Fatal(err)
@@ -153,7 +166,7 @@ func TestHookClaudePersistsEnvFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	app2, _, _ := newHookClaudeApp(t,
-		`{"session_id":"s2","cwd":"`+root+`","hook_event_name":"UserPromptSubmit","prompt":"x"}`,
+		hookEvent(t, map[string]any{"session_id": "s2", "cwd": root, "hook_event_name": "UserPromptSubmit", "prompt": "x"}),
 		map[string]string{"CLAUDE_ENV_FILE": envFile})
 	if err := app2.cmdHookClaude(nil); err != nil {
 		t.Fatal(err)
@@ -180,7 +193,7 @@ func TestHookClaudeNoEnvFileSkips(t *testing.T) {
 	// 但清掉可能的跨测试残留更稳（只清除，不设新值，无残留风险）。
 	_ = os.Unsetenv("CLAUDE_ENV_FILE")
 	app, _, _ := newHookClaudeApp(t,
-		`{"session_id":"s1","cwd":"`+root+`","hook_event_name":"SessionStart"}`, nil)
+		hookEvent(t, map[string]any{"session_id": "s1", "cwd": root, "hook_event_name": "SessionStart"}), nil)
 	if err := app.cmdHookClaude(nil); err != nil {
 		t.Fatal(err)
 	}
