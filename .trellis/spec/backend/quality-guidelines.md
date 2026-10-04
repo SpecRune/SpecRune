@@ -303,6 +303,11 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   `research/<主题>`（如 `research/subagent-compat`）。
 - **改完才发现站在 master 上**：`git switch -c <branch>` 会把未提交的工作区
   改动一并带过去——先切再提交，不要先提交再搬迁。
+- **spec / docs 变更跟随所在分支，不另开分支**（2026-10-05 裁决）。规范更新是
+  某次实现或裁决的**后果**，不是独立主题：给它单开 `docs/...` 分支，会把一次
+  行为变更的规格修订与其实现拆到两个 PR 里，评审时看不到对应关系。在 feature
+  分支上改行为，就同批把 `docs/需求规格.md` 与 `.trellis/spec/` 的修订提在那个
+  分支上，提交信息标 `docs(spec):` 以便与功能提交区分。
 
 ## 提交前自查
 
