@@ -20,14 +20,16 @@ const (
 	StatusInProgress = "in_progress"
 	StatusCompleted  = "completed"
 	StatusDone       = "done"
+	StatusCanceled   = "canceled"
 )
 
 // taskStatusWhitelist 是**写入口**唯一接受的状态值（§15.2）。
 //
 // 读侧（§4.2）仍兼容任意字符串——上游与自定义扩展写下的状态不能被本实现
-// 拒之门外；白名单只收窄本工具自己要写下去的值。四值即 §4.2 词表的全集，
-// 其中 `done` 此前读得到、写不到（§15.1）。
-var taskStatusWhitelist = []string{StatusPlanning, StatusInProgress, StatusCompleted, StatusDone}
+// 拒之门外；白名单只收窄本工具自己要写下去的值。其中 `done` 此前读得到、
+// 写不到（§15.1）；`canceled` 是 §35 新增——任务被放弃，与「做完」是两件事，
+// 此前只能删目录或谎称 completed，两者都破坏可追溯性。
+var taskStatusWhitelist = []string{StatusPlanning, StatusInProgress, StatusCompleted, StatusDone, StatusCanceled}
 
 // TaskStatusValues 返回白名单的稳定顺序副本。
 // 报错要**一次列出全部可用值**（§14.2：一次报错即可自我纠错），
@@ -41,15 +43,30 @@ func ValidTaskStatus(status string) bool {
 	return slices.Contains(taskStatusWhitelist, status)
 }
 
-// IsTerminalStatus 判断终态：写入终态会解绑会话并写 completedAt（§15.2）。
+// IsTerminalStatus 判断「完成」：写入会写 completedAt，且被读侧当作子任务
+// 已完成计数（§15.2、§35）。
 //
 // 这是「什么算完成」的唯一规则：写侧（SetTaskStatus）与读侧的子任务进度
 // 计数（ChildrenProgress / countDone）共用它——各写一遍
 // `== completed || == done` 的话，词表加一项必然漏改。
 // cli.go 的 statusLabel 是**展示**映射（done 显示为 completed），语义不同，
 // 刻意不用本谓词，别顺手收敛。
+//
+// ⚠ `canceled` 不在这里，且不得加进来（§35）：取消的任务没做完，
+// 加进来会让父任务的 [n/m done] 把取消的子任务算作已完成。
 func IsTerminalStatus(status string) bool {
 	return status == StatusCompleted || status == StatusDone
+}
+
+// IsUnboundStatus 判断「不再是在手工作」：写入后要解除全部会话指针
+// （§35）。它是**唯一**管解绑的地方。
+//
+// 与 IsTerminalStatus 分开是因为这两个谓词回答的是不同问题：
+// 取消的任务确实不该再往里注入上下文（要解绑），但它确实没做完
+// （不算完成、不写 completedAt、不计入进度）。§35 之前解绑挂在
+// IsTerminalStatus 下兼职，一个谓词被迫同时表达两件事。
+func IsUnboundStatus(status string) bool {
+	return IsTerminalStatus(status) || status == StatusCanceled
 }
 
 // TaskInfo 是一个已加载任务的不可变视图。

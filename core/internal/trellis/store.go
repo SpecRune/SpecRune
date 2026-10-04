@@ -906,11 +906,17 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 				return nil, fmt.Errorf("%w\n  未归档：%s 保持原样。", err, repoRel(taskDir, repoRoot))
 			}
 
-			data["status"] = StatusCompleted
-			data["completedAt"] = Today()
-			if err := WriteTaskJSON(taskJSON, data); err != nil {
-				return nil, fmt.Errorf("写入 %s 失败: %w\n  未归档：%s 保持原样。把仍在进行中的任务归档，"+
-					"会让它以错误的状态从 list 里消失。", taskJSON, err, repoRel(taskDir, repoRoot))
+			// 归档不覆盖已终止状态（§35）。无条件写 completed 的初衷是
+			// 「不让活跃态悬空」（见下方报错文案），但 canceled 同样是合法的
+			// 终止态——覆盖它等于销毁「这个任务被放弃了」这条信息，而归档
+			// 恰恰是这条信息唯一该被长期保留的时刻。
+			if !IsUnboundStatus(str(data["status"])) {
+				data["status"] = StatusCompleted
+				data["completedAt"] = Today()
+				if err := WriteTaskJSON(taskJSON, data); err != nil {
+					return nil, fmt.Errorf("写入 %s 失败: %w\n  未归档：%s 保持原样。把仍在进行中的任务归档，"+
+						"会让它以错误的状态从 list 里消失。", taskJSON, err, repoRel(taskDir, repoRoot))
+				}
 			}
 
 			// 归档时的子任务关系处理：把这个任务保留在父任务的 children 里，

@@ -63,7 +63,7 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 | `id` / `name` | slug | 二者相同；读侧回退链 name → id → 目录名 |
 | `title` | `--title` | |
 | `description` | `--description` | 必填，纯空白视为空，缺失拒绝创建 |
-| `status` | `"planning"` | 写入口白名单：`planning` / `in_progress` / `completed` / `done`（§15.2；终态 = completed ∨ done，写终态解绑会话并写 `completedAt`） |
+| `status` | `"planning"` | 写入口白名单：`planning` / `in_progress` / `completed` / `done` / `canceled`（§15.2；完成态 = completed ∨ done，写完成态解绑会话并写 `completedAt`；`canceled` 是「放弃」——解绑但不写 `completedAt`、不计入子任务进度，见 §35） |
 | `dev_type` / `scope` / `branch` / `worktree_path` / `commit` / `pr_url` / `parent` | `null` | 上游字段占位 |
 | `package` | 包名或 `null` | |
 | `priority` | P2 缺省 | |

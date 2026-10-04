@@ -120,10 +120,13 @@ func (a *App) taskHelp() {
   set-branch <任务> <分支>       设置任务分支
   set-base-branch <任务> <分支>  设置任务基线分支
   set-scope <任务> <scope>       设置任务领域分类
-  set-meta <任务> <键> <值>      设置任务元数据
+  set-meta <任务> <键> <值>      设置任务元数据（键与值是两个独立参数）
   set-status <任务> <状态> [--note <文本>]
-                          设置状态（planning / in_progress / completed / done）
-                          --note 追加一条备注；终态会解除全部会话绑定
+                          设置状态（planning / in_progress / completed /
+                          done / canceled）
+                          canceled = 放弃该任务：不算完成，也不写完成日期，
+                          但会解除全部会话绑定（归档不会抹掉它）
+                          --note 追加一条备注；终态与 canceled 都会解绑会话
 
 通用参数:
   --repo <路径>            指定仓库根（默认从当前目录向上寻找）
@@ -993,13 +996,43 @@ func (a *App) taskLinkSubtask(args []string, link bool) error {
 
 func (a *App) taskSetField(args []string, field string) error {
 	flags := parseArgs(args, "json")
+
+	// 缺引用与 set-meta 的键值校验一律放在 requireRepo 之前（与 taskSetStatus
+	// 同一条纪律）：用法错误必须以退出码 2 报出，而不是先被「这里不是
+	// SpecRune 项目」的环境错误抢答——agent 靠一次报错自我纠错（§14.2）。
+	// 同族的 set-branch / set-scope 的取值校验仍在 requireRepo 之后：
+	// §35 只改 set-meta 的报错形态，不动它们的既有退出码语义。
+	ref := flags.arg(0)
+	if ref == "" {
+		if field == "meta" {
+			return usagef("%s", setMetaUsage())
+		}
+		return usagef("用法: specrune task set-%s <任务> <值>", strings.ReplaceAll(field, "_", "-"))
+	}
+
+	// set-meta 的键与值是两个独立参数，通用文案里的「<值>」对它不成立——
+	// usage 先算好，缺键、缺值、含 `=` 三条路径共用同一份说明。
+	var key, value string
+	if field == "meta" {
+		metaUsage := setMetaUsage()
+		key, value = flags.arg(1), flags.arg(2)
+		// `K=V` 是 task create --meta 的形态，两处形态不一致是可预期的
+		// 混淆源（2026-10-05 实录：`probe_key=probe` 被当成键名写进了
+		// task.json）。不拦的话它一路落盘，只有一个空值暴露异常。
+		if strings.Contains(key, "=") {
+			return usagef("键 %q 里不能带 `=`：键与值是两个独立参数\n%s", key, metaUsage)
+		}
+		if strings.TrimSpace(key) == "" {
+			return usagef("键不能是纯空白\n%s", metaUsage)
+		}
+		if strings.TrimSpace(value) == "" {
+			return usagef("键 %q 需要一个非空值（不给值会静默写入空串）\n%s", key, metaUsage)
+		}
+	}
+
 	root, err := a.requireRepo(flags)
 	if err != nil {
 		return err
-	}
-	ref := flags.arg(0)
-	if ref == "" {
-		return usagef("用法: specrune task set-%s <任务> <值>", strings.ReplaceAll(field, "_", "-"))
 	}
 
 	taskDir, err := trellis.ResolveTaskDir(ref, root)
@@ -1009,25 +1042,32 @@ func (a *App) taskSetField(args []string, field string) error {
 
 	switch field {
 	case "branch", "base_branch", "scope":
-		value := flags.arg(1)
-		if value == "" {
+		v := flags.arg(1)
+		if v == "" {
 			return usagef("需要一个取值")
 		}
-		if err := trellis.SetTaskField(taskDir, field, value); err != nil {
+		if err := trellis.SetTaskField(taskDir, field, v); err != nil {
 			return err
 		}
-		a.ui().OKf("%s %s = %s", a.ui().OkMark(), field, a.ui().Bold(value))
+		a.ui().OKf("%s %s = %s", a.ui().OkMark(), field, a.ui().Bold(v))
 	case "meta":
-		key, value := flags.arg(1), flags.arg(2)
-		if key == "" {
-			return usagef("用法: specrune task set-meta <任务> <键> <值>")
-		}
 		if err := trellis.SetTaskMeta(taskDir, key, value); err != nil {
 			return err
 		}
 		a.ui().OKf("%s meta.%s = %s", a.ui().OkMark(), key, a.ui().Bold(value))
 	}
 	return nil
+}
+
+// setMetaUsage 给出 set-meta 的参数形态，并在一次报错里点明它与
+// `task create --meta K=V` 的区别（§35）。
+//
+// §14.2 要求一次报错即可自我纠错：只说「用法: …」而不说清键与值怎么分，
+// agent 会在 K=V 与位置参数之间再猜一轮——这正是实录里的那一次试错。
+func setMetaUsage() string {
+	return "用法: specrune task set-meta <任务> <键> <值>\n" +
+		"  例: specrune task set-meta 09-26-rate-limit owner @alice\n" +
+		"  注意: 键与值是两个独立参数；K=V 是 task create --meta 的形态"
 }
 
 // taskSetStatus 写任务状态（§15：状态终结的正式通路）。

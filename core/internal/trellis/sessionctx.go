@@ -226,7 +226,10 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 	}
 
 	for _, t := range tasks {
-		if dev != "" && t.Assignee == dev && t.Status != StatusDone {
+		// MY TASKS 是注入给 agent 的「在手工作」：已完成与已取消的都不是。
+		// 顺带修一个既有不一致——原条件只滤 `done`，`completed` 的任务
+		// 一直混在里面（§35）。task list 不过滤，用户仍能看到待归档的取消任务。
+		if dev != "" && t.Assignee == dev && !IsUnboundStatus(t.Status) {
 			ctx.MyTasks = append(ctx.MyTasks, MyTask{
 				Dir:       t.DirName,
 				Title:     t.Title,

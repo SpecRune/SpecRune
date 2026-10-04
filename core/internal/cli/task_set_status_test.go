@@ -79,12 +79,12 @@ func startForSession(t *testing.T, app *App, ref, key string) {
 	}
 }
 
-// assertListsAllStatuses 断言错误文本一次列出全部四个可用值（§14.2 的
-// 一次报错即可自我纠错）。四个值在测试里写死而不是复用生产清单：
+// assertListsAllStatuses 断言错误文本一次列出全部五个可用值（§14.2 的
+// 一次报错即可自我纠错）。五个值在测试里写死而不是复用生产清单：
 // 要守护的正是「词表本身」，用被守护物去断言它自己等于没断言。
 func assertListsAllStatuses(t *testing.T, msg string) {
 	t.Helper()
-	for _, v := range []string{"planning", "in_progress", "completed", "done"} {
+	for _, v := range []string{"planning", "in_progress", "completed", "done", "canceled"} {
 		if !strings.Contains(msg, v) {
 			t.Errorf("报错未列出可用状态 %q: %s", v, msg)
 		}
