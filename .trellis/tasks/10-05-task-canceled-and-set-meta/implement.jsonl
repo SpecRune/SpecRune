@@ -1,0 +1,5 @@
+{"file": "docs/需求规格.md", "reason": "行为与范围的权威。§4.2 词表、§15.2 白名单与解绑契约、§14.2 自我纠错要求、§35（本任务新增）"}
+{"file": ".trellis/spec/backend/disk-format.md", "reason": "status 是 fork（Rust 客户端）直读的跨语言契约；:66 词表行与 :149 反例要求先改文档再改代码"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "UsageError 与退出码 2 的分层契约；错误消息须点名具体实体与可操作动作"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "测试纪律（修 bug 先加复现测试、结构性约束用测试锁死）与注释约定（解释为什么）"}
+{"file": ".trellis/spec/backend/index.md", "reason": "core/ 硬约束速览与规范索引"}

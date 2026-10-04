@@ -228,7 +228,10 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, er
 	// 写盘成功**之后**才清指针：反过来（先清后写）一旦写失败，会话已经
 	// 丢了绑定而状态没变，那是没有任何命令能自动收敛的半截状态。
 	// 清指针与 archive 同一行为，绝不在此处另写一份遍历逻辑。
-	if IsTerminalStatus(status) {
+	//
+	// 解绑条件是 IsUnboundStatus 而非 IsTerminalStatus（§35）：取消的任务
+	// 没做完，但同样不该再往里注入上下文——留着指针就是那种半截状态。
+	if IsUnboundStatus(status) {
 		res.ClearedPointers = ClearTaskFromSessions(repoRoot, CanonicalTaskRefOrRaw(taskDir, repoRoot))
 	}
 	return res, nil

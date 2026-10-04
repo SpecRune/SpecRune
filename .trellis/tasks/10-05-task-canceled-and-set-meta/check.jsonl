@@ -1,0 +1,4 @@
+{"file": "docs/需求规格.md", "reason": "验收 §35 的每一条契约，以及 §15.2 未被本任务改坏（§N 只追加，追加节之外的内容不得漂移）"}
+{"file": ".trellis/spec/backend/disk-format.md", "reason": "核对 status 词表行与 :149 反例要求的同步是否到位——漏改会在 fork 运行时才炸"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "核对 set-meta 的两条报错确为 UsageError、退出码 2、不碰盘，且校验早于 requireRepo"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "核对测试纪律：复现测试先行、结构性约束有断言、注释解释为什么而非做了什么"}
