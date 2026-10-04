@@ -19,6 +19,63 @@
 type UsageError struct{ Msg string }
 ```
 
+#### 顺序契约：用法校验必须在 `requireRepo` 之前
+
+**这不是风格偏好，是可观测的退出码差异。** `requireRepo`
+（`cli/cli.go:419`）在非仓库目录下返回的是**普通 `error`**，走 `cli.go:148`
+那条路 → 退出码 **1**。若用法校验排在它后面，用户在仓库外敲错命令时拿到的是
+「当前目录不是一个 SpecRune 项目」——**报的是环境，不是用法**，agent 会先
+`cd` 再重试一轮（需求规格 §14.2：一次报错即可自我纠错）。
+
+| 校验位置 | 非仓库目录 + 缺参数 | agent 的下一步 |
+|---|---|---|
+| `requireRepo` 之前 | `UsageError`，**退出码 2** | 改命令本身 |
+| `requireRepo` 之后 | 普通 error，**退出码 1** | 先找对目录，再错一次 |
+
+**签名**：命令体固定形态——解析 flags 后立刻跑完所有 `usagef` 分支，再调
+`requireRepo`。`taskSetField`（`cli/task.go:1000-1031`）与 `taskSetStatus`
+（`cli/task.go:1081-1100`）是两处正确范例；两者的注释都点明理由。
+
+**测试要求**：断言点有三个，不能只挑一个——① 返回值 `errors.As` 到
+`*UsageError`；② `App.Run` 退出码为 2；③ 用例在 **Cwd 无 `.trellis`** 的
+`App` 上跑（`help_test.go:70` 的 `newHelpApp` 正是为此存在）。
+`TestSetMetaUsageBeatsEnvironmentError`（`cli/task_canceled_test.go:258`）是范本：
+表驱动**逐条列全**同族形态（缺引用 / 缺键 / 缺值 / `K=V` 键名）。
+
+> **为什么必须逐条列全**：2026-10-05 实录。修复初版只把「缺引用」前移，
+> `=` 键名与缺值两条仍留在 `requireRepo` 之后，而**守护它的测试只测了缺引用**
+> ——于是在非仓库目录下报环境错误，全绿通过。同理，纯空白键名原本落到
+> `trellis/ops.go` 兜底，退出码 1 而非 2，是逐条列举才暴露的。
+>
+> **规律**：一组同族校验漏改时，只测其中一条的测试**必然全绿**——漏改的正是
+> 没被断言的那条。「测试绿」在这里不是证据，「每条形态各有一条断言」才是。
+
+**Wrong vs Correct**：
+
+```go
+// 错：环境探测先行，用法错误被环境错误抢答，退出码 2 退化成 1
+root, err := a.requireRepo(flags)
+if err != nil {
+    return err
+}
+if flags.arg(0) == "" {
+    return usagef("用法: specrune task set-meta <任务> <键> <值>")
+}
+
+// 对：全部用法分支跑完再谈环境
+if flags.arg(0) == "" {
+    return usagef("用法: specrune task set-meta <任务> <键> <值>")
+}
+root, err := a.requireRepo(flags)
+if err != nil {
+    return err
+}
+```
+
+> **范围**：这条纪律只约束**新增**的用法校验。`set-branch` / `set-scope` 的取值
+> 校验仍在 `requireRepo` 之后（`cli/task.go:1003-1004` 已注明）——需求规格 §35
+> 只改 `set-meta` 的报错形态，不动它们的既有退出码语义。要改是另一次裁决。
+
 ### 2. 哨兵错误——`errors.Is` 判定的包级变量
 
 跨包需要判定的失败条件定义成哨兵错误，消息带包前缀、用中文说明原因：

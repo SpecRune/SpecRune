@@ -78,6 +78,51 @@ third is the one you are tempted to assume.
    was that it had never compiled. Same symptom, unrelated root causes, opposite fixes
    — which is exactly why the order matters.
 
+### 3b. Did You Enumerate the Family, or One Member?
+
+The three causes above all assume you broke something and the test failed to notice.
+This is the opposite: **the change was incomplete, and the tests were correct about
+what they asserted.**
+
+When a change touches a family of sibling paths — several validation branches,
+several switch cases, several mirrored call sites — fixing *some* of them leaves
+every existing test green. The test asserted the member you fixed; the members you
+missed were never asserted at all. That green is not weak coverage, it is accurate
+coverage of a wrong change.
+
+Enumerate the family explicitly, one row per member, before you judge the suite.
+A table-driven case list is the cheapest form:
+
+```go
+// Sketch of the shape; the real assertions are inline in
+// TestSetMetaUsageBeatsEnvironmentError (internal/cli/task_canceled_test.go).
+
+// Wrong: one row for the whole family. Stays green while two of its three
+// members are misplaced — the real 2026-10-05 case, where only the
+// missing-reference branch moved ahead of the environment probe and the
+// missing-value / key-shape checks stayed behind it.
+for _, args := range [][]string{
+	{"set-meta"},
+} {
+	// assert usage error + exit code 2
+}
+
+// Correct: every sibling gets its own row, so no member can be missed.
+for _, args := range [][]string{
+	{"set-meta"},                    // missing reference
+	{"set-meta", "some-task"},       // missing key
+	{"set-meta", "some-task", "k"},  // missing value
+	{"set-meta", "some-task", "k=v"}, // key carries the K=V form
+} {
+	// assert usage error + exit code 2
+}
+```
+
+Ask of every fix: **what are the siblings of the line I changed, and does each one
+have a case of its own?** If the honest answer is "they are the same shape", write
+that in the test's doc comment — so the next reader knows the omission was
+deliberate rather than overlooked.
+
 ---
 
 ## 4. The Five Values
@@ -146,3 +191,5 @@ func TestRegister_MakesEntryRetrievable(t *testing.T) {
       ("When It Stays Green" above)
 - [ ] If breaking the implementation leaves it green, its three causes were checked
       in order before blaming the assertion
+- [ ] If the change touched a family of sibling paths, each sibling has its own case —
+      one row per member, not one row for the family ("3b" above)
