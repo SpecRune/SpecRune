@@ -73,6 +73,10 @@ the questions that get skipped under time pressure.
 - [ ] Would a pure refactor force you to change it?
 - [ ] Are the boundary and invalid inputs covered, or just the happy middle?
 - [ ] Is there a comment claiming something can't be tested — did you verify that?
+- [ ] Does the change touch a **family of sibling paths** — several validation
+      branches, several switch cases, several mirrored call sites — and does each
+      one have a case of its own? Fixing some while the suite stays green is the
+      default outcome, not the surprising one.
 - [ ] For TUI/visual code: does any assertion check what the **user sees**, not just return values?
 
 → Read the [Test Thinking Guide](./test-thinking-guide.md)

@@ -51,8 +51,18 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
   前缀——`--slug` 带日期前缀会被规范化或拒绝（上游 #377）。
 - `record.md` 也是合法产物名（常量 `FileRecord`），枚举时与 prd / design /
   implement 并列，缺失不算错误。
-- 归档是**整目录搬移**到 `archive/<YYYY-MM>/`，task.json 内容**一字不变**（不补写
-  任何键）。归档引用形如 `archive/<月>/<目录>`。
+- 归档是**整目录搬移**到 `archive/<YYYY-MM>/`，**不新增任何键**。归档引用形如
+  `archive/<月>/<目录>`。
+- **但 task.json 会被写**：任务处于「在手工作」时，归档写 `status=completed` +
+  `completedAt=<当天>`（`trellis/store.go` `ArchiveTask`）。判据是
+  **`!IsUnboundStatus(status)`，不是「status 等于 planning / in_progress 的白名单」**
+  ——§4.2 允许任意字符串作 status，`blocked` 这类自定义态同样是在手工作；按
+  白名单措辞读会得出相反结论。
+- 已是 `completed` / `done` / `canceled` 的任务归档时**保持原状态**，`canceled`
+  的 `completedAt` 保持空（§35）。覆盖 `canceled` 等于在归档这个唯一该长期
+  保留「这个任务被放弃了」的时刻把它销毁。
+- 归档在搬移前统一清全部会话指针（`ClearTaskFromSessions`），与 `set-status`
+  共用同一遍历，不另写一份。
 
 ## 2. `task.json` 键集
 
@@ -74,6 +84,22 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 | `subtasks` / `children` / `relatedFiles` | `[]` | |
 | `notes` | `""` | |
 | `meta` | `{}` | 自定义元数据 map |
+
+**改状态词表时问两个问题，不是问一个。** 这两个问题由两个独立谓词回答，
+合并成一个会让词表加项必然漏改一半（`trellis/task.go` `IsTerminalStatus` /
+`IsUnboundStatus`，各自带注释说明边界）：
+
+| 问题 | 谓词 | 决定 |
+|---|---|---|
+| **算完成吗？** | `IsTerminalStatus` | 写 `completedAt`；子任务进度 `[n/m done]` 计入 |
+| **该解绑吗？** | `IsUnboundStatus` | 清全部会话指针 |
+
+§35 之前解绑挂在 `IsTerminalStatus` 下兼职，一个谓词被迫同时表达两件事；
+加 `canceled` 时就出现了「要解绑、但不能算完成」这个两者都不能独立回答的组合。
+**禁止把 `canceled` 加进 `IsTerminalStatus`**——取消的子任务会算作已完成，进度数字失真。
+反之，**任何新增的解绑判据一律加进 `IsUnboundStatus`**，它是唯一管解绑的地方。
+（`cli.go` 的 `statusLabel` 是**展示**映射（`done` 显示为 `completed`），语义不同，
+刻意不收敛到这两个谓词里。）
 
 **两条读取纪律**：
 
