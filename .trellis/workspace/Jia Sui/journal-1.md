@@ -1162,3 +1162,39 @@ octagram 实现子代理上报「工作流状态块与实际不符」确诊为�
 - Deferred（需另开任务）：.opencode/ 与 .pi/ 下的生成副本与 go:embed 源不同步——这是本次事故直接成因，我改的是源而宿主加载安装副本，导致「代码已修」与「实际生效」之间无提示差距，我据此得出方向相反的结论。对策：把副本纳入追踪并加一致性测试，或提交后自动 update。
 - Deferred：W10 哨兵在 OpenCode 侧价值有限（标记的是持久化注入块，而 ev.messages 不持久）。按最小改动保留，与 pi 形状一致；确认无价值后可单独清理。
 - feature/injection-confirmed-defects 分支仍未合并 master，现共 9 个提交待 review。
+
+
+## Session 43: 任务取消态 canceled + set-meta 参数自纠错（需求规格 §35）
+<!-- trellis-session: v=2 fp=888da7547eaa4fe0 -->
+
+**Date**: 2026-10-05
+**Task**: 任务取消态 canceled + set-meta 参数自纠错（需求规格 §35）
+**Branch**: `feature/task-canceled-and-set-meta`
+
+### Summary
+
+用户实测两项缺陷同批收口（共用「状态语义与参数校验」这一处收敛点）。其一：任务词表只有 planning/in_progress/completed/done，被放弃后只能删目录或谎称 completed——前者销毁历史，后者污染子任务进度与 MY TASKS 过滤的依据。裁决 canceled 为独立状态：不算完成，但解绑全部会话指针；因此把「完成」与「不再是在手工作」拆成 IsTerminalStatus 与新增的 IsUnboundStatus 两个谓词（此前解绑挂在前者下兼职）。其二：set-meta 只校验键不校验值且键名允许含 =，probe_key=probe 被整个当成键名、空值静默落盘还打印成功；现拒绝缺值/空值/纯空白键名与含 = 的键名，报错一次说清 K=V 是 task create --meta 的形态，且校验前移到 requireRepo 之前。check 通道抓出初版只前移了缺引用一条、另两条仍会报环境错误而非退出码 2，而守护测试只测缺引用所以全绿通过。已知边界写进 §35.4：归档后的 canceled 子任务会被 ChildrenProgress 按「不在活跃状态表→算完成」计入。
+
+### Main Changes
+
+- core/internal/trellis: 新增 StatusCanceled 与白名单第五值；新增 IsUnboundStatus 并让 IsTerminalStatus 明确排除 canceled；SetTaskStatus 清指针改走 IsUnboundStatus；ArchiveTask 仅对非已终止态写 completed（判据 !IsUnboundStatus 而非白名单）；MY TASKS 过滤改 !IsUnboundStatus。core/internal/cli: set-meta 三条校验前移并新增 setMetaUsage 自纠错文案。需求规格追加 §35，§4.2/§15.2 原地更新并标注追记，disk-format.md 的 status 行同步（fork 直读的跨语言契约）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e123dd5` | feat(core): 任务取消态 canceled + set-meta 参数自纠错（需求规格 §35） |
+
+### Testing
+
+- [OK] 新增 internal/trellis/status_predicate_test.go（两谓词区别、含 canceled 子任务进度为 1/2、写入口白名单放行 canceled 且拒 cancel/cancelled/CANCELED）与 internal/cli/task_canceled_test.go（canceled 全链路、归档不覆盖且 planning/in_progress 仍收敛 completed、MY TASKS 过滤而 task list 保留、set-meta 五种误用各自 UsageError+退出码 2+不碰盘、值含 = 合法）；assertListsAllStatuses 由四值改五值。go build / go vet / gofmt / task lint（0 issues）/ go test ./... -count=1 全绿；另用真实二进制冒烟复现了用户原始命令。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 合并分支 feature/task-canceled-and-set-meta 到 master——工作区干净、提交已在历史里，但尚未合入。
+- 发版前对齐 fork：status 新增 canceled 是跨语言契约，disk-format.md 反例段要求 fork（Rust 客户端）对齐后再发版，否则它的终态判定（completed ∨ done）会把 canceled 当未知态悬挂。
+- go fix -diff 仍有 3 处既有命中（mem/sqlite.go 等本任务未触碰的文件，sqlite.go 那条正是规格点名的「已知坏建议·拒绝范本」），按 quality-guidelines.md 应单独成 chore: 提交，本次刻意未动。
