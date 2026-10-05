@@ -138,32 +138,86 @@ uninstall 按清单逐条 unlink 才第一次被碰到。该缺陷已发作两�
   （差集必须为空）读真实清单 × **这个函数**，不另拼一份——两份模板集合漂移的后果
   恰好就是本缺陷本身。
 
-### ⚠️ 疑似缺陷：清单会把「本工具从没写过的文件」登记成受管
+### 清单归属：判据、边界与对外措辞（2026-10-06 定案）
 
-一条清单条目的语义是**常驻的 unlink 授权**——uninstall 的
-`BuildManagedRemovalPlan` / `ExecuteManagedRemovalPlan` 按清单逐条删除
-（`managedremoval.go`）。所以「谁被登记进清单」这个问题比「清单准不准」更重：
-错认一条所有权 = 授权一次误删。
+**本节此前记的是一条「疑似缺陷」，2026-10-06 已定案落地；下面是契约本身。**
+降级理由必须一并记住，否则下一个读者会以为这里还留着一个更大的风险：
+原表述是「一条清单条目 = 一次常驻 unlink 授权，故可能有权删除本工具从没写过的
+用户文件」。**那个前提不成立**——`BuildManagedRemovalPlan` 恒设
+`RemoveWorkflow: true`，`ExecuteManagedRemovalPlan` 据此 `os.RemoveAll` 整个
+`.trellis/`；ablate 同样无条件整树处置。`.trellis/` 下任何文件**在不在清单都会
+被删**，清单条目并未带来额外删除权。原表述引用的证据（本仓库清单里那几条
+agents 目录条目，位于 `.trellis/` 之下）也早已不存在：该目录磁盘上无、git 未跟踪，
+清单里 0 条。
 
-**证据**（2026-10-06 复核于 `10-05-manifest-orphan-detection` 任务）：
+真实存在、也确实被修掉的两个问题：
 
-- `InitializeHashes`（`templatehash.go`）对整个 `.trellis/` 走 `collectHashableFiles`
-  递归扫描，除 `hashExcludePatterns` 命中的以外**一律记哈希，不看这个文件是谁写的**。
-- `hashExcludePatterns`（`templatehash.go`）**不含** agents 目录。这不是巧合，是被
-  断言过的：`lifecycle_test.go` 有一条用例显式断言该路径 `ShouldExcludeFromHash == false`。
-- 于是只要文件在 init 那一刻**碰巧躺在磁盘上**（`.trellis/` 历史上不受 git 跟踪时
-  外部放置完全无痕），就被记成「本工具写的」。
-- 实测后果：本仓库清单里 agents 目录那 5 条正是这样进来的——`git log --all`
-  全 ref 扫过，**没有任何 commit 曾 add/remove/modify 过它们**，Go 生产代码也从未
-  写过该路径（只有那条测试用例提到它）。
+1. **清单认不出归属。** `InitializeHashes`（`core/internal/trellis/templatehash.go`）
+   对整个 `.trellis/` 走 `collectHashableFiles` 无差别递归扫描，从不问「谁写的」。
+   于是用户自己放进 `.trellis/` 的文件会被登记成受管条目，而清单本身无法回答
+   「这个文件是我们写的吗」。实测一次 init 就能扫进多条：`hashExcludePatterns`
+   原先不含 `.specrune/` 与 `.runtime/`（注入快照、宿主会话票据），7 条里 3 条。
+2. **dry-run 措辞误导。** 卸载计划把那种文件列成「将删除」，读起来像是本工具生成的。
 
-**为什么本节只记不改**：改 `InitializeHashes` 会削弱三向合并（`.trellis/` 下用户
-改过的文件需要基线哈希才能识别），而收窄扫描范围的后果要逐条评估；这是独立决策，
-按 index.md 的体例只记录在案。
+#### 归属判据只有一个来源
 
-**对文案与差集报告的约束**（本任务已落地）：因为清单条目的来源**不唯一**
-（本工具写过 / 只是躺在盘上被扫进去），对外文案**不得断言所有权**。说
-「本工具曾分发过」对第二类条目是假话，见需求规格 §46.5 第 4 条。
+`core/internal/trellis/manifestprune.go` 的 `manifestWriteSources` 是判据的**唯一**
+形态：**分发资产登记表 `UpdateTemplateSet(cwd)` ∪ 尚未执行的迁移的源路径**。
+剪枝保留、对外措辞、守护测试三方都读它——一个机制两处各写一遍，症状就是对同一个
+键给出相反结论（与 `pendingMigrationManifestRoots` 是同一条纪律）。
+
+- **不用 `WriteRecorder.TrackedPaths`**：它是进程内的写入记录，init 一返回就不存在，
+  而清单是跨进程、跨版本的数据文件。拿一个活不过一次调用的来源去判定长期记录的归属，
+  判据会在最需要它的那一时刻是空的。
+- **不用 `BuildStructuredFileSpecs`**：它只登记 `.pi/settings.json` 一个条目——那是
+  「混合所有权文件的擦除器注册表」，不是资产清单。照它判会把其余全部资产判成不可追溯。
+
+#### 递归扫描保留，判据补在别处
+
+`.trellis/` 的无差别递归扫描**故意保留**——但保住它的理由必须写准，写错会让下一个
+读者顺着错的前提把豁免区重新扩大。
+
+错的说法：「盲扫整体是三向合并的基线」。`AnalyzeChanges` 的分类循环只遍历 templates
+的 key，`.trellis/` 下不在模板集合里的键永远进不了三向合并。
+
+对的理由：`InitializeHashes` 的 TrackedPaths 分支显式跳过 `.trellis/`，所以
+`workflow.md` / `config.yaml` 的清单条目**只可能**来自这次扫描，而这两条正是三向合并
+的基线（条目没了，用户改过的 workflow.md 只能落 ChangeConflict 而非 ChangeAutoUpdate）。
+要保的是**这两个条目的来源**，不是整棵树的扫描。收窄扫描源会动到那条链。
+
+真正补上的不是「别扫」，而是「谁写的」这个缺失的答案。
+
+#### 剪枝规则 1 从「`.trellis/` 恒保留」收窄为「按归属判」
+
+原规则「`.trellis/` 下的条目恒保留」，注释的理由是「update 靠它做三向合并」。这个
+前提经不起推敲：`AnalyzeChanges` 的分类循环遍历的是**模板集合的 key**，而
+`UpdateTemplateSet` 在 `.trellis/` 侧只有 `config.yaml` 与 `workflow.md`；一条不在
+模板集合里的键永远进不了三向合并，被剪掉不损失任何合并精度。
+
+所以 `.trellis/` 不再是豁免区。剪掉一条 `.trellis/` 下的键，撤掉的只是「这是本工具
+生成的」这句声明——**文件照样会被整树处置**，这不改变任何删除结果。三向合并的基线
+（`config.yaml` / `workflow.md`）由「在模板集合里」这条正面判据保住，不再依赖目录前缀。
+
+#### 对外措辞的三条硬约束
+
+- **不得断言清单条目的所有权。** 说「本工具曾分发过」对「只是躺在盘上被扫进去」的
+  那一类是**假话**（需求规格 §46.5 第 4 条）。
+- **`.trellis/` 侧剪枝条目的后果必须单独说。** 调用点自己的注记是「磁盘上的副本原地
+  保留」，那句话对 `.trellis/` 侧条目是**假的**（它们照样被整树删掉/搬走）。用户读
+  dry-run 正是为了判断「哪些东西我得先抢救」，一句假话足以让他错过唯一一次警告。
+  实现是 `core/internal/cli/lifecycle.go` 的 `pruneNotes`（按 `.trellis/` 内外分两组
+  组措辞，各组只在非空时出现）。
+- **措辞必须区分 uninstall 的「删」与 ablate 的「搬」。** ablate 把整棵 `.trellis/`
+  搬进恢复事务、restore 能搬回来；把可逆操作说成删除，会让用户放弃 ablate。
+
+#### 守护测试读真实清单
+
+`core/internal/trellis/manifestownership_test.go` 的
+`TestRepoManifestHasNoUntraceableEntries` 比对真实清单 × `UpdateTemplateSet`，差集非空
+即失败。与差集守护（`TestRepoManifestHasNoUndistributedEntries`）同理：合成夹具只证明
+夹具干净，证明不了「真实清单是干净的」。反向验证（塞一条不可追溯条目进清单必红）是
+这条测试有效的前提。
+
 
 ## YAML：自写子集解析器（`trellis/yaml.go`）
 

@@ -416,6 +416,16 @@ func TestCleanupEmptyDirsRefusesEscape(t *testing.T) {
 // 清单自愈
 // =============================================================================
 
+// TestPruneOrphanManifestKeys 覆盖剪枝的两侧：认领得到的留下、追不到写入来源的剪掉。
+//
+// `.trellis/` 侧的判据曾经是「目录前缀恒保留」，那条规则的注释写着「update 靠它
+// 做三向合并」。这个前提经不起推敲：AnalyzeChanges 的分类循环遍历的是
+// **templates 的 key**，而 UpdateTemplateSet 里只有 config.yaml 与 workflow.md；
+// 一条不在模板集合里的键永远进不了三向合并，被剪掉不损失任何合并精度。
+// 反过来说，恒保留让 `.trellis/` 下每一条盲扫进来的用户文件都常驻一条删除授权，
+// 而清单本身无法回答「这个文件是我们写的吗」。
+//
+// 所以规则改成按**归属**判：能追溯到一次真实写入的留下，其余剪掉。
 func TestPruneOrphanManifestKeys(t *testing.T) {
 	dir := t.TempDir()
 	// 用注册表里真实存在的模板路径，否则 pi 不会被判为「已配置平台」。
@@ -424,7 +434,8 @@ func TestPruneOrphanManifestKeys(t *testing.T) {
 		".pi/agents/specrune-check.md": ComputeHash("x"),
 		".pi/sessions/user.jsonl":      "poisoned",
 		".trellis/workflow.md":         "keep",
-		".trellis/spec/x/index.md":     "keep",
+		".trellis/config.yaml":         "keep",
+		".trellis/spec/x/index.md":     "poisoned",
 		".some-other-tool/config.md":   "poisoned",
 	}
 	// ConfiguredPlatforms 从磁盘上的清单判定「装了哪些平台」，所以必须先落盘。
@@ -442,18 +453,24 @@ func TestPruneOrphanManifestKeys(t *testing.T) {
 	if _, ok := got.Hashes[".some-other-tool/config.md"]; ok {
 		t.Fatal("不属于任何平台的条目必须被剪掉")
 	}
-	if _, ok := got.Hashes[".trellis/workflow.md"]; !ok {
-		t.Fatal(".trellis/ 条目必须恒保留")
+	// 这两条是 update 三向合并的基线（模板集合在 .trellis/ 侧的全部 key）。
+	for _, keep := range []string{".trellis/workflow.md", ".trellis/config.yaml"} {
+		if _, ok := got.Hashes[keep]; !ok {
+			t.Fatalf("%s 是模板集合的 key，绝不能被剪掉", keep)
+		}
 	}
-	if _, ok := got.Hashes[".trellis/spec/x/index.md"]; !ok {
-		t.Fatal(".trellis/ 下的用户数据条目也必须保留（update 靠它做三向合并）")
+	// .trellis/ 不再是豁免区：这条既不在模板集合里、也不在任何待执行迁移的源
+	// 之下，即追不到本工具的写入来源。它同样进不了三向合并，所以剪掉无损失。
+	if _, ok := got.Hashes[".trellis/spec/x/index.md"]; ok {
+		t.Fatal("追不到写入来源的 .trellis/ 条目必须被剪掉（它进不了三向合并，剪掉无损失）")
 	}
-	if len(got.Pruned) != 2 {
-		t.Fatalf("应剪掉 2 条，实际 %#v", got.Pruned)
+	if len(got.Pruned) != 3 {
+		t.Fatalf("应剪掉 3 条，实际 %#v", got.Pruned)
 	}
+	// 剪掉的每一条都必须出现在报告里：剪枝是写盘动作，不可见的写盘比不写更糟。
 	for _, p := range got.Pruned {
-		if strings.HasPrefix(p, ".trellis/") {
-			t.Fatalf(".trellis/ 条目绝不能被剪掉: %s", p)
+		if strings.HasPrefix(p, ".trellis/workflow.md") || strings.HasPrefix(p, ".trellis/config.yaml") {
+			t.Fatalf("模板集合的键绝不能被剪掉: %s", p)
 		}
 	}
 }

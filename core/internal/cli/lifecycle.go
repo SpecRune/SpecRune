@@ -236,12 +236,23 @@ func (a *App) cmdUpdate(args []string) error {
 		hashes = prune.Hashes
 		// dry-run 下剪枝只在内存里发生（Persist=false），所以措辞必须区分
 		// 「已写盘」与「将要写盘」——说成「已剪掉」会让用户以为 dry-run 改了清单。
-		header := fmt.Sprintf("  已从 .template-hashes.json 剪掉 %d 条孤立条目：", len(prune.Pruned))
+		header := fmt.Sprintf("  已从 .template-hashes.json 剪掉 %d 条不可追溯条目：", len(prune.Pruned))
 		if dryRun {
-			header = fmt.Sprintf("  将从 .template-hashes.json 剪掉 %d 条孤立条目（dry-run 不写盘）：", len(prune.Pruned))
+			header = fmt.Sprintf("  将从 .template-hashes.json 剪掉 %d 条不可追溯条目（dry-run 不写盘）：", len(prune.Pruned))
 		}
+		// update 侧刻意不调 pruneNotes：本次更新既不写出也不删除这些路径，所以
+		// 「不写出、不删除」对 `.trellis/` 侧与外侧都成立，没有例外要限定。update
+		// 压根不碰整个 `.trellis/`，凭空加那句只会吓人。
+		//
+		// 「不可追溯」的定义必须与判据同口径。判据只认「不在当前分发的资产表里、
+		// 也不在任何尚未执行的迁移的源之下」，所以这里也**不能**说「追不到本工具
+		// 任何一次写入」——更早版本写过、后来停分发的文件同样落进这个差集（已停
+		// 分发的 `specrune-channel` 那批就是）。拿判据答不了的事实当结论，正是 R2
+		// 要消灭的那类措辞。
 		a.printPrunedManifestKeys(prune.Pruned, header,
-			"（清单不再认领这些路径，本次更新不写出、不删除它们。）")
+			"（清单不再认领这些路径，本次更新不写出、不删除它们。",
+			"  「不可追溯」= 不在当前版本分发的资产表里，也不在任何尚未执行的迁移的源之下，",
+			"  即本工具现在不认领它们——可能是你自己的文件，也可能是本工具早已停分发的东西。）")
 	}
 
 	templates := trellis.UpdateTemplateSet(root)
@@ -582,9 +593,10 @@ func (a *App) printSafeFileDeleteSummary(classified []trellis.SafeFileDelete) {
 // （撤销 uninstall 对这些路径的 unlink 授权），一个不可见的写盘动作比不写更糟，
 // 所以剪掉的每一条都必须出现在输出里。计数只是折叠后的同一条事实，两者不冲突。
 //
-// 标记 `·` 与差集块（R4）刻意一致：两个来源在用户眼里是同一件事——「清单认领过、
-// 当前版本不再分发」——用两种符号只会让人怀疑那是不是两种不同的故障，进而去查
-// 一个并不存在的问题。
+// 标记 `·` 与差集块刻意一致：两个来源在用户眼里都是「清单认领过、而本工具现在
+// 不认领」，用两种符号只会让人怀疑那是不是两种不同的故障，进而去查一个并不存在
+// 的问题。两个来源**不重叠**——update 侧先剪枝，差集拿到的是剪完的清单，所以同
+// 一条路径只会被报一次（详见 printChangeSummary 的注释）。
 //
 // 三个调用点（update / uninstall / ablate）必须都走这里：剪枝在三处都会发生，
 // 只在一处逐条报告，等于让同一个隐形在另外两处复活。
@@ -596,6 +608,54 @@ func (a *App) printPrunedManifestKeys(pruned []string, header string, notes ...s
 	for _, n := range notes {
 		fmt.Fprintf(a.Stdout, "    %s\n", n)
 	}
+}
+
+// pruneNotes 组出剪枝的注记：把「`.trellis/` 之内」与「之外」两组条目各自的
+// 后果分开说，且每组只在非空时出现。
+//
+// 为什么必须分开说：剪掉一条 `.trellis/` 下的键，撤掉的只是「这是本工具生成的」
+// 这句声明——**文件照样会走**（uninstall 整树删除、ablate 搬进恢复事务）；而
+// `.trellis/` 之外那几条的磁盘副本确实原地保留。两句话方向完全相反，混成一句
+// 通用文案必然对其中一组是**假的**。用户读 dry-run 正是为了判断「哪些东西我得
+// 先抢救」，一句假话足以让他错过唯一一次警告。
+//
+// 为什么每组都要按需出现：只无条件地说「磁盘上的副本原地保留」，一次只剪掉
+// `.trellis/` 侧条目的剪枝会让人在那半句上停住，而它对这一批一个都不适用。
+//
+// workflowConsequence 是本次命令对整个 `.trellis/` 的处置措辞，由调用点给：三个
+// 命令的处置根本不同（update 压根不碰、uninstall 删、ablate 搬），写成一句通用
+// 文案必然对其中一个是假的。update 侧的注记本来就对两组都成立（它既不写出也不
+// 删除任何一侧），所以它不调本函数。
+//
+// 措辞的硬约束：**只说「当前版本不再认领」，不说「本工具从没生成过」**。判据答不了
+// 后者——它只知道「不在当前分发的资产表里，也不在待执行迁移的源之下」，而一个更早
+// 版本写过、后来停分发的文件同样落进这个差集（`specrune-channel` 那批就是）。
+// 说「从没生成过」是在拿判据证明不了的事实当结论，那正是 R2 要消灭的那类措辞。
+// 真正被证明的只有一件事：这些路径本工具**现在**不写入、不生成。
+func pruneNotes(pruned []string, workflowConsequence string) []string {
+	underWorkflow, outside := 0, 0
+	for _, p := range pruned {
+		if isTrellisPath(p) {
+			underWorkflow++
+		} else {
+			outside++
+		}
+	}
+
+	notes := []string{"（清单不再认领这些路径——本工具现在不写入，也不生成它们。"}
+	if outside > 0 {
+		notes = append(notes, fmt.Sprintf("  %s/ 之外的 %d 条：磁盘上的副本原地保留，剪掉的只是清单里那条删除授权。",
+			trellis.DirWorkflow, outside))
+	}
+	if underWorkflow > 0 {
+		notes = append(notes,
+			fmt.Sprintf("  ⚠ %s/ 里的 %d 条不是本工具当前分发的资产（可能是你自己的文件，", trellis.DirWorkflow, underWorkflow),
+			"    也可能是本工具早已停分发的东西），剪掉的只是「这是本工具生成的」这句声明。"+workflowConsequence)
+	}
+	// 右括号挂在最后一句上：注记按行打印，uninstall / ablate 拿到的是本函数的返回值，
+	// 没人替它补上结尾——留一个悬空的全角括号在用户面前。
+	notes[len(notes)-1] += "）"
+	return notes
 }
 
 func (a *App) printChangeSummary(changes *trellis.ChangeAnalysis, root string) {
@@ -645,13 +705,23 @@ func (a *App) printChangeSummary(changes *trellis.ChangeAnalysis, root string) {
 	}
 	// 差集报告的措辞只能陈述清单事实，不能替清单断言所有权。
 	//
-	// 「清单里有一条」≠「本工具写过它」：InitializeHashes 对 `.trellis/` 是
-	// 无差别递归扫描（`templatehash.go:282`），从不进 hashExcludePatterns 的
-	// 文件——哪怕本工具从没写过——也会被登记成「受管」。所以「本工具曾写入 /
-	// 曾分发」对这类条目是**假的**（R4 的判据就是「不要误导用户」）。
+	// 「清单里有一条」≠「本工具写过它」：`InitializeHashes` 对 `.trellis/` 是
+	// 无差别递归扫描，从不进 hashExcludePatterns 的文件——哪怕本工具从没写过
+	// ——也会被登记成「受管」。所以「本工具曾写入 / 曾分发」对这类条目是**假的**。
 	// 「被你删除」同样错：用户会去找一个自己没做过的操作。
-	// `·` 与剪枝逐条列表（printPrunedManifestKeys）同标记：非 `.trellis/` 的
-	// 孤儿走不到这里——剪枝先把它们剪掉了——两个来源是同一件事。
+	//
+	// `·` 与剪枝逐条列表（printPrunedManifestKeys）同标记，两个来源不重叠：
+	// `cmdUpdate` 先剪枝、并把剪完的清单交给 `AnalyzeChanges`，所以进到这里的键
+	// 只可能是剪枝**判为可追溯**的那批（在资产表里，或在待执行迁移的源之下）。
+	// 而这两类都已被 `collectUndistributed` 各自的排除项挡掉（前者仍在 templates
+	// 里，或被 update.skip 命中；后者命中 pathUnderAnyRoot）。
+	//
+	// 也就是说这个块在 update 链路上**恒为空**（实测：`.trellis/` 与平台侧各一条
+	// 不可追溯条目跑一轮 update --dry-run，块出现 0 次，两条各被报 1 次）。
+	// 留着它不是为了「还能报点什么」，而是当**两个判据漂移的告警器**：一旦它
+	// 非空，就说明剪枝与差集对同一个键给出了矛盾结论——那正是本文件开头引用的
+	// 「一个机制两处各写一遍」纪律要防的故障。`TestRepoManifestHasNoUndistributed-
+	// Entries` 直接拿真实清单 × `collectUndistributed` 守住这个函数本身。
 	if len(changes.NoLongerDistributed) > 0 {
 		fmt.Fprintln(a.Stdout, "  清单登记为受管、当前版本不再分发：")
 		for _, f := range changes.NoLongerDistributed {
@@ -716,17 +786,17 @@ func (a *App) cmdUninstall(args []string) error {
 		return perr
 	}
 	if len(prune.Pruned) > 0 {
-		// 括号里的限定不是装饰，而是这批条目对用户最重要的一句：它们不是当前版本
-		// 分发的资产，所以本工具不对磁盘上的副本负责（不 unlink、不删除）。
-		// 但也不能说成「本工具从没写过」——已停分发的平台模板（`specrune-channel`
-		// 那批）本工具确实写过，只是不再认领。
-		header := fmt.Sprintf("  已剪掉 %d 条孤立清单条目：", len(prune.Pruned))
+		// 注记里「原地保留」只对 `.trellis/` 之外那几条成立，`.trellis/` 里那几条
+		// 照样会被整树删掉——pruneNotes 按两组分开说。措辞刻意是「本工具不写入，
+		// 也不生成它们」而不是「本工具从没写过」：已停分发的平台模板
+		// （`specrune-channel` 那批）本工具确实写过，只是不再认领。
+		header := fmt.Sprintf("  已剪掉 %d 条不可追溯清单条目：", len(prune.Pruned))
 		if dryRun {
-			header = fmt.Sprintf("  将剪掉 %d 条孤立清单条目（dry-run 不写盘）：", len(prune.Pruned))
+			header = fmt.Sprintf("  将剪掉 %d 条不可追溯清单条目（dry-run 不写盘）：", len(prune.Pruned))
 		}
 		a.printPrunedManifestKeys(prune.Pruned, header,
-			"（清单不再认领这些路径——它们不是当前版本分发的资产，本工具不写入、",
-			"  也不删除磁盘上的副本。剪掉的只是清单里那条 uninstall 的删除授权。）")
+			pruneNotes(prune.Pruned,
+				"但它们仍会随整个 "+trellis.DirWorkflow+"/ 被整树删除——想保留请先移走。")...)
 	}
 	hashes = prune.Hashes
 
@@ -821,11 +891,20 @@ func (a *App) printUninstallPlan(root string, plan *trellis.ManagedRemovalPlan) 
 			present = append(present, d)
 		}
 	}
-	fmt.Fprintf(a.Stdout, "将删除（%d 项）：\n", len(present)+1)
+	// 「受管条目」这个措辞是审过的：建计划之前清单先过了剪枝自愈，所以能留到
+	// 这里的每一条都追溯得到本工具某一次真实的写入（当前版本分发的资产，或某条
+	// 尚未执行的迁移的源）。`.trellis/` 下碰巧躺在那儿、本工具从没生成过的文件
+	// **不会**被列成「将删除的受管条目」——它们已在剪枝那一步被逐条报出。
+	fmt.Fprintf(a.Stdout, "将删除（%d 项受管条目）：\n", len(present)+1)
 	for _, d := range present {
 		fmt.Fprintf(a.Stdout, "  - %s\n", d.PosixPath)
 	}
-	fmt.Fprintf(a.Stdout, "  - %s/  （整个目录——含你的规范、任务 PRD、journal 与记忆）\n", trellis.DirWorkflow)
+	// 整目录那一行必须把「不是本工具生成的也在内」写出来。用户读 dry-run 正是为了
+	// 判断风险，而只说「含你的规范、任务 PRD、journal 与记忆」会让人以为除那几类
+	// 之外的就都是本工具的——于是自己丢进去的笔记被删掉时毫无预警。
+	fmt.Fprintf(a.Stdout, "  - %s/  （整个目录：本工具生成的受管文件在上面逐条列出，\n", trellis.DirWorkflow)
+	fmt.Fprintf(a.Stdout, "       但目录里任何文件都会被删——包括你的规范、任务 PRD、journal、记忆，\n")
+	fmt.Fprintf(a.Stdout, "       以及任何你自己放进去、本工具从没生成过的东西。）\n")
 
 	if len(plan.Modifications) > 0 {
 		fmt.Fprintf(a.Stdout, "\n将修改（%d 个文件）：\n", len(plan.Modifications))
@@ -903,10 +982,18 @@ func (a *App) cmdAblate(args []string) error {
 	if len(prune.Pruned) > 0 {
 		// ablate 的剪枝恒为 Persist=false，所以「在内存里」这句限定必须留着：
 		// 它是用户判断「清单有没有被改」的唯一依据。
+		// 与 uninstall 侧同一处诚实性要求：剪掉的 `.trellis/` 条目照样会随整棵
+		// 目录被搬进恢复事务，所以「原地保留」那句必须被例外限定。差别在于
+		// ablate 是**搬**不是删——用户读这份计划是为了知道 restore 能不能把
+		// 东西拿回来，说成「被删除」会让一份可逆的操作看起来不可逆。
+		// 「清单文件本身也不改」是 ablate 独有的事实（剪枝恒为 Persist=false），
+		// 所以放在调用点而不是 pruneNotes 里。
+		notes := append(
+			pruneNotes(prune.Pruned,
+				"但它们仍会随整棵 "+trellis.DirWorkflow+"/ 被搬进恢复事务，restore 能搬回来。"),
+			"  清单文件本身也不改——剪枝只在内存里发生。")
 		a.printPrunedManifestKeys(prune.Pruned,
-			fmt.Sprintf("  已在内存里剪掉 %d 条孤立清单条目：", len(prune.Pruned)),
-			"（清单不再认领这些路径——它们不是当前版本分发的资产，所以不进入本次",
-			"  消融的删除清单，磁盘上的副本原地保留。清单文件本身也不改。）")
+			fmt.Sprintf("  已在内存里剪掉 %d 条不可追溯清单条目：", len(prune.Pruned)), notes...)
 	}
 	hashes = prune.Hashes
 
@@ -984,7 +1071,13 @@ func (a *App) printAblatePlan(plan *trellis.ManagedRemovalPlan, prunable []strin
 	for _, d := range deletions {
 		fmt.Fprintf(a.Stdout, "  - %s\n", d.PosixPath)
 	}
+	// 与 uninstall 侧同一处诚实性要求，但措辞必须区分**搬**与**删**：ablate 的
+	// 整棵 .trellis/ 进恢复事务、restore 能搬回来，所以把「不是本工具生成的也在
+	// 内」说清楚之后还要告诉用户它们是可恢复的——否则一个可逆的操作会被读成不可逆。
 	fmt.Fprintf(a.Stdout, "  - %s/\n", trellis.DirWorkflow)
+	fmt.Fprintf(a.Stdout, "       （整棵目录都被搬进恢复事务：本工具生成的受管文件在上面逐条列出，\n")
+	fmt.Fprintf(a.Stdout, "         但目录里任何文件都会一起走——包括你的规范、任务 PRD、journal、记忆，\n")
+	fmt.Fprintf(a.Stdout, "         以及任何你自己放进去、本工具从没生成过的东西。它们会被搬走而不是删掉。）\n")
 	if len(plan.Modifications) > 0 {
 		fmt.Fprintf(a.Stdout, "\n将被擦除（%d 个混合所有权文件）：\n", len(plan.Modifications))
 		for _, m := range plan.Modifications {
