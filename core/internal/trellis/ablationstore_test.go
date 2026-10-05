@@ -1,0 +1,572 @@
+package trellis
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"testing"
+)
+
+// 本文件补 ablationstore.go 的直接测试。
+//
+// 消融是本工具唯一会**批量移动/删除用户文件**的操作，而它的项目锁、指纹形态
+// 区分与回滚协议此前只有经由 lifecycle 的间接覆盖。断言钉行为，不钉存在性
+// （quality-guidelines.md）：把被测的那处改坏，用例必须红在断言上。
+//
+// 平台纪律：造完前提先探测它真的成立，平台表达不了就跳过并写明原因，
+// 不用一条永远绿的断言假装覆盖。
+
+// =============================================================================
+// 指纹：四种形态必须能区分
+// =============================================================================
+
+// mustSymlink 造一个符号链接；造不出来就跳过并写明原因。
+//
+// 前提必须探测而不是假设：Windows 未开开发者模式、也不是管理员运行时，
+// os.Symlink 直接失败（"A required privilege is not held by the client"）。
+// 这说明该平台当前根本表达不了这个场景，跳过并留原因，
+// 而不是让整条用例红掉或假装覆盖。
+func mustSymlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("当前平台无法创建符号链接，跳过符号链接用例: %v", err)
+	}
+}
+
+func TestFingerprintDistinguishesFourShapes(t *testing.T) {
+	dir := t.TempDir()
+
+	file := filepath.Join(dir, "file.txt")
+	if err := os.WriteFile(file, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.txt")
+	mustSymlink(t, file, link)
+
+	absent, err := FingerprintPath(filepath.Join(dir, "nope"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fileFp, err := FingerprintPath(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirFp, err := FingerprintPath(sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkFp, err := FingerprintPath(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[PathKind]PathFingerprint{
+		PathAbsent:    absent,
+		PathFile:      fileFp,
+		PathDirectory: dirFp,
+		PathSymlink:   linkFp,
+	}
+	got := map[PathKind]PathFingerprint{
+		absent.Kind: absent,
+		fileFp.Kind: fileFp,
+		dirFp.Kind:  dirFp,
+		linkFp.Kind: linkFp,
+	}
+	if len(got) != 4 {
+		t.Fatalf("四种形态必须各自得到不同的 Kind，实际 %#v", got)
+	}
+	for kind, fp := range want {
+		if fp.Kind != kind {
+			t.Errorf("%s 形态的指纹 Kind 不对: %#v", kind, fp)
+		}
+	}
+
+	// 形态两两之间不得相等——这是「还原时不能把链接还原成普通文件」的前提。
+	kinds := []PathKind{PathAbsent, PathFile, PathDirectory, PathSymlink}
+	for i := range kinds {
+		for j := range kinds {
+			if i == j {
+				continue
+			}
+			if FingerprintsEqual(want[kinds[i]], want[kinds[j]]) {
+				t.Errorf("%s 与 %s 的指纹不得判为相等", kinds[i], kinds[j])
+			}
+		}
+	}
+}
+
+// TestFingerprintEmptyFileDiffersFromAbsent 钉住「不存在」与「空」必须能区分。
+//
+// 代码注释里写明用指纹而不是哈希的原因之一就是「只记哈希会把『不存在』和
+// 『空』混在一起」——空文件与不存在必须得到不同结论。
+func TestFingerprintEmptyFileDiffersFromAbsent(t *testing.T) {
+	dir := t.TempDir()
+	empty := filepath.Join(dir, "empty.txt")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	emptyFp, err := FingerprintPath(empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	absentFp, err := FingerprintPath(filepath.Join(dir, "absent.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if emptyFp.Kind != PathFile || emptyFp.Size != 0 || emptyFp.SHA256 == "" {
+		t.Fatalf("空文件的指纹不对: %#v", emptyFp)
+	}
+	if FingerprintsEqual(emptyFp, absentFp) {
+		t.Fatal("空文件与不存在的路径必须判为不同")
+	}
+}
+
+// TestFingerprintSymlinkRecordsTarget 钉住「链接身份是被管理对象的一部分」。
+//
+// 链接的指纹必须记目标路径而不是目标文件的内容：两个指向不同目标的链接
+// 内容可能相同，但它们是两个不同的受管对象。
+func TestFingerprintSymlinkRecordsTarget(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.txt")
+	b := filepath.Join(dir, "b.txt")
+	for _, p := range []string{a, b} {
+		if err := os.WriteFile(p, []byte("same content"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linkA := filepath.Join(dir, "linkA")
+	linkB := filepath.Join(dir, "linkB")
+	mustSymlink(t, a, linkA)
+	mustSymlink(t, b, linkB)
+
+	fpA, err := FingerprintPath(linkA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fpB, err := FingerprintPath(linkB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fpA.Kind != PathSymlink || fpA.Target != a {
+		t.Fatalf("符号链接指纹必须记目标路径而非目标内容: %#v", fpA)
+	}
+	// 叶子不跟随：链接的指纹不得等于它所指文件的指纹。
+	targetFp, err := FingerprintPath(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if FingerprintsEqual(fpA, targetFp) {
+		t.Fatal("符号链接与其目标文件必须判为不同")
+	}
+	// 指向不同目标的链接即使内容相同也必须判为不同。
+	if FingerprintsEqual(fpA, fpB) {
+		t.Fatal("指向不同目标的符号链接不得判为相等")
+	}
+
+	// 改指向必须改变指纹。
+	if err := os.Remove(linkA); err != nil {
+		t.Fatal(err)
+	}
+	mustSymlink(t, b, linkA)
+	movedFp, err := FingerprintPath(linkA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if FingerprintsEqual(fpA, movedFp) {
+		t.Fatal("改指向后符号链接指纹必须变化")
+	}
+}
+
+// TestFingerprintTracksNestedContent 钉住目录指纹把子项内容算进去。
+//
+// 代码注释写明：只哈希文件名的实现会把「某个文件被改了」判成「目录没变」。
+// 所以用例必须改**嵌套**文件的内容——只改顶层文件会绕开这条。
+func TestFingerprintTracksNestedContent(t *testing.T) {
+	dir := t.TempDir()
+	nested := filepath.Join(dir, "a", "b", "deep.md")
+	if err := os.MkdirAll(filepath.Dir(nested), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(nested, []byte("v1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := FingerprintPath(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(nested, []byte("v2-changed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after, err := FingerprintPath(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if FingerprintsEqual(before, after) {
+		t.Fatal("嵌套文件内容变化后目录指纹必须变化")
+	}
+}
+
+// TestExpectedFileFingerprintMatchesFileOnDisk 锁死 lifecycle_test 依赖的契约。
+//
+// lifecycle_test.go 的 buildEntriesForTest 用 ExpectedFileFingerprint 推出
+// 「消融后应当呈现的指纹」。若两者对不上，那个期望值就是假的——而一份假的
+// 期望值会让还原的冲突预检在正确状态下误报、或在错误状态下漏报。
+// 这个契约此前没有任何测试直接锁住。
+func TestExpectedFileFingerprintMatchesFileOnDisk(t *testing.T) {
+	dir := t.TempDir()
+	content := "line1\nline2\n"
+	path := filepath.Join(dir, "written.txt")
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	actual, err := FingerprintPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := ExpectedFileFingerprint(content, actual.Mode)
+	if !FingerprintsEqual(actual, expected) {
+		t.Fatalf("按内容推出的指纹必须等于落盘后取到的指纹:\n实际 %#v\n期望 %#v", actual, expected)
+	}
+	if expected.Size != int64(len(content)) || expected.Kind != PathFile {
+		t.Fatalf("推出的指纹形态/大小不对: %#v", expected)
+	}
+
+	// 权限位参与相等性：同一份内容、不同权限不是同一个受管对象。
+	if FingerprintsEqual(expected, ExpectedFileFingerprint(content, expected.Mode^0o111)) {
+		t.Fatal("权限位不同的文件指纹不得判为相等")
+	}
+	// 内容不同也不是同一个受管对象。
+	if FingerprintsEqual(expected, ExpectedFileFingerprint(content+"x", expected.Mode)) {
+		t.Fatal("内容不同的文件指纹不得判为相等")
+	}
+}
+
+// TestFingerprintModeParticipatesInEquality 只在 POSIX 上有意义。
+//
+// modeBits 在 Windows 上恒为 0（无 POSIX 权限位），所以权限位的可观测性
+// 只能断言 POSIX；这是平台事实，不是覆盖缺口。
+func TestFingerprintModeParticipatesInEquality(t *testing.T) {
+	if IsWindows() {
+		t.Skip("Windows 无 POSIX 权限位，modeBits 恒为 0")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "script.sh")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := FingerprintPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Mode != 0o644 {
+		t.Fatalf("权限位应被读入指纹，实际 %#o", before.Mode)
+	}
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	after, err := FingerprintPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if FingerprintsEqual(before, after) {
+		t.Fatal("权限位变化后文件指纹必须变化")
+	}
+}
+
+// =============================================================================
+// 跨平台进程存活判定
+// =============================================================================
+
+// spawnExitedProcess 起一个立刻退出的子进程并返回它的 pid。
+//
+// 用真进程而不是编一个「看起来没人用的 pid」：pid 会被复用，随便编一个大数
+// 有可能撞上一个活着的进程，那条断言就成了永远绿的假覆盖。
+func spawnExitedProcess(t *testing.T) int {
+	t.Helper()
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command("cmd", "/c", "exit")
+	} else {
+		cmd = exec.Command("sh", "-c", "exit")
+	}
+	if err := cmd.Start(); err != nil {
+		t.Skipf("无法起一个短命子进程，跳过: %v", err)
+	}
+	pid := cmd.Process.Pid
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("等待子进程失败: %v", err)
+	}
+	return pid
+}
+
+func TestPidAliveRejectsNonPositive(t *testing.T) {
+	// 非正 pid 不对应任何进程——直接判死，否则锁文件被写坏时会误判成
+	// 「有活人在操作」，项目被永久锁住。
+	if pidAlive(0) {
+		t.Fatal("pid 0 必须判为已死")
+	}
+	if pidAlive(-1) {
+		t.Fatal("负 pid 必须判为已死")
+	}
+}
+
+func TestPidAliveDetectsExitedProcess(t *testing.T) {
+	pid := spawnExitedProcess(t)
+	if pidAlive(pid) {
+		t.Fatalf("已退出的进程 %d 必须判为已死", pid)
+	}
+}
+
+// TestPidAliveDetectsLiveProcess 只在 POSIX 上断言「活着的进程判为活」。
+//
+// Windows 分支用 proc.Signal(syscall.Signal(0)) 探测，而 Windows 的
+// os.Process.Signal 只实现 Kill，对 Signal(0) 一律返回 EWINDOWS ——
+// 于是 Windows 上 pidAlive 对任何 pid 都返回 false（实测：对自己也返回
+// false）。这意味着「活着的持锁者挡下第二个操作」这条断言在该平台当前
+// 根本无法成立，跳过并把原因写在这里，而不是写成一条永远红的用例。
+func TestPidAliveDetectsLiveProcess(t *testing.T) {
+	if IsWindows() {
+		t.Skip("Windows 的 os.Process.Signal 不支持 Signal(0)，存活探测无法表达")
+	}
+	if !pidAlive(os.Getpid()) {
+		t.Fatal("当前进程必然活着，pidAlive 必须为真")
+	}
+}
+
+// =============================================================================
+// 项目锁
+// =============================================================================
+
+// ablationTestPaths 造一组指向项目外的临时事务路径。
+func ablationTestPaths(t *testing.T, projectRoot string) TransactionPaths {
+	t.Helper()
+	paths, err := GetTransactionPaths(projectRoot, t.TempDir())
+	if err != nil {
+		t.Fatalf("算事务路径失败: %v", err)
+	}
+	return paths
+}
+
+func TestAblationLockReclaimsStaleHolder(t *testing.T) {
+	paths := ablationTestPaths(t, t.TempDir())
+
+	// 一个已退出的进程留下的锁：必须被回收，否则一次崩溃就让这个项目
+	// 永久无法再消融，而用户看到的提示是「已有另一个操作在进行中」。
+	stalePID := spawnExitedProcess(t)
+	if err := os.WriteFile(paths.LockFile, []byte(strconv.Itoa(stalePID)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := acquireAblationLock(paths); err != nil {
+		t.Fatalf("stale 锁必须被回收，实际: %v", err)
+	}
+	defer releaseAblationLock(paths)
+
+	got := readFile(t, paths.LockFile)
+	if got != strconv.Itoa(os.Getpid()) {
+		t.Fatalf("回收后锁里必须是当前 pid，实际 %q", got)
+	}
+}
+
+// TestAblationLockRefusesLiveHolder 只在 POSIX 上断言互斥。
+//
+// 理由同 TestPidAliveDetectsLiveProcess：Windows 的存活探测恒为假，
+// 「活着的持锁者挡下第二个操作」在 Windows 上不成立。
+func TestAblationLockRefusesLiveHolder(t *testing.T) {
+	if IsWindows() {
+		t.Skip("Windows 的 pidAlive 恒为假，互斥断言在该平台不成立")
+	}
+	paths := ablationTestPaths(t, t.TempDir())
+	if err := acquireAblationLock(paths); err != nil {
+		t.Fatalf("首次加锁失败: %v", err)
+	}
+	defer releaseAblationLock(paths)
+
+	// 锁被自己持有（pid 就是活着的当前进程）：第二个操作必须被挡住。
+	if err := acquireAblationLock(paths); err == nil {
+		t.Fatal("锁被活着的进程持有时，第二个操作必须被拒绝")
+	}
+}
+
+func TestReleaseLockKeepsForeignLock(t *testing.T) {
+	paths := ablationTestPaths(t, t.TempDir())
+	other := strconv.Itoa(os.Getpid() + 1)
+	if err := os.WriteFile(paths.LockFile, []byte(other), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	releaseAblationLock(paths)
+	if _, err := os.Stat(paths.LockFile); err != nil {
+		t.Fatalf("释放时不得删掉别人的锁（实际删了，err=%v）", err)
+	}
+}
+
+func TestWithAblationProjectLockReleasesOnError(t *testing.T) {
+	paths := ablationTestPaths(t, t.TempDir())
+
+	// 失败路径也必须释放锁：漏掉的话一次失败的 ablate 就把这个项目锁死。
+	_, err := WithAblationProjectLock(paths, func() (struct{}, error) {
+		return struct{}{}, os.ErrPermission
+	})
+	if err == nil {
+		t.Fatal("操作失败必须把错误原样返回")
+	}
+	if _, statErr := os.Stat(paths.LockFile); !os.IsNotExist(statErr) {
+		t.Fatalf("操作失败后锁必须被释放，实际 stat err=%v", statErr)
+	}
+
+	// 成功路径同样释放。
+	got, err := WithAblationProjectLock(paths, func() (string, error) {
+		return "value", nil
+	})
+	if err != nil || got != "value" {
+		t.Fatalf("泛型包装必须把结果与错误都带出来: %q / %v", got, err)
+	}
+	if _, statErr := os.Stat(paths.LockFile); !os.IsNotExist(statErr) {
+		t.Fatalf("操作成功后锁必须被释放，实际 stat err=%v", statErr)
+	}
+}
+
+// =============================================================================
+// 回滚
+// =============================================================================
+
+// TestRollbackRestoresMidAblationState 覆盖 R4 的回滚后状态。
+//
+// 这条用例针对的是 :974-978 那条注释描述的场景：回滚过程中父目录可能暂时
+// 既不等于消融前也不等于消融后（子项已删、父目录还在）。用还原的冲突预检
+// 规则去卡回滚，会让回滚在自己制造的中间态上失败。
+//
+// 所以用例先断言**同样的状态下正常还原会被冲突预检拒绝**——这一步保证本
+// 用例没有走成「什么都没发生」的平凡路径——再断言回滚仍然能完成还原。
+func TestRollbackRestoresMidAblationState(t *testing.T) {
+	project := t.TempDir()
+	stateRoot := t.TempDir()
+	t.Setenv(AblationStateRootEnv, stateRoot)
+
+	secret := "# my private spec\n"
+	writeFile(t, filepath.Join(project, ".trellis/spec/backend/index.md"), secret)
+	writeFile(t, filepath.Join(project, ".pi/agents/a.md"), "agent")
+
+	absent := PathFingerprint{Kind: PathAbsent}
+	entryFor := func(rel string) AblationEntry {
+		t.Helper()
+		pre, err := FingerprintPath(filepath.Join(project, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("取 %s 的指纹失败: %v", rel, err)
+		}
+		if pre.Kind == PathAbsent {
+			t.Fatalf("%s 在暂存前必须存在", rel)
+		}
+		return AblationEntry{
+			RelativePath:    rel,
+			Pre:             pre,
+			ExpectedAblated: absent,
+			BackupPath:      "backup/" + rel,
+		}
+	}
+
+	entries := []AblationEntry{
+		entryFor(".trellis"),
+		entryFor(".trellis/spec/backend/index.md"),
+		entryFor(".pi/agents/a.md"),
+	}
+
+	tx, err := StageAblationTransaction(StageAblationInput{
+		ProjectRoot: project,
+		Manifest: TemplateHashes{
+			".trellis/spec/backend/index.md": ComputeHash(secret),
+			".pi/agents/a.md":                ComputeHash("agent"),
+		},
+		Entries: entries,
+	}, StageAblationOptions{Version: "0.1.0"})
+	if err != nil {
+		t.Fatalf("暂存失败: %v", err)
+	}
+	if err := TransitionAblationState(tx, AblationApplied); err != nil {
+		t.Fatal(err)
+	}
+
+	// 制造消融中途的中间态：受管文件已删，但 `.trellis` 这个父目录条目还在，
+	// 且它的内容已经不等于消融前（嵌套文件没了）。
+	if err := os.Remove(filepath.Join(project, ".trellis/spec/backend/index.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(project, ".pi/agents/a.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	// 同样状态下，正常还原必须被冲突预检拦下（`.trellis` 目录既不是前也不是后）。
+	reloaded, err := LoadAblationTransaction(project)
+	if err != nil || reloaded == nil {
+		t.Fatalf("加载事务失败: %v", err)
+	}
+	conflicts, err := CollectRestoreConflicts(reloaded)
+	if err != nil {
+		t.Fatalf("冲突预检失败: %v", err)
+	}
+	if len(conflicts) == 0 {
+		t.Fatal("中间态必须被冲突预检拦下，否则本用例没有测到回滚与还原的差别")
+	}
+
+	// 回滚必须在这个自造的中间态上完成。
+	if err := RollbackAblationTransaction(reloaded, false); err != nil {
+		t.Fatalf("回滚失败: %v", err)
+	}
+
+	if got := readFile(t, filepath.Join(project, ".trellis/spec/backend/index.md")); got != secret {
+		t.Fatalf("回滚后用户数据必须逐字节还原，实际 %q", got)
+	}
+	if got := readFile(t, filepath.Join(project, ".pi/agents/a.md")); got != "agent" {
+		t.Fatalf("回滚后受管文件必须还原，实际 %q", got)
+	}
+	if _, err := os.Stat(reloaded.Paths.TransactionDir); !os.IsNotExist(err) {
+		t.Fatal("回滚成功后事务必须被删除")
+	}
+	if _, err := os.Stat(reloaded.Paths.LockFile); !os.IsNotExist(err) {
+		t.Fatal("回滚后项目锁必须被释放，否则该项目再也回滚不了")
+	}
+}
+
+// TestRollbackRejectsForeignTransaction 钉住「事务必须属于这个项目」。
+//
+// 这条守的是失败关闭：状态文件里的项目根对不上当前项目时必须拒绝加载，
+// 而不是拿着别人的备份去覆盖当前项目。
+func TestRollbackRejectsForeignTransaction(t *testing.T) {
+	project := t.TempDir()
+	t.Setenv(AblationStateRootEnv, t.TempDir())
+
+	// 项目 B 的事务目录塞进项目 A 的 state root 不现实（键由项目根哈希决定），
+	// 这里直接验更根本的一层：项目根被篡改后加载必须失败关闭。
+	paths, err := GetTransactionPaths(project, GetAblationStateRoot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := AblationState{
+		SchemaVersion:  AblationSchemaVersion,
+		Status:         AblationApplied,
+		ProjectRoot:    filepath.Join(project, "somewhere-else"),
+		ProjectKey:     ProjectKey(filepath.Join(project, "somewhere-else")),
+		TrellisVersion: "0.1.0",
+		Manifest:       map[string]string{},
+		Entries: []AblationEntry{{
+			RelativePath:    ".pi/agents/a.md",
+			Pre:             PathFingerprint{Kind: PathFile, SHA256: "x", Size: 1, Mode: 0644},
+			ExpectedAblated: PathFingerprint{Kind: PathAbsent},
+			BackupPath:      "backup/.pi/agents/a.md",
+		}},
+	}
+	if err := os.MkdirAll(paths.TransactionDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAblationState(paths, state); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadAblationTransaction(project); err == nil {
+		t.Fatal("状态文件里的项目根对不上时必须拒绝加载")
+	}
+}

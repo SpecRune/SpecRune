@@ -50,8 +50,11 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 
 - `<MM-DD-slug>` 是**创建当天日期**（`DatePrefix()`），不是创建者自己拼的
   前缀——`--slug` 带日期前缀会被规范化或拒绝（上游 #377）。
-- `record.md` 也是合法产物名（常量 `FileRecord`），枚举时与 prd / design /
-  implement 并列，缺失不算错误。
+- ~~`record.md` 也是合法产物名（常量 `FileRecord`），枚举时与 prd / design /
+  implement 并列，缺失不算错误~~ **已失效（2026-10-05，`10-05-dead-code-cleanup`）**。
+  常量 `FileRecord` 零调用方、已删除；产物名枚举只有 prd / design / implement
+  三项（`context.go:629-631`、`task.go:347-349`），`record.md` 在 `core/` 内
+  **零出现**。本项目不生成、也不识别该产物名。
 - 归档是**整目录搬移**到 `archive/<YYYY-MM>/`，**不新增任何键**。归档引用形如
   `archive/<月>/<目录>`。
 - **但 task.json 会被写**：任务不是 `canceled` 时，归档写 `status=completed`，

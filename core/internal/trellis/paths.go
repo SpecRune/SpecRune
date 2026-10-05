@@ -49,7 +49,6 @@ const (
 	FilePRD         = "prd.md"
 	FileDesign      = "design.md"
 	FileImplement   = "implement.md"
-	FileRecord      = "record.md"
 	FileImplementJL = "implement.jsonl"
 	FileCheckJL     = "check.jsonl"
 	FileVersion     = ".version"
@@ -62,7 +61,6 @@ const (
 	DirResearch  = "research"
 	DirSpecrune  = ".specrune"
 	DirSnapshots = "snapshots"
-	DirContext   = "context"
 
 	// EnvDeveloper 是覆盖开发者身份的环境变量（优先级高于 .developer 文件）。
 	EnvDeveloper = "TRELLIS_DEVELOPER"

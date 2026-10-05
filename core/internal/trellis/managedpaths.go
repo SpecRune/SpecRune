@@ -14,17 +14,6 @@ import (
 	"specrune/internal/trellis/piplatform"
 )
 
-// TrellisBlockStart / TrellisBlockEnd 是受管 markdown 块的起止标记。
-//
-// 混合所有权文件（上游是根级 AGENTS.md、Copilot instructions；本项目的对应物
-// 是任何被追加了自有内容的 markdown）靠这两个标记把「本工具负责的段落」与
-// 「用户自己的内容」分开。没有标记就只能整文件覆盖，而那意味着用户写的东西
-// 在下一次 update 里消失。
-const (
-	TrellisBlockStart = "<!-- TRELLIS:START -->"
-	TrellisBlockEnd   = "<!-- TRELLIS:END -->"
-)
-
 // AllManagedDirs 是本工具会往里写文件的顶层目录。
 //
 // 顺序有意义：`.trellis` 在首位，因为 uninstall 的目录清理按这个顺序做，

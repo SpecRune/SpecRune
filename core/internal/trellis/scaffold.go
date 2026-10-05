@@ -685,11 +685,6 @@ func DefaultJournalHeader(developer string) string {
 `, developer, Today())
 }
 
-// JournalHeaderForPart 返回轮转出来的第 num 部分 journal 的头部。
-func JournalHeaderForPart(developer string, num int, prevBase string, maxLines int) string {
-	return journalHeaderForPartAt(developer, num, prevBase, maxLines, Today())
-}
-
 // journalHeaderForPartAt 是轮转头部的唯一渲染点，日期由调用方给定。
 //
 // 把日期参数化而不是在里面读时钟：会话记录会在开始时取一次「今天」，并
