@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/storage-guidelines.md","reason":"R1 的落点：清单与模板集合的覆盖范围必须一致，这是差集缺陷的根因所在"}
+{"file":".trellis/spec/backend/disk-format.md","reason":"模板受管文件与哈希清单的磁盘格式契约，R2 移除条目必须遵守"}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"R2 定性 .trellis/agents 归属：需要知道各落盘位置的职责边界与两个平台安装器各写哪些目录"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"R3 守护测试纪律：这类问题要挡在 CI，不靠人工审计"}

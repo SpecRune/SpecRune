@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/storage-guidelines.md","reason":"消融事务状态、指纹与项目锁的契约来源，R4 的测试判据从这里取"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"消融冲突与回滚的失败路径契约——R4 须覆盖失败分支而非只测成功路径"}
+{"file":".trellis/spec/backend/jscompat-primitives.md","reason":"R1/R3：jscompat 哪些是真正无主、哪些是被 mem 重复实现——两者处置不同"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"测试纪律：R4 要断言真实行为，且 R5 指出的「测试里重实现」是本仓已知的坏模式"}

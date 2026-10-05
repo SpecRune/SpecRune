@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/disk-format.md","reason":"模板受管文件与 .template-hashes.json 清单的契约：R1 删文件后哈希条目必须同步处置，否则造出隐形孤儿"}
+{"file":".trellis/spec/backend/cli-command-surface.md","reason":"§14.5 根帮助是 agent 从零起步的唯一入口——命令面与文档的一致性判据来自这里"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"测试纪律：R3 护栏的有效性必须可证（反向验证），不是「加了断言」就算完"}

@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/memory-guidelines.md","reason":"七宿主适配器矩阵与 JSONL/SQLite 契约：R1/R2 抽取时不能改变任何平台的可观察行为"}
+{"file":".trellis/spec/backend/jscompat-primitives.md","reason":"R3 的单一真值源；§5 已登记 mem 里的重复实现清单，本次要消掉的就是它"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"测试纪律：R4「输出逐字节不变」需要抽取前后的对比证据，不能只靠测试全绿"}
