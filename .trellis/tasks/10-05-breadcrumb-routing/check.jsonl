@@ -1,0 +1,3 @@
+{"file": "docs/需求规格.md", "reason": "§38 逐条对照：skill 名、step id、completed 两条判断规则、canceled 块、块长上限"}
+{"file": ".trellis/spec/guides/test-thinking-guide.md", "reason": "面包屑实跑快照必须断言到渲染产物；且 scaffold.go 与安装副本双份一致要有守护"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "复核 delegated 块逐字未动、双份同步、注释解释为什么而非做了什么"}

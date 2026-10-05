@@ -252,9 +252,12 @@ artifacts, their own manifest. The parent tracks progress and nothing else.
 <!-- Per-turn breadcrumb: no active task (before Phase 1) -->
 ` + "```" + `
 [workflow-state:no_task]
-No active task. If this request is task-shaped, start Phase 1 by creating one:
+No active task. Unclear scope or a new feature: load the specrune-brainstorm
+skill first — a task needs a real slug and description, so do not create one from
+a guess. Otherwise, if this request is task-shaped, start Phase 1:
   specrune task create "<title>" --slug <ascii-slug> --description "<what it delivers>"
-Otherwise just answer it. Do not invent a task to look busy.
+Simple questions, typo fixes, one-off edits: just do them.
+Do not invent a task to look busy.
 [/workflow-state:no_task]
 ` + "```" + `
 
@@ -278,9 +281,11 @@ need, then activate the task.
 ` + "```" + `
 [workflow-state:planning]
 Phase 1 — Plan. Active task: {task}
-Fill prd.md with requirements and acceptance criteria. Add design.md for real
-technical decisions. Curate implement.jsonl / check.jsonl before activating, or
-the sub-agents run with no spec context at all.
+Step 1.1 requirement exploration — load the specrune-brainstorm skill. Write prd.md
+with checkable acceptance criteria; add design.md for real technical decisions.
+Step 1.3 curate implement.jsonl / check.jsonl (specrune task add-context), or the
+sub-agents run with no spec context at all. Step 1.4 activates with specrune task start.
+Full text of any step: specrune context --mode phase --step N.N
 Do not write implementation code in this phase.
 [/workflow-state:planning]
 ` + "```" + `
@@ -289,8 +294,10 @@ Do not write implementation code in this phase.
 ` + "```" + `
 [workflow-state:planning-inline]
 Phase 1 — Plan (inline mode). Active task: {task}
-Codex inline mode: specs are loaded through skills, not jsonl manifests. Read
-the relevant spec files directly. Fill prd.md, add design.md when needed.
+Step 1.1 — load the specrune-brainstorm skill; fill prd.md, add design.md when needed.
+Inline mode reads spec files directly instead of via jsonl manifests, but still
+curate the manifests at step 1.3. Step 1.4 activates with specrune task start.
+Full text of any step: specrune context --mode phase --step N.N
 Do not write implementation code in this phase.
 [/workflow-state:planning-inline]
 ` + "```" + `
@@ -303,8 +310,12 @@ Implement against the specs and the plan, then check the result against both.
 ` + "```" + `
 [workflow-state:in_progress]
 Phase 2 — Execute. Active task: {task}
-Implement following the specs and the task artifacts. Then run the check pass
-against check.jsonl. Fix what it finds before moving to Phase 3.
+Step 2.1 — load the specrune-before-dev skill, then dispatch the specrune-implement
+agent. If its context lacks something, add it to implement.jsonl and re-dispatch;
+never paste spec into the prompt by hand, the next dispatch will not have it.
+Step 2.2 dispatch the specrune-check agent and fix what it finds.
+When the check passes, run specrune task finish to enter Phase 3.
+Full text of any step: specrune context --mode phase --step N.N
 [/workflow-state:in_progress]
 ` + "```" + `
 
@@ -312,8 +323,11 @@ against check.jsonl. Fix what it finds before moving to Phase 3.
 ` + "```" + `
 [workflow-state:in_progress-inline]
 Phase 2 — Execute (inline mode). Active task: {task}
-Codex inline mode: do the implement and check passes in this session. Read the
-relevant spec files directly instead of relying on injected context.
+Load the specrune-before-dev skill, then do steps 2.1 and 2.2 yourself in this
+session — no sub-agents. Inline mode reads spec files directly rather than from
+implement.jsonl / check.jsonl; run the project's lint and tests as the check pass.
+When it passes, run specrune task finish to enter Phase 3.
+Full text of any step: specrune context --mode phase --step N.N
 [/workflow-state:in_progress-inline]
 ` + "```" + `
 
@@ -325,10 +339,23 @@ Verify, update the specs that the change made stale, commit, and archive.
 ` + "```" + `
 [workflow-state:completed]
 Phase 3 — Finish. Active task: {task}
-Verify every acceptance criterion in prd.md. Update any spec this change made
-stale. Then commit and archive:
-  specrune task archive <task>
+Step 3.3 spec update — load the specrune-update-spec skill. Read the target spec
+file before editing it (a duplicate section is worse than a missing one), and skip
+typo-level changes: that noise buries the real updates.
+Step 3.4 commit code and spec updates together.
+Step 3.5 verify every acceptance criterion in prd.md, then: specrune task archive <task>
+Full text of any step: specrune context --mode phase --step N.N
 [/workflow-state:completed]
+
+[workflow-state:canceled]
+Task {task} was canceled — abandoned, not finished. There is no wrap-up to do, and
+it must not be flipped back to completed: that would erase the record of why.
+To look at it: specrune task show <task>. To close the record: specrune task archive <task>.
+To really pick it up again you need both, in either order — task start alone leaves it
+canceled and task finish then refuses it:
+  specrune task set-status <task> in_progress
+  specrune task start <task>
+[/workflow-state:canceled]
 ` + "```" + `
 
 ### Rules
