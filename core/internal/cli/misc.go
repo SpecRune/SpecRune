@@ -55,7 +55,15 @@ func (a *App) pickPlatforms() ([]string, error) {
 
 // cmdInit 建立 `.trellis/` 结构。
 func (a *App) cmdInit(args []string) error {
-	flags := parseArgs(args, "force", "json", "pi", "opencode")
+	flags := parseArgs(args, "force", "json", "pi", "opencode", "help", "h")
+
+	// §14「帮助路径不得触发执行」：init 会写整棵脚手架，短路必须在解析任何
+	// 目标目录之前。非交互环境下没给 --pi/--opencode 时原本会报「非交互环境
+	// 下必须显式选择平台」，而 `--help` 的用户要的是用法。
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.initHelp()
+		return nil
+	}
 
 	// init 的目标目录是**当前目录**，不做向上查找。
 	//
@@ -222,6 +230,29 @@ func (a *App) cmdInit(args []string) error {
 		Platforms:   platforms,
 		Force:       forceFlag,
 	}, flags.boolFlag("json"))
+}
+
+// initHelp 打印 init 的完整用法（§14：帮助路径不得触发执行）。
+func (a *App) initHelp() {
+	fmt.Fprint(a.Stdout, `specrune init — 在当前目录建立 .trellis/ 结构
+
+用法:
+  specrune init [--developer N] [--type T] [--package NAME=PATH]
+                [--pi] [--opencode] [--force]
+
+选项:
+  --developer <姓名>       本机开发者身份（写进 .developer 与 workspace 目录）
+  --type <类型>           backend / frontend / fullstack；留空按磁盘线索探测
+  --package <名=路径>      monorepo 包声明（可重复），决定规范目录的铺法
+  --pi                    装 Pi 扩展与代理/技能资产（.pi/）
+  --opencode              装 OpenCode 插件（.opencode/plugins/specrune.ts）
+  --force                 覆盖已有文件；对已初始化项目重跑时不弹菜单
+  -h, --help              显示本帮助
+
+目标目录是**当前目录**，不向上寻找祖先的 .trellis/——否则在未初始化的子目录
+里执行会把脚手架写进祖先仓库。
+平台一个都没给时：交互终端弹勾选框；非交互环境必须显式指定，否则报错。
+`)
 }
 
 // runInit 调 InitProject 并打印结果，是 cmdInit 与重初始化菜单动作共用的

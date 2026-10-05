@@ -83,7 +83,7 @@ func upgradeToken() string {
 func (a *App) cmdUpgrade(args []string) error {
 	fs := flag.NewFlagSet("upgrade", flag.ContinueOnError)
 	check := fs.Bool("check", false, "只查询最新版本，不下载不替换")
-	if err := fs.Parse(args); err != nil {
+	if err := a.parseFlagSet(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {

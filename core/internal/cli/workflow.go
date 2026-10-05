@@ -34,7 +34,7 @@ func (a *App) cmdWorkflow(args []string) error {
 	force := fs.Bool("force", false, "覆盖被改动过的 workflow.md 而不询问")
 	createNew := fs.Bool("create-new", false, "写入 workflow.md.new 而非替换当前 workflow")
 
-	if err := fs.Parse(args); err != nil {
+	if err := a.parseFlagSet(fs, args); err != nil {
 		return err
 	}
 

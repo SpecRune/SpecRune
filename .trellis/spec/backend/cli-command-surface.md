@@ -100,11 +100,12 @@ popen 的那个子进程，见 [ipc-protocol.md](./ipc-protocol.md)）。
 
 | 命令 | `parseArgs` 声明处 |
 |---|---|
-| `taskSetField`（set-branch / set-base-branch / set-scope / set-meta） | `task.go:1032` |
-| `cmdUpdate` | `lifecycle.go:104` |
-| `cmdUninstall` | `lifecycle.go:574` |
+| `taskSetField`（set-branch / set-base-branch / set-scope / set-meta） | `task.go:1055` |
+| `cmdUpdate` | `lifecycle.go:182` |
+| `cmdUninstall` | `lifecycle.go:661` |
 
-帮助文本**未宣传** `--json`，所以整体自洽，只是 `argSet` 里白解析。
+帮助文本**未宣传** `--json`（`lifecycleHelp` 的四条帮助里刻意不列它），
+所以整体自洽，只是 `argSet` 里白解析。
 **记为「这三个命令不支持 `--json`」。**
 
 ---
@@ -135,7 +136,7 @@ popen 的那个子进程，见 [ipc-protocol.md](./ipc-protocol.md)）。
 | `workflow` | — | `cmdWorkflow` |
 
 **19 条根命令 + 3 条别名**（`spec` / `tasks` / `snapshots`），由
-`help_test.go:167` 的 `TestRootHelpCoversCommands` 锁死（含**别名的目标**）。
+`help_test.go:196` 的 `TestRootHelpCoversCommands` 锁死（含**别名的目标**）。
 
 `help` / `-h` / `--help` / `version` / `-v` / `--version` 在 switch 里**提前
 return 0**，不进命令表。
@@ -171,13 +172,83 @@ return 0**，不进命令表。
 需求规格 §14.2 要求「一次报错完成自我纠正」。`session` 这一处**与该纪律不一致**，
 现状记录在此。
 
-### 没有 `--help` 的命令
+### `--help` 覆盖面（2026-10-05 补齐并收口）
 
-`init` / `inject` / `packages` / `specs` / `task list-archive` / `session record` /
-`update` / `upgrade` / `uninstall` / `ablate` / `restore` / `platforms` / `workflow`。
+补齐前有 **13 条**命令对 `--help` 无短路：根级 `init` / `inject` / `packages` /
+`specs` / `update` / `upgrade` / `uninstall` / `ablate` / `restore` /
+`platforms` / `workflow`，加上 `task list-archive` 与 `session record`。
 
-**后果**：`specrune init --help` 在非交互环境会走 `misc.go:203-207` 报
-「非交互环境下必须显式选择平台」，而不是打帮助。
+**现状：分发 switch 里的全部根命令、子命令组与子命令都有 help 短路，三种
+令牌（`help` / `-h` / `--help`）一律打用法 + 退出码 0。**
+
+| 路径 | 实现 | 覆盖命令 |
+|---|---|---|
+| `parseArgs` 路径 | `flags.boolFlag("help", "h") \|\| flags.arg(0) == "help"` | `init` / `context` / `inject` / `packages` / `specs` / `update` / `uninstall` / `ablate` / `restore` / `hook-serve`（`hookserve.go:32`） |
+| 同上、但落在**子命令函数**里 | 同上 | `task list-archive`（`task.go:541`）/ `session record`（`session.go:181`） |
+| 子命令组 switch | `case "help", "-h", "--help"` | `task` / `snapshot` |
+| 裸调用 + 令牌合并 | `case "", "help", "-h", "--help"` | `session`（`""` 也打帮助） |
+| `parseFlagSet` | `flag.ErrHelp` → `silentExit{0}` + 裸 `help` 兜底 | `upgrade` / `platforms` / `workflow` |
+
+**三条关键约束**（`help_test.go` 的 `TestEveryCommandShortCircuitsHelp` 与
+`TestHelpTokensHaveNoSideEffects` 锁死）：
+
+1. **短路必须早于一切副作用**——`update` / `uninstall` / `ablate` / `restore` /
+   `init` / `session record` 都真动用户文件（后者还会 `git commit`），断言点是
+   **磁盘指纹**而非退出码：实测的 `update --help --dry-run` 退出码同样是 0，
+   只断言退出码的用例会全绿通过。
+2. **短路早于 `repoRoot`**——help 的用户要的是用法，不是「当前目录不是一个
+   SpecRune 项目」。这与 `error-handling.md` 的「用法校验在 `requireRepo`
+   之前」同源，help 是最强的一种用法校验。
+3. **短路早于必填参数校验**——`session record` 的 `--title` 与 `task
+   list-archive` 的月份都是「先校验再干活」的门槛。**因此
+   `TestHelpTokensHaveNoSideEffects` 断言 `session record` 时必须带
+   `--title`**：不带的话命令在 `--title` 校验处就退出了（退出码 2），根本走不到
+   同一段代码，短路有没有生效测不出来。这条正是 `parseArgs` 兜底分支把位置之后
+   的未知 flag 记成 `bools[name]=true`（§6）造成的：`session record --title X
+   --help` 解析出 `title="X"` + `help=true`，而 `cmdSessionRecord` 全程不读
+   `help` → **真写 journal 并真提交**。与 `update --help` 同类的失控，且丢的是
+   不可撤销的历史。
+
+### 收口的最后三处（2026-10-05）
+
+上一轮补完 8 条根命令 + 3 条 `flag` 命令后，本轮收口剩下三处。**三处的现状都是
+「不报错但没干对」**，只有 `session record` 有真副作用：
+
+| 命令 | 补之前的行为 | 为什么难发现 |
+|---|---|---|
+| `hook-serve` | 读 stdin → 立即 EOF → `return nil`：**退出码 0、零输出** | §16.2 反对的「谎报成功」。断言点是 stdout 上没写出响应帧，磁盘指纹恒等 |
+| `task list-archive` | `--help` 被 `parseArgs` 吞成未知 bool → 真的去列归档；裸 `help` 落进 `arg(0)` 被当月份 → 撞 `archiveMonthRe` 报「月份格式应为 YYYY-MM」 | 一个令牌两种行为，退出码也都是 0/2 这类「看着像用法错」的数 |
+| `session record` | 解析出 `title` + `help=true` 而 `help` 无人读 → **真写 journal + index.md 并 `git commit`** | 见上约束 3：不带 `--title` 的测法会被 usage 错提前挡掉 |
+
+**子命令级 help 打各自的组帮助**（`task list-archive` → `taskHelp()`，
+`session record` → `sessionHelp()`，后者是把原 `cmdSession` 里的组帮助文本
+抽成方法，`session.go:43`）。**不另抄一份子命令专用文案**：组帮助里 record 与
+log 两段本来就分开写，抄第二份只会让帮助与实现分叉——而帮助文本一旦与实现对不
+上号就没人再核。
+
+`hook-serve` 的帮助文本（`hookserve.go:84`）必须说清三件事，否则它对读它的人
+毫无意义：它是**宿主 popen 的 IPC 子进程**、帧协议走 **stdin/stdout**、以及
+**人直接跑通常只会零输出**（没有请求就什么都没有，不是坏了）。
+
+**进程形态不能说反（2026-10-05 修正）**：这一条根帮助曾写「常驻注入桥……供扩展
+逐轮复用」，与 §26.1 / §26.3 的终态**相反**——每次调用现开一个子进程、发一帧、
+读一帧、随即终止，**不做逐轮复用**（复用原本只为省掉重复的上下文构建，实测证明
+那个节省从不发生：缓存 TTL 1s 而轮次间隔秒到分钟，永不命中）。根帮助现写
+「注入桥：stdin/stdout 帧协议，每次调用现开一个进程（内部）」，与
+`hookserve.go:14-16` 的注释、`docs/需求规格.md` §26.1 / §26.3 一致。
+
+### 根帮助的三个漂移（2026-10-05 已补）
+
+| 项 | 补齐前 | 现状 |
+|---|---|---|
+| `session` 组 | 只有 `session record` | `session log` 及其 4 个选项（`-n` / `--grep` / `--session` / `--json`） |
+| `context --mode` | 4 个值 | 7 个值，含 `stable` / `volatile` / `split`——**恰是逐轮注入真正使用的三个** |
+| `update --yes` / `uninstall --json` / `task finish --json` | 未列 | 已列入（`--json` 见 §3：`update` / `uninstall` 声明但不读取，故不宣传） |
+
+**为什么测试没红**：`help_test.go` 当时只断言 `"session"` 作为**子串**出现，
+而 `session record` 一行就让断言为真；同一份文件对 `task` 组恰恰做了
+`strings.Contains(out, "task "+sub)` 的**前缀**精确比对。现已由
+`rootSubcommandGroups` 表逐组做前缀比对。
 
 ### `context compile --mode` 的兜底
 
@@ -324,6 +395,26 @@ return 0**，不进命令表。
 **这是与 `parseArgs` 路径的语义差异，不是 bug。** 现状记录：用户在这三条命令上
 写错 flag 名拿到的是「执行失败（1）」而不是「用法有误（2）」。
 
+### `parseFlagSet` —— flag 的三种出口接回本仓契约（2026-10-05 加）
+
+三处不再直接调 `fs.Parse`，改调 `a.parseFlagSet(fs, args)`（`cli.go:414`）。
+它只做一件事：**把 flag 包的三种出口接到本仓的契约上**，不碰 flag 的解析语义。
+
+| flag 的出口 | `parseFlagSet` 的处置 | 为什么 |
+|---|---|---|
+| `flag.ErrHelp` | 打印 → `a.Stdout` + `silentExit{code: 0}` | 原样 return 会落到 §5 第 8 条 → 退出码 1，把「问帮助」报成「执行失败」 |
+| 解析错误 | 打印 → `a.Stderr` + 原样 return | 保住上表的退出码 1 语义 |
+| 裸 `help`（`fs.Arg(0)`） | 打印用法 → `silentExit{0}` | 裸 `help` 不是 flag 认的东西，会被当位置参数：`platforms help` 去列平台、`upgrade help` 报「不接受位置参数」。显式消费掉它，令牌形态才与其余命令的 `help`/`-h`/`--help` 三选一对齐 |
+
+> **`silentExit{code: 0}` 而非 `nil` 是这里的关键**：nil 与「解析成功」同形，
+> 命令会继续执行本体——实测 `upgrade --help` 于是先打印用法、再真的去
+> GitHub 查版本（404 → 退出码 1）。`silentExit` 的语义正是「结果已输出，
+> 只需一个退出码」（§5 判定 7）。
+>
+> **帮助文本必须经缓冲区中转**：flag 把**帮助**与**解析错误**写到同一个出口，
+> 而两者正确去向不同（stdout / stderr）。顺带修掉 flag 默认写 `os.Stderr`
+> 绕过 `App` 的问题——嵌入调用方与测试原本都看不到任何内容。
+
 ---
 
 ## 9. 契约：外部命令与网络
@@ -361,10 +452,12 @@ return 0**，不进命令表。
 | `TestGroupHelpCoversSubcommandList` | 组帮助返 nil error 且覆盖每一条 | `help_test.go:104` |
 | `TestUnknownSubcommandErrorListsAll` | 未知子命令须返 `*UsageError` 且**含清单每一条** | `help_test.go:127` |
 | `TestBareGroupStaysUsageError` | 裸 `task` 保持 `UsageError` | `help_test.go:148` |
-| `TestRootHelpCoversCommands` | 根帮助覆盖 19 条根命令 + 3 条别名**及其目标** + 全部 19 条 task 子命令 | `help_test.go:167` |
+| `TestRootHelpCoversCommands` | 根帮助覆盖 19 条根命令 + 3 条别名**及其目标** + 四个子命令组（`task` / `session` / `mem` / `snapshot`）的**前缀精确**形态 | `help_test.go:196` |
 | `TestRootHelpIntentRouting` | 「常用意图速查」段存在**且位置在分组清单之前** | `help_test.go:192` |
 | `TestSessionHelpPathAlignedWithGroups` | `session` 裸调用与 help 都打用法 | `help_test.go:212` |
 | `TestContextHelpDoesNotExecute` | `context` 帮助令牌**绝不执行**命令本体（`Cwd` 是无 `.trellis` 的 tempdir，漏短路会撞 `requireRepo`） | `help_test.go:228` |
+| `TestEveryCommandShortCircuitsHelp` | 表里 **19 行 / 17 条根命令**（`task` 与 `session` 各多一行子命令级）× 三种令牌都退出 0 且打出用法片段；走 `app.Run` 而非直接调 `cmdXxx`——直接调用时 switch 删掉一个 case 仍然会通过 | `help_test.go:331` |
+| `TestHelpTokensHaveNoSideEffects` | help 令牌**不得写盘**：比对目录树**内容指纹**（不是 mtime）。`update` / `uninstall` / `ablate` / `restore` / `init` 五条各自断言；`restore` 另带反证——真跑一次仍能拿回项目 | `help_test.go:364` |
 | `TestSetMetaUsageBeatsEnvironmentError` | 表驱动**逐条列全**同族形态（缺引用 / 缺键 / 缺值 / `K=V` 键名） | `task_canceled_test.go:258` |
 | `TestMain` | `os.Unsetenv("SPECRUNE_REPO")` 赶在所有测试之前 | `main_test.go:20` |
 | `TestSuiteStartsWithoutRepoEnv` | 哨兵 | `main_test.go:28` |
@@ -473,6 +566,6 @@ if err != nil { return err }
 | `platforms` / `workflow` 静默忽略位置参数 | `upgrade` 显式拒绝 | `platforms.go` / `cli/workflow.go` |
 | `--json` 绕过 ui **无测试锁** | 33 个检查点全靠作者记得 return | 全包 |
 | `snapshot --full` 声明面大于消费面 | 只有 `show` 分支消费 | `misc.go:300` vs `:385` |
-| 三个命令声明 `--json` 但从不读取 | 帮助未宣传，自洽 | `task.go:1032` / `lifecycle.go:104` / `:574` |
+| 三个命令声明 `--json` 但从不读取 | 帮助未宣传，自洽 | `task.go:1055` / `lifecycle.go:182` / `:661` |
 
 **本文件只记录，不裁决。**

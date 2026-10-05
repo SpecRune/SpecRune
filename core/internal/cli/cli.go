@@ -8,8 +8,10 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -187,12 +189,14 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                             不给且在终端里会弹勾选框，非交互必须显式指定；
                             对已初始化项目重跑时会弹菜单（补平台 /
                             重设开发者身份 / 完整重初始化）
-  context [--mode MODE]    输出会话上下文（default / record / packages / phase）
+  context [--mode MODE]    输出会话上下文（default / stable / volatile / split /
+                             record / packages / phase；default 缺省）
+                             stable/volatile/split 是逐轮注入真正使用的三个
   context compile          编译子代理上下文，输出单行 JSON
                              --role implement|check|research [--task <ref>]
                              [--context-key <key>]（供扩展派发前调用）
   inject [--prompt TEXT]   输出逐轮状态面包屑（供钩子调用）
-  hook-serve               常驻注入桥：stdin/stdout 帧协议，供扩展逐轮复用（内部）
+  hook-serve               注入桥：stdin/stdout 帧协议，每次调用现开一个进程（内部）
   packages                 输出包与规范目录信息
   specs [--package PKG] [--check]  列出规范文件 / 校验规格内引用
   workflow [--list] [--template ID]
@@ -202,7 +206,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   task create <标题> --slug <S> --description <描述>
   task start <任务> [--allow-empty-context]
   task current [--source] [--json]
-  task finish
+  task finish [--json]
   task list [--mine] [--status S] [--all] [--json]
   task list-archive [YYYY-MM]
   task show <任务>
@@ -223,9 +227,11 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   session record --title <标题>  把本轮会话记入 journal 并更新 index.md
                     [--summary S] [--commit oid,...] [--change X] [--test Y]
                     [--next-step Z] [--package P] [--branch B] [--no-commit]
+  session log [-n <条数>]        读回会话时间线（最近会话摘要，默认 3 条）
+                    [--grep <关键词>] [--session <编号>] [--json]
 
 历史会话检索:
-  mem [list]               列出各平台的历史会话
+  mem list                 列出各平台的历史会话（裸调用 specrune mem 等价于此）
   mem search <关键词>       按关键词检索历史会话内容
   mem context <会话 id>     下钻：命中密度最高的若干轮 + 上下文
   mem extract <会话 id>     导出清洗后的完整对话（--phase / --grep 过滤）
@@ -241,6 +247,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
              [-n|--create-new] 全部另存为 .new
              [--allow-downgrade] 允许降级
              [--migrate]       应用待处理的路径迁移
+             [-y|--yes]        非交互 shell 里明确同意，跳过「继续？」确认
   uninstall [-y] [--dry-run]  移除本工具写入的全部文件与 .trellis/
   ablate [-y] [--dry-run]     临时抹掉全部痕迹（可精确还原，用于对照实验）
   restore [-y] [--dry-run]    从 ablate 事务精确还原
@@ -387,6 +394,54 @@ func (s *argSet) arg(i int) string {
 		return s.positional[i]
 	}
 	return ""
+}
+
+// parseFlagSet 跑 stdlib flag 解析，并把它的三种出口接到本仓的契约上。
+//
+// flag 遇 -h/--help 会自己打印用法并返回 flag.ErrHelp；原样 return 会落到
+// `Run` 的第 8 条判定（其他任意 error → 退出码 1），把「问帮助」报成
+// 「执行失败」。
+//
+// 帮助路径返回 `&silentExit{code: 0}` 而不是 nil，**这一点是本函数的关键**：
+// nil 与「解析成功」同形，命令会继续执行命令本体——实测 `upgrade --help`
+// 于是先打印用法、再真的去 GitHub 查版本（404 → 退出码 1）。silentExit 的
+// 语义正是「结果已输出，只需一个退出码」（cli.go §5 判定 7），由它把
+// 「打印帮助」与「执行完毕」区分开。
+//
+// 用法文本经缓冲区中转而不是直接交给 fs 的 writer：flag 把**帮助**与**解析
+// 错误**写到同一个出口，而两者的正确去向不同（stdout / stderr）。顺带修掉
+// flag 默认写 os.Stderr 绕过 App 的问题——嵌入调用方与测试都看不到内容。
+func (a *App) parseFlagSet(fs *flag.FlagSet, args []string) error {
+	var usage bytes.Buffer
+	fs.SetOutput(&usage)
+	err := fs.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Fprint(a.Stdout, usage.String())
+		return &silentExit{code: 0}
+	}
+	if err != nil {
+		fmt.Fprint(a.Stderr, usage.String())
+		return err
+	}
+	// 裸 `help`（不带横杠）不是 flag 包认的东西，会被当成位置参数：`platforms
+	// help` 会去列平台、`upgrade help` 会报「不接受位置参数」——同一个帮助
+	// 令牌在两条命令上给出两种结果，与其余命令的 help/-h/--help 三选一不一致。
+	// 显式消费掉它，token 形态就对齐了。
+	if fs.NArg() > 0 && fs.Arg(0) == "help" {
+		fmt.Fprint(a.Stdout, flagUsage(fs))
+		return &silentExit{code: 0}
+	}
+	return nil
+}
+
+// flagUsage 按 flag 包自己的形状拼出用法文本（供裸 `help` 复用；-h/--help
+// 那条路上 flag 已经写过一份，不走这里）。
+func flagUsage(fs *flag.FlagSet) string {
+	var b bytes.Buffer
+	fs.SetOutput(&b)
+	fmt.Fprintf(&b, "Usage of %s:\n", fs.Name())
+	fs.PrintDefaults()
+	return b.String()
 }
 
 // =============================================================================

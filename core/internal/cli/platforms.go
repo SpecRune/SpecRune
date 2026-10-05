@@ -16,7 +16,7 @@ import (
 func (a *App) cmdPlatforms(args []string) error {
 	fs := flag.NewFlagSet("platforms", flag.ContinueOnError)
 	jsonFlag := fs.Bool("json", false, "以机器可读的 JSON 输出")
-	if err := fs.Parse(args); err != nil {
+	if err := a.parseFlagSet(fs, args); err != nil {
 		return err
 	}
 

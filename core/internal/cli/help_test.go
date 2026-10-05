@@ -2,9 +2,17 @@ package cli
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/ipc"
+	"specrune/internal/trellis"
 )
 
 // 本文件锁死需求规格 §14（CLI 用法自发现契约）：各多子命令组的帮助路径、
@@ -40,6 +48,27 @@ var rootCommands = []string{
 	"session", "mem", "snapshot",
 	"update", "uninstall", "ablate", "restore", "upgrade",
 	"platforms", "workflow", "version", "help",
+}
+
+// rootSubcommandGroups 是根帮助必须以**前缀精确形态**（"session log" 而不是
+// 子串 "log"）覆盖的子命令组（R4/R5）。
+//
+// 为什么必须是前缀而不是子串：只断言组名（"session"）时，"session record"
+// 一行就让断言为真，于是「根帮助漏了 session log」全绿通过——2026-10-05
+// 实测的正是这个形态（`cli.go:222-225` 只写了 session record）。
+//
+// task 组用生产清单（taskSubcommands）；session 组的清单是 test 侧常量，
+// 原因是 session.go 至今没有一份子命令清单（它的未知子命令报错也不附清单，
+// 见 cli-command-surface.md §14 待裁决）——为此在生产代码里新增一份只被
+// 测试读的常量是本任务范围外的结构改动。
+var rootSubcommandGroups = []struct {
+	group string
+	list  []string
+}{
+	{"task", taskSubcommands},
+	{"session", []string{"record", "log"}},
+	{"mem", memSubcommands},
+	{"snapshot", snapshotSubcommands},
 }
 
 // rootAliases 是根级别名 → 实际命令（§14.5）：别名未文档化，agent 就永远
@@ -173,11 +202,15 @@ func TestRootHelpCoversCommands(t *testing.T) {
 			t.Errorf("根帮助缺少根命令 %q（§14.5：根帮助必须覆盖全部分发命令）", name)
 		}
 	}
-	// 任务组段落与 taskSubcommands 同源比对——实录：该段落曾漏
-	// set-base-branch（§14.5），同一盲区不许无测试地复发。
-	for _, sub := range taskSubcommands {
-		if !strings.Contains(out, "task "+sub) {
-			t.Errorf("根帮助任务组缺少 task %s（§14.5：任务组段落须覆盖全部子命令）", sub)
+	// 子命令组段落逐组前缀精确比对——实录：任务组曾漏 set-base-branch、
+	// 会话组曾漏 session log，而当时会话组只断言了组名子串（§14.5）。
+	// 同一盲区不许无测试地复发。
+	for _, g := range rootSubcommandGroups {
+		for _, sub := range g.list {
+			if !strings.Contains(out, g.group+" "+sub) {
+				t.Errorf("根帮助%s组缺少 %s %s（§14.5：子命令组段落须覆盖全部子命令）",
+					g.group, g.group, sub)
+			}
 		}
 	}
 	for _, a := range rootAliases {
@@ -236,4 +269,297 @@ func TestContextHelpDoesNotExecute(t *testing.T) {
 			t.Errorf("context 帮助应覆盖模式与 compile 子命令，得到: %s", out)
 		}
 	}
+}
+
+// helpShortCircuit 是「根命令 + 帮助令牌 → 用法里必须出现什么」的完整表（R5）。
+//
+// 表必须**全**：只补一组正是本轮实测的复发形态——session 组漏了 session log，
+// 而当时 help_test.go 对 session 组只断言组名子串，`session record` 一行就让
+// 断言为真。新增 help 短路时在这里加一行，三种令牌一次覆盖。
+//
+// tail 是帮助令牌**之后**的参数：parseArgs 保证选项可出现在任意位置
+// （cli.go §6），所以 `update --help --dry-run` 必须同样短路——那正是本轮
+// 实测时敲的那条命令。
+//
+// sub 非空时令牌落在**子命令之后**（`task list-archive --help`）：多子命令组
+// 里「组帮助」与「子命令自己的帮助」是两条独立路径，后者最容易漏。
+type helpShortCircuitCase struct {
+	name string // 根命令名（cli.go 分发 switch 里的那个名字）
+	sub  string // 子命令名；根级命令留空
+	tail []string
+	want []string
+}
+
+var helpShortCircuit = []helpShortCircuitCase{
+	// 多子命令组：令牌在子命令位。
+	{name: "task", want: []string{"specrune task", "--slug", "--no-start"}},
+	{name: "mem", want: []string{"specrune mem", "--platform", "--include-children"}},
+	{name: "snapshot", want: []string{"specrune snapshot", "--repo", "--full"}},
+	{name: "session", want: []string{"specrune session", "session record", "session log"}},
+	// 子命令级：令牌在子命令之后。前两条打各自的组帮助（taskHelp /
+	// sessionHelp），故 want 里断言的是组帮助的锚点而非子命令专有文案。
+	// session record 的 tail 带 --title：**带着必填参数**再问帮助才是真问题
+	// ——parseArgs 会把 --help 记成未知 bool 而把 --title 解析成标题，短路若
+	// 落在 --title 校验之后，这条命令会真的写 journal 并提交。
+	{name: "task", sub: "list-archive", want: []string{"specrune task", "list-archive"}},
+	{name: "session", sub: "record", tail: []string{"--title", "收口 help 短路"},
+		want: []string{"specrune session record", "--title"}},
+	// 单命令：令牌在参数位。
+	{name: "init", want: []string{"specrune init", "--developer", "--opencode"}},
+	{name: "context", want: []string{"specrune context", "--mode", "compile"}},
+	{name: "inject", want: []string{"specrune inject", "--prompt", "--quiet"}},
+	{name: "hook-serve", want: []string{"specrune hook-serve", "stdin", "session.context"}},
+	{name: "packages", want: []string{"specrune packages", "--json"}},
+	{name: "specs", tail: []string{"--check"}, want: []string{"specrune specs", "--check", "--package"}},
+	{name: "update", tail: []string{"--dry-run"}, want: []string{"specrune update", "--dry-run", "--migrate"}},
+	{name: "uninstall", tail: []string{"--dry-run"}, want: []string{"specrune uninstall", "--dry-run"}},
+	{name: "ablate", tail: []string{"--dry-run"}, want: []string{"specrune ablate", "specrune restore"}},
+	{name: "restore", tail: []string{"--dry-run"}, want: []string{"specrune restore", "--dry-run"}},
+	// 三条 stdlib flag 命令：帮助文本由 flag 包自己打印（经 parseFlagSet
+	// 中转到 stdout），-h/--help 返回 flag.ErrHelp 而非普通错误（R2）。
+	{name: "upgrade", want: []string{"upgrade", "-check"}},
+	{name: "platforms", want: []string{"platforms", "-json"}},
+	{name: "workflow", tail: []string{"--list"}, want: []string{"workflow", "-list", "-template"}},
+}
+
+// TestEveryCommandShortCircuitsHelp：每条实现了 help 短路的命令，三个帮助
+// 令牌都必须打印用法并退出码 0（§14「帮助路径不得触发执行」）。
+//
+// 走 app.Run 而不是直接调 cmdXxx：分发 switch 里删掉一个 case 时，直接调用
+// 仍然会通过——那样的「通过」什么也不证明（R4/R5 的反向验证就是靠这一层）。
+// App 的 Cwd 是无 .trellis 的临时目录，漏掉短路时命令会撞 requireRepo 报错。
+func TestEveryCommandShortCircuitsHelp(t *testing.T) {
+	for _, c := range helpShortCircuit {
+		for _, token := range []string{"help", "-h", "--help"} {
+			label := c.name
+			if c.sub != "" {
+				label += " " + c.sub
+			}
+			t.Run(label+" "+token, func(t *testing.T) {
+				app := newHelpApp(t)
+				args := []string{c.name}
+				if c.sub != "" {
+					args = append(args, c.sub)
+				}
+				args = append(append(args, token), c.tail...)
+				if code := app.Run(args); code != 0 {
+					t.Fatalf("specrune %v 应打印用法并退出码 0，实际退出码 %d", args, code)
+				}
+				out := stripANSI(app.Stdout.(*bytes.Buffer).String())
+				for _, w := range c.want {
+					if !strings.Contains(out, w) {
+						t.Errorf("specrune %v 的输出缺少用法片段 %q，得到:\n%s", args, w, out)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestHelpTokensHaveNoSideEffects：帮助令牌必须在任何写盘之前返回。
+//
+// 断言点是**磁盘**而不是退出码：本轮那条实测（`specrune update --help` 直接
+// 进入扫描）的退出码同样是 0，只断言退出码的用例会全绿通过。update /
+// uninstall / ablate / restore / init 都会真动用户文件，所以这里比对目录树指纹。
+func TestHelpTokensHaveNoSideEffects(t *testing.T) {
+	// 三条「不带 --repo 就会向上找 .trellis/」的命令一律显式锚定仓库根：
+	// 开发机上任意上级都可能存在真实 .trellis/，短路一旦失效就会命中它。
+	for _, c := range []struct {
+		name string
+		args []string // 已按 --repo 锚定
+	}{
+		{"update", []string{"update", "--help", "--force"}},
+		{"uninstall", []string{"uninstall", "--help", "--yes"}},
+		{"ablate", []string{"ablate", "--help", "--yes"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, _ := initProject(t)
+			t.Setenv("SPECRUNE_ABLATION_STATE_ROOT", t.TempDir())
+			// 把受管文件改成「用户改过」的样子：update 少了短路就会走
+			// --force 把它覆盖回去（与 TestUpdateDetectsUserModification 同夹具）。
+			wf := filepath.Join(root, ".trellis", "workflow.md")
+			raw, err := os.ReadFile(wf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(wf, append(raw, []byte("\n\n# my own note\n")...), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			before := treeFingerprint(t, root)
+
+			app := &App{
+				Version: "0.1.0", Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{},
+				Stdin: strings.NewReader(""), Cwd: root,
+			}
+			args := append(append([]string{}, c.args...), "--repo", root)
+			if code := app.Run(args); code != 0 {
+				t.Fatalf("specrune %v 应退出码 0，实际 %d", args, code)
+			}
+			if got := treeFingerprint(t, root); got != before {
+				t.Fatalf("specrune %v 有写盘副作用：help 必须先于一切副作用返回", args)
+			}
+		})
+	}
+
+	// restore：先真的消融出一个事务，「短路没生效」才有东西可还原。
+	t.Run("restore", func(t *testing.T) {
+		root, _ := initProject(t)
+		t.Setenv("SPECRUNE_ABLATION_STATE_ROOT", t.TempDir())
+		app := &App{
+			Version: "0.1.0", Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{},
+			Stdin: strings.NewReader(""), Cwd: root,
+		}
+		if err := app.cmdAblate([]string{"--yes", "--repo", root}); err != nil {
+			t.Fatalf("消融失败: %v", err)
+		}
+		ablated := treeFingerprint(t, root)
+		if code := app.Run([]string{"restore", "--help", "--yes", "--repo", root}); code != 0 {
+			t.Fatalf("restore --help 应退出码 0，实际 %d", code)
+		}
+		if got := treeFingerprint(t, root); got != ablated {
+			t.Fatal("restore --help 有写盘副作用：help 必须先于一切副作用返回")
+		}
+		// 反证：短路没有把还原「顺手做掉」——真跑一次 restore 仍能拿回项目。
+		if err := app.cmdRestore([]string{"--yes", "--repo", root}); err != nil {
+			t.Fatalf("还原失败: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(root, ".trellis", "workflow.md")); err != nil {
+			t.Fatalf("真还原之后 workflow.md 应回来: %v", err)
+		}
+	})
+
+	// init：目标目录是当前目录，所以给一个空目录——少了短路，--pi 会把整棵
+	// 脚手架写进去。
+	t.Run("init", func(t *testing.T) {
+		dir := t.TempDir()
+		app := &App{
+			Version: "0.1.0", Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{},
+			Stdin: strings.NewReader(""), Cwd: dir,
+		}
+		before := treeFingerprint(t, dir)
+		args := []string{"init", "--help", "--pi", "--force", "--developer", "bob"}
+		if code := app.Run(args); code != 0 {
+			t.Fatalf("specrune %v 应退出码 0，实际 %d", args, code)
+		}
+		if got := treeFingerprint(t, dir); got != before {
+			t.Fatalf("specrune %v 有写盘副作用：help 必须先于一切副作用返回", args)
+		}
+	})
+
+	// session record：会写 journal + index.md **并 git commit**，是全仓最贵的
+	// 一处失控，所以这一条必须**带 --title**。
+	//
+	// 只测 `session record --help` 是测不出真问题的：没有 --title 时
+	// flags.flag("title") 为空，命令在 usage 校验那里就退出了（退出码 2），
+	// 短路有没有生效根本走不到同一段代码。带上 --title 后，title 校验这道
+	// 门槛被满足，短路若落在它之后就一路走到 AddSession——真写盘、真提交。
+	// 那正是 parseArgs 兜底分支把 --help 记成 bools["help"] 造成的
+	// （cli.go §6：位置之后的未知 flag 记为真）。
+	t.Run("session record", func(t *testing.T) {
+		root, _ := initProject(t)
+		app := &App{
+			Version: "0.1.0", Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{},
+			Stdin: strings.NewReader(""), Cwd: root,
+		}
+		before := treeFingerprint(t, root)
+		journalBefore := trellis.ActiveJournalFile(root)
+		args := []string{"session", "record", "--title", "ask for help", "--help", "--repo", root}
+		if code := app.Run(args); code != 0 {
+			t.Fatalf("specrune %v 应退出码 0，实际 %d", args, code)
+		}
+		if got := treeFingerprint(t, root); got != before {
+			t.Fatalf("specrune %v 有写盘副作用：help 必须先于 --title 校验与 requireRepo 返回", args)
+		}
+		// 反证：短路没有把「记一笔」顺手做掉——journal 编号没有前进，
+		// 而真跑一次 record 会立刻写下 journal-N.md。
+		if got := trellis.ActiveJournalFile(root); got != journalBefore {
+			t.Fatalf("session record --help 不该留下 journal：%q → %q", journalBefore, got)
+		}
+	})
+
+	// hook-serve：这里没有磁盘可断言——它的副作用是**对管道读一帧、写一帧响应**。
+	// 少了短路时人直接跑它会读到 EOF 然后 return nil：退出码 0、零输出，
+	// 正是 §16.2 反对的「谎报成功」。所以断言点是 stdout 上「没写出响应帧」。
+	t.Run("hook-serve", func(t *testing.T) {
+		var stdin bytes.Buffer
+		// 一条合法请求帧：真进了 serve 循环就必定回一帧带 Content-Length 的响应。
+		if err := ipc.WriteMessage(&stdin, []byte(`{"id":7,"method":"workflow.state","params":{}}`)); err != nil {
+			t.Fatal(err)
+		}
+		app := &App{
+			Version: "0.1.0", Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{},
+			Stdin: &stdin, Cwd: t.TempDir(),
+		}
+		if code := app.Run([]string{"hook-serve", "--help"}); code != 0 {
+			t.Fatalf("hook-serve --help 应退出码 0，实际 %d", code)
+		}
+		out := stripANSI(app.Stdout.(*bytes.Buffer).String())
+		if !strings.HasPrefix(out, "specrune hook-serve") {
+			t.Fatalf("hook-serve --help 应先打用法（没进 serve 循环），实际输出:\n%s", out)
+		}
+	})
+
+	// task list-archive：纯读命令，磁盘指纹不变，所以断言点是**没真的去列归档**。
+	// 少了短路时 `--help` 落进 arg(0) 被当月份，撞 archiveMonthRe 报
+	// 「月份格式应为 YYYY-MM」；裸 `help` 同样撞——两个令牌两种报错，都是把
+	// 帮助令牌当成用户输入。
+	t.Run("task list-archive", func(t *testing.T) {
+		root, _ := initProject(t)
+		for _, token := range []string{"help", "-h", "--help"} {
+			app := &App{
+				Version: "0.1.0", Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{},
+				Stdin: strings.NewReader(""), Cwd: root,
+			}
+			args := []string{"task", "list-archive", token, "--repo", root}
+			if code := app.Run(args); code != 0 {
+				t.Fatalf("specrune %v 应退出码 0，实际 %d", args, code)
+			}
+			out := stripANSI(app.Stdout.(*bytes.Buffer).String())
+			// 判据是「打头那行」而不是某个词：`已归档任务` 同时出现在
+			// taskHelp 的 `list-archive [YYYY-MM]  列出已归档任务` 一行里，
+			// 拿它当子串断言只会恒真。
+			if !strings.HasPrefix(out, "specrune task") {
+				t.Fatalf("specrune %v 真去列归档了（应先打用法）：\n%s", args, out)
+			}
+			if !strings.Contains(out, "list-archive") {
+				t.Fatalf("specrune %v 的输出应含用法，得到:\n%s", args, out)
+			}
+			if stderr := app.Stderr.(*bytes.Buffer).String(); strings.Contains(stderr, "月份格式") {
+				t.Fatalf("specrune %v 把帮助令牌当月份校验了：%s", args, stderr)
+			}
+		}
+	})
+}
+
+// treeFingerprint 汇总一棵目录树的指纹：相对路径 + 目录/文件标记 + 内容哈希。
+//
+// 用**内容**而不是 mtime：文件系统的 mtime 精度不一，mtime 会把「内容没变的
+// 一次重写」误报成副作用；而真正的写盘一定会改内容或增删条目。
+func treeFingerprint(t *testing.T, root string) string {
+	t.Helper()
+	var b strings.Builder
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, rerr := filepath.Rel(root, path)
+		if rerr != nil {
+			return rerr
+		}
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			fmt.Fprintf(&b, "d %s\n", rel)
+			return nil
+		}
+		raw, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return rerr
+		}
+		fmt.Fprintf(&b, "f %s %x\n", rel, sha256.Sum256(raw))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("扫描目录树失败: %v", err)
+	}
+	return b.String()
 }
