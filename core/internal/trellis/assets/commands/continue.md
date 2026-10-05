@@ -39,8 +39,10 @@ not itself approve implementation.
   was folded into `completed`); both are still read for older repositories.
 - `canceled` → abandoned, not finished. There is no wrap-up and it must not be
   flipped to completed — that would erase the record of why. Archive it to close
-  the record, or pick it up again with `specrune task set-status <task>
-  in_progress` followed by `specrune task start <task>` (either order).
+  the record, or pick it up again with `specrune task start <task>` — it flips
+  the status back to `in_progress` and records the pickup in `notes`, but cannot
+  know how far you got, so add `--note "…"` via
+  `specrune task set-status <task> in_progress` to say so.
 - no task bound → run the `specrune-start` flow instead of guessing
 
 **Step numbers are deliberately absent from this table.** This command is shared
