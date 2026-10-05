@@ -31,8 +31,7 @@ skill for which to reach for.
 
 ## Step 3: Workflow overview
 
-The phase index, request triage rules, and step list parsed from
-`.trellis/workflow.md`:
+The phase index and request triage rules parsed from `.trellis/workflow.md`:
 
 ```bash
 specrune context --mode phase
@@ -73,10 +72,26 @@ From Step 1 you know the bound task and its status:
   ```bash
   specrune task start <task>
   ```
-- **Status `in_progress`** → resume at the right step:
+- **Status `in_progress`** → the step depends on how far it got, and the numbers
+  depend on which workflow template this project uses (`native` runs Phase 3 as
+  `3.1/3.2/3.3/3.4`, `tdd` as `3.1/3.2/3.3`). Route by role, then resolve the
+  number:
   ```bash
-  specrune context --mode phase --step 2.1
+  specrune context --mode phase      # phase index for this project's template
+  specrune context --mode phase --step <N.N>
   ```
+  Implementation not started → the implement step. Done but unchecked → the
+  quality check step. Checked → the spec update, commit and archive steps.
+  For most projects `/specrune-continue` answers this for you.
+- **Status `completed` or `done`** → the work is finished but not yet archived.
+  Phase 3 remains: the spec update, the commit, then
+  `specrune task archive <task>`.
+- **Status `canceled`** → the task was abandoned, not finished. There is no
+  wrap-up to do and it must not be flipped to completed. Archive it to close the
+  record, or pick it up again with `specrune task start <task>` — it flips the
+  status back to `in_progress` and records the pickup in `notes`. It cannot know
+  how far you got, so add `specrune task set-status <task> in_progress --note
+  "…"` to say so.
 
 ---
 
@@ -90,4 +105,6 @@ From Step 1 you know the bound task and its status:
 | Stuck / fixed the same bug multiple times | `specrune-break-loop` |
 | Learned something worth capturing | `specrune-update-spec` |
 
-Full rules and anti-rationalization table in `.trellis/workflow.md`.
+Each step's full text lives in `.trellis/workflow.md`; load one on demand with
+`specrune context --mode phase --step N.N`. The per-turn breadcrumb names the
+skill to load for whichever phase you are in.
