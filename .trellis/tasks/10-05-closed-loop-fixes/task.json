@@ -18,7 +18,9 @@
   "commit": null,
   "pr_url": null,
   "subtasks": [],
-  "children": [],
+  "children": [
+    "10-05-breadcrumb-task-placeholder"
+  ],
   "parent": null,
   "relatedFiles": [],
   "notes": "",

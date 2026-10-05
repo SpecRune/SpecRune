@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"判据收紧：凡写「刻意如此」须能指出上游或显式决策记录为据（R2 不删模板行的依据）；测试纪律"}
+{"file":".trellis/spec/backend/storage-guidelines.md","reason":"上游格式只读兼容纪律：模板不得偏离上游逐字对齐"}
+{"file":".trellis/spec/guides/test-thinking-guide.md","reason":"同族兄弟路径每条都要有用例：6 个状态块 + 2 个 inline 变体逐块断言"}
+{"file":".trellis/spec/guides/karpathy-ponytail-thinking-guide.md","reason":"最小改动阶梯：R1 只填值不删行，R2 模板一字不动"}
