@@ -1003,6 +1003,22 @@ func MigrationsForVersion(from, to string) []MigrationItem {
 	}
 	var out []MigrationItem
 	for _, item := range AllMigrations() {
+		// safe-file-delete 刻意排除在版本区间之外（§37.3）。它由
+		// ClassifySafeFileDeletes 直接读 AllMigrations() **全量**判定——
+		// 幂等、哈希受控、不需要 --migrate，因此「升到哪个版本才生效」
+		// 对它没有意义。ClassifyMigrations 也显式跳过它。
+		//
+		// 混进这里只会带来两个副作用，两个都是这次加条目时暴露出来的：
+		// ① 版本区间内有它就会命中 `len(pending) > 0`，让一次空升级
+		//    打印「分析迁移…／没有需要应用的迁移。」的噪声；
+		// ② MigrationMetadataFor 靠 MigrationsForVersion 非空就判
+		//    Breaking，于是普通升级被误标成破坏性升级——直接违反 §37.2
+		//    判据 3「不属破坏性变更」。今天不炸只是因为硬闸门恰好还要求
+		//    pendingCount > 0，而 safe-file-delete 不进那四个桶：
+		//    **安全性来自偶然耦合，不是来自设计。**
+		if item.Type == MigrationSafeFileDelete {
+			continue
+		}
 		if CompareVersions(item.Version, from) <= 0 {
 			continue
 		}

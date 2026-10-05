@@ -1,0 +1,4 @@
+{"file": "docs/需求规格.md", "reason": "行为权威：新增 §37 孤儿资产清理，并补 v0.1.2 存量交代漏掉的 .agents/skills/ 一项"}
+{"file": ".trellis/spec/backend/disk-format.md", "reason": ".template-hashes.json 的落盘契约：清单键与模板集的差集如何被剪除"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "注释写为什么、提交前静态检查门禁与测试闸门"}
+{"file": ".trellis/spec/guides/failure-mode-thinking-guide.md", "reason": "孤儿文件是典型的隐形失败模式——无报错、无症状、长期误导"}
