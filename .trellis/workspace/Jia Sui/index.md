@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 49
+- **Total Sessions**: 51
 - **Last Active**: 2026-10-05
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1358 | Active |
+| `journal-1.md` | ~1404 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 51 | 2026-10-05 | 闭环修复总账收官：N10 捡回 canceled + C6 {task} 槽位 | `635e5bf`, `bc7569b`, `b286db2`, `65f8baa` | `master` |
 | 49 | 2026-10-05 | C5 ValidateWorkflow 落实必做步可达性：注释宣称的不变量本就没实现 | `13798ab`, `9eaea4b` | `master` |
 | 48 | 2026-10-05 | C4 流程表面一致性：共享命令按职责路由，两处失实描述按实现纠正 | `0367e8f`, `1875696` | `feature/workflow-consistency` |
 | 47 | 2026-10-05 | C3 面包屑路由层：块内容能驱动 step 与 skill | `d6a9717` | `master` |
