@@ -1,0 +1,3 @@
+{"file": "docs/需求规格.md", "reason": "§39 逐条对照：tdd 块对齐、native 重编号、continue.md 去编号化、两处死链、路由分支、门槛归属、D8/D9 失实描述"}
+{"file": ".trellis/spec/guides/test-thinking-guide.md", "reason": "跨模板一致性必须双向断言——只测 native 会漏掉 tdd 的缺口（D1 正是这样漏的）"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "复核两份模板逐字一致、注释解释为什么、每条 AC 有测试守护"}

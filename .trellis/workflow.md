@@ -195,11 +195,11 @@ Verify, update the specs that the change made stale, commit, and archive.
 ```
 [workflow-state:completed]
 Phase 3 — Finish. Active task: {task}
-Step 3.3 spec update — load the specrune-update-spec skill. Read the target spec
+Step 3.2 spec update — load the specrune-update-spec skill. Read the target spec
 file before editing it (a duplicate section is worse than a missing one), and skip
 typo-level changes: that noise buries the real updates.
-Step 3.4 commit code and spec updates together.
-Step 3.5 verify every acceptance criterion in prd.md, then: specrune task archive <task>
+Step 3.3 commit code and spec updates together.
+Step 3.4 verify every acceptance criterion in prd.md, then: specrune task archive <task>
 Full text of any step: specrune context --mode phase --step N.N
 [/workflow-state:completed]
 
@@ -261,9 +261,14 @@ specrune context --mode phase --step 1.1
 specrune task create "<title>" --slug <ascii-slug> --description "<what this task delivers>"
 ```
 
-Creating a task activates it for this session, which moves the breadcrumb to
-`[workflow-state:planning]`. A task is a commit point: once it exists, the rest of
-this phase has somewhere to write its conclusions.
+A task is a commit point: once it exists, the rest of this phase has somewhere
+to write its conclusions.
+
+Binding it to this session is best-effort, not part of this step. When a session
+identity is available, creating a task also points the breadcrumb at
+`[workflow-state:planning]`; run from a bare shell (no session identity) or with
+`--no-start` and nothing is bound — the task is still created, and step 1.4 binds
+it. Do not check for a bound task to find out whether you are in Phase 1.
 
 #### 1.1 Requirement exploration `[required · repeatable]`
 
@@ -318,6 +323,11 @@ specrune specs
 specrune task start <task>
 ```
 
+Ask the user before running this. Activation is where the plan stops being a draft:
+`task start` flips the status and binds the pointer, so anything the user wanted
+changed in `prd.md` has to be settled first. Show the slug, the goal and the
+acceptance criteria, wait for a yes, then run it.
+
 This binds the task to this session, flips `planning` → `in_progress`, and records
 the checked-out branch. The breadcrumb moves to `[workflow-state:in_progress]`.
 
@@ -355,13 +365,13 @@ layer a correction on top of a wrong shape — the result reads as intentional.
 
 ## Phase 3: Finish
 
-#### 3.2 Debug retrospective `[on demand]`
+#### 3.1 Debug retrospective `[on demand]`
 
 If this task cost more than it should have, write down why while it is still
 fresh. A retrospective that names a specific cause ("the spec said X but the code
 did Y") is worth keeping; one that says "more testing needed" is not.
 
-#### 3.3 Spec update `[required · once]`
+#### 3.2 Spec update `[required · once]`
 
 If this change introduced a pattern, contract or convention that the specs do not
 describe, update them now. Read the target spec file before editing it — a
@@ -370,12 +380,12 @@ duplicate section is worse than a missing one.
 Skip this for changes that introduce nothing new. Updating specs for a typo fix
 is noise that makes the real spec changes harder to find.
 
-#### 3.4 Commit changes `[required · once]`
+#### 3.3 Commit changes `[required · once]`
 
 Commit the code and the spec updates together. A spec change without the code it
 describes cannot be reviewed.
 
-#### 3.5 Wrap-up reminder
+#### 3.4 Wrap-up reminder
 
 Verify every acceptance criterion in `prd.md` before archiving. Then:
 
@@ -383,9 +393,12 @@ Verify every acceptance criterion in `prd.md` before archiving. Then:
 specrune task archive <task>
 ```
 
-Archive flips the status to `completed`, records the date, unlinks children, clears
-the session pointers aimed at it, moves the directory to
-`.trellis/tasks/archive/<YYYY-MM>/`, and commits.
+Archive flips the status to `completed`, unlinks children, clears the session
+pointers aimed at it, moves the directory to `.trellis/tasks/archive/<YYYY-MM>/`,
+and commits. Two details are deliberate: a `canceled` task keeps its status and
+its empty completion date (archiving it as finished would erase the record of
+why), and an already-set `completedAt` is never overwritten — that date is the
+day the work finished, not the day it was filed away.
 
 ## Customizing the Workflow
 
