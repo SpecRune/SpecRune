@@ -213,32 +213,28 @@ return 0**，不进命令表。
 
 `silentExit`（`task.go:1176`）的 `Error()` 返回占位串，**永不被打印**。
 
-### `silentExit` 全包 6 处使用
+### `silentExit` 全包 7 处使用
 
 | 位置 | 码 | 理由 |
 |---|---|---|
 | `task current` 三处 | `task.go:354` / `:370` / `:375` | 无活跃任务是**正常结果**。渲染成红色错误会让脚本 `if specrune task current >/dev/null` 噪声满屏 |
-| `task validate` **仅文本路径** | `task.go:993` | 见下方疑似缺陷 |
+| `task validate` **两处** | `task.go:994` / `:1007` | 两侧都返回：退出码与输出形态无关（需求规格 §45.4）。json 侧载荷已输出过，只需退出码 |
 | `specs --check` 两处 | `context.go:282` / `:296` | 两侧都返回 |
 
-### ⚠️ 疑似缺陷：`task validate --json` 的退出码与文本路径不一致
+### ~~⚠️ 疑似缺陷：`task validate --json` 的退出码与文本路径不一致~~（2026-10-05 已修）
+
+**已由需求规格 §45 裁决并修复**，此处留档说明它曾经的样子：
 
 ```
-文本路径： problems > 0  → return &silentExit{code: 1}        （task.go:984-993）
-json 路径： 直接 return a.printJSON(...)                      （task.go:981-983）
-           → 有 problems 也拿退出码 0
+修复前 文本路径： problems > 0  → return &silentExit{code: 1}
+       json 路径： 直接 return a.printJSON(...)  → 有 problems 也拿退出码 0
 ```
 
-对照 `specs --check`：**两侧都返回 `silentExit`**（`context.go:277-285` / `:293-297`），
-且 `context.go:271-272` 的注释明说：
-
-> 「退出码与输出形态无关，json 也不例外，否则 CI 里 `--json` 会让闸门静默失效」
-
-**证据**：同一仓库内两条同类闸门，一条两侧一致、一条只有文本侧。
-后果：`specrune task validate <ref> --json` 在 CI 里**永远绿灯**。
-
-**本文只记录证据，不改代码。** 改法有两种（统一到 `specs --check` 两侧返回；
-或明确记录 `task validate --json` 是「报告型」命令），**属另一次裁决**。
+两条同类闸门里一条两侧一致、一条只有文本侧，`task validate <ref> --json` 因此永远绿灯。
+`44bc562` 把它记进本文件的「必测项」与「待裁决」；本轮按 `specs --check`
+（`context.go:271-284`）的形状统一为两侧返回 `silentExit`，并由
+`task_validate_test.go` 的四个格子锁住。**教训不变**：一条命令的退出码语义要有号——
+「代码里碰巧对」不等于「有契约」，下一次重构照样能改回去。
 
 ---
 
@@ -442,7 +438,7 @@ if flags.boolFlag("json") {
 | `boolFlags` 漏声明的后果 | 未声明的 `--x` 会吃掉下一个 token（这是**已知行为**，测试要锁住它） |
 | `raw` vs `flag` | `--note=""` 与未传 `--note` 的行为差异 |
 | 清单完整性 | 根清单、task 清单、组帮助**三处**同批改（`help_test.go:104` / `:167`） |
-| 退出码与形态无关 | 凡有 `--json` 的命令，**两侧退出码必须相同**（`specs --check` 是范本，`task validate` **反例**） |
+| 退出码与形态无关 | 凡有 `--json` 的命令，**两侧退出码必须相同**（`specs --check` 与 `task validate` 均为范本，需求规格 §45.4） |
 
 ---
 
@@ -471,7 +467,7 @@ if err != nil { return err }
 
 | 项 | 现状 | 证据 |
 |---|---|---|
-| `task validate --json` 退出码恒 0 | 文本侧返 `silentExit{1}`，json 侧直接 return | `task.go:981-983` vs `:984-993`；对照 `context.go:271-272` 注释 |
+
 | `session` 未知子命令不附清单 | 与 `task` / `mem` / `snapshot` 不一致 | `session.go:79` |
 | 三条 stdlib `flag` 命令解析错误 → 退出码 1 | 而 `parseArgs` 路径的用法错是 2 | `upgrade.go:86-87` / `platforms.go:19` / `workflow.go:37` |
 | `platforms` / `workflow` 静默忽略位置参数 | `upgrade` 显式拒绝 | `platforms.go` / `cli/workflow.go` |
