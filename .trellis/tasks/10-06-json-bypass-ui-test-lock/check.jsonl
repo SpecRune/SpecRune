@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/cli-command-surface.md","reason":"验收 §3 已从「无任何测试锁」改为有锁、且覆盖数与实测一致"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"验收断言点是真输出而非函数调用"}

@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/storage-guidelines.md","reason":"验收项目锁契约仍成立且三平台一致"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"验收 R3 的测试真在 Windows 上执行、而非换个方式 skip"}
