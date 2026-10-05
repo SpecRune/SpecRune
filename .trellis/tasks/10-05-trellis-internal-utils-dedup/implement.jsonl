@@ -1,0 +1,4 @@
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"R1 直接命中「同一个规则的两份副本」这个场景，动手前先读判据"}
+{"file":".trellis/spec/backend/storage-guidelines.md","reason":"R2 的落点：config.yaml 解析与受管文件清单的关系"}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"R1 路径判定涉及各落盘位置与符号链接边界，职责边界从这里查"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"R1/R2 都是行为敏感的归并，测试锁定是唯一安全网"}

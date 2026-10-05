@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/ipc-protocol.md","reason":"熔断 3 次/冷却 30s、两侧微缓存上限分侧写（pi 16 / OpenCode 64）的契约来源，本次要改的正是熔断计数语义"}
+{"file":".trellis/spec/backend/injection-chain.md","reason":"[workflow-state:*] 推导与渲染、skip_keyword 匹配的宿主侧链路，R1 改的是这条链的入口"}
+{"file":".trellis/spec/backend/logging-guidelines.md","reason":"降级必须可观测：熔断与跳过注入都要留 debug 日志，R3 的告警文案受此约束"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"测试纪律：断言点要选行为而非存在性，这是 R4 的判据来源"}
