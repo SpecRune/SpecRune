@@ -1250,3 +1250,29 @@ octagram 实现子代理上报「工作流状态块与实际不符」确诊为�
 ### Next Steps
 
 - 接着做闭环修复 C2（资产生命周期，P0，与 C1 无依赖）：删 .agents/skills/specrune-channel/ 6 个文件并清 .trellis/.template-hashes.json 里 6 条 channel 哈希——它当前就在 available_skills 里、description 精准命中「派 agent」类真实意图，会教模型执行已删除的 specrune channel 命令；同时让 AnalyzeChanges 覆盖「清单有、模板集没有」的差集（updater.go:79-83 只遍历 templates），否则下一个被删的资产会同样隐形。C2 需要先在 docs/需求规格.md 加 §37（现有最大 §36）。父台账见 .trellis/tasks/10-05-closed-loop-fixes/prd.md，含 N1-N4 计划外发现。
+
+
+## Session 46: C2 资产生命周期：孤儿清理与 update 差集可见
+<!-- trellis-session: v=2 fp=8fdd702667c8e50e -->
+
+**Date**: 2026-10-05
+**Task**: C2 资产生命周期：孤儿清理与 update 差集可见
+**Branch**: `master`
+
+### Summary
+
+闭环修复 C2。specrune-channel 是 v0.1.2 已整体删除的特性，其 skill 却仍留在 .agents/skills/ 且当前可被模型加载——6 个文件里 69 处 specrune channel 引用全部失效，而它的 description 精准命中「派 agent」「跨 agent 评审」这类高频意图。修法不是手删文件（只修好本仓库），而是启用早已存在却从未被使用的 MigrationSafeDelete 机制：枚举、分类、展示、执行、清单剪除全部接线完毕，缺的只是一条迁移条目。覆盖 .agents/skills 与 .pi/skills 两个路径根（后者服务没跑过需 --migrate 的 rename-dir 迁移的存量用户）。自愈结果：实跑 update 后 6 文件消失、空目录消失、清单 6 条键剪除。顺带修掉本改动引入的两处回归：MigrationsForVersion 返回这 12 条导致空升级打印噪声、MigrationMetadataFor 据此把普通升级误判为破坏性——后者今天无害只因硬闸门恰好还要求 pendingCount > 0，属偶然耦合。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `fd2fd1f` | feat(core): 废弃资产自愈——safe-file-delete 首次投入使用（需求规格 §37） |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 接着做闭环修复 C3（面包屑路由层，P1，依赖 C1 已完成）：给 7 个 [workflow-state:*] 块补 skill 名与关键 step id——现状是 7 个块里 skill 名匹配数 0、step id 匹配数 0、required 字面量 0，所以逐轮通道无法驱动任何 step，也无法让宿主唤醒任何 skill。同时补 canceled 块（done 已随 C1 合并，但 canceled 至今无块，落零信息兜底）。注意三个谓词别混用：IsTerminalStatus 算完成、IsUnboundStatus 须清指针、IsActiveTask 是在手工作。规格扩 §36。父台账见 .trellis/tasks/10-05-closed-loop-fixes/prd.md，含 N1-N8 计划外发现；另有 N8（哈希失配报成「已改动，跳过」，无法区分用户改过与白名单抄错）明确留作独立任务。
