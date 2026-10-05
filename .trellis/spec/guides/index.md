@@ -127,7 +127,8 @@ lookalike stood in for the real thing:
 - [ ] Does each relative link in `.trellis/spec/` resolve to a file that exists?
 - [ ] For a package you documented, does the package list match the filesystem?
 
-→ Read [specrune-update-spec](../backend/index.md) for the mandatory code-spec shape.
+→ Read the [Backend spec index](../backend/index.md) for the mandatory code-spec shape
+  (七节表) and the repo-wide hard constraints.
 
 ---
 

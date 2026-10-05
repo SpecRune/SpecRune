@@ -73,16 +73,18 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 
 ### `.runtime/` 与 `.specrune/` 的判据：清空后能否重建
 
-两者都被 `.gitignore` 忽略（`scaffold.go` 的 `TrellisGitignore()` 写两条），因此
-「都是机器本地的运行时数据」**不构成搬迁理由**。
+两者都被 `.gitignore` 忽略（`trellis/scaffold.go:724` 的 `TrellisGitignore()` 生成，
+**已安装的 `.trellis/.gitignore` 实测 10 条**），因此「都是机器本地的运行时数据」
+**不构成搬迁理由**。
 
 **判据：这份数据被清空后能否重建？能 → `.runtime/`；不能 → `.specrune/`。**
 
 **不要用「谁写的」当判据。** `.runtime/` 里的 shell 票据（`.runtime/shell-tickets/`）
 是本工具的机制（上游靠 shell 前缀改写传会话身份，`docs/功能对比-与上游Trellis.md` §2.6
 标 ⬆），自有数据落 `.runtime/` 完全正常——因为它 30 秒 TTL，下个钩子立刻重写，清空
-无损失。同理 `ShellTicketLegacyDirName`（`active.go:53`，Cursor 专用的旧票据目录名，
-只读不写）也在 `.runtime/` 下。归属不构成隔离理由。
+无损失。同理 `ShellTicketLegacyDirName`（`trellis/active.go:56`，Cursor 专用的旧票据目录名
+`"cursor-shell"`，只读不写；声明的注释在 `:53`）也在 `.runtime/` 下。
+归属不构成隔离理由。
 
 | | `.runtime/`（可重建的状态） | `.specrune/`（不可重建的历史） |
 |---|---|---|

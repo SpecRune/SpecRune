@@ -16,6 +16,32 @@
 - 构建产物落仓库根 `bin/`，不进 Go module。
 - go-task 的 `dir` 必须写 task 级——**cmd 级 `dir` 会被静默忽略**（go-task 3.53.1
   实测）。
+- **release 的扩展名必须跟 matrix 的 GOOS 走**：`Taskfile.yml:43-45` 用
+  `{{if eq .ITEM.GOOS "windows"}}.exe{{end}}`，**不是 `{{exeExt}}`**——
+  `{{exeExt}}` 反映的是**宿主 OS**，在 Linux runner 上会给 linux / darwin 产物
+  也加 `.exe`。
+
+## CI 与工具链版本来源
+
+| 事实 | 锚点 |
+|---|---|
+| `ci.yml` **只在 `pull_request` 触发** | `.github/workflows/ci.yml:13-14` |
+| `release.yml` 只在 `push` 到 `v*` tag 触发 | `.github/workflows/release.yml:11-14` |
+| Go 工具链**单一来源是 `core/go.mod`**（`go 1.27` + `toolchain go1.27.1`），两个工作流都用 `go-version-file` | `core/go.mod:3` / `:5`；`ci.yml:31-32`；`release.yml:29` |
+| `golangci-lint` 在 CI **钉死 v2.14.0**（不走 `golangci-lint-action`） | `ci.yml:45-52`；`release.yml:45-49` |
+| `release.yml` **必须 `fetch-depth: 0`**（`git describe --tags` 要完整 tag 历史） | `release.yml:23-25` |
+| CI 跑的三步：`task test` → 装 lint → `task lint` → `task build` | `ci.yml:40-41` / `:54-55` / `:59-60` |
+
+> **⚠️ `ci.yml` 无 push、无 schedule —— master 直推不被门禁拦**（2026-10-05 记录）。
+> 这与「分支纪律」（禁止直接在 master 上提交）**构成一个真实缺口**：
+> 分支纪律是约定，CI 是机制，而**机制侧对 master 直推恰好不设防**。
+> 现状记录，不改配置。补 `push: branches: [master]` 或 schedule 是另一次裁决。
+
+> **本地 lint 版本可能与 CI 不同**：本地靠 scoop / `go install` 装 v2，
+> 装到的**未必是 v2.14.0**。`core/.golangci.yml` 是 v2 schema，
+> 换小版本可能改变默认 linter 集合或去重行为。
+> **判据**：本地红而 CI 绿（或反之）时，先比对 `golangci-lint version`，
+> 不要先去调规则。
 
 ## 静态检查：`go fix` 必跑
 
@@ -53,9 +79,12 @@
   staticcheck / unused。配置文件是 `core/.golangci.yml`（golangci-lint v2
   schema），只做两件事：豁免一类打印调用、关掉会截断告警的去重上限。
   除这两条外**不钉任何东西**——linter 集合跟着默认走，要加规则先改本节。
-- **`max-same-issues` 必须为 0**：golangci-lint 默认 `max-same-issues: 3`，
-  同一类告警只吐 3 条，实测 268 条 errcheck 只显示出 12 条，「看着快修完了」
-  是截断造成的错觉。配置里关掉上限，报出来的才是全部。
+- **`max-same-issues` 与 `max-issues-per-linter` 必须都为 0**（`core/.golangci.yml:17-18`）：
+  golangci-lint 默认 `max-same-issues: 3`、`max-issues-per-linter: 50`，
+  同一类告警只吐 3 条、单 linter 最多 50 条——实测 268 条 errcheck 只显示出 12 条，
+  「看着快修完了」是截断造成的错觉。配置里把两个上限都关掉，报出来的才是全部。
+  > **2026-10-05 修正**：本节上一版只提 `max-same-issues`，漏了
+  > `max-issues-per-linter`。**两个键都影响可见告警的条数**，只关一个仍然截断。
 - **必须带 `./...`、必须在 `core/` 下跑**（module 边界见
   [directory-structure.md](./directory-structure.md)）。
 - **工具缺失即失败**：不在 PATH 就该失败。Taskfile 的 precondition 打印安装
@@ -159,7 +188,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 
 | 类别 | 判据 | 实例 |
 |------|------|------|
-| **ASCII-only，构造上就安全** | 值域被正则或字面量约束成 ASCII，大小写映射不可能分叉 | `session.go:624,642` 折叠 git OID（`commitTokenRe` 已限定 7-40 位十六进制）；`yaml.go:275` 解析布尔标量；`cli.go:365` / `task.go:857` 折叠 flag 取值 |
+| **ASCII-only，构造上就安全** | 值域被正则或字面量约束成 ASCII，大小写映射不可能分叉 | `session.go:624,642` 折叠 git OID（`commitTokenRe` 已限定 7-40 位十六进制）；`yaml.go:275` 解析布尔标量；`cli.go:366`（`boolFlag` 折叠 `--x=true/yes/1/on`）/ `task.go:895`（`add-context` 折叠 `action` 取值） |
 | **走别的等价实现，理由在案** | 不是 `jscompat`，但同样是 full case mapping，且现场有论证 | `initbootstrap.go:54` `var lowerCaser = cases.Lower(language.Und)`（x/text）而非 `jscompat`——理由是 slug 语义要求「先小写再 NFKD 分解」，组合记号要落进非字母数字类被换成 `-` |
 
 **真正该盯的是第二类**：它绕开了「唯一出处」这条纪律，靠现场注释自证。
@@ -265,8 +294,11 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 - **改流程表面的措辞要同改 4 处，其中 1 处没有措辞守卫。** `canceled` 块的真值分三份
   （`DefaultWorkflowMD()` / `tddWorkflowMD()` + 安装副本 `.trellis/workflow.md`，
   `TestInstalledCanceledBlockMatchesTemplates` 逐字比对），但**共享命令的路由表是第四
-  处独立副本**——`core/internal/trellis/assets/commands/{start,continue}.md`，它会被装进
+  处独立副本**——`core/internal/trellis/assets/commands/` 下的**三个**文件
+  （`start.md` / `continue.md` / `finish-work.md`），它会被装进
   用户的仓库（`commandAsset` 读真文件而非 `assets.Commands()` 的编译期副本）。
+  > **2026-10-05 修正**：上一版写「`{start,continue}.md` 两个」，漏了
+  > `finish-work.md`。验证：`Get-ChildItem core/internal/trellis/assets/commands`。
   **这四处只有前三处有措辞断言**：`TestTerminalStatusesHaveRoutingBranches`
   （`workflow_consistency_test.go:309`）只查 `canceled`/`done`/`completed` 三个词**是否
   出现**，不查它周围说了什么。2026-10-05 改 `task start` 捡回语义时（§41），两份共享
@@ -277,11 +309,21 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   - `{task}`（花括号）是**待填的模板槽位**，逐轮渲染时必须填成
     `active.BreadcrumbID(root)`（需求规格 §42）。三处副本共 16 处：native 6
     （`scaffold.go:283/296/312/325/341/351`）、tdd 4（`workflowtemplates.go:145/162/178/189`）、
-    安装副本 6（`.trellis/workflow.md:139/152/168/181/197/207`），**每块恰好 1 处**。
+    安装副本 6（`.trellis/workflow.md:139/152/168/181/197/207`），**6 个含槽位的块各 1 处**
+    （`no_task` 与 `delegated` 两块**不含**槽位，见 `workflow.go:510-511`）。
   - `<task>`（尖括号）是**命令示例里的读法**——`specrune task show <task>` 这类，是上游
-    写给人看的说明文字，共 5 处（`completed` 1 + `canceled` 4）。**不填**：填了就是改写
-    交付给模型的命令原文，与「输出格式与上游逐字一致」冲突；模型能从首行
-    `Task: <id> (<status>)` 推出该代入什么。
+    写给人看的说明文字，**不填**：填了就是改写交付给模型的命令原文，与「输出格式与
+    上游逐字一致」冲突；模型能从首行 `Task: <id> (<status>)` 推出该代入什么。
+    安装副本实测**命中 6 行、共 7 处**（`:209` 一行 2 个）：`:202`（completed）、
+    `:209`（canceled，**2 个**）、`:210`（canceled）、`:212`（canceled）、
+    `:322`、`:392`。
+    **其中 5 处在含槽位的块内**（202 / 209×2 / 210 / 212 = completed 1 + canceled 4），
+    **另 2 处在步骤体里**（`:322` / `:392`）。
+    模板侧另有 `scaffold.go:346,353,354,356,466,536` 与
+    `workflowtemplates.go:184,191,192,194,230,271`。
+    > **2026-10-05 修正**：上一版写「共 5 处」，那**只数了 `{task}` 块内的那 5 处**，
+    > 漏掉步骤体里的 2 处。完整口径见
+    > [injection-chain.md](./injection-chain.md) §8 的表。
   - **代价已经付过一次**：2026-10-05 我给检查子代理的前提是「`canceled` 块含 3 处
     `{task}`」——实为 1 处 `{task}` + 4 处 `<task>`。假前提本身无害，但它让检查去核
     「计数是否自洽」，才顺藤摸出测试注释把两种形态混为一谈。`grep -c '\-task'` 之类的
@@ -303,12 +345,18 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 - **断言「产出物 X」的用例，必须有一条走完整提交路径的**。用 `NoCommit: true`
   搭夹具**会把断言里最要紧的那一段静默清零**：它不报错，只是让「产出物是否进了
   提交」这一段从未被执行。2026-10-05 实测：决策回写的降级用例
-  （`TestArchiveTaskDegradesWhenNoSpecEntries`）带 `NoCommit: true`，于是「层降级 +
-  自动提交」这个交叉格子零覆盖——调用点把「有告警」当成「没有产出文件」，降级时
-  文件永远留在工作区，而正常路径的用例因为 `len(warns)==0` 让两个条件恰好等价，
-  **全套测试照样全绿**。两个用例各自成立，交叉格子是空的。
+  （`TestArchiveTaskDegradesWhenNoSpecEntries`）一度带 `NoCommit: true`，于是
+  「层降级 + 自动提交」这个交叉格子零覆盖——调用点把「有告警」当成「没有产出
+  文件」，降级时文件永远留在工作区，而正常路径的用例因为 `len(warns)==0` 让两个
+  条件恰好等价，**全套测试照样全绿**。两个用例各自成立，交叉格子是空的。
+  - **✅ 已修复（2026-10-05）**：该用例**现在刻意不设 `NoCommit`**——
+    `decisionrecord_test.go:296-297` 的注释明写「覆盖降级路径**刻意不**设
+    `NoCommit`，否则『层降级 + 自动提交』会被隐式耦合，覆盖不到且容易绿；
+    曾经这里是 `NoCommit: true`，覆盖不到的同时还容易绿」。
+    签名注释里也留了同一句（`:294-295`）。
   - 判据：夹具若关掉了某条路径的开关，而该路径正是被测行为的一部分，这个用例就
-    不覆盖它。要么另加一条不关开关的，要么在用例名/注释里写明它刻意不覆盖什么。
+    不覆盖它。要么另加一条不关开关的，要么在用例名/注释里**写明它刻意不覆盖什么**。
+    这条判据不变——修复后的做法是**把它写进注释**，让下一个人不用重新推一遍。
 - **变异验证只认「红在断言上」，不认「红在编译上」**。改坏代码看用例红不红，是判断
   一个用例**有没有价值**的唯一手段（永真断言照样绿）。但变异本身必须编译通过：
   2026-10-05 第一次变异删掉了一处声明，结果是 `build failed`——那对「这个断言

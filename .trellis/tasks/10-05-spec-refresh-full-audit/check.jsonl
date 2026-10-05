@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/index.md","reason":"文件清单与实际文件一一对应"}
+{"file":".trellis/spec/backend/disk-format.md","reason":"跨语言磁盘契约，改键名必须先改这里"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"引用纪律与测试纪律，新写入的断言点不得违背已有教训"}
