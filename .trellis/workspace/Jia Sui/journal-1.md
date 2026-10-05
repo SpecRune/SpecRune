@@ -1561,3 +1561,31 @@ memory-guidelines 的基线重生成 recipe 因 -update-parity 恒 PASS 而在�
 - InitializeHashes 递归扫全 .trellis/ 且排除名单不含 .trellis/agents/，一条清单条目等于对从未写过的文件的常驻 unlink 授权——已记入 storage-guidelines.md，需独立任务
 - master 领先 origin/master 26 个提交，待 push（上轮遗留）
 - ci.yml 只在 pull_request 触发，master 直推不被门禁拦（上轮遗留，机制侧未设防）
+
+
+## Session 55: 把 6 条审计遗留项落成 5 个任务（按根因拆，planning 态待批准）
+<!-- trellis-session: v=2 fp=52a4251167eb0435 -->
+
+**Date**: 2026-10-06
+**Task**: 把 6 条审计遗留项落成 5 个任务（按根因拆，planning 态待批准）
+**Branch**: `master`
+
+### Summary
+
+上一条 journal（会话 54）的 Next Steps 里写着 pidAlive Windows 互斥与 InitializeHashes 清单归属两条缺陷需独立任务。本轮把它们连同另外 4 条 spec 疑似缺陷一起落成 5 个任务，Next Steps 随之刷新——否则下一个会话会照着「需独立任务」重复建一遍。6 条遗留项按根因拆成 5 个：ablation-lock-windows-mutex 与 manifest-ownership-scope 各独立（都是安全边界，改动风险高需独立复核）；json-bypass-ui-test-lock 与 cli-usage-error-consistency 是护栏与一致性；ci-push-trigger 收机制侧缺口。每条 prd 都带本会话亲自核实的证据与 file:line 锚点，共 26 条验收标准，全部要求反向验证证据；5 个任务的 implement/check manifest 均已策展非空，否则 task start 会拒绝。建任务不等于实现授权，5 个都停在 planning。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `769f671` | chore(task): 建 5 个任务追踪审计遗留项 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 进第一个任务 10-06-ablation-lock-windows-mutex：先复核 prd 无遗漏，给用户看最终规划摘要并等批准，再 specrune task start（不要直接开写）。理由是消融是本工具唯一会批量移动/删除用户文件的操作，而项目锁在 Windows 上形同虚设。
+- master 领先 origin/master 31 个提交待 push（本会话全程未推）
+- 其余 4 个任务同批建好、均 planning 态：manifest-ownership-scope、json-bypass-ui-test-lock、cli-usage-error-consistency、ci-push-trigger。前两个建议次序是 ablation-lock -> manifest-ownership -> json-bypass -> cli-usage -> ci-push
