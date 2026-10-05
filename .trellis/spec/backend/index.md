@@ -114,10 +114,10 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
 
 | 疑似缺陷 | 证据 | 详见 |
 |---|---|---|
-| `task validate --json` 有 problems 也**退出码 0** | `cli/task.go:981-983` 直接 return；文本侧 `:984-993` 返 `silentExit{1}`。对照 `context.go:271-272` 注释：「退出码与输出形态无关，json 也不例外，否则 CI 里 `--json` 会让闸门静默失效」 | [cli-command-surface.md](./cli-command-surface.md) §5 |
+| ~~`task validate --json` 有 problems 也**退出码 0**~~ **已修（2026-10-05，`2753c9e`）** | 缺陷形态：json 侧 `cli/task.go:1003` 直接 return、文本侧 `:1016` 返 `silentExit{1}`。对照 `context.go:271-272` 注释：「退出码与输出形态无关，json 也不例外，否则 CI 里 `--json` 会让闸门静默失效」。**现两侧同返 `silentExit`**，下面两处锚点即修好后的代码 | [cli-command-surface.md](./cli-command-surface.md) §5 |
 | `ci.yml` **只在 `pull_request` 触发**，master 直推不被门禁拦 | `.github/workflows/ci.yml:13-14`（无 push、无 schedule）。与「分支纪律」构成真实缺口：约定侧禁直推，机制侧恰好不设防 | [quality-guidelines.md](./quality-guidelines.md)「CI 与工具链版本来源」 |
 | `jscompat.String` 的注释与代码不一致 | 注释说「走 json 编码作为兜底」（`jscompat/jscompat.go:216`），`default:` 实际返回空串（`:231-232`） | [jscompat-primitives.md](./jscompat-primitives.md) §10 |
 | `mem` 里有 4 份与 `jscompat` **逐字符等价**的副本 | `isTrue`（`mem/mem.go:802`）/ `ParseDate`（`:419`）/ `isoFromTime`（`:394`）/ `ISODatePrefix`（`:434`）；另有 `mem/phase.go:194` 内联重写 ECMAScript 空白集 | [jscompat-primitives.md](./jscompat-primitives.md) §5 |
 | `--json` 绕过 ui **无任何测试锁** | 全包 33 个检查点全靠作者记得 `return` | [cli-command-surface.md](./cli-command-surface.md) §3 |
 | `context --mode` 未知值**静默落 default** | `cli/context.go:182-184`，白付一次 git 采集（约 372ms） | [injection-chain.md](./injection-chain.md) §3 |
-| `session` 未知子命令**不附子命令清单** | `cli/session.go:79`，与 task / mem / snapshot 的「一次报错完成自我纠正」纪律不一致 | [cli-command-surface.md](./cli-command-surface.md) §4 |
+| `session` 未知子命令**不附子命令清单** | `cli/session.go:35`，与 task / mem / snapshot 的「一次报错完成自我纠正」纪律不一致 | [cli-command-surface.md](./cli-command-surface.md) §4 |
