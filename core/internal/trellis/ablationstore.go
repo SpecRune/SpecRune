@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -1097,10 +1096,63 @@ func acquireAblationLock(paths TransactionPaths) error {
 		if holderPid > 0 && pidAlive(holderPid) {
 			return fmt.Errorf("该项目已有另一个消融操作在进行中（pid %d）。", holderPid)
 		}
-		// 持锁进程已经死了：删掉 stale 锁，再试一次原子创建。
+		// 存活探测说持锁者没了，但年龄还不够老——不回收（见 ablationLockStaleAge
+		// 的论证）。这道闸门只为「探测再次失效」兜底，所以它只能挡住回收，
+		// 永远不会自己触发回收：一次运行中的长消融因此不可能被年龄误判成 stale。
+		//
+		// 两种「不回收」给两种措辞：年龄读不出来（stat 失败）和年龄不够老是
+		// 不同的事实，混成一句话就会对用户谎报「才 0s 前创建」。
+		holder := fmt.Sprintf("持锁进程 pid %d 看起来已不在", holderPid)
+		if holderPid <= 0 {
+			holder = "锁里读不出持锁进程 pid"
+		}
+		age, aged := lockFileAge(paths.LockFile)
+		switch {
+		case !aged:
+			return fmt.Errorf("项目锁 %s 已存在（%s，且读不出锁文件的年龄，无法判断它是不是崩溃残留）。"+
+				"为避免与仍在运行的消融并发，本次不回收它；请确认没有消融在跑之后手动删除该文件。",
+				paths.LockFile, holder)
+		case age < ablationLockStaleAge:
+			return fmt.Errorf("项目锁 %s 已存在（%s，但锁文件才 %s 前创建，不足 %s 的残留阈值）。"+
+				"为避免与仍在运行的消融并发，本次不回收它；请确认没有消融在跑之后手动删除该文件。",
+				paths.LockFile, holder, age.Round(time.Second), ablationLockStaleAge)
+		}
+		// 持锁进程确认已死且锁文件已老：删掉 stale 锁，再试一次原子创建。
 		_ = os.Remove(paths.LockFile)
 	}
 	return fmt.Errorf("无法获取消融操作锁，请重试。")
+}
+
+// ablationLockStaleAge 是「一把锁有多老之后才允许按残留回收」。
+//
+// 它只可能**挡住**回收，永远不会自己触发回收（回收仍要求存活探测先说
+// 「持锁者已死」），所以「一次运行中的长消融被年龄误判成 stale」这条误伤
+// 在结构上就不可能发生——这条约束是选这个量级的唯一理由。
+//
+// 存在的意义是纯兜底：pidAlive 万一再次失效（Windows 上就曾恒为 false），
+// 每个在用锁都会被当成残留删掉，两个消融并发进入、后者覆盖前者的暂存区。
+// 消融是本工具唯一会批量移动/删除用户文件的操作，并发的代价远高于多等一会儿，
+// 所以宁可挡错、不可放错。
+//
+// 量级取 1 小时：一次消融要哈希并搬走整个 `.trellis/`，正常在秒级到分钟级
+// 收敛，1 小时有十倍以上的余量，即使磁盘极慢或仓库极大也远不到；而崩溃之后
+// 最坏也只多挡一个小时，不会把项目永久锁死。
+const ablationLockStaleAge = time.Hour
+
+// lockFileAge 返回锁文件的年龄。取不到（文件已被删、stat 失败）时返回 false，
+// 调用方按「不可信」处理——与存活探测同一个默认值方向：拿不准就不删。
+func lockFileAge(lockFile string) (time.Duration, bool) {
+	info, err := os.Stat(lockFile)
+	if err != nil {
+		return 0, false
+	}
+	age := time.Since(info.ModTime())
+	if age < 0 {
+		// 文件时间戳落在未来（时钟回拨、跨时区拷贝）。负年龄不是「很老」，
+		// 归零让它落到「不够老」那一侧。
+		return 0, true
+	}
+	return age, true
 }
 
 func releaseAblationLock(paths TransactionPaths) {
@@ -1118,27 +1170,13 @@ func releaseAblationLock(paths TransactionPaths) {
 // 之所以需要它：锁文件里记的是 pid，而一个崩掉的进程不会回来删自己的锁。
 // 没有存活判定时，一次 ablate 崩溃会让这个项目永久无法再消融——用户看到的
 // 是「已有另一个操作在进行中」，而那个操作早就不存在了。
+// 探测本身按平台分文件（processalive_windows.go / processalive_unix.go），
+// 因为两者的信号语义不可通约：Windows 上 os.Process.Signal 只实现 Kill，
+// 「Signal(0) 探存活」在那里恒失败，实现放在同一文件里就只能靠 IsWindows()
+// 分支把同一个错探针写两遍。
 func pidAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	if IsWindows() {
-		// Windows 的 FindProcess 对任何 pid 都返回一个句柄，必须真正探一次。
-		if err := proc.Signal(syscall.Signal(0)); err != nil {
-			_ = proc.Release()
-			return false
-		}
-		_ = proc.Release()
-		return true
-	}
-	if err := proc.Signal(syscall.Signal(0)); err != nil {
-		_ = proc.Release()
-		return false
-	}
-	_ = proc.Release()
-	return true
+	return processAlive(pid)
 }
