@@ -23,6 +23,17 @@ import (
 // 一轮。保留循环而不是直接跑一次是为了让 EOF 与畸形输入都有确定的收束方式：
 // 出现不可恢复的解帧错误即结束服务，不在坏流上继续读（§4.3-3）。
 func (a *App) cmdHookServe(args []string) error {
+	// §14「帮助路径不得触发执行」，而这条比人机命令更硬：桥是宿主 popen 出来的
+	// IPC 子进程，**唯一的输入输出就是管道**。少了短路，`hook-serve --help`
+	// 会去读 stdin 上的第一帧——宿主那侧此刻通常什么都没写，于是读到 EOF
+	// 直接 return nil：退出码 0、零输出。调用方看到「成功」却什么都没拿到，
+	// 这正是 §16.2 反对的谎报成功。短路必须早于碰 stdin。
+	flags := parseArgs(args, "help", "h")
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.hookServeHelp()
+		return nil
+	}
+
 	if a.Stdin == nil {
 		return fmt.Errorf("hook-serve 需要 stdin")
 	}
@@ -67,6 +78,35 @@ func (a *App) cmdHookServe(args []string) error {
 			return nil
 		}
 	}
+}
+
+// hookServeHelp 打印注入桥的用法（§14：帮助路径不得触发执行）。
+func (a *App) hookServeHelp() {
+	fmt.Fprint(a.Stdout, `specrune hook-serve — 逐轮注入桥：stdin/stdout 上的帧协议
+
+用法:
+  specrune hook-serve
+
+这条命令不是给人敲的：它由宿主扩展（Pi / OpenCode）用 popen 起成一个子进程，
+一帧请求进去、一帧响应出来，宿主随即关闭 stdin，本进程终止。**人直接跑它
+通常只会立刻收到 EOF 然后退出，零输出**——没有请求就什么都没有，不是坏了。
+
+协议（LSP 式分帧，与 ipc 套接字同一分帧）:
+  请求  Content-Length: <字节数>\r\n\r\n{"id":<n>,"method":"<方法>","params":{...}}
+  响应  Content-Length: <字节数>\r\n\r\n{"id":<n>, ...该方法自己的字段...}
+
+方法:
+  session.context   编译会话上下文，返回 text / stable / volatile / status
+  workflow.state    返回当前阶段的注入块，返回 block / skipped / status
+
+帧协议走 stdin/stdout，不是套接字：无常驻进程、无监听端口、无鉴权面
+（需求规格 §26.1）。请求参数自带 repoRoot/contextKey，所以本命令不认
+--repo。每个方法有各自的应答预算（§26.2），超预算即结束服务且**不写响应**——
+迟到几百毫秒的答案对宿主与「本轮没拿到」价值相同，却会让日志显示
+「注入成功」。
+
+  help, -h, --help   显示本帮助
+`)
 }
 
 // hookServeBudgets 是逐轮往返的预算档位表（需求规格 §26.2）。

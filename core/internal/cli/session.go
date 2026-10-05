@@ -29,7 +29,19 @@ func (a *App) cmdSession(args []string) error {
 	case "log":
 		return a.cmdSessionLog(args)
 	case "", "help", "-h", "--help":
-		fmt.Fprint(a.Stdout, `用法: specrune session <子命令> [选项]
+		a.sessionHelp()
+		return nil
+	}
+	return usagef("未知的 session 子命令: %s", sub)
+}
+
+// sessionHelp 打印 session 族的用法（§14：帮助路径不得触发执行）。
+//
+// 子命令级的帮助令牌也走这里（`session record --help`）：组帮助的 record 与
+// log 两段本来就分开写，把 record 那一段再抄成一份独立文本只会让帮助与实现
+// 分叉——而帮助文本一旦与实现对不上号就没人再核。task 族用 taskHelp() 同理。
+func (a *App) sessionHelp() {
+	fmt.Fprint(a.Stdout, `用法: specrune session <子命令> [选项]
 
 子命令:
   record   把一次会话追加到 workspace 的 journal 并更新 index.md（写）
@@ -74,9 +86,6 @@ func (a *App) cmdSession(args []string) error {
 本命令给的是「做过什么、属于哪个任务、结果如何、接到哪」；问「当初为什么
 那么定」用 specrune mem（宿主原始对话记录，本机私有）。
 `)
-		return nil
-	}
-	return usagef("未知的 session 子命令: %s", sub)
 }
 
 // cmdSessionLog 读回 workspace 的会话时间线（journal 的读侧，写侧是 cmdSessionRecord）。
@@ -158,7 +167,21 @@ func (a *App) cmdSessionLog(args []string) error {
 }
 
 func (a *App) cmdSessionRecord(args []string) error {
-	flags := parseArgs(args, "no-commit", "stdin", "json")
+	flags := parseArgs(args, "no-commit", "stdin", "json", "help", "h")
+
+	// §14「帮助路径不得触发执行」，这里是全仓最危险的一处：record 会写
+	// journal + index.md **并 git commit**，而写进去的东西不可撤销。
+	//
+	// 短路必须早于下面两行——既早于 --title 校验，也早于 requireRepo。理由
+	// 不是顺序上的洁癖：parseArgs 的兜底分支把位置之后遇到的未知 flag 记成
+	// bools[name]=true（cli.go §6），于是 `session record --title X --help`
+	// 解析出 title="X" + help=true。短路若落在 title 校验**之后**，
+	// `--help` 的用户会拿到一条真记录加一次真提交——与 `update --help` 同类的
+	// 失控，且这里丢的是不可撤销的历史。
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.sessionHelp()
+		return nil
+	}
 
 	title := strings.TrimSpace(flags.flag("title"))
 	if title == "" {

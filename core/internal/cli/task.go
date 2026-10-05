@@ -533,7 +533,16 @@ var archiveMonthRe = regexp.MustCompile(`^\d{4}-\d{2}$`)
 // 不带月份列出各归档月份与任务数；带月份列出该月归档的任务目录。
 // 刻意不走守护进程：纯本地目录读取，同 task list-context 的处理。
 func (a *App) taskListArchive(args []string) error {
-	flags := parseArgs(args)
+	flags := parseArgs(args, "help", "h")
+	// §14「帮助路径不得触发执行」：短路必须早于 requireRepo 与月份校验。
+	// 少了它 `--help` 会落进 arg(0) 被当月份，撞 archiveMonthRe 报出
+	// 「月份格式应为 YYYY-MM」——把帮助令牌当成用户输入的报错，正是 §14.1
+	// 说的「agent 自我纠错通道被堵死」。
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.taskHelp()
+		return nil
+	}
+
 	root, err := a.requireRepo(flags)
 	if err != nil {
 		return err
