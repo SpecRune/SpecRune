@@ -215,37 +215,6 @@ func finishScrub(root map[string]any) ScrubResult {
 	return ScrubResult{Content: out, FullyEmpty: len(root) == 0}
 }
 
-// ScrubManagedMarkdownBlock 擦除受管 markdown 块。
-//
-// 找不到起止标记就原样返回——那意味着这份文件里根本没有我们的段落，删任何
-// 东西都是删用户的内容。
-func ScrubManagedMarkdownBlock(content, startMarker, endMarker string) ScrubResult {
-	start := strings.Index(content, startMarker)
-	if start < 0 {
-		return ScrubResult{Content: content, FullyEmpty: false}
-	}
-	end := strings.Index(content[start:], endMarker)
-	if end < 0 {
-		return ScrubResult{Content: content, FullyEmpty: false}
-	}
-	blockEnd := start + end + len(endMarker)
-
-	merged := content[:start] + content[blockEnd:]
-	// 折叠删除留下的连续空行：三个以上压成两个，再去掉尾部空白。
-	merged = collapseBlankRe.ReplaceAllString(merged, "\n\n")
-	merged = strings.TrimRight(merged, " \t\r\n")
-	normalized := ""
-	if merged != "" {
-		normalized = merged + "\n"
-	}
-	return ScrubResult{
-		Content:    normalized,
-		FullyEmpty: strings.TrimSpace(normalized) == "",
-	}
-}
-
-var collapseBlankRe = regexp.MustCompile(`\n{3,}`)
-
 // =============================================================================
 // 规划
 // =============================================================================

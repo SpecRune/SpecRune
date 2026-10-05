@@ -18,8 +18,6 @@
 package jscompat
 
 import (
-	"math"
-	"strconv"
 	"strings"
 	"unicode/utf16"
 
@@ -173,74 +171,6 @@ const jsSpaceCutset = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004" +
 
 // Trim 等价于 JS 的 `String.prototype.trim()`。
 func Trim(s string) string { return strings.Trim(s, jsSpaceCutset) }
-
-// TrimEnd 等价于 JS 的 `String.prototype.trimEnd()`。
-//
-// 只去尾部而不是两端：`--stdin` / `--text-file` 读进来的正文里，**行首**的
-// 缩进是有意义的（一段粘贴进来的代码、一个 YAML 片段），而尾部空白几乎
-// 总是编辑器留下的。上游用 `trimEnd` 正是因为这一点。
-func TrimEnd(s string) string { return strings.TrimRight(s, jsSpaceCutset) }
-
-// Number 等价于「`typeof v === "number"` 且 `Number.isFinite(v)`」。
-//
-// 这是上游到处在用的类型判断。它拒绝 NaN 与 ±Inf，也拒绝字符串——JSON 里
-// 的 `"7"` 与 `7` 在这里结论相反，而上游确实依赖这个区别（`seq` 写成字符串
-// 的日志会被当成「没有 seq」）。
-func Number(v any) (float64, bool) {
-	switch n := v.(type) {
-	case float64:
-		if math.IsNaN(n) || math.IsInf(n, 0) {
-			return 0, false
-		}
-		return n, true
-	case float32:
-		f := float64(n)
-		if math.IsNaN(f) || math.IsInf(f, 0) {
-			return 0, false
-		}
-		return f, true
-	case int:
-		return float64(n), true
-	case int64:
-		return float64(n), true
-	default:
-		return 0, false
-	}
-}
-
-// String 近似 JS 的 `String(v)`，只覆盖 JSON 能出现的标量。
-//
-// 用于把「本该是字符串但实际不是」的字段渲染进错误信息。上游在这里会得到
-// `String(5) === "5"`、`String(true) === "true"`；对象与数组在 JS 里会得到
-// `[object Object]` / `a,b`，那些形状在本项目的调用点不可能出现，所以
-// 走 json 编码作为兜底而不是复刻那种字符串化。
-func String(v any) string {
-	switch t := v.(type) {
-	case nil:
-		return "null"
-	case string:
-		return t
-	case bool:
-		if t {
-			return "true"
-		}
-		return "false"
-	case float64:
-		// 与 JSON.stringify 的数字写法一致（整数不带小数点、大数走指数）。
-		return strconv.FormatFloat(t, 'g', -1, 64)
-	default:
-		return ""
-	}
-}
-
-// Truthy 是 JS 的真值判断（`=== true` 之外的宽松场景不要用它）。
-//
-// 这里刻意只接受真正的布尔 true：上游用的是 `ev.synthesized === true` 这种
-// 严格比较，把 `"true"` 或 1 当成真会改变 lifecycle 的投影结果。
-func Truthy(v any) bool {
-	b, ok := v.(bool)
-	return ok && b
-}
 
 // LocaleCompare 等价于 `a.localeCompare(b)` 的符号。
 //

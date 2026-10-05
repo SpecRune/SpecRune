@@ -38,62 +38,62 @@
 
 ## 2. 签名与「为什么不能用近似」
 
-大小写折叠用 `golang.org/x/text/cases.Lower(language.Und)`（`jscompat.go:38`），
+大小写折叠用 `golang.org/x/text/cases.Lower(language.Und)`（`jscompat.go:36`），
 缓存于包级 `lowerCaser`。**`language.Und` 因为 JS 的 `toLowerCase` 也语言无关**
-（带语言的是 `toLocaleLowerCase`，`jscompat.go:35-37`）。
-`LowerCase` 有 ASCII 快路径（`:51-68`）。
+（带语言的是 `toLocaleLowerCase`，`jscompat.go:33-35`）。
+`LowerCase` 有 ASCII 快路径（`:51-66`）。
 
 | 函数 | 签名 | 锚点 | 为什么不能用近似 |
 |---|---|---|---|
-| `LowerCase` | `func(string) string` | `jscompat.go:50` | Go 用 Unicode **简单**映射，JS 用**完整**映射。U+0130 上分歧：`"İstanbul"` → JS `i̇stanbul`（i + U+0307）、Go `istanbul`。**后果不是「两边都匹配不上」而是「一边匹配、另一边不匹配」**（`:45-49`） |
-| `UTF16Length` | `func(string) int` | `:81` | JS 数 UTF-16 码元。`len()` 把中文按 3 倍算；`RuneCountInString` 又把 emoji 少算一半。**本包可观测**：`chunkChars` 默认 400，一段中文按字节只剩 133 字 |
-| `RuneUnits` | `func(rune) int` | `:97` | `utf16.RuneLen` 对代理码元返 -1，兜一下避免原地打转 |
-| `ByteToUnit` | `func(text string, byteOff int) int` | `:108` | 字节偏移 → UTF-16 单元偏移。偏移落在字符之间时**向前取整** |
-| `UnitToByte` | `func(text string, unitOff int) int` | `:128` | 反向。取 n 个单元所涉字符的**首字节**，其余截掉 |
-| `UnitSlice` | `func(text string, start, end int) string` | `:149` | **声明了一处已知偏差**（`:145-148`）：单元偏移可能落在代理对中间，JS 切出**孤立代理**、Go 无法表示，向前取整到完整字符，**最多少一个字符** |
-| `Trim` | `func(string) string` | `:175` | JS 空白集与 Go `unicode.IsSpace` **不同**：JS 多 U+FEFF(BOM)、少 U+0085 |
-| `TrimEnd` | `func(string) string` | `:182` | **只去尾部**：正文里行首缩进是有意义的。YAML 片段要**保留**行首缩进，直接整体 trim 会糊掉 |
-| `Number` | `func(any) (float64, bool)` | `:189` | 拒绝 NaN/±Inf，**也拒绝字符串**——上游确实依赖这个区别（`seq` 写成字符串的日志被当成「没有 seq」，`:186-188`） |
-| `String` | `func(any) string` | `:217` | 只覆盖 JSON 能出现的标量 |
-| `Truthy` | `func(any) bool` | `:240` | 刻意**只接受真正的 bool `true`**：上游用 `=== true`，把 `"true"` / 1 当真会改变 lifecycle 投影结果 |
-| `LocaleCompare` | `func(a, b string) int` | `:257` | 码点序近似 `localeCompare`。**两处已知差异**：① 标点相对顺序（ICU 按 DUCET，`+`(0x2B) 在 `.`(0x2E) 前）② 同字母大小写（ICU `z` < `Z`，码点序 `Z` < `z`，`:248-250`）。**两处调用点的字符集都让差异显不出来** |
+| `LowerCase` | `func(string) string` | `jscompat.go:48` | Go 用 Unicode **简单**映射，JS 用**完整**映射。U+0130 上分歧：`"İstanbul"` → JS `i̇stanbul`（i + U+0307）、Go `istanbul`。**后果不是「两边都匹配不上」而是「一边匹配、另一边不匹配」**（`:45-49`） |
+| `UTF16Length` | `func(string) int` | `:79` | JS 数 UTF-16 码元。`len()` 把中文按 3 倍算；`RuneCountInString` 又把 emoji 少算一半。**本包可观测**：`chunkChars` 默认 400，一段中文按字节只剩 133 字 |
+| `RuneUnits` | `func(rune) int` | `:95` | `utf16.RuneLen` 对代理码元返 -1，兜一下避免原地打转 |
+| `ByteToUnit` | `func(text string, byteOff int) int` | `:106` | 字节偏移 → UTF-16 单元偏移。偏移落在字符之间时**向前取整** |
+| `UnitToByte` | `func(text string, unitOff int) int` | `:126` | 反向。取 n 个单元所涉字符的**首字节**，其余截掉 |
+| `UnitSlice` | `func(text string, start, end int) string` | `:147` | **声明了一处已知偏差**（`:143-146`）：单元偏移可能落在代理对中间，JS 切出**孤立代理**、Go 无法表示，向前取整到完整字符，**最多少一个字符** |
+| `Trim` | `func(string) string` | `:173` | JS 空白集与 Go `unicode.IsSpace` **不同**：JS 多 U+FEFF(BOM)、少 U+0085。cutset 在 `:169-170` |
+| `LocaleCompare` | `func(a, b string) int` | `:187` | 码点序近似 `localeCompare`。**两处已知差异**：① 标点相对顺序（ICU 按 DUCET，`+`(0x2B) 在 `.`(0x2E) 前）② 同字母大小写（ICU `z` < `Z`，码点序 `Z` < `z`，`:178-180`）。**两处调用点的字符集都让差异显不出来** |
 | `DecodeUTF8Lossy` | `func([]byte) string` | `utf8lossy.go:23` | 见 §4 |
 
-> **`String` 的一处不一致（待裁决）**：注释说「走 json 编码作为兜底」
-> （`jscompat.go:216`），但 `default:` 分支**实际 `return ""`**
-> （`jscompat.go:231-232`）。注释与代码不一致。现状记录在此，**改动属另一次裁决**。
+> **`TrimEnd` / `Number` / `String` / `Truthy` 已删除**（2026-10-05，`10-05-dead-code-cleanup`）：
+> 四者零调用方（限定调用与包内裸调用各查一遍，均零命中）。
+> `String` 原有的注释/代码不一致（注释说 json 编码兜底、`default:` 实际返 `""`）
+> **随函数一并消失**，不再是待裁决项。
 
 ### 时间原语
 
 | 函数 | 签名 / 值 | 锚点 | 为什么不能用近似 |
 |---|---|---|---|
-| `ISOMillisFormat` | `"2006-01-02T15:04:05.000Z"` | `time.go:15` | **不能用 `time.RFC3339Nano`**：它对整数秒省略小数、对非整毫秒输出 6/9 位，而**排序与去重都建立在这些字符串上**（`time.go:12-14`） |
-| `MaxTimeMillis` | `8.64e15` | `time.go:18` | JS Date 范围 |
-| `ToISOString` | `func(ms float64) (string, bool)` | `time.go:26` | 年份落在 0..9999 外时 JS 用**扩展年份**形（`+275760-09-13T…`，至少 6 位），Go `Format` 不自动这么写，**手工拼**（`:24-25`） |
-| `NowISO` | `func() (string, bool)` | `time.go:52` | `new Date().toISOString()` |
-| `ISOFromTime` | `func(t time.Time) string` | `time.go:118` | `t.UTC().Format(ISOMillisFormat)` |
-| `ISODatePrefix` | `func(t time.Time) string` | `time.go:121` | 日期前缀，供目录名/键使用 |
-| `ParseISOMillis` | `func(string) (float64, bool)` | `time.go:84` | ok=false **等于 NaN** |
-| `ParseDate` | `func(string) (time.Time, bool)` | `time.go:109` | 同上 |
-| `TrimLines` | `func(string) []string` | `time.go:130` | JS `.split("\n")` 等价 |
+| `ISOMillisFormat` | `"2006-01-02T15:04:05.000Z"` | `time.go:14` | **不能用 `time.RFC3339Nano`**：它对整数秒省略小数、对非整毫秒输出 6/9 位，而**排序与去重都建立在这些字符串上**（`time.go:11-13`） |
+| `MaxTimeMillis` | `8.64e15` | `time.go:17` | JS Date 范围 |
+| `ToISOString` | `func(ms float64) (string, bool)` | `time.go:25` | 年份落在 0..9999 外时 JS 用**扩展年份**形（`+275760-09-13T…`，至少 6 位），Go `Format` 不自动这么写，**手工拼**（`:23-24`） |
+| `ISOFromTime` | `func(t time.Time) string` | `time.go:114` | `t.UTC().Format(ISOMillisFormat)` |
+| `ISODatePrefix` | `func(t time.Time) string` | `time.go:117` | 日期前缀，供目录名/键使用 |
+| `ParseISOMillis` | `func(string) (float64, bool)` | `time.go:80` | ok=false **等于 NaN** |
+| `ParseDate` | `func(string) (time.Time, bool)` | `time.go:105` | 同上 |
 
-> **`ok == false` 是 NaN，不是「解析失败」**（`time.go:21-22`）。**调用方据此区分**
+> **`NowISO` / `TrimLines` 已删除**（2026-05-05 同批，`10-05-dead-code-cleanup`）：
+> 零调用方。要「当前时刻的 ISO 串」用
+> `ToISOString(float64(time.Now().UnixMilli()))`。
+
+> **`ok == false` 是 NaN，不是「解析失败」**（`time.go:20-21`）。**调用方据此区分**
 > 「用户给的时间串写错了」（报错退出）与「数据里的时间戳坏了」（放行），
 > **所以这里不做任何兜底**。加兜底会把这两个语义合并掉。
 
 ---
 
-## 3. 时区分叉（最易踩，`time.go:54-61`）
+## 3. 时区分叉（最易踩，`time.go:52-57`）
 
 | 形态 | 按哪个时区 |
 |---|---|
 | **仅日期形**（`2026-09-24` / `2026-09` / `2026`） | **UTC** |
 | **带时间的无时区形**（`2026-09-24T01:00:00`） | **本地** |
 
-`localISOLayouts`（`time.go:62-70`）是「按本地时区解析」的布局表。
+`localISOLayouts`（`time.go:58-66`）是「按本地时区解析」的布局表；
+`utcISOLayouts`（`:68-72`）管仅日期形。
 
 **同一份日志在 UTC+8 与 UTC 机器上解析成不同时刻。不是缺陷，是 JS 既定规则**
-（`time.go:54-61` 原文：「也不是缺陷——JS 两种形态都按**时间戳即真值**处理」）。
+（`time.go:57` 原文：「这不是缺陷而是 JS 的既定规则，上游继承了它，所以这里也照做」）。
 
 **可观测后果**：跨机器比较 `--since` 过滤结果会不一致。**判据不是「这条时间戳
 看起来对吗」，而是「它是日期形还是日期时间形」。**
@@ -138,15 +138,19 @@
 
 | jscompat 原语 | 仓内重复实现 | 等价性 |
 |---|---|---|
-| `Truthy` | `mem.isTrue` `mem/mem.go:802` | 逐字符等价 |
 | `ParseDate` | `mem.ParseDate` `mem/mem.go:419` | 逐字符等价 |
 | `ISOFromTime` | `mem.isoFromTime` `mem/mem.go:394` | 逐字符等价 |
 | `ISODatePrefix` | `mem.ISODatePrefix` `mem/mem.go:434` | 逐字符等价 |
-| `Number` | `mem.isFiniteNumber` `mem/mem.go:809` | 签名不同（收 `float64` 而非 `any`），语义近似 |
 | ECMAScript 空白集 | `mem/phase.go:194` 的 `isJSSpace` **内联重写**（`jsSpaceCutset` 未导出） | 值域一致但**是两份代码** |
 
-**前四个逐字符等价。** 任何一侧修 bug 都会让另一侧静默漂移——
+**前三个逐字符等价。** 任何一侧修 bug 都会让另一侧静默漂移——
 这正是本包要防的那类幽灵 bug，只是发生在仓内而不是跨上游。
+
+> `jscompat.Truthy` / `jscompat.Number` 已删除（2026-10-05，`10-05-dead-code-cleanup`），
+> 而 `mem.isTrue`（`mem/mem.go:802`）/ `mem.isFiniteNumber`（`:809`）**仍在使用**。
+> 于是这两处不再算「重复」——**仓内只剩一份**，但那份现在没有 `jscompat` 侧的对照物。
+> 若将来要恢复这两个原语，应让 `mem` 改调 `jscompat`（属
+> `10-05-mem-adapter-dedup`），而不是就地再写一遍。
 
 ### 调用点分布
 
@@ -169,13 +173,8 @@ import `jscompat`**（13 处调用）。**这不是技术约束，是历史分�
 
 | 函数 | 输入 | 返回 | 依据 |
 |---|---|---|---|
-| `LowerCase` | ASCII-only | 快路径，直接字节改写（`:60-68`） | 值域被构造约束成 ASCII |
-| `LowerCase` | 含非 ASCII | `lowerCaser.String`（完整映射） | — |
-| `Number` | `float64` NaN/±Inf | `(0, false)` | 对应 JS `Number.isFinite` |
-| `Number` | `string` | `(0, false)` | **刻意**：上游区分 typeof |
-| `String` | `nil` | `"null"`（`:219-220`） | 对齐 `String(null)` |
-| `String` | 非标量（对象/数组） | **`""`**（`:231-232`） | ⚠️ 与注释不一致，见 §2 |
-| `Truthy` | `"true"` / `1` | **`false`** | 对齐 `=== true` |
+| `LowerCase` | ASCII-only | 快路径，直接字节改写（`:58-66`） | 值域被构造约束成 ASCII |
+| `LowerCase` | 含非 ASCII | `lowerCaser.String`（完整映射，`:67`） | — |
 | `LocaleCompare` | 标点 / 同字母大小写 | **码点序**（与 ICU 不同） | 两处调用点字符集让差异显不出来 |
 | `UnitSlice` | 单元偏移落在代理对中间 | **向前取整，少一个字符** | 已声明偏差 |
 | `ToISOString` | 年份 < 0 或 > 9999 | **扩展年份形** `+YYYYYY-…` | 手工拼 |
@@ -245,8 +244,7 @@ k := jscompat.LowerCase(os.Getenv("SPECRUNE_PLATFORM"))
 | ISO 毫秒格式 | 整数秒**保留 `.000`**、非整毫秒**恰好 3 位** | **无覆盖**（`ISOMillisFormat` 零测试引用） |
 | 扩展年份 | 年份 275760 → `+275760-…`，**至少 6 位** | 间接：`mem/time_test.go` `TestToISOFromEpoch` |
 | 时区分叉 | 日期形按 UTC、日期时间形按本地，**两条各一个用例** | 有：`mem/time_test.go` `TestJSISOStringLocalRules` / `TestParseISOMillisMatchesNode` |
-| `Truthy` | `"true"` / `1` / `true` 三态分别断言 | **无覆盖** |
-| `Number` | 字符串被拒（对应「`seq` 是字符串 = 没有 seq」） | **无覆盖** |
+
 | 有损解码 | `E4 B8` → **1** 个 U+FFFD；`FF FE FD` → **3** 个 | 有：`mem/utf8lossy_test.go`（`TestDecodeUTF8LossyFixed` / `TestDecodeUTF8LossyCorpus`） |
 | 分块一致性 | 同一文件按不同块大小解码，结果**逐字节相同** | `mem/jsonwire_test.go` |
 | 变异验证 | 退回 `strings.ToLower` 时 `TestSlugifyDeveloperName` / `TestDetectPlatformFullCaseMapping` 的 U+0130 子用例**变红** | 见 quality-guidelines.md |
@@ -284,11 +282,11 @@ fmt.Println(jscompat.LowerCase("İstanbul"))
 
 | 项 | 现状 | 证据 |
 |---|---|---|
-| `String` 的注释与代码不一致 | 注释说「json 编码兜底」，`default:` 实际 `return ""` | `jscompat.go:216` vs `:231-232` |
-| `mem` 里的四份逐字符等价副本 | `isTrue` / `ParseDate` / `isoFromTime` / `ISODatePrefix` | 见 §5 |
+| ~~`String` 的注释与代码不一致~~ **已失效（2026-10-05，`10-05-dead-code-cleanup`）** | 该函数零调用方、已删除，**锚点一并消失** | — |
+| `mem` 里的三份逐字符等价副本 | `ParseDate` / `isoFromTime` / `ISODatePrefix` | 见 §5 |
 | `mem/phase.go` 内联重写 ECMAScript 空白集 | `isJSSpace`（cutset 未导出） | `mem/phase.go:194-200` |
-| `LocaleCompare` 的两处已知差异 | 标点相对顺序、同字母大小写 | `jscompat.go:245-250` |
-| `UnitSlice` 代理对边界偏差 | 最多少一个字符 | `jscompat.go:145-148` |
+| `LocaleCompare` 的两处已知差异 | 标点相对顺序、同字母大小写 | `jscompat.go:178-180` |
+| `UnitSlice` 代理对边界偏差 | 最多少一个字符 | `jscompat.go:143-146` |
 
 **本文件只记录，不裁决。** 裁决要走 `decisions/` 流程（见
 [decision-writeback.md](./decision-writeback.md)）。

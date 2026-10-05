@@ -3,7 +3,6 @@ package jscompat
 import (
 	"fmt"
 	"math"
-	"strings"
 	"time"
 )
 
@@ -47,9 +46,6 @@ func ToISOString(ms float64) (string, bool) {
 		int(t.Month()), t.Day(), t.Hour(), t.Minute(), t.Second(),
 		t.Nanosecond()/int(time.Millisecond)), true
 }
-
-// NowISO 返回当前时刻的 ISO 字符串，等价于 `new Date().toISOString()`。
-func NowISO() (string, bool) { return ToISOString(float64(time.Now().UnixMilli())) }
 
 // 无时区时间戳的解析布局，顺序即优先级。
 //
@@ -124,15 +120,4 @@ func ISODatePrefix(t time.Time) string {
 		return s
 	}
 	return s[:10]
-}
-
-// TrimLines 把逐行 trim 后的非空行收集起来——纯便利函数，供输出层使用。
-func TrimLines(s string) []string {
-	out := []string{}
-	for line := range strings.SplitSeq(s, "\n") {
-		if t := Trim(line); t != "" {
-			out = append(out, t)
-		}
-	}
-	return out
 }
