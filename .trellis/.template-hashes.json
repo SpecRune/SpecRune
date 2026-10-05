@@ -30,11 +30,6 @@
     ".pi/prompts/specrune-finish-work.md": "6dc3b37d2e31341972403021078ca7102e1a9d17732cecb7c1c9e2b07edcc0b3",
     ".pi/prompts/specrune-start.md": "165f28b7832d3de1c97550320648fd4e2feaf9cf1f5d20427c3cbab15946ab48",
     ".pi/settings.json": "9efee1247c350d0301c327ed3019bd6a0b66c34de7d2cecb6fc19bbe60999035",
-    ".trellis/agents/architect.md": "4128369b3130ac6eb3e42bf9f72df66d97a006d62d78947612eee4a933212b3b",
-    ".trellis/agents/check.md": "c7b8f92c4d99ffa983547425505baadf1f6f49b9d9a3033931df7573504e20dd",
-    ".trellis/agents/implement.md": "371982bdce46cc1ccec29fe342929dc1da8ee3ede3138e5d7a24582fce16f752",
-    ".trellis/agents/plan.md": "692755d53e10d1fcedfd6d70a9019f365b838ae56da7b5c7c93c1db44f0948d2",
-    ".trellis/agents/research.md": "9643879001e916bd9714ed2d3354b4d0b9ddfa2632e08c5b85233f6f598c09c2",
     ".trellis/config.yaml": "c695100b1982cf4be603943f6d26d9c168c33ac3353c0e8c2d5b28c2c59b6ca0",
     ".trellis/workflow.md": "24bd5062b5a14190e9049ae4dd5b635503451a9a2d75fed606db523bc47dff24"
   }
