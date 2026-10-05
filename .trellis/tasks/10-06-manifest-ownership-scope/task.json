@@ -2,7 +2,7 @@
   "id": "manifest-ownership-scope",
   "name": "manifest-ownership-scope",
   "title": "清单归属可追溯 + dry-run 诚实性",
-  "description": "【原标题「收敛 unlink 授权面」的论据已于 2026-10-06 实测证伪并降级】InitializeHashes 对 .trellis/ 递归盲扫、不问谁写的，磁盘上碰巧存在的文件被登记成受管清单条目。但原论据「清单条目 = 一次常驻 unlink 授权」不成立：BuildManagedRemovalPlan 恒设 RemoveWorkflow=true，ExecuteManagedRemovalPlan 据此 os.RemoveAll 整个 .trellis/（managedremoval.go:301/420-427），ablate 同样（lifecycle.go:1203-1216）——.trellis/ 下任何文件无论在不在清单都会被整树删掉。原引用的 5 条 .trellis/agents 条目也已不存在（清单 31 条中该目录条目 0 条，目录磁盘无、git 未跟踪）。降级后的实质问题有二：(1) dry-run 把用户自建文件列成「将删除」且不说明它不是本工具生成的，误导用户判断风险；(2) 清单条目无法回答「这个文件是我们写的吗」。且 .trellis/ 递归扫描承担 update 三向合并识别用户改过的 workflow.md/config.yaml 的职责，故不收窄扫描源。",
+  "description": "【原标题「收敛 unlink 授权面」的论据已于 2026-10-06 实测证伪并降级】InitializeHashes 对 .trellis/ 递归盲扫、不问谁写的，磁盘上碰巧存在的文件被登记成受管清单条目。但原论据「清单条目 = 一次常驻 unlink 授权」不成立：BuildManagedRemovalPlan 恒设 RemoveWorkflow=true，ExecuteManagedRemovalPlan 据此 os.RemoveAll 整个 .trellis/（managedremoval.go:301/420-427），ablate 同样（lifecycle.go:1203-1216）——.trellis/ 下任何文件无论在不在清单都会被整树删掉。原引用的 5 条 .trellis/agents 条目也已不存在（清单 31 条中该目录条目 0 条，目录磁盘无、git 未跟踪）。降级后的实质问题有二：(1) dry-run 把用户自建文件列成「将删除」且不说明它不是本工具生成的，误导用户判断风险；(2) 清单条目无法回答「这个文件是我们写的吗」。且 workflow.md / config.yaml 的清单条目只可能来自盲扫（InitializeHashes 的 TrackedPaths 分支显式跳过 .trellis/），而它们正是三向合并的基线——AnalyzeChanges 只对模板集合的 key 求值（updater.go:97-101），不在模板集里的 .trellis/ 键对合并一个值都求不到。故保留的是这两个条目的来源，不是「盲扫整体是合并基线」。",
   "status": "completed",
   "dev_type": null,
   "scope": null,
