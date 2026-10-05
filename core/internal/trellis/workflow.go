@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -20,6 +22,35 @@ var (
 	platformMarkerRe = regexp.MustCompile(`^\[(/?)([A-Za-z][^\[\]]*)\]\s*$`)
 	// 步骤标题：`#### 1.0 Title`
 	stepHeadingRe = regexp.MustCompile(`^####\s+(\d+\.\d+)\b.*$`)
+	// 带 `[required]` 标记的步骤标题。标记只在标题里（native 把它包在反引号里、
+	// tdd 裸写），所以判据是 `[required` 这个前缀而不是整个标记字面量。
+	requiredStepRe = regexp.MustCompile(`(?m)^####\s+(\d+)\.(\d+)\b[^\n]*\[required\b`)
+	// 面包屑块正文里对步骤的引用。捕获组 1 取的是 `step`/`steps` 之后的**整串**
+	// 编号（由 `citesStep` 解析），不是只取第一个——
+	//
+	// 三种写法都必须认，否则这条检查会自己制造假缺陷（把已被引用的必做步判成
+	// 「无人引用」）：
+	//
+	//   - `Step 2.1`             单点
+	//   - `steps 2.1 and 2.2`    并列。**native 的 `in_progress-inline` 块就是这么
+	//     写的**（`workflow.md:182`），且它是小写 `steps`
+	//   - `Steps 2.1-2.3`        区间。tdd 的 `in_progress` 块用这个
+	//
+	// 「只匹配第一个编号」的写法会让并列的第二项漏掉，而 native 的 base
+	// `in_progress` 块恰好单独提了 `Step 2.2` 兜住了它——**偶然耦合**：两份模板
+	// 都绿，但只要有人删掉 base 块那句，inline 块立刻变成假缺陷。
+	//
+	// 后接的分隔符集合必须与 `stepChainSplitRe` 的**并列**分隔符一致：捕获组
+	// 装不下的写法，切分时也无从谈起（只加一边会让 `Steps 2.1 then 2.2` 这类
+	// 悄悄只认第一项）。
+	// 连字符一并接受 `–` / `—`：真打不出 ASCII 连字符时人不该为此绕开。
+	stepRefRe = regexp.MustCompile(`(?i)\bsteps?\s+(\d+\.\d+(?:\s*(?:[-–—]|,|&|\band\b|\bthen\b|\bto\b|\bthrough\b)\s*\d+\.\d+)*)`)
+	// 引用串里的**并列**分隔符。区间分隔符不在此列——`2.1-2.3` 是一个区间，
+	// 必须整体进 `stepRangeRe`，被切成两半就丢了「端点之间全覆盖」的语义。
+	stepChainSplitRe = regexp.MustCompile(`(?i)\s*(?:,|&|\band\b|\bthen\b)\s*`)
+	// 引用串里的一个区间项：连字符族 + to/through。**不**在这里判断两端阶段号
+	// 是否一致——它只是形状匹配，「同阶段才插值」是 `rangeCites` 的判据。
+	stepRangeRe = regexp.MustCompile(`^(\d+)\.(\d+)\s*(?:[-–—]|\bto\b|\bthrough\b)\s*(\d+)\.(\d+)$`)
 	// 面包屑标签块：`[workflow-state:STATUS]` ... `[/workflow-state:STATUS]`
 	//
 	// 上游用的是 Python 的 `\1` 反向引用，而 Go 的 regexp 是 RE2——
@@ -547,11 +578,42 @@ func lastRune(s string) (string, int) {
 	return string(r), size
 }
 
-// ValidateWorkflow 做一次 workflow.md 的一致性自检，供控制台展示。
+// ValidateWorkflow 做一次 workflow.md 的一致性自检，唯一消费方是
+// `specrune task validate`（taskValidate → ValidateProject → 本函数）。
+// 结果原样打印给人看，不驱动任何自动修复。
 //
-// 校验的是上游用测试钉死的那条不变量：每个 `[required · once]`
-// 步骤都必须在其所属阶段的面包屑块里被提到——面包屑是唯一的逐轮通道，
-// 没提到的必做步骤会被 AI 静默跳过。
+// 检查项分两类。
+//
+// **结构自检**（下面的 4 项）：逐轮面包屑能不能构造出来——有章节、有块、
+// 有起点步骤、块非空。
+//
+// **必做步可达性**（§40.3 R1）：每个标了 `[required]` 的步骤，都必须被**某个
+// 状态与它所属阶段一致**的面包屑块正文提到。面包屑是唯一的逐轮通道，
+// 通道里没有的必做步会被 AI 静默跳过——不报错、不留痕，只是没做。
+// 判据是两个条件的合取：
+//
+//  1. 有 `[required]` 标记（`· once` 与 `· repeatable` 同等对待：两者都是闸门）
+//  2. 被至少一个**与阶段相符**的块提到——被错误阶段的块提到不算，模型在
+//     Phase 1 读到的块里看到「Step 2.1」，只会把它当背景说明
+//
+// 「引用」怎么认不算条件，是识别器的口径：单点 `Step 2.1`、并列
+// `steps 2.1 and 2.2`（native 的 inline 块）、区间 `Steps 2.1-2.3`（tdd）
+// 三种写法都认，见 `citesStep`。
+//
+// **建任务步豁免，判据是正文含建任务命令而不是编号**（§40.3 R2）。理由是它
+// 结构上不可能出现在自己阶段的块里：它执行时任务还不存在，此刻的通道是
+// `no_task` 块（`specrune task create` 就写在那里）。任何「必做步必须出现在
+// 其阶段块内」的检查都会把它报成缺陷——对每份模板都是假阳性，而假阳性会让
+// 用户学会忽略整条检查。写死 `1.0` 同样错：§39 R2 刚重编过 Phase 3 编号，
+// 按编号豁免等于给「重编编号」再开一个口子。
+//
+// 第 4 项检查（`w.Step("1.0")`）刻意保留对编号 `1.0` 的硬编码（§40.2 判据 4）：
+// 它假设的是「Phase 1 起点为 `1.0`」。两份模板当前都满足；模板重编 Phase 1
+// 编号时它会误报，届时按 §40.4 处理。
+//
+// 阶段 ↔ 状态的允许集合按阶段数字取（§40.3 R3），再与模板**实际存在**的块
+// 取交集——交集由 `stepReferencedInPhase` 遍历实际块时顺手完成：tdd 没有
+// `*-inline` 变体，它的块根本不会进入比对。
 func ValidateWorkflow(w *Workflow) []string {
 	if w == nil {
 		return []string{"workflow.md 不存在"}
@@ -572,5 +634,132 @@ func ValidateWorkflow(w *Workflow) []string {
 			issues = append(issues, fmt.Sprintf("`[workflow-state:%s]` 块内容为空", s))
 		}
 	}
+	issues = append(issues, w.requiredStepReachability()...)
 	return issues
+}
+
+// requiredStepReachability 报出「标了 `[required]` 却没有任何阶段相符的
+// 面包屑块提到」的步骤（§40.3 R1）。
+func (w *Workflow) requiredStepReachability() []string {
+	var issues []string
+	for _, m := range requiredStepRe.FindAllStringSubmatch(w.Text, -1) {
+		stepID := m[1] + "." + m[2]
+		// 判据是**内容**：正文里写着建任务命令的那一步（当前两份模板都是
+		// `#### 1.0`），逐轮通道是 `no_task` 而不是它自己的阶段。
+		if strings.Contains(w.Step(stepID), "specrune task create") {
+			continue
+		}
+		allowed := phaseStatuses(m[1])
+		// 阶段不在映射表里（用户自己加了 Phase 4 之类）就**没有判据**：既不知道
+		// 该由哪个状态承载这一步，硬报就是一条必然的假阳性——而假阳性会让用户
+		// 学会忽略整条检查（同 §40.4 豁免那条理由）。方向是漏报，可接受。
+		if len(allowed) == 0 {
+			continue
+		}
+		if w.stepReferencedInPhase(stepID, allowed) {
+			continue
+		}
+		issues = append(issues, fmt.Sprintf(
+			"步骤 %s 标了 `[required]`，但没有状态为 %s 的面包屑块提到它："+
+				"逐轮通道驱动不到它，该步骤会被静默跳过",
+			stepID, strings.Join(allowed, " / ")))
+	}
+	return issues
+}
+
+// stepReferencedInPhase 判断有没有状态在 allowed 里的块提到了它。
+//
+// allowed 只当**块名过滤器**用：遍历的是 workflow.md 里实际存在的块，
+// 所以模板没有的变体（tdd 无 `*-inline`）自然不进比对——§40.3 R3 要的
+// 「与模板实际存在的块取交集」就落在这里，不必由 phaseStatuses 过滤。
+func (w *Workflow) stepReferencedInPhase(stepID string, allowed []string) bool {
+	for _, blk := range findStateBlocks(w.Text) {
+		if !slices.Contains(allowed, blk.Name) {
+			continue
+		}
+		if citesStep(blk.Body, stepID) {
+			return true
+		}
+	}
+	return false
+}
+
+// phaseStatuses 列出某阶段的面包屑状态，按阶段数字取、不写死全表。
+//
+// 返回空切片表示**这个阶段没有已知映射**，调用方据此跳过——不是「这个阶段
+// 不该被任何块提到」。
+//
+// `*-inline` 是 codex inline 模式的产物（§38）：块不存在时 BuildBreadcrumb
+// 会退回基础块，所以**缺这个块不算缺陷**——缺基础块才是。写死一张
+// 「每阶段必有哪些块」的表会把这种可选变体变成误报源。
+func phaseStatuses(phase string) []string {
+	switch phase {
+	case "1":
+		return []string{StatusPlanning, StatusPlanning + "-inline"}
+	case "2":
+		return []string{StatusInProgress, StatusInProgress + "-inline"}
+	case "3":
+		return []string{StatusCompleted}
+	default:
+		return nil
+	}
+}
+
+// citesStep 判断一段正文是否提到了某个步骤。
+//
+// `stepRefRe` 捕获的是 `step`/`steps` 之后的**整串**编号，这里按
+// `stepChainSplitRe` 切成并列项，每项再交给 `stepRangeRe` 判是不是区间：
+//
+//   - 单点 `2.1`                     直接比字符串
+//   - 并列 `2.1 and 2.2`             切成两项，各自单点比较
+//   - 区间 `2.1-2.3`                 不切，按端点展开成 2.1 / 2.2 / 2.3
+//
+// 三种都必须处理，理由见 `stepRefRe` 的注释：漏掉任一种，这条检查就会把
+// **已被引用的必做步**报成「无人引用」——自己制造假缺陷，而假缺陷会教用户
+// 忽略整条检查。
+func citesStep(text, stepID string) bool {
+	for _, m := range stepRefRe.FindAllStringSubmatch(text, -1) {
+		for _, item := range stepChainSplitRe.Split(m[1], -1) {
+			item = strings.TrimSpace(item)
+			if item == "" {
+				continue
+			}
+			if item == stepID {
+				return true
+			}
+			if r := stepRangeRe.FindStringSubmatch(item); r != nil && rangeCites(r, stepID) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// rangeCites 判断一个区间项 `A.B-C.D` 是否覆盖 stepID。
+//
+// 两端点是文本里**明写**的编号，按字面计入，哪怕区间跨阶段——`Steps 2.1-3.1`
+// 确实提到了 2.1，把它一并丢掉等于让一条写着的引用不算引用。
+//
+// **插值**只在同阶段时做，因为插值的前提是「作者写 `2.1-2.3` 就是想让 2.1 到
+// 2.3 之间每一项都算数」。跨阶段时这个前提不成立：展开 `2.1-3.1` 会造出没人
+// 写过的 `3.0`——一个 Phase 3 的步骤，却由 Phase 2 的块背书，正是
+// `stepReferencedInPhase` 要防的「引用只在错误阶段的块」。
+func rangeCites(r []string, stepID string) bool {
+	if r[1]+"."+r[2] == stepID || r[3]+"."+r[4] == stepID {
+		return true
+	}
+	if r[1] != r[3] {
+		return false
+	}
+	lo, err1 := strconv.Atoi(r[2])
+	hi, err2 := strconv.Atoi(r[4])
+	if err1 != nil || err2 != nil || hi < lo {
+		return false
+	}
+	for n := lo + 1; n < hi; n++ {
+		if r[1]+"."+strconv.Itoa(n) == stepID {
+			return true
+		}
+	}
+	return false
 }
