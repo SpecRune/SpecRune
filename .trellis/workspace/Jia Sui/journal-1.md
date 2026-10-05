@@ -1302,3 +1302,30 @@ octagram 实现子代理上报「工作流状态块与实际不符」确诊为�
 ### Next Steps
 
 - 接着做闭环修复 C4（流程表面一致性，P1，依赖 C1 已完成）：tdd 模板与 native 的 Phase 3 编号冲突（workflowtemplates.go 是 3.1/3.2/3.3，native 是 3.2/3.3/3.4/3.5，而 continue.md:34-35 写死 3.3→3.4→3.5，启用 tdd 会让 spec update 与 commit 两个 gate 被静默跳过且不报错）；start.md:93 指向 workflow.md 里不存在的 anti-rationalization 小节（是整张 skill 路由表的页脚，死链）；start.md:34 声称 --mode phase 给「step list」但 PhaseIndex 输出段内 #### 数为 0；补 done/canceled 面包屑块与三个 command 的路由分支（canceled 块 C3 已做，路由分支仍缺）；「激活前先问用户确认」的门槛只活在 continue.md:30-31、不在 workflow.md 真值层；以及 N1——task create 声称会绑定会话但实测不绑，workflow.md:237 的描述与实现不符。注意 .trellis/workflow.md:381「Archive flips the status to completed」在 C1 之后已过时，归档属于 C4。父台账见 .trellis/tasks/10-05-closed-loop-fixes/prd.md，含 N1-N11；N10 是我故意留给用户裁决的设计问题（task start 是否该直接复活 canceled 任务）。
+
+
+## Session 48: C4 流程表面一致性：共享命令按职责路由，两处失实描述按实现纠正
+<!-- trellis-session: v=2 fp=eb60eb855c5cd505 -->
+
+**Date**: 2026-10-05
+**Task**: C4 流程表面一致性：共享命令按职责路由，两处失实描述按实现纠正
+**Branch**: `feature/workflow-consistency`
+
+### Summary
+
+修掉跨模板的流程表面矛盾，核心是 continue.md 作为共享命令却硬编码了只有 native 成立的 Phase 3 编号——启用 tdd 时 3.3 指向 Wrap-up、3.4/3.5 不存在，而 --step 对不存在的编号返回空串、退出码 0，于是 spec update 与 commit 两个 required 步骤被静默跳过且不报错。改为按步骤职责指路，编号由各模板自己的面包屑提供；native Phase 3 补 3.1 重编为 3.1-3.4（原版就缺 3.1）。另修 tdd 的 7 个块仍是旧形式（§38 只改了 native，只测一份正是漏掉的成因）、start.md 死链与半死引用、三个终态缺路由分支、确认门槛只在 continue.md 不在真值层。**初稿判定的两条失实描述前提都被证伪**：CreateTask 确实调 SetActiveTask（store.go:650，条件 !NoStart && ContextKey != \
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0367e8f` | feat(core): 流程表面一致性——共享命令按职责路由，两处失实描述按实现纠正（需求规格 §39） |
+| `1875696` | docs(task): 台账标记 C4 完成，记 N12-N14 计划外发现 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- C5（ValidateWorkflow 补上注释宣称的不变量，P1）现在解锁了——它依赖的 C3/C4 均已完成，且它检查的正是这两者修完后的状态。另有 N10 仍是留给用户裁决的设计问题：task start 是否该直接把 canceled 翻回 in_progress。改动都在本地分支 feature/workflow-consistency，未推送。
