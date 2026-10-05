@@ -1438,3 +1438,31 @@ continue.md 的路由表经用户裁决一并改（那两处原措辞在 R1 落�
 ### Next Steps
 
 - 分支 feat/decision-writeback 有 3 个提交未合入 master、未 push。这不是新风险但已发生过一次：2026-10-03 那 8 个 spec-hygiene 提交就是本地未 push 后被 re-clone 吞掉的，代价是整个子任务重做。建议尽快合并到 master 并 push。另有两项已登记的后续：子任务 A（spec 正文禁历史叙事检查 + 把 specs --check 接进 CI，A 落地时须给 decisions/ 加目录级豁免）、LoadSpecFile 的 Package/Layer off-by-one（spec.go:58 的 >= 5 使 4 段既有规范文件两字段全空）。本 worktree 尚未在 WSL/Linux 复跑 go test——quality-guidelines.md 明确 Windows 上 go test 过不构成证据。
+
+
+## Session 52: 全仓代码审计刷新 spec：新增 6 份 code-spec，修掉 3 处真矛盾
+<!-- trellis-session: v=2 fp=3f6bb4698d8ff77b -->
+
+**Date**: 2026-10-05
+**Task**: 全仓代码审计刷新 spec：新增 6 份 code-spec，修掉 3 处真矛盾
+**Branch**: `feat/decision-writeback`
+
+### Summary
+
+审计 core/ 全部 95 个非测试文件（约 31k 行）与构建/CI/平台资产，比对 .trellis/spec/ 现状，逐包补齐缺失的 code-spec。新增 6 份（ipc-protocol / injection-chain / memory-guidelines / jscompat-primitives / cli-command-surface / decision-writeback），每份带齐七节形态；修正 7 处现存 spec。检查代理复核 1116 处 file:line 锚点，发现并修掉 13 处失效，含 1 处伪造引用与 2 处 decisions/ 逐字骨架与模板不符（那是 fork Rust 直读的契约）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `44bc562` | docs(spec): 全仓代码审计后刷新 spec——新增 6 份 code-spec，修正失效引用 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 处理 spec 里记录的 7 项疑似缺陷，优先级最高的是 task validate --json 有 problems 仍退出 0（task.go:981-983 直接 return，文本路径返 silentExit{1}）——CI 里这是静默失效的门禁
+- 评估 ci.yml 只在 pull_request 触发导致的 master 直推不被拦：分支纪律目前纯靠人守，可加 push 触发或 pre-receive
+- 把 spec 里点名的两处口径分歧收敛回需求规格.md：微缓存容量（pi 16 LRU vs OC 64 非 LRU，现文档只写前者）、<task> 计数口径（rg -c 给 6 行、rg --count-matches 给 7 处）
