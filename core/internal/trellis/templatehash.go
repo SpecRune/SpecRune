@@ -182,12 +182,20 @@ func IsTemplateModified(cwd, relativePath string, hashes TemplateHashes) bool {
 
 // hashExcludePatterns 是不进清单的路径片段。
 //
-// 每一条都对应一类「既是用户数据、又恰好躺在受管目录里」的文件：
+// 每一条都对应一类「本工具写得出、但**不是**模板，因而绝不该持有 uninstall
+// 删除授权」的文件：
 //   - `.template-hashes.json` / `.version`：清单自身与版本戳，哈希自身是自指。
 //   - `workspace/` `tasks/`：用户写的规范、任务 PRD、journal——这些是产品存在的
 //     理由，绝不能因为「匹配了模板」被覆盖。
 //   - `.trellis/spec/`：init 铺的是骨架，之后由用户定制。
 //   - `tasks/` 里的 `.current-task`：运行时指针，每次切换任务都在变。
+//   - `.specrune/` / `.runtime/`：本工具写的**运行时状态**——注入快照与索引，
+//     宿主会话与 shell 票据的本地镜像。两者都在 `.trellis/.gitignore` 里被标成
+//     机器本地、丢了可重建。它们必须排除，理由与 `.current-task` 同源而不是与
+//     `workspace/` 同源：`InitializeHashes` 对 `.trellis/` 是无差别递归扫描，
+//     实测一次 init 就能把它们扫进来（实测 7 条里 3 条）。而 update 的三向合并
+//     只对模板集合的 key 求值，对它们一个都求不到——于是清单凭空多出上百条
+//     归属不可追溯的条目，剪枝时逐条报告能把真正的孤儿一起盖掉。
 var hashExcludePatterns = []string{
 	".template-hashes.json",
 	".version",
@@ -198,6 +206,8 @@ var hashExcludePatterns = []string{
 	".current-task",
 	".trellis/spec/",
 	".backup-",
+	".specrune/",
+	".runtime/",
 }
 
 // ShouldExcludeFromHash 判断路径是否不进清单。
@@ -232,9 +242,19 @@ type InitializeHashesOptions struct {
 //     平台运行时数据收进清单，uninstall 逐条 unlink 就删掉了聊天记录。
 //     改成「只记本次写出的」之后，用户放在同一目录里的文件永远不会被记。
 //
-//   - **`.trellis/`** 仍然递归扫描。uninstall 对整个 `.trellis/` 做 `rm -rf`，
-//     清单准不准不影响数据丢失，只影响 update 的三向合并精度——而三向合并
-//     恰恰需要这份精度：workflow.md / config.yaml 被用户改过时必须能被识别出来。
+//   - **`.trellis/`** 仍然递归扫描，而它不是冗余：上面那一段显式跳过 `.trellis/`，
+//     所以 workflow.md / config.yaml 的清单条目**只可能**从这里来。这两条正是
+//     update 三向合并的基线（条目没了，用户改过的 workflow.md 只能落 Conflict
+//     而非 AutoUpdate），收窄扫描源等于删掉基线。
+//
+//     但要说准「保住的是什么」：保住的是**这两个条目的来源**，不是「盲扫整体是
+//     合并基线」。`AnalyzeChanges` 的分类循环只遍历 templates 的 key，
+//     `.trellis/` 下不在模板集合里的键对三向合并一个值都求不出来——那类键的归属
+//     由剪枝判据（`PruneOrphanManifestKeys`）回答，与本扫描无关。
+//
+//     扫描进来的其余条目靠归属判据收口：uninstall 对整个 `.trellis/` 整树删除，
+//     清单准不准不影响数据丢失，但会影响**对外措辞是否诚实**——把用户自己的文件
+//     列成「本工具生成的受管条目」就是这条链上的产物。
 func InitializeHashes(cwd string, options InitializeHashesOptions) (int, error) {
 	hashes := TemplateHashes{}
 	if options.Merge {
