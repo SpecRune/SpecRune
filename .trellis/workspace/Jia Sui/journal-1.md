@@ -1466,3 +1466,31 @@ continue.md 的路由表经用户裁决一并改（那两处原措辞在 R1 落�
 - 处理 spec 里记录的 7 项疑似缺陷，优先级最高的是 task validate --json 有 problems 仍退出 0（task.go:981-983 直接 return，文本路径返 silentExit{1}）——CI 里这是静默失效的门禁
 - 评估 ci.yml 只在 pull_request 触发导致的 master 直推不被拦：分支纪律目前纯靠人守，可加 push 触发或 pre-receive
 - 把 spec 里点名的两处口径分歧收敛回需求规格.md：微缓存容量（pi 16 LRU vs OC 64 非 LRU，现文档只写前者）、<task> 计数口径（rg -c 给 6 行、rg --count-matches 给 7 处）
+
+
+## Session 53: 修复 task validate --json 退出码；补上缺失的 house rule
+<!-- trellis-session: v=2 fp=594db215e756b734 -->
+
+**Date**: 2026-10-05
+**Task**: 修复 task validate --json 退出码；补上缺失的 house rule
+**Branch**: `feat/decision-writeback`
+
+### Summary
+
+退出码语义与输出形态正交，json 侧此前漏了这条：文本路径有 problems 返 silentExit{1}，--json 路径直接 return，退出码 0 但载荷带 ok:false。按纪律先改规格（需求规格追加 §45，既有 §N 未重排），再改 task.go（形状照同包 specsCheck，文本路径逐字未变），再补 4 格逐格断言退出码的测试。变异验证有效：退回旧形态后只有「有 problems × --json」一格红在断言上。真正的根因是 error-handling.md 作为退出码归属文件从未写过这条 house rule，已补上——一条跨命令的纪律，归属文件里没有它就等于没有。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2753c9e` | fix(cli): task validate --json 有 problems 时也返回退出码 1（需求规格 §45） |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 工作树里有 7 个未跟踪的 planning 态任务目录（cli-help-surface / dead-code-cleanup / manifest-orphan-detection / mem-adapter-dedup / pi-bridge-behavior-drift / stale-asset-references / trellis-internal-utils-dedup），不是本会话建的，需确认是哪个窗口建的再决定去留
+- 下一件事建议做 spec 里记的 ci.yml 缺口：只在 pull_request 触发，master 直推不被拦，「禁止直接提交 master」目前纯靠人守；可加 push 触发或 pre-receive 钩子
+- 分支仍停在 feat/decision-writeback（累计 96e8726 / 44bc562 / 2753c9e 三批），要合回 master 需先确认 §43/§44 改号那次也在合并范围内
