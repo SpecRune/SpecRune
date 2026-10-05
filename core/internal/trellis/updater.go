@@ -252,12 +252,53 @@ func CollectUnchangedFileHashRepairs(changes *ChangeAnalysis, hashes TemplateHas
 // update.skip
 // =============================================================================
 
+// configLineIter 逐行遍历 YAML 正文，产出原始行与去掉行尾空白的行。
+//
+// 三处 config.yaml 扫描器各写了一遍「按 \n 切 + 去行尾空白」，于是同一条
+// 缩进与注释规则被抄了三份。收敛到此处。
+//
+// **刻意不在这里跳过空行**：`ExtractUserConfigBlocks` 把段落内的空行当内容
+// 保留（跳掉会改变用户段落落盘后的形态），而空行对另两处只是无事发生。
+// 过滤与否是各扫描器自己的语义判断，不是机械预处理。
+//
+// 回调返回 false 即提前结束。
+func configLineIter(content string, fn func(line, trimmed string) bool) {
+	for line := range strings.SplitSeq(content, "\n") {
+		if !fn(line, strings.TrimRight(line, " \t\r")) {
+			return
+		}
+	}
+}
+
 // LoadUpdateSkipPaths 从 `.trellis/config.yaml` 读出 update.skip 列表。
 //
-// 手写行扫描而不用 yaml 包，是因为这个键的语义是「用户手工维护的一小段列表」，
-// 而 config.yaml 里大量内容是被注释掉的示例。用通用 YAML 解析器读它，会把
-// 注释块里的示例条目也读进来——用户只是没删掉模板注释，结果整个 `.pi/` 都被
-// 跳过了。
+// 为什么是行扫描而不是 `ParseYAMLSubset`——以下都是**实测**结论
+// （2026-10-06 复核 `DefaultConfigYAML()` 与六种边界形态，逐条跑过）：
+//
+//  1. 旧注释写的「通用解析器会把注释块里的示例读进来」**不成立**。本仓的
+//     `ParseYAMLSubset` 经 `scanYAMLLines` / `stripYAMLComment` 已正确丢弃
+//     注释行：`packages` / `default_package` / `spec_scope` /
+//     `context_injection` / `prompt_injection` 这些注释示例实测全部不出现，
+//     注释掉的 `update: skip:` 段也不会产生 `update` 键。
+//  2. 真正的理由是**容错**，且两种坏法都实测过：
+//     - **报错**（把整份配置判为不可解析）：多行标量 `a: |` / `a: >`、
+//     制表符缩进、锚点挂在映射上（`a: &x` 后跟缩进块）、merge key `<<: *x`
+//     ——实测均返回 error。
+//     - **静默读错**（更糟的一种）：标量锚点别名 `a: &x 1` / `b: *x`
+//     **不报错**，而是把 `&x 1` 与 `*x` 当成字面量塞进结果里。
+//  3. 本函数只做正则行匹配，对上述形态照常工作。它**没有错误返回**，
+//     所以「解析失败」在这里不是一次报错，而是**列表变空**——update 随后
+//     会去覆盖用户明确声明过不动的路径。把一次读失败换成一次越权覆盖，
+//     正是 R2 要求保住这条语义的原因。
+//
+// 分工：`ParseYAMLSubset` 负责**取值**（`LoadConfig` 读标量配置，遇到不认识的
+// 形态就该报错）；行扫描器负责**定位与搬运**——`update.skip` 只要列表项，
+// `ExtractUserConfigBlocks` 更要保留用户原文（缩进与注释），解析成
+// `map[string]any` 之后两者都拿不回来。
+//
+// 两条语义都要保住：注释掉的示例不算启用配置
+// （`TestLoadUpdateSkipPathsIgnoresCommentedSection` 锁定），
+// 以及本函数**没有错误返回**（读不到就返回 nil，绝不让 update 越权覆盖）。
 func LoadUpdateSkipPaths(cwd string) []string {
 	raw, err := os.ReadFile(filepath.Join(cwd, DirWorkflow, FileConfig))
 	if err != nil {
@@ -265,22 +306,20 @@ func LoadUpdateSkipPaths(cwd string) []string {
 	}
 	var out []string
 	inUpdate, inSkip := false, false
-	for line := range strings.SplitSeq(string(raw), "\n") {
-		trimmed := strings.TrimRight(line, " \t\r")
-
+	configLineIter(string(raw), func(_, trimmed string) bool {
 		switch {
 		case updateSectionRe.MatchString(trimmed):
 			inUpdate, inSkip = true, false
-			continue
+			return true
 		case inUpdate && skipKeyRe.MatchString(trimmed):
 			inSkip = true
-			continue
+			return true
 		}
 
 		if inSkip {
 			if m := skipItemRe.FindStringSubmatch(trimmed); m != nil {
 				out = append(out, strings.Trim(strings.Trim(m[1], " \t"), "'\""))
-				continue
+				return true
 			}
 			// 非空、非注释、也不是列表项 → 已经离开 skip 段。
 			if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
@@ -290,7 +329,8 @@ func LoadUpdateSkipPaths(cwd string) []string {
 		if inUpdate && trimmed != "" && !strings.HasPrefix(trimmed, " ") && !strings.HasPrefix(trimmed, "#") {
 			inUpdate, inSkip = false, false
 		}
-	}
+		return true
+	})
 	return out
 }
 
@@ -992,7 +1032,6 @@ var topLevelKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\s*:`)
 // ExtractUserConfigBlocks 抽出磁盘内容里那些模板没有的顶层段落。
 func ExtractUserConfigBlocks(diskContent, templateContent string) string {
 	templateKeys := topLevelKeys(templateContent)
-	lines := strings.Split(diskContent, "\n")
 
 	var captured []string
 	var pending []string // 紧邻的注释行先攒着，只有后面的键确实要保留才一起收
@@ -1005,8 +1044,7 @@ func ExtractUserConfigBlocks(diskContent, templateContent string) string {
 		keepCurrent = false
 	}
 
-	for _, line := range lines {
-		trimmed := strings.TrimRight(line, " \t\r")
+	configLineIter(diskContent, func(line, trimmed string) bool {
 		if topLevelKeyRe.MatchString(trimmed) {
 			flush()
 			key := trimmed[:strings.Index(trimmed, ":")]
@@ -1015,27 +1053,28 @@ func ExtractUserConfigBlocks(diskContent, templateContent string) string {
 			if keepCurrent {
 				pending = append(pending, trimmed)
 			}
-			continue
+			return true
 		}
 		if trimmed == "" {
 			// 空行：段落内的空行保留，段落之间的空行随 flush 一起处理。
 			if keepCurrent {
 				pending = append(pending, "")
 			}
-			continue
+			return true
 		}
 		if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
 			if keepCurrent {
 				pending = append(pending, trimmed)
 			}
-			continue
+			return true
 		}
 		// 顶格注释：可能是下一个键的说明，攒起来。
 		if strings.HasPrefix(trimmed, "#") {
 			pending = append(pending, trimmed)
-			continue
+			return true
 		}
-	}
+		return true
+	})
 	flush()
 
 	return strings.TrimRight(strings.Join(captured, "\n"), "\n") + "\n"
@@ -1043,12 +1082,12 @@ func ExtractUserConfigBlocks(diskContent, templateContent string) string {
 
 func topLevelKeys(content string) map[string]bool {
 	out := map[string]bool{}
-	for line := range strings.SplitSeq(content, "\n") {
-		trimmed := strings.TrimRight(line, " \t\r")
+	configLineIter(content, func(_, trimmed string) bool {
 		if topLevelKeyRe.MatchString(trimmed) {
 			out[trimmed[:strings.Index(trimmed, ":")]] = true
 		}
-	}
+		return true
+	})
 	return out
 }
 

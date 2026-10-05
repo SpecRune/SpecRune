@@ -28,7 +28,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -242,14 +241,13 @@ func ActiveJournalFile(repoRoot string) string {
 	if err != nil {
 		return ""
 	}
-	re := regexp.MustCompile(`(\d+)$`)
 	best, bestNum := "", -1
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasPrefix(e.Name(), FileJournal) || !strings.HasSuffix(e.Name(), ".md") {
 			continue
 		}
 		stem := strings.TrimSuffix(e.Name(), ".md")
-		m := re.FindStringSubmatch(stem)
+		m := journalTrailingRe.FindStringSubmatch(stem)
 		if m == nil {
 			continue
 		}
@@ -338,6 +336,53 @@ func ResolveTaskRef(ref, repoRoot string) (string, error) {
 	return "", fmt.Errorf("任务引用逃出了仓库范围: %s", ref)
 }
 
+// resolveForContainment 把路径落地成真实位置，供「包含判定」使用。
+//
+// 规则不是「路径包含」，而是「**先取绝对路径，再解析符号链接，最后词法包含**」：
+// `.trellis` 本身可能指向仓库外的共享存储（上游 #567），不解析就等于拿
+// 链接名去比真实位置，结论必错。
+//
+// **「Abs 先于 Eval」是契约，调换顺序就是回归。** `filepath.EvalSymlinks`
+// 对相对路径会返回**相对**结果（实测 `EvalSymlinks("root/sub")` == `"root\sub"`）。
+// 于是「先解析后取绝对」会把相对形态原样递给 `within`，与绝对形态的 root
+// 一比必然 false——把一个真实在仓库内的路径判成越界。2026-10-06 差分实测：
+// 调换前 `pathWithin("root/sub", <绝对 root>)` 为 false，调换后为 true，
+// 而本函数**改之前的** `pathWithin`（Abs 先于 Eval）返回 true。
+// 锁住这条的是 `TestPathWithinResolvesBeforeComparing`。
+//
+// `pathWithin` 与 `relWithin` 曾各写一份「Abs + EvalSymlinks 两侧」的样板，
+// 是同一条规则的两次实现，故收敛到此处。
+//
+// 「解析不了」的退路是常态而非异常：创建任务时目标路径还没建出来，
+// `EvalSymlinks` 必然报错。退化成 `Abs` 的结果（已含 `Clean`）是词法形式——
+// 两侧都这么退时判定依然自洽。
+func resolveForContainment(p string) string {
+	a, err := filepath.Abs(p)
+	if err != nil {
+		// `Abs` 仅在取不到 CWD 时失败（绝对路径不会失败）。此时没有可靠
+		// 基准可言，退回 `Clean` 让两侧至少在同一形态上比较。
+		return filepath.Clean(p)
+	}
+	if r, err := filepath.EvalSymlinks(a); err == nil {
+		return r
+	}
+	return a
+}
+
+// within 判定 path 是否**词法上**位于 root 之内，**不解析符号链接**。
+//
+// 规则：两侧各自 Clean（Windows 上折叠大小写）后，path 等于 root，
+// 或以 root + 分隔符开头。纯字符串前缀判定。
+//
+// **它与 `withinPath` 不是同一条规则，不要合并**（判据见
+// `TestWithinAndWithinPathDifferOnDotDotPrefixedSegment`）：
+// 本函数把「某段以 `..` 开头」当作合法段名（`/repo/..foo` 算在 `/repo` 内），
+// 而 `withinPath` 判它越界。差别真实存在且方向相反，不是写法差异——
+// `managedremoval.go` 的删除授权闸门依赖 `withinPath` 的严格语义，
+// 放宽它等于让一条外来清单里的 `..foo` 段获得删除授权。
+//
+// 调用点必须自己保证传入的是该判定该用的形态：想要「解析链接后」，
+// 先过 `resolveForContainment`。
 func within(path, root string) bool {
 	normPath := normForCompare(path)
 	normRoot := normForCompare(root)
