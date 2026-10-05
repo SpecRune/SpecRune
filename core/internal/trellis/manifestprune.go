@@ -164,7 +164,7 @@ type MigrationItem struct {
 //
 // 想新增迁移就往这里加；破坏性变更才需要同步提升 ScaffoldVersion。
 func AllMigrations() []MigrationItem {
-	return []MigrationItem{
+	base := []MigrationItem{
 		{
 			Type:        MigrationRenameDir,
 			From:        ".pi/skills",
@@ -217,6 +217,55 @@ func AllMigrations() []MigrationItem {
 			Description: "子代理 trellis-research 更名为 specrune-research",
 		},
 	}
+	// 废弃资产的清理条目单列在后面：它们是本机制**首次投入使用**（§37），
+	// 与上面那批「搬家」迁移不是一回事，混在一起会让两种语义互相掩盖。
+	return append(base, channelSkillDeletes()...)
+}
+
+// channelSkillFiles 列出 v0.1.2 随整个 channel 特性一并删除的
+// specrune-channel skill 的 6 个文件，以及它们各自的内容哈希。
+//
+// 哈希**必须**是 ComputeHash 的产物。手工用 sha256sum / PowerShell 复算会因
+// 换行与 BOM 处理差异得到不同值，而失配的后果是文件永远不被清理——
+// 静默失效、不报错，下一次 update 也照样「成功」（§37.3）。
+var channelSkillFiles = []struct {
+	rel  string
+	hash string
+}{
+	{"SKILL.md", "8cc907716da3984b27024f466923d44f2937f59e4eb778832c0e50bd65ed5db1"},
+	{"references/command-reference.md", "6b4b58360f805e303bb7cf6b8d82b3de42de0e735a82c0c63a3a251773b0d7e0"},
+	{"references/forum.md", "7ad9fd42d4106cb5e709ad913d8383e3b9fe1ac03c8816fe1d977c039034522b"},
+	{"references/progress-debugging.md", "cb10cb642fb3f0b0c89b1aecf5642b3e1ce832ca89198694d8447d118261c51e"},
+	{"references/workers.md", "060ccbedf620a32cfa30aa9cbc520b3a73e7ef03188903fcc690adc4cde21c1c"},
+	{"references/workflows.md", "42a37ff220fdec6ae88b7d238fe4f8324c0d787e7ec4e8eb06866b853753b59b"},
+}
+
+// channelSkillRoots 是该 skill 可能落位过的两个根。停得更早的用户（0.1.1 之前、
+// 从未跑过 rename-dir 迁移——那需要 --migrate）文件仍在 .pi/skills 下，
+// 只覆盖 .agents 会漏掉他们（§37.2 判据 2）。
+var channelSkillRoots = []string{".agents/skills", ".pi/skills"}
+
+// channelSkillDeletes 生成 specrune-channel 的 12 条 safe-file-delete 条目。
+//
+// 为什么逐文件列而不是给一条目录级条目：本机制只认单个文件（From 指向文件），
+// 不递归目录。逐文件列还带来一个好处——删完最后一个文件时 CleanupEmptyDirs
+// 会把空目录一并收掉，不需要额外处理目录残留。
+func channelSkillDeletes() []MigrationItem {
+	var out []MigrationItem
+	for _, root := range channelSkillRoots {
+		for _, f := range channelSkillFiles {
+			out = append(out, MigrationItem{
+				Type:        MigrationSafeFileDelete,
+				From:        root + "/specrune-channel/" + f.rel,
+				Version:     "0.1.2",
+				Description: "移除 v0.1.2 已删除的 specrune-channel skill：" + f.rel,
+				Reason: "`specrune channel` 命令组已整体删除，残留 skill 会教模型运行不存在的命令；" +
+					"而它的 description 精准命中「派 agent」「跨 agent 评审」这类高频意图",
+				AllowedHashes: []string{f.hash},
+			})
+		}
+	}
+	return out
 }
 
 // ProtectedPaths 是任何迁移与模板更新都不得触碰的用户数据路径。

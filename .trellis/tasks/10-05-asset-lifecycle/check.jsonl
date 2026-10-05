@@ -1,0 +1,4 @@
+{"file": "docs/需求规格.md", "reason": "§37 逐条对照：12 条迁移条目、Version、ScaffoldVersion 未动、存量交代补齐"}
+{"file": ".trellis/spec/backend/disk-format.md", "reason": "复核清单键的剪除与文件删除不会产生新的半截状态"}
+{"file": ".trellis/spec/guides/test-thinking-guide.md", "reason": "反向验证（改动内容后不被删）是本任务的核心断言——只测「能删」会漏掉白名单失效"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "复核哈希取自 Go 的 ComputeHash 而非 PowerShell 手算"}
