@@ -53,16 +53,22 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
   implement 并列，缺失不算错误。
 - 归档是**整目录搬移**到 `archive/<YYYY-MM>/`，**不新增任何键**。归档引用形如
   `archive/<月>/<目录>`。
-- **但 task.json 会被写**：任务处于「在手工作」时，归档写 `status=completed` +
-  `completedAt=<当天>`（`trellis/store.go` `ArchiveTask`）。判据是
-  **`!IsUnboundStatus(status)`，不是「status 等于 planning / in_progress 的白名单」**
-  ——§4.2 允许任意字符串作 status，`blocked` 这类自定义态同样是在手工作；按
-  白名单措辞读会得出相反结论。
-- 已是 `completed` / `done` / `canceled` 的任务归档时**保持原状态**，`canceled`
-  的 `completedAt` 保持空（§35）。覆盖 `canceled` 等于在归档这个唯一该长期
-  保留「这个任务被放弃了」的时刻把它销毁。
-- 归档在搬移前统一清全部会话指针（`ClearTaskFromSessions`），与 `set-status`
-  共用同一遍历，不另写一份。
+- **但 task.json 会被写**：任务不是 `canceled` 时，归档写 `status=completed`，
+  并**仅当 `completedAt` 缺失时**补 `<当天>`（`trellis/store.go` `ArchiveTask`）。
+  状态判据是「**不等于 `canceled`**」，不是「status 等于 planning / in_progress
+  的白名单」——§4.2 允许任意字符串作 status，`blocked` 这类自定义态同样是在手
+  工作；按白名单措辞读会得出相反结论。
+- **`completedAt` 是首次完成日期，归档不得覆盖它**（§36）。首次完成日期表达的是
+  「做完的那天」，不是「归档的那天」；§35 曾用 `!IsUnboundStatus(status)` 表达
+  「不覆盖已终止状态」，§36 把该谓词收窄到仅 `canceled` 之后，那条判据会连
+  `completed` 一起放过，于是归档一个已完成任务会把日期刷新成今天。判据因此改为
+  「非 `canceled` 且日期缺失」，与 `task finish`、`set-status` 共用
+  `completionDateMissing`（`task.go`）。
+- `canceled` 的任务归档时**保持原状态**且 `completedAt` 保持空（§35）。覆盖
+  `canceled` 等于在归档这个唯一该长期保留「这个任务被放弃了」的时刻把它销毁。
+- 归档在搬移前统一清全部会话指针（`ClearTaskFromSessions`），与状态无关。
+  解绑条件是「不会再需要上下文」= **归档或取消**，不是「完成」——完成之后恰恰
+  还需要指针，`[workflow-state:completed]` 块靠它渲染（§36）。
 
 ## 2. `task.json` 键集
 
@@ -73,7 +79,7 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 | `id` / `name` | slug | 二者相同；读侧回退链 name → id → 目录名 |
 | `title` | `--title` | |
 | `description` | `--description` | 必填，纯空白视为空，缺失拒绝创建 |
-| `status` | `"planning"` | 写入口白名单：`planning` / `in_progress` / `completed` / `done` / `canceled`（§15.2；完成态 = completed ∨ done，写完成态解绑会话并写 `completedAt`；`canceled` 是「放弃」——解绑但不写 `completedAt`、不计入子任务进度，见 §35） |
+| `status` | `"planning"` | 写入口白名单：`planning` / `in_progress` / `completed` / `canceled`（§15.2）。`done` 已于 §36 从**写入口**删除——它与 `completed` 无行为差异，读侧仍认（老仓库兼容）。完成态 = `completed` ∨ `done`，写完成态**不清**会话指针（§36：解绑 = 归档或取消，不是完成）；`completedAt` 仅在缺失时写（首次完成日期不可变）；`canceled` 是「放弃」——**解绑**、不写 `completedAt`、不计入子任务进度，见 §35 |
 | `dev_type` / `scope` / `branch` / `worktree_path` / `commit` / `pr_url` / `parent` | `null` | 上游字段占位 |
 | `package` | 包名或 `null` | |
 | `priority` | P2 缺省 | |
@@ -85,21 +91,27 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 | `notes` | `""` | |
 | `meta` | `{}` | 自定义元数据 map |
 
-**改状态词表时问两个问题，不是问一个。** 这两个问题由两个独立谓词回答，
-合并成一个会让词表加项必然漏改一半（`trellis/task.go` `IsTerminalStatus` /
-`IsUnboundStatus`，各自带注释说明边界）：
+**改状态词表时问三个问题，不是问一个。** 这三个问题由三个独立谓词回答，
+合并会让词表加项必然漏改一半（`trellis/task.go` `IsTerminalStatus` /
+`IsUnboundStatus` / `IsActiveTask`，各自带注释说明边界）：
 
 | 问题 | 谓词 | 决定 |
 |---|---|---|
 | **算完成吗？** | `IsTerminalStatus` | 写 `completedAt`；子任务进度 `[n/m done]` 计入 |
 | **该解绑吗？** | `IsUnboundStatus` | 清全部会话指针 |
+| **是在手工作吗？** | `IsActiveTask` | 进 MY TASKS 注入清单 |
 
 §35 之前解绑挂在 `IsTerminalStatus` 下兼职，一个谓词被迫同时表达两件事；
 加 `canceled` 时就出现了「要解绑、但不能算完成」这个两者都不能独立回答的组合。
 **禁止把 `canceled` 加进 `IsTerminalStatus`**——取消的子任务会算作已完成，进度数字失真。
 反之，**任何新增的解绑判据一律加进 `IsUnboundStatus`**，它是唯一管解绑的地方。
+
+§36 又拆出第三个：把「终态即解绑」收窄成「仅 `canceled` 解绑」，因为完成之后
+还需要上下文——`[workflow-state:completed]` 块靠指针存活才渲染得出，而它是逐轮注入里
+唯一提到「更新 spec」「提交」的通道。**MY TASKS 因此不能用 `!IsUnboundStatus` 表达**
+（那会让 `completed` 混回清单，正是 §35 修过的旧坑），改用 `IsActiveTask`。
 （`cli.go` 的 `statusLabel` 是**展示**映射（`done` 显示为 `completed`），语义不同，
-刻意不收敛到这两个谓词里。）
+刻意不收敛到这三个谓词里；`done` 只剩读侧兼容这一个用途。）
 
 **两条读取纪律**：
 

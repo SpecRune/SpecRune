@@ -1,0 +1,5 @@
+{"file": "docs/需求规格.md", "reason": "行为与范围权威：§15 状态终结通路、§35 canceled 语义、本任务新增 §36 终态语义与解绑解耦"}
+{"file": ".trellis/spec/backend/disk-format.md", "reason": "task.json 落盘契约：status / completedAt / notes 的字段形态与写入时机"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "set-status done 报用法错误须走退出码 2 且带自我纠错信息；finish 写盘失败不得静默成功"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "单一真值源、注释写为什么、提交前静态检查与测试闸门"}
+{"file": ".trellis/spec/backend/index.md", "reason": "core/ 层规范总入口与边界约定"}

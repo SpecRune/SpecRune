@@ -26,10 +26,16 @@ const (
 // taskStatusWhitelist 是**写入口**唯一接受的状态值（§15.2）。
 //
 // 读侧（§4.2）仍兼容任意字符串——上游与自定义扩展写下的状态不能被本实现
-// 拒之门外；白名单只收窄本工具自己要写下去的值。其中 `done` 此前读得到、
-// 写不到（§15.1）；`canceled` 是 §35 新增——任务被放弃，与「做完」是两件事，
-// 此前只能删目录或谎称 completed，两者都破坏可追溯性。
-var taskStatusWhitelist = []string{StatusPlanning, StatusInProgress, StatusCompleted, StatusDone, StatusCanceled}
+// 拒之门外；白名单只收窄本工具自己要写下去的值。
+//
+// `canceled` 是 §35 新增——任务被放弃，与「做完」是两件事，此前只能删目录
+// 或谎称 completed，两者都破坏可追溯性。
+//
+// `done` 已于 §36 从白名单**移除**：它与 `completed` 没有任何行为差异（展示层
+// 折叠成同一个 case、所有谓词同分支、无任何生产代码写它），是个只有意图没有
+// 实现的重复值。留着它等于词表永远不收敛——下一个照 CLI 帮助写 `done` 的人
+// 还会再踩一次。读侧仍认它（见 IsTerminalStatus），所以老仓库不受影响。
+var taskStatusWhitelist = []string{StatusPlanning, StatusInProgress, StatusCompleted, StatusCanceled}
 
 // TaskStatusValues 返回白名单的稳定顺序副本。
 // 报错要**一次列出全部可用值**（§14.2：一次报错即可自我纠错），
@@ -58,15 +64,50 @@ func IsTerminalStatus(status string) bool {
 	return status == StatusCompleted || status == StatusDone
 }
 
-// IsUnboundStatus 判断「不再是在手工作」：写入后要解除全部会话指针
-// （§35）。它是**唯一**管解绑的地方。
+// IsUnboundStatus 判断「写入后要解除全部会话指针」（§35、§36）。它是**唯一**管解绑的地方。
+//
+// 判据是「这个任务不会再需要上下文」，而不是「它完成了」——完成之后恰恰**还需要**
+// 上下文：`[workflow-state:completed]` 块是逐轮注入里唯一提到「更新 spec」「提交」
+// 的通道，它靠指针存活才能渲染。§36 之前这里判 `IsTerminalStatus`，于是 status 一变
+// completed 指针就在同一次调用里被清掉，那个块从来没能出现过。
+//
+// 完成后的解绑由 `task archive` 负责（清指针 + 移目录），那是会话收尾动作。
+// `canceled` 仍立即解绑：被放弃的任务不需要收尾指引，继续往里注入是噪声。
 //
 // 与 IsTerminalStatus 分开是因为这两个谓词回答的是不同问题：
 // 取消的任务确实不该再往里注入上下文（要解绑），但它确实没做完
 // （不算完成、不写 completedAt、不计入进度）。§35 之前解绑挂在
 // IsTerminalStatus 下兼职，一个谓词被迫同时表达两件事。
 func IsUnboundStatus(status string) bool {
-	return IsTerminalStatus(status) || status == StatusCanceled
+	return status == StatusCanceled
+}
+
+// completionDateMissing 报告 completedAt 是否**尚未填写**（§36）。
+//
+// 首次完成日期是任务的历史事实：归档当天不是「做完的那天」，`finish` 重跑也不是。
+// 三个写入方（FinishTask / ArchiveTask / SetTaskStatus）共用这一个判据，
+// 各写一遍内联判断的话，改规则那天必然漏改一处——而漏改的那处不会报错，
+// 只会让某个日期悄悄变掉。
+//
+// 空串与 nil 都算「未填写」：手工编辑过的 task.json 可能留着 ""。
+func completionDateMissing(data map[string]any) bool {
+	return StripBlank(str(data["completedAt"])) == ""
+}
+
+// IsActiveTask 判断「在手工作」：既没做完，也没被放弃（§36）。
+//
+// MY TASKS 注入给 agent 的就是这张清单。已完成的与已取消的都不是「现在该做什么」
+// ——两者都在等归档。
+//
+// 它**不能**用 `!IsUnboundStatus` 表达：§36 把那个谓词收窄成「写后须清指针」
+// 之后，它只剩 `canceled`，而「已完成」同样不该出现在清单里。§35 修过一次这个
+// 既有不一致（原条件只滤 `done`，`completed` 一直混在里面），§36 若再让它回流，
+// 就是把刚修好的 bug 原样装回去。
+//
+// 三个谓词各答一个问题，别混用：`IsTerminalStatus` 算不算完成、
+// `IsUnboundStatus` 要不要清指针、`IsActiveTask` 是不是在手工作。
+func IsActiveTask(status string) bool {
+	return !IsTerminalStatus(status) && !IsUnboundStatus(status)
 }
 
 // TaskInfo 是一个已加载任务的不可变视图。

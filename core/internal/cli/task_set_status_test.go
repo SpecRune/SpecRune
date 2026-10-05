@@ -79,30 +79,90 @@ func startForSession(t *testing.T, app *App, ref, key string) {
 	}
 }
 
-// assertListsAllStatuses 断言错误文本一次列出全部五个可用值（§14.2 的
-// 一次报错即可自我纠错）。五个值在测试里写死而不是复用生产清单：
+// assertListsAllStatuses 断言错误文本一次列出全部四个可用值（§14.2 的
+// 一次报错即可自我纠错）。四个值在测试里写死而不是复用生产清单：
 // 要守护的正是「词表本身」，用被守护物去断言它自己等于没断言。
 func assertListsAllStatuses(t *testing.T, msg string) {
 	t.Helper()
-	for _, v := range []string{"planning", "in_progress", "completed", "done", "canceled"} {
+	for _, v := range []string{"planning", "in_progress", "completed", "canceled"} {
 		if !strings.Contains(msg, v) {
 			t.Errorf("报错未列出可用状态 %q: %s", v, msg)
 		}
 	}
 }
 
-func TestTaskSetStatusDoneWritesEverything(t *testing.T) {
+// TestTaskSetStatusRejectsDone：§36 把 done 从写入口删除。它与 completed
+// 无任何行为差异，留着等于词表永不收敛——下一个照帮助写 done 的人还会再踩。
+// 读侧仍认 done（IsTerminalStatus 覆盖它），所以老仓库不受影响。
+func TestTaskSetStatusRejectsDone(t *testing.T) {
+	app, _, dir, _ := newStatusTestTask(t, "fin")
+
+	err := app.cmdTask([]string{"set-status", "fin", "done"})
+	var ue *UsageError
+	if !errors.As(err, &ue) {
+		t.Fatalf("set-status done 应返回 UsageError，得到: %v", err)
+	}
+	assertListsAllStatuses(t, ue.Msg)
+	if code := app.Run([]string{"task", "set-status", "fin", "done"}); code != 2 {
+		t.Errorf("退出码 = %d, want 2", code)
+	}
+	// 报错之外不能碰盘。
+	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusPlanning {
+		t.Errorf("被拒的调用改写了 status: %v", data["status"])
+	}
+}
+
+// TestLegacyDoneDisplaysAsCompleted 钉 §36 的读侧**展示**兼容：老仓库里
+// `status: "done"` 的 task.json 必须照常显示为 completed。
+//
+// 为什么单列一条：写入口已拒 done（见 TestTaskSetStatusRejectsDone），于是
+// 「done 还在展示层活着」这件事没有任何生产写入者了——它是纯历史兼容。
+// 没有这条断言，把 statusLabel 里的 StatusDone 分支当重复值「顺手清掉」
+// 不会有任何测试变红，而老仓库的展示会从 completed 退化成裸 done。
+// 读侧承诺不留测试，就等于没有承诺。
+func TestLegacyDoneDisplaysAsCompleted(t *testing.T) {
+	// 展示映射本身就是契约：done 折叠成 completed（cli.go statusLabel）。
+	if got := statusLabel(trellis.StatusDone); got != "completed" {
+		t.Errorf("statusLabel(done) = %q, want completed", got)
+	}
+
+	app, _, dir, out := newStatusTestTask(t, "legacy")
+	// 绕过写入口直接改盘，模拟老仓库留下的文件（set-status done 已于 §36 被拒）。
+	data := readTaskJSON(t, dir)
+	data["status"] = trellis.StatusDone
+	if err := trellis.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
+		t.Fatalf("写 legacy done: %v", err)
+	}
+
+	out.Reset()
+	if err := app.cmdTask([]string{"list"}); err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	got := out.String()
+	if !strings.Contains(got, "completed") {
+		t.Errorf("老仓库的 done 任务未显示为 completed:\n%s", got)
+	}
+	// slug 与 title 都不含 done，所以「裸 done 漏出来」这条能真正判负。
+	if strings.Contains(got, "done") {
+		t.Errorf("展示层漏出了裸 done:\n%s", got)
+	}
+}
+
+// TestTaskSetStatusCompletedWritesEverything：completed 一次写全状态 /
+// completedAt / 备注，且**不清指针**——§36 之前终态即解绑，清了之后
+// [workflow-state:completed] 永远渲染不出来，3.3/3.4 两个 required gate 随之失效。
+func TestTaskSetStatusCompletedWritesEverything(t *testing.T) {
 	app, root, dir, _ := newStatusTestTask(t, "fin")
 	startForSession(t, app, "fin", "ws-a")
 
-	if err := app.cmdTask([]string{"set-status", "fin", "done", "--note", "为啥做完了"}); err != nil {
+	if err := app.cmdTask([]string{"set-status", "fin", "completed", "--note", "为啥做完了"}); err != nil {
 		t.Fatalf("set-status: %v", err)
 	}
 
 	today := time.Now().Format("2006-01-02")
 	data := readTaskJSON(t, dir)
-	if data["status"] != trellis.StatusDone {
-		t.Errorf("status = %v, want done", data["status"])
+	if data["status"] != trellis.StatusCompleted {
+		t.Errorf("status = %v, want completed", data["status"])
 	}
 	if data["completedAt"] != today {
 		t.Errorf("completedAt = %v, want %s", data["completedAt"], today)
@@ -112,12 +172,12 @@ func TestTaskSetStatusDoneWritesEverything(t *testing.T) {
 		t.Errorf("notes 缺新增行 %q，实际: %q", want, notes)
 	}
 
-	// 终态即解绑（§15.2，与 archive 的 ClearTaskFromSessions 同行为）。
-	if got := sessionFiles(t, root); len(got) != 0 {
-		t.Errorf("终态后仍残留会话指针: %v", got)
+	// 完成不解绑：指针存活才有 completed 面包屑（§36）。清理由 archive 负责。
+	if got := sessionFiles(t, root); len(got) != 1 {
+		t.Errorf("set-status completed 不应清指针，实际剩余: %v", got)
 	}
-	if active := trellis.ResolveActiveTask(root, "ws-a"); active.TaskRef != "" {
-		t.Errorf("原会话仍解析到活跃任务: %+v", active)
+	if active := trellis.ResolveActiveTask(root, "ws-a"); active.TaskRef == "" {
+		t.Error("原会话应仍解析到活跃任务")
 	}
 }
 
@@ -137,7 +197,7 @@ func TestTaskSetStatusAppendsNotesWithoutClobbering(t *testing.T) {
 	}
 
 	for _, note := range []string{"第一条备注", "第二条备注"} {
-		if err := app.cmdTask([]string{"set-status", "note", "done", "--note", note}); err != nil {
+		if err := app.cmdTask([]string{"set-status", "note", "completed", "--note", note}); err != nil {
 			t.Fatalf("set-status --note %q: %v", note, err)
 		}
 	}
@@ -221,16 +281,25 @@ func TestTaskSetStatusIsReversible(t *testing.T) {
 		t.Errorf("非终态不应清指针，实际剩余: %v", got)
 	}
 
-	// 终态：写日期 + 清指针。
-	if err := app.cmdTask([]string{"set-status", "rev", "done"}); err != nil {
-		t.Fatalf("set-status done: %v", err)
+	// 终态：写日期，但**不清指针**（§36）。解绑归 archive 与 canceled，
+	// 完成之后还需要指针——completed 面包屑靠它渲染。
+	if err := app.cmdTask([]string{"set-status", "rev", "completed"}); err != nil {
+		t.Fatalf("set-status completed: %v", err)
 	}
 	data = readTaskJSON(t, dir)
 	if data["completedAt"] != today {
 		t.Errorf("completedAt = %v, want %s", data["completedAt"], today)
 	}
-	if got := sessionFiles(t, root); len(got) != 0 {
-		t.Errorf("终态应清指针，实际剩余: %v", got)
+	if got := sessionFiles(t, root); len(got) != 1 {
+		t.Errorf("set-status completed 不应清指针，实际剩余: %v", got)
+	}
+
+	// 首次完成日期不可变（§36）：再写一次 completed 不刷新日期。
+	if err := app.cmdTask([]string{"set-status", "rev", "completed"}); err != nil {
+		t.Fatalf("重复 set-status completed: %v", err)
+	}
+	if data = readTaskJSON(t, dir); data["completedAt"] != today {
+		t.Errorf("重复写入后 completedAt = %v, want %s（首次日期不可变）", data["completedAt"], today)
 	}
 
 	// 可逆性用例：拉回 in_progress 时 completedAt 必须置空，
@@ -245,9 +314,10 @@ func TestTaskSetStatusIsReversible(t *testing.T) {
 	if data["completedAt"] != nil {
 		t.Errorf("复原后 completedAt 应置空，实际 %v", data["completedAt"])
 	}
-	// 已解绑的不会被自动恢复（§15.2）：重新绑定要走 task start。
-	if got := sessionFiles(t, root); len(got) != 0 {
-		t.Errorf("非终态不该把指针恢复回来: %v", got)
+	// 指针自始至终没被清过：§36 起 completed 不解绑，回退到 in_progress 更是
+	// 不动指针。这里守的是「非终态那次写入没顺手把指针删了」。
+	if got := sessionFiles(t, root); len(got) != 1 {
+		t.Errorf("非终态不该动指针，实际剩余: %v", got)
 	}
 }
 
@@ -266,17 +336,19 @@ func TestTaskSetStatusNeedsNoSessionIdentity(t *testing.T) {
 	}
 
 	// 但按任务引用写照常成功：写路径与身份无关（§15.2）。
-	if err := app.cmdTask([]string{"set-status", "noid", "done"}); err != nil {
+	if err := app.cmdTask([]string{"set-status", "noid", "completed"}); err != nil {
 		t.Fatalf("无会话身份时 set-status 应成功: %v", err)
 	}
-	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusDone {
-		t.Errorf("status = %v, want done", data["status"])
+	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusCompleted {
+		t.Errorf("status = %v, want completed", data["status"])
 	}
 }
 
-// TestTaskFinishStillLeavesStatusAlone：finish 只解绑、不改状态是上游约定
-// （after_finish ≠ a status change），本任务只改它的帮助文案，行为零变化。
-func TestTaskFinishStillLeavesStatusAlone(t *testing.T) {
+// TestTaskFinishMarksCompletedAndKeepsBinding：§36 改掉了 finish 的语义。
+// 它过去只解绑不改状态，而 [workflow-state:completed] 块靠指针存活才渲染得出
+// ——于是逐轮注入里唯一提到「更新 spec」「提交」的通道从来没出现过。
+// 现在 finish 转 completed 并**保留**绑定，archive 负责最终清指针。
+func TestTaskFinishMarksCompletedAndKeepsBinding(t *testing.T) {
 	app, root, dir, out := newStatusTestTask(t, "fnz")
 	startForSession(t, app, "fnz", "ws-f")
 
@@ -284,29 +356,71 @@ func TestTaskFinishStillLeavesStatusAlone(t *testing.T) {
 		t.Fatalf("finish: %v", err)
 	}
 	data := readTaskJSON(t, dir)
-	// start 已把 planning 翻到 in_progress；finish 必须原样留着。
-	if data["status"] != trellis.StatusInProgress {
-		t.Errorf("finish 改写了 status: %v", data["status"])
+	if data["status"] != trellis.StatusCompleted {
+		t.Errorf("finish 未标记完成，status = %v", data["status"])
 	}
-	if data["completedAt"] != nil {
-		t.Errorf("finish 改写了 completedAt: %v", data["completedAt"])
+	if data["completedAt"] == nil {
+		t.Error("finish 未写 completedAt")
 	}
-	if got := sessionFiles(t, root); len(got) != 0 {
-		t.Errorf("finish 应清掉本会话指针: %v", got)
+	// 关键断言：绑定必须还在。少了它 completed 面包屑就渲染不出来。
+	if got := sessionFiles(t, root); len(got) != 1 {
+		t.Errorf("finish 应保留本会话指针，实际剩余: %v", got)
+	}
+	if active := trellis.ResolveActiveTask(root, "ws-f"); active.TaskRef == "" {
+		t.Error("finish 后原会话应仍解析到活跃任务")
 	}
 
-	// 帮助文案如实描述 finish 的行为（§15.2），不再声称「完成任务」。
+	// 幂等：重复 finish 不刷新首次完成日期（§36）。
+	first := data["completedAt"]
+	if err := app.cmdTask([]string{"finish", "--context-key", "ws-f"}); err != nil {
+		t.Fatalf("重复 finish: %v", err)
+	}
+	if got := readTaskJSON(t, dir)["completedAt"]; got != first {
+		t.Errorf("重复 finish 把 completedAt 从 %v 改成了 %v", first, got)
+	}
+
+	// 帮助文案必须描述新行为，且明说绑定保留——否则人会以为可以跳过 archive。
 	out.Reset()
 	app.taskHelp()
 	help := out.String()
-	if strings.Contains(help, "完成当前活跃任务") {
-		t.Errorf("finish 帮助仍在声称完成任务:\n%s", help)
+	if !strings.Contains(help, "标记当前任务为完成") {
+		t.Errorf("finish 帮助未描述新行为:\n%s", help)
 	}
-	if !strings.Contains(help, "清除本会话的任务绑定") {
-		t.Errorf("finish 帮助未如实描述解绑行为:\n%s", help)
+	if strings.Contains(help, "清除本会话的任务绑定") {
+		t.Errorf("finish 帮助仍在声称只解绑:\n%s", help)
 	}
 	if !strings.Contains(help, "set-status <任务> <状态>") {
 		t.Errorf("帮助缺 set-status 的参数形态:\n%s", help)
+	}
+}
+
+// TestTaskFinishRefusesCanceled：finish 表示「做完了」。把已放弃的任务翻成
+// completed 会销毁「这个任务被放弃了」这条信息，而它恰恰只在归档时才该被
+// 长期保留。两段式收尾的前提是 finish 只用于真正做完的任务。
+func TestTaskFinishRefusesCanceled(t *testing.T) {
+	app, _, dir, _ := newStatusTestTask(t, "fnc")
+	startForSession(t, app, "fnc", "ws-c")
+
+	if err := app.cmdTask([]string{"set-status", "fnc", "canceled"}); err != nil {
+		t.Fatalf("set-status canceled: %v", err)
+	}
+	// canceled 已清掉指针，所以直接 finish 会「无活跃任务」而够不到守卫。
+	// 真实的可达路径是重新 start：recordStartState 只翻 planning→in_progress，
+	// 因此这个 canceled 任务会带着 canceled 状态拿到指针。
+	startForSession(t, app, "fnc", "ws-c")
+	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusCanceled {
+		t.Fatalf("前提不成立：status = %v, want canceled", data["status"])
+	}
+
+	err := app.cmdTask([]string{"finish", "--context-key", "ws-c"})
+	if err == nil {
+		t.Fatal("finish 对 canceled 任务应报错")
+	}
+	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusCanceled {
+		t.Errorf("被拒的 finish 改写了 status: %v", data["status"])
+	}
+	if data := readTaskJSON(t, dir); data["completedAt"] != nil {
+		t.Errorf("被拒的 finish 填了 completedAt: %v", data["completedAt"])
 	}
 }
 
@@ -317,9 +431,9 @@ func TestTaskSetStatusRejectsEmptyNote(t *testing.T) {
 	app, _, dir, _ := newStatusTestTask(t, "enote")
 
 	for _, args := range [][]string{
-		{"set-status", "enote", "done", "--note"},
-		{"set-status", "enote", "done", "--note", "--json"},
-		{"set-status", "enote", "done", "--note="},
+		{"set-status", "enote", "completed", "--note"},
+		{"set-status", "enote", "completed", "--note", "--json"},
+		{"set-status", "enote", "completed", "--note="},
 	} {
 		err := app.cmdTask(args)
 		var ue *UsageError
@@ -349,7 +463,7 @@ func TestTaskSetStatusJSONOutput(t *testing.T) {
 	startForSession(t, app, "jsn", "ws-j")
 
 	out.Reset()
-	if err := app.cmdTask([]string{"set-status", "jsn", "done", "--note", "json 备注", "--json"}); err != nil {
+	if err := app.cmdTask([]string{"set-status", "jsn", "completed", "--note", "json 备注", "--json"}); err != nil {
 		t.Fatalf("set-status --json: %v", err)
 	}
 
@@ -362,17 +476,18 @@ func TestTaskSetStatusJSONOutput(t *testing.T) {
 			t.Errorf("--json 输出缺字段 %q: %v", k, payload)
 		}
 	}
-	if payload["status"] != trellis.StatusDone {
-		t.Errorf("status = %v, want done", payload["status"])
+	if payload["status"] != trellis.StatusCompleted {
+		t.Errorf("status = %v, want completed", payload["status"])
 	}
-	if payload["clearedPointers"] != float64(1) {
-		t.Errorf("clearedPointers = %v, want 1（start 建的指针应被清）", payload["clearedPointers"])
+	// completed 不清指针（§36），所以这里是 0；清理由 archive / canceled 负责。
+	if payload["clearedPointers"] != float64(0) {
+		t.Errorf("clearedPointers = %v, want 0（完成不解绑）", payload["clearedPointers"])
 	}
 	// JSON 模式不应混入人读行（✓ status = …）。
 	if strings.Contains(out.String(), "✓") {
 		t.Errorf("--json 输出混入人读文案: %s", out.String())
 	}
-	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusDone {
-		t.Errorf("status = %v, want done（JSON 模式也必须真写盘）", data["status"])
+	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusCompleted {
+		t.Errorf("status = %v, want completed（JSON 模式也必须真写盘）", data["status"])
 	}
 }

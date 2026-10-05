@@ -1,0 +1,4 @@
+{"file": "docs/需求规格.md", "reason": "§36 逐条对照：解绑谓词边界、finish 保留指针、archive 保留首次完成日期、done 读侧兼容"}
+{"file": ".trellis/spec/backend/disk-format.md", "reason": "复核 task.json 落盘形态：status/completedAt 未被本次改动写出不兼容的组合"}
+{"file": ".trellis/spec/guides/test-thinking-guide.md", "reason": "端到端断言必须钉住注入产物而非函数返回——本次缺陷正藏在这个缝隙里"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "复核注释是否写为什么、单一真值源、是否有测试守护每条 AC"}

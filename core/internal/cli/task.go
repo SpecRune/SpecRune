@@ -97,7 +97,7 @@ func (a *App) taskHelp() {
                           （清单零条目时须显式 --allow-empty-context 才放行）
   current [--source] [--json]
                           显示当前会话绑定的活跃任务
-  finish [--json]         清除本会话的任务绑定（不改任务状态）
+  finish [--json]         标记当前任务为完成（保留绑定，收尾用 archive）
   list [--mine] [--status S] [--all] [--json]
                           列出任务
   list-archive [YYYY-MM]  列出已归档任务
@@ -357,27 +357,30 @@ func (a *App) taskFinish(args []string) error {
 
 	var remote struct {
 		PreviousRef string   `json:"previousRef"`
-		Cleared     bool     `json:"cleared"`
+		Completed   bool     `json:"completed"`
 		Warnings    []string `json:"warnings"`
 	}
 	fres, err := trellis.FinishTask(root, contextKey)
 	if err != nil {
 		return err
 	}
-	remote.PreviousRef, remote.Cleared, remote.Warnings = fres.PreviousRef, fres.Cleared, fres.Warnings
+	remote.PreviousRef, remote.Completed, remote.Warnings = fres.PreviousRef, fres.Completed, fres.Warnings
 	if flags.boolFlag("json") {
 		return a.printJSON(remote)
 	}
 	for _, w := range remote.Warnings {
 		a.uiErr().Warn("警告: %s", w)
 	}
-	if !remote.Cleared {
+	if !remote.Completed {
 		fmt.Fprintln(a.Stdout, "当前没有设置活跃任务")
 		return nil
 	}
 	// 实体在括号内，不在行尾——用自由形态组装（§20：实体 bold）。
+	// 明说「绑定保留」：finish 不清指针是 §36 的刻意设计（completed 面包屑靠它
+	// 渲染），文案若仍说「已清除」会让人以为可以跳过 archive。
 	u := a.ui()
-	u.OKf("%s 已清除当前任务（原为: %s）", u.OkMark(), u.Bold(remote.PreviousRef))
+	u.OKf("%s 已标记完成：%s（绑定保留，收尾用 specrune task archive）",
+		u.OkMark(), u.Bold(remote.PreviousRef))
 	return nil
 }
 
