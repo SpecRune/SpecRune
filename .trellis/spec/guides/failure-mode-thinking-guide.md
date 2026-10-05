@@ -92,6 +92,35 @@ if err != nil {
 }
 ```
 
+### 4b. An Early Return Drops Output, Not Side Effects
+
+A degraded or early-return branch is not a no-op branch. Everything that
+already ran before the `return` **happened for real** — it wrote the file,
+flipped the status. Only the lines *after* the return get skipped. So an
+early return that skips the output half of a change produces the worst
+combination available: the state changed, and nobody was told.
+
+```
+degraded branch
+  ├─ state flip ......... already written ✓
+  ├─ notes append ....... already written ✓
+  └─ "record your progress" hint ...... skipped ✗   ← silent wrong path
+```
+
+`task start` on a canceled task hit this on 2026-10-05: the degraded branch
+(`core/internal/cli/task.go:275`) returned before the progress hint that
+§41 R3 requires. The pickup still happened in full — status flipped to
+`in_progress`, notes appended — so the command looked like it worked. What
+was lost is the one instruction the user cannot reconstruct: the repo has no
+`resume`/`lastStep` field, so silence means restarting from the Phase
+entrypoint with no error anywhere.
+
+The fix is structural, not a warning: the hint moved into
+`printReviveHint` (`task.go:316`) which **both** the degraded and the normal
+path call, so a future branch cannot forget it. When a branch is a degradation
+rather than an abort, ask which outputs are load-bearing and route them
+through a shared helper instead of duplicating the tail.
+
 ---
 
 ## 5. Validate Once, at the Trust Boundary
@@ -112,4 +141,6 @@ happened.
 - [ ] Distinct failure modes get distinct handling, not one catch-all
 - [ ] Partial-failure policy named (atomic / resumable / continue-and-report)
 - [ ] No swallowed errors; every conversion leaves a trace
+- [ ] On an early-return / degraded branch: did anything already commit to
+      disk, and are the outputs that explain it still emitted on that branch?
 - [ ] Untrusted input validated once at the boundary
