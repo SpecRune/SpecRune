@@ -1,0 +1,4 @@
+{"file": "docs/需求规格.md", "reason": "行为权威：新增 §38 面包屑路由；§4.2 绑定语义与 §4.3-4.5 注入契约是改块内容时的约束来源"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "注释写为什么、单一真值源、提交前静态检查与测试闸门"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "块正文与 step 正文内容重复正是本次漂移的成因——改块时要判断该重复还是该指向"}
+{"file": ".trellis/spec/guides/failure-mode-thinking-guide.md", "reason": "无报错、无症状、逐轮静默失效是本类缺陷的典型形态"}
