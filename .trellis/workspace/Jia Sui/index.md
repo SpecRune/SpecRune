@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 47
+- **Total Sessions**: 48
 - **Last Active**: 2026-10-05
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1304 | Active |
+| `journal-1.md` | ~1331 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 48 | 2026-10-05 | C4 流程表面一致性：共享命令按职责路由，两处失实描述按实现纠正 | `0367e8f`, `1875696` | `feature/workflow-consistency` |
 | 47 | 2026-10-05 | C3 面包屑路由层：块内容能驱动 step 与 skill | `d6a9717` | `master` |
 | 46 | 2026-10-05 | C2 资产生命周期：孤儿清理与 update 差集可见 | `fd2fd1f` | `master` |
 | 45 | 2026-10-05 | C1 终态语义重构：done 合并 + 解绑解耦 | `e2bf01d` | `master` |
