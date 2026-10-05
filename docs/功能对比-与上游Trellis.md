@@ -253,7 +253,7 @@
 | ~~崩溃恢复「连续失败 3 次后停止重试并在 TUI 明确告警」~~ **已消解** | ~~`EnsureDaemon` 无重试计数，无告警载体~~ → 熔断 3 次 / 冷却 30s **本来就实现在两个 TS 侧**（`MAX_SPAWN_FAILURES` / `RETRY_COOLDOWN_MS`），并被规格 §26.5 收为契约 | 🚫 已消解（前提本身是 daemon） |
 | ~~`daemon.reload` 重载配置与规范索引~~ **已随守护进程一并删除** | 零调用者（方法常量 + handler switch，无客户端）——10 个死方法之一 | 🚫 已删除 |
 | 用注入快照做前缀字节稳定的回归验证（§8） | §27 补上了**逐轮稳定段**的自动化闸门：同段两次不落盘、变段落一份（`session_snapshot_test.go` + `TestHookServeRoundTrip` 家族）；稳定段 hash 即字节稳定的可观测口径。子代理 `context.compile` 的 `CompileResult.Stable` / `PreviousSnapshotID` 仍**无测试断言**，渲染层 `sessionctx_render_test.go` 覆盖的是另一段 | **中**：逐轮路径已闭环，子代理路径仍缺断言 |
-| 归档时生成任务摘要并回写规范（§7 #597） | `ArchiveTask` 无摘要回写路径 | 中：#597 未真正闭环 |
+| 归档时生成任务摘要并回写规范（§7 #597） | **已闭环（2026-10-05，§42）**：`ArchiveTask` 在所有硬校验之后把 design.md 的决策段与备选段提取出来，回写进 `.trellis/spec/<layer>/decisions/`；`specrune specs` 正常收录，自动提交带上新文件 | ✓ 已闭环 |
 | 「上下文编译逻辑只存在于 Go 一处」（§4.3-5 单实现） | **已消解（2026-09-27）**：6 个 RPC 方法 daemon 已分发、CLI 一律本地直调（`workflow.phase` / `task.rename` / `task.validate` / `task.listContext` / `snapshot.get` / `snapshot.diff`）——跨进程自调用塌陷后**只塌成一条路径**，「同一逻辑两套路径」在结构上不再可能 | 🚫 已消解 |
 | ~~`record.md` 出现在控制台任务产物枚举里~~ **已随 v0.4.0 控制台删除而消解** | 枚举随 `internal/console` 删除；`FileRecord` 常量保留（磁盘格式合法产物名，disk-format.md §1），无生成侧代码不变 | 🚫 已消解 |
 | 未登记在规格的已实现选项 | `init --dir`、`snapshot show --full`、`inject --quiet`、`mem --include-children`、`context --mode` 取值清单（~~`console --no-daemon`~~ 读盘已升为唯一路径不再是选项，§6.1-7；~~`daemon status` 的开机自启行~~ 随自启删除；~~`console --addr/--open`~~ 随 v0.4.0 控制台删除） | 低：规格漂移 |

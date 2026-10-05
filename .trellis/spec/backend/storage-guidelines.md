@@ -13,6 +13,16 @@
   `internal/jscompat`（见 quality-guidelines.md 的铁律）。
 - **自写（每仓库）**：统一进 `.trellis/.specrune/`（快照、索引、任务运行时状态、
   日志），写路径全部经 `trellis/paths.go` 收敛。整目录可删并自动重建。
+- **「自写不进 `.trellis/spec/`」有例外，且依据是代码不是直觉**：`specrune init` 本就
+  往 `.trellis/spec/` 写工具生成的 index 与指南模板，`task archive` 也会往规范树的
+  `decisions` 分区写决策留痕（需求规格 §42.2，该目录由归档动作按需创建，此处刻意
+  不写成完整路径——`speccheck` 会把不存在的反引号路径判为悬空引用）。两条依据：
+  ① `manifestprune.go` 的 `ProtectedPaths` 已把 `.trellis/spec` 列为**用户数据**，
+  模板更新与迁移都不得触碰——它本来就是被保护的一等公民，不是「上游的地盘」；
+  ② `.trellis/spec/` 正是 `specrune specs` / `add-context` 的发现范围。
+  **判据**：写进去的东西是「可重建的派生物」（缓存、快照 → `.specrune/`）还是
+  「用户资产、且必须被检索到」（规范树 → 可写）。派生物丢了能再生，规范树丢了
+  就真的没了。混淆这两类是本节最常见的误读。
 - ~~**自写（跨仓库）**：套接字、pid、令牌、注册表落用户级目录，不进任何仓库。~~
   **已随守护进程删除（2026-09-27）**——「跨仓库自写数据」这一整类不存在了：写路径只剩
   仓库内 `.trellis/.specrune/` 一层，外加 `.trellis/.runtime/` 下的缓存失效哨兵文件
