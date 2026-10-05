@@ -1,8 +1,13 @@
 # Finish Work
 
 Wrap up the current session: verify the tree, archive the finished task(s),
-and record the session journal. Code commits are NOT done here — they happen
-in workflow step 3.4 and must already be in history before you start.
+and record the session journal. Code commits are NOT done here — they belong to
+the workflow's commit step and must already be in history before you start.
+
+That step is named rather than numbered on purpose: step numbers differ per
+workflow template (native and tdd disagree), and a number written here would
+point at the wrong step under one of them — silently, since `--step` returns
+empty with exit code 0 for a number that does not exist.
 
 ## Step 1: Survey current state
 
@@ -39,10 +44,10 @@ Then route:
 
 - **Looks like this task's work** — bail out with:
   > "Working tree has uncommitted code changes from this task: `<list>`.
-  > Commit them (workflow step 3.4) before running finish-work."
+  > Commit them (the workflow's commit step) before running finish-work."
 
   Do NOT run `git commit` here. Do NOT prompt the user to commit. Go back to
-  step 3.4 and drive the batched commit there.
+  the commit step and drive the batched commit there.
 - **All remaining paths look unrelated** — report them once and continue:
   > "FYI, dirty files outside this task's scope — leaving them alone: `<list>`."
 - **Genuinely unsure** — ask once: "Are `<list>` this task's work I forgot to
@@ -58,9 +63,12 @@ specrune task archive <task>
 ```
 
 At minimum: the session's bound task (if any), plus any extras the user
-confirmed in Step 1. Archive flips the status to `completed`, moves the
-directory to `.trellis/tasks/archive/<YYYY-MM>/`, clears session pointers
-aimed at it, and commits. Skip this step when there is no task to archive.
+confirmed in Step 1. Archive moves the directory to
+`.trellis/tasks/archive/<YYYY-MM>/`, clears session pointers aimed at it, and
+commits. It also flips the status to `completed` — **except for a `canceled`
+task, which keeps its status and its empty completion date**, so archiving an
+abandoned task never rewrites it as finished. Skip this step when there is no
+task to archive.
 
 ## Step 4: Record the session journal
 
@@ -84,5 +92,5 @@ flag for several items; the first one is what gets surfaced.
 Journal entries written before this existed have no Next Steps. Their absence
 in `specrune session log` is normal — do not go back and backfill them.
 
-Final git log order: `<work commits from 3.4>` → `chore(task): archive ...`
+Final git log order: `<the work commit>` → `chore(task): archive ...`
 → the journal commit.

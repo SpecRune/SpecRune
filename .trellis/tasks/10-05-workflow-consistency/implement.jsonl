@@ -1,0 +1,4 @@
+{"file": "docs/需求规格.md", "reason": "行为权威：新增 §39；§38 确立了块内容标准与 delegated 豁免，tdd 模板要照它对齐"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "注释写为什么、单一真值源、提交前静态检查与测试闸门"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "native 与 tdd 两份模板内容重复——改一处必查另一处，正是本任务 D1 缺口的成因"}
+{"file": ".trellis/spec/backend/disk-format.md", "reason": "scaffold.go 模板与 .trellis/workflow.md 安装副本的落盘与同步关系"}

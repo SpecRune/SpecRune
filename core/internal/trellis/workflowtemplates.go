@@ -117,9 +117,12 @@ not per task.
 
 ~~~ Per-turn breadcrumb: no active task
 [workflow-state:no_task]
-No active task. If this request is task-shaped, start by creating one:
+No active task. Unclear scope or a new feature: load the specrune-brainstorm
+skill first — a task needs a real slug and description, so do not create one from
+a guess. Otherwise, if this request is task-shaped, start by creating one:
   specrune task create "<title>" --slug <ascii-slug> --description "<what it delivers>"
-Otherwise just answer it.
+Simple questions, typo fixes, one-off edits: just do them.
+Do not invent a task to look busy.
 [/workflow-state:no_task]
 ~~~
 
@@ -140,8 +143,12 @@ Understand the request, write it down, gather context, then activate the task.
 ~~~ Per-turn breadcrumb: Phase 1 (status='planning')
 [workflow-state:planning]
 Phase 1 — Plan. Active task: {task}
-Fill prd.md with requirements and acceptance criteria. For each acceptance
-criterion that is testable, note the test you will write first in Phase 2.
+Step 1.1 requirement exploration — load the specrune-brainstorm skill. Write prd.md
+with checkable acceptance criteria, and note which test will prove each one: Phase 2
+is test-first, so an AC without a test is not actionable.
+Step 1.2 curate implement.jsonl / check.jsonl (specrune task add-context), or the
+sub-agents run with no spec context at all. Step 1.3 activates with specrune task start.
+Full text of any step: specrune context --mode phase --step N.N
 Do not write implementation code in this phase.
 [/workflow-state:planning]
 ~~~
@@ -153,8 +160,12 @@ Write the test that expresses the requirement, watch it fail, then implement.
 ~~~ Per-turn breadcrumb: Phase 2 (status='in_progress')
 [workflow-state:in_progress]
 Phase 2 — Execute (TDD). Active task: {task}
-For each requirement: write a failing test (red), implement to pass (green),
-refactor within the green. Do not declare the task done while a test is red.
+Load the specrune-before-dev skill first. Steps 2.1-2.3, for each requirement: write
+a failing test (red), implement to pass (green), refactor within green. Do not
+declare the task done while a test is red.
+Step 2.4 quality check — dispatch the specrune-check agent and fix what it finds.
+When the check passes, run specrune task finish to enter Phase 3.
+Full text of any step: specrune context --mode phase --step N.N
 [/workflow-state:in_progress]
 ~~~
 
@@ -165,10 +176,24 @@ Verify every acceptance criterion, update stale specs, commit, archive.
 ~~~ Per-turn breadcrumb: Phase 3 (status='completed')
 [workflow-state:completed]
 Phase 3 — Finish. Active task: {task}
-Confirm every acceptance criterion in prd.md is backed by a passing test.
-Update any spec this change made stale, then commit and archive:
-  specrune task archive <task>
+Step 3.1 spec update — load the specrune-update-spec skill. Read the target spec
+file before editing it (a duplicate section is worse than a missing one), and skip
+typo-level changes: that noise buries the real updates.
+Step 3.2 commit code and spec updates together.
+Step 3.3 confirm every acceptance criterion in prd.md is backed by a passing test,
+then: specrune task archive <task>
+Full text of any step: specrune context --mode phase --step N.N
 [/workflow-state:completed]
+
+[workflow-state:canceled]
+Task {task} was canceled — abandoned, not finished. There is no wrap-up to do, and
+it must not be flipped back to completed: that would erase the record of why.
+To look at it: specrune task show <task>. To close the record: specrune task archive <task>.
+To really pick it up again you need both, in either order — task start alone leaves it
+canceled and task finish then refuses it:
+  specrune task set-status <task> in_progress
+  specrune task start <task>
+[/workflow-state:canceled]
 ~~~
 
 ### Rules
@@ -187,7 +212,9 @@ Update any spec this change made stale, then commit and archive:
 
     specrune task create "<title>" --slug <ascii-slug> --description "<what this task delivers>"
 
-Creating a task activates it, moving the breadcrumb to [workflow-state:planning].
+Creating a task also points the breadcrumb at [workflow-state:planning] when a
+session identity is available; run from a bare shell (no session identity) or with
+--no-start and nothing is bound. Step 1.3 binds it.
 
 #### 1.1 Requirement exploration [required · repeatable]
 
@@ -202,6 +229,9 @@ is what turns "looks done" into "verified".
 #### 1.3 Activate task [required · once]
 
     specrune task start <task>
+
+Ask the user before running it. Activation is where the plan stops being a
+draft: show the slug, the goal and the acceptance criteria, wait for a yes.
 
 ## Phase 2: Execute (TDD)
 
@@ -240,6 +270,11 @@ Commit code and spec updates together.
 Verify every acceptance criterion in prd.md is backed by a passing test, then:
 
     specrune task archive <task>
+
+Archive flips the status to completed and moves the directory to
+.trellis/tasks/archive/<YYYY-MM>/. A canceled task keeps its status and its
+empty completion date, and an already-set completedAt is never overwritten —
+that date is the day the work finished, not the day it was filed away.
 
 ## Customizing the Workflow
 

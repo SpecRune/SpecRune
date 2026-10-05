@@ -1,0 +1,360 @@
+package trellis
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// 需求规格 §39 的守护：流程表面之间不许互相矛盾。
+//
+// §38 的断言只测 native 一份——「只测一份正是 D1 漏掉的成因」（§39.6）。
+// 因此本文件把面包屑标准**按模板参数化**施加于每个内置模板，而不是把断言
+// 复制成两份：复制的那份迟早只改一份，而没人会注意到哪份没跟。
+//
+// 另有一类断言是两份模板共有的跨表面契约：共享命令（start / continue /
+// finish-work）不得硬编码某一模板的 step 编号——那正是 §39 的核心缺陷，
+// 它让另一个模板下的 `[required]` 步骤被静默跳过（`--step` 对不存在的编号
+// 返回空串且退出码 0）。
+
+// templateNames 是全部内置模板，遍历它而不是硬编码 native —— 加模板时
+// 断言自动覆盖。
+func allTemplates(t *testing.T) []WorkflowTemplate {
+	t.Helper()
+	tpls := WorkflowTemplates()
+	if len(tpls) == 0 {
+		t.Fatal("没有内置模板")
+	}
+	return tpls
+}
+
+// commandAsset 读一条命令模板。
+//
+// 走真实文件而不是 `assets.Commands()`：那些是编译期嵌进来的副本，读它等于
+// 验证「嵌入的和文件里的是同一份」——而这里要守护的恰恰是**文件内容本身**
+// （它会被装到用户的仓库里）。测试工作目录是包目录，assets/commands 在其下。
+func commandAsset(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("assets", "commands", name+".md"))
+	if err != nil {
+		t.Fatalf("读命令模板 %s 失败: %v", name, err)
+	}
+	return string(raw)
+}
+
+// TestEveryTemplateMeetsBreadcrumbStandard：§39.6 的双向断言。
+//
+// 判据来自 §38 R1/R2，逐模板施加。注意 native 独有的 `*-inline` 块不在
+// 必查集合里——那是 codex inline 模式的产物，tdd 没有它也不该有。
+func TestEveryTemplateMeetsBreadcrumbStandard(t *testing.T) {
+	// 每块该点名的 skill。
+	wantSkill := map[string]string{
+		"no_task":     "specrune-brainstorm",
+		"planning":    "specrune-brainstorm",
+		"in_progress": "specrune-before-dev",
+		"completed":   "specrune-update-spec",
+	}
+	// 三块豁免 step id，各有理由——豁免本身是设计的一部分（§38 判据 5）。
+	exempt := map[string]string{
+		"delegated": "纯禁令，不对应 step",
+		"no_task":   "Phase 1 之前，没有任务可对应",
+		"canceled":  "已出流程，没有下一步可指向",
+	}
+	// completed 块必须带的判断规则：照字面执行要等于无条件改 spec，
+	// 而正文明确禁止——块在教一件正文禁止的事，比没有块更糟。
+	wantRule := []string{"Read the target spec", "typo-level changes"}
+
+	stepRe := regexp.MustCompile(`\b[123]\.[1-5]\b`)
+
+	for _, tpl := range allTemplates(t) {
+		t.Run(tpl.ID, func(t *testing.T) {
+			blocks := blocksFrom(t, tpl.Content)
+
+			for _, name := range []string{"no_task", "delegated", "planning", "in_progress", "completed", "canceled"} {
+				body, ok := blocks[name]
+				if !ok {
+					t.Errorf("缺 %s 块", name)
+					continue
+				}
+				if n := len(strings.Split(body, "\n")); n > 8 {
+					t.Errorf("%s 块 %d 行，超过 8 行上限（逐轮注入，每轮都付成本）：\n%s", name, n, body)
+				}
+				if skill, ok := wantSkill[name]; ok && !hasNorm(body, skill) {
+					t.Errorf("%s 块未点名 %s：\n%s", name, skill, body)
+				}
+				if _, skip := exempt[name]; skip {
+					continue
+				}
+				if !stepRe.MatchString(body) {
+					t.Errorf("%s 块没有 step id，模型无法据此决定调 --step N.N：\n%s", name, body)
+				}
+				if !hasNorm(body, "specrune context --mode phase --step N.N") {
+					t.Errorf("%s 块未给出取 step 全文的命令：\n%s", name, body)
+				}
+			}
+
+			// Phase 3 的唯一入口：task finish（§36 之后）。
+			if !hasNorm(blocks["in_progress"], "specrune task finish") {
+				t.Errorf("in_progress 块未点名 task finish（进 Phase 3 的唯一入口）：\n%s", blocks["in_progress"])
+			}
+			for _, rule := range wantRule {
+				if !hasNorm(blocks["completed"], rule) {
+					t.Errorf("completed 块丢了判断规则 %q（正文里有，块里必须有）：\n%s", rule, blocks["completed"])
+				}
+			}
+			// canceled 的首要职责是阻止模型对已放弃的任务跑 finish。
+			for _, must := range []string{"must not be flipped back to completed",
+				"specrune task show", "specrune task start", "specrune task set-status"} {
+				if !hasNorm(blocks["canceled"], must) {
+					t.Errorf("canceled 块缺 %q：\n%s", must, blocks["canceled"])
+				}
+			}
+		})
+	}
+}
+
+// headingRe 抓一个 `#### N.M Title` 步骤标题。
+var headingRe = regexp.MustCompile(`(?m)^#### (\d)\.(\d+) (.+)$`)
+
+// phaseSteps 收集正文里某一步的所有编号，按出现顺序返回。
+//
+// 解析失败即测试文件损坏（标题正则保证捕获组是纯数字），直接 Fatal 而不是
+// 悄悄跳过——悄悄跳过会让「编号连续」这条断言在模板被改坏时空转。
+func phaseSteps(t *testing.T, content string, phase int) []int {
+	t.Helper()
+	var out []int
+	for _, m := range headingRe.FindAllStringSubmatch(content, -1) {
+		if m[1] != strconv.Itoa(phase) {
+			continue
+		}
+		n, err := strconv.Atoi(m[2])
+		if err != nil {
+			t.Fatalf("步骤标题 %q 的编号不是数字: %v", m[0], err)
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+// TestEveryTemplatePhase3NumberingHasNoHoles：§39.6。
+//
+// native 的 Phase 3 从首版就缺 3.1（它在 tdd 的 3.1/3.2/3.3 基础上插入了一个步骤
+// 却没重排）。空洞不报错：`--step 3.1` 返回空串、退出码 0，谁也看不出少了步。
+func TestEveryTemplatePhase3NumberingHasNoHoles(t *testing.T) {
+	for _, tpl := range allTemplates(t) {
+		t.Run(tpl.ID, func(t *testing.T) {
+			got := phaseSteps(t, tpl.Content, 3)
+			if len(got) == 0 {
+				t.Fatal("Phase 3 没有任何步骤标题")
+			}
+			for i, n := range got {
+				if n != i+1 {
+					t.Errorf("Phase 3 编号不连续：第 %d 个标题是 3.%d（want 3.%d）。\n"+
+						"空洞会让 `--step 3.N` 静默返回空串，相关步骤被跳过且不报错。\n"+
+						"实际序列：%v", i+1, n, i+1, got)
+				}
+			}
+		})
+	}
+}
+
+// citedStepRe 抓面包屑块里对 Phase 3 步骤的引用：`Step 3.2 spec update ...`。
+var citedStepRe = regexp.MustCompile(`Step (\d)\.(\d+)`)
+
+// TestBreadcrumbStepIdsResolveInTheirOwnTemplate：§39.3 R2 的回归护栏。
+//
+// 编号由**各模板自己的面包屑**提供（per-template），所以每条引用必须在本模板
+// 的正文里存在对应标题。R2 改号时改了一处漏一处，或日后有人在正文里插一个步骤
+// 却没更新块，块就会把模型指向别的步骤——这与 §39 修掉的 D3 是同一类缺陷，
+// 只是从共享命令搬到了模板内部。
+func TestBreadcrumbStepIdsResolveInTheirOwnTemplate(t *testing.T) {
+	for _, tpl := range allTemplates(t) {
+		t.Run(tpl.ID, func(t *testing.T) {
+			blocks := blocksFrom(t, tpl.Content)
+			for name, body := range blocks {
+				for _, m := range citedStepRe.FindAllStringSubmatch(body, -1) {
+					id := m[1] + "." + m[2]
+					if !stepIDExists(tpl.Content, id) {
+						t.Errorf("%s 块引用了本模板不存在的 step %s：\n%s", name, id, body)
+					}
+				}
+			}
+		})
+	}
+}
+
+func stepIDExists(content, id string) bool {
+	for _, m := range headingRe.FindAllStringSubmatch(content, -1) {
+		if m[1]+"."+m[2] == id {
+			return true
+		}
+	}
+	return false
+}
+
+// TestSharedCommandsDoNotHardcodeStepNumbers：§39.3 R3 —— 本任务的核心护栏。
+//
+// 回归的形态是**粗体绑定**（`→ step **3.3**`），不是说明文字：说明段必须举例
+// 为什么去编号（native 与 tdd 的编号不同），否则读者无从理解这个反直觉的设计。
+// 因此断言收窄到绑定式，不写成「全文不含 N.N」。
+func TestSharedCommandsDoNotHardcodeStepNumbers(t *testing.T) {
+	bindingRe := regexp.MustCompile(`→\s*step \*\*\d+\.\d+\*\*`)
+	for _, name := range []string{"continue", "start", "finish-work"} {
+		t.Run(name, func(t *testing.T) {
+			body := commandAsset(t, name)
+			if m := bindingRe.FindString(body); m != "" {
+				t.Errorf("%s.md 含硬编码 step 绑定 %q：共享命令对每个模板都成立，"+
+					"编号由各模板自己的面包屑提供。编号会指向别的模板的步骤，且静默生效"+
+					"（`--step` 对不存在的编号返回空串、退出码 0）。", name, m)
+			}
+		})
+	}
+}
+
+// TestContinueExplainsWhyNumbersAreAbsent：§39.3 R3 的说明段。
+//
+// 没有这段，读者会把「这里不写编号」当成疏漏，顺手补回去——而这正是回归的
+// 触发路径。断言它指向 per-turn breadcrumb（编号的实际来源）。
+func TestContinueExplainsWhyNumbersAreAbsent(t *testing.T) {
+	body := commandAsset(t, "continue")
+	for _, must := range []string{"per-turn breadcrumb", "tdd", "native"} {
+		if !strings.Contains(strings.ToLower(body), strings.ToLower(must)) {
+			t.Errorf("continue.md 的去编号说明缺 %q（说明段是回归护栏的一部分）：\n%s", must, body)
+		}
+	}
+}
+
+// citedSeqRe 抓说明段里成串引用的 Phase 3 编号：`3.1/3.2/3.3`。
+var citedSeqRe = regexp.MustCompile(`\b[123]\.\d(?:/[123]\.\d)+\b`)
+
+// TestSharedCommandsCiteOnlyRealStepNumbering：说明段引用的编号必须是真的。
+//
+// 为什么单独一条：`TestContinueExplainsWhyNumbersAreAbsent` 只断言「提到了 tdd 与
+// native」，于是**编号本身写错了也照样绿**。而 R2 恰好把 native 从 `3.2–3.5` 重编
+// 为 `3.1–3.4`——两份命令的说明段当时仍写着旧编号（`3.2/3.3/3.4/3.5`），并因此
+// 把「路由表里的编号」论证成了一组**不存在的编号**。
+//
+// 这正是本任务自己修的那类缺陷，只是搬到了说明文字里：说明段举例是为了让读者
+// 相信「编号因模板而异」，举例举错就变成误导。断言收窄到「出现的每串编号都必须
+// 等于某个模板真实的 Phase 3 序列」——不关心措辞，只关心没有虚构的编号。
+func TestSharedCommandsCiteOnlyRealStepNumbering(t *testing.T) {
+	// 收集每个模板真实的 Phase 3 序列，形如 "3.1/3.2/3.3"。
+	real := map[string]bool{}
+	for _, tpl := range allTemplates(t) {
+		nums := phaseSteps(t, tpl.Content, 3)
+		parts := make([]string, 0, len(nums))
+		for _, n := range nums {
+			parts = append(parts, fmt.Sprintf("3.%d", n))
+		}
+		real[strings.Join(parts, "/")] = true
+	}
+
+	for _, name := range []string{"continue", "start"} {
+		t.Run(name, func(t *testing.T) {
+			body := commandAsset(t, name)
+			for _, cited := range citedSeqRe.FindAllString(body, -1) {
+				if !real[cited] {
+					t.Errorf("%s.md 引用了不存在的编号序列 %q。\n"+
+						"各模板真实的 Phase 3 序列：%v。\n"+
+						"说明段举例是为了论证「编号因模板而异」，举例本身写错就成了误导——"+
+						"R2 改号后说明段没跟上，正是本任务自己修的那类缺陷。",
+						name, cited, real)
+				}
+			}
+		})
+	}
+}
+
+// TestTerminalStatusesHaveRoutingBranches：§39.3 R5。
+//
+// `done` / `canceled` 是合法 status，此前在 start 与 continue 的路由表里
+// 全无分支，落零信息兜底。
+func TestTerminalStatusesHaveRoutingBranches(t *testing.T) {
+	for _, name := range []string{"continue", "start"} {
+		t.Run(name, func(t *testing.T) {
+			body := commandAsset(t, name)
+			for _, status := range []string{"canceled", "done"} {
+				if !strings.Contains(body, status) {
+					t.Errorf("%s.md 的路由表缺 %s 分支", name, status)
+				}
+			}
+			// done 已并入 completed，路由上两者同归——只写 done 会让人以为
+			// 它是另一条路径。
+			if !strings.Contains(body, "completed") {
+				t.Errorf("%s.md 未提 completed（done 应与它同归）", name)
+			}
+		})
+	}
+}
+
+// TestStartHasNoDeadReferences：§39.3 R4。
+//
+// `:93` 原本指向 workflow.md 里不存在的 anti-rationalization 小节，而它是整张
+// skill 路由表的**页脚**——一处死链污染 5/5 skill 的可信度。`:34` 原本声称
+// `--mode phase` 给「step list」，而 PhaseIndex 输出段内 `####` 数为 0。
+func TestStartHasNoDeadReferences(t *testing.T) {
+	body := commandAsset(t, "start")
+	for _, banned := range []string{"anti-rationalization", "step list"} {
+		if strings.Contains(strings.ToLower(body), banned) {
+			t.Errorf("start.md 仍含 %q（死链 / 半死引用）：\n%s", banned, body)
+		}
+	}
+}
+
+// TestConfirmationGateLivesInTruthLayer：§39.3 R6。
+//
+// 「激活前先问用户确认」此前只活在 continue.md，只读 breadcrumb + workflow.md 的
+// AI 永远学不到。门槛必须在**两份模板**的真值层里。
+func TestConfirmationGateLivesInTruthLayer(t *testing.T) {
+	for _, tpl := range allTemplates(t) {
+		t.Run(tpl.ID, func(t *testing.T) {
+			if !strings.Contains(tpl.Content, "Ask the user before running") {
+				t.Errorf("模板缺「激活前先问用户确认」门槛（§39 R6）")
+			}
+		})
+	}
+	// 安装副本与 native 模板逐字一致（§38 R7 的双份真值），门槛自然也在。
+	if !strings.Contains(installedWorkflowMD(t), "Ask the user before running") {
+		t.Error("安装副本 .trellis/workflow.md 缺确认门槛")
+	}
+}
+
+// TestOverclaimedBehaviorIsNowStatedAccurately：§39.3 R7。
+//
+// 两条失实描述。初稿的判断依据是二手观察，实施时读一手代码后**两条前提都错**
+// （`task create` 确实绑、archive 确实翻状态），详见需求规格 §39.1。
+// 这里钉的是**纠正后**的事实：绑定是尽力而为；`canceled` 归档保持原状态。
+func TestOverclaimedBehaviorIsNowStatedAccurately(t *testing.T) {
+	for _, tpl := range allTemplates(t) {
+		t.Run(tpl.ID, func(t *testing.T) {
+			if strings.Contains(tpl.Content, "activates it for this session") {
+				t.Errorf("模板仍声称建任务必然绑定会话（裸 shell 无会话身份时不绑）：\n%s", tpl.Content)
+			}
+			if !strings.Contains(tpl.Content, "no session identity") {
+				t.Error("模板未写明绑定在无会话身份时静默降级")
+			}
+			// 归档描述必须带 canceled 例外，否则等于教人把「放弃」改写成「完成」。
+			//
+			// 比较前剥掉反引号：native 的正文用 `canceled` 这样的行内代码，
+			// 而 tdd 模板是 Go 原始字符串、**一个反引号都不能有**（文件头
+			// 明写这条约束）。断言若写死反引号，就等于逼 tdd 违反它的字符串
+			// 约束——断言不能反过来给实现设障。
+			if !strings.Contains(strings.ReplaceAll(tpl.Content, "`", ""), "canceled task keeps its status") {
+				t.Error("模板的归档描述缺 canceled 例外")
+			}
+		})
+	}
+}
+
+func installedWorkflowMD(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", ".trellis", "workflow.md"))
+	if err != nil {
+		t.Fatalf("读安装副本失败: %v", err)
+	}
+	return string(raw)
+}
