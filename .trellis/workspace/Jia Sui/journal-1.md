@@ -1329,3 +1329,30 @@ octagram 实现子代理上报「工作流状态块与实际不符」确诊为�
 ### Next Steps
 
 - C5（ValidateWorkflow 补上注释宣称的不变量，P1）现在解锁了——它依赖的 C3/C4 均已完成，且它检查的正是这两者修完后的状态。另有 N10 仍是留给用户裁决的设计问题：task start 是否该直接把 canceled 翻回 in_progress。改动都在本地分支 feature/workflow-consistency，未推送。
+
+
+## Session 49: C5 ValidateWorkflow 落实必做步可达性：注释宣称的不变量本就没实现
+<!-- trellis-session: v=2 fp=218f96532296d780 -->
+
+**Date**: 2026-10-05
+**Task**: C5 ValidateWorkflow 落实必做步可达性：注释宣称的不变量本就没实现
+**Branch**: `master`
+
+### Summary
+
+C4 的台账写「ValidateWorkflow 补上注释宣称的不变量」，实施时读一手代码发现**前提又错了**：不是实现得不完整，是**一行这样的代码都没有**——函数只做 4 项结构检查（Phase Index 存在、有 state 块、有 1.0、块非空），注释却宣称它在校验「每个 [required] 步骤必须在其阶段的面包屑块里被提到」。同 C4 的 D8/D9 一脉相承：从二手观察推出的「描述与实现不符」，核实后前提常错。**教训：写「某处描述与实现不符」之前先读实现**。按用户裁决 A 落地：必做步须被某块引用且块状态与阶段一致，建任务步**按内容豁免**（正文含建任务命令）而非按编号 1.0——它执行时任务尚不存在，逐轮通道是 no_task 块，naive 实现会对两份模板都报假阳性。另纠两处失实注释：「供控制台展示」的 HTTP API 已随 v0.4.0 删除，唯一消费方是 specrune task validate。**本任务在自己身上复现了它要消灭的缺陷**：初版引用解析只认第一个编号，认不出 native inline 块实际在用的 steps 2.1 and 2.2 并列写法，而两份模板当时都绿是靠 base 块恰好兜住——偶然耦合，与 C4 的 D1 同形。另修：未知阶段返回 nil 导致 contains 恒 false，用户自加的 Phase 4+ 必做步必然误报（判据不存在时硬报＝必然误报）。规格 §40（六子节），台账记 N15-N18。期间我还犯过一次流程违规：用 --allow-empty-context 强行激活任务、跳过 Phase 1 门槛（prd.md 还是 TBD 骨架、两个清单 0 行），已退回补齐——那个开关是逃生舱，不是加速键。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `13798ab` | feat(core): ValidateWorkflow 真正校验必做步可达性，并纠正三处失实注释（需求规格 §40） |
+| `9eaea4b` | docs(task): 台账标记 C5 完成，记 N15-N18 计划外发现；N10 裁决落地并建任务 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- N10 的任务 10-05-start-revives-canceled 已在 planning 且 PRD 填实（7 条实跑核实的事实、5 条 Requirements），随时可接——它碰 StartTask/recordStartState，与 C4/C5 都无代码交集。C6（{task} 占位符渲染，P3）仍待办，案底在 §24.3。master 已领先 origin/master 28 个提交（自 10-03 从未推送），要推送需明确授权。
