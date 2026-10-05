@@ -22,8 +22,11 @@ import (
 // 而错误信息完全指不出真实原因。
 const WideLimit = 1_000_000
 
-// recency 是会话的排序键：updated 优先，缺失时退回 created。
-func recency(s Session) string {
+// Recency 是会话的排序键：updated 优先，缺失时退回 created。
+//
+// 导出是为了让 CLI 的会话列表用**同一个**函数取排序键。CLI 曾自己复刻一份，
+// 于是 mem 里改了兜底顺序、CLI 还按旧顺序渲染，同一批会话在两处的先后不同。
+func Recency(s Session) string {
 	if s.Updated != "" {
 		return s.Updated
 	}
@@ -54,7 +57,7 @@ func ListAll(f Filter, w *Warnings) []Session {
 	// 稳定排序：时间完全相同时保持扇出顺序（SourceKinds 的固定顺序 +
 	// 各平台自己的扫描顺序），两次运行才会给出同样的列表。
 	sort.SliceStable(all, func(i, j int) bool {
-		return jsLocaleCompare(recency(all[i]), recency(all[j])) > 0
+		return jsLocaleCompare(Recency(all[i]), Recency(all[j])) > 0
 	})
 	return applyLimit(all, f.limitOr(DefaultLimit))
 }
@@ -361,7 +364,7 @@ func SearchMemSessions(keyword string, f Filter, includeChildren bool) SearchRes
 		if a.Hit.Count != b.Hit.Count {
 			return a.Hit.Count > b.Hit.Count
 		}
-		return jsLocaleCompare(recency(a.Session), recency(b.Session)) > 0
+		return jsLocaleCompare(Recency(a.Session), Recency(b.Session)) > 0
 	})
 
 	total := len(matches)

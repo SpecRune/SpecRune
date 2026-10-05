@@ -517,15 +517,7 @@ func CollectDevinTurnsAndEvents(s Session, w *Warnings) ([]Turn, []TaskEvent) {
 		if len(node.ExecCommands) > 0 {
 			ts := toISOUnix(node.CreatedAt)
 			for _, cmd := range node.ExecCommands {
-				for _, parsed := range ParseTaskPyCommands(cmd) {
-					ev := TaskEvent{Action: parsed.Action, Timestamp: ts, TurnIndex: len(turns)}
-					if parsed.Action == "create" {
-						ev.Slug = parsed.Slug
-					} else {
-						ev.TaskDir = parsed.TaskDir
-					}
-					events = append(events, ev)
-				}
+				AppendTaskEvents(&events, cmd, ts, len(turns))
 			}
 		}
 		if turn, ok := devinBuildTurn(node); ok {

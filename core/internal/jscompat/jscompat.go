@@ -172,6 +172,13 @@ const jsSpaceCutset = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004" +
 // Trim 等价于 JS 的 `String.prototype.trim()`。
 func Trim(s string) string { return strings.Trim(s, jsSpaceCutset) }
 
+// IsSpace 判断 r 是否属于 ECMAScript 的 WhiteSpace + LineTerminator（即 JS 的 `\s`）。
+//
+// 判定只有这一份实现，值域直接由 jsSpaceCutset 导出。仓内曾有三份等价改写
+// （jscompat 的 cutset、mem.isJSSpace、cli.isJSSpaceRune），各自维护一份
+// 字符清单——任何一侧补进新码点，另两侧就会静默分叉。
+func IsSpace(r rune) bool { return strings.ContainsRune(jsSpaceCutset, r) }
+
 // LocaleCompare 等价于 `a.localeCompare(b)` 的符号。
 //
 // 这里用码点序近似。已知差异及为什么够用：ICU 的排序与码点序在两处不同——

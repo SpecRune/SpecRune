@@ -149,6 +149,9 @@ func ClaudeListSessions(f Filter) []Session {
 }
 
 // claudeText 从 Claude 的 message.content 里取出文本，兼容两种形状。
+//
+// 字符串形状**不过滤空串**：调用方拿到的 cleaned 可能为空，这与 Pi 的同名分支
+// 不同（Pi 会在空串时直接丢掉整轮）。两者的差别是各自的调用点决定的，不是 bug。
 func claudeText(content any) string {
 	if s, ok := content.(string); ok {
 		return stripInjectionTags(s)
@@ -157,24 +160,8 @@ func claudeText(content any) string {
 	if !ok {
 		return ""
 	}
-	var parts []string
-	for _, b := range blocks {
-		block := obj(b)
-		if block == nil {
-			continue
-		}
-		if str(block["type"]) != "text" {
-			continue
-		}
-		text, ok := block["text"].(string)
-		if !ok {
-			continue
-		}
-		if cleaned := stripInjectionTags(text); cleaned != "" {
-			parts = append(parts, cleaned)
-		}
-	}
-	return strings.Join(parts, "\n\n")
+	text, _, _ := collectTextParts(blocks, obj, textKind, false)
+	return text
 }
 
 const claudeCompactionDetail = "context compacted here; the turns above are the conversation Claude summarized"
@@ -260,22 +247,10 @@ func collectClaude(s Session, withEvents bool) ([]Turn, []TaskEvent) {
 				if !ok {
 					continue
 				}
-				for _, parsed := range ParseTaskPyCommands(command) {
-					ev := TaskEvent{
-						Action:    parsed.Action,
-						Timestamp: str(o["timestamp"]),
-						// turnIndex 取**当前**轮数：这条 assistant 轮次本身还没
-						// push 进去，所以边界落在它之前，符合「命令发出时对话
-						// 进行到哪」的语义。
-						TurnIndex: len(turns),
-					}
-					if parsed.Action == "create" {
-						ev.Slug = parsed.Slug
-					} else {
-						ev.TaskDir = parsed.TaskDir
-					}
-					events = append(events, ev)
-				}
+				// turnIndex 取**当前**轮数：这条 assistant 轮次本身还没
+				// push 进去，所以边界落在它之前，符合「命令发出时对话
+				// 进行到哪」的语义。
+				AppendTaskEvents(&events, command, str(o["timestamp"]), len(turns))
 			}
 		}
 		if len(parts) > 0 {
