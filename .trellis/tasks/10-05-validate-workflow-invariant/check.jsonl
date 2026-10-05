@@ -1,0 +1,3 @@
+{"file":"docs/需求规格.md","reason":"核 §40 契约逐条落地，尤其 1.0 豁免与阶段↔状态映射"}
+{"file":".trellis/spec/guides/test-thinking-guide.md","reason":"核断言真的在守护意图：豁免正例与真实缺陷反例各一条，防恒真断言"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"核参数化而非复制：同一套断言须跑过 native 与 tdd 两份模板"}

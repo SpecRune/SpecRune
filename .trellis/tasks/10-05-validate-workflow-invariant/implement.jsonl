@@ -1,0 +1,3 @@
+{"file":"docs/需求规格.md","reason":"权威规格；§40 是本任务的契约，实现必须逐条对应"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"注释解释为什么而非做了什么；测试纪律与提交前自查链"}
+{"file":".trellis/spec/guides/test-thinking-guide.md","reason":"新测试必须见过红；断言语义不断言排版；按模板参数化不得复制两份断言"}
