@@ -1356,3 +1356,49 @@ C4 的台账写「ValidateWorkflow 补上注释宣称的不变量」，实施时
 ### Next Steps
 
 - N10 的任务 10-05-start-revives-canceled 已在 planning 且 PRD 填实（7 条实跑核实的事实、5 条 Requirements），随时可接——它碰 StartTask/recordStartState，与 C4/C5 都无代码交集。C6（{task} 占位符渲染，P3）仍待办，案底在 §24.3。master 已领先 origin/master 28 个提交（自 10-03 从未推送），要推送需明确授权。
+
+
+## Session 51: 闭环修复总账收官：N10 捡回 canceled + C6 {task} 槽位
+<!-- trellis-session: v=2 fp=89bf335da5e032cd -->
+
+**Date**: 2026-10-05
+**Task**: 闭环修复总账收官：N10 捡回 canceled + C6 {task} 槽位
+**Branch**: `master`
+
+### Summary
+
+两件独立任务，各自完整走完 brainstorm-free 的 PRD→实现→检查→归档。
+
+N10（task start 捡回 canceled）：recordStartState 增 canceled -> in_progress 分支，
+自动往 notes 追加一条捡回留痕（复用既有 noteLine/appendNote，未新开旁路），提示
+按真实来源状态输出并要求用 --note 说明进度——Phase 内进度无字段可记，不提示就是
+「能走但静默从 Phase 起点重走」。检查代理在降级路径抓到真缺陷：remote.Degraded
+提前 return 吃掉了提示，而状态翻转与留痕已落盘，命令看起来完全成功。修法是把提示
+抽成 printReviveHint 供两条路径共用。
+
+C6（{task} 占位符渲染）：BuildBreadcrumb 渲染时填掉块正文里的 {task} 槽位。修法
+由约束定死——删掉那一行同样能让产物干净，但面包屑输出格式与上游逐字一致是硬约束，
+所以只能填值，模板 16 处字面量一字未动。
+
+三处判断我自己做了：回退实现代理引入的一行无关注释改动；共享命令 start.md /
+continue.md 的路由表经用户裁决一并改（那两处原措辞在 R1 落地后纯属多余，且是装进
+每个新项目的第四处副本）；<task> 5 处有意不填（改写交付给模型的命令原文）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `635e5bf` | feat(core): BuildBreadcrumb 填掉块正文里的 {task} 槽位（需求规格 §42） |
+| `bc7569b` | docs(spec): 记下 {task} 与 <task> 是两种语义相反的占位符 |
+| `b286db2` | feat(core): task start 直接捡回 canceled 任务并留痕（需求规格 §41） |
+| `65f8baa` | docs(spec): 补两条从 §41 学到的契约 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- master 领先 origin/master 约 34 个提交尚未 push，确认是否要推。
+- 两条已合并的分支 feature/start-revives-canceled 与 feature/breadcrumb-task-placeholder 还在，确认是否删除。
+- 三个记在 §42.4 的小债待处置：<task> 5 处、{developer} 槽位（scaffold.go:575）、以及 §41 遗留的共享命令措辞守卫缺口（TestTerminalStatusesHaveRoutingBranches 只查子串不查措辞）。
