@@ -1198,3 +1198,29 @@ octagram 实现子代理上报「工作流状态块与实际不符」确诊为�
 - 合并分支 feature/task-canceled-and-set-meta 到 master——工作区干净、提交已在历史里，但尚未合入。
 - 发版前对齐 fork：status 新增 canceled 是跨语言契约，disk-format.md 反例段要求 fork（Rust 客户端）对齐后再发版，否则它的终态判定（completed ∨ done）会把 canceled 当未知态悬挂。
 - go fix -diff 仍有 3 处既有命中（mem/sqlite.go 等本任务未触碰的文件，sqlite.go 那条正是规格点名的「已知坏建议·拒绝范本」），按 quality-guidelines.md 应单独成 chore: 提交，本次刻意未动。
+
+
+## Session 44: skill 与流程闭环漏洞审计
+<!-- trellis-session: v=2 fp=3cf357ed2b35adbf -->
+
+**Date**: 2026-10-05
+**Task**: skill 与流程闭环漏洞审计
+**Branch**: `master`
+
+### Summary
+
+调研 SpecRune 自身的 skill/command/agent/workflow 闭环，产出 4 份 research + 综合报告。结论：update-spec 不主动不是 skill 的问题，是三层同时断——①[workflow-state:completed] 结构性不可达（status 变 completed 的每条 CLI 路径都在同一次调用内清掉会话指针，而面包屑 status 只从指针得出），Phase 3 唯一逐轮引导寄生其上，3.3/3.4 两个 required gate 执行率为 0；②workflow.md 与 7 个面包屑块零 skill 名、零 step id，9/9 系统性缺失；③specrune-channel 幽灵 skill（core 资产已随 v0.1.2 删除，6 个文件仍在 .agents/skills/，当前可被模型加载，69 处 specrune channel 引用全失效）。另记录 ValidateWorkflow 注释宣称了一张函数体里不存在的检查、tdd 与 native 的 Phase 3 编号冲突、agent/skill 同名导致 workflow 2.2 指向丢掉 update-spec 交棒的 agent 版本。全量比对 21/21 正向零漂移，反向 6 个孤儿精确锁定。check 派发抽验 31 条断言，订正 4 处锚点偏差。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `bfd0beb` | docs(research): skill 与流程闭环漏洞审计——三处独立断点定位 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 删 .agents/skills/specrune-channel/ 并清 .trellis/.template-hashes.json 里 6 条 channel 哈希——它当前就在 available_skills 里误导模型去执行不存在的 specrune channel 命令，不需要等任何决策。随后修 P0 第二条：Phase 3 引导改挂 in_progress 面包屑块（不要往 completed 块补，那个块不可达），并给 finish-work.md Step 3 补 3.3。四份产出见 .trellis/tasks/archive/2026-10/10-05-skill-loop-audit/research/。

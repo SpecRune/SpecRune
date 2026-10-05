@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 43
+- **Total Sessions**: 44
 - **Last Active**: 2026-10-05
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1200 | Active |
+| `journal-1.md` | ~1226 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 44 | 2026-10-05 | skill 与流程闭环漏洞审计 | `bfd0beb` | `master` |
 | 43 | 2026-10-05 | 任务取消态 canceled + set-meta 参数自纠错（需求规格 §35） | `e123dd5` | `feature/task-canceled-and-set-meta` |
 | 42 | 2026-10-03 | 撤销 OpenCode 易变段去重：修掉自引入的去重 bug | `5520936` | `feature/injection-confirmed-defects` |
 | 41 | 2026-10-03 | 上游注入机制四项裁决：收敛为零实施 | `9ccac54` | `feature/injection-confirmed-defects` |
