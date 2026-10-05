@@ -99,16 +99,6 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	return nil
 }
 
-// WriteJSONAtomic 以原子方式写入 JSON。
-func WriteJSONAtomic(path string, v any) error {
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	return WriteFileAtomic(path, data, 0o644)
-}
-
 // ReadJSONMap 读取 JSON 对象，保留未知字段。
 //
 // 上游明确要求：写回时必须使用原始 dict，否则会丢掉未知字段。

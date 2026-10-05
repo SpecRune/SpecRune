@@ -180,25 +180,6 @@ func IsTemplateModified(cwd, relativePath string, hashes TemplateHashes) bool {
 	return ComputeHash(string(raw)) != stored
 }
 
-// MatchesOriginalTemplate 判断磁盘内容是否与模板原文逐字节相同。
-func MatchesOriginalTemplate(cwd, relativePath, originalContent string) bool {
-	abs := filepath.Join(cwd, filepath.FromSlash(relativePath))
-	raw, err := os.ReadFile(abs)
-	if err != nil {
-		return false
-	}
-	return string(raw) == originalContent
-}
-
-// GetModificationStatus 批量取改动状态。
-func GetModificationStatus(cwd string, relativePaths []string, hashes TemplateHashes) map[string]bool {
-	out := make(map[string]bool, len(relativePaths))
-	for _, p := range relativePaths {
-		out[p] = IsTemplateModified(cwd, p, hashes)
-	}
-	return out
-}
-
 // hashExcludePatterns 是不进清单的路径片段。
 //
 // 每一条都对应一类「既是用户数据、又恰好躺在受管目录里」的文件：
