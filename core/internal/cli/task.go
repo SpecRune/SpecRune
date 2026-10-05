@@ -978,8 +978,22 @@ func (a *App) taskValidate(args []string) error {
 	_, contextKey := a.session(flags)
 	problems := trellis.ValidateProject(root, ref, contextKey)
 
+	// 退出码与输出形态无关（§45.3）：有 problems = 1，json 也不例外，否则
+	// 退出码与载荷互相矛盾——看退出码的消费者把不通过读成通过。形状照同族的
+	// specsCheck（context.go），先算 code，json 侧打印完载荷再判。
+	code := 0
+	if len(problems) > 0 {
+		code = 1
+	}
 	if flags.boolFlag("json") {
-		return a.printJSON(map[string]any{"ok": len(problems) == 0, "problems": problems})
+		if err := a.printJSON(map[string]any{"ok": len(problems) == 0, "problems": problems}); err != nil {
+			return err
+		}
+		if code != 0 {
+			// 载荷已输出过，只需退出码——silentExit 零打印，避免把清单再渲染一遍。
+			return &silentExit{code: code}
+		}
+		return nil
 	}
 	if len(problems) == 0 {
 		a.ui().OK("", "校验通过")

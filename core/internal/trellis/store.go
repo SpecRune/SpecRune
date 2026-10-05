@@ -724,6 +724,27 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 		}
 	}
 
+	// 备选章节闸门：design.md 存在却没有「否决了什么」，下一个会读的人只能看到
+	// 做了什么，看不到为什么不是别的做法。归档时的决策回写（上游 #597）以这一节
+	// 为输入，所以它是留痕的输入保证而不是事后检查。
+	//
+	// 位置即零副作用：此处之前全是只读与纯内存（ResolveTaskDir / os.Stat /
+	// CanonicalTaskRefOrRaw / &StartResult{}），第一处写是下面的 recordStartState，
+	// 再往后是 RunTaskHooks 与 SetActiveTask。新门插在这里就继承这一性质——
+	// 拒绝发生时 status 仍是 planning、branch 仍是 null、SessionsDir 为空。
+	//
+	// 不提供旁路 flag：workflow.md 的纪律是「Add design.md when there is a real
+	// technical decision to make」，没有技术决策的任务根本不该有 design.md，
+	// 所以「有 design.md 却缺备选段」不存在需要旁路的合法状态。加 flag 等于
+	// 承认这个状态合法。
+	missing, err := designMissingAlternatives(taskDir, repoRoot)
+	if err != nil {
+		return nil, fmt.Errorf("读取 %s 失败: %w", filepath.Join(taskDir, FileDesign), err)
+	}
+	if missing {
+		return nil, fmt.Errorf("%s%s", designAlternativesProblem(), designAlternativesGuidance(ref))
+	}
+
 	if contextKey == "" {
 		// 降级模式：拿不到会话身份（钩子未注入 TRELLIS_CONTEXT_ID、
 		// --continue 恢复路径、fork 分发、钩子被禁用等）。跳过会话级指针写入，
@@ -957,6 +978,24 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	taskJSON := filepath.Join(taskDir, FileTaskJSON)
 	res := &ArchiveResult{DirName: dirName}
 	var modifiedChildren []string
+	// 归档额外产生的文件（决策回写的 decisions 文件），要一并进提交 pathspec。
+	var decisionFiles []string
+
+	// 决策回写进规范树的 decisions/ 分区（上游 #597 / §44）。分两段：这里**抽取**
+	// （读 design.md、推断层、组装正文，纯读无副作用），落盘推迟到 moveDir 成功
+	// 之后（见下）。status 写入、子任务解链、mkdirAll、moveDir 每一个都可能中止
+	// 归档——落盘写在这四个里的任何一个之前，都会在规范树里留下一个指向从未归档
+	// 过的任务的孤儿文件。抽取与落盘分开，也让「抽不出备选段」与「写不进去」成为
+	// 两种可以分开处置的失败。
+	//
+	// 抽取刻意放在 task.json 分支**之外**：「task.json 缺失或坏掉的任务仍然应该被
+	// 归档」是既有的刻意支持，把抽取关在 else 里会让这类任务静默零留痕、且连一条
+	// 告警都没有——层推断不到会写「归属层：未归属」、备选段缺失会告警，唯独这条
+	// 全哑，与本改动其余部分的诚实降级纪律自相矛盾。
+	// 提前抽取不破坏「被拒绝的归档不留痕」：抽取是纯读，唯一有副作用的落盘仍在
+	// moveDir 之后，而 validateBranchMetadata 的拒绝点也仍在落盘之前。
+	rec, recNotes, recOK := prepareDecisionRecord(repoRoot, taskDir, dirName)
+	res.Warnings = append(res.Warnings, recNotes...)
 
 	if fileExists(taskJSON) {
 		data, err := ReadJSONMap(taskJSON)
@@ -1048,8 +1087,23 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	res.ArchivedRef = filepath.ToSlash(refRel)
 	res.Month = filepath.Base(filepath.Dir(dest))
 
+	// 决策落盘排在 moveDir 成功**之后**——这是「绝不留下指向未归档任务的孤儿
+	// decisions 文件」这条不变式唯一能百分百成立的位置。上面的 status 写入、
+	// 子任务解链、mkdirAll、moveDir 每一个都可能中止归档，而它们全在这之前；
+	// 走到这里任务已经躺在 archive/ 里，留下的记录一定有对应的归档。
+	//
+	// 写不进去只进 Warnings，归档继续（§44 D4）：任务已经归档，此时任何失败都
+	// 不该把它拽回活跃态——归档是更重要的动作，摘要写不进去不该前功尽弃。
+	if recOK {
+		if rel, werr := writeDecisionRecord(repoRoot, dirName, rec); werr != nil {
+			res.Warnings = append(res.Warnings, werr.Error())
+		} else if rel != "" {
+			decisionFiles = append(decisionFiles, rel)
+		}
+	}
+
 	if !p.NoCommit {
-		committed, acErr := autoCommitArchive(dirName, repoRoot, modifiedChildren, cfg)
+		committed, acErr := autoCommitArchive(dirName, repoRoot, modifiedChildren, decisionFiles, cfg)
 		if acErr != nil {
 			res.Warnings = append(res.Warnings,
 				fmt.Sprintf("归档已在磁盘上移动，但 git 自动提交未完成：%v。继续之前请先处理 git status。", acErr))
@@ -1133,7 +1187,11 @@ func restoreChildLinks(unlinked map[string]any) {
 // 已有的警告路径），而 bool 必须**只**在 commit 真实成功时为 true——
 // 禁用、无需提交、提交被拒等一切「没提交」的路径都必须返回 false，
 // 否则上层会把它们误报成「✓ 已自动提交」（§16.2 的诚实性契约）。
-func autoCommitArchive(taskName, repoRoot string, modifiedChildren []string, cfg *Config) (bool, error) {
+//
+// extraPaths 是本次归档**额外**产生、且必须随同落盘的文件（仓库相对、
+// 斜杠分隔）。它单独走一个参数而不是并进 modifiedChildren：后者在下面
+// 被强制加上 `.trellis/tasks/` 前缀，表达不了 `.trellis/spec/...`。
+func autoCommitArchive(taskName, repoRoot string, modifiedChildren, extraPaths []string, cfg *Config) (bool, error) {
 	if cfg == nil {
 		cfg, _ = LoadConfig(repoRoot)
 	}
@@ -1154,6 +1212,9 @@ func autoCommitArchive(taskName, repoRoot string, modifiedChildren []string, cfg
 		paths = append(paths, DirWorkflow+"/"+DirTasks+"/"+child)
 	}
 	paths = append(paths, archiveDestRel)
+	// 归档额外产生的文件（当前只有决策回写的 decisions 文件）。新文件不在
+	// pathspec 里就只留在工作区，与「代码和笔记一起落盘」相悖（#597 / §44）。
+	paths = append(paths, extraPaths...)
 
 	// git 对 add/commit 的 pathspec 只要有一个不匹配就整体 fatal（exit 128），
 	// 一个文件都处理不了。tasks/index.md 这类可选工件可能从未生成，
