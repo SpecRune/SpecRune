@@ -1276,3 +1276,29 @@ octagram 实现子代理上报「工作流状态块与实际不符」确诊为�
 ### Next Steps
 
 - 接着做闭环修复 C3（面包屑路由层，P1，依赖 C1 已完成）：给 7 个 [workflow-state:*] 块补 skill 名与关键 step id——现状是 7 个块里 skill 名匹配数 0、step id 匹配数 0、required 字面量 0，所以逐轮通道无法驱动任何 step，也无法让宿主唤醒任何 skill。同时补 canceled 块（done 已随 C1 合并，但 canceled 至今无块，落零信息兜底）。注意三个谓词别混用：IsTerminalStatus 算完成、IsUnboundStatus 须清指针、IsActiveTask 是在手工作。规格扩 §36。父台账见 .trellis/tasks/10-05-closed-loop-fixes/prd.md，含 N1-N8 计划外发现；另有 N8（哈希失配报成「已改动，跳过」，无法区分用户改过与白名单抄错）明确留作独立任务。
+
+
+## Session 47: C3 面包屑路由层：块内容能驱动 step 与 skill
+<!-- trellis-session: v=2 fp=8c24688b41c87617 -->
+
+**Date**: 2026-10-05
+**Task**: C3 面包屑路由层：块内容能驱动 step 与 skill
+**Branch**: `master`
+
+### Summary
+
+闭环修复 C3。审计统计出 7 个 [workflow-state:*] 块里 skill 名 0、step id 0、字面量 required 0——面包屑是唯一逐轮注入面，块里没有 skill 名宿主就没有稳定触发词，没有 step id 模型就无法自主决定调 --step N.N（那条命令要求它已知 N.N）。于是逐轮通道能按编号驱动的 step 数为 0。改块内容（delegated 刻意逐字未动）：每块点名该用的 skill、给 step id 与取全文命令、in_progress 点名 task finish 作为 Phase 3 入口、completed 补回 3.3 的两条判断规则（原块只说「Update any spec this change made stale」，照字面执行等于无条件改 spec，而 3.3 正文明确禁止——块在教一件正文禁止的事）、新增 canceled 块、每块 ≤8 行、scaffold.go 与安装副本块正文逐字一致。规格先行新增 §38。check 派发抓到一个我自己造的缺陷：canceled 块原写「To work on it again: task start」，准确但主动有害——recordStartState 只翻 planning，而 C1 的 FinishTask 拒绝 canceled，于是 start→干活→finish 被挡死；单给 set-status in_progress 也不够（只翻状态不绑指针）。这是 C1×C3 相乘才出现的 interaction，两个任务单独都发现不了。改块后当场验证：task finish 后 completed 块首次真的渲染出来（该块自仓库首次提交起从未渲染过），并正在用它驱动本次收尾。Step 3.3 复核 .trellis/spec 无陈旧项，正确的不作为是跳过。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d6a9717` | feat(core): 面包屑路由层——块内容要能驱动 step、唤醒 skill（需求规格 §38） |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 接着做闭环修复 C4（流程表面一致性，P1，依赖 C1 已完成）：tdd 模板与 native 的 Phase 3 编号冲突（workflowtemplates.go 是 3.1/3.2/3.3，native 是 3.2/3.3/3.4/3.5，而 continue.md:34-35 写死 3.3→3.4→3.5，启用 tdd 会让 spec update 与 commit 两个 gate 被静默跳过且不报错）；start.md:93 指向 workflow.md 里不存在的 anti-rationalization 小节（是整张 skill 路由表的页脚，死链）；start.md:34 声称 --mode phase 给「step list」但 PhaseIndex 输出段内 #### 数为 0；补 done/canceled 面包屑块与三个 command 的路由分支（canceled 块 C3 已做，路由分支仍缺）；「激活前先问用户确认」的门槛只活在 continue.md:30-31、不在 workflow.md 真值层；以及 N1——task create 声称会绑定会话但实测不绑，workflow.md:237 的描述与实现不符。注意 .trellis/workflow.md:381「Archive flips the status to completed」在 C1 之后已过时，归档属于 C4。父台账见 .trellis/tasks/10-05-closed-loop-fixes/prd.md，含 N1-N11；N10 是我故意留给用户裁决的设计问题（task start 是否该直接复活 canceled 任务）。
