@@ -48,6 +48,13 @@ const (
 	ChangeConflict ChangeStatus = "conflict"
 	// ChangeUserDeleted 表示清单里有、磁盘上没了。
 	ChangeUserDeleted ChangeStatus = "user-deleted"
+	// ChangeNoLongerDistributed 表示清单里有、但本次模板集合里没有。
+	//
+	// 注意这个状态**只陈述清单事实**，不替清单断言所有权：清单里的一条可能
+	// 是本工具写过、后来停分发的文件，也可能是 InitializeHashes 对 `.trellis/`
+	// 无差别递归扫描扫进去的、工具从没写过的文件（templatehash.go:282）。
+	// 两种来源的对外文案都不能说「本工具曾分发过」。
+	ChangeNoLongerDistributed ChangeStatus = "no-longer-distributed"
 )
 
 // FileChange 是一个文件的变更描述。
@@ -68,12 +75,23 @@ type ChangeAnalysis struct {
 	AutoUpdate  []FileChange
 	Conflict    []FileChange
 	UserDeleted []FileChange
+	// NoLongerDistributed 是「清单有、模板集没有」的差集：本工具曾经写过
+	// 这些文件，但当前版本不再分发它们。
+	//
+	// 这是唯一一个**不来自模板集合**的桶——其余五个桶的每个元素都由本次
+	// 模板集的一个 key 产生。差集方向一旦不报，这些路径对 update 就彻底
+	// 隐形（既不会被分类、也不会被清理、更不会被提及），见 CollectUndistributed。
+	NoLongerDistributed []FileChange
 	// Protected 是被明确保护、永不被覆盖的用户数据路径。
 	Protected []string
 }
 
 // AnalyzeChanges 对比磁盘与模板，产出分类。
-func AnalyzeChanges(cwd string, hashes TemplateHashes, templates map[string]string) (*ChangeAnalysis, error) {
+//
+// skipPaths 是 `update.skip` 列表，调用方已经用它过滤过 templates。差集报告
+// 需要它来区分「被 skip 排除」与「不再分发」——两者在 templates 里长得一模一样。
+// 显式传进来而不是在这里重读 config.yaml：读一次、且依赖关系写在签名上。
+func AnalyzeChanges(cwd string, hashes TemplateHashes, templates map[string]string, skipPaths []string) (*ChangeAnalysis, error) {
 	result := &ChangeAnalysis{Protected: append([]string(nil), ProtectedPaths...)}
 
 	paths := make([]string, 0, len(templates))
@@ -128,7 +146,72 @@ func AnalyzeChanges(cwd string, hashes TemplateHashes, templates map[string]stri
 		result.Conflict = append(result.Conflict, change)
 	}
 
+	result.NoLongerDistributed = collectUndistributed(cwd, hashes, templates, skipPaths)
+
 	return result, nil
+}
+
+// collectUndistributed 找出「清单有、模板集没有」的差集并报告。
+//
+// 为什么这个方向必须单独算，而不是靠循环顺带产出：AnalyzeChanges 的分类循环
+// 遍历的是 templates 的 key，而一个被删掉的模板文件**不在** templates 里。
+// 于是它的清单条目既走不到 user-deleted 分支（那条分支要求路径先在 templates
+// 里），也不会被任何一桶收下——它对 update 完全隐形。没有写入方、没有读取方、
+// 没有报告，只有 uninstall 将来按清单逐条 unlink 时才会碰到。
+// 这个缺陷在本仓库已发作两次（specrune-channel 孤儿、`.trellis/agents` 死条目），
+// 两次都是人工清理；机制不修，第三次还会来，且症状相同。
+//
+// 排除三类**不是孤儿**的差集条目，每一类都会让报告变成噪声：
+//
+//  1. update.skip 覆盖的路径。调用方已把 skip 应用到 templates 上了，所以
+//     「被 skip」和「不再分发」在这里长得一模一样。不排除的话，用户每加一条
+//     skip 就会凭空多出一批「不再分发」的误报。
+//  2. **尚未执行**的迁移，其源路径覆盖的键（与剪枝保留规则 2 读同一份来源）。
+//     一条还没执行的迁移，其源路径本来就不在当前模板集里——报它是孤儿等于叫
+//     用户去删掉一次 --migrate 马上要搬走的文件。
+//     反过来，迁移的 `To` 绝不排除：搬完之后 `To` 就是受管文件的当前落位，
+//     它不在模板集里就说明确实已停分发，必须被报出来。把 `To` 也豁免会在
+//     `.agents/skills`（v0.1.1 rename-dir 的目标）整棵树上留永久盲区，而那
+//     正是孤儿第一次发作的目录。
+//  3. 受保护路径与刻意不进清单的路径。它们按定义不是「本工具分发的资产」，
+//     报告出来只会把用户数据搅进这份清单差集。
+//
+// 只报告，不自动清理。这是刻意的：清单是**所有权记录**，删一条等于宣称
+// 「这个文件我们不再负责」，而 orphan 文件可能仍在磁盘上、且可能已被用户改过。
+// 自动删条目会让 uninstall 漏删它；自动删文件则可能删掉用户的东西。
+// 两者都不可逆，所以留给人判断——报告本身就是处置的第一步。
+func collectUndistributed(cwd string, hashes TemplateHashes, templates map[string]string, skipPaths []string) []FileChange {
+	migrationRoots := pendingMigrationManifestRoots(cwd)
+
+	keys := make([]string, 0, len(hashes))
+	for k := range hashes {
+		keys = append(keys, k)
+	}
+	sortPosixPaths(keys)
+
+	var out []FileChange
+	for _, key := range keys {
+		if _, stillDistributed := templates[key]; stillDistributed {
+			continue
+		}
+		if pathSkipped(key, skipPaths) {
+			continue
+		}
+		if pathUnderAnyRoot(key, migrationRoots) {
+			continue
+		}
+		if IsProtectedPath(key) || ShouldExcludeFromHash(key) {
+			continue
+		}
+		out = append(out, FileChange{
+			RelativePath: key,
+			AbsPath:      filepath.Join(cwd, filepath.FromSlash(key)),
+			// NewContent 刻意留空：这个路径没有当前版本的内容可写。留空让
+			// 「拿不到内容」在类型上就是显式的，调用方无法误把它当模板写出去。
+			Status: ChangeNoLongerDistributed,
+		})
+	}
+	return out
 }
 
 // CollectUnchangedFileHashRepairs 找出「文件已经是模板、但清单条目错或缺失」的路径。

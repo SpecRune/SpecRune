@@ -64,6 +64,70 @@
   uninstall 时暴露，而清单证据已被自己删掉。
 - 剪枝跑在 update / uninstall 的自愈阶段，症状与原因往往隔着多次执行——
   改剪枝逻辑必须带对照断言测试。
+- **剪枝与差集报告必须共用 `pendingMigrationManifestRoots(cwd)`**（一个机制两个消费者：
+  「这个键是不是一条还没搬完的家」）。各自遍历一遍 `AllMigrations()` 时，任一侧漏掉
+  `safe-file-delete` 的 `From`，就会让剪枝刚保留的键在同一次运行里被报成孤儿——
+  **对同一个键给出相反结论，比两个方向都缺更糟**。
+- **迁移豁免只认「尚未执行的源」，绝不认 `To`。** 判据是可复用判定 `migrationApplied`
+  （源还在不在，与 `CollectOrphanedMigrations` 同源）。豁免 `To` 会在
+  `.agents/skills`（v0.1.1 `rename-dir` 的目标）整棵树上开永久盲区，而那正是孤儿
+  第一次发作的目录；迁移完成后 `To` 就是受管文件的当前落位，不在模板集合里就说明
+  **确实停分发**，该被报出来、也该被剪掉（一条自己都不再负责的文件却留着 uninstall
+  的 unlink 授权，比孤儿本身更糟）。
+- **剪枝先于 `AnalyzeChanges`，所以差集报告只看得到 `.trellis/` 的键。** `cmdUpdate`
+  先剪枝（落盘）再分析，`hashes = prune.Hashes` 把剪枝结果喂给分析；剪枝规则 1 恒保留
+  `.trellis/`。于是「差集不进任何写盘路径」这句话**只对 `.trellis/` 成立**——非
+  `.trellis/` 的键被剪枝 persist 掉（撤销 uninstall 的 unlink 授权，方向安全）。
+  这是既有交互，不要为了「让报告覆盖更全」去调顺序：§46.4 的 uninstall 安全边界比那点
+  覆盖面重要。
+- **剪枝的告知必须逐条，不能只有计数。** 非 `.trellis/` 的孤儿走不到差集报告，剪枝的报告
+  是它们**唯一**的出口；剪枝又是写盘动作，所以只打「剪掉 N 条」等于一个看不见的写盘。
+  `App.printPrunedManifestKeys` 是三处（`cmdUpdate` / `cmdUninstall` / `cmdAblate`）唯一的
+  出口，标记 `·` 与差集报告一致；剪枝在 ablate 是 `Persist=false`，所以那处的措辞必须
+  保留「在内存里」。
+
+## 差集：清单有、模板集没有（`trellis/updater.go`）
+
+**清单与模板集合的覆盖面必须一致。** `AnalyzeChanges` 的分类循环遍历的是模板集合的
+key，所以「清单有、模板集没有」的路径走不到任何分支——它对 update 完全隐形，直到
+uninstall 按清单逐条 unlink 才第一次被碰到。该缺陷已发作两次（`specrune-channel` 孤儿、
+`.trellis/` 下 agents 目录的 5 条死清单条目——该目录磁盘上不存在，故此处刻意不写
+完整路径，否则 speccheck 会把不存在的反引号路径判为悬空引用），两次都靠人工审计发现。
+
+- **`NoLongerDistributed` 是唯一不来自模板集合的桶**，必须单独计算；差集**只报告，
+  不自动清理**（清单是所有权记录，删条目等于撤销 uninstall 的删除授权，需求规格 §46.4）。
+- **差集 ≠ 孤儿。** 三类键必须排除，理由与后果见需求规格 §46.3：`update.skip` 覆盖、
+  **待执行**迁移的 `from` 覆盖（不豁免 `to`，见上）、受保护 / `hashExcludePatterns` 路径。
+- **`update` 的模板集合只有一处组装**：`trellis.UpdateTemplateSet(cwd)`。守护测试
+  （差集必须为空）读真实清单 × **这个函数**，不另拼一份——两份模板集合漂移的后果
+  恰好就是本缺陷本身。
+
+### ⚠️ 疑似缺陷：清单会把「本工具从没写过的文件」登记成受管
+
+一条清单条目的语义是**常驻的 unlink 授权**——uninstall 的
+`BuildManagedRemovalPlan` / `ExecuteManagedRemovalPlan` 按清单逐条删除
+（`managedremoval.go`）。所以「谁被登记进清单」这个问题比「清单准不准」更重：
+错认一条所有权 = 授权一次误删。
+
+**证据**（2026-10-06 复核于 `10-05-manifest-orphan-detection` 任务）：
+
+- `InitializeHashes`（`templatehash.go`）对整个 `.trellis/` 走 `collectHashableFiles`
+  递归扫描，除 `hashExcludePatterns` 命中的以外**一律记哈希，不看这个文件是谁写的**。
+- `hashExcludePatterns`（`templatehash.go`）**不含** agents 目录。这不是巧合，是被
+  断言过的：`lifecycle_test.go` 有一条用例显式断言该路径 `ShouldExcludeFromHash == false`。
+- 于是只要文件在 init 那一刻**碰巧躺在磁盘上**（`.trellis/` 历史上不受 git 跟踪时
+  外部放置完全无痕），就被记成「本工具写的」。
+- 实测后果：本仓库清单里 agents 目录那 5 条正是这样进来的——`git log --all`
+  全 ref 扫过，**没有任何 commit 曾 add/remove/modify 过它们**，Go 生产代码也从未
+  写过该路径（只有那条测试用例提到它）。
+
+**为什么本节只记不改**：改 `InitializeHashes` 会削弱三向合并（`.trellis/` 下用户
+改过的文件需要基线哈希才能识别），而收窄扫描范围的后果要逐条评估；这是独立决策，
+按 index.md 的体例只记录在案。
+
+**对文案与差集报告的约束**（本任务已落地）：因为清单条目的来源**不唯一**
+（本工具写过 / 只是躺在盘上被扫进去），对外文案**不得断言所有权**。说
+「本工具曾分发过」对第二类条目是假话，见需求规格 §46.5 第 4 条。
 
 ## YAML：自写子集解析器（`trellis/yaml.go`）
 
