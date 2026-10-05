@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "判定每条漏洞是否「可验证、可执行」，避免调研产出停留在主观感受层"}
+{"file": ".trellis/spec/guides/failure-mode-thinking-guide.md", "reason": "缺口按根因分类与严重度排序的方法论依据"}

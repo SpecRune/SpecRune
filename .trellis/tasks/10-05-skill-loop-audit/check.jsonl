@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "复核每条漏洞结论是否落在可验证事实上，而不是主观断言"}
+{"file": ".trellis/spec/guides/index.md", "reason": "确认闭环回灌路径触及的 spec 层与既有 guide 覆盖情况，判断哪些漏洞属于真缺口"}
