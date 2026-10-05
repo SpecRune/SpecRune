@@ -250,6 +250,7 @@ func (a *App) taskStart(args []string) error {
 		TaskRef    string   `json:"taskRef"`
 		Degraded   bool     `json:"degraded"`
 		StatusFlip bool     `json:"statusFlip"`
+		Revived    bool     `json:"revived"`
 		Branch     string   `json:"branch"`
 		Warnings   []string `json:"warnings"`
 	}
@@ -259,7 +260,8 @@ func (a *App) taskStart(args []string) error {
 		return err
 	}
 	remote.TaskRef, remote.Degraded = res.TaskRef, res.Degraded
-	remote.StatusFlip, remote.Branch, remote.Warnings = res.StatusFlip, res.Branch, res.Warnings
+	remote.StatusFlip, remote.Revived = res.StatusFlip, res.Revived
+	remote.Branch, remote.Warnings = res.Branch, res.Warnings
 
 	if flags.boolFlag("json") {
 		return a.printJSON(remote)
@@ -274,19 +276,48 @@ func (a *App) taskStart(args []string) error {
 		// 降级不是失败：任务状态仍然翻转过，AI 会靠对话上下文继续。
 		// 注意色提示「有折衷」，而不是错误红。
 		u.Warn("任务已启动（降级模式，未持久化会话指针）: %s", remote.TaskRef)
+		// 捡回提示在这里也要打：降级只是没绑指针，recordStartState 照样翻了状态、
+		// 照样写了留痕。不提示就是「能走，但静默走错」（§41 R3）。
+		if remote.Revived {
+			a.printReviveHint(remote.TaskRef)
+		}
 		return nil
 	}
 	u.OK(remote.TaskRef, "当前任务已设为")
 	u.Println(u.Muted("来源: session:" + contextKey))
 	if remote.StatusFlip {
-		u.OKf("%s 状态: planning → in_progress", u.OkMark())
+		// 捡回时来源状态是 canceled，不是 planning——照抄下面那句就是在说谎。
+		from := trellis.StatusPlanning
+		if remote.Revived {
+			from = trellis.StatusCanceled
+		}
+		u.OKf("%s 状态: %s → %s", u.OkMark(), from, trellis.StatusInProgress)
 	}
 	if remote.Branch != "" {
 		u.OK(remote.Branch, "已记录分支")
 	}
+	if remote.Revived {
+		a.printReviveHint(remote.TaskRef)
+	}
 	u.Println()
 	u.Println("逐轮钩子现在会从该任务的 jsonl 清单注入上下文。")
 	return nil
+}
+
+// printReviveHint 打 §41 R3 的捡回提示：Phase 内的进度没有任何字段可记
+// （仓库里不存在 resume / lastStep 一类键），所以得让人自己补一句。
+//
+// **不自动推断进度**：自动猜测必然不准，且不准时不报错——正是 §39 修掉的 D3 那类
+// 缺陷。少了这句提示，捡回就是「能走，但静默从 Phase 起点重走」。
+//
+// 两条输出路径都要经过它：正常路径与降级路径都真的翻了状态、真的写了留痕，
+// 少任何一条都会让这次捡回静默发生。措辞刻意不提面包屑——降级路径压根不渲染
+// 面包屑，在那里说「面包屑只会说 Phase 起点」就是在讲一个不存在的东西。
+func (a *App) printReviveHint(taskRef string) {
+	u := a.ui()
+	u.Println()
+	u.Println("已往 notes 追加一条捡回记录。Phase 内的进度没有任何字段可记，补一句你干到哪了：")
+	u.Printf("  specrune task set-status %s in_progress --note \"进度到哪一步\"\n", taskRef)
 }
 
 func (a *App) taskCurrent(args []string) error {

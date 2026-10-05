@@ -175,15 +175,23 @@ func TestCanceledBlockExists(t *testing.T) {
 			t.Errorf("canceled 块缺命令 %q：\n%s", cmd, body)
 		}
 	}
-	// 「重新捡起」必须给出 set-status：单靠 task start 走不通。
-	//
-	// recordStartState 只翻 planning，所以 start 一个 canceled 任务会**保留**
-	// canceled；而 FinishTask 拒绝 canceled。于是只写 start 的块会把用户送进
-	// 一条死路——干完活收尾时被守卫挡回来，且块没给出该走的下一步。
-	// 少这条命令时，「看 / 开工 / 归档」三条都不足以真正开工。
-	if !hasNorm(body, "specrune task set-status <task> in_progress") {
-		t.Errorf("canceled 块未给出 set-status in_progress（单靠 task start 保留 canceled，"+
-			"随后 task finish 会被拒——「重新捡起」走不通）：\n%s", body)
+	// 「重新捡起」现在只要一条命令：§41 让 `task start` 直接把 canceled 翻成
+	// in_progress 并留痕。此前只写 start 的块会把用户送进一条死路——start 保留
+	// canceled，随后 task finish 按 §35 把它挡死。
+	if !hasNorm(body, "specrune task start <task>") {
+		t.Errorf("canceled 块未给出捡回用的 task start:\n%s", body)
+	}
+	// 反向断言：旧的「需要两条命令、任一顺序」指引在 §41 之后**主动有害**——
+	// 它把用户领去执行一条多余的命令。
+	for _, stale := range []string{"you need both", "either order", "set-status <task> in_progress\n  specrune task start"} {
+		if strings.Contains(body, stale) {
+			t.Errorf("canceled 块仍要求两条命令（§41 后多余且有害）%q：\n%s", stale, body)
+		}
+	}
+	// 翻回只改状态，不知道 Phase 内进度——必须提示用 --note 补，否则捡回
+	// 就是静默从 Phase 起点重走（R3）。
+	if !hasNorm(body, `--note`) {
+		t.Errorf("canceled 块未提示用 --note 说明进度（§41 R3）：\n%s", body)
 	}
 	// 刻意豁免：canceled 不对应任何 step，不该有 step id。
 	if stepRe := regexp.MustCompile(`\b[123]\.[1-5]\b`); stepRe.MatchString(body) {

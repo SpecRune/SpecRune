@@ -88,8 +88,10 @@ From Step 1 you know the bound task and its status:
   `specrune task archive <task>`.
 - **Status `canceled`** → the task was abandoned, not finished. There is no
   wrap-up to do and it must not be flipped to completed. Archive it to close the
-  record, or pick it up again with `specrune task set-status <task> in_progress`
-  followed by `specrune task start <task>`.
+  record, or pick it up again with `specrune task start <task>` — it flips the
+  status back to `in_progress` and records the pickup in `notes`. It cannot know
+  how far you got, so add `specrune task set-status <task> in_progress --note
+  "…"` to say so.
 
 ---
 

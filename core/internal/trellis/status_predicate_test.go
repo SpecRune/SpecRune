@@ -78,6 +78,24 @@ func TestChildrenProgressSkipsCanceledChild(t *testing.T) {
 	}
 }
 
+// TestChildrenProgressUnchangedByRevivingCanceled：§41 的 F7。
+//
+// 捡回把 canceled 翻成 in_progress，而 IsTerminalStatus 只认 completed ∨ done，
+// 所以两个状态都不计入 done——进度数字不该动。若它动了，父任务的 `[n/m done]`
+// 会因为一次「重新开工」而失真。
+func TestChildrenProgressUnchangedByRevivingCanceled(t *testing.T) {
+	children := []string{"kid-a"}
+	before := ChildrenProgress(children, map[string]string{"kid-a": StatusCanceled})
+	after := ChildrenProgress(children, map[string]string{"kid-a": StatusInProgress})
+
+	if before != after {
+		t.Errorf("捡回 canceled 子任务后进度从 %q 变成 %q（应无变化）", before, after)
+	}
+	if want := " [0/1 done]"; after != want {
+		t.Errorf("捡回后进度 = %q, want %q", after, want)
+	}
+}
+
 // TestValidTaskStatusAcceptsCanceled：写入口白名单必须放行 canceled，
 // 否则 CLI 会把它转成 UsageError——那样这个状态就只是磁盘上的字符串。
 func TestValidTaskStatusAcceptsCanceled(t *testing.T) {
