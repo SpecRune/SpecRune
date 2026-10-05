@@ -498,6 +498,25 @@ func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool
 		}
 	}
 
+	// 块正文里的 `{task}` 是模板槽位，不是要交给模型看的字面量（需求规格 §42）。
+	//
+	// 放在 FilterPlatform 之后：平台标记块的分切按整行处理，先填值会让槽位在
+	// 分切前就消失，这里统一在正文定稿后替换即可。
+	//
+	// 空 TaskID 时**保留槽位**而不是填空串：填空串会产出 `Active task: `
+	// （尾部一个空格、读起来像渲染坏了），而本仓库的降级哲学是「刻意让降级可见、
+	// 不猜内容、不静默跳过」——同 genericBreadcrumbBody 那条。留着 `{task}`
+	// 让它自己显形，用户看得见「这个块的槽位没填上」并去修 workflow.md。
+	// `no_task` / `delegated` 两块不含槽位，正常路径不会走到空 TaskID + 含槽位正文，
+	// 但用户自定义 workflow.md 可以，故此处不假设该组合不存在。
+	//
+	// 模板一个字都不动（R2）：填值而非删行，`Active task: {task}` 那行必须留着
+	// ——面包屑输出格式与上游逐字一致是硬约束，删行会让模板偏离上游那份
+	// 22 平台共用的 workflow.md。
+	if in.TaskID != "" {
+		body = strings.ReplaceAll(body, "{task}", in.TaskID)
+	}
+
 	header := "Status: " + in.Status
 	if in.TaskID != "" {
 		header = "Task: " + in.TaskID + " (" + in.Status + ")"
