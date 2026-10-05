@@ -981,7 +981,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	// 归档额外产生的文件（决策回写的 decisions 文件），要一并进提交 pathspec。
 	var decisionFiles []string
 
-	// 决策回写进规范树的 decisions/ 分区（上游 #597 / §42）。分两段：这里**抽取**
+	// 决策回写进规范树的 decisions/ 分区（上游 #597 / §44）。分两段：这里**抽取**
 	// （读 design.md、推断层、组装正文，纯读无副作用），落盘推迟到 moveDir 成功
 	// 之后（见下）。status 写入、子任务解链、mkdirAll、moveDir 每一个都可能中止
 	// 归档——落盘写在这四个里的任何一个之前，都会在规范树里留下一个指向从未归档
@@ -1092,7 +1092,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	// 子任务解链、mkdirAll、moveDir 每一个都可能中止归档，而它们全在这之前；
 	// 走到这里任务已经躺在 archive/ 里，留下的记录一定有对应的归档。
 	//
-	// 写不进去只进 Warnings，归档继续（§42 D4）：任务已经归档，此时任何失败都
+	// 写不进去只进 Warnings，归档继续（§44 D4）：任务已经归档，此时任何失败都
 	// 不该把它拽回活跃态——归档是更重要的动作，摘要写不进去不该前功尽弃。
 	if recOK {
 		if rel, werr := writeDecisionRecord(repoRoot, dirName, rec); werr != nil {
@@ -1213,7 +1213,7 @@ func autoCommitArchive(taskName, repoRoot string, modifiedChildren, extraPaths [
 	}
 	paths = append(paths, archiveDestRel)
 	// 归档额外产生的文件（当前只有决策回写的 decisions 文件）。新文件不在
-	// pathspec 里就只留在工作区，与「代码和笔记一起落盘」相悖（#597 / §42）。
+	// pathspec 里就只留在工作区，与「代码和笔记一起落盘」相悖（#597 / §44）。
 	paths = append(paths, extraPaths...)
 
 	// git 对 add/commit 的 pathspec 只要有一个不匹配就整体 fatal（exit 128），

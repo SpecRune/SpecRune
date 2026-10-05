@@ -15,7 +15,7 @@
   日志），写路径全部经 `trellis/paths.go` 收敛。整目录可删并自动重建。
 - **「自写不进 `.trellis/spec/`」有例外，且依据是代码不是直觉**：`specrune init` 本就
   往 `.trellis/spec/` 写工具生成的 index 与指南模板，`task archive` 也会往规范树的
-  `decisions` 分区写决策留痕（需求规格 §42.2，该目录由归档动作按需创建，此处刻意
+  `decisions` 分区写决策留痕（需求规格 §44.2，该目录由归档动作按需创建，此处刻意
   不写成完整路径——`speccheck` 会把不存在的反引号路径判为悬空引用）。两条依据：
   ① `manifestprune.go` 的 `ProtectedPaths` 已把 `.trellis/spec` 列为**用户数据**，
   模板更新与迁移都不得触碰——它本来就是被保护的一等公民，不是「上游的地盘」；
