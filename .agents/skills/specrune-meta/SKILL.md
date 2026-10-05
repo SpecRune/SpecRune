@@ -31,8 +31,9 @@ are the extension surface.
    `references/platform-files.md`.
 3. If the request is "change how X works", read
    `references/customization.md`.
-4. If the request involves viewing task state (the console kanban,
-   `specrune task list`), read `references/console.md`.
+4. If the request involves viewing task state, run `specrune task list`
+   (and `specrune task current` for the active-task binding). There is no
+   separate viewer component — task state is read through those commands.
 5. Before editing, read the actual files in the project — local content is
    authoritative over this skill.
 

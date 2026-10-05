@@ -42,32 +42,32 @@ type App struct {
 
     uiOut    *ui.Env   // 惰性
     uiErrEnv *ui.Env   // 惰性
-}                                                    // :24-35
+}                                                    // :26-37
 
-func (a *App) ui() *ui.Env                           // :39  绑 Stdout
-func (a *App) uiErr() *ui.Env                        // :47  绑 Stderr
-func (a *App) Run(args []string) int                 // :70  唯一的退出码决策点
+func (a *App) ui() *ui.Env                           // :41  绑 Stdout
+func (a *App) uiErr() *ui.Env                        // :49  绑 Stderr
+func (a *App) Run(args []string) int                 // :72  唯一的退出码决策点
 
 type argSet struct {
     positional []string
     flags      map[string]string
     bools      map[string]bool
     multis     map[string][]string
-}                                                    // :271-279
+}                                                    // :278-286
 
-func parseArgs(args []string, boolFlags ...string) *argSet  // :286
-func (s *argSet) flag(names ...string) string        // :341
-func (s *argSet) raw(name string) (string, bool)     // :355
-func (s *argSet) boolFlag(names ...string) bool      // :360
-func (s *argSet) multi(names ...string) []string     // :376
-func (s *argSet) arg(i int) string                  // :385
+func parseArgs(args []string, boolFlags ...string) *argSet  // :293
+func (s *argSet) flag(names ...string) string        // :348
+func (s *argSet) raw(name string) (string, bool)     // :362
+func (s *argSet) boolFlag(names ...string) bool      // :367
+func (s *argSet) multi(names ...string) []string     // :383
+func (s *argSet) arg(i int) string                  // :392
 
-func (a *App) repoRoot(flags *argSet) string         // :401
-func (a *App) requireRepo(flags *argSet) (string, error) // :419
+func (a *App) repoRoot(flags *argSet) string         // :456
+func (a *App) requireRepo(flags *argSet) (string, error) // :474
 
 // cli/task.go
 var taskSubcommands = []string{ ... }               // :17-22
-type silentExit struct{ code int }                  // :1176
+type silentExit struct{ code int }                  // :1199
 ```
 
 **`internal/cli` 的非测试代码里没有任何 `os/exec`。** 外部命令只有 git，经
@@ -87,7 +87,7 @@ popen 的那个子进程，见 [ipc-protocol.md](./ipc-protocol.md)）。
 | 强制方式 | 靠作者记得在 `boolFlag("json")` 分支里 `return` |
 | 例外机制 | 无。`ui/env.go` 不知道 `--json` 存在 |
 | 测试覆盖 | **零**。没有一条用例断言「`--json` 输出不含 ANSI」 |
-| 唯一兜底 | `App.ui()` / `App.uiErr()` 只在需要时惰性构建（`cli.go:39-52`） |
+| 唯一兜底 | `App.ui()` / `App.uiErr()` 只在需要时惰性构建（`cli.go:41-54`） |
 
 **为什么它是纪律**：加 `--json` 的命令若在 `printJSON` 之后还有一行
 `a.ui().OK(...)`，输出就会变成「JSON + 一行带 ANSI 的话」——
@@ -112,7 +112,7 @@ popen 的那个子进程，见 [ipc-protocol.md](./ipc-protocol.md)）。
 
 ## 4. 命令表
 
-### 根命令（`cli/cli.go:80-132`）
+### 根命令（`cli/cli.go:82-134`）
 
 | 命令 | 别名 | 分发 |
 |---|---|---|
@@ -153,12 +153,12 @@ return 0**，不进命令表。
 | 命令 | 裸调用行为 | 锚点 |
 |---|---|---|
 | `mem` | 补 `list` | `mem.go:49-50`（注释：既有高频捷径） |
-| `snapshot` | 补 `list` | `misc.go:291-293` |
+| `snapshot` | 补 `list` | `misc.go:322-324` |
 | `task` | **保持 `UsageError`** | `task.go:26-28` |
-| `session` | 走 help | `session.go:75-78` |
+| `session` | 走 help | `session.go:31-33` |
 
-`help_test.go:148` 的 `TestBareGroupStaysUsageError` 明确只对 `task` 断言这一点
-（`help_test.go:145-147` 把 mem/snapshot 排除，理由是「裸调用默认 list 是既有
+`help_test.go:177` 的 `TestBareGroupStaysUsageError` 明确只对 `task` 断言这一点
+（`help_test.go:174-176` 把 mem/snapshot 排除，理由是「裸调用默认 list 是既有
 高频捷径」）。
 
 ### 未知子命令的报错**纪律不一致**
@@ -167,7 +167,7 @@ return 0**，不进命令表。
 |---|---|
 | `task` | **附**（`task.go:77`，含 `strings.Join(taskSubcommands, " / ")`） |
 | `mem` / `snapshot` | **附** |
-| `session` | **不附**（`session.go:79` 只有 `未知的 session 子命令: %s`） |
+| `session` | **不附**（`session.go:35` 只有 `未知的 session 子命令: %s`） |
 
 需求规格 §14.2 要求「一次报错完成自我纠正」。`session` 这一处**与该纪律不一致**，
 现状记录在此。
@@ -261,35 +261,35 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 
 ### `snapshot --full` 的声明面大于消费面
 
-`parseArgs(args, "json", "full")`（`misc.go:300`）对**全部** snapshot 子命令声明了
-`--full`，但**只有 `show` 分支消费**（`misc.go:385`）。`list --full` /
+`parseArgs(args, "json", "full")`（`misc.go:331`）对**全部** snapshot 子命令声明了
+`--full`，但**只有 `show` 分支消费**（`misc.go:416`）。`list --full` /
 `diff --full` 静默无效。
 
 ---
 
-## 5. 退出码映射全表（`Run`，`cli/cli.go:70-150`）
+## 5. 退出码映射全表（`Run`，`cli/cli.go:72-152`）
 
 **判定顺序自上而下，命中即返回：**
 
 | # | 判定 | 行 | 码 | 打印 |
 |---|---|---|---|---|
-| 1 | 无参数 | `:71-74` | **0** | `printHelp()` |
-| 2 | `help` / `-h` / `--help` | `:81-83` | **0** | `printHelp()` |
-| 3 | `version` / `-v` / `--version` | `:84-86` | **0** | 版本号 |
-| 4 | 未知根命令 | `:128-131` | **2** | stderr + 帮助 |
-| 5 | `err == nil` | `:134-136` | **0** | — |
-| 6 | `errors.AsType[*UsageError]` | `:137-141` | **2** | `uiErr().ERR`（§20 格式：符号 + 消息 + 操作建议） |
-| 7 | `errors.AsType[*silentExit]` | `:145-147` | `se.code` | **零输出** |
-| 8 | 其他任意 error | `:148-149` | **1** | `uiErr().ERR` |
+| 1 | 无参数 | `:73-76` | **0** | `printHelp()` |
+| 2 | `help` / `-h` / `--help` | `:83-85` | **0** | `printHelp()` |
+| 3 | `version` / `-v` / `--version` | `:86-88` | **0** | 版本号 |
+| 4 | 未知根命令 | `:130-133` | **2** | stderr + 帮助 |
+| 5 | `err == nil` | `:136-138` | **0** | — |
+| 6 | `errors.AsType[*UsageError]` | `:139-143` | **2** | `uiErr().ERR`（§20 格式：符号 + 消息 + 操作建议） |
+| 7 | `errors.AsType[*silentExit]` | `:147-149` | `se.code` | **零输出** |
+| 8 | 其他任意 error | `:150-151` | **1** | `uiErr().ERR` |
 
-`silentExit`（`task.go:1176`）的 `Error()` 返回占位串，**永不被打印**。
+`silentExit`（`task.go:1199`）的 `Error()` 返回占位串，**永不被打印**。
 
 ### `silentExit` 全包 7 处使用
 
 | 位置 | 码 | 理由 |
 |---|---|---|
 | `task current` 三处 | `task.go:354` / `:370` / `:375` | 无活跃任务是**正常结果**。渲染成红色错误会让脚本 `if specrune task current >/dev/null` 噪声满屏 |
-| `task validate` **两处** | `task.go:994` / `:1007` | 两侧都返回：退出码与输出形态无关（需求规格 §45.4）。json 侧载荷已输出过，只需退出码 |
+| `task validate` **两处** | `task.go:1003` / `:1016` | 两侧都返回：退出码与输出形态无关（需求规格 §45.4）。json 侧载荷已输出过，只需退出码 |
 | `specs --check` 两处 | `context.go:282` / `:296` | 两侧都返回 |
 
 ### ~~⚠️ 疑似缺陷：`task validate --json` 的退出码与文本路径不一致~~（2026-10-05 已修）
@@ -311,17 +311,17 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 
 ## 6. 契约：`parseArgs`
 
-`cli.go:286-338`。**手写分发存在的唯一理由**（`cli.go:283-285` 原文）：stdlib `flag`
+`cli.go:293-346`。**手写分发存在的唯一理由**（`cli.go:288-292` 原文）：stdlib `flag`
 在第一个位置参数后停止解析选项，`task create <title> --slug x` 直接失败。
 
 ### 判定顺序
 
 | # | 规则 | 锚点 |
 |---|---|---|
-| 1 | `--` 终止符：其后**全部**进 positional | `:295-298` |
-| 2 | 裸 `-` 或不以 `-` 开头 → positional | `:299-302` |
-| 3 | `TrimLeft(arg, "-")` 取名 —— **剥掉所有前导横杠**，`---foo` == `--foo` | `:303` |
-| 4 | `--key=value` 切分 | `:304` |
+| 1 | `--` 终止符：其后**全部**进 positional | `:302-305` |
+| 2 | 裸 `-` 或不以 `-` 开头 → positional | `:306-309` |
+| 3 | `TrimLeft(arg, "-")` 取名 —— **剥掉所有前导横杠**，`---foo` == `--foo` | `:310` |
+| 4 | `--key=value` 切分 | `:311` |
 | 5 | 精确布尔命中（名字在 `boolFlags` 里） | — |
 | 6 | 短选项聚合（按 **rune** 拆分，`-abc` → `a`/`b`/`c`） | — |
 | 7 | 取值回退：吃掉下一个 token | — |
@@ -338,23 +338,23 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 | `flags` **只留最后一个值**；`multis` 保留全部 | 重复选项想要「全都要」就得声明成 multi |
 | `arg(i)` 越界返回 `""`，**不报错** | 越界检查必须由调用方自己做（各 `usagef` 分支） |
 
-### `boolFlag` 的取值表（`:360-373`）
+### `boolFlag` 的取值表（`:367-380`）
 
 先查 `bools`（命中即真），再查 `flags` 且值折叠后 ∈ **`true` / `yes` / `1` / `on`**。
-折叠走 `strings.ToLower`（`:366`）——**安全**：布尔取值来自命令行字面量，
+折叠走 `strings.ToLower`（`:373`）——**安全**：布尔取值来自命令行字面量，
 `--flag=İstanbul` 不是布尔。
 
-### `raw()` 区分「没写」与「写成空串」（`:355-358`）
+### `raw()` 区分「没写」与「写成空串」（`:362-365`）
 
 `flag()` 两者都返 `""`，`raw()` 返回 `(值, 是否存在)`。
 **用途**：`--note=""` 与「没传 `--note`」的**语义不同**，前者是显式空值，
-后者是未指定（默认预填）。范本 `task.go:1131`。
+后者是未指定（默认预填）。范本 `task.go:1154`。
 
 ---
 
 ## 7. 契约：仓库定位链
 
-`repoRoot`（`cli.go:401-416`）**三级**：
+`repoRoot`（`cli.go:456-471`）**三级**：
 
 | # | 来源 |
 |---|---|
@@ -362,20 +362,20 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 | 2 | `SPECRUNE_REPO` 环境变量 |
 | 3 | `trellis.FindRepoRoot(a.Cwd)` |
 
-**找不到 `.trellis/` 时返回当前目录而不报错**（`:399-400` 注释），让具体命令给
+**找不到 `.trellis/` 时返回当前目录而不报错**（`:454-455` 注释），让具体命令给
 更贴切的诊断。
 
-`requireRepo`（`:419-426`）失败返回**普通 error → 退出码 1**（不是 2），
+`requireRepo`（`:474-481`）失败返回**普通 error → 退出码 1**（不是 2），
 文案含 `.trellis/` 的**绝对路径**。
 
 > **用法校验必须在 `requireRepo` 之前**（`error-handling.md` 已立此纪律）：
 > 顺序反了会让用户在仓库外敲错命令时拿到「当前目录不是一个 SpecRune 项目」——
 > **报的是环境，不是用法**，agent 会先 `cd` 再重试一轮。
-> 正确范例：`taskSetField`（`task.go:1031`）、`taskSetStatus`（`task.go:1111`）。
+> 正确范例：`taskSetField`（`task.go:1057`）、`taskSetStatus`（`task.go:1132`）。
 
 ### `init` 是唯一不参与定位链的命令
 
-`misc.go:60-78`。它要**创建**项目，若也向上找，在未初始化的子目录执行会命中
+`misc.go:68-79`。它要**创建**项目，若也向上找，在未初始化的子目录执行会命中
 祖先项目的 `.trellis/`，然后把脚手架写进**祖先仓库**。`SPECRUNE_REPO` 也不参与。
 另有根帮助**未记载**的 `--dir`。
 
@@ -422,7 +422,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 | 位置 | 调用 | 超时 |
 |---|---|---|
 | `init_flow.go:82` | `RunGit(["config","user.name"])`，**仅作交互回车默认建议，绝不静默采用** | `gitTimeout` = **2s** |
-| `lifecycle.go:667` | `RunGitFull(["status","--porcelain","--", spec/tasks/workspace])`，仅 uninstall 路径 | `ProbeTimeout` = **15s**（注释明说为此专门放宽） |
+| `lifecycle.go:760` | `RunGitFull(["status","--porcelain","--", spec/tasks/workspace])`，仅 uninstall 路径 | `ProbeTimeout` = **15s**（注释明说为此专门放宽） |
 
 `upgrade.go` 是**唯一网络路径**：
 
@@ -445,17 +445,18 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 | 测试 | 纪律 | 锚点 |
 |---|---|---|
 | `TestSingleBinaryEntrypoint` | `core/cmd/` 下**有且仅有一个** `package main` | `entrypoint_test.go:20` |
-| `TestEmbeddedAssetsOnlyReferenceExistingSubcommands` | 嵌入资产里每条 `specrune task`∣`mem` `<sub>` 必须是已存在的子命令 | `parity_test.go:52` |
-| `TestPlatformInfoJSONFieldNames` | `platforms --json` 键必须是 `id` / `displayName` / `configDir` | `parity_test.go:80` |
+| `TestEmbeddedAssetsOnlyReferenceExistingSubcommands` | 嵌入资产里每条 `specrune <命令>` 必须是已存在的根命令或子命令（**白名单从分发 switch 派生**，含根命令） | `parity_test.go:153` |
+| `TestDispatchCoversEveryRootCommand` | 分发 switch 的 case 集合与 `rootCommands` 清单**双向**相等（令牌与别名先剔除） | `parity_test.go:124` |
+| `TestPlatformInfoJSONFieldNames` | `platforms --json` 键必须是 `id` / `displayName` / `configDir` | `parity_test.go:216` |
 | `TestTaskSetScope` | `scope` 必须落进 `task.json`；缺值必须报错 | `upstream_gaps_test.go:33` |
 | `TestTaskListArchive` | 无月份输出汇总行；`../evil` 必须被拦；**不存在的月份退出 0** | `upstream_gaps_test.go:56` |
-| `TestGroupHelpCoversSubcommandList` | 组帮助返 nil error 且覆盖每一条 | `help_test.go:104` |
-| `TestUnknownSubcommandErrorListsAll` | 未知子命令须返 `*UsageError` 且**含清单每一条** | `help_test.go:127` |
-| `TestBareGroupStaysUsageError` | 裸 `task` 保持 `UsageError` | `help_test.go:148` |
+| `TestGroupHelpCoversSubcommandList` | 组帮助返 nil error 且覆盖每一条 | `help_test.go:133` |
+| `TestUnknownSubcommandErrorListsAll` | 未知子命令须返 `*UsageError` 且**含清单每一条** | `help_test.go:156` |
+| `TestBareGroupStaysUsageError` | 裸 `task` 保持 `UsageError` | `help_test.go:177` |
 | `TestRootHelpCoversCommands` | 根帮助覆盖 19 条根命令 + 3 条别名**及其目标** + 四个子命令组（`task` / `session` / `mem` / `snapshot`）的**前缀精确**形态 | `help_test.go:196` |
-| `TestRootHelpIntentRouting` | 「常用意图速查」段存在**且位置在分组清单之前** | `help_test.go:192` |
-| `TestSessionHelpPathAlignedWithGroups` | `session` 裸调用与 help 都打用法 | `help_test.go:212` |
-| `TestContextHelpDoesNotExecute` | `context` 帮助令牌**绝不执行**命令本体（`Cwd` 是无 `.trellis` 的 tempdir，漏短路会撞 `requireRepo`） | `help_test.go:228` |
+| `TestRootHelpIntentRouting` | 「常用意图速查」段存在**且位置在分组清单之前** | `help_test.go:225` |
+| `TestSessionHelpPathAlignedWithGroups` | `session` 裸调用与 help 都打用法 | `help_test.go:245` |
+| `TestContextHelpDoesNotExecute` | `context` 帮助令牌**绝不执行**命令本体（`Cwd` 是无 `.trellis` 的 tempdir，漏短路会撞 `requireRepo`） | `help_test.go:261` |
 | `TestEveryCommandShortCircuitsHelp` | 表里 **19 行 / 17 条根命令**（`task` 与 `session` 各多一行子命令级）× 三种令牌都退出 0 且打出用法片段；走 `app.Run` 而非直接调 `cmdXxx`——直接调用时 switch 删掉一个 case 仍然会通过 | `help_test.go:331` |
 | `TestHelpTokensHaveNoSideEffects` | help 令牌**不得写盘**：比对目录树**内容指纹**（不是 mtime）。`update` / `uninstall` / `ablate` / `restore` / `init` 五条各自断言；`restore` 另带反证——真跑一次仍能拿回项目 | `help_test.go:364` |
 | `TestSetMetaUsageBeatsEnvironmentError` | 表驱动**逐条列全**同族形态（缺引用 / 缺键 / 缺值 / `K=V` 键名） | `task_canceled_test.go:258` |
@@ -466,8 +467,8 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 
 | 盲区 | 证据 |
 |---|---|
-| `TestEmbeddedAssetsOnlyReferenceExistingSubcommands` 的正则**只覆盖 `task` / `mem` 两组** | `parity_test.go:52`。`session` / `snapshot` / `context` / `specs` 的嵌入资产**不受保护** |
-| 只锁「清单里的名字必须出现在根帮助」**这一个方向** | `help_test.go:34-37` 自陈。**switch 加了命令而清单漏补是盲区**，靠评审把关 |
+| ~~`TestEmbeddedAssetsOnlyReferenceExistingSubcommands` 的正则只覆盖 `task` / `mem` 两组~~ **已修（2026-10-06）** | 原 `parity_test.go` 白名单硬编码 `task|mem`，`session` / `snapshot` / `context` / `specs` 与**全部根命令**不受保护——`console.md` 教用户运行已删除的 `specrune console` 即由此漏网。现白名单由 `dispatchCommands`（`parity_test.go:73`）从 `cli.go:82-134` 的分发 switch **派生**，且正则匹配**任意** `specrune <词>` 再查表，方向反了就会匹配不到不存在的命令 |
+| 只锁「清单里的名字必须出现在根帮助」**这一个方向** | `help_test.go:40-45` 自陈。**switch 加了命令而清单漏补**这一方向由 `TestDispatchCoversEveryRootCommand`（`parity_test.go:124`）反向补上 |
 
 ---
 
@@ -481,13 +482,14 @@ var taskSubcommands = []string{ ..., "new-sub" }
 // 2) switch 分支（task.go:30）
 case "new-sub": return a.taskNewSub(rest)
 // 3) help 文本
-// 4) 一条「未知子命令含清单每一条」的断言（help_test.go:127 已覆盖清单完整性）
+// 3) help 文本
+// 4) 一条「未知子命令含清单每一条」的断言（help_test.go:156 已覆盖清单完整性）
 ```
 
 **基例**——区分「没写」与「写成空串」：
 
 ```go
-// 基例：--note="" 与「没传 --note」语义不同（task.go:1131）
+// 基例：--note="" 与「没传 --note」语义不同（task.go:1154）
 note, notePresent := flags.raw("note")
 if strings.TrimSpace(note) == "" && (notePresent || flags.bools["note"]) {
     return usagef("--note 需要显式文本：specrune task set-status <任务> <状态> --note <文本>")
@@ -513,8 +515,8 @@ if flags.boolFlag("json") {
 
 ```text
 错：flag.NewFlagSet + fs.Parse —— 在第一个位置参数后停止解析选项，
-    `task create <title> --slug x` 直接失败（cli.go:283-285）
-对：手写 parseArgs（cli.go:286）
+    `task create <title> --slug x` 直接失败（cli.go:288-292）
+对：手写 parseArgs（cli.go:293）
 ```
 
 ---
@@ -524,13 +526,13 @@ if flags.boolFlag("json") {
 | 测试 | 断言点 |
 |---|---|
 | 退出码矩阵 | §5 的 8 条判定**逐条**一个用例（尤其 2 / 0 / 1 / `se.code`） |
-| `UsageError` 优先于环境错误 | 用例跑在 **Cwd 无 `.trellis`** 的 `App` 上（`help_test.go:70` 的 `newHelpApp`） |
+| `UsageError` 优先于环境错误 | 用例跑在 **Cwd 无 `.trellis`** 的 `App` 上（`help_test.go:99` 的 `newHelpApp`） |
 | 同族形态 | 一组同族校验**逐条列全**（见 `task_canceled_test.go:258`） |
 | `parseArgs` 判定顺序 | 8 条规则**逐条**一个用例，尤其是 `--` 终止符与 `---foo` == `--foo` |
 | 选项位置无关 | `task create <title> --slug x` 与 `--slug x <title>` 等价 |
 | `boolFlags` 漏声明的后果 | 未声明的 `--x` 会吃掉下一个 token（这是**已知行为**，测试要锁住它） |
 | `raw` vs `flag` | `--note=""` 与未传 `--note` 的行为差异 |
-| 清单完整性 | 根清单、task 清单、组帮助**三处**同批改（`help_test.go:104` / `:167`） |
+| 清单完整性 | 根清单、task 清单、组帮助**三处**同批改（`help_test.go:133` / `:156`） |
 | 退出码与形态无关 | 凡有 `--json` 的命令，**两侧退出码必须相同**（`specs --check` 与 `task validate` 均为范本，需求规格 §45.4） |
 
 ---
@@ -544,7 +546,7 @@ root, err := a.requireRepo(flags)
 if err != nil { return err }
 if flags.arg(0) == "" { return usagef("用法: ...") }
 
-// 对：用法分支全部跑完再谈环境（task.go:1031-1069）
+// 对：用法分支全部跑完再谈环境（task.go:1057-1093）
 if flags.arg(0) == "" { return usagef("用法: ...") }
 root, err := a.requireRepo(flags)
 if err != nil { return err }
@@ -561,11 +563,11 @@ if err != nil { return err }
 | 项 | 现状 | 证据 |
 |---|---|---|
 
-| `session` 未知子命令不附清单 | 与 `task` / `mem` / `snapshot` 不一致 | `session.go:79` |
+| `session` 未知子命令不附清单 | 与 `task` / `mem` / `snapshot` 不一致 | `session.go:35` |
 | 三条 stdlib `flag` 命令解析错误 → 退出码 1 | 而 `parseArgs` 路径的用法错是 2 | `upgrade.go:86-87` / `platforms.go:19` / `workflow.go:37` |
 | `platforms` / `workflow` 静默忽略位置参数 | `upgrade` 显式拒绝 | `platforms.go` / `cli/workflow.go` |
 | `--json` 绕过 ui **无测试锁** | 33 个检查点全靠作者记得 return | 全包 |
-| `snapshot --full` 声明面大于消费面 | 只有 `show` 分支消费 | `misc.go:300` vs `:385` |
+| `snapshot --full` 声明面大于消费面 | 只有 `show` 分支消费 | `misc.go:331` vs `:416` |
 | 三个命令声明 `--json` 但从不读取 | 帮助未宣传，自洽 | `task.go:1055` / `lifecycle.go:182` / `:661` |
 
 **本文件只记录，不裁决。**
