@@ -342,9 +342,6 @@ func (e *NotFoundError) Error() string {
 // 时间与路径工具
 // =============================================================================
 
-// isoMillisFormat 是 JS `Date.prototype.toISOString()` 的输出格式。
-const isoMillisFormat = jscompat.ISOMillisFormat
-
 // maxTimeMillis 是 JS Date 能表示的最大毫秒数（±8.64e15）。
 const maxTimeMillis = jscompat.MaxTimeMillis
 
@@ -390,9 +387,6 @@ func toISOFromEpoch(v any) string {
 	return s
 }
 
-// isoFromTime 按 JS 的格式输出时间。
-func isoFromTime(t time.Time) string { return t.UTC().Format(isoMillisFormat) }
-
 // parseISOMillis 把时间戳字符串解析成 Unix 毫秒；不可解析返回 ok=false。
 //
 // 语义对齐 JS 的 `Date.parse`：不可解析时上游会拿到 NaN，而
@@ -408,7 +402,7 @@ func fileModTimeISO(path string) string {
 	if err != nil {
 		return ""
 	}
-	return isoFromTime(info.ModTime())
+	return jscompat.ISOFromTime(info.ModTime())
 }
 
 // ParseDate 解析 JS 的 `new Date(s)` 能接受的时间串。
@@ -416,28 +410,19 @@ func fileModTimeISO(path string) string {
 // ok=false 表示会得到 NaN。调用方据此区分「用户给的时间串写错了」（应当报错
 // 退出）与「会话文件里的时间戳坏了」（应当放行）——同一套解析、两种处置，
 // 所以这里不做任何兜底。
-func ParseDate(s string) (time.Time, bool) {
-	ms, ok := parseISOMillis(s)
-	if !ok {
-		return time.Time{}, false
-	}
-	return time.UnixMilli(int64(ms)).UTC(), true
-}
+//
+// 实现由 jscompat 独家持有，这里只是给 CLI 用的转出：一份实现才谈得上
+// 「两边互相认得出对方写下的东西」。
+func ParseDate(s string) (time.Time, bool) { return jscompat.ParseDate(s) }
 
 // ISOString 把时间格式化成 JS `toISOString()` 的形状。
 //
 // 输出格式必须与内部产出的时间戳串完全一致（毫秒固定三位、恒为 `Z`）：这些
 // 字符串既是显示值也是**排序键**，两处格式不同会让同一个时刻比出两种顺序。
-func ISOString(t time.Time) string { return isoFromTime(t) }
+func ISOString(t time.Time) string { return jscompat.ISOFromTime(t) }
 
 // ISODatePrefix 返回 ISO 串的日期部分，等价于 `toISOString().slice(0, 10)`。
-func ISODatePrefix(t time.Time) string {
-	s := isoFromTime(t)
-	if len(s) < 10 {
-		return s
-	}
-	return s[:10]
-}
+func ISODatePrefix(t time.Time) string { return jscompat.ISODatePrefix(t) }
 
 // HomeDir 返回用户主目录。
 //

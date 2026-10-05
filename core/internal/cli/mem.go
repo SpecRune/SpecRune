@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"specrune/internal/jscompat"
 	"specrune/internal/mem"
 )
 
@@ -241,20 +242,12 @@ func memPadLeft(s string, n int) string {
 // memSessionLine 渲染一行会话。
 func memSessionLine(s mem.Session, extra string) string {
 	line := fmt.Sprintf("[%s] %s  %s  %s",
-		padRight(string(s.Platform), 8), memShortDate(recencyOf(s)), memSessionID(s.ID), memShortPath(s.Cwd))
+		padRight(string(s.Platform), 8), memShortDate(mem.Recency(s)), memSessionID(s.ID), memShortPath(s.Cwd))
 	if s.Title != "" {
 		line += "  — " + s.Title
 	}
 	line += extra
 	return line
-}
-
-// recencyOf 复刻「updated 优先、缺失时取 created」。
-func recencyOf(s mem.Session) string {
-	if s.Updated != "" {
-		return s.Updated
-	}
-	return s.Created
 }
 
 // =============================================================================
@@ -368,7 +361,7 @@ func (a *App) memSearch(flags *argSet) error {
 		}
 		s := m.Session
 		fmt.Fprintf(a.Stdout, "\n[%s] %s  %s  %s  score=%s  hits=%d (u=%d,a=%d)  turns=%d%s",
-			padRight(string(s.Platform), 8), memShortDate(recencyOf(s)), memSessionID(s.ID), memShortPath(s.Cwd),
+			padRight(string(s.Platform), 8), memShortDate(mem.Recency(s)), memSessionID(s.ID), memShortPath(s.Cwd),
 			strconv.FormatFloat(m.Score, 'f', 3, 64), m.Hit.Count, m.Hit.UserCount, m.Hit.AsstCount,
 			m.Hit.TotalTurns, tag)
 		if s.Title != "" {
@@ -593,18 +586,7 @@ func (a *App) memContext(flags *argSet) error {
 
 // splitWords 按 JS 的 `\s+` 切分并丢弃空串，用于「grep 是不是全空白」判断。
 func splitWords(s string) []string {
-	return strings.FieldsFunc(s, isJSSpaceRune)
-}
-
-func isJSSpaceRune(r rune) bool {
-	switch r {
-	case '\t', '\n', '\v', '\f', '\r', ' ',
-		'\u00a0', '\u1680', '\u2000', '\u2001', '\u2002', '\u2003', '\u2004',
-		'\u2005', '\u2006', '\u2007', '\u2008', '\u2009', '\u200a', '\u2028',
-		'\u2029', '\u202f', '\u205f', '\u3000', '\ufeff':
-		return true
-	}
-	return false
+	return strings.FieldsFunc(s, jscompat.IsSpace)
 }
 
 // =============================================================================

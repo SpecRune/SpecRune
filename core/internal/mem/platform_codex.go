@@ -25,6 +25,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"specrune/internal/jscompat"
 )
 
 // parseDialogueRole 只认这两个角色。
@@ -108,7 +110,7 @@ func codexTimeFromName(raw string) string {
 	if err != nil {
 		return ""
 	}
-	return isoFromTime(t)
+	return jscompat.ISOFromTime(t)
 }
 
 // CodexListSessions 列出 Codex 会话。
@@ -198,31 +200,10 @@ func CodexListSessions(f Filter) []Session {
 // 只取 `input_text` / `output_text` 两类分片：其它类型（reasoning、加密负载、
 // 工具输出）不是对话。`totalRaw` 累加的是**原始**长度，用于引导轮次判定。
 func buildTurnFromMessage(role Role, parts []any) (Turn, bool) {
-	var collected []string
-	totalRaw := 0
-	for _, p := range parts {
-		part := obj(p)
-		if part == nil {
-			continue
-		}
-		txt, ok := part["text"].(string)
-		if !ok {
-			continue
-		}
-		switch str(part["type"]) {
-		case "input_text", "output_text":
-		default:
-			continue
-		}
-		totalRaw += utf16Length(txt)
-		if cleaned := stripInjectionTags(txt); cleaned != "" {
-			collected = append(collected, cleaned)
-		}
-	}
-	if len(collected) == 0 {
+	merged, totalRaw, _ := collectTextParts(parts, obj, codexTextPartKinds, false)
+	if merged == "" {
 		return Turn{}, false
 	}
-	merged := strings.Join(collected, "\n\n")
 	if isBootstrapTurn(merged, totalRaw) {
 		return Turn{}, false
 	}
@@ -470,19 +451,7 @@ func CollectCodexTurnsAndEvents(s Session, w *Warnings) ([]Turn, []TaskEvent) {
 			if !ok {
 				return false
 			}
-			for _, parsed := range ParseTaskPyCommands(cmd) {
-				ev := TaskEvent{
-					Action:    parsed.Action,
-					Timestamp: str(o["timestamp"]),
-					TurnIndex: pool.len(),
-				}
-				if parsed.Action == "create" {
-					ev.Slug = parsed.Slug
-				} else {
-					ev.TaskDir = parsed.TaskDir
-				}
-				events = append(events, ev)
-			}
+			AppendTaskEvents(&events, cmd, str(o["timestamp"]), pool.len())
 			return false
 
 		case "message":

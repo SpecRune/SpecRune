@@ -52,6 +52,7 @@
 | `UnitToByte` | `func(text string, unitOff int) int` | `:126` | 反向。取 n 个单元所涉字符的**首字节**，其余截掉 |
 | `UnitSlice` | `func(text string, start, end int) string` | `:147` | **声明了一处已知偏差**（`:143-146`）：单元偏移可能落在代理对中间，JS 切出**孤立代理**、Go 无法表示，向前取整到完整字符，**最多少一个字符** |
 | `Trim` | `func(string) string` | `:173` | JS 空白集与 Go `unicode.IsSpace` **不同**：JS 多 U+FEFF(BOM)、少 U+0085。cutset 在 `:169-170` |
+| `IsSpace` | `func(rune) bool` | `:180` | 同一个 `jsSpaceCutset` 的**逐字符判定形式**，给 `strings.FieldsFunc` 这类调用点用（2026-10-05 新增，见 §5） |
 | `LocaleCompare` | `func(a, b string) int` | `:187` | 码点序近似 `localeCompare`。**两处已知差异**：① 标点相对顺序（ICU 按 DUCET，`+`(0x2B) 在 `.`(0x2E) 前）② 同字母大小写（ICU `z` < `Z`，码点序 `Z` < `z`，`:178-180`）。**两处调用点的字符集都让差异显不出来** |
 | `DecodeUTF8Lossy` | `func([]byte) string` | `utf8lossy.go:23` | 见 §4 |
 
@@ -131,41 +132,48 @@
 
 ---
 
-## 5. 仓内重复实现清单（**与立意相悖，待裁决**）
+## 5. 仓内重复实现清单（**已清空，2026-10-05**）
 
-「必须只有一份实现」是这个包存在的理由，但仓内**确实有第二份**。
-本节**只记录现状并给出证据**，不写裁决结论。
+「必须只有一份实现」是这个包存在的理由。本节曾逐条记录仓内的**第二份**实现；
+`10-05-mem-adapter-dedup` 把它们全部收敛掉了——**清单现在是空的**。
 
-| jscompat 原语 | 仓内重复实现 | 等价性 |
+| jscompat 原语 | 收敛前 | 现状 |
 |---|---|---|
-| `ParseDate` | `mem.ParseDate` `mem/mem.go:419` | 逐字符等价 |
-| `ISOFromTime` | `mem.isoFromTime` `mem/mem.go:394` | 逐字符等价 |
-| `ISODatePrefix` | `mem.ISODatePrefix` `mem/mem.go:434` | 逐字符等价 |
-| ECMAScript 空白集 | `mem/phase.go:194` 的 `isJSSpace` **内联重写**（`jsSpaceCutset` 未导出） | 值域一致但**是两份代码** |
+| `ParseDate` | `mem.ParseDate` 与本包逐字符等价 | `mem/mem.go:416` 改为**转发** |
+| `ISOFromTime` | `mem.isoFromTime` 逐字符等价 | **已删除**，调用点直接用 `jscompat.ISOFromTime` |
+| `ISODatePrefix` | `mem.ISODatePrefix` 逐字符等价 | `mem/mem.go:425` 改为**转发** |
+| ECMAScript 空白集 | **三份**等价改写：`jsSpaceCutset`（不导出）、`mem.isJSSpace`、`cli.isJSSpaceRune` | 后两份**已删除**；新增 `jscompat.IsSpace`（`:180`）作为 cutset 的逐字符判定出口 |
+| `recency`（非 JS 原语，平台排序键） | `mem.recency` 与 `cli.recencyOf` 各一份 | 导出为 `mem.Recency`（`mem/sessions.go:29`），CLI 改为复用 |
 
-**前三个逐字符等价。** 任何一侧修 bug 都会让另一侧静默漂移——
-这正是本包要防的那类幽灵 bug，只是发生在仓内而不是跨上游。
+> **转发 ≠ 重复。** 留在 `mem` 的 `ParseDate` / `ISOString` / `ISODatePrefix`
+> 现在各是一行 `return jscompat.XXX(...)`，**不再持有任何实现**。它们保留是因为
+> 它们是对外 API 出口（`internal/cli` 在用），删掉会把 CLI 推向 `jscompat`——
+> 那是另一个决定，不在本任务范围内。
 
-> `jscompat.Truthy` / `jscompat.Number` 已删除（2026-10-05，`10-05-dead-code-cleanup`），
-> 而 `mem.isTrue`（`mem/mem.go:802`）/ `mem.isFiniteNumber`（`:809`）**仍在使用**。
-> 于是这两处不再算「重复」——**仓内只剩一份**，但那份现在没有 `jscompat` 侧的对照物。
-> 若将来要恢复这两个原语，应让 `mem` 改调 `jscompat`（属
-> `10-05-mem-adapter-dedup`），而不是就地再写一遍。
+> `mem.isTrue` / `mem.isFiniteNumber` **仍留在 `mem`**，但它们**不算重复**：
+> `jscompat.Truthy` / `jscompat.Number` 已随 `10-05-dead-code-cleanup` 删除，
+> 仓内只剩这一份，没有可对照的第二实现。若将来恢复那两个原语，应让 `mem`
+> 改调 `jscompat`，而不是就地再写一遍。
+
+> **为什么允许新增 `IsSpace`**：`jsSpaceCutset` 此前不导出，而「按字符判定空白」
+> 有三个调用方（`Trim` / 两个 `FieldsFunc`）。要让空白集归一，唯一的办法是把
+> 这份集合以判定函数的形式暴露出去——它**派生**自既有的 cutset，
+> 没有新增任何码点，也没有改动 `Trim` 的实现。
 
 ### 调用点分布
 
 | 包 | 处数 | 性质 |
 |---|---|---|
-| `mem` | **13** | **全是薄包装**（`casefold.go` / `dialogue.go` / `mem.go` / `sessions.go` / `utf8lossy.go` / `utf16.go`） |
+| `mem` | **19** | **全是薄包装 / 直接调用**（`casefold.go` / `dialogue.go` / `mem.go` / `phase.go` / `platform_codex.go` / `search.go` / `sessions.go` / `utf8lossy.go` / `utf16.go`） |
 | `trellis` | **4** | **直接调用**：`platform.go:56`、`:59`、`timeline.go:354`、`:363` |
 
-> **计数纪律**：两条数法不一样，**不要混**。`mem` 的 13 是「`jscompat.` 出现次数」
-> （全是调用）；`trellis` 的 4 是**调用点**——`rg "jscompat\." core/internal/trellis`
+> **计数纪律**：两条数法不一样，**不要混**。`mem` 的 19 是「`jscompat.` 出现次数」；
+> `trellis` 的 4 是**调用点**——`rg "jscompat\." core/internal/trellis`
 > 得 6 条命中，其中 `platform.go:46` 与 `timeline.go:349` 是**注释里提到**的，
 > 不是调用。写「trellis 6 处」会把两条注释算成调用点。
-
-**判据**：在 `mem` 里重复定义原语的理由是「不 import 也要用」；但 `mem` **本来就
-import `jscompat`**（13 处调用）。**这不是技术约束，是历史分层残留。**
+>
+> `mem` 的数字 13 → 19 是 R3 的直接结果：`platform_codex.go` 与 `search.go` 此前
+> 靠自己的副本工作，现已改为调用本包。
 
 ---
 
@@ -283,8 +291,8 @@ fmt.Println(jscompat.LowerCase("İstanbul"))
 | 项 | 现状 | 证据 |
 |---|---|---|
 | ~~`String` 的注释与代码不一致~~ **已失效（2026-10-05，`10-05-dead-code-cleanup`）** | 该函数零调用方、已删除，**锚点一并消失** | — |
-| `mem` 里的三份逐字符等价副本 | `ParseDate` / `isoFromTime` / `ISODatePrefix` | 见 §5 |
-| `mem/phase.go` 内联重写 ECMAScript 空白集 | `isJSSpace`（cutset 未导出） | `mem/phase.go:194-200` |
+| ~~`mem` 里的三份逐字符等价副本~~ **已收敛（2026-10-05，`10-05-mem-adapter-dedup`）** | `ParseDate` / `isoFromTime` / `ISODatePrefix` —— 前者改为转发、`isoFromTime` 与随之孤立的 `isoMillisFormat` 已删除 | 见 §5 |
+| ~~`mem/phase.go` 内联重写 ECMAScript 空白集~~ **已收敛（2026-10-05，`10-05-mem-adapter-dedup`）** | `isJSSpace` 已删除（`cli` 侧的 `isJSSpaceRune` 同），改调 `jscompat.IsSpace` | `jscompat.go:180` |
 | `LocaleCompare` 的两处已知差异 | 标点相对顺序、同字母大小写 | `jscompat.go:178-180` |
 | `UnitSlice` 代理对边界偏差 | 最多少一个字符 | `jscompat.go:143-146` |
 

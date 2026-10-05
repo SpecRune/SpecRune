@@ -28,7 +28,6 @@ package mem
 
 import (
 	"path/filepath"
-	"strings"
 )
 
 const (
@@ -166,25 +165,8 @@ func grokText(content any) (text string, rawLength int) {
 	if !ok {
 		return "", 0
 	}
-	var parts []string
-	for _, b := range blocks {
-		block := obj(b)
-		if block == nil {
-			continue
-		}
-		if str(block["type"]) != "text" {
-			continue
-		}
-		txt, ok := block["text"].(string)
-		if !ok {
-			continue
-		}
-		rawLength += utf16Length(txt)
-		if cleaned := stripInjectionTags(txt); cleaned != "" {
-			parts = append(parts, cleaned)
-		}
-	}
-	return strings.Join(parts, "\n\n"), rawLength
+	text, rawLength, _ = collectTextParts(blocks, obj, textKind, false)
+	return text, rawLength
 }
 
 const grokCompactionDetail = "context compacted here; Grok starts this file from the compacted state, so earlier turns are not in it"
@@ -246,19 +228,8 @@ func CollectGrokTurnsAndEvents(s Session, w *Warnings) ([]Turn, []TaskEvent) {
 				if !ok {
 					continue
 				}
-				for _, parsed := range ParseTaskPyCommands(cmd) {
-					ev := TaskEvent{
-						Action:    parsed.Action,
-						Timestamp: "",
-						TurnIndex: len(turns),
-					}
-					if parsed.Action == "create" {
-						ev.Slug = parsed.Slug
-					} else {
-						ev.TaskDir = parsed.TaskDir
-					}
-					events = append(events, ev)
-				}
+				// Grok 的 tool_calls 不带时间戳，Timestamp 恒为空串。
+				AppendTaskEvents(&events, cmd, "", len(turns))
 			}
 
 			text, _ := grokText(o["content"])

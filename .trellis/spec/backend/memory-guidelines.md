@@ -368,6 +368,62 @@ func inRange(iso string, f Filter) bool {
 | `TurnsAndEvents` 下标 | 轮次下标与**同一次**提取的对话数组对齐 | `phase.go` 相关用例 |
 | `SourceKinds` 稳定性 | `ListAll` 扇出顺序与 `SourceKinds` 一致 | `mem_test.go`（CLI 层） |
 | `collectAdapter` nil 归一 | 返回的 `Turns` / `Events` **非 nil**（是 `[]` 不是 `null`） | 适配器用例 |
+| 抽取前后逐字节对照 | 7 个平台各自的 `Collect` 输出与 `testdata/parity/*.golden` **逐字节相同** | `parity_dump_test.go` |
+
+### 为什么要有 golden 对照，而不是只看测试绿不绿
+
+`parity_dump_test.go` 把 7 个平台的提取结果渲染成一份确定性文本，与
+`testdata/parity/*.golden` 逐字节比对。**基线是用「抽取之前」的代码生成的**
+（`git stash` 掉生产代码后跑 `-update-parity`），所以「重构后仍然通过」
+就等于「一个字节都没变」。
+
+这不能靠「测试没红」代替：本仓这些分支在归并前几乎**没有断言**——
+例如「ZCode 无条件收录清洗后为空的文本分片」这条差异，改错了照样全绿。
+夹具（`parity_fixture_test.go`）刻意只放**能区分实现**的形态：
+
+- 一条消息里多个 text 分片，中间夹一个**清洗后为空**的分片
+  → ZCode 输出 `a\n\n\n\nb`，其余六个平台输出 `a\n\nb`；
+- 清洗后很短、但**原始长度 > 4000** 且以 `<INSTRUCTIONS>` 开头的注入
+  → 区分「按原始长度判引导轮次」与「按清洗后长度判」；
+- `text` 不是字符串 / 键缺失 / 分片不是对象 / 空串分片；
+- 一条命令里同时含 `task.py create` 与 `start`（走 `AppendTaskEvents` 两支）；
+- **ZCode 的一条压缩摘要消息，它的唯一文本分片清洗后为空串**
+  → 区分「按收录到的**分片数**丢弃」与「按 `merged == ""` 丢弃」。两种写法在这一条上
+  给出不同结果，因为摘要分支排在末尾空白判定**之前**。
+
+#### 怎么重建基线（可复现步骤，不是叙述）
+
+基线必须由**抽取前**的代码产出，所以先退回生产代码、只留测试：
+
+```bash
+git stash push -- core/              # 只 stash 已跟踪的生产代码，未跟踪的测试文件原地保留
+mv core/internal/mem/textparts.go /tmp/   # 新增的生产文件是未跟踪的，stash 不管它，必须手工移开
+go test ./internal/mem -run TestParityDump -count=1 -update-parity
+git diff --stat -- core/internal/mem/testdata    # 期望：**无输出**
+mv /tmp/textparts.go core/internal/mem/textparts.go && git stash pop
+```
+
+**期望无输出是这一步的全部要害**：它同时证明「基线来自抽取前」（相同）与
+「抽取后没改行为」（重写不出差异）。若这里有差异，要先弄清是哪一个平台的哪一行，
+再决定是基线过期还是改动真的变了行为。
+
+改完实现若**确认输出应当变化**，用
+`go test ./internal/mem -run TestParityDump -update-parity` 重写基线，
+并在提交信息里写明变化点。
+
+#### 变异验证：确认基线真的有判别力
+
+golden 全绿**不等于**基线覆盖了每条差异。改动实现后按下面的表逐个验一遍，
+要求对应用例**红在断言上**（红在编译上不算——那种变异只证明代码互相引用）：
+
+| 变异 | 期望红在 |
+|---|---|
+| ZCode 的 `keepEmpty` 由 `true` 改 `false` | `zcode` 子用例：`\n\n\n\n` → `\n\n` |
+| `rawLength` 改用清洗**后**的长度 | codex / grok / opencode / zcode：多出 `<INSTRUCTIONS>tail` 一轮 |
+| ZCode 丢弃判定改判 `merged == ""` | `zcode` 子用例：压缩边界轮次消失 |
+
+> 第三条曾**测不出来**——压缩摘要消息当时不在夹具里，变异后仍全绿。
+> 加判别点时把夹具与这张表一起更新，否则下一个人会重复踩同一个空覆盖。
 
 ---
 

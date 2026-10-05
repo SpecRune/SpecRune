@@ -1,0 +1,3 @@
+turn[0] role=user marker=false text="parity user asks about anchors"
+turn[1] role=assistant marker=false text="parity assistant first block\n\nparity assistant second block"
+turn[2] role=user marker=true text="[compaction boundary] context compacted here; the turns above are still in the OpenCode database\n\nparity compacted"
