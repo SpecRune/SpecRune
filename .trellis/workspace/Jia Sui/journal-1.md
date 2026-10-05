@@ -1494,3 +1494,70 @@ continue.md 的路由表经用户裁决一并改（那两处原措辞在 R1 落�
 - 工作树里有 7 个未跟踪的 planning 态任务目录（cli-help-surface / dead-code-cleanup / manifest-orphan-detection / mem-adapter-dedup / pi-bridge-behavior-drift / stale-asset-references / trellis-internal-utils-dedup），不是本会话建的，需确认是哪个窗口建的再决定去留
 - 下一件事建议做 spec 里记的 ci.yml 缺口：只在 pull_request 触发，master 直推不被拦，「禁止直接提交 master」目前纯靠人守；可加 push 触发或 pre-receive 钩子
 - 分支仍停在 feat/decision-writeback（累计 96e8726 / 44bc562 / 2753c9e 三批），要合回 master 需先确认 §43/§44 改号那次也在合并范围内
+
+
+## Session 54: 清完 7 个审计任务：按可感知严重度重排后逐个走完 specrune 流程
+<!-- trellis-session: v=2 fp=92167f68dde197db -->
+
+**Date**: 2026-10-06
+**Task**: 清完 7 个审计任务：按可感知严重度重排后逐个走完 specrune 流程
+**Branch**: `master`
+
+### Summary
+
+Session summary was not supplied.
+
+### Main Changes
+
+按「用户可感知程度 × 破坏性」重排了上轮遗留的 7 个 P2 任务（原先全 P2、区分度为零），
+逐个走完 specrune 流程：Phase 1 复核既有 prd → Phase 2 派 implement + check 两轮 agent →
+Phase 3 提交合回 master → 归档。每个任务的 prd 行号都因前序任务改动而陈旧，派发时逐个
+要求重新 rg 定位——本轮已有 5 处 prd 事实被核实为假（超时路径行号、解析器理由、循环份数、
+副本份数、嵌套注释语法），全部按实际核实结果修正而非照抄。
+
+七处 agent 抓出、我裁决放行的判断，其中三处改变了结果：
+
+- cli-help-surface 追加三处 help 缺口时发现 `session record --title X --help` 解析出 title
+  已满足而 help 无人读，会真写 journal 并 git commit——与 update --help 同类失控。
+- manifest-orphan-detection 的迁移根排除收窄：`.agents/skills` 恰是 v0.1.1 rename-dir 的
+  To，原实现把每个 skill 路径永久豁免，正是第一次发作孤儿 specrune-channel 所在之处。
+- trellis-internal-utils-dedup 拒绝把 withinPath 合并进 within：两者对 `/repo/..foo` 结论
+  相反，而 withinPath 守的是 uninstall 的删除授权闸门。
+
+两个既有缺陷本轮新发现，已按纪律记入 spec 疑似缺陷表留待独立裁决：pidAlive 在 Windows 上
+恒 false（消融项目锁不提供互斥，而消融是唯一会批量移动/删除用户文件的操作）；
+InitializeHashes 递归扫全 .trellis/ 且排除名单不含 .trellis/agents/，使一条清单条目等于对
+我们从未写过的文件的常驻 unlink 授权。
+
+流程本身也被本轮证据修正：implement 声称的基线首版是在加夹具之后生成的（不算证据）、
+memory-guidelines 的基线重生成 recipe 因 -update-parity 恒 PASS 而在自我认证、注释里的
+技术论据实测为假——这些都已改掉。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0d1d6cb` | fix(cli): 16 条命令补 --help 短路，根帮助与实现对齐（需求规格 §14） |
+| `645b3b3` | fix(assets): 清掉失效引用并让 parity 护栏覆盖根命令 |
+| `923f015` | fix(updater): 让「清单有、模板集没有」的差集可被报告 |
+| `10b83ae` | fix(pi): 补齐注入桥三处行为漂移，两侧对等纳入 e2e 测试 |
+| `f095d62` | refactor(core): 删净 14 个零调用方符号，补消融存储的直接测试 |
+| `0cab34d` | refactor(trellis): 收敛路径包含判定与 config.yaml 解析，并拒绝一次合并 |
+| `bd7688e` | refactor(mem): 归并三组机械重复，附抽取前后逐字节证据 |
+
+### Testing
+
+- [OK] 每个任务两轮 agent：implement + check 各自独立跑门禁（go test / lint / gofmt / go vet / spec check）
+- [OK] 反向验证：help 短路删一处必红、parity 护栏塞 nosuchcmd 必红、差集构造孤儿必红、keepEmpty 与 rawLength 变异红在断言上
+- [OK] R4 逐字节证据：TestParityDump 对 7 平台比对真·抽取前基线（stash 掉生产代码重生成），check 轮独立复现
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- pidAlive 在 Windows 上恒 false（Signal(0) 返 EWINDOWS），消融项目锁不提供互斥——已记入 index.md 疑似缺陷表，需独立任务
+- InitializeHashes 递归扫全 .trellis/ 且排除名单不含 .trellis/agents/，一条清单条目等于对从未写过的文件的常驻 unlink 授权——已记入 storage-guidelines.md，需独立任务
+- master 领先 origin/master 26 个提交，待 push（上轮遗留）
+- ci.yml 只在 pull_request 触发，master 直推不被门禁拦（上轮遗留，机制侧未设防）
