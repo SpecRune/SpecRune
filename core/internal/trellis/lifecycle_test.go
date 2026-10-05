@@ -588,6 +588,39 @@ func TestLoadUpdateSkipPathsIgnoresCommentedExamples(t *testing.T) {
 	}
 }
 
+// 上一条只覆盖了「注释里的**列表项**」，夹具里压根没有 `update:` 段——
+// 于是「先把行首 # 去掉再扫一遍」这种看起来更清爽的重构能全绿通过，
+// 而那恰恰是这条语义最容易被归并掉的方式。
+//
+// 真实模板的形态是整段注释掉的 `update:` / `skip:` / `- item`，这里照
+// 真实形态钉死；末段的对照则证明不是「一律返回空」骗过去的绿。
+func TestLoadUpdateSkipPathsIgnoresCommentedSection(t *testing.T) {
+	dir := t.TempDir()
+	cfg := `#-------------------------------------------------------------------------------
+# Update
+#-------------------------------------------------------------------------------
+
+# Paths to skip when updating.
+# update:
+#   skip:
+#     - .pi/
+#     - .pi/commands
+
+session_commit_message: "x"
+`
+	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), cfg)
+	if got := LoadUpdateSkipPaths(dir); len(got) != 0 {
+		t.Fatalf("注释掉的 update.skip 段不算启用配置，实际读到 %#v", got)
+	}
+
+	// 对照：真正未注释的 update.skip 必须仍然读得到。
+	cfg += "update:\n  skip:\n    - .pi/agents\n"
+	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), cfg)
+	if got := LoadUpdateSkipPaths(dir); len(got) != 1 || got[0] != ".pi/agents" {
+		t.Fatalf("生效的 update.skip 必须读得到，实际 %#v", got)
+	}
+}
+
 func TestPathSkippedAndApplyUpdateSkip(t *testing.T) {
 	skips := []string{".pi/commands", ".pi/agents"}
 	if !pathSkipped(".pi/commands/x.md", skips) {
