@@ -41,7 +41,7 @@ func ListMemProjects(f Filter, onWarning func(Warning)) []ProjectSummary {
 		if s.Cwd == "" {
 			continue
 		}
-		ts := recency(s)
+		ts := Recency(s)
 		agg, ok := byCwd[s.Cwd]
 		if !ok {
 			agg = &ProjectSummary{Cwd: s.Cwd, LastActive: ts, ByPlatform: emptyByPlatform()}

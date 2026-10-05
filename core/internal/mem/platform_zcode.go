@@ -293,27 +293,17 @@ const zcodeCompactionDetail = "context compacted here; the turns above are still
 // zcodeBuildTextTurn 一条消息 = 一轮：把它的 text 分片拼起来再清洗。没有文本
 // 存活的消息被丢弃。
 func zcodeBuildTextTurn(msg zcodeMessageRow, parts []zcodePartRow, summaryIDs map[string]bool) (Turn, bool) {
-	var collected []string
-	totalRaw := 0
-	for _, part := range parts {
-		if str(part.Data["type"]) != "text" {
-			continue
-		}
-		txt, ok := part.Data["text"].(string)
-		if !ok || txt == "" {
-			continue
-		}
-		totalRaw += utf16Length(txt)
-		// 注意这里是**无条件**收录：清洗后为空串也照样入列。于是分段之间会
-		// 多出空行（`a\n\n\n\nb` 而不是 `a\n\nb`）。OpenCode 那边只收录非空的。
-		// 看着像笔误，但两边输出要逐字节一致就得照抄。
-		collected = append(collected, stripInjectionTags(txt))
-	}
-	if len(collected) == 0 {
+	// keepEmpty=true：无条件收录清洗结果，于是分段之间会多出空行
+	// （`a\n\n\n\nb` 而不是 `a\n\nb`）。OpenCode 那边只收录非空的。看着像笔误，
+	// 但两边输出要逐字节一致就得照抄——差异由 collectTextParts 的参数表达。
+	merged, totalRaw, collected := collectTextParts(parts, zcodePartData, textKind, true)
+	// 判的是**收录到的分片数**而不是 merged 是否为空串：keepEmpty 让清洗后为空的
+	// 分片照样入列，于是 merged == "" 既可能是「没有文本分片」（该丢弃）也可能是
+	// 「有分片但清洗后为空」（交给下面的摘要 / 引导轮次 / 空白判定）。
+	if collected == 0 {
 		return Turn{}, false
 	}
 
-	merged := joinWithBlankLine(collected)
 	if summaryIDs[msg.ID] {
 		return compactionBoundaryTurn(zcodeCompactionDetail, merged), true
 	}
@@ -490,16 +480,7 @@ func CollectZcodeTurnsAndEvents(s Session, w *Warnings) ([]Turn, []TaskEvent) {
 			if !ok || cmd == "" {
 				continue
 			}
-			ts := zcodeToISO(part.TimeCreated)
-			for _, parsed := range ParseTaskPyCommands(cmd) {
-				ev := TaskEvent{Action: parsed.Action, Timestamp: ts, TurnIndex: len(turns)}
-				if parsed.Action == "create" {
-					ev.Slug = parsed.Slug
-				} else {
-					ev.TaskDir = parsed.TaskDir
-				}
-				events = append(events, ev)
-			}
+			AppendTaskEvents(&events, cmd, zcodeToISO(part.TimeCreated), len(turns))
 		}
 	}
 

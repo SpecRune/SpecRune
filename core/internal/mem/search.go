@@ -3,6 +3,8 @@ package mem
 import (
 	"sort"
 	"strings"
+
+	"specrune/internal/jscompat"
 )
 
 // =============================================================================
@@ -260,7 +262,7 @@ func SearchInDialogueOpts(turns []Turn, kw string, maxExcerpts, chunkChars int) 
 // splitTokens 按空白切分关键词，丢弃空串，并做 JS 语义的小写折叠。
 func splitTokens(kw string) []string {
 	lowered := jsLowerCase(kw)
-	parts := strings.FieldsFunc(lowered, isJSSpace)
+	parts := strings.FieldsFunc(lowered, jscompat.IsSpace)
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
 		if p != "" {
