@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/disk-format.md","reason":"核查新增 decisions/ 分区与 §1 目录布局声明一致、层推导不失真"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"核查测试覆盖与注释纪律——ArchiveTask 分支此前零包级单测"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"核查警告与降级路径——回写失败只进 Warnings 不阻断归档"}
+{"file":"docs/需求规格.md","reason":"行为与范围的权威；新增 §41/§42 及 §7 行内标记须与实现一致"}
