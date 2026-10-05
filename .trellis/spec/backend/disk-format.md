@@ -32,6 +32,7 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 .trellis/.developer                      gitignore 的开发者身份（name=<x>）
 .trellis/workflow.md                     工作流定义 + [workflow-state:*] 面包屑块
 .trellis/spec/<pkg>/<layer>/index.md     规范索引（纯 markdown，无 frontmatter）
+.trellis/spec/<layer>/decisions/<slug>-<YYYY-MM-DD>.md  归档时自动提取的决策留痕（§42）
 .trellis/spec/guides/index.md            跨包思考指南
 .trellis/tasks/<MM-DD-slug>/task.json    任务元数据
 .trellis/tasks/<MM-DD-slug>/prd.md       需求
