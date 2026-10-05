@@ -639,22 +639,15 @@ func numValue(v any) (float64, bool) {
 	return 0, false
 }
 
+// pathWithin 判定 path 是否位于 root 之内，**解析符号链接**。
+//
+// 与 `within`（词法、不解析）是两种语义，不是重复实现：`.trellis` 可能是
+// 指向仓库外的符号链接（上游 #567），这类判定必须比真实位置。
+//
+// 「解析」这一步由 `resolveForContainment` 承担，**顺序契约（Abs 先于 Eval）
+// 写在那里**——这里不要为了「少一次 Clean」把它内联回来。
 func pathWithin(path, root string) bool {
-	p, err := filepath.Abs(path)
-	if err != nil {
-		return false
-	}
-	if r, err2 := filepath.EvalSymlinks(p); err2 == nil {
-		p = r
-	}
-	r, err := filepath.Abs(root)
-	if err != nil {
-		return false
-	}
-	if rr, err2 := filepath.EvalSymlinks(r); err2 == nil {
-		r = rr
-	}
-	return within(p, r)
+	return within(resolveForContainment(path), resolveForContainment(root))
 }
 
 // ticketMatchesArgs 判定票据是否为「当前正在执行的这条命令」而写。
@@ -777,15 +770,13 @@ func RelativeTaskRef(taskRef, repoRoot string) string {
 }
 
 // relWithin 求 path 相对 root 的 POSIX 相对路径，越界报错。
+//
+// 与 `pathWithin` 共用同一条解析规则（`resolveForContainment`，含「Abs 先于
+// Eval」的顺序契约），差别只在返回形态：这里要的是**越界时的具体错误**，
+// 不只是布尔。
 func relWithin(path, root string) (string, error) {
-	resolved := path
-	if r, err := filepath.EvalSymlinks(path); err == nil {
-		resolved = r
-	}
-	realRoot := root
-	if r, err := filepath.EvalSymlinks(root); err == nil {
-		realRoot = r
-	}
+	resolved := resolveForContainment(path)
+	realRoot := resolveForContainment(root)
 	if !within(resolved, realRoot) {
 		return "", fmt.Errorf("路径逃出了仓库范围: %s", path)
 	}
