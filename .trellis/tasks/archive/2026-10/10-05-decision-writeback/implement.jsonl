@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/disk-format.md","reason":"decisions/ 分区的磁盘契约、spec 树扫描与 LoadSpecFile 层推导（本次要新增分区并验证不失真）"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"测试纪律、注释约定、jscompat 铁律——本任务改动 ArchiveTask 这类零覆盖分支，测试纪律是主要验收依据"}
+{"file":".trellis/spec/backend/storage-guidelines.md","reason":"落盘写入约定与原子写——回写要新建目录并写新文件"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"降级契约——回写失败只进 Warnings 不阻断归档正是降级路径的形态，需符合既有降级纪律"}
