@@ -401,13 +401,17 @@ func TestTaskFinishRefusesCanceled(t *testing.T) {
 	app, _, dir, _ := newStatusTestTask(t, "fnc")
 	startForSession(t, app, "fnc", "ws-c")
 
-	if err := app.cmdTask([]string{"set-status", "fnc", "canceled"}); err != nil {
-		t.Fatalf("set-status canceled: %v", err)
+	// 前提：状态 canceled **且指针仍绑着**。
+	//
+	// §41 之前这里走 `set-status canceled` 再 `start`：canceled 清指针，而 start
+	// 只翻 planning，于是重新拿到的指针带着 canceled 状态。§41 让 start 直接把
+	// canceled 捡回 in_progress，那条路不再产生这个形状——守卫改为直写
+	// task.json（手工编辑或旧版本写下的文件），这才是它剩下的真实可达路径。
+	data := readTaskJSON(t, dir)
+	data["status"] = trellis.StatusCanceled
+	if err := trellis.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
+		t.Fatalf("写 canceled 前提: %v", err)
 	}
-	// canceled 已清掉指针，所以直接 finish 会「无活跃任务」而够不到守卫。
-	// 真实的可达路径是重新 start：recordStartState 只翻 planning→in_progress，
-	// 因此这个 canceled 任务会带着 canceled 状态拿到指针。
-	startForSession(t, app, "fnc", "ws-c")
 	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusCanceled {
 		t.Fatalf("前提不成立：status = %v, want canceled", data["status"])
 	}

@@ -207,10 +207,9 @@ Full text of any step: specrune context --mode phase --step N.N
 Task {task} was canceled — abandoned, not finished. There is no wrap-up to do, and
 it must not be flipped back to completed: that would erase the record of why.
 To look at it: specrune task show <task>. To close the record: specrune task archive <task>.
-To really pick it up again you need both, in either order — task start alone leaves it
-canceled and task finish then refuses it:
-  specrune task set-status <task> in_progress
-  specrune task start <task>
+To pick it up again: specrune task start <task> — it flips the status back to in_progress
+and records the pickup in notes, nothing to undo by hand. It does not know how far you
+got, so say so: specrune task set-status <task> in_progress --note "进度到哪一步"
 [/workflow-state:canceled]
 ```
 
