@@ -233,11 +233,18 @@ func (a *App) cmdUpdate(args []string) error {
 		return perr
 	}
 	if len(prune.Pruned) > 0 {
-		fmt.Fprintf(a.Stdout, "   已从 .template-hashes.json 剪掉 %d 条孤立条目。\n", len(prune.Pruned))
 		hashes = prune.Hashes
+		// dry-run 下剪枝只在内存里发生（Persist=false），所以措辞必须区分
+		// 「已写盘」与「将要写盘」——说成「已剪掉」会让用户以为 dry-run 改了清单。
+		header := fmt.Sprintf("  已从 .template-hashes.json 剪掉 %d 条孤立条目：", len(prune.Pruned))
+		if dryRun {
+			header = fmt.Sprintf("  将从 .template-hashes.json 剪掉 %d 条孤立条目（dry-run 不写盘）：", len(prune.Pruned))
+		}
+		a.printPrunedManifestKeys(prune.Pruned, header,
+			"（清单不再认领这些路径，本次更新不写出、不删除它们。）")
 	}
 
-	templates := a.collectUpdateTemplates(root, hashes)
+	templates := trellis.UpdateTemplateSet(root)
 	skipPaths := trellis.LoadUpdateSkipPaths(root)
 	templates = trellis.ApplyUpdateSkip(templates, skipPaths)
 
@@ -292,7 +299,7 @@ func (a *App) cmdUpdate(args []string) error {
 		}
 	}
 
-	changes, cerr := trellis.AnalyzeChanges(root, hashes, templates)
+	changes, cerr := trellis.AnalyzeChanges(root, hashes, templates, skipPaths)
 	if cerr != nil {
 		return cerr
 	}
@@ -518,30 +525,6 @@ func (a *App) cmdUpdate(args []string) error {
 	return nil
 }
 
-// collectUpdateTemplates 收集当前版本应当落盘的模板内容。
-func (a *App) collectUpdateTemplates(root string, hashes trellis.TemplateHashes) map[string]string {
-	out := map[string]string{}
-
-	// config.yaml 走「模板 + 用户段落」：整份覆盖会丢掉 monorepo 包声明。
-	out[trellis.DirWorkflow+"/"+trellis.FileConfig] =
-		trellis.PreserveExistingConfigSections(root, trellis.DefaultConfigYAML())
-	out[trellis.DirWorkflow+"/.gitignore"] = trellis.TrellisGitignore()
-	// workflow.md 由运行时解析（其中的 [workflow-state:*] 块被上下文编译读取），
-	// 所以只能整份更新：按标签块做局部合并会留下一个路由标记与正文不配套的
-	// 半新半旧文件，而那种文件解析出来的结果是错的。
-	out[trellis.DirWorkflow+"/"+trellis.FileWorkflowMD] = trellis.DefaultWorkflowMD()
-
-	// 平台模板只在「清单里已经有该平台的条目」时才纳入——目录存在不等于我们
-	// 装的（用户可能比本工具更早就在用 Pi 或 OpenCode）。
-	configured := trellis.ConfiguredPlatforms(root)
-	for p, content := range trellis.PlatformTemplates() {
-		if configured[trellis.PlatformOfTemplate(p)] {
-			out[p] = content
-		}
-	}
-	return out
-}
-
 // resolveConflictAction 把批处理开关翻译成动作；返回 "" 表示需要交互。
 func resolveConflictAction(force, skipAll, createNew bool) string {
 	switch {
@@ -592,6 +575,29 @@ func (a *App) printSafeFileDeleteSummary(classified []trellis.SafeFileDelete) {
 	fmt.Fprintln(a.Stdout)
 }
 
+// printPrunedManifestKeys 逐条列出被清单自愈剪掉的键。
+//
+// 为什么必须逐条、不能只报计数：「剪掉 1 条」与「什么也没说」对用户的价值一样
+// ——他既没法判断本工具是不是误认了所有权，也没法自己处置。剪枝是**写盘**动作
+// （撤销 uninstall 对这些路径的 unlink 授权），一个不可见的写盘动作比不写更糟，
+// 所以剪掉的每一条都必须出现在输出里。计数只是折叠后的同一条事实，两者不冲突。
+//
+// 标记 `·` 与差集块（R4）刻意一致：两个来源在用户眼里是同一件事——「清单认领过、
+// 当前版本不再分发」——用两种符号只会让人怀疑那是不是两种不同的故障，进而去查
+// 一个并不存在的问题。
+//
+// 三个调用点（update / uninstall / ablate）必须都走这里：剪枝在三处都会发生，
+// 只在一处逐条报告，等于让同一个隐形在另外两处复活。
+func (a *App) printPrunedManifestKeys(pruned []string, header string, notes ...string) {
+	fmt.Fprintf(a.Stdout, "%s\n", header)
+	for _, p := range pruned {
+		fmt.Fprintf(a.Stdout, "    · %s\n", p)
+	}
+	for _, n := range notes {
+		fmt.Fprintf(a.Stdout, "    %s\n", n)
+	}
+}
+
 func (a *App) printChangeSummary(changes *trellis.ChangeAnalysis, root string) {
 	fmt.Fprintln(a.Stdout, "\n扫描改动...")
 
@@ -635,6 +641,24 @@ func (a *App) printChangeSummary(changes *trellis.ChangeAnalysis, root string) {
 		for _, f := range changes.UserDeleted {
 			fmt.Fprintf(a.Stdout, "    ✕ %s\n", f.RelativePath)
 		}
+		fmt.Fprintln(a.Stdout)
+	}
+	// 差集报告的措辞只能陈述清单事实，不能替清单断言所有权。
+	//
+	// 「清单里有一条」≠「本工具写过它」：InitializeHashes 对 `.trellis/` 是
+	// 无差别递归扫描（`templatehash.go:282`），从不进 hashExcludePatterns 的
+	// 文件——哪怕本工具从没写过——也会被登记成「受管」。所以「本工具曾写入 /
+	// 曾分发」对这类条目是**假的**（R4 的判据就是「不要误导用户」）。
+	// 「被你删除」同样错：用户会去找一个自己没做过的操作。
+	// `·` 与剪枝逐条列表（printPrunedManifestKeys）同标记：非 `.trellis/` 的
+	// 孤儿走不到这里——剪枝先把它们剪掉了——两个来源是同一件事。
+	if len(changes.NoLongerDistributed) > 0 {
+		fmt.Fprintln(a.Stdout, "  清单登记为受管、当前版本不再分发：")
+		for _, f := range changes.NoLongerDistributed {
+			fmt.Fprintf(a.Stdout, "    · %s\n", f.RelativePath)
+		}
+		fmt.Fprintln(a.Stdout, "    （这些路径在清单里被记为受管，但当前版本的模板集合里没有它们。")
+		fmt.Fprintln(a.Stdout, "      本次更新不写出、不删除，磁盘上的副本与清单条目都不受影响。）")
 		fmt.Fprintln(a.Stdout)
 	}
 
@@ -692,7 +716,17 @@ func (a *App) cmdUninstall(args []string) error {
 		return perr
 	}
 	if len(prune.Pruned) > 0 {
-		fmt.Fprintf(a.Stdout, "   已剪掉 %d 条孤立清单条目（不是本工具写入的用户文件）。\n", len(prune.Pruned))
+		// 括号里的限定不是装饰，而是这批条目对用户最重要的一句：它们不是当前版本
+		// 分发的资产，所以本工具不对磁盘上的副本负责（不 unlink、不删除）。
+		// 但也不能说成「本工具从没写过」——已停分发的平台模板（`specrune-channel`
+		// 那批）本工具确实写过，只是不再认领。
+		header := fmt.Sprintf("  已剪掉 %d 条孤立清单条目：", len(prune.Pruned))
+		if dryRun {
+			header = fmt.Sprintf("  将剪掉 %d 条孤立清单条目（dry-run 不写盘）：", len(prune.Pruned))
+		}
+		a.printPrunedManifestKeys(prune.Pruned, header,
+			"（清单不再认领这些路径——它们不是当前版本分发的资产，本工具不写入、",
+			"  也不删除磁盘上的副本。剪掉的只是清单里那条 uninstall 的删除授权。）")
 	}
 	hashes = prune.Hashes
 
@@ -867,7 +901,12 @@ func (a *App) cmdAblate(args []string) error {
 		return prerr
 	}
 	if len(prune.Pruned) > 0 {
-		fmt.Fprintf(a.Stdout, "已在内存里剪掉 %d 条孤立清单条目。\n", len(prune.Pruned))
+		// ablate 的剪枝恒为 Persist=false，所以「在内存里」这句限定必须留着：
+		// 它是用户判断「清单有没有被改」的唯一依据。
+		a.printPrunedManifestKeys(prune.Pruned,
+			fmt.Sprintf("  已在内存里剪掉 %d 条孤立清单条目：", len(prune.Pruned)),
+			"（清单不再认领这些路径——它们不是当前版本分发的资产，所以不进入本次",
+			"  消融的删除清单，磁盘上的副本原地保留。清单文件本身也不改。）")
 	}
 	hashes = prune.Hashes
 

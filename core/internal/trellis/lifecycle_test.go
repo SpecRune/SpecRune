@@ -523,7 +523,7 @@ func TestAnalyzeChangesFourWay(t *testing.T) {
 		"gone.md":     ComputeHash("v1"),
 	}
 
-	changes, err := AnalyzeChanges(dir, hashes, templates)
+	changes, err := AnalyzeChanges(dir, hashes, templates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -543,7 +543,7 @@ func TestAnalyzeChangesFourWay(t *testing.T) {
 func TestAnalyzeChangesUntrackedIsConflict(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "a.md"), "user wrote this")
-	changes, err := AnalyzeChanges(dir, TemplateHashes{}, map[string]string{"a.md": "template"})
+	changes, err := AnalyzeChanges(dir, TemplateHashes{}, map[string]string{"a.md": "template"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -555,7 +555,7 @@ func TestAnalyzeChangesUntrackedIsConflict(t *testing.T) {
 func TestCollectUnchangedFileHashRepairs(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "a.md"), "v1")
-	changes, err := AnalyzeChanges(dir, TemplateHashes{}, map[string]string{"a.md": "v1"})
+	changes, err := AnalyzeChanges(dir, TemplateHashes{}, map[string]string{"a.md": "v1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

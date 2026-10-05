@@ -121,3 +121,4 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
 | `--json` 绕过 ui **无任何测试锁** | 全包 33 个检查点全靠作者记得 `return` | [cli-command-surface.md](./cli-command-surface.md) §3 |
 | `context --mode` 未知值**静默落 default** | `cli/context.go:182-184`，白付一次 git 采集（约 372ms） | [injection-chain.md](./injection-chain.md) §3 |
 | `session` 未知子命令**不附子命令清单** | `cli/session.go:35`，与 task / mem / snapshot 的「一次报错完成自我纠正」纪律不一致 | [cli-command-surface.md](./cli-command-surface.md) §4 |
+| 清单会把**本工具从没写过的文件**登记成受管，而一条清单条目 = 常驻 unlink 授权 | `InitializeHashes`（`templatehash.go`）对 `.trellis/` 递归扫描、不问「谁写的」，而 `hashExcludePatterns` 不含 agents 目录（且被 `lifecycle_test.go` 显式断言为 `false`）。实测本仓库那 5 条 agents 条目即由此而来：`git log --all` 全 ref 扫过无任何 commit 碰过它们 | [storage-guidelines.md](./storage-guidelines.md)「疑似缺陷：清单会把本工具从没写过的文件登记成受管」 |
