@@ -320,6 +320,42 @@ ResolveActiveTask(root, contextKey)          // :353  trellis/active.go:1107
 词字符**（含连字符，`:542-588`）。默认关键字 `no-trellis`
 （`config.go:22`，配置键读取在 `config.go:144-151`）。
 
+### prompt 的取值来源按宿主分列——**两侧不同源，且都不可省**
+
+逃生口能不能生效，完全取决于宿主有没有把**本轮 prompt 原文**送进
+`workflow.state` 的 params。两侧的取法**不一样**，因为两个宿主的「注入事件」与
+「prompt 事件」是否同源不同：
+
+| 宿主 | prompt 来源 | 注入发生在 | 形态 |
+|---|---|---|---|
+| OpenCode | `session/prompt` 钩子 → `stashPrompt` 存进 `lastPrompt` Map（`plugin.ts:330-340`），注入时按 `sessionID` 取（`:558`） | `session/context` 钩子 | **与 prompt 事件不同源**，所以必须缓存；Map 上限 64（`LAST_PROMPT_LIMIT`） |
+| Pi | `before_agent_start` 事件载荷自带的 `prompt` 字段，当场取当场用（`extension.ts` 的 `currentPrompt`，调用点 `:1376`） | 同一个 `before_agent_start` 事件 | **与 prompt 事件同源**，不需要缓存 |
+
+> **为什么值得单独记一条**：Pi 侧此前**根本不传 prompt**，于是
+> `ShouldSkipBreadcrumb("", "no-trellis")` 恒为 false——用户在 Pi 侧配了
+> `skip_keyword` 不会关掉面包屑，且**没有任何报错**（配置项存在、Go 侧匹配逻辑
+> 存在、只有一端没接线）。这类失效从宿主日志里完全看不出来。
+>
+> **三条纪律**：
+> 1. **Pi 侧不得传空串充数**，宿主没给 prompt 时让该键不进 JSON。`""` 与「宿主没给
+>    prompt」在 Go 侧行为一致（都不跳过），但传空串会让链路**看起来**是接通的、
+>    掩盖真正的断点——本次修的就是这种断点。
+>    **这条只约束 Pi 侧**：OpenCode 侧 `:558` 的 `lastPrompt.get(...) ?? ""` 是
+>    **刻意**的（理由见 `plugin.ts:327` 的注释：取不到就按空串传、面包屑照发、
+>    不是故障故不告警）。那边的链路本来就是通的，`""` 是「本轮没缓存到」的忠实
+>    编码，不是拿哨兵值冒充接线——两者不可混为一谈，故须分侧写。
+> 2. 改这条链时，断言点要落在**帧上真的带了这个值**，而不是「代码里出现了 prompt
+>    这个词」。实测见 `core/internal/cli/bridge_parity_e2e_test.go` 的 `prompt`、
+>    `promptshape` 与 `e2e` 三个场景：`prompt` 用假桥核对 `workflow.state` 的 params
+>    （能同时抓住「传空串」与「压根没传」）；`e2e` 用**真 specrune 二进制**跑通
+>    「含关键字不注入、否则照常注入」的完整链路。
+> 3. **宿主给 prompt 的形态要逐个跑**，不能只测字符串那一种。`currentPrompt` 同时
+>    接受裸字符串与 `{text}` 对象，删掉 `{text}` 那条分支时只测字符串的用例**照样全绿**
+>    （mutation 验证实测过）——`promptshape` 场景三种形态各跑一次真帧，才轮得到
+>    「宿主换一种给法」被抓住。缺失形态断言的是**该键不进 params**（`!("prompt" in p)`）
+>    而不是「值为 undefined」：Go 侧两者行为一致，只有断言键的存在性才钉得住上面
+>    第 1 条纪律。
+
 ---
 
 ## 8. 契约：workflow 模板两变体与两种占位符

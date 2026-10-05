@@ -220,10 +220,13 @@ class HookBridge {
         }
         resolve(result);
       };
-      const timer = setTimeout(
-        () => finish({ ok: false, reason: "timeout" } as CallResult<T>),
-        BRIDGE_FALLBACK_MS,
-      );
+      // 超时**必须**计入熔断（§26.5）：这段预算防的是「桥还在但不回话」——卡死、
+      // 死锁、git 探测挂起。只计 spawn 失败的话，这类卡死每轮都重试、永不冷却，
+      // 症状恰好是熔断当初要消灭的「注入时灵时不灵且零报错」。
+      const timer = setTimeout(() => {
+        this.noteFailure();
+        finish({ ok: false, reason: "timeout" } as CallResult<T>);
+      }, BRIDGE_FALLBACK_MS);
 
       // spawn 失败是异步的：二进制不在 PATH 时若没有 'error' 监听者会变成
       // 未捕获异常。收到即判本轮失败（下一轮是另一个全新进程）。
@@ -247,6 +250,10 @@ class HookBridge {
           finish({ ok: false, reason: "error", message: err } as CallResult<T>);
           return;
         }
+        // 一次成功往返清零连续失败计数（§26.5）。缺了它，偶发超时会在长会话里
+        // 攒满三次、把一条基本健康的桥打进 30 秒冷却，而告警写的是「连续 3 次」
+        // ——与事实相反（对齐 ocplatform/plugin.ts 的同名调用）。
+        this.noteSuccess();
         finish({ ok: true, value: frame as unknown as T });
       });
 
@@ -279,6 +286,10 @@ class HookBridge {
   //
   // 冷却要**显式告警**而不静默失败：降级还在跑（保留上一轮的块），用户看到的
   // 现象只是「规范好像没生效」，没人知道原因（§3.4 / §26.5）。
+  //
+  // 告警措辞必须覆盖两类失败：spawn 失败（桥起不来）与超时（桥起来了但不回话）。
+  // 只写「无法启动」的话，超时熔断会打出一条与真实故障相反的日志——排障第一步
+  // 就是错的（与 ocplatform/plugin.ts 的 noteFailure 对齐）。
   private noteFailure(): void {
     this.failures += 1;
     if (this.failures < MAX_SPAWN_FAILURES) return;
@@ -286,11 +297,23 @@ class HookBridge {
     this.failures = 0;
     const binary = locateSpecruneBinary();
     process.stderr.write(
-      `[specrune] 警告：已连续 ${MAX_SPAWN_FAILURES} 次无法启动注入桥，接下来 ` +
+      `[specrune] 警告：已连续 ${MAX_SPAWN_FAILURES} 次没能应答（启动失败或超时未回），接下来 ` +
         `${Math.round(RETRY_COOLDOWN_MS / 1000)} 秒内不再重试，规范注入降级为「跳过/微缓存」。\n` +
         `  排查：① 确认 \`${binary}\` 在 PATH 上（可用 SPECRUNE_BIN 指定绝对路径）；\n` +
-        `        ② 手动执行 \`${binary} hook-serve\` 看前台报错。\n`,
+        `        ② 手动执行 \`${binary} hook-serve\` 看前台报错；\n` +
+        `        ③ 若能启动但经常超时，多半是仓库过大或 git 探测挂起，先复现本条告警再调预算。\n`,
     );
+  }
+
+  // noteSuccess 清零连续失败计数。
+  //
+  // 为什么必须有：熔断要判的是「**连续**失败」。超时是瞬时故障（机器某刻繁忙、
+  // git 探测偶尔挂起），若成功不重置，插件进程活得越久、偶发超时攒得越多，总有
+  // 一天凑满三次就把一条基本健康的桥打进 30 秒冷却——而告警里写的却是
+  // 「连续 3 次」，与事实相反。成功后清零让「连续」名副其实，也让真正卡死的桥
+  // （每轮都超时，没有成功可清）照样在三次后冷却。
+  private noteSuccess(): void {
+    this.failures = 0;
   }
 }
 
@@ -1068,11 +1091,34 @@ async function fetchContext(root: string, key: string, mode: string): Promise<st
   return null;
 }
 
-/** 取逐轮面包屑；守护进程不可用时返回 null（调用方降级）。空块（skipped）返回 ""。 */
-async function fetchBreadcrumb(root: string, key: string): Promise<string | null> {
+/**
+ * 取本轮用户 prompt —— `prompt_injection.skip_keyword` 逃生口的数据来源。
+ *
+ * 取值来源是 `before_agent_start` 事件载荷自带的 `prompt` 字段，与 OpenCode 侧
+ * 另开 `session/prompt` 钩子缓存 `lastPrompt`（`ocplatform/plugin.ts` 的
+ * `stashPrompt`）不同：那边注入发生在 `session/context` 钩子里、而 prompt 由另一个
+ * 事件送达，两处不同源才需要缓存；Pi 的逐轮注入就发生在带 prompt 的这个事件内，
+ * 当场取当场用，少一份状态也少一份上限。
+ *
+ * **不得传空串充数**：`ShouldSkipBreadcrumb("", kw)` 恒为 false（`workflow.go` 的
+ * `strings.Index("", kw)` = -1），传 "" 等于把「逃生口静默失效」换一种写法继续留着。
+ * 宿主确实没给 prompt 时返回 `undefined`，让该键不进 JSON——此时不跳过是正确默认
+ * （没有 prompt 可匹配），而 Go 侧对缺失与空串的处理本就一致。
+ */
+function currentPrompt(event: unknown): string | undefined {
+  const raw = (event as { prompt?: unknown } | undefined)?.prompt;
+  if (typeof raw === "string") return raw;
+  const text = (raw as { text?: unknown } | undefined)?.text;
+  return typeof text === "string" ? text : undefined;
+}
+
+/** 取逐轮面包屑；桥不可用时返回 null（调用方降级）。空块（skipped）返回 ""。 */
+async function fetchBreadcrumb(root: string, key: string, prompt?: string): Promise<string | null> {
   const res = await bridge.call<{ block?: string }>(
     "workflow.state",
-    { repoRoot: root, contextKey: key },
+    // prompt 为 undefined 时 JSON.stringify 直接丢掉该键，Go 侧零值 ""——
+    // 与「宿主没给 prompt」这一事实一致，不用哨兵值冒充。
+    { repoRoot: root, contextKey: key, prompt },
     root,
   );
   if (res.ok) return res.value?.block ?? "";
@@ -1327,7 +1373,7 @@ export default function specruneExtension(pi: PiApi): void {
       | { customType: string; content: string; display: boolean }
       | undefined;
     const volatile = await fetchContext(root, key, "volatile");
-    const breadcrumb = await fetchBreadcrumb(root, key);
+    const breadcrumb = await fetchBreadcrumb(root, key, currentPrompt(event));
     // 两者都为 null 表示桥不可用：保留上一次的块，本轮不追加、不阻塞（§3.2
     // 降级）。per-call 之下没有「重起」这个动作——下一次调用本来就是另一个
     // 全新子进程（冷却期内除外，见 §26.5）。
