@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/disk-format.md","reason":"核对 notes 新行格式与磁盘格式契约一致"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"审查测试是否真能证伪、静态检查是否全绿"}
