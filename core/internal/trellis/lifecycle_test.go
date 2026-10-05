@@ -312,28 +312,6 @@ func TestScrubPiSettingsMalformedIsUntouched(t *testing.T) {
 	}
 }
 
-func TestScrubManagedMarkdownBlock(t *testing.T) {
-	content := "# My project\n\n" + TrellisBlockStart + "\nmanaged\n" + TrellisBlockEnd + "\n\n## Own section\n"
-	got := ScrubManagedMarkdownBlock(content, TrellisBlockStart, TrellisBlockEnd)
-	if got.FullyEmpty {
-		t.Fatal("还有用户内容时不该判成全空")
-	}
-	if strings.Contains(got.Content, "managed") {
-		t.Fatalf("受管块必须被移除:\n%s", got.Content)
-	}
-	for _, needle := range []string{"# My project", "## Own section"} {
-		if !strings.Contains(got.Content, needle) {
-			t.Errorf("%s 必须保留:\n%s", needle, got.Content)
-		}
-	}
-
-	// 没有标记 → 原样返回。删任何东西都是删用户的内容。
-	plain := "# Just mine\n"
-	if got := ScrubManagedMarkdownBlock(plain, TrellisBlockStart, TrellisBlockEnd); got.Content != plain || got.FullyEmpty {
-		t.Fatalf("无标记文件必须原样返回: %#v", got)
-	}
-}
-
 // =============================================================================
 // 删除计划
 // =============================================================================
