@@ -1402,3 +1402,39 @@ continue.md 的路由表经用户裁决一并改（那两处原措辞在 R1 落�
 - master 领先 origin/master 约 34 个提交尚未 push，确认是否要推。
 - 两条已合并的分支 feature/start-revives-canceled 与 feature/breadcrumb-task-placeholder 还在，确认是否删除。
 - 三个记在 §42.4 的小债待处置：<task> 5 处、{developer} 槽位（scaffold.go:575）、以及 §41 遗留的共享命令措辞守卫缺口（TestTerminalStatusesHaveRoutingBranches 只查子串不查措辞）。
+
+
+## Session 50: 重做归档决策回写（C+B）
+<!-- trellis-session: v=2 fp=1a0d3efd9725ab63 -->
+
+**Date**: 2026-10-05
+**Task**: 重做归档决策回写（C+B）
+**Branch**: `feat/decision-writeback`
+
+### Summary
+
+重做 2026-10-03 随 re-clone 丢失的 #597 归档决策回写，并补回它的输入保证子任务 B：task archive 从 design.md 提取决策段与备选段、回写进 .trellis/spec/<layer>/decisions/；task start 对缺备选段的 design.md 前置拒绝。范围由 C 扩到 C+B 是因为 C 单独重做恒为零产出——抽取器的输入在本仓命中率为 0（12 篇 design.md 无一用约定别名），且无任何模板或门禁保证该章节存在。
+
+### Main Changes
+
+- core: 新增 decisionrecord.go（prepareDecisionRecord 纯读 / writeDecisionRecord 落盘两段式、inferLayer 计数推断）；ops.go 导出 AlternativesHeadings 与单一文案源；store.go 的 StartTask 加零副作用闸门、ArchiveTask 抽取移到 task.json 分支之外且落盘排在 moveDir 之后、autoCommitArchive 加 extraPaths；speccheck.go 的 decisions/ 段级豁免覆盖 path-ref 与 section-ref。新增测试 4 文件。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5fbf021` | feat(core): 归档回写决策到 decisions 分区，兑现 #597（需求规格 §41/§42） |
+| `dd4d4e3` | docs(对比): #597 在上游缺陷表里同步改口——已从提示词约束变为机制约束 |
+| `48182da` | chore(task): archive 10-05-decision-writeback |
+
+### Testing
+
+- [OK] gofmt 空、go vet 干净、go test ./... -count=1 全绿、task lint 0 issues、specs --check 新增悬空 0（基线 25 条）。两轮 check：第一轮查出阻断缺陷（降级路径把「有告警」当「没产出」，文件永不入提交），第二轮复核并查出我引入的三个新问题（section-ref 豁免未入规格、抽取被关在 else 分支致坏 task.json 静默零留痕、基线浮动的免责理由不成立）。两个新增用例均做过变异验证确认红得起来。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 分支 feat/decision-writeback 有 3 个提交未合入 master、未 push。这不是新风险但已发生过一次：2026-10-03 那 8 个 spec-hygiene 提交就是本地未 push 后被 re-clone 吞掉的，代价是整个子任务重做。建议尽快合并到 master 并 push。另有两项已登记的后续：子任务 A（spec 正文禁历史叙事检查 + 把 specs --check 接进 CI，A 落地时须给 decisions/ 加目录级豁免）、LoadSpecFile 的 Package/Layer off-by-one（spec.go:58 的 >= 5 使 4 段既有规范文件两字段全空）。本 worktree 尚未在 WSL/Linux 复跑 go test——quality-guidelines.md 明确 Windows 上 go test 过不构成证据。
