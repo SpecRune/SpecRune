@@ -42,7 +42,9 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 正是因为反向依赖会形成环）。
 
 > **2026-09-27**：`internal/daemon/` 整包删除（需求规格 §3.2 / §26.1）。注入链改为宿主
-> popen 常驻 `hook-serve` 子进程 + stdio 帧管道，父子同生共死、不做 detached。
+> popen `hook-serve` 子进程 + stdio 帧管道，父子同生共死、不做 detached。
+> **进程形态以需求规格 §26.3 为准**：每次调用现开一个子进程，发一帧、读一帧、随即终止
+> ——常驻的前提已被实测推翻（缓存 TTL 1s 而轮次间隔秒到分钟，命中不了）。
 >
 > **2026-10-01**：`internal/console/` 与 `internal/platform/`（浏览器启动器，
 > 唯一消费者是 `console --open`）整包删除（需求规格 §6.1-7 墓碑 / v0.4.0 修订记录）。

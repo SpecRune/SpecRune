@@ -305,7 +305,13 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 // workflow.md，然后拼出一个状态块。任何一次写入都会让「只是问一句话」
 // 变成一次磁盘修改。
 func (a *App) cmdInject(args []string) error {
-	flags := parseArgs(args, "json", "quiet")
+	flags := parseArgs(args, "json", "quiet", "help", "h")
+	// 短路在仓库定位之前：inject 是钩子每轮调用的热路径，而 --help 的用户
+	// 要的是用法，不是「当前目录不是一个 SpecRune 项目」。
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.injectHelp()
+		return nil
+	}
 	root := a.repoRoot(flags)
 	// 静默模式：不是在项目里就什么都不输出。
 	// 钩子被全局注册时会在任意目录触发，此时打一行错误到 stderr
@@ -390,9 +396,32 @@ func localWorkflowState(root, contextKey, platform, prompt, role string, res *ip
 	return nil
 }
 
+// injectHelp 打印 inject 的完整用法（§14：帮助路径不得触发执行）。
+func (a *App) injectHelp() {
+	fmt.Fprint(a.Stdout, `specrune inject — 输出逐轮状态面包屑（供钩子调用）
+
+用法:
+  specrune inject [--prompt TEXT] [--json] [--quiet]
+
+选项:
+  --prompt <文本>         交给钩子的原始提示；含跳过关键字时静默不注入
+  --json                  以 JSON 输出（宿主逐轮复用的结构化形态）
+  --quiet                 不在 SpecRune 项目里时静默退出，不打任何输出
+  --repo <路径>           指定仓库根（默认从当前目录向上寻找）
+  help, -h, --help        显示本帮助
+
+本命令**无写盘副作用**：它只读会话指针与 workflow.md。宿主扩展每轮调用它，
+因此任何写入都会把「只是问一句话」变成一次磁盘修改。
+`)
+}
+
 // cmdPackages 输出包与规范信息。
 func (a *App) cmdPackages(args []string) error {
-	flags := parseArgs(args, "json")
+	flags := parseArgs(args, "json", "help", "h")
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.packagesHelp()
+		return nil
+	}
 	root, err := a.requireRepo(flags)
 	if err != nil {
 		return err
@@ -415,9 +444,29 @@ func (a *App) cmdPackages(args []string) error {
 	return werr
 }
 
+// packagesHelp 打印 packages 的完整用法（§14：帮助路径不得触发执行）。
+func (a *App) packagesHelp() {
+	fmt.Fprint(a.Stdout, `specrune packages — 输出包与规范目录信息
+
+用法:
+  specrune packages [--json]
+
+选项:
+  --json                  以 JSON 输出（{"text": ...}，与文本同源）
+  --repo <路径>           指定仓库根（默认从当前目录向上寻找）
+  help, -h, --help        显示本帮助
+
+单包项目只输出一段说明；monorepo 会逐包列出包名、规范目录与索引文件。
+`)
+}
+
 // cmdSpecs 列出规范文件；--check 切换为引用存在性校验（§12）。
 func (a *App) cmdSpecs(args []string) error {
-	flags := parseArgs(args, "json", "check")
+	flags := parseArgs(args, "json", "check", "help", "h")
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.specsHelp()
+		return nil
+	}
 	root, err := a.requireRepo(flags)
 	if err != nil {
 		return err
@@ -468,6 +517,24 @@ func (a *App) cmdSpecs(args []string) error {
 		}
 	}
 	return nil
+}
+
+// specsHelp 打印 specs（含别名 spec）的完整用法（§14：帮助路径不得触发执行）。
+func (a *App) specsHelp() {
+	fmt.Fprint(a.Stdout, `specrune specs — 列出规范文件 / 校验规格内引用（别名 spec）
+
+用法:
+  specrune specs [--package PKG] [--check] [--json]
+
+选项:
+  --package <包名>         只看某个 monorepo 包下的规范
+  --check                 改为校验规范文件里的引用是否都存在（§12）
+  --json                  以 JSON 输出
+  --repo <路径>           指定仓库根（默认从当前目录向上寻找）
+  help, -h, --help        显示本帮助
+
+--check 有问题时退出码为 1（闸门），--json 与文本两侧退出码相同。
+`)
 }
 
 func statDir(path string) (bool, error) {
