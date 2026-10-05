@@ -59,6 +59,17 @@ specrune (task|mem) ([a-z][a-z0-9-]*)
   断言：资产里出现的每一条 `specrune <组> <子命令>` 都能在 CLI 里找到。
 - **R4**：R3 的护栏须覆盖**根命令**（`console` 这类），不只是 task/mem 子命令。
   这是本任务能防住同类问题的关键。
+- **R5**（追加自 `cli-help-surface` 的 check 阶段）：修
+  `.trellis/spec/backend/cli-command-surface.md` 里**已陈旧**的 `file:line` 锚点。
+  已核实约 20 处失效（如 `cli.go:401`/`cli.go:419` 实为 456/474、
+  `task.go:1176` 实为 1199、`session.go:79`、`misc.go:300`/`:385`，
+  以及 §2 签名块与 §5/§6 行号表）。它们在本次改动**之前**就已失效，
+  不是 `cli-help-surface` 的回归，故不在那个任务里还债。
+  判据：每个锚点要么修正到真实行号，要么删除；**不得改成模糊引用**。
+
+  > 依据 `index.md`「每份 code-spec 的强制形态」：*所有 `file:line` 引用必须真实
+  > 存在……从前一轮继承的引用**假定已陈旧**，直到你跑过命令*。本条是那份纪律
+  > 对本仓自身的第一次实际执行。
 
 ## 明确不做
 
@@ -78,7 +89,9 @@ specrune (task|mem) ([a-z][a-z0-9-]*)
 - [ ] **护栏有效性可证**：临时在资产里塞一条 `specrune nosuchcmd x`，
       `parity_test.go` 必红；移除后转绿（须在 PR 描述里留证据）
 - [ ] 模板侧与安装副本两侧同步（`.agents/` 下不残留旧版本文件）
-- [ ] `cd core && go test ./... -count=1` 全过、`task lint` 零命中、`gofmt -l .` 空
+- [ ] R5 的约 20 处陈旧锚点逐条修正或删除；每个存活锚点经命令核实存在
+- [ ] `cd core && go test ./... -count=1` 全过、`task lint` 零命中、`gofmt -l .` 空、
+      `specrune spec check` 过
 
 ## Notes
 
