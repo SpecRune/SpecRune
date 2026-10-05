@@ -1224,3 +1224,29 @@ octagram 实现子代理上报「工作流状态块与实际不符」确诊为�
 ### Next Steps
 
 - 删 .agents/skills/specrune-channel/ 并清 .trellis/.template-hashes.json 里 6 条 channel 哈希——它当前就在 available_skills 里误导模型去执行不存在的 specrune channel 命令，不需要等任何决策。随后修 P0 第二条：Phase 3 引导改挂 in_progress 面包屑块（不要往 completed 块补，那个块不可达），并给 finish-work.md Step 3 补 3.3。四份产出见 .trellis/tasks/archive/2026-10/10-05-skill-loop-audit/research/。
+
+
+## Session 45: C1 终态语义重构：done 合并 + 解绑解耦
+<!-- trellis-session: v=2 fp=67f0dce7d0a4ef96 -->
+
+**Date**: 2026-10-05
+**Task**: C1 终态语义重构：done 合并 + 解绑解耦
+**Branch**: `master`
+
+### Summary
+
+闭环修复 C1。定位并修掉 [workflow-state:completed] 面包屑结构性不可达：status 变 completed 的每条 CLI 路径都在同一次调用内清掉会话指针，而面包屑 status 只从指针得出，导致 3.3/3.4 两个 required gate 执行率为 0。确认这不是回归——FinishTask 自初始提交 6974d40 起从未转过状态，且从无测试断言过该块。核心不变量定为「解绑 = 归档或取消，不是完成」：task finish 改为转 completed 且保留指针，archive 清指针收尾，构成两段式（finish-work.md 早已是这个形状，缺的只是 finish 少转状态那一半）。同时把 done 并入 completed（写侧删、读侧兼容）、completedAt 改为首次完成日期不可变。规格先行新增 §36，并原地更新 §4.2/§15.2 词表、§35.3 被取代的判据、disk-format.md。门禁 build/test/vet/golangci-lint 全绿。check 派发独立发现并修复：§15.2 分工表与 §36 矛盾、§36.6 曾声称一条并不存在的守护（Windows chmod 不阻止写入，注入式测试会绿着什么都没断言）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e2bf01d` | feat(core): 终态语义重构——done 并入 completed、解绑与终态解耦（需求规格 §36） |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 接着做闭环修复 C2（资产生命周期，P0，与 C1 无依赖）：删 .agents/skills/specrune-channel/ 6 个文件并清 .trellis/.template-hashes.json 里 6 条 channel 哈希——它当前就在 available_skills 里、description 精准命中「派 agent」类真实意图，会教模型执行已删除的 specrune channel 命令；同时让 AnalyzeChanges 覆盖「清单有、模板集没有」的差集（updater.go:79-83 只遍历 templates），否则下一个被删的资产会同样隐形。C2 需要先在 docs/需求规格.md 加 §37（现有最大 §36）。父台账见 .trellis/tasks/10-05-closed-loop-fixes/prd.md，含 N1-N4 计划外发现。
