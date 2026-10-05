@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 46
+- **Total Sessions**: 47
 - **Last Active**: 2026-10-05
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1278 | Active |
+| `journal-1.md` | ~1304 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 47 | 2026-10-05 | C3 面包屑路由层：块内容能驱动 step 与 skill | `d6a9717` | `master` |
 | 46 | 2026-10-05 | C2 资产生命周期：孤儿清理与 update 差集可见 | `fd2fd1f` | `master` |
 | 45 | 2026-10-05 | C1 终态语义重构：done 合并 + 解绑解耦 | `e2bf01d` | `master` |
 | 44 | 2026-10-05 | skill 与流程闭环漏洞审计 | `bfd0beb` | `master` |
