@@ -53,6 +53,84 @@ func (a *App) requireInteractive(command string) error {
 }
 
 // =============================================================================
+// 帮助
+// =============================================================================
+
+// lifecycleHelp 打印四条生命周期命令的用法（§14：帮助路径不得触发执行）。
+//
+// 四条命令各自的选项段分开写、只有 `--repo` 与帮助令牌这段是真的共享——
+// 把四条合成一段会让每条命令的选项和自己的行为对不上号，而帮助文本一旦
+// 与实现分叉就没人再核。命令名认不出来时退回根帮助：打印根帮助好过
+// 静默零输出（那正是本任务要消灭的形态）。
+func (a *App) lifecycleHelp(command string) {
+	switch command {
+	case "update":
+		fmt.Fprint(a.Stdout, `specrune update — 把模板更新到当前版本（三向合并）
+
+用法:
+  specrune update [--dry-run] [-f|--force] [-s|--skip-all] [-n|--create-new]
+                  [--allow-downgrade] [--migrate] [-y|--yes]
+
+选项:
+  --dry-run              只列出将要发生的改动，不写任何盘（备份与版本戳也不写）
+  -f, --force            全部覆盖，包括被你改过的文件
+  -s, --skip-all         全部跳过
+  -n, --create-new       全部另存为 <原名>.new
+  --allow-downgrade      允许降级（工具版本低于项目版本时默认拒绝）
+  --migrate              应用待处理的路径迁移；破坏性升级里必须显式给
+  -y, --yes              明确同意，跳过「继续？」确认（非交互 shell 里必给）
+
+所有写盘路径都遵守「先备份再写」：备份落在 .trellis/.backup-<时间戳>/。
+`)
+	case "uninstall":
+		fmt.Fprint(a.Stdout, `specrune uninstall — 移除本工具写入的全部文件与 .trellis/
+
+用法:
+  specrune uninstall [-y|--yes] [--dry-run]
+
+选项:
+  --dry-run              只打印删除计划，不删任何东西
+  -y, --yes              明确同意，跳过确认
+
+.trellis/ 里没有备份的用户数据（规范、任务 PRD、journal）会被整棵树删掉，
+所以计划里会单列「用户数据（保留）」与未提交文件清单。想留就先提交或 stash。
+`)
+	case "ablate":
+		fmt.Fprint(a.Stdout, `specrune ablate — 临时抹掉全部痕迹（可精确还原，用于对照实验）
+
+用法:
+  specrune ablate [-y|--yes] [--dry-run]
+
+选项:
+  --dry-run              只打印消融计划，不建立恢复状态
+  -y, --yes              明确同意，跳过确认
+
+消融不是删：受管文件被搬进事务目录而不是 unlink，所以 specrune restore 能把
+它们精确搬回去。事务目录必须落在项目之外（SPECRUNE_ABLATION_STATE_ROOT）。
+项目已处于消融状态时本命令拒绝执行——先跑 specrune restore。
+`)
+	case "restore":
+		fmt.Fprint(a.Stdout, `specrune restore — 从 ablate 事务精确还原
+
+用法:
+  specrune restore [-y|--yes] [--dry-run]
+
+选项:
+  --dry-run              只报告有无冲突，不改动任何文件
+  -y, --yes              明确同意，跳过确认
+
+还原成功后事务目录被清掉；项目里没有消融事务时本命令是 no-op。
+`)
+	default:
+		a.printHelp()
+		return
+	}
+	fmt.Fprint(a.Stdout, `  --repo <路径>            指定仓库根（默认从当前目录向上寻找）
+  help, -h, --help         显示本帮助
+`)
+}
+
+// =============================================================================
 // homedir 闸门
 // =============================================================================
 
@@ -101,7 +179,16 @@ func homedirGuardMessage(command string) string {
 // =============================================================================
 
 func (a *App) cmdUpdate(args []string) error {
-	flags := parseArgs(args, "dry-run", "force", "skip-all", "create-new", "allow-downgrade", "migrate", "yes", "json")
+	flags := parseArgs(args, "dry-run", "force", "skip-all", "create-new", "allow-downgrade", "migrate", "yes", "json", "help", "h")
+	// §14「帮助路径不得触发执行」：短路必须落在**任何**副作用之前。update 会
+	// 剪写清单、建备份、改模板、写版本戳与 .gitattributes——「敲了 --help 却把
+	// 项目改了」是这里最坏的一种失控，所以位置紧跟 parseArgs，在 repoRoot、
+	// stat 与一切写盘之前；help 的用户要的是用法，不是「当前目录不是一个
+	// SpecRune 项目」。
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.lifecycleHelp("update")
+		return nil
+	}
 	dryRun := flags.boolFlag("dry-run")
 	force := flags.boolFlag("force", "f")
 	skipAll := flags.boolFlag("skip-all", "s")
@@ -571,7 +658,13 @@ func (a *App) printChangeSummary(changes *trellis.ChangeAnalysis, root string) {
 // =============================================================================
 
 func (a *App) cmdUninstall(args []string) error {
-	flags := parseArgs(args, "yes", "dry-run", "json")
+	flags := parseArgs(args, "yes", "dry-run", "json", "help", "h")
+	// 短路必须在剪清单（PruneOrphanManifestKeys 的 Persist 分支会写盘）与
+	// 删除计划之前——见 cmdUpdate 的同一条说明。
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.lifecycleHelp("uninstall")
+		return nil
+	}
 	yes := flags.boolFlag("yes", "y")
 	dryRun := flags.boolFlag("dry-run")
 
@@ -723,7 +816,12 @@ func (a *App) printUninstallPlan(root string, plan *trellis.ManagedRemovalPlan) 
 // =============================================================================
 
 func (a *App) cmdAblate(args []string) error {
-	flags := parseArgs(args, "yes", "dry-run")
+	flags := parseArgs(args, "yes", "dry-run", "help", "h")
+	// 短路在建立消融事务（StageAblationTransaction 会搬走整个 .trellis）之前。
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.lifecycleHelp("ablate")
+		return nil
+	}
 	yes := flags.boolFlag("yes", "y")
 	dryRun := flags.boolFlag("dry-run")
 
@@ -1097,7 +1195,12 @@ func applyAblationPlan(projectRoot string, plan *trellis.ManagedRemovalPlan, pru
 // =============================================================================
 
 func (a *App) cmdRestore(args []string) error {
-	flags := parseArgs(args, "yes", "dry-run")
+	flags := parseArgs(args, "yes", "dry-run", "help", "h")
+	// 短路在读事务并把它搬回去（RestoreAblationTransaction）之前。
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.lifecycleHelp("restore")
+		return nil
+	}
 	yes := flags.boolFlag("yes", "y")
 	dryRun := flags.boolFlag("dry-run")
 
