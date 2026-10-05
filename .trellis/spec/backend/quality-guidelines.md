@@ -286,7 +286,28 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
     `TestFormsRenderTitleAndOptions` 写着「多选选项列表不在断言范围，异步链展不开，
     硬断言只会得到假失败」——这是**没试就下的结论**。跑一遍就知道选项装载没问题，
     真问题是视口裁剪。注释里的托辞会让下一个读者以为「这里测过了」，比不写更糟。
-- 结构性约束用测试锁死，不靠约定：单 main（`TestSingleBinaryEntrypoint`）、
+- **断言点选行为，不选存在性**——「两侧行为要一致」的测试尤其如此。
+  - 判据：**把被测的那处改坏，用例必须红在断言上**。只查「代码里有没有这个词/这个
+    函数」的话，缺一整行调用点仍然全绿：Pi 侧曾有 `noteSuccess` 这个函数却没有
+    任何调用点，而 `timeout → noteFailure()` 的那一行整个缺失——两者都能通过
+    「函数存在」类断言。
+  - **跨语言/跨进程的宿主代码，Go 测试进程加载不了它，就起子进程真跑**。
+    本仓已有先例：`piplatform/extension_e2e_test.go` 与
+    `ocplatform/plugin_e2e_test.go` 用 node 的 type stripping 加载真 `.ts` 资产
+    装进假宿主跑；本次新增 `cli/bridge_parity_e2e_test.go` 对**两侧跑同一批场景、
+    同一套断言**，这正是「一侧有、一侧无时红」的达成方式。
+  - **那两个既有 harness 在 Windows 上 skip 不是本质限制**，原因是它们��假 CLI
+    写成 POSIX `sh` 脚本，而 Node 的 `spawn` 在 Windows 上不能直接执行它。改成
+    「假桥写成**无扩展名 CommonJS 文件** `hook-serve`，再用 `SPECRUNE_BIN=<node>`
+    让 `spawn(bin, ["hook-serve"])` 变成 `node hook-serve`」即可跨平台，帧管道在
+    Windows / POSIX 上完全一致（实测）。需要「按次编排桥的成败」的场景还要让假桥
+    读一份 plan 文件逐次消费——一次宿主钩子会连发多次桥调用，只有逐次消费才排得出
+    「失败、失败、成功」这种顺序。
+  - **给子进程注入的开关要按场景收窄**：曾经把「真二进制路径」无条件下发给全部场景，
+    假桥场景于是拿真二进制去跑，假工程没有 config.yaml、每次都失败，spawn 日志一条
+    不写，断言读到 `spawns=0`。**换掉被测组件本身也是一种失败模式**，且症状
+    （计数为 0）与「桥没被调用」几乎同形。
+  - 结构性约束用测试锁死，不靠约定：单 main（`TestSingleBinaryEntrypoint`）、
   清单剪枝契约（`TestPruneKeepsMigrationDirKeys`）、~~spawn 闸门
   （`TestSpawnDaemonRefusedUnderGoTest`）~~（随守护进程删除而退休，2026-09-27）、
   平台一致性（`parity_test.go`）、
