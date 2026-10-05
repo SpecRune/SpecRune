@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 45
+- **Total Sessions**: 46
 - **Last Active**: 2026-10-05
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1252 | Active |
+| `journal-1.md` | ~1278 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 46 | 2026-10-05 | C2 资产生命周期：孤儿清理与 update 差集可见 | `fd2fd1f` | `master` |
 | 45 | 2026-10-05 | C1 终态语义重构：done 合并 + 解绑解耦 | `e2bf01d` | `master` |
 | 44 | 2026-10-05 | skill 与流程闭环漏洞审计 | `bfd0beb` | `master` |
 | 43 | 2026-10-05 | 任务取消态 canceled + set-meta 参数自纠错（需求规格 §35） | `e123dd5` | `feature/task-canceled-and-set-meta` |
