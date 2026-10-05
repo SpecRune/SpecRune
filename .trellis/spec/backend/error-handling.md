@@ -33,8 +33,8 @@ type UsageError struct{ Msg string }
 | `requireRepo` 之后 | 普通 error，**退出码 1** | 先找对目录，再错一次 |
 
 **签名**：命令体固定形态——解析 flags 后立刻跑完所有 `usagef` 分支，再调
-`requireRepo`。`taskSetField`（`cli/task.go:1000-1031`）与 `taskSetStatus`
-（`cli/task.go:1081-1100`）是两处正确范例；两者的注释都点明理由。
+`requireRepo`。`taskSetField`（`cli/task.go:1031`）与 `taskSetStatus`
+（`cli/task.go:1111`）是两处正确范例；两者的注释都点明理由。
 
 **测试要求**：断言点有三个，不能只挑一个——① 返回值 `errors.As` 到
 `*UsageError`；② `App.Run` 退出码为 2；③ 用例在 **Cwd 无 `.trellis`** 的
@@ -73,7 +73,7 @@ if err != nil {
 ```
 
 > **范围**：这条纪律只约束**新增**的用法校验。`set-branch` / `set-scope` 的取值
-> 校验仍在 `requireRepo` 之后（`cli/task.go:1003-1004` 已注明）——需求规格 §35
+> 校验仍在 `requireRepo` 之后（`cli/task.go:1078-1082` 已注明）——需求规格 §35
 > 只改 `set-meta` 的报错形态，不动它们的既有退出码语义。要改是另一次裁决。
 
 ### 2. 哨兵错误——`errors.Is` 判定的包级变量
@@ -111,9 +111,15 @@ var ErrCanceled        = errors.New("交互已取消")                   // ui/p
 
 ### 3. 包装传播——`%w` 保留因果链
 
-跨层传播一律 `fmt.Errorf("...: %w", err)`（`rg -c "%w" core/internal` 现有 48 处），
-加的上下文说明「在哪一步、对什么对象」，不重复底层已说的原因。判定语义用
-`errors.Is` / `errors.As`，禁止对错误文本做字符串匹配。
+跨层传播一律 `fmt.Errorf("...: %w", err)`（`rg -o "%w" core/internal --no-filename
+| Measure-Object -Line` 现有 **68** 处），加的上下文说明「在哪一步、对什么对象」，
+不重复底层已说的原因。判定语义用 `errors.Is` / `errors.As`，禁止对错误文本做
+字符串匹配。
+
+> **2026-10-05 计数修正**：上一版写「现有 48 处」，实测 **68**。
+> 这个数字只作规模参考（说明「跨层包装」是本仓的**主流写法**而非例外），
+> 但它**不该被引用成硬指标**——它随每次重构漂移。写进 spec 的应该是命令，
+> 不是当天的结果。
 
 > `errors.AsType[E]`（go 1.26+）在 `cli/cli.go:145` 用于 `silentExit` 这类
 > 私有类型判定。**它约束 `E error`**，`errors.As` 不约束——所以不能拿它去
@@ -132,8 +138,15 @@ var ErrCanceled        = errors.New("交互已取消")                   // ui/p
   （需求规格 §25.2 / §26.2）。**TS 侧不带 deadline 常数**——两个宿主共用同一座
   桥，预算只能有一个来源。扩展侧的 deadline 只是「等不到就降级」的兜底，不是决定
   成败的预算值。
-- **子进程不可用 → 静默降级到微缓存**（16 条 LRU），无微缓存则跳过本轮注入。
+- **子进程不可用 → 静默降级到微缓存**，无微缓存则跳过本轮注入。
   **绝不阻塞 Agent 的推理循环。**
+  **⚠️ 微缓存上限必须分两侧写**（2026-10-05 修正）：pi 侧 `CACHE_LIMIT = 16`
+  （`trellis/piplatform/extension.ts:1042` / `:1046-1053`）；OpenCode 侧
+  `SUBAGENT_CACHE_LIMIT = 64` 且**刻意不做 LRU**——满了就删队首一条再照写
+  （`trellis/ocplatform/plugin.ts:386` / `:389-392`，`:328` 注释明说
+  「上限 64 条：只为防长会话无界增长，LRU 不做——逐轮覆盖同一 sessionID」）。
+  **两侧都不是精确 LRU**：pi 的 `boundedSet` 命中即 `delete`+`set`，淘汰仍弹队首。
+  需求规格 §26.3 与本节上一版的「16 条 LRU」**只覆盖 pi 侧，且「LRU」用词不准**。
 - **熔断**：连续 3 次 spawn 失败进入 30s 冷却，冷却期内不重试并显式告警。
 - **每轮禁止创建进程**：上下文获取走已建立的常驻子进程一次往返。
 - **降级也要留日志**：微缓存回退、跳过注入、熔断进入冷却都留 debug 日志，不静默吞。

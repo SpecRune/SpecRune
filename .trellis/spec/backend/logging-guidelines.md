@@ -18,9 +18,8 @@
 > 受众**，格式不混用；本仓库的默认选择是「不记」而不是「记到某个文件」。
 
 实际结构是：`cli.App` 持有 `Stdout` / `Stderr` / `Stdin`（`cli/cli.go:24-29`），
-全部输出经它流出。控制台服务另有一个 `Options.Logger io.Writer`，缺省
-`io.Discard`（`console/console.go:47,62-64`）——**那是访问日志位，不是业务日志**，
-当前代码没有任何写入点。
+全部输出经它流出。**这就是全部**——本仓库不存在第二个输出目标，
+也没有任何形式的日志文件。
 
 | 内容 | 去向 | 定位方式 |
 |------|------|----------|
@@ -28,19 +27,40 @@
 | CLI 错误 | `App.Stderr` | 同上 |
 | 含样式 token 的行 | `App.Stdout` / `App.Stderr` 绑定的 `ui.Env` | `cli.go:31-34` 惰性构建的 `uiOut` / `uiErrEnv` |
 | 注入链关键节点 | 宿主 stderr（TS 侧） | `SPECRUNE_PLUGIN_DEBUG=1` |
+| **注入桥自身** | **不写 stderr** | 业务错误**带内**返回进 `hookResponse.Error`，见 [ipc-protocol.md](./ipc-protocol.md) §4 |
 
 **加日志前先答一句：写给谁看。** 本仓绝大多数「排障」需求由两个口覆盖——用户看
 CLI stderr，开发者看 `SPECRUNE_PLUGIN_DEBUG`。真的出现第三个受众（长期运行、
 无人盯终端）时再引入日志文件，并在本节补落盘位置与轮转策略。
+
+> **2026-10-05 修正（区分两种失效）**：本节上一版在**生效正文**里写了
+> 「控制台服务另有一个 `Options.Logger io.Writer`，缺省 `io.Discard`
+> （`console/console.go:47,62-64`）」。该文件**不存在**——
+> `Test-Path core/internal/console` → `False`；`rg "Logger io.Writer" core/internal`
+> → 零命中。
+>
+> | 引用 | 状态 | 处置 |
+> |------|------|------|
+> | `internal/console` 整包 | **文件已删**（v0.4.0，与 platform 包同批） | 移到下方退役注，示范写法 |
+> | `console/console.go:47,62-64` 的**具体行号** | **从未复核、写错** —— 行号是照着一个不存在的文件写的，无法验证它对不对 | 不再引用任何行号；**教训**比示范写法更值钱，见下 |
+>
+> **教训**：把一条引用写进 spec 之后，它就没人再查了。见 error-handling.md
+> 同一纪律（2026-09-29 复核记录）。**「继续有效」这种措辞会被下一轮当成既成事实
+> 继续引用。退役段与生效段必须可区分。**
 
 ## 注入链的观测口在 TS 侧
 
 `SPECRUNE_PLUGIN_DEBUG=1` 时，桥把关键节点打到宿主 stderr，**这是注入链唯一的
 观测口**（需求规格 §13.3）：
 
-- `trellis/piplatform/extension.ts:77` — `const DEBUG = process.env["SPECRUNE_PLUGIN_DEBUG"] === "1"`
-- `trellis/piplatform/extension.ts:79` — `debug(msg)` 包装函数
-- `trellis/ocplatform/plugin.ts:295` — 同一开关，两个宿主各自一份
+- `trellis/piplatform/extension.ts:101` — `const DEBUG = process.env["SPECRUNE_PLUGIN_DEBUG"] === "1"`
+- `trellis/piplatform/extension.ts:103-104` — `debug(msg)` 包装函数
+- `trellis/ocplatform/plugin.ts:315`（`debug()` 在 `:317-319`）— 同一开关，两个宿主各自一份
+
+> **2026-10-05 行号修正**：上一版写的是 `extension.ts:77` / `:79` 与
+> `plugin.ts:295`，实测三处均已漂移（现为 `101` / `103-104` / `315`）。
+> 验证：`rg -n "SPECRUNE_PLUGIN_DEBUG" core/internal/trellis/piplatform/extension.ts
+> core/internal/trellis/ocplatform/plugin.ts`。
 
 Go 侧**刻意不打日志**：桥是每轮对话都被拉起的短命进程，写日志文件既没有
 进程级的稳定路径（写路径只有仓库内 `.trellis/.specrune/` 一层，
@@ -53,8 +73,9 @@ Go 侧**刻意不打日志**：桥是每轮对话都被拉起的短命进程，�
 - **降级事件**：注入回退到微缓存、跳过注入、熔断进入冷却——这些是「功能还在
   跑但少了东西」的静默失败，不记就无法归因（error-handling.md 降级契约）。
   熔断冷却期还会额外打一条**不经 `debug()` 包装**的 stderr 告警
-  （`extension.ts:261-269`，`process.stderr.write` 直写），因为冷却是用户
-  可感知的行为改变。
+  （`extension.ts:274-291` 的 `noteFailure()`、`plugin.ts:255-267`，
+  `process.stderr.write` 直写），因为冷却是用户**可感知**的行为改变——
+  「规范注入静默降级了」用户没理由知道，但「接下来的 30 秒不会重试」必须知道。
 - **子进程生命周期**：spawn 成功 / 异常退出 / 熔断进入冷却。**没有日志文件兜底**，
   这些事件只能靠 `SPECRUNE_PLUGIN_DEBUG` 打到 stderr。
 

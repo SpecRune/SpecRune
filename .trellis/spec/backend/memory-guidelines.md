@@ -1,0 +1,389 @@
+# 会话记忆读取（`internal/mem`）
+
+> 覆盖七宿主适配器矩阵、JSONL 解析契约、SQLite 只读读取器的三策略与 DSN 转义。
+> 不覆盖：JS 语义原语本身（见 [jscompat-primitives.md](./jscompat-primitives.md)）、
+> 注入链与会话上下文编译（见 [injection-chain.md](./injection-chain.md)）。
+> **本文描述现状，不是愿望清单。** 每条事实带 `文件:行号`。
+
+---
+
+## 为什么这份规范是 code-spec
+
+`mem` 是第二大的子系统（22 个非测试文件），**它的输入全部是别人的磁盘格式**：Node
+侧的会话日志（JSONL）与 Python 侧的会话库（SQLite/WAL）。三条属性坏了都不会报错：
+
+1. **路径推错** → 列出 0 条会话，用户以为「没聊过天」；
+2. **时间解析错** → 会话被 `--since` 过滤掉，且两边都对；
+3. **schema 读错** → 抽出半截对话，看起来像「工具坏了」。
+
+本文的核心是**写禁令**：这个包**永不写源库**。这是唯一一条被违反后果不可逆的纪律。
+
+---
+
+## 1. 范围与触发
+
+| 何时读本文 | 典型动作 |
+|---|---|
+| 加一个新宿主 | 改 5 个文件，见 §6 |
+| 改 JSONL 读取 | 改分块、解码、提前停止 |
+| 改 SQLite 打开 | 改 DSN、重试次数、指纹 |
+| 排查「mem list 少了几条 / 列不出来」 | 先查路径解析，再查 `--since` 过滤 |
+| 排查「mem 报 schema 不匹配」 | 对照 §3 的必需列 |
+
+**边界外**：CLI 层的 `--json` 输出形态（见
+[cli-command-surface.md](./cli-command-surface.md)）。
+
+---
+
+## 2. 签名
+
+```go
+// mem/platforms.go —— 抽象是「函数字段结构体」，不是 interface
+type TurnsAndEvents struct{ Turns []Turn; Events []TaskEvent }   // :19
+type PlatformAdapter struct {
+    List    func(f Filter, w *Warnings) []Session
+    Extract func(s Session, w *Warnings) []Turn
+    Search  func(s Session, kw string, w *Warnings) Hit
+    Collect func(s Session, w *Warnings) TurnsAndEvents
+    PhaseSupported bool
+    Prepare func(dbPath string, w *Warnings)   // :41  只 SQLite 平台有
+    Release func()                            // :42  与 Prepare 成对
+}
+func collectAdapter(fn func(Session, *Warnings) ([]Turn, []TaskEvent))
+    func(Session, *Warnings) TurnsAndEvents                          // :53
+var Platforms = map[SourceKind]PlatformAdapter{...}                   // :77
+
+// mem/mem.go
+const ( SourceClaude SourceKind = "claude"; SourceCodex = "codex"
+        SourceDevin = "devin"; SourceGrok = "grok"
+        SourceOpencode = "opencode"; SourcePi = "pi"; SourceZcode = "zcode" )  // :36-44
+var SourceKinds = []SourceKind{ ... }                                // :50
+
+// mem/jsonl.go
+const jsonlChunkSize = 256 * 1024                                    // :22
+const jsonlOpenBrace = 0x7b                                          // :29
+type JSONLVisitor func(obj map[string]any) bool                      // :34
+func ReadJSONL(file string, visit JSONLVisitor)                      // :42
+func ReadJSONLFirst(file string) (map[string]any, bool)              // :106
+func FindInJSONL(file string, pred func(map[string]any) bool,
+    maxLines int) (map[string]any, bool)                             // :118
+
+// mem/sqlite.go
+type SQLiteReadOnly struct{ ... }                                    // :181
+type sqliteStamp struct{ size int64; modTime time.Time; info os.FileInfo } // :155
+func (s sqliteStamp) sameAs(o sqliteStamp) bool                      // :169
+var sqliteDSNEscaper = strings.NewReplacer("%","%25","?","%3F","#","%23") // :197
+func sqliteReadOnlyDSN(mainPath string) string                       // :203
+func OpenSQLiteReadOnly(mainPath string) (*SQLiteReadOnly, error)    // :216
+
+// mem/filter.go
+func inRange(iso string, f Filter) bool                              // :91
+func inRangeOverlap(start, end string, f Filter) bool                // :116
+```
+
+---
+
+## 3. 契约：七宿主适配器矩阵
+
+| 宿主 | 路径 | 格式 | 关键 schema | 过滤与特例 |
+|---|---|---|---|---|
+| **Claude** | `~/.claude/projects/<cwd-escaped>/<id>.jsonl` | JSONL | `type`=user/assistant；user 需 `content` 是**字符串**、assistant 需**数组**只取 `text` 块；`isCompactSummary` 标记压缩 | `--cwd` 快路径，**推出的目录不存在则退回全量扫描**（绝不静默返 0 条）；只取 `.jsonl` 且 `IsFile`（**符号链接为假**，刻意不顺着读）；`sameProject`；`inRangeOverlap` |
+| **Codex** | `~/.codex/sessions/**/rollout-<ts>-<id>.jsonl` | JSONL | 首事件 `payload` 取元数据；事件 `payload.type` = message / function_call / agent_message / compacted | `walkDir` **用栈不用递归**（按日期分层、深度不可控）；文件名 regex 解析 UTC 时间戳；id 三级兜底 `??`，**只在 null/undefined 时下沉**，故用 `idTaken` 布尔区分「没取到」与「取到空串」 |
+| **Devin CLI** | Unix `$XDG_DATA_HOME/devin/cli/sessions.db`；Windows `%APPDATA%\devin\cli\sessions.db`（**不是 XDG 下**）；覆盖 `DEVIN_DB_PATH` | SQLite WAL | `sessions{id,working_directory,created_at}` + `{last_activity_at,title,main_chain_id,hidden}`；`message_nodes{session_id,node_id,parent_node_id,chat_message}`，**`created_at` 不在必需列**（缺它按 0 而非报 schema 不匹配） | `hidden != 0` 跳过；`sameProject`；**message_nodes 是森林** —— 从 `main_chain_id` 沿父指针回溯才能丢掉分叉侧枝；**tip 缺失不猜**（不退而取 `max(node_id)`，那通常是被放弃的分叉），返回 `missingTip` + 告警；秒/毫秒自动判别（cutoff `1e12`）；`ScanTableWhere` 逐行解析，**原始 JSON 从不留在堆上** |
+| **Grok CLI** | `~/.grok/sessions/<url-encoded-cwd>/<id>/chat_history.jsonl` | JSONL | `summary.json` 取 `info.id` / `info.cwd`；**`synthetic_reason` 判键是否存在**（JSON null 在 JS 里 `!== undefined` 也为真，同样要丢）；`compaction_meta` → 压缩边界；**同级 `session_search.sqlite` 是它自己的检索索引，刻意不读** | 目录名即 cwd 的快路径；必须存在 `chat_history.jsonl`；`updated` 空则退回文件 mtime；目录名非法百分号编码返空串**不抛错** |
+| **OpenCode v2** | `$XDG_DATA_HOME/opencode` 或 `~/.local/share/opencode`（**所有平台都遵循 XDG，Windows 上落 `%USERPROFILE%\.local\share`**）；DB 解析顺序 `OPENCODE_DB` → `opencode.db` → 按 mtime 取最新 `opencode-<channel>.db` | SQLite | `session_v2{id,directory,time_created,time_updated}`（title/parent_id 宽松读取、**不进契约**）；`session_message{id,session_id,type,seq,time_created,data}`。**v2 把 v1 三表迁成两张**，本适配器只认 v2；分片不再有独立 part 表，assistant 分片内联在 `data.content`；压缩是独立消息类型 `type='compaction'` | `dbPath` 空或不存在 → **返回 nil 且不报任何告警**（没装 OpenCode 的机器上列出空列表不是问题）；只认 user/assistant/compaction，其余类型直接丢弃；**`PhaseSupported: false`**（`platforms.go:103`） |
+| **Pi Agent** | 默认 `~/.pi/agent/sessions/--<cwd>--/<ts>_<id>.jsonl`；覆盖 `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` + 全局/项目 `settings.json` 的 `sessionDir` | JSONL | 首条必须 `type=="session"`；条目通过 `id` / `parentId` 构成**树**（回退/分叉过就不止一条链），提取走「最后一个条目所在的那条活跃分支」；`compaction` 条目**指名它保留下来的第一个条目**（更早的都还在活跃路径上，所以提取**不做截断**） | **多个会话根**（默认 + env + 全局 + 项目）按规范化绝对路径去重；同一文件可能从两个根被列出，**必须去重否则同一会话占两个结果位次**；`piActivePath` 有 `seen` 集合兜住**环形 parentId**（日志被截断或手工改过时可能成环，没有这道防线就是死循环） |
+| **ZCode（智谱）** | `~/.zcode/cli/db/db.sqlite`；**刻意不读**旧 `~/.zcode/v2/sessions/*.json`（已弃用）与 `~/.zcode/cli/rollout/*.jsonl`（会被定期清理的非持久化 IO 流） | SQLite WAL | `session{id,directory,time_created,time_updated}` + `{title,task_type}`；`message{id,session_id,data}` + `time_created`；`part{message_id,data}` + `time_created`。压缩写**两个**标记 | **`task_type === "subagent_child"` 一律排除**（list/search/extract 三处）；**没有「schema 不支持」告警档**（注释明写「别顺手补上——那会让告警的 code 与上游不一致」）；**不跳过空 id**；part 表**没有 `session_id`**，单会话读取要「先收出消息 id 再据此过滤」；`zcodeToISO` 比上游多一个上界判断（Infinity 会让 `toISOString()` 抛 RangeError 带崩命令，本实现退化成「没有时间戳」，理由是「一条荒谬的时间戳不该有中止整条命令的权力」） |
+
+### 三条不对称性（**没有任何文档记录**）
+
+| 不对称 | 现状 | 理由（代码注释） |
+|---|---|---|
+| `PhaseSupported` | **只有 OpenCode 是 false**（`platforms.go:103`） | 会话表里没有等价于 task.py 事件的东西，part 表记的是子智能体内部工具调用；硬凑窗口只会给出「看起来像 brainstorm 边界、实际不是」的下标 |
+| 告警档位 | ZCode **刻意没有**「schema 不支持」档 | 「别顺手补上——那会让告警的 code 与上游不一致」 |
+| 缺失时间戳 | ZCode 多一个上界判断，其余不判 | Infinity 会让上游 `toISOString()` 抛 RangeError 带崩整条命令 |
+
+### `SourceKinds` 顺序**有语义**
+
+`mem.go:50-53` 的顺序**与 `Platforms` map 字面量顺序不同**（Devin / Grok 互换）。
+`ListAll`（`sessions.go:42-44`，导出的）按 `SourceKinds` 迭代，所以**扇出顺序影响
+排序相同时结果的稳定性**。注释（`mem.go:46-49`）明确要求固定它。
+**加平台时 `SourceKinds` 与 `Platforms` 两处都要改，而顺序不同是允许的**——
+只有 `SourceKinds` 的顺序被依赖。
+
+> **锚点纪律**：`mem.go:57` 那处 `range SourceKinds` 在 **`IsSourceKind`** 里，
+> 是**集合成员判定**，不是扇出。真正的扇出在 `sessions.go:44` 与
+> `projects.go:15`（`emptyByPlatform`）。引用「扇出顺序」时不要引 `mem.go:57`。
+
+### `TurnsAndEvents` 必须一起取
+
+`platforms.go:15-22`：**事件里的轮次下标是相对于同一次提取得到的对话数组的**。
+分两次取再拼，下标会指向错的轮次。`collectAdapter`（`:53-58`）把双返回值适配器
+装成它，并把 **nil 归一到空切片**——`[]` 才是「边界没找到」的正确表达，`null` 不然。
+
+### 为什么是函数字段结构体而不是 interface
+
+`platforms.go:3-13`：每个平台一个 `platform_<name>.go`，函数签名全部对齐，
+差异收进 `prepare` / `release`；跨平台公共逻辑走 `sessions.go` 的统一读取框架。
+**签名一律带 `*Warnings`**（`:10-13`）——这样「给这个平台加一条警告」
+不需要改表、不需要改调用方，**只改适配器自己**。
+
+---
+
+## 4. 契约：JSONL 解析
+
+### 包头两条性质（`jsonl.go:9-20`）
+
+1. **有界内存**：256KB 窗口推进（`jsonlChunkSize`，`:22`）+ 跨块 leftover 拼接。
+2. **可提前停止**：要文件头信息时访问器返 `true` 即收手。
+
+**0x7b 快速拒绝**（`:29`）：事件行几乎都以 `{` 开头，首字节不是它的行直接跳过，
+**不付 JSON 解析代价**（banner 行 / 日志前缀 / 续行）。
+判据是**字节**而非 rune（`:26-28`）：0x7b 作为 UTF-8 首字节只能来自 ASCII 的 `{`。
+
+> **为什么 leftover 必须按字节拼接**：跨块切在多字节字符中间时，若每块单独解码
+> 再拼接，会插入 U+FFFD。`jsonl.go:39-41` 明确要求拼接边界维持原始字节，
+> **解码必须与分块方式对齐**——见 [jscompat-primitives.md](./jscompat-primitives.md)
+> 的「UTF-8 最大子部分」。
+
+### 一句话契约：**JSONL 层永不返回错误**
+
+一切畸形输入静默跳过。这是「会话文件动辄几十 MB、且可能正被平台写入」的必然结果。
+`ReadJSONFile` 读/解析失败都返 `(nil, false)`，**调用方负责校验形状**。
+
+顶层必须**对象**（能走到这里的行首字节都是 `{`，而只有对象能长这样，`jsonl.go:33`）。
+**JSONL 层不校验任何字段**——字段级校验全在各适配器。
+
+### 三个读取器
+
+| 函数 | 语义 | 锚点 |
+|---|---|---|
+| `ReadJSONL` | 逐个访问对象，返回 `true` 提前停止 | `:42` |
+| `ReadJSONLFirst` | 只读**第一个**可解析对象 | `:106` |
+| `FindInJSONL` | 最多扫 `maxLines` 行，`maxLines <= 0` 走默认 **200** | `:118` / `:119-120` |
+
+### 时间戳三来源
+
+| 来源 | 处理 |
+|---|---|
+| ISO 字符串 | 走 `ParseISOMillis` → **JS 时区分叉**（见 jscompat-primitives.md） |
+| epoch 数字 | **必须先做类型判断再做值域裁剪**，否则 RangeError 会抛出行循环。范围 `(0, 8.64e15]` —— **epoch 0 被判为「没有时间戳」而不是 1970** |
+| 文件名内嵌 | **解析不出来返回空串** —— 上游在这里会抛 RangeError 带崩命令，畸形文件名不该有这种权力 |
+
+### 区间过滤的两个原语
+
+| 原语 | 语义 | 锚点 |
+|---|---|---|
+| `inRange`（单点） | **iso 为空或不可解析时放行** | `filter.go:91` |
+| `inRangeOverlap`（**会话列表实际用这个**） | 跨天长会话 created 早于 `--since` 但仍活跃于窗口内，按单点判断会被丢掉 —— 而这恰恰是最该被找回来的那种会话 | `filter.go:116` |
+
+`inRange` 的放行语义来自上游：`Number.isNaN(+t)` 为真时直接 `return true`。
+**「时间戳坏了」在这里的表达是「不过滤」不是「过滤掉」。**
+
+---
+
+## 5. 契约：SQLite 只读读取器
+
+### 包头三段式（`sqlite.go:3-28`）
+
+**前提事实**：三个平台的会话库是 SQLite 且都跑 WAL、通常**还开着写连接**。
+
+**三条策略**：
+
+1. **必须能看到未 checkpoint 的数据。** `immutable=1` 会**静默忽略 WAL** 返回陈旧快照。
+   实测：同一时刻 `mode=ro` 读到 2 行，`immutable=1` 报「表不存在」。
+2. **必须永不写源库**：不加锁、不 checkpoint、不覆写。
+3. **快照必须自洽**：读前后各取指纹，不一致整轮重来（最多 **3** 次），再不行报
+   「快照不稳定」。**这与「文件损坏」是两种失败**，调用方要给不同提示。
+
+**实现取舍**：上游是手写 SQLite 解析器（含 WAL 重放，1149 行），本仓换现代驱动 ——
+真引擎天然满足前两点，第三点用文件指纹补上。
+
+**唯一能力落差**：源库目录不可写且无 `-shm` 时，只读连接无法自建 `-shm` 从而读不了
+WAL（上游进程内重放没这个限制）→ `openViaTempCopy` 兜底，**只复制、绝不回写**。
+
+### DSN 与转义（`sqlite.go:190-206`）
+
+```go
+var sqliteDSNEscaper = strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23")
+
+func sqliteReadOnlyDSN(mainPath string) string {
+    slashed := strings.ReplaceAll(mainPath, "\\", "/")
+    return "file:" + sqliteDSNEscaper.Replace(slashed) + "?mode=ro"
+}
+```
+
+`file:` 开头的 DSN 被**原样交给 SQLite 自己的 URI 解析器**（驱动只是透传），
+而 SQLite 会对路径做百分号解码、把 `?` 当查询分隔符、`#` 当路径终止符。
+
+| 字符 | 不转义的后果 |
+|---|---|
+| `#` | **实测 `hash#tag.db` 会静默打开一个叫 `hash` 的空库并报「表不存在」** |
+| `%` | 百分号解码吃掉路径里合法的 `%` 序列 |
+| `?` | 被当查询分隔符，后半截变成查询参数 |
+| 空格 / `&` | **实测无需转义** |
+
+### 指纹与三轮流程
+
+`sqliteStamp{size, modTime, info}`（`:155-159`），`sameAs` 比 size + mtime +
+`os.SameFile`（`:169-174`）。对应上游比较 `(size, mtimeMs, ctimeMs, dev, ino)`：
+Go 没有可移植 ctime，但 `os.SameFile` 覆盖了「文件被同名替换」这一类，
+**比单纯比 size+mtime 更严**。
+
+`OpenSQLiteReadOnly`（`:216`）：
+
+1. 取主库指纹 → `size < 100` 拒（不是 SQLite 库的最小尺寸）
+2. 验头（魔数 `SQLite format 3` + 页大小）
+3. 取 `-wal` 指纹（**可选**）
+4. 开句柄；CANTOPEN 且 `-wal` 存在 → 临时副本兜底
+5. 探测读 `SELECT count(*) FROM sqlite_master` —— **真正碰到库页，把结构性损坏暴露出来**
+6. 重取指纹比对 → 不一致则重来，**最多 3 次**
+
+失败两类消息**固定**，会原样出现在用户告警里：
+
+| 错误 | 消息 | 锚点 |
+|---|---|---|
+| `SQLiteSnapshotUnstableError` | `SQLite main/WAL files changed while capturing a read snapshot: ` + path | `:118-122` |
+| `SQLiteParseError` | `cannot capture SQLite snapshot: ` + path | `:272` |
+
+`readStable`（`sqlite.go:434-451`）在**每一次**读取前后各校验一次指纹；读失败时
+先看文件是不是变了 —— 是的话报「快照不稳定」而不是「读失败」，因为两种情况
+**处置完全不同**。
+
+### 写禁令（硬约束）
+
+`mem` 包**任何位置**都不得写源库：
+
+| 机制 | 位置 |
+|---|---|
+| DSN 恒带 `mode=ro` | `sqlite.go:205` |
+| 不加锁、不 checkpoint、不覆写 | 全包 |
+| 临时副本**只复制不回写** | `openViaTempCopy` |
+| Devin 用 `ScanTableWhere` 逐行解析 | **原始 JSON 从不留在堆上** —— 在跑的库光 `chat_message` 一列就有几百 MB TEXT |
+
+---
+
+## 6. 新增一个宿主要改哪几个文件
+
+| # | 文件 | 必改？ |
+|---|---|---|
+| 1 | `mem/platform_<name>.go`（新建，含 SQLite 时的 `Prepare` / `Release` 与 prepared store） | ✅ |
+| 2 | `mem/mem.go`：`Source<Name>` 常量 + 加进 `SourceKinds`（**改变扇出顺序**）+ 根目录解析函数 + cwd 编码函数 | ✅ |
+| 3 | `mem/platforms.go`：`Platforms` map 增一项 | ✅ |
+| 4 | `mem/api_test.go`：`isolateHome` **必须显式清掉新增的覆盖变量** | ✅ |
+| 5-9 | `dialogue.go` / `phase.go` / `sqlite_test.go` / `search.go` / CLI 层 | 条件 |
+
+> 第 4 项不是形式主义。`api_test.go` 的注释原文：漏一个就会让测试去读**开发机真实存在**
+> 的那个平台的会话库，测试结果取决于**跑测试的机器上装了什么**，而失败信息只会说
+> 「多了一条匹配」。
+
+---
+
+## 7. 校验与错误矩阵
+
+| 阶段 | 条件 | 结果 | 可观测 |
+|---|---|---|---|
+| 路径 | 覆盖环境变量未设 + 默认根不存在 | 列出空列表 | 静默（正常） |
+| 路径 | OpenCode `dbPath` 空或不存在 | **返回 nil，不告警** | 静默（正常） |
+| 路径 | `--cwd` 快路径推出的目录不存在 | **退回全量扫描**，不返 0 | — |
+| JSONL | 行首字节非 `{` | 跳过，**不付 JSON 解析代价** | — |
+| JSONL | 顶层不是对象 | 跳过 | — |
+| JSONL | 字段形状不符 | 适配器各自处理 | 视适配器 |
+| 时间 | ISO 串无时区且是日期形 | 按 **UTC** | 见 jscompat-primitives.md |
+| 时间 | epoch 数字为 `0` | 判为「**没有时间戳**」而非 1970 | — |
+| 时间 | 文件名时间戳解析失败 | 返空串，**不抛错** | — |
+| 过滤 | 时间戳坏/缺 | **放行**（不过滤） | — |
+| SQLite | 主库 `size < 100` | 拒 | `SQLiteParseError` |
+| SQLite | 魔数 / 页大小不对 | 拒 | `SQLiteParseError` |
+| SQLite | 目录不可写且无 `-shm` | 临时副本兜底 | 静默 |
+| SQLite | 指纹三轮都不一致 | `SQLiteSnapshotUnstableError` | stderr |
+| SQLite | 目录名非法百分号编码 | **返空串不抛错** | 静默 |
+| Devin | `main_chain_id` 的 tip 缺失 | **不猜**，返 `missingTip` | 告警 |
+| Pi | `parentId` 成环 | `seen` 集合截断 | 静默（防死循环） |
+| ZCode | `task_type == "subagent_child"` | list/search/extract **三处**都排除 | 静默（正常） |
+
+---
+
+## 8. 正例 / 基例 / 反例
+
+**正例**——加宿主时先落三处必改：
+
+```go
+// mem/mem.go
+const SourceNew SourceKind = "new"
+var SourceKinds = []SourceKind{ ..., SourceNew }   // :50 顺序被 ListAll 依赖
+
+// mem/platforms.go
+var Platforms = map[SourceKind]PlatformAdapter{
+    SourceNew: {
+        PhaseSupported: true,
+        List:   NewListSessions,
+        Extract: NewExtractDialogue,
+        Search:  NewSearch,
+        Collect: collectAdapter(CollectNewTurnsAndEvents),
+    },
+}
+```
+
+**基例**——时间戳坏了怎么办：**放行**，不是丢弃：
+
+```go
+// 基例：「不过滤」（filter.go:91，与上游 Number.isNaN(+t) 为真时 return true 一致）
+func inRange(iso string, f Filter) bool {
+    if iso == "" { return true }   // 「时间戳坏了」= 不过滤
+    ...
+}
+```
+
+**反例**——用 `immutable=1` 打开源库：
+
+```text
+错：file:/path/to/db?immutable=1  —— 静默忽略 WAL，返回陈旧快照。
+    实测同一时刻 mode=ro 读到 2 行、immutable=1 报「表不存在」。
+对：file:/path/to/db?mode=ro（sqlite.go:205）
+```
+
+**反例**——不转义 DSN 里的 `#`：
+
+```text
+错：file:/data/hash#tag.db?mode=ro  → 静默打开一个叫 hash 的空库，报「表不存在」
+对：sqliteReadOnlyDSN 先把 % ? # 转义再拼 DSN（sqlite.go:197-206）
+```
+
+---
+
+## 9. 必测项与断言点
+
+| 测试 | 断言点 | 文件 |
+|---|---|---|
+| 家目录隔离 | `isolateHome` **显式清掉每个覆盖变量**（新增宿主必须同步补） | `api_test.go` |
+| SQLite 三轮 | 快照不稳定时重试 ≤ 3 次并返回 `SQLiteSnapshotUnstableError` | `sqlite_test.go` |
+| DSN 转义 | 路径含 `%` / `?` / `#` 时打开的是**正确文件** | `sqlite_test.go` |
+| 写禁令 | 全程无写：`mode=ro` + 指纹不变 + 临时副本不回写 | `sqlite_test.go` |
+| JSONL 分块 | 跨块的多字节字符**不产生 U+FFFD** | `jsonwire_test.go` / `utf8lossy_test.go` |
+| JSONL 提前停止 | 访问器返 `true` 后**不再读文件** | `jsonwire_test.go` |
+| 0x7b 快速拒绝 | 非 `{` 开头的行不进入 JSON 解析 | `jsonwire_test.go` |
+| `FindInJSONL` 上限 | `maxLines <= 0` 走默认 **200** | `jsonwire_test.go` |
+| `inRange` 放行 | 时间戳缺失/不可解析时**返回 true** | `casefold_test.go` 所在包 |
+| `TurnsAndEvents` 下标 | 轮次下标与**同一次**提取的对话数组对齐 | `phase.go` 相关用例 |
+| `SourceKinds` 稳定性 | `ListAll` 扇出顺序与 `SourceKinds` 一致 | `mem_test.go`（CLI 层） |
+| `collectAdapter` nil 归一 | 返回的 `Turns` / `Events` **非 nil**（是 `[]` 不是 `null`） | 适配器用例 |
+
+---
+
+## 10. Wrong vs Correct：告警 vs 静默
+
+```go
+// 错：给「没装这个平台」发告警 —— 没装 OpenCode 的机器上列表为空不是问题
+if dbPath == "" || !exists(dbPath) {
+    w.Add("opencode", "找不到会话库")
+    return nil, nil
+}
+
+// 对：静默返回 nil（platform_opencode.go）；把告警留给「装了但读不动」——
+//     后者才是需要用户动手的情况
+```
+
+**判据**：告警的门槛是「**用户能做什么**」。
+「没装 X」→ 用户要么装要么不用，都不是错误；「装了但 schema 不匹配」→
+用户可能需要升级 X 或清缓存，值得告警。

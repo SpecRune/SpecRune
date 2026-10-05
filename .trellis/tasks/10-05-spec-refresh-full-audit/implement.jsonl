@@ -1,0 +1,10 @@
+{"file":".trellis/spec/backend/index.md","reason":"spec 文件清单与硬约束速览，扩写后必须同步"}
+{"file":".trellis/spec/backend/directory-structure.md","reason":"包职责与依赖方向，新 spec 文件的落位依据"}
+{"file":".trellis/spec/backend/disk-format.md","reason":"已合格的 code-spec 形态范本（签名/契约/错误矩阵/断言点）"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"思考指南的分工边界：怎么写代码进 spec 层，写之前想什么进 guides"}
+{"file":".trellis/tasks/10-05-spec-refresh-full-audit/research/build-ci-and-spec-audit.md","reason":"现有 spec 的引用失效、行号漂移、计数陈旧与 CI 缺口清单"}
+{"file":".trellis/tasks/10-05-spec-refresh-full-audit/research/ipc-and-hookserve.md","reason":"ipc 帧协议、DTO 表、hook-serve 桥与两侧微缓存数字"}
+{"file":".trellis/tasks/10-05-spec-refresh-full-audit/research/trellis-core.md","reason":"注入链、预算表、面包屑、workflow 模板、决策留痕、落盘清单事实"}
+{"file":".trellis/tasks/10-05-spec-refresh-full-audit/research/cli-surface.md","reason":"CLI 命令表、parseArgs 契约、退出码全表、结构性测试"}
+{"file":".trellis/tasks/10-05-spec-refresh-full-audit/research/mem-jscompat.md","reason":"jscompat 原语表与 mem 七宿主适配器矩阵、JSONL/SQLite 契约"}
+{"file":".trellis/spec/backend/ui-guidelines.md","reason":"已合格的 code-spec 形态范本（签名/契约/错误矩阵/断言点/wrong-vs-correct）"}
