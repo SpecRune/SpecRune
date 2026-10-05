@@ -297,7 +297,7 @@
 | #537 | 子代理派发被误用为 Skill | 派发接口类型化校验 | §4.5 |
 | #625 / #626 | 子进程退出码 0 但实际失败 | 终态由 pi-subagents 状态机判定并如实透传 | §4.5 |
 | #627 | 子代理默认不开放搜索工具 | 工具集由 `.pi/agents/*.md` frontmatter 按角色声明 | §6.1-5 |
-| #597 | 任务归档后知识丢失 | 归档由 `task archive` 执行；知识回写靠 `workflow.md` Phase 3 + `specrune-update-spec` 技能——**是提示词约束，不是机制约束** | `.trellis/workflow.md` Phase 3 |
+| #597 | 任务归档后知识丢失 | **已闭环（2026-10-05，§42）**——`ArchiveTask` 自动从 design.md 提取决策段与备选段、回写进 `.trellis/spec/<layer>/decisions/`，`specrune specs` 能发现、归档自动提交带上。**这不再是提示词约束，是机制约束**；`workflow.md` Phase 3 与 `specrune-update-spec` 降为补充渠道（§42.2） | 需求规格 §42 |
 | #193 | 中文支持不足 | 全中文优先 | 全仓 |
 | #567 | 任务引用路径穿越 | `ResolveTaskRef`（EvalSymlinks + within）收敛，`/api/task` 越界统一 404 | §18.2 |
 
