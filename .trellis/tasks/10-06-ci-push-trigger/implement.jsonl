@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"CI 与工具链版本来源一节：分支纪律与门禁的现状描述，R1/R2 的判据来源"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"触发范围牵动 concurrency 分组表达式（push 事件下 pull_request.number 为空），需跨 job 视角核"}

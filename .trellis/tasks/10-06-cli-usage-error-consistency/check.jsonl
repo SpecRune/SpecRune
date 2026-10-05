@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/cli-command-surface.md","reason":"验收两处缺口已补、且清单从生产代码派生而非硬编码"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"验收退出码是 2 而不是 0"}
