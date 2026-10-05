@@ -28,7 +28,7 @@
 |---|---|---|---|---|---|
 | C1 | 终态语义重构：`done` 合并 + 解绑解耦 + `finish` 保留指针 | P0 | — | §36 | **完成** `e2bf01d` |
 | C2 | 资产生命周期：删 channel 孤儿 + `update` 差集可见 | P0 | — | §37 | **完成** `fd2fd1f` |
-| C3 | 面包屑路由层：7 块补 skill 名 + step id + canceled 块 | P1 | C1 | 扩 §36 | 待办 |
+| C3 | 面包屑路由层：7 块补 skill 名 + step id + canceled 块 | P1 | C1 | §38 | **完成** `d6a9717` |
 | C4 | 流程表面一致性：编号、死链、硬编码 step、门槛归属 | P1 | C1 | 扩 §37 | 待办 |
 | C5 | `ValidateWorkflow` 补上注释宣称的不变量 | P1 | C3 C4 | 扩 §37 | 待办 |
 | C6 | `{task}` 占位符渲染 | P3 | — | §24.3 已有案底 | 待办 |
@@ -49,6 +49,14 @@
 | N6 | 上一轮把「`AnalyzeChanges` 差集不可见」列为 P0 是**误判** —— `PruneOrphanManifestKeys` 已覆盖该差集并自动剪除。误判源于把「`manifestprune.go` 里搜不到 `channel`」读成了「没有这个文件」。**教训：第一份研究报告的否定结论要回源核实，不能转述** | 已在 §37.5 记录 |
 | N7 | 本次改动引入两处回归（`MigrationsForVersion` 噪声 + `MigrationMetadataFor` 误判破坏性）。后者今天无害**只因硬闸门恰好还要求 `pendingCount > 0`**，属偶然耦合 | 已在 C2 内修。**教训：改动共享判据时，要问「原本无害的另一个条件」是否会被我抽掉** |
 | N8 | `printSafeFileDeleteSummary` 把哈希失配报成「已改动，跳过」，无法区分「用户改过」与「白名单抄错」。要真区分需动 `SafeFileDelete.Action` 这个所有未来条目共用的动作词表 | **留作独立任务**，未修 |
+
+### C3 的计划外产出（影响后续子任务）
+
+| # | 发现 | 归入 |
+|---|---|---|
+| N9 | **C1 × C3 相乘才出现的 interaction**：`canceled` 块原写「To work on it again: `task start`」——这句准确但**主动有害**，它把用户领进死路。`recordStartState` 只翻 `planning`（`store.go:769`），而 C1 的 `FinishTask` 拒绝 canceled（`store.go:851`），于是 `start` →干活 → `finish` 被挡死；单给 `set-status in_progress` 也不够（只翻状态不绑指针，面包屑仍 `no_task`）。**两个任务单独都发现不了这个洞** | 已在 C3 内修（块改为两条都给并写明原因） |
+| N10 | **未决设计问题**：重新捡起一个 canceled 任务目前需要两条命令的特定组合。是否该让 `task start` 直接把它翻回 `in_progress`？支持：§15.2 本就允许终态可逆、`start` 语义就是「我要开工」；反对：§35 立 `canceled` 时刻意要保留「被放弃」这条记录 | **留给用户裁决**，C3 未动行为 |
+| N11 | 测试把「折行位置」当成契约：`delegatedBlockUnchanged` 抄错换行即误报「块被改」。已改为归一化空白后比较——折行不再是契约，逐字比对仍在。**教训：断言语义，别断言排版** | 已在 C3 内修 |
 
 ### 顺序与依赖理由
 
