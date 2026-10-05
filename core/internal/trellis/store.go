@@ -811,11 +811,20 @@ func recordStartState(taskJSON, repoRoot, label string) (flipped bool, branch st
 // FinishResult 是 finish 的结果。
 type FinishResult struct {
 	PreviousRef string
-	Cleared     bool
+	Completed   bool
 	Warnings    []string
 }
 
-// FinishTask 清除当前会话的活跃任务（不改任务状态）。
+// FinishTask 把当前会话的活跃任务标记为完成，并**保留**会话指针（§36）。
+//
+// 保留指针是刻意的。`[workflow-state:completed]` 块是逐轮注入里唯一提到
+// 「更新 spec」「提交」的通道，而它只在 status=completed **且指针存活**时渲染
+// ——面包屑的 status 只从指针得出。§36 之前这里只清指针、不改状态，于是
+// completed 块从来没能出现过，workflow 声明为 required 的 3.3/3.4 执行率为 0。
+//
+// 指针的最终清理由 `task archive` 负责（清指针 + 移目录），两步构成两段式收尾。
+//
+// 重复调用是幂等的：已有 completedAt 时不覆盖，首次完成日期因此不会被刷新。
 func FinishTask(repoRoot, contextKey string) (*FinishResult, error) {
 	active := ResolveActiveTask(repoRoot, contextKey)
 	res := &FinishResult{}
@@ -825,13 +834,40 @@ func FinishTask(repoRoot, contextKey string) (*FinishResult, error) {
 	res.PreviousRef = active.TaskRef
 
 	taskJSON := filepath.Join(repoRoot, filepath.FromSlash(active.TaskRef), FileTaskJSON)
-	ClearActiveTask(repoRoot, ResolveOptions{ContextKeyOverride: contextKey})
-	res.Cleared = true
-	if fileExists(taskJSON) {
-		cfg, _ := LoadConfig(repoRoot)
-		if err := RunTaskHooks("after_finish", taskJSON, repoRoot, cfg); err != nil {
-			res.Warnings = append(res.Warnings, err.Error())
-		}
+	if !fileExists(taskJSON) {
+		// 指针指向的任务目录已经不在了。这是「指针陈旧」，不是一个可以顺手
+		// 悄悄修好的状态——清掉指针会让「谁删了这个任务」永远查不到
+		// （§Active Task：指针从不推断，坏状态要显式暴露）。
+		return nil, fmt.Errorf("拒绝 finish %q：它的 task.json 不存在（任务目录已被删除或移动）。\n"+
+			"  会话指针仍指向它，未做改动。要改绑别的任务：specrune task start <task>",
+			active.TaskRef)
+	}
+
+	data, err := ReadJSONMap(taskJSON)
+	if err != nil {
+		return nil, fmt.Errorf("读取 %s 失败: %w\n  未完成：%s 状态未变更，指针仍在。",
+			taskJSON, err, active.TaskRef)
+	}
+	if data["status"] == StatusCanceled {
+		// finish 表示「做完了」。把已放弃的任务翻成 completed 等于销毁
+		// 「这个任务被放弃了」这条信息，而它恰恰只在归档时才该被长期保留。
+		return nil, fmt.Errorf("拒绝 finish %q：它已被标为 canceled（已放弃），不是「做完了」。\n"+
+			"  要归档它并保留取消记录：specrune task archive %s", active.TaskRef, active.TaskRef)
+	}
+
+	data["status"] = StatusCompleted
+	if completionDateMissing(data) {
+		data["completedAt"] = Today()
+	}
+	if err := WriteTaskJSON(taskJSON, data); err != nil {
+		return nil, fmt.Errorf("写入 %s 失败: %w\n  未完成：%s 状态未变更，指针仍在。",
+			taskJSON, err, active.TaskRef)
+	}
+	res.Completed = true
+
+	cfg, _ := LoadConfig(repoRoot)
+	if err := RunTaskHooks("after_finish", taskJSON, repoRoot, cfg); err != nil {
+		res.Warnings = append(res.Warnings, err.Error())
 	}
 	return res, nil
 }
@@ -906,13 +942,17 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 				return nil, fmt.Errorf("%w\n  未归档：%s 保持原样。", err, repoRel(taskDir, repoRoot))
 			}
 
-			// 归档不覆盖已终止状态（§35）。无条件写 completed 的初衷是
-			// 「不让活跃态悬空」（见下方报错文案），但 canceled 同样是合法的
-			// 终止态——覆盖它等于销毁「这个任务被放弃了」这条信息，而归档
-			// 恰恰是这条信息唯一该被长期保留的时刻。
-			if !IsUnboundStatus(str(data["status"])) {
+			// 归档把在手工作收敛成 completed（§35.2 判据 2），但**不覆盖已有的
+			// completedAt**（§36）：首次完成日期是任务的历史事实，归档当天不是
+			// 那一天。§35.2 曾用 `!IsUnboundStatus(status)` 表达「不覆盖已终止状态」，
+			// 而 §36 把该谓词收窄到仅 canceled —— 那条判据会连 completed/done 一起
+			// 放过，于是归档一个已完成任务会把它的日期刷新成今天。谓词收窄引入的
+			// 回归，判据因此改为「非 canceled 且日期缺失」。
+			if str(data["status"]) != StatusCanceled {
 				data["status"] = StatusCompleted
-				data["completedAt"] = Today()
+				if completionDateMissing(data) {
+					data["completedAt"] = Today()
+				}
 				if err := WriteTaskJSON(taskJSON, data); err != nil {
 					return nil, fmt.Errorf("写入 %s 失败: %w\n  未归档：%s 保持原样。把仍在进行中的任务归档，"+
 						"会让它以错误的状态从 list 里消失。", taskJSON, err, repoRel(taskDir, repoRoot))

@@ -200,8 +200,14 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, er
 	res := &SetStatusResult{Status: status, Warnings: []string{}}
 	data["status"] = status
 	if IsTerminalStatus(status) {
-		res.CompletedAt = Today()
-		data["completedAt"] = res.CompletedAt
+		// 首次完成日期不可变（§36）：已有 completedAt 时不覆盖。它表达的是
+		// 「做完的那天」，不是「今天你又敲了一遍这个命令」。
+		if completionDateMissing(data) {
+			res.CompletedAt = Today()
+			data["completedAt"] = res.CompletedAt
+		} else {
+			res.CompletedAt = str(data["completedAt"])
+		}
 	} else {
 		// 置空而不是留着旧日期：终态 → 进行中的回退要能逆干净，
 		// 否则 list 里会出现「状态在跑、完成日期已填」的自相矛盾（§15.2）。

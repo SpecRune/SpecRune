@@ -2,10 +2,11 @@ package trellis
 
 import "testing"
 
-// 本文件锁 §35 的状态语义分层。三条断言守护的是**两个谓词的区别**：
-// canceled 既不是「完成」也不是「在手工作」，把它错并进 IsTerminalStatus
-// 会让父任务的进度数字失真，错漏出 IsUnboundStatus 会让会话继续往一个
-// 已放弃的任务注入上下文。两边都不报错，只能靠断言钉住。
+// 本文件锁 §35 + §36 的状态语义分层。断言守护的是**三个谓词的区别**：
+// canceled 既不是「完成」也不是「在手工作」，completed 则是「完成」但**不是**
+// 「须清指针」——把它错并进 IsUnboundStatus 会让 completed 面包屑永远渲染不出来
+// （这正是 §36 修的那个缺陷），错漏出 IsTerminalStatus 会让进度数字失真。
+// 三边都不报错，只能靠断言钉住。
 //
 // 顺带钉住 ChildrenProgress 对「不在活跃状态表里」的既有约定（归档把目录
 // 移走 → 按已完成计）。canceled 任务归档后会走到这条分支，因此
@@ -14,6 +15,8 @@ import "testing"
 
 func TestIsTerminalStatusExcludesCanceled(t *testing.T) {
 	// 完成的只有两个值。canceled 加进来会让 [n/m done] 把放弃的子任务算完成。
+	// `done` 仍在：§36 把它从**写入口**删了，但读侧必须继续认，否则老仓库的
+	// [n/m done] 会倒退。
 	for _, s := range []string{StatusCompleted, StatusDone} {
 		if !IsTerminalStatus(s) {
 			t.Errorf("%q 应算完成", s)
@@ -26,16 +29,37 @@ func TestIsTerminalStatusExcludesCanceled(t *testing.T) {
 	}
 }
 
-func TestIsUnboundStatusCoversCanceled(t *testing.T) {
-	// 解绑面比完成面宽：取消的任务不再是在手工作，但不等于做完。
-	for _, s := range []string{StatusCompleted, StatusDone, StatusCanceled} {
-		if !IsUnboundStatus(s) {
-			t.Errorf("%q 应解除会话绑定", s)
+func TestIsUnboundStatusOnlyCanceled(t *testing.T) {
+	// §36：解绑的触发条件是「不会再需要上下文」= 取消，不是「做完了」。
+	// 完成之后恰恰还需要——completed 面包屑靠指针存活才渲染得出。
+	if !IsUnboundStatus(StatusCanceled) {
+		t.Error("canceled 必须解除会话绑定")
+	}
+	// 这三条是本次修复的核心：它们曾经为真，于是 completed 块从未出现过。
+	for _, s := range []string{StatusCompleted, StatusDone} {
+		if IsUnboundStatus(s) {
+			t.Errorf("%q 不应解绑（§36）：解绑后 [workflow-state:completed] 永远渲染不出来", s)
 		}
 	}
 	for _, s := range []string{StatusPlanning, StatusInProgress, ""} {
 		if IsUnboundStatus(s) {
 			t.Errorf("%q 是在手工作，不应解绑", s)
+		}
+	}
+}
+
+func TestIsActiveTaskExcludesFinishedAndCanceled(t *testing.T) {
+	// MY TASKS 注入给 agent 的「在手工作」清单。§36 收窄 IsUnboundStatus 之后，
+	// 它只剩 canceled——用 !IsUnboundStatus 表达会让 completed 混回来，
+	// 那是 §35 修过的既有不一致，不能原样装回去。
+	for _, s := range []string{StatusPlanning, StatusInProgress} {
+		if !IsActiveTask(s) {
+			t.Errorf("%q 应算在手工作", s)
+		}
+	}
+	for _, s := range []string{StatusCompleted, StatusDone, StatusCanceled} {
+		if IsActiveTask(s) {
+			t.Errorf("%q 不应算在手工作（都在等归档）", s)
 		}
 	}
 }
@@ -60,13 +84,18 @@ func TestValidTaskStatusAcceptsCanceled(t *testing.T) {
 	if !ValidTaskStatus(StatusCanceled) {
 		t.Error("canceled 必须在写入口白名单内")
 	}
-	// 词表写死，不复用生产清单：要守护的正是词表本身。
-	for _, s := range []string{"planning", "in_progress", "completed", "done", "canceled"} {
+	// 词表写死，不复用生产清单：要守护的正是词表本身。§36 起是**四值**。
+	for _, s := range []string{"planning", "in_progress", "completed", "canceled"} {
 		if !ValidTaskStatus(s) {
 			t.Errorf("可用状态 %q 被拒", s)
 		}
 	}
-	for _, s := range []string{"", "cancel", "cancelled", "CANCELED", "donee"} {
+	// `done` 是本次要删的那一项。它与 completed 无行为差异，留着等于词表永不收敛。
+	// 读侧仍认（IsTerminalStatus 覆盖了它），所以老仓库不受影响。
+	if ValidTaskStatus(StatusDone) {
+		t.Error("done 必须从写入口白名单移除（§36）")
+	}
+	for _, s := range []string{"", "cancel", "cancelled", "CANCELED", "donee", "Done"} {
 		if ValidTaskStatus(s) {
 			t.Errorf("非法状态 %q 被放行", s)
 		}
