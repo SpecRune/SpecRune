@@ -1,6 +1,6 @@
 package trellis
 
-// 归档回写决策到 `decisions/` 分区（上游 #597 / 需求规格 §42）的用例。
+// 归档回写决策到 `decisions/` 分区（上游 #597 / 需求规格 §44）的用例。
 //
 // 本文件锁的是**不会报错的出错方式**：抽取器无输入时静默零产出、层推断把
 // `docs/需求规格.md` 当成 spec 引用、 decisions 文件进了工作区却没进提交、
@@ -266,7 +266,7 @@ func TestArchiveTaskWritesDecisionRecord(t *testing.T) {
 	}
 }
 
-// 反例：没有备选段 → 零文件 + 一条告警，但**归档仍然成功**（§42 D4）。
+// 反例：没有备选段 → 零文件 + 一条告警，但**归档仍然成功**（§44 D4）。
 //
 // 归档是更重要的动作；摘要写不进去不该把任务卡在活跃态。
 func TestArchiveTaskWithoutAlternativesStillArchives(t *testing.T) {

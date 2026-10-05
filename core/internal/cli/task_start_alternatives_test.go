@@ -1,6 +1,6 @@
 package cli
 
-// task start 的备选章节闸门（需求规格 §41）在 **CLI 层** 的零副作用护栏。
+// task start 的备选章节闸门（需求规格 §43）在 **CLI 层** 的零副作用护栏。
 //
 // 为什么必须在 CLI 层再验一遍：零副作用是**位置**保证的——闸门排在
 // recordStartState / RunTaskHooks / SetActiveTask 全部之前。位置写错了，
