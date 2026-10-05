@@ -1,3 +1,4 @@
 {"file":".trellis/spec/backend/disk-format.md","reason":"验收删除资产后清单条目是否同步处置、有无留下清单有模板集没有的路径"}
 {"file":".trellis/spec/backend/quality-guidelines.md","reason":"验收 R3/R4：护栏是否真能捕捉根命令级的失效引用（须有反向验证证据）"}
 {"file":".trellis/spec/backend/cli-command-surface.md","reason":"验收文档与命令面是否仍有漂移"}
+{"file":".trellis/spec/backend/index.md","reason":"验收 R5：存活锚点是否逐条真实存在（该纪律的七节形态与引用纪律出处）"}

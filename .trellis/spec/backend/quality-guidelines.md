@@ -188,7 +188,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 
 | 类别 | 判据 | 实例 |
 |------|------|------|
-| **ASCII-only，构造上就安全** | 值域被正则或字面量约束成 ASCII，大小写映射不可能分叉 | `session.go:624,642` 折叠 git OID（`commitTokenRe` 已限定 7-40 位十六进制）；`yaml.go:275` 解析布尔标量；`cli.go:366`（`boolFlag` 折叠 `--x=true/yes/1/on`）/ `task.go:895`（`add-context` 折叠 `action` 取值） |
+| **ASCII-only，构造上就安全** | 值域被正则或字面量约束成 ASCII，大小写映射不可能分叉 | `session.go:624,642` 折叠 git OID（`commitTokenRe` 已限定 7-40 位十六进制）；`yaml.go:275` 解析布尔标量；`cli.go:373`（`boolFlag` 折叠 `--x=true/yes/1/on`）/ `task.go:904`（`add-context` 折叠 `action` 取值） |
 | **走别的等价实现，理由在案** | 不是 `jscompat`，但同样是 full case mapping，且现场有论证 | `initbootstrap.go:54` `var lowerCaser = cases.Lower(language.Und)`（x/text）而非 `jscompat`——理由是 slug 语义要求「先小写再 NFKD 分解」，组合记号要落进非字母数字类被换成 `-` |
 
 **真正该盯的是第二类**：它绕开了「唯一出处」这条纪律，靠现场注释自证。
