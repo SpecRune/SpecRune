@@ -103,6 +103,17 @@ func AssertSafeManagedPath(projectRoot, posixPath string) (string, error) {
 	return current, nil
 }
 
+// withinPath 判定 candidate 是否位于 root 之内，**不解析符号链接**。
+//
+// 与 `within`（`paths.go`）**不是同一条规则，不要合并**：
+// 这里用 `Rel` 判定，rel 以 `..` 开头即算越界，于是 `/repo/..foo` 被判**越界**，
+// 而 `within` 的纯前缀判定认为它在 `/repo` 之内。
+//
+// 这个差别对删除授权是实的，不是写法洁癖：`ValidateManagedRelativePath`
+// 只拒绝 `.` 与 `..` 两个段名，`..foo` 这类**合法通过校验**；若把闸门换成
+// `within` 的语义，一条外来清单里的 `.trellis/..foo` 就会获得删除授权。
+// 锁住这条语义的是 `TestWithinAndWithinPathDifferOnDotDotPrefixedSegment`
+// 与 `TestAssertSafeManagedPathRejectsDotDotPrefixedSegment`。
 func withinPath(candidate, root string) bool {
 	rootAbs, err := filepath.Abs(root)
 	if err != nil {
