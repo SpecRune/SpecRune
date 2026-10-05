@@ -675,11 +675,14 @@ type StartResult struct {
 	RelDir     string
 	Degraded   bool
 	StatusFlip bool
-	Branch     string
-	Warnings   []string
+	// Revived 表示本次 start 把一个 canceled 任务捡回了（§41 R1）。翻回时会
+	// 自动往 notes 追加一条留痕，所以调用方据此提示用户补一句进度（R3）。
+	Revived  bool
+	Branch   string
+	Warnings []string
 }
 
-// StartTask 绑定活跃任务并把 planning 翻到 in_progress。
+// StartTask 绑定活跃任务，并把 planning 或 canceled 翻到 in_progress。
 //
 // 两处更新共用一次读写：状态翻转，以及在 `branch` 仍为空时记录当前分支。
 // 「在启动时记录」是 `branch` 在归档时可信的前提——只靠手工设置的分支，
@@ -730,8 +733,9 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 			"会话身份不可用；本次未持久化活跃任务指针（降级模式）。",
 			"提示：在没有会话身份的终端里运行任务命令，或先设置 "+EnvContextID+"。")
 		if fileExists(taskJSON) {
-			flip, branch, warns := recordStartState(taskJSON, repoRoot, "（降级）")
-			res.StatusFlip, res.Branch, res.Warnings = flip, branch, append(res.Warnings, warns...)
+			flip, revived, branch, warns := recordStartState(taskJSON, repoRoot, "（降级）")
+			res.StatusFlip, res.Revived = flip, revived
+			res.Branch, res.Warnings = branch, append(res.Warnings, warns...)
 			cfg, _ := LoadConfig(repoRoot)
 			if err := RunTaskHooks("after_start", taskJSON, repoRoot, cfg); err != nil {
 				res.Warnings = append(res.Warnings, err.Error())
@@ -747,8 +751,8 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 		return nil, fmt.Errorf("设置活跃任务失败: %w", err)
 	}
 	if fileExists(taskJSON) {
-		flip, branch, warns := recordStartState(taskJSON, repoRoot, "")
-		res.StatusFlip, res.Branch, res.Warnings = flip, branch, warns
+		flip, revived, branch, warns := recordStartState(taskJSON, repoRoot, "")
+		res.StatusFlip, res.Revived, res.Branch, res.Warnings = flip, revived, branch, warns
 	}
 	cfg, _ := LoadConfig(repoRoot)
 	if err := RunTaskHooks("after_start", taskJSON, repoRoot, cfg); err != nil {
@@ -758,7 +762,11 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 }
 
 // recordStartState 把刚启动的任务移到 in_progress 并记录分支。
-func recordStartState(taskJSON, repoRoot, label string) (flipped bool, branch string, warnings []string) {
+//
+// 返回的 revived 表示这次搬动是**捡回**一个 canceled 任务（§41 R1）——它与
+// 常规启动的差别不在结果状态，而在「这个任务被放弃过」这条历史：翻状态会覆盖
+// 它，所以走留痕而不是让它消失。调用方据此提示用户补一句当前进度（R3）。
+func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived bool, branch string, warnings []string) {
 	data, err := ReadJSONMap(taskJSON)
 	if err != nil {
 		warnings = append(warnings, fmt.Sprintf("task.json 读取失败；task.json 未更新。%v", err))
@@ -766,10 +774,29 @@ func recordStartState(taskJSON, repoRoot, label string) (flipped bool, branch st
 	}
 	changed := false
 
-	if str(data["status"]) == StatusPlanning {
+	// 两条路径共用同一次读写，不为捡回另开旁路：planning → in_progress 是常规
+	// 开工，canceled → in_progress 是把放弃的任务捡回来（§41 R1）。此前只翻
+	// planning，于是 start 一个 canceled 任务会绑上指针却留着 canceled，随后
+	// FinishTask 按 §35 把它挡死——捡回要两条命令，而那个组合没人记得住。
+	if s := str(data["status"]); s == StatusPlanning || s == StatusCanceled {
 		data["status"] = StatusInProgress
-		flipped = true
+		flipped, revived = true, s == StatusCanceled
 		changed = true
+	}
+
+	// 留痕（§41 R2）：notes 是唯一现成的追加式载体，appendNote 保证已有内容
+	// 逐字节保留。非字符串的 notes 一律不覆盖，但要说出来——静默丢弃等于让
+	// 「捡回过」这条历史凭空消失，那正是 §35 立 canceled 时要保住的东西。
+	if revived {
+		const revivedNote = "从 canceled 捡回"
+		if existing, present := data["notes"]; !present || existing == nil {
+			data["notes"] = noteLine(revivedNote)
+		} else if old, ok := existing.(string); ok {
+			data["notes"] = appendNote(old, noteLine(revivedNote))
+		} else {
+			warnings = append(warnings,
+				fmt.Sprintf("notes 字段不是字符串，捡回的留痕未写入；请手工追加: %q", noteLine(revivedNote)))
+		}
 	}
 
 	// 只填空字段：显式 set-branch 必须能挺过一次后续的 start
@@ -795,7 +822,9 @@ func recordStartState(taskJSON, repoRoot, label string) (flipped bool, branch st
 	if err := WriteTaskJSON(taskJSON, data); err != nil {
 		warnings = append(warnings,
 			fmt.Sprintf("写入 %s 失败；状态与分支未改变。%v", taskJSON, err))
-		flipped, branch = false, ""
+		// 什么都没落盘，三个标志一并收回——报「已捡回」而盘上没有留痕，
+		// 比报「没捡回」更难排查。
+		flipped, revived, branch = false, false, ""
 		return
 	}
 	if baseBranchConflict != "" {

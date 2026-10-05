@@ -1,0 +1,5 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"静态检查与测试纪律，Go 改动验收基线"}
+{"file":".trellis/spec/backend/disk-format.md","reason":"task.json 键集与 notes 落盘形态，新增 notes 行属磁盘格式契约"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"recordStartState 分支的降级与错误处理契约"}
+{"file":".trellis/spec/guides/karpathy-ponytail-thinking-guide.md","reason":"最小改动阶梯：复用现有写入路径而非新开旁路"}
+{"file":".trellis/spec/guides/test-thinking-guide.md","reason":"状态分支新增需要各自独立用例，防漏分支"}

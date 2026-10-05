@@ -113,7 +113,40 @@ func TestEveryTemplateMeetsBreadcrumbStandard(t *testing.T) {
 					t.Errorf("canceled 块缺 %q：\n%s", must, blocks["canceled"])
 				}
 			}
+			// §41 后「需要两条命令、任一顺序」是**主动有害**的指引：它把用户
+			// 领去执行一条多余的命令。逐模板施加——只查一份正是 D1 漏掉的成因。
+			for _, stale := range []string{"you need both", "either order"} {
+				if strings.Contains(blocks["canceled"], stale) {
+					t.Errorf("canceled 块仍要求两条命令 %q（§41 后多余且有害）：\n%s", stale, blocks["canceled"])
+				}
+			}
+			// 翻回只改状态，不知道 Phase 内进度：不给 --note 入口，捡回就是
+			// 静默从 Phase 起点重走（R3）。
+			if !hasNorm(blocks["canceled"], "--note") {
+				t.Errorf("canceled 块未提示用 --note 说明进度（§41 R3）：\n%s", blocks["canceled"])
+			}
 		})
+	}
+}
+
+// TestInstalledCanceledBlockMatchesTemplates：§41 R4 的双份真值护栏。
+//
+// 模板与安装副本是两处独立的文本（新建走前者，存量走后者），改一处漏另一处
+// 就是两种行为。三份块正文必须逐字一致。
+func TestInstalledCanceledBlockMatchesTemplates(t *testing.T) {
+	want := blocksFrom(t, DefaultWorkflowMD())["canceled"]
+	if want == "" {
+		t.Fatal("native 模板缺 canceled 块")
+	}
+	for _, tpl := range allTemplates(t) {
+		t.Run(tpl.ID, func(t *testing.T) {
+			if got := blocksFrom(t, tpl.Content)["canceled"]; got != want {
+				t.Errorf("模板与 native 的 canceled 块正文不一致：\n got: %q\nwant: %q", got, want)
+			}
+		})
+	}
+	if got := installedBlocks(t)["canceled"]; got != want {
+		t.Errorf("安装副本 .trellis/workflow.md 的 canceled 块与模板不一致：\n got: %q\nwant: %q", got, want)
 	}
 }
 

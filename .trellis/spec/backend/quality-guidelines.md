@@ -262,6 +262,17 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   （`TestSpawnDaemonRefusedUnderGoTest`）~~（随守护进程删除而退休，2026-09-27）、
   平台一致性（`parity_test.go`）、
   上游行为对照（`upstream_gaps_test.go`）。**修 bug 时先加复现测试再修。**
+- **改流程表面的措辞要同改 4 处，其中 1 处没有措辞守卫。** `canceled` 块的真值分三份
+  （`DefaultWorkflowMD()` / `tddWorkflowMD()` + 安装副本 `.trellis/workflow.md`，
+  `TestInstalledCanceledBlockMatchesTemplates` 逐字比对），但**共享命令的路由表是第四
+  处独立副本**——`core/internal/trellis/assets/commands/{start,continue}.md`，它会被装进
+  用户的仓库（`commandAsset` 读真文件而非 `assets.Commands()` 的编译期副本）。
+  **这四处只有前三处有措辞断言**：`TestTerminalStatusesHaveRoutingBranches`
+  （`workflow_consistency_test.go:309`）只查 `canceled`/`done`/`completed` 三个词**是否
+  出现**，不查它周围说了什么。2026-10-05 改 `task start` 捡回语义时（§41），两份共享
+  命令因此原样留着「`set-status` followed by `task start`」的两步指引而无人拦下——
+  行为已变、指引没变，是**静默失配**。改这类文案前先 `rg` 第四处，改完若断言只查子串，
+  得补一条查措辞的断言，否则下一次照样漏。
 - ~~命令行为测试走 `call()` 的本地兜底路径（daemon 不可用时的进程内直调），
   不依赖真实守护进程。~~ **已随 `call()` 间接层删除而失效（2026-09-27）**——
   终态下命令本就只走进程内直调，「不依赖真实守护进程」从一条可选项变成默认事实，
