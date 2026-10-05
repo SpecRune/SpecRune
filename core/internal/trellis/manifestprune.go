@@ -30,6 +30,66 @@ type PruneOptions struct {
 	Persist *bool
 }
 
+// migrationApplied 判断一条迁移是否已经应用完毕。
+//
+// 判据是「源还在不在」，与 CollectOrphanedMigrations 一致（源在 = 这次搬家
+// 还没发生）。它刻意**不看目标**：源不在就是搬完了，无论目标当时在不在。
+//
+// 为什么必须可复用而不是在调用点内联：这个判断有两个消费者——剪枝保留规则 2
+// 与差集报告的排除项——而任一侧判错的后果是对同一个键给出相反结论。
+func migrationApplied(cwd string, item MigrationItem) bool {
+	if item.From == "" {
+		return true
+	}
+	info, err := lstatIfPresent(filepath.Join(cwd, filepath.FromSlash(item.From)))
+	if err != nil {
+		// 读不到源（权限等真错误）时按「已应用」处理，即不豁免：宁可多报一条，
+		// 也不在一个自己都读不清的路径上开永久盲区。
+		return true
+	}
+	return info == nil
+}
+
+// pendingMigrationManifestRoots 返回**尚未应用**的迁移的源路径（POSIX）。
+//
+// 「清单键是否落在某条还没搬完的家之下」有两个消费者——剪枝保留规则 2 与
+// 差集报告的排除项——所以它们必须读同一份来源。各自遍历一遍 AllMigrations()
+// 看着无害，但任一侧漏掉 safe-file-delete 的 From（例如），差集报告就会把
+// 「等着被迁移搬走的文件」说成「不再被分发」，而剪枝又在同一时刻保留它。
+// 一个机制两处各写一遍，症状是自相矛盾的报告。
+//
+// 只收 `From`，绝不收 `To`。`To` 是迁移**完成后**受管文件的当前落位，它理应
+// 在模板集合里；不在，就说明它确实已经停分发——而那正是本机制要报的东西。
+// 把 `To` 也豁免掉会造成一个永久盲区：`.agents/skills` 是 v0.1.1 rename-dir 的
+// `To`，于是每一个 skill 路径都被永久豁免，而那恰恰是孤儿第一次发作
+// （specrune-channel）的目录。排除项本意是保护「待执行的源」，把已完成迁移的
+// 目标也一起豁免，等于在出事的路径上留了一个永远看不见的地方。
+func pendingMigrationManifestRoots(cwd string) []string {
+	var roots []string
+	for _, item := range AllMigrations() {
+		if item.From == "" || migrationApplied(cwd, item) {
+			continue
+		}
+		roots = append(roots, toPosixPath(item.From))
+	}
+	return roots
+}
+
+// pathUnderAnyRoot 判断路径是否落在某个根之下（含相等）。
+//
+// 按前缀而非精确匹配：rename-dir 的源是目录，清单里记的是它下面的具体文件
+// （`.pi/skills/specrune-meta/SKILL.md`）。只认 `.pi/skills` 这个键本身，会把
+// 整目录的清单键当孤儿剪光——而 dirHasManifestEntries 一旦查不到旧路径，那条
+// 迁移就永远被 Skip，文件留在旧位置成为永久孤儿。
+func pathUnderAnyRoot(posixPath string, roots []string) bool {
+	for _, root := range roots {
+		if posixPath == root || strings.HasPrefix(posixPath, strings.TrimSuffix(root, "/")+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // PruneOrphanManifestKeys 剪掉无人认领的清单条目。
 //
 // 保留规则，每一条都对应一类误删：
@@ -38,8 +98,12 @@ type PruneOptions struct {
 //     删除，清单准不准不影响数据丢失；而 update 要靠这些条目识别用户改过的
 //     workflow.md / config.yaml。剪掉它们会让三向合并退化成「永远覆盖」。
 //
-//  2. 迁移清单里 from / to 出现过的路径保留。剪掉它们会让还没执行的重命名
-//     迁移找不到源或目标，于是那次迁移永远卡在半途。
+//  2. **尚未执行**的迁移，其源路径下的条目保留。剪掉它们会让还没执行的重命名
+//     迁移找不到源（rename-dir 的 dirHasManifestEntries 因此查不到），于是那次
+//     迁移永远卡在 Skip，文件留在旧位置成为永久孤儿。
+//     只认「未执行的源」，不认 `To`：迁移完成后 `To` 就是受管文件的当前落位，
+//     不在模板并集里说明它确实已停分发，该被剪掉并被报出来。见
+//     pendingMigrationManifestRoots。
 //
 //  3. 其余路径：不在「当前已配置平台的模板并集」里就剪掉。
 func PruneOrphanManifestKeys(cwd string, hashes TemplateHashes, options PruneOptions) (PruneResult, error) {
@@ -53,26 +117,13 @@ func PruneOrphanManifestKeys(cwd string, hashes TemplateHashes, options PruneOpt
 	// uninstall 的清单自愈阶段被当孤立数据剪掉——文件永远删不掉，且只在
 	// 真正卸载时才暴露症状。
 	known := map[string]bool{}
-	migrationRoots := []string{}
 	configured := ConfiguredPlatforms(cwd)
 	for p := range PlatformTemplates() {
 		if configured[PlatformOfTemplate(p)] {
 			known[p] = true
 		}
 	}
-	for _, item := range AllMigrations() {
-		// 迁移路径按前缀保留，不只精确匹配：rename-dir 的源是目录，清单里
-		// 记的是它下面的具体文件（`.pi/skills/specrune-meta/SKILL.md`）。
-		// 只认 `.pi/skills` 这个键本身，会把整目录的清单键当孤儿剪光——
-		// 而 dirHasManifestEntries 一旦查不到旧路径，这条迁移就永远被 Skip，
-		// 文件留在旧位置成为永久孤儿。
-		if item.From != "" {
-			migrationRoots = append(migrationRoots, toPosixPath(item.From))
-		}
-		if item.To != "" {
-			migrationRoots = append(migrationRoots, toPosixPath(item.To))
-		}
-	}
+	migrationRoots := pendingMigrationManifestRoots(cwd)
 
 	result := PruneResult{Hashes: TemplateHashes{}}
 	keys := make([]string, 0, len(hashes))
@@ -93,14 +144,7 @@ func PruneOrphanManifestKeys(cwd string, hashes TemplateHashes, options PruneOpt
 			result.Hashes[key] = value
 			continue
 		}
-		underMigration := false
-		for _, root := range migrationRoots {
-			if key == root || strings.HasPrefix(key, root+"/") {
-				underMigration = true
-				break
-			}
-		}
-		if underMigration {
+		if pathUnderAnyRoot(key, migrationRoots) {
 			result.Hashes[key] = value
 			continue
 		}

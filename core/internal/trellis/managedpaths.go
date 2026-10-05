@@ -110,6 +110,35 @@ func PlatformTemplates() map[string]string {
 	return out
 }
 
+// UpdateTemplateSet 组装 `specrune update` 本次应当落盘的完整模板集合。
+//
+// 放在 trellis 包而不是 cli 包，是因为它同时也是**差集检测的基准**：清单里
+// 「有、而它没有」的键就是孤儿。守护测试要拿真实的清单跟真实的模板集合比，
+// 若测试自己重拼一份模板集合，两处迟早漂移——而漂移的后果恰好是本缺陷本身
+// （清单与模板覆盖面不一致）。共用这一个函数，守卫才守得住被守卫的代码。
+func UpdateTemplateSet(cwd string) map[string]string {
+	out := map[string]string{}
+
+	// config.yaml 走「模板 + 用户段落」：整份覆盖会丢掉 monorepo 包声明。
+	out[DirWorkflow+"/"+FileConfig] =
+		PreserveExistingConfigSections(cwd, DefaultConfigYAML())
+	out[DirWorkflow+"/.gitignore"] = TrellisGitignore()
+	// workflow.md 由运行时解析（其中的 [workflow-state:*] 块被上下文编译读取），
+	// 所以只能整份更新：按标签块做局部合并会留下一个路由标记与正文不配套的
+	// 半新半旧文件，而那种文件解析出来的结果是错的。
+	out[DirWorkflow+"/"+FileWorkflowMD] = DefaultWorkflowMD()
+
+	// 平台模板只在「清单里已经有该平台的条目」时才纳入——目录存在不等于我们
+	// 装的（用户可能比本工具更早就在用 Pi 或 OpenCode）。
+	configured := ConfiguredPlatforms(cwd)
+	for p, content := range PlatformTemplates() {
+		if configured[PlatformOfTemplate(p)] {
+			out[p] = content
+		}
+	}
+	return out
+}
+
 // PlatformOfTemplate 返回一条受管模板路径所属的平台 id。
 //
 // update 靠它决定「这个模板要不要纳入本次更新」：只有清单里已有对应平台
