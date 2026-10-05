@@ -249,40 +249,24 @@ func piSyntheticTurn(prefix string, raw any) (Turn, bool) {
 }
 
 // piBuildTurn 把 content（字符串或分片数组）拼成一轮。
+//
+// 两种形状**都**丢弃清洗后为空的整轮，与 claudeText 的字符串分支不同——那里把
+// 空串交回调用方，由调用方决定。差别是各自调用点决定的，不是 bug。
 func piBuildTurn(role Role, content any) (Turn, bool) {
-	var parts []string
+	merged := ""
 	totalRaw := 0
 
 	switch c := content.(type) {
 	case string:
 		totalRaw = utf16Length(c)
-		if cleaned := stripInjectionTags(c); cleaned != "" {
-			parts = append(parts, cleaned)
-		}
+		merged = stripInjectionTags(c)
 	case []any:
-		for _, b := range c {
-			block := obj(b)
-			if block == nil {
-				continue
-			}
-			if str(block["type"]) != "text" {
-				continue
-			}
-			text, ok := block["text"].(string)
-			if !ok {
-				continue
-			}
-			totalRaw += utf16Length(text)
-			if cleaned := stripInjectionTags(text); cleaned != "" {
-				parts = append(parts, cleaned)
-			}
-		}
+		merged, totalRaw, _ = collectTextParts(c, obj, textKind, false)
 	}
 
-	if len(parts) == 0 {
+	if merged == "" {
 		return Turn{}, false
 	}
-	merged := strings.Join(parts, "\n\n")
 	if isBootstrapTurn(merged, totalRaw) {
 		return Turn{}, false
 	}
@@ -319,20 +303,6 @@ func piTurnFromEntry(entry map[string]any) (Turn, bool) {
 	return Turn{}, false
 }
 
-// piPushTaskEvents 解析命令里的 task.py 调用并记录成事件。
-func piPushTaskEvents(command string, timestamp any, turnIndex int, events *[]TaskEvent) {
-	ts, _ := timestamp.(string)
-	for _, parsed := range ParseTaskPyCommands(command) {
-		ev := TaskEvent{Action: parsed.Action, Timestamp: ts, TurnIndex: turnIndex}
-		if parsed.Action == "create" {
-			ev.Slug = parsed.Slug
-		} else {
-			ev.TaskDir = parsed.TaskDir
-		}
-		*events = append(*events, ev)
-	}
-}
-
 // piCollectTaskEvents 从一个条目里捞出 shell 调用。
 //
 // 两条来源：`bashExecution` 角色的 message 直接带 `command`；assistant 的
@@ -349,7 +319,7 @@ func piCollectTaskEvents(entry map[string]any, turnIndex int, events *[]TaskEven
 
 	if str(msg["role"]) == "bashExecution" {
 		if command, ok := msg["command"].(string); ok {
-			piPushTaskEvents(command, entry["timestamp"], turnIndex, events)
+			AppendTaskEvents(events, command, str(entry["timestamp"]), turnIndex)
 		}
 		return
 	}
@@ -383,7 +353,7 @@ func piCollectTaskEvents(entry map[string]any, turnIndex int, events *[]TaskEven
 		if !ok {
 			continue
 		}
-		piPushTaskEvents(command, entry["timestamp"], turnIndex, events)
+		AppendTaskEvents(events, command, str(entry["timestamp"]), turnIndex)
 	}
 }
 

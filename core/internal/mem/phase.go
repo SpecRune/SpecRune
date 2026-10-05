@@ -3,6 +3,8 @@ package mem
 import (
 	"regexp"
 	"strings"
+
+	"specrune/internal/jscompat"
 )
 
 // =============================================================================
@@ -99,6 +101,26 @@ func ParseTaskPyCommands(cmd string) []ParsedTaskCommand {
 	return out
 }
 
+// AppendTaskEvents 把一条 shell 命令里的 task.py create/start 调用记录成事件。
+//
+// 六个平台要为同一件事写一遍同样的 if/else：create 填 Slug，其余填 TaskDir。
+// 这段本身没有平台差异，差异全在**调用点**——命令从哪取、时间戳从哪来、
+// turnIndex 记在哪一轮，那些由各适配器自己负责。
+//
+// timestamp 传平台给的**原始**时间戳串；平台不给（如 Grok）就传空串。
+// turnIndex 的含义各平台不一致，见 TaskEvent 的字段注释——不要试图统一。
+func AppendTaskEvents(events *[]TaskEvent, command, timestamp string, turnIndex int) {
+	for _, parsed := range ParseTaskPyCommands(command) {
+		ev := TaskEvent{Action: parsed.Action, Timestamp: timestamp, TurnIndex: turnIndex}
+		if parsed.Action == "create" {
+			ev.Slug = parsed.Slug
+		} else {
+			ev.TaskDir = parsed.TaskDir
+		}
+		*events = append(*events, ev)
+	}
+}
+
 // ParseTaskPyCommand 只取第一个匹配，没有则返回 ok=false。
 func ParseTaskPyCommand(cmd string) (ParsedTaskCommand, bool) {
 	all := ParseTaskPyCommands(cmd)
@@ -177,7 +199,7 @@ func SplitShellArgs(s string) []string {
 			quote = ch
 			continue
 		}
-		if isJSSpace(ch) {
+		if jscompat.IsSpace(ch) {
 			flush()
 			continue
 		}
@@ -189,14 +211,6 @@ func SplitShellArgs(s string) []string {
 	}
 	flush()
 	return out
-}
-
-func isJSSpace(r rune) bool {
-	switch r {
-	case '\t', '\n', '\v', '\f', '\r', ' ', 0x00a0, 0x1680, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff:
-		return true
-	}
-	return r >= 0x2000 && r <= 0x200a
 }
 
 var slugDatePrefixRe = regexp.MustCompile(`^\d{2}-\d{2}-`)
