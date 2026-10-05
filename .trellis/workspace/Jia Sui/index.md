@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 52
+- **Total Sessions**: 53
 - **Last Active**: 2026-10-05
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1468 | Active |
+| `journal-1.md` | ~1496 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 53 | 2026-10-05 | 修复 task validate --json 退出码；补上缺失的 house rule | `2753c9e` | `feat/decision-writeback` |
 | 52 | 2026-10-05 | 全仓代码审计刷新 spec：新增 6 份 code-spec，修掉 3 处真矛盾 | `44bc562` | `feat/decision-writeback` |
 | 51 | 2026-10-05 | 闭环修复总账收官：N10 捡回 canceled + C6 {task} 槽位 | `635e5bf`, `bc7569b`, `b286db2`, `65f8baa` | `master` |
 | 50 | 2026-10-05 | 重做归档决策回写（C+B） | `5fbf021`, `dd4d4e3`, `48182da` | `feat/decision-writeback` |
