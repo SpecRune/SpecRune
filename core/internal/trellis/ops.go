@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -261,6 +262,162 @@ func appendNote(existing, line string) string {
 	return existing + line
 }
 
+// =============================================================================
+// design.md 的备选章节：别名、判据与问题文案
+// =============================================================================
+
+// AlternativesHeadings 是 design.md 里「备选方案」章节的合法标题。
+//
+// 只认两个别名是刻意的：本仓 12 篇 design.md 里 8 篇有取舍内容，标题却各写各的
+// （「权衡记录」「取舍」「权威约束 / 取舍」「关键决策与权衡」「权衡与回滚」…）。
+// 立两个共同锚点而不是放宽匹配——再多认一种写法就回到「标题各写各的」原点，
+// 而一个认不出的门会让人立刻学会绕过它。
+//
+// 归档时的决策回写（decisionrecord.go）复用这份清单与同一套章节判据，
+// **不重定义**：两份实现都没有明显错误时，人会去改错的那份。
+var AlternativesHeadings = []string{"备选方案", "Alternatives considered"}
+
+// 章节编号前缀，如 `## 6. 备选方案` 的 `6. `。
+//
+// 本仓 design.md 一律带章节编号，硬要求裸标题会把自家写法判红——
+// 那是会让人立刻学会绕过的误报，而一个能被绕过的门等于没有门。
+var sectionNumPrefixRe = regexp.MustCompile(`^\d+(\.\d+)*[.)]?[ \t]+`)
+
+// sectionHeading 归一化一行二级 ATX 标题：剥掉 `## ` 与开头的章节编号，
+// 返回标题正文。不是二级标题或标题为空时 ok=false。
+//
+// 只认 `## ` 起（带空格）：`### 更深层` 不算顶层章节，把它算进来会把子节
+// 误判成顶层——那正是本判据要避免的「两份实现都不明显错」的漂移。
+// 不做代码围栏状态机（speccheck.go 里有一份，那是别的关注点）：围栏内的标题
+// 只会让门**放过**一节，不会拦下一次合法启动，方向上安全。
+func sectionHeading(line string) (heading string, ok bool) {
+	if !strings.HasPrefix(line, "## ") {
+		return "", false
+	}
+	body := strings.TrimSpace(strings.TrimPrefix(line, "## "))
+	body = strings.TrimSpace(sectionNumPrefixRe.ReplaceAllString(body, ""))
+	if body == "" {
+		return "", false
+	}
+	return body, true
+}
+
+// markdownSection 是一个二级章节：归一化后的标题正文 + 该章节的正文。
+type markdownSection struct {
+	Heading string
+	Body    string
+}
+
+// scanMarkdownSections 扫描 markdown 里的二级章节，按出现顺序返回。
+//
+// 章节正文止于**下一个同级或更高级**的标题；更深层（`###` 及以下）留在章节内——
+// 它们是该章节的子节，剥掉会让抽取器静默丢掉一半内容。
+//
+// 这是章节识别的唯一实现：B 侧的 hasAlternativesSection 与 C 侧的决策抽取
+// 都走它，因此判据只有一份。归档时的决策回写（decisionrecord.go）复用它，
+// **不重定义**——两份实现都没有明显错误时，人会去改错的那份。
+func scanMarkdownSections(markdown string) []markdownSection {
+	lines := strings.Split(markdown, "\n")
+	type span struct {
+		heading string
+		start   int // 正文起始行
+		end     int // 正文结束行（不含）
+	}
+	var spans []span
+	for i, line := range lines {
+		heading, ok := sectionHeading(line)
+		if !ok {
+			continue
+		}
+		if n := len(spans); n > 0 {
+			spans[n-1].end = i
+		}
+		spans = append(spans, span{heading: heading, start: i + 1, end: len(lines)})
+	}
+	out := make([]markdownSection, 0, len(spans))
+	for _, s := range spans {
+		out = append(out, markdownSection{Heading: s.heading, Body: strings.Join(lines[s.start:s.end], "\n")})
+	}
+	return out
+}
+
+// headingMatchesAny 判断一个二级标题是否命中别名表中的某一项。
+//
+// 正文必须**相等**而非包含：`## 备选方案与风险` 不认——放回包含匹配就等于
+// 回到「启发式会腐烂」的模糊匹配。大小写不敏感（英文别名）。
+//
+// 备选章节与决策章节共用这一个匹配规则，别在 decisionrecord.go 里再写一份。
+//
+// jscompat 留痕（quality-guidelines.md 的自查命令会命中这一处）：
+// 这里用 `strings.EqualFold` 是安全的，值域是进程内的 markdown 标题文本与两张
+// 常量别名表，**不读也不写任何磁盘格式**——jscompat 铁律约束的是「要与上游
+// 互相认得对方写下的磁盘格式」的那些比较，标题匹配不在其列。规则若扩到规范文件
+// 路径或 frontmatter 键的比较，这一行必须换成 jscompat。
+func headingMatchesAny(heading string, aliases []string) bool {
+	for _, alias := range aliases {
+		if strings.EqualFold(heading, alias) {
+			return true
+		}
+	}
+	return false
+}
+
+// headingIsAlternatives 判断一个二级标题是否命中备选章节别名。
+func headingIsAlternatives(heading string) bool {
+	return headingMatchesAny(heading, AlternativesHeadings)
+}
+
+// hasAlternativesSection 判断 design.md 正文里有没有备选章节。
+func hasAlternativesSection(markdown string) bool {
+	for _, sec := range scanMarkdownSections(markdown) {
+		if headingIsAlternatives(sec.Heading) {
+			return true
+		}
+	}
+	return false
+}
+
+// designMissingAlternatives 判断一个任务目录的 design.md 是否缺备选章节。
+//
+// 只在 design.md **存在**时返回 true：PRD-only 的轻量任务完全合法，
+// 不该被这道门拦下。archive/ 下豁免——为一个一个月前的决策补写
+// 「当时否掉了什么」是编造，豁免由 IsWithinTasksDir 零代码内建。
+func designMissingAlternatives(taskDir, repoRoot string) (bool, error) {
+	if !IsWithinTasksDir(taskDir, repoRoot) {
+		return false, nil
+	}
+	path := filepath.Join(taskDir, FileDesign)
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return false, nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	return !hasAlternativesSection(string(raw)), nil
+}
+
+// designAlternativesProblem 是「有 design.md 却缺备选章节」的问题文案。
+//
+// ValidateProject 与 StartTask 共用同一句：两处措辞漂移会让用户以为是两个
+// 不同的问题，而它们判的是同一件事。不带任务引用——调用方已经在校验或启动
+// 那个任务，把它写进文案里只会挤掉首行。
+func designAlternativesProblem() string {
+	return "design.md 缺少备选方案章节（## 备选方案 / ## Alternatives considered）——只写结论等于把决策成本推给下一个会读"
+}
+
+// designAlternativesGuidance 是 task start 拒绝时补的三行修复指引。
+//
+// 与既有清单闸门同形：首行说问题，其余每行 `\n  ` 缩进，末段给校验命令。
+func designAlternativesGuidance(ref string) string {
+	return "\n" +
+		"  有 design.md 说明这个任务有真实技术决策；只写结论，下一个会读的人\n" +
+		"  只能看到做了什么，看不到为什么不是别的做法。\n" +
+		"  修复:  在 " + ref + "/" + FileDesign + " 加一节 ## 备选方案（否决了哪些做法 + 为什么）\n" +
+		"  校验:  specrune task validate " + ref
+}
+
 // ValidateProject 收集一个仓库的结构性问题。
 //
 // 返回空切片表示通过。检查项刻意是「会导致静默失效」的那些：
@@ -289,6 +446,20 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 		return problems
 	}
 
+	// 裸 slug 只是 `.trellis/tasks/<name>` 的字面拼接，不走 ResolveTaskDir /
+	// FindTaskByName 的后缀匹配——传一个拼错的名字会拿到一个不存在的路径，
+	// 而下面 LoadTask 对「目录不在」返回 (nil, nil) 被当成「没问题」。
+	// 两个静默叠在一起就是「校验一个不存在的任务恒绿」：新门把用户导向
+	// `task validate`，留着这个洞等于指给用户一条死路。
+	//
+	// 不合并两套解析：ResolveTaskRef 的字面拼接是 task.json 读取路径的
+	// 既有契约，改它会波及所有按裸名读 task.json 的调用点。
+	if info, serr := os.Stat(taskDir); serr != nil || !info.IsDir() {
+		problems = append(problems, fmt.Sprintf("找不到任务: %s\n"+
+			"  提示：用任务名（如 'my-task'）或完整路径（如 '%s/%s/01-31-my-task'）", ref, DirWorkflow, DirTasks))
+		return problems
+	}
+
 	for _, name := range []string{FileImplementJL, FileCheckJL} {
 		path := filepath.Join(taskDir, name)
 		info, serr := os.Stat(path)
@@ -303,6 +474,17 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 		if len(RealEntries(rows)) == 0 {
 			problems = append(problems, fmt.Sprintf("%s 没有未整理的条目（子代理会拿到零规范上下文）", name))
 		}
+	}
+
+	// 有 design.md 却没有备选章节：归档时的决策回写（上游 #597）以这一节为输入，
+	// 缺了它那次归档就是零产出。archive/ 下的 design.md 豁免（IsWithinTasksDir
+	// 内建），没有 design.md 的 PRD-only 轻量任务同样不报。
+	missing, aerr := designMissingAlternatives(taskDir, repoRoot)
+	switch {
+	case aerr != nil:
+		problems = append(problems, fmt.Sprintf("design.md 读取失败: %v", aerr))
+	case missing:
+		problems = append(problems, designAlternativesProblem())
 	}
 
 	t, lerr := LoadTask(taskDir)

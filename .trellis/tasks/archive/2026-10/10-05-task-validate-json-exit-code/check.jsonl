@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/error-handling.md","reason":"退出码语义一致性：改了 taskValidate 不得与本文件的分层矛盾"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"测试断言纪律与变异验证要求"}

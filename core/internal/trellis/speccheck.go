@@ -106,7 +106,23 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 		}
 
 		specDir := filepath.Dir(sf.AbsPath)
+		// decisions/ 分区对 path-ref **与 section-ref** 一并豁免（§44）。决策记录是从
+		// 任务 design.md 逐字提取出来的**历史文档**：它引用当时的文件名、提到当时的
+		// §N，都是事实陈述而不是对当下的断言。不豁免的结果是每归档一个任务就往这里
+		// 永久加几条红——功能自己制造自己最该消灭的东西。
+		//
+		// 两条都豁免而不是只豁免 path-ref：抽取源 design.md 通篇 §N，而 §N 只追加不
+		// 重排、要新写的那一节往往在归档之后才落笔。只豁免 path-ref，会让每条提到
+		// 未来 §N 的决策记录变成永久红条。
+		//
+		// 豁免条件只是本文件路径里的 `/decisions/` 子串（段级匹配：`decisions.md` 与
+		// `mydecisions/` 都不命中），**不放宽** pathLikeToken / resolveSpecRef 的判定
+		// 规则——那会影响全部规范文件。
+		skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir+"/")
 		for i, line := range strings.Split(sf.Content, "\n") {
+			if skipRefs {
+				continue
+			}
 			lineNo := i + 1
 			for _, tok := range pathTokensInLine(line) {
 				// index 表里已报告过的断链，正文扫描不重复报

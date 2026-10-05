@@ -1402,3 +1402,95 @@ continue.md 的路由表经用户裁决一并改（那两处原措辞在 R1 落�
 - master 领先 origin/master 约 34 个提交尚未 push，确认是否要推。
 - 两条已合并的分支 feature/start-revives-canceled 与 feature/breadcrumb-task-placeholder 还在，确认是否删除。
 - 三个记在 §42.4 的小债待处置：<task> 5 处、{developer} 槽位（scaffold.go:575）、以及 §41 遗留的共享命令措辞守卫缺口（TestTerminalStatusesHaveRoutingBranches 只查子串不查措辞）。
+
+
+## Session 50: 重做归档决策回写（C+B）
+<!-- trellis-session: v=2 fp=1a0d3efd9725ab63 -->
+
+**Date**: 2026-10-05
+**Task**: 重做归档决策回写（C+B）
+**Branch**: `feat/decision-writeback`
+
+### Summary
+
+重做 2026-10-03 随 re-clone 丢失的 #597 归档决策回写，并补回它的输入保证子任务 B：task archive 从 design.md 提取决策段与备选段、回写进 .trellis/spec/<layer>/decisions/；task start 对缺备选段的 design.md 前置拒绝。范围由 C 扩到 C+B 是因为 C 单独重做恒为零产出——抽取器的输入在本仓命中率为 0（12 篇 design.md 无一用约定别名），且无任何模板或门禁保证该章节存在。
+
+### Main Changes
+
+- core: 新增 decisionrecord.go（prepareDecisionRecord 纯读 / writeDecisionRecord 落盘两段式、inferLayer 计数推断）；ops.go 导出 AlternativesHeadings 与单一文案源；store.go 的 StartTask 加零副作用闸门、ArchiveTask 抽取移到 task.json 分支之外且落盘排在 moveDir 之后、autoCommitArchive 加 extraPaths；speccheck.go 的 decisions/ 段级豁免覆盖 path-ref 与 section-ref。新增测试 4 文件。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5fbf021` | feat(core): 归档回写决策到 decisions 分区，兑现 #597（需求规格 §41/§42） |
+| `dd4d4e3` | docs(对比): #597 在上游缺陷表里同步改口——已从提示词约束变为机制约束 |
+| `48182da` | chore(task): archive 10-05-decision-writeback |
+
+### Testing
+
+- [OK] gofmt 空、go vet 干净、go test ./... -count=1 全绿、task lint 0 issues、specs --check 新增悬空 0（基线 25 条）。两轮 check：第一轮查出阻断缺陷（降级路径把「有告警」当「没产出」，文件永不入提交），第二轮复核并查出我引入的三个新问题（section-ref 豁免未入规格、抽取被关在 else 分支致坏 task.json 静默零留痕、基线浮动的免责理由不成立）。两个新增用例均做过变异验证确认红得起来。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 分支 feat/decision-writeback 有 3 个提交未合入 master、未 push。这不是新风险但已发生过一次：2026-10-03 那 8 个 spec-hygiene 提交就是本地未 push 后被 re-clone 吞掉的，代价是整个子任务重做。建议尽快合并到 master 并 push。另有两项已登记的后续：子任务 A（spec 正文禁历史叙事检查 + 把 specs --check 接进 CI，A 落地时须给 decisions/ 加目录级豁免）、LoadSpecFile 的 Package/Layer off-by-one（spec.go:58 的 >= 5 使 4 段既有规范文件两字段全空）。本 worktree 尚未在 WSL/Linux 复跑 go test——quality-guidelines.md 明确 Windows 上 go test 过不构成证据。
+
+
+## Session 52: 全仓代码审计刷新 spec：新增 6 份 code-spec，修掉 3 处真矛盾
+<!-- trellis-session: v=2 fp=3f6bb4698d8ff77b -->
+
+**Date**: 2026-10-05
+**Task**: 全仓代码审计刷新 spec：新增 6 份 code-spec，修掉 3 处真矛盾
+**Branch**: `feat/decision-writeback`
+
+### Summary
+
+审计 core/ 全部 95 个非测试文件（约 31k 行）与构建/CI/平台资产，比对 .trellis/spec/ 现状，逐包补齐缺失的 code-spec。新增 6 份（ipc-protocol / injection-chain / memory-guidelines / jscompat-primitives / cli-command-surface / decision-writeback），每份带齐七节形态；修正 7 处现存 spec。检查代理复核 1116 处 file:line 锚点，发现并修掉 13 处失效，含 1 处伪造引用与 2 处 decisions/ 逐字骨架与模板不符（那是 fork Rust 直读的契约）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `44bc562` | docs(spec): 全仓代码审计后刷新 spec——新增 6 份 code-spec，修正失效引用 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 处理 spec 里记录的 7 项疑似缺陷，优先级最高的是 task validate --json 有 problems 仍退出 0（task.go:981-983 直接 return，文本路径返 silentExit{1}）——CI 里这是静默失效的门禁
+- 评估 ci.yml 只在 pull_request 触发导致的 master 直推不被拦：分支纪律目前纯靠人守，可加 push 触发或 pre-receive
+- 把 spec 里点名的两处口径分歧收敛回需求规格.md：微缓存容量（pi 16 LRU vs OC 64 非 LRU，现文档只写前者）、<task> 计数口径（rg -c 给 6 行、rg --count-matches 给 7 处）
+
+
+## Session 53: 修复 task validate --json 退出码；补上缺失的 house rule
+<!-- trellis-session: v=2 fp=594db215e756b734 -->
+
+**Date**: 2026-10-05
+**Task**: 修复 task validate --json 退出码；补上缺失的 house rule
+**Branch**: `feat/decision-writeback`
+
+### Summary
+
+退出码语义与输出形态正交，json 侧此前漏了这条：文本路径有 problems 返 silentExit{1}，--json 路径直接 return，退出码 0 但载荷带 ok:false。按纪律先改规格（需求规格追加 §45，既有 §N 未重排），再改 task.go（形状照同包 specsCheck，文本路径逐字未变），再补 4 格逐格断言退出码的测试。变异验证有效：退回旧形态后只有「有 problems × --json」一格红在断言上。真正的根因是 error-handling.md 作为退出码归属文件从未写过这条 house rule，已补上——一条跨命令的纪律，归属文件里没有它就等于没有。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2753c9e` | fix(cli): task validate --json 有 problems 时也返回退出码 1（需求规格 §45） |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 工作树里有 7 个未跟踪的 planning 态任务目录（cli-help-surface / dead-code-cleanup / manifest-orphan-detection / mem-adapter-dedup / pi-bridge-behavior-drift / stale-asset-references / trellis-internal-utils-dedup），不是本会话建的，需确认是哪个窗口建的再决定去留
+- 下一件事建议做 spec 里记的 ci.yml 缺口：只在 pull_request 触发，master 直推不被拦，「禁止直接提交 master」目前纯靠人守；可加 push 触发或 pre-receive 钩子
+- 分支仍停在 feat/decision-writeback（累计 96e8726 / 44bc562 / 2753c9e 三批），要合回 master 需先确认 §43/§44 改号那次也在合并范围内

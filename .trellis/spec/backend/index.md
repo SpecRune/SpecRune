@@ -13,12 +13,49 @@
 | 文件 | 覆盖范围 |
 |------|----------|
 | [directory-structure.md](./directory-structure.md) | module 边界、internal 包职责、平台分支、落盘位置 |
-| [storage-guidelines.md](./storage-guidelines.md) | SQLite 只读读取器、`.trellis/.specrune` 写命名空间、清单与迁移 |
+| [storage-guidelines.md](./storage-guidelines.md) | `.trellis/.specrune` 写命名空间、清单与迁移 |
 | [error-handling.md](./error-handling.md) | 错误类型、哨兵错误、降级契约、退出码 |
 | [logging-guidelines.md](./logging-guidelines.md) | 输出目标、注入链 `SPECRUNE_PLUGIN_DEBUG` 观测口、降级记录 |
 | [ui-guidelines.md](./ui-guidelines.md) | `internal/ui` 样式出口、降级矩阵、符号表、huh 表单契约 |
-| [disk-format.md](./disk-format.md) | `.trellis/` 磁盘格式契约：task.json 键集、目录布局、快照结构（fork Rust 直读的锚点） |
-| [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、测试纪律、jscompat 铁律、构建入口、分支纪律、注释约定 |
+| [disk-format.md](./disk-format.md) | `.trellis/` 磁盘格式契约：task.json 键集、目录布局、`workflow.md` 占位符、快照结构、`decisions/` 分区（fork Rust 直读的锚点） |
+| [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、测试纪律、jscompat 铁律、构建入口、CI 与版本来源、分支纪律、注释约定 |
+| [ipc-protocol.md](./ipc-protocol.md) | `internal/ipc` 帧协议（64 MiB 上限、三种头部错误）、DTO 表、hook-serve 桥的帧循环与预算档位、两侧微缓存数字 |
+| [injection-chain.md](./injection-chain.md) | `BuildSessionContext` 三个 mode 与区块顺序、字节预算表、候选裁剪、快照 stable 判定、`[workflow-state:*]` 推导与渲染、workflow 模板两变体与两种占位符 |
+| [memory-guidelines.md](./memory-guidelines.md) | `internal/mem` 七宿主适配器矩阵、JSONL 契约、SQLite 只读三策略与 DSN 转义、写禁令 |
+| [jscompat-primitives.md](./jscompat-primitives.md) | 逐函数原语表（为什么不能用近似）、时区分叉、UTF-8 有损解码、仓内重复实现清单 |
+| [cli-command-surface.md](./cli-command-surface.md) | 根 / task / 其余命令表、`parseArgs` 契约、退出码映射全表、仓库定位链、三条 stdlib `flag` 命令 |
+| [decision-writeback.md](./decision-writeback.md) | 需求规格 §43/§44：决策留痕投影、抽取规则、两段式与降级、层推断、四种 Warnings、speccheck 豁免 |
+
+**按主题查**：磁盘格式与跨语言契约 → `disk-format.md`；注入链内容 →
+`injection-chain.md`；注入链**协议** → `ipc-protocol.md`；命令行为 →
+`cli-command-surface.md`；会话数据读取 → `memory-guidelines.md`；
+JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `decision-writeback.md`。
+
+## 每份 code-spec 的强制形态
+
+**七节，缺一节不算 code-spec**（`disk-format.md` 与 `ui-guidelines.md` 是范本）：
+
+| # | 节 | 判据 |
+|---|---|---|
+| 1 | **范围与触发** | 说清「什么时候该读本文」，最好是一张「何时读 / 典型动作」的表 |
+| 2 | **签名** | 类型与函数签名带 `文件:行号`；不是散文摘要 |
+| 3 | **契约** | 逐条规则，每条带锚点；数字必须有出处 |
+| 4 | **校验与错误矩阵** | 「条件 → 结果 → 谁负责发现」三列表；失败路径不能只有一条 |
+| 5 | **正例 / 基例 / 反例** | **三者都要有**：正例（该怎么做）、基例（看似该改其实不改）、反例（错在哪，带后果） |
+| 6 | **必测项与断言点** | 「测试 → 断言点」表；**同族形态必须逐条列全** |
+| 7 | **Wrong vs Correct** | 对照代码块 + 一句**判据**（下次怎么自己判断） |
+
+另加两条贯穿全文的要求：
+
+- **所有 `file:line` 引用必须真实存在。** 自己新增的引用要 `rg` 核一遍；
+  从前一轮继承的引用**假定已陈旧**，直到你跑过命令。
+- **只写现状，不写愿望清单。** 发现不一致就在文中标注「疑似缺陷」并附证据，
+  修复走独立任务。**退役段与生效段必须可区分**：
+  「文件已删」（示范写法）与「从未复核、写错」（教训）不是一回事。
+
+`specrune spec check` 会校验：`index.md` 清单指向的文件都存在、
+反引号里的路径 token 能解析、反引号外的 `§N` 在 `docs/需求规格.md` 里存在。
+提交前跑它。
 
 ---
 
@@ -28,22 +65,59 @@
    `go build` 报 `no go.mod` 是刻意的失败，提醒你换目录。
 2. **禁止 import 与复制上游 Trellis 代码**——本仓库是对 AGPL 上游的 clean-room
    重写；上游语料不随仓库分发，2026-09 起本地对照克隆也已移除。
-3. **JS 语义（大小写折叠、UTF-16 长度、ECMAScript 空白、ISO 毫秒时间戳）只能
-   import `internal/jscompat`**，禁止就地用 `strings.ToLower` / `len(s)` 近似——
-   否则读不懂上游写下的磁盘格式。
-4. **写路径只进 `.trellis/.specrune/` 命名空间**（每仓库），绝不写上游格式的文件。
-   守护进程删除后**只有仓库内这一层**，不再有用户级目录（需求规格 §10.4 墓碑）。
-5. **注入链故障必须转化为「降级」，不是「等待」**：子进程不可用时降级到 TS 微缓存、
+3. **JS 语义（大小写折叠、UTF-16 长度、ECMAScript 空白、ISO 毫秒时间戳、
+   UTF-8 容错解码）只能 import `internal/jscompat`**，禁止就地用
+   `strings.ToLower` / `len(s)` 近似——否则读不懂上游写下的磁盘格式。
+   逐函数表与「为什么不能用近似」见 [jscompat-primitives.md](./jscompat-primitives.md)。
+   **注意该包不做顺手优化**：每条偏离上游的可疑之处都写在注释里，别去「修正」它。
+4. **写路径只进 `.trellis/.specrune/` 命名空间**（每仓库）。守护进程删除后
+   **只有仓库内这一层**，不再有用户级目录（需求规格 §10.4 墓碑）。
+   **唯一另一条写路径是归档时的 `decisions/` 投影**
+   （见 [decision-writeback.md](./decision-writeback.md) §3）——它写
+   `.trellis/spec/**/decisions/`，但那是**从 `design.md` 算出来的投影**，
+   冲突时以源文档为准。除这两条外，任何新写路径都要先改本节。
+5. **`internal/mem` 永不写源库**：DSN 恒带 `mode=ro`、不加锁、不 checkpoint、
+   临时副本只复制不回写。三个宿主（OpenCode / ZCode / Devin）的会话库**可能正在
+   被平台写入**，一次误写就是不可逆的数据损失。见
+   [memory-guidelines.md](./memory-guidelines.md) §5。
+6. **注入链故障必须转化为「降级」，不是「等待」**：子进程不可用时降级到 TS 微缓存、
    再降级为跳过本轮，熔断 3 次 / 冷却 30s，**绝不阻塞 Agent 的推理循环**。
-6. **降级必须可观测**：微缓存回退、跳过注入、熔断进入冷却都留 debug 日志。
+   **微缓存上限必须分两侧写**：pi 侧 **16**（LRU 式 FIFO），
+   OpenCode 侧 **64**（**刻意不做 LRU**）——需求规格 §26.3 的「16 条 LRU」
+   只覆盖 pi 侧。见 [ipc-protocol.md](./ipc-protocol.md) §7。
+7. **降级必须可观测**：微缓存回退、跳过注入、熔断进入冷却都留 debug 日志。
    「功能还在跑但少了东西」是最难归因的一类失败。
    观测口只有两个：用户看 CLI 的 `App.Stderr`，开发者看 `SPECRUNE_PLUGIN_DEBUG`
    （Go 侧**没有**日志层，见 logging-guidelines.md）。
-7. **含样式的输出必须经 `internal/ui` 的 `Env`**，业务代码不得手写 ANSI 转义，
+   **注入桥自己不写 stderr**——业务错误带内返回进 `hookResponse.Error` 字段。
+8. **含样式的输出必须经 `internal/ui` 的 `Env`**，业务代码不得手写 ANSI 转义，
    也不得 `fmt.Print` 到原始流——降级剥离发生在出口处，绕过它就会把转义序列
-   漏进管道。`--json` 路径**根本不经过** `ui`。
-8. **磁盘格式改动先改 disk-format.md**：`.trellis/` 的落盘形态（task.json 键集、
-   目录布局、快照结构）是跨语言契约——fork（github.com/52mzd/SpecRune）的桌面
-   客户端用 Rust 直读这些文件，Go 侧改键名 fork 运行时才炸。改磁盘格式必须
-   **先改 `disk-format.md`**，再改代码，fork 按语义化版本感知。
-   ~~控制台只读约束~~ 已随 v0.4.0 控制台删除而消解（本仓库零网络服务面）。
+   漏进管道。**`--json` 绕过 ui 是纪律不是机制**：没有运行时强制，
+   全包 33 个检查点**无测试锁**——每个命令在 `boolFlag("json")` 分支里自己
+   `return`（见 [cli-command-surface.md](./cli-command-surface.md) §3）。
+9. **退出码是这个工具对 agent 的唯一机器可读契约**：`2` = 用法有误、
+   `1` = 执行 / 环境失败、`0` = 成功。用法校验**必须在 `requireRepo` 之前**
+   （顺序反了，agent 会先 `cd` 再重试一轮）。凡带 `--json` 的命令，
+   **退出码与输出形态无关**——`specs --check` 是范本，
+   `task validate --json` 是**已知反例**（有 problems 也退出 0，
+   见 [cli-command-surface.md](./cli-command-surface.md) §5）。
+10. **磁盘格式改动先改 disk-format.md**：`.trellis/` 的落盘形态（task.json 键集、
+    目录布局、`workflow.md` 两种占位符、快照结构、`decisions/` 分区）是跨语言契约
+    ——fork（github.com/52mzd/SpecRune）的桌面客户端用 Rust 直读这些文件，
+    Go 侧改键名 fork 运行时才炸。改磁盘格式必须**先改 `disk-format.md`**，
+    再改代码，fork 按语义化版本感知。
+    ~~控制台只读约束~~ 已随 v0.4.0 控制台删除而消解（本仓库零网络服务面）。
+
+## 本仓记录在案的疑似缺陷
+
+只记录、附证据，**不在本文件修**。修复走独立任务。
+
+| 疑似缺陷 | 证据 | 详见 |
+|---|---|---|
+| `task validate --json` 有 problems 也**退出码 0** | `cli/task.go:981-983` 直接 return；文本侧 `:984-993` 返 `silentExit{1}`。对照 `context.go:271-272` 注释：「退出码与输出形态无关，json 也不例外，否则 CI 里 `--json` 会让闸门静默失效」 | [cli-command-surface.md](./cli-command-surface.md) §5 |
+| `ci.yml` **只在 `pull_request` 触发**，master 直推不被门禁拦 | `.github/workflows/ci.yml:13-14`（无 push、无 schedule）。与「分支纪律」构成真实缺口：约定侧禁直推，机制侧恰好不设防 | [quality-guidelines.md](./quality-guidelines.md)「CI 与工具链版本来源」 |
+| `jscompat.String` 的注释与代码不一致 | 注释说「走 json 编码作为兜底」（`jscompat/jscompat.go:216`），`default:` 实际返回空串（`:231-232`） | [jscompat-primitives.md](./jscompat-primitives.md) §10 |
+| `mem` 里有 4 份与 `jscompat` **逐字符等价**的副本 | `isTrue`（`mem/mem.go:802`）/ `ParseDate`（`:419`）/ `isoFromTime`（`:394`）/ `ISODatePrefix`（`:434`）；另有 `mem/phase.go:194` 内联重写 ECMAScript 空白集 | [jscompat-primitives.md](./jscompat-primitives.md) §5 |
+| `--json` 绕过 ui **无任何测试锁** | 全包 33 个检查点全靠作者记得 `return` | [cli-command-surface.md](./cli-command-surface.md) §3 |
+| `context --mode` 未知值**静默落 default** | `cli/context.go:182-184`，白付一次 git 采集（约 372ms） | [injection-chain.md](./injection-chain.md) §3 |
+| `session` 未知子命令**不附子命令清单** | `cli/session.go:79`，与 task / mem / snapshot 的「一次报错完成自我纠正」纪律不一致 | [cli-command-surface.md](./cli-command-surface.md) §4 |
