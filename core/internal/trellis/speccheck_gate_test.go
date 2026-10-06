@@ -11,6 +11,8 @@ import (
 
 // 闸门测试的运行契约（design.md D4，2026-10-06 check 阶段实测）：
 //
+// 本文件承载 spec 树的全部 CI 闸门：悬空引用检查（CheckSpecRefs + IsExampleRef）
+// + 体量预算（spec 文件大小 / 活跃任务清单条目文件大小）。
 // 本测试读的是 **module 外**的真实规格树（仓库根 .trellis/spec/ 与
 // docs/需求规格.md，repoRoot = 包目录回退三级）。go test 的结果缓存只复核
 // module 内的文件——cmd/go 的 computeTestInputsID 对 testlog 里模块外的
@@ -174,4 +176,244 @@ func TestSpecCheckGateNamesMatchRunnerRegex(t *testing.T) {
 				token, runnerLine)
 		}
 	}
+}
+
+// TestSpecCheckGateSpecFilesFitMaxFileBytes 检查 .trellis/spec/**/*.md 每个文件
+// 不超过 DefaultContextInjectionMaxFileBytes（32768）。不引入新的魔数上限——
+// 判据与运行时注入预算同源（config.go:18）。
+//
+// 失败信息含路径、实际字节、触顶字节、触顶行号、注入后果。
+// 找不到规格树时 t.Fatal（不是 t.Skip），否则闸门静默熄灭。
+//
+// 两侧断言：
+//   - 绿侧：真实规格树的文件全部在限内
+//   - 红侧（TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture）：故意超限文件被检测到
+func TestSpecCheckGateSpecFilesFitMaxFileBytes(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	specRoot := SpecDir(root, "")
+	if info, err := os.Stat(specRoot); err != nil {
+		t.Fatalf("仓库根锚点缺失: %s 不存在（%v）。闸门必须失败而非跳过。",
+			specRoot, err)
+	} else if !info.IsDir() {
+		t.Fatalf("仓库根锚点损坏: %s 不是目录。", specRoot)
+	}
+
+	cap := DefaultContextInjectionMaxFileBytes
+	var offenders []string
+	err := filepath.Walk(specRoot, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() || !strings.HasSuffix(info.Name(), ".md") {
+			return nil
+		}
+		if info.Size() > int64(cap) {
+			rel, _ := filepath.Rel(filepath.Join(root, ".trellis"), path)
+			offenders = append(offenders, fmt.Sprintf("%s  %d B  (触顶 %d B)",
+				rel, info.Size(), cap))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("规格树遍历失败: %v", err)
+	}
+	if len(offenders) > 0 {
+		var b strings.Builder
+		for _, o := range offenders {
+			b.WriteString(o)
+			b.WriteString("\n")
+		}
+		t.Fatalf("以下 spec 文件超过注入预算上限 %d B——注入时会在此截断，"+
+			"部分内容对子代理不可见。请拆分或精简：\n%s", cap, b.String())
+	}
+}
+
+// TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture 验证闸门在文件超限时确实为红。
+// 在临时目录创建一个超限文件，断言检测逻辑能捕获它。
+func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
+	root := t.TempDir()
+	cap := DefaultContextInjectionMaxFileBytes
+
+	specDir := filepath.Join(root, ".trellis", "spec", "backend")
+	if err := os.MkdirAll(specDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	oversized := filepath.Join(specDir, "oversized.md")
+	content := make([]byte, cap+1)
+	if err := os.WriteFile(oversized, content, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	specRoot := filepath.Join(root, ".trellis", "spec")
+	var found bool
+	err := filepath.Walk(specRoot, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() || !strings.HasSuffix(info.Name(), ".md") {
+			return nil
+		}
+		if info.Size() > int64(cap) {
+			found = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found {
+		t.Fatal("夹具失败：超限文件未被检测到（判据写反或遍历遗漏）")
+	}
+}
+
+// TestSpecCheckGateActiveManifestsFitBudget 检查活跃任务（.trellis/tasks/*/）的
+// implement.jsonl / check.jsonl 每个条目指向的文件不超过
+// DefaultContextInjectionMaxFileBytes（32768）。
+// 只扫活跃任务，不扫 archive/——归档清单不再参与注入（design.md §5）。
+//
+// 两侧断言：
+//   - 绿侧：所有活跃任务清单条目的目标文件都在限内
+//   - 红侧（TestSpecCheckGateActiveManifestsFitBudget_Fixture）：故意超限条目被检测到
+func TestSpecCheckGateActiveManifestsFitBudget(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	tasksDir := filepath.Join(root, ".trellis", "tasks")
+
+	tasksEntries, err := os.ReadDir(tasksDir)
+	if err != nil {
+		t.Fatalf("读 .trellis/tasks/ 失败: %v", err)
+	}
+
+	cap := DefaultContextInjectionMaxFileBytes
+	var offenders []string
+
+	for _, entry := range tasksEntries {
+		if !entry.IsDir() {
+			continue
+		}
+		if entry.Name() == "archive" {
+			continue
+		}
+
+		for _, manifestName := range []string{"implement.jsonl", "check.jsonl"} {
+			manifestPath := filepath.Join(tasksDir, entry.Name(), manifestName)
+			data, err := os.ReadFile(manifestPath)
+			if err != nil {
+				if os.IsNotExist(err) {
+					continue
+				}
+				t.Fatalf("读 %s 失败: %v", manifestPath, err)
+			}
+
+			for _, line := range strings.Split(string(data), "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" {
+					continue
+				}
+				fileField := extractJSONLFile(line)
+				if fileField == "" {
+					continue
+				}
+				targetPath := filepath.Join(root, fileField)
+				if fi, err := os.Stat(targetPath); err == nil {
+					if fi.Size() > int64(cap) {
+						offenders = append(offenders,
+							fmt.Sprintf("%s (via %s/%s)  %d B  (触顶 %d B)",
+								fileField, entry.Name(), manifestName, fi.Size(), cap))
+					}
+				}
+			}
+		}
+	}
+
+	if len(offenders) > 0 {
+		var b strings.Builder
+		for _, o := range offenders {
+			b.WriteString(o)
+			b.WriteString("\n")
+		}
+		t.Fatalf("活跃任务清单指向以下超限文件——注入时会在此截断，"+
+			"清单 reason 所指的章节永远读不到。\n"+
+			"请拆分或从清单中移除（注意 docs/需求规格.md 328KB 不应在活跃清单中）：\n%s",
+			b.String())
+	}
+}
+
+// TestSpecCheckGateActiveManifestsFitBudget_Fixture 验证闸门在清单指向超限文件时确实为红。
+func TestSpecCheckGateActiveManifestsFitBudget_Fixture(t *testing.T) {
+	root := t.TempDir()
+	cap := DefaultContextInjectionMaxFileBytes
+
+	targetDir := filepath.Join(root, ".trellis", "spec")
+	if err := os.MkdirAll(targetDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	targetFile := filepath.Join(targetDir, "oversized.md")
+	content := make([]byte, cap+1)
+	if err := os.WriteFile(targetFile, content, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	taskDir := filepath.Join(root, ".trellis", "tasks", "fixture-task")
+	if err := os.MkdirAll(taskDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifestPath := filepath.Join(taskDir, "implement.jsonl")
+	relTarget := filepath.Join(".trellis", "spec", "oversized.md")
+	manifestLine := fmt.Sprintf(`{"file":%q,"reason":"fixture"}`, relTarget)
+	if err := os.WriteFile(manifestPath, []byte(manifestLine+"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	tasksDir := filepath.Join(root, ".trellis", "tasks")
+	tasksEntries, err := os.ReadDir(tasksDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var found bool
+	for _, entry := range tasksEntries {
+		if !entry.IsDir() || entry.Name() == "archive" {
+			continue
+		}
+		for _, manifestName := range []string{"implement.jsonl", "check.jsonl"} {
+			mp := filepath.Join(tasksDir, entry.Name(), manifestName)
+			data, err := os.ReadFile(mp)
+			if err != nil {
+				continue
+			}
+			for _, line := range strings.Split(string(data), "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" {
+					continue
+				}
+				fileField := extractJSONLFile(line)
+				if fileField == "" {
+					continue
+				}
+				target := filepath.Join(root, fileField)
+				if fi, err := os.Stat(target); err == nil && fi.Size() > int64(cap) {
+					found = true
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatal("夹具失败：清单条目指向超限文件但未被检测到（判据写反或遍历遗漏）")
+	}
+}
+
+// extractJSONLFile 从 JSONL 行中提取 file 字段的值。只支持
+// {"file":"...","reason":"..."} 格式的简单解析。不引入 json 包依赖。
+func extractJSONLFile(line string) string {
+	prefix := `"file":"`
+	idx := strings.Index(line, prefix)
+	if idx < 0 {
+		return ""
+	}
+	rest := line[idx+len(prefix):]
+	end := strings.IndexByte(rest, '"')
+	if end < 0 {
+		return ""
+	}
+	return rest[:end]
 }

@@ -1,8 +1,10 @@
 # 命令面契约（`internal/cli`）
 
-> 覆盖根分发与 `App`、命令表、`parseArgs` 参数解析契约、退出码映射全表、
-> 仓库定位链、三条用 stdlib `flag` 的命令差异、外部命令与网络路径。
-> 不覆盖：命令的内部实现语义（见 [disk-format.md](./disk-format.md)、
+> 覆盖根分发与 `App`、`parseArgs` 参数解析契约、退出码映射全表、
+> 仓库定位链、三条用 stdlib `flag` 的命令差异、外部命令与网络路径、
+> 结构性测试锁、正基反例、必测项与断言点。
+> 不覆盖：`App` 签名与命令表（见 [cli-command-inventory.md](./cli-command-inventory.md)）；
+> 命令的内部实现语义（见 [disk-format.md](./disk-format.md)、
 > [injection-chain.md](./injection-chain.md)）；样式层（见
 > [ui-guidelines.md](./ui-guidelines.md)）。
 > **本文描述现状，不是愿望清单。**
@@ -24,59 +26,12 @@
 | 加一个根命令或子命令 | 改 switch + 改清单 + 改帮助 |
 | 改退出码 | 改 `Run` 的判定链 |
 | 碰参数解析 | 改 `parseArgs` 或某命令的 `boolFlags` 列表 |
-| 排查「agent 拿到退出码 X 却以为成功」 | 查 §5 退出码全表 |
-| 加 `--json` | 先读 §3 的「纪律不是机制」 |
+| 排查「agent 拿到退出码 X 却以为成功」 | 查 §3 退出码全表 |
+| 加 `--json` | 先读 §2 的「纪律不是机制」 |
 
 ---
 
-## 2. 签名
-
-```go
-// cli/cli.go
-type App struct {
-    Version string
-    Stdout  io.Writer
-    Stderr  io.Writer
-    Stdin   io.Reader
-    Cwd     string
-
-    uiOut    *ui.Env   // 惰性
-    uiErrEnv *ui.Env   // 惰性
-}                                                    // :26-37
-
-func (a *App) ui() *ui.Env                           // :41  绑 Stdout
-func (a *App) uiErr() *ui.Env                        // :49  绑 Stderr
-func (a *App) Run(args []string) int                 // :72  唯一的退出码决策点
-
-type argSet struct {
-    positional []string
-    flags      map[string]string
-    bools      map[string]bool
-    multis     map[string][]string
-}                                                    // :278-286
-
-func parseArgs(args []string, boolFlags ...string) *argSet  // :293
-func (s *argSet) flag(names ...string) string        // :348
-func (s *argSet) raw(name string) (string, bool)     // :362
-func (s *argSet) boolFlag(names ...string) bool      // :367
-func (s *argSet) multi(names ...string) []string     // :383
-func (s *argSet) arg(i int) string                  // :392
-
-func (a *App) repoRoot(flags *argSet) string         // :456
-func (a *App) requireRepo(flags *argSet) (string, error) // :474
-
-// cli/task.go
-var taskSubcommands = []string{ ... }               // :17-22
-type silentExit struct{ code int }                  // :1199
-```
-
-**`internal/cli` 的非测试代码里没有任何 `os/exec`。** 外部命令只有 git，经
-`trellis.RunGit` / `RunGitFull` 封装；`hook-serve` 自己不 spawn（它就是被宿主
-popen 的那个子进程，见 [ipc-protocol.md](./ipc-protocol.md)）。
-
----
-
-## 3. 契约：`--json` 绕过 ui 是**纪律不是机制**
+## 2. 契约：`--json` 绕过 ui 是**纪律不是机制**
 
 **没有运行时强制。** 每个命令自己在 `boolFlag("json")` 分支里提前
 `return a.printJSON(...)`，从而**永不触碰 `a.ui()`**。全包 **33 处
@@ -101,12 +56,12 @@ popen 的那个子进程，见 [ipc-protocol.md](./ipc-protocol.md)）。
 **测试锁之前的状态（留档，否则下一个读者会以为曾经有过有效覆盖）**：曾有一条
 `TestJSONPathNeverTouchesStyle` 断言 `task create --json` 输出不含 `\x1b`，看着像
 覆盖，实际**恒真**——测试注入的 Stdout 是 `strings.Builder`（非 TTY）且**没设**
-`CLICOLOR_FORCE`，而 §3 的降级矩阵给 `styled=false`，样式层在降级档压根不渲染，
+`CLICOLOR_FORCE`，而 §2 的降级矩阵给 `styled=false`，样式层在降级档压根不渲染，
 `\x1b` 从来就不会出现。**去掉 `--json` 分支的 `return` 让它继续走样式路径，
 那条用例照样全绿。** 它锁的是「输出里没有本来就不会有的东西」。
 现表里每一行都强推 styled 档（`CLICOLOR_FORCE=1` + `COLORTERM=truecolor`）
 并配一条「文本路径必须吐得出转义序列」的守护（`TestStyledPathIsObservable`），
-**判据见 [quality-guidelines.md](./quality-guidelines.md)「测试纪律」**。
+**判据见 [testing-guidelines.md](./testing-guidelines.md)「测试纪律」**。
 
 **为什么它是纪律**：加 `--json` 的命令若在 `printJSON` 之后还有一行
 `a.ui().OK(...)`，输出就会变成「JSON + 一行带 ANSI 的话」——
@@ -129,7 +84,7 @@ popen 的那个子进程，见 [ipc-protocol.md](./ipc-protocol.md)）。
 
 六处声明（4 命令 + 2 生命周期命令，同一 `taskSetField` 服务前四者）已全部删除
 （任务 `10-06-dead-json-flags-guard`）：零消费方就不许挂 `--json` 的招牌——
-`parseArgs` 从不拒绝未知 flag（§6），死声明只会让调用方以为拿到了机器可读输出。
+`parseArgs` 从不拒绝未知 flag（§4），死声明只会让调用方以为拿到了机器可读输出。
 现状：这三处**不声明也不读取**，行为仍是「`--json` 被静默忽略」
 （帮助从未宣传过它，`lifecycleHelp` 的四条帮助里本来就不列）。
 **记为「这三个命令不支持 `--json`」继续成立。**
@@ -141,180 +96,7 @@ popen 的那个子进程，见 [ipc-protocol.md](./ipc-protocol.md)）。
 
 ---
 
-## 4. 命令表
-
-### 根命令（`cli/cli.go:82-134`）
-
-| 命令 | 别名 | 分发 |
-|---|---|---|
-| `init` | — | `cmdInit` |
-| `context` | — | `cmdContext` |
-| `inject` | — | `cmdInject` |
-| `hook-serve` | — | `cmdHookServe` |
-| `packages` | — | `cmdPackages` |
-| `specs` | **`spec`** | `cmdSpecs` |
-| `task` | — | `cmdTask` |
-| `tasks` | — | `cmdTask(["list"] + rest)` |
-| `session` | — | `cmdSession` |
-| `mem` | — | `cmdMem` |
-| `snapshot` | **`snapshots`** | `cmdSnapshot` |
-| `update` | — | `cmdUpdate` |
-| `upgrade` | — | `cmdUpgrade` |
-| `uninstall` | — | `cmdUninstall` |
-| `ablate` | — | `cmdAblate` |
-| `restore` | — | `cmdRestore` |
-| `platforms` | — | `cmdPlatforms` |
-| `workflow` | — | `cmdWorkflow` |
-
-**19 条根命令 + 3 条别名**（`spec` / `tasks` / `snapshots`），由
-`help_test.go:196` 的 `TestRootHelpCoversCommands` 锁死（含**别名的目标**）。
-
-`help` / `-h` / `--help` / `version` / `-v` / `--version` 在 switch 里**提前
-return 0**，不进命令表。
-
-### `task` 族 19 个（`taskSubcommands`，`task/task.go:17-22`）
-
-`create` / `start` / `current` / `finish` / `list`(ls) / `show`(get) / `archive` /
-`list-archive` / `rename` / `add-context` / `list-context` / `validate` /
-`add-subtask` / `remove-subtask` / `set-branch` / `set-base-branch` /
-`set-scope` / `set-meta` / `set-status`。
-
-### 裸调用的默认补全**不一致**
-
-| 命令 | 裸调用行为 | 锚点 |
-|---|---|---|
-| `mem` | 补 `list` | `mem.go:49-50`（注释：既有高频捷径） |
-| `snapshot` | 补 `list` | `misc.go:322-324` |
-| `task` | **保持 `UsageError`** | `task.go:26-28` |
-| `session` | 走 help | `session.go:64-66` |
-
-`help_test.go:177` 的 `TestBareGroupStaysUsageError` 明确只对 `task` 断言这一点
-（`help_test.go:174-176` 把 mem/snapshot 排除，理由是「裸调用默认 list 是既有
-高频捷径」）。
-
-### 未知子命令的报错纪律（2026-10-06 收口：四组全部附清单）
-
-| 命令 | 报错是否附清单 | 清单来源 |
-|---|---|---|
-| `task` | **附** | `taskSubcommands`（`task.go`） |
-| `mem` / `snapshot` | **附** | `memSubcommands` / `snapshotSubcommands` |
-| `session` | **附** | `sessionSubcommandNames()`（派生自 `sessionSubcommands` 表） |
-
-需求规格 §14.2 要求「一次报错完成自我纠正」。四组现已一致：`session` 原先只有
-`未知的 session 子命令: %s`，是最后一处缺口（缺陷记录见 `index.md` 本仓疑似
-缺陷表，已标已修）。
-
-**共同形态**：每组都有一份**生产侧子命令表**，分发与报错清单读同一份来源，
-另抄一份字面量必然与分发分叉（加子命令漏改清单 = 静默盲区）。
-
-**别名不进清单**（`ls`/`get` 对 `list`/`show`；`add` 对 `record`）：别名是
-**可输入的兼容形态**，但从未在 `sessionHelp` / `taskHelp` / 根帮助里被文档化。
-把它们列进清单等于教 agent 一个非正式形态，且会让清单与帮助不一致——而
-「帮助文本与实现对不上号就没人再核」。别名单独收在 `sessionAliasSubcommands`
-这样的映射里，与清单结构上分开，防止有人顺手把别名写进表。
-
-### `--help` 覆盖面（2026-10-05 补齐并收口）
-
-补齐前有 **13 条**命令对 `--help` 无短路：根级 `init` / `inject` / `packages` /
-`specs` / `update` / `upgrade` / `uninstall` / `ablate` / `restore` /
-`platforms` / `workflow`，加上 `task list-archive` 与 `session record`。
-
-**现状：分发 switch 里的全部根命令、子命令组与子命令都有 help 短路，三种
-令牌（`help` / `-h` / `--help`）一律打用法 + 退出码 0。**
-
-| 路径 | 实现 | 覆盖命令 |
-|---|---|---|
-| `parseArgs` 路径 | `flags.boolFlag("help", "h") \|\| flags.arg(0) == "help"` | `init` / `context` / `inject` / `packages` / `specs` / `update` / `uninstall` / `ablate` / `restore` / `hook-serve`（`hookserve.go:32`） |
-| 同上、但落在**子命令函数**里 | 同上 | `task list-archive`（`task.go:541`）/ `session record`（`session.go:227`） |
-| 子命令组 switch | `case "help", "-h", "--help"` | `task` / `snapshot` |
-| 裸调用 + 令牌合并 | `case "", "help", "-h", "--help"` | `session`（`""` 也打帮助） |
-| `parseFlagSet` | `flag.ErrHelp` → `silentExit{0}` + 裸 `help` 兜底 | `upgrade` / `platforms` / `workflow` |
-
-**三条关键约束**（`help_test.go` 的 `TestEveryCommandShortCircuitsHelp` 与
-`TestHelpTokensHaveNoSideEffects` 锁死）：
-
-1. **短路必须早于一切副作用**——`update` / `uninstall` / `ablate` / `restore` /
-   `init` / `session record` 都真动用户文件（后者还会 `git commit`），断言点是
-   **磁盘指纹**而非退出码：实测的 `update --help --dry-run` 退出码同样是 0，
-   只断言退出码的用例会全绿通过。
-2. **短路早于 `repoRoot`**——help 的用户要的是用法，不是「当前目录不是一个
-   SpecRune 项目」。这与 `error-handling.md` 的「用法校验在 `requireRepo`
-   之前」同源，help 是最强的一种用法校验。
-3. **短路早于必填参数校验**——`session record` 的 `--title` 与 `task
-   list-archive` 的月份都是「先校验再干活」的门槛。**因此
-   `TestHelpTokensHaveNoSideEffects` 断言 `session record` 时必须带
-   `--title`**：不带的话命令在 `--title` 校验处就退出了（退出码 2），根本走不到
-   同一段代码，短路有没有生效测不出来。这条正是 `parseArgs` 兜底分支把位置之后
-   的未知 flag 记成 `bools[name]=true`（§6）造成的：`session record --title X
-   --help` 解析出 `title="X"` + `help=true`，而 `cmdSessionRecord` 全程不读
-   `help` → **真写 journal 并真提交**。与 `update --help` 同类的失控，且丢的是
-   不可撤销的历史。
-
-### 收口的最后三处（2026-10-05）
-
-上一轮补完 8 条根命令 + 3 条 `flag` 命令后，本轮收口剩下三处。**三处的现状都是
-「不报错但没干对」**，只有 `session record` 有真副作用：
-
-| 命令 | 补之前的行为 | 为什么难发现 |
-|---|---|---|
-| `hook-serve` | 读 stdin → 立即 EOF → `return nil`：**退出码 0、零输出** | §16.2 反对的「谎报成功」。断言点是 stdout 上没写出响应帧，磁盘指纹恒等 |
-| `task list-archive` | `--help` 被 `parseArgs` 吞成未知 bool → 真的去列归档；裸 `help` 落进 `arg(0)` 被当月份 → 撞 `archiveMonthRe` 报「月份格式应为 YYYY-MM」 | 一个令牌两种行为，退出码也都是 0/2 这类「看着像用法错」的数 |
-| `session record` | 解析出 `title` + `help=true` 而 `help` 无人读 → **真写 journal + index.md 并 `git commit`** | 见上约束 3：不带 `--title` 的测法会被 usage 错提前挡掉 |
-
-**子命令级 help 打各自的组帮助**（`task list-archive` → `taskHelp()`，
-`session record` → `sessionHelp()`，后者是把原 `cmdSession` 里的组帮助文本
-抽成方法，`session.go:89`）。**不另抄一份子命令专用文案**：组帮助里 record 与
-log 两段本来就分开写，抄第二份只会让帮助与实现分叉——而帮助文本一旦与实现对不
-上号就没人再核。
-
-`hook-serve` 的帮助文本（`hookserve.go:84`）必须说清三件事，否则它对读它的人
-毫无意义：它是**宿主 popen 的 IPC 子进程**、帧协议走 **stdin/stdout**、以及
-**人直接跑通常只会零输出**（没有请求就什么都没有，不是坏了）。
-
-**进程形态不能说反（2026-10-05 修正）**：这一条根帮助曾写「常驻注入桥……供扩展
-逐轮复用」，与 §26.1 / §26.3 的终态**相反**——每次调用现开一个子进程、发一帧、
-读一帧、随即终止，**不做逐轮复用**（复用原本只为省掉重复的上下文构建，实测证明
-那个节省从不发生：缓存 TTL 1s 而轮次间隔秒到分钟，永不命中）。根帮助现写
-「注入桥：stdin/stdout 帧协议，每次调用现开一个进程（内部）」，与
-`hookserve.go:14-16` 的注释、`docs/需求规格.md` §26.1 / §26.3 一致。
-
-### 根帮助的三个漂移（2026-10-05 已补）
-
-| 项 | 补齐前 | 现状 |
-|---|---|---|
-| `session` 组 | 只有 `session record` | `session log` 及其 4 个选项（`-n` / `--grep` / `--session` / `--json`） |
-| `context --mode` | 4 个值 | 7 个值，含 `stable` / `volatile` / `split`——**恰是逐轮注入真正使用的三个** |
-| `update --yes` / `uninstall --json` / `task finish --json` | 未列 | 已列入（`uninstall --json` 已随 2026-10-06 六处死声明删除而消失：声明不读取的 `--json` 是静默说谎，现在声明点护栏禁止它回来，见 `json_style_test.go`） |
-
-**为什么测试没红**：`help_test.go` 当时只断言 `"session"` 作为**子串**出现，
-而 `session record` 一行就让断言为真；同一份文件对 `task` 组恰恰做了
-`strings.Contains(out, "task "+sub)` 的**前缀**精确比对。现已由
-`rootSubcommandGroups` 表逐组做前缀比对。
-
-### `context --mode` 的取值校验
-
-取值：`default` / `stable` / `volatile` / `split` / `record` / `packages` /
-`phase`，**唯一定义在 `sessionModes` 表**（`cli/context.go`）——合法值清单与
-渲染分发读同一张表，不存在「加了 mode 却没进报错清单」的盲区。
-
-**CLI 路径对未知值返 `UsageError`（退出码 2）并列出全部合法值**，校验点落在
-`requireRepo` **之前**（用法校验先于环境校验，见
-[error-handling.md](./error-handling.md)）。渲染层仍保留 default 兜底，
-供 hook-serve 桥使用（它直调 `localSessionContext`、不经 CLI 校验）——
-两道闸的分工见 [injection-chain.md](./injection-chain.md) §3。
-
-`context compile` 恒输出**单行** JSON（`context.go:285-289` 用 `json.Marshal`
-而非 `MarshalIndent`）——刻意保持单行，因为扩展按「读一行解析一行」消费。
-
-### `snapshot --full` 的声明面大于消费面
-
-`parseArgs(args, "json", "full")`（`misc.go:331`）对**全部** snapshot 子命令声明了
-`--full`，但**只有 `show` 分支消费**（`misc.go:416`）。`list --full` /
-`diff --full` 静默无效。
-
----
-
-## 5. 退出码映射全表（`Run`，`cli/cli.go:72-152`）
+## 3. 退出码映射全表（`Run`，`cli/cli.go:72-152`）
 
 **判定顺序自上而下，命中即返回：**
 
@@ -356,7 +138,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 
 ---
 
-## 6. 契约：`parseArgs`
+## 4. 契约：`parseArgs`
 
 `cli.go:293-346`。**手写分发存在的唯一理由**（`cli.go:288-292` 原文）：stdlib `flag`
 在第一个位置参数后停止解析选项，`task create <title> --slug x` 直接失败。
@@ -399,7 +181,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 
 ---
 
-## 7. 契约：仓库定位链
+## 5. 契约：仓库定位链
 
 `repoRoot`（`cli.go:456-471`）**三级**：
 
@@ -428,7 +210,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 
 ---
 
-## 8. 契约：三条用 stdlib `flag` 的命令
+## 6. 契约：三条用 stdlib `flag` 的命令
 
 | 命令 | 位置 | 位置参数处理 | 解析错误 |
 |---|---|---|---|
@@ -449,14 +231,14 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 
 | flag 的出口 | `parseFlagSet` 的处置 | 为什么 |
 |---|---|---|
-| `flag.ErrHelp` | 打印 → `a.Stdout` + `silentExit{code: 0}` | 原样 return 会落到 §5 第 8 条 → 退出码 1，把「问帮助」报成「执行失败」 |
+| `flag.ErrHelp` | 打印 → `a.Stdout` + `silentExit{code: 0}` | 原样 return 会落到 §3 第 8 条 → 退出码 1，把「问帮助」报成「执行失败」 |
 | 解析错误 | 打印 → `a.Stderr` + 原样 return | 保住上表的退出码 1 语义 |
 | 裸 `help`（`fs.Arg(0)`） | 打印用法 → `silentExit{0}` | 裸 `help` 不是 flag 认的东西，会被当位置参数：`platforms help` 去列平台、`upgrade help` 报「不接受位置参数」。显式消费掉它，令牌形态才与其余命令的 `help`/`-h`/`--help` 三选一对齐 |
 
 > **`silentExit{code: 0}` 而非 `nil` 是这里的关键**：nil 与「解析成功」同形，
 > 命令会继续执行本体——实测 `upgrade --help` 于是先打印用法、再真的去
 > GitHub 查版本（404 → 退出码 1）。`silentExit` 的语义正是「结果已输出，
-> 只需一个退出码」（§5 判定 7）。
+> 只需一个退出码」（§3 判定 7）。
 >
 > **帮助文本必须经缓冲区中转**：flag 把**帮助**与**解析错误**写到同一个出口，
 > 而两者正确去向不同（stdout / stderr）。顺带修掉 flag 默认写 `os.Stderr`
@@ -464,7 +246,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 
 ---
 
-## 9. 契约：外部命令与网络
+## 7. 契约：外部命令与网络
 
 | 位置 | 调用 | 超时 |
 |---|---|---|
@@ -487,7 +269,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 
 ---
 
-## 10. 结构性测试锁死了什么
+## 8. 结构性测试锁死了什么
 
 | 测试 | 纪律 | 锚点 |
 |---|---|---|
@@ -507,8 +289,8 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 | `TestEveryCommandShortCircuitsHelp` | 表里 **19 行 / 17 条根命令**（`task` 与 `session` 各多一行子命令级）× 三种令牌都退出 0 且打出用法片段；走 `app.Run` 而非直接调 `cmdXxx`——直接调用时 switch 删掉一个 case 仍然会通过 | `help_test.go:331` |
 | `TestHelpTokensHaveNoSideEffects` | help 令牌**不得写盘**：比对目录树**内容指纹**（不是 mtime）。`update` / `uninstall` / `ablate` / `restore` / `init` 五条各自断言；`restore` 另带反证——真跑一次仍能拿回项目 | `help_test.go:364` |
 | `TestSetMetaUsageBeatsEnvironmentError` | 表驱动**逐条列全**同族形态（缺引用 / 缺键 / 缺值 / `K=V` 键名） | `task_canceled_test.go:258` |
-| `TestJSONCheckpointTableMatchesSource` | `--json` 检查点清单与生产源码 **AST 双向比对**：33 处 = 30 gate + 3 read，锚点 `file.go:func#n`（比行号耐改）；新增 / 删除 / 形态变化三种分叉各自报错。另**独立报错**（不计进 33）直读 `bools["json"]` 的绕过写法，见 §3 该表末行 | `json_style_test.go` |
-| `TestJSONFlagDeclarationsHaveReaders` | **声明点护栏（2026-10-06）**：AST 扫生产源码全部 `parseArgs` 调用，声明 `"json"` 的外层函数必须有 `boolFlag("json")` / `flag("json")` 读点（同函数而非同文件）；字面量经 `Unquote` 折叠（反引号/转义写法不算逃生门），落不到具名函数的声明报错不跳过；flags 原样下传的路由器进 `jsonPassThroughDeclarations` 具名豁免（现仅 `cmdMem`），见 §3 | `json_style_test.go` |
+| `TestJSONCheckpointTableMatchesSource` | `--json` 检查点清单与生产源码 **AST 双向比对**：33 处 = 30 gate + 3 read，锚点 `file.go:func#n`（比行号耐改）；新增 / 删除 / 形态变化三种分叉各自报错。另**独立报错**（不计进 33）直读 `bools["json"]` 的绕过写法，见 §2 该表末行 | `json_style_test.go` |
+| `TestJSONFlagDeclarationsHaveReaders` | **声明点护栏（2026-10-06）**：AST 扫生产源码全部 `parseArgs` 调用，声明 `"json"` 的外层函数必须有 `boolFlag("json")` / `flag("json")` 读点（同函数而非同文件）；字面量经 `Unquote` 折叠（反引号/转义写法不算逃生门），落不到具名函数的声明报错不跳过；flags 原样下传的路由器进 `jsonPassThroughDeclarations` 具名豁免（现仅 `cmdMem`），见 §2 | `json_style_test.go` |
 | `TestMain` | `os.Unsetenv("SPECRUNE_REPO")` 赶在所有测试之前 | `main_test.go:20` |
 | `TestSuiteStartsWithoutRepoEnv` | 哨兵 | `main_test.go:28` |
 
@@ -521,7 +303,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 
 ---
 
-## 11. 正例 / 基例 / 反例
+## 9. 正例 / 基例 / 反例
 
 **正例**——加子命令：四件套同批改。
 
@@ -554,7 +336,7 @@ if flags.boolFlag("json") {
 }
 a.ui().OK("", "已导出")      // ← 这行让契约破掉
 
-// 对：--json 分支必须 return（§3：30 处出口检查点，纪律不是机制）
+// 对：--json 分支必须 return（§2：30 处出口检查点，纪律不是机制）
 if flags.boolFlag("json") {
     return a.printJSON(out)
 }
@@ -570,11 +352,11 @@ if flags.boolFlag("json") {
 
 ---
 
-## 12. 必测项与断言点
+## 10. 必测项与断言点
 
 | 测试 | 断言点 |
 |---|---|
-| 退出码矩阵 | §5 的 8 条判定**逐条**一个用例（尤其 2 / 0 / 1 / `se.code`） |
+| 退出码矩阵 | §3 的 8 条判定**逐条**一个用例（尤其 2 / 0 / 1 / `se.code`） |
 | `UsageError` 优先于环境错误 | 用例跑在 **Cwd 无 `.trellis`** 的 `App` 上（`help_test.go:99` 的 `newHelpApp`） |
 | 同族形态 | 一组同族校验**逐条列全**（见 `task_canceled_test.go:258`） |
 | `parseArgs` 判定顺序 | 8 条规则**逐条**一个用例，尤其是 `--` 终止符与 `---foo` == `--foo` |
@@ -583,11 +365,11 @@ if flags.boolFlag("json") {
 | `raw` vs `flag` | `--note=""` 与未传 `--note` 的行为差异 |
 | 清单完整性 | 根清单、task 清单、组帮助**三处**同批改（`help_test.go:133` / `:156`） |
 | 退出码与形态无关 | 凡有 `--json` 的命令，**两侧退出码必须相同**（`specs --check` 与 `task validate` 均为范本，需求规格 §45.4） |
-| `--json` 输出零 ANSI | 33 处 token **逐条**真跑命令，断言 stdout / stderr 的**实际字节**里没有 `\x1b`，且 stdout 恰好是一个 JSON 值。**前提是强推 styled 档**，否则断言恒真——见 [quality-guidelines.md](./quality-guidelines.md)「测试纪律」（`json_style_test.go`） |
+| `--json` 输出零 ANSI | 33 处 token **逐条**真跑命令，断言 stdout / stderr 的**实际字节**里没有 `\x1b`，且 stdout 恰好是一个 JSON 值。**前提是强推 styled 档**，否则断言恒真——见 [testing-guidelines.md](./testing-guidelines.md)「测试纪律」（`json_style_test.go`） |
 
 ---
 
-## 13. Wrong vs Correct：用法错误的报法
+## 11. Wrong vs Correct：用法错误的报法
 
 ```go
 // 错：环境探测先行 —— 在仓库外敲错命令时，报的是「这里不是项目」，
@@ -608,14 +390,14 @@ if err != nil { return err }
 
 ---
 
-## 14. 待裁决
+## 12. 待裁决
 
 | 项 | 现状 | 证据 |
 |---|---|---|
 
 | 三条 stdlib `flag` 命令解析错误 → 退出码 1 | 而 `parseArgs` 路径的用法错是 2 | `upgrade.go:86-87` / `platforms.go:19` / `workflow.go:37` |
 | `platforms` / `workflow` 静默忽略位置参数 | `upgrade` 显式拒绝 | `platforms.go` / `cli/workflow.go` |
-| ~~`--json` 绕过 ui **无测试锁**~~ **已修（2026-10-06）** | 缺陷形态：33 处 `boolFlag("json")` 全靠作者记得 `return`，而唯一那条相关用例因 `styled=false` 而**恒真**（等于零覆盖）。**现由 `json_style_test.go` 表驱动逐条真跑命令**断言实际输出无 ANSI，AST 双向比对锁住表与源码 | `json_style_test.go` / §3 |
+| ~~`--json` 绕过 ui **无测试锁**~~ **已修（2026-10-06）** | 缺陷形态：33 处 `boolFlag("json")` 全靠作者记得 `return`，而唯一那条相关用例因 `styled=false` 而**恒真**（等于零覆盖）。**现由 `json_style_test.go` 表驱动逐条真跑命令**断言实际输出无 ANSI，AST 双向比对锁住表与源码 | `json_style_test.go` / §2 |
 | `snapshot --full` 声明面大于消费面 | 只有 `show` 分支消费 | `misc.go:331` vs `:416` |
 | 三个命令声明 `--json` 但从不读取 | 帮助未宣传，自洽 | `task.go:1055` / `lifecycle.go:182` / `:661` |
 

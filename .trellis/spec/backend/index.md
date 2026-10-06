@@ -18,12 +18,14 @@
 | [logging-guidelines.md](./logging-guidelines.md) | 输出目标、注入链 `SPECRUNE_PLUGIN_DEBUG` 观测口、降级记录 |
 | [ui-guidelines.md](./ui-guidelines.md) | `internal/ui` 样式出口、降级矩阵、符号表、huh 表单契约 |
 | [disk-format.md](./disk-format.md) | `.trellis/` 磁盘格式契约：task.json 键集、目录布局、`workflow.md` 占位符、快照结构、`decisions/` 分区（fork Rust 直读的锚点） |
-| [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、测试纪律、jscompat 铁律、构建入口、CI 与版本来源、分支纪律、注释约定 |
+| [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、jscompat 铁律、构建入口、CI 与版本来源、分支纪律、注释约定 |
+| [testing-guidelines.md](./testing-guidelines.md) | 测试纪律：渲染锚定、TUI 盲区、跳过纪律、缓存契约、闸门新鲜性 |
 | [ipc-protocol.md](./ipc-protocol.md) | `internal/ipc` 帧协议（64 MiB 上限、三种头部错误）、DTO 表、hook-serve 桥的帧循环与预算档位、两侧微缓存数字 |
 | [injection-chain.md](./injection-chain.md) | `BuildSessionContext` 三个 mode 与区块顺序、字节预算表、候选裁剪、快照 stable 判定、`[workflow-state:*]` 推导与渲染、workflow 模板两变体与两种占位符 |
 | [memory-guidelines.md](./memory-guidelines.md) | `internal/mem` 七宿主适配器矩阵、JSONL 契约、SQLite 只读三策略与 DSN 转义、写禁令 |
 | [jscompat-primitives.md](./jscompat-primitives.md) | 逐函数原语表（为什么不能用近似）、时区分叉、UTF-8 有损解码、仓内重复实现清单 |
-| [cli-command-surface.md](./cli-command-surface.md) | 根 / task / 其余命令表、`parseArgs` 契约、退出码映射全表、仓库定位链、三条 stdlib `flag` 命令 |
+| [cli-command-surface.md](./cli-command-surface.md) | `parseArgs` 契约、退出码映射全表、仓库定位链、三条 stdlib `flag` 命令、外部命令、结构性测试锁 |
+| [cli-command-inventory.md](./cli-command-inventory.md) | 根 / task / 其余命令表、`App` 签名 |
 | [decision-writeback.md](./decision-writeback.md) | 需求规格 §43/§44：决策留痕投影、抽取规则、两段式与降级、层推断、四种 Warnings、speccheck 豁免 |
 
 **按主题查**：磁盘格式与跨语言契约 → `disk-format.md`；注入链内容 →
@@ -52,6 +54,13 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
 - **只写现状，不写愿望清单。** 发现不一致就在文中标注「疑似缺陷」并附证据，
   修复走独立任务。**退役段与生效段必须可区分**：
   「文件已删」（示范写法）与「从未复核、写错」（教训）不是一回事。
+
+**因果段落写法**（2026-10-07 追加）：
+
+1. **正文只写当前契约**——规则、锚点、判据。不写否决过的方案。
+2. **「为什么这么定」压缩成一句指针**，指向不注入的层（`decisions/`、
+   会话 journal、历史任务记录）；完整理由不进 spec 正文。
+3. **指针必须能定位**——文件路径 + 章节，不能只写「详见决策记录」。
 
 `specrune spec check` 会校验：`index.md` 清单指向的文件都存在、
 反引号里的路径 token 能解析、反引号外的 `§N` 在 `docs/需求规格.md` 里存在。
@@ -129,5 +138,5 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
 | ~~`mem` 里有 4 份与 `jscompat` **逐字符等价**的副本~~ **已收敛（2026-10-05，`10-05-mem-adapter-dedup`）** | 三份时间原语改为转发 / 删除 `isoFromTime`（及随之孤立的 `isoMillisFormat`）；`mem` 与 `cli` 各自内联重写的 ECMAScript 空白集都删除，改调新增的 `jscompat.IsSpace`。**`isTrue` / `isFiniteNumber` 保持原样**——`Truthy` / `Number` 已随 `10-05-dead-code-cleanup` 删除，仓内本就只剩一份 | [jscompat-primitives.md](./jscompat-primitives.md) §5 |
 | ~~`--json` 绕过 ui **无任何测试锁**~~ **已修（2026-10-06，`10-06-json-bypass-ui-test-lock`）** | 缺陷形态：33 处 `boolFlag("json")` 全靠作者记得 `return`；唯一那条相关用例 `TestJSONPathNeverTouchesStyle` 在 `styled=false` 下**恒真**——测试 Stdout 是 buffer（非 TTY）且无 `CLICOLOR_FORCE`，样式层压根不渲染，**删掉 `--json` 分支的 `return` 让它走样式路径也照样全绿**。**修法**：`json_style_test.go` 表驱动 33 行逐条真跑命令，断言 stdout/stderr 实际字节无 `\x1b` 且 stdout 恰为一个 JSON 值；AST 双向比对锁住表与源码（旧用例并入表，见 R5） | [cli-command-surface.md](./cli-command-surface.md) §3 |
 | ~~`context --mode` 未知值**静默落 default**~~ **已修（2026-10-06，`10-06-cli-usage-error-consistency`）** | 缺陷形态：`cli/context.go` 取 `mode` 后无校验，拼错的值直接落 `renderSessionMode` 的 `default:` 分支——白付一次 git 采集（约 372ms），且交回一个「看似正常实则错误」的结果并退出码 0（§16.2 反对的谎报成功）。**修法**：合法 mode 提成 `sessionModes` 表，**同时**供渲染分发与用法校验读取（switch 的 case 运行时不可枚举，另抄一份字面量必然与渲染分叉）；校验点落在 `requireRepo` 之前，未知值返 `UsageError`（退出码 2）并列出全部合法值。**渲染层刻意保留 default 兜底**——hook-serve 桥不经 CLI 校验，让它报错等于把桥侧拼错的 mode 变成整个请求失败 | [injection-chain.md](./injection-chain.md) §3 |
-| ~~`session` 未知子命令**不附子命令清单**~~ **已修（2026-10-06，`10-06-cli-usage-error-consistency`）** | 缺陷形态：`cli/session.go` 只有 `未知的 session 子命令: %s`，与 task / mem / snapshot 的「一次报错完成自我纠正」纪律不一致。**修法**：新增 `sessionSubcommands` 表（分发与报错清单共用同一来源）；**裁决：别名 `add` 可输入但不进清单**——它从未被 `sessionHelp` 或根帮助文档化，列进清单等于教 agent 一个非正式形态。裁决依据是 task 族对 `ls`/`get` 的同款处理（收别名、不收清单） | [cli-command-surface.md](./cli-command-surface.md) §4 |
+| ~~`session` 未知子命令**不附子命令清单**~~ **已修（2026-10-06，`10-06-cli-usage-error-consistency`）** | 缺陷形态：`cli/session.go` 只有 `未知的 session 子命令: %s`，与 task / mem / snapshot 的「一次报错完成自我纠正」纪律不一致。**修法**：新增 `sessionSubcommands` 表（分发与报错清单共用同一来源）；**裁决：别名 `add` 可输入但不进清单**——它从未被 `sessionHelp` 或根帮助文档化，列进清单等于教 agent 一个非正式形态。裁决依据是 task 族对 `ls`/`get` 的同款处理（收别名、不收清单） | [cli-command-inventory.md](./cli-command-inventory.md) `## 命令表` |
 | ~~清单会把**本工具从没写过的文件**登记成受管~~ **已修（2026-10-06，`10-06-manifest-ownership-scope`）** | **原表述里的删除授权论据不成立**：`.trellis/` 下任何文件在不在清单都会被整树处置（`RemoveWorkflow` 恒真 / ablate 无条件 `RemoveAll`），清单条目并未带来额外删除权，据此保留的条目也已不存在。**真实缺陷是归属与措辞**：`InitializeHashes`（`templatehash.go`）对 `.trellis/` 递归扫描、不问「谁写的」，实测一次 init 就能扫进 `.specrune/` 与 `.runtime/` 的运行时文件（7 条里 3 条），而清单答不出「这是我们写的吗」。**修法**：递归扫描保留（承担三向合并职责），补上唯一归属判据（`UpdateTemplateSet` ∪ 待执行迁移源），剪枝规则 1 从「`.trellis/` 恒保留」收窄为「按归属判」，dry-run 对 `.trellis/` 侧剪枝条目单独说明「照样会被整树处置」 | [storage-guidelines.md](./storage-guidelines.md)「清单归属：判据、边界与对外措辞」 |

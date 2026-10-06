@@ -255,11 +255,11 @@ k := jscompat.LowerCase(os.Getenv("SPECRUNE_PLATFORM"))
 
 | 有损解码 | `E4 B8` → **1** 个 U+FFFD；`FF FE FD` → **3** 个 | 有：`mem/utf8lossy_test.go`（`TestDecodeUTF8LossyFixed` / `TestDecodeUTF8LossyCorpus`） |
 | 分块一致性 | 同一文件按不同块大小解码，结果**逐字节相同** | `mem/jsonwire_test.go` |
-| 变异验证 | 退回 `strings.ToLower` 时 `TestSlugifyDeveloperName` / `TestDetectPlatformFullCaseMapping` 的 U+0130 子用例**变红** | 见 quality-guidelines.md |
+| 变异验证 | 退回 `strings.ToLower` 时 `TestSlugifyDeveloperName` / `TestDetectPlatformFullCaseMapping` 的 U+0130 子用例**变红** | 见 testing-guidelines.md |
 
 > **时区分叉必须两条各一个用例。** 两条形态只测一条时，另一条退回单一时区时
 > **全绿通过**——漏改的正是没被断言的那条（同族形态逐条列全，见
-> `quality-guidelines.md`「测试纪律」）。
+> `testing-guidelines.md`「测试纪律」）。
 
 ---
 
