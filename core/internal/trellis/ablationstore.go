@@ -315,8 +315,11 @@ func GetTransactionPaths(projectRoot, stateRoot string) (TransactionPaths, error
 // 若它落在项目内，ablate 就会把「准备用来恢复的备份」和「要被删掉的正本」
 // 放在同一棵树里，恢复逻辑与删除逻辑互相踩。
 func AssertExternalStateRoot(projectRoot, stateRoot string) error {
+	// 两侧同基准再比较：projectRoot 的字面前缀含符号链接时（如 macOS
+	// 的 /var）会与解析后的 stateRoot 分家，项目内的位置被误判成外部
+	// 而放行，闸门被绕过。
 	projected := projectCanonicalPath(stateRoot)
-	if !withinPath(projected, projectRoot) {
+	if !withinPath(projected, projectCanonicalPath(projectRoot)) {
 		return nil
 	}
 	return fmt.Errorf("%s 必须指向被消融项目之外的位置。", AblationStateRootEnv)
