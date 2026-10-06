@@ -123,7 +123,7 @@ func (a *App) taskHelp() {
   set-meta <任务> <键> <值>      设置任务元数据（键与值是两个独立参数）
   set-status <任务> <状态> [--note <文本>]
                           设置状态（planning / in_progress / completed /
-                          done / canceled）
+                          canceled）
                           canceled = 放弃该任务：不算完成，也不写完成日期，
                           但会解除全部会话绑定（归档不会抹掉它）
                           --note 追加一条备注；终态与 canceled 都会解绑会话
@@ -139,7 +139,7 @@ func (a *App) taskHelp() {
   specrune task start 09-26-rate-limit
   specrune task current --source
   specrune task add-context 09-26-rate-limit implement .trellis/spec/backend/error-handling.md "降级契约"
-  specrune task set-status 09-26-rate-limit done --note "已上线，回滚窗口结束"
+  specrune task set-status 09-26-rate-limit completed --note "已上线，回滚窗口结束"
   specrune task help
 `)
 }
