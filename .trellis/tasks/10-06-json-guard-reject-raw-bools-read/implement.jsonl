@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"R1/R4 的测试纪律来源：守护测试不得留可绕过的后门、反向验证必做"}
+{"file":".trellis/spec/backend/cli-command-surface.md","reason":"§3 是本缺陷的登记处：--json 检查点纪律与该族的测试锁现状"}

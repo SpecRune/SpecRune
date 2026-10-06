@@ -1,0 +1,1 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"检查 R3/R4：分类规则够窄（真写错的占位路径仍报为错误）、spec check 能退 0"}

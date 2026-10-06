@@ -88,6 +88,7 @@ popen 的那个子进程，见 [ipc-protocol.md](./ipc-protocol.md)）。
 | 例外机制 | 无。`ui/env.go` 不知道 `--json` 存在 |
 | 测试覆盖 | **33/33 逐条**（`json_style_test.go`，2026-10-06 加）。表驱动逐条**真跑命令**，断言 stdout / stderr 的**实际字节**里没有 `\x1b`，且 stdout **恰好是一个 JSON 值**（`Unmarshal` 拒绝顶层值之后的非空白内容，尾部混排照样抓得到） |
 | 表与代码的分叉 | 由 `TestJSONCheckpointTableMatchesSource` 用 **AST** 扫生产源码与表**双向**比对：源码多一处 → 红（检查点漏登记）；表里多一行 → 红（检查点已删）；两边 `kind` 不同 → 红（出口被改成读法或反过来）。调用点不落在任何具名函数内（顶层 var 初始化 / 闭包）时**直接报错而不是跳过**——跳过就等于开后门 |
+| **绕过 `boolFlag` 碰 `bools["json"]`** | **报错，且不计进 33**（2026-10-06 加）。它不是「另一种合法检查点」：直读只认裸 `--json`，而 `boolFlag` 另认 `--json=true/yes/1/on`（`cli.go:367-380`），于是带值形态被**静默**忽略、命令退回文本路径——消费方（agent / CI）不报错，只解析失败。收进表里等于在 33 处之外承认一种合法形态，所以判为错误。**读与写都报，报错文案分两条**（后果相反）：写 `bools["json"] = true` 是伪造标志，让 `--json` 恒真、命令一律走 JSON 出口，与读的因果完全相反，共用一条文案等于让人照反着的因果排查。**只认字符串字面量下标 `"json"`**：变量下标（`mem.go:152` 的 `flags.bools[name]`，处理 `--limit` 一类数字选项）与非 `"json"` 的字面量（`task.go:1155` 的 `flags.bools["note"]`）都**不得**误报——门禁一旦变成噪音源就会被忽略，连真的绕过也一起看不见 |
 | 唯一兜底 | `App.ui()` / `App.uiErr()` 只在需要时惰性构建（`cli.go:41-54`） |
 
 **30 处出口检查点 / 3 处非出口读法**的分布：`task.go` 13（全出口）、
@@ -496,7 +497,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 | `TestEveryCommandShortCircuitsHelp` | 表里 **19 行 / 17 条根命令**（`task` 与 `session` 各多一行子命令级）× 三种令牌都退出 0 且打出用法片段；走 `app.Run` 而非直接调 `cmdXxx`——直接调用时 switch 删掉一个 case 仍然会通过 | `help_test.go:331` |
 | `TestHelpTokensHaveNoSideEffects` | help 令牌**不得写盘**：比对目录树**内容指纹**（不是 mtime）。`update` / `uninstall` / `ablate` / `restore` / `init` 五条各自断言；`restore` 另带反证——真跑一次仍能拿回项目 | `help_test.go:364` |
 | `TestSetMetaUsageBeatsEnvironmentError` | 表驱动**逐条列全**同族形态（缺引用 / 缺键 / 缺值 / `K=V` 键名） | `task_canceled_test.go:258` |
-| `TestJSONCheckpointTableMatchesSource` | `--json` 检查点清单与生产源码 **AST 双向比对**：33 处 = 30 gate + 3 read，锚点 `file.go:func#n`（比行号耐改）；新增 / 删除 / 形态变化三种分叉各自报错 | `json_style_test.go` |
+| `TestJSONCheckpointTableMatchesSource` | `--json` 检查点清单与生产源码 **AST 双向比对**：33 处 = 30 gate + 3 read，锚点 `file.go:func#n`（比行号耐改）；新增 / 删除 / 形态变化三种分叉各自报错。另**独立报错**（不计进 33）直读 `bools["json"]` 的绕过写法，见 §3 该表末行 | `json_style_test.go` |
 | `TestMain` | `os.Unsetenv("SPECRUNE_REPO")` 赶在所有测试之前 | `main_test.go:20` |
 | `TestSuiteStartsWithoutRepoEnv` | 哨兵 | `main_test.go:28` |
 

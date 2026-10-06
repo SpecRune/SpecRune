@@ -526,7 +526,15 @@ func scanJSONCheckpoints(t *testing.T) map[string]jsonSite {
 }
 
 // scanJSONFile 扫一个文件里的全部 `boolFlag("json")` 调用点。
+//
+// 除了返回检查点，它还会就地报错两类「不属于检查点」的问题（直读 bools 的
+// 绕过写法、落不到具名函数的调用点）——它们同样只有扫源码才看得见，而按
+// 检查点登记只会把问题藏进表里。
 func scanJSONFile(t *testing.T, fset *token.FileSet, file *ast.File, name string) []jsonSite {
+	// 绕过 boolFlag 直读 bools 的形态不是「另一种检查点」，是错误：记进表里
+	// 等于在 spec §3 的 33 处之外承认它合法，而它漏掉 `--json=true`。
+	checkRawJSONBoolReads(t, fset, file, name)
+
 	// 先收集函数与 if，后面靠「谁最小且包含它」判断归属。
 	var funcDecls []*ast.FuncDecl
 	var ifs []*ast.IfStmt
@@ -619,4 +627,83 @@ func isBoolFlagJSON(call *ast.CallExpr) bool {
 	}
 	lit, ok := call.Args[0].(*ast.BasicLit)
 	return ok && lit.Kind == token.STRING && strings.Trim(lit.Value, `"`) == "json"
+}
+
+// checkRawJSONBoolReads 报错「绕过 boolFlag 碰 `bools["json"]`」的写法（读与写）。
+//
+// **为什么这是 bug 而不是另一种合法写法**：`boolFlag` 同时认裸标志与带值
+// 形态（`--json` / `--json=true|yes|1|on`，cli.go:367-380），而 `bools["json"]`
+// 只认前者。直读会让 `--json=true` 被**静默**忽略、命令退回文本输出路径，
+// 而 `--json` 的消费方是 agent 与 CI——它们不报错，只解析失败。所以这种
+// 写法必须当场报错，而不是当成「另一种检查点」收进表里：进了表就等于在
+// spec §3 记的 33 处之外承认一种合法形态，而它不是。
+//
+// 读法与写进去（`bools["json"] = true`）都报，但**两条文案必须分开**：赋值左侧
+// 在 AST 里同样是 IndexExpr，两者的后果是**相反**的——读法是带值形态被静默忽略、
+// 命令退回文本路径，写法是 `--json` 恒真、命令一律走 JSON 出口。共用一条文案
+// 等于让写入方照着一条反着的因果去排查（改法也不同，见下）。
+func checkRawJSONBoolReads(t *testing.T, fset *token.FileSet, file *ast.File, name string) {
+	t.Helper()
+	// 先标出哪些 IndexExpr 是赋值左侧：判据只能来自 AST 的父节点关系，
+	// 而 ast.Inspect 不回传父节点，所以先扫一遍 AssignStmt 收集位置。
+	writes := map[token.Pos]bool{}
+	ast.Inspect(file, func(n ast.Node) bool {
+		as, ok := n.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		for _, lhs := range as.Lhs {
+			if idx, ok := lhs.(*ast.IndexExpr); ok && isRawJSONBoolRead(idx) {
+				writes[idx.Pos()] = true
+			}
+		}
+		return true
+	})
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		idx, ok := n.(*ast.IndexExpr)
+		if !ok || !isRawJSONBoolRead(idx) {
+			return true
+		}
+		line := fset.Position(idx.Pos()).Line
+		if writes[idx.Pos()] {
+			t.Errorf("%s:%d 往 bools[\"json\"] 写值绕过了 boolFlag："+
+				"bools 是 parseArgs 的解析结果，不是命令该改的状态——改写它等于伪造标志，"+
+				"没给 --json 的调用也会走 JSON 出口。"+
+				"要让下游同样走 JSON 路径，请把 json 布尔当参数传下去；"+
+				"读它只能用 boolFlag(\"json\")", name, line)
+			return true
+		}
+		t.Errorf("%s:%d 直读 bools[\"json\"] 绕过了 boolFlag："+
+			"bools 只记裸 --json，--json=true/yes/1/on 会被静默忽略、命令退回文本路径"+
+			"（--json 的消费方是 agent 与 CI，解析失败不会有人拦）。"+
+			"请改用 boolFlag(\"json\")", name, line)
+		return true
+	})
+}
+
+// isRawJSONBoolRead 认 `<任意>.bools["json"]` 的索引表达式。
+//
+// **下标必须恰为一个字符串字面量 `"json"`**，两种相邻形态都不算：
+//   - 变量下标 `flags.bools[name]`——`mem.go` 的 `parseCountFlag` 就是这种
+//     形态，处理的是 `--limit` 一类数字选项，与 `--json` 无关。
+//   - 字面量但不是 "json"：`task.go:1155` 的 `flags.bools["note"]` 是
+//     `--note` 的取反守卫，同样与 `--json` 无关。
+//
+// 误报有代价：门禁一旦变成噪音源就会被忽略（quality-guidelines.md
+// 「测试纪律」），那时连真的绕过也一起看不见了。
+//
+// 用 `strconv.Unquote` 而不是像 `isBoolFlagJSON` 那样 Trim 双引号：raw
+// string 形态（反引号包着的 json）Trim 不掉反引号，会漏检。
+func isRawJSONBoolRead(idx *ast.IndexExpr) bool {
+	sel, ok := idx.X.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "bools" {
+		return false
+	}
+	lit, ok := idx.Index.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return false
+	}
+	v, err := strconv.Unquote(lit.Value)
+	return err == nil && v == "json"
 }
