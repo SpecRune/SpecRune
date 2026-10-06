@@ -12,8 +12,17 @@ name: ci
 
 on:
   pull_request:
+  # 直推 master 也过门禁：分支纪律禁直推，但约定拦不住人，机制得看得见。
+  # 只圈 master——开分支时每个 push 都排同一批步骤是白烧配额，而分支上的门禁
+  # 由 pull_request 触发覆盖。
+  push:
+    branches: [master]
 
 # 同一 PR 的新 push 取消上一个还在跑的 CI：避免排队等一个已知过期的结果。
+#
+# push 事件下 github.event.pull_request 为空，该表达式退化为 github.ref，
+# 即 refs/heads/master：master 的连续直推归到同一组并取消上一次，与 PR 的
+# ci-<number> 组互不干扰（两组不会撞名）。
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
