@@ -32,12 +32,12 @@
 
 ## Acceptance Criteria
 
-- [ ] `core/internal/trellis/speccheck_gate_test.go` 存在，拿真实仓库树跑 `CheckSpecRefs`
-- [ ] 任何非 `path-example` 问题使测试失败，失败输出含 `specPath:line [kind] ref` 清单
-- [ ] 仓库根标记缺失时测试**失败**（不是跳过），信息说明锚点契约
-- [ ] 人为在临时文件验证红灯路径：往真实规格文件写一条悬空 `§999` 引用，测试变红；
+- [x] `core/internal/trellis/speccheck_gate_test.go` 存在，拿真实仓库树跑 `CheckSpecRefs`
+- [x] 任何非 `path-example` 问题使测试失败，失败输出含 `specPath:line [kind] ref` 清单
+- [x] 仓库根标记缺失时测试**失败**（不是跳过），信息说明锚点契约
+- [x] 人为在临时文件验证红灯路径：往真实规格文件写一条悬空 `§999` 引用，测试变红；
       还原后恢复绿（验证后必须还原，不留脏树）
-- [ ] `cd core && go test ./...` 全绿，`golangci-lint run ./...` 无新告警
+- [x] `cd core && go test ./...` 全绿，`golangci-lint run ./...` 无新告警
 
 ## 非目标
 
