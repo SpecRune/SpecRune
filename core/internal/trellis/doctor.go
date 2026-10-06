@@ -126,7 +126,13 @@ func validateCard(repoRoot, rel string, card evidenceCard, res *DoctorResult) {
 	}
 	// 证据悬空：来源文件不存在即结论无据可查。相对路径按仓库根解析，
 	// 绝对路径按文件系统（research 可能引用仓库外文档，§47.1）。
+	// URL 形态（§51）指向外部仓库/外部文档：远端存在性核验不可靠也不
+	// 必要——可重放性由 revision + 含 rev 的 permalink 承诺，跳过悬空
+	// 判定；坏卡判定（path 必填等）不受此豁免影响。
 	for _, p := range card.paths {
+		if strings.HasPrefix(p, "http://") || strings.HasPrefix(p, "https://") {
+			continue
+		}
 		if !repoFileExists(repoRoot, p) {
 			res.Errors = append(res.Errors, rel+": 证据悬空: "+p)
 		}

@@ -49,7 +49,7 @@ func TestDoctorHappyPath(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "docs", "spec.md"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	writeReport(t, root, "a.md", "---\nstatus: VERIFIED            # 三选一\nsources:\n  - path: docs/spec.md\n    lines: 1-2\nrevision: a1b2c3d\n---\n\n# 结论\n")
+	writeReport(t, root, "a.md", "---\nstatus: VERIFIED            # 三选一\nsources:\n  - path: docs/spec.md\n    lines: 1-2\n  - path: https://github.com/example/orca/blob/3268760/src/main/ssh/relay-protocol.ts\nrevision: a1b2c3d\n---\n\n# 结论\n")
 	writeManifest(t, root, "t-doc", "implement", `{"file":".trellis/tasks/t-doc/research/a.md","reason":"r"}`)
 
 	res, err := Doctor(root, false)
