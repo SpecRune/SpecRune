@@ -274,3 +274,43 @@ func TestImportRestoreNonInteractiveNeedsBackup(t *testing.T) {
 		t.Fatalf("非交互多备份应要求 --backup，得到: %v", err)
 	}
 }
+
+// TestImportDryRunStopsBeforeAnyWrite 钉 --dry-run 的边界：计划打印后停住，
+// 不建备份、不补缺（操作日志除外——闸门前已落地，属声明过的写面）。
+func TestImportDryRunStopsBeforeAnyWrite(t *testing.T) {
+	a := newImportTestApp(t)
+	root := makeUpstreamProject(t)
+
+	if err := runImport(t, a, "--dry-run", root); err != nil {
+		t.Fatal(err)
+	}
+	out := importOut(t, a)
+	if !strings.Contains(out, "已按 --dry-run 停止") {
+		t.Fatalf("输出应声明 --dry-run 停止:\n%s", out)
+	}
+	entries, _ := os.ReadDir(filepath.Join(root, ".trellis"))
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".backup-") {
+			t.Fatal("--dry-run 不得建立备份目录")
+		}
+	}
+	// 补缺面不落：.specrune 下只允许操作日志。
+	specEntries, _ := os.ReadDir(filepath.Join(root, ".trellis", ".specrune"))
+	for _, e := range specEntries {
+		if !strings.HasPrefix(e.Name(), "import-") {
+			t.Fatalf("--dry-run 不得补缺，.specrune/ 里应只有操作日志，发现: %s", e.Name())
+		}
+	}
+}
+
+// TestImportNonInteractiveGivesGuidance 锚非交互行为：无 --yes/--dry-run
+// 时拒绝执行并给统一指引（--dry-run 现已真实生效，指引不再死循环）。
+func TestImportNonInteractiveGivesGuidance(t *testing.T) {
+	a := newImportTestApp(t)
+	root := makeUpstreamProject(t)
+
+	err := runImport(t, a, root)
+	if err == nil || !strings.Contains(err.Error(), "拒绝在非交互 shell") {
+		t.Fatalf("非交互且未给 --yes 应拒绝并给指引，得到: %v", err)
+	}
+}
