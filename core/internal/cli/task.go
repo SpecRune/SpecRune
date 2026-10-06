@@ -175,7 +175,8 @@ func (a *App) taskCreate(args []string) error {
 	params := trellis.CreateParams{
 		Title:       title,
 		Slug:        flags.flag("slug"),
-		Description: flags.flag("description", "desc"),
+		// 不留 --desc 别名（§47）：未文档别名是隐藏面，缺参时 usagef 列正名即可自纠。
+		Description: flags.flag("description"),
 		Assignee:    flags.flag("assignee"),
 		Priority:    flags.flag("priority"),
 		Parent:      flags.flag("parent"),

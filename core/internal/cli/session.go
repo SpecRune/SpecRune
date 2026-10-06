@@ -268,7 +268,7 @@ func (a *App) cmdSessionRecord(args []string) error {
 		Branch:         flags.flag("branch"),
 		CommitSubjects: flags.multi("commit-subject"),
 		IdempotencyKey: flags.flag("idempotency-key"),
-		ContextKey:     flags.flag("context-key", "contextKey"),
+		ContextKey:     flags.flag("context-key"), // 不留 --contextKey 别名（§47）
 	}
 
 	var res ipc.SessionRecordResult

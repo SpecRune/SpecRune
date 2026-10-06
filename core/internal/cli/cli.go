@@ -465,7 +465,7 @@ func flagUsage(fs *flag.FlagSet) string {
 // 找不到时返回当前目录（而不是报错），让具体命令给出更贴切的提示——
 // 「没有 .trellis」和「任务不存在」是两个不同的诊断。
 func (a *App) repoRoot(flags *argSet) string {
-	if v := flags.flag("repo", "root"); v != "" {
+	if v := flags.flag("repo"); v != "" { // 不留 --root 别名（§47）：别名是隐藏面，帮助/规格零登记，单一正名让误用可自纠（§14.2）
 		abs, err := filepath.Abs(v)
 		if err == nil {
 			return abs
@@ -492,7 +492,8 @@ func (a *App) requireRepo(flags *argSet) (string, error) {
 }
 
 func (a *App) session(flags *argSet) (platform, contextKey string) {
-	return trellis.ResolveSession(flags.flag("context-key", "contextKey"))
+	// 不留 --contextKey 别名（§47）：与正名 --context-key 二选一登记，不留隐藏面。
+	return trellis.ResolveSession(flags.flag("context-key"))
 }
 
 // sessionForTask 解析会话身份，并把「本轮将要执行的 task 子命令」告诉解析器。
@@ -504,7 +505,7 @@ func (a *App) session(flags *argSet) (platform, contextKey string) {
 // 要么用不上，要么会被一条不相干的命令误用。
 func (a *App) sessionForTask(command, taskRef string, flags *argSet) (platform, contextKey string) {
 	return trellis.ResolveSessionFor(trellis.ResolveOptions{
-		ContextKeyOverride: flags.flag("context-key", "contextKey"),
+		ContextKeyOverride: flags.flag("context-key"), // 不留 --contextKey 别名（§47）
 		TicketCommand:      command,
 		TicketTaskRef:      taskRef,
 		Cwd:                a.Cwd,

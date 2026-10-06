@@ -279,11 +279,11 @@
 | 归档时生成任务摘要并回写规范（§7 #597） | **已闭环（2026-10-05，§44）**：`ArchiveTask` 在所有硬校验之后把 design.md 的决策段与备选段提取出来，回写进 `.trellis/spec/<layer>/decisions/`；`specrune specs` 正常收录，自动提交带上新文件 | ✓ 已闭环 |
 | 「上下文编译逻辑只存在于 Go 一处」（§4.3-5 单实现） | **已消解（2026-09-27）**：6 个 RPC 方法 daemon 已分发、CLI 一律本地直调（`workflow.phase` / `task.rename` / `task.validate` / `task.listContext` / `snapshot.get` / `snapshot.diff`）——跨进程自调用塌陷后**只塌成一条路径**，「同一逻辑两套路径」在结构上不再可能 | 🚫 已消解 |
 | ~~`record.md` 出现在控制台任务产物枚举里~~ **已随 v0.4.0 控制台删除而消解** | 枚举随 `internal/console` 删除；常量 `FileRecord` 也已零调用方删除（2026-10-05，`10-05-dead-code-cleanup`），`record.md` 在 `core/` 内零出现 | 🚫 已消解 |
-| 未登记在规格的已实现选项 | `init --dir`、`init --json`、`snapshot show --full`、`inject --quiet`、`mem --include-children`、`session record --content-file/--stdin/--idempotency-key`、`context --mode` 取值清单（~~`console --no-daemon`~~ 读盘已升为唯一路径不再是选项，§6.1-7；~~`daemon status` 的开机自启行~~ 随自启删除；~~`console --addr/--open`~~ 随 v0.4.0 控制台删除） | 低：规格漂移 |
+| ~~未登记在规格的已实现选项~~ **已登记（2026-10-06，§47）** | `init --dir`、`init --json`、`snapshot show --full`、`inject --quiet`、`mem --include-children`、`session record --content-file/--stdin/--idempotency-key`、`context --mode` 取值清单已全部登记进需求规格 §47（~~`console --no-daemon`~~ 读盘已升为唯一路径不再是选项，§6.1-7；~~`daemon status` 的开机自启行~~ 随自启删除；~~`console --addr/--open`~~ 随 v0.4.0 控制台删除） | ✓ 已登记 |
 | 解析但从不读取的选项 | ~~`update --json`、`uninstall --json`（声明即死，两文件内无 `boolFlag("json")`）；`task set-branch/base-branch/scope/meta` 的 `--json`（`taskSetField` 无任何 json 分支，§15.2 已自认是「同族怪癖」）~~ **六处已删（2026-10-06）**；`workflow --marketplace` / `-m` 被读但只用于触发硬错误「离线构建不可用」（处置中） | 低 |
 | ~~`--json` 护栏只锁一个方向~~ **已补（2026-10-06）** | `json_style_test.go` 新增 `TestJSONFlagDeclarationsHaveReaders`：AST 扫描全部 `parseArgs` 声明，声明 `"json"` 的函数必须有读点；flags 原样下传的路由器进具名豁免名单（现仅 `mem.go:cmdMem`）。变异验证：声明加回即红 | ✓ 已闭环 |
 | ~~`task help` 与实现不一致~~ **已修（2026-10-06）** | 帮助词表改四值、解绑描述改为真话（仅 canceled 解绑）、示例改 `completed`；`TestTaskHelpStatusVocabulary` 从 `TaskStatusValues()` 派生正向断言 + `\bdone\b` 负向黑名单 | ✓ 已修 |
-| `init` 的未文档选项 | `initHelp` 与根帮助都没列 `--dir` / `--platform` / `--json`；`--dev` / `--desc` / `--root` / `--contextKey` 是未文档别名 | 低 |
+| ~~`init` 的未文档选项~~ **已消解（2026-10-06，§47）** | 三个选项（`--dir` / `--platform` / `--json`）已写进 initHelp 并由 `TestInitHelpListsImplementedFlags` 守护；五个别名（`--dev`、`--assignee`、`--desc`、`--root`、`--contextKey`）已删（全仓零使用核实），误用走正名报错自纠（§14.2） | ✓ 已消解 |
 | ~~`specs --check` 未接进 CI~~ **已接（2026-10-06）** | `speccheck_gate_test.go` 拿本仓真实规格树跑 `CheckSpecRefs`，非 `path-example` 问题即红；锚点缺失 `t.Fatal` 不跳过。缓存洞在调用层堵死：`Taskfile` test 首行前置 `-count=1` 聚焦跑 + 守护测试锁正则 | ✓ 已接 |
 | ~~死常量 `trellis.DirContext` 全仓无引用~~ **已删（2026-10-05，`10-05-dead-code-cleanup`）** | 同批另删 `trellis.FileRecord`；两个常量在全仓（含 `core/` 与 spec）均零引用；同批另删 14 个零调用方符号 | ✓ 已删 |
 

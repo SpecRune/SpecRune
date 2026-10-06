@@ -125,7 +125,9 @@ func (a *App) cmdInit(args []string) error {
 		return usagef("--pi/--opencode/--claude 与 --platform 不能同时给（用多选旗标，或 --platform pi|opencode|claude|none 单选）")
 	}
 	forceFlag := flags.boolFlag("force")
-	developerFlag := flags.flag("developer", "dev", "assignee")
+	// 不留 --dev/--assignee 别名（§47）：未文档别名是隐藏面，帮助与规格都不
+	// 登记，误用只会被 parseArgs 静默吞掉；单一正名让报错与帮助指向同一形态。
+	developerFlag := flags.flag("developer")
 
 	// 重初始化菜单。条件全部满足才弹：项目已初始化且任务目录非空（非空
 	// 说明项目确实在用，弹菜单才有意义；空目录直接走完整流程，但这不再是
@@ -243,7 +245,8 @@ func (a *App) initHelp() {
 
 用法:
   specrune init [--developer N] [--type T] [--package NAME=PATH]
-                [--pi] [--opencode] [--claude] [--force]
+                [--pi] [--opencode] [--claude] [--platform pi|opencode|none]
+                [--dir <路径>] [--json] [--force]
 
 选项:
   --developer <姓名>       本机开发者身份（写进 .developer 与 workspace 目录）
@@ -252,11 +255,15 @@ func (a *App) initHelp() {
   --pi                    装 Pi 扩展与代理/技能资产（.pi/）
   --opencode              装 OpenCode 插件（.opencode/plugins/specrune.ts）
   --claude                装 Claude Code hooks（.claude/）
+  --platform <p>          存量单选：pi / opencode / none；与 --pi/--opencode 互斥
+  --dir <路径>            目标目录（缺省当前目录）
+  --json                  结果以 JSON 输出；给出时不弹重初始化菜单（脚本化重
+                          初始化用）
   --force                 覆盖已有文件；对已初始化项目重跑时不弹菜单
   -h, --help              显示本帮助
 
-目标目录是**当前目录**，不向上寻找祖先的 .trellis/——否则在未初始化的子目录
-里执行会把脚手架写进祖先仓库。
+目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .trellis/——否则在
+未初始化的子目录里执行会把脚手架写进祖先仓库。
 平台一个都没给时：交互终端弹勾选框；非交互环境必须显式指定，否则报错。
 `)
 }
