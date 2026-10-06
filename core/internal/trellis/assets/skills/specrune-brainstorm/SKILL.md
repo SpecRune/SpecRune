@@ -56,7 +56,9 @@ understanding before asking follow-up questions.
    of reading everything in this session. A question too large for one pass
    gets split into smaller questions, one `specrune-research` dispatch each —
    they can run in parallel, and their reports each open with an evidence
-   card (status / sources / revision).
+   card (status / sources / revision). Before each dispatch, run
+   `specrune dispatch <slug>` to record what the sub-agent is handed
+   (`.dispatch/<slug>.json`) — the ledger its evidence card answers to.
 3. Separate what you found into: confirmed facts / product intent still needed
    / scope or risk decisions still needed / likely out-of-scope items.
 4. If a user-owned decision remains → ask the single highest-value question,

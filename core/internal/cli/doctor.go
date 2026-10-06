@@ -11,6 +11,10 @@ import (
 // INCONCLUSIVE 卡。
 func (a *App) cmdDoctor(args []string) error {
 	flags := parseArgs(args, "json", "fix")
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.doctorHelp()
+		return nil
+	}
 	root, err := a.requireRepo(flags)
 	if err != nil {
 		return err
@@ -61,4 +65,17 @@ func (a *App) cmdDoctor(args []string) error {
 		return &silentExit{code: code}
 	}
 	return nil
+}
+
+func (a *App) doctorHelp() {
+	fmt.Fprint(a.Stdout, `specrune doctor — research 证据卡与 manifest 引用校验（需求规格 §48）
+
+用法:
+  specrune doctor [--json] [--fix]
+
+校验全部活跃任务：implement/check 清单引用悬空、research 报告证据卡
+（状态三值/revision/来源悬空）。--fix 只往保守方向补：无卡报告自动加
+INCONCLUSIVE 卡（来源恒空，机器不编造）。archive/ 豁免。
+退出码：errors>0 为 1，仅 warnings 为 0。
+`)
 }

@@ -40,6 +40,7 @@ const (
 	DirArchive   = "archive"
 	DirSpec      = "spec"
 	DirGuides    = "guides"
+	DirDispatch  = ".dispatch"
 
 	FileDeveloper   = ".developer"
 	FileCurrentTask = ".current-task"

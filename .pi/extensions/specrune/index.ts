@@ -1482,6 +1482,7 @@ export default function specruneExtension(pi: PiApi): void {
     promptGuidelines: [
       "Use specrune_subagent for SpecRune workflow work: implementation goes to specrune-implement, review goes to specrune-check, and investigation goes to specrune-research when the reading spans five or more files, the answers live outside the repository yet affect requirements, or the reading itself would crowd out the main session's context.",
       "Split an oversized investigation into smaller questions, one specrune-research dispatch each; they may run in parallel.",
+      "Before each specrune-research dispatch, run specrune dispatch <slug> to record the handed-in inputs as a dispatch slip (.dispatch/<slug>.json) — the ledger the report's evidence card answers to.",
       "The sub-agent already receives the task's curated spec and research context; do not paste file contents into the prompt.",
     ],
     parameters: {
