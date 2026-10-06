@@ -504,7 +504,7 @@ block = "<!-- trellis-hook-injected -->\n" + block
 | `delegated` 角色 | `role=subagent` × `no_task` → `StatusDelegated` | `workflow_delegated_test.go` |
 | 模板一致性 | `TestInstalledCanceledBlockMatchesTemplates` 逐字比对三处副本 | `workflow_consistency_test.go` |
 | 必做步可达性 | 每条豁免各有一个用例（**同族形态逐条列全**） | `terminal_reachable_test.go` |
-| 快照 stable | 子代理 hash 相同 → `Stable=true`；会话 hash 相同 → **记录数不变**、`latest` 指向未变 | `snapshot_test.go` / `session_snapshot_test.go` |
+| 快照 stable | 子代理 hash 相同 → `Stable=true`（含首次基线、变化段、角色分桶隔离）；会话 hash 相同 → **记录数不变**、`latest` 指向未变 | `compile_stable_test.go` / `session_snapshot_test.go` |
 | 去重并集 | 同一文件被清单与产物同时选中 → `IsArtifact` 为真 | `trellis/compile_admission_test.go:103` `TestDedupeKeepsArtifactIdentity`（**不在** `context_budget_test.go`——那个文件在 `cli/` 包且只测预算） |
 
 > **同族形态必须逐条列全**：豁免 1（`task create` 内容）与豁免 2（未知阶段）**各要
