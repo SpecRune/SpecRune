@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 59
+- **Total Sessions**: 60
 - **Last Active**: 2026-10-06
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1717 | Active |
+| `journal-1.md` | ~1745 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 60 | 2026-10-06 | 补记：spec 验证纪律沉淀（session 59 之后的收尾） | `8dea501` | `master` |
 | 59 | 2026-10-06 | 运行期目录引用归类：spec check 终在任何机器都绿 | `abbe33c` | `master` |
 | 58 | 2026-10-06 | 裸文件名纳入 spec 检查：揭出被掩盖两个周期的 resolver bug | `a4bdada` | `master` |
 | 57 | 2026-10-06 | 修掉上轮两个遗留缺口：一个改变修法，一个改变问题定性 | `39b2738`, `b4611b9` | `master` |

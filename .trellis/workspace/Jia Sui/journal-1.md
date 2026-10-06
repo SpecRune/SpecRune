@@ -1715,3 +1715,31 @@ memory-guidelines 的基线重生成 recipe 因 -update-parity 恒 PASS 而在�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 60: 补记：spec 验证纪律沉淀（session 59 之后的收尾）
+<!-- trellis-session: v=2 fp=dfc307cda11f707f -->
+
+**Date**: 2026-10-06
+**Task**: 补记：spec 验证纪律沉淀（session 59 之后的收尾）
+**Branch**: `master`
+
+### Summary
+
+补记一条：session 59（21061e3）记录了 4 个 spec 检查器任务，但其后我又做了一次 spec 沉淀，提交 8dea501 落在那条 journal 之外，故另记此条。做的事是按 specrune-update-spec 回头核对 9 个任务里踩过坑却没留档的纪律。**核对过程先否掉了我自己两个候选**：初稿我以为新建的 gitignore 匹配器对拍语义「只在代码注释里」，动手前读需求规格才发现 §12.5 :677-680 已写三条语义、:682-695 已写三条已知边界——那个判断是照 check agent 报告转述、没自己读，与本轮反复抓的「agent 自述不可采实」是同一个错误，我自己也犯了。三条真正缺失的（均 grep 验证零命中后才写）：① bin/specrune.exe 是 task build 的发版产物、不随工作区更新，验 CLI 行为一律走 cd core && go run ./cmd/specrune——用它验 spec check 拿到旧行为与旧退出码，同一门检查连错两次，一度把「改动已生效」误判成「改动没生效」；② 统计 spec check 问题数要按正则匹配次数而非行数，输出经 PowerShell 管道时换行被吃掉、多条 problem 挤一行，按行数数出 37 而真实 50、差 13 条；③ 验判据⑤的「新鲜 clone」探针必须原子化，.trellis/.specrune/ 由注入链在两次工具调用之间重建，分两次命令移开再跑会拿到 EXIT=0、把「缺陷存在」误判成「缺陷不存在」。落点：① 进 quality-guidelines.md「构建与工具链」（它是构建产物问题不是测试问题），②③ 进需求规格 §12.5 判据⑤ 末尾。未改任何代码；复验 spec check EXIT=0 / 0 path-ref / 50 path-example，新增 token 未引入悬空引用。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `8dea501` | docs(spec): 沉淀本轮三条验证纪律 |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 先决定要不要把 spec check 接进 ci.yml：这是本轮所有 spec 缺陷从未在 CI 暴露的唯一原因（ci.yml 现在只有 task test / lint / build）。接之前先想清楚噪音取舍——接了之后那 50 条 path-example 每次都会在日志里露面，是可见性换噪音。
+- 把 gitignore 匹配器的对拍结论收成单一权威：目前同一份语义存两处（gitignore.go 注释 + 需求规格 §12.5 :677-680），改一处忘另一处就会分叉。建议以规格为权威、代码注释只留指针。
+- master 领先 origin/master 57 个提交，全程未 push——需要推送时先确认这是不是你要的发布节奏。
