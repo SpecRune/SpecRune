@@ -1743,3 +1743,44 @@ memory-guidelines 的基线重生成 recipe 因 -update-parity 恒 PASS 而在�
 - 先决定要不要把 spec check 接进 ci.yml：这是本轮所有 spec 缺陷从未在 CI 暴露的唯一原因（ci.yml 现在只有 task test / lint / build）。接之前先想清楚噪音取舍——接了之后那 50 条 path-example 每次都会在日志里露面，是可见性换噪音。
 - 把 gitignore 匹配器的对拍结论收成单一权威：目前同一份语义存两处（gitignore.go 注释 + 需求规格 §12.5 :677-680），改一处忘另一处就会分叉。建议以规格为权威、代码注释只留指针。
 - master 领先 origin/master 57 个提交，全程未 push——需要推送时先确认这是不是你要的发布节奏。
+
+## Session 61: 六任务自主迭代：CI 闸门接通 + 稳定断言补齐 + 三批 flag/文档裁决
+<!-- trellis-session: v=2 fp=journal61 -->
+
+**Date**: 2026-10-07
+**Task**: 10-06 六个 audit 任务逐一走完 SpecRune 全流程（plan → implement → check → spec → commit → archive）
+**Branch**: `master`
+
+### Summary
+
+按评分从高到低清完 audit 队列全部 6 个任务，每任务完整走 Phase 1-3：① specs-check-ci-gate：speccheck_gate_test.go 拿真实规格树跑 CheckSpecRefs；揭出并堵死 go test 结果缓存看不见 module 外文件的洞——t.Setenv 路线经源码+实验证伪，修法在调用层（Taskfile test 首行前置 -count=1 聚焦跑 + 守护测试锁正则），缓存契约沉淀进 quality-guidelines 测试纪律（3569f14）。② subagent-compile-stable-assertion：compile_stable_test.go 四条行为断言补齐 §4.3-1 硬约束，角色分桶用 check 而非 research 才有敏感性；injection-chain 必测表的落点漂移（snapshot_test.go 并无该断言）一并修正（d8dd13e）。③ task-help-done-truth：帮助三处说谎一次清（词表/解绑描述/示例），TestTaskHelpStatusVocabulary 从 TaskStatusValues() 派生（e5fbbb9）。④ dead-json-flags-guard：六处死 --json 删除 + 声明点护栏 TestJSONFlagDeclarationsHaveReaders（读点护栏只锁一个方向是病根）；实测修正 prd——parseArgs 从不拒未知 flag，无「静默→报错」变化；检查代理补两条假阴性路径（b19f37f）。⑤ flag-doc-spec-registration-drift：init 三选项进帮助 + 五别名删除 + 需求规格 §47 新节登记八选项（§45/§46 已占号）；检查代理揭出守护断言首轮无牙（Contains 被用法行骗过）与 §47 两处语义错（d7bc9a4）。⑥ workflow-marketplace-flag-decision：裁决删除（§6.2 有意不做已明载，flag 是死面），cmdWorkflow 首次有测试覆盖（e797e09）。功能对比 audit 表五行决议标注随各任务提交。
+
+**流程教训（给下个会话）**：① 派发失败有谱——任务 4 implement 代理静默「提出对齐问题」却不传问题文本、复问超时，根因是 prd 里有一句与 parseArgs 契约相悖的行为断言，内联实现 + check 子代理独立复核是合法降级路径；任务 5 换成把取证行号全部预先核实后派发则一次通过。② git checkout -- <file> 会抹掉未提交的编辑（任务 3 implement 与我本人各中一次），还原变异必须用 python 精确回写或先 cmp。③ 变异实验先确认编译通过（红在编译上零信息）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3569f14` | test(speccheck): 真实规格树闸门接进 task test——缓存洞在调用层堵死 |
+| `19dbcc8` | chore(trellis): 归档 10-06-specs-check-ci-gate（含决策回写） |
+| `d8dd13e` | test(trellis): 子代理编译字节稳定闸门——§4.3-1 硬约束补齐断言 |
+| `c4b87f4` | chore(trellis): 归档 10-06-subagent-compile-stable-assertion（含决策回写） |
+| `e5fbbb9` | fix(cli): task help 状态词表对齐写白名单——三处说谎一次清 |
+| `7c5b1a4` | chore(trellis): 归档 10-06-task-help-done-truth |
+| `b19f37f` | fix(cli): 删六处死 --json 声明，护栏扩到声明点方向 |
+| `7e9b73e` | chore(trellis): 归档 10-06-dead-json-flags-guard（含决策回写） |
+| `d7bc9a4` | fix(cli): 已实现选项两侧补登记，五个未文档别名清除 |
+| `a2a734c` | chore(trellis): 归档 10-06-flag-doc-spec-registration-drift（含决策回写） |
+| `e797e09` | fix(cli): 删 workflow --marketplace/-m 恒不可用 flag |
+| `29b1e66` | chore(trellis): 归档 10-06-workflow-marketplace-flag-decision（含决策回写） |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 六个任务全部归档，audit 队列清零；工作区剩并行会话建的 10-07-spec-size-gate-and-causal-layering（planning），不属本会话，未动。
+- 遗留小债：go fix 对 pi_extension_bridge_test.go / prunereport_test.go 的 stringsseq 现代化建议两轮任务都命中，按仓规须单独 chore 提交，建议开独立任务处置。
+- task help 里「（归档不会抹掉它）」的「它」先行词歧义（任务 3 检查代理发现，属改动前既存文本），待裁决改措辞。
+- master 依旧未 push，节奏由你定。
