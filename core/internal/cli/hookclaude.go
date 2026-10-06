@@ -129,7 +129,11 @@ func (a *App) persistClaudeSessionID(sessionID string) {
 	if envFile == "" {
 		return
 	}
-	line := fmt.Sprintf("export %s=%s\n", claudeEnvSessionVar, sessionID)
+	// 值用单引号包裹：宿主给的 session_id 未经清洗（contextKey 走了
+	// SanitizeKey，这里防御不对称），含空格/元字符时裸拼会把 export 行
+	// 截断甚至执行注入内容。单引号内的单引号按 POSIX 转义。
+	safeID := strings.ReplaceAll(sessionID, "'", `'\''`)
+	line := fmt.Sprintf("export %s='%s'\n", claudeEnvSessionVar, safeID)
 	var kept []string
 	if raw, err := os.ReadFile(envFile); err == nil {
 		for l := range strings.SplitSeq(string(raw), "\n") {
