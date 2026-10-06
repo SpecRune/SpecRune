@@ -156,8 +156,8 @@ func TestHookClaudePersistsEnvFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(envFile)
-	if !strings.Contains(string(raw), "export CLAUDE_CODE_SESSION_ID=s1") {
-		t.Fatalf("env file 应含身份行，got: %q", string(raw))
+	if !strings.Contains(string(raw), "export CLAUDE_CODE_SESSION_ID='s1'") {
+		t.Fatalf("env file 应含身份行（单引号包裹），got: %q", string(raw))
 	}
 
 	// 第二次（resume 换了 session_id）+ 文件里有用户行：旧身份行被滤掉、
@@ -179,8 +179,30 @@ func TestHookClaudePersistsEnvFile(t *testing.T) {
 	if !strings.Contains(content, "export MY_TOOL=1") {
 		t.Errorf("用户行必须保留，got: %q", content)
 	}
-	if !strings.Contains(content, "export CLAUDE_CODE_SESSION_ID=s2") {
-		t.Errorf("新身份行应在，got: %q", content)
+	if !strings.Contains(content, "export CLAUDE_CODE_SESSION_ID='s2'") {
+		t.Errorf("新身份行应在（单引号包裹），got: %q", content)
+	}
+}
+
+// TestHookClaudeEnvFileEscapesHostileSessionID 校验身份行的 shell 安全：
+// 宿主给的 session_id 含空格/单引号时，裸拼会截断 export 甚至执行注入
+// 内容；必须单引号包裹并对内嵌单引号转义。
+func TestHookClaudeEnvFileEscapesHostileSessionID(t *testing.T) {
+	root := newHookClaudeRepo(t)
+	envFile := filepath.Join(t.TempDir(), "env.sh")
+	app, _, _ := newHookClaudeApp(t,
+		hookEvent(t, map[string]any{"session_id": "evil' id; touch /tmp/pwned", "cwd": root, "hook_event_name": "UserPromptSubmit", "prompt": "x"}),
+		map[string]string{"CLAUDE_ENV_FILE": envFile})
+	if err := app.cmdHookClaude(nil); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(envFile)
+	if strings.Contains(string(raw), "ID=evil' id") {
+		t.Fatalf("值未包裹直接裸拼进 export 行: %q", string(raw))
+	}
+	want := "export CLAUDE_CODE_SESSION_ID='evil'\\'' id; touch /tmp/pwned'"
+	if !strings.Contains(string(raw), want) {
+		t.Fatalf("身份行应单引号包裹并转义内嵌单引号，want %q, got %q", want, string(raw))
 	}
 }
 
