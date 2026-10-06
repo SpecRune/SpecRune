@@ -299,16 +299,20 @@ func ResolveTaskDir(target, repoRoot string) (string, error) {
 		candidate = found
 	}
 
-	resolved, err := filepath.EvalSymlinks(candidate)
-	if err != nil {
-		resolved, err = filepath.Abs(candidate)
-		if err != nil {
-			return "", fmt.Errorf("无法解析任务目录 %q: %w", target, err)
-		}
-	}
 	rootResolved, err := filepath.EvalSymlinks(repoRoot)
 	if err != nil {
 		rootResolved = repoRoot
+	}
+	resolved, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
+		// 不存在也放行（预检、尚未创建的路径），退化为字面路径。基准
+		// 换到 rootResolved：root 前缀含符号链接时（如 macOS 的 /var）
+		// 字面 candidate 与解析后的 tasksResolved 分家，仓库内目录会
+		// 被误报成「不在 tasks 之内」（ResolveTaskRef 同病）。
+		resolved = filepath.Clean(candidate)
+		if rest, ok := strings.CutPrefix(candidate, repoRoot+string(filepath.Separator)); ok {
+			resolved = filepath.Join(rootResolved, rest)
+		}
 	}
 	tasksLexical := TasksDir(rootResolved)
 	tasksResolved, err := filepath.EvalSymlinks(tasksLexical)

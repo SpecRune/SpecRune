@@ -314,11 +314,12 @@ func ResolveTaskRef(ref, repoRoot string) (string, error) {
 	}
 	resolved, err := filepath.EvalSymlinks(candidate)
 	if err != nil {
-		// 不存在也允许（创建任务时需要），退化为字面路径（candidate 由
-		// root 拼出已是绝对路径）。基准换到 realRoot：root 前缀含符号
-		// 链接时（如 macOS 的 /var）字面量路径与 realRoot 分家，仓库
-		// 内路径会被 within 误判成逃逸。
-		resolved = candidate
+		// 不存在也允许（创建任务时需要），退化为字面路径。基准换到
+		// realRoot：root 前缀含符号链接时（如 macOS 的 /var）字面量
+		// 路径与 realRoot 分家，仓库内路径会被 within 误判成逃逸。
+		// 绝对引用可能不带 root 前缀（物理形式），换不了基准，但清洗
+		// 不能丢——脏路径会外泄给调用方。
+		resolved = filepath.Clean(candidate)
 		if rest, ok := strings.CutPrefix(candidate, root+string(filepath.Separator)); ok {
 			resolved = filepath.Join(realRoot, rest)
 		}
