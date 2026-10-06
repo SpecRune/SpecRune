@@ -179,7 +179,7 @@ func homedirGuardMessage(command string) string {
 // =============================================================================
 
 func (a *App) cmdUpdate(args []string) error {
-	flags := parseArgs(args, "dry-run", "force", "skip-all", "create-new", "allow-downgrade", "migrate", "yes", "json", "help", "h")
+	flags := parseArgs(args, "dry-run", "force", "skip-all", "create-new", "allow-downgrade", "migrate", "yes", "help", "h")
 	// §14「帮助路径不得触发执行」：短路必须落在**任何**副作用之前。update 会
 	// 剪写清单、建备份、改模板、写版本戳与 .gitattributes——「敲了 --help 却把
 	// 项目改了」是这里最坏的一种失控，所以位置紧跟 parseArgs，在 repoRoot、
@@ -752,7 +752,7 @@ func (a *App) printChangeSummary(changes *trellis.ChangeAnalysis, root string) {
 // =============================================================================
 
 func (a *App) cmdUninstall(args []string) error {
-	flags := parseArgs(args, "yes", "dry-run", "json", "help", "h")
+	flags := parseArgs(args, "yes", "dry-run", "help", "h")
 	// 短路必须在剪清单（PruneOrphanManifestKeys 的 Persist 分支会写盘）与
 	// 删除计划之前——见 cmdUpdate 的同一条说明。
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {

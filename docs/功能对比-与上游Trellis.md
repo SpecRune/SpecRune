@@ -275,16 +275,16 @@
 | ~~内存缓存上限可配，防长跑无界增长~~ **已消解** | ~~只有磁盘侧 50 份快照上限；内存缓存无上限~~ → 常驻版曾以「桥内会话上下文缓存上限 256 条」收口（§25.2 / §26.3）；per-call 改写后**进程内缓存整体删除**（§26.3 作废），无缓存即无无界增长的对象 | 🚫 已消解 |
 | ~~崩溃恢复「连续失败 3 次后停止重试并在 TUI 明确告警」~~ **已消解** | ~~`EnsureDaemon` 无重试计数，无告警载体~~ → 熔断 3 次 / 冷却 30s **本来就实现在两个 TS 侧**（`MAX_SPAWN_FAILURES` / `RETRY_COOLDOWN_MS`），并被规格 §26.5 收为契约 | 🚫 已消解（前提本身是 daemon） |
 | ~~`daemon.reload` 重载配置与规范索引~~ **已随守护进程一并删除** | 零调用者（方法常量 + handler switch，无客户端）——10 个死方法之一 | 🚫 已删除 |
-| 用注入快照做前缀字节稳定的回归验证（§8） | §27 补上了**逐轮稳定段**的自动化闸门：同段两次不落盘、变段落一份（`session_snapshot_test.go` + `TestHookServeRoundTrip` 家族）；稳定段 hash 即字节稳定的可观测口径。子代理 `context.compile` 的 `CompileResult.Stable` / `PreviousSnapshotID` 仍**无测试断言**，渲染层 `sessionctx_render_test.go` 覆盖的是另一段 | **中**：逐轮路径已闭环，子代理路径仍缺断言 |
+| 用注入快照做前缀字节稳定的回归验证（§8） | §27 补上了**逐轮稳定段**的自动化闸门：同段两次不落盘、变段落一份（`session_snapshot_test.go` + `TestHookServeRoundTrip` 家族）；稳定段 hash 即字节稳定的可观测口径。**子代理路径也已闭环（2026-10-06）**：`compile_stable_test.go` 锁首次基线、同段两次 `Stable=true`、变化段失配、角色分桶隔离（`injection-chain.md` §11 必测表已同步） | ✓ 已闭环 |
 | 归档时生成任务摘要并回写规范（§7 #597） | **已闭环（2026-10-05，§44）**：`ArchiveTask` 在所有硬校验之后把 design.md 的决策段与备选段提取出来，回写进 `.trellis/spec/<layer>/decisions/`；`specrune specs` 正常收录，自动提交带上新文件 | ✓ 已闭环 |
 | 「上下文编译逻辑只存在于 Go 一处」（§4.3-5 单实现） | **已消解（2026-09-27）**：6 个 RPC 方法 daemon 已分发、CLI 一律本地直调（`workflow.phase` / `task.rename` / `task.validate` / `task.listContext` / `snapshot.get` / `snapshot.diff`）——跨进程自调用塌陷后**只塌成一条路径**，「同一逻辑两套路径」在结构上不再可能 | 🚫 已消解 |
 | ~~`record.md` 出现在控制台任务产物枚举里~~ **已随 v0.4.0 控制台删除而消解** | 枚举随 `internal/console` 删除；常量 `FileRecord` 也已零调用方删除（2026-10-05，`10-05-dead-code-cleanup`），`record.md` 在 `core/` 内零出现 | 🚫 已消解 |
 | 未登记在规格的已实现选项 | `init --dir`、`init --json`、`snapshot show --full`、`inject --quiet`、`mem --include-children`、`session record --content-file/--stdin/--idempotency-key`、`context --mode` 取值清单（~~`console --no-daemon`~~ 读盘已升为唯一路径不再是选项，§6.1-7；~~`daemon status` 的开机自启行~~ 随自启删除；~~`console --addr/--open`~~ 随 v0.4.0 控制台删除） | 低：规格漂移 |
-| 解析但从不读取的选项 | `update --json`、`uninstall --json`（声明即死，两文件内无 `boolFlag("json")`）；`task set-branch/base-branch/scope/meta` 的 `--json`（`taskSetField` 无任何 json 分支，§15.2 已自认是「同族怪癖」）；`workflow --marketplace` / `-m` 被读但只用于触发硬错误「离线构建不可用」 | 低 |
-| `--json` 护栏只锁一个方向 | `json_style_test.go` 自称覆盖「全部 33 处 `boolFlag("json")`」，但它扫的是**调用点**不是**声明点**——「用了 json 就必须 return」有守护，「声明了 json 就必须用」没有，所以上表三条死 flag 至今无人拦 | 中：护栏给了「已覆盖」的错觉 |
-| `task help` 与实现不一致 | 帮助把 `done` 列进可用状态、示例演示 `task set-status <ref> done`，而 §36 已把 `done` 移出写白名单——实测退出码 2。文档面说谎比不写更坏 | 中 |
+| 解析但从不读取的选项 | ~~`update --json`、`uninstall --json`（声明即死，两文件内无 `boolFlag("json")`）；`task set-branch/base-branch/scope/meta` 的 `--json`（`taskSetField` 无任何 json 分支，§15.2 已自认是「同族怪癖」）~~ **六处已删（2026-10-06）**；`workflow --marketplace` / `-m` 被读但只用于触发硬错误「离线构建不可用」（处置中） | 低 |
+| ~~`--json` 护栏只锁一个方向~~ **已补（2026-10-06）** | `json_style_test.go` 新增 `TestJSONFlagDeclarationsHaveReaders`：AST 扫描全部 `parseArgs` 声明，声明 `"json"` 的函数必须有读点；flags 原样下传的路由器进具名豁免名单（现仅 `mem.go:cmdMem`）。变异验证：声明加回即红 | ✓ 已闭环 |
+| ~~`task help` 与实现不一致~~ **已修（2026-10-06）** | 帮助词表改四值、解绑描述改为真话（仅 canceled 解绑）、示例改 `completed`；`TestTaskHelpStatusVocabulary` 从 `TaskStatusValues()` 派生正向断言 + `\bdone\b` 负向黑名单 | ✓ 已修 |
 | `init` 的未文档选项 | `initHelp` 与根帮助都没列 `--dir` / `--platform` / `--json`；`--dev` / `--desc` / `--root` / `--contextKey` 是未文档别名 | 低 |
-| `specs --check` 未接进 CI | 闸门本身齐（退出码 0/1/2、`--json` 不豁免），但 `ci.yml` 只跑 `task test` / `task lint` / `task build`，**没有任何测试拿真实规格树跑 `CheckSpecRefs`**（`speccheck_test.go` 全用夹具）。本仓真跑一次是 50 条 `path-example` + 0 条真错误、退出 0，但这靠人记得跑 | **中高**：文档反复称其为「CI 闸门」，实际无自动触发路径 |
+| ~~`specs --check` 未接进 CI~~ **已接（2026-10-06）** | `speccheck_gate_test.go` 拿本仓真实规格树跑 `CheckSpecRefs`，非 `path-example` 问题即红；锚点缺失 `t.Fatal` 不跳过。缓存洞在调用层堵死：`Taskfile` test 首行前置 `-count=1` 聚焦跑 + 守护测试锁正则 | ✓ 已接 |
 | ~~死常量 `trellis.DirContext` 全仓无引用~~ **已删（2026-10-05，`10-05-dead-code-cleanup`）** | 同批另删 `trellis.FileRecord`；两个常量在全仓（含 `core/` 与 spec）均零引用；同批另删 14 个零调用方符号 | ✓ 已删 |
 
 ---

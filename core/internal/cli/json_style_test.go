@@ -707,3 +707,143 @@ func isRawJSONBoolRead(idx *ast.IndexExpr) bool {
 	v, err := strconv.Unquote(lit.Value)
 	return err == nil && v == "json"
 }
+
+// ---------------------------------------------------------------------------
+// 声明点护栏：声明了 --json 必须有用点
+// ---------------------------------------------------------------------------
+
+// TestJSONFlagDeclarationsHaveReaders 锁 json 纪律的另一半。读点护栏
+// （jsonCheckpoints 表）只锁「用了 json 必须 return」；本测试锁「声明了
+// json 必须用」——2026-10-06 清掉的六处死声明（update / uninstall /
+// taskSetField 族）靠读点表天然失明，活了多个审计周期。
+//
+// 判据：parseArgs 参数列表出现字符串字面量 `"json"` 的外层函数，函数体内
+// 必须存在 boolFlag("json")（或 flag("json")）读点。同函数而非同文件：
+// A 命令的读点不能给 B 命令的声明作证。真出现 flags 原样下传的
+// pass-through 模式时，进 jsonPassThroughDeclarations 豁免名单并写理由。
+//
+// 无静默跳过路径（与 scanJSONFile 同一条纪律）：字面量经 strconv.Unquote
+// 折叠，反引号/转义写法的 `json` 一样算数；落不到任何具名函数的声明
+// （顶层 var 初始化 / FuncLit）直接报错而不是跳过——跳过就是给下一处
+// 「声明即死」留后门。
+func TestJSONFlagDeclarationsHaveReaders(t *testing.T) {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("读取包目录失败: %v", err)
+	}
+	fset := token.NewFileSet()
+	for _, e := range entries {
+		name := e.Name()
+		// 测试文件里的 parseArgs 调用不是声明点，与 scanJSONCheckpoints 同一约定。
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, perr := parser.ParseFile(fset, name, nil, 0)
+		if perr != nil {
+			t.Fatalf("解析 %s 失败: %v", name, perr)
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				// 顶层 var 初始化 / FuncLit 里的 parseArgs json 声明没有外层
+				// 函数可归属读点，无法进入下面的同函数判定——报错而不是跳过，
+				// 与 scanJSONFile 对落不到具名函数的读点同一条规则。
+				if gd, isGen := decl.(*ast.GenDecl); isGen {
+					ast.Inspect(gd, func(n ast.Node) bool {
+						call, isCall := n.(*ast.CallExpr)
+						if !isCall {
+							return true
+						}
+						if _, declares := parseArgsJSONDeclaration(call); declares {
+							t.Errorf("%s 顶层初始化里的 json 声明没有外层函数——护栏无法定位读点，落不进任何命令函数的 parseArgs 调用应当删除", fset.Position(call.Pos()))
+						}
+						return true
+					})
+				}
+				continue
+			}
+			declAt := token.NoPos
+			ast.Inspect(fn, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				if at, declares := parseArgsJSONDeclaration(call); declares {
+					declAt = at
+				}
+				return true
+			})
+			if declAt == token.NoPos {
+				continue
+			}
+			hasRead := false
+			ast.Inspect(fn, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok || (sel.Sel.Name != "boolFlag" && sel.Sel.Name != "flag") {
+					return true
+				}
+				if len(call.Args) == 0 {
+					return true
+				}
+				lit, ok := call.Args[0].(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					return true
+				}
+				v, err := strconv.Unquote(lit.Value)
+				if err == nil && v == "json" {
+					hasRead = true
+				}
+				return true
+			})
+			if !hasRead {
+				key := name + ":" + fn.Name.Name
+				if reason, exempt := jsonPassThroughDeclarations[key]; exempt {
+					_ = reason // 豁免名单的值是给人读的理由；机制上命中即放行
+					continue
+				}
+				pos := fset.Position(declAt)
+				t.Errorf("%s:%d %s 声明了 --json 却没有任何读点——声明即死是静默说谎。"+
+					"修复二选一：删掉声明；或真加 boolFlag(\"json\") 分支（须以 return 收尾，"+
+					"并登记进 jsonCheckpoints 表）。flag(\"json\") 只在读字符串参数时合法，"+
+					"bool 选项用 boolFlag。flags 原样下传的路由器进 "+
+					"jsonPassThroughDeclarations 豁免名单。",
+					pos.Filename, pos.Line, fn.Name.Name)
+			}
+		}
+	}
+}
+
+// parseArgsJSONDeclaration 判定一次调用是不是 `parseArgs(..., "json", ...)`，
+// 命中时返回调用位置。字面量经 strconv.Unquote 折叠（与 isRawJSONBoolRead
+// 同法）：反引号与转义写法的 json 一样算声明，裸比对 `lit.Value == "\"json\""`
+// 会漏掉它们——读点侧折叠而声明侧裸比对，等于给换写法的死声明留口子。
+func parseArgsJSONDeclaration(call *ast.CallExpr) (token.Pos, bool) {
+	id, ok := call.Fun.(*ast.Ident)
+	if !ok || id.Name != "parseArgs" {
+		return token.NoPos, false
+	}
+	for _, arg := range call.Args {
+		lit, ok := arg.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			continue
+		}
+		if v, err := strconv.Unquote(lit.Value); err == nil && v == "json" {
+			return call.Pos(), true
+		}
+	}
+	return token.NoPos, false
+}
+
+// jsonPassThroughDeclarations 豁免名单：flags 原样下传的路由器函数。
+// 声明发生在路由器的 parseArgs，读点在接收同一 argSet 的子命令 handler 里
+// （那些读点本身仍受 jsonCheckpoints 表逐条覆盖，handler 删读点会让表测试
+// 先红）。豁免必须具名 + 写理由，不做「同文件即可」式的模糊放宽——那会让
+// A 命令的读点给 B 命令的声明作证。
+var jsonPassThroughDeclarations = map[string]string{
+	"mem.go:cmdMem": "路由器：flags 解析一次后原样传给 memList/memSearch/memContext/" +
+		"memExtract/memProjects，--json 的读点在各 handler（已进 jsonCheckpoints 表）",
+}
