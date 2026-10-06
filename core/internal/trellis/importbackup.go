@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"specrune/internal/trellis/ccplatform"
 )
 
 // import 备份/恢复（10-02-trellis）：接管前全量快照与文件级回拷。
@@ -62,7 +64,13 @@ func shouldExcludeFromFullBackup(relativePath string) bool {
 // 平台装配），返回备份目录（无内容时返回空串）。
 func CreateFullBackup(cwd string) (string, error) {
 	timestamp := time.Now().UTC().Format(backupTimestampLayout)
-	backupDir := filepath.Join(cwd, DirWorkflow, ".backup-"+timestamp)
+	// 目录名带 import- 段：与 updater 的 CreateBackup 共用同一套
+	// backupTimestampLayout，若同秒先后运行，裸 .backup-<ts> 会被
+	// 「目录已存在即复用」合并成一份——而 update 的快照排除
+	// /tasks/ /workspace/ /spec/，「全量快照」悄悄窄化，restore 回不来
+	// 用户数据。名字分家后永不互撞；ListBackups / --restore 对两种
+	// 前缀都认。
+	backupDir := filepath.Join(cwd, DirWorkflow, ".backup-import-"+timestamp)
 	// 同秒重复调用（连跑两次 import）复用首次目录且不再写：合并快照
 	// 会混入前次补缺产物（如 .gitattributes），恢复 undo 的「备份里
 	// 有→不删」判据随即失灵；保持快照 = 首次时刻。
@@ -139,7 +147,10 @@ func ListBackups(root string) []BackupEntry {
 			continue
 		}
 		entry := BackupEntry{Name: e.Name(), Path: filepath.Join(root, DirWorkflow, e.Name())}
-		if when, perr := time.Parse(backupTimestampLayout, strings.TrimPrefix(e.Name(), ".backup-")); perr == nil {
+		// 时间戳剥离要兼容两种目录名：import 的 .backup-import-<ts> 与
+		// updater 的 .backup-<ts>（历史上 import 也用过后者的形态）。
+		ts := strings.TrimPrefix(strings.TrimPrefix(e.Name(), ".backup-"), "import-")
+		if when, perr := time.Parse(backupTimestampLayout, ts); perr == nil {
 			entry.When = when
 		}
 		if files, ferr := os.ReadDir(entry.Path); ferr == nil {
@@ -244,6 +255,24 @@ func RestoreBackup(root, backupName string, dryRun bool) (*RestoreResult, error)
 		if _, err := os.Lstat(abs); err != nil {
 			continue // 现场也没有（从未补缺/已移除）
 		}
+		// settings.json 是混合所有权：装配清单只记「我们动过它」，整删会
+		// 把用户导入后自己加的键一并带走。改走条目级擦除——只剥本工具
+		// 写的 hook 条目与 env，剥到全空才删文件。
+		if rel == ccplatform.SettingsPath {
+			if dryRun {
+				res.Removed = append(res.Removed, rel+"（条目擦除，其余键保留）")
+				continue
+			}
+			scrubbed, serr := scrubClaudeSettingsFile(abs)
+			if serr != nil {
+				res.Failed = append(res.Failed, filepath.ToSlash(rel)+": "+serr.Error())
+				continue
+			}
+			if scrubbed {
+				res.Removed = append(res.Removed, filepath.ToSlash(rel))
+			}
+			continue
+		}
 		if dryRun {
 			res.Removed = append(res.Removed, filepath.ToSlash(rel))
 			continue
@@ -255,4 +284,25 @@ func RestoreBackup(root, backupName string, dryRun bool) (*RestoreResult, error)
 		res.Removed = append(res.Removed, filepath.ToSlash(rel))
 	}
 	return res, nil
+}
+
+// scrubClaudeSettingsFile 对 restore 移除面里的 settings.json 做条目级
+// 擦除：只剥本工具写的 hook 条目与 env（ScrubClaudeSettings），剥到全空
+// 才删文件；没有本工具痕迹时一字不动。返回「文件是否被改动/删除」。
+func scrubClaudeSettingsFile(abs string) (bool, error) {
+	raw, err := os.ReadFile(abs)
+	if err != nil {
+		return false, err
+	}
+	res := ScrubClaudeSettings(string(raw))
+	if res.FullyEmpty {
+		return true, os.Remove(abs)
+	}
+	if res.Content == string(raw) {
+		return false, nil
+	}
+	if err := WriteFileAtomic(abs, []byte(res.Content), 0o644); err != nil {
+		return false, err
+	}
+	return true, nil
 }
