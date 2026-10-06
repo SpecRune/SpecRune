@@ -669,6 +669,9 @@ func summaryFrom(t *trellis.TaskInfo, statuses map[string]string, activeRef stri
 	if v, ok := raw["archiveMonth"].(string); ok {
 		s.ArchiveMonth = v
 	}
+	if v, ok := raw["specRefs"].([]string); ok {
+		s.SpecRefs = v
+	}
 	return s
 }
 

@@ -334,23 +334,40 @@ func FindTask(repoRoot, ref string) (*TaskInfo, error) {
 // TaskSummaryOf 构造任务的精简视图。
 func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) map[string]any {
 	dir := t.Directory
+	// manifest 一趟读双用：contextCnt（全部条目数）与 specRefs（指向规范层
+	// 的条目，看板「共享规范」关联组的数据锚，与 Rust data.rs 同步产出）。
+	implRows, _ := ReadContextFile(filepath.Join(dir, FileImplementJL))
+	checkRows, _ := ReadContextFile(filepath.Join(dir, FileCheckJL))
 	summary := map[string]any{
-		"dir":       t.DirName,
-		"name":      t.Name(),
-		"title":     t.Title,
-		"status":    t.Status,
-		"priority":  t.Priority,
-		"assignee":  t.Assignee,
-		"children":  t.Children,
-		"childDone": countDone(t.Children, statuses),
-		"createdAt": t.CreatedAt(),
-		"hasPrd":    fileExists(filepath.Join(dir, FilePRD)),
-		"hasDesign": fileExists(filepath.Join(dir, FileDesign)),
-		"hasImpl":   fileExists(filepath.Join(dir, FileImplement)),
-		"path":      dir,
-		"active":    t.DirName == activeRef,
-		"contextCnt": countContextEntries(filepath.Join(dir, FileImplementJL)) +
-			countContextEntries(filepath.Join(dir, FileCheckJL)),
+		"dir":        t.DirName,
+		"name":       t.Name(),
+		"title":      t.Title,
+		"status":     t.Status,
+		"priority":   t.Priority,
+		"assignee":   t.Assignee,
+		"children":   t.Children,
+		"childDone":  countDone(t.Children, statuses),
+		"createdAt":  t.CreatedAt(),
+		"hasPrd":     fileExists(filepath.Join(dir, FilePRD)),
+		"hasDesign":  fileExists(filepath.Join(dir, FileDesign)),
+		"hasImpl":    fileExists(filepath.Join(dir, FileImplement)),
+		"path":       dir,
+		"active":     t.DirName == activeRef,
+		"contextCnt": len(implRows) + len(checkRows),
+	}
+	specSet := map[string]bool{}
+	for _, r := range append(implRows, checkRows...) {
+		if strings.HasPrefix(r.File, ".trellis/spec/") {
+			specSet[r.File] = true
+		}
+	}
+	if len(specSet) > 0 {
+		refs := make([]string, 0, len(specSet))
+		for p := range specSet {
+			refs = append(refs, p)
+		}
+		sort.Strings(refs) // 确定性输出，parity 对照要求逐元素一致
+		summary["specRefs"] = refs
 	}
 	if t.Package != "" {
 		summary["package"] = t.Package
@@ -377,14 +394,6 @@ func countDone(children []string, statuses map[string]string) int {
 		}
 	}
 	return done
-}
-
-func countContextEntries(path string) int {
-	entries, err := ReadContextFile(path)
-	if err != nil {
-		return 0
-	}
-	return len(entries)
 }
 
 // ReadContextFile 读取 implement.jsonl / check.jsonl。
