@@ -448,6 +448,11 @@ split into smaller questions with one research agent each; they may run in
 parallel. Three deep passes over the parts beat one shallow pass over the
 whole.
 
+Before each dispatch, record what the sub-agent is handed:
+` + "`specrune dispatch <slug>`" + ` writes a dispatch slip
+(` + "`.dispatch/<slug>.json`" + `) listing the compiled inputs and the git
+revision — the ledger the report's evidence card answers to.
+
 #### 1.3 Configure context ` + "`[required · once]`" + `
 
 Curate ` + "`implement.jsonl`" + ` and ` + "`check.jsonl`" + ` — one JSON object per line:
