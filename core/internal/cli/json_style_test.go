@@ -185,6 +185,11 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			app, _ := jsonProject(t)
 			return jsonCLI(app, "specs", "--check", "--json")
 		}},
+	{anchor: "doctor.go:cmdDoctor#1", kind: jsonGate, note: "research 校验（载荷先出，退出码后判）",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "doctor", "--json")
+		}},
 	{anchor: "context.go:cmdInject#1", kind: jsonGate, note: "逐轮状态面包屑",
 		run: func(t *testing.T) jsonRun {
 			app, _ := jsonProject(t)

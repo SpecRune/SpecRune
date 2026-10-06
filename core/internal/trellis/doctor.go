@@ -1,0 +1,237 @@
+package trellis
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// doctor.go 实现 `specrune doctor`（需求规格 §48）：把 §47 的提示词层
+// 契约升级为 core 可校验。manifest 引用与 research 报告证据卡的漏写、
+// 写坏、引用悬空显式报出；漏卡可 --fix 自动补——只往保守方向补，
+// 永不替宿主猜结论（§47 附表裁决）。
+
+// DoctorResult 是一次 doctor 运行的产物。条目全部带相对仓库根的文件
+// 定位，人读直接可行动；JSON 消费方按 Errors/Warnings/Fixed 三组取。
+type DoctorResult struct {
+	Errors   []string
+	Warnings []string
+	Fixed    []string
+}
+
+// OK 仅看 errors：无卡是 fail-soft 的 warning（§47.2 旧格式合法），
+// 不拦退出码。
+func (r *DoctorResult) OK() bool { return len(r.Errors) == 0 }
+
+// Doctor 扫描全部活跃任务的 manifest 与 research 报告。
+// archive/ 豁免——历史档案不改写、不追责（§48.1）；没有 tasks/ 的
+// 项目无可校验，恒绿。
+func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
+	var res DoctorResult
+	entries, err := os.ReadDir(TasksDir(repoRoot))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return res, nil
+		}
+		return res, err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() && e.Name() != DirArchive {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		doctorTask(repoRoot, name, fix, &res)
+	}
+	return res, nil
+}
+
+func doctorTask(repoRoot, name string, fix bool, res *DoctorResult) {
+	taskDir := filepath.Join(TasksDir(repoRoot), name)
+
+	// manifest 引用悬空（§48.2）：jsonl 里的 file 指向不存在的文件。
+	// context compile 对缺失文件是静默跳过——子代理拿到的上下文比
+	// 清单薄，而没人知道少了什么，这正是 doctor 要堵的静默。
+	for _, jf := range []string{FileImplementJL, FileCheckJL} {
+		rows, err := ReadContextFile(filepath.Join(taskDir, jf))
+		if err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s/%s/%s: 读取失败: %v", DirWorkflow, DirTasks, name, err))
+			continue
+		}
+		for _, row := range RealEntries(rows) {
+			if !repoFileExists(repoRoot, row.File) {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s/%s/%s/%s: manifest 引用悬空: %s", DirWorkflow, DirTasks, name, jf, row.File))
+			}
+		}
+	}
+
+	researchDir := filepath.Join(taskDir, DirResearch)
+	rdEntries, err := os.ReadDir(researchDir)
+	if err != nil {
+		return // 无 research/ 目录：任务可以没有调查产物
+	}
+	for _, f := range rdEntries {
+		if f.IsDir() || !strings.HasSuffix(f.Name(), ".md") {
+			continue
+		}
+		rel := fmt.Sprintf("%s/%s/%s/%s/%s", DirWorkflow, DirTasks, name, DirResearch, f.Name())
+		path := filepath.Join(researchDir, f.Name())
+		raw, rerr := os.ReadFile(path)
+		if rerr != nil {
+			res.Errors = append(res.Errors, rel+": 读取失败: "+rerr.Error())
+			continue
+		}
+		card := parseEvidenceCard(string(raw))
+		if !card.has {
+			if !fix {
+				res.Warnings = append(res.Warnings, rel+": 无证据卡（旧格式；doctor --fix 可自动补 INCONCLUSIVE 卡）")
+				continue
+			}
+			if werr := prependEvidenceCard(path, repoRoot); werr != nil {
+				res.Errors = append(res.Errors, rel+": 补卡失败: "+werr.Error())
+				continue
+			}
+			res.Fixed = append(res.Fixed, rel)
+			continue
+		}
+		validateCard(repoRoot, rel, card, res)
+	}
+}
+
+// validateCard 按 §48.2 校验一张已存在的卡。坏卡只报不修：内容性
+// 错误是人的判断，机器修卡等于替宿主编证据。
+func validateCard(repoRoot, rel string, card evidenceCard, res *DoctorResult) {
+	// status：三选一必声明其一（§47.1）。缺键与非三值同罪——都意味着
+	// 这份报告没说清「查到了、没查到、还是没查清」。
+	switch card.status {
+	case "VERIFIED", "INCONCLUSIVE", "NOT_FOUND":
+	default:
+		res.Errors = append(res.Errors, fmt.Sprintf("%s: 坏卡: status %q 非三值（VERIFIED/INCONCLUSIVE/NOT_FOUND）", rel, card.status))
+	}
+	// revision：缺失即无版本锚点，过期检测无从谈起（§47.1）。
+	if strings.TrimSpace(card.revision) == "" {
+		res.Errors = append(res.Errors, rel+": 坏卡: revision 缺失")
+	}
+	// VERIFIED 的结论必须有据可查；空列表与缺键同罪（§48.2 末条）。
+	if card.status == "VERIFIED" && len(card.paths) == 0 {
+		res.Errors = append(res.Errors, rel+": 坏卡: status 为 VERIFIED 但 sources 为空")
+	}
+	if card.badEntry {
+		res.Errors = append(res.Errors, rel+": 坏卡: sources 条目缺 path")
+	}
+	// 证据悬空：来源文件不存在即结论无据可查。相对路径按仓库根解析，
+	// 绝对路径按文件系统（research 可能引用仓库外文档，§47.1）。
+	for _, p := range card.paths {
+		if !repoFileExists(repoRoot, p) {
+			res.Errors = append(res.Errors, rel+": 证据悬空: "+p)
+		}
+	}
+}
+
+// repoFileExists 判断路径存在且非目录：相对路径按仓库根解析，绝对路径按
+// 文件系统（research 可能引用仓库外文档，§47.1）。
+func repoFileExists(repoRoot, p string) bool {
+	if filepath.IsAbs(p) {
+		return fileExists(p)
+	}
+	return fileExists(filepath.Join(repoRoot, p))
+}
+
+// evidenceCard 是 research 报告头部的登记表（§47.1）。解析不求全：
+// 只取 doctor 要校验的键，卡内多余键原样忽略。
+type evidenceCard struct {
+	has           bool // 文件带闭合的 frontmatter
+	status        string
+	revision      string
+	paths         []string // sources[].path
+	hasSourcesKey bool
+	badEntry      bool // sources 列表项存在但没有 path 键
+}
+
+// parseEvidenceCard 手写解析，不引 YAML 依赖：卡的键集固定
+// （status/sources/revision/auto），行级解析足够；YAML 的富语法不在
+// 卡的契约里，出现在卡里反而是坏格式的信号——按键行匹配自然忽略。
+func parseEvidenceCard(content string) evidenceCard {
+	var card evidenceCard
+	if !strings.HasPrefix(content, "---\n") {
+		return card
+	}
+	lines := strings.Split(content[len("---\n"):], "\n")
+	end := -1
+	for i, ln := range lines {
+		if strings.TrimSpace(ln) == "---" {
+			end = i
+			break
+		}
+	}
+	if end < 0 {
+		// 未闭合的 --- 不是卡：正文照旧，按无卡处理而不是误报坏卡。
+		return card
+	}
+	card.has = true
+	inSources := false
+	for _, ln := range lines[:end] {
+		trimmed := strings.TrimSpace(ln)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(trimmed, "status:"):
+			card.status = cardValue(trimmed, "status:")
+			inSources = false
+		case strings.HasPrefix(trimmed, "revision:"):
+			card.revision = cardValue(trimmed, "revision:")
+			inSources = false
+		case strings.HasPrefix(trimmed, "auto:"):
+			inSources = false
+		case strings.HasPrefix(trimmed, "sources:"):
+			card.hasSourcesKey = true
+			inSources = true
+		case inSources && strings.HasPrefix(trimmed, "- "):
+			if strings.HasPrefix(trimmed, "- path:") {
+				card.paths = append(card.paths, cardValue(trimmed, "- path:"))
+			} else {
+				card.badEntry = true
+			}
+		}
+	}
+	return card
+}
+
+// cardValue 取「key: value」的 value，剥行内注释。
+func cardValue(line, key string) string {
+	v := strings.TrimSpace(strings.TrimPrefix(line, key))
+	if i := strings.Index(v, " #"); i >= 0 {
+		v = strings.TrimSpace(v[:i])
+	}
+	return v
+}
+
+// prependEvidenceCard 给无卡报告补一张保守卡（§48.3）：INCONCLUSIVE
+// 是唯一允许机器代填的状态；sources 恒空——没有 .dispatch/ 底单
+// （§47.4 第三条）之前机器不编造来源；auto: true 让后续运行把补的
+// 卡当合法卡校验，不重复补。
+func prependEvidenceCard(path, repoRoot string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	card := fmt.Sprintf("---\nstatus: INCONCLUSIVE\nsources: []\nrevision: %s\nauto: true\n---\n", doctorRevision(repoRoot))
+	return WriteFileAtomic(path, append([]byte(card), raw...), 0o644)
+}
+
+// doctorRevision 补卡时的版本锚。锚的是补卡时刻的 HEAD——补卡发生在
+// 现在，报告没有更早的锚可考；非 git 目录 fail-soft 记时间戳（§47.1 注）。
+func doctorRevision(repoRoot string) string {
+	if code, out, _ := RunGit([]string{"rev-parse", "HEAD"}, repoRoot); code == 0 {
+		if rev := strings.TrimSpace(out); rev != "" {
+			return rev
+		}
+	}
+	return time.Now().UTC().Format(time.RFC3339)
+}
