@@ -20,6 +20,14 @@
 # 指针查找位与 Go 侧同（SessionPath）：.trellis/.runtime/sessions/<contextKey>.json。
 # 假工程里该文件由 harness 夹具写入，键名 current_task 与 keyCurrentTask 一致。
 
+# 测试用 PATH 隔离（只留本脚本所在目录）防「测到真 specrune」，但脚本自身
+# 需要 coreutils 工具。系统路径只在脚本内部追加：插件侧 spawn 看到的 PATH
+# 依旧不含 tr/grep 之外的任何可执行二进制，「退回裸名 specrune」的防退化
+# 断言强度不变。找不到工具时必须大声死，不许静默 exit 0——那会被插件判成
+# 注入链死亡，症状与协议 bug 无法区分（2026-10-06 CI 事故即此）。
+PATH="$PATH:/usr/bin:/bin"
+command -v tr >/dev/null 2>&1 || { echo "fake-cli: PATH 上没有 coreutils（tr）" >&2; exit 3; }
+
 # ── 流式解帧：读头到空行为止，再按 Content-Length 精确读载荷 ──────────────
 len=""
 while IFS= read -r line; do
