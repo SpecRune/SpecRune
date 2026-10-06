@@ -164,7 +164,7 @@ linters:
 是否破坏 `CGO_ENABLED=0`。
 
 > **2026-09-28 实测（`go mod tidy` 后）**：`fsnotify` 与 `x/sys` 从直接依赖
-> 消失——前者只服务 `daemon/watch.go`，后者只服务 `platform/peercred*`，
+> 消失——前者只服务 daemon 的 watcher，后者只服务 platform 包的 peercred 探测，
 > 均随守护进程删除；`x/sys` 仅因 sqlite 依赖链保留为 indirect。缓存失效改用
 > 哨兵文件 mtime 比对（需求规格 §26.3）。数字与 `core/go.mod` 的 require
 > 块一一对应，改依赖先改这里。
@@ -251,7 +251,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 - **~~`go test` 下禁止拉起守护进程**：任何会触发惰性启动链路的测试包必须带
   TestMain 设置 `SPECRUNE_NO_DAEMON_SPAWN=1`~~ **已随守护进程删除（2026-09-27）**——
   注入链改为宿主 spawn **自己的子进程**、父子同生共死，递归拉起在结构上不可能
-  （这正是 2026-09-25 事故的根治），闸门与 `internal/daemon` 的 server 测试一并退休。
+  （这正是 2026-09-25 事故的根治），闸门与 daemon 包的 server 测试一并退休。
   **留下的教训**：闸门是事故的补丁，父子同生共死才是结构上的修复。
 - **~~测试不得在用户级仓库注册表留残留~~** **已随 `repos.json` 与注册表删除而失效**
   （规格 §22 墓碑）。**同类纪律仍然有效**：哨兵文件与桥内缓存不得跨测试残留——
@@ -319,8 +319,8 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
     任何调用点，而 `timeout → noteFailure()` 的那一行整个缺失——两者都能通过
     「函数存在」类断言。
   - **跨语言/跨进程的宿主代码，Go 测试进程加载不了它，就起子进程真跑**。
-    本仓已有先例：`piplatform/extension_e2e_test.go` 与
-    `ocplatform/plugin_e2e_test.go` 用 node 的 type stripping 加载真 `.ts` 资产
+    本仓已有先例：`trellis/piplatform/extension_e2e_test.go` 与
+    `trellis/ocplatform/plugin_e2e_test.go` 用 node 的 type stripping 加载真 `.ts` 资产
     装进假宿主跑；本次新增 `cli/bridge_parity_e2e_test.go` 对**两侧跑同一批场景、
     同一套断言**，这正是「一侧有、一侧无时红」的达成方式。
   - **那两个既有 harness 在 Windows 上 skip 不是本质限制**，原因是它们��假 CLI
@@ -356,7 +356,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 - **`workflow.md` 里有两种占位符，形态相近而语义相反：`{task}` 要填，`<task>` 不能填。**
   - `{task}`（花括号）是**待填的模板槽位**，逐轮渲染时必须填成
     `active.BreadcrumbID(root)`（需求规格 §42）。三处副本共 16 处：native 6
-    （`scaffold.go:283/296/312/325/341/351`）、tdd 4（`workflowtemplates.go:145/162/178/189`）、
+    （`trellis/scaffold.go:283/296/312/325/341/351`）、tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、
     安装副本 6（`.trellis/workflow.md:139/152/168/181/197/207`），**6 个含槽位的块各 1 处**
     （`no_task` 与 `delegated` 两块**不含**槽位，见 `workflow.go:510-511`）。
   - `<task>`（尖括号）是**命令示例里的读法**——`specrune task show <task>` 这类，是上游
@@ -435,8 +435,8 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   git switch -c feature/<主题>
   ```
 
-- 命名沿用既有形态：`feature/<主题>`（如 `feature/remove-console-api`）、
-  `research/<主题>`（如 `research/subagent-compat`）。
+- 命名沿用既有形态：`feature/<主题>`、`research/<主题>`（历史分支的主题段如
+  remove-console-api、subagent-compat）。
 - **改完才发现站在 master 上**：`git switch -c <branch>` 会把未提交的工作区
   改动一并带过去——先切再提交，不要先提交再搬迁。
 - **spec / docs 变更跟随所在分支，不另开分支**（2026-10-05 裁决）。规范更新是

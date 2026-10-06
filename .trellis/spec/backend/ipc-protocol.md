@@ -374,7 +374,7 @@ type (
 
 | 物 | 状态 | 出处 |
 |---|---|---|
-| JSON-RPC 方法注册与编解码（`ipc/jsonrpc.go`） | **文件已删**（守护进程删除，需求规格 §26.1） | `ipc/methods.go:5-11` 注释留档 |
+| JSON-RPC 方法注册与编解码（**文件已删**） | **文件已删**（守护进程删除，需求规格 §26.1） | `ipc/methods.go:5-11` 注释留档 |
 | `ErrUnauthorized`（访问令牌） | **文件已删** | 见 `error-handling.md` 退役注 |
 | `RepoStatus` DTO | **随 console 包删除**（v0.4.0） | `ipc/methods.go:6-7` |
 | HTTP `/api/*` 契约 | **已删除**（fork 改 Rust 直读磁盘） | `disk-format.md` 抬头 |

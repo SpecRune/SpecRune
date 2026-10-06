@@ -170,7 +170,7 @@
 | 根帮助意图路由 | 无 | 「我想做 X → 用哪条命令」速查段 + 根级别名文档化（`tasks`/`spec`/`snapshots`） | ⬆ |
 | 输出样式体系 | 纯文本 | `internal/ui` + lipgloss v2 一色一义 + huh v2 交互组件；非 TTY / `NO_COLOR` 零 ANSI；`--json` 逐字节不变（§20） | ⬆ |
 | 环境变量契约 | 无 | §13：每个读取点必须登记，`env_contract_test.go` 三类守护 | ⬆ |
-| 规格引用校验 | 无 | `specrune specs --check`：`index-ref` / `path-ref` / `section-ref` 三类悬空引用，退出码 1/0/2 | ⬆ |
+| 规格引用校验 | 无 | `specrune specs --check`：`index-ref` / `path-ref` / `section-ref` 三类真错误决定退出码 1/0/2；另归类 `path-example`（占位模式、机器本地路径、Go 包路径、行号锚点）照样逐条输出但不计退出码（需求规格 §12.5） | ⬆ |
 | 退出码分层 | 约定式 | `UsageError` = 2、失败 = 1、`silentExit` 不打印噪声 | ⬆ |
 | IPC 参数完整性 | 不适用 | §16：CLI 行为开关必须原样过 IPC；「未提交」不得谎报 | ⬆ |
 

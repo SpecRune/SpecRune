@@ -340,10 +340,20 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 	if err != nil {
 		return err
 	}
-	// 退出码与输出形态无关（§12.2）：悬空即 1，json 也不例外，
+	// 退出码与输出形态无关（§12.2）：真错误即 1，json 也不例外，
 	// 否则 CI 里 --json 会让闸门静默失效。
+	//
+	// 但**只有真错误计入退出码**（§12.5）：path-example 是被归类的文档示例
+	// （占位模式、机器本地路径、Go 包路径、已核对过的行号锚点），解析不出是
+	// 应该的。它们照样逐条输出——「已分类」一旦退化成「已隐藏」，连审计都做不了。
+	real := 0
+	for _, p := range problems {
+		if !trellis.IsExampleRef(p) {
+			real++
+		}
+	}
 	code := 0
-	if len(problems) > 0 {
+	if real > 0 {
 		code = 1
 	}
 	if flags.boolFlag("json") {
@@ -363,7 +373,12 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 		fmt.Fprintf(a.Stdout, "  [%s] %s  %s\n", p.Kind, p.Ref, p.Message)
 	}
 	if len(problems) > 0 {
-		fmt.Fprintf(a.Stdout, "\n共 %d 个悬空引用。\n", len(problems))
+		fmt.Fprintf(a.Stdout, "\n共 %d 个悬空引用：真错误 %d、文档示例 %d。\n",
+			len(problems), real, len(problems)-real)
+		if real == 0 {
+			fmt.Fprintln(a.Stdout, "示例不计入退出码（§12.5）——但逐条列在上面，请人眼扫一遍。")
+			return nil
+		}
 		// 正文已经输出，用 silentExit 避免把清单再渲染成一遍错误噪声。
 		return &silentExit{code: code}
 	}

@@ -109,18 +109,18 @@ var ErrCanceled        = errors.New("交互已取消")                   // ui/p
 `trellis/active.go:916` 的 `errNoSessionIdentity`、
 `trellis/active.go:1039` 的 `ErrNoTaskRecord`（**导出但属 trellis 内部约定**，
 不构成跨包 API）。按平台分文件时，不支持的平台返回明确的
-「不支持」错误，**不静默成功**（~~`platform/openurl_other.go` 走
+「不支持」错误，**不静默成功**（~~platform 包的 openurl 分支走
 `ErrNoBrowser` 同一路径~~ 例随 v0.4.0 platform 包删除，纪律不变；
 `ErrNoBrowser` 同批退役，见下方退役注）。
 
-> **2026-09-27 退役**：`ErrUnauthorized`（访问令牌，出自已删的 `ipc/jsonrpc.go`）、
-> `ErrNotInitialized`（运行时目录，出自已删的 `platform/dirs.go`）——两者的对象
+> **2026-09-27 退役**：`ErrUnauthorized`（访问令牌，出自已删的 JSON-RPC 注册表文件）、
+> `ErrNotInitialized`（运行时目录，出自已删的 platform 目录探测）——两者的对象
 > （鉴权面、用户级目录）均已消失。
 >
 > **2026-09-29 复核**：`ErrUnsafeName`（`trellis/paths.go`）与
-> `errAutostartUnsupported`（`platform/autostart_other.go`）在本文件上一版被列为
+> `errAutostartUnsupported`（platform 包的自启动探测）在本文件上一版被列为
 > 「继续有效 / 仍在用」，实测**两者在代码中都不存在**（`rg ErrUnsafeName
-> core/internal` 零命中；`internal/platform` 下没有 `autostart_*.go`）。
+> core/internal` 零命中；platform 包已整包删除、其中没有 `autostart_*.go`）。
 > **教训**：把一条引用写进 spec 之后，它就没人再查了——「继续有效」这种措辞
 > 会被下一轮当成既成事实继续引用。**退役段与生效段必须可区分**，见下表。
 >

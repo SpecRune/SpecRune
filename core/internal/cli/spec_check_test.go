@@ -80,3 +80,64 @@ func TestSpecsCheckReportsDanglingWithExitOne(t *testing.T) {
 		t.Fatalf("文本模式应输出校验通过: %s", out.String())
 	}
 }
+
+// §12.5 的退出码契约：示例**照样逐条输出**，但退出码只由真错误决定。
+// 判据「输出里有示例 + 退出码 0」缺一不可——只看退出码会让「已分类」退化成
+// 「已隐藏」，那样连审计都做不了。
+func TestSpecsCheckExamplesStayVisibleButExitZero(t *testing.T) {
+	root, app := initProject(t)
+	if err := os.RemoveAll(filepath.Join(root, ".trellis", "spec")); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(root, ".trellis", "spec", "backend")
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(rel, body string) {
+		fp := filepath.Join(p, rel)
+		if err := os.WriteFile(fp, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("index.md", "# Backend\n\n## Guidelines Index\n\n| 文件 | 覆盖 |\n|------|------|\n"+
+		"| [disk](./disk-format.md) | 磁盘 |\n")
+	// 一条示例（归档占位）+ 一条真错误（指向不存在的文件）
+	write("disk-format.md", "# 磁盘\n\n归档落在 `archive/<YYYY-MM>/`；缺失的是 `core/nope.go`。\n")
+
+	var out strings.Builder
+	app.Stdout = &out
+
+	// 真错误在 → 退出码 1，且示例必须同时出现在输出里
+	err := app.cmdSpecs([]string{"--check"})
+	var se *silentExit
+	if !errors.As(err, &se) || se.code != 1 {
+		t.Fatalf("存在真错误时应返回 silentExit(1)，实际 %v", err)
+	}
+	text := out.String()
+	if !strings.Contains(text, "path-example") || !strings.Contains(text, "archive/<YYYY-MM>/") {
+		t.Fatalf("示例必须逐条出现在输出里: %s", text)
+	}
+	if !strings.Contains(text, "path-ref") || !strings.Contains(text, "core/nope.go") {
+		t.Fatalf("真错误必须照常报出: %s", text)
+	}
+
+	// 补上真错误 → 只剩示例 → 退出码 0，但示例仍在输出里
+	if err := os.MkdirAll(filepath.Join(root, "core"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "core", "nope.go"), []byte("package core\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	app.Stdout = &out
+	if err := app.cmdSpecs([]string{"--check"}); err != nil {
+		t.Fatalf("只剩示例时不应报错（退出码须为 0）: %v", err)
+	}
+	text = out.String()
+	if !strings.Contains(text, "archive/<YYYY-MM>/") {
+		t.Fatalf("退出码转绿后示例仍须可见，否则「已分类」退化成「已隐藏」: %s", text)
+	}
+	if strings.Contains(text, "path-ref") {
+		t.Fatalf("真错误已修好，不应再有 path-ref: %s", text)
+	}
+}
