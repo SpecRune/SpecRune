@@ -119,6 +119,10 @@ type TaskSummary struct {
 	// Active 表示这是当前会话的活跃任务
 	Active bool   `json:"active"`
 	Path   string `json:"path"`
+	// SpecRefs：implement/check manifest 指向 .trellis/spec/ 的条目
+	// （去重、字典序）；无引用省键——看板「共享规范」关联组数据锚，
+	// 与 Rust data.rs 的 spec_refs 同步产出。
+	SpecRefs []string `json:"specRefs,omitempty"`
 }
 
 // TaskListResult 是任务列表结果。
