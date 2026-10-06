@@ -90,6 +90,7 @@ func (a *App) cmdImport(args []string) error {
 		return a.cmdImportRestore(flags)
 	}
 	yes := flags.boolFlag("yes", "y")
+	dryRun := flags.boolFlag("dry-run")
 
 	root := a.resolveImportRoot(flags)
 	if info, err := os.Stat(filepath.Join(root, trellis.DirWorkflow, trellis.FileWorkflowMD)); err != nil || !info.Mode().IsRegular() {
@@ -144,9 +145,22 @@ func (a *App) cmdImport(args []string) error {
 	fmt.Fprintln(a.Stdout, "既有文件一律不动；非受管平台目录零触碰。")
 
 	// ---------------------------------------------------------- 确认闸门
+	// --dry-run 只看计划：上面已把检测与计划打印完，到这里停住，
+	// 不落任何文件（requireInteractive 的指引对主路径从此真实有效）。
+	if dryRun {
+		fmt.Fprintln(a.Stdout, "\n已按 --dry-run 停止：未备份、未补缺、未清理（仅留操作日志）。")
+		return nil
+	}
 	if !yes {
-		if !a.confirmPrompt("执行导入？") {
+		// 两态分开：非交互 shell 拿不到答案，给统一的指引；交互下
+		// 答 n 是用户明确拒绝，如实说「已取消」——不能把拒绝指责成
+		// 「非交互 shell」。
+		if !a.stdinInteractive() {
 			return a.requireInteractive("import")
+		}
+		if !a.confirmPrompt("执行导入？") {
+			fmt.Fprintln(a.Stdout, "已取消。")
+			return nil
 		}
 	}
 

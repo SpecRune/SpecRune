@@ -227,3 +227,24 @@ func TestListBackupsEmptyWhenNoWorkflowDir(t *testing.T) {
 		t.Fatalf("无 .trellis 时应返回空，得到 %d", len(got))
 	}
 }
+
+// TestCreateFullBackupFailsLoudlyOnCopyError 钉「备份是清理删除的安全前提」：
+// 复制失败必须整体报错。旧实现逐项吞错、甚至全部失败时返回 ("", nil)，
+// 调用方据此继续执行清理——现场原件被删而备份缺件，--restore 回拷不到。
+func TestCreateFullBackupFailsLoudlyOnCopyError(t *testing.T) {
+	if IsWindows() {
+		t.Skip("Windows 的 chmod 不构成读取屏障，无法注入复制失败")
+	}
+	dir := t.TempDir()
+	locked := filepath.Join(dir, ".pi/agents/locked.md")
+	writeFile(t, locked, "managed")
+	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Skipf("无法收紧权限，跳过注入用例: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o644) })
+
+	if _, err := CreateFullBackup(dir); err == nil || !strings.Contains(err.Error(), "复制失败") {
+		t.Fatalf("复制失败必须整体报错（清理不得执行），得到: %v", err)
+	}
+}
