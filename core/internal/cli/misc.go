@@ -243,7 +243,7 @@ func (a *App) initHelp() {
 
 用法:
   specrune init [--developer N] [--type T] [--package NAME=PATH]
-                [--pi] [--opencode] [--force]
+                [--pi] [--opencode] [--claude] [--force]
 
 选项:
   --developer <姓名>       本机开发者身份（写进 .developer 与 workspace 目录）
@@ -251,6 +251,7 @@ func (a *App) initHelp() {
   --package <名=路径>      monorepo 包声明（可重复），决定规范目录的铺法
   --pi                    装 Pi 扩展与代理/技能资产（.pi/）
   --opencode              装 OpenCode 插件（.opencode/plugins/specrune.ts）
+  --claude                装 Claude Code hooks（.claude/）
   --force                 覆盖已有文件；对已初始化项目重跑时不弹菜单
   -h, --help              显示本帮助
 
