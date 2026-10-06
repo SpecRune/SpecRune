@@ -23,23 +23,19 @@ const workflowHashKey = trellis.DirWorkflow + "/" + trellis.FileWorkflowMD
 //   - 写入 native 内容后，刷新哈希条目（它就是我们的范本，update 应当保持它）；
 //   - 写入非 native 内容后，移除哈希条目（否则 update 会把它覆盖回 native）。
 //
-// marketplace 模板依赖网络注册表拉取，离线构建不支持——显式报错比静默忽略更诚实。
+// marketplace 模板源有意不做（§6.2 / 需求规格 §3-12「不在范围内」），故本命令
+// 无 --marketplace / -m flag：误用会被 stdlib flag 当未定义 flag 拒绝（退出码 1），
+// 不要把它当遗漏补回——补回的前提是先推翻不做的决策。
 func (a *App) cmdWorkflow(args []string) error {
 	fs := flag.NewFlagSet("workflow", flag.ContinueOnError)
 	listFlag := fs.Bool("list", false, "列出可用模板并退出")
 	template := fs.String("template", "", "要切换到的模板 id（native / tdd）")
 	templateShort := fs.String("t", "", "同 --template")
-	marketplace := fs.String("marketplace", "", "自定义市场源（离线构建不支持）")
-	marketplaceShort := fs.String("m", "", "同 --marketplace")
 	force := fs.Bool("force", false, "覆盖被改动过的 workflow.md 而不询问")
 	createNew := fs.Bool("create-new", false, "写入 workflow.md.new 而非替换当前 workflow")
 
 	if err := a.parseFlagSet(fs, args); err != nil {
 		return err
-	}
-
-	if *marketplace != "" || *marketplaceShort != "" {
-		return fmt.Errorf("marketplace 模板源在离线构建中不可用：workflow 仅内置 native / tdd")
 	}
 
 	tmplID := *template
