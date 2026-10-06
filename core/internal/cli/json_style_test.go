@@ -1,0 +1,622 @@
+package cli
+
+// `--json` 路径永不触碰样式层（`cli-command-surface.md` §3）的测试锁。
+//
+// 背景：这条纪律**没有运行时强制**——`internal/ui` 不知道 `--json` 存在，
+// 每个命令全靠自己记得在 `boolFlag("json")` 分支里 `return`。漏掉那一行，
+// 输出就变成「JSON + 一行带 ANSI 的话」，而消费方（CI、agent）不会报错，
+// 只会静默解析失败（机器输出与人类输出混排）。
+//
+// 本文件锁两件事：
+//
+//  1. **逐条覆盖**——`jsonCheckpoints` 把生产代码里每一处 `boolFlag("json")`
+//     逐一列全（不是抽一两个代表），每条真跑命令、看真实输出字节。
+//  2. **清单不与代码分叉**——`TestJSONCheckpointTableMatchesSource` 用 AST
+//     扫生产源码与表逐条比对。下一个人加了检查点却没进表，这里先红。
+//
+// **为什么必须强推 styled 档**：测试注入的 Stdout 是 buffer（非 TTY），
+// `ui.resolve` 因此给 styled=false，样式层在降级档压根不渲染——那样的
+// `--json` 用例即使分支漏了 `return` 也照样全绿，是**空转**的。下面的
+// CLICOLOR_FORCE / COLORTERM 是断言能成立的前提，不是被测行为的一部分：
+//
+//	CLICOLOR_FORCE=1     resolve: (tty || force) → styled=true（ui-guidelines §3）
+//	COLORTERM=truecolor  lipgloss 在**出口处**按此推导 profile，才真吐转义序列
+//
+// 后者的必要性见 `ui-guidelines.md` §6「断言渲染输出必须钉死终端 profile」：
+// 不钉的话同一条断言本地绿、CI 红（探测输入按平台分叉）。
+
+import (
+	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"specrune/internal/trellis"
+)
+
+// jsonKind 区分一处 `boolFlag("json")` 是「输出出口检查点」还是「别的读法」。
+type jsonKind int
+
+const (
+	// jsonGate：`if flags.boolFlag("json")` 且分支以 `return` 收尾——
+	// 纪律要求的那种形态，也是本表真正要跑命令的那些。
+	jsonGate jsonKind = iota
+	// jsonRead：同一 token 的其他读法（取反守卫、参数传递）。
+	// 它们不产生输出出口，但同样在本表里点名，免得「33」这个数被悄悄改小。
+	jsonRead
+)
+
+func (k jsonKind) String() string {
+	if k == jsonGate {
+		return "gate"
+	}
+	return "read"
+}
+
+// jsonRun 是一次命令执行留下的两个流与退出码。
+type jsonRun struct {
+	stdout, stderr string
+	code           int
+}
+
+// jsonCheckpointCase 是检查点表的一行。锚点 `file.go:func#n` 里的 n 是该函数
+// 内第几处 `boolFlag("json")`（按源码位置）——比行号耐改，改上面的代码
+// 不会让这张表失效，而新增/删除检查点一定让 n 或集合变样。
+type jsonCheckpointCase struct {
+	anchor string
+	kind   jsonKind
+	note   string
+	run    func(t *testing.T) jsonRun
+}
+
+// 每一行都必须真跑出一条恰好一个 JSON 值的 stdout，因此**不设 wantJSON 开关**：
+// 曾有过这样一个字段，而 33 行全是 true——一个永远为真的开关只会诱导下一个人
+// 把它翻成 false，那样单值 JSON 断言就无声消失，且没有任何东西会红。
+// read 行同样断言：那处读法所在命令的 --json 输出本就该是一个 JSON 值
+// （载荷由同一命令里的 gate 分支或它喂给的那个函数产出）。
+
+// jsonCheckpoints 覆盖生产代码里全部 33 处 `boolFlag("json")`：
+// 30 处 gate（task 13 / context 5 / mem 5 / snapshot 3 / session 4）
+// 加 3 处 read（context 1 / init 2）。总数由
+// TestJSONCheckpointTableMatchesSource 与源码双向比对锁死。
+var jsonCheckpoints = []jsonCheckpointCase{
+	// ---------------- task.go：13 处，全部 gate ----------------
+	{anchor: "task.go:taskCreate#1", kind: jsonGate, note: "建任务（--no-start：不碰会话指针）",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "task", "create", "契约", "--slug", "js1", "--description", "d", "--no-start", "--json")
+		}},
+	{anchor: "task.go:taskStart#1", kind: jsonGate, note: "启动任务",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			ref := jsonTask(t, app, "js2")
+			return jsonCLI(app, "task", "start", ref, "--context-key", "json-ck", "--json")
+		}},
+	{anchor: "task.go:taskCurrent#1", kind: jsonGate, note: "查当前任务（有活跃任务）",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			ref := jsonTask(t, app, "js3")
+			jsonCLI(app, "task", "start", ref, "--context-key", "json-ck")
+			return jsonCLI(app, "task", "current", "--context-key", "json-ck", "--json")
+		}},
+	{anchor: "task.go:taskFinish#1", kind: jsonGate, note: "收尾（有活跃任务才有 PreviousRef）",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			ref := jsonTask(t, app, "js4")
+			jsonCLI(app, "task", "start", ref, "--context-key", "json-ck")
+			return jsonCLI(app, "task", "finish", "--context-key", "json-ck", "--json")
+		}},
+	{anchor: "task.go:taskList#1", kind: jsonGate, note: "列活跃与归档任务",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			jsonTask(t, app, "js5")
+			return jsonCLI(app, "task", "list", "--json")
+		}},
+	{anchor: "task.go:taskShow#1", kind: jsonGate, note: "任务详情",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			ref := jsonTask(t, app, "js6")
+			return jsonCLI(app, "task", "show", ref, "--json")
+		}},
+	{anchor: "task.go:taskArchive#1", kind: jsonGate, note: "归档（--no-commit：测试不产生提交）",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			ref := jsonTask(t, app, "js7")
+			return jsonCLI(app, "task", "archive", ref, "--no-commit", "--json")
+		}},
+	{anchor: "task.go:taskRename#1", kind: jsonGate, note: "改名",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			ref := jsonTask(t, app, "js8")
+			return jsonCLI(app, "task", "rename", ref, "js8b", "--json")
+		}},
+	{anchor: "task.go:taskAddContext#1", kind: jsonGate, note: "追加上下文条目",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			ref := jsonTask(t, app, "js9")
+			return jsonCLI(app, "task", "add-context", ref, "implement", "docs/需求规格.md", "契约依据", "--json")
+		}},
+	{anchor: "task.go:taskListContext#1", kind: jsonGate, note: "列上下文条目",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			ref := jsonTask(t, app, "js10")
+			return jsonCLI(app, "task", "list-context", ref, "--json")
+		}},
+	{anchor: "task.go:taskValidate#1", kind: jsonGate, note: "校验（载荷先出，退出码后判）",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			ref := jsonTask(t, app, "js11")
+			return jsonCLI(app, "task", "validate", ref, "--json")
+		}},
+	{anchor: "task.go:taskLinkSubtask#1", kind: jsonGate, note: "链接子任务（remove-subtask 走同一处检查点）",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			parent := jsonTask(t, app, "js12p")
+			child := jsonTask(t, app, "js12c")
+			return jsonCLI(app, "task", "add-subtask", parent, child, "--json")
+		}},
+	{anchor: "task.go:taskSetStatus#1", kind: jsonGate, note: "写状态",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			ref := jsonTask(t, app, "js13")
+			return jsonCLI(app, "task", "set-status", ref, "in_progress", "--json")
+		}},
+
+	// ---------------- context.go：5 处 gate + 1 处 read ----------------
+	{anchor: "context.go:cmdContext#1", kind: jsonRead,
+		note: "读法不是出口：把 json 传给 localSessionContext，让它直接产出载荷",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "context", "--json")
+		}},
+	{anchor: "context.go:cmdContext#2", kind: jsonGate, note: "会话上下文输出",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "context", "--json")
+		}},
+	{anchor: "context.go:specsCheck#1", kind: jsonGate, note: "规格引用校验（--check）",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "specs", "--check", "--json")
+		}},
+	{anchor: "context.go:cmdInject#1", kind: jsonGate, note: "逐轮状态面包屑",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "inject", "--json")
+		}},
+	{anchor: "context.go:cmdPackages#1", kind: jsonGate, note: "包与规范目录信息",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "packages", "--json")
+		}},
+	{anchor: "context.go:cmdSpecs#1", kind: jsonGate, note: "列规范文件",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "specs", "--json")
+		}},
+
+	// ---------------- mem.go：5 处，全部 gate ----------------
+	{anchor: "mem.go:memList#1", kind: jsonGate, note: "列会话",
+		run: func(t *testing.T) jsonRun {
+			return jsonMemCLI(t, "list")
+		}},
+	{anchor: "mem.go:memSearch#1", kind: jsonGate, note: "检索会话",
+		run: func(t *testing.T) jsonRun {
+			return jsonMemCLI(t, "search", "memory")
+		}},
+	{anchor: "mem.go:memProjects#1", kind: jsonGate, note: "按项目聚合",
+		run: func(t *testing.T) jsonRun {
+			return jsonMemCLI(t, "projects")
+		}},
+	{anchor: "mem.go:memContext#1", kind: jsonGate, note: "下钻单会话",
+		run: func(t *testing.T) jsonRun {
+			return jsonMemCLI(t, "context")
+		}},
+	{anchor: "mem.go:memExtract#1", kind: jsonGate, note: "抽取对话",
+		run: func(t *testing.T) jsonRun {
+			return jsonMemCLI(t, "extract")
+		}},
+
+	// ---------------- misc.go：3 处 gate + 2 处 read ----------------
+	{anchor: "misc.go:cmdInit#1", kind: jsonRead,
+		note: "读法不是出口：取反守卫——给了 --json 就不弹重初始化菜单",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonFreshApp(t)
+			return jsonCLI(app, "init", "--platform", "none", "--json")
+		}},
+	{anchor: "misc.go:cmdInit#2", kind: jsonRead,
+		note: "读法不是出口：把 json 传给 runInit，真正打 JSON 的是 misc.go:runInit",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonFreshApp(t)
+			return jsonCLI(app, "init", "--platform", "none", "--json")
+		}},
+	{anchor: "misc.go:cmdSnapshot#1", kind: jsonGate, note: "列注入快照",
+		run: func(t *testing.T) jsonRun {
+			app, root := jsonProject(t)
+			jsonSnapshot(t, root, "块一")
+			return jsonCLI(app, "snapshot", "list", "--json")
+		}},
+	{anchor: "misc.go:cmdSnapshot#2", kind: jsonGate, note: "看单条快照",
+		run: func(t *testing.T) jsonRun {
+			app, root := jsonProject(t)
+			id := jsonSnapshot(t, root, "块一")
+			return jsonCLI(app, "snapshot", "show", id, "--json")
+		}},
+	{anchor: "misc.go:cmdSnapshot#3", kind: jsonGate, note: "两份快照对比",
+		run: func(t *testing.T) jsonRun {
+			app, root := jsonProject(t)
+			from := jsonSnapshot(t, root, "块一")
+			to := jsonSnapshot(t, root, "块二（多一行）\n第二行")
+			return jsonCLI(app, "snapshot", "diff", from, to, "--json")
+		}},
+
+	// ---------------- session.go：4 处，全部 gate ----------------
+	{anchor: "session.go:cmdSessionLog#1", kind: jsonGate, note: "按关键词检索 journal",
+		run: func(t *testing.T) jsonRun {
+			return jsonCLI(jsonJournalApp(t), "session", "log", "--grep", "会话1", "--json")
+		}},
+	{anchor: "session.go:cmdSessionLog#2", kind: jsonGate, note: "取单条会话全文",
+		run: func(t *testing.T) jsonRun {
+			return jsonCLI(jsonJournalApp(t), "session", "log", "--session", "1", "--json")
+		}},
+	{anchor: "session.go:cmdSessionLog#3", kind: jsonGate, note: "列最近会话",
+		run: func(t *testing.T) jsonRun {
+			return jsonCLI(jsonJournalApp(t), "session", "log", "--json")
+		}},
+	{anchor: "session.go:cmdSessionRecord#1", kind: jsonGate, note: "记录会话（--no-commit：测试不产生提交）",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "session", "record", "--title", "json 契约", "--no-commit", "--json")
+		}},
+}
+
+// ---------------------------------------------------------------------------
+// 夹具
+// ---------------------------------------------------------------------------
+
+// jsonFreshApp 造一个还没初始化过的项目 App（`init` 的前置）。
+func jsonFreshApp(t *testing.T) (*App, string) {
+	t.Helper()
+	return newInitApp(t)
+}
+
+// jsonProject 造一个已 init 且已 git init 的项目 App。git 是 create / archive
+// 的前置：base_branch 解析与归档校验都要碰 git，少了它行为会偏离真实使用
+// （与 newGapTestApp 同一条理由）。
+func jsonProject(t *testing.T) (*App, string) {
+	t.Helper()
+	app, root, _ := newGapTestApp(t)
+	return app, root
+}
+
+// jsonJournalApp 造一个带两条 journal 记录的仓库 App。
+func jsonJournalApp(t *testing.T) *App {
+	t.Helper()
+	root := sessionLogFixture(t, "alice", 2)
+	return &App{
+		Version: "test", Stdout: &strings.Builder{}, Stderr: &strings.Builder{},
+		Stdin: strings.NewReader(""), Cwd: root,
+	}
+}
+
+// jsonTask 建一个任务，返回它的引用（MM-DD-slug）。
+func jsonTask(t *testing.T, app *App, slug string) string {
+	t.Helper()
+	if err := app.cmdTask([]string{"create", "标题", "--slug", slug, "--description", "d", "--no-start"}); err != nil {
+		t.Fatalf("create %s: %v", slug, err)
+	}
+	return time.Now().Format("01-02") + "-" + slug
+}
+
+// jsonSnapshot 落一条注入快照，返回其 id。
+func jsonSnapshot(t *testing.T, root, block string) string {
+	t.Helper()
+	rec := &trellis.SnapshotRecord{
+		Meta: trellis.SnapshotMeta{
+			ID: trellis.NewSnapshotID(), TaskRef: "json-ck", TaskName: "契约任务",
+			Agent: "implement", CreatedAt: "2026-10-06T00:00:00Z",
+		},
+		Block: block,
+	}
+	if err := trellis.SaveSnapshot(root, rec); err != nil {
+		t.Fatalf("落快照失败: %v", err)
+	}
+	return rec.Meta.ID
+}
+
+// jsonReset 清空两个流。夹具（init、建任务）留在同一个 buffer 里的输出必须先
+// 清掉——否则被检的就不是被测命令的输出了。
+func jsonReset(app *App) {
+	if b, ok := app.Stdout.(*strings.Builder); ok {
+		b.Reset()
+	}
+	if b, ok := app.Stderr.(*strings.Builder); ok {
+		b.Reset()
+	}
+}
+
+// jsonCLI 走 `App.Run`（真实入口，含分发）跑一条命令，返回两个流与退出码。
+//
+// 走 Run 而不是直调 cmdXxx：直调时即使分发 switch 少了一个 case，这里照样
+// 通过——`help_test.go` 的 TestEveryCommandShortCircuitsHelp 已记过这条教训。
+func jsonCLI(app *App, args ...string) jsonRun {
+	jsonReset(app)
+	res := jsonRun{code: app.Run(args)}
+	if b, ok := app.Stdout.(*strings.Builder); ok {
+		res.stdout = b.String()
+	}
+	if b, ok := app.Stderr.(*strings.Builder); ok {
+		res.stderr = b.String()
+	}
+	return res
+}
+
+// jsonMemCLI 造一份隔离的会话库与一个只服务本次调用的 App。
+//
+// mem 族不落在 SpecRune 仓库里（它读宿主的会话库），所以这里不建项目；
+// `--cwd` 显式给出，免得作用域退化成 global。`context` / `extract` 的第一个
+// 位置参数是会话 id，其余子命令不是。
+func jsonMemCLI(t *testing.T, sub string, rest ...string) jsonRun {
+	t.Helper()
+	isolateMemHome(t)
+	cwd := t.TempDir()
+	id := seedCLIClaude(t, cwd)
+	app := &App{
+		Version: "test", Stdout: &strings.Builder{}, Stderr: &strings.Builder{},
+		Stdin: strings.NewReader(""), Cwd: cwd,
+	}
+	argv := []string{"mem", sub}
+	if sub == "context" || sub == "extract" {
+		argv = append(argv, id)
+	}
+	argv = append(argv, rest...)
+	return jsonCLI(app, append(argv, "--cwd", cwd, "--json")...)
+}
+
+// ---------------------------------------------------------------------------
+// 测试
+// ---------------------------------------------------------------------------
+
+// TestJSONCheckpointsNeverTouchStyle 逐条跑全部检查点，断言**实际输出字节**
+// 里没有 ANSI 转义序列，且 stdout 恰好是一个 JSON 值。
+//
+// 断言点选输出而非「某分支调用了 printJSON」：后者锁不住纪律——
+// printJSON 之后补一行 `a.ui().OK(...)` 的破坏形态照样全绿，而这正是
+// spec §11 点名的反例。
+func TestJSONCheckpointsNeverTouchStyle(t *testing.T) {
+	// 断言能成立的前提，见文件头：让样式层真的渲染转义序列。
+	t.Setenv("CLICOLOR_FORCE", "1")
+	t.Setenv("COLORTERM", "truecolor")
+
+	for _, tc := range jsonCheckpoints {
+		t.Run(tc.anchor, func(t *testing.T) {
+			got := tc.run(t)
+			if res := got.stdout; strings.Contains(res, "\x1b") {
+				t.Errorf("stdout 混入 ANSI 转义序列（--json 分支碰了样式层）:\n%q", res)
+			}
+			if res := got.stderr; strings.Contains(res, "\x1b") {
+				t.Errorf("stderr 混入 ANSI 转义序列:\n%q", res)
+			}
+			assertSingleJSON(t, got)
+		})
+	}
+}
+
+// assertSingleJSON 断言 stdout 恰好是一个 JSON 值——不只是「里面有一段能解析」。
+//
+// 用 Unmarshal 而不是 json.Compact 比对：printJSON 走 MarshalIndent（缩进是
+// 有意的），Compact 会把它压掉再比，逐条误报。Unmarshal 自己就拒绝顶层值之后
+// 的非空白内容（"after top-level value"），尾部混排照样抓得到。
+func assertSingleJSON(t *testing.T, got jsonRun) {
+	t.Helper()
+	var probe any
+	if err := json.Unmarshal([]byte(got.stdout), &probe); err != nil {
+		t.Fatalf("stdout 不是恰好一个 JSON 值（命令多半没走到 --json 检查点，退出码 %d）: %v\nstdout=%q\nstderr=%q",
+			got.code, err, got.stdout, got.stderr)
+	}
+}
+
+// TestStyledPathIsObservable 防「断言空转」：同一批环境变量下，文本路径**必须**
+// 能吐出转义序列。少了这一条，上面那些用例可能在样式层压根不渲染的环境里
+// 全绿——那时它们锁的是「输出里没有本来就不会有的东西」。
+func TestStyledPathIsObservable(t *testing.T) {
+	t.Setenv("CLICOLOR_FORCE", "1")
+	t.Setenv("COLORTERM", "truecolor")
+
+	app, _ := jsonProject(t)
+	jsonTask(t, app, "obs")
+	got := jsonCLI(app, "task", "list")
+	if !strings.Contains(got.stdout, "\x1b") {
+		t.Fatalf("文本路径在强制 styled 下仍无转义序列，--json 断言将空转:\n%q", got.stdout)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 表与源码的分叉守护
+// ---------------------------------------------------------------------------
+
+// jsonSite 是从源码里扫出的一处 `boolFlag("json")`。
+type jsonSite struct {
+	anchor string
+	kind   jsonKind
+}
+
+// TestJSONCheckpointTableMatchesSource 锁「表与代码不分叉」。
+//
+// 这是 R2 的守护断言：漏掉的检查点等于没锁，而**清单漏登记**比漏测试更隐蔽
+// ——新加一处 `--json` 分支、忘了往表里加一行，用例照样全绿。这里用 AST 扫
+// 生产源码（AST 而非正则：`flags.boolFlag("json")` 在注释与字符串里出现不算数），
+// 与表双向比对：
+//
+//	源码有、表里没有 → 报错（新检查点漏登记）
+//	表里有、源码没有 → 报错（检查点已删，表该跟着删）
+//	两边都在但 kind 不同 → 报错（出口被改成读法，或反过来）
+//
+// kind 的判据是「调用是否落在某个 if 的条件里，且那个 if 以 return 收尾」：
+// 取反守卫（misc.go:cmdInit#1，条件里取反、body 是 switch）与参数传递
+// （context.go:cmdContext#1，落在 if 的 init 语句里）都不是输出出口；
+// 而 spec 点名的反例——漏掉 return ——正是「body 不以 return 收尾」。
+func TestJSONCheckpointTableMatchesSource(t *testing.T) {
+	found := scanJSONCheckpoints(t)
+
+	declared := map[string]jsonKind{}
+	for _, tc := range jsonCheckpoints {
+		if prev, dup := declared[tc.anchor]; dup {
+			t.Errorf("表里锚点重复: %s（已登记的 kind=%s）", tc.anchor, prev)
+		}
+		declared[tc.anchor] = tc.kind
+	}
+
+	for anchor, site := range found {
+		gotKind, ok := declared[anchor]
+		switch {
+		case !ok:
+			t.Errorf("源码新增了检查点 %s（%s），但没登记进 jsonCheckpoints 表——"+
+				"请补一行并真跑命令断言它的输出", anchor, site.kind)
+		case gotKind != site.kind:
+			t.Errorf("检查点 %s 的形态变了：源码是 %s，表里写的是 %s。"+
+				"漏掉 return 或改了判据都在这里露出来", anchor, site.kind, gotKind)
+		}
+	}
+	for anchor, kind := range declared {
+		if _, ok := found[anchor]; !ok {
+			t.Errorf("表里的 %s（%s）在生产源码里已不存在，请删掉这一行", anchor, kind)
+		}
+	}
+
+	if len(jsonCheckpoints) != len(found) {
+		t.Errorf("检查点总数：表 %d / 源码 %d，两者不等即有一处漏登记。"+
+			"spec §3 记的是 33 处，改动它必须同时改 spec", len(jsonCheckpoints), len(found))
+	}
+}
+
+// scanJSONCheckpoints 用 AST 扫出生产代码里全部 `boolFlag("json")`，锚点为
+// `文件.go:函数名#该函数内第几处`。
+// 用 os.ReadDir + ParseFile 而不是 parser.ParseDir：后者已废弃（且它按**包名**
+// 分组、忽略 build tag），而本表要的恰恰是「逐个 .go 文件」。
+func scanJSONCheckpoints(t *testing.T) map[string]jsonSite {
+	t.Helper()
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatalf("读取包目录失败: %v", err)
+	}
+	fset := token.NewFileSet()
+	out := map[string]jsonSite{}
+	for _, e := range entries {
+		name := e.Name()
+		// 测试文件里的同名调用不是检查点。
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, perr := parser.ParseFile(fset, name, nil, 0)
+		if perr != nil {
+			t.Fatalf("解析 %s 失败: %v", name, perr)
+		}
+		for _, site := range scanJSONFile(t, fset, file, name) {
+			out[site.anchor] = site
+		}
+	}
+	return out
+}
+
+// scanJSONFile 扫一个文件里的全部 `boolFlag("json")` 调用点。
+func scanJSONFile(t *testing.T, fset *token.FileSet, file *ast.File, name string) []jsonSite {
+	// 先收集函数与 if，后面靠「谁最小且包含它」判断归属。
+	var funcDecls []*ast.FuncDecl
+	var ifs []*ast.IfStmt
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch v := n.(type) {
+		case *ast.FuncDecl:
+			funcDecls = append(funcDecls, v)
+		case *ast.IfStmt:
+			ifs = append(ifs, v)
+		}
+		return true
+	})
+	inner := func(from, to token.Pos) int {
+		best, bestWidth := -1, token.Pos(0)
+		for i := range ifs {
+			if ifs[i].Pos() <= from && to <= ifs[i].End() {
+				if width := ifs[i].End() - ifs[i].Pos(); best < 0 || width < bestWidth {
+					best, bestWidth = i, width
+				}
+			}
+		}
+		return best
+	}
+
+	type hit struct {
+		pos  token.Pos
+		kind jsonKind
+		fn   string
+	}
+	var hits []hit
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || !isBoolFlagJSON(call) {
+			return true
+		}
+		var fn string
+		for _, fd := range funcDecls {
+			if fd.Pos() <= call.Pos() && call.End() <= fd.End() {
+				fn = fd.Name.Name
+				break
+			}
+		}
+		if fn == "" {
+			// 兜底而非放行：调用点不属于任何具名函数（顶层 var 初始化、闭包、
+			// 方法值……）时没有锚点，若在此静默跳过，就多出一条「加检查点却
+			// 既不进表也不报错」的后门——那正是本测试存在的理由要防的形态。
+			t.Errorf("%s:%d 有 boolFlag(\"json\") 不落在任何具名函数内"+
+				"（顶层 var 初始化或闭包），本表无法给它锚点。"+
+				"请把它挪进具名函数，或在 jsonCheckpoints 里补一行",
+				name, fset.Position(call.Pos()).Line)
+			return true
+		}
+		kind := jsonRead
+		if i := inner(call.Pos(), call.End()); i >= 0 {
+			v := ifs[i]
+			inCond := v.Cond.Pos() <= call.Pos() && call.End() <= v.Cond.End()
+			body := v.Body.List
+			endsInReturn := len(body) > 0 && isReturnStmt(body[len(body)-1])
+			if inCond && endsInReturn {
+				kind = jsonGate
+			}
+		}
+		hits = append(hits, hit{pos: call.Pos(), kind: kind, fn: fn})
+		return true
+	})
+
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].pos < hits[j].pos })
+	seen := map[string]int{}
+	out := make([]jsonSite, 0, len(hits))
+	for _, h := range hits {
+		seen[h.fn]++
+		out = append(out, jsonSite{
+			anchor: name + ":" + h.fn + "#" + strconv.Itoa(seen[h.fn]),
+			kind:   h.kind,
+		})
+	}
+	return out
+}
+
+func isReturnStmt(s ast.Stmt) bool {
+	_, ok := s.(*ast.ReturnStmt)
+	return ok
+}
+
+// isBoolFlagJSON 认 `<任意>.boolFlag("json")`，跳过 boolFlag 的其他参数形态。
+func isBoolFlagJSON(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "boolFlag" || len(call.Args) == 0 {
+		return false
+	}
+	lit, ok := call.Args[0].(*ast.BasicLit)
+	return ok && lit.Kind == token.STRING && strings.Trim(lit.Value, `"`) == "json"
+}

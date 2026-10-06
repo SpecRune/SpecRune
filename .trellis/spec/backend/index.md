@@ -99,14 +99,16 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
 8. **含样式的输出必须经 `internal/ui` 的 `Env`**，业务代码不得手写 ANSI 转义，
    也不得 `fmt.Print` 到原始流——降级剥离发生在出口处，绕过它就会把转义序列
    漏进管道。**`--json` 绕过 ui 是纪律不是机制**：没有运行时强制，
-   全包 33 个检查点**无测试锁**——每个命令在 `boolFlag("json")` 分支里自己
-   `return`（见 [cli-command-surface.md](./cli-command-surface.md) §3）。
+   全包 33 处 `boolFlag("json")`（30 处出口检查点 + 3 处非出口读法）靠每个
+   命令在分支里自己 `return`——**现已由测试锁逐条锁住**（2026-10-06）：
+   `json_style_test.go` 表驱动真跑命令断言实际输出零 ANSI，AST 双向比对
+   锁住表与源码（见 [cli-command-surface.md](./cli-command-surface.md) §3）。
 9. **退出码是这个工具对 agent 的唯一机器可读契约**：`2` = 用法有误、
    `1` = 执行 / 环境失败、`0` = 成功。用法校验**必须在 `requireRepo` 之前**
    （顺序反了，agent 会先 `cd` 再重试一轮）。凡带 `--json` 的命令，
-   **退出码与输出形态无关**——`specs --check` 是范本，
-   `task validate --json` 是**已知反例**（有 problems 也退出 0，
-   见 [cli-command-surface.md](./cli-command-surface.md) §5）。
+   **退出码与输出形态无关**——`specs --check` 与 `task validate` 现均为范本
+   （后者曾是有 problems 也退出 0 的反例，2026-10-05 已修成两侧同返
+   `silentExit`，见 [cli-command-surface.md](./cli-command-surface.md) §5）。
 10. **磁盘格式改动先改 disk-format.md**：`.trellis/` 的落盘形态（task.json 键集、
     目录布局、`workflow.md` 两种占位符、快照结构、`decisions/` 分区）是跨语言契约
     ——fork（github.com/52mzd/SpecRune）的桌面客户端用 Rust 直读这些文件，
@@ -125,7 +127,7 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
 | ~~`jscompat.String` 的注释与代码不一致~~ **已失效（2026-10-05，`10-05-dead-code-cleanup` 删除该函数）** | 缺陷形态见下：注释说「走 json 编码作为兜底」，`default:` 实际返回空串。该函数零调用方，已随死代码删除，**锚点一并消失** | ~~[jscompat-primitives.md](./jscompat-primitives.md) §10~~ |
 | ~~**Windows 上消融项目锁不提供互斥**：`pidAlive` 对任何 pid 都返 false，在用锁被当 stale 回收~~ **已修（2026-10-06，`10-06-ablation-lock-windows-mutex`）** | 缺陷形态：`ablationstore.go` 的 `IsWindows()` 分支与非 Windows 分支**用同一个 `proc.Signal(syscall.Signal(0))` 探针**，而注释声称「必须真正探一次」；但 Windows 的 `os.Process.Signal` 只实现 `Kill`，其余信号一律返 `EWINDOWS`，该探针**不可能成功**（对自身 pid 也返 `EWINDOWS`）。于是 `acquireAblationLock` 走到 stale 回收分支把任何在用锁删掉重来。**修法**：探测按平台分文件（`processalive_windows.go` 走 `OpenProcess` + `WaitForSingleObject`，`processalive_unix.go` 保留 `Signal(0)`），`pidAlive` 留作跨平台入口；stale 回收加一道锁文件年龄兜底。**Windows 上两条互斥断言已解除 `t.Skip` 并实测通过** | [storage-guidelines.md](./storage-guidelines.md)「消融项目锁」 |
 | ~~`mem` 里有 4 份与 `jscompat` **逐字符等价**的副本~~ **已收敛（2026-10-05，`10-05-mem-adapter-dedup`）** | 三份时间原语改为转发 / 删除 `isoFromTime`（及随之孤立的 `isoMillisFormat`）；`mem` 与 `cli` 各自内联重写的 ECMAScript 空白集都删除，改调新增的 `jscompat.IsSpace`。**`isTrue` / `isFiniteNumber` 保持原样**——`Truthy` / `Number` 已随 `10-05-dead-code-cleanup` 删除，仓内本就只剩一份 | [jscompat-primitives.md](./jscompat-primitives.md) §5 |
-| `--json` 绕过 ui **无任何测试锁** | 全包 33 个检查点全靠作者记得 `return` | [cli-command-surface.md](./cli-command-surface.md) §3 |
+| ~~`--json` 绕过 ui **无任何测试锁**~~ **已修（2026-10-06，`10-06-json-bypass-ui-test-lock`）** | 缺陷形态：33 处 `boolFlag("json")` 全靠作者记得 `return`；唯一那条相关用例 `TestJSONPathNeverTouchesStyle` 在 `styled=false` 下**恒真**——测试 Stdout 是 buffer（非 TTY）且无 `CLICOLOR_FORCE`，样式层压根不渲染，**删掉 `--json` 分支的 `return` 让它走样式路径也照样全绿**。**修法**：`json_style_test.go` 表驱动 33 行逐条真跑命令，断言 stdout/stderr 实际字节无 `\x1b` 且 stdout 恰为一个 JSON 值；AST 双向比对锁住表与源码（旧用例并入表，见 R5） | [cli-command-surface.md](./cli-command-surface.md) §3 |
 | ~~`context --mode` 未知值**静默落 default**~~ **已修（2026-10-06，`10-06-cli-usage-error-consistency`）** | 缺陷形态：`cli/context.go` 取 `mode` 后无校验，拼错的值直接落 `renderSessionMode` 的 `default:` 分支——白付一次 git 采集（约 372ms），且交回一个「看似正常实则错误」的结果并退出码 0（§16.2 反对的谎报成功）。**修法**：合法 mode 提成 `sessionModes` 表，**同时**供渲染分发与用法校验读取（switch 的 case 运行时不可枚举，另抄一份字面量必然与渲染分叉）；校验点落在 `requireRepo` 之前，未知值返 `UsageError`（退出码 2）并列出全部合法值。**渲染层刻意保留 default 兜底**——hook-serve 桥不经 CLI 校验，让它报错等于把桥侧拼错的 mode 变成整个请求失败 | [injection-chain.md](./injection-chain.md) §3 |
 | ~~`session` 未知子命令**不附子命令清单**~~ **已修（2026-10-06，`10-06-cli-usage-error-consistency`）** | 缺陷形态：`cli/session.go` 只有 `未知的 session 子命令: %s`，与 task / mem / snapshot 的「一次报错完成自我纠正」纪律不一致。**修法**：新增 `sessionSubcommands` 表（分发与报错清单共用同一来源）；**裁决：别名 `add` 可输入但不进清单**——它从未被 `sessionHelp` 或根帮助文档化，列进清单等于教 agent 一个非正式形态。裁决依据是 task 族对 `ls`/`get` 的同款处理（收别名、不收清单） | [cli-command-surface.md](./cli-command-surface.md) §4 |
 | ~~清单会把**本工具从没写过的文件**登记成受管~~ **已修（2026-10-06，`10-06-manifest-ownership-scope`）** | **原表述里的删除授权论据不成立**：`.trellis/` 下任何文件在不在清单都会被整树处置（`RemoveWorkflow` 恒真 / ablate 无条件 `RemoveAll`），清单条目并未带来额外删除权，据此保留的条目也已不存在。**真实缺陷是归属与措辞**：`InitializeHashes`（`templatehash.go`）对 `.trellis/` 递归扫描、不问「谁写的」，实测一次 init 就能扫进 `.specrune/` 与 `.runtime/` 的运行时文件（7 条里 3 条），而清单答不出「这是我们写的吗」。**修法**：递归扫描保留（承担三向合并职责），补上唯一归属判据（`UpdateTemplateSet` ∪ 待执行迁移源），剪枝规则 1 从「`.trellis/` 恒保留」收窄为「按归属判」，dry-run 对 `.trellis/` 侧剪枝条目单独说明「照样会被整树处置」 | [storage-guidelines.md](./storage-guidelines.md)「清单归属：判据、边界与对外措辞」 |
