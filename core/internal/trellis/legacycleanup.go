@@ -102,14 +102,23 @@ var legacyHookScripts = []string{
 	"statusline.py",
 }
 
-// isLegacyHookCommand 判定 hook command 是否老 trellis 痕迹：字面含
-// trellis，或指向 .claude/hooks/ 下的已知老脚本。specrune 的 HookCommand
-// 是 "specrune hook-claude"（ccplatform/embed.go），两条判据都不命中。
+// isLegacyHookCommand 判定 hook command 是否老 trellis 痕迹：**命令位**是
+// trellis（裸名或 basename 为 trellis 的绝对路径），或指向 .claude/hooks/
+// 下的已知老脚本。specrune 的 HookCommand 是 "specrune hook-claude"
+// （ccplatform/embed.go），两条判据都不命中。
+//
+// 判据收紧到命令位而不是裸子串：项目目录叫 trellis / my-trellis 时（导入
+// 存量 Trellis 项目的场景很常见），用户 hook 里的绝对路径也含这串字——
+// /home/u/trellis-app/.claude/hooks/mine.sh——裸子串会把它当老痕迹摘除，
+// 连带引用的脚本被删，静默丢掉用户自己的 hook。
 func isLegacyHookCommand(cmd string) bool {
-	c := strings.ToLower(cmd)
-	if strings.Contains(c, "trellis") {
-		return true
+	if toks := strings.Fields(cmd); len(toks) > 0 {
+		name := strings.ToLower(filepath.Base(filepath.ToSlash(toks[0])))
+		if name == "trellis" || name == "trellis.exe" {
+			return true
+		}
 	}
+	c := strings.ToLower(cmd)
 	for _, s := range legacyHookScripts {
 		if strings.Contains(c, ".claude/hooks/"+s) {
 			return true

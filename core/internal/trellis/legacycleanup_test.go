@@ -173,3 +173,27 @@ func TestRestoreBackupHomePrefixAndManifest(t *testing.T) {
 		t.Errorf("报告缺装配产物移除项: %+v", res)
 	}
 }
+
+// TestIsLegacyHookCommandIgnoresTrellisNamedDirs 校验判据收紧到命令位：
+// 存量 Trellis 项目常住在叫 trellis 的目录里（~/code/trellis-app），用户
+// hook 的绝对路径含这串字——裸子串判据会把它当老痕迹摘除，连带引用的
+// 用户脚本被删。
+func TestIsLegacyHookCommandIgnoresTrellisNamedDirs(t *testing.T) {
+	for _, cmd := range []string{
+		"bash /home/u/trellis-app/.claude/hooks/mine.sh",
+		"python3 /home/u/my-trellis/scripts/run.py",
+	} {
+		if isLegacyHookCommand(cmd) {
+			t.Errorf("路径穿过叫 trellis 的目录不得误判: %s", cmd)
+		}
+	}
+	for _, cmd := range []string{
+		"trellis inject --prompt x",
+		"/usr/local/bin/trellis hook-event",
+		"python3 .claude/hooks/session-start.py",
+	} {
+		if !isLegacyHookCommand(cmd) {
+			t.Errorf("老 trellis 痕迹应命中: %s", cmd)
+		}
+	}
+}
