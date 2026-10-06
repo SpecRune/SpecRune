@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -531,6 +532,36 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 		}
 	})
 }
+
+// TestTaskHelpStatusVocabulary：task help 的状态词表必须与写白名单一致，且
+// 历史撒谎词 done 不得再现（§36）。帮助照抄即报错的值，比不写更坏。
+//
+// 正向从 TaskStatusValues() 派生：白名单将来扩充时帮助不同步会先红，不硬编码
+// 四值。负向必须显式：done 不在白名单里，「白名单值都出现」推不出「done 不
+// 出现」，它是被 §36 移出的历史词，要单独点名。
+//
+// 扫描全文而非单行（design D2）：三处失真分布在词表、描述、示例三行，逐行
+// 定位会把断言焊死在排版上。
+func TestTaskHelpStatusVocabulary(t *testing.T) {
+	app := newHelpApp(t)
+	if err := app.cmdTask([]string{"help"}); err != nil {
+		t.Fatalf("specrune task help 应成功: %v", err)
+	}
+	out := stripANSI(app.Stdout.(*bytes.Buffer).String())
+
+	for _, status := range trellis.TaskStatusValues() {
+		if !strings.Contains(out, status) {
+			t.Errorf("task help 缺少写白名单状态值 %q（帮助词表与 TaskStatusValues 失去一致性）", status)
+		}
+	}
+	if taskHelpDoneRe.MatchString(out) {
+		t.Errorf("task help 不应再出现状态词 done（§36 已把它移出写白名单，照抄帮助写 done 会报错）")
+	}
+}
+
+// taskHelpDoneRe 用词边界匹配 done：黑名单只锁这个词本身，不误伤恰好包含
+// 这四个字母的其他词。
+var taskHelpDoneRe = regexp.MustCompile(`\bdone\b`)
 
 // treeFingerprint 汇总一棵目录树的指纹：相对路径 + 目录/文件标记 + 内容哈希。
 //

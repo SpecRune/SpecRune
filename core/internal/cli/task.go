@@ -78,7 +78,8 @@ func (a *App) cmdTask(args []string) error {
 }
 
 // taskHelp 打印 task 子命令的完整用法（§14）。文本与 taskSubcommands 的
-// 一致性由 help_test.go 锁死：清单加项漏改这里会先红。
+// 一致性由 help_test.go 锁死：清单加项漏改这里会先红。状态词表同样受锁
+// （对照 TaskStatusValues，§15.2/§36）：帮助列出照抄即报错的值，比不写更坏。
 func (a *App) taskHelp() {
 	fmt.Fprint(a.Stdout, `specrune task — 任务全生命周期管理
 
@@ -123,10 +124,11 @@ func (a *App) taskHelp() {
   set-meta <任务> <键> <值>      设置任务元数据（键与值是两个独立参数）
   set-status <任务> <状态> [--note <文本>]
                           设置状态（planning / in_progress / completed /
-                          done / canceled）
+                          canceled）
                           canceled = 放弃该任务：不算完成，也不写完成日期，
                           但会解除全部会话绑定（归档不会抹掉它）
-                          --note 追加一条备注；终态与 canceled 都会解绑会话
+                          --note 追加一条备注；只有 canceled 解除会话绑定
+                          （completed 保留绑定，解绑在归档时发生）
 
 通用参数:
   --repo <路径>            指定仓库根（默认从当前目录向上寻找）
@@ -139,7 +141,7 @@ func (a *App) taskHelp() {
   specrune task start 09-26-rate-limit
   specrune task current --source
   specrune task add-context 09-26-rate-limit implement .trellis/spec/backend/error-handling.md "降级契约"
-  specrune task set-status 09-26-rate-limit done --note "已上线，回滚窗口结束"
+  specrune task set-status 09-26-rate-limit completed --note "已上线，回滚窗口结束"
   specrune task help
 `)
 }
