@@ -225,13 +225,21 @@ func prependEvidenceCard(path, repoRoot string) error {
 	return WriteFileAtomic(path, append([]byte(card), raw...), 0o644)
 }
 
+// headRevision 取当前 HEAD 的完整 rev；非 git 目录或 rev-parse 失败返回空串。
+// 空串是「检测无从谈起」的信号：doctor 补卡降级记时间戳，编译期过期标注
+// （§49.1）直接跳过——两个消费方都 fail-soft，绝不把环境问题当成过期。
+func headRevision(repoRoot string) string {
+	if code, out, _ := RunGit([]string{"rev-parse", "HEAD"}, repoRoot); code == 0 {
+		return strings.TrimSpace(out)
+	}
+	return ""
+}
+
 // doctorRevision 补卡时的版本锚。锚的是补卡时刻的 HEAD——补卡发生在
 // 现在，报告没有更早的锚可考；非 git 目录 fail-soft 记时间戳（§47.1 注）。
 func doctorRevision(repoRoot string) string {
-	if code, out, _ := RunGit([]string{"rev-parse", "HEAD"}, repoRoot); code == 0 {
-		if rev := strings.TrimSpace(out); rev != "" {
-			return rev
-		}
+	if rev := headRevision(repoRoot); rev != "" {
+		return rev
 	}
 	return time.Now().UTC().Format(time.RFC3339)
 }
