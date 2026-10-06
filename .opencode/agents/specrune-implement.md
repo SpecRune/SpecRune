@@ -50,3 +50,8 @@ Committing is a decision for the person running the session, not for you.
 - Do not revert work you did not write.
 - Fix the cause, not the symptom.
 - Reach for an existing helper before inventing an abstraction.
+- Research files open with an evidence card (`status` / `sources` /
+  `revision`). Treat `INCONCLUSIVE` as not established and `NOT_FOUND` as a
+  positive finding — neither licenses inventing the behavior. If `revision`
+  no longer matches the checkout, re-verify the cited lines before relying
+  on the conclusion.
