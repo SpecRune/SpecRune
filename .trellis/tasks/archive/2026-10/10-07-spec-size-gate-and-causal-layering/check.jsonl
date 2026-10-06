@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"拆分后必须验证「无 spec 超 max_file_bytes」且测试纪律内容逐字未丢（锚点行号是逐字搬运的）"}
+{"file":".trellis/spec/backend/decision-writeback.md","reason":"闸门不得放宽既有判据：IsExampleRef 复用、t.Fatal 而非 t.Skip、不过滤真错误"}
+{"file":".trellis/spec/guides/test-thinking-guide.md","reason":"夹具红灯形态（步骤 21）是本任务最易偷懒处，需按「清单失真会导致测试恒真」逐条核"}
