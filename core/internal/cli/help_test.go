@@ -45,7 +45,7 @@ var helpGroups = []struct {
 // 消费），属根帮助结构重构，本任务明确不做。
 var rootCommands = []string{
 	"init", "context", "inject", "hook-serve", "hook-claude", "packages", "specs",
-	"task", "session", "mem", "snapshot",
+	"task", "session", "mem", "snapshot", "import",
 	"update", "uninstall", "ablate", "restore", "upgrade",
 	"platforms", "workflow", "version", "help",
 }
