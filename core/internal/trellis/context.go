@@ -317,6 +317,18 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	}
 	cands = dedupeCandidates(cands)
 
+	// §49.1：消费前强制版本核对。HEAD 懒查一次——多数编译没有 research
+	// 条目，不该为它们白跑一次 git；空串（非 git）让过期标注整体跳过。
+	var headRev string
+	headKnown := false
+	headOf := func() string {
+		if !headKnown {
+			headRev = headRevision(repoRoot)
+			headKnown = true
+		}
+		return headRev
+	}
+
 	budget := &Budget{MaxTotal: maxTotal}
 	var parts []string
 
@@ -345,6 +357,16 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 					Bytes:  m.Original,
 				})
 			} else {
+				// §49.1：卡锚定的 rev 落后 HEAD 时，警告写进注入块首段——
+				// 「过期」不可能不被看见。重核动作仍归 agent，core 只做
+				// 提示词覆盖不了的版本差计算。
+				if notice := researchStaleNotice(repoRoot, m, headOf); notice != "" {
+					m.Block = insertAfterHeader(m.Block, notice)
+					m.Bytes += len(notice) + 1
+					budget.Add(len(notice) + 1)
+					res.Warnings = append(res.Warnings, fmt.Sprintf(
+						"research 报告已过期，注入块内已标注（§49.1）: %s", m.Rel))
+				}
 				res.Entries = append(res.Entries, SnapshotEntry{
 					File:      m.Rel,
 					Reason:    m.Reason,
@@ -789,6 +811,56 @@ func materializeDirectory(repoRoot string, c candidate, budget *Budget, maxFile,
 		}
 	}
 	return out
+}
+
+// isResearchDoc 判定一条候选是否 research 报告（§49.1）：路径在
+// .trellis/tasks/<task>/research/ 下的文件。不问来源——manifest 引用、
+// scope 追加、目录展开进来的都算，消费侧只认路径。
+func isResearchDoc(rel string) bool {
+	return strings.HasPrefix(rel, DirWorkflow+"/"+DirTasks+"/") &&
+		strings.Contains(rel, "/"+DirResearch+"/")
+}
+
+// researchStaleNotice 按 §49.1 判定一份已物化的 research 报告是否过期，
+// 过期则返回注入块内的警告文本；空串表示不标注——无卡（旧格式，
+// doctor 已单独警告）、卡缺 revision、非 git（head 为空串）或锚定的
+// rev 正是当前 HEAD。全部 fail-soft：环境问题与「没写卡」都不是过期。
+func researchStaleNotice(repoRoot string, m materialized, head func() string) string {
+	if !isResearchDoc(m.Rel) {
+		return ""
+	}
+	data, err := readContained(repoRoot, filepath.Join(repoRoot, filepath.FromSlash(m.Rel)))
+	if err != nil {
+		return ""
+	}
+	card := parseEvidenceCard(string(data))
+	cardRev := strings.TrimSpace(card.revision)
+	if !card.has || cardRev == "" {
+		return ""
+	}
+	cur := head()
+	if cur == "" || cardRev == cur {
+		return ""
+	}
+	return fmt.Sprintf("> [Trellis] 证据卡过期（§49.1）：报告锚定 rev %s，当前 HEAD %s。"+
+		"引用的 file:line 可能已漂移——先重核再依赖；重核不通过按未确立处理（§47.2 过期不猜）。",
+		shortRev(cardRev), shortRev(cur))
+}
+
+// insertAfterHeader 把警告插进注入块标题行之后——警告要出现在报告正文的
+// 第一段，agent 想跳过都跳不掉（§49.1 的全部意义）。
+func insertAfterHeader(block, notice string) string {
+	header, rest, _ := strings.Cut(block, "\n")
+	return header + "\n" + notice + "\n" + rest
+}
+
+// shortRev 缩写 rev 到 12 位：警告是给人/agent 扫读的，全 40 位只会把
+// 两个 rev 的对比埋掉。比对始终用全量，缩写只出现在文案里（§49.1）。
+func shortRev(rev string) string {
+	if len(rev) > 12 {
+		return rev[:12]
+	}
+	return rev
 }
 
 // readContained 读取文件，并保证它没有通过符号链接逃出仓库。
