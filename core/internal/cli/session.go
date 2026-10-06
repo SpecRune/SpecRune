@@ -18,21 +18,67 @@ import (
 // 与「开启一次会话」分在两个脚本里，而后者（上下文注入）已经由 `context`
 // 承担。把它挂到 `context` 下面会让「读」和「写」挤进同一条命令，
 // 而这两件事的失败后果完全不同——读失败只是没显示，写失败会留下半条记录。
+// sessionSubcommand 是 session 族的一个子命令：name 是对外的规范名，run 是实现。
+type sessionSubcommand struct {
+	name string
+	run  func(*App, []string) error
+}
+
+// sessionSubcommands 是 session 子命令的**唯一来源**：分发与用法错清单读同一份
+// 定义（照 taskSubcommands / snapshotSubcommands 的做法）。
+//
+// 裁决：**别名 `add` 不进清单**。它是 `record` 的历史别名，只作为可输入的
+// 兼容形态保留；列进清单等于把「两种拼法都是一等公民」教给 agent，而 `add`
+// 在 sessionHelp 里从未被文档化、也不在根帮助里——清单与帮助不一致时，agent
+// 照清单敲 `add` 能跑通，却学不到帮助里那份措辞。task 族对 `ls`/`get` 别名的
+// 处理是同一条纪律（`task.go:45,49` 收别名，`task.go:17-22` 的清单不收）。
+var sessionSubcommands = []sessionSubcommand{
+	{"record", (*App).cmdSessionRecord},
+	{"log", (*App).cmdSessionLog},
+}
+
+// sessionSubcommandNames 返回全部子命令的规范名（用法错清单用）。
+func sessionSubcommandNames() []string {
+	names := make([]string, 0, len(sessionSubcommands))
+	for _, c := range sessionSubcommands {
+		names = append(names, c.name)
+	}
+	return names
+}
+
+// sessionAliasSubcommands 是**只可输入、不进清单**的兼容别名。
+//
+// 单列而不是塞进上表的 aliases 字段：别名不进错误清单是这个族的既定取舍
+// （见 sessionSubcommands 注释），而表里若有 aliases 字段，迟早有人把某个别名
+// 顺手写进去——清单的纪律要靠「结构上只有一个入口」才守得住。
+var sessionAliasSubcommands = map[string]string{
+	"add": "record",
+}
+
 func (a *App) cmdSession(args []string) error {
 	sub := ""
 	if len(args) > 0 {
 		sub, args = args[0], args[1:]
 	}
 	switch sub {
-	case "record", "add":
-		return a.cmdSessionRecord(args)
-	case "log":
-		return a.cmdSessionLog(args)
 	case "", "help", "-h", "--help":
 		a.sessionHelp()
 		return nil
 	}
-	return usagef("未知的 session 子命令: %s", sub)
+	for _, c := range sessionSubcommands {
+		if sub == c.name {
+			return c.run(a, args)
+		}
+	}
+	if target, ok := sessionAliasSubcommands[sub]; ok {
+		for _, c := range sessionSubcommands {
+			if c.name == target {
+				return c.run(a, args)
+			}
+		}
+	}
+	// §14.2「一次报错完成自我纠正」：附完整清单，agent 不必再敲一次裸命令。
+	return usagef("未知的 session 子命令: %s（可用：%s）", sub, strings.Join(sessionSubcommandNames(), " / "))
 }
 
 // sessionHelp 打印 session 族的用法（§14：帮助路径不得触发执行）。

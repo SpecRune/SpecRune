@@ -155,22 +155,32 @@ return 0**，不进命令表。
 | `mem` | 补 `list` | `mem.go:49-50`（注释：既有高频捷径） |
 | `snapshot` | 补 `list` | `misc.go:322-324` |
 | `task` | **保持 `UsageError`** | `task.go:26-28` |
-| `session` | 走 help | `session.go:31-33` |
+| `session` | 走 help | `session.go:64-66` |
 
 `help_test.go:177` 的 `TestBareGroupStaysUsageError` 明确只对 `task` 断言这一点
 （`help_test.go:174-176` 把 mem/snapshot 排除，理由是「裸调用默认 list 是既有
 高频捷径」）。
 
-### 未知子命令的报错**纪律不一致**
+### 未知子命令的报错纪律（2026-10-06 收口：四组全部附清单）
 
-| 命令 | 报错是否附清单 |
-|---|---|
-| `task` | **附**（`task.go:77`，含 `strings.Join(taskSubcommands, " / ")`） |
-| `mem` / `snapshot` | **附** |
-| `session` | **不附**（`session.go:35` 只有 `未知的 session 子命令: %s`） |
+| 命令 | 报错是否附清单 | 清单来源 |
+|---|---|---|
+| `task` | **附** | `taskSubcommands`（`task.go`） |
+| `mem` / `snapshot` | **附** | `memSubcommands` / `snapshotSubcommands` |
+| `session` | **附** | `sessionSubcommandNames()`（派生自 `sessionSubcommands` 表） |
 
-需求规格 §14.2 要求「一次报错完成自我纠正」。`session` 这一处**与该纪律不一致**，
-现状记录在此。
+需求规格 §14.2 要求「一次报错完成自我纠正」。四组现已一致：`session` 原先只有
+`未知的 session 子命令: %s`，是最后一处缺口（缺陷记录见 `index.md` 本仓疑似
+缺陷表，已标已修）。
+
+**共同形态**：每组都有一份**生产侧子命令表**，分发与报错清单读同一份来源，
+另抄一份字面量必然与分发分叉（加子命令漏改清单 = 静默盲区）。
+
+**别名不进清单**（`ls`/`get` 对 `list`/`show`；`add` 对 `record`）：别名是
+**可输入的兼容形态**，但从未在 `sessionHelp` / `taskHelp` / 根帮助里被文档化。
+把它们列进清单等于教 agent 一个非正式形态，且会让清单与帮助不一致——而
+「帮助文本与实现对不上号就没人再核」。别名单独收在 `sessionAliasSubcommands`
+这样的映射里，与清单结构上分开，防止有人顺手把别名写进表。
 
 ### `--help` 覆盖面（2026-10-05 补齐并收口）
 
@@ -184,7 +194,7 @@ return 0**，不进命令表。
 | 路径 | 实现 | 覆盖命令 |
 |---|---|---|
 | `parseArgs` 路径 | `flags.boolFlag("help", "h") \|\| flags.arg(0) == "help"` | `init` / `context` / `inject` / `packages` / `specs` / `update` / `uninstall` / `ablate` / `restore` / `hook-serve`（`hookserve.go:32`） |
-| 同上、但落在**子命令函数**里 | 同上 | `task list-archive`（`task.go:541`）/ `session record`（`session.go:181`） |
+| 同上、但落在**子命令函数**里 | 同上 | `task list-archive`（`task.go:541`）/ `session record`（`session.go:227`） |
 | 子命令组 switch | `case "help", "-h", "--help"` | `task` / `snapshot` |
 | 裸调用 + 令牌合并 | `case "", "help", "-h", "--help"` | `session`（`""` 也打帮助） |
 | `parseFlagSet` | `flag.ErrHelp` → `silentExit{0}` + 裸 `help` 兜底 | `upgrade` / `platforms` / `workflow` |
@@ -222,7 +232,7 @@ return 0**，不进命令表。
 
 **子命令级 help 打各自的组帮助**（`task list-archive` → `taskHelp()`，
 `session record` → `sessionHelp()`，后者是把原 `cmdSession` 里的组帮助文本
-抽成方法，`session.go:43`）。**不另抄一份子命令专用文案**：组帮助里 record 与
+抽成方法，`session.go:89`）。**不另抄一份子命令专用文案**：组帮助里 record 与
 log 两段本来就分开写，抄第二份只会让帮助与实现分叉——而帮助文本一旦与实现对不
 上号就没人再核。
 
@@ -250,13 +260,19 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 `strings.Contains(out, "task "+sub)` 的**前缀**精确比对。现已由
 `rootSubcommandGroups` 表逐组做前缀比对。
 
-### `context compile --mode` 的兜底
+### `context --mode` 的取值校验
 
-取值：`default` / `stable` / `volatile` / `split` / `record` / `packages` / `phase`。
-**未知 mode 静默落 default**（`context.go:182-184`，见
-[injection-chain.md](./injection-chain.md)）。
+取值：`default` / `stable` / `volatile` / `split` / `record` / `packages` /
+`phase`，**唯一定义在 `sessionModes` 表**（`cli/context.go`）——合法值清单与
+渲染分发读同一张表，不存在「加了 mode 却没进报错清单」的盲区。
 
-`context compile` 恒输出**单行** JSON（`context.go:213-217` 用 `json.Marshal`
+**CLI 路径对未知值返 `UsageError`（退出码 2）并列出全部合法值**，校验点落在
+`requireRepo` **之前**（用法校验先于环境校验，见
+[error-handling.md](./error-handling.md)）。渲染层仍保留 default 兜底，
+供 hook-serve 桥使用（它直调 `localSessionContext`、不经 CLI 校验）——
+两道闸的分工见 [injection-chain.md](./injection-chain.md) §3。
+
+`context compile` 恒输出**单行** JSON（`context.go:285-289` 用 `json.Marshal`
 而非 `MarshalIndent`）——刻意保持单行，因为扩展按「读一行解析一行」消费。
 
 ### `snapshot --full` 的声明面大于消费面
@@ -563,7 +579,6 @@ if err != nil { return err }
 | 项 | 现状 | 证据 |
 |---|---|---|
 
-| `session` 未知子命令不附清单 | 与 `task` / `mem` / `snapshot` 不一致 | `session.go:35` |
 | 三条 stdlib `flag` 命令解析错误 → 退出码 1 | 而 `parseArgs` 路径的用法错是 2 | `upgrade.go:86-87` / `platforms.go:19` / `workflow.go:37` |
 | `platforms` / `workflow` 静默忽略位置参数 | `upgrade` 显式拒绝 | `platforms.go` / `cli/workflow.go` |
 | `--json` 绕过 ui **无测试锁** | 33 个检查点全靠作者记得 return | 全包 |

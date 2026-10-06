@@ -26,7 +26,12 @@ func (a *App) cmdContext(args []string) error {
 	}
 	mode := flags.flag("mode")
 	if mode == "" {
-		mode = "default"
+		mode = sessionModeDefault
+	}
+	// 用法校验必须早于 requireRepo（§14.2）：在非 SpecRune 目录里 `--mode 拼错`
+	// 的用户要的是「这个值不合法」，不是「这里不是 SpecRune 项目」。
+	if err := validateSessionMode(mode); err != nil {
+		return err
 	}
 	root, err := a.requireRepo(flags)
 	if err != nil {
@@ -146,30 +151,55 @@ func recordSessionSnapshot(root, contextKey, mode string, res *ipc.SessionContex
 	_, _ = trellis.SaveSessionSnapshot(root, contextKey, stable, taskRef, taskName)
 }
 
-// renderSessionMode 把一个已构建的 SessionContext 渲染成各 mode 对应的响应。
+// sessionModeDefault 是 `--mode` 缺省时落到的 mode。
+const sessionModeDefault = "default"
+
+// sessionModeRender 是一个 mode 的渲染实现。签名与 renderSessionMode 原先
+// 各分支实际需要的输入一致：只有 phase 用得到 step，多数分支用不到 root。
+type sessionModeRender func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, root, step string) error
+
+// sessionModes 是 `--mode` 取值的**唯一来源**：合法值清单（validateSessionMode
+// 的报错）与渲染分发（renderSessionMode）读同一张表，因此不存在「加了 case 却
+// 没进清单」的静默盲区——那会让新 mode 合法却无法被 agent 发现。
 //
-// 它是 split 渲染的**唯一实现**：mode=split 一次构建、两段渲染（§23），调用方要
-// 的是「两段分开」，不该为拆分付两次 BuildSessionContext 的 git 代价。CLI 直调与
-// hook-serve 桥共用它，渲染语义只有一份。
-func renderSessionMode(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, root, mode, step string) error {
-	switch mode {
-	case "stable":
+// 为什么不留 switch：switch 的 case 标签在运行时不可枚举，想让报错列出全部合法
+// 值就只能另抄一份字面量，而两份清单迟早分叉（help_test.go:40-45 记的同一条纪律）。
+// 表化让「哪些值合法」变成可枚举数据，是让清单与分发放生的唯一办法。
+var sessionModes = []struct {
+	name   string
+	render sessionModeRender
+}{
+	{sessionModeDefault, func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, _, _ string) error {
+		res.Text = trellis.RenderSessionText(ctx, cfg)
+		return nil
+	}},
+	{"stable", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, _, _ string) error {
 		// 会话内不变的身份与路径，供宿主注入 systemPrompt 段（§4.3-1）。
 		res.Text = trellis.RenderSessionStable(ctx, cfg)
-	case "volatile":
+		return nil
+	}},
+	{"volatile", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, _, _ string) error {
 		// 逐轮可能变化的 git/任务/journal，供逐轮增量注入。
 		res.Text = trellis.RenderSessionVolatile(ctx, cfg)
-	case "split":
+		return nil
+	}},
+	{"split", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, _, _ string) error {
 		// 一次构建、两段渲染（需求规格 §23）：调用方要的是「两段分开」，
 		// 不该为拆分付两次 BuildSessionContext 的 git 代价。
 		res.Stable = trellis.RenderSessionStable(ctx, cfg)
 		res.Volatile = trellis.RenderSessionVolatile(ctx, cfg)
-	case "record":
+		return nil
+	}},
+	{"record", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, _ *trellis.Config, root, _ string) error {
 		tasks, _ := trellis.IterActiveTasks(trellis.TasksDir(root))
 		res.Text = trellis.RenderRecordModeText(ctx, trellis.StatusMap(tasks))
-	case "packages":
+		return nil
+	}},
+	{"packages", func(res *ipc.SessionContextResult, _ *trellis.SessionContext, cfg *trellis.Config, root, _ string) error {
 		res.Text = trellis.GetPackagesText(root, cfg)
-	case "phase":
+		return nil
+	}},
+	{"phase", func(res *ipc.SessionContextResult, _ *trellis.SessionContext, _ *trellis.Config, root, step string) error {
 		w, werr := trellis.LoadWorkflow(root)
 		if werr != nil {
 			return fmt.Errorf("读取 workflow.md 失败: %w", werr)
@@ -179,9 +209,51 @@ func renderSessionMode(res *ipc.SessionContextResult, ctx *trellis.SessionContex
 		} else {
 			res.Text = w.PhaseIndex()
 		}
-	default:
-		res.Text = trellis.RenderSessionText(ctx, cfg)
+		return nil
+	}},
+}
+
+// sessionModeNames 返回全部合法 `--mode` 取值（报错清单用）。
+func sessionModeNames() []string {
+	names := make([]string, 0, len(sessionModes))
+	for _, m := range sessionModes {
+		names = append(names, m.name)
 	}
+	return names
+}
+
+// validateSessionMode 对未知的 `--mode` 返回用法错（退出码 2，§3 退出码表）。
+//
+// 改判据的依据：拼错的 `--mode` 原先静默落 default 分支，于是既白付一次
+// BuildSessionContext 的 git 采集（实测约 372ms），又交回一个「看似正常实则
+// 错误」的结果并退出码 0——正是 §16.2 反对的谎报成功。退出码是本工具对 agent 的
+// 唯一机器可读契约，用法有误必须落在 2 上。
+func validateSessionMode(mode string) error {
+	for _, m := range sessionModes {
+		if m.name == mode {
+			return nil
+		}
+	}
+	return usagef("--mode 只能是 %s，收到 %q", strings.Join(sessionModeNames(), " / "), mode)
+}
+
+// renderSessionMode 把一个已构建的 SessionContext 渲染成各 mode 对应的响应。
+//
+// 它是 split 渲染的**唯一实现**：mode=split 一次构建、两段渲染（§23），调用方要
+// 的是「两段分开」，不该为拆分付两次 BuildSessionContext 的 git 代价。CLI 直调与
+// hook-serve 桥共用它，渲染语义只有一份。
+func renderSessionMode(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, root, mode, step string) error {
+	for _, m := range sessionModes {
+		if m.name == mode {
+			return m.render(res, ctx, cfg, root, step)
+		}
+	}
+	// 未知 mode 落 default 渲染，**刻意保留**：CLI 已在 requireRepo 之前用
+	// validateSessionMode 挡住未知值，而 hook-serve 桥（hookserve.go 的
+	// session.context）直调 localSessionContext、不经 CLI 校验。让它在这里报错
+	// 等于把桥侧一个拼错的 mode 变成整个请求失败——桥没有退出码契约可退回，
+	// 报错的代价（宿主会话丢上下文）远大于回退到 default 渲染。
+	res.Text = trellis.RenderSessionText(ctx, cfg)
 	return nil
 }
 
