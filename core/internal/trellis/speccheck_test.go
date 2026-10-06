@@ -238,8 +238,11 @@ func TestPathExampleRuleIsNarrow(t *testing.T) {
 	}
 	mustWrite("core/internal/trellis/scaffold.go", "package trellis\n")
 
+	// 判据⑤（运行期产物）要读 gitignore，而本夹具**刻意不放 .gitignore**：
+	// 于是该判据在这条用例里恒不命中，用例只覆盖前四条。
+	ignore := newGitIgnoreChecker(root)
 	ex := func(specDir, tok string) bool {
-		_, ok := pathExampleReason(root, specDir, tok)
+		_, ok := pathExampleReason(root, specDir, tok, ignore)
 		return ok
 	}
 	real := func(specDir, tok string) bool {
@@ -313,6 +316,242 @@ func TestCheckSpecRefsSeparatesExamplesFromRealErrors(t *testing.T) {
 		}
 		if got := findProblems(problems, RefKindPathExample, tok); len(got) != 0 {
 			t.Fatalf("%q 不该被归为示例: %+v", tok, got)
+		}
+	}
+}
+
+// runartifactFixture 给 writeCheckFixture 补上 `.trellis/.gitignore` 与引用运行期
+// 目录的规格文件。返回三个运行期目录引用的 token（覆盖两种写法：以仓库根为基准
+// 的 `.trellis/.specrune/`，与以 `.trellis/` 为基准的 `.specrune/`）。
+func runtimeArtifactFixture(t *testing.T) (string, []string) {
+	t.Helper()
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".trellis/.gitignore", ".developer\n.runtime/\n.specrune/\n")
+	toks := []string{
+		".trellis/.specrune/",
+		".trellis/.specrune/snapshots/",
+		".specrune/",
+	}
+	var b strings.Builder
+	b.WriteString("# 运行期目录\n\n快照写 ")
+	for i, tok := range toks {
+		if i > 0 {
+			b.WriteString("；索引在 ")
+		}
+		b.WriteString("`" + tok + "`")
+	}
+	b.WriteString("。\n")
+	writeSpecFile(t, root, ".trellis/spec/backend/runtime-artifact.md", b.String())
+	return root, toks
+}
+
+// §12.5 判据⑤：gitignored 的运行期命名空间在**尚未创建**时归为 path-example。
+//
+// 这是新鲜 clone 上 `spec check` 退 1 的那 14 条引用的形态：规格陈述的是
+// 「工具运行时写在哪」，形态合法、路径真实，只是还没被创建。
+func TestRuntimeArtifactRefIsExample(t *testing.T) {
+	root, toks := runtimeArtifactFixture(t)
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tok := range toks {
+		got := findProblems(problems, RefKindPathExample, tok)
+		if len(got) != 1 {
+			t.Errorf("%q 应报 1 条 path-example，实际: %+v", tok, got)
+			continue
+		}
+		if !IsExampleRef(got[0]) {
+			t.Errorf("IsExampleRef 对 %q 应为真: %+v", tok, got[0])
+		}
+		// R3：归类理由必须逐条可审计，不能只给一个 kind。
+		for _, want := range []string{"gitignore", ".trellis/.gitignore", "当前不存在"} {
+			if !strings.Contains(got[0].Message, want) {
+				t.Errorf("%q 的 message 必须含 %q，实际 %q", tok, want, got[0].Message)
+			}
+		}
+		if n := findProblems(problems, RefKindPath, tok); len(n) != 0 {
+			t.Errorf("%q 不该再报真错误: %+v", tok, n)
+		}
+	}
+}
+
+// §12.5 判据⑤的反向验证：规则一旦放宽，下列 token 会被一起放过，而它们全是真错误。
+//
+// 覆盖的是**文件型规则**（无尾斜杠）圈住的单个文件：`generated.md` 与
+// `ghost.go` 都是「被误加进 .gitignore 的源文件」这一形态——它们不是运行期命名
+// 空间，缺失就是写错了引用。
+//
+// **`.trellis/.developer` 刻意测不了**：它压根进不了检查管线——
+// `filepath.Ext(".trellis/.developer")` 返回 `.developer`，不在 `specKnownExt` 内，
+// 于是 `pathLikeToken` 直接判否。所以「`.developer` 缺失要报真错误」这条要求在
+// 当前 token 过滤规则下**不可能被构造出来**（详见任务报告）。文件型规则的判据
+// 只能拿别的 token 来钉。
+//
+// **刻意不覆盖**：`core/generated/` 这类**目录型**规则圈住的源目录也会被归为
+// 示例（祖先目录被忽略即整条路径被忽略）。要收窄它只能靠「这条规则是不是由
+// 工具生成」的判据，而那需要硬编码目录名——R4 明确禁止，而新加目录正是最需要
+// 豁免的那一类。这里记下这条已知边界，而不是写一条用例把它当成期望行为。
+func TestRuntimeArtifactRuleIsNarrow(t *testing.T) {
+	root, _ := runtimeArtifactFixture(t)
+	// 文件型规则：`.trellis/` 层的 `generated.md`，与根层的 `ghost.go`
+	writeSpecFile(t, root, ".gitignore", "ghost.go\n")
+	writeSpecFile(t, root, ".trellis/.gitignore", ".developer\n.runtime/\n.specrune/\ngenerated.md\n")
+	writeSpecFile(t, root, ".trellis/spec/backend/runtime-artifact.md",
+		"# 反例\n\n缺失的源文件 `.trellis/generated.md` 与 `ipc/ghost.go` 都要报。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tok := range []string{".trellis/generated.md", "ipc/ghost.go"} {
+		if got := findProblems(problems, RefKindPath, tok); len(got) != 1 {
+			t.Errorf("%q 是真错误，应报 1 条 path-ref，实际: %+v", tok, got)
+		}
+		if got := findProblems(problems, RefKindPathExample, tok); len(got) != 0 {
+			t.Errorf("%q 不该被归为示例（文件型 gitignore 规则）: %+v", tok, got)
+		}
+	}
+}
+
+// 「当前不存在」这一半是承重的：gitignored 目录**存在**时判据⑤不得命中。
+//
+// 这条用例守的是判据自身的契约，而不是 CLI 流程——`CheckSpecRefs` 里
+// `pathExampleReason` 只在 `resolveSpecRef` 失败后才被调用，所以 CLI 路径上
+// 「不存在」已被上游蕴含。把 `runtimeArtifactReason` 里的 pathExists 判断删掉
+// （退化成「gitignored 就算」），本用例**必须红在这条断言上**。
+func TestRuntimeArtifactRuleRequiresCurrentAbsence(t *testing.T) {
+	root, _ := runtimeArtifactFixture(t)
+	specDir := filepath.Join(root, ".trellis", "spec", "backend")
+	ignore := newGitIgnoreChecker(root)
+	runtimeDir := filepath.Join(root, ".trellis", ".specrune", "snapshots")
+	if err := os.MkdirAll(runtimeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := pathExampleReason(root, specDir, ".trellis/.specrune/", ignore); ok {
+		t.Error(".trellis/.specrune/ 已存在时不该归为示例（「当前不存在」这一半失效）")
+	}
+	if err := os.RemoveAll(filepath.Join(root, ".trellis", ".specrune")); err != nil {
+		t.Fatal(err)
+	}
+	reason, ok := pathExampleReason(root, specDir, ".trellis/.specrune/", ignore)
+	if !ok {
+		t.Fatal(".trellis/.specrune/ 不存在且被 gitignore 覆盖，应归为示例")
+	}
+	if !strings.Contains(reason, "gitignore") {
+		t.Errorf("message 必须给出具体理由，实际 %q", reason)
+	}
+}
+
+// 判据⑤的 `dirShaped` 约束：**不带尾斜杠的 token 不享受目录型规则的豁免**。
+//
+// git 的目录型规则只圈目录——把 `foo2` 建成**文件**后 `git check-ignore` 退出码
+// 为 1（实测）。token 不带尾斜杠时静态无从区分它引的是目录还是同名文件，
+// 于是取「不豁免」这一侧。
+//
+// 这条也是判据「窄到可证伪」的守门石：豁免条件若只看「被目录型规则圈住」，
+// `docs/probe` 会被 `.gitignore` 里的 `probe/` 放过，而它是一个真错误。
+func TestRuntimeArtifactRuleNeedsDirShapedToken(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".gitignore", "probe/\n")
+	writeSpecFile(t, root, ".trellis/spec/backend/dirshaped.md",
+		"# 目录形态\n\n带尾斜杠的 `.trellis/probe/` 是运行期命名空间，"+
+			"不带尾斜杠的 `.trellis/probe` 不是。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindPathExample, ".trellis/probe/"); len(got) != 1 {
+		t.Errorf("带尾斜杠的 `.trellis/probe/` 应归为示例，实际: %+v", got)
+	}
+	if got := findProblems(problems, RefKindPath, ".trellis/probe"); len(got) != 1 {
+		t.Errorf("不带尾斜杠的 `.trellis/probe` 应报真错误，实际: %+v", got)
+	}
+	if got := findProblems(problems, RefKindPathExample, ".trellis/probe"); len(got) != 0 {
+		t.Errorf("`.trellis/probe` 不该被归为示例（token 非目录形态）: %+v", got)
+	}
+}
+
+// 判据⑤必须走**整条**基准链，不是一个基准。
+//
+// 夹具刻意把规格放在 `.trellis/spec/backend/`（基准链第 0 环），规则写成
+// **锚定**形态 `/.specrune/`（相对 `.trellis/` 锚定）。锚定是关键：
+// 无锚点规则（`.specrune/`，本仓真实写法）按任意层级匹配，于是**第一个**基准
+// `.trellis/spec/backend/` join 出的 `.specrune` 也照样命中——只试一个基准的
+// 实现在无锚点规则下看不出差别，这条用例也就白写。锚定规则把「必须换基准才能
+// 查到」变成可观测的差别。
+//
+// 反向的另一头也钉住：`.trellis/.specrune/` 只在仓库根基准下匹配锚定规则，
+// 第一个基准 join 出的 `.trellis/spec/backend/.trellis/.specrune` 匹配不上。
+func TestRuntimeArtifactRuleWalksWholeBaseChain(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".trellis/.gitignore", "/.specrune/\n")
+	specDir := filepath.Join(root, ".trellis", "spec", "backend")
+	ignore := newGitIgnoreChecker(root)
+
+	// 经 `.trellis/` 基准（基准链第 4 环）才匹配锚定规则
+	if _, ok := pathExampleReason(root, specDir, ".specrune/", ignore); !ok {
+		t.Error(".specrune/ 经 `.trellis/` 基准可解析为被忽略的运行期目录，应归为示例")
+	}
+	// 经仓库根基准匹配；第 0 环 join 出的深路径匹配不上
+	if _, ok := pathExampleReason(root, specDir, ".trellis/.specrune/", ignore); !ok {
+		t.Error(".trellis/.specrune/ 经仓库根基准可解析，应归为示例")
+	}
+	// 无锚点规则下同样成立（本仓真实形态）
+	root2 := writeCheckFixture(t)
+	writeSpecFile(t, root2, ".trellis/.gitignore", ".specrune/\n")
+	if _, ok := pathExampleReason(root2, specDir, ".specrune/", newGitIgnoreChecker(root2)); !ok {
+		t.Error("无锚点规则 `.specrune/` 下也应归为示例")
+	}
+}
+
+// R4 / AC5 的反向验证：判据读的是**实际生效的忽略规则**，不是查表。
+//
+// 上半段证明「新加一条 gitignore 规则即自动覆盖」——同一个 token 在规则存在时
+// 归示例、规则不存在时报真错误，差别只来自规则文本。下半段证明多层读取：仓库根
+// 与 `.trellis/spec/backend/` 两层的规则都生效。硬编码 `.specrune` 字面量的
+// 实现会在上半段整体失效。
+func TestGitIgnoreRuleIsReadNotHardcoded(t *testing.T) {
+	root := writeCheckFixture(t)
+	const probe = ".trellis/probe-scratch/notes.json"
+	writeSpecFile(t, root, ".trellis/spec/backend/probe.md",
+		"# 探针\n\n运行期目录 `"+probe+"` 不存在。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindPath, probe); len(got) != 1 {
+		t.Fatalf("没有 gitignore 规则时 %q 应报真错误，实际: %+v", probe, got)
+	}
+
+	// 临时加一条从未出现在本仓任何 .gitignore 里的规则
+	writeSpecFile(t, root, ".trellis/.gitignore", "probe-scratch/\n")
+	problems, err = CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindPathExample, probe); len(got) != 1 {
+		t.Fatalf("加了 gitignore 规则后 %q 应自动归示例，实际: %+v", probe, got)
+	}
+	if got := findProblems(problems, RefKindPath, probe); len(got) != 0 {
+		t.Fatalf("%q 不该再报真错误: %+v", probe, got)
+	}
+
+	// 多层读取：仓库根一层、`.trellis/spec/backend/` 一层
+	writeSpecFile(t, root, ".gitignore", "rootprobe/\n")
+	writeSpecFile(t, root, ".trellis/spec/backend/.gitignore", "layerprobe/\n")
+	writeSpecFile(t, root, ".trellis/spec/backend/probe.md",
+		"# 探针\n\n运行期目录 "+probe+"、`rootprobe/cache.md`"+
+			"、`.trellis/spec/backend/layerprobe/x.md` 都不存在。\n")
+	problems, err = CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tok := range []string{"rootprobe/cache.md", ".trellis/spec/backend/layerprobe/x.md"} {
+		if got := findProblems(problems, RefKindPathExample, tok); len(got) != 1 {
+			t.Errorf("多层 gitignore 规则应让 %q 归示例，实际: %+v", tok, got)
 		}
 	}
 }

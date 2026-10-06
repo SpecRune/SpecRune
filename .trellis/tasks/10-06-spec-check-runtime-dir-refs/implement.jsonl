@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"R2/R5 的测试纪律来源：判据必须可证伪、反向验证必做，且不得为绿而放宽断言"}
+{"file":".trellis/spec/backend/disk-format.md","reason":"R1/R4 的契约来源：§12.3 解析基准与运行期目录的落盘形态，gitignore 读取要覆盖多层"}

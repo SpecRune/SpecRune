@@ -24,7 +24,8 @@ const (
 	RefKindPath    = "path-ref"    // 正文路径引用无法解析
 	RefKindSection = "section-ref" // §N 在需求规格中不存在
 	// RefKindPathExample 是**解析不出、但本来就不该解析**的路径样 token：
-	// 占位模式、机器本地路径、Go 包路径、已核对过的行号锚点。它们照样逐条
+	// 占位模式、机器本地路径、Go 包路径、已核对过的行号锚点，以及尚未被创建的
+	// 运行期产物目录（读 gitignore 规则判定，见 §12.5 判据⑤）。它们照样逐条
 	// 输出（分类而非隐藏，§12.5），但**不计入退出码**——退出码只由真错误决定。
 	RefKindPathExample = "path-example"
 )
@@ -135,6 +136,10 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 		}
 	}
 
+	// gitignore 判定器只读忽略规则、不看被引用文件，所以它可以整轮只建一次；
+	// 每 token 重建会把同一批 .gitignore 反复读一遍（§12.5 判据⑤）。
+	ignore := newGitIgnoreChecker(repoRoot)
+
 	// 非 nil 初始化：§12.2 契约要求无问题时输出空数组，而非 null。
 	problems := []RefProblem{}
 	for _, sf := range specs {
@@ -183,7 +188,7 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 				// 已核对过的行号锚点解析不出是**应该**的。归成 path-example
 				// 继续逐条输出，但退出码只由 path-ref / index-ref / section-ref
 				// 决定（§12.5）。
-				if reason, ok := pathExampleReason(repoRoot, specDir, tok); ok {
+				if reason, ok := pathExampleReason(repoRoot, specDir, tok, ignore); ok {
 					problems = append(problems, RefProblem{
 						SpecPath: sf.Path, Line: lineNo, Kind: RefKindPathExample, Ref: tok,
 						Message: reason,
@@ -279,9 +284,10 @@ func pathLikeToken(tok string) bool {
 //
 // 判据刻意很窄：反引号内形如路径的 token，只有在**结构上不可能是仓库内真实引用**
 // 时才算示例。判据是「含 `<` 就放过」这类宽规则时，真写错的
-// `archive/2099-99/` 会被一起放过——门禁就此失去唯一的价值。四条判据各自
-// 给出可证伪的反例（见 TestPathExampleRuleIsNarrow 的反向验证）。
-func pathExampleReason(repoRoot, specDir, tok string) (string, bool) {
+// `archive/2099-99/` 会被一起放过——门禁就此失去唯一的价值。五条判据各自
+// 给出可证伪的反例（见 TestPathExampleRuleIsNarrow 与
+// TestRuntimeArtifactRuleIsNarrow 的反向验证）。
+func pathExampleReason(repoRoot, specDir, tok string, ignore *gitIgnoreChecker) (string, bool) {
 	// ① 占位标记：`<YYYY-MM>`、`<taskDir>`、`<主题>`、`</workflow-state>`。
 	//    占位符一旦被替换成真实名字（`archive/2026-10/`），token 立刻不再
 	//    命中本判据，重新回到真错误。
@@ -315,7 +321,77 @@ func pathExampleReason(repoRoot, specDir, tok string) (string, bool) {
 			return "行号锚点：基路径可解析", true
 		}
 	}
+	// ⑤ 运行期产物目录引用：`.trellis/.specrune/`、`.trellis/.runtime/`。
+	//    规格里这些 token 描述的是「工具运行时写在哪」，形态合法、路径真实，
+	//    只是**尚未被创建**——在只跑过注入的机器上它们存在，在新鲜 clone 上不存在。
+	//    判据是**读出来的 gitignore 规则 + 当前磁盘上不存在**，两个条件缺一不可：
+	//    - 缺「当前不存在」：gitignored 但本该存在的路径（被误加进 `.gitignore`
+	//      的源文件、被删掉的 `.developer`）会被一并放过，那才是门禁该抓的东西。
+	//    - 缺 gitignore 读取：判据退化成硬编码 `.specrune` 字面量，以后新加的
+	//      运行期目录漏掉——而新加目录正是最需要豁免的。
+	//
+	//    **只认目录型规则**（尾斜杠）命中的路径：`.specrune/`、`.runtime/` 是
+	//    「整片运行时命名空间」，而 `.developer` / `.current-task` 这类文件型规则
+	//    圈的是单个文件，缺失时必须报真错误。
+	if reason, ok := runtimeArtifactReason(repoRoot, specDir, tok, ignore); ok {
+		return reason, true
+	}
 	return "", false
+}
+
+// runtimeArtifactReason 判定 token 是否是「gitignored 且当前不存在」的运行期产物引用。
+//
+// **必须按 resolveSpecRef 的基准链逐个试**：规格作者写 `.specrune/` 时以 `.trellis/`
+// 为基准（基准链的最后一环），写 `.trellis/.specrune/` 时以仓库根为基准。只试仓库根
+// 会漏掉前一种写法，而那正是 directory-structure.md 里的写法。
+func runtimeArtifactReason(repoRoot, specDir, tok string, ignore *gitIgnoreChecker) (string, bool) {
+	if ignore == nil {
+		return "", false
+	}
+	// **「当前不存在」这一半必须单独走一遍，且不能提前返回。**
+	//
+	// 原来的写法把存在性检查与 gitignore 检查合在一个循环里，找到第一个
+	// 「被忽略的基准」就返回。那会误判：`.trellis/.specrune/` 存在时，以
+	// `.trellis/` 为基准的候选是 `.trellis/.trellis/.specrune`——它不存在，
+	// 又被无锚点的 `.specrune/` 规则圈住，于是判据误命中，把一个**真实存在**
+	// 的目录引用归成示例。
+	//
+	// 语义上「当前不存在」是**整条基准链的合取**：只要有一个基准下存在，
+	// 这就是一条真引用，与哪条 gitignore 规则恰好圈住另一个候选无关。
+	bases := refBases(repoRoot, specDir)
+	for _, base := range bases {
+		if pathExists(filepath.Join(base, filepath.FromSlash(tok))) {
+			return "", false
+		}
+	}
+	// 目录型规则只圈目录。token 带尾斜杠（写成 `foo/`）才说明规格引的是目录
+	// 本身；不带尾斜杠的同名项可能是文件，git 也不会拿目录型规则去圈它。
+	dirShaped := strings.HasSuffix(tok, "/")
+	for _, base := range bases {
+		rel := repoRelative(repoRoot, filepath.Join(base, filepath.FromSlash(tok)))
+		if rel == "" {
+			continue
+		}
+		if v := ignore.match(rel, dirShaped); v.ignored && v.viaDir {
+			return fmt.Sprintf("运行期产物：路径在 gitignore 内（%s:%d 规则 %s）且当前不存在",
+				v.source, v.line, v.rule), true
+		}
+	}
+	return "", false
+}
+
+// refBases 是 §12.3 的解析基准链，**resolveSpecRef 与判据⑤共用同一份**。
+//
+// 「能否解析」与「是否被 gitignore 忽略」必须问同一批位置：写成两份时，
+// 一份加了新基准而另一份没加，两者会对同一 token 给出互相矛盾的结论。
+func refBases(repoRoot, specDir string) []string {
+	return []string{
+		specDir,
+		repoRoot,
+		filepath.Join(repoRoot, "core"),
+		filepath.Join(repoRoot, "core", "internal"),
+		filepath.Join(repoRoot, DirWorkflow),
+	}
 }
 
 // resolveSpecRef 按 §12.3 的基准链解析 token：
@@ -323,14 +399,7 @@ func pathExampleReason(repoRoot, specDir, tok string) (string, bool) {
 // 规格作者的路径习惯是以 core/internal/ 为基准（如 ipc/frame.go），
 // 所以它必须是基准链的一员。命中文件或目录都算存在。
 func resolveSpecRef(repoRoot, specDir, tok string) bool {
-	bases := []string{
-		specDir,
-		repoRoot,
-		filepath.Join(repoRoot, "core"),
-		filepath.Join(repoRoot, "core", "internal"),
-		filepath.Join(repoRoot, DirWorkflow),
-	}
-	for _, base := range bases {
+	for _, base := range refBases(repoRoot, specDir) {
 		if pathExists(filepath.Join(base, filepath.FromSlash(tok))) {
 			return true
 		}
