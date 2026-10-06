@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/cli-command-surface.md","reason":"命令面契约：帮助文本与退出码映射"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"测试纪律：变异验证、断言落行为"}
