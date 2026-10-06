@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"检查 R1/R2/R5：「当前不存在」那一半是否承重——.developer/.runtime/ 是否被连带放过"}
+{"file":".trellis/spec/backend/disk-format.md","reason":"检查 R4：gitignore 读取是否真覆盖多层、有无硬编码字面量"}
