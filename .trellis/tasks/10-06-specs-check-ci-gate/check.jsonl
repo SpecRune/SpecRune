@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"验收对照：测试纪律与 CI 门禁约定"}
+{"file":".trellis/spec/backend/index.md","reason":"speccheck 校验规则（提交前须过 spec check）"}

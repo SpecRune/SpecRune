@@ -113,8 +113,10 @@
 - **typecheck 先于 linter**：某包编译不过时该包所有 linter 被静默跳过，只报一条
   `[linters_context] typechecking error`。输出里只剩编译错误时先修编译，别急着调规则。
 - **不配 Go 测试**：门禁本身就是执行时检查，跑一次即验证。Taskfile 属配置层，
-  本仓无「读配置断言内容」的测试先例（现有结构性测试锁的都是 Go 代码）——改
-  Taskfile 时同批核对本节与文末自查链。
+  本仓此前无「读配置断言内容」的测试先例——2026-10-06 起有了第一例：
+  `trellis/speccheck_gate_test.go` 的守护测试读 `Taskfile.yml`，锁住闸门新鲜性
+  契约（见「测试纪律」的缓存条目）。新增此类测试仍须克制：只锁「删了就静默
+  失效」的契约行，不锁格式。改 Taskfile 时同批核对本节与文末自查链。
 
 ### 错误矩阵
 
@@ -424,6 +426,22 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   （保留声明）才拿到有意义的信号：目标子用例转红，而它的兄弟子用例仍绿
   ——正是要防的那个行为差异。
   - 判据：拿到 `[build failed]` 不算验证成功，改变异直到它是**用例断言**失败。
+- **闸门测试读模块外文件，新鲜性只能住在调用层**。`go test` 结果缓存只看编译输入与
+  testlog 里**模块内**文件的 `open`/`stat`（Go 工具链源码 computeTestInputsID 对模块外
+  条目直接 `break`）：闸门类测试（如 `trellis/speccheck_gate_test.go` 读真实
+  `.trellis/spec/`）改了被读文件而没改 Go 代码，缓存照样吐旧绿——本地与 CI 同样中招
+  （setup-go 缓存 GOCACHE，含测试结果）。2026-10-06 实测：往规格树写一条悬空
+  `§` 引用，缓存命中输出 `(cached)` 假绿，`-count=1` 新鲜跑才红。
+  - `t.Setenv` **不是**解药（go 1.27.1 源码+实验双重证伪：文档只有并行限制，无
+    「结果不可缓存」机制；探针值恒为「未设置」，对缓存键零影响）。
+  - 契约：闸门测试测试名统一 `TestSpecCheckGate` 前缀 + `Taskfile.yml` 的 `test` 任务
+    **首行前置** `go test -run '^TestSpecCheckGate' -count=1`（恒真跑，红灯早现），
+    全量 `go test ./...` 照旧吃缓存；同文件配守护测试锁「正则与测试名不脱钩」
+    （`TestSpecCheckGateNamesMatchRunnerRegex`），脱钩即闸门无声熄灭。
+  - 残余洞（接受）：绕过 `task test` 裸跑 `go test ./...`，纯规格改动仍可能陈旧绿——
+    根因是 module 边界（仓库根无 go.mod），测试内无解。
+  - 判据：新闸门测试若读模块外文件，同批补「Taskfile 前置行 + 名字落正则 + 守护测试」
+    三件套；验证红绿必须 `-count=1`，缓存命中不构成证据。
 
 ## 注释与文档约定
 
