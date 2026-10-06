@@ -1,0 +1,541 @@
+package cli
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"specrune/internal/trellis"
+)
+
+// import：把存量上游 Trellis 项目接管进 SpecRune（任务 10-02-trellis）。
+//
+// 语义 = 接管前全量备份 → 幂等补缺 → 报告；--restore 从 .backup-* 文件级
+// 回拷。不做任何规范化（title 补齐/workflow 刷新/scripts 删除等——prd
+// 裁决，刷新归 specrune update）。补缺面与 prd 逐条对齐：五个脚手架
+// 目录、.gitignore 行级合并、.gitattributes 归并规则、缺失的 .developer。
+
+// importKnownPlatforms 是检测报告的平台目录名单（相对项目根）。
+//
+// 前四项是 SpecRune 装配面（pi/opencode/claude-code + .agents 共享根）；
+// 其余来自 trellis.KnownUnmanagedPlatformDirs（与全量备份共用名单，
+// 单一权威源）——import 对非受管平台零触碰，报告里如实列出。名单是
+// 展示口径不是能力声明：探测面（platform.go DetectPlatform）与此处
+// 独立演化。
+var importKnownPlatforms = func() []struct{ dir, note string } {
+	list := []struct{ dir, note string }{
+		{".pi", "SpecRune 装配面"},
+		{".opencode", "SpecRune 装配面"},
+		{".claude", "SpecRune 装配面"},
+		{".agents", "共享技能根（SpecRune 装配面）"},
+	}
+	for _, d := range trellis.KnownUnmanagedPlatformDirs {
+		list = append(list, struct{ dir, note string }{d, "上游装配，保留未动"})
+	}
+	return list
+}()
+
+// importLog 把操作流水 tee 到 stdout 与 .trellis/.specrune/ 下的日志文件
+// （同源同内容——「可复制排查」的单一权威源；.specrune/ 在 gitignore 内，
+// 删掉只丢历史不丢状态）。
+type importLog struct {
+	out  io.Writer
+	file *os.File
+}
+
+func (l *importLog) log(format string, a ...any) {
+	s := fmt.Sprintf(format, a...)
+	fmt.Fprintln(l.out, s)
+	if l.file != nil {
+		fmt.Fprintln(l.file, s)
+	}
+}
+
+// newImportLog 落地一个操作日志文件（import-<ts>.log / restore-<ts>.log，
+// ts 与备份目录同格式，便于排序互查）。.specrune/ 本就是补缺项之一，
+// 这里建它不算越权写面。
+func newImportLog(a *App, root, prefix string) (*importLog, error) {
+	ts := time.Now().UTC().Format("2006-01-02T15-04-05")
+	dir := filepath.Join(root, trellis.DirWorkflow, trellis.DirSpecrune)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	f, err := os.Create(filepath.Join(dir, prefix+"-"+ts+".log"))
+	if err != nil {
+		return nil, err
+	}
+	return &importLog{out: a.Stdout, file: f}, nil
+}
+
+// resolveImportRoot 解析 import 目标根：positional 路径优先（自然的
+// `specrune import <path>` 用法），其次沿用 repoRoot 的 --repo/env/
+// 向上找链。不做事后校验——「不是 Trellis 项目」的诊断由调用方给出。
+func (a *App) resolveImportRoot(flags *argSet) string {
+	if len(flags.positional) > 0 && strings.TrimSpace(flags.positional[0]) != "" {
+		if abs, err := filepath.Abs(flags.positional[0]); err == nil {
+			return abs
+		}
+		return flags.positional[0]
+	}
+	return a.repoRoot(flags)
+}
+
+func (a *App) cmdImport(args []string) error {
+	flags := parseArgs(args, "restore", "dry-run", "yes", "y", "help", "h")
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.importHelp()
+		return nil
+	}
+	if flags.boolFlag("restore") {
+		return a.cmdImportRestore(flags)
+	}
+	yes := flags.boolFlag("yes", "y")
+	dryRun := flags.boolFlag("dry-run")
+
+	root := a.resolveImportRoot(flags)
+	if info, err := os.Stat(filepath.Join(root, trellis.DirWorkflow, trellis.FileWorkflowMD)); err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("未发现 %s：%.80s 不是 Trellis 项目。\n  新项目请用 specrune init 初始化。", trellis.DirWorkflow+"/"+trellis.FileWorkflowMD, root)
+	}
+
+	lg, lerr := newImportLog(a, root, "import")
+	if lerr != nil {
+		return fmt.Errorf("建操作日志失败: %w", lerr)
+	}
+	// import 路径不删 .specrune/，defer 到尾关闭是安全的；但若将来
+	// 在此路径上删除该目录，必须像 restore 一样先 releaseRestoreLog
+	// （Windows 不允许删除打开中的文件，见 cmdImportRestore）。
+	defer func() { _ = lg.file.Close() }()
+
+	// ---------------------------------------------------------- 检测报告
+	version := "未知（缺失 .version）"
+	if raw, err := os.ReadFile(filepath.Join(root, trellis.DirWorkflow, trellis.FileVersion)); err == nil {
+		if v := strings.TrimSpace(string(raw)); v != "" {
+			version = v
+		}
+	}
+	tasksDir := filepath.Join(root, trellis.DirWorkflow, trellis.DirTasks)
+	active, aerr := trellis.IterActiveTasks(tasksDir)
+	archived, rerr := trellis.IterArchivedTasks(root)
+	if aerr != nil || rerr != nil {
+		lg.log("⚠ 任务读取不完整（active: %v / archive: %v）——继续导入。", aerr, rerr)
+	}
+	noTitle := 0
+	for _, list := range [][]*trellis.TaskInfo{active, archived} {
+		for _, t := range list {
+			if s, ok := t.Raw["title"].(string); !ok || strings.TrimSpace(s) == "" {
+				noTitle++
+			}
+		}
+	}
+
+	fmt.Fprintln(a.Stdout, "\nSpecRune 导入")
+	lg.log("项目根：%s", root)
+	lg.log("上游版本：%s", version)
+	lg.log("任务：活跃 %d + 归档 %d", len(active), len(archived))
+	if noTitle > 0 {
+		lg.log("老任务 %d 个无 title 键——读取回退 name，无需处理。", noTitle)
+	}
+	for _, p := range importKnownPlatforms {
+		if info, err := os.Stat(filepath.Join(root, p.dir)); err == nil && info.IsDir() {
+			lg.log("平台装配：%s（%s）", p.dir, p.note)
+		}
+	}
+
+	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 幂等补缺（目录/gitignore/gitattributes/.developer 缺失项）。")
+	fmt.Fprintln(a.Stdout, "既有文件一律不动；非受管平台目录零触碰。")
+
+	// ---------------------------------------------------------- 确认闸门
+	// --dry-run 只看计划：上面已把检测与计划打印完，到这里停住，
+	// 不落任何文件（requireInteractive 的指引对主路径从此真实有效）。
+	if dryRun {
+		fmt.Fprintln(a.Stdout, "\n已按 --dry-run 停止：未备份、未补缺、未清理（仅留操作日志）。")
+		return nil
+	}
+	if !yes {
+		// 两态分开：非交互 shell 拿不到答案，给统一的指引；交互下
+		// 答 n 是用户明确拒绝，如实说「已取消」——不能把拒绝指责成
+		// 「非交互 shell」。
+		if !a.stdinInteractive() {
+			return a.requireInteractive("import")
+		}
+		if !a.confirmPrompt("执行导入？") {
+			fmt.Fprintln(a.Stdout, "已取消。")
+			return nil
+		}
+	}
+
+	// ---------------------------------------------------------- 备份
+	lg.log("—— 备份 ——")
+	backupDir, berr := trellis.CreateFullBackup(root)
+	if berr != nil {
+		return fmt.Errorf("备份失败: %w", berr)
+	}
+	if backupDir == "" {
+		lg.log("无可备份内容（备份目录未建立）。")
+	} else {
+		rel, _ := filepath.Rel(root, backupDir)
+		lg.log("备份 → %s", rel)
+	}
+
+	// ---------------------------------------------------------- 补缺
+	lg.log("—— 补缺 ——")
+	importEnsureDirs(lg, root)
+	importMergeGitignore(lg, root)
+	if rel, err := trellis.EnsureGitattributes(root); err != nil {
+		lg.log("失败/锁定 → .gitattributes: %v", err)
+	} else if rel != "" {
+		lg.log("补缺 → %s", rel)
+	} else {
+		lg.log("跳过（已有）→ .gitattributes 归并规则")
+	}
+	if dev := trellis.ReadDeveloperFile(filepath.Join(root, trellis.DirWorkflow, trellis.FileDeveloper)); dev != "" {
+		if argDev := flags.flag("developer", "dev"); argDev != "" && argDev != dev {
+			// 显式改名 → 覆盖（10-03 用户裁决 A：壳向导预填既有名、可改，
+			// 改了才传）。.developer 是工具写的身份配置非用户内容，覆盖
+			// 无损；同名单传视为沿用，不重写。
+			if importWriteDeveloper(lg, root, argDev) {
+				lg.log("覆盖 → .developer（%s → %s）", dev, argDev)
+			}
+		} else {
+			lg.log("跳过（已有）→ .developer（%s）", dev)
+		}
+	} else if dev := flags.flag("developer", "dev"); dev != "" {
+		if importWriteDeveloper(lg, root, dev) {
+			lg.log("补缺 → .developer（%s）", dev)
+		}
+	} else if dev, err := a.askDeveloperName(); err == nil && strings.TrimSpace(dev) != "" {
+		if importWriteDeveloper(lg, root, strings.TrimSpace(dev)) {
+			lg.log("补缺 → .developer（%s）", strings.TrimSpace(dev))
+		}
+	} else {
+		lg.log("跳过 → .developer（未提供 --developer 且无法交互询问；后续可跑 specrune init 补）")
+	}
+
+	// ------------------------------------------------- 老装配清理 + 装配
+	//（10-04-import-assemble-legacy-cleanup：转换 = 数据接管 + 指令面
+	// 接管。备份已含受管面原件，清理即删；装配幂等重跑安全。）
+	lg.log("—— 老 trellis 装配清理 ——")
+	clean := trellis.LegacyTrellisCleanup(root, backupDir)
+	for _, r := range clean.Removed {
+		lg.log("清理 → %s", r)
+	}
+	if clean.SettingsPruned {
+		lg.log("摘除 → .claude/settings.json 老 hook 条目（含被引用脚本）")
+	}
+	if clean.HomeAgentsPruned {
+		lg.log("清理 → ~/AGENTS.md TRELLIS 全局块（原文件已入备份）")
+	}
+
+	lg.log("—— 装配 SpecRune 指令面 ——")
+	a.importAssemble(lg, root)
+	if cmds := trellis.ReadAssembledManifest(root); len(cmds) == 0 {
+		lg.log("跳过 → 无新增装配产物")
+	} else {
+		lg.log("装配清单 → %s（%d 项，恢复时随之移除）", trellis.AssembledManifestRel, len(cmds))
+	}
+
+	// ---------------------------------------------------------- 尾报告
+	fmt.Fprintln(a.Stdout, "\n导入完成。")
+	if backupDir != "" {
+		fmt.Fprintf(a.Stdout, "备份：%s\n", backupDir)
+		fmt.Fprintln(a.Stdout, "恢复：specrune import --restore")
+	}
+	if logRel, err := filepath.Rel(root, lg.file.Name()); err == nil {
+		fmt.Fprintf(a.Stdout, "操作日志：%s\n", logRel)
+	}
+	return nil
+}
+
+// importAssemble 装配 SpecRune 指令面：claude 恒装（壳的主宿主，装配
+// 幂等、settings 键级合并安全）；pi/opencode 等位替换（老装配过才装，
+// 不给没用过的项目引入新平台目录）。force=false——既存 specrune 文件
+// 跳过认领，重复 import 与用户手改都不被覆盖。写入清单累积进
+// import-assembled，restore 据此撤净。
+func (a *App) importAssemble(lg *importLog, root string) {
+	recorder := trellis.NewWriteRecorder()
+	var installed []string
+	run := func(name string, fn func() (*trellis.PlatformInstallResult, error)) {
+		res, err := fn()
+		if err != nil {
+			lg.log("失败/锁定 → %s 装配: %v", name, err)
+			return
+		}
+		installed = append(installed, res.Created...)
+		installed = append(installed, res.Updated...)
+		for _, c := range append(res.Created, res.Updated...) {
+			lg.log("装配 → %s", c)
+		}
+	}
+	run("claude", func() (*trellis.PlatformInstallResult, error) {
+		return trellis.InstallClaudePlatform(root, false, recorder)
+	})
+	// pi/opencode 等位替换：老装配过才装，不给没用过的项目引入新平台目录。
+	isDir := func(d string) bool {
+		info, err := os.Stat(filepath.Join(root, d))
+		return err == nil && info.IsDir()
+	}
+	if isDir(".pi") {
+		run("pi", func() (*trellis.PlatformInstallResult, error) {
+			return trellis.InstallPiPlatform(root, false, recorder)
+		})
+	}
+	if isDir(".opencode") {
+		run("opencode", func() (*trellis.PlatformInstallResult, error) {
+			return trellis.InstallOpencodePlatform(root, false, recorder)
+		})
+	}
+	// claude 恒装即需共享技能根。
+	run("shared-skills", func() (*trellis.PlatformInstallResult, error) {
+		return trellis.InstallSharedSkills(root, false, recorder)
+	})
+	trellis.AppendAssembledManifest(root, installed)
+}
+
+// importEnsureDirs 幂等补建脚手架目录（清单与 init 的无条件 MkdirAll 段
+// 一致，scaffold.go：已存在不记录）。
+func importEnsureDirs(lg *importLog, root string) {
+	for _, rel := range []string{
+		trellis.DirWorkflow,
+		trellis.DirWorkflow + "/" + trellis.DirTasks,
+		trellis.DirWorkflow + "/" + trellis.DirTasks + "/" + trellis.DirArchive,
+		trellis.DirWorkflow + "/" + trellis.DirWorkspace,
+		trellis.DirWorkflow + "/" + trellis.DirSpecrune + "/" + trellis.DirSnapshots,
+	} {
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		if _, err := os.Stat(abs); err == nil {
+			continue
+		}
+		if err := os.MkdirAll(abs, 0o755); err != nil {
+			lg.log("失败/锁定 → %s: %v", rel, err)
+			continue
+		}
+		lg.log("补缺 → %s/", rel)
+	}
+}
+
+// importMergeGitignore 行级合并模板条目：只比对非注释行（trim 后相等
+// 视为已有），缺失行追加到文件尾并带来源注释头。注释行不比对——同义
+// 注释的重复无害且判断复杂化不值当。
+func importMergeGitignore(lg *importLog, root string) {
+	path := filepath.Join(root, trellis.DirWorkflow, ".gitignore")
+	raw, _ := os.ReadFile(path)
+	have := map[string]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		t := strings.TrimSpace(line)
+		if t != "" && !strings.HasPrefix(t, "#") {
+			have[t] = true
+		}
+	}
+	var missing []string
+	for _, line := range strings.Split(trellis.TrellisGitignore(), "\n") {
+		t := strings.TrimSpace(line)
+		if t != "" && !strings.HasPrefix(t, "#") && !have[t] {
+			missing = append(missing, line)
+		}
+	}
+	if len(missing) == 0 {
+		lg.log("跳过（已有）→ .trellis/.gitignore 条目")
+		return
+	}
+	out := string(raw)
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		out += "\n"
+	}
+	out += "\n# SpecRune import 补充（缺失条目）:\n" + strings.Join(missing, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
+		lg.log("失败/锁定 → .trellis/.gitignore: %v", err)
+		return
+	}
+	lg.log("补缺 → .trellis/.gitignore（%d 条）", len(missing))
+}
+
+// importWriteDeveloper 写 .developer（新建/覆盖共用，内容格式对齐
+// scaffold：name= + initialized_at= 两行；换行用 \n——上游同样由工具
+// 写，LF 在 Windows 编辑器兼容良好，不为这一处引宿主换行通道）。
+// 成功与否由返回值给出——补缺/覆盖的日志语义由调用方区分。
+func importWriteDeveloper(lg *importLog, root, dev string) bool {
+	content := fmt.Sprintf("name=%s\ninitialized_at=%s\n", dev, time.Now().Format("2006-01-02T15:04:05.000000"))
+	path := filepath.Join(root, trellis.DirWorkflow, trellis.FileDeveloper)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		lg.log("失败/锁定 → .developer: %v", err)
+		return false
+	}
+	return true
+}
+
+// importHelp 打印 import 的完整用法（§14：帮助路径不得触发执行——
+// --help 落进确认框或 import help 被当成路径，都是死胡同）。
+func (a *App) importHelp() {
+	fmt.Fprint(a.Stdout, `specrune import — 把存量上游 Trellis 项目接管进 SpecRune
+
+用法:
+  specrune import [<路径>] [--developer N]
+  specrune import --restore [--backup <名>] [--dry-run] [--yes]
+
+选项:
+  --developer <姓名>       补缺 .developer 时的开发者身份（--dev 同）
+  --restore                从 .trellis/.backup-* 回拷（撤销接管改动）
+  --backup <名>            指定备份目录（多个备份时须显式指定）
+  --dry-run                只看计划不落盘；restore 只看回拷清单
+  --yes / -y               跳过确认
+  -h, --help               显示本帮助
+
+语义 = 接管前全量备份 → 幂等补缺 → 老装配清理 → 报告。既有文件一律
+不动；非受管平台目录零触碰。恢复只回拷备份内的文件、移除补缺产物。
+`)
+}
+
+// cmdImportRestore 从 .trellis/.backup-* 恢复。文件级回拷：把备份里的
+// 文件放回原位，不删除备份之后新增的文件——确认文案必须明示该边界。
+func (a *App) cmdImportRestore(flags *argSet) error {
+	dryRun := flags.boolFlag("dry-run")
+	yes := flags.boolFlag("yes", "y")
+
+	root := a.resolveImportRoot(flags)
+	list := trellis.ListBackups(root)
+	if len(list) == 0 {
+		return fmt.Errorf("%s 下没有 .backup-* 备份目录。", trellis.DirWorkflow)
+	}
+
+	pick := 0
+	if name := flags.flag("backup"); name != "" {
+		if name == "latest" {
+			// 显式语义「取最新」：非交互调用方（壳向导的「恢复此备份」）
+			// 不必先查询备份名。ListBackups 已新→旧排序，pick 0 即最新。
+			name = list[0].Name
+		}
+		found := -1
+		for i, b := range list {
+			if b.Name == name {
+				found = i
+				break
+			}
+		}
+		if found < 0 {
+			return fmt.Errorf("备份不存在：%s（可用：%s）", name, importBackupNames(list))
+		}
+		pick = found
+	} else if len(list) > 1 {
+		if !a.stdinInteractive() {
+			return fmt.Errorf("非交互环境下有多个备份，须 --backup 显式指定（可用：%s）", importBackupNames(list))
+		}
+		fmt.Fprintf(a.Stdout, "\n可用备份（新 → 旧）：\n")
+		for i, b := range list {
+			when := "时间戳不可解析"
+			if !b.When.IsZero() {
+				when = b.When.Local().Format("2006-01-02 15:04:05")
+			}
+			fmt.Fprintf(a.Stdout, "  %d. %s（%s，%d 项）\n", i+1, b.Name, when, b.Files)
+		}
+		idx, err := a.pickBackupIndex(len(list))
+		if err != nil {
+			return err
+		}
+		pick = idx
+	}
+	chosen := list[pick]
+
+	lg, lerr := newImportLog(a, root, "restore")
+	if lerr != nil {
+		return fmt.Errorf("建操作日志失败: %w", lerr)
+	}
+	// 日志相对路径提前取：fd 马上要释放，file 置 nil 后 Name() 会 panic。
+	logRel, logRelOK := "", false
+	if r, err := filepath.Rel(root, lg.file.Name()); err == nil {
+		logRel, logRelOK = r, true
+	}
+	// fd 必须在 RestoreBackup 之前释放：Windows 对打开中的文件做
+	// RemoveAll 直接失败，.specrune/ 删不掉则 detect 判据不归零，
+	// 「回到导入前」的恢复语义破产。置 nil 后 tee 的文件半边自动
+	// 停写、stdout 回显照旧——与 POSIX 下写孤儿 fd 的可观察效果
+	// 逐字等价（盘上日志本就随目录消亡，回拷清单只进回显）。
+	releaseRestoreLog(lg)
+
+	fmt.Fprintln(a.Stdout, "\nSpecRune 恢复")
+	lg.log("项目根：%s", root)
+	lg.log("备份：%s", chosen.Name)
+
+	if !dryRun && !yes {
+		if !a.confirmPrompt("恢复会把备份里的文件放回原位（覆盖同名文件）；备份之后新增的文件不会被删除，但 SpecRune 补缺产物（.specrune/ 与缺失时新建的 .developer/.gitattributes）会被移除，.claude/settings.json 里本工具写的 hook 条目会被条目级擦除（其余键保留）。继续？") {
+			return a.requireInteractive("import --restore")
+		}
+	}
+
+	res, err := trellis.RestoreBackup(root, chosen.Name, dryRun)
+	if err != nil {
+		return err
+	}
+	for _, rel := range res.Restored {
+		lg.log("%s → %s", chosen.Name, rel)
+	}
+	for _, rm := range res.Removed {
+		lg.log("移除（备份中不存在，import 补缺产物）→ %s", rm)
+	}
+	for _, fail := range res.Failed {
+		lg.log("失败/锁定 → %s", fail)
+	}
+
+	if dryRun {
+		fmt.Fprintf(a.Stdout, "\n[dry-run] 将回拷 %d 个文件、移除 %d 个补缺产物，未改动任何文件。\n", len(res.Restored), len(res.Removed))
+	} else {
+		fmt.Fprintf(a.Stdout, "\n恢复完成：回拷 %d 个文件", len(res.Restored))
+		if len(res.Removed) > 0 {
+			fmt.Fprintf(a.Stdout, "，移除 %d 个补缺产物", len(res.Removed))
+		}
+		if len(res.Failed) > 0 {
+			fmt.Fprintf(a.Stdout, "，%d 个失败（见上方失败/锁定清单）", len(res.Failed))
+		}
+		fmt.Fprintln(a.Stdout)
+	}
+	if logRelOK {
+		if !dryRun && len(res.Removed) > 0 {
+			// fd 已在 RestoreBackup 前释放，.specrune/ 随恢复移除在
+			// 两个平台都真实成立（不再依赖「孤儿 inode」的 POSIX 推理）。
+			fmt.Fprintf(a.Stdout, "操作日志：已随恢复移除（完整输出见上方回显）\n")
+		} else {
+			fmt.Fprintf(a.Stdout, "操作日志：%s\n", logRel)
+		}
+	}
+	return nil
+}
+
+func importBackupNames(list []trellis.BackupEntry) string {
+	names := make([]string, len(list))
+	for i, b := range list {
+		names[i] = b.Name
+	}
+	return strings.Join(names, ", ")
+}
+
+// releaseRestoreLog 关闭并停用 restore 日志的盘上半边（stdout 回显不受
+// 影响）。RestoreBackup 会移除 .trellis/.specrune/，Windows 不允许删除
+// 打开中的文件——fd 必须在此之前释放。
+func releaseRestoreLog(lg *importLog) {
+	_ = lg.file.Close()
+	lg.file = nil
+}
+
+// pickBackupIndex 交互读一个 1..n 的序号（空输入取 1=最新，非法重问）。
+func (a *App) pickBackupIndex(n int) (int, error) {
+	reader := bufio.NewReader(a.Stdin)
+	for {
+		fmt.Fprintf(a.Stdout, "选择备份 [1-%d]（回车=最新）: ", n)
+		line, err := reader.ReadString('\n')
+		if err != nil && line == "" {
+			return 0, fmt.Errorf("无法读取选择（非交互环境请用 --backup）")
+		}
+		line = strings.TrimSpace(line)
+		if line == "" {
+			return 0, nil
+		}
+		var idx int
+		if _, err := fmt.Sscanf(line, "%d", &idx); err == nil && idx >= 1 && idx <= n {
+			return idx - 1, nil
+		}
+		fmt.Fprintf(a.Stdout, "无效序号：%s\n", line)
+	}
+}
