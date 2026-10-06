@@ -79,21 +79,16 @@ func TestNoColorDisablesANSI(t *testing.T) {
 	}
 }
 
-// TestJSONPathNeverTouchesStyle：--json 输出逐字节是干净 JSON（既有契约），
-// 且不因样式层引入任何转义序列。
-func TestJSONPathNeverTouchesStyle(t *testing.T) {
-	app, _, _ := newGapTestApp(t)
-	// init 的输出还在 buffer 里，清掉后 --json 输出才是唯一的被检对象。
-	app.Stdout.(*strings.Builder).Reset()
-	app.Stderr.(*strings.Builder).Reset()
-	if err := app.cmdTask([]string{"create", "契约", "--slug", "jsstyle", "--description", "d", "--no-start", "--json"}); err != nil {
-		t.Fatalf("create --json: %v", err)
-	}
-	out := app.Stdout.(*strings.Builder).String()
-	if strings.Contains(out, "\x1b") || !strings.HasPrefix(strings.TrimSpace(out), "{") {
-		t.Errorf("--json 输出被污染:\n%q", out)
-	}
-}
+// TestJSONPathNeverTouchesStyle 已并入 json_style_test.go 的 jsonCheckpoints
+// 表（锚点 `task.go:taskCreate#1`），R5 要求不与表驱动重叠。
+//
+// 并入而不是并存的理由：**本条旧断言在默认环境下是空转的**。它没设
+// CLICOLOR_FORCE，而测试的 Stdout 是 buffer（非 TTY），`ui.resolve` 因此给
+// styled=false —— 样式层在降级档压根不渲染。于是即使 `--json` 分支漏了
+// `return`、走进 `a.ui().OK(...)`，输出里也不会有 `\x1b`，这条照样全绿。
+// 表里那行用 `CLICOLOR_FORCE=1` + `COLORTERM=truecolor` 强推 styled 档，
+// 同一命令、断言更严（stderr 一并查、stdout 必须恰是一个 JSON 值）。
+// 见 json_style_test.go 的 TestStyledPathIsObservable——它专防这种空转。
 
 // TestRootHelpStylingKeepsContent：根帮助样式叠加的守护——styled 输出
 // 剥离 ANSI 后必须与 rootHelpText 逐字节一致（§14 文本逐字不变）。

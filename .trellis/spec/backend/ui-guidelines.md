@@ -201,6 +201,14 @@ release 门禁炸出 `\x1b[91m`）。
 - Windows 上 `go test` 过**不构成**证据。跨平台差异用 WSL 复现：
   `wsl -e bash -c "cd core && env -u COLORTERM -u WT_SESSION go test ./... -count=1"`。
 
+### 断言「没有 ANSI」的反向坑
+
+上一条钉的是**开了样式之后渲染成什么样**；反过来「输出里没有 `\x1b`」更危险：
+§3 的矩阵给非 TTY 出口 `styled=false`，样式层压根不渲染，于是断言**恒真**。
+强推 styled 档的做法与那条守护用例见
+[quality-guidelines.md](./quality-guidelines.md)「测试纪律」，
+范本 `internal/cli/json_style_test.go`。
+
 ---
 
 ## 7. 反例对照：huh `MultiSelect` 的高度

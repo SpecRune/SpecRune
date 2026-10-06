@@ -266,6 +266,21 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   - 验证手段：Windows 上 `go test` 过**不构成**证据。跨平台差异用 WSL 复现——
     `wsl -e bash -c "cd core && env -u COLORTERM -u WT_SESSION go test ./... -count=1"`，
     与 CI 的 Linux 环境等价。
+- **断言「输出里没有 ANSI」之前，先证明 ANSI 会来**——上一条的反向坑，且**更隐蔽**：
+  测试注入的 Stdout 是 `strings.Builder`（非 TTY），`ui.resolve` 因此给 `styled=false`，
+  样式层在降级档**压根不渲染**，「输出不含 `\x1b`」的断言于是**恒真**：把被测代码里
+  该 `return` 的那一行删掉、让它继续走样式路径，用例照样全绿。
+  - 实测（2026-10-06）：`--json` 路径当时唯一那条用例 `TestJSONPathNeverTouchesStyle`
+    就死在这里，**等价于零覆盖**——它锁的是「输出里没有本来就不会有的东西」。
+  - 正解：`t.Setenv("CLICOLOR_FORCE", "1")` 强推 styled 档
+    （`ui-guidelines.md` §3：`styled = (tty || force) && !noColor && !dumb`），
+    再 `t.Setenv("COLORTERM", "truecolor")` 钉死 profile，**并另配一条**「同一环境
+    下文本路径必须吐得出转义序列」的守护，证明断言的前提真的成立。
+    范本：`internal/cli/json_style_test.go`，守护用例 `TestStyledPathIsObservable`。
+  - 判据：负向断言要多问一句——**这条断言为真，是行为对，还是被测的机制压根没启动？**
+    这与本节「把被测的那处改坏，用例必须红在断言上」同源，但**负向断言光靠变异验证
+    不够**：上面那个例子里做完变异仍然全绿，变异验证只会告诉你「它抓不住」，
+    而不会告诉你「它根本什么都没锁」。
 - **组件交给 TUI 库后，行为测试不覆盖布局，渲染必须单独钉**：**功能全绿但画面说谎**
   是本仓 TUI 层唯一系统性存在的测试盲区，2026-09-29 已实际发生一次。
   `internal/ui` 把交互组件交给 `charm.land/huh/v2` 后，**返回值、按键语义、选项装载

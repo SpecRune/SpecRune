@@ -79,22 +79,42 @@ popen 的那个子进程，见 [ipc-protocol.md](./ipc-protocol.md)）。
 ## 3. 契约：`--json` 绕过 ui 是**纪律不是机制**
 
 **没有运行时强制。** 每个命令自己在 `boolFlag("json")` 分支里提前
-`return a.printJSON(...)`，从而**永不触碰 `a.ui()`**。全包 **33 个检查点**，
-**无测试锁**。
+`return a.printJSON(...)`，从而**永不触碰 `a.ui()`**。全包 **33 处
+`boolFlag("json")` = 30 处出口检查点 + 3 处非出口读法**。
 
 | 项 | 事实 |
 |---|---|
 | 强制方式 | 靠作者记得在 `boolFlag("json")` 分支里 `return` |
 | 例外机制 | 无。`ui/env.go` 不知道 `--json` 存在 |
-| 测试覆盖 | **零**。没有一条用例断言「`--json` 输出不含 ANSI」 |
+| 测试覆盖 | **33/33 逐条**（`json_style_test.go`，2026-10-06 加）。表驱动逐条**真跑命令**，断言 stdout / stderr 的**实际字节**里没有 `\x1b`，且 stdout **恰好是一个 JSON 值**（`Unmarshal` 拒绝顶层值之后的非空白内容，尾部混排照样抓得到） |
+| 表与代码的分叉 | 由 `TestJSONCheckpointTableMatchesSource` 用 **AST** 扫生产源码与表**双向**比对：源码多一处 → 红（检查点漏登记）；表里多一行 → 红（检查点已删）；两边 `kind` 不同 → 红（出口被改成读法或反过来）。调用点不落在任何具名函数内（顶层 var 初始化 / 闭包）时**直接报错而不是跳过**——跳过就等于开后门 |
 | 唯一兜底 | `App.ui()` / `App.uiErr()` 只在需要时惰性构建（`cli.go:41-54`） |
+
+**30 处出口检查点 / 3 处非出口读法**的分布：`task.go` 13（全出口）、
+`context.go` 5 + 1 读、`mem.go` 5（全出口）、`misc.go` 3 + 2 读、
+`session.go` 4（全出口）。3 处读法分别是 `cmdContext` 把 json 传给
+`localSessionContext`、`cmdInit` 的**取反守卫**（给了 `--json` 就不弹重初始化菜单）
+与把 json 传给 `runInit`——它们本身不是输出出口（载荷由同命令的 gate 分支或
+它喂给的那个函数产出），但同样在表里点名并真跑命令，免得「33」被悄悄改小。
+
+**测试锁之前的状态（留档，否则下一个读者会以为曾经有过有效覆盖）**：曾有一条
+`TestJSONPathNeverTouchesStyle` 断言 `task create --json` 输出不含 `\x1b`，看着像
+覆盖，实际**恒真**——测试注入的 Stdout 是 `strings.Builder`（非 TTY）且**没设**
+`CLICOLOR_FORCE`，而 §3 的降级矩阵给 `styled=false`，样式层在降级档压根不渲染，
+`\x1b` 从来就不会出现。**去掉 `--json` 分支的 `return` 让它继续走样式路径，
+那条用例照样全绿。** 它锁的是「输出里没有本来就不会有的东西」。
+现表里每一行都强推 styled 档（`CLICOLOR_FORCE=1` + `COLORTERM=truecolor`）
+并配一条「文本路径必须吐得出转义序列」的守护（`TestStyledPathIsObservable`），
+**判据见 [quality-guidelines.md](./quality-guidelines.md)「测试纪律」**。
 
 **为什么它是纪律**：加 `--json` 的命令若在 `printJSON` 之后还有一行
 `a.ui().OK(...)`，输出就会变成「JSON + 一行带 ANSI 的话」——
 **机器输出与人类输出混排**，而 `--json` 的消费者（CI、扩展）不会报错，只会静默解析失败。
 
 **判据**：新增 `--json` 分支时，把该命令的 `--json` 路径**逐行**检查一遍，
-确认每一条输出都走 `printJSON` 或原始 `Fprintln`。
+确认每一条输出都走 `printJSON` 或原始 `Fprintln`；**并往 `jsonCheckpoints` 表
+补一行**——只加检查点不补表会被 `TestJSONCheckpointTableMatchesSource` 拦下，
+但拦下的是「清单漏登记」，不是「纪律被破坏」，后者要靠那行真跑命令的断言。
 
 ### 三个命令声明了 `--json` 但**从未读取**
 
@@ -476,6 +496,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 | `TestEveryCommandShortCircuitsHelp` | 表里 **19 行 / 17 条根命令**（`task` 与 `session` 各多一行子命令级）× 三种令牌都退出 0 且打出用法片段；走 `app.Run` 而非直接调 `cmdXxx`——直接调用时 switch 删掉一个 case 仍然会通过 | `help_test.go:331` |
 | `TestHelpTokensHaveNoSideEffects` | help 令牌**不得写盘**：比对目录树**内容指纹**（不是 mtime）。`update` / `uninstall` / `ablate` / `restore` / `init` 五条各自断言；`restore` 另带反证——真跑一次仍能拿回项目 | `help_test.go:364` |
 | `TestSetMetaUsageBeatsEnvironmentError` | 表驱动**逐条列全**同族形态（缺引用 / 缺键 / 缺值 / `K=V` 键名） | `task_canceled_test.go:258` |
+| `TestJSONCheckpointTableMatchesSource` | `--json` 检查点清单与生产源码 **AST 双向比对**：33 处 = 30 gate + 3 read，锚点 `file.go:func#n`（比行号耐改）；新增 / 删除 / 形态变化三种分叉各自报错 | `json_style_test.go` |
 | `TestMain` | `os.Unsetenv("SPECRUNE_REPO")` 赶在所有测试之前 | `main_test.go:20` |
 | `TestSuiteStartsWithoutRepoEnv` | 哨兵 | `main_test.go:28` |
 
@@ -521,7 +542,7 @@ if flags.boolFlag("json") {
 }
 a.ui().OK("", "已导出")      // ← 这行让契约破掉
 
-// 对：--json 分支必须 return（§3：33 个检查点，纪律不是机制）
+// 对：--json 分支必须 return（§3：30 处出口检查点，纪律不是机制）
 if flags.boolFlag("json") {
     return a.printJSON(out)
 }
@@ -550,6 +571,7 @@ if flags.boolFlag("json") {
 | `raw` vs `flag` | `--note=""` 与未传 `--note` 的行为差异 |
 | 清单完整性 | 根清单、task 清单、组帮助**三处**同批改（`help_test.go:133` / `:156`） |
 | 退出码与形态无关 | 凡有 `--json` 的命令，**两侧退出码必须相同**（`specs --check` 与 `task validate` 均为范本，需求规格 §45.4） |
+| `--json` 输出零 ANSI | 33 处 token **逐条**真跑命令，断言 stdout / stderr 的**实际字节**里没有 `\x1b`，且 stdout 恰好是一个 JSON 值。**前提是强推 styled 档**，否则断言恒真——见 [quality-guidelines.md](./quality-guidelines.md)「测试纪律」（`json_style_test.go`） |
 
 ---
 
@@ -581,7 +603,7 @@ if err != nil { return err }
 
 | 三条 stdlib `flag` 命令解析错误 → 退出码 1 | 而 `parseArgs` 路径的用法错是 2 | `upgrade.go:86-87` / `platforms.go:19` / `workflow.go:37` |
 | `platforms` / `workflow` 静默忽略位置参数 | `upgrade` 显式拒绝 | `platforms.go` / `cli/workflow.go` |
-| `--json` 绕过 ui **无测试锁** | 33 个检查点全靠作者记得 return | 全包 |
+| ~~`--json` 绕过 ui **无测试锁**~~ **已修（2026-10-06）** | 缺陷形态：33 处 `boolFlag("json")` 全靠作者记得 `return`，而唯一那条相关用例因 `styled=false` 而**恒真**（等于零覆盖）。**现由 `json_style_test.go` 表驱动逐条真跑命令**断言实际输出无 ANSI，AST 双向比对锁住表与源码 | `json_style_test.go` / §3 |
 | `snapshot --full` 声明面大于消费面 | 只有 `show` 分支消费 | `misc.go:331` vs `:416` |
 | 三个命令声明 `--json` 但从不读取 | 帮助未宣传，自洽 | `task.go:1055` / `lifecycle.go:182` / `:661` |
 
