@@ -1655,3 +1655,33 @@ memory-guidelines 的基线重生成 recipe 因 -update-parity 恒 PASS 而在�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 58: 裸文件名纳入 spec 检查：揭出被掩盖两个周期的 resolver bug
+<!-- trellis-session: v=2 fp=8eaa525a262f8f7b -->
+
+**Date**: 2026-10-06
+**Task**: 裸文件名纳入 spec 检查：揭出被掩盖两个周期的 resolver bug
+**Branch**: `master`
+
+### Summary
+
+上轮遗留的第二个缺口（裸文件名被跳过）做完，但它不是「少查了 58 条」——**盲点掩盖了一个 resolver bug 两个任务周期**。domainLeadRe（^[a-z0-9-]+\\.[a-z]{2,}(/|$)）命中 pathLikeToken 就 return false，于是 prd.md / task.json / index.md / config.yaml 这类裸文件名全被当裸域名吞掉，:262-263 的 specBareExt 门（「不带 / 的裸文件名只认文档与配置后缀」）对**任何**正常裸文件名结构性不可达。探针实测（把正则收窄为要求后面有 /）后真错误 0 → 58，按 token 分组为任务工件 32、命名模板 7、工作流文件 6、上下文相关 8、命令示例 4、已删包残留 1。**其中 32 条本该解析成功**：resolveSpecRef 的任务工件 glob 只覆盖 .trellis/tasks/*/（深度 1，仅活跃任务），而归档任务在 tasks/archive/<YYYY-MM>/<任务>/（深度 3）；实测两者都匹配 0 个 prd.md，且当前活跃任务为 0，于是该 glob **恒为空**。附带 taskArtifactNames 漏列 task.json（实测存在于每个任务目录）。**本轮又有一个我自己的验证失效被 check agent 抓出来**：implement agent 把 4 处 index.json 改成 .trellis/.specrune/snapshots/index.json，理由是「实测该文件存在」——但 .trellis/.gitignore:34 证明整个 .specrune/ 不入库，该文件**只在跑过注入的机器上存在**。我自己的 EXIT=0 验证因此也只证明了我这台机器。这直接导致 check agent 把 .trellis/.specrune 移开模拟新鲜 clone，实测得到 14 条真错误；再查 HEAD 与当前工作区的 .specrune token **均为 15**，确认本任务未新增任何一条、那 14 条是既有缺陷（修它需给 §12.5 加「运行期产物」判据或改写 14 处引用，都是契约变更，超范围）。check agent 还修了 2 处守不住的测试：夹具里 implement.jsonl 写在散文、check.jsonl 与 task.json 根本没进 spec，而 token 抽取只认反引号，所以 findProblems != 0 恒不触发（空转）；另一个测试注释写「只建归档不建活跃任务」但实际建了活跃任务，R2 只是被 task.json 偶然守住——已补 TestTaskArtifactsResolveWithNoActiveTask。**另外发现上一轮 b4611b9（我自己的 commit）留下一个真缺陷**：按「§N 只追加」加行却没删旧行，导致 §12.3 表里两行 path-ref 语义直接矛盾，已合并；上轮 check agent 没抓到。另核实 implement agent 用 git checkout -- 还原探针时误 revert 掉自己在 injection-chain.md 的改动（已由它自查重做，check agent 独立复核确认干净）。
+
+### Main Changes
+
+- core/internal/trellis/speccheck.go: R1 domainLeadRe 收窄为要求后面有 /（裸域名 golang.org/example.com 的真后缀 .org/.com 仍被 specBareExt 滤掉，故不产生误报）；R2 任务工件 glob 改同时匹配 tasks/*/ 与 tasks/archive/*/*/（filepath.Glob 的 * 不跨分隔符，深度精确；任务目录名 archive 被 DirArchive 显式保留不会被真任务占用）；R3 task.json 纳入 taskArtifactNames。core/internal/trellis/speccheck_test.go: 夹具补反引号 token 使断言不再空转，新增 TestTaskArtifactsResolveWithNoActiveTask。docs/需求规格.md §12.3 合并两行重复 path-ref 并写明「域名判据要求后面有斜杠，这条是承重的」；8 份 spec 文件逐条处置 26 条引用
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a4bdada` | fix(trellis): 裸文件名纳入 spec 引用检查，修好被掩盖的任务工件解析 |
+
+### Testing
+
+- [OK] go test ./... -count=1 六包全过、gofmt -l . 空、go vet ./... 干净、task lint 0 issues；R6 双向探针自己做——注入 nosuchbare.md 报 [path-ref] 真错误且退出 1，注入 config.yaml 不误报（经 .trellis/ 基准正确解析），移除后回 0；32 条任务工件一条不剩全部解析；新鲜 clone 模拟（移开 .trellis/.specrune）得 14 条真错误，经 HEAD 对比确认全为既有；计数教训——输出里多条 problem 会挤在同一行（Windows 控制台编码吃换行），按行数数会得 37 这类假数，须按正则匹配次数得 50
+
+### Status
+
+[OK] **Completed**
