@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 58
+- **Total Sessions**: 59
 - **Last Active**: 2026-10-06
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1687 | Active |
+| `journal-1.md` | ~1717 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 59 | 2026-10-06 | 运行期目录引用归类：spec check 终在任何机器都绿 | `abbe33c` | `master` |
 | 58 | 2026-10-06 | 裸文件名纳入 spec 检查：揭出被掩盖两个周期的 resolver bug | `a4bdada` | `master` |
 | 57 | 2026-10-06 | 修掉上轮两个遗留缺口：一个改变修法，一个改变问题定性 | `39b2738`, `b4611b9` | `master` |
 | 56 | 2026-10-06 | 清完 5 个审计任务：3 条 PRD 前提被实测证伪，先改对契约再实现 | `80e688c`, `6ea1d69`, `5c3281e`, `77c8b38`, `919d877`, `df89423` | `master` |

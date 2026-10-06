@@ -1685,3 +1685,33 @@ memory-guidelines 的基线重生成 recipe 因 -update-parity 恒 PASS 而在�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 59: 运行期目录引用归类：spec check 终在任何机器都绿
+<!-- trellis-session: v=2 fp=f121d4032761e1bf -->
+
+**Date**: 2026-10-06
+**Task**: 运行期目录引用归类：spec check 终在任何机器都绿
+**Branch**: `master`
+
+### Summary
+
+上轮遗留的最后一项（新鲜 clone 上 spec check 退 1）做完。现象：把 .trellis/.specrune 移开模拟新鲜 clone 实测退 1、14 条 path-ref，全部指向 gitignore 内的运行期产物。这 15 处引用指向**目录本身**，内容是描述工具运行时写在哪，解析不出是应该的。**PRD 写完就发现自相矛盾，是实现 agent 指出来的**——我原先写 R1 理由「缺了『当前不存在』那半句就会连带放过 .developer/.runtime/」，实测两条都不成立：.trellis/.developer 因 filepath.Ext 返回 .developer（不在 specKnownExt 白名单）根本进不了检查管线；而 .runtime/ 与 .specrune/ 结构完全相同（同为 .trellis/.gitignore 的目录型规则 L10/L34），R4 禁硬编码就必然同样放过，无法区分。**那一半真正防的是另一件事**：基准链含 .trellis/ 本身，.trellis/.specrune/ join 到该基准会得到 <root>/.trellis/.trellis/.specrune——不存在、却被无锚点 .specrune/ 圈住，所以存在性必须在整条链上合取，否则会把一个**存在**的运行期目录误豁免。我把 PRD 改对后才进 check。**check agent 在新建的 gitignore.go 上抓到 3 个真语义 bug**：前导斜杠锚定丢失（先裁 / 再判含不含斜杠定 anchored，裁完永远不含，/foo 被降级成无锚点，sub/foo 也被豁免）；嵌套 .gitignore 基准取错（按仓库相对路径比对，而 git 语义是相对该文件自己所在目录，双向出错——漏豁免 + .trellis/.gitignore 的 *.tmp 凭空豁免 docs/x.tmp）；目录型规则误圈同名文件（foo2/ 会圈住 token foo2，git 不圈，实测 check-ignore 退出码 1）。**它还推翻了我对大小写敏感性的判断，而且它是对的**：我原话是「本仓主平台正是 Windows，若按大小写敏感实现就是缺陷」；但 CI 跑 Linux，那里 git 大小写敏感，改成不敏感会在 Linux 上凭空放过真错误——那是削弱门禁的方向。实测本机 core.ignorecase=true、.trellis/.SPECRUNE/ 确实被忽略，说明不敏感才匹配 Windows；但按敏感 = 匹配 CI 的真实行为。**我自己第一次的探针是无效实验**：我用 .SPECRUNE_PROBE 去测大小写，而它根本不是 .specrune 的变体，exit=1 什么也没证明；用 .trellis/.SPECRUNE/ 重测才拿到有效结论。用例强度也查出问题：变异回退判据⑤的四个半，**两个最初存活**（去掉基准链合取、去掉 dirShaped 仍绿），已各补一条；基准链那条的坑是——用无锚点规则 .specrune/ 时第一个基准也照样命中，只试一个基准的实现根本看不出来，改用锚定规则 /.specrune/ 才让「必须换基准」成为可观测差别。已知边界写进 §12.5 而非藏注释：.runtime/ 与 .specrune/ 无法区分、只认目录型规则、token 须为目录形态、gitignore 匹配按大小写敏感及其理由。
+
+### Main Changes
+
+- core/internal/trellis/gitignore.go（新建）: .gitignore 规则读取器，按目录链读规则，支持目录型规则/无锚点/反选/**/字符类/转义，match 带 dirShaped 参数按 token 原文形态区分；check 阶段修掉三个语义 bug（前导斜杠锚定丢失、嵌套 .gitignore 基准取错、目录型规则误圈同名文件）。core/internal/trellis/speccheck.go: 判据⑤ runtimeArtifactReason（目录型规则圈住且整条基准链上都不存在→path-example，message 带规则出处），抽出 refBases() 供它与 resolveSpecRef 共用基准链。core/internal/trellis/gitignore_test.go（新建）11 条用例钉住每条对拍结论。docs/需求规格.md §12.5 追加判据⑤与专段及四条已知边界（只追加，①-④ 编号未动）
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `abbe33c` | fix(trellis): 运行期目录引用归为示例，spec check 在任何机器上都退出 0 |
+
+### Testing
+
+- [OK] go test ./... -count=1 六包全过、gofmt -l . 空、go vet ./... 干净、task lint 0 issues；spec check EXIT=0 / 0 path-ref / 50 path-example（统计须用正则匹配次数，输出多条 problem 会挤在同一行，按行数会得 37 这类假数）；AC#1 复验：移开 .trellis/.specrune 后仍 EXIT=0 且判据⑤命中 14 条；非 gitignore 圈住的 .trellis/nosuchdir/ 正确报真错误；大小写实测 .trellis/.SPECRUNE/ 被忽略 exit=0、.trellis/zzprobe/ 未忽略 exit=1；变异回退判据⑤四个半，两半最初存活已补用例；.trellis/spec/ 零改动（那 15 处引用未被改写）
+
+### Status
+
+[OK] **Completed**
