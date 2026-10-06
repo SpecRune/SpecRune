@@ -1784,3 +1784,9 @@ memory-guidelines 的基线重生成 recipe 因 -update-parity 恒 PASS 而在�
 - 遗留小债：go fix 对 pi_extension_bridge_test.go / prunereport_test.go 的 stringsseq 现代化建议两轮任务都命中，按仓规须单独 chore 提交，建议开独立任务处置。
 - task help 里「（归档不会抹掉它）」的「它」先行词歧义（任务 3 检查代理发现，属改动前既存文本），待裁决改措辞。
 - master 依旧未 push，节奏由你定。
+
+> **2026-10-07 追记（rebase）**：session 61 的 15 个提交已 rebase 到 origin/master
+> （153f53a，其上新增 import 向导 + claude 平台两个 PR 合并）；唯一冲突在 initHelp
+> （origin 加 --claude × 本会话加 --platform/--dir/--json），取并集解决。上表与正文
+> 里的哈希是 rebase 前对象，现状以 `git log 153f53a..master` 为准；rebase 后门禁
+> 复验全绿（test / lint / spec check / gofmt）。
