@@ -1054,7 +1054,9 @@ func (a *App) taskLinkSubtask(args []string, link bool) error {
 }
 
 func (a *App) taskSetField(args []string, field string) error {
-	flags := parseArgs(args, "json")
+	// 六处死 --json（本函数与 update / uninstall）已于 2026-10-06 删除：
+	// 声明即死是静默说谎，json_style_test.go 的声明点护栏禁止它回来。
+	flags := parseArgs(args)
 
 	// 缺引用与 set-meta 的键值校验一律放在 requireRepo 之前（与 taskSetStatus
 	// 同一条纪律）：用法错误必须以退出码 2 报出，而不是先被「这里不是

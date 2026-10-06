@@ -117,17 +117,27 @@ popen 的那个子进程，见 [ipc-protocol.md](./ipc-protocol.md)）。
 补一行**——只加检查点不补表会被 `TestJSONCheckpointTableMatchesSource` 拦下，
 但拦下的是「清单漏登记」，不是「纪律被破坏」，后者要靠那行真跑命令的断言。
 
-### 三个命令声明了 `--json` 但**从未读取**
+### ~~三个命令声明了 `--json` 但**从未读取**~~（2026-10-06 已删：声明即死是静默说谎）
 
-| 命令 | `parseArgs` 声明处 |
+留档说明它曾经的样子（行号已随删除失效，不再列）：
+
+| 命令 | 被删的声明 |
 |---|---|
-| `taskSetField`（set-branch / set-base-branch / set-scope / set-meta） | `task.go:1055` |
-| `cmdUpdate` | `lifecycle.go:182` |
-| `cmdUninstall` | `lifecycle.go:661` |
+| `taskSetField`（set-branch / set-base-branch / set-scope / set-meta） | `parseArgs(args, "json", …)` |
+| `cmdUpdate` | 同上 |
+| `cmdUninstall` | 同上 |
 
-帮助文本**未宣传** `--json`（`lifecycleHelp` 的四条帮助里刻意不列它），
-所以整体自洽，只是 `argSet` 里白解析。
-**记为「这三个命令不支持 `--json`」。**
+六处声明（4 命令 + 2 生命周期命令，同一 `taskSetField` 服务前四者）已全部删除
+（任务 `10-06-dead-json-flags-guard`）：零消费方就不许挂 `--json` 的招牌——
+`parseArgs` 从不拒绝未知 flag（§6），死声明只会让调用方以为拿到了机器可读输出。
+现状：这三处**不声明也不读取**，行为仍是「`--json` 被静默忽略」
+（帮助从未宣传过它，`lifecycleHelp` 的四条帮助里本来就不列）。
+**记为「这三个命令不支持 `--json`」继续成立。**
+「声明了必须用」现在由**声明点护栏**锁死：`json_style_test.go` 的
+`TestJSONFlagDeclarationsHaveReaders` 要求声明 `"json"` 的外层函数必须有
+`boolFlag("json")` / `flag("json")` 读点；flags 原样下传的路由器
+（现仅 `cmdMem`，读点在五个 handler 里且已进 `jsonCheckpoints` 表）进
+`jsonPassThroughDeclarations` 具名豁免名单。
 
 ---
 
@@ -274,7 +284,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 |---|---|---|
 | `session` 组 | 只有 `session record` | `session log` 及其 4 个选项（`-n` / `--grep` / `--session` / `--json`） |
 | `context --mode` | 4 个值 | 7 个值，含 `stable` / `volatile` / `split`——**恰是逐轮注入真正使用的三个** |
-| `update --yes` / `uninstall --json` / `task finish --json` | 未列 | 已列入（`--json` 见 §3：`update` / `uninstall` 声明但不读取，故不宣传） |
+| `update --yes` / `uninstall --json` / `task finish --json` | 未列 | 已列入（`uninstall --json` 已随 2026-10-06 六处死声明删除而消失：声明不读取的 `--json` 是静默说谎，现在声明点护栏禁止它回来，见 `json_style_test.go`） |
 
 **为什么测试没红**：`help_test.go` 当时只断言 `"session"` 作为**子串**出现，
 而 `session record` 一行就让断言为真；同一份文件对 `task` 组恰恰做了
@@ -498,6 +508,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 | `TestHelpTokensHaveNoSideEffects` | help 令牌**不得写盘**：比对目录树**内容指纹**（不是 mtime）。`update` / `uninstall` / `ablate` / `restore` / `init` 五条各自断言；`restore` 另带反证——真跑一次仍能拿回项目 | `help_test.go:364` |
 | `TestSetMetaUsageBeatsEnvironmentError` | 表驱动**逐条列全**同族形态（缺引用 / 缺键 / 缺值 / `K=V` 键名） | `task_canceled_test.go:258` |
 | `TestJSONCheckpointTableMatchesSource` | `--json` 检查点清单与生产源码 **AST 双向比对**：33 处 = 30 gate + 3 read，锚点 `file.go:func#n`（比行号耐改）；新增 / 删除 / 形态变化三种分叉各自报错。另**独立报错**（不计进 33）直读 `bools["json"]` 的绕过写法，见 §3 该表末行 | `json_style_test.go` |
+| `TestJSONFlagDeclarationsHaveReaders` | **声明点护栏（2026-10-06）**：AST 扫生产源码全部 `parseArgs` 调用，声明 `"json"` 的外层函数必须有 `boolFlag("json")` / `flag("json")` 读点（同函数而非同文件）；字面量经 `Unquote` 折叠（反引号/转义写法不算逃生门），落不到具名函数的声明报错不跳过；flags 原样下传的路由器进 `jsonPassThroughDeclarations` 具名豁免（现仅 `cmdMem`），见 §3 | `json_style_test.go` |
 | `TestMain` | `os.Unsetenv("SPECRUNE_REPO")` 赶在所有测试之前 | `main_test.go:20` |
 | `TestSuiteStartsWithoutRepoEnv` | 哨兵 | `main_test.go:28` |
 
