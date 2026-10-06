@@ -1624,3 +1624,34 @@ memory-guidelines 的基线重生成 recipe 因 -update-parity 恒 PASS 而在�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 57: 修掉上轮两个遗留缺口：一个改变修法，一个改变问题定性
+<!-- trellis-session: v=2 fp=23828faeb54e4b77 -->
+
+**Date**: 2026-10-06
+**Task**: 修掉上轮两个遗留缺口：一个改变修法，一个改变问题定性
+**Branch**: `master`
+
+### Summary
+
+上一轮留下两个缺口，本轮逐一修掉。**缺口 1 的修法与预想相反**：oolFlag（cli.go:367-377）除裸标志外还认 --json=true/yes/1/on 四种带值形态，所以 lags.bools[\
+
+### Main Changes
+
+- core/internal/cli/json_style_test.go: 新增 checkRawJSONBoolReads + isRawJSONBoolRead，读与写两条文案彻底分开（后果相反：读是带值形态被静默忽略、写是伪造标志致 --json 恒真），用 strconv.Unquote 而非 Trim 双引号（raw string 形态 Trim 不掉反引号会静默漏检）；core/internal/trellis/speccheck.go: 新增 RefKindPathExample + IsExampleRef + pathExampleReason 四条窄判据，CheckSpecRefs 在 resolveSpecRef 失败后先分类再定 Kind；core/internal/cli/context.go: 退出码只数真错误、汇总行拆成「真错误 / 文档示例」，--json 分支共用同一 code；9 个 spec 文件 + docs/需求规格.md（追加 §12.5 四条判据连反例与已知代价、§12.2 退出码语义改对、§12.3 三类→四类）+ docs/功能对比-与上游Trellis.md 同步
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `39b2738` | test(cli): 守护把绕过 boolFlag 直读 bools["json"] 判为错误 |
+| `b4611b9` | fix(trellis): spec check 退出码只由真错误决定，43 条示例仍逐条可见 |
+
+### Testing
+
+- [OK] go test ./... -count=1 六包全过、gofmt -l . 空、go vet ./... 干净、task lint 0 issues；反向验证全部自己重做：注入 flags.bools[\
+
+### Status
+
+[OK] **Completed**
