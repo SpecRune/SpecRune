@@ -196,7 +196,7 @@ Index 被列进去，并产生虚假的 `index-ref`**。
 
 `ListSpecs` 的 `WalkDir` **递归不限层数**，所以 `decisions/` **自动**被纳入规范列表。
 **`speccheck` 对它也不做特殊判据**（`:118-120`：只有 `"/decisions/"` 段级匹配才走豁免，
-文件名叫 `decisions.md`、目录名叫 `mydecisions` 的都**不是**分区）。
+文件名叫 `<name>.md`、目录名叫 `mydecisions` 的都**不是**分区）。
 
 ---
 
@@ -262,7 +262,7 @@ skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir
 源 `design.md` 通篇引用 §N，这些 §N **只描述**了当时的编号体系；而每次归档，
 `decisions/` 的内容都生成于**另一个时点的 §N 编号下**。
 
-**判据**：只能按**路径段匹配**，不能按内容匹配——文件名叫 `decisions.md`、目录名叫
+**判据**：只能按**路径段匹配**，不能按内容匹配——文件名叫 `<name>.md`、目录名叫
 `mydecisions` 的**都不是**分区，必须照常检查。
 
 ---
@@ -353,7 +353,7 @@ globs: ["core/**/*.go"]
 | 不创建 index | `decisions/` 下**无** `index.md` | 同上 |
 | 无 frontmatter | 首行是 `# 决策记录：`，**无** `---` | 同上 |
 | 提交覆盖 | decisions 文件在 `git show --name-only` 里可见（`extraPaths` 生效） | 同上 |
-| 豁免精确 | `speccheck` 对 `decisions/<name>.md` 豁免；**对** `decisions.md` / `mydecisions/<name>.md` **不豁免** | `decisionrecord_test.go:405` `TestCheckSpecRefsExemptsDecisionsOnly` |
+| 豁免精确 | `speccheck` 对 `decisions/<name>.md` 豁免；**对** `<name>.md` / `mydecisions/<name>.md` **不豁免** | `decisionrecord_test.go:405` `TestCheckSpecRefsExemptsDecisionsOnly` |
 | 豁免含 section-ref | 段级豁免**同时**覆盖 `section-ref`，不只是 path-ref | `decisionrecord_test.go:428` `TestCheckSpecRefsExemptsDecisionsFromSectionRefs` |
 | 同日重跑覆盖 | 同日两次归档 → **一个**文件，内容为第二版 | `decisionrecord_test.go` |
 

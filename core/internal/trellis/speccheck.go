@@ -60,7 +60,17 @@ var (
 	// 行内 markdown 链接目标（不含空格的括号目标；空格目标是标题式链接，不查）
 	inlineLinkRe = regexp.MustCompile(`\]\(([^)\s]+)\)`)
 	// 域名风格的首段（golang.org/x/sys 是模块路径不是文件）
-	domainLeadRe = regexp.MustCompile(`(?i)^[a-z0-9-]+\.[a-z]{2,}(/|$)`)
+	//
+	// **要求后面必有 `/`**：这一条曾经写成 `(/|$)`，于是 `prd.md` / `index.md` /
+	// `task.json` 全部被当成「裸域名」跳过——`prd` 匹配首段、`md` 匹配 `[a-z]{2,}`、
+	// 行尾匹配 `$`。后果是 `specBareExt` 那道「裸文件名只认文档与配置后缀」的
+	// 门对**任何正常裸文件名都不可达**，而 resolver 的任务工件解析 bug 就藏在这个
+	// 盲点后面两个任务周期。
+	//
+	// 放行裸文件名不会把裸域名变成误报：无 `/` 的 token 要过 `specBareExt`，
+	// `golang.org` / `example.com` 的后缀 `.org` / `.com` 都不在文档后缀表内，仍被
+	// 滤掉；而 `.md` 这类真后缀本就该走检查（R6 的反向验证就是靠这一点）。
+	domainLeadRe = regexp.MustCompile(`(?i)^[a-z0-9-]+\.[a-z]{2,}/`)
 	// Go 标识符：判定「这是一个包名而不是一个文件名片段」
 	goIdentRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	// 环境变量前缀（$XDG_DATA_HOME、%APPDATA%）：机器本地路径的起点
@@ -327,18 +337,33 @@ func resolveSpecRef(repoRoot, specDir, tok string) bool {
 	}
 	// 任务工件（prd.md / implement.jsonl 等）按任务逐目录存在，
 	// 静态解析只能确认「至少有一个任务里有它」。
+	//
+	// **必须同时覆盖归档任务**：活跃在 `tasks/<任务>/`（深度 1），归档在
+	// `tasks/archive/<YYYY-MM>/<任务>/`（深度 3）。原先只 glob 活跃那一层，于是
+	// 「活跃任务数为 0」的时段里这个 glob 恒为空，全部任务工件引用一条都解析不了。
+	// 那时它坏着但看不出来——裸文件盲点（R1 之前的 domainLeadRe）把所有裸文件名
+	// 都提前跳过了，这条分支从来没被执行过。两个缺陷叠在一起才形成「恒绿」。
 	if taskArtifactNames[tok] {
-		if hits, err := filepath.Glob(filepath.Join(repoRoot, DirWorkflow, "tasks", "*", tok)); err == nil && len(hits) > 0 {
-			return true
+		tasksRoot := filepath.Join(repoRoot, DirWorkflow, DirTasks)
+		patterns := []string{
+			filepath.Join(tasksRoot, "*", tok),
+			filepath.Join(tasksRoot, DirArchive, "*", "*", tok),
+		}
+		for _, pattern := range patterns {
+			if hits, err := filepath.Glob(pattern); err == nil && len(hits) > 0 {
+				return true
+			}
 		}
 	}
 	return false
 }
 
 // taskArtifactNames 是任务目录下的标准工件名，裸文件名引用按「任意任务中存在」解析。
+// task.json 在其中：每个任务目录都有它（scaffold 写入），规格引用它的频次仅次于
+// prd.md，漏列会让这些引用全部变真错误。
 var taskArtifactNames = map[string]bool{
 	"prd.md": true, "design.md": true, "implement.md": true,
-	"implement.jsonl": true, "check.jsonl": true,
+	"implement.jsonl": true, "check.jsonl": true, "task.json": true,
 }
 
 func pathExists(p string) bool {

@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/disk-format.md","reason":"检查 R2/R3/R4：归档任务解析、工件名单、32 条是否真解析成功"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"检查 R6：注入不存在裸文件名必报真错误，且未被跳过的 token 可数"}

@@ -50,10 +50,10 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 
 - `<MM-DD-slug>` 是**创建当天日期**（`DatePrefix()`），不是创建者自己拼的
   前缀——`--slug` 带日期前缀会被规范化或拒绝（上游 #377）。
-- ~~`record.md` 也是合法产物名（常量 `FileRecord`），枚举时与 prd / design /
-  implement 并列，缺失不算错误~~ **已失效（2026-10-05，`10-05-dead-code-cleanup`）**。
-  常量 `FileRecord` 零调用方、已删除；产物名枚举只有 prd / design / implement
-  三项（`context.go:629-631`、`task.go:347-349`），`record.md` 在 `core/` 内
+- ~~第四个产物名（常量 `File<Artifact>`，枚举时与 prd / design /
+  implement 并列，缺失不算错误）~~ **已失效（2026-10-05，`10-05-dead-code-cleanup`）**。
+  该常量零调用方、已删除；产物名枚举只有 prd / design / implement
+  三项（`context.go:629-631`、`task.go:347-349`），该产物名在 `core/` 内
   **零出现**。本项目不生成、也不识别该产物名。
 - 归档是**整目录搬移**到 `archive/<YYYY-MM>/`，**不新增任何键**。归档引用形如
   `archive/<月>/<目录>`。
@@ -158,7 +158,8 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 
 ## 4. 产物文件与清单
 
-- `prd.md` 在 create 时必写；`design.md` / `implement.md` / `record.md` 可选。
+- `prd.md` 在 create 时必写；`design.md` / `implement.md` 可选（曾存在的第四个产物名
+  已随 `10-05-dead-code-cleanup` 删除，见本节上一条墓碑）。
 - `implement.jsonl` / `check.jsonl`：装了子代理平台的项目在 create 时建空文件。
 - **jsonl 行格式**：每行一个 JSON 对象，写侧只写
   `{"file": "<路径>", "reason": "<原因>"}`（路径仓库相对）。
@@ -171,7 +172,10 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 
 自有命名空间，与上游数据物理隔离；整目录可删并自动重建。
 
-- 一份快照一个 `<id>.json`（`id` 时间可排序），外加一个 `index.json` 轻量索引。
+- 一份快照一个 `<id>.json`（`id` 时间可排序），外加一个轻量索引 index.json。
+  索引文件名与所在目录由 `core/internal/trellis/snapshot.go:145-155` 的
+  `snapshotsDir()` / `snapshotIndexPath()` 拼出（运行期产物，`path-ref` 因此**不
+  引用那条路径**：整个快照目录被 `.trellis/.gitignore` 排除，只在跑过注入的机器上存在）。
 - **`SnapshotMeta` 键**：`id`、`kind`（`subagent`∨`session`，旧记录缺失按
   subagent 处理）、`repoRoot`、`taskRef`、`taskName`、`agent`、`contextKey`、
   `createdAt`、`bytes`、`entryCount`、`droppedCount`、`stable`、`hash`（注入块
@@ -184,7 +188,8 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
   某一轮被逐字节复现过」——会话路径在稳定段未变时**不新建记录**，只把既有记录就地
   标成 `true`，所以同一会话里最新那份通常为 `false`、更早那份为 `true`。
   读侧不能把会话记录当子代理语义直接用。
-- **`index.json` 键**：`version`、`latest`（`latestKey → snapshotID` 映射）、
+- **索引 index.json 键**（路径同上，由 `snapshotIndexPath()` 拼出）：
+  `version`、`latest`（`latestKey → snapshotID` 映射）、
   `items`（`SnapshotMeta[]`）。
 
 ## 6. spec frontmatter 键
@@ -277,7 +282,7 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 path-ref 与 section-ref 检查（`:123-125`）。豁免的**只是引用检查**，
 文件本身仍被 `specs` 正常列出。
 
-**豁免按路径段匹配，不按内容**：文件名叫 `decisions.md`、目录名叫 `mydecisions`
+**豁免按路径段匹配，不按内容**：文件名叫 `<name>.md`、目录名叫 `mydecisions`
 的**都不是**分区，必须照常检查（`:118-120`）。
 
 ---

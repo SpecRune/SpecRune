@@ -505,7 +505,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 
 | 盲区 | 证据 |
 |---|---|
-| ~~`TestEmbeddedAssetsOnlyReferenceExistingSubcommands` 的正则只覆盖 `task` / `mem` 两组~~ **已修（2026-10-06）** | 原 `parity_test.go` 白名单硬编码 `task|mem`，`session` / `snapshot` / `context` / `specs` 与**全部根命令**不受保护——`console.md` 教用户运行已删除的 `specrune console` 即由此漏网。现白名单由 `dispatchCommands`（`parity_test.go:73`）从 `cli.go:82-134` 的分发 switch **派生**，且正则匹配**任意** `specrune <词>` 再查表，方向反了就会匹配不到不存在的命令 |
+| ~~`TestEmbeddedAssetsOnlyReferenceExistingSubcommands` 的正则只覆盖 `task` / `mem` 两组~~ **已修（2026-10-06）** | 原 `parity_test.go` 白名单硬编码 `task|mem`，`session` / `snapshot` / `context` / `specs` 与**全部根命令**不受保护——已删除的 console 包文档 console.md（Task Board 速查，随 `645b3b3` 删除）教用户运行已删除的 `specrune console` 即由此漏网。现白名单由 `dispatchCommands`（`parity_test.go:73`）从 `cli.go:82-134` 的分发 switch **派生**，且正则匹配**任意** `specrune <词>` 再查表，方向反了就会匹配不到不存在的命令 |
 | 只锁「清单里的名字必须出现在根帮助」**这一个方向** | `help_test.go:40-45` 自陈。**switch 加了命令而清单漏补**这一方向由 `TestDispatchCoversEveryRootCommand`（`parity_test.go:124`）反向补上 |
 
 ---

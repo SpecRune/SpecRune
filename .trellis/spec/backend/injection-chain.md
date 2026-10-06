@@ -255,7 +255,7 @@ SESSION CONTEXT (VOLATILE)
 - **`contextKey == ""` 不记**（`snapshot.go:330-332` 返回 `(nil, nil)`）：无会话身份的
   轮次不参与「同一会话」判据。
 
-### `index.json` 的 `Latest`：**既有 ID 就地更新**
+### 快照索引 index.json（路径由 `core/internal/trellis/snapshot.go:153-155` 拼出）的 `Latest`：**既有 ID 就地更新**
 
 `snapshot.go:195` 把 `Latest[latestKey(...)] = rec.Meta.ID` 指向新 ID，而 `Items`
 按 ID 匹配后**就地替换、不顶到最前**（`:202-214`）。理由写在 `:197-201`：
