@@ -95,6 +95,12 @@ func (a *App) Run(args []string) int {
 		err = a.cmdInject(rest)
 	case "hook-serve":
 		err = a.cmdHookServe(rest)
+	case "hook-claude":
+		if len(rest) > 0 && (rest[0] == "help" || rest[0] == "-h" || rest[0] == "--help") {
+			a.hookClaudeHelp()
+			return 0
+		}
+		err = a.cmdHookClaude(rest)
 	case "packages":
 		err = a.cmdPackages(rest)
 	case "specs", "spec":
@@ -181,11 +187,11 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
 
 项目:
   init [--developer N] [--type T] [--package NAME=PATH]
-                           [--pi] [--opencode]
+                           [--pi] [--opencode] [--claude]
                            在当前目录建立 .trellis/ 结构
                             --type: backend | frontend | fullstack，
                             留空按磁盘线索探测（探测不出按 fullstack）
-                            --pi / --opencode 选宿主平台（可同给）；
+                            --pi / --opencode / --claude 选宿主平台（可同给）；
                             不给且在终端里会弹勾选框，非交互必须显式指定；
                             对已初始化项目重跑时会弹菜单（补平台 /
                             重设开发者身份 / 完整重初始化）
@@ -197,6 +203,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                              [--context-key <key>]（供扩展派发前调用）
   inject [--prompt TEXT]   输出逐轮状态面包屑（供钩子调用）
   hook-serve               注入桥：stdin/stdout 帧协议，每次调用现开一个进程（内部）
+  hook-claude              Claude Code 事件注入桥：stdin 事件 JSON → stdout 注入块（内部）
   packages                 输出包与规范目录信息
   specs [--package PKG] [--check]  列出规范文件 / 校验规格内引用
   workflow [--list] [--template ID]
