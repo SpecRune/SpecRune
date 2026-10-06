@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 55
+- **Total Sessions**: 56
 - **Last Active**: 2026-10-06
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~1591 | Active |
+| `journal-1.md` | ~1626 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 56 | 2026-10-06 | 清完 5 个审计任务：3 条 PRD 前提被实测证伪，先改对契约再实现 | `80e688c`, `6ea1d69`, `5c3281e`, `77c8b38`, `919d877`, `df89423` | `master` |
 | 55 | 2026-10-06 | 把 6 条审计遗留项落成 5 个任务（按根因拆，planning 态待批准） | `769f671` | `master` |
 | 54 | 2026-10-06 | 清完 7 个审计任务：按可感知严重度重排后逐个走完 specrune 流程 | `0d1d6cb`, `645b3b3`, `923f015`, `10b83ae`, `f095d62`, `0cab34d`, `bd7688e` | `master` |
 | 53 | 2026-10-05 | 修复 task validate --json 退出码；补上缺失的 house rule | `2753c9e` | `feat/decision-writeback` |

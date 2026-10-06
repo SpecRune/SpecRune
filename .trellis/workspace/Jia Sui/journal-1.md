@@ -1589,3 +1589,38 @@ memory-guidelines 的基线重生成 recipe 因 -update-parity 恒 PASS 而在�
 - 进第一个任务 10-06-ablation-lock-windows-mutex：先复核 prd 无遗漏，给用户看最终规划摘要并等批准，再 specrune task start（不要直接开写）。理由是消融是本工具唯一会批量移动/删除用户文件的操作，而项目锁在 Windows 上形同虚设。
 - master 领先 origin/master 31 个提交待 push（本会话全程未推）
 - 其余 4 个任务同批建好、均 planning 态：manifest-ownership-scope、json-bypass-ui-test-lock、cli-usage-error-consistency、ci-push-trigger。前两个建议次序是 ablation-lock -> manifest-ownership -> json-bypass -> cli-usage -> ci-push
+
+
+## Session 56: 清完 5 个审计任务：3 条 PRD 前提被实测证伪，先改对契约再实现
+<!-- trellis-session: v=2 fp=0f47f89f29d016d3 -->
+
+**Date**: 2026-10-06
+**Task**: 清完 5 个审计任务：3 条 PRD 前提被实测证伪，先改对契约再实现
+**Branch**: `master`
+
+### Summary
+
+按优先级逐一实施 5 个审计遗留任务（消融锁 Windows 互斥 -> 清单归属 -> CLI 用法错 -> --json 测试锁 -> CI push 触发），全程在 master 直接提交不开新分支。**本轮的主要产出不是那 5 个修复，而是 3 条 PRD 前提在动手前被实测证伪**：(1) manifest-ownership-scope 称「清单条目 = 常驻 unlink 授权」——实测 BuildManagedRemovalPlan 恒设 RemoveWorkflow:true、uninstall 与 ablate 都无条件 os.RemoveAll 整个 .trellis/，.trellis/ 下任何文件在不在清单都会被删，清单条目并未带来额外删除权；它引用的「5 条 .trellis/agents 条目」也已不存在（清单 31 条中该目录 0 条）。经用户裁决降级为「清单归属可追溯 + dry-run 诚实性」，不动递归扫描源。(2) json-bypass-ui-test-lock 称「34 个检查点、0 条相关测试」——生产检查点 33 个（第 34 处 occurrence 在 mem_test.go，是测试文件），且既存那条 TestJSONPathNeverTouchesStyle 是**空转的**：测试 Stdout 是 buffer 非 TTY 且未设 CLICOLOR_FORCE，而 internal/ui 样式开关是「TTY 或 CLICOLOR_FORCE 才开」，于是 styled=false、样式层压根不渲染，删掉 --json 分支的 return 它照样全绿。我自己改 PRD 时一度写成「已覆盖 1 条」，是实现 agent 纠正后才改成「一条都没真正锁住」。(3) 我给 manifest-ownership-scope 的 R4 论据（「.trellis/ 递归扫描是 update 三向合并基线所必需」）是错的——AnalyzeChanges 的分类循环只遍历 templates 的 key；结论仍成立但理由是 workflow.md/config.yaml 的条目只可能来自盲扫。**另一个值得记住的教训**：implement 与 check 两轮 agent 之间会漏缺陷——check agent 在任务 1 抓到实现 agent 漏掉的真 bug（GetExitCodeProcess == STILL_ACTIVE(259) 的失败方向最坏：259 同时是合法退出码，撞上就命中「持锁者存活」分支直接返错、到不了年龄兜底，造成永久活锁）。全部 agent 自述一律不采信，每个任务的反向验证都自己重做：任务 1 两处变异、任务 2 注入不可追溯条目、任务 3 短路 validateSessionMode、任务 4 删掉 --json 分支的 return。
+
+### Main Changes
+
+- core/internal/trellis: 新增 processalive_windows.go（OpenProcess+WaitForSingleObject）/ processalive_unix.go，pidAlive 缩成跨平台入口；stale 回收改要求「探测判死」且「锁文件够老」两条同时成立，年龄只挡回收永不触发回收；新增 UntracedManifestKeys 归属判据（UpdateTemplateSet ∪ 待执行迁移源），剪枝规则 1 从「.trellis/ 恒保留」收窄为「按归属判」，hashExcludePatterns 增 .specrune/ 与 .runtime/；core/internal/cli: renderSessionMode 的 switch 表化成 sessionModes（case 运行时不可枚举，另抄字面量必然分叉），validateSessionMode 落在 requireRepo 之前，新增 sessionSubcommands 表且别名 add 单列不进清单；新增 json_style_test.go 表驱动 33 行 + AST 双向比对守护；.github/workflows/ci.yml 补 push: branches: [master]
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `80e688c` | fix(trellis): Windows 消融项目锁改用句柄探测，恢复互斥 |
+| `6ea1d69` | fix(trellis): 清单归属可追溯，剪枝报告不再把用户文件说成自己的 |
+| `5c3281e` | chore(task): 修正 manifest-ownership-scope 描述里已证伪的 R4 说辞 |
+| `77c8b38` | fix(cli): --mode 未知值与 session 未知子命令都能一次自我纠正 |
+| `919d877` | test(cli): 锁住 --json 路径永不触碰样式层 |
+| `df89423` | ci: 补 master 直推触发，让门禁看得见红测试 |
+
+### Testing
+
+- [OK] go test ./... -count=1 全过（6 包，每轮改动后复跑）、gofmt -l . 空、go vet ./... 干净、task lint 0 issues；变异验证自己重做 5 处（Signal(0)、年龄闸门、GetExitCodeProcess==259、validateSessionMode 短路、--json 分支去 return）全部如期变红并还原；spec 悬空引用守在基线 70 条——我自己两次引入新悬空引用（storage-guidelines 的 .trellis/agents/、quality-guidelines 的 refs/heads/master）都已改掉措辞；ci.yml 用 uv+pyyaml 断言 YAML 可解析、triggers 恰为 pull_request+push、push.branches 仅 master、7 个 step、零 step/job 级 if
+
+### Status
+
+[OK] **Completed**
