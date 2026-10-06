@@ -134,6 +134,8 @@ func (a *App) Run(args []string) int {
 		err = a.cmdRestore(rest)
 	case "platforms":
 		err = a.cmdPlatforms(rest)
+	case "doctor":
+		err = a.cmdDoctor(rest)
 	case "workflow":
 		err = a.cmdWorkflow(rest)
 
@@ -270,6 +272,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   snapshot list            列出注入快照
   snapshot show <id>        查看一份快照
   snapshot diff <from> <to> 比较两份快照（前缀缓存友好性）
+  doctor [--json] [--fix]  校验 research 证据卡与 manifest 引用；--fix 补 INCONCLUSIVE 卡
   platforms [--json]       列出当前项目已装配的平台
 
 通用:

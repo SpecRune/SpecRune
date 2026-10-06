@@ -48,7 +48,7 @@ var rootCommands = []string{
 	"init", "context", "inject", "hook-serve", "hook-claude", "codex-hook", "packages", "specs",
 	"task", "session", "mem", "snapshot", "import",
 	"update", "uninstall", "ablate", "restore", "upgrade",
-	"platforms", "workflow", "version", "help",
+	"platforms", "doctor", "workflow", "version", "help",
 }
 
 // rootSubcommandGroups 是根帮助必须以**前缀精确形态**（"session log" 而不是
