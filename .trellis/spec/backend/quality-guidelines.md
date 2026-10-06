@@ -25,17 +25,29 @@
 
 | 事实 | 锚点 |
 |---|---|
-| `ci.yml` **只在 `pull_request` 触发** | `.github/workflows/ci.yml:13-14` |
+| `ci.yml` 在 **`pull_request` 与 `push: branches: [master]`** 两个事件上触发 | `.github/workflows/ci.yml:13-19` |
 | `release.yml` 只在 `push` 到 `v*` tag 触发 | `.github/workflows/release.yml:11-14` |
-| Go 工具链**单一来源是 `core/go.mod`**（`go 1.27` + `toolchain go1.27.1`），两个工作流都用 `go-version-file` | `core/go.mod:3` / `:5`；`ci.yml:31-32`；`release.yml:29` |
-| `golangci-lint` 在 CI **钉死 v2.14.0**（不走 `golangci-lint-action`） | `ci.yml:45-52`；`release.yml:45-49` |
+| Go 工具链**单一来源是 `core/go.mod`**（`go 1.27` + `toolchain go1.27.1`），两个工作流都用 `go-version-file` | `core/go.mod:3` / `:5`；`ci.yml:41-42`；`release.yml:29` |
+| `golangci-lint` 在 CI **钉死 v2.14.0**（不走 `golangci-lint-action`） | `ci.yml:54-61`；`release.yml:45-49` |
 | `release.yml` **必须 `fetch-depth: 0`**（`git describe --tags` 要完整 tag 历史） | `release.yml:23-25` |
-| CI 跑的三步：`task test` → 装 lint → `task lint` → `task build` | `ci.yml:40-41` / `:54-55` / `:59-60` |
+| CI 跑的三步：`task test` → 装 lint → `task lint` → `task build` | `ci.yml:49` / `:63` / `:68` |
 
-> **⚠️ `ci.yml` 无 push、无 schedule —— master 直推不被门禁拦**（2026-10-05 记录）。
-> 这与「分支纪律」（禁止直接在 master 上提交）**构成一个真实缺口**：
-> 分支纪律是约定，CI 是机制，而**机制侧对 master 直推恰好不设防**。
-> 现状记录，不改配置。补 `push: branches: [master]` 或 schedule 是另一次裁决。
+> **`ci.yml` 已补 master 直推触发**（2026-10-06，`10-06-ci-push-trigger`）。
+> 原缺口是「分支纪律是约定、CI 是机制，而机制侧对 master 直推恰好不设防」——
+> 绕过 PR 直推 master 可以合入任意红测试。现已补 `push: branches: [master]`。
+>
+> 两点必须一并记住，否则会对它产生错误的安全感：
+>
+> - **触发范围只圈 master**，不圈所有分支：开分支时每个 push 都排同一批步骤是
+>   白烧配额，而分支上的门禁本来就由 `pull_request` 覆盖。
+> - **门禁步骤逐字共用同一个 job**（零个 step 级与 job 级 `if`），所以 push 路径
+>   不可能「少跑一步」——这是结构保证，不靠约定维持。
+> - **`concurrency` 表达式在 push 下仍正确分组**：`github.event.pull_request` 为空
+>   时退化为 `github.ref`（master 上即该分支的完整 ref 名，字面形式见 `ci.yml`
+>   注释），与 PR 的 `ci-<number>` 组不撞名。
+>
+> **但这只是让红测试「看得见」，不是「拦得住」**——拦不拦得住取决于
+> branch protection / required checks，那是 GitHub 仓库设置，不是本仓代码能改的。
 
 > **本地 lint 版本可能与 CI 不同**：本地靠 scoop / `go install` 装 v2，
 > 装到的**未必是 v2.14.0**。`core/.golangci.yml` 是 v2 schema，
