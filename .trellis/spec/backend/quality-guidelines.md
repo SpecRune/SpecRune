@@ -14,6 +14,15 @@
   来源是 `git describe --tags`，经 `-ldflags -X main.version` 注入。忘打 tag
   会出 `0.0.0-dev` 产物——发版清单里打 tag 在 release 之前。
 - 构建产物落仓库根 `bin/`，不进 Go module。
+- **`bin/specrune.exe` 不随工作区改动更新——验 CLI 行为一律走 `go run`**：
+  ```bash
+  cd core && go run ./cmd/specrune specs --check   # 编译工作区，看到当前代码
+  bin/specrune.exe specs --check                   # 发版产物，可能是几天前的
+  ```
+  `bin/` 是 `task build` 的**发版产物**，不在开发回路上。实测（2026-10-06）：
+  用它验 `spec check` 拿到的是**旧行为与旧退出码**，一度把「改动已生效」误判成
+  「改动没生效」——同一门检查连错两次。门禁结论只能来自当前代码的构建，
+  发版产物的结论**不构成证据**。
 - go-task 的 `dir` 必须写 task 级——**cmd 级 `dir` 会被静默忽略**（go-task 3.53.1
   实测）。
 - **release 的扩展名必须跟 matrix 的 GOOS 走**：`Taskfile.yml:43-45` 用
