@@ -2,6 +2,7 @@ package trellis
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -84,15 +85,25 @@ func CreateFullBackup(cwd string) (string, error) {
 	}
 
 	written := 0
+	var failed []string
 	for _, abs := range collected {
 		rel, err := filepath.Rel(cwd, abs)
 		if err != nil || shouldExcludeFromFullBackup(rel) {
 			continue
 		}
 		if err := copyFileToBackup(abs, filepath.Join(backupDir, rel)); err != nil {
+			// 备份是清理删除的安全前提：复制失败意味着 --restore 时
+			// 这一份缺件；吞掉它会让 LegacyTrellisCleanup 照常删掉
+			// 现场原件——不可恢复的数据丢失。收集起来整体报错，
+			// 调用方（cmdImport）据此停在这里，清理不会执行。
+			failed = append(failed, rel+": "+err.Error())
 			continue
 		}
 		written++
+	}
+	if len(failed) > 0 {
+		return "", fmt.Errorf("复制失败 %d 项（已中止，清理未执行）:\n  %s",
+			len(failed), strings.Join(failed, "\n  "))
 	}
 	if written == 0 {
 		return "", nil
