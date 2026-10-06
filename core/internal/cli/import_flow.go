@@ -85,7 +85,11 @@ func (a *App) resolveImportRoot(flags *argSet) string {
 }
 
 func (a *App) cmdImport(args []string) error {
-	flags := parseArgs(args, "restore", "dry-run", "yes", "y")
+	flags := parseArgs(args, "restore", "dry-run", "yes", "y", "help", "h")
+	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+		a.importHelp()
+		return nil
+	}
 	if flags.boolFlag("restore") {
 		return a.cmdImportRestore(flags)
 	}
@@ -363,6 +367,28 @@ func importWriteDeveloper(lg *importLog, root, dev string) bool {
 	return true
 }
 
+// importHelp 打印 import 的完整用法（§14：帮助路径不得触发执行——
+// --help 落进确认框或 import help 被当成路径，都是死胡同）。
+func (a *App) importHelp() {
+	fmt.Fprint(a.Stdout, `specrune import — 把存量上游 Trellis 项目接管进 SpecRune
+
+用法:
+  specrune import [<路径>] [--developer N]
+  specrune import --restore [--backup <名>] [--dry-run] [--yes]
+
+选项:
+  --developer <姓名>       补缺 .developer 时的开发者身份（--dev 同）
+  --restore                从 .trellis/.backup-* 回拷（撤销接管改动）
+  --backup <名>            指定备份目录（多个备份时须显式指定）
+  --dry-run                只看计划不落盘；restore 只看回拷清单
+  --yes / -y               跳过确认
+  -h, --help               显示本帮助
+
+语义 = 接管前全量备份 → 幂等补缺 → 老装配清理 → 报告。既有文件一律
+不动；非受管平台目录零触碰。恢复只回拷备份内的文件、移除补缺产物。
+`)
+}
+
 // cmdImportRestore 从 .trellis/.backup-* 恢复。文件级回拷：把备份里的
 // 文件放回原位，不删除备份之后新增的文件——确认文案必须明示该边界。
 func (a *App) cmdImportRestore(flags *argSet) error {
@@ -434,7 +460,7 @@ func (a *App) cmdImportRestore(flags *argSet) error {
 	lg.log("备份：%s", chosen.Name)
 
 	if !dryRun && !yes {
-		if !a.confirmPrompt("恢复会把备份里的文件放回原位（覆盖同名文件）；备份之后新增的文件不会被删除，但 SpecRune 补缺产物（.specrune/ 与缺失时新建的 .developer/.gitattributes）会被移除。继续？") {
+		if !a.confirmPrompt("恢复会把备份里的文件放回原位（覆盖同名文件）；备份之后新增的文件不会被删除，但 SpecRune 补缺产物（.specrune/ 与缺失时新建的 .developer/.gitattributes）会被移除，.claude/settings.json 里本工具写的 hook 条目会被条目级擦除（其余键保留）。继续？") {
 			return a.requireInteractive("import --restore")
 		}
 	}

@@ -314,3 +314,27 @@ func TestImportNonInteractiveGivesGuidance(t *testing.T) {
 		t.Fatalf("非交互且未给 --yes 应拒绝并给指引，得到: %v", err)
 	}
 }
+
+// TestImportHelpShortCircuits 校验 §14 帮助路径：--help 不得触发执行
+// （不能落到确认闸门/项目校验），help 位置形态不得被当成目标路径。
+func TestImportHelpShortCircuits(t *testing.T) {
+	a := newImportTestApp(t)
+	if err := runImport(t, a, "--help"); err != nil {
+		t.Fatal(err)
+	}
+	out := importOut(t, a)
+	if !strings.Contains(out, "specrune import") || !strings.Contains(out, "--restore") {
+		t.Fatalf("import --help 应打印用法与选项:\n%s", out)
+	}
+	if strings.Contains(out, "不是 Trellis 项目") {
+		t.Fatalf("--help 不得走执行路径:\n%s", out)
+	}
+	// help 位置形态同样短路，不得把 help 当目标路径。
+	a2 := newImportTestApp(t)
+	if err := runImport(t, a2, "help"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(importOut(t, a2), "specrune import") {
+		t.Fatal("import help 应打印帮助而非当成路径")
+	}
+}

@@ -28,6 +28,11 @@ func TestCreateFullBackupIncludesUserData(t *testing.T) {
 	if backup == "" {
 		t.Fatal("有内容时必须建立备份")
 	}
+	// 目录名带 import- 段：与 updater 的 CreateBackup 同秒互撞会合并成
+	// 一份被窄化的快照（update 排除用户领地），恢复语义悄悄破产。
+	if base := filepath.Base(backup); !strings.HasPrefix(base, ".backup-import-") {
+		t.Fatalf("import 备份目录名应带 import 段（与 updater 分家）: %s", base)
+	}
 	for _, rel := range []string{
 		".pi/agents/a.md",
 		filepath.Join(DirWorkflow, "workflow.md"),
@@ -246,5 +251,44 @@ func TestCreateFullBackupFailsLoudlyOnCopyError(t *testing.T) {
 
 	if _, err := CreateFullBackup(dir); err == nil || !strings.Contains(err.Error(), "复制失败") {
 		t.Fatalf("复制失败必须整体报错（清理不得执行），得到: %v", err)
+	}
+}
+
+// TestScrubClaudeSettingsFileEntryLevel 校验 restore 移除面对 settings.json
+// 的条目级擦除：只剥本工具写的 hook 条目，用户键保留；无痕迹时一字不动。
+func TestScrubClaudeSettingsFileEntryLevel(t *testing.T) {
+	dir := t.TempDir()
+	abs := filepath.Join(dir, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(abs, []byte(`{
+  "hooks": {"SessionStart": [{"hooks": [{"command": "specrune hook-claude"}]}]},
+  "userKey": "mine"
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	changed, err := scrubClaudeSettingsFile(abs)
+	if err != nil || !changed {
+		t.Fatalf("应改动: changed=%v err=%v", changed, err)
+	}
+	raw, _ := os.ReadFile(abs)
+	if strings.Contains(string(raw), "hook-claude") {
+		t.Fatalf("本工具条目应剥掉:\n%s", string(raw))
+	}
+	if !strings.Contains(string(raw), "userKey") {
+		t.Fatalf("用户键必须保留:\n%s", string(raw))
+	}
+
+	// 再跑一次：无本工具痕迹 → 一字不动、不报改动。
+	before, _ := os.ReadFile(abs)
+	changed2, err := scrubClaudeSettingsFile(abs)
+	if err != nil || changed2 {
+		t.Fatalf("无痕迹时不应改动: changed=%v err=%v", changed2, err)
+	}
+	after, _ := os.ReadFile(abs)
+	if string(before) != string(after) {
+		t.Fatal("无痕迹时应一字不动")
 	}
 }
