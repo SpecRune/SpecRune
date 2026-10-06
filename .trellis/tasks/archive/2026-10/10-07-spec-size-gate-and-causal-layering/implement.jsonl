@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/injection-chain.md","reason":"字节预算表（max_file_bytes 32768 / max_total_bytes 131072）与截断裁剪语义，本任务闸门的判据来源"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"被拆分的两份超限 spec 之一，拆分边界与连带指针修改的依据"}
+{"file":".trellis/spec/backend/index.md","reason":"每份 code-spec 的强制形态——因果分层约定的落点（第 17 步）"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"拆分同时改「文件边界 + 全部指向」两层，跨层传播漏改是这个形态的典型病根"}
