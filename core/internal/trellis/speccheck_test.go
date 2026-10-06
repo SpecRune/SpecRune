@@ -29,7 +29,7 @@ func writeCheckFixture(t *testing.T) string {
 		"| [ghost](./ghost.md) | 不存在 |\n")
 	mustWrite(".trellis/spec/backend/error-handling.md", "# 错误处理\n\n"+
 		"帧错误见 `ipc/frame.go`，用法错误见 `internal/cli/cli.go`，约定见 `.trellis/config.yaml`。\n"+
-		"依赖纪律见 `golang.org/x/sys`；任务工件见 implement.jsonl。\n"+
+		"依赖纪律见 `golang.org/x/sys`；任务工件见 `implement.jsonl`、`task.json`、`check.jsonl`。\n"+
 		"依据 §3 与 §10；编号 §9 尚不存在。\n"+
 		"笔记在 `.agents/notes/implemented/architecture/2026-09-23-x.md`。\n"+
 		"命令例子 `go test ./...` 与 URL `https://example.com/a.md` 不应被报。\n")
@@ -38,6 +38,12 @@ func writeCheckFixture(t *testing.T) string {
 	mustWrite(".trellis/config.yaml", "session_auto_commit: false\n")
 	mustWrite(".trellis/tasks/09-26-demo/prd.md", "# demo\n")
 	mustWrite(".trellis/tasks/09-26-demo/implement.jsonl", "")
+	// 归档任务在深度 3（tasks/archive/<YYYY-MM>/<任务>/），比活跃任务深两级。工件在
+	// 归档任务里放齐，是为了让「活跃任务为 0 时仍能解析」成为可构造的场景——旧 glob
+	// 只扫深度 1，那个时段它恒为空，任务工件引用一条都解析不了。
+	mustWrite(".trellis/tasks/archive/2026-09/09-25-old/task.json", "{}\n")
+	mustWrite(".trellis/tasks/archive/2026-09/09-25-old/implement.jsonl", "")
+	mustWrite(".trellis/tasks/archive/2026-09/09-25-old/check.jsonl", "")
 	mustWrite("docs/需求规格.md", "# 规格\n\n## 3. 系统架构\n\n## 10. 工程约束\n")
 	return root
 }
@@ -84,9 +90,88 @@ func TestCheckSpecRefsFindsDangling(t *testing.T) {
 			t.Fatalf("模块路径不应被当作文件引用: %+v", p)
 		}
 	}
-	// 任务工件裸文件名按「任意任务中存在」解析
-	if got := findProblems(problems, RefKindPath, "implement.jsonl"); len(got) != 0 {
-		t.Fatalf("任务工件应可解析: %+v", got)
+	// 任务工件裸文件名按「任意任务中存在」解析——**含归档任务**。归档在深度 3
+	// （tasks/archive/<YYYY-MM>/<任务>/），只 glob 深度 1 的活跃任务会漏掉它。
+	for _, tok := range []string{"implement.jsonl", "task.json", "check.jsonl"} {
+		if got := findProblems(problems, RefKindPath, tok); len(got) != 0 {
+			t.Fatalf("任务工件 %q 应可解析（含归档任务）: %+v", tok, got)
+		}
+	}
+}
+
+// 活跃任务为 0 时任务工件仍必须解析。旧 glob 只扫 `tasks/*/`（深度 1），而归档在深度 3，
+// 所以「一个活跃任务都没有」的时段里那条 glob 恒为空——而这恰恰是任务进行中的常态：
+// 本任务自己的工件此刻也只在归档里。这个用例把那个时段单独钉住，否则回归只会被
+// 夹具里那个活跃任务意外兜住。
+func TestTaskArtifactsResolveWithNoActiveTask(t *testing.T) {
+	root := writeCheckFixture(t)
+	active := filepath.Join(root, filepath.FromSlash(".trellis/tasks/09-26-demo"))
+	if err := os.RemoveAll(active); err != nil {
+		t.Fatal(err)
+	}
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tok := range []string{"implement.jsonl", "task.json", "check.jsonl"} {
+		if got := findProblems(problems, RefKindPath, tok); len(got) != 0 {
+			t.Errorf("无活跃任务时，归档任务里的工件 %q 应可解析: %+v", tok, got)
+		}
+	}
+}
+
+// 裸文件名（不带 /）必须**进入**检查管线。`domainLeadRe` 曾写成 `(/|$)`，把
+// `prd.md` / `index.md` / `config.yaml` 全部当裸域名跳过，于是 specBareExt 那道门
+// 对任何正常裸文件名都不可达——本用例锁死「不再被跳过」这条事实。
+func TestBareFilenamesAreChecked(t *testing.T) {
+	root := writeCheckFixture(t)
+	mustWriteSpec := func(rel, body string) {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustWriteSpec(".trellis/spec/backend/bare.md",
+		"# 裸文件名\n\n存在：`prd.md`、`index.md`、`config.yaml`、`task.json`。\n"+
+			"缺失：`nosuchbare.md`、`ghostartifact.json`。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 正向：存在的裸文件名一个都不能被报出来（要么解析成功，要么进 problems 但不是 path-ref）
+	for _, tok := range []string{"prd.md", "index.md", "config.yaml", "task.json"} {
+		if got := findProblems(problems, RefKindPath, tok); len(got) != 0 {
+			t.Errorf("存在的裸文件名 %q 不该报 path-ref: %+v", tok, got)
+		}
+	}
+	// 反向验证（R6）：不存在的裸文件名必须报**真错误**，不得被静默跳过。
+	// 规则一旦宽到「裸 .md 就放过」，这条与正例形似，门禁就此失去唯一的价值。
+	for _, tok := range []string{"nosuchbare.md", "ghostartifact.json"} {
+		if got := findProblems(problems, RefKindPath, tok); len(got) != 1 {
+			t.Errorf("不存在的裸文件名 %q 应报 1 条 path-ref，实际: %+v", tok, problems)
+		}
+	}
+}
+
+// 收窄 domainLeadRe 不能把**裸域名**放进检查管线：`golang.org` / `example.com` 仍
+// 该被滤掉——它们的真后缀（`.org` / `.com`）不在文档后缀表内，由 specBareExt 拦下。
+func TestBareDomainStillFiltered(t *testing.T) {
+	for _, tok := range []string{"golang.org", "example.com", "modernc.org"} {
+		if pathLikeToken(tok) {
+			t.Errorf("%q 是裸域名，不该进入检查管线", tok)
+		}
+	}
+	// 模块路径与裸域名仍被跳过；裸文件名不再被当成域名跳过。
+	for _, tok := range []string{"golang.org/x/sys", "modernc.org/sqlite"} {
+		if pathLikeToken(tok) {
+			t.Errorf("%q 是模块路径，不该进入检查管线", tok)
+		}
+	}
+	for _, tok := range []string{"prd.md", "index.md", "config.yaml", "task.json", "nosuchbare.md"} {
+		if !pathLikeToken(tok) {
+			t.Errorf("%q 是文档后缀裸文件名，应进入检查管线", tok)
+		}
 	}
 }
 

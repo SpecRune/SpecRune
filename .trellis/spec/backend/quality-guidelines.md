@@ -25,14 +25,14 @@
 
 | 事实 | 锚点 |
 |---|---|
-| `ci.yml` 在 **`pull_request` 与 `push: branches: [master]`** 两个事件上触发 | `.github/workflows/ci.yml:13-19` |
-| `release.yml` 只在 `push` 到 `v*` tag 触发 | `.github/workflows/release.yml:11-14` |
-| Go 工具链**单一来源是 `core/go.mod`**（`go 1.27` + `toolchain go1.27.1`），两个工作流都用 `go-version-file` | `core/go.mod:3` / `:5`；`ci.yml:41-42`；`release.yml:29` |
-| `golangci-lint` 在 CI **钉死 v2.14.0**（不走 `golangci-lint-action`） | `ci.yml:54-61`；`release.yml:45-49` |
-| `release.yml` **必须 `fetch-depth: 0`**（`git describe --tags` 要完整 tag 历史） | `release.yml:23-25` |
-| CI 跑的三步：`task test` → 装 lint → `task lint` → `task build` | `ci.yml:49` / `:63` / `:68` |
+| `.github/workflows/ci.yml` 在 **`pull_request` 与 `push: branches: [master]`** 两个事件上触发 | `.github/workflows/ci.yml:13-19` |
+| `.github/workflows/release.yml` 只在 `push` 到 `v*` tag 触发 | `.github/workflows/release.yml:11-14` |
+| Go 工具链**单一来源是 `core/go.mod`**（`go 1.27` + `toolchain go1.27.1`），两个工作流都用 `go-version-file` | `core/go.mod:3` / `:5`；`.github/workflows/ci.yml:41-42`；`.github/workflows/release.yml:29` |
+| `golangci-lint` 在 CI **钉死 v2.14.0**（不走 `golangci-lint-action`） | `.github/workflows/ci.yml:54-61`；`.github/workflows/release.yml:45-49` |
+| `.github/workflows/release.yml` **必须 `fetch-depth: 0`**（`git describe --tags` 要完整 tag 历史） | `.github/workflows/release.yml:23-25` |
+| CI 跑的三步：`task test` → 装 lint → `task lint` → `task build` | `.github/workflows/ci.yml:49` / `:63` / `:68` |
 
-> **`ci.yml` 已补 master 直推触发**（2026-10-06，`10-06-ci-push-trigger`）。
+> **`.github/workflows/ci.yml` 已补 master 直推触发**（2026-10-06，`10-06-ci-push-trigger`）。
 > 原缺口是「分支纪律是约定、CI 是机制，而机制侧对 master 直推恰好不设防」——
 > 绕过 PR 直推 master 可以合入任意红测试。现已补 `push: branches: [master]`。
 >
@@ -43,8 +43,8 @@
 > - **门禁步骤逐字共用同一个 job**（零个 step 级与 job 级 `if`），所以 push 路径
 >   不可能「少跑一步」——这是结构保证，不靠约定维持。
 > - **`concurrency` 表达式在 push 下仍正确分组**：`github.event.pull_request` 为空
->   时退化为 `github.ref`（master 上即该分支的完整 ref 名，字面形式见 `ci.yml`
->   注释），与 PR 的 `ci-<number>` 组不撞名。
+>   时退化为 `github.ref`（master 上即该分支的完整 ref 名，字面形式见
+>   `.github/workflows/ci.yml` 注释），与 PR 的 `ci-<number>` 组不撞名。
 >
 > **但这只是让红测试「看得见」，不是「拦得住」**——拦不拦得住取决于
 > branch protection / required checks，那是 GitHub 仓库设置，不是本仓代码能改的。
@@ -253,7 +253,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   注入链改为宿主 spawn **自己的子进程**、父子同生共死，递归拉起在结构上不可能
   （这正是 2026-09-25 事故的根治），闸门与 daemon 包的 server 测试一并退休。
   **留下的教训**：闸门是事故的补丁，父子同生共死才是结构上的修复。
-- **~~测试不得在用户级仓库注册表留残留~~** **已随 `repos.json` 与注册表删除而失效**
+- **~~测试不得在用户级仓库注册表留残留~~** **已随 `<userConfig>/repos.json` 与注册表删除而失效**
   （规格 §22 墓碑）。**同类纪律仍然有效**：哨兵文件与桥内缓存不得跨测试残留——
   缓存按 `(CleanPath(repoRoot), contextKey)` 分桶，临时仓库根天然隔离（规格 §26.3）。
 - **`go test` 前必须剥离 `SPECRUNE_REPO`**：**继续有效，与守护进程无关**。仓库定位解析
@@ -343,10 +343,13 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   （`DefaultWorkflowMD()` / `tddWorkflowMD()` + 安装副本 `.trellis/workflow.md`，
   `TestInstalledCanceledBlockMatchesTemplates` 逐字比对），但**共享命令的路由表是第四
   处独立副本**——`core/internal/trellis/assets/commands/` 下的**三个**文件
-  （`start.md` / `continue.md` / `finish-work.md`），它会被装进
+  （`core/internal/trellis/assets/commands/start.md` /
+  `core/internal/trellis/assets/commands/continue.md` /
+  `core/internal/trellis/assets/commands/finish-work.md`），它会被装进
   用户的仓库（`commandAsset` 读真文件而非 `assets.Commands()` 的编译期副本）。
   > **2026-10-05 修正**：上一版写「`{start,continue}.md` 两个」，漏了
-  > `finish-work.md`。验证：`Get-ChildItem core/internal/trellis/assets/commands`。
+  > `core/internal/trellis/assets/commands/finish-work.md`。
+   > 验证：`Get-ChildItem core/internal/trellis/assets/commands`。
   **这四处只有前三处有措辞断言**：`TestTerminalStatusesHaveRoutingBranches`
   （`workflow_consistency_test.go:309`）只查 `canceled`/`done`/`completed` 三个词**是否
   出现**，不查它周围说了什么。2026-10-05 改 `task start` 捡回语义时（§41），两份共享

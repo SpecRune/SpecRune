@@ -69,7 +69,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 | ~~缓存失效哨兵文件~~ **已随 per-call 改写删除** | ~~仓库内 `.trellis/.runtime/`~~ | 需求规格 §26.3：无进程内缓存、无 TTL、无哨兵失效 |
 
 > **2026-09-27**：~~套接字、pid、令牌、锁、daemon.log 在用户级缓存目录；仓库注册表
-> `repos.json` 在用户级配置目录~~ **全部删除**（需求规格 §10.4 墓碑）。终态**只有仓库内
+> `<userConfig>/repos.json` 在用户级配置目录~~ **全部删除**（需求规格 §10.4 墓碑）。终态**只有仓库内
 > 一层**，故**没有「按路径寻址的本地资源」，也没有 `UNIX_PATH_MAX` 108 字节的路径长度
 > 约束与启动时长度断言**（stdio 管道无路径）。
 
@@ -90,7 +90,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 
 | | `.runtime/`（可重建的状态） | `.specrune/`（不可重建的历史） |
 |---|---|---|
-| 现有内容 | `.runtime/sessions/`、`.runtime/shell-tickets/` | `snapshots/*.json` + `index.json` |
+| 现有内容 | `.runtime/sessions/`、`.runtime/shell-tickets/` | `snapshots/*.json` + 索引 index.json（运行期产物，路径由 `core/internal/trellis/snapshot.go:145-155` 拼出） |
 | 清空后 | 会话指针 → 重跑 `task start` 恢复；票据 → 下个钩子重写 | 丢「子代理实际收到了什么」的唯一记录，**无法重建** |
 | 外部消费者 | 无 | fork Rust 直读 + `specrune snapshot diff`（`disk-format.md` §5） |
 | 重建方式 | 随用随建 | `EnsureSpecruneDirs` 保证整目录可删可重建（`io.go:173`） |

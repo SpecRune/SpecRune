@@ -1,0 +1,2 @@
+{"file":".trellis/spec/backend/disk-format.md","reason":"§12.3 解析基准与任务工件名的契约来源：R2/R3 改动的正是这两条"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"R6 的测试纪律来源：反向验证必做，且不得为绿而放宽断言"}
