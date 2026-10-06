@@ -69,7 +69,7 @@ third is the one you are tempted to assume.
    vacuously: both sides stay unresolved, nothing is exercised. This one needs a
    probe to establish — ask what the platform actually produced, not what you assumed
    it did. The precondition-expressibility rule and how to write a defensible skip
-   live in [`../backend/quality-guidelines.md`](../backend/quality-guidelines.md); a test that skips
+   live in [`../backend/testing-guidelines.md`](../backend/testing-guidelines.md); a test that skips
    for a stated reason is honest, one that passes for an unstated reason is not.
 3. **The assertion is too weak.** Conclude this only after (1) and (2) are ruled out.
    Two tasks, two opposite misdiagnoses of the same symptom: a mutation stayed green
@@ -173,7 +173,7 @@ func TestRegister_MakesEntryRetrievable(t *testing.T) {
   see the [Karpathy-Ponytail guide](./karpathy-ponytail-thinking-guide.md).
 - Bug fixes owe a **reproduction test first**; the repository's test
   discipline (spawn gates, registry cleanup, suite baseline) lives in
-  `../backend/quality-guidelines.md`.
+  `../backend/testing-guidelines.md`.
 
 ---
 
