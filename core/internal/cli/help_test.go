@@ -57,16 +57,17 @@ var rootCommands = []string{
 // 一行就让断言为真，于是「根帮助漏了 session log」全绿通过——2026-10-05
 // 实测的正是这个形态（`cli.go:222-225` 只写了 session record）。
 //
-// task 组用生产清单（taskSubcommands）；session 组的清单是 test 侧常量，
-// 原因是 session.go 至今没有一份子命令清单（它的未知子命令报错也不附清单，
-// 见 cli-command-surface.md §14 待裁决）——为此在生产代码里新增一份只被
-// 测试读的常量是本任务范围外的结构改动。
+// task / session / mem / snapshot 四组都用**生产清单**（taskSubcommands /
+// sessionSubcommandNames / memSubcommands / snapshotSubcommands）。session 组
+// 原先在此处另抄一份 test 侧字面量，只因为 session.go 至今没有子命令清单；
+// 那份清单已随「未知子命令报错附清单」的修复补上，字面量随之退役——留着它
+// 的后果是生产侧加子命令、根帮助漏改时这里照样全绿。
 var rootSubcommandGroups = []struct {
 	group string
 	list  []string
 }{
 	{"task", taskSubcommands},
-	{"session", []string{"record", "log"}},
+	{"session", sessionSubcommandNames()},
 	{"mem", memSubcommands},
 	{"snapshot", snapshotSubcommands},
 }

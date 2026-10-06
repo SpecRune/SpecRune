@@ -81,21 +81,34 @@ func tddWorkflowMD() string                                         // workflowt
 
 ## 3. 契约：三个 mode 与区块组成顺序
 
-`renderSessionMode`（`cli/context.go:154-185`）。**六个显式 mode + 一个兜底**：
+`renderSessionMode`（`cli/context.go`）。合法 mode 表见 `sessionModes`
+（`cli/context.go`）——**渲染分发与用法校验读同一张表**，因此「加了 mode 却
+没进报错清单」不可能发生。**六个显式 mode + default**：
 
 | mode | 渲染 | 锚点 |
 |---|---|---|
-| `stable` | `RenderSessionStable` | `cli/context.go:156-158` |
-| `volatile` | `RenderSessionVolatile` | `:159-161` |
-| `split` | **两个字段都填**（`Stable` + `Volatile`） | `:162-166` |
-| `record` | `RenderRecordModeText` | `:167-169` |
-| `packages` | `GetPackagesText` | `:170-171` |
-| `phase` | `w.Step(step)`，无 step 则 `w.PhaseIndex()` | `:172-181` |
-| 其它（含**未知值**） | **静默落 `RenderSessionText`** | `:182-183` |
+| `stable` | `RenderSessionStable` | `sessionModes` 表 |
+| `volatile` | `RenderSessionVolatile` | `sessionModes` 表 |
+| `split` | **两个字段都填**（`Stable` + `Volatile`） | `sessionModes` 表 |
+| `record` | `RenderRecordModeText` | `sessionModes` 表 |
+| `packages` | `GetPackagesText` | `sessionModes` 表 |
+| `phase` | `w.Step(step)`，无 step 则 `w.PhaseIndex()` | `sessionModes` 表 |
+| `default` | `RenderSessionText`（缺省值） | `sessionModes` 表 |
 
-> **⚠️ 未知 mode 静默兜底**（`cli/context.go:182-184`）。拼错的 `--mode` 不报错，
-> 只是多付一次 `BuildSessionContext` 的 git 采集（约 372ms）并返回全量块。
-> 现状如此，改成 `UsageError` 是另一次裁决。
+> **未知 mode 的两道闸**（2026-10-06 修，取代原「静默兜底」记法）：
+>
+> 1. **CLI 路径**：`cmdContext` 在 `requireRepo` **之前**调 `validateSessionMode`，
+>    未知值返 `UsageError`（退出码 2）并列出全部合法 mode。用法校验先于环境
+>    校验是本仓硬约束——非 SpecRune 目录里拼错 `--mode` 的用户要的是「这个值
+>    不合法」，不是「这里不是 SpecRune 项目」。
+> 2. **渲染层仍保留 default 兜底**：hook-serve 桥的 `session.context`
+>    （`hookserve.go`）直调 `localSessionContext`、**不经 CLI 校验**。让它在此
+>    报错等于把桥侧一个拼错的 mode 变成整个请求失败——桥没有退出码契约可退回，
+>    代价（宿主会话丢上下文）远大于回退到 default 渲染。
+>
+> 修前的形态：拼错的 `--mode` 不报错，只是多付一次 `BuildSessionContext` 的
+> git 采集（约 372ms）并返回全量块，退出码 **0**——一个「看似正常实则错误」的
+> 结果，正是 §16.2 反对的谎报成功。
 
 ### 三个 mode 各自的区块顺序
 
@@ -153,7 +166,7 @@ SESSION CONTEXT (VOLATILE)
 刷新动作打断了 prompt cache 前缀，缓存从 byte 0 失效。**症状表现为「成本上升」，
 与「内容陈旧」毫无关联**（`injection_invariants_test.go:80-89` 记录）。
 
-`split` 是渲染 `stable` + `volatile` 的**唯一实现**（`cli/context.go:162-166`）：
+`split` 是渲染 `stable` + `volatile` 的**唯一实现**（`cli/context.go:186-192`）：
 一次 `BuildSessionContext` 后分两路渲染。**不要**为 stable 单独跑一次构建再调
 `BuildSessionContext`——每次都要跑 git（status / for-each-ref / log），两次调用
 等于把 git 成本翻倍，而逐轮注入超时预算只有 200ms（需求规格 §4.3-3）。
@@ -261,15 +274,15 @@ SESSION CONTEXT (VOLATILE)
 
 ## 7. 契约：`[workflow-state:*]` 面包屑
 
-### 取值链（`cli/context.go:348-391`）
+### 取值链（`cli/context.go:426-469`）
 
 ```
-ResolveActiveTask(root, contextKey)          // :353  trellis/active.go:1107
-  → DeriveWorkflowStatusForRole(active, role) // :354  workflow.go:390
-  → 跳过逃生口 ShouldSkipBreadcrumb(prompt, keyword)  // :356-361
-  → LoadWorkflow(root)                        // :363
+ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
+  → DeriveWorkflowStatusForRole(active, role) // :432  workflow.go:390
+  → 跳过逃生口 ShouldSkipBreadcrumb(prompt, keyword)  // :434-439
+  → LoadWorkflow(root)                        // :441
       失败 → StatusDelegated ? DelegatedFallbackBreadcrumb() : "[workflow-state:<status>]"
-  → BuildBreadcrumb(w, {TaskID, Status, Source, Platform}, cfg) // :379-384
+  → BuildBreadcrumb(w, {TaskID, Status, Source, Platform}, cfg) // :457-462
 ```
 
 ### 状态推导（`workflow.go:354-396`）
@@ -461,7 +474,7 @@ res.Dropped = append(res.Dropped, DroppedEntry{
 ctxStable, _ := trellis.BuildSessionContext(root, key, trellis.SessionBuildOptions{SkipGit: true})
 ctxVol, _ := trellis.BuildSessionContext(root, key, trellis.SessionBuildOptions{}) // 又一次 git
 
-// 对：一次构建，split 分两路渲染（cli/context.go:162-166）
+// 对：一次构建，split 分两路渲染（cli/context.go:186-192）
 ctx, _ := trellis.BuildSessionContext(root, key, opts)
 res.Stable = trellis.RenderSessionStable(ctx, cfg)
 res.Volatile = trellis.RenderSessionVolatile(ctx, cfg)
