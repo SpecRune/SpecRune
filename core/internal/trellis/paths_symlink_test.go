@@ -1,24 +1,11 @@
 package trellis
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 )
 
 // mustSymlink 造一个符号链接；造不出来就跳过并写明原因。
-//
-// 前提必须探测而不是假设：Windows 未开开发者模式、也不是管理员运行时，
-// os.Symlink 直接失败（"A required privilege is not held by the client"）。
-// 这说明该平台当前根本表达不了这个场景，跳过并留原因，
-// 而不是让整条用例红掉或假装覆盖。
-func mustSymlink(t *testing.T, target, link string) {
-	t.Helper()
-	if err := os.Symlink(target, link); err != nil {
-		t.Skipf("当前平台无法创建符号链接，跳过符号链接用例: %v", err)
-	}
-}
-
 // 退化分支回归：repoRoot 经由含符号链接的前缀访问（模拟 macOS 的
 // /var → /private/var），引用指向**尚不存在**的任务目录（创建任务路径，
 // EvalSymlinks 对 candidate 失败）。字面 candidate 由 root 拼出、与
