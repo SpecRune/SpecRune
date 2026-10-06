@@ -438,6 +438,13 @@ func CreateBackup(cwd string) (string, error) {
 }
 
 func collectBackupFiles(root, cwd string) []string {
+	return collectFilesWith(root, cwd, ShouldExcludeFromBackup)
+}
+
+// collectFilesWith 是备份文件扫描的参数化内核：excluded 决定目录剪枝
+// 谓词——update 与 import 全量备份两套排除清单（updater.go /
+// importbackup.go）共用同一扫描器。
+func collectFilesWith(root, cwd string, excluded func(string) bool) []string {
 	info, err := os.Stat(root)
 	if err != nil {
 		return nil
@@ -466,7 +473,7 @@ func collectBackupFiles(root, cwd string) []string {
 				continue
 			}
 			if e.IsDir() {
-				if rerr == nil && !ShouldExcludeFromBackup(rel) {
+				if rerr == nil && !excluded(rel) {
 					stack = append(stack, full)
 				}
 				continue
