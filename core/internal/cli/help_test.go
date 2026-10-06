@@ -563,6 +563,45 @@ func TestTaskHelpStatusVocabulary(t *testing.T) {
 // 这四个字母的其他词。
 var taskHelpDoneRe = regexp.MustCompile(`\bdone\b`)
 
+// TestInitHelpListsImplementedFlags：initHelp 必须列出已实现的三个选项
+// --dir / --platform / --json（§47）。帮助不列 = §14 自发现契约的盲区：
+// agent 敲 help 查不到的选项等于不存在，而它们都有真读点（--platform 还有
+// 平台侧提示语在引用）。帮助加回选项时这里绿；把选项从 initHelp 删掉则红。
+//
+// 断言按**选项条目行**锚定，不做全文 Contains：全文层面旗标名还会出现在
+// 用法梗概（`[--json]`）、语义词还会出现在别的选项行（「不弹菜单」也在
+// --force 行）——只查 Contains 的话删掉选项条目行照样全绿（变异验证
+// 实测过）。锚定后每个选项都必须有自己的条目行，且关键语义落在同一行。
+func TestInitHelpListsImplementedFlags(t *testing.T) {
+	app := newHelpApp(t)
+	if err := app.cmdInit([]string{"--help"}); err != nil {
+		t.Fatalf("specrune init --help 应成功: %v", err)
+	}
+	out := stripANSI(app.Stdout.(*bytes.Buffer).String())
+	lines := strings.Split(out, "\n")
+
+	for _, tc := range []struct{ flag, semantic string }{
+		{"--dir", "缺省当前目录"},
+		{"--platform", "互斥"},
+		{"--json", "菜单"},
+	} {
+		entry := -1
+		for i, line := range lines {
+			if strings.HasPrefix(strings.TrimSpace(line), tc.flag) {
+				entry = i
+				break
+			}
+		}
+		if entry < 0 {
+			t.Errorf("init help 缺少已实现选项 %q 的条目行（§14：帮助是 agent 自发现的唯一入口；§47：登记的不只是旗标名）", tc.flag)
+			continue
+		}
+		if !strings.Contains(lines[entry], tc.semantic) {
+			t.Errorf("init help 的 %q 条目行缺关键语义 %q：\n%s", tc.flag, tc.semantic, lines[entry])
+		}
+	}
+}
+
 // treeFingerprint 汇总一棵目录树的指纹：相对路径 + 目录/文件标记 + 内容哈希。
 //
 // 用**内容**而不是 mtime：文件系统的 mtime 精度不一，mtime 会把「内容没变的
