@@ -213,7 +213,7 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 | 项 | 规则 | 锚点 |
 |---|---|---|
 | 分区名 | `decisions` | `trellis/decisionrecord.go:29` |
-| 落点（层为空） | `.trellis/spec/decisions/` | `:132` |
+| 落点（层为空） | `.trellis/spec/<layer>/decisions/` **省略 `<layer>` 段** | `:132` |
 | 落点（有层） | `.trellis/spec/<layer>/decisions/` | `:134` |
 | 文件名 | `<任务目录名>-<YYYY-MM-DD>.md`，**同日重跑覆盖** | `:187` |
 | 权限 | `0o644` | `:188` |
@@ -226,7 +226,7 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 
 | 不做什么 | 为什么 | 锚点 |
 |---|---|---|
-| **绝不创建 `decisions/index.md`** | `IsIndex` 判据是 `Base == "index.md"`，一旦创建就被当作 Guidelines Index 列出并产生**虚假的 `index-ref`** | `:178-179` |
+| **绝不创建 `.trellis/spec/<layer>/decisions/index.md`** | `IsIndex` 判据是 `Base == "index.md"`，一旦创建就被当作 Guidelines Index 列出并产生**虚假的 `index-ref`** | `:178-179` |
 | **绝不写 frontmatter** | `scope` / `globs` 会把文件接入 **glob 自动注入**；机器投影**不该以「权威规范」的身份注入每个会话** | `:200-204` |
 | **绝不手工编辑** | 每次归档会从 `design.md` 重算并覆盖（尤其同日重跑）；手改内容会在下次归档时**静默丢失** | `:181-184` |
 
@@ -277,8 +277,8 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 path-ref 与 section-ref 检查（`:123-125`）。豁免的**只是引用检查**，
 文件本身仍被 `specs` 正常列出。
 
-**豁免按路径段匹配，不按内容**：`decisions.md`（文件名）与 `mydecisions/`
-（目录名）**都不是**分区，必须照常检查（`:118-120`）。
+**豁免按路径段匹配，不按内容**：文件名叫 `decisions.md`、目录名叫 `mydecisions`
+的**都不是**分区，必须照常检查（`:118-120`）。
 
 ---
 

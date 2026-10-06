@@ -136,3 +136,98 @@ func TestCheckSpecRefsSkipsSectionWhenDocMissing(t *testing.T) {
 		t.Fatalf("路径检查不应受需求规格缺失影响: %+v", problems)
 	}
 }
+
+// §12.5 的分类判据必须**窄**：占位符被替换成真实名字之后，token 要能自动回到
+// 真错误。下表的负例就是反向验证——它们全部与正例**形似**，一旦规则放宽就全被放过，
+// 而门禁就此失去唯一的价值。
+func TestPathExampleRuleIsNarrow(t *testing.T) {
+	root := t.TempDir()
+	mustWrite := func(rel, body string) {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustWrite("core/internal/trellis/scaffold.go", "package trellis\n")
+
+	ex := func(specDir, tok string) bool {
+		_, ok := pathExampleReason(root, specDir, tok)
+		return ok
+	}
+	real := func(specDir, tok string) bool {
+		return resolveSpecRef(root, specDir, tok) || !ex(specDir, tok)
+	}
+
+	// 正例：四条判据各自命中
+	for _, tok := range []string{
+		"archive/<YYYY-MM>/",   // ① 占位标记
+		"feature/<主题>",         // ① 占位标记
+		"</workflow-state>",    // ① 占位标记
+		"~/.claude/projects/a", // ② 机器本地路径
+		"$XDG_DATA_HOME/opencode",
+		"os/exec",                               // ③ Go 包路径
+		"x/sys",                                 // ③ golang.org/x 简写
+		"core/internal/trellis/scaffold.go:283", // ④ 行号锚点，基路径可解析
+	} {
+		if !ex(root, tok) {
+			t.Errorf("%q 应归为示例，实际仍是真错误", tok)
+		}
+	}
+
+	// 负例：与正例形似的真错误。**反向验证**——每一条都必须仍被报为错误。
+	for _, tok := range []string{
+		"archive/2099-99/",                   // 占位符被替换成真实名字
+		"archive/",                           // 目录形态不走 Go 包路径判据
+		"os/exec.go",                         // 有扩展名 = 文件引用，不是包路径
+		"internal/daemon",                    // internal 刻意不在标准库表内
+		"core/internal/trellis/ghost.go:283", // 锚点基路径解析不出
+		"ipc/ghost.go",                       // 首段不是标准包名的普通错路径
+		"mem/ghost.go",                       // 同上，形式更接近包路径
+	} {
+		if !real(root, tok) {
+			t.Errorf("%q 是真错误却被当示例放过（规则太宽）", tok)
+		}
+	}
+}
+
+// §12.5 的端到端契约：示例进 problems 且标 path-example，真错误仍是 path-ref，
+// 两者互不串味。
+func TestCheckSpecRefsSeparatesExamplesFromRealErrors(t *testing.T) {
+	root := writeCheckFixture(t)
+	p := filepath.Join(root, ".trellis", "spec", "backend", "error-handling.md")
+	body := "归档落到 `archive/<YYYY-MM>/`；归档月写错成 `archive/2099-99/` 才是错。\n" +
+		"宿主钩子 `session/prompt` 不是路径；错路径 `internal/console` 要报。\n"
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, append(raw, []byte(body)...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tok := range []string{"archive/<YYYY-MM>/"} {
+		got := findProblems(problems, RefKindPathExample, tok)
+		if len(got) != 1 {
+			t.Fatalf("%q 应报 1 条 path-example，实际: %+v", tok, got)
+		}
+		if !IsExampleRef(got[0]) {
+			t.Fatalf("IsExampleRef 对 path-example 应为真: %+v", got[0])
+		}
+	}
+	// 反向验证落到端到端：形似但真错的两个 token 仍须是 path-ref
+	for _, tok := range []string{"archive/2099-99/", "internal/console"} {
+		if got := findProblems(problems, RefKindPath, tok); len(got) != 1 {
+			t.Fatalf("%q 是真错误，应报 1 条 path-ref，实际: %+v", tok, got)
+		}
+		if got := findProblems(problems, RefKindPathExample, tok); len(got) != 0 {
+			t.Fatalf("%q 不该被归为示例: %+v", tok, got)
+		}
+	}
+}

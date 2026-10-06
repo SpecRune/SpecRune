@@ -10,8 +10,8 @@
 
 - `core/go.mod`（`module specrune`）是唯一 module，仓库根没有 `go.mod`。
   Go 工具链的递归边界就是 module 根，`go build ./...` 只扫 Go 代码，仓库其余
-  目录（文档、任务、CI 配置）不进编译视野（历史上仓库根放过 `web/node_modules/`
-  与上游浅克隆，前者已随 2026-09-30 前端迁出删除、后者早已移除——独立 module
+  目录（文档、任务、CI 配置）不进编译视野（历史上仓库根放过前端依赖目录与上游
+  浅克隆，前者已随 2026-09-30 前端迁出删除、后者早已移除——独立 module
   的结论不依赖它们的存在）。
 - 所有 go 命令（build / vet / test / lint）一律 `cd core` 后执行。根目录跑
   `go build` 报 `no go.mod` 是刻意的失败信号。
@@ -41,12 +41,12 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 （`ui/env.go:136-138`：TTY 判据 `isTerminalFile` 在 `ui` 与 `cli` 各存一份，
 正是因为反向依赖会形成环）。
 
-> **2026-09-27**：`internal/daemon/` 整包删除（需求规格 §3.2 / §26.1）。注入链改为宿主
+> **2026-09-27**：daemon 包整包删除（需求规格 §3.2 / §26.1）。注入链改为宿主
 > popen `hook-serve` 子进程 + stdio 帧管道，父子同生共死、不做 detached。
 > **进程形态以需求规格 §26.3 为准**：每次调用现开一个子进程，发一帧、读一帧、随即终止
 > ——常驻的前提已被实测推翻（缓存 TTL 1s 而轮次间隔秒到分钟，命中不了）。
 >
-> **2026-10-01**：`internal/console/` 与 `internal/platform/`（浏览器启动器，
+> **2026-10-01**：console 与 platform 两个包（后者是浏览器启动器，
 > 唯一消费者是 `console --open`）整包删除（需求规格 §6.1-7 墓碑 / v0.4.0 修订记录）。
 > fork 客户端 Rust 直读磁盘，本仓库回归纯 CLI、零网络服务面。
 

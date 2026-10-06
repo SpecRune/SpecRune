@@ -65,7 +65,7 @@ func autoCommitArchive(taskName, repoRoot string,
 
 > 本包的本质是**「decisions/ 是从既有工件提取的投影，而不是第二个真相源」**。
 > 有利益冲突时以设计文档里模型和 CLI 实现者的选择为准，规范目录里的投影会漂移，
-> 而 `archive/` 里那些由 LLM 与 CLI 生成的设计文档不会。
+> 而 `archive/<YYYY-MM>/` 里那些由 LLM 与 CLI 生成的设计文档不会。
 
 **判据**：凡是要往 `decisions/` 里**手写**内容，或把 `design.md` 的内容**搬**过去，
 都是破坏这个不变式。`decisions/` 里的每一个字节都必须能从 `design.md` 重新算出来。
@@ -136,7 +136,7 @@ func autoCommitArchive(taskName, repoRoot string,
 
 | 项 | 规则 | 锚点 |
 |---|---|---|
-| 落点（层为空） | `.trellis/spec/decisions/` | `:132` |
+| 落点（层为空） | `.trellis/spec/<layer>/decisions/` **省略 `<layer>` 段** | `:132` |
 | 落点（有层） | `.trellis/spec/<layer>/decisions/` | `:134` |
 | 文件名 | `<任务目录名>-<Today()>.md`，**同日重跑覆盖** | `:187` |
 | 写入方式 | `WriteFileAtomic(path, body, 0o644)` | `:188` |
@@ -145,7 +145,7 @@ func autoCommitArchive(taskName, repoRoot string,
 > 而持久冲突**永远无法自动解决**。按设计，维护规范目录不该跟冲突共存。
 > 同一任务不同日期归档则写两份，**语义上是最新的那一份生效**。
 
-### 绝不创建 `decisions/index.md`（`:178-179`）
+### 绝不创建 `.trellis/spec/<layer>/decisions/index.md`（`:178-179`）
 
 `IsIndex` 的判据是 `Base == "index.md"`——**一旦创建，就会被当作 Guidelines
 Index 被列进去，并产生虚假的 `index-ref`**。
@@ -196,7 +196,7 @@ Index 被列进去，并产生虚假的 `index-ref`**。
 
 `ListSpecs` 的 `WalkDir` **递归不限层数**，所以 `decisions/` **自动**被纳入规范列表。
 **`speccheck` 对它也不做特殊判据**（`:118-120`：只有 `"/decisions/"` 段级匹配才走豁免，
-`decisions.md` 与 `mydecisions/` 不是）。
+文件名叫 `decisions.md`、目录名叫 `mydecisions` 的都**不是**分区）。
 
 ---
 
@@ -205,7 +205,7 @@ Index 被列进去，并产生虚假的 `index-ref`**。
 | # | 告警 | 触发 | 是否仍落盘 |
 |---|---|---|---|
 | 1 | `design.md 无备选段` | `extractDecision` 的 `ok == false`（`decisionrecord.go:153-157`） | **否**（`recOK == false`，`store.go:1097`） |
-| 2 | `清单零 spec 条目` | `inferLayer` 的 `ok == false`（`decisionrecord.go:160-164`） | **是**（落到 `.trellis/spec/decisions/`） |
+| 2 | `清单零 spec 条目` | `inferLayer` 的 `ok == false`（`decisionrecord.go:160-164`） | **是**（落到规范根下的 `decisions/` 分区，即 `.trellis/spec/<layer>/decisions/` 省略 `<layer>` 段） |
 | 3 | `写盘失败` | `WriteFileAtomic` 出错（`decisionrecord.go:188-190`，经 `store.go:1099`） | 否 |
 | 4 | `已写入但算不出仓库相对路径` | `filepath.Rel` 出错（`decisionrecord.go:192-195`） | **是**（文件已在，只是没进提交 pathspec） |
 
@@ -262,8 +262,8 @@ skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir
 源 `design.md` 通篇引用 §N，这些 §N **只描述**了当时的编号体系；而每次归档，
 `decisions/` 的内容都生成于**另一个时点的 §N 编号下**。
 
-**判据**：只能按**路径段匹配**，不能按内容匹配——`decisions.md`（文件名）与
-`mydecisions/`（目录名）**都不是**分区，必须照常检查。
+**判据**：只能按**路径段匹配**，不能按内容匹配——文件名叫 `decisions.md`、目录名叫
+`mydecisions` 的**都不是**分区，必须照常检查。
 
 ---
 
@@ -274,7 +274,7 @@ skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir
 | 抽取 | `design.md` 不存在或读不出 | `ok = false` + Warning 1 | **继续**（归档不依赖 design.md） |
 | 抽取 | 有备选段、无决策段 | `ok = true`，正文**省掉** `## 决策` 段 | 继续 |
 | 抽取 | 无备选段 | `ok = false` + Warning 1 | 继续，**不落盘** |
-| 推断 | 两份 jsonl 都缺失 | `ok = false` + Warning 2，落 `.trellis/spec/decisions/` | 继续 |
+| 推断 | 两份 jsonl 都缺失 | `ok = false` + Warning 2，落到规范根下的 `decisions/` 分区（层为空形态） | 继续 |
 | 推断 | 清单有 `.trellis/spec/<file>`（无层段） | **不计入任何层** → 等价于零命中 | 继续 |
 | 推断 | 多层并列 | 取**字典序首** | 继续 |
 | 落盘 | `mkdirAll` / `WriteFileAtomic` 失败 | Warning 3 | **继续** |
@@ -330,7 +330,7 @@ globs: ["core/**/*.go"]
 错在：`globs` 把这份**机器投影**接入自动注入，让它以「权威规范」的身份
 进入**每个**会话（`decisionrecord.go:200-204`）。
 
-**反例**——创建 `decisions/index.md`「让它看起来规范一点」：
+**反例**——在 `decisions/` 分区下建一个 `index.md`「让它看起来规范一点」：
 
 ```text
 错：IsIndex 判据是 Base == "index.md" → 被当作 Guidelines Index 列出，
@@ -346,14 +346,14 @@ globs: ["core/**/*.go"]
 |---|---|---|
 | 有备选段 | 落盘 + 两条 jsonl 有 spec 条目 → 落**有层**的 `decisions/` | `decisionrecord_test.go` |
 | **降级用例不关开关** | `TestArchiveTaskDegradesWhenNoSpecEntries` **刻意不设 `NoCommit`**（`decisionrecord_test.go:296-297` 注释明说「曾经这里是 `NoCommit: true`，**刻意不设**，因为那会与『层降级 + 自动提交』交叉成隐式耦合，覆盖不到且容易绿」） | 同上 |
-| 层降级 | jsonl 零 spec 条目 → Warning 2 **且**文件落 `.trellis/spec/decisions/` **且进了提交** | 同上 |
+| 层降级 | jsonl 零 spec 条目 → Warning 2 **且**文件落规范根下的 `decisions/` 分区（层为空形态） **且进了提交** | 同上 |
 | 缺决策段不阻断 | 只有备选段 → 落盘，正文**无** `## 决策` 段 | 同上 |
 | 无备选段不落盘 | `ok = false` + Warning 1，归档仍完成 | 同上 |
 | `task.json` 坏掉仍留痕 | 抽取在 `fileExists(taskJSON)` **之外** → 坏掉的任务仍有 decisions 文件 | 同上 |
 | 不创建 index | `decisions/` 下**无** `index.md` | 同上 |
 | 无 frontmatter | 首行是 `# 决策记录：`，**无** `---` | 同上 |
 | 提交覆盖 | decisions 文件在 `git show --name-only` 里可见（`extraPaths` 生效） | 同上 |
-| 豁免精确 | `speccheck` 对 `decisions/xx.md` 豁免；**对** `decisions.md` / `mydecisions/xx.md` **不豁免** | `decisionrecord_test.go:405` `TestCheckSpecRefsExemptsDecisionsOnly` |
+| 豁免精确 | `speccheck` 对 `decisions/<name>.md` 豁免；**对** `decisions.md` / `mydecisions/<name>.md` **不豁免** | `decisionrecord_test.go:405` `TestCheckSpecRefsExemptsDecisionsOnly` |
 | 豁免含 section-ref | 段级豁免**同时**覆盖 `section-ref`，不只是 path-ref | `decisionrecord_test.go:428` `TestCheckSpecRefsExemptsDecisionsFromSectionRefs` |
 | 同日重跑覆盖 | 同日两次归档 → **一个**文件，内容为第二版 | `decisionrecord_test.go` |
 

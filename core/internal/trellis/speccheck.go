@@ -23,7 +23,17 @@ const (
 	RefKindIndex   = "index-ref"   // index.md 指南表链接断链
 	RefKindPath    = "path-ref"    // 正文路径引用无法解析
 	RefKindSection = "section-ref" // §N 在需求规格中不存在
+	// RefKindPathExample 是**解析不出、但本来就不该解析**的路径样 token：
+	// 占位模式、机器本地路径、Go 包路径、已核对过的行号锚点。它们照样逐条
+	// 输出（分类而非隐藏，§12.5），但**不计入退出码**——退出码只由真错误决定。
+	RefKindPathExample = "path-example"
 )
+
+// IsExampleRef 报告一条问题是否属于「示例」类别。它是退出码的唯一判据入口：
+// CLI 只对真错误返回非零，示例继续出现在输出里供审计。
+func IsExampleRef(p RefProblem) bool {
+	return p.Kind == RefKindPathExample
+}
 
 // RefProblem 是一条悬空引用。Line 为 1 基行号，0 表示无法定位到行
 // （如 index 级引用由解析器聚合、§N 校验的全局警告）。
@@ -51,7 +61,34 @@ var (
 	inlineLinkRe = regexp.MustCompile(`\]\(([^)\s]+)\)`)
 	// 域名风格的首段（golang.org/x/sys 是模块路径不是文件）
 	domainLeadRe = regexp.MustCompile(`(?i)^[a-z0-9-]+\.[a-z]{2,}(/|$)`)
+	// Go 标识符：判定「这是一个包名而不是一个文件名片段」
+	goIdentRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	// 环境变量前缀（$XDG_DATA_HOME、%APPDATA%）：机器本地路径的起点
+	envLeadRe = regexp.MustCompile(`^(\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%)`)
+	// 行号锚点后缀：`file.go:12`、`file.go:139/152/168`、`a.go:10-12`。
+	// 只认**纯数字与分隔符**，所以 `C:/x`（Windows 盘符）不命中。
+	lineAnchorRe = regexp.MustCompile(`^\d+(?:[/-]\d+)*$`)
 )
+
+// goStdlibTop 是 Go 标准库的一级包名。
+//
+// 刻意**不含 internal**：本仓的 `core/internal/` 就在这个名上，把它算成标准库
+// 会让 `internal/daemon` 这类**真陈旧**引用被归成示例放过。分类规则宁可漏判
+// 也不能吞掉真错误——这条判据与 skipRefs 的论证同源。
+var goStdlibTop = map[string]bool{
+	"archive": true, "bufio": true, "builtin": true, "bytes": true,
+	"cmp": true, "cmplx": true, "compress": true, "container": true,
+	"context": true, "crypto": true, "database": true, "debug": true,
+	"embed": true, "encoding": true, "errors": true, "expvar": true,
+	"flag": true, "fmt": true, "go": true, "hash": true, "html": true,
+	"image": true, "index": true, "io": true, "iter": true, "log": true,
+	"maps": true, "math": true, "mime": true, "net": true, "os": true,
+	"path": true, "plugin": true, "reflect": true, "regexp": true,
+	"runtime": true, "slices": true, "sort": true, "strconv": true,
+	"strings": true, "sync": true, "syscall": true, "testing": true,
+	"text": true, "time": true, "unicode": true, "unique": true,
+	"unsafe": true, "weak": true,
+}
 
 // specKnownExt 全后缀集：带 / 的路径 token 只要在集合内就值得检查。
 var specKnownExt = map[string]bool{
@@ -130,6 +167,17 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 					continue
 				}
 				if resolveSpecRef(repoRoot, specDir, tok) {
+					continue
+				}
+				// 解析不出不等于写错了：占位模式、机器本地路径、Go 包路径、
+				// 已核对过的行号锚点解析不出是**应该**的。归成 path-example
+				// 继续逐条输出，但退出码只由 path-ref / index-ref / section-ref
+				// 决定（§12.5）。
+				if reason, ok := pathExampleReason(repoRoot, specDir, tok); ok {
+					problems = append(problems, RefProblem{
+						SpecPath: sf.Path, Line: lineNo, Kind: RefKindPathExample, Ref: tok,
+						Message: reason,
+					})
 					continue
 				}
 				problems = append(problems, RefProblem{
@@ -213,6 +261,51 @@ func pathLikeToken(tok string) bool {
 	}
 	// 不带 / 的裸文件名只认文档与配置后缀
 	return specBareExt[filepath.Ext(lower)]
+}
+
+// pathExampleReason 判定一个解析不出的 token 是否属于「文档示例」（§12.5），
+// 返回值第二项为 true 时，第一项是该 token 归为示例的**具体理由**——理由必须
+// 逐条可见，否则「已分类」会退化成「不可审计的豁免」。
+//
+// 判据刻意很窄：反引号内形如路径的 token，只有在**结构上不可能是仓库内真实引用**
+// 时才算示例。判据是「含 `<` 就放过」这类宽规则时，真写错的
+// `archive/2099-99/` 会被一起放过——门禁就此失去唯一的价值。四条判据各自
+// 给出可证伪的反例（见 TestPathExampleRuleIsNarrow 的反向验证）。
+func pathExampleReason(repoRoot, specDir, tok string) (string, bool) {
+	// ① 占位标记：`<YYYY-MM>`、`<taskDir>`、`<主题>`、`</workflow-state>`。
+	//    占位符一旦被替换成真实名字（`archive/2026-10/`），token 立刻不再
+	//    命中本判据，重新回到真错误。
+	if strings.ContainsAny(tok, "<>") {
+		return "文档示例：含 <> 占位标记", true
+	}
+	// ② 机器本地路径：`~/.claude/...`、`$XDG_DATA_HOME/...`、`%APPDATA%\...`。
+	//    判据是**机器前缀**而不是「看起来像用户目录」——后者会连带放过
+	//    `.trellis/config.yaml` 这类真引用。
+	if strings.HasPrefix(tok, "~/") || envLeadRe.MatchString(tok) {
+		return "文档示例：机器本地路径", true
+	}
+	// ③ Go 包路径：`os/exec`、`x/sys`。三条附加条件缺一不可，否则 `internal/daemon`
+	//    这类真陈旧引用会被吞掉：
+	//    - 无文件扩展名（有扩展名的 `os/exec.go` 是**文件**引用，仍是真错误）；
+	//    - 末段是合法 Go 标识符（`archive/2099-99/` 的末段不是，据此回到真错误）；
+	//    - 首段是标准库一级包名或 golang.org/x 简写（`internal` 刻意不在表内）。
+	//    带尾斜杠的不走本判据：`archive/` 是仓库内目录形态的引用，走真错误。
+	if !strings.HasSuffix(tok, "/") && filepath.Ext(tok) == "" {
+		segs := strings.Split(tok, "/")
+		last := segs[len(segs)-1]
+		if len(segs) >= 2 && goIdentRe.MatchString(last) && (goStdlibTop[segs[0]] || segs[0] == "x") {
+			return "文档示例：Go 包路径", true
+		}
+	}
+	// ④ 行号锚点：`trellis/scaffold.go:139/152/168`。锚点形态让整条 token 不可解析，
+	//    但**基路径可解析**就说明它引的是真文件——只是后面还挂着行号表。
+	//    反例：基路径解析不出（`trellis/ghost.go:12`）仍是真错误。
+	if base, _, ok := strings.Cut(tok, ":"); ok && lineAnchorRe.MatchString(tok[len(base)+1:]) {
+		if resolveSpecRef(repoRoot, specDir, base) {
+			return "行号锚点：基路径可解析", true
+		}
+	}
+	return "", false
 }
 
 // resolveSpecRef 按 §12.3 的基准链解析 token：
