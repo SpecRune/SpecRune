@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -231,5 +232,44 @@ func TestDispatchSummaryLineNoDrops(t *testing.T) {
 	}
 	if strings.Contains(out, "仅索引行") {
 		t.Fatalf("零落单不该出现落单分布段，得到 %q", out)
+	}
+}
+
+// TestDispatchRecordPathCanonicalForm 锁 §55：以别名形态（小写）进入仓库
+// 落底单，stdout 与底单内的路径必须是真实形态——进入形态曾原样穿透
+// 落盘，与 canonical 路径的字符串对账在形态漂移时静默失配。
+func TestDispatchRecordPathCanonicalForm(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		t.Skip("大小写归一只在 darwin/windows 生效")
+	}
+	root, _ := initProject(t)
+	app := newDispatchApp(t, root)
+	if err := app.cmdTask([]string{"create", "调查", "--slug", "disp3", "--description", "d", "--no-start"}); err != nil {
+		t.Fatal(err)
+	}
+	taskRef := time.Now().Format("01-02") + "-disp3"
+
+	// 前提自证：小写形态能命中同一目录（卷不敏感）才谈得上「进入形态」。
+	alias := strings.ToLower(root)
+	if _, err := os.Stat(filepath.Join(alias, ".trellis")); err != nil {
+		t.Skipf("卷大小写敏感，别名形态无法进入: %v", err)
+	}
+
+	aliasApp := newDispatchApp(t, alias)
+	if err := aliasApp.cmdDispatch([]string{"canonical-form", "--task", taskRef}); err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+	out := aliasApp.Stdout.(*bytes.Buffer).String()
+	path := dispatchPathOf(t, out)
+	want := trellis.NormalizeRepoRoot(root)
+	if !strings.HasPrefix(path, want) {
+		t.Fatalf("底单路径应携带真实形态 %q，得到 %q", want, out)
+	}
+	rel, err := filepath.Rel(want, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantRel := filepath.ToSlash(filepath.Join(".trellis", "tasks", taskRef, ".dispatch", "canonical-form.json")); rel != wantRel {
+		t.Fatalf("底单应落在 %s 任务下（%q），得到 %q", taskRef, wantRel, rel)
 	}
 }

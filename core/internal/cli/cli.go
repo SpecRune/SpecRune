@@ -474,21 +474,23 @@ func flagUsage(fs *flag.FlagSet) string {
 // 顺序：显式 --repo → 环境变量 → 从当前目录向上找 `.trellis/`。
 // 找不到时返回当前目录（而不是报错），让具体命令给出更贴切的提示——
 // 「没有 .trellis」和「任务不存在」是两个不同的诊断。
+// 出口统一过 NormalizeRepoRoot（§55）：三个来源都归一到真实形态
+// （symlink 解析 + 大小写归一），落盘路径不携带进入形态。
 func (a *App) repoRoot(flags *argSet) string {
 	if v := flags.flag("repo"); v != "" { // 不留 --root 别名（§47）：别名是隐藏面，帮助/规格零登记，单一正名让误用可自纠（§14.2）
 		abs, err := filepath.Abs(v)
 		if err == nil {
-			return abs
+			return trellis.NormalizeRepoRoot(abs)
 		}
-		return v
+		return trellis.NormalizeRepoRoot(v)
 	}
 	if v := strings.TrimSpace(os.Getenv("SPECRUNE_REPO")); v != "" {
 		if abs, err := filepath.Abs(v); err == nil {
-			return abs
+			return trellis.NormalizeRepoRoot(abs)
 		}
-		return v
+		return trellis.NormalizeRepoRoot(v)
 	}
-	return trellis.FindRepoRoot(a.Cwd)
+	return trellis.NormalizeRepoRoot(trellis.FindRepoRoot(a.Cwd))
 }
 
 // requireRepo 在需要 `.trellis/` 存在的命令里做前置校验。
