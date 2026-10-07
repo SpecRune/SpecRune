@@ -16,10 +16,11 @@ func TestDispatchHappyPath(t *testing.T) {
 	writeSpecFile(t, root, ".trellis/spec/backend/g1.md", "# 规范一\n")
 	writeSpecFile(t, root, ".trellis/spec/backend/g2.md", "# 规范二\n")
 
-	path, err := Dispatch(root, taskDir, "auth-flow")
+	got, err := Dispatch(root, taskDir, "auth-flow", nil)
 	if err != nil {
 		t.Fatalf("Dispatch: %v", err)
 	}
+	path := got.Path
 	// root 经 EvalSymlinks 对齐：ResolveTaskRef 会把 /var 解析成 /private/var。
 	realRoot, _ := filepath.EvalSymlinks(root)
 	if want := filepath.Join(TasksDir(realRoot), taskDir, DirDispatch, "auth-flow.json"); path != want {
@@ -60,16 +61,16 @@ func TestDispatchOverwriteSameSlug(t *testing.T) {
 	root, taskDir := compileFixture(t, "disp2")
 	writeSpecFile(t, root, ".trellis/spec/backend/g1.md", "# 规范一\n")
 
-	if _, err := Dispatch(root, taskDir, "s"); err != nil {
+	if _, err := Dispatch(root, taskDir, "s", nil); err != nil {
 		t.Fatal(err)
 	}
 	// 补发场景：第二轮派发前 spec 又多了一份——覆盖后底单必须是新一轮的账。
 	writeSpecFile(t, root, ".trellis/spec/backend/g2.md", "# 规范二\n")
-	path, err := Dispatch(root, taskDir, "s")
+	over, err := Dispatch(root, taskDir, "s", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := os.ReadFile(path)
+	raw, _ := os.ReadFile(over.Path)
 	var rec DispatchRecord
 	if err := json.Unmarshal(raw, &rec); err != nil {
 		t.Fatal(err)
@@ -87,11 +88,11 @@ func TestDispatchOverwriteSameSlug(t *testing.T) {
 func TestDispatchBadSlugAndTask(t *testing.T) {
 	root, taskDir := compileFixture(t, "disp3")
 	for _, slug := range []string{"a/b", "..", "x y", ""} {
-		if _, err := Dispatch(root, taskDir, slug); err == nil {
+		if _, err := Dispatch(root, taskDir, slug, nil); err == nil {
 			t.Errorf("slug %q 应被拒绝（写穿防御）", slug)
 		}
 	}
-	if _, err := Dispatch(root, "no-such-task", "ok"); err == nil {
+	if _, err := Dispatch(root, "no-such-task", "ok", nil); err == nil {
 		t.Fatal("不存在的任务应报错")
 	}
 }
