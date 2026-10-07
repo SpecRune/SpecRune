@@ -134,7 +134,7 @@ func (a *App) reinitAddDeveloper(root string) error {
 	}
 	var platforms []string
 	configured := trellis.ConfiguredPlatforms(root)
-	for _, p := range []string{"pi", "opencode", "claude"} {
+	for _, p := range []string{"pi", "opencode", "claude", "codex"} {
 		if configured[p] {
 			platforms = append(platforms, p)
 		}

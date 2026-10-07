@@ -1,6 +1,7 @@
 package trellis
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,42 +88,74 @@ func DetectPlatform() string {
 	return ""
 }
 
-// ResolveSession 解析当前会话的平台与上下文键，从进程环境自动读取。
-//
-// 这是 CLI 侧唯一需要调用的入口：它把「平台探测」与「上下文键解析」
-// 这两步捆在一起，避免调用方只做前一半而拿到一个平台为空的键。
-//
-// 有一处刻意的不对称：**上下文键的解析不带平台收窄**。上游的 CLI
-// （task.py）等价于 `resolve_context_key(None, None)`，平台未知时会把
-// 三张环境变量表整张扫一遍。若在此处带上探测到的平台，那些「没有经过
-// 验证的会话变量名」的平台就永远解析不出身份——而这正是最常见的宿主
-// （例如 CodeBuddy 会同时设置 CLAUDE_PROJECT_DIR 兼容别名，探测到的是
-// codebuddy，而它导出的会话变量名是 Claude 那一套）。
-//
-// 平台标签仍然照常探测：它用于面包屑的平台标记块选择，那里必须知道
-// 真实宿主；而身份只认「哪个变量真的有值」。
-func ResolveSession(explicitContextKey string) (platform, contextKey string) {
+// ResolveSession 解析 CLI 会话身份；环境里有多个不同身份时拒绝猜测（§48.2）。
+func ResolveSession(explicitContextKey string) (platform, contextKey string, err error) {
 	return ResolveSessionFor(ResolveOptions{ContextKeyOverride: explicitContextKey})
 }
 
-// ResolveSessionFor 在 ResolveSession 的基础上允许调用方补充票据线索。
-//
-// 需要票据的只有 task start / current / finish 三条命令：只有它们的
-// 结果依赖「是哪个会话发起的」。
-func ResolveSessionFor(o ResolveOptions) (platform, contextKey string) {
+// ResolveSessionFor 在检查环境身份后允许无环境身份的 CLI 查询既有 shell 票据。
+// 显式参数及 TRELLIS_CONTEXT_ID 优先；仅无显式覆盖时检查原生身份冲突。
+// 冲突必须在票据查找（可能清理过期文件）之前返回。
+// Hook / 插件显式载荷使用 ResolveContextKeyFull，不经过此 CLI 边界。
+func ResolveSessionFor(o ResolveOptions) (platform, contextKey string, err error) {
+	if SanitizeKey(o.ContextKeyOverride) == "" && strings.TrimSpace(o.env()(EnvContextID)) == "" {
+		if err := checkSessionEnvironment(o.env()); err != nil {
+			return "", "", err
+		}
+	}
 	o.AllowEnvironmentContext = true
 	contextKey = ResolveContextKeyFull(o)
-
-	// 上下文键的前缀优先于环境探测：前缀指出的是「哪个平台的变量真的
-	// 提供了这个身份」。这两者会分叉——CodeBuddy 会顺手设置 Claude 的
-	// 项目目录兼容别名，于是探测到 codebuddy，而会话 id 其实来自 Claude
-	// 那一套变量。会话文件里的 platform 字段是用来解释「这是谁的会话」的，
-	// 答案是 Claude。
 	if p := platformFromContextKey(contextKey); p != "" {
-		return p, contextKey
+		return p, contextKey, nil
 	}
-	platform = DetectPlatform()
-	return platform, contextKey
+	return DetectPlatform(), contextKey, nil
+}
+
+// checkSessionEnvironment 比较规范化后的最终键，而不是变量值或平台目录。
+// 同一个变量可能有多个平台映射（Claude / ZCode）；沿用其首个映射，
+// 同平台别名变量则分别检查，避免旧顺序静默隐藏冲突。
+func checkSessionEnvironment(env func(string) string) error {
+	keys := make(map[string]bool)
+	seen := make(map[string]bool)
+	platformKinds := make(map[string]string)
+	var sources []string
+	add := func(name, key string) {
+		keys[key] = true
+		sources = append(sources, name+"="+key)
+	}
+	for _, group := range []struct {
+		table envKeyTable
+		kind  string
+	}{
+		{envSessionKeys, "session"},
+		{envConversationKeys, "conversation"},
+		{envTranscriptKeys, "transcript"},
+	} {
+		for _, entry := range group.table {
+			platform := entry.Platform
+			if alias, ok := contextKeyPlatformAliases[platform]; ok {
+				platform = alias
+			}
+			// 同宿主保留 session > conversation > transcript 的降级语义。
+			if kind := platformKinds[platform]; kind != "" && kind != group.kind {
+				continue
+			}
+			for _, name := range entry.Keys {
+				if seen[name] {
+					continue
+				}
+				seen[name] = true
+				if v := strings.TrimSpace(env(name)); v != "" {
+					platformKinds[platform] = group.kind
+					add(name, contextKeyFor(entry.Platform, group.kind, v))
+				}
+			}
+		}
+	}
+	if len(keys) > 1 {
+		return fmt.Errorf("会话身份冲突：%s。请清理继承的会话环境变量，或显式传入 --context-key <key>", strings.Join(sources, ", "))
+	}
+	return nil
 }
 
 // platformFromContextKey 从上下文键的 `<platform>_` 前缀反推平台。

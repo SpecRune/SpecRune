@@ -24,10 +24,8 @@ import (
 //     任何失败（坏 JSON、空 session_id、非 SpecRune 目录、内部错误）都
 //     只能静默降级——诊断写 stderr（进 Claude Code 的 debug log），
 //     stdout 不留一个字。
-//  2. 身份持久化：环境里有 CLAUDE_ENV_FILE 时，把 CLAUDE_CODE_SESSION_ID
-//     写进去——这是会话身份进 Bash 工具的唯一官方通道，没有它
-//     `specrune task start/current/finish` 全部拿不到身份（active.go 的
-//     claude 环境表认的正是这个名字）。
+//  2. 身份持久化：经 CLAUDE_ENV_FILE 同时写入原生 session id 与
+//     TRELLIS_CONTEXT_ID，使后续 Bash CLI 使用事件身份覆盖继承的外层身份。
 func (a *App) cmdHookClaude(args []string) error {
 	flags := parseArgs(args, "quiet")
 
@@ -65,11 +63,13 @@ func (a *App) cmdHookClaude(args []string) error {
 		return a.hookClaudeBail(flags, "事件 cwd %q 附近没有 SpecRune 项目", event.Cwd)
 	}
 
-	// 会话键与 contextKeyFor("claude", "session", id) 同构：claude 无别名，
-	// SanitizeKey 兜住 uuid 之外的怪字符。
-	contextKey := "claude_" + trellis.SanitizeKey(sessionID)
+	// 事件身份是权威来源；与原生 CLI 身份使用相同的规范化和哈希规则。
+	contextKey := trellis.ResolveContextKeyFull(trellis.ResolveOptions{
+		Platform: "claude", PlatformInput: map[string]any{"session_id": sessionID},
+		AllowEnvironmentContext: false,
+	})
 
-	a.persistClaudeSessionID(sessionID)
+	a.persistClaudeSessionID(sessionID, contextKey)
 
 	var out strings.Builder
 	if event.HookEventName == "SessionStart" {
@@ -124,7 +124,7 @@ const claudeEnvSessionVar = "CLAUDE_CODE_SESSION_ID"
 // 追加本轮值，resume 换了 session_id 也不会积累旧 export（旧行会让
 // source 结果取决于文件行序，滤掉是最稳的）。文件不存在/写失败一律跳过：
 // 降级是「Bash 里拿不到身份」，不该让注入本身失败。
-func (a *App) persistClaudeSessionID(sessionID string) {
+func (a *App) persistClaudeSessionID(sessionID, contextKey string) {
 	envFile := strings.TrimSpace(os.Getenv("CLAUDE_ENV_FILE"))
 	if envFile == "" {
 		return
@@ -133,12 +133,13 @@ func (a *App) persistClaudeSessionID(sessionID string) {
 	// SanitizeKey，这里防御不对称），含空格/元字符时裸拼会把 export 行
 	// 截断甚至执行注入内容。单引号内的单引号按 POSIX 转义。
 	safeID := strings.ReplaceAll(sessionID, "'", `'\''`)
-	line := fmt.Sprintf("export %s='%s'\n", claudeEnvSessionVar, safeID)
+	safeKey := strings.ReplaceAll(contextKey, "'", `'\''`)
+	line := fmt.Sprintf("export %s='%s'\nexport %s='%s'\n", claudeEnvSessionVar, safeID, trellis.EnvContextID, safeKey)
 	var kept []string
 	if raw, err := os.ReadFile(envFile); err == nil {
 		for l := range strings.SplitSeq(string(raw), "\n") {
-			l = strings.TrimSpace(l)
-			if l == "" || strings.HasPrefix(l, "export "+claudeEnvSessionVar+"=") {
+			trimmed := strings.TrimSpace(l)
+			if trimmed == "" || strings.HasPrefix(trimmed, "export "+claudeEnvSessionVar+"=") || strings.HasPrefix(trimmed, "export "+trellis.EnvContextID+"=") {
 				continue
 			}
 			kept = append(kept, l)
@@ -169,7 +170,7 @@ func (a *App) hookClaudeHelp() {
                        UserPromptSubmit → 易变上下文 + 工作流面包屑。
                        任何失败静默退出 0（exit 2 会拒绝用户 prompt）。
 
-  环境里有 CLAUDE_ENV_FILE 时，把 CLAUDE_CODE_SESSION_ID 写进去，
+  环境里有 CLAUDE_ENV_FILE 时，写入 CLAUDE_CODE_SESSION_ID 与 TRELLIS_CONTEXT_ID，
   后续 Bash 工具里的 specrune 命令因此拿得到会话身份。
 
   该命令由 .claude/settings.json 的 hooks 自动调用，无需手动执行。
