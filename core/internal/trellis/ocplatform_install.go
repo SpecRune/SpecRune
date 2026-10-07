@@ -71,3 +71,39 @@ func InstallOpencodePlatform(repoRoot string, force bool, recorder *WriteRecorde
 	}
 	return res, nil
 }
+
+// ---- 平台注册（platform.go registry） ----
+
+// ocPlatform 把 OpenCode v2 的接线收进平台 registry。
+type ocPlatform struct{}
+
+func (ocPlatform) ID() string          { return "opencode" }
+func (ocPlatform) Desc() string        { return "OpenCode 插件（.opencode/plugins/specrune.ts）" }
+func (ocPlatform) DefaultOn() bool     { return true }
+func (ocPlatform) DisplayName() string { return "OpenCode v2" }
+func (ocPlatform) ConfigDir() string   { return ocplatform.PlatformDir }
+
+func (ocPlatform) Install(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
+	return InstallOpencodePlatform(repoRoot, force, recorder)
+}
+
+func (ocPlatform) Templates() map[string]string {
+	out := map[string]string{}
+	// 命令模板共享一源、按平台各落一份（这里是 OpenCode 的落位，
+	// 子目录名即命令组）。
+	for _, c := range assets.Commands() {
+		out[ocplatform.CommandDir+"/"+c.Name+".md"] = c.Content
+	}
+	// OpenCode 的插件与代理是纯自有文件，落盘即全部内容，模板就是源码本身。
+	out[ocplatform.PluginRelPath] = ocplatform.PluginSource()
+	for _, a := range ocplatform.Agents() {
+		out[ocplatform.AgentDir+"/"+a.Name] = a.Content
+	}
+	return out
+}
+
+// StructuredFileSpec 为 nil：OpenCode 没有混合所有权文件——插件与代理是
+// 纯自有文件整文件删除，settings 类条目不存在。
+func (ocPlatform) StructuredFileSpec() *StructuredFileSpec { return nil }
+
+func init() { RegisterPlatform(ocPlatform{}) }

@@ -9,10 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-
-	"specrune/internal/trellis/ccplatform"
-	"specrune/internal/trellis/codexplatform"
-	"specrune/internal/trellis/piplatform"
 )
 
 // 本文件是 uninstall / ablate 共用的「所有权感知删除规划器」。
@@ -278,23 +274,16 @@ type StructuredFileSpec struct {
 
 // BuildStructuredFileSpecs 建立结构化文件注册表。
 //
-// 当前登记 Pi、Claude 和 Codex 三个条目——平台少不是省事，而是让这张表能被
-// 完整验证。上游要为 24 个平台维护 settings.json / hooks.json / config.toml
-// 三套不同 schema 的擦除器，任何一套漂移都是静默的配置残留。
+// 条目由各平台在 registry 里申报（platform_registry.go 的 StructuredFileSpec）；
+// 没有混合所有权文件的平台申报 nil（如 OpenCode：纯自有文件整删即可）。
 func BuildStructuredFileSpecs() map[string]StructuredFileSpec {
-	pi := StructuredFileSpec{
-		PosixPath: piplatform.SettingsPath,
-		Reason:    "移除 specrune 的扩展挂载，保留用户的其它配置",
-		Scrub:     ScrubPiSettings,
+	out := map[string]StructuredFileSpec{}
+	for _, p := range platformRegistry {
+		if spec := p.StructuredFileSpec(); spec != nil {
+			out[spec.PosixPath] = *spec
+		}
 	}
-	claude := StructuredFileSpec{
-		PosixPath: ccplatform.SettingsPath,
-		Reason:    "移除 specrune 的 hook 条目与 env 键，保留用户的其它配置",
-		Scrub:     ScrubClaudeSettings,
-	}
-	codex := StructuredFileSpec{PosixPath: codexplatform.HooksPath,
-		Reason: "移除 specrune 的 Codex hooks，保留用户的其它配置", Scrub: ScrubCodexHooks}
-	return map[string]StructuredFileSpec{pi.PosixPath: pi, claude.PosixPath: claude, codex.PosixPath: codex}
+	return out
 }
 
 // PlannedDeletion 是一项待删除。
@@ -469,7 +458,7 @@ func ExecuteManagedRemovalPlan(cwd string, plan *ManagedRemovalPlan) RemovalSumm
 		}
 	}
 
-	for _, managedDir := range SortManagedDirsByDepth(AllManagedDirs) {
+	for _, managedDir := range SortManagedDirsByDepth(AllManagedDirs()) {
 		if managedDir == DirWorkflow {
 			continue
 		}

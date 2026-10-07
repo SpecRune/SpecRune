@@ -1174,49 +1174,22 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 			res.Notes = append(res.Notes,
 				"已跳过平台适配。`.trellis/` 不会被宿主自动加载，"+
 					"需要时重跑 `specrune init` 补上。")
-		case "pi":
+		default:
+			// 平台安装从 registry 派生（platform_registry.go）：加平台不再改
+			// 这里，实现接口并自注册即可。
+			plat, ok := platformByID(platform)
+			if !ok {
+				return nil, fmt.Errorf("未知平台 %q（当前支持 %s / none）", platform, supportedPlatformList())
+			}
 			sharedNeeded = true
-			piRes, perr := InstallPiPlatform(repoRoot, p.Force, recorder)
+			pres, perr := plat.Install(repoRoot, p.Force, recorder)
 			if perr != nil {
 				return nil, perr
 			}
-			res.Created = append(res.Created, piRes.Created...)
-			res.Updated = append(res.Updated, piRes.Updated...)
-			res.Skipped = append(res.Skipped, piRes.Skipped...)
-			res.Notes = append(res.Notes, piRes.Notes...)
-		case "opencode":
-			sharedNeeded = true
-			ocRes, oerr := InstallOpencodePlatform(repoRoot, p.Force, recorder)
-			if oerr != nil {
-				return nil, oerr
-			}
-			res.Created = append(res.Created, ocRes.Created...)
-			res.Updated = append(res.Updated, ocRes.Updated...)
-			res.Skipped = append(res.Skipped, ocRes.Skipped...)
-			res.Notes = append(res.Notes, ocRes.Notes...)
-		case "claude":
-			sharedNeeded = true
-			ccRes, cerr := InstallClaudePlatform(repoRoot, p.Force, recorder)
-			if cerr != nil {
-				return nil, cerr
-			}
-			res.Created = append(res.Created, ccRes.Created...)
-			res.Updated = append(res.Updated, ccRes.Updated...)
-			res.Skipped = append(res.Skipped, ccRes.Skipped...)
-			res.Notes = append(res.Notes, ccRes.Notes...)
-		case "codex":
-			sharedNeeded = true
-			codexRes, cerr := InstallCodexPlatform(repoRoot, p.Force, recorder)
-			if cerr != nil {
-				return nil, cerr
-			}
-			res.Created = append(res.Created, codexRes.Created...)
-			res.Updated = append(res.Updated, codexRes.Updated...)
-			res.Skipped = append(res.Skipped, codexRes.Skipped...)
-			res.Notes = append(res.Notes, codexRes.Notes...)
-			res.Notes = append(res.Notes, "Codex 项目 hooks 首次运行需在 Codex 的 /hooks 中审阅并信任；命令 specrune 需在 PATH 中。")
-		default:
-			return nil, fmt.Errorf("未知平台 %q（当前支持 pi / opencode / claude / codex / none）", platform)
+			res.Created = append(res.Created, pres.Created...)
+			res.Updated = append(res.Updated, pres.Updated...)
+			res.Skipped = append(res.Skipped, pres.Skipped...)
+			res.Notes = append(res.Notes, pres.Notes...)
 		}
 	}
 
