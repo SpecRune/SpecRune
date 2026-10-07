@@ -239,6 +239,11 @@ func (a *App) cmdSessionRecord(args []string) error {
 		return err
 	}
 
+	_, contextKey, err := a.session(flags)
+	if err != nil {
+		return err
+	}
+
 	var content string
 	if path := flags.flag("content-file"); path != "" {
 		raw, rerr := os.ReadFile(path)
@@ -268,7 +273,7 @@ func (a *App) cmdSessionRecord(args []string) error {
 		Branch:         flags.flag("branch"),
 		CommitSubjects: flags.multi("commit-subject"),
 		IdempotencyKey: flags.flag("idempotency-key"),
-		ContextKey:     flags.flag("context-key"), // 不留 --contextKey 别名（§47）
+		ContextKey:     contextKey,
 	}
 
 	var res ipc.SessionRecordResult
