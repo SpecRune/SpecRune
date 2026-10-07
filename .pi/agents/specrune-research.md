@@ -34,12 +34,16 @@ prose:
     sources:                    # files the conclusion actually rests on
       - path: core/internal/trellis/context.go
         lines: 654-682
+      - path: https://github.com/<org>/<repo>/blob/<rev>/<path>
     revision: a1b2c3d           # git rev at investigation time
     ---
 
 - `VERIFIED` — you read the evidence yourself; `sources` is mandatory.
 - `INCONCLUSIVE` — you looked, but the evidence does not settle the question.
 - `NOT_FOUND` — you looked, and the thing genuinely is not there.
+- Investigating an external repository? `sources[].path` may be an
+  `http(s)://` permalink that embeds the rev; then `revision` records that
+  repository's rev (§51; the doctor skips existence checks for URLs).
 
 Pick exactly one. A claim with no entry in `sources` is not a fact: cite it,
 downgrade the status, or drop it — never dress a guess up as a conclusion, and
