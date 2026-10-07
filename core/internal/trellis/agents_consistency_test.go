@@ -12,6 +12,7 @@ package trellis
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,9 +76,12 @@ func TestResearchAgentEvidenceCardConsistency(t *testing.T) {
 
 	// URL 示例行与 §51 指引：主代理照模板派调查员，模板缺了 URL 形态，
 	// 外部仓库调研就只会落相对路径卡（doctor 全报悬空，§51 落空）。
-	const urlEntry = "- path: https://github.com/<org>/<repo>/blob/<rev>/<path>"
+	// 精确到整行的等值匹配：Contains 遇「8 空格缩进包含 6 空格锚」这类
+	// 子串形态毫无防御（quality-guidelines「锁形态必须精确等值」），而
+	// 缩进错了 YAML 就错位，调查员照抄出的是坏卡。
+	const urlEntry = "      - path: https://github.com/<org>/<repo>/blob/<rev>/<path>"
 	for _, s := range sources {
-		if !strings.Contains(s.body, urlEntry) {
+		if !slices.Contains(strings.Split(s.body, "\n"), urlEntry) {
 			t.Errorf("%s 源的模板缺 §51 URL 示例行 %q", s.id, urlEntry)
 		}
 		if !strings.Contains(s.body, "http(s)://") || !strings.Contains(s.body, "§51") {
