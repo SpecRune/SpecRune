@@ -86,6 +86,8 @@ func CollectPackageGitInfo(repoRoot string, cfg *Config) []GitInfo {
 
 // SessionContext 是会话上下文的完整数据（对应 --json 模式）。
 type SessionContext struct {
+	// ContextKey 仅用于后续渲染，沿用入口身份，不改变 JSON 格式。
+	ContextKey   string          `json:"-"`
 	Developer    string          `json:"developer"`
 	Git          GitInfo         `json:"git"`
 	PackageGit   []GitInfo       `json:"packageGit,omitempty"`
@@ -176,6 +178,7 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 	}
 	dev := Developer(repoRoot)
 	ctx := &SessionContext{
+		ContextKey: contextKey,
 		Developer:  dev,
 		RepoRoot:   repoRoot,
 		ProjectVer: ReadProjectVersion(repoRoot),
@@ -274,7 +277,7 @@ func RenderSessionText(ctx *SessionContext, cfg *Config) string {
 	lines = appendActiveTasksSection(lines, ctx)
 	lines = appendMyTasksSection(lines, ctx)
 	lines = appendJournalSection(lines, ctx, cfg)
-	if section := RenderPackagesSection(ctx.RepoRoot, cfg); section != "" {
+	if section := RenderPackagesSection(ctx.RepoRoot, cfg, ctx.ContextKey); section != "" {
 		lines = append(lines, section, "")
 	}
 	lines = appendPathsSection(lines, ctx)
@@ -292,7 +295,7 @@ func RenderSessionStable(ctx *SessionContext, cfg *Config) string {
 	if !ok {
 		return strings.Join(lines, "\n")
 	}
-	if section := RenderPackagesSection(ctx.RepoRoot, cfg); section != "" {
+	if section := RenderPackagesSection(ctx.RepoRoot, cfg, ctx.ContextKey); section != "" {
 		lines = append(lines, section, "")
 	}
 	lines = appendTimelineSection(lines, ctx)

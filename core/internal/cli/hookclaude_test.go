@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -156,13 +157,13 @@ func TestHookClaudePersistsEnvFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(envFile)
-	if !strings.Contains(string(raw), "export CLAUDE_CODE_SESSION_ID='s1'") {
+	if !strings.Contains(string(raw), "export CLAUDE_CODE_SESSION_ID='s1'") || !strings.Contains(string(raw), "export TRELLIS_CONTEXT_ID='claude_s1'") {
 		t.Fatalf("env file 应含身份行（单引号包裹），got: %q", string(raw))
 	}
 
 	// 第二次（resume 换了 session_id）+ 文件里有用户行：旧身份行被滤掉、
 	// 用户行保留。
-	if err := os.WriteFile(envFile, []byte("export MY_TOOL=1\nexport CLAUDE_CODE_SESSION_ID=s1\n"), 0o644); err != nil {
+	if err := os.WriteFile(envFile, []byte("export MY_TOOL=1\nexport CLAUDE_CODE_SESSION_ID=s1\nexport TRELLIS_CONTEXT_ID=old\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	app2, _, _ := newHookClaudeApp(t,
@@ -173,13 +174,13 @@ func TestHookClaudePersistsEnvFile(t *testing.T) {
 	}
 	raw2, _ := os.ReadFile(envFile)
 	content := string(raw2)
-	if strings.Contains(content, "CLAUDE_CODE_SESSION_ID=s1") {
+	if strings.Contains(content, "CLAUDE_CODE_SESSION_ID=s1") || strings.Contains(content, "TRELLIS_CONTEXT_ID=old") {
 		t.Errorf("旧身份行应被滤掉，got: %q", content)
 	}
 	if !strings.Contains(content, "export MY_TOOL=1") {
 		t.Errorf("用户行必须保留，got: %q", content)
 	}
-	if !strings.Contains(content, "export CLAUDE_CODE_SESSION_ID='s2'") {
+	if !strings.Contains(content, "export CLAUDE_CODE_SESSION_ID='s2'") || !strings.Contains(content, "export TRELLIS_CONTEXT_ID='claude_s2'") {
 		t.Errorf("新身份行应在（单引号包裹），got: %q", content)
 	}
 }
@@ -222,5 +223,69 @@ func TestHookClaudeNoEnvFileSkips(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 0 {
 		t.Errorf("不应创建任何文件: %v", entries)
+	}
+}
+
+func TestHookClaudeEnvFileRoutesCLI(t *testing.T) {
+	shell, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("POSIX shell required to source Claude Bash environment file")
+	}
+	clearRoutingEnvironment(t)
+	root := newHookClaudeRepo(t)
+	envFile := filepath.Join(t.TempDir(), "env.sh")
+	t.Setenv("CLAUDE_ENV_FILE", envFile)
+	t.Setenv("CODEX_THREAD_ID", "outer-codex")
+	t.Setenv("TRELLIS_CONTEXT_ID", "pi_outer")
+	// Raw event input must stay inert when sourced, including quote/metacharacters.
+	id := "inner' $(touch PWNED) `touch PWNED` ; value"
+	event := hookEvent(t, map[string]any{"session_id": id, "cwd": root, "hook_event_name": "SessionStart"})
+	key := trellis.ResolveContextKeyFull(trellis.ResolveOptions{Platform: "claude", PlatformInput: map[string]any{"session_id": id}})
+	userLine := "  export USER_SETTING='keep spacing and value'\n"
+	if err := os.WriteFile(envFile, []byte(userLine+"export TRELLIS_CONTEXT_ID=old\nexport CLAUDE_CODE_SESSION_ID=old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var first string
+	for i := range 2 {
+		app, _, _ := newHookClaudeApp(t, event, nil)
+		if err := app.cmdHookClaude(nil); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(envFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(string(raw), userLine) {
+			t.Fatalf("user environment changed: %q", raw)
+		}
+		if i == 0 {
+			first = string(raw)
+		} else if string(raw) != first {
+			t.Fatalf("repeated hook is not idempotent: %q vs %q", first, raw)
+		}
+	}
+	cmd := exec.Command(shell, "-c", `. "$1"; printf '%s\000%s\000%s' "$CLAUDE_CODE_SESSION_ID" "$TRELLIS_CONTEXT_ID" "$USER_SETTING"`, "sh", envFile)
+	cmd.Dir = root
+	raw, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("source env file: %v %s", err, raw)
+	}
+	values := strings.Split(string(raw), "\x00")
+	if len(values) != 3 || values[0] != id || values[1] != key || values[2] != "keep spacing and value" {
+		t.Fatalf("shell round trip changed identity: %q", raw)
+	}
+	if _, err := os.Stat(filepath.Join(root, "PWNED")); !os.IsNotExist(err) {
+		t.Fatalf("event was executed by shell: %v", err)
+	}
+	t.Setenv(claudeEnvSessionVar, values[0])
+	t.Setenv(trellis.EnvContextID, values[1])
+	app := &App{Cwd: root, Stdin: strings.NewReader("")}
+	for _, args := range [][]string{{"task", "start", trellis.BootstrapTaskName, "--allow-empty-context"}, {"task", "current", "--json"}, {"context", "--mode", "volatile"}, {"task", "finish", "--json"}} {
+		if code, out, diag := runRoutingCLI(app, args...); code != 0 {
+			t.Fatalf("hook environment to CLI %v: %d %s %s", args, code, out, diag)
+		}
+	}
+	if sessions := trellis.ListSessions(root); len(sessions) != 1 || sessions[0]["contextKey"] != key {
+		t.Fatalf("CLI did not use hook identity: %+v", sessions)
 	}
 }

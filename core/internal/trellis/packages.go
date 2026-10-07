@@ -39,7 +39,7 @@ type PackageInfo struct {
 }
 
 // PackagesInfo 收集包信息；单仓库模式返回 nil。
-func PackagesInfo(repoRoot string, cfg *Config) []PackageInfo {
+func PackagesInfo(repoRoot string, cfg *Config, contextKey string) []PackageInfo {
 	pkgs := cfg.Packages()
 	if pkgs == nil {
 		return nil
@@ -50,7 +50,7 @@ func PackagesInfo(repoRoot string, cfg *Config) []PackageInfo {
 	}
 	sort.Strings(names)
 
-	scope := resolveScopeSet(cfg, repoRoot, pkgs)
+	scope := resolveScopeSet(cfg, repoRoot, pkgs, contextKey)
 	var out []PackageInfo
 	for _, name := range names {
 		pc := pkgs[name]
@@ -72,19 +72,40 @@ func PackagesInfo(repoRoot string, cfg *Config) []PackageInfo {
 	return out
 }
 
+// PackageScopeUsesSession 表示包范围是否依赖当前任务。固定的有效包列表、
+// 全量范围与单仓库不需要会话身份；空/无效列表沿用活跃任务的回退语义。
+func PackageScopeUsesSession(cfg *Config) bool {
+	pkgs := cfg.Packages()
+	if len(pkgs) == 0 {
+		return false
+	}
+	switch scope := cfg.SpecScope().(type) {
+	case string:
+		return scope == "active_task"
+	case []any:
+		for _, item := range scope {
+			if name, ok := item.(string); ok && hasPkg(pkgs, name) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 // resolveScopeSet 把 spec_scope 配置解析成允许的包名集合；nil 表示全量。
 //
 // 这是本项目对上游的一处增强：默认聚焦活跃任务所属包，
 // 把跨包全量扫描留给显式配置。
-func resolveScopeSet(cfg *Config, repoRoot string, pkgs map[string]PackageConfig) map[string]struct{} {
+func resolveScopeSet(cfg *Config, repoRoot string, pkgs map[string]PackageConfig, contextKey string) map[string]struct{} {
 	raw := cfg.SpecScope()
 	if raw == nil {
 		return nil
 	}
 	def := cfg.DefaultPackage()
 	taskPkg := ""
-	if active := ReadActiveTaskPackage(repoRoot); active != "" {
-		taskPkg = active
+	if PackageScopeUsesSession(cfg) {
+		taskPkg = ReadActiveTaskPackage(repoRoot, contextKey)
 	}
 	switch v := raw.(type) {
 	case string:
@@ -126,10 +147,9 @@ func hasPkg(pkgs map[string]PackageConfig, name string) bool {
 
 func setOf(name string) map[string]struct{} { return map[string]struct{}{name: {}} }
 
-// ReadActiveTaskPackage 读取活跃任务的 package 字段。
-func ReadActiveTaskPackage(repoRoot string) string {
-	ctxKey := ResolveContextKey(ContextKeyParams{})
-	active := ResolveActiveTask(repoRoot, ctxKey)
+// ReadActiveTaskPackage 读取指定会话活跃任务的 package 字段，不重新读取环境。
+func ReadActiveTaskPackage(repoRoot, contextKey string) string {
+	active := ResolveActiveTask(repoRoot, contextKey)
 	if active.TaskRef == "" {
 		return ""
 	}
@@ -141,8 +161,8 @@ func ReadActiveTaskPackage(repoRoot string) string {
 }
 
 // RenderPackagesSection 生成注入文本里的 `## PACKAGES` 段落。
-func RenderPackagesSection(repoRoot string, cfg *Config) string {
-	info := PackagesInfo(repoRoot, cfg)
+func RenderPackagesSection(repoRoot string, cfg *Config, contextKey string) string {
+	info := PackagesInfo(repoRoot, cfg, contextKey)
 	lines := []string{"## PACKAGES"}
 
 	if len(info) == 0 {
@@ -177,8 +197,8 @@ func RenderPackagesSection(repoRoot string, cfg *Config) string {
 }
 
 // GetPackagesText 生成 `--mode packages` 的完整输出。
-func GetPackagesText(repoRoot string, cfg *Config) string {
-	info := PackagesInfo(repoRoot, cfg)
+func GetPackagesText(repoRoot string, cfg *Config, contextKey string) string {
+	info := PackagesInfo(repoRoot, cfg, contextKey)
 	if len(info) == 0 {
 		lines := []string{"Single-repo project (no packages configured)", ""}
 		if layers := ScanSpecLayers(repoRoot, ""); len(layers) > 0 {
