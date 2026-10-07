@@ -34,24 +34,31 @@ Request triage lives here too: not every request deserves a task.
 - `.runtime/sessions/<context-key>.json` — the per-session binding to the
   active task. One binding per session, never inferred.
 
-## 3. Platform layer — `.pi/`, `.opencode/`, `.agents/`
+## 3. Platform layer — `.pi/`, `.opencode/`, `.codex/`, `.agents/`
 
-The hosts read their own formats; see `platform-files.md`. What matters
-architecturally: platform files are **adapters**, the `.trellis/` data layer
-is shared. Context reaches the model through two routes:
+Platform files adapt host events and output formats; task resolution, workflow
+state, context compilation, and snapshots remain in the shared Go CLI.
 
-- **Hook-driven injection**: the host extension/plugin calls
-  `specrune inject` each turn (breadcrumb) and materializes task context
-  (manifests → prompt) at dispatch time.
-- **Manual bootstrap**: commands like `/specrune-start` load the same context
-  by hand on platforms without hooks.
+- Pi/OpenCode plugins use `HookBridge`: start `specrune hook-serve` for each
+  call, exchange one Content-Length-framed JSON request/response, then stop
+  the child. Methods are `session.context` and `workflow.state`.
+- Codex starts `specrune codex-hook` itself. It sends native event JSON and
+  receives `hookSpecificOutput.additionalContext` and optional `systemMessage`.
+  The Go adapter calls shared functions directly; it does not start another
+  `hook-serve` process. Session start is static onboarding, each prompt gets
+  workflow state, and supported sub-agent starts compile task context.
+- Manual CLI commands remain available for on-demand reads and recovery.
+  Transport differences do not require duplicate task or compiler logic.
+
+See `platform-files.md` for discovery, hook trust, and managed paths.
 
 ## 4. Runtime services
 
-- **Sub-agent dispatch** — the main session dispatches implement / check /
-  research sub-agents in-process via pi-subagents; each sub-agent is defined
-  by a per-platform file (`.pi/agents/`, `.opencode/agents/`) and runs with
-  its own gating (no dispatch tools, no re-injection inside the sub-session).
+- **Sub-agent dispatch** — the host launches the requested role. Pi uses its
+  supported sub-agent service; OpenCode and Codex use their host agent
+  definitions. Definitions live in `.pi/agents/`, `.opencode/agents/`, and
+  `.codex/agents/`. Codex role instructions prevent repeated coordinator
+  dispatch and require recovery of missing/truncated context.
 - **Memory** — `specrune mem`: read-only search over the hosts' session logs
   on local disk. Nothing is uploaded.
 - **Lifecycle** — `specrune update` / `uninstall` / `ablate` / `restore`,

@@ -39,6 +39,7 @@ func (a *App) pickPlatforms() ([]string, error) {
 			{Label: "pi", Desc: "Pi 扩展 + 代理/技能资产（.pi/）", On: true},
 			{Label: "opencode", Desc: "OpenCode 插件（.opencode/plugins/specrune.ts）", On: true},
 			{Label: "claude", Desc: "Claude Code 事件 hooks（.claude/）", On: true},
+			{Label: "codex", Desc: "Codex 项目 hooks 与子代理（.codex/）", On: false},
 		})
 	if errors.Is(err, ui.ErrCanceled) {
 		return nil, fmt.Errorf("已取消 init（未写入任何文件）")
@@ -56,7 +57,7 @@ func (a *App) pickPlatforms() ([]string, error) {
 
 // cmdInit 建立 `.trellis/` 结构。
 func (a *App) cmdInit(args []string) error {
-	flags := parseArgs(args, "force", "json", "pi", "opencode", "claude", "help", "h")
+	flags := parseArgs(args, "force", "json", "pi", "opencode", "claude", "codex", "help", "h")
 
 	// §14「帮助路径不得触发执行」：init 会写整棵脚手架，短路必须在解析任何
 	// 目标目录之前。非交互环境下没给 --pi/--opencode 时原本会报「非交互环境
@@ -114,15 +115,16 @@ func (a *App) cmdInit(args []string) error {
 			flags.flag("type"))
 	}
 
-	// 平台选择。--pi/--opencode 是显式多选（可同给 = 都装）；--platform 是
-	// 存量单选（pi|opencode|none，extension.ts 的提示语在用它）。两者同时
+	// 平台选择。独立旗标是显式多选（可同给 = 都装）；--platform 是
+	// 存量单选（pi|opencode|claude|codex|none，extension.ts 的提示语在用它）。两者同时
 	// 出现意味着意图不明确，报错而不是替用户挑一个。
 	wantPi := flags.boolFlag("pi")
 	wantOC := flags.boolFlag("opencode")
 	wantClaude := flags.boolFlag("claude")
+	wantCodex := flags.boolFlag("codex")
 	platformFlag := strings.TrimSpace(flags.flag("platform"))
-	if platformFlag != "" && (wantPi || wantOC || wantClaude) {
-		return usagef("--pi/--opencode/--claude 与 --platform 不能同时给（用多选旗标，或 --platform pi|opencode|claude|none 单选）")
+	if platformFlag != "" && (wantPi || wantOC || wantClaude || wantCodex) {
+		return usagef("--pi/--opencode/--claude/--codex 与 --platform 不能同时给（用多选旗标，或 --platform pi|opencode|claude|codex|none 单选）")
 	}
 	forceFlag := flags.boolFlag("force")
 	// 不留 --dev/--assignee 别名（§47）：未文档别名是隐藏面，帮助与规格都不
@@ -134,11 +136,11 @@ func (a *App) cmdInit(args []string) error {
 	// 「中断补建引导任务」的语义——引导任务只在首次 init 创建）、交互终端、
 	// 没给任何显式旗标——给了旗标就是明确意图，不该被菜单拦一道。
 	if a.initializedWithTasks(root) && a.stdinInteractive() &&
-		!forceFlag && !wantPi && !wantOC && !wantClaude && platformFlag == "" &&
+		!forceFlag && !wantPi && !wantOC && !wantClaude && !wantCodex && platformFlag == "" &&
 		developerFlag == "" && len(packages) == 0 &&
 		flags.flag("type") == "" && !flags.boolFlag("json") {
 		switch a.chooseOption("该项目已初始化。要做什么？", []ui.Option{
-			{Label: "补装平台适配（pi / opencode / claude）", Value: "add-platform"},
+			{Label: "补装平台适配（pi / opencode / claude / codex）", Value: "add-platform"},
 			{Label: "重设本机开发者身份", Value: "add-developer"},
 			{Label: "完整重初始化（补齐缺失文件，不改已有内容）", Value: "full"},
 		}, 2) {
@@ -199,7 +201,7 @@ func (a *App) cmdInit(args []string) error {
 	}
 
 	var platforms []string
-	if wantPi || wantOC || wantClaude {
+	if wantPi || wantOC || wantClaude || wantCodex {
 		if wantPi {
 			platforms = append(platforms, "pi")
 		}
@@ -209,6 +211,9 @@ func (a *App) cmdInit(args []string) error {
 		if wantClaude {
 			platforms = append(platforms, "claude")
 		}
+		if wantCodex {
+			platforms = append(platforms, "codex")
+		}
 	} else if platformFlag != "" {
 		platforms = []string{platformFlag} // 取值合法性由 scaffold 校验并报错
 	} else {
@@ -217,8 +222,8 @@ func (a *App) cmdInit(args []string) error {
 		// 跑出来的不一致，而这种不一致只会在很久以后被发现。
 		if !isTerminal(a.Stdin) || !isTerminalWriter(a.Stdout) {
 			return fmt.Errorf("非交互环境下必须显式选择平台：\n" +
-				"  --pi 装 Pi 扩展；--opencode 装 OpenCode 插件；--claude 装 Claude Code hooks；可同给。\n" +
-				"  或沿用 --platform pi|opencode|claude|none。交互式终端里裸跑会弹勾选框。")
+				"  --pi 装 Pi 扩展；--opencode 装 OpenCode 插件；--claude 装 Claude Code hooks；--codex 装 Codex hooks；可同给。\n" +
+				"  或沿用 --platform pi|opencode|claude|codex|none。交互式终端里裸跑会弹勾选框。")
 		}
 		picked, perr := a.pickPlatforms()
 		if perr != nil {
@@ -245,7 +250,7 @@ func (a *App) initHelp() {
 
 用法:
   specrune init [--developer N] [--type T] [--package NAME=PATH]
-                [--pi] [--opencode] [--claude] [--platform pi|opencode|none]
+                [--pi] [--opencode] [--claude] [--codex] [--platform pi|opencode|claude|codex|none]
                 [--dir <路径>] [--json] [--force]
 
 选项:
@@ -255,7 +260,8 @@ func (a *App) initHelp() {
   --pi                    装 Pi 扩展与代理/技能资产（.pi/）
   --opencode              装 OpenCode 插件（.opencode/plugins/specrune.ts）
   --claude                装 Claude Code hooks（.claude/）
-  --platform <p>          存量单选：pi / opencode / none；与 --pi/--opencode 互斥
+  --codex                 装 Codex hooks 与子代理（.codex/）
+  --platform <p>          存量单选：pi / opencode / claude / codex / none；与平台旗标互斥
   --dir <路径>            目标目录（缺省当前目录）
   --json                  结果以 JSON 输出；给出时不弹重初始化菜单（脚本化重
                           初始化用）

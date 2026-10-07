@@ -1,6 +1,6 @@
 ---
 name: specrune-meta
-description: Understand and customize the SpecRune installation inside a user project — .trellis/ structure, workflow.md, task/spec/workspace systems, platform files (.pi/, .opencode/), skills, commands, agents, context injection, and specrune mem. Use when modifying any generated SpecRune file or mechanism.
+description: Understand and customize the SpecRune installation inside a user project — .trellis/ structure, workflow.md, task/spec/workspace systems, platform files (.pi/, .opencode/, .codex/), skills, commands, agents, context injection, and specrune mem. Use when modifying any generated SpecRune file or mechanism.
 ---
 
 # specrune-meta
@@ -16,7 +16,8 @@ customization entry points well enough to modify generated files on request.
 - Platform directories:
   - `.pi/` — agents, prompts (commands), extensions, settings.json
   - `.opencode/` — agents, commands, plugins
-- Shared skill layer: `.agents/skills/` — SpecRune's skills live here so both
+  - `.codex/` — project hooks and task agents
+- Shared skill layer: `.agents/skills/` — SpecRune's skills live here so the supported
   platforms discover them; a project may host non-SpecRune skills here too.
 - Outside the project tree (user-owned, never written by us):
   the hosts' own session stores read via `specrune mem`.
@@ -53,8 +54,8 @@ are the extension surface.
   project-local skill, or the current task — never inside a bundled skill
   directory.
 - Platform files decide what actually runs: `.pi/settings.json` mounts the
-  extension and the prompts directory; OpenCode auto-discovers everything by
-  path, so file location alone is the wiring.
+  extension and prompts; OpenCode discovers its plugin by path; Codex reads
+  `.codex/hooks.json` after the project hooks are trusted with `/hooks`.
 - Lifecycle discipline: `specrune update` three-way merges templates (your
   edits are asked about), `specrune uninstall` deletes only manifest entries,
   `specrune ablate` / `specrune restore` snapshot and restore every managed
