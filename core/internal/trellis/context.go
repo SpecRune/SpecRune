@@ -173,8 +173,12 @@ type CompileParams struct {
 	// TaskRef 为空时尝试用当前会话的活跃任务
 	TaskRef string
 	// Agent 取 "implement" | "check" | "research" | ""（默认 implement）
-	Agent      string
-	ContextKey string
+	Agent string
+	// PriorityPkgs 是主题优先的规范包名（§57，仅 research 生效）：
+	// 加权轮转中这些包吞吐×2。与实际 spec 目录取交集，拼错的进
+	// Warnings——以为优先了实际没有，必须出声。
+	PriorityPkgs []string
+	ContextKey   string
 	// Budget 覆盖 max_total_bytes；0 表示用配置默认值
 	Budget int
 }
@@ -301,7 +305,20 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	// res.Warnings 只走 stderr——子代理读不到 stderr。
 	var manifestWarnings []string
 	if agent == "research" {
-		cands = researchCandidates(repoRoot)
+		priority := make(map[string]bool, len(p.PriorityPkgs))
+		if len(p.PriorityPkgs) > 0 {
+			// 拼错的包名告警不静默（§57）：以为优先了实际没有比不传更糟。
+			known := specPackageNames(repoRoot)
+			for _, name := range p.PriorityPkgs {
+				if !known[name] {
+					res.Warnings = append(res.Warnings,
+						fmt.Sprintf("优先包 %q 不在规范目录里（可用：见 specrune packages），已忽略", name))
+					continue
+				}
+				priority[name] = true
+			}
+		}
+		cands = researchCandidates(repoRoot, priority)
 	} else if taskDir != "" {
 		// 告警必须收下：readManifest 刻意构造了「清单不存在」与「读取失败」
 		// 两种不同的失败（见其 428/430 行），丢弃返回值等于把它们一起丢进
@@ -669,15 +686,17 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 	return out
 }
 
-// researchCandidates 返回研究代理的候选：规范目录树概览（§54）。
+// researchCandidates 返回研究代理的候选：规范目录树概览（§54/§57）。
 //
 // 研究代理不要求任务目录，它的价值在于「先看清项目有哪些规范」，
-// 所以候选就是 spec 树本身。形态是文件级候选跨包轮转：包内 index.md
-// 优先（其余字典序），跨包按包名字典序逐位交错——预算截断时每包至少
-// 入口文件先进入，调查员拿全仓地图、细节按需自读。曾经的包级先到
-// 先得让字典序靠前的包吃光预算、其余包整包降级索引行，装配供给与
-// 调研对象错位（dropped 仍如实记录，语义不变）。
-func researchCandidates(repoRoot string) []candidate {
+// 所以候选就是 spec 树本身。形态是文件级候选跨包加权轮转：包内
+// index.md 优先（其余字典序），跨包按包名字典序交错——优先包（§57：
+// --package 声明或 slug 提升的主题信号）每轮取 1 个、普通包每 2 轮
+// 取 1 个（吞吐×2），无优先包时逐位退化为 §54 纯轮转。预算截断时
+// 每包至少入口文件先进入，调查员拿全仓地图、细节按需自读。曾经的
+// 包级先到先得让字典序靠前的包吃光预算、其余包整包降级索引行，
+// 装配供给与调研对象错位（dropped 仍如实记录，语义不变）。
+func researchCandidates(repoRoot string, priority map[string]bool) []candidate {
 	specRoot := SpecDir(repoRoot, "")
 	if info, err := os.Stat(specRoot); err != nil || !info.IsDir() {
 		return nil
@@ -695,7 +714,7 @@ func researchCandidates(repoRoot string) []candidate {
 	sort.Strings(names)
 	// 每包展开文件级候选：文件筛选复用 directoryMarkdown，保证与 manifest
 	// 声明 directory 时的展开规则一致；index.md 提到首位。
-	pkgFiles := make([][]candidate, 0, len(names))
+	groups := make([]pkgGroup, 0, len(names))
 	for _, name := range names {
 		mds, merr := directoryMarkdown(filepath.Join(specRoot, name))
 		if merr != nil || len(mds) == 0 {
@@ -718,27 +737,79 @@ func researchCandidates(repoRoot string) []candidate {
 				HeaderLabel: rel,
 			})
 		}
-		pkgFiles = append(pkgFiles, files)
+		groups = append(groups, pkgGroup{files: files, priority: priority[name]})
 	}
-	return interleave(pkgFiles)
+	return interleaveGroups(groups)
 }
 
-// interleave 把多组候选按位轮转交错：各组第 i 个文件排在第 i+1 轮，
-// 组内相对序不变。
-func interleave(groups [][]candidate) []candidate {
-	var out []candidate
-	for round := 0; ; round++ {
-		appended := false
-		for _, g := range groups {
-			if round < len(g) {
-				out = append(out, g[round])
-				appended = true
-			}
-		}
-		if !appended {
-			return out
+// specPackageNames 返回 spec 树下的包目录名集合（§57 优先信号的校验源）。
+func specPackageNames(repoRoot string) map[string]bool {
+	out := map[string]bool{}
+	entries, err := os.ReadDir(SpecDir(repoRoot, ""))
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			out[e.Name()] = true
 		}
 	}
+	return out
+}
+
+// pkgGroup 是一轮转组：一个规范包的文件级候选 + 它是否为主题优先包。
+type pkgGroup struct {
+	files    []candidate
+	priority bool
+}
+
+// interleaveGroups 把多组候选加权轮转交错（§57）：优先组每轮各取第
+// round 个，普通组每 2 轮取第 round/2 个——声明包吞吐翻倍；无优先组时
+// 普通组逐轮取第 round 个，与 §54 的纯轮转逐位一致（回归测试双锁）。
+// 组内相对序不变；round=0 时普通组同样取到自己的 index.md，保底不破。
+// 循环上限预先算定而不是靠「空轮退出」：优先组先取尽时奇数轮天然为空
+// （普通组只在偶数轮取），那不是全部取尽。
+func interleaveGroups(groups []pkgGroup) []candidate {
+	hasPriority := false
+	for _, g := range groups {
+		if g.priority {
+			hasPriority = true
+			break
+		}
+	}
+	maxRound := 0
+	for _, g := range groups {
+		limit := len(g.files)
+		if hasPriority && !g.priority {
+			limit *= 2
+		}
+		maxRound = max(maxRound, limit)
+	}
+	var out []candidate
+	for round := 0; round < maxRound; round++ {
+		for _, g := range groups {
+			if g.priority && round < len(g.files) {
+				out = append(out, g.files[round])
+			}
+		}
+		if hasPriority {
+			if round%2 == 0 {
+				idx := round / 2
+				for _, g := range groups {
+					if !g.priority && idx < len(g.files) {
+						out = append(out, g.files[idx])
+					}
+				}
+			}
+		} else {
+			for _, g := range groups {
+				if round < len(g.files) {
+					out = append(out, g.files[round])
+				}
+			}
+		}
+	}
+	return out
 }
 
 // materializeCandidate 把一条候选物化成注入块，并按预算裁剪。
