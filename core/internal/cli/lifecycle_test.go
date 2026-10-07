@@ -71,6 +71,31 @@ func TestUpdateIsIdempotent(t *testing.T) {
 	_ = root
 }
 
+func TestCodexUpdateKeepsExistingUserHooks(t *testing.T) {
+	root := t.TempDir()
+	hooks := filepath.Join(root, ".codex", "hooks.json")
+	if err := os.MkdirAll(filepath.Dir(hooks), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hooks, []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"my-hook"}]}]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := trellis.InitProject(root, trellis.InitParams{Developer: "alice", Platforms: []string{"codex"}}); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{Version: trellis.ScaffoldVersion, Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
+	if err := app.cmdUpdate([]string{"--yes"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(hooks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "my-hook") || !strings.Contains(string(raw), "specrune codex-hook") {
+		t.Fatalf("update 删除了用户 Hook 或 SpecRune Hook: %s", raw)
+	}
+}
+
 func TestUpdateDetectsUserModification(t *testing.T) {
 	root, app := initProject(t)
 	wf := filepath.Join(root, ".trellis", "workflow.md")
@@ -321,5 +346,37 @@ func TestHomedirGuard(t *testing.T) {
 	err = app.cmdUninstall([]string{"--dry-run"})
 	if err != nil && strings.Contains(err.Error(), "拒绝在家目录里执行") {
 		t.Fatalf("旁路之后不应再被闸门拦: %v", err)
+	}
+}
+
+func TestCodexUpdateDoesNotClaimSkippedHooks(t *testing.T) {
+	for _, content := range []string{`{broken`, `{"hooks":"wrong"}`, `{"hooks":{"SessionStart":"wrong"}}`} {
+		t.Run(content, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, ".codex", "hooks.json")
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := trellis.InitProject(root, trellis.InitParams{Developer: "alice", Platforms: []string{"codex"}}); err != nil {
+				t.Fatal(err)
+			}
+			app := &App{Version: trellis.ScaffoldVersion, Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
+			if err := app.cmdUpdate([]string{"--yes"}); err != nil {
+				t.Fatal(err)
+			}
+			if trellis.LoadHashes(root)[".codex/hooks.json"] != "" {
+				t.Fatal("update 认领了跳过的用户配置")
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil || string(raw) != content {
+				t.Fatalf("用户配置改变: %s %v", raw, err)
+			}
+			if _, err := trellis.BuildManagedRemovalPlan(root, trellis.LoadHashes(root), trellis.BuildManagedRemovalPlanOptions{StrictPaths: true}); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

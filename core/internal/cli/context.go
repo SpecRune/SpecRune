@@ -38,8 +38,11 @@ func (a *App) cmdContext(args []string) error {
 		return err
 	}
 	// platform 已无跨进程调用方消费（守护进程已删除），进程内直调的
-	// 渲染不消费它，但会话解析仍必须跑——shell 票据在解析过程中生效。
-	_, contextKey := a.session(flags)
+	// 渲染不消费它，但会话身份冲突仍须在读取任务或写快照前报错。
+	_, contextKey, err := a.session(flags)
+	if err != nil {
+		return err
+	}
 
 	var res ipc.SessionContextResult
 	if err := localSessionContext(root, mode, flags.flag("step"), contextKey, flags.boolFlag("json"), &res); err != nil {
@@ -195,8 +198,8 @@ var sessionModes = []struct {
 		res.Text = trellis.RenderRecordModeText(ctx, trellis.StatusMap(tasks))
 		return nil
 	}},
-	{"packages", func(res *ipc.SessionContextResult, _ *trellis.SessionContext, cfg *trellis.Config, root, _ string) error {
-		res.Text = trellis.GetPackagesText(root, cfg)
+	{"packages", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, root, _ string) error {
+		res.Text = trellis.GetPackagesText(root, cfg, ctx.ContextKey)
 		return nil
 	}},
 	{"phase", func(res *ipc.SessionContextResult, _ *trellis.SessionContext, _ *trellis.Config, root, step string) error {
@@ -276,7 +279,10 @@ func (a *App) cmdContextCompile(flags *argSet) error {
 	if err != nil {
 		return err
 	}
-	_, contextKey := a.session(flags)
+	_, contextKey, err := a.session(flags)
+	if err != nil {
+		return err
+	}
 
 	out, err := a.compileContext(root, role, flags.flag("task"), contextKey)
 	if err != nil {
@@ -411,7 +417,10 @@ func (a *App) cmdInject(args []string) error {
 		return fmt.Errorf("当前目录不是一个 SpecRune 项目：%s 不存在", trellis.WorkflowDir(root))
 	}
 
-	platform, contextKey := a.session(flags)
+	platform, contextKey, err := a.session(flags)
+	if err != nil {
+		return err
+	}
 	prompt := flags.flag("prompt")
 
 	var res ipc.WorkflowStateResult
@@ -521,7 +530,14 @@ func (a *App) cmdPackages(args []string) error {
 	if cerr != nil {
 		return cerr
 	}
-	out.Text = trellis.GetPackagesText(root, cfg)
+	contextKey := ""
+	if trellis.PackageScopeUsesSession(cfg) {
+		_, contextKey, err = a.session(flags)
+		if err != nil {
+			return err
+		}
+	}
+	out.Text = trellis.GetPackagesText(root, cfg, contextKey)
 	if flags.boolFlag("json") {
 		return a.printJSON(out)
 	}
@@ -537,10 +553,11 @@ func (a *App) packagesHelp() {
 	fmt.Fprint(a.Stdout, `specrune packages — 输出包与规范目录信息
 
 用法:
-  specrune packages [--json]
+  specrune packages [--json] [--context-key <key>]
 
 选项:
   --json                  以 JSON 输出（{"text": ...}，与文本同源）
+  --context-key <key>     显式指定用于包范围筛选的会话身份
   --repo <路径>           指定仓库根（默认从当前目录向上寻找）
   help, -h, --help        显示本帮助
 

@@ -29,16 +29,20 @@ func TestInitPlatformSelection(t *testing.T) {
 	ocPlugin := filepath.Join(".opencode", "plugins", "specrune.ts")
 
 	cases := []struct {
-		name    string
-		args    []string
-		wantErr string // 空 = 期望成功
-		wantPi  bool
-		wantOC  bool
+		name      string
+		args      []string
+		wantErr   string // 空 = 期望成功
+		wantPi    bool
+		wantOC    bool
+		wantCodex bool
 	}{
 		{name: "--opencode 只装 opencode", args: []string{"--opencode"}, wantOC: true},
 		{name: "--pi 只装 pi", args: []string{"--pi"}, wantPi: true},
 		{name: "--pi --opencode 都装", args: []string{"--pi", "--opencode"}, wantPi: true, wantOC: true},
 		{name: "--platform opencode 存量单选", args: []string{"--platform", "opencode"}, wantOC: true},
+		{name: "--codex 只装 codex", args: []string{"--codex"}, wantCodex: true},
+		{name: "--platform codex 单选", args: []string{"--platform", "codex"}, wantCodex: true},
+		{name: "三个平台一起装", args: []string{"--pi", "--opencode", "--codex"}, wantPi: true, wantOC: true, wantCodex: true},
 		{name: "--platform none 跳过", args: []string{"--platform", "none"}},
 		{
 			name:    "旗标与 --platform 冲突",
@@ -80,6 +84,10 @@ func TestInitPlatformSelection(t *testing.T) {
 			_, ocErr := os.Stat(filepath.Join(root, ocPlugin))
 			if got := ocErr == nil; got != tc.wantOC {
 				t.Errorf(".opencode 插件安装状态 = %v，期望 %v", got, tc.wantOC)
+			}
+			_, codexErr := os.Stat(filepath.Join(root, ".codex", "hooks.json"))
+			if got := codexErr == nil; got != tc.wantCodex {
+				t.Errorf(".codex hooks 安装状态 = %v，期望 %v", got, tc.wantCodex)
 			}
 		})
 	}
