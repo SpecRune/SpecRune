@@ -1181,7 +1181,7 @@ func collectPrunableDirectories(projectRoot string, plan *trellis.ManagedRemoval
 //
 // 排除 `.trellis` 自身：它是整体删除的目标，不是要清理的空目录候选。
 func isManagedDirTerritory(relativeDir string) bool {
-	for _, managed := range trellis.AllManagedDirs {
+	for _, managed := range trellis.AllManagedDirs() {
 		if managed == trellis.DirWorkflow {
 			continue
 		}
