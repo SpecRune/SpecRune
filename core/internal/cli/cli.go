@@ -103,6 +103,8 @@ func (a *App) Run(args []string) int {
 			return 0
 		}
 		err = a.cmdHookClaude(rest)
+	case "codex-hook":
+		err = a.cmdCodexHook(rest)
 	case "packages":
 		err = a.cmdPackages(rest)
 	case "specs", "spec":
@@ -189,11 +191,11 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
 
 项目:
   init [--developer N] [--type T] [--package NAME=PATH]
-                           [--pi] [--opencode] [--claude]
+                           [--pi] [--opencode] [--claude] [--codex]
                            在当前目录建立 .trellis/ 结构
                             --type: backend | frontend | fullstack，
                             留空按磁盘线索探测（探测不出按 fullstack）
-                            --pi / --opencode / --claude 选宿主平台（可同给）；
+                            --pi / --opencode / --claude / --codex 选宿主平台（可同给）；
                             不给且在终端里会弹勾选框，非交互必须显式指定；
                             对已初始化项目重跑时会弹菜单（补平台 /
                             重设开发者身份 / 完整重初始化）
@@ -206,6 +208,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   inject [--prompt TEXT]   输出逐轮状态面包屑（供钩子调用）
   hook-serve               注入桥：stdin/stdout 帧协议，每次调用现开一个进程（内部）
   hook-claude              Claude Code 事件注入桥：stdin 事件 JSON → stdout 注入块（内部）
+  codex-hook               Codex 原生事件适配：单事件 JSON 输入输出（内部）
   packages                 输出包与规范目录信息
   specs [--package PKG] [--check]  列出规范文件 / 校验规格内引用
   workflow [--list] [--template ID]
@@ -491,7 +494,7 @@ func (a *App) requireRepo(flags *argSet) (string, error) {
 	return root, nil
 }
 
-func (a *App) session(flags *argSet) (platform, contextKey string) {
+func (a *App) session(flags *argSet) (platform, contextKey string, err error) {
 	// 不留 --contextKey 别名（§47）：与正名 --context-key 二选一登记，不留隐藏面。
 	return trellis.ResolveSession(flags.flag("context-key"))
 }
@@ -503,7 +506,7 @@ func (a *App) session(flags *argSet) (platform, contextKey string) {
 // 命令侧再读回来。票据只有在「新鲜 + 属于本仓库 + 匹配正在执行的子命令」
 // 三条同时成立时才算数——因此必须把命令名与任务引用传下去，否则票据通道
 // 要么用不上，要么会被一条不相干的命令误用。
-func (a *App) sessionForTask(command, taskRef string, flags *argSet) (platform, contextKey string) {
+func (a *App) sessionForTask(command, taskRef string, flags *argSet) (platform, contextKey string, err error) {
 	return trellis.ResolveSessionFor(trellis.ResolveOptions{
 		ContextKeyOverride: flags.flag("context-key"), // 不留 --contextKey 别名（§47）
 		TicketCommand:      command,

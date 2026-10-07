@@ -45,7 +45,7 @@ var helpGroups = []struct {
 // ponytail: 根治盲区需分发与帮助共用的命令注册表（加命令时编译期即被两处
 // 消费），属根帮助结构重构，本任务明确不做。
 var rootCommands = []string{
-	"init", "context", "inject", "hook-serve", "hook-claude", "packages", "specs",
+	"init", "context", "inject", "hook-serve", "hook-claude", "codex-hook", "packages", "specs",
 	"task", "session", "mem", "snapshot", "import",
 	"update", "uninstall", "ablate", "restore", "upgrade",
 	"platforms", "workflow", "version", "help",
@@ -310,6 +310,7 @@ var helpShortCircuit = []helpShortCircuitCase{
 	{name: "init", want: []string{"specrune init", "--developer", "--opencode"}},
 	{name: "context", want: []string{"specrune context", "--mode", "compile"}},
 	{name: "inject", want: []string{"specrune inject", "--prompt", "--quiet"}},
+	{name: "codex-hook", want: []string{"specrune codex-hook", "stdin", "session_id"}},
 	{name: "hook-serve", want: []string{"specrune hook-serve", "stdin", "session.context"}},
 	{name: "packages", want: []string{"specrune packages", "--json"}},
 	{name: "specs", tail: []string{"--check"}, want: []string{"specrune specs", "--check", "--package"}},

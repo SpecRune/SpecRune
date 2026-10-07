@@ -161,7 +161,13 @@ func (a *App) taskCreate(args []string) error {
 	if err != nil {
 		return err
 	}
-	platform, contextKey := a.session(flags)
+	platform, contextKey := trellis.DetectPlatform(), ""
+	if !flags.boolFlag("no-start") {
+		platform, contextKey, err = a.session(flags)
+		if err != nil {
+			return err
+		}
+	}
 
 	meta := map[string]string{}
 	for _, pair := range flags.multi("meta") {
@@ -247,7 +253,10 @@ func (a *App) taskStart(args []string) error {
 	if err != nil {
 		return err
 	}
-	platform, contextKey := a.sessionForTask("start", ref, flags)
+	platform, contextKey, err := a.sessionForTask("start", ref, flags)
+	if err != nil {
+		return err
+	}
 
 	var remote struct {
 		TaskRef    string   `json:"taskRef"`
@@ -331,7 +340,10 @@ func (a *App) taskCurrent(args []string) error {
 	}
 	// platform 只服务于跨进程调用的入参；进程内直调不消费它，
 	// 但会话解析必须照跑（shell 票据在解析过程中生效）。
-	_, contextKey := a.sessionForTask("current", "", flags)
+	_, contextKey, err := a.sessionForTask("current", "", flags)
+	if err != nil {
+		return err
+	}
 
 	var res ipc.CurrentTaskResult
 	{
@@ -387,7 +399,10 @@ func (a *App) taskFinish(args []string) error {
 	if err != nil {
 		return err
 	}
-	_, contextKey := a.sessionForTask("finish", "", flags)
+	_, contextKey, err := a.sessionForTask("finish", "", flags)
+	if err != nil {
+		return err
+	}
 
 	var remote struct {
 		PreviousRef string   `json:"previousRef"`
@@ -428,7 +443,10 @@ func (a *App) taskList(args []string) error {
 	if err != nil {
 		return err
 	}
-	_, contextKey := a.session(flags)
+	_, contextKey, err := a.session(flags)
+	if err != nil {
+		return err
+	}
 
 	var res ipc.TaskListResult
 	if err := localTaskList(root, contextKey, &res); err != nil {
@@ -685,7 +703,10 @@ func (a *App) taskShow(args []string) error {
 	if err != nil {
 		return err
 	}
-	_, contextKey := a.session(flags)
+	_, contextKey, err := a.session(flags)
+	if err != nil {
+		return err
+	}
 
 	var res ipc.TaskSummary
 	{
@@ -990,8 +1011,8 @@ func (a *App) taskValidate(args []string) error {
 	if err != nil {
 		return err
 	}
-	_, contextKey := a.session(flags)
-	problems := trellis.ValidateProject(root, ref, contextKey)
+	// 显式任务引用不读取当前会话。
+	problems := trellis.ValidateProject(root, ref, "")
 
 	// 退出码与输出形态无关（§45.3）：有 problems = 1，json 也不例外，否则
 	// 退出码与载荷互相矛盾——看退出码的消费者把不通过读成通过。形状照同族的

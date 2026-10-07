@@ -111,17 +111,17 @@ type envKeyTable []struct {
 
 // envSessionKeys 是会话标识环境变量表。
 //
-// DSH 必须排第一：一个从 Codex 里启动的 DSH 会同时带着 CODEX_THREAD_ID，
-// 而无平台限定的扫描是按序进行的——任何更靠前的条目都会替 DSH 认领会话，
-// 写下一个属于别人的 `codex_<thread>` 指针。DSH_SESSION_ID 是这里唯一
-// 没有别家会设置的名字，所以它排第一是安全的。
+// 表序保留既有兼容行为；环境变量可能由外层宿主继承，静态顺序无法
+// 判定嵌套方向。已知当前会话身份的调用方应显式传 ContextKeyOverride，
+// 而不是依赖某个宿主变量比另一个宿主变量更优先。
 var envSessionKeys = envKeyTable{
 	{"dsh", []string{"DSH_SESSION_ID"}},
 	// 真实存在但未进文档：在 Claude Code 的 bash 子进程环境里可见。
 	// CLAUDE_SESSION_ID 已被移除——同一个环境里确认不存在。
 	{"claude", []string{"CLAUDE_CODE_SESSION_ID"}},
 	// 真实存在但未进文档：codex-cli 会注入到 shell 子进程。
-	// CODEX_SESSION_ID 已被移除——实测不存在。
+	// Codex 条目只列 CODEX_THREAD_ID；CLI 在 ResolveSessionFor 检查环境身份冲突。
+	// 原生 Codex Hook 由事件 session_id 定位，不回退到这张环境表。
 	{"codex", []string{"CODEX_THREAD_ID"}},
 	// 只有钩子作用域可见：Gemini 的钩子运行器会设置它，
 	// 但它的 shell 工具不会把它带进子进程。

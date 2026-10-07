@@ -11,6 +11,7 @@ import (
 
 	"specrune/internal/trellis/assets"
 	"specrune/internal/trellis/ccplatform"
+	"specrune/internal/trellis/codexplatform"
 	"specrune/internal/trellis/ocplatform"
 	"specrune/internal/trellis/piplatform"
 )
@@ -23,7 +24,7 @@ import (
 //
 // `.agents` 是共享技能根：它可能早于本工具就存在（用户自己的技能），
 // 所以它只作为「受管根、不可删」登记，删的永远是清单里记过的具体文件。
-var AllManagedDirs = []string{DirWorkflow, PiConfigDir, agentsSharedDir, ocplatform.PlatformDir, ccplatform.PlatformDir}
+var AllManagedDirs = []string{DirWorkflow, PiConfigDir, agentsSharedDir, ocplatform.PlatformDir, ccplatform.PlatformDir, codexplatform.PlatformDir}
 
 // PiConfigDir 是 Pi 平台的配置目录。
 const PiConfigDir = ".pi"
@@ -101,6 +102,10 @@ func PlatformTemplates() map[string]string {
 	for k, v := range ccplatform.TemplateEntries() {
 		out[k] = v
 	}
+	out[codexplatform.HooksPath] = codexplatform.HooksJSON()
+	for _, a := range codexplatform.Agents() {
+		out[codexplatform.AgentDir+"/"+a.Name] = a.Content
+	}
 	return out
 }
 
@@ -127,6 +132,15 @@ func UpdateTemplateSet(cwd string) map[string]string {
 	configured := ConfiguredPlatforms(cwd)
 	for p, content := range PlatformTemplates() {
 		if configured[PlatformOfTemplate(p)] {
+			if p == codexplatform.HooksPath {
+				if current, err := os.ReadFile(filepath.Join(cwd, filepath.FromSlash(p))); err == nil {
+					var mergeable bool
+					content, mergeable = CodexHooksUpdateTemplate(string(current))
+					if !mergeable {
+						continue
+					}
+				}
+			}
 			out[p] = content
 		}
 	}
@@ -137,7 +151,7 @@ func UpdateTemplateSet(cwd string) map[string]string {
 //
 // update 靠它决定「这个模板要不要纳入本次更新」：只有清单里已有对应平台
 // 条目的项目才认领该模板。返回空串表示不属于任何平台（不该发生，模板表
-// 里目前只有两个平台的路径与共享技能；空串在调用方按「跳过」处理）。
+// 里目前只有四个平台的路径与共享技能；空串在调用方按「跳过」处理）。
 func PlatformOfTemplate(posixPath string) string {
 	normalized := toPosixPath(posixPath)
 	switch {
@@ -151,6 +165,8 @@ func PlatformOfTemplate(posixPath string) string {
 		return "opencode"
 	case strings.HasPrefix(normalized, ccplatform.PlatformDir+"/"):
 		return "claude"
+	case strings.HasPrefix(normalized, codexplatform.PlatformDir+"/"):
+		return "codex"
 	default:
 		return ""
 	}
@@ -159,7 +175,7 @@ func PlatformOfTemplate(posixPath string) string {
 // ConfiguredPlatforms 探测当前项目已装配的平台。
 //
 // 判据是「清单里有该平台的模板条目」，而不是「该平台的目录存在」。目录可能
-// 早于本工具就存在（用户自己的 Pi / OpenCode 配置），只看目录会把用户配置
+// 早于本工具就存在（用户自己的 Pi / OpenCode / Claude Code / Codex 配置），只看目录会把用户配置
 // 当成我们装的，于是 update 往里铺模板、uninstall 把它删掉。
 //
 // 返回的 map 里额外带一个 PlatformShared：共享技能不属于任何单一平台，只要
@@ -179,11 +195,13 @@ func ConfiguredPlatforms(cwd string) map[string]bool {
 			out["opencode"] = true
 		case strings.HasPrefix(p, ccplatform.PlatformDir+"/"):
 			out["claude"] = true
+		case strings.HasPrefix(p, codexplatform.PlatformDir+"/"):
+			out["codex"] = true
 		case strings.HasPrefix(p, agentsSharedDir+"/"):
 			out[PlatformShared] = true
 		}
 	}
-	if out["pi"] || out["opencode"] || out["claude"] {
+	if out["pi"] || out["opencode"] || out["claude"] || out["codex"] {
 		out[PlatformShared] = true
 	}
 	return out
@@ -203,12 +221,13 @@ type PlatformInfo struct {
 // platformDisplay 是各平台 id 对应的展示信息。
 //
 // 上游是 22 个平台一张大表，我们刻意不照搬：多平台那套「一份 workflow.md 用
-// [Platform] 标记块切分」的机制只在真有多个平台时才有意义。目前的两个平台
-// 各自独立成目录（`.pi/` 与 `.opencode/`），共享 `.trellis/` 数据层。
+// [Platform] 标记块切分」的机制只在真有多个平台时才有意义。四个平台
+// 各自独立成目录（`.pi/`、`.opencode/`、`.claude/` 与 `.codex/`），共享 `.trellis/` 数据层。
 var platformDisplay = map[string]PlatformInfo{
 	"pi":       {ID: "pi", DisplayName: "Pi Agent", ConfigDir: PiConfigDir + "/"},
 	"opencode": {ID: "opencode", DisplayName: "OpenCode v2", ConfigDir: ocplatform.PlatformDir + "/"},
 	"claude":   {ID: "claude", DisplayName: "Claude Code", ConfigDir: ccplatform.PlatformDir + "/"},
+	"codex":    {ID: "codex", DisplayName: "Codex", ConfigDir: codexplatform.PlatformDir + "/"},
 }
 
 // ConfiguredPlatformInfos 返回当前项目已装配平台的展示信息。

@@ -838,8 +838,8 @@ type InitParams struct {
 	//
 	// 多选走 Platforms，本字段只服务单选（CLI 的 --platform 与存量调用）。
 	Platform string
-	// Platforms 是多选入口：CLI 的 --pi/--opencode 或 init 交互勾选的产物，
-	// 元素取值 pi / opencode / none（none 只允许单独出现）。
+	// Platforms 是多选入口：CLI 的 --pi/--opencode/--claude/--codex 或交互勾选的产物，
+	// 元素取值 pi / opencode / claude / codex / none（none 只允许单独出现）。
 	// nil 表示未使用多选、沿用 Platform 的单选语义；非 nil 时 Platform 被忽略。
 	// 空切片是调用方的编程错误，报错而不是静默变成「什么都不装」。
 	Platforms []string
@@ -1192,12 +1192,23 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 			res.Updated = append(res.Updated, ccRes.Updated...)
 			res.Skipped = append(res.Skipped, ccRes.Skipped...)
 			res.Notes = append(res.Notes, ccRes.Notes...)
+		case "codex":
+			sharedNeeded = true
+			codexRes, cerr := InstallCodexPlatform(repoRoot, p.Force, recorder)
+			if cerr != nil {
+				return nil, cerr
+			}
+			res.Created = append(res.Created, codexRes.Created...)
+			res.Updated = append(res.Updated, codexRes.Updated...)
+			res.Skipped = append(res.Skipped, codexRes.Skipped...)
+			res.Notes = append(res.Notes, codexRes.Notes...)
+			res.Notes = append(res.Notes, "Codex 项目 hooks 首次运行需在 Codex 的 /hooks 中审阅并信任；命令 specrune 需在 PATH 中。")
 		default:
-			return nil, fmt.Errorf("未知平台 %q（当前支持 pi / opencode / claude / none）", platform)
+			return nil, fmt.Errorf("未知平台 %q（当前支持 pi / opencode / claude / codex / none）", platform)
 		}
 	}
 
-	// 共享技能只落一份 `.agents/skills/`：正文平台无关，两个平台读的是同一份，
+	// 共享技能只落一份 `.agents/skills/`：正文平台无关，各平台读的是同一份，
 	// 按平台各拷一份副本只会随时间漂移。选了任一真实平台就装；`none` 是显式
 	// 跳过平台适配，没有宿主会加载它们。
 	if sharedNeeded {

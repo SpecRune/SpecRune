@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"specrune/internal/trellis/ccplatform"
+	"specrune/internal/trellis/codexplatform"
 	"specrune/internal/trellis/piplatform"
 )
 
@@ -21,7 +22,7 @@ import (
 // 清单内的文件分两类：
 //
 //	A. 不透明内容文件（.md / .ts / .py …）→ 直接 unlink。
-//	B. 结构化配置文件（本项目的 `.pi/settings.json`）→ 交给擦除器，只剥掉
+//	B. 结构化配置文件（`.pi/settings.json`、`.claude/settings.json`、`.codex/hooks.json`）→ 交给擦除器，只剥掉
 //	   本工具写进去的那些字段，用户自己加的邻居字段留着。擦完之后如果整个
 //	   对象空了，才降级成删除。
 //
@@ -217,6 +218,40 @@ func ScrubPiSettings(content string) ScrubResult {
 	return finishScrub(root)
 }
 
+// ScrubCodexHooks removes only SpecRune commands from a shared hooks file.
+func ScrubCodexHooks(content string) ScrubResult {
+	var root map[string]any
+	if json.Unmarshal([]byte(content), &root) != nil || root == nil {
+		return ScrubResult{Content: content}
+	}
+	if hooks, ok := root["hooks"].(map[string]any); ok {
+		for event, value := range hooks {
+			groups, ok := value.([]any)
+			if !ok {
+				continue
+			}
+			kept := make([]any, 0, len(groups))
+			for _, group := range groups {
+				if remaining := withoutSpecRuneCodexCommands(group); remaining != nil || !isSpecRuneCodexHook(group) {
+					kept = append(kept, remaining)
+				}
+			}
+			if len(kept) == 0 {
+				delete(hooks, event)
+			} else {
+				hooks[event] = kept
+			}
+		}
+		if len(hooks) == 0 {
+			delete(root, "hooks")
+		}
+	}
+	if root["description"] == "SpecRune session context and task workflow for Codex" {
+		delete(root, "description")
+	}
+	return finishScrub(root)
+}
+
 // finishScrub 序列化并判断对象是否已空。
 func finishScrub(root map[string]any) ScrubResult {
 	data, err := json.MarshalIndent(root, "", "  ")
@@ -243,7 +278,7 @@ type StructuredFileSpec struct {
 
 // BuildStructuredFileSpecs 建立结构化文件注册表。
 //
-// 本项目只有 `.pi/settings.json` 一个条目——平台少不是省事，而是让这张表能被
+// 当前登记 Pi、Claude 和 Codex 三个条目——平台少不是省事，而是让这张表能被
 // 完整验证。上游要为 24 个平台维护 settings.json / hooks.json / config.toml
 // 三套不同 schema 的擦除器，任何一套漂移都是静默的配置残留。
 func BuildStructuredFileSpecs() map[string]StructuredFileSpec {
@@ -257,7 +292,9 @@ func BuildStructuredFileSpecs() map[string]StructuredFileSpec {
 		Reason:    "移除 specrune 的 hook 条目与 env 键，保留用户的其它配置",
 		Scrub:     ScrubClaudeSettings,
 	}
-	return map[string]StructuredFileSpec{pi.PosixPath: pi, claude.PosixPath: claude}
+	codex := StructuredFileSpec{PosixPath: codexplatform.HooksPath,
+		Reason: "移除 specrune 的 Codex hooks，保留用户的其它配置", Scrub: ScrubCodexHooks}
+	return map[string]StructuredFileSpec{pi.PosixPath: pi, claude.PosixPath: claude, codex.PosixPath: codex}
 }
 
 // PlannedDeletion 是一项待删除。
