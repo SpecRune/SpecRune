@@ -97,6 +97,44 @@ func TestContextCompileResearchWithoutTask(t *testing.T) {
 	}
 }
 
+// TestContextCompileResearchPackageFlag 锁 §57 的 CLI 接线：--package
+// 传进 CompileParams 生效（优先包的规范进 context），与 dispatch
+// --package 同 flag 同语义（两本账对称传参）。
+func TestContextCompileResearchPackageFlag(t *testing.T) {
+	root, app := initProject(t)
+	seedSpec(t, root)
+	// 第二个包做对照：--package backend 后它的条目排在后面（吞吐×2）。
+	desktop := filepath.Join(root, ".trellis", "spec", "desktop")
+	if err := os.MkdirAll(desktop, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(desktop, "index.md"),
+		[]byte("# Desktop\n\n示例规范。\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, parsed := runCompile(t, app, "--role", "research", "--package", "backend")
+	_, _, context, _ := requireKeys(t, parsed)
+	bi := strings.Index(context, ".trellis/spec/backend/index.md")
+	di := strings.Index(context, ".trellis/spec/desktop/index.md")
+	if bi < 0 || di < 0 {
+		t.Fatalf("两包 index 都应在 context 里（backend@%d desktop@%d）", bi, di)
+	}
+	if bi > di {
+		t.Fatalf("优先包 backend 应先行装配（backend@%d > desktop@%d）", bi, di)
+	}
+	// 合法包不告警：warnings 键省略（四键老契约不变）。
+	if _, has := parsed["warnings"]; has {
+		t.Fatalf("合法 --package 不应产生 warnings: %v", parsed["warnings"])
+	}
+
+	// 拼错的包名进 warnings 键（§57 不静默）：机器读单行 JSON 即可得。
+	_, parsed = runCompile(t, app, "--role", "research", "--package", "no-such-pkg")
+	if ws, _ := parsed["warnings"].([]any); len(ws) == 0 {
+		t.Fatalf("拼错的 --package 应出现在 warnings 键，parsed: %v", parsed)
+	}
+}
+
 func TestContextCompileImplementWithoutTaskFails(t *testing.T) {
 	root, app := initProject(t)
 	seedSpec(t, root)

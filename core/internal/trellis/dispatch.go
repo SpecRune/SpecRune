@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"time"
 )
 
@@ -14,14 +15,19 @@ import (
 // 糊涂账；底单是 core 记的另一本——派发时塞给它什么，白纸黑字。两本账的
 // 交叉核对（漏报检测）不在本文件，待后续。
 
-// DispatchRecord 是一张派发底单（§50.2）。
+// DispatchRecord 是一张派发底单（§50.2）。PriorityPkgs 是本次派发的
+// 主题优先包（§57，--package 显式 ∪ slug 提升后的有效集），落盘供两本
+// 账对账；Path/Warnings 是给 CLI 的派生信息，不进 JSON。
 type DispatchRecord struct {
-	Slug      string          `json:"slug"`
-	Task      string          `json:"task"`
-	Agent     string          `json:"agent"`
-	Revision  string          `json:"revision"`
-	CreatedAt string          `json:"created_at"`
-	Context   DispatchContext `json:"context"`
+	Slug         string          `json:"slug"`
+	Task         string          `json:"task"`
+	Agent        string          `json:"agent"`
+	Revision     string          `json:"revision"`
+	CreatedAt    string          `json:"created_at"`
+	PriorityPkgs []string        `json:"priorityPkgs,omitempty"`
+	Path         string          `json:"-"`
+	Warnings     []string        `json:"-"`
+	Context      DispatchContext `json:"context"`
 }
 
 // DispatchContext 是底单的核心：一次真实 research 编译的实际输入清单。
@@ -49,27 +55,40 @@ type DispatchDrop struct {
 // 就是一次写穿——路径沙箱与 context.go 的 ResolveTaskRef 同一条纪律。
 var dispatchSlugRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// Dispatch 为一次 research 派发落底单，返回底单绝对路径。
+// dispatchSegRe 是 slug 的段分隔符（§57）：主题命名习惯用 - 连接，
+// _ 与 . 也接受，切出的段恰为规范包名即提升。
+var dispatchSegRe = regexp.MustCompile(`[-_.]`)
+
+// Dispatch 为一次 research 派发落底单，返回底单记录（Path 为绝对路径）。
 // 清单来自一次真实的 CompileContext(agent=research)——底单与快照同源同刻
-// （compile 本就无条件落快照），不另造清单构造逻辑。同 slug 重复派发覆盖
-// 前单：补发场景（§47.3）下报告只对最后一单，历史轮次在快照链里可溯。
-func Dispatch(repoRoot, taskRef, slug string) (string, error) {
+// （compile 本就无条件落快照），不另造清单构造逻辑。explicitPriority 是
+// CLI 层 --package 的显式声明（§57）；slug 含包名段的自动提升在此合并。
+// 同 slug 重复派发覆盖前单：补发场景（§47.3）下报告只对最后一单，
+// 历史轮次在快照链里可溯。
+func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (DispatchRecord, error) {
 	if !dispatchSlugRe.MatchString(slug) {
-		return "", fmt.Errorf("slug %q 含非法字符（合法集：字母/数字/./_/-）", slug)
+		return DispatchRecord{}, fmt.Errorf("slug %q 含非法字符（合法集：字母/数字/./_/-）", slug)
 	}
 	taskDir, err := ResolveTaskRef(taskRef, repoRoot)
 	if err != nil {
-		return "", err
+		return DispatchRecord{}, err
 	}
 	if info, statErr := os.Stat(taskDir); statErr != nil || !info.IsDir() {
-		return "", fmt.Errorf("任务目录不存在：%s", taskRef)
+		return DispatchRecord{}, fmt.Errorf("任务目录不存在：%s", taskRef)
 	}
+
+	priority := mergePriorityPkgs(explicitPriority, slugPriorityPkgs(repoRoot, slug))
 
 	// agent=research 的编译不需要活跃任务指针，但底单必须有任务（§50.1：
 	// 底单的价值在于与任务 research/ 对账），上面已解析出 taskDir。
-	res, cerr := CompileContext(CompileParams{RepoRoot: repoRoot, TaskRef: taskRef, Agent: "research"})
+	res, cerr := CompileContext(CompileParams{
+		RepoRoot:     repoRoot,
+		TaskRef:      taskRef,
+		Agent:        "research",
+		PriorityPkgs: priority,
+	})
 	if cerr != nil {
-		return "", cerr
+		return DispatchRecord{}, cerr
 	}
 
 	rec := DispatchRecord{
@@ -78,6 +97,7 @@ func Dispatch(repoRoot, taskRef, slug string) (string, error) {
 		Agent:     "research",
 		Revision:  doctorRevision(repoRoot),
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		Warnings:  res.Warnings,
 		Context: DispatchContext{
 			Hash:    res.Hash,
 			Bytes:   res.Bytes,
@@ -98,15 +118,63 @@ func Dispatch(repoRoot, taskRef, slug string) (string, error) {
 
 	dir := filepath.Join(taskDir, DirDispatch)
 	if mkErr := os.MkdirAll(dir, 0o755); mkErr != nil {
-		return "", mkErr
+		return DispatchRecord{}, mkErr
 	}
+	// PriorityPkgs 只记 CompileContext 验证后的有效集（拼错的已告警剔除），
+	// 随底单落盘供两本账对账。
+	valid := make([]string, 0, len(priority))
+	known := specPackageNames(repoRoot)
+	for _, name := range priority {
+		if known[name] {
+			valid = append(valid, name)
+		}
+	}
+	sort.Strings(valid)
+	rec.PriorityPkgs = valid
 	raw, jerr := json.MarshalIndent(rec, "", "  ")
 	if jerr != nil {
-		return "", jerr
+		return DispatchRecord{}, jerr
 	}
 	path := filepath.Join(dir, slug+".json")
 	if wErr := WriteFileAtomic(path, append(raw, '\n'), 0o644); wErr != nil {
-		return "", wErr
+		return DispatchRecord{}, wErr
 	}
-	return path, nil
+	rec.Path = path
+	return rec, nil
+}
+
+// slugPriorityPkgs 把 slug 的分隔段（-_. 切开）恰为规范包名的提升为
+// 优先包（§57）：desktop-remote-terminal → desktop。slug 是调查主题的
+// 自由命名，段名撞上包名即为最强主题信号。
+func slugPriorityPkgs(repoRoot, slug string) []string {
+	known := specPackageNames(repoRoot)
+	var out []string
+	for _, seg := range dispatchSegRe.Split(slug, -1) {
+		if seg != "" && known[seg] && !containsStr(out, seg) {
+			out = append(out, seg)
+		}
+	}
+	return out
+}
+
+// mergePriorityPkgs 合并显式声明与 slug 提升并去重，保持首次出现序。
+func mergePriorityPkgs(parts ...[]string) []string {
+	var out []string
+	for _, part := range parts {
+		for _, name := range part {
+			if !containsStr(out, name) {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
+
+func containsStr(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }

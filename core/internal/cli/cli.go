@@ -187,7 +187,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   记录本轮会话             session record --title <标题>
   查历史会话               mem search <关键词>
   看会话上下文             context
-  编译子代理上下文         context compile --role implement|check|research
+  编译子代理上下文         context compile --role implement|check|research [--package <pkg,...>]
   看注入快照               snapshot list
   看当前工作流阶段          workflow --list
   列已装配平台             platforms
@@ -276,6 +276,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   snapshot diff <from> <to> 比较两份快照（前缀缓存友好性）
   doctor [--json] [--fix]  校验 research 证据卡与 manifest 引用；--fix 补 INCONCLUSIVE 卡
   dispatch <slug>          research 派发前落底单（.dispatch/，记录塞给调查员什么）
+                           [--package <pkg,...>] 主题优先装配（§57，吞吐×2）
   platforms [--json]       列出当前项目已装配的平台
 
 通用:

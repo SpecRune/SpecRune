@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -12,8 +13,9 @@ import (
 	"specrune/internal/trellis"
 )
 
-// dispatch_test.go 锁住需求规格 §50 的命令面：slug 与无任务是用法错
-// （退出码 2，用法分支先于环境分支），成功路径 stdout 恒为底单路径一行。
+// dispatch_test.go 锁住需求规格 §50/§57 的命令面：slug 与无任务是用法错
+// （退出码 2，用法分支先于环境分支），成功路径 stdout 恒为单行摘要
+// 「底单已落: <path>（进 N 条 | 裁剪汇总）」——dropped 不再逐条刷屏。
 
 func newDispatchApp(t *testing.T, root string) *App {
 	t.Helper()
@@ -72,15 +74,18 @@ func TestDispatchWritesRecord(t *testing.T) {
 		t.Fatalf("dispatch: %v", err)
 	}
 	out := app.Stdout.(*bytes.Buffer).String()
+	if !strings.HasPrefix(out, "底单已落: ") {
+		t.Fatalf("stdout 应为底单摘要行，得到 %q", out)
+	}
+	path := dispatchPathOf(t, out)
 	// ResolveTaskRef 会把 /var 解析成 /private/var，断言基准对齐后再比。
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(out, realRoot) {
-		t.Fatalf("stdout 应为底单绝对路径行，得到 %q", out)
+	if !strings.HasPrefix(path, realRoot) {
+		t.Fatalf("摘要行应含底单绝对路径，得到 %q", out)
 	}
-	path := strings.TrimSpace(out)
 	rel, err := filepath.Rel(realRoot, path)
 	if err != nil {
 		t.Fatal(err)
@@ -135,13 +140,96 @@ func TestDispatchResolvesSessionBoundTask(t *testing.T) {
 	if err := app.cmdDispatch([]string{"session-bound"}); err != nil {
 		t.Fatalf("dispatch 无 --task 应解析 session 绑定任务: %v", err)
 	}
-	out := strings.TrimSpace(app.Stdout.(*bytes.Buffer).String())
+	out := app.Stdout.(*bytes.Buffer).String()
+	path := dispatchPathOf(t, out)
 	// ResolveTaskRef 会把 /var 解析成 /private/var，断言基准对齐后再比。
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(realRoot, ".trellis", "tasks", taskRef, ".dispatch", "session-bound.json"); out != want {
-		t.Fatalf("底单路径 %q，want %q", out, want)
+	if want := filepath.Join(realRoot, ".trellis", "tasks", taskRef, ".dispatch", "session-bound.json"); path != want {
+		t.Fatalf("底单路径 %q，want %q", path, want)
+	}
+}
+
+// dispatchPathOf 从摘要行提取底单路径（「底单已落: <path>（进 N 条 | …）」）。
+func dispatchPathOf(t *testing.T, out string) string {
+	t.Helper()
+	rest, ok := strings.CutPrefix(strings.TrimSpace(out), "底单已落: ")
+	if !ok {
+		t.Fatalf("stdout 应为底单摘要行，得到 %q", out)
+	}
+	if i := strings.Index(rest, "（"); i >= 0 {
+		return rest[:i]
+	}
+	return rest
+}
+
+// TestDispatchSummaryLine 锁 §57：dropped 在 stdout 汇总为一行（按包
+// 统计分布，不再逐条刷屏），无裁剪时明说；拼错的 --package 走 stderr
+// 告警而不是静默。
+func TestDispatchSummaryLine(t *testing.T) {
+	root, _ := initProject(t)
+	app := newDispatchApp(t, root)
+	// 紧预算让 dropped 必然出现：两份中量级 spec，总预算只够一份多一点。
+	cfg := "context_injection:\n  max_file_bytes: 4096\n  max_total_bytes: 4096\n"
+	if err := os.WriteFile(filepath.Join(root, ".trellis", "config.yaml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, pkg := range []string{"backend", "desktop"} {
+		p := filepath.Join(root, ".trellis", "spec", pkg, "g1.md")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(strings.Repeat("# 正文行\n", 200)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := app.cmdTask([]string{"create", "调查", "--slug", "sum", "--description", "d", "--no-start"}); err != nil {
+		t.Fatal(err)
+	}
+	taskRef := time.Now().Format("01-02") + "-sum"
+	app.Stdout.(*bytes.Buffer).Reset()
+	if err := app.cmdDispatch([]string{"priority-pkg", "--task", taskRef, "--package", "backend", "--package", "typo-pkg"}); err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+	out := app.Stdout.(*bytes.Buffer).String()
+	if strings.Count(out, "\n") != 1 || !strings.HasPrefix(out, "底单已落: ") {
+		t.Fatalf("stdout 应为单行摘要，得到 %q", out)
+	}
+	// 紧预算下必有落单：分布段按包统计（backend <n> 形态），总数与
+	// dropped 一致——数字随夹具规范量浮动，锁形态不锁具体值。
+	if !regexp.MustCompile(`进 \d+ 条`).MatchString(out) {
+		t.Fatalf("摘要应含进账数，得到 %q", out)
+	}
+	if !regexp.MustCompile(`仅索引行 \d+ 条: (\w+ \d+)(/\w+ \d+)*`).MatchString(out) {
+		t.Fatalf("摘要应含按包落单分布，得到 %q", out)
+	}
+	// 拼错的包：stderr 告警，不混进 stdout。
+	stderr := app.Stderr.(*bytes.Buffer).String()
+	if !strings.Contains(stderr, "typo-pkg") {
+		t.Fatalf("拼错的 --package 应 stderr 告警，stderr: %q", stderr)
+	}
+}
+
+// TestDispatchSummaryLineNoDrops：无裁剪时分布段直接说「无裁剪」，
+// 不出现「仅索引行 0 条」这种废话。
+func TestDispatchSummaryLineNoDrops(t *testing.T) {
+	root, _ := initProject(t)
+	app := newDispatchApp(t, root)
+	if err := app.cmdTask([]string{"create", "调查", "--slug", "sum2", "--description", "d", "--no-start"}); err != nil {
+		t.Fatal(err)
+	}
+	taskRef := time.Now().Format("01-02") + "-sum2"
+	app.Stdout.(*bytes.Buffer).Reset()
+	if err := app.cmdDispatch([]string{"clean-run", "--task", taskRef}); err != nil {
+		t.Fatal(err)
+	}
+	out := app.Stdout.(*bytes.Buffer).String()
+	if !strings.Contains(out, "无裁剪") {
+		t.Fatalf("无裁剪时摘要应明说，得到 %q", out)
+	}
+	if strings.Contains(out, "仅索引行") {
+		t.Fatalf("零落单不该出现落单分布段，得到 %q", out)
 	}
 }
