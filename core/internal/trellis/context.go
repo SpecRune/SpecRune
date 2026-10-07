@@ -669,16 +669,19 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 	return out
 }
 
-// researchCandidates 返回研究代理的候选：规范目录树概览。
+// researchCandidates 返回研究代理的候选：规范目录树概览（§54）。
 //
 // 研究代理不要求任务目录，它的价值在于「先看清项目有哪些规范」，
-// 所以候选就是 spec 树本身。
+// 所以候选就是 spec 树本身。形态是文件级候选跨包轮转：包内 index.md
+// 优先（其余字典序），跨包按包名字典序逐位交错——预算截断时每包至少
+// 入口文件先进入，调查员拿全仓地图、细节按需自读。曾经的包级先到
+// 先得让字典序靠前的包吃光预算、其余包整包降级索引行，装配供给与
+// 调研对象错位（dropped 仍如实记录，语义不变）。
 func researchCandidates(repoRoot string) []candidate {
 	specRoot := SpecDir(repoRoot, "")
 	if info, err := os.Stat(specRoot); err != nil || !info.IsDir() {
 		return nil
 	}
-	var out []candidate
 	pkgs, err := os.ReadDir(specRoot)
 	if err != nil {
 		return nil
@@ -690,17 +693,52 @@ func researchCandidates(repoRoot string) []candidate {
 		}
 	}
 	sort.Strings(names)
+	// 每包展开文件级候选：文件筛选复用 directoryMarkdown，保证与 manifest
+	// 声明 directory 时的展开规则一致；index.md 提到首位。
+	pkgFiles := make([][]candidate, 0, len(names))
 	for _, name := range names {
-		rel := DirWorkflow + "/" + DirSpec + "/" + name
-		out = append(out, candidate{
-			Rel:         rel,
-			Source:      "scope",
-			Reason:      "规范包 " + name,
-			Kind:        "directory",
-			HeaderLabel: rel,
-		})
+		mds, merr := directoryMarkdown(filepath.Join(specRoot, name))
+		if merr != nil || len(mds) == 0 {
+			continue
+		}
+		for i, md := range mds {
+			if md == "index.md" && i > 0 {
+				mds = append([]string{"index.md"}, append(mds[:i:i], mds[i+1:]...)...)
+				break
+			}
+		}
+		files := make([]candidate, 0, len(mds))
+		for _, md := range mds {
+			rel := DirWorkflow + "/" + DirSpec + "/" + name + "/" + md
+			files = append(files, candidate{
+				Rel:         rel,
+				Source:      "scope",
+				Reason:      "规范包 " + name,
+				Kind:        "file",
+				HeaderLabel: rel,
+			})
+		}
+		pkgFiles = append(pkgFiles, files)
 	}
-	return out
+	return interleave(pkgFiles)
+}
+
+// interleave 把多组候选按位轮转交错：各组第 i 个文件排在第 i+1 轮，
+// 组内相对序不变。
+func interleave(groups [][]candidate) []candidate {
+	var out []candidate
+	for round := 0; ; round++ {
+		appended := false
+		for _, g := range groups {
+			if round < len(g) {
+				out = append(out, g[round])
+				appended = true
+			}
+		}
+		if !appended {
+			return out
+		}
+	}
 }
 
 // materializeCandidate 把一条候选物化成注入块，并按预算裁剪。
