@@ -409,7 +409,7 @@ func CreateBackup(cwd string) (string, error) {
 	backupDir := filepath.Join(cwd, DirWorkflow, ".backup-"+timestamp)
 
 	var collected []string
-	for _, dir := range AllManagedDirs {
+	for _, dir := range AllManagedDirs() {
 		abs := filepath.Join(cwd, filepath.FromSlash(dir))
 		collected = append(collected, collectBackupFiles(abs, cwd)...)
 	}

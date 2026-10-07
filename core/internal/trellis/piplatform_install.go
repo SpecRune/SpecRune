@@ -221,3 +221,50 @@ func sameExtensionMount(a, b string) bool {
 	}
 	return norm(a) == norm(b)
 }
+
+// ---- 平台注册（platform.go registry） ----
+
+// piPlatform 把 Pi Agent 的接线收进平台 registry。
+type piPlatform struct{}
+
+func (piPlatform) ID() string          { return "pi" }
+func (piPlatform) Desc() string        { return "Pi 扩展 + 代理/技能资产（.pi/）" }
+func (piPlatform) DefaultOn() bool     { return true }
+func (piPlatform) DisplayName() string { return "Pi Agent" }
+func (piPlatform) ConfigDir() string   { return PiConfigDir }
+
+func (piPlatform) Install(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
+	return InstallPiPlatform(repoRoot, force, recorder)
+}
+
+// Templates 登记 Pi 落位的模板；共享正文（技能）不在这里，见
+// managedpaths.go 的 PlatformTemplates 聚合处。
+func (piPlatform) Templates() map[string]string {
+	out := map[string]string{}
+	for _, a := range piplatform.Agents() {
+		out[piplatform.AgentDir+"/"+a.Name] = a.Content
+	}
+	// 命令模板共享一源、按平台各落一份（这里是 Pi 的落位）。
+	for _, c := range assets.Commands() {
+		out[piplatform.CommandDir+"/specrune-"+c.Name+".md"] = c.Content
+	}
+	out[piplatform.ExtensionPath] = piplatform.ExtensionSource()
+	// settings.json 的模板取默认值，而默认值本身已经带着这条挂载——也就是
+	// 「全新安装后磁盘上的样子」。update 拿它做比对基准，缺了挂载会让每次
+	// update 都把刚装好的文件判成「用户改过」。
+	//
+	// 注意它不是 uninstall 的删除目标：这个文件走的是**擦除**路径
+	// （piPlatform.StructuredFileSpec），因为用户往往在里面还有自己的键。
+	out[piplatform.SettingsPath] = piplatform.SettingsJSON()
+	return out
+}
+
+func (piPlatform) StructuredFileSpec() *StructuredFileSpec {
+	return &StructuredFileSpec{
+		PosixPath: piplatform.SettingsPath,
+		Reason:    "移除 specrune 的扩展挂载，保留用户的其它配置",
+		Scrub:     ScrubPiSettings,
+	}
+}
+
+func init() { RegisterPlatform(piPlatform{}) }

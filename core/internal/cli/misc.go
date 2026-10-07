@@ -34,13 +34,11 @@ func (a *App) pickPlatforms() ([]string, error) {
 	}
 	// 标题只写「选什么」，按键提示由 huh 自己渲染帮助行（空格/回车/Esc），
 	// 手写在标题里会和真实键位漂移。
-	picked, err := a.ui().Checkbox(f, "选择要初始化的平台",
-		[]ui.CheckItem{
-			{Label: "pi", Desc: "Pi 扩展 + 代理/技能资产（.pi/）", On: true},
-			{Label: "opencode", Desc: "OpenCode 插件（.opencode/plugins/specrune.ts）", On: true},
-			{Label: "claude", Desc: "Claude Code 事件 hooks（.claude/）", On: true},
-			{Label: "codex", Desc: "Codex 项目 hooks 与子代理（.codex/）", On: false},
-		})
+	items := make([]ui.CheckItem, 0)
+	for _, p := range trellis.Platforms() {
+		items = append(items, ui.CheckItem{Label: p.ID(), Desc: p.Desc(), On: p.DefaultOn()})
+	}
+	picked, err := a.ui().Checkbox(f, "选择要初始化的平台", items)
 	if errors.Is(err, ui.ErrCanceled) {
 		return nil, fmt.Errorf("已取消 init（未写入任何文件）")
 	}
@@ -55,9 +53,35 @@ func (a *App) pickPlatforms() ([]string, error) {
 	return picked, nil
 }
 
+// platformInitFlagNames 是 cmdInit 的 bool 旗标清单：固定项 + 各平台
+// `--<ID>` 多选旗标（平台从 trellis registry 派生，加平台自动获得旗标）。
+func platformInitFlagNames() []string {
+	return append([]string{"force", "json", "help", "h"}, trellis.PlatformIDs()...)
+}
+
+// platformFlagList 报 "--pi/--opencode/--claude" 形态的旗标清单（文案用）。
+func platformFlagList() string {
+	return "--" + strings.Join(trellis.PlatformIDs(), "/--")
+}
+
+// platformChoiceList 报 "pi|opencode|claude" 形态的取值清单（文案用）。
+func platformChoiceList() string {
+	return strings.Join(trellis.PlatformIDs(), "|")
+}
+
+// platformInstallList 报 "--pi 装 Pi Agent；--opencode 装 OpenCode v2"
+// 形态的安装提示（文案用；描述从平台 registry 派生）。
+func platformInstallList() string {
+	parts := make([]string, 0)
+	for _, p := range trellis.Platforms() {
+		parts = append(parts, "--"+p.ID()+" 装 "+p.DisplayName())
+	}
+	return strings.Join(parts, "；")
+}
+
 // cmdInit 建立 `.trellis/` 结构。
 func (a *App) cmdInit(args []string) error {
-	flags := parseArgs(args, "force", "json", "pi", "opencode", "claude", "codex", "help", "h")
+	flags := parseArgs(args, platformInitFlagNames()...)
 
 	// §14「帮助路径不得触发执行」：init 会写整棵脚手架，短路必须在解析任何
 	// 目标目录之前。非交互环境下没给 --pi/--opencode 时原本会报「非交互环境
@@ -118,13 +142,16 @@ func (a *App) cmdInit(args []string) error {
 	// 平台选择。独立旗标是显式多选（可同给 = 都装）；--platform 是
 	// 存量单选（pi|opencode|claude|codex|none，extension.ts 的提示语在用它）。两者同时
 	// 出现意味着意图不明确，报错而不是替用户挑一个。
-	wantPi := flags.boolFlag("pi")
-	wantOC := flags.boolFlag("opencode")
-	wantClaude := flags.boolFlag("claude")
-	wantCodex := flags.boolFlag("codex")
+	wantPlatforms := make(map[string]bool)
+	for _, id := range trellis.PlatformIDs() {
+		if flags.boolFlag(id) {
+			wantPlatforms[id] = true
+		}
+	}
 	platformFlag := strings.TrimSpace(flags.flag("platform"))
-	if platformFlag != "" && (wantPi || wantOC || wantClaude || wantCodex) {
-		return usagef("--pi/--opencode/--claude/--codex 与 --platform 不能同时给（用多选旗标，或 --platform pi|opencode|claude|codex|none 单选）")
+	if platformFlag != "" && len(wantPlatforms) > 0 {
+		return usagef("%s 与 --platform 不能同时给（用多选旗标，或 --platform %s|none 单选）",
+			platformFlagList(), platformChoiceList())
 	}
 	forceFlag := flags.boolFlag("force")
 	// 不留 --dev/--assignee 别名（§47）：未文档别名是隐藏面，帮助与规格都不
@@ -136,11 +163,11 @@ func (a *App) cmdInit(args []string) error {
 	// 「中断补建引导任务」的语义——引导任务只在首次 init 创建）、交互终端、
 	// 没给任何显式旗标——给了旗标就是明确意图，不该被菜单拦一道。
 	if a.initializedWithTasks(root) && a.stdinInteractive() &&
-		!forceFlag && !wantPi && !wantOC && !wantClaude && !wantCodex && platformFlag == "" &&
+		!forceFlag && len(wantPlatforms) == 0 && platformFlag == "" &&
 		developerFlag == "" && len(packages) == 0 &&
 		flags.flag("type") == "" && !flags.boolFlag("json") {
 		switch a.chooseOption("该项目已初始化。要做什么？", []ui.Option{
-			{Label: "补装平台适配（pi / opencode / claude / codex）", Value: "add-platform"},
+			{Label: "补装平台适配（" + strings.Join(trellis.PlatformIDs(), " / ") + "）", Value: "add-platform"},
 			{Label: "重设本机开发者身份", Value: "add-developer"},
 			{Label: "完整重初始化（补齐缺失文件，不改已有内容）", Value: "full"},
 		}, 2) {
@@ -201,18 +228,12 @@ func (a *App) cmdInit(args []string) error {
 	}
 
 	var platforms []string
-	if wantPi || wantOC || wantClaude || wantCodex {
-		if wantPi {
-			platforms = append(platforms, "pi")
-		}
-		if wantOC {
-			platforms = append(platforms, "opencode")
-		}
-		if wantClaude {
-			platforms = append(platforms, "claude")
-		}
-		if wantCodex {
-			platforms = append(platforms, "codex")
+	if len(wantPlatforms) > 0 {
+		// 注册序保证旗标组合的落盘顺序稳定（与勾选框一致）。
+		for _, id := range trellis.PlatformIDs() {
+			if wantPlatforms[id] {
+				platforms = append(platforms, id)
+			}
 		}
 	} else if platformFlag != "" {
 		platforms = []string{platformFlag} // 取值合法性由 scaffold 校验并报错
@@ -221,9 +242,10 @@ func (a *App) cmdInit(args []string) error {
 		// 报错要求显式指定——静默挑个默认平台会让脚本产出的仓库和终端里
 		// 跑出来的不一致，而这种不一致只会在很久以后被发现。
 		if !isTerminal(a.Stdin) || !isTerminalWriter(a.Stdout) {
-			return fmt.Errorf("非交互环境下必须显式选择平台：\n" +
-				"  --pi 装 Pi 扩展；--opencode 装 OpenCode 插件；--claude 装 Claude Code hooks；--codex 装 Codex hooks；可同给。\n" +
-				"  或沿用 --platform pi|opencode|claude|codex|none。交互式终端里裸跑会弹勾选框。")
+			return fmt.Errorf("非交互环境下必须显式选择平台：\n"+
+				"  %s（可同给）。\n"+
+				"  或沿用 --platform %s|none。交互式终端里裸跑会弹勾选框。",
+				platformInstallList(), platformChoiceList())
 		}
 		picked, perr := a.pickPlatforms()
 		if perr != nil {
@@ -261,7 +283,7 @@ func (a *App) initHelp() {
   --opencode              装 OpenCode 插件（.opencode/plugins/specrune.ts）
   --claude                装 Claude Code hooks（.claude/）
   --codex                 装 Codex hooks 与子代理（.codex/）
-  --platform <p>          存量单选：pi / opencode / claude / codex / none；与平台旗标互斥
+  --platform <p>          存量单选：pi / opencode / claude / codex / none；与平台多选旗标互斥
   --dir <路径>            目标目录（缺省当前目录）
   --json                  结果以 JSON 输出；给出时不弹重初始化菜单（脚本化重
                           初始化用）

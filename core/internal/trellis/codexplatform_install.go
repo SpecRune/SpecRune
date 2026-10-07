@@ -239,3 +239,45 @@ func withoutSpecRuneCodexCommands(group any) any {
 	remaining["hooks"] = kept
 	return remaining
 }
+
+// ---- 平台注册（platform.go registry） ----
+
+// codexPlatform 把 Codex 的接线收进平台 registry。
+type codexPlatform struct{}
+
+func (codexPlatform) ID() string          { return "codex" }
+func (codexPlatform) Desc() string        { return "Codex 项目 hooks 与子代理（.codex/）" }
+func (codexPlatform) DefaultOn() bool     { return false }
+func (codexPlatform) DisplayName() string { return "Codex" }
+func (codexPlatform) ConfigDir() string   { return codexplatform.PlatformDir }
+
+func (codexPlatform) Install(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
+	res, err := InstallCodexPlatform(repoRoot, force, recorder)
+	if err != nil {
+		return nil, err
+	}
+	// hooks 是混合所有权文件，装完还要用户去 Codex 里确认信任；这条提示不能
+	// 落在 scaffold 的 switch 里，否则以后加平台又会漏。
+	res.Notes = append(res.Notes,
+		"Codex 项目 hooks 首次运行需在 Codex 的 /hooks 中审阅并信任；命令 specrune 需在 PATH 中。")
+	return res, nil
+}
+
+// Templates 登记 Codex 的落位：项目 hooks 与三个子代理 TOML。
+func (codexPlatform) Templates() map[string]string {
+	out := map[string]string{codexplatform.HooksPath: codexplatform.HooksJSON()}
+	for _, a := range codexplatform.Agents() {
+		out[codexplatform.AgentDir+"/"+a.Name] = a.Content
+	}
+	return out
+}
+
+func (codexPlatform) StructuredFileSpec() *StructuredFileSpec {
+	return &StructuredFileSpec{
+		PosixPath: codexplatform.HooksPath,
+		Reason:    "移除 specrune 的 Codex hooks，保留用户的其它配置",
+		Scrub:     ScrubCodexHooks,
+	}
+}
+
+func init() { RegisterPlatform(codexPlatform{}) }
