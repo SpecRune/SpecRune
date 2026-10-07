@@ -35,7 +35,12 @@ func (a *App) cmdDispatch(args []string) error {
 	}
 	taskRef := flags.flag("task")
 	if taskRef == "" {
-		active := trellis.ResolveActiveTask(root, "")
+		// 与 context compile 同链（§50.1）：先解析会话身份再查活跃任务。
+		// contextKey 来自环境探测（如 CLAUDE_CODE_SESSION_ID），传空串
+		// 等于放弃 session 绑定——「task current 有任务、dispatch 却要
+		// --task」正是这么来的。
+		_, contextKey := a.session(flags)
+		active := trellis.ResolveActiveTask(root, contextKey)
 		taskRef = active.TaskRef
 	}
 	// 无任务是用法错而不是环境错：底单的价值在于与任务 research/ 对账，

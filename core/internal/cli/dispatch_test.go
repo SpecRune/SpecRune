@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"specrune/internal/trellis"
 )
 
 // dispatch_test.go 锁住需求规格 §50 的命令面：slug 与无任务是用法错
@@ -88,5 +90,58 @@ func TestDispatchWritesRecord(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("底单应已落盘: %v", err)
+	}
+}
+
+// TestDispatchResolvesSessionBoundTask 锁 §50.1「任务解析与 context compile
+// 同链」：session 绑定任务时 dispatch 不带 --task 也解析到同一任务——
+// 曾经 dispatch 传空 contextKey，同 cwd 同时刻 task current 有任务而
+// dispatch 报「没有活跃任务」。
+func TestDispatchResolvesSessionBoundTask(t *testing.T) {
+	root, _ := initProject(t)
+	app := newDispatchApp(t, root)
+	if err := app.cmdTask([]string{"create", "调查", "--slug", "disp2", "--description", "d", "--no-start"}); err != nil {
+		t.Fatal(err)
+	}
+	taskRef := time.Now().Format("01-02") + "-disp2"
+
+	// 会话文件带 current_task；身份经环境探测进入（CLAUDE_CODE_SESSION_ID
+	// 在 bash 子进程可见，active.go envSessionKeys 表）。清掉可能抢先的
+	// TRELLIS_CONTEXT_ID，保证来源单一可断言。contextKey 由环境值拼出
+	// （claude_<id>），文件名与 env 值差一个前缀。
+	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "test-dispatch-session")
+	key := "claude_test-dispatch-session"
+	if err := os.MkdirAll(filepath.Dir(trellis.SessionPath(root, key)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(`{"current_task": "` + filepath.ToSlash(filepath.Join(".trellis", "tasks", taskRef)) + `"}`)
+	if err := os.WriteFile(trellis.SessionPath(root, key), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 同链对照：task current 解析到什么，dispatch 就该解析到什么。
+	wantRef := filepath.ToSlash(filepath.Join(".trellis", "tasks", taskRef))
+	app.Stdout.(*bytes.Buffer).Reset()
+	if err := app.cmdTask([]string{"current"}); err != nil {
+		t.Fatalf("task current: %v", err)
+	}
+	if got := strings.TrimSpace(app.Stdout.(*bytes.Buffer).String()); got != wantRef {
+		t.Fatalf("task current 解析到 %q，want %q", got, wantRef)
+	}
+
+	// dispatch 无 --task：底单应落在同一任务下。
+	app.Stdout.(*bytes.Buffer).Reset()
+	if err := app.cmdDispatch([]string{"session-bound"}); err != nil {
+		t.Fatalf("dispatch 无 --task 应解析 session 绑定任务: %v", err)
+	}
+	out := strings.TrimSpace(app.Stdout.(*bytes.Buffer).String())
+	// ResolveTaskRef 会把 /var 解析成 /private/var，断言基准对齐后再比。
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(realRoot, ".trellis", "tasks", taskRef, ".dispatch", "session-bound.json"); out != want {
+		t.Fatalf("底单路径 %q，want %q", out, want)
 	}
 }
