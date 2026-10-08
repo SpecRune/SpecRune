@@ -112,7 +112,7 @@ func Agents() []AgentFile {
 var commandDescriptions = map[string]string{
 	"start":       "Start a SpecRune session: load context, pick or resume the active task",
 	"continue":    "Resume the current task at the right step of the workflow",
-	"finish-work": "Wrap up: verify the tree, archive finished tasks, record the journal",
+	"finish-work": "Wrap up: verify the tree, archive finished tasks, record the session",
 }
 
 // CommandFile 拼出一条斜杠命令的完整落盘内容：description frontmatter +

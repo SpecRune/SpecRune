@@ -92,7 +92,6 @@ type SessionContext struct {
 	Git          GitInfo         `json:"git"`
 	PackageGit   []GitInfo       `json:"packageGit,omitempty"`
 	Tasks        ContextTasks    `json:"tasks"`
-	Journal      ContextJournal  `json:"journal"`
 	Timeline     []TimelineEntry `json:"timeline,omitempty"`
 	CurrentTask  *CurrentTask    `json:"currentTask,omitempty"`
 	MyTasks      []MyTask        `json:"myTasks,omitempty"`
@@ -118,13 +117,6 @@ type TaskBrief struct {
 	Assignee string   `json:"assignee,omitempty"`
 	Children []string `json:"children"`
 	Parent   string   `json:"parent,omitempty"`
-}
-
-// ContextJournal 是 journal 文件信息。
-type ContextJournal struct {
-	File      string `json:"file"`
-	Lines     int    `json:"lines"`
-	NearLimit bool   `json:"nearLimit"`
 }
 
 // CurrentTask 是活跃任务信息。
@@ -251,16 +243,6 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 		}
 	}
 
-	if journal := ActiveJournalFile(repoRoot); journal != "" {
-		lines := CountLines(journal)
-		rel := filepath.ToSlash(filepath.Join(DirWorkflow, DirWorkspace, dev, filepath.Base(journal)))
-		ctx.Journal = ContextJournal{
-			File:      rel,
-			Lines:     lines,
-			NearLimit: lines > 1800,
-		}
-	}
-
 	// 最近会话摘要（stable 段消费，见 appendTimelineSection）。条数用包内缺省，
 	// 不走配置：只有一个消费者时，常量比配置项少一条需要同步的路径。
 	ctx.Timeline = RecentTimeline(repoRoot, TimelineDefaultLimit)
@@ -280,7 +262,6 @@ func RenderSessionText(ctx *SessionContext, cfg *Config) string {
 	lines = appendCurrentTaskSection(lines, ctx)
 	lines = appendActiveTasksSection(lines, ctx)
 	lines = appendMyTasksSection(lines, ctx)
-	lines = appendJournalSection(lines, ctx, cfg)
 	if section := RenderPackagesSection(ctx.RepoRoot, cfg, ctx.ContextKey); section != "" {
 		lines = append(lines, section, "")
 	}
@@ -308,7 +289,7 @@ func RenderSessionStable(ctx *SessionContext, cfg *Config) string {
 }
 
 // RenderSessionVolatile 只渲染会随会话推进变化的上下文：git 状态、当前任务、
-// 活跃任务清单、journal 行数。供逐轮增量注入使用。
+// 活跃任务清单。供逐轮增量注入使用。
 func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string {
 	lines := sessionHeader("SESSION CONTEXT (VOLATILE)")
 	if ctx.NotInit {
@@ -318,7 +299,6 @@ func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string {
 	lines = appendCurrentTaskSection(lines, ctx)
 	lines = appendActiveTasksSection(lines, ctx)
 	lines = appendMyTasksSection(lines, ctx)
-	lines = appendJournalSection(lines, ctx, cfg)
 	lines = append(lines, "========================================")
 	return strings.Join(lines, "\n")
 }
@@ -451,12 +431,8 @@ func appendMyTasksSection(lines []string, ctx *SessionContext) []string {
 
 // appendTimelineSection 追加最近会话摘要段（stable 专用）。
 //
-// 放 stable 而非 volatile：journal 条目只在 finish-work 写一次，会话中途永不变，
-// 符合 stable「会话内不变」的定义；放进逐轮面是白付每轮字节。
-//
-// 段名不叫 `JOURNAL FILE` —— 那个字样属于 volatile（`appendJournalSection`，说的是
-// 「日志文件在哪、写到第几行」），且被 `TestRenderSessionStableExcludesVolatile`
-// 列为 stable 的禁用词。这里要说的是「已发生过什么」，不是「文件在哪」。
+// 放 stable 而非 volatile：会话记录只在收尾写一次，会话中途永不变，符合 stable
+// 「会话内不变」的定义；放进逐轮面是白付每轮字节。
 //
 // 无条目时整段省略，不输出空标题。
 func appendTimelineSection(lines []string, ctx *SessionContext) []string {
@@ -470,21 +446,6 @@ func appendTimelineSection(lines []string, ctx *SessionContext) []string {
 	lines = append(lines,
 		"Detail: specrune session log | decision rationale: specrune mem",
 		"")
-	return lines
-}
-
-func appendJournalSection(lines []string, ctx *SessionContext, cfg *Config) []string {
-	lines = append(lines, "## JOURNAL FILE")
-	if ctx.Journal.File != "" {
-		lines = append(lines, "Active file: "+ctx.Journal.File)
-		lines = append(lines, fmt.Sprintf("Line count: %d / %d", ctx.Journal.Lines, cfg.MaxJournalLines()))
-		if ctx.Journal.NearLimit {
-			lines = append(lines, "[!] WARNING: Approaching "+itoa(cfg.MaxJournalLines())+" line limit!")
-		}
-	} else {
-		lines = append(lines, "No journal file found")
-	}
-	lines = append(lines, "")
 	return lines
 }
 

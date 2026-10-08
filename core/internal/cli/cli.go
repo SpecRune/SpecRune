@@ -242,7 +242,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   task set-status <任务> <状态> [--note <文本>]
 
 会话:
-  session record --title <标题>  把本轮会话记入 journal 并更新 index.md
+  session record --title <标题>  把本轮会话写成逐会话记录
                     [--summary S] [--commit oid,...] [--change X] [--test Y]
                     [--next-step Z] [--package P] [--branch B] [--no-commit]
   session log [-n <条数>]        读回会话时间线（最近会话摘要，默认 3 条）

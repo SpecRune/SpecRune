@@ -12,7 +12,7 @@ editing; local content is authoritative.
 | skills (AI-facing operating instructions) | bundled `specrune-*` skills are overwritten by `specrune update` — add a project-local skill directory instead |
 | slash commands | Pi: `.pi/prompts/*.md`; OpenCode: `.opencode/commands/**/*.md` |
 | task lifecycle behavior | task create/start/finish/archive flags; hooks in `config.yaml` |
-| journal shape | `.trellis/config.yaml` (`max_journal_lines`, …) |
+| session recording | `.trellis/config.yaml` (`session_commit_message`, `session_auto_commit`, …) |
 | spec layout | create `<pkg>/<layer>/index.md` trees; `specrune specs` shows what exists |
 
 ## Before you edit

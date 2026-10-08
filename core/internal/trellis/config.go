@@ -81,7 +81,11 @@ func (c *Config) SessionCommitMessage() string {
 	return DefaultSessionCommitMessage
 }
 
-// MaxJournalLines 返回单个 journal 文件的行数上限。
+// MaxJournalLines 返回 `max_journal_lines` 配置值（默认 2000）。
+//
+// SpecRune 不再追加/轮转 journal（需求规格 §49），本方法已无消费者；保留是为了让
+// 上游共享键 `max_journal_lines` 仍能被解析、键值集合不变（模板仍写出该键，见
+// DefaultConfigYAML）。
 func (c *Config) MaxJournalLines() int {
 	if v, ok := c.lookup("max_journal_lines"); ok {
 		if n, ok := toInt(v); ok && n > 0 {
@@ -91,7 +95,7 @@ func (c *Config) MaxJournalLines() int {
 	return DefaultMaxJournalLines
 }
 
-// SessionAutoCommit 返回是否对 journal / 任务归档做自动提交。
+// SessionAutoCommit 返回是否对会话记录 / 任务归档做自动提交。
 func (c *Config) SessionAutoCommit() bool {
 	if v, ok := c.lookup("session_auto_commit"); ok {
 		return IsTrueConfigValue(v)

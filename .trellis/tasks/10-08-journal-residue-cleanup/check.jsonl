@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/injection-chain.md","reason":"校验注入段形状与 stable/volatile 契约一致"}
+{"file":".trellis/spec/backend/disk-format.md","reason":"R3 回填评估的磁盘格式边界"}
+{"file":".trellis/tasks/archive/2026-10/10-08-session-record-store/research/current-state.md","reason":"对照前任务确认残留清单无遗漏"}

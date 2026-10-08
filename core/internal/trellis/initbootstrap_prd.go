@@ -229,7 +229,7 @@ func joinerPRDContent(developer string) string {
 	b.WriteString("- **Task lifecycle**: planning → in_progress → done → archive, under ")
 	b.WriteString(bq(DirWorkflow+"/"+DirTasks+"/") + ".\n")
 	b.WriteString("- **Session identity**: a session binds to a task; " + bq("specrune task current") + " shows ")
-	b.WriteString("the binding, " + bq("specrune session record") + " writes the journal entry at the end.\n\n")
+	b.WriteString("the binding, " + bq("specrune session record") + " writes the session record at the end.\n\n")
 	b.WriteString("### 2. Runtime mechanics (explain when they ask \"how does it know what to do\")\n\n")
 	b.WriteString("- **Session start** injects identity, git status, the session's active task, other active ")
 	b.WriteString("tasks, and the current workflow phase into the conversation.\n")

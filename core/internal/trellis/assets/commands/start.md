@@ -8,7 +8,7 @@ platform has no session-start hook.
 
 ## Step 1: Current state
 
-Identity, git status, the session's bound task, and the journal location:
+Identity, git status, and the session's bound task:
 
 ```bash
 specrune context

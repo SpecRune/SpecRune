@@ -45,7 +45,7 @@ func RunGitFull(args []string, dir string, timeout time.Duration) (int, string, 
 
 	// `-c i18n.logOutputEncoding=UTF-8` 与上游逐字一致：不设它，非 ASCII 的
 	// 提交标题会按用户 locale 输出，同一份仓库在两台机器上解析出不同的
-	// 「提交主题」，而提交主题会被写进 journal 的表格里。
+	// 「提交主题」，而提交主题会被写进会话记录的表格里。
 	argv := append([]string{"-c", "i18n.logOutputEncoding=UTF-8"}, args...)
 	cmd := exec.CommandContext(ctx, "git", argv...)
 	cmd.Dir = dir

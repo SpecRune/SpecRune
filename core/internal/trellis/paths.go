@@ -30,7 +30,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 )
 
@@ -263,56 +262,6 @@ func WorkspaceDir(repoRoot string) string {
 		return ""
 	}
 	return filepath.Join(repoRoot, DirWorkflow, DirWorkspace, dev)
-}
-
-// CountLines 统计文件行数；文件不存在返回 0。
-func CountLines(path string) int {
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
-		return 0
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return 0
-	}
-	if len(raw) == 0 {
-		return 0
-	}
-	n := strings.Count(string(raw), "\n")
-	if !strings.HasSuffix(string(raw), "\n") {
-		n++
-	}
-	return n
-}
-
-// ActiveJournalFile 返回编号最大的 journal-N.md。
-func ActiveJournalFile(repoRoot string) string {
-	dir := WorkspaceDir(repoRoot)
-	if dir == "" {
-		return ""
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return ""
-	}
-	best, bestNum := "", -1
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasPrefix(e.Name(), FileJournal) || !strings.HasSuffix(e.Name(), ".md") {
-			continue
-		}
-		stem := strings.TrimSuffix(e.Name(), ".md")
-		m := journalTrailingRe.FindStringSubmatch(stem)
-		if m == nil {
-			continue
-		}
-		if n, err := strconv.Atoi(m[1]); err == nil && n > bestNum {
-			bestNum, best = n, e.Name()
-		}
-	}
-	if best == "" {
-		return ""
-	}
-	return filepath.Join(dir, best)
 }
 
 // NormalizeTaskRef 把任务引用规范为仓库内 POSIX 相对路径。

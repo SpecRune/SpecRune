@@ -121,12 +121,11 @@ func (a *App) sessionHelp() {
 ── log ───────────────────────────────────────────────────────────────
 用法: specrune session log [选项]
 
-按编号倒序列出最近的会话。跨 journal-N.md 轮转文件时按**数字**排序，
-不是文件名字典序——journal-10 必须排在 journal-2 之后。
+按投影序号倒序列出最近的会话（逐会话记录 + 旧 journal 双代合并后按时间排序）。
 
 选项:
   -n <条数>                   列出的条数（默认 3）
-  --grep <关键词>             跨全部 journal 检索，输出命中条目与上下文
+  --grep <关键词>             跨全部会话检索，输出命中条目与上下文
   --session <编号>            输出该条会话的完整正文
   --json                      结构化输出
 
@@ -135,7 +134,8 @@ func (a *App) sessionHelp() {
 `)
 }
 
-// cmdSessionLog 读回 workspace 的会话时间线（journal 的读侧，写侧是 cmdSessionRecord）。
+// cmdSessionLog 读回会话时间线（逐会话记录 + 旧 journal 双代合并；写侧是
+// cmdSessionRecord）。
 //
 // 摘要行与注入 stable 段走 trellis.RenderTimelineLines 同一份实现——两处各写一套
 // 是同规则的两份副本，必然分叉成同一个仓库里两种「最近会话」长相。
@@ -203,8 +203,8 @@ func (a *App) cmdSessionLog(args []string) error {
 	}
 	if len(entries) == 0 {
 		// 查询无结果是查询结果，不是失败：退出码 0。
-		fmt.Fprintf(a.Stdout, "还没有会话记录（journal 目录：%s）\n",
-			filepath.ToSlash(trellis.WorkspaceDir(root)))
+		fmt.Fprintf(a.Stdout, "还没有会话记录（记录目录：%s）\n",
+			filepath.ToSlash(trellis.SessionRecordsDir(root)))
 		return nil
 	}
 	for _, l := range trellis.RenderTimelineLines(entries) {
@@ -217,7 +217,7 @@ func (a *App) cmdSessionRecord(args []string) error {
 	flags := parseArgs(args, "no-commit", "stdin", "json", "help", "h")
 
 	// §14「帮助路径不得触发执行」，这里是全仓最危险的一处：record 会写
-	// journal + index.md **并 git commit**，而写进去的东西不可撤销。
+	// 逐会话记录 **并 git commit**，而写进去的东西不可撤销。
 	//
 	// 短路必须早于下面两行——既早于 --title 校验，也早于 requireRepo。理由
 	// 不是顺序上的洁癖：parseArgs 的兜底分支把位置之后遇到的未知 flag 记成
@@ -294,7 +294,7 @@ func (a *App) cmdSessionRecord(args []string) error {
 		fmt.Fprint(a.Stderr, res.Log)
 	}
 	fmt.Fprintf(a.Stdout, "会话 #%d 已记录到 %s（提交: %s）\n",
-		res.Session, res.Journal, commitOutcomeLabel(res.Commit))
+		res.Session, res.Record, commitOutcomeLabel(res.Commit))
 	return nil
 }
 

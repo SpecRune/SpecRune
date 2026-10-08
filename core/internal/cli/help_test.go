@@ -302,7 +302,7 @@ var helpShortCircuit = []helpShortCircuitCase{
 	// sessionHelp），故 want 里断言的是组帮助的锚点而非子命令专有文案。
 	// session record 的 tail 带 --title：**带着必填参数**再问帮助才是真问题
 	// ——parseArgs 会把 --help 记成未知 bool 而把 --title 解析成标题，短路若
-	// 落在 --title 校验之后，这条命令会真的写 journal 并提交。
+	// 落在 --title 校验之后，这条命令会真的写会话记录并提交。
 	{name: "task", sub: "list-archive", want: []string{"specrune task", "list-archive"}},
 	{name: "session", sub: "record", tail: []string{"--title", "收口 help 短路"},
 		want: []string{"specrune session record", "--title"}},
@@ -451,8 +451,8 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 		}
 	})
 
-	// session record：会写 journal + index.md **并 git commit**，是全仓最贵的
-	// 一处失控，所以这一条必须**带 --title**。
+	// session record：会写逐会话记录 **并 git commit**，是全仓最贵的一处失控，
+	// 所以这一条必须**带 --title**。
 	//
 	// 只测 `session record --help` 是测不出真问题的：没有 --title 时
 	// flags.flag("title") 为空，命令在 usage 校验那里就退出了（退出码 2），
@@ -467,7 +467,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 			Stdin: strings.NewReader(""), Cwd: root,
 		}
 		before := treeFingerprint(t, root)
-		journalBefore := trellis.ActiveJournalFile(root)
+		recordsBefore := len(trellis.RecentTimeline(root, 0))
 		args := []string{"session", "record", "--title", "ask for help", "--help", "--repo", root}
 		if code := app.Run(args); code != 0 {
 			t.Fatalf("specrune %v 应退出码 0，实际 %d", args, code)
@@ -475,10 +475,10 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 		if got := treeFingerprint(t, root); got != before {
 			t.Fatalf("specrune %v 有写盘副作用：help 必须先于 --title 校验与 requireRepo 返回", args)
 		}
-		// 反证：短路没有把「记一笔」顺手做掉——journal 编号没有前进，
-		// 而真跑一次 record 会立刻写下 journal-N.md。
-		if got := trellis.ActiveJournalFile(root); got != journalBefore {
-			t.Fatalf("session record --help 不该留下 journal：%q → %q", journalBefore, got)
+		// 反证：短路没有把「记一笔」顺手做掉——时间线条目数没有前进，
+		// 而真跑一次 record 会立刻写下 .trellis/sessions/<id>.md。
+		if got := len(trellis.RecentTimeline(root, 0)); got != recordsBefore {
+			t.Fatalf("session record --help 不该留下会话记录：%d → %d 条", recordsBefore, got)
 		}
 	})
 
