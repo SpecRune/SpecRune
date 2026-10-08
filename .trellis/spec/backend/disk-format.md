@@ -42,11 +42,56 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 .trellis/tasks/<MM-DD-slug>/check.jsonl      同上
 .trellis/tasks/<MM-DD-slug>/research/*.md    调研产物
 .trellis/tasks/archive/<YYYY-MM>/...     归档
-.trellis/workspace/<dev>/index.md        个人索引
-.trellis/workspace/<dev>/journal-N.md    会话日志
+.trellis/sessions/<id>.md                逐会话权威记录（需求规格 §49）
+.trellis/workspace/index.md              工作区总索引（旧，只读历史；解除跟踪）
+.trellis/workspace/<dev>/index.md        个人索引（旧，只读历史；解除跟踪）
+.trellis/workspace/<dev>/journal-N.md    会话日志（旧，只读历史）
 .trellis/.runtime/sessions/<key>.json    会话级活跃任务指针
 .trellis/.specrune/                      本仓自有命名空间（快照等，见 §5）
 ```
+
+> **2026-10-08（需求规格 §49）**：会话收尾改写全局 `.trellis/sessions/<id>.md`，
+> `workspace/<dev>/` 下的旧索引与 journal 文件**停止生成、冻结为只读历史**。
+> 读侧（`session log` / 注入段）双代合并（记录 + 旧 journal）后投影显示序号。
+> fork 直读记录时的磁盘契约见 §1.1。
+
+### 1.1 逐会话记录文件 `.trellis/sessions/<id>.md`
+
+`<id>` = `YYYYMMDDTHHMMSS-<4hex>`（**UTC**；文件名排序即时间序，同秒冲突靠 4hex
+随机位，写入前查重）。记录 = YAML 风格 frontmatter + 与 journal 同构的正文章节：
+
+```markdown
+---
+schema: 1
+id: 20261008T073045-a1b2
+session: <宿主会话标识，可空>
+created: 2026-10-08T15:30:45+08:00
+developer: Jia Sui          ← 可空
+platform: opencode          ← 可空
+branch: master
+task: 10-08-session-record-store   ← 可空
+status: Completed           ← Completed | Pending
+title: 会话记录存储改造
+---
+
+### Git Commits
+
+| Commit | Message |
+|--------|---------|
+| `2a2eb25` | ... |
+
+### Summary
+### Main Changes
+### Testing
+### Next Steps
+```
+
+- frontmatter 是**键值子集**（无嵌套、无引号语义）：`key: value`，值里第一个冒号
+  是分隔符。未知键读侧保留（键集不封死）。可选附加键 `idempotency_key`（非空才写）。
+- 正文章节名与 journal 同构；`Status` 取自 frontmatter（正文可缺 `### Status`）。
+- **畸形记录（缺闭合 `---`、缺 `id`）读取时跳过该条**，不整体失败。
+- 记录文件是权威记忆；`#N` 显示序号是读侧投影，**不落盘**。写侧与读侧实现见
+  `trellis/sessionrecord.go` / `trellis/timeline.go`，行为契约见需求规格 §49。
 
 - `<MM-DD-slug>` 是**创建当天日期**（`DatePrefix()`），不是创建者自己拼的
   前缀——`--slug` 带日期前缀会被规范化或拒绝（上游 #377）。

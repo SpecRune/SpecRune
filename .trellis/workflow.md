@@ -60,15 +60,18 @@ platforms and curated during planning: one JSON object per line,
 `{"file": "<path>", "reason": "<why>"}`. Spec and research documents only —
 never code paths.
 
-### Workspace System
+### Session Records
 
 ```
-.trellis/workspace/<developer>/index.md     your task index
-.trellis/workspace/<developer>/journal-N.md session journal (rotates)
+.trellis/sessions/<id>.md     one authoritative record per session
 ```
 
-The journal is an append-only record of what happened, written at the end of a
-session. It is not a changelog of code — that is what git history is for.
+Each finished session writes its own file. The record is the authoritative
+memory of what happened, written at the end of a session. It is not a changelog
+of code — that is what git history is for. Read it back with
+`specrune session log`. Legacy `workspace/<developer>/` journals and indexes
+are frozen read-only history; they are merged into the same timeline, and no
+index file is generated.
 
 ### Active Task
 

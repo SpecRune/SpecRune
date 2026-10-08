@@ -90,7 +90,7 @@ func (a *App) sessionHelp() {
 	fmt.Fprint(a.Stdout, `用法: specrune session <子命令> [选项]
 
 子命令:
-  record   把一次会话追加到 workspace 的 journal 并更新 index.md（写）
+  record   把一次会话写成独立的逐会话记录文件（写）
   log      读回会话时间线：最近会话摘要 / 关键词检索 / 单条正文（读）
 
 读与写分立是有意的：读失败只是没显示，写失败会留下半条记录。
@@ -98,8 +98,9 @@ func (a *App) sessionHelp() {
 ── record ────────────────────────────────────────────────────────────
 用法: specrune session record --title <标题> [选项]
 
-重复执行同一条命令不会产生第二条记录：它会定位到自己上次写下的那条
-（靠条目里的指纹标记），从被打断的那一步接着做。
+每次收尾写一条独立记录 .trellis/sessions/<id>.md（权威记忆），不再追加
+共享 journal、不再生成 index。重复执行同一条命令不会产生第二条记录：它会
+定位到自己上次写下的那条（靠记录头里的 session 标识）并覆盖重试。
 
 选项:
   --title <标题>              会话标题（必填）
@@ -114,8 +115,8 @@ func (a *App) sessionHelp() {
   --stdin                     从标准输入读 Main Changes 正文
   --package <包名>            monorepo 里标注归属包
   --branch <分支名>           显式指定分支（默认从任务/当前分支推断）
-  --idempotency-key <键>      幂等键：让一条已提交的相同记录变成空操作
-  --no-commit                 不自动提交（journal/index 仍会写盘）
+  --idempotency-key <键>      幂等键：随记录持久化，用于识别「同一笔记录」
+  --no-commit                 不自动提交（记录文件仍会写盘）
 
 ── log ───────────────────────────────────────────────────────────────
 用法: specrune session log [选项]
@@ -292,11 +293,8 @@ func (a *App) cmdSessionRecord(args []string) error {
 	if res.Log != "" {
 		fmt.Fprint(a.Stderr, res.Log)
 	}
-	if res.Noop {
-		return nil
-	}
-	fmt.Fprintf(a.Stdout, "会话 %d 已记录到 %s（index: %s，提交: %s）\n",
-		res.Session, res.Journal, filepath.Base(res.IndexPath), commitOutcomeLabel(res.Commit))
+	fmt.Fprintf(a.Stdout, "会话 #%d 已记录到 %s（提交: %s）\n",
+		res.Session, res.Journal, commitOutcomeLabel(res.Commit))
 	return nil
 }
 

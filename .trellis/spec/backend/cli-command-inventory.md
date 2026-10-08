@@ -161,7 +161,7 @@ return 0**，不进命令表。
    同一段代码，短路有没有生效测不出来。这条正是 `parseArgs` 兜底分支把位置之后
    的未知 flag 记成 `bools[name]=true`（§6）造成的：`session record --title X
    --help` 解析出 `title="X"` + `help=true`，而 `cmdSessionRecord` 全程不读
-   `help` → **真写 journal 并真提交**。与 `update --help` 同类的失控，且丢的是
+   `help` → **真写记录文件并真提交**。与 `update --help` 同类的失控，且丢的是
    不可撤销的历史。
 
 ### 收口的最后三处（2026-10-05）
@@ -173,7 +173,7 @@ return 0**，不进命令表。
 |---|---|---|
 | `hook-serve` | 读 stdin → 立即 EOF → `return nil`：**退出码 0、零输出** | §16.2 反对的「谎报成功」。断言点是 stdout 上没写出响应帧，磁盘指纹恒等 |
 | `task list-archive` | `--help` 被 `parseArgs` 吞成未知 bool → 真的去列归档；裸 `help` 落进 `arg(0)` 被当月份 → 撞 `archiveMonthRe` 报「月份格式应为 YYYY-MM」 | 一个令牌两种行为，退出码也都是 0/2 这类「看着像用法错」的数 |
-| `session record` | 解析出 `title` + `help=true` 而 `help` 无人读 → **真写 journal + index.md 并 `git commit`** | 见上约束 3：不带 `--title` 的测法会被 usage 错提前挡掉 |
+| `session record` | 解析出 `title` + `help=true` 而 `help` 无人读 → **真写记录文件并 `git commit`** | 见上约束 3：不带 `--title` 的测法会被 usage 错提前挡掉 |
 
 **子命令级 help 打各自的组帮助**（`task list-archive` → `taskHelp()`，
 `session record` → `sessionHelp()`，后者是把原 `cmdSession` 里的组帮助文本

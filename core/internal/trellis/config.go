@@ -10,7 +10,7 @@ import (
 
 // 配置默认值（与上游 config.py 逐项对齐）。
 const (
-	DefaultSessionCommitMessage = "chore: record journal"
+	DefaultSessionCommitMessage = "chore: record session"
 	DefaultMaxJournalLines      = 2000
 	DefaultSessionAutoCommit    = true
 	DefaultCodexDispatchMode    = "auto"

@@ -133,7 +133,8 @@ SESSION CONTEXT          ← sessionHeader(:319)
 SESSION CONTEXT (STABLE)
 ## DEVELOPER
 ## PACKAGES              ← 非空才追加
-## RECENT SESSIONS       ← appendTimelineSection(:451-463)，无条目整段省略(:452-454)
+## RECENT SESSIONS       ← appendTimelineSection(:454-466)，无条目整段省略(:455-457)
+                          （数据源：逐会话记录 + 旧 journal 双代合并，§49.5）
 ## PATHS
 ```
 
@@ -154,8 +155,8 @@ SESSION CONTEXT (VOLATILE)
 1. **`DEVELOPER` 缺失即整块截断**（`:268-271` / `:291-294`）。它是权威身份段，
    缺失时继续渲染后面的块等于把没有主人的上下文塞给模型。
    `RenderSessionVolatile` **不含**它——volatile 段在稳定段之后补，身份已给过。
-2. **`RECENT SESSIONS` 只在 stable 段**（`:451-463`）：journal 条目**会话中途永不变**，
-   符合 stable 定义；放进逐轮面是白付每轮字节。
+2. **`RECENT SESSIONS` 只在 stable 段**（`:454-466`）：记录与旧 journal 条目都
+   **会话中途永不变**（记录在收尾写一次），符合 stable 定义；放进逐轮面是白付每轮字节。
 3. **`volatile` 不重复 `PATHS`**，且尾部多一行 `====`（`:315`）与
    `sessionHeader` 的收尾分隔线配对。改渲染函数时**两处分隔线要一起改**。
 

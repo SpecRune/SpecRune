@@ -32,3 +32,8 @@
 # SpecRune observation data (injection snapshots). Discardable:
 # deleting this directory loses history, never state.
 .specrune/
+
+# Legacy workspace indexes. No longer generated (逐会话记录取代了它们，
+# 需求规格 §49.3)；解除跟踪由 migrateLegacyWorkspaceIndex 做一次 git rm --cached。
+workspace/index.md
+workspace/*/index.md

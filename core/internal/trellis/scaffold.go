@@ -40,7 +40,7 @@ func DefaultConfigYAML() string {
 #-------------------------------------------------------------------------------
 
 # Commit message used when auto-committing journal / index changes.
-session_commit_message: "chore: record journal"
+session_commit_message: "chore: record session"
 
 # Maximum lines per journal file before rotating to a new one.
 max_journal_lines: 2000
@@ -204,15 +204,18 @@ platforms and curated during planning: one JSON object per line,
 ` + "`{\"file\": \"<path>\", \"reason\": \"<why>\"}`" + `. Spec and research documents only —
 never code paths.
 
-### Workspace System
+### Session Records
 
 ` + "```" + `
-.trellis/workspace/<developer>/index.md     your task index
-.trellis/workspace/<developer>/journal-N.md session journal (rotates)
+.trellis/sessions/<id>.md     one authoritative record per session
 ` + "```" + `
 
-The journal is an append-only record of what happened, written at the end of a
-session. It is not a changelog of code — that is what git history is for.
+Each finished session writes its own file. The record is the authoritative
+memory of what happened, written at the end of a session. It is not a changelog
+of code — that is what git history is for. Read it back with
+` + "`specrune session log`" + `. Legacy ` + "`workspace/<developer>/`" + ` journals and indexes
+are frozen read-only history; they are merged into the same timeline, and no
+index file is generated.
 
 ### Active Task
 
@@ -569,150 +572,6 @@ team actually works.
 `
 }
 
-// DefaultWorkspaceRootIndex 返回 `.trellis/workspace/index.md`（工作区总索引）。
-//
-// 它不被任何脚本解析，纯粹是给人看的：`workspace/` 下面是按开发者命名的子目录，
-// 没有这个文件的话，新同事打开目录只能看到几个名字，看不出这是什么、该怎么用。
-func DefaultWorkspaceRootIndex() string {
-	return `# Workspace Index
-
-> Records of all AI Agent work records across all developers
-
----
-
-## Overview
-
-This directory tracks records for all developers working with AI Agents on this project.
-
-### File Structure
-
-` + "```" + `
-workspace/
-|-- index.md              # This file - main index
-+-- {developer}/          # Per-developer directory
-    |-- index.md          # Personal index with session history
-    +-- journal-N.md      # Journal files (sequential: 1, 2, 3...)
-` + "```" + `
-
----
-
-## Active Developers
-
-| Developer | Last Active | Sessions | Active File |
-|-----------|-------------|----------|-------------|
-| (none yet) | - | - | - |
-
----
-
-## Journal File Rules
-
-- One journal file per developer, rotated by line count (` + "`max_journal_lines`" + ` in config.yaml).
-- When the active file passes the limit, the next one is created as ` + "`journal-{N+1}.md`" + `.
-- Update the personal ` + "`index.md`" + ` whenever the active journal rotates.
-
----
-
-## Session Record Format
-
-Journal entries are heading-addressed: each session starts with a
-` + "`## Session {N}: {Title}`" + ` line, followed by the date, task, summary,
-commits, and status. Tooling derives the next session number from those
-headings, so the heading shape is a contract, not a style choice.
-`
-}
-
-// DefaultWorkspaceIndex 返回 `.trellis/workspace/<dev>/index.md` 的初始内容。
-//
-// 三个 `<!-- @@@auto:... -->` 区块不是装饰：上游 `add_session.py` 靠它们定位
-// 要重写的区域，找不到 `@@@auto:current-status` 时**直接报错退出**
-// ("Markers not found in index.md")，整个「记录一次会话」的动作失败。所以
-// 标记的拼写与配对是硬契约，和文档里的人话文案是两回事——前者不能省，
-// 后者可以自撰。
-//
-// `Total Sessions` 那行同样被解析：`_max_session_in_index` 用 `:\s*(\d+)`
-// 从含该字样的行里取数，据此推导下一个会话编号。
-//
-// maxJournalLines 只用于 Notes 里的提示。上游那份写死 2000，配置改了就
-// 是错的；这里跟生效值走。
-func DefaultWorkspaceIndex(developer string, maxJournalLines int) string {
-	if maxJournalLines <= 0 {
-		maxJournalLines = DefaultMaxJournalLines
-	}
-	return fmt.Sprintf(`# Workspace Index - %s
-
-> Journal tracking for AI development sessions.
-
----
-
-## Current Status
-
-<!-- @@@auto:current-status -->
-- **Active File**: `+"`journal-1.md`"+`
-- **Total Sessions**: 0
-- **Last Active**: -
-<!-- @@@/auto:current-status -->
-
----
-
-## Active Documents
-
-<!-- @@@auto:active-documents -->
-| File | Lines | Status |
-|------|-------|--------|
-| `+"`journal-1.md`"+` | ~0 | Active |
-<!-- @@@/auto:active-documents -->
-
----
-
-## Session History
-
-<!-- @@@auto:session-history -->
-| # | Date | Title | Commits | Branch |
-|---|------|-------|---------|--------|
-<!-- @@@/auto:session-history -->
-
----
-
-## Notes
-
-- Sessions are appended to journal files.
-- A new journal file is started once the active one exceeds %d lines.
-- Record a session with `+"`specrune session record`"+`.
-`, developer, maxJournalLines)
-}
-
-// DefaultJournalHeader 返回新 journal 文件的头部（第 1 部分）。
-//
-// 标题行 `# Journal - <name> (Part N)` 与 `> Started:` 行不参与解析，但保持
-// 与上游同构是有意义的：两种工具写出的文件会落在同一个目录里，读起来应当
-// 是一回事，而不是两种方言。
-func DefaultJournalHeader(developer string) string {
-	return fmt.Sprintf(`# Journal - %s (Part 1)
-
-> AI development session journal
-> Started: %s
-
----
-
-`, developer, Today())
-}
-
-// journalHeaderForPartAt 是轮转头部的唯一渲染点，日期由调用方给定。
-//
-// 把日期参数化而不是在里面读时钟：会话记录会在开始时取一次「今天」，并
-// 用它渲染条目里的 `**Date**:`。如果头部再去读第二次时钟，一条恰好跨过
-// 午夜的命令就会写出「条目标着昨天、轮转头标着今天」的文件，而那种偏差
-// 只会在半夜出现，几乎不可能被复现。
-func journalHeaderForPartAt(developer string, num int, prevBase string, maxLines int, today string) string {
-	if maxLines <= 0 {
-		maxLines = DefaultMaxJournalLines
-	}
-	return fmt.Sprintf("# Journal - %s (Part %d)\n\n"+
-		"> Continuation from `%s` (archived at ~%d lines)\n"+
-		"> Started: %s\n\n---\n\n",
-		developer, num, prevBase, maxLines, today)
-}
-
 // TrellisGitignore 返回 `.trellis/.gitignore` 的内容。
 //
 // 放在 `.trellis/` 内部而不是改写仓库根的 `.gitignore`：后者是用户的文件，
@@ -763,7 +622,97 @@ func TrellisGitignore() string {
 # SpecRune observation data (injection snapshots). Discardable:
 # deleting this directory loses history, never state.
 .specrune/
+
+# Legacy workspace indexes (per-developer and the workspace overview). No longer
+# generated (逐会话记录取代了它们，见需求规格 §49.3)；gitignore 不会解除已跟踪
+# 文件的跟踪，旧仓库由 migrateLegacyWorkspaceIndex 做一次 git rm --cached。
+workspace/index.md
+workspace/*/index.md
 `
+}
+
+// legacyWorkspaceIndexRules 是迁移要补进 `.trellis/.gitignore` 的规则。
+// 两条覆盖工作区总索引与按开发者索引——两者都已停止生成（§49.3）。
+var legacyWorkspaceIndexRules = []string{"workspace/index.md", "workspace/*/index.md"}
+
+// migrateLegacyWorkspaceIndex 执行旧 index 的一次性解除跟踪（§49.3）。
+//
+// 两步：把 `workspace/*/index.md` 补进 `.trellis/.gitignore`（gitignore 本身
+// 不解除已跟踪文件的跟踪），再对 `git ls-files` 里仍在跟踪的旧 index 逐个
+// `git rm --cached`（本地文件与 git 历史保留）。非 git 仓库或 git 不可用时
+// 安静跳过——这是迁移，不是记录写入的前置。
+func migrateLegacyWorkspaceIndex(repoRoot string) (string, error) {
+	changedGitignore := ensureTrellisGitignoreRules(repoRoot, legacyWorkspaceIndexRules)
+
+	// 先 `git ls-files` 判在跟踪中，避免对未跟踪路径报错。
+	code, out, _, err := RunGitFull(
+		[]string{"ls-files", "--", DirWorkflow + "/" + DirWorkspace},
+		repoRoot, ProbeTimeout)
+	if err != nil || code != 0 {
+		if changedGitignore {
+			return "已把旧 index 规则补进 `.trellis/.gitignore`（未检测到 git，跳过解除跟踪）。", nil
+		}
+		return "", nil
+	}
+
+	var tracked []string
+	for _, line := range nonEmptyLines(out) {
+		rel := strings.TrimSpace(line)
+		if strings.HasSuffix(rel, "/"+FileRepoIndex) || rel == DirWorkflow+"/"+DirWorkspace+"/"+FileRepoIndex {
+			tracked = append(tracked, rel)
+		}
+	}
+	if len(tracked) == 0 {
+		if changedGitignore {
+			return "已把旧 index 规则补进 `.trellis/.gitignore`（没有在跟踪中的旧 index）。", nil
+		}
+		return "", nil
+	}
+
+	args := append([]string{"rm", "--cached", "--"}, tracked...)
+	if rcode, _, rmErr, rerr := RunGitFull(args, repoRoot, ProbeTimeout); rerr != nil || rcode != 0 {
+		msg := strings.TrimSpace(rmErr)
+		if msg == "" {
+			msg = "未知错误"
+		}
+		return "", fmt.Errorf("git rm --cached 失败: %s", msg)
+	}
+	return fmt.Sprintf("已解除 %d 个旧 index 的跟踪: %s", len(tracked), strings.Join(tracked, ", ")), nil
+}
+
+// ensureTrellisGitignoreRules 确保 `.trellis/.gitignore` 含全部规则行。
+//
+// 与 `write` 的「存在即跳过」不同：这是纯增量合并，已有文件也要补规则（旧
+// 仓库的 `.gitignore` 是上一版工具写的，不会自动带上新规则）。返回是否改动。
+func ensureTrellisGitignoreRules(repoRoot string, rules []string) bool {
+	target := filepath.Join(WorkflowDir(repoRoot), ".gitignore")
+	existing, err := os.ReadFile(target)
+	if err != nil && !os.IsNotExist(err) {
+		return false
+	}
+	lines := strings.Split(string(existing), "\n")
+	present := map[string]bool{}
+	for _, line := range lines {
+		present[strings.TrimSpace(line)] = true
+	}
+	var missing []string
+	for _, rule := range rules {
+		if !present[rule] {
+			missing = append(missing, rule)
+		}
+	}
+	if len(missing) == 0 {
+		return false
+	}
+	content := string(existing)
+	if content != "" && !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+	content += strings.Join(missing, "\n") + "\n"
+	if werr := WriteFileAtomic(target, []byte(content), 0o644); werr != nil {
+		return false
+	}
+	return true
 }
 
 // TrellisGitattributes 返回要合并进**项目根** `.gitattributes` 的规则。
@@ -985,13 +934,6 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		}
 		return nil
 	}
-	// writeHostNL 是宿主换行语义：Windows 上把换行翻成 CRLF。属于
-	// 「宿主换行」那一组的文件（workspace 下的 index.md 与 journal）走它，
-	// 理由见 io.go 顶部的双写入器说明。`.developer` 走带豁免的
-	// writeHostNLForce（OverwriteDeveloper）。
-	writeHostNL := func(rel string, content string, perm os.FileMode) error {
-		return writeHostNLForce(rel, content, perm, false)
-	}
 	mkdir := func(rel string) error {
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
 		if err := os.MkdirAll(abs, 0o755); err != nil {
@@ -1009,11 +951,13 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	// writeGuidesDocs / writeSpecDocs 内部的 mkdir（MkdirAll 隐式建父目录）
 	// 完成且受 specDirExisted 闸门控制。无条件 MkdirAll 会让重复 init 往
 	// Created 里混入 spec 噪音，也与「已存在即零操作」的判据相抵。
+	// 不再建 `.trellis/workspace/`：逐会话记录取代了共享 journal/index，新仓库
+	// 没有需要共享写入的工作区。旧仓库里既有的 workspace/ 原样保留（只读历史）。
+	// `.trellis/sessions/` 也**不预建**——首次写入时 MkdirAll（§49.6）。
 	for _, d := range []string{
 		DirWorkflow,
 		DirWorkflow + "/" + DirTasks,
 		DirWorkflow + "/" + DirTasks + "/" + DirArchive,
-		DirWorkflow + "/" + DirWorkspace,
 		DirWorkflow + "/" + DirSpecrune + "/" + DirSnapshots,
 	} {
 		if err := mkdir(d); err != nil {
@@ -1124,29 +1068,9 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		}
 	}
 
-	// workspace 下的文件全部归宿主换行那一组：Windows 上是 CRLF，
-	// 与历史版本写出的同名文件保持逐字节一致。
-	wsRel := DirWorkflow + "/" + DirWorkspace + "/" + dev
-	if err := mkdir(wsRel); err != nil {
-		return nil, err
-	}
-	initCfg, _ := LoadConfig(repoRoot)
-	maxJournalLines := DefaultMaxJournalLines
-	if initCfg != nil {
-		maxJournalLines = initCfg.MaxJournalLines()
-	}
-	if err := writeHostNL(wsRel+"/"+FileRepoIndex, DefaultWorkspaceIndex(dev, maxJournalLines), 0o644); err != nil {
-		return nil, err
-	}
-	if err := writeHostNL(wsRel+"/"+FileJournal+"1.md", DefaultJournalHeader(dev), 0o644); err != nil {
-		return nil, err
-	}
-	// `.trellis/workspace/index.md` 是工作区总索引（TS 侧，LF）。它不被
-	// 脚本解析，用处是让 `workspace/` 目录本身有个说明——上游 init 会写它，
-	// 少了它目录里只剩几个以开发者命名的子目录，新同事看不出这是什么。
-	if err := write(DirWorkflow+"/"+DirWorkspace+"/"+FileRepoIndex, DefaultWorkspaceRootIndex(), 0o644); err != nil {
-		return nil, err
-	}
+	// 不再铺设 journal/index 模板（§49.6）：逐会话记录取代共享 journal/index，
+	// 会话收尾写 `.trellis/sessions/<id>.md`。旧仓库的 journal/index 原样保留为
+	// 只读历史，读侧双代合并；新仓库不再有这两个文件。
 
 	// 平台适配。
 	//
@@ -1207,17 +1131,14 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		res.Notes = append(res.Notes, sharedRes.Notes...)
 	}
 
-	// 项目根的 `.gitattributes`：journal 用 merge=union 归并。
+	// 一次性迁移（§49.3）：旧 `workspace/<dev>/index.md` 解除跟踪。
 	//
-	// 放在最后一步，且不走 `write` 那条「存在就跳过」的通道——它是纯增量
-	// 合并，不是脚手架文件。重复 init 不会叠出重复规则（内部按
-	// `journal-*.md merge=union` 去重）。
-	if rel, gerr := EnsureGitattributes(repoRoot); gerr != nil {
-		return nil, gerr
-	} else if rel != "" {
-		res.Created = append(res.Created, rel)
-	} else {
-		res.Notes = append(res.Notes, "`.gitattributes` 已含 journal 归并规则，未改动。")
+	// 失败不阻塞 init——记录写入不依赖它，而 gitignore 本身不会解除已跟踪
+	// 文件的跟踪，所以必须显式 `git rm --cached`（先判在不在跟踪中）。
+	if note, merr := migrateLegacyWorkspaceIndex(repoRoot); merr != nil {
+		res.Notes = append(res.Notes, "旧 index 解除跟踪失败（不阻塞初始化）: "+merr.Error())
+	} else if note != "" {
+		res.Notes = append(res.Notes, note)
 	}
 
 	// 所有权清单。

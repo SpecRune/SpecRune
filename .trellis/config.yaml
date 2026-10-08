@@ -10,7 +10,7 @@
 #-------------------------------------------------------------------------------
 
 # Commit message used when auto-committing journal / index changes.
-session_commit_message: "chore: record journal"
+session_commit_message: "chore: record session"
 
 # Maximum lines per journal file before rotating to a new one.
 max_journal_lines: 2000

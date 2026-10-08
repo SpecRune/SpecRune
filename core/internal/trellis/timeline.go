@@ -18,10 +18,12 @@ package trellis
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
-	"slices"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"specrune/internal/jscompat"
 )
@@ -73,62 +75,174 @@ var (
 	}
 )
 
-// RecentTimeline 返回最近 limit 条会话，按编号**降序**（新的在前）。
+// RecentTimeline 返回最近 limit 条会话，按投影序号**降序**（新的在前）。
 //
-// 文件从新到旧扫、文件内从尾往前取，因此不必读进全部历史——`journal-N.md` 会随
-// 使用不断增长，全量读是每轮注入的固定浪费。limit <= 0 时返回全部。
+// 两代（新记录 + 旧 journal）先合并排序再取尾部：投影 `#N` 是全局位置，不读全
+// 量就算不出新条目的序号。这是换存储层的既定代价（§49.5），换来的是并行会话/
+// worktree 合并无冲突。limit <= 0 时返回全部（降序）。
 func RecentTimeline(repoRoot string, limit int) []TimelineEntry {
-	dir := WorkspaceDir(repoRoot)
-	if dir == "" {
-		return nil
-	}
-	files := journalFiles(dir) // 已按数字后缀升序（journal-10 在 journal-2 之后）
-	var out []TimelineEntry
-	for _, file := range slices.Backward(files) {
-		entries := parseTimelineFile(file)
-		for _, entrie := range slices.Backward(entries) {
-			out = append(out, entrie)
-			if limit > 0 && len(out) >= limit {
-				return out
-			}
+	items := collectTimeline(repoRoot)
+	out := make([]TimelineEntry, 0, len(items))
+	for i := len(items) - 1; i >= 0; i-- {
+		out = append(out, items[i].entry)
+		if limit > 0 && len(out) >= limit {
+			break
 		}
 	}
 	return out
 }
 
-// AllTimelineEntries 返回全部会话条目，按编号**升序**（`--grep` 用）。
+// AllTimelineEntries 返回全部会话条目，按投影序号**升序**（`--grep` 用）。
 func AllTimelineEntries(repoRoot string) []TimelineEntry {
-	dir := WorkspaceDir(repoRoot)
-	if dir == "" {
-		return nil
-	}
-	var out []TimelineEntry
-	for _, f := range journalFiles(dir) {
-		out = append(out, parseTimelineFile(f)...)
+	items := collectTimeline(repoRoot)
+	out := make([]TimelineEntry, 0, len(items))
+	for _, it := range items {
+		out = append(out, it.entry)
 	}
 	return out
 }
 
-// TimelineEntryBody 返回编号为 num 的条目正文（含 `## Session N:` 标题行）。
+// TimelineEntryBody 返回投影序号为 num 的条目正文。
 //
-// 找不到时返回 ok=false——「查无此条」是查询结果，不是错误，由调用方决定退出码。
+// 记录返回文件全文（frontmatter + 正文），legacy 条目返回 `## Session N:` 区块
+// 原文。找不到时返回 ok=false——「查无此条」是查询结果，不是错误，由调用方决定
+// 退出码。
 func TimelineEntryBody(repoRoot string, num int) (string, bool) {
-	dir := WorkspaceDir(repoRoot)
-	if dir == "" {
-		return "", false
-	}
-	for _, f := range journalFiles(dir) {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			continue
-		}
-		for _, chunk := range splitTimelineEntries(PyReadLines(string(raw))) {
-			if entryTimelineNum(chunk.lines[0]) == num {
-				return strings.Join(chunk.lines, "\n"), true
-			}
+	for _, it := range collectTimeline(repoRoot) {
+		if it.entry.Num == num {
+			return it.body, true
 		}
 	}
 	return "", false
+}
+
+// timelineItem 是合并排序前的中间条目：legacy journal 区块或新记录。
+type timelineItem struct {
+	entry TimelineEntry
+	body  string
+
+	// 排序键。when/hasWhen 来自记录 `created` 或 legacy `**Date**:`；缺失日期的
+	// legacy 条目回退到 fileNum + seq（文件号与条目序），保证确定性。
+	when    time.Time
+	hasWhen bool
+	fileNum int
+	seq     int
+	// tie 是记录 ID，用于同秒打破与「按记录定位投影序号」。
+	tie string
+}
+
+// collectTimeline 聚合两代条目，按时间稳定排序，投影 `#N`（旧→新，从 1 起）。
+func collectTimeline(repoRoot string) []timelineItem {
+	var items []timelineItem
+
+	// legacy：旧 journal 只读兼容。身份为空时 WorkspaceDir 返回 ""，跳过。
+	if dir := WorkspaceDir(repoRoot); dir != "" {
+		for _, f := range journalFiles(dir) {
+			raw, err := os.ReadFile(f)
+			if err != nil {
+				continue
+			}
+			num := journalFileNum(filepath.Base(f))
+			for i, chunk := range splitTimelineEntries(PyReadLines(string(raw))) {
+				e := parseTimelineEntry(chunk)
+				if e.Num <= 0 {
+					continue
+				}
+				it := timelineItem{
+					entry:   e,
+					body:    strings.Join(chunk.lines, "\n"),
+					fileNum: num,
+					seq:     i,
+				}
+				if t, terr := time.Parse("2006-01-02", e.Date); terr == nil {
+					it.when, it.hasWhen = t, true
+				}
+				items = append(items, it)
+			}
+		}
+	}
+
+	// 新记录：全局目录，与开发者身份无关。
+	for i, path := range sessionRecordFiles(repoRoot) {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		rec, ok := parseSessionRecord(string(raw))
+		if !ok {
+			continue
+		}
+		it := timelineItem{
+			entry: TimelineEntry{
+				Title:    rec.Title,
+				Date:     sessionRecordDate(rec.Created),
+				Task:     rec.Task,
+				Branch:   rec.Branch,
+				Status:   rec.Status,
+				Commits:  commitOIDs(rec.Commits),
+				NextStep: rec.NextStep,
+			},
+			body: string(raw),
+			seq:  i,
+			tie:  rec.ID,
+		}
+		if t, ok := parseSessionRecordTime(rec.Created); ok {
+			it.when, it.hasWhen = t, true
+		}
+		items = append(items, it)
+	}
+
+	sort.SliceStable(items, func(i, j int) bool { return timelineItemLess(items[i], items[j]) })
+	for i := range items {
+		items[i].entry.Num = i + 1
+	}
+	return items
+}
+
+// timelineItemLess 是合并排序的比较器。
+//
+// 两边都有时间键才比时间；只有一边有（畸形 legacy）时，无日期者视为更旧排在前。
+// 时间相同（legacy 只有日粒度）用 fileNum + seq 打破，记录再以 ID 兜底。
+func timelineItemLess(a, b timelineItem) bool {
+	switch {
+	case a.hasWhen && b.hasWhen:
+		if !a.when.Equal(b.when) {
+			return a.when.Before(b.when)
+		}
+	case a.hasWhen != b.hasWhen:
+		return !a.hasWhen
+	}
+	if a.fileNum != b.fileNum {
+		return a.fileNum < b.fileNum
+	}
+	if a.seq != b.seq {
+		return a.seq < b.seq
+	}
+	return a.tie < b.tie
+}
+
+// sessionRecordNum 返回某条记录在合并投影里的显示序号；不存在时返回 0。
+func sessionRecordNum(repoRoot, recordID string) int {
+	if recordID == "" {
+		return 0
+	}
+	for _, it := range collectTimeline(repoRoot) {
+		if it.tie == recordID {
+			return it.entry.Num
+		}
+	}
+	return 0
+}
+
+// journalFileNum 从 `journal-<N>.md` 取编号；取不到时返回 0。
+func journalFileNum(base string) int {
+	stem := strings.TrimSuffix(base, ".md")
+	if m := journalTrailingRe.FindStringSubmatch(stem); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil {
+			return n
+		}
+	}
+	return 0
 }
 
 // parseTimelineFile 解析一个 journal 文件的全部条目。
@@ -189,7 +303,7 @@ func entryTimelineNum(heading string) int {
 	return n
 }
 
-// parseTimelineEntry 抽一条条目的字段。
+// parseTimelineEntry 抽一条 legacy journal 条目的字段。
 func parseTimelineEntry(chunk timelineChunk) TimelineEntry {
 	e := TimelineEntry{Num: entryTimelineNum(chunk.lines[0])}
 	if e.Num == 0 {
@@ -200,35 +314,18 @@ func parseTimelineEntry(chunk timelineChunk) TimelineEntry {
 		e.Title = strings.TrimSpace(after)
 	}
 
+	e.Commits, e.Status, e.NextStep = timelineSections(chunk.lines[1:])
+
 	section := ""
-	nextSteps := ""
 	for _, line := range chunk.lines[1:] {
 		if h, ok := strings.CutPrefix(line, "### "); ok {
 			name := strings.TrimSpace(h)
 			if timelineSectionEnds[name] {
 				section = name
-				continue
+			} else {
+				section = "" // 未知小节：里面的行不该被字段正则误吃
 			}
-			section = "" // 未知小节：里面的行不该被字段正则误吃
 			continue
-		}
-		switch section {
-		case "Git Commits":
-			if m := timelineCommitRe.FindStringSubmatch(line); m != nil {
-				e.Commits = append(e.Commits, m[1])
-			}
-		case "Status":
-			if e.Status == "" {
-				if m := timelineStatusRe.FindStringSubmatch(line); m != nil {
-					e.Status = strings.TrimSpace(m[1])
-				}
-			}
-		case "Next Steps":
-			if nextSteps == "" {
-				if m := timelineBulletRe.FindStringSubmatch(line); m != nil {
-					nextSteps = strings.TrimSpace(m[1])
-				}
-			}
 		}
 		// 头部字段只在无小节时匹配，命中即定值——同名键首次出现才是标题行的字段。
 		if section != "" {
@@ -250,9 +347,45 @@ func parseTimelineEntry(chunk timelineChunk) TimelineEntry {
 			}
 		}
 	}
-
-	e.NextStep = nextSteps
 	return e
+}
+
+// timelineSections 抽取正文章节的字段（Git Commits / Status / Next Steps）。
+//
+// 记录（sessionrecord.go）与 legacy journal 条目共用：两代正文的段落名同构，
+// 各写一份解析必然分叉。
+func timelineSections(lines []string) (commits []string, status, nextStep string) {
+	section := ""
+	for _, line := range lines {
+		if h, ok := strings.CutPrefix(line, "### "); ok {
+			name := strings.TrimSpace(h)
+			if timelineSectionEnds[name] {
+				section = name
+			} else {
+				section = ""
+			}
+			continue
+		}
+		switch section {
+		case "Git Commits":
+			if m := timelineCommitRe.FindStringSubmatch(line); m != nil {
+				commits = append(commits, m[1])
+			}
+		case "Status":
+			if status == "" {
+				if m := timelineStatusRe.FindStringSubmatch(line); m != nil {
+					status = strings.TrimSpace(m[1])
+				}
+			}
+		case "Next Steps":
+			if nextStep == "" {
+				if m := timelineBulletRe.FindStringSubmatch(line); m != nil {
+					nextStep = strings.TrimSpace(m[1])
+				}
+			}
+		}
+	}
+	return commits, status, nextStep
 }
 
 // RenderTimelineLines 把条目渲染成摘要行——注入与 `session log` 的**同一份**实现。

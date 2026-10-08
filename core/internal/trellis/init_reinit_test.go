@@ -235,9 +235,13 @@ func TestInitOverwriteDeveloperReplacesIdentity(t *testing.T) {
 		t.Errorf(".developer 应记入 Updated，实际 %v", res.Updated)
 	}
 
-	// bob 的 workspace 目录被建出来（上游 init_developer.py 的语义）。
-	if _, err := os.Stat(filepath.Join(root, DirWorkflow, DirWorkspace, "bob")); err != nil {
-		t.Errorf("bob 的 workspace 目录缺失: %v", err)
+	// §49.6：fresh init 不再铺设 workspace 工作区与逐会话记录目录。
+	// 记录目录在首次写入时 MkdirAll，workspace 只作为旧仓库的只读历史存在。
+	if _, err := os.Stat(filepath.Join(root, DirWorkflow, DirWorkspace)); !os.IsNotExist(err) {
+		t.Errorf("fresh init 不该建 workspace 目录（err=%v）", err)
+	}
+	if _, err := os.Stat(SessionRecordsDir(root)); !os.IsNotExist(err) {
+		t.Errorf("fresh init 不该预建 sessions 目录（err=%v）", err)
 	}
 }
 
