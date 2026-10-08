@@ -151,12 +151,11 @@ func repoFileExists(repoRoot, p string) bool {
 // evidenceCard 是 research 报告头部的登记表（§47.1）。解析不求全：
 // 只取 doctor 要校验的键，卡内多余键原样忽略。
 type evidenceCard struct {
-	has           bool // 文件带闭合的 frontmatter
-	status        string
-	revision      string
-	paths         []string // sources[].path
-	hasSourcesKey bool
-	badEntry      bool // sources 列表项存在但没有 path 键
+	has      bool // 文件带闭合的 frontmatter
+	status   string
+	revision string
+	paths    []string // sources[].path
+	badEntry bool     // sources 列表项存在但没有 path 键
 }
 
 // parseEvidenceCard 手写解析，不引 YAML 依赖：卡的键集固定
@@ -196,7 +195,6 @@ func parseEvidenceCard(content string) evidenceCard {
 		case strings.HasPrefix(trimmed, "auto:"):
 			inSources = false
 		case strings.HasPrefix(trimmed, "sources:"):
-			card.hasSourcesKey = true
 			inSources = true
 		case inSources && strings.HasPrefix(trimmed, "- "):
 			if strings.HasPrefix(trimmed, "- path:") {

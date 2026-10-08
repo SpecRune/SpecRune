@@ -193,7 +193,7 @@ func TestParseEvidenceCard(t *testing.T) {
 		{
 			name: "模板示例卡（带行内注释）",
 			in:   "---\nstatus: VERIFIED            # VERIFIED | INCONCLUSIVE | NOT_FOUND\nsources:                    # files\n  - path: core/x.go\n    lines: 654-682\nrevision: a1b2c3d           # git rev\n---\n",
-			want: evidenceCard{has: true, status: "VERIFIED", revision: "a1b2c3d", paths: []string{"core/x.go"}, hasSourcesKey: true},
+			want: evidenceCard{has: true, status: "VERIFIED", revision: "a1b2c3d", paths: []string{"core/x.go"}},
 		},
 		{
 			name: "无 frontmatter",
@@ -210,7 +210,7 @@ func TestParseEvidenceCard(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := parseEvidenceCard(tc.in)
 			if got.has != tc.want.has || got.status != tc.want.status || got.revision != tc.want.revision ||
-				got.hasSourcesKey != tc.want.hasSourcesKey || got.badEntry != tc.want.badEntry {
+				got.badEntry != tc.want.badEntry {
 				t.Fatalf("got %+v, want %+v", got, tc.want)
 			}
 			if len(got.paths) != len(tc.want.paths) {
