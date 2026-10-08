@@ -378,11 +378,19 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 				// 「过期」不可能不被看见。重核动作仍归 agent，core 只做
 				// 提示词覆盖不了的版本差计算。
 				if notice := researchStaleNotice(repoRoot, m, headOf); notice != "" {
-					m.Block = insertAfterHeader(m.Block, notice)
-					m.Bytes += len(notice) + 1
-					budget.Add(len(notice) + 1)
-					res.Warnings = append(res.Warnings, fmt.Sprintf(
-						"research 报告已过期，注入块内已标注（§49.1）: %s", m.Rel))
+					// 预算护栏：notice 是在物化判定之后加的账，无条件插入
+					// 会顶穿 max_total_bytes——放不下时降级为 res.Warnings，
+					// fail-visible 但不破顶。
+					if budget.HasRoom(len(notice) + 1) {
+						m.Block = insertAfterHeader(m.Block, notice)
+						m.Bytes += len(notice) + 1
+						budget.Add(len(notice) + 1)
+						res.Warnings = append(res.Warnings, fmt.Sprintf(
+							"research 报告已过期，注入块内已标注（§49.1）: %s", m.Rel))
+					} else {
+						res.Warnings = append(res.Warnings, fmt.Sprintf(
+							"research 报告已过期，但注入预算已耗尽，块内未能标注（§49.1）: %s", m.Rel))
+					}
 				}
 				res.Entries = append(res.Entries, SnapshotEntry{
 					File:      m.Rel,
@@ -933,7 +941,8 @@ func isResearchDoc(rel string) bool {
 // researchStaleNotice 按 §49.1 判定一份已物化的 research 报告是否过期，
 // 过期则返回注入块内的警告文本；空串表示不标注——无卡（旧格式，
 // doctor 已单独警告）、卡缺 revision、非 git（head 为空串）或锚定的
-// rev 正是当前 HEAD。全部 fail-soft：环境问题与「没写卡」都不是过期。
+// rev 与当前 HEAD 相符（等值或短缩写前缀）。全部 fail-soft：环境问题
+// 与「没写卡」都不是过期。
 func researchStaleNotice(repoRoot string, m materialized, head func() string) string {
 	if !isResearchDoc(m.Rel) {
 		return ""
@@ -948,7 +957,10 @@ func researchStaleNotice(repoRoot string, m materialized, head func() string) st
 		return ""
 	}
 	cur := head()
-	if cur == "" || cardRev == cur {
+	// 缩写也算新鲜：卡里的 revision 可能是 HEAD 的缩写形态（手写卡、
+	// 外部工具落盘都常见 7~12 位短 rev），与 HEAD 等值或为其前缀都算
+	// 锚定当前——全量比对会把短 rev 永久误标过期。
+	if cur == "" || cardRev == cur || strings.HasPrefix(cur, cardRev) {
 		return ""
 	}
 	return fmt.Sprintf("> [Trellis] 证据卡过期（§49.1）：报告锚定 rev %s，当前 HEAD %s。"+
@@ -964,7 +976,8 @@ func insertAfterHeader(block, notice string) string {
 }
 
 // shortRev 缩写 rev 到 12 位：警告是给人/agent 扫读的，全 40 位只会把
-// 两个 rev 的对比埋掉。比对始终用全量，缩写只出现在文案里（§49.1）。
+// 两个 rev 的对比埋掉。新鲜比对容忍卡侧短缩写（前缀即锚定当前，见
+// researchStaleNotice），缩写在文案里也只有展示意义（§49.1）。
 func shortRev(rev string) string {
 	if len(rev) > 12 {
 		return rev[:12]

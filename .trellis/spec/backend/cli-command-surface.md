@@ -403,7 +403,7 @@ if err != nil { return err }
 
 **本文件只记录，不裁决。**
 
-## 13. 契约：主题优先 `--package` 的两本账对称（需求规格 §57）
+## 13. 契约：主题优先 `--package` 的两本账对称
 
 派发侧与消费侧共用**同一个 flag、同一份语义**——两本账（dispatch 底单
 与调查员实际收到的编译块）由**调用方对称传参**保证一致，core 不做跨
@@ -423,7 +423,7 @@ specrune context compile --role <role> [--package <pkg,...>]
 | 解析 | 逗号分隔、逐段 trim（`splitPackageFlag`）；空串=无声明 |
 | 生效范围 | 仅 `research` 角色生效；其他角色静默忽略（不报错） |
 | slug 自动提升 | 仅 dispatch：slug 按 `-_.` 切段，段名恰为规范包名即提升（`desktop-remote-terminal` → `desktop`），与显式声明合并去重 |
-| 装配语义 | 优先包每轮取 1 个、普通包每 2 轮取 1 个（吞吐×2）；无优先时逐位退化为 §54 纯轮转 |
+| 装配语义 | 优先包每轮取 1 个、普通包每 2 轮取 1 个（吞吐×2）；无优先时逐位退化为纯轮转 |
 | 拼错包名 | **不静默**：与 `.trellis/spec/` 实际包目录取交集，未知名进告警——dispatch 打 stderr，compile 进 stdout 单行 JSON 的 `warnings` 键（`omitempty`，四键恒在的老契约不破坏） |
 | dispatch stdout | 单行摘要 `底单已落: <path>（进 N 条 \| 仅索引行 M 条: backend 9/…）`；M=0 时尾段为「无裁剪」。**不再是裸路径行**（旧断言按此更新） |
 | 落盘对账 | 底单 JSON 记 `priorityPkgs`（验证后的有效集，字典序）；无信号时省键（老底单 schema 不漂移） |

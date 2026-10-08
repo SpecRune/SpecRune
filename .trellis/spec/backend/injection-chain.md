@@ -236,14 +236,19 @@ SESSION CONTEXT (VOLATILE)
 > 「**为什么选中它**」，而 `Dropped` 里的 `reason` 是「**为什么没注入**」。
 > 两个语义的字段名相同、值域不同。改字段时不要把它们合流。
 
-### research 报告的过期标注（需求规格 §49，2026-10-07 加）
+### research 报告的过期标注（2026-10-07 加）
 
 物化成功的 research 报告（路径在 `.trellis/tasks/<task>/research/` 下的
 .md，**不问来源**——manifest / scope / 目录展开一视同仁）多一道版本核对：
-卡内 `revision` ≠ 当前 HEAD → 注入块**标题行之后**插入过期警告（含锚定
-rev、当前 HEAD、消费规则三要素，rev 用 12 位缩写，`researchStaleNotice`）。
-警告字节计入 `budget`，`Bytes` 同步增长，`Warnings` 记一条，快照 Hash/Stable
-相应变化——过期状态本身就是内容。
+卡内 `revision` 与当前 HEAD 不相符 → 注入块**标题行之后**插入过期警告
+（含锚定 rev、当前 HEAD、消费规则三要素，rev 用 12 位缩写，
+`researchStaleNotice`）。相符的判定容忍**卡侧短缩写**：等值或 HEAD 的
+前缀都算锚定当前——手写卡、外部工具落盘常见 7~12 位短 rev，全量比对
+会把它们永久误标过期。警告字节计入 `budget`，`Bytes` 同步增长，
+`Warnings` 记一条，快照 Hash/Stable 相应变化——过期状态本身就是内容；
+预算放不下这条警告时**不插入块内**，降级为 `Warnings` 单独一条（警告
+是物化判定之后加的账，无条件插入会顶穿 `max_total_bytes`——fail-visible
+但不破顶）。
 
 **fail-soft 三分支**（返回空串，不标注）：无卡（旧格式，doctor 的账）、
 非 git / rev-parse 失败（环境问题不是过期）、rev 相符（常态）。二进制与
