@@ -101,8 +101,14 @@ func TestResearchAgentEvidenceCardConsistency(t *testing.T) {
 	}
 
 	// 安装副本与源逐字节一致：源改了、init 没跑，用户拿到的还是旧模板。
+	// 安装位不存在的仓库（如上游不收录该平台的安装副本）跳过——「存在
+	// 才锁」：锁的是「副本落后于源」，不是「仓库必须有哪些目录」。
 	for _, s := range sources {
 		raw, err := os.ReadFile(filepath.Join("..", "..", "..", filepath.FromSlash(s.dir), name))
+		if os.IsNotExist(err) {
+			t.Logf("%s 安装位（%s/%s）本仓不存在，跳过副本一致性", s.id, s.dir, name)
+			continue
+		}
 		if err != nil {
 			t.Fatalf("读 %s 安装副本失败: %v", s.id, err)
 		}
