@@ -242,7 +242,7 @@ func joinerPRDContent(developer string) string {
 		{DirWorkflow + "/.runtime/sessions/<session>.json", "session active-task state (gitignored)"},
 		{DirWorkflow + "/" + DirTasks + "/<task>/{implement,check}.jsonl", "per-task context manifests"},
 		{DirWorkflow + "/" + DirSpec + "/", "project-wide conventions (source of truth)"},
-		{DirWorkflow + "/" + DirWorkspace + "/" + slug + "/journal-*.md", "their session log, rotated periodically"},
+		{DirWorkflow + "/" + DirSessions + "/<id>.md", "session records, one authoritative file per session"},
 	} {
 		b.WriteString("- " + bq(row[0]) + " — " + row[1] + "\n")
 	}
@@ -255,8 +255,8 @@ func joinerPRDContent(developer string) string {
 	b.WriteString("- Teaching them the business code is not your job in this onboarding; the README and their ")
 	b.WriteString("teammates handle that.\n\n")
 	b.WriteString("### 4. Their assigned work\n\n")
-	b.WriteString("- Check whether " + bq(DirWorkflow+"/"+DirWorkspace+"/"+slug+"/") + " already exists — if it ")
-	b.WriteString("does, that's their journal from another machine, which is worth mentioning.\n")
+	b.WriteString("- Check whether " + bq(DirWorkflow+"/"+DirSessions+"/") + " already exists — if it ")
+	b.WriteString("does, that's their session history from another machine, which is worth mentioning.\n")
 	b.WriteString("- Run " + bq("specrune task list --assignee "+developer) + " to show tasks assigned to them.\n")
 	b.WriteString("- Remind them that the \"My Tasks\" section appears in the session-start context on every ")
 	b.WriteString("new session.\n\n")
