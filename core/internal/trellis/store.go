@@ -11,7 +11,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 )
 
 // =============================================================================
@@ -40,12 +39,6 @@ func StripBlank(v string) string { return strings.Trim(v, BlankChars) }
 const PyBlankChars = "\t\n\v\f\r\x1c\x1d\x1e\x1f \u0085\u00a0\u1680" +
 	"\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
 	"\u2028\u2029\u202f\u205f\u3000"
-
-// PyRStrip 等价于 Python 的 `s.rstrip()`。
-func PyRStrip(v string) string { return strings.TrimRight(v, PyBlankChars) }
-
-// PyStrip 等价于 Python 的 `s.strip()`。
-func PyStrip(v string) string { return strings.Trim(v, PyBlankChars) }
 
 // =============================================================================
 // task.json 序列化
@@ -1467,19 +1460,4 @@ func copyTree(src, dst string) error {
 		}
 	}
 	return nil
-}
-
-// DirMTime 返回目录内容的最新修改时间（用于看板排序的兜底）。
-func DirMTime(dir string) time.Time {
-	var newest time.Time
-	_ = filepath.Walk(dir, func(_ string, info os.FileInfo, err error) error {
-		if err != nil || info == nil {
-			return nil
-		}
-		if info.ModTime().After(newest) {
-			newest = info.ModTime()
-		}
-		return nil
-	})
-	return newest
 }

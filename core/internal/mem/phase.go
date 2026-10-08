@@ -121,15 +121,6 @@ func AppendTaskEvents(events *[]TaskEvent, command, timestamp string, turnIndex 
 	}
 }
 
-// ParseTaskPyCommand 只取第一个匹配，没有则返回 ok=false。
-func ParseTaskPyCommand(cmd string) (ParsedTaskCommand, bool) {
-	all := ParseTaskPyCommands(cmd)
-	if len(all) == 0 {
-		return ParsedTaskCommand{}, false
-	}
-	return all[0], true
-}
-
 func parseRestOfTaskCommand(action, restRaw string) ParsedTaskCommand {
 	args := SplitShellArgs(restRaw)
 	if action == "create" {

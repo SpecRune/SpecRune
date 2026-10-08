@@ -11,7 +11,6 @@ import (
 // 配置默认值（与上游 config.py 逐项对齐）。
 const (
 	DefaultSessionCommitMessage = "chore: record session"
-	DefaultMaxJournalLines      = 2000
 	DefaultSessionAutoCommit    = true
 	DefaultCodexDispatchMode    = "auto"
 
@@ -79,20 +78,6 @@ func (c *Config) SessionCommitMessage() string {
 		}
 	}
 	return DefaultSessionCommitMessage
-}
-
-// MaxJournalLines 返回 `max_journal_lines` 配置值（默认 2000）。
-//
-// SpecRune 不再追加/轮转 journal（需求规格 §49），本方法已无消费者；保留是为了让
-// 上游共享键 `max_journal_lines` 仍能被解析、键值集合不变（模板仍写出该键，见
-// DefaultConfigYAML）。
-func (c *Config) MaxJournalLines() int {
-	if v, ok := c.lookup("max_journal_lines"); ok {
-		if n, ok := toInt(v); ok && n > 0 {
-			return n
-		}
-	}
-	return DefaultMaxJournalLines
 }
 
 // SessionAutoCommit 返回是否对会话记录 / 任务归档做自动提交。
@@ -214,14 +199,6 @@ func (c *Config) GitPackages() map[string]string {
 
 // IsMonorepo 表示是否配置了 packages。
 func (c *Config) IsMonorepo() bool { return c.Packages() != nil }
-
-// SpecBase 返回 spec 目录相对 `.trellis/` 的路径。
-func (c *Config) SpecBase(pkg string) string {
-	if pkg == "" {
-		return DirSpec
-	}
-	return DirSpec + "/" + pkg
-}
 
 // SpecScope 返回规范注入的包范围，可为 "active_task"、包名列表或 nil。
 func (c *Config) SpecScope() any {
