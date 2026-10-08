@@ -305,6 +305,18 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	// res.Warnings 只走 stderr——子代理读不到 stderr。
 	var manifestWarnings []string
 	if agent == "research" {
+		// 两本账闭环（§57）：未显式声明优先包（nil）时，采用本任务最近
+		// 一张派发底单的有效集——dispatch 落账与 compile 消账共用同一份
+		// 信号，派发命令只要带 --task（三平台扩展现状如此）就自动闭环。
+		// 显式 --package 优先，底单不覆盖人的决定；采用来源必须出声
+		// （Warnings），静默加权等于让对账失真。
+		if p.PriorityPkgs == nil {
+			if pkgs, recRel := latestDispatchPriority(repoRoot, taskDir); len(pkgs) > 0 {
+				p.PriorityPkgs = pkgs
+				res.Warnings = append(res.Warnings, fmt.Sprintf(
+					"已采用派发底单 %s 的优先包（--package 未显式声明）: %s", recRel, strings.Join(pkgs, ", ")))
+			}
+		}
 		priority := make(map[string]bool, len(p.PriorityPkgs))
 		if len(p.PriorityPkgs) > 0 {
 			// 拼错的包名告警不静默（§57）：以为优先了实际没有比不传更糟。
