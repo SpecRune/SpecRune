@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -78,6 +79,13 @@ func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (Dispat
 	}
 
 	priority := mergePriorityPkgs(explicitPriority, slugPriorityPkgs(repoRoot, slug))
+	if priority == nil {
+		// 派发语境的「无信号」是显式结论（--package 与 slug 都算过了），
+		// 不是「未声明」：转空切片，防止 CompileContext 的底单回填把
+		// 上一张底单的主题继承进本次编译——加权了却不落账，两本账
+		// 反向断裂。nil 只属于没有派发语境的裸 compile。
+		priority = []string{}
+	}
 
 	// agent=research 的编译不需要活跃任务指针，但底单必须有任务（§50.1：
 	// 底单的价值在于与任务 research/ 对账），上面已解析出 taskDir。
@@ -141,6 +149,46 @@ func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (Dispat
 	}
 	rec.Path = path
 	return rec, nil
+}
+
+// latestDispatchPriority 读 taskDir/.dispatch/ 下最新一张底单（按
+// created_at，RFC3339 字典序即时间序），返回其有效优先包与底单相对
+// 仓库根的路径。没有底单、最新底单无信号、任务目录缺席、解析失败
+// 一律返回空——采用失败就退化纯轮转，不报错：旧底单 schema 漂移
+// 不是消费侧的错。无信号也返回空（不回溯更早的有信号底单——最近
+// 一次派发没带主题，就是明确的「无主题」）。
+func latestDispatchPriority(repoRoot, taskDir string) ([]string, string) {
+	if taskDir == "" {
+		return nil, ""
+	}
+	dir := filepath.Join(taskDir, DirDispatch)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, ""
+	}
+	var newest DispatchRecord
+	var newestName string
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		raw, rerr := os.ReadFile(filepath.Join(dir, e.Name()))
+		if rerr != nil {
+			continue
+		}
+		var rec DispatchRecord
+		if jerr := json.Unmarshal(raw, &rec); jerr != nil {
+			continue
+		}
+		if newestName == "" || rec.CreatedAt > newest.CreatedAt {
+			newest, newestName = rec, e.Name()
+		}
+	}
+	if newestName == "" || len(newest.PriorityPkgs) == 0 {
+		return nil, ""
+	}
+	rel, _ := filepath.Rel(repoRoot, filepath.Join(dir, newestName))
+	return newest.PriorityPkgs, filepath.ToSlash(rel)
 }
 
 // slugPriorityPkgs 把 slug 的分隔段（-_. 切开）恰为规范包名的提升为

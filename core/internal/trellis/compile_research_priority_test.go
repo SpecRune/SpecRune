@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // compile_research_priority_test.go 锁住需求规格 §57：research 装配的
@@ -126,5 +127,92 @@ func TestCompileResearchPriorityTypoWarns(t *testing.T) {
 		if strings.Contains(w, "backend") {
 			t.Fatalf("合法包 backend 不应告警: %v", res.Warnings)
 		}
+	}
+}
+
+// TestCompileAdoptsLatestDispatchPriority：两本账闭环——dispatch 落了带
+// 信号的底单，裸 compile（--package 未声明）自动采用该底单的优先包；
+// 显式 --package 优先，底单不覆盖人的决定。Block 与「显式传同参数」
+// 逐字节相等，等价性由对照锁死，不靠重新推导装配序。
+func TestCompileAdoptsLatestDispatchPriority(t *testing.T) {
+	root, taskDir := compileFixture(t, "adopt")
+	writeSpecFile(t, root, ".trellis/spec/backend/index.md", "# backend\n")
+	writeSpecFile(t, root, ".trellis/spec/desktop/index.md", "# desktop\n")
+
+	if _, err := Dispatch(root, taskDir, "desktop-remote-terminal", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// 显式优先：底单记 desktop、显式要 backend——不采用底单。
+	res, err := CompileContext(CompileParams{
+		RepoRoot: root, TaskRef: taskDir, Agent: "research", PriorityPkgs: []string{"backend"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasPrefixIn(res.Warnings, "已采用派发底单") {
+		t.Fatalf("显式 --package 优先，不应采用底单: %v", res.Warnings)
+	}
+	if res.Block != compileForWithPriority(t, root, taskDir, []string{"backend"}).Block {
+		t.Fatal("显式声明的编译不应受底单影响")
+	}
+
+	// 裸 compile：采用底单的 desktop，采用来源进 Warnings。
+	res, err = CompileContext(CompileParams{RepoRoot: root, TaskRef: taskDir, Agent: "research"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasPrefixIn(res.Warnings, "已采用派发底单") || !strings.Contains(strings.Join(res.Warnings, " "), "desktop") {
+		t.Fatalf("裸 compile 应采用底单优先包并出声: %v", res.Warnings)
+	}
+	if res.Block != compileForWithPriority(t, root, taskDir, []string{"desktop"}).Block {
+		t.Fatal("底单回填的编译应与显式声明同参数等价（Block 逐字节相等）")
+	}
+
+	// 无底单的任务不回填：退化为既有纯轮转，无采用告警。
+	root2, taskDir2 := compileFixture(t, "adopt-none")
+	writeSpecFile(t, root2, ".trellis/spec/backend/index.md", "# backend\n")
+	writeSpecFile(t, root2, ".trellis/spec/desktop/index.md", "# desktop\n")
+	res, err = CompileContext(CompileParams{RepoRoot: root2, TaskRef: taskDir2, Agent: "research"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasPrefixIn(res.Warnings, "已采用派发底单") {
+		t.Fatalf("无底单不应有采用告警: %v", res.Warnings)
+	}
+}
+
+// TestDispatchBlankDoesNotInheritStalePriority：派发语境的「无信号」是
+// 显式结论——本单不继承上一张底单的主题加权（否则上下文加权了、底单
+// 却记空，两本账反向断裂），最近无信号底单也不让后续裸 compile 回溯
+// 更早的信号。
+func TestDispatchBlankDoesNotInheritStalePriority(t *testing.T) {
+	root, taskDir := compileFixture(t, "blank")
+	writeSpecFile(t, root, ".trellis/spec/backend/index.md", "# backend\n")
+	writeSpecFile(t, root, ".trellis/spec/desktop/index.md", "# desktop\n")
+
+	if _, err := Dispatch(root, taskDir, "desktop-remote-terminal", nil); err != nil {
+		t.Fatal(err)
+	}
+	// created_at 是秒精度：隔开两单让「最新」判定不落进同秒并列。
+	time.Sleep(1100 * time.Millisecond)
+	rec, err := Dispatch(root, taskDir, "plain-topic", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.PriorityPkgs) != 0 {
+		t.Fatalf("无信号派发不应继承旧底单主题，实际 %v", rec.PriorityPkgs)
+	}
+
+	// 最近底单无信号：裸 compile 不回溯更早的 desktop 信号。
+	res, err := CompileContext(CompileParams{RepoRoot: root, TaskRef: taskDir, Agent: "research"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasPrefixIn(res.Warnings, "已采用派发底单") {
+		t.Fatalf("最近底单无信号时不应采用更早的信号: %v", res.Warnings)
+	}
+	if res.Block != compileForWithPriority(t, root, taskDir, []string{}).Block {
+		t.Fatal("无信号裸编译应等于纯轮转形态")
 	}
 }
