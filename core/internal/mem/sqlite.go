@@ -411,9 +411,6 @@ func classifySQLiteOpenError(mainPath string, err error) error {
 // 读取
 // -----------------------------------------------------------------------------
 
-// DBPath 返回该读取器打开的文件路径。
-func (db *SQLiteReadOnly) DBPath() string { return db.dbPath }
-
 // Close 释放句柄（含临时副本的清理）。
 func (db *SQLiteReadOnly) Close() error {
 	if db == nil || db.closed {

@@ -14,9 +14,6 @@ import (
 // OkMark 带成功色的成功符号（绿 ✓，ASCII 档为 +）。
 func (e *Env) OkMark() string { return e.OkText(e.Sym(SymOK)) }
 
-// ErrMark 带错误色的错误符号（红 ✗，ASCII 档为 x）。
-func (e *Env) ErrMark() string { return e.Danger(e.Sym(SymErr)) }
-
 // OK 成功反馈行：绿 ✓ + 默认色文本 + 实体名 bold（§20）。
 // entity 非空时以「: entity」接在文本后——格式串里不要再放实体占位。
 func (e *Env) OK(entity, format string, args ...any) {
