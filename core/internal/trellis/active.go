@@ -912,18 +912,6 @@ var errNoSessionIdentity = fmt.Errorf("无法确定会话身份，无法绑定�
 // ErrNoSessionIdentity 供调用方判定错误类别。
 func ErrNoSessionIdentity() error { return errNoSessionIdentity }
 
-// ClearActiveTask 通过删除会话文件清空活跃任务（不改任务状态）。
-func ClearActiveTask(repoRoot string, o ResolveOptions) {
-	contextKey := ResolveContextKeyFull(o)
-	if contextKey == "" {
-		return
-	}
-	path := SessionPath(repoRoot, contextKey)
-	if _, err := os.Stat(path); err == nil {
-		_ = os.Remove(path)
-	}
-}
-
 // ClearTaskFromSessions 删除所有指向该任务的会话文件，返回删除数量。
 //
 // 是**删除文件**而不是清掉文件里的键：会话文件的存在本身就是「这个会话
@@ -1110,18 +1098,6 @@ type ContextKeyParams struct {
 	Platform string
 	// Env 允许注入自定义环境（测试用）；为 nil 时读进程环境
 	Env func(string) string
-}
-
-// ResolveContextKey 是 ResolveContextKeyFull 的便捷包装。
-func ResolveContextKey(p ContextKeyParams) string {
-	return ResolveContextKeyFull(ResolveOptions{
-		ContextKeyOverride: p.Explicit,
-		Platform:           p.Platform,
-		Env:                p.Env,
-		// 便捷包装保持「不查票据」：票据需要命令名与任务引用才成立，
-		// 没有这两样时查找只会白白读一遍目录。
-		AllowEnvironmentContext: true,
-	})
 }
 
 // ListSessions 列出所有会话文件，供看板展示。

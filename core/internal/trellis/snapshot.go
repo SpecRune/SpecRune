@@ -431,11 +431,6 @@ func pruneSnapshotFiles(repoRoot string) {
 	}
 }
 
-// CountSnapshots 返回磁盘上的快照数量。
-func CountSnapshots(repoRoot string) int {
-	return len(readSnapshotIndex(repoRoot).Items)
-}
-
 // =============================================================================
 // 差异
 // =============================================================================

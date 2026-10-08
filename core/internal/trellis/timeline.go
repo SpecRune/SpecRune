@@ -246,25 +246,6 @@ func journalFileNum(base string) int {
 	return 0
 }
 
-// parseTimelineFile 解析一个 journal 文件的全部条目。
-//
-// 单条解析不出就跳过该条，不整体失败：journal 是用户数据，可能被手改，一条畸形
-// 条目不该让整条时间线消失。
-func parseTimelineFile(path string) []TimelineEntry {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	var out []TimelineEntry
-	for _, chunk := range splitTimelineEntries(PyReadLines(string(raw))) {
-		e := parseTimelineEntry(chunk)
-		if e.Num > 0 {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
 type timelineChunk struct {
 	lines []string
 }
