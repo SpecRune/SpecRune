@@ -14,36 +14,27 @@ import (
 	"time"
 )
 
-// 本文件是上游 `.trellis/scripts/add_session.py` 的等价实现。
+// 本文件实现「记录一次会话」：把收尾证据写成一条逐会话权威记录
+// `.trellis/sessions/<id>.md`（需求规格 §49）。
 //
 // 为什么值得为它单独写一份「重实现」而不是「调一下上游脚本」：
 //
 //  1. **它是工作流的收尾动作**。前面所有步骤（建任务、跑子代理、检查）
-//     产生的证据，最终都要落到这两份文件上：`workspace/<dev>/journal-N.md`
-//     与同目录的 `index.md`。这两份文件的形状是给人读的，也是给下一次
-//     会话的 model 读的。
-//  2. **它有重试语义**。一次记录跨了「追加 journal」「重写 index」「自动
-//     提交」三个动作，任何一步都可能被中断（Ctrl-C、git 报错、断电）。
-//     上游用「指纹标记 + 状态分类」把这做成可重入的：重跑同一条命令会
-//     接着做剩下的事，而不是追加第二条记录。这套语义必须逐字节复刻——
-//     指纹是按输入算出来的哈希，只要有一处规范化规则不同，上游写的标记
-//     我们就认不出来，于是「重试」变成「重复记录」。
-//  3. **编号要跨分支收敛**。只从工作树推导会话编号，会让两个各记一笔的
-//     分支在合并后出现两个 `## Session 7:`。上游用「把默认分支与其它本地
-//     头的已记录状态并进来取最大」解决，代价是一次 `git grep`。
+//     产生的证据，最终都要落到这一份记录上。它给人读，也给下一次会话的
+//     model 读。
+//  2. **它有重试语义**。一次记录跨了「写记录文件」与「自动提交」两步，
+//     任何一步都可能被中断（Ctrl-C、git 报错、断电）。收敛键是记录头里的
+//     session 标识：重跑同一条命令覆盖同一条记录，而不是写下第二条。
+//  3. **它不依赖全局计数器**。显示序号 `#N` 是读侧（timeline.go）把逐会话
+//     记录与旧 journal 双代合并后按时间投影出来的，稳定 ID 才是唯一寻址——
+//     并行会话 / worktree 各写各的文件，合并不会撞号。
 //
 // 复刻清单（任何一条错了都会产生静默的、只在特定路径上出现的差异）：
 //
-//   - 指纹：`json.dumps(payload, sort_keys=True, ensure_ascii=False)` 的
-//     字节序列 → sha256 → 前 16 位十六进制。Python 的分隔符是 `", "` /
-//     `": "`（带空格），与 Go `encoding/json` 的紧凑输出不同，所以这里有
-//     一个小的 Python 兼容序列化器。
-//   - 标记：`<!-- trellis-session: v=2 fp=<16hex> -->`，历史标记无 `v=`。
-//   - 换行：journal 与 index 都走 `write_text_atomic`（Python 文本模式），
-//     在 Windows 上是 CRLF。
-//   - `index.md` 的三个 `@@@auto:` 区块：缺 `@@@auto:current-status` 直接
-//     失败退出，而不是「尽力而为地补一个」。
-//   - 自动提交只 stage 明确列举的产品路径，且**永不**用 `git add -f` 重试。
+//   - 记录格式 = YAML 风格 frontmatter + 与 journal 同构的正文章节，读侧的
+//     字段抽取规则原样可用（sessionrecord.go）。
+//   - 自动提交只 stage 明确列举的产品路径（本次记录 + 当前任务目录），且
+//     **永不**用 `git add -f` 重试。
 
 // =============================================================================
 // 常量与状态
@@ -89,8 +80,8 @@ var (
 //
 // 两个字段必须成对出现，且主题必须来自本地对象库或调用方显式给出。
 // 上游在这一点上很硬：解析不了的 OID 直接让整条命令失败，**不写占位文案**。
-// 理由是一旦允许「无法解析」写成一句人话，journal 里就会混进永远查不实的
-// 证据，而 journal 的价值恰恰在于它可被追溯。
+// 理由是一旦允许「无法解析」写成一句人话，记录里就会混进永远查不实的
+// 证据，而记录的价值恰恰在于它可被追溯。
 type CommitEvidence struct {
 	OID     string `json:"oid"`
 	Subject string `json:"subject"`
@@ -134,8 +125,8 @@ type SessionRecordOptions struct {
 type SessionRecordResult struct {
 	// Session 是记录在合并投影里的显示序号（#N，读侧派生；写入后即时计算）。
 	Session int `json:"session"`
-	// Journal 是记录文件名（`<id>.md`）。
-	Journal string `json:"journal"`
+	// Record 是记录文件名（`<id>.md`）。
+	Record string `json:"record"`
 	// State 是记录状态（recorded / pending / committed）。
 	State string `json:"state"`
 	// Commit 是自动提交的结局（committed / skipped / blocked / failed）。
@@ -184,8 +175,7 @@ func (r *recorder) logf(format string, args ...any) {
 //     `\n`。直接用 `strings.Split` 会把 CRLF 文件的每一行都留一个尾随
 //     `\r`，随后写回的正文里就多了一堆看不见的回车。
 //   - 结尾的换行**不产生**一个空行：`"a\n".splitlines()` 是 `['a']`。
-//     差这一条，行数统计会永远多 1，进而让「是否该轮转 journal」的判断
-//     在临界点上提前一轮。
+//     差这一条，行数统计会永远多 1。
 func PyReadLines(raw string) []string {
 	if raw == "" {
 		return nil
@@ -377,7 +367,7 @@ func escapeMarkdownCell(text string) string {
 // 分支与包
 // =============================================================================
 
-// resolveSessionBranch 解析 journal 里要写的分支，不轻信过期的 task.json。
+// resolveSessionBranch 解析记录里要写的分支，不轻信过期的 task.json。
 func (r *recorder) resolveSessionBranch(cliBranch string, task *TaskInfo) string {
 	if cliBranch != "" {
 		return cliBranch
@@ -813,7 +803,7 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 
 	out = SessionRecordResult{
 		Session: sessionRecordNum(repoRoot, id),
-		Journal: id + ".md",
+		Record:  id + ".md",
 		State:   SessionStateRecorded,
 		Resumed: exists,
 		Branch:  branch,

@@ -246,7 +246,7 @@ func TestGuidesIndexDoesNotReferenceCrossPlatform(t *testing.T) {
 
 // TestSpecDocsAreLF 锁定规范文档按字面写出（LF）。
 //
-// 这组文件与 task.json / journal 分属两个写入器，换行行为不同。用错了不会
+// 这组文件与 task.json / 会话记录分属两个写入器，换行行为不同。用错了不会
 // 报错，只会在每次工具切换时把整篇文档重写一遍。
 func TestSpecDocsAreLF(t *testing.T) {
 	_, root := initInto(t, map[string]string{

@@ -51,7 +51,7 @@ func TestAddSessionWritesRecordNoIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("无身份时记录不该失败: %v", err)
 	}
-	if res.Journal == "" || res.Session != 1 {
+	if res.Record == "" || res.Session != 1 {
 		t.Errorf("结果不对: %+v", res)
 	}
 
@@ -170,9 +170,9 @@ func TestAddSessionRecordAppearsInInjection(t *testing.T) {
 	if !strings.Contains(stable, "## RECENT SESSIONS") || !strings.Contains(stable, "注入可见") {
 		t.Errorf("stable 段应含新记录:\n%s", stable)
 	}
-	// JOURNAL 段形状不变（volatile），旧 journal 为空时给明确提示。
+	// 记录只进 stable：volatile 段不该复述会话标题（那是每轮白付字节）。
 	vol := RenderSessionVolatile(ctx, &Config{})
-	if !strings.Contains(vol, "## JOURNAL FILE") {
-		t.Errorf("JOURNAL 段形状应不变:\n%s", vol)
+	if strings.Contains(vol, "注入可见") {
+		t.Errorf("volatile 段不该含会话记录:\n%s", vol)
 	}
 }

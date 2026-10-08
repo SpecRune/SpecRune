@@ -9,18 +9,20 @@
 # Session Recording
 #-------------------------------------------------------------------------------
 
-# Commit message used when auto-committing journal / index changes.
+# Commit message used when auto-committing session record / task-archive changes.
 session_commit_message: "chore: record session"
 
-# Maximum lines per journal file before rotating to a new one.
+# Legacy (upstream reader compat): max lines per journal file before rotating.
+# SpecRune no longer appends or rotates journal files; kept so upstream readers
+# see the same key set.
 max_journal_lines: 2000
 
 #-------------------------------------------------------------------------------
 # Session Auto-Commit
 #-------------------------------------------------------------------------------
 
-# Whether scripts auto-stage and auto-commit journal / task-archive changes.
-#   true  (default): stage + commit after a journal write or a task archive.
+# Whether scripts auto-stage and auto-commit session record / task-archive changes.
+#   true  (default): stage + commit after a session record write or a task archive.
 #   false:           write files to disk only; you review and commit yourself.
 # Set to false if .trellis/ is intentionally gitignored in your project.
 # session_auto_commit: true

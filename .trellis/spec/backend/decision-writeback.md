@@ -123,7 +123,7 @@ func autoCommitArchive(taskName, repoRoot string,
 |---|---|---|
 | **抽取**（纯读，无副作用） | `:997`，**刻意放在 `if fileExists(taskJSON)` 之外** | `task.json` 缺失/坏掉的任务**仍然应该被归档**，把抽取关在 `else` 里会让这类任务**静默零留痕且零告警**（`:991-994`） |
 | **落盘**（有副作用） | `:1097-1103`，**排在 `moveDir` 成功之后** | 绝不留下指向**未归档**任务的孤儿记录（`:1090-1093`）。落盘函数只做 `mkdirAll` + `WriteFileAtomic` + `filepath.Rel`，三者都不会把 archive 失败变成假成功 |
-| **落盘失败** | 只进 `res.Warnings`，**归档继续** | 需求规格 §44 D4：任务已经归档时「记录失败不该让摘要丢失」——摘要留在 journal，退出前提示 |
+| **落盘失败** | 只进 `res.Warnings`，**归档继续** | 需求规格 §44 D4：任务已经归档时「记录失败不该让摘要丢失」——摘要留在会话记录，退出前提示 |
 
 > **抽取必须无修改副作用**（`decisionrecord.go:145-148`）：`prepareDecisionRecord`
 > 跑在整段复制、拼装新 `task.json`、`validateBranchMetadata` **之前**。

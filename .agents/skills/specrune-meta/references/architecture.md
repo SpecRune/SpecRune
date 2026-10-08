@@ -26,10 +26,11 @@ Request triage lives here too: not every request deserves a task.
   `design.md` / `implement.md`, `research/*.md`, and the context manifests
   `implement.jsonl` / `check.jsonl` (one `{"file","reason"}` object per line).
   Finished tasks move to `tasks/archive/<YYYY-MM>/`.
-- `workspace/<developer>/` — deliberately written journals, appended by
-  `specrune session record`. Raw conversation history is not stored here; it
+- `sessions/` — one authoritative record per session (`<id>.md`), written by
+  `specrune session record`. `workspace/<developer>/` holds legacy journal and
+  index files, kept read-only. Raw conversation history is not stored here; it
   stays in the hosts' own session stores and is queried via `specrune mem`.
-- `config.yaml` — project configuration (journal shape, injection keywords,
+- `config.yaml` — project configuration (session recording, injection keywords,
   monorepo package declarations, …).
 - `.runtime/sessions/<context-key>.json` — the per-session binding to the
   active task. One binding per session, never inferred.
