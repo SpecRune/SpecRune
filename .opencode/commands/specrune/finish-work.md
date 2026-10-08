@@ -1,7 +1,7 @@
 # Finish Work
 
 Wrap up the current session: verify the tree, archive the finished task(s),
-and record the session journal. Code commits are NOT done here — they belong to
+and record the session. Code commits are NOT done here — they belong to
 the workflow's commit step and must already be in history before you start.
 
 That step is named rather than numbered on purpose: step numbers differ per
@@ -29,9 +29,10 @@ Default is no; the session's bound task is archived in Step 3 regardless.
 
 ## Step 2: Sanity check — classify dirty paths
 
-Filter out paths under `.trellis/workspace/` and `.trellis/tasks/` — those go
-dirty from archive and journal writes made by this very flow. For each
-remaining path, decide whether it belongs to **this task** or to **other
+Filter out paths under `.trellis/workspace/`, `.trellis/tasks/`, and
+`.trellis/sessions/` — archive and session-record writes made by this very flow
+land in `tasks/` and `sessions/`; legacy `workspace/` is read-only history. For
+each remaining path, decide whether it belongs to **this task** or to **other
 parallel work** (another terminal window, an unrelated edit):
 
 - Paths referenced in this task's `prd.md` / `implement.jsonl` /
@@ -70,7 +71,7 @@ task, which keeps its status and its empty completion date**, so archiving an
 abandoned task never rewrites it as finished. Skip this step when there is no
 task to archive.
 
-## Step 4: Record the session journal
+## Step 4: Record the session
 
 ```bash
 specrune session record --title "Session title" \
@@ -80,8 +81,8 @@ specrune session record --title "Session title" \
 ```
 
 Use the work-commit hashes from Step 1 (`git log --oneline` also shows them),
-not the archive commits from Step 3. This appends the journal entry, updates
-`workspace/index.md`, and commits.
+not the archive commits from Step 3. This writes the session record
+(`.trellis/sessions/<id>.md`) and commits.
 
 **`--next-step` is for the next session, not this one.** It is the only field
 that answers "where did I leave off" — the summary says what happened, the
@@ -89,8 +90,8 @@ Next Steps say what to do about it first. Write it for a session with no
 memory of this one: name the concrete next action, not a topic. Repeat the
 flag for several items; the first one is what gets surfaced.
 
-Journal entries written before this existed have no Next Steps. Their absence
+Session entries written before this existed have no Next Steps. Their absence
 in `specrune session log` is normal — do not go back and backfill them.
 
 Final git log order: `<the work commit>` → `chore(task): archive ...`
-→ the journal commit.
+→ the session-record commit.

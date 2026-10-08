@@ -262,7 +262,7 @@ var jsonCheckpoints = []jsonCheckpointCase{
 		}},
 
 	// ---------------- session.go：4 处，全部 gate ----------------
-	{anchor: "session.go:cmdSessionLog#1", kind: jsonGate, note: "按关键词检索 journal",
+	{anchor: "session.go:cmdSessionLog#1", kind: jsonGate, note: "按关键词检索会话",
 		run: func(t *testing.T) jsonRun {
 			return jsonCLI(jsonJournalApp(t), "session", "log", "--grep", "会话1", "--json")
 		}},

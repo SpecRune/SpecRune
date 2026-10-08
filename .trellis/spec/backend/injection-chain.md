@@ -38,14 +38,14 @@
 
 ```go
 // trellis/sessionctx.go
-type SessionBuildOptions struct{ SkipGit bool }                     // :155
+type SessionBuildOptions struct{ SkipGit bool }                     // :149
 func BuildSessionContext(repoRoot, contextKey string,
-    opts SessionBuildOptions) (*SessionContext, error)              // :172
-func RenderSessionText(ctx *SessionContext, cfg *Config) string     // :266
-func RenderSessionStable(ctx *SessionContext, cfg *Config) string   // :289
-func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string // :305
+    opts SessionBuildOptions) (*SessionContext, error)              // :166
+func RenderSessionText(ctx *SessionContext, cfg *Config) string     // :251
+func RenderSessionStable(ctx *SessionContext, cfg *Config) string   // :273
+func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string // :289
 func RenderRecordModeText(ctx *SessionContext,
-    statuses map[string]string) string                              // :529
+    statuses map[string]string) string                              // :493
 
 // trellis/context.go
 const InjectionSentinel = "<!-- trellis-hook-injected -->"          // :217
@@ -112,33 +112,32 @@ func tddWorkflowMD() string                                         // workflowt
 
 ### 三个 mode 各自的区块顺序
 
-**default（`RenderSessionText`，`sessionctx.go:266-282`）**：
+**default（`RenderSessionText`，`sessionctx.go:251-266`）**：
 
 ```
-SESSION CONTEXT          ← sessionHeader(:319)
-## DEVELOPER             ← appendDeveloperSection(:330)
+SESSION CONTEXT          ← sessionHeader(:302)
+## DEVELOPER             ← appendDeveloperSection(:313)
 ## GIT STATUS            ┐
 ## RECENT COMMITS        ┘ appendGitSection —— 根 + 每个包各一份
 ## CURRENT TASK
 ## ACTIVE TASKS
 ## MY TASKS
-## JOURNAL FILE          ← appendJournalSection(:465)
-## PACKAGES              ← 非空才追加(:277-279)
+## PACKAGES              ← 非空才追加(:261-263)
 ## PATHS                 ← appendPathsSection
 ```
 
-**stable（`RenderSessionStable`，`:289-301`）**：
+**stable（`RenderSessionStable`，`:273-285`）**：
 
 ```
 SESSION CONTEXT (STABLE)
 ## DEVELOPER
 ## PACKAGES              ← 非空才追加
-## RECENT SESSIONS       ← appendTimelineSection(:454-466)，无条目整段省略(:455-457)
+## RECENT SESSIONS       ← appendTimelineSection(:430-441)，无条目整段省略(:431-433)
                           （数据源：逐会话记录 + 旧 journal 双代合并，§49.5）
 ## PATHS
 ```
 
-**volatile（`RenderSessionVolatile`，`:305-317`）**：
+**volatile（`RenderSessionVolatile`，`:289-300`）**：
 
 ```
 SESSION CONTEXT (VOLATILE)
@@ -146,23 +145,22 @@ SESSION CONTEXT (VOLATILE)
 ## CURRENT TASK
 ## ACTIVE TASKS
 ## MY TASKS
-## JOURNAL FILE
-========================================   ← 收尾分隔线(:315)
+========================================   ← 收尾分隔线(:298)
 ```
 
 ### 三条不可调换的顺序纪律
 
-1. **`DEVELOPER` 缺失即整块截断**（`:268-271` / `:291-294`）。它是权威身份段，
+1. **`DEVELOPER` 缺失即整块截断**（`:253-256` / `:275-278`）。它是权威身份段，
    缺失时继续渲染后面的块等于把没有主人的上下文塞给模型。
    `RenderSessionVolatile` **不含**它——volatile 段在稳定段之后补，身份已给过。
-2. **`RECENT SESSIONS` 只在 stable 段**（`:454-466`）：记录与旧 journal 条目都
+2. **`RECENT SESSIONS` 只在 stable 段**（`:430-441`）：记录与旧 journal 条目都
    **会话中途永不变**（记录在收尾写一次），符合 stable 定义；放进逐轮面是白付每轮字节。
-3. **`volatile` 不重复 `PATHS`**，且尾部多一行 `====`（`:315`）与
+3. **`volatile` 不重复 `PATHS`**，且尾部多一行 `====`（`:298`）与
    `sessionHeader` 的收尾分隔线配对。改渲染函数时**两处分隔线要一起改**。
 
 ### 为什么 stable / volatile 拆开
 
-`sessionctx.go:284-288` 原文：稳定段进宿主 systemPrompt 段（**前缀缓存安全**），
+`sessionctx.go:268-272` 原文：稳定段进宿主 systemPrompt 段（**前缀缓存安全**），
 易变段走 append-only 消息（需求规格 §4.3-1）。上游为此赔过 #533 → #541 → **#595**：
 刷新动作打断了 prompt cache 前缀，缓存从 byte 0 失效。**症状表现为「成本上升」，
 与「内容陈旧」毫无关联**（`injection_invariants_test.go:80-89` 记录）。
@@ -172,9 +170,9 @@ SESSION CONTEXT (VOLATILE)
 `BuildSessionContext`——每次都要跑 git（status / for-each-ref / log），两次调用
 等于把 git 成本翻倍，而逐轮注入超时预算只有 200ms（需求规格 §4.3-3）。
 
-`SessionBuildOptions.SkipGit`（`:155-163`）就是为此存在：`mode=stable` 时 git 采集
+`SessionBuildOptions.SkipGit`（`:149-157`）就是为此存在：`mode=stable` 时 git 采集
 发生在**构建阶段**，白跑约 372ms。**代价必须记清**：开着它时默认 mode 实测约
-**466ms**（`:161`）。
+**466ms**（`:155`）。
 
 ---
 
@@ -192,7 +190,6 @@ SESSION CONTEXT (VOLATILE)
 | 逐轮注入体量测试闸门 | **15360** | `injection_invariants_test.go:18-27` |
 | 注入体量实测（stable+volatile） | 约 **1.8KB** | 同上 `:25-26` |
 | git 最近提交条数 | **5** | `trellis/sessionctx.go:47` / `:81` |
-| journal 近限阈值 | `lines > 1800` | `trellis/sessionctx.go:253` |
 
 **闸门与实测差一个数量级**（15360 vs 1.8KB）。这不是「可以放心放大」，
 而是说明**回归会立刻被测试抓住**。放大预算前先想清楚：是内容变多了，还是
@@ -446,11 +443,11 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 
 | 阶段 | 条件 | 结果 | 是否可观测 |
 |---|---|---|---|
-| 构建 | 未初始化仓库 | `NotInit` 标记，volatile 段只出 header（`sessionctx.go:307-309`） | 注入块缺内容 |
+| 构建 | 未初始化仓库 | `NotInit` 标记，volatile 段只出 header（`sessionctx.go:291-293`） | 注入块缺内容 |
 | 构建 | 无活跃任务指针 | `## CURRENT TASK` 显示 `(none)` | 用户看得见 |
 | 构建 | `git` 不可用 | `GitInfo.IsRepo = false`，GIT STATUS 段不出 | — |
 | 渲染 | `DEVELOPER` 缺失 | **整块截断**（stable/default），只留 header | 注入块异常短 |
-| 渲染 | stable 且无 journal 条目 | `## RECENT SESSIONS` **整段省略** | 正常 |
+| 渲染 | stable 且无会话条目 | `## RECENT SESSIONS` **整段省略** | 正常 |
 | 渲染 | 无 `*-inline` 块 | 退回基础状态块 | 正常 |
 | 渲染 | workflow.md 缺失 | `delegated` 走专用兜底，其余退回 `[workflow-state:<status>]`（`cli/context.go:363-378`） | 注入内容明显退化 |
 | 面包屑 | 命中跳过关键字 | `Skipped = true` + `Reason`，**不返回块** | 宿主 `debug()` |
@@ -515,7 +512,8 @@ block = "<!-- trellis-hook-injected -->\n" + block
 | 测试 | 断言点 | 文件 |
 |---|---|---|
 | 注入体量闸门 | stable+volatile 合计 ≤ **15360** 字节 | `injection_invariants_test.go:18-27` |
-| stable 不含 volatile | `RenderSessionStable` 输出**不含** `JOURNAL FILE` / `GIT STATUS` / `MY TASKS` | `sessionctx_render_test.go` |
+| stable 不含 volatile | `RenderSessionStable` 输出**不含** `GIT STATUS` / `MY TASKS` | `sessionctx_render_test.go` |
+| JOURNAL 段已删 | 三个 mode（default/stable/volatile）都**不含** `JOURNAL FILE` | `sessionctx_render_test.go` |
 | volatile 不重复身份 | `RenderSessionVolatile` 输出**不含** `DEVELOPER` / `RECENT SESSIONS` | `sessionctx_render_test.go` |
 | 前缀缓存 | stable 段在两轮之间**逐字节相同**（缓存安全的实际判据） | `injection_invariants_test.go:80-89` |
 | 注入哨兵契约 | 注入块**恰好一处** `InjectionSentinel` | `injection_host_contract_test.go` |

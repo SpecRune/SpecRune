@@ -1,10 +1,11 @@
 package trellis
 
-// workspace 的会话 journal 读侧。
+// 会话记忆读侧：把逐会话记录（`.trellis/sessions/<id>.md`）与旧 `journal-N.md` 的
+// 条目双代合并，按时间投影成结构化视图。
 //
 // 写侧在 session.go（`session record`），读侧独立成文件：那里已 1150 行且职责是「写」，
-// 把解析混进去会让两侧互相牵扯。这层只做一件事——把 `journal-N.md` 的条目还原成
-// 结构化视图，供上下文注入（sessionctx.go）与 `specrune session log` 共用。
+// 把解析混进去会让两侧互相牵扯。这层只做一件事——把两代条目还原成结构化视图，供
+// 上下文注入（sessionctx.go）与 `specrune session log` 共用。
 //
 // 为什么不读 index.md 而读 journal：index 的摘要表（`| # | Date | Title | Commits |
 // Branch |`）丢掉了 `Task` 与 `Status` 两列，而这两列正是「这条会话属于哪个任务、

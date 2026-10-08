@@ -34,9 +34,6 @@ Total: 0 active task(s)
 ## MY TASKS (Assigned to me)
 (no tasks assigned to you)
 
-## JOURNAL FILE
-No journal file found
-
 ## PACKAGES
 (single-repo mode)
 
@@ -63,7 +60,7 @@ func TestRenderSessionTextDefaultByteStable(t *testing.T) {
 }
 
 // TestRenderSessionStableExcludesVolatile 钉住 stable/volatile 的边界：stable 只含
-// 会话内不变的身份与路径，易变项（git / 任务 / journal）只属于 volatile。
+// 会话内不变的身份与路径，易变项（git / 任务）只属于 volatile。
 func TestRenderSessionStableExcludesVolatile(t *testing.T) {
 	stable := RenderSessionStable(minimalSessionContext(t), &Config{})
 	for _, want := range []string{"## DEVELOPER", "Name: tester", "## PATHS", "Archive: "} {
@@ -71,7 +68,7 @@ func TestRenderSessionStableExcludesVolatile(t *testing.T) {
 			t.Errorf("stable 缺稳定段 %q\n%s", want, stable)
 		}
 	}
-	for _, forbidden := range []string{"GIT STATUS", "RECENT COMMITS", "CURRENT TASK", "ACTIVE TASKS", "MY TASKS", "JOURNAL FILE"} {
+	for _, forbidden := range []string{"GIT STATUS", "RECENT COMMITS", "CURRENT TASK", "ACTIVE TASKS", "MY TASKS"} {
 		if strings.Contains(stable, forbidden) {
 			t.Errorf("stable 不应包含易变段 %q\n%s", forbidden, stable)
 		}
@@ -80,7 +77,7 @@ func TestRenderSessionStableExcludesVolatile(t *testing.T) {
 
 func TestRenderSessionVolatileExcludesStable(t *testing.T) {
 	volatile := RenderSessionVolatile(minimalSessionContext(t), &Config{})
-	for _, want := range []string{"GIT STATUS", "CURRENT TASK", "ACTIVE TASKS", "MY TASKS", "JOURNAL FILE"} {
+	for _, want := range []string{"GIT STATUS", "CURRENT TASK", "ACTIVE TASKS", "MY TASKS"} {
 		if !strings.Contains(volatile, want) {
 			t.Errorf("volatile 缺易变段 %q\n%s", want, volatile)
 		}
@@ -92,11 +89,28 @@ func TestRenderSessionVolatileExcludesStable(t *testing.T) {
 	}
 }
 
+// TestRenderSessionHasNoJournalFileSection 钉住 R1：JOURNAL FILE 注入段已随
+// journal 轮转机制一并删除，三个 mode 都不该再出现该段。轮转预算（`/ 2000`）
+// 在逐会话记录下已无意义——记录不再追加、不再轮转。
+func TestRenderSessionHasNoJournalFileSection(t *testing.T) {
+	ctx := minimalSessionContext(t)
+	for _, tc := range []struct {
+		mode string
+		text string
+	}{
+		{"default", RenderSessionText(ctx, &Config{})},
+		{"stable", RenderSessionStable(ctx, &Config{})},
+		{"volatile", RenderSessionVolatile(ctx, &Config{})},
+	} {
+		if strings.Contains(tc.text, "JOURNAL FILE") {
+			t.Errorf("%s 模式不应再含 JOURNAL FILE 段\n%s", tc.mode, tc.text)
+		}
+	}
+}
+
 // TestRenderSessionStableIncludesRecentSessions 锁住时间线摘要进 stable 段。
 //
-// 段名刻意不叫 `JOURNAL FILE`：那个字样说的是「日志文件在哪、写到第几行」，属于
-// volatile，且被 TestRenderSessionStableExcludesVolatile 列为 stable 的禁用词。
-// 这里要说的是「已发生过什么」。
+// 这里要说的是「已发生过什么」，数据源是逐会话记录 + 旧 journal 的双代合并。
 func TestRenderSessionStableIncludesRecentSessions(t *testing.T) {
 	ctx := &SessionContext{
 		Developer: "tester",
@@ -126,9 +140,6 @@ func TestRenderSessionStableIncludesRecentSessions(t *testing.T) {
 	}
 	if strings.Contains(stable, "摘要正文") {
 		t.Errorf("### Summary 正文不该进注入（实测最长的能占一整屏）\n%s", stable)
-	}
-	if strings.Contains(stable, "JOURNAL FILE") {
-		t.Errorf("stable 不该出现 JOURNAL FILE（那是 volatile 的段名）\n%s", stable)
 	}
 }
 
