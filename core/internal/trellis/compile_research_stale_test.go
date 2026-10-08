@@ -84,6 +84,64 @@ func TestCompileFreshResearchNoNotice(t *testing.T) {
 	}
 }
 
+// 卡锚定 HEAD 的短缩写（7 位）同算锚定当前：手写卡、外部工具落盘常见
+// 短 rev，全量比对会把它们永久误标过期。反面：旧 rev 的短缩写不是
+// HEAD 前缀，仍然过期——前缀匹配不是「短就放过」。
+func TestCompileShortRevAnchoredIsFresh(t *testing.T) {
+	root, taskDir, oldRev, headStr := staleGitRepo(t, "shortrev")
+	rel := ".trellis/tasks/shortrev/research/r.md"
+	writeSpecFile(t, root, rel, fmt.Sprintf(
+		"---\nstatus: VERIFIED\nsources:\n  - path: .trellis/workflow.md\nrevision: %s\n---\n\n# 结论\n", headStr[:7]))
+	writeManifest(t, root, taskDir, "implement",
+		fmt.Sprintf(`{"file": %q, "reason": "调查结论"}`, rel))
+
+	res := compileFor(t, root, taskDir, "implement")
+	if strings.Contains(res.Block, "证据卡过期") {
+		t.Fatal("HEAD 短缩写锚定的卡不应被标注过期（同 commit 的缩写）")
+	}
+
+	writeSpecFile(t, root, rel, fmt.Sprintf(
+		"---\nstatus: VERIFIED\nsources:\n  - path: .trellis/workflow.md\nrevision: %s\n---\n\n# 结论\n", oldRev[:7]))
+	res = compileFor(t, root, taskDir, "implement")
+	if !strings.Contains(res.Block, "证据卡过期") {
+		t.Fatal("旧 rev 的短缩写（非 HEAD 前缀）仍应被标注过期")
+	}
+}
+
+// 预算护栏：过期警告是物化判定之后加的账，无条件插入会顶穿
+// max_total_bytes——放不下时降级为 Warnings 单独一条，fail-visible
+// 但不破顶。
+func TestCompileStaleNoticeBudgetGuard(t *testing.T) {
+	root, taskDir, _, _ := staleGitRepo(t, "staleb")
+
+	// 宽预算先编译一次：前提自证，警告原样在块内，且能拿到警告文本长度。
+	res := compileFor(t, root, taskDir, "implement")
+	if !strings.Contains(res.Block, "证据卡过期") {
+		t.Fatal("前提自证：宽预算下警告应在块内")
+	}
+	rel := ".trellis/tasks/staleb/research/r.md"
+	notice := researchStaleNotice(root, materialized{Rel: rel}, func() string { return headRevision(root) })
+	if notice == "" {
+		t.Fatal("前提自证：researchStaleNotice 应返回警告文本")
+	}
+
+	// 预算 = 宽松总量 - 警告长度 + 小余量：正文远在界内、警告放不下
+	// （余量远小于警告长度，不会反向放行）。
+	res, err := CompileContext(CompileParams{
+		RepoRoot: root, TaskRef: taskDir, Agent: "implement",
+		Budget: len(res.Block) - len(notice) + 10,
+	})
+	if err != nil {
+		t.Fatalf("编译失败: %v", err)
+	}
+	if strings.Contains(res.Block, "证据卡过期") {
+		t.Fatalf("预算放不下时块内不应再插警告:\n%s", res.Block)
+	}
+	if !hasPrefixIn(res.Warnings, "research 报告已过期，但注入预算已耗尽") {
+		t.Fatalf("降级警告应进 Warnings: %v", res.Warnings)
+	}
+}
+
 // 无卡与非 git 都是 fail-soft（§49.1 表末两行）：doctor 已单独警告无卡，
 // 编译期不越权替旧格式编造版本结论。
 func TestCompileStaleFailSoft(t *testing.T) {
