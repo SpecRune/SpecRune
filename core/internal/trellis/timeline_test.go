@@ -84,7 +84,9 @@ func TestTimelineParsesFullEntry(t *testing.T) {
 		t.Fatalf("应解析出 1 条，实际 %d 条", len(entries))
 	}
 	e := entries[0]
-	if e.Num != 7 || e.Title != "补齐 slug 派生缺口" {
+	// Num 是**投影序**（§49.5），不是 journal 原文的 `## Session 7:`。单文件
+	// 单条目时投影为 1；原文编号只在正文里，读侧不再当序号用。
+	if e.Num != 1 || e.Title != "补齐 slug 派生缺口" {
 		t.Errorf("标题行解析错: %+v", e)
 	}
 	if e.Date != "2026-10-02" || e.Task != "补齐 slug 缺口" || e.Branch != "feature/slug" {
@@ -115,7 +117,7 @@ func TestTimelineToleranceForMissingFields(t *testing.T) {
 		t.Fatalf("缺字段的条目也该被解析出来，实际 %d 条", len(entries))
 	}
 	e := entries[0]
-	if e.Num != 3 || e.Title != "早期条目" || e.Date != "2026-09-20" {
+	if e.Num != 1 || e.Title != "早期条目" || e.Date != "2026-09-20" {
 		t.Errorf("已有字段不该丢: %+v", e)
 	}
 	if e.Task != "" || e.Branch != "" || e.NextStep != "" || len(e.Commits) != 0 {
@@ -209,9 +211,10 @@ func TestTimelineEntryBodyLookup(t *testing.T) {
 	writeJournalFile(t, root, "alice", "journal-1.md",
 		timelineEntry(4, "要查的会话", "2026-10-01", "t4", "master", "Completed", nil, []string{"接着做 X"}))
 
-	body, ok := TimelineEntryBody(root, 4)
+	// 单条时投影序号为 1；正文仍是 journal 原文（含 `## Session 4:`）。
+	body, ok := TimelineEntryBody(root, 1)
 	if !ok {
-		t.Fatal("Session 4 应命中")
+		t.Fatal("投影序号 1 应命中")
 	}
 	if !strings.Contains(body, "## Session 4: 要查的会话") {
 		t.Errorf("正文应含标题行，实际: %q", body)
@@ -220,7 +223,73 @@ func TestTimelineEntryBodyLookup(t *testing.T) {
 		t.Errorf("正文应含 Next Steps 内容，实际: %q", body)
 	}
 	if _, ok := TimelineEntryBody(root, 99); ok {
-		t.Error("Session 99 不该命中")
+		t.Error("不存在的序号不该命中")
+	}
+}
+
+// writeSessionRecord 写一条记录到 `.trellis/sessions/<id>.md`。
+func writeSessionRecord(t *testing.T, root string, rec SessionRecord) {
+	t.Helper()
+	dir := SessionRecordsDir(root)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, rec.ID+".md"),
+		[]byte(renderSessionRecord(rec)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestTimelineMergesRecordsAndLegacy 锁住双代合并（R4）：新记录与旧 journal 按
+// 时间混排，投影序号连续（旧→新）。
+func TestTimelineMergesRecordsAndLegacy(t *testing.T) {
+	root := timelineFixture(t, "alice")
+	// legacy：2026-10-01 的两条（同日，靠文件号+条目序打破）。
+	writeJournalFile(t, root, "alice", "journal-1.md",
+		timelineEntry(1, "旧会话一", "2026-10-01", "t1", "master", "Completed", nil, nil)+
+			timelineEntry(2, "旧会话二", "2026-10-01", "t2", "master", "Completed", nil, nil))
+	// 新记录：2026-10-08、2026-10-09 各一条。
+	writeSessionRecord(t, root, SessionRecord{
+		Schema: 1, ID: "20261008T000000-aaaa", Created: "2026-10-08T00:00:00+08:00",
+		Title: "记录一", Status: "Completed",
+	})
+	writeSessionRecord(t, root, SessionRecord{
+		Schema: 1, ID: "20261009T000000-bbbb", Created: "2026-10-09T00:00:00+08:00",
+		Title: "记录二", Status: "Completed",
+	})
+
+	all := AllTimelineEntries(root)
+	if len(all) != 4 {
+		t.Fatalf("应合并出 4 条，实际 %d: %+v", len(all), all)
+	}
+	for i, want := range []string{"旧会话一", "旧会话二", "记录一", "记录二"} {
+		if all[i].Num != i+1 || all[i].Title != want {
+			t.Fatalf("第 %d 位应为 #%d %q，实际 %+v", i+1, i+1, want, all[i])
+		}
+	}
+
+	recent := RecentTimeline(root, 2)
+	if len(recent) != 2 || recent[0].Num != 4 || recent[1].Num != 3 {
+		t.Fatalf("最近两条应为 #4 #3（降序），实际 %+v", recent)
+	}
+
+	// 记录正文按投影位置可取回（文件全文）。
+	body, ok := TimelineEntryBody(root, 3)
+	if !ok || !strings.Contains(body, "title: 记录一") {
+		t.Fatalf("投影 3 应取回记录一原文，实际 ok=%v body=%q", ok, body)
+	}
+}
+
+// TestTimelineRecordsOnly 无 journal 时纯记录也能投影。
+func TestTimelineRecordsOnly(t *testing.T) {
+	root := timelineFixture(t, "alice")
+	writeSessionRecord(t, root, SessionRecord{
+		Schema: 1, ID: "20261008T000000-aaaa", Created: "2026-10-08T00:00:00+08:00",
+		Title: "只有记录", Status: "Completed",
+	})
+	all := AllTimelineEntries(root)
+	if len(all) != 1 || all[0].Num != 1 || all[0].Title != "只有记录" {
+		t.Fatalf("纯记录应投影为 #1，实际 %+v", all)
 	}
 }
 
@@ -269,13 +338,13 @@ func TestBuildSessionContextCarriesTimeline(t *testing.T) {
 	if len(ctx.Timeline) != 1 {
 		t.Fatalf("ctx.Timeline 应有 1 条，实际 %d 条（接线没生效？）", len(ctx.Timeline))
 	}
-	if ctx.Timeline[0].Num != 9 || ctx.Timeline[0].Title != "接线用例" {
+	if ctx.Timeline[0].Num != 1 || ctx.Timeline[0].Title != "接线用例" {
 		t.Errorf("接进来的条目不对: %+v", ctx.Timeline[0])
 	}
 
 	// 再走一步渲染：注入面确实能看到它，而 default 面看不到。
 	stable := RenderSessionStable(ctx, &Config{})
-	if !strings.Contains(stable, "## RECENT SESSIONS") || !strings.Contains(stable, "#9 ") {
+	if !strings.Contains(stable, "## RECENT SESSIONS") || !strings.Contains(stable, "#1 ") {
 		t.Errorf("stable 段应含磁盘上的最近会话:\n%s", stable)
 	}
 	if strings.Contains(RenderSessionText(ctx, &Config{}), "RECENT SESSIONS") {

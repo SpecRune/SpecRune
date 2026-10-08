@@ -19,8 +19,9 @@
 //	.trellis/tasks/<MM-DD-slug>/check.jsonl      同上
 //	.trellis/tasks/<MM-DD-slug>/research/*.md    调研产物
 //	.trellis/tasks/archive/<YYYY-MM>/...         归档
-//	.trellis/workspace/<dev>/index.md            个人索引
-//	.trellis/workspace/<dev>/journal-N.md        会话日志
+//	.trellis/sessions/<id>.md                    逐会话权威记录（需求规格 §49）
+//	.trellis/workspace/<dev>/index.md            个人索引（旧，只读历史）
+//	.trellis/workspace/<dev>/journal-N.md        会话日志（旧，只读历史）
 //	.trellis/.runtime/sessions/<key>.json        会话级活跃任务指针
 package trellis
 
