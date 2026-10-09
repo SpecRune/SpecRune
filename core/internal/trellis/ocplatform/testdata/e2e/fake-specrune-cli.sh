@@ -17,7 +17,7 @@
 #   - session.context(mode=split) 回固定两段；volatile 里的 ACTIVE TASKS
 #     （全局口径）是 §32 口径矛盾的另一半，每一轮都到达——与线上行为一致。
 #
-# 指针查找位与 Go 侧同（SessionPath）：.trellis/.runtime/sessions/<contextKey>.json。
+# 指针查找位与 Go 侧同（SessionPath）：.specrune/.runtime/sessions/<contextKey>.json。
 # 假工程里该文件由 harness 夹具写入，键名 current_task 与 keyCurrentTask 一致。
 
 # 测试用 PATH 隔离（只留本脚本所在目录）防「测到真 specrune」，但脚本自身
@@ -51,7 +51,7 @@ role=$(printf '%s' "$json" | grep -o '"role":"[^"]*"' | head -n 1 | cut -d'"' -f
 
 case "$json" in
   *'"method":"workflow.state"'*)
-    sess="$SPECRUNE_E2E_PROJ/.trellis/.runtime/sessions/$ck.json"
+    sess="$SPECRUNE_E2E_PROJ/.specrune/.runtime/sessions/$ck.json"
     if [ -n "$ck" ] && [ -f "$sess" ] && grep -q '"current_task"' "$sess"; then
       resp='{"id":1,"status":"in_progress","block":"<workflow-state>\nTask: 10-02-e2e-fake (in_progress)\nFollow the workflow for the active task. Active task: 10-02-e2e-fake\n</workflow-state>"}'
     elif [ "$role" = "subagent" ]; then

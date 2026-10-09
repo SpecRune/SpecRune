@@ -66,9 +66,9 @@ func TestInitPlatformSelection(t *testing.T) {
 					t.Fatalf("err = %v，期望包含 %q", err, tc.wantErr)
 				}
 				// 报错必须发生在写盘之前：非交互裸跑失败后不该留下半成品。
-				if _, statErr := filepath.Glob(filepath.Join(root, ".trellis")); statErr == nil {
-					if _, e := statPath(filepath.Join(root, ".trellis")); e == nil {
-						t.Fatal("选择失败时不应写入 .trellis/")
+				if _, statErr := filepath.Glob(filepath.Join(root, ".specrune")); statErr == nil {
+					if _, e := statPath(filepath.Join(root, ".specrune")); e == nil {
+						t.Fatal("选择失败时不应写入 .specrune/")
 					}
 				}
 				return

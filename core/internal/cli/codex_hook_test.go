@@ -25,7 +25,7 @@ func TestCodexHookSessionAndTurn(t *testing.T) {
 	if key != "codex_test-codex-session" {
 		t.Fatalf("会话键不符: %q", key)
 	}
-	if err := trellis.SetActiveTask(root, ".trellis/tasks/does-not-exist", trellis.ResolveOptions{ContextKeyOverride: key}); err == nil {
+	if err := trellis.SetActiveTask(root, ".specrune/tasks/does-not-exist", trellis.ResolveOptions{ContextKeyOverride: key}); err == nil {
 		// CanonicalTaskRef must reject a missing task.
 		t.Fatal("不存在的任务不应绑定")
 	}
@@ -189,9 +189,9 @@ type failingCodexWriter struct{}
 func (failingCodexWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func TestCodexHookDeliveryMetadata(t *testing.T) {
-	result := &trellis.CompileResult{Agent: "implement", TaskRef: ".trellis/tasks/target", Block: strings.Repeat("large context\n", 10000), Warnings: []string{"snapshot unavailable"}, Entries: []trellis.SnapshotEntry{{File: "large.md", Truncated: true}}, Dropped: []trellis.DroppedEntry{{File: "missing.md", Reason: "not found"}}}
+	result := &trellis.CompileResult{Agent: "implement", TaskRef: ".specrune/tasks/target", Block: strings.Repeat("large context\n", 10000), Warnings: []string{"snapshot unavailable"}, Entries: []trellis.SnapshotEntry{{File: "large.md", Truncated: true}}, Dropped: []trellis.DroppedEntry{{File: "missing.md", Reason: "not found"}}}
 	text := renderCodexCompiledContext(result)
-	for _, want := range []string{"specrune-codex-context", "Role: specrune_implement", "Active task: .trellis/tasks/target", "included=1 truncated=1 dropped=1 warnings=1", "snapshot unavailable", "Truncated: large.md", "Dropped: missing.md", result.Block} {
+	for _, want := range []string{"specrune-codex-context", "Role: specrune_implement", "Active task: .specrune/tasks/target", "included=1 truncated=1 dropped=1 warnings=1", "snapshot unavailable", "Truncated: large.md", "Dropped: missing.md", result.Block} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing delivery content: %.100s", want)
 		}

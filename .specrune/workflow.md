@@ -6,7 +6,7 @@ breadcrumb. Change it deliberately — the blocks below are load-bearing.
 
 ## Core Principles
 
-1. **Specs before code.** Spec files under `.trellis/spec/` describe how this project
+1. **Specs before code.** Spec files under `.specrune/spec/` describe how this project
    does things. Read the relevant ones before writing code that touches them.
 2. **One active task at a time.** Work is scoped to a task. The per-turn
    breadcrumb reports which one, and its state decides what happens next.
@@ -20,7 +20,7 @@ breadcrumb. Change it deliberately — the blocks below are load-bearing.
 
 ### Developer Identity
 
-`.trellis/.developer` holds your name and is gitignored — identity is per person,
+`.specrune/.developer` holds your name and is gitignored — identity is per person,
 not per project. In a linked git worktree the file is read from the main
 checkout, so `git worktree add` does not lose it.
 
@@ -30,8 +30,8 @@ Override with the `TRELLIS_DEVELOPER` environment variable. Tasks record both a
 ### Spec System
 
 ```
-.trellis/spec/<package>/<layer>/index.md    spec entry point for one layer
-.trellis/spec/guides/index.md               cross-cutting thinking guides
+.specrune/spec/<package>/<layer>/index.md    spec entry point for one layer
+.specrune/spec/guides/index.md               cross-cutting thinking guides
 ```
 
 Spec files are plain markdown with no frontmatter. A file named `index.md` is an
@@ -44,7 +44,7 @@ Package is omitted in a single-repo project. Declare `packages:` in
 ### Task System
 
 ```
-.trellis/tasks/<MM-DD-slug>/
+.specrune/tasks/<MM-DD-slug>/
   task.json          metadata (status, assignee, parent/children, branch)
   prd.md             requirements and acceptance criteria
   design.md          technical design          (complex tasks)
@@ -52,7 +52,7 @@ Package is omitted in a single-repo project. Declare `packages:` in
   implement.jsonl    context manifest for the implement sub-agent
   check.jsonl        context manifest for the check sub-agent
   research/          research output
-.trellis/tasks/archive/<YYYY-MM>/...            archived tasks
+.specrune/tasks/archive/<YYYY-MM>/...            archived tasks
 ```
 
 `implement.jsonl` and `check.jsonl` are seeded empty on sub-agent-capable
@@ -63,7 +63,7 @@ never code paths.
 ### Session Records
 
 ```
-.trellis/sessions/<id>.md     one authoritative record per session
+.specrune/sessions/<id>.md     one authoritative record per session
 ```
 
 Each finished session writes its own file. The record is the authoritative
@@ -76,7 +76,7 @@ index file is generated.
 ### Active Task
 
 The active task is a **session-scoped pointer**, stored at
-`.trellis/.runtime/sessions/<context-key>.json`. The context key is derived from the
+`.specrune/.runtime/sessions/<context-key>.json`. The context key is derived from the
 platform and that session's own id.
 
 There is no fallback and no guessing. If a session has no identity, it has no
@@ -230,8 +230,8 @@ Commands take a task by name, by relative path, or by full path:
 
 ```
 specrune task start my-task                        # suffix match, must be unique
-specrune task start .trellis/tasks/01-31-my-task   # exact
-specrune task start /abs/path/.trellis/tasks/...   # absolute
+specrune task start .specrune/tasks/01-31-my-task   # exact
+specrune task start /abs/path/.specrune/tasks/...   # absolute
 ```
 
 A bare name that matches more than one task is a failure, not a coin flip.
@@ -239,7 +239,7 @@ Pass the full directory name.
 
 ### Guardrails
 
-- Task references are confined to `.trellis/tasks/`. A reference that resolves
+- Task references are confined to `.specrune/tasks/`. A reference that resolves
   outside it is rejected — including one already written into a session file by
   an older tool version.
 - Session pointers are never inferred. No identity means no active task.
@@ -317,7 +317,7 @@ revision — the ledger the report's evidence card answers to.
 Curate `implement.jsonl` and `check.jsonl` — one JSON object per line:
 
 ```json
-{"file": ".trellis/spec/<pkg>/<layer>/index.md", "reason": "conventions for the code being changed"}
+{"file": ".specrune/spec/<pkg>/<layer>/index.md", "reason": "conventions for the code being changed"}
 ```
 
 Spec and research documents only. A manifest with no real entries means every
@@ -408,13 +408,13 @@ specrune task archive <task>
 ```
 
 Archive flips the status to `completed`, unlinks children, clears the session
-pointers aimed at it, moves the directory to `.trellis/tasks/archive/<YYYY-MM>/`,
+pointers aimed at it, moves the directory to `.specrune/tasks/archive/<YYYY-MM>/`,
 and commits. Two details are deliberate: a `canceled` task keeps its status and
 its empty completion date (archiving it as finished would erase the record of
 why), and an already-set `completedAt` is never overwritten — that date is the
 day the work finished, not the day it was filed away.
 
-It also writes a decision record into `.trellis/spec/<layer>/decisions/`, extracted
+It also writes a decision record into `.specrune/spec/<layer>/decisions/`, extracted
 from the task's `design.md` — keeping the "why" is automatic, not something you
 write by hand. A `design.md` without an alternatives section yields no record and
 a warning; the archive itself still succeeds.

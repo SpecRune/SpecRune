@@ -131,41 +131,41 @@ func TestInferLayer(t *testing.T) {
 	}{
 		{
 			name:      "backend 占多数",
-			implement: `{"file":".trellis/spec/backend/disk-format.md","reason":"a"}` + "\n" + `{"file":".trellis/spec/backend/storage-guidelines.md","reason":"b"}`,
-			check:     `{"file":".trellis/spec/backend/error-handling.md","reason":"c"}`,
+			implement: `{"file":".specrune/spec/backend/disk-format.md","reason":"a"}` + "\n" + `{"file":".specrune/spec/backend/storage-guidelines.md","reason":"b"}`,
+			check:     `{"file":".specrune/spec/backend/error-handling.md","reason":"c"}`,
 			wantLayer: "backend", wantOK: true,
 		},
 		{
 			// 并列取字典序首，保证两次运行产出一致、diff 干净。
 			name:      "并列取字典序首",
-			implement: `{"file":".trellis/spec/backend/x.md","reason":"a"}`,
-			check:     `{"file":".trellis/spec/api/y.md","reason":"b"}`,
+			implement: `{"file":".specrune/spec/backend/x.md","reason":"a"}`,
+			check:     `{"file":".specrune/spec/api/y.md","reason":"b"}`,
 			wantLayer: "api", wantOK: true,
 		},
 		{
 			// 四类异质 file 取值都不该被算成 spec 引用。
 			name: "四类异质取值都不算 spec 引用",
 			implement: `{"file":"docs/需求规格.md","reason":"a"}` + "\n" +
-				`{"file":".trellis/tasks/10-05-x/research/01-note.md","reason":"b"}` + "\n" +
-				`{"file":".trellis/tasks/10-05-x/prd.md","reason":"c"}` + "\n" +
+				`{"file":".specrune/tasks/10-05-x/research/01-note.md","reason":"b"}` + "\n" +
+				`{"file":".specrune/tasks/10-05-x/prd.md","reason":"c"}` + "\n" +
 				`{"file":"core/internal/trellis/store.go","reason":"d"}`,
 			wantOK: false,
 		},
 		{
 			name:      "种子行不算条目",
-			implement: `{"_example":{"file":".trellis/spec/backend/x.md"}}`,
+			implement: `{"_example":{"file":".specrune/spec/backend/x.md"}}`,
 			wantOK:    false,
 		},
 		{
 			name:      "只指向目录不算引用",
-			implement: `{"file":".trellis/spec/backend","reason":"a"}`,
+			implement: `{"file":".specrune/spec/backend","reason":"a"}`,
 			wantOK:    false,
 		},
 		{
 			// ContainsContextEntry 的归一化是不对称的（清单侧不裁空白），
 			// 照抄那个形态会漏配带尾随空白的条目。
 			name:      "条目带尾随空白仍能命中",
-			implement: "{\"file\":\"  .trellis/spec/backend/disk-format.md  \",\"reason\":\"a\"}\n",
+			implement: "{\"file\":\"  .specrune/spec/backend/disk-format.md  \",\"reason\":\"a\"}\n",
 			wantLayer: "backend", wantOK: true,
 		},
 		{name: "两个清单都不存在", wantOK: false},
@@ -198,7 +198,7 @@ func TestInferLayer(t *testing.T) {
 func TestArchiveTaskWritesDecisionRecord(t *testing.T) {
 	root := newDecisionRepo(t)
 	writeDecisionTask(t, root, "10-05-writeback", designWithBoth,
-		`{"file":".trellis/spec/backend/disk-format.md","reason":"a"}`)
+		`{"file":".specrune/spec/backend/disk-format.md","reason":"a"}`)
 
 	res, err := ArchiveTask(root, ArchiveParams{Ref: "10-05-writeback"})
 	if err != nil {
@@ -208,7 +208,7 @@ func TestArchiveTaskWritesDecisionRecord(t *testing.T) {
 		t.Errorf("不该有告警，实际: %v", res.Warnings)
 	}
 
-	// 落点：.trellis/spec/<layer>/decisions/<slug>-<YYYY-MM-DD>.md
+	// 落点：.specrune/spec/<layer>/decisions/<slug>-<YYYY-MM-DD>.md
 	want := filepath.Join(SpecDir(root, ""), "backend", "decisions", "10-05-writeback-"+Today()+".md")
 	raw, err := os.ReadFile(want)
 	if err != nil {
@@ -238,7 +238,7 @@ func TestArchiveTaskWritesDecisionRecord(t *testing.T) {
 	}
 	found := false
 	for _, sf := range ListSpecs(root, nil, "") {
-		if sf.Path == ".trellis/spec/backend/decisions/10-05-writeback-"+Today()+".md" {
+		if sf.Path == ".specrune/spec/backend/decisions/10-05-writeback-"+Today()+".md" {
 			found = true
 			// 5 段路径走 else 分支 → Layer 取到 backend，decisions 被整体吞掉。
 			if sf.Layer != "backend" {
@@ -305,7 +305,7 @@ func TestArchiveTaskDegradesWhenNoSpecEntries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ArchiveTask: %v", err)
 	}
-	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "没有 .trellis/spec/ 条目") {
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "没有 .specrune/spec/ 条目") {
 		t.Errorf("应有降级告警，实际: %v", res.Warnings)
 	}
 	// 降级落点不声称任何层。
@@ -348,7 +348,7 @@ func TestArchiveWritesDecisionRecordDespiteBrokenTaskJSON(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := newDecisionRepo(t)
 			dir := writeDecisionTask(t, root, "10-05-broken-"+tc.name[:2], designWithBoth,
-				`{"file":".trellis/spec/backend/disk-format.md","reason":"a"}`)
+				`{"file":".specrune/spec/backend/disk-format.md","reason":"a"}`)
 			if tc.taskJSON == "" {
 				if err := os.Remove(filepath.Join(dir, FileTaskJSON)); err != nil {
 					t.Fatal(err)
@@ -418,7 +418,7 @@ func TestCheckSpecRefsExemptsDecisionsOnly(t *testing.T) {
 	if got := findProblems(problems, RefKindPath, ghost); len(got) != 1 {
 		t.Fatalf("非 decisions 文件仍应报 1 条 path-ref，实际 %d 条: %+v", len(got), got)
 	}
-	if got := findProblems(problems, RefKindPath, ghost); got[0].SpecPath != ".trellis/spec/backend/error-handling.md" {
+	if got := findProblems(problems, RefKindPath, ghost); got[0].SpecPath != ".specrune/spec/backend/error-handling.md" {
 		t.Errorf("豁免过宽：报给了 %s", got[0].SpecPath)
 	}
 }
@@ -442,7 +442,7 @@ func TestCheckSpecRefsExemptsDecisionsFromSectionRefs(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("非 decisions 文件仍应报 1 条 section-ref，实际 %d 条: %+v", len(got), got)
 	}
-	if got[0].SpecPath != ".trellis/spec/backend/error-handling.md" {
+	if got[0].SpecPath != ".specrune/spec/backend/error-handling.md" {
 		t.Errorf("section-ref 豁免过宽：报给了 %s", got[0].SpecPath)
 	}
 }

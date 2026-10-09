@@ -146,7 +146,7 @@ func TestInstalledCanceledBlockMatchesTemplates(t *testing.T) {
 		})
 	}
 	if got := installedBlocks(t)["canceled"]; got != want {
-		t.Errorf("安装副本 .trellis/workflow.md 的 canceled 块与模板不一致：\n got: %q\nwant: %q", got, want)
+		t.Errorf("安装副本 .specrune/workflow.md 的 canceled 块与模板不一致：\n got: %q\nwant: %q", got, want)
 	}
 }
 
@@ -352,7 +352,7 @@ func TestConfirmationGateLivesInTruthLayer(t *testing.T) {
 	}
 	// 安装副本与 native 模板逐字一致（§38 R7 的双份真值），门槛自然也在。
 	if !strings.Contains(installedWorkflowMD(t), "Ask the user before running") {
-		t.Error("安装副本 .trellis/workflow.md 缺确认门槛")
+		t.Error("安装副本 .specrune/workflow.md 缺确认门槛")
 	}
 }
 
@@ -385,7 +385,7 @@ func TestOverclaimedBehaviorIsNowStatedAccurately(t *testing.T) {
 
 func installedWorkflowMD(t *testing.T) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", ".trellis", "workflow.md"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", ".specrune", "workflow.md"))
 	if err != nil {
 		t.Fatalf("读安装副本失败: %v", err)
 	}

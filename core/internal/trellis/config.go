@@ -30,13 +30,13 @@ type PackageConfig struct {
 	IsDefault bool   `json:"isDefault"`
 }
 
-// Config 是 `.trellis/config.yaml` 的解析结果。
+// Config 是 `.specrune/config.yaml` 的解析结果。
 type Config struct {
 	Root string
 	Raw  map[string]any
 }
 
-// LoadConfig 读取并解析 `.trellis/config.yaml`。
+// LoadConfig 读取并解析 `.specrune/config.yaml`。
 //
 // 文件不存在时返回空配置（所有取值走默认），不报错——上游同样如此。
 func LoadConfig(repoRoot string) (*Config, error) {
@@ -228,7 +228,7 @@ func (c *Config) Hooks(event string) []string {
 	return out
 }
 
-// ReadProjectVersion 读取 `.trellis/.version`。
+// ReadProjectVersion 读取 `.specrune/.version`。
 func ReadProjectVersion(repoRoot string) string {
 	raw, err := os.ReadFile(filepath.Join(WorkflowDir(repoRoot), FileVersion))
 	if err != nil {

@@ -22,7 +22,7 @@ import (
 //	   本工具写进去的那些字段，用户自己加的邻居字段留着。擦完之后如果整个
 //	   对象空了，才降级成删除。
 //
-// 用户**是否改过**不影响删除决定（上游 PRD 明确要求「全删」），因为 `.trellis/`
+// 用户**是否改过**不影响删除决定（上游 PRD 明确要求「全删」），因为 `.specrune/`
 // 整体会被移除，留下一堆半删除的平台文件只会让项目处于一种既装了又没装的
 // 中间态。
 
@@ -109,7 +109,7 @@ func AssertSafeManagedPath(projectRoot, posixPath string) (string, error) {
 //
 // 这个差别对删除授权是实的，不是写法洁癖：`ValidateManagedRelativePath`
 // 只拒绝 `.` 与 `..` 两个段名，`..foo` 这类**合法通过校验**；若把闸门换成
-// `within` 的语义，一条外来清单里的 `.trellis/..foo` 就会获得删除授权。
+// `within` 的语义，一条外来清单里的 `.specrune/..foo` 就会获得删除授权。
 // 锁住这条语义的是 `TestWithinAndWithinPathDifferOnDotDotPrefixedSegment`
 // 与 `TestAssertSafeManagedPathRejectsDotDotPrefixedSegment`。
 func withinPath(candidate, root string) bool {

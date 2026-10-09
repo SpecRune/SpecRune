@@ -174,14 +174,14 @@ printf '%s\n' '{"role":"research","task":"t","context":"CTX-BLOCK","snapshotId":
 }
 
 // writeFakeProject 造一个最小的 SpecRune 假工程：扩展只认两个标记——根目录下的
-// .trellis/（项目标记，找不到就整条链路不启动）与 .pi/agents/<name>.md（工作流
+// .specrune/（项目标记，找不到就整条链路不启动）与 .pi/agents/<name>.md（工作流
 // 代理定义，缺了报「No agent definition」）。两个都是目录/文件真实存在即可，
 // 内容不参与判定。
 func writeFakeProject(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, ".trellis"), 0o700); err != nil {
-		t.Fatalf("建 .trellis 失败: %v", err)
+	if err := os.MkdirAll(filepath.Join(root, ".specrune"), 0o700); err != nil {
+		t.Fatalf("建 .specrune 失败: %v", err)
 	}
 	agent := filepath.Join(root, ".pi", "agents", "specrune-research.md")
 	if err := os.MkdirAll(filepath.Dir(agent), 0o700); err != nil {

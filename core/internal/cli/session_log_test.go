@@ -21,11 +21,11 @@ func sessionLogFixture(t *testing.T, dev string, journalCount int) string {
 	t.Helper()
 	t.Setenv("TRELLIS_DEVELOPER", "")
 	root := t.TempDir()
-	dir := filepath.Join(root, ".trellis", "workspace", dev)
+	dir := filepath.Join(root, ".specrune", "workspace", dev)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, ".trellis", ".developer"),
+	if err := os.WriteFile(filepath.Join(root, ".specrune", ".developer"),
 		[]byte("name="+dev+"\ninitialized_at=2026-09-24T00:00:00\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -231,10 +231,10 @@ func TestSessionLogJSON(t *testing.T) {
 func TestSessionLogWithoutJournal(t *testing.T) {
 	t.Setenv("TRELLIS_DEVELOPER", "")
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, ".trellis", "workspace", "alice"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".specrune", "workspace", "alice"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, ".trellis", ".developer"),
+	if err := os.WriteFile(filepath.Join(root, ".specrune", ".developer"),
 		[]byte("name=alice\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

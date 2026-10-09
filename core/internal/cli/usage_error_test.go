@@ -73,13 +73,13 @@ func TestContextValidModesAccepted(t *testing.T) {
 
 // TestContextModeValidatedBeforeRequireRepo：用法校验必须早于环境校验。
 //
-// 判据是**在无 .trellis/ 的目录里**跑 `--mode bogus`：漏掉这条位置纪律时，
+// 判据是**在无 .specrune/ 的目录里**跑 `--mode bogus`：漏掉这条位置纪律时，
 // requireRepo 抢答「当前目录不是一个 SpecRune 项目」，退出码 1 而非 2，
 // agent 拿到的是环境诊断而不是用法纠正。
 func TestContextModeValidatedBeforeRequireRepo(t *testing.T) {
 	res := runContextCLI(t, t.TempDir(), "--mode", "bogus")
 	if res.Code != 2 {
-		t.Fatalf("无 .trellis/ 时未知 --mode 仍应报用法错（退出码 2），实际 %d: %s", res.Code, res.Stderr)
+		t.Fatalf("无 .specrune/ 时未知 --mode 仍应报用法错（退出码 2），实际 %d: %s", res.Code, res.Stderr)
 	}
 	if strings.Contains(res.Stderr, "不是一个 SpecRune 项目") {
 		t.Fatalf("用法校验必须早于 requireRepo，实际先报了环境错: %s", res.Stderr)

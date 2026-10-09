@@ -19,7 +19,7 @@ import (
 // 同一件事在有规范和没规范的情况下各做一次，比较结果。这决定了三件事：
 //
 //  1. **必须是精确的**。restore 之后要能逐字节回到原形，否则对照组不成立。
-//  2. **状态必须存在项目外**。事务里含有 `.trellis/` 的全部字节（用户的规范、
+//  2. **状态必须存在项目外**。事务里含有 `.specrune/` 的全部字节（用户的规范、
 //     任务 PRD、journal 都可能含敏感文本），把它写进项目里等于把这些内容
 //     提交进 git。
 //  3. **必须可回滚**。ablate 中途失败要能自动把项目恢复原状，否则一次失败的
@@ -269,7 +269,7 @@ func GetAblationStateRoot() string {
 		// 拿不到家目录时退回临时目录：事务仍然落在项目外，只是不再跨重启持久。
 		return filepath.Join(os.TempDir(), "specrune-ablations", "v1")
 	}
-	return filepath.Join(home, ".trellis", "ablations", "v1")
+	return filepath.Join(home, ".specrune", "ablations", "v1")
 }
 
 // CanonicalProjectRoot 规范化项目根（解析符号链接）。
@@ -311,7 +311,7 @@ func GetTransactionPaths(projectRoot, stateRoot string) (TransactionPaths, error
 
 // AssertExternalStateRoot 要求事务根目录落在项目之外。
 //
-// 这条闸门看着多余，实际是核心安全属性：事务里有一份 `.trellis/` 的完整副本。
+// 这条闸门看着多余，实际是核心安全属性：事务里有一份 `.specrune/` 的完整副本。
 // 若它落在项目内，ablate 就会把「准备用来恢复的备份」和「要被删掉的正本」
 // 放在同一棵树里，恢复逻辑与删除逻辑互相踩。
 func AssertExternalStateRoot(projectRoot, stateRoot string) error {
@@ -1137,7 +1137,7 @@ func acquireAblationLock(paths TransactionPaths) error {
 // 消融是本工具唯一会批量移动/删除用户文件的操作，并发的代价远高于多等一会儿，
 // 所以宁可挡错、不可放错。
 //
-// 量级取 1 小时：一次消融要哈希并搬走整个 `.trellis/`，正常在秒级到分钟级
+// 量级取 1 小时：一次消融要哈希并搬走整个 `.specrune/`，正常在秒级到分钟级
 // 收敛，1 小时有十倍以上的余量，即使磁盘极慢或仓库极大也远不到；而崩溃之后
 // 最坏也只多挡一个小时，不会把项目永久锁死。
 const ablationLockStaleAge = time.Hour

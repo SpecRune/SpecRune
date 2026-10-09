@@ -55,9 +55,9 @@ func (a *App) cmdHookClaude(args []string) error {
 			root = dir
 		}
 	}
-	// 从事件 cwd 向上找 .trellis：hook 进程的工作目录不保证是项目根，
+	// 从事件 cwd 向上找 .specrune：hook 进程的工作目录不保证是项目根，
 	// 子目录里提交的 prompt 也该拿到注入。FindRepoRoot 找不到时返回起点
-	// 而不是空串，所以要再验一次 .trellis 确实存在。
+	// 而不是空串，所以要再验一次 .specrune 确实存在。
 	root = trellis.FindRepoRoot(root)
 	if info, err := statDir(trellis.WorkflowDir(root)); err != nil || !info {
 		return a.hookClaudeBail(flags, "事件 cwd %q 附近没有 SpecRune 项目", event.Cwd)

@@ -49,7 +49,7 @@ func DetectPlatform() string {
 	// 这两个环境变量是**任意用户输入**，不受下方 platformProjectEnv 那张 ASCII
 	// 字面量表约束——`SPECRUNE_PLATFORM=İstanbul` 在简单映射下折叠成 `istanbul`、
 	// 完整映射下折叠成 `i_stanbul`。而本函数的结果会进平台键与**会话键**
-	// （`.trellis/.runtime/sessions/<key>.json`），是落盘格式的一部分，
+	// （`.specrune/.runtime/sessions/<key>.json`），是落盘格式的一部分，
 	// 走简单映射就等于读不懂别的实现写下的同名键（同 io.go 的 Slugify，
 	// 需求规格 §28 的同一条纪律）。SanitizeKey 掩不住差异：它的正则
 	// [^A-Za-z0-9._-]+ 只把 U+0307 换成 `_`，`i_stanbul` 与 `istanbul` 照样不同。

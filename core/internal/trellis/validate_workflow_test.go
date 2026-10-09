@@ -145,9 +145,9 @@ func TestValidateProject_SurfacesReachabilityEndToEnd(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()
-			dir := filepath.Join(root, ".trellis")
+			dir := filepath.Join(root, ".specrune")
 			if err := os.MkdirAll(dir, 0o700); err != nil {
-				t.Fatalf("建 .trellis 失败: %v", err)
+				t.Fatalf("建 .specrune 失败: %v", err)
 			}
 			if err := os.WriteFile(filepath.Join(dir, FileWorkflowMD), []byte(c.workflow), 0o600); err != nil {
 				t.Fatalf("写 workflow.md 失败: %v", err)
@@ -214,7 +214,7 @@ func TestValidateWorkflow_CleanOnEveryShippedWorkflow(t *testing.T) {
 	t.Run("installed", func(t *testing.T) {
 		w := &Workflow{Text: installedWorkflowMD(t)}
 		if issues := ValidateWorkflow(w); len(issues) > 0 {
-			t.Errorf("安装副本 .trellis/workflow.md 被判为有问题：\n  %s",
+			t.Errorf("安装副本 .specrune/workflow.md 被判为有问题：\n  %s",
 				strings.Join(issues, "\n  "))
 		}
 	})

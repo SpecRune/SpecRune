@@ -203,7 +203,7 @@ SESSION CONTEXT (VOLATILE)
 
 | 条件 | 候选来源 |
 |---|---|
-| `agent == "research"` | `researchCandidates(repoRoot)` —— `.trellis/spec/` 下**每个子目录各成一条** `Kind:"directory"` |
+| `agent == "research"` | `researchCandidates(repoRoot)` —— `.specrune/spec/` 下**每个子目录各成一条** `Kind:"directory"` |
 | 否则且 `taskDir != ""` | 先 `readManifest(repoRoot, taskDir, agent)`（读 `<taskDir>/<agent>.jsonl`），后 `artifactCandidates`（prd → design → implement，`:313`） |
 | `taskDir == ""` | 只留一条 Warning：`res.Warnings`（`:315-316`） |
 
@@ -406,7 +406,7 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 
 | 占位符 | 语义 | 处理 | 计数 |
 |---|---|---|---|
-| `{task}` | **待填的模板槽位** | 逐轮渲染填成 `active.BreadcrumbID(root)`（`workflow.go:516-518`，需求规格 §42） | 三处副本共 **16 处**：native **6**（`trellis/scaffold.go:283/296/312/325/341/351`）、tdd **4**（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 **6**（`.trellis/workflow.md:139/152/168/181/197/207`）。**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` **不含**（`workflow.go:510-511` 明写「`no_task` / `delegated` 两块不含槽位」） |
+| `{task}` | **待填的模板槽位** | 逐轮渲染填成 `active.BreadcrumbID(root)`（`workflow.go:516-518`，需求规格 §42） | 三处副本共 **16 处**：native **6**（`trellis/scaffold.go:283/296/312/325/341/351`）、tdd **4**（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 **6**（`.specrune/workflow.md:139/152/168/181/197/207`）。**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` **不含**（`workflow.go:510-511` 明写「`no_task` / `delegated` 两块不含槽位」） |
 | `<task>` | **命令示例里的读法** | **不填** | 安装副本实测**命中 6 行、共 7 处**（`:209` 一行 2 个）：`:202`（completed）、`:209`（canceled，2 个）、`:210`（canceled）、`:212`（canceled）、`:322`、`:392`。**5 处在含槽位的块内**（202 / 209×2 / 210 / 212 = completed 1 + canceled 4），**另 2 处在步骤体里**（`:322` / `:392`）。模板侧另有 `scaffold.go:346,353,354,356,466,536` 与 `workflowtemplates.go:184,191,192,194,230,271` |
 
 **`<task>` 不填的理由**：填了就是改写**交付给模型的命令原文**，与「输出格式与上游

@@ -96,7 +96,7 @@ func (a *App) cmdCodexHook(args []string) error {
 	case "SessionStart":
 		// Role-neutral: this can also reach resumed, compacted, or child sessions.
 		// Static entry points do not require git, session history, manifests, or snapshots.
-		text = "SpecRune project context is available. Read AGENTS.md and .trellis/workflow.md, then the relevant .trellis/spec/ guidelines. Shared skills live in .agents/skills/. Use `specrune task current` for this session's task and `specrune context --mode volatile` when current project state is needed. Follow the role assigned by your caller; project workflow dispatch instructions apply to the coordinating session."
+		text = "SpecRune project context is available. Read AGENTS.md and .specrune/workflow.md, then the relevant .specrune/spec/ guidelines. Shared skills live in .agents/skills/. Use `specrune task current` for this session's task and `specrune context --mode volatile` when current project state is needed. Follow the role assigned by your caller; project workflow dispatch instructions apply to the coordinating session."
 	case "UserPromptSubmit":
 		text, err = waitCodexHook("workflow.state", codexHookStateBudget, func() (string, error) {
 			var state ipc.WorkflowStateResult

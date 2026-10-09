@@ -39,11 +39,11 @@ func makeUpstreamProject(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	write(".trellis/workflow.md", "# Workflow\n")
-	write(".trellis/.version", "0.7.0-beta.3")
-	write(".trellis/config.yaml", "session_commit_message: \"x\"\n")
-	write(".trellis/tasks/01-01-demo/task.json", `{"id":"01-01-demo","name":"01-01-demo","status":"planning"}`)
-	write(".trellis/.gitignore", ".developer\n.runtime/\n")
+	write(".specrune/workflow.md", "# Workflow\n")
+	write(".specrune/.version", "0.7.0-beta.3")
+	write(".specrune/config.yaml", "session_commit_message: \"x\"\n")
+	write(".specrune/tasks/01-01-demo/task.json", `{"id":"01-01-demo","name":"01-01-demo","status":"planning"}`)
+	write(".specrune/.gitignore", ".developer\n.runtime/\n")
 	write(".cursor/rules/x.mdc", "上游装配的内容")
 	return root
 }
@@ -81,7 +81,7 @@ func TestImportFullFlow(t *testing.T) {
 	}
 
 	// 备份含用户领地（tasks）——import 全量语义。
-	entries, _ := os.ReadDir(filepath.Join(root, ".trellis"))
+	entries, _ := os.ReadDir(filepath.Join(root, ".specrune"))
 	var backupName string
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), ".backup-") {
@@ -91,22 +91,22 @@ func TestImportFullFlow(t *testing.T) {
 	if backupName == "" {
 		t.Fatal("应建立 .backup-* 目录")
 	}
-	if _, err := os.Stat(filepath.Join(root, ".trellis", backupName, ".trellis/tasks/01-01-demo/task.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, ".specrune", backupName, ".specrune/tasks/01-01-demo/task.json")); err != nil {
 		t.Fatal("备份应包含用户任务数据")
 	}
 
 	// 补缺四件。
-	if _, err := os.Stat(filepath.Join(root, ".trellis/.specrune/snapshots")); err != nil {
-		t.Fatal("应补建 .specrune/snapshots/")
+	if _, err := os.Stat(filepath.Join(root, ".specrune/.state/snapshots")); err != nil {
+		t.Fatal("应补建 .state/snapshots/")
 	}
-	gi, _ := os.ReadFile(filepath.Join(root, ".trellis/.gitignore"))
+	gi, _ := os.ReadFile(filepath.Join(root, ".specrune/.gitignore"))
 	if !strings.Contains(string(gi), ".ralph-state.json") {
 		t.Fatalf(".gitignore 应合并入缺失条目:\n%s", gi)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".gitattributes")); err != nil {
 		t.Fatal("应建立 .gitattributes")
 	}
-	dev, _ := os.ReadFile(filepath.Join(root, ".trellis/.developer"))
+	dev, _ := os.ReadFile(filepath.Join(root, ".specrune/.developer"))
 	if !strings.Contains(string(dev), "name=alice") {
 		t.Fatalf(".developer 应写入 alice:\n%s", dev)
 	}
@@ -118,7 +118,7 @@ func TestImportFullFlow(t *testing.T) {
 	}
 
 	// 操作日志落盘且与 stdout 同源（抽查关键行）。
-	logs, _ := filepath.Glob(filepath.Join(root, ".trellis/.specrune/import-*.log"))
+	logs, _ := filepath.Glob(filepath.Join(root, ".specrune/.state/import-*.log"))
 	if len(logs) != 1 {
 		t.Fatalf("应有一个 import 日志文件，得到 %d", len(logs))
 	}
@@ -139,7 +139,7 @@ func TestImportDeveloperOverride(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(".trellis/.developer", "name=insider\ninitialized_at=2026-08-03T10:00:38.675873\n")
+	write(".specrune/.developer", "name=insider\ninitialized_at=2026-08-03T10:00:38.675873\n")
 
 	// 同名 → 跳过（幂等沿用）。
 	a := newImportTestApp(t)
@@ -159,7 +159,7 @@ func TestImportDeveloperOverride(t *testing.T) {
 	if out := importOut(t, a2); !strings.Contains(out, "覆盖 → .developer（insider → alice）") {
 		t.Fatalf("改名应报覆盖，输出:\n%s", out)
 	}
-	dev, _ := os.ReadFile(filepath.Join(root, ".trellis/.developer"))
+	dev, _ := os.ReadFile(filepath.Join(root, ".specrune/.developer"))
 	if !strings.Contains(string(dev), "name=alice") {
 		t.Fatalf(".developer 应为 alice:\n%s", dev)
 	}
@@ -171,13 +171,13 @@ func TestImportIdempotent(t *testing.T) {
 	if err := runImport(t, a, "--yes", "--developer", "alice", root); err != nil {
 		t.Fatal(err)
 	}
-	gi1, _ := os.ReadFile(filepath.Join(root, ".trellis/.gitignore"))
+	gi1, _ := os.ReadFile(filepath.Join(root, ".specrune/.gitignore"))
 
 	a2 := newImportTestApp(t)
 	if err := runImport(t, a2, "--yes", root); err != nil {
 		t.Fatal(err)
 	}
-	gi2, _ := os.ReadFile(filepath.Join(root, ".trellis/.gitignore"))
+	gi2, _ := os.ReadFile(filepath.Join(root, ".specrune/.gitignore"))
 	if string(gi1) != string(gi2) {
 		t.Fatalf("第二次导入不应再动 .gitignore:\n--- 第一次 ---\n%s\n--- 第二次 ---\n%s", gi1, gi2)
 	}
@@ -196,7 +196,7 @@ func TestImportRestore(t *testing.T) {
 	if err := runImport(t, a, "--yes", "--developer", "alice", root); err != nil {
 		t.Fatal(err)
 	}
-	entries, _ := os.ReadDir(filepath.Join(root, ".trellis"))
+	entries, _ := os.ReadDir(filepath.Join(root, ".specrune"))
 	var backupName string
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), ".backup-") {
@@ -205,11 +205,11 @@ func TestImportRestore(t *testing.T) {
 	}
 
 	// 改坏 + 删掉用户数据。
-	taskPath := filepath.Join(root, ".trellis/tasks/01-01-demo/task.json")
+	taskPath := filepath.Join(root, ".specrune/tasks/01-01-demo/task.json")
 	if err := os.WriteFile(taskPath, []byte("broken"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(root, ".trellis/workflow.md")); err != nil {
+	if err := os.Remove(filepath.Join(root, ".specrune/workflow.md")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -230,18 +230,18 @@ func TestImportRestore(t *testing.T) {
 	if got, _ := os.ReadFile(taskPath); !strings.Contains(string(got), `"id":"01-01-demo"`) {
 		t.Fatalf("task.json 应恢复，得到 %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".trellis/workflow.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, ".specrune/workflow.md")); err != nil {
 		t.Fatal("workflow.md 应恢复")
 	}
 	out := importOut(t, fix)
 	if !strings.Contains(out, "恢复完成") {
 		t.Fatalf("输出应含恢复完成:\n%s", out)
 	}
-	// 恢复 = 回到导入前：补缺产物（.specrune/ 连同全部操作日志、
+	// 恢复 = 回到导入前：补缺产物（.state/ 连同全部操作日志、
 	// .gitattributes、.developer）随恢复移除——restore 日志文件也一并
 	// 消失（fd 写孤儿 inode 无害），尾报告须如实说明。
-	if _, err := os.Stat(filepath.Join(root, ".trellis/.specrune")); !os.IsNotExist(err) {
-		t.Fatal("恢复应移除 .specrune/（detect 判据归零，项目回到可导入）")
+	if _, err := os.Stat(filepath.Join(root, ".specrune/.state")); !os.IsNotExist(err) {
+		t.Fatal("恢复应移除 .state/（detect 判据归零，项目回到可导入）")
 	}
 	if _, err := os.Stat(filepath.Join(root, ".gitattributes")); !os.IsNotExist(err) {
 		t.Fatal("恢复应移除 import 补建的 .gitattributes")
@@ -265,7 +265,7 @@ func TestImportRestoreNonInteractiveNeedsBackup(t *testing.T) {
 	root := makeUpstreamProject(t)
 	// 手工造两个备份目录，非交互环境必须 --backup。
 	for _, name := range []string{".backup-2026-10-01T00-00-00", ".backup-2026-10-02T00-00-00"} {
-		if err := os.MkdirAll(filepath.Join(root, ".trellis", name), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(root, ".specrune", name), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -288,17 +288,17 @@ func TestImportDryRunStopsBeforeAnyWrite(t *testing.T) {
 	if !strings.Contains(out, "已按 --dry-run 停止") {
 		t.Fatalf("输出应声明 --dry-run 停止:\n%s", out)
 	}
-	entries, _ := os.ReadDir(filepath.Join(root, ".trellis"))
+	entries, _ := os.ReadDir(filepath.Join(root, ".specrune"))
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), ".backup-") {
 			t.Fatal("--dry-run 不得建立备份目录")
 		}
 	}
-	// 补缺面不落：.specrune 下只允许操作日志。
-	specEntries, _ := os.ReadDir(filepath.Join(root, ".trellis", ".specrune"))
+	// 补缺面不落：.state 下只允许操作日志。
+	specEntries, _ := os.ReadDir(filepath.Join(root, ".specrune", ".state"))
 	for _, e := range specEntries {
 		if !strings.HasPrefix(e.Name(), "import-") {
-			t.Fatalf("--dry-run 不得补缺，.specrune/ 里应只有操作日志，发现: %s", e.Name())
+			t.Fatalf("--dry-run 不得补缺，.state/ 里应只有操作日志，发现: %s", e.Name())
 		}
 	}
 }
