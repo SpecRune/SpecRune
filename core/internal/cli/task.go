@@ -264,6 +264,7 @@ func (a *App) taskStart(args []string) error {
 		StatusFlip bool     `json:"statusFlip"`
 		Revived    bool     `json:"revived"`
 		Branch     string   `json:"branch"`
+		Worktree   string   `json:"worktree,omitempty"`
 		Warnings   []string `json:"warnings"`
 	}
 	allowEmpty := flags.boolFlag("allow-empty-context")
@@ -273,7 +274,8 @@ func (a *App) taskStart(args []string) error {
 	}
 	remote.TaskRef, remote.Degraded = res.TaskRef, res.Degraded
 	remote.StatusFlip, remote.Revived = res.StatusFlip, res.Revived
-	remote.Branch, remote.Warnings = res.Branch, res.Warnings
+	remote.Branch, remote.Worktree = res.Branch, res.Worktree
+	remote.Warnings = res.Warnings
 
 	if flags.boolFlag("json") {
 		return a.printJSON(remote)
@@ -307,6 +309,9 @@ func (a *App) taskStart(args []string) error {
 	}
 	if remote.Branch != "" {
 		u.OK(remote.Branch, "已记录分支")
+	}
+	if remote.Worktree != "" {
+		u.OK(remote.Worktree, "已记录 worktree")
 	}
 	if remote.Revived {
 		a.printReviveHint(remote.TaskRef)
@@ -690,6 +695,9 @@ func summaryFrom(t *trellis.TaskInfo, statuses map[string]string, activeRef stri
 	if v, ok := raw["specRefs"].([]string); ok {
 		s.SpecRefs = v
 	}
+	if v, ok := raw["worktreePath"].(string); ok {
+		s.WorktreePath = v
+	}
 	return s
 }
 
@@ -736,6 +744,10 @@ func (a *App) taskShow(args []string) error {
 	u.Printf("%s%s\n", u.Muted("  优先级:   "), res.Priority)
 	u.Printf("%s%s\n", u.Muted("  负责人:   "), dashIfEmpty(res.Assignee))
 	u.Printf("%s%s\n", u.Muted("  创建:     "), dashIfEmpty(res.CreatedAt))
+	if res.WorktreePath != "" {
+		// 只在有值时增行（§49）：未用 worktree 的任务详情逐字节不变。
+		u.Printf("%s%s\n", u.Muted("  worktree: "), res.WorktreePath)
+	}
 	if res.Parent != "" {
 		u.Printf("%s%s\n", u.Muted("  父任务:   "), res.Parent)
 	}
