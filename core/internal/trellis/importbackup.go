@@ -63,6 +63,29 @@ func shouldExcludeFromFullBackup(relativePath string) bool {
 // CreateFullBackup 为 import 建立接管前全量快照（含用户领地与上游
 // 平台装配），返回备份目录（无内容时返回空串）。
 func CreateFullBackup(cwd string) (string, error) {
+	dirs := append([]string{}, AllManagedDirs()...)
+	dirs = append(dirs, KnownUnmanagedPlatformDirs...)
+	return createFullBackup(cwd, DirWorkflow, dirs, []string{".gitattributes"})
+}
+
+// CreateLegacyFullBackup 为旧根（`.trellis`）项目建立接管前全量快照。
+//
+// 与 CreateFullBackup 的差别有二，都由「随后要把 `.trellis` 整体搬到
+// `.specrune`」决定：
+//   - 备份目录落在**旧根内部**（`.trellis/.backup-import-<ts>`），随目录
+//     搬迁一起成为 `.specrune/.backup-import-<ts>`，从而与 ListBackups /
+//     RestoreBackup 的落点约定（`.specrune/` 下）自然对齐；
+//   - 采集旧根整树，另加既有 `.specrune`（合并场景）与根 `.gitattributes`
+//     / `.gitignore`（随迁改写过的规则文件需能回滚）。
+func CreateLegacyFullBackup(cwd string) (string, error) {
+	dirs := append([]string{LegacyDirWorkflow}, AllManagedDirs()...)
+	dirs = append(dirs, KnownUnmanagedPlatformDirs...)
+	return createFullBackup(cwd, LegacyDirWorkflow, dirs, []string{".gitattributes", ".gitignore"})
+}
+
+// createFullBackup 是两套全量备份的参数化内核：备份目录落在 parentDir
+// 下，采集 dirs 与 rootFiles。
+func createFullBackup(cwd, parentDir string, dirs, rootFiles []string) (string, error) {
 	timestamp := time.Now().UTC().Format(backupTimestampLayout)
 	// 目录名带 import- 段：与 updater 的 CreateBackup 共用同一套
 	// backupTimestampLayout，若同秒先后运行，裸 .backup-<ts> 会被
@@ -70,7 +93,7 @@ func CreateFullBackup(cwd string) (string, error) {
 	// /tasks/ /workspace/ /spec/，「全量快照」悄悄窄化，restore 回不来
 	// 用户数据。名字分家后永不互撞；ListBackups / --restore 对两种
 	// 前缀都认。
-	backupDir := filepath.Join(cwd, DirWorkflow, ".backup-import-"+timestamp)
+	backupDir := filepath.Join(cwd, parentDir, ".backup-import-"+timestamp)
 	// 同秒重复调用（连跑两次 import）复用首次目录且不再写：合并快照
 	// 会混入前次补缺产物（如 .gitattributes），恢复 undo 的「备份里
 	// 有→不删」判据随即失灵；保持快照 = 首次时刻。
@@ -79,13 +102,11 @@ func CreateFullBackup(cwd string) (string, error) {
 	}
 
 	var collected []string
-	dirs := append([]string{}, AllManagedDirs()...)
-	dirs = append(dirs, KnownUnmanagedPlatformDirs...)
 	for _, dir := range dirs {
 		abs := filepath.Join(cwd, filepath.FromSlash(dir))
 		collected = append(collected, collectFilesWith(abs, cwd, shouldExcludeFromFullBackup)...)
 	}
-	for _, rel := range []string{".gitattributes"} {
+	for _, rel := range rootFiles {
 		abs := filepath.Join(cwd, filepath.FromSlash(rel))
 		if info, err := os.Stat(abs); err == nil && info.Mode().IsRegular() {
 			collected = append(collected, abs)
@@ -247,6 +268,12 @@ func RestoreBackup(root, backupName string, dryRun bool) (*RestoreResult, error)
 	if manifest := AssembledManifestUndo(root); len(manifest) > 0 {
 		undo = append(append([]string{}, restoreScaffoldUndo...), manifest...)
 	}
+	// 旧根迁移备份：整棵 .specrune 都是搬迁产物（除 .backup-* 外），恢复时
+	// 应回到「旧根 + 备份目录」形态。逐顶层条目加入移除面；下面循环里
+	// 「备份里有 → 不删」的判据会把合并场景下本来就存在的条目保住。
+	if isLegacyBackup(backupDir) {
+		undo = append(undo, legacyMigratedUndo(root)...)
+	}
 	for _, rel := range undo {
 		abs := filepath.Join(root, filepath.FromSlash(rel))
 		if _, err := os.Stat(filepath.Join(backupDir, filepath.FromSlash(rel))); err == nil {
@@ -286,7 +313,33 @@ func RestoreBackup(root, backupName string, dryRun bool) (*RestoreResult, error)
 	return res, nil
 }
 
-// scrubClaudeSettingsFile 对 restore 移除面里的 settings.json 做条目级
+// isLegacyBackup 判断备份是否来自旧根（`.trellis`）结构化搬迁：备份里含
+// `.trellis/` 目录树。旧根的备份会随搬迁落到 `.specrune/.backup-import-<ts>`，
+// 但内容路径仍是 `.trellis/...`。
+func isLegacyBackup(backupDir string) bool {
+	info, err := os.Stat(filepath.Join(backupDir, LegacyDirWorkflow))
+	return err == nil && info.IsDir()
+}
+
+// legacyMigratedUndo 返回旧根搬迁备份恢复时的移除面：`.specrune/` 下全部
+// 顶层条目（除 `.backup-*`）。调用方循环里「备份里有 → 不删」的判据会把
+// 迁移前就存在、已被回拷的条目保住。
+func legacyMigratedUndo(root string) []string {
+	entries, err := os.ReadDir(filepath.Join(root, DirWorkflow))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasPrefix(name, ".backup-") {
+			continue // 备份目录本体：恢复的锚点，绝不删
+		}
+		out = append(out, DirWorkflow+"/"+name)
+	}
+	return out
+}
+
 // 擦除：只剥本工具写的 hook 条目与 env（ScrubClaudeSettings），剥到全空
 // 才删文件；没有本工具痕迹时一字不动。返回「文件是否被改动/删除」。
 func scrubClaudeSettingsFile(abs string) (bool, error) {

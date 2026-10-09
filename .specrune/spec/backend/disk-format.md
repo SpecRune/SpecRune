@@ -55,6 +55,15 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 > `.state`（避免顶层改名后出现同名子目录内嵌的撞车形态）。运行期硬切只认 `.specrune`，
 > 不再识别 `.trellis`；旧树仅由 `import` 一次性识别并迁移，迁完只存于全量备份。本节
 > 以下所有路径已按新根书写。
+>
+> **2026-10-09（需求规格 §53）——`import` 统一迁移入口：** `import` 识别旧根
+> `<root>/.trellis/workflow.md` 后：全量备份（落在 `.trellis/.backup-import-<ts>`，随搬迁
+> 移到 `.specrune/.backup-import-<ts>`）→ `.trellis` 整树搬迁到 `.specrune`（git 仓库
+> `git mv`，否则 `os.Rename`；目标已存在则逐条合并、不覆盖）→ 内部 `.trellis/.specrune`
+> 改名 `.specrune/.state` → 随迁改写根 `.gitignore`/`.gitattributes` 内的 `.trellis/...`
+> 规则、受管平台文件里的 `.trellis/...` 引用、`.specrune/.runtime/` 下的 `.trellis`
+> 指针。已是 `.specrune` 且无 `.trellis` → 退回原「幂等补缺」。`--dry-run` 只报告不落盘；
+> `--restore` 回拷 `.trellis` 整树并移除 `.specrune` 搬迁/补缺产物。
 
 > **2026-10-08（需求规格 §49）**：会话收尾改写全局 `.specrune/sessions/<id>.md`，
 > `workspace/<dev>/` 下的旧索引与 journal 文件**停止生成、冻结为只读历史**。

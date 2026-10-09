@@ -292,3 +292,193 @@ func TestScrubClaudeSettingsFileEntryLevel(t *testing.T) {
 		t.Fatal("无痕迹时应一字不动")
 	}
 }
+
+// ---------------------------------------------------------------- 旧根迁移
+
+// TestCreateLegacyFullBackupIncludesLegacyTree 钉旧根备份：落在旧根内部、
+// 含整树与根规则文件、排除可再生物。
+func TestCreateLegacyFullBackupIncludesLegacyTree(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, "workflow.md"), "wf")
+	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, "tasks/01-01-x/task.json"), "{}")
+	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, ".gitignore"), ".developer\n")
+	writeFile(t, filepath.Join(dir, ".gitattributes"), "*.md text\n")
+	writeFile(t, filepath.Join(dir, ".gitignore"), ".trellis/tmp/\n")
+	writeFile(t, filepath.Join(dir, ".claude/settings.json"), "{}")
+	writeFile(t, filepath.Join(dir, ".cursor/rules/x.md"), "upstream")
+	writeFile(t, filepath.Join(dir, ".pi/node_modules/pkg/index.js"), "dep")
+
+	backup, err := CreateLegacyFullBackup(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backup == "" {
+		t.Fatal("有内容时必须建立备份")
+	}
+	if base := filepath.Base(backup); !strings.HasPrefix(base, ".backup-import-") {
+		t.Fatalf("旧根备份目录名应带 import 段: %s", base)
+	}
+	// 备份落在旧根内部（随搬迁进入新根）。
+	if filepath.Dir(backup) != filepath.Join(dir, LegacyDirWorkflow) {
+		t.Fatalf("旧根备份应落在 %s 内，得到 %s", LegacyDirWorkflow, filepath.Dir(backup))
+	}
+	for _, rel := range []string{
+		filepath.Join(LegacyDirWorkflow, "workflow.md"),
+		filepath.Join(LegacyDirWorkflow, "tasks/01-01-x/task.json"),
+		filepath.Join(LegacyDirWorkflow, ".gitignore"),
+		".gitattributes",
+		".gitignore",
+		".claude/settings.json",
+		".cursor/rules/x.md",
+	} {
+		if _, err := os.Stat(filepath.Join(backup, rel)); err != nil {
+			t.Fatalf("旧根备份应包含 %s: %v", rel, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(backup, ".pi/node_modules/pkg/index.js")); !os.IsNotExist(err) {
+		t.Fatal("受管目录内嵌 node_modules 不应进备份")
+	}
+}
+
+// TestMigrateLegacyWorkflowRename 钉整目录搬迁 + 内部子目录改名 + 幂等空转。
+func TestMigrateLegacyWorkflowRename(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, "workflow.md"), "wf")
+	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, ".specrune/snapshots/a.json"), "{}")
+
+	res, err := MigrateLegacyWorkflow(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Mode != "rename" {
+		t.Fatalf("目标不存在应为 rename 模式，得到 %s", res.Mode)
+	}
+	if res.InternalDir != DirWorkflow+"/"+DirState {
+		t.Fatalf("内部状态应改名 %s，得到 %q", DirState, res.InternalDir)
+	}
+	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, "workflow.md")); err != nil {
+		t.Fatal("workflow.md 应已搬迁")
+	}
+	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, DirState, "snapshots/a.json")); err != nil {
+		t.Fatal("内部状态应改名 .state")
+	}
+	if _, err := os.Stat(filepath.Join(dir, LegacyDirWorkflow)); !os.IsNotExist(err) {
+		t.Fatal("旧根应已消失")
+	}
+
+	// 幂等：再跑空转。
+	again, err := MigrateLegacyWorkflow(dir)
+	if err != nil || again.Mode != "" {
+		t.Fatalf("无旧根应空转: mode=%q err=%v", again.Mode, err)
+	}
+}
+
+// TestRestoreLegacyBackupRoundTrip 钉旧根备份恢复：回拷 .trellis 整树、
+// 移除 .specrune 搬迁产物、保留备份目录。
+func TestRestoreLegacyBackupRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, "workflow.md"), "original")
+	writeFile(t, filepath.Join(dir, LegacyDirWorkflow, ".gitignore"), ".developer\n")
+	writeFile(t, filepath.Join(dir, ".gitattributes"), ".trellis/x merge=union\n")
+
+	backup, err := CreateLegacyFullBackup(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := MigrateLegacyWorkflow(dir); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Base(backup)
+	// 搬迁后备份位于新根下。
+	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, name, LegacyDirWorkflow, "workflow.md")); err != nil {
+		t.Fatal("备份应随搬迁落到新根下")
+	}
+
+	res, err := RestoreBackup(dir, name, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Failed) != 0 {
+		t.Fatalf("恢复不应有失败: %v", res.Failed)
+	}
+	// .trellis 整树回拷。
+	if got, _ := os.ReadFile(filepath.Join(dir, LegacyDirWorkflow, "workflow.md")); string(got) != "original" {
+		t.Fatalf(".trellis/workflow.md 应恢复为 original，得到 %q", got)
+	}
+	// 搬迁产物移除。
+	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, "workflow.md")); !os.IsNotExist(err) {
+		t.Fatal("搬迁后的 .specrune/workflow.md 应移除")
+	}
+	// 备份目录保留。
+	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, name)); err != nil {
+		t.Fatal("备份目录应保留")
+	}
+}
+
+// TestRewriteLegacyRulesAndRuntime 钉随迁改写：根规则文件、内部命名空间行、
+// 运行时指针与 .current-task。
+func TestRewriteLegacyRulesAndRuntime(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".gitattributes"), ".trellis/workspace/*/journal-*.md merge=union\n")
+	writeFile(t, filepath.Join(dir, ".gitignore"), ".trellis/tmp/\n")
+	writeFile(t, filepath.Join(dir, DirWorkflow, ".gitignore"), ".developer\n.specrune/\n")
+	writeFile(t, filepath.Join(dir, DirWorkflow, DirRuntime, "sessions", "s.json"),
+		`{"current_task":".trellis/tasks/01-01-x"}`)
+	writeFile(t, filepath.Join(dir, DirWorkflow, FileCurrentTask), ".trellis/tasks/01-01-x")
+
+	if _, err := RewriteLegacyRules(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RewriteLegacyRuntimeRefs(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	ga, _ := os.ReadFile(filepath.Join(dir, ".gitattributes"))
+	if !strings.Contains(string(ga), ".specrune/workspace") || strings.Contains(string(ga), ".trellis") {
+		t.Fatalf(".gitattributes 应改写:\n%s", ga)
+	}
+	gi, _ := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	if !strings.Contains(string(gi), ".specrune/tmp/") {
+		t.Fatalf(".gitignore 应改写:\n%s", gi)
+	}
+	igi, _ := os.ReadFile(filepath.Join(dir, DirWorkflow, ".gitignore"))
+	if !strings.Contains(string(igi), ".state/") || strings.Contains(string(igi), ".specrune/") {
+		t.Fatalf("内部 .gitignore 应把 .specrune/ 改为 .state/:\n%s", igi)
+	}
+	rt, _ := os.ReadFile(filepath.Join(dir, DirWorkflow, DirRuntime, "sessions", "s.json"))
+	if !strings.Contains(string(rt), ".specrune/tasks/01-01-x") || strings.Contains(string(rt), ".trellis") {
+		t.Fatalf("运行时指针应改写:\n%s", rt)
+	}
+	ct, _ := os.ReadFile(filepath.Join(dir, DirWorkflow, FileCurrentTask))
+	if !strings.Contains(string(ct), ".specrune/tasks/01-01-x") {
+		t.Fatalf(".current-task 应改写:\n%s", ct)
+	}
+}
+
+// TestRewriteLegacyPlatformFilesOnlyManaged 钉平台改写只碰受管落位，不碰
+// 用户自有文件。
+func TestRewriteLegacyPlatformFilesOnlyManaged(t *testing.T) {
+	dir := t.TempDir()
+	// 受管落位（ccplatform.SettingsPath）。
+	settings := filepath.Join(dir, ".claude", "settings.json")
+	writeFile(t, settings, `{"env":{"NOTE":"see .trellis/workflow.md"}}`)
+	// 用户自有文件，含 .trellis 但不应被改。
+	user := filepath.Join(dir, ".claude", "user-own.json")
+	writeFile(t, user, `{"mine":".trellis/custom"}`)
+
+	changed, err := RewriteLegacyPlatformFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 1 || changed[0] != ".claude/settings.json" {
+		t.Fatalf("只应改写受管 settings，得到 %v", changed)
+	}
+	raw, _ := os.ReadFile(settings)
+	if !strings.Contains(string(raw), ".specrune/workflow.md") {
+		t.Fatalf("受管 settings 应改写:\n%s", raw)
+	}
+	rawUser, _ := os.ReadFile(user)
+	if !strings.Contains(string(rawUser), ".trellis/custom") {
+		t.Fatalf("用户自有文件不应被改:\n%s", rawUser)
+	}
+}
