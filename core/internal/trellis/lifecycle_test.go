@@ -145,15 +145,16 @@ func TestIsTemplateModifiedConservativeWhenUntracked(t *testing.T) {
 
 func TestShouldExcludeFromHash(t *testing.T) {
 	cases := map[string]bool{
-		".specrune/.version":                true,
-		".specrune/.template-hashes.json":   true,
-		".specrune/.developer":              true,
-		".specrune/spec/backend/index.md":   true,
-		".specrune/tasks/01-01-x/task.json": true,
-		".specrune/workspace/alice/j.md":    true,
-		".specrune/workflow.md":             false,
-		".specrune/config.yaml":             false,
-		".specrune/agents/architect.md":     false,
+		".specrune/.version":                         true,
+		".specrune/.template-hashes.json":            true,
+		".specrune/.developer":                       true,
+		".specrune/spec/backend/index.md":            true,
+		".specrune/tasks/01-01-x/task.json":          true,
+		".specrune/workspace/alice/j.md":             true,
+		".specrune/sessions/20261001T000000-aaaa.md": true,
+		".specrune/workflow.md":                      false,
+		".specrune/config.yaml":                      false,
+		".specrune/agents/architect.md":              false,
 	}
 	for path, want := range cases {
 		if got := ShouldExcludeFromHash(path); got != want {
@@ -480,6 +481,7 @@ func TestIsProtectedPath(t *testing.T) {
 		".specrune/workspace/alice/j.md",
 		".specrune/tasks/01-01-x/prd.md",
 		".specrune/spec/backend/index.md",
+		".specrune/sessions/20261001T000000-aaaa.md",
 		".specrune/.developer",
 		".specrune/.current-task",
 	}

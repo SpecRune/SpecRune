@@ -175,8 +175,16 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 		}
 	}
 
-	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 幂等补缺（目录/gitignore/gitattributes/.developer 缺失项）。")
-	fmt.Fprintln(a.Stdout, "既有文件一律不动；非受管平台目录零触碰。")
+	// journal → 记录转换预览（Phase 4）：已硬切 `.specrune` 但历史尚未迁移的
+	// 仓库（含本仓自身）走这条路径。与正式路径共用同一份枚举，dry-run 报数。
+	convCount, convBad := trellis.CountLegacyJournals(root,
+		filepath.Join(root, trellis.DirWorkflow, trellis.DirWorkspace))
+	if convCount > 0 || len(convBad) > 0 {
+		fmt.Fprintf(a.Stdout, "\n将转换 %d 条遗留 journal 记录；将跳过 %d 个坏块。\n", convCount, len(convBad))
+	}
+
+	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 遗留 journal→记录转换（若有）→ 幂等补缺（目录/gitignore/gitattributes/.developer 缺失项）。")
+	fmt.Fprintln(a.Stdout, "除遗留 journal 外既有文件不动；非受管平台目录零触碰。")
 
 	// ---------------------------------------------------------- 确认闸门
 	// --dry-run 只看计划：上面已把检测与计划打印完，到这里停住，
@@ -209,6 +217,32 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 	} else {
 		rel, _ := filepath.Rel(root, backupDir)
 		lg.log("备份 → %s", rel)
+	}
+
+	// ---------------------------------------------------------- journal → 记录
+	// 已是 `.specrune` 的仓库（含本仓自身）若有遗留 journal，这里做**幂等**
+	// 转换：`legacy_source` 已存在的条目跳过、源 journal 移除。原件在本段之前
+	// 的全量备份里；转换失败即停（备份可 restore 回滚）。
+	//
+	// 无遗留 journal 时整段静默（`ConvertLegacyJournals` 对空 workspace 是 no-op）：
+	// 「转换 0 条」不是用户需要看的流水，重复 import 因此不产生噪声。
+	rep, cerr := trellis.ConvertLegacyJournals(root)
+	if cerr != nil {
+		return fmt.Errorf("journal 转换失败（备份在 %s，可用 specrune import --restore 回滚）: %w", backupDir, cerr)
+	}
+	if rep.Converted > 0 || rep.Existing > 0 || len(rep.BadBlocks) > 0 || len(rep.Removed) > 0 {
+		lg.log("—— journal → 记录转换 ——")
+		lg.log("转换 %d 条记录（已存在跳过 %d）", rep.Converted, rep.Existing)
+		for _, b := range rep.BadBlocks {
+			if b.Seq > 0 {
+				lg.log("跳过坏块 → %s 第 %d 块: %s", b.Source, b.Seq, b.Reason)
+			} else {
+				lg.log("跳过坏块 → %s: %s", b.Source, b.Reason)
+			}
+		}
+		for _, r := range rep.Removed {
+			lg.log("移除源 journal → %s", r)
+		}
 	}
 
 	// ---------------------------------------------------------- 补缺
@@ -607,8 +641,11 @@ func (a *App) importHelp() {
   - 旧根：备份后结构化搬迁——.trellis 整树搬到 .specrune（内部 .specrune
     子目录改名 .state），随迁改写 .gitignore/.gitattributes 规则、平台装配
     写死路径与运行时状态指针；目标 .specrune 已存在时逐条合并、不覆盖。
-  - 新根：幂等补缺（目录/gitignore/gitattributes/.developer 缺失项），
-    不搬迁、既有文件保持不动。
+    搬迁后执行 journal→记录转换。
+  - 新根：备份后（a）若有遗留 .specrune/workspace/*/journal-*.md，幂等转换为
+    .specrune/sessions/<id>.md 并移除源 journal（原件在备份中）；（b）幂等补缺
+    （目录/gitignore/gitattributes/.developer 缺失项）。不搬迁，除遗留 journal
+    外既有文件不动。
 非受管平台目录零触碰。恢复回拷备份（含 .trellis）、移除 .specrune 补缺与
 搬迁产物。
 `)
