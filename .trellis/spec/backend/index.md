@@ -22,7 +22,7 @@
 | [testing-guidelines.md](./testing-guidelines.md) | 测试纪律：渲染锚定、TUI 盲区、跳过纪律、缓存契约、闸门新鲜性 |
 | [ipc-protocol.md](./ipc-protocol.md) | `internal/ipc` 帧协议（64 MiB 上限、三种头部错误）、DTO 表、hook-serve 桥的帧循环与预算档位、两侧微缓存数字 |
 | [injection-chain.md](./injection-chain.md) | `BuildSessionContext` 三个 mode 与区块顺序、字节预算表、候选裁剪、快照 stable 判定、`[workflow-state:*]` 推导与渲染、workflow 模板两变体与两种占位符 |
-| [memory-guidelines.md](./memory-guidelines.md) | `internal/mem` 七宿主适配器矩阵、JSONL 契约、SQLite 只读三策略与 DSN 转义、写禁令 |
+| [memory-guidelines.md](./memory-guidelines.md) | `internal/mem` 七宿主适配器矩阵、JSONL 契约、SQLite 只读三策略与 DSN 转义、命中统计与排序（轮级计数/广度优先）、写禁令 |
 | [jscompat-primitives.md](./jscompat-primitives.md) | 逐函数原语表（为什么不能用近似）、时区分叉、UTF-8 有损解码、仓内重复实现清单 |
 | [cli-command-surface.md](./cli-command-surface.md) | `parseArgs` 契约、退出码映射全表、仓库定位链、三条 stdlib `flag` 命令、外部命令、结构性测试锁 |
 | [cli-command-inventory.md](./cli-command-inventory.md) | 根 / task / 其余命令表、`App` 签名 |

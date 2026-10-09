@@ -3,6 +3,8 @@ package mem
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -255,6 +257,52 @@ func TestSameProject(t *testing.T) {
 				t.Errorf("sameProject(%q, %q) = %v, want %v", tc.session, tc.target, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestSameProjectCaseNormalization 验证大小写不敏感文件系统上的路径形态归一：
+// 同一物理目录的不同大小写形态应命中同一批会话；大小写敏感卷保持逐字节敏感。
+//
+// 用卷探测自证前提。契约按 GOOS 判定（darwin / windows 归一），但 macOS 上
+// 存在大小写敏感的 APFS 卷，Linux 上也有大小写折叠的挂载——先问文件系统实际
+// 行为（同一个临时目录的大小写变形能否 Stat 成功），与契约假设不符时跳过并
+// 写明原因；否则用例会在「场景本来不成立」的机器上永远绿（testing-guidelines
+// 的跳过纪律）。
+//
+// 跳过判定刻意用**独立于 caseInsensitiveFS() 的契约表达式**：若拿被测函数
+// 自己当前提，它一旦回归成「恒 false」，在大小写不敏感卷上会走成 skip 而不是
+// 红——用例恰好把要防的那个 bug 藏起来。
+func TestSameProjectCaseNormalization(t *testing.T) {
+	dir := t.TempDir()
+	upper := filepath.Join(dir, "CaseDir")
+	if err := os.Mkdir(upper, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// 用全小写路径探测：能 Stat 成功即卷大小写不敏感。
+	_, err := os.Stat(filepath.Join(dir, "casedir"))
+	volumeInsensitive := err == nil
+
+	contractInsensitive := runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+	if contractInsensitive != volumeInsensitive {
+		t.Skipf("GOOS=%s 契约假设不敏感=%v，但卷探测得到不敏感=%v——前提不成立，跳过",
+			runtime.GOOS, contractInsensitive, volumeInsensitive)
+	}
+
+	if volumeInsensitive {
+		if !sameProject(upper, filepath.Join(dir, "casedir")) {
+			t.Fatalf("大小写不敏感卷上 %q 应命中 %q",
+				upper, filepath.Join(dir, "casedir"))
+		}
+		if !sameProject(filepath.Join(upper, "sub"), filepath.Join(dir, "casedir")) {
+			t.Fatal("后代目录的异形态大小写也应命中")
+		}
+		return
+	}
+
+	// 大小写敏感卷（linux 等）：两个真实不同的目录不能并成一个。
+	if sameProject(upper, filepath.Join(dir, "casedir")) {
+		t.Fatalf("大小写敏感卷上 %q 不应命中 %q",
+			upper, filepath.Join(dir, "casedir"))
 	}
 }
 
