@@ -717,68 +717,58 @@ func ensureTrellisGitignoreRules(repoRoot string, rules []string) bool {
 	return true
 }
 
-// TrellisGitattributes 返回要合并进**项目根** `.gitattributes` 的规则。
+// RemoveJournalMergeRule 撤除项目根 `.gitattributes` 里已废弃的 journal
+// `merge=union` 规则（连同本工具曾整块追加的注释），幂等。
 //
-// 归并策略必须是 `merge=union`，这不是格式偏好而是功能必需：journal 是
-// 追加写的，并行会话/worktree 各自在文件尾追加自己的块，逐行 union 合并
-// 正好等价于「都追加」，git 的默认三方合并却会在这里报冲突。
+// journal 已由 `specrune import` 一次性迁移为逐会话记录、不再追加写入
+// （需求规格 §54/§55），该规则指向的文件不再产生，故整条撤除；本工具不再向
+// `.gitattributes` 分发任何规则。文件被清空到只剩空白时删除之。
 //
-// 路径前缀是 `.specrune/`，所以这份内容只能落在项目根，不能落在
-// `.specrune/.gitattributes`——后者会把规则解释成 `.specrune/.specrune/...`，
-// 静默失效。
-func TrellisGitattributes() string {
-	return `# Trellis: append-only developer journals should merge cleanly across
-# parallel sessions and worktrees — each session only appends a new block,
-# so there is nothing to actually conflict on.
-#
-# No rule for workspace/*/index.md on purpose: it is fully regenerated every
-# session, so a genuine conflict there is expected and safe to resolve by
-# picking either side (task state lives in task.json, not index.md).
-.specrune/workspace/*/journal-*.md merge=union
-`
-}
-
-// EnsureGitattributes 让项目根的 `.gitattributes` 带上 journal 的
-// `merge=union` 规则，且**永不整体覆盖**用户的文件。
-//
-// 三种情形，与上游 `ensureGitattributes` 一致：
-//
-//  1. 文件不存在 → 直接写入模板。
-//  2. 已存在且已含 `journal-*.md merge=union`（用户自己写的，或上一次 init
-//     留下的）→ 什么都不做。没有这一步，重复 init 会把同一条规则叠很多遍。
-//  3. 已存在但没有该规则 → 追加模板内容。
-//
-// 刻意不走「文件已存在就跳过」的常规通道：这个文件是纯增量的，把它当成
-// 「需要用户确认才能覆盖」的对象，只会让规则永远装不上。
-func EnsureGitattributes(repoRoot string) (string, error) {
+// 返回被改动的文件（仓库相对 POSIX 路径）；无文件、无规则时返回空串。
+func RemoveJournalMergeRule(repoRoot string) (string, error) {
 	target := filepath.Join(repoRoot, ".gitattributes")
-	existing, err := os.ReadFile(target)
+	raw, err := os.ReadFile(target)
 	if err != nil {
-		if !os.IsNotExist(err) {
-			return "", fmt.Errorf("读取 .gitattributes 失败: %w", err)
+		if os.IsNotExist(err) {
+			return "", nil
 		}
-		if werr := WriteFileAtomic(target, []byte(TrellisGitattributes()), 0o644); werr != nil {
-			return "", werr
+		return "", fmt.Errorf("读取 .gitattributes 失败: %w", err)
+	}
+	cleaned := stripJournalMergeRule(string(raw))
+	if cleaned == string(raw) {
+		return "", nil
+	}
+	if strings.TrimSpace(cleaned) == "" {
+		if rerr := os.Remove(target); rerr != nil {
+			return "", rerr
 		}
 		return ".gitattributes", nil
 	}
-
-	if journalMergeUnionRe.Match(existing) {
-		return "", nil
-	}
-
-	sep := "\n"
-	if !strings.HasSuffix(string(existing), "\n") {
-		sep = "\n\n"
-	}
-	merged := string(existing) + sep + TrellisGitattributes()
-	if werr := WriteFileAtomic(target, []byte(merged), 0o644); werr != nil {
+	if werr := WriteFileAtomic(target, []byte(cleaned), 0o644); werr != nil {
 		return "", werr
 	}
 	return ".gitattributes", nil
 }
 
-// journalMergeUnionRe 匹配任意空白变体的 journal 归并规则，用于去重。
+// stripJournalMergeRule 删掉 journal `merge=union` 规则行，并连同紧邻其上的
+// 注释块一起移除——那条规则过去由本工具作为「注释若干行 + 规则行」整块追加，
+// 只删规则行会留下无主的注释。
+func stripJournalMergeRule(content string) string {
+	lines := strings.Split(content, "\n")
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if journalMergeUnionRe.MatchString(line) {
+			for len(out) > 0 && strings.HasPrefix(strings.TrimSpace(out[len(out)-1]), "#") {
+				out = out[:len(out)-1]
+			}
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
+}
+
+// journalMergeUnionRe 匹配任意空白变体的 journal 归并规则，用于撤除。
 var journalMergeUnionRe = regexp.MustCompile(`journal-\*\.md\s+merge=union`)
 
 // FileTasksKeep 是 `.specrune/tasks/.gitkeep`。

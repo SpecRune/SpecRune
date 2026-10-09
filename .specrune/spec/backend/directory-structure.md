@@ -121,8 +121,8 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 - **运行时指针会失配**：`.runtime/sessions/*.json` 的 `current_task` 与 `.current-task`
   存的是**仓库相对路径（含根前缀）**，改名后必须改写（`RewriteLegacyRuntimeRefs`），
   否则 `task current` 报 stale、当前任务绑定丢失。
-- 迁移入口是 `specrune import`（`disk-format.md`、需求规格 §53）；内部状态子目录
-  `DirState`（`.state`）与根同名会撞车（`.specrune/.specrune/`），故独立命名。
+- 迁移入口是 `specrune import`（`disk-format.md`、需求规格 §53）；内部状态子目录沿用旧名
+  （原本叫 `.specrune`）会与新根同名、形成同名内嵌目录，故改名 `DirState`（`.state`）。
 
 ## 反模式
 

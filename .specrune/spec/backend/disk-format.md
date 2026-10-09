@@ -73,6 +73,11 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 > 记来源键 `legacy_source: <developer>|<fileNum>|<seq>` 供幂等重入；坏块跳过并逐条报告；
 > 转换成功后移除源 journal（原件在全量备份中）。旧根 `--dry-run` 追加「将转换 N 条 /
 > 将跳过 M 个坏块」。详见需求规格 §54。
+>
+> **2026-10-09（需求规格 §56）——撤除已废弃的 journal `merge=union`：** journal 不再写入，
+> 该规则失去对象。本工具不再向 `.gitattributes` 分发任何规则；`import`（两条路径）与
+> `update` 撤除根 `.gitattributes` 里已废弃的 journal `merge=union` 规则及其紧邻注释
+> （`RemoveJournalMergeRule`），文件清空到只剩空白则删除。用户其它规则不受影响。
 
 > **2026-10-08（需求规格 §51）**：会话收尾改写全局 `.specrune/sessions/<id>.md`，
 > `workspace/<dev>/` 下的旧索引与 journal 文件**停止生成、冻结为只读历史**。

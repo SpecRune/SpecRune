@@ -433,9 +433,8 @@ func TestRewriteLegacyRulesAndRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ga, _ := os.ReadFile(filepath.Join(dir, ".gitattributes"))
-	if !strings.Contains(string(ga), ".specrune/workspace") || strings.Contains(string(ga), ".trellis") {
-		t.Fatalf(".gitattributes 应改写:\n%s", ga)
+	if _, err := os.Stat(filepath.Join(dir, ".gitattributes")); !os.IsNotExist(err) {
+		t.Fatal("只含已废弃 journal 归并规则的 .gitattributes 应被删除")
 	}
 	gi, _ := os.ReadFile(filepath.Join(dir, ".gitignore"))
 	if !strings.Contains(string(gi), ".specrune/tmp/") {

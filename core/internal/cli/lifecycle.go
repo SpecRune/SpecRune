@@ -321,10 +321,10 @@ func (a *App) cmdUpdate(args []string) error {
 		fmt.Fprintln(a.Stdout, "首次启用哈希追踪。上面列出的改动未必都是用户改动；本次之后追踪才会准确。")
 	}
 
-	// `.gitattributes` 是增量合并，必须在「无事可做」的提前返回之前跑，
-	// 否则一个新克隆的仓库永远拿不到 journal 归并规则。
+	// 撤除已废弃的 journal 归并规则，必须在「无事可做」的提前返回之前跑，
+	// 否则老仓库不会在 update 时清掉那条指向已消失文件的规则。
 	if !dryRun {
-		if _, gerr := trellis.EnsureGitattributes(root); gerr != nil {
+		if _, gerr := trellis.RemoveJournalMergeRule(root); gerr != nil {
 			return gerr
 		}
 	}
