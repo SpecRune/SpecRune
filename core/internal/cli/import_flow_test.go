@@ -103,8 +103,8 @@ func TestImportFullFlow(t *testing.T) {
 	if !strings.Contains(string(gi), ".ralph-state.json") {
 		t.Fatalf(".gitignore 应合并入缺失条目:\n%s", gi)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".gitattributes")); err != nil {
-		t.Fatal("应建立 .gitattributes")
+	if _, err := os.Stat(filepath.Join(root, ".gitattributes")); !os.IsNotExist(err) {
+		t.Fatal("import 不应再建 .gitattributes（工具不再分发任何规则，§56）")
 	}
 	dev, _ := os.ReadFile(filepath.Join(root, ".specrune/.developer"))
 	if !strings.Contains(string(dev), "name=alice") {
@@ -422,10 +422,9 @@ func TestImportLegacyMigration(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".specrune", backupName, ".trellis/workflow.md")); err != nil {
 		t.Fatal("备份应含 .trellis 整树")
 	}
-	// 根 .gitattributes 规则改写。
-	ga, _ := os.ReadFile(filepath.Join(root, ".gitattributes"))
-	if !strings.Contains(string(ga), ".specrune/workspace/*/journal-*.md merge=union") || strings.Contains(string(ga), ".trellis/workspace") {
-		t.Fatalf(".gitattributes 的 .trellis 规则应改写:\n%s", ga)
+	// 根 .gitattributes 的已废弃 journal 归并规则被撤除；文件仅含该规则 → 整体删除。
+	if _, err := os.Stat(filepath.Join(root, ".gitattributes")); !os.IsNotExist(err) {
+		t.Fatal("只含已废弃 journal 归并规则的 .gitattributes 应被删除")
 	}
 	// 根 .gitignore 改写。
 	gi, _ := os.ReadFile(filepath.Join(root, ".gitignore"))

@@ -153,18 +153,31 @@ func movePath(root, srcAbs, dstAbs string) error {
 
 // RewriteLegacyRules 改写根规则文件里的 `.trellis` 路径引用：根
 // `.gitattributes` / `.gitignore` 的 `.trellis` → `.specrune`，内部
-// `.specrune/.gitignore` 的旧内部目录行 `.specrune/` → `.state/`。
+// `.specrune/.gitignore` 的旧内部目录行 `.specrune/` → `.state/`；根
+// `.gitattributes` 里已废弃的 journal `merge=union` 规则一并撤除。
 // 返回被改动的文件（仓库相对 POSIX 路径，已排序）。
 func RewriteLegacyRules(root string) ([]string, error) {
 	var changed []string
-	for _, rel := range []string{".gitattributes", ".gitignore"} {
-		ok, err := rewriteFileToken(filepath.Join(root, filepath.FromSlash(rel)), LegacyDirWorkflow, DirWorkflow)
-		if err != nil {
-			return changed, err
-		}
-		if ok {
-			changed = append(changed, rel)
-		}
+	// 根 .gitattributes：先改写 .trellis 引用，再撤除已废弃的 journal 归并规则。
+	gaChanged := false
+	if ok, err := rewriteFileToken(filepath.Join(root, ".gitattributes"), LegacyDirWorkflow, DirWorkflow); err != nil {
+		return changed, err
+	} else if ok {
+		gaChanged = true
+	}
+	if rel, err := RemoveJournalMergeRule(root); err != nil {
+		return changed, err
+	} else if rel != "" {
+		gaChanged = true
+	}
+	if gaChanged {
+		changed = append(changed, ".gitattributes")
+	}
+	// 根 .gitignore：改写 .trellis 引用。
+	if ok, err := rewriteFileToken(filepath.Join(root, ".gitignore"), LegacyDirWorkflow, DirWorkflow); err != nil {
+		return changed, err
+	} else if ok {
+		changed = append(changed, ".gitignore")
 	}
 	internal := filepath.Join(root, DirWorkflow, ".gitignore")
 	if ok, err := rewriteInternalStateRule(internal); err != nil {
