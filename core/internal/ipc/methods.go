@@ -123,6 +123,9 @@ type TaskSummary struct {
 	// （去重、字典序）；无引用省键——看板「共享规范」关联组数据锚，
 	// 与 Rust data.rs 的 spec_refs 同步产出。
 	SpecRefs []string `json:"specRefs,omitempty"`
+	// WorktreePath 是任务开工所在的 linked worktree 根绝对路径（§49）；
+	// 主检出内为 null、不展示，故空值省键。
+	WorktreePath string `json:"worktreePath,omitempty"`
 }
 
 // TaskListResult 是任务列表结果。
