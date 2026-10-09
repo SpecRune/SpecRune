@@ -137,10 +137,25 @@ func inRangeOverlap(start, end string, f Filter) bool {
 	return true
 }
 
+// caseInsensitiveFS 报告宿主文件系统是否大小写不敏感。
+//
+// 只服务 sameProject 的路径形态归一。darwin / windows 常见卷（APFS/HFS+ 默认、
+// NTFS）大小写不敏感：同一物理目录的异形态大小写应命中同一批会话。linux 常见
+// 的大小写敏感卷上归一会把两个真实不同的目录并成一个，是行为回归，故不归一。
+//
+// 这是**宿主文件系统**的形态归一，不是 JS 的 toLowerCase 语义，所以用
+// strings.ToLower 而非 jscompat；也不能用 EvalSymlinks 代替（后者不纠正大小写）。
+func caseInsensitiveFS() bool {
+	return runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+}
+
 // sameProject 判断 sessionCwd 是否位于 target 之内（相等或为后代目录）。
 //
 // target 为空表示不做项目限定，全部命中；反过来，做了限定时 cwd 未知的会话
 // 会被丢掉——「不知道它属于哪个项目」不等于「它属于这个项目」。
+//
+// 大小写不敏感的文件系统上先对两侧取小写再比较（见 caseInsensitiveFS）：
+// 路径的用户输入形态与实际落盘形态可能不同大小写，但指向同一目录。
 func sameProject(sessionCwd, target string) bool {
 	if target == "" {
 		return true
@@ -150,5 +165,9 @@ func sameProject(sessionCwd, target string) bool {
 	}
 	a := absClean(sessionCwd)
 	b := absClean(target)
+	if caseInsensitiveFS() {
+		a = strings.ToLower(a)
+		b = strings.ToLower(b)
+	}
 	return a == b || strings.HasPrefix(a, b+string(filepath.Separator))
 }
