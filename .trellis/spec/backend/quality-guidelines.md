@@ -57,7 +57,8 @@
 >   `.github/workflows/ci.yml` 注释），与 PR 的 `ci-<number>` 组不撞名。
 >
 > **但这只是让红测试「看得见」，不是「拦得住」**——拦不拦得住取决于
-> branch protection / required checks，那是 GitHub 仓库设置，不是本仓代码能改的。
+> branch protection / required checks，那是 GitHub 仓库设置，不是本仓代码能改的
+> （本仓当前不可用：Free 私有库，见「分支纪律 · 合入 master 走 PR」）。
 
 > **本地 lint 版本可能与 CI 不同**：本地靠 scoop / `go install` 装 v2，
 > 装到的**未必是 v2.14.0**。`core/.golangci.yml` 是 v2 schema，
@@ -270,8 +271,10 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 ## 分支纪律：禁止直接在 master 上提交
 
 **所有新的 Feature / bug 修复必须基于 `master` 开分支进行修改，禁止直接在
-`master` 分支上提交**（2026-10-01 裁决）。master 是基线与合并目标，直接提交
-没有主题边界——不能按分支审查、不能整体回滚，进行中的半成品会混进基线历史。
+`master` 分支上提交**（2026-10-01 裁决）；**分支成果一律经 PR 合入 `master`，
+禁止本地合并后推送**（2026-10-09 裁决，见下「合入 master 走 PR」）。master 是
+基线与合并目标，直接提交没有主题边界——不能按分支审查、不能整体回滚，进行中
+的半成品会混进基线历史。
 
 - **开工第一步先确认不在 master 上**：
 
@@ -289,6 +292,25 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   行为变更的规格修订与其实现拆到两个 PR 里，评审时看不到对应关系。在 feature
   分支上改行为，就同批把 `docs/需求规格.md` 与 `.trellis/spec/` 的修订提在那个
   分支上，提交信息标 `docs(spec):` 以便与功能提交区分。
+
+### 合入 master 走 PR（2026-10-09 裁决）
+
+分支完成后的合并动作同样受本节约束：**经 Pull Request 合入 `master`，不做本地
+合并后推送**（`git switch master` → `git merge <branch>` → `git push` 一律禁止）。
+
+- **建 PR**：`gh pr create --base master --head <branch>`。评审与 CI 都挂在 PR 上
+  ——`.github/workflows/ci.yml` 的 `pull_request` 事件在 PR 上跑全套门禁。
+- **本地合并没有挂载点**：review 与 CI 前置都发生在 PR 上；先本地 merge 再 push，
+  等于删掉「复核后才进基线」这一步，与本节「禁止直推 master」的目标自相矛盾——
+  它只是把直推换了个写法。
+- **平台侧没有强制门禁（2026-10-09 实测）**：本仓是 GitHub Free 上的私有库，
+  rulesets 与 branch protection 均不可用——`gh api repos/jsfaint/SpecRune/rulesets`
+  与 `gh api repos/jsfaint/SpecRune/branches/master/protection` 都返回 403，提示
+  需升级 GitHub Pro 或把仓库转公开。所以「禁直推」当前是**约定 + CI 可见性**：
+  绕过 PR 直推 `master` 仍会成功，只是触发 `push: branches: [master]` 的 CI 会变红
+  留痕，**不会被拦**。
+- **要变成平台强制只有两条路**：升级到 GitHub Pro，或把仓库转为公开。两者都动了
+  账户或可见性，需单独裁决，不在本节自动执行。
 
 ## 提交前自查
 
