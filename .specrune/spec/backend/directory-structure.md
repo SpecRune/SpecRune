@@ -107,6 +107,23 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 **正确做法**：留在 `.specrune/.state/snapshots/`，判据是它是不可重建的历史证据，
 且 fork 按 `disk-format.md` §5 直读该路径。
 
+### 改元数据根常量是结构性变更（2026-10-09 迁移实测）
+
+`DirWorkflow`（值 `.specrune`，`paths.go:37`）不是普通常量。改它必须与「本仓目录改名 +
+二进制重建 + 硬编码字面量」**原子**完成，否则规格引用闸门（`speccheck_gate_test.go` 读真实
+仓库的 `.specrune/spec/`）会红、CLI 会在错的根目录找文件。
+
+- **原子三件套**：常量值、全仓路径字面量（含测试里 `filepath.Join(root, ".specrune", ...)`
+  这类硬编码）、本仓 `git mv <旧根> .specrune` 必须在同一改动落地。
+- **先重建二进制再 dogfood**：`cd core; go build -o ../bin/specrune.exe ./cmd/specrune`。
+  旧二进制仍按旧常量读旧根，会让你看到「改动没生效」的假象——2026-10-09 的迁移实测踩到：
+  Phase 2–5 改了源码未重建，`session log` / `import --dry-run` 都还是旧行为。
+- **运行时指针会失配**：`.runtime/sessions/*.json` 的 `current_task` 与 `.current-task`
+  存的是**仓库相对路径（含根前缀）**，改名后必须改写（`RewriteLegacyRuntimeRefs`），
+  否则 `task current` 报 stale、当前任务绑定丢失。
+- 迁移入口是 `specrune import`（`disk-format.md`、需求规格 §53）；内部状态子目录
+  `DirState`（`.state`）与根同名会撞车（`.specrune/.specrune/`），故独立命名。
+
 ## 反模式
 
 - 在仓库根放 Go 代码或 `go.mod`。
