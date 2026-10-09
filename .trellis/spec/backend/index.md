@@ -18,7 +18,7 @@
 | [logging-guidelines.md](./logging-guidelines.md) | 输出目标、注入链 `SPECRUNE_PLUGIN_DEBUG` 观测口、降级记录 |
 | [ui-guidelines.md](./ui-guidelines.md) | `internal/ui` 样式出口、降级矩阵、符号表、huh 表单契约 |
 | [disk-format.md](./disk-format.md) | `.trellis/` 磁盘格式契约：task.json 键集、目录布局、`workflow.md` 占位符、快照结构、`decisions/` 分区（fork Rust 直读的锚点） |
-| [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、jscompat 铁律、构建入口、CI 与版本来源、分支纪律、注释约定 |
+| [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、jscompat 铁律、构建入口、CI 与版本来源、分支纪律（禁直推 master、合入走 PR）、注释约定 |
 | [testing-guidelines.md](./testing-guidelines.md) | 测试纪律：渲染锚定、TUI 盲区、跳过纪律、缓存契约、闸门新鲜性 |
 | [ipc-protocol.md](./ipc-protocol.md) | `internal/ipc` 帧协议（64 MiB 上限、三种头部错误）、DTO 表、hook-serve 桥的帧循环与预算档位、两侧微缓存数字 |
 | [injection-chain.md](./injection-chain.md) | `BuildSessionContext` 三个 mode 与区块顺序、字节预算表、候选裁剪、快照 stable 判定、`[workflow-state:*]` 推导与渲染、workflow 模板两变体与两种占位符 |
@@ -124,6 +124,9 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
     Go 侧改键名 fork 运行时才炸。改磁盘格式必须**先改 `disk-format.md`**，
     再改代码，fork 按语义化版本感知。
     ~~控制台只读约束~~ 已随 v0.4.0 控制台删除而消解（本仓库零网络服务面）。
+11. **禁止在 `master` 上提交，也禁止本地合并后推送**——Feature / bug 修复先开分支，
+    成果经 PR 合入（平台侧无强制门禁，靠约定 + CI 可见性，见
+    [quality-guidelines.md](./quality-guidelines.md)「分支纪律」）。
 
 ## 本仓记录在案的疑似缺陷
 
@@ -132,7 +135,7 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
 | 疑似缺陷 | 证据 | 详见 |
 |---|---|---|
 | ~~`task validate --json` 有 problems 也**退出码 0**~~ **已修（2026-10-05，`2753c9e`）** | 缺陷形态：json 侧 `cli/task.go:1003` 直接 return、文本侧 `:1016` 返 `silentExit{1}`。对照 `context.go:271-272` 注释：「退出码与输出形态无关，json 也不例外，否则 CI 里 `--json` 会让闸门静默失效」。**现两侧同返 `silentExit`**，下面两处锚点即修好后的代码 | [cli-command-surface.md](./cli-command-surface.md) §5 |
-| ~~`.github/workflows/ci.yml` **只在 `pull_request` 触发**，master 直推不被门禁拦~~ **已修（2026-10-06，`10-06-ci-push-trigger`）** | 缺陷形态：`on:` 只有 `pull_request:`，无 push、无 schedule，与「分支纪律」构成真实缺口——约定侧禁直推，机制侧恰好不设防，绕过 PR 直推 master 可以合入任意红测试。**修法**：补 `push: branches: [master]`，触发范围只圈 master（分支上的门禁由 `pull_request` 覆盖，全分支会白烧配额）；门禁步骤逐字共用同一个 job（零个 step/job 级 `if`），故 push 路径不可能少跑一步。**注意这只是让红测试「看得见」而非「拦得住」**——后者靠 branch protection，属仓库设置 | [quality-guidelines.md](./quality-guidelines.md)「CI 与工具链版本来源」 |
+| ~~`.github/workflows/ci.yml` **只在 `pull_request` 触发**，master 直推不被门禁拦~~ **已修（2026-10-06，`10-06-ci-push-trigger`）** | 缺陷形态：`on:` 只有 `pull_request:`，无 push、无 schedule，与「分支纪律」构成真实缺口——约定侧禁直推，机制侧恰好不设防，绕过 PR 直推 master 可以合入任意红测试。**修法**：补 `push: branches: [master]`，触发范围只圈 master（分支上的门禁由 `pull_request` 覆盖，全分支会白烧配额）；门禁步骤逐字共用同一个 job（零个 step/job 级 `if`），故 push 路径不可能少跑一步。**注意这只是让红测试「看得见」而非「拦得住」**——后者靠 branch protection，属仓库设置（本仓该设置当前不可用：Free 私有库，见 quality-guidelines.md「分支纪律 · 合入 master 走 PR」） | [quality-guidelines.md](./quality-guidelines.md)「CI 与工具链版本来源」 |
 | ~~`jscompat.String` 的注释与代码不一致~~ **已失效（2026-10-05，`10-05-dead-code-cleanup` 删除该函数）** | 缺陷形态见下：注释说「走 json 编码作为兜底」，`default:` 实际返回空串。该函数零调用方，已随死代码删除，**锚点一并消失** | ~~[jscompat-primitives.md](./jscompat-primitives.md) §10~~ |
 | ~~**Windows 上消融项目锁不提供互斥**：`pidAlive` 对任何 pid 都返 false，在用锁被当 stale 回收~~ **已修（2026-10-06，`10-06-ablation-lock-windows-mutex`）** | 缺陷形态：`ablationstore.go` 的 `IsWindows()` 分支与非 Windows 分支**用同一个 `proc.Signal(syscall.Signal(0))` 探针**，而注释声称「必须真正探一次」；但 Windows 的 `os.Process.Signal` 只实现 `Kill`，其余信号一律返 `EWINDOWS`，该探针**不可能成功**（对自身 pid 也返 `EWINDOWS`）。于是 `acquireAblationLock` 走到 stale 回收分支把任何在用锁删掉重来。**修法**：探测按平台分文件（`processalive_windows.go` 走 `OpenProcess` + `WaitForSingleObject`，`processalive_unix.go` 保留 `Signal(0)`），`pidAlive` 留作跨平台入口；stale 回收加一道锁文件年龄兜底。**Windows 上两条互斥断言已解除 `t.Skip` 并实测通过** | [storage-guidelines.md](./storage-guidelines.md)「消融项目锁」 |
 | ~~`mem` 里有 4 份与 `jscompat` **逐字符等价**的副本~~ **已收敛（2026-10-05，`10-05-mem-adapter-dedup`）** | 三份时间原语改为转发 / 删除 `isoFromTime`（及随之孤立的 `isoMillisFormat`）；`mem` 与 `cli` 各自内联重写的 ECMAScript 空白集都删除，改调新增的 `jscompat.IsSpace`。**`isTrue` / `isFiniteNumber` 保持原样**——`Truthy` / `Number` 已随 `10-05-dead-code-cleanup` 删除，仓内本就只剩一份 | [jscompat-primitives.md](./jscompat-primitives.md) §5 |
