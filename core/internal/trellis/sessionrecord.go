@@ -56,6 +56,14 @@ type SessionRecord struct {
 	// IdempotencyKey 是调用方给的幂等键（可选）。它不在 §49.2 的必需键集里，
 	// 是保留既有 CLI 契约的附加元数据：非空才写。
 	IdempotencyKey string
+	// LegacySource 是旧 journal 迁移的来源键 `developer|fileNum|seq`（§54）。
+	// 只有迁移生成的记录携带，非空才写；幂等重入据此跳过已迁移条目。
+	LegacySource string
+
+	// RawBody 是迁移记录的原文正文：旧 journal 块逐字保留（含 `## Session N:`
+	// 标题行）。非空时渲染直接写它，替代由结构化字段拼接的正文章节；普通
+	// 写入路径恒为空，行为不变。
+	RawBody string
 
 	Commits []CommitEvidence
 
@@ -147,6 +155,7 @@ func parseSessionRecord(raw string) (SessionRecord, bool) {
 		Status:         fields["status"],
 		Title:          fields["title"],
 		IdempotencyKey: fields["idempotency_key"],
+		LegacySource:   fields["legacy_source"],
 	}
 	if strings.TrimSpace(rec.ID) == "" {
 		return SessionRecord{}, false
@@ -186,7 +195,20 @@ func renderSessionRecord(rec SessionRecord) string {
 	if rec.IdempotencyKey != "" {
 		fmt.Fprintf(&b, "idempotency_key: %s\n", rec.IdempotencyKey)
 	}
+	if rec.LegacySource != "" {
+		fmt.Fprintf(&b, "legacy_source: %s\n", rec.LegacySource)
+	}
 	b.WriteString("---\n")
+
+	// 迁移记录：正文 = 旧 journal 块逐字原文（含 `## Session N:` 标题行），
+	// 不做结构重排——「逐字保留」是用户裁定的保真底线（§54）。段落解析
+	// （timelineSections）只认 `###` 小节，标题行与头部字段行不影响抽取。
+	if rec.RawBody != "" {
+		b.WriteString("\n")
+		b.WriteString(rec.RawBody)
+		b.WriteString("\n")
+		return b.String()
+	}
 
 	b.WriteString("\n### Git Commits\n\n")
 	if len(rec.Commits) > 0 {

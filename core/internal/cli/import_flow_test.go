@@ -364,6 +364,12 @@ func makeLegacyProject(t *testing.T) string {
 	write(".trellis/.specrune/snapshots/keep.json", "{}")
 	write(".trellis/.runtime/sessions/sess-1.json", `{"current_task":".trellis/tasks/01-01-demo","platform":"opencode"}`)
 	write(".trellis/.developer", "name=inside\n")
+	// 一条旧 journal 条目：Phase 3 的 journal → 记录转换面。
+	write(".trellis/workspace/inside/journal-1.md",
+		"\n## Session 1: 旧会话\n<!-- trellis-session: v=2 fp=deadbeefdeadbeef -->\n\n"+
+			"**Date**: 2026-10-01\n**Task**: 旧任务\n**Branch**: `master`\n\n"+
+			"### Summary\n\n旧摘要正文。\n\n### Git Commits\n\n(No commits - planning session)\n\n"+
+			"### Status\n\n[OK] **Completed**\n")
 	write(".gitattributes", ".trellis/workspace/*/journal-*.md merge=union\n")
 	write(".gitignore", ".trellis/tmp/\n")
 	write(".claude/settings.json", `{"env":{"NOTE":"see .trellis/workflow.md"}}`)
@@ -458,6 +464,9 @@ func TestImportLegacyDryRun(t *testing.T) {
 	if !strings.Contains(out, "已按 --dry-run 停止") || !strings.Contains(out, "将搬迁的树") {
 		t.Fatalf("输出应报告将搬迁的树并停止:\n%s", out)
 	}
+	if !strings.Contains(out, "将转换 1 条 journal 记录；将跳过 0 个坏块") {
+		t.Fatalf("输出应报告 journal 转换预览:\n%s", out)
+	}
 	// 未落盘：.trellis 原样、无 .specrune、无备份。
 	if _, err := os.Stat(filepath.Join(root, ".trellis/workflow.md")); err != nil {
 		t.Fatal("--dry-run 不得搬迁 .trellis")
@@ -468,6 +477,59 @@ func TestImportLegacyDryRun(t *testing.T) {
 	ga, _ := os.ReadFile(filepath.Join(root, ".gitattributes"))
 	if !strings.Contains(string(ga), ".trellis/workspace") {
 		t.Fatalf("--dry-run 不得改写 .gitattributes:\n%s", ga)
+	}
+}
+
+// TestImportLegacyConvertsJournal 钉 Phase 3 的 CLI 编排：import 旧根时
+// journal 被逐块转成记录、源 journal 移除、报告含转换与移除流水，且
+// 第二次 import（已无 .trellis）不再转换。
+func TestImportLegacyConvertsJournal(t *testing.T) {
+	a := newImportTestApp(t)
+	root := makeLegacyProject(t)
+	if err := runImport(t, a, "--yes", "--developer", "alice", root); err != nil {
+		t.Fatal(err)
+	}
+	out := importOut(t, a)
+	if !strings.Contains(out, "journal → 记录转换") || !strings.Contains(out, "转换 1 条记录") {
+		t.Fatalf("输出应报告 journal 转换:\n%s", out)
+	}
+	if !strings.Contains(out, "移除源 journal → .specrune/workspace/inside/journal-1.md") {
+		t.Fatalf("输出应报告源 journal 移除:\n%s", out)
+	}
+
+	recs, _ := filepath.Glob(filepath.Join(root, ".specrune/sessions/*.md"))
+	if len(recs) != 1 {
+		t.Fatalf("应迁移出 1 条记录，实际 %d: %v", len(recs), recs)
+	}
+	raw, _ := os.ReadFile(recs[0])
+	if !strings.Contains(string(raw), "legacy_source: inside|1|0") {
+		t.Fatalf("记录应带来源键:\n%s", raw)
+	}
+	if !strings.Contains(strings.ReplaceAll(string(raw), "\r\n", "\n"), "## Session 1: 旧会话") {
+		t.Fatalf("记录正文应逐字保留源块:\n%s", raw)
+	}
+	// 源 journal 原件必须在全量备份里（AC5「仅存于 .backup-*」）——移除源文件
+	// 的安全前提，否则「迁移」变成不可回滚的数据丢失。
+	backupName := findBackupName(t, root)
+	if _, err := os.Stat(filepath.Join(root, ".specrune", backupName, ".trellis/workspace/inside/journal-1.md")); err != nil {
+		t.Fatalf("源 journal 原件应在全量备份中: %v", err)
+	}
+	// 源 journal 已移除，工作区不留旧格式。
+	if _, err := os.Stat(filepath.Join(root, ".specrune/workspace/inside/journal-1.md")); !os.IsNotExist(err) {
+		t.Fatal("源 journal 应已移除")
+	}
+
+	// 第二次 import：已无 .trellis → 补缺路径，不再转换、记录数不变。
+	a2 := newImportTestApp(t)
+	if err := runImport(t, a2, "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(importOut(t, a2), "journal → 记录转换") {
+		t.Fatalf("第二次 import 不应再转换:\n%s", importOut(t, a2))
+	}
+	recs2, _ := filepath.Glob(filepath.Join(root, ".specrune/sessions/*.md"))
+	if len(recs2) != len(recs) {
+		t.Fatalf("第二次 import 不应新增记录: %d → %d", len(recs), len(recs2))
 	}
 }
 

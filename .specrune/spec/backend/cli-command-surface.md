@@ -457,10 +457,11 @@ specrune context compile --role <role> [--package <pkg,...>]
 
 | 检测 | 路径 | `--dry-run` |
 |---|---|---|
-| `<root>/.trellis/workflow.md` 存在 | 结构化搬迁（`cmdImportLegacy`） | 列出将搬迁的树与将改写的条目，不落盘 |
+| `<root>/.trellis/workflow.md` 存在 | 结构化搬迁（`cmdImportLegacy`） | 列出将搬迁的树、将改写的条目与「将转换 N 条 journal 记录 / 将跳过 M 个坏块」，不落盘 |
 | 否则 `<root>/.specrune/workflow.md` 存在 | 幂等补缺（`cmdImportCurrent`，既有行为） | 打印计划，仅留操作日志 |
 | 两者皆无 | `不是 Trellis 项目`（普通 error → 退出码 1） | — |
 
-- 搬迁前的全量备份落在旧根内，随目录迁移进入 `.specrune/**`。
+- 搬迁前全量备份落在旧根内，随目录迁移进入 `.specrune/**`。
+- 搬迁后、补缺前执行 journal → 逐会话记录转换（需求规格 §54）：逐字保留、坏块报告、源 journal 移除、`legacy_source` 幂等。
 - `--restore` 对旧根备份回拷旧根整树并移除 `.specrune` 搬迁/补缺产物；对补缺备份行为不变。
 - 命令内部语义（改写面、合并策略）见 [disk-format.md](./disk-format.md) §1。

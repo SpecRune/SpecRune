@@ -64,6 +64,15 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 > 规则、受管平台文件里的 `.trellis/...` 引用、`.specrune/.runtime/` 下的 `.trellis`
 > 指针。已是 `.specrune` 且无 `.trellis` → 退回原「幂等补缺」。`--dry-run` 只报告不落盘；
 > `--restore` 回拷 `.trellis` 整树并移除 `.specrune` 搬迁/补缺产物。
+>
+> **2026-10-09（需求规格 §54）——旧 journal → 逐会话记录转换：** 搬迁之后、补缺之前，
+> `import` 把 `.specrune/workspace/<dev>/journal-*.md` 的每个 `## Session N:` 块逐字转成
+> `.specrune/sessions/<id>.md`（正文原样，含标题行；`title`/`task`/`branch`/`status` 映射进
+> frontmatter、`Date` 进 `created`，commits 留在正文由读侧解析）。合成的 `created` 严格递增
+> 以保持迁移前后的读侧顺序；记录 frontmatter
+> 记来源键 `legacy_source: <developer>|<fileNum>|<seq>` 供幂等重入；坏块跳过并逐条报告；
+> 转换成功后移除源 journal（原件在全量备份中）。旧根 `--dry-run` 追加「将转换 N 条 /
+> 将跳过 M 个坏块」。详见需求规格 §54。
 
 > **2026-10-08（需求规格 §49）**：会话收尾改写全局 `.specrune/sessions/<id>.md`，
 > `workspace/<dev>/` 下的旧索引与 journal 文件**停止生成、冻结为只读历史**。
