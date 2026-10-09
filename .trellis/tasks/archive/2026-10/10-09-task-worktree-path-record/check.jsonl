@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/disk-format.md","reason":"核对磁盘键集契约与规范先行纪律"}
+{"file":".trellis/spec/backend/testing-guidelines.md","reason":"断言点与渲染锚定纪律"}
+{"file":".trellis/spec/backend/injection-chain.md","reason":"渲染一致性：只在有值时增行、default 输出逐字不变"}
