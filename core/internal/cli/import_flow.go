@@ -183,7 +183,7 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 		fmt.Fprintf(a.Stdout, "\n将转换 %d 条遗留 journal 记录；将跳过 %d 个坏块。\n", convCount, len(convBad))
 	}
 
-	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 遗留 journal→记录转换（若有）→ 幂等补缺（目录/gitignore/gitattributes/.developer 缺失项）。")
+	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 遗留 journal→记录转换（若有）→ 幂等补缺（目录/gitignore/.developer 缺失项）+ 撤除已废弃的 journal 归并规则。")
 	fmt.Fprintln(a.Stdout, "除遗留 journal 外既有文件不动；非受管平台目录零触碰。")
 
 	// ---------------------------------------------------------- 确认闸门
@@ -263,18 +263,18 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 	return nil
 }
 
-// importFill 是「幂等补缺」段（目录 / .gitignore / .gitattributes / .developer）。
-// 新根补缺与旧根搬迁后的补缺共用；日志措辞不变。
+// importFill 是「幂等补缺」段（目录 / .gitignore / .developer）+ 撤除已废弃的
+// journal 归并规则。新根补缺与旧根搬迁后的补缺共用。
 func (a *App) importFill(lg *importLog, root string, flags *argSet) {
 	lg.log("—— 补缺 ——")
 	importEnsureDirs(lg, root)
 	importMergeGitignore(lg, root)
-	if rel, err := trellis.EnsureGitattributes(root); err != nil {
+	if rel, err := trellis.RemoveJournalMergeRule(root); err != nil {
 		lg.log("失败/锁定 → .gitattributes: %v", err)
 	} else if rel != "" {
-		lg.log("补缺 → %s", rel)
+		lg.log("移除 → %s（已废弃的 journal 归并规则）", rel)
 	} else {
-		lg.log("跳过（已有）→ .gitattributes 归并规则")
+		lg.log("跳过 → .gitattributes（无已废弃规则）")
 	}
 	if dev := trellis.ReadDeveloperFile(filepath.Join(root, trellis.DirWorkflow, trellis.FileDeveloper)); dev != "" {
 		if argDev := flags.flag("developer", "dev"); argDev != "" && argDev != dev {
