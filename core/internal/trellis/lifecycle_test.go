@@ -24,14 +24,14 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// mkWorkflowDir 建立 .trellis/ 目录。
+// mkWorkflowDir 建立 .specrune/ 目录。
 //
-// 不能用「写一个叫 .trellis 的文件」来占位：后续 MkdirAll 会失败，
+// 不能用「写一个叫 .specrune 的文件」来占位：后续 MkdirAll 会失败，
 // 而失败信息（"系统找不到指定的路径"）完全指不到真正的原因。
 func mkWorkflowDir(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(dir, DirWorkflow), 0o755); err != nil {
-		t.Fatalf("建 .trellis/ 失败: %v", err)
+		t.Fatalf("建 .specrune/ 失败: %v", err)
 	}
 }
 
@@ -145,15 +145,15 @@ func TestIsTemplateModifiedConservativeWhenUntracked(t *testing.T) {
 
 func TestShouldExcludeFromHash(t *testing.T) {
 	cases := map[string]bool{
-		".trellis/.version":                true,
-		".trellis/.template-hashes.json":   true,
-		".trellis/.developer":              true,
-		".trellis/spec/backend/index.md":   true,
-		".trellis/tasks/01-01-x/task.json": true,
-		".trellis/workspace/alice/j.md":    true,
-		".trellis/workflow.md":             false,
-		".trellis/config.yaml":             false,
-		".trellis/agents/architect.md":     false,
+		".specrune/.version":                true,
+		".specrune/.template-hashes.json":   true,
+		".specrune/.developer":              true,
+		".specrune/spec/backend/index.md":   true,
+		".specrune/tasks/01-01-x/task.json": true,
+		".specrune/workspace/alice/j.md":    true,
+		".specrune/workflow.md":             false,
+		".specrune/config.yaml":             false,
+		".specrune/agents/architect.md":     false,
 	}
 	for path, want := range cases {
 		if got := ShouldExcludeFromHash(path); got != want {
@@ -168,7 +168,7 @@ func TestInitializeHashesUsesTrackedPathsOnly(t *testing.T) {
 	writeFile(t, filepath.Join(dir, ".pi/agents/a.md"), "ours")
 	// 用户自己的运行时数据，躺在同一个平台目录里但**没有**被我们写出。
 	writeFile(t, filepath.Join(dir, ".pi/sessions/2026.jsonl"), "user chat history")
-	// .trellis/ 走递归扫描。
+	// .specrune/ 走递归扫描。
 	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
 
 	n, err := InitializeHashes(dir, InitializeHashesOptions{
@@ -184,8 +184,8 @@ func TestInitializeHashesUsesTrackedPathsOnly(t *testing.T) {
 	if _, ok := hashes[".pi/agents/a.md"]; !ok {
 		t.Fatal("本次写出的平台文件必须进清单")
 	}
-	if _, ok := hashes[".trellis/workflow.md"]; !ok {
-		t.Fatal(".trellis/ 下的文件必须进清单（update 的三向合并靠它）")
+	if _, ok := hashes[".specrune/workflow.md"]; !ok {
+		t.Fatal(".specrune/ 下的文件必须进清单（update 的三向合并靠它）")
 	}
 	if n != len(hashes) {
 		t.Fatalf("返回值 %d 应等于条目数 %d", n, len(hashes))
@@ -248,7 +248,7 @@ func TestValidateManagedRelativePath(t *testing.T) {
 			t.Errorf("%q 应当被拒绝", p)
 		}
 	}
-	good := []string{"a.md", ".pi/settings.json", ".trellis/workflow.md"}
+	good := []string{"a.md", ".pi/settings.json", ".specrune/workflow.md"}
 	for _, p := range good {
 		if err := ValidateManagedRelativePath(p); err != nil {
 			t.Errorf("%q 应当被接受: %v", p, err)
@@ -382,7 +382,7 @@ func TestExecuteManagedRemovalPlanRemovesWorkflowDir(t *testing.T) {
 		t.Fatalf("应删除 1 个文件，实际 %d", summary.DeletedFiles)
 	}
 	if _, err := os.Stat(filepath.Join(dir, DirWorkflow)); !os.IsNotExist(err) {
-		t.Fatal(".trellis/ 必须被整体移除")
+		t.Fatal(".specrune/ 必须被整体移除")
 	}
 	// .pi/ 空了也应当被清理掉。
 	if _, err := os.Stat(filepath.Join(dir, ".pi")); !os.IsNotExist(err) {
@@ -418,11 +418,11 @@ func TestCleanupEmptyDirsRefusesEscape(t *testing.T) {
 
 // TestPruneOrphanManifestKeys 覆盖剪枝的两侧：认领得到的留下、追不到写入来源的剪掉。
 //
-// `.trellis/` 侧的判据曾经是「目录前缀恒保留」，那条规则的注释写着「update 靠它
+// `.specrune/` 侧的判据曾经是「目录前缀恒保留」，那条规则的注释写着「update 靠它
 // 做三向合并」。这个前提经不起推敲：AnalyzeChanges 的分类循环遍历的是
 // **templates 的 key**，而 UpdateTemplateSet 里只有 config.yaml 与 workflow.md；
 // 一条不在模板集合里的键永远进不了三向合并，被剪掉不损失任何合并精度。
-// 反过来说，恒保留让 `.trellis/` 下每一条盲扫进来的用户文件都常驻一条删除授权，
+// 反过来说，恒保留让 `.specrune/` 下每一条盲扫进来的用户文件都常驻一条删除授权，
 // 而清单本身无法回答「这个文件是我们写的吗」。
 //
 // 所以规则改成按**归属**判：能追溯到一次真实写入的留下，其余剪掉。
@@ -433,9 +433,9 @@ func TestPruneOrphanManifestKeys(t *testing.T) {
 	hashes := TemplateHashes{
 		".pi/agents/specrune-check.md": ComputeHash("x"),
 		".pi/sessions/user.jsonl":      "poisoned",
-		".trellis/workflow.md":         "keep",
-		".trellis/config.yaml":         "keep",
-		".trellis/spec/x/index.md":     "poisoned",
+		".specrune/workflow.md":        "keep",
+		".specrune/config.yaml":        "keep",
+		".specrune/spec/x/index.md":    "poisoned",
 		".some-other-tool/config.md":   "poisoned",
 	}
 	// ConfiguredPlatforms 从磁盘上的清单判定「装了哪些平台」，所以必须先落盘。
@@ -453,23 +453,23 @@ func TestPruneOrphanManifestKeys(t *testing.T) {
 	if _, ok := got.Hashes[".some-other-tool/config.md"]; ok {
 		t.Fatal("不属于任何平台的条目必须被剪掉")
 	}
-	// 这两条是 update 三向合并的基线（模板集合在 .trellis/ 侧的全部 key）。
-	for _, keep := range []string{".trellis/workflow.md", ".trellis/config.yaml"} {
+	// 这两条是 update 三向合并的基线（模板集合在 .specrune/ 侧的全部 key）。
+	for _, keep := range []string{".specrune/workflow.md", ".specrune/config.yaml"} {
 		if _, ok := got.Hashes[keep]; !ok {
 			t.Fatalf("%s 是模板集合的 key，绝不能被剪掉", keep)
 		}
 	}
-	// .trellis/ 不再是豁免区：这条既不在模板集合里、也不在任何待执行迁移的源
+	// .specrune/ 不再是豁免区：这条既不在模板集合里、也不在任何待执行迁移的源
 	// 之下，即追不到本工具的写入来源。它同样进不了三向合并，所以剪掉无损失。
-	if _, ok := got.Hashes[".trellis/spec/x/index.md"]; ok {
-		t.Fatal("追不到写入来源的 .trellis/ 条目必须被剪掉（它进不了三向合并，剪掉无损失）")
+	if _, ok := got.Hashes[".specrune/spec/x/index.md"]; ok {
+		t.Fatal("追不到写入来源的 .specrune/ 条目必须被剪掉（它进不了三向合并，剪掉无损失）")
 	}
 	if len(got.Pruned) != 3 {
 		t.Fatalf("应剪掉 3 条，实际 %#v", got.Pruned)
 	}
 	// 剪掉的每一条都必须出现在报告里：剪枝是写盘动作，不可见的写盘比不写更糟。
 	for _, p := range got.Pruned {
-		if strings.HasPrefix(p, ".trellis/workflow.md") || strings.HasPrefix(p, ".trellis/config.yaml") {
+		if strings.HasPrefix(p, ".specrune/workflow.md") || strings.HasPrefix(p, ".specrune/config.yaml") {
 			t.Fatalf("模板集合的键绝不能被剪掉: %s", p)
 		}
 	}
@@ -477,19 +477,19 @@ func TestPruneOrphanManifestKeys(t *testing.T) {
 
 func TestIsProtectedPath(t *testing.T) {
 	protected := []string{
-		".trellis/workspace/alice/j.md",
-		".trellis/tasks/01-01-x/prd.md",
-		".trellis/spec/backend/index.md",
-		".trellis/.developer",
-		".trellis/.current-task",
+		".specrune/workspace/alice/j.md",
+		".specrune/tasks/01-01-x/prd.md",
+		".specrune/spec/backend/index.md",
+		".specrune/.developer",
+		".specrune/.current-task",
 	}
 	for _, p := range protected {
 		if !IsProtectedPath(p) {
 			t.Errorf("%s 必须被视为用户数据", p)
 		}
 	}
-	if IsProtectedPath(".trellis/workflow.md") {
-		t.Error(".trellis/workflow.md 是模板文件，不是用户数据")
+	if IsProtectedPath(".specrune/workflow.md") {
+		t.Error(".specrune/workflow.md 是模板文件，不是用户数据")
 	}
 }
 
@@ -654,14 +654,14 @@ func TestPathSkippedAndApplyUpdateSkip(t *testing.T) {
 
 func TestShouldExcludeFromBackup(t *testing.T) {
 	cases := map[string]bool{
-		".trellis/.backup-2026/x":   true,
-		".pi/node_modules/x":        true,
-		".trellis/workspace/a/j.md": true,
-		".trellis/tasks/x/prd.md":   true,
-		".trellis/spec/x/index.md":  true,
-		".pi/worktrees/foo/a.md":    true,
-		".pi/agents/a.md":           false,
-		".trellis/workflow.md":      false,
+		".specrune/.backup-2026/x":   true,
+		".pi/node_modules/x":         true,
+		".specrune/workspace/a/j.md": true,
+		".specrune/tasks/x/prd.md":   true,
+		".specrune/spec/x/index.md":  true,
+		".pi/worktrees/foo/a.md":     true,
+		".pi/agents/a.md":            false,
+		".specrune/workflow.md":      false,
 	}
 	for p, want := range cases {
 		if got := ShouldExcludeFromBackup(p); got != want {
@@ -752,7 +752,7 @@ func TestSortMigrationsForExecution(t *testing.T) {
 func TestClassifyMigrationsNeverMovesProtected(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, DirWorkflow, "tasks/x/prd.md"), "user")
-	item := MigrationItem{Type: MigrationRename, From: ".trellis/tasks/x/prd.md", To: "elsewhere.md"}
+	item := MigrationItem{Type: MigrationRename, From: ".specrune/tasks/x/prd.md", To: "elsewhere.md"}
 	got := ClassifyMigrations([]MigrationItem{item}, dir, TemplateHashes{}, map[string]string{})
 	if len(got.Skip) != 1 {
 		t.Fatalf("受保护路径的迁移必须被跳过: %#v", got)
@@ -1034,7 +1034,7 @@ func TestAblationRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(project, DirWorkflow)); !os.IsNotExist(err) {
-		t.Fatal(".trellis/ 应已被移除")
+		t.Fatal(".specrune/ 应已被移除")
 	}
 
 	// 还原。
@@ -1125,9 +1125,9 @@ func TestValidateAblationStateRejectsBadShape(t *testing.T) {
 			ConfiguredPlatform: []string{},
 			Manifest:           map[string]string{},
 			Entries: []AblationEntry{{
-				RelativePath: ".trellis",
+				RelativePath: ".specrune",
 				Pre:          PathFingerprint{Kind: PathDirectory, SHA256: "a"},
-				BackupPath:   "backup/.trellis",
+				BackupPath:   "backup/.specrune",
 			}},
 		}
 	}

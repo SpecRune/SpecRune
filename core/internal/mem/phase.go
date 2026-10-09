@@ -208,7 +208,7 @@ var slugDatePrefixRe = regexp.MustCompile(`^\d{2}-\d{2}-`)
 
 // SlugFromTaskDir 从 `start` 的任务目录路径推导 slug。
 //
-// `.trellis/tasks/05-08-mem-phase-slice/` → `mem-phase-slice`：剥掉 `MM-DD-`
+// `.specrune/tasks/05-08-mem-phase-slice/` → `mem-phase-slice`：剥掉 `MM-DD-`
 // 日期前缀，好与配对的 `create --slug` 对上。
 func SlugFromTaskDir(p string) string {
 	if p == "" {

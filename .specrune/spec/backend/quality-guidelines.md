@@ -223,7 +223,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 > **不要给「剩下的命中」打包票。** 上一版在这里写「其余命中……是进程内比较，
 > 不落盘、不跨进程」——**已被 `platform.go` 证伪**：`DetectPlatform` 读
 > `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM` 两个**任意用户输入**的环境变量，
-> 结果进平台键与**会话键**（`.trellis/.runtime/sessions/<key>.json`），明确落盘。
+> 结果进平台键与**会话键**（`.specrune/.runtime/sessions/<key>.json`），明确落盘。
 > 它之所以一度被当成安全，是因为紧挨着 `platformProjectEnv` 那张**全 ASCII 字面量表**
 > ——那张表只管**回退路径**，管不到 env 路径。**看着相邻就以为同一条路径，
 > 是这个文件里第二类判断最常见的错法。**
@@ -236,8 +236,8 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 >
 > | 位置 | 落盘去向 | 分叉 |
 > |------|---------|------|
-> | `io.go` `Slugify`（任务目录 slug） | `.trellis/tasks/<MM-DD-slug>/` | `İstanbul` → `istanbul` / `i-stanbul` |
-> | `platform.go:45,48` `DetectPlatform` 的 env 路径 | 平台键与**会话键** `.trellis/.runtime/sessions/<key>.json` | `SPECRUNE_PLATFORM=İstanbul` → `istanbul` / `i_stanbul` |
+> | `io.go` `Slugify`（任务目录 slug） | `.specrune/tasks/<MM-DD-slug>/` | `İstanbul` → `istanbul` / `i-stanbul` |
+> | `platform.go:45,48` `DetectPlatform` 的 env 路径 | 平台键与**会话键** `.specrune/.runtime/sessions/<key>.json` | `SPECRUNE_PLATFORM=İstanbul` → `istanbul` / `i_stanbul` |
 >
 > 契约见需求规格 §28。两者都配了变异验证：退回 `strings.ToLower` 时
 > `TestSlugify` / `TestDetectPlatformFullCaseMapping` 的 U+0130 子用例变红。
@@ -266,7 +266,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 - 引用需求规格用 §N（如 §10.3），指 `docs/需求规格.md` 的节号；行为改动
   先改规格再改代码。
 - 改机制必须同批写决策记录（会话记录与任务执行记录，格式沿用既有条目），
-  写前先检索历史：`rg "<关键词>" .trellis/workspace .trellis/tasks`。
+  写前先检索历史：`rg "<关键词>" .specrune/workspace .specrune/tasks`。
 
 ## 分支纪律：禁止直接在 master 上提交
 
@@ -290,7 +290,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 - **spec / docs 变更跟随所在分支，不另开分支**（2026-10-05 裁决）。规范更新是
   某次实现或裁决的**后果**，不是独立主题：给它单开 `docs/...` 分支，会把一次
   行为变更的规格修订与其实现拆到两个 PR 里，评审时看不到对应关系。在 feature
-  分支上改行为，就同批把 `docs/需求规格.md` 与 `.trellis/spec/` 的修订提在那个
+  分支上改行为，就同批把 `docs/需求规格.md` 与 `.specrune/spec/` 的修订提在那个
   分支上，提交信息标 `docs(spec):` 以便与功能提交区分。
 
 ### 合入 master 走 PR（2026-10-09 裁决）

@@ -67,7 +67,7 @@ func TestCLISessionConflictNoWrites(t *testing.T) {
 			t.Setenv("CODEX_THREAD_ID", "inner")
 			t.Setenv(conflict.name, conflict.value)
 			// A matching ticket must neither resolve the conflict nor be cleaned up.
-			dir := filepath.Join(root, ".trellis", ".runtime", trellis.ShellTicketDirName)
+			dir := filepath.Join(root, ".specrune", ".runtime", trellis.ShellTicketDirName)
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -141,7 +141,7 @@ func TestCLIPackageScopeSessionRouting(t *testing.T) {
 	config := "packages:\n  alpha:\n    path: alpha\n  beta:\n    path: beta\ndefault_package: alpha\n"
 	writeScope := func(scope string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(root, ".trellis", "config.yaml"), []byte(config+scope), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(root, ".specrune", "config.yaml"), []byte(config+scope), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

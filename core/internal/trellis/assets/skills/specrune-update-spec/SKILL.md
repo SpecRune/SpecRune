@@ -1,6 +1,6 @@
 ---
 name: specrune-update-spec
-description: Capture a learned contract, convention or gotcha into .trellis/spec/. Use after finishing a task, fixing a bug, or whenever a decision or pattern emerges that future sessions must know.
+description: Capture a learned contract, convention or gotcha into .specrune/spec/. Use after finishing a task, fixing a bug, or whenever a decision or pattern emerges that future sessions must know.
 ---
 
 # specrune-update-spec
@@ -39,7 +39,7 @@ assertion points, and at least one wrong-vs-correct pair.
 | discovered a reusable pattern | relevant spec, patterns section |
 | hit a gotcha ("X must happen before Y") | relevant spec, warning callout |
 | established a team convention | quality guidelines |
-| a "don't forget to check X" thinking trigger | `.trellis/spec/guides/` checklist |
+| a "don't forget to check X" thinking trigger | `.specrune/spec/guides/` checklist |
 
 Every feature implementation contains decisions future sessions need — this is
 not just for problems.
@@ -47,7 +47,7 @@ not just for problems.
 ## Spec structure: code-spec vs guide
 
 ```
-.trellis/spec/
+.specrune/spec/
 ├── <package>/<layer>/     # how to implement safely here
 │   ├── index.md           # overview + pointers
 │   └── *.md               # topic guidelines

@@ -263,9 +263,9 @@ func IsWithinTasksDir(taskDir, repoRoot string) bool {
 // ResolveTaskDir 把任务引用解析为 tasks 目录内的绝对路径。
 //
 // 这是所有接受「任务目录」参数的命令的**唯一收敛点**：候选路径解析符号
-// 链接后必须严格落在 `.trellis/tasks/` 之内。`../victim`、仓库外的绝对
+// 链接后必须严格落在 `.specrune/tasks/` 之内。`../victim`、仓库外的绝对
 // 路径、被软链到任务树之外的目录、以及 tasks 目录自身，都在这里被拒。
-// 包含基准取 tasks 目录自身的真实位置，因此 `.trellis` 本身是指向外部
+// 包含基准取 tasks 目录自身的真实位置，因此 `.specrune` 本身是指向外部
 // 共享存储的软链时（上游 #567）依然工作。
 func ResolveTaskDir(target, repoRoot string) (string, error) {
 	if strings.TrimSpace(target) == "" {
@@ -317,7 +317,7 @@ func ResolveTaskDir(target, repoRoot string) (string, error) {
 	}
 
 	// 用 tasks 目录的**词法**形式拼回，而不是 resolved：
-	// `.trellis` 可能是指向仓库外共享存储的软链（#567），此时 resolved
+	// `.specrune` 可能是指向仓库外共享存储的软链（#567），此时 resolved
 	// 位于仓库外，而任务本身完全合法；调用方把它转成仓库相对引用时会被拒。
 	rel, err := filepath.Rel(tasksResolved, resolved)
 	if err != nil {
@@ -381,7 +381,7 @@ type CreateParams struct {
 type CreateResult struct {
 	DirName    string
 	TaskDir    string
-	TaskRef    string // .trellis/tasks/<MM-DD-slug>
+	TaskRef    string // .specrune/tasks/<MM-DD-slug>
 	CreatedDir bool
 	CreatedJL  bool
 	Activated  bool
@@ -692,7 +692,7 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 		return nil, err
 	}
 	if info, err := os.Stat(taskDir); err != nil || !info.IsDir() {
-		return nil, fmt.Errorf("找不到任务: %s\n  提示：用任务名（如 'my-task'）或完整路径（如 '.trellis/tasks/01-31-my-task'）", ref)
+		return nil, fmt.Errorf("找不到任务: %s\n  提示：用任务名（如 'my-task'）或完整路径（如 '.specrune/tasks/01-31-my-task'）", ref)
 	}
 	taskDirRef := CanonicalTaskRefOrRaw(taskDir, repoRoot)
 	taskJSON := filepath.Join(taskDir, FileTaskJSON)
@@ -973,7 +973,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	if info, err := os.Stat(taskDir); err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("找不到任务: %s\n%s", p.Ref, activeTasksHint(repoRoot))
 	}
-	// 只允许归档 `.trellis/tasks/` 的直接子目录：resolve 已经保证了在
+	// 只允许归档 `.specrune/tasks/` 的直接子目录：resolve 已经保证了在
 	// tasks 树内，这里进一步收窄，免得已归档的任务被二次归档。
 	if !IsWithinTasksDir(taskDir, repoRoot) {
 		return nil, fmt.Errorf("拒绝归档 %q：%s 不是 %s 下的一个任务",
@@ -1068,7 +1068,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 				}
 				childData["parent"] = nil
 				if wErr := WriteTaskJSON(childJSON, childData); wErr != nil {
-					// 在移动之前停下：子任务指向一个已经离开 .trellis/tasks/ 的
+					// 在移动之前停下：子任务指向一个已经离开 .specrune/tasks/ 的
 					// 父任务，是一个之后没有任何东西会修复的悬空引用。
 					if firstVisit {
 						delete(unlinked, childJSON)
@@ -1205,7 +1205,7 @@ func restoreChildLinks(unlinked map[string]any) {
 //
 // extraPaths 是本次归档**额外**产生、且必须随同落盘的文件（仓库相对、
 // 斜杠分隔）。它单独走一个参数而不是并进 modifiedChildren：后者在下面
-// 被强制加上 `.trellis/tasks/` 前缀，表达不了 `.trellis/spec/...`。
+// 被强制加上 `.specrune/tasks/` 前缀，表达不了 `.specrune/spec/...`。
 func autoCommitArchive(taskName, repoRoot string, modifiedChildren, extraPaths []string, cfg *Config) (bool, error) {
 	if cfg == nil {
 		cfg, _ = LoadConfig(repoRoot)

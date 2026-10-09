@@ -155,13 +155,13 @@ func classifyOne(t *testing.T, migrations []MigrationItem, cwd, rel string) Safe
 	return SafeFileDelete{}
 }
 
-// newSafeDeleteRepo 造一个含 .trellis/ 的最小仓库。
+// newSafeDeleteRepo 造一个含 .specrune/ 的最小仓库。
 // RemoveHash 会 LoadHashes→SaveHashes，缺目录会直接失败。
 func newSafeDeleteRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, ".trellis"), 0o700); err != nil {
-		t.Fatalf("建 .trellis 失败: %v", err)
+	if err := os.MkdirAll(filepath.Join(root, ".specrune"), 0o700); err != nil {
+		t.Fatalf("建 .specrune 失败: %v", err)
 	}
 	return root
 }
@@ -256,7 +256,7 @@ func TestMigrationMetadataNotBreakingForSafeDeleteOnly(t *testing.T) {
 
 // TestSafeFileDeleteRespectsProtections 覆盖 §37.6 承诺但此前漏测的两个分支。
 func TestSafeFileDeleteRespectsProtections(t *testing.T) {
-	rel := ".trellis/spec/backend/quality-guidelines.md"
+	rel := ".specrune/spec/backend/quality-guidelines.md"
 	migrations := []MigrationItem{{
 		Type:          MigrationSafeFileDelete,
 		From:          rel,

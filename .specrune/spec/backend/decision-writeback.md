@@ -1,6 +1,6 @@
 # 决策留痕（`decisions/` 分区，需求规格 §43/§44）
 
-> 覆盖归档时从 `design.md` 抽取决策并回写到 `.trellis/spec/**/decisions/` 的完整契约：
+> 覆盖归档时从 `design.md` 抽取决策并回写到 `.specrune/spec/**/decisions/` 的完整契约：
 > 投影原则、抽取规则、两段式与降级、层推断、四种告警、以及与清单 / 提交 / `speccheck`
 > 的联动。
 > 不覆盖：spec 目录布局与 frontmatter 键集（见 [disk-format.md](./disk-format.md)）、
@@ -99,9 +99,9 @@ func autoCommitArchive(taskName, repoRoot string,
 | 步骤 | 行为 |
 |---|---|
 | 数据源 | **只读两份 jsonl**：`implement.jsonl` / `check.jsonl` |
-| 过滤 | **只筛 `.trellis/spec/` 前缀的条目**，取真实条目 `file` 字段的值 |
-| 段名 | `.trellis/spec/` 之后**到下一个 `/` 之前**，即 `.trellis/spec/<layer>/…` |
-| 缺失该段 | `.trellis/spec/<file>`（规范根目录）**不计入**任何层（`:98-100`） |
+| 过滤 | **只筛 `.specrune/spec/` 前缀的条目**，取真实条目 `file` 字段的值 |
+| 段名 | `.specrune/spec/` 之后**到下一个 `/` 之前**，即 `.specrune/spec/<layer>/…` |
+| 缺失该段 | `.specrune/spec/<file>`（规范根目录）**不计入**任何层（`:98-100`） |
 | 计数 | 按层名累加 |
 | 取层 | **计数最多的层**；并列时**取字典序首**（`sortedKeys` + 严格 `>`，`:108-113`） |
 | 零命中 | `ok = false` —— **绝不猜层** |
@@ -136,8 +136,8 @@ func autoCommitArchive(taskName, repoRoot string,
 
 | 项 | 规则 | 锚点 |
 |---|---|---|
-| 落点（层为空） | `.trellis/spec/<layer>/decisions/` **省略 `<layer>` 段** | `:132` |
-| 落点（有层） | `.trellis/spec/<layer>/decisions/` | `:134` |
+| 落点（层为空） | `.specrune/spec/<layer>/decisions/` **省略 `<layer>` 段** | `:132` |
+| 落点（有层） | `.specrune/spec/<layer>/decisions/` | `:134` |
 | 文件名 | `<任务目录名>-<Today()>.md`，**同日重跑覆盖** | `:187` |
 | 写入方式 | `WriteFileAtomic(path, body, 0o644)` | `:188` |
 
@@ -145,7 +145,7 @@ func autoCommitArchive(taskName, repoRoot string,
 > 而持久冲突**永远无法自动解决**。按设计，维护规范目录不该跟冲突共存。
 > 同一任务不同日期归档则写两份，**语义上是最新的那一份生效**。
 
-### 绝不创建 `.trellis/spec/<layer>/decisions/index.md`（`:178-179`）
+### 绝不创建 `.specrune/spec/<layer>/decisions/index.md`（`:178-179`）
 
 `IsIndex` 的判据是 `Base == "index.md"`——**一旦创建，就会被当作 Guidelines
 Index 被列进去，并产生虚假的 `index-ref`**。
@@ -167,7 +167,7 @@ Index 被列进去，并产生虚假的 `index-ref`**。
 - 来源任务：`<仓库相对的 archive 路径>`
 - 归档日期：<YYYY-MM-DD>
 - 提取方式：`specrune task archive` 自动提取，正文逐字来自上面那份 design.md。
-- 归属层：`<layer>`（按 implement.jsonl / check.jsonl 里的 `.trellis/spec/` 条目计数推断）。
+- 归属层：`<layer>`（按 implement.jsonl / check.jsonl 里的 `.specrune/spec/` 条目计数推断）。
 
 本文件是任务 design.md 的**投影**，不是第二份判断。判断在任务目录里，规范树只存副本。
 
@@ -186,7 +186,7 @@ Index 被列进去，并产生虚假的 `index-ref`**。
 |---|---|---|
 | 第 2 行标签是 **`来源任务`** 不是「源自」 | 值是 `repoRel(ArchiveDestinationFor(taskDir))`，**仓库相对**路径 | `:210` |
 | 第 4 行标签是 **`提取方式`**，正文是「**正文逐字来自上面那份 design.md**」 | 不是「抽取方式 / 人工修订请改源文档」 | `:212` |
-| 层为空时第 5 行是 **`- 归属层：未归属（清单里没有 `.trellis/spec/` 条目）。`** | 走 `if layer == ""` 分支，**不写反引号** | `:213-214` |
+| 层为空时第 5 行是 **`- 归属层：未归属（清单里没有 `.specrune/spec/` 条目）。`** | 走 `if layer == ""` 分支，**不写反引号** | `:213-214` |
 | 投影句逐字为「**本文件是任务 design.md 的投影，不是第二份判断。判断在任务目录里，规范树只存副本。**」 | 模板**每份都写** | `:218` |
 
 `## 决策` 段仅在 `strings.TrimSpace(decision) != ""` 时输出（`:220-222`）；
@@ -205,7 +205,7 @@ Index 被列进去，并产生虚假的 `index-ref`**。
 | # | 告警 | 触发 | 是否仍落盘 |
 |---|---|---|---|
 | 1 | `design.md 无备选段` | `extractDecision` 的 `ok == false`（`decisionrecord.go:153-157`） | **否**（`recOK == false`，`store.go:1097`） |
-| 2 | `清单零 spec 条目` | `inferLayer` 的 `ok == false`（`decisionrecord.go:160-164`） | **是**（落到规范根下的 `decisions/` 分区，即 `.trellis/spec/<layer>/decisions/` 省略 `<layer>` 段） |
+| 2 | `清单零 spec 条目` | `inferLayer` 的 `ok == false`（`decisionrecord.go:160-164`） | **是**（落到规范根下的 `decisions/` 分区，即 `.specrune/spec/<layer>/decisions/` 省略 `<layer>` 段） |
 | 3 | `写盘失败` | `WriteFileAtomic` 出错（`decisionrecord.go:188-190`，经 `store.go:1099`） | 否 |
 | 4 | `已写入但算不出仓库相对路径` | `filepath.Rel` 出错（`decisionrecord.go:192-195`） | **是**（文件已在，只是没进提交 pathspec） |
 
@@ -226,8 +226,8 @@ Index 被列进去，并产生虚假的 `index-ref`**。
 （`store.go:1106`）。
 
 `extraPaths` **不能并进 `modifiedChildren`**（`store.go:1191-1193` 原文）：
-`modifiedChildren` 的每一项都被**强制加 `.trellis/tasks/` 前缀**
-（`store.go:1212`），而 decisions 文件在 `.trellis/spec/...` 下——并进去会指向
+`modifiedChildren` 的每一项都被**强制加 `.specrune/tasks/` 前缀**
+（`store.go:1212`），而 decisions 文件在 `.specrune/spec/...` 下——并进去会指向
 不存在的路径。
 
 `extraPaths` 在 `store.go:1217` 被 append 进 pathspec，且 `store.go:1223-1225`
@@ -236,12 +236,12 @@ Index 被列进去，并产生虚假的 `index-ref`**。
 
 ### 9.2 清单：**不进** `.template-hashes.json`
 
-`hashExcludePatterns`（`templatehash.go:210-220`）含 `.trellis/spec/`：
+`hashExcludePatterns`（`templatehash.go:210-220`）含 `.specrune/spec/`：
 
 ```go
 var hashExcludePatterns = []string{
     ".template-hashes.json", ".version", ".gitignore", ".developer",
-    "workspace/", "tasks/", ".current-task", ".trellis/spec/", ".backup-",
+    "workspace/", "tasks/", ".current-task", ".specrune/spec/", ".backup-",
 }
 ```
 
@@ -275,7 +275,7 @@ skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir
 | 抽取 | 有备选段、无决策段 | `ok = true`，正文**省掉** `## 决策` 段 | 继续 |
 | 抽取 | 无备选段 | `ok = false` + Warning 1 | 继续，**不落盘** |
 | 推断 | 两份 jsonl 都缺失 | `ok = false` + Warning 2，落到规范根下的 `decisions/` 分区（层为空形态） | 继续 |
-| 推断 | 清单有 `.trellis/spec/<file>`（无层段） | **不计入任何层** → 等价于零命中 | 继续 |
+| 推断 | 清单有 `.specrune/spec/<file>`（无层段） | **不计入任何层** → 等价于零命中 | 继续 |
 | 推断 | 多层并列 | 取**字典序首** | 继续 |
 | 落盘 | `mkdirAll` / `WriteFileAtomic` 失败 | Warning 3 | **继续** |
 | 落盘 | `filepath.Rel` 失败 | Warning 4，文件已在但**不进提交** | 继续 |
@@ -297,18 +297,18 @@ var decisionHeadings = []string{"决策", "Decision"}                        // 
 **基例**——层推不出来时**降级而不是猜**：
 
 ```go
-// 基例：零命中 → ok=false → 落 .trellis/spec/decisions/ + Warning（decisionrecord.go:160-164）
+// 基例：零命中 → ok=false → 落 .specrune/spec/decisions/ + Warning（decisionrecord.go:160-164）
 if !layered {
     notes = append(notes, fmt.Sprintf(
-        "%s 的 implement.jsonl / check.jsonl 没有 .trellis/spec/ 条目，归档到根 decisions/", taskName))
+        "%s 的 implement.jsonl / check.jsonl 没有 .specrune/spec/ 条目，归档到根 decisions/", taskName))
 }
 ```
 
 **反例**——把 decisions 文件并进 `modifiedChildren`：
 
 ```go
-// 错：modifiedChildren 的每一项被强制加 .trellis/tasks/ 前缀（store.go:1212）
-//     → .trellis/tasks/.trellis/spec/backend/decisions/xxx.md 不存在
+// 错：modifiedChildren 的每一项被强制加 .specrune/tasks/ 前缀（store.go:1212）
+//     → .specrune/tasks/.specrune/spec/backend/decisions/xxx.md 不存在
 //     → git pathspec 有一条不匹配就 fatal exit 128（store.go:1219）
 autoCommitArchive(dirName, repoRoot, append(modifiedChildren, decisionFiles...), cfg)
 

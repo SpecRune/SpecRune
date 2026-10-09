@@ -239,14 +239,14 @@ func TestParseIgnoreRuleAnchoring(t *testing.T) {
 // 目录名本身就是规则所在目录时，规则不该越过该目录的边界。
 func TestGitIgnoreDoesNotEscapeItsDirectory(t *testing.T) {
 	root := writeIgnoreFixture(t, map[string]string{
-		".trellis/.gitignore": "*.tmp\n",
+		".specrune/.gitignore": "*.tmp\n",
 	})
 	c := newGitIgnoreChecker(root)
-	if v := c.match(".trellis/x.tmp", false); !v.ignored {
-		t.Error(".trellis/x.tmp 应被 .trellis/.gitignore 忽略")
+	if v := c.match(".specrune/x.tmp", false); !v.ignored {
+		t.Error(".specrune/x.tmp 应被 .specrune/.gitignore 忽略")
 	}
 	if v := c.match("docs/x.tmp", false); v.ignored {
-		t.Error(".trellis/.gitignore 的规则不该作用到 docs/")
+		t.Error(".specrune/.gitignore 的规则不该作用到 docs/")
 	}
 }
 

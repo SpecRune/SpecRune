@@ -258,7 +258,7 @@ func TestSessionHelpPathAlignedWithGroups(t *testing.T) {
 }
 
 // TestContextHelpDoesNotExecute：context 的帮助令牌只打印用法，绝不执行
-// 命令本体（§14.2「帮助路径不得触发执行」）。Cwd 是无 .trellis 的临时目录：
+// 命令本体（§14.2「帮助路径不得触发执行」）。Cwd 是无 .specrune 的临时目录：
 // 若实现漏了短路，命令会先撞 requireRepo 报错，测试随即红。
 func TestContextHelpDoesNotExecute(t *testing.T) {
 	for _, args := range [][]string{{"help"}, {"-h"}, {"--help"}} {
@@ -332,7 +332,7 @@ var helpShortCircuit = []helpShortCircuitCase{
 //
 // 走 app.Run 而不是直接调 cmdXxx：分发 switch 里删掉一个 case 时，直接调用
 // 仍然会通过——那样的「通过」什么也不证明（R4/R5 的反向验证就是靠这一层）。
-// App 的 Cwd 是无 .trellis 的临时目录，漏掉短路时命令会撞 requireRepo 报错。
+// App 的 Cwd 是无 .specrune 的临时目录，漏掉短路时命令会撞 requireRepo 报错。
 func TestEveryCommandShortCircuitsHelp(t *testing.T) {
 	for _, c := range helpShortCircuit {
 		for _, token := range []string{"help", "-h", "--help"} {
@@ -367,8 +367,8 @@ func TestEveryCommandShortCircuitsHelp(t *testing.T) {
 // 进入扫描）的退出码同样是 0，只断言退出码的用例会全绿通过。update /
 // uninstall / ablate / restore / init 都会真动用户文件，所以这里比对目录树指纹。
 func TestHelpTokensHaveNoSideEffects(t *testing.T) {
-	// 三条「不带 --repo 就会向上找 .trellis/」的命令一律显式锚定仓库根：
-	// 开发机上任意上级都可能存在真实 .trellis/，短路一旦失效就会命中它。
+	// 三条「不带 --repo 就会向上找 .specrune/」的命令一律显式锚定仓库根：
+	// 开发机上任意上级都可能存在真实 .specrune/，短路一旦失效就会命中它。
 	for _, c := range []struct {
 		name string
 		args []string // 已按 --repo 锚定
@@ -382,7 +382,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 			t.Setenv("SPECRUNE_ABLATION_STATE_ROOT", t.TempDir())
 			// 把受管文件改成「用户改过」的样子：update 少了短路就会走
 			// --force 把它覆盖回去（与 TestUpdateDetectsUserModification 同夹具）。
-			wf := filepath.Join(root, ".trellis", "workflow.md")
+			wf := filepath.Join(root, ".specrune", "workflow.md")
 			raw, err := os.ReadFile(wf)
 			if err != nil {
 				t.Fatal(err)
@@ -428,7 +428,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 		if err := app.cmdRestore([]string{"--yes", "--repo", root}); err != nil {
 			t.Fatalf("还原失败: %v", err)
 		}
-		if _, err := os.Stat(filepath.Join(root, ".trellis", "workflow.md")); err != nil {
+		if _, err := os.Stat(filepath.Join(root, ".specrune", "workflow.md")); err != nil {
 			t.Fatalf("真还原之后 workflow.md 应回来: %v", err)
 		}
 	})
@@ -476,7 +476,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 			t.Fatalf("specrune %v 有写盘副作用：help 必须先于 --title 校验与 requireRepo 返回", args)
 		}
 		// 反证：短路没有把「记一笔」顺手做掉——时间线条目数没有前进，
-		// 而真跑一次 record 会立刻写下 .trellis/sessions/<id>.md。
+		// 而真跑一次 record 会立刻写下 .specrune/sessions/<id>.md。
 		if got := len(trellis.RecentTimeline(root, 0)); got != recordsBefore {
 			t.Fatalf("session record --help 不该留下会话记录：%d → %d 条", recordsBefore, got)
 		}

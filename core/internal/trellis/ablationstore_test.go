@@ -601,7 +601,7 @@ func TestRollbackRestoresMidAblationState(t *testing.T) {
 	t.Setenv(AblationStateRootEnv, stateRoot)
 
 	secret := "# my private spec\n"
-	writeFile(t, filepath.Join(project, ".trellis/spec/backend/index.md"), secret)
+	writeFile(t, filepath.Join(project, ".specrune/spec/backend/index.md"), secret)
 	writeFile(t, filepath.Join(project, ".pi/agents/a.md"), "agent")
 
 	absent := PathFingerprint{Kind: PathAbsent}
@@ -623,16 +623,16 @@ func TestRollbackRestoresMidAblationState(t *testing.T) {
 	}
 
 	entries := []AblationEntry{
-		entryFor(".trellis"),
-		entryFor(".trellis/spec/backend/index.md"),
+		entryFor(".specrune"),
+		entryFor(".specrune/spec/backend/index.md"),
 		entryFor(".pi/agents/a.md"),
 	}
 
 	tx, err := StageAblationTransaction(StageAblationInput{
 		ProjectRoot: project,
 		Manifest: TemplateHashes{
-			".trellis/spec/backend/index.md": ComputeHash(secret),
-			".pi/agents/a.md":                ComputeHash("agent"),
+			".specrune/spec/backend/index.md": ComputeHash(secret),
+			".pi/agents/a.md":                 ComputeHash("agent"),
 		},
 		Entries: entries,
 	}, StageAblationOptions{Version: "0.1.0"})
@@ -643,16 +643,16 @@ func TestRollbackRestoresMidAblationState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 制造消融中途的中间态：受管文件已删，但 `.trellis` 这个父目录条目还在，
+	// 制造消融中途的中间态：受管文件已删，但 `.specrune` 这个父目录条目还在，
 	// 且它的内容已经不等于消融前（嵌套文件没了）。
-	if err := os.Remove(filepath.Join(project, ".trellis/spec/backend/index.md")); err != nil {
+	if err := os.Remove(filepath.Join(project, ".specrune/spec/backend/index.md")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(project, ".pi/agents/a.md")); err != nil {
 		t.Fatal(err)
 	}
 
-	// 同样状态下，正常还原必须被冲突预检拦下（`.trellis` 目录既不是前也不是后）。
+	// 同样状态下，正常还原必须被冲突预检拦下（`.specrune` 目录既不是前也不是后）。
 	reloaded, err := LoadAblationTransaction(project)
 	if err != nil || reloaded == nil {
 		t.Fatalf("加载事务失败: %v", err)
@@ -670,7 +670,7 @@ func TestRollbackRestoresMidAblationState(t *testing.T) {
 		t.Fatalf("回滚失败: %v", err)
 	}
 
-	if got := readFile(t, filepath.Join(project, ".trellis/spec/backend/index.md")); got != secret {
+	if got := readFile(t, filepath.Join(project, ".specrune/spec/backend/index.md")); got != secret {
 		t.Fatalf("回滚后用户数据必须逐字节还原，实际 %q", got)
 	}
 	if got := readFile(t, filepath.Join(project, ".pi/agents/a.md")); got != "agent" {

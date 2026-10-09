@@ -191,11 +191,11 @@
 | 2 | `SPECRUNE_REPO` 环境变量 |
 | 3 | `trellis.FindRepoRoot(a.Cwd)` |
 
-**找不到 `.trellis/` 时返回当前目录而不报错**（`:454-455` 注释），让具体命令给
+**找不到 `.specrune/` 时返回当前目录而不报错**（`:454-455` 注释），让具体命令给
 更贴切的诊断。
 
 `requireRepo`（`:474-481`）失败返回**普通 error → 退出码 1**（不是 2），
-文案含 `.trellis/` 的**绝对路径**。
+文案含 `.specrune/` 的**绝对路径**。
 
 > **用法校验必须在 `requireRepo` 之前**（`error-handling.md` 已立此纪律）：
 > 顺序反了会让用户在仓库外敲错命令时拿到「当前目录不是一个 SpecRune 项目」——
@@ -205,7 +205,7 @@
 ### `init` 是唯一不参与定位链的命令
 
 `misc.go:68-79`。它要**创建**项目，若也向上找，在未初始化的子目录执行会命中
-祖先项目的 `.trellis/`，然后把脚手架写进**祖先仓库**。`SPECRUNE_REPO` 也不参与。
+祖先项目的 `.specrune/`，然后把脚手架写进**祖先仓库**。`SPECRUNE_REPO` 也不参与。
 另有根帮助**未记载**的 `--dir`。
 
 ---
@@ -285,7 +285,7 @@
 | `TestRootHelpCoversCommands` | 根帮助覆盖 19 条根命令 + 3 条别名**及其目标** + 四个子命令组（`task` / `session` / `mem` / `snapshot`）的**前缀精确**形态 | `help_test.go:196` |
 | `TestRootHelpIntentRouting` | 「常用意图速查」段存在**且位置在分组清单之前** | `help_test.go:225` |
 | `TestSessionHelpPathAlignedWithGroups` | `session` 裸调用与 help 都打用法 | `help_test.go:245` |
-| `TestContextHelpDoesNotExecute` | `context` 帮助令牌**绝不执行**命令本体（`Cwd` 是无 `.trellis` 的 tempdir，漏短路会撞 `requireRepo`） | `help_test.go:261` |
+| `TestContextHelpDoesNotExecute` | `context` 帮助令牌**绝不执行**命令本体（`Cwd` 是无 `.specrune` 的 tempdir，漏短路会撞 `requireRepo`） | `help_test.go:261` |
 | `TestEveryCommandShortCircuitsHelp` | 表里 **19 行 / 17 条根命令**（`task` 与 `session` 各多一行子命令级）× 三种令牌都退出 0 且打出用法片段；走 `app.Run` 而非直接调 `cmdXxx`——直接调用时 switch 删掉一个 case 仍然会通过 | `help_test.go:331` |
 | `TestHelpTokensHaveNoSideEffects` | help 令牌**不得写盘**：比对目录树**内容指纹**（不是 mtime）。`update` / `uninstall` / `ablate` / `restore` / `init` 五条各自断言；`restore` 另带反证——真跑一次仍能拿回项目 | `help_test.go:364` |
 | `TestSetMetaUsageBeatsEnvironmentError` | 表驱动**逐条列全**同族形态（缺引用 / 缺键 / 缺值 / `K=V` 键名） | `task_canceled_test.go:258` |
@@ -357,7 +357,7 @@ if flags.boolFlag("json") {
 | 测试 | 断言点 |
 |---|---|
 | 退出码矩阵 | §3 的 8 条判定**逐条**一个用例（尤其 2 / 0 / 1 / `se.code`） |
-| `UsageError` 优先于环境错误 | 用例跑在 **Cwd 无 `.trellis`** 的 `App` 上（`help_test.go:99` 的 `newHelpApp`） |
+| `UsageError` 优先于环境错误 | 用例跑在 **Cwd 无 `.specrune`** 的 `App` 上（`help_test.go:99` 的 `newHelpApp`） |
 | 同族形态 | 一组同族校验**逐条列全**（见 `task_canceled_test.go:258`） |
 | `parseArgs` 判定顺序 | 8 条规则**逐条**一个用例，尤其是 `--` 终止符与 `---foo` == `--foo` |
 | 选项位置无关 | `task create <title> --slug x` 与 `--slug x <title>` 等价 |

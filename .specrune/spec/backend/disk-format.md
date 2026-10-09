@@ -1,4 +1,4 @@
-# 磁盘格式契约（`.trellis/` 落盘形态）
+# 磁盘格式契约（`.specrune/` 落盘形态）
 
 > 覆盖 Go 写盘 / fork（52mzd）Rust 直读共用的磁盘格式：目录布局、`task.json`
 > 键集、任务目录命名、产物文件、快照结构与 spec frontmatter。
@@ -6,7 +6,7 @@
 > 的 jscompat 铁律）、CLI 行为（见 `docs/需求规格.md`）。
 > **HTTP API 已随 v0.4.0 删除，不存在 API 契约**——本文件只覆盖磁盘形态。
 
-> **2026-10-01（需求规格 v0.4.0）**：fork 客户端改为 Rust 直读 `.trellis/` 文件，
+> **2026-10-01（需求规格 v0.4.0）**：fork 客户端改为 Rust 直读 `.specrune/` 文件，
 > 不再消费 `/api/*`；本文件取代已删除的 console-api.md，成为**跨语言契约的唯一锚点**。
 
 ---
@@ -27,30 +27,36 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 权威出处 `trellis/paths.go` 包注释（与上游 paths.py 逐字对齐）：
 
 ```
-.trellis/config.yaml                     配置（session_commit_message / packages / ...）
-.trellis/.version                        项目版本号
-.trellis/.developer                      gitignore 的开发者身份（name=<x>）
-.trellis/workflow.md                     工作流定义 + [workflow-state:*] 面包屑块
-.trellis/spec/<pkg>/<layer>/index.md     规范索引（纯 markdown，无 frontmatter）
-.trellis/spec/<layer>/decisions/<slug>-<YYYY-MM-DD>.md  归档时自动提取的决策留痕（§44）
-.trellis/spec/guides/index.md            跨包思考指南
-.trellis/tasks/<MM-DD-slug>/task.json    任务元数据
-.trellis/tasks/<MM-DD-slug>/prd.md       需求
-.trellis/tasks/<MM-DD-slug>/design.md    技术设计（可选）
-.trellis/tasks/<MM-DD-slug>/implement.md 执行计划（可选）
-.trellis/tasks/<MM-DD-slug>/implement.jsonl  规范清单 {"file":..,"reason":..}
-.trellis/tasks/<MM-DD-slug>/check.jsonl      同上
-.trellis/tasks/<MM-DD-slug>/research/*.md    调研产物
-.trellis/tasks/archive/<YYYY-MM>/...     归档
-.trellis/sessions/<id>.md                逐会话权威记录（需求规格 §49）
-.trellis/workspace/index.md              工作区总索引（旧，只读历史；解除跟踪）
-.trellis/workspace/<dev>/index.md        个人索引（旧，只读历史；解除跟踪）
-.trellis/workspace/<dev>/journal-N.md    会话日志（旧，只读历史）
-.trellis/.runtime/sessions/<key>.json    会话级活跃任务指针
-.trellis/.specrune/                      本仓自有命名空间（快照等，见 §5）
+.specrune/config.yaml                     配置（session_commit_message / packages / ...）
+.specrune/.version                        项目版本号
+.specrune/.developer                      gitignore 的开发者身份（name=<x>）
+.specrune/workflow.md                     工作流定义 + [workflow-state:*] 面包屑块
+.specrune/spec/<pkg>/<layer>/index.md     规范索引（纯 markdown，无 frontmatter）
+.specrune/spec/<layer>/decisions/<slug>-<YYYY-MM-DD>.md  归档时自动提取的决策留痕（§44）
+.specrune/spec/guides/index.md            跨包思考指南
+.specrune/tasks/<MM-DD-slug>/task.json    任务元数据
+.specrune/tasks/<MM-DD-slug>/prd.md       需求
+.specrune/tasks/<MM-DD-slug>/design.md    技术设计（可选）
+.specrune/tasks/<MM-DD-slug>/implement.md 执行计划（可选）
+.specrune/tasks/<MM-DD-slug>/implement.jsonl  规范清单 {"file":..,"reason":..}
+.specrune/tasks/<MM-DD-slug>/check.jsonl      同上
+.specrune/tasks/<MM-DD-slug>/research/*.md    调研产物
+.specrune/tasks/archive/<YYYY-MM>/...     归档
+.specrune/sessions/<id>.md                逐会话权威记录（需求规格 §49）
+.specrune/workspace/index.md              工作区总索引（旧，只读历史；解除跟踪）
+.specrune/workspace/<dev>/index.md        个人索引（旧，只读历史；解除跟踪）
+.specrune/workspace/<dev>/journal-N.md    会话日志（旧，只读历史）
+.specrune/.runtime/sessions/<key>.json    会话级活跃任务指针
+.specrune/.state/                      本仓自有命名空间（快照等，见 §5）
 ```
 
-> **2026-10-08（需求规格 §49）**：会话收尾改写全局 `.trellis/sessions/<id>.md`，
+> **2026-10-09（需求规格 §52）——元数据根改名（breaking）：** 元数据根目录由
+> `.trellis` 改为 `.specrune`；原 `.trellis` 下名为 `.specrune` 的内部状态子目录改名
+> `.state`（避免顶层改名后出现同名子目录内嵌的撞车形态）。运行期硬切只认 `.specrune`，
+> 不再识别 `.trellis`；旧树仅由 `import` 一次性识别并迁移，迁完只存于全量备份。本节
+> 以下所有路径已按新根书写。
+
+> **2026-10-08（需求规格 §49）**：会话收尾改写全局 `.specrune/sessions/<id>.md`，
 > `workspace/<dev>/` 下的旧索引与 journal 文件**停止生成、冻结为只读历史**。
 > 读侧（`session log` / 注入段）双代合并（记录 + 旧 journal）后投影显示序号。
 > fork 直读记录时的磁盘契约见 §1.1。
@@ -64,7 +70,7 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 > 仓库无回填」一致。若将来确有统一存储诉求，作为独立任务按「保守、可重复、可逆、
 > 不丢信息」重开评估并加测试。
 
-### 1.1 逐会话记录文件 `.trellis/sessions/<id>.md`
+### 1.1 逐会话记录文件 `.specrune/sessions/<id>.md`
 
 `<id>` = `YYYYMMDDTHHMMSS-<4hex>`（**UTC**；文件名排序即时间序，同秒冲突靠 4hex
 随机位，写入前查重）。记录 = YAML 风格 frontmatter + 与 journal 同构的正文章节：
@@ -130,7 +136,7 @@ title: 会话记录存储改造
 
 ### `workflow.md` 里的两种占位符
 
-`.trellis/workflow.md` 既是磁盘格式又是**逐轮注入模板**，fork 直读它，因此
+`.specrune/workflow.md` 既是磁盘格式又是**逐轮注入模板**，fork 直读它，因此
 「哪些字节会被替换」属于本文件职责。
 
 | 占位符 | 语义 | 处理 | 安装副本实测计数 |
@@ -223,14 +229,14 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 - 变体行（如 research 代理的示例行）可能带额外键：解析侧**保留并如实标注**，
   不静默过滤；fork 同理不要丢弃未知键的行。
 
-## 5. 快照（`.trellis/.specrune/snapshots/`）
+## 5. 快照（`.specrune/.state/snapshots/`）
 
 自有命名空间，与上游数据物理隔离；整目录可删并自动重建。
 
 - 一份快照一个 `<id>.json`（`id` 时间可排序），外加一个轻量索引 index.json。
   索引文件名与所在目录由 `core/internal/trellis/snapshot.go:145-155` 的
   `snapshotsDir()` / `snapshotIndexPath()` 拼出（运行期产物，`path-ref` 因此**不
-  引用那条路径**：整个快照目录被 `.trellis/.gitignore` 排除，只在跑过注入的机器上存在）。
+  引用那条路径**：整个快照目录被 `.specrune/.gitignore` 排除，只在跑过注入的机器上存在）。
 - **`SnapshotMeta` 键**：`id`、`kind`（`subagent`∨`session`，旧记录缺失按
   subagent 处理）、`repoRoot`、`taskRef`、`taskName`、`agent`、`contextKey`、
   `createdAt`、`bytes`、`entryCount`、`droppedCount`、`stable`、`hash`（注入块
@@ -260,11 +266,11 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 | `priority` | int | |
 | `always` | bool | |
 
-路径布局 `.trellis/spec/<pkg>/<layer>/<file>.md` 同时是包名与层的推导来源。
+路径布局 `.specrune/spec/<pkg>/<layer>/<file>.md` 同时是包名与层的推导来源。
 
 ## 7. `decisions/` 分区（需求规格 §44）
 
-`.trellis/spec/**/decisions/` 是**机器生成的投影**，不是第二个真相源。
+`.specrune/spec/**/decisions/` 是**机器生成的投影**，不是第二个真相源。
 抽取与落盘的完整机制见 [decision-writeback.md](./decision-writeback.md)；
 本节只记**落盘形态**（fork 直读这些文件）。
 
@@ -273,8 +279,8 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 | 项 | 规则 | 锚点 |
 |---|---|---|
 | 分区名 | `decisions` | `trellis/decisionrecord.go:29` |
-| 落点（层为空） | `.trellis/spec/<layer>/decisions/` **省略 `<layer>` 段** | `:132` |
-| 落点（有层） | `.trellis/spec/<layer>/decisions/` | `:134` |
+| 落点（层为空） | `.specrune/spec/<layer>/decisions/` **省略 `<layer>` 段** | `:132` |
+| 落点（有层） | `.specrune/spec/<layer>/decisions/` | `:134` |
 | 文件名 | `<任务目录名>-<YYYY-MM-DD>.md`，**同日重跑覆盖** | `:187` |
 | 权限 | `0o644` | `:188` |
 | 写入方式 | `WriteFileAtomic` | `:188` |
@@ -286,7 +292,7 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 
 | 不做什么 | 为什么 | 锚点 |
 |---|---|---|
-| **绝不创建 `.trellis/spec/<layer>/decisions/index.md`** | `IsIndex` 判据是 `Base == "index.md"`，一旦创建就被当作 Guidelines Index 列出并产生**虚假的 `index-ref`** | `:178-179` |
+| **绝不创建 `.specrune/spec/<layer>/decisions/index.md`** | `IsIndex` 判据是 `Base == "index.md"`，一旦创建就被当作 Guidelines Index 列出并产生**虚假的 `index-ref`** | `:178-179` |
 | **绝不写 frontmatter** | `scope` / `globs` 会把文件接入 **glob 自动注入**；机器投影**不该以「权威规范」的身份注入每个会话** | `:200-204` |
 | **绝不手工编辑** | 每次归档会从 `design.md` 重算并覆盖（尤其同日重跑）；手改内容会在下次归档时**静默丢失** | `:181-184` |
 
@@ -300,7 +306,7 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 - 来源任务：`<仓库相对的 archive 路径>`
 - 归档日期：<YYYY-MM-DD>
 - 提取方式：`specrune task archive` 自动提取，正文逐字来自上面那份 design.md。
-- 归属层：`<layer>`（按 implement.jsonl / check.jsonl 里的 `.trellis/spec/` 条目计数推断）。
+- 归属层：`<layer>`（按 implement.jsonl / check.jsonl 里的 `.specrune/spec/` 条目计数推断）。
 
 本文件是任务 design.md 的**投影**，不是第二份判断。判断在任务目录里，规范树只存副本。
 
@@ -315,7 +321,7 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 
 - 第 2 行的标签是 **`来源任务`**（值取 `repoRel(ArchiveDestinationFor(taskDir))`，仓库相对路径，`:210`）。
 - 第 4 行的标签是 **`提取方式`**，正文是「**正文逐字来自上面那份 design.md**」（`:212`）。
-- **层为空时**第 5 行是 `- 归属层：未归属（清单里没有 .trellis/spec/ 条目）。`——**不带反引号**（`:213-214`）。
+- **层为空时**第 5 行是 `- 归属层：未归属（清单里没有 .specrune/spec/ 条目）。`——**不带反引号**（`:213-214`）。
 - `## 决策` **可缺**——缺决策段**不阻断**（`:33-34` / `:220-222`）。
 - `## 备选方案` **必有**——`ok` 判据是「备选段非空」（`:65` / `:223`）。
 - 「本文件是投影」那句由模板**每份都写**（`:218`），因为读者就是注入它的模型。
@@ -323,11 +329,11 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 > **2026-10-05 修正**：上一版把 4 行元数据的标签与措辞写成「源自 / 抽取方式 /
 > 人工修订请改源文档 / 由…推断而来」，投影句也写成「不承载独立信息；规范目录以源文档
 > 为准」——**全部与代码不符**。本节是 fork 直读的落盘形态，必须逐字。
-> 校验：`Get-Content .trellis/spec/backend/decisions/*.md`（真实产物）。
+> 校验：`Get-Content .specrune/spec/backend/decisions/*.md`（真实产物）。
 
 ### 不进 `.template-hashes.json`
 
-`hashExcludePatterns`（`trellis/templatehash.go:210-220`）含 `.trellis/spec/`，
+`hashExcludePatterns`（`trellis/templatehash.go:210-220`）含 `.specrune/spec/`，
 所以 `decisions/` **不进清单**。清单的语义是**所有权边界**（uninstall 按清单
 逐条 unlink），而投影可随时从 `design.md` 重算——**不能成为所有物**。
 

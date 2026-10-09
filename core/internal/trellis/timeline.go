@@ -1,6 +1,6 @@
 package trellis
 
-// 会话记忆读侧：把逐会话记录（`.trellis/sessions/<id>.md`）与旧 `journal-N.md` 的
+// 会话记忆读侧：把逐会话记录（`.specrune/sessions/<id>.md`）与旧 `journal-N.md` 的
 // 条目双代合并，按时间投影成结构化视图。
 //
 // 写侧在 session.go（`session record`），读侧独立成文件：那里已 1150 行且职责是「写」，

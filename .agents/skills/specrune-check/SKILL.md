@@ -30,7 +30,7 @@ check section into the concrete guideline files — the index is a pointer, not
 the goal:
 
 ```bash
-cat .trellis/spec/<package>/<layer>/index.md
+cat .specrune/spec/<package>/<layer>/index.md
 ```
 
 ## Step 3: Run project checks
@@ -56,7 +56,7 @@ before proceeding.
 
 ### Spec sync
 
-- [ ] does `.trellis/spec/` need an update (new pattern, convention, lesson)?
+- [ ] does `.specrune/spec/` need an update (new pattern, convention, lesson)?
       If this change taught something non-obvious, load `specrune-update-spec`.
 
 ### Scope discipline

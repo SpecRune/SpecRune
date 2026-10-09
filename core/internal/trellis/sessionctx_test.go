@@ -18,10 +18,10 @@ func TestRenderSessionTextPathsLockArchiveLine(t *testing.T) {
 	}, &Config{})
 
 	for _, want := range []string{
-		"Workspace: .trellis/workspace/tester/",
-		"Tasks: .trellis/tasks/",
-		"Spec: .trellis/spec/",
-		"Archive: .trellis/tasks/archive/<YYYY-MM>/",
+		"Workspace: .specrune/workspace/tester/",
+		"Tasks: .specrune/tasks/",
+		"Spec: .specrune/spec/",
+		"Archive: .specrune/tasks/archive/<YYYY-MM>/",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("PATHS 段缺行 %q\n渲染全文:\n%s", want, out)

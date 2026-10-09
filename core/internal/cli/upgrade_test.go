@@ -218,7 +218,7 @@ func TestUpgradeSuccessReplacesBinary(t *testing.T) {
 		}
 	}
 	// 临时文件不残留。
-	if entries, _ := filepath.Glob(filepath.Join(dir, ".specrune.upgrade.*")); len(entries) != 0 {
+	if entries, _ := filepath.Glob(filepath.Join(dir, ".state.upgrade.*")); len(entries) != 0 {
 		t.Errorf("临时文件残留: %v", entries)
 	}
 }
@@ -240,7 +240,7 @@ func TestUpgradeChecksumMismatchKeepsOldBinary(t *testing.T) {
 		t.Errorf("校验失败后旧二进制必须 byte 级不变: got %q err %v", got, rerr)
 	}
 	// 坏资产不残留。
-	if entries, _ := filepath.Glob(filepath.Join(dir, ".specrune.upgrade.*")); len(entries) != 0 {
+	if entries, _ := filepath.Glob(filepath.Join(dir, ".state.upgrade.*")); len(entries) != 0 {
 		t.Errorf("临时文件残留: %v", entries)
 	}
 }

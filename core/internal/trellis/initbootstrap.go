@@ -16,11 +16,11 @@ import (
 // init 时的引导任务
 // =============================================================================
 //
-// 铺完 `.trellis/spec/` 的骨架之后会留下一个尴尬状态：目录存在、文件里写着
+// 铺完 `.specrune/spec/` 的骨架之后会留下一个尴尬状态：目录存在、文件里写着
 // 「(To be filled by the team)」，而没有任何东西提示使用者去填。子代理读到的
 // 是一份空白规范，于是写出通用代码——看起来一切正常。
 //
-// 引导任务就是补这个缺口：把「填规范」变成 `.trellis/tasks/` 下一个真实存在、
+// 引导任务就是补这个缺口：把「填规范」变成 `.specrune/tasks/` 下一个真实存在、
 // 状态为 in_progress 的任务。它出现在每个会话的活跃任务列表里，直到有人把它
 // 做完并归档。
 
@@ -272,16 +272,16 @@ func WriteInitTaskSkeleton(repoRoot, taskName string, taskJSON map[string]any, p
 //
 // 分支依据的是 **init 开始前** 的磁盘状态，不是本次 init 刚产出的状态：
 //
-//	首次 init（`.trellis/` 不存在）        → 引导任务
+//	首次 init（`.specrune/` 不存在）        → 引导任务
 //	已有项目 + 本机没有 `.developer`        → 加入任务（新同事 clone）
 //	已有项目 + `.developer` 已存在          → 什么都不做（同一个人重复 init）
 //
-// 引导任务的触发条件收窄为仅首次 init（§6.1-1）。曾有「`.trellis/` 存在但
+// 引导任务的触发条件收窄为仅首次 init（§6.1-1）。曾有「`.specrune/` 存在但
 // `tasks/` 为空则补建」的兜底，原意是恢复中断在创建引导任务之前的 init，但
 // 它无法区分「中断」与「用户已把引导任务做完归档」——后者每次重跑 init
 // （补平台/重设身份）都会冒出一个重复的 00-bootstrap-guidelines，故移除。
 // 取舍：中断恢复只补脚手架不补引导任务，需要时手动 `specrune task create`，
-// 或删除 `.trellis` 重新 init。
+// 或删除 `.specrune` 重新 init。
 //
 // 返回实际创建的任务目录名（未创建时为空串）。
 func EnsureInitTasks(repoRoot, developer string, t SpecProjectType, packages []InitPackage, isFirstInit, hadDeveloperFile bool) (string, error) {

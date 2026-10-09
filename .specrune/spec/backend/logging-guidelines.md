@@ -63,7 +63,7 @@ CLI stderr，开发者看 `SPECRUNE_PLUGIN_DEBUG`。真的出现第三个受众�
 > core/internal/trellis/ocplatform/plugin.ts`。
 
 Go 侧**刻意不打日志**：桥是每轮对话都被拉起的短命进程，写日志文件既没有
-进程级的稳定路径（写路径只有仓库内 `.trellis/.specrune/` 一层，
+进程级的稳定路径（写路径只有仓库内 `.specrune/.state/` 一层，
 见 storage-guidelines.md），也会在用户没开开关时静默堆积。
 
 ## 什么必须记

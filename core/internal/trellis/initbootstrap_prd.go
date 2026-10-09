@@ -102,23 +102,23 @@ func backendSpecSection() string {
 	return "\n### Backend guidelines\n\n" +
 		"| File | What to document |\n" +
 		"|------|------------------|\n" +
-		"| " + bq(".trellis/spec/backend/directory-structure.md") + " | Where different file types go (routes, services, utils) |\n" +
-		"| " + bq(".trellis/spec/backend/database-guidelines.md") + " | ORM, migrations, query patterns, naming conventions |\n" +
-		"| " + bq(".trellis/spec/backend/error-handling.md") + " | How errors are caught, logged, and returned |\n" +
-		"| " + bq(".trellis/spec/backend/logging-guidelines.md") + " | Log levels, format, what to log |\n" +
-		"| " + bq(".trellis/spec/backend/quality-guidelines.md") + " | Code review standards, testing requirements |\n"
+		"| " + bq(".specrune/spec/backend/directory-structure.md") + " | Where different file types go (routes, services, utils) |\n" +
+		"| " + bq(".specrune/spec/backend/database-guidelines.md") + " | ORM, migrations, query patterns, naming conventions |\n" +
+		"| " + bq(".specrune/spec/backend/error-handling.md") + " | How errors are caught, logged, and returned |\n" +
+		"| " + bq(".specrune/spec/backend/logging-guidelines.md") + " | Log levels, format, what to log |\n" +
+		"| " + bq(".specrune/spec/backend/quality-guidelines.md") + " | Code review standards, testing requirements |\n"
 }
 
 func frontendSpecSection() string {
 	return "\n### Frontend guidelines\n\n" +
 		"| File | What to document |\n" +
 		"|------|------------------|\n" +
-		"| " + bq(".trellis/spec/frontend/directory-structure.md") + " | Component / page / hook organization |\n" +
-		"| " + bq(".trellis/spec/frontend/component-guidelines.md") + " | Component patterns, props conventions |\n" +
-		"| " + bq(".trellis/spec/frontend/hook-guidelines.md") + " | Custom hook naming and patterns |\n" +
-		"| " + bq(".trellis/spec/frontend/state-management.md") + " | State library, patterns, what goes where |\n" +
-		"| " + bq(".trellis/spec/frontend/type-safety.md") + " | Type conventions, type organization |\n" +
-		"| " + bq(".trellis/spec/frontend/quality-guidelines.md") + " | Linting, testing, accessibility |\n"
+		"| " + bq(".specrune/spec/frontend/directory-structure.md") + " | Component / page / hook organization |\n" +
+		"| " + bq(".specrune/spec/frontend/component-guidelines.md") + " | Component patterns, props conventions |\n" +
+		"| " + bq(".specrune/spec/frontend/hook-guidelines.md") + " | Custom hook naming and patterns |\n" +
+		"| " + bq(".specrune/spec/frontend/state-management.md") + " | State library, patterns, what goes where |\n" +
+		"| " + bq(".specrune/spec/frontend/type-safety.md") + " | Type conventions, type organization |\n" +
+		"| " + bq(".specrune/spec/frontend/quality-guidelines.md") + " | Linting, testing, accessibility |\n"
 }
 
 func bootstrapHowToSection() string {

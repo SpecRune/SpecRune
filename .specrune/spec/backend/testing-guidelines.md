@@ -19,7 +19,7 @@
   顺序是 `--repo` → `SPECRUNE_REPO` → 从 Cwd 向上找，而扩展拉起 CLI 时会把
   `SPECRUNE_REPO` 注入进程环境并经 `childEnv()` 全量透传——在子代理会话里跑
   `go test` 时，`t.TempDir()` 隔离全部失效，生命周期测试会对**真实仓库**
-  执行 `uninstall --yes`（2026-09-26 事故，整个 dogfood `.trellis/` 被删）。
+  执行 `uninstall --yes`（2026-09-26 事故，整个 dogfood `.specrune/` 被删）。
   防线是 `internal/cli/main_test.go` 的 TestMain 剥离 + 哨兵测试
   （`TestSuiteStartsWithoutRepoEnv`）；新增会消费该变量的包必须同批补同样的闸门。
 - 全量套件基线约 25 秒、退出码 0、零残留进程；明显变慢先查是否有人绕过了闸门。
@@ -99,7 +99,7 @@
   平台一致性（`parity_test.go`）、
   上游行为对照（`upstream_gaps_test.go`）。**修 bug 时先加复现测试再修。**
 - **改流程表面的措辞要同改 4 处，其中 1 处没有措辞守卫。** `canceled` 块的真值分三份
-  （`DefaultWorkflowMD()` / `tddWorkflowMD()` + 安装副本 `.trellis/workflow.md`，
+  （`DefaultWorkflowMD()` / `tddWorkflowMD()` + 安装副本 `.specrune/workflow.md`，
   `TestInstalledCanceledBlockMatchesTemplates` 逐字比对），但**共享命令的路由表是第四
   处独立副本**——`core/internal/trellis/assets/commands/` 下的**三个**文件
   （`core/internal/trellis/assets/commands/start.md` /
@@ -119,7 +119,7 @@
   - `{task}`（花括号）是**待填的模板槽位**，逐轮渲染时必须填成
     `active.BreadcrumbID(root)`（需求规格 §42）。三处副本共 16 处：native 6
     （`trellis/scaffold.go:283/296/312/325/341/351`）、tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、
-    安装副本 6（`.trellis/workflow.md:139/152/168/181/197/207`），**6 个含槽位的块各 1 处**
+    安装副本 6（`.specrune/workflow.md:139/152/168/181/197/207`），**6 个含槽位的块各 1 处**
     （`no_task` 与 `delegated` 两块**不含**槽位，见 `workflow.go:510-511`）。
   - `<task>`（尖括号）是**命令示例里的读法**——`specrune task show <task>` 这类，是上游
     写给人看的说明文字，**不填**：填了就是改写交付给模型的命令原文，与「输出格式与
@@ -147,7 +147,7 @@
   链接 + 解析后基准」这类用例在该平台上两侧同样未被解析——场景不成立，用例
   会永远绿。造完前提后必须探测它**真的生效了**（问平台实际产出了什么，不是你
   假设它产出了什么），解析不了就跳过并写明原因。同类陷阱：测试要用 `t.Chdir`
-  到临时目录前，先确认祖先链上没有真实 `.trellis/`——仓库查找从 CWD 向上，
+  到临时目录前，先确认祖先链上没有真实 `.specrune/`——仓库查找从 CWD 向上，
   命中就会让测试读到真实仓库。（源自 console 包契约测试的实战，2026-09-29。）
 - **改 cwd 是全进程级的，用了 `t.Chdir` 的包内禁 `t.Parallel`**。两者同用会
   直接 panic——这是硬约束，不是风格偏好。`t.Chdir` 是标准库 API，该约束随之
@@ -177,7 +177,7 @@
 - **闸门测试读模块外文件，新鲜性只能住在调用层**。`go test` 结果缓存只看编译输入与
   testlog 里**模块内**文件的 `open`/`stat`（Go 工具链源码 computeTestInputsID 对模块外
   条目直接 `break`）：闸门类测试（如 `trellis/speccheck_gate_test.go` 读真实
-  `.trellis/spec/`）改了被读文件而没改 Go 代码，缓存照样吐旧绿——本地与 CI 同样中招
+  `.specrune/spec/`）改了被读文件而没改 Go 代码，缓存照样吐旧绿——本地与 CI 同样中招
   （setup-go 缓存 GOCACHE，含测试结果）。2026-10-06 实测：往规格树写一条悬空
   `§` 引用，缓存命中输出 `(cached)` 假绿，`-count=1` 新鲜跑才红。
   - `t.Setenv` **不是**解药（go 1.27.1 源码+实验双重证伪：文档只有并行限制，无
