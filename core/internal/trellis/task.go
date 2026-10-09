@@ -382,6 +382,11 @@ func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) ma
 		summary["archived"] = true
 		summary["archiveMonth"] = m
 	}
+	// WorktreePath 只在有值时进 summary（§49）：未用 worktree 的任务键集不变，
+	// 看板/列表的既有输出逐字节保持。
+	if wp := str(t.Raw["worktree_path"]); wp != "" {
+		summary["worktreePath"] = wp
+	}
 	return summary
 }
 
