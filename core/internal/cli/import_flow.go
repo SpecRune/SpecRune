@@ -345,8 +345,11 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	fmt.Fprintf(a.Stdout, "  内部状态子目录 %s/%s → %s/%s\n",
 		trellis.LegacyDirWorkflow, trellis.LegacyDirInternal, trellis.DirWorkflow, trellis.DirState)
 	fmt.Fprintln(a.Stdout, "将随迁改写：.gitignore/.gitattributes 规则、平台装配写死路径、运行时状态指针。")
+	// journal → 记录转换预览（Phase 3）：dry-run 与正式路径共用同一份枚举。
+	convCount, convBad := trellis.CountLegacyJournals(root, filepath.Join(legacyRoot, trellis.DirWorkspace))
+	fmt.Fprintf(a.Stdout, "将转换 %d 条 journal 记录；将跳过 %d 个坏块。\n", convCount, len(convBad))
 
-	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 结构化搬迁 → 随迁改写 → 幂等补缺 → 装配 → 报告。")
+	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 结构化搬迁 → 随迁改写 → journal→记录转换 → 幂等补缺 → 装配 → 报告。")
 
 	// ---------------------------------------------------------- 确认闸门
 	if dryRun {
@@ -428,6 +431,26 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 		for _, rel := range rels {
 			lg.log("改写 → %s", rel)
 		}
+	}
+
+	// ---------------------------------------------------------- journal → 记录
+	// 旧 journal 逐块转成逐会话记录（Phase 3）。源 journal 转换后移除，
+	// 原件已在前面那条全量备份里；失败即停（备份可 restore 回滚）。
+	lg.log("—— journal → 记录转换 ——")
+	rep, cerr := trellis.ConvertLegacyJournals(root)
+	if cerr != nil {
+		return fmt.Errorf("journal 转换失败（备份在 %s，可用 specrune import --restore 回滚）: %w", backupDir, cerr)
+	}
+	lg.log("转换 %d 条记录（已存在跳过 %d）", rep.Converted, rep.Existing)
+	for _, b := range rep.BadBlocks {
+		if b.Seq > 0 {
+			lg.log("跳过坏块 → %s 第 %d 块: %s", b.Source, b.Seq, b.Reason)
+		} else {
+			lg.log("跳过坏块 → %s: %s", b.Source, b.Reason)
+		}
+	}
+	for _, r := range rep.Removed {
+		lg.log("移除源 journal → %s", r)
 	}
 
 	// ---------------------------------------------------------- 补缺 + 装配
