@@ -275,3 +275,31 @@ func hasHookCommand(group any) bool {
 	}
 	return false
 }
+
+// ---- 平台注册（platform.go registry） ----
+
+// ccPlatform 把 Claude Code 的接线收进平台 registry。
+type ccPlatform struct{}
+
+func (ccPlatform) ID() string          { return "claude" }
+func (ccPlatform) Desc() string        { return "Claude Code 事件 hooks（.claude/）" }
+func (ccPlatform) DefaultOn() bool     { return true }
+func (ccPlatform) DisplayName() string { return "Claude Code" }
+func (ccPlatform) ConfigDir() string   { return ccplatform.PlatformDir }
+
+func (ccPlatform) Install(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
+	return InstallClaudePlatform(repoRoot, force, recorder)
+}
+
+// Templates 落位由 ccplatform 自描述（fork 自有平台注册点）。
+func (ccPlatform) Templates() map[string]string { return ccplatform.TemplateEntries() }
+
+func (ccPlatform) StructuredFileSpec() *StructuredFileSpec {
+	return &StructuredFileSpec{
+		PosixPath: ccplatform.SettingsPath,
+		Reason:    "移除 specrune 的 hook 条目与 env 键，保留用户的其它配置",
+		Scrub:     ScrubClaudeSettings,
+	}
+}
+
+func init() { RegisterPlatform(ccPlatform{}) }

@@ -1090,8 +1090,11 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 		}
 	}
 
-	// 在路径移动之前，清掉所有仍指向这个任务的会话指针。
-	ClearTaskFromSessions(repoRoot, repoRel(taskDir, repoRoot))
+	// 在路径移动之前，清掉所有仍指向这个任务的会话指针。引用必须走
+	// CanonicalTaskRefOrRaw 归一：taskDir 经过 EvalSymlinks（macOS 的
+	// /var → /private/var），而 repoRel 是纯字符串 Rel，两者拼出向上穿越的
+	// 乱串，指针永远匹配不上（ops.go 的清指针同此形态）。
+	ClearTaskFromSessions(repoRoot, CanonicalTaskRefOrRaw(taskDir, repoRoot))
 
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return nil, fmt.Errorf("创建归档目录失败: %w", err)
@@ -1100,11 +1103,10 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 		return nil, fmt.Errorf("移动到归档目录失败: %w", err)
 	}
 
-	refRel, relErr := filepath.Rel(repoRoot, dest)
-	if relErr != nil {
-		refRel = dest
-	}
-	res.ArchivedRef = filepath.ToSlash(refRel)
+	// dest 是 ResolveTaskDir 产物的物理前缀形态，与词法 repoRoot 直调
+	// filepath.Rel 会拼出穿越乱串（macOS symlink 边界，2026-10-07 实证）；
+	// repoRel 双侧物理化后归一。
+	res.ArchivedRef = repoRel(dest, repoRoot)
 	res.Month = filepath.Base(filepath.Dir(dest))
 
 	// 决策落盘排在 moveDir 成功**之后**——这是「绝不留下指向未归档任务的孤儿
@@ -1377,8 +1379,14 @@ func findArchivedByName(tasksDir, dirName string) string {
 	return ""
 }
 
+// repoRel 求 path 相对仓库根的 POSIX 相对路径。两侧先过 resolveForContainment
+// 物理化（Abs + EvalSymlinks）：path 常来自 ResolveTaskRef/ResolveTaskDir——
+// 已经 EvalSymlinks 过（macOS 的 /var → /private/var），而 repoRoot 可能还是
+// 逻辑形态（t.TempDir 即如此），纯字符串 Rel 会拼出向上穿越的乱串。归档清
+// 指针与 rename 的 jsonl 重写都踩过这个坑：一个 needle 匹配不上静默失效，
+// 一个 needle 永不命中重写不发生。非符号链接环境下逐字节等价于直接 Rel。
 func repoRel(path, repoRoot string) string {
-	rel, err := filepath.Rel(repoRoot, path)
+	rel, err := filepath.Rel(resolveForContainment(repoRoot), resolveForContainment(path))
 	if err != nil {
 		return path
 	}

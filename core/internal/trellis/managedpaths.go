@@ -1,6 +1,7 @@
 package trellis
 
 import (
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -10,21 +11,31 @@ import (
 	"strings"
 
 	"specrune/internal/trellis/assets"
-	"specrune/internal/trellis/ccplatform"
 	"specrune/internal/trellis/codexplatform"
-	"specrune/internal/trellis/ocplatform"
-	"specrune/internal/trellis/piplatform"
 )
 
-// AllManagedDirs 是本工具会往里写文件的顶层目录。
+// AllManagedDirs 返回本工具会往里写文件的顶层目录。
 //
 // 顺序有意义：`.trellis` 在首位，因为 uninstall 的目录清理按这个顺序做，
 // 而 `.trellis` 必须最后整体删除（它是唯一一个「整体删」而不是「清空的
-// 子目录也删」的目录）。
+// 子目录也删」的目录）。中段是各平台配置目录（registry 注册序），
+// `.agents` 收尾。
 //
 // `.agents` 是共享技能根：它可能早于本工具就存在（用户自己的技能），
 // 所以它只作为「受管根、不可删」登记，删的永远是清单里记过的具体文件。
-var AllManagedDirs = []string{DirWorkflow, PiConfigDir, agentsSharedDir, ocplatform.PlatformDir, ccplatform.PlatformDir, codexplatform.PlatformDir}
+func AllManagedDirs() []string {
+	dirs := append([]string{DirWorkflow}, platformConfigDirs()...)
+	return append(dirs, agentsSharedDir)
+}
+
+// platformConfigDirs 返回各平台的配置目录（registry 注册序）。
+func platformConfigDirs() []string {
+	dirs := make([]string, 0, len(platformRegistry))
+	for _, p := range platformRegistry {
+		dirs = append(dirs, p.ConfigDir())
+	}
+	return dirs
+}
 
 // PiConfigDir 是 Pi 平台的配置目录。
 const PiConfigDir = ".pi"
@@ -68,43 +79,17 @@ type PlatformTemplate struct {
 // 没有）或误删（清单里有、模板里没有且无人认领）。
 func PlatformTemplates() map[string]string {
 	out := map[string]string{}
-	for _, a := range piplatform.Agents() {
-		out[piplatform.AgentDir+"/"+a.Name] = a.Content
-	}
 	// 共享技能正文只有一份，落位也只有一处（见 SharedSkillDir），所以这里不
 	// 按平台各登记一条：落位同源，模板表天然去重；归属靠 PlatformOfTemplate
 	// 单独判成 PlatformShared。
 	for _, s := range assets.Skills() {
 		out[SharedSkillDir+"/"+s.Name+"/"+s.Rel] = s.Content
 	}
-	// 命令模板按平台各落一份：Pi 在 `.pi/prompts/specrune-*.md`，OpenCode 在
-	// `.opencode/commands/specrune/*.md`（子目录名即命令组）。这张表登记的是
-	// **落位**，update / uninstall 都按落位认领，不关心正文同不同源。
-	for _, c := range assets.Commands() {
-		out[piplatform.CommandDir+"/specrune-"+c.Name+".md"] = c.Content
-		out[ocplatform.CommandDir+"/"+c.Name+".md"] = c.Content
-	}
-	out[piplatform.ExtensionPath] = piplatform.ExtensionSource()
-	// settings.json 的模板取默认值，而默认值本身已经带着这条挂载——也就是
-	// 「全新安装后磁盘上的样子」。update 拿它做比对基准，缺了挂载会让每次
-	// update 都把刚装好的文件判成「用户改过」。
-	//
-	// 注意它不是 uninstall 的删除目标：这个文件走的是**擦除**路径
-	// （见 managedremoval.go 的受管结构化文件表），因为用户往往在里面还有
-	// 自己的键。
-	out[piplatform.SettingsPath] = piplatform.SettingsJSON()
-	// OpenCode 的插件与代理是纯自有文件，落盘即全部内容，模板就是源码本身。
-	out[ocplatform.PluginRelPath] = ocplatform.PluginSource()
-	for _, a := range ocplatform.Agents() {
-		out[ocplatform.AgentDir+"/"+a.Name] = a.Content
-	}
-	// Claude Code 的模板落位由 ccplatform 自描述（fork 自有平台注册点）。
-	for k, v := range ccplatform.TemplateEntries() {
-		out[k] = v
-	}
-	out[codexplatform.HooksPath] = codexplatform.HooksJSON()
-	for _, a := range codexplatform.Agents() {
-		out[codexplatform.AgentDir+"/"+a.Name] = a.Content
+	// 各平台的落位由平台自己登记（platform_registry.go 的 Templates）。
+	// 命令模板一源两落位（Pi 在 `.pi/prompts/specrune-*.md`、OpenCode 在
+	// `.opencode/commands/specrune/*.md`）也由各平台登记各自的落位。
+	for _, p := range platformRegistry {
+		maps.Copy(out, p.Templates())
 	}
 	return out
 }
@@ -154,22 +139,17 @@ func UpdateTemplateSet(cwd string) map[string]string {
 // 里目前只有四个平台的路径与共享技能；空串在调用方按「跳过」处理）。
 func PlatformOfTemplate(posixPath string) string {
 	normalized := toPosixPath(posixPath)
-	switch {
-	case strings.HasPrefix(normalized, PiConfigDir+"/"):
-		return "pi"
-	case strings.HasPrefix(normalized, agentsSharedDir+"/"):
-		// 共享技能根不属于单一平台：归 pi 会让 OpenCode-only 项目误报装了
-		// Pi，归空串会让 update 不再更新技能、prune 把清单键当孤儿剪掉。
+	// 共享技能根不属于单一平台：归 pi 会让 OpenCode-only 项目误报装了
+	// Pi，归空串会让 update 不再更新技能、prune 把清单键当孤儿剪掉。
+	if strings.HasPrefix(normalized, agentsSharedDir+"/") {
 		return PlatformShared
-	case strings.HasPrefix(normalized, ocplatform.PlatformDir+"/"):
-		return "opencode"
-	case strings.HasPrefix(normalized, ccplatform.PlatformDir+"/"):
-		return "claude"
-	case strings.HasPrefix(normalized, codexplatform.PlatformDir+"/"):
-		return "codex"
-	default:
-		return ""
 	}
+	for _, p := range platformRegistry {
+		if strings.HasPrefix(normalized, p.ConfigDir()+"/") {
+			return p.ID()
+		}
+	}
+	return ""
 }
 
 // ConfiguredPlatforms 探测当前项目已装配的平台。
@@ -184,24 +164,24 @@ func PlatformOfTemplate(posixPath string) string {
 func ConfiguredPlatforms(cwd string) map[string]bool {
 	out := map[string]bool{}
 	hashes := LoadHashes(cwd)
-	for p := range PlatformTemplates() {
-		if hashes[p] == "" {
+	for tmpl := range PlatformTemplates() {
+		if hashes[tmpl] == "" {
 			continue
 		}
-		switch {
-		case strings.HasPrefix(p, PiConfigDir+"/"):
-			out["pi"] = true
-		case strings.HasPrefix(p, ocplatform.PlatformDir+"/"):
-			out["opencode"] = true
-		case strings.HasPrefix(p, ccplatform.PlatformDir+"/"):
-			out["claude"] = true
-		case strings.HasPrefix(p, codexplatform.PlatformDir+"/"):
-			out["codex"] = true
-		case strings.HasPrefix(p, agentsSharedDir+"/"):
-			out[PlatformShared] = true
+		if owner := PlatformOfTemplate(tmpl); owner != "" {
+			out[owner] = true
 		}
 	}
-	if out["pi"] || out["opencode"] || out["claude"] || out["codex"] {
+	// 任一平台已装配，共享技能就随它一起纳入；只剩共享条目（平台文件被
+	// 手工删过）时也认，否则 update 会停止更新它们。
+	platformConfigured := false
+	for _, p := range platformRegistry {
+		if out[p.ID()] {
+			platformConfigured = true
+			break
+		}
+	}
+	if platformConfigured {
 		out[PlatformShared] = true
 	}
 	return out
@@ -218,38 +198,30 @@ type PlatformInfo struct {
 	ConfigDir string `json:"configDir"`
 }
 
-// platformDisplay 是各平台 id 对应的展示信息。
-//
-// 上游是 22 个平台一张大表，我们刻意不照搬：多平台那套「一份 workflow.md 用
-// [Platform] 标记块切分」的机制只在真有多个平台时才有意义。四个平台
-// 各自独立成目录（`.pi/`、`.opencode/`、`.claude/` 与 `.codex/`），共享 `.trellis/` 数据层。
-var platformDisplay = map[string]PlatformInfo{
-	"pi":       {ID: "pi", DisplayName: "Pi Agent", ConfigDir: PiConfigDir + "/"},
-	"opencode": {ID: "opencode", DisplayName: "OpenCode v2", ConfigDir: ocplatform.PlatformDir + "/"},
-	"claude":   {ID: "claude", DisplayName: "Claude Code", ConfigDir: ccplatform.PlatformDir + "/"},
-	"codex":    {ID: "codex", DisplayName: "Codex", ConfigDir: codexplatform.PlatformDir + "/"},
-}
-
 // ConfiguredPlatformInfos 返回当前项目已装配平台的展示信息。
 //
 // 与 ConfiguredPlatforms 的区别只在于带上名字和配置目录——`platforms`
-// 命令要给人看，光给内部 id 没用。
+// 命令要给人看，光给内部 id 没用。展示面（名字、目录）从平台 registry
+// 派生（platform_registry.go），平台自身是唯一权威。
 func ConfiguredPlatformInfos(cwd string) []PlatformInfo {
 	configured := ConfiguredPlatforms(cwd)
 	var out []PlatformInfo
-	for id := range configured {
-		if meta, ok := platformDisplay[id]; ok {
-			out = append(out, meta)
+	for _, p := range platformRegistry {
+		if configured[p.ID()] {
+			out = append(out, PlatformInfo{
+				ID:          p.ID(),
+				DisplayName: p.DisplayName(),
+				ConfigDir:   p.ConfigDir() + "/",
+			})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
 
 // IsManagedPath 判断一个 POSIX 相对路径是否落在受管目录里。
 func IsManagedPath(posixPath string) bool {
 	normalized := toPosixPath(posixPath)
-	for _, dir := range AllManagedDirs {
+	for _, dir := range AllManagedDirs() {
 		if normalized == dir || strings.HasPrefix(normalized, dir+"/") {
 			return true
 		}
@@ -260,7 +232,7 @@ func IsManagedPath(posixPath string) bool {
 // IsManagedRootDir 判断一个目录名是否是受管根目录（不可删除）。
 func IsManagedRootDir(dirName string) bool {
 	normalized := toPosixPath(dirName)
-	return slices.Contains(AllManagedDirs, normalized)
+	return slices.Contains(AllManagedDirs(), normalized)
 }
 
 // CleanupEmptyDirs 自下而上删除变空的受管父目录。
