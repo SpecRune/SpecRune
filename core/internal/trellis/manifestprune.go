@@ -398,11 +398,12 @@ func channelSkillDeletes() []MigrationItem {
 // ProtectedPaths 是任何迁移与模板更新都不得触碰的用户数据路径。
 //
 // `update` 把这里列出来不是为了「友好」，而是因为这几处是产品存在的理由：
-// 规范、任务 PRD、journal。它们被模板覆盖等于用户的工作被覆盖。
+// 规范、任务 PRD、journal、逐会话记录。它们被模板覆盖等于用户的工作被覆盖。
 var ProtectedPaths = []string{
 	DirWorkflow + "/" + DirWorkspace,
 	DirWorkflow + "/" + DirTasks,
 	DirWorkflow + "/" + DirSpec,
+	DirWorkflow + "/" + DirSessions,
 	DirWorkflow + "/" + FileDeveloper,
 	DirWorkflow + "/" + FileCurrentTask,
 }

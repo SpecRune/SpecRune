@@ -6,10 +6,129 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
+
+// 旧 journal 的解析原语（需求规格 §55）。
+//
+// 这些函数与下面的转换器同处一个文件，而**不再**被读侧 timeline.go 引用：
+// 运行期读路径已收敛为只读逐会话记录，journal 解析知识隔离在这一次性转换里。
+// 保留它们（而不是删除）是刻意的——「什么算一个 journal 条目」必须与迁移前
+// 读侧是同一份定义，否则迁移会逐块分叉。
+var (
+	// sessionHeadingRe 把文件切成 `## Session N:` 条目。只读旧 journal。
+	sessionHeadingRe = regexp.MustCompile(`^## Session (\d+):`)
+	// journalTrailingRe 从 `journal-<N>` 取编号。
+	journalTrailingRe = regexp.MustCompile(`(\d+)$`)
+	// 字段抽取用的行首锚。**刻意不复用** `sessionHeadingRe`：`(?m)` 下的 `$` 在
+	// Go 里只匹配 `\n` 前，CRLF 文件的 `\r` 会留在末尾，把 commit oid 粘上回车。
+	timelineDateRe    = regexp.MustCompile(`^\*\*Date\*\*:[ \t]*(.*)$`)
+	timelineTaskRe    = regexp.MustCompile(`^\*\*Task\*\*:[ \t]*(.*)$`)
+	timelineBranchRe  = regexp.MustCompile(`^\*\*Branch\*\*:[ \t]*(.*)$`)
+	timelinePackageRe = regexp.MustCompile(`\*\*Package\*\*:[ \t]*`)
+)
+
+// journalFileNum 从 `journal-<N>.md` 取编号；取不到时返回 0。
+func journalFileNum(base string) int {
+	stem := strings.TrimSuffix(base, ".md")
+	if m := journalTrailingRe.FindStringSubmatch(stem); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil {
+			return n
+		}
+	}
+	return 0
+}
+
+// timelineChunk 是一个 `## Session N:` 区块的行切片。
+type timelineChunk struct {
+	lines []string
+}
+
+// splitTimelineEntries 按 `## Session N:` 标题把行切成条目。
+func splitTimelineEntries(lines []string) []timelineChunk {
+	var chunks []timelineChunk
+	var cur []string
+	for _, line := range lines {
+		if sessionHeadingRe.MatchString(line) {
+			if len(cur) > 0 {
+				chunks = append(chunks, timelineChunk{lines: cur})
+			}
+			cur = []string{line}
+			continue
+		}
+		if len(cur) > 0 {
+			cur = append(cur, line)
+		}
+	}
+	if len(cur) > 0 {
+		chunks = append(chunks, timelineChunk{lines: cur})
+	}
+	return chunks
+}
+
+// entryTimelineNum 从 `## Session N: title` 标题行取编号。
+func entryTimelineNum(heading string) int {
+	m := sessionHeadingRe.FindStringSubmatch(strings.TrimRight(heading, "\r"))
+	if m == nil {
+		return 0
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// parseTimelineEntry 抽一条 legacy journal 条目的字段。
+func parseTimelineEntry(chunk timelineChunk) TimelineEntry {
+	e := TimelineEntry{Num: entryTimelineNum(chunk.lines[0])}
+	if e.Num == 0 {
+		return e
+	}
+	// 标题 = 标题行 `## Session N: ` 之后的剩余部分。
+	if _, after, ok := strings.Cut(chunk.lines[0], ": "); ok {
+		e.Title = strings.TrimSpace(after)
+	}
+
+	e.Commits, e.Status, e.NextStep = timelineSections(chunk.lines[1:])
+
+	section := ""
+	for _, line := range chunk.lines[1:] {
+		if h, ok := strings.CutPrefix(line, "### "); ok {
+			name := strings.TrimSpace(h)
+			if timelineSectionEnds[name] {
+				section = name
+			} else {
+				section = "" // 未知小节：里面的行不该被字段正则误吃
+			}
+			continue
+		}
+		// 头部字段只在无小节时匹配，命中即定值——同名键首次出现才是标题行的字段。
+		if section != "" {
+			continue
+		}
+		if e.Date == "" {
+			if m := timelineDateRe.FindStringSubmatch(line); m != nil {
+				e.Date = strings.TrimSpace(m[1])
+			}
+		}
+		if e.Task == "" {
+			if m := timelineTaskRe.FindStringSubmatch(line); m != nil {
+				e.Task = strings.TrimSpace(timelinePackageRe.ReplaceAllString(m[1], ""))
+			}
+		}
+		if e.Branch == "" {
+			if m := timelineBranchRe.FindStringSubmatch(line); m != nil {
+				e.Branch = strings.Trim(strings.TrimSpace(m[1]), "`")
+			}
+		}
+	}
+	return e
+}
 
 // 旧 journal → 逐会话记录的一次性转换（需求规格 §54）。
 //

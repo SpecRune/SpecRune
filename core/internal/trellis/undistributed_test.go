@@ -90,6 +90,8 @@ func TestCollectUndistributedExcludesNonOrphanKeys(t *testing.T) {
 		// 受保护的用户数据。
 		".specrune/tasks/01-01-x/prd.md": "x",
 		".specrune/workspace/alice/j.md": "x",
+		// 逐会话记录（受保护 + 清单排除）：修 R7「不再分发」孤儿误报缺口。
+		".specrune/sessions/20261001T000000-aaaa.md": "x",
 		// 刻意不进清单的路径（hashExcludePatterns）。
 		".specrune/.version":    "x",
 		".specrune/.gitignore":  "x",

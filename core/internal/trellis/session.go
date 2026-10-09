@@ -67,9 +67,6 @@ var (
 	commitTokenRe = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
 	// idempotencyKeyRe 校验调用方给的幂等键；它随记录文件持久化（可选键）。
 	idempotencyKeyRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-	// sessionHeadingRe 只读旧 journal：读侧靠它把文件切成 `## Session N:` 条目。
-	sessionHeadingRe  = regexp.MustCompile(`^## Session (\d+):`)
-	journalTrailingRe = regexp.MustCompile(`(\d+)$`)
 )
 
 // =============================================================================
@@ -203,6 +200,10 @@ func repoRelative(repoRoot, path string) string {
 }
 
 // journalFiles 返回 devDir 下所有 journal-*.md，按编号升序。
+//
+// 仅供一次性转换器（legacyjournal.go）使用：读侧（timeline.go）已收敛为只读
+// 逐会话记录，不再引用它。保留在包内与转换器同处，保证「什么算一个条目」与
+// 迁移前读侧是同一份定义。
 func journalFiles(devDir string) []string {
 	entries, err := os.ReadDir(devDir)
 	if err != nil {

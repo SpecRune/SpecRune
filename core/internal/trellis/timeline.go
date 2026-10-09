@@ -1,28 +1,18 @@
 package trellis
 
-// 会话记忆读侧：把逐会话记录（`.specrune/sessions/<id>.md`）与旧 `journal-N.md` 的
-// 条目双代合并，按时间投影成结构化视图。
+// 会话记忆读侧：把逐会话记录（`.specrune/sessions/<id>.md`）按时间投影成结构化
+// 视图。读路径已收敛为**单代**（需求规格 §55）：旧 journal 不再参与运行期读取，
+// 其解析只留在一次性转换器 legacyjournal.go 内。
 //
 // 写侧在 session.go（`session record`），读侧独立成文件：那里已 1150 行且职责是「写」，
-// 把解析混进去会让两侧互相牵扯。这层只做一件事——把两代条目还原成结构化视图，供
+// 把解析混进去会让两侧互相牵扯。这层只做一件事——把记录还原成结构化视图，供
 // 上下文注入（sessionctx.go）与 `specrune session log` 共用。
-//
-// 为什么不读 index.md 而读 journal：index 的摘要表（`| # | Date | Title | Commits |
-// Branch |`）丢掉了 `Task` 与 `Status` 两列，而这两列正是「这条会话属于哪个任务、
-// 结果如何」的唯一来源。改 index 是磁盘格式变更（fork 直读），从 journal 解析则
-// 零契约变更。
-//
-// 条目形状是**契约**而非排版（见 session.go 的 generateSessionContent 注释）：
-// `## Session N:` 标题是编号推导的输入，段落名是人读的。改形状等于让下一次会话
-// 读不到上一次发生了什么。
 
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -62,14 +52,15 @@ type TimelineEntry struct {
 
 // 字段抽取用的行首锚。**刻意不复用** `sessionHeadingRe`：`(?m)` 下的 `$` 在 Go 里
 // 只匹配 `\n` 前，CRLF 文件的 `\r` 会留在末尾，把 commit oid 粘上回车。
+//
+// 仅 `timelineCommitRe` / `timelineStatusRe` / `timelineBulletRe` 留在读侧：
+// 记录（sessionrecord.go）与 legacy journal 条目正文的段落名同构，`timelineSections`
+// 两代共用。头部字段锚（Date/Task/Branch/Package）与条目切分只服务一次性转换器
+// （见 legacyjournal.go）。
 var (
-	timelineDateRe      = regexp.MustCompile(`^\*\*Date\*\*:[ \t]*(.*)$`)
-	timelineTaskRe      = regexp.MustCompile(`^\*\*Task\*\*:[ \t]*(.*)$`)
-	timelineBranchRe    = regexp.MustCompile(`^\*\*Branch\*\*:[ \t]*(.*)$`)
 	timelineCommitRe    = regexp.MustCompile("^\\|[ \t]*`([0-9a-fA-F]{7,40})`[ \t]*\\|")
 	timelineStatusRe    = regexp.MustCompile(`^\[[A-Z!?]+\][ \t]*\*{0,2}([^*]+?)\*{0,2}[ \t]*$`)
 	timelineBulletRe    = regexp.MustCompile(`^-[ \t]+(.*)$`)
-	timelinePackageRe   = regexp.MustCompile(`\*\*Package\*\*:[ \t]*`)
 	timelineSectionEnds = map[string]bool{
 		"Summary": true, "Git Commits": true, "Status": true,
 		"Main Changes": true, "Testing": true, "Next Steps": true,
@@ -78,9 +69,8 @@ var (
 
 // RecentTimeline 返回最近 limit 条会话，按投影序号**降序**（新的在前）。
 //
-// 两代（新记录 + 旧 journal）先合并排序再取尾部：投影 `#N` 是全局位置，不读全
-// 量就算不出新条目的序号。这是换存储层的既定代价（§49.5），换来的是并行会话/
-// worktree 合并无冲突。limit <= 0 时返回全部（降序）。
+// 投影 `#N` 是全局位置，不读全量就算不出新条目的序号。这是换存储层的既定代价
+// （§55），换来的是并行会话/worktree 合并无冲突。limit <= 0 时返回全部（降序）。
 func RecentTimeline(repoRoot string, limit int) []TimelineEntry {
 	items := collectTimeline(repoRoot)
 	out := make([]TimelineEntry, 0, len(items))
@@ -105,9 +95,8 @@ func AllTimelineEntries(repoRoot string) []TimelineEntry {
 
 // TimelineEntryBody 返回投影序号为 num 的条目正文。
 //
-// 记录返回文件全文（frontmatter + 正文），legacy 条目返回 `## Session N:` 区块
-// 原文。找不到时返回 ok=false——「查无此条」是查询结果，不是错误，由调用方决定
-// 退出码。
+// 记录返回文件全文（frontmatter + 正文）。找不到时返回 ok=false——「查无此条」
+// 是查询结果，不是错误，由调用方决定退出码。
 func TimelineEntryBody(repoRoot string, num int) (string, bool) {
 	for _, it := range collectTimeline(repoRoot) {
 		if it.entry.Num == num {
@@ -117,54 +106,27 @@ func TimelineEntryBody(repoRoot string, num int) (string, bool) {
 	return "", false
 }
 
-// timelineItem 是合并排序前的中间条目：legacy journal 区块或新记录。
+// timelineItem 是排序前的中间条目：一条逐会话记录。
 type timelineItem struct {
 	entry TimelineEntry
 	body  string
 
-	// 排序键。when/hasWhen 来自记录 `created` 或 legacy `**Date**:`；缺失日期的
-	// legacy 条目回退到 fileNum + seq（文件号与条目序），保证确定性。
+	// 排序键。when/hasWhen 来自记录 `created`；缺失时视为最旧排在前。
 	when    time.Time
 	hasWhen bool
-	fileNum int
-	seq     int
-	// tie 是记录 ID，用于同秒打破与「按记录定位投影序号」。
+	// tie 是记录 ID，用于同刻打破并「按记录定位投影序号」。
 	tie string
 }
 
-// collectTimeline 聚合两代条目，按时间稳定排序，投影 `#N`（旧→新，从 1 起）。
+// collectTimeline 聚合逐会话记录，按时间稳定排序，投影 `#N`（旧→新，从 1 起）。
+//
+// 读侧已收敛为**单代**（需求规格 §55）：旧 journal 不再参与运行期读取，其解析
+// 只留在一次性转换器 legacyjournal.go 内。迁移后 journal 语料已逐条变为记录。
 func collectTimeline(repoRoot string) []timelineItem {
 	var items []timelineItem
 
-	// legacy：旧 journal 只读兼容。身份为空时 WorkspaceDir 返回 ""，跳过。
-	if dir := WorkspaceDir(repoRoot); dir != "" {
-		for _, f := range journalFiles(dir) {
-			raw, err := os.ReadFile(f)
-			if err != nil {
-				continue
-			}
-			num := journalFileNum(filepath.Base(f))
-			for i, chunk := range splitTimelineEntries(PyReadLines(string(raw))) {
-				e := parseTimelineEntry(chunk)
-				if e.Num <= 0 {
-					continue
-				}
-				it := timelineItem{
-					entry:   e,
-					body:    strings.Join(chunk.lines, "\n"),
-					fileNum: num,
-					seq:     i,
-				}
-				if t, terr := time.Parse("2006-01-02", e.Date); terr == nil {
-					it.when, it.hasWhen = t, true
-				}
-				items = append(items, it)
-			}
-		}
-	}
-
-	// 新记录：全局目录，与开发者身份无关。
-	for i, path := range sessionRecordFiles(repoRoot) {
+	// 记录目录全局（与开发者身份无关）。
+	for _, path := range sessionRecordFiles(repoRoot) {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			continue
@@ -184,7 +146,6 @@ func collectTimeline(repoRoot string) []timelineItem {
 				NextStep: rec.NextStep,
 			},
 			body: string(raw),
-			seq:  i,
 			tie:  rec.ID,
 		}
 		if t, ok := parseSessionRecordTime(rec.Created); ok {
@@ -200,10 +161,10 @@ func collectTimeline(repoRoot string) []timelineItem {
 	return items
 }
 
-// timelineItemLess 是合并排序的比较器。
+// timelineItemLess 是单代排序的比较器。
 //
-// 两边都有时间键才比时间；只有一边有（畸形 legacy）时，无日期者视为更旧排在前。
-// 时间相同（legacy 只有日粒度）用 fileNum + seq 打破，记录再以 ID 兜底。
+// 都有时间键才比时间；只有一边有（畸形记录）时，无 created 者视为更旧排在前。
+// 时间相同用记录 ID 兜底——ID 全局唯一，保证确定性。
 func timelineItemLess(a, b timelineItem) bool {
 	switch {
 	case a.hasWhen && b.hasWhen:
@@ -212,12 +173,6 @@ func timelineItemLess(a, b timelineItem) bool {
 		}
 	case a.hasWhen != b.hasWhen:
 		return !a.hasWhen
-	}
-	if a.fileNum != b.fileNum {
-		return a.fileNum < b.fileNum
-	}
-	if a.seq != b.seq {
-		return a.seq < b.seq
 	}
 	return a.tie < b.tie
 }
@@ -233,103 +188,6 @@ func sessionRecordNum(repoRoot, recordID string) int {
 		}
 	}
 	return 0
-}
-
-// journalFileNum 从 `journal-<N>.md` 取编号；取不到时返回 0。
-func journalFileNum(base string) int {
-	stem := strings.TrimSuffix(base, ".md")
-	if m := journalTrailingRe.FindStringSubmatch(stem); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil {
-			return n
-		}
-	}
-	return 0
-}
-
-type timelineChunk struct {
-	lines []string
-}
-
-// splitTimelineEntries 按 `## Session N:` 标题把行切成条目。
-func splitTimelineEntries(lines []string) []timelineChunk {
-	var chunks []timelineChunk
-	var cur []string
-	for _, line := range lines {
-		if sessionHeadingRe.MatchString(line) {
-			if len(cur) > 0 {
-				chunks = append(chunks, timelineChunk{lines: cur})
-			}
-			cur = []string{line}
-			continue
-		}
-		if len(cur) > 0 {
-			cur = append(cur, line)
-		}
-	}
-	if len(cur) > 0 {
-		chunks = append(chunks, timelineChunk{lines: cur})
-	}
-	return chunks
-}
-
-// entryTimelineNum 从 `## Session N: title` 标题行取编号。
-func entryTimelineNum(heading string) int {
-	m := sessionHeadingRe.FindStringSubmatch(strings.TrimRight(heading, "\r"))
-	if m == nil {
-		return 0
-	}
-	n, err := strconv.Atoi(m[1])
-	if err != nil {
-		return 0
-	}
-	return n
-}
-
-// parseTimelineEntry 抽一条 legacy journal 条目的字段。
-func parseTimelineEntry(chunk timelineChunk) TimelineEntry {
-	e := TimelineEntry{Num: entryTimelineNum(chunk.lines[0])}
-	if e.Num == 0 {
-		return e
-	}
-	// 标题 = 标题行 `## Session N: ` 之后的剩余部分。
-	if _, after, ok := strings.Cut(chunk.lines[0], ": "); ok {
-		e.Title = strings.TrimSpace(after)
-	}
-
-	e.Commits, e.Status, e.NextStep = timelineSections(chunk.lines[1:])
-
-	section := ""
-	for _, line := range chunk.lines[1:] {
-		if h, ok := strings.CutPrefix(line, "### "); ok {
-			name := strings.TrimSpace(h)
-			if timelineSectionEnds[name] {
-				section = name
-			} else {
-				section = "" // 未知小节：里面的行不该被字段正则误吃
-			}
-			continue
-		}
-		// 头部字段只在无小节时匹配，命中即定值——同名键首次出现才是标题行的字段。
-		if section != "" {
-			continue
-		}
-		if e.Date == "" {
-			if m := timelineDateRe.FindStringSubmatch(line); m != nil {
-				e.Date = strings.TrimSpace(m[1])
-			}
-		}
-		if e.Task == "" {
-			if m := timelineTaskRe.FindStringSubmatch(line); m != nil {
-				e.Task = strings.TrimSpace(timelinePackageRe.ReplaceAllString(m[1], ""))
-			}
-		}
-		if e.Branch == "" {
-			if m := timelineBranchRe.FindStringSubmatch(line); m != nil {
-				e.Branch = strings.Trim(strings.TrimSpace(m[1]), "`")
-			}
-		}
-	}
-	return e
 }
 
 // timelineSections 抽取正文章节的字段（Git Commits / Status / Next Steps）。

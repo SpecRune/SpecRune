@@ -13,35 +13,45 @@ import (
 // `specrune session log` —— journal 读侧
 // -----------------------------------------------------------------------------
 
-// sessionLogFixture 建一个带开发者身份与若干 journal 文件的临时仓库。
+// sessionLogFixture 建一个带开发者身份与若干逐会话记录的临时仓库。
+//
+// 读侧已收敛为单代（§55）：只读 `.specrune/sessions/<id>.md`，不再读旧 journal，
+// 所以 fixture 直接造记录——测试表达的就是「读侧只读记录」这件事。
 //
 // TRELLIS_DEVELOPER 必须清空：Developer() 的第一顺位是环境变量，开发机上恰好设了
-// 它就会让用例读到别人的身份，症状是「在临时仓库里看到了真实会话」。
-func sessionLogFixture(t *testing.T, dev string, journalCount int) string {
+// 它就会让用例读到别人的身份。
+func sessionLogFixture(t *testing.T, dev string, recordCount int) string {
 	t.Helper()
 	t.Setenv("TRELLIS_DEVELOPER", "")
 	root := t.TempDir()
-	dir := filepath.Join(root, ".specrune", "workspace", dev)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".specrune", "sessions"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, ".specrune", ".developer"),
 		[]byte("name="+dev+"\ninitialized_at=2026-09-24T00:00:00\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// 每个 journal 文件放一条条目，编号与文件名一致 —— 真实形态。
-	for n := 1; n <= journalCount; n++ {
-		body := "\n## Session " + strconv.Itoa(n) + ": 会话" + strconv.Itoa(n) + "\n" +
-			"<!-- trellis-session: v=2 fp=deadbeefdeadbeef -->\n\n" +
-			"**Date**: 2026-10-01\n" +
-			"**Task**: 任务" + strconv.Itoa(n) + "\n" +
-			"**Branch**: `master`\n\n" +
+	// 每个文件一条记录，created 随序递增 —— 投影序与文件序一致。
+	for n := 1; n <= recordCount; n++ {
+		id := strconv.Itoa(n)
+		body := "---\n" +
+			"schema: 1\n" +
+			"id: 20261001T00" + id + "00-aaaa\n" +
+			"session: \n" +
+			"created: 2026-10-01T00:" + id + ":00+08:00\n" +
+			"developer: " + dev + "\n" +
+			"platform: \n" +
+			"branch: master\n" +
+			"task: 任务" + id + "\n" +
+			"status: Completed\n" +
+			"title: 会话" + id + "\n" +
+			"---\n\n" +
+			"### Git Commits\n\n| Commit | Message |\n|--------|---------|\n" +
+			"| `" + id + "abc1234` | 提交 |\n\n" +
 			"### Summary\n\n摘要正文。\n\n" +
-			"### Git Commits\n\n| Hash | Message |\n|------|---------|\n" +
-			"| `" + strconv.Itoa(n) + "abc1234` | 提交 |\n\n" +
 			"### Status\n\n[OK] **Completed**\n"
-		if err := os.WriteFile(filepath.Join(dir, "journal-"+strconv.Itoa(n)+".md"),
-			[]byte(body), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(root, ".specrune", "sessions",
+			"20261001T00"+id+"00-aaaa.md"), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -158,8 +168,8 @@ func TestSessionLogSessionBody(t *testing.T) {
 	if got.Code != 0 {
 		t.Fatalf("退出码应为 0，实际 %d（stderr: %s）", got.Code, got.Stderr)
 	}
-	if !strings.Contains(got.Stdout, "## Session 2: 会话2") {
-		t.Errorf("应输出该条完整正文:\n%s", got.Stdout)
+	if !strings.Contains(got.Stdout, "title: 会话2") {
+		t.Errorf("应输出该条记录完整正文（含 frontmatter）:\n%s", got.Stdout)
 	}
 	if !strings.Contains(got.Stdout, "摘要正文") {
 		t.Errorf("完整正文应含 Summary:\n%s", got.Stdout)
@@ -227,24 +237,20 @@ func TestSessionLogJSON(t *testing.T) {
 	}
 }
 
-// TestSessionLogWithoutJournal 无 journal 时给提示且退出码为 0。
-func TestSessionLogWithoutJournal(t *testing.T) {
+// TestSessionLogWithoutRecords 无记录时给提示且退出码为 0。
+func TestSessionLogWithoutRecords(t *testing.T) {
 	t.Setenv("TRELLIS_DEVELOPER", "")
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, ".specrune", "workspace", "alice"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, ".specrune", ".developer"),
-		[]byte("name=alice\n"), 0o644); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".specrune", "sessions"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
 	got := runSessionCLI(t, root, "log")
 	if got.Code != 0 {
-		t.Errorf("无 journal 应是退出码 0（查询无结果），实际 %d", got.Code)
+		t.Errorf("无记录应是退出码 0（查询无结果），实际 %d", got.Code)
 	}
 	if !strings.Contains(got.Stdout, "还没有会话记录") {
-		t.Errorf("无 journal 应有明确提示:\n%s", got.Stdout)
+		t.Errorf("无记录应有明确提示:\n%s", got.Stdout)
 	}
 
 	// --json 在无数据时给空数组而非 null，脚本少一个分支

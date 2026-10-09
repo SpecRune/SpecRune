@@ -133,7 +133,7 @@ SESSION CONTEXT (STABLE)
 ## DEVELOPER
 ## PACKAGES              ← 非空才追加
 ## RECENT SESSIONS       ← appendTimelineSection(:430-441)，无条目整段省略(:431-433)
-                          （数据源：逐会话记录 + 旧 journal 双代合并，§49.5）
+                          （数据源：逐会话记录 `.specrune/sessions/<id>.md` 单代，§55）
 ## PATHS
 ```
 
