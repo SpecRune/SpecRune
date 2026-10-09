@@ -1790,3 +1790,38 @@ memory-guidelines 的基线重生成 recipe 因 -update-parity 恒 PASS 而在�
 > （origin 加 --claude × 本会话加 --platform/--dir/--json），取并集解决。上表与正文
 > 里的哈希是 rebase 前对象，现状以 `git log 153f53a..master` 为准；rebase 后门禁
 > 复验全绿（test / lint / spec check / gofmt）。
+
+
+## Session 62: 分支纪律：合入 master 走 PR（Free 私有库无平台门禁）
+<!-- trellis-session: v=2 fp=b20adece6563f735 -->
+
+**Date**: 2026-10-09
+**Task**: 分支纪律：合入 master 走 PR（Free 私有库无平台门禁）
+**Branch**: `docs/branch-pr-merge-discipline`
+
+### Summary
+
+把「分支成果经 PR 合入 master、禁止本地合并后推送」写进 quality-guidelines 的分支纪律，index 速览与 CI 缺陷行同步加指针。实测记录本仓为 GitHub Free 私有库：rulesets 与 branch protection 查询均 403，平台侧拦不住直推——当前只有约定 + CI（push: branches: [master]）可见性，直推 master 仍会成功、只是 CI 变红留痕。要变强制只能升级 Pro 或转公开。
+
+### Main Changes
+
+- quality-guidelines.md 分支纪律新增「合入 master 走 PR」子节 + 无平台门禁实测；CI 段末补指针
+- index.md 速览新增第 11 条硬约束，文件清单与 CI 缺陷行同步补指针
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1ad2ab0` | docs(spec): 分支纪律补「合入 master 走 PR」，并记录平台侧无强制门禁 |
+
+### Testing
+
+- [OK] core: go run ./cmd/specrune specs --check —— 真错误 0、文档示例 50，退出码 0
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 若要平台强制，需裁决升级 GitHub Pro 或把仓库转公开
