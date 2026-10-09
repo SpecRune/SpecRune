@@ -139,6 +139,9 @@ type CurrentTask struct {
 	ContextKey  string `json:"contextKey,omitempty"`
 	Stale       bool   `json:"stale,omitempty"`
 	HasPRD      bool   `json:"hasPrd"`
+	// WorktreePath 是任务开工所在的 linked worktree 根绝对路径（§49）；
+	// 主检出内为空、不展示，故空值省键。
+	WorktreePath string `json:"worktreePath,omitempty"`
 }
 
 // MyTask 是「分配给我」的任务。
@@ -214,16 +217,17 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 	if active.TaskRef != "" {
 		if t, loadErr := LoadTask(mustAbs(repoRoot, active.TaskRef)); loadErr == nil && t != nil {
 			ctx.CurrentTask = &CurrentTask{
-				Path:        NormalizeTaskRef(active.TaskRef),
-				Name:        t.Name(),
-				Title:       t.Title,
-				Status:      t.Status,
-				CreatedAt:   t.CreatedAt(),
-				Description: t.Description(),
-				Source:      active.Describe(),
-				ContextKey:  active.ContextKey,
-				Stale:       active.Stale,
-				HasPRD:      fileExists(t.PRDPath()),
+				Path:         NormalizeTaskRef(active.TaskRef),
+				Name:         t.Name(),
+				Title:        t.Title,
+				Status:       t.Status,
+				CreatedAt:    t.CreatedAt(),
+				Description:  t.Description(),
+				Source:       active.Describe(),
+				ContextKey:   active.ContextKey,
+				Stale:        active.Stale,
+				HasPRD:       fileExists(t.PRDPath()),
+				WorktreePath: str(t.Raw["worktree_path"]),
 			}
 		}
 	}
@@ -355,6 +359,10 @@ func appendCurrentTaskSection(lines []string, ctx *SessionContext) []string {
 		cur := ctx.CurrentTask
 		lines = append(lines, "Path: "+cur.Path)
 		lines = append(lines, "Source: "+cur.Source)
+		if cur.WorktreePath != "" {
+			// 只在有值时才增行：未用 worktree 的任务输出必须逐字节不变（§49）。
+			lines = append(lines, "Worktree: "+cur.WorktreePath)
+		}
 		lines = append(lines, "Name: "+cur.Name)
 		lines = append(lines, "Status: "+cur.Status)
 		if cur.CreatedAt != "" {

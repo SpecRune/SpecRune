@@ -677,8 +677,11 @@ type StartResult struct {
 	StatusFlip bool
 	// Revived 表示本次 start 把一个 canceled 任务捡回了（§41 R1）。翻回时会
 	// 自动往 notes 追加一条留痕，所以调用方据此提示用户补一句进度（R3）。
-	Revived  bool
-	Branch   string
+	Revived bool
+	Branch  string
+	// Worktree 是本次 start 记录的 linked worktree 根绝对路径（§49）。非空
+	// 仅当本次确实写入；已有值时保持原样、不在此返回。
+	Worktree string
 	Warnings []string
 }
 
@@ -754,9 +757,10 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 			"会话身份不可用；本次未持久化活跃任务指针（降级模式）。",
 			"提示：在没有会话身份的终端里运行任务命令，或先设置 "+EnvContextID+"。")
 		if fileExists(taskJSON) {
-			flip, revived, branch, warns := recordStartState(taskJSON, repoRoot, "（降级）")
+			flip, revived, branch, worktree, warns := recordStartState(taskJSON, repoRoot, "（降级）")
 			res.StatusFlip, res.Revived = flip, revived
-			res.Branch, res.Warnings = branch, append(res.Warnings, warns...)
+			res.Branch, res.Worktree = branch, worktree
+			res.Warnings = append(res.Warnings, warns...)
 			cfg, _ := LoadConfig(repoRoot)
 			if err := RunTaskHooks("after_start", taskJSON, repoRoot, cfg); err != nil {
 				res.Warnings = append(res.Warnings, err.Error())
@@ -772,8 +776,9 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 		return nil, fmt.Errorf("设置活跃任务失败: %w", err)
 	}
 	if fileExists(taskJSON) {
-		flip, revived, branch, warns := recordStartState(taskJSON, repoRoot, "")
-		res.StatusFlip, res.Revived, res.Branch, res.Warnings = flip, revived, branch, warns
+		flip, revived, branch, worktree, warns := recordStartState(taskJSON, repoRoot, "")
+		res.StatusFlip, res.Revived, res.Branch, res.Worktree = flip, revived, branch, worktree
+		res.Warnings = warns
 	}
 	cfg, _ := LoadConfig(repoRoot)
 	if err := RunTaskHooks("after_start", taskJSON, repoRoot, cfg); err != nil {
@@ -782,12 +787,15 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 	return res, nil
 }
 
-// recordStartState 把刚启动的任务移到 in_progress 并记录分支。
+// recordStartState 把刚启动的任务移到 in_progress 并记录分支与 worktree 路径。
 //
 // 返回的 revived 表示这次搬动是**捡回**一个 canceled 任务（§41 R1）——它与
 // 常规启动的差别不在结果状态，而在「这个任务被放弃过」这条历史：翻状态会覆盖
 // 它，所以走留痕而不是让它消失。调用方据此提示用户补一句当前进度（R3）。
-func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived bool, branch string, warnings []string) {
+//
+// worktree 是本次写入的 linked worktree 根绝对路径（§49）；主检出内不写、
+// 已有值不覆盖，故非空仅代表「这次真的写了」。
+func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived bool, branch string, worktree string, warnings []string) {
 	data, err := ReadJSONMap(taskJSON)
 	if err != nil {
 		warnings = append(warnings, fmt.Sprintf("task.json 读取失败；task.json 未更新。%v", err))
@@ -837,15 +845,27 @@ func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived b
 		}
 	}
 
+	// worktree_path 与 branch 并列、同一纪律：只填空。它记的是「这个任务在哪棵树
+	// 开的工」——branch 只记分支名，切树不改它，所以两者不是一回事（§49）。
+	// 判据用 MainWorktreeRoot：它只在 linked worktree 里返回非空（主检出返回空），
+	// 因此主检出天然不写；返回的主检出根只作探测器，写入的值是 repoRoot 本身。
+	if str(data["worktree_path"]) == "" {
+		if MainWorktreeRoot(repoRoot) != "" {
+			worktree = filepath.Clean(repoRoot)
+			data["worktree_path"] = worktree
+			changed = true
+		}
+	}
+
 	if !changed {
 		return
 	}
 	if err := WriteTaskJSON(taskJSON, data); err != nil {
 		warnings = append(warnings,
-			fmt.Sprintf("写入 %s 失败；状态与分支未改变。%v", taskJSON, err))
-		// 什么都没落盘，三个标志一并收回——报「已捡回」而盘上没有留痕，
+			fmt.Sprintf("写入 %s 失败；状态、分支与 worktree 未改变。%v", taskJSON, err))
+		// 什么都没落盘，四个标志一并收回——报「已捡回」而盘上没有留痕，
 		// 比报「没捡回」更难排查。
-		flipped, revived, branch = false, false, ""
+		flipped, revived, branch, worktree = false, false, "", ""
 		return
 	}
 	if baseBranchConflict != "" {

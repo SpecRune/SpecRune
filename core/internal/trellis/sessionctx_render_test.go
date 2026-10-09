@@ -154,3 +154,32 @@ func TestRenderSessionTextDefaultExcludesTimeline(t *testing.T) {
 		t.Errorf("default 模式不该出现时间线段\n%s", got)
 	}
 }
+
+// TestRenderCurrentTaskWorktreeOnlyWhenSet 钉住 §49 的展示纪律：CURRENT TASK 段
+// 只在 worktree_path 有值时增行；无值时输出不得出现该行（未用 worktree 的任务
+// 输出逐字不变）。
+//
+// 覆盖 volatile 渲染（default 与 split 复用同一个 appendCurrentTaskSection）。
+func TestRenderCurrentTaskWorktreeOnlyWhenSet(t *testing.T) {
+	newCtx := func() *SessionContext {
+		return &SessionContext{
+			Developer: "tester",
+			RepoRoot:  t.TempDir(),
+			CurrentTask: &CurrentTask{
+				Path: "10-09-wt", Name: "wt", Status: StatusInProgress,
+				Source: "session:ck",
+			},
+		}
+	}
+
+	if got := RenderSessionVolatile(newCtx(), &Config{}); strings.Contains(got, "Worktree:") {
+		t.Errorf("无值时不出现 Worktree 行\n%s", got)
+	}
+
+	ctx := newCtx()
+	ctx.CurrentTask.WorktreePath = "/tmp/wt-root"
+	got := RenderSessionVolatile(ctx, &Config{})
+	if !strings.Contains(got, "Worktree: /tmp/wt-root") {
+		t.Errorf("有值时应出现 Worktree 行\n%s", got)
+	}
+}

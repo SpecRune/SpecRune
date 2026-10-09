@@ -103,7 +103,8 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 | `title` | `--title` | |
 | `description` | `--description` | 必填，纯空白视为空，缺失拒绝创建 |
 | `status` | `"planning"` | 写入口白名单：`planning` / `in_progress` / `completed` / `canceled`（§15.2）。`done` 已于 §36 从**写入口**删除——它与 `completed` 无行为差异，读侧仍认（老仓库兼容）。完成态 = `completed` ∨ `done`，写完成态**不清**会话指针（§36：解绑 = 归档或取消，不是完成）；`completedAt` 仅在缺失时写（首次完成日期不可变）；`canceled` 是「放弃」——**解绑**、不写 `completedAt`、不计入子任务进度，见 §35 |
-| `dev_type` / `scope` / `branch` / `worktree_path` / `commit` / `pr_url` / `parent` | `null` | 上游字段占位 |
+| `dev_type` / `scope` / `branch` / `commit` / `pr_url` / `parent` | `null` | 上游字段占位 |
+| `worktree_path` | `null` | 任务开工时所在的 linked worktree 根**绝对路径**（需求规格 §49）。`start` 在 linked worktree 内且该键为空时写入；主检出内保持 `null`；非空时绝不覆盖（只填空，与 `branch` 同纪律）；写失败不阻断 `start`，走 `Warnings`。判定与写入在 `recordStartState`（`trellis/store.go`），与分支同一次读写 |
 | `package` | 包名或 `null` | |
 | `priority` | P2 缺省 | |
 | `creator` / `assignee` | 开发者身份 | |
