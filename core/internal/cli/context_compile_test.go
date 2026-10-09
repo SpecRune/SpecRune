@@ -104,7 +104,7 @@ func TestContextCompileResearchPackageFlag(t *testing.T) {
 	root, app := initProject(t)
 	seedSpec(t, root)
 	// 第二个包做对照：--package backend 后它的条目排在后面（吞吐×2）。
-	desktop := filepath.Join(root, ".trellis", "spec", "desktop")
+	desktop := filepath.Join(root, ".specrune", "spec", "desktop")
 	if err := os.MkdirAll(desktop, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -115,8 +115,8 @@ func TestContextCompileResearchPackageFlag(t *testing.T) {
 
 	_, parsed := runCompile(t, app, "--role", "research", "--package", "backend")
 	_, _, context, _ := requireKeys(t, parsed)
-	bi := strings.Index(context, ".trellis/spec/backend/index.md")
-	di := strings.Index(context, ".trellis/spec/desktop/index.md")
+	bi := strings.Index(context, ".specrune/spec/backend/index.md")
+	di := strings.Index(context, ".specrune/spec/desktop/index.md")
 	if bi < 0 || di < 0 {
 		t.Fatalf("两包 index 都应在 context 里（backend@%d desktop@%d）", bi, di)
 	}

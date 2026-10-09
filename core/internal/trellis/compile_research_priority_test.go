@@ -60,9 +60,9 @@ func TestCompileResearchPriorityThroughput(t *testing.T) {
 	root, taskDir := compileFixture(t, "research-priority")
 	pkgs := []string{"backend", "desktop", "frontend", "guides"}
 	for _, pkg := range pkgs {
-		writeSpecFile(t, root, ".trellis/spec/"+pkg+"/index.md", "# "+pkg+" index\n")
+		writeSpecFile(t, root, ".specrune/spec/"+pkg+"/index.md", "# "+pkg+" index\n")
 		for i := 1; i <= 3; i++ {
-			writeSpecFile(t, root, fmt.Sprintf(".trellis/spec/%s/topic%d.md", pkg, i), "# 正文\n")
+			writeSpecFile(t, root, fmt.Sprintf(".specrune/spec/%s/topic%d.md", pkg, i), "# 正文\n")
 		}
 	}
 
@@ -70,26 +70,26 @@ func TestCompileResearchPriorityThroughput(t *testing.T) {
 
 	want := []string{
 		// round 0：优先包与普通包各取第 0 个（index.md 入口保底同轮进）
-		".trellis/spec/backend/index.md",
-		".trellis/spec/desktop/index.md",
-		".trellis/spec/frontend/index.md",
-		".trellis/spec/guides/index.md",
+		".specrune/spec/backend/index.md",
+		".specrune/spec/desktop/index.md",
+		".specrune/spec/frontend/index.md",
+		".specrune/spec/guides/index.md",
 		// round 1：只有优先包取（第 1 个）
-		".trellis/spec/backend/topic1.md",
+		".specrune/spec/backend/topic1.md",
 		// round 2：优先包取第 2 个 + 普通包取第 1 个
-		".trellis/spec/backend/topic2.md",
-		".trellis/spec/desktop/topic1.md",
-		".trellis/spec/frontend/topic1.md",
-		".trellis/spec/guides/topic1.md",
+		".specrune/spec/backend/topic2.md",
+		".specrune/spec/desktop/topic1.md",
+		".specrune/spec/frontend/topic1.md",
+		".specrune/spec/guides/topic1.md",
 		// round 3：只有优先包（第 3 个，恰好取尽）
-		".trellis/spec/backend/topic3.md",
+		".specrune/spec/backend/topic3.md",
 		// round 4/5：普通包取第 2 个；round 6/7：第 3 个
-		".trellis/spec/desktop/topic2.md",
-		".trellis/spec/frontend/topic2.md",
-		".trellis/spec/guides/topic2.md",
-		".trellis/spec/desktop/topic3.md",
-		".trellis/spec/frontend/topic3.md",
-		".trellis/spec/guides/topic3.md",
+		".specrune/spec/desktop/topic2.md",
+		".specrune/spec/frontend/topic2.md",
+		".specrune/spec/guides/topic2.md",
+		".specrune/spec/desktop/topic3.md",
+		".specrune/spec/frontend/topic3.md",
+		".specrune/spec/guides/topic3.md",
 	}
 	got := entryFiles(res)
 	if len(got) != len(want) {
@@ -106,8 +106,8 @@ func TestCompileResearchPriorityThroughput(t *testing.T) {
 // 「以为优先了实际没有」比不传更糟），合法的包照常生效。
 func TestCompileResearchPriorityTypoWarns(t *testing.T) {
 	root, taskDir := compileFixture(t, "research-typo")
-	writeSpecFile(t, root, ".trellis/spec/backend/index.md", "# backend\n")
-	writeSpecFile(t, root, ".trellis/spec/desktop/index.md", "# desktop\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md", "# backend\n")
+	writeSpecFile(t, root, ".specrune/spec/desktop/index.md", "# desktop\n")
 
 	res := compileForWithPriority(t, root, taskDir, []string{"backend", "no-such-pkg"})
 
@@ -135,8 +135,8 @@ func TestCompileResearchPriorityTypoWarns(t *testing.T) {
 // 逐字节相等，等价性由对照锁死，不靠重新推导装配序。
 func TestCompileAdoptsLatestDispatchPriority(t *testing.T) {
 	root, taskDir := compileFixture(t, "adopt")
-	writeSpecFile(t, root, ".trellis/spec/backend/index.md", "# backend\n")
-	writeSpecFile(t, root, ".trellis/spec/desktop/index.md", "# desktop\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md", "# backend\n")
+	writeSpecFile(t, root, ".specrune/spec/desktop/index.md", "# desktop\n")
 
 	if _, err := Dispatch(root, taskDir, "desktop-remote-terminal", nil); err != nil {
 		t.Fatal(err)
@@ -170,8 +170,8 @@ func TestCompileAdoptsLatestDispatchPriority(t *testing.T) {
 
 	// 无底单的任务不回填：退化为既有纯轮转，无采用告警。
 	root2, taskDir2 := compileFixture(t, "adopt-none")
-	writeSpecFile(t, root2, ".trellis/spec/backend/index.md", "# backend\n")
-	writeSpecFile(t, root2, ".trellis/spec/desktop/index.md", "# desktop\n")
+	writeSpecFile(t, root2, ".specrune/spec/backend/index.md", "# backend\n")
+	writeSpecFile(t, root2, ".specrune/spec/desktop/index.md", "# desktop\n")
 	res, err = CompileContext(CompileParams{RepoRoot: root2, TaskRef: taskDir2, Agent: "research"})
 	if err != nil {
 		t.Fatal(err)
@@ -187,8 +187,8 @@ func TestCompileAdoptsLatestDispatchPriority(t *testing.T) {
 // 更早的信号。
 func TestDispatchBlankDoesNotInheritStalePriority(t *testing.T) {
 	root, taskDir := compileFixture(t, "blank")
-	writeSpecFile(t, root, ".trellis/spec/backend/index.md", "# backend\n")
-	writeSpecFile(t, root, ".trellis/spec/desktop/index.md", "# desktop\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md", "# backend\n")
+	writeSpecFile(t, root, ".specrune/spec/desktop/index.md", "# desktop\n")
 
 	if _, err := Dispatch(root, taskDir, "desktop-remote-terminal", nil); err != nil {
 		t.Fatal(err)
