@@ -24,9 +24,9 @@ func staleGitRepo(t *testing.T, taskName string) (root, taskDir, oldRev, headRev
 		t.Fatal("git 仓库的第一次提交后 headRevision 不应为空")
 	}
 	// 报告与清单本身就是待提交内容：卡锚定 oldRev，再提交一次让 HEAD 前进。
-	rel := ".trellis/tasks/" + taskName + "/research/r.md"
+	rel := ".specrune/tasks/" + taskName + "/research/r.md"
 	writeSpecFile(t, root, rel, fmt.Sprintf(
-		"---\nstatus: VERIFIED\nsources:\n  - path: .trellis/workflow.md\nrevision: %s\n---\n\n# 结论\n", oldRev))
+		"---\nstatus: VERIFIED\nsources:\n  - path: .specrune/workflow.md\nrevision: %s\n---\n\n# 结论\n", oldRev))
 	writeManifest(t, root, taskDir, "implement",
 		fmt.Sprintf(`{"file": %q, "reason": "调查结论"}`, rel))
 	for _, args := range [][]string{
@@ -72,9 +72,9 @@ func TestCompileFreshResearchNoNotice(t *testing.T) {
 	root, taskDir := compileFixture(t, "fresh")
 	initGitRepo(t, root)
 	cur := headRevision(root)
-	rel := ".trellis/tasks/fresh/research/r.md"
+	rel := ".specrune/tasks/fresh/research/r.md"
 	writeSpecFile(t, root, rel, fmt.Sprintf(
-		"---\nstatus: VERIFIED\nsources:\n  - path: .trellis/workflow.md\nrevision: %s\n---\n\n# 结论\n", cur))
+		"---\nstatus: VERIFIED\nsources:\n  - path: .specrune/workflow.md\nrevision: %s\n---\n\n# 结论\n", cur))
 	writeManifest(t, root, taskDir, "implement",
 		fmt.Sprintf(`{"file": %q, "reason": "调查结论"}`, rel))
 
@@ -89,9 +89,9 @@ func TestCompileFreshResearchNoNotice(t *testing.T) {
 // HEAD 前缀，仍然过期——前缀匹配不是「短就放过」。
 func TestCompileShortRevAnchoredIsFresh(t *testing.T) {
 	root, taskDir, oldRev, headStr := staleGitRepo(t, "shortrev")
-	rel := ".trellis/tasks/shortrev/research/r.md"
+	rel := ".specrune/tasks/shortrev/research/r.md"
 	writeSpecFile(t, root, rel, fmt.Sprintf(
-		"---\nstatus: VERIFIED\nsources:\n  - path: .trellis/workflow.md\nrevision: %s\n---\n\n# 结论\n", headStr[:7]))
+		"---\nstatus: VERIFIED\nsources:\n  - path: .specrune/workflow.md\nrevision: %s\n---\n\n# 结论\n", headStr[:7]))
 	writeManifest(t, root, taskDir, "implement",
 		fmt.Sprintf(`{"file": %q, "reason": "调查结论"}`, rel))
 
@@ -101,7 +101,7 @@ func TestCompileShortRevAnchoredIsFresh(t *testing.T) {
 	}
 
 	writeSpecFile(t, root, rel, fmt.Sprintf(
-		"---\nstatus: VERIFIED\nsources:\n  - path: .trellis/workflow.md\nrevision: %s\n---\n\n# 结论\n", oldRev[:7]))
+		"---\nstatus: VERIFIED\nsources:\n  - path: .specrune/workflow.md\nrevision: %s\n---\n\n# 结论\n", oldRev[:7]))
 	res = compileFor(t, root, taskDir, "implement")
 	if !strings.Contains(res.Block, "证据卡过期") {
 		t.Fatal("旧 rev 的短缩写（非 HEAD 前缀）仍应被标注过期")
@@ -119,7 +119,7 @@ func TestCompileStaleNoticeBudgetGuard(t *testing.T) {
 	if !strings.Contains(res.Block, "证据卡过期") {
 		t.Fatal("前提自证：宽预算下警告应在块内")
 	}
-	rel := ".trellis/tasks/staleb/research/r.md"
+	rel := ".specrune/tasks/staleb/research/r.md"
 	notice := researchStaleNotice(root, materialized{Rel: rel}, func() string { return headRevision(root) })
 	if notice == "" {
 		t.Fatal("前提自证：researchStaleNotice 应返回警告文本")
@@ -147,7 +147,7 @@ func TestCompileStaleNoticeBudgetGuard(t *testing.T) {
 func TestCompileStaleFailSoft(t *testing.T) {
 	t.Run("无卡", func(t *testing.T) {
 		root, taskDir, _, _ := staleGitRepo(t, "nocard")
-		rel := ".trellis/tasks/nocard/research/r.md"
+		rel := ".specrune/tasks/nocard/research/r.md"
 		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(rel)),
 			[]byte("# 旧格式报告\n没有卡。\n"), 0o644); err != nil {
 			t.Fatal(err)
@@ -159,7 +159,7 @@ func TestCompileStaleFailSoft(t *testing.T) {
 	})
 	t.Run("非 git", func(t *testing.T) {
 		root, taskDir := compileFixture(t, "nogit")
-		rel := ".trellis/tasks/nogit/research/r.md"
+		rel := ".specrune/tasks/nogit/research/r.md"
 		writeSpecFile(t, root, rel,
 			"---\nstatus: VERIFIED\nsources: []\nrevision: a1b2c3d\n---\n\n# 结论\n")
 		writeManifest(t, root, taskDir, "implement",

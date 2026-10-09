@@ -58,7 +58,7 @@ func TestDispatchUsageErrors(t *testing.T) {
 func TestDispatchWritesRecord(t *testing.T) {
 	root, _ := initProject(t)
 	app := newDispatchApp(t, root)
-	spec := filepath.Join(root, ".trellis", "spec", "backend", "g1.md")
+	spec := filepath.Join(root, ".specrune", "spec", "backend", "g1.md")
 	if err := os.MkdirAll(filepath.Dir(spec), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestDispatchWritesRecord(t *testing.T) {
 	}
 	// Rel 返回原生分隔符（Windows 为 \），断言基准是 ToSlash 形态，归一后再比。
 	rel = filepath.ToSlash(rel)
-	if want := filepath.ToSlash(filepath.Join(".trellis", "tasks", taskRef, ".dispatch", "auth-flow.json")); rel != want {
+	if want := filepath.ToSlash(filepath.Join(".specrune", "tasks", taskRef, ".dispatch", "auth-flow.json")); rel != want {
 		t.Fatalf("底单相对路径 %q，want %q", rel, want)
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -123,13 +123,13 @@ func TestDispatchResolvesSessionBoundTask(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(trellis.SessionPath(root, key)), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	raw := []byte(`{"current_task": "` + filepath.ToSlash(filepath.Join(".trellis", "tasks", taskRef)) + `"}`)
+	raw := []byte(`{"current_task": "` + filepath.ToSlash(filepath.Join(".specrune", "tasks", taskRef)) + `"}`)
 	if err := os.WriteFile(trellis.SessionPath(root, key), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	// 同链对照：task current 解析到什么，dispatch 就该解析到什么。
-	wantRef := filepath.ToSlash(filepath.Join(".trellis", "tasks", taskRef))
+	wantRef := filepath.ToSlash(filepath.Join(".specrune", "tasks", taskRef))
 	app.Stdout.(*bytes.Buffer).Reset()
 	if err := app.cmdTask([]string{"current"}); err != nil {
 		t.Fatalf("task current: %v", err)
@@ -150,7 +150,7 @@ func TestDispatchResolvesSessionBoundTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(realRoot, ".trellis", "tasks", taskRef, ".dispatch", "session-bound.json"); path != want {
+	if want := filepath.Join(realRoot, ".specrune", "tasks", taskRef, ".dispatch", "session-bound.json"); path != want {
 		t.Fatalf("底单路径 %q，want %q", path, want)
 	}
 }
@@ -176,11 +176,11 @@ func TestDispatchSummaryLine(t *testing.T) {
 	app := newDispatchApp(t, root)
 	// 紧预算让 dropped 必然出现：两份中量级 spec，总预算只够一份多一点。
 	cfg := "context_injection:\n  max_file_bytes: 4096\n  max_total_bytes: 4096\n"
-	if err := os.WriteFile(filepath.Join(root, ".trellis", "config.yaml"), []byte(cfg), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".specrune", "config.yaml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, pkg := range []string{"backend", "desktop"} {
-		p := filepath.Join(root, ".trellis", "spec", pkg, "g1.md")
+		p := filepath.Join(root, ".specrune", "spec", pkg, "g1.md")
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -253,7 +253,7 @@ func TestDispatchRecordPathCanonicalForm(t *testing.T) {
 
 	// 前提自证：小写形态能命中同一目录（卷不敏感）才谈得上「进入形态」。
 	alias := strings.ToLower(root)
-	if _, err := os.Stat(filepath.Join(alias, ".trellis")); err != nil {
+	if _, err := os.Stat(filepath.Join(alias, ".specrune")); err != nil {
 		t.Skipf("卷大小写敏感，别名形态无法进入: %v", err)
 	}
 
@@ -273,7 +273,7 @@ func TestDispatchRecordPathCanonicalForm(t *testing.T) {
 	}
 	// 同 :94：Rel 的原生分隔符与 ToSlash 断言基准不是同一形态。
 	rel = filepath.ToSlash(rel)
-	if wantRel := filepath.ToSlash(filepath.Join(".trellis", "tasks", taskRef, ".dispatch", "canonical-form.json")); rel != wantRel {
+	if wantRel := filepath.ToSlash(filepath.Join(".specrune", "tasks", taskRef, ".dispatch", "canonical-form.json")); rel != wantRel {
 		t.Fatalf("底单应落在 %s 任务下（%q），得到 %q", taskRef, wantRel, rel)
 	}
 }

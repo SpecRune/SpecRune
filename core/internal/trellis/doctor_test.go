@@ -50,7 +50,7 @@ func TestDoctorHappyPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeReport(t, root, "a.md", "---\nstatus: VERIFIED            # 三选一\nsources:\n  - path: docs/spec.md\n    lines: 1-2\n  - path: https://github.com/example/orca/blob/3268760/src/main/ssh/relay-protocol.ts\nrevision: a1b2c3d\n---\n\n# 结论\n")
-	writeManifest(t, root, "t-doc", "implement", `{"file":".trellis/tasks/t-doc/research/a.md","reason":"r"}`)
+	writeManifest(t, root, "t-doc", "implement", `{"file":".specrune/tasks/t-doc/research/a.md","reason":"r"}`)
 
 	res, err := Doctor(root, false)
 	if err != nil {
@@ -72,7 +72,7 @@ func TestDoctorNoCardWarnThenFix(t *testing.T) {
 	if !res.OK() {
 		t.Fatalf("无卡是 warning 不是 error: %v", res.Errors)
 	}
-	if !hasPrefixIn(res.Warnings, ".trellis/tasks/t-doc/research/old.md") {
+	if !hasPrefixIn(res.Warnings, ".specrune/tasks/t-doc/research/old.md") {
 		t.Fatalf("缺无卡警告: %v", res.Warnings)
 	}
 
@@ -136,7 +136,7 @@ func TestDoctorBadCards(t *testing.T) {
 		t.Fatalf("坏卡应报 error: %v", res)
 	}
 	for _, tc := range cases {
-		if !hasPrefixIn(res.Errors, ".trellis/tasks/t-doc/research/"+tc.name+".md") {
+		if !hasPrefixIn(res.Errors, ".specrune/tasks/t-doc/research/"+tc.name+".md") {
 			t.Errorf("%s: 未报出（期望含 %q）: %v", tc.name, tc.errHas, res.Errors)
 		}
 	}
@@ -144,14 +144,14 @@ func TestDoctorBadCards(t *testing.T) {
 
 func TestDoctorManifestDangling(t *testing.T) {
 	root := newDoctorRepo(t)
-	writeManifest(t, root, "t-doc", "implement", `{"file":".trellis/tasks/t-doc/research/gone.md","reason":"r"}`)
-	writeManifest(t, root, "t-doc", "check", `{"file":".trellis/spec/gone.md","reason":"r"}`)
+	writeManifest(t, root, "t-doc", "implement", `{"file":".specrune/tasks/t-doc/research/gone.md","reason":"r"}`)
+	writeManifest(t, root, "t-doc", "check", `{"file":".specrune/spec/gone.md","reason":"r"}`)
 
 	res, err := Doctor(root, false)
 	if err != nil {
 		t.Fatalf("Doctor: %v", err)
 	}
-	if !hasPrefixIn(res.Errors, ".trellis/tasks/t-doc/implement.jsonl") || !hasPrefixIn(res.Errors, ".trellis/tasks/t-doc/check.jsonl") {
+	if !hasPrefixIn(res.Errors, ".specrune/tasks/t-doc/implement.jsonl") || !hasPrefixIn(res.Errors, ".specrune/tasks/t-doc/check.jsonl") {
 		t.Fatalf("两份 manifest 悬空都应报出: %v", res.Errors)
 	}
 }
