@@ -19,35 +19,63 @@ import (
 // 段落对齐的码元边界）。
 
 // -----------------------------------------------------------------------------
-// relevanceScore
+// relevanceScore / relevanceDensity
 // -----------------------------------------------------------------------------
 
 func TestRelevanceScore(t *testing.T) {
-	t.Run("totalTurns 为 0 时得 0（避免除零）", func(t *testing.T) {
+	t.Run("广度 = 3*user + asst，总轮数为 0 也得该值", func(t *testing.T) {
+		// 广度不是密度：不除以总轮数，所以 TotalTurns 为 0 不影响它。
 		if got := relevanceScore(Hit{}); got != 0 {
-			t.Fatalf("relevanceScore = %v, want 0", got)
+			t.Fatalf("relevanceScore(零命中) = %v, want 0", got)
+		}
+		if got := relevanceScore(Hit{UserCount: 6, AsstCount: 8}); got != 26 {
+			t.Fatalf("relevanceScore = %v, want 26 (3*6+8)", got)
 		}
 	})
 
 	t.Run("用户命中按 ×3 计", func(t *testing.T) {
-		userOnly := relevanceScore(Hit{Count: 1, UserCount: 1, TotalTurns: 10})
-		asstOnly := relevanceScore(Hit{Count: 3, AsstCount: 3, TotalTurns: 10})
-		if diff := userOnly - 0.3; diff > 1e-9 || diff < -1e-9 {
-			t.Fatalf("userOnly = %v, want ≈0.3", userOnly)
+		oneUser := relevanceScore(Hit{UserCount: 1})
+		oneAsst := relevanceScore(Hit{AsstCount: 1})
+		if oneUser != 3 || oneAsst != 1 {
+			t.Fatalf("oneUser=%v oneAsst=%v, want 3/1", oneUser, oneAsst)
 		}
-		if diff := asstOnly - 0.3; diff > 1e-9 || diff < -1e-9 {
-			t.Fatalf("asstOnly = %v, want ≈0.3", asstOnly)
-		}
-		oneUser := relevanceScore(Hit{Count: 1, UserCount: 1, TotalTurns: 10})
-		oneAsst := relevanceScore(Hit{Count: 1, AsstCount: 1, TotalTurns: 10})
 		if !(oneUser > oneAsst) {
 			t.Fatalf("oneUser(%v) 应大于 oneAsst(%v)", oneUser, oneAsst)
 		}
 	})
 
-	t.Run("按 totalTurns 归一，短而密集的会话压过长而泛泛的", func(t *testing.T) {
-		tight := relevanceScore(Hit{Count: 18, UserCount: 18, TotalTurns: 30})
-		sprawling := relevanceScore(Hit{Count: 58, UserCount: 58, TotalTurns: 200})
+	t.Run("广度不随总轮数变化（密度才是）", func(t *testing.T) {
+		// 旧版把两者都除以总轮数，短而密的会压过长而泛的。广度优先后
+		// 同总轮数无关：命中轮多者广度大，排在前面。
+		short := relevanceScore(Hit{UserCount: 18, TotalTurns: 30})
+		long := relevanceScore(Hit{UserCount: 58, TotalTurns: 200})
+		if short != 54 || long != 174 {
+			t.Fatalf("short=%v long=%v, want 54/174", short, long)
+		}
+		if !(long > short) {
+			t.Fatalf("广度优先下 long(%v) 应大于 short(%v)", long, short)
+		}
+	})
+}
+
+func TestRelevanceDensity(t *testing.T) {
+	t.Run("totalTurns 为 0 时得 0（避免除零）", func(t *testing.T) {
+		if got := relevanceDensity(Hit{UserCount: 6}); got != 0 {
+			t.Fatalf("relevanceDensity(TotalTurns=0) = %v, want 0", got)
+		}
+	})
+
+	t.Run("密度 = 广度 / 总轮数", func(t *testing.T) {
+		h := Hit{UserCount: 6, AsstCount: 8, TotalTurns: 40}
+		want := 26.0 / 40.0
+		if got := relevanceDensity(h); got != want {
+			t.Fatalf("relevanceDensity = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("同广度下短而密的密度高于长而泛的", func(t *testing.T) {
+		tight := relevanceDensity(Hit{UserCount: 10, TotalTurns: 30})
+		sprawling := relevanceDensity(Hit{UserCount: 10, TotalTurns: 200})
 		if !(tight > sprawling) {
 			t.Fatalf("tight(%v) 应大于 sprawling(%v)", tight, sprawling)
 		}
@@ -270,8 +298,25 @@ func TestSearchInDialogue(t *testing.T) {
 			{Role: RoleUser, Text: "kombucha only, off-topic"},
 		}
 		r := SearchInDialogue(turns, "memory leak")
-		if r.Count != 2 || r.UserCount != 2 {
-			t.Fatalf("count=%d user=%d, want 2/2", r.Count, r.UserCount)
+		// 轮级计数：只有第 1 轮两个 token 同时出现，算 1 个命中轮
+		// （旧版按 token 出现次数会得到 2）。
+		if r.Count != 1 || r.UserCount != 1 {
+			t.Fatalf("count=%d user=%d, want 1/1", r.Count, r.UserCount)
+		}
+	})
+
+	t.Run("同一轮内关键词重复出现只计 1（轮级计数）", func(t *testing.T) {
+		turns := []Turn{
+			{Role: RoleUser, Text: "zebra zebra zebra zebra"},
+			{Role: RoleAssistant, Text: "unrelated reply"},
+		}
+		r := SearchInDialogue(turns, "zebra")
+		if r.UserCount != 1 || r.AsstCount != 0 || r.Count != 1 {
+			t.Fatalf("user=%d asst=%d count=%d, want 1/0/1（同轮只计 1）",
+				r.UserCount, r.AsstCount, r.Count)
+		}
+		if r.TotalTurns != 2 {
+			t.Fatalf("totalTurns = %d, want 2", r.TotalTurns)
 		}
 	})
 

@@ -128,6 +128,21 @@ func inRangeOverlap(start, end string, f Filter) bool                // :116
 **签名一律带 `*Warnings`**（`:10-13`）——这样「给这个平台加一条警告」
 不需要改表、不需要改调用方，**只改适配器自己**。
 
+### 命中统计与排序（§50）
+
+`SearchInDialogueOpts`（`search.go:126`）的 `Hit.UserCount` / `AsstCount` / `Count`
+单位是**命中轮数**（每命中轮按角色计 1，同轮内 token 重复不计），不是 token 出现
+次数。排序主键 `Match.Score = relevanceScore`（`search.go:22`）=
+`3*UserCount + AsstCount`（广度）；同广度按 `relevanceDensity`（`search.go:31`）
+= 广度 ÷ 总轮数 破平，再按 `Recency`（`sessions.go:362`，仍
+`sort.SliceStable`）。摘录排序仍用 token 位置/词频，**不参与**命中计数。
+
+`sameProject`（`filter.go:159`）在 `GOOS == darwin || windows`
+（`caseInsensitiveFS`，`filter.go:148`）时先对两侧路径 `strings.ToLower` 再比较；
+linux 保持逐字节敏感。这是**宿主文件系统**的形态归一，不是 JS `toLowerCase`
+语义，故不用 `jscompat`；也不使用 `EvalSymlinks`（后者不纠正大小写）。
+行为权威与完整契约见需求规格 §50。
+
 ---
 
 ## 4. 契约：JSONL 解析

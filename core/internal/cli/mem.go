@@ -123,14 +123,22 @@ func (a *App) memBuildFilter(flags *argSet) (mem.Filter, error) {
 	cwd := ""
 	if !flags.boolFlag("global") {
 		raw := flags.flag("cwd")
-		if raw == "" {
+		switch raw {
+		case "all":
+			// `--cwd all` 是跨项目保留字，等价 `--global`（与 `--platform all`
+			// 对称）：cwd 留空收敛到同一状态。不这么做，filepath.Abs 会把它
+			// 当相对路径拼成 `<cwd>/all`，静默限定到一个不存在的子目录。
+			raw = ""
+		case "":
 			raw = a.Cwd
 		}
-		abs, err := filepath.Abs(raw)
-		if err != nil {
-			abs = raw
+		if raw != "" {
+			abs, err := filepath.Abs(raw)
+			if err != nil {
+				abs = raw
+			}
+			cwd = abs
 		}
-		cwd = abs
 	}
 
 	limit, err := parseCountFlag(flags, "limit", 50, "--limit")
@@ -721,7 +729,7 @@ func (a *App) memPrintHelp() {
   --since YYYY-MM-DD       含端点的下界
   --until YYYY-MM-DD       含端点的上界（含当天全天）
   --global                 不按项目限定（默认按当前目录）
-  --cwd <路径>              显式指定项目目录
+  --cwd <路径>              显式指定项目目录（--cwd all 等价 --global）
   --limit N                限制输出条数（list/search 默认 50，projects 默认 30）
   --grep KW                extract / context：按关键词过滤轮次（多 token 之间是 AND）
   --phase brainstorm|implement|all
