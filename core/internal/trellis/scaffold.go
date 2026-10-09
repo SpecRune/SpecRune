@@ -439,7 +439,19 @@ Dispatch a research sub-agent when any of these trigger lines is met:
   down.
 
 Research output goes to ` + "`research/*.md`" + ` and is cited from a manifest. Research
-describes what exists; it does not recommend changes.
+describes what exists; it does not recommend changes. Every report opens with
+an evidence card — status (VERIFIED / INCONCLUSIVE / NOT_FOUND), the sources
+it rests on, and the git revision it was written against.
+
+A question too large for one pass — many files, many hops between them — is
+split into smaller questions with one research agent each; they may run in
+parallel. Three deep passes over the parts beat one shallow pass over the
+whole.
+
+Before each dispatch, record what the sub-agent is handed:
+` + "`specrune dispatch <slug>`" + ` writes a dispatch slip
+(` + "`.dispatch/<slug>.json`" + `) listing the compiled inputs and the git
+revision — the ledger the report's evidence card answers to.
 
 #### 1.3 Configure context ` + "`[required · once]`" + `
 
