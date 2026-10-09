@@ -11,18 +11,28 @@ import (
 // 检索
 // =============================================================================
 
-// relevanceScore 是加权密度得分：`(3*userCount + asstCount) / totalTurns`。
+// relevanceScore 是加权讨论广度得分：`3*userCount + asstCount`。
 //
-// 三个设计选择：
-//   - 用户命中权重 ×3。用户自己的措辞才是「他真正关心什么」的锚点，
-//     助手的展开是下游噪音。
-//   - 除以总轮数。密集讨论某个主题的短会话应当压过泛泛提及它的长会话。
-//   - 总轮数为 0 时得 0，而不是除零。
+// 用户命中权重 ×3：用户自己的措辞才是「他真正关心什么」的锚点，助手的展开
+// 是下游噪音。计数单位是**命中轮数**（不是 token 出现次数，见
+// SearchInDialogueOpts）——所以广度就是「真正讨论了该主题多少轮」。
+//
+// 它作为 Match.Score 主导排序：讨论该主题的轮数越多越靠前。密度只用来给
+// 同广度的会话破平（见 relevanceDensity），避免短而密的词频灌爆型会话霸榜。
 func relevanceScore(h Hit) float64 {
+	return float64(3*h.UserCount + h.AsstCount)
+}
+
+// relevanceDensity 是广度相对总轮数的密度：`relevanceScore(h)/totalTurns`。
+//
+// 旧版本把它当作主排序键，实测会让「2 轮 100% 命中的注入型」压过「40 轮
+// 35% 命中的真讨论」（issue #9）。现在它降为同广度时的破平信号：广度相同，
+// 更聚焦（密度高）的会话靠前。总轮数为 0 时得 0，而不是除零。
+func relevanceDensity(h Hit) float64 {
 	if h.TotalTurns == 0 {
 		return 0
 	}
-	return float64(3*h.UserCount+h.AsstCount) / float64(h.TotalTurns)
+	return relevanceScore(h) / float64(h.TotalTurns)
 }
 
 // chunkAround 找出命中位置附近的段落对齐片段。
@@ -106,7 +116,8 @@ func SearchInDialogue(turns []Turn, kw string) Hit {
 // 字符数；非正数时回落到默认值。
 //
 // 规则：按空白切 token，一轮命中当且仅当**每个** token（大小写不敏感）都
-// 出现在这轮里。count 是所有命中轮里所有 token 的出现次数之和。
+// 出现在这轮里。命中轮按角色计 1 次——count 是命中**轮数**，不是 token
+// 出现次数；同轮内关键词重复出现只算一轮。
 //
 // 压缩边界标记既不参与计数也不计入 totalTurns：池子里已经有压缩前的那些轮次
 // 本身了，标记里的平台摘要在复述它们——两边都算等于同一个话题被计两次。
@@ -150,7 +161,6 @@ func SearchInDialogueOpts(turns []Turn, kw string, maxExcerpts, chunkChars int) 
 
 		var positions []hitPos
 		tokenFreq := map[string]int{}
-		turnHits := 0
 		for _, tok := range tokens {
 			// tokens 已过滤掉空串，但空 token 会让下面的循环原地打转，
 			// 留一道防线。
@@ -166,16 +176,18 @@ func SearchInDialogueOpts(turns []Turn, kw string, maxExcerpts, chunkChars int) 
 				}
 				abs := from + idx
 				n++
-				turnHits++
 				positions = append(positions, hitPos{abs, tok})
 				from = abs + len(tok)
 			}
 			tokenFreq[tok] = n
 		}
+		// 轮级计数：这一轮命中了，就按角色记 1 次，与本轮内 token 出现
+		// 次数无关。positions/tokenFreq 仍按每次出现收集，它们只服务摘录
+		// 排序（覆盖率与稀有度），不参与命中计数。
 		if t.Role == RoleUser {
-			userCount += turnHits
+			userCount++
 		} else {
-			asstCount += turnHits
+			asstCount++
 		}
 		// 用稳定排序：不同 token 可能落在同一个下标（一个 token 是另一个的
 		// 前缀），JS 的 sort 是稳定的，保持一致。
