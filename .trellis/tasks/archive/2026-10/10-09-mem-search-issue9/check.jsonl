@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/testing-guidelines.md","reason":"跳过纪律、断言新鲜性、缓存契约"}
+{"file":".trellis/spec/backend/memory-guidelines.md","reason":"mem 契约：轮级计数/作用域判定须与适配器一致"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"注释约定与静态检查纪律"}
