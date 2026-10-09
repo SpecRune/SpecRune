@@ -79,7 +79,7 @@ func CreateFullBackup(cwd string) (string, error) {
 	}
 
 	var collected []string
-	dirs := append([]string{}, AllManagedDirs...)
+	dirs := append([]string{}, AllManagedDirs()...)
 	dirs = append(dirs, KnownUnmanagedPlatformDirs...)
 	for _, dir := range dirs {
 		abs := filepath.Join(cwd, filepath.FromSlash(dir))
