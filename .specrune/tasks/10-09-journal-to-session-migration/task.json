@@ -2,7 +2,7 @@
   "id": "journal-to-session-migration",
   "name": "journal-to-session-migration",
   "title": "迁移旧 journal 会话历史到逐会话记录",
-  "description": "一次性迁移 workspace 旧 journal 到 .trellis/sessions 记录，迁移后运行期读路径只认新格式",
+  "description": "元数据根 .trellis→.specrune；import 统一迁移入口把旧 journal 逐字转为逐会话记录，运行期读侧收敛为单代",
   "status": "in_progress",
   "dev_type": null,
   "scope": null,

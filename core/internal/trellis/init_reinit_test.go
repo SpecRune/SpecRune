@@ -235,8 +235,8 @@ func TestInitOverwriteDeveloperReplacesIdentity(t *testing.T) {
 		t.Errorf(".developer 应记入 Updated，实际 %v", res.Updated)
 	}
 
-	// §49.6：fresh init 不再铺设 workspace 工作区与逐会话记录目录。
-	// 记录目录在首次写入时 MkdirAll，workspace 只作为旧仓库的只读历史存在。
+	// §51.6：fresh init 不再铺设 workspace 工作区与逐会话记录目录。
+	// 记录目录在首次写入时 MkdirAll，workspace 仅作旧仓库历史、由 import 迁移（§54）。
 	if _, err := os.Stat(filepath.Join(root, DirWorkflow, DirWorkspace)); !os.IsNotExist(err) {
 		t.Errorf("fresh init 不该建 workspace 目录（err=%v）", err)
 	}

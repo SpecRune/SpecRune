@@ -15,7 +15,7 @@ import (
 )
 
 // 本文件实现「记录一次会话」：把收尾证据写成一条逐会话权威记录
-// `.specrune/sessions/<id>.md`（需求规格 §49）。
+// `.specrune/sessions/<id>.md`（需求规格 §51）。
 //
 // 为什么值得为它单独写一份「重实现」而不是「调一下上游脚本」：
 //
@@ -26,7 +26,7 @@ import (
 //     任何一步都可能被中断（Ctrl-C、git 报错、断电）。收敛键是记录头里的
 //     session 标识：重跑同一条命令覆盖同一条记录，而不是写下第二条。
 //  3. **它不依赖全局计数器**。显示序号 `#N` 是读侧（timeline.go）把逐会话
-//     记录与旧 journal 双代合并后按时间投影出来的，稳定 ID 才是唯一寻址——
+//     记录按时间投影出来的，稳定 ID 才是唯一寻址——
 //     并行会话 / worktree 各写各的文件，合并不会撞号。
 //
 // 复刻清单（任何一条错了都会产生静默的、只在特定路径上出现的差异）：
@@ -110,7 +110,7 @@ type SessionRecordOptions struct {
 	// 提交（已 amend、尚未 fetch）。必须与 Commit 一对一。
 	CommitSubjects []string
 	// IdempotencyKey 是调用方给的幂等键，随记录文件持久化（可选键）。重试
-	// 收敛本身按 `session` 标识（§49.4）；幂等键用于跨会话识别「同一笔记录」。
+	// 收敛本身按 `session` 标识（§51.4）；幂等键用于跨会话识别「同一笔记录」。
 	IdempotencyKey string
 	// ContextKey 指定会话身份（重试收敛键 + 确定自动提交该 stage 哪个任务目录）。
 	ContextKey string
@@ -145,7 +145,7 @@ type recorder struct {
 	cfg      *Config
 
 	// recordRel 是本次要 stage 的记录文件（仓库相对 POSIX 路径）。自动提交只
-	// stage 它 + 当前任务目录，不扫整个 sessions 目录（§49.4 / 上游 #303）。
+	// stage 它 + 当前任务目录，不扫整个 sessions 目录（§51.4 / 上游 #303）。
 	recordRel string
 
 	buf bytes.Buffer
@@ -510,9 +510,9 @@ func formatCommitDisplay(evidence []CommitEvidence) string {
 //
 // 只包含磁盘上确实存在的路径，避免把不存在的参数交给 git。
 //
-// 范围契约（对应上游 #303 / §49.4）：stage 范围 = **本次新写的记录文件** +
+// 范围契约（对应上游 #303 / §51.4）：stage 范围 = **本次新写的记录文件** +
 // 当前任务目录（传了 taskName 时只 stage 那一个目录，绝不 `tasks/` 全量遍历）。
-// 不再 stage workspace：journal 停止写入、index 不再生成，旧文件属于只读历史。
+// 不再 stage workspace：journal 停止写入、index 不再生成，旧文件由 import 迁移（§54）。
 // sessionRecord 是仓库相对 POSIX 路径（如 `.specrune/sessions/<id>.md`）；为空
 // 或文件不存在时跳过。
 func SafeTrellisPathsToAdd(repoRoot, taskName, sessionRecord string) []string {
@@ -683,7 +683,7 @@ func (r *recorder) printCommitCheckpoint(recordName string) {
 // 主流程
 // =============================================================================
 
-// AddSession 记录一次会话为独立的逐会话记录文件（§49.4）。
+// AddSession 记录一次会话为独立的逐会话记录文件（§51.4）。
 //
 // 重试收敛：记录头带 `session` 标识，同 session 已存在的记录被覆盖（沿用原 id
 // 与 created）而非新写一条。无身份时记录照常写，developer 字段为空（R8）。
@@ -697,7 +697,7 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 	}
 	r.cfg = cfg
 
-	// 身份不再是写入前置（§49.7）：developer 只是记录内标签，可空。
+	// 身份不再是写入前置（§51.7）：developer 只是记录内标签，可空。
 	developer := Developer(repoRoot)
 
 	// ------------------------------------------------------------------
@@ -823,7 +823,7 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 
 	if outcome == CommitOutcomeBlocked || outcome == CommitOutcomeFailed {
 		// 记录已落盘但未提交：改写 status 为 Pending，让磁盘如实反映「在途」。
-		// 重跑同 session 会覆盖并重试提交（§49.4）。
+		// 重跑同 session 会覆盖并重试提交（§51.4）。
 		rec.Status = sessionRecordStatusPending
 		if werr := WriteTextHostNewline(recordPath, renderSessionRecord(rec), 0o644); werr != nil {
 			r.logf("[WARN] 改写 status 为 Pending 失败: %v", werr)

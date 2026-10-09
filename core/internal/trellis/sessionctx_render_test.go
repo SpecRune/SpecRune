@@ -110,7 +110,7 @@ func TestRenderSessionHasNoJournalFileSection(t *testing.T) {
 
 // TestRenderSessionStableIncludesRecentSessions 锁住时间线摘要进 stable 段。
 //
-// 这里要说的是「已发生过什么」，数据源是逐会话记录 + 旧 journal 的双代合并。
+// 这里要说的是「已发生过什么」，数据源是逐会话记录（§55 读侧单代）。
 func TestRenderSessionStableIncludesRecentSessions(t *testing.T) {
 	ctx := &SessionContext{
 		Developer: "tester",

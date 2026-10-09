@@ -42,10 +42,10 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 .specrune/tasks/<MM-DD-slug>/check.jsonl      同上
 .specrune/tasks/<MM-DD-slug>/research/*.md    调研产物
 .specrune/tasks/archive/<YYYY-MM>/...     归档
-.specrune/sessions/<id>.md                逐会话权威记录（需求规格 §49）
+.specrune/sessions/<id>.md                逐会话权威记录（需求规格 §51）
 .specrune/workspace/index.md              工作区总索引（旧，只读历史；解除跟踪）
 .specrune/workspace/<dev>/index.md        个人索引（旧，只读历史；解除跟踪）
-.specrune/workspace/<dev>/journal-N.md    会话日志（旧，只读历史）
+.specrune/workspace/<dev>/journal-N.md    会话日志（旧；由 import 迁移为记录 §54）
 .specrune/.runtime/sessions/<key>.json    会话级活跃任务指针
 .specrune/.state/                      本仓自有命名空间（快照等，见 §5）
 ```
@@ -74,9 +74,10 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 > 转换成功后移除源 journal（原件在全量备份中）。旧根 `--dry-run` 追加「将转换 N 条 /
 > 将跳过 M 个坏块」。详见需求规格 §54。
 
-> **2026-10-08（需求规格 §49）**：会话收尾改写全局 `.specrune/sessions/<id>.md`，
+> **2026-10-08（需求规格 §51）**：会话收尾改写全局 `.specrune/sessions/<id>.md`，
 > `workspace/<dev>/` 下的旧索引与 journal 文件**停止生成、冻结为只读历史**。
 > 读侧（`session log` / 注入段）双代合并（记录 + 旧 journal）后投影显示序号。
+> **（此读侧「双代合并」口径已废弃，由下方 §55 注记取代。）**
 > fork 直读记录时的磁盘契约见 §1.1。
 >
 > **2026-10-09（需求规格 §55）——读侧收敛为单代：** 迁移（§54）落地后运行期
@@ -87,11 +88,13 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 > `hashExcludePatterns`（§55.3 / 本节「不进 `.template-hashes.json`」）。
 >
 > **旧 journal 回填评估结论（2026-10-08，`10-08-journal-residue-cleanup`）：不实施回填。**
+> **已废弃（2026-10-09，§55）：** 本结论的前提「读侧双代合并」已被 §55 取代——journal
+> 改由 §54 一次性迁移为记录、运行期读侧只认记录。下方原文留档，仅作历史依据。
 > 读侧已把逐会话记录与旧 journal 双代合并、按时间投影出统一序号（`session log` /
 > `## RECENT SESSIONS`），回填不带来任何可观测功能收益。反过来，回填要改写用户数据
 > ——journal 是自由文本、可被手改，段落解析有损（`### Summary` 正文不注入、`Task`
 > 与标题的差异均已在需求规格 §33.3 记为已知不精确），且会在 git 历史里制造一次
-> 不可逆的大规模重写。legacy journal 因此**永久只读兼容**，与需求规格 §49「既有
+> 不可逆的大规模重写。legacy journal 因此**永久只读兼容**，与需求规格 §51.6「既有
 > 仓库无回填」一致。若将来确有统一存储诉求，作为独立任务按「保守、可重复、可逆、
 > 不丢信息」重开评估并加测试。
 
@@ -131,7 +134,7 @@ title: 会话记录存储改造
 - 正文章节名与 journal 同构；`Status` 取自 frontmatter（正文可缺 `### Status`）。
 - **畸形记录（缺闭合 `---`、缺 `id`）读取时跳过该条**，不整体失败。
 - 记录文件是权威记忆；`#N` 显示序号是读侧投影，**不落盘**。写侧与读侧实现见
-  `trellis/sessionrecord.go` / `trellis/timeline.go`，行为契约见需求规格 §49。
+  `trellis/sessionrecord.go` / `trellis/timeline.go`，行为契约见需求规格 §51。
 
 - `<MM-DD-slug>` 是**创建当天日期**（`DatePrefix()`），不是创建者自己拼的
   前缀——`--slug` 带日期前缀会被规范化或拒绝（上游 #377）。

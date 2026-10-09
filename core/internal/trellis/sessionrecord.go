@@ -4,8 +4,8 @@ package trellis
 //
 // 为什么独立成文件而不是继续追加共享 journal：并行会话/worktree 各写各的文件，
 // 合并退化为「合并两个不同的文件集合」，不再有 index.md 的 last-writer-wins 与
-// journal 的轮转上限（需求规格 §49）。读侧（timeline.go）把记录与旧 journal
-// 双代合并、按时间投影显示序号——序号不是存储值，稳定 ID 才是唯一寻址。
+// journal 的轮转上限（需求规格 §51）。读侧（timeline.go）只读记录、按时间
+// 投影显示序号——序号不是存储值，稳定 ID 才是唯一寻址。
 //
 // 记录格式 = YAML 风格 frontmatter + 与 journal 同构的正文章节。复用段落名
 // （Git Commits / Summary / Main Changes / Testing / Next Steps）让读侧的字段
@@ -53,7 +53,7 @@ type SessionRecord struct {
 	Task      string
 	Status    string
 	Title     string
-	// IdempotencyKey 是调用方给的幂等键（可选）。它不在 §49.2 的必需键集里，
+	// IdempotencyKey 是调用方给的幂等键（可选）。它不在 §51.2 的必需键集里，
 	// 是保留既有 CLI 契约的附加元数据：非空才写。
 	IdempotencyKey string
 	// LegacySource 是旧 journal 迁移的来源键 `developer|fileNum|seq`（§54）。
