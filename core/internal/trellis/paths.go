@@ -63,6 +63,13 @@ const (
 	DirState     = ".state"
 	DirSnapshots = "snapshots"
 
+	// LegacyDirWorkflow 是分叉前的元数据根目录名（需求规格 §52）。运行期不再
+	// 识别它；只有 `import` 的统一迁移入口会读它一次。
+	LegacyDirWorkflow = ".trellis"
+	// LegacyDirInternal 是旧根下的内部状态子目录名。Phase 1 起新的内部状态
+	// 子目录改名 DirState（`.state`），旧根里的仍是这个值。
+	LegacyDirInternal = ".specrune"
+
 	// EnvDeveloper 是覆盖开发者身份的环境变量（优先级高于 .developer 文件）。
 	EnvDeveloper = "TRELLIS_DEVELOPER"
 	// EnvContextID 是上游用于传递会话标识的环境变量。

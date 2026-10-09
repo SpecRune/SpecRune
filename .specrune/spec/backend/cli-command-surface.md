@@ -448,3 +448,19 @@ specrune context compile --role <role> [--package <pkg,...>]
 **Wrong**：循环里靠「本轮没取到任何条目」判定轮转结束——优先包先取尽
 时奇数轮天然为空（普通包只在偶数轮取），会把尾部普通包条目静默截断。
 **Correct**：预先算 `maxRound`（普通组上限=文件数×2）再循环。
+
+---
+
+## 14. import 的迁移分流（2026-10-09）
+
+`import` 升级为统一迁移入口（需求规格 §53）。`cmdImport` 先检测再分流：
+
+| 检测 | 路径 | `--dry-run` |
+|---|---|---|
+| `<root>/.trellis/workflow.md` 存在 | 结构化搬迁（`cmdImportLegacy`） | 列出将搬迁的树与将改写的条目，不落盘 |
+| 否则 `<root>/.specrune/workflow.md` 存在 | 幂等补缺（`cmdImportCurrent`，既有行为） | 打印计划，仅留操作日志 |
+| 两者皆无 | `不是 Trellis 项目`（普通 error → 退出码 1） | — |
+
+- 搬迁前的全量备份落在旧根内，随目录迁移进入 `.specrune/**`。
+- `--restore` 对旧根备份回拷旧根整树并移除 `.specrune` 搬迁/补缺产物；对补缺备份行为不变。
+- 命令内部语义（改写面、合并策略）见 [disk-format.md](./disk-format.md) §1。

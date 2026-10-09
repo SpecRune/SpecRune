@@ -338,3 +338,257 @@ func TestImportHelpShortCircuits(t *testing.T) {
 		t.Fatal("import help 应打印帮助而非当成路径")
 	}
 }
+
+// ---------------------------------------------------------------- 旧根迁移
+
+// makeLegacyProject 造一个旧根（.trellis）项目，覆盖 Phase 2 关注的随迁面：
+// 内部状态子目录、运行时指针、根规则文件、平台 settings、非受管平台目录。
+func makeLegacyProject(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".trellis/workflow.md", "# Workflow\n")
+	write(".trellis/.version", "0.7.0-beta.3")
+	write(".trellis/config.yaml", "session_commit_message: \"x\"\n")
+	write(".trellis/tasks/01-01-demo/task.json", `{"id":"01-01-demo","name":"01-01-demo","status":"planning"}`)
+	write(".trellis/.gitignore", ".developer\n.runtime/\n.specrune/\n")
+	write(".trellis/.specrune/snapshots/keep.json", "{}")
+	write(".trellis/.runtime/sessions/sess-1.json", `{"current_task":".trellis/tasks/01-01-demo","platform":"opencode"}`)
+	write(".trellis/.developer", "name=inside\n")
+	write(".gitattributes", ".trellis/workspace/*/journal-*.md merge=union\n")
+	write(".gitignore", ".trellis/tmp/\n")
+	write(".claude/settings.json", `{"env":{"NOTE":"see .trellis/workflow.md"}}`)
+	write(".cursor/rules/x.mdc", "上游装配的内容")
+	return root
+}
+
+func findBackupName(t *testing.T, root string) string {
+	t.Helper()
+	entries, _ := os.ReadDir(filepath.Join(root, ".specrune"))
+	name := ""
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".backup-") {
+			name = e.Name()
+		}
+	}
+	if name == "" {
+		t.Fatal("应建立备份目录")
+	}
+	return name
+}
+
+func TestImportLegacyMigration(t *testing.T) {
+	a := newImportTestApp(t)
+	root := makeLegacyProject(t)
+
+	if err := runImport(t, a, "--yes", "--developer", "alice", root); err != nil {
+		t.Fatal(err)
+	}
+	out := importOut(t, a)
+	for _, want := range []string{"迁移（.trellis → .specrune）", "结构化搬迁", "随迁改写", "迁移完成"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("输出应含 %q:\n%s", want, out)
+		}
+	}
+
+	// 旧根消失、新根就位。
+	if _, err := os.Stat(filepath.Join(root, ".trellis")); !os.IsNotExist(err) {
+		t.Fatal(".trellis 应已被搬迁")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".specrune/workflow.md")); err != nil {
+		t.Fatal("workflow.md 应已迁到 .specrune")
+	}
+	// 内部状态子目录改名 .state。
+	if _, err := os.Stat(filepath.Join(root, ".specrune/.state/snapshots/keep.json")); err != nil {
+		t.Fatal("旧内部子目录 .specrune 应改名 .state")
+	}
+	// 备份落在新根下且含旧根整树。
+	backupName := findBackupName(t, root)
+	if _, err := os.Stat(filepath.Join(root, ".specrune", backupName, ".trellis/workflow.md")); err != nil {
+		t.Fatal("备份应含 .trellis 整树")
+	}
+	// 根 .gitattributes 规则改写。
+	ga, _ := os.ReadFile(filepath.Join(root, ".gitattributes"))
+	if !strings.Contains(string(ga), ".specrune/workspace/*/journal-*.md merge=union") || strings.Contains(string(ga), ".trellis/workspace") {
+		t.Fatalf(".gitattributes 的 .trellis 规则应改写:\n%s", ga)
+	}
+	// 根 .gitignore 改写。
+	gi, _ := os.ReadFile(filepath.Join(root, ".gitignore"))
+	if !strings.Contains(string(gi), ".specrune/tmp/") || strings.Contains(string(gi), ".trellis/tmp") {
+		t.Fatalf(".gitignore 的 .trellis 引用应改写:\n%s", gi)
+	}
+	// 内部 .gitignore 的旧内部目录行改为 .state/。
+	igi, _ := os.ReadFile(filepath.Join(root, ".specrune/.gitignore"))
+	if !strings.Contains(string(igi), ".state/") || strings.Contains(string(igi), ".specrune/") {
+		t.Fatalf("内部 .gitignore 应把 .specrune/ 改为 .state/:\n%s", igi)
+	}
+	// 运行时指针改写。
+	rt, _ := os.ReadFile(filepath.Join(root, ".specrune/.runtime/sessions/sess-1.json"))
+	if !strings.Contains(string(rt), ".specrune/tasks/01-01-demo") || strings.Contains(string(rt), ".trellis") {
+		t.Fatalf("运行时指针应改写为 .specrune:\n%s", rt)
+	}
+	// 平台 settings 内引用改写。
+	cs, _ := os.ReadFile(filepath.Join(root, ".claude/settings.json"))
+	if !strings.Contains(string(cs), ".specrune/workflow.md") {
+		t.Fatalf("平台 settings 的 .trellis 引用应改写:\n%s", cs)
+	}
+	// 非受管平台零触碰。
+	cursor, _ := os.ReadFile(filepath.Join(root, ".cursor/rules/x.mdc"))
+	if string(cursor) != "上游装配的内容" {
+		t.Fatal(".cursor 不应被改动")
+	}
+}
+
+func TestImportLegacyDryRun(t *testing.T) {
+	a := newImportTestApp(t)
+	root := makeLegacyProject(t)
+	if err := runImport(t, a, "--dry-run", root); err != nil {
+		t.Fatal(err)
+	}
+	out := importOut(t, a)
+	if !strings.Contains(out, "已按 --dry-run 停止") || !strings.Contains(out, "将搬迁的树") {
+		t.Fatalf("输出应报告将搬迁的树并停止:\n%s", out)
+	}
+	// 未落盘：.trellis 原样、无 .specrune、无备份。
+	if _, err := os.Stat(filepath.Join(root, ".trellis/workflow.md")); err != nil {
+		t.Fatal("--dry-run 不得搬迁 .trellis")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".specrune")); !os.IsNotExist(err) {
+		t.Fatal("--dry-run 不得创建 .specrune")
+	}
+	ga, _ := os.ReadFile(filepath.Join(root, ".gitattributes"))
+	if !strings.Contains(string(ga), ".trellis/workspace") {
+		t.Fatalf("--dry-run 不得改写 .gitattributes:\n%s", ga)
+	}
+}
+
+func TestImportLegacyRestore(t *testing.T) {
+	a := newImportTestApp(t)
+	root := makeLegacyProject(t)
+	if err := runImport(t, a, "--yes", "--developer", "alice", root); err != nil {
+		t.Fatal(err)
+	}
+	backupName := findBackupName(t, root)
+
+	fix := newImportTestApp(t)
+	if err := runImport(t, fix, "--restore", "--yes", "--backup", backupName, root); err != nil {
+		t.Fatal(err)
+	}
+	// 旧根整树回拷。
+	if _, err := os.Stat(filepath.Join(root, ".trellis/workflow.md")); err != nil {
+		t.Fatal(".trellis 应恢复")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".trellis/.specrune/snapshots/keep.json")); err != nil {
+		t.Fatal("旧内部状态应恢复")
+	}
+	// .specrune 搬迁产物移除（备份目录保留）。
+	if _, err := os.Stat(filepath.Join(root, ".specrune/workflow.md")); !os.IsNotExist(err) {
+		t.Fatal("搬迁后的 .specrune 内容应移除")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".specrune/.state")); !os.IsNotExist(err) {
+		t.Fatal(".state 应随恢复移除")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".specrune", backupName)); err != nil {
+		t.Fatal("备份目录应保留")
+	}
+	// 根规则文件回滚到旧引用。
+	ga, _ := os.ReadFile(filepath.Join(root, ".gitattributes"))
+	if !strings.Contains(string(ga), ".trellis/workspace") {
+		t.Fatalf(".gitattributes 应回滚:\n%s", ga)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".trellis/.gitignore")); err != nil {
+		t.Fatal("旧根 .gitignore 应恢复")
+	}
+}
+
+func TestImportLegacyMergeExistingSpecrune(t *testing.T) {
+	a := newImportTestApp(t)
+	root := makeLegacyProject(t)
+	write := func(rel, content string) {
+		t.Helper()
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".specrune/workflow.md", "# Existing\n")
+	write(".specrune/only-here.txt", "keep\n")
+
+	if err := runImport(t, a, "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	out := importOut(t, a)
+	if !strings.Contains(out, "合并既有 .specrune") {
+		t.Fatalf("合并场景应如实报告:\n%s", out)
+	}
+	if !strings.Contains(out, "冲突（保留既有 .specrune 版本，来源原件见备份）→ .trellis/workflow.md") {
+		t.Fatalf("冲突条目应逐条报告（§53.3）:\n%s", out)
+	}
+	// 目标已有的 workflow.md 不被覆盖。
+	wf, _ := os.ReadFile(filepath.Join(root, ".specrune/workflow.md"))
+	if string(wf) != "# Existing\n" {
+		t.Fatalf("既有 .specrune/workflow.md 不应被覆盖，得到:\n%s", wf)
+	}
+	// 既有独有文件保留。
+	if _, err := os.Stat(filepath.Join(root, ".specrune/only-here.txt")); err != nil {
+		t.Fatal("既有独有文件应保留")
+	}
+	// 非冲突条目迁入。
+	if _, err := os.Stat(filepath.Join(root, ".specrune/tasks/01-01-demo/task.json")); err != nil {
+		t.Fatal("非冲突条目应搬入 .specrune")
+	}
+	// 旧根清空删除。
+	if _, err := os.Stat(filepath.Join(root, ".trellis")); !os.IsNotExist(err) {
+		t.Fatal("合并后 .trellis 应清空删除")
+	}
+}
+
+// TestImportLegacyIdempotent 钉幂等：已是 .specrune 且无 .trellis → 只补缺，
+// 不搬迁、不再建迁移备份。
+func TestImportLegacyIdempotent(t *testing.T) {
+	a := newImportTestApp(t)
+	root := makeLegacyProject(t)
+	if err := runImport(t, a, "--yes", "--developer", "alice", root); err != nil {
+		t.Fatal(err)
+	}
+	// 第二次：已无 .trellis，应走补缺路径。
+	a2 := newImportTestApp(t)
+	if err := runImport(t, a2, "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	out := importOut(t, a2)
+	if strings.Contains(out, "结构化搬迁") {
+		t.Fatalf("第二次导入不应再搬迁:\n%s", out)
+	}
+	if !strings.Contains(out, "导入完成") {
+		t.Fatalf("第二次应走补缺并完成:\n%s", out)
+	}
+}
+
+// TestImportLegacyHelpContract 钉 help 契约已从「既有文件一律不动」改为
+// 结构化搬迁说明。
+func TestImportLegacyHelpContract(t *testing.T) {
+	a := newImportTestApp(t)
+	if err := runImport(t, a, "--help"); err != nil {
+		t.Fatal(err)
+	}
+	out := importOut(t, a)
+	if !strings.Contains(out, "结构化搬迁") || !strings.Contains(out, "将搬迁的树") {
+		t.Fatalf("help 应说明结构化搬迁与 dry-run 报告:\n%s", out)
+	}
+	if strings.Contains(out, "既有文件一律不动") {
+		t.Fatalf("旧的「既有文件一律不动」契约应已删除:\n%s", out)
+	}
+}
