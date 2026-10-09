@@ -104,7 +104,7 @@ func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (Dispat
 		Task:      res.TaskRef,
 		Agent:     "research",
 		Revision:  doctorRevision(repoRoot),
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
 		Warnings:  res.Warnings,
 		Context: DispatchContext{
 			Hash:    res.Hash,
@@ -152,9 +152,9 @@ func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (Dispat
 }
 
 // latestDispatchPriority 读 taskDir/.dispatch/ 下最新一张底单（按
-// created_at，RFC3339 字典序即时间序），返回其有效优先包与底单相对
-// 仓库根的路径。没有底单、最新底单无信号、任务目录缺席、解析失败
-// 一律返回空——采用失败就退化纯轮转，不报错：旧底单 schema 漂移
+// created_at 解析后的时间序，见 Dispatch 落盘时的亚秒精度），返回其有效
+// 优先包与底单相对仓库根的路径。没有底单、最新底单无信号、任务目录缺席、
+// 解析失败一律返回空——采用失败就退化纯轮转，不报错：旧底单 schema 漂移
 // 不是消费侧的错。无信号也返回空（不回溯更早的有信号底单——最近
 // 一次派发没带主题，就是明确的「无主题」）。
 func latestDispatchPriority(repoRoot, taskDir string) ([]string, string) {
@@ -167,6 +167,7 @@ func latestDispatchPriority(repoRoot, taskDir string) ([]string, string) {
 		return nil, ""
 	}
 	var newest DispatchRecord
+	var newestAt time.Time
 	var newestName string
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
@@ -180,8 +181,12 @@ func latestDispatchPriority(repoRoot, taskDir string) ([]string, string) {
 		if jerr := json.Unmarshal(raw, &rec); jerr != nil {
 			continue
 		}
-		if newestName == "" || rec.CreatedAt > newest.CreatedAt {
-			newest, newestName = rec, e.Name()
+		// 比较解析后的时间而非字符串：created_at 带亚秒后字段宽度可变，
+		// 字典序不再等于时间序（旧秒精度底单仍可解析）。解析失败得零值，
+		// 自然排在有效时间之前。
+		at, _ := time.Parse(time.RFC3339, rec.CreatedAt)
+		if newestName == "" || at.After(newestAt) {
+			newest, newestName, newestAt = rec, e.Name(), at
 		}
 	}
 	if newestName == "" || len(newest.PriorityPkgs) == 0 {
