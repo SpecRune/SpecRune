@@ -150,6 +150,17 @@ func TestMemBuildFilter(t *testing.T) {
 		}
 	})
 
+	t.Run("--cwd all 是跨项目保留字，等价 --global", func(t *testing.T) {
+		f, err := newApp().memBuildFilter(parseArgs([]string{"--cwd", "all"}, boolFlags...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 关键：不能被 filepath.Abs 当相对路径拼成 <cwd>/all。
+		if f.Cwd != "" {
+			t.Fatalf("cwd = %q, want 空（--cwd all 等价 --global）", f.Cwd)
+		}
+	})
+
 	t.Run("--since 是含端点的下界，--until 补到当天最后一刻", func(t *testing.T) {
 		f, err := newApp().memBuildFilter(parseArgs([]string{"--since", "2026-04-01", "--until", "2026-04-30"}, boolFlags...))
 		if err != nil {
@@ -649,6 +660,14 @@ func TestMemCLIProjectScopeDefault(t *testing.T) {
 	global := runMemCLI(t, cwd, "list", "--global")
 	if !strings.Contains(global.Stdout, "scope: global") {
 		t.Fatalf("--global 应切换作用域，得到:\n%s", global.Stdout)
+	}
+	// --cwd all 是跨项目保留字：与 --global 收敛到同一状态，不拼成 <cwd>/all。
+	cwdAll := runMemCLI(t, cwd, "list", "--cwd", "all")
+	if !strings.Contains(cwdAll.Stdout, "scope: global") {
+		t.Fatalf("--cwd all 应等价 --global（scope: global），得到:\n%s", cwdAll.Stdout)
+	}
+	if strings.Contains(cwdAll.Stdout, "scope: project=") {
+		t.Fatalf("--cwd all 不应被当成项目目录，得到:\n%s", cwdAll.Stdout)
 	}
 }
 
