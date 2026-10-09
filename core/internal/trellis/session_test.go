@@ -10,7 +10,7 @@ import (
 // 本文件锁定会话写侧的既有契约：行切分语义、提交 OID 解析、自动提交的
 // stage 范围。逐会话记录本身的解析/渲染契约在 sessionrecord_test.go。
 //
-// 指纹/标记（旧 journal 追加方案）与 index 重写随 §49 退役，对应的字节级
+// 指纹/标记（旧 journal 追加方案）与 index 重写随 §51 退役，对应的字节级
 // 上游比对用例一并删除——新写侧不再产出那些字节，留着只会锁住死代码。
 
 // TestPyReadLines 钉住 `read_text().splitlines()` 的两条语义。
@@ -69,7 +69,7 @@ func TestParseCommitTokens(t *testing.T) {
 // TestSafeTrellisPathsScope 确认自动提交不会越界 stage。
 //
 // 这是上游 #303 的核心约束：并行窗口里别的任务目录的脏改动不该被卷进
-// 当前会话的 commit。传了 taskName 时只能出现那一个任务目录。§49 之后
+// 当前会话的 commit。传了 taskName 时只能出现那一个任务目录。§51 之后
 // stage 范围换成「本次记录文件 + 当前任务目录」，workspace 不再出现。
 func TestSafeTrellisPathsScope(t *testing.T) {
 	root := t.TempDir()

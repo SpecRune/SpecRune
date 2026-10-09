@@ -121,7 +121,7 @@ func (a *App) sessionHelp() {
 ── log ───────────────────────────────────────────────────────────────
 用法: specrune session log [选项]
 
-按投影序号倒序列出最近的会话（逐会话记录 + 旧 journal 双代合并后按时间排序）。
+按投影序号倒序列出最近的会话（只读 .specrune/sessions/<id>.md 逐会话记录，按时间排序）。
 
 选项:
   -n <条数>                   列出的条数（默认 3）
@@ -134,7 +134,7 @@ func (a *App) sessionHelp() {
 `)
 }
 
-// cmdSessionLog 读回会话时间线（逐会话记录 + 旧 journal 双代合并；写侧是
+// cmdSessionLog 读回会话时间线（只读逐会话记录，残留 journal 已由 import 迁移；写侧是
 // cmdSessionRecord）。
 //
 // 摘要行与注入 stable 段走 trellis.RenderTimelineLines 同一份实现——两处各写一套

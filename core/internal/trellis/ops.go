@@ -520,5 +520,5 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 // 会话记录的读写集中在 session.go（写）与 timeline.go（读）。
 //
 // 这里曾经住着一个 `AppendJournal`：它自己判断「活跃文件是否已达行数上限」，
-// 达了就轮转。journal 写入随 §49 的逐会话记录改造整体退役——不再追加、不再
-// 轮转，旧 journal 只作为只读历史由 timeline.go 双代合并读取。
+// 达了就轮转。journal 写入随 §51 的逐会话记录改造整体退役——不再追加、不再
+// 轮转；旧 journal 由 import 一次性迁移为记录（§54），运行期读路径不再读它。

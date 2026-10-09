@@ -216,8 +216,8 @@ Each finished session writes its own file. The record is the authoritative
 memory of what happened, written at the end of a session. It is not a changelog
 of code — that is what git history is for. Read it back with
 ` + "`specrune session log`" + `. Legacy ` + "`workspace/<developer>/`" + ` journals and indexes
-are frozen read-only history; they are merged into the same timeline, and no
-index file is generated.
+are migrated into these records by ` + "`specrune import`" + `; the runtime reads
+records only, and no index file is generated.
 
 ### Active Task
 
@@ -626,7 +626,7 @@ func TrellisGitignore() string {
 .state/
 
 # Legacy workspace indexes (per-developer and the workspace overview). No longer
-# generated (逐会话记录取代了它们，见需求规格 §49.3)；gitignore 不会解除已跟踪
+# generated (逐会话记录取代了它们，见需求规格 §51.3)；gitignore 不会解除已跟踪
 # 文件的跟踪，旧仓库由 migrateLegacyWorkspaceIndex 做一次 git rm --cached。
 workspace/index.md
 workspace/*/index.md
@@ -634,10 +634,10 @@ workspace/*/index.md
 }
 
 // legacyWorkspaceIndexRules 是迁移要补进 `.specrune/.gitignore` 的规则。
-// 两条覆盖工作区总索引与按开发者索引——两者都已停止生成（§49.3）。
+// 两条覆盖工作区总索引与按开发者索引——两者都已停止生成（§51.3）。
 var legacyWorkspaceIndexRules = []string{"workspace/index.md", "workspace/*/index.md"}
 
-// migrateLegacyWorkspaceIndex 执行旧 index 的一次性解除跟踪（§49.3）。
+// migrateLegacyWorkspaceIndex 执行旧 index 的一次性解除跟踪（§51.3）。
 //
 // 两步：把 `workspace/*/index.md` 补进 `.specrune/.gitignore`（gitignore 本身
 // 不解除已跟踪文件的跟踪），再对 `git ls-files` 里仍在跟踪的旧 index 逐个
@@ -954,8 +954,8 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	// 完成且受 specDirExisted 闸门控制。无条件 MkdirAll 会让重复 init 往
 	// Created 里混入 spec 噪音，也与「已存在即零操作」的判据相抵。
 	// 不再建 `.specrune/workspace/`：逐会话记录取代了共享 journal/index，新仓库
-	// 没有需要共享写入的工作区。旧仓库里既有的 workspace/ 原样保留（只读历史）。
-	// `.specrune/sessions/` 也**不预建**——首次写入时 MkdirAll（§49.6）。
+	// 没有需要共享写入的工作区。旧仓库里既有的 workspace/ 由 import 一次性
+	// 迁移为记录（§54）。`.specrune/sessions/` 也**不预建**——首次写入时 MkdirAll（§51.6）。
 	for _, d := range []string{
 		DirWorkflow,
 		DirWorkflow + "/" + DirTasks,
@@ -1070,9 +1070,9 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		}
 	}
 
-	// 不再铺设 journal/index 模板（§49.6）：逐会话记录取代共享 journal/index，
-	// 会话收尾写 `.specrune/sessions/<id>.md`。旧仓库的 journal/index 原样保留为
-	// 只读历史，读侧双代合并；新仓库不再有这两个文件。
+	// 不再铺设 journal/index 模板（§51.6）：逐会话记录取代共享 journal/index，
+	// 会话收尾写 `.specrune/sessions/<id>.md`。旧仓库的 journal/index 由 import
+	// 一次性迁移（§54），读侧只读记录（§55）；新仓库不再有这两个文件。
 
 	// 平台适配。
 	//
@@ -1133,7 +1133,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		res.Notes = append(res.Notes, sharedRes.Notes...)
 	}
 
-	// 一次性迁移（§49.3）：旧 `workspace/<dev>/index.md` 解除跟踪。
+	// 一次性迁移（§51.3）：旧 `workspace/<dev>/index.md` 解除跟踪。
 	//
 	// 失败不阻塞 init——记录写入不依赖它，而 gitignore 本身不会解除已跟踪
 	// 文件的跟踪，所以必须显式 `git rm --cached`（先判在不在跟踪中）。
