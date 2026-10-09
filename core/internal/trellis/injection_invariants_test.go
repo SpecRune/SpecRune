@@ -35,11 +35,10 @@ func TestInjectedVolumeStaysUnderSilentTruncationThreshold(t *testing.T) {
 	t.Setenv(EnvDeveloper, "")
 	root := t.TempDir()
 
-	// 制造真实的体量压力：时间线（stable，数据源为逐会话记录 + 旧 journal 双代
-	// 合并）是随会话线性增长的部分，任务清单是易变段里随推进增长的部分。空
-	// fixture 会让这条断言变成永远绿的摆设，所以这里刻意把它们填起来。
-	workspace := filepath.Join(root, DirWorkflow, DirWorkspace, "tester")
-	if err := os.MkdirAll(workspace, 0o755); err != nil {
+	// 制造真实的体量压力：时间线（stable，数据源为逐会话记录单代，§55）是随会话
+	// 线性增长的部分，任务清单是易变段里随推进增长的部分。空 fixture 会让这条
+	// 断言变成永远绿的摆设，所以这里刻意把它们填起来。
+	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	dev := filepath.Join(root, DirWorkflow, FileDeveloper)
@@ -47,14 +46,15 @@ func TestInjectedVolumeStaysUnderSilentTruncationThreshold(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var journal strings.Builder
 	for i := range 12 {
-		journal.WriteString(timelineEntry(i+1, "一次推进注入链的历史会话",
-			"2026-10-02", "injection-guard", "feature/x", "Completed",
-			[]string{"abc1234def", "beef123456"}, []string{"继续注入链"}))
-	}
-	if err := os.WriteFile(filepath.Join(workspace, "journal-1.md"), []byte(journal.String()), 0o644); err != nil {
-		t.Fatal(err)
+		writeSessionRecord(t, root, SessionRecord{
+			Schema: 1, ID: "20261002T00" + pad2(i+1) + "00-aaaa",
+			Created: "2026-10-02T00:" + pad2(i+1) + ":00+08:00",
+			Title:   "一次推进注入链的历史会话", Task: "injection-guard", Branch: "feature/x",
+			Status:    "Completed",
+			Commits:   []CommitEvidence{{OID: "abc1234def"}, {OID: "beef123456"}},
+			NextSteps: []string{"继续注入链"},
+		})
 	}
 
 	ctx, err := BuildSessionContext(root, "volumeguard", SessionBuildOptions{})
@@ -90,8 +90,7 @@ func TestInjectedVolumeStaysUnderSilentTruncationThreshold(t *testing.T) {
 func TestStableSegmentSurvivesVolatileChangesWithoutByteDrift(t *testing.T) {
 	t.Setenv(EnvDeveloper, "")
 	root := t.TempDir()
-	workspace := filepath.Join(root, DirWorkflow, DirWorkspace, "tester")
-	if err := os.MkdirAll(workspace, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, DirWorkflow, FileDeveloper),
@@ -99,13 +98,12 @@ func TestStableSegmentSurvivesVolatileChangesWithoutByteDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 一条 legacy journal 条目：它只进 stable 时间线，用来保证稳定段非空。
-	journalPath := filepath.Join(workspace, "journal-1.md")
-	first := timelineEntry(1, "起始会话", "2026-10-02", "drift-guard", "master", "Completed",
-		[]string{"abc1234def"}, []string{"继续"})
-	if err := os.WriteFile(journalPath, []byte(first), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	// 一条记录：它只进 stable 时间线，用来保证稳定段非空。
+	writeSessionRecord(t, root, SessionRecord{
+		Schema: 1, ID: "20261002T000000-dddd", Created: "2026-10-02T00:00:00+08:00",
+		Title: "起始会话", Task: "drift-guard", Branch: "master", Status: "Completed",
+		Commits: []CommitEvidence{{OID: "abc1234def"}}, NextSteps: []string{"继续"},
+	})
 
 	cfg := &Config{}
 	before, err := BuildSessionContext(root, "driftguard", SessionBuildOptions{SkipGit: true})

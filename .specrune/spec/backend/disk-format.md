@@ -79,6 +79,13 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 > 读侧（`session log` / 注入段）双代合并（记录 + 旧 journal）后投影显示序号。
 > fork 直读记录时的磁盘契约见 §1.1。
 >
+> **2026-10-09（需求规格 §55）——读侧收敛为单代：** 迁移（§54）落地后运行期
+> **只读** `.specrune/sessions/<id>.md`：`collectTimeline` 不再聚合旧 journal，
+> 按 `created` 稳定排序投影 `#N`，legacy journal 解析只留在一次性转换器
+> `legacyjournal.go` 内。任何 `.specrune` 仓库跑 `import` 都触发**幂等**的
+> journal→记录转换（§55.2）。`.specrune/sessions/` 同时进 `ProtectedPaths` 与
+> `hashExcludePatterns`（§55.3 / 本节「不进 `.template-hashes.json`」）。
+>
 > **旧 journal 回填评估结论（2026-10-08，`10-08-journal-residue-cleanup`）：不实施回填。**
 > 读侧已把逐会话记录与旧 journal 双代合并、按时间投影出统一序号（`session log` /
 > `## RECENT SESSIONS`），回填不带来任何可观测功能收益。反过来，回填要改写用户数据

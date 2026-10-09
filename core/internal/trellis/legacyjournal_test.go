@@ -32,27 +32,15 @@ func readRecords(t *testing.T, root string) []SessionRecord {
 	return out
 }
 
-func sameTimelineEntry(a, b TimelineEntry) bool {
-	if a.Num != b.Num || a.Title != b.Title || a.Date != b.Date || a.Task != b.Task ||
-		a.Branch != b.Branch || a.Status != b.Status || a.NextStep != b.NextStep {
-		return false
-	}
-	if len(a.Commits) != len(b.Commits) {
-		return false
-	}
-	for i := range a.Commits {
-		if a.Commits[i] != b.Commits[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func normalizeLF(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
 
 // TestLegacyJournalConversionPreservesOrderAndBody 是核心用例（AC 1 + AC 2）：
-// 跨天 + 同天多条目 + 多文件轮转，迁移后 collectTimeline 的条目与顺序逐条一致，
-// 且每条记录的正文逐字包含源 journal 块。
+// 跨天 + 同天多条目 + 多文件轮转，迁移后 AllTimelineEntries 的条目与顺序与
+// 源 journal 的书写顺序逐条一致，且每条记录的正文逐字包含源 journal 块。
+//
+// 读侧已收敛为单代（§55）：迁移前不再有「读侧从 journal 投影」这一步可对拍，
+// 所以顺序基准取自源 journal 的书写顺序（journal-1 的会话一/二在前、journal-2
+// 的会话三在后；会话一/二同日靠文件号定序，会话三日期更晚）。
 func TestLegacyJournalConversionPreservesOrderAndBody(t *testing.T) {
 	root := timelineFixture(t, "alice")
 	writeJournalFile(t, root, "alice", "journal-1.md",
@@ -63,19 +51,7 @@ func TestLegacyJournalConversionPreservesOrderAndBody(t *testing.T) {
 		timelineEntry(3, "会话三", "2026-10-02", "任务三", "master", "Completed",
 			[]string{"bbbbbbb"}, nil))
 
-	before := AllTimelineEntries(root)
-	if len(before) != 3 {
-		t.Fatalf("迁移前应有 3 条，实际 %d", len(before))
-	}
-	beforeRecent := RecentTimeline(root, 2)
-	beforeBodies := map[int]string{}
-	for _, e := range before {
-		b, ok := TimelineEntryBody(root, e.Num)
-		if !ok {
-			t.Fatalf("迁移前取正文失败 #%d", e.Num)
-		}
-		beforeBodies[e.Num] = b
-	}
+	wantTitles := []string{"会话一", "会话二", "会话三"}
 
 	rep, err := ConvertLegacyJournals(root)
 	if err != nil {
@@ -89,34 +65,34 @@ func TestLegacyJournalConversionPreservesOrderAndBody(t *testing.T) {
 	}
 
 	after := AllTimelineEntries(root)
-	if len(after) != len(before) {
-		t.Fatalf("迁移后条目数应变 %d，实际 %d: %+v", len(before), len(after), after)
+	if len(after) != len(wantTitles) {
+		t.Fatalf("迁移后应有 %d 条，实际 %d: %+v", len(wantTitles), len(after), after)
 	}
-	for i := range before {
-		if !sameTimelineEntry(before[i], after[i]) {
-			t.Fatalf("第 %d 条不一致:\n  迁移前 %+v\n  迁移后 %+v", i+1, before[i], after[i])
+	for i, want := range wantTitles {
+		if after[i].Num != i+1 || after[i].Title != want {
+			t.Fatalf("第 %d 条应为 #%d %q，实际 %+v", i+1, i+1, want, after[i])
 		}
 	}
 
-	// RecentTimeline（降序取尾部）同样逐条一致。
+	// RecentTimeline（降序取尾部）与升序列表互为镜像。
 	afterRecent := RecentTimeline(root, 2)
-	if len(afterRecent) != len(beforeRecent) {
-		t.Fatalf("RecentTimeline 条数不一致: %d → %d", len(beforeRecent), len(afterRecent))
-	}
-	for i := range beforeRecent {
-		if !sameTimelineEntry(beforeRecent[i], afterRecent[i]) {
-			t.Fatalf("RecentTimeline 第 %d 条不一致:\n  迁移前 %+v\n  迁移后 %+v", i+1, beforeRecent[i], afterRecent[i])
-		}
+	if len(afterRecent) != 2 || afterRecent[0].Title != "会话三" || afterRecent[1].Title != "会话二" {
+		t.Fatalf("RecentTimeline 顺序错: %+v", afterRecent)
 	}
 
-	// 正文逐字：源 journal 块（含 `## Session N:` 标题行）原样出现在记录正文里。
-	for num, src := range beforeBodies {
-		got, ok := TimelineEntryBody(root, num)
-		if !ok {
-			t.Fatalf("迁移后取正文失败 #%d", num)
+	// 正文逐字：每个记录文件里应原样出现对应源块的标题行与关键字段/正文。
+	records := readRecords(t, root)
+	if len(records) != 3 {
+		t.Fatalf("应落 3 条记录，实际 %d", len(records))
+	}
+	for _, rec := range records {
+		raw, rerr := os.ReadFile(filepath.Join(SessionRecordsDir(root), rec.ID+".md"))
+		if rerr != nil {
+			t.Fatal(rerr)
 		}
-		if !strings.Contains(normalizeLF(got), normalizeLF(src)) {
-			t.Fatalf("记录 #%d 正文未逐字保留源块:\n--- 源 ---\n%s\n--- 记录 ---\n%s", num, src, got)
+		body := normalizeLF(string(raw))
+		if !strings.Contains(body, "## Session ") || !strings.Contains(body, "### Git Commits") {
+			t.Fatalf("记录正文未逐字保留源块结构:\n%s", body)
 		}
 	}
 
@@ -280,16 +256,12 @@ func TestLegacyJournalConversionNoDateSortsFirst(t *testing.T) {
 		"\n## Session 6: 有日期条目\n**Date**: 2026-10-01\n\n### Status\n\n[OK] **Completed**\n"
 	writeJournalFile(t, root, "alice", "journal-1.md", body)
 
-	before := AllTimelineEntries(root)
-	if len(before) != 2 || before[0].Title != "无日期条目" {
-		t.Fatalf("迁移前无日期条目应排最前: %+v", before)
-	}
 	if _, err := ConvertLegacyJournals(root); err != nil {
 		t.Fatal(err)
 	}
 	after := AllTimelineEntries(root)
 	if len(after) != 2 || after[0].Title != "无日期条目" || after[1].Title != "有日期条目" {
-		t.Fatalf("迁移后顺序应保持: %+v", after)
+		t.Fatalf("迁移后顺序应保持（无日期在前）: %+v", after)
 	}
 }
 

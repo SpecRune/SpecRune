@@ -572,6 +572,115 @@ func TestImportLegacyRestore(t *testing.T) {
 	}
 }
 
+// TestImportCurrentConvertsLegacyJournal 钉 Phase 4：已是 `.specrune` 的仓库
+// （本仓及任何硬切后尚未迁移历史的仓库）跑 import 也把遗留 journal 转成记录。
+//
+// 这是「转换只挂在旧根路径就不会触发」的缺口回归：读侧已只读记录，若这条路径
+// 不转换，`.specrune/workspace` 里的历史将永远不可见。
+func TestImportCurrentConvertsLegacyJournal(t *testing.T) {
+	a := newImportTestApp(t)
+	root := makeUpstreamProject(t)
+	// 补一条遗留 journal（已是 .specrune 根，没有 .trellis）。
+	journalDir := filepath.Join(root, ".specrune", "workspace", "alice")
+	if err := os.MkdirAll(journalDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	journal := "\n## Session 1: 遗留会话\n**Date**: 2026-10-01\n**Task**: 旧任务\n" +
+		"**Branch**: `master`\n\n### Summary\n\n旧摘要。\n\n### Status\n\n[OK] **Completed**\n"
+	if err := os.WriteFile(filepath.Join(journalDir, "journal-1.md"), []byte(journal), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := runImport(t, a, "--yes", "--developer", "alice", root); err != nil {
+		t.Fatal(err)
+	}
+	out := importOut(t, a)
+	if !strings.Contains(out, "journal → 记录转换") || !strings.Contains(out, "转换 1 条记录") {
+		t.Fatalf("已 .specrune 仓库也应报告 journal 转换:\n%s", out)
+	}
+	recs, _ := filepath.Glob(filepath.Join(root, ".specrune/sessions/*.md"))
+	if len(recs) != 1 {
+		t.Fatalf("应转换出 1 条记录，实际 %d: %v", len(recs), recs)
+	}
+	raw, _ := os.ReadFile(recs[0])
+	if !strings.Contains(string(raw), "legacy_source: alice|1|0") {
+		t.Fatalf("记录应带来源键:\n%s", raw)
+	}
+	// 源 journal 移除（原件在全量备份中）。
+	if _, err := os.Stat(filepath.Join(journalDir, "journal-1.md")); !os.IsNotExist(err) {
+		t.Fatal("源 journal 应已移除")
+	}
+	backupName := findBackupName(t, root)
+	if _, err := os.Stat(filepath.Join(root, ".specrune", backupName,
+		".specrune/workspace/alice/journal-1.md")); err != nil {
+		t.Fatalf("源 journal 原件应在全量备份中: %v", err)
+	}
+}
+
+// TestImportCurrentDryRunPreviewsJournalConversion dry-run 也要预览将转换的条数，
+// 不落盘。
+func TestImportCurrentDryRunPreviewsJournalConversion(t *testing.T) {
+	a := newImportTestApp(t)
+	root := makeUpstreamProject(t)
+	journalDir := filepath.Join(root, ".specrune", "workspace", "alice")
+	if err := os.MkdirAll(journalDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	journal := "\n## Session 1: 遗留会话\n**Date**: 2026-10-01\n\n### Status\n\n[OK] **Completed**\n"
+	if err := os.WriteFile(filepath.Join(journalDir, "journal-1.md"), []byte(journal), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := runImport(t, a, "--dry-run", root); err != nil {
+		t.Fatal(err)
+	}
+	out := importOut(t, a)
+	if !strings.Contains(out, "将转换 1 条遗留 journal 记录") {
+		t.Fatalf("dry-run 应预览将转换条数:\n%s", out)
+	}
+	// 未落盘：记录目录为空、源 journal 原样。
+	if recs, _ := filepath.Glob(filepath.Join(root, ".specrune/sessions/*.md")); len(recs) != 0 {
+		t.Fatalf("dry-run 不得落记录，实际 %v", recs)
+	}
+	if _, err := os.Stat(filepath.Join(journalDir, "journal-1.md")); err != nil {
+		t.Fatal("dry-run 不得移除源 journal")
+	}
+}
+
+// TestImportCurrentConversionIdempotent 重复 import 不新增/不改写记录，且
+// 第二次无遗留 journal 时不再报告转换段。
+func TestImportCurrentConversionIdempotent(t *testing.T) {
+	a := newImportTestApp(t)
+	root := makeUpstreamProject(t)
+	journalDir := filepath.Join(root, ".specrune", "workspace", "alice")
+	if err := os.MkdirAll(journalDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	journal := "\n## Session 1: 幂等会话\n**Date**: 2026-10-01\n\n### Status\n\n[OK] **Completed**\n"
+	if err := os.WriteFile(filepath.Join(journalDir, "journal-1.md"), []byte(journal), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runImport(t, a, "--yes", "--developer", "alice", root); err != nil {
+		t.Fatal(err)
+	}
+	recs1, _ := filepath.Glob(filepath.Join(root, ".specrune/sessions/*.md"))
+	if len(recs1) != 1 {
+		t.Fatalf("首次应转换 1 条，实际 %d", len(recs1))
+	}
+
+	a2 := newImportTestApp(t)
+	if err := runImport(t, a2, "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(importOut(t, a2), "journal → 记录转换") {
+		t.Fatalf("第二次无遗留 journal，不该再报告转换段:\n%s", importOut(t, a2))
+	}
+	recs2, _ := filepath.Glob(filepath.Join(root, ".specrune/sessions/*.md"))
+	if len(recs2) != len(recs1) {
+		t.Fatalf("重复 import 不应新增记录: %d → %d", len(recs1), len(recs2))
+	}
+}
+
 func TestImportLegacyMergeExistingSpecrune(t *testing.T) {
 	a := newImportTestApp(t)
 	root := makeLegacyProject(t)

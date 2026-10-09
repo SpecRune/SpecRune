@@ -45,12 +45,21 @@
 - [ ] 验证：迁移前后 `session log` 条目数与顺序逐条 diff 相等（AC 1）；
   `session show` 正文逐字相等（AC 2）；重复 import 无新增（AC 4）。
 
-## Phase 4 读侧收敛 + 删 legacy
+## Phase 4 读侧收敛（含补齐 .specrune 路径转换 + 删 legacy 读）
 
-- [ ] `timeline.go:collectTimeline` 只读记录；删 legacy 段与死代码（design §8 清单）。
-- [ ] 排序键退化为 `when` → `tie`。
+- [ ] **补齐转换入口（关键）**：本仓已是 `.specrune` 且仍有 `.specrune/workspace/Jia Sui/journal-1.md`
+  （61 条）。转换只挂在 `.trellis` 旧根路径（`cmdImportLegacy`）时**不会触发**。给 `cmdImportCurrent`
+  （`.specrune` 补缺路径）也加**幂等**的 journal→记录转换（`legacy_source` 已可判重），使任何
+  `.specrune` 仓库跑 `import` 即可转换遗留 journal。
+- [ ] **迁移而非删除**：转换器 `legacyjournal.go` 复用 `journalFiles` / `splitTimelineEntries` /
+  `parseTimelineEntry` / `journalFileNum` / `journalTrailingRe` / `sessionHeadingRe`——这些**保留**
+  （必要时移入 `legacyjournal.go`），只删 `timeline.go` 读侧的 legacy 用法。design §8 清单按
+  「删读侧引用」理解，别把转换器依赖的解析函数一起删掉。
+- [ ] `timeline.go:collectTimeline` 只读记录；删 legacy 段；排序键退化为 `when` → `tie`。
 - [ ] `sessionRecordNum` / `TimelineEntryBody` 跟随。
-- [ ] 补 `.specrune/sessions/` 进 `ProtectedPaths` 与 hash 排除（修孤儿误报缺口）。
+- [ ] 补 `.specrune/sessions/` 进 `ProtectedPaths` 与 hash 排除（修孤儿误报缺口，PRD R7）。
+- [ ] **本仓 dogfood**：用新二进制对本仓跑一次迁移（或等价一次性转换），确认 61 条 journal 变成记录、
+  `session log` 顺序不变、`workspace/` 清空、原件在 `.backup-*`。
 - [ ] 验证：`cd core; go test ./...`；`specrune session log` / `context` 正常。
 
 ## Phase 5 规格与文档同步
