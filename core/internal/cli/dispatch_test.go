@@ -91,6 +91,8 @@ func TestDispatchWritesRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Rel 返回原生分隔符（Windows 为 \），断言基准是 ToSlash 形态，归一后再比。
+	rel = filepath.ToSlash(rel)
 	if want := filepath.ToSlash(filepath.Join(".trellis", "tasks", taskRef, ".dispatch", "auth-flow.json")); rel != want {
 		t.Fatalf("底单相对路径 %q，want %q", rel, want)
 	}
@@ -269,6 +271,8 @@ func TestDispatchRecordPathCanonicalForm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 同 :94：Rel 的原生分隔符与 ToSlash 断言基准不是同一形态。
+	rel = filepath.ToSlash(rel)
 	if wantRel := filepath.ToSlash(filepath.Join(".trellis", "tasks", taskRef, ".dispatch", "canonical-form.json")); rel != wantRel {
 		t.Fatalf("底单应落在 %s 任务下（%q），得到 %q", taskRef, wantRel, rel)
 	}

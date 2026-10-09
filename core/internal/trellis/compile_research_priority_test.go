@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 )
 
 // compile_research_priority_test.go 锁住需求规格 §57：research 装配的
@@ -194,8 +193,7 @@ func TestDispatchBlankDoesNotInheritStalePriority(t *testing.T) {
 	if _, err := Dispatch(root, taskDir, "desktop-remote-terminal", nil); err != nil {
 		t.Fatal(err)
 	}
-	// created_at 是秒精度：隔开两单让「最新」判定不落进同秒并列。
-	time.Sleep(1100 * time.Millisecond)
+	// 连发两单，靠亚秒精度让「最新」判定确定指向后一单（曾用 Sleep 隔开）。
 	rec, err := Dispatch(root, taskDir, "plain-topic", nil)
 	if err != nil {
 		t.Fatal(err)
