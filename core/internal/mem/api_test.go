@@ -3,10 +3,12 @@ package mem
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // =============================================================================
@@ -373,6 +375,165 @@ func TestAPISearchMemSessions(t *testing.T) {
 			t.Fatalf("展示匹配数 = %d, want 1", len(result.Matches))
 		}
 	})
+
+	t.Run("广度优先：注入型词频会话不压过真讨论会话（issue #9）", func(t *testing.T) {
+		isolateHome(t)
+		injectedID, discussionID := seedSearchRankingFixtures(t)
+
+		result := SearchMemSessions("zebra", Filter{Platform: "claude", Cwd: projectCwd, Limit: new(50)}, false)
+		if len(result.Matches) != 2 {
+			t.Fatalf("匹配数 = %d, want 2", len(result.Matches))
+		}
+		if result.Matches[0].Session.ID != discussionID {
+			t.Fatalf("首位 = %q, want %q（广度大的真讨论会话）",
+				result.Matches[0].Session.ID, discussionID)
+		}
+		for _, m := range result.Matches {
+			if m.Session.ID != injectedID {
+				continue
+			}
+			// 轮级计数：300 次重复只算 1 轮，不是 300。
+			if m.Hit.UserCount != 1 || m.Hit.Count != 1 {
+				t.Fatalf("注入会话命中 = count=%d user=%d, want 1/1（轮级）",
+					m.Hit.Count, m.Hit.UserCount)
+			}
+		}
+	})
+
+	t.Run("同广度按密度破平：更聚焦的短会话排前", func(t *testing.T) {
+		isolateHome(t)
+		denseID, _ := seedSearchDensityFixtures(t)
+
+		result := SearchMemSessions("zebra", Filter{Platform: "claude", Cwd: projectCwd, Limit: new(50)}, false)
+		if len(result.Matches) != 2 {
+			t.Fatalf("匹配数 = %d, want 2", len(result.Matches))
+		}
+		// 前提：两份广度相同（各 1 个用户命中轮），密度才成为唯一区分。
+		if result.Matches[0].Score != result.Matches[1].Score {
+			t.Fatalf("两份广度应相同，得到 %v / %v",
+				result.Matches[0].Score, result.Matches[1].Score)
+		}
+		if result.Matches[0].Session.ID != denseID {
+			t.Fatalf("首位 = %q, want %q（同广度下密度高的短会话）",
+				result.Matches[0].Session.ID, denseID)
+		}
+	})
+}
+
+// seedSearchRankingFixtures 铺两份用于「广度优先」回归的 Claude 会话，返回
+// （注入型 id, 讨论型 id）。
+//
+//   - 注入型：2 轮，首轮用户把 zebra 连写 300 次，次轮助手无关。轮级计数下
+//     UserCount=1、Count=1，广度=3；密度=3/2=1.5。
+//   - 讨论型：40 轮，6 个用户轮 + 8 个助手轮各出现一次 zebra，共 14 命中轮。
+//     广度=3*6+8=26；密度=26/40=0.65。
+//
+// 旧版实现（token 出现次数 + 密度主排序）下注入型得分 (3*300+0)/2 = 450 压过
+// 讨论型的 (3*6+8)/40 = 0.65，正是 issue #9 的复现；改广度优先后讨论型
+// 26 > 3 排首位，密度只用于同广度破平。
+func seedSearchRankingFixtures(t *testing.T) (injectedID, discussionID string) {
+	t.Helper()
+	injectedID = "search-rank-injected"
+	discussionID = "search-rank-discussion"
+
+	userLine := func(cwd, text string) map[string]any {
+		return map[string]any{
+			"type": "user", "cwd": cwd,
+			"message": map[string]any{"role": "user", "content": text},
+		}
+	}
+	asstLine := func(text string) map[string]any {
+		return map[string]any{
+			"type": "assistant",
+			"message": map[string]any{"role": "assistant", "content": []any{
+				map[string]any{"type": "text", "text": text},
+			}},
+		}
+	}
+
+	writeJSONL(t, filepath.Join(claudeProjectDirFromCwd(projectCwd), injectedID+".jsonl"), []any{
+		userLine(projectCwd, strings.Repeat("zebra ", 300)),
+		asstLine("no relevant keyword here"),
+	})
+
+	userHit := map[int]bool{0: true, 2: true, 4: true, 6: true, 8: true, 10: true}
+	asstHit := map[int]bool{1: true, 3: true, 5: true, 7: true, 9: true, 11: true, 13: true, 15: true}
+	var discussion []any
+	for i := 0; i < 40; i++ {
+		if i%2 == 0 {
+			text := fmt.Sprintf("filler user turn %d", i)
+			if userHit[i] {
+				text = fmt.Sprintf("zebra topic user turn %d", i)
+			}
+			discussion = append(discussion, userLine(projectCwd, text))
+			continue
+		}
+		text := fmt.Sprintf("filler assistant turn %d", i)
+		if asstHit[i] {
+			text = fmt.Sprintf("zebra topic assistant turn %d", i)
+		}
+		discussion = append(discussion, asstLine(text))
+	}
+	writeJSONL(t, filepath.Join(claudeProjectDirFromCwd(projectCwd), discussionID+".jsonl"), discussion)
+
+	return injectedID, discussionID
+}
+
+// seedSearchDensityFixtures 铺两份广度相同、密度不同的 Claude 会话，返回
+// （高密度 id, 低密度 id）。
+//
+//   - 高密度：3 轮，1 个用户命中轮 → 广度 3、密度 3/3=1.0。
+//   - 低密度：30 轮，1 个用户命中轮 → 广度 3、密度 3/30=0.1。
+//
+// 两份广度相同，唯一能区分先后的是密度破平。低密度那份文件 mtime 更晚
+// （Recency 更近），所以一旦排序丢掉密度这一级，Recency 会把低密度推到首位，
+// 用例即红。
+func seedSearchDensityFixtures(t *testing.T) (denseID, sparseID string) {
+	t.Helper()
+	denseID = "search-density-dense"
+	sparseID = "search-density-sparse"
+
+	userLine := func(text string) map[string]any {
+		return map[string]any{
+			"type": "user", "cwd": projectCwd,
+			"message": map[string]any{"role": "user", "content": text},
+		}
+	}
+	asstLine := func(text string) map[string]any {
+		return map[string]any{
+			"type": "assistant",
+			"message": map[string]any{"role": "assistant", "content": []any{
+				map[string]any{"type": "text", "text": text},
+			}},
+		}
+	}
+
+	dir := claudeProjectDirFromCwd(projectCwd)
+	denseFile := filepath.Join(dir, denseID+".jsonl")
+	writeJSONL(t, denseFile, []any{
+		userLine("zebra in a short focused session"),
+		asstLine("filler one"),
+		userLine("filler two"),
+	})
+
+	sparse := []any{userLine("zebra once in a long rambling session")}
+	for i := 0; i < 29; i++ {
+		sparse = append(sparse, asstLine(fmt.Sprintf("filler %d", i)))
+	}
+	sparseFile := filepath.Join(dir, sparseID+".jsonl")
+	writeJSONL(t, sparseFile, sparse)
+
+	// Updated（即 Recency）取自文件 mtime（platform_claude.go），显式钉死它，
+	// 避免两次写入落在同一毫秒时用例变得不确定。
+	base := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(denseFile, base, base); err != nil {
+		t.Fatal(err)
+	}
+	later := base.Add(time.Minute)
+	if err := os.Chtimes(sparseFile, later, later); err != nil {
+		t.Fatal(err)
+	}
+	return denseID, sparseID
 }
 
 // -----------------------------------------------------------------------------

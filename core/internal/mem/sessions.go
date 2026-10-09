@@ -299,7 +299,8 @@ func ListMemSessions(f Filter, onWarning func(Warning)) []Session {
 }
 
 // SearchMemSessions 在所有匹配会话的清洗后对话上做多 token AND 检索，
-// 按加权密度排序。Matches 截断到 limit，TotalMatches 是完整命中数。
+// 按加权讨论广度排序（同广度按密度破平）。Matches 截断到 limit，
+// TotalMatches 是完整命中数。
 func SearchMemSessions(keyword string, f Filter, includeChildren bool) SearchResult {
 	f = f.Resolve()
 	w := &Warnings{}
@@ -354,15 +355,17 @@ func SearchMemSessions(keyword string, f Filter, includeChildren bool) SearchRes
 		}
 	}()
 
-	// 与上游同一套偏序：先比加权密度，再比命中总数，最后比时间。三级都是
-	// 为了「同一批结果里哪个更值得先看」，所以全部是降序。
+	// 三级降序：先比广度（讨论该主题的轮数越多越靠前），同广度再比密度
+	// （更聚焦的会话靠前），最后比最近活跃。三级都是为了「同一批结果里
+	// 哪个更值得先看」，全部降序。密度从旧版的主排序键降为破平信号——
+	// 旧版实测让 2 轮 100% 命中的注入型压过 40 轮 35% 命中的真讨论（issue #9）。
 	sort.SliceStable(matches, func(i, j int) bool {
 		a, b := matches[i], matches[j]
 		if a.Score != b.Score {
 			return a.Score > b.Score
 		}
-		if a.Hit.Count != b.Hit.Count {
-			return a.Hit.Count > b.Hit.Count
+		if da, db := relevanceDensity(a.Hit), relevanceDensity(b.Hit); da != db {
+			return da > db
 		}
 		return jsLocaleCompare(Recency(a.Session), Recency(b.Session)) > 0
 	})
