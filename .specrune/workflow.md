@@ -70,8 +70,8 @@ Each finished session writes its own file. The record is the authoritative
 memory of what happened, written at the end of a session. It is not a changelog
 of code — that is what git history is for. Read it back with
 `specrune session log`. Legacy `workspace/<developer>/` journals and indexes
-are frozen read-only history; they are merged into the same timeline, and no
-index file is generated.
+are migrated into these records by `specrune import`; the runtime reads
+records only, and no index file is generated.
 
 ### Active Task
 

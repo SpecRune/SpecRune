@@ -19,9 +19,9 @@
 //	.specrune/tasks/<MM-DD-slug>/check.jsonl      同上
 //	.specrune/tasks/<MM-DD-slug>/research/*.md    调研产物
 //	.specrune/tasks/archive/<YYYY-MM>/...         归档
-//	.specrune/sessions/<id>.md                    逐会话权威记录（需求规格 §49）
-//	.specrune/workspace/<dev>/index.md            个人索引（旧，只读历史）
-//	.specrune/workspace/<dev>/journal-N.md        会话日志（旧，只读历史）
+//	.specrune/sessions/<id>.md                    逐会话权威记录（需求规格 §51）
+//	.specrune/workspace/<dev>/index.md            个人索引（旧；由 import 迁移为记录 §54）
+//	.specrune/workspace/<dev>/journal-N.md        会话日志（旧；由 import 迁移为记录 §54）
 //	.specrune/.runtime/sessions/<key>.json        会话级活跃任务指针
 package trellis
 
