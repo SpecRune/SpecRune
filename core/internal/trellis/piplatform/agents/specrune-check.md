@@ -35,6 +35,10 @@ The context you were given already contains materialized copies of those files.
 3. Logic changes with no test, or with a test too weak to catch the bug.
 4. Assumptions about paths, shells, encodings, or line endings that only hold
    on the machine the code was written on.
+5. Research conclusions consumed against their evidence card: `INCONCLUSIVE`
+   read as established, `NOT_FOUND` papered over with assumptions, or a
+   `revision` stale enough that the cited lines may have moved without
+   re-verification.
 
 ## What to do
 

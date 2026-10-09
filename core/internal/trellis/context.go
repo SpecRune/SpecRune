@@ -173,8 +173,12 @@ type CompileParams struct {
 	// TaskRef 为空时尝试用当前会话的活跃任务
 	TaskRef string
 	// Agent 取 "implement" | "check" | "research" | ""（默认 implement）
-	Agent      string
-	ContextKey string
+	Agent string
+	// PriorityPkgs 是主题优先的规范包名（§57，仅 research 生效）：
+	// 加权轮转中这些包吞吐×2。与实际 spec 目录取交集，拼错的进
+	// Warnings——以为优先了实际没有，必须出声。
+	PriorityPkgs []string
+	ContextKey   string
 	// Budget 覆盖 max_total_bytes；0 表示用配置默认值
 	Budget int
 }
@@ -301,7 +305,32 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	// res.Warnings 只走 stderr——子代理读不到 stderr。
 	var manifestWarnings []string
 	if agent == "research" {
-		cands = researchCandidates(repoRoot)
+		// 两本账闭环（§57）：未显式声明优先包（nil）时，采用本任务最近
+		// 一张派发底单的有效集——dispatch 落账与 compile 消账共用同一份
+		// 信号，派发命令只要带 --task（三平台扩展现状如此）就自动闭环。
+		// 显式 --package 优先，底单不覆盖人的决定；采用来源必须出声
+		// （Warnings），静默加权等于让对账失真。
+		if p.PriorityPkgs == nil {
+			if pkgs, recRel := latestDispatchPriority(repoRoot, taskDir); len(pkgs) > 0 {
+				p.PriorityPkgs = pkgs
+				res.Warnings = append(res.Warnings, fmt.Sprintf(
+					"已采用派发底单 %s 的优先包（--package 未显式声明）: %s", recRel, strings.Join(pkgs, ", ")))
+			}
+		}
+		priority := make(map[string]bool, len(p.PriorityPkgs))
+		if len(p.PriorityPkgs) > 0 {
+			// 拼错的包名告警不静默（§57）：以为优先了实际没有比不传更糟。
+			known := specPackageNames(repoRoot)
+			for _, name := range p.PriorityPkgs {
+				if !known[name] {
+					res.Warnings = append(res.Warnings,
+						fmt.Sprintf("优先包 %q 不在规范目录里（可用：见 specrune packages），已忽略", name))
+					continue
+				}
+				priority[name] = true
+			}
+		}
+		cands = researchCandidates(repoRoot, priority)
 	} else if taskDir != "" {
 		// 告警必须收下：readManifest 刻意构造了「清单不存在」与「读取失败」
 		// 两种不同的失败（见其 428/430 行），丢弃返回值等于把它们一起丢进
@@ -316,6 +345,18 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 			"没有可用的任务目录，本次只注入任务无关的规范上下文。")
 	}
 	cands = dedupeCandidates(cands)
+
+	// §49.1：消费前强制版本核对。HEAD 懒查一次——多数编译没有 research
+	// 条目，不该为它们白跑一次 git；空串（非 git）让过期标注整体跳过。
+	var headRev string
+	headKnown := false
+	headOf := func() string {
+		if !headKnown {
+			headRev = headRevision(repoRoot)
+			headKnown = true
+		}
+		return headRev
+	}
 
 	budget := &Budget{MaxTotal: maxTotal}
 	var parts []string
@@ -345,6 +386,24 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 					Bytes:  m.Original,
 				})
 			} else {
+				// §49.1：卡锚定的 rev 落后 HEAD 时，警告写进注入块首段——
+				// 「过期」不可能不被看见。重核动作仍归 agent，core 只做
+				// 提示词覆盖不了的版本差计算。
+				if notice := researchStaleNotice(repoRoot, m, headOf); notice != "" {
+					// 预算护栏：notice 是在物化判定之后加的账，无条件插入
+					// 会顶穿 max_total_bytes——放不下时降级为 res.Warnings，
+					// fail-visible 但不破顶。
+					if budget.HasRoom(len(notice) + 1) {
+						m.Block = insertAfterHeader(m.Block, notice)
+						m.Bytes += len(notice) + 1
+						budget.Add(len(notice) + 1)
+						res.Warnings = append(res.Warnings, fmt.Sprintf(
+							"research 报告已过期，注入块内已标注（§49.1）: %s", m.Rel))
+					} else {
+						res.Warnings = append(res.Warnings, fmt.Sprintf(
+							"research 报告已过期，但注入预算已耗尽，块内未能标注（§49.1）: %s", m.Rel))
+					}
+				}
 				res.Entries = append(res.Entries, SnapshotEntry{
 					File:      m.Rel,
 					Reason:    m.Reason,
@@ -647,16 +706,21 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 	return out
 }
 
-// researchCandidates 返回研究代理的候选：规范目录树概览。
+// researchCandidates 返回研究代理的候选：规范目录树概览（§54/§57）。
 //
 // 研究代理不要求任务目录，它的价值在于「先看清项目有哪些规范」，
-// 所以候选就是 spec 树本身。
-func researchCandidates(repoRoot string) []candidate {
+// 所以候选就是 spec 树本身。形态是文件级候选跨包加权轮转：包内
+// index.md 优先（其余字典序），跨包按包名字典序交错——优先包（§57：
+// --package 声明或 slug 提升的主题信号）每轮取 1 个、普通包每 2 轮
+// 取 1 个（吞吐×2），无优先包时逐位退化为 §54 纯轮转。预算截断时
+// 每包至少入口文件先进入，调查员拿全仓地图、细节按需自读。曾经的
+// 包级先到先得让字典序靠前的包吃光预算、其余包整包降级索引行，
+// 装配供给与调研对象错位（dropped 仍如实记录，语义不变）。
+func researchCandidates(repoRoot string, priority map[string]bool) []candidate {
 	specRoot := SpecDir(repoRoot, "")
 	if info, err := os.Stat(specRoot); err != nil || !info.IsDir() {
 		return nil
 	}
-	var out []candidate
 	pkgs, err := os.ReadDir(specRoot)
 	if err != nil {
 		return nil
@@ -668,15 +732,102 @@ func researchCandidates(repoRoot string) []candidate {
 		}
 	}
 	sort.Strings(names)
+	// 每包展开文件级候选：文件筛选复用 directoryMarkdown，保证与 manifest
+	// 声明 directory 时的展开规则一致；index.md 提到首位。
+	groups := make([]pkgGroup, 0, len(names))
 	for _, name := range names {
-		rel := DirWorkflow + "/" + DirSpec + "/" + name
-		out = append(out, candidate{
-			Rel:         rel,
-			Source:      "scope",
-			Reason:      "规范包 " + name,
-			Kind:        "directory",
-			HeaderLabel: rel,
-		})
+		mds, merr := directoryMarkdown(filepath.Join(specRoot, name))
+		if merr != nil || len(mds) == 0 {
+			continue
+		}
+		for i, md := range mds {
+			if md == "index.md" && i > 0 {
+				mds = append([]string{"index.md"}, append(mds[:i:i], mds[i+1:]...)...)
+				break
+			}
+		}
+		files := make([]candidate, 0, len(mds))
+		for _, md := range mds {
+			rel := DirWorkflow + "/" + DirSpec + "/" + name + "/" + md
+			files = append(files, candidate{
+				Rel:         rel,
+				Source:      "scope",
+				Reason:      "规范包 " + name,
+				Kind:        "file",
+				HeaderLabel: rel,
+			})
+		}
+		groups = append(groups, pkgGroup{files: files, priority: priority[name]})
+	}
+	return interleaveGroups(groups)
+}
+
+// specPackageNames 返回 spec 树下的包目录名集合（§57 优先信号的校验源）。
+func specPackageNames(repoRoot string) map[string]bool {
+	out := map[string]bool{}
+	entries, err := os.ReadDir(SpecDir(repoRoot, ""))
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			out[e.Name()] = true
+		}
+	}
+	return out
+}
+
+// pkgGroup 是一轮转组：一个规范包的文件级候选 + 它是否为主题优先包。
+type pkgGroup struct {
+	files    []candidate
+	priority bool
+}
+
+// interleaveGroups 把多组候选加权轮转交错（§57）：优先组每轮各取第
+// round 个，普通组每 2 轮取第 round/2 个——声明包吞吐翻倍；无优先组时
+// 普通组逐轮取第 round 个，与 §54 的纯轮转逐位一致（回归测试双锁）。
+// 组内相对序不变；round=0 时普通组同样取到自己的 index.md，保底不破。
+// 循环上限预先算定而不是靠「空轮退出」：优先组先取尽时奇数轮天然为空
+// （普通组只在偶数轮取），那不是全部取尽。
+func interleaveGroups(groups []pkgGroup) []candidate {
+	hasPriority := false
+	for _, g := range groups {
+		if g.priority {
+			hasPriority = true
+			break
+		}
+	}
+	maxRound := 0
+	for _, g := range groups {
+		limit := len(g.files)
+		if hasPriority && !g.priority {
+			limit *= 2
+		}
+		maxRound = max(maxRound, limit)
+	}
+	var out []candidate
+	for round := 0; round < maxRound; round++ {
+		for _, g := range groups {
+			if g.priority && round < len(g.files) {
+				out = append(out, g.files[round])
+			}
+		}
+		if hasPriority {
+			if round%2 == 0 {
+				idx := round / 2
+				for _, g := range groups {
+					if !g.priority && idx < len(g.files) {
+						out = append(out, g.files[idx])
+					}
+				}
+			}
+		} else {
+			for _, g := range groups {
+				if round < len(g.files) {
+					out = append(out, g.files[round])
+				}
+			}
+		}
 	}
 	return out
 }
@@ -789,6 +940,61 @@ func materializeDirectory(repoRoot string, c candidate, budget *Budget, maxFile,
 		}
 	}
 	return out
+}
+
+// isResearchDoc 判定一条候选是否 research 报告（§49.1）：路径在
+// .trellis/tasks/<task>/research/ 下的文件。不问来源——manifest 引用、
+// scope 追加、目录展开进来的都算，消费侧只认路径。
+func isResearchDoc(rel string) bool {
+	return strings.HasPrefix(rel, DirWorkflow+"/"+DirTasks+"/") &&
+		strings.Contains(rel, "/"+DirResearch+"/")
+}
+
+// researchStaleNotice 按 §49.1 判定一份已物化的 research 报告是否过期，
+// 过期则返回注入块内的警告文本；空串表示不标注——无卡（旧格式，
+// doctor 已单独警告）、卡缺 revision、非 git（head 为空串）或锚定的
+// rev 与当前 HEAD 相符（等值或短缩写前缀）。全部 fail-soft：环境问题
+// 与「没写卡」都不是过期。
+func researchStaleNotice(repoRoot string, m materialized, head func() string) string {
+	if !isResearchDoc(m.Rel) {
+		return ""
+	}
+	data, err := readContained(repoRoot, filepath.Join(repoRoot, filepath.FromSlash(m.Rel)))
+	if err != nil {
+		return ""
+	}
+	card := parseEvidenceCard(string(data))
+	cardRev := strings.TrimSpace(card.revision)
+	if !card.has || cardRev == "" {
+		return ""
+	}
+	cur := head()
+	// 缩写也算新鲜：卡里的 revision 可能是 HEAD 的缩写形态（手写卡、
+	// 外部工具落盘都常见 7~12 位短 rev），与 HEAD 等值或为其前缀都算
+	// 锚定当前——全量比对会把短 rev 永久误标过期。
+	if cur == "" || cardRev == cur || strings.HasPrefix(cur, cardRev) {
+		return ""
+	}
+	return fmt.Sprintf("> [Trellis] 证据卡过期（§49.1）：报告锚定 rev %s，当前 HEAD %s。"+
+		"引用的 file:line 可能已漂移——先重核再依赖；重核不通过按未确立处理（§47.2 过期不猜）。",
+		shortRev(cardRev), shortRev(cur))
+}
+
+// insertAfterHeader 把警告插进注入块标题行之后——警告要出现在报告正文的
+// 第一段，agent 想跳过都跳不掉（§49.1 的全部意义）。
+func insertAfterHeader(block, notice string) string {
+	header, rest, _ := strings.Cut(block, "\n")
+	return header + "\n" + notice + "\n" + rest
+}
+
+// shortRev 缩写 rev 到 12 位：警告是给人/agent 扫读的，全 40 位只会把
+// 两个 rev 的对比埋掉。新鲜比对容忍卡侧短缩写（前缀即锚定当前，见
+// researchStaleNotice），缩写在文案里也只有展示意义（§49.1）。
+func shortRev(rev string) string {
+	if len(rev) > 12 {
+		return rev[:12]
+	}
+	return rev
 }
 
 // readContained 读取文件，并保证它没有通过符号链接逃出仓库。

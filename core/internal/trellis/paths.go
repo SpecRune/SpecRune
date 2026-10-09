@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -40,6 +41,7 @@ const (
 	DirArchive   = "archive"
 	DirSpec      = "spec"
 	DirGuides    = "guides"
+	DirDispatch  = ".dispatch"
 
 	FileDeveloper   = ".developer"
 	FileCurrentTask = ".current-task"
@@ -117,6 +119,57 @@ func FindRepoRoot(start string) string {
 		}
 		cur = parent
 	}
+}
+
+// NormalizeRepoRoot 把仓库根归一到真实形态：EvalSymlinks 之后，在大小写
+// 不敏感卷（darwin/windows）上再逐段大小写归一。EvalSymlinks 不纠正
+// 大小写——以别名形态（如小写 specrune，真名 SpecRune）cd 进仓库时，
+// 进入形态会原样穿透全链路，落盘路径（底单/快照）与 canonical 路径的
+// 字符串对账在形态漂移时静默失配。linux 大小写敏感，跳过第二步。
+// 路径段不存在时保留字面段（容忍「init 时目录还不存在」）。
+func NormalizeRepoRoot(root string) string {
+	if root == "" {
+		return root
+	}
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		resolved = root
+	}
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		return resolved
+	}
+	return caseCorrectPath(resolved)
+}
+
+// caseCorrectPath 逐段纠正路径大小写：每段在已归一前缀下用 ReadDir 找
+// EqualFold 的真实目录名。大小写不敏感卷上不可能存在两个互为 EqualFold
+// 的目录项，所以首个匹配即唯一。段缺失（不存在/父目录不可读）保留字面段。
+func caseCorrectPath(p string) string {
+	p = filepath.Clean(p)
+	sep := string(filepath.Separator)
+	vol := filepath.VolumeName(p)
+	cur := vol + sep
+	for _, seg := range strings.Split(strings.TrimPrefix(p, vol+sep), sep) {
+		if seg == "" {
+			continue
+		}
+		cur = filepath.Join(cur, caseLookupDir(cur, seg))
+	}
+	return cur
+}
+
+// caseLookupDir 在 dir 里找与 name 大小写不敏感等值的真实目录项名。
+func caseLookupDir(dir, name string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return name
+	}
+	for _, e := range entries {
+		if e.IsDir() && strings.EqualFold(e.Name(), name) {
+			return e.Name()
+		}
+	}
+	return name
 }
 
 // WorkflowDir 返回 `.trellis` 的绝对路径。

@@ -1,0 +1,226 @@
+package trellis
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// doctor_test.go 覆盖需求规格 §48：manifest 引用悬空、坏卡、证据悬空、
+// 无卡 fail-soft 与 --fix 自动补卡、archive 豁免。
+
+func newDoctorRepo(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, DirWorkflow, DirTasks, "t-doc"), 0o700); err != nil {
+		t.Fatalf("建任务目录失败: %v", err)
+	}
+	return root
+}
+
+func writeReport(t *testing.T, root, name, content string) {
+	t.Helper()
+	dir := filepath.Join(TasksDir(root), "t-doc", DirResearch)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatalf("建 research/ 失败: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+		t.Fatalf("写报告失败: %v", err)
+	}
+}
+
+// writeManifest 复用 compile_admission_test.go 的既有 helper。
+
+func hasPrefixIn(list []string, prefix string) bool {
+	for _, s := range list {
+		if strings.HasPrefix(s, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestDoctorHappyPath(t *testing.T) {
+	root := newDoctorRepo(t)
+	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "spec.md"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeReport(t, root, "a.md", "---\nstatus: VERIFIED            # 三选一\nsources:\n  - path: docs/spec.md\n    lines: 1-2\n  - path: https://github.com/example/orca/blob/3268760/src/main/ssh/relay-protocol.ts\nrevision: a1b2c3d\n---\n\n# 结论\n")
+	writeManifest(t, root, "t-doc", "implement", `{"file":".trellis/tasks/t-doc/research/a.md","reason":"r"}`)
+
+	res, err := Doctor(root, false)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if !res.OK() || len(res.Warnings) != 0 || len(res.Fixed) != 0 {
+		t.Fatalf("合法卡应全绿，实际 errors=%v warnings=%v fixed=%v", res.Errors, res.Warnings, res.Fixed)
+	}
+}
+
+func TestDoctorNoCardWarnThenFix(t *testing.T) {
+	root := newDoctorRepo(t)
+	writeReport(t, root, "old.md", "# 旧格式报告\n没有卡。\n")
+
+	res, err := Doctor(root, false)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if !res.OK() {
+		t.Fatalf("无卡是 warning 不是 error: %v", res.Errors)
+	}
+	if !hasPrefixIn(res.Warnings, ".trellis/tasks/t-doc/research/old.md") {
+		t.Fatalf("缺无卡警告: %v", res.Warnings)
+	}
+
+	res, err = Doctor(root, true)
+	if err != nil {
+		t.Fatalf("Doctor --fix: %v", err)
+	}
+	if !res.OK() || len(res.Fixed) != 1 {
+		t.Fatalf("应补 1 张卡: errors=%v fixed=%v", res.Errors, res.Fixed)
+	}
+	raw, err := os.ReadFile(filepath.Join(TasksDir(root), "t-doc", DirResearch, "old.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(raw)
+	if !strings.HasPrefix(got, "---\nstatus: INCONCLUSIVE\nsources: []\nrevision: ") {
+		t.Fatalf("补卡头不对: %q", got[:80])
+	}
+	if !strings.Contains(got, "auto: true\n---\n# 旧格式报告") {
+		t.Fatalf("补卡应前置且保留原文: %q", got)
+	}
+
+	// 补出的卡必须被后续运行当作合法卡：不再警告、不重复补。
+	res, err = Doctor(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.OK() || len(res.Warnings) != 0 {
+		t.Fatalf("auto 卡应合法: errors=%v warnings=%v", res.Errors, res.Warnings)
+	}
+}
+
+func TestDoctorBadCards(t *testing.T) {
+	root := newDoctorRepo(t)
+	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "spec.md"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name   string
+		body   string
+		errHas string
+	}{
+		{"status 非三值", "---\nstatus: FOUND\nsources: []\nrevision: abc\n---\nx", "非三值"},
+		{"VERIFIED 空 sources 列表", "---\nstatus: VERIFIED\nsources: []\nrevision: abc\n---\nx", "sources 为空"},
+		{"VERIFIED 缺 sources 键", "---\nstatus: VERIFIED\nrevision: abc\n---\nx", "sources 为空"},
+		{"revision 缺失", "---\nstatus: NOT_FOUND\nsources: []\n---\nx", "revision 缺失"},
+		{"条目缺 path", "---\nstatus: VERIFIED\nsources:\n  - file: docs/spec.md\nrevision: abc\n---\nx", "条目缺 path"},
+		{"证据悬空", "---\nstatus: VERIFIED\nsources:\n  - path: docs/gone.md\nrevision: abc\n---\nx", "证据悬空"},
+	}
+	for _, tc := range cases {
+		writeReport(t, root, tc.name+".md", tc.body)
+	}
+	res, err := Doctor(root, false)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if res.OK() {
+		t.Fatalf("坏卡应报 error: %v", res)
+	}
+	for _, tc := range cases {
+		if !hasPrefixIn(res.Errors, ".trellis/tasks/t-doc/research/"+tc.name+".md") {
+			t.Errorf("%s: 未报出（期望含 %q）: %v", tc.name, tc.errHas, res.Errors)
+		}
+	}
+}
+
+func TestDoctorManifestDangling(t *testing.T) {
+	root := newDoctorRepo(t)
+	writeManifest(t, root, "t-doc", "implement", `{"file":".trellis/tasks/t-doc/research/gone.md","reason":"r"}`)
+	writeManifest(t, root, "t-doc", "check", `{"file":".trellis/spec/gone.md","reason":"r"}`)
+
+	res, err := Doctor(root, false)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if !hasPrefixIn(res.Errors, ".trellis/tasks/t-doc/implement.jsonl") || !hasPrefixIn(res.Errors, ".trellis/tasks/t-doc/check.jsonl") {
+		t.Fatalf("两份 manifest 悬空都应报出: %v", res.Errors)
+	}
+}
+
+func TestDoctorArchiveAndEmptyExempt(t *testing.T) {
+	root := newDoctorRepo(t)
+	// archive 下的旧报告不改写、不追责（§48.1）。
+	archDir := filepath.Join(ArchiveDir(root), "2026-10", "t-old", DirResearch)
+	if err := os.MkdirAll(archDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(archDir, "old.md"), []byte("# 无卡旧档\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Doctor(root, false)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if !res.OK() || len(res.Warnings) != 0 {
+		t.Fatalf("archive 应豁免: errors=%v warnings=%v", res.Errors, res.Warnings)
+	}
+
+	empty := t.TempDir()
+	res, err = Doctor(empty, false)
+	if err != nil {
+		t.Fatalf("空项目 Doctor: %v", err)
+	}
+	if !res.OK() {
+		t.Fatalf("空项目应恒绿: %v", res.Errors)
+	}
+}
+
+func TestParseEvidenceCard(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want evidenceCard
+	}{
+		{
+			name: "模板示例卡（带行内注释）",
+			in:   "---\nstatus: VERIFIED            # VERIFIED | INCONCLUSIVE | NOT_FOUND\nsources:                    # files\n  - path: core/x.go\n    lines: 654-682\nrevision: a1b2c3d           # git rev\n---\n",
+			want: evidenceCard{has: true, status: "VERIFIED", revision: "a1b2c3d", paths: []string{"core/x.go"}},
+		},
+		{
+			name: "无 frontmatter",
+			in:   "# 标题\n正文\n",
+			want: evidenceCard{},
+		},
+		{
+			name: "未闭合 --- 不算卡",
+			in:   "---\nstatus: VERIFIED\n正文没有闭合线\n",
+			want: evidenceCard{},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := parseEvidenceCard(tc.in)
+			if got.has != tc.want.has || got.status != tc.want.status || got.revision != tc.want.revision ||
+				got.badEntry != tc.want.badEntry {
+				t.Fatalf("got %+v, want %+v", got, tc.want)
+			}
+			if len(got.paths) != len(tc.want.paths) {
+				t.Fatalf("paths got %v, want %v", got.paths, tc.want.paths)
+			}
+			for i := range got.paths {
+				if got.paths[i] != tc.want.paths[i] {
+					t.Fatalf("paths got %v, want %v", got.paths, tc.want.paths)
+				}
+			}
+		})
+	}
+}

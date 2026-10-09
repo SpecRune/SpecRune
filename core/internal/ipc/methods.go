@@ -91,9 +91,10 @@ type CompileResult struct {
 	Entries    []SnapshotEntry `json:"entries"`
 	Dropped    []DroppedEntry  `json:"dropped"`
 	// Stable 表示本次注入块与前一次是否逐字节相同（前缀缓存友好性）
-	Stable             bool   `json:"stable"`
-	PreviousSnapshotID string `json:"previousSnapshotId,omitempty"`
-	CompileMillis      int64  `json:"compileMillis"`
+	Stable             bool     `json:"stable"`
+	PreviousSnapshotID string   `json:"previousSnapshotId,omitempty"`
+	CompileMillis      int64    `json:"compileMillis"`
+	Warnings           []string `json:"warnings,omitempty"`
 }
 
 // TaskSummary 是任务的精简视图（列表与看板用）。
@@ -155,6 +156,9 @@ type ContextCompileOut struct {
 	Task       string `json:"task"`
 	Context    string `json:"context"`
 	SnapshotID string `json:"snapshotId"`
+	// Warnings（§57）：编译期告警（如 --package 拼错包名），omitempty——
+	// 无告警时保持四键老契约，消费方不需要判缺。
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // WorkflowStateResult 是逐轮注入的内容。

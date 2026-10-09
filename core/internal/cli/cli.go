@@ -134,6 +134,10 @@ func (a *App) Run(args []string) int {
 		err = a.cmdRestore(rest)
 	case "platforms":
 		err = a.cmdPlatforms(rest)
+	case "doctor":
+		err = a.cmdDoctor(rest)
+	case "dispatch":
+		err = a.cmdDispatch(rest)
 	case "workflow":
 		err = a.cmdWorkflow(rest)
 
@@ -183,7 +187,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   记录本轮会话             session record --title <标题>
   查历史会话               mem search <关键词>
   看会话上下文             context
-  编译子代理上下文         context compile --role implement|check|research
+  编译子代理上下文         context compile --role implement|check|research [--package <pkg,...>]
   看注入快照               snapshot list
   看当前工作流阶段          workflow --list
   列已装配平台             platforms
@@ -270,6 +274,9 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   snapshot list            列出注入快照
   snapshot show <id>        查看一份快照
   snapshot diff <from> <to> 比较两份快照（前缀缓存友好性）
+  doctor [--json] [--fix]  校验 research 证据卡与 manifest 引用；--fix 补 INCONCLUSIVE 卡
+  dispatch <slug>          research 派发前落底单（.dispatch/，记录塞给调查员什么）
+                           [--package <pkg,...>] 主题优先装配（§57，吞吐×2）
   platforms [--json]       列出当前项目已装配的平台
 
 通用:
@@ -467,21 +474,23 @@ func flagUsage(fs *flag.FlagSet) string {
 // 顺序：显式 --repo → 环境变量 → 从当前目录向上找 `.trellis/`。
 // 找不到时返回当前目录（而不是报错），让具体命令给出更贴切的提示——
 // 「没有 .trellis」和「任务不存在」是两个不同的诊断。
+// 出口统一过 NormalizeRepoRoot（§55）：三个来源都归一到真实形态
+// （symlink 解析 + 大小写归一），落盘路径不携带进入形态。
 func (a *App) repoRoot(flags *argSet) string {
 	if v := flags.flag("repo"); v != "" { // 不留 --root 别名（§47）：别名是隐藏面，帮助/规格零登记，单一正名让误用可自纠（§14.2）
 		abs, err := filepath.Abs(v)
 		if err == nil {
-			return abs
+			return trellis.NormalizeRepoRoot(abs)
 		}
-		return v
+		return trellis.NormalizeRepoRoot(v)
 	}
 	if v := strings.TrimSpace(os.Getenv("SPECRUNE_REPO")); v != "" {
 		if abs, err := filepath.Abs(v); err == nil {
-			return abs
+			return trellis.NormalizeRepoRoot(abs)
 		}
-		return v
+		return trellis.NormalizeRepoRoot(v)
 	}
-	return trellis.FindRepoRoot(a.Cwd)
+	return trellis.NormalizeRepoRoot(trellis.FindRepoRoot(a.Cwd))
 }
 
 // requireRepo 在需要 `.trellis/` 存在的命令里做前置校验。

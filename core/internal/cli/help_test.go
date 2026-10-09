@@ -48,7 +48,7 @@ var rootCommands = []string{
 	"init", "context", "inject", "hook-serve", "hook-claude", "codex-hook", "packages", "specs",
 	"task", "session", "mem", "snapshot", "import",
 	"update", "uninstall", "ablate", "restore", "upgrade",
-	"platforms", "workflow", "version", "help",
+	"platforms", "doctor", "dispatch", "workflow", "version", "help",
 }
 
 // rootSubcommandGroups 是根帮助必须以**前缀精确形态**（"session log" 而不是
@@ -322,6 +322,8 @@ var helpShortCircuit = []helpShortCircuitCase{
 	// 中转到 stdout），-h/--help 返回 flag.ErrHelp 而非普通错误（R2）。
 	{name: "upgrade", want: []string{"upgrade", "-check"}},
 	{name: "platforms", want: []string{"platforms", "-json"}},
+	{name: "doctor", want: []string{"specrune doctor", "--fix"}},
+	{name: "dispatch", want: []string{"specrune dispatch", "--task"}},
 	{name: "workflow", tail: []string{"--list"}, want: []string{"workflow", "-list", "-template"}},
 }
 

@@ -268,7 +268,7 @@ func renderSessionMode(res *ipc.SessionContextResult, ctx *trellis.SessionContex
 func (a *App) cmdContextCompile(flags *argSet) error {
 	role := strings.TrimSpace(flags.flag("role"))
 	if role == "" {
-		return usagef("用法: specrune context compile --role implement|check|research [--task <ref>] [--context-key <key>]")
+		return usagef("用法: specrune context compile --role implement|check|research [--task <ref>] [--context-key <key>] [--package <pkg,...>]")
 	}
 	switch role {
 	case "implement", "check", "research":
@@ -284,7 +284,10 @@ func (a *App) cmdContextCompile(flags *argSet) error {
 		return err
 	}
 
-	out, err := a.compileContext(root, role, flags.flag("task"), contextKey)
+	// --package（§57）与 dispatch --package 同 flag 同语义：两本账对称传参。
+	// 只在 research 角色生效，其他角色忽略。
+	out, err := a.compileContext(root, role, flags.flag("task"), contextKey,
+		splitPackageFlag(flags.flag("package")))
 	if err != nil {
 		return err
 	}
@@ -298,9 +301,9 @@ func (a *App) cmdContextCompile(flags *argSet) error {
 
 // compileContext 取一份编译后的子代理上下文：进程内直调，
 // 快照由数据层 CompileContext 自己落盘。
-func (a *App) compileContext(root, role, taskRef, contextKey string) (*ipc.ContextCompileOut, error) {
+func (a *App) compileContext(root, role, taskRef, contextKey string, priority []string) (*ipc.ContextCompileOut, error) {
 	var res ipc.CompileResult
-	if err := localContextCompile(root, role, taskRef, contextKey, &res); err != nil {
+	if err := localContextCompile(root, role, taskRef, contextKey, priority, &res); err != nil {
 		return nil, err
 	}
 	return &ipc.ContextCompileOut{
@@ -308,13 +311,15 @@ func (a *App) compileContext(root, role, taskRef, contextKey string) (*ipc.Conte
 		Task:       res.TaskRef,
 		Context:    res.Block,
 		SnapshotID: res.SnapshotID,
+		Warnings:   res.Warnings,
 	}, nil
 }
 
 // localContextCompile 是 compileContext 的进程内兜底路径。
-func localContextCompile(root, role, taskRef, contextKey string, res *ipc.CompileResult) error {
+func localContextCompile(root, role, taskRef, contextKey string, priority []string, res *ipc.CompileResult) error {
 	compiled, err := trellis.CompileContext(trellis.CompileParams{
 		RepoRoot: root, TaskRef: taskRef, Agent: role, ContextKey: contextKey,
+		PriorityPkgs: priority,
 	})
 	if err != nil {
 		return err
@@ -335,6 +340,7 @@ func localContextCompile(root, role, taskRef, contextKey string, res *ipc.Compil
 	res.Stable = compiled.Stable
 	res.PreviousSnapshotID = compiled.PreviousSnapshotID
 	res.CompileMillis = compiled.CompileMillis
+	res.Warnings = compiled.Warnings
 	return nil
 }
 

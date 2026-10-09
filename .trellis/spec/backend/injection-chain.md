@@ -215,14 +215,14 @@ SESSION CONTEXT (VOLATILE)
 取**并集**。理由：产物身份决定走 64KB 还是 32KB 上限，取交集会让
 「清单先选中、产物后出现」的路径落回 32KB，**无声地把大产物截断**。
 
-### 裁剪：先到先得，**无优先级**（`:323-358`）
+### 裁剪：先到先得，**无优先级**（`:332-380`）
 
 | 候选形态 | 行为 | `Inlined` | 进 `Dropped` |
 |---|---|---|---|
 | 二进制 | 只写一行索引 | false | 是 |
 | 超单文件上限 | `TruncateUTF8` 截断 | **true**（截断了也算「注入了」） | 否 |
-| `!budget.HasRoom` | 换索引行 | false | 是（`:341-346`） |
-| 物化失败 | 只留索引行 | false | 是（`:330-336`） |
+| `!budget.HasRoom` | 换索引行 | false | 是（`:351-356`） |
+| 物化失败 | 只留索引行 | false | 是（`:337-347`） |
 
 **先到先得意味着 `implement.jsonl` 的书写顺序会决定谁被裁掉。** 这是现状，
 不是 bug 也不是特性——但**改清单顺序**会改变注入内容，属于行为变更。
@@ -232,9 +232,28 @@ SESSION CONTEXT (VOLATILE)
 `DroppedEntry`（`snapshot.go:67-72`）：`File` / `Reason` / `Source`
 （`manifest`∣`artifact`∣`scope`∣`directory`∣`guide`）/ `Bytes`。
 
-> **不变式（`context.go:326-329`）**：不可复用清单里声明的 `reason` 是
+> **不变式（`context.go:338-341`）**：不可复用清单里声明的 `reason` 是
 > 「**为什么选中它**」，而 `Dropped` 里的 `reason` 是「**为什么没注入**」。
 > 两个语义的字段名相同、值域不同。改字段时不要把它们合流。
+
+### research 报告的过期标注（2026-10-07 加）
+
+物化成功的 research 报告（路径在 `.trellis/tasks/<task>/research/` 下的
+.md，**不问来源**——manifest / scope / 目录展开一视同仁）多一道版本核对：
+卡内 `revision` 与当前 HEAD 不相符 → 注入块**标题行之后**插入过期警告
+（含锚定 rev、当前 HEAD、消费规则三要素，rev 用 12 位缩写，
+`researchStaleNotice`）。相符的判定容忍**卡侧短缩写**：等值或 HEAD 的
+前缀都算锚定当前——手写卡、外部工具落盘常见 7~12 位短 rev，全量比对
+会把它们永久误标过期。警告字节计入 `budget`，`Bytes` 同步增长，
+`Warnings` 记一条，快照 Hash/Stable 相应变化——过期状态本身就是内容；
+预算放不下这条警告时**不插入块内**，降级为 `Warnings` 单独一条（警告
+是物化判定之后加的账，无条件插入会顶穿 `max_total_bytes`——fail-visible
+但不破顶）。
+
+**fail-soft 三分支**（返回空串，不标注）：无卡（旧格式，doctor 的账）、
+非 git / rev-parse 失败（环境问题不是过期）、rev 相符（常态）。二进制与
+预算耗尽的索引行不注入（没有正文可标）。**为什么是标注不是拦截**：
+报告 rev 落后 HEAD 是常态，硬闸等于禁止消费任何早于最新提交的报告。
 
 ---
 
@@ -242,7 +261,7 @@ SESSION CONTEXT (VOLATILE)
 
 | 路径 | hash 来源 | `stable` 怎么来 | 落盘 |
 |---|---|---|---|
-| 子代理 | `sha256(res.Block)`（`context.go:387-388`） | 与**上一轮同任务同角色**的 `hash` 比：`prev.Hash == res.Hash`（`:390-395`） | **无条件落盘**，失败只加 Warning（`:425-429`） |
+| 子代理 | `sha256(res.Block)`（`context.go:409-410`） | 与**上一轮同任务同角色**的 `hash` 比：`prev.Hash == res.Hash`（`:412-417`） | **无条件落盘**，失败只加 Warning（`:447-449`） |
 | 会话 | `sha256(stableText)`（`snapshot.go:333-334`） | hash 相同 → **不新建记录**，改调 `markSnapshotStable` 就地标 `true`（`snapshot.go:339-341`） | 同上 |
 
 > **两条路径的「落盘」列都指子代理那一侧**（`SaveSnapshot` 的无条件落盘 + 失败只加
@@ -434,11 +453,11 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 | 渲染 | 无 `*-inline` 块 | 退回基础状态块 | 正常 |
 | 渲染 | workflow.md 缺失 | `delegated` 走专用兜底，其余退回 `[workflow-state:<status>]`（`cli/context.go:363-378`） | 注入内容明显退化 |
 | 面包屑 | 命中跳过关键字 | `Skipped = true` + `Reason`，**不返回块** | 宿主 `debug()` |
-| 编译 | 清单零条目 | Warning，**但 `Entries` 仍非空**（`context.go:378-380`） | stderr |
+| 编译 | 清单零条目 | Warning，**但 `Entries` 仍非空**（`context.go:394-404`） | stderr |
 | 编译 | 目录型候选 > 20 | 只展开前 20 条 | `Dropped` |
 | 编译 | 超单文件上限 | 截断且 `Inlined = true` | `SnapshotEntry.Truncated` |
 | 编译 | 总预算耗尽 | 换索引行，`Inlined = false` | `Dropped` |
-| 快照 | 子代理落盘失败 | 只加 Warning，**结果照常返回**（`context.go:425-429`） | stderr |
+| 快照 | 子代理落盘失败 | 只加 Warning，**结果照常返回**（`context.go:447-450`） | stderr |
 | 快照 | 会话 `contextKey == ""` | 静默不记（`snapshot.go:330-332`） | 不可见 |
 
 ---
@@ -463,7 +482,7 @@ func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string {
 // 基例：没有预算也不删，模型仍然知道「这份规范存在、没读」
 res.Dropped = append(res.Dropped, DroppedEntry{
     File: m.Rel, Reason: m.DropReason, Source: m.Source, Bytes: m.Original,
-})   // context.go:341-346
+})   // context.go:351-356
 ```
 
 **反例**——为 `stable` 单独跑一次构建：
@@ -506,6 +525,7 @@ block = "<!-- trellis-hook-injected -->\n" + block
 | 必做步可达性 | 每条豁免各有一个用例（**同族形态逐条列全**） | `terminal_reachable_test.go` |
 | 快照 stable | 子代理 hash 相同 → `Stable=true`（含首次基线、变化段、角色分桶隔离）；会话 hash 相同 → **记录数不变**、`latest` 指向未变 | `compile_stable_test.go` / `session_snapshot_test.go` |
 | 去重并集 | 同一文件被清单与产物同时选中 → `IsArtifact` 为真 | `trellis/compile_admission_test.go:103` `TestDedupeKeepsArtifactIdentity`（**不在** `context_budget_test.go`——那个文件在 `cli/` 包且只测预算） |
+| research 过期标注 | 过期 → 警告在**标题行之后正文之前**且含两个 rev 缩写；rev 相符 / 无卡 / 非 git 三分支**逐条**不标注 | `trellis/compile_research_stale_test.go` |
 
 > **同族形态必须逐条列全**：豁免 1（`task create` 内容）与豁免 2（未知阶段）**各要
 > 一个用例**。只测其中一条时，漏改的那条**必然全绿**——漏改的正是没被断言的那条。
@@ -520,7 +540,7 @@ block = "<!-- trellis-hook-injected -->\n" + block
 res.Dropped = append(res.Dropped, DroppedEntry{Reason: c.Reason})
 
 // 对：Dropped.reason = materializeFailureReason(...)（为什么没注入）；
-//     Entries.reason  = c.Reason（为什么选中它）。字段名同、语义不同（context.go:326-329）
+//     Entries.reason  = c.Reason（为什么选中它）。字段名同、语义不同（context.go:338-341）
 res.Dropped = append(res.Dropped, DroppedEntry{Reason: materializeFailureReason(repoRoot, c)})
 ```
 
