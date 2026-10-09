@@ -109,13 +109,13 @@ func TestSafeTrellisPathsScope(t *testing.T) {
 	if !strings.Contains(joined, record) {
 		t.Errorf("应当 stage 本次记录文件: %v", narrow)
 	}
-	if !strings.Contains(joined, ".trellis/tasks/01-01-mine") {
+	if !strings.Contains(joined, ".specrune/tasks/01-01-mine") {
 		t.Errorf("应当 stage 当前任务目录: %v", narrow)
 	}
 	if strings.Contains(joined, "02-02-other") {
 		t.Errorf("绝不能 stage 别的任务目录（上游 #303）: %v", narrow)
 	}
-	if strings.Contains(joined, ".trellis/workspace") {
+	if strings.Contains(joined, ".specrune/workspace") {
 		t.Errorf("workspace 已退役，不该再被 stage: %v", narrow)
 	}
 }

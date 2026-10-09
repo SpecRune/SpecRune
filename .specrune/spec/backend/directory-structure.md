@@ -31,7 +31,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 |----|------|------|
 | `internal/cli` | 全部子命令入口、参数解析（手写分发，不用 `flag`）、help、`hook-serve` 桥 | 业务逻辑下沉到对应包 |
 | `internal/ipc` | 两块底座：`frame.go` 的 LSP 式 Content-Length 分帧（stdio 桥与 cli 共用）+ `methods.go` 的跨层 JSON DTO（`TaskSummary` / `SessionContextResult` …） | 任何 TCP；~~JSON-RPC 方法注册与编解码~~ 已随守护进程删除（需求规格 §26.1），但 **DTO 保留**——它是 CLI 与注入桥两方共享的字段契约唯一定义处（~~控制台~~为第三方，已随 v0.4.0 删除；~~`RepoStatus`~~ 其唯一消费者随之删除） |
-| `internal/trellis` | `.trellis/` 读写核心：任务、规范、清单、快照、迁移、init/update、YAML 子集解析 | import 任何上游 Trellis 代码 |
+| `internal/trellis` | `.specrune/` 读写核心：任务、规范、清单、快照、迁移、init/update、YAML 子集解析 | import 任何上游 Trellis 代码 |
 | `internal/mem` | 跨平台 AI 会话记忆读取（JSONL / SQLite），平台适配器 `platform_*.go` | 写任何源库 |
 | `internal/jscompat` | 与 JS 运行时逐位等价的原语（唯一出处） | 各包就地近似实现 |
 | `internal/ui` | CLI 唯一样式出口：语义色板、符号集、反馈行、交互表单、主题（§20） | 手写 ANSI 转义；在业务包自定义颜色 |
@@ -64,22 +64,22 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 
 | 内容 | 位置 | 定位方式 |
 |------|------|----------|
-| 快照、索引、任务运行时状态 | 仓库内 `.trellis/.specrune/` | `trellis/paths.go` 收敛 |
-| 会话指针、shell 票据 | 仓库内 `.trellis/.runtime/` | `trellis/paths.go`（`DirRuntime`） |
-| ~~缓存失效哨兵文件~~ **已随 per-call 改写删除** | ~~仓库内 `.trellis/.runtime/`~~ | 需求规格 §26.3：无进程内缓存、无 TTL、无哨兵失效 |
+| 快照、索引、任务运行时状态 | 仓库内 `.specrune/.state/` | `trellis/paths.go` 收敛 |
+| 会话指针、shell 票据 | 仓库内 `.specrune/.runtime/` | `trellis/paths.go`（`DirRuntime`） |
+| ~~缓存失效哨兵文件~~ **已随 per-call 改写删除** | ~~仓库内 `.specrune/.runtime/`~~ | 需求规格 §26.3：无进程内缓存、无 TTL、无哨兵失效 |
 
 > **2026-09-27**：~~套接字、pid、令牌、锁、daemon.log 在用户级缓存目录；仓库注册表
 > `<userConfig>/repos.json` 在用户级配置目录~~ **全部删除**（需求规格 §10.4 墓碑）。终态**只有仓库内
 > 一层**，故**没有「按路径寻址的本地资源」，也没有 `UNIX_PATH_MAX` 108 字节的路径长度
 > 约束与启动时长度断言**（stdio 管道无路径）。
 
-### `.runtime/` 与 `.specrune/` 的判据：清空后能否重建
+### `.runtime/` 与 `.state/` 的判据：清空后能否重建
 
 两者都被 `.gitignore` 忽略（`trellis/scaffold.go:724` 的 `TrellisGitignore()` 生成，
-**已安装的 `.trellis/.gitignore` 实测 10 条**），因此「都是机器本地的运行时数据」
+**已安装的 `.specrune/.gitignore` 实测 10 条**），因此「都是机器本地的运行时数据」
 **不构成搬迁理由**。
 
-**判据：这份数据被清空后能否重建？能 → `.runtime/`；不能 → `.specrune/`。**
+**判据：这份数据被清空后能否重建？能 → `.runtime/`；不能 → `.state/`。**
 
 **不要用「谁写的」当判据。** `.runtime/` 里的 shell 票据（`.runtime/shell-tickets/`）
 是本工具的机制（上游靠 shell 前缀改写传会话身份，`docs/功能对比-与上游Trellis.md` §2.6
@@ -88,7 +88,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 `"cursor-shell"`，只读不写；声明的注释在 `:53`）也在 `.runtime/` 下。
 归属不构成隔离理由。
 
-| | `.runtime/`（可重建的状态） | `.specrune/`（不可重建的历史） |
+| | `.runtime/`（可重建的状态） | `.state/`（不可重建的历史） |
 |---|---|---|
 | 现有内容 | `.runtime/sessions/`、`.runtime/shell-tickets/` | `snapshots/*.json` + 索引 index.json（运行期产物，路径由 `core/internal/trellis/snapshot.go:145-155` 拼出） |
 | 清空后 | 会话指针 → 重跑 `task start` 恢复；票据 → 下个钩子重写 | 丢「子代理实际收到了什么」的唯一记录，**无法重建** |
@@ -99,12 +99,12 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 能力」（上游注入过程是黑盒）。把它放进一个语义为「清它没事」的目录是陷阱：用户为
 了排查问题清 runtime，会顺手毁掉唯一的排查依据。
 
-反向合并同样不可行：把会话指针收进 `.specrune/` 会破坏「整目录可删不影响状态」的
+反向合并同样不可行：把会话指针收进 `.state/` 会破坏「整目录可删不影响状态」的
 保证（需求规格 §5）；而 `.runtime/sessions/` 是与上游 `paths.py` 逐字对齐的路径
 （`paths.go:24`、`platform.go:51`），改它零收益。
 
 **错误做法**：因为「快照也是 runtime 数据」把快照挪到 `.runtime/` 下面。
-**正确做法**：留在 `.trellis/.specrune/snapshots/`，判据是它是不可重建的历史证据，
+**正确做法**：留在 `.specrune/.state/snapshots/`，判据是它是不可重建的历史证据，
 且 fork 按 `disk-format.md` §5 直读该路径。
 
 ## 反模式

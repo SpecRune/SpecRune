@@ -54,8 +54,8 @@ func TestCreateFullBackupStillExcludesRegenerable(t *testing.T) {
 	// 嵌在受管目录内的可再生物必须被排除清单拦下。
 	writeFile(t, filepath.Join(dir, ".pi/node_modules/pkg/index.js"), "dep")
 	// import 日志建在备份之前（newImportLog 先于 CreateFullBackup）——
-	// .specrune/ 若不排除，恢复 undo 的「备份里有→不删」判据失灵。
-	writeFile(t, filepath.Join(dir, DirWorkflow, DirSpecrune, "import-x.log"), "log")
+	// .state/ 若不排除，恢复 undo 的「备份里有→不删」判据失灵。
+	writeFile(t, filepath.Join(dir, DirWorkflow, DirState, "import-x.log"), "log")
 
 	backup, err := CreateFullBackup(dir)
 	if err != nil {
@@ -67,8 +67,8 @@ func TestCreateFullBackupStillExcludesRegenerable(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(backup, ".pi/node_modules/pkg/index.js")); !os.IsNotExist(err) {
 		t.Fatal("受管目录内嵌 node_modules 不应进备份")
 	}
-	if _, err := os.Stat(filepath.Join(backup, DirWorkflow, DirSpecrune, "import-x.log")); !os.IsNotExist(err) {
-		t.Fatal(".specrune/ 运行时数据不应进备份（否则恢复无法把它 undo）")
+	if _, err := os.Stat(filepath.Join(backup, DirWorkflow, DirState, "import-x.log")); !os.IsNotExist(err) {
+		t.Fatal(".state/ 运行时数据不应进备份（否则恢复无法把它 undo）")
 	}
 }
 
@@ -132,11 +132,11 @@ func TestRestoreBackupRoundTrip(t *testing.T) {
 	}
 	name := filepath.Base(backup)
 
-	// 导入「改坏」两个文件 + 留下补缺产物（.specrune/ 日志、新建的
+	// 导入「改坏」两个文件 + 留下补缺产物（.state/ 日志、新建的
 	// .developer——备份里都没有）。
 	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "改动后")
 	writeFile(t, filepath.Join(dir, DirWorkflow, "tasks/01-01-x/task.json"), "broken")
-	writeFile(t, filepath.Join(dir, DirWorkflow, DirSpecrune, "import-x.log"), "log")
+	writeFile(t, filepath.Join(dir, DirWorkflow, DirState, "import-x.log"), "log")
 	writeFile(t, filepath.Join(dir, DirWorkflow, FileDeveloper), "name=x\n")
 
 	// dry-run 零写入（Removed 预览补缺产物）。
@@ -147,13 +147,13 @@ func TestRestoreBackupRoundTrip(t *testing.T) {
 	if len(dry.Restored) != 2 || len(dry.Failed) != 0 {
 		t.Fatalf("dry-run 应列 2 个文件且零失败: %+v", dry)
 	}
-	if len(dry.Removed) != 2 { // .specrune/ 与 .developer（.gitattributes 现场没有）
+	if len(dry.Removed) != 2 { // .state/ 与 .developer（.gitattributes 现场没有）
 		t.Fatalf("dry-run 应预览移除 2 个补缺产物: %+v", dry.Removed)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, DirWorkflow, "workflow.md")); string(got) != "改动后" {
 		t.Fatal("dry-run 不得写入")
 	}
-	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, DirSpecrune)); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, DirState)); err != nil {
 		t.Fatal("dry-run 不得移除")
 	}
 
@@ -173,8 +173,8 @@ func TestRestoreBackupRoundTrip(t *testing.T) {
 		}
 	}
 	// undo：补缺产物随恢复移除（detect 判据归零——项目回到可导入状态）。
-	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, DirSpecrune)); !os.IsNotExist(err) {
-		t.Fatal("恢复应移除备份中不存在的 .specrune/")
+	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, DirState)); !os.IsNotExist(err) {
+		t.Fatal("恢复应移除备份中不存在的 .state/")
 	}
 	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, FileDeveloper)); !os.IsNotExist(err) {
 		t.Fatal("恢复应移除备份中不存在的 .developer")
@@ -229,7 +229,7 @@ func TestRestoreBackupRejectsTraversal(t *testing.T) {
 
 func TestListBackupsEmptyWhenNoWorkflowDir(t *testing.T) {
 	if got := ListBackups(t.TempDir()); len(got) != 0 {
-		t.Fatalf("无 .trellis 时应返回空，得到 %d", len(got))
+		t.Fatalf("无 .specrune 时应返回空，得到 %d", len(got))
 	}
 }
 

@@ -9,7 +9,7 @@ import (
 
 // 生效的 gitignore 规则读取（§12.5 判据⑤的唯一依据）。
 //
-// 判据是「**读出来的**忽略规则」，不是查表：硬编码 `.specrune` 字面量会让以后
+// 判据是「**读出来的**忽略规则」，不是查表：硬编码 `.state` 字面量会让以后
 // 新加的运行期目录漏掉，而新加目录正是最该豁免的那一类——漏掉的方向固定。
 
 const ignoreFileName = ".gitignore"
@@ -63,7 +63,7 @@ func (c *gitIgnoreChecker) rulesIn(dir string) []ignoreRule {
 
 // ignoreVerdict 是一次忽略判定的结果。
 //
-// viaDir 回答的是「**由哪种形态的规则判过**」：目录型规则（`.specrune/`）圈的是
+// viaDir 回答的是「**由哪种形态的规则判过**」：目录型规则（`.state/`）圈的是
 // 「工具运行时写在哪」的命名空间，文件型规则（`.developer`）圈的是某一个具体
 // 文件。只有前者才配归为示例——见 pathExampleReason 判据⑤的论证。
 type ignoreVerdict struct {
@@ -85,8 +85,8 @@ type ignoreVerdict struct {
 // 纳入」，所以某个祖先目录一旦被忽略，整条路径就被忽略，浅层的 `!` 救不回来。
 // 少了这一段，`build/` + `!build/keep.json` 这类组合会被判成「未忽略」。
 func (c *gitIgnoreChecker) match(rel string, dirShaped bool) ignoreVerdict {
-	// 尾斜杠必须先裁掉：`.trellis/.specrune/` 直接切段会多出一个空段，祖先
-	// 循环于是多问一次 `.trellis/.specrune/`，而模式 `.specrune` 编译出的
+	// 尾斜杠必须先裁掉：`.specrune/.state/` 直接切段会多出一个空段，祖先
+	// 循环于是多问一次 `.specrune/.state/`，而模式 `.state` 编译出的
 	// 正则不含尾斜杠，永远匹配不上——整条判据会静默失效。
 	rel = strings.Trim(rel, "/")
 	if rel == "" {
@@ -123,7 +123,7 @@ func (c *gitIgnoreChecker) matchIn(rel string, dirShaped bool) ignoreVerdict {
 		// 规则**相对所在 .gitignore 的目录**解释（git：`.gitignore` 里的模式相对
 		// 本文件目录），不是相对仓库根。先前直接拿仓库相对路径去比，于是
 		// `core/.gitignore` 的 `rel/only.md` 匹配不上 `core/rel/only.md`
-		// （漏豁免），而 `.trellis/.gitignore` 的规则又会作用到 `.trellis/` 之外的
+		// （漏豁免），而 `.specrune/.gitignore` 的规则又会作用到 `.specrune/` 之外的
 		// 同名路径上（凭空豁免）——两个方向都错，`git check-ignore` 对拍全抓得到。
 		sub := rel
 		if dir != "" {

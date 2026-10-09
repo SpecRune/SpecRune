@@ -31,7 +31,7 @@
 
 # SpecRune observation data (injection snapshots). Discardable:
 # deleting this directory loses history, never state.
-.specrune/
+.state/
 
 # Legacy workspace indexes (per-developer and the workspace overview). No longer
 # generated (逐会话记录取代了它们，见需求规格 §49.3)；gitignore 不会解除已跟踪

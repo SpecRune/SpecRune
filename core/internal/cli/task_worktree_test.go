@@ -30,7 +30,7 @@ func runGitCLI(t *testing.T, dir string, args ...string) {
 // linkedWorktreeApp 造一个真实 linked git worktree 内的项目 App，返回 app、该
 // worktree 根与任务引用。用真 `git worktree add` 确保 MainWorktreeRoot 命中。
 //
-// `.trellis` 手工铺（identity + 一个 planning 任务），避开 create 的
+// `.specrune` 手工铺（identity + 一个 planning 任务），避开 create 的
 // git/base_branch 前置，让用例只关心 worktree 记录这一件事。
 func linkedWorktreeApp(t *testing.T) (app *App, wtRoot, taskRef string) {
 	t.Helper()

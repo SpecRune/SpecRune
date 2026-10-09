@@ -1,6 +1,6 @@
 // Package trellis —— 活跃任务解析。
 //
-// 本文件是上游 `.trellis/scripts/common/active_task.py` 的等价实现。
+// 本文件是上游 `.specrune/scripts/common/active_task.py` 的等价实现。
 // 「活跃任务」是这个系统的中枢：逐轮面包屑、子代理上下文、看板高亮都从
 // 它派生。因此这里的每一条分支都对应上游一个真实修过的缺陷，而不是
 // 「顺手加一层容错」。
@@ -185,7 +185,7 @@ var contextKeyPlatformAliases = map[string]string{
 
 // ActiveTask 是活跃任务的解析结果。
 type ActiveTask struct {
-	// TaskRef 是仓库内相对 POSIX 路径（如 `.trellis/tasks/09-09-x`）；
+	// TaskRef 是仓库内相对 POSIX 路径（如 `.specrune/tasks/09-09-x`）；
 	// 无活跃任务时为 ""。
 	TaskRef string
 	// Source 取 SourceSession / SourceNone。
@@ -340,7 +340,7 @@ func detectPlatform(data map[string]any, platform string) string {
 //
 // transcript 走哈希而不是原值：transcript 是一个长文件路径，
 // sanitize 之后会变成一个又长又不可读的文件名；而会话 id 是短标识，
-// 保留原值让 `ls .trellis/.runtime/sessions/` 直接可读。
+// 保留原值让 `ls .specrune/.runtime/sessions/` 直接可读。
 func contextKeyFor(platformName, kind, value string) string {
 	if alias, ok := contextKeyPlatformAliases[platformName]; ok {
 		platformName = alias
@@ -554,7 +554,7 @@ func lookupShellTicketContextKey(o ResolveOptions) string {
 	if root == "" {
 		return ""
 	}
-	// 找得到 repo 但目录里没有 .trellis/ 时 FindRepoRoot 会返回起点，
+	// 找得到 repo 但目录里没有 .specrune/ 时 FindRepoRoot 会返回起点，
 	// 那种情况下票据目录不会存在，下面的 ReadDir 自然返回空。
 	now := float64(time.Now().UnixNano()) / 1e9
 
@@ -641,7 +641,7 @@ func numValue(v any) (float64, bool) {
 
 // pathWithin 判定 path 是否位于 root 之内，**解析符号链接**。
 //
-// 与 `within`（词法、不解析）是两种语义，不是重复实现：`.trellis` 可能是
+// 与 `within`（词法、不解析）是两种语义，不是重复实现：`.specrune` 可能是
 // 指向仓库外的符号链接（上游 #567），这类判定必须比真实位置。
 //
 // 「解析」这一步由 `resolveForContainment` 承担，**顺序契约（Abs 先于 Eval）
@@ -752,7 +752,7 @@ func RelativeTaskRef(taskRef, repoRoot string) string {
 	if rel, err := relWithin(norm, repoRoot); err == nil {
 		return rel
 	}
-	// `.trellis` 是指向外部的符号链接时，它的真实位置是第二个合理基准；
+	// `.specrune` 是指向外部的符号链接时，它的真实位置是第二个合理基准；
 	// 落在两个基准之外的引用一律拒绝，而不是存成绝对路径。
 	workflowReal := WorkflowDir(repoRoot)
 	if w, err := filepath.EvalSymlinks(workflowReal); err == nil {

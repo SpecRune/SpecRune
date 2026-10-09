@@ -17,7 +17,7 @@ import (
 const workflowHashKey = trellis.DirWorkflow + "/" + trellis.FileWorkflowMD
 
 // cmdWorkflow 实现 `specrune workflow`：列出或切换当前项目的
-// `.trellis/workflow.md` 模板。
+// `.specrune/workflow.md` 模板。
 //
 // 哈希边界契约（与上游一致）：
 //   - 写入 native 内容后，刷新哈希条目（它就是我们的范本，update 应当保持它）；

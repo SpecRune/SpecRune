@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// sessionAddFixture 建一个最小仓库：只有 `.trellis/`，没有 `.developer`、没有
+// sessionAddFixture 建一个最小仓库：只有 `.specrune/`，没有 `.developer`、没有
 // workspace。AddSession 不再要求身份（§49.7），developer 只是记录内标签。
 func sessionAddFixture(t *testing.T) string {
 	t.Helper()

@@ -38,10 +38,10 @@ Total: 0 active task(s)
 (single-repo mode)
 
 ## PATHS
-Workspace: .trellis/workspace/tester/
-Tasks: .trellis/tasks/
-Spec: .trellis/spec/
-Archive: .trellis/tasks/archive/<YYYY-MM>/
+Workspace: .specrune/workspace/tester/
+Tasks: .specrune/tasks/
+Spec: .specrune/spec/
+Archive: .specrune/tasks/archive/<YYYY-MM>/
 
 ========================================`
 

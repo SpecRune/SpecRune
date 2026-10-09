@@ -27,7 +27,7 @@ func compileForBudgetTest(t *testing.T, budget int) *trellis.CompileResult {
 	if err := app.cmdTask([]string{"create", "预算记账", "--slug", "budgetacct", "--description", "d", "--no-start"}); err != nil {
 		t.Fatalf("创建任务失败: %v", err)
 	}
-	matches, _ := filepath.Glob(filepath.Join(root, ".trellis", "tasks", "*-budgetacct"))
+	matches, _ := filepath.Glob(filepath.Join(root, ".specrune", "tasks", "*-budgetacct"))
 	if len(matches) != 1 {
 		t.Fatalf("应恰好找到一个任务目录，实际 %v", matches)
 	}
@@ -35,7 +35,7 @@ func compileForBudgetTest(t *testing.T, budget int) *trellis.CompileResult {
 	dirName := filepath.Base(taskDir)
 
 	// 一个大文本文件（会因总预算耗尽被降级为索引行）与一个二进制文件（永不含正文）。
-	specDir := filepath.Join(root, ".trellis", "spec", "backend")
+	specDir := filepath.Join(root, ".specrune", "spec", "backend")
 	hugePath := filepath.Join(specDir, "huge.md")
 	if err := os.WriteFile(hugePath, []byte(strings.Repeat("x", 6000)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -45,8 +45,8 @@ func compileForBudgetTest(t *testing.T, budget int) *trellis.CompileResult {
 		t.Fatal(err)
 	}
 
-	manifest := "{\"file\": \".trellis/spec/backend/huge.md\", \"reason\": \"大文本\"}\n" +
-		"{\"file\": \".trellis/spec/backend/blob.bin\", \"reason\": \"二进制\"}\n"
+	manifest := "{\"file\": \".specrune/spec/backend/huge.md\", \"reason\": \"大文本\"}\n" +
+		"{\"file\": \".specrune/spec/backend/blob.bin\", \"reason\": \"二进制\"}\n"
 	if err := os.WriteFile(filepath.Join(taskDir, "implement.jsonl"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func inEntries(res *trellis.CompileResult, file string) bool {
 func TestCompileBudgetExhaustedIsDropped(t *testing.T) {
 	res := compileForBudgetTest(t, 1500)
 
-	const huge = ".trellis/spec/backend/huge.md"
+	const huge = ".specrune/spec/backend/huge.md"
 	d := findDropped(res, huge)
 	if d == nil {
 		t.Fatalf("预算耗尽的大文件必须出现在 Dropped；当前 Dropped=%+v Entries=%+v", res.Dropped, res.Entries)
@@ -100,7 +100,7 @@ func TestCompileBudgetExhaustedIsDropped(t *testing.T) {
 func TestCompileBinaryIsDropped(t *testing.T) {
 	res := compileForBudgetTest(t, 200000)
 
-	const blob = ".trellis/spec/backend/blob.bin"
+	const blob = ".specrune/spec/backend/blob.bin"
 	d := findDropped(res, blob)
 	if d == nil {
 		t.Fatalf("二进制候选必须出现在 Dropped；当前 Dropped=%+v Entries=%+v", res.Dropped, res.Entries)

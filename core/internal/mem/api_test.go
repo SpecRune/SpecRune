@@ -171,7 +171,7 @@ func seedPiPhase(t *testing.T, id string) string {
 			"type": "message", "id": "b1", "parentId": "u2",
 			"timestamp": "2026-06-18T11:00:04.000Z",
 			"message": map[string]any{
-				"role": "bashExecution", "command": "task.py start .trellis/tasks/06-18-pi-api", "output": "",
+				"role": "bashExecution", "command": "task.py start .specrune/tasks/06-18-pi-api", "output": "",
 			},
 		},
 		map[string]any{
@@ -1037,7 +1037,7 @@ func seedClaudePhase(t *testing.T, id string) {
 			"message": map[string]any{"role": "assistant", "content": []any{
 				map[string]any{"type": "text", "text": "creating task"},
 				map[string]any{"type": "tool_use", "name": "Bash", "input": map[string]any{
-					"command": "python3 ./.trellis/scripts/task.py create --slug demo",
+					"command": "python3 ./.specrune/scripts/task.py create --slug demo",
 				}},
 			}},
 		},
@@ -1050,7 +1050,7 @@ func seedClaudePhase(t *testing.T, id string) {
 			"message": map[string]any{"role": "assistant", "content": []any{
 				map[string]any{"type": "text", "text": "starting"},
 				map[string]any{"type": "tool_use", "name": "Bash", "input": map[string]any{
-					"command": "python3 ./.trellis/scripts/task.py start .trellis/tasks/demo",
+					"command": "python3 ./.specrune/scripts/task.py start .specrune/tasks/demo",
 				}},
 			}},
 		},

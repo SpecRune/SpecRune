@@ -13,11 +13,11 @@
 | 文件 | 覆盖范围 |
 |------|----------|
 | [directory-structure.md](./directory-structure.md) | module 边界、internal 包职责、平台分支、落盘位置 |
-| [storage-guidelines.md](./storage-guidelines.md) | `.trellis/.specrune` 写命名空间、清单与迁移 |
+| [storage-guidelines.md](./storage-guidelines.md) | `.specrune/.state` 写命名空间、清单与迁移 |
 | [error-handling.md](./error-handling.md) | 错误类型、哨兵错误、降级契约、退出码 |
 | [logging-guidelines.md](./logging-guidelines.md) | 输出目标、注入链 `SPECRUNE_PLUGIN_DEBUG` 观测口、降级记录 |
 | [ui-guidelines.md](./ui-guidelines.md) | `internal/ui` 样式出口、降级矩阵、符号表、huh 表单契约 |
-| [disk-format.md](./disk-format.md) | `.trellis/` 磁盘格式契约：task.json 键集、目录布局、`workflow.md` 占位符、快照结构、`decisions/` 分区（fork Rust 直读的锚点） |
+| [disk-format.md](./disk-format.md) | `.specrune/` 磁盘格式契约：task.json 键集、目录布局、`workflow.md` 占位符、快照结构、`decisions/` 分区（fork Rust 直读的锚点） |
 | [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、jscompat 铁律、构建入口、CI 与版本来源、分支纪律（禁直推 master、合入走 PR）、注释约定 |
 | [testing-guidelines.md](./testing-guidelines.md) | 测试纪律：渲染锚定、TUI 盲区、跳过纪律、缓存契约、闸门新鲜性 |
 | [ipc-protocol.md](./ipc-protocol.md) | `internal/ipc` 帧协议（64 MiB 上限、三种头部错误）、DTO 表、hook-serve 桥的帧循环与预算档位、两侧微缓存数字 |
@@ -79,11 +79,11 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
    `strings.ToLower` / `len(s)` 近似——否则读不懂上游写下的磁盘格式。
    逐函数表与「为什么不能用近似」见 [jscompat-primitives.md](./jscompat-primitives.md)。
    **注意该包不做顺手优化**：每条偏离上游的可疑之处都写在注释里，别去「修正」它。
-4. **写路径只进 `.trellis/.specrune/` 命名空间**（每仓库）。守护进程删除后
+4. **写路径只进 `.specrune/.state/` 命名空间**（每仓库）。守护进程删除后
    **只有仓库内这一层**，不再有用户级目录（需求规格 §10.4 墓碑）。
    **唯一另一条写路径是归档时的 `decisions/` 投影**
    （见 [decision-writeback.md](./decision-writeback.md) §3）——它写
-   `.trellis/spec/**/decisions/`，但那是**从 `design.md` 算出来的投影**，
+   `.specrune/spec/**/decisions/`，但那是**从 `design.md` 算出来的投影**，
    冲突时以源文档为准。除这两条外，任何新写路径都要先改本节。
 5. **`internal/mem` 永不写源库**：DSN 恒带 `mode=ro`、不加锁、不 checkpoint、
    临时副本只复制不回写。三个宿主（OpenCode / ZCode / Devin）的会话库**可能正在
@@ -118,7 +118,7 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
    **退出码与输出形态无关**——`specs --check` 与 `task validate` 现均为范本
    （后者曾是有 problems 也退出 0 的反例，2026-10-05 已修成两侧同返
    `silentExit`，见 [cli-command-surface.md](./cli-command-surface.md) §5）。
-10. **磁盘格式改动先改 disk-format.md**：`.trellis/` 的落盘形态（task.json 键集、
+10. **磁盘格式改动先改 disk-format.md**：`.specrune/` 的落盘形态（task.json 键集、
     目录布局、`workflow.md` 两种占位符、快照结构、`decisions/` 分区）是跨语言契约
     ——fork（github.com/52mzd/SpecRune）的桌面客户端用 Rust 直读这些文件，
     Go 侧改键名 fork 运行时才炸。改磁盘格式必须**先改 `disk-format.md`**，
@@ -142,4 +142,4 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
 | ~~`--json` 绕过 ui **无任何测试锁**~~ **已修（2026-10-06，`10-06-json-bypass-ui-test-lock`）** | 缺陷形态：33 处 `boolFlag("json")` 全靠作者记得 `return`；唯一那条相关用例 `TestJSONPathNeverTouchesStyle` 在 `styled=false` 下**恒真**——测试 Stdout 是 buffer（非 TTY）且无 `CLICOLOR_FORCE`，样式层压根不渲染，**删掉 `--json` 分支的 `return` 让它走样式路径也照样全绿**。**修法**：`json_style_test.go` 表驱动 33 行逐条真跑命令，断言 stdout/stderr 实际字节无 `\x1b` 且 stdout 恰为一个 JSON 值；AST 双向比对锁住表与源码（旧用例并入表，见 R5） | [cli-command-surface.md](./cli-command-surface.md) §3 |
 | ~~`context --mode` 未知值**静默落 default**~~ **已修（2026-10-06，`10-06-cli-usage-error-consistency`）** | 缺陷形态：`cli/context.go` 取 `mode` 后无校验，拼错的值直接落 `renderSessionMode` 的 `default:` 分支——白付一次 git 采集（约 372ms），且交回一个「看似正常实则错误」的结果并退出码 0（§16.2 反对的谎报成功）。**修法**：合法 mode 提成 `sessionModes` 表，**同时**供渲染分发与用法校验读取（switch 的 case 运行时不可枚举，另抄一份字面量必然与渲染分叉）；校验点落在 `requireRepo` 之前，未知值返 `UsageError`（退出码 2）并列出全部合法值。**渲染层刻意保留 default 兜底**——hook-serve 桥不经 CLI 校验，让它报错等于把桥侧拼错的 mode 变成整个请求失败 | [injection-chain.md](./injection-chain.md) §3 |
 | ~~`session` 未知子命令**不附子命令清单**~~ **已修（2026-10-06，`10-06-cli-usage-error-consistency`）** | 缺陷形态：`cli/session.go` 只有 `未知的 session 子命令: %s`，与 task / mem / snapshot 的「一次报错完成自我纠正」纪律不一致。**修法**：新增 `sessionSubcommands` 表（分发与报错清单共用同一来源）；**裁决：别名 `add` 可输入但不进清单**——它从未被 `sessionHelp` 或根帮助文档化，列进清单等于教 agent 一个非正式形态。裁决依据是 task 族对 `ls`/`get` 的同款处理（收别名、不收清单） | [cli-command-inventory.md](./cli-command-inventory.md) `## 命令表` |
-| ~~清单会把**本工具从没写过的文件**登记成受管~~ **已修（2026-10-06，`10-06-manifest-ownership-scope`）** | **原表述里的删除授权论据不成立**：`.trellis/` 下任何文件在不在清单都会被整树处置（`RemoveWorkflow` 恒真 / ablate 无条件 `RemoveAll`），清单条目并未带来额外删除权，据此保留的条目也已不存在。**真实缺陷是归属与措辞**：`InitializeHashes`（`templatehash.go`）对 `.trellis/` 递归扫描、不问「谁写的」，实测一次 init 就能扫进 `.specrune/` 与 `.runtime/` 的运行时文件（7 条里 3 条），而清单答不出「这是我们写的吗」。**修法**：递归扫描保留（承担三向合并职责），补上唯一归属判据（`UpdateTemplateSet` ∪ 待执行迁移源），剪枝规则 1 从「`.trellis/` 恒保留」收窄为「按归属判」，dry-run 对 `.trellis/` 侧剪枝条目单独说明「照样会被整树处置」 | [storage-guidelines.md](./storage-guidelines.md)「清单归属：判据、边界与对外措辞」 |
+| ~~清单会把**本工具从没写过的文件**登记成受管~~ **已修（2026-10-06，`10-06-manifest-ownership-scope`）** | **原表述里的删除授权论据不成立**：`.specrune/` 下任何文件在不在清单都会被整树处置（`RemoveWorkflow` 恒真 / ablate 无条件 `RemoveAll`），清单条目并未带来额外删除权，据此保留的条目也已不存在。**真实缺陷是归属与措辞**：`InitializeHashes`（`templatehash.go`）对 `.specrune/` 递归扫描、不问「谁写的」，实测一次 init 就能扫进 `.state/` 与 `.runtime/` 的运行时文件（7 条里 3 条），而清单答不出「这是我们写的吗」。**修法**：递归扫描保留（承担三向合并职责），补上唯一归属判据（`UpdateTemplateSet` ∪ 待执行迁移源），剪枝规则 1 从「`.specrune/` 恒保留」收窄为「按归属判」，dry-run 对 `.specrune/` 侧剪枝条目单独说明「照样会被整树处置」 | [storage-guidelines.md](./storage-guidelines.md)「清单归属：判据、边界与对外措辞」 |

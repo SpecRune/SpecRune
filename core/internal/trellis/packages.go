@@ -227,7 +227,7 @@ func GetPackagesText(repoRoot string, cfg *Config, contextKey string) string {
 		if len(pkg.SpecLayers) > 0 {
 			lines = append(lines, "Spec layers: "+strings.Join(pkg.SpecLayers, ", "))
 			for _, layer := range pkg.SpecLayers {
-				lines = append(lines, fmt.Sprintf("  - .trellis/spec/%s/%s/index.md", pkg.Name, layer))
+				lines = append(lines, fmt.Sprintf("  - .specrune/spec/%s/%s/index.md", pkg.Name, layer))
 			}
 		} else {
 			lines = append(lines, "Spec: not configured")
@@ -237,7 +237,7 @@ func GetPackagesText(repoRoot string, cfg *Config, contextKey string) string {
 
 	if info, err := os.Stat(SpecDir(repoRoot, DirGuides)); err == nil && info.IsDir() {
 		lines = append(lines, "### Shared Guides (always included)")
-		lines = append(lines, "Path: .trellis/spec/guides/index.md")
+		lines = append(lines, "Path: .specrune/spec/guides/index.md")
 		lines = append(lines, "")
 	}
 	return strings.Join(lines, "\n")
@@ -330,7 +330,7 @@ func isGitRepoDir(abs string) bool {
 	return err == nil
 }
 
-// EnsureMonorepoConfig 把包声明写进 `.trellis/config.yaml`。
+// EnsureMonorepoConfig 把包声明写进 `.specrune/config.yaml`。
 //
 // 为什么必须写：`--package` 只影响 init 铺哪些目录，而读取侧
 // （`context --mode packages`、`task create --package`、构建期校验）走的是

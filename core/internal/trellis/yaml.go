@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// ParseYAMLSubset 解析 `.trellis/config.yaml` 用到的 YAML 子集。
+// ParseYAMLSubset 解析 `.specrune/config.yaml` 用到的 YAML 子集。
 //
 // 为什么自建而不引第三方 YAML 库：本文件实际只使用
 // 注释、`key: value` 标量、缩进嵌套、块序列（`- item`）、

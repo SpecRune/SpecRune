@@ -52,15 +52,15 @@ func templateBlocks(t *testing.T) map[string]string {
 	return blocksFrom(t, DefaultWorkflowMD())
 }
 
-// installedBlocks 解析本仓库的安装副本 `.trellis/workflow.md`。
+// installedBlocks 解析本仓库的安装副本 `.specrune/workflow.md`。
 //
 // 刻意读仓库根那份而不是另造 fixture：§38 R7 要求模板与安装副本逐字一致，
 // 那是本任务唯一的双份真值关系，测试必须对着真实安装产物断言。
 // core/ 是独立 module，测试工作目录是包目录（core/internal/trellis），
-// 故回退三级到仓库根——两级会落在 core/ 上，那儿没有 .trellis。
+// 故回退三级到仓库根——两级会落在 core/ 上，那儿没有 .specrune。
 func installedBlocks(t *testing.T) map[string]string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", ".trellis", "workflow.md"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", ".specrune", "workflow.md"))
 	if err != nil {
 		t.Fatalf("读安装副本失败: %v", err)
 	}
@@ -291,10 +291,10 @@ func TestTemplateAndInstalledCopiesMatch(t *testing.T) {
 // 否则「块写对了但没被选中渲染」这类错会漏过去。
 func TestBreadcrumbRendersEachBlock(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, ".trellis"), 0o700); err != nil {
-		t.Fatalf("建 .trellis 失败: %v", err)
+	if err := os.MkdirAll(filepath.Join(root, ".specrune"), 0o700); err != nil {
+		t.Fatalf("建 .specrune 失败: %v", err)
 	}
-	path := filepath.Join(root, ".trellis", "workflow.md")
+	path := filepath.Join(root, ".specrune", "workflow.md")
 	if err := os.WriteFile(path, []byte(DefaultWorkflowMD()), 0o600); err != nil {
 		t.Fatalf("写 workflow.md 失败: %v", err)
 	}

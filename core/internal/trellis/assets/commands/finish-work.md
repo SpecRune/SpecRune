@@ -29,8 +29,8 @@ Default is no; the session's bound task is archived in Step 3 regardless.
 
 ## Step 2: Sanity check — classify dirty paths
 
-Filter out paths under `.trellis/workspace/`, `.trellis/tasks/`, and
-`.trellis/sessions/` — archive and session-record writes made by this very flow
+Filter out paths under `.specrune/workspace/`, `.specrune/tasks/`, and
+`.specrune/sessions/` — archive and session-record writes made by this very flow
 land in `tasks/` and `sessions/`; legacy `workspace/` is read-only history. For
 each remaining path, decide whether it belongs to **this task** or to **other
 parallel work** (another terminal window, an unrelated edit):
@@ -65,7 +65,7 @@ specrune task archive <task>
 
 At minimum: the session's bound task (if any), plus any extras the user
 confirmed in Step 1. Archive moves the directory to
-`.trellis/tasks/archive/<YYYY-MM>/`, clears session pointers aimed at it, and
+`.specrune/tasks/archive/<YYYY-MM>/`, clears session pointers aimed at it, and
 commits. It also flips the status to `completed` — **except for a `canceled`
 task, which keeps its status and its empty completion date**, so archiving an
 abandoned task never rewrites it as finished. Skip this step when there is no
@@ -82,7 +82,7 @@ specrune session record --title "Session title" \
 
 Use the work-commit hashes from Step 1 (`git log --oneline` also shows them),
 not the archive commits from Step 3. This writes the session record
-(`.trellis/sessions/<id>.md`) and commits.
+(`.specrune/sessions/<id>.md`) and commits.
 
 **`--next-step` is for the next session, not this one.** It is the only field
 that answers "where did I leave off" — the summary says what happened, the

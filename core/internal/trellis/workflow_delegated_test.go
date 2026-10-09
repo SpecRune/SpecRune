@@ -47,11 +47,11 @@ func TestDeriveWorkflowStatusForRole(t *testing.T) {
 func writeBreadcrumbWorkflowMD(t *testing.T, blocks string) *Workflow {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, ".trellis"), 0o700); err != nil {
-		t.Fatalf("建 .trellis 失败: %v", err)
+	if err := os.MkdirAll(filepath.Join(root, ".specrune"), 0o700); err != nil {
+		t.Fatalf("建 .specrune 失败: %v", err)
 	}
 	md := "# Workflow\n\n" + blocks + "\n"
-	path := filepath.Join(root, ".trellis", "workflow.md")
+	path := filepath.Join(root, ".specrune", "workflow.md")
 	if err := os.WriteFile(path, []byte(md), 0o600); err != nil {
 		t.Fatalf("写 workflow.md 失败: %v", err)
 	}

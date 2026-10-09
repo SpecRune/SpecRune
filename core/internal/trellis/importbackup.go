@@ -25,10 +25,10 @@ import (
 //   - .backup- 防递归备份（同 update）。
 //   - /node_modules /worktrees/ /worktree/ /agent-traces/ 体积巨大且
 //     可再生（依赖缓存/整份工作树拷贝/平台轨迹）。
-//   - /.specrune 是 SpecRune 自写运行时数据（操作日志/快照），storage
+//   - /.state 是 SpecRune 自写运行时数据（操作日志/快照），storage
 //     契约「整目录可删自动重建」；且 import 日志建在备份**之前**
 //     （newImportLog 先于 CreateFullBackup），不排除会让备份携带
-//     .specrune/、恢复 undo 段「备份里有→不删」判据失灵——恢复后
+//     .state/、恢复 undo 段「备份里有→不删」判据失灵——恢复后
 //     detect 无法把项目识别回可导入（10-03 实测反馈）。
 var FullBackupExcludePatterns = []string{
 	".backup-",
@@ -36,7 +36,7 @@ var FullBackupExcludePatterns = []string{
 	"/worktrees/",
 	"/worktree/",
 	"/agent-traces/",
-	"/.specrune",
+	"/.state",
 }
 
 // KnownUnmanagedPlatformDirs 是上游生态已知平台目录（SpecRune 不装配
@@ -134,7 +134,7 @@ type BackupEntry struct {
 // backupTimestampLayout 与 CreateBackup/CreateFullBackup 的时间戳格式一致。
 const backupTimestampLayout = "2006-01-02T15-04-05"
 
-// ListBackups 列出 .trellis/ 下的 .backup-* 备份目录，新→旧排序；
+// ListBackups 列出 .specrune/ 下的 .backup-* 备份目录，新→旧排序；
 // 时间戳解析失败的排在最后（组内目录名字典序，保证稳定）。
 func ListBackups(root string) []BackupEntry {
 	entries, err := os.ReadDir(filepath.Join(root, DirWorkflow))
@@ -176,7 +176,7 @@ type RestoreResult struct {
 	// 开着的常态，对齐 CreateBackup 的 continue 容错语义）。
 	Failed []string
 	// Removed 随恢复移除的 import 补缺产物（备份里不存在的脚手架：
-	// .specrune/、缺失时新建的 .developer/.gitattributes）——「恢复 =
+	// .state/、缺失时新建的 .developer/.gitattributes）——「恢复 =
 	// 回到导入前」要求 undo 这些新增，否则向导 detect 判据残留、
 	// 项目不再被识别为可导入。用户后续新增的文件（任务/规范等）
 	// 仍然不动：删除面封闭在脚手架清单内。
@@ -184,11 +184,11 @@ type RestoreResult struct {
 }
 
 // restoreScaffoldUndo 是恢复时按「备份里没有 → 现场 → 移除」处理的
-// import 补缺产物清单（相对项目根）。.specrune/ 是 SpecRune 自写命名
+// import 补缺产物清单（相对项目根）。.state/ 是 SpecRune 自写命名
 // 空间（storage 契约：整目录可删并自动重建），删它安全且必要——它
 // 是 detect 判「已是自家项目」的依据。
 var restoreScaffoldUndo = []string{
-	DirWorkflow + "/" + DirSpecrune,
+	DirWorkflow + "/" + DirState,
 	DirWorkflow + "/" + FileDeveloper,
 	".gitattributes",
 }
@@ -241,7 +241,7 @@ func RestoreBackup(root, backupName string, dryRun bool) (*RestoreResult, error)
 		res.Restored = append(res.Restored, posixRel)
 	}
 	// 移除面 = 脚手架清单 + import 装配产物清单（AssembledManifestUndo
-	// 做路径闸门与受管面前缀校验）。读取在前——.specrune/ 本身就在下面
+	// 做路径闸门与受管面前缀校验）。读取在前——.state/ 本身就在下面
 	// 的移除清单里，先读后删顺序不能反。
 	undo := restoreScaffoldUndo
 	if manifest := AssembledManifestUndo(root); len(manifest) > 0 {

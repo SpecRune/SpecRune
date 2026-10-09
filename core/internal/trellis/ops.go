@@ -446,7 +446,7 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 		return problems
 	}
 
-	// 裸 slug 只是 `.trellis/tasks/<name>` 的字面拼接，不走 ResolveTaskDir /
+	// 裸 slug 只是 `.specrune/tasks/<name>` 的字面拼接，不走 ResolveTaskDir /
 	// FindTaskByName 的后缀匹配——传一个拼错的名字会拿到一个不存在的路径，
 	// 而下面 LoadTask 对「目录不在」返回 (nil, nil) 被当成「没问题」。
 	// 两个静默叠在一起就是「校验一个不存在的任务恒绿」：新门把用户导向

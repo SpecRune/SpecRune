@@ -1,6 +1,6 @@
 package trellis
 
-// 逐会话权威记录（`.trellis/sessions/<id>.md`）的解析、渲染与寻址。
+// 逐会话权威记录（`.specrune/sessions/<id>.md`）的解析、渲染与寻址。
 //
 // 为什么独立成文件而不是继续追加共享 journal：并行会话/worktree 各写各的文件，
 // 合并退化为「合并两个不同的文件集合」，不再有 index.md 的 last-writer-wins 与
@@ -70,9 +70,9 @@ type SessionRecord struct {
 	NextSteps []string
 }
 
-// SessionRecordsDir 返回全局会话记录目录 `.trellis/sessions`。
+// SessionRecordsDir 返回全局会话记录目录 `.specrune/sessions`。
 //
-// 与 `SessionsDir`（运行时指针 `.trellis/.runtime/sessions`）同名末段但父目录
+// 与 `SessionsDir`（运行时指针 `.specrune/.runtime/sessions`）同名末段但父目录
 // 不同：记录是权威数据（进版本库），指针是可丢弃的运行态。
 func SessionRecordsDir(repoRoot string) string {
 	return filepath.Join(WorkflowDir(repoRoot), DirSessions)

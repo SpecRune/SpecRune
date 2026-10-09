@@ -15,7 +15,7 @@ import (
 )
 
 // 本文件实现「记录一次会话」：把收尾证据写成一条逐会话权威记录
-// `.trellis/sessions/<id>.md`（需求规格 §49）。
+// `.specrune/sessions/<id>.md`（需求规格 §49）。
 //
 // 为什么值得为它单独写一份「重实现」而不是「调一下上游脚本」：
 //
@@ -447,7 +447,7 @@ func (r *recorder) resolvePackageName(explicit string, task *TaskInfo) (string, 
 // contentAtHead 返回 path 在 HEAD 上的内容；HEAD 上没有它时返回 ""。
 //
 // `./` 前缀让路径按 cwd 解析。单独的 `HEAD:<path>` 是相对 **git 顶层** 的，
-// 而 git 顶层不总是 repo_root——Trellis 根是「最近的一个含 `.trellis/`
+// 而 git 顶层不总是 repo_root——Trellis 根是「最近的一个含 `.specrune/`
 // 的目录」，可以位于 git 根之下。少了这个前缀，那种布局下每次查找都失败，
 // 于是一条已提交的记录会被误判成待完成。
 func contentAtHead(repoRoot, path string) string {
@@ -512,7 +512,7 @@ func formatCommitDisplay(evidence []CommitEvidence) string {
 // 范围契约（对应上游 #303 / §49.4）：stage 范围 = **本次新写的记录文件** +
 // 当前任务目录（传了 taskName 时只 stage 那一个目录，绝不 `tasks/` 全量遍历）。
 // 不再 stage workspace：journal 停止写入、index 不再生成，旧文件属于只读历史。
-// sessionRecord 是仓库相对 POSIX 路径（如 `.trellis/sessions/<id>.md`）；为空
+// sessionRecord 是仓库相对 POSIX 路径（如 `.specrune/sessions/<id>.md`）；为空
 // 或文件不存在时跳过。
 func SafeTrellisPathsToAdd(repoRoot, taskName, sessionRecord string) []string {
 	var paths []string
@@ -562,8 +562,8 @@ func SafeTrellisPathsToAdd(repoRoot, taskName, sessionRecord string) []string {
 
 // autoCommitWorkspace 只 stage 本次记录文件与当前任务目录后提交。
 //
-// 路径范围限制在明确列举的产品上：本次新写的 `.trellis/sessions/<id>.md`
-// 以及**仅**当前任务目录。绝不 `git add` 整棵 `.trellis/`，也绝不遍历所有
+// 路径范围限制在明确列举的产品上：本次新写的 `.specrune/sessions/<id>.md`
+// 以及**仅**当前任务目录。绝不 `git add` 整棵 `.specrune/`，也绝不遍历所有
 // 活跃任务目录（上游 #303：并行窗口里别的任务目录的脏改动不能被卷进来）。
 // 若 `.gitignore` 挡住了这些具体路径，就告警并跳过——**永不**用 `-f` 重试。
 //
@@ -645,11 +645,11 @@ func (r *recorder) autoCommitWorkspace() string {
 
 // printGitignoreWarning 向用户（以及任何读日志的 AI）解释该怎么做。
 //
-// 关键是要写出那句**否定示例** `Do NOT use `git add -f .trellis/“：
+// 关键是要写出那句**否定示例** `Do NOT use `git add -f .specrune/“：
 // 上游记录过一次真实事故——一个 AI 读到「git add 失败」后自作主张改用
-// `git add -f .trellis/`，把 548 个文件、83474 行缓存与备份提交进了仓库。
+// `git add -f .specrune/`，把 548 个文件、83474 行缓存与备份提交进了仓库。
 func (r *recorder) printGitignoreWarning(paths []string) {
-	r.logf("[WARN] git add 失败：这些 .trellis/ 路径被你的 .gitignore 忽略了。")
+	r.logf("[WARN] git add 失败：这些 .specrune/ 路径被你的 .gitignore 忽略了。")
 	r.logf("[WARN] 跳过自动提交。记录/任务文件仍然写到了磁盘上，")
 	r.logf("[WARN] git 没有被改动。")
 	r.logf("[WARN]")
@@ -658,16 +658,16 @@ func (r *recorder) printGitignoreWarning(paths []string) {
 		r.logf("[WARN]   %s", p)
 	}
 	r.logf("[WARN]")
-	r.logf("[WARN] 建议：把 .gitignore 里的 `.trellis/` 换成应当保留忽略的具体子路径，例如：")
-	for _, sub := range []string{".trellis/.backup-*", ".trellis/worktrees/", ".trellis/.template-hashes.json", ".trellis/.runtime/", ".trellis/.cache/"} {
+	r.logf("[WARN] 建议：把 .gitignore 里的 `.specrune/` 换成应当保留忽略的具体子路径，例如：")
+	for _, sub := range []string{".specrune/.backup-*", ".specrune/worktrees/", ".specrune/.template-hashes.json", ".specrune/.runtime/", ".specrune/.cache/"} {
 		r.logf("[WARN]   %s", sub)
 	}
 	r.logf("[WARN]")
-	r.logf("[WARN] 或者，如果你确实想让 .trellis/ 只留在本地，就在 .trellis/config.yaml 里设置：")
+	r.logf("[WARN] 或者，如果你确实想让 .specrune/ 只留在本地，就在 .specrune/config.yaml 里设置：")
 	r.logf("[WARN]   session_auto_commit: false")
 	r.logf("[WARN] 这样各命令会完全跳过 git，你可以自己用 `git status` / `git add` / `git commit` 复核。")
 	r.logf("[WARN]")
-	r.logf("[WARN] 不要用 `git add -f .trellis/` —— 它会把备份、worktree 与运行时缓存都拉进来，")
+	r.logf("[WARN] 不要用 `git add -f .specrune/` —— 它会把备份、worktree 与运行时缓存都拉进来，")
 	r.logf("[WARN] 而那些东西永远不该被提交。")
 }
 

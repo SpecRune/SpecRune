@@ -1,7 +1,7 @@
 # Continue Current Task
 
 Resume work on the current task — pick up at the right step of
-`.trellis/workflow.md` instead of re-deriving the flow from scratch.
+`.specrune/workflow.md` instead of re-deriving the flow from scratch.
 
 ---
 
@@ -52,9 +52,9 @@ numbers here made the routing point at the **wrong steps** under the other, and
 silently: `--step` returns empty with exit code 0 for a number that does not
 exist, so two `[required]` steps were skipped with no error. Route by role; get
 the current template's numbers from the per-turn breadcrumb (each template
-carries its own) or from the step headings in `.trellis/workflow.md`.
+carries its own) or from the step headings in `.specrune/workflow.md`.
 
-Phase rules (full detail in `.trellis/workflow.md`):
+Phase rules (full detail in `.specrune/workflow.md`):
 
 1. Run steps **in order** within a phase — `[required]` steps are gates.
 2. `[once]` steps are already done if the required output exists.
@@ -77,5 +77,5 @@ to the next.
 
 ## Reference
 
-The canonical guidance lives in `.trellis/workflow.md`. This command is only
+The canonical guidance lives in `.specrune/workflow.md`. This command is only
 an entry point.

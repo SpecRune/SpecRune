@@ -39,8 +39,8 @@ var importKnownPlatforms = func() []struct{ dir, note string } {
 	return list
 }()
 
-// importLog 把操作流水 tee 到 stdout 与 .trellis/.specrune/ 下的日志文件
-// （同源同内容——「可复制排查」的单一权威源；.specrune/ 在 gitignore 内，
+// importLog 把操作流水 tee 到 stdout 与 .specrune/.state/ 下的日志文件
+// （同源同内容——「可复制排查」的单一权威源；.state/ 在 gitignore 内，
 // 删掉只丢历史不丢状态）。
 type importLog struct {
 	out  io.Writer
@@ -56,11 +56,11 @@ func (l *importLog) log(format string, a ...any) {
 }
 
 // newImportLog 落地一个操作日志文件（import-<ts>.log / restore-<ts>.log，
-// ts 与备份目录同格式，便于排序互查）。.specrune/ 本就是补缺项之一，
+// ts 与备份目录同格式，便于排序互查）。.state/ 本就是补缺项之一，
 // 这里建它不算越权写面。
 func newImportLog(a *App, root, prefix string) (*importLog, error) {
 	ts := time.Now().UTC().Format("2006-01-02T15-04-05")
-	dir := filepath.Join(root, trellis.DirWorkflow, trellis.DirSpecrune)
+	dir := filepath.Join(root, trellis.DirWorkflow, trellis.DirState)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func (a *App) cmdImport(args []string) error {
 	if lerr != nil {
 		return fmt.Errorf("建操作日志失败: %w", lerr)
 	}
-	// import 路径不删 .specrune/，defer 到尾关闭是安全的；但若将来
+	// import 路径不删 .state/，defer 到尾关闭是安全的；但若将来
 	// 在此路径上删除该目录，必须像 restore 一样先 releaseRestoreLog
 	// （Windows 不允许删除打开中的文件，见 cmdImportRestore）。
 	defer func() { _ = lg.file.Close() }()
@@ -303,7 +303,7 @@ func importEnsureDirs(lg *importLog, root string) {
 		trellis.DirWorkflow + "/" + trellis.DirTasks,
 		trellis.DirWorkflow + "/" + trellis.DirTasks + "/" + trellis.DirArchive,
 		trellis.DirWorkflow + "/" + trellis.DirWorkspace,
-		trellis.DirWorkflow + "/" + trellis.DirSpecrune + "/" + trellis.DirSnapshots,
+		trellis.DirWorkflow + "/" + trellis.DirState + "/" + trellis.DirSnapshots,
 	} {
 		abs := filepath.Join(root, filepath.FromSlash(rel))
 		if _, err := os.Stat(abs); err == nil {
@@ -338,7 +338,7 @@ func importMergeGitignore(lg *importLog, root string) {
 		}
 	}
 	if len(missing) == 0 {
-		lg.log("跳过（已有）→ .trellis/.gitignore 条目")
+		lg.log("跳过（已有）→ .specrune/.gitignore 条目")
 		return
 	}
 	out := string(raw)
@@ -347,10 +347,10 @@ func importMergeGitignore(lg *importLog, root string) {
 	}
 	out += "\n# SpecRune import 补充（缺失条目）:\n" + strings.Join(missing, "\n") + "\n"
 	if err := os.WriteFile(path, []byte(out), 0o644); err != nil {
-		lg.log("失败/锁定 → .trellis/.gitignore: %v", err)
+		lg.log("失败/锁定 → .specrune/.gitignore: %v", err)
 		return
 	}
-	lg.log("补缺 → .trellis/.gitignore（%d 条）", len(missing))
+	lg.log("补缺 → .specrune/.gitignore（%d 条）", len(missing))
 }
 
 // importWriteDeveloper 写 .developer（新建/覆盖共用，内容格式对齐
@@ -378,7 +378,7 @@ func (a *App) importHelp() {
 
 选项:
   --developer <姓名>       补缺 .developer 时的开发者身份（--dev 同）
-  --restore                从 .trellis/.backup-* 回拷（撤销接管改动）
+  --restore                从 .specrune/.backup-* 回拷（撤销接管改动）
   --backup <名>            指定备份目录（多个备份时须显式指定）
   --dry-run                只看计划不落盘；restore 只看回拷清单
   --yes / -y               跳过确认
@@ -389,7 +389,7 @@ func (a *App) importHelp() {
 `)
 }
 
-// cmdImportRestore 从 .trellis/.backup-* 恢复。文件级回拷：把备份里的
+// cmdImportRestore 从 .specrune/.backup-* 恢复。文件级回拷：把备份里的
 // 文件放回原位，不删除备份之后新增的文件——确认文案必须明示该边界。
 func (a *App) cmdImportRestore(flags *argSet) error {
 	dryRun := flags.boolFlag("dry-run")
@@ -449,7 +449,7 @@ func (a *App) cmdImportRestore(flags *argSet) error {
 		logRel, logRelOK = r, true
 	}
 	// fd 必须在 RestoreBackup 之前释放：Windows 对打开中的文件做
-	// RemoveAll 直接失败，.specrune/ 删不掉则 detect 判据不归零，
+	// RemoveAll 直接失败，.state/ 删不掉则 detect 判据不归零，
 	// 「回到导入前」的恢复语义破产。置 nil 后 tee 的文件半边自动
 	// 停写、stdout 回显照旧——与 POSIX 下写孤儿 fd 的可观察效果
 	// 逐字等价（盘上日志本就随目录消亡，回拷清单只进回显）。
@@ -460,7 +460,7 @@ func (a *App) cmdImportRestore(flags *argSet) error {
 	lg.log("备份：%s", chosen.Name)
 
 	if !dryRun && !yes {
-		if !a.confirmPrompt("恢复会把备份里的文件放回原位（覆盖同名文件）；备份之后新增的文件不会被删除，但 SpecRune 补缺产物（.specrune/ 与缺失时新建的 .developer/.gitattributes）会被移除，.claude/settings.json 里本工具写的 hook 条目会被条目级擦除（其余键保留）。继续？") {
+		if !a.confirmPrompt("恢复会把备份里的文件放回原位（覆盖同名文件）；备份之后新增的文件不会被删除，但 SpecRune 补缺产物（.state/ 与缺失时新建的 .developer/.gitattributes）会被移除，.claude/settings.json 里本工具写的 hook 条目会被条目级擦除（其余键保留）。继续？") {
 			return a.requireInteractive("import --restore")
 		}
 	}
@@ -493,7 +493,7 @@ func (a *App) cmdImportRestore(flags *argSet) error {
 	}
 	if logRelOK {
 		if !dryRun && len(res.Removed) > 0 {
-			// fd 已在 RestoreBackup 前释放，.specrune/ 随恢复移除在
+			// fd 已在 RestoreBackup 前释放，.state/ 随恢复移除在
 			// 两个平台都真实成立（不再依赖「孤儿 inode」的 POSIX 推理）。
 			fmt.Fprintf(a.Stdout, "操作日志：已随恢复移除（完整输出见上方回显）\n")
 		} else {
@@ -512,7 +512,7 @@ func importBackupNames(list []trellis.BackupEntry) string {
 }
 
 // releaseRestoreLog 关闭并停用 restore 日志的盘上半边（stdout 回显不受
-// 影响）。RestoreBackup 会移除 .trellis/.specrune/，Windows 不允许删除
+// 影响）。RestoreBackup 会移除 .specrune/.state/，Windows 不允许删除
 // 打开中的文件——fd 必须在此之前释放。
 func releaseRestoreLog(lg *importLog) {
 	_ = lg.file.Close()

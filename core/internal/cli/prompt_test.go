@@ -104,14 +104,14 @@ func TestInitializedWithTasks(t *testing.T) {
 
 	// 有 workflow.md 但任务目录空（.gitkeep / archive 不算任务）→ 不弹菜单，
 	// 走完整流程。
-	mustWrite(t, root, ".trellis/workflow.md", "x")
-	mustWrite(t, root, ".trellis/tasks/.gitkeep", "")
+	mustWrite(t, root, ".specrune/workflow.md", "x")
+	mustWrite(t, root, ".specrune/tasks/.gitkeep", "")
 	if app.initializedWithTasks(root) {
 		t.Fatal("任务目录为空不该判定为已初始化（中断恢复走完整流程）")
 	}
 
 	// 出现真实任务目录 → 已初始化。
-	mustWrite(t, root, ".trellis/tasks/01-01-foo/task.json", "{}")
+	mustWrite(t, root, ".specrune/tasks/01-01-foo/task.json", "{}")
 	if !app.initializedWithTasks(root) {
 		t.Fatal("有任务目录应判定为已初始化")
 	}

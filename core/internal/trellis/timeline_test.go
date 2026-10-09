@@ -227,7 +227,7 @@ func TestTimelineEntryBodyLookup(t *testing.T) {
 	}
 }
 
-// writeSessionRecord 写一条记录到 `.trellis/sessions/<id>.md`。
+// writeSessionRecord 写一条记录到 `.specrune/sessions/<id>.md`。
 func writeSessionRecord(t *testing.T, root string, rec SessionRecord) {
 	t.Helper()
 	dir := SessionRecordsDir(root)

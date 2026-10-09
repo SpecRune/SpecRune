@@ -1,0 +1,4 @@
+{"file":".specrune/tasks/10-09-journal-to-session-migration/research/05-specs-docs.md","reason":"待改规格与文档清单"}
+{"file":".specrune/tasks/10-09-journal-to-session-migration/research/06-tests.md","reason":"既有测试与迁移改动面"}
+{"file":".specrune/spec/backend/disk-format.md","reason":"磁盘格式契约"}
+

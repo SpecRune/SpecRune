@@ -357,7 +357,7 @@ func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) ma
 	}
 	specSet := map[string]bool{}
 	for _, r := range append(implRows, checkRows...) {
-		if strings.HasPrefix(r.File, ".trellis/spec/") {
+		if strings.HasPrefix(r.File, ".specrune/spec/") {
 			specSet[r.File] = true
 		}
 	}

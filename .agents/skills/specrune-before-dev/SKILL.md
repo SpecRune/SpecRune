@@ -36,8 +36,8 @@ that the implementation follows the specs rather than the model's habits.
    it points to:
 
    ```bash
-   cat .trellis/spec/<package>/<layer>/index.md
-   cat .trellis/spec/guides/index.md
+   cat .specrune/spec/<package>/<layer>/index.md
+   cat .specrune/spec/guides/index.md
    ```
 
    The index is a pointer, not the goal. Follow its pre-development checklist

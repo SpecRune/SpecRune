@@ -14,7 +14,7 @@ import (
 // 期望值来自上游的模板清单
 // （`packages/cli/src/templates/markdown/` 与 configurators/workflow.ts 的
 // `createSpecTemplates`），不是照着实现抄的。文件少一个的后果不是「少写一份
-// 文档」：`.trellis/spec/` 是被 `implement.jsonl` 按路径引用、由子代理按路径
+// 文档」：`.specrune/spec/` 是被 `implement.jsonl` 按路径引用、由子代理按路径
 // 读取的目录，缺文件的症状是子代理报告「规范不存在」，而不是 init 失败。
 
 // wantSpecFiles 是三种项目类型应落盘的文件集合。
@@ -67,7 +67,7 @@ func dedupeSorted(in []string) []string {
 	return out
 }
 
-// listSpecFiles 列出 `<root>/.trellis/spec` 下的全部文件，路径用 `/` 分隔并
+// listSpecFiles 列出 `<root>/.specrune/spec` 下的全部文件，路径用 `/` 分隔并
 // 相对 spec 根。
 func listSpecFiles(t *testing.T, root string) []string {
 	t.Helper()

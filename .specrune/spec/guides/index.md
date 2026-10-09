@@ -94,7 +94,7 @@ the questions that get skipped under time pressure.
 
 Companion to the first item above: that one asks whether a *review finding* was
 verified; this one asks whether the probe you ran was the *subject* at all. Three
-same-shaped misses on 2026-09-29, all while cleaning up `.trellis/spec` — in each, a
+same-shaped misses on 2026-09-29, all while cleaning up `.specrune/spec` — in each, a
 lookalike stood in for the real thing:
 
 - [ ] **Did you call the subject, or a hand-copy of it?** `trellis.Slugify`
@@ -124,7 +124,7 @@ lookalike stood in for the real thing:
 - [ ] Does every `file:line` you *inherited* still point where it claims? Assume
       previous spec text is stale until you ran the command.
 - [ ] Is every "still valid" claim (`继续有效` / `仍在用`) backed by a search you just ran?
-- [ ] Does each relative link in `.trellis/spec/` resolve to a file that exists?
+- [ ] Does each relative link in `.specrune/spec/` resolve to a file that exists?
 - [ ] For a package you documented, does the package list match the filesystem?
 
 → Read the [Backend spec index](../backend/index.md) for the mandatory code-spec shape

@@ -37,7 +37,7 @@ type UsageError struct{ Msg string }
 （`cli/task.go:1111`）是两处正确范例；两者的注释都点明理由。
 
 **测试要求**：断言点有三个，不能只挑一个——① 返回值 `errors.As` 到
-`*UsageError`；② `App.Run` 退出码为 2；③ 用例在 **Cwd 无 `.trellis`** 的
+`*UsageError`；② `App.Run` 退出码为 2；③ 用例在 **Cwd 无 `.specrune`** 的
 `App` 上跑（`help_test.go:70` 的 `newHelpApp` 正是为此存在）。
 `TestSetMetaUsageBeatsEnvironmentError`（`cli/task_canceled_test.go:258`）是范本：
 表驱动**逐条列全**同族形态（缺引用 / 缺键 / 缺值 / `K=V` 键名）。

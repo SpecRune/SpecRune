@@ -80,7 +80,7 @@ func assertNoSpecTracked(t *testing.T, res *InitResult) {
 }
 
 // TestInitSkipsExistingSpecDir 锁定「spec 是用户领地」契约：init 开始前
-// `.trellis/spec/` 已存在 → 本次对 spec 零操作（不写文件、不建目录、不认领
+// `.specrune/spec/` 已存在 → 本次对 spec 零操作（不写文件、不建目录、不认领
 // 清单条目），Force 也不例外。重初始化菜单三个动作都走这里覆盖的 InitProject
 // 入口，因此无需逐个入口验证。
 func TestInitSkipsExistingSpecDir(t *testing.T) {
@@ -146,7 +146,7 @@ func TestInitSkipsExistingSpecDirMonorepo(t *testing.T) {
 }
 
 // TestInitRecreatesMissingSpecDir 锁定补齐语义：spec 目录缺失（用户删过 /
-// 上次中断）但 .trellis 已存在的项目重跑 init，spec 被重新铺设，不报跳过。
+// 上次中断）但 .specrune 已存在的项目重跑 init，spec 被重新铺设，不报跳过。
 func TestInitRecreatesMissingSpecDir(t *testing.T) {
 	root := t.TempDir()
 	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {

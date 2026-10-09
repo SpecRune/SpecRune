@@ -886,16 +886,16 @@ interface PiApi {
 // ── 项目根解析 ────────────────────────────────────────────────────────
 
 /**
- * 从起始目录向上找到第一个含 `.trellis/` 的目录。
+ * 从起始目录向上找到第一个含 `.specrune/` 的目录。
  *
- * `.trellis` 必须是**目录**才认。同名文件不是项目标记；接受它会让解析
+ * `.specrune` 必须是**目录**才认。同名文件不是项目标记；接受它会让解析
  * 停在一个并不含任何工作流的位置，之后所有路径都偏。
  */
 function findRoot(start: string): string {
   const origin = resolve(start);
   let cur = origin;
   for (;;) {
-    const marker = join(cur, ".trellis");
+    const marker = join(cur, ".specrune");
     try {
       if (existsSync(marker) && statSync(marker).isDirectory()) return cur;
     } catch {
@@ -919,7 +919,7 @@ function resolveRoot(ctx?: PiContext): string {
 
 function isSpecruneProject(root: string): boolean {
   try {
-    const marker = join(root, ".trellis");
+    const marker = join(root, ".specrune");
     return existsSync(marker) && statSync(marker).isDirectory();
   } catch {
     return false;

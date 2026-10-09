@@ -19,7 +19,7 @@ import (
 func TestSpecsCheckReportsDanglingWithExitOne(t *testing.T) {
 	root, app := initProject(t)
 	// init 脚手架的模板规格不保证零悬空，清掉换成已知内容的夹具
-	if err := os.RemoveAll(filepath.Join(root, ".trellis", "spec")); err != nil {
+	if err := os.RemoveAll(filepath.Join(root, ".specrune", "spec")); err != nil {
 		t.Fatal(err)
 	}
 	writeFile := func(rel, body string) {
@@ -31,9 +31,9 @@ func TestSpecsCheckReportsDanglingWithExitOne(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	writeFile(".trellis/spec/backend/index.md", "# Backend\n\n## Guidelines Index\n\n"+
+	writeFile(".specrune/spec/backend/index.md", "# Backend\n\n## Guidelines Index\n\n"+
 		"| 文件 | 覆盖 |\n|------|------|\n| [err](./err.md) | 错误 |\n")
-	writeFile(".trellis/spec/backend/err.md", "# 错误\n\n见 `ipc/frame.go`；依据 §3 与 §9。\n")
+	writeFile(".specrune/spec/backend/err.md", "# 错误\n\n见 `ipc/frame.go`；依据 §3 与 §9。\n")
 	writeFile("core/ipc/frame.go", "package ipc\n")
 	writeFile("docs/需求规格.md", "# 规格\n\n## 3. 系统架构\n")
 
@@ -86,10 +86,10 @@ func TestSpecsCheckReportsDanglingWithExitOne(t *testing.T) {
 // 「已隐藏」，那样连审计都做不了。
 func TestSpecsCheckExamplesStayVisibleButExitZero(t *testing.T) {
 	root, app := initProject(t)
-	if err := os.RemoveAll(filepath.Join(root, ".trellis", "spec")); err != nil {
+	if err := os.RemoveAll(filepath.Join(root, ".specrune", "spec")); err != nil {
 		t.Fatal(err)
 	}
-	p := filepath.Join(root, ".trellis", "spec", "backend")
+	p := filepath.Join(root, ".specrune", "spec", "backend")
 	if err := os.MkdirAll(p, 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@ import (
 // App.Cwd 指向 t.TempDir() 隔离，但在 SpecRune 自家会话（子代理）里跑 go test
 // 时，环境带着 SPECRUNE_REPO 指向真实仓库根，所有隔离全部失效——2026-09-26
 // 事故：生命周期测试对真实仓库执行了 uninstall --yes，删掉了整个 dogfood
-// .trellis/。环境变量只能在进程级预设，TestMain 是唯一能赶在所有测试之前
+// .specrune/。环境变量只能在进程级预设，TestMain 是唯一能赶在所有测试之前
 // 剥掉它的位置。
 //
 // （曾经还负责「禁止拉起守护进程」标记与用户级仓库注册表残留清理，两者都

@@ -21,7 +21,7 @@ is a judgement call made in the moment.
 |---|---|---|
 | What did we do, which task was it, how did it end, where do we pick up? | `specrune session log` | Committed to the repo, distilled when recorded, survives session-store cleanup, present on every machine and every host |
 | What did we decide, and **why**? | `specrune mem` | Only raw dialogue carries the reasoning; a session-record summary is a deliberately lossy one-paragraph digest |
-| What rule does the team follow? | `.trellis/spec/` | Neither — specs are normative, both sources are descriptive |
+| What rule does the team follow? | `.specrune/spec/` | Neither — specs are normative, both sources are descriptive |
 | What is this task meant to deliver? | the task's `prd.md` | — |
 
 ## Order matters
@@ -98,7 +98,7 @@ Raw material, not a deliverable:
   proposed edit first.
 - **Append to task notes** when it belongs to this task's record but not the
   PRD.
-- **Promote to `.trellis/spec/`** via `specrune-update-spec` when it is a
+- **Promote to `.specrune/spec/`** via `specrune-update-spec` when it is a
   project-wide rule — this skill ends at the discovery.
 - **Just absorb it** and answer better. Often right for one-off recall.
 

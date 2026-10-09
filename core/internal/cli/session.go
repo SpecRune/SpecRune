@@ -98,7 +98,7 @@ func (a *App) sessionHelp() {
 ── record ────────────────────────────────────────────────────────────
 用法: specrune session record --title <标题> [选项]
 
-每次收尾写一条独立记录 .trellis/sessions/<id>.md（权威记忆），不再追加
+每次收尾写一条独立记录 .specrune/sessions/<id>.md（权威记忆），不再追加
 共享 journal、不再生成 index。重复执行同一条命令不会产生第二条记录：它会
 定位到自己上次写下的那条（靠记录头里的 session 标识）并覆盖重试。
 

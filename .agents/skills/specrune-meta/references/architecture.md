@@ -3,7 +3,7 @@
 SpecRune in a user project is four layers. Each can be customized, but the
 layer boundary tells you *where* a change belongs.
 
-## 1. Workflow layer — `.trellis/workflow.md`
+## 1. Workflow layer — `.specrune/workflow.md`
 
 Three phases (Plan / Execute / Finish) with numbered steps. Two kinds of
 content:
@@ -17,7 +17,7 @@ content:
 
 Request triage lives here too: not every request deserves a task.
 
-## 2. Persistence layer — `.trellis/`
+## 2. Persistence layer — `.specrune/`
 
 - `spec/<package>/<layer>/` — code-specs. `index.md` per layer points at the
   concrete guideline files. `spec/guides/` holds cross-cutting thinking
@@ -63,7 +63,7 @@ See `platform-files.md` for discovery, hook trust, and managed paths.
 - **Memory** — `specrune mem`: read-only search over the hosts' session logs
   on local disk. Nothing is uploaded.
 - **Lifecycle** — `specrune update` / `uninstall` / `ablate` / `restore`,
-  all driven by the `.trellis/.template-hashes.json` manifest.
+  all driven by the `.specrune/.template-hashes.json` manifest.
 
 ## Customization principles
 

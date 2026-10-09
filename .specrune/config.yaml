@@ -24,7 +24,7 @@ max_journal_lines: 2000
 # Whether scripts auto-stage and auto-commit session record / task-archive changes.
 #   true  (default): stage + commit after a session record write or a task archive.
 #   false:           write files to disk only; you review and commit yourself.
-# Set to false if .trellis/ is intentionally gitignored in your project.
+# Set to false if .specrune/ is intentionally gitignored in your project.
 # session_auto_commit: true
 
 #-------------------------------------------------------------------------------
@@ -32,7 +32,7 @@ max_journal_lines: 2000
 #-------------------------------------------------------------------------------
 
 # Declare packages to scope spec injection per package. Omit entirely for a
-# single-repo project — spec files then live directly under .trellis/spec/.
+# single-repo project — spec files then live directly under .specrune/spec/.
 #
 # packages:
 #   api:

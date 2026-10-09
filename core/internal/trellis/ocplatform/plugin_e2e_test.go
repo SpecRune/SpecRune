@@ -128,13 +128,13 @@ func writeFakeSpecruneBridgeCLI(t *testing.T) string {
 }
 
 // writeFakePluginProject 造一个最小的 SpecRune 假工程。插件自己只认一个标记：
-// repoRoot 向上找 .trellis/（找不到注入静默消失）。workflow.md 由假 CLI 的
+// repoRoot 向上找 .specrune/（找不到注入静默消失）。workflow.md 由假 CLI 的
 // 应答替代（假 CLI 按契约伪造块），假工程里无需真实内容。
 func writeFakePluginProject(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, ".trellis"), 0o700); err != nil {
-		t.Fatalf("建 .trellis 失败: %v", err)
+	if err := os.MkdirAll(filepath.Join(root, ".specrune"), 0o700); err != nil {
+		t.Fatalf("建 .specrune 失败: %v", err)
 	}
 	return root
 }
