@@ -217,8 +217,9 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   specs [--package PKG] [--check]  列出规范文件 / 校验规格内引用
   workflow [--list] [--template ID]
                            列出/切换 .specrune/workflow.md 模板（native / tdd）
-  import [<路径>]          接管存量 Trellis 项目：全量备份 → 幂等补缺 → 报告
-  import --restore         从接管备份（.backup-*）回拷，撤销接管改动
+  import [<路径>]          迁移存量 Trellis 项目：备份后结构化搬迁（.trellis
+                            → .specrune）或幂等补缺，随迁改写规则/平台/指针
+  import --restore         从迁移备份（.backup-*）回拷，撤销改动
 
 任务:
   task create <标题> --slug <S> --description <描述>

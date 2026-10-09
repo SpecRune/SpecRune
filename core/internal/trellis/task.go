@@ -236,7 +236,12 @@ func IterActiveTasks(tasksDir string) ([]*TaskInfo, error) {
 
 // IterArchivedTasks 遍历归档任务，按月目录分组。
 func IterArchivedTasks(repoRoot string) ([]*TaskInfo, error) {
-	root := ArchiveDir(repoRoot)
+	return IterArchivedTasksAt(ArchiveDir(repoRoot))
+}
+
+// IterArchivedTasksAt 遍历指定 archive 根下的归档任务（旧根迁移检测用）。
+func IterArchivedTasksAt(archiveRoot string) ([]*TaskInfo, error) {
+	root := archiveRoot
 	months, err := os.ReadDir(root)
 	if err != nil {
 		if os.IsNotExist(err) {
