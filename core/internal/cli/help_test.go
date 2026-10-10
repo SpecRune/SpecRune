@@ -280,7 +280,7 @@ func TestContextHelpDoesNotExecute(t *testing.T) {
 // 断言为真。新增 help 短路时在这里加一行，三种令牌一次覆盖。
 //
 // tail 是帮助令牌**之后**的参数：parseArgs 保证选项可出现在任意位置
-// （cli.go §6），所以 `update --help --dry-run` 必须同样短路——那正是本轮
+// （req:backend/cli-command-surface#parse-args），所以 `update --help --dry-run` 必须同样短路——那正是本轮
 // 实测时敲的那条命令。
 //
 // sub 非空时令牌落在**子命令之后**（`task list-archive --help`）：多子命令组
@@ -459,7 +459,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 	// 短路有没有生效根本走不到同一段代码。带上 --title 后，title 校验这道
 	// 门槛被满足，短路若落在它之后就一路走到 AddSession——真写盘、真提交。
 	// 那正是 parseArgs 兜底分支把 --help 记成 bools["help"] 造成的
-	// （cli.go §6：位置之后的未知 flag 记为真）。
+	// （req:backend/cli-command-surface#parse-args：位置之后的未知 flag 记为真）。
 	t.Run("session record", func(t *testing.T) {
 		root, _ := initProject(t)
 		app := &App{
