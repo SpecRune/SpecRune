@@ -1,0 +1,6 @@
+{"file": ".specrune/spec/requirements/index.md", "reason": "写作规范所在处（{#slug}/req: 约定）；supersedes 形态与写入前检索要落在这里"}
+{"file": ".specrune/spec/requirements/consistency.md", "reason": "specs --check 契约（{#check-*} 各节）与新增 {#write-time-conflict-check} 的落点"}
+{"file": ".specrune/spec/requirements/task-workflow.md", "reason": "Phase 3.2 spec update 的纪律与现有「取代」自发表述的先例（{#prd-skeleton-alignment} 同族）"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "闸门/守护测试的新鲜性与技能副本守卫的测试纪律"}
+{"file": ".specrune/spec/backend/index.md", "reason": "backend 层 code-spec 强制形态（{#codespec-shape}）；跨层指针落点"}
+{"file": ".specrune/tasks/10-10-spec-write-time-conflict/research/00-trial-run.md", "reason": "写入前检索的真实试跑证据（prd 验收第 4 条）"}

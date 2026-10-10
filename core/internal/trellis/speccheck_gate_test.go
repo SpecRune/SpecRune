@@ -547,3 +547,52 @@ func TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource(t *testing.T) {
 		t.Fatal("本仓一个技能副本都没校验到——枚举或锚点失效，闸门必须失败而非跳过")
 	}
 }
+
+// TestSpecCheckGateWriteTimeConflictConventionMatchesSkill 把「写入时冲突检查」的多处载体
+// 钉在一起：update-spec 技能源（纪律）与 requirements 层写作规范 + 契约块（权威）。
+//
+// req:write-time-conflict#write-time-contract 是权威，update-spec 技能是它的执行入口。
+// 两者分开演进时的失效形态是「技能教一套、规范说另一套」，读者照技能做却不满足规范
+// ——与 req:task-workflow#prd-skeleton-alignment 的「三处各说各话」同族。断言只锁
+// 稳定 token（检索命令 `session log --grep`、`取代：` 形态、契约锚点），不锁逐字措辞，
+// 免得 reword 变成假红；技能本身刻意**不**点名本仓的契约锚点（它是分发给别的仓库的产品技能）。
+func TestSpecCheckGateWriteTimeConflictConventionMatchesSkill(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+
+	var skill string
+	for _, s := range assets.Skills() {
+		if s.Name == "specrune-update-spec" && s.Rel == "SKILL.md" {
+			skill = s.Content
+		}
+	}
+	if skill == "" {
+		t.Fatal("嵌入源缺 specrune-update-spec/SKILL.md——锚点失效，闸门必须失败而非跳过")
+	}
+	// 技能是纪律侧：必须同时含「写入前检索」（R1）与 supersedes 形态（R3）。
+	for _, want := range []string{"session log --grep", "取代："} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("update-spec 技能源缺 %q——纪律与规范脱节（req:write-time-conflict#write-time-contract）", want)
+		}
+	}
+
+	// 权威侧：写作规范（index.md）指向契约文件；契约文件含锚点、取代形态与检索命令。
+	read := func(rel string) string {
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("读 %s 失败（仓库布局变了？闸门必须失败而非跳过）: %v", rel, err)
+		}
+		return string(raw)
+	}
+	index := read(RequirementsDirRel + "/index.md")
+	for _, want := range []string{"req:write-time-conflict#write-time-contract", "取代："} {
+		if !strings.Contains(index, want) {
+			t.Errorf("requirements/index.md 的写作规范缺 %q——supersedes 形态/检索判据未落进写作规范", want)
+		}
+	}
+	contract := read(RequirementsDirRel + "/write-time-conflict.md")
+	for _, want := range []string{"{#write-time-contract}", "取代：", "session log --grep"} {
+		if !strings.Contains(contract, want) {
+			t.Errorf("write-time-conflict.md 的契约块缺 %q", want)
+		}
+	}
+}
