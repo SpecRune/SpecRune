@@ -1,6 +1,7 @@
 package trellis
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,20 +10,51 @@ import (
 	"strings"
 )
 
-// 规格引用校验（需求规格 §12）：规格文件里的路径引用、index 链接与 §N 节号
-// 一旦悬空，规格就从「权威」退化为「误导」。本文件只做存在性检查，
-// 不判断被引用内容的语义是否过时（§12.4 非目标）。
+// 规格引用校验（需求规格 §12）：规格文件里的路径引用、index 链接与锚点引用
+// （§N 与 req: 前缀标记）一旦悬空，规格就从「权威」退化为「误导」。本文件只做
+// 存在性检查，不判断被引用内容的语义是否过时（§12.4 非目标）。
+//
+// 行为权威层是 .specrune/spec/requirements/（§12.3）：锚点以 {#slug} 标记在契约
+// 块标题上，旧 §N 引用经 requirements/anchors.json 双认解析（子①→子② 的临时别名
+// 表）。扫描面覆盖 core/**/*.go 注释——此前只扫 .specrune/spec/**，Go 注释里的
+// §57 / §50 长期无人校验，静默漂移了数个任务周期（R5 漂移根因）。
+const (
+	// RequirementsDirRel 是行为权威新层的仓库相对路径。
+	RequirementsDirRel = ".specrune/spec/requirements"
+	// DirRequirements 是层目录名（路径段级匹配用）。
+	DirRequirements = "requirements"
+	// AnchorsFileRel 是 §N → <file>#<slug> 的别名索引（子②移除）。
+	AnchorsFileRel = ".specrune/spec/requirements/anchors.json"
+	// GoSourceRootRel 是 Go 注释扫描面（core/**/*.go，含 _test.go）。
+	GoSourceRootRel = "core"
+)
 
-// RequirementDocRel 是需求规格文档的仓库相对路径，§N 引用的对齐目标。
-// 带编号的需求规格是本仓库约定而非通用约定：文档缺失时 § 校验整体静默
-// 跳过（§12.3），不记 problem，否则 specs --check 在无此文档的项目永远失败。
-const RequirementDocRel = "docs/需求规格.md"
+// gateExcludedTrees 是闸门**显式排除**的历史 / 运行期树（§12.3，R8 历史冻结）。
+// 扫描面写成 core/** 与 .specrune/spec/** 时它们本就不在内，清单在此是为了让
+// 「哪些树不扫」成为可断言的事实，而不是隐含在遍历起点的副作用里。
+var gateExcludedTrees = []string{
+	".specrune/tasks",
+	".specrune/sessions",
+	".specrune/.state",
+	".git",
+}
+
+// isGateExcluded 报告仓库相对路径是否落在显式排除的树内。
+func isGateExcluded(rel string) bool {
+	rel = filepath.ToSlash(rel)
+	for _, tree := range gateExcludedTrees {
+		if rel == tree || strings.HasPrefix(rel, tree+"/") {
+			return true
+		}
+	}
+	return false
+}
 
 // 引用问题类型（§12.3）。
 const (
-	RefKindIndex   = "index-ref"   // index.md 指南表链接断链
-	RefKindPath    = "path-ref"    // 正文路径引用无法解析
-	RefKindSection = "section-ref" // §N 在需求规格中不存在
+	RefKindIndex  = "index-ref"  // index.md 指南表链接断链
+	RefKindPath   = "path-ref"   // 正文路径引用无法解析
+	RefKindAnchor = "anchor-ref" // §N / req: 前缀解析不到存在的锚点
 	// RefKindPathExample 是**解析不出、但本来就不该解析**的路径样 token：
 	// 占位模式、机器本地路径、Go 包路径、已核对过的行号锚点，以及尚未被创建的
 	// 运行期产物目录（读 gitignore 规则判定，见 §12.5 判据⑤）。它们照样逐条
@@ -52,10 +84,10 @@ type CheckOutput struct {
 }
 
 var (
-	// 需求规格的顶层节标题：## 12. 标题
-	reqSectionRe = regexp.MustCompile(`(?m)^##\s+(\d+)\.`)
-	// 正文行内的 §N 引用
-	sectionRefRe = regexp.MustCompile(`§\s*(\d+)`)
+	// 行内 §N 锚点引用（含 §N.M 与 §4.3-1 / §6.1-10 这类小节内编号）
+	anchorTokenRe = regexp.MustCompile(`§\s*(\d+(?:\.\d+)*(?:-\d+)?)`)
+	// 显式机器可读标记：req: 前缀 + <file>#<slug>（可跨层写 <layer>/<file>#<slug>）
+	reqMarkerRe = regexp.MustCompile(`req:([A-Za-z0-9._/-]+)#([a-z0-9-]+)`)
 	// 反引号包裹的行内代码 token
 	backtickRe = regexp.MustCompile("`([^`\n]+)`")
 	// 行内 markdown 链接目标（不含空格的括号目标；空格目标是标题式链接，不查）
@@ -124,17 +156,9 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 	}
 	specs := ListSpecs(repoRoot, cfg, "")
 
-	sections := map[int]bool{}
-	specDocExists := false
-	if raw, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(RequirementDocRel))); err == nil {
-		specDocExists = true
-		for _, m := range reqSectionRe.FindAllStringSubmatch(string(raw), -1) {
-			var n int
-			if _, err := fmt.Sscanf(m[1], "%d", &n); err == nil {
-				sections[n] = true
-			}
-		}
-	}
+	// 别名表缺失时 § / req: 检查整体静默跳过（§12.3）：行为权威层是可选的本仓库
+	// 约定，通用项目没有它，缺失不记 problem。
+	anchors, anchorsExist := loadAnchors(repoRoot)
 
 	// gitignore 判定器只读忽略规则、不看被引用文件，所以它可以整轮只建一次；
 	// 每 token 重建会把同一批 .gitignore 反复读一遍（§12.5 判据⑤）。
@@ -143,6 +167,12 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 	// 非 nil 初始化：§12.2 契约要求无问题时输出空数组，而非 null。
 	problems := []RefProblem{}
 	for _, sf := range specs {
+		// 显式排除的历史 / 运行期树（§12.3，R8）：防御性——ListSpecs 只走
+		// .specrune/spec/**，这些树当前进不来，跳过写在这里是为了让排除成为
+		// 可断言的事实而非遍历起点的副作用。
+		if isGateExcluded(sf.Path) {
+			continue
+		}
 		// index-ref：指南表是「这个层有哪些规范」的权威清单（parseIndexRefs），
 		// 断链直接让清单失真，优先级最高。
 		missingIndex := map[string]bool{}
@@ -158,7 +188,7 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 		}
 
 		specDir := filepath.Dir(sf.AbsPath)
-		// decisions/ 分区对 path-ref **与 section-ref** 一并豁免（§44）。决策记录是从
+		// decisions/ 分区对 path-ref **与 anchor-ref** 一并豁免（§44.4）。决策记录是从
 		// 任务 design.md 逐字提取出来的**历史文档**：它引用当时的文件名、提到当时的
 		// §N，都是事实陈述而不是对当下的断言。不豁免的结果是每归档一个任务就往这里
 		// 永久加几条红——功能自己制造自己最该消灭的东西。
@@ -171,52 +201,68 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 		// `mydecisions/` 都不命中），**不放宽** pathLikeToken / resolveSpecRef 的判定
 		// 规则——那会影响全部规范文件。
 		skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir+"/")
+		// 行为权威层是散文：反引号 token 多是描述性引用与 §12.5 的反例（`archive/2099-99/`
+		// 之类**故意不存在**的示例），不参与 path-ref 校验——该内容在旧单体规格文档
+		// 时代本就不在扫描面内。锚点（§N / req:）与 index 仍全量校验（§12.3）。
+		proseLayer := strings.Contains("/"+filepath.ToSlash(sf.Path)+"/", "/"+DirRequirements+"/")
 		for i, line := range strings.Split(sf.Content, "\n") {
 			if skipRefs {
 				continue
 			}
 			lineNo := i + 1
-			for _, tok := range pathTokensInLine(line) {
-				// index 表里已报告过的断链，正文扫描不重复报
-				if missingIndex[filepath.Clean(filepath.Join(specDir, filepath.FromSlash(tok)))] {
-					continue
-				}
-				if resolveSpecRef(repoRoot, specDir, tok) {
-					continue
-				}
-				// 解析不出不等于写错了：占位模式、机器本地路径、Go 包路径、
-				// 已核对过的行号锚点解析不出是**应该**的。归成 path-example
-				// 继续逐条输出，但退出码只由 path-ref / index-ref / section-ref
-				// 决定（§12.5）。
-				if reason, ok := pathExampleReason(repoRoot, specDir, tok, ignore); ok {
+			if !proseLayer {
+				for _, tok := range pathTokensInLine(line) {
+					// index 表里已报告过的断链，正文扫描不重复报
+					if missingIndex[filepath.Clean(filepath.Join(specDir, filepath.FromSlash(tok)))] {
+						continue
+					}
+					if resolveSpecRef(repoRoot, specDir, tok) {
+						continue
+					}
+					// 解析不出不等于写错了：占位模式、机器本地路径、Go 包路径、
+					// 已核对过的行号锚点解析不出是**应该**的。归成 path-example
+					// 继续逐条输出，但退出码只由 path-ref / index-ref / anchor-ref
+					// 决定（§12.5）。
+					if reason, ok := pathExampleReason(repoRoot, specDir, tok, ignore); ok {
+						problems = append(problems, RefProblem{
+							SpecPath: sf.Path, Line: lineNo, Kind: RefKindPathExample, Ref: tok,
+							Message: reason,
+						})
+						continue
+					}
 					problems = append(problems, RefProblem{
-						SpecPath: sf.Path, Line: lineNo, Kind: RefKindPathExample, Ref: tok,
-						Message: reason,
+						SpecPath: sf.Path, Line: lineNo, Kind: RefKindPath, Ref: tok,
+						Message: "引用的路径不存在",
 					})
+				}
+			}
+			if !anchorsExist {
+				continue
+			}
+			for _, tok := range anchorTokensInLine(line) {
+				if resolveAnchorTarget(repoRoot, anchors, tok) {
 					continue
 				}
 				problems = append(problems, RefProblem{
-					SpecPath: sf.Path, Line: lineNo, Kind: RefKindPath, Ref: tok,
-					Message: "引用的路径不存在",
+					SpecPath: sf.Path, Line: lineNo, Kind: RefKindAnchor, Ref: "§" + tok,
+					Message: fmt.Sprintf("锚点无法解析：§%s 不在 %s 中，或目标 {#slug} 不存在", tok, AnchorsFileRel),
 				})
 			}
-			if !specDocExists {
-				continue
-			}
-			for _, m := range sectionRefRe.FindAllStringSubmatch(line, -1) {
-				var n int
-				if _, err := fmt.Sscanf(m[1], "%d", &n); err == nil && !sections[n] {
-					problems = append(problems, RefProblem{
-						SpecPath: sf.Path, Line: lineNo, Kind: RefKindSection, Ref: "§" + m[1],
-						Message: fmt.Sprintf("需求规格不存在顶层节 §%d", n),
-					})
+			for _, m := range reqMarkerRe.FindAllStringSubmatch(line, -1) {
+				if anchorTargetExists(repoRoot, m[1]+"#"+m[2]) {
+					continue
 				}
+				problems = append(problems, RefProblem{
+					SpecPath: sf.Path, Line: lineNo, Kind: RefKindAnchor, Ref: "req:" + m[1] + "#" + m[2],
+					Message: "req: 标记指向的锚点不存在",
+				})
 			}
 		}
 	}
 
-	// 需求规格缺失时 § 检查已在逐行扫描里跳过；这里不再补记全局警告——
-	// 该文档是可选约定，缺失是常态，警告会让没有它的项目 CI 闸门常红（§12.3）。
+	// Go 源码注释扫描（R5 漂移根因）：活引用面不止 .specrune/spec/**。
+	problems = append(problems, checkGoSourceAnchors(repoRoot, anchors, anchorsExist)...)
+
 	sort.Slice(problems, func(i, j int) bool {
 		if problems[i].SpecPath != problems[j].SpecPath {
 			return problems[i].SpecPath < problems[j].SpecPath
@@ -224,6 +270,143 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 		return problems[i].Line < problems[j].Line
 	})
 	return problems, nil
+}
+
+// loadAnchors 读行为权威层的 §N 别名表（anchors.json）。文件缺失或不是合法
+// 对象时 ok=false，§ / req: 检查整体静默跳过（§12.3）。
+func loadAnchors(repoRoot string) (map[string]string, bool) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(AnchorsFileRel)))
+	if err != nil {
+		return nil, false
+	}
+	out := map[string]string{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+// anchorTokensInLine 抽出一行里的 §N 锚点 token（不含前导 §）。
+func anchorTokensInLine(line string) []string {
+	var out []string
+	for _, m := range anchorTokenRe.FindAllStringSubmatch(line, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// resolveAnchorTarget 解析一个 §N token 到真实存在的 file#slug 目标。
+//
+// 先精确查（含 §4.3-1 这类小节内编号），查不到再逐级剥离尾段回退到上级节号。
+// 回退让 §2.6（指另一份文档的节）、§4.6（指 design.md 的节）、§3-12（笔误）这类
+// 旧引用只在**上级节号存在**时放行——与拆分前「只校验顶层 §N」的宽容度一致，
+// 不因把校验做细而误报；精确映射留给 anchors.json 与子②的切锚脚本。
+func resolveAnchorTarget(repoRoot string, anchors map[string]string, tok string) bool {
+	for cand := tok; cand != ""; cand = stripAnchorTail(cand) {
+		if val, ok := anchors["§"+cand]; ok {
+			return anchorTargetExists(repoRoot, val)
+		}
+	}
+	return false
+}
+
+// stripAnchorTail 去掉锚点 token 的最后一段（小节内编号 −K，或子节 .M）。
+func stripAnchorTail(tok string) string {
+	if i := strings.LastIndexByte(tok, '-'); i > 0 {
+		return tok[:i]
+	}
+	if i := strings.LastIndexByte(tok, '.'); i > 0 {
+		return tok[:i]
+	}
+	return ""
+}
+
+// anchorTargetExists 报告 <file>#<slug> 目标是否存在。裸 file-stem 按行为权威层
+// `.specrune/spec/requirements/` 解析（引用规范形为 req: 前缀 + file-stem#slug）；
+// 带层前缀的（`backend/injection-chain`）按 `.specrune/spec/` 跨层解析。
+func anchorTargetExists(repoRoot, val string) bool {
+	file, slug, ok := strings.Cut(val, "#")
+	if !ok || file == "" || slug == "" {
+		return false
+	}
+	for _, cand := range []string{
+		filepath.Join(repoRoot, DirWorkflow, DirSpec, "requirements", filepath.FromSlash(file)+".md"),
+		filepath.Join(repoRoot, DirWorkflow, DirSpec, filepath.FromSlash(file)+".md"),
+	} {
+		raw, err := os.ReadFile(cand)
+		if err == nil && strings.Contains(string(raw), "{#"+slug+"}") {
+			return true
+		}
+	}
+	return false
+}
+
+// checkGoSourceAnchors 扫 core/**/*.go（含 _test.go）**注释行**里的 §N 与 req: 前缀标记。
+// 只认注释行（`//` 起头）：字符串字面量里的 §N / req: 是夹具数据，不是活引用。
+// §N 经 anchors.json 双认；req: 是显式机器可读标记，不在散文里找裸 #。
+func checkGoSourceAnchors(repoRoot string, anchors map[string]string, anchorsExist bool) []RefProblem {
+	if !anchorsExist {
+		return nil
+	}
+	var problems []RefProblem
+	_ = filepath.WalkDir(filepath.Join(repoRoot, GoSourceRootRel), func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(repoRoot, path)
+		if d.IsDir() {
+			if isGateExcluded(rel) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".go") {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		raw, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return nil
+		}
+		for i, line := range strings.Split(string(raw), "\n") {
+			// 只认行注释（`//` 起头）：字符串字面量里的 §N / req: 是夹具数据，
+			// 不是活引用（测试文件同属活引用面，但引用写在注释里）。
+			body := goCommentLine(line)
+			if body == "" {
+				continue
+			}
+			lineNo := i + 1
+			for _, tok := range anchorTokensInLine(body) {
+				if resolveAnchorTarget(repoRoot, anchors, tok) {
+					continue
+				}
+				problems = append(problems, RefProblem{
+					SpecPath: rel, Line: lineNo, Kind: RefKindAnchor, Ref: "§" + tok,
+					Message: fmt.Sprintf("锚点无法解析：§%s 不在 %s 中，或目标 {#slug} 不存在", tok, AnchorsFileRel),
+				})
+			}
+			for _, m := range reqMarkerRe.FindAllStringSubmatch(body, -1) {
+				if anchorTargetExists(repoRoot, m[1]+"#"+m[2]) {
+					continue
+				}
+				problems = append(problems, RefProblem{
+					SpecPath: rel, Line: lineNo, Kind: RefKindAnchor, Ref: "req:" + m[1] + "#" + m[2],
+					Message: "req: 标记指向的锚点不存在",
+				})
+			}
+		}
+		return nil
+	})
+	return problems
+}
+
+// goCommentLine 返回该行的行注释正文（`//` 起头的行），非注释行返回空串。
+func goCommentLine(line string) string {
+	t := strings.TrimSpace(line)
+	if strings.HasPrefix(t, "//") {
+		return t
+	}
+	return ""
 }
 
 // pathTokensInLine 抽出一行里值得做存在性检查的路径 token。

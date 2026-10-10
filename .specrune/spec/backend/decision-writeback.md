@@ -248,17 +248,17 @@ var hashExcludePatterns = []string{
 清单的语义不是缓存而是**所有权边界**（uninstall 按清单逐条 unlink）。
 `decisions/` 是**投影产物**、可随时从 `design.md` 重算，**不能成为所有物**。
 
-### 9.3 `speccheck`：**段级豁免** path-ref 与 section-ref
+### 9.3 `speccheck`：**段级豁免** path-ref 与 anchor-ref
 
-`speccheck.go:121`：
+`speccheck.go:203`：
 
 ```go
 skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir+"/")
 ```
 
-命中时**整段跳过 path-ref 与 section-ref 检查**（`:123-125`）。
+命中时**整段跳过 path-ref 与 anchor-ref 检查**（`:209-211`）。
 
-**理由**（`:109-117` 原文）：`decisions/` 的引用**描述的是「当时发生了什么」**。
+**理由**（`:191-202` 原文）：`decisions/` 的引用**描述的是「当时发生了什么」**。
 源 `design.md` 通篇引用 §N，这些 §N **只描述**了当时的编号体系；而每次归档，
 `decisions/` 的内容都生成于**另一个时点的 §N 编号下**。
 
@@ -280,7 +280,7 @@ skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir
 | 落盘 | `mkdirAll` / `WriteFileAtomic` 失败 | Warning 3 | **继续** |
 | 落盘 | `filepath.Rel` 失败 | Warning 4，文件已在但**不进提交** | 继续 |
 | 提交 | decisions 文件不在 pathspec 覆盖内 | `store.go:1223-1225` 过滤掉不存在的，**不 fatal** | 继续 |
-| 检查 | `specs --check` 扫到 `decisions/` 下的文件 | **整段豁免** path-ref + section-ref | — |
+| 检查 | `specs --check` 扫到 `decisions/` 下的文件 | **整段豁免** path-ref + anchor-ref | — |
 
 ---
 
@@ -354,7 +354,7 @@ globs: ["core/**/*.go"]
 | 无 frontmatter | 首行是 `# 决策记录：`，**无** `---` | 同上 |
 | 提交覆盖 | decisions 文件在 `git show --name-only` 里可见（`extraPaths` 生效） | 同上 |
 | 豁免精确 | `speccheck` 对 `decisions/<name>.md` 豁免；**对** `<name>.md` / `mydecisions/<name>.md` **不豁免** | `decisionrecord_test.go:405` `TestCheckSpecRefsExemptsDecisionsOnly` |
-| 豁免含 section-ref | 段级豁免**同时**覆盖 `section-ref`，不只是 path-ref | `decisionrecord_test.go:428` `TestCheckSpecRefsExemptsDecisionsFromSectionRefs` |
+| 豁免含 anchor-ref | 段级豁免**同时**覆盖 `anchor-ref`，不只是 path-ref | `decisionrecord_test.go:428` `TestCheckSpecRefsExemptsDecisionsFromAnchorRefs` |
 | 同日重跑覆盖 | 同日两次归档 → **一个**文件，内容为第二版 | `decisionrecord_test.go` |
 
 > **断言「产出物 X」的用例必须走完整提交路径**（`quality-guidelines.md` 已立）：

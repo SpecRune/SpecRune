@@ -263,7 +263,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 
 - 注释解释**为什么**，不解释做了什么；复杂业务逻辑、模块限制、设计权衡必须注释。
   `internal/mem/sqlite.go` 的包注释（三段式：约束→实测依据→策略）是范本。
-- 引用需求规格用 §N（如 §10.3），指 `docs/需求规格.md` 的节号；行为改动
+- 引用需求规格用 §N（如 §10.3），指 `.specrune/spec/requirements/` 里的锚点；行为改动
   先改规格再改代码。
 - 改机制必须同批写决策记录（会话记录与任务执行记录，格式沿用既有条目），
   写前先检索历史：`rg "<关键词>" .specrune/workspace .specrune/tasks`。
@@ -290,7 +290,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 - **spec / docs 变更跟随所在分支，不另开分支**（2026-10-05 裁决）。规范更新是
   某次实现或裁决的**后果**，不是独立主题：给它单开 `docs/...` 分支，会把一次
   行为变更的规格修订与其实现拆到两个 PR 里，评审时看不到对应关系。在 feature
-  分支上改行为，就同批把 `docs/需求规格.md` 与 `.specrune/spec/` 的修订提在那个
+  分支上改行为，就同批把需求规格（`.specrune/spec/requirements/`）与 `.specrune/spec/` 的修订提在那个
   分支上，提交信息标 `docs(spec):` 以便与功能提交区分。
 
 ### 合入 master 走 PR（2026-10-09 裁决）

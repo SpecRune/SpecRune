@@ -11,12 +11,12 @@ import (
 	"time"
 )
 
-// dispatch.go 实现 `specrune dispatch`（需求规格 §50）：research 派发底单
+// dispatch.go 实现 `specrune dispatch`（需求规格 §57）：research 派发底单
 // 落盘。§47.1 登记表是调查员的自报（它说自己翻了什么），自报无对账就是笔
 // 糊涂账；底单是 core 记的另一本——派发时塞给它什么，白纸黑字。两本账的
 // 交叉核对（漏报检测）不在本文件，待后续。
 
-// DispatchRecord 是一张派发底单（§50.2）。PriorityPkgs 是本次派发的
+// DispatchRecord 是一张派发底单（§57）。PriorityPkgs 是本次派发的
 // 主题优先包（§57，--package 显式 ∪ slug 提升后的有效集），落盘供两本
 // 账对账；Path/Warnings 是给 CLI 的派生信息，不进 JSON。
 type DispatchRecord struct {
@@ -51,7 +51,7 @@ type DispatchDrop struct {
 	Reason string `json:"reason"`
 }
 
-// dispatchSlugRe 是 slug 的安全字符集（§50.1）。校验放在 trellis 层而不是
+// dispatchSlugRe 是 slug 的安全字符集（§57）。校验放在 trellis 层而不是
 // 只靠 CLI：Dispatch 是导出函数，slug 直接拼进落盘路径，含 `/` 或 `..`
 // 就是一次写穿——路径沙箱与 context.go 的 ResolveTaskRef 同一条纪律。
 var dispatchSlugRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
@@ -87,7 +87,7 @@ func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (Dispat
 		priority = []string{}
 	}
 
-	// agent=research 的编译不需要活跃任务指针，但底单必须有任务（§50.1：
+	// agent=research 的编译不需要活跃任务指针，但底单必须有任务（§57：
 	// 底单的价值在于与任务 research/ 对账），上面已解析出 taskDir。
 	res, cerr := CompileContext(CompileParams{
 		RepoRoot:     repoRoot,
