@@ -1,0 +1,4 @@
+{"file":".specrune/spec/requirements/task-workflow.md","reason":"含 §decision-writeback，删除目标"}
+{"file":".specrune/spec/requirements/consistency.md","reason":"含 decisions 豁免句与裁决 5 引用"}
+{"file":".specrune/spec/backend/index.md","reason":"文件清单与因果指针目的地的同步点"}
+{"file":".specrune/spec/backend/disk-format.md","reason":"含 decisions 骨架段"}

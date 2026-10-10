@@ -26,11 +26,11 @@
 | `anchor-ref` | 正文与 Go 注释里的显式标记 `req:<file>#<slug>`；跨层写 `req:<layer>/<file>#<slug>`（backend 规范的内部引用形即 `req:backend/<file>#<slug>`） | 不带层前缀的按行为权威层 `.specrune/spec/requirements/` 解析；带层前缀的在 `.specrune/spec/<layer>/<file>.md` 里找真实存在的 `{#slug}` |
 | `index-orphan` | 某层 `index.md` 的文件清单（Guidelines Index / `文件清单` 表）未收录的**本层直接子 `.md`** | 文件存在但无人收录（孤儿）；只判直接子文件、只判**已有清单**的层（req:consistency#index-orphan） |
 
-扫描面是 `.specrune/spec/**/*.md` 与 `core/**/*.go`（含 `_test.go`——测试里的引用同属活引用面，但只认**注释**：整行 `//`、行尾 `//` 与块 `/* … */` 一视同仁（req:consistency#ref-coverage-rulings 裁决 1）；字符串字面量里的 `req:` 是夹具数据，不是活引用）。后者是 **R5 漂移根因**的修复：此前只扫 `.specrune/spec/**`，Go 注释里的 `req:injection-chain#research-package-priority` / `req:sessions-memory#mem-search-scoring` 长期无人校验，静默漂移了数个任务周期。`.specrune/tasks/**`、`.specrune/sessions/**`、`.specrune/.state/**`、`.git/**` 是**显式排除**的历史/运行期树（R8 历史冻结）；`.specrune/spec/**/decisions/**` 仍豁免 path-ref 与 anchor-ref（req:task-workflow#writeback-decisions-exempt：决策记录是从 `design.md` 逐字提取的历史文档，提当时的 §N 是事实陈述而非对当下的断言）。
+扫描面是 `.specrune/spec/**/*.md` 与 `core/**/*.go`（含 `_test.go`——测试里的引用同属活引用面，但只认**注释**：整行 `//`、行尾 `//` 与块 `/* … */` 一视同仁（req:consistency#ref-coverage-rulings 裁决 1）；字符串字面量里的 `req:` 是夹具数据，不是活引用）。后者是 **R5 漂移根因**的修复：此前只扫 `.specrune/spec/**`，Go 注释里的 `req:injection-chain#research-package-priority` / `req:sessions-memory#mem-search-scoring` 长期无人校验，静默漂移了数个任务周期。`.specrune/tasks/**`、`.specrune/sessions/**`、`.specrune/.state/**`、`.git/**` 是**显式排除**的历史/运行期树（R8 历史冻结）。
 
 行为权威层 `requirements/**` 只查 index-ref 与 anchor-ref，**不查 path-ref**：该层是散文，反引号 token 多为描述性引用与 req:consistency#example-classification-exit-code 的反例（`archive/2099-99/`、`core/generated/` 之类**故意不存在**的示例），path-ref 在此只制造误报；该内容在旧单体规格文档时代本就不在扫描面内。
 
-**裁决（2026-10-10 实测，req:consistency#ref-coverage-rulings 裁决 2）**：临时打开该层的 `path-ref` 校验，当前干净仓立即退 1、报出约 150 条，逐类核对**真错误 0 条**——退役/历史路径（`.trellis/` 家族、`internal/console`、`web/`、`daemon/*.go`）、以**其它基准**书写的裸文件名（`start.md`、`continue.md`、`decisions/`）、外部标识（`@scoped/pkg`、`/api/...` 路由）与「上游曾是什么」的事实陈述。整体豁免**正确且必须**；**不**引入分类规则：这些 token 形态完全合法、只是不属于仓库路径引用，给不出既窄又能证伪的判据，放宽只会把真悬空一起放过。
+**裁决（2026-10-10 实测，req:consistency#ref-coverage-rulings 裁决 2）**：临时打开该层的 `path-ref` 校验，当前干净仓立即退 1、报出约 150 条，逐类核对**真错误 0 条**——退役/历史路径（`.trellis/` 家族、`internal/console`、`web/`、`daemon/*.go`）、以**其它基准**书写的裸文件名（`start.md`、`continue.md`）、外部标识（`@scoped/pkg`、`/api/...` 路由）与「上游曾是什么」的事实陈述。整体豁免**正确且必须**；**不**引入分类规则：这些 token 形态完全合法、只是不属于仓库路径引用，给不出既窄又能证伪的判据，放宽只会把真悬空一起放过。
 
 **子节编号的锚点精度只到节（req:consistency#ref-coverage-rulings 裁决 3）**：`§4.3-1` / `§6.1-1` 这类是契约块内的**编号列表项**，不是标题，没有独立锚点。**不**提升为标题——那要重排整篇并重写全部引用面，收益与代价不成比例；`req:` 契约的粒度本来就到「契约块」，列表项是块内枚举。
 
@@ -56,7 +56,7 @@ frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chai
 
 两条防误报的承重墙：
 
-- **只判直接子文件**：`decisions/` 是子目录，决策投影故意不进清单（req:task-workflow#writeback-decisions-exempt），递归扫会把它们全部误报；
+- **只判直接子文件**：子目录里的文件不属于本层清单的收录范围，递归扫会把它们全部误报成孤儿；
 - **有清单才判**：`IndexRefs` 为空说明这份 index 没有可对的权威清单（如 `guides/index.md` 的标题不在识别表），跳过而不是乱猜。
 
 清单标题的识别面包含 `index` / `指南` / `guidelines` / **`文件清单`**。中文层
@@ -75,7 +75,6 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 | 2 | `requirements/` 层豁免 `path-ref` | **不做（保持豁免）** | 实测打开后报约 150 条、真错误 0 条；见 req:consistency#check-scope-classes 的裁决段 |
 | 3 | 子节内编号无独立锚点 | **不做** | 编号列表项不提升为标题，精度只到节（req:consistency#check-scope-classes） |
 | 4 | Go 侧「文档限定」的裸 `§N` | **做（限定 Go 侧）** | 注释里明确命名 backend 规范的裸 `§N` 收敛为 `req:backend/<file>#<slug>`；spec 正文一侧与任务工件 / research 引用不动（无稳定锚点或属另一侧） |
-| 5 | `inferLayer` 认 `requirements` 层 | **接受现状 + 规范 + 测试** | 权威层在规范树内，与 backend 一视同仁参与层推断（req:backend/decision-writeback#layer-inference） |
 
 ### 非目标 {#check-non-goals}
 

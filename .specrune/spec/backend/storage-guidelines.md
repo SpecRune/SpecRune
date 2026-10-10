@@ -14,9 +14,7 @@
 - **自写（每仓库）**：统一进 `.specrune/.state/`（快照、索引、任务运行时状态、
   日志），写路径全部经 `trellis/paths.go` 收敛。整目录可删并自动重建。
 - **「自写不进 `.specrune/spec/`」有例外，且依据是代码不是直觉**：`specrune init` 本就
-  往 `.specrune/spec/` 写工具生成的 index 与指南模板，`task archive` 也会往规范树的
-  `decisions` 分区写决策留痕（req:task-workflow#writeback-storage-alignment，该目录由归档动作按需创建，此处刻意
-  不写成完整路径——`speccheck` 会把不存在的反引号路径判为悬空引用）。两条依据：
+  往 `.specrune/spec/` 写工具生成的 index 与指南模板。依据：
   ① `manifestprune.go` 的 `ProtectedPaths` 已把 `.specrune/spec` 列为**用户数据**，
   模板更新与迁移都不得触碰——它本来就是被保护的一等公民，不是「上游的地盘」；
   ② `.specrune/spec/` 正是 `specrune specs` / `add-context` 的发现范围。
