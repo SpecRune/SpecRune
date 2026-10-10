@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// compile_research_interleave_test.go 锁住需求规格 §54：research 装配
+// compile_research_interleave_test.go 锁住 req:sessions-memory#journal-to-session-conversion：research 装配
 // 跨包轮转，预算截断时每包入口 index.md 必进 Entries。曾经的包级先到
 // 先得让字典序靠前的包吃光预算、其余包整包降级索引行——装配供给与
 // 调研对象错位（dropped 仍如实记录）。
@@ -49,7 +49,7 @@ func TestCompileResearchInterleavesPackages(t *testing.T) {
 	for _, pkg := range pkgs {
 		rel := ".specrune/spec/" + pkg + "/index.md"
 		if !inlined[rel] {
-			t.Fatalf("包 %s 的入口 index.md 应进 Entries（§53 轮转保底）\nEntries: %v\nDropped: %v",
+			t.Fatalf("包 %s 的入口 index.md 应进 Entries（req:engineering#import-unified-migration 轮转保底）\nEntries: %v\nDropped: %v",
 				pkg, entryFiles(res), dropFiles(res))
 		}
 	}

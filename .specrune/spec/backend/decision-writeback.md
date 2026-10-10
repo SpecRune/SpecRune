@@ -1,4 +1,4 @@
-# 决策留痕（`decisions/` 分区，需求规格 §43/§44）
+# 决策留痕（`decisions/` 分区，req:task-workflow#design-alias-convention/req:task-workflow#decision-writeback）
 
 > 覆盖归档时从 `design.md` 抽取决策并回写到 `.specrune/spec/**/decisions/` 的完整契约：
 > 投影原则、抽取规则、两段式与降级、层推断、四种告警、以及与清单 / 提交 / `speccheck`
@@ -26,8 +26,8 @@
 | 改归档链路 | 动 `store.go` 的 `ArchiveTask` |
 | 改抽取规则 | 动 `decisionrecord.go` 的标题匹配 |
 | 改落点/文件名 | 动 `decisionsDirFor` / `writeDecisionRecord` |
-| 归档后 `specs --check` 报出 decisions 的悬空引用 | 读 §8 的豁免契约 |
-| `decisions/` 文件没进 git | 读 §7 的 `extraPaths` 联动 |
+| 归档后 `specs --check` 报出 decisions 的悬空引用 | 读 req:engineering#risk-and-open-items 的豁免契约 |
+| `decisions/` 文件没进 git | 读 req:engineering#upstream-defect-fixes 的 `extraPaths` 联动 |
 
 ---
 
@@ -123,7 +123,7 @@ func autoCommitArchive(taskName, repoRoot string,
 |---|---|---|
 | **抽取**（纯读，无副作用） | `:997`，**刻意放在 `if fileExists(taskJSON)` 之外** | `task.json` 缺失/坏掉的任务**仍然应该被归档**，把抽取关在 `else` 里会让这类任务**静默零留痕且零告警**（`:991-994`） |
 | **落盘**（有副作用） | `:1097-1103`，**排在 `moveDir` 成功之后** | 绝不留下指向**未归档**任务的孤儿记录（`:1090-1093`）。落盘函数只做 `mkdirAll` + `WriteFileAtomic` + `filepath.Rel`，三者都不会把 archive 失败变成假成功 |
-| **落盘失败** | 只进 `res.Warnings`，**归档继续** | 需求规格 §44 D4：任务已经归档时「记录失败不该让摘要丢失」——摘要留在会话记录，退出前提示 |
+| **落盘失败** | 只进 `res.Warnings`，**归档继续** | req:task-workflow#decision-writeback D4：任务已经归档时「记录失败不该让摘要丢失」——摘要留在会话记录，退出前提示 |
 
 > **抽取必须无修改副作用**（`decisionrecord.go:145-148`）：`prepareDecisionRecord`
 > 跑在整段复制、拼装新 `task.json`、`validateBranchMetadata` **之前**。
@@ -402,4 +402,4 @@ if recOK {
 | 层并列取字典序首 | 计数相同时的裁决靠 `sortedKeys` 的稳定性 | `decisionrecord.go:108-113` |
 
 **本文件只记录，不裁决。** 新裁决走同一流程：先写进 `design.md`，
-归档时自动投影到这里——**不要直接手改本文件下的 `decisions/`**（会破坏 §3 的不变式）。
+归档时自动投影到这里——**不要直接手改本文件下的 `decisions/`**（会破坏 req:architecture#architecture 的不变式）。

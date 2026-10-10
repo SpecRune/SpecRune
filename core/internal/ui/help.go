@@ -2,9 +2,9 @@ package ui
 
 import "strings"
 
-// 帮助页视觉叠加（§20 / design.md §4.6）。
+// 帮助页视觉叠加（req:cli-contract#cli-interaction-style / design.md §4.6）。
 //
-// 硬约束：§14 帮助文本内容逐字不变，样式只叠加——本文件的所有变换
+// 硬约束：req:cli-contract#cli-self-discovery-contract 帮助文本内容逐字不变，样式只叠加——本文件的所有变换
 // 都必须满足「剥离 ANSI 后与原文逐字节一致」，由调用侧测试锁死。
 
 // StyleHelp 给帮助文本叠加视觉层次：

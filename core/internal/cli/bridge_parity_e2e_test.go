@@ -1,6 +1,6 @@
 package cli
 
-// 两侧注入桥的**行为**一致性回归（需求规格 §26.5 熔断契约 + 需求规格 §4.3 注入链）。
+// 两侧注入桥的**行为**一致性回归（req:architecture#bridge-degradation-contract 熔断契约 + req:injection-chain#injection-pipeline-hard-constraints 注入链）。
 //
 // 承继 `pi_extension_bridge_test.go` 的同一件事，但断言层次往上一级。那批断言读 TS
 // 源码文本，钉的是「某段代码在不在」；本次修的三处漂移里有两处恰恰是**调用点缺一行**

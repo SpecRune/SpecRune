@@ -77,11 +77,11 @@ func (a *App) cmdSession(args []string) error {
 			}
 		}
 	}
-	// §14.2「一次报错完成自我纠正」：附完整清单，agent 不必再敲一次裸命令。
+	// req:cli-contract#cli-discovery-contract「一次报错完成自我纠正」：附完整清单，agent 不必再敲一次裸命令。
 	return usagef("未知的 session 子命令: %s（可用：%s）", sub, strings.Join(sessionSubcommandNames(), " / "))
 }
 
-// sessionHelp 打印 session 族的用法（§14：帮助路径不得触发执行）。
+// sessionHelp 打印 session 族的用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 //
 // 子命令级的帮助令牌也走这里（`session record --help`）：组帮助的 record 与
 // log 两段本来就分开写，把 record 那一段再抄成一份独立文本只会让帮助与实现
@@ -216,7 +216,7 @@ func (a *App) cmdSessionLog(args []string) error {
 func (a *App) cmdSessionRecord(args []string) error {
 	flags := parseArgs(args, "no-commit", "stdin", "json", "help", "h")
 
-	// §14「帮助路径不得触发执行」，这里是全仓最危险的一处：record 会写
+	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」，这里是全仓最危险的一处：record 会写
 	// 逐会话记录 **并 git commit**，而写进去的东西不可撤销。
 	//
 	// 短路必须早于下面两行——既早于 --title 校验，也早于 requireRepo。理由

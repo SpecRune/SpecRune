@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// compile_research_priority_test.go 锁住需求规格 §57：research 装配的
+// compile_research_priority_test.go 锁住 req:injection-chain#research-package-priority：research 装配的
 // 主题优先加权轮转。优先包每轮取 1 个、普通包每 2 轮取 1 个（吞吐×2）；
-// 无优先声明时逐位退化为 §54 纯轮转；拼错的包名必须告警而不是静默。
+// 无优先声明时逐位退化为 req:sessions-memory#journal-to-session-conversion 纯轮转；拼错的包名必须告警而不是静默。
 
 // compileForWithPriority 是 compileFor 的带优先包变体。
 func compileForWithPriority(t *testing.T, root, taskDir string, priority []string) *CompileResult {
@@ -20,7 +20,7 @@ func compileForWithPriority(t *testing.T, root, taskDir string, priority []strin
 	return res
 }
 
-// TestInterleaveGroupsPureRoundRobin：无优先组时与 §54 纯轮转逐位一致
+// TestInterleaveGroupsPureRoundRobin：无优先组时与 req:sessions-memory#journal-to-session-conversion 纯轮转逐位一致
 // ——退化保护。加权分支再聪明，也不许改变「没声明主题」时的既有装配。
 func TestInterleaveGroupsPureRoundRobin(t *testing.T) {
 	file := func(name string) candidate { return candidate{Rel: name} }
@@ -40,7 +40,7 @@ func TestInterleaveGroupsPureRoundRobin(t *testing.T) {
 	}
 	for i, w := range want {
 		if got[i].Rel != w {
-			t.Fatalf("纯轮转第 %d 位应为 %q，实际 %q（§54 逐位退化被破坏）", i, w, got[i].Rel)
+			t.Fatalf("纯轮转第 %d 位应为 %q，实际 %q（req:sessions-memory#journal-to-session-conversion 逐位退化被破坏）", i, w, got[i].Rel)
 		}
 	}
 }

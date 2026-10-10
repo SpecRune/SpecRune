@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// dispatch_priority_test.go 锁住需求规格 §57 在派发底单上的落账：
+// dispatch_priority_test.go 锁住 req:injection-chain#research-package-priority 在派发底单上的落账：
 // slug 分隔段恰为包名时自动提升、显式声明与提升合并去重、拼错剔除
 // 并随 Warnings 返回，有效集落盘成 priorityPkgs 供两本账对账。
 

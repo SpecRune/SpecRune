@@ -9,7 +9,7 @@ api.npmjs.org）：`pi-subagents`（nicobailon，下称 NB）185,674、`@gotgene
 （下称 GG）2,757、`pi-subagents-lite`（下称 Lite）545。v0.1.1 以来的运输层只认 GG 的
 `Symbol.for` 服务接缝，装 NB 的头部用户被挡在门外。本节裁决：**运输层可插拔**——扩展
 内置 `SubagentTransport` 接口，GG 与 NB 各挂一个完整适配器；Lite 与裸装报错引导；
-不做内建兜底运输（v0.1.1 否决过的自研 spawn 链路不复活，§2）。
+不做内建兜底运输（v0.1.1 否决过的自研 spawn 链路不复活，req:scope#confirmed-decisions）。
 
 探测看接缝、不看工具名：NB 与 GG 的模型工具同名 `subagent`（参数还不同：`task` 对
 `prompt`），工具名判别必然误判。三包同时安装会冲突（同类工具互抢），适配层按「探测到
@@ -93,7 +93,7 @@ api.npmjs.org）：`pi-subagents`（nicobailon，下称 NB）185,674、`@gotgene
 - **进程已 `observed` 但读不出任何成败词**：按 **failed** 收敛，并注明「结果不可读」。
   这是唯一允许「无成败证据也收敛」的情形：不收敛就是无限等到超时，谎报成功则把
   失败当交付——两者都不可接受。其余读不出词的情形一律不判。e2e 用例 21 钉住这条
-  （删掉该支即退化为与合法超时不可区分的干等，§30.6）。
+  （删掉该支即退化为与合法超时不可区分的干等，req:subagents#transport-guard）。
 
 **接口前提（递归闸门）**：`SubagentTransport` 的实现必须保证其子会话可被 session_start
 的 `parentSession` 判据识别（GG 与 NB 的进程内子会话都经 `newSession({parentSession})`，
@@ -105,7 +105,7 @@ api.npmjs.org）：`pi-subagents`（nicobailon，下称 NB）185,674、`@gotgene
 - 接口只出口扩展自有四值词表：`completed / failed / aborted / timeout`；各包词表
   （GG 七值、NB run 工件体系）关进各自适配器。
 - `timeout` 由通用等待编排自管（GG/Lite 无时间超时、NB 有但接口不同，自管是唯一公共
-  项）；除 `completed` 外工具结果一律 `isError: true`（§4.5 超时语义不变）。
+  项）；除 `completed` 外工具结果一律 `isError: true`（req:injection-chain#subagent-dispatch 超时语义不变）。
 - 工具结果 `details` 形状不变：`{kind, state, agent, subagentId, snapshotId, task}`；
   tool_result 钩子的 isError 映射消费的仍是 `details.state`。
 - **超时/中止的 250ms 抓取窗口**：到点先 `abort`，再给一轮限时回读补部分产出
@@ -150,9 +150,9 @@ api.npmjs.org）：`pi-subagents`（nicobailon，下称 NB）185,674、`@gotgene
   后续候选）、上游 tintinweb 变体。
 - 不做内建兜底运输（官方示例的子进程模式）；不假设可同时驱动多家扩展。
 - 不动 Go core、hook-serve 桥、OpenCode 插件、ChildSessionGate 判据、ContextCompiler
-  契约、`specrune context compile` CLI 契约（§26.1 的逐轮路径与预算表不受影响）。
+  契约、`specrune context compile` CLI 契约（req:architecture#injection-bridge-process-shape 的逐轮路径与预算表不受影响）。
 
-本节按 §N 只追加规则新增，§1–§29 编号与内容不动。
+本节按 §N 只追加规则新增。
 
 ---
 

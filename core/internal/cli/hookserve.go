@@ -11,23 +11,23 @@ import (
 
 // cmdHookServe 是两个宿主（Pi 扩展 / OpenCode 插件）共用的注入桥。
 //
-// 进程形态与理由见需求规格 §26.1：**每次调用 spawn 一个子进程，发一帧、
+// 进程形态与理由见 req:architecture#injection-bridge-process-shape：**每次调用 spawn 一个子进程，发一帧、
 // 读一帧、随即终止**。不做逐轮复用——复用原本只为省掉重复的上下文构建，
-// 而实测证明那个节省从不发生（§26.3 的推翻过程）。
+// 而实测证明那个节省从不发生（req:architecture#bridge-no-cache 的推翻过程）。
 //
 // 协议与 ipc 套接字同一分帧（LSP 式 Content-Length），但**刻意不走守护进程
 // 的 JSON-RPC**：那套带 `jsonrpc` 字段与访问令牌，宿主侧实现没有、也不该有
-// 鉴权面（§26.1「无常驻进程、无监听端口、无鉴权面」）。形状不同不是 bug。
+// 鉴权面（req:architecture#injection-bridge-process-shape「无常驻进程、无监听端口、无鉴权面」）。形状不同不是 bug。
 //
 // 正常形态是「一帧请求 → 一帧响应 → stdin 关闭」，所以这个循环在实践中只跑
 // 一轮。保留循环而不是直接跑一次是为了让 EOF 与畸形输入都有确定的收束方式：
-// 出现不可恢复的解帧错误即结束服务，不在坏流上继续读（§4.3-3）。
+// 出现不可恢复的解帧错误即结束服务，不在坏流上继续读（req:injection-chain#injection-pipeline-hard-constraints）。
 func (a *App) cmdHookServe(args []string) error {
-	// §14「帮助路径不得触发执行」，而这条比人机命令更硬：桥是宿主 popen 出来的
+	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」，而这条比人机命令更硬：桥是宿主 popen 出来的
 	// IPC 子进程，**唯一的输入输出就是管道**。少了短路，`hook-serve --help`
 	// 会去读 stdin 上的第一帧——宿主那侧此刻通常什么都没写，于是读到 EOF
 	// 直接 return nil：退出码 0、零输出。调用方看到「成功」却什么都没拿到，
-	// 这正是 §16.2 反对的谎报成功。短路必须早于碰 stdin。
+	// 这正是 req:cli-contract#ipc-payload-contract 反对的谎报成功。短路必须早于碰 stdin。
 	flags := parseArgs(args, "help", "h")
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
 		a.hookServeHelp()
@@ -41,7 +41,7 @@ func (a *App) cmdHookServe(args []string) error {
 	for {
 		payload, err := ipc.ReadMessage(reader)
 		// EOF 与不可恢复的解帧错误同路：结束服务。宿主每次调用都是新进程，
-		// 不存在「重起」——下一轮自然是另一个全新的桥（§26.5）。
+		// 不存在「重起」——下一轮自然是另一个全新的桥（req:architecture#bridge-degradation-contract）。
 		if err != nil {
 			return nil
 		}
@@ -55,7 +55,7 @@ func (a *App) cmdHookServe(args []string) error {
 			return hookDispatch(method, params, out)
 		})
 		if !derr.served {
-			// 超预算：不在坏流上继续读（§4.3-3 / §26.2）。进程退出即关闭管道，
+			// 超预算：不在坏流上继续读（req:injection-chain#injection-pipeline-hard-constraints / req:architecture#bridge-budget-tiers）。进程退出即关闭管道，
 			// 宿主那侧挂着的读被真正取消，本轮降级，下一轮是新进程。
 			return nil
 		}
@@ -71,7 +71,7 @@ func (a *App) cmdHookServe(args []string) error {
 		//
 		// 为什么只有写这一侧有截止时间：写是对端**已经在等**的应答，宿主刚发了
 		// 请求却不再读，5s 不动就说明流已经废了。读那一侧则由宿主侧兜底
-		// （BRIDGE_FALLBACK_MS，超时即杀子进程，§26.5）——per-call 下宿主
+		// （BRIDGE_FALLBACK_MS，超时即杀子进程，req:architecture#bridge-degradation-contract）——per-call 下宿主
 		// 一定是「刚写完、正在等」，所以读与写的判据不再冲突。
 		setStdioWriteDeadline(a.Stdout, time.Now().Add(hookServeStdioWriteBudget))
 		if werr := ipc.WriteMessage(a.Stdout, out); werr != nil {
@@ -80,7 +80,7 @@ func (a *App) cmdHookServe(args []string) error {
 	}
 }
 
-// hookServeHelp 打印注入桥的用法（§14：帮助路径不得触发执行）。
+// hookServeHelp 打印注入桥的用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 func (a *App) hookServeHelp() {
 	fmt.Fprint(a.Stdout, `specrune hook-serve — 逐轮注入桥：stdin/stdout 上的帧协议
 
@@ -100,8 +100,8 @@ func (a *App) hookServeHelp() {
   workflow.state    返回当前阶段的注入块，返回 block / skipped / status
 
 帧协议走 stdin/stdout，不是套接字：无常驻进程、无监听端口、无鉴权面
-（需求规格 §26.1）。请求参数自带 repoRoot/contextKey，所以本命令不认
---repo。每个方法有各自的应答预算（§26.2），超预算即结束服务且**不写响应**——
+（req:architecture#injection-bridge-process-shape）。请求参数自带 repoRoot/contextKey，所以本命令不认
+--repo。每个方法有各自的应答预算（req:architecture#bridge-budget-tiers），超预算即结束服务且**不写响应**——
 迟到几百毫秒的答案对宿主与「本轮没拿到」价值相同，却会让日志显示
 「注入成功」。
 
@@ -109,12 +109,12 @@ func (a *App) hookServeHelp() {
 `)
 }
 
-// hookServeBudgets 是逐轮往返的预算档位表（需求规格 §26.2）。
+// hookServeBudgets 是逐轮往返的预算档位表（req:architecture#bridge-budget-tiers）。
 //
-// 数字沿用 §25.2，**生效点在这里**：两个宿主共用同一座桥，预算只能有一个
+// 数字沿用 req:injection-chain#budget-tier-contract，**生效点在这里**：两个宿主共用同一座桥，预算只能有一个
 // 来源，TS 侧不再自带 deadline 常数。依据是「这个方法要付多少钱」：
 //   - session.context 要跑 BuildSessionContext（git status / for-each-ref /
-//     log），实测净成本 372ms（§25.1），原定的 200ms 从写下那天起就没成立过。
+//     log），实测净成本 372ms（req:injection-chain#budget-tier-background），原定的 200ms 从写下那天起就没成立过。
 //   - 其余方法是纯读盘，短到「桥卡住」不会拖慢调用。
 var hookServeBudgets = map[string]time.Duration{
 	"session.context": 800 * time.Millisecond,
@@ -147,7 +147,7 @@ type hookServeResult struct {
 // serveHookRequest 在该方法的预算内完成一次派发。
 //
 // 超预算不写响应：迟到几百毫秒的答案对宿主与「本轮没拿到」价值相同，但它会让
-// 日志显示「注入成功」而实际超出了这一档能接受的等待——§25.1 记录的静默超时
+// 日志显示「注入成功」而实际超出了这一档能接受的等待——req:injection-chain#budget-tier-background 记录的静默超时
 // 正是从这种「超时了但看不出来」开始的。
 //
 // 这里不做「context 竞速 + 假装取消」：派发同步跑完，判定落在耗时上，真正的
@@ -202,7 +202,7 @@ func hookDispatch(method string, params json.RawMessage, resp *hookResponse) err
 		}
 		var res ipc.SessionContextResult
 		// 直接走 CLI 直调那条实现，不包缓存：per-call 之后进程内没有可缓存的
-		// 跨调用状态，进程内的缓存恒为空，也就没有任何东西会陈旧（§26.3）。
+		// 跨调用状态，进程内的缓存恒为空，也就没有任何东西会陈旧（req:architecture#bridge-no-cache）。
 		if err := localSessionContext(p.RepoRoot, p.Mode, "", p.ContextKey, false, &res); err != nil {
 			return err
 		}
@@ -215,7 +215,7 @@ func hookDispatch(method string, params json.RawMessage, resp *hookResponse) err
 			RepoRoot   string `json:"repoRoot"`
 			ContextKey string `json:"contextKey"`
 			Prompt     string `json:"prompt"`
-			// Role 是可选的会话角色标记（§32.3，取值见 trellis.RoleSubagent）。
+			// Role 是可选的会话角色标记（req:injection-runtime#workflow-state-decision，取值见 trellis.RoleSubagent）。
 			// 由宿主插件按 parentID 判定后传入；缺省 = 主会话，逐字节现行为。
 			Role string `json:"role"`
 		}
@@ -243,7 +243,7 @@ func blankJSON(raw json.RawMessage) json.RawMessage {
 	return raw
 }
 
-// writeDeadliner 让 stdio 的写端能带真实 I/O deadline（§4.3-3）。
+// writeDeadliner 让 stdio 的写端能带真实 I/O deadline（req:injection-chain#injection-pipeline-hard-constraints）。
 //
 // 载体从 net.Conn 换成 os.File 后，deadline 不再是「给连接设个时间」而是
 // 「给这一个 fd 设」。**但它不是到处都成立**：deadline 只对 pollable 的 fd
@@ -257,7 +257,7 @@ type writeDeadliner interface{ SetWriteDeadline(time.Time) error }
 //
 // 跳过是安全的，而且必须跳过：这条 deadline 是对「宿主停止读」的加固，不是
 // 协议前提。写失败一律由 ipc.WriteMessage 的返回值兜住，宿主那侧还有一层
-// 兜底超时（§26.5），任何一层都足以结束服务。
+// 兜底超时（req:architecture#bridge-degradation-contract），任何一层都足以结束服务。
 func setStdioWriteDeadline(f any, at time.Time) {
 	if d, ok := f.(writeDeadliner); ok {
 		_ = d.SetWriteDeadline(at)

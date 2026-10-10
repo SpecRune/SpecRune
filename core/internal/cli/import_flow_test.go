@@ -104,7 +104,7 @@ func TestImportFullFlow(t *testing.T) {
 		t.Fatalf(".gitignore 应合并入缺失条目:\n%s", gi)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".gitattributes")); !os.IsNotExist(err) {
-		t.Fatal("import 不应再建 .gitattributes（工具不再分发任何规则，§56）")
+		t.Fatal("import 不应再建 .gitattributes（工具不再分发任何规则，req:engineering#legacy-merge-union-removed）")
 	}
 	dev, _ := os.ReadFile(filepath.Join(root, ".specrune/.developer"))
 	if !strings.Contains(string(dev), "name=alice") {
@@ -315,7 +315,7 @@ func TestImportNonInteractiveGivesGuidance(t *testing.T) {
 	}
 }
 
-// TestImportHelpShortCircuits 校验 §14 帮助路径：--help 不得触发执行
+// TestImportHelpShortCircuits 校验 req:cli-contract#cli-self-discovery-contract 帮助路径：--help 不得触发执行
 // （不能落到确认闸门/项目校验），help 位置形态不得被当成目标路径。
 func TestImportHelpShortCircuits(t *testing.T) {
 	a := newImportTestApp(t)
@@ -704,7 +704,7 @@ func TestImportLegacyMergeExistingSpecrune(t *testing.T) {
 		t.Fatalf("合并场景应如实报告:\n%s", out)
 	}
 	if !strings.Contains(out, "冲突（保留既有 .specrune 版本，来源原件见备份）→ .trellis/workflow.md") {
-		t.Fatalf("冲突条目应逐条报告（§53.3）:\n%s", out)
+		t.Fatalf("冲突条目应逐条报告（req:engineering#import-existing-merge）:\n%s", out)
 	}
 	// 目标已有的 workflow.md 不被覆盖。
 	wf, _ := os.ReadFile(filepath.Join(root, ".specrune/workflow.md"))

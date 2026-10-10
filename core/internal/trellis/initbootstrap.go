@@ -96,7 +96,7 @@ const removeTemplateItem = "Remove templates that don't apply to this project"
 //
 // 这些项会渲染成 prd.md 里的 `- [ ]`，是使用者在任务里唯一需要动手的部分。
 // monorepo 逐包生成，而不是给一条笼统的「填规范」——一个包一条，归档时才能
-// 看出哪个包被漏了。各分支都含 removeTemplateItem（§19.2）。
+// 看出哪个包被漏了。各分支都含 removeTemplateItem（req:injection-runtime#bootstrap-instruction-contract）。
 func bootstrapChecklistItems(t SpecProjectType, packages []InitPackage) []string {
 	if len(packages) > 0 {
 		items := make([]string, 0, len(packages)+2)
@@ -276,7 +276,7 @@ func WriteInitTaskSkeleton(repoRoot, taskName string, taskJSON map[string]any, p
 //	已有项目 + 本机没有 `.developer`        → 加入任务（新同事 clone）
 //	已有项目 + `.developer` 已存在          → 什么都不做（同一个人重复 init）
 //
-// 引导任务的触发条件收窄为仅首次 init（§6.1-1）。曾有「`.specrune/` 存在但
+// 引导任务的触发条件收窄为仅首次 init（req:scope#what-is-in-scope）。曾有「`.specrune/` 存在但
 // `tasks/` 为空则补建」的兜底，原意是恢复中断在创建引导任务之前的 init，但
 // 它无法区分「中断」与「用户已把引导任务做完归档」——后者每次重跑 init
 // （补平台/重设身份）都会冒出一个重复的 00-bootstrap-guidelines，故移除。

@@ -16,11 +16,11 @@
 //   - `session/context` ：每轮组装 LLM 上下文时触发，载荷含 sessionID / agent /
 //     system（{type:"text",text} 块数组）/ messages。往 system **追加**文本块即完成
 //     稳定段注入：前面的块保持逐字节不变，provider 的前缀缓存不受影响
-//     （规格 §4.3-1）。易变段与 workflow-state 面包屑改走 messages——易变内容
-//     禁入 system（§4.3-1），而 messages 的改动只影响当次模型调用、不进持久历史。
+//     （req:injection-chain#injection-pipeline-hard-constraints）。易变段与 workflow-state 面包屑改走 messages——易变内容
+//     禁入 system（req:injection-chain#injection-pipeline-hard-constraints），而 messages 的改动只影响当次模型调用、不进持久历史。
 //     messages 的 Message 形状实测为 { id, role, content:[{type,text}], metadata }，
 //     字段是 `content` **不是** `parts`；push 无运行时校验，写错字段不报错但内容
-//     不会到达模型（静默失效）。见需求规格 §23。
+//     不会到达模型（静默失效）。见 req:injection-runtime#opencode-rpc-injection。
 //   - `tool/execute.before`：工具调用前触发，载荷含 tool / input，只读审计用。
 //
 // 注入与审计逻辑与具体 OpenCode 版本解耦：若 2.x 后续小版本改了钩子名，
@@ -35,7 +35,7 @@ import { spawn } from "node:child_process";
 // =============================================================================
 
 // 定位 specrune 可执行文件。SPECRUNE_BIN 供本地开发期指向 go build 产物
-// （与 pi 扩展同名，见需求规格 §13.3），其余交给 PATH。不做目录扫描。
+// （与 pi 扩展同名，见 req:cli-contract#env-contract-table），其余交给 PATH。不做目录扫描。
 function locateSpecruneBinary(): string {
   const fromEnv = process.env["SPECRUNE_BIN"];
   if (fromEnv && fromEnv.length > 0) return fromEnv;
@@ -49,15 +49,15 @@ const MAX_SPAWN_FAILURES = 3;
 const RETRY_COOLDOWN_MS = 30_000;
 
 // =============================================================================
-// 注入桥：每次调用 popen 一个 `specrune hook-serve` 子进程（需求规格 §26.1）
+// 注入桥：每次调用 popen 一个 `specrune hook-serve` 子进程（req:architecture#injection-bridge-process-shape）
 // =============================================================================
 
-// 逐轮上下文走 stdio 帧管道，不走套接字（§4.3-3）。
+// 逐轮上下文走 stdio 帧管道，不走套接字（req:injection-chain#injection-pipeline-hard-constraints）。
 //
 // 为什么不是直连守护进程套接字：OpenCode 跑在 Bun 上，直连套接字本来可行，
 // 但那是 Bun 独有的能力，Pi（Node）连不了，两条注入链于是分叉。改成宿主各自
 // popen 一个 hook-serve 子进程后，stdio 管道在 Node 与 Bun 上行为一致，
-// 「只有 Bun 能直连」不再是设计变量（§26.1）。
+// 「只有 Bun 能直连」不再是设计变量（req:architecture#injection-bridge-process-shape）。
 //
 // 父子同生共死：不设 detached，子进程绑宿主生命周期，宿主退出即随之退出。
 // 2026-09-25 那次「spawn 一个 detached 全局进程、两分钟倍增出上百进程」的
@@ -103,7 +103,7 @@ type CallResult<T> =
 
 // BRIDGE_FALLBACK_MS 是「等不到响应就降级」的兜底，**不是**决定成败的预算。
 //
-// 预算档位表只在 Go 侧（`cli/hookserve.go` 按方法查表，§26.2）：两个宿主共用
+// 预算档位表只在 Go 侧（`cli/hookserve.go` 按方法查表，req:architecture#bridge-budget-tiers）：两个宿主共用
 // 同一座桥，预算只能有一个来源。TS 侧各写一份常数正是「Pi 至今每轮静默超时」
 // 的成因——单一 200ms 常数对 372ms 的实测成本，稳定段与易变段每轮都在丢。
 //
@@ -112,11 +112,11 @@ type CallResult<T> =
 const BRIDGE_FALLBACK_MS = 1_500;
 
 // HookBridge 是一次性的注入桥：**每次调用 spawn 一个 `specrune hook-serve`
-// 子进程，发一帧、读一帧、随即终止**（需求规格 §26.1）。
+// 子进程，发一帧、读一帧、随即终止**（req:architecture#injection-bridge-process-shape）。
 //
 // 为什么不常驻：常驻唯一的收益是省掉重复的 `BuildSessionContext`，而实测证明
 // 那个节省**从不发生**——缓存 TTL 1s，而 `session.context` 每轮只调一次、
-// 轮次间隔秒到分钟（§26.3）。于是常驻每轮都在白养一个进程，只多付约 18ms 的
+// 轮次间隔秒到分钟（req:architecture#bridge-no-cache）。于是常驻每轮都在白养一个进程，只多付约 18ms 的
 // 启动成本（相对 372ms 的 git 成本约 5%），换来的却是一整类「长命进程里的
 // 状态需要保持新鲜」的 bug。per-call 之后新进程没有状态，也就不需要新鲜。
 //
@@ -127,9 +127,9 @@ class HookBridge {
   private failures = 0;
   private cooldownUntil = 0;
   // 微缓存：key = repoRoot|agent → 最近一次成功的稳定段。桥不可用或超时
-  // 时注入降级用它的值，Agent 的推理循环不被阻塞（§3.2 / §26.5）。
+  // 时注入降级用它的值，Agent 的推理循环不被阻塞（req:architecture#daemon-process-retired / req:architecture#bridge-degradation-contract）。
   //
-  // 它**不是加速器**：加速器已被 §26.3 删除。这 16 条是失败降级路径，
+  // 它**不是加速器**：加速器已被 req:architecture#bridge-no-cache 删除。这 16 条是失败降级路径，
   // 与「进程内会话上下文缓存」是两回事，必须保留。
   private cache = new Map<string, string>();
 
@@ -147,7 +147,7 @@ class HookBridge {
       try {
         // cwd + SPECRUNE_REPO：桥要知道服务哪个仓库，而它不继承宿主的启动
         // 目录（OpenCode 的 location.directory 可能是子目录）。
-        // detached: false —— 父子同生共死，不做后台进程（§26.1）。
+        // detached: false —— 父子同生共死，不做后台进程（req:architecture#injection-bridge-process-shape）。
         child = spawn(locateSpecruneBinary(), ["hook-serve"], {
           cwd: root,
           windowsHide: true,
@@ -169,7 +169,7 @@ class HookBridge {
         settled = true;
         clearTimeout(timer);
         // 读完即毁：关 stdin 让 Go 侧读到 EOF 正常退出，再 kill 兜底。
-        // 不留活进程是 per-call 的硬要求（§26.1）。
+        // 不留活进程是 per-call 的硬要求（req:architecture#injection-bridge-process-shape）。
         try {
           child.stdin?.end();
         } catch {
@@ -182,7 +182,7 @@ class HookBridge {
         }
         resolve(result);
       };
-      // 超时**必须**计入熔断（§26.5）：这段预算防的是「桥还在但不回话」——卡死、
+      // 超时**必须**计入熔断（req:architecture#bridge-degradation-contract）：这段预算防的是「桥还在但不回话」——卡死、
       // 死锁、git 探测挂起。只计 spawn 失败的话，这类卡死每轮都重试、永不冷却，
       // 症状恰好是熔断当初要消灭的「注入时灵时不灵且零报错」。
       const timer = setTimeout(() => {
@@ -206,7 +206,7 @@ class HookBridge {
           return;
         }
         // 桥的 error 是**裸字符串**（不是 JSON-RPC 的那个对象）：hook-serve
-        // 刻意不走守护进程那套带 jsonrpc 字段与令牌的自研协议（§26.1 无鉴权面）。
+        // 刻意不走守护进程那套带 jsonrpc 字段与令牌的自研协议（req:architecture#injection-bridge-process-shape 无鉴权面）。
         // 两侧形状不同是设计，不是 bug——所以也绝不能复用 ipc/jsonrpc.go。
         const err = frame["error"];
         if (typeof err === "string" && err.length > 0) {
@@ -246,7 +246,7 @@ class HookBridge {
   // per-call 每轮都 spawn——二进制缺失会让每轮都失败，熔断是唯一的止血手段。
   //
   // 冷却要**显式告警**而不静默失败：降级还在跑（微缓存 / 跳过），用户看到的
-  // 现象只是「规范好像没生效」，没人知道原因（§3.4 / §26.5）。
+  // 现象只是「规范好像没生效」，没人知道原因（req:architecture#daemon-lifecycle-retired / req:architecture#bridge-degradation-contract）。
   //
   // 告警措辞必须覆盖两类失败：spawn 失败（桥起不来）与超时（桥起来了但不回话）。
   // 只写「无法启动」的话，超时熔断会打出一条与真实故障相反的日志——排障第一步
@@ -301,7 +301,7 @@ const client = new HookBridge();
 // 插件状态（每个 setup 调用一份；OpenCode 可能按目录多次实例化插件）
 // =============================================================================
 
-// 逐轮注入的预算档位表**不在这里**（需求规格 §26.2）。
+// 逐轮注入的预算档位表**不在这里**（req:architecture#bridge-budget-tiers）。
 //
 // 它只存在于 Go 侧 `cli/hookserve.go`（按方法查表）：两个宿主共用同一座桥，
 // 预算只能有一个来源。TS 侧曾各写一份常数，那正是「Pi 至今每轮静默超时」的
@@ -342,7 +342,7 @@ function stashPrompt(sessionID: string, text: string | undefined): void {
 // INJECTION_SENTINEL 标记「以下内容由 specrune 注入」。
 //
 // 值必须与 Go 侧 `context.go` 的 InjectionSentinel 和 pi 扩展三处逐字一致
-// （需求规格 §4.5 的跨宿主约定）。此前只有 pi 侧发出，本插件全文无引用，
+// （req:injection-chain#subagent-dispatch 的跨宿主约定）。此前只有 pi 侧发出，本插件全文无引用，
 // 约定实际只对一半宿主成立。
 //
 // 刻意不加在 `<workflow-state>` 面包屑上：那是 workflow 块自己的格式，
@@ -375,7 +375,7 @@ const INJECTION_SENTINEL = "<!-- trellis-hook-injected -->";
 // 判据（改动这段之前先答）：**这份内容下一轮还在不在？** 在 → 可以去重；
 // 不在 → 去重就是丢信息。
 
-// subagentCache 暂存「会话 → 是否子代理」的判定结果（§32.3）。
+// subagentCache 暂存「会话 → 是否子代理」的判定结果（req:injection-runtime#workflow-state-decision）。
 //
 // 判据是宿主持久化的 parentID：子会话创建时写死、此后不变，所以**确定性的**
 // 结论（含「确认主会话」，主会话 parentID 为 NULL）可以按 sessionID 缓存，
@@ -461,7 +461,7 @@ interface ToolEvent {
 // 当 repoRoot 会让注入桥回答「这不是一个 SpecRune 项目」——注入静默消失，
 // 而症状看起来像桥坏了。向上走到根为止，找不到就原样返回（交给桥去明确报错，
 // 那条错误比这里猜一个仓库强）。
-// SPECRUNE_REPO 是显式覆盖（与 CLI 同名，见 §13.3），优先于向上查找。
+// SPECRUNE_REPO 是显式覆盖（与 CLI 同名，见 req:cli-contract#env-contract-table），优先于向上查找。
 function resolveRepoRoot(baseDir: string): string {
   const start = process.env["SPECRUNE_REPO"] || baseDir;
   let dir = path.resolve(start);
@@ -475,7 +475,7 @@ function resolveRepoRoot(baseDir: string): string {
 
 // warnOnceBridgeDown 一轮会话里只告警一次，不刷屏。
 //
-// 降级必须留日志（§3.4 / §26.5）：注入还在跑（微缓存 / 跳过），用户看到的现象
+// 降级必须留日志（req:architecture#daemon-lifecycle-retired / req:architecture#bridge-degradation-contract）：注入还在跑（微缓存 / 跳过），用户看到的现象
 // 只是「规范好像没生效」，没人知道原因就跟没修一样。
 function warnOnceBridgeDown(): void {
   if (bridgeDown) return;
@@ -486,18 +486,18 @@ function warnOnceBridgeDown(): void {
 // injectContext 在每轮上下文组装时注入会话上下文。
 //
 // 与 Pi 侧同构：稳定段进 system，易变段与 workflow-state 面包屑进 messages
-// （§4.3-1 的二分在两个宿主上必须一致，否则「前缀稳定」这条承诺只对 Pi 成立）。
+// （req:injection-chain#injection-pipeline-hard-constraints 的二分在两个宿主上必须一致，否则「前缀稳定」这条承诺只对 Pi 成立）。
 //
 // 为什么每轮都调：任务状态在会话中途可能切换（task start / finish），注入内容
 // 必须跟着走。桥超时或不在时回退微缓存，再不行就跳过——本轮注入失败绝不允许
 // 阻断 Agent 的推理循环。
 //
 // 曾经这里调的是 `context.compile`（子代理派发专用），于是无活跃任务时整轮
-// 零注入、且永远拿不到 no_task 引导块。修复见需求规格 §23。
+// 零注入、且永远拿不到 no_task 引导块。修复见 req:injection-runtime#opencode-rpc-injection。
 //
-// sessionApi 是宿主 SDK 面（setup 的 ctx.session），供子代理判定用（§32.3）：
+// sessionApi 是宿主 SDK 面（setup 的 ctx.session），供子代理判定用（req:injection-runtime#workflow-state-decision）：
 // 判定成立时 workflow.state 带 `role: "subagent"`，Go 侧对无指针的子代理渲染
-// delegated——no_task 的建任务引导到不了在岗子代理。TS 只传事实（§4.3-5），
+// delegated——no_task 的建任务引导到不了在岗子代理。TS 只传事实（req:injection-chain#injection-pipeline-hard-constraints），
 // delegated 的语义在 Go/模板侧；sessionApi 缺席（老宿主）= 现状。
 async function injectContext(
   ev: ContextEvent,
@@ -508,12 +508,12 @@ async function injectContext(
     const params = { repoRoot, contextKey: `opencode_${ev.sessionID}`, platform: "opencode" };
     // 一次 session.context(mode=split) 拿两段，不分两次调。BuildSessionContext
     // 每次都要跑 git（status / for-each-ref / log），两次调用等于把 git 成本翻倍
-    // ——而 per-call 之后**没有进程内缓存可省**（§26.3），所以翻倍就是实打实的
-    // 翻倍。桥侧 800ms 档让这一次付得起（§26.2）。
+    // ——而 per-call 之后**没有进程内缓存可省**（req:architecture#bridge-no-cache），所以翻倍就是实打实的
+    // 翻倍。桥侧 800ms 档让这一次付得起（req:architecture#bridge-budget-tiers）。
     const split = await client.call<SessionCtxResult>("session.context", { ...params, mode: "split" }, repoRoot);
 
     // ① 稳定段 → system。内容是身份/包/路径，逐轮相同即逐字节稳定，进 system
-    //    不破前缀缓存（§4.3-1）。桥缺席时回退微缓存。
+    //    不破前缀缓存（req:injection-chain#injection-pipeline-hard-constraints）。桥缺席时回退微缓存。
     if (Array.isArray(ev.system)) {
       const key = client.cacheKey(repoRoot);
       const stable = split.ok ? split.value?.stable : undefined;
@@ -532,7 +532,7 @@ async function injectContext(
       } else if (split.ok) {
         debug("跳过 STABLE：注入桥返回空段");
       } else {
-        // dead / timeout / error 三种都要说话：降级可以，静默不行（§3.4）。
+        // dead / timeout / error 三种都要说话：降级可以，静默不行（req:architecture#daemon-lifecycle-retired）。
         // 「没打这行日志」与「注入了但内容为空」在外部看来是同一件事——
         // 那是上一轮把 context.compile 的失败静默掉之后踩过的坑。
         debug(`跳过 STABLE：${split.reason}${split.reason === "error" ? `（${split.message ?? ""}）` : ""}`);
@@ -540,11 +540,11 @@ async function injectContext(
     }
 
     // ② 易变段 + workflow-state 面包屑 → messages。易变内容禁入 system
-    //    （§4.3-1）；messages 的改动只影响当次模型调用，不进持久历史。
+    //    （req:injection-chain#injection-pipeline-hard-constraints）；messages 的改动只影响当次模型调用，不进持久历史。
     //    无活跃任务时 workflow.state 仍会回 no_task 引导块——这正是「恰好在
-    //    最需要引导的状态下引导为空」那个缺口的修复点（需求规格 §23）。
+    //    最需要引导的状态下引导为空」那个缺口的修复点（req:injection-runtime#opencode-rpc-injection）。
     if (Array.isArray(ev.messages)) {
-      // 子代理判定（§32.3）：parentID 非空 ⇒ 子代理。判定只服务 workflow.state
+      // 子代理判定（req:injection-runtime#workflow-state-decision）：parentID 非空 ⇒ 子代理。判定只服务 workflow.state
       // 的 role 传参，放这里而不是函数入口——messages 缺席时无需付 SDK 往返。
       // ev.agent 只作 debug 观测不参与判定（名单会漂移，research/01 §4）。
       const isSub = await resolveSubagent(sessionApi, ev.sessionID);
@@ -683,7 +683,7 @@ const setup = async (ctx: {
   session: {
     hook: (name: string, handler: (ev: any) => Promise<void>) => void;
     // get 是宿主 SDK 面：`session.get({ sessionID })` 返回 Session.Info
-    // （本插件只消费 parentID，§32.3 子代理判定）。可选：宿主缺它时按主会话
+    // （本插件只消费 parentID，req:injection-runtime#workflow-state-decision 子代理判定）。可选：宿主缺它时按主会话
     // 处理（= 现状，宁漏关不误关）。
     get?: (args: { sessionID: string }) => Promise<{ parentID?: string } | undefined>;
   };
@@ -695,7 +695,7 @@ const setup = async (ctx: {
   // 曾经每条会话首句都走一次 session.handshake（登记仓库 + 协议版本协商）。
   // 那套握手是给守护进程设计的：协议版本不一致时要让旧实例退出重起，而单例锁
   // 握在旧实例手里。注入桥没有这个对象——它每轮只服务自己的父进程、协议只有一
-  // 种形状、无常驻实例可重启（§26.1）。所以这里只剩 prompt 暂存。
+  // 种形状、无常驻实例可重启（req:architecture#injection-bridge-process-shape）。所以这里只剩 prompt 暂存。
   ctx.session.hook("prompt", async (ev: PromptEvent) => {
     stashPrompt(ev.sessionID, ev.prompt?.text);
   });

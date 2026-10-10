@@ -50,7 +50,7 @@ func minimalSessionContext(t *testing.T) *SessionContext {
 	return &SessionContext{Developer: "tester", RepoRoot: t.TempDir()}
 }
 
-// TestRenderSessionTextDefaultByteStable 钉住 default 模式逐字节不变（§4.3 前缀缓存
+// TestRenderSessionTextDefaultByteStable 钉住 default 模式逐字节不变（req:injection-chain#injection-pipeline-hard-constraints 前缀缓存
 // 的前提是「注入内容稳定」；default 是 CLI/OpenCode 的既有输出，拆分重构不得改动它）。
 func TestRenderSessionTextDefaultByteStable(t *testing.T) {
 	got := RenderSessionText(minimalSessionContext(t), &Config{})
@@ -110,7 +110,7 @@ func TestRenderSessionHasNoJournalFileSection(t *testing.T) {
 
 // TestRenderSessionStableIncludesRecentSessions 锁住时间线摘要进 stable 段。
 //
-// 这里要说的是「已发生过什么」，数据源是逐会话记录（§55 读侧单代）。
+// 这里要说的是「已发生过什么」，数据源是逐会话记录（req:sessions-memory#read-side-single-generation 读侧单代）。
 func TestRenderSessionStableIncludesRecentSessions(t *testing.T) {
 	ctx := &SessionContext{
 		Developer: "tester",
@@ -166,7 +166,7 @@ func TestRenderSessionTextDefaultExcludesTimeline(t *testing.T) {
 	}
 }
 
-// TestRenderCurrentTaskWorktreeOnlyWhenSet 钉住 §49 的展示纪律：CURRENT TASK 段
+// TestRenderCurrentTaskWorktreeOnlyWhenSet 钉住 req:sessions-memory#task-worktree-path-record 的展示纪律：CURRENT TASK 段
 // 只在 worktree_path 有值时增行；无值时输出不得出现该行（未用 worktree 的任务
 // 输出逐字不变）。
 //
