@@ -2,7 +2,7 @@
   "__version": 2,
   "hashes": {
     ".agents/skills/specrune-before-dev/SKILL.md": "71dc1ed74bfc36428e93d01f1894d08a00b936506c176bbf4848e68fef19e17d",
-    ".agents/skills/specrune-brainstorm/SKILL.md": "294edd8151f2ac9ad48f3fdb4c3a4489b201cee59c09fd1a8d07dc71596906f7",
+    ".agents/skills/specrune-brainstorm/SKILL.md": "2817103e120599eba03911d4b4b11b25b2ec66028e47baf3606c4400b9f356aa",
     ".agents/skills/specrune-break-loop/SKILL.md": "8e0f44179e510b009f172ab9ee4c62abfa801d9e7a39fdd1b919c0838637a4c0",
     ".agents/skills/specrune-check/SKILL.md": "fab28848ff8b5735ae99b07d3e268c8744f07f46d8ecdac957d0198b0855e705",
     ".agents/skills/specrune-meta/SKILL.md": "3b8d9105ae717782321663701402bd850e3c557d945f8142a9ce80076637d30c",
@@ -37,6 +37,6 @@
     ".pi/settings.json": "9efee1247c350d0301c327ed3019bd6a0b66c34de7d2cecb6fc19bbe60999035",
     ".specrune/.gitignore": "10d86f9f2d96cb9a1ae88814d700de8b3c88a554541bbfcdfae2aed6bc997daf",
     ".specrune/config.yaml": "9a313372ec1a449390a57b0bda6c948269fb2014bdbe1b0106869f50f26d8261",
-    ".specrune/workflow.md": "e65e0f4465aafc1a2dc927f5b3e4e535a9438d0bd6517f3df1b97ffd3d637b83"
+    ".specrune/workflow.md": "ad3970691b7d52ac0fabd3a5cd5e3c4bf9b406ad022491794b4d1d3f7a4b5fe6"
   }
 }

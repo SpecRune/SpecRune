@@ -16,11 +16,13 @@ import (
 func (a *App) cmdPlatforms(args []string) error {
 	fs := flag.NewFlagSet("platforms", flag.ContinueOnError)
 	jsonFlag := fs.Bool("json", false, "以机器可读的 JSON 输出")
+	repo := fs.String("repo", "", "指定仓库根（默认从当前目录向上寻找）")
 	if err := a.parseFlagSet(fs, args); err != nil {
 		return err
 	}
 
-	infos := trellis.ConfiguredPlatformInfos(a.Cwd)
+	// 走统一仓库根解析，而非 a.Cwd：从子目录运行或传 --repo 时旧写法会读错项目。
+	infos := trellis.ConfiguredPlatformInfos(a.repoRootFrom(*repo))
 	if *jsonFlag {
 		out := struct {
 			Platforms []trellis.PlatformInfo `json:"platforms"`
