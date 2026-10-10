@@ -41,8 +41,9 @@ func (s *argSet) boolFlag(names ...string) bool      // :367
 func (s *argSet) multi(names ...string) []string     // :383
 func (s *argSet) arg(i int) string                  // :392
 
-func (a *App) repoRoot(flags *argSet) string         // :456
-func (a *App) requireRepo(flags *argSet) (string, error) // :474
+func (a *App) repoRoot(flags *argSet) string         // :480
+func (a *App) repoRootFrom(explicit string) string   // :490
+func (a *App) requireRepo(flags *argSet) (string, error) // :508
 
 // cli/task.go
 var taskSubcommands = []string{ ... }               // :17-22

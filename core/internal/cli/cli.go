@@ -189,9 +189,9 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   看会话上下文             context
   编译子代理上下文         context compile --role implement|check|research [--package <pkg,...>]
   看注入快照               snapshot list
-  看当前工作流阶段          workflow --list
+  看当前工作流阶段          context --mode phase
   列已装配平台             platforms
-  切工作流模板             workflow --list
+  切工作流模板             workflow --template <id>
 
 项目:
   init [--developer N] [--type T] [--package NAME=PATH]
@@ -478,7 +478,17 @@ func flagUsage(fs *flag.FlagSet) string {
 // 出口统一过 NormalizeRepoRoot（req:sessions-memory#read-side-single-generation）：三个来源都归一到真实形态
 // （symlink 解析 + 大小写归一），落盘路径不携带进入形态。
 func (a *App) repoRoot(flags *argSet) string {
-	if v := flags.flag("repo"); v != "" { // 不留 --root 别名（req:cli-commands#option-registration-cleanup）：别名是隐藏面，帮助/规格零登记，单一正名让误用可自纠（req:cli-contract#cli-discovery-contract）
+	// 不留 --root 别名（req:cli-commands#option-registration-cleanup）：别名是隐藏面，帮助/规格零登记，单一正名让误用可自纠（req:cli-contract#cli-discovery-contract）
+	return a.repoRootFrom(flags.flag("repo"))
+}
+
+// repoRootFrom 是仓库根解析链的唯一实现：显式 --repo → SPECRUNE_REPO → 从 Cwd 向上寻找。
+//
+// 抽出来给 stdlib flag 命令（workflow / platforms）复用：它们此前直接写 a.Cwd，
+// 既不走仓库根也不认 --repo，与「--repo 影响全部命令」的契约
+// （req:cli-commands#spec-side-options-registered）相悖。
+func (a *App) repoRootFrom(explicit string) string {
+	if v := strings.TrimSpace(explicit); v != "" {
 		abs, err := filepath.Abs(v)
 		if err == nil {
 			return trellis.NormalizeRepoRoot(abs)

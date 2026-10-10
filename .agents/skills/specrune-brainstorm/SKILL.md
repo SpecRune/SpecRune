@@ -35,8 +35,8 @@ planning. If no task exists yet:
 specrune task create "<short task title>" --slug <ascii-slug> --description "<one-line summary>"
 ```
 
-Title, slug and description must all be passed — `create` rejects blanks and
-`archive` refuses an empty record later. `--slug` is required: ASCII letters,
+Title, slug and description must all be passed — `create` rejects blanks; an
+empty record stays empty. `--slug` is required: ASCII letters,
 digits, hyphens; the title is never converted (non-ASCII titles would derive
 an empty slug). `create` scaffolds `prd.md`; fill in your current
 understanding before asking follow-up questions.

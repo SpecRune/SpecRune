@@ -367,8 +367,8 @@ got, so say so: specrune task set-status <task> in_progress --note "进度到哪
 - One active task per session. Switching tasks is ` + "`task start`" + `, not a second pointer.
 - Archive before starting something unrelated. A task tree full of finished work
   is a task tree nobody reads.
-- Never archive with an empty title or description — archive refuses it, and it
-  refuses it late.
+- Keep each task's title and description filled in — create refuses blanks, and
+  task validate flags an empty record.
 
 ### Active Task Routing
 
