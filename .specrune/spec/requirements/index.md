@@ -23,7 +23,8 @@
 | [cli-contract.md](./cli-contract.md) | 环境变量继承、CLI 自发现、IPC 参数完整性、交互样式、task validate 退出码（req:cli-contract#env-inheritance-contract req:cli-contract#cli-self-discovery-contract req:cli-contract#ipc-payload-autocommit-reporting req:cli-contract#cli-interaction-style req:cli-contract#task-validate-exit-code） |
 | [cli-commands.md](./cli-commands.md) | 控制台详情视图、视觉系统、repo prune、upgrade、safe-file-delete、选项登记（req:cli-commands#console-detail-view req:cli-commands#console-visual-system req:cli-commands#stale-repo-prune req:cli-commands#upgrade-command req:cli-commands#safe-file-delete req:cli-commands#option-registration-cleanup） |
 | [subagents.md](./subagents.md) | 子代理运输层多扩展兼容、Codex 宿主接入（req:subagents#subagent-transport-compat req:subagents#codex-host-integration） |
-| [consistency.md](./consistency.md) | 规格引用校验、面包屑路由层、流程表面一致性（req:consistency#spec-ref-check req:consistency#breadcrumb-routing req:consistency#workflow-surface-consistency） |
+| [consistency.md](./consistency.md) | 规格引用校验、孤儿检测、面包屑路由层、流程表面一致性（req:consistency#spec-ref-check req:consistency#index-orphan req:consistency#ref-coverage-rulings req:consistency#breadcrumb-routing req:consistency#workflow-surface-consistency） |
+| [runtime-artifact-example.md](./runtime-artifact-example.md) | 判据⑤：运行期产物目录示例的分类（req:runtime-artifact-example#runtime-artifact-example-rule） |
 | [engineering.md](./engineering.md) | 上游缺陷修复清单、风险与未决项、Go 工程约束、命名核查、元数据根改名、import 迁移、journal 归并撤除（req:engineering#upstream-defect-fixes req:engineering#risk-and-open-items req:engineering#go-engineering-constraints req:engineering#naming-review req:engineering#metadata-root-rename req:engineering#import-unified-migration req:engineering#legacy-merge-union-removed） |
 
 ## 何时读
