@@ -1,7 +1,7 @@
 # SpecRune × 上游 Trellis 功能对比清单
 
 > 对比对象：[mindfold-ai/Trellis](https://github.com/mindfold-ai/Trellis)（对标基线 v0.6.17 / v0.7.0-beta，AGPL-3.0）
-> SpecRune 基线：v0.4.0（行为规格层 `.specrune/spec/requirements/`，2026-10-06 代码校准，含 req:cli-commands#upgrade-command 自更新、req:subagents#subagent-transport-compat 双运输层、req:task-lifecycle#task-cancel-and-setmeta/req:task-lifecycle#terminal-state-done-merge 终态语义、req:task-workflow#decision-writeback 决策回写、req:cli-contract#task-validate-exit-code/req:scope#manifest-template-diff 校验与清单差集）
+> SpecRune 基线：v0.4.0（行为规格层 `.specrune/spec/requirements/`，2026-10-06 代码校准，含 req:cli-commands#upgrade-command 自更新、req:subagents#subagent-transport-compat 双运输层、req:task-lifecycle#task-cancel-and-setmeta/req:task-lifecycle#terminal-state-done-merge 终态语义、req:cli-contract#task-validate-exit-code/req:scope#manifest-template-diff 校验与清单差集）
 > 整理日期：2026-10-06（初版 2026-09-27；2026-09-28 校准到 req:architecture#injection-bridge-percall/req:injection-runtime#per-round-session-snapshot；本次推到 v0.4.0 终态）
 >
 > **2026-10-09 路径口径更新：** SpecRune 元数据根已由 `.trellis/` 改为 `.specrune/`
@@ -93,7 +93,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 状态写入者 | create / start / archive 三个 | 四个：`set-status` 是唯一的人工写入者（可写 `--note` 追加 `notes`）；`start` 可直接把 `canceled` 捡回 `in_progress` 并自动留痕「从 canceled 捡回」（req:task-workflow#task-start-revives-canceled）；`archive` 对非 `canceled` 的补 `completed`（**仅当日期缺失**，首次完成日期不可变） | ⬆ |
 | task 子命令数 | 14（`task.py`） | 19（`specrune task`，本次逐条核对 `task help`），超集：多 `rename` / `show` / `validate` / `set-status` / `set-meta` / `set-branch` / `set-base-branch` / `set-scope` | ⬆ |
 | slug 来源 | `create` 自动 Slugify 标题 | `--slug` **必填**（req:task-lifecycle#task-create-slug-required）：不再从标题推导——修的是「走引导面」这个根，不是做一个更好的推导；不做拼音 / 音译；保留校验（拒路径分隔符 / `..` / `MM-DD` 日期前缀，承上游 #377） | 🟡 形态不同 |
-| 归档知识回写 | 无（#597：归档后知识丢失） | `task archive` 自动从 `design.md` 抽 `## 决策` + `## 备选方案` 两段，投影进 `.specrune/spec/<layer>/decisions/<slug>-<日期>.md`；层取清单里 `.specrune/spec/` 条目的多数，并列取字典序首，零命中降级落点 + 告警；只提取不生成，**唯一触发时机就是归档**，不给已归档任务补写（req:task-workflow#decision-writeback） | ⬆ |
+| 归档知识回写 | 无（#597：归档后知识丢失） | 无 | — |
 | 父子任务 | `create --parent` / `add-subtask` / `remove-subtask` | 同 | ✅ |
 | 会话绑定 | `.trellis/.runtime/sessions/<key>.json`，但有 single-session fallback（#608 / #511 / #415 病灶） | 每会话一份文件；worktree 天然隔离；**取消全部推断路径**，无身份即无活跃任务（req:injection-chain#task-state-machine-binding） | ⬆ |
 | 会话身份传递 | 改写用户 bash 命令前缀 | 仍用命令前缀注入 `TRELLIS_CONTEXT_ID`（与上游同构，req:cli-contract#env-extension-side-notes），但同时维护扩展侧内存键与核心侧会话表 | 🟡 |
@@ -193,7 +193,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 根帮助意图路由 | 无 | 「我想做 X → 用哪条命令」速查段 + 根级别名文档化（`tasks`/`spec`/`snapshots`） | ⬆ |
 | 输出样式体系 | 纯文本 | `internal/ui` + lipgloss v2 一色一义 + huh v2 交互组件；非 TTY / `NO_COLOR` 零 ANSI；`--json` 逐字节不变（req:cli-contract#cli-interaction-style） | ⬆ |
 | 环境变量契约 | 无 | req:cli-contract#env-inheritance-contract：每个读取点必须登记，`env_contract_test.go` 三类守护 | ⬆ |
-| 规格引用校验 | 无 | `specrune specs --check`：`index-ref` / `path-ref` / `anchor-ref` 三类真错误决定退出码 1/0/2；另归类 `path-example`（占位模式、机器本地路径、Go 包路径、**运行期目录**、**文档后缀裸文件名**、行号锚点）照样逐条输出但不计退出码（req:consistency#example-classification-exit-code）。`decisions/` 路径段的 `path-ref` / `anchor-ref` 整体豁免（req:task-workflow#writeback-decisions-exempt） | ⬆ |
+| 规格引用校验 | 无 | `specrune specs --check`：`index-ref` / `path-ref` / `anchor-ref` 三类真错误决定退出码 1/0/2；另归类 `path-example`（占位模式、机器本地路径、Go 包路径、**运行期目录**、**文档后缀裸文件名**、行号锚点）照样逐条输出但不计退出码（req:consistency#example-classification-exit-code） | ⬆ |
 | 退出码分层 | 约定式 | `UsageError` = 2、失败 = 1、`silentExit` 不打印噪声。**house rule：退出码只由判定结果决定，与输出形态无关**——`specs --check`（req:consistency#example-classification-exit-code）与 `task validate`（req:cli-contract#task-validate-exit-code）两条命令同守此律，`--json` 不豁免（json 分支打完载荷才按 `code != 0` 决定是否 `silentExit`） | ⬆ |
 | IPC 参数完整性 | 不适用 | req:cli-contract#ipc-payload-autocommit-reporting：CLI 行为开关必须原样过 IPC；「未提交」不得谎报 | ⬆ |
 
@@ -208,11 +208,10 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 5. **取消会话身份推断**——从结构上消灭 #608 / #511 / #415 那一类误绑定。
 6. **两个真阻断的校验面**——`specs --check`（引用悬空即红）+ `task validate`（必做步不可达、备选段缺失即红），且退出码**只由判定结果决定**，`--json` 不豁免（req:consistency#example-classification-exit-code / req:cli-contract#task-validate-exit-code）。
 7. **面包屑即路由层**——`[workflow-state:*]` 块正文点名 skill、给出编号 step 与取全文命令；`{task}` 槽位填真值（req:consistency#breadcrumb-routing / req:injection-chain#breadcrumb-task-placeholder）。
-8. **归档知识回写**——`task archive` 把 design.md 的决策段与备选段投影进 `spec/<layer>/decisions/`，兑现 #597（req:task-workflow#decision-writeback）。
-9. **子代理运输层可插拔**——GG + NB 双适配器现场探测，Lite 与裸装报错引导（req:subagents#subagent-transport-compat）。
-10. **CLI 自发现契约 + 意图路由 + 样式体系 + 环境变量契约**——面向 agent 调用者的工程化投入。
-11. **零运行时依赖**——不需要 Node、不需要 Python（上游 #503「Python 命令探测结果写死」的根治）。
-12. **中文优先**——文档、模板、CLI 文案。
+8. **子代理运输层可插拔**——GG + NB 双适配器现场探测，Lite 与裸装报错引导（req:subagents#subagent-transport-compat）。
+9. **CLI 自发现契约 + 意图路由 + 样式体系 + 环境变量契约**——面向 agent 调用者的工程化投入。
+10. **零运行时依赖**——不需要 Node、不需要 Python（上游 #503「Python 命令探测结果写死」的根治）。
+11. **中文优先**——文档、模板、CLI 文案。
 
 ## 4. ⬆ 能力的代价与前置条件（不全是净收益）
 
@@ -225,7 +224,6 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 子代理进程内化 | 明确放弃「主会话崩溃后子代理继续存活」；无进程树取消问题 |
 | 双运输层适配（req:subagents#subagent-transport-compat） | 两套适配器各自的终态词表、事件通道、runId 语义都要各自归一到同一个四值出口，NB 侧还要额外靠 `asyncSnapshot.runs[]` → `details.results[]` → `lifecycleStatus.processTerminal` 三处证据按序收敛；NB 的 `success:true` 不作成功证据。代价是每次派发都要现场探测（GG 探测结果**禁止缓存**），且 Lite / 裸装用户直接报错引导而非降级 |
 | 面包屑即路由层（req:consistency#breadcrumb-routing / req:injection-chain#breadcrumb-task-placeholder） | 块正文里写死的 skill 名、step id 与 `{task}` 占位符，把「提示词契约」升级成「代码里填的值 + 测试里逐条断言的约束」；改流程要同时改 `workflow.md` 与安装副本，`ValidateWorkflow` 会因必做步不可达直接报红（req:task-workflow#validate-workflow-invariant） |
-| 归档知识回写（req:task-workflow#decision-writeback） | 只在归档这一个时机触发，**不给已归档任务补写**——补写「当时否掉了什么」是编造。层推断靠清单多数票，零命中降级落点 + 告警，不猜层 |
 | `upgrade` 只有一条通道（req:cli-commands#upgrade-command） | 只查 GitHub Release `latest`（天然排除 prerelease），无 beta / rc 通道、无 `--tag`、**无 dry-run**、无交互确认（显式调用即确认）；`checksums.txt` 未签名，只防传输损坏不防投毒；升级对象取 `os.Executable()` 不做 PATH 搜索。相对地，「错配退化为 PATH 上是旧二进制」这个普通问题变得更常见（v0.1.3 推翻了 v0.1.1「不设 upgrade」的裁决） |
 | 无 marketplace | 团队跨仓库统一规范起点要自己同步 `.specrune/spec/` |
 | 去模板指令（req:injection-runtime#bootstrap-instruction-removal） | 依赖执行引导任务的 AI 真的照做；是提示词约束，不是机制约束 |
@@ -294,7 +292,6 @@ req:engineering#risk-and-open-items 已列「上游格式演化」为风险。�
 | ~~崩溃恢复「连续失败 3 次后停止重试并在 TUI 明确告警」~~ **已消解** | ~~`EnsureDaemon` 无重试计数，无告警载体~~ → 熔断 3 次 / 冷却 30s **本来就实现在两个 TS 侧**（`MAX_SPAWN_FAILURES` / `RETRY_COOLDOWN_MS`），并被 req:architecture#bridge-degradation-contract 收为契约 | 🚫 已消解（前提本身是 daemon） |
 | ~~`daemon.reload` 重载配置与规范索引~~ **已随守护进程一并删除** | 零调用者（方法常量 + handler switch，无客户端）——10 个死方法之一 | 🚫 已删除 |
 | 用注入快照做前缀字节稳定的回归验证（req:engineering#risk-and-open-items） | req:injection-runtime#per-round-session-snapshot 补上了**逐轮稳定段**的自动化闸门：同段两次不落盘、变段落一份（`session_snapshot_test.go` + `TestHookServeRoundTrip` 家族）；稳定段 hash 即字节稳定的可观测口径。**子代理路径也已闭环（2026-10-06）**：`compile_stable_test.go` 锁首次基线、同段两次 `Stable=true`、变化段失配、角色分桶隔离（`injection-chain.md` §11 必测表已同步） | ✓ 已闭环 |
-| 归档时生成任务摘要并回写规范（req:engineering#upstream-defect-fixes #597） | **已闭环（2026-10-05，req:task-workflow#decision-writeback）**：`ArchiveTask` 在所有硬校验之后把 design.md 的决策段与备选段提取出来，回写进 `.trellis/spec/<layer>/decisions/`；`specrune specs` 正常收录，自动提交带上新文件 | ✓ 已闭环 |
 | 「上下文编译逻辑只存在于 Go 一处」（req:injection-chain#injection-pipeline-hard-constraints 单实现） | **已消解（2026-09-27）**：6 个 RPC 方法 daemon 已分发、CLI 一律本地直调（`workflow.phase` / `task.rename` / `task.validate` / `task.listContext` / `snapshot.get` / `snapshot.diff`）——跨进程自调用塌陷后**只塌成一条路径**，「同一逻辑两套路径」在结构上不再可能 | 🚫 已消解 |
 | ~~`record.md` 出现在控制台任务产物枚举里~~ **已随 v0.4.0 控制台删除而消解** | 枚举随 `internal/console` 删除；常量 `FileRecord` 也已零调用方删除（2026-10-05，`10-05-dead-code-cleanup`），`record.md` 在 `core/` 内零出现 | 🚫 已消解 |
 | ~~未登记在规格的已实现选项~~ **已登记（2026-10-06，req:cli-commands#option-registration-cleanup）** | `init --dir`、`init --json`、`snapshot show --full`、`inject --quiet`、`mem --include-children`、`session record --content-file/--stdin/--idempotency-key`、`context --mode` 取值清单已全部登记进 req:cli-commands#option-registration-cleanup（~~`console --no-daemon`~~ 读盘已升为唯一路径不再是选项，req:scope#what-is-in-scope；~~`daemon status` 的开机自启行~~ 随自启删除；~~`console --addr/--open`~~ 随 v0.4.0 控制台删除） | ✓ 已登记 |
@@ -312,7 +309,6 @@ req:engineering#risk-and-open-items 已列「上游格式演化」为风险。�
 | 上游路径 / 字段 | SpecRune | 依据 |
 |---|---|---|
 | `.trellis/spec/**` | 读；init 预存在时整块跳过 | req:architecture#data-contract、req:scope#what-is-in-scope |
-| `.trellis/spec/<layer>/decisions/**` | **SpecRune 新写入**（归档回写，`<slug>-<YYYY-MM-DD>.md`）；上游无此分区，读侧按普通层文件处理（`Layer=backend`），禁止创建 `decisions/index.md` | req:task-workflow#decision-writeback |
 | `.trellis/tasks/**/task.json` | 读兼容任意 status；写加 `notes` / `set-status` / `meta` 等扩展字段；写侧状态收为四值（`done` 只读不写） | req:injection-chain#task-state-machine-binding、req:task-lifecycle#set-status-contract、req:task-lifecycle#terminal-state-done-merge |
 | `.trellis/tasks/**/{prd,design,implement,record}.md` | 读 + 注入（固定顺序 prd → design → implement） | req:injection-chain#spec-layering-and-injection |
 | `.trellis/tasks/**/{implement,check}.jsonl` | 读 + 校验（`task validate` / `list-context`） | req:scope#what-is-in-scope |
@@ -344,7 +340,6 @@ req:engineering#risk-and-open-items 已列「上游格式演化」为风险。�
 | #625 / #626 | 子进程退出码 0 但实际失败 | 终态由**所探测到的运输层**的终态体系判定并归一为四值词表，如实透传；NB 侧 `success:true` 不作成功证据，进程已退出却读不出成败词时按 failed 收敛并注「结果不可读」 | req:injection-chain#subagent-dispatch、req:subagents#transport-adapter-seam、req:subagents#transport-state-normalization |
 | #627 | 子代理默认不开放搜索工具 | 工具集由 `.pi/agents/*.md` frontmatter 按角色声明 | req:scope#what-is-in-scope |
 | #377 | slug 全局唯一 / 目录名冲突 | `task create --slug` 必填且校验拒 `MM-DD` 日期前缀、路径分隔符与 `..` | req:task-lifecycle#task-create-slug-required |
-| #597 | 任务归档后知识丢失 | **已闭环（2026-10-05，req:task-workflow#decision-writeback）**——`ArchiveTask` 自动从 design.md 提取决策段与备选段、回写进 `.specrune/spec/<layer>/decisions/`，`specrune specs` 能发现、归档自动提交带上。**这不再是提示词约束，是机制约束**；`workflow.md` Phase 3 与 `specrune-update-spec` 降为补充渠道（req:task-workflow#writeback-storage-alignment） | req:task-workflow#decision-writeback |
 | #193 | 中文支持不足 | 全中文优先 | 全仓 |
 | #567 | 任务引用路径穿越 | `ResolveTaskRef`（EvalSymlinks + within）收敛，`/api/task` 越界统一 404 | req:cli-commands#console-detail-contract |
 
@@ -352,7 +347,7 @@ req:engineering#risk-and-open-items 已列「上游格式演化」为风险。�
 
 ## 9. 一句话总结
 
-**SpecRune 用「窄而深」换掉了上游的「宽而全」**：它在注入正确性、运行时工程与流程自洽性上把上游的已登记缺陷逐条堵死，并做了上游没有的差异化能力（注入快照回放、两个真阻断的校验面、面包屑路由层、归档知识回写、可插拔子代理运输层、CLI 契约、跨运行时统一的 stdio 注入桥），代价是平台覆盖从 22 降到 2、生态与定制面基本清空、以及三项需要主动复核的判断（动态规范加载、workflow 变体库、迁移兼容）。
+**SpecRune 用「窄而深」换掉了上游的「宽而全」**：它在注入正确性、运行时工程与流程自洽性上把上游的已登记缺陷逐条堵死，并做了上游没有的差异化能力（注入快照回放、两个真阻断的校验面、面包屑路由层、可插拔子代理运输层、CLI 契约、跨运行时统一的 stdio 注入桥），代价是平台覆盖从 22 降到 2、生态与定制面基本清空、以及三项需要主动复核的判断（动态规范加载、workflow 变体库、迁移兼容）。
 
 四轮「上游一致性让位于本仓库实测事实」的裁决，形状完全一致：
 

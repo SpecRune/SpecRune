@@ -187,27 +187,11 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 		}
 
 		specDir := filepath.Dir(sf.AbsPath)
-		// decisions/ 分区对 path-ref **与 anchor-ref** 一并豁免（req:task-workflow#writeback-decisions-exempt）。决策记录是从
-		// 任务 design.md 逐字提取出来的**历史文档**：它引用当时的文件名、当时写下的锚点
-		// 与编号，都是事实陈述而不是对当下的断言。不豁免的结果是每归档一个任务就往这里
-		// 永久加几条红——功能自己制造自己最该消灭的东西。
-		//
-		// 两条都豁免而不是只豁免 path-ref：抽取源 design.md 抄的是**写入当时**的路径与
-		// 锚点，而它所指向的节可能归档之后才落地、或已被后续任务改名。只豁免 path-ref，
-		// 会让每条提到未落地锚点的决策记录变成永久红条。
-		//
-		// 豁免条件只是本文件路径里的 `/decisions/` 子串（段级匹配：`decisions.md` 与
-		// `mydecisions/` 都不命中），**不放宽** pathLikeToken / resolveSpecRef 的判定
-		// 规则——那会影响全部规范文件。
-		skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir+"/")
 		// 行为权威层是散文：反引号 token 多是描述性引用与 req:consistency#example-classification-exit-code 的反例（`archive/2099-99/`
 		// 之类**故意不存在**的示例），不参与 path-ref 校验——该内容在旧单体规格文档
 		// 时代本就不在扫描面内。锚点（req:）与 index 仍全量校验（req:consistency#check-scope-classes）。
 		proseLayer := strings.Contains("/"+filepath.ToSlash(sf.Path)+"/", "/"+DirRequirements+"/")
 		for i, line := range strings.Split(sf.Content, "\n") {
-			if skipRefs {
-				continue
-			}
 			lineNo := i + 1
 			if !proseLayer {
 				for _, tok := range pathTokensInLine(line) {
@@ -392,8 +376,7 @@ func goCommentsInFile(raw []byte) []goComment {
 // checkIndexOrphans 报告「本层 index.md 的文件清单未收录的本层规范文件」。
 //
 // 判据只认**直接子 `.md`** 与**已解析出清单**的 index，两条都是防误报的承重墙：
-//   - 直接子文件：`decisions/` 是子目录，决策投影故意不进清单，递归扫会把它们
-//     全部误报成孤儿；
+//   - 直接子文件：子目录里的文件不属于本层清单的收录范围，递归扫会把它们全部误报成孤儿；
 //   - 有清单才判：`IndexRefs` 为空说明这份 index 没有可对的权威清单（如
 //     `guides/index.md` 的标题不在识别表），跳过而不是乱猜。
 func checkIndexOrphans(specs []SpecFile) []RefProblem {

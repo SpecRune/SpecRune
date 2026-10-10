@@ -272,9 +272,6 @@ func appendNote(existing, line string) string {
 // （「权衡记录」「取舍」「权威约束 / 取舍」「关键决策与权衡」「权衡与回滚」…）。
 // 立两个共同锚点而不是放宽匹配——再多认一种写法就回到「标题各写各的」原点，
 // 而一个认不出的门会让人立刻学会绕过它。
-//
-// 归档时的决策回写（decisionrecord.go）复用这份清单与同一套章节判据，
-// **不重定义**：两份实现都没有明显错误时，人会去改错的那份。
 var AlternativesHeadings = []string{"备选方案", "Alternatives considered"}
 
 // 章节编号前缀，如 `## 6. 备选方案` 的 `6. `。
@@ -313,9 +310,7 @@ type markdownSection struct {
 // 章节正文止于**下一个同级或更高级**的标题；更深层（`###` 及以下）留在章节内——
 // 它们是该章节的子节，剥掉会让抽取器静默丢掉一半内容。
 //
-// 这是章节识别的唯一实现：B 侧的 hasAlternativesSection 与 C 侧的决策抽取
-// 都走它，因此判据只有一份。归档时的决策回写（decisionrecord.go）复用它，
-// **不重定义**——两份实现都没有明显错误时，人会去改错的那份。
+// 这是章节识别的唯一实现：hasAlternativesSection 走它，因此判据只有一份。
 func scanMarkdownSections(markdown string) []markdownSection {
 	lines := strings.Split(markdown, "\n")
 	type span struct {
@@ -346,7 +341,7 @@ func scanMarkdownSections(markdown string) []markdownSection {
 // 正文必须**相等**而非包含：`## 备选方案与风险` 不认——放回包含匹配就等于
 // 回到「启发式会腐烂」的模糊匹配。大小写不敏感（英文别名）。
 //
-// 备选章节与决策章节共用这一个匹配规则，别在 decisionrecord.go 里再写一份。
+// 备选章节的匹配规则只有这一份。
 //
 // jscompat 留痕（quality-guidelines.md 的自查命令会命中这一处）：
 // 这里用 `strings.EqualFold` 是安全的，值域是进程内的 markdown 标题文本与两张
@@ -476,9 +471,9 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 		}
 	}
 
-	// 有 design.md 却没有备选章节：归档时的决策回写（上游 #597）以这一节为输入，
-	// 缺了它那次归档就是零产出。archive/ 下的 design.md 豁免（IsWithinTasksDir
-	// 内建），没有 design.md 的 PRD-only 轻量任务同样不报。
+	// 有 design.md 却没有备选章节：只写结论等于把决策成本推给下一个会读的人。
+	// archive/ 下的 design.md 豁免（IsWithinTasksDir 内建），没有 design.md 的
+	// PRD-only 轻量任务同样不报。
 	missing, aerr := designMissingAlternatives(taskDir, repoRoot)
 	switch {
 	case aerr != nil:
