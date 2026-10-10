@@ -14,7 +14,9 @@ import (
 // 存在性检查，不判断被引用内容的语义是否过时（req:consistency#check-non-goals 非目标）。
 //
 // 行为权威层是 .specrune/spec/requirements/（req:consistency#check-scope-classes）：锚点以 {#slug} 标记在契约
-// 块标题上，引用写作 req:<file>#<slug>；本文件只认这一显式标记。扫描面覆盖
+// 块标题上，引用写作 req:<file>#<slug>；带层前缀的跨层引用写作 req:<layer>/<file>#<slug>
+// （backend 规范的内部引用即 req:backend/<file>#<slug>，锚点在 backend 规范的顶层节上，
+// design.md §2）；本文件只认这一显式标记，不带层前缀的仍按 requirements 层解析。扫描面覆盖
 // core/**/*.go 注释——此前只扫 .specrune/spec/**，Go 注释里的
 // req:injection-chain#research-package-priority / req:sessions-memory#mem-search-scoring 长期无人校验，静默漂移了数个任务周期（R5 漂移根因）。
 const (
@@ -251,20 +253,48 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 	return problems, nil
 }
 
-// anchorTargetExists 报告 <file>#<slug> 目标是否存在。裸 file-stem 按行为权威层
-// `.specrune/spec/requirements/` 解析（引用规范形为 req: 前缀 + file-stem#slug）；
-// 带层前缀的（`backend/injection-chain`）按 `.specrune/spec/` 跨层解析。
+// anchorTargetExists 报告 <file>#<slug> 目标是否存在。层名取自 token 前缀：
+// `req:<layer>/<file>#<slug>` 在 `.specrune/spec/<layer>/<file>.md` 里找 `{#slug}`
+// （backend 层内部引用形为 `req:backend/<file>#<slug>`，见 design.md §2）。
+// 不带层前缀的裸 `<file>` 仍按行为权威层 `requirements/` 解析——既有引用一字不动。
 func anchorTargetExists(repoRoot, val string) bool {
 	file, slug, ok := strings.Cut(val, "#")
 	if !ok || file == "" || slug == "" {
 		return false
 	}
-	for _, cand := range []string{
-		filepath.Join(repoRoot, DirWorkflow, DirSpec, "requirements", filepath.FromSlash(file)+".md"),
-		filepath.Join(repoRoot, DirWorkflow, DirSpec, filepath.FromSlash(file)+".md"),
-	} {
-		raw, err := os.ReadFile(cand)
-		if err == nil && strings.Contains(string(raw), "{#"+slug+"}") {
+	// 层名取前缀：有 `/` 时（`backend/injection-chain`）第一段是层；否则按行为权威层。
+	layer, stem := DirRequirements, file
+	if i := strings.IndexByte(file, '/'); i >= 0 {
+		layer, stem = file[:i], file[i+1:]
+	}
+	// 防御：token 前缀来自规格正文，拒绝空段与 `..` 段，杜绝借路径穿越逃出规格树。
+	if layer == "" || stem == "" || strings.Contains(layer, "..") || strings.Contains(stem, "..") {
+		return false
+	}
+	cand := filepath.Join(repoRoot, DirWorkflow, DirSpec, filepath.FromSlash(layer), filepath.FromSlash(stem)+".md")
+	raw, err := os.ReadFile(cand)
+	if err != nil {
+		return false
+	}
+	// 锚点只认**标题行**上的标记：散文里的 `{#slug}`（示例、说明）不是锚点——
+	// 否则指向它的引用会因目标文件正文提到过这个字面量而被误判为可解析
+	// （`index.md` 里的占位说明曾是这类假绿的载体）。
+	// 代码围栏内的伪标题同理不算（那是待复制的模板，不是本文的契约节）。
+	marker := "{#" + slug + "}"
+	inFence := false
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		if !strings.HasPrefix(line, "## ") && !strings.HasPrefix(line, "### ") && !strings.HasPrefix(line, "#### ") {
+			continue
+		}
+		if strings.HasSuffix(line, marker) {
 			return true
 		}
 	}

@@ -10,7 +10,7 @@
 
 ---
 
-## 为什么这份规范是 code-spec
+## 为什么这份规范是 code-spec {#why-code-spec}
 
 注入链有四个**只有运行时才暴露**的耦合面：字节预算（超了 prompt 被截，症状是
 「规范没注入」）、候选裁剪（顺序依赖，无优先级）、`stable` 判定（错了快照语义
@@ -19,7 +19,7 @@
 
 ---
 
-## 1. 范围与触发
+## 1. 范围与触发 {#scope-and-triggers}
 
 | 何时读本文 | 典型动作 |
 |---|---|
@@ -34,7 +34,7 @@
 
 ---
 
-## 2. 签名
+## 2. 签名 {#signatures}
 
 ```go
 // trellis/sessionctx.go
@@ -79,7 +79,7 @@ func tddWorkflowMD() string                                         // workflowt
 
 ---
 
-## 3. 契约：三个 mode 与区块组成顺序
+## 3. 契约：三个 mode 与区块组成顺序 {#modes-and-blocks}
 
 `renderSessionMode`（`cli/context.go`）。合法 mode 表见 `sessionModes`
 （`cli/context.go`）——**渲染分发与用法校验读同一张表**，因此「加了 mode 却
@@ -176,7 +176,7 @@ SESSION CONTEXT (VOLATILE)
 
 ---
 
-## 4. 字节预算表
+## 4. 字节预算表 {#byte-budget-table}
 
 | 项 | 值 | 锚点 |
 |---|---|---|
@@ -197,7 +197,7 @@ SESSION CONTEXT (VOLATILE)
 
 ---
 
-## 5. 契约：候选构造与裁剪
+## 5. 契约：候选构造与裁剪 {#candidate-selection}
 
 ### 构造顺序（`trellis/context.go:299-318`）
 
@@ -255,7 +255,7 @@ SESSION CONTEXT (VOLATILE)
 
 ---
 
-## 6. 契约：快照的 `stable` 判定
+## 6. 契约：快照的 `stable` 判定 {#snapshot-stable}
 
 | 路径 | hash 来源 | `stable` 怎么来 | 落盘 |
 |---|---|---|---|
@@ -289,7 +289,7 @@ SESSION CONTEXT (VOLATILE)
 
 ---
 
-## 7. 契约：`[workflow-state:*]` 面包屑
+## 7. 契约：`[workflow-state:*]` 面包屑 {#workflow-state-breadcrumb}
 
 ### 取值链（`cli/context.go:426-469`）
 
@@ -388,7 +388,7 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 
 ---
 
-## 8. 契约：workflow 模板两变体与两种占位符
+## 8. 契约：workflow 模板两变体与两种占位符 {#workflow-templates}
 
 ### 两变体
 
@@ -439,7 +439,7 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 
 ---
 
-## 9. 校验与错误矩阵
+## 9. 校验与错误矩阵 {#validation-error-matrix}
 
 | 阶段 | 条件 | 结果 | 是否可观测 |
 |---|---|---|---|
@@ -460,7 +460,7 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 
 ---
 
-## 10. 正例 / 基例 / 反例
+## 10. 正例 / 基例 / 反例 {#examples}
 
 **正例**——加一个注入块：写在**内容归属**的那一段渲染函数里，并同批改
 `injection_invariants_test.go` 的体量闸门。
@@ -507,7 +507,7 @@ block = "<!-- trellis-hook-injected -->\n" + block
 
 ---
 
-## 11. 必测项与断言点
+## 11. 必测项与断言点 {#test-assertions}
 
 | 测试 | 断言点 | 文件 |
 |---|---|---|
@@ -531,7 +531,7 @@ block = "<!-- trellis-hook-injected -->\n" + block
 
 ---
 
-## 12. Wrong vs Correct：`Dropped` 的两个 `reason`
+## 12. Wrong vs Correct：`Dropped` 的两个 `reason` {#dropped-reasons}
 
 ```go
 // 错：把「为什么没注入」写进不可复用清单的 reason，
