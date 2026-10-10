@@ -480,3 +480,21 @@ req:sessions-memory#conversion-contract 的触发条件（仅在旧根 `cmdImpor
   「不再分发」差集不会把记录误报为孤儿（修 R7 缺口）。
 
 ---
+
+## session log 时间线视图：`--timeline`（2026-10-10 追加） {#timeline-view-contract}
+
+`specrune session log --timeline` 是同一批会话条目的**升序（旧→新）**视图：一记录一行，
+行格式 `<日期> <#编号> <状态> <标题>`，空字段省略、标题**不截断**（截断会切掉 grep 要找的词）。
+
+- **默认全部条数**（列表默认 3 条）；显式 `-n N` 取**最近 N 条**，仍正序。
+- `--grep` 命中集与既有 `--grep` **相同**（判据同为富摘要行含关键词），只换渲染；
+  零命中仍是查询结果（0 + 提示）。
+- `--json` 输出 `[]TimelineEntry`（升序），复用列表的 `--json` 检查点
+  （req:backend/cli-command-surface#json-bypass-discipline 计数不变）。
+- `--timeline` 与 `--session` 用法错（2）；`-n` 非法 2；无记录 0；非 TTY / `--json` 零 ANSI。
+
+**不引入存储侧「首行前缀契约」**：记录首行是 frontmatter 定界 `---`（req:sessions-memory#record-contract），
+前缀与它冲突、且会造出平行的第二格式。可 grep 的稳定形态落在**视图**上（`#N` 同为投影，
+req:sessions-memory#session-record-authoritative），磁盘格式零改动。裁决与备选见
+`.specrune/tasks/10-10-session-log-timeline/design.md`。
+
