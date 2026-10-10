@@ -29,8 +29,7 @@
 | 改 workflow 模板 | 加状态块、加步骤、改措辞 |
 | 排查「注入内容缺一块 / 超预算」 | 先查预算表，再查裁剪分支 |
 
-**边界外**：`.specrune/spec/decisions/` 投影（[decision-writeback.md](./decision-writeback.md)）、
-`ValidateWorkflow` 的必做步可达性判据细节（本文件第 7 节只记触发与豁免）。
+**边界外**：`ValidateWorkflow` 的必做步可达性判据细节（本文件第 7 节只记触发与豁免）。
 
 ---
 

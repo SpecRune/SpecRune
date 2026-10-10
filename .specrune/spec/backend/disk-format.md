@@ -32,7 +32,6 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 .specrune/.developer                      gitignore 的开发者身份（name=<x>）
 .specrune/workflow.md                     工作流定义 + [workflow-state:*] 面包屑块
 .specrune/spec/<pkg>/<layer>/index.md     规范索引（纯 markdown，无 frontmatter）
-.specrune/spec/decisions/<slug>-<YYYY-MM-DD>.md  归档时自动提取的决策留痕（req:task-workflow#decision-writeback）
 .specrune/spec/guides/index.md            跨包思考指南
 .specrune/tasks/<MM-DD-slug>/task.json    任务元数据
 .specrune/tasks/<MM-DD-slug>/prd.md       需求
@@ -305,83 +304,6 @@ req:task-lifecycle#terminal-state-done-merge 又拆出第三个：把「终态�
 | `always` | bool | |
 
 路径布局 `.specrune/spec/<pkg>/<layer>/<file>.md` 同时是包名与层的推导来源。
-
-## 7. `.specrune/spec/decisions/` 分区（req:task-workflow#decision-writeback） {#decisions-partition}
-
-`.specrune/spec/decisions/` 是**机器生成的投影**，不是第二个真相源。
-抽取与落盘的完整机制见 [decision-writeback.md](./decision-writeback.md)；
-本节只记**落盘形态**（fork 直读这些文件）。
-
-### 落点与文件名
-
-| 项 | 规则 | 锚点 |
-|---|---|---|
-| 分区名 | `decisions` | `trellis/decisionrecord.go:29` |
-| 落点 | `.specrune/spec/decisions/`（**跨层分区**，不带层段） | `:134` |
-| 文件名 | `<任务目录名>-<YYYY-MM-DD>.md`，**同日重跑覆盖** | `:187` |
-| 权限 | `0o644` | `:188` |
-| 写入方式 | `WriteFileAtomic` | `:188` |
-
-**层不需要注册或白名单**：`ListSpecs` 的 `WalkDir` **递归不限层数**
-（`decisionrecord.go:25-29`），所以新分区**自动**进入规范列表。
-
-### 三条否定式契约
-
-| 不做什么 | 为什么 | 锚点 |
-|---|---|---|
-| **绝不创建 `.specrune/spec/decisions/` 分区下的 `index.md`** | `IsIndex` 判据是 `Base == "index.md"`，一旦创建就被当作 Guidelines Index 列出并产生**虚假的 `index-ref`** | `:178-179` |
-| **绝不写 frontmatter** | `scope` / `globs` 会把文件接入 **glob 自动注入**；机器投影**不该以「权威规范」的身份注入每个会话** | `:200-204` |
-| **绝不手工编辑** | 每次归档会从 `design.md` 重算并覆盖（尤其同日重跑）；手改内容会在下次归档时**静默丢失** | `:181-184` |
-
-### 正文骨架（`:206-225`）
-
-下面是**逐字**的真实模板（fork 按此解析；`decisionrecord.go:209-223` 逐行对应）：
-
-```markdown
-# 决策记录：<任务目录名>
-
-- 来源任务：`<仓库相对的 archive 路径>`
-- 归档日期：<YYYY-MM-DD>
-- 提取方式：`specrune task archive` 自动提取，正文逐字来自上面那份 design.md。
-- 归属层：`<layer>`（按 implement.jsonl / check.jsonl 里的 `.specrune/spec/` 条目计数推断）。
-
-本文件是任务 design.md 的**投影**，不是第二份判断。判断在任务目录里，规范树只存副本。
-
-## 决策
-
-<决策段正文，可缺>
-
-## 备选方案
-
-<备选段正文，必有>
-```
-
-- 第 2 行的标签是 **`来源任务`**（值取 `repoRel(ArchiveDestinationFor(taskDir))`，仓库相对路径，`:210`）。
-- 第 4 行的标签是 **`提取方式`**，正文是「**正文逐字来自上面那份 design.md**」（`:212`）。
-- **层为空时**第 5 行是 `- 归属层：未归属（清单里没有 .specrune/spec/ 条目）。`——**不带反引号**（`:213-214`）。
-- `## 决策` **可缺**——缺决策段**不阻断**（`:33-34` / `:220-222`）。
-- `## 备选方案` **必有**——`ok` 判据是「备选段非空」（`:65` / `:223`）。
-- 「本文件是投影」那句由模板**每份都写**（`:218`），因为读者就是注入它的模型。
-
-> **2026-10-05 修正**：上一版把 4 行元数据的标签与措辞写成「源自 / 抽取方式 /
-> 人工修订请改源文档 / 由…推断而来」，投影句也写成「不承载独立信息；规范目录以源文档
-> 为准」——**全部与代码不符**。本节是 fork 直读的落盘形态，必须逐字。
-> 校验：`Get-Content .specrune/spec/decisions/*.md`（真实产物）。
-
-### 不进 `.template-hashes.json`
-
-`hashExcludePatterns`（`trellis/templatehash.go:210-220`）含 `.specrune/spec/`，
-所以 `.specrune/spec/decisions/` **不进清单**。清单的语义是**所有权边界**（uninstall 按清单
-逐条 unlink），而投影可随时从 `design.md` 重算——**不能成为所有物**。
-
-### `specs --check` 段级豁免
-
-`trellis/speccheck.go:203` 对路径段是 `decisions` 的 spec 文件**整段跳过**
-path-ref 与 anchor-ref 检查（`:209-211`）。豁免的**只是引用检查**，
-文件本身仍被 `specs` 正常列出。
-
-**豁免按路径段匹配，不按内容**：文件名叫 `<name>.md`、目录名叫 `mydecisions`
-的**都不是**分区，必须照常检查（`:118-120`）。
 
 ---
 

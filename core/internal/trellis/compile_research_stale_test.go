@@ -13,6 +13,24 @@ import (
 // ——「过期」不可能不被看见；无卡、非 git、rev 相符则一概不标注（fail-soft，
 // 环境问题与「没写卡」都不是过期）。
 
+// initGitRepo 建一个可提交的仓库（编译期版本核对等用例需要真实 git 才能验
+// rev 比对）。
+func initGitRepo(t *testing.T, root string) {
+	t.Helper()
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"config", "user.email", "test@example.com"},
+		{"config", "user.name", "test"},
+		{"config", "commit.gpgsign", "false"},
+		{"add", "-A"},
+		{"commit", "-q", "-m", "init"},
+	} {
+		if code, out, err := RunGit(args, root); err != nil || code != 0 {
+			t.Fatalf("git %v 失败: code=%d err=%v out=%s", args, code, err, out)
+		}
+	}
+}
+
 // staleGitRepo 造一个 git 仓库并提交两次：第一次提交后的 rev 是报告卡要
 // 锚定的「过去」，第二次提交把 HEAD 推到它前面，制造过期。
 func staleGitRepo(t *testing.T, taskName string) (root, taskDir, oldRev, headRevStr string) {

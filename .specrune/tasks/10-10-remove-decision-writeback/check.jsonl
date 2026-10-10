@@ -1,0 +1,2 @@
+{"file":".specrune/spec/requirements/consistency.md","reason":"悬空引用与豁免移除的校验依据"}
+{"file":".specrune/spec/backend/index.md","reason":"清单同步与指针目标的校验依据"}

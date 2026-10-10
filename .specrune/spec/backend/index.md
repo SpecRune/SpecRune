@@ -17,7 +17,7 @@
 | [error-handling.md](./error-handling.md) | 错误类型、哨兵错误、降级契约、退出码 |
 | [logging-guidelines.md](./logging-guidelines.md) | 输出目标、注入链 `SPECRUNE_PLUGIN_DEBUG` 观测口、降级记录 |
 | [ui-guidelines.md](./ui-guidelines.md) | `internal/ui` 样式出口、降级矩阵、符号表、huh 表单契约 |
-| [disk-format.md](./disk-format.md) | `.specrune/` 磁盘格式契约：task.json 键集、目录布局、`workflow.md` 占位符、快照结构、`.specrune/spec/decisions/` 分区（fork Rust 直读的锚点） |
+| [disk-format.md](./disk-format.md) | `.specrune/` 磁盘格式契约：task.json 键集、目录布局、`workflow.md` 占位符、快照结构（fork Rust 直读的锚点） |
 | [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、jscompat 铁律、构建入口、CI 与版本来源、分支纪律（禁直推 master、合入走 PR）、注释约定 |
 | [testing-guidelines.md](./testing-guidelines.md) | 测试纪律：渲染锚定、TUI 盲区、跳过纪律、缓存契约、闸门新鲜性 |
 | [ipc-protocol.md](./ipc-protocol.md) | `internal/ipc` 帧协议（64 MiB 上限、三种头部错误）、DTO 表、hook-serve 桥的帧循环与预算档位、两侧微缓存数字 |
@@ -26,12 +26,11 @@
 | [jscompat-primitives.md](./jscompat-primitives.md) | 逐函数原语表（为什么不能用近似）、时区分叉、UTF-8 有损解码、仓内重复实现清单 |
 | [cli-command-surface.md](./cli-command-surface.md) | `parseArgs` 契约、退出码映射全表、仓库定位链、三条 stdlib `flag` 命令、外部命令、结构性测试锁 |
 | [cli-command-inventory.md](./cli-command-inventory.md) | 根 / task / 其余命令表、`App` 签名 |
-| [decision-writeback.md](./decision-writeback.md) | req:task-workflow#design-alias-convention/req:task-workflow#decision-writeback：决策留痕投影、抽取规则、两段式与降级、层推断、四种 Warnings、speccheck 豁免 |
 
 **按主题查**：磁盘格式与跨语言契约 → `disk-format.md`；注入链内容 →
 `injection-chain.md`；注入链**协议** → `ipc-protocol.md`；命令行为 →
 `cli-command-surface.md`；会话数据读取 → `memory-guidelines.md`；
-JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `decision-writeback.md`。
+JS 语义原语 → `jscompat-primitives.md`。
 
 ## 每份 code-spec 的强制形态 {#codespec-shape}
 
@@ -58,8 +57,8 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
 **因果段落写法**（2026-10-07 追加）：
 
 1. **正文只写当前契约**——规则、锚点、判据。不写否决过的方案。
-2. **「为什么这么定」压缩成一句指针**，指向不注入的层（`.specrune/spec/decisions/`、
-   会话记录、历史任务记录）；完整理由不进 spec 正文。
+2. **「为什么这么定」压缩成一句指针**，指向不注入的层（会话记录、历史任务记录）；
+   完整理由不进 spec 正文。
 3. **指针必须能定位**——文件路径 + 章节，不能只写「详见决策记录」。
 
 **取代关系**：code-spec 块被取代时，按 req:write-time-conflict#write-time-contract 写取代行
@@ -88,10 +87,7 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
    **注意该包不做顺手优化**：每条偏离上游的可疑之处都写在注释里，别去「修正」它。
 4. **写路径只进 `.specrune/.state/` 命名空间**（每仓库）。守护进程删除后
    **只有仓库内这一层**，不再有用户级目录（req:engineering#runtime-directory-retired 墓碑）。
-   **唯一另一条写路径是归档时的 `.specrune/spec/decisions/` 投影**
-   （见 [decision-writeback.md](./decision-writeback.md) §3）——它写
-   `.specrune/spec/decisions/`，但那是**从 `design.md` 算出来的投影**，
-   冲突时以源文档为准。除这两条外，任何新写路径都要先改本节。
+   任何新写路径都要先改本节。
 5. **`internal/mem` 永不写源库**：DSN 恒带 `mode=ro`、不加锁、不 checkpoint、
    临时副本只复制不回写。三个宿主（OpenCode / ZCode / Devin）的会话库**可能正在
    被平台写入**，一次误写就是不可逆的数据损失。见
@@ -126,7 +122,7 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
    （后者曾是有 problems 也退出 0 的反例，2026-10-05 已修成两侧同返
    `silentExit`，见 [cli-command-surface.md](./cli-command-surface.md) §5）。
 10. **磁盘格式改动先改 disk-format.md**：`.specrune/` 的落盘形态（task.json 键集、
-    目录布局、`workflow.md` 两种占位符、快照结构、`.specrune/spec/decisions/` 分区）是跨语言契约
+    目录布局、`workflow.md` 两种占位符、快照结构）是跨语言契约
     ——fork（github.com/52mzd/SpecRune）的桌面客户端用 Rust 直读这些文件，
     Go 侧改键名 fork 运行时才炸。改磁盘格式必须**先改 `disk-format.md`**，
     再改代码，fork 按语义化版本感知。
