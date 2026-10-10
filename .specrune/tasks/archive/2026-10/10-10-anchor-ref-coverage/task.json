@@ -1,9 +1,9 @@
 {
-  "id": "spec-health-lint",
-  "name": "spec-health-lint",
-  "title": "规范健康度检查：孤儿检测 + 语义层 lint",
-  "description": "给 specs --check 补孤儿检测（规范文件未被索引收录），并新增周期性的语义层健康检查",
-  "status": "planning",
+  "id": "anchor-ref-coverage",
+  "name": "anchor-ref-coverage",
+  "title": "引用校验体系的剩余缺口",
+  "description": "补引用校验的覆盖面：Go 注释形态、requirements 层 path-ref、子节锚点粒度、文档限定裸 §N、层推断",
+  "status": "canceled",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -21,6 +21,6 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "",
+  "notes": "- [2026-10-10] 并入 spec-gate-hardening（同改 speccheck.go + consistency.md）",
   "meta": {}
 }
