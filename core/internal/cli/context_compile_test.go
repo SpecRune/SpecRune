@@ -11,7 +11,7 @@ import (
 	"specrune/internal/trellis"
 )
 
-// 本文件锁住 `specrune context compile` 的 stdout 契约（§4.5）：
+// 本文件锁住 `specrune context compile` 的 stdout 契约（req:injection-chain#subagent-dispatch）：
 //
 //	单行 JSON，四个键 role / task / context / snapshotId 恒在；
 //	快照在编译成功处落盘，snapshotId 可回查；
@@ -84,7 +84,7 @@ func TestContextCompileResearchWithoutTask(t *testing.T) {
 		t.Fatal("编译成功必须回传 snapshotId")
 	}
 	// 快照必须真的落盘且 id 对得上：这是「看板看到的」与「编译产出的」
-	// 是同一份的可观测性根基（§4.4）。
+	// 是同一份的可观测性根基（req:injection-chain#injection-snapshot）。
 	found := false
 	for _, meta := range trellis.ListSnapshots(root) {
 		if meta.ID == snapshotID {
@@ -97,7 +97,7 @@ func TestContextCompileResearchWithoutTask(t *testing.T) {
 	}
 }
 
-// TestContextCompileResearchPackageFlag 锁 §57 的 CLI 接线：--package
+// TestContextCompileResearchPackageFlag 锁 req:injection-chain#research-package-priority 的 CLI 接线：--package
 // 传进 CompileParams 生效（优先包的规范进 context），与 dispatch
 // --package 同 flag 同语义（两本账对称传参）。
 func TestContextCompileResearchPackageFlag(t *testing.T) {
@@ -128,7 +128,7 @@ func TestContextCompileResearchPackageFlag(t *testing.T) {
 		t.Fatalf("合法 --package 不应产生 warnings: %v", parsed["warnings"])
 	}
 
-	// 拼错的包名进 warnings 键（§57 不静默）：机器读单行 JSON 即可得。
+	// 拼错的包名进 warnings 键（req:injection-chain#research-package-priority 不静默）：机器读单行 JSON 即可得。
 	_, parsed = runCompile(t, app, "--role", "research", "--package", "no-such-pkg")
 	if ws, _ := parsed["warnings"].([]any); len(ws) == 0 {
 		t.Fatalf("拼错的 --package 应出现在 warnings 键，parsed: %v", parsed)

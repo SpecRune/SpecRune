@@ -3,8 +3,8 @@ package ipc
 import "specrune/internal/trellis"
 
 // 本文件曾集中定义跨进程 JSON-RPC 方法名与入参/返回结构。守护进程删除后
-// （需求规格 §26.1）方法表失去唯一消费者，全部退役；控制台删除后
-// （v0.4.0，§6.1-7 墓碑）连 /api 载荷也不复存在，~~RepoStatus~~ 一并删除。
+// （req:architecture#injection-bridge-process-shape）方法表失去唯一消费者，全部退役；控制台删除后
+// （v0.4.0，req:scope#what-is-in-scope 墓碑）连 /api 载荷也不复存在，~~RepoStatus~~ 一并删除。
 // 保留下来的只有仍被 CLI 与注入桥消费的**数据形状**——进程内直调的
 // 返回结构，与「跨进程」无关。
 //
@@ -18,7 +18,7 @@ type SessionContextResult struct {
 	// Stable / Volatile 是 mode="split" 的两段产物。拆成两个字段而不是让调用方
 	// 连发两次 mode=stable/volatile，是因为 BuildSessionContext 每次都要跑 git
 	// （status / for-each-ref / log），两次调用等于把 git 成本翻倍——而逐轮注入
-	// 的超时预算只有 200ms（§4.3-3），翻倍直接把它顶穿。构建一次、渲染两次
+	// 的超时预算只有 200ms（req:injection-chain#injection-pipeline-hard-constraints），翻倍直接把它顶穿。构建一次、渲染两次
 	// 是这里的正确形状。
 	Stable   string `json:"stable,omitempty"`
 	Volatile string `json:"volatile,omitempty"`
@@ -124,7 +124,7 @@ type TaskSummary struct {
 	// （去重、字典序）；无引用省键——看板「共享规范」关联组数据锚，
 	// 与 Rust data.rs 的 spec_refs 同步产出。
 	SpecRefs []string `json:"specRefs,omitempty"`
-	// WorktreePath 是任务开工所在的 linked worktree 根绝对路径（§49）；
+	// WorktreePath 是任务开工所在的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record）；
 	// 主检出内为 null、不展示，故空值省键。
 	WorktreePath string `json:"worktreePath,omitempty"`
 }
@@ -150,13 +150,13 @@ type CurrentTaskResult struct {
 
 // ContextCompileOut 是 `specrune context compile --json` 的单行 stdout 契约。
 // 字段名即 JSON 键：扩展派发子代理时按 role/task/context/snapshotId 解析
-// （§4.5），四个键恒在，消费方不需要判缺。
+// （req:injection-chain#subagent-dispatch），四个键恒在，消费方不需要判缺。
 type ContextCompileOut struct {
 	Role       string `json:"role"`
 	Task       string `json:"task"`
 	Context    string `json:"context"`
 	SnapshotID string `json:"snapshotId"`
-	// Warnings（§57）：编译期告警（如 --package 拼错包名），omitempty——
+	// Warnings（req:injection-chain#research-package-priority）：编译期告警（如 --package 拼错包名），omitempty——
 	// 无告警时保持四键老契约，消费方不需要判缺。
 	Warnings []string `json:"warnings,omitempty"`
 }

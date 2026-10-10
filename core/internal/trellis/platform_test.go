@@ -3,7 +3,7 @@ package trellis
 import "testing"
 
 // TestDetectPlatformFullCaseMapping 钉住 DetectPlatform 的平台键大小写折叠
-// 走**完整**映射（需求规格 §28 的同一条纪律，io.go 的 Slugify 是另一半）。
+// 走**完整**映射（req:architecture#disk-key-case-mapping 的同一条纪律，io.go 的 Slugify 是另一半）。
 //
 // 为什么这一处需要测试：`platformProjectEnv` 那张表全是 ASCII 字面量，
 // 容易让人以为「平台值必然是 ASCII、大小写映射不可能分叉」。**那张表只管回退路径**——

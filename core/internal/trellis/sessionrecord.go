@@ -4,7 +4,7 @@ package trellis
 //
 // 为什么独立成文件而不是继续追加共享 journal：并行会话/worktree 各写各的文件，
 // 合并退化为「合并两个不同的文件集合」，不再有 index.md 的 last-writer-wins 与
-// journal 的轮转上限（需求规格 §51）。读侧（timeline.go）只读记录、按时间
+// journal 的轮转上限（req:sessions-memory#session-record-authoritative）。读侧（timeline.go）只读记录、按时间
 // 投影显示序号——序号不是存储值，稳定 ID 才是唯一寻址。
 //
 // 记录格式 = YAML 风格 frontmatter + 与 journal 同构的正文章节。复用段落名
@@ -53,10 +53,10 @@ type SessionRecord struct {
 	Task      string
 	Status    string
 	Title     string
-	// IdempotencyKey 是调用方给的幂等键（可选）。它不在 §51.2 的必需键集里，
+	// IdempotencyKey 是调用方给的幂等键（可选）。它不在 req:sessions-memory#record-contract 的必需键集里，
 	// 是保留既有 CLI 契约的附加元数据：非空才写。
 	IdempotencyKey string
-	// LegacySource 是旧 journal 迁移的来源键 `developer|fileNum|seq`（§54）。
+	// LegacySource 是旧 journal 迁移的来源键 `developer|fileNum|seq`（req:sessions-memory#journal-to-session-conversion）。
 	// 只有迁移生成的记录携带，非空才写；幂等重入据此跳过已迁移条目。
 	LegacySource string
 
@@ -201,7 +201,7 @@ func renderSessionRecord(rec SessionRecord) string {
 	b.WriteString("---\n")
 
 	// 迁移记录：正文 = 旧 journal 块逐字原文（含 `## Session N:` 标题行），
-	// 不做结构重排——「逐字保留」是用户裁定的保真底线（§54）。段落解析
+	// 不做结构重排——「逐字保留」是用户裁定的保真底线（req:sessions-memory#journal-to-session-conversion）。段落解析
 	// （timelineSections）只认 `###` 小节，标题行与头部字段行不影响抽取。
 	if rec.RawBody != "" {
 		b.WriteString("\n")

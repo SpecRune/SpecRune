@@ -11,7 +11,7 @@ import (
 // 一起删、只剩空白则删文件、无文件/无规则空转、保留用户其它规则。
 //
 // journal 已由 import 迁移为记录、不再追加写入，该规则指向的文件不再产生，
-// 故 import/update 都会撤除它（需求规格 §56）。
+// 故 import/update 都会撤除它（req:engineering#legacy-merge-union-removed）。
 func TestRemoveJournalMergeRule(t *testing.T) {
 	block := "# Trellis: append-only developer journals should merge cleanly across\n" +
 		"# parallel sessions and worktrees\n" +

@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// 锁住 `specs --check` 的 CLI 契约（§12.2）：
+// 锁住 `specs --check` 的 CLI 契约（req:consistency#check-command-surface）：
 //
 //	悬空引用 → 退出码 1，正文按「路径:行号 [类型] 引用」逐行输出；
 //	干净 → 退出码 0，输出「校验通过」；
@@ -33,10 +33,10 @@ func TestSpecsCheckReportsDanglingWithExitOne(t *testing.T) {
 	}
 	writeFile(".specrune/spec/backend/index.md", "# Backend\n\n## Guidelines Index\n\n"+
 		"| 文件 | 覆盖 |\n|------|------|\n| [err](./err.md) | 错误 |\n")
-	writeFile(".specrune/spec/backend/err.md", "# 错误\n\n见 `ipc/frame.go`；依据 §3 与 §9。\n")
+	writeFile(".specrune/spec/backend/err.md", "# 错误\n\n见 `ipc/frame.go`；依据 req:architecture#architecture 与 req:scope#milestones。\n")
 	writeFile("core/ipc/frame.go", "package ipc\n")
-	writeFile(".specrune/spec/requirements/scope.md", "# 行为权威\n\n## 系统架构 {#system-architecture}\n")
-	writeFile(".specrune/spec/requirements/anchors.json", "{\"§3\":\"scope#system-architecture\"}\n")
+	writeFile(".specrune/spec/requirements/architecture.md", "# 行为权威\n\n## 系统架构 {#architecture}\n")
+	writeFile(".specrune/spec/requirements/scope.md", "# 行为权威\n\n## 其他 {#other}\n")
 
 	var out strings.Builder
 	app.Stdout = &out
@@ -56,13 +56,12 @@ func TestSpecsCheckReportsDanglingWithExitOne(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		t.Fatalf("--json 应输出单行 JSON: %v\n%s", err, raw)
 	}
-	if len(parsed.Problems) != 1 || parsed.Problems[0].Kind != "anchor-ref" || parsed.Problems[0].Ref != "§9" {
-		t.Fatalf("应只报 §9 悬空（ipc/frame.go 可解析），实际: %+v", parsed.Problems)
+	if len(parsed.Problems) != 1 || parsed.Problems[0].Kind != "anchor-ref" || parsed.Problems[0].Ref != "req:scope#milestones" {
+		t.Fatalf("应只报 req:scope#milestones 悬空（ipc/frame.go 可解析），实际: %+v", parsed.Problems)
 	}
 
-	// 补上 §3 → §9 的缺失后重跑：干净路径退出码 0
-	writeFile(".specrune/spec/requirements/scope.md", "# 行为权威\n\n## 系统架构 {#system-architecture}\n\n## 附则 {#appendix-note}\n")
-	writeFile(".specrune/spec/requirements/anchors.json", "{\"§3\":\"scope#system-architecture\",\"§9\":\"scope#appendix-note\"}\n")
+	// 补上 req:scope#milestones 的缺失后重跑：干净路径退出码 0
+	writeFile(".specrune/spec/requirements/scope.md", "# 行为权威\n\n## 其他 {#other}\n\n## 里程碑 {#milestones}\n")
 	out.Reset()
 	app.Stdout = &out
 	if err := app.cmdSpecs([]string{"--check", "--json"}); err != nil {
@@ -83,7 +82,7 @@ func TestSpecsCheckReportsDanglingWithExitOne(t *testing.T) {
 	}
 }
 
-// §12.5 的退出码契约：示例**照样逐条输出**，但退出码只由真错误决定。
+// req:consistency#example-classification-exit-code 的退出码契约：示例**照样逐条输出**，但退出码只由真错误决定。
 // 判据「输出里有示例 + 退出码 0」缺一不可——只看退出码会让「已分类」退化成
 // 「已隐藏」，那样连审计都做不了。
 func TestSpecsCheckExamplesStayVisibleButExitZero(t *testing.T) {

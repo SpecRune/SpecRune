@@ -32,7 +32,7 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 .specrune/.developer                      gitignore 的开发者身份（name=<x>）
 .specrune/workflow.md                     工作流定义 + [workflow-state:*] 面包屑块
 .specrune/spec/<pkg>/<layer>/index.md     规范索引（纯 markdown，无 frontmatter）
-.specrune/spec/<layer>/decisions/<slug>-<YYYY-MM-DD>.md  归档时自动提取的决策留痕（§44）
+.specrune/spec/<layer>/decisions/<slug>-<YYYY-MM-DD>.md  归档时自动提取的决策留痕（req:task-workflow#decision-writeback）
 .specrune/spec/guides/index.md            跨包思考指南
 .specrune/tasks/<MM-DD-slug>/task.json    任务元数据
 .specrune/tasks/<MM-DD-slug>/prd.md       需求
@@ -42,21 +42,21 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 .specrune/tasks/<MM-DD-slug>/check.jsonl      同上
 .specrune/tasks/<MM-DD-slug>/research/*.md    调研产物
 .specrune/tasks/archive/<YYYY-MM>/...     归档
-.specrune/sessions/<id>.md                逐会话权威记录（需求规格 §51）
+.specrune/sessions/<id>.md                逐会话权威记录（req:sessions-memory#session-record-authoritative）
 .specrune/workspace/index.md              工作区总索引（旧，只读历史；解除跟踪）
 .specrune/workspace/<dev>/index.md        个人索引（旧，只读历史；解除跟踪）
-.specrune/workspace/<dev>/journal-N.md    会话日志（旧；由 import 迁移为记录 §54）
+.specrune/workspace/<dev>/journal-N.md    会话日志（旧；由 import 迁移为记录 req:sessions-memory#journal-to-session-conversion）
 .specrune/.runtime/sessions/<key>.json    会话级活跃任务指针
-.specrune/.state/                      本仓自有命名空间（快照等，见 §5）
+.specrune/.state/                      本仓自有命名空间（快照等，见 req:architecture#data-contract）
 ```
 
-> **2026-10-09（需求规格 §52）——元数据根改名（breaking）：** 元数据根目录由
+> **2026-10-09（req:engineering#metadata-root-rename）——元数据根改名（breaking）：** 元数据根目录由
 > `.trellis` 改为 `.specrune`；原 `.trellis` 下名为 `.specrune` 的内部状态子目录改名
 > `.state`（避免顶层改名后出现同名子目录内嵌的撞车形态）。运行期硬切只认 `.specrune`，
 > 不再识别 `.trellis`；旧树仅由 `import` 一次性识别并迁移，迁完只存于全量备份。本节
 > 以下所有路径已按新根书写。
 >
-> **2026-10-09（需求规格 §53）——`import` 统一迁移入口：** `import` 识别旧根
+> **2026-10-09（req:engineering#import-unified-migration）——`import` 统一迁移入口：** `import` 识别旧根
 > `<root>/.trellis/workflow.md` 后：全量备份（落在 `.trellis/.backup-import-<ts>`，随搬迁
 > 移到 `.specrune/.backup-import-<ts>`）→ `.trellis` 整树搬迁到 `.specrune`（git 仓库
 > `git mv`，否则 `os.Rename`；目标已存在则逐条合并、不覆盖）→ 内部 `.trellis/.specrune`
@@ -65,41 +65,41 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 > 指针。已是 `.specrune` 且无 `.trellis` → 退回原「幂等补缺」。`--dry-run` 只报告不落盘；
 > `--restore` 回拷 `.trellis` 整树并移除 `.specrune` 搬迁/补缺产物。
 >
-> **2026-10-09（需求规格 §54）——旧 journal → 逐会话记录转换：** 搬迁之后、补缺之前，
+> **2026-10-09（req:sessions-memory#journal-to-session-conversion）——旧 journal → 逐会话记录转换：** 搬迁之后、补缺之前，
 > `import` 把 `.specrune/workspace/<dev>/journal-*.md` 的每个 `## Session N:` 块逐字转成
 > `.specrune/sessions/<id>.md`（正文原样，含标题行；`title`/`task`/`branch`/`status` 映射进
 > frontmatter、`Date` 进 `created`，commits 留在正文由读侧解析）。合成的 `created` 严格递增
 > 以保持迁移前后的读侧顺序；记录 frontmatter
 > 记来源键 `legacy_source: <developer>|<fileNum>|<seq>` 供幂等重入；坏块跳过并逐条报告；
 > 转换成功后移除源 journal（原件在全量备份中）。旧根 `--dry-run` 追加「将转换 N 条 /
-> 将跳过 M 个坏块」。详见需求规格 §54。
+> 将跳过 M 个坏块」。详见 req:sessions-memory#journal-to-session-conversion。
 >
-> **2026-10-09（需求规格 §56）——撤除已废弃的 journal `merge=union`：** journal 不再写入，
+> **2026-10-09（req:engineering#legacy-merge-union-removed）——撤除已废弃的 journal `merge=union`：** journal 不再写入，
 > 该规则失去对象。本工具不再向 `.gitattributes` 分发任何规则；`import`（两条路径）与
 > `update` 撤除根 `.gitattributes` 里已废弃的 journal `merge=union` 规则及其紧邻注释
 > （`RemoveJournalMergeRule`），文件清空到只剩空白则删除。用户其它规则不受影响。
 
-> **2026-10-08（需求规格 §51）**：会话收尾改写全局 `.specrune/sessions/<id>.md`，
+> **2026-10-08（req:sessions-memory#session-record-authoritative）**：会话收尾改写全局 `.specrune/sessions/<id>.md`，
 > `workspace/<dev>/` 下的旧索引与 journal 文件**停止生成、冻结为只读历史**。
 > 读侧（`session log` / 注入段）双代合并（记录 + 旧 journal）后投影显示序号。
-> **（此读侧「双代合并」口径已废弃，由下方 §55 注记取代。）**
-> fork 直读记录时的磁盘契约见 §1.1。
+> **（此读侧「双代合并」口径已废弃，由下方 req:sessions-memory#read-side-single-generation 注记取代。）**
+> fork 直读记录时的磁盘契约见 req:scope#upstream-status。
 >
-> **2026-10-09（需求规格 §55）——读侧收敛为单代：** 迁移（§54）落地后运行期
+> **2026-10-09（req:sessions-memory#read-side-single-generation）——读侧收敛为单代：** 迁移（req:sessions-memory#journal-to-session-conversion）落地后运行期
 > **只读** `.specrune/sessions/<id>.md`：`collectTimeline` 不再聚合旧 journal，
 > 按 `created` 稳定排序投影 `#N`，legacy journal 解析只留在一次性转换器
 > `legacyjournal.go` 内。任何 `.specrune` 仓库跑 `import` 都触发**幂等**的
-> journal→记录转换（§55.2）。`.specrune/sessions/` 同时进 `ProtectedPaths` 与
-> `hashExcludePatterns`（§55.3 / 本节「不进 `.template-hashes.json`」）。
+> journal→记录转换（req:sessions-memory#specrune-repo-conversion）。`.specrune/sessions/` 同时进 `ProtectedPaths` 与
+> `hashExcludePatterns`（req:sessions-memory#sessions-protection-manifest-exclusion / 本节「不进 `.template-hashes.json`」）。
 >
 > **旧 journal 回填评估结论（2026-10-08，`10-08-journal-residue-cleanup`）：不实施回填。**
-> **已废弃（2026-10-09，§55）：** 本结论的前提「读侧双代合并」已被 §55 取代——journal
-> 改由 §54 一次性迁移为记录、运行期读侧只认记录。下方原文留档，仅作历史依据。
+> **已废弃（2026-10-09，req:sessions-memory#read-side-single-generation）：** 本结论的前提「读侧双代合并」已被 req:sessions-memory#read-side-single-generation 取代——journal
+> 改由 req:sessions-memory#journal-to-session-conversion 一次性迁移为记录、运行期读侧只认记录。下方原文留档，仅作历史依据。
 > 读侧已把逐会话记录与旧 journal 双代合并、按时间投影出统一序号（`session log` /
 > `## RECENT SESSIONS`），回填不带来任何可观测功能收益。反过来，回填要改写用户数据
 > ——journal 是自由文本、可被手改，段落解析有损（`### Summary` 正文不注入、`Task`
-> 与标题的差异均已在需求规格 §33.3 记为已知不精确），且会在 git 历史里制造一次
-> 不可逆的大规模重写。legacy journal 因此**永久只读兼容**，与需求规格 §51.6「既有
+> 与标题的差异均已在 req:sessions-memory#journal-read-fields 记为已知不精确），且会在 git 历史里制造一次
+> 不可逆的大规模重写。legacy journal 因此**永久只读兼容**，与 req:sessions-memory#record-init-migration「既有
 > 仓库无回填」一致。若将来确有统一存储诉求，作为独立任务按「保守、可重复、可逆、
 > 不丢信息」重开评估并加测试。
 
@@ -139,7 +139,7 @@ title: 会话记录存储改造
 - 正文章节名与 journal 同构；`Status` 取自 frontmatter（正文可缺 `### Status`）。
 - **畸形记录（缺闭合 `---`、缺 `id`）读取时跳过该条**，不整体失败。
 - 记录文件是权威记忆；`#N` 显示序号是读侧投影，**不落盘**。写侧与读侧实现见
-  `trellis/sessionrecord.go` / `trellis/timeline.go`，行为契约见需求规格 §51。
+  `trellis/sessionrecord.go` / `trellis/timeline.go`，行为契约见 req:sessions-memory#session-record-authoritative。
 
 - `<MM-DD-slug>` 是**创建当天日期**（`DatePrefix()`），不是创建者自己拼的
   前缀——`--slug` 带日期前缀会被规范化或拒绝（上游 #377）。
@@ -153,19 +153,19 @@ title: 会话记录存储改造
 - **但 task.json 会被写**：任务不是 `canceled` 时，归档写 `status=completed`，
   并**仅当 `completedAt` 缺失时**补 `<当天>`（`trellis/store.go` `ArchiveTask`）。
   状态判据是「**不等于 `canceled`**」，不是「status 等于 planning / in_progress
-  的白名单」——§4.2 允许任意字符串作 status，`blocked` 这类自定义态同样是在手
+  的白名单」——req:injection-chain#task-state-machine-binding 允许任意字符串作 status，`blocked` 这类自定义态同样是在手
   工作；按白名单措辞读会得出相反结论。
-- **`completedAt` 是首次完成日期，归档不得覆盖它**（§36）。首次完成日期表达的是
-  「做完的那天」，不是「归档的那天」；§35 曾用 `!IsUnboundStatus(status)` 表达
-  「不覆盖已终止状态」，§36 把该谓词收窄到仅 `canceled` 之后，那条判据会连
+- **`completedAt` 是首次完成日期，归档不得覆盖它**（req:task-lifecycle#terminal-state-done-merge）。首次完成日期表达的是
+  「做完的那天」，不是「归档的那天」；req:task-lifecycle#task-cancel-and-setmeta 曾用 `!IsUnboundStatus(status)` 表达
+  「不覆盖已终止状态」，req:task-lifecycle#terminal-state-done-merge 把该谓词收窄到仅 `canceled` 之后，那条判据会连
   `completed` 一起放过，于是归档一个已完成任务会把日期刷新成今天。判据因此改为
   「非 `canceled` 且日期缺失」，与 `task finish`、`set-status` 共用
   `completionDateMissing`（`task.go`）。
-- `canceled` 的任务归档时**保持原状态**且 `completedAt` 保持空（§35）。覆盖
+- `canceled` 的任务归档时**保持原状态**且 `completedAt` 保持空（req:task-lifecycle#task-cancel-and-setmeta）。覆盖
   `canceled` 等于在归档这个唯一该长期保留「这个任务被放弃了」的时刻把它销毁。
 - 归档在搬移前统一清全部会话指针（`ClearTaskFromSessions`），与状态无关。
   解绑条件是「不会再需要上下文」= **归档或取消**，不是「完成」——完成之后恰恰
-  还需要指针，`[workflow-state:completed]` 块靠它渲染（§36）。
+  还需要指针，`[workflow-state:completed]` 块靠它渲染（req:task-lifecycle#terminal-state-done-merge）。
 
 ### `workflow.md` 里的两种占位符
 
@@ -174,7 +174,7 @@ title: 会话记录存储改造
 
 | 占位符 | 语义 | 处理 | 安装副本实测计数 |
 |---|---|---|---|
-| `{task}` | 待填槽位 | 逐轮渲染填成 `active.BreadcrumbID(root)`（`trellis/workflow.go:516-518`，需求规格 §42） | **6 处**：`:139` / `:152` / `:168` / `:181` / `:197` / `:207`，**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` **不含**槽位（`workflow.go:510-511`） |
+| `{task}` | 待填槽位 | 逐轮渲染填成 `active.BreadcrumbID(root)`（`trellis/workflow.go:516-518`，req:injection-chain#breadcrumb-task-placeholder） | **6 处**：`:139` / `:152` / `:168` / `:181` / `:197` / `:207`，**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` **不含**槽位（`workflow.go:510-511`） |
 | `<task>` | 命令示例里的读法 | **不填** | **6 行、共 7 处**（`:209` 该行 2 个）：`:202`（completed）、`:209`（canceled，**该行 2 个**）、`:210`（canceled）、`:212`（canceled）、`:322`、`:392`。**5 处在含槽位的块内**（= completed 1 + canceled 4），**另 2 处在步骤体里** |
 
 三处副本的 `{task}` 合计 **16 处**：native 6（`trellis/scaffold.go:283/296/312/325/341/351`）、
@@ -195,9 +195,9 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 | `id` / `name` | slug | 二者相同；读侧回退链 name → id → 目录名 |
 | `title` | `--title` | |
 | `description` | `--description` | 必填，纯空白视为空，缺失拒绝创建 |
-| `status` | `"planning"` | 写入口白名单：`planning` / `in_progress` / `completed` / `canceled`（§15.2）。`done` 已于 §36 从**写入口**删除——它与 `completed` 无行为差异，读侧仍认（老仓库兼容）。完成态 = `completed` ∨ `done`，写完成态**不清**会话指针（§36：解绑 = 归档或取消，不是完成）；`completedAt` 仅在缺失时写（首次完成日期不可变）；`canceled` 是「放弃」——**解绑**、不写 `completedAt`、不计入子任务进度，见 §35 |
+| `status` | `"planning"` | 写入口白名单：`planning` / `in_progress` / `completed` / `canceled`（req:task-lifecycle#set-status-contract）。`done` 已于 req:task-lifecycle#terminal-state-done-merge 从**写入口**删除——它与 `completed` 无行为差异，读侧仍认（老仓库兼容）。完成态 = `completed` ∨ `done`，写完成态**不清**会话指针（req:task-lifecycle#terminal-state-done-merge：解绑 = 归档或取消，不是完成）；`completedAt` 仅在缺失时写（首次完成日期不可变）；`canceled` 是「放弃」——**解绑**、不写 `completedAt`、不计入子任务进度，见 req:task-lifecycle#task-cancel-and-setmeta |
 | `dev_type` / `scope` / `branch` / `commit` / `pr_url` / `parent` | `null` | 上游字段占位 |
-| `worktree_path` | `null` | 任务开工时所在的 linked worktree 根**绝对路径**（需求规格 §49）。`start` 在 linked worktree 内且该键为空时写入；主检出内保持 `null`；非空时绝不覆盖（只填空，与 `branch` 同纪律）；写失败不阻断 `start`，走 `Warnings`。判定与写入在 `recordStartState`（`trellis/store.go`），与分支同一次读写 |
+| `worktree_path` | `null` | 任务开工时所在的 linked worktree 根**绝对路径**（req:sessions-memory#task-worktree-path-record）。`start` 在 linked worktree 内且该键为空时写入；主检出内保持 `null`；非空时绝不覆盖（只填空，与 `branch` 同纪律）；写失败不阻断 `start`，走 `Warnings`。判定与写入在 `recordStartState`（`trellis/store.go`），与分支同一次读写 |
 | `package` | 包名或 `null` | |
 | `priority` | P2 缺省 | |
 | `creator` / `assignee` | 开发者身份 | |
@@ -218,15 +218,15 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 | **该解绑吗？** | `IsUnboundStatus` | 清全部会话指针 |
 | **是在手工作吗？** | `IsActiveTask` | 进 MY TASKS 注入清单 |
 
-§35 之前解绑挂在 `IsTerminalStatus` 下兼职，一个谓词被迫同时表达两件事；
+req:task-lifecycle#task-cancel-and-setmeta 之前解绑挂在 `IsTerminalStatus` 下兼职，一个谓词被迫同时表达两件事；
 加 `canceled` 时就出现了「要解绑、但不能算完成」这个两者都不能独立回答的组合。
 **禁止把 `canceled` 加进 `IsTerminalStatus`**——取消的子任务会算作已完成，进度数字失真。
 反之，**任何新增的解绑判据一律加进 `IsUnboundStatus`**，它是唯一管解绑的地方。
 
-§36 又拆出第三个：把「终态即解绑」收窄成「仅 `canceled` 解绑」，因为完成之后
+req:task-lifecycle#terminal-state-done-merge 又拆出第三个：把「终态即解绑」收窄成「仅 `canceled` 解绑」，因为完成之后
 还需要上下文——`[workflow-state:completed]` 块靠指针存活才渲染得出，而它是逐轮注入里
 唯一提到「更新 spec」「提交」的通道。**MY TASKS 因此不能用 `!IsUnboundStatus` 表达**
-（那会让 `completed` 混回清单，正是 §35 修过的旧坑），改用 `IsActiveTask`。
+（那会让 `completed` 混回清单，正是 req:task-lifecycle#task-cancel-and-setmeta 修过的旧坑），改用 `IsActiveTask`。
 （`cli.go` 的 `statusLabel` 是**展示**映射（`done` 显示为 `completed`），语义不同，
 刻意不收敛到这三个谓词里；`done` 只剩读侧兼容这一个用途。）
 
@@ -242,10 +242,10 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 ## 3. 任务目录命名与 slug
 
 - 形态 `<MM-DD>-<slug>`。slug 一律由用户显式 `--slug` 传入（约定 ASCII
-  `[a-z0-9-]`），**不做标题推导**——推导已于 2026-10-02 废除（需求规格 §31，
+  `[a-z0-9-]`），**不做标题推导**——推导已于 2026-10-02 废除（req:task-lifecycle#task-create-slug-required，
   非 ASCII 标题推导会得到空目录名）；缺 `--slug` 直接报错并引导传 slug。
 - **落盘键的大小写映射纪律**（`jscompat.LowerCase` 完整映射，禁
-  `strings.ToLower`，分叉面与实测依据见需求规格 §28）如今只剩平台/会话键与
+  `strings.ToLower`，分叉面与实测依据见 req:architecture#disk-key-case-mapping）如今只剩平台/会话键与
   `SlugifyDeveloperName` 两处适用；任务目录 slug 不经过任何程序化映射。
 - 开发者工作区目录 `<dev>` 走 `SlugifyDeveloperName`：NFKD 分解 +
   保留 Unicode 字母数字 + 同样的完整大小写映射。
@@ -301,7 +301,7 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 
 路径布局 `.specrune/spec/<pkg>/<layer>/<file>.md` 同时是包名与层的推导来源。
 
-## 7. `decisions/` 分区（需求规格 §44）
+## 7. `decisions/` 分区（req:task-workflow#decision-writeback）
 
 `.specrune/spec/**/decisions/` 是**机器生成的投影**，不是第二个真相源。
 抽取与落盘的完整机制见 [decision-writeback.md](./decision-writeback.md)；
@@ -385,7 +385,7 @@ path-ref 与 anchor-ref 检查（`:209-211`）。豁免的**只是引用检查**
 
 ```text
 错：Go 侧把 status 词表加一个 "done2" 就发版——fork 的终态判定（completed ∨ done）
-    会把它当未知态悬挂；先改本文件与需求规格 §15.2，fork 对齐后再发版。
+    会把它当未知态悬挂；先改本文件与 req:task-lifecycle#set-status-contract，fork 对齐后再发版。
 
 错：读侧假设 task.json 键集固定、遇到未知键丢弃——Raw 透传原则下这是数据损失，
     写回时会把别人加的字段抹掉。

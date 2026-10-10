@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 旧 journal → 逐会话记录的转换测试（需求规格 §54 / Phase 3）。
+// 旧 journal → 逐会话记录的转换测试（req:sessions-memory#journal-to-session-conversion / Phase 3）。
 //
 // 目标是任务 AC：
 //   - 迁移前后 session log 条目数与顺序逐条一致；
@@ -38,7 +38,7 @@ func normalizeLF(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
 // 跨天 + 同天多条目 + 多文件轮转，迁移后 AllTimelineEntries 的条目与顺序与
 // 源 journal 的书写顺序逐条一致，且每条记录的正文逐字包含源 journal 块。
 //
-// 读侧已收敛为单代（§55）：迁移前不再有「读侧从 journal 投影」这一步可对拍，
+// 读侧已收敛为单代（req:sessions-memory#read-side-single-generation）：迁移前不再有「读侧从 journal 投影」这一步可对拍，
 // 所以顺序基准取自源 journal 的书写顺序（journal-1 的会话一/二在前、journal-2
 // 的会话三在后；会话一/二同日靠文件号定序，会话三日期更晚）。
 func TestLegacyJournalConversionPreservesOrderAndBody(t *testing.T) {

@@ -1,7 +1,7 @@
 package trellis
 
 // 归档时把任务的决策回写进规范树的 `decisions/` 分区（上游 #597「任务归档后
-// 知识丢失」，需求规格 §44）。
+// 知识丢失」，req:task-workflow#decision-writeback）。
 //
 // `task archive` 把任务连同 design.md 一起搬进 `archive/<YYYY-MM>/`，决策的
 // 「为什么」与「否决了什么」从此不在任何被检索的规范树里——`specrune specs`

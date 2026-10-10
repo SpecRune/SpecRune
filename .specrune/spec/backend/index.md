@@ -3,7 +3,7 @@
 > 覆盖 `core/`（Go module `specrune`）的编写与组织约定。跨领域思考清单见
 > `../guides/`。本文档描述**现状**，不是愿望清单。
 >
-> 行为与范围的权威是 `.specrune/spec/requirements/`（代码注释里的 §N 与 `req:` 前缀标记指它）；
+> 行为与范围的权威是 `.specrune/spec/requirements/`（代码注释里的 `req:` 前缀标记指它）；
 > 工程决策的来龙去脉记在会话记录与任务执行记录里（动机制前先检索，改机制后必须补笔记）。
 
 ---
@@ -26,7 +26,7 @@
 | [jscompat-primitives.md](./jscompat-primitives.md) | 逐函数原语表（为什么不能用近似）、时区分叉、UTF-8 有损解码、仓内重复实现清单 |
 | [cli-command-surface.md](./cli-command-surface.md) | `parseArgs` 契约、退出码映射全表、仓库定位链、三条 stdlib `flag` 命令、外部命令、结构性测试锁 |
 | [cli-command-inventory.md](./cli-command-inventory.md) | 根 / task / 其余命令表、`App` 签名 |
-| [decision-writeback.md](./decision-writeback.md) | 需求规格 §43/§44：决策留痕投影、抽取规则、两段式与降级、层推断、四种 Warnings、speccheck 豁免 |
+| [decision-writeback.md](./decision-writeback.md) | req:task-workflow#design-alias-convention/req:task-workflow#decision-writeback：决策留痕投影、抽取规则、两段式与降级、层推断、四种 Warnings、speccheck 豁免 |
 
 **按主题查**：磁盘格式与跨语言契约 → `disk-format.md`；注入链内容 →
 `injection-chain.md`；注入链**协议** → `ipc-protocol.md`；命令行为 →
@@ -63,7 +63,7 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
 3. **指针必须能定位**——文件路径 + 章节，不能只写「详见决策记录」。
 
 `specrune spec check` 会校验：`index.md` 清单指向的文件都存在、
-反引号里的路径 token 能解析、`§N` 与 `req:` 前缀标记解析到 `.specrune/spec/requirements/` 里存在的 `{#slug}`。
+反引号里的路径 token 能解析、`req:` 前缀标记解析到 `.specrune/spec/requirements/` 里存在的 `{#slug}`。
 提交前跑它。
 
 ---
@@ -80,7 +80,7 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
    逐函数表与「为什么不能用近似」见 [jscompat-primitives.md](./jscompat-primitives.md)。
    **注意该包不做顺手优化**：每条偏离上游的可疑之处都写在注释里，别去「修正」它。
 4. **写路径只进 `.specrune/.state/` 命名空间**（每仓库）。守护进程删除后
-   **只有仓库内这一层**，不再有用户级目录（需求规格 §10.4 墓碑）。
+   **只有仓库内这一层**，不再有用户级目录（req:engineering#runtime-directory-retired 墓碑）。
    **唯一另一条写路径是归档时的 `decisions/` 投影**
    （见 [decision-writeback.md](./decision-writeback.md) §3）——它写
    `.specrune/spec/**/decisions/`，但那是**从 `design.md` 算出来的投影**，
@@ -92,7 +92,7 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
 6. **注入链故障必须转化为「降级」，不是「等待」**：子进程不可用时降级到 TS 微缓存、
    再降级为跳过本轮，熔断 3 次 / 冷却 30s，**绝不阻塞 Agent 的推理循环**。
    **微缓存上限必须分两侧写**：pi 侧 **16**（LRU 式 FIFO），
-   OpenCode 侧 **64**（**刻意不做 LRU**）——需求规格 §26.3 的「16 条 LRU」
+   OpenCode 侧 **64**（**刻意不做 LRU**）——req:architecture#bridge-no-cache 的「16 条 LRU」
    只覆盖 pi 侧。见 [ipc-protocol.md](./ipc-protocol.md) §7。
    **熔断计数的三条契约两侧已对齐并被测试钉住**（2026-10-06 修复前 Pi 侧三条
    全部不成立：超时那一路不计入熔断、计数只增不减、告警只写「无法启动」）：
@@ -140,6 +140,6 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
 | ~~**Windows 上消融项目锁不提供互斥**：`pidAlive` 对任何 pid 都返 false，在用锁被当 stale 回收~~ **已修（2026-10-06，`10-06-ablation-lock-windows-mutex`）** | 缺陷形态：`ablationstore.go` 的 `IsWindows()` 分支与非 Windows 分支**用同一个 `proc.Signal(syscall.Signal(0))` 探针**，而注释声称「必须真正探一次」；但 Windows 的 `os.Process.Signal` 只实现 `Kill`，其余信号一律返 `EWINDOWS`，该探针**不可能成功**（对自身 pid 也返 `EWINDOWS`）。于是 `acquireAblationLock` 走到 stale 回收分支把任何在用锁删掉重来。**修法**：探测按平台分文件（`processalive_windows.go` 走 `OpenProcess` + `WaitForSingleObject`，`processalive_unix.go` 保留 `Signal(0)`），`pidAlive` 留作跨平台入口；stale 回收加一道锁文件年龄兜底。**Windows 上两条互斥断言已解除 `t.Skip` 并实测通过** | [storage-guidelines.md](./storage-guidelines.md)「消融项目锁」 |
 | ~~`mem` 里有 4 份与 `jscompat` **逐字符等价**的副本~~ **已收敛（2026-10-05，`10-05-mem-adapter-dedup`）** | 三份时间原语改为转发 / 删除 `isoFromTime`（及随之孤立的 `isoMillisFormat`）；`mem` 与 `cli` 各自内联重写的 ECMAScript 空白集都删除，改调新增的 `jscompat.IsSpace`。**`isTrue` / `isFiniteNumber` 保持原样**——`Truthy` / `Number` 已随 `10-05-dead-code-cleanup` 删除，仓内本就只剩一份 | [jscompat-primitives.md](./jscompat-primitives.md) §5 |
 | ~~`--json` 绕过 ui **无任何测试锁**~~ **已修（2026-10-06，`10-06-json-bypass-ui-test-lock`）** | 缺陷形态：33 处 `boolFlag("json")` 全靠作者记得 `return`；唯一那条相关用例 `TestJSONPathNeverTouchesStyle` 在 `styled=false` 下**恒真**——测试 Stdout 是 buffer（非 TTY）且无 `CLICOLOR_FORCE`，样式层压根不渲染，**删掉 `--json` 分支的 `return` 让它走样式路径也照样全绿**。**修法**：`json_style_test.go` 表驱动 33 行逐条真跑命令，断言 stdout/stderr 实际字节无 `\x1b` 且 stdout 恰为一个 JSON 值；AST 双向比对锁住表与源码（旧用例并入表，见 R5） | [cli-command-surface.md](./cli-command-surface.md) §3 |
-| ~~`context --mode` 未知值**静默落 default**~~ **已修（2026-10-06，`10-06-cli-usage-error-consistency`）** | 缺陷形态：`cli/context.go` 取 `mode` 后无校验，拼错的值直接落 `renderSessionMode` 的 `default:` 分支——白付一次 git 采集（约 372ms），且交回一个「看似正常实则错误」的结果并退出码 0（§16.2 反对的谎报成功）。**修法**：合法 mode 提成 `sessionModes` 表，**同时**供渲染分发与用法校验读取（switch 的 case 运行时不可枚举，另抄一份字面量必然与渲染分叉）；校验点落在 `requireRepo` 之前，未知值返 `UsageError`（退出码 2）并列出全部合法值。**渲染层刻意保留 default 兜底**——hook-serve 桥不经 CLI 校验，让它报错等于把桥侧拼错的 mode 变成整个请求失败 | [injection-chain.md](./injection-chain.md) §3 |
+| ~~`context --mode` 未知值**静默落 default**~~ **已修（2026-10-06，`10-06-cli-usage-error-consistency`）** | 缺陷形态：`cli/context.go` 取 `mode` 后无校验，拼错的值直接落 `renderSessionMode` 的 `default:` 分支——白付一次 git 采集（约 372ms），且交回一个「看似正常实则错误」的结果并退出码 0（req:cli-contract#ipc-payload-contract 反对的谎报成功）。**修法**：合法 mode 提成 `sessionModes` 表，**同时**供渲染分发与用法校验读取（switch 的 case 运行时不可枚举，另抄一份字面量必然与渲染分叉）；校验点落在 `requireRepo` 之前，未知值返 `UsageError`（退出码 2）并列出全部合法值。**渲染层刻意保留 default 兜底**——hook-serve 桥不经 CLI 校验，让它报错等于把桥侧拼错的 mode 变成整个请求失败 | [injection-chain.md](./injection-chain.md) §3 |
 | ~~`session` 未知子命令**不附子命令清单**~~ **已修（2026-10-06，`10-06-cli-usage-error-consistency`）** | 缺陷形态：`cli/session.go` 只有 `未知的 session 子命令: %s`，与 task / mem / snapshot 的「一次报错完成自我纠正」纪律不一致。**修法**：新增 `sessionSubcommands` 表（分发与报错清单共用同一来源）；**裁决：别名 `add` 可输入但不进清单**——它从未被 `sessionHelp` 或根帮助文档化，列进清单等于教 agent 一个非正式形态。裁决依据是 task 族对 `ls`/`get` 的同款处理（收别名、不收清单） | [cli-command-inventory.md](./cli-command-inventory.md) `## 命令表` |
 | ~~清单会把**本工具从没写过的文件**登记成受管~~ **已修（2026-10-06，`10-06-manifest-ownership-scope`）** | **原表述里的删除授权论据不成立**：`.specrune/` 下任何文件在不在清单都会被整树处置（`RemoveWorkflow` 恒真 / ablate 无条件 `RemoveAll`），清单条目并未带来额外删除权，据此保留的条目也已不存在。**真实缺陷是归属与措辞**：`InitializeHashes`（`templatehash.go`）对 `.specrune/` 递归扫描、不问「谁写的」，实测一次 init 就能扫进 `.state/` 与 `.runtime/` 的运行时文件（7 条里 3 条），而清单答不出「这是我们写的吗」。**修法**：递归扫描保留（承担三向合并职责），补上唯一归属判据（`UpdateTemplateSet` ∪ 待执行迁移源），剪枝规则 1 从「`.specrune/` 恒保留」收窄为「按归属判」，dry-run 对 `.specrune/` 侧剪枝条目单独说明「照样会被整树处置」 | [storage-guidelines.md](./storage-guidelines.md)「清单归属：判据、边界与对外措辞」 |
