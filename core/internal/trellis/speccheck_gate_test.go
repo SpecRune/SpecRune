@@ -7,12 +7,15 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"specrune/internal/trellis/assets"
 )
 
 // 闸门测试的运行契约（design.md D4，2026-10-06 check 阶段实测）：
 //
-// 本文件承载 spec 树的全部 CI 闸门：悬空引用检查（CheckSpecRefs + IsExampleRef）
-// + 体量预算（spec 文件大小 / 活跃任务清单条目文件大小）。
+// 本文件承载读 module 外仓库文件的 CI 闸门：spec 树的悬空引用检查（CheckSpecRefs
+// + IsExampleRef）与体量预算（spec 文件大小 / 活跃任务清单条目文件大小），以及已安装
+// 资产副本与嵌入源的一致性（技能副本）。
 // 本测试读的是 **module 外**的真实规格树（仓库根 .specrune/spec/ 与
 // docs/需求规格.md，repoRoot = 包目录回退三级）。go test 的结果缓存只复核
 // module 内的文件——cmd/go 的 computeTestInputsID 对 testlog 里模块外的
@@ -416,4 +419,63 @@ func extractJSONLFile(line string) string {
 		return ""
 	}
 	return rest[:end]
+}
+
+// TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource 守护仓库内已提交的技能
+// 安装副本与嵌入源逐字节一致。它读的是 module 外的仓库副本（`.agents/skills` 等），
+// 故按本文件头注的新鲜性契约挂在本前缀下，随 `task test` 恒新鲜执行。
+//
+// 技能可能落在多处：共享根 `.agents/skills`（Pi / OpenCode）与 `.claude/skills`
+// （Claude Code）。落位不硬编码，以模板表 `PlatformTemplates()` 为准——凡是表里
+// 指向某个嵌入技能文件的键就是一个安装落位，新增平台无需改本测试。
+//
+// 判据「落位根存在才锁、存在即要求齐全」：某平台本仓没装（根目录不存在）就跳过，
+// 不误报；装了则每个嵌入技能文件都必须逐字节等于源——缺一个同样是副本落后于源。
+// 主要失效形态是「嵌入源改了、忘了跑 init」：源在 module 内，缓存必失效，真跑即红。
+func TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+
+	skills := assets.Skills()
+	if len(skills) == 0 {
+		t.Fatal("assets.Skills() 为空，守护已失去意义")
+	}
+
+	// 共享根是本仓必装的落位：它缺失说明仓库被破坏，闸门必须失败而非跳过
+	// （与本文件其它闸门「锚点缺失 t.Fatal」同哲学）。其余平台落位（如
+	// `.claude/skills`）本仓可能未安装，缺席时跳过、不误报。
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(SharedSkillDir))); err != nil {
+		t.Fatalf("共享技能根 %s 缺失或不可访问——闸门锚点被破坏，必须失败而非跳过: %v", SharedSkillDir, err)
+	}
+
+	tpl := PlatformTemplates()
+	checked := 0
+	for _, s := range skills {
+		suffix := "/" + s.Name + "/" + s.Rel
+		placed := false
+		for p := range tpl {
+			if !strings.HasSuffix(p, suffix) {
+				continue
+			}
+			placed = true
+			installRoot := strings.TrimSuffix(p, suffix)
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(installRoot))); os.IsNotExist(err) {
+				continue // 该平台本仓未安装
+			}
+			raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
+			if err != nil {
+				t.Errorf("落位根 %s 存在，副本 %s 缺失（跑 specrune init --force）: %v", installRoot, p, err)
+				continue
+			}
+			checked++
+			if string(raw) != s.Content {
+				t.Errorf("安装副本 %s 与嵌入源不一致，跑 specrune init --force 刷新", p)
+			}
+		}
+		if !placed {
+			t.Errorf("模板表没有任何落位指向嵌入技能 %s/%s", s.Name, s.Rel)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("本仓一个技能副本都没校验到——枚举或锚点失效，闸门必须失败而非跳过")
+	}
 }
