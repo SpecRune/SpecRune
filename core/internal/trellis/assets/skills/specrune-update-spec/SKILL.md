@@ -72,12 +72,36 @@ parsed for display only — selection of what gets injected stays manual via
    and where it belongs.
 2. **Classify it**: design decision / convention / pattern / forbidden
    pattern / common mistake / gotcha.
-3. **Read the target file first** — understand its structure, avoid
+3. **Search before you write** — the same contract may already be described
+   somewhere else. A second description is either a duplicate or a conflict;
+   decide which **before** writing, not after.
+   - Pull out the identifying tokens of what you are about to write: the
+     command / flag / env key / file path / function name, and the `{#slug}`
+     you intend to use.
+   - Search both surfaces:
+     - `rg -n '<token>' .specrune/spec/` — the contracts in force now.
+     - `specrune session log --grep '<token>'` — how it was decided before.
+   - Read every hit and classify it. This is a decision, not a vibe:
+
+     | Hit | Action |
+     |-----|--------|
+     | same subject, same rules | Do **not** duplicate. Extend that block, or add a `req:` pointer to it. |
+     | same subject, **different** rules | **Conflict.** Resolve it now: pick the authoritative side, turn the loser into a `req:` pointer or mark it deprecated, and write the supersedes line in your block. Never leave two live descriptions. |
+     | same word, different subject | Not a conflict. Proceed. |
+   - Found nothing? Say where you looked — a silent "I searched" is
+     indistinguishable from not searching.
+4. **Read the target file first** — understand its structure, avoid
    duplicates, find the right section.
-4. **Write it concrete**: real example, file:line anchor where possible, the
+5. **Write it concrete**: real example, file:line anchor where possible, the
    why, and the contract if the mandatory trigger applies. One concept per
-   section; keep it short.
-5. **Update the index** if you added a section.
+   section; keep it short. If this block replaces an existing one, write the
+   supersedes line — a line `取代：req:<file>#<slug>` (comma-separate several;
+   cross-layer `req:<layer>/<file>#<slug>`) — and mark the old block: turn it
+   into a `req:` pointer, or add
+   `> 已被 req:<file>#<slug> 取代（<date>）；正文保留为历史。`
+   The label is for readers; the `req:` tokens are what the gate checks.
+   Authoritative form: the layer's `index.md` writing convention.
+6. **Update the index** if you added a section.
 
 Templates for the mandatory shape:
 
