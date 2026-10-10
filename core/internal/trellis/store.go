@@ -397,7 +397,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	title := StripBlank(p.Title)
 	if title == "" {
 		return nil, fmt.Errorf("标题不能为空（纯空白不算）。\n" +
-			"  空标题的任务在归档时同样会被拒绝——在这里拦住，代价是重敲一次命令。")
+			"  在这里拦住，代价是重敲一次命令。")
 	}
 	description := StripBlank(p.Description)
 	if description == "" {

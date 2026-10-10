@@ -33,10 +33,15 @@ func (a *App) cmdWorkflow(args []string) error {
 	templateShort := fs.String("t", "", "同 --template")
 	force := fs.Bool("force", false, "覆盖被改动过的 workflow.md 而不询问")
 	createNew := fs.Bool("create-new", false, "写入 workflow.md.new 而非替换当前 workflow")
+	repo := fs.String("repo", "", "指定仓库根（默认从当前目录向上寻找）")
 
 	if err := a.parseFlagSet(fs, args); err != nil {
 		return err
 	}
+
+	// 仓库根统一走 repoRootFrom（--repo → SPECRUNE_REPO → 向上寻找），不再写死
+	// a.Cwd：从子目录运行或传 --repo 时旧写法会写到错误的位置。
+	root := a.repoRootFrom(*repo)
 
 	tmplID := *template
 	if tmplID == "" {
@@ -73,7 +78,7 @@ func (a *App) cmdWorkflow(args []string) error {
 		return fmt.Errorf("未知模板: %s", tmplID)
 	}
 
-	path := filepath.Join(a.Cwd, trellis.DirWorkflow, trellis.FileWorkflowMD)
+	path := filepath.Join(root, trellis.DirWorkflow, trellis.FileWorkflowMD)
 
 	// --create-new：写一份 .new，不动哈希，也不碰当前文件。
 	if *createNew {
@@ -89,7 +94,7 @@ func (a *App) cmdWorkflow(args []string) error {
 	// 需要 --force 或交互确认，避免覆盖用户的手写改动。交互是三选一
 	// （覆盖 / 写 .new / 跳过），非交互要求显式旗标。
 	if !*force {
-		if changed, reason := workflowModified(a.Cwd, path, tmpl.Content); changed {
+		if changed, reason := workflowModified(root, path, tmpl.Content); changed {
 			if !isTerminal(a.Stdin) {
 				return fmt.Errorf("%s 已被改动（%s）。覆盖请加 --force 或改用 --create-new。", path, reason)
 			}
@@ -120,11 +125,11 @@ func (a *App) cmdWorkflow(args []string) error {
 
 	// 哈希边界契约。
 	if tmpl.ID == trellis.NativeWorkflowID {
-		if err := trellis.UpdateHashFromFile(a.Cwd, workflowHashKey); err != nil {
+		if err := trellis.UpdateHashFromFile(root, workflowHashKey); err != nil {
 			return err
 		}
 	} else {
-		if err := trellis.RemoveHash(a.Cwd, workflowHashKey); err != nil {
+		if err := trellis.RemoveHash(root, workflowHashKey); err != nil {
 			return err
 		}
 	}

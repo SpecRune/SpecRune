@@ -92,8 +92,9 @@ var rootIntents = []struct{ intent, command string }{
 	{"看会话上下文", "context"},
 	{"编译子代理上下文", "context compile"},
 	{"看注入快照", "snapshot list"},
-	{"看当前工作流阶段", "workflow --list"},
+	{"看当前工作流阶段", "context --mode phase"},
 	{"列已装配平台", "platforms"},
+	{"切工作流模板", "workflow --template"},
 }
 
 // newHelpApp 构造只走纯打印路径的 App：帮助与 usage 报错都不触仓库、
