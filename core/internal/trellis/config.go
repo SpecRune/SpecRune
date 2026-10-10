@@ -10,8 +10,7 @@ import (
 
 // 配置默认值（与上游 config.py 逐项对齐）。
 const (
-	DefaultSessionCommitMessage = "chore: record journal"
-	DefaultMaxJournalLines      = 2000
+	DefaultSessionCommitMessage = "chore: record session"
 	DefaultSessionAutoCommit    = true
 	DefaultCodexDispatchMode    = "auto"
 
@@ -31,13 +30,13 @@ type PackageConfig struct {
 	IsDefault bool   `json:"isDefault"`
 }
 
-// Config 是 `.trellis/config.yaml` 的解析结果。
+// Config 是 `.specrune/config.yaml` 的解析结果。
 type Config struct {
 	Root string
 	Raw  map[string]any
 }
 
-// LoadConfig 读取并解析 `.trellis/config.yaml`。
+// LoadConfig 读取并解析 `.specrune/config.yaml`。
 //
 // 文件不存在时返回空配置（所有取值走默认），不报错——上游同样如此。
 func LoadConfig(repoRoot string) (*Config, error) {
@@ -81,17 +80,7 @@ func (c *Config) SessionCommitMessage() string {
 	return DefaultSessionCommitMessage
 }
 
-// MaxJournalLines 返回单个 journal 文件的行数上限。
-func (c *Config) MaxJournalLines() int {
-	if v, ok := c.lookup("max_journal_lines"); ok {
-		if n, ok := toInt(v); ok && n > 0 {
-			return n
-		}
-	}
-	return DefaultMaxJournalLines
-}
-
-// SessionAutoCommit 返回是否对 journal / 任务归档做自动提交。
+// SessionAutoCommit 返回是否对会话记录 / 任务归档做自动提交。
 func (c *Config) SessionAutoCommit() bool {
 	if v, ok := c.lookup("session_auto_commit"); ok {
 		return IsTrueConfigValue(v)
@@ -211,14 +200,6 @@ func (c *Config) GitPackages() map[string]string {
 // IsMonorepo 表示是否配置了 packages。
 func (c *Config) IsMonorepo() bool { return c.Packages() != nil }
 
-// SpecBase 返回 spec 目录相对 `.trellis/` 的路径。
-func (c *Config) SpecBase(pkg string) string {
-	if pkg == "" {
-		return DirSpec
-	}
-	return DirSpec + "/" + pkg
-}
-
 // SpecScope 返回规范注入的包范围，可为 "active_task"、包名列表或 nil。
 func (c *Config) SpecScope() any {
 	v, ok := c.lookup("spec_scope")
@@ -247,7 +228,7 @@ func (c *Config) Hooks(event string) []string {
 	return out
 }
 
-// ReadProjectVersion 读取 `.trellis/.version`。
+// ReadProjectVersion 读取 `.specrune/.version`。
 func ReadProjectVersion(repoRoot string) string {
 	raw, err := os.ReadFile(filepath.Join(WorkflowDir(repoRoot), FileVersion))
 	if err != nil {

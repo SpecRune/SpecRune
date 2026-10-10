@@ -57,7 +57,7 @@ func requireKeys(t *testing.T, parsed map[string]any) (role, task, context, snap
 // seedSpec 铺一个最小规范树，让 research 概览与 implement 注入有东西可编译。
 func seedSpec(t *testing.T, root string) {
 	t.Helper()
-	specDir := filepath.Join(root, ".trellis", "spec", "backend")
+	specDir := filepath.Join(root, ".specrune", "spec", "backend")
 	if err := os.MkdirAll(specDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestContextCompileResearchWithoutTask(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("快照 %s 未落盘到 %s", snapshotID, filepath.Join(root, ".trellis", ".specrune"))
+		t.Fatalf("快照 %s 未落盘到 %s", snapshotID, filepath.Join(root, ".specrune", ".state"))
 	}
 }
 
@@ -104,7 +104,7 @@ func TestContextCompileResearchPackageFlag(t *testing.T) {
 	root, app := initProject(t)
 	seedSpec(t, root)
 	// 第二个包做对照：--package backend 后它的条目排在后面（吞吐×2）。
-	desktop := filepath.Join(root, ".trellis", "spec", "desktop")
+	desktop := filepath.Join(root, ".specrune", "spec", "desktop")
 	if err := os.MkdirAll(desktop, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -115,8 +115,8 @@ func TestContextCompileResearchPackageFlag(t *testing.T) {
 
 	_, parsed := runCompile(t, app, "--role", "research", "--package", "backend")
 	_, _, context, _ := requireKeys(t, parsed)
-	bi := strings.Index(context, ".trellis/spec/backend/index.md")
-	di := strings.Index(context, ".trellis/spec/desktop/index.md")
+	bi := strings.Index(context, ".specrune/spec/backend/index.md")
+	di := strings.Index(context, ".specrune/spec/desktop/index.md")
 	if bi < 0 || di < 0 {
 		t.Fatalf("两包 index 都应在 context 里（backend@%d desktop@%d）", bi, di)
 	}
@@ -171,7 +171,7 @@ func TestContextCompileImplementWithTask(t *testing.T) {
 	if err := app.cmdTask([]string{"create", "编译契约", "--slug", "compilex", "--description", "d", "--no-start"}); err != nil {
 		t.Fatalf("创建任务失败: %v", err)
 	}
-	matches, _ := filepath.Glob(filepath.Join(root, ".trellis", "tasks", "*-compilex"))
+	matches, _ := filepath.Glob(filepath.Join(root, ".specrune", "tasks", "*-compilex"))
 	if len(matches) != 1 {
 		t.Fatalf("应恰好找到一个任务目录，实际 %v", matches)
 	}

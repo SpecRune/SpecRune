@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestTaskSummaryOfSpecRefs：implement/check manifest 里指向 .trellis/spec/
+// TestTaskSummaryOfSpecRefs：implement/check manifest 里指向 .specrune/spec/
 // 的条目进入 specRefs（去重、字典序），其余形态（普通文件行、_example
 // 种子行、跨两文件重复引用）不影响结果；无引用不设键；contextCnt 口径
 // 不变（全条目数，含种子行）。
@@ -19,14 +19,14 @@ func TestTaskSummaryOfSpecRefs(t *testing.T) {
 		}
 	}
 	write("implement.jsonl",
-		`{"file":".trellis/spec/frontend/architecture.md","reason":"分层纪律"}
-{"file":".trellis/spec/desktop/index.md","reason":"parity 防线"}
+		`{"file":".specrune/spec/frontend/architecture.md","reason":"分层纪律"}
+{"file":".specrune/spec/desktop/index.md","reason":"parity 防线"}
 {"file":"docs/research/x.md","reason":"非规范层不进 specRefs"}
 {"_example":"seed"}
 `)
 	write("check.jsonl",
-		`{"file":".trellis/spec/frontend/architecture.md","reason":"两文件重复引用去重"}
-{"file":".trellis/spec/backend/index.md","reason":"check 侧引用"}
+		`{"file":".specrune/spec/frontend/architecture.md","reason":"两文件重复引用去重"}
+{"file":".specrune/spec/backend/index.md","reason":"check 侧引用"}
 `)
 	ti := &TaskInfo{DirName: "t1", Directory: dir, Title: "T", Status: "execute", Raw: map[string]any{}}
 
@@ -36,9 +36,9 @@ func TestTaskSummaryOfSpecRefs(t *testing.T) {
 		t.Fatalf("specRefs 应为 []string，got %T", summary["specRefs"])
 	}
 	want := []string{
-		".trellis/spec/backend/index.md",
-		".trellis/spec/desktop/index.md",
-		".trellis/spec/frontend/architecture.md",
+		".specrune/spec/backend/index.md",
+		".specrune/spec/desktop/index.md",
+		".specrune/spec/frontend/architecture.md",
 	}
 	if !reflect.DeepEqual(refs, want) {
 		t.Fatalf("specRefs 去重+字典序不符：got %v want %v", refs, want)

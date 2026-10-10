@@ -3,6 +3,12 @@
 > 对比对象：[mindfold-ai/Trellis](https://github.com/mindfold-ai/Trellis)（对标基线 v0.6.17 / v0.7.0-beta，AGPL-3.0）
 > SpecRune 基线：v0.4.0（`docs/需求规格.md`，2026-10-06 代码校准，含 §29 自更新、§30 双运输层、§35/§36 终态语义、§44 决策回写、§45/§46 校验与清单差集）
 > 整理日期：2026-10-06（初版 2026-09-27；2026-09-28 校准到 §26/§27；本次推到 v0.4.0 终态）
+>
+> **2026-10-09 路径口径更新：** SpecRune 元数据根已由 `.trellis/` 改为 `.specrune/`
+> （需求规格 §52，任务 `10-09-journal-to-session-migration`）。下文 SpecRune 侧凡指
+> **本仓落盘路径**，`.trellis/...` 均应读作 `.specrune/...`；**上游 Trellis 侧**路径
+> （含 `~/.trellis/`、上游 `.trellis/scripts/`、`.trellis/workflows/` 等）保持 `.trellis`
+> 不变。旧 journal 已由 `import` 一次性迁移为逐会话记录（§54），运行期读侧收敛为单代（§55）。
 
 ## 2026-10-05 Codex 接入补记
 
@@ -21,7 +27,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 项 | 说明 |
 |---|---|
 | 上游侧依据 | 官方文档站 `docs.trytrellis.app`（2026-09-27 读取：`index` / `start/everyday-use` / `advanced/{multi-platform,architecture,configuration,channel,custom-agents,custom-spec-template-marketplace,roadmap,appendix-b}` / `beta/advanced/{dynamic-spec-loading,dynamic-workflow-switching,custom-workflow}` / `skills-market/mem-recall`）、官方 `README.md`，以及本仓 `docs/需求规格.md` §1.1 的 2026-09-23 实测数据。**未克隆上游源码**（clean-room，见需求规格 §1.2），故上游侧结论限于「公开文档所声明的行为」，不保证与实现逐字一致。 |
-| SpecRune 侧依据 | `docs/需求规格.md`（v0.4.0，§N 只追加；注入链终态以 §26 的 per-call 改写为准，§25 描述「常驻 + 缓存」的段落已被 §26.3 整体作废；控制台整层以 §1.3 / §6.1-7 的 v0.4.0 修订为准）+ `core/internal/cli` 命令面实测枚举（本次逐条跑过 `--help` / `task help` / `platforms` / `specs --check`，并探过 `set-status done`、`console`、`subagent` 三条已消失或已改口的面）+ `.trellis/config.yaml` 实铺内容 + `.github/workflows/ci.yml` 实际门禁步骤。 |
+| SpecRune 侧依据 | `docs/需求规格.md`（v0.4.0，§N 只追加；注入链终态以 §26 的 per-call 改写为准，§25 描述「常驻 + 缓存」的段落已被 §26.3 整体作废；控制台整层以 §1.3 / §6.1-7 的 v0.4.0 修订为准）+ `core/internal/cli` 命令面实测枚举（本次逐条跑过 `--help` / `task help` / `platforms` / `specs --check`，并探过 `set-status done`、`console`、`subagent` 三条已消失或已改口的面）+ `.specrune/config.yaml` 实铺内容 + `.github/workflows/ci.yml` 实际门禁步骤。 |
 | ✅ | 双方都有，且能力大致等价 |
 | 🟡 | 部分覆盖 / 形态不同 / 覆盖面明显更窄 |
 | ❌ | 上游有、SpecRune 无 |
@@ -38,7 +44,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 |---|---|
 | **工程基座** | SpecRune 全面占优：单静态二进制（无 Node/Python 运行时）、注入链为 stdio 帧管道（每调用现开一个 `hook-serve` 子进程、用完即毁，父子同生共死，三平台统一）。代价是二进制 5–12MB、平台覆盖从 22 降到 2。 |
 | **注入正确性** | SpecRune 占优：前缀逐字节稳定、稳定段/易变段二分、零条目门控、取消会话身份推断、注入体量 15KB 硬上限、稳定段不采集 git（§34.5，实测 466ms → 33ms）。上游在这几处有已登记的 issue（#595 / #573 / #608 / #511 / #415）。 |
-| **可观测性** | SpecRune 独有：注入快照回放/diff（子代理快照 + 逐轮会话快照，`snapshot list/show/diff` 三个子命令）、workspace 会话时间线注入（`## RECENT SESSIONS`，462 字节）+ `session log` 下钻。**只读控制台 API 已在 v0.4.0 整体删除**（fork 改 Rust 直读 `.trellis/`），本仓库现在零网络服务面——这一格从「HTTP + SSE 看板」缩成「CLI + 快照文件」。上游注入过程仍是纯黑盒。 |
+| **可观测性** | SpecRune 独有：注入快照回放/diff（子代理快照 + 逐轮会话快照，`snapshot list/show/diff` 三个子命令）、workspace 会话时间线注入（`## RECENT SESSIONS`，462 字节）+ `session log` 下钻。**只读控制台 API 已在 v0.4.0 整体删除**（fork 改 Rust 直读 `.specrune/`），本仓库现在零网络服务面——这一格从「HTTP + SSE 看板」缩成「CLI + 快照文件」。上游注入过程仍是纯黑盒。 |
 | **CLI 工程面** | SpecRune 独有：帮助自发现契约、根帮助意图路由、输出样式体系与环境变量契约、**退出码只由判定结果决定**（`specs --check` §12.5 与 `task validate` §45 两条命令同一条 house rule，`--json` 不豁免）、`specs --check` 引用 CI 闸门。上游无对应机制。 |
 | **覆盖面** | SpecRune 明显落后：22 平台配置化 → 2；动态规范加载、workflow 变体库 + 优先级链、自定义子代理/技能/命令/钩子、模板 marketplace 均无。 |
 | **多 agent 协作** | 上游 channel 运行时（13 个子命令）远强于 SpecRune；SpecRune 已整体移除该能力（v0.1.2，理由为零使用），只剩主会话派发子代理。 |
@@ -59,14 +65,14 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 引导任务 | `00-bootstrap-guidelines` | 同名任务 + prd 内置「模板是候选起点不是契约」显式去模板指令与 index.md 同步要求（§19） | ⬆ |
 | spec 模板来源 | init 写 `frontend/` `backend/` `guides/` 空占位；更多模板走 marketplace | 按项目类型分派候选模板集，`guides/` 预填 | 🟡 |
 | 平台选择面 | 22 个平台 flag（`--cursor --opencode --codex …`） | `--platform` / `--opencode`，交互多选框 | ❌ |
-| 幂等重跑 | 支持 | 支持；`.trellis/spec/` 预存在时整块跳过（视为用户领地，`--force` 也不例外） | ⬆ |
-| 版本与模板指纹 | `.trellis/.version` + `.trellis/.template-hashes.json` | 同名同义 | ✅ |
+| 幂等重跑 | 支持 | 支持；`.specrune/spec/` 预存在时整块跳过（视为用户领地，`--force` 也不例外） | ⬆ |
+| 版本与模板指纹 | `.trellis/.version` + `.trellis/.template-hashes.json` | `.specrune/.version` + `.specrune/.template-hashes.json`（同义，根名随 §52 改名） | ✅ |
 
 ### 2.2 规范体系与上下文注入
 
 | 能力 | 上游 Trellis | SpecRune | 判定 |
 |---|---|---|---|
-| 规范目录约定 | `.trellis/spec/<package>/<layer>/<file>.md`，「层 = 含 index.md 的目录」 | 同一约定，包与层从路径推导 | ✅ |
+| 规范目录约定 | `.trellis/spec/<package>/<layer>/<file>.md`，「层 = 含 index.md 的目录」 | 同一约定（`.specrune/spec/<package>/<layer>/<file>.md`），包与层从路径推导 | ✅ |
 | 选取机制 | 人工清单 `implement.jsonl` / `check.jsonl` + `get_context.py --mode packages` 发现 | 同一机制，**明确不做** scope 自动匹配（§4.1 裁决） | ✅ |
 | 零条目门控 | 无（#573：大量任务在无规范上下文下运行） | `task start` 报错拒绝，`--allow-empty-context` 显式 bypass | ⬆ |
 | 注入载体 | 宿主 hook / extension 调 Python 脚本，1500ms 缓存打补丁 | Go 侧编译（进程内，跨进程自调用已塌陷）；Pi 侧稳定内容进 `systemPromptOptions.sections`，易变内容走 append-only 消息 | ⬆ |
@@ -87,7 +93,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 状态写入者 | create / start / archive 三个 | 四个：`set-status` 是唯一的人工写入者（可写 `--note` 追加 `notes`）；`start` 可直接把 `canceled` 捡回 `in_progress` 并自动留痕「从 canceled 捡回」（§41）；`archive` 对非 `canceled` 的补 `completed`（**仅当日期缺失**，首次完成日期不可变） | ⬆ |
 | task 子命令数 | 14（`task.py`） | 19（`specrune task`，本次逐条核对 `task help`），超集：多 `rename` / `show` / `validate` / `set-status` / `set-meta` / `set-branch` / `set-base-branch` / `set-scope` | ⬆ |
 | slug 来源 | `create` 自动 Slugify 标题 | `--slug` **必填**（§31）：不再从标题推导——修的是「走引导面」这个根，不是做一个更好的推导；不做拼音 / 音译；保留校验（拒路径分隔符 / `..` / `MM-DD` 日期前缀，承上游 #377） | 🟡 形态不同 |
-| 归档知识回写 | 无（#597：归档后知识丢失） | `task archive` 自动从 `design.md` 抽 `## 决策` + `## 备选方案` 两段，投影进 `.trellis/spec/<layer>/decisions/<slug>-<日期>.md`；层取清单里 `.trellis/spec/` 条目的多数，并列取字典序首，零命中降级落点 + 告警；只提取不生成，**唯一触发时机就是归档**，不给已归档任务补写（§44） | ⬆ |
+| 归档知识回写 | 无（#597：归档后知识丢失） | `task archive` 自动从 `design.md` 抽 `## 决策` + `## 备选方案` 两段，投影进 `.specrune/spec/<layer>/decisions/<slug>-<日期>.md`；层取清单里 `.specrune/spec/` 条目的多数，并列取字典序首，零命中降级落点 + 告警；只提取不生成，**唯一触发时机就是归档**，不给已归档任务补写（§44） | ⬆ |
 | 父子任务 | `create --parent` / `add-subtask` / `remove-subtask` | 同 | ✅ |
 | 会话绑定 | `.trellis/.runtime/sessions/<key>.json`，但有 single-session fallback（#608 / #511 / #415 病灶） | 每会话一份文件；worktree 天然隔离；**取消全部推断路径**，无身份即无活跃任务（§4.2） | ⬆ |
 | 会话身份传递 | 改写用户 bash 命令前缀 | 仍用命令前缀注入 `TRELLIS_CONTEXT_ID`（与上游同构，§13.4），但同时维护扩展侧内存键与核心侧会话表 | 🟡 |
@@ -105,7 +111,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 能力 | 上游 Trellis | SpecRune | 判定 |
 |---|---|---|---|
 | workspace journal 写侧 | `.trellis/workspace/<dev>/journal-N.md` + `add_session.py` + 自动提交 + `max_journal_lines` 轮转 | 同（`session record`，进程内直调），另补 `--content-file` / `--stdin` / `--commit-subject` / `--idempotency-key` | ✅ |
-| workspace journal 读侧 | 文档宣称「AI 知道你昨天干了什么」，但 `session_context.py` 同款缺口——journal 基本只写不读 | **有**（§33）：`specrune session log` 下钻（`-n` / `--grep` / `--session` / `--json`，排序复用 `journalFiles()`，退出码 0/1/2 三分）+ 逐轮 stable 面注入 `## RECENT SESSIONS` 段（实测 462 字节，只挂最新一条的 `next:`，不注入 `### Summary` 正文；`default` 面逐字节不变） | ⬆ |
+| workspace journal 读侧 | 文档宣称「AI 知道你昨天干了什么」，但 `session_context.py` 同款缺口——journal 基本只写不读 | **有**（§33）：`specrune session log` 下钻（`-n` / `--grep` / `--session` / `--json`，排序按记录 `created`（§55 单代），退出码 0/1/2 三分）+ 逐轮 stable 面注入 `## RECENT SESSIONS` 段（实测 462 字节，只挂最新一条的 `next:`，不注入 `### Summary` 正文；`default` 面逐字节不变） | ⬆ |
 | `mem` 子命令 | `list` / `search` / `context` / `extract` / `projects` | 同五个，参数形态基本一致 | ✅ |
 | `mem` 平台来源 | Claude Code / Codex / Devin CLI / Grok / OpenCode / Pi / ZCode（7） | **完全重合的同 7 家**（claude / codex / grok / opencode / pi / zcode / devin），JSONL + 纯 Go SQLite | ✅ |
 | `mem` 的平台盲区 | 未在文档中逐平台标注 | OpenCode 会话表无 `task.py` 边界事件，`--phase` 对其告警并返回全量；其余 6 家支持切片 | ⬆ 更诚实 |
@@ -146,7 +152,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 
 | 能力 | 上游 Trellis | SpecRune | 判定 |
 |---|---|---|---|
-| ~~只读控制台 API~~ **已整层删除（v0.4.0）** | 无 | 曾是 HTTP + SSE 九端点 + 5s tick（§18），随 fork 客户端改 Rust 直读 `.trellis/` 而失去唯一消费者，`internal/console` 整包与 `cli console` 命令、`SPECRUNE_CONSOLE_ADDR` 之和环境变量一并删除。**本仓库现在零网络服务面**，磁盘格式契约迁 `.trellis/spec/backend/disk-format.md` | 🚫 已删 |
+| ~~只读控制台 API~~ **已整层删除（v0.4.0）** | 无 | 曾是 HTTP + SSE 九端点 + 5s tick（§18），随 fork 客户端改 Rust 直读 `.specrune/` 而失去唯一消费者，`internal/console` 整包与 `cli console` 命令、`SPECRUNE_CONSOLE_ADDR` 之和环境变量一并删除。**本仓库现在零网络服务面**，磁盘格式契约迁 `.specrune/spec/backend/disk-format.md` | 🚫 已删 |
 | 注入快照 | 无 | 有：子代理快照（§4.4）+ 逐轮会话快照（§27，`Kind=session`）；未变时**不新建快照、只就地标 `stable: true`**（§34.3——stable 是正面事实，不是「没有新快照」），淘汰时同步清 Latest | ⬆ |
 | 快照回放入口 | 无 | `snapshot list` / `show` / `diff` 三个子命令（前缀缓存友好性 diff 即其主用途），控制台删除后这是唯一读法 | ⬆ |
 | ~~常驻守护进程~~ **已随守护进程一并删除** | 无（每次 hook 起进程） | 注入链是宿主每次调用现开的 `specrune hook-serve` **子进程** + stdio 帧管道，用完即毁、父子同生共死、不开任何端口（§26.1）。与上游同为「每次调用起进程」，差异在共用的 LSP 式帧协议桥与统一的预算 / 降级契约 | 🟡 形态相似，桥不同 |
@@ -221,7 +227,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 面包屑即路由层（§38 / §42） | 块正文里写死的 skill 名、step id 与 `{task}` 占位符，把「提示词契约」升级成「代码里填的值 + 测试里逐条断言的约束」；改流程要同时改 `workflow.md` 与安装副本，`ValidateWorkflow` 会因必做步不可达直接报红（§40） |
 | 归档知识回写（§44） | 只在归档这一个时机触发，**不给已归档任务补写**——补写「当时否掉了什么」是编造。层推断靠清单多数票，零命中降级落点 + 告警，不猜层 |
 | `upgrade` 只有一条通道（§29） | 只查 GitHub Release `latest`（天然排除 prerelease），无 beta / rc 通道、无 `--tag`、**无 dry-run**、无交互确认（显式调用即确认）；`checksums.txt` 未签名，只防传输损坏不防投毒；升级对象取 `os.Executable()` 不做 PATH 搜索。相对地，「错配退化为 PATH 上是旧二进制」这个普通问题变得更常见（v0.1.3 推翻了 v0.1.1「不设 upgrade」的裁决） |
-| 无 marketplace | 团队跨仓库统一规范起点要自己同步 `.trellis/spec/` |
+| 无 marketplace | 团队跨仓库统一规范起点要自己同步 `.specrune/spec/` |
 | 去模板指令（§19） | 依赖执行引导任务的 AI 真的照做；是提示词约束，不是机制约束 |
 
 ---
@@ -338,7 +344,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | #625 / #626 | 子进程退出码 0 但实际失败 | 终态由**所探测到的运输层**的终态体系判定并归一为四值词表，如实透传；NB 侧 `success:true` 不作成功证据，进程已退出却读不出成败词时按 failed 收敛并注「结果不可读」 | §4.5、§30.3-30.4 |
 | #627 | 子代理默认不开放搜索工具 | 工具集由 `.pi/agents/*.md` frontmatter 按角色声明 | §6.1-5 |
 | #377 | slug 全局唯一 / 目录名冲突 | `task create --slug` 必填且校验拒 `MM-DD` 日期前缀、路径分隔符与 `..` | §31 |
-| #597 | 任务归档后知识丢失 | **已闭环（2026-10-05，§44）**——`ArchiveTask` 自动从 design.md 提取决策段与备选段、回写进 `.trellis/spec/<layer>/decisions/`，`specrune specs` 能发现、归档自动提交带上。**这不再是提示词约束，是机制约束**；`workflow.md` Phase 3 与 `specrune-update-spec` 降为补充渠道（§44.2） | 需求规格 §44 |
+| #597 | 任务归档后知识丢失 | **已闭环（2026-10-05，§44）**——`ArchiveTask` 自动从 design.md 提取决策段与备选段、回写进 `.specrune/spec/<layer>/decisions/`，`specrune specs` 能发现、归档自动提交带上。**这不再是提示词约束，是机制约束**；`workflow.md` Phase 3 与 `specrune-update-spec` 降为补充渠道（§44.2） | 需求规格 §44 |
 | #193 | 中文支持不足 | 全中文优先 | 全仓 |
 | #567 | 任务引用路径穿越 | `ResolveTaskRef`（EvalSymlinks + within）收敛，`/api/task` 越界统一 404 | §18.2 |
 
@@ -355,7 +361,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 1 | channel 运行时整体移除（13 子命令 → 墓碑） | `~/.trellis/channels` 零使用记录 |
 | 2 | 常驻守护进程整层删除 | 它唯一不可替代的能力（§25 缓存）只需要一个活得够久的进程，不需要一个跨进程共享的进程（§26） |
 | 3 | per-call 改写，把「活得够久的进程」这个前提也去掉 | 实测证明那笔缓存从未命中（§26.3 / §26.4） |
-| 4 | 只读控制台 API 整层删除 | fork 客户端改 Rust 直读 `.trellis/`，`/api/*` 失去唯一消费者（v0.4.0 / 需求规格 §1.3） |
+| 4 | 只读控制台 API 整层删除 | fork 客户端改 Rust 直读 `.specrune/`，`/api/*` 失去唯一消费者（v0.4.0 / 需求规格 §1.3） |
 
 反向的一轮也成立：**v0.1.3 推翻了 v0.1.1「不设 `upgrade`」的裁决**（§29）——同一种形状，只是证据方向相反。所以这四条不是「越来越保守」，是同一条判据反复执行：留下能被实测支撑的部分，删掉不能的。
 

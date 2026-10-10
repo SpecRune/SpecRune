@@ -27,9 +27,9 @@ import (
 var legacyManagedFaces = []string{".claude", ".pi", ".opencode", ".agents"}
 
 // AssembledManifestRel 记录 import 装配写入清单，restore 据此移除装配
-// 产物（「恢复 = 回到导入前」要求 undo 装配）。放 .specrune/ 自写命名
+// 产物（「恢复 = 回到导入前」要求 undo 装配）。放 .state/ 自写命名
 // 空间——restore 读取在前、整目录移除在后，顺序由 RestoreBackup 保证。
-const AssembledManifestRel = DirWorkflow + "/" + DirSpecrune + "/import-assembled.txt"
+const AssembledManifestRel = DirWorkflow + "/" + DirState + "/import-assembled.txt"
 
 // BackupHomePrefix 是备份树里家目录文件的约定前缀（~/AGENTS.md 恢复时
 // 展开到家目录下）。~ 是合法目录名，与项目相对路径天然不冲突。

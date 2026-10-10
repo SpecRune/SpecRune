@@ -28,18 +28,17 @@ const maxInjectedBytes = 15 * 1024
 
 // TestInjectedVolumeStaysUnderSilentTruncationThreshold 钉住逐轮注入体量上限。
 //
-// 失效模式：有人给易变段加内容（多列几个任务目录、给 journal 加摘要）时没有人在意，
+// 失效模式：有人给注入段加内容（多列几个任务目录、给时间线加条目）时没有人在意，
 // 而宿主会在某个不透明阈值上静默截断——表现为「注入时灵时不灵」，没有任何报错。
 // 这条断言让那种增长在提交时就失败。
 func TestInjectedVolumeStaysUnderSilentTruncationThreshold(t *testing.T) {
 	t.Setenv(EnvDeveloper, "")
 	root := t.TempDir()
 
-	// 制造真实的体量压力：时间线是稳定段里唯一随会话线性增长的部分，
-	// journal 行数与任务清单是易变段里随推进增长的部分。空 fixture 会让这条
+	// 制造真实的体量压力：时间线（stable，数据源为逐会话记录单代，§55）是随会话
+	// 线性增长的部分，任务清单是易变段里随推进增长的部分。空 fixture 会让这条
 	// 断言变成永远绿的摆设，所以这里刻意把它们填起来。
-	workspace := filepath.Join(root, DirWorkflow, DirWorkspace, "tester")
-	if err := os.MkdirAll(workspace, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	dev := filepath.Join(root, DirWorkflow, FileDeveloper)
@@ -47,14 +46,15 @@ func TestInjectedVolumeStaysUnderSilentTruncationThreshold(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var journal strings.Builder
 	for i := range 12 {
-		journal.WriteString(timelineEntry(i+1, "一次推进注入链的历史会话",
-			"2026-10-02", "injection-guard", "feature/x", "Completed",
-			[]string{"abc1234def", "beef123456"}, []string{"继续注入链"}))
-	}
-	if err := os.WriteFile(filepath.Join(workspace, "journal-1.md"), []byte(journal.String()), 0o644); err != nil {
-		t.Fatal(err)
+		writeSessionRecord(t, root, SessionRecord{
+			Schema: 1, ID: "20261002T00" + pad2(i+1) + "00-aaaa",
+			Created: "2026-10-02T00:" + pad2(i+1) + ":00+08:00",
+			Title:   "一次推进注入链的历史会话", Task: "injection-guard", Branch: "feature/x",
+			Status:    "Completed",
+			Commits:   []CommitEvidence{{OID: "abc1234def"}, {OID: "beef123456"}},
+			NextSteps: []string{"继续注入链"},
+		})
 	}
 
 	ctx, err := BuildSessionContext(root, "volumeguard", SessionBuildOptions{})
@@ -85,13 +85,12 @@ func TestInjectedVolumeStaysUnderSilentTruncationThreshold(t *testing.T) {
 // 缓存就从 byte 0 失效，而且症状表现为「成本上升」，与「内容陈旧」毫无关联，
 // 极难归因。
 //
-// 本用例从**另一侧**钉同一条不变量：只动易变事实（journal 行数）时，稳定段必须
+// 本用例从**另一侧**钉同一条不变量：只动易变事实（活跃任务清单）时，稳定段必须
 // 逐字节不变。比「跑两轮比相等」更强——它排除了「两轮恰好都没变」这种假绿。
 func TestStableSegmentSurvivesVolatileChangesWithoutByteDrift(t *testing.T) {
 	t.Setenv(EnvDeveloper, "")
 	root := t.TempDir()
-	workspace := filepath.Join(root, DirWorkflow, DirWorkspace, "tester")
-	if err := os.MkdirAll(workspace, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, DirWorkflow, FileDeveloper),
@@ -99,14 +98,12 @@ func TestStableSegmentSurvivesVolatileChangesWithoutByteDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	journalPath := filepath.Join(workspace, "journal-1.md")
-	// 第一条是能解析成时间线条目的真实形状；后面的追加物**故意写成无法解析成
-	// 会话条目的散文**——它们只该改变易变段的 journal 行数。
-	first := timelineEntry(1, "起始会话", "2026-10-02", "drift-guard", "master", "Completed",
-		[]string{"abc1234def"}, []string{"继续"})
-	if err := os.WriteFile(journalPath, []byte(first), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	// 一条记录：它只进 stable 时间线，用来保证稳定段非空。
+	writeSessionRecord(t, root, SessionRecord{
+		Schema: 1, ID: "20261002T000000-dddd", Created: "2026-10-02T00:00:00+08:00",
+		Title: "起始会话", Task: "drift-guard", Branch: "master", Status: "Completed",
+		Commits: []CommitEvidence{{OID: "abc1234def"}}, NextSteps: []string{"继续"},
+	})
 
 	cfg := &Config{}
 	before, err := BuildSessionContext(root, "driftguard", SessionBuildOptions{SkipGit: true})
@@ -116,9 +113,14 @@ func TestStableSegmentSurvivesVolatileChangesWithoutByteDrift(t *testing.T) {
 	stableBefore := RenderSessionStable(before, cfg)
 	volatileBefore := RenderSessionVolatile(before, cfg)
 
-	// 追加散文：journal 行数变了（易变事实），时间线不应变。
-	extra := "\n随手记一笔，不是会话条目。\n再记一笔。\n"
-	if err := os.WriteFile(journalPath, []byte(first+extra), 0o644); err != nil {
+	// 只动易变事实：新增一个活跃任务，它只进 ACTIVE TASKS（volatile），
+	// 稳定段里没有任何读者。
+	taskDir := filepath.Join(TasksDir(root), "10-02-drift")
+	if err := os.MkdirAll(taskDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(taskDir, FileTaskJSON),
+		[]byte(`{"id":"drift","name":"drift","title":"易变任务","status":"in_progress"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -134,11 +136,8 @@ func TestStableSegmentSurvivesVolatileChangesWithoutByteDrift(t *testing.T) {
 			stableBefore, stableAfter)
 	}
 	if volatileAfter == volatileBefore {
-		t.Error("易变段理应随 journal 行数变化；若两者相等说明 fixture 没造出易变事实，" +
+		t.Error("易变段理应随活跃任务清单变化；若两者相等说明 fixture 没造出易变事实，" +
 			"这条用例就只剩「跑两轮比相等」的空断言")
-	}
-	if !strings.Contains(volatileAfter, "JOURNAL FILE") {
-		t.Error("易变段应含 JOURNAL 段（它承载随会话推进变化的行数）")
 	}
 }
 

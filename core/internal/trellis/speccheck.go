@@ -115,7 +115,7 @@ var specBareExt = map[string]bool{
 	".md": true, ".yaml": true, ".yml": true, ".json": true, ".jsonl": true,
 }
 
-// CheckSpecRefs 校验 .trellis/spec/ 下所有规格文件内的引用，返回悬空清单。
+// CheckSpecRefs 校验 .specrune/spec/ 下所有规格文件内的引用，返回悬空清单。
 // 顺序稳定（按规格路径、行号），保证两次运行输出可 diff。
 func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 	cfg, err := LoadConfig(repoRoot)
@@ -296,7 +296,7 @@ func pathExampleReason(repoRoot, specDir, tok string, ignore *gitIgnoreChecker) 
 	}
 	// ② 机器本地路径：`~/.claude/...`、`$XDG_DATA_HOME/...`、`%APPDATA%\...`。
 	//    判据是**机器前缀**而不是「看起来像用户目录」——后者会连带放过
-	//    `.trellis/config.yaml` 这类真引用。
+	//    `.specrune/config.yaml` 这类真引用。
 	if strings.HasPrefix(tok, "~/") || envLeadRe.MatchString(tok) {
 		return "文档示例：机器本地路径", true
 	}
@@ -321,16 +321,16 @@ func pathExampleReason(repoRoot, specDir, tok string, ignore *gitIgnoreChecker) 
 			return "行号锚点：基路径可解析", true
 		}
 	}
-	// ⑤ 运行期产物目录引用：`.trellis/.specrune/`、`.trellis/.runtime/`。
+	// ⑤ 运行期产物目录引用：`.specrune/.state/`、`.specrune/.runtime/`。
 	//    规格里这些 token 描述的是「工具运行时写在哪」，形态合法、路径真实，
 	//    只是**尚未被创建**——在只跑过注入的机器上它们存在，在新鲜 clone 上不存在。
 	//    判据是**读出来的 gitignore 规则 + 当前磁盘上不存在**，两个条件缺一不可：
 	//    - 缺「当前不存在」：gitignored 但本该存在的路径（被误加进 `.gitignore`
 	//      的源文件、被删掉的 `.developer`）会被一并放过，那才是门禁该抓的东西。
-	//    - 缺 gitignore 读取：判据退化成硬编码 `.specrune` 字面量，以后新加的
+	//    - 缺 gitignore 读取：判据退化成硬编码 `.state` 字面量，以后新加的
 	//      运行期目录漏掉——而新加目录正是最需要豁免的。
 	//
-	//    **只认目录型规则**（尾斜杠）命中的路径：`.specrune/`、`.runtime/` 是
+	//    **只认目录型规则**（尾斜杠）命中的路径：`.state/`、`.runtime/` 是
 	//    「整片运行时命名空间」，而 `.developer` / `.current-task` 这类文件型规则
 	//    圈的是单个文件，缺失时必须报真错误。
 	if reason, ok := runtimeArtifactReason(repoRoot, specDir, tok, ignore); ok {
@@ -341,8 +341,8 @@ func pathExampleReason(repoRoot, specDir, tok string, ignore *gitIgnoreChecker) 
 
 // runtimeArtifactReason 判定 token 是否是「gitignored 且当前不存在」的运行期产物引用。
 //
-// **必须按 resolveSpecRef 的基准链逐个试**：规格作者写 `.specrune/` 时以 `.trellis/`
-// 为基准（基准链的最后一环），写 `.trellis/.specrune/` 时以仓库根为基准。只试仓库根
+// **必须按 resolveSpecRef 的基准链逐个试**：规格作者写 `.state/` 时以 `.specrune/`
+// 为基准（基准链的最后一环），写 `.specrune/.state/` 时以仓库根为基准。只试仓库根
 // 会漏掉前一种写法，而那正是 directory-structure.md 里的写法。
 func runtimeArtifactReason(repoRoot, specDir, tok string, ignore *gitIgnoreChecker) (string, bool) {
 	if ignore == nil {
@@ -351,9 +351,9 @@ func runtimeArtifactReason(repoRoot, specDir, tok string, ignore *gitIgnoreCheck
 	// **「当前不存在」这一半必须单独走一遍，且不能提前返回。**
 	//
 	// 原来的写法把存在性检查与 gitignore 检查合在一个循环里，找到第一个
-	// 「被忽略的基准」就返回。那会误判：`.trellis/.specrune/` 存在时，以
-	// `.trellis/` 为基准的候选是 `.trellis/.trellis/.specrune`——它不存在，
-	// 又被无锚点的 `.specrune/` 规则圈住，于是判据误命中，把一个**真实存在**
+	// 「被忽略的基准」就返回。那会误判：`.specrune/.state/` 存在时，以
+	// `.specrune/` 为基准的候选是 `.specrune/.specrune/.state`——它不存在，
+	// 又被无锚点的 `.state/` 规则圈住，于是判据误命中，把一个**真实存在**
 	// 的目录引用归成示例。
 	//
 	// 语义上「当前不存在」是**整条基准链的合取**：只要有一个基准下存在，
@@ -395,7 +395,7 @@ func refBases(repoRoot, specDir string) []string {
 }
 
 // resolveSpecRef 按 §12.3 的基准链解析 token：
-// 规格所在目录 → 仓库根 → core/ → core/internal/ → .trellis/。
+// 规格所在目录 → 仓库根 → core/ → core/internal/ → .specrune/。
 // 规格作者的路径习惯是以 core/internal/ 为基准（如 ipc/frame.go），
 // 所以它必须是基准链的一员。命中文件或目录都算存在。
 func resolveSpecRef(repoRoot, specDir, tok string) bool {

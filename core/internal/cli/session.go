@@ -90,7 +90,7 @@ func (a *App) sessionHelp() {
 	fmt.Fprint(a.Stdout, `用法: specrune session <子命令> [选项]
 
 子命令:
-  record   把一次会话追加到 workspace 的 journal 并更新 index.md（写）
+  record   把一次会话写成独立的逐会话记录文件（写）
   log      读回会话时间线：最近会话摘要 / 关键词检索 / 单条正文（读）
 
 读与写分立是有意的：读失败只是没显示，写失败会留下半条记录。
@@ -98,8 +98,9 @@ func (a *App) sessionHelp() {
 ── record ────────────────────────────────────────────────────────────
 用法: specrune session record --title <标题> [选项]
 
-重复执行同一条命令不会产生第二条记录：它会定位到自己上次写下的那条
-（靠条目里的指纹标记），从被打断的那一步接着做。
+每次收尾写一条独立记录 .specrune/sessions/<id>.md（权威记忆），不再追加
+共享 journal、不再生成 index。重复执行同一条命令不会产生第二条记录：它会
+定位到自己上次写下的那条（靠记录头里的 session 标识）并覆盖重试。
 
 选项:
   --title <标题>              会话标题（必填）
@@ -114,18 +115,17 @@ func (a *App) sessionHelp() {
   --stdin                     从标准输入读 Main Changes 正文
   --package <包名>            monorepo 里标注归属包
   --branch <分支名>           显式指定分支（默认从任务/当前分支推断）
-  --idempotency-key <键>      幂等键：让一条已提交的相同记录变成空操作
-  --no-commit                 不自动提交（journal/index 仍会写盘）
+  --idempotency-key <键>      幂等键：随记录持久化，用于识别「同一笔记录」
+  --no-commit                 不自动提交（记录文件仍会写盘）
 
 ── log ───────────────────────────────────────────────────────────────
 用法: specrune session log [选项]
 
-按编号倒序列出最近的会话。跨 journal-N.md 轮转文件时按**数字**排序，
-不是文件名字典序——journal-10 必须排在 journal-2 之后。
+按投影序号倒序列出最近的会话（只读 .specrune/sessions/<id>.md 逐会话记录，按时间排序）。
 
 选项:
   -n <条数>                   列出的条数（默认 3）
-  --grep <关键词>             跨全部 journal 检索，输出命中条目与上下文
+  --grep <关键词>             跨全部会话检索，输出命中条目与上下文
   --session <编号>            输出该条会话的完整正文
   --json                      结构化输出
 
@@ -134,7 +134,8 @@ func (a *App) sessionHelp() {
 `)
 }
 
-// cmdSessionLog 读回 workspace 的会话时间线（journal 的读侧，写侧是 cmdSessionRecord）。
+// cmdSessionLog 读回会话时间线（只读逐会话记录，残留 journal 已由 import 迁移；写侧是
+// cmdSessionRecord）。
 //
 // 摘要行与注入 stable 段走 trellis.RenderTimelineLines 同一份实现——两处各写一套
 // 是同规则的两份副本，必然分叉成同一个仓库里两种「最近会话」长相。
@@ -202,8 +203,8 @@ func (a *App) cmdSessionLog(args []string) error {
 	}
 	if len(entries) == 0 {
 		// 查询无结果是查询结果，不是失败：退出码 0。
-		fmt.Fprintf(a.Stdout, "还没有会话记录（journal 目录：%s）\n",
-			filepath.ToSlash(trellis.WorkspaceDir(root)))
+		fmt.Fprintf(a.Stdout, "还没有会话记录（记录目录：%s）\n",
+			filepath.ToSlash(trellis.SessionRecordsDir(root)))
 		return nil
 	}
 	for _, l := range trellis.RenderTimelineLines(entries) {
@@ -216,7 +217,7 @@ func (a *App) cmdSessionRecord(args []string) error {
 	flags := parseArgs(args, "no-commit", "stdin", "json", "help", "h")
 
 	// §14「帮助路径不得触发执行」，这里是全仓最危险的一处：record 会写
-	// journal + index.md **并 git commit**，而写进去的东西不可撤销。
+	// 逐会话记录 **并 git commit**，而写进去的东西不可撤销。
 	//
 	// 短路必须早于下面两行——既早于 --title 校验，也早于 requireRepo。理由
 	// 不是顺序上的洁癖：parseArgs 的兜底分支把位置之后遇到的未知 flag 记成
@@ -292,11 +293,8 @@ func (a *App) cmdSessionRecord(args []string) error {
 	if res.Log != "" {
 		fmt.Fprint(a.Stderr, res.Log)
 	}
-	if res.Noop {
-		return nil
-	}
-	fmt.Fprintf(a.Stdout, "会话 %d 已记录到 %s（index: %s，提交: %s）\n",
-		res.Session, res.Journal, filepath.Base(res.IndexPath), commitOutcomeLabel(res.Commit))
+	fmt.Fprintf(a.Stdout, "会话 #%d 已记录到 %s（提交: %s）\n",
+		res.Session, res.Record, commitOutcomeLabel(res.Commit))
 	return nil
 }
 

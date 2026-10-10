@@ -8,7 +8,7 @@ import "testing"
 // 为什么这一处需要测试：`platformProjectEnv` 那张表全是 ASCII 字面量，
 // 容易让人以为「平台值必然是 ASCII、大小写映射不可能分叉」。**那张表只管回退路径**——
 // `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM` 是任意用户输入，且结果会进
-// `.trellis/.runtime/sessions/<key>.json`，是落盘格式的一部分。
+// `.specrune/.runtime/sessions/<key>.json`，是落盘格式的一部分。
 func TestDetectPlatformFullCaseMapping(t *testing.T) {
 	cases := []struct {
 		name string

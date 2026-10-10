@@ -1,0 +1,11 @@
+{"file":".specrune/tasks/10-09-journal-to-session-migration/research/04-migration-landing.md","reason":"import 落点与迁移机制限制"}
+{"file":".specrune/tasks/10-09-journal-to-session-migration/research/01-journal-format.md","reason":"旧 journal 条目格式与解析锚点"}
+{"file":".specrune/tasks/10-09-journal-to-session-migration/research/02-sessionrecord-write.md","reason":"记录格式与写侧契约"}
+{"file":".specrune/tasks/10-09-journal-to-session-migration/research/03-read-path-timeline.md","reason":"读侧路径与待删死代码"}
+{"file":".specrune/tasks/10-09-journal-to-session-migration/research/07-edge-cases.md","reason":"多开发者/无身份/畸形等边界"}
+{"file":".specrune/spec/backend/index.md","reason":"backend 开发规范总纲"}
+{"file":".specrune/spec/backend/directory-structure.md","reason":"目录结构与模块边界"}
+{"file":".specrune/spec/backend/disk-format.md","reason":"磁盘格式契约（本次重命名与迁移改写）"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"测试纪律"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"命令面契约（import 语义改动）"}
+

@@ -145,14 +145,14 @@ func ctxReq(id int, root, mode, key string) map[string]any {
 	}
 }
 
-// setDeveloper 改写 `.trellis/.developer`。
+// setDeveloper 改写 `.specrune/.developer`。
 //
 // 开发者身份是稳定段里唯一一处「改文件就改渲染结果」的字段，于是「响应变了/
 // 没变」可以直接判读「有没有重新构建上下文」——不需要给 BuildSessionContext
 // 装计数钩子。
 func setDeveloper(t *testing.T, root, name string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(root, ".trellis", ".developer"),
+	if err := os.WriteFile(filepath.Join(root, ".specrune", ".developer"),
 		[]byte("name="+name+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

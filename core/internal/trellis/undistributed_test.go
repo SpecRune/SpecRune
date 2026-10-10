@@ -88,12 +88,14 @@ func TestCollectUndistributedExcludesNonOrphanKeys(t *testing.T) {
 		// 待执行迁移的源（目录前缀）：rename-dir 的源是目录，清单记的是它下面的文件。
 		".pi/skills/specrune-meta/SKILL.md": "x",
 		// 受保护的用户数据。
-		".trellis/tasks/01-01-x/prd.md": "x",
-		".trellis/workspace/alice/j.md": "x",
+		".specrune/tasks/01-01-x/prd.md": "x",
+		".specrune/workspace/alice/j.md": "x",
+		// 逐会话记录（受保护 + 清单排除）：修 R7「不再分发」孤儿误报缺口。
+		".specrune/sessions/20261001T000000-aaaa.md": "x",
 		// 刻意不进清单的路径（hashExcludePatterns）。
-		".trellis/.version":    "x",
-		".trellis/.gitignore":  "x",
-		".trellis/spec/x/y.md": "x",
+		".specrune/.version":    "x",
+		".specrune/.gitignore":  "x",
+		".specrune/spec/x/y.md": "x",
 	}
 	skipPaths := []string{".pi/skipped"}
 

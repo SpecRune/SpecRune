@@ -77,7 +77,7 @@ parses the [workflow-state:*] blocks below.
 
 ## Core Principles
 
-1. Specs before code. Spec files under .trellis/spec/ describe how this
+1. Specs before code. Spec files under .specrune/spec/ describe how this
    project does things. Read the relevant ones before changing code.
 2. One active task at a time. The per-turn breadcrumb reports which task and
    its state.
@@ -90,13 +90,13 @@ parses the [workflow-state:*] blocks below.
 
 ### Developer Identity
 
-.trellis/.developer holds your name and is gitignored. Override with the
+.specrune/.developer holds your name and is gitignored. Override with the
 TRELLIS_DEVELOPER environment variable. Tasks record a creator and an
 assignee; assignee defaults to you.
 
 ### Spec System
 
-Specs under .trellis/spec/ are the contract between planning and execution.
+Specs under .specrune/spec/ are the contract between planning and execution.
 Curate implement.jsonl / check.jsonl so every sub-agent has the conventions
 and contracts it needs.
 
@@ -271,11 +271,11 @@ Verify every acceptance criterion in prd.md is backed by a passing test, then:
     specrune task archive <task>
 
 Archive flips the status to completed and moves the directory to
-.trellis/tasks/archive/<YYYY-MM>/. A canceled task keeps its status and its
+.specrune/tasks/archive/<YYYY-MM>/. A canceled task keeps its status and its
 empty completion date, and an already-set completedAt is never overwritten —
 that date is the day the work finished, not the day it was filed away.
 
-It also writes a decision record into .trellis/spec/<layer>/decisions/, extracted
+It also writes a decision record into .specrune/spec/<layer>/decisions/, extracted
 from the task's design.md — keeping the "why" is automatic, not something you
 write by hand. A design.md without an alternatives section yields no record and
 a warning; the archive itself still succeeds.

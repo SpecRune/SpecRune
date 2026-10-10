@@ -102,23 +102,23 @@ func backendSpecSection() string {
 	return "\n### Backend guidelines\n\n" +
 		"| File | What to document |\n" +
 		"|------|------------------|\n" +
-		"| " + bq(".trellis/spec/backend/directory-structure.md") + " | Where different file types go (routes, services, utils) |\n" +
-		"| " + bq(".trellis/spec/backend/database-guidelines.md") + " | ORM, migrations, query patterns, naming conventions |\n" +
-		"| " + bq(".trellis/spec/backend/error-handling.md") + " | How errors are caught, logged, and returned |\n" +
-		"| " + bq(".trellis/spec/backend/logging-guidelines.md") + " | Log levels, format, what to log |\n" +
-		"| " + bq(".trellis/spec/backend/quality-guidelines.md") + " | Code review standards, testing requirements |\n"
+		"| " + bq(".specrune/spec/backend/directory-structure.md") + " | Where different file types go (routes, services, utils) |\n" +
+		"| " + bq(".specrune/spec/backend/database-guidelines.md") + " | ORM, migrations, query patterns, naming conventions |\n" +
+		"| " + bq(".specrune/spec/backend/error-handling.md") + " | How errors are caught, logged, and returned |\n" +
+		"| " + bq(".specrune/spec/backend/logging-guidelines.md") + " | Log levels, format, what to log |\n" +
+		"| " + bq(".specrune/spec/backend/quality-guidelines.md") + " | Code review standards, testing requirements |\n"
 }
 
 func frontendSpecSection() string {
 	return "\n### Frontend guidelines\n\n" +
 		"| File | What to document |\n" +
 		"|------|------------------|\n" +
-		"| " + bq(".trellis/spec/frontend/directory-structure.md") + " | Component / page / hook organization |\n" +
-		"| " + bq(".trellis/spec/frontend/component-guidelines.md") + " | Component patterns, props conventions |\n" +
-		"| " + bq(".trellis/spec/frontend/hook-guidelines.md") + " | Custom hook naming and patterns |\n" +
-		"| " + bq(".trellis/spec/frontend/state-management.md") + " | State library, patterns, what goes where |\n" +
-		"| " + bq(".trellis/spec/frontend/type-safety.md") + " | Type conventions, type organization |\n" +
-		"| " + bq(".trellis/spec/frontend/quality-guidelines.md") + " | Linting, testing, accessibility |\n"
+		"| " + bq(".specrune/spec/frontend/directory-structure.md") + " | Component / page / hook organization |\n" +
+		"| " + bq(".specrune/spec/frontend/component-guidelines.md") + " | Component patterns, props conventions |\n" +
+		"| " + bq(".specrune/spec/frontend/hook-guidelines.md") + " | Custom hook naming and patterns |\n" +
+		"| " + bq(".specrune/spec/frontend/state-management.md") + " | State library, patterns, what goes where |\n" +
+		"| " + bq(".specrune/spec/frontend/type-safety.md") + " | Type conventions, type organization |\n" +
+		"| " + bq(".specrune/spec/frontend/quality-guidelines.md") + " | Linting, testing, accessibility |\n"
 }
 
 func bootstrapHowToSection() string {
@@ -229,7 +229,7 @@ func joinerPRDContent(developer string) string {
 	b.WriteString("- **Task lifecycle**: planning → in_progress → done → archive, under ")
 	b.WriteString(bq(DirWorkflow+"/"+DirTasks+"/") + ".\n")
 	b.WriteString("- **Session identity**: a session binds to a task; " + bq("specrune task current") + " shows ")
-	b.WriteString("the binding, " + bq("specrune session record") + " writes the journal entry at the end.\n\n")
+	b.WriteString("the binding, " + bq("specrune session record") + " writes the session record at the end.\n\n")
 	b.WriteString("### 2. Runtime mechanics (explain when they ask \"how does it know what to do\")\n\n")
 	b.WriteString("- **Session start** injects identity, git status, the session's active task, other active ")
 	b.WriteString("tasks, and the current workflow phase into the conversation.\n")
@@ -242,7 +242,7 @@ func joinerPRDContent(developer string) string {
 		{DirWorkflow + "/.runtime/sessions/<session>.json", "session active-task state (gitignored)"},
 		{DirWorkflow + "/" + DirTasks + "/<task>/{implement,check}.jsonl", "per-task context manifests"},
 		{DirWorkflow + "/" + DirSpec + "/", "project-wide conventions (source of truth)"},
-		{DirWorkflow + "/" + DirWorkspace + "/" + slug + "/journal-*.md", "their session log, rotated periodically"},
+		{DirWorkflow + "/" + DirSessions + "/<id>.md", "session records, one authoritative file per session"},
 	} {
 		b.WriteString("- " + bq(row[0]) + " — " + row[1] + "\n")
 	}
@@ -255,8 +255,8 @@ func joinerPRDContent(developer string) string {
 	b.WriteString("- Teaching them the business code is not your job in this onboarding; the README and their ")
 	b.WriteString("teammates handle that.\n\n")
 	b.WriteString("### 4. Their assigned work\n\n")
-	b.WriteString("- Check whether " + bq(DirWorkflow+"/"+DirWorkspace+"/"+slug+"/") + " already exists — if it ")
-	b.WriteString("does, that's their journal from another machine, which is worth mentioning.\n")
+	b.WriteString("- Check whether " + bq(DirWorkflow+"/"+DirSessions+"/") + " already exists — if it ")
+	b.WriteString("does, that's their session history from another machine, which is worth mentioning.\n")
 	b.WriteString("- Run " + bq("specrune task list --assignee "+developer) + " to show tasks assigned to them.\n")
 	b.WriteString("- Remind them that the \"My Tasks\" section appears in the session-start context on every ")
 	b.WriteString("new session.\n\n")

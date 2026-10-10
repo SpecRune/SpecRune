@@ -196,7 +196,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
 项目:
   init [--developer N] [--type T] [--package NAME=PATH]
                            [--pi] [--opencode] [--claude] [--codex]
-                           在当前目录建立 .trellis/ 结构
+                           在当前目录建立 .specrune/ 结构
                             --type: backend | frontend | fullstack，
                             留空按磁盘线索探测（探测不出按 fullstack）
                             --pi / --opencode / --claude / --codex 选宿主平台（可同给）；
@@ -216,9 +216,10 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   packages                 输出包与规范目录信息
   specs [--package PKG] [--check]  列出规范文件 / 校验规格内引用
   workflow [--list] [--template ID]
-                           列出/切换 .trellis/workflow.md 模板（native / tdd）
-  import [<路径>]          接管存量 Trellis 项目：全量备份 → 幂等补缺 → 报告
-  import --restore         从接管备份（.backup-*）回拷，撤销接管改动
+                           列出/切换 .specrune/workflow.md 模板（native / tdd）
+  import [<路径>]          迁移存量 Trellis 项目：备份后结构化搬迁（.trellis
+                            → .specrune）或幂等补缺，随迁改写规则/平台/指针
+  import --restore         从迁移备份（.backup-*）回拷，撤销改动
 
 任务:
   task create <标题> --slug <S> --description <描述>
@@ -242,7 +243,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   task set-status <任务> <状态> [--note <文本>]
 
 会话:
-  session record --title <标题>  把本轮会话记入 journal 并更新 index.md
+  session record --title <标题>  把本轮会话写成逐会话记录
                     [--summary S] [--commit oid,...] [--change X] [--test Y]
                     [--next-step Z] [--package P] [--branch B] [--no-commit]
   session log [-n <条数>]        读回会话时间线（最近会话摘要，默认 3 条）
@@ -266,7 +267,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
              [--allow-downgrade] 允许降级
              [--migrate]       应用待处理的路径迁移
              [-y|--yes]        非交互 shell 里明确同意，跳过「继续？」确认
-  uninstall [-y] [--dry-run]  移除本工具写入的全部文件与 .trellis/
+  uninstall [-y] [--dry-run]  移除本工具写入的全部文件与 .specrune/
   ablate [-y] [--dry-run]     临时抹掉全部痕迹（可精确还原，用于对照实验）
   restore [-y] [--dry-run]    从 ablate 事务精确还原
 
@@ -471,9 +472,9 @@ func flagUsage(fs *flag.FlagSet) string {
 
 // repoRoot 解析仓库根。
 //
-// 顺序：显式 --repo → 环境变量 → 从当前目录向上找 `.trellis/`。
+// 顺序：显式 --repo → 环境变量 → 从当前目录向上找 `.specrune/`。
 // 找不到时返回当前目录（而不是报错），让具体命令给出更贴切的提示——
-// 「没有 .trellis」和「任务不存在」是两个不同的诊断。
+// 「没有 .specrune」和「任务不存在」是两个不同的诊断。
 // 出口统一过 NormalizeRepoRoot（§55）：三个来源都归一到真实形态
 // （symlink 解析 + 大小写归一），落盘路径不携带进入形态。
 func (a *App) repoRoot(flags *argSet) string {
@@ -493,7 +494,7 @@ func (a *App) repoRoot(flags *argSet) string {
 	return trellis.NormalizeRepoRoot(trellis.FindRepoRoot(a.Cwd))
 }
 
-// requireRepo 在需要 `.trellis/` 存在的命令里做前置校验。
+// requireRepo 在需要 `.specrune/` 存在的命令里做前置校验。
 func (a *App) requireRepo(flags *argSet) (string, error) {
 	root := a.repoRoot(flags)
 	if info, err := os.Stat(trellis.WorkflowDir(root)); err != nil || !info.IsDir() {

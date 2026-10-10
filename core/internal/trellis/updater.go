@@ -51,7 +51,7 @@ const (
 	// ChangeNoLongerDistributed 表示清单里有、但本次模板集合里没有。
 	//
 	// 注意这个状态**只陈述清单事实**，不替清单断言所有权：清单里的一条可能
-	// 是本工具写过、后来停分发的文件，也可能是 InitializeHashes 对 `.trellis/`
+	// 是本工具写过、后来停分发的文件，也可能是 InitializeHashes 对 `.specrune/`
 	// 无差别递归扫描扫进去的、工具从没写过的文件（templatehash.go:282）。
 	// 两种来源的对外文案都不能说「本工具曾分发过」。
 	ChangeNoLongerDistributed ChangeStatus = "no-longer-distributed"
@@ -158,7 +158,7 @@ func AnalyzeChanges(cwd string, hashes TemplateHashes, templates map[string]stri
 // 于是它的清单条目既走不到 user-deleted 分支（那条分支要求路径先在 templates
 // 里），也不会被任何一桶收下——它对 update 完全隐形。没有写入方、没有读取方、
 // 没有报告，只有 uninstall 将来按清单逐条 unlink 时才会碰到。
-// 这个缺陷在本仓库已发作两次（specrune-channel 孤儿、`.trellis/agents` 死条目），
+// 这个缺陷在本仓库已发作两次（specrune-channel 孤儿、`.specrune/agents` 死条目），
 // 两次都是人工清理；机制不修，第三次还会来，且症状相同。
 //
 // 排除三类**不是孤儿**的差集条目，每一类都会让报告变成噪声：
@@ -270,7 +270,7 @@ func configLineIter(content string, fn func(line, trimmed string) bool) {
 	}
 }
 
-// LoadUpdateSkipPaths 从 `.trellis/config.yaml` 读出 update.skip 列表。
+// LoadUpdateSkipPaths 从 `.specrune/config.yaml` 读出 update.skip 列表。
 //
 // 为什么是行扫描而不是 `ParseYAMLSubset`——以下都是**实测**结论
 // （2026-10-06 复核 `DefaultConfigYAML()` 与六种边界形态，逐条跑过）：
@@ -827,7 +827,7 @@ func applyRename(cwd string, item MigrationItem, action MigrationAction) error {
 			return err
 		}
 		// 就地留一份 .backup：用户想把自己改过的地方和新的模板对照时，
-		// 从 `.trellis/.backup-*/` 里翻要容易放弃得多。
+		// 从 `.specrune/.backup-*/` 里翻要容易放弃得多。
 		if err := os.WriteFile(newPath+".backup", raw, 0o644); err != nil {
 			return err
 		}
@@ -1007,7 +1007,7 @@ func versionSegments(v string) []int {
 // config.yaml 的用户段落
 // =============================================================================
 
-// PreserveExistingConfigSections 把用户在 `.trellis/config.yaml` 里新增的顶层
+// PreserveExistingConfigSections 把用户在 `.specrune/config.yaml` 里新增的顶层
 // 段落追加到模板内容上。
 //
 // 为什么必须做：init 会往 config.yaml 里追加 monorepo 的包声明

@@ -21,29 +21,29 @@ func writeCheckFixture(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	mustWrite(".trellis/spec/backend/index.md", "# Backend\n\n"+
+	mustWrite(".specrune/spec/backend/index.md", "# Backend\n\n"+
 		"## Guidelines Index\n\n"+
 		"| 文件 | 覆盖 |\n"+
 		"|------|------|\n"+
 		"| [error-handling](./error-handling.md) | 错误 |\n"+
 		"| [ghost](./ghost.md) | 不存在 |\n")
-	mustWrite(".trellis/spec/backend/error-handling.md", "# 错误处理\n\n"+
-		"帧错误见 `ipc/frame.go`，用法错误见 `internal/cli/cli.go`，约定见 `.trellis/config.yaml`。\n"+
+	mustWrite(".specrune/spec/backend/error-handling.md", "# 错误处理\n\n"+
+		"帧错误见 `ipc/frame.go`，用法错误见 `internal/cli/cli.go`，约定见 `.specrune/config.yaml`。\n"+
 		"依赖纪律见 `golang.org/x/sys`；任务工件见 `implement.jsonl`、`task.json`、`check.jsonl`。\n"+
 		"依据 §3 与 §10；编号 §9 尚不存在。\n"+
 		"笔记在 `.agents/notes/implemented/architecture/2026-09-23-x.md`。\n"+
 		"命令例子 `go test ./...` 与 URL `https://example.com/a.md` 不应被报。\n")
 	mustWrite("core/internal/ipc/frame.go", "package ipc\n")
 	mustWrite("core/internal/cli/cli.go", "package cli\n")
-	mustWrite(".trellis/config.yaml", "session_auto_commit: false\n")
-	mustWrite(".trellis/tasks/09-26-demo/prd.md", "# demo\n")
-	mustWrite(".trellis/tasks/09-26-demo/implement.jsonl", "")
+	mustWrite(".specrune/config.yaml", "session_auto_commit: false\n")
+	mustWrite(".specrune/tasks/09-26-demo/prd.md", "# demo\n")
+	mustWrite(".specrune/tasks/09-26-demo/implement.jsonl", "")
 	// 归档任务在深度 3（tasks/archive/<YYYY-MM>/<任务>/），比活跃任务深两级。工件在
 	// 归档任务里放齐，是为了让「活跃任务为 0 时仍能解析」成为可构造的场景——旧 glob
 	// 只扫深度 1，那个时段它恒为空，任务工件引用一条都解析不了。
-	mustWrite(".trellis/tasks/archive/2026-09/09-25-old/task.json", "{}\n")
-	mustWrite(".trellis/tasks/archive/2026-09/09-25-old/implement.jsonl", "")
-	mustWrite(".trellis/tasks/archive/2026-09/09-25-old/check.jsonl", "")
+	mustWrite(".specrune/tasks/archive/2026-09/09-25-old/task.json", "{}\n")
+	mustWrite(".specrune/tasks/archive/2026-09/09-25-old/implement.jsonl", "")
+	mustWrite(".specrune/tasks/archive/2026-09/09-25-old/check.jsonl", "")
 	mustWrite("docs/需求规格.md", "# 规格\n\n## 3. 系统架构\n\n## 10. 工程约束\n")
 	return root
 }
@@ -65,7 +65,7 @@ func TestCheckSpecRefsFindsDangling(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 三类各一个悬空点：ghost.md（index-ref）、§9（section-ref）、.agents/notes（path-ref）
-	if got := findProblems(problems, RefKindIndex, ".trellis/spec/backend/ghost.md"); len(got) != 1 {
+	if got := findProblems(problems, RefKindIndex, ".specrune/spec/backend/ghost.md"); len(got) != 1 {
 		t.Fatalf("应报 ghost.md 的 index-ref，实际: %+v", problems)
 	}
 	if got := findProblems(problems, RefKindSection, "§9"); len(got) != 1 {
@@ -83,7 +83,7 @@ func TestCheckSpecRefsFindsDangling(t *testing.T) {
 	}
 	// 解析基准链：core/ 相对、core/internal/ 相对与仓库相对都该命中，不该出现在问题里
 	for _, p := range problems {
-		if p.Ref == "ipc/frame.go" || p.Ref == "internal/cli/cli.go" || p.Ref == ".trellis/config.yaml" {
+		if p.Ref == "ipc/frame.go" || p.Ref == "internal/cli/cli.go" || p.Ref == ".specrune/config.yaml" {
 			t.Fatalf("可解析引用被误报: %+v", p)
 		}
 		if p.Ref == "golang.org/x/sys" {
@@ -105,7 +105,7 @@ func TestCheckSpecRefsFindsDangling(t *testing.T) {
 // 夹具里那个活跃任务意外兜住。
 func TestTaskArtifactsResolveWithNoActiveTask(t *testing.T) {
 	root := writeCheckFixture(t)
-	active := filepath.Join(root, filepath.FromSlash(".trellis/tasks/09-26-demo"))
+	active := filepath.Join(root, filepath.FromSlash(".specrune/tasks/09-26-demo"))
 	if err := os.RemoveAll(active); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestBareFilenamesAreChecked(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mustWriteSpec(".trellis/spec/backend/bare.md",
+	mustWriteSpec(".specrune/spec/backend/bare.md",
 		"# 裸文件名\n\n存在：`prd.md`、`index.md`、`config.yaml`、`task.json`。\n"+
 			"缺失：`nosuchbare.md`、`ghostartifact.json`。\n")
 
@@ -188,9 +188,9 @@ func TestCheckSpecRefsClean(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rewrite(".trellis/spec/backend/index.md", "| [ghost](./ghost.md) | 不存在 |\n", "")
-	rewrite(".trellis/spec/backend/error-handling.md", "编号 §9 尚不存在", "编号 §10 已存在")
-	rewrite(".trellis/spec/backend/error-handling.md",
+	rewrite(".specrune/spec/backend/index.md", "| [ghost](./ghost.md) | 不存在 |\n", "")
+	rewrite(".specrune/spec/backend/error-handling.md", "编号 §9 尚不存在", "编号 §10 已存在")
+	rewrite(".specrune/spec/backend/error-handling.md",
 		"笔记在 `.agents/notes/implemented/architecture/2026-09-23-x.md`。\n", "")
 	problems, err := CheckSpecRefs(root)
 	if err != nil {
@@ -285,7 +285,7 @@ func TestPathExampleRuleIsNarrow(t *testing.T) {
 // 两者互不串味。
 func TestCheckSpecRefsSeparatesExamplesFromRealErrors(t *testing.T) {
 	root := writeCheckFixture(t)
-	p := filepath.Join(root, ".trellis", "spec", "backend", "error-handling.md")
+	p := filepath.Join(root, ".specrune", "spec", "backend", "error-handling.md")
 	body := "归档落到 `archive/<YYYY-MM>/`；归档月写错成 `archive/2099-99/` 才是错。\n" +
 		"宿主钩子 `session/prompt` 不是路径；错路径 `internal/console` 要报。\n"
 	raw, err := os.ReadFile(p)
@@ -320,17 +320,17 @@ func TestCheckSpecRefsSeparatesExamplesFromRealErrors(t *testing.T) {
 	}
 }
 
-// runartifactFixture 给 writeCheckFixture 补上 `.trellis/.gitignore` 与引用运行期
+// runartifactFixture 给 writeCheckFixture 补上 `.specrune/.gitignore` 与引用运行期
 // 目录的规格文件。返回三个运行期目录引用的 token（覆盖两种写法：以仓库根为基准
-// 的 `.trellis/.specrune/`，与以 `.trellis/` 为基准的 `.specrune/`）。
+// 的 `.specrune/.state/`，与以 `.specrune/` 为基准的 `.state/`）。
 func runtimeArtifactFixture(t *testing.T) (string, []string) {
 	t.Helper()
 	root := writeCheckFixture(t)
-	writeSpecFile(t, root, ".trellis/.gitignore", ".developer\n.runtime/\n.specrune/\n")
+	writeSpecFile(t, root, ".specrune/.gitignore", ".developer\n.runtime/\n.state/\n")
 	toks := []string{
-		".trellis/.specrune/",
-		".trellis/.specrune/snapshots/",
-		".specrune/",
+		".specrune/.state/",
+		".specrune/.state/snapshots/",
+		".state/",
 	}
 	var b strings.Builder
 	b.WriteString("# 运行期目录\n\n快照写 ")
@@ -341,7 +341,7 @@ func runtimeArtifactFixture(t *testing.T) (string, []string) {
 		b.WriteString("`" + tok + "`")
 	}
 	b.WriteString("。\n")
-	writeSpecFile(t, root, ".trellis/spec/backend/runtime-artifact.md", b.String())
+	writeSpecFile(t, root, ".specrune/spec/backend/runtime-artifact.md", b.String())
 	return root, toks
 }
 
@@ -365,7 +365,7 @@ func TestRuntimeArtifactRefIsExample(t *testing.T) {
 			t.Errorf("IsExampleRef 对 %q 应为真: %+v", tok, got[0])
 		}
 		// R3：归类理由必须逐条可审计，不能只给一个 kind。
-		for _, want := range []string{"gitignore", ".trellis/.gitignore", "当前不存在"} {
+		for _, want := range []string{"gitignore", ".specrune/.gitignore", "当前不存在"} {
 			if !strings.Contains(got[0].Message, want) {
 				t.Errorf("%q 的 message 必须含 %q，实际 %q", tok, want, got[0].Message)
 			}
@@ -382,8 +382,8 @@ func TestRuntimeArtifactRefIsExample(t *testing.T) {
 // `ghost.go` 都是「被误加进 .gitignore 的源文件」这一形态——它们不是运行期命名
 // 空间，缺失就是写错了引用。
 //
-// **`.trellis/.developer` 刻意测不了**：它压根进不了检查管线——
-// `filepath.Ext(".trellis/.developer")` 返回 `.developer`，不在 `specKnownExt` 内，
+// **`.specrune/.developer` 刻意测不了**：它压根进不了检查管线——
+// `filepath.Ext(".specrune/.developer")` 返回 `.developer`，不在 `specKnownExt` 内，
 // 于是 `pathLikeToken` 直接判否。所以「`.developer` 缺失要报真错误」这条要求在
 // 当前 token 过滤规则下**不可能被构造出来**（详见任务报告）。文件型规则的判据
 // 只能拿别的 token 来钉。
@@ -394,17 +394,17 @@ func TestRuntimeArtifactRefIsExample(t *testing.T) {
 // 豁免的那一类。这里记下这条已知边界，而不是写一条用例把它当成期望行为。
 func TestRuntimeArtifactRuleIsNarrow(t *testing.T) {
 	root, _ := runtimeArtifactFixture(t)
-	// 文件型规则：`.trellis/` 层的 `generated.md`，与根层的 `ghost.go`
+	// 文件型规则：`.specrune/` 层的 `generated.md`，与根层的 `ghost.go`
 	writeSpecFile(t, root, ".gitignore", "ghost.go\n")
-	writeSpecFile(t, root, ".trellis/.gitignore", ".developer\n.runtime/\n.specrune/\ngenerated.md\n")
-	writeSpecFile(t, root, ".trellis/spec/backend/runtime-artifact.md",
-		"# 反例\n\n缺失的源文件 `.trellis/generated.md` 与 `ipc/ghost.go` 都要报。\n")
+	writeSpecFile(t, root, ".specrune/.gitignore", ".developer\n.runtime/\n.state/\ngenerated.md\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/runtime-artifact.md",
+		"# 反例\n\n缺失的源文件 `.specrune/generated.md` 与 `ipc/ghost.go` 都要报。\n")
 
 	problems, err := CheckSpecRefs(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tok := range []string{".trellis/generated.md", "ipc/ghost.go"} {
+	for _, tok := range []string{".specrune/generated.md", "ipc/ghost.go"} {
 		if got := findProblems(problems, RefKindPath, tok); len(got) != 1 {
 			t.Errorf("%q 是真错误，应报 1 条 path-ref，实际: %+v", tok, got)
 		}
@@ -422,21 +422,21 @@ func TestRuntimeArtifactRuleIsNarrow(t *testing.T) {
 // （退化成「gitignored 就算」），本用例**必须红在这条断言上**。
 func TestRuntimeArtifactRuleRequiresCurrentAbsence(t *testing.T) {
 	root, _ := runtimeArtifactFixture(t)
-	specDir := filepath.Join(root, ".trellis", "spec", "backend")
+	specDir := filepath.Join(root, ".specrune", "spec", "backend")
 	ignore := newGitIgnoreChecker(root)
-	runtimeDir := filepath.Join(root, ".trellis", ".specrune", "snapshots")
+	runtimeDir := filepath.Join(root, ".specrune", ".state", "snapshots")
 	if err := os.MkdirAll(runtimeDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := pathExampleReason(root, specDir, ".trellis/.specrune/", ignore); ok {
-		t.Error(".trellis/.specrune/ 已存在时不该归为示例（「当前不存在」这一半失效）")
+	if _, ok := pathExampleReason(root, specDir, ".specrune/.state/", ignore); ok {
+		t.Error(".specrune/.state/ 已存在时不该归为示例（「当前不存在」这一半失效）")
 	}
-	if err := os.RemoveAll(filepath.Join(root, ".trellis", ".specrune")); err != nil {
+	if err := os.RemoveAll(filepath.Join(root, ".specrune", ".state")); err != nil {
 		t.Fatal(err)
 	}
-	reason, ok := pathExampleReason(root, specDir, ".trellis/.specrune/", ignore)
+	reason, ok := pathExampleReason(root, specDir, ".specrune/.state/", ignore)
 	if !ok {
-		t.Fatal(".trellis/.specrune/ 不存在且被 gitignore 覆盖，应归为示例")
+		t.Fatal(".specrune/.state/ 不存在且被 gitignore 覆盖，应归为示例")
 	}
 	if !strings.Contains(reason, "gitignore") {
 		t.Errorf("message 必须给出具体理由，实际 %q", reason)
@@ -454,55 +454,55 @@ func TestRuntimeArtifactRuleRequiresCurrentAbsence(t *testing.T) {
 func TestRuntimeArtifactRuleNeedsDirShapedToken(t *testing.T) {
 	root := writeCheckFixture(t)
 	writeSpecFile(t, root, ".gitignore", "probe/\n")
-	writeSpecFile(t, root, ".trellis/spec/backend/dirshaped.md",
-		"# 目录形态\n\n带尾斜杠的 `.trellis/probe/` 是运行期命名空间，"+
-			"不带尾斜杠的 `.trellis/probe` 不是。\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/dirshaped.md",
+		"# 目录形态\n\n带尾斜杠的 `.specrune/probe/` 是运行期命名空间，"+
+			"不带尾斜杠的 `.specrune/probe` 不是。\n")
 
 	problems, err := CheckSpecRefs(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := findProblems(problems, RefKindPathExample, ".trellis/probe/"); len(got) != 1 {
-		t.Errorf("带尾斜杠的 `.trellis/probe/` 应归为示例，实际: %+v", got)
+	if got := findProblems(problems, RefKindPathExample, ".specrune/probe/"); len(got) != 1 {
+		t.Errorf("带尾斜杠的 `.specrune/probe/` 应归为示例，实际: %+v", got)
 	}
-	if got := findProblems(problems, RefKindPath, ".trellis/probe"); len(got) != 1 {
-		t.Errorf("不带尾斜杠的 `.trellis/probe` 应报真错误，实际: %+v", got)
+	if got := findProblems(problems, RefKindPath, ".specrune/probe"); len(got) != 1 {
+		t.Errorf("不带尾斜杠的 `.specrune/probe` 应报真错误，实际: %+v", got)
 	}
-	if got := findProblems(problems, RefKindPathExample, ".trellis/probe"); len(got) != 0 {
-		t.Errorf("`.trellis/probe` 不该被归为示例（token 非目录形态）: %+v", got)
+	if got := findProblems(problems, RefKindPathExample, ".specrune/probe"); len(got) != 0 {
+		t.Errorf("`.specrune/probe` 不该被归为示例（token 非目录形态）: %+v", got)
 	}
 }
 
 // 判据⑤必须走**整条**基准链，不是一个基准。
 //
-// 夹具刻意把规格放在 `.trellis/spec/backend/`（基准链第 0 环），规则写成
-// **锚定**形态 `/.specrune/`（相对 `.trellis/` 锚定）。锚定是关键：
-// 无锚点规则（`.specrune/`，本仓真实写法）按任意层级匹配，于是**第一个**基准
-// `.trellis/spec/backend/` join 出的 `.specrune` 也照样命中——只试一个基准的
+// 夹具刻意把规格放在 `.specrune/spec/backend/`（基准链第 0 环），规则写成
+// **锚定**形态 `/.state/`（相对 `.specrune/` 锚定）。锚定是关键：
+// 无锚点规则（`.state/`，本仓真实写法）按任意层级匹配，于是**第一个**基准
+// `.specrune/spec/backend/` join 出的 `.state` 也照样命中——只试一个基准的
 // 实现在无锚点规则下看不出差别，这条用例也就白写。锚定规则把「必须换基准才能
 // 查到」变成可观测的差别。
 //
-// 反向的另一头也钉住：`.trellis/.specrune/` 只在仓库根基准下匹配锚定规则，
-// 第一个基准 join 出的 `.trellis/spec/backend/.trellis/.specrune` 匹配不上。
+// 反向的另一头也钉住：`.specrune/.state/` 只在仓库根基准下匹配锚定规则，
+// 第一个基准 join 出的 `.specrune/spec/backend/.specrune/.state` 匹配不上。
 func TestRuntimeArtifactRuleWalksWholeBaseChain(t *testing.T) {
 	root := writeCheckFixture(t)
-	writeSpecFile(t, root, ".trellis/.gitignore", "/.specrune/\n")
-	specDir := filepath.Join(root, ".trellis", "spec", "backend")
+	writeSpecFile(t, root, ".specrune/.gitignore", "/.state/\n")
+	specDir := filepath.Join(root, ".specrune", "spec", "backend")
 	ignore := newGitIgnoreChecker(root)
 
-	// 经 `.trellis/` 基准（基准链第 4 环）才匹配锚定规则
-	if _, ok := pathExampleReason(root, specDir, ".specrune/", ignore); !ok {
-		t.Error(".specrune/ 经 `.trellis/` 基准可解析为被忽略的运行期目录，应归为示例")
+	// 经 `.specrune/` 基准（基准链第 4 环）才匹配锚定规则
+	if _, ok := pathExampleReason(root, specDir, ".state/", ignore); !ok {
+		t.Error(".state/ 经 `.specrune/` 基准可解析为被忽略的运行期目录，应归为示例")
 	}
 	// 经仓库根基准匹配；第 0 环 join 出的深路径匹配不上
-	if _, ok := pathExampleReason(root, specDir, ".trellis/.specrune/", ignore); !ok {
-		t.Error(".trellis/.specrune/ 经仓库根基准可解析，应归为示例")
+	if _, ok := pathExampleReason(root, specDir, ".specrune/.state/", ignore); !ok {
+		t.Error(".specrune/.state/ 经仓库根基准可解析，应归为示例")
 	}
 	// 无锚点规则下同样成立（本仓真实形态）
 	root2 := writeCheckFixture(t)
-	writeSpecFile(t, root2, ".trellis/.gitignore", ".specrune/\n")
-	if _, ok := pathExampleReason(root2, specDir, ".specrune/", newGitIgnoreChecker(root2)); !ok {
-		t.Error("无锚点规则 `.specrune/` 下也应归为示例")
+	writeSpecFile(t, root2, ".specrune/.gitignore", ".state/\n")
+	if _, ok := pathExampleReason(root2, specDir, ".state/", newGitIgnoreChecker(root2)); !ok {
+		t.Error("无锚点规则 `.state/` 下也应归为示例")
 	}
 }
 
@@ -510,12 +510,12 @@ func TestRuntimeArtifactRuleWalksWholeBaseChain(t *testing.T) {
 //
 // 上半段证明「新加一条 gitignore 规则即自动覆盖」——同一个 token 在规则存在时
 // 归示例、规则不存在时报真错误，差别只来自规则文本。下半段证明多层读取：仓库根
-// 与 `.trellis/spec/backend/` 两层的规则都生效。硬编码 `.specrune` 字面量的
+// 与 `.specrune/spec/backend/` 两层的规则都生效。硬编码 `.state` 字面量的
 // 实现会在上半段整体失效。
 func TestGitIgnoreRuleIsReadNotHardcoded(t *testing.T) {
 	root := writeCheckFixture(t)
-	const probe = ".trellis/probe-scratch/notes.json"
-	writeSpecFile(t, root, ".trellis/spec/backend/probe.md",
+	const probe = ".specrune/probe-scratch/notes.json"
+	writeSpecFile(t, root, ".specrune/spec/backend/probe.md",
 		"# 探针\n\n运行期目录 `"+probe+"` 不存在。\n")
 
 	problems, err := CheckSpecRefs(root)
@@ -527,7 +527,7 @@ func TestGitIgnoreRuleIsReadNotHardcoded(t *testing.T) {
 	}
 
 	// 临时加一条从未出现在本仓任何 .gitignore 里的规则
-	writeSpecFile(t, root, ".trellis/.gitignore", "probe-scratch/\n")
+	writeSpecFile(t, root, ".specrune/.gitignore", "probe-scratch/\n")
 	problems, err = CheckSpecRefs(root)
 	if err != nil {
 		t.Fatal(err)
@@ -539,17 +539,17 @@ func TestGitIgnoreRuleIsReadNotHardcoded(t *testing.T) {
 		t.Fatalf("%q 不该再报真错误: %+v", probe, got)
 	}
 
-	// 多层读取：仓库根一层、`.trellis/spec/backend/` 一层
+	// 多层读取：仓库根一层、`.specrune/spec/backend/` 一层
 	writeSpecFile(t, root, ".gitignore", "rootprobe/\n")
-	writeSpecFile(t, root, ".trellis/spec/backend/.gitignore", "layerprobe/\n")
-	writeSpecFile(t, root, ".trellis/spec/backend/probe.md",
+	writeSpecFile(t, root, ".specrune/spec/backend/.gitignore", "layerprobe/\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/probe.md",
 		"# 探针\n\n运行期目录 "+probe+"、`rootprobe/cache.md`"+
-			"、`.trellis/spec/backend/layerprobe/x.md` 都不存在。\n")
+			"、`.specrune/spec/backend/layerprobe/x.md` 都不存在。\n")
 	problems, err = CheckSpecRefs(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tok := range []string{"rootprobe/cache.md", ".trellis/spec/backend/layerprobe/x.md"} {
+	for _, tok := range []string{"rootprobe/cache.md", ".specrune/spec/backend/layerprobe/x.md"} {
 		if got := findProblems(problems, RefKindPathExample, tok); len(got) != 1 {
 			t.Errorf("多层 gitignore 规则应让 %q 归示例，实际: %+v", tok, got)
 		}

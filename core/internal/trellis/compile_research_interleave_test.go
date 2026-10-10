@@ -30,13 +30,13 @@ func TestCompileResearchInterleavesPackages(t *testing.T) {
 	mid := func(title string) string { return strings.Repeat(title+" 内容行\n", 50) }
 	pkgs := []string{"backend", "desktop", "frontend", "guides"}
 	for _, pkg := range pkgs {
-		writeSpecFile(t, root, ".trellis/spec/"+pkg+"/index.md", mid("# "+pkg+" index"))
+		writeSpecFile(t, root, ".specrune/spec/"+pkg+"/index.md", mid("# "+pkg+" index"))
 	}
 	for i := 1; i <= 3; i++ {
-		writeSpecFile(t, root, fmt.Sprintf(".trellis/spec/backend/b%02d.md", i), mid(fmt.Sprintf("# backend b%02d", i)))
+		writeSpecFile(t, root, fmt.Sprintf(".specrune/spec/backend/b%02d.md", i), mid(fmt.Sprintf("# backend b%02d", i)))
 	}
 	for _, pkg := range pkgs[1:] {
-		writeSpecFile(t, root, ".trellis/spec/"+pkg+"/topic.md", mid("# "+pkg+" topic"))
+		writeSpecFile(t, root, ".specrune/spec/"+pkg+"/topic.md", mid("# "+pkg+" topic"))
 	}
 
 	res := compileFor(t, root, taskDir, "research")
@@ -47,7 +47,7 @@ func TestCompileResearchInterleavesPackages(t *testing.T) {
 	}
 	// 轮转保底：四个包的入口 index.md 都必须真正进注入块。
 	for _, pkg := range pkgs {
-		rel := ".trellis/spec/" + pkg + "/index.md"
+		rel := ".specrune/spec/" + pkg + "/index.md"
 		if !inlined[rel] {
 			t.Fatalf("包 %s 的入口 index.md 应进 Entries（§53 轮转保底）\nEntries: %v\nDropped: %v",
 				pkg, entryFiles(res), dropFiles(res))

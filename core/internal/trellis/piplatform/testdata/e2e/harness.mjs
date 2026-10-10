@@ -53,7 +53,7 @@ for (const [name, value] of [
   if (!value) die(`缺少环境变量 ${name}（见 extension_e2e_test.go 的前提契约）`);
 }
 if (!existsSync(BIN)) die(`SPECRUNE_BIN 指向的文件不存在: ${BIN}`);
-if (!existsSync(join(PROJECT, ".trellis"))) die(`假工程缺 .trellis/ 标记: ${PROJECT}`);
+if (!existsSync(join(PROJECT, ".specrune"))) die(`假工程缺 .specrune/ 标记: ${PROJECT}`);
 
 // 扩展源与本文件同仓库定位：testdata/e2e/ → ../../extension.ts。
 // 写相对路径而不是绝对路径：仓库可以整体移动、可以克隆到别的盘符，一次性脚本

@@ -10,7 +10,7 @@ import (
 )
 
 // 本文件锁住一条对外契约：**剪枝剪掉的每一条清单路径都必须出现在输出里**，
-// 且 `.trellis/` 侧那几条必须说清它们照样会被整目录处置。
+// 且 `.specrune/` 侧那几条必须说清它们照样会被整目录处置。
 //
 // 为什么值得单独一个文件：剪枝在三处发生（update / uninstall / ablate），而它
 // 是**写盘**动作——非 dry-run 下真的改 `.template-hashes.json`，撤销 uninstall
@@ -20,7 +20,7 @@ import (
 //
 // 夹具装两种「不可追溯」形态，因为它们走**两条不同的出口**：
 //
-//   - `.trellis/agents/zzz.md`：`InitializeHashes` 对 `.trellis/` 的无差别递归
+//   - `.specrune/agents/zzz.md`：`InitializeHashes` 对 `.specrune/` 的无差别递归
 //     扫描扫进来的、本工具从没生成过的文件。剪掉它撤掉的只是「这是本工具生成的」
 //     这句声明——**文件照样会被 uninstall 整树删掉、被 ablate 整棵搬进恢复事务**。
 //     报告若沿用「磁盘上的副本原地保留」那句话，对这一半条目就是**假的**，而用户
@@ -28,8 +28,8 @@ import (
 //   - `.agents/skills/zzz/SKILL.md`：平台侧，磁盘上碰巧存在的用户技能。它的副本
 //     确实原地保留，两类后果必须分开说。
 
-// trellisOrphan 是 `.trellis/` 侧不可追溯条目。
-const trellisOrphan = ".trellis/agents/zzz.md"
+// trellisOrphan 是 `.specrune/` 侧不可追溯条目。
+const trellisOrphan = ".specrune/agents/zzz.md"
 
 // platformOrphan 是平台侧不可追溯条目。
 const platformOrphan = ".agents/skills/zzz/SKILL.md"
@@ -89,7 +89,7 @@ func TestUpdateReportsBothUntraceableForms(t *testing.T) {
 	assertPrunedPathsListed(t, got, trellisOrphan, platformOrphan)
 
 	// 同一条路径只许出现一次。剪枝报告与差集报告都以 `· path` 呈现（标记刻意一致），
-	// 而 `.trellis/` 侧的条目在剪枝规则 1 收窄之前走的是差集报告。两条路径同时报，
+	// 而 `.specrune/` 侧的条目在剪枝规则 1 收窄之前走的是差集报告。两条路径同时报，
 	// 用户就会看到同一批文件被列两遍——而两处给的成因说法并不相同。
 	//
 	// 之所以断言「恰好一次」而不是「至少一次」：多一次就是重复报告，与剪掉几条无关。
@@ -136,14 +136,14 @@ func TestAblateReportsPrunedPaths(t *testing.T) {
 }
 
 // TestUninstallPlanDoesNotClaimUserFileAsOurs 是 R2 的主用例（需求规格 dry-run
-// 诚实性）：一个躺在 `.trellis/` 下、本工具从没生成过的文件，不得在卸载计划里
+// 诚实性）：一个躺在 `.specrune/` 下、本工具从没生成过的文件，不得在卸载计划里
 // 被呈现为本工具的受管文件。
 //
 // 契约拆成三条可机械断言的部分：
 //
 //  1. 该路径出现在「不可追溯剪枝」那块，且**不**出现在「将删除（N 项受管条目）」
 //     的清单里——剪枝在建计划之前跑，所以计划只可能包含追得到写入来源的条目。
-//  2. 计划里必须说清 `.trellis/` 里任何文件都会被删，包括「本工具从没生成过」的。
+//  2. 计划里必须说清 `.specrune/` 里任何文件都会被删，包括「本工具从没生成过」的。
 //     少了后半句，用户会以为除列举的几类之外的就都是本工具的，于是自己丢进去的
 //     笔记被删掉时毫无预警。
 func TestUninstallPlanDoesNotClaimUserFileAsOurs(t *testing.T) {
@@ -160,17 +160,17 @@ func TestUninstallPlanDoesNotClaimUserFileAsOurs(t *testing.T) {
 		t.Errorf("%s 不是本工具生成的，绝不能被列进「将删除」的受管条目里:\n%s", trellisOrphan, got)
 	}
 	if !strings.Contains(got, "任何你自己放进去、本工具从没生成过的东西") {
-		t.Errorf("卸载计划必须说清 .trellis/ 里不是本工具生成的文件也会被删:\n%s", got)
+		t.Errorf("卸载计划必须说清 .specrune/ 里不是本工具生成的文件也会被删:\n%s", got)
 	}
-	// `.trellis/` 侧剪枝条目的后果必须被单独限定，否则「原地保留」那句对它是假的。
+	// `.specrune/` 侧剪枝条目的后果必须被单独限定，否则「原地保留」那句对它是假的。
 	if !strings.Contains(got, "但它们仍会随整个 "+trellis.DirWorkflow+"/ 被整树删除") {
-		t.Errorf("剪掉 .trellis/ 条目必须说清文件照样会被整树删除:\n%s", got)
+		t.Errorf("剪掉 .specrune/ 条目必须说清文件照样会被整树删除:\n%s", got)
 	}
 }
 
 // TestAblatePlanSaysMovedNotDeleted 是 ablate 侧的对称用例。
 //
-// 措辞必须区分**搬**与**删**：ablate 把整棵 `.trellis/` 搬进恢复事务、restore
+// 措辞必须区分**搬**与**删**：ablate 把整棵 `.specrune/` 搬进恢复事务、restore
 // 能搬回来，把这个可逆操作说成删除，会让用户以为已经不可逆而放弃 ablate。
 func TestAblatePlanSaysMovedNotDeleted(t *testing.T) {
 	root, app := initProjectWithOrphans(t)
@@ -183,10 +183,10 @@ func TestAblatePlanSaysMovedNotDeleted(t *testing.T) {
 	got := out.String()
 
 	if !strings.Contains(got, "但它们仍会随整棵 "+trellis.DirWorkflow+"/ 被搬进恢复事务") {
-		t.Errorf("ablate 侧剪掉的 .trellis/ 条目必须说清是「搬进恢复事务」而非删除:\n%s", got)
+		t.Errorf("ablate 侧剪掉的 .specrune/ 条目必须说清是「搬进恢复事务」而非删除:\n%s", got)
 	}
 	if !strings.Contains(got, "它们会被搬走而不是删掉") {
-		t.Errorf("消融计划必须点明 .trellis/ 是被搬走而不是删掉:\n%s", got)
+		t.Errorf("消融计划必须点明 .specrune/ 是被搬走而不是删掉:\n%s", got)
 	}
 }
 
@@ -222,36 +222,36 @@ func TestPrintPrunedManifestKeys(t *testing.T) {
 
 // TestPruneNotesQualifiesBothGroups 锁住两组后果各自按需出现。
 //
-// 「.trellis/ 之外原地保留」与「.trellis/ 之内照样被整树处置」方向完全相反，
+// 「.specrune/ 之外原地保留」与「.specrune/ 之内照样被整树处置」方向完全相反，
 // 漏掉任一句都会让用户对某一批条目做出错误判断（前者是以为安全了，后者是
 // 以为不必抢救）。所以两组都必须出现，且各组只在非空时出现——只剪掉一侧时
 // 讲另一侧的处置，等于讲一件不会发生的事。
 func TestPruneNotesQualifiesBothGroups(t *testing.T) {
 	// 两组都在：两句都要出现。
-	both := pruneNotes([]string{".agents/x.md", ".trellis/notes.md"}, "…后果…")
+	both := pruneNotes([]string{".agents/x.md", ".specrune/notes.md"}, "…后果…")
 	joined := strings.Join(both, "\n")
 	if !strings.Contains(joined, "之外的 1 条") || !strings.Contains(joined, "原地保留") {
-		t.Errorf("`.trellis/` 之外那一条的「原地保留」必须说出来:\n%s", joined)
+		t.Errorf("`.specrune/` 之外那一条的「原地保留」必须说出来:\n%s", joined)
 	}
 	if !strings.Contains(joined, "里的 1 条") || !strings.Contains(joined, "…后果…") {
-		t.Errorf("`.trellis/` 里那一条的整目录后果必须说出来:\n%s", joined)
+		t.Errorf("`.specrune/` 里那一条的整目录后果必须说出来:\n%s", joined)
 	}
 
-	// 只有外侧：不得凭空讲 `.trellis/` 里的处置。
+	// 只有外侧：不得凭空讲 `.specrune/` 里的处置。
 	onlyOutside := pruneNotes([]string{".agents/x.md"}, "…后果…")
 	if strings.Contains(strings.Join(onlyOutside, "\n"), "⚠") {
-		t.Errorf("没有 .trellis/ 条目时不该输出那句警告:\n%v", onlyOutside)
+		t.Errorf("没有 .specrune/ 条目时不该输出那句警告:\n%v", onlyOutside)
 	}
 
 	// 只有内侧：不得凭空说「原地保留」——它对这一批一个都不适用，而用户很可能
 	// 就在那半句上停住并以为安全了。
-	onlyInside := pruneNotes([]string{".trellis/notes.md"}, "…后果…")
+	onlyInside := pruneNotes([]string{".specrune/notes.md"}, "…后果…")
 	inside := strings.Join(onlyInside, "\n")
 	if strings.Contains(inside, "原地保留") {
-		t.Errorf("没有 .trellis/ 之外的条目时不得说「原地保留」:\n%s", inside)
+		t.Errorf("没有 .specrune/ 之外的条目时不得说「原地保留」:\n%s", inside)
 	}
 	if !strings.Contains(inside, "…后果…") {
-		t.Errorf("`.trellis/` 里那一条的后果必须说出来:\n%s", inside)
+		t.Errorf("`.specrune/` 里那一条的后果必须说出来:\n%s", inside)
 	}
 
 	// 注记不得断言判据答不了的事实（R2 的硬约束，剪枝规则收窄后才真正成立）。

@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// newGapTestApp 初始化一个最小项目（不装平台资产，测试只关心 .trellis 数据层），
+// newGapTestApp 初始化一个最小项目（不装平台资产，测试只关心 .specrune 数据层），
 // 返回 app 与仓库根。git init 是 create/archive 的前置：base_branch 解析与
 // 归档校验都会碰 git，没有 .git 时行为会偏离真实使用。
 func newGapTestApp(t *testing.T) (*App, string, *strings.Builder) {
@@ -39,7 +39,7 @@ func TestTaskSetScope(t *testing.T) {
 	if err := app.cmdTask([]string{"set-scope", "scp", "backend"}); err != nil {
 		t.Fatalf("set-scope: %v", err)
 	}
-	raw, err := os.ReadFile(filepath.Join(root, ".trellis", "tasks", time.Now().Format("01-02")+"-scp", "task.json"))
+	raw, err := os.ReadFile(filepath.Join(root, ".specrune", "tasks", time.Now().Format("01-02")+"-scp", "task.json"))
 	if err != nil {
 		t.Fatalf("读 task.json: %v", err)
 	}

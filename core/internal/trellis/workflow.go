@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 )
 
-// 本文件解析 `.trellis/workflow.md`，并把「实时任务状态」映射成
+// 本文件解析 `.specrune/workflow.md`，并把「实时任务状态」映射成
 // 逐轮面包屑。上游的设计是：workflow.md 是**唯一**真值来源，
 // 脚本只做解析，不在代码里内置任何状态文案的兜底字典。
 // 本实现沿用这一点。

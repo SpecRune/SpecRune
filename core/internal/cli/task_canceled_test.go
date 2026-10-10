@@ -256,7 +256,7 @@ func TestSetMetaWritesKeyAndValue(t *testing.T) {
 // 四条形态都要覆盖，缺一不可：**只**测缺引用的话，键值校验被留在
 // requireRepo 之后照样全绿——那正是本任务改之前的样子（§35.3）。
 func TestSetMetaUsageBeatsEnvironmentError(t *testing.T) {
-	app := newHelpApp(t) // Cwd 是无 .trellis 的临时目录
+	app := newHelpApp(t) // Cwd 是无 .specrune 的临时目录
 
 	for _, args := range [][]string{
 		{"set-meta"},                     // 缺引用

@@ -1,0 +1,3 @@
+{"file":".trellis/tasks/10-08-session-record-store/research/current-state.md","reason":"现状锚点（file:line）与上游 #617/#562 方向，写读两侧改造点的依据"}
+{"file":".trellis/spec/backend/disk-format.md","reason":"新增 .trellis/sessions/ 记录目录、解除旧 index 跟踪，磁盘格式变更需按此规格登记"}
+{"file":".trellis/spec/backend/injection-chain.md","reason":"RECENT SESSIONS / JOURNAL 注入段切源后形状不变的契约"}

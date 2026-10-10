@@ -1,11 +1,11 @@
 ---
 name: specrune-spec-bootstrap
-description: Create or refresh .trellis/spec/ guidelines from the real codebase with a platform-neutral single-agent workflow. Use when bootstrapping project specs, reshaping spec boundaries by package and layer, or filling placeholder spec files with source-backed rules.
+description: Create or refresh .specrune/spec/ guidelines from the real codebase with a platform-neutral single-agent workflow. Use when bootstrapping project specs, reshaping spec boundaries by package and layer, or filling placeholder spec files with source-backed rules.
 ---
 
 # specrune-spec-bootstrap
 
-Use this to create or refresh `.trellis/spec/` guidelines from the codebase as
+Use this to create or refresh `.specrune/spec/` guidelines from the codebase as
 it actually exists. One capable agent owns the full loop: analyze the
 repository, choose the spec boundaries, write the docs, verify the result.
 
@@ -43,11 +43,11 @@ repository, choose the spec boundaries, write the docs, verify the result.
 - Do not write host-platform-specific instructions unless the project already
   standardizes on that platform.
 - Do not leave placeholder text, empty headings, or copied boilerplate in
-  `.trellis/spec/`.
+  `.specrune/spec/`.
 
 ## Done criteria
 
-- `.trellis/spec/` describes the project as it exists now.
+- `.specrune/spec/` describes the project as it exists now.
 - Each relevant package or layer has practical guidance with real examples.
 - Non-applicable template sections are removed.
 - `index.md` files match the final spec file set.
