@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 需求规格 §36 的端到端守护：终态语义改动必须让
+// req:task-lifecycle#terminal-state-done-merge 的端到端守护：终态语义改动必须让
 // `[workflow-state:completed]` 面包屑**真的渲染出来**。
 //
 // 为什么单独一个文件、且强调「真的」：本次要修的缺陷本身就是一层函数都正确、
@@ -151,7 +151,7 @@ func TestArchiveIsWhatClearsThePointer(t *testing.T) {
 	}
 }
 
-// TestCompletionDateIsNotRefreshed 钉「首次完成日期不可变」（§36）。
+// TestCompletionDateIsNotRefreshed 钉「首次完成日期不可变」（req:task-lifecycle#terminal-state-done-merge）。
 // 三条写入路径分别验证：finish 重跑、archive 事后、set-status 重写。
 func TestCompletionDateIsNotRefreshed(t *testing.T) {
 	root := newReachRepo(t)
@@ -185,7 +185,7 @@ func TestCompletionDateIsNotRefreshed(t *testing.T) {
 		t.Errorf("set-status completed 把 completedAt 从 %q 改成 %q", first, got)
 	}
 
-	// ③ 归档（§35.2 判据 2 曾用 !IsUnboundStatus，收窄后会覆盖日期——
+	// ③ 归档（req:task-lifecycle#cancel-decision-record 判据 2 曾用 !IsUnboundStatus，收窄后会覆盖日期——
 	// 这条断言就是那道回归的护栏）。
 	if _, err := ArchiveTask(root, ArchiveParams{
 		Ref:                  taskRef,
@@ -203,7 +203,7 @@ func TestCompletionDateIsNotRefreshed(t *testing.T) {
 	}
 }
 
-// TestArchivePreservesCanceledAndDate 顺带钉 §35 的既有裁决在 §36 之后仍成立：
+// TestArchivePreservesCanceledAndDate 顺带钉 req:task-lifecycle#task-cancel-and-setmeta 的既有裁决在 req:task-lifecycle#terminal-state-done-merge 之后仍成立：
 // canceled 归档不覆盖、且 completedAt 保持空。
 func TestArchivePreservesCanceledAndDate(t *testing.T) {
 	root := newReachRepo(t)
@@ -229,7 +229,7 @@ func TestArchivePreservesCanceledAndDate(t *testing.T) {
 	}
 }
 
-// TestLegacyDoneStatusStillReadable 钉 §36 的读侧兼容：老仓库里
+// TestLegacyDoneStatusStillReadable 钉 req:task-lifecycle#terminal-state-done-merge 的读侧兼容：老仓库里
 // `status: "done"` 的任务必须照常被认——进度计数不能倒退、MY TASKS 不能
 // 把它当在手工作。只做兼容，不是把 done 留在写路径上。
 func TestLegacyDoneStatusStillReadable(t *testing.T) {

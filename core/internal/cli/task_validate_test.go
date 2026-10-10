@@ -12,7 +12,7 @@ import (
 	"specrune/internal/trellis"
 )
 
-// 锁住 `task validate` 的退出码契约（需求规格 §45.4）。
+// 锁住 `task validate` 的退出码契约（req:cli-contract#task-validate-contract）。
 //
 // 判据是**同一份 problem 集合下两侧退出码一致**，不是「`--json` 能跑通」：
 // 输出形态是载荷的表现，退出码才是契约。修复前 json 侧对「有 problems」也返回 0，
@@ -59,7 +59,7 @@ func TestTaskValidateExitCodeIndependentOfOutputForm(t *testing.T) {
 				return
 			}
 			// 载荷必须完整：有 problems 时 ok:false 且清单非空。
-			// §45.4 要求退出码与载荷同时正确——只修退出码会把清单弄丢，那也是破契约。
+			// req:cli-contract#task-validate-contract 要求退出码与载荷同时正确——只修退出码会把清单弄丢，那也是破契约。
 			var parsed struct {
 				OK       bool     `json:"ok"`
 				Problems []string `json:"problems"`
@@ -108,8 +108,8 @@ func TestTaskValidateJSONProblemsReturnSilentExit(t *testing.T) {
 	}
 }
 
-// TestTaskValidateUsageBeatsEnvironmentError 覆盖 §45.4 契约表的第三行：
-// 缺任务引用 = 2，且**两种形态都是 2**——house rule（§45.3）对用法错同样成立，
+// TestTaskValidateUsageBeatsEnvironmentError 覆盖 req:cli-contract#task-validate-contract 契约表的第三行：
+// 缺任务引用 = 2，且**两种形态都是 2**——house rule（req:cli-contract#house-rule-exit-code）对用法错同样成立，
 // `--json` 不能把「用法错」降级成「有 problems」的 1。
 //
 // 断言点三个，不能只挑一个（error-handling.md）：① `*UsageError`；
@@ -144,7 +144,7 @@ func TestTaskValidateUsageBeatsEnvironmentError(t *testing.T) {
 
 // setupValidateTask 造一个任务目录，返回其 ref。
 //
-// 有 problems：写一份只有结论、没有备选方案章节的 design.md（§43 的判定）。
+// 有 problems：写一份只有结论、没有备选方案章节的 design.md（req:task-workflow#design-alias-convention 的判定）。
 // 无 problems：补上章节——**同一份夹具只差 design.md 的章节**，
 // 这样两个格子比的是判定结果，不是仓库长得不一样。
 func setupValidateTask(t *testing.T, root string, withProblems bool) string {

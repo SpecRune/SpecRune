@@ -5,7 +5,7 @@
 
 ---
 
-## Go 侧没有日志层——只有两个输出流
+## Go 侧没有日志层——只有两个输出流 {#two-output-streams}
 
 > **2026-09-29 全文重写。** 本文件上一版整节讲「用注入式 `log.Logger`，不用
 > 全局 logger」，并给出 `trellis/paths.go` 的 `ResolveRepoRoot`、
@@ -48,10 +48,10 @@ CLI stderr，开发者看 `SPECRUNE_PLUGIN_DEBUG`。真的出现第三个受众�
 > 同一纪律（2026-09-29 复核记录）。**「继续有效」这种措辞会被下一轮当成既成事实
 > 继续引用。退役段与生效段必须可区分。**
 
-## 注入链的观测口在 TS 侧
+## 注入链的观测口在 TS 侧 {#ts-observability}
 
 `SPECRUNE_PLUGIN_DEBUG=1` 时，桥把关键节点打到宿主 stderr，**这是注入链唯一的
-观测口**（需求规格 §13.3）：
+观测口**（req:cli-contract#env-contract-table）：
 
 - `trellis/piplatform/extension.ts:101` — `const DEBUG = process.env["SPECRUNE_PLUGIN_DEBUG"] === "1"`
 - `trellis/piplatform/extension.ts:103-104` — `debug(msg)` 包装函数
@@ -66,7 +66,7 @@ Go 侧**刻意不打日志**：桥是每轮对话都被拉起的短命进程，�
 进程级的稳定路径（写路径只有仓库内 `.specrune/.state/` 一层，
 见 storage-guidelines.md），也会在用户没开开关时静默堆积。
 
-## 什么必须记
+## 什么必须记 {#must-log}
 
 记在 **TS 侧 stderr**，全部由 `debug()` 包一层，开关关闭时零输出：
 
@@ -84,27 +84,27 @@ Go 侧**刻意不打日志**：桥是每轮对话都被拉起的短命进程，�
 
 > **2026-09-27 退役**：「探针与自愈（AF_UNIX 探测结果、套接字残骸清理、守护进程拉起）」
 > 与「仓库注册 / watch 触发」两类随守护进程删除**整体失效**——探针对象、套接字残骸、
-> 跨仓库注册表、fsnotify watcher 都不复存在（需求规格 §10.5 / §26.1）。
+> 跨仓库注册表、fsnotify watcher 都不复存在（req:engineering#windows-go-implementation / req:architecture#injection-bridge-process-shape）。
 > **留下的教训**：「探针 + 可操作报错，不静默降级」这条做法本身继续有效，
 > 只是探针对象没有了；stdio 管道在旧系统上同样可用，故无最低系统版本约束。
 > 另：上一版称生产日志写用户级缓存目录的 `daemon.log`，随 daemon
 > 整包删除——**没有常驻进程就没有进程级日志文件**。
 
-## 什么不记
+## 什么不记 {#must-not-log}
 
 - 每轮注入的正常成功（高频噪声，快照系统才是注入的可观测面，
-  需求规格 §4.4）。
+  req:injection-chain#injection-snapshot）。
 - 敏感内容：令牌、会话正文不进日志。
-- `--json` 路径的任何东西（机器输出禁止接触样式层，§20）。
+- `--json` 路径的任何东西（机器输出禁止接触样式层，req:cli-contract#cli-interaction-style）。
 
-## CLI 面向用户的部分
+## CLI 面向用户的部分 {#cli-user-facing}
 
 - 结果走 `App.Stdout`，错误走 `App.Stderr`；成功路径安静（Unix 惯例）。
 - **--json 是硬边界**：`cli.go:37-38` 明写「`--json` 路径不调用 `ui`」，
   机器输出里混进 ANSI 或人话都是契约破坏。
 - 错误消息规范见 error-handling.md——日志消息与用户消息是两个受众，不混用格式。
 
-## 前端（web/）——已随前端迁出废弃（2026-09-30）
+## 前端（web/）——已随前端迁出废弃（2026-09-30） {#web-retired}
 
 本仓库不再分发浏览器侧代码，此日志面随之消失；原节内容（SSE 解析失败
 丢弃当条、接口失败回退空默认值、异常不往 console 刷循环错误）已迁至

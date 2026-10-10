@@ -1,7 +1,7 @@
 package trellis
 
 // 会话记忆读侧：把逐会话记录（`.specrune/sessions/<id>.md`）按时间投影成结构化
-// 视图。读路径已收敛为**单代**（需求规格 §55）：旧 journal 不再参与运行期读取，
+// 视图。读路径已收敛为**单代**（req:sessions-memory#read-side-single-generation）：旧 journal 不再参与运行期读取，
 // 其解析只留在一次性转换器 legacyjournal.go 内。
 //
 // 写侧在 session.go（`session record`），读侧独立成文件：那里已 1150 行且职责是「写」，
@@ -70,7 +70,7 @@ var (
 // RecentTimeline 返回最近 limit 条会话，按投影序号**降序**（新的在前）。
 //
 // 投影 `#N` 是全局位置，不读全量就算不出新条目的序号。这是换存储层的既定代价
-// （§55），换来的是并行会话/worktree 合并无冲突。limit <= 0 时返回全部（降序）。
+// （req:sessions-memory#read-side-single-generation），换来的是并行会话/worktree 合并无冲突。limit <= 0 时返回全部（降序）。
 func RecentTimeline(repoRoot string, limit int) []TimelineEntry {
 	items := collectTimeline(repoRoot)
 	out := make([]TimelineEntry, 0, len(items))
@@ -120,7 +120,7 @@ type timelineItem struct {
 
 // collectTimeline 聚合逐会话记录，按时间稳定排序，投影 `#N`（旧→新，从 1 起）。
 //
-// 读侧已收敛为**单代**（需求规格 §55）：旧 journal 不再参与运行期读取，其解析
+// 读侧已收敛为**单代**（req:sessions-memory#read-side-single-generation）：旧 journal 不再参与运行期读取，其解析
 // 只留在一次性转换器 legacyjournal.go 内。迁移后 journal 语料已逐条变为记录。
 func collectTimeline(repoRoot string) []timelineItem {
 	var items []timelineItem

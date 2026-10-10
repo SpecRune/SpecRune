@@ -3,9 +3,9 @@ package cli
 // 锁 workflow 命令面「没有 --marketplace」的裁决（任务
 // 10-06-workflow-marketplace-flag-decision）。
 //
-// marketplace 模板源有意不做（需求规格 §6.2 / §3-12），历史上的 --marketplace
+// marketplace 模板源有意不做（req:scope#explicitly-not-in-scope / req:scope#what-is-in-scope），历史上的 --marketplace
 // 与 -m 被声明却只用于触发硬错误——恒不可用的 flag 是死面，已于 2026-10-06 删除。
-// 本文件防止它被当遗漏补回：补回的前提是先推翻 §6.2 的决策，而不是顺手加个 flag。
+// 本文件防止它被当遗漏补回：补回的前提是先推翻 req:scope#explicitly-not-in-scope 的决策，而不是顺手加个 flag。
 //
 // 断言锁的是契约形状而非 stdlib 文案：未定义 flag 走 parseFlagSet 的解析错误
 // 路径（Run → 退出码 1），不是 silentExit（那会把「拒绝」伪装成「已输出结果」）。
@@ -31,7 +31,7 @@ func TestWorkflowMarketplaceFlagIsGone(t *testing.T) {
 func assertUndefinedFlag(t *testing.T, err error, flagName string) {
 	t.Helper()
 	if err == nil {
-		t.Fatalf("%s 应被当作未定义 flag 拒绝（§6.2 有意不做），却解析成功了", flagName)
+		t.Fatalf("%s 应被当作未定义 flag 拒绝（req:scope#explicitly-not-in-scope 有意不做），却解析成功了", flagName)
 	}
 	var se *silentExit
 	if errors.As(err, &se) {

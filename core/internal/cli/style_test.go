@@ -1,10 +1,10 @@
 package cli
 
-// 视觉层的降级回归（§20.4 守护机制）。
+// 视觉层的降级回归（req:cli-contract#cli-style-guard 守护机制）。
 //
 // ui 包单测锁定样式引擎本身；本文件锁定的是 **cli 链路**：真实命令在
 // 非交互输出（测试注入的 buffer 即非 TTY）下必须零 ANSI，帮助页样式
-// 叠加不得改动 §14 契约文本。交互样式需要真终端，沿用 init_test.go
+// 叠加不得改动 req:cli-contract#cli-self-discovery-contract 契约文本。交互样式需要真终端，沿用 init_test.go
 // 顶部约定不在这里测。
 
 import (
@@ -17,7 +17,7 @@ import (
 	"specrune/internal/ui"
 )
 
-// TestPipedOutputHasNoANSI：关键子命令在重定向下输出零 ESC 序列（§20 降
+// TestPipedOutputHasNoANSI：关键子命令在重定向下输出零 ESC 序列（req:cli-contract#cli-interaction-style 降
 // 级矩阵硬要求）。覆盖首批评测面：根帮助、task create/list/current、
 // init 完成反馈，以及错误路径（stderr 也不得漏转义）。
 func TestPipedOutputHasNoANSI(t *testing.T) {
@@ -91,7 +91,7 @@ func TestNoColorDisablesANSI(t *testing.T) {
 // 见 json_style_test.go 的 TestStyledPathIsObservable——它专防这种空转。
 
 // TestRootHelpStylingKeepsContent：根帮助样式叠加的守护——styled 输出
-// 剥离 ANSI 后必须与 rootHelpText 逐字节一致（§14 文本逐字不变）。
+// 剥离 ANSI 后必须与 rootHelpText 逐字节一致（req:cli-contract#cli-self-discovery-contract 文本逐字不变）。
 // 与 help_test.go 的口径不同：那里验证覆盖度，这里验证「内容零漂移」。
 func TestRootHelpStylingKeepsContent(t *testing.T) {
 	styled := ui.NewEnvWith(nil, true, true, true).StyleHelp(rootHelpText)
@@ -105,7 +105,7 @@ func TestRootHelpStylingKeepsContent(t *testing.T) {
 }
 
 // TestStyledHelpFallsBackOnDumbTerminal：TERM=dumb 时帮助整块素面，
-// 无任何转义序列（§20 降级矩阵：dumb 终端零 ANSI）。
+// 无任何转义序列（req:cli-contract#cli-interaction-style 降级矩阵：dumb 终端零 ANSI）。
 func TestStyledHelpFallsBackOnDumbTerminal(t *testing.T) {
 	t.Setenv("TERM", "dumb")
 	app := newHelpApp(t)
@@ -119,6 +119,6 @@ func TestStyledHelpFallsBackOnDumbTerminal(t *testing.T) {
 	}
 }
 
-// 编译期锚点：cli 与 ui 共享同一 lipgloss 版本（§10.3 唯一样式依赖），
+// 编译期锚点：cli 与 ui 共享同一 lipgloss 版本（req:engineering#dependency-selection 唯一样式依赖），
 // 防止将来有人绕过 ui 直接引第二套样式库。
 var _ = lipgloss.NewStyle

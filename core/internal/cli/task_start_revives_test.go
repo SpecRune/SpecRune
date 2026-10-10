@@ -1,8 +1,8 @@
 package cli
 
-// `task start` 捡回 canceled 任务的端到端回归（需求规格 §41）。
+// `task start` 捡回 canceled 任务的端到端回归（req:task-workflow#task-start-revives-canceled）。
 //
-// §41 要消除的症状是「捡回一个被放弃的任务要两条命令的特定组合，而那个组合没人
+// req:task-workflow#task-start-revives-canceled 要消除的症状是「捡回一个被放弃的任务要两条命令的特定组合，而那个组合没人
 // 记得住」。因此这里的断言不是「状态翻过来了」，而是那条自然路径
 // `start → 干活 → finish` 全程畅通。
 //
@@ -17,7 +17,7 @@ import (
 	"specrune/internal/trellis"
 )
 
-// reviveNoteLine 是捡回时自动追加的那一行（§41 R2）。
+// reviveNoteLine 是捡回时自动追加的那一行（req:task-workflow#task-start-revives-canceled R2）。
 func reviveNoteLine() string {
 	return "- [" + trellis.Today() + "] 从 canceled 捡回"
 }
@@ -42,7 +42,7 @@ func cancelTask(t *testing.T, app *App, slug, dir, key, handwritten string) {
 // TestStartRevivesCanceledInOneCommand：AC1 + AC2 + R1/R2。
 //
 // 一条命令完成三件事：翻状态、绑指针、MY TASKS 重新出现。notes 逐字节保留旧
-// 内容并追加捡回记录——留痕是这一版与「只翻状态」的分界，丢了它等于覆盖掉 §35
+// 内容并追加捡回记录——留痕是这一版与「只翻状态」的分界，丢了它等于覆盖掉 req:task-lifecycle#task-cancel-and-setmeta
 // 立 canceled 时要保的那条历史。
 func TestStartRevivesCanceledInOneCommand(t *testing.T) {
 	app, _, dir, _ := newStatusTestTask(t, "revive")
@@ -68,7 +68,7 @@ func TestStartRevivesCanceledInOneCommand(t *testing.T) {
 	if got := readTaskJSON(t, dir)["notes"]; got != want {
 		t.Errorf("notes = %q, want %q", got, want)
 	}
-	// canceled 归档保持原状态（§35）——它已被翻成 in_progress，归档会写成 completed。
+	// canceled 归档保持原状态（req:task-lifecycle#task-cancel-and-setmeta）——它已被翻成 in_progress，归档会写成 completed。
 	// 反过来验：捡回后 completedAt 仍是空，没有把「做完的那天」凭空写上。
 	if got := readTaskJSON(t, dir)["completedAt"]; got != nil {
 		t.Errorf("捡回不该填 completedAt，实际 %v", got)
@@ -77,7 +77,7 @@ func TestStartRevivesCanceledInOneCommand(t *testing.T) {
 
 // TestStartOnCanceledThenFinishIsOpen：AC4 —— 本节要消除的那个症状。
 //
-// §41 之前这条路径被 FinishTask 挡死，所以「状态翻过来了」并不够：必须有一条
+// req:task-workflow#task-start-revives-canceled 之前这条路径被 FinishTask 挡死，所以「状态翻过来了」并不够：必须有一条
 // 用例真的把 finish 跑通，否则守卫一旦回到「拒绝一切」也照样绿。
 func TestStartOnCanceledThenFinishIsOpen(t *testing.T) {
 	app, _, dir, _ := newStatusTestTask(t, "open")

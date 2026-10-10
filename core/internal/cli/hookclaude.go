@@ -16,7 +16,7 @@ import (
 // 与 hook-serve 的分工：hook-serve 讲 LSP 帧（Pi / OpenCode 的常驻扩展主动
 // 发帧复用），hook-claude 讲宿主原生的事件模型——Claude Code 在 SessionStart
 // 与 UserPromptSubmit 时 spawn 一个一次性子进程，把事件 JSON 塞进 stdin、
-// 读 stdout 作注入块。per-call 哲学与 hook-serve 相同（§26.1）：每次调用
+// 读 stdout 作注入块。per-call 哲学与 hook-serve 相同（req:architecture#injection-bridge-process-shape）：每次调用
 // 一个新进程，没有状态需要保持新鲜。
 //
 // 两条铁律（任务 design §3）：
@@ -157,7 +157,7 @@ func (a *App) persistClaudeSessionID(sessionID, contextKey string) {
 	}
 }
 
-// hookClaudeHelp 打印 hook-claude 的用法（§14：帮助路径与 task 同构，
+// hookClaudeHelp 打印 hook-claude 的用法（req:cli-contract#cli-self-discovery-contract：帮助路径与 task 同构，
 // 不能是死胡同）。文本与命令表的一致性由 help_test 锁死。
 func (a *App) hookClaudeHelp() {
 	fmt.Fprint(a.Stdout, `specrune hook-claude — Claude Code 宿主的注入桥（内部）

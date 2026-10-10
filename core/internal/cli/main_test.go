@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestMain 唯一的职责：剥离仓库定位环境变量（规格 §10.4 测试隔离契约）。
+// TestMain 唯一的职责：剥离仓库定位环境变量（req:engineering#runtime-directory-retired 测试隔离契约）。
 //
 // repoRoot() 的解析顺序是 --repo → SPECRUNE_REPO → 从 Cwd 向上找。测试全靠
 // App.Cwd 指向 t.TempDir() 隔离，但在 SpecRune 自家会话（子代理）里跑 go test

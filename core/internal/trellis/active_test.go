@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 本文件锁定活跃任务绑定的身份守卫（配套 §5「会话身份三通道」）。
+// 本文件锁定活跃任务绑定的身份守卫（配套 req:architecture#data-contract「会话身份三通道」）。
 //
 // 历史背景：守卫曾只认 Platform/PlatformInput，裸终端按 errNoSessionIdentity
 // 的提示设置 TRELLIS_CONTEXT_ID（CLI 解析成显式 contextKey 经 IPC 传入）仍被

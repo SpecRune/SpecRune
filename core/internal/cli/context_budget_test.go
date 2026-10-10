@@ -9,7 +9,7 @@ import (
 	"specrune/internal/trellis"
 )
 
-// 本文件锁住 §4.4 的预算记账契约：没进正文的候选必须出现在 Dropped 里并带上
+// 本文件锁住 req:injection-chain#injection-snapshot 的预算记账契约：没进正文的候选必须出现在 Dropped 里并带上
 // 正确原因，进了正文的出现在 Entries 里。
 //
 // 回归背景：CompileContext 曾用 `strings.HasPrefix(m.Block, "[Trellis: not inlined")`

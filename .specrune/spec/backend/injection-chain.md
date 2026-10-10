@@ -10,7 +10,7 @@
 
 ---
 
-## 为什么这份规范是 code-spec
+## 为什么这份规范是 code-spec {#why-code-spec}
 
 注入链有四个**只有运行时才暴露**的耦合面：字节预算（超了 prompt 被截，症状是
 「规范没注入」）、候选裁剪（顺序依赖，无优先级）、`stable` 判定（错了快照语义
@@ -19,7 +19,7 @@
 
 ---
 
-## 1. 范围与触发
+## 1. 范围与触发 {#scope-and-triggers}
 
 | 何时读本文 | 典型动作 |
 |---|---|
@@ -34,7 +34,7 @@
 
 ---
 
-## 2. 签名
+## 2. 签名 {#signatures}
 
 ```go
 // trellis/sessionctx.go
@@ -79,7 +79,7 @@ func tddWorkflowMD() string                                         // workflowt
 
 ---
 
-## 3. 契约：三个 mode 与区块组成顺序
+## 3. 契约：三个 mode 与区块组成顺序 {#modes-and-blocks}
 
 `renderSessionMode`（`cli/context.go`）。合法 mode 表见 `sessionModes`
 （`cli/context.go`）——**渲染分发与用法校验读同一张表**，因此「加了 mode 却
@@ -108,7 +108,7 @@ func tddWorkflowMD() string                                         // workflowt
 >
 > 修前的形态：拼错的 `--mode` 不报错，只是多付一次 `BuildSessionContext` 的
 > git 采集（约 372ms）并返回全量块，退出码 **0**——一个「看似正常实则错误」的
-> 结果，正是 §16.2 反对的谎报成功。
+> 结果，正是 req:cli-contract#ipc-payload-contract 反对的谎报成功。
 
 ### 三个 mode 各自的区块顺序
 
@@ -133,7 +133,7 @@ SESSION CONTEXT (STABLE)
 ## DEVELOPER
 ## PACKAGES              ← 非空才追加
 ## RECENT SESSIONS       ← appendTimelineSection(:430-441)，无条目整段省略(:431-433)
-                          （数据源：逐会话记录 `.specrune/sessions/<id>.md` 单代，§55）
+                          （数据源：逐会话记录 `.specrune/sessions/<id>.md` 单代，req:sessions-memory#read-side-single-generation）
 ## PATHS
 ```
 
@@ -161,14 +161,14 @@ SESSION CONTEXT (VOLATILE)
 ### 为什么 stable / volatile 拆开
 
 `sessionctx.go:268-272` 原文：稳定段进宿主 systemPrompt 段（**前缀缓存安全**），
-易变段走 append-only 消息（需求规格 §4.3-1）。上游为此赔过 #533 → #541 → **#595**：
+易变段走 append-only 消息（req:injection-chain#injection-pipeline-hard-constraints）。上游为此赔过 #533 → #541 → **#595**：
 刷新动作打断了 prompt cache 前缀，缓存从 byte 0 失效。**症状表现为「成本上升」，
 与「内容陈旧」毫无关联**（`injection_invariants_test.go:80-89` 记录）。
 
 `split` 是渲染 `stable` + `volatile` 的**唯一实现**（`cli/context.go:186-192`）：
 一次 `BuildSessionContext` 后分两路渲染。**不要**为 stable 单独跑一次构建再调
 `BuildSessionContext`——每次都要跑 git（status / for-each-ref / log），两次调用
-等于把 git 成本翻倍，而逐轮注入超时预算只有 200ms（需求规格 §4.3-3）。
+等于把 git 成本翻倍，而逐轮注入超时预算只有 200ms（req:injection-chain#injection-pipeline-hard-constraints）。
 
 `SessionBuildOptions.SkipGit`（`:149-157`）就是为此存在：`mode=stable` 时 git 采集
 发生在**构建阶段**，白跑约 372ms。**代价必须记清**：开着它时默认 mode 实测约
@@ -176,7 +176,7 @@ SESSION CONTEXT (VOLATILE)
 
 ---
 
-## 4. 字节预算表
+## 4. 字节预算表 {#byte-budget-table}
 
 | 项 | 值 | 锚点 |
 |---|---|---|
@@ -197,7 +197,7 @@ SESSION CONTEXT (VOLATILE)
 
 ---
 
-## 5. 契约：候选构造与裁剪
+## 5. 契约：候选构造与裁剪 {#candidate-selection}
 
 ### 构造顺序（`trellis/context.go:299-318`）
 
@@ -255,7 +255,7 @@ SESSION CONTEXT (VOLATILE)
 
 ---
 
-## 6. 契约：快照的 `stable` 判定
+## 6. 契约：快照的 `stable` 判定 {#snapshot-stable}
 
 | 路径 | hash 来源 | `stable` 怎么来 | 落盘 |
 |---|---|---|---|
@@ -289,7 +289,7 @@ SESSION CONTEXT (VOLATILE)
 
 ---
 
-## 7. 契约：`[workflow-state:*]` 面包屑
+## 7. 契约：`[workflow-state:*]` 面包屑 {#workflow-state-breadcrumb}
 
 ### 取值链（`cli/context.go:426-469`）
 
@@ -315,7 +315,7 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 **只折 `no_task` 一档是有意的**（`:388`）：其余每档的动作指引（去修 `task.json` /
 修指针 / 任务自身）**指向不变**，折了会把「去修什么」也丢掉。
 `delegated` 替代 `no_task` 是因为 `no_task` 的建任务引导对在岗子代理**结构上到不了**
-（需求规格 §32.3）。
+（req:injection-runtime#workflow-state-decision）。
 
 ### 渲染分支（`BuildBreadcrumb`，`workflow.go:472-533`）
 
@@ -334,7 +334,7 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 8. `<workflow-state>` … `</workflow-state>` 包裹（`:527-531`）
 
 > **为什么 TaskID 为空时保留槽位**（`:506-518`）：填空串会产出 `Active task: ` 尾随
-> 空格。**填值而非删行**是需求规格 §42 的 R2：模板一个字都不动，删行会让 22 个
+> 空格。**填值而非删行**是 req:injection-chain#breadcrumb-task-placeholder 的 R2：模板一个字都不动，删行会让 22 个
 > 平台各自的 `workflow.md` 与 `disk-format.md` 的逐字契约漂移。
 
 ### 刻意不加哨兵注释
@@ -388,7 +388,7 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 
 ---
 
-## 8. 契约：workflow 模板两变体与两种占位符
+## 8. 契约：workflow 模板两变体与两种占位符 {#workflow-templates}
 
 ### 两变体
 
@@ -406,7 +406,7 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 
 | 占位符 | 语义 | 处理 | 计数 |
 |---|---|---|---|
-| `{task}` | **待填的模板槽位** | 逐轮渲染填成 `active.BreadcrumbID(root)`（`workflow.go:516-518`，需求规格 §42） | 三处副本共 **16 处**：native **6**（`trellis/scaffold.go:283/296/312/325/341/351`）、tdd **4**（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 **6**（`.specrune/workflow.md:139/152/168/181/197/207`）。**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` **不含**（`workflow.go:510-511` 明写「`no_task` / `delegated` 两块不含槽位」） |
+| `{task}` | **待填的模板槽位** | 逐轮渲染填成 `active.BreadcrumbID(root)`（`workflow.go:516-518`，req:injection-chain#breadcrumb-task-placeholder） | 三处副本共 **16 处**：native **6**（`trellis/scaffold.go:283/296/312/325/341/351`）、tdd **4**（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 **6**（`.specrune/workflow.md:139/152/168/181/197/207`）。**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` **不含**（`workflow.go:510-511` 明写「`no_task` / `delegated` 两块不含槽位」） |
 | `<task>` | **命令示例里的读法** | **不填** | 安装副本实测**命中 6 行、共 7 处**（`:209` 一行 2 个）：`:202`（completed）、`:209`（canceled，2 个）、`:210`（canceled）、`:212`（canceled）、`:322`、`:392`。**5 处在含槽位的块内**（202 / 209×2 / 210 / 212 = completed 1 + canceled 4），**另 2 处在步骤体里**（`:322` / `:392`）。模板侧另有 `scaffold.go:346,353,354,356,466,536` 与 `workflowtemplates.go:184,191,192,194,230,271` |
 
 **`<task>` 不填的理由**：填了就是改写**交付给模型的命令原文**，与「输出格式与上游
@@ -427,19 +427,19 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 
 结构自检 4 项：`## Phase Index` / 至少一个状态块 / `#### 1.0` / 每个状态块非空。
 
-`requiredStepReachability`（`:662`，需求规格 §40.3 R1「必做步可达性」）：
+`requiredStepReachability`（`:662`，req:task-workflow#validate-workflow-contract R1「必做步可达性」）：
 
 | 判据 | 行为 | 锚点 |
 |---|---|---|
 | `[required]` 识别 | 判据是**前缀** `[required` 而非整个字面量 —— native 把它包在反引号里、tdd 裸写 | `:27` |
-| 豁免 1 | 正文含 `specrune task create` 的步骤跳过 —— 它结构上不可能出现在自己阶段的块里。**判据是内容不是编号**：写死 `1.0` 同样错（需求规格 §39 R2 刚重编过 Phase 3 编号） | `:668-670` |
+| 豁免 1 | 正文含 `specrune task create` 的步骤跳过 —— 它结构上不可能出现在自己阶段的块里。**判据是内容不是编号**：写死 `1.0` 同样错（req:consistency#workflow-surface-consistency R2 刚重编过 Phase 3 编号） | `:668-670` |
 | 豁免 2 | 阶段不在 `phaseStatuses` 表里 → 无判据，`continue`。方向是**漏报，可接受**；硬报假阳性会让用户学会忽略整条检查 | `:671-677` |
 | 引用识别 | 三种写法都认：单点 / 并列（`, & and then`）/ 区间（`- – — to through`） | `:46-53` |
 | `rangeCites` | 端点按**字面**计入，**插值只在同阶段**做（跨阶段 `2.1-3.1` 会造出没人写过的 `3.0`） | `:766` |
 
 ---
 
-## 9. 校验与错误矩阵
+## 9. 校验与错误矩阵 {#validation-error-matrix}
 
 | 阶段 | 条件 | 结果 | 是否可观测 |
 |---|---|---|---|
@@ -460,7 +460,7 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 
 ---
 
-## 10. 正例 / 基例 / 反例
+## 10. 正例 / 基例 / 反例 {#examples}
 
 **正例**——加一个注入块：写在**内容归属**的那一段渲染函数里，并同批改
 `injection_invariants_test.go` 的体量闸门。
@@ -507,7 +507,7 @@ block = "<!-- trellis-hook-injected -->\n" + block
 
 ---
 
-## 11. 必测项与断言点
+## 11. 必测项与断言点 {#test-assertions}
 
 | 测试 | 断言点 | 文件 |
 |---|---|---|
@@ -531,7 +531,7 @@ block = "<!-- trellis-hook-injected -->\n" + block
 
 ---
 
-## 12. Wrong vs Correct：`Dropped` 的两个 `reason`
+## 12. Wrong vs Correct：`Dropped` 的两个 `reason` {#dropped-reasons}
 
 ```go
 // 错：把「为什么没注入」写进不可复用清单的 reason，

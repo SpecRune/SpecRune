@@ -167,7 +167,7 @@ func SetTaskMeta(taskDir, key, value string) error {
 	return WriteTaskJSON(path, data)
 }
 
-// SetStatusResult 是 set-status 的结构化结果（§15.2），人读与 --json 输出共用。
+// SetStatusResult 是 set-status 的结构化结果（req:task-lifecycle#set-status-contract），人读与 --json 输出共用。
 type SetStatusResult struct {
 	Status          string   `json:"status"`
 	CompletedAt     string   `json:"completedAt"`
@@ -179,7 +179,7 @@ type SetStatusResult struct {
 // SetTaskStatus 写任务状态，并按状态值联动完成日期、会话指针与备注追加。
 //
 // 与 SetTaskField 的差别是这三件事都由**状态值本身**决定，而不是让调用方
-// 逐个传参：终态即解绑、completedAt 跟随状态、备注只追加不覆盖（§15.2）。
+// 逐个传参：终态即解绑、completedAt 跟随状态、备注只追加不覆盖（req:task-lifecycle#set-status-contract）。
 // 让调用方自己组合这三步，迟早会出现「状态写了、指针没清」的半截状态——
 // 那种状态不会报错，只会让某个会话一直往一个已完成的任务上注入上下文。
 //
@@ -201,7 +201,7 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, er
 	res := &SetStatusResult{Status: status, Warnings: []string{}}
 	data["status"] = status
 	if IsTerminalStatus(status) {
-		// 首次完成日期不可变（§36）：已有 completedAt 时不覆盖。它表达的是
+		// 首次完成日期不可变（req:task-lifecycle#terminal-state-done-merge）：已有 completedAt 时不覆盖。它表达的是
 		// 「做完的那天」，不是「今天你又敲了一遍这个命令」。
 		if completionDateMissing(data) {
 			res.CompletedAt = Today()
@@ -211,7 +211,7 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, er
 		}
 	} else {
 		// 置空而不是留着旧日期：终态 → 进行中的回退要能逆干净，
-		// 否则 list 里会出现「状态在跑、完成日期已填」的自相矛盾（§15.2）。
+		// 否则 list 里会出现「状态在跑、完成日期已填」的自相矛盾（req:task-lifecycle#set-status-contract）。
 		data["completedAt"] = nil
 	}
 
@@ -236,7 +236,7 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, er
 	// 丢了绑定而状态没变，那是没有任何命令能自动收敛的半截状态。
 	// 清指针与 archive 同一行为，绝不在此处另写一份遍历逻辑。
 	//
-	// 解绑条件是 IsUnboundStatus 而非 IsTerminalStatus（§35）：取消的任务
+	// 解绑条件是 IsUnboundStatus 而非 IsTerminalStatus（req:task-lifecycle#task-cancel-and-setmeta）：取消的任务
 	// 没做完，但同样不该再往里注入上下文——留着指针就是那种半截状态。
 	if IsUnboundStatus(status) {
 		res.ClearedPointers = ClearTaskFromSessions(repoRoot, CanonicalTaskRefOrRaw(taskDir, repoRoot))
@@ -244,7 +244,7 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, er
 	return res, nil
 }
 
-// noteLine 生成一条备注行（§15.2 的 `- [YYYY-MM-DD] <text>` 形态）。
+// noteLine 生成一条备注行（req:task-lifecycle#set-status-contract 的 `- [YYYY-MM-DD] <text>` 形态）。
 func noteLine(note string) string {
 	return fmt.Sprintf("- [%s] %s", Today(), strings.TrimSpace(note))
 }
@@ -520,5 +520,5 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 // 会话记录的读写集中在 session.go（写）与 timeline.go（读）。
 //
 // 这里曾经住着一个 `AppendJournal`：它自己判断「活跃文件是否已达行数上限」，
-// 达了就轮转。journal 写入随 §51 的逐会话记录改造整体退役——不再追加、不再
-// 轮转；旧 journal 由 import 一次性迁移为记录（§54），运行期读路径不再读它。
+// 达了就轮转。journal 写入随 req:sessions-memory#session-record-authoritative 的逐会话记录改造整体退役——不再追加、不再
+// 轮转；旧 journal 由 import 一次性迁移为记录（req:sessions-memory#journal-to-session-conversion），运行期读路径不再读它。

@@ -739,7 +739,7 @@ function nbAsyncComplete(runId, { agent = "specrune-research", output = "NB-OK",
 
 // ── 21. NB 进程已退出但读不出成败词 → 收敛为 failed（不是等到超时，也不是谎报成功）──
 //
-// 规格 §30.3 允许「无证据收敛」的唯一情形，实机 DTO 形状：终态词表里没有 run 的
+// req:subagents#transport-adapter-seam 允许「无证据收敛」的唯一情形，实机 DTO 形状：终态词表里没有 run 的
 // 任何词（run 快照的 state 是 unknown 这类不可解码值），details.results 空，但
 // processTerminal.state 是 observed——NB 明确说子进程退出了，只是不给出可解码的
 // 成败证据。三个终态证据源（run 快照词 / results[] / 进程退出证明）里前两个交白卷，
@@ -806,19 +806,19 @@ function nbAsyncComplete(runId, { agent = "specrune-research", output = "NB-OK",
     `details=${JSON.stringify(r.details)} elapsed=${elapsed}ms text=${t.slice(0, 120)}`);
 }
 
-// ── 22. 子会话逐轮注入整体关闭（§32.4 不同病）：before_agent_start 返回 undefined ──
+// ── 22. 子会话逐轮注入整体关闭（req:injection-runtime#workflow-state-applicability 不同病）：before_agent_start 返回 undefined ──
 //
 // extension.ts 对子会话的 before_agent_start 短路（`if (childSession) return
-// undefined`）：pi 的子会话任务上下文唯一来源是 curated prompt（§4.5），逐轮
+// undefined`）：pi 的子会话任务上下文唯一来源是 curated prompt（req:injection-chain#subagent-dispatch），逐轮
 // 注入整体关闭——没有矛盾块，只有静默。此前这一行**无断言**：删掉它，其余
-// 各条照样全绿。§32 回补这条：子会话触发 before_agent_start 必须原样返回
+// 各条照样全绿。req:injection-runtime#workflow-state-consistency 回补这条：子会话触发 before_agent_start 必须原样返回
 // undefined，不产生任何注入。
 {
   const host = makeHost({});
   host.childHeader = "parent-xyz";
   host.sessionHandlers["session_start"](undefined, host.ctx); // 置 childSession 标记
   const out = await host.sessionHandlers["before_agent_start"]({ prompt: "hi" }, host.ctx);
-  check("递归闸门：子会话 before_agent_start 返回 undefined（§32.4 零逐轮注入）",
+  check("递归闸门：子会话 before_agent_start 返回 undefined（req:injection-runtime#workflow-state-applicability 零逐轮注入）",
     out === undefined, `returned ${JSON.stringify(out)}`);
 }
 

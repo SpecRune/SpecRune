@@ -357,7 +357,7 @@ func CuratedEntryCount(path string) (count int, exists bool) {
 type CreateParams struct {
 	Title       string
 	Description string
-	// Slug 必填：任务目录名的主体（ASCII 字母/数字/连字符），不做标题推导（§31）
+	// Slug 必填：任务目录名的主体（ASCII 字母/数字/连字符），不做标题推导（req:task-lifecycle#task-create-slug-required）
 	Slug     string
 	Assignee string
 	Priority string
@@ -668,11 +668,11 @@ type StartResult struct {
 	RelDir     string
 	Degraded   bool
 	StatusFlip bool
-	// Revived 表示本次 start 把一个 canceled 任务捡回了（§41 R1）。翻回时会
+	// Revived 表示本次 start 把一个 canceled 任务捡回了（req:task-workflow#task-start-revives-canceled R1）。翻回时会
 	// 自动往 notes 追加一条留痕，所以调用方据此提示用户补一句进度（R3）。
 	Revived bool
 	Branch  string
-	// Worktree 是本次 start 记录的 linked worktree 根绝对路径（§49）。非空
+	// Worktree 是本次 start 记录的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record）。非空
 	// 仅当本次确实写入；已有值时保持原样、不在此返回。
 	Worktree string
 	Warnings []string
@@ -782,11 +782,11 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 
 // recordStartState 把刚启动的任务移到 in_progress 并记录分支与 worktree 路径。
 //
-// 返回的 revived 表示这次搬动是**捡回**一个 canceled 任务（§41 R1）——它与
+// 返回的 revived 表示这次搬动是**捡回**一个 canceled 任务（req:task-workflow#task-start-revives-canceled R1）——它与
 // 常规启动的差别不在结果状态，而在「这个任务被放弃过」这条历史：翻状态会覆盖
 // 它，所以走留痕而不是让它消失。调用方据此提示用户补一句当前进度（R3）。
 //
-// worktree 是本次写入的 linked worktree 根绝对路径（§49）；主检出内不写、
+// worktree 是本次写入的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record）；主检出内不写、
 // 已有值不覆盖，故非空仅代表「这次真的写了」。
 func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived bool, branch string, worktree string, warnings []string) {
 	data, err := ReadJSONMap(taskJSON)
@@ -797,18 +797,18 @@ func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived b
 	changed := false
 
 	// 两条路径共用同一次读写，不为捡回另开旁路：planning → in_progress 是常规
-	// 开工，canceled → in_progress 是把放弃的任务捡回来（§41 R1）。此前只翻
+	// 开工，canceled → in_progress 是把放弃的任务捡回来（req:task-workflow#task-start-revives-canceled R1）。此前只翻
 	// planning，于是 start 一个 canceled 任务会绑上指针却留着 canceled，随后
-	// FinishTask 按 §35 把它挡死——捡回要两条命令，而那个组合没人记得住。
+	// FinishTask 按 req:task-lifecycle#task-cancel-and-setmeta 把它挡死——捡回要两条命令，而那个组合没人记得住。
 	if s := str(data["status"]); s == StatusPlanning || s == StatusCanceled {
 		data["status"] = StatusInProgress
 		flipped, revived = true, s == StatusCanceled
 		changed = true
 	}
 
-	// 留痕（§41 R2）：notes 是唯一现成的追加式载体，appendNote 保证已有内容
+	// 留痕（req:task-workflow#task-start-revives-canceled R2）：notes 是唯一现成的追加式载体，appendNote 保证已有内容
 	// 逐字节保留。非字符串的 notes 一律不覆盖，但要说出来——静默丢弃等于让
-	// 「捡回过」这条历史凭空消失，那正是 §35 立 canceled 时要保住的东西。
+	// 「捡回过」这条历史凭空消失，那正是 req:task-lifecycle#task-cancel-and-setmeta 立 canceled 时要保住的东西。
 	if revived {
 		const revivedNote = "从 canceled 捡回"
 		if existing, present := data["notes"]; !present || existing == nil {
@@ -839,7 +839,7 @@ func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived b
 	}
 
 	// worktree_path 与 branch 并列、同一纪律：只填空。它记的是「这个任务在哪棵树
-	// 开的工」——branch 只记分支名，切树不改它，所以两者不是一回事（§49）。
+	// 开的工」——branch 只记分支名，切树不改它，所以两者不是一回事（req:sessions-memory#task-worktree-path-record）。
 	// 判据用 MainWorktreeRoot：它只在 linked worktree 里返回非空（主检出返回空），
 	// 因此主检出天然不写；返回的主检出根只作探测器，写入的值是 repoRoot 本身。
 	if str(data["worktree_path"]) == "" {
@@ -878,11 +878,11 @@ type FinishResult struct {
 	Warnings    []string
 }
 
-// FinishTask 把当前会话的活跃任务标记为完成，并**保留**会话指针（§36）。
+// FinishTask 把当前会话的活跃任务标记为完成，并**保留**会话指针（req:task-lifecycle#terminal-state-done-merge）。
 //
 // 保留指针是刻意的。`[workflow-state:completed]` 块是逐轮注入里唯一提到
 // 「更新 spec」「提交」的通道，而它只在 status=completed **且指针存活**时渲染
-// ——面包屑的 status 只从指针得出。§36 之前这里只清指针、不改状态，于是
+// ——面包屑的 status 只从指针得出。req:task-lifecycle#terminal-state-done-merge 之前这里只清指针、不改状态，于是
 // completed 块从来没能出现过，workflow 声明为 required 的 3.3/3.4 执行率为 0。
 //
 // 指针的最终清理由 `task archive` 负责（清指针 + 移目录），两步构成两段式收尾。
@@ -994,7 +994,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	// 归档额外产生的文件（决策回写的 decisions 文件），要一并进提交 pathspec。
 	var decisionFiles []string
 
-	// 决策回写进规范树的 decisions/ 分区（上游 #597 / §44）。分两段：这里**抽取**
+	// 决策回写进规范树的 decisions/ 分区（上游 #597 / req:task-workflow#decision-writeback）。分两段：这里**抽取**
 	// （读 design.md、推断层、组装正文，纯读无副作用），落盘推迟到 moveDir 成功
 	// 之后（见下）。status 写入、子任务解链、mkdirAll、moveDir 每一个都可能中止
 	// 归档——落盘写在这四个里的任何一个之前，都会在规范树里留下一个指向从未归档
@@ -1023,10 +1023,10 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 				return nil, fmt.Errorf("%w\n  未归档：%s 保持原样。", err, repoRel(taskDir, repoRoot))
 			}
 
-			// 归档把在手工作收敛成 completed（§35.2 判据 2），但**不覆盖已有的
-			// completedAt**（§36）：首次完成日期是任务的历史事实，归档当天不是
-			// 那一天。§35.2 曾用 `!IsUnboundStatus(status)` 表达「不覆盖已终止状态」，
-			// 而 §36 把该谓词收窄到仅 canceled —— 那条判据会连 completed/done 一起
+			// 归档把在手工作收敛成 completed（req:task-lifecycle#cancel-decision-record 判据 2），但**不覆盖已有的
+			// completedAt**（req:task-lifecycle#terminal-state-done-merge）：首次完成日期是任务的历史事实，归档当天不是
+			// 那一天。req:task-lifecycle#cancel-decision-record 曾用 `!IsUnboundStatus(status)` 表达「不覆盖已终止状态」，
+			// 而 req:task-lifecycle#terminal-state-done-merge 把该谓词收窄到仅 canceled —— 那条判据会连 completed/done 一起
 			// 放过，于是归档一个已完成任务会把它的日期刷新成今天。谓词收窄引入的
 			// 回归，判据因此改为「非 canceled 且日期缺失」。
 			if str(data["status"]) != StatusCanceled {
@@ -1107,7 +1107,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	// 子任务解链、mkdirAll、moveDir 每一个都可能中止归档，而它们全在这之前；
 	// 走到这里任务已经躺在 archive/ 里，留下的记录一定有对应的归档。
 	//
-	// 写不进去只进 Warnings，归档继续（§44 D4）：任务已经归档，此时任何失败都
+	// 写不进去只进 Warnings，归档继续（req:task-workflow#decision-writeback D4）：任务已经归档，此时任何失败都
 	// 不该把它拽回活跃态——归档是更重要的动作，摘要写不进去不该前功尽弃。
 	if recOK {
 		if rel, werr := writeDecisionRecord(repoRoot, dirName, rec); werr != nil {
@@ -1125,7 +1125,7 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 			res.Committed = false
 		} else {
 			// 只有真实 commit 成功才可为 true；禁用/无需提交/边缘未提交
-			// 都必须落在这里，否则 CLI 会打印「✓ 已自动提交」的假报告（§16.2）。
+			// 都必须落在这里，否则 CLI 会打印「✓ 已自动提交」的假报告（req:cli-contract#ipc-payload-contract）。
 			res.Committed = committed
 		}
 	}
@@ -1201,7 +1201,7 @@ func restoreChildLinks(unlinked map[string]any) {
 // 返回值与错误是两个独立维度：error 只代表 git 操作本身失败（调用方
 // 已有的警告路径），而 bool 必须**只**在 commit 真实成功时为 true——
 // 禁用、无需提交、提交被拒等一切「没提交」的路径都必须返回 false，
-// 否则上层会把它们误报成「✓ 已自动提交」（§16.2 的诚实性契约）。
+// 否则上层会把它们误报成「✓ 已自动提交」（req:cli-contract#ipc-payload-contract 的诚实性契约）。
 //
 // extraPaths 是本次归档**额外**产生、且必须随同落盘的文件（仓库相对、
 // 斜杠分隔）。它单独走一个参数而不是并进 modifiedChildren：后者在下面
@@ -1228,12 +1228,12 @@ func autoCommitArchive(taskName, repoRoot string, modifiedChildren, extraPaths [
 	}
 	paths = append(paths, archiveDestRel)
 	// 归档额外产生的文件（当前只有决策回写的 decisions 文件）。新文件不在
-	// pathspec 里就只留在工作区，与「代码和笔记一起落盘」相悖（#597 / §44）。
+	// pathspec 里就只留在工作区，与「代码和笔记一起落盘」相悖（#597 / req:task-workflow#decision-writeback）。
 	paths = append(paths, extraPaths...)
 
 	// git 对 add/commit 的 pathspec 只要有一个不匹配就整体 fatal（exit 128），
 	// 一个文件都处理不了。tasks/index.md 这类可选工件可能从未生成，
-	// 不过滤会让自动提交在所有仓库里永久失败（§16.2）；archiveDestRel
+	// 不过滤会让自动提交在所有仓库里永久失败（req:cli-contract#ipc-payload-contract）；archiveDestRel
 	// 刚在磁盘上生成，存在性恒真。
 	addPaths := make([]string, 0, len(paths))
 	for _, p := range paths {
@@ -1282,7 +1282,7 @@ func autoCommitArchive(taskName, repoRoot string, modifiedChildren, extraPaths [
 	if code != 0 {
 		if !sourceWasTracked {
 			// 源目录从未被跟踪：提交没有实际产物，按「未提交」如实回报，
-			// 不能把非零退出吞成成功（§16.2）。
+			// 不能把非零退出吞成成功（req:cli-contract#ipc-payload-contract）。
 			return false, nil
 		}
 		return false, fmt.Errorf("git commit 退出码 %d", code)

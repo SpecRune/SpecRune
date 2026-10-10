@@ -104,7 +104,7 @@ func (a *App) resolveImportRoot(flags *argSet) string {
 	return a.repoRoot(flags)
 }
 
-// cmdImport 是统一迁移入口的分发器（需求规格 §53）：旧根 `.trellis`
+// cmdImport 是统一迁移入口的分发器（req:engineering#import-unified-migration）：旧根 `.trellis`
 // 走结构化搬迁，已是 `.specrune` 的走幂等补缺，两者皆无则拒绝。
 func (a *App) cmdImport(args []string) error {
 	flags := parseArgs(args, "restore", "dry-run", "yes", "y", "help", "h")
@@ -325,7 +325,7 @@ func (a *App) importCleanupAssemble(lg *importLog, root, backupDir string) {
 	}
 }
 
-// cmdImportLegacy 是旧根（`.trellis`）结构化搬迁路径（需求规格 §53）。
+// cmdImportLegacy 是旧根（`.trellis`）结构化搬迁路径（req:engineering#import-unified-migration）。
 //
 // 与补缺路径的差别是「先备份、再整目录搬迁」：日志文件必须在搬迁完成、
 // `.specrune` 就位之后才能落盘（搬迁前建 `.specrune` 会把整目录重命名变成
@@ -416,7 +416,7 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	if mig.Mode == "merge" {
 		lg.log("合并既有 .specrune：搬入 %d 项，保留既有 %d 项（备份内可见原件）。", len(mig.Moved), len(mig.Conflicts))
 		// 逐条报告冲突：目标优先、来源被丢弃，用户须能定位哪些原件只存于备份
-		// （需求规格 §53.3「记为冲突并报告」）。
+		// （req:engineering#import-existing-merge「记为冲突并报告」）。
 		for _, c := range mig.Conflicts {
 			lg.log("冲突（保留既有 .specrune 版本，来源原件见备份）→ %s", c)
 		}
@@ -620,7 +620,7 @@ func importWriteDeveloper(lg *importLog, root, dev string) bool {
 	return true
 }
 
-// importHelp 打印 import 的完整用法（§14：帮助路径不得触发执行——
+// importHelp 打印 import 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行——
 // --help 落进确认框或 import help 被当成路径，都是死胡同）。
 func (a *App) importHelp() {
 	fmt.Fprint(a.Stdout, `specrune import — 把存量 Trellis 项目迁移进 SpecRune

@@ -1,4 +1,4 @@
-# 决策留痕（`decisions/` 分区，需求规格 §43/§44）
+# 决策留痕（`decisions/` 分区，req:task-workflow#design-alias-convention/req:task-workflow#decision-writeback）
 
 > 覆盖归档时从 `design.md` 抽取决策并回写到 `.specrune/spec/**/decisions/` 的完整契约：
 > 投影原则、抽取规则、两段式与降级、层推断、四种告警、以及与清单 / 提交 / `speccheck`
@@ -9,7 +9,7 @@
 
 ---
 
-## 为什么这份规范是 code-spec
+## 为什么这份规范是 code-spec {#why-code-spec}
 
 `decisions/` 是**机器生成的规范文件**，它同时被四个系统读：`specrune specs`
 列表、注入链的候选来源、`specs --check` 的引用校验、fork Rust 直读。
@@ -19,19 +19,19 @@
 
 ---
 
-## 1. 范围与触发
+## 1. 范围与触发 {#scope-and-triggers}
 
 | 何时读本文 | 典型动作 |
 |---|---|
 | 改归档链路 | 动 `store.go` 的 `ArchiveTask` |
 | 改抽取规则 | 动 `decisionrecord.go` 的标题匹配 |
 | 改落点/文件名 | 动 `decisionsDirFor` / `writeDecisionRecord` |
-| 归档后 `specs --check` 报出 decisions 的悬空引用 | 读 §8 的豁免契约 |
-| `decisions/` 文件没进 git | 读 §7 的 `extraPaths` 联动 |
+| 归档后 `specs --check` 报出 decisions 的悬空引用 | 读 req:task-workflow#writeback-decisions-exempt 的豁免契约 |
+| `decisions/` 文件没进 git | 读 req:task-workflow#writeback-autocommit-files 的 `extraPaths` 联动 |
 
 ---
 
-## 2. 签名
+## 2. 签名 {#signatures}
 
 ```go
 // trellis/decisionrecord.go
@@ -59,7 +59,7 @@ func autoCommitArchive(taskName, repoRoot string,
 
 ---
 
-## 3. 契约：投影不是真相源
+## 3. 契约：投影不是真相源 {#projection-not-source-of-truth}
 
 **核心不变式**（`decisionrecord.go:10-12` 原文）：
 
@@ -67,12 +67,11 @@ func autoCommitArchive(taskName, repoRoot string,
 > 有利益冲突时以设计文档里模型和 CLI 实现者的选择为准，规范目录里的投影会漂移，
 > 而 `archive/<YYYY-MM>/` 里那些由 LLM 与 CLI 生成的设计文档不会。
 
-**判据**：凡是要往 `decisions/` 里**手写**内容，或把 `design.md` 的内容**搬**过去，
-都是破坏这个不变式。`decisions/` 里的每一个字节都必须能从 `design.md` 重新算出来。
+**判据**：见 req:task-workflow#writeback-contract——`decisions/` 只提取、不生成，每个字节都必须能从 `design.md` 重新算出。
 
 ---
 
-## 4. 契约：抽取规则
+## 4. 契约：抽取规则 {#extraction-rules}
 
 | 环节 | 规则 | 锚点 |
 |---|---|---|
@@ -94,7 +93,7 @@ func autoCommitArchive(taskName, repoRoot string,
 
 ---
 
-## 5. 契约：层推断（`inferLayer`，`:83-115`）
+## 5. 契约：层推断（`inferLayer`，`:83-115`） {#layer-inference}
 
 | 步骤 | 行为 |
 |---|---|
@@ -115,7 +114,7 @@ func autoCommitArchive(taskName, repoRoot string,
 
 ---
 
-## 6. 契约：两段式（抽取 → 落盘）与降级
+## 6. 契约：两段式（抽取 → 落盘）与降级 {#two-phase-and-degradation}
 
 `store.go` 的 `ArchiveTask` 里，两个动作**位置不同、失败后果不同**。
 
@@ -123,7 +122,7 @@ func autoCommitArchive(taskName, repoRoot string,
 |---|---|---|
 | **抽取**（纯读，无副作用） | `:997`，**刻意放在 `if fileExists(taskJSON)` 之外** | `task.json` 缺失/坏掉的任务**仍然应该被归档**，把抽取关在 `else` 里会让这类任务**静默零留痕且零告警**（`:991-994`） |
 | **落盘**（有副作用） | `:1097-1103`，**排在 `moveDir` 成功之后** | 绝不留下指向**未归档**任务的孤儿记录（`:1090-1093`）。落盘函数只做 `mkdirAll` + `WriteFileAtomic` + `filepath.Rel`，三者都不会把 archive 失败变成假成功 |
-| **落盘失败** | 只进 `res.Warnings`，**归档继续** | 需求规格 §44 D4：任务已经归档时「记录失败不该让摘要丢失」——摘要留在会话记录，退出前提示 |
+| **落盘失败** | 只进 `res.Warnings`，**归档继续** | req:task-workflow#decision-writeback D4：任务已经归档时「记录失败不该让摘要丢失」——摘要留在会话记录，退出前提示 |
 
 > **抽取必须无修改副作用**（`decisionrecord.go:145-148`）：`prepareDecisionRecord`
 > 跑在整段复制、拼装新 `task.json`、`validateBranchMetadata` **之前**。
@@ -132,7 +131,7 @@ func autoCommitArchive(taskName, repoRoot string,
 
 ---
 
-## 7. 契约：落点、文件名、正文
+## 7. 契约：落点、文件名、正文 {#output-location}
 
 | 项 | 规则 | 锚点 |
 |---|---|---|
@@ -200,7 +199,7 @@ Index 被列进去，并产生虚假的 `index-ref`**。
 
 ---
 
-## 8. 契约：四种 Warnings
+## 8. 契约：四种 Warnings {#four-warnings}
 
 | # | 告警 | 触发 | 是否仍落盘 |
 |---|---|---|---|
@@ -218,7 +217,7 @@ Index 被列进去，并产生虚假的 `index-ref`**。
 
 ---
 
-## 9. 契约：三个联动
+## 9. 契约：三个联动 {#integration-contracts}
 
 ### 9.1 提交：`extraPaths` 是**单独参数**
 
@@ -248,17 +247,17 @@ var hashExcludePatterns = []string{
 清单的语义不是缓存而是**所有权边界**（uninstall 按清单逐条 unlink）。
 `decisions/` 是**投影产物**、可随时从 `design.md` 重算，**不能成为所有物**。
 
-### 9.3 `speccheck`：**段级豁免** path-ref 与 section-ref
+### 9.3 `speccheck`：**段级豁免** path-ref 与 anchor-ref
 
-`speccheck.go:121`：
+`speccheck.go:203`：
 
 ```go
 skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir+"/")
 ```
 
-命中时**整段跳过 path-ref 与 section-ref 检查**（`:123-125`）。
+命中时**整段跳过 path-ref 与 anchor-ref 检查**（`:209-211`）。
 
-**理由**（`:109-117` 原文）：`decisions/` 的引用**描述的是「当时发生了什么」**。
+**理由**（`:191-202` 原文）：`decisions/` 的引用**描述的是「当时发生了什么」**。
 源 `design.md` 通篇引用 §N，这些 §N **只描述**了当时的编号体系；而每次归档，
 `decisions/` 的内容都生成于**另一个时点的 §N 编号下**。
 
@@ -267,7 +266,7 @@ skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir
 
 ---
 
-## 10. 校验与错误矩阵
+## 10. 校验与错误矩阵 {#validation-error-matrix}
 
 | 阶段 | 条件 | 结果 | 归档是否继续 |
 |---|---|---|---|
@@ -280,11 +279,11 @@ skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir
 | 落盘 | `mkdirAll` / `WriteFileAtomic` 失败 | Warning 3 | **继续** |
 | 落盘 | `filepath.Rel` 失败 | Warning 4，文件已在但**不进提交** | 继续 |
 | 提交 | decisions 文件不在 pathspec 覆盖内 | `store.go:1223-1225` 过滤掉不存在的，**不 fatal** | 继续 |
-| 检查 | `specs --check` 扫到 `decisions/` 下的文件 | **整段豁免** path-ref + section-ref | — |
+| 检查 | `specs --check` 扫到 `decisions/` 下的文件 | **整段豁免** path-ref + anchor-ref | — |
 
 ---
 
-## 11. 正例 / 基例 / 反例
+## 11. 正例 / 基例 / 反例 {#examples}
 
 **正例**——新增一类要抽的章节：
 
@@ -340,7 +339,7 @@ globs: ["core/**/*.go"]
 
 ---
 
-## 12. 必测项与断言点
+## 12. 必测项与断言点 {#test-assertions}
 
 | 测试 | 断言点 | 文件 |
 |---|---|---|
@@ -354,7 +353,7 @@ globs: ["core/**/*.go"]
 | 无 frontmatter | 首行是 `# 决策记录：`，**无** `---` | 同上 |
 | 提交覆盖 | decisions 文件在 `git show --name-only` 里可见（`extraPaths` 生效） | 同上 |
 | 豁免精确 | `speccheck` 对 `decisions/<name>.md` 豁免；**对** `<name>.md` / `mydecisions/<name>.md` **不豁免** | `decisionrecord_test.go:405` `TestCheckSpecRefsExemptsDecisionsOnly` |
-| 豁免含 section-ref | 段级豁免**同时**覆盖 `section-ref`，不只是 path-ref | `decisionrecord_test.go:428` `TestCheckSpecRefsExemptsDecisionsFromSectionRefs` |
+| 豁免含 anchor-ref | 段级豁免**同时**覆盖 `anchor-ref`，不只是 path-ref | `decisionrecord_test.go:428` `TestCheckSpecRefsExemptsDecisionsFromAnchorRefs` |
 | 同日重跑覆盖 | 同日两次归档 → **一个**文件，内容为第二版 | `decisionrecord_test.go` |
 
 > **断言「产出物 X」的用例必须走完整提交路径**（`quality-guidelines.md` 已立）：
@@ -366,7 +365,7 @@ globs: ["core/**/*.go"]
 
 ---
 
-## 13. Wrong vs Correct：告警 ≠ 没有产出
+## 13. Wrong vs Correct：告警 ≠ 没有产出 {#warning-vs-output}
 
 ```go
 // 错：把告警当成「没有产出」——降级路径成功写了文件、也发了告警，
@@ -393,7 +392,7 @@ if recOK {
 
 ---
 
-## 14. 待裁决
+## 14. 待裁决 {#open-questions}
 
 | 项 | 现状 | 证据 |
 |---|---|---|
@@ -402,4 +401,4 @@ if recOK {
 | 层并列取字典序首 | 计数相同时的裁决靠 `sortedKeys` 的稳定性 | `decisionrecord.go:108-113` |
 
 **本文件只记录，不裁决。** 新裁决走同一流程：先写进 `design.md`，
-归档时自动投影到这里——**不要直接手改本文件下的 `decisions/`**（会破坏 §3 的不变式）。
+归档时自动投影到这里——**不要直接手改本文件下的 `decisions/`**（会破坏 req:backend/decision-writeback#projection-not-source-of-truth 的不变式）。
