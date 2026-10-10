@@ -8,7 +8,7 @@
 
 ---
 
-## 文件清单
+## 文件清单 {#file-inventory}
 
 | 文件 | 覆盖范围 |
 |------|----------|
@@ -33,7 +33,7 @@
 `cli-command-surface.md`；会话数据读取 → `memory-guidelines.md`；
 JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `decision-writeback.md`。
 
-## 每份 code-spec 的强制形态
+## 每份 code-spec 的强制形态 {#codespec-shape}
 
 **七节，缺一节不算 code-spec**（`disk-format.md` 与 `ui-guidelines.md` 是范本）：
 
@@ -63,12 +63,14 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
 3. **指针必须能定位**——文件路径 + 章节，不能只写「详见决策记录」。
 
 `specrune spec check` 会校验：`index.md` 清单指向的文件都存在、
-反引号里的路径 token 能解析、`req:` 前缀标记解析到 `.specrune/spec/requirements/` 里存在的 `{#slug}`。
+反引号里的路径 token 能解析、`req:` 前缀标记解析到 `.specrune/spec/<layer>/` 里存在的 `{#slug}`
+（不带层前缀的按行为权威层 `.specrune/spec/requirements/` 解析；backend 内部引用形为 `req:backend/<file>#<slug>`，
+锚点是各 backend 规范顶层节的 `{#slug}`）。
 提交前跑它。
 
 ---
 
-## 最容易咬人的硬约束（速览）
+## 最容易咬人的硬约束（速览） {#hard-constraints}
 
 1. **所有 go 命令只在 `core/` 下执行**——仓库根没有 `go.mod`，在根目录跑
    `go build` 报 `no go.mod` 是刻意的失败，提醒你换目录。
@@ -128,7 +130,7 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
     成果经 PR 合入（平台侧无强制门禁，靠约定 + CI 可见性，见
     [quality-guidelines.md](./quality-guidelines.md)「分支纪律」）。
 
-## 本仓记录在案的疑似缺陷
+## 本仓记录在案的疑似缺陷 {#suspected-defects}
 
 只记录、附证据，**不在本文件修**。修复走独立任务。
 

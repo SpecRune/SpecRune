@@ -11,7 +11,7 @@
 
 ---
 
-## 为什么这份规范是 code-spec
+## 为什么这份规范是 code-spec {#why-code-spec}
 
 Go 写盘、Rust 读盘，两侧无任何编译期或类型级检查——键名或布局一漂移，破坏在
 fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 Go 报错。所以每个键
@@ -22,7 +22,7 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 
 ---
 
-## 1. 目录布局
+## 1. 目录布局 {#directory-layout}
 
 权威出处 `trellis/paths.go` 包注释（与上游 paths.py 逐字对齐）：
 
@@ -47,7 +47,7 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 .specrune/workspace/<dev>/index.md        个人索引（旧，只读历史；解除跟踪）
 .specrune/workspace/<dev>/journal-N.md    会话日志（旧；由 import 迁移为记录 req:sessions-memory#journal-to-session-conversion）
 .specrune/.runtime/sessions/<key>.json    会话级活跃任务指针
-.specrune/.state/                      本仓自有命名空间（快照等，见 req:architecture#data-contract）
+.specrune/.state/                      本仓自有命名空间（快照等，见 req:backend/disk-format#snapshot）
 ```
 
 > **2026-10-09（req:engineering#metadata-root-rename）——元数据根改名（breaking）：** 元数据根目录由
@@ -83,7 +83,7 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 > `workspace/<dev>/` 下的旧索引与 journal 文件**停止生成、冻结为只读历史**。
 > 读侧（`session log` / 注入段）双代合并（记录 + 旧 journal）后投影显示序号。
 > **（此读侧「双代合并」口径已废弃，由下方 req:sessions-memory#read-side-single-generation 注记取代。）**
-> fork 直读记录时的磁盘契约见 req:scope#upstream-status。
+> fork 直读记录时的磁盘契约见 req:backend/disk-format#directory-layout。
 >
 > **2026-10-09（req:sessions-memory#read-side-single-generation）——读侧收敛为单代：** 迁移（req:sessions-memory#journal-to-session-conversion）落地后运行期
 > **只读** `.specrune/sessions/<id>.md`：`collectTimeline` 不再聚合旧 journal，
@@ -186,7 +186,7 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 它是写给人看的说明文字，不是槽位。渲染契约见
 [injection-chain.md](./injection-chain.md) §8。
 
-## 2. `task.json` 键集
+## 2. `task.json` 键集 {#task-json-keys}
 
 `CreateTask`（`store.go`）写入的初始键集：
 
@@ -239,7 +239,7 @@ req:task-lifecycle#terminal-state-done-merge 又拆出第三个：把「终态�
    （`task.go` 归档遍历，供看板分组与汇总），**从不写盘**——fork 读到的
    task.json 里永远不会有它。
 
-## 3. 任务目录命名与 slug
+## 3. 任务目录命名与 slug {#task-dir-naming}
 
 - 形态 `<MM-DD>-<slug>`。slug 一律由用户显式 `--slug` 传入（约定 ASCII
   `[a-z0-9-]`），**不做标题推导**——推导已于 2026-10-02 废除（req:task-lifecycle#task-create-slug-required，
@@ -250,7 +250,7 @@ req:task-lifecycle#terminal-state-done-merge 又拆出第三个：把「终态�
 - 开发者工作区目录 `<dev>` 走 `SlugifyDeveloperName`：NFKD 分解 +
   保留 Unicode 字母数字 + 同样的完整大小写映射。
 
-## 4. 产物文件与清单
+## 4. 产物文件与清单 {#artifacts-and-manifest}
 
 - `prd.md` 在 create 时必写；`design.md` / `implement.md` 可选（曾存在的第四个产物名
   已随 `10-05-dead-code-cleanup` 删除，见本节上一条墓碑）。
@@ -267,7 +267,7 @@ req:task-lifecycle#terminal-state-done-merge 又拆出第三个：把「终态�
 - 变体行（如 research 代理的示例行）可能带额外键：解析侧**保留并如实标注**，
   不静默过滤；fork 同理不要丢弃未知键的行。
 
-## 5. 快照（`.specrune/.state/snapshots/`）
+## 5. 快照（`.specrune/.state/snapshots/`） {#snapshot}
 
 自有命名空间，与上游数据物理隔离；整目录可删并自动重建。
 
@@ -291,7 +291,7 @@ req:task-lifecycle#terminal-state-done-merge 又拆出第三个：把「终态�
   `version`、`latest`（`latestKey → snapshotID` 映射）、
   `items`（`SnapshotMeta[]`）。
 
-## 6. spec frontmatter 键
+## 6. spec frontmatter 键 {#spec-frontmatter}
 
 规范文件是纯 markdown + 可选 frontmatter。frontmatter 键全部可选，缺失时
 行为与上游一致（路径推导兜底）：
@@ -306,7 +306,7 @@ req:task-lifecycle#terminal-state-done-merge 又拆出第三个：把「终态�
 
 路径布局 `.specrune/spec/<pkg>/<layer>/<file>.md` 同时是包名与层的推导来源。
 
-## 7. `decisions/` 分区（req:task-workflow#decision-writeback）
+## 7. `decisions/` 分区（req:task-workflow#decision-writeback） {#decisions-partition}
 
 `.specrune/spec/**/decisions/` 是**机器生成的投影**，不是第二个真相源。
 抽取与落盘的完整机制见 [decision-writeback.md](./decision-writeback.md)；
@@ -386,7 +386,7 @@ path-ref 与 anchor-ref 检查（`:209-211`）。豁免的**只是引用检查**
 
 ---
 
-## 反例
+## 反例 {#counterexamples}
 
 ```text
 错：Go 侧把 status 词表加一个 "done2" 就发版——fork 的终态判定（completed ∨ done）

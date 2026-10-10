@@ -11,7 +11,7 @@
 
 ---
 
-## 为什么这份规范是 code-spec
+## 为什么这份规范是 code-spec {#why-code-spec}
 
 命令面是 **agent 的唯一 API**（req:cli-contract#cli-discovery-contract「一次报错即可自我纠错」）。三个属性
 坏了都不会有人拦：退出码语义漂移、参数在任意位置失效、报错信息不自纠错。
@@ -19,19 +19,19 @@
 
 ---
 
-## 1. 范围与触发
+## 1. 范围与触发 {#scope-and-triggers}
 
 | 何时读本文 | 典型动作 |
 |---|---|
 | 加一个根命令或子命令 | 改 switch + 改清单 + 改帮助 |
 | 改退出码 | 改 `Run` 的判定链 |
 | 碰参数解析 | 改 `parseArgs` 或某命令的 `boolFlags` 列表 |
-| 排查「agent 拿到退出码 X 却以为成功」 | 查 req:architecture#architecture 退出码全表 |
-| 加 `--json` | 先读 req:scope#confirmed-decisions 的「纪律不是机制」 |
+| 排查「agent 拿到退出码 X 却以为成功」 | 查 req:backend/cli-command-surface#exit-code-table 退出码全表 |
+| 加 `--json` | 先读 req:backend/cli-command-surface#json-bypass-discipline 的「纪律不是机制」 |
 
 ---
 
-## 2. 契约：`--json` 绕过 ui 是**纪律不是机制**
+## 2. 契约：`--json` 绕过 ui 是**纪律不是机制** {#json-bypass-discipline}
 
 **没有运行时强制。** 每个命令自己在 `boolFlag("json")` 分支里提前
 `return a.printJSON(...)`，从而**永不触碰 `a.ui()`**。全包 **33 处
@@ -56,7 +56,7 @@
 **测试锁之前的状态（留档，否则下一个读者会以为曾经有过有效覆盖）**：曾有一条
 `TestJSONPathNeverTouchesStyle` 断言 `task create --json` 输出不含 `\x1b`，看着像
 覆盖，实际**恒真**——测试注入的 Stdout 是 `strings.Builder`（非 TTY）且**没设**
-`CLICOLOR_FORCE`，而 req:scope#confirmed-decisions 的降级矩阵给 `styled=false`，样式层在降级档压根不渲染，
+`CLICOLOR_FORCE`，而 req:backend/ui-guidelines#degradation-matrix 的降级矩阵给 `styled=false`，样式层在降级档压根不渲染，
 `\x1b` 从来就不会出现。**去掉 `--json` 分支的 `return` 让它继续走样式路径，
 那条用例照样全绿。** 它锁的是「输出里没有本来就不会有的东西」。
 现表里每一行都强推 styled 档（`CLICOLOR_FORCE=1` + `COLORTERM=truecolor`）
@@ -84,7 +84,7 @@
 
 六处声明（4 命令 + 2 生命周期命令，同一 `taskSetField` 服务前四者）已全部删除
 （任务 `10-06-dead-json-flags-guard`）：零消费方就不许挂 `--json` 的招牌——
-`parseArgs` 从不拒绝未知 flag（req:injection-chain#injection-core-mechanisms），死声明只会让调用方以为拿到了机器可读输出。
+`parseArgs` 从不拒绝未知 flag（req:backend/cli-command-surface#parse-args），死声明只会让调用方以为拿到了机器可读输出。
 现状：这三处**不声明也不读取**，行为仍是「`--json` 被静默忽略」
 （帮助从未宣传过它，`lifecycleHelp` 的四条帮助里本来就不列）。
 **记为「这三个命令不支持 `--json`」继续成立。**
@@ -96,7 +96,7 @@
 
 ---
 
-## 3. 退出码映射全表（`Run`，`cli/cli.go:72-152`）
+## 3. 退出码映射全表（`Run`，`cli/cli.go:72-152`） {#exit-code-table}
 
 **判定顺序自上而下，命中即返回：**
 
@@ -138,7 +138,7 @@
 
 ---
 
-## 4. 契约：`parseArgs`
+## 4. 契约：`parseArgs` {#parse-args}
 
 `cli.go:293-346`。**手写分发存在的唯一理由**（`cli.go:288-292` 原文）：stdlib `flag`
 在第一个位置参数后停止解析选项，`task create <title> --slug x` 直接失败。
@@ -181,7 +181,7 @@
 
 ---
 
-## 5. 契约：仓库定位链
+## 5. 契约：仓库定位链 {#repo-location-chain}
 
 `repoRoot`（`cli.go:456-471`）**三级**：
 
@@ -210,7 +210,7 @@
 
 ---
 
-## 6. 契约：三条用 stdlib `flag` 的命令
+## 6. 契约：三条用 stdlib `flag` 的命令 {#stdlib-flag-commands}
 
 | 命令 | 位置 | 位置参数处理 | 解析错误 |
 |---|---|---|---|
@@ -231,14 +231,14 @@
 
 | flag 的出口 | `parseFlagSet` 的处置 | 为什么 |
 |---|---|---|
-| `flag.ErrHelp` | 打印 → `a.Stdout` + `silentExit{code: 0}` | 原样 return 会落到 req:architecture#architecture 第 8 条 → 退出码 1，把「问帮助」报成「执行失败」 |
+| `flag.ErrHelp` | 打印 → `a.Stdout` + `silentExit{code: 0}` | 原样 return 会落到 req:backend/cli-command-surface#exit-code-table 第 8 条 → 退出码 1，把「问帮助」报成「执行失败」 |
 | 解析错误 | 打印 → `a.Stderr` + 原样 return | 保住上表的退出码 1 语义 |
 | 裸 `help`（`fs.Arg(0)`） | 打印用法 → `silentExit{0}` | 裸 `help` 不是 flag 认的东西，会被当位置参数：`platforms help` 去列平台、`upgrade help` 报「不接受位置参数」。显式消费掉它，令牌形态才与其余命令的 `help`/`-h`/`--help` 三选一对齐 |
 
 > **`silentExit{code: 0}` 而非 `nil` 是这里的关键**：nil 与「解析成功」同形，
 > 命令会继续执行本体——实测 `upgrade --help` 于是先打印用法、再真的去
 > GitHub 查版本（404 → 退出码 1）。`silentExit` 的语义正是「结果已输出，
-> 只需一个退出码」（req:architecture#architecture 判定 7）。
+> 只需一个退出码」（req:backend/cli-command-surface#exit-code-table 判定 7）。
 >
 > **帮助文本必须经缓冲区中转**：flag 把**帮助**与**解析错误**写到同一个出口，
 > 而两者正确去向不同（stdout / stderr）。顺带修掉 flag 默认写 `os.Stderr`
@@ -246,7 +246,7 @@
 
 ---
 
-## 7. 契约：外部命令与网络
+## 7. 契约：外部命令与网络 {#external-commands-network}
 
 | 位置 | 调用 | 超时 |
 |---|---|---|
@@ -269,7 +269,7 @@
 
 ---
 
-## 8. 结构性测试锁死了什么
+## 8. 结构性测试锁死了什么 {#structural-test-locks}
 
 | 测试 | 纪律 | 锚点 |
 |---|---|---|
@@ -289,8 +289,8 @@
 | `TestEveryCommandShortCircuitsHelp` | 表里 **19 行 / 17 条根命令**（`task` 与 `session` 各多一行子命令级）× 三种令牌都退出 0 且打出用法片段；走 `app.Run` 而非直接调 `cmdXxx`——直接调用时 switch 删掉一个 case 仍然会通过 | `help_test.go:331` |
 | `TestHelpTokensHaveNoSideEffects` | help 令牌**不得写盘**：比对目录树**内容指纹**（不是 mtime）。`update` / `uninstall` / `ablate` / `restore` / `init` 五条各自断言；`restore` 另带反证——真跑一次仍能拿回项目 | `help_test.go:364` |
 | `TestSetMetaUsageBeatsEnvironmentError` | 表驱动**逐条列全**同族形态（缺引用 / 缺键 / 缺值 / `K=V` 键名） | `task_canceled_test.go:258` |
-| `TestJSONCheckpointTableMatchesSource` | `--json` 检查点清单与生产源码 **AST 双向比对**：33 处 = 30 gate + 3 read，锚点 `file.go:func#n`（比行号耐改）；新增 / 删除 / 形态变化三种分叉各自报错。另**独立报错**（不计进 33）直读 `bools["json"]` 的绕过写法，见 req:scope#confirmed-decisions 该表末行 | `json_style_test.go` |
-| `TestJSONFlagDeclarationsHaveReaders` | **声明点护栏（2026-10-06）**：AST 扫生产源码全部 `parseArgs` 调用，声明 `"json"` 的外层函数必须有 `boolFlag("json")` / `flag("json")` 读点（同函数而非同文件）；字面量经 `Unquote` 折叠（反引号/转义写法不算逃生门），落不到具名函数的声明报错不跳过；flags 原样下传的路由器进 `jsonPassThroughDeclarations` 具名豁免（现仅 `cmdMem`），见 req:scope#confirmed-decisions | `json_style_test.go` |
+| `TestJSONCheckpointTableMatchesSource` | `--json` 检查点清单与生产源码 **AST 双向比对**：33 处 = 30 gate + 3 read，锚点 `file.go:func#n`（比行号耐改）；新增 / 删除 / 形态变化三种分叉各自报错。另**独立报错**（不计进 33）直读 `bools["json"]` 的绕过写法，见 req:backend/cli-command-surface#json-bypass-discipline 该表末行 | `json_style_test.go` |
+| `TestJSONFlagDeclarationsHaveReaders` | **声明点护栏（2026-10-06）**：AST 扫生产源码全部 `parseArgs` 调用，声明 `"json"` 的外层函数必须有 `boolFlag("json")` / `flag("json")` 读点（同函数而非同文件）；字面量经 `Unquote` 折叠（反引号/转义写法不算逃生门），落不到具名函数的声明报错不跳过；flags 原样下传的路由器进 `jsonPassThroughDeclarations` 具名豁免（现仅 `cmdMem`），见 req:backend/cli-command-surface#json-bypass-discipline | `json_style_test.go` |
 | `TestMain` | `os.Unsetenv("SPECRUNE_REPO")` 赶在所有测试之前 | `main_test.go:20` |
 | `TestSuiteStartsWithoutRepoEnv` | 哨兵 | `main_test.go:28` |
 
@@ -303,7 +303,7 @@
 
 ---
 
-## 9. 正例 / 基例 / 反例
+## 9. 正例 / 基例 / 反例 {#examples}
 
 **正例**——加子命令：四件套同批改。
 
@@ -336,7 +336,7 @@ if flags.boolFlag("json") {
 }
 a.ui().OK("", "已导出")      // ← 这行让契约破掉
 
-// 对：--json 分支必须 return（req:scope#confirmed-decisions：30 处出口检查点，纪律不是机制）
+// 对：--json 分支必须 return（req:backend/cli-command-surface#json-bypass-discipline：30 处出口检查点，纪律不是机制）
 if flags.boolFlag("json") {
     return a.printJSON(out)
 }
@@ -352,11 +352,11 @@ if flags.boolFlag("json") {
 
 ---
 
-## 10. 必测项与断言点
+## 10. 必测项与断言点 {#test-assertions}
 
 | 测试 | 断言点 |
 |---|---|
-| 退出码矩阵 | req:architecture#architecture 的 8 条判定**逐条**一个用例（尤其 2 / 0 / 1 / `se.code`） |
+| 退出码矩阵 | req:backend/cli-command-surface#exit-code-table 的 8 条判定**逐条**一个用例（尤其 2 / 0 / 1 / `se.code`） |
 | `UsageError` 优先于环境错误 | 用例跑在 **Cwd 无 `.specrune`** 的 `App` 上（`help_test.go:99` 的 `newHelpApp`） |
 | 同族形态 | 一组同族校验**逐条列全**（见 `task_canceled_test.go:258`） |
 | `parseArgs` 判定顺序 | 8 条规则**逐条**一个用例，尤其是 `--` 终止符与 `---foo` == `--foo` |
@@ -369,7 +369,7 @@ if flags.boolFlag("json") {
 
 ---
 
-## 11. Wrong vs Correct：用法错误的报法
+## 11. Wrong vs Correct：用法错误的报法 {#usage-error-reporting}
 
 ```go
 // 错：环境探测先行 —— 在仓库外敲错命令时，报的是「这里不是项目」，
@@ -389,20 +389,20 @@ req:cli-contract#house-rule-exit-code 与 req:cli-contract#task-validate-exit-co
 
 ---
 
-## 12. 待裁决
+## 12. 待裁决 {#open-questions}
 
 | 项 | 现状 | 证据 |
 |---|---|---|
 
 | 三条 stdlib `flag` 命令解析错误 → 退出码 1 | 而 `parseArgs` 路径的用法错是 2 | `upgrade.go:86-87` / `platforms.go:19` / `workflow.go:37` |
 | `platforms` / `workflow` 静默忽略位置参数 | `upgrade` 显式拒绝 | `platforms.go` / `cli/workflow.go` |
-| ~~`--json` 绕过 ui **无测试锁**~~ **已修（2026-10-06）** | 缺陷形态：33 处 `boolFlag("json")` 全靠作者记得 `return`，而唯一那条相关用例因 `styled=false` 而**恒真**（等于零覆盖）。**现由 `json_style_test.go` 表驱动逐条真跑命令**断言实际输出无 ANSI，AST 双向比对锁住表与源码 | `json_style_test.go` / req:scope#confirmed-decisions |
+| ~~`--json` 绕过 ui **无测试锁**~~ **已修（2026-10-06）** | 缺陷形态：33 处 `boolFlag("json")` 全靠作者记得 `return`，而唯一那条相关用例因 `styled=false` 而**恒真**（等于零覆盖）。**现由 `json_style_test.go` 表驱动逐条真跑命令**断言实际输出无 ANSI，AST 双向比对锁住表与源码 | `json_style_test.go` / req:backend/cli-command-surface#json-bypass-discipline |
 | `snapshot --full` 声明面大于消费面 | 只有 `show` 分支消费 | `misc.go:331` vs `:416` |
 | 三个命令声明 `--json` 但从不读取 | 帮助未宣传，自洽 | `task.go:1055` / `lifecycle.go:182` / `:661` |
 
 **本文件只记录，不裁决。**
 
-## 13. 契约：主题优先 `--package` 的两本账对称
+## 13. 契约：主题优先 `--package` 的两本账对称 {#package-symmetry}
 
 派发侧与消费侧共用**同一个 flag、同一份语义**。两本账（dispatch 底单
 与调查员实际收到的编译块）靠两道机制合拢：**调用方对称传参**为主，
@@ -450,7 +450,7 @@ specrune context compile --role <role> [--package <pkg,...>]
 
 ---
 
-## 14. import 的迁移分流（2026-10-09）
+## 14. import 的迁移分流（2026-10-09） {#import-routing}
 
 `import` 升级为统一迁移入口（req:engineering#import-unified-migration）。`cmdImport` 先检测再分流：
 

@@ -8,7 +8,7 @@
 
 ---
 
-## 为什么这份规范是 code-spec
+## 为什么这份规范是 code-spec {#why-code-spec}
 
 帧协议是**跨语言边界**：写帧的是 TS 扩展，读帧的是 Go 桥。两侧无共享类型、无编译期
 检查，一侧改了 `Content-Length` 的大小写处理或上限，另一侧只在**宿主真机每轮对话**
@@ -20,7 +20,7 @@ method 表与 DTO 字段名是 CLI 侧与桥侧共享的字段契约。
 
 ---
 
-## 1. 范围与触发
+## 1. 范围与触发 {#scope-and-triggers}
 
 | 何时读本文 | 典型动作 |
 |---|---|
@@ -35,7 +35,7 @@ CLI 命令退出码（见 [cli-command-surface.md](./cli-command-surface.md)）�
 
 ---
 
-## 2. 签名
+## 2. 签名 {#signatures}
 
 ```go
 // ipc/frame.go
@@ -75,7 +75,7 @@ func hookDispatch(method string, params json.RawMessage, resp *hookResponse) err
 
 ---
 
-## 3. 契约：帧协议
+## 3. 契约：帧协议 {#framing}
 
 ### 形态
 
@@ -109,7 +109,7 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ---
 
-## 4. 契约：三个流的归属
+## 4. 契约：三个流的归属 {#stream-ownership}
 
 桥是**宿主 popen 出来的那个子进程**（`cli/hookserve.go:25-70` 全程只用
 `a.Stdin` 与 `a.Stdout`）。它**自己不 spawn 任何东西**。
@@ -127,7 +127,7 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ---
 
-## 5. 契约：帧循环
+## 5. 契约：帧循环 {#frame-loop}
 
 `cli/hookserve.go:25-70`。**多帧但一问一答**：读完一帧、派发、答一帧，然后
 回读 stdin 直到对端关闭。
@@ -176,7 +176,7 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ---
 
-## 6. 契约：method 表
+## 6. 契约：method 表 {#method-table}
 
 `hookDispatch`（`:152-196`）**只有 2 个 method**。
 
@@ -205,7 +205,7 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ---
 
-## 7. 契约：微缓存与熔断数字**在 TS 侧，不在 Go 侧**
+## 7. 契约：微缓存与熔断数字**在 TS 侧，不在 Go 侧** {#cache-breaker-numbers}
 
 **Go 侧没有任何缓存。** per-call 之后进程内没有跨调用状态，进程内缓存恒为空，
 也就没有任何东西会陈旧（req:architecture#bridge-no-cache）。`hookDispatch` 直调 CLI 侧直调实现
@@ -262,7 +262,7 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ---
 
-## 8. 校验与错误矩阵
+## 8. 校验与错误矩阵 {#validation-error-matrix}
 
 | 层 | 条件 | 结果 | 谁负责发现 |
 |---|---|---|---|
@@ -279,7 +279,7 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ---
 
-## 9. 正例 / 基例 / 反例
+## 9. 正例 / 基例 / 反例 {#examples}
 
 **正例**——加一个 method 时，四处同批改：
 
@@ -329,7 +329,7 @@ if !derr.served {
 
 ---
 
-## 10. 必测项与断言点
+## 10. 必测项与断言点 {#test-assertions}
 
 | 测试 | 断言点 | 文件 |
 |---|---|---|
@@ -349,7 +349,7 @@ if !derr.served {
 
 ---
 
-## 11. Wrong vs Correct：DTO 别名 vs 复制
+## 11. Wrong vs Correct：DTO 别名 vs 复制 {#dto-alias-vs-copy}
 
 ```go
 // 错：复制一份「字段看起来一样」的 DTO —— 两份定义必然漂移
@@ -370,7 +370,7 @@ type (
 
 ---
 
-## 12. 退役留档
+## 12. 退役留档 {#retirement-notes}
 
 | 物 | 状态 | 出处 |
 |---|---|---|

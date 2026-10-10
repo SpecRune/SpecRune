@@ -6,7 +6,7 @@
 
 ---
 
-## module 只在 `core/`
+## module 只在 `core/` {#module-layout}
 
 - `core/go.mod`（`module specrune`）是唯一 module，仓库根没有 `go.mod`。
   Go 工具链的递归边界就是 module 根，`go build ./...` 只扫 Go 代码，仓库其余
@@ -17,7 +17,7 @@
   `go build` 报 `no go.mod` 是刻意的失败信号。
 - 新增含 Go 文件的顶层目录＝不属于本 module；新服务应自建 module，不塞进 `core/`。
 
-## 唯一的 main 包
+## 唯一的 main 包 {#single-main-package}
 
 CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 **加新子命令 = 在 `internal/cli/` 加文件，永远不加新的 main 包。**
@@ -25,7 +25,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 扫描 `cmd/` 目录断言。动机：宿主 spawn 到的必然是 PATH 上那一个二进制，两个二进制
 意味着可能 spawn 到旧版本子进程，症状是随机的协议解析失败（req:architecture#daemon-process-retired「单二进制」）。
 
-## internal 包职责
+## internal 包职责 {#internal-packages}
 
 | 包 | 职责 | 禁止 |
 |----|------|------|
@@ -50,7 +50,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 > 唯一消费者是 `console --open`）整包删除（req:scope#what-is-in-scope 墓碑 / v0.4.0 修订记录）。
 > fork 客户端 Rust 直读磁盘，本仓库回归纯 CLI、零网络服务面。
 
-## 平台分支文件
+## 平台分支文件 {#platform-files}
 
 同一能力跨平台实现时用文件名后缀分文件（build tag 分离），不写在同一文件里
 运行时 if：`trellis/hookproc_unix.go` / `hookproc_windows.go`、
@@ -60,7 +60,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 ~~`platform/openurl_{darwin,unix,windows,other}.go` 及其 `ErrNoBrowser` 兜底说明~~
 已随 v0.4.0 platform 包整包删除（需求规格 v0.4.0 修订记录）。
 
-## 运行时落盘位置
+## 运行时落盘位置 {#runtime-paths}
 
 | 内容 | 位置 | 定位方式 |
 |------|------|----------|
@@ -124,7 +124,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 - 迁移入口是 `specrune import`（`disk-format.md`、req:engineering#import-unified-migration）；内部状态子目录沿用旧名
   （原本叫 `.specrune`）会与新根同名、形成同名内嵌目录，故改名 `DirState`（`.state`）。
 
-## 反模式
+## 反模式 {#anti-patterns}
 
 - 在仓库根放 Go 代码或 `go.mod`。
 - ~~按进程名识别守护进程（CLI 与 daemon 同名 `specrune.exe`）——身份判定走

@@ -8,7 +8,7 @@
 
 ---
 
-## 签名
+## 签名 {#signatures}
 
 ```go
 // cli/cli.go
@@ -55,7 +55,7 @@ popen 的那个子进程，见 [ipc-protocol.md](./ipc-protocol.md)）。
 
 ---
 
-## 命令表
+## 命令表 {#command-table}
 
 ### 根命令（`cli/cli.go:82-134`）
 
@@ -159,7 +159,7 @@ req:cli-contract#cli-discovery-contract 要求「一次报错完成自我纠正�
    `TestHelpTokensHaveNoSideEffects` 断言 `session record` 时必须带
    `--title`**：不带的话命令在 `--title` 校验处就退出了（退出码 2），根本走不到
    同一段代码，短路有没有生效测不出来。这条正是 `parseArgs` 兜底分支把位置之后
-   的未知 flag 记成 `bools[name]=true`（req:scope#v01-feature-scope）造成的：`session record --title X
+   的未知 flag 记成 `bools[name]=true`（req:backend/cli-command-surface#parse-args）造成的：`session record --title X
    --help` 解析出 `title="X"` + `help=true`，而 `cmdSessionRecord` 全程不读
    `help` → **真写记录文件并真提交**。与 `update --help` 同类的失控，且丢的是
    不可撤销的历史。

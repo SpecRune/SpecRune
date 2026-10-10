@@ -9,7 +9,7 @@
 
 ---
 
-## 为什么这份规范是 code-spec
+## 为什么这份规范是 code-spec {#why-code-spec}
 
 `decisions/` 是**机器生成的规范文件**，它同时被四个系统读：`specrune specs`
 列表、注入链的候选来源、`specs --check` 的引用校验、fork Rust 直读。
@@ -19,19 +19,19 @@
 
 ---
 
-## 1. 范围与触发
+## 1. 范围与触发 {#scope-and-triggers}
 
 | 何时读本文 | 典型动作 |
 |---|---|
 | 改归档链路 | 动 `store.go` 的 `ArchiveTask` |
 | 改抽取规则 | 动 `decisionrecord.go` 的标题匹配 |
 | 改落点/文件名 | 动 `decisionsDirFor` / `writeDecisionRecord` |
-| 归档后 `specs --check` 报出 decisions 的悬空引用 | 读 req:engineering#risk-and-open-items 的豁免契约 |
-| `decisions/` 文件没进 git | 读 req:engineering#upstream-defect-fixes 的 `extraPaths` 联动 |
+| 归档后 `specs --check` 报出 decisions 的悬空引用 | 读 req:task-workflow#writeback-decisions-exempt 的豁免契约 |
+| `decisions/` 文件没进 git | 读 req:task-workflow#writeback-autocommit-files 的 `extraPaths` 联动 |
 
 ---
 
-## 2. 签名
+## 2. 签名 {#signatures}
 
 ```go
 // trellis/decisionrecord.go
@@ -59,7 +59,7 @@ func autoCommitArchive(taskName, repoRoot string,
 
 ---
 
-## 3. 契约：投影不是真相源
+## 3. 契约：投影不是真相源 {#projection-not-source-of-truth}
 
 **核心不变式**（`decisionrecord.go:10-12` 原文）：
 
@@ -71,7 +71,7 @@ func autoCommitArchive(taskName, repoRoot string,
 
 ---
 
-## 4. 契约：抽取规则
+## 4. 契约：抽取规则 {#extraction-rules}
 
 | 环节 | 规则 | 锚点 |
 |---|---|---|
@@ -93,7 +93,7 @@ func autoCommitArchive(taskName, repoRoot string,
 
 ---
 
-## 5. 契约：层推断（`inferLayer`，`:83-115`）
+## 5. 契约：层推断（`inferLayer`，`:83-115`） {#layer-inference}
 
 | 步骤 | 行为 |
 |---|---|
@@ -114,7 +114,7 @@ func autoCommitArchive(taskName, repoRoot string,
 
 ---
 
-## 6. 契约：两段式（抽取 → 落盘）与降级
+## 6. 契约：两段式（抽取 → 落盘）与降级 {#two-phase-and-degradation}
 
 `store.go` 的 `ArchiveTask` 里，两个动作**位置不同、失败后果不同**。
 
@@ -131,7 +131,7 @@ func autoCommitArchive(taskName, repoRoot string,
 
 ---
 
-## 7. 契约：落点、文件名、正文
+## 7. 契约：落点、文件名、正文 {#output-location}
 
 | 项 | 规则 | 锚点 |
 |---|---|---|
@@ -199,7 +199,7 @@ Index 被列进去，并产生虚假的 `index-ref`**。
 
 ---
 
-## 8. 契约：四种 Warnings
+## 8. 契约：四种 Warnings {#four-warnings}
 
 | # | 告警 | 触发 | 是否仍落盘 |
 |---|---|---|---|
@@ -217,7 +217,7 @@ Index 被列进去，并产生虚假的 `index-ref`**。
 
 ---
 
-## 9. 契约：三个联动
+## 9. 契约：三个联动 {#integration-contracts}
 
 ### 9.1 提交：`extraPaths` 是**单独参数**
 
@@ -266,7 +266,7 @@ skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir
 
 ---
 
-## 10. 校验与错误矩阵
+## 10. 校验与错误矩阵 {#validation-error-matrix}
 
 | 阶段 | 条件 | 结果 | 归档是否继续 |
 |---|---|---|---|
@@ -283,7 +283,7 @@ skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir
 
 ---
 
-## 11. 正例 / 基例 / 反例
+## 11. 正例 / 基例 / 反例 {#examples}
 
 **正例**——新增一类要抽的章节：
 
@@ -339,7 +339,7 @@ globs: ["core/**/*.go"]
 
 ---
 
-## 12. 必测项与断言点
+## 12. 必测项与断言点 {#test-assertions}
 
 | 测试 | 断言点 | 文件 |
 |---|---|---|
@@ -365,7 +365,7 @@ globs: ["core/**/*.go"]
 
 ---
 
-## 13. Wrong vs Correct：告警 ≠ 没有产出
+## 13. Wrong vs Correct：告警 ≠ 没有产出 {#warning-vs-output}
 
 ```go
 // 错：把告警当成「没有产出」——降级路径成功写了文件、也发了告警，
@@ -392,7 +392,7 @@ if recOK {
 
 ---
 
-## 14. 待裁决
+## 14. 待裁决 {#open-questions}
 
 | 项 | 现状 | 证据 |
 |---|---|---|
@@ -401,4 +401,4 @@ if recOK {
 | 层并列取字典序首 | 计数相同时的裁决靠 `sortedKeys` 的稳定性 | `decisionrecord.go:108-113` |
 
 **本文件只记录，不裁决。** 新裁决走同一流程：先写进 `design.md`，
-归档时自动投影到这里——**不要直接手改本文件下的 `decisions/`**（会破坏 req:architecture#architecture 的不变式）。
+归档时自动投影到这里——**不要直接手改本文件下的 `decisions/`**（会破坏 req:backend/decision-writeback#projection-not-source-of-truth 的不变式）。

@@ -540,3 +540,51 @@ func TestGitIgnoreRuleIsReadNotHardcoded(t *testing.T) {
 		}
 	}
 }
+
+// 跨层锚点解析：req:<layer>/<file>#<slug> 在 `.specrune/spec/<layer>/<file>.md` 里找
+// `{#slug}`——层名取自 token 前缀。这是 backend 内部引用形态
+// `req:backend/<file>#<slug>` 能被闸门校验的前提。
+//
+// **先补负例**：backend 层的悬空锚点必须报 anchor-ref；存在的不得报。
+// 向后兼容：不带层前缀的 <file> 仍只按行为权威层 `requirements/` 解析——
+// 同名 backend 文件里的锚点**不**因跨层扩展而意外可解析（既有引用一字不动）。
+func TestBackendLayerAnchorResolves(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/backend/anchor-fixture.md",
+		"# 锚点夹具\n\n## 存在的节 {#anchor-existing}\n\n"+
+			"存在：req:backend/anchor-fixture#anchor-existing。\n"+
+			"悬空：req:backend/anchor-fixture#anchor-ghost。\n"+
+			"裸名不跨层：req:anchor-fixture#anchor-existing。\n"+
+			"穿越：req:backend/../requirements/architecture#architecture。\n")
+	// 锚点形态反例：`{#slug}` 出现在**散文**里不算锚点——否则任何提到过该字面量的
+	// 文件都会让悬空引用静默通过（`strings.Contains` 时代的洞）。
+	writeSpecFile(t, root, ".specrune/spec/backend/prose-anchor.md",
+		"# 散文锚点夹具\n\n正文提到 `{#prose-only}` 这个字面量，但它不在标题行上。\n\n"+
+			"引用：req:backend/prose-anchor#prose-only。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 负例：backend 层悬空锚点必须报 anchor-ref。
+	if got := findProblems(problems, RefKindAnchor, "req:backend/anchor-fixture#anchor-ghost"); len(got) != 1 {
+		t.Fatalf("backend 层悬空锚点应报 1 条 anchor-ref，实际: %+v", problems)
+	}
+	// 正例：存在的 backend 层锚点不得报。
+	if got := findProblems(problems, RefKindAnchor, "req:backend/anchor-fixture#anchor-existing"); len(got) != 0 {
+		t.Fatalf("存在的 backend 层锚点不应报: %+v", got)
+	}
+	// 向后兼容：无层前缀的 <file> 只在 requirements/ 解析，同名 backend 锚点解析不出。
+	if got := findProblems(problems, RefKindAnchor, "req:anchor-fixture#anchor-existing"); len(got) != 1 {
+		t.Fatalf("无层前缀的 req:anchor-fixture#anchor-existing 应报（requirements 层无此文件），实际: %+v", problems)
+	}
+	// 路径穿越防御：带 `..` 的段必须被拒。夹具里 requirements/architecture.md 真实存在
+	// 且带 {#architecture}——若防御失效，这条会借 `..` 穿越静默解析成功而不报，正是要钉住的。
+	if got := findProblems(problems, RefKindAnchor, "req:backend/../requirements/architecture#architecture"); len(got) != 1 {
+		t.Fatalf("带 `..` 的穿越引用必须被拒（报 anchor-ref），实际: %+v", problems)
+	}
+	// 锚点形态：散文 `{#slug}` 不算锚点 ⇒ 指向它的引用必须报红。
+	if got := findProblems(problems, RefKindAnchor, "req:backend/prose-anchor#prose-only"); len(got) != 1 {
+		t.Fatalf("散文里的 {#slug} 不算锚点（应报 1 条 anchor-ref），实际: %+v", problems)
+	}
+}

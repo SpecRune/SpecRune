@@ -5,7 +5,7 @@
 
 ---
 
-## 错误类型分层
+## 错误类型分层 {#error-layering}
 
 ### 1. `UsageError`——调用方式有误，退出码 2
 
@@ -146,7 +146,7 @@ var ErrCanceled        = errors.New("交互已取消")                   // ui/p
 > 匹配「非 error 接口」的 target，`go fix` 的 `errorsastype` 会给出编译不过的
 > 建议（见 quality-guidelines.md「已知坏建议」）。
 
-## 降级契约（注入路径硬约束）
+## 降级契约（注入路径硬约束） {#degradation-contract}
 
 依据：req:architecture#injection-bridge-percall（终态）与 req:engineering#m0-prevalidation 的实测数据（超时语义仍成立，载体已变）。
 
@@ -181,7 +181,7 @@ var ErrCanceled        = errors.New("交互已取消")                   // ui/p
 > 统一处理。**留下的教训**：长寿命全局进程需要「卡死/已死」分治，而这类复杂度本身就是
 > 「为什么要有一个全局单例」的代价。
 
-## 面向用户的错误消息
+## 面向用户的错误消息 {#user-facing-messages}
 
 - 消息用中文，直接说明原因与可操作动作。点名环境变量、文件路径等具体实体：
   ~~`client.go` 的 `测试态禁止拉起守护进程（SPECRUNE_NO_DAEMON_SPAWN）：测试二进制会递归执行测试套件`
@@ -192,7 +192,7 @@ var ErrCanceled        = errors.New("交互已取消")                   // ui/p
   不静默降级、不透出裸 errno。**该探针随守护进程删除**（stdio 管道无平台能力差异，
   无可探测项）；**做法继续有效**——将来任何「按平台能力分支」的失败都要这样报。
 
-## 本仓库犯过的错（防重犯）
+## 本仓库犯过的错（防重犯） {#past-mistakes}
 
 | 错误 | 教训 |
 |------|------|

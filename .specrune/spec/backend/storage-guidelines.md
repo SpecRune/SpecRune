@@ -5,7 +5,7 @@
 
 ---
 
-## 核心契约：读兼容，写隔离
+## 核心契约：读兼容，写隔离 {#read-compat-write-isolation}
 
 - **能读（只读不改）**：`.specrune/spec|tasks|workspace/`、`config.yaml`、
   `workflow.md`、`implement.jsonl` / `check.jsonl`、各宿主本地会话记录。
@@ -38,7 +38,7 @@
 反例（曾在评审中被否）：为迁移省事直接写上游文件与字段——格式从此与上游
 0.7.x 锁死，且 ablate（抹掉全部痕迹）无法区分哪些文件是本工具写的。
 
-## 消融项目锁（`trellis/ablationstore.go`）
+## 消融项目锁（`trellis/ablationstore.go`） {#ablation-lock}
 
 消融是本工具唯一会**批量移动/删除用户文件**的操作，所以这把锁的失败方向是
 不对称的：**误放并发**（两消融同时进入、后者覆盖前者的暂存区）远比
@@ -74,7 +74,7 @@
   曾经正是靠两条 `t.Skip` 让 `pidAlive` 恒为 false 的缺陷在 Windows 上长期
   隐形（记录在案的经过见 [index.md](./index.md) 疑似缺陷表）。
 
-## SQLite：只读读取器（`internal/mem/sqlite.go`）
+## SQLite：只读读取器（`internal/mem/sqlite.go`） {#sqlite-reader}
 
 **策略细节以 [memory-guidelines.md](./memory-guidelines.md) §5 为准**
 （三条策略、DSN 转义、指纹与三轮流程、写禁令）——`mem` 是它的归属包，
@@ -92,7 +92,7 @@
 > `memory-guidelines.md` §5 内容重叠。**归属包是 `mem`**，规范只留一份；
 > 跨包读者从本节跳过去。留在这里的唯一独有事实是驱动选型与 CGO 约束。
 
-## 清单剪枝与迁移（`trellis/manifestprune.go`、`trellis/rename.go`）
+## 清单剪枝与迁移（`trellis/manifestprune.go`、`trellis/rename.go`） {#manifest-prune-migration}
 
 - **迁移的 `From` / `To` 按前缀保留**（`key == root || strings.HasPrefix(key, root+"/")`）；
   **模板 `known` 键保持精确匹配**。两套放宽度不共用——2026-09-24 的教训：
@@ -122,7 +122,7 @@
   出口，标记 `·` 与差集报告一致；剪枝在 ablate 是 `Persist=false`，所以那处的措辞必须
   保留「在内存里」。
 
-## 差集：清单有、模板集没有（`trellis/updater.go`）
+## 差集：清单有、模板集没有（`trellis/updater.go`） {#manifest-diff}
 
 **清单与模板集合的覆盖面必须一致。** `AnalyzeChanges` 的分类循环遍历的是模板集合的
 key，所以「清单有、模板集没有」的路径走不到任何分支——它对 update 完全隐形，直到
@@ -219,13 +219,13 @@ agents 目录条目，位于 `.specrune/` 之下）也早已不存在：该目�
 这条测试有效的前提。
 
 
-## YAML：自写子集解析器（`trellis/yaml.go`）
+## YAML：自写子集解析器（`trellis/yaml.go`） {#yaml-parser}
 
 config.yaml 与 frontmatter 只用到注释、标量、缩进嵌套、块/内联序列、引号字符串、
 布尔整数。**不支持的形态（多行标量、锚点别名、标签）明确报错而非静默出错**。
 禁止引入第三方 YAML 库——`gopkg.in/yaml.v3` 维护不活跃，已裁决不用。
 
-## 模板与清单的落盘格式
+## 模板与清单的落盘格式 {#template-manifest-format}
 
 - 模板内容有 hash 登记（`trellis/templatehash.go`），update 靠它做三向合并——
   改模板落盘格式先动这里。
