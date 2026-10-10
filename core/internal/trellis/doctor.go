@@ -76,10 +76,14 @@ func doctorTask(repoRoot, name string, fix bool, res *DoctorResult) {
 		return // 无 research/ 目录：任务可以没有调查产物
 	}
 	for _, f := range rdEntries {
+		rel := fmt.Sprintf("%s/%s/%s/%s/%s", DirWorkflow, DirTasks, name, DirResearch, f.Name())
+		// research/ 是报告车道：只准平铺的 .md，子目录与非 .md 条目都是越界产物
+		// （req:subagents#codex-host-integration）。与坏卡同级记 errors，机器不删内容
+		// （--fix 不改此判定）。
 		if f.IsDir() || !strings.HasSuffix(f.Name(), ".md") {
+			res.Errors = append(res.Errors, rel+": 车道越界（research 只放报告 .md；参考代码用证据卡 file:line + revision 溯源）")
 			continue
 		}
-		rel := fmt.Sprintf("%s/%s/%s/%s/%s", DirWorkflow, DirTasks, name, DirResearch, f.Name())
 		path := filepath.Join(researchDir, f.Name())
 		raw, rerr := os.ReadFile(path)
 		if rerr != nil {

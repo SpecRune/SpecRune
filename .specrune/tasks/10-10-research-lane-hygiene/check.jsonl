@@ -1,0 +1,2 @@
+{"file":".specrune/spec/requirements/injection-chain.md","reason":"核对 research 车道产物形态契约是否同步"}
+{"file":".specrune/spec/requirements/subagents.md","reason":"核对 doctor 越界检查是否落进 codex-host-integration 契约"}
