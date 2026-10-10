@@ -8,7 +8,7 @@
 
 ---
 
-## 为什么这份规范是 code-spec
+## 为什么这份规范是 code-spec {#why-code-spec}
 
 样式层有三类属性是**肉眼可见但测试默认不覆盖**的：降级档位、符号选择、渲染裁剪。
 它们坏了不会被编译器和单元测试发现，只会等用户在真机上看见。
@@ -18,7 +18,7 @@
 
 ---
 
-## 1. 职责与边界
+## 1. 职责与边界 {#scope-and-boundaries}
 
 - `Env` 是 specrune CLI 的**唯一样式出口**。业务代码不得手写 ANSI 转义；
   所有含样式 token 的输出必须经 `Env` 的打印方法落地——降级剥离发生在出口处，
@@ -44,7 +44,7 @@
 
 ---
 
-## 2. 签名
+## 2. 签名 {#signatures}
 
 ```go
 // env.go
@@ -90,7 +90,7 @@ func (e *Env) StyleHelp(text string) string
 
 ---
 
-## 3. 契约：降级矩阵
+## 3. 契约：降级矩阵 {#degradation-matrix}
 
 `ui/env.go:8-17`（表）+ `ui/env.go:96-105`（实现）：
 
@@ -120,7 +120,7 @@ unicodeSymbols = tty && !dumb && env["SPECRUNE_ASCII"] == ""
 
 ---
 
-## 4. 验证与错误矩阵（交互路径）
+## 4. 验证与错误矩阵（交互路径） {#validation-error-matrix}
 
 | 条件 | 行为 | 证据 |
 |------|------|------|
@@ -139,7 +139,7 @@ unicodeSymbols = tty && !dumb && env["SPECRUNE_ASCII"] == ""
 
 ---
 
-## 5. 正例 / 基例 / 反例
+## 5. 正例 / 基例 / 反例 {#examples}
 
 **正例**——反馈行带实体名：
 
@@ -165,7 +165,7 @@ a.ui().OK("", "完成")   // App.ui() 返回绑定 Stdout 的 *ui.Env（cli/cli.
 
 ---
 
-## 6. 必测项与断言点
+## 6. 必测项与断言点 {#test-assertions}
 
 | 测试 | 断言点 | 文件 |
 |------|--------|------|
@@ -204,14 +204,14 @@ release 门禁炸出 `\x1b[91m`）。
 ### 断言「没有 ANSI」的反向坑
 
 上一条钉的是**开了样式之后渲染成什么样**；反过来「输出里没有 `\x1b`」更危险：
-req:architecture#architecture 的矩阵给非 TTY 出口 `styled=false`，样式层压根不渲染，于是断言**恒真**。
+req:backend/ui-guidelines#degradation-matrix 的矩阵给非 TTY 出口 `styled=false`，样式层压根不渲染，于是断言**恒真**。
 强推 styled 档的做法与那条守护用例见
 [testing-guidelines.md](./testing-guidelines.md)「测试纪律」，
 范本 `internal/cli/json_style_test.go`。
 
 ---
 
-## 7. 反例对照：huh `MultiSelect` 的高度
+## 7. 反例对照：huh `MultiSelect` 的高度 {#multiselect-height}
 
 **huh v2.0.3** 的 `MultiSelect` 不显式设 `Height` 时走自动分支
 （`field_multiselect.go` 的 `updateViewportSize`）：先按选项数取满高，
@@ -242,7 +242,7 @@ return e.newForm(huh.NewMultiSelect[string]().
 
 ---
 
-## 8. 其他约定
+## 8. 其他约定 {#other-conventions}
 
 - **勾选前缀必须来自符号表**：`theme.go` 用 `SetString(e.Sym(SymOK) + " ")` /
   `e.Sym(SymCellTodo)`，与输出层同一套字形（含 ASCII 回退）。直接用 huh 默认的

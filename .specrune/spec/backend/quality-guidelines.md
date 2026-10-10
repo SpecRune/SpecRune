@@ -7,7 +7,7 @@
 
 ---
 
-## 构建与工具链
+## 构建与工具链 {#build-toolchain}
 
 - **唯一入口是仓库根 `Taskfile.yml`**：`task build` / `release`（三平台×两架构矩阵）/
   `test` / `lint` / `clean`。Go 任务统一 `dir: core`。
@@ -31,7 +31,7 @@
   `{{exeExt}}` 反映的是**宿主 OS**，在 Linux runner 上会给 linux / darwin 产物
   也加 `.exe`。
 
-## CI 与工具链版本来源
+## CI 与工具链版本来源 {#ci-version-source}
 
 | 事实 | 锚点 |
 |---|---|
@@ -66,7 +66,7 @@
 > **判据**：本地红而 CI 绿（或反之）时，先比对 `golangci-lint version`，
 > 不要先去调规则。
 
-## 静态检查：`go fix` 必跑
+## 静态检查：`go fix` 必跑 {#go-fix}
 
 本仓库工具链（go 1.27）的 `go fix`（cmd/fix）内置了 26 个现代化分析器
 （rangeint、minmax、stringsseq、mapsloop、slicescontains、errorsastype、newexpr
@@ -90,7 +90,7 @@
 - 现代化改写**单独成 `chore:` 提交**（沿用 2d96590 形态），不与功能改动混提，
   便于回溯与还原。
 
-## 静态检查：`golangci-lint` 必过
+## 静态检查：`golangci-lint` 必过 {#golangci-lint}
 
 `go fix` 只覆盖工具链自带的 26 个现代化分析器。另一半静态检查——未检出的错误
 返回值、无效赋值、staticcheck 规则、死代码——此前**没有任何门禁**，全靠人眼；
@@ -168,7 +168,7 @@ linters:
 （不分调用点），别扩到 `os.ReadFile`、`db.Query` 之类真能重试或该报错的地方。
 新增豁免必须同批改本节。
 
-## 依赖纪律：stdlib 优先
+## 依赖纪律：stdlib 优先 {#dependency-discipline}
 
 判断流程与完整选型表见 req:engineering#dependency-selection。直接依赖仅 5 个：
 `charm.land/bubbletea/v2`、`charm.land/huh/v2`、`charm.land/lipgloss/v2`
@@ -191,7 +191,7 @@ linters:
 
 命令面未采用任何第三方框架（含 cobra 类）：手写分发已覆盖「子命令 + 位置参数 + 任意位置长选项 + 布尔短选项聚合 + 可重复选项」的现实需求；若将来替换分发器，先写决策笔记并更新本表。
 
-## jscompat 铁律
+## jscompat 铁律 {#jscompat-rules}
 
 任何包需要 JS 语义（完整大小写映射、UTF-16 码元长度、ECMAScript 空白集、
 ISO 毫秒时间戳、UTF-8 容错解码）**必须 import `internal/jscompat`**，禁止就地
@@ -259,7 +259,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 > 不经程序化映射，该纪律对任务目录 slug 不再适用。第二行（`DetectPlatform`
 > env 路径）仍然有效，`TestDetectPlatformFullCaseMapping` 是它现存的变异验证。
 
-## 注释与文档约定
+## 注释与文档约定 {#comment-doc-conventions}
 
 - 注释解释**为什么**，不解释做了什么；复杂业务逻辑、模块限制、设计权衡必须注释。
   `internal/mem/sqlite.go` 的包注释（三段式：约束→实测依据→策略）是范本。
@@ -268,7 +268,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 - 改机制必须同批写决策记录（会话记录与任务执行记录，格式沿用既有条目），
   写前先检索历史：`rg "<关键词>" .specrune/workspace .specrune/tasks`。
 
-## 分支纪律：禁止直接在 master 上提交
+## 分支纪律：禁止直接在 master 上提交 {#branch-discipline}
 
 **所有新的 Feature / bug 修复必须基于 `master` 开分支进行修改，禁止直接在
 `master` 分支上提交**（2026-10-01 裁决）；**分支成果一律经 PR 合入 `master`，
@@ -312,7 +312,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 - **要变成平台强制只有两条路**：升级到 GitHub Pro，或把仓库转为公开。两者都动了
   账户或可见性，需单独裁决，不在本节自动执行。
 
-## 提交前自查
+## 提交前自查 {#pre-commit-checklist}
 
 ```bash
 # 0. 分支闸门：站在 master 上就拒绝自查（见「分支纪律」）
