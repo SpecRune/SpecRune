@@ -424,12 +424,18 @@ Read the request against the codebase before writing requirements. The goal is
 to find the parts of the request that are underspecified — those are where the
 implementation will guess, and guesses are where rework comes from.
 
-Write findings into ` + "`prd.md`" + `:
+Write findings into ` + "`prd.md`" + `, using the six sections the
+` + "`specrune-brainstorm`" + ` skill defines:
 
 - **Goal** — one paragraph, what changes for the user.
+- **Confirmed Facts** — what you verified against the codebase, with file:line
+  anchors; drop facts that do not bear on the change.
 - **Requirements** — what must be true when this is done.
 - **Acceptance Criteria** — how someone else verifies it. Checkable boxes, not
   adjectives.
+- **Out of Scope** — what this change deliberately leaves out.
+- **Open Questions** — decisions still owed by the user; empty before
+  ` + "`task start`" + `.
 
 #### 1.2 Research ` + "`[optional · repeatable]`" + `
 
