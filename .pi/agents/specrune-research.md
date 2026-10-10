@@ -52,7 +52,10 @@ reference can be re-located from `revision`.
 
 ## Stay in your lane
 
-Write only under this task's `research/` directory. Do not edit code, specs,
+Write only a plain `<slug>.md` report directly under this task's `research/`
+directory. Do not create subdirectories there (e.g. `_refs/`), and never copy
+the source you read into the task directory — cite it instead, by `file:line`
+plus the `revision` recorded in the evidence card. Do not edit code, specs,
 platform configuration, or the task's own files. An investigation that starts
 patching things is no longer an investigation, and the caller loses the ability
 to review a change before it happens.

@@ -241,3 +241,9 @@ check 默认只报告，只有父代理明确要求修复才编辑；research �
 Go 编译器 `max_total_bytes` 与宿主按 token 估算的交付阈值是两层独立限制。
 宿主版本、信任状态、溢出提示及模型是否遵循恢复步骤须做真实宿主验收；
 CLI/模板测试不能代替该验收。不生成全局 `config.toml` 或强制代理深度、模型及权限。
+
+research 的仓库可见面收敛为任务 `research/` 下的**平铺报告 `.md`**（每个主题一个
+`<slug>.md`）：不建子目录（如 `_refs/`）、不把引用到的源码复制进任务目录，参考一律用
+证据卡 `sources[].path`（`file:line`）+ `revision` 溯源。`research/` 下的子目录或非
+`.md` 条目属车道越界，由 `specrune doctor` 记 `errors`（退出码 1）；`doctor --fix`
+只报不删，`archive/` 仍豁免。
