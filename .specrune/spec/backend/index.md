@@ -18,7 +18,7 @@
 | [logging-guidelines.md](./logging-guidelines.md) | 输出目标、注入链 `SPECRUNE_PLUGIN_DEBUG` 观测口、降级记录 |
 | [ui-guidelines.md](./ui-guidelines.md) | `internal/ui` 样式出口、降级矩阵、符号表、huh 表单契约 |
 | [disk-format.md](./disk-format.md) | `.specrune/` 磁盘格式契约：task.json 键集、目录布局、`workflow.md` 占位符、快照结构（fork Rust 直读的锚点） |
-| [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、jscompat 铁律、构建入口、CI 与版本来源、分支纪律（禁直推 master、合入走 PR）、注释约定 |
+| [quality-guidelines.md](./quality-guidelines.md) | 依赖纪律、静态检查（go fix / golangci-lint）、jscompat 铁律、构建入口、CI 与版本来源、分支纪律（禁直推 master、合入走 PR、建 PR 前先收尾 finish-work）、注释约定 |
 | [testing-guidelines.md](./testing-guidelines.md) | 测试纪律：渲染锚定、TUI 盲区、跳过纪律、缓存契约、闸门新鲜性 |
 | [ipc-protocol.md](./ipc-protocol.md) | `internal/ipc` 帧协议（64 MiB 上限、三种头部错误）、DTO 表、hook-serve 桥的帧循环与预算档位、两侧微缓存数字 |
 | [injection-chain.md](./injection-chain.md) | `BuildSessionContext` 三个 mode 与区块顺序、字节预算表、候选裁剪、快照 stable 判定、`[workflow-state:*]` 推导与渲染、workflow 模板两变体与两种占位符 |
