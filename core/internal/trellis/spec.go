@@ -123,8 +123,11 @@ func parseIndexRefs(indexRel, body string) []string {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "## ") {
 			lower := strings.ToLower(trimmed)
+			// `文件清单` 是中文层（backend/index.md 的 `## 文件清单 {#file-inventory}`）里
+			// 指南表的标题；漏认它会让该层的 IndexRefs 恒为空——index-ref 检查与孤儿
+			// 检测双双静默失效（见 req:backend/cli-command-surface 之外的本任务 design.md）。
 			inSection = strings.Contains(lower, "index") || strings.Contains(lower, "指南") ||
-				strings.Contains(lower, "guidelines")
+				strings.Contains(lower, "guidelines") || strings.Contains(trimmed, "文件清单")
 			continue
 		}
 		if !inSection {
