@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// 需求规格 §57：任务 prd.md 的章节骨架以 brainstorm skill 的 Artifact rules 为
+// req:task-workflow#prd-skeleton-alignment：任务 prd.md 的章节骨架以 brainstorm skill 的 Artifact rules 为
 // 唯一权威。骨架、两份 workflow 模板的 §1.1、以及该 skill 三处必须一致——此前
 // 它们各说各话（骨架多一个 `## Notes` 又缺三个章节），导致每份新 prd.md 在
 // Phase 1 被重排格式。这三个用例把三处钉在一起：任一处单独改动即红。

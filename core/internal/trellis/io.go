@@ -126,7 +126,7 @@ func Today() string { return time.Now().Format("2006-01-02") }
 
 // DefaultPRDContent 返回新建任务 prd.md 的章节骨架。
 //
-// 章节集以 brainstorm skill 的 Artifact rules 为唯一权威（需求规格 §57）：它声明
+// 章节集以 brainstorm skill 的 Artifact rules 为唯一权威（req:task-workflow#prd-skeleton-alignment）：它声明
 // prd.md 含 goal and value / confirmed facts / requirements / checkable acceptance
 // criteria / out of scope / blocking open questions。骨架必须与之一致——否则每份
 // 新 prd.md 都会在 Phase 1 被重排格式，这正是此前那个版本的问题：它多出一个
