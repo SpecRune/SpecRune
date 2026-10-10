@@ -217,8 +217,11 @@ session identity is available; run from a bare shell (no session identity) or wi
 
 #### 1.1 Requirement exploration [required · repeatable]
 
-Read the request against the codebase. For each acceptance criterion, decide the
-test that will prove it. Write the failing test's name and intent into prd.md.
+Read the request against the codebase. Fill prd.md with the six sections the
+specrune-brainstorm skill defines — Goal, Confirmed Facts, Requirements,
+Acceptance Criteria, Out of Scope, Open Questions — and for each acceptance
+criterion decide the test that will prove it: write the failing test's name and
+intent beside that criterion.
 
 #### 1.2 Configure context [required · once]
 
