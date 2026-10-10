@@ -276,10 +276,185 @@ func TestSessionHelpListsBothSubcommands(t *testing.T) {
 		if got.Code != 0 {
 			t.Fatalf("%v 退出码应为 0，实际 %d", args, got.Code)
 		}
-		for _, want := range []string{"record", "log", "--next-step", "--grep", "--session"} {
+		for _, want := range []string{"record", "log", "--next-step", "--grep", "--session", "--timeline"} {
 			if !strings.Contains(got.Stdout, want) {
 				t.Errorf("%v 的 help 缺 %q:\n%s", args, want, got.Stdout)
 			}
 		}
+	}
+}
+
+// -----------------------------------------------------------------------------
+// `session log --timeline` —— 升序紧凑时间线视图
+// -----------------------------------------------------------------------------
+
+// TestSessionLogTimeline 覆盖默认全部、正序、紧凑行格式。
+func TestSessionLogTimeline(t *testing.T) {
+	root := sessionLogFixture(t, "alice", 5)
+
+	got := runSessionCLI(t, root, "log", "--timeline")
+	if got.Code != 0 {
+		t.Fatalf("退出码应为 0，实际 %d（stderr: %s）", got.Code, got.Stderr)
+	}
+	lines := strings.Split(strings.TrimSpace(got.Stdout), "\n")
+	// 默认全部：--timeline 的用途是被管道消费，默认 3 条会让 `| tail -5` 反效果。
+	if len(lines) != 5 {
+		t.Fatalf("默认应列全部 5 条，实际 %d:\n%s", len(lines), got.Stdout)
+	}
+	// 正序（旧→新）：末行才是最新的，tail 才有意义。
+	for i, line := range lines {
+		wantPrefix := "2026-10-01 #" + strconv.Itoa(i+1) + " "
+		if !strings.HasPrefix(line, wantPrefix) {
+			t.Fatalf("第 %d 行应为 %q 开头（正序）:\n%s", i+1, wantPrefix, got.Stdout)
+		}
+	}
+	// 固定字段序：<日期> <#编号> <状态> <标题>。
+	if lines[0] != "2026-10-01 #1 Completed 会话1" {
+		t.Errorf("紧凑行格式不符，应为 `2026-10-01 #1 Completed 会话1`，实际 %q", lines[0])
+	}
+	// 时间线是机器视图：不出现摘要行的可选栏。
+	for _, bad := range []string{"task=", "next:", "·"} {
+		if strings.Contains(got.Stdout, bad) {
+			t.Errorf("时间线不该含摘要栏 %q:\n%s", bad, got.Stdout)
+		}
+	}
+}
+
+// TestSessionLogTimelineLimit 覆盖 -n：取最近 N 条，仍正序。
+func TestSessionLogTimelineLimit(t *testing.T) {
+	root := sessionLogFixture(t, "alice", 5)
+
+	got := runSessionCLI(t, root, "log", "--timeline", "-n", "2")
+	if got.Code != 0 {
+		t.Fatalf("退出码应为 0，实际 %d", got.Code)
+	}
+	lines := strings.Split(strings.TrimSpace(got.Stdout), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("-n 2 应列 2 条，实际 %d:\n%s", len(lines), got.Stdout)
+	}
+	// 最近 2 条 = #4、#5，正序显示。
+	if !strings.HasPrefix(lines[0], "2026-10-01 #4 ") || !strings.HasPrefix(lines[1], "2026-10-01 #5 ") {
+		t.Errorf("-n 2 应取最近两条且正序（#4 #5）:\n%s", got.Stdout)
+	}
+}
+
+// TestSessionLogTimelineGrep 覆盖 --grep 在时间线模式下的命中集与既有检索一致。
+func TestSessionLogTimelineGrep(t *testing.T) {
+	root := sessionLogFixture(t, "alice", 5)
+
+	got := runSessionCLI(t, root, "log", "--timeline", "--grep", "任务3")
+	if got.Code != 0 {
+		t.Fatalf("退出码应为 0，实际 %d", got.Code)
+	}
+	lines := strings.Split(strings.TrimSpace(got.Stdout), "\n")
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "2026-10-01 #3 ") {
+		t.Fatalf("--grep 应只保留命中条目（#3）:\n%s", got.Stdout)
+	}
+
+	// 零命中是查询结果，不是失败 → 退出码 0 + 提示。
+	miss := runSessionCLI(t, root, "log", "--timeline", "--grep", "不存在的关键词")
+	if miss.Code != 0 {
+		t.Errorf("零命中应是退出码 0，实际 %d", miss.Code)
+	}
+	if !strings.Contains(miss.Stdout, "没有会话命中") {
+		t.Errorf("零命中应有明确提示:\n%s", miss.Stdout)
+	}
+}
+
+// TestSessionLogTimelineJSON 覆盖 --timeline --json 的形状与顺序。
+func TestSessionLogTimelineJSON(t *testing.T) {
+	root := sessionLogFixture(t, "alice", 3)
+
+	var entries []map[string]any
+	got := runSessionCLI(t, root, "log", "--timeline", "--json")
+	if got.Code != 0 {
+		t.Fatalf("退出码应为 0，实际 %d", got.Code)
+	}
+	if err := json.Unmarshal([]byte(got.Stdout), &entries); err != nil {
+		t.Fatalf("--timeline --json 不是合法 JSON: %v\n%s", err, got.Stdout)
+	}
+	if len(entries) != 3 {
+		t.Fatalf("默认应含全部 3 条，实际 %d: %s", len(entries), got.Stdout)
+	}
+	// 与文本视图同为升序（区别于既有列表 JSON 的降序）。
+	if entries[0]["num"] != float64(1) {
+		t.Errorf("时间线 JSON 应升序（第 1 条是 #1），实际 %v", entries[0]["num"])
+	}
+	if entries[0]["title"] != "会话1" {
+		t.Errorf("结构化条目应含 title: %s", got.Stdout)
+	}
+
+	// 无数据时给空数组而非 null。
+	t.Setenv("TRELLIS_DEVELOPER", "")
+	empty := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(empty, ".specrune", "sessions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	j := runSessionCLI(t, empty, "log", "--timeline", "--json")
+	if j.Code != 0 {
+		t.Fatalf("无数据时退出码应为 0，实际 %d", j.Code)
+	}
+	if !strings.Contains(j.Stdout, "[]") || strings.Contains(j.Stdout, "null") {
+		t.Errorf("无数据时 --timeline --json 应为 [] 而非 null: %s", j.Stdout)
+	}
+}
+
+// TestSessionLogTimelineExitCodes 覆盖用法错与无记录。
+func TestSessionLogTimelineExitCodes(t *testing.T) {
+	root := sessionLogFixture(t, "alice", 3)
+
+	// --timeline 与 --session 互斥（列表视图 vs 单条正文）。
+	if got := runSessionCLI(t, root, "log", "--timeline", "--session", "1"); got.Code != 2 {
+		t.Errorf("--timeline --session 应是用法错误（2），实际 %d", got.Code)
+	}
+	for _, bad := range [][]string{
+		{"log", "--timeline", "-n", "0"},
+		{"log", "--timeline", "-n", "abc"},
+	} {
+		if got := runSessionCLI(t, root, bad...); got.Code != 2 {
+			t.Errorf("%v 应是用法错误（2），实际 %d", bad, got.Code)
+		}
+	}
+
+	// 无记录：提示 + 退出码 0。
+	t.Setenv("TRELLIS_DEVELOPER", "")
+	empty := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(empty, ".specrune", "sessions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := runSessionCLI(t, empty, "log", "--timeline")
+	if got.Code != 0 {
+		t.Errorf("无记录应是退出码 0，实际 %d", got.Code)
+	}
+	if !strings.Contains(got.Stdout, "还没有会话记录") {
+		t.Errorf("无记录应有明确提示:\n%s", got.Stdout)
+	}
+}
+
+// TestSessionLogTimelineNeverTouchesStyle 是「非 TTY / --json 路径零 ANSI」的断言。
+//
+// 强推 styled 档（CLICOLOR_FORCE + COLORTERM）——否则样式层在非 TTY 下压根不渲染，
+// 断言「输出里没有本来就不会有的东西」，是空转（见 json_style_test.go 文件头）。
+func TestSessionLogTimelineNeverTouchesStyle(t *testing.T) {
+	t.Setenv("CLICOLOR_FORCE", "1")
+	t.Setenv("COLORTERM", "truecolor")
+	root := sessionLogFixture(t, "alice", 3)
+
+	for _, args := range [][]string{
+		{"log", "--timeline"},
+		{"log", "--timeline", "--grep", "会话1"},
+		{"log", "--timeline", "-n", "2"},
+		{"log", "--timeline", "--json"},
+	} {
+		got := runSessionCLI(t, root, args...)
+		if strings.Contains(got.Stdout, "\x1b") || strings.Contains(got.Stderr, "\x1b") {
+			t.Errorf("%v 混入 ANSI 转义序列（碰了样式层）:\nstdout=%q\nstderr=%q", args, got.Stdout, got.Stderr)
+		}
+	}
+
+	// --timeline --json 的 stdout 必须恰好是一个 JSON 值。
+	var probe any
+	if err := json.Unmarshal([]byte(runSessionCLI(t, root, "log", "--timeline", "--json").Stdout), &probe); err != nil {
+		t.Fatalf("--timeline --json 输出不是恰好一个 JSON 值: %v", err)
 	}
 }

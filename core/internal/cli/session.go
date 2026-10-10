@@ -124,8 +124,11 @@ func (a *App) sessionHelp() {
 按投影序号倒序列出最近的会话（只读 .specrune/sessions/<id>.md 逐会话记录，按时间排序）。
 
 选项:
-  -n <条数>                   列出的条数（默认 3）
-  --grep <关键词>             跨全部会话检索，输出命中条目与上下文
+  -n <条数>                   列出的条数（默认 3；--timeline 下默认全部）
+  --grep <关键词>             跨全部会话检索，输出命中条目与上下文；与 --timeline 同用
+                              则只保留命中条目
+  --timeline                  按时间正序输出紧凑单行 <日期> <#编号> <状态> <标题>，
+                              便于与 grep/tail 组合（--json 下输出升序结构化条目）
   --session <编号>            输出该条会话的完整正文
   --json                      结构化输出
 
@@ -139,18 +142,30 @@ func (a *App) sessionHelp() {
 //
 // 摘要行与注入 stable 段走 trellis.RenderTimelineLines 同一份实现——两处各写一套
 // 是同规则的两份副本，必然分叉成同一个仓库里两种「最近会话」长相。
+//
+// `--timeline` 是同一批条目的另一种视图：升序（旧→新）、一记录一行的紧凑形态，供
+// grep/tail 消费（契约见 req:sessions-memory#timeline-view-contract）。它只换「选定条目 +
+// 渲染」两件事，与默认列表**共用**同一个 --json 出口与「无记录」提示；既有三条路径
+// （--grep / --session / 默认列表）的输出因此逐字节不变。
 func (a *App) cmdSessionLog(args []string) error {
-	flags := parseArgs(args, "json")
+	flags := parseArgs(args, "json", "timeline")
 
 	root, err := a.requireRepo(flags)
 	if err != nil {
 		return err
 	}
 
-	if kw := flags.flag("grep"); kw != "" {
-		if flags.flag("session") != "" {
-			return usagef("--grep 与 --session 不能同时用")
-		}
+	// 用法校验先于取数：两条互斥关系各自在取数前收口，避免「走完一半才发现用法错」。
+	if flags.flag("grep") != "" && flags.flag("session") != "" {
+		return usagef("--grep 与 --session 不能同时用")
+	}
+	compact := flags.boolFlag("timeline")
+	if compact && flags.flag("session") != "" {
+		return usagef("--timeline 与 --session 不能同时用")
+	}
+
+	// 非时间线的 --grep 走既有检索路径（富摘要行 + 上下文行），逐字节不变。
+	if kw := flags.flag("grep"); kw != "" && !compact {
 		hits := trellis.RenderTimelineSearch(trellis.AllTimelineEntries(root), kw)
 		if flags.boolFlag("json") {
 			if hits == nil {
@@ -185,16 +200,29 @@ func (a *App) cmdSessionLog(args []string) error {
 		return nil
 	}
 
-	limit := trellis.TimelineDefaultLimit
+	limit, limitSet := trellis.TimelineDefaultLimit, false
 	if raw := flags.flag("n"); raw != "" {
 		n, cerr := strconv.Atoi(raw)
 		if cerr != nil || n <= 0 {
 			return usagef("-n 需要一个正整数，收到 %q", raw)
 		}
-		limit = n
+		limit, limitSet = n, true
 	}
 
-	entries := trellis.RecentTimeline(root, limit)
+	// 选定要显示的条目。时间线与默认列表是同一批条目的两种排布，共用一个 --json
+	// 出口与「无记录」提示——分成两套出口会让空值形状与退出码各走各的。
+	var entries []trellis.TimelineEntry
+	if compact {
+		// 默认全部：时间线的用途是被管道消费（grep/tail），默认 3 条会让 `| tail -5`
+		// 至多拿到 3 行。显式 -n 时取**最近 N 条**（与默认列表 -n 同义，只是正序显示）。
+		entries = trellis.FilterTimeline(trellis.AllTimelineEntries(root), flags.flag("grep"))
+		if limitSet && limit < len(entries) {
+			entries = entries[len(entries)-limit:]
+		}
+	} else {
+		entries = trellis.RecentTimeline(root, limit)
+	}
+
 	if flags.boolFlag("json") {
 		if entries == nil {
 			entries = []trellis.TimelineEntry{} // 空数组而非 null，脚本少一个分支
@@ -203,11 +231,19 @@ func (a *App) cmdSessionLog(args []string) error {
 	}
 	if len(entries) == 0 {
 		// 查询无结果是查询结果，不是失败：退出码 0。
+		if kw := flags.flag("grep"); kw != "" {
+			fmt.Fprintf(a.Stdout, "没有会话命中 %q\n", kw)
+			return nil
+		}
 		fmt.Fprintf(a.Stdout, "还没有会话记录（记录目录：%s）\n",
 			filepath.ToSlash(trellis.SessionRecordsDir(root)))
 		return nil
 	}
-	for _, l := range trellis.RenderTimelineLines(entries) {
+	lines := trellis.RenderTimelineLines(entries)
+	if compact {
+		lines = trellis.RenderTimelineCompactLines(entries)
+	}
+	for _, l := range lines {
 		fmt.Fprintln(a.Stdout, l)
 	}
 	return nil

@@ -196,7 +196,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 
 | 项 | 补齐前 | 现状 |
 |---|---|---|
-| `session` 组 | 只有 `session record` | `session log` 及其 4 个选项（`-n` / `--grep` / `--session` / `--json`） |
+| `session` 组 | 只有 `session record` | `session log` 及其 5 个选项（`-n` / `--grep` / `--timeline` / `--session` / `--json`） |
 | `context --mode` | 4 个值 | 7 个值，含 `stable` / `volatile` / `split`——**恰是逐轮注入真正使用的三个** |
 | `update --yes` / `uninstall --json` / `task finish --json` | 未列 | 已列入（`uninstall --json` 已随 2026-10-06 六处死声明删除而消失：声明不读取的 `--json` 是静默说谎，现在声明点护栏禁止它回来，见 `json_style_test.go`） |
 

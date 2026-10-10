@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/requirements/sessions-memory.md", "reason": "验收核心：视图契约与记录结构（req:sessions-memory#record-contract）不冲突；退出码契约"}
+{"file": ".specrune/spec/requirements/cli-contract.md", "reason": "自发现契约（帮助登记）与样式降级矩阵（非 TTY/--json 零 ANSI）"}
+{"file": ".specrune/spec/backend/cli-command-surface.md", "reason": "--json 检查点不新增、输出恰为一个 JSON 值；命令面契约"}
+{"file": ".specrune/spec/backend/cli-command-inventory.md", "reason": "选项登记不得漏（帮助/规格/实现三处一致）"}
