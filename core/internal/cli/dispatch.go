@@ -9,11 +9,11 @@ import (
 	"specrune/internal/trellis"
 )
 
-// dispatch.go 实现 `specrune dispatch`（需求规格 §50）：为一次 research
+// dispatch.go 实现 `specrune dispatch`（需求规格 §57）：为一次 research
 // 派发落底单——core 记「塞给调查员什么」，与 §47.1 登记表（调查员自报
 // 「翻了什么」）构成两本账。
 
-// dispatchSlugRe 与 trellis 层同款（§50.1）：CLI 侧先报用法错（退出码 2），
+// dispatchSlugRe 与 trellis 层同款（§57）：CLI 侧先报用法错（退出码 2），
 // trellis 层的校验是写穿防御，两侧同集不同责。
 var dispatchSlugRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
@@ -37,7 +37,7 @@ func (a *App) cmdDispatch(args []string) error {
 	}
 	taskRef := flags.flag("task")
 	if taskRef == "" {
-		// 与 context compile 同链（§50.1）：先解析会话身份再查活跃任务。
+		// 与 context compile 同链（§57）：先解析会话身份再查活跃任务。
 		// contextKey 来自环境探测（如 CLAUDE_CODE_SESSION_ID），传空串
 		// 等于放弃 session 绑定——「task current 有任务、dispatch 却要
 		// --task」正是这么来的。
@@ -49,7 +49,7 @@ func (a *App) cmdDispatch(args []string) error {
 		taskRef = active.TaskRef
 	}
 	// 无任务是用法错而不是环境错：底单的价值在于与任务 research/ 对账，
-	// 没有任务无从对账（§50.1），用户要做的是给 --task 或先 task start。
+	// 没有任务无从对账（§57），用户要做的是给 --task 或先 task start。
 	if taskRef == "" {
 		return usagef("没有活跃任务，无法落派发底单。\n  先 specrune task start <task> 绑定任务，或用 --task <ref> 显式指定。")
 	}
@@ -122,7 +122,7 @@ func dropSummary(dropped []trellis.DispatchDrop) string {
 }
 
 func (a *App) dispatchHelp() {
-	fmt.Fprint(a.Stdout, `specrune dispatch — research 派发底单（需求规格 §50）
+	fmt.Fprint(a.Stdout, `specrune dispatch — research 派发底单（需求规格 §57）
 
 用法:
   specrune dispatch <slug> [--task <ref>] [--package <pkg,...>]

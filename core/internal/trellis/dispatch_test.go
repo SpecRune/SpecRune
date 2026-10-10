@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// dispatch_test.go 锁住需求规格 §50：research 派发底单。清单来自一次真实
+// dispatch_test.go 锁住需求规格 §57：research 派发底单。清单来自一次真实
 // research 编译（底单与快照同源同刻），同 slug 覆盖，slug 写穿防御。
 
 func TestDispatchHappyPath(t *testing.T) {
@@ -37,7 +37,7 @@ func TestDispatchHappyPath(t *testing.T) {
 	if rec.Slug != "auth-flow" || rec.Task != "disp" || rec.Agent != "research" {
 		t.Fatalf("头部字段不对: %+v", rec)
 	}
-	// 非 git 夹具：revision 降级 RFC3339 时间戳（§50.2 同 §48.3）。
+	// 非 git 夹具：revision 降级 RFC3339 时间戳（§57 同 §48.3）。
 	if !strings.Contains(rec.Revision, "T") || len(rec.Revision) < 20 {
 		t.Fatalf("非 git 下 revision 应为 RFC3339 时间戳，得到 %q", rec.Revision)
 	}
