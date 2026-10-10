@@ -67,8 +67,7 @@ func autoCommitArchive(taskName, repoRoot string,
 > 有利益冲突时以设计文档里模型和 CLI 实现者的选择为准，规范目录里的投影会漂移，
 > 而 `archive/<YYYY-MM>/` 里那些由 LLM 与 CLI 生成的设计文档不会。
 
-**判据**：凡是要往 `decisions/` 里**手写**内容，或把 `design.md` 的内容**搬**过去，
-都是破坏这个不变式。`decisions/` 里的每一个字节都必须能从 `design.md` 重新算出来。
+**判据**：见 req:task-workflow#writeback-contract——`decisions/` 只提取、不生成，每个字节都必须能从 `design.md` 重新算出。
 
 ---
 
