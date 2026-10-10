@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// 旧 journal 的解析原语（需求规格 §55）。
+// 旧 journal 的解析原语（req:sessions-memory#read-side-single-generation）。
 //
 // 这些函数与下面的转换器同处一个文件，而**不再**被读侧 timeline.go 引用：
 // 运行期读路径已收敛为只读逐会话记录，journal 解析知识隔离在这一次性转换里。
@@ -130,7 +130,7 @@ func parseTimelineEntry(chunk timelineChunk) TimelineEntry {
 	return e
 }
 
-// 旧 journal → 逐会话记录的一次性转换（需求规格 §54）。
+// 旧 journal → 逐会话记录的一次性转换（req:sessions-memory#journal-to-session-conversion）。
 //
 // 这是 `import` 统一迁移入口中的一步：在 `.trellis` 整树搬迁到 `.specrune`
 // 之后、幂等补缺之前，把 `.specrune/workspace/<dev>/journal-*.md` 的每个

@@ -22,7 +22,7 @@ func statPath(path string) (bool, error) {
 
 // pickPlatforms 弹一个勾选框选择要初始化的平台，返回勾选项（顺序固定）。
 //
-// 交互实现是 internal/ui 的 huh 表单（§20.2）；这里只管 init 的语义：
+// 交互实现是 internal/ui 的 huh 表单（req:cli-contract#cli-style-contract）；这里只管 init 的语义：
 // 全不勾 = 不安装，取消 = 未写入任何文件。
 //
 // 非终端的判定放在这里（而不是 ui 层），因为「弹不出勾选框」对 init 意味着
@@ -83,7 +83,7 @@ func platformInstallList() string {
 func (a *App) cmdInit(args []string) error {
 	flags := parseArgs(args, platformInitFlagNames()...)
 
-	// §14「帮助路径不得触发执行」：init 会写整棵脚手架，短路必须在解析任何
+	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」：init 会写整棵脚手架，短路必须在解析任何
 	// 目标目录之前。非交互环境下没给 --pi/--opencode 时原本会报「非交互环境
 	// 下必须显式选择平台」，而 `--help` 的用户要的是用法。
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
@@ -154,7 +154,7 @@ func (a *App) cmdInit(args []string) error {
 			platformFlagList(), platformChoiceList())
 	}
 	forceFlag := flags.boolFlag("force")
-	// 不留 --dev/--assignee 别名（§47）：未文档别名是隐藏面，帮助与规格都不
+	// 不留 --dev/--assignee 别名（req:cli-commands#option-registration-cleanup）：未文档别名是隐藏面，帮助与规格都不
 	// 登记，误用只会被 parseArgs 静默吞掉；单一正名让报错与帮助指向同一形态。
 	developerFlag := flags.flag("developer")
 
@@ -266,7 +266,7 @@ func (a *App) cmdInit(args []string) error {
 	}, flags.boolFlag("json"))
 }
 
-// initHelp 打印 init 的完整用法（§14：帮助路径不得触发执行）。
+// initHelp 打印 init 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 func (a *App) initHelp() {
 	fmt.Fprint(a.Stdout, `specrune init — 在当前目录建立 .specrune/ 结构
 
@@ -312,7 +312,7 @@ func (a *App) runInit(root string, params trellis.InitParams, jsonOut bool) erro
 
 // printInitResult 打印 init 结果。脚本读 stdout 的行式输出（+ / ~ / =），
 // 所以「需要知道但不构成失败」的提示必须留在 stderr。
-// 视觉层次（§20）：✓ 行走统一反馈语法，分组标题 bold；文件清单标记是
+// 视觉层次（req:cli-contract#cli-interaction-style）：✓ 行走统一反馈语法，分组标题 bold；文件清单标记是
 // 结构性符号，保持素面不落语义色。
 func (a *App) printInitResult(res *trellis.InitResult) {
 	u := a.ui()
@@ -363,7 +363,7 @@ func (a *App) cmdSnapshot(args []string) error {
 	if len(args) == 0 {
 		args = []string{"list"}
 	}
-	// §14：帮助路径与 task 同构——不能是死胡同。
+	// req:cli-contract#cli-self-discovery-contract：帮助路径与 task 同构——不能是死胡同。
 	switch args[0] {
 	case "help", "-h", "--help":
 		a.snapshotHelp()
@@ -513,10 +513,10 @@ func (a *App) cmdSnapshot(args []string) error {
 // snapshotSubcommands 是 snapshot 子命令清单（usage 提示与一致性测试共用）。
 var snapshotSubcommands = []string{"list", "show", "diff"}
 
-// snapshotHelp 打印 snapshot 子命令的完整用法（§14）。文本与
+// snapshotHelp 打印 snapshot 子命令的完整用法（req:cli-contract#cli-self-discovery-contract）。文本与
 // snapshotSubcommands 的一致性由 help_test.go 锁死。
 func (a *App) snapshotHelp() {
-	fmt.Fprint(a.Stdout, `specrune snapshot — 注入快照回放与比较（可观测性，§4.4）
+	fmt.Fprint(a.Stdout, `specrune snapshot — 注入快照回放与比较（可观测性，req:injection-chain#injection-snapshot）
 
 用法:
   specrune snapshot <子命令> [参数]
@@ -535,7 +535,7 @@ func (a *App) snapshotHelp() {
 `)
 }
 
-// snapshotKindLabel 把快照来源渲染成人读标签（§27）：会话快照与会话内逐轮注入
+// snapshotKindLabel 把快照来源渲染成人读标签（req:injection-runtime#per-round-session-snapshot）：会话快照与会话内逐轮注入
 // 对应，子代理快照对应 context.compile；升级前的旧记录无 Kind，按子代理处理。
 func snapshotKindLabel(kind string) string {
 	if kind == trellis.SnapshotKindSession {

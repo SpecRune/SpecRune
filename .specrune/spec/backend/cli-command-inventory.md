@@ -114,7 +114,7 @@ return 0**，不进命令表。
 | `mem` / `snapshot` | **附** | `memSubcommands` / `snapshotSubcommands` |
 | `session` | **附** | `sessionSubcommandNames()`（派生自 `sessionSubcommands` 表） |
 
-需求规格 §14.2 要求「一次报错完成自我纠正」。四组现已一致：`session` 原先只有
+req:cli-contract#cli-discovery-contract 要求「一次报错完成自我纠正」。四组现已一致：`session` 原先只有
 `未知的 session 子命令: %s`，是最后一处缺口（缺陷记录见 `index.md` 本仓疑似
 缺陷表，已标已修）。
 
@@ -159,7 +159,7 @@ return 0**，不进命令表。
    `TestHelpTokensHaveNoSideEffects` 断言 `session record` 时必须带
    `--title`**：不带的话命令在 `--title` 校验处就退出了（退出码 2），根本走不到
    同一段代码，短路有没有生效测不出来。这条正是 `parseArgs` 兜底分支把位置之后
-   的未知 flag 记成 `bools[name]=true`（§6）造成的：`session record --title X
+   的未知 flag 记成 `bools[name]=true`（req:scope#v01-feature-scope）造成的：`session record --title X
    --help` 解析出 `title="X"` + `help=true`，而 `cmdSessionRecord` 全程不读
    `help` → **真写记录文件并真提交**。与 `update --help` 同类的失控，且丢的是
    不可撤销的历史。
@@ -171,7 +171,7 @@ return 0**，不进命令表。
 
 | 命令 | 补之前的行为 | 为什么难发现 |
 |---|---|---|
-| `hook-serve` | 读 stdin → 立即 EOF → `return nil`：**退出码 0、零输出** | §16.2 反对的「谎报成功」。断言点是 stdout 上没写出响应帧，磁盘指纹恒等 |
+| `hook-serve` | 读 stdin → 立即 EOF → `return nil`：**退出码 0、零输出** | req:cli-contract#ipc-payload-contract 反对的「谎报成功」。断言点是 stdout 上没写出响应帧，磁盘指纹恒等 |
 | `task list-archive` | `--help` 被 `parseArgs` 吞成未知 bool → 真的去列归档；裸 `help` 落进 `arg(0)` 被当月份 → 撞 `archiveMonthRe` 报「月份格式应为 YYYY-MM」 | 一个令牌两种行为，退出码也都是 0/2 这类「看着像用法错」的数 |
 | `session record` | 解析出 `title` + `help=true` 而 `help` 无人读 → **真写记录文件并 `git commit`** | 见上约束 3：不带 `--title` 的测法会被 usage 错提前挡掉 |
 
@@ -186,11 +186,11 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 **人直接跑通常只会零输出**（没有请求就什么都没有，不是坏了）。
 
 **进程形态不能说反（2026-10-05 修正）**：这一条根帮助曾写「常驻注入桥……供扩展
-逐轮复用」，与 §26.1 / §26.3 的终态**相反**——每次调用现开一个子进程、发一帧、
+逐轮复用」，与 req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache 的终态**相反**——每次调用现开一个子进程、发一帧、
 读一帧、随即终止，**不做逐轮复用**（复用原本只为省掉重复的上下文构建，实测证明
 那个节省从不发生：缓存 TTL 1s 而轮次间隔秒到分钟，永不命中）。根帮助现写
 「注入桥：stdin/stdout 帧协议，每次调用现开一个进程（内部）」，与
-`hookserve.go:14-16` 的注释、需求规格 §26.1 / §26.3 一致。
+`hookserve.go:14-16` 的注释、req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache 一致。
 
 ### 根帮助的三个漂移（2026-10-05 已补）
 

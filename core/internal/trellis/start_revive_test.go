@@ -1,9 +1,9 @@
 package trellis
 
-// `task start` 捡回 canceled 的**接线**守护（需求规格 §41）。
+// `task start` 捡回 canceled 的**接线**守护（req:task-workflow#task-start-revives-canceled）。
 //
 // 为什么单独一个文件、且强调「接线」：本仓已经吃过一次亏——每条写路径各自都
-// 绿，注入却始终是 no_task（§36）。测中间状态（status 字段、指针文件）不等于
+// 绿，注入却始终是 no_task（req:task-lifecycle#terminal-state-done-merge）。测中间状态（status 字段、指针文件）不等于
 // 测注入面：中间状态对了而接线断了，全套测试照样绿。
 //
 // 所以这里从磁盘出发、走 BuildSessionContext，断言到 MY TASKS 清单为止。
@@ -34,7 +34,7 @@ func myTasksDirs(t *testing.T, root, contextKey string) []string {
 // TestStartReviveBringsTaskBackIntoMyTasks：AC1 的第三个子句。
 //
 // 捡回不只是 status 变了——逐轮注入的 MY TASKS 清单必须真的重新列出它。
-// 该清单按 IsActiveTask 过滤，canceled 不在其中（§35），所以这条断言守的是
+// 该清单按 IsActiveTask 过滤，canceled 不在其中（req:task-lifecycle#task-cancel-and-setmeta），所以这条断言守的是
 // 「翻回之后 agent 又看得见自己手头的工作」，而不是某个中间字段。
 func TestStartReviveBringsTaskBackIntoMyTasks(t *testing.T) {
 	const dev = "alice"
@@ -80,7 +80,7 @@ func TestStartReviveBringsTaskBackIntoMyTasks(t *testing.T) {
 		t.Errorf("捡回后 MY TASKS = %v, want [%s]", got, res.DirName)
 	}
 
-	// 再走一步渲染：注入面确实能看到它，而不只是结构体里有。§36 的教训就是
+	// 再走一步渲染：注入面确实能看到它，而不只是结构体里有。req:task-lifecycle#terminal-state-done-merge 的教训就是
 	// 「每层都绿、注入面空着」，所以断言必须落到渲染文本为止。
 	ctx, err := BuildSessionContext(root, key, SessionBuildOptions{SkipGit: true})
 	if err != nil {

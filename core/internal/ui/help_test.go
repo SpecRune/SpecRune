@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// 帮助页视觉叠加的守护测试（§20：内容逐字不变，样式只叠加）。
+// 帮助页视觉叠加的守护测试（req:cli-contract#cli-interaction-style：内容逐字不变，样式只叠加）。
 
 const sampleHelp = `specrune task — 任务全生命周期管理
 
@@ -21,7 +21,7 @@ const sampleHelp = `specrune task — 任务全生命周期管理
 `
 
 // TestStyleHelpContentUnchanged：叠加样式后剥离 ANSI 必须与原文逐字一致
-// （含对齐空格）——§14 帮助契约的机器表达。
+// （含对齐空格）——req:cli-contract#cli-self-discovery-contract 帮助契约的机器表达。
 func TestStyleHelpContentUnchanged(t *testing.T) {
 	e := NewEnvWith(nil, true, true, true)
 	if got := stripANSI(e.StyleHelp(sampleHelp)); got != sampleHelp {

@@ -344,7 +344,7 @@ func AllMigrations() []MigrationItem {
 			Description: "子代理 trellis-research 更名为 specrune-research",
 		},
 	}
-	// 废弃资产的清理条目单列在后面：它们是本机制**首次投入使用**（§37），
+	// 废弃资产的清理条目单列在后面：它们是本机制**首次投入使用**（req:cli-commands#safe-file-delete），
 	// 与上面那批「搬家」迁移不是一回事，混在一起会让两种语义互相掩盖。
 	return append(base, channelSkillDeletes()...)
 }
@@ -354,7 +354,7 @@ func AllMigrations() []MigrationItem {
 //
 // 哈希**必须**是 ComputeHash 的产物。手工用 sha256sum / PowerShell 复算会因
 // 换行与 BOM 处理差异得到不同值，而失配的后果是文件永远不被清理——
-// 静默失效、不报错，下一次 update 也照样「成功」（§37.3）。
+// 静默失效、不报错，下一次 update 也照样「成功」（req:cli-commands#delete-contract）。
 var channelSkillFiles = []struct {
 	rel  string
 	hash string
@@ -369,7 +369,7 @@ var channelSkillFiles = []struct {
 
 // channelSkillRoots 是该 skill 可能落位过的两个根。停得更早的用户（0.1.1 之前、
 // 从未跑过 rename-dir 迁移——那需要 --migrate）文件仍在 .pi/skills 下，
-// 只覆盖 .agents 会漏掉他们（§37.2 判据 2）。
+// 只覆盖 .agents 会漏掉他们（req:cli-commands#delete-decision-record 判据 2）。
 var channelSkillRoots = []string{".agents/skills", ".pi/skills"}
 
 // channelSkillDeletes 生成 specrune-channel 的 12 条 safe-file-delete 条目。

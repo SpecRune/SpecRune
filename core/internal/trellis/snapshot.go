@@ -32,7 +32,7 @@ const (
 	SnapshotIndexVersion = 1
 	// MaxSnapshotIndex 是索引里保留的条目上限（超出后淘汰最旧）。
 	//
-	// 规格 §3.4 与 §8 定的是「单仓库快照保留最近 50 份」，对齐这个数而不
+	// req:architecture#daemon-lifecycle-retired 与 req:engineering#risk-and-open-items 定的是「单仓库快照保留最近 50 份」，对齐这个数而不
 	// 是给一个更宽松的值是有意的：快照是可丢弃的观测数据，它的价值集中在
 	// 最近几轮（解释这一轮为什么注入/没注入某条规范），攒到几百份只会让
 	// 看板变慢、让真正该看的那几条淹没在列表里。
@@ -41,11 +41,11 @@ const (
 	MaxSnapshotFiles = 50
 )
 
-// 快照来源类型（§27）：区别「子代理实际收到的上下文」与「逐轮注入的稳定段」。
+// 快照来源类型（req:injection-runtime#per-round-session-snapshot）：区别「子代理实际收到的上下文」与「逐轮注入的稳定段」。
 const (
-	// SnapshotKindSubagent 是 context.compile 在编译成功处落的子代理快照（§4.4）。
+	// SnapshotKindSubagent 是 context.compile 在编译成功处落的子代理快照（req:injection-chain#injection-snapshot）。
 	SnapshotKindSubagent = "subagent"
-	// SnapshotKindSession 是逐轮注入稳定段在字节变化时落的会话快照（§27）。
+	// SnapshotKindSession 是逐轮注入稳定段在字节变化时落的会话快照（req:injection-runtime#per-round-session-snapshot）。
 	SnapshotKindSession = "session"
 )
 
@@ -74,7 +74,7 @@ type DroppedEntry struct {
 // SnapshotMeta 是快照的元信息（不含正文）。
 type SnapshotMeta struct {
 	ID string `json:"id"`
-	// Kind 区分快照来源：subagent（context.compile）或 session（逐轮稳定段，§27）。
+	// Kind 区分快照来源：subagent（context.compile）或 session（逐轮稳定段，req:injection-runtime#per-round-session-snapshot）。
 	// 旧记录无此字段，读取时按 subagent 处理，不重写旧文件。
 	Kind         string `json:"kind,omitempty"`
 	RepoRoot     string `json:"repoRoot"`
@@ -156,7 +156,7 @@ func snapshotIndexPath(repoRoot string) string {
 
 // latestKey 是同一来源同一身份的「最近一次」索引键。
 //
-// 会话快照按 contextKey 分命名空间（§27），与子代理快照（taskRef|agent）互不覆盖：
+// 会话快照按 contextKey 分命名空间（req:injection-runtime#per-round-session-snapshot），与子代理快照（taskRef|agent）互不覆盖：
 // 两类快照的 Stable/Hash 比较基准本就不同，共用一个键会让它们互相串味。
 func latestKey(kind, taskRef, agent, contextKey string) string {
 	if kind == SnapshotKindSession {
@@ -223,7 +223,7 @@ func SaveSnapshot(repoRoot string, rec *SnapshotRecord) error {
 	// Latest 里指向已淘汰文件的键必须同步清掉。残留键的后果不是报错而是**静默
 	// 误判**：loadLatestSnapshotMeta 读不到文件时返回 (nil, nil)，调用方据此
 	// 认定「没有上一次」——「基准被淘汰」与「首次编译」在返回值上无法区分，
-	// 稳定性比较于是悄悄从头开始（§27）。
+	// 稳定性比较于是悄悄从头开始（req:injection-runtime#per-round-session-snapshot）。
 	pruneLatestKeys(&idx, items)
 	pruneSnapshotFiles(repoRoot)
 
@@ -283,7 +283,7 @@ func LoadSnapshot(repoRoot, id string) (*SnapshotRecord, error) {
 	return &rec, nil
 }
 
-// LoadLatestSnapshotMeta 返回同一任务同一角色最近一次子代理快照的元信息（§4.4）。
+// LoadLatestSnapshotMeta 返回同一任务同一角色最近一次子代理快照的元信息（req:injection-chain#injection-snapshot）。
 //
 // 读不到时返回 (nil, nil)：没有上一次是个正常状态（首次编译），
 // 调用方据此认定 Stable=false，而不是报错。
@@ -291,7 +291,7 @@ func LoadLatestSnapshotMeta(repoRoot, taskRef, agent string) (*SnapshotMeta, err
 	return loadLatestSnapshotMeta(repoRoot, latestKey("", taskRef, agent, ""))
 }
 
-// LoadLatestSessionSnapshotMeta 返回同一会话最近一份会话快照的元信息（§27）。
+// LoadLatestSessionSnapshotMeta 返回同一会话最近一份会话快照的元信息（req:injection-runtime#per-round-session-snapshot）。
 //
 // 与会话快照的 Latest 键同源；读不到时同样返回 (nil, nil)，调用方据此认定
 // 「本次稳定段相对上一份发生了变化」并落盘。
@@ -318,7 +318,7 @@ func loadLatestSnapshotMeta(repoRoot, key string) (*SnapshotMeta, error) {
 	return &rec.Meta, nil
 }
 
-// SaveSessionSnapshot 在逐轮注入稳定段字节变化时落一份会话快照（§27）。
+// SaveSessionSnapshot 在逐轮注入稳定段字节变化时落一份会话快照（req:injection-runtime#per-round-session-snapshot）。
 //
 // 变化门是这里的全部意义：稳定段通常整会话不变，若每轮无条件落盘，50 份保留额度
 // 会被同一份内容迅速填满，看板反而看不出「哪一轮变了」。与上一份 hash 相同即返回
@@ -350,7 +350,7 @@ func SaveSessionSnapshot(repoRoot, contextKey, stableText, taskRef, taskName str
 			CreatedAt:  time.Now().UTC().Format(time.RFC3339),
 			Bytes:      len(stableText),
 			Hash:       hash,
-			// 记录本身即「相对上一份发生了变化」，故 Stable 恒为 false（§27.2）。
+			// 记录本身即「相对上一份发生了变化」，故 Stable 恒为 false（req:injection-runtime#round-snapshot-contract）。
 			Stable: false,
 		},
 		Block: stableText,
@@ -365,7 +365,7 @@ func SaveSessionSnapshot(repoRoot, contextKey, stableText, taskRef, taskName str
 //
 // 为什么不直接返回 (nil, nil)：子代理路径有 Stable 字段可查，逐轮路径此前只能
 // 靠「有没有新快照」反推前缀是否稳定——而那恰恰是唯一真正依赖 prompt 前缀缓存
-// 的路径，最需要正面答案的地方反而只能间接推断（§27）。
+// 的路径，最需要正面答案的地方反而只能间接推断（req:injection-runtime#per-round-session-snapshot）。
 //
 // 为什么不新建一份记录：50 份保留额度会被同一份内容迅速填满，看板上真正要回答
 // 的「哪一轮变了」就被标记轮次淹了（见 MaxSnapshotIndex 的取舍）。就地改既有

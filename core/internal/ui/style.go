@@ -10,7 +10,7 @@ const (
 	colLightMuted, colDarkMuted   = "#5f5e57", "#8b939e"
 )
 
-// 语义样式原语（§20 一色一义）。
+// 语义样式原语（req:cli-contract#cli-interaction-style 一色一义）。
 //
 // 色只绑语义、绝不复用；灰（muted）不算色相。token 方法在零 ANSI 档
 // 直接返回原文——调用方无需关心降级档位。

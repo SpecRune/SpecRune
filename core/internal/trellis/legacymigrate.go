@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// 旧根（.trellis → .specrune）统一迁移（需求规格 §52 / §53）。
+// 旧根（.trellis → .specrune）统一迁移（req:engineering#metadata-root-rename / req:engineering#import-unified-migration）。
 //
 // 本文件只承载「识别旧根 / 目录搬迁 / 随迁改写」三件事；备份与恢复在
 // importbackup.go（CreateLegacyFullBackup / RestoreBackup 的 legacy 分支），

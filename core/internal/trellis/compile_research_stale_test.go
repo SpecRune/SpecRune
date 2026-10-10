@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// compile_research_stale_test.go 锁住需求规格 §49：编译期消费前版本核对。
+// compile_research_stale_test.go 锁住 req:sessions-memory#task-worktree-path-record：编译期消费前版本核对。
 // research 报告的证据卡锚定 rev 落后 HEAD 时，过期警告必须出现在注入块首段
 // ——「过期」不可能不被看见；无卡、非 git、rev 相符则一概不标注（fail-soft，
 // 环境问题与「没写卡」都不是过期）。
@@ -44,12 +44,12 @@ func staleGitRepo(t *testing.T, taskName string) (root, taskDir, oldRev, headRev
 	return root, taskDir, oldRev, headRevStr
 }
 
-// §49.1 主行为：过期卡 → 注入块首段出现含两个 rev 缩写的警告，Warnings 同步。
+// req:sessions-memory#worktree-path-behavior 主行为：过期卡 → 注入块首段出现含两个 rev 缩写的警告，Warnings 同步。
 func TestCompileStaleResearchNotice(t *testing.T) {
 	root, taskDir, oldRev, headStr := staleGitRepo(t, "stale")
 
 	res := compileFor(t, root, taskDir, "implement")
-	if !strings.Contains(res.Block, "证据卡过期（§49.1）") {
+	if !strings.Contains(res.Block, "证据卡过期（req:sessions-memory#worktree-path-behavior）") {
 		t.Fatalf("注入块应含过期警告:\n%s", res.Block)
 	}
 	if !strings.Contains(res.Block, shortRev(oldRev)) || !strings.Contains(res.Block, shortRev(headStr)) {
@@ -142,7 +142,7 @@ func TestCompileStaleNoticeBudgetGuard(t *testing.T) {
 	}
 }
 
-// 无卡与非 git 都是 fail-soft（§49.1 表末两行）：doctor 已单独警告无卡，
+// 无卡与非 git 都是 fail-soft（req:sessions-memory#worktree-path-behavior 表末两行）：doctor 已单独警告无卡，
 // 编译期不越权替旧格式编造版本结论。
 func TestCompileStaleFailSoft(t *testing.T) {
 	t.Run("无卡", func(t *testing.T) {

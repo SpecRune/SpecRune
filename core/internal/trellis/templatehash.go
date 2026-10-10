@@ -188,7 +188,7 @@ func IsTemplateModified(cwd, relativePath string, hashes TemplateHashes) bool {
 //   - `workspace/` `tasks/` `sessions/`：用户写的规范、任务 PRD、journal、逐会话
 //     记录——这些是产品存在的理由，绝不能因为「匹配了模板」被覆盖。`sessions/`
 //     尤其如此：它是会话记忆的权威存储，进了清单就会在 update 的「不再分发」差集
-//     里被误报为孤儿（需求规格 §55.3）。
+//     里被误报为孤儿（req:sessions-memory#sessions-protection-manifest-exclusion）。
 //   - `.specrune/spec/`：init 铺的是骨架，之后由用户定制。
 //   - `tasks/` 里的 `.current-task`：运行时指针，每次切换任务都在变。
 //   - `.state/` / `.runtime/`：本工具写的**运行时状态**——注入快照与索引，

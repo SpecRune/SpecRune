@@ -1,13 +1,13 @@
 #!/bin/sh
 # 假 specrune CLI：只实现 hook-serve 注入桥的两个方法（OpenCode 插件 e2e 专用）。
 #
-# 协议（§26.1）：stdin 收一帧（Content-Length + JSON），stdout 回一帧。
+# 协议（req:architecture#injection-bridge-process-shape）：stdin 收一帧（Content-Length + JSON），stdout 回一帧。
 # **必须按 Content-Length 流式解帧、读完一帧立即应答**——插件在收到响应之前
 # 不关 stdin，「读到 EOF 再处理」会跟它互相等到超时（真 Go 桥用 bufio 流式
 # 解帧，所以从不等 EOF；假 CLI 必须同款，否则测的是死锁不是注入）。
 #
 # 应答按 Go 侧（localWorkflowState / localSessionContext）的契约形状伪造：
-#   - workflow.state 镜像 §32.3 的语义表：
+#   - workflow.state 镜像 req:injection-runtime#workflow-state-decision 的语义表：
 #       会话指针存在（current_task 非空）→ in_progress 面包屑（Task: 头）；
 #       role=subagent × 无指针           → delegated 面包屑；
 #       其余（无 role 的主会话）          → no_task 面包屑。
@@ -15,7 +15,7 @@
 #     delegated 文案是角色宣告——它是 AC2 的断言锚点。真 CLI 不会产出这些
 #     固定句子之外的形状，所以「断言红」与「调错二进制」能被区分开。
 #   - session.context(mode=split) 回固定两段；volatile 里的 ACTIVE TASKS
-#     （全局口径）是 §32 口径矛盾的另一半，每一轮都到达——与线上行为一致。
+#     （全局口径）是 req:injection-runtime#workflow-state-consistency 口径矛盾的另一半，每一轮都到达——与线上行为一致。
 #
 # 指针查找位与 Go 侧同（SessionPath）：.specrune/.runtime/sessions/<contextKey>.json。
 # 假工程里该文件由 harness 夹具写入，键名 current_task 与 keyCurrentTask 一致。

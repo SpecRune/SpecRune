@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// 生效的 gitignore 规则读取（§12.5 判据⑤的唯一依据）。
+// 生效的 gitignore 规则读取（req:consistency#example-classification-exit-code 判据⑤的唯一依据）。
 //
 // 判据是「**读出来的**忽略规则」，不是查表：硬编码 `.state` 字面量会让以后
 // 新加的运行期目录漏掉，而新加目录正是最该豁免的那一类——漏掉的方向固定。
@@ -20,7 +20,7 @@ const ignoreFileName = ".gitignore"
 // **只读 `.gitignore` 文件链**（仓库根 + 各级目录），**不读** `.git/info/exclude`
 // 与全局 `core.excludesFile`。这不是省事：后两者是**每个 clone 各自一份**的本地
 // 状态，读它们会让同一份代码在不同机器上得到不同的门禁结论，而本机制的存在
-// 理由恰恰是「任何机器上结论一致」（§12.1）。少读一份规则的代价是保守——该报真
+// 理由恰恰是「任何机器上结论一致」（req:consistency#check-goal）。少读一份规则的代价是保守——该报真
 // 错误时仍然报真错误；引入机器间分歧的代价是机制本身失效。
 //
 // **大小写敏感，且不读 `core.ignorecase`。** git 在 Windows/macOS 上默认
@@ -28,7 +28,7 @@ const ignoreFileName = ".gitignore"
 // 本匹配器统一按**大小写敏感**处理：结果等于 Linux 上 git 的真实行为（CI 跑在
 // Linux 上），在 Windows 上则偏保守——git 真忽略的路径我们判为未忽略，于是照报
 // 真错误。反过来（按大小写不敏感）会在 Linux 上**凭空放过**真错误，那才是危险方向。
-// 代价记在 §12.5 判据⑤的已知边界里。
+// 代价记在 req:consistency#example-classification-exit-code 判据⑤的已知边界里。
 type gitIgnoreChecker struct {
 	repoRoot string
 	loaded   map[string]bool

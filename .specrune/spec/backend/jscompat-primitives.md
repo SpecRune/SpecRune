@@ -11,7 +11,7 @@
 ## 为什么这个包**不做顺手优化**
 
 本仓有**两个上游**：`mem` 对译 Node（基准 `packages/core/test/mem/*.test.ts`），
-`trellis` 对译 Python（需求规格 §28.1）。两边都要求磁盘格式、比较规则、时间格式
+`trellis` 对译 Python（req:architecture#disk-key-background）。两边都要求磁盘格式、比较规则、时间格式
 互相认得出对方写下的东西。
 
 这些规则里有一小撮是**语言语义**而不是业务逻辑：
@@ -52,9 +52,9 @@
 | `UnitToByte` | `func(text string, unitOff int) int` | `:126` | 反向。取 n 个单元所涉字符的**首字节**，其余截掉 |
 | `UnitSlice` | `func(text string, start, end int) string` | `:147` | **声明了一处已知偏差**（`:143-146`）：单元偏移可能落在代理对中间，JS 切出**孤立代理**、Go 无法表示，向前取整到完整字符，**最多少一个字符** |
 | `Trim` | `func(string) string` | `:173` | JS 空白集与 Go `unicode.IsSpace` **不同**：JS 多 U+FEFF(BOM)、少 U+0085。cutset 在 `:169-170` |
-| `IsSpace` | `func(rune) bool` | `:180` | 同一个 `jsSpaceCutset` 的**逐字符判定形式**，给 `strings.FieldsFunc` 这类调用点用（2026-10-05 新增，见 §5） |
+| `IsSpace` | `func(rune) bool` | `:180` | 同一个 `jsSpaceCutset` 的**逐字符判定形式**，给 `strings.FieldsFunc` 这类调用点用（2026-10-05 新增，见 req:architecture#data-contract） |
 | `LocaleCompare` | `func(a, b string) int` | `:187` | 码点序近似 `localeCompare`。**两处已知差异**：① 标点相对顺序（ICU 按 DUCET，`+`(0x2B) 在 `.`(0x2E) 前）② 同字母大小写（ICU `z` < `Z`，码点序 `Z` < `z`，`:178-180`）。**两处调用点的字符集都让差异显不出来** |
-| `DecodeUTF8Lossy` | `func([]byte) string` | `utf8lossy.go:23` | 见 §4 |
+| `DecodeUTF8Lossy` | `func([]byte) string` | `utf8lossy.go:23` | 见 req:injection-chain#injection-core-mechanisms |
 
 > **`TrimEnd` / `Number` / `String` / `Truthy` 已删除**（2026-10-05，`10-05-dead-code-cleanup`）：
 > 四者零调用方（限定调用与包内裸调用各查一遍，均零命中）。
@@ -188,8 +188,8 @@
 | `ToISOString` | 年份 < 0 或 > 9999 | **扩展年份形** `+YYYYYY-…` | 手工拼 |
 | `ToISOString` | `|ms| > MaxTimeMillis` 或 NaN | `("", false)` | 对应 JS RangeError |
 | `ParseISOMillis` / `ParseDate` | 无法解析 | `(0/零值, false)` | **等于 NaN，不做兜底** |
-| `ParseISOMillis` | 日期形无时区 | 按 **UTC** | 见 §3 |
-| `ParseISOMillis` | 日期时间形无时区 | 按**本地** | 见 §3 |
+| `ParseISOMillis` | 日期形无时区 | 按 **UTC** | 见 req:architecture#architecture |
+| `ParseISOMillis` | 日期时间形无时区 | 按**本地** | 见 req:architecture#architecture |
 | `DecodeUTF8Lossy` | 截断的多字节头 | **一个** U+FFFD | 最大子部分 |
 | `DecodeUTF8Lossy` | 非法首字节 | 一个 U+FFFD，**前进 1** | 逐字节 |
 
@@ -291,7 +291,7 @@ fmt.Println(jscompat.LowerCase("İstanbul"))
 | 项 | 现状 | 证据 |
 |---|---|---|
 | ~~`String` 的注释与代码不一致~~ **已失效（2026-10-05，`10-05-dead-code-cleanup`）** | 该函数零调用方、已删除，**锚点一并消失** | — |
-| ~~`mem` 里的三份逐字符等价副本~~ **已收敛（2026-10-05，`10-05-mem-adapter-dedup`）** | `ParseDate` / `isoFromTime` / `ISODatePrefix` —— 前者改为转发、`isoFromTime` 与随之孤立的 `isoMillisFormat` 已删除 | 见 §5 |
+| ~~`mem` 里的三份逐字符等价副本~~ **已收敛（2026-10-05，`10-05-mem-adapter-dedup`）** | `ParseDate` / `isoFromTime` / `ISODatePrefix` —— 前者改为转发、`isoFromTime` 与随之孤立的 `isoMillisFormat` 已删除 | 见 req:architecture#data-contract |
 | ~~`mem/phase.go` 内联重写 ECMAScript 空白集~~ **已收敛（2026-10-05，`10-05-mem-adapter-dedup`）** | `isJSSpace` 已删除（`cli` 侧的 `isJSSpaceRune` 同），改调 `jscompat.IsSpace` | `jscompat.go:180` |
 | `LocaleCompare` 的两处已知差异 | 标点相对顺序、同字母大小写 | `jscompat.go:178-180` |
 | `UnitSlice` 代理对边界偏差 | 最多少一个字符 | `jscompat.go:143-146` |

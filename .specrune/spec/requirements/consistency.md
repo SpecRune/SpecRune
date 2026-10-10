@@ -4,15 +4,15 @@
 
 ### 目标 {#check-goal}
 
-规格文件大量引用仓库内实体（决策笔记、源码路径、本规格 §N 节号）。引用一旦悬空，
+规格文件大量引用仓库内实体（决策笔记、源码路径、本规格的 `req:` 锚点）。引用一旦悬空，
 规格就从「权威」退化为「误导」。本机制提供机械化的引用存在性校验，作为 CI 闸门。
 
 ### 命令面 {#check-command-surface}
 
 `specrune specs --check [--package PKG] [--json]`
 
-- **进程内实现**：检查无状态、纯只读、面向 CI。~~不经守护进程……不为它扩 §3.3 的 RPC 方法表~~ **已改写（2026-09-27）**——守护进程与 §3.3 方法表均已标废弃（§3.3），本命令从不需要跨进程方法面这一事实现在**是全仓的默认形态而非特例**：任何命令都直接调进程内实现。
-- 退出码：发现**真错误**（`index-ref` / `path-ref` / `anchor-ref`）= 1；干净 = 0；用法错误 = 2（既有约定）。`path-example` 是归类的文档示例，**不计入退出码**（§12.5）——「分类」而不是「隐藏」。
+- **进程内实现**：检查无状态、纯只读、面向 CI。~~不经守护进程……不为它扩 req:architecture#daemon-rpc-retired 的 RPC 方法表~~ **已改写（2026-09-27）**——守护进程与 req:architecture#daemon-rpc-retired 方法表均已标废弃（req:architecture#daemon-rpc-retired），本命令从不需要跨进程方法面这一事实现在**是全仓的默认形态而非特例**：任何命令都直接调进程内实现。
+- 退出码：发现**真错误**（`index-ref` / `path-ref` / `anchor-ref`）= 1；干净 = 0；用法错误 = 2（既有约定）。`path-example` 是归类的文档示例，**不计入退出码**（req:consistency#example-classification-exit-code）——「分类」而不是「隐藏」。
 - `--json`：单行 JSON `{"problems": [...]}`，每项含
   `specPath / line / kind / ref / message`；无问题时 `problems` 为空数组。
 
@@ -21,13 +21,13 @@
 | 类型 | 来源 | 判定 |
 |---|---|---|
 | `index-ref` | index.md「Guidelines Index」表内链接（既有 IndexRefs 解析） | 目标文件必须存在 |
-| `path-ref` | 正文反引号 token 与行内 markdown 链接中形如仓库路径者 | 按「规格所在目录 → 仓库根 → `core/` → `core/internal/` → `.specrune/`」顺序解析，全部未命中**且不满足 §12.5 分类判据**才记悬空；任务标准工件名（`prd.md`、`design.md`、`implement.md`、`implement.jsonl`、`check.jsonl`、`task.json`）按「任意任务中存在」解析，**活跃任务与归档任务都算**（归档在 `tasks/archive/<YYYY-MM>/<任务>/`，比活跃任务深两级） |
-| `path-example` | 同上，但**解析不出是应该的**（占位模式、机器本地路径、Go 包路径、行号锚点、运行期产物目录） | 分类判据见 §12.5；照样逐条输出，**不计入退出码** |
-| `anchor-ref` | 正文 `§<数字>[.<数字>][-<数字>]`，以及 Go 注释里的显式标记 `req:<file>#<slug>` | 须解析到行为权威层 `.specrune/spec/requirements/` 里真实存在的 `{#slug}`。`§N` 经 `requirements/anchors.json` **双认**（子①→子② 的临时别名表）：先按精确 token 查（含 `§4.3-1` 这类小节内编号），查不到再逐级剥离尾段回退到上级节号。目录或 `anchors.json` 缺失时**静默跳过**——行为权威层是可选的本仓库约定，通用项目没有它，缺失不构成悬空引用 |
+| `path-ref` | 正文反引号 token 与行内 markdown 链接中形如仓库路径者 | 按「规格所在目录 → 仓库根 → `core/` → `core/internal/` → `.specrune/`」顺序解析，全部未命中**且不满足 req:consistency#example-classification-exit-code 分类判据**才记悬空；任务标准工件名（`prd.md`、`design.md`、`implement.md`、`implement.jsonl`、`check.jsonl`、`task.json`）按「任意任务中存在」解析，**活跃任务与归档任务都算**（归档在 `tasks/archive/<YYYY-MM>/<任务>/`，比活跃任务深两级） |
+| `path-example` | 同上，但**解析不出是应该的**（占位模式、机器本地路径、Go 包路径、行号锚点、运行期产物目录） | 分类判据见 req:consistency#example-classification-exit-code；照样逐条输出，**不计入退出码** |
+| `anchor-ref` | 正文与 Go 注释里的显式标记 `req:<file>#<slug>` | 须解析到行为权威层 `.specrune/spec/requirements/` 里真实存在的 `{#slug}` |
 
-扫描面是 `.specrune/spec/**/*.md` 与 `core/**/*.go`（含 `_test.go`——测试里的引用同属活引用面，但只认**行注释**：字符串字面量里的 `§N` / `req:` 是夹具数据，不是活引用）。后者是 **R5 漂移根因**的修复：此前只扫 `.specrune/spec/**`，Go 注释里的 `§57` / `§50` 长期无人校验，静默漂移了数个任务周期。`.specrune/tasks/**`、`.specrune/sessions/**`、`.specrune/.state/**`、`.git/**` 是**显式排除**的历史/运行期树（R8 历史冻结）；`.specrune/spec/**/decisions/**` 仍豁免 path-ref 与 anchor-ref（§44.4：决策记录是从 `design.md` 逐字提取的历史文档，提当时的 §N 是事实陈述而非对当下的断言）。
+扫描面是 `.specrune/spec/**/*.md` 与 `core/**/*.go`（含 `_test.go`——测试里的引用同属活引用面，但只认**行注释**：字符串字面量里的 `req:` 是夹具数据，不是活引用）。后者是 **R5 漂移根因**的修复：此前只扫 `.specrune/spec/**`，Go 注释里的 `req:injection-chain#research-package-priority` / `req:sessions-memory#mem-search-scoring` 长期无人校验，静默漂移了数个任务周期。`.specrune/tasks/**`、`.specrune/sessions/**`、`.specrune/.state/**`、`.git/**` 是**显式排除**的历史/运行期树（R8 历史冻结）；`.specrune/spec/**/decisions/**` 仍豁免 path-ref 与 anchor-ref（req:task-workflow#writeback-decisions-exempt：决策记录是从 `design.md` 逐字提取的历史文档，提当时的 §N 是事实陈述而非对当下的断言）。
 
-行为权威层 `requirements/**` 只查 index-ref 与 anchor-ref，**不查 path-ref**：该层是散文，反引号 token 多为描述性引用与 §12.5 的反例（`archive/2099-99/`、`core/generated/` 之类**故意不存在**的示例），path-ref 在此只制造误报；该内容在旧单体规格文档时代本就不在扫描面内。
+行为权威层 `requirements/**` 只查 index-ref 与 anchor-ref，**不查 path-ref**：该层是散文，反引号 token 多为描述性引用与 req:consistency#example-classification-exit-code 的反例（`archive/2099-99/`、`core/generated/` 之类**故意不存在**的示例），path-ref 在此只制造误报；该内容在旧单体规格文档时代本就不在扫描面内。
 
 path-ref 的 token 过滤规则**宁漏报不误报**：排除 URL、**首段是域名且其后必有 `/`**者
 （`golang.org/x/sys`、`modernc.org/sqlite` 是模块路径）、锚点、含空格/通配符/`..`/`|` 者；
@@ -41,7 +41,7 @@ path-ref 的 token 过滤规则**宁漏报不误报**：排除 URL、**首段是
 误报——`golang.org` / `example.com` 的真后缀（`.org` / `.com`）不在文档后缀表内，仍由
 那道门滤掉。
 
-frontmatter `globs` 不校验：无权威文件清单可对，§4.1 维持人工清单决策。
+frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chain#spec-layering-and-injection 维持人工清单决策。
 
 ### 非目标 {#check-non-goals}
 
@@ -171,10 +171,10 @@ frontmatter `globs` 不校验：无权威文件清单可对，§4.1 维持人工
   重新派发，不要手工把 spec 粘进 prompt——下一次派发不会有」。
 - `in_progress-inline` 把 2.2 唯一的锚点 `check.jsonl` 整个删掉，inline 模式下
   check 阶段失去存在依据。
-- `done` 随 §36 并入 `completed` 后，唯一无块的状态是 `canceled`，落
+- `done` 随 req:task-lifecycle#terminal-state-done-merge 并入 `completed` 后，唯一无块的状态是 `canceled`，落
   `genericBreadcrumbBody` 零信息兜底。
 
-**§36 补上可达性之后仍缺一步**：没有任何一处告诉模型怎么从 Phase 2 走进
+**req:task-lifecycle#terminal-state-done-merge 补上可达性之后仍缺一步**：没有任何一处告诉模型怎么从 Phase 2 走进
 Phase 3。`in_progress` 块只说「before moving to Phase 3」，不说什么是那个动作。
 `task finish` 是 `completed` 块的唯一入口，不点名它，Phase 3 就没有自动入口。
 
@@ -219,7 +219,7 @@ Phase 3。`in_progress` 块只说「before moving to Phase 3」，不说什么�
 
 **R3 `in_progress` 点名 `task finish` 作为进入 Phase 3 的入口**
 
-§36 之后 `task finish` 转 `completed` 且保留指针，`completed` 块才会渲染。
+req:task-lifecycle#terminal-state-done-merge 之后 `task finish` 转 `completed` 且保留指针，`completed` 块才会渲染。
 不说它 = Phase 3 无自动入口。
 
 **R4 `completed` 块必须带上 3.3 的两条判断规则**
@@ -235,7 +235,7 @@ Phase 3。`in_progress` 块只说「before moving to Phase 3」，不说什么�
 `task show`（看）/ `task archive`（归档以保留「被放弃」这条记录）/ `set-status
 in_progress` + `task start`（**两条都要**，见下）。
 这条块的主要价值是**阻止模型对 canceled 任务跑 `finish`**——
-`FinishTask` 已有守卫（§36），块是注入层的第二道。
+`FinishTask` 已有守卫（req:task-lifecycle#terminal-state-done-merge），块是注入层的第二道。
 
 **「重新捡起」需要两条命令，不是三条里的任意一条。** `recordStartState` 只翻
 `planning`，所以 `task start` 一个 canceled 任务会**保留** canceled；而
@@ -262,16 +262,16 @@ in_progress` + `task start`（**两条都要**，见下）。
 
 **`start.md:91` 的 update-spec 路由条目与本节的 `completed` 块会同时存在。**
 这是有意的重复：`start.md` 只在手动跑 `/specrune-start` 时出现，
-`completed` 块每轮都在，两条路都得通。两者内容一致性靠 §37 之外的人工同步，
+`completed` 块每轮都在，两条路都得通。两者内容一致性靠 req:cli-commands#safe-file-delete 之外的人工同步，
 **尚无守护**——`start.md` 不在 `ValidateWorkflow` 的检查范围内。
 
 ### 非目标 {#breadcrumb-non-goals}
 
-- 不改 `BuildBreadcrumb` 的渲染逻辑，也不改 `DeriveWorkflowStatus`。§36 的
+- 不改 `BuildBreadcrumb` 的渲染逻辑，也不改 `DeriveWorkflowStatus`。req:task-lifecycle#terminal-state-done-merge 的
   `terminal_reachable_test.go` 已钉住可达性，本节只改**块的内容**。
 - 不动 `delegatedBreadcrumbBody`（缺块时的内建兜底）——与块内容是两回事。
 - 不把 `start.md` 的整张 skill 路由表搬进面包屑（见判据 1）。
-- 不补 `done` 块——§36 已把它并入 `completed`。
+- 不补 `done` 块——req:task-lifecycle#terminal-state-done-merge 已把它并入 `completed`。
 - 不动 step 正文。本节改的是「块指向正文」的质量，不是正文本身。
 
 ### 守护机制 {#breadcrumb-guard}
@@ -288,7 +288,7 @@ in_progress` + `task start`（**两条都要**，见下）。
 
 ### 背景 {#workflow-surface-background}
 
-§38 给 native 模板的 8 个面包屑块补上了 skill 名、step id 与判断规则。收尾时逐条核对其余流程表面，发现**流程表面之间互相矛盾**，其中一条会静默吞掉两个必做步骤。
+req:consistency#breadcrumb-routing 给 native 模板的 8 个面包屑块补上了 skill 名、step id 与判断规则。收尾时逐条核对其余流程表面，发现**流程表面之间互相矛盾**，其中一条会静默吞掉两个必做步骤。
 
 **核心缺陷：共享命令硬编码了单模板的编号。** `continue.md` 是**所有模板共用**的命令，它的路由表写死 `3.3 (spec update) → 3.4 (commit) → 3.5 (wrap up)`。而 tdd 模板的 Phase 3 是 `3.1 Spec update / 3.2 Commit changes / 3.3 Wrap-up`。于是启用 tdd 时：
 
@@ -298,11 +298,11 @@ in_progress` + `task start`（**两条都要**，见下）。
 
 结果：spec update 与 commit 两个 `[required]` 步骤被静默跳过，**没有任何报错**。
 
-**D1 是 §38 的范围缺口**：tdd 有自己的一整套面包屑块，§38 只改了 native
+**D1 是 req:consistency#breadcrumb-routing 的范围缺口**：tdd 有自己的一整套面包屑块，req:consistency#breadcrumb-routing 只改了 native
 （`scaffold.go` 的 `DefaultWorkflowMD()` 与安装副本），tdd
 （`workflowtemplates.go` 的 `tddWorkflowMD()`）的块仍是旧形式——无 skill 名、
 无 step id，且仍写着「Update any spec this change made stale」，
-即 §38 R4 修掉的「块在教一件正文禁止的事」那个缺陷。**两份模板内容重复，
+即 req:consistency#breadcrumb-routing R4 修掉的「块在教一件正文禁止的事」那个缺陷。**两份模板内容重复，
 改一处忘另一处。**
 
 **编号空洞**：native 的 Phase 3 从 `3.2` 开始，没有 `3.1`。
@@ -318,8 +318,8 @@ in_progress` + `task start`（**两条都要**，见下）。
   （`store.go:650`）。裸 shell 里没有会话身份，条件不成立，于是静默降级。
   真缺陷是**措辞把条件说没了**——「建任务即激活」读起来是无条件的。
   应如实写明绑定是**尽力而为**，且 `--no-start` 与无会话身份两条都会跳过。
-- D9：初稿称「§36 之后 archive 不再翻状态」。**这与实现相反**：`ArchiveTask`
-  仍然写 `status=completed`（`store.go:951`），§36 改的是 **`completedAt` 仅在
+- D9：初稿称「req:task-lifecycle#terminal-state-done-merge 之后 archive 不再翻状态」。**这与实现相反**：`ArchiveTask`
+  仍然写 `status=completed`（`store.go:951`），req:task-lifecycle#terminal-state-done-merge 改的是 **`completedAt` 仅在
   缺失时才写**，不是状态不翻。真缺陷是 workflow.md 的描述漏了 `canceled` 例外
   （`canceled` 归档**保持原状态**）与「日期不覆盖」这一条。
 
@@ -328,7 +328,7 @@ in_progress` + `task start`（**两条都要**，见下）。
 > 再抄一遍，且因为措辞更讲究而更难被察觉。
 
 其余（`start.md` 的一处死链与一处半死引用、三个终态缺路由分支、
-「激活前先问用户确认」只活在 `continue.md` 而不在真值层）见 §39.3。
+「激活前先问用户确认」只活在 `continue.md` 而不在真值层）见 req:consistency#workflow-surface-contract。
 
 ### 裁决记录 {#workflow-surface-decision}
 
@@ -341,16 +341,16 @@ in_progress` + `task start`（**两条都要**，见下）。
 
 ### 契约 {#workflow-surface-contract}
 
-**R1 tdd 模板的块对齐 §38 标准**
+**R1 tdd 模板的块对齐 req:consistency#breadcrumb-routing 标准**
 
 tdd 的 7 个块补上与 native 同等的 skill 名 / step id / `task finish` 入口 /
 判断规则，编号用 **tdd 自己的**（`3.1` spec update / `3.2` commit / `3.3` wrap-up）。
-tdd 的 `delegated` 块同样豁免（§38 判据 5）。
+tdd 的 `delegated` 块同样豁免（req:consistency#breadcrumb-routing 判据 5）。
 
 **R2 native Phase 3 重编号为 `3.1–3.4`**
 
 `3.1 Debug retrospective` / `3.2 Spec update` / `3.3 Commit changes` /
-`3.4 Wrap-up`。连带更新 §38 R2 写进面包屑的编号（`3.3/3.4/3.5` → `3.2/3.3/3.4`）
+`3.4 Wrap-up`。连带更新 req:consistency#breadcrumb-routing R2 写进面包屑的编号（`3.3/3.4/3.5` → `3.2/3.3/3.4`）
 与任何引用了旧编号的正文。
 
 **R3 `continue.md` 不再硬编码 step 编号**
@@ -367,7 +367,7 @@ tdd 的 `delegated` 块同样豁免（§38 判据 5）。
 
 **R5 补 `done` / `canceled` 路由分支**
 
-三个合法 status 中这两个此前无分支，落零信息兜底。`done` 已由 §36 并入
+三个合法 status 中这两个此前无分支，落零信息兜底。`done` 已由 req:task-lifecycle#terminal-state-done-merge 并入
 `completed`，路由上两者同归。
 
 **R6 确认门槛进真值层**
@@ -376,28 +376,28 @@ tdd 的 `delegated` 块同样豁免（§38 判据 5）。
 `continue.md` 改为引用而非独持。此前只读 breadcrumb + workflow.md 的 AI
 永远学不到这条。
 
-**R7 两处失实描述**（按 §39.1 纠正后的事实）
+**R7 两处失实描述**（按 req:consistency#workflow-surface-background 纠正后的事实）
 
 - step 1.0 如实写明：绑定是**尽力而为**——`task create` 在有会话身份且未传
   `--no-start` 时调 `SetActiveTask` 把面包屑切到 planning；裸 shell 里没有会话
   身份，条件不成立则**静默降级**（任务照样建出来，稍后用 `task start` 补）。
   可靠入口始终是 step 1.4。
 - Phase 3 归档描述如实写明：archive **仍把非 `canceled` 的任务翻成 `completed`**
-  （§35.2 判据未随 §36 变），`canceled` 归档**保持原状态**；`completedAt` **仅在
-  缺失时**补当天，已有值不覆盖（§36）；随后清全部会话指针并移目录。
+  （req:task-lifecycle#cancel-decision-record 判据未随 req:task-lifecycle#terminal-state-done-merge 变），`canceled` 归档**保持原状态**；`completedAt` **仅在
+  缺失时**补当天，已有值不覆盖（req:task-lifecycle#terminal-state-done-merge）；随后清全部会话指针并移目录。
 
 **R8 双份同步**
 
 `scaffold.go` 的 `DefaultWorkflowMD()` 与 `.specrune/workflow.md` 块正文逐字一致。
 tdd 模板是第三份内容，但它是**另一个模板**而非同一模板的副本——只要求它自身
-满足 §38 标准，不要求与 native 逐字相同。
+满足 req:consistency#breadcrumb-routing 标准，不要求与 native 逐字相同。
 
 ### 已知边界 {#workflow-surface-known-limits}
 
 **「改了模板就要记得改另一处」这个风险没有被机制消除。** R1 之所以能补上，
-是因为 §38 收尾时逐条核对了流程表面；但没有任何守护会主动提醒
+是因为 req:consistency#breadcrumb-routing 收尾时逐条核对了流程表面；但没有任何守护会主动提醒
 「你改了 native，tdd 还没跟」。能加的只有**事后**断言（两份模板的块都满足
-§38 标准），它能在测试阶段暴露不一致，不能在提交前拦截。真正的根治需要
+req:consistency#breadcrumb-routing 标准），它能在测试阶段暴露不一致，不能在提交前拦截。真正的根治需要
 把块内容抽成共享数据源，那是独立的重构。
 
 **`continue.md` 改成按职责描述后，模型仍需自己找到编号。** 正常情况下同状态
@@ -409,14 +409,14 @@ tdd 模板是第三份内容，但它是**另一个模板**而非同一模板的
 ### 非目标 {#workflow-surface-non-goals}
 
 - 不改 `PhaseIndex()` 的输出结构（判据 4）。
-- 不改 `BuildBreadcrumb` / `DeriveWorkflowStatus`——§36 已钉住可达性。
-- 不动 `{task}` 占位符——§24.3 已有案底，按其原计划单独走。
-- 不把两份模板的块内容抽成共享数据源（§39.4 已说明是独立重构）。
-- 不删 `done` 状态的路由支持：§36 只把它从**写入口**删除，读侧仍认。
+- 不改 `BuildBreadcrumb` / `DeriveWorkflowStatus`——req:task-lifecycle#terminal-state-done-merge 已钉住可达性。
+- 不动 `{task}` 占位符——req:injection-runtime#shell-ticket-incidental-findings 已有案底，按其原计划单独走。
+- 不把两份模板的块内容抽成共享数据源（req:consistency#workflow-surface-known-limits 已说明是独立重构）。
+- 不删 `done` 状态的路由支持：req:task-lifecycle#terminal-state-done-merge 只把它从**写入口**删除，读侧仍认。
 
 ### 守护机制 {#workflow-surface-guard}
 
-- **双向断言**：§38 的 `breadcrumb_content_test.go` 只测 native。本节必须把
+- **双向断言**：req:consistency#breadcrumb-routing 的 `breadcrumb_content_test.go` 只测 native。本节必须把
   同样的断言**施加于 tdd**——只测一份正是 D1 漏掉的成因。测试要按模板参数化，
   而不是复制两份断言（`workflow_consistency_test.go` 遍历 `WorkflowTemplates()`）。
 - **共享命令不含粗体 step 绑定** `→ step **N.N**`（跨模板路由的回归护栏）。
@@ -430,7 +430,7 @@ tdd 模板是第三份内容，但它是**另一个模板**而非同一模板的
 - **每条面包屑里的 `Step N.M` 引用必须在本模板正文中存在对应标题**。编号由
   各模板自己的块提供，改号时改一处漏一处会让块指向别的步骤——与 D3 同类，
   只是从共享命令搬进了模板内部。
-- `scaffold.go` 与 `.specrune/workflow.md` 块正文逐字一致（沿用 §38 的断言）。
+- `scaffold.go` 与 `.specrune/workflow.md` 块正文逐字一致（沿用 req:consistency#breadcrumb-routing 的断言）。
 - `start.md` 不再出现 `anti-rationalization`，也不再声称 `--mode phase` 给
   「step list」。
 - `done` / `canceled` 在 `start.md` 与 `continue.md` 均有路由分支，且都提到

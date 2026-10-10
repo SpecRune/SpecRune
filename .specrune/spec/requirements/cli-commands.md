@@ -2,11 +2,11 @@
 
 ## 控制台详情视图（任务 / 规范 / 子代理与会话） {#console-detail-view}
 
-> **本节标废弃（v0.4.0，2026-10-01，编号保留）**：本节契约描述的是 `internal/console` 的 `/api/*` 端点行为。fork 客户端已改为 Rust 直读 `.trellis/` 文件，API 失去唯一消费者，`internal/console` 整包删除（文首 v0.4.0 修订记录），本节内容保留留档。其中**路径安全语义**（`ResolveTaskRef` + within 收敛，上游 #567）由 `trellis.ResolveTaskRef` 自身承载、CLI 侧继续生效，其权威描述见该函数与 §4；fork 直读所依赖的磁盘格式以 `.trellis/spec/backend/disk-format.md` 为锚点。
+> **本节标废弃（v0.4.0，2026-10-01，编号保留）**：本节契约描述的是 `internal/console` 的 `/api/*` 端点行为。fork 客户端已改为 Rust 直读 `.trellis/` 文件，API 失去唯一消费者，`internal/console` 整包删除（文首 v0.4.0 修订记录），本节内容保留留档。其中**路径安全语义**（`ResolveTaskRef` + within 收敛，上游 #567）由 `trellis.ResolveTaskRef` 自身承载、CLI 侧继续生效，其权威描述见该函数与 req:injection-chain#injection-core-mechanisms；fork 直读所依赖的磁盘格式以 `.trellis/spec/backend/disk-format.md` 为锚点。
 
 ### 背景 {#console-detail-background}
 
-§6.1-7 的只读控制台在 v0.1.2 交付后仍有三类「有列表、无详情」的黑盒：
+req:scope#what-is-in-scope 的只读控制台在 v0.1.2 交付后仍有三类「有列表、无详情」的黑盒：
 任务看板点不开（prd / design / implement / record 正文与 implement.jsonl /
 check.jsonl 上下文条目不可见）、规范文件只有元数据没有正文、子代理与会话
 指针是纯表格（SubagentEntry 已有的 toolsSeen / message / exitCode / endedAt
@@ -38,12 +38,12 @@ check.jsonl 上下文条目不可见）、规范文件只有元数据没有正�
   依赖，不引入 markdown 库。
 - **只读边界**：`/api/task` 挂在既有 `readOnly` 中间件之后，无写路径；
   详情视图全部直读磁盘，不新增守护进程依赖。**已改写（2026-09-27）**：直读磁盘**已是
-  唯一路径**（D4，看板去守护进程化，§6.1-7），故「不新增依赖」不再是需要声明的约束
+  唯一路径**（D4，看板去守护进程化，req:scope#what-is-in-scope），故「不新增依赖」不再是需要声明的约束
   —— 没有可依赖的对象。
 
 ### 非目标 {#console-detail-non-goals}
 
-- 控制台写操作（§6.2 维持）。
+- 控制台写操作（req:scope#explicitly-not-in-scope 维持）。
 - 会话历史内容查看（`specrune mem` CLI 已覆盖）。
 - 注入快照区改动（详情 + diff 已存在）。
 - 规范正文按需拉取（内容已随 `/api/specs` 返回，文件多了再做懒加载端点）。
@@ -58,9 +58,9 @@ check.jsonl 上下文条目不可见）、规范文件只有元数据没有正�
 
 ### 全量可点击与截断可见化（2026-09-27 追加） {#console-full-clickable-truncation}
 
-> **本节标废弃（2026-09-30，前端迁出至 52mzd fork）**：本节契约描述的是随本仓库分发的 `web/` 前端的页面行为，前端迁出后没有消费者；内容保留留档，fork 侧前端不受其约束。节内涉及的 API 侧事实（`/api/task` 加载路径、`/api/specs` 返回仓库相对路径、`GET /api/subagents` 恒空集）~~继续以 §18.2 与 console-api.md 为准~~ **已随 v0.4.0 控制台删除一并失效（§18 整节墓碑）；fork 直读的磁盘格式以 `.trellis/spec/backend/disk-format.md` 为准**。
+> **本节标废弃（2026-09-30，前端迁出至 52mzd fork）**：本节契约描述的是随本仓库分发的 `web/` 前端的页面行为，前端迁出后没有消费者；内容保留留档，fork 侧前端不受其约束。节内涉及的 API 侧事实（`/api/task` 加载路径、`/api/specs` 返回仓库相对路径、`GET /api/subagents` 恒空集）~~继续以 req:cli-commands#console-detail-contract 与 console-api.md 为准~~ **已随 v0.4.0 控制台删除一并失效（req:cli-commands#console-detail-view 整节墓碑）；fork 直读的磁盘格式以 `.trellis/spec/backend/disk-format.md` 为准**。
 
-§18.1 的「点开看详情」交付后，页面仍残留纯静态区块与坏链接：统计卡片点不动、
+req:cli-commands#console-detail-background 的「点开看详情」交付后，页面仍残留纯静态区块与坏链接：统计卡片点不动、
 活跃任务面板点不开、文档正文里的相对链接产生 404 新标签、规范与快照列表静默
 截断（看不到的条目无从点击）。本节把「每一个展示条目都能点开」补齐为契约：
 
@@ -75,9 +75,9 @@ check.jsonl 上下文条目不可见）、规范文件只有元数据没有正�
   对应规范行并滚动可见，目标行被截断隐藏时先展开全量；未命中渲染为「控制台
   内不可用」禁用态，禁止产生 404 导航。`http(s):`、仓库根绝对（`/`）与页内
   锚点（`#`）链接保持既有行为。`renderMarkdown` 经可选 `linkResolver` 参数
-  接入该解析，渲染器不感知「规范 / 任务」业务概念；§18.2 转义模型不变，
+  接入该解析，渲染器不感知「规范 / 任务」业务概念；req:cli-commands#console-detail-contract 转义模型不变，
   resolver 返回的 HTML 中除链接文本外的动态值必须经转义后进 `data-*`。
-  任务产物内指向任务目录自身文件的引用不做可读化——不扩大 §18.2 收窄的
+  任务产物内指向任务目录自身文件的引用不做可读化——不扩大 req:cli-commands#console-detail-contract 收窄的
   API 可读面，一律 missing 态。
 - **列表截断可见化**：规范（40）与快照（30）默认保留既有上限，超出时尾部
   渲染「显示全部（共 X 条）」按钮，点击后全量渲染；切换仓库重置展开态。
@@ -85,17 +85,17 @@ check.jsonl 上下文条目不可见）、规范文件只有元数据没有正�
 - **子代理活动条定位**：实时活动条（SSE 推送）的行携带实例 id，点击滚动到
   子代理表对应行并展开；~~守护进程不再持有该实例（已结束）时~~ 行内退化为空态
   提示。**已改写（2026-09-27，D4）**：本行随子代理活动条整体按 5s tick 轮询呈现
-  （SSE 退化，§6.1-7）；`subagent.list` 恒返回空集、无生产者，故该活动条恒为空态——
-  看板侧的元素删除见 §26.5。**已删除（2026-09-28，R6）**：子代理区块（导航项、
+  （SSE 退化，req:scope#what-is-in-scope）；`subagent.list` 恒返回空集、无生产者，故该活动条恒为空态——
+  看板侧的元素删除见 req:architecture#bridge-degradation-contract。**已删除（2026-09-28，R6）**：子代理区块（导航项、
   表、活动条、计数卡）与 `SubagentEntry` / `SubagentEvent` 前端契约整体删除——
   恒为空态的区块不是降级，是假界面；`GET /api/subagents` 端点保留恒空集
   （前端契约兼容，测试锁死），看板状态区改显构建期版本与「磁盘直读」。
 
-**非目标维持**：不新增后端端点与 API 面；不改 §18.2 转义模型；不引入 URL
+**非目标维持**：不新增后端端点与 API 面；不改 req:cli-commands#console-detail-contract 转义模型；不引入 URL
 路由 / 深链接；不引入弹层组件（维持行内展开范式）。本节为纯前端实现，
 Go 侧零改动。
 
-本节按 §N 只追加规则新增，§1–§17 编号与内容不动。
+本节按 §N 只追加规则新增。
 
 ---
 
@@ -105,7 +105,7 @@ Go 侧零改动。
 
 ### 背景 {#console-visual-background}
 
-§18/§18.5 把控制台的功能面补齐后，页面视觉仍是通用亮色 dashboard：
+req:cli-commands#console-detail-view/req:cli-commands#console-full-clickable-truncation 把控制台的功能面补齐后，页面视觉仍是通用亮色 dashboard：
 六类信息（仓库 / 任务 / 规范 / 快照 / 会话 / 子代理）没有可辨识的视觉分类，
 「哪个板块在哪里」只能靠读标题；注入快照区的稳定/漂移计数只在警告条里出现，
 列表本身不给总数。本节把重设计（任务 09-27-web）引入的用户可见行为收为契约。
@@ -116,7 +116,7 @@ Go 侧零改动。
   快照橙 / 会话绿 / 子代理粉），色相只允许出现在板块标记、表头下缘细条、
   侧栏导航色点、focus 态与徽章——不大面积铺底、不用于装饰渐变。
 - **板块导航**：左栏（窄屏转顶部横排）列出板块锚点，点击做页内平滑定位并
-  高亮当前区（滚动联动）。导航是纯前端滚动，**不引入 URL 路由与深链接**（§18.5
+  高亮当前区（滚动联动）。导航是纯前端滚动，**不引入 URL 路由与深链接**（req:cli-commands#console-full-clickable-truncation
   非目标维持）；目标区块随详情区重画而重建，点击时现查 DOM，元素不存在则跳过。
 - **快照计数可见**：快照区工具条常驻「保留 N 份 · X stable · Y unstable」，
   计数值由同一份快照元数据算出，必须与下方每行 stable 标记的行数一致；概览的
@@ -130,7 +130,7 @@ Go 侧零改动。
 
 ### 非目标 {#console-visual-non-goals}
 
-- 不改 §18.2 的转义模型、API 键名与只读边界（本节为纯前端改动，Go 侧零改动）。
+- 不改 req:cli-commands#console-detail-contract 的转义模型、API 键名与只读边界（本节为纯前端改动，Go 侧零改动）。
 - 不引入弹层、抽屉、URL 路由；行内展开范式维持。
 - 不引入前端框架或 CSS 库（零 npm 运行时依赖维持）。
 
@@ -141,7 +141,7 @@ Go 侧零改动。
 - 交互回归（Playwright）：板块导航点击滚动与高亮、统计卡定位、任务行展开、
   规范行展开正文、选两份快照出 diff、实时开关切换、零 console/page error。
 
-本节按 §N 只追加规则新增，§1–§20 编号与内容不动。
+本节按 §N 只追加规则新增。
 
 ---
 
@@ -149,18 +149,18 @@ Go 侧零改动。
 
 > **本节整体标废弃（2026-09-27，D1）**：本节的**全部内容**——命令、注册表、守护进程内的
 > 内存名单——都是**守护进程长出来的脚手架**。没有进程持有内存副本后，`repos.json`
-> 这个文件本身就没有存在理由（§22.2 最后一条记录的「谎报成功」那一整类静默出错
+> 这个文件本身就没有存在理由（req:cli-commands#repo-prune-contract-retired 最后一条记录的「谎报成功」那一整类静默出错
 > 从此不可能发生），故 `repos.json` 与 `specrune repo *` 四个子命令整体删除。
 > **保留本节的理由**：它是一份 cautionary tale——「内存副本 + 磁盘文件」这个组合
 > 怎样造出一个「工具说清理了、其实没清理」的静默错误。
 
 ### 背景 {#repo-prune-background}
 
-§10.4 的 `repos.json` 是「只增不减」的名单：写入路径有四条（显式 `repo register`
+req:engineering#runtime-directory-retired 的 `repos.json` 是「只增不减」的名单：写入路径有四条（显式 `repo register`
 与守护进程侧的 handshake / contextCompile / taskCreate），移除路径只有一条——
 用户逐个敲 `repo unregister <路径>`。于是删掉的目录、没挂载的盘符、测试套件
 留下的临时仓库根全部沉淀成死条目：`repo list` 给它们标 `[路径不存在]`，看板把
-它们计进「N 个路径失效」（§21.2），真实仓库被噪声淹没。2026-09-27 实录：一次
+它们计进「N 个路径失效」（req:cli-commands#console-visual-contract），真实仓库被噪声淹没。2026-09-27 实录：一次
 全量测试套件就在注册表里留下 7 条残留，收尾只能手工逐条注销。
 
 ### 契约（已废弃，2026-09-27） {#repo-prune-contract-retired}
@@ -168,18 +168,18 @@ Go 侧零改动。
 
 - ~~不删磁盘上的任何东西：只动注册表条目。~~ **已废弃**（无注册表）。
 - ~~不做「按最后活跃时间回收」「清理 N 天未访问的仓库」等策略化回收。~~ **已废弃**。
-- 不在控制台 API 加清理入口（只读边界维持）。**继续有效**（§21 已随前端迁出废弃，本条的现落点是 §18.2 只读边界）。
+- 不在控制台 API 加清理入口（只读边界维持）。**继续有效**（req:cli-commands#console-visual-system 已随前端迁出废弃，本条的现落点是 req:cli-commands#console-detail-contract 只读边界）。
 
 ### 守护机制 {#repo-prune-guard}
 
 - ~~`daemon.RepoRegistry.PruneMissing` 单测……~~ **已废弃**（`daemon/repo.go` 240 行整包删除）。
-- ~~CLI 本地兜底单测……（无 IPC、无 `call()`，因此不留 §10.4 的残留）~~ **已废弃**。**注**：「测试不得在真实用户数据面留残留」这条纪律**仍然有效**，其现落点是哨兵文件与缓存不跨测试残留（§26.3 守护机制）。
+- ~~CLI 本地兜底单测……（无 IPC、无 `call()`，因此不留 req:engineering#runtime-directory-retired 的残留）~~ **已废弃**。**注**：「测试不得在真实用户数据面留残留」这条纪律**仍然有效**，其现落点是哨兵文件与缓存不跨测试残留（req:architecture#bridge-no-cache 守护机制）。
 
 **净效果（D1）**：本节记载的「清理了但守护进程又把死路径写回」这一整类静默出错，
 **从此不可能发生**。死路径积累问题回到「用户自己管文件」的常态——而本项目已不需要
-跨仓库名单（看板只服务当前 cwd 的仓库，§6.1-7），连积累的动机都没有了。
+跨仓库名单（看板只服务当前 cwd 的仓库，req:scope#what-is-in-scope），连积累的动机都没有了。
 
-本节按 §N 只追加规则新增，§1–§21 编号与内容不动。
+本节按 §N 只追加规则新增。
 
 ---
 
@@ -187,15 +187,15 @@ Go 侧零改动。
 
 ### 背景与裁决 {#upgrade-background-decision}
 
-v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（§1.4、§3.4、§6.2、§14 原锚点），
+v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:scope#non-goals、req:architecture#daemon-lifecycle-retired、req:scope#explicitly-not-in-scope、req:cli-contract#cli-self-discovery-contract 原锚点），
 依据是「二进制更新以本仓库构建分发为准，不存在需要人工触发升级命令的场景」。该前提
 随本仓自 release v0.1.3 起经 GitHub Releases 分发全套平台二进制（3 平台 × amd64/arm64
 + `checksums.txt`）而失效，v0.1.3 推翻该裁决，本节定义 upgrade 行为。命令面新增
-`upgrade`，但**不并入** §6.1-11 生命周期命令的三条纪律：显式调用即确认（防误跑靠
+`upgrade`，但**不并入** req:scope#what-is-in-scope 生命周期命令的三条纪律：显式调用即确认（防误跑靠
 `--check`，非交互确认）；备份形式为改名留 `.old`（非副本）；无 dry-run（查询即
 `--check`）。
 
-安全面评估：无常驻进程、无跨进程协议（§26），升级只替换「正在运行的这个文件」，
+安全面评估：无常驻进程、无跨进程协议（req:architecture#injection-bridge-percall），升级只替换「正在运行的这个文件」，
 不引入新的常驻面或网络服务面；版本错配仍由「宿主 spawn 时拿到 PATH 上的版本」
 自然消解，本命令不改变该结论。
 
@@ -225,20 +225,20 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（§1.4�
   失败，**静默容忍**，留待下次升级覆盖。升级对象取 `os.Executable()`（正在运行的
   那一份），**不做 PATH 搜索**——避免 PATH 上残留旧副本时升级错对象。
 - **`--check`**：只查询并报告最新版本与本地版本的比较结果，不下载、不替换。
-- **输出**：走 ui 层反馈行语法（§20）。升级成功后提示可运行 `specrune update` 同步
-  `.specrune/` 模板，但不代劳（模板三向合并属 `update` 的交互职责，§6.1-11）。
+- **输出**：走 ui 层反馈行语法（req:cli-contract#cli-interaction-style）。升级成功后提示可运行 `specrune update` 同步
+  `.specrune/` 模板，但不代劳（模板三向合并属 `update` 的交互职责，req:scope#what-is-in-scope）。
 
 ### 已知限制与边界 {#upgrade-known-limits}
 
 - `checksums.txt` 未签名，只防**传输损坏**，不防 release 资产被投毒——防投毒依赖
-  GitHub 平台侧完整性，不在本项目威胁模型（自用/小团队，§2）内。
+  GitHub 平台侧完整性，不在本项目威胁模型（自用/小团队，req:scope#confirmed-decisions）内。
 - **本仓当前为私有（2026-09-30 实测）**：GitHub 对匿名访问私有仓一律 404（与
   「不存在」不可区分），故私有阶段升级必须配置 `GITHUB_TOKEN` / `GH_TOKEN`，报错
   形态是「HTTP 404」；仓库转公开后无令牌即可匿名工作，命令行为不变。
 - 不做：自动/后台检查更新、prerelease 与 beta 通道、增量更新、回滚命令（回滚靠
   手工把 `.old` 改回原名）。
 - 实现仅用 stdlib（`net/http` / `crypto/sha256` / `encoding/json`），不引入
-  go-selfupdate 类第三方库，与 §10 依赖最小化取向一致。
+  go-selfupdate 类第三方库，与 req:engineering#go-engineering-constraints 依赖最小化取向一致。
 
 ---
 
@@ -345,19 +345,19 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（§1.4�
 
 ### 背景 {#option-registration-background}
 
-一批选项已实现（有读点、真生效）但帮助与规格两侧都没登记。帮助不列 = §14 自发现
+一批选项已实现（有读点、真生效）但帮助与规格两侧都没登记。帮助不列 = req:cli-contract#cli-self-discovery-contract 自发现
 契约的盲区：agent 敲 help 查不到的选项等于不存在，而平台侧提示语还在教用户跑它；
 规格不记 = 现状漂移。本节逐条裁决「写进帮助 / 写进规格 / 删除」并落登记。
 
-编号说明：按 §N 只追加规则本节应为「末节 +1」；撰写时 §45（task validate 退出码
-契约）与 §46（清单与模板集合的差集）已先占号，故落为 47。
+编号说明：按 §N 只追加规则本节应为「末节 +1」；撰写时 req:cli-contract#task-validate-exit-code（task validate 退出码
+契约）与 req:scope#manifest-template-diff（清单与模板集合的差集）已先占号，故落为 47。
 
 ### 登记一：init 三个选项写进帮助 {#init-options-documented}
 
 | 选项 | 读点 | 语义 | 裁决 |
 |---|---|---|---|
 | `init --dir <路径>` | `cmdInit`（`internal/cli/misc.go`） | 目标目录显式覆盖；缺省当前目录，不向上寻找 | **写进帮助** |
-| `init --platform pi\|opencode\|none` | `cmdInit`（`internal/cli/misc.go`） | 存量单选；与 `--pi`/`--opencode` 互斥（同时给报错）；`piplatform/extension.ts` 的提示语在让用户跑 `init --platform pi`，帮助却查不到——§14 的活体违反 | **写进帮助** |
+| `init --platform pi\|opencode\|none` | `cmdInit`（`internal/cli/misc.go`） | 存量单选；与 `--pi`/`--opencode` 互斥（同时给报错）；`piplatform/extension.ts` 的提示语在让用户跑 `init --platform pi`，帮助却查不到——req:cli-contract#cli-self-discovery-contract 的活体违反 | **写进帮助** |
 | `init --json` | `cmdInit`（`internal/cli/misc.go`） | InitResult 以 JSON 输出；给了它**不弹重初始化菜单**（脚本化重初始化的前提） | **写进帮助** |
 
 写进帮助而不是删：三个都有真实语义与消费方；`--dir` 的帮助尾注原本就暗示了它
@@ -405,8 +405,8 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（§1.4�
 ### 边界影响与自我纠错 {#option-registration-boundary}
 
 `parseArgs` 不拒未知 flag（既有契约，见 `.specrune/spec/backend/cli-command-surface.md`
-§6）：删除后旧别名写法**静默失效**——不会报「未知选项」。自我纠错闭环仍成立
-（§14.2）：误用别名的典型形态会让正名侧的既有报错接住——例：`task create --desc "x"`
+req:scope#v01-feature-scope）：删除后旧别名写法**静默失效**——不会报「未知选项」。自我纠错闭环仍成立
+（req:cli-contract#cli-discovery-contract）：误用别名的典型形态会让正名侧的既有报错接住——例：`task create --desc "x"`
 因标题为空触发 usagef，报错文本列出正名 `--description`；`init` 缺 `--developer`
 时交互询问 / 非交互报错。给 `parseArgs` 加未知 flag 拒绝是独立任务，不在本节范围。
 

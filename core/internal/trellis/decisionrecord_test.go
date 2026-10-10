@@ -1,6 +1,6 @@
 package trellis
 
-// 归档回写决策到 `decisions/` 分区（上游 #597 / 需求规格 §44）的用例。
+// 归档回写决策到 `decisions/` 分区（上游 #597 / req:task-workflow#decision-writeback）的用例。
 //
 // 本文件锁的是**不会报错的出错方式**：抽取器无输入时静默零产出、层推断把
 // 规范树外的条目（`research/*.md`、任务 `prd.md`、历史期的 `docs/需求规格.md`）
@@ -267,7 +267,7 @@ func TestArchiveTaskWritesDecisionRecord(t *testing.T) {
 	}
 }
 
-// 反例：没有备选段 → 零文件 + 一条告警，但**归档仍然成功**（§44 D4）。
+// 反例：没有备选段 → 零文件 + 一条告警，但**归档仍然成功**（req:task-workflow#decision-writeback D4）。
 //
 // 归档是更重要的动作；摘要写不进去不该把任务卡在活跃态。
 func TestArchiveTaskWithoutAlternativesStillArchives(t *testing.T) {
@@ -424,25 +424,23 @@ func TestCheckSpecRefsExemptsDecisionsOnly(t *testing.T) {
 	}
 }
 
-// §N 引用同样豁免：抽取源 design.md 通篇 §N，而 §N 只追加不重排、要新写的那一节
-// 往往在归档之后才落笔。只豁免 path-ref 会让每条提到未来 §N 的决策记录变成永久红条。
+// req: 引用同样豁免：抽取源 design.md 通篇引用当时的行为契约，而契约块往往在
+// 归档之后才落笔。只豁免 path-ref 会让每条指向未来契约的决策记录变成永久红条。
 func TestCheckSpecRefsExemptsDecisionsFromAnchorRefs(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, DirWorkflow, FileConfig), "session_auto_commit: false\n")
 	writeFile(t, filepath.Join(SpecDir(root, ""), "requirements", "scope.md"),
-		"# 行为权威\n\n## 系统架构 {#system-architecture}\n")
-	writeFile(t, filepath.Join(SpecDir(root, ""), "requirements", "anchors.json"),
-		"{\"§3\":\"scope#system-architecture\"}\n")
+		"# 行为权威\n\n## 其他 {#other}\n")
 	writeFile(t, filepath.Join(SpecDir(root, ""), "backend", "decisions", "10-05-y.md"),
-		"# 决策记录\n\n这一节将来会写成 §9。\n")
+		"# 决策记录\n\n这一节将来会写成 req:scope#milestones。\n")
 	writeFile(t, filepath.Join(SpecDir(root, ""), "backend", "error-handling.md"),
-		"# 错误处理\n\n依据 §9（尚不存在）。\n")
+		"# 错误处理\n\n依据 req:scope#milestones（尚不存在）。\n")
 
 	problems, err := CheckSpecRefs(root)
 	if err != nil {
 		t.Fatalf("CheckSpecRefs: %v", err)
 	}
-	got := findProblems(problems, RefKindAnchor, "§9")
+	got := findProblems(problems, RefKindAnchor, "req:scope#milestones")
 	if len(got) != 1 {
 		t.Fatalf("非 decisions 文件仍应报 1 条 anchor-ref，实际 %d 条: %+v", len(got), got)
 	}

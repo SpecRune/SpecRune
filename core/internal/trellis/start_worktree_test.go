@@ -1,6 +1,6 @@
 package trellis
 
-// `task start` 记录 worktree 路径的守护（需求规格 §49）。
+// `task start` 记录 worktree 路径的守护（req:sessions-memory#task-worktree-path-record）。
 //
 // 写入是「只填空」的纯新增：linked worktree 内开工记下根绝对路径，主检出内保持
 // null，已有值绝不覆盖。断言落到 task.json 的字节与 StartResult.Worktree 上——

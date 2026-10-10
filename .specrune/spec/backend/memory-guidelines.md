@@ -24,11 +24,11 @@
 
 | 何时读本文 | 典型动作 |
 |---|---|
-| 加一个新宿主 | 改 5 个文件，见 §6 |
+| 加一个新宿主 | 改 5 个文件，见 req:scope#v01-feature-scope |
 | 改 JSONL 读取 | 改分块、解码、提前停止 |
 | 改 SQLite 打开 | 改 DSN、重试次数、指纹 |
 | 排查「mem list 少了几条 / 列不出来」 | 先查路径解析，再查 `--since` 过滤 |
-| 排查「mem 报 schema 不匹配」 | 对照 §3 的必需列 |
+| 排查「mem 报 schema 不匹配」 | 对照 req:architecture#architecture 的必需列 |
 
 **边界外**：CLI 层的 `--json` 输出形态（见
 [cli-command-surface.md](./cli-command-surface.md)）。
@@ -128,7 +128,7 @@ func inRangeOverlap(start, end string, f Filter) bool                // :116
 **签名一律带 `*Warnings`**（`:10-13`）——这样「给这个平台加一条警告」
 不需要改表、不需要改调用方，**只改适配器自己**。
 
-### 命中统计与排序（§50）
+### 命中统计与排序（req:sessions-memory#mem-search-scoring）
 
 `SearchInDialogueOpts`（`search.go:126`）的 `Hit.UserCount` / `AsstCount` / `Count`
 单位是**命中轮数**（每命中轮按角色计 1，同轮内 token 重复不计），不是 token 出现
@@ -141,7 +141,7 @@ func inRangeOverlap(start, end string, f Filter) bool                // :116
 （`caseInsensitiveFS`，`filter.go:148`）时先对两侧路径 `strings.ToLower` 再比较；
 linux 保持逐字节敏感。这是**宿主文件系统**的形态归一，不是 JS `toLowerCase`
 语义，故不用 `jscompat`；也不使用 `EvalSymlinks`（后者不纠正大小写）。
-行为权威与完整契约见需求规格 §50。
+行为权威与完整契约见 req:sessions-memory#mem-search-scoring。
 
 ---
 

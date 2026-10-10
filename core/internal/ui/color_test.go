@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// 语义域 → ANSI 映射（§20 一色一义）。序列取自 lipgloss v2 的实际编码
+// 语义域 → ANSI 映射（req:cli-contract#cli-interaction-style 一色一义）。序列取自 lipgloss v2 的实际编码
 // （SGR 复位为 ESC[m），刻意写成精确断言：色值对被改动时测试先红，
 // 评审时对照 design.md §1 的色板表逐域核对。
 

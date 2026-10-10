@@ -31,25 +31,25 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 | `TRELLIS_ALLOW_HOMEDIR` | `internal/cli/lifecycle.go` | strip-in-test | 解锁家目录写入的旁路开关，泄漏进测试会放大破坏半径 |
 | `TRELLIS_ALLOW_DIRTY_UNINSTALL` | `internal/cli/lifecycle.go` | strip-in-test | 解锁 `--yes` 脏卸载的旁路开关 |
 | `TRELLIS_DEVELOPER` | `internal/trellis/paths.go` 常量，`internal/cli/misc.go` 读取 | propagate | 开发者身份覆盖（优先于 `.developer` 文件；常量间接读取，定向守护） |
-| `TRELLIS_CONTEXT_ID` | `internal/trellis/paths.go` 常量，`internal/cli/session.go` 读取 | propagate | 显式会话覆盖；扩展逐命令注入（§13.4），Claude 事件桥经 CLAUDE_ENV_FILE 导出；优先于原生变量（§48.2），子代理继承后供 parentSession 检测 |
+| `TRELLIS_CONTEXT_ID` | `internal/trellis/paths.go` 常量，`internal/cli/session.go` 读取 | propagate | 显式会话覆盖；扩展逐命令注入（req:cli-contract#env-extension-side-notes），Claude 事件桥经 CLAUDE_ENV_FILE 导出；优先于原生变量（req:subagents#codex-session-injection），子代理继承后供 parentSession 检测 |
 | `MEM_CASE_CORPUS` | `internal/mem` 测试 | test-only | 大小写折叠语料路径 |
 | `MEM_TIME_CORPUS` | `internal/mem` 测试 | test-only | 时间戳语料路径 |
 | `MEM_ALLOW_ANY_TZ` | `internal/mem` 测试 | test-only | 放开时区严格断言 |
 | `MEM_UTF8_CORPUS` | `internal/mem/utf8lossy_test.go` | test-only | UTF-8 对拍语料路径，未设置则跳过 |
 | `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM` | `internal/trellis/platform.go` | propagate | 平台检测覆盖（优先于 `*_PROJECT_DIR` 探测）；会话身份一致性依赖它跨进程透传 |
-| `GITHUB_TOKEN` / `GH_TOKEN` | `internal/cli/upgrade.go` | propagate | `upgrade` 的可选 GitHub 令牌（§29.2）：`GITHUB_TOKEN` 优先，`GH_TOKEN` 兼容 gh CLI 约定；私有仓阶段必需（§29.3），泄漏进测试无副作用（upgrade 测试直接注入 deps，不读真环境） |
+| `GITHUB_TOKEN` / `GH_TOKEN` | `internal/cli/upgrade.go` | propagate | `upgrade` 的可选 GitHub 令牌（req:cli-commands#upgrade-behavior-contract）：`GITHUB_TOKEN` 优先，`GH_TOKEN` 兼容 gh CLI 约定；私有仓阶段必需（req:cli-commands#upgrade-known-limits），泄漏进测试无副作用（upgrade 测试直接注入 deps，不读真环境） |
 | `*_PROJECT_DIR`（`PI_`/`ZCODE_`/`CURSOR_`/`CODEBUDDY_`/`FACTORY_`/`GEMINI_`/`QODER_`/`KIRO_`/`COPILOT_`/`TRAE_`/`OPENCODE_`/`GROK_`/`KIMI_CODE_`/`CLAUDE_`） | `internal/trellis/platform.go` `platformProjectEnv` | host-native | 各宿主声明项目根的原生变量，常量间接读取（定向守护钉住 `PI_PROJECT_DIR` / `CLAUDE_PROJECT_DIR`）；表序敏感：`CLAUDE_PROJECT_DIR` 被多家宿主当兼容别名，必须最后检查 |
 | `HOME` / `APPDATA` / `XDG_DATA_HOME` | `internal/mem` | host-native | 平台数据目录定位 |
 | `OPENCODE_DB` / `DEVIN_DB_PATH` / `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` | `internal/mem` | host-native | 第三方会话库定位 |
-| `SPECRUNE_BIN` | `.pi/extensions/specrune/index.ts`、`.opencode/plugins/specrune.ts` | ts-side | 两个平台的扩展/插件定位 CLI 二进制（开发期覆盖）；**两个宿主都用它拉起~~常驻~~ `hook-serve` 子进程**（§26.1；**进程形态以 §26.3 为准**：每次调用现开进程）——这是删掉 `SPEC_RUNE_SOCKET` 后唯一的二进制定位入口 |
-| `SPECRUNE_PLUGIN_DEBUG` | `.opencode/plugins/specrune.ts` | ts-side | `=1` 时把桥的启动/注入关键节点打到宿主 stderr——插件唯一的观测口。~~把握手~~（握手已删，§3.3） |
+| `SPECRUNE_BIN` | `.pi/extensions/specrune/index.ts`、`.opencode/plugins/specrune.ts` | ts-side | 两个平台的扩展/插件定位 CLI 二进制（开发期覆盖）；**两个宿主都用它拉起~~常驻~~ `hook-serve` 子进程**（req:architecture#injection-bridge-process-shape；**进程形态以 req:architecture#bridge-no-cache 为准**：每次调用现开进程）——这是删掉 `SPEC_RUNE_SOCKET` 后唯一的二进制定位入口 |
+| `SPECRUNE_PLUGIN_DEBUG` | `.opencode/plugins/specrune.ts` | ts-side | `=1` 时把桥的启动/注入关键节点打到宿主 stderr——插件唯一的观测口。~~把握手~~（握手已删，req:architecture#daemon-rpc-retired） |
 
-> v0.1.2：随 channel 运行时移除（§6.1-10），`TRELLIS_CHANNEL_ROOT` /
+> v0.1.2：随 channel 运行时移除（req:scope#what-is-in-scope），`TRELLIS_CHANNEL_ROOT` /
 > `TRELLIS_CHANNEL_PROJECT` / `TRELLIS_CHANNEL_WORKER_IDLE_TIMEOUT` /
 > `TRELLIS_CHANNEL_MAX_LIVE_WORKERS` / `TRELLIS_CHANNEL_AS` 及 `PATH`
 > （唯一读取点 `channel_supervisor.go`）的登记行已删。
 >
-> v0.4.0：随控制台删除（§6.1-7 墓碑），`SPECRUNE_CONSOLE_ADDR`
+> v0.4.0：随控制台删除（req:scope#what-is-in-scope 墓碑），`SPECRUNE_CONSOLE_ADDR`
 > （唯一读取点 `internal/cli/console.go`）的登记行已删。
 
 ### 扩展侧备注（ts-side） {#env-extension-side-notes}
@@ -59,16 +59,16 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
   扩展无法逐项过滤。
 - ~~**两个宿主的逐轮注入（`session.context` / `workflow.state`）不再每轮 spawn CLI**：扩展
   / 插件各 spawn 一次 `specrune hook-serve` 子进程并复用其 stdin/stdout 帧管道。~~
-  **已废弃（2026-09-28，§26.3）**——**现在每次调用都 spawn 一个新进程**，「不再每轮 spawn」
-  的前提已被实测推翻，**进程形态以 §26.3 为准**。
-  桥子进程按 `SPECRUNE_BIN` 定位（与 §13.3 同一条目）。~~**为何不是直连套接字**：Pi 由
+  **已废弃（2026-09-28，req:architecture#bridge-no-cache）**——**现在每次调用都 spawn 一个新进程**，「不再每轮 spawn」
+  的前提已被实测推翻，**进程形态以 req:architecture#bridge-no-cache 为准**。
+  桥子进程按 `SPECRUNE_BIN` 定位（与 req:cli-contract#env-contract-table 同一条目）。~~**为何不是直连套接字**：Pi 由
   Node 启动，Node 在 Windows 上不支持 AF_UNIX（实测 EACCES），只有 Bun（OpenCode）
-  能直连。~~ **已消解（2026-09-27，§26.1）**——两个宿主现在共用这一座 stdio 桥，
+  能直连。~~ **已消解（2026-09-27，req:architecture#injection-bridge-process-shape）**——两个宿主现在共用这一座 stdio 桥，
   运行时差异不再是设计变量；`SPEC_RUNE_SOCKET` 随之删除（无套接字可覆盖）。
 - OpenCode 插件（`.opencode/plugins/specrune.ts`）读取的项目自有变量：
   `SPECRUNE_BIN`、`SPECRUNE_REPO`、`SPECRUNE_PLUGIN_DEBUG`（~~`SPEC_RUNE_SOCKET`~~ 已删）。
   TS 侧没有类型检查，错名会静默失效（插件曾把前两者写成 `SPEC_RUNE_BIN` /
-  `SPECRUNE_REPO_ROOT`，两个覆盖入口形同不存在），因此由 §13.5 的第 3 条守护。
+  `SPECRUNE_REPO_ROOT`，两个覆盖入口形同不存在），因此由 req:cli-contract#env-guard-mechanism 的第 3 条守护。
 - 会话身份通过 shell 命令前缀注入（变量名必须是 Go 侧权威名
   `TRELLIS_CONTEXT_ID`，不是品牌前缀名），且**两个 shell 工具都要拦**：
   POSIX 上 `bash` 用 `export TRELLIS_CONTEXT_ID=...`，Windows 上 pi 的
@@ -88,7 +88,7 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
    防止常量改名后静默逃出契约；
 3. 扫描两份内嵌 TS 资产（`piplatform/extension.ts` / `ocplatform/plugin.ts`）的
    `process.env` 读取，项目自有前缀（`SPECRUNE_` / `SPEC_RUNE_` / `TRELLIS_`）
-   必须登记在 §13.3；宿主 OS 变量不在此列。
+   必须登记在 req:cli-contract#env-contract-table；宿主 OS 变量不在此列。
 
 ## CLI 用法自发现契约 {#cli-self-discovery-contract}
 
@@ -104,15 +104,15 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--help`
 落进「未知的 X 子命令」死胡同、`context --help` 把 `--help` 当参数吞掉直接执行、
 根帮助没有「意图 → 命令」路由、根级别名（`tasks` / `spec` / `snapshots`）未
-文档化。本批全部转为契约（§14.2、§14.5）。
+文档化。本批全部转为契约（req:cli-contract#cli-discovery-contract、req:cli-contract#root-help-contract）。
 
 ### 契约 {#cli-discovery-contract}
 
 - 每个多子命令组（现存的 `task` / `mem` / `snapshot`；channel 已随
-  §6.1-10 移除，**`daemon` 与 `repo` 已于 2026-09-27 随守护进程与仓库注册表删除**，
-  见 §3.3 / §22 墓碑；**`subagent` 已于 2026-09-28 随看板子代理表一并删除**
+  req:scope#what-is-in-scope 移除，**`daemon` 与 `repo` 已于 2026-09-27 随守护进程与仓库注册表删除**，
+  见 req:architecture#daemon-rpc-retired / req:cli-commands#stale-repo-prune 墓碑；**`subagent` 已于 2026-09-28 随看板子代理表一并删除**
   ——`subagent.list` 恒空集、无生产者，裸调用等价 list 这条捷径没有内容可列，
-  见 §26.5 看板侧）必须支持 `help`、`-h`、`--help` 位于子命令位：打印该组用法到
+  见 req:architecture#bridge-degradation-contract 看板侧）必须支持 `help`、`-h`、`--help` 位于子命令位：打印该组用法到
   stdout，退出码 0。help 是隐式子命令，不计入各组子命令清单（与 parity_test 既有
   约定一致）。
 - 帮助路径不得触发执行：位于帮助位的帮助令牌（`help` / `-h` / `--help`）只打印
@@ -127,12 +127,12 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 - 单子命令族的帮助路径与组帮助对齐：`context` 的 `help` / `-h` / `--help` 打印用法、
   退出码 0。
   ~~`session` 裸调用与 `session help` / `-h` / `--help` 打印用法、退出码 0~~
-  **已随 §33 变为双子命令族**（`record` + `log`）：其帮助路径按上文多子命令组条款
+  **已随 req:sessions-memory#workspace-session-journal-read 变为双子命令族**（`record` + `log`）：其帮助路径按上文多子命令组条款
   兑现——退出码 0 且输出覆盖全部子命令，`TestSessionHelpListsBothSubcommands` 钉住。
 - 帮助文本与子命令清单的一致性由测试锁死：清单加项而帮助漏改必须变红。
 - 已实现（有读点）的选项必须登记进所在命令的帮助（2026-10-06 补登记与别名
-  清除的裁决记录见 §47）：帮助查不到的选项等于不存在，而读点让它真生效——
-  两侧不一致是 §14 契约的盲区。
+  清除的裁决记录见 req:cli-commands#option-registration-cleanup）：帮助查不到的选项等于不存在，而读点让它真生效——
+  两侧不一致是 req:cli-contract#cli-self-discovery-contract 契约的盲区。
 
 ### 非目标 {#cli-discovery-non-goals}
 
@@ -146,7 +146,7 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 `internal/cli` 帮助一致性测试（help_test.go）：全部多子命令组的 `help` / `-h` /
 `--help` 退出码为 0 且输出覆盖各自清单全部子命令；任一组用清单外的名字调用时，
 报错文本必须包含该组全部子命令名；根帮助测试覆盖全部根命令名、根级别名与意图
-路由段（§14.5）。
+路由段（req:cli-contract#root-help-contract）。
 
 ### 根帮助契约（2026-09-26 追加） {#root-help-contract}
 
@@ -157,9 +157,9 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
   `session` / `mem` / `snapshot` /
   `update` / `uninstall` / `ablate` / `restore` / `platforms` / `workflow` /
   `version` / `help`，与 cli.go 的分发 switch 一一对应。~~`daemon` / `repo`~~ 已随
-  守护进程与仓库注册表删除（2026-09-27，§3.3 / §22 墓碑）、~~`subagent`~~ 已随
-  看板子代理表删除（2026-09-28，§26.5）、~~`console`~~ 已随控制台删除
-  （v0.4.0，§6.1-7 墓碑），**清单与帮助两侧同步删除**。
+  守护进程与仓库注册表删除（2026-09-27，req:architecture#daemon-rpc-retired / req:cli-commands#stale-repo-prune 墓碑）、~~`subagent`~~ 已随
+  看板子代理表删除（2026-09-28，req:architecture#bridge-degradation-contract）、~~`console`~~ 已随控制台删除
+  （v0.4.0，req:scope#what-is-in-scope 墓碑），**清单与帮助两侧同步删除**。
   实录：`platforms` 与 `workflow` 在 switch 有分支、根帮助却无条目，agent 从根帮助
   出发看不到它们。
 - 任务组段落覆盖 task 全部子命令（实录：漏 `set-base-branch`）。
@@ -192,7 +192,7 @@ archive 侧有同类问题：`session_auto_commit: false` 时 `autoCommitArchive
 而是「工具说的」与「盘上的」不一致，后续决策建立在假报告上。
 
 **注意二者的处置不同**：前者是**传输层缺陷**（丢字段），跨进程自调用塌陷后
-**不再有传递过程，因而不再有丢失的可能**（§3.3）；后者是**报告层缺陷**（谎报），
+**不再有传递过程，因而不再有丢失的可能**（req:architecture#daemon-rpc-retired）；后者是**报告层缺陷**（谎报），
 与传了多少层无关——**进程内一样会谎报**，故必须原样保留并改写。
 
 ### 契约 {#ipc-payload-contract}
@@ -244,7 +244,7 @@ archive 侧有同类问题：`session_auto_commit: false` 时 `autoCommitArchive
 - `internal/cli` 的 set-status 端到端测试公共入口设置
   `t.Setenv("TRELLIS_CONTEXT_ID", "")`，隔离 pi 等宿主注入的会话身份，
   `go test` 在任何 shell 里稳定全绿。
-- 本节按 §N 只追加规则新增，§1–§15 编号与内容不动。
+- 本节按 §N 只追加规则新增。
 
 ---
 
@@ -262,7 +262,7 @@ archive 侧有同类问题：`session_auto_commit: false` 时 `autoCommitArchive
 ### 契约 {#cli-style-contract}
 
 - **样式基建**：新建 `internal/ui` 包作为唯一样式出口，`charm.land/lipgloss/v2`
-  为唯一样式依赖（§10.3）。业务代码不得手写 ANSI 转义（原 `misc.go` 的
+  为唯一样式依赖（req:engineering#dependency-selection）。业务代码不得手写 ANSI 转义（原 `misc.go` 的
   原地重绘已随交互组件迁入该包）。
 - **色彩语义绑定（一色一义，绝不复用）**：正文（默认）、强调（bold，不加色）、
   活动/accent（进行中、命令、光标）、成功（✓、completed）、注意（警告、高优先级）、
@@ -277,11 +277,11 @@ archive 侧有同类问题：`session_auto_commit: false` 时 `autoCommitArchive
 - **符号系统**：unicode 终端安全集（✓ ✗ > ● ■ □ 等），关键符号必须携带
   ASCII 回退映射（具体映射表见任务 09-27-cli 的 design.md），目标终端不支持
   unicode 时符号退化为对应 ASCII 前缀。
-- **降级矩阵（硬要求）**：stdout 非 TTY（管道/重定向/钩子注入，§13 场景）输出
+- **降级矩阵（硬要求）**：stdout 非 TTY（管道/重定向/钩子注入，req:cli-contract#env-inheritance-contract 场景）输出
   零 ANSI 转义，纯文本可读；`NO_COLOR` 环境变量（no-color.org 惯例）置位时零
   ANSI，层级由字重、缩进、符号形状完整承载；`--json` 机器输出逐字节不变，样式
   层禁止接触。
-- **帮助页**：§14 的全部文本内容（命令名、别名、意图路由、参数形态）不变；
+- **帮助页**：req:cli-contract#cli-self-discovery-contract 的全部文本内容（命令名、别名、意图路由、参数形态）不变；
   样式只作视觉叠加（bold 节标题、弱化次要 token、双列对齐）。帮助一致性测试
   断言前剥离 ANSI 转义后比对。
 - **交互组件（2026-09-27 修订）**：多选勾选框与单选列表统一收进 `internal/ui`，
@@ -296,21 +296,21 @@ archive 侧有同类问题：`session_auto_commit: false` 时 `autoCommitArchive
 
 ### 非目标 {#cli-style-non-goals}
 
-- 不改命令语法、命令名与参数形态（§14 契约原样）。
+- 不改命令语法、命令名与参数形态（req:cli-contract#cli-self-discovery-contract 契约原样）。
 - 不做全屏 TUI：交互组件 inline 渲染，不进入备用屏、不做常驻界面或进度条动画。
-  （Bubble Tea 运行时本身随 §20.2 修订引入，仅用于一次性问答。）
-- ~~不改 Web 控制台（§18）的样式体系~~ **对象已迁出（v0.1.4）：Web 前端不在本仓库，CLI 样式体系与控制台零耦合**（本条随之失去对象，保留留档）。
+  （Bubble Tea 运行时本身随 req:cli-contract#cli-style-contract 修订引入，仅用于一次性问答。）
+- ~~不改 Web 控制台（req:cli-commands#console-detail-view）的样式体系~~ **对象已迁出（v0.1.4）：Web 前端不在本仓库，CLI 样式体系与控制台零耦合**（本条随之失去对象，保留留档）。
 - 不追求 TrueColor 精确品牌色——ANSI 语义码为主，颜色由终端主题最终呈现。
 
 ### 守护机制 {#cli-style-guard}
 
 - 非 TTY 与 NO_COLOR 回归测试：关键子命令输出在重定向下逐字节无 `ESC[` 序列。
 - `--json` 输出快照不变测试（既有契约测试延续）。
-- 帮助一致性测试（§14.4）增加「剥离 ANSI 后比对」口径，继续锁死内容。
+- 帮助一致性测试（req:cli-contract#cli-discovery-guard）增加「剥离 ANSI 后比对」口径，继续锁死内容。
 - ui 包单测：语义域→ANSI 码映射、符号 ASCII 回退表、子任务阵列渲染
   （含 0、部分、满、越界、无子任务边界）。
 
-本节按 §N 只追加规则新增，§1–§19 编号与内容不动。
+本节按 §N 只追加规则新增。
 
 ---
 
@@ -328,7 +328,7 @@ archive 侧有同类问题：`session_auto_commit: false` 时 `autoCommitArchive
 修复前 `taskValidate` 两条路径各写各的：文本侧返回 `&silentExit{code: 1}`，json 侧直接
 `return a.printJSON(...)`——后者对「有 problems」也拿退出码 **0**。
 
-同族的 `specs --check` 早有明文（§12.2：「发现悬空引用 = 1；干净 = 0；用法错误 = 2」），
+同族的 `specs --check` 早有明文（req:consistency#check-command-surface：「发现悬空引用 = 1；干净 = 0；用法错误 = 2」），
 代码里 `core/internal/cli/context.go` 的 `specsCheck` 两侧都返回 `silentExit`，且该函数
 上方有一段注释把**理由**写下来了（见 45.3）。**`specs --check` 是同族先例**——两条都是
 闸门命令，同一仓库里一条两侧一致、一条只有一侧，不一致的那个没有理由。
@@ -348,7 +348,7 @@ archive 侧有同类问题：`session_auto_commit: false` 时 `autoCommitArchive
 
 > **一条命令的退出码必须只取决于「判定结果」，与「输出形态」无关。`--json` 也不例外。**
 
-理由：退出码是 CLI 对 agent 与脚本的**唯一机器可读契约**（§14.2 一次报错即可自我纠错）。
+理由：退出码是 CLI 对 agent 与脚本的**唯一机器可读契约**（req:cli-contract#cli-discovery-contract 一次报错即可自我纠错）。
 `--json` 换的是**载荷的编码**，不是**判定的内容**——让 `--json` 顺带把判定结果从退出码
 里抹掉，等于让同一个问题在两条通道上得到相反答案，而矛盾的那条通道没有任何报错会提醒
 你。消费方不会因为「退出码是 0」去回头解析载荷，它只会认为闸门放行了。

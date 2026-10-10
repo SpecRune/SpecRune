@@ -1,13 +1,13 @@
 package trellis
 
-// 三平台 specrune-research 证据卡模板的一致性护栏（§47.1 / §51）。
+// 三平台 specrune-research 证据卡模板的一致性护栏（req:cli-commands#option-registration-background / req:sessions-memory#session-record-authoritative）。
 //
 // 这份模板活在六处：三份源（ccplatform/ocplatform/piplatform 的
 // agents/specrune-research.md，编译期嵌入）与三份安装副本（各平台
-// AgentDir 下，随 init 写进仓库）。2026-10-07 补 §51 URL 形态时六处
+// AgentDir 下，随 init 写进仓库）。2026-10-07 补 req:sessions-memory#session-record-authoritative URL 形态时六处
 // 靠手工同步——与 quality-guidelines「改流程措辞同改 4 处」同族：漏一
 // 处不报错，只是下一份调查报告的卡又回到旧形态。锁三件事：模板含
-// §51 URL 形态、三份源的 Evidence card 节同构、安装副本与源逐字节一致。
+// req:sessions-memory#session-record-authoritative URL 形态、三份源的 Evidence card 节同构、安装副本与源逐字节一致。
 
 import (
 	"os"
@@ -74,18 +74,18 @@ func TestResearchAgentEvidenceCardConsistency(t *testing.T) {
 		t.Fatalf("三平台应各有 %s，实得 %d 份", name, len(sources))
 	}
 
-	// URL 示例行与 §51 指引：主代理照模板派调查员，模板缺了 URL 形态，
-	// 外部仓库调研就只会落相对路径卡（doctor 全报悬空，§51 落空）。
+	// URL 示例行与 req:sessions-memory#session-record-authoritative 指引：主代理照模板派调查员，模板缺了 URL 形态，
+	// 外部仓库调研就只会落相对路径卡（doctor 全报悬空，req:sessions-memory#session-record-authoritative 落空）。
 	// 精确到整行的等值匹配：Contains 遇「8 空格缩进包含 6 空格锚」这类
 	// 子串形态毫无防御（quality-guidelines「锁形态必须精确等值」），而
 	// 缩进错了 YAML 就错位，调查员照抄出的是坏卡。
 	const urlEntry = "      - path: https://github.com/<org>/<repo>/blob/<rev>/<path>"
 	for _, s := range sources {
 		if !slices.Contains(strings.Split(s.body, "\n"), urlEntry) {
-			t.Errorf("%s 源的模板缺 §51 URL 示例行 %q", s.id, urlEntry)
+			t.Errorf("%s 源的模板缺 req:sessions-memory#session-record-authoritative URL 示例行 %q", s.id, urlEntry)
 		}
-		if !strings.Contains(s.body, "http(s)://") || !strings.Contains(s.body, "§51") {
-			t.Errorf("%s 源的模板缺 §51 指引（应同时含 http(s):// 与 §51）", s.id)
+		if !strings.Contains(s.body, "http(s)://") || !strings.Contains(s.body, "req:sessions-memory#session-record-authoritative") {
+			t.Errorf("%s 源的模板缺 req:sessions-memory#session-record-authoritative 指引（应同时含 http(s):// 与 req:sessions-memory#session-record-authoritative）", s.id)
 		}
 	}
 

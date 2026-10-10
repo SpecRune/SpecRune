@@ -11,18 +11,18 @@ import (
 	"testing"
 )
 
-// 环境变量继承契约守护（需求规格 §13）。
+// 环境变量继承契约守护（req:cli-contract#env-inheritance-contract）。
 //
 // 097f3ef 事故（SPECRUNE_REPO 透传进 go test 劫持 repoRoot）证明：环境变量
 // 沿「pi 主会话 → 子代理 / bash / go test」全量透传，任何一个未约束的读取
 // 都可能被上游会话的状态劫持。本文件锁死两条：
 //
-//  1. core 内每个 os.Getenv / os.LookupEnv 字面量读取的变量名必须在 §13.3
+//  1. core 内每个 os.Getenv / os.LookupEnv 字面量读取的变量名必须在 req:cli-contract#env-contract-table
 //     契约表登记——新增读取先补表，否则测试红；
 //  2. 常量间接读取（os.Getenv(某常量)）静态扫描不可见，对已知动态点做
 //     定向内容检查，防止常量改名后静默逃出契约。
 
-// envContract 是 §13.3 契约表的代码镜像。key = 变量名，
+// envContract 是 req:cli-contract#env-contract-table 契约表的代码镜像。key = 变量名，
 // value = 分类（strip-in-test / propagate / test-only / host-native / ts-side）。
 // 表与规格文档一对一：改任何一边都必须同步另一边（规格先行）。
 var envContract = map[string]string{
@@ -41,7 +41,7 @@ var envContract = map[string]string{
 	// propagate：跨进程语义依赖（平台检测覆盖）
 	"SPECRUNE_PLATFORM": "propagate",
 	"TRELLIS_PLATFORM":  "propagate",
-	// propagate：upgrade 的可选 GitHub 令牌（§29.2，规格 §13.3 同步登记）
+	// propagate：upgrade 的可选 GitHub 令牌（req:cli-commands#upgrade-behavior-contract，req:cli-contract#env-contract-table 同步登记）
 	"GITHUB_TOKEN": "propagate",
 	"GH_TOKEN":     "propagate",
 	// host-native：宿主 / 第三方原生
@@ -53,7 +53,7 @@ var envContract = map[string]string{
 	"DEVIN_DB_PATH":               "host-native",
 	"PI_CODING_AGENT_DIR":         "host-native",
 	"PI_CODING_AGENT_SESSION_DIR": "host-native",
-	// ts-side：平台扩展 / 插件读取，§13.4
+	// ts-side：平台扩展 / 插件读取，req:cli-contract#env-extension-side-notes
 	"SPECRUNE_BIN":          "ts-side",
 	"SPECRUNE_PLUGIN_DEBUG": "ts-side",
 }
@@ -127,7 +127,7 @@ func TestEnvReadsAreContracted(t *testing.T) {
 	}
 	if len(uncontracted) > 0 {
 		sort.Strings(uncontracted)
-		t.Fatalf("发现未登记的环境变量读取（先补需求规格 §13.3 契约表与本表，再新增读取）：\n  %s",
+		t.Fatalf("发现未登记的环境变量读取（先补 req:cli-contract#env-contract-table 契约表与本表，再新增读取）：\n  %s",
 			strings.Join(uncontracted, "\n  "))
 	}
 }
@@ -158,7 +158,7 @@ func TestTsEnvReadsAreContracted(t *testing.T) {
 			}
 			found++
 			if _, ok := envContract[name]; !ok {
-				t.Errorf("%s 读取了未登记的环境变量 %s——先补需求规格 §13.3 契约表与本表", rel, name)
+				t.Errorf("%s 读取了未登记的环境变量 %s——先补 req:cli-contract#env-contract-table 契约表与本表", rel, name)
 			}
 		}
 	}
@@ -178,7 +178,7 @@ func hasAnyPrefix(s string, prefixes []string) bool {
 
 // TestDynamicEnvReadsStayContracted 覆盖常量间接读取点：
 // os.Getenv(某常量) 静态扫描不可见，唯一防线是把常量字面量钉在源文件里。
-// 常量改名（而非加新读取）时这里会红，提示同步 §13.3。
+// 常量改名（而非加新读取）时这里会红，提示同步 req:cli-contract#env-contract-table。
 func TestDynamicEnvReadsStayContracted(t *testing.T) {
 	root := repoRootFromTest(t)
 	mustContain := map[string][]string{
@@ -194,7 +194,7 @@ func TestDynamicEnvReadsStayContracted(t *testing.T) {
 		}
 		for _, n := range needles {
 			if !strings.Contains(string(raw), n) {
-				t.Fatalf("%s 不再包含 %q——读取点常量可能已改名，请同步需求规格 §13.3 契约表与本测试", rel, n)
+				t.Fatalf("%s 不再包含 %q——读取点常量可能已改名，请同步 req:cli-contract#env-contract-table 契约表与本测试", rel, n)
 			}
 		}
 	}

@@ -15,7 +15,7 @@ import (
 
 // sessionLogFixture 建一个带开发者身份与若干逐会话记录的临时仓库。
 //
-// 读侧已收敛为单代（§55）：只读 `.specrune/sessions/<id>.md`，不再读旧 journal，
+// 读侧已收敛为单代（req:sessions-memory#read-side-single-generation）：只读 `.specrune/sessions/<id>.md`，不再读旧 journal，
 // 所以 fixture 直接造记录——测试表达的就是「读侧只读记录」这件事。
 //
 // TRELLIS_DEVELOPER 必须清空：Developer() 的第一顺位是环境变量，开发机上恰好设了

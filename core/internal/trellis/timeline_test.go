@@ -86,7 +86,7 @@ func TestTimelineParsesRecordFields(t *testing.T) {
 		t.Fatalf("应解析出 1 条，实际 %d 条", len(entries))
 	}
 	e := entries[0]
-	// Num 是**投影序**（§55），不是记录文件名。单条时投影为 1。
+	// Num 是**投影序**（req:sessions-memory#read-side-single-generation），不是记录文件名。单条时投影为 1。
 	if e.Num != 1 || e.Title != "补齐 slug 派生缺口" {
 		t.Errorf("标题解析错: %+v", e)
 	}

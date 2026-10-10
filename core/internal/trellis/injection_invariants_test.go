@@ -35,7 +35,7 @@ func TestInjectedVolumeStaysUnderSilentTruncationThreshold(t *testing.T) {
 	t.Setenv(EnvDeveloper, "")
 	root := t.TempDir()
 
-	// 制造真实的体量压力：时间线（stable，数据源为逐会话记录单代，§55）是随会话
+	// 制造真实的体量压力：时间线（stable，数据源为逐会话记录单代，req:sessions-memory#read-side-single-generation）是随会话
 	// 线性增长的部分，任务清单是易变段里随推进增长的部分。空 fixture 会让这条
 	// 断言变成永远绿的摆设，所以这里刻意把它们填起来。
 	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {

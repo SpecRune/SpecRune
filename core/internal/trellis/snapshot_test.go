@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// TestSnapshotRetentionMatchesSpec 锁住规格 §3.4 / §8 的「单仓库保留最近
+// TestSnapshotRetentionMatchesSpec 锁住 req:architecture#daemon-lifecycle-retired / req:engineering#risk-and-open-items 的「单仓库保留最近
 // 50 份」。
 //
 // 这个数字曾经是 500：既不符合规格，也让「回首 Fifty 轮」这件事在 UI 上

@@ -14,7 +14,7 @@ import (
 	"specrune/internal/trellis"
 )
 
-// dispatch_test.go 锁住需求规格 §57 的命令面：slug 与无任务是用法错
+// dispatch_test.go 锁住 req:injection-chain#research-package-priority 的命令面：slug 与无任务是用法错
 // （退出码 2，用法分支先于环境分支），成功路径 stdout 恒为单行摘要
 // 「底单已落: <path>（进 N 条 | 裁剪汇总）」——dropped 不再逐条刷屏。
 
@@ -43,7 +43,7 @@ func TestDispatchUsageErrors(t *testing.T) {
 		})
 	}
 
-	// 有仓库、无活跃任务：用法错（§57——底单要对账，无任务无从对账）。
+	// 有仓库、无活跃任务：用法错（req:injection-chain#research-package-priority——底单要对账，无任务无从对账）。
 	t.Run("无活跃任务", func(t *testing.T) {
 		root, _ := initProject(t)
 		app := newDispatchApp(t, root)
@@ -101,7 +101,7 @@ func TestDispatchWritesRecord(t *testing.T) {
 	}
 }
 
-// TestDispatchResolvesSessionBoundTask 锁 §57「任务解析与 context compile
+// TestDispatchResolvesSessionBoundTask 锁 req:injection-chain#research-package-priority「任务解析与 context compile
 // 同链」：session 绑定任务时 dispatch 不带 --task 也解析到同一任务——
 // 曾经 dispatch 传空 contextKey，同 cwd 同时刻 task current 有任务而
 // dispatch 报「没有活跃任务」。
@@ -168,7 +168,7 @@ func dispatchPathOf(t *testing.T, out string) string {
 	return rest
 }
 
-// TestDispatchSummaryLine 锁 §57：dropped 在 stdout 汇总为一行（按包
+// TestDispatchSummaryLine 锁 req:injection-chain#research-package-priority：dropped 在 stdout 汇总为一行（按包
 // 统计分布，不再逐条刷屏），无裁剪时明说；拼错的 --package 走 stderr
 // 告警而不是静默。
 func TestDispatchSummaryLine(t *testing.T) {
@@ -237,7 +237,7 @@ func TestDispatchSummaryLineNoDrops(t *testing.T) {
 	}
 }
 
-// TestDispatchRecordPathCanonicalForm 锁 §55：以别名形态（小写）进入仓库
+// TestDispatchRecordPathCanonicalForm 锁 req:sessions-memory#read-side-single-generation：以别名形态（小写）进入仓库
 // 落底单，stdout 与底单内的路径必须是真实形态——进入形态曾原样穿透
 // 落盘，与 canonical 路径的字符串对账在形态漂移时静默失配。
 func TestDispatchRecordPathCanonicalForm(t *testing.T) {

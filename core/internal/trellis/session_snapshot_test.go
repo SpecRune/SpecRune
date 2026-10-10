@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// 本文件锁住 §27 的会话快照契约：新建记录只在**字节变化时**发生；未变不新建
+// 本文件锁住 req:injection-runtime#per-round-session-snapshot 的会话快照契约：新建记录只在**字节变化时**发生；未变不新建
 // 文件，只把既有记录标记成 stable，使前缀稳定性成为**可正面查询**的事实而不是
 // 靠「没有新快照」反推。会话快照与子代理快照的 Latest 键分命名空间，互不覆盖。
 
@@ -121,7 +121,7 @@ func TestSaveSessionSnapshotWithoutContextKeySkips(t *testing.T) {
 	}
 }
 
-// TestLegacySnapshotWithoutKindReadsAsSubagent 钉住向后兼容（§27.2 / 验收标准 4）：
+// TestLegacySnapshotWithoutKindReadsAsSubagent 钉住向后兼容（req:injection-runtime#round-snapshot-contract / 验收标准 4）：
 // 升级前落下的记录没有 Kind 字段，Latest 索引仍必须按子代理命名空间可达，
 // 且不得被会话命名空间命中——否则旧记录会在升级后从「上一份」比较基准里消失。
 func TestLegacySnapshotWithoutKindReadsAsSubagent(t *testing.T) {

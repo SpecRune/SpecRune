@@ -8,7 +8,7 @@ import (
 )
 
 // sessionAddFixture 建一个最小仓库：只有 `.specrune/`，没有 `.developer`、没有
-// workspace。AddSession 不再要求身份（§51.7），developer 只是记录内标签。
+// workspace。AddSession 不再要求身份（req:sessions-memory#record-identity-metadata），developer 只是记录内标签。
 func sessionAddFixture(t *testing.T) string {
 	t.Helper()
 	t.Setenv(EnvDeveloper, "")

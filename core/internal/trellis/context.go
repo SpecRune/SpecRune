@@ -156,7 +156,7 @@ type materialized struct {
 	Count     int // 目录型条目实际展开的文件数
 	// Inlined 表示正文是否真的写进了 Block。二进制文件与「总预算耗尽、仅保留
 	// 索引行」两种情形为 false——它们仍出现在 Block 里（作为说明/索引行），但不含
-	// 正文，必须在快照里如实计为 Dropped（§4.4）。此前靠字符串前缀嗅探判定，
+	// 正文，必须在快照里如实计为 Dropped（req:injection-chain#injection-snapshot）。此前靠字符串前缀嗅探判定，
 	// 而 Block 以 "=== … ===" 开头，判断永不命中，两类都错记成了 Entries。
 	Inlined bool
 	// DropReason 是未内联的原因，仅在 Inlined=false 时有效。
@@ -174,7 +174,7 @@ type CompileParams struct {
 	TaskRef string
 	// Agent 取 "implement" | "check" | "research" | ""（默认 implement）
 	Agent string
-	// PriorityPkgs 是主题优先的规范包名（§57，仅 research 生效）：
+	// PriorityPkgs 是主题优先的规范包名（req:injection-chain#research-package-priority，仅 research 生效）：
 	// 加权轮转中这些包吞吐×2。与实际 spec 目录取交集，拼错的进
 	// Warnings——以为优先了实际没有，必须出声。
 	PriorityPkgs []string
@@ -305,7 +305,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	// res.Warnings 只走 stderr——子代理读不到 stderr。
 	var manifestWarnings []string
 	if agent == "research" {
-		// 两本账闭环（§57）：未显式声明优先包（nil）时，采用本任务最近
+		// 两本账闭环（req:injection-chain#research-package-priority）：未显式声明优先包（nil）时，采用本任务最近
 		// 一张派发底单的有效集——dispatch 落账与 compile 消账共用同一份
 		// 信号，派发命令只要带 --task（三平台扩展现状如此）就自动闭环。
 		// 显式 --package 优先，底单不覆盖人的决定；采用来源必须出声
@@ -319,7 +319,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		}
 		priority := make(map[string]bool, len(p.PriorityPkgs))
 		if len(p.PriorityPkgs) > 0 {
-			// 拼错的包名告警不静默（§57）：以为优先了实际没有比不传更糟。
+			// 拼错的包名告警不静默（req:injection-chain#research-package-priority）：以为优先了实际没有比不传更糟。
 			known := specPackageNames(repoRoot)
 			for _, name := range p.PriorityPkgs {
 				if !known[name] {
@@ -346,7 +346,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	}
 	cands = dedupeCandidates(cands)
 
-	// §49.1：消费前强制版本核对。HEAD 懒查一次——多数编译没有 research
+	// req:sessions-memory#worktree-path-behavior：消费前强制版本核对。HEAD 懒查一次——多数编译没有 research
 	// 条目，不该为它们白跑一次 git；空串（非 git）让过期标注整体跳过。
 	var headRev string
 	headKnown := false
@@ -386,7 +386,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 					Bytes:  m.Original,
 				})
 			} else {
-				// §49.1：卡锚定的 rev 落后 HEAD 时，警告写进注入块首段——
+				// req:sessions-memory#worktree-path-behavior：卡锚定的 rev 落后 HEAD 时，警告写进注入块首段——
 				// 「过期」不可能不被看见。重核动作仍归 agent，core 只做
 				// 提示词覆盖不了的版本差计算。
 				if notice := researchStaleNotice(repoRoot, m, headOf); notice != "" {
@@ -398,10 +398,10 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 						m.Bytes += len(notice) + 1
 						budget.Add(len(notice) + 1)
 						res.Warnings = append(res.Warnings, fmt.Sprintf(
-							"research 报告已过期，注入块内已标注（§49.1）: %s", m.Rel))
+							"research 报告已过期，注入块内已标注（req:sessions-memory#worktree-path-behavior）: %s", m.Rel))
 					} else {
 						res.Warnings = append(res.Warnings, fmt.Sprintf(
-							"research 报告已过期，但注入预算已耗尽，块内未能标注（§49.1）: %s", m.Rel))
+							"research 报告已过期，但注入预算已耗尽，块内未能标注（req:sessions-memory#worktree-path-behavior）: %s", m.Rel))
 					}
 				}
 				res.Entries = append(res.Entries, SnapshotEntry{
@@ -706,13 +706,13 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 	return out
 }
 
-// researchCandidates 返回研究代理的候选：规范目录树概览（§54/§57）。
+// researchCandidates 返回研究代理的候选：规范目录树概览（req:sessions-memory#journal-to-session-conversion/req:injection-chain#research-package-priority）。
 //
 // 研究代理不要求任务目录，它的价值在于「先看清项目有哪些规范」，
 // 所以候选就是 spec 树本身。形态是文件级候选跨包加权轮转：包内
-// index.md 优先（其余字典序），跨包按包名字典序交错——优先包（§57：
+// index.md 优先（其余字典序），跨包按包名字典序交错——优先包（req:injection-chain#research-package-priority：
 // --package 声明或 slug 提升的主题信号）每轮取 1 个、普通包每 2 轮
-// 取 1 个（吞吐×2），无优先包时逐位退化为 §54 纯轮转。预算截断时
+// 取 1 个（吞吐×2），无优先包时逐位退化为 req:sessions-memory#journal-to-session-conversion 纯轮转。预算截断时
 // 每包至少入口文件先进入，调查员拿全仓地图、细节按需自读。曾经的
 // 包级先到先得让字典序靠前的包吃光预算、其余包整包降级索引行，
 // 装配供给与调研对象错位（dropped 仍如实记录，语义不变）。
@@ -762,7 +762,7 @@ func researchCandidates(repoRoot string, priority map[string]bool) []candidate {
 	return interleaveGroups(groups)
 }
 
-// specPackageNames 返回 spec 树下的包目录名集合（§57 优先信号的校验源）。
+// specPackageNames 返回 spec 树下的包目录名集合（req:injection-chain#research-package-priority 优先信号的校验源）。
 func specPackageNames(repoRoot string) map[string]bool {
 	out := map[string]bool{}
 	entries, err := os.ReadDir(SpecDir(repoRoot, ""))
@@ -783,9 +783,9 @@ type pkgGroup struct {
 	priority bool
 }
 
-// interleaveGroups 把多组候选加权轮转交错（§57）：优先组每轮各取第
+// interleaveGroups 把多组候选加权轮转交错（req:injection-chain#research-package-priority）：优先组每轮各取第
 // round 个，普通组每 2 轮取第 round/2 个——声明包吞吐翻倍；无优先组时
-// 普通组逐轮取第 round 个，与 §54 的纯轮转逐位一致（回归测试双锁）。
+// 普通组逐轮取第 round 个，与 req:sessions-memory#journal-to-session-conversion 的纯轮转逐位一致（回归测试双锁）。
 // 组内相对序不变；round=0 时普通组同样取到自己的 index.md，保底不破。
 // 循环上限预先算定而不是靠「空轮退出」：优先组先取尽时奇数轮天然为空
 // （普通组只在偶数轮取），那不是全部取尽。
@@ -942,7 +942,7 @@ func materializeDirectory(repoRoot string, c candidate, budget *Budget, maxFile,
 	return out
 }
 
-// isResearchDoc 判定一条候选是否 research 报告（§49.1）：路径在
+// isResearchDoc 判定一条候选是否 research 报告（req:sessions-memory#worktree-path-behavior）：路径在
 // .trellis/tasks/<task>/research/ 下的文件。不问来源——manifest 引用、
 // scope 追加、目录展开进来的都算，消费侧只认路径。
 func isResearchDoc(rel string) bool {
@@ -950,7 +950,7 @@ func isResearchDoc(rel string) bool {
 		strings.Contains(rel, "/"+DirResearch+"/")
 }
 
-// researchStaleNotice 按 §49.1 判定一份已物化的 research 报告是否过期，
+// researchStaleNotice 按 req:sessions-memory#worktree-path-behavior 判定一份已物化的 research 报告是否过期，
 // 过期则返回注入块内的警告文本；空串表示不标注——无卡（旧格式，
 // doctor 已单独警告）、卡缺 revision、非 git（head 为空串）或锚定的
 // rev 与当前 HEAD 相符（等值或短缩写前缀）。全部 fail-soft：环境问题
@@ -975,13 +975,13 @@ func researchStaleNotice(repoRoot string, m materialized, head func() string) st
 	if cur == "" || cardRev == cur || strings.HasPrefix(cur, cardRev) {
 		return ""
 	}
-	return fmt.Sprintf("> [Trellis] 证据卡过期（§49.1）：报告锚定 rev %s，当前 HEAD %s。"+
-		"引用的 file:line 可能已漂移——先重核再依赖；重核不通过按未确立处理（§47.2 过期不猜）。",
+	return fmt.Sprintf("> [Trellis] 证据卡过期（req:sessions-memory#worktree-path-behavior）：报告锚定 rev %s，当前 HEAD %s。"+
+		"引用的 file:line 可能已漂移——先重核再依赖；重核不通过按未确立处理（req:cli-commands#init-options-documented 过期不猜）。",
 		shortRev(cardRev), shortRev(cur))
 }
 
 // insertAfterHeader 把警告插进注入块标题行之后——警告要出现在报告正文的
-// 第一段，agent 想跳过都跳不掉（§49.1 的全部意义）。
+// 第一段，agent 想跳过都跳不掉（req:sessions-memory#worktree-path-behavior 的全部意义）。
 func insertAfterHeader(block, notice string) string {
 	header, rest, _ := strings.Cut(block, "\n")
 	return header + "\n" + notice + "\n" + rest
@@ -989,7 +989,7 @@ func insertAfterHeader(block, notice string) string {
 
 // shortRev 缩写 rev 到 12 位：警告是给人/agent 扫读的，全 40 位只会把
 // 两个 rev 的对比埋掉。新鲜比对容忍卡侧短缩写（前缀即锚定当前，见
-// researchStaleNotice），缩写在文案里也只有展示意义（§49.1）。
+// researchStaleNotice），缩写在文案里也只有展示意义（req:sessions-memory#worktree-path-behavior）。
 func shortRev(rev string) string {
 	if len(rev) > 12 {
 		return rev[:12]

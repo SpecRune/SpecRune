@@ -1,6 +1,6 @@
 package trellis
 
-// §32 的 Go 侧语义回归：delegated 状态的推导、缺块内建兜底、以及
+// req:injection-runtime#workflow-state-consistency 的 Go 侧语义回归：delegated 状态的推导、缺块内建兜底、以及
 // 「role 缺省 = 逐字节现行为」的兼容锁定。
 //
 // 为什么钉在纯函数与 BuildBreadcrumb 两层：四象限语义（design D2）全部落在
@@ -15,10 +15,10 @@ import (
 	"testing"
 )
 
-// TestDeriveWorkflowStatusForRole 钉 role × 指针的语义表（§32.3 / design D2）。
+// TestDeriveWorkflowStatusForRole 钉 role × 指针的语义表（req:injection-runtime#workflow-state-decision / design D2）。
 //
 // 失效模式：subagent × 无指针若落回 no_task，建任务引导就重新到达在岗子代理
-// （§32 病灶原样复发）；subagent × 有指针若被折成 delegated，则「子代理自己
+// （req:injection-runtime#workflow-state-consistency 病灶原样复发）；subagent × 有指针若被折成 delegated，则「子代理自己
 // start 了任务」这个事实被谎报。stale / task_error 两档特意保留：它们各自的
 // 动作指引（修指针 / 修 task.json）对子代理同样成立，role 不许吞掉它们。
 func TestDeriveWorkflowStatusForRole(t *testing.T) {
@@ -65,7 +65,7 @@ func writeBreadcrumbWorkflowMD(t *testing.T, blocks string) *Workflow {
 // TestBuildBreadcrumbDelegatedMissingBlock 钉兜底分支：用户 workflow.md 缺
 // delegated 块时（改过文件的存量用户永远没有它，research/04 §4 第三条命运），
 // 正文必须落 delegated 专用兜底，而不是 genericBreadcrumbBody——「Refer to
-// workflow.md」对被禁止建任务的子代理零信息（§32.3 硬约束）。
+// workflow.md」对被禁止建任务的子代理零信息（req:injection-runtime#workflow-state-decision 硬约束）。
 func TestBuildBreadcrumbDelegatedMissingBlock(t *testing.T) {
 	w := writeBreadcrumbWorkflowMD(t, `[workflow-state:no_task]
 No active task. If this request is task-shaped, start Phase 1 by creating one:
@@ -111,7 +111,7 @@ TEMPLATE-BODY-MARKER subagent rules from workflow.md
 }
 
 // TestBreadcrumbDefaultRoleByteCompatible 钉 R5 的「缺省 = 逐字节现行为」：
-// 不传 role 时 no_task 面包屑与 §23/§31 语义完全一致——模板 no_task 块原文
+// 不传 role 时 no_task 面包屑与 req:injection-runtime#opencode-rpc-injection/req:task-lifecycle#task-create-slug-required 语义完全一致——模板 no_task 块原文
 // （含 --slug 示例）原样到达，generic 兜底只在连 no_task 块都缺时出现。
 func TestBreadcrumbDefaultRoleByteCompatible(t *testing.T) {
 	noTaskBlock := `[workflow-state:no_task]
@@ -131,7 +131,7 @@ Otherwise just answer it. Do not invent a task to look busy.
 		t.Errorf("缺省 no_task 面包屑必须与既有产出逐字节一致:\n got: %q\nwant: %q", block, want)
 	}
 	if !strings.Contains(block, "--slug") {
-		t.Errorf("no_task 引导必须带 --slug 示例（§31）:\n%s", block)
+		t.Errorf("no_task 引导必须带 --slug 示例（req:task-lifecycle#task-create-slug-required）:\n%s", block)
 	}
 
 	// 连 no_task 块都缺的 workflow.md：generic 兜底原样（现行为，不被本次改动碰）。

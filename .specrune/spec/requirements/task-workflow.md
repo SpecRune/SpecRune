@@ -14,7 +14,7 @@
 检查：`## Phase Index` 存在、有 `[workflow-state:*]` 块、有 `#### 1.0`、块非空。
 
 **注释说谎比没有注释更糟**：它让读者以为这条不变量有人守着，于是新加 `[required]`
-步骤时不再考虑逐轮通道能否驱动到它。§38 把面包屑变成真正的路由层之后，这条不变量
+步骤时不再考虑逐轮通道能否驱动到它。req:consistency#breadcrumb-routing 把面包屑变成真正的路由层之后，这条不变量
 从「锦上添花」变成了「C4 成果的守护」，缺口此时才要紧。
 
 三处与现实不符的描述：
@@ -23,9 +23,9 @@
 |---|---|---|
 | D1 | 注释首句「供控制台展示」 | HTTP API 已随 v0.4.0 删除，仓库内无 `console` 代码。唯一调用方是 `ValidateProject` → `specrune task validate` |
 | D2 | 注释宣称校验 required 步骤可达性 | 完全未实现 |
-| D3 | 台账：「检查 `#### 1.0` 硬编码单模板编号」 | **更正**：两份模板都有 `#### 1.0 Create task`，Phase 1 起点编号一致，不构成 §39 那类跨模板冲突。它只是对具体编号的脆弱假设 |
+| D3 | 台账：「检查 `#### 1.0` 硬编码单模板编号」 | **更正**：两份模板都有 `#### 1.0 Create task`，Phase 1 起点编号一致，不构成 req:consistency#workflow-surface-consistency 那类跨模板冲突。它只是对具体编号的脆弱假设 |
 
-`ValidateWorkflow` / `ValidateProject` 目前**零测试覆盖**。§38/§39 新写的
+`ValidateWorkflow` / `ValidateProject` 目前**零测试覆盖**。req:consistency#breadcrumb-routing/req:consistency#workflow-surface-consistency 新写的
 `workflow_consistency_test.go` 断言的是**模板正文**满足标准，从不调用校验器——
 「校验器自己没被校验过」。
 
@@ -35,14 +35,14 @@
 「required 步骤必须出现在其阶段块内」的检查都会把 `1.0` 报成缺陷，且对两份模板都报。
 
 这正是「注释里的不变量未经实现检验」的下场：它听起来合理，实际自相矛盾。**注释里的
-断言必须先验证再写进代码**——与 §39.1 那条教训同源。
+断言必须先验证再写进代码**——与 req:consistency#workflow-surface-background 那条教训同源。
 
 ### 裁决记录 {#validate-workflow-decision}
 
 | # | 决策点 | 选定 | 否决项与代价 |
 |---|---|---|---|
-| 1 | 这条不变量怎么表述 | **A：每个 `[required]` 步骤必须被某块提到，且该块对应状态与步骤所属阶段一致；建任务步豁免** | B（只管 `required · once`）：字面照抄注释，但 repeatable 步骤同样是必做的，漏检。C（删掉宣称）：零风险零成本，但放弃一条对 §38 成果真正有价值的守护 |
-| 2 | 建任务步怎么豁免 | **按内容豁免**（步骤正文含建任务命令），不按编号 | 按编号豁免（`1.0`）：换模板或重编 Phase 1 编号即失效——§39 已证明硬编码编号是缺陷源头 |
+| 1 | 这条不变量怎么表述 | **A：每个 `[required]` 步骤必须被某块提到，且该块对应状态与步骤所属阶段一致；建任务步豁免** | B（只管 `required · once`）：字面照抄注释，但 repeatable 步骤同样是必做的，漏检。C（删掉宣称）：零风险零成本，但放弃一条对 req:consistency#breadcrumb-routing 成果真正有价值的守护 |
+| 2 | 建任务步怎么豁免 | **按内容豁免**（步骤正文含建任务命令），不按编号 | 按编号豁免（`1.0`）：换模板或重编 Phase 1 编号即失效——req:consistency#workflow-surface-consistency 已证明硬编码编号是缺陷源头 |
 | 3 | 阶段↔状态映射怎么表达 | **按步骤编号的首位数字取阶段**，状态集合随模板实际存在的块取交集 | 写死「Phase 1 ↔ planning」全表：tdd 没有 `planning-inline` 等变体时会产生误报 |
 | 4 | `#### 1.0` 那项检查 | **保留不动**，在注释里写明它假设的是「Phase 1 起点为 `1.0`」 | 改成「Phase 1 至少有一个步骤」：多改一处解析逻辑，收益仅是让一条当前正确的检查更宽容 |
 
@@ -78,7 +78,7 @@
 
 **R2 豁免按内容而非编号**
 
-豁免判据是**步骤正文含建任务命令**，不是「编号等于 1.0」。§39 R2 已经重编过一次
+豁免判据是**步骤正文含建任务命令**，不是「编号等于 1.0」。req:consistency#workflow-surface-consistency R2 已经重编过一次
 Phase 3 编号，按编号豁免等于给同一种错误再开一个口子。
 
 豁免只压掉一条告警，判错方向是**漏报**而非误报，可接受。
@@ -118,9 +118,9 @@ Phase 3 编号，按编号豁免等于给同一种错误再开一个口子。
 
 ### 非目标 {#validate-workflow-non-goals}
 
-- 不改 `BuildBreadcrumb` / `DeriveWorkflowStatus`——§36 / §38 已钉住。
-- 不改 `PhaseIndex()` 输出结构——§39 判据 4 已定。
-- 不重编号任何模板——§39 R2 已定「两模板步骤数不同是设计使然」。
+- 不改 `BuildBreadcrumb` / `DeriveWorkflowStatus`——req:task-lifecycle#terminal-state-done-merge / req:consistency#breadcrumb-routing 已钉住。
+- 不改 `PhaseIndex()` 输出结构——req:consistency#workflow-surface-consistency 判据 4 已定。
+- 不重编号任何模板——req:consistency#workflow-surface-consistency R2 已定「两模板步骤数不同是设计使然」。
 - 不给校验器加新的 CLI 选项或输出格式——本节只补检查项与测试。
 
 ### 守护机制 {#validate-workflow-guard}
@@ -154,7 +154,7 @@ Phase 3 编号，按编号豁免等于给同一种错误再开一个口子。
 状态不绑指针**，而面包屑状态是从指针读出来的（`DeriveWorkflowStatus`），结果仍是
 `no_task`。两条命令各解决一半，缺一不可。
 
-**翻转不等于销毁取消记录。** §35 立 `canceled` 时刻意要保的是「这个任务被放弃过」
+**翻转不等于销毁取消记录。** req:task-lifecycle#task-cancel-and-setmeta 立 `canceled` 时刻意要保的是「这个任务被放弃过」
 这条信息；直接翻状态会覆盖它。上下文因此分四层，第 4 层**无任何记录机制**：
 
 | 层 | 存在哪 | cancel 时 | 翻回后 |
@@ -173,8 +173,8 @@ Phase 3 编号，按编号豁免等于给同一种错误再开一个口子。
 
 | # | 决策点 | 选定 | 否决项与代价 |
 |---|---|---|---|
-| 1 | 用什么方式捡回 | **B：`task start` 直接翻状态 + 自动追加一条 `notes` 留痕** | A（仅翻状态、不留痕）：代码更小，但 `notes` 是唯一现成的追加式载体，翻状态就覆盖了 §35 想保的那条记录——「放弃过、又捡回来了」这条历史会丢 |
-| 2 | 进度怎么恢复 | **不自动推断，改为提示用 `--note` 说明** | 自动猜测：必然不准，且不准时不报错——这正是 §39 修掉的 D3 那类缺陷。少了这条提示 B 会退化成 A：能走，但静默走错 |
+| 1 | 用什么方式捡回 | **B：`task start` 直接翻状态 + 自动追加一条 `notes` 留痕** | A（仅翻状态、不留痕）：代码更小，但 `notes` 是唯一现成的追加式载体，翻状态就覆盖了 req:task-lifecycle#task-cancel-and-setmeta 想保的那条记录——「放弃过、又捡回来了」这条历史会丢 |
+| 2 | 进度怎么恢复 | **不自动推断，改为提示用 `--note` 说明** | 自动猜测：必然不准，且不准时不报错——这正是 req:consistency#workflow-surface-consistency 修掉的 D3 那类缺陷。少了这条提示 B 会退化成 A：能走，但静默走错 |
 | 3 | 是否改 `FinishTask` 对 `canceled` 的拒绝 | **不改** | 取消后不做 finish 仍然是对的。本节只解决「捡回」，不解决「假装做完」 |
 
 ### 契约 {#start-revives-contract}
@@ -223,7 +223,7 @@ Non-Goal「不改 C4 的任何文件」的撞车理由此时已消失（C4 已�
 **留痕只有一行。** `- [YYYY-MM-DD] 从 canceled 捡回` 记录的是「发生过捡回」，不是
 「捡回到哪一步」。后者靠 R3 的 `--note`。
 
-**`canceled` 块仍禁止翻回 `completed`。** §41 只放开「捡回」，那要经
+**`canceled` 块仍禁止翻回 `completed`。** req:task-workflow#task-start-revives-canceled 只放开「捡回」，那要经
 `task start` → 干活 → `task finish` 的正常路径，不是把放弃直接改写成完成。
 
 ### 非目标 {#start-revives-non-goals}
@@ -247,7 +247,7 @@ Non-Goal「不改 C4 的任何文件」的撞车理由此时已消失（C4 已�
 - 流程表面的一致性断言按模板参数化跑过两份模板；`canceled` 块的指引不得再出现
   「需要两条命令」类措辞。
 
-本节按 §N 只追加规则新增，§1–§40 编号与内容不动。
+本节按 §N 只追加规则新增。
 
 ---
 
@@ -280,7 +280,7 @@ Non-Goal「不改 C4 的任何文件」的撞车理由此时已消失（C4 已�
 `archive/` 下的 design.md 一律豁免，**零新增代码**——`IsWithinTasksDir`
 （`store.go`）已内建两道判定：父目录必须等于 `TasksDir`，且 `Base != DirArchive`。
 
-理由与 §44 的「不回溯」同源：为一个月前的决策补写「当时否掉了什么」是编造。
+理由与 req:task-workflow#decision-writeback 的「不回溯」同源：为一个月前的决策补写「当时否掉了什么」是编造。
 
 「活跃任务」判定复用 `IsWithinTasksDir`——它已是 `ArchiveTask` 判定「这是活跃任务不是
 归档」的同一落点。已知与 `IterActiveTasks` 有一处细微分歧：后者额外要求 `task.json`
@@ -312,7 +312,7 @@ design.md 却缺备选段」不存在需要旁路的合法状态。加 flag 等�
 不走 `ResolveTaskDir` / `FindTaskByName` 的后缀匹配。传 `my-task` 会去校验一个不存在
 的路径，`LoadTask` 返回 `(nil, nil)` 被当成「没问题」。
 
-纳入范围的理由是 §43.3：闸门的拒绝文案明确把用户导向 `specrune task validate <ref>`。
+纳入范围的理由是 req:task-workflow#design-enforcement-points：闸门的拒绝文案明确把用户导向 `specrune task validate <ref>`。
 **一个对拼错任务名恒绿的校验器不是校验器**——留着这个洞，新门的报错就指给用户一条死路。
 
 修法：解析出的目录不存在时报 problem，**不合并两套解析**——`ResolveTaskRef` 的字面拼接
@@ -340,7 +340,7 @@ design.md 却缺备选段」不存在需要旁路的合法状态。加 flag 等�
 | 项 | 契约 |
 |---|---|
 | 抽取源 | 任务的 `design.md`，只抽 `## 决策` / `## Decision` 与 `## 备选方案` / `## Alternatives considered` 两段 |
-| 章节判据 | **复用** §43 的 `AlternativesHeadings` 与 `scanMarkdownSections`，**不重定义**——两份实现都没有明显错误时，人会去改错的那份 |
+| 章节判据 | **复用** req:task-workflow#design-alias-convention 的 `AlternativesHeadings` 与 `scanMarkdownSections`，**不重定义**——两份实现都没有明显错误时，人会去改错的那份 |
 | 决策段缺失 | **不阻断**：只要备选段在，那一段仍有价值（往往「否决了什么」比「做了什么」更该留下） |
 | 落点 | `.specrune/spec/<layer>/decisions/<task-slug>-<YYYY-MM-DD>.md` |
 | 层推断 | `implement.jsonl` + `check.jsonl` 里 `.specrune/spec/` 前缀条目按层计数，取多数；并列取字典序首（保证两次运行 diff 干净）；零命中**降级落点 + 告警，不猜层** |

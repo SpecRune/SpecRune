@@ -9,12 +9,12 @@
 ——路径不存在，命令失败。归档真实位置 `.specrune/tasks/archive/<YYYY-MM>/`
 只写在 workflow.md 与 specrune-meta 技能文档里；每会话必达的注入文本没有它，
 `task list-archive` 帮助也只说「列出已归档任务」不给位置。agent 冷启动时
-没有任何高可见度信号，只能猜——与 §14 同类，自我纠错的第一跳踏空。
+没有任何高可见度信号，只能猜——与 req:cli-contract#cli-self-discovery-contract 同类，自我纠错的第一跳踏空。
 
 ### 契约 {#archive-path-contract}
 
 - SESSION CONTEXT 文本 `## PATHS` 段在 Spec 行后追加静态一行：
-  `Archive: .specrune/tasks/archive/<YYYY-MM>/`。静态文本不触碰 §4.3 的
+  `Archive: .specrune/tasks/archive/<YYYY-MM>/`。静态文本不触碰 req:injection-chain#injection-pipeline-hard-constraints 的
   前缀逐字节稳定约束。
 - **登记偏差**：这是对「SESSION CONTEXT 与上游 get_context.py 逐字对齐」
   约定的显式偏离，先例为 v0.1.2「上游一致性让位于零使用事实」——一行静态
@@ -27,7 +27,7 @@
 
 - 不改 workflow.md 与技能文档（路径已写对）。
 - 不给 `task list-archive` 帮助文本加路径——注入块覆盖高频场景，CLI 帮助
-  属 §14 范畴，按需另行处理。
+  属 req:cli-contract#cli-self-discovery-contract 范畴，按需另行处理。
 - 不在注入文本里列归档内容（易变状态禁入注入块）。
 
 ### 守护机制 {#archive-path-guard}
@@ -145,32 +145,32 @@ Branch |`，丢 `Task` / `Status` 两列）**不改**——改它是磁盘格式
   （`usagef`）。三条均有断言。
 - **`--json` 空值形状统一**：零命中时列表与检索两个分支都归一成 `[]` 而非 `null`。
 
-### 写侧已废弃（2026-10-08，见 §51） {#journal-write-side-retired}
+### 写侧已废弃（2026-10-08，见 req:sessions-memory#session-record-authoritative） {#journal-write-side-retired}
 
 本节 33.1–33.6 描述的**写侧**已废弃：`workspace/<dev>/journal-N.md` 不再追加、
 `<dev>/index.md` 不再生成、journal 轮转与跨分支取号一并删除。会话收尾改写全局
-逐会话记录 `.specrune/sessions/<id>.md`（§51）。既有 `journal-*.md` 原样冻结为
+逐会话记录 `.specrune/sessions/<id>.md`（req:sessions-memory#session-record-authoritative）。既有 `journal-*.md` 原样冻结为
 只读历史，本节的**读侧**（`session log` / 注入段）继续有效，只是改为双代合并
-（记录 + 旧 journal）后按时间投影显示序号；接口与输出形状不变。完整契约见 §51。
+（记录 + 旧 journal）后按时间投影显示序号；接口与输出形状不变。完整契约见 req:sessions-memory#session-record-authoritative。
 
-> **2026-10-09 更新（§55）：** 上文「既有 `journal-*.md` 原样冻结为只读历史」与
-> 「读侧双代合并」两项口径已被 §55 取代——journal 由 §54 一次性迁移为记录，运行期
+> **2026-10-09 更新（req:sessions-memory#read-side-single-generation）：** 上文「既有 `journal-*.md` 原样冻结为只读历史」与
+> 「读侧双代合并」两项口径已被 req:sessions-memory#read-side-single-generation 取代——journal 由 req:sessions-memory#journal-to-session-conversion 一次性迁移为记录，运行期
 > 读侧收敛为单代、只认记录；接口与输出形状仍不变。
 
 ### JOURNAL FILE 注入段已删（2026-10-08，`10-08-journal-residue-cleanup`） {#journal-injection-removed}
 
-§33.1 记的 `appendJournalSection`（输出 `## JOURNAL FILE` + `Active file` +
-`Line count`）已随 §51 的存储改造删除：journal 不再追加、不再轮转，注入「写到第几
+req:sessions-memory#journal-read-background 记的 `appendJournalSection`（输出 `## JOURNAL FILE` + `Active file` +
+`Line count`）已随 req:sessions-memory#session-record-authoritative 的存储改造删除：journal 不再追加、不再轮转，注入「写到第几
 行」既无意义（`Line count: 1792 / 2000` 是轮转预算，对逐会话记录不适用），也不再有
 读者。删除后 default / stable / volatile 三个渲染面都不再出现该段；
 `## RECENT SESSIONS` 读侧不受影响（数据源仍是逐会话记录 + 旧 journal 双代合并）。
 `ActiveJournalFile` / `CountLines` 随之成为孤儿，一并删除。工程契约见
 `.specrune/spec/backend/injection-chain.md` §3。
 
-> **2026-10-09 更新（§55）：** 上文 `## RECENT SESSIONS` 的「记录 + 旧 journal 双代
-> 合并」数据源已由 §55 取代（读侧收敛为单代，journal 由 §54 迁移后不再参与读取）。
+> **2026-10-09 更新（req:sessions-memory#read-side-single-generation）：** 上文 `## RECENT SESSIONS` 的「记录 + 旧 journal 双代
+> 合并」数据源已由 req:sessions-memory#read-side-single-generation 取代（读侧收敛为单代，journal 由 req:sessions-memory#journal-to-session-conversion 迁移后不再参与读取）。
 
-本节按 §N 只追加规则新增，§1–§32 与 §33.1–33.7 编号与内容不动。
+本节按 §N 只追加规则新增。
 
 ---
 
@@ -231,7 +231,7 @@ Branch |`，丢 `Task` / `Status` 两列）**不改**——改它是磁盘格式
 ## `mem search` 评分与作用域契约（2026-10-09 追加） {#mem-search-scoring}
 
 修复 issue #9 的三处缺陷后固定下来的对外契约。四条都是**行为语义**，
-`--json` 键集与文本渲染格式不变（§50.5）。
+`--json` 键集与文本渲染格式不变（req:sessions-memory#search-external-shape）。
 
 ### 命中计数轮级化 {#hit-count-per-round}
 
@@ -294,13 +294,13 @@ worktree 靠人工择一侧；同 worktree 多会话并行时 index 是 last-wri
 - **显示序号 `#N` 是投影视图**，不是存储值：读取端把记录与旧 journal 条目按时间
   合并排序后派生。稳定 ID 才是唯一寻址。
 - **身份降为记录内元数据**：记录路径不含开发者名；无身份时 `developer` 字段为空，
-  记录照常可写（延续 §4 的无身份优雅降级）。
+  记录照常可写（延续 req:injection-chain#injection-core-mechanisms 的无身份优雅降级）。
 
-本节按 §N 只追加规则新增，§1–§50 编号与内容不动；§33 的写侧表述已标废弃（§33.7）。
+本节按 §N 只追加规则新增；req:sessions-memory#workspace-session-journal-read 的写侧表述已标废弃（req:sessions-memory#journal-write-side-retired）。
 
-> **2026-10-09 更新（§55）：** 本节读侧相关的 §51.1 末条（读取端合并旧 journal 条目）、
-> §51.5「双代聚合」与 §51.6「无回填」表述已被 §55 取代——迁移（§54）落地后读侧收敛
-> 为单代、只认记录。记录契约（§51.2）、无索引（§51.3）、写侧（§51.4）、身份（§51.7）
+> **2026-10-09 更新（req:sessions-memory#read-side-single-generation）：** 本节读侧相关的 req:sessions-memory#record-background-positioning 末条（读取端合并旧 journal 条目）、
+> req:sessions-memory#record-read-dual-generation「双代聚合」与 req:sessions-memory#record-init-migration「无回填」表述已被 req:sessions-memory#read-side-single-generation 取代——迁移（req:sessions-memory#journal-to-session-conversion）落地后读侧收敛
+> 为单代、只认记录。记录契约（req:sessions-memory#record-contract）、无索引（req:sessions-memory#record-no-index-file）、写侧（req:sessions-memory#record-write-flow-retry）、身份（req:sessions-memory#record-identity-metadata）
 > 仍然有效。
 
 ### 记录契约 {#record-contract}
@@ -374,7 +374,7 @@ title: 会话记录存储改造
 
 ### 读侧双代聚合与投影序 {#record-read-dual-generation}
 
-> **已废弃（2026-10-09，§55）：** 本节的双代聚合方案由 §55.1 取代——`collectTimeline`
+> **已废弃（2026-10-09，req:sessions-memory#read-side-single-generation）：** 本节的双代聚合方案由 req:sessions-memory#read-single-generation 取代——`collectTimeline`
 > 只聚合 `.specrune/sessions/<id>.md`，不再读旧 journal。下方为历史留档。
 
 `RecentTimeline` / `AllTimelineEntries` / `TimelineEntryBody` **签名不变**：
@@ -391,15 +391,15 @@ title: 会话记录存储改造
 
 ### init 与迁移 {#record-init-migration}
 
-> **已废弃（2026-10-09，§55）：** 「无回填、读取端双代合并」的既有仓库口径已由 §54
-> （迁移）与 §55（读侧单代）取代；下方「既有仓库」一条为历史留档。
+> **已废弃（2026-10-09，req:sessions-memory#read-side-single-generation）：** 「无回填、读取端双代合并」的既有仓库口径已由 req:sessions-memory#journal-to-session-conversion
+> （迁移）与 req:sessions-memory#read-side-single-generation（读侧单代）取代；下方「既有仓库」一条为历史留档。
 
 - **fresh 安装**不再铺设 journal/index 模板，不再写 `.gitattributes` 的 journal
   `merge=union` 规则；不预建 `.specrune/sessions/`（首次写入 `MkdirAll`）。
 - **既有仓库**：无回填（旧 journal 只读兼容），首个新记录落到 `.specrune/sessions/`，
-  读取端自动双代合并；旧 index 按 §51.3 解除跟踪。
+  读取端自动双代合并；旧 index 按 req:sessions-memory#record-no-index-file 解除跟踪。
 - ~~`import` / `update` 对既有上游仓库仍可补 `.gitattributes` 归并规则（老 journal
-  仍需 union 合并），不属 fresh init 路径。~~ **已废弃（2026-10-09，§56）**：journal
+  仍需 union 合并），不属 fresh init 路径。~~ **已废弃（2026-10-09，req:engineering#legacy-merge-union-removed）**：journal
   不再写入，该规则已由 `import` / `update` 撤除，本工具不再分发任何 `.gitattributes` 规则。
 
 ### 身份元数据化 {#record-identity-metadata}
@@ -415,9 +415,9 @@ MY TASKS 过滤。**不再路由任何写入路径**——记录目录全局、�
 
 ### 定位 {#conversion-positioning}
 
-结构化搬迁（§53.2）之后、幂等补缺之前，`import` 把旧 journal 逐块转成逐会话
-记录（记录格式见 §51.2 / `disk-format.md` §1.1）。这是「保留历史 + 硬切新格式」
-（§51.6 原「无回填」表述由本节取代）的落地：journal 语料的解析知识只留在这次
+结构化搬迁（req:engineering#import-structured-migration）之后、幂等补缺之前，`import` 把旧 journal 逐块转成逐会话
+记录（记录格式见 req:sessions-memory#record-contract / `disk-format.md` §1.1）。这是「保留历史 + 硬切新格式」
+（req:sessions-memory#record-init-migration 原「无回填」表述由本节取代）的落地：journal 语料的解析知识只留在这次
 一次性转换里，运行期读路径不再需要它。
 
 ### 契约 {#conversion-contract}
@@ -438,7 +438,7 @@ MY TASKS 过滤。**不再路由任何写入路径**——记录目录全局、�
   已存在该来源键的块跳过。重复转换不新增、不改写。
 - **坏块**：无 `## Session N:` 标题（`Num==0`）或文件内无任何块的，跳过并**逐条**
   计入 import 报告（来源 + 块序 + 原因）；个别坏块不让整批失败。
-- **源 journal 移除**：转换成功后移除源 `journal-*.md`（原件已在 §53.2 的全量备份
+- **源 journal 移除**：转换成功后移除源 `journal-*.md`（原件已在 req:engineering#import-structured-migration 的全量备份
   中），工作区旧 journal 因此为空，运行期不会读到两份。
 - **触发条件**：仅在存在 `.trellis` 的旧根路径（`cmdImportLegacy`）执行一次。
 
@@ -453,7 +453,7 @@ MY TASKS 过滤。**不再路由任何写入路径**——记录目录全局、�
 
 ### 读路径只认逐会话记录 {#read-single-generation}
 
-迁移（§54）落地后，运行期读路径**不再读旧 journal**：`collectTimeline` 只聚合
+迁移（req:sessions-memory#journal-to-session-conversion）落地后，运行期读路径**不再读旧 journal**：`collectTimeline` 只聚合
 `.specrune/sessions/<id>.md`，按 `created` 稳定排序投影 `#N`（记录缺 `created`
 时视为最旧，同刻以记录 ID 兜底）。`RecentTimeline` / `AllTimelineEntries` /
 `TimelineEntryBody` 签名不变；`TimelineEntryBody` 恒返回记录文件全文（不再有
@@ -463,7 +463,7 @@ legacy 区块原文这一支）。legacy journal 的解析（`journalFiles` /
 
 ### `.specrune` 仓库的转换入口 {#specrune-repo-conversion}
 
-§54.2 的触发条件（仅在旧根 `cmdImportLegacy`）**由本节取代**：任何已是 `.specrune`
+req:sessions-memory#conversion-contract 的触发条件（仅在旧根 `cmdImportLegacy`）**由本节取代**：任何已是 `.specrune`
 的仓库跑 `import`，也在备份之后、补缺之前执行**幂等**的 journal→记录转换——
 只要 `.specrune/workspace/*/journal-*.md` 还在（例如已硬切 `.specrune` 但尚未迁移
 历史的仓库，含本仓自身）。幂等判据仍是记录 frontmatter 的 `legacy_source`；已转换

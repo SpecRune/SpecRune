@@ -23,7 +23,7 @@ const workflowHashKey = trellis.DirWorkflow + "/" + trellis.FileWorkflowMD
 //   - 写入 native 内容后，刷新哈希条目（它就是我们的范本，update 应当保持它）；
 //   - 写入非 native 内容后，移除哈希条目（否则 update 会把它覆盖回 native）。
 //
-// marketplace 模板源有意不做（§6.2 / 需求规格 §3-12「不在范围内」），故本命令
+// marketplace 模板源有意不做（req:scope#explicitly-not-in-scope / req:scope#what-is-in-scope「不在范围内」），故本命令
 // 无 --marketplace / -m flag：误用会被 stdlib flag 当未定义 flag 拒绝（退出码 1），
 // 不要把它当遗漏补回——补回的前提是先推翻不做的决策。
 func (a *App) cmdWorkflow(args []string) error {

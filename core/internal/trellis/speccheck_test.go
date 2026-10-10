@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// 造一个最小规格项目：backend 层两份规格 + requirements 层（行为权威 + anchors.json 别名表）+ core 源码。
-// 夹具结构对齐 §12.3 的三类检查，各留一个命中点与一个悬空点。
+// 造一个最小规格项目：backend 层两份规格 + requirements 层（行为权威层）+ core 源码。
+// 夹具结构对齐 req:consistency#check-scope-classes 的三类检查，各留一个命中点与一个悬空点。
 func writeCheckFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -30,7 +30,7 @@ func writeCheckFixture(t *testing.T) string {
 	mustWrite(".specrune/spec/backend/error-handling.md", "# 错误处理\n\n"+
 		"帧错误见 `ipc/frame.go`，用法错误见 `internal/cli/cli.go`，约定见 `.specrune/config.yaml`。\n"+
 		"依赖纪律见 `golang.org/x/sys`；任务工件见 `implement.jsonl`、`task.json`、`check.jsonl`。\n"+
-		"依据 §3 与 §10；编号 §9 尚不存在。\n"+
+		"依据 req:architecture#architecture 与 req:engineering#go-engineering-constraints；编号 req:scope#milestones 尚不存在。\n"+
 		"笔记在 `.agents/notes/implemented/architecture/2026-09-23-x.md`。\n"+
 		"命令例子 `go test ./...` 与 URL `https://example.com/a.md` 不应被报。\n")
 	mustWrite("core/internal/ipc/frame.go", "package ipc\n")
@@ -44,13 +44,13 @@ func writeCheckFixture(t *testing.T) string {
 	mustWrite(".specrune/tasks/archive/2026-09/09-25-old/task.json", "{}\n")
 	mustWrite(".specrune/tasks/archive/2026-09/09-25-old/implement.jsonl", "")
 	mustWrite(".specrune/tasks/archive/2026-09/09-25-old/check.jsonl", "")
-	// 行为权威层与别名表（§12.3）：§N 校验的对齐目标由旧单体规格文档迁到
-	// .specrune/spec/requirements/ + anchors.json。
+	// 行为权威层（req:consistency#check-scope-classes）：req: 标记的对齐目标是
+	// .specrune/spec/requirements/ 里真实存在的 {#slug}。
 	mustWrite(".specrune/spec/requirements/index.md", "# 需求规格\n")
-	mustWrite(".specrune/spec/requirements/scope.md",
-		"# 行为权威\n\n## 系统架构 {#system-architecture}\n\n## 工程约束 {#engineering-constraints}\n")
-	mustWrite(".specrune/spec/requirements/anchors.json",
-		"{\"§3\":\"scope#system-architecture\",\"§10\":\"scope#engineering-constraints\"}\n")
+	mustWrite(".specrune/spec/requirements/architecture.md",
+		"# 行为权威\n\n## 系统架构 {#architecture}\n")
+	mustWrite(".specrune/spec/requirements/engineering.md",
+		"# 行为权威\n\n## 工程约束 {#go-engineering-constraints}\n")
 	return root
 }
 
@@ -70,15 +70,15 @@ func TestCheckSpecRefsFindsDangling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 三类各一个悬空点：ghost.md（index-ref）、§9（anchor-ref）、.agents/notes（path-ref）
+	// 三类各一个悬空点：ghost.md（index-ref）、req:scope#milestones（anchor-ref）、.agents/notes（path-ref）
 	if got := findProblems(problems, RefKindIndex, ".specrune/spec/backend/ghost.md"); len(got) != 1 {
 		t.Fatalf("应报 ghost.md 的 index-ref，实际: %+v", problems)
 	}
-	if got := findProblems(problems, RefKindAnchor, "§9"); len(got) != 1 {
-		t.Fatalf("应报 §9 的 anchor-ref，实际: %+v", problems)
+	if got := findProblems(problems, RefKindAnchor, "req:scope#milestones"); len(got) != 1 {
+		t.Fatalf("应报 req:scope#milestones 的 anchor-ref，实际: %+v", problems)
 	}
-	if got := findProblems(problems, RefKindAnchor, "§3"); len(got) != 0 {
-		t.Fatalf("§3 存在，不应报: %+v", got)
+	if got := findProblems(problems, RefKindAnchor, "req:architecture#architecture"); len(got) != 0 {
+		t.Fatalf("req:architecture#architecture 存在，不应报: %+v", got)
 	}
 	notes := findProblems(problems, RefKindPath, ".agents/notes/implemented/architecture/2026-09-23-x.md")
 	if len(notes) != 1 {
@@ -183,7 +183,7 @@ func TestBareDomainStillFiltered(t *testing.T) {
 
 func TestCheckSpecRefsClean(t *testing.T) {
 	root := writeCheckFixture(t)
-	// 修掉三处悬空：删 ghost 行、改 §9 为 §10、去掉笔记引用
+	// 修掉三处悬空：删 ghost 行、改 req:scope#milestones 为 req:engineering#go-engineering-constraints、去掉笔记引用
 	rewrite := func(rel, old, new string) {
 		p := filepath.Join(root, filepath.FromSlash(rel))
 		raw, err := os.ReadFile(p)
@@ -195,7 +195,7 @@ func TestCheckSpecRefsClean(t *testing.T) {
 		}
 	}
 	rewrite(".specrune/spec/backend/index.md", "| [ghost](./ghost.md) | 不存在 |\n", "")
-	rewrite(".specrune/spec/backend/error-handling.md", "编号 §9 尚不存在", "编号 §10 已存在")
+	rewrite(".specrune/spec/backend/error-handling.md", "编号 req:scope#milestones 尚不存在", "编号 req:engineering#go-engineering-constraints 已存在")
 	rewrite(".specrune/spec/backend/error-handling.md",
 		"笔记在 `.agents/notes/implemented/architecture/2026-09-23-x.md`。\n", "")
 	problems, err := CheckSpecRefs(root)
@@ -207,28 +207,7 @@ func TestCheckSpecRefsClean(t *testing.T) {
 	}
 }
 
-func TestCheckSpecRefsSkipsAnchorsWhenLayerMissing(t *testing.T) {
-	root := writeCheckFixture(t)
-	if err := os.Remove(filepath.Join(root, ".specrune", "spec", "requirements", "anchors.json")); err != nil {
-		t.Fatal(err)
-	}
-	problems, err := CheckSpecRefs(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 别名表缺失：§ / req: 检查整体静默跳过，不产生任何 anchor-ref——
-	// 行为权威层是本仓库约定，通用项目没有它，缺失不该让闸门常红（§12.3）
-	for _, p := range problems {
-		if p.Kind == RefKindAnchor {
-			t.Fatalf("行为权威层别名表缺失时不应有任何 anchor-ref: %+v", p)
-		}
-	}
-	if got := findProblems(problems, RefKindPath, ".agents/notes/implemented/architecture/2026-09-23-x.md"); len(got) != 1 {
-		t.Fatalf("路径检查不应受别名表缺失影响: %+v", problems)
-	}
-}
-
-// §12.5 的分类判据必须**窄**：占位符被替换成真实名字之后，token 要能自动回到
+// req:consistency#example-classification-exit-code 的分类判据必须**窄**：占位符被替换成真实名字之后，token 要能自动回到
 // 真错误。下表的负例就是反向验证——它们全部与正例**形似**，一旦规则放宽就全被放过，
 // 而门禁就此失去唯一的价值。
 func TestPathExampleRuleIsNarrow(t *testing.T) {
@@ -287,7 +266,7 @@ func TestPathExampleRuleIsNarrow(t *testing.T) {
 	}
 }
 
-// §12.5 的端到端契约：示例进 problems 且标 path-example，真错误仍是 path-ref，
+// req:consistency#example-classification-exit-code 的端到端契约：示例进 problems 且标 path-example，真错误仍是 path-ref，
 // 两者互不串味。
 func TestCheckSpecRefsSeparatesExamplesFromRealErrors(t *testing.T) {
 	root := writeCheckFixture(t)
@@ -351,7 +330,7 @@ func runtimeArtifactFixture(t *testing.T) (string, []string) {
 	return root, toks
 }
 
-// §12.5 判据⑤：gitignored 的运行期命名空间在**尚未创建**时归为 path-example。
+// req:consistency#example-classification-exit-code 判据⑤：gitignored 的运行期命名空间在**尚未创建**时归为 path-example。
 //
 // 这是新鲜 clone 上 `spec check` 退 1 的那 14 条引用的形态：规格陈述的是
 // 「工具运行时写在哪」，形态合法、路径真实，只是还没被创建。
@@ -382,7 +361,7 @@ func TestRuntimeArtifactRefIsExample(t *testing.T) {
 	}
 }
 
-// §12.5 判据⑤的反向验证：规则一旦放宽，下列 token 会被一起放过，而它们全是真错误。
+// req:consistency#example-classification-exit-code 判据⑤的反向验证：规则一旦放宽，下列 token 会被一起放过，而它们全是真错误。
 //
 // 覆盖的是**文件型规则**（无尾斜杠）圈住的单个文件：`generated.md` 与
 // `ghost.go` 都是「被误加进 .gitignore 的源文件」这一形态——它们不是运行期命名

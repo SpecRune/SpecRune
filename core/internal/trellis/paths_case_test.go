@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// 大小写不敏感卷上的路径形态归一（§55）：进入形态 ≠ 真实形态时
+// 大小写不敏感卷上的路径形态归一（req:sessions-memory#read-side-single-generation）：进入形态 ≠ 真实形态时
 // NormalizeRepoRoot 必须返回真实形态。卷不敏感是前提而不是假设——
 // 先探测自证（testing-guidelines），敏感卷（linux 常见形态）上形态
 // 不会漂移，归一用例跳过。
