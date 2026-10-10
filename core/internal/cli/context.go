@@ -386,7 +386,7 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 		fmt.Fprintf(a.Stdout, "  [%s] %s  %s\n", p.Kind, p.Ref, p.Message)
 	}
 	if len(problems) > 0 {
-		fmt.Fprintf(a.Stdout, "\n共 %d 个悬空引用：真错误 %d、文档示例 %d。\n",
+		fmt.Fprintf(a.Stdout, "\n共 %d 个问题：真错误 %d、文档示例 %d。\n",
 			len(problems), real, len(problems)-real)
 		if real == 0 {
 			fmt.Fprintln(a.Stdout, "示例不计入退出码（req:consistency#example-classification-exit-code）——但逐条列在上面，请人眼扫一遍。")
@@ -395,7 +395,7 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 		// 正文已经输出，用 silentExit 避免把清单再渲染成一遍错误噪声。
 		return &silentExit{code: code}
 	}
-	fmt.Fprintln(a.Stdout, "规格引用校验通过：没有悬空引用。")
+	fmt.Fprintln(a.Stdout, "规格引用校验通过：没有悬空引用，也没有未被 index 收录的孤儿规范文件。")
 	return nil
 }
 

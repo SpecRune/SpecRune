@@ -1,0 +1,5 @@
+{"file":".specrune/spec/requirements/consistency.md","reason":"验收契约：index-orphan 语义与退出码归属、Go 注释扫描面的新表述、requirements 层豁免的裁决"}
+{"file":".specrune/spec/requirements/index.md","reason":"干净仓零误报的验收对象：本层文件必须全部在清单内"}
+{"file":".specrune/spec/backend/decision-writeback.md","reason":"层推断契约与 decisions/ 豁免必须与新行为一致"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"退出码映射全表：index-orphan 作为真错误归 1 的契约依据"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"闸门新鲜性三件套与技能副本守护，验证新测试/新 skill 合规"}

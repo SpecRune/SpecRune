@@ -1,6 +1,6 @@
 package cli
 
-// `--json` 路径永不触碰样式层（`cli-command-surface.md` §3）的测试锁。
+// `--json` 路径永不触碰样式层（req:backend/cli-command-surface#exit-code-table）的测试锁。
 //
 // 背景：这条纪律**没有运行时强制**——`internal/ui` 不知道 `--json` 存在，
 // 每个命令全靠自己记得在 `boolFlag("json")` 分支里 `return`。漏掉那一行，
@@ -19,10 +19,10 @@ package cli
 // `--json` 用例即使分支漏了 `return` 也照样全绿，是**空转**的。下面的
 // CLICOLOR_FORCE / COLORTERM 是断言能成立的前提，不是被测行为的一部分：
 //
-//	CLICOLOR_FORCE=1     resolve: (tty || force) → styled=true（ui-guidelines §3）
+//	CLICOLOR_FORCE=1     resolve: (tty || force) → styled=true（req:backend/ui-guidelines#degradation-matrix）
 //	COLORTERM=truecolor  lipgloss 在**出口处**按此推导 profile，才真吐转义序列
 //
-// 后者的必要性见 `ui-guidelines.md` §6「断言渲染输出必须钉死终端 profile」：
+// 后者的必要性见 req:backend/ui-guidelines#test-assertions「断言渲染输出必须钉死终端 profile」：
 // 不钉的话同一条断言本地绿、CI 红（探测输入按平台分叉）。
 
 import (
@@ -393,7 +393,7 @@ func jsonMemCLI(t *testing.T, sub string, rest ...string) jsonRun {
 //
 // 断言点选输出而非「某分支调用了 printJSON」：后者锁不住纪律——
 // printJSON 之后补一行 `a.ui().OK(...)` 的破坏形态照样全绿，而这正是
-// spec §11 点名的反例。
+// req:backend/cli-command-surface#usage-error-reporting 点名的反例。
 func TestJSONCheckpointsNeverTouchStyle(t *testing.T) {
 	// 断言能成立的前提，见文件头：让样式层真的渲染转义序列。
 	t.Setenv("CLICOLOR_FORCE", "1")

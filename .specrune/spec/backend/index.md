@@ -62,7 +62,8 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
    会话记录、历史任务记录）；完整理由不进 spec 正文。
 3. **指针必须能定位**——文件路径 + 章节，不能只写「详见决策记录」。
 
-`specrune spec check` 会校验：`index.md` 清单指向的文件都存在、
+`specrune spec check` 会校验：`index.md` 清单指向的文件都存在、本层全部 `.md` 都被清单收录
+（`index-orphan` 孤儿检测，req:consistency#index-orphan）、
 反引号里的路径 token 能解析、`req:` 前缀标记解析到 `.specrune/spec/<layer>/` 里存在的 `{#slug}`
 （不带层前缀的按行为权威层 `.specrune/spec/requirements/` 解析；backend 内部引用形为 `req:backend/<file>#<slug>`，
 锚点是各 backend 规范顶层节的 `{#slug}`）。

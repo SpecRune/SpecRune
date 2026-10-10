@@ -1,0 +1,5 @@
+{"file":".specrune/spec/requirements/consistency.md","reason":"闸门行为权威：四类检查范围、扫描面（含 Go 注释只认行注释的旧表述）、退出码归属，本次要扩面并新增 index-orphan"}
+{"file":".specrune/spec/requirements/index.md","reason":"requirements 层文件清单，孤儿检测的对齐目标与本层文档导航"}
+{"file":".specrune/spec/backend/decision-writeback.md","reason":"inferLayer 层推断契约与 decisions/ 豁免（决策五改动点）"}
+{"file":".specrune/spec/backend/index.md","reason":"文件清单（{#file-inventory}）形态、code-spec 七节与硬约束，parseIndexRefs 补认的表头"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"闸门测试新鲜性契约、技能副本逐字节一致性守护，新增测试与 skill 必须遵守"}

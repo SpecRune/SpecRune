@@ -588,3 +588,136 @@ func TestBackendLayerAnchorResolves(t *testing.T) {
 		t.Fatalf("散文里的 {#slug} 不算锚点（应报 1 条 anchor-ref），实际: %+v", problems)
 	}
 }
+
+// 决策一：Go 注释扫描覆盖**整行 `//`、行尾 `//` 与块 `/* … */`** 三种形态，
+// 而**字符串 / 原始字符串字面量里的 `req:` 不是活引用**（夹具数据）。
+//
+// 负例优先：字符串字面量里的悬空引用与正例形似，规则一旦退回「扫全行」就会
+// 把它们一起当活引用——后端测试消息、帮助文本 raw string 里大量存在这类字面量。
+func TestGoCommentScanningCoversBlockAndTrailing(t *testing.T) {
+	root := writeCheckFixture(t)
+	src := "package foo\n" +
+		"\n" +
+		"// 整行存在：req:architecture#architecture。\n" +
+		"// 整行悬空：req:scope#ghost-line\n" +
+		"var A = 1 // 行尾悬空：req:scope#ghost-trailing\n" +
+		"\n" +
+		"/*\n" +
+		"块注释悬空：req:scope#ghost-block\n" +
+		"*/\n" +
+		"\n" +
+		"var B = \"req:scope#ghost-string\"\n" +
+		"var C = `req:scope#ghost-raw`\n"
+	writeSpecFile(t, root, "core/internal/foo/foo.go", src)
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 整行、行尾、块注释里的悬空引用都必须在闸门内。
+	for _, ref := range []string{
+		"req:scope#ghost-line",
+		"req:scope#ghost-trailing",
+		"req:scope#ghost-block",
+	} {
+		if got := findProblems(problems, RefKindAnchor, ref); len(got) != 1 {
+			t.Errorf("%q 是活引用（注释），应报 1 条 anchor-ref，实际: %+v", ref, got)
+		}
+	}
+	// 块注释可跨行：命中行号是块内那一行（第 8 行），不是注释起始行（第 7 行）。
+	if got := findProblems(problems, RefKindAnchor, "req:scope#ghost-block"); len(got) == 1 && got[0].Line != 8 {
+		t.Errorf("块注释命中行号应为 8，实际 %d", got[0].Line)
+	}
+	// 反向验证：字符串 / 原始字符串字面量里的悬空是夹具数据，绝不进活引用面。
+	for _, ref := range []string{"req:scope#ghost-string", "req:scope#ghost-raw"} {
+		if got := findProblems(problems, RefKindAnchor, ref); len(got) != 0 {
+			t.Errorf("%q 在字符串字面量里，不是活引用，不该报: %+v", ref, got)
+		}
+	}
+	// 存在的锚点不得报。
+	if got := findProblems(problems, RefKindAnchor, "req:architecture#architecture"); len(got) != 0 {
+		t.Errorf("存在的锚点不该报: %+v", got)
+	}
+}
+
+// req:consistency#index-orphan：本层 index.md 文件清单未收录的本层 `.md` 报孤儿。
+func TestIndexOrphanDetection(t *testing.T) {
+	root := t.TempDir()
+	writeSpecFile(t, root, ".specrune/config.yaml", "session_auto_commit: false\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md",
+		"# Backend\n\n## 文件清单 {#file-inventory}\n\n"+
+			"| 文件 | 覆盖 |\n|------|------|\n"+
+			"| [a](./a.md) | 收录 |\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/a.md", "# A\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/orphan.md", "# 孤儿\n")
+	// 层目录下的子目录（任意子目录）：只判直接子文件，子目录整体排除，不得报。
+	writeSpecFile(t, root, ".specrune/spec/backend/notes/x.md", "# 子目录文件\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := findProblems(problems, RefKindIndexOrphan, ".specrune/spec/backend/orphan.md")
+	if len(got) != 1 {
+		t.Fatalf("孤儿 orphan.md 应报 1 条 index-orphan，实际: %+v", problems)
+	}
+	if got[0].SpecPath != ".specrune/spec/backend/index.md" {
+		t.Errorf("index-orphan 的 SpecPath 应指向 index.md，实际 %q", got[0].SpecPath)
+	}
+	// 已收录文件、index.md 自身、子目录内文件都不得报。
+	for _, ref := range []string{
+		".specrune/spec/backend/a.md",
+		".specrune/spec/backend/index.md",
+		".specrune/spec/backend/notes/x.md",
+	} {
+		if g := findProblems(problems, RefKindIndexOrphan, ref); len(g) != 0 {
+			t.Errorf("%q 不该被报为孤儿: %+v", ref, g)
+		}
+	}
+}
+
+// 干净夹具零孤儿——「只判直接子文件」与「只判已收录清单」两条防误报墙的正面。
+func TestIndexOrphanCleanWhenListed(t *testing.T) {
+	root := writeCheckFixture(t)
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range problems {
+		if p.Kind == RefKindIndexOrphan {
+			t.Errorf("干净夹具不该有 index-orphan，实际: %+v", p)
+		}
+	}
+}
+
+// index 没有可对清单（IndexRefs 为空）时不判孤儿——避免「没清单 = 全孤儿」的误报。
+func TestIndexOrphanSkippedWithoutList(t *testing.T) {
+	root := t.TempDir()
+	writeSpecFile(t, root, ".specrune/config.yaml", "session_auto_commit: false\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md", "# Backend\n\n自由散文，没有文件清单表。\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/lonely.md", "# 无清单层的文件\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindIndexOrphan, ".specrune/spec/backend/lonely.md"); len(got) != 0 {
+		t.Errorf("index 无文件清单时不得判孤儿，实际: %+v", got)
+	}
+}
+
+// req:consistency#index-orphan：`文件清单` 表头必须被 parseIndexRefs 认出来。
+//
+// backend/index.md 用的是中文标题 `## 文件清单 {#file-inventory}`，不带
+// `index`/`指南`/`guidelines` 任何一个词。漏认它会让该层 IndexRefs 恒为空——
+// index-ref 与孤儿检测双双静默失效。本用例直接钉住 parseIndexRefs 的识别面。
+func TestParseIndexRefsRecognizesFileInventory(t *testing.T) {
+	refs := parseIndexRefs(".specrune/spec/backend/index.md",
+		"# Backend\n\n## 文件清单 {#file-inventory}\n\n"+
+			"| 文件 | 覆盖 |\n|------|------|\n"+
+			"| [a](./a.md) | 甲 |\n| [b](./b.md) | 乙 |\n")
+	if len(refs) != 2 ||
+		refs[0] != ".specrune/spec/backend/a.md" || refs[1] != ".specrune/spec/backend/b.md" {
+		t.Fatalf("`文件清单` 标题下的两个链接都应被解析，实际: %v", refs)
+	}
+}

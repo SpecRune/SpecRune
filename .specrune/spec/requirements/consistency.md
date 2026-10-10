@@ -12,11 +12,11 @@
 `specrune specs --check [--package PKG] [--json]`
 
 - **进程内实现**：检查无状态、纯只读、面向 CI。~~不经守护进程……不为它扩 req:architecture#daemon-rpc-retired 的 RPC 方法表~~ **已改写（2026-09-27）**——守护进程与 req:architecture#daemon-rpc-retired 方法表均已标废弃（req:architecture#daemon-rpc-retired），本命令从不需要跨进程方法面这一事实现在**是全仓的默认形态而非特例**：任何命令都直接调进程内实现。
-- 退出码：发现**真错误**（`index-ref` / `path-ref` / `anchor-ref`）= 1；干净 = 0；用法错误 = 2（既有约定）。`path-example` 是归类的文档示例，**不计入退出码**（req:consistency#example-classification-exit-code）——「分类」而不是「隐藏」。
+- 退出码：发现**真错误**（`index-ref` / `path-ref` / `anchor-ref` / `index-orphan`）= 1；干净 = 0；用法错误 = 2（既有约定）。`path-example` 是归类的文档示例，**不计入退出码**（req:consistency#example-classification-exit-code）——「分类」而不是「隐藏」。
 - `--json`：单行 JSON `{"problems": [...]}`，每项含
   `specPath / line / kind / ref / message`；无问题时 `problems` 为空数组。
 
-### 检查范围（四类） {#check-scope-classes}
+### 检查范围（五类） {#check-scope-classes}
 
 | 类型 | 来源 | 判定 |
 |---|---|---|
@@ -24,10 +24,15 @@
 | `path-ref` | 正文反引号 token 与行内 markdown 链接中形如仓库路径者 | 按「规格所在目录 → 仓库根 → `core/` → `core/internal/` → `.specrune/`」顺序解析，全部未命中**且不满足 req:consistency#example-classification-exit-code 分类判据**才记悬空；任务标准工件名（`prd.md`、`design.md`、`implement.md`、`implement.jsonl`、`check.jsonl`、`task.json`）按「任意任务中存在」解析，**活跃任务与归档任务都算**（归档在 `tasks/archive/<YYYY-MM>/<任务>/`，比活跃任务深两级） |
 | `path-example` | 同上，但**解析不出是应该的**（占位模式、机器本地路径、Go 包路径、行号锚点、运行期产物目录） | 分类判据见 req:consistency#example-classification-exit-code；照样逐条输出，**不计入退出码** |
 | `anchor-ref` | 正文与 Go 注释里的显式标记 `req:<file>#<slug>`；跨层写 `req:<layer>/<file>#<slug>`（backend 规范的内部引用形即 `req:backend/<file>#<slug>`） | 不带层前缀的按行为权威层 `.specrune/spec/requirements/` 解析；带层前缀的在 `.specrune/spec/<layer>/<file>.md` 里找真实存在的 `{#slug}` |
+| `index-orphan` | 某层 `index.md` 的文件清单（Guidelines Index / `文件清单` 表）未收录的**本层直接子 `.md`** | 文件存在但无人收录（孤儿）；只判直接子文件、只判**已有清单**的层（req:consistency#index-orphan） |
 
-扫描面是 `.specrune/spec/**/*.md` 与 `core/**/*.go`（含 `_test.go`——测试里的引用同属活引用面，但只认**行注释**：字符串字面量里的 `req:` 是夹具数据，不是活引用）。后者是 **R5 漂移根因**的修复：此前只扫 `.specrune/spec/**`，Go 注释里的 `req:injection-chain#research-package-priority` / `req:sessions-memory#mem-search-scoring` 长期无人校验，静默漂移了数个任务周期。`.specrune/tasks/**`、`.specrune/sessions/**`、`.specrune/.state/**`、`.git/**` 是**显式排除**的历史/运行期树（R8 历史冻结）；`.specrune/spec/**/decisions/**` 仍豁免 path-ref 与 anchor-ref（req:task-workflow#writeback-decisions-exempt：决策记录是从 `design.md` 逐字提取的历史文档，提当时的 §N 是事实陈述而非对当下的断言）。
+扫描面是 `.specrune/spec/**/*.md` 与 `core/**/*.go`（含 `_test.go`——测试里的引用同属活引用面，但只认**注释**：整行 `//`、行尾 `//` 与块 `/* … */` 一视同仁（req:consistency#ref-coverage-rulings 裁决 1）；字符串字面量里的 `req:` 是夹具数据，不是活引用）。后者是 **R5 漂移根因**的修复：此前只扫 `.specrune/spec/**`，Go 注释里的 `req:injection-chain#research-package-priority` / `req:sessions-memory#mem-search-scoring` 长期无人校验，静默漂移了数个任务周期。`.specrune/tasks/**`、`.specrune/sessions/**`、`.specrune/.state/**`、`.git/**` 是**显式排除**的历史/运行期树（R8 历史冻结）；`.specrune/spec/**/decisions/**` 仍豁免 path-ref 与 anchor-ref（req:task-workflow#writeback-decisions-exempt：决策记录是从 `design.md` 逐字提取的历史文档，提当时的 §N 是事实陈述而非对当下的断言）。
 
 行为权威层 `requirements/**` 只查 index-ref 与 anchor-ref，**不查 path-ref**：该层是散文，反引号 token 多为描述性引用与 req:consistency#example-classification-exit-code 的反例（`archive/2099-99/`、`core/generated/` 之类**故意不存在**的示例），path-ref 在此只制造误报；该内容在旧单体规格文档时代本就不在扫描面内。
+
+**裁决（2026-10-10 实测，req:consistency#ref-coverage-rulings 裁决 2）**：临时打开该层的 `path-ref` 校验，当前干净仓立即退 1、报出约 150 条，逐类核对**真错误 0 条**——退役/历史路径（`.trellis/` 家族、`internal/console`、`web/`、`daemon/*.go`）、以**其它基准**书写的裸文件名（`start.md`、`continue.md`、`decisions/`）、外部标识（`@scoped/pkg`、`/api/...` 路由）与「上游曾是什么」的事实陈述。整体豁免**正确且必须**；**不**引入分类规则：这些 token 形态完全合法、只是不属于仓库路径引用，给不出既窄又能证伪的判据，放宽只会把真悬空一起放过。
+
+**子节编号的锚点精度只到节（req:consistency#ref-coverage-rulings 裁决 3）**：`§4.3-1` / `§6.1-1` 这类是契约块内的**编号列表项**，不是标题，没有独立锚点。**不**提升为标题——那要重排整篇并重写全部引用面，收益与代价不成比例；`req:` 契约的粒度本来就到「契约块」，列表项是块内枚举。
 
 path-ref 的 token 过滤规则**宁漏报不误报**：排除 URL、**首段是域名且其后必有 `/`**者
 （`golang.org/x/sys`、`modernc.org/sqlite` 是模块路径）、锚点、含空格/通配符/`..`/`|` 者；
@@ -42,6 +47,35 @@ path-ref 的 token 过滤规则**宁漏报不误报**：排除 URL、**首段是
 那道门滤掉。
 
 frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chain#spec-layering-and-injection 维持人工清单决策。
+
+### 孤儿检测（`index-orphan`） {#index-orphan}
+
+某层目录里有 `index.md`、且它的「Guidelines Index / 文件清单」表解析出了子文件清单时，
+**该目录下的直接子 `.md`**（不含 `index.md` 自身）必须都在清单里；缺一项即报
+`index-orphan`。它是**真错误**（计退出码），与引用存在性无关——报的是「文件存在但无人收录」。
+
+两条防误报的承重墙：
+
+- **只判直接子文件**：`decisions/` 是子目录，决策投影故意不进清单（req:task-workflow#writeback-decisions-exempt），递归扫会把它们全部误报；
+- **有清单才判**：`IndexRefs` 为空说明这份 index 没有可对的权威清单（如 `guides/index.md` 的标题不在识别表），跳过而不是乱猜。
+
+清单标题的识别面包含 `index` / `指南` / `guidelines` / **`文件清单`**。中文层
+（`backend/index.md` 的 `## 文件清单 {#file-inventory}`）曾因漏认「文件清单」导致该层
+`IndexRefs` 恒空——`index-ref` 与孤儿检测双双静默失效；补认后 backend 的 index 断链
+才重新纳入 `index-ref`。
+
+### 引用校验覆盖面裁决（2026-10-10） {#ref-coverage-rulings}
+
+PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不做 / 后续）。**不做**的也在此
+记明原因，不留暗箱：
+
+| # | 缺口 | 裁决 | 说明 |
+|---|---|---|---|
+| 1 | Go 注释只扫整行 `//` | **做** | 扫描面扩到整行、行尾与块注释三形态；字符串字面量里的 `req:` 仍不是活引用（req:consistency#check-scope-classes 扫描面） |
+| 2 | `requirements/` 层豁免 `path-ref` | **不做（保持豁免）** | 实测打开后报约 150 条、真错误 0 条；见 req:consistency#check-scope-classes 的裁决段 |
+| 3 | 子节内编号无独立锚点 | **不做** | 编号列表项不提升为标题，精度只到节（req:consistency#check-scope-classes） |
+| 4 | Go 侧「文档限定」的裸 `§N` | **做（限定 Go 侧）** | 注释里明确命名 backend 规范的裸 `§N` 收敛为 `req:backend/<file>#<slug>`；spec 正文一侧与任务工件 / research 引用不动（无稳定锚点或属另一侧） |
+| 5 | `inferLayer` 认 `requirements` 层 | **接受现状 + 规范 + 测试** | 权威层在规范树内，与 backend 一视同仁参与层推断（req:backend/decision-writeback#layer-inference） |
 
 ### 非目标 {#check-non-goals}
 
@@ -73,71 +107,13 @@ frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chai
 
 **已知并接受的代价**：退出码转绿后，「靠 spec check 发现文档里写错的示例路径名」这条
 能力消失，只能靠人读输出。选另一条路（静默跳过）会让它消失得更彻底——连输出都没有。
-因此**输出必须继续列出这些示例**：文本模式给出「共 N 个悬空引用：真错误 X、文档示例 Y」
+因此**输出必须继续列出这些示例**：文本模式给出「共 N 个问题：真错误 X、文档示例 Y」
 的汇总，`--json` 的 `problems` 数组同样包含它们。
 
-#### 判据⑤：运行期产物目录（2026-10-06 追加） {#runtime-artifact-example-rule}
+#### 判据⑤：运行期产物目录
 
-前四条判据都只看 token 的**形态**。⑤ 看**磁盘**：它要读实际生效的忽略规则。
+判据⑤已拆到 req:runtime-artifact-example#runtime-artifact-example-rule——本文件触达注入预算上限后的**纯搬运**，判据与语义一字未改。
 
-规格里有一类 token 形态完全合法、路径也真实，指的却是**工具运行时写的目录本身**——
-「统一写 `.specrune/.state/`」「写路径只进 `.specrune/.state/` 命名空间」。这些目录
-**只在跑过注入的机器上存在**，新鲜 clone 上一次都没有，于是 `spec check` 退 1、报 14 条
-真错误，而这些陈述一个字都没写错。
-
-**判据是「路径在 gitignore 内**且当前不存在**」两个条件的合取，缺一不可：**
-
-| 只判「gitignored」会怎样 | 只判「不存在」会怎样 |
-|---|---|
-| 被误加进 `.gitignore` 的源文件、缺失的运行时文件都被放过——那正是门禁该抓的 | `archive/2099-99/` 这类真错误里，`archive` 在某些机器上恰好存在，于是被放过 |
-
-**「当前不存在」是整条基准链的合取**，不是「gitignore 命中的那个基准下不存在」：写成后者
-会误判——`.specrune/.state/` 存在时，以 `.specrune/` 为基准的候选是
-`.specrune/.specrune/.state`，它不存在、又被无锚点的 `.state/` 规则圈住，于是把一条
-真实存在的目录引用归成示例。
-
-**只认目录型规则**（尾斜杠）命中的路径。`.state/`、`.runtime/` 圈的是「整片运行时
-命名空间」，而 `.developer` / `.current-task` 这类**文件型**规则圈的是单个文件，缺失必须
-报真错误。这条收窄让⑤ 保住 R2 的反例形态（「被误加进 `.gitignore` 的源文件」）。
-
-**判据读的是规则，不是表**：遍历仓库根与各级目录的 `.gitignore`（`.git/info/exclude`
-与全局 `core.excludesFile` **不读**——它们每个 clone 各自一份，读了会让同一份代码在不同
-机器上给出不同结论，而本机制的存在理由恰恰是结论一致）。硬编码 `.specrune` 字面量会让
-以后新加的运行期目录漏掉，而新加目录正是最需要豁免的那一类，漏掉的方向固定。
-
-**还要求 token 本身是目录形态**（写成 `foo/`）。git 的目录型规则只圈目录：把 `foo2` 建成
-**文件**后 `git check-ignore` 退出码为 1。token 不带尾斜杠时静态无从区分它引的是目录还是
-同名文件，于是取「不豁免」这一侧。
-
-**读规则的手写匹配器按 git 的三条易错语义实现**（逐条对过 `git check-ignore`）：前导斜杠
-即锚定（`/foo` 只在根层）；嵌套 `.gitignore` 的模式相对**它自己所在目录**解释，不是仓库根；
-祖先目录被排除后子文件**无法**用 `!` 反选回来。任一条写反，漏豁免与凭空豁免**两个方向都会
-出错**。
-
-> **一条已知的、本节接受不了只能记下的边界**：祖先目录被目录型规则圈住时整条路径被忽略，
-> 所以 `core/generated/` 这类**被误加进 `.gitignore 的源目录**也会归为示例。要收窄它只能
-> 靠「这条规则是不是工具生成的」这一判据，而那需要硬编码目录名。
->
-> **大小写敏感，且不读 `core.ignorecase`**：git 在 Windows/macOS 上默认
-> `core.ignorecase=true`，`.SPECRUNE/` 在那些机器上真被忽略、在 Linux 上不被。本匹配器统一
-> 按大小写敏感处理——结果等于 Linux 上 git 的真实行为（CI 跑在 Linux 上），在 Windows 上偏
-> 保守（该报真错误时照报）。反过来（按大小写不敏感）会在 Linux 上**凭空放过**真错误，危险
-> 方向相反。
->
-> **同样记下、无法构造的一条**：`.specrune/.developer` 缺失要报真错误这条要求，在当前 token
-> 过滤规则下**测不了**——`filepath.Ext(".specrune/.developer")` 返回 `.developer`，不在已知
-> 后缀表内，`pathLikeToken` 直接判否，它压根进不了检查管线。与其把「dotfile 后缀」并进
-> 已知后缀表（那会让一批此前不检查的 token 变成新真错误，属独立变更），不如在这里留档。
-
-**验⑤ 的两个坑**（2026-10-06 实测，都会得出与事实相反的结论）：
-
-- **统计问题数要按正则**匹配次数，不能按行数。输出经 PowerShell 管道时换行会被
-  吃掉，多条 problem 挤在同一行——按行数数出 37，真实值是 50，差 13 条。按
-  `([regex]::Matches($out, '\[path-ref\]')).Count` 数才对。
-- **「新鲜 clone」探针必须原子化**：`.specrune/.state/` 由注入链在**两次工具调用
-  之间重建**，分两次命令移开再跑，第一次移开后目录已被重建，于是拿到 EXIT=0，
-  差点把「缺陷存在」误判成「缺陷不存在」。移开、跑检查、移回必须在**同一条命令**内
-  完成。
 
 
 ---

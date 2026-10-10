@@ -137,6 +137,13 @@ func TestInferLayer(t *testing.T) {
 			wantLayer: "backend", wantOK: true,
 		},
 		{
+			// 权威层（requirements/）自 2026-10-10 起在规范树内，与 backend 一视同仁参与
+			// 计数（本任务 design.md 决策五）：显式钉住这条定义性后果，防止后续被当特例改掉。
+			name:      "requirements 层参与层推断",
+			implement: `{"file":".specrune/spec/requirements/consistency.md","reason":"a"}` + "\n" + `{"file":".specrune/spec/requirements/index.md","reason":"b"}`,
+			wantLayer: "requirements", wantOK: true,
+		},
+		{
 			// 并列取字典序首，保证两次运行产出一致、diff 干净。
 			name:      "并列取字典序首",
 			implement: `{"file":".specrune/spec/backend/x.md","reason":"a"}`,
