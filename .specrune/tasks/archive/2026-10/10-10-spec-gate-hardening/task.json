@@ -3,7 +3,7 @@
   "name": "spec-gate-hardening",
   "title": "规范闸门加固：引用校验覆盖面 + 孤儿检测",
   "description": "补引用校验覆盖面（Go 注释形态、requirements 层 path-ref、子节锚点粒度、文档限定裸引、层推断）并新增 index 孤儿检测闸门 + 按需语义体检 skill",
-  "status": "planning",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,8 +11,8 @@
   "creator": "Jia Sui",
   "assignee": "Jia Sui",
   "createdAt": "2026-10-10",
-  "completedAt": null,
-  "branch": null,
+  "completedAt": "2026-10-10",
+  "branch": "feat/spec-gate-hardening",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
@@ -21,6 +21,6 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "",
+  "notes": "- [2026-10-10] PR #24 已合并（feat/spec-gate-hardening）",
   "meta": {}
 }
