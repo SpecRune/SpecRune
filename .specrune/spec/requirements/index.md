@@ -3,7 +3,7 @@
 > 覆盖 `.specrune/spec/requirements/`：产品行为与范围的**权威**（normative），
 > 读者是计划与实现阶段。`.specrune/spec/backend/` 讲 `core/` 的 Go 怎么写，
 > 讲实现时以它为准；讲行为与契约时以本层为准（`backend/**` 里的行为复述正在清成
-> 一行 `req:` 指针）。为什么这么定的来龙去脉在 `backend/decisions/` 与任务执行记录里。
+> 一行 `req:` 指针）。为什么这么定的来龙去脉在 `decisions/` 与任务执行记录里。
 >
 > **锚点**：每个契约块标题带 `{#slug}`（文件内唯一，新增契约=新增块，不依赖追加位置）。
 > 引用写作 `req:<file>#<slug>`；跨层写 `req:backend/<file>#<slug>`。
@@ -38,5 +38,5 @@
 | CLI 命令面与退出码契约 | [cli-contract.md](./cli-contract.md)、[cli-commands.md](./cli-commands.md) |
 
 > 迁移备注（子①）：本层由旧单体需求规格文档按主题机械拆分而来，内容未逐字重写；
-> 顶部修订记录与「已废弃的 §N」附录已删（理由在 git 历史、`backend/decisions/` 与会话记录）。
+> 顶部修订记录与「已废弃的 §N」附录已删（理由在 git 历史、`decisions/` 与会话记录）。
 > 分节编号（§N）不再作为锚点身份。

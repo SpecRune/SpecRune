@@ -278,7 +278,7 @@ Archive flips the status to completed and moves the directory to
 empty completion date, and an already-set completedAt is never overwritten —
 that date is the day the work finished, not the day it was filed away.
 
-It also writes a decision record into .specrune/spec/<layer>/decisions/, extracted
+It also writes a decision record into .specrune/spec/decisions/, extracted
 from the task's design.md — keeping the "why" is automatic, not something you
 write by hand. A design.md without an alternatives section yields no record and
 a warning; the archive itself still succeeds.
