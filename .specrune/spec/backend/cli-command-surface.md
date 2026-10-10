@@ -183,7 +183,7 @@
 
 ## 5. 契约：仓库定位链 {#repo-location-chain}
 
-`repoRoot`（`cli.go:456-471`）**三级**：
+`repoRoot`（`cli.go:480-483`，转发）/ `repoRootFrom`（`cli.go:490-505`）**三级**：
 
 | # | 来源 |
 |---|---|
@@ -191,11 +191,14 @@
 | 2 | `SPECRUNE_REPO` 环境变量 |
 | 3 | `trellis.FindRepoRoot(a.Cwd)` |
 
-**找不到 `.specrune/` 时返回当前目录而不报错**（`:454-455` 注释），让具体命令给
+**找不到 `.specrune/` 时返回当前目录而不报错**（`:475-477` 注释），让具体命令给
 更贴切的诊断。
 
-`requireRepo`（`:474-481`）失败返回**普通 error → 退出码 1**（不是 2），
+`requireRepo`（`:507-515`）失败返回**普通 error → 退出码 1**（不是 2），
 文案含 `.specrune/` 的**绝对路径**。
+
+`workflow` / `platforms`（两条 stdlib `flag` 命令）经 `repoRootFrom` 复用同一条链
+——此前它们直接写 `a.Cwd`，从子目录运行或传 `--repo` 会定位到错误项目（2026-10-10 修复）。
 
 > **用法校验必须在 `requireRepo` 之前**（`error-handling.md` 已立此纪律）：
 > 顺序反了会让用户在仓库外敲错命令时拿到「当前目录不是一个 SpecRune 项目」——
@@ -216,7 +219,7 @@
 |---|---|---|---|
 | `upgrade` | `upgrade.go:84` | **显式拒绝**：`fs.NArg() > 0` → `usagef`（`:89-90`） | 原样 return → 退出码 **1** |
 | `platforms` | `platforms.go:17` | **不检查 `fs.NArg()`**，位置参数**静默忽略** | 原样 return → 退出码 **1** |
-| `workflow` | `workflow.go:28` | **不检查 `fs.NArg()`**，位置参数**静默忽略** | 原样 return → 退出码 **1** |
+| `workflow` | `workflow.go:30` | **不检查 `fs.NArg()`**，位置参数**静默忽略** | 原样 return → 退出码 **1** |
 
 三处都用 `flag.ContinueOnError`，且 **`Parse` 的错误被原样 return**——
 不是 `usagef`，所以 `Run` 的第 6 条判定不命中，落到第 8 条 → **退出码 1 而非 2**。
@@ -394,7 +397,7 @@ req:cli-contract#house-rule-exit-code 与 req:cli-contract#task-validate-exit-co
 | 项 | 现状 | 证据 |
 |---|---|---|
 
-| 三条 stdlib `flag` 命令解析错误 → 退出码 1 | 而 `parseArgs` 路径的用法错是 2 | `upgrade.go:86-87` / `platforms.go:19` / `workflow.go:37` |
+| 三条 stdlib `flag` 命令解析错误 → 退出码 1 | 而 `parseArgs` 路径的用法错是 2 | `upgrade.go:86-87` / `platforms.go:20` / `workflow.go:38` |
 | `platforms` / `workflow` 静默忽略位置参数 | `upgrade` 显式拒绝 | `platforms.go` / `cli/workflow.go` |
 | ~~`--json` 绕过 ui **无测试锁**~~ **已修（2026-10-06）** | 缺陷形态：33 处 `boolFlag("json")` 全靠作者记得 `return`，而唯一那条相关用例因 `styled=false` 而**恒真**（等于零覆盖）。**现由 `json_style_test.go` 表驱动逐条真跑命令**断言实际输出无 ANSI，AST 双向比对锁住表与源码 | `json_style_test.go` / req:backend/cli-command-surface#json-bypass-discipline |
 | `snapshot --full` 声明面大于消费面 | 只有 `show` 分支消费 | `misc.go:331` vs `:416` |
