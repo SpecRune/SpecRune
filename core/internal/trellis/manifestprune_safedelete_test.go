@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 需求规格 §37 的守护：safe-file-delete 首次投入使用。
+// req:cli-commands#safe-file-delete 的守护：safe-file-delete 首次投入使用。
 //
 // 分两层，因为它们守护的是不同的东西：
 //
@@ -181,7 +181,7 @@ func writeFileForTest(t *testing.T, path, content string) {
 // 前面那些用例守护的是**机制**（哈希命中才删），但没人守护**这份白名单的
 // 哈希值本身**。开发期间 forum.md 的哈希从换行的终端输出里手抄错了一位
 // （…522b 写成 …522e），机制安静地判成 skip-modified，那个文件没被清理——
-// 直到实跑 update 才暴露。哈希失配不报错，这正是 §37.3 列的头号风险。
+// 直到实跑 update 才暴露。哈希失配不报错，这正是 req:cli-commands#delete-contract 列的头号风险。
 //
 // testdata/channel-skill-hashes.txt 是取自 git 历史（f128ae9^）经真正
 // ComputeHash 核验过的权威副本。改它需要重走 provenance 流程，不能凭印象改。
@@ -221,11 +221,11 @@ func TestChannelSkillHashesMatchGolden(t *testing.T) {
 	}
 }
 
-// TestSafeFileDeleteExcludedFromVersionRange 钉 §37.3 的版本区间排除。
+// TestSafeFileDeleteExcludedFromVersionRange 钉 req:cli-commands#delete-contract 的版本区间排除。
 //
 // safe-file-delete 由 ClassifySafeFileDeletes 读全量清单判定，不按版本生效。
 // 若混进 MigrationsForVersion，会连带两个后果：空升级打印「分析迁移…」噪声；
-// MigrationMetadataFor 据此把普通升级误判成破坏性——后者违反 §37.2 判据 3，
+// MigrationMetadataFor 据此把普通升级误判成破坏性——后者违反 req:cli-commands#delete-decision-record 判据 3，
 // 且今天的无害只是因为硬闸门恰好还要求 pendingCount > 0，属偶然耦合。
 func TestSafeFileDeleteExcludedFromVersionRange(t *testing.T) {
 	for _, item := range MigrationsForVersion("0.1.1", "0.1.2") {
@@ -245,7 +245,7 @@ func TestSafeFileDeleteExcludedFromVersionRange(t *testing.T) {
 	}
 }
 
-// TestMigrationMetadataNotBreakingForSafeDeleteOnly 钉 §37.2 判据 3：
+// TestMigrationMetadataNotBreakingForSafeDeleteOnly 钉 req:cli-commands#delete-decision-record 判据 3：
 // 只有 safe-file-delete 的版本区间不得被判为破坏性升级。
 func TestMigrationMetadataNotBreakingForSafeDeleteOnly(t *testing.T) {
 	md := MigrationMetadataFor("0.1.1", "0.1.2")
@@ -254,7 +254,7 @@ func TestMigrationMetadataNotBreakingForSafeDeleteOnly(t *testing.T) {
 	}
 }
 
-// TestSafeFileDeleteRespectsProtections 覆盖 §37.6 承诺但此前漏测的两个分支。
+// TestSafeFileDeleteRespectsProtections 覆盖 req:cli-commands#delete-guard 承诺但此前漏测的两个分支。
 func TestSafeFileDeleteRespectsProtections(t *testing.T) {
 	rel := ".specrune/spec/backend/quality-guidelines.md"
 	migrations := []MigrationItem{{

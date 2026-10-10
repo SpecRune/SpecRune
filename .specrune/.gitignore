@@ -34,7 +34,7 @@
 .state/
 
 # Legacy workspace indexes (per-developer and the workspace overview). No longer
-# generated (逐会话记录取代了它们，见需求规格 §51.3)；gitignore 不会解除已跟踪
+# generated (逐会话记录取代了它们，见 req:sessions-memory#record-no-index-file)；gitignore 不会解除已跟踪
 # 文件的跟踪，旧仓库由 migrateLegacyWorkspaceIndex 做一次 git rm --cached。
 workspace/index.md
 workspace/*/index.md

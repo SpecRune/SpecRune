@@ -7,7 +7,7 @@
 
 ---
 
-## 为什么这份规范是 code-spec
+## 为什么这份规范是 code-spec {#why-code-spec}
 
 `mem` 是第二大的子系统（22 个非测试文件），**它的输入全部是别人的磁盘格式**：Node
 侧的会话日志（JSONL）与 Python 侧的会话库（SQLite/WAL）。三条属性坏了都不会报错：
@@ -20,22 +20,22 @@
 
 ---
 
-## 1. 范围与触发
+## 1. 范围与触发 {#scope-and-triggers}
 
 | 何时读本文 | 典型动作 |
 |---|---|
-| 加一个新宿主 | 改 5 个文件，见 §6 |
+| 加一个新宿主 | 改 5 个文件，见 req:backend/memory-guidelines#adding-a-host |
 | 改 JSONL 读取 | 改分块、解码、提前停止 |
 | 改 SQLite 打开 | 改 DSN、重试次数、指纹 |
 | 排查「mem list 少了几条 / 列不出来」 | 先查路径解析，再查 `--since` 过滤 |
-| 排查「mem 报 schema 不匹配」 | 对照 §3 的必需列 |
+| 排查「mem 报 schema 不匹配」 | 对照 req:backend/memory-guidelines#adapter-matrix 的必需列 |
 
 **边界外**：CLI 层的 `--json` 输出形态（见
 [cli-command-surface.md](./cli-command-surface.md)）。
 
 ---
 
-## 2. 签名
+## 2. 签名 {#signatures}
 
 ```go
 // mem/platforms.go —— 抽象是「函数字段结构体」，不是 interface
@@ -83,7 +83,7 @@ func inRangeOverlap(start, end string, f Filter) bool                // :116
 
 ---
 
-## 3. 契约：七宿主适配器矩阵
+## 3. 契约：七宿主适配器矩阵 {#adapter-matrix}
 
 | 宿主 | 路径 | 格式 | 关键 schema | 过滤与特例 |
 |---|---|---|---|---|
@@ -128,7 +128,7 @@ func inRangeOverlap(start, end string, f Filter) bool                // :116
 **签名一律带 `*Warnings`**（`:10-13`）——这样「给这个平台加一条警告」
 不需要改表、不需要改调用方，**只改适配器自己**。
 
-### 命中统计与排序（§50）
+### 命中统计与排序（req:sessions-memory#mem-search-scoring）
 
 `SearchInDialogueOpts`（`search.go:126`）的 `Hit.UserCount` / `AsstCount` / `Count`
 单位是**命中轮数**（每命中轮按角色计 1，同轮内 token 重复不计），不是 token 出现
@@ -141,11 +141,11 @@ func inRangeOverlap(start, end string, f Filter) bool                // :116
 （`caseInsensitiveFS`，`filter.go:148`）时先对两侧路径 `strings.ToLower` 再比较；
 linux 保持逐字节敏感。这是**宿主文件系统**的形态归一，不是 JS `toLowerCase`
 语义，故不用 `jscompat`；也不使用 `EvalSymlinks`（后者不纠正大小写）。
-行为权威与完整契约见需求规格 §50。
+行为权威与完整契约见 req:sessions-memory#mem-search-scoring。
 
 ---
 
-## 4. 契约：JSONL 解析
+## 4. 契约：JSONL 解析 {#jsonl-parsing}
 
 ### 包头两条性质（`jsonl.go:9-20`）
 
@@ -197,7 +197,7 @@ linux 保持逐字节敏感。这是**宿主文件系统**的形态归一，不�
 
 ---
 
-## 5. 契约：SQLite 只读读取器
+## 5. 契约：SQLite 只读读取器 {#sqlite-reader}
 
 ### 包头三段式（`sqlite.go:3-28`）
 
@@ -278,7 +278,7 @@ Go 没有可移植 ctime，但 `os.SameFile` 覆盖了「文件被同名替换�
 
 ---
 
-## 6. 新增一个宿主要改哪几个文件
+## 6. 新增一个宿主要改哪几个文件 {#adding-a-host}
 
 | # | 文件 | 必改？ |
 |---|---|---|
@@ -294,7 +294,7 @@ Go 没有可移植 ctime，但 `os.SameFile` 覆盖了「文件被同名替换�
 
 ---
 
-## 7. 校验与错误矩阵
+## 7. 校验与错误矩阵 {#validation-error-matrix}
 
 | 阶段 | 条件 | 结果 | 可观测 |
 |---|---|---|---|
@@ -319,7 +319,7 @@ Go 没有可移植 ctime，但 `os.SameFile` 覆盖了「文件被同名替换�
 
 ---
 
-## 8. 正例 / 基例 / 反例
+## 8. 正例 / 基例 / 反例 {#examples}
 
 **正例**——加宿主时先落三处必改：
 
@@ -367,7 +367,7 @@ func inRange(iso string, f Filter) bool {
 
 ---
 
-## 9. 必测项与断言点
+## 9. 必测项与断言点 {#test-assertions}
 
 | 测试 | 断言点 | 文件 |
 |---|---|---|
@@ -442,7 +442,7 @@ golden 全绿**不等于**基线覆盖了每条差异。改动实现后按下面
 
 ---
 
-## 10. Wrong vs Correct：告警 vs 静默
+## 10. Wrong vs Correct：告警 vs 静默 {#warning-vs-silent}
 
 ```go
 // 错：给「没装这个平台」发告警 —— 没装 OpenCode 的机器上列表为空不是问题

@@ -12,7 +12,7 @@ import (
 // =============================================================================
 //
 // 与 pickPlatforms（raw 模式勾选框）分工：多选用勾选框，单选走逐行读。
-// 两者的渲染与输入实现在 internal/ui（§20.2 交互组件统一）；这里只剩 cli
+// 两者的渲染与输入实现在 internal/ui（req:cli-contract#cli-style-contract 交互组件统一）；这里只剩 cli
 // 的语义：chooseOption 在非交互 stdin 上返回空串，由调用方决定回退。
 //
 // 纯逻辑（ParseChoice / applyConflictChoice / applyMigrationChoice）与

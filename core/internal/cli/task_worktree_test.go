@@ -1,6 +1,6 @@
 package cli
 
-// `task start` / `task show` / `context` 展示 worktree 路径的端到端守护（§49）。
+// `task start` / `task show` / `context` 展示 worktree 路径的端到端守护（req:sessions-memory#task-worktree-path-record）。
 //
 // 写入面已在 trellis 包内单测（start_worktree_test.go）；这里守的是**接线**：
 // 记录真的从 start 流到 CLI 输出、task show 与 context --json 真的展示，且无值时

@@ -7,7 +7,7 @@ import (
 
 // theme 用本仓色板构造 huh 主题（design.md §5）。
 //
-// 不直接用 huh.ThemeCharm：它的紫/品红与 §20「一色一义」冲突，会让交互层与
+// 不直接用 huh.ThemeCharm：它的紫/品红与 req:cli-contract#cli-interaction-style「一色一义」冲突，会让交互层与
 // 输出层变成两套视觉语言（同一个终端里，列表用蓝绿琥珀、表单却用紫粉）。
 //
 // isDark 用 huh 传进来的值（Bubble Tea 在表单启动时查询终端背景），而不是我们

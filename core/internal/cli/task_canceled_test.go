@@ -1,6 +1,6 @@
 package cli
 
-// §35 的端到端回归：canceled 状态的三条联动 + set-meta 的参数校验。
+// req:task-lifecycle#task-cancel-and-setmeta 的端到端回归：canceled 状态的三条联动 + set-meta 的参数校验。
 //
 // 两组断言锁的都是**不报错的出错方式**。canceled 这边：状态写了而指针没清
 // （会话继续往已放弃的任务注入上下文）、归档把它覆写成 completed（取消这件事
@@ -107,7 +107,7 @@ func TestTaskArchiveStillCompletesActiveTasks(t *testing.T) {
 }
 
 // TestMyTasksExcludesCanceledAndCompleted：MY TASKS 是注入给 agent 的在手工作。
-// §35 之前只滤 done，completed 一直混在里面，本任务一并修掉。
+// req:task-lifecycle#task-cancel-and-setmeta 之前只滤 done，completed 一直混在里面，本任务一并修掉。
 // task list 不过滤——用户仍需要看到待归档的取消任务。
 func TestMyTasksExcludesCanceledAndCompleted(t *testing.T) {
 	app, root, _, _ := newStatusTestTask(t, "mine")
@@ -191,7 +191,7 @@ func TestSetMetaRejectsAmbiguousForms(t *testing.T) {
 			t.Errorf("%v 应返回 UsageError，得到: %v", args, err)
 			continue
 		}
-		// §14.2：一次报错即可自我纠错——必须说清键与值是两个独立参数，
+		// req:cli-contract#cli-discovery-contract：一次报错即可自我纠错——必须说清键与值是两个独立参数，
 		// 并点明 K=V 是 create 的形态（这正是用户踩的那一步）。
 		if !strings.Contains(ue.Msg, "<键> <值>") {
 			t.Errorf("%v 报错未给出参数形态: %s", args, ue.Msg)
@@ -251,10 +251,10 @@ func TestSetMetaWritesKeyAndValue(t *testing.T) {
 
 // TestSetMetaUsageBeatsEnvironmentError：用法错误必须以退出码 2 报出，
 // 不能先被「这里不是 SpecRune 项目」的环境错误抢答——agent 靠一次报错
-// 自我纠错（§14.2）。与 taskSetStatus 是同一条纪律。
+// 自我纠错（req:cli-contract#cli-discovery-contract）。与 taskSetStatus 是同一条纪律。
 //
 // 四条形态都要覆盖，缺一不可：**只**测缺引用的话，键值校验被留在
-// requireRepo 之后照样全绿——那正是本任务改之前的样子（§35.3）。
+// requireRepo 之后照样全绿——那正是本任务改之前的样子（req:task-lifecycle#cancel-contract）。
 func TestSetMetaUsageBeatsEnvironmentError(t *testing.T) {
 	app := newHelpApp(t) // Cwd 是无 .specrune 的临时目录
 

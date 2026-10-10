@@ -1,6 +1,6 @@
 package cli
 
-// localWorkflowState 的 role 接线回归（§32.3）。
+// localWorkflowState 的 role 接线回归（req:injection-runtime#workflow-state-decision）。
 //
 // 为什么 cli 层还要测（trellis 层已钉四象限纯函数）：role 参数从 hook-serve
 // 的 RPC params 流到 localWorkflowState 再进 DeriveWorkflowStatusForRole，中间

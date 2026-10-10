@@ -25,7 +25,7 @@ func stripANSI(s string) string {
 	return b.String()
 }
 
-// TestItems：子任务阵列（1 ■ = 1 项）与边界（§20.4：0/非整/满/越界锁死）。
+// TestItems：子任务阵列（1 ■ = 1 项）与边界（req:cli-contract#cli-style-guard：0/非整/满/越界锁死）。
 func TestItems(t *testing.T) {
 	e := NewEnvWith(nil, false, true, true)
 	tests := []struct {

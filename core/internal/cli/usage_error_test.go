@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 本文件锁住两处「用法有误须一次自我纠正」的纪律（需求规格 §14.2）：
+// 本文件锁住两处「用法有误须一次自我纠正」的纪律（req:cli-contract#cli-discovery-contract）：
 //
 //	`context --mode <未知值>` → 退出码 2，报错列出全部合法 mode；
 //	`session <未知子命令>`    → 退出码 2，报错列出全部子命令。
@@ -27,7 +27,7 @@ func runContextCLI(t *testing.T, cwd string, args ...string) cliResult {
 
 // TestContextUnknownModeIsUsageError：`--mode` 未知值必须报用法错并列出全部
 // 合法值。改判据的依据是它原先静默落 default 分支——白付一次 git 采集
-// （约 372ms），还交回一个「看似正常实则错误」的结果并退出码 0（§16.2
+// （约 372ms），还交回一个「看似正常实则错误」的结果并退出码 0（req:cli-contract#ipc-payload-contract
 // 反对的谎报成功）。
 func TestContextUnknownModeIsUsageError(t *testing.T) {
 	root, _ := initProject(t)
@@ -108,7 +108,7 @@ func TestSessionUnknownSubcommandIsUsageError(t *testing.T) {
 // 变成整帧失败（resp 带 error、宿主本轮拿不到 STABLE，且不进微缓存回退）。
 //
 // 判据是**帧应答本身**：既要有 error 字段（桥不能失败），也要有非空 text（宿主
-// 拿得到上下文）。只断言「不报错」会放过「回一个空串」——那正是 §16.2 反对的谎报成功。
+// 拿得到上下文）。只断言「不报错」会放过「回一个空串」——那正是 req:cli-contract#ipc-payload-contract 反对的谎报成功。
 func TestBridgeUnknownModeFallsBackToDefault(t *testing.T) {
 	root, _ := initProject(t)
 	seedSpec(t, root)

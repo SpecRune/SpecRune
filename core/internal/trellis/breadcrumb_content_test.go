@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-// 需求规格 §38 的守护：面包屑块要能驱动 step、唤醒 skill。
+// req:consistency#breadcrumb-routing 的守护：面包屑块要能驱动 step、唤醒 skill。
 //
 // 这些断言守护的是**块的内容**。可达性（`completed` 块渲染不渲染得出）
-// 由 §36 的 terminal_reachable_test.go 钉住，本文件不重复——两者守护的是
+// 由 req:task-lifecycle#terminal-state-done-merge 的 terminal_reachable_test.go 钉住，本文件不重复——两者守护的是
 // 不同东西：那是「块出不出得来」，这是「出来的东西有没有用」。
 
 // blockRe 抓一个块的正文。捕获组 1 是起始状态名、组 2 是正文、组 3 是结束状态名。
@@ -54,7 +54,7 @@ func templateBlocks(t *testing.T) map[string]string {
 
 // installedBlocks 解析本仓库的安装副本 `.specrune/workflow.md`。
 //
-// 刻意读仓库根那份而不是另造 fixture：§38 R7 要求模板与安装副本逐字一致，
+// 刻意读仓库根那份而不是另造 fixture：req:consistency#breadcrumb-routing R7 要求模板与安装副本逐字一致，
 // 那是本任务唯一的双份真值关系，测试必须对着真实安装产物断言。
 // core/ 是独立 module，测试工作目录是包目录（core/internal/trellis），
 // 故回退三级到仓库根——两级会落在 core/ 上，那儿没有 .specrune。
@@ -95,7 +95,7 @@ func TestBreadcrumbBlocksNameSkillsAndSteps(t *testing.T) {
 	// R2：给出 step id 与取全文命令的块，必须两样都有。
 	//
 	// 三块刻意豁免，各有不同理由——豁免本身是设计的一部分：
-	//   delegated — 纯禁令，按设计不对应任何 step（§38 判据 5）
+	//   delegated — 纯禁令，按设计不对应任何 step（req:consistency#breadcrumb-routing 判据 5）
 	//   no_task   — 还在 Phase 1 **之前**，没有任务可对应；它给的是建任务命令本身
 	//   canceled  — 已**出流程**（被放弃），没有下一步可指向
 	stepRe := regexp.MustCompile(`\b[123]\.[1-5]\b`)
@@ -120,8 +120,8 @@ func TestBreadcrumbBlocksNameSkillsAndSteps(t *testing.T) {
 
 // TestInProgressNamesThePhase3Entry：R3。
 //
-// §36 让 completed 变可达之后，task finish 是唯一的入口。块里不说它，
-// Phase 3 就没有自动入口——这是 §36 之后仍然存在的最后一段断链。
+// req:task-lifecycle#terminal-state-done-merge 让 completed 变可达之后，task finish 是唯一的入口。块里不说它，
+// Phase 3 就没有自动入口——这是 req:task-lifecycle#terminal-state-done-merge 之后仍然存在的最后一段断链。
 func TestInProgressNamesThePhase3Entry(t *testing.T) {
 	blocks := templateBlocks(t)
 	body := blocks["in_progress"]
@@ -155,7 +155,7 @@ func TestCompletedCarriesTheTwoJudgmentRules(t *testing.T) {
 
 // TestCanceledBlockExists：R5。
 //
-// §36 把 done 并入 completed 之后，canceled 是唯一无块的状态，会落
+// req:task-lifecycle#terminal-state-done-merge 把 done 并入 completed 之后，canceled 是唯一无块的状态，会落
 // genericBreadcrumbBody 那句零信息兜底。这块的首要职责是阻止模型对已放弃的
 // 任务跑 finish。
 func TestCanceledBlockExists(t *testing.T) {
@@ -175,23 +175,23 @@ func TestCanceledBlockExists(t *testing.T) {
 			t.Errorf("canceled 块缺命令 %q：\n%s", cmd, body)
 		}
 	}
-	// 「重新捡起」现在只要一条命令：§41 让 `task start` 直接把 canceled 翻成
+	// 「重新捡起」现在只要一条命令：req:task-workflow#task-start-revives-canceled 让 `task start` 直接把 canceled 翻成
 	// in_progress 并留痕。此前只写 start 的块会把用户送进一条死路——start 保留
-	// canceled，随后 task finish 按 §35 把它挡死。
+	// canceled，随后 task finish 按 req:task-lifecycle#task-cancel-and-setmeta 把它挡死。
 	if !hasNorm(body, "specrune task start <task>") {
 		t.Errorf("canceled 块未给出捡回用的 task start:\n%s", body)
 	}
-	// 反向断言：旧的「需要两条命令、任一顺序」指引在 §41 之后**主动有害**——
+	// 反向断言：旧的「需要两条命令、任一顺序」指引在 req:task-workflow#task-start-revives-canceled 之后**主动有害**——
 	// 它把用户领去执行一条多余的命令。
 	for _, stale := range []string{"you need both", "either order", "set-status <task> in_progress\n  specrune task start"} {
 		if strings.Contains(body, stale) {
-			t.Errorf("canceled 块仍要求两条命令（§41 后多余且有害）%q：\n%s", stale, body)
+			t.Errorf("canceled 块仍要求两条命令（req:task-workflow#task-start-revives-canceled 后多余且有害）%q：\n%s", stale, body)
 		}
 	}
 	// 翻回只改状态，不知道 Phase 内进度——必须提示用 --note 补，否则捡回
 	// 就是静默从 Phase 起点重走（R3）。
 	if !hasNorm(body, `--note`) {
-		t.Errorf("canceled 块未提示用 --note 说明进度（§41 R3）：\n%s", body)
+		t.Errorf("canceled 块未提示用 --note 说明进度（req:task-workflow#task-start-revives-canceled R3）：\n%s", body)
 	}
 	// 刻意豁免：canceled 不对应任何 step，不该有 step id。
 	if stepRe := regexp.MustCompile(`\b[123]\.[1-5]\b`); stepRe.MatchString(body) {
@@ -220,7 +220,7 @@ func TestBreadcrumbBlocksStayShort(t *testing.T) {
 	}
 }
 
-// delegatedBlockUnchanged 是 §38 判据 5 的刻意豁免项。
+// delegatedBlockUnchanged 是 req:consistency#breadcrumb-routing 判据 5 的刻意豁免项。
 //
 // delegated 是纯禁令，按设计不对应任何 step，也不该出现 skill 名——硬塞编号
 // 是造假。本测试是**绊线**：防止后续有人「顺手统一风格」把它改成带 step 的块。
@@ -241,7 +241,7 @@ func TestDelegatedBlockUnchanged(t *testing.T) {
 		t.Fatal("缺 delegated 块")
 	}
 	if normWS(strings.TrimSpace(body)) != normWS(delegatedBlockUnchanged) {
-		t.Errorf("delegated 块被改了。\n§38 判据 5 明确豁免它（纯禁令，不对应 step）。\n"+
+		t.Errorf("delegated 块被改了。\nreq:consistency#breadcrumb-routing 判据 5 明确豁免它（纯禁令，不对应 step）。\n"+
 			"若确要改，先回答：子代理该不该看到 step 指引？然后同步删掉本测试。\n\n实际：\n%s", body)
 	}
 	// 判据 5 的**实质**不变量，比逐字比对更抗漂移：纯禁令里一旦出现

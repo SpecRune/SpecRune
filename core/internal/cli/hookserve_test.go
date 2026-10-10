@@ -14,7 +14,7 @@ import (
 	"specrune/internal/trellis"
 )
 
-// 本文件验证 Pi/OpenCode hook-serve 的帧协议、方法路由与预算档位（§26）。
+// 本文件验证 Pi/OpenCode hook-serve 的帧协议、方法路由与预算档位（req:architecture#injection-bridge-percall）。
 // 宿主每次调用启动独立子进程，收发一帧后结束；多帧测试只覆盖解帧循环，
 // 不表示宿主复用进程。TS 宿主调用链另由 piplatform/ocplatform 的 E2E 覆盖。
 
@@ -114,7 +114,7 @@ func TestHookServeUnknownMethodReportsError(t *testing.T) {
 
 // serveHook 跑一个桥进程：把已备好的请求预灌进 stdin，按顺序取回响应。
 //
-// 预灌在这里是正确的：per-call 下**一个进程只服务一帧**（§26.1），所以这里
+// 预灌在这里是正确的：per-call 下**一个进程只服务一帧**（req:architecture#injection-bridge-process-shape），所以这里
 // 每调一次 serveHook 就是一个独立进程，两次调用之间不共享任何内存状态。
 // 「两次调用互不污染」由 TestHookServeCallsAreIndependent 单独钉住。
 func serveHook(t *testing.T, root string, reqs []map[string]any) []map[string]any {
@@ -172,7 +172,7 @@ func stableOf(t *testing.T, resp map[string]any) string {
 // 失效模式：分成 mode=stable 与 mode=volatile 两次调。BuildSessionContext 每次
 // 都要跑 git（status / for-each-ref / log），两次调用等于把 git 成本翻倍——
 // 逐轮预算顶不住，实测首次调用 timeout 而紧接着的第二次却能过，冷热差异就是
-// 证据（需求规格 §23）。
+// 证据（req:injection-runtime#opencode-rpc-injection）。
 func TestHookServeSplitModeInOneCall(t *testing.T) {
 	root, _ := initProject(t)
 	seedSpec(t, root)
@@ -199,7 +199,7 @@ func TestHookServeSplitModeInOneCall(t *testing.T) {
 // TestHookServeCallsAreIndependent 钉住 per-call 语义：连续两次调用各自拿到
 // 正确且独立的结果，不存在跨调用污染。
 //
-// 这是 §26.3 改写后**最关键**的正向断言，且方向与常驻版完全相反。常驻版的对应
+// 这是 req:architecture#bridge-no-cache 改写后**最关键**的正向断言，且方向与常驻版完全相反。常驻版的对应
 // 断言是「第二次命中缓存、仍报旧值」；per-call 之后每次调用是一个全新进程，
 // 进程内没有任何可陈旧的状态，所以两次调用之间改了仓库，第二次**必须**报新值。
 //
@@ -220,14 +220,14 @@ func TestHookServeCallsAreIndependent(t *testing.T) {
 	second := serveHook(t, root, []map[string]any{ctxReq(1, root, "split", "percall")})[0]
 	if !strings.Contains(stableOf(t, second), "Name: bob") {
 		t.Errorf("第二次调用是独立进程，应报改后的开发者 bob；报 alice 说明两次调用"+
-			"共享了状态——per-call 之后进程内不存在缓存（§26.3）:\n%s", stableOf(t, second))
+			"共享了状态——per-call 之后进程内不存在缓存（req:architecture#bridge-no-cache）:\n%s", stableOf(t, second))
 	}
 }
 
 // TestHookServeNewProcessAfterChildKilled 钉住「子进程在两次调用之间被杀，
 // 下一次调用照常工作」。
 //
-// per-call 没有「重起」这个动作要测：下一轮天然是另一个全新进程（§26.5）。
+// per-call 没有「重起」这个动作要测：下一轮天然是另一个全新进程（req:architecture#bridge-degradation-contract）。
 // 这条用例钉的是它的前提——坏的那一次必须干净地死掉，且不留下任何能污染
 // 下一次调用的状态。
 func TestHookServeNewProcessAfterChildKilled(t *testing.T) {
@@ -257,7 +257,7 @@ func TestHookServeNewProcessAfterChildKilled(t *testing.T) {
 
 // TestHookServeBudgetTier 钉住预算档位只存在于桥这一侧。
 //
-// 失效模式：session.context 沿用 200ms 单一档位——那正是 §25.1 记录的自写下
+// 失效模式：session.context 沿用 200ms 单一档位——那正是 req:injection-chain#budget-tier-background 记录的自写下
 // 那天起就没成立过的数字（实测净成本 372ms）。后果是稳定段与易变段每轮静默
 // 超时，只有不跑 git 的面包屑能到，症状是「注入时灵时不灵」且零报错。
 func TestHookServeBudgetTier(t *testing.T) {
@@ -270,7 +270,7 @@ func TestHookServeBudgetTier(t *testing.T) {
 		{"never.heard.of.it", 200 * time.Millisecond},
 	} {
 		if got := hookServeBudget(tc.method); got != tc.want {
-			t.Errorf("方法 %q 的预算应为 %v，实际 %v（§26.2 档位表）", tc.method, tc.want, got)
+			t.Errorf("方法 %q 的预算应为 %v，实际 %v（req:architecture#bridge-budget-tiers 档位表）", tc.method, tc.want, got)
 		}
 	}
 }
@@ -280,7 +280,7 @@ func TestHookServeBudgetTier(t *testing.T) {
 // 用 300ms 的假派发模拟一次慢构建：它在 200ms 档下必然被判超预算，在 800ms 档
 // 下必须正常应答。方法名走真实档位表，所以把 session.context 改回 200ms 会让
 // 这条断言变红——这正是 Pi 侧至今每轮静默超时的那个洞。
-// TestHookServeSessionContextRecordsSnapshot 钉住 §27：逐轮 stable 段字节变化时
+// TestHookServeSessionContextRecordsSnapshot 钉住 req:injection-runtime#per-round-session-snapshot：逐轮 stable 段字节变化时
 // 落一份会话快照，未变则不落——这是 OpenCode 宿主看板不再恒空的根。
 func TestHookServeSessionContextRecordsSnapshot(t *testing.T) {
 	root, _ := initProject(t)

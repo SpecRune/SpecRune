@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// 反馈行与进度阵列的统一出口（§20 反馈行语法 / design.md §4）。
+// 反馈行与进度阵列的统一出口（req:cli-contract#cli-interaction-style 反馈行语法 / design.md §4）。
 //
 // 全部 ✓/✗ 反馈行必须走这里，禁止调用点自造格式；
 // 「警告: 」「说明: 」等既有文案前缀由调用方携带——本包只负责
@@ -14,7 +14,7 @@ import (
 // OkMark 带成功色的成功符号（绿 ✓，ASCII 档为 +）。
 func (e *Env) OkMark() string { return e.OkText(e.Sym(SymOK)) }
 
-// OK 成功反馈行：绿 ✓ + 默认色文本 + 实体名 bold（§20）。
+// OK 成功反馈行：绿 ✓ + 默认色文本 + 实体名 bold（req:cli-contract#cli-interaction-style）。
 // entity 非空时以「: entity」接在文本后——格式串里不要再放实体占位。
 func (e *Env) OK(entity, format string, args ...any) {
 	line := e.OkMark() + " " + fmt.Sprintf(format, args...)
@@ -30,7 +30,7 @@ func (e *Env) OKf(format string, args ...any) {
 	e.Println(fmt.Sprintf(format, args...))
 }
 
-// ERR 错误反馈行：红 ✗ + 整行红 + 「错误: 」前缀锚点（§20）。
+// ERR 错误反馈行：红 ✗ + 整行红 + 「错误: 」前缀锚点（req:cli-contract#cli-interaction-style）。
 // 整行红是刻意的：错误行必须在余光里先于文字被识别。
 func (e *Env) ERR(format string, args ...any) {
 	e.Println(e.Danger(e.Sym(SymErr) + " 错误: " + fmt.Sprintf(format, args...)))
@@ -47,7 +47,7 @@ func (e *Env) Warn(format string, args ...any) {
 // 这是本任务唯一的「数量」渲染器：任务级完成度只能从子任务派生
 // （TaskSummary 无百分比字段），而 1■=1项 比百分比刻度更精确——
 // 百分比会把 7/12 和 8/12 压成同一格数，与 ISOTYPE「重复表数量」的
-// 忠实度相悖。契约见 §20.2（已同步删去 20% 刻度条款）。
+// 忠实度相悖。契约见 req:cli-contract#cli-style-contract（已同步删去 20% 刻度条款）。
 func (e *Env) Items(done, total int) string {
 	if total <= 0 {
 		return ""

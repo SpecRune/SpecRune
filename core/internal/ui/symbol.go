@@ -30,7 +30,7 @@ var symbolTable = [...]struct{ uni, ascii string }{
 }
 
 // Sym 返回当前符号集下的符号字面量。零 ANSI 档不影响符号选择：
-// NO_COLOR 下层级由符号形状承载（§20），非 TTY 才退到 ASCII 列。
+// NO_COLOR 下层级由符号形状承载（req:cli-contract#cli-interaction-style），非 TTY 才退到 ASCII 列。
 func (e *Env) Sym(s Symbol) string {
 	if s < 0 || int(s) >= len(symbolTable) {
 		return ""

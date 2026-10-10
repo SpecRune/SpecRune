@@ -9,7 +9,7 @@ import (
 	"charm.land/huh/v2"
 )
 
-// 交互组件（§20.2）：用 Bubble Tea 生态的 huh 表单实现，不自研输入循环。
+// 交互组件（req:cli-contract#cli-style-contract）：用 Bubble Tea 生态的 huh 表单实现，不自研输入循环。
 //
 // 2026-09-27 修订背景：自研的 raw 模式重绘勾选框与逐行读单选，手感明显劣于
 // 成熟 TUI 组件，而自研输入循环还要自己承下光标、宽度、终端状态的长尾。
@@ -94,7 +94,7 @@ func (e *Env) checkboxForm(header string, items []CheckItem, chosen *[]string) *
 // Select 弹一个单选列表，返回选中项下标；拿不到选择返回 -1。
 //
 // 非交互 stdin（管道/重定向/测试注入）直接返回 -1，由调用方决定回退
-// （安全兜底或显式报错），绝不挂住等输入（§20.2）。
+// （安全兜底或显式报错），绝不挂住等输入（req:cli-contract#cli-style-contract）。
 func (e *Env) Select(in io.Reader, message string, items []Option, defaultIdx int) int {
 	if !isTTYReader(in) || len(items) == 0 {
 		return -1
@@ -129,7 +129,7 @@ func (e *Env) selectForm(message string, items []Option, defaultIdx int, chosen 
 }
 
 // newForm 组装单组表单：接本仓主题、绑定输出流、inline 渲染
-// （不传 tea.WithAltScreen——§20.3 明确不进入备用屏）。
+// （不传 tea.WithAltScreen——req:cli-contract#cli-style-non-goals 明确不进入备用屏）。
 // 输入流由调用方按需接（WithInput），测试驱动模型时不接。
 func (e *Env) newForm(field huh.Field) *huh.Form {
 	form := huh.NewForm(huh.NewGroup(field)).WithTheme(e.theme())

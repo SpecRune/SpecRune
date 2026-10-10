@@ -43,7 +43,7 @@ prose:
 - `NOT_FOUND` — you looked, and the thing genuinely is not there.
 - Investigating an external repository? `sources[].path` may be an
   `http(s)://` permalink that embeds the rev; then `revision` records that
-  repository's rev (§51; the doctor skips existence checks for URLs).
+  repository's rev (req:sessions-memory#session-record-authoritative; the doctor skips existence checks for URLs).
 
 Pick exactly one. A claim with no entry in `sources` is not a fact: cite it,
 downgrade the status, or drop it — never dress a guess up as a conclusion, and

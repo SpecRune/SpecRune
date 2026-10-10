@@ -56,7 +56,7 @@ func (a *App) requireInteractive(command string) error {
 // 帮助
 // =============================================================================
 
-// lifecycleHelp 打印四条生命周期命令的用法（§14：帮助路径不得触发执行）。
+// lifecycleHelp 打印四条生命周期命令的用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 //
 // 四条命令各自的选项段分开写、只有 `--repo` 与帮助令牌这段是真的共享——
 // 把四条合成一段会让每条命令的选项和自己的行为对不上号，而帮助文本一旦
@@ -180,7 +180,7 @@ func homedirGuardMessage(command string) string {
 
 func (a *App) cmdUpdate(args []string) error {
 	flags := parseArgs(args, "dry-run", "force", "skip-all", "create-new", "allow-downgrade", "migrate", "yes", "help", "h")
-	// §14「帮助路径不得触发执行」：短路必须落在**任何**副作用之前。update 会
+	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」：短路必须落在**任何**副作用之前。update 会
 	// 剪写清单、建备份、改模板、写版本戳与 .gitattributes——「敲了 --help 却把
 	// 项目改了」是这里最坏的一种失控，所以位置紧跟 parseArgs，在 repoRoot、
 	// stat 与一切写盘之前；help 的用户要的是用法，不是「当前目录不是一个

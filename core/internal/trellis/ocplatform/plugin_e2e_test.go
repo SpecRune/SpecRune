@@ -4,7 +4,7 @@ package ocplatform
 // testdata/e2e/harness.mjs，假 CLI 在 testdata/e2e/fake-specrune-cli.sh）。
 //
 // 为什么 plugin_contract_test.go 的文本断言不够：那些钉的是「某段代码在不在」，
-// 钉不住「子会话一轮到底收到什么块」。需求规格 §32 的病灶是行为级的——子代理
+// 钉不住「子会话一轮到底收到什么块」。req:injection-runtime#workflow-state-consistency 的病灶是行为级的——子代理
 // 会话收到「Status: no_task + 先 task create」建任务引导，而同一块注入里
 // ACTIVE TASKS（全局口径）显示任务在册。两套口径同块矛盾，只有把插件装进假宿主
 // 里真跑一轮才看得见。本文件补的正是这个。

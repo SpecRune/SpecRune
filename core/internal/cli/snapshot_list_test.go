@@ -7,7 +7,7 @@ import (
 	"specrune/internal/trellis"
 )
 
-// TestSnapshotListLabelsLegacyRecordsAsSubagent 钉住 §27 的类型展示（验收标准 4）：
+// TestSnapshotListLabelsLegacyRecordsAsSubagent 钉住 req:injection-runtime#per-round-session-snapshot 的类型展示（验收标准 4）：
 // snapshot list 必须把 Kind=="session" 标成「会话」，其余（含升级前无 Kind 的
 // 旧记录）标成「子代理」——旧记录不能在列表里变成空白或被误标类型。
 func TestSnapshotListLabelsLegacyRecordsAsSubagent(t *testing.T) {

@@ -5,7 +5,7 @@
 
 ---
 
-## 核心契约：读兼容，写隔离
+## 核心契约：读兼容，写隔离 {#read-compat-write-isolation}
 
 - **能读（只读不改）**：`.specrune/spec|tasks|workspace/`、`config.yaml`、
   `workflow.md`、`implement.jsonl` / `check.jsonl`、各宿主本地会话记录。
@@ -15,7 +15,7 @@
   日志），写路径全部经 `trellis/paths.go` 收敛。整目录可删并自动重建。
 - **「自写不进 `.specrune/spec/`」有例外，且依据是代码不是直觉**：`specrune init` 本就
   往 `.specrune/spec/` 写工具生成的 index 与指南模板，`task archive` 也会往规范树的
-  `decisions` 分区写决策留痕（需求规格 §44.2，该目录由归档动作按需创建，此处刻意
+  `decisions` 分区写决策留痕（req:task-workflow#writeback-storage-alignment，该目录由归档动作按需创建，此处刻意
   不写成完整路径——`speccheck` 会把不存在的反引号路径判为悬空引用）。两条依据：
   ① `manifestprune.go` 的 `ProtectedPaths` 已把 `.specrune/spec` 列为**用户数据**，
   模板更新与迁移都不得触碰——它本来就是被保护的一等公民，不是「上游的地盘」；
@@ -25,9 +25,9 @@
   就真的没了。混淆这两类是本节最常见的误读。
 - ~~**自写（跨仓库）**：套接字、pid、令牌、注册表落用户级目录，不进任何仓库。~~
   **已随守护进程删除（2026-09-27）**——「跨仓库自写数据」这一整类不存在了：写路径只剩
-  仓库内 `.specrune/.state/` 一层（需求规格 §10.4 墓碑 / §26.1）。
+  仓库内 `.specrune/.state/` 一层（req:engineering#runtime-directory-retired 墓碑 / req:architecture#injection-bridge-process-shape）。
   ~~外加 `.specrune/.runtime/` 下的缓存失效哨兵文件~~ **该哨兵也随 per-call 改写删除**
-  （需求规格 §26.3：无进程内缓存、无 TTL、无哨兵失效）。
+  （req:architecture#bridge-no-cache：无进程内缓存、无 TTL、无哨兵失效）。
   > **2026-10-05 修正**：本条上一版把哨兵文件列为**现存**的第二条写路径。
   > 实测 `rg "哨兵" core/internal -g '!*_test.go'` 的**全部命中都是注入哨兵注释**
   > （`trellis/context.go:186` 的 `InjectionSentinel`、`trellis/workflow.go:469-470`），
@@ -38,7 +38,7 @@
 反例（曾在评审中被否）：为迁移省事直接写上游文件与字段——格式从此与上游
 0.7.x 锁死，且 ablate（抹掉全部痕迹）无法区分哪些文件是本工具写的。
 
-## 消融项目锁（`trellis/ablationstore.go`）
+## 消融项目锁（`trellis/ablationstore.go`） {#ablation-lock}
 
 消融是本工具唯一会**批量移动/删除用户文件**的操作，所以这把锁的失败方向是
 不对称的：**误放并发**（两消融同时进入、后者覆盖前者的暂存区）远比
@@ -74,7 +74,7 @@
   曾经正是靠两条 `t.Skip` 让 `pidAlive` 恒为 false 的缺陷在 Windows 上长期
   隐形（记录在案的经过见 [index.md](./index.md) 疑似缺陷表）。
 
-## SQLite：只读读取器（`internal/mem/sqlite.go`）
+## SQLite：只读读取器（`internal/mem/sqlite.go`） {#sqlite-reader}
 
 **策略细节以 [memory-guidelines.md](./memory-guidelines.md) §5 为准**
 （三条策略、DSN 转义、指纹与三轮流程、写禁令）——`mem` 是它的归属包，
@@ -92,7 +92,7 @@
 > `memory-guidelines.md` §5 内容重叠。**归属包是 `mem`**，规范只留一份；
 > 跨包读者从本节跳过去。留在这里的唯一独有事实是驱动选型与 CGO 约束。
 
-## 清单剪枝与迁移（`trellis/manifestprune.go`、`trellis/rename.go`）
+## 清单剪枝与迁移（`trellis/manifestprune.go`、`trellis/rename.go`） {#manifest-prune-migration}
 
 - **迁移的 `From` / `To` 按前缀保留**（`key == root || strings.HasPrefix(key, root+"/")`）；
   **模板 `known` 键保持精确匹配**。两套放宽度不共用——2026-09-24 的教训：
@@ -114,7 +114,7 @@
   先剪枝（落盘）再分析，`hashes = prune.Hashes` 把剪枝结果喂给分析；剪枝规则 1 恒保留
   `.specrune/`。于是「差集不进任何写盘路径」这句话**只对 `.specrune/` 成立**——非
   `.specrune/` 的键被剪枝 persist 掉（撤销 uninstall 的 unlink 授权，方向安全）。
-  这是既有交互，不要为了「让报告覆盖更全」去调顺序：§46.4 的 uninstall 安全边界比那点
+  这是既有交互，不要为了「让报告覆盖更全」去调顺序：req:scope#manifest-diff-report-only 的 uninstall 安全边界比那点
   覆盖面重要。
 - **剪枝的告知必须逐条，不能只有计数。** 非 `.specrune/` 的孤儿走不到差集报告，剪枝的报告
   是它们**唯一**的出口；剪枝又是写盘动作，所以只打「剪掉 N 条」等于一个看不见的写盘。
@@ -122,7 +122,7 @@
   出口，标记 `·` 与差集报告一致；剪枝在 ablate 是 `Persist=false`，所以那处的措辞必须
   保留「在内存里」。
 
-## 差集：清单有、模板集没有（`trellis/updater.go`）
+## 差集：清单有、模板集没有（`trellis/updater.go`） {#manifest-diff}
 
 **清单与模板集合的覆盖面必须一致。** `AnalyzeChanges` 的分类循环遍历的是模板集合的
 key，所以「清单有、模板集没有」的路径走不到任何分支——它对 update 完全隐形，直到
@@ -131,8 +131,8 @@ uninstall 按清单逐条 unlink 才第一次被碰到。该缺陷已发作两�
 完整路径，否则 speccheck 会把不存在的反引号路径判为悬空引用），两次都靠人工审计发现。
 
 - **`NoLongerDistributed` 是唯一不来自模板集合的桶**，必须单独计算；差集**只报告，
-  不自动清理**（清单是所有权记录，删条目等于撤销 uninstall 的删除授权，需求规格 §46.4）。
-- **差集 ≠ 孤儿。** 三类键必须排除，理由与后果见需求规格 §46.3：`update.skip` 覆盖、
+  不自动清理**（清单是所有权记录，删条目等于撤销 uninstall 的删除授权，req:scope#manifest-diff-report-only）。
+- **差集 ≠ 孤儿。** 三类键必须排除，理由与后果见 req:scope#manifest-diff-exclusions：`update.skip` 覆盖、
   **待执行**迁移的 `from` 覆盖（不豁免 `to`，见上）、受保护 / `hashExcludePatterns` 路径。
 - **`update` 的模板集合只有一处组装**：`trellis.UpdateTemplateSet(cwd)`。守护测试
   （差集必须为空）读真实清单 × **这个函数**，不另拼一份——两份模板集合漂移的后果
@@ -201,7 +201,7 @@ agents 目录条目，位于 `.specrune/` 之下）也早已不存在：该目�
 #### 对外措辞的三条硬约束
 
 - **不得断言清单条目的所有权。** 说「本工具曾分发过」对「只是躺在盘上被扫进去」的
-  那一类是**假话**（需求规格 §46.5 第 4 条）。
+  那一类是**假话**（req:scope#manifest-diff-wording 第 4 条）。
 - **`.specrune/` 侧剪枝条目的后果必须单独说。** 调用点自己的注记是「磁盘上的副本原地
   保留」，那句话对 `.specrune/` 侧条目是**假的**（它们照样被整树删掉/搬走）。用户读
   dry-run 正是为了判断「哪些东西我得先抢救」，一句假话足以让他错过唯一一次警告。
@@ -219,13 +219,13 @@ agents 目录条目，位于 `.specrune/` 之下）也早已不存在：该目�
 这条测试有效的前提。
 
 
-## YAML：自写子集解析器（`trellis/yaml.go`）
+## YAML：自写子集解析器（`trellis/yaml.go`） {#yaml-parser}
 
 config.yaml 与 frontmatter 只用到注释、标量、缩进嵌套、块/内联序列、引号字符串、
 布尔整数。**不支持的形态（多行标量、锚点别名、标签）明确报错而非静默出错**。
 禁止引入第三方 YAML 库——`gopkg.in/yaml.v3` 维护不活跃，已裁决不用。
 
-## 模板与清单的落盘格式
+## 模板与清单的落盘格式 {#template-manifest-format}
 
 - 模板内容有 hash 登记（`trellis/templatehash.go`），update 靠它做三向合并——
   改模板落盘格式先动这里。

@@ -11,13 +11,13 @@ import (
 	"time"
 )
 
-// dispatch.go 实现 `specrune dispatch`（需求规格 §50）：research 派发底单
-// 落盘。§47.1 登记表是调查员的自报（它说自己翻了什么），自报无对账就是笔
+// dispatch.go 实现 `specrune dispatch`（req:injection-chain#research-package-priority）：research 派发底单
+// 落盘。req:cli-commands#option-registration-background 登记表是调查员的自报（它说自己翻了什么），自报无对账就是笔
 // 糊涂账；底单是 core 记的另一本——派发时塞给它什么，白纸黑字。两本账的
 // 交叉核对（漏报检测）不在本文件，待后续。
 
-// DispatchRecord 是一张派发底单（§50.2）。PriorityPkgs 是本次派发的
-// 主题优先包（§57，--package 显式 ∪ slug 提升后的有效集），落盘供两本
+// DispatchRecord 是一张派发底单（req:injection-chain#research-package-priority）。PriorityPkgs 是本次派发的
+// 主题优先包（req:injection-chain#research-package-priority，--package 显式 ∪ slug 提升后的有效集），落盘供两本
 // 账对账；Path/Warnings 是给 CLI 的派生信息，不进 JSON。
 type DispatchRecord struct {
 	Slug         string          `json:"slug"`
@@ -51,20 +51,20 @@ type DispatchDrop struct {
 	Reason string `json:"reason"`
 }
 
-// dispatchSlugRe 是 slug 的安全字符集（§50.1）。校验放在 trellis 层而不是
+// dispatchSlugRe 是 slug 的安全字符集（req:injection-chain#research-package-priority）。校验放在 trellis 层而不是
 // 只靠 CLI：Dispatch 是导出函数，slug 直接拼进落盘路径，含 `/` 或 `..`
 // 就是一次写穿——路径沙箱与 context.go 的 ResolveTaskRef 同一条纪律。
 var dispatchSlugRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// dispatchSegRe 是 slug 的段分隔符（§57）：主题命名习惯用 - 连接，
+// dispatchSegRe 是 slug 的段分隔符（req:injection-chain#research-package-priority）：主题命名习惯用 - 连接，
 // _ 与 . 也接受，切出的段恰为规范包名即提升。
 var dispatchSegRe = regexp.MustCompile(`[-_.]`)
 
 // Dispatch 为一次 research 派发落底单，返回底单记录（Path 为绝对路径）。
 // 清单来自一次真实的 CompileContext(agent=research)——底单与快照同源同刻
 // （compile 本就无条件落快照），不另造清单构造逻辑。explicitPriority 是
-// CLI 层 --package 的显式声明（§57）；slug 含包名段的自动提升在此合并。
-// 同 slug 重复派发覆盖前单：补发场景（§47.3）下报告只对最后一单，
+// CLI 层 --package 的显式声明（req:injection-chain#research-package-priority）；slug 含包名段的自动提升在此合并。
+// 同 slug 重复派发覆盖前单：补发场景（req:cli-commands#spec-side-options-registered）下报告只对最后一单，
 // 历史轮次在快照链里可溯。
 func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (DispatchRecord, error) {
 	if !dispatchSlugRe.MatchString(slug) {
@@ -87,7 +87,7 @@ func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (Dispat
 		priority = []string{}
 	}
 
-	// agent=research 的编译不需要活跃任务指针，但底单必须有任务（§50.1：
+	// agent=research 的编译不需要活跃任务指针，但底单必须有任务（req:injection-chain#research-package-priority：
 	// 底单的价值在于与任务 research/ 对账），上面已解析出 taskDir。
 	res, cerr := CompileContext(CompileParams{
 		RepoRoot:     repoRoot,
@@ -197,7 +197,7 @@ func latestDispatchPriority(repoRoot, taskDir string) ([]string, string) {
 }
 
 // slugPriorityPkgs 把 slug 的分隔段（-_. 切开）恰为规范包名的提升为
-// 优先包（§57）：desktop-remote-terminal → desktop。slug 是调查主题的
+// 优先包（req:injection-chain#research-package-priority）：desktop-remote-terminal → desktop。slug 是调查主题的
 // 自由命名，段名撞上包名即为最强主题信号。
 func slugPriorityPkgs(repoRoot, slug string) []string {
 	known := specPackageNames(repoRoot)

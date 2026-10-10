@@ -1,0 +1,243 @@
+# 子代理
+
+## 子代理运输层多扩展兼容：GG+NB 双适配器（2026-09-30 追加） {#subagent-transport-compat}
+
+### 背景与裁决 {#transport-background-decision}
+
+pi 生态存在多种互不兼容的 subagent 扩展，用户基数差异悬殊（周下载，2026-09-22~28，
+api.npmjs.org）：`pi-subagents`（nicobailon，下称 NB）185,674、`@gotgenes/pi-subagents`
+（下称 GG）2,757、`pi-subagents-lite`（下称 Lite）545。v0.1.1 以来的运输层只认 GG 的
+`Symbol.for` 服务接缝，装 NB 的头部用户被挡在门外。本节裁决：**运输层可插拔**——扩展
+内置 `SubagentTransport` 接口，GG 与 NB 各挂一个完整适配器；Lite 与裸装报错引导；
+不做内建兜底运输（v0.1.1 否决过的自研 spawn 链路不复活，req:scope#confirmed-decisions）。
+
+探测看接缝、不看工具名：NB 与 GG 的模型工具同名 `subagent`（参数还不同：`task` 对
+`prompt`），工具名判别必然误判。三包同时安装会冲突（同类工具互抢），适配层按「探测到
+哪个用哪个」设计，不尝试同时驱动多家。
+
+### 探测顺序与降级（字面量契约之一） {#transport-probe-order}
+
+每次派发现场探测（`resolveTransport`），顺序：
+
+1. **GG**：`globalThis[Symbol.for("@gotgenes/pi-subagents:service")]` 可取且含 `spawn`
+   方法 → GG 适配器。**禁止缓存探测结果**：GG 在任一 in-process 子会话关停时会
+   unpublish 共享服务且无再发布路径（2026-09-30 实测，接缝在本进程内永久失效直至重启
+   pi），服务可在会话中途消失。
+2. **NB**：向 `pi.events` 发 `subagents:rpc:v1:request` 信封 `{version:1, requestId,
+   method:"ping", params:{}}`、在 `subagents:rpc:v1:reply:<requestId>` 得 `version:1`
+   回信（或此前收到过 `subagents:rpc:v1:ready` 就绪广播）→ NB 适配器。**正探测结果可按
+   会话缓存**：该接缝由宿主事件总线介导，不会被模块状态拆除；负结果不缓存（NB 可能
+   稍后才加载完）。缓存与 ping 广告的能力位（当前只取 `capabilities.status`，决定要不要
+   做轮询兜底）同寿命，均在 `session_shutdown` 复位；非标准宿主（RPC / 长期进程）不发
+   shutdown 时，能力位可能跨会话残留——它只影响「省一次轮询往返」，错判方向是少查而非
+   谎报，代价可控。
+3. **降级文案按成因归因**（同一个「探测不到」至少三种成因）：
+   - 活动工具含 GG 专属工具（`get_subagent_result` / `steer_subagent`）而服务符号不可
+     取 → 「GG 已知缺陷：本进程内有子代理结束过，服务已被撤销；重启 pi 可恢复，或改用
+     NB」；
+   - 活动工具含 `Agent`（Lite 的工具面）→ 「pi-subagents-lite 暂不受支持」，引导改装
+     NB 或 GG；
+   - 都不是 → 「未安装」，附两条安装命令：
+     `pi install npm:@gotgenes/pi-subagents`、`pi install npm:pi-subagents`。
+
+### 两适配器的接缝契约（字面量契约之二） {#transport-adapter-seam}
+
+**GG（现状下沉，行为不变）**：
+
+- 服务键：`Symbol.for("@gotgenes/pi-subagents:service")`；发现走 `globalThis`，不走
+  动态 import（扩展在项目目录，模块解析看不到 agent 级 npm 树）。
+- spawn：服务 `spawn(type, prompt, { foreground: true, description })`，立即返回 id；
+  foreground 绕过并发队列、由 GG 内联渲染进度。
+- 终态事件：完成走复数前缀的 `subagents:completed`，失败走 `subagents:failed`；payload
+  至少 `{id, status, result?, error?}`。进度事件 `subagents:started`。终态事件订阅必须
+  先于 spawn（同一轮事件循环内同步完成，事件派发不能插进中间）。
+- 状态查询：服务 `getRecord(id)` 500ms 轮询兜底；中止：服务 `abort(id)`。
+- **终态词表（七值全收）**：`queued|running|completed|steered|aborted|stopped|error`。
+  `steered` 是终态但非错误——事件路径它走完成通道；事件丢失退化为纯轮询时，终态集合
+  若漏了它，等待会悬挂到 timeout（2026-09-30 顺手修复的悬挂缝隙）。归一：`completed`
+  与 `steered` → completed；`error` → failed；`aborted`/`stopped` → aborted。
+
+**NB（新增）**：
+
+- RPC 通道（版本化）：请求 `subagents:rpc:v1:request`，回信
+  `subagents:rpc:v1:reply:<requestId>`，就绪广播 `subagents:rpc:v1:ready`。请求信封
+  `{version:1, requestId, method, params}`，回信 `{version, requestId, success,
+  data|error{code,message}}`。本适配器用到的方法面：`ping`（探测）、`spawn`
+  （**仅异步**——前台语义由等待编排达成，不阻塞主进程）、`status`（轮询兜底）、
+  `stop`（中止，即发即忘）。
+- 生命周期事件（**单数**前缀，与 GG 的复数前缀相向）：`subagent:async-complete`
+  （终态）、`subagent:async-started`（进度）。事件与轮询按 run id 匹配，run id 取自
+  spawn 回信。
+- **接缝形状（2026-09-30 实机实测；原始载荷取证见任务 `research/nb-real-shapes.md`）**：
+  NB 载荷没有稳定文档，但当前版本的四处形状是确定的，按此实现并保持防御式：
+  - **spawn 回信**：`data` 顶层只有 `text` 与 `details`，**run id 在
+    `data.details.runId`**（顶层无 `runId`/`id`；`details.asyncId` 是异步句柄，
+    与 run id 不是一回事）。初版按顶层 `data.runId` 取 id，真机上把**跑成功**的
+    run 同步抛成 `spawn reply carried no run id`，成功误报为失败。
+  - **终态事件 `subagent:async-complete`**：终态词在**顶层 `state`**（实测
+    `"complete"`，配 `success:true`），**没有 `outcome` 字段**；run id 在 `id` 与
+    `runId` 两个同值键。产出口径取 `results[].output`——顶层 `summary` 带
+    `"<agent>:\n"` 前缀，只作文案兜底。
+  - **status DTO**（请求参数实测用 `{runId}` 定位 run）：终态证据分散在三处，
+    判定顺序即优先级——`asyncSnapshot.runs[].state`（先按 run id 匹配）→
+    `details.results[]`（含 `success:false` 即 failed，否则取产出）→
+    `details.lifecycleStatus.processTerminal`（进程退出证明，状态词表
+    `pending|observed|unknown|not-started`）。
+  - **ping 广告**：本扩展只消费 `capabilities.status`（决定要不要做 status 轮询
+    兜底），其余能力位（`asyncSpawn`/`steer`/`stop`/`resume`/
+    `processTerminalProof`/`cost`）与 `events` 通道自述本版不读。
+- **终态判别读状态词体系**；`success:false`（run 级失败标志）与 `timedOut:true`
+  （时间/轮次上限软失败）映射为 failed 并附 error 说明；`success:true` **不**作成功
+  证据（它也可能只表示「这次调用成功」而非「这个 run 成功」）。判定不了终态就不判
+  ——留给轮询路径在一个轮询周期内收敛，宁多等 500ms 不误判成败。
+- **进程已 `observed` 但读不出任何成败词**：按 **failed** 收敛，并注明「结果不可读」。
+  这是唯一允许「无成败证据也收敛」的情形：不收敛就是无限等到超时，谎报成功则把
+  失败当交付——两者都不可接受。其余读不出词的情形一律不判。e2e 用例 21 钉住这条
+  （删掉该支即退化为与合法超时不可区分的干等，req:subagents#transport-guard）。
+
+**接口前提（递归闸门）**：`SubagentTransport` 的实现必须保证其子会话可被 session_start
+的 `parentSession` 判据识别（GG 与 NB 的进程内子会话都经 `newSession({parentSession})`，
+判据成立）；实现做不到时自行承担递归风险并在适配器内另设闸门。闸门本身（宁漏关不误关、
+读失败按主会话处理）不改。
+
+### 状态归一与结果呈现（不变量） {#transport-state-normalization}
+
+- 接口只出口扩展自有四值词表：`completed / failed / aborted / timeout`；各包词表
+  （GG 七值、NB run 工件体系）关进各自适配器。
+- `timeout` 由通用等待编排自管（GG/Lite 无时间超时、NB 有但接口不同，自管是唯一公共
+  项）；除 `completed` 外工具结果一律 `isError: true`（req:injection-chain#subagent-dispatch 超时语义不变）。
+- 工具结果 `details` 形状不变：`{kind, state, agent, subagentId, snapshotId, task}`；
+  tool_result 钩子的 isError 映射消费的仍是 `details.state`。
+- **超时/中止的 250ms 抓取窗口**：到点先 `abort`，再给一轮限时回读补部分产出
+  （与改造前 `getRecord` 无条件回传的行为一致）。窗口内若真实终态抢先到达，如实按真实
+  终态呈现（如 `completed`）比盖 `timeout` 更准。回读必须区分「记录在但未终态」与
+  「取不到记录」——用 `terminal` 标志表达，不拿 `null` 兼表两义（拿 null 判会让跑到
+  一半的产出被静默丢弃，2026-09-30 质检修掉的回归）。
+
+### agent 定义（三家交集） {#transport-agent-definition}
+
+`.pi/agents/*.md` 与 `~/.pi/agent/agents/*.md` 是 GG/NB/Lite 三家共同的扫描位置（同名
+优先级一致：项目 > 用户 > 内置），文件名即类型名。frontmatter 收敛为三家交集字段的
+**扁平标量**：`name / description / tools / model / thinking / max_turns`——GG 的解析器
+是真 YAML，Lite 是朴素解析器，交集字段必须保持扁平（禁用 `|` 块标量等 YAML 专有写法）；
+正文即 system prompt。工具约束由所探测适配器的扩展原生加载，SpecRune 只做校验 + 缺定义
+报错。Lite 虽不进本期运输，定义层不排它。
+
+### 守护机制 {#transport-guard}
+
+- `core/internal/cli/pi_extension_bridge_test.go` 按既有文本断言模式补：接口存在、
+  接缝字面量集中在常量区（每个字面量全源恰一次，其余引用常量）、探测顺序（GG 先于
+  NB）、`steered` 在终态集合、两条安装命令与 Lite 点名在场、GG 探测无缓存。
+- agent 定义交集由文本断言守护：frontmatter 字段 ∈ 交集集合、无块标量写法。
+- 派发编排的 e2e 模拟入库为可复现回归资产：
+  `core/internal/trellis/piplatform/extension_e2e_test.go` 驱动
+  `testdata/e2e/harness.mjs`（假宿主/假事件总线/假 CLI/假 NB，23 条断言），经 Node
+  type-stripping 直接加载扩展源码。覆盖事件路径、纯轮询收敛、超时保留部分产出、
+  三态降级、NB rpc 全链路、CLI 会话键传递。逐例清服务符号 + `session_shutdown`
+  隔离防串味（缺 `SPECRUNE_BIN` 等前提即前置失败，不允许退回真 `specrune` 造成假象）。
+  node 缺失或 <22.6 时跳过（版本闸门有表测防放宽）；假 CLI 是 POSIX sh，Windows 上跳过。
+  历史实证：它抓出了超时丢部分产出与 `steered` 守卫假通过两个真实缺陷。
+  2026-09-30 补充：假 NB 对端的夹具已按实机形状对齐（spawn 回信 run id 只在
+  `data.details.runId`、`async-complete` 用 `state`+`results[].output`、status DTO 用
+  `details.lifecycleStatus`/`asyncSnapshot.runs[]`、ping 广告 `capabilities.status`）。
+  夹具与现实脱节等于让全绿的回归资产为错误形状背书——比没覆盖更坏。两条新断言钉住
+  本次错位：19 号（run id 只在 `details` 时仍派发成功）、20 号（只有 `state` 即收敛，
+  产出取 `results[].output` 而非带前缀的 `summary`）。
+
+### 非目标 {#transport-non-goals}
+
+- 不适配 Lite（零程序化接缝，报错引导）、`@henryqw/pi-subagent`（周下载第二梯队，
+  后续候选）、上游 tintinweb 变体。
+- 不做内建兜底运输（官方示例的子进程模式）；不假设可同时驱动多家扩展。
+- 不动 Go core、hook-serve 桥、OpenCode 插件、ChildSessionGate 判据、ContextCompiler
+  契约、`specrune context compile` CLI 契约（req:architecture#injection-bridge-process-shape 的逐轮路径与预算表不受影响）。
+
+本节按 §N 只追加规则新增。
+
+---
+
+## Codex 宿主接入（2026-09-29 追加） {#codex-host-integration}
+
+### 范围与资产 {#codex-scope-assets}
+
+`specrune init --codex`（也接受 `--platform codex`，可与 Pi / OpenCode 多选）安装
+项目级 `.codex/hooks.json` 与 `.codex/agents/specrune_{implement,check,research}.toml`。
+技能继续只落共享根 `.agents/skills/`；Codex 原生发现该目录，不复制副本。
+Codex 子代理继承当前模型与权限，不在模板里锁定模型或放宽沙箱。
+
+`hooks.json` 只注册 `SessionStart`、`UserPromptSubmit`、`SubagentStart`，调用同一
+`specrune codex-hook` 原生事件适配入口。它直接调用共享 Go 业务，不经
+Pi/OpenCode 的 `HookBridge → hook-serve` 帧协议，不另起业务子进程。Hook 命令从 PATH 寻找当前单二进制；安装结果须
+明确提示用户在 Codex `/hooks` 审阅并信任项目 Hook。Codex 的信任门禁由宿主
+执行，SpecRune 不代替用户修改信任状态。已有的 `hooks.json` 只增补自有 Hook，
+更新只替换自有 Hook、保留用户 Hook；卸载按命令粒度只擦除 `specrune codex-hook`，保留
+同组用户 Hook 及其组属性；更新将自有命令移至当前模板组，避免重复注册。已有自有 Hook 即使安装时无需改写，也须记入清单；无法解析且未装入
+自有 Hook 的用户配置不认领，也不得通过 update 的哈希修复间接认领。安装幂等性按事件和模板 matcher 判定；缺少预期 matcher 时迁移自有命令，保留同组用户命令及属性，避免重复触发。
+已有 agent 文件跳过写入时，仅对已有清单记录或内容与当前模板一致的文件恢复登记；同名用户文件不认领。
+`codex-hook help/-h/--help` 在读取 stdin 前输出帮助并退出 0，其余非空参数仍属用法错误。
+项目级文件只按模板清单认领；
+`update`、`uninstall`、`ablate/restore` 不得误管 `.codex/` 下其它用户文件。
+
+### 会话与注入 {#codex-session-injection}
+
+Hook stdin 为 JSON 事件，`session_id` 为身份权威，使用
+`ResolveContextKeyFull(Platform="codex", AllowEnvironmentContext=false)`。
+缺身份、未知事件及无关子代理安静返回，不借用环境或其它会话任务。
+从进程工作目录向上查找项目；shell CLI 保留 `CODEX_THREAD_ID` / 显式 context-key 入口。
+`SessionStart` 与逐轮提示不要求模型逐命令传递 context-key；普通 CLI 自动读取唯一的宿主身份。
+CLI 身份优先级为显式 `--context-key` → `TRELLIS_CONTEXT_ID` → 原生身份。
+`TRELLIS_CONTEXT_ID` 保留调用方显式覆盖语义；Pi 的命令级注入必须压过继承的原生变量。
+没有上述显式身份时，原生环境按规范平台收集，平台内保留 session → conversation → transcript
+的优先层级；各平台最高可用层候选按最终 context-key 去重。不同原生身份产生明确的冲突错误，
+提示清理继承环境或显式指定身份，不按变量顺序择一、退回票据或执行相关读写。
+唯一原生身份自动解析；无身份保持原有契约。环境覆盖值即便来自继承也按显式契约使用，
+因此不承诺自动识别任意嵌套宿主：启动内层宿主时应清理外层覆盖，或由内层执行桥重新注入。
+Claude 的 `CLAUDE_ENV_FILE` 桥同时导出 `CLAUDE_CODE_SESSION_ID` 与事件确定的
+`TRELLIS_CONTEXT_ID`，安全引用两个值、替换各自旧行并保留其它环境设置；使后续 CLI
+在继承其它原生变量时仍使用 Claude 当前身份。
+此检查位于 CLI 会话解析边界，Hook 的权威事件身份和插件显式身份不受环境冲突影响。
+不根据项目目录变量或进程名猜测嵌套宿主；Codex 适配器不修改宿主 shell 环境。
+已解析的 context-key 必须贯穿 `packages` 与上下文包范围筛选；
+底层不得重新读取环境选择活跃任务，显式 key 和 Hook/插件传入的身份同样适用。
+`SubagentStart` 的事件身份仅用于父任务编译，不作为子代理自身 CLI 身份交付。
+
+输出使用 JSON `hookSpecificOutput.hookEventName/additionalContext`；诊断使用
+`systemMessage`，业务失败不阻断对话。独立成功内容与诊断可同时交付。
+
+- `SessionStart`：仅交付角色中立的项目入口、规范/技能路径与按需查询命令。
+  startup/resume/clear/compact 同路，不扫描 git/journal，不写会话快照，
+  不指示已经派出的子代理再次派发。
+- `UserPromptSubmit`：仅查询本会话 workflow-state，使用现有 auto/inline 文案。
+  跳过关键字抑制本轮面包屑；不再自动附完整易变上下文，按需通过 CLI 查询。
+- `SubagentStart`：仅三种自有角色调用共享 Go `CompileContext`。
+  implement/check 使用当前会话任务与对应 manifest；research 可无任务，输出规范概览。
+  交付头包含明确角色、任务及 included/truncated/dropped/warnings 状态，
+  `<!-- specrune-codex-context -->` 仅表示收到编译结果，不表示资料完整。
+  截断/丢弃与快照等警告必须进入正文；不重写编译器及其预算/快照协议。
+
+### 输入、执行与输出等待边界 {#codex-input-execution-output}
+
+stdin 解码最多 1 MiB、等待 500ms；收到完整 JSON 对象即可继续，不要求 EOF。
+无效输入安静返回，超时输出诊断。状态调用等待 200ms；编译采用独立 20s
+容错上限（与 Pi 编译调用上限一致，不是延迟目标），不套用逐轮桥默认预算。
+模板宿主超时：启动/逐轮 3s，子代理 30s；真实 stdout 写出设置 1s deadline。
+这些值保留宿主兜底余量，不能保证异常文件系统中的入口定位也按时返回。
+
+等待超时丢弃迟到结果，工作线程不写 App 输出流。业务函数仍无协作式取消，
+已发生的快照写入不回滚；正式 CLI 退出结束剩余 Go 工作，外部子进程清理不作保证。
+不能将本接口当成长寿命进程的可取消调用服务。Pi/OpenCode 仍为按次启动的
+帧协议桥；Codex 为宿主直接启动的单事件命令，不引入常驻进程。
+
+### 子代理交付与恢复 {#codex-delivery-recovery}
+
+代理模板必须先核对角色与任务，已经派出的角色不得按主会话工作流递归派发自己。
+若宿主将长 Hook 输出落盘，先读取宿主明确给出的完整输出文件；预览中的交付标记
+不代表资料完整。随后补读截断/丢弃项及任务 PRD、design、implement 和对应 manifest
+引用的规范。没有注入时，使用父代理明确给出的任务路径；不得从其它会话推测任务。
+缺少必需任务资料时向父代理报告，research 无任务时仍可完成独立调研。
+check 默认只报告，只有父代理明确要求修复才编辑；research 不编辑。
+
+模板不设置 `additionalContextLimit`，沿用宿主默认溢出处理，避免替宿主制定高注入量。
+Go 编译器 `max_total_bytes` 与宿主按 token 估算的交付阈值是两层独立限制。
+宿主版本、信任状态、溢出提示及模型是否遵循恢复步骤须做真实宿主验收；
+CLI/模板测试不能代替该验收。不生成全局 `config.toml` 或强制代理深度、模型及权限。

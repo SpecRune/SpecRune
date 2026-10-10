@@ -5,7 +5,7 @@
 
 ---
 
-## 错误类型分层
+## 错误类型分层 {#error-layering}
 
 ### 1. `UsageError`——调用方式有误，退出码 2
 
@@ -25,7 +25,7 @@ type UsageError struct{ Msg string }
 （`cli/cli.go:419`）在非仓库目录下返回的是**普通 `error`**，走 `cli.go:148`
 那条路 → 退出码 **1**。若用法校验排在它后面，用户在仓库外敲错命令时拿到的是
 「当前目录不是一个 SpecRune 项目」——**报的是环境，不是用法**，agent 会先
-`cd` 再重试一轮（需求规格 §14.2：一次报错即可自我纠错）。
+`cd` 再重试一轮（req:cli-contract#cli-discovery-contract：一次报错即可自我纠错）。
 
 | 校验位置 | 非仓库目录 + 缺参数 | agent 的下一步 |
 |---|---|---|
@@ -73,7 +73,7 @@ if err != nil {
 ```
 
 > **范围**：这条纪律只约束**新增**的用法校验。`set-branch` / `set-scope` 的取值
-> 校验仍在 `requireRepo` 之后（`cli/task.go:1078-1082` 已注明）——需求规格 §35
+> 校验仍在 `requireRepo` 之后（`cli/task.go:1078-1082` 已注明）——req:task-lifecycle#task-cancel-and-setmeta
 > 只改 `set-meta` 的报错形态，不动它们的既有退出码语义。要改是另一次裁决。
 
 #### 另一条退出码纪律：输出形态不改退出码
@@ -89,7 +89,7 @@ house rule 与「结果走json 还是走人话」是**正交**的两件事；把
   会让闸门失效。`silentExit` 的定义（结果已输出、只需退出码）正是它能安全承担这件事
   的前提。
 - **测试判据**：断言**退出码**，不是输出形态；同一份problem 集合下两侧比，而不是拿
-  两个长得不一样的仓库互比。完整三态契约与逐格断言表见需求规格 §45.4 / §45.5。
+  两个长得不一样的仓库互比。完整三态契约与逐格断言表见 req:cli-contract#task-validate-contract / req:cli-contract#exit-code-test-criteria。
 
 > **为什么这条以前不在本文件里**：2026-10-05 之前 house rule 只散落在
 > `cli-command-surface.md` 与需求规格里，「需求规格从未给 `task validate` 的退出码
@@ -146,16 +146,16 @@ var ErrCanceled        = errors.New("交互已取消")                   // ui/p
 > 匹配「非 error 接口」的 target，`go fix` 的 `errorsastype` 会给出编译不过的
 > 建议（见 quality-guidelines.md「已知坏建议」）。
 
-## 降级契约（注入路径硬约束）
+## 降级契约（注入路径硬约束） {#degradation-contract}
 
-依据：需求规格 §26（终态）与 §10.7 的实测数据（超时语义仍成立，载体已变）。
+依据：req:architecture#injection-bridge-percall（终态）与 req:engineering#m0-prevalidation 的实测数据（超时语义仍成立，载体已变）。
 
 - **超时必须真正取消 I/O，不能靠 `context` 竞速**：被放弃的 `Read` 仍会阻塞在系统
   调用上，**那个 goroutine 会一直挂着并占住一条管道**。载体是
   `*os.File.SetReadDeadline`（stdio 管道），不再是 `net.Conn.SetDeadline`。
   **超时即销毁并重起子进程，不在坏流上继续读。**
 - **预算按方法分档，档位表只在 Go 侧**：`session.context` 800ms、其余 200ms
-  （需求规格 §25.2 / §26.2）。**TS 侧不带 deadline 常数**——两个宿主共用同一座
+  （req:injection-chain#budget-tier-contract / req:architecture#bridge-budget-tiers）。**TS 侧不带 deadline 常数**——两个宿主共用同一座
   桥，预算只能有一个来源。扩展侧的 deadline 只是「等不到就降级」的兜底，不是决定
   成败的预算值。
 - **子进程不可用 → 静默降级到微缓存**，无微缓存则跳过本轮注入。
@@ -166,13 +166,13 @@ var ErrCanceled        = errors.New("交互已取消")                   // ui/p
   （`trellis/ocplatform/plugin.ts:386` / `:389-392`，`:328` 注释明说
   「上限 64 条：只为防长会话无界增长，LRU 不做——逐轮覆盖同一 sessionID」）。
   **两侧都不是精确 LRU**：pi 的 `boundedSet` 命中即 `delete`+`set`，淘汰仍弹队首。
-  需求规格 §26.3 与本节上一版的「16 条 LRU」**只覆盖 pi 侧，且「LRU」用词不准**。
+  req:architecture#bridge-no-cache 与本节上一版的「16 条 LRU」**只覆盖 pi 侧，且「LRU」用词不准**。
 - **熔断**：连续 3 次 spawn 失败进入 30s 冷却，冷却期内不重试并显式告警。
 - **上下文获取一次往返**：每个方法在**一个刚起的子进程**里完成「发一帧、读一帧」，
-  随即终止该进程（需求规格 §26.1）。**进程形态以 §26.3 为准——per-call，不是常驻**：
-  「每轮禁止创建进程 / 走已建立的常驻子进程」是 §26.1 之前的写法，已被实测推翻
+  随即终止该进程（req:architecture#injection-bridge-process-shape）。**进程形态以 req:architecture#bridge-no-cache 为准——per-call，不是常驻**：
+  「每轮禁止创建进程 / 走已建立的常驻子进程」是 req:architecture#injection-bridge-process-shape 之前的写法，已被实测推翻
   （缓存 TTL 1s 而轮次间隔秒到分钟，永远命中不了）。每次多付的只有约 18ms 进程启动，
-  换来「长命进程里的状态需要保持新鲜」这整类 bug 结构性消失（§26.3 / §26.4）。
+  换来「长命进程里的状态需要保持新鲜」这整类 bug 结构性消失（req:architecture#bridge-no-cache / req:architecture#bridge-no-resident-state）。
 - **降级也要留日志**：微缓存回退、跳过注入、熔断进入冷却都留 debug 日志，不静默吞。
 
 > **2026-09-27 退役**：「卡死 vs 已死」分治（`net.Error.Timeout()` vs `EOF` → 决定
@@ -181,7 +181,7 @@ var ErrCanceled        = errors.New("交互已取消")                   // ui/p
 > 统一处理。**留下的教训**：长寿命全局进程需要「卡死/已死」分治，而这类复杂度本身就是
 > 「为什么要有一个全局单例」的代价。
 
-## 面向用户的错误消息
+## 面向用户的错误消息 {#user-facing-messages}
 
 - 消息用中文，直接说明原因与可操作动作。点名环境变量、文件路径等具体实体：
   ~~`client.go` 的 `测试态禁止拉起守护进程（SPECRUNE_NO_DAEMON_SPAWN）：测试二进制会递归执行测试套件`
@@ -192,12 +192,12 @@ var ErrCanceled        = errors.New("交互已取消")                   // ui/p
   不静默降级、不透出裸 errno。**该探针随守护进程删除**（stdio 管道无平台能力差异，
   无可探测项）；**做法继续有效**——将来任何「按平台能力分支」的失败都要这样报。
 
-## 本仓库犯过的错（防重犯）
+## 本仓库犯过的错（防重犯） {#past-mistakes}
 
 | 错误 | 教训 |
 |------|------|
-| 超长套接字路径直接 `Listen` | 报错是 `bind: invalid argument`，与长度毫无关联 → **凡是「按路径寻址的本地资源」都要预置长度断言与可操作报错**（实测见需求规格 §10.7）。**2026-09-27**：套接字已随守护进程删除，终态无按路径寻址的资源；但**教训继续有效**，别用裸 errno 说话 |
-| 笼统「连不上就重启」思路 | 卡死会误触发拉起；两种失败可区分就分开处理（§10.7 实测）。**2026-09-27**：该分治随常驻进程退休，见上方退役注 |
+| 超长套接字路径直接 `Listen` | 报错是 `bind: invalid argument`，与长度毫无关联 → **凡是「按路径寻址的本地资源」都要预置长度断言与可操作报错**（实测见 req:engineering#m0-prevalidation）。**2026-09-27**：套接字已随守护进程删除，终态无按路径寻址的资源；但**教训继续有效**，别用裸 errno 说话 |
+| 笼统「连不上就重启」思路 | 卡死会误触发拉起；两种失败可区分就分开处理（req:engineering#m0-prevalidation 实测）。**2026-09-27**：该分治随常驻进程退休，见上方退役注 |
 | 测试二进制走 spawn 链路 | 递归拉起测试套件直至资源耗尽 → 当时的 `SPECRUNE_NO_DAEMON_SPAWN` 闸门；**闸门已随守护进程退休（2026-09-27），根治是父子同生共死**——注入链只拉起自己的子进程，递归拉起在结构上不可能 |
 | 把「有告警」当成「没有产出」 | 决策回写的调用点写成 `if len(warns) > 0 { 只记告警 } else { 收集产物 }`——降级路径**成功写了文件、也发了告警**，于是产物被丢掉、文件永远留在工作区（2026-10-05）。**告警与产出是两个正交维度**：有告警只说明「不完整」，不说明「没有」。判据取产物的实际返回值，不取告警条数 |
 | 把可观测的抽取关在 `else` 分支里 | 决策抽取一度只跑在「`task.json` 存在**且**读成功」的 `else` 里，而「task.json 坏掉/缺失的任务仍然应该被归档」是刻意支持的路径——这类任务于是**静默零留痕且零告警**，全哑。降级可观测（见上）约束的是**每一条**降级路径，不只是「有降级总会有告警」；把某条路径整个跳过，等于该路径不存在 |

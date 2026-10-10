@@ -7,11 +7,11 @@
 
 ---
 
-## 构建与工具链
+## 构建与工具链 {#build-toolchain}
 
 - **唯一入口是仓库根 `Taskfile.yml`**：`task build` / `release`（三平台×两架构矩阵）/
   `test` / `lint` / `clean`。Go 任务统一 `dir: core`。
-- 静态单二进制：`CGO_ENABLED=0 go build -trimpath`（需求规格 §10）；版本号唯一
+- 静态单二进制：`CGO_ENABLED=0 go build -trimpath`（req:engineering#go-engineering-constraints）；版本号唯一
   来源是 `git describe --tags`，经 `-ldflags -X main.version` 注入。忘打 tag
   会出 `0.0.0-dev` 产物——发版清单里打 tag 在 release 之前。
 - 构建产物落仓库根 `bin/`，不进 Go module。
@@ -31,7 +31,7 @@
   `{{exeExt}}` 反映的是**宿主 OS**，在 Linux runner 上会给 linux / darwin 产物
   也加 `.exe`。
 
-## CI 与工具链版本来源
+## CI 与工具链版本来源 {#ci-version-source}
 
 | 事实 | 锚点 |
 |---|---|
@@ -66,7 +66,7 @@
 > **判据**：本地红而 CI 绿（或反之）时，先比对 `golangci-lint version`，
 > 不要先去调规则。
 
-## 静态检查：`go fix` 必跑
+## 静态检查：`go fix` 必跑 {#go-fix}
 
 本仓库工具链（go 1.27）的 `go fix`（cmd/fix）内置了 26 个现代化分析器
 （rangeint、minmax、stringsseq、mapsloop、slicescontains、errorsastype、newexpr
@@ -90,7 +90,7 @@
 - 现代化改写**单独成 `chore:` 提交**（沿用 2d96590 形态），不与功能改动混提，
   便于回溯与还原。
 
-## 静态检查：`golangci-lint` 必过
+## 静态检查：`golangci-lint` 必过 {#golangci-lint}
 
 `go fix` 只覆盖工具链自带的 26 个现代化分析器。另一半静态检查——未检出的错误
 返回值、无效赋值、staticcheck 规则、死代码——此前**没有任何门禁**，全靠人眼；
@@ -168,9 +168,9 @@ linters:
 （不分调用点），别扩到 `os.ReadFile`、`db.Query` 之类真能重试或该报错的地方。
 新增豁免必须同批改本节。
 
-## 依赖纪律：stdlib 优先
+## 依赖纪律：stdlib 优先 {#dependency-discipline}
 
-判断流程与完整选型表见需求规格 §10.3。直接依赖仅 5 个：
+判断流程与完整选型表见 req:engineering#dependency-selection。直接依赖仅 5 个：
 `charm.land/bubbletea/v2`、`charm.land/huh/v2`、`charm.land/lipgloss/v2`
 （TUI 呈现）、`golang.org/x/text`（jscompat 底座）、`modernc.org/sqlite`
 （纯 Go SQLite）。加新依赖必须先回答：stdlib 为什么不够、维护状态如何、
@@ -179,19 +179,19 @@ linters:
 > **2026-09-28 实测（`go mod tidy` 后）**：`fsnotify` 与 `x/sys` 从直接依赖
 > 消失——前者只服务 daemon 的 watcher，后者只服务 platform 包的 peercred 探测，
 > 均随守护进程删除；`x/sys` 仅因 sqlite 依赖链保留为 indirect。缓存失效改用
-> 哨兵文件 mtime 比对（需求规格 §26.3）。数字与 `core/go.mod` 的 require
+> 哨兵文件 mtime 比对（req:architecture#bridge-no-cache）。数字与 `core/go.mod` 的 require
 > 块一一对应，改依赖先改这里。
 
 已被否的选型（防重犯）：
 
 | 被否方案 | 原因 |
 |----------|------|
-| `flag` 包做子命令解析 | 在第一个位置参数后停止解析选项，`task create <title> --slug x` 直接失败 → 手写分发（`internal/cli/cli.go`；需求规格 §10.3） |
+| `flag` 包做子命令解析 | 在第一个位置参数后停止解析选项，`task create <title> --slug x` 直接失败 → 手写分发（`internal/cli/cli.go`；req:engineering#dependency-selection） |
 | 第三方 YAML 库 | 子集解析器约 340 行可控，不支持的形态明确报错 |
 
 命令面未采用任何第三方框架（含 cobra 类）：手写分发已覆盖「子命令 + 位置参数 + 任意位置长选项 + 布尔短选项聚合 + 可重复选项」的现实需求；若将来替换分发器，先写决策笔记并更新本表。
 
-## jscompat 铁律
+## jscompat 铁律 {#jscompat-rules}
 
 任何包需要 JS 语义（完整大小写映射、UTF-16 码元长度、ECMAScript 空白集、
 ISO 毫秒时间戳、UTF-8 容错解码）**必须 import `internal/jscompat`**，禁止就地
@@ -239,7 +239,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 > | `io.go` `Slugify`（任务目录 slug） | `.specrune/tasks/<MM-DD-slug>/` | `İstanbul` → `istanbul` / `i-stanbul` |
 > | `platform.go:45,48` `DetectPlatform` 的 env 路径 | 平台键与**会话键** `.specrune/.runtime/sessions/<key>.json` | `SPECRUNE_PLATFORM=İstanbul` → `istanbul` / `i_stanbul` |
 >
-> 契约见需求规格 §28。两者都配了变异验证：退回 `strings.ToLower` 时
+> 契约见 req:architecture#disk-key-case-mapping。两者都配了变异验证：退回 `strings.ToLower` 时
 > `TestSlugify` / `TestDetectPlatformFullCaseMapping` 的 U+0130 子用例变红。
 >
 > `platform.go` 那处值得单独记：它紧挨着 `platformProjectEnv` 那张**全 ASCII
@@ -255,20 +255,20 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 > 指不出就不许写，改成「待核实」。
 >
 > **2026-10-02 更新**：上表第一行的 `Slugify` 已随「缺省 slug 推导废除」整体
-> 删除（需求规格 §31），`TestSlugify` 变异验证随之退休——slug 一律显式传入、
+> 删除（req:task-lifecycle#task-create-slug-required），`TestSlugify` 变异验证随之退休——slug 一律显式传入、
 > 不经程序化映射，该纪律对任务目录 slug 不再适用。第二行（`DetectPlatform`
 > env 路径）仍然有效，`TestDetectPlatformFullCaseMapping` 是它现存的变异验证。
 
-## 注释与文档约定
+## 注释与文档约定 {#comment-doc-conventions}
 
 - 注释解释**为什么**，不解释做了什么；复杂业务逻辑、模块限制、设计权衡必须注释。
   `internal/mem/sqlite.go` 的包注释（三段式：约束→实测依据→策略）是范本。
-- 引用需求规格用 §N（如 §10.3），指 `docs/需求规格.md` 的节号；行为改动
+- 引用需求规格用 `req:<file>#<slug>`（如 req:engineering#dependency-selection），指 `.specrune/spec/requirements/` 里的锚点；行为改动
   先改规格再改代码。
 - 改机制必须同批写决策记录（会话记录与任务执行记录，格式沿用既有条目），
   写前先检索历史：`rg "<关键词>" .specrune/workspace .specrune/tasks`。
 
-## 分支纪律：禁止直接在 master 上提交
+## 分支纪律：禁止直接在 master 上提交 {#branch-discipline}
 
 **所有新的 Feature / bug 修复必须基于 `master` 开分支进行修改，禁止直接在
 `master` 分支上提交**（2026-10-01 裁决）；**分支成果一律经 PR 合入 `master`，
@@ -290,7 +290,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 - **spec / docs 变更跟随所在分支，不另开分支**（2026-10-05 裁决）。规范更新是
   某次实现或裁决的**后果**，不是独立主题：给它单开 `docs/...` 分支，会把一次
   行为变更的规格修订与其实现拆到两个 PR 里，评审时看不到对应关系。在 feature
-  分支上改行为，就同批把 `docs/需求规格.md` 与 `.specrune/spec/` 的修订提在那个
+  分支上改行为，就同批把需求规格（`.specrune/spec/requirements/`）与 `.specrune/spec/` 的修订提在那个
   分支上，提交信息标 `docs(spec):` 以便与功能提交区分。
 
 ### 合入 master 走 PR（2026-10-09 裁决）
@@ -312,7 +312,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 - **要变成平台强制只有两条路**：升级到 GitHub Pro，或把仓库转为公开。两者都动了
   账户或可见性，需单独裁决，不在本节自动执行。
 
-## 提交前自查
+## 提交前自查 {#pre-commit-checklist}
 
 ```bash
 # 0. 分支闸门：站在 master 上就拒绝自查（见「分支纪律」）

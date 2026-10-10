@@ -1,6 +1,6 @@
 package cli
 
-// §31：slug 是必填输入，缺省 Slugify 推导已废除。这里锁两件事：
+// req:task-lifecycle#task-create-slug-required：slug 是必填输入，缺省 Slugify 推导已废除。这里锁两件事：
 // 缺 --slug 必须报错且文案引导传 slug；报错发生在任何写入之前，
 // 不留下半成品任务目录。
 

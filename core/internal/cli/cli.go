@@ -4,7 +4,7 @@
 // 不经任何跨进程间接层。曾经的「远程优先 / 本地兜底」两跳已随守护进程
 // 删除塌陷为一跳——「一个起不来的常驻进程不该让用户的 Agent 停在原地」
 // 这条硬约束仍然成立，只是现在的形态变成了**结构上根本没有第二个进程**
-// （需求规格 §26.1）。
+// （req:architecture#injection-bridge-process-shape）。
 package cli
 
 import (
@@ -30,14 +30,14 @@ type App struct {
 	Stdin   io.Reader
 	Cwd     string
 
-	// 样式环境（§20）惰性构建：TTY/NO_COLOR/背景色探测在首次输出时做一次。
+	// 样式环境（req:cli-contract#cli-interaction-style）惰性构建：TTY/NO_COLOR/背景色探测在首次输出时做一次。
 	// App 以指针流转不做值拷贝，字段可以安全挂在结构上。
 	uiOut    *ui.Env
 	uiErrEnv *ui.Env
 }
 
-// ui 返回绑定 Stdout 的样式环境（§20：业务代码不手写 ANSI，统一经 ui 出口）。
-// --json 路径不调用本方法——机器输出禁止接触样式层（§20）。
+// ui 返回绑定 Stdout 的样式环境（req:cli-contract#cli-interaction-style：业务代码不手写 ANSI，统一经 ui 出口）。
+// --json 路径不调用本方法——机器输出禁止接触样式层（req:cli-contract#cli-interaction-style）。
 func (a *App) ui() *ui.Env {
 	if a.uiOut == nil {
 		a.uiOut = ui.NewEnv(a.Stdout, a.Stdin, os.Environ())
@@ -151,7 +151,7 @@ func (a *App) Run(args []string) int {
 		return 0
 	}
 	if ue, ok := errors.AsType[*UsageError](err); ok {
-		// §20 反馈行语法：错误 = 红✗ + 整行红 +「错误: 」前缀锚点。
+		// req:cli-contract#cli-interaction-style 反馈行语法：错误 = 红✗ + 整行红 +「错误: 」前缀锚点。
 		a.uiErr().ERR("%s", ue.Msg)
 		return 2
 	}
@@ -166,14 +166,14 @@ func (a *App) Run(args []string) int {
 }
 
 func (a *App) printHelp() {
-	// §14.5：根帮助是 agent 从零起步的唯一入口，必须覆盖全部分发 switch
+	// req:cli-contract#root-help-contract：根帮助是 agent 从零起步的唯一入口，必须覆盖全部分发 switch
 	// 里的命令与别名，并含意图路由段（位置：用法之后、分组清单之前）。
-	// 一致性由 help_test.go 的根帮助测试锁死；§20 样式只叠加：
+	// 一致性由 help_test.go 的根帮助测试锁死；req:cli-contract#cli-interaction-style 样式只叠加：
 	// bold 节标题、muted 选项 token，文本逐字不变（TestRootHelpStylingKeepsContent）。
 	a.ui().Print(a.ui().StyleHelp(rootHelpText))
 }
 
-// rootHelpText 是根帮助原文（§14 契约文本）。样式器以它为唯一输入，
+// rootHelpText 是根帮助原文（req:cli-contract#cli-self-discovery-contract 契约文本）。样式器以它为唯一输入，
 // 剥离 ANSI 后必须与本常量逐字节一致——内容改动只改这里，样式器不动。
 const rootHelpText = `specrune — spec-driven workflow for AI coding agents
 
@@ -277,7 +277,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   snapshot diff <from> <to> 比较两份快照（前缀缓存友好性）
   doctor [--json] [--fix]  校验 research 证据卡与 manifest 引用；--fix 补 INCONCLUSIVE 卡
   dispatch <slug>          research 派发前落底单（.dispatch/，记录塞给调查员什么）
-                           [--package <pkg,...>] 主题优先装配（§57，吞吐×2）
+                           [--package <pkg,...>] 主题优先装配（req:injection-chain#research-package-priority，吞吐×2）
   platforms [--json]       列出当前项目已装配的平台
 
 通用:
@@ -475,10 +475,10 @@ func flagUsage(fs *flag.FlagSet) string {
 // 顺序：显式 --repo → 环境变量 → 从当前目录向上找 `.specrune/`。
 // 找不到时返回当前目录（而不是报错），让具体命令给出更贴切的提示——
 // 「没有 .specrune」和「任务不存在」是两个不同的诊断。
-// 出口统一过 NormalizeRepoRoot（§55）：三个来源都归一到真实形态
+// 出口统一过 NormalizeRepoRoot（req:sessions-memory#read-side-single-generation）：三个来源都归一到真实形态
 // （symlink 解析 + 大小写归一），落盘路径不携带进入形态。
 func (a *App) repoRoot(flags *argSet) string {
-	if v := flags.flag("repo"); v != "" { // 不留 --root 别名（§47）：别名是隐藏面，帮助/规格零登记，单一正名让误用可自纠（§14.2）
+	if v := flags.flag("repo"); v != "" { // 不留 --root 别名（req:cli-commands#option-registration-cleanup）：别名是隐藏面，帮助/规格零登记，单一正名让误用可自纠（req:cli-contract#cli-discovery-contract）
 		abs, err := filepath.Abs(v)
 		if err == nil {
 			return trellis.NormalizeRepoRoot(abs)
@@ -505,7 +505,7 @@ func (a *App) requireRepo(flags *argSet) (string, error) {
 }
 
 func (a *App) session(flags *argSet) (platform, contextKey string, err error) {
-	// 不留 --contextKey 别名（§47）：与正名 --context-key 二选一登记，不留隐藏面。
+	// 不留 --contextKey 别名（req:cli-commands#option-registration-cleanup）：与正名 --context-key 二选一登记，不留隐藏面。
 	return trellis.ResolveSession(flags.flag("context-key"))
 }
 
@@ -518,7 +518,7 @@ func (a *App) session(flags *argSet) (platform, contextKey string, err error) {
 // 要么用不上，要么会被一条不相干的命令误用。
 func (a *App) sessionForTask(command, taskRef string, flags *argSet) (platform, contextKey string, err error) {
 	return trellis.ResolveSessionFor(trellis.ResolveOptions{
-		ContextKeyOverride: flags.flag("context-key"), // 不留 --contextKey 别名（§47）
+		ContextKeyOverride: flags.flag("context-key"), // 不留 --contextKey 别名（req:cli-commands#option-registration-cleanup）
 		TicketCommand:      command,
 		TicketTaskRef:      taskRef,
 		Cwd:                a.Cwd,

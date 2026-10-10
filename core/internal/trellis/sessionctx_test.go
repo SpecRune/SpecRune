@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestRenderSessionTextPathsLockArchiveLine 钉住规格 §17 契约：注入文本的
+// TestRenderSessionTextPathsLockArchiveLine 钉住 req:sessions-memory#archive-path-self-discovery 契约：注入文本的
 // PATHS 段必须同时给出 Workspace / Tasks / Spec / Archive 四条路径，且
 // Archive 行逐字符等于契约文本。
 //

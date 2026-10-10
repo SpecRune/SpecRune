@@ -38,7 +38,7 @@ func TestResolveMatrix(t *testing.T) {
 	}
 }
 
-// 非 TTY 输出（测试 buffer 即是）必须零 ANSI——这是 §20 降级矩阵的
+// 非 TTY 输出（测试 buffer 即是）必须零 ANSI——这是 req:cli-contract#cli-interaction-style 降级矩阵的
 // 回归底线，任何 token 与出口的组合都不得漏出转义序列。
 func TestNonTTYOutputHasZeroANSI(t *testing.T) {
 	var buf bytes.Buffer

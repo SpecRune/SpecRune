@@ -13,8 +13,8 @@
   （这正是 2026-09-25 事故的根治），闸门与 daemon 包的 server 测试一并退休。
   **留下的教训**：闸门是事故的补丁，父子同生共死才是结构上的修复。
 - **~~测试不得在用户级仓库注册表留残留~~** **已随 `<userConfig>/repos.json` 与注册表删除而失效**
-  （规格 §22 墓碑）。**同类纪律仍然有效**：哨兵文件与桥内缓存不得跨测试残留——
-  缓存按 `(CleanPath(repoRoot), contextKey)` 分桶，临时仓库根天然隔离（规格 §26.3）。
+  （req:cli-commands#stale-repo-prune 墓碑）。**同类纪律仍然有效**：哨兵文件与桥内缓存不得跨测试残留——
+  缓存按 `(CleanPath(repoRoot), contextKey)` 分桶，临时仓库根天然隔离（req:architecture#bridge-no-cache）。
 - **`go test` 前必须剥离 `SPECRUNE_REPO`**：**继续有效，与守护进程无关**。仓库定位解析
   顺序是 `--repo` → `SPECRUNE_REPO` → 从 Cwd 向上找，而扩展拉起 CLI 时会把
   `SPECRUNE_REPO` 注入进程环境并经 `childEnv()` 全量透传——在子代理会话里跑
@@ -111,13 +111,13 @@
    > 验证：`Get-ChildItem core/internal/trellis/assets/commands`。
   **这四处只有前三处有措辞断言**：`TestTerminalStatusesHaveRoutingBranches`
   （`workflow_consistency_test.go:309`）只查 `canceled`/`done`/`completed` 三个词**是否
-  出现**，不查它周围说了什么。2026-10-05 改 `task start` 捡回语义时（§41），两份共享
+  出现**，不查它周围说了什么。2026-10-05 改 `task start` 捡回语义时（req:task-workflow#task-start-revives-canceled），两份共享
   命令因此原样留着「`set-status` followed by `task start`」的两步指引而无人拦下——
   行为已变、指引没变，是**静默失配**。改这类文案前先 `rg` 第四处，改完若断言只查子串，
   得补一条查措辞的断言，否则下一次照样漏。
 - **`workflow.md` 里有两种占位符，形态相近而语义相反：`{task}` 要填，`<task>` 不能填。**
   - `{task}`（花括号）是**待填的模板槽位**，逐轮渲染时必须填成
-    `active.BreadcrumbID(root)`（需求规格 §42）。三处副本共 16 处：native 6
+    `active.BreadcrumbID(root)`（req:injection-chain#breadcrumb-task-placeholder）。三处副本共 16 处：native 6
     （`trellis/scaffold.go:283/296/312/325/341/351`）、tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、
     安装副本 6（`.specrune/workflow.md:139/152/168/181/197/207`），**6 个含槽位的块各 1 处**
     （`no_task` 与 `delegated` 两块**不含**槽位，见 `workflow.go:510-511`）。

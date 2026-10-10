@@ -9,7 +9,7 @@
 # 输出手抄**进来的，而终端会换行——本任务开发期间就因此把 forum.md 的哈希
 # 抄错一位（…522b 写成 …522e），该文件被判 skip-modified 而没被清理，
 # 直到实跑 update 才暴露。哈希白名单一旦失配，机制**不会报错**，只会安静地
-# 不删（§37.3 把它列为头号风险）。
+# 不删（req:cli-commands#delete-contract 把它列为头号风险）。
 #
 # 因此本文件是唯一由 git 历史核验过的权威副本：manifestprune.go 的字面量
 # 每次改动都要与它比对（TestChannelSkillHashesMatchGolden）。修改本文件需要

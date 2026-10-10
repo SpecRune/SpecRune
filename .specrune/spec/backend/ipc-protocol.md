@@ -8,7 +8,7 @@
 
 ---
 
-## 为什么这份规范是 code-spec
+## 为什么这份规范是 code-spec {#why-code-spec}
 
 帧协议是**跨语言边界**：写帧的是 TS 扩展，读帧的是 Go 桥。两侧无共享类型、无编译期
 检查，一侧改了 `Content-Length` 的大小写处理或上限，另一侧只在**宿主真机每轮对话**
@@ -20,7 +20,7 @@ method 表与 DTO 字段名是 CLI 侧与桥侧共享的字段契约。
 
 ---
 
-## 1. 范围与触发
+## 1. 范围与触发 {#scope-and-triggers}
 
 | 何时读本文 | 典型动作 |
 |---|---|
@@ -35,7 +35,7 @@ CLI 命令退出码（见 [cli-command-surface.md](./cli-command-surface.md)）�
 
 ---
 
-## 2. 签名
+## 2. 签名 {#signatures}
 
 ```go
 // ipc/frame.go
@@ -75,7 +75,7 @@ func hookDispatch(method string, params json.RawMessage, resp *hookResponse) err
 
 ---
 
-## 3. 契约：帧协议
+## 3. 契约：帧协议 {#framing}
 
 ### 形态
 
@@ -109,7 +109,7 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ---
 
-## 4. 契约：三个流的归属
+## 4. 契约：三个流的归属 {#stream-ownership}
 
 桥是**宿主 popen 出来的那个子进程**（`cli/hookserve.go:25-70` 全程只用
 `a.Stdin` 与 `a.Stdout`）。它**自己不 spawn 任何东西**。
@@ -127,7 +127,7 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ---
 
-## 5. 契约：帧循环
+## 5. 契约：帧循环 {#frame-loop}
 
 `cli/hookserve.go:25-70`。**多帧但一问一答**：读完一帧、派发、答一帧，然后
 回读 stdin 直到对端关闭。
@@ -148,7 +148,7 @@ Content-Length: <n>\r\n\r\n<payload>
    就是「对话结束」，畸形输入导致的解帧失败在宿主侧同样是「这次调用没结果」。
    两种情况都走 `return nil` + 码 0，宿主靠**没收到响应帧**判定超时，不靠退出码。
 2. **超预算不回错误帧**（`:46-50`）。此时算出的内容已经超了预算档，再序列化写出去
-   等于把超时成本原样付给宿主（正是 §26.2 要防的事）。**超预算直接退出，不重起**
+   等于把超时成本原样付给宿主（正是 req:architecture#bridge-budget-tiers 要防的事）。**超预算直接退出，不重起**
    ——宿主每次调用都是新进程，不存在「重起」，下一轮自然是另一个全新的桥。
 
 ### 预算判定是事后测耗时
@@ -156,7 +156,7 @@ Content-Length: <n>\r\n\r\n<payload>
 `serveHookRequest`（`:115-126`）：派发**同步跑完**，再比较 `time.Since(start)`
 与 `hookServeBudget(req.Method)`。**刻意不做 `context` 竞速 + 假装取消**
 （`:113-114`）——被放弃的读仍会挂在系统调用上、占住管道，真正的 I/O 取消由
-进程退出完成（§26.2 / 需求规格 §4.3-3）。
+进程退出完成（req:architecture#bridge-budget-tiers / req:injection-chain#injection-pipeline-hard-constraints）。
 
 | 常量 | 值 | 适用 | 锚点 |
 |---|---|---|---|
@@ -176,14 +176,14 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ---
 
-## 6. 契约：method 表
+## 6. 契约：method 表 {#method-table}
 
 `hookDispatch`（`:152-196`）**只有 2 个 method**。
 
 | method | 入参 | 返回字段 | 硬编码空值 | 锚点 |
 |---|---|---|---|---|
 | `session.context` | `repoRoot` / `mode` / `contextKey` | `Text` `Stable` `Volatile` `Status` | `step=""`、`wantJSON=false` | `:154` / `:166` |
-| `workflow.state` | `repoRoot` / `contextKey` / `prompt` / `role`（可选，需求规格 §32.3） | `Block` `Skipped` `Status` | `platform=""` | `:173` / `:186` |
+| `workflow.state` | `repoRoot` / `contextKey` / `prompt` / `role`（可选，req:injection-runtime#workflow-state-decision） | `Block` `Skipped` `Status` | `platform=""` | `:173` / `:186` |
 | 其它 | — | — | `fmt.Errorf("未知的 hook 方法 %q")`，**带内返回、进程存活** | `:193` |
 
 `hookResponse`（`:136-145`）字段**全部带 `omitempty`**，按 method 互斥使用。
@@ -205,10 +205,10 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ---
 
-## 7. 契约：微缓存与熔断数字**在 TS 侧，不在 Go 侧**
+## 7. 契约：微缓存与熔断数字**在 TS 侧，不在 Go 侧** {#cache-breaker-numbers}
 
 **Go 侧没有任何缓存。** per-call 之后进程内没有跨调用状态，进程内缓存恒为空，
-也就没有任何东西会陈旧（需求规格 §26.3）。`hookDispatch` 直调 CLI 侧直调实现
+也就没有任何东西会陈旧（req:architecture#bridge-no-cache）。`hookDispatch` 直调 CLI 侧直调实现
 （`hookserve.go:163-165`）。
 
 数字全在 TS 侧，两份镜像：`core/internal/trellis/piplatform/extension.ts` ↔
@@ -223,7 +223,7 @@ Content-Length: <n>\r\n\r\n<payload>
 | 有界微缓存容量 | **16** | `CACHE_LIMIT` `:1065` | **64** `SUBAGENT_CACHE_LIMIT` `:386` |
 | 微缓存淘汰策略 | — | `boundedSet` 命中先 `delete` 再 `set`，超限弹**队首**（Map 插入序），**命中项不重排** —— 名义 LRU、实为 FIFO（`:1069-1077`） | `cacheSubagentFlag` 满了就删**队首一条**然后照写（`:389-392`），不重排命中项。`:328` 注释原话：「上限 64 条：只为防长会话无界增长，**LRU 不做**——逐轮覆盖同一 sessionID，实际占用是『活跃会话数』量级」 |
 
-> **⚠️ 口径冲突（必须分两侧写）**：需求规格 §26.3 与 `error-handling.md` 里
+> **⚠️ 口径冲突（必须分两侧写）**：req:architecture#bridge-no-cache 与 `error-handling.md` 里
 > 「16 条 LRU」的说法**只对 pi 侧成立**，且**连 pi 侧也不是精确 LRU**——
 > `boundedSet` 命中时先 `delete` 后 `set`，等价于「最近写入的在队尾」，
 > 淘汰仍弹队首。OpenCode 侧上限是 **64** 且**刻意不做 LRU**
@@ -262,7 +262,7 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ---
 
-## 8. 校验与错误矩阵
+## 8. 校验与错误矩阵 {#validation-error-matrix}
 
 | 层 | 条件 | 结果 | 谁负责发现 |
 |---|---|---|---|
@@ -279,7 +279,7 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ---
 
-## 9. 正例 / 基例 / 反例
+## 9. 正例 / 基例 / 反例 {#examples}
 
 **正例**——加一个 method 时，四处同批改：
 
@@ -308,7 +308,7 @@ if jerr := json.Unmarshal(payload, &req); jerr != nil {
 **反例**——超预算时仍把响应写出去：
 
 ```go
-// 错：算完就写，超预算的成本原样付给宿主，正是 §26.2 要防的
+// 错：算完就写，超预算的成本原样付给宿主，正是 req:architecture#bridge-budget-tiers 要防的
 resp := build(ctx)
 out, _ := json.Marshal(resp)
 _ = ipc.WriteMessage(a.Stdout, out)
@@ -329,7 +329,7 @@ if !derr.served {
 
 ---
 
-## 10. 必测项与断言点
+## 10. 必测项与断言点 {#test-assertions}
 
 | 测试 | 断言点 | 文件 |
 |---|---|---|
@@ -349,7 +349,7 @@ if !derr.served {
 
 ---
 
-## 11. Wrong vs Correct：DTO 别名 vs 复制
+## 11. Wrong vs Correct：DTO 别名 vs 复制 {#dto-alias-vs-copy}
 
 ```go
 // 错：复制一份「字段看起来一样」的 DTO —— 两份定义必然漂移
@@ -370,11 +370,11 @@ type (
 
 ---
 
-## 12. 退役留档
+## 12. 退役留档 {#retirement-notes}
 
 | 物 | 状态 | 出处 |
 |---|---|---|
-| JSON-RPC 方法注册与编解码（**文件已删**） | **文件已删**（守护进程删除，需求规格 §26.1） | `ipc/methods.go:5-11` 注释留档 |
+| JSON-RPC 方法注册与编解码（**文件已删**） | **文件已删**（守护进程删除，req:architecture#injection-bridge-process-shape） | `ipc/methods.go:5-11` 注释留档 |
 | `ErrUnauthorized`（访问令牌） | **文件已删** | 见 `error-handling.md` 退役注 |
 | `RepoStatus` DTO | **随 console 包删除**（v0.4.0） | `ipc/methods.go:6-7` |
 | HTTP `/api/*` 契约 | **已删除**（fork 改 Rust 直读磁盘） | `disk-format.md` 抬头 |

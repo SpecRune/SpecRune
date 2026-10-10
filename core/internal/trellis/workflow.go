@@ -328,7 +328,7 @@ const (
 	// 上游在这一点上专门修过一个缺陷——把「任务坏了」报成「没有任务」，
 	// 于是 AI 高高兴兴地去建了第二个任务，而坏掉的那个永远没人管。
 	StatusTaskError = "task_error"
-	// StatusDelegated 表示「本会话是子代理，且自己名下没有任务指针」（§32）。
+	// StatusDelegated 表示「本会话是子代理，且自己名下没有任务指针」（req:injection-runtime#workflow-state-consistency）。
 	//
 	// 它替代 no_task 出现在在岗子代理的面包屑上：no_task 的建任务引导对子代理
 	// 是毒性引导——它受命实现的任务的会话指针确实存在，只是绑在主会话键下。
@@ -337,12 +337,12 @@ const (
 	StatusDelegated = "delegated"
 )
 
-// RoleSubagent 是 workflow.state 的可选 role 参数取值（§32.3）。
+// RoleSubagent 是 workflow.state 的可选 role 参数取值（req:injection-runtime#workflow-state-decision）。
 //
 // 由宿主插件传入：插件经宿主持久化的 parentID 判定本会话是子代理。Go 拿不到
 // 宿主的父子关系，插件是唯一知情者，所以它只传事实（与传 contextKey 同构，
-// §4.3-5「TS 侧不含业务逻辑」），delegated 的语义在这里落地。
-// 参数缺省 = 主会话，逐字节现行为（§23/§31 语义锁定）。
+// req:injection-chain#injection-pipeline-hard-constraints「TS 侧不含业务逻辑」），delegated 的语义在这里落地。
+// 参数缺省 = 主会话，逐字节现行为（req:injection-runtime#opencode-rpc-injection/req:task-lifecycle#task-create-slug-required 语义锁定）。
 const RoleSubagent = "subagent"
 
 // StaleStatusPrefix 是「指针指向的目录已不存在」这类状态的公共前缀。
@@ -378,12 +378,12 @@ func DeriveWorkflowStatus(active ActiveTask) string {
 
 // DeriveWorkflowStatusForRole 在 DeriveWorkflowStatus 之上叠加「子代理角色」修正。
 //
-// role 来自宿主插件（见 RoleSubagent）。语义（§32.3，design D2）：
+// role 来自宿主插件（见 RoleSubagent）。语义（req:injection-runtime#workflow-state-decision，design D2）：
 //
 //	subagent × 无指针            → delegated（替代 no_task——建任务引导到不了在岗子代理）
 //	subagent × 有指针            → 现行为（子代理自己 start 了任务就如实显示，语义诚实）
 //	subagent × 指针坏（stale/task_error）→ 现行为（指针存在，「去修」的指向不变）
-//	role 缺省                    → 逐字节现行为（主会话路径零改动，§23/§31 锁定）
+//	role 缺省                    → 逐字节现行为（主会话路径零改动，req:injection-runtime#opencode-rpc-injection/req:task-lifecycle#task-create-slug-required 锁定）
 //
 // 只折 no_task 一档是有意的：其余每档的动作指引（修 task.json / 修指针 / 任务自身
 // 状态）对子代理同样成立，替换它们反而会掩盖真实的坏状态。
@@ -417,7 +417,7 @@ func ResolveBreadcrumbKey(status, platform string, cfg *Config) string {
 // 而不是被钩子悄悄掩盖。
 const genericBreadcrumbBody = "Refer to workflow.md for current step."
 
-// delegatedBreadcrumbBody 是 delegated 状态缺块时的内建兜底正文（§32.3 硬约束）。
+// delegatedBreadcrumbBody 是 delegated 状态缺块时的内建兜底正文（req:injection-runtime#workflow-state-decision 硬约束）。
 //
 // 为什么 genericBreadcrumbBody 不够：用户 workflow.md 缺 `[workflow-state:delegated]`
 // 块有三条命运（.template-hashes.json 机制，research/04 §4）——新装有、未改过
@@ -433,7 +433,7 @@ const delegatedBreadcrumbBody = "You are a subagent session: your task context a
 //
 // 用于 workflow.md 文件整体缺失的退化档：那档原本落纯状态标记
 // `[workflow-state:delegated]`（context.go 的 localWorkflowState），对子代理同样
-// 零信息，同样走内建兜底（§32.3）。格式与 BuildBreadcrumb 的输出逐字对齐
+// 零信息，同样走内建兜底（req:injection-runtime#workflow-state-decision）。格式与 BuildBreadcrumb 的输出逐字对齐
 // （delegated 无 TaskID，头部走 `Status:` 分支）。
 func DelegatedFallbackBreadcrumb() string {
 	return "<workflow-state>\nStatus: " + StatusDelegated + "\n" +
@@ -467,7 +467,7 @@ type BreadcrumbInput struct {
 // 让模型一眼看出「本轮没有任务上下文」，而不是去猜一个空 id。
 //
 // 刻意**不加**哨兵注释：`<!-- trellis-hook-injected -->` 是子代理上下文
-// 注入的约定（§4.5：扩展把哨兵置于编译产物之首），面包屑另加一份会让两处的存在性
+// 注入的约定（req:injection-chain#subagent-dispatch：扩展把哨兵置于编译产物之首），面包屑另加一份会让两处的存在性
 // 判定互相干扰。观测需求由快照层满足，不改注入内容。
 func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool) {
 	if w == nil {
@@ -481,7 +481,7 @@ func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool
 	}
 	if strings.TrimSpace(body) == "" {
 		// delegated 的缺块兜底是专用正文而不是通用文案：delegated 的模板到达
-		// 路径覆盖不了改过 workflow.md 的存量用户（§32.3），这条内建兜底是
+		// 路径覆盖不了改过 workflow.md 的存量用户（req:injection-runtime#workflow-state-decision），这条内建兜底是
 		// 他们唯一能拿到的角色宣告，不能落成对子代理零信息的「Refer to …」。
 		if in.Status == StatusDelegated {
 			body = delegatedBreadcrumbBody
@@ -498,7 +498,7 @@ func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool
 		}
 	}
 
-	// 块正文里的 `{task}` 是模板槽位，不是要交给模型看的字面量（需求规格 §42）。
+	// 块正文里的 `{task}` 是模板槽位，不是要交给模型看的字面量（req:injection-chain#breadcrumb-task-placeholder）。
 	//
 	// 放在 FilterPlatform 之后：平台标记块的分切按整行处理，先填值会让槽位在
 	// 分切前就消失，这里统一在正文定稿后替换即可。
@@ -606,7 +606,7 @@ func lastRune(s string) (string, int) {
 // **结构自检**（下面的 4 项）：逐轮面包屑能不能构造出来——有章节、有块、
 // 有起点步骤、块非空。
 //
-// **必做步可达性**（§40.3 R1）：每个标了 `[required]` 的步骤，都必须被**某个
+// **必做步可达性**（req:task-workflow#validate-workflow-contract R1）：每个标了 `[required]` 的步骤，都必须被**某个
 // 状态与它所属阶段一致**的面包屑块正文提到。面包屑是唯一的逐轮通道，
 // 通道里没有的必做步会被 AI 静默跳过——不报错、不留痕，只是没做。
 // 判据是两个条件的合取：
@@ -619,18 +619,18 @@ func lastRune(s string) (string, int) {
 // `steps 2.1 and 2.2`（native 的 inline 块）、区间 `Steps 2.1-2.3`（tdd）
 // 三种写法都认，见 `citesStep`。
 //
-// **建任务步豁免，判据是正文含建任务命令而不是编号**（§40.3 R2）。理由是它
+// **建任务步豁免，判据是正文含建任务命令而不是编号**（req:task-workflow#validate-workflow-contract R2）。理由是它
 // 结构上不可能出现在自己阶段的块里：它执行时任务还不存在，此刻的通道是
 // `no_task` 块（`specrune task create` 就写在那里）。任何「必做步必须出现在
 // 其阶段块内」的检查都会把它报成缺陷——对每份模板都是假阳性，而假阳性会让
-// 用户学会忽略整条检查。写死 `1.0` 同样错：§39 R2 刚重编过 Phase 3 编号，
+// 用户学会忽略整条检查。写死 `1.0` 同样错：req:consistency#workflow-surface-consistency R2 刚重编过 Phase 3 编号，
 // 按编号豁免等于给「重编编号」再开一个口子。
 //
-// 第 4 项检查（`w.Step("1.0")`）刻意保留对编号 `1.0` 的硬编码（§40.2 判据 4）：
+// 第 4 项检查（`w.Step("1.0")`）刻意保留对编号 `1.0` 的硬编码（req:task-workflow#validate-workflow-decision 判据 4）：
 // 它假设的是「Phase 1 起点为 `1.0`」。两份模板当前都满足；模板重编 Phase 1
-// 编号时它会误报，届时按 §40.4 处理。
+// 编号时它会误报，届时按 req:task-workflow#validate-workflow-known-limits 处理。
 //
-// 阶段 ↔ 状态的允许集合按阶段数字取（§40.3 R3），再与模板**实际存在**的块
+// 阶段 ↔ 状态的允许集合按阶段数字取（req:task-workflow#validate-workflow-contract R3），再与模板**实际存在**的块
 // 取交集——交集由 `stepReferencedInPhase` 遍历实际块时顺手完成：tdd 没有
 // `*-inline` 变体，它的块根本不会进入比对。
 func ValidateWorkflow(w *Workflow) []string {
@@ -658,7 +658,7 @@ func ValidateWorkflow(w *Workflow) []string {
 }
 
 // requiredStepReachability 报出「标了 `[required]` 却没有任何阶段相符的
-// 面包屑块提到」的步骤（§40.3 R1）。
+// 面包屑块提到」的步骤（req:task-workflow#validate-workflow-contract R1）。
 func (w *Workflow) requiredStepReachability() []string {
 	var issues []string
 	for _, m := range requiredStepRe.FindAllStringSubmatch(w.Text, -1) {
@@ -671,7 +671,7 @@ func (w *Workflow) requiredStepReachability() []string {
 		allowed := phaseStatuses(m[1])
 		// 阶段不在映射表里（用户自己加了 Phase 4 之类）就**没有判据**：既不知道
 		// 该由哪个状态承载这一步，硬报就是一条必然的假阳性——而假阳性会让用户
-		// 学会忽略整条检查（同 §40.4 豁免那条理由）。方向是漏报，可接受。
+		// 学会忽略整条检查（同 req:task-workflow#validate-workflow-known-limits 豁免那条理由）。方向是漏报，可接受。
 		if len(allowed) == 0 {
 			continue
 		}
@@ -689,7 +689,7 @@ func (w *Workflow) requiredStepReachability() []string {
 // stepReferencedInPhase 判断有没有状态在 allowed 里的块提到了它。
 //
 // allowed 只当**块名过滤器**用：遍历的是 workflow.md 里实际存在的块，
-// 所以模板没有的变体（tdd 无 `*-inline`）自然不进比对——§40.3 R3 要的
+// 所以模板没有的变体（tdd 无 `*-inline`）自然不进比对——req:task-workflow#validate-workflow-contract R3 要的
 // 「与模板实际存在的块取交集」就落在这里，不必由 phaseStatuses 过滤。
 func (w *Workflow) stepReferencedInPhase(stepID string, allowed []string) bool {
 	for _, blk := range findStateBlocks(w.Text) {
@@ -708,7 +708,7 @@ func (w *Workflow) stepReferencedInPhase(stepID string, allowed []string) bool {
 // 返回空切片表示**这个阶段没有已知映射**，调用方据此跳过——不是「这个阶段
 // 不该被任何块提到」。
 //
-// `*-inline` 是 codex inline 模式的产物（§38）：块不存在时 BuildBreadcrumb
+// `*-inline` 是 codex inline 模式的产物（req:consistency#breadcrumb-routing）：块不存在时 BuildBreadcrumb
 // 会退回基础块，所以**缺这个块不算缺陷**——缺基础块才是。写死一张
 // 「每阶段必有哪些块」的表会把这种可选变体变成误报源。
 func phaseStatuses(phase string) []string {
