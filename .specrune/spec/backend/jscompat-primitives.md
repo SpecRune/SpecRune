@@ -296,5 +296,5 @@ fmt.Println(jscompat.LowerCase("İstanbul"))
 | `LocaleCompare` 的两处已知差异 | 标点相对顺序、同字母大小写 | `jscompat.go:178-180` |
 | `UnitSlice` 代理对边界偏差 | 最多少一个字符 | `jscompat.go:143-146` |
 
-**本文件只记录，不裁决。** 裁决要走 `decisions/` 流程（见
+**本文件只记录，不裁决。** 裁决要走 `.specrune/spec/decisions/` 流程（见
 [decision-writeback.md](./decision-writeback.md)）。

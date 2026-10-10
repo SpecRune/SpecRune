@@ -342,8 +342,8 @@ design.md 却缺备选段」不存在需要旁路的合法状态。加 flag 等�
 | 抽取源 | 任务的 `design.md`，只抽 `## 决策` / `## Decision` 与 `## 备选方案` / `## Alternatives considered` 两段 |
 | 章节判据 | **复用** req:task-workflow#design-alias-convention 的 `AlternativesHeadings` 与 `scanMarkdownSections`，**不重定义**——两份实现都没有明显错误时，人会去改错的那份 |
 | 决策段缺失 | **不阻断**：只要备选段在，那一段仍有价值（往往「否决了什么」比「做了什么」更该留下） |
-| 落点 | `.specrune/spec/<layer>/decisions/<task-slug>-<YYYY-MM-DD>.md` |
-| 层推断 | `implement.jsonl` + `check.jsonl` 里 `.specrune/spec/` 前缀条目按层计数，取多数；并列取字典序首（保证两次运行 diff 干净）；零命中**降级落点 + 告警，不猜层** |
+| 落点 | `.specrune/spec/decisions/<task-slug>-<YYYY-MM-DD>.md`（**跨层分区**，与 `guides/` 同级，不带层段） |
+| 层推断 | `implement.jsonl` + `check.jsonl` 里 `.specrune/spec/` 前缀条目按层计数，取多数；并列取字典序首（保证两次运行 diff 干净）；零命中写「归属层：未归属」**并告警，不猜层**——层只进正文元数据，不决定落点 |
 | 归一化 | 两侧都 `TrimSpace`。**不照抄** `ContainsContextEntry` 的不对称归一化（入参裁空白、清单侧不裁），照抄会漏配带尾随空白的条目 |
 | 失败处理 | 只进 `Warnings`，**归档继续**——归档是更重要的动作，摘要写不进去不该把任务卡在活跃态 |
 | 回溯历史 | **不给已归档任务补写决策**。补写「当时否掉了什么」是编造 |
@@ -366,9 +366,15 @@ design.md 却缺备选段」不存在需要旁路的合法状态。加 flag 等�
 `decisions/` 是**普通子目录**：`ListSpecs` 的 `WalkDir` 递归不限层数，遇到目录继续下潜，
 **不需要任何注册或白名单**。
 
-层推导：`LoadSpecFile` 按 `len(parts)` 分档。decisions 文件是 **5 段**，走 `else` 分支 →
-`Layer = "backend"`、`Package = ""`，与同层兄弟文件完全一致；`decisions` 那一段被整体
-吞掉，不进任何字段——正是我们要的（它是分区，不是层）。
+**决策是跨层分区，落点不随层漂移。** 它是与 `guides/` 同级的「来龙去脉」投影：同一份
+`design.md` 无论改了哪几层，投影都落同一个 `.specrune/spec/decisions/`。层信息只作为记录
+正文里的一行元数据（「归属层」）保留，**描述来源而不决定文件放在哪**——分区是投影的家，
+不是某一层的规范。
+
+层推导：`LoadSpecFile` 按 `len(parts)` 分档。decisions 文件是 **4 段**
+（`.specrune/spec/decisions/<name>.md`）→ `Layer = ""`、`Package = ""`，与 `guides/` 等
+根级分区一致。**这是正确语义，不是缺陷**：分区名（`decisions` / `guides`）不是层，不进
+任何字段。
 
 **禁止创建 `decisions/index.md`**：`IsIndex` 判据是 `Base == "index.md"`，一旦创建就会
 被解析成 Guidelines Index 表，凭空多出一堆 `index-ref`。
@@ -421,7 +427,8 @@ pathspec——git 对 add/commit 的 pathspec 只要有一个不匹配就整体 
   现在用 Y」这类变更叙事。
 - **`LoadSpecFile` 的 off-by-one 不在本任务修。** `spec.go` 的 `len(parts) >= 5` 使 4 段的
   既有规范文件 `Package` / `Layer` 全空。修它等于改所有用户可见的 `SpecEntry` 语义
-  （JSON 输出形状），是独立任务。**本功能不受影响**——5 段的 decisions 文件恰好走对分支。
+  （JSON 输出形状），是独立任务。**本功能不受影响**——decisions 文件与 `guides/` 同为
+  4 段根级分区，`Layer` 为空本就是它们的正确语义。
 
 ---
 
@@ -455,5 +462,5 @@ rules 三处必须同说一套章节集——**以 brainstorm skill 的 Artifact
 （大小写不敏感）——三处任一改动而其余未跟即红。
 
 **为什么单列成契约**：三处曾各说各话（骨架四段、native §1.1 只列前三、skill 要求六段），
-每份新 prd 都在 Phase 1 被按 skill 形态重排。完整来龙去脉见 `backend/decisions/`
+每份新 prd 都在 Phase 1 被按 skill 形态重排。完整来龙去脉见 `decisions/`
 与任务记录 `10-10-prd-skeleton-align-skill`。

@@ -22,7 +22,7 @@ import (
 	"strings"
 )
 
-// specDecisionsDir 是规范树里的决策分区名（`.specrune/spec/<layer>/decisions/`）。
+// specDecisionsDir 是规范树里的决策分区名（`.specrune/spec/decisions/`，与 `guides/` 同级的跨层分区）。
 //
 // 它是普通子目录：ListSpecs 的 WalkDir 递归不限层数，遇到目录继续下潜，
 // 所以不需要任何注册或白名单。speccheck 的 path-ref 豁免也按这个名字判断。
@@ -127,15 +127,15 @@ func sortedKeys(m map[string]int) []string {
 	return out
 }
 
-// decisionsDirFor 返回决策分区的落点目录。
+// decisionsDirFor 返回决策分区的落点目录 `.specrune/spec/decisions/`。
 //
-// layer 为空（清单里零 `.specrune/spec/` 条目）时降级到 `.specrune/spec/decisions/`：
-// 它**不声称**任何层，与本仓 4 段规范文件一样解出 Layer=""。猜一个层比不猜更糟。
-func decisionsDirFor(repoRoot, layer string) string {
-	if layer == "" {
-		return filepath.Join(SpecDir(repoRoot, ""), specDecisionsDir)
-	}
-	return filepath.Join(SpecDir(repoRoot, ""), layer, specDecisionsDir)
+// 决策是**跨层的「来龙去脉」分区**，与 `guides/` 同级，**不归属任何层**：它是投影，
+// 不是某层的权威规范，落点便不该随层漂移——同一份 design.md 无论改了哪几层，投影都
+// 应落同一个地方。层信息只写进记录正文的「归属层」元数据，描述来源而不决定落点。
+//
+// 落点用常量 `specDecisionsDir` 拼接而非内联字面量：分区名是四系统共用的单一来源。
+func decisionsDirFor(repoRoot string) string {
+	return filepath.Join(SpecDir(repoRoot, ""), specDecisionsDir)
 }
 
 // decisionRecord 是待回写的决策记录：组装好的正文 + 归属层。纯数据，尚未落盘。
@@ -187,7 +187,7 @@ func prepareDecisionRecord(repoRoot, taskDir, taskName string) (rec decisionReco
 // 重复的记录更诚实（内容逐字来自同一份 design.md，第二次运行不会产出新信息）。
 // 代价是跨天重跑会留下两份——那种情况需要人工判断哪份为准。
 func writeDecisionRecord(repoRoot, taskName string, rec decisionRecord) (relPath string, err error) {
-	dir := decisionsDirFor(repoRoot, rec.layer)
+	dir := decisionsDirFor(repoRoot)
 	path := filepath.Join(dir, fmt.Sprintf("%s-%s.md", taskName, Today()))
 	if wErr := WriteFileAtomic(path, []byte(rec.body), 0o644); wErr != nil {
 		return "", fmt.Errorf("决策回写失败（%s）：%w", path, wErr)

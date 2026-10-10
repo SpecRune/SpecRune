@@ -1,6 +1,6 @@
-# 决策留痕（`decisions/` 分区，req:task-workflow#design-alias-convention/req:task-workflow#decision-writeback）
+# 决策留痕（`.specrune/spec/decisions/` 分区，req:task-workflow#design-alias-convention/req:task-workflow#decision-writeback）
 
-> 覆盖归档时从 `design.md` 抽取决策并回写到 `.specrune/spec/**/decisions/` 的完整契约：
+> 覆盖归档时从 `design.md` 抽取决策并回写到 `.specrune/spec/decisions/` 的完整契约：
 > 投影原则、抽取规则、两段式与降级、层推断、四种告警、以及与清单 / 提交 / `speccheck`
 > 的联动。
 > 不覆盖：spec 目录布局与 frontmatter 键集（见 [disk-format.md](./disk-format.md)）、
@@ -11,7 +11,7 @@
 
 ## 为什么这份规范是 code-spec {#why-code-spec}
 
-`decisions/` 是**机器生成的规范文件**，它同时被四个系统读：`specrune specs`
+`.specrune/spec/decisions/` 是**机器生成的规范文件**，它同时被四个系统读：`specrune specs`
 列表、注入链的候选来源、`specs --check` 的引用校验、fork Rust 直读。
 任何一处漂移的症状都是「看起来对」：文件存在、内容合理、只是**指向已不存在的东西**。
 所以「不创建 index.md」「不加 frontmatter」「不进清单」这三条否定式契约，
@@ -27,7 +27,7 @@
 | 改抽取规则 | 动 `decisionrecord.go` 的标题匹配 |
 | 改落点/文件名 | 动 `decisionsDirFor` / `writeDecisionRecord` |
 | 归档后 `specs --check` 报出 decisions 的悬空引用 | 读 req:task-workflow#writeback-decisions-exempt 的豁免契约 |
-| `decisions/` 文件没进 git | 读 req:task-workflow#writeback-autocommit-files 的 `extraPaths` 联动 |
+| `.specrune/spec/decisions/` 文件没进 git | 读 req:task-workflow#writeback-autocommit-files 的 `extraPaths` 联动 |
 
 ---
 
@@ -42,7 +42,7 @@ const specEntriesPrefix = DirWorkflow + "/" + DirSpec + "/" // :38
 func extractDecision(taskDir string) (decision, alternatives string, ok bool) // :47
 func inferLayer(taskDir string) (layer string, ok bool)   // :83
 func sortedKeys(m map[string]int) []string                // :117
-func decisionsDirFor(repoRoot, layer string) string       // :130
+func decisionsDirFor(repoRoot string) string              // :130
 
 type decisionRecord struct{ body, layer string }         // :138
 func prepareDecisionRecord(repoRoot, taskDir, taskName string)
@@ -67,7 +67,7 @@ func autoCommitArchive(taskName, repoRoot string,
 > 有利益冲突时以设计文档里模型和 CLI 实现者的选择为准，规范目录里的投影会漂移，
 > 而 `archive/<YYYY-MM>/` 里那些由 LLM 与 CLI 生成的设计文档不会。
 
-**判据**：见 req:task-workflow#writeback-contract——`decisions/` 只提取、不生成，每个字节都必须能从 `design.md` 重新算出。
+**判据**：见 req:task-workflow#writeback-contract——`.specrune/spec/decisions/` 只提取、不生成，每个字节都必须能从 `design.md` 重新算出。
 
 ---
 
@@ -135,8 +135,7 @@ func autoCommitArchive(taskName, repoRoot string,
 
 | 项 | 规则 | 锚点 |
 |---|---|---|
-| 落点（层为空） | `.specrune/spec/<layer>/decisions/` **省略 `<layer>` 段** | `:132` |
-| 落点（有层） | `.specrune/spec/<layer>/decisions/` | `:134` |
+| 落点 | `.specrune/spec/decisions/`（**跨层分区**，不带层段） | `:134` |
 | 文件名 | `<任务目录名>-<Today()>.md`，**同日重跑覆盖** | `:187` |
 | 写入方式 | `WriteFileAtomic(path, body, 0o644)` | `:188` |
 
@@ -144,7 +143,7 @@ func autoCommitArchive(taskName, repoRoot string,
 > 而持久冲突**永远无法自动解决**。按设计，维护规范目录不该跟冲突共存。
 > 同一任务不同日期归档则写两份，**语义上是最新的那一份生效**。
 
-### 绝不创建 `.specrune/spec/<layer>/decisions/index.md`（`:178-179`）
+### 绝不创建 `.specrune/spec/decisions/` 分区下的 `index.md`（`:178-179`）
 
 `IsIndex` 的判据是 `Base == "index.md"`——**一旦创建，就会被当作 Guidelines
 Index 被列进去，并产生虚假的 `index-ref`**。
@@ -193,7 +192,7 @@ Index 被列进去，并产生虚假的 `index-ref`**。
 
 ### 分区名不需要注册或白名单（`:25-29`）
 
-`ListSpecs` 的 `WalkDir` **递归不限层数**，所以 `decisions/` **自动**被纳入规范列表。
+`ListSpecs` 的 `WalkDir` **递归不限层数**，所以 `.specrune/spec/decisions/` **自动**被纳入规范列表。
 **`speccheck` 对它也不做特殊判据**（`:118-120`：只有 `"/decisions/"` 段级匹配才走豁免，
 文件名叫 `<name>.md`、目录名叫 `mydecisions` 的都**不是**分区）。
 
@@ -204,7 +203,7 @@ Index 被列进去，并产生虚假的 `index-ref`**。
 | # | 告警 | 触发 | 是否仍落盘 |
 |---|---|---|---|
 | 1 | `design.md 无备选段` | `extractDecision` 的 `ok == false`（`decisionrecord.go:153-157`） | **否**（`recOK == false`，`store.go:1097`） |
-| 2 | `清单零 spec 条目` | `inferLayer` 的 `ok == false`（`decisionrecord.go:160-164`） | **是**（落到规范根下的 `decisions/` 分区，即 `.specrune/spec/<layer>/decisions/` 省略 `<layer>` 段） |
+| 2 | `清单零 spec 条目` | `inferLayer` 的 `ok == false`（`decisionrecord.go:160-164`） | **是**（落到 `.specrune/spec/decisions/`） |
 | 3 | `写盘失败` | `WriteFileAtomic` 出错（`decisionrecord.go:188-190`，经 `store.go:1099`） | 否 |
 | 4 | `已写入但算不出仓库相对路径` | `filepath.Rel` 出错（`decisionrecord.go:192-195`） | **是**（文件已在，只是没进提交 pathspec） |
 
@@ -245,7 +244,7 @@ var hashExcludePatterns = []string{
 ```
 
 清单的语义不是缓存而是**所有权边界**（uninstall 按清单逐条 unlink）。
-`decisions/` 是**投影产物**、可随时从 `design.md` 重算，**不能成为所有物**。
+`.specrune/spec/decisions/` 是**投影产物**、可随时从 `design.md` 重算，**不能成为所有物**。
 
 ### 9.3 `speccheck`：**段级豁免** path-ref 与 anchor-ref
 
@@ -257,9 +256,9 @@ skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir
 
 命中时**整段跳过 path-ref 与 anchor-ref 检查**（`:209-211`）。
 
-**理由**（`:191-202` 原文）：`decisions/` 的引用**描述的是「当时发生了什么」**。
+**理由**（`:191-202` 原文）：`.specrune/spec/decisions/` 的引用**描述的是「当时发生了什么」**。
 源 `design.md` 通篇引用 §N，这些 §N **只描述**了当时的编号体系；而每次归档，
-`decisions/` 的内容都生成于**另一个时点的 §N 编号下**。
+`.specrune/spec/decisions/` 的内容都生成于**另一个时点的 §N 编号下**。
 
 **判据**：只能按**路径段匹配**，不能按内容匹配——文件名叫 `<name>.md`、目录名叫
 `mydecisions` 的**都不是**分区，必须照常检查。
@@ -273,13 +272,13 @@ skipRefs := strings.Contains("/"+filepath.ToSlash(sf.Path), "/"+specDecisionsDir
 | 抽取 | `design.md` 不存在或读不出 | `ok = false` + Warning 1 | **继续**（归档不依赖 design.md） |
 | 抽取 | 有备选段、无决策段 | `ok = true`，正文**省掉** `## 决策` 段 | 继续 |
 | 抽取 | 无备选段 | `ok = false` + Warning 1 | 继续，**不落盘** |
-| 推断 | 两份 jsonl 都缺失 | `ok = false` + Warning 2，落到规范根下的 `decisions/` 分区（层为空形态） | 继续 |
+| 推断 | 两份 jsonl 都缺失 | `ok = false` + Warning 2，落到 `.specrune/spec/decisions/` | 继续 |
 | 推断 | 清单有 `.specrune/spec/<file>`（无层段） | **不计入任何层** → 等价于零命中 | 继续 |
 | 推断 | 多层并列 | 取**字典序首** | 继续 |
 | 落盘 | `mkdirAll` / `WriteFileAtomic` 失败 | Warning 3 | **继续** |
 | 落盘 | `filepath.Rel` 失败 | Warning 4，文件已在但**不进提交** | 继续 |
 | 提交 | decisions 文件不在 pathspec 覆盖内 | `store.go:1223-1225` 过滤掉不存在的，**不 fatal** | 继续 |
-| 检查 | `specs --check` 扫到 `decisions/` 下的文件 | **整段豁免** path-ref + anchor-ref | — |
+| 检查 | `specs --check` 扫到 `.specrune/spec/decisions/` 下的文件 | **整段豁免** path-ref + anchor-ref | — |
 
 ---
 
@@ -307,7 +306,7 @@ if !layered {
 
 ```go
 // 错：modifiedChildren 的每一项被强制加 .specrune/tasks/ 前缀（store.go:1212）
-//     → .specrune/tasks/.specrune/spec/backend/decisions/xxx.md 不存在
+//     → .specrune/tasks/.specrune/spec/decisions/xxx.md 不存在
 //     → git pathspec 有一条不匹配就 fatal exit 128（store.go:1219）
 autoCommitArchive(dirName, repoRoot, append(modifiedChildren, decisionFiles...), cfg)
 
@@ -329,7 +328,7 @@ globs: ["core/**/*.go"]
 错在：`globs` 把这份**机器投影**接入自动注入，让它以「权威规范」的身份
 进入**每个**会话（`decisionrecord.go:200-204`）。
 
-**反例**——在 `decisions/` 分区下建一个 `index.md`「让它看起来规范一点」：
+**反例**——在 `.specrune/spec/decisions/` 分区下建一个 `index.md`「让它看起来规范一点」：
 
 ```text
 错：IsIndex 判据是 Base == "index.md" → 被当作 Guidelines Index 列出，
@@ -343,13 +342,13 @@ globs: ["core/**/*.go"]
 
 | 测试 | 断言点 | 文件 |
 |---|---|---|
-| 有备选段 | 落盘 + 两条 jsonl 有 spec 条目 → 落**有层**的 `decisions/` | `decisionrecord_test.go` |
+| 有备选段 | 落盘 + 两条 jsonl 有 spec 条目 → 落 `.specrune/spec/decisions/` | `decisionrecord_test.go` |
 | **降级用例不关开关** | `TestArchiveTaskDegradesWhenNoSpecEntries` **刻意不设 `NoCommit`**（`decisionrecord_test.go:296-297` 注释明说「曾经这里是 `NoCommit: true`，**刻意不设**，因为那会与『层降级 + 自动提交』交叉成隐式耦合，覆盖不到且容易绿」） | 同上 |
-| 层降级 | jsonl 零 spec 条目 → Warning 2 **且**文件落规范根下的 `decisions/` 分区（层为空形态） **且进了提交** | 同上 |
+| 层降级 | jsonl 零 spec 条目 → Warning 2 **且**文件落 `.specrune/spec/decisions/` **且进了提交** | 同上 |
 | 缺决策段不阻断 | 只有备选段 → 落盘，正文**无** `## 决策` 段 | 同上 |
 | 无备选段不落盘 | `ok = false` + Warning 1，归档仍完成 | 同上 |
 | `task.json` 坏掉仍留痕 | 抽取在 `fileExists(taskJSON)` **之外** → 坏掉的任务仍有 decisions 文件 | 同上 |
-| 不创建 index | `decisions/` 下**无** `index.md` | 同上 |
+| 不创建 index | `.specrune/spec/decisions/` 下**无** `index.md` | 同上 |
 | 无 frontmatter | 首行是 `# 决策记录：`，**无** `---` | 同上 |
 | 提交覆盖 | decisions 文件在 `git show --name-only` 里可见（`extraPaths` 生效） | 同上 |
 | 豁免精确 | `speccheck` 对 `decisions/<name>.md` 豁免；**对** `<name>.md` / `mydecisions/<name>.md` **不豁免** | `decisionrecord_test.go:405` `TestCheckSpecRefsExemptsDecisionsOnly` |
@@ -397,8 +396,8 @@ if recOK {
 | 项 | 现状 | 证据 |
 |---|---|---|
 | 同日重跑覆盖 | 不可恢复冲突 vs 可恢复失败的取舍已定，**但同日多任务同名会互相覆盖** | `decisionrecord.go:187` 用 `taskName` 而非任务 id |
-| `decisions/` 分区名无注册 | 靠 `ListSpecs` 的 WalkDir 递归兜住 | `decisionrecord.go:25-29` |
+| `.specrune/spec/decisions/` 分区名无注册 | 靠 `ListSpecs` 的 WalkDir 递归兜住 | `decisionrecord.go:25-29` |
 | 层并列取字典序首 | 计数相同时的裁决靠 `sortedKeys` 的稳定性 | `decisionrecord.go:108-113` |
 
 **本文件只记录，不裁决。** 新裁决走同一流程：先写进 `design.md`，
-归档时自动投影到这里——**不要直接手改本文件下的 `decisions/`**（会破坏 req:backend/decision-writeback#projection-not-source-of-truth 的不变式）。
+归档时自动投影到这里——**不要直接手改本文件下的 `.specrune/spec/decisions/`**（会破坏 req:backend/decision-writeback#projection-not-source-of-truth 的不变式）。

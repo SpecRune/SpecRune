@@ -209,8 +209,8 @@ func TestArchiveTaskWritesDecisionRecord(t *testing.T) {
 		t.Errorf("不该有告警，实际: %v", res.Warnings)
 	}
 
-	// 落点：.specrune/spec/<layer>/decisions/<slug>-<YYYY-MM-DD>.md
-	want := filepath.Join(SpecDir(root, ""), "backend", "decisions", "10-05-writeback-"+Today()+".md")
+	// 落点：.specrune/spec/decisions/<slug>-<YYYY-MM-DD>.md（跨层分区，不带层段）
+	want := filepath.Join(SpecDir(root, ""), "decisions", "10-05-writeback-"+Today()+".md")
 	raw, err := os.ReadFile(want)
 	if err != nil {
 		t.Fatalf("决策文件未生成 %s: %v", want, err)
@@ -225,7 +225,7 @@ func TestArchiveTaskWritesDecisionRecord(t *testing.T) {
 		t.Errorf("决策文件混进了非决策章节:\n%s", body)
 	}
 	// 不得创建 index.md：一旦创建就会被解析成 Guidelines Index 表。
-	if _, err := os.Stat(filepath.Join(SpecDir(root, ""), "backend", "decisions", "index.md")); err == nil {
+	if _, err := os.Stat(filepath.Join(SpecDir(root, ""), "decisions", "index.md")); err == nil {
 		t.Errorf("不应创建 decisions/index.md")
 	}
 	// 它必须被 specs 收录（WalkDir 递归不限层数，无需注册），且标题可读、
@@ -239,11 +239,11 @@ func TestArchiveTaskWritesDecisionRecord(t *testing.T) {
 	}
 	found := false
 	for _, sf := range ListSpecs(root, nil, "") {
-		if sf.Path == ".specrune/spec/backend/decisions/10-05-writeback-"+Today()+".md" {
+		if sf.Path == ".specrune/spec/decisions/10-05-writeback-"+Today()+".md" {
 			found = true
-			// 5 段路径走 else 分支 → Layer 取到 backend，decisions 被整体吞掉。
-			if sf.Layer != "backend" {
-				t.Errorf("Layer = %q, want backend", sf.Layer)
+			// 4 段路径（`.specrune/spec/decisions/x.md`）解出 Layer=""：分区名不是层。
+			if sf.Layer != "" {
+				t.Errorf("Layer = %q, want 空（跨层分区）", sf.Layer)
 			}
 			if sf.IsIndex {
 				t.Errorf("decisions 文件不该被当成 index")
@@ -287,7 +287,7 @@ func TestArchiveTaskWithoutAlternativesStillArchives(t *testing.T) {
 	if _, serr := os.Stat(ArchiveDestinationFor(dir)); serr != nil {
 		t.Errorf("任务未移入 archive/: %v", serr)
 	}
-	if _, serr := os.Stat(filepath.Join(SpecDir(root, ""), "backend", "decisions")); serr == nil {
+	if _, serr := os.Stat(filepath.Join(SpecDir(root, ""), "decisions")); serr == nil {
 		t.Errorf("无备选段时不应生成 decisions 文件")
 	}
 }
@@ -365,7 +365,7 @@ func TestArchiveWritesDecisionRecordDespiteBrokenTaskJSON(t *testing.T) {
 			if _, serr := os.Stat(ArchiveDestinationFor(dir)); serr != nil {
 				t.Errorf("任务未移入 archive/: %v", serr)
 			}
-			want := filepath.Join(SpecDir(root, ""), "backend", "decisions",
+			want := filepath.Join(SpecDir(root, ""), "decisions",
 				"10-05-broken-"+tc.name[:2]+"-"+Today()+".md")
 			if _, serr := os.Stat(want); serr != nil {
 				t.Errorf("task.json %s 时决策仍未回写：%v", tc.name, serr)
@@ -392,7 +392,7 @@ func TestArchiveRejectionLeavesNoOrphanDecision(t *testing.T) {
 	if _, err := ArchiveTask(root, ArchiveParams{Ref: "10-05-rejected", NoCommit: true}); err == nil {
 		t.Fatalf("branch==base_branch 应当拒绝归档")
 	}
-	if _, serr := os.Stat(filepath.Join(SpecDir(root, ""), "backend", "decisions")); serr == nil {
+	if _, serr := os.Stat(filepath.Join(SpecDir(root, ""), "decisions")); serr == nil {
 		t.Errorf("被拒绝的归档留下了孤儿 decisions 文件")
 	}
 }
@@ -407,7 +407,7 @@ func TestCheckSpecRefsExemptsDecisionsOnly(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, DirWorkflow, FileConfig), "session_auto_commit: false\n")
 	const ghost = "internal/daemon/worker.go"
-	writeFile(t, filepath.Join(SpecDir(root, ""), "backend", "decisions", "10-05-x.md"),
+	writeFile(t, filepath.Join(SpecDir(root, ""), "decisions", "10-05-x.md"),
 		"# 决策记录\n\n当时把逻辑放在 `"+ghost+"`，后来删了。\n")
 	writeFile(t, filepath.Join(SpecDir(root, ""), "backend", "error-handling.md"),
 		"# 错误处理\n\n帧错误见 `"+ghost+"`。\n")
@@ -431,7 +431,7 @@ func TestCheckSpecRefsExemptsDecisionsFromAnchorRefs(t *testing.T) {
 	writeFile(t, filepath.Join(root, DirWorkflow, FileConfig), "session_auto_commit: false\n")
 	writeFile(t, filepath.Join(SpecDir(root, ""), "requirements", "scope.md"),
 		"# 行为权威\n\n## 其他 {#other}\n")
-	writeFile(t, filepath.Join(SpecDir(root, ""), "backend", "decisions", "10-05-y.md"),
+	writeFile(t, filepath.Join(SpecDir(root, ""), "decisions", "10-05-y.md"),
 		"# 决策记录\n\n这一节将来会写成 req:scope#milestones。\n")
 	writeFile(t, filepath.Join(SpecDir(root, ""), "backend", "error-handling.md"),
 		"# 错误处理\n\n依据 req:scope#milestones（尚不存在）。\n")
