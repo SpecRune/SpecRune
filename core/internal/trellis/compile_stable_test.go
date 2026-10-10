@@ -19,7 +19,7 @@ import (
 // 被清单引用的规范文件与两版正文。变化段用例改的就是它，两版正文的差异
 // 就是哈希差异的全部来源——用常量钉住，注释里的「改了正文」才有确切所指。
 const (
-	stableSpecRel = ".trellis/spec/backend/stable-target.md"
+	stableSpecRel = ".specrune/spec/backend/stable-target.md"
 	stableBodyV1  = "# 规范\nSTABLE-BODY-V1\n"
 	stableBodyV2  = "# 规范\nSTABLE-BODY-V2 — bytes differ\n"
 )

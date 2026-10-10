@@ -26,7 +26,7 @@ func TestResolveTaskRefSymlinkedRootPrefixMissingTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(realPhysical, ".trellis", "tasks", "10-06-newtask")
+	want := filepath.Join(realPhysical, ".specrune", "tasks", "10-06-newtask")
 	if got != want {
 		t.Errorf("落点基准 = %q, want %q（必须在真实基准 realRoot 下）", got, want)
 	}

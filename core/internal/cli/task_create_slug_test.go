@@ -15,7 +15,7 @@ import (
 func TestTaskCreateSlugRequired(t *testing.T) {
 	app, root, _ := newGapTestApp(t)
 
-	tasksDir := filepath.Join(root, ".trellis", "tasks")
+	tasksDir := filepath.Join(root, ".specrune", "tasks")
 	snapshot := func() map[string]bool {
 		t.Helper()
 		names := map[string]bool{}

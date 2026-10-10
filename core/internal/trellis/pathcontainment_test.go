@@ -41,7 +41,7 @@ func TestWithinAndWithinPathDifferOnDotDotPrefixedSegment(t *testing.T) {
 // `ValidateManagedRelativePath` 的校验（它只拒绝 `.` 与 `..` 两个段名）。
 //
 // 分歧只在 `..foo` 位于**首段**时咬人：`Rel` 的结果以 `..` 开头才会被判越界，
-// 嵌在 `.trellis/..foo` 这种位置时不咬。所以夹具用顶层 `..foo/x`。
+// 嵌在 `.specrune/..foo` 这种位置时不咬。所以夹具用顶层 `..foo/x`。
 //
 // 注意 `withinPath` 这一侧其实**偏严**——`/repo/..foo` 并没真的逃出仓库。
 // 保留它是「行为不随归并而变」，不是认可它更正确；改动闸门的严格度
@@ -55,7 +55,7 @@ func TestAssertSafeManagedPathRejectsDotDotPrefixedSegment(t *testing.T) {
 		t.Fatal("顶层 ..foo 受管路径必须被判越界，否则外来清单可据此获得删除授权")
 	}
 	// 对照：正常受管路径必须仍然放行，证明上一条不是被「一律拒绝」骗过去的。
-	if _, err := AssertSafeManagedPath(root, ".trellis/tasks/10-05-x"); err != nil {
+	if _, err := AssertSafeManagedPath(root, ".specrune/tasks/10-05-x"); err != nil {
 		t.Fatalf("正常受管路径不该被拒：%v", err)
 	}
 }
@@ -111,7 +111,7 @@ func TestResolvedContainmentMatchesLexicalWithoutSymlinks(t *testing.T) {
 	}
 }
 
-// 「解析之后再判定」这条语义必须被锁住：`.trellis` 是指向仓库外的符号链接时
+// 「解析之后再判定」这条语义必须被锁住：`.specrune` 是指向仓库外的符号链接时
 // （上游 #567），词法判定会说「在内」，真实位置判定要说「在真实位置」。
 //
 // **这里刻意不用真实符号链接。** 造一个真符号链接在本机根本做不到：Windows
@@ -136,7 +136,7 @@ func TestPathWithinResolvesBeforeComparing(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 改 CWD 是全进程级的；`within` 系列不做仓库查找，因此不受「向上命中
-	// 真实 .trellis/」影响。本包整包无 `t.Parallel`，满足 `t.Chdir` 的硬约束。
+	// 真实 .specrune/」影响。本包整包无 `t.Parallel`，满足 `t.Chdir` 的硬约束。
 	t.Chdir(base)
 
 	const relInside = "root/sub"

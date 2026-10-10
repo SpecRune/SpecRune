@@ -1,0 +1,232 @@
+# 存储与数据契约
+
+> 覆盖两个存储世界：**只读兼容上游格式**与**自有 `.specrune/.state` 写命名空间**，
+> 以及 SQLite 读取器、清单剪枝与 YAML 子集解析的约定。
+
+---
+
+## 核心契约：读兼容，写隔离
+
+- **能读（只读不改）**：`.specrune/spec|tasks|workspace/`、`config.yaml`、
+  `workflow.md`、`implement.jsonl` / `check.jsonl`、各宿主本地会话记录。
+  上游是 Node 实现，磁盘格式由 JS 语义塑形——读路径的语义判断必须 import
+  `internal/jscompat`（见 quality-guidelines.md 的铁律）。
+- **自写（每仓库）**：统一进 `.specrune/.state/`（快照、索引、任务运行时状态、
+  日志），写路径全部经 `trellis/paths.go` 收敛。整目录可删并自动重建。
+- **「自写不进 `.specrune/spec/`」有例外，且依据是代码不是直觉**：`specrune init` 本就
+  往 `.specrune/spec/` 写工具生成的 index 与指南模板，`task archive` 也会往规范树的
+  `decisions` 分区写决策留痕（需求规格 §44.2，该目录由归档动作按需创建，此处刻意
+  不写成完整路径——`speccheck` 会把不存在的反引号路径判为悬空引用）。两条依据：
+  ① `manifestprune.go` 的 `ProtectedPaths` 已把 `.specrune/spec` 列为**用户数据**，
+  模板更新与迁移都不得触碰——它本来就是被保护的一等公民，不是「上游的地盘」；
+  ② `.specrune/spec/` 正是 `specrune specs` / `add-context` 的发现范围。
+  **判据**：写进去的东西是「可重建的派生物」（缓存、快照 → `.state/`）还是
+  「用户资产、且必须被检索到」（规范树 → 可写）。派生物丢了能再生，规范树丢了
+  就真的没了。混淆这两类是本节最常见的误读。
+- ~~**自写（跨仓库）**：套接字、pid、令牌、注册表落用户级目录，不进任何仓库。~~
+  **已随守护进程删除（2026-09-27）**——「跨仓库自写数据」这一整类不存在了：写路径只剩
+  仓库内 `.specrune/.state/` 一层（需求规格 §10.4 墓碑 / §26.1）。
+  ~~外加 `.specrune/.runtime/` 下的缓存失效哨兵文件~~ **该哨兵也随 per-call 改写删除**
+  （需求规格 §26.3：无进程内缓存、无 TTL、无哨兵失效）。
+  > **2026-10-05 修正**：本条上一版把哨兵文件列为**现存**的第二条写路径。
+  > 实测 `rg "哨兵" core/internal -g '!*_test.go'` 的**全部命中都是注入哨兵注释**
+  > （`trellis/context.go:186` 的 `InjectionSentinel`、`trellis/workflow.go:469-470`），
+  > **没有任何缓存失效哨兵文件**。`directory-structure.md` 的运行时落盘表早已把它
+  > 标为「已随 per-call 改写删除」，两处本该一致。
+- **上游文件的更替只走 `update` 命令的三向合并**，绝不直接覆写。
+
+反例（曾在评审中被否）：为迁移省事直接写上游文件与字段——格式从此与上游
+0.7.x 锁死，且 ablate（抹掉全部痕迹）无法区分哪些文件是本工具写的。
+
+## 消融项目锁（`trellis/ablationstore.go`）
+
+消融是本工具唯一会**批量移动/删除用户文件**的操作，所以这把锁的失败方向是
+不对称的：**误放并发**（两消融同时进入、后者覆盖前者的暂存区）远比
+**误挡**（用户多等一会儿）贵。凡是不确定，一律选挡住。
+
+- **存活探测必须按平台分文件**，不得用 `IsWindows()` 在同一函数里分支：
+  `processalive_windows.go` 走 `OpenProcess` + `WaitForSingleObject(0)`，
+  `processalive_unix.go` 保留 `Signal(0)`，跨平台入口是 `pidAlive`。
+  理由是两者的信号语义不可通约——Windows 的 `os.Process.Signal` 只实现
+  `Kill`，`Signal(0)` 恒返 `EWINDOWS`，把它写成同一个函数里的一个分支，
+  只会让错探针在两个平台各留一份、看起来像「两边都处理了」。
+- **Windows 侧不得回退到「退出码 == `STILL_ACTIVE`(259) 即视为存活」**。
+  259 同时是合法退出码，撞上就不可区分，而**这个误判的失败方向最坏**：判成
+  「还活着」时 `acquireAblationLock` 走的是持锁者存活那条分支、直接返错，
+  压根到不了年龄闸门 → 这把锁被**永久**活锁，正是 `pidAlive` 存在要消灭的
+  那种活锁。句柄的信号状态无此歧义。锚点：
+  `TestPidAliveTreatsStillActiveExitCodeAsDead`（真起一个以 259 退出的进程）。
+- **回收 stale 锁要求两条同时成立**：存活探测判持锁者已死，**且**锁文件
+  已老过 `ablationLockStaleAge`。年龄只**挡**回收、从不**触发**回收——
+  这一条是不变量而非实现细节：它让「一条运行很久的长消融被误判成 stale」
+  在结构上不可能发生，同时在探测再次失效时仍不放并发。
+- **阈值宁宽勿窄**，但要说明量级：取 1 小时是因为一次消融正常在秒级到分钟级
+  收敛，1 小时有十倍以上余量；崩溃之后最坏只多挡一小时，不会把项目永久锁死。
+- **年龄闸门顺带修掉一个竞态**：锁文件是 `O_EXCL` 创建后再写 pid，另一个
+  进程可能读到尚未写完的空文件（读出空 → `holderPid` 为 0 → 跳过存活判定），
+  或读到半个 pid；年龄闸门挡住了「读不出持锁者就删锁」。读出半个 pid 时若那串
+  数字碰巧是个活着的 pid，失败方向同样是「挡住」而非「放并发」，且持锁者自己
+  退出时会删掉锁，所以这一支自愈。
+- **「不回收」有两种事实、两种措辞**：年龄读不出来（`lockFileAge` 返回
+  `!ok`）与年龄不够老是不同的事，错误信息必须分开说——混成一句就会对用户谎报
+  「才 0s 前创建」。两者都**不**回收（`!ok` 时年龄按不可信处理）。
+- **Windows 上的互斥必须有真覆盖**，不接受「该平台不成立就 `t.Skip`」——
+  曾经正是靠两条 `t.Skip` 让 `pidAlive` 恒为 false 的缺陷在 Windows 上长期
+  隐形（记录在案的经过见 [index.md](./index.md) 疑似缺陷表）。
+
+## SQLite：只读读取器（`internal/mem/sqlite.go`）
+
+**策略细节以 [memory-guidelines.md](./memory-guidelines.md) §5 为准**
+（三条策略、DSN 转义、指纹与三轮流程、写禁令）——`mem` 是它的归属包，
+这里只留跨包的判断。
+
+- **一律 `mode=ro`，禁止 `immutable=1`**：immutable 会静默忽略 WAL 返回陈旧快照
+  （实测：同一时刻 `mode=ro` 读到 2 行，`immutable=1` 直接报「表不存在」）。
+- **永不写源库**：不加锁、不 checkpoint、不覆写；临时副本兜底
+  （`openViaTempCopy`）只复制、绝不回写。
+- **驱动是 `modernc.org/sqlite`（纯 Go，无 CGO）**，保住 `CGO_ENABLED=0`
+  静态交叉编译矩阵。换成现代驱动是刻意决定：上游手写的 1149 行文件格式解析器
+  含 WAL 重放，真引擎天然满足前两条，第三条（快照自洽）用文件指纹补上。
+
+> **2026-10-05 去重**：本节原先自带一份三条策略的完整复述，与
+> `memory-guidelines.md` §5 内容重叠。**归属包是 `mem`**，规范只留一份；
+> 跨包读者从本节跳过去。留在这里的唯一独有事实是驱动选型与 CGO 约束。
+
+## 清单剪枝与迁移（`trellis/manifestprune.go`、`trellis/rename.go`）
+
+- **迁移的 `From` / `To` 按前缀保留**（`key == root || strings.HasPrefix(key, root+"/")`）；
+  **模板 `known` 键保持精确匹配**。两套放宽度不共用——2026-09-24 的教训：
+  精确匹配让 `rename-dir` 迁移的目录键被当孤儿剪光，症状隔了几天才在
+  uninstall 时暴露，而清单证据已被自己删掉。
+- 剪枝跑在 update / uninstall 的自愈阶段，症状与原因往往隔着多次执行——
+  改剪枝逻辑必须带对照断言测试。
+- **剪枝与差集报告必须共用 `pendingMigrationManifestRoots(cwd)`**（一个机制两个消费者：
+  「这个键是不是一条还没搬完的家」）。各自遍历一遍 `AllMigrations()` 时，任一侧漏掉
+  `safe-file-delete` 的 `From`，就会让剪枝刚保留的键在同一次运行里被报成孤儿——
+  **对同一个键给出相反结论，比两个方向都缺更糟**。
+- **迁移豁免只认「尚未执行的源」，绝不认 `To`。** 判据是可复用判定 `migrationApplied`
+  （源还在不在，与 `CollectOrphanedMigrations` 同源）。豁免 `To` 会在
+  `.agents/skills`（v0.1.1 `rename-dir` 的目标）整棵树上开永久盲区，而那正是孤儿
+  第一次发作的目录；迁移完成后 `To` 就是受管文件的当前落位，不在模板集合里就说明
+  **确实停分发**，该被报出来、也该被剪掉（一条自己都不再负责的文件却留着 uninstall
+  的 unlink 授权，比孤儿本身更糟）。
+- **剪枝先于 `AnalyzeChanges`，所以差集报告只看得到 `.specrune/` 的键。** `cmdUpdate`
+  先剪枝（落盘）再分析，`hashes = prune.Hashes` 把剪枝结果喂给分析；剪枝规则 1 恒保留
+  `.specrune/`。于是「差集不进任何写盘路径」这句话**只对 `.specrune/` 成立**——非
+  `.specrune/` 的键被剪枝 persist 掉（撤销 uninstall 的 unlink 授权，方向安全）。
+  这是既有交互，不要为了「让报告覆盖更全」去调顺序：§46.4 的 uninstall 安全边界比那点
+  覆盖面重要。
+- **剪枝的告知必须逐条，不能只有计数。** 非 `.specrune/` 的孤儿走不到差集报告，剪枝的报告
+  是它们**唯一**的出口；剪枝又是写盘动作，所以只打「剪掉 N 条」等于一个看不见的写盘。
+  `App.printPrunedManifestKeys` 是三处（`cmdUpdate` / `cmdUninstall` / `cmdAblate`）唯一的
+  出口，标记 `·` 与差集报告一致；剪枝在 ablate 是 `Persist=false`，所以那处的措辞必须
+  保留「在内存里」。
+
+## 差集：清单有、模板集没有（`trellis/updater.go`）
+
+**清单与模板集合的覆盖面必须一致。** `AnalyzeChanges` 的分类循环遍历的是模板集合的
+key，所以「清单有、模板集没有」的路径走不到任何分支——它对 update 完全隐形，直到
+uninstall 按清单逐条 unlink 才第一次被碰到。该缺陷已发作两次（`specrune-channel` 孤儿、
+`.specrune/` 下 agents 目录的 5 条死清单条目——该目录磁盘上不存在，故此处刻意不写
+完整路径，否则 speccheck 会把不存在的反引号路径判为悬空引用），两次都靠人工审计发现。
+
+- **`NoLongerDistributed` 是唯一不来自模板集合的桶**，必须单独计算；差集**只报告，
+  不自动清理**（清单是所有权记录，删条目等于撤销 uninstall 的删除授权，需求规格 §46.4）。
+- **差集 ≠ 孤儿。** 三类键必须排除，理由与后果见需求规格 §46.3：`update.skip` 覆盖、
+  **待执行**迁移的 `from` 覆盖（不豁免 `to`，见上）、受保护 / `hashExcludePatterns` 路径。
+- **`update` 的模板集合只有一处组装**：`trellis.UpdateTemplateSet(cwd)`。守护测试
+  （差集必须为空）读真实清单 × **这个函数**，不另拼一份——两份模板集合漂移的后果
+  恰好就是本缺陷本身。
+
+### 清单归属：判据、边界与对外措辞（2026-10-06 定案）
+
+**本节此前记的是一条「疑似缺陷」，2026-10-06 已定案落地；下面是契约本身。**
+降级理由必须一并记住，否则下一个读者会以为这里还留着一个更大的风险：
+原表述是「一条清单条目 = 一次常驻 unlink 授权，故可能有权删除本工具从没写过的
+用户文件」。**那个前提不成立**——`BuildManagedRemovalPlan` 恒设
+`RemoveWorkflow: true`，`ExecuteManagedRemovalPlan` 据此 `os.RemoveAll` 整个
+`.specrune/`；ablate 同样无条件整树处置。`.specrune/` 下任何文件**在不在清单都会
+被删**，清单条目并未带来额外删除权。原表述引用的证据（本仓库清单里那几条
+agents 目录条目，位于 `.specrune/` 之下）也早已不存在：该目录磁盘上无、git 未跟踪，
+清单里 0 条。
+
+真实存在、也确实被修掉的两个问题：
+
+1. **清单认不出归属。** `InitializeHashes`（`core/internal/trellis/templatehash.go`）
+   对整个 `.specrune/` 走 `collectHashableFiles` 无差别递归扫描，从不问「谁写的」。
+   于是用户自己放进 `.specrune/` 的文件会被登记成受管条目，而清单本身无法回答
+   「这个文件是我们写的吗」。实测一次 init 就能扫进多条：`hashExcludePatterns`
+   原先不含 `.state/` 与 `.runtime/`（注入快照、宿主会话票据），7 条里 3 条。
+2. **dry-run 措辞误导。** 卸载计划把那种文件列成「将删除」，读起来像是本工具生成的。
+
+#### 归属判据只有一个来源
+
+`core/internal/trellis/manifestprune.go` 的 `manifestWriteSources` 是判据的**唯一**
+形态：**分发资产登记表 `UpdateTemplateSet(cwd)` ∪ 尚未执行的迁移的源路径**。
+剪枝保留、对外措辞、守护测试三方都读它——一个机制两处各写一遍，症状就是对同一个
+键给出相反结论（与 `pendingMigrationManifestRoots` 是同一条纪律）。
+
+- **不用 `WriteRecorder.TrackedPaths`**：它是进程内的写入记录，init 一返回就不存在，
+  而清单是跨进程、跨版本的数据文件。拿一个活不过一次调用的来源去判定长期记录的归属，
+  判据会在最需要它的那一时刻是空的。
+- **不用 `BuildStructuredFileSpecs`**：它只登记 `.pi/settings.json` 一个条目——那是
+  「混合所有权文件的擦除器注册表」，不是资产清单。照它判会把其余全部资产判成不可追溯。
+
+#### 递归扫描保留，判据补在别处
+
+`.specrune/` 的无差别递归扫描**故意保留**——但保住它的理由必须写准，写错会让下一个
+读者顺着错的前提把豁免区重新扩大。
+
+错的说法：「盲扫整体是三向合并的基线」。`AnalyzeChanges` 的分类循环只遍历 templates
+的 key，`.specrune/` 下不在模板集合里的键永远进不了三向合并。
+
+对的理由：`InitializeHashes` 的 TrackedPaths 分支显式跳过 `.specrune/`，所以
+`workflow.md` / `config.yaml` 的清单条目**只可能**来自这次扫描，而这两条正是三向合并
+的基线（条目没了，用户改过的 workflow.md 只能落 ChangeConflict 而非 ChangeAutoUpdate）。
+要保的是**这两个条目的来源**，不是整棵树的扫描。收窄扫描源会动到那条链。
+
+真正补上的不是「别扫」，而是「谁写的」这个缺失的答案。
+
+#### 剪枝规则 1 从「`.specrune/` 恒保留」收窄为「按归属判」
+
+原规则「`.specrune/` 下的条目恒保留」，注释的理由是「update 靠它做三向合并」。这个
+前提经不起推敲：`AnalyzeChanges` 的分类循环遍历的是**模板集合的 key**，而
+`UpdateTemplateSet` 在 `.specrune/` 侧只有 `config.yaml` 与 `workflow.md`；一条不在
+模板集合里的键永远进不了三向合并，被剪掉不损失任何合并精度。
+
+所以 `.specrune/` 不再是豁免区。剪掉一条 `.specrune/` 下的键，撤掉的只是「这是本工具
+生成的」这句声明——**文件照样会被整树处置**，这不改变任何删除结果。三向合并的基线
+（`config.yaml` / `workflow.md`）由「在模板集合里」这条正面判据保住，不再依赖目录前缀。
+
+#### 对外措辞的三条硬约束
+
+- **不得断言清单条目的所有权。** 说「本工具曾分发过」对「只是躺在盘上被扫进去」的
+  那一类是**假话**（需求规格 §46.5 第 4 条）。
+- **`.specrune/` 侧剪枝条目的后果必须单独说。** 调用点自己的注记是「磁盘上的副本原地
+  保留」，那句话对 `.specrune/` 侧条目是**假的**（它们照样被整树删掉/搬走）。用户读
+  dry-run 正是为了判断「哪些东西我得先抢救」，一句假话足以让他错过唯一一次警告。
+  实现是 `core/internal/cli/lifecycle.go` 的 `pruneNotes`（按 `.specrune/` 内外分两组
+  组措辞，各组只在非空时出现）。
+- **措辞必须区分 uninstall 的「删」与 ablate 的「搬」。** ablate 把整棵 `.specrune/`
+  搬进恢复事务、restore 能搬回来；把可逆操作说成删除，会让用户放弃 ablate。
+
+#### 守护测试读真实清单
+
+`core/internal/trellis/manifestownership_test.go` 的
+`TestRepoManifestHasNoUntraceableEntries` 比对真实清单 × `UpdateTemplateSet`，差集非空
+即失败。与差集守护（`TestRepoManifestHasNoUndistributedEntries`）同理：合成夹具只证明
+夹具干净，证明不了「真实清单是干净的」。反向验证（塞一条不可追溯条目进清单必红）是
+这条测试有效的前提。
+
+
+## YAML：自写子集解析器（`trellis/yaml.go`）
+
+config.yaml 与 frontmatter 只用到注释、标量、缩进嵌套、块/内联序列、引号字符串、
+布尔整数。**不支持的形态（多行标量、锚点别名、标签）明确报错而非静默出错**。
+禁止引入第三方 YAML 库——`gopkg.in/yaml.v3` 维护不活跃，已裁决不用。
+
+## 模板与清单的落盘格式
+
+- 模板内容有 hash 登记（`trellis/templatehash.go`），update 靠它做三向合并——
+  改模板落盘格式先动这里。
+- 新增落盘文件必须登记进清单（manifest），否则 uninstall / ablate 留孤儿。

@@ -48,7 +48,7 @@ for (const [name, value] of [
   if (!value) die(`缺少环境变量 ${name}（见 plugin_e2e_test.go 的前提契约）`);
 }
 if (!existsSync(BIN)) die(`SPECRUNE_BIN 指向的文件不存在: ${BIN}`);
-if (!existsSync(join(PROJECT, ".trellis"))) die(`假工程缺 .trellis/ 标记: ${PROJECT}`);
+if (!existsSync(join(PROJECT, ".specrune"))) die(`假工程缺 .specrune/ 标记: ${PROJECT}`);
 
 // 插件源与本文件同仓库定位：testdata/e2e/ → ../../plugin.ts。
 // 写相对路径而不是绝对路径：仓库可以整体移动、可以克隆到别的盘符。Go 侧会
@@ -110,14 +110,14 @@ async function round(host, sessionID) {
 // ── 场景夹具：主会话 task start 之后 ─────────────────────────────────────
 //
 // 指针绑在主会话键下（写会话指针文件，与 Go 侧 SessionPath 同位：
-// .trellis/.runtime/sessions/<contextKey>.json，键名 current_task）。
+// .specrune/.runtime/sessions/<contextKey>.json，键名 current_task）。
 // 子代理会话自己的键下永远为空——这正是 §32 病灶的机制根源。
 const MAIN = "ses_main_fixture";
 const CHILD = "ses_child_fixture";
 const FRESH = "ses_fresh_fixture";
 const TASK_REF = "10-02-e2e-fake";
 
-const sessionsDir = join(PROJECT, ".trellis", ".runtime", "sessions");
+const sessionsDir = join(PROJECT, ".specrune", ".runtime", "sessions");
 mkdirSync(sessionsDir, { recursive: true });
 writeFileSync(
   join(sessionsDir, `opencode_${MAIN}.json`),

@@ -29,8 +29,8 @@ func readDispatchRecord(t *testing.T, path string) DispatchRecord {
 // 主题命名（desktop-remote-terminal）本身就是最强的主题信号。
 func TestDispatchSlugAutoPriority(t *testing.T) {
 	root, taskDir := compileFixture(t, "dispatch-priority")
-	writeSpecFile(t, root, ".trellis/spec/backend/index.md", "# backend\n")
-	writeSpecFile(t, root, ".trellis/spec/desktop/index.md", "# desktop\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md", "# backend\n")
+	writeSpecFile(t, root, ".specrune/spec/desktop/index.md", "# desktop\n")
 
 	rec, err := Dispatch(root, taskDir, "desktop-remote-terminal", nil)
 	if err != nil {
@@ -52,8 +52,8 @@ func TestDispatchSlugAutoPriority(t *testing.T) {
 // 拼错的从有效集剔除并告警（返回给 CLI 打 stderr），底单只记有效集。
 func TestDispatchPriorityMergesAndPrunes(t *testing.T) {
 	root, taskDir := compileFixture(t, "dispatch-priority2")
-	writeSpecFile(t, root, ".trellis/spec/backend/index.md", "# backend\n")
-	writeSpecFile(t, root, ".trellis/spec/desktop/index.md", "# desktop\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md", "# backend\n")
+	writeSpecFile(t, root, ".specrune/spec/desktop/index.md", "# desktop\n")
 
 	// slug 提升命中 backend，显式声明 desktop + 拼错的 nope：合并后有效集
 	// 恰为两个真包，拼错的告警。
@@ -79,7 +79,7 @@ func TestDispatchPriorityMergesAndPrunes(t *testing.T) {
 // （omitempty）——老底单的 schema 不因新特性漂移。
 func TestDispatchNoPriorityOmitsField(t *testing.T) {
 	root, taskDir := compileFixture(t, "dispatch-priority3")
-	writeSpecFile(t, root, ".trellis/spec/backend/index.md", "# backend\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md", "# backend\n")
 
 	rec, err := Dispatch(root, taskDir, "auth-flow", nil)
 	if err != nil {

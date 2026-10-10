@@ -122,7 +122,7 @@ func TestInitCreatesBootstrapTaskOnFirstRun(t *testing.T) {
 		}
 	}
 	// 本工具没有 Python 运行时，PRD 里出现 `*.py` 指令会把 AI 引向不存在的文件。
-	for _, bad := range []string{"task.py", "python3", ".trellis/scripts"} {
+	for _, bad := range []string{"task.py", "python3", ".specrune/scripts"} {
 		if strings.Contains(prd, bad) {
 			t.Errorf("prd.md 含 Python 运行时引用 %q", bad)
 		}
@@ -175,7 +175,7 @@ func TestInitCreatesJoinerTaskWhenDeveloperFileMissing(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
 		t.Fatal(err)
 	}
-	// 模拟另一个人 clone：`.trellis/` 在，本机身份文件不在。
+	// 模拟另一个人 clone：`.specrune/` 在，本机身份文件不在。
 	if err := os.Remove(filepath.Join(root, DirWorkflow, FileDeveloper)); err != nil {
 		t.Fatal(err)
 	}
@@ -279,25 +279,25 @@ func TestBootstrapTaskScopesToProjectType(t *testing.T) {
 			name:        "backend",
 			projectType: SpecTypeBackend,
 			wantItems:   []string{"Fill backend guidelines", removeTemplateItem, "Add code examples"},
-			wantFiles:   []string{".trellis/spec/backend/"},
+			wantFiles:   []string{".specrune/spec/backend/"},
 		},
 		{
 			name:        "frontend",
 			projectType: SpecTypeFrontend,
 			wantItems:   []string{"Fill frontend guidelines", removeTemplateItem, "Add code examples"},
-			wantFiles:   []string{".trellis/spec/frontend/"},
+			wantFiles:   []string{".specrune/spec/frontend/"},
 		},
 		{
 			name:        "fullstack",
 			projectType: SpecTypeFullstack,
 			wantItems:   []string{"Fill backend guidelines", "Fill frontend guidelines", removeTemplateItem, "Add code examples"},
-			wantFiles:   []string{".trellis/spec/backend/", ".trellis/spec/frontend/"},
+			wantFiles:   []string{".specrune/spec/backend/", ".specrune/spec/frontend/"},
 		},
 		{
 			name:        "unknown 归一为 fullstack",
 			projectType: SpecTypeUnknown,
 			wantItems:   []string{"Fill backend guidelines", "Fill frontend guidelines", removeTemplateItem, "Add code examples"},
-			wantFiles:   []string{".trellis/spec/backend/", ".trellis/spec/frontend/"},
+			wantFiles:   []string{".specrune/spec/backend/", ".specrune/spec/frontend/"},
 		},
 		{
 			name:        "monorepo 逐包一条",
@@ -308,7 +308,7 @@ func TestBootstrapTaskScopesToProjectType(t *testing.T) {
 			},
 			wantItems: []string{"Fill guidelines for @acme/api", "Fill guidelines for web", removeTemplateItem, "Add code examples"},
 			// scope 被剥掉：`@acme/api` 里的斜杠会凭空多出一层目录。
-			wantFiles: []string{".trellis/spec/api/", ".trellis/spec/web/"},
+			wantFiles: []string{".specrune/spec/api/", ".specrune/spec/web/"},
 		},
 	}
 
@@ -430,7 +430,7 @@ func TestBootstrapPRDMatchesScaffoldedSpecFiles(t *testing.T) {
 				if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") || e.Name() == FileRepoIndex {
 					continue
 				}
-				rel := ".trellis/spec/" + layer + "/" + e.Name()
+				rel := ".specrune/spec/" + layer + "/" + e.Name()
 				if !strings.Contains(text, "`"+rel+"`") {
 					t.Errorf("%s 类型的 PRD 未列出已铺出的规范文件 %q", tc.projectType, rel)
 				}

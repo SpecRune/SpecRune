@@ -159,13 +159,13 @@ func planBackrefs(tasksDir, taskDir, oldName, newName string) ([]backrefChange, 
 	return changes, unreadable
 }
 
-// ReportedRef 是旧任务名在 `.trellis/` 下其他位置的残留提及。
+// ReportedRef 是旧任务名在 `.specrune/` 下其他位置的残留提及。
 type ReportedRef struct {
 	Path string
 	Line int
 }
 
-// planReportedRefs 找出 `.trellis/` 下其他地方对旧任务名的残留提及。
+// planReportedRefs 找出 `.specrune/` 下其他地方对旧任务名的残留提及。
 //
 // 这些只**报告**、绝不改写：journal 条目与工作流正文是在自由文本里引用
 // 任务的，在那里盲替换就是把一次重命名变成一份没人要的 diff。
@@ -269,7 +269,7 @@ func RenameTask(repoRoot string, p RenameParams) (*RenameResult, error) {
 		return nil, fmt.Errorf("找不到任务: %s", p.Ref)
 	}
 	if !IsWithinTasksDir(taskDir, repoRoot) {
-		return nil, fmt.Errorf("拒绝重命名 %q：只有 .trellis/tasks/ 下的活跃任务可以被重命名", p.Ref)
+		return nil, fmt.Errorf("拒绝重命名 %q：只有 .specrune/tasks/ 下的活跃任务可以被重命名", p.Ref)
 	}
 
 	oldName := filepath.Base(taskDir)

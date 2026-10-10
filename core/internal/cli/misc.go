@@ -79,7 +79,7 @@ func platformInstallList() string {
 	return strings.Join(parts, "；")
 }
 
-// cmdInit 建立 `.trellis/` 结构。
+// cmdInit 建立 `.specrune/` 结构。
 func (a *App) cmdInit(args []string) error {
 	flags := parseArgs(args, platformInitFlagNames()...)
 
@@ -94,10 +94,10 @@ func (a *App) cmdInit(args []string) error {
 	// init 的目标目录是**当前目录**，不做向上查找。
 	//
 	// 这与其它子命令不同，而且必须不同：`task` / `context` 这些命令用
-	// FindRepoRoot 逐级向上找 `.trellis/`（对齐上游 Python 脚本的
+	// FindRepoRoot 逐级向上找 `.specrune/`（对齐上游 Python 脚本的
 	// `get_repo_root`），因为它们的任务是在已有项目里读数据。init 的任务是
 	// 创建一个项目，若也向上找，在一个尚未初始化的子目录里执行就会命中祖先
-	// 项目的 `.trellis/`，然后把整棵脚手架写进**祖先仓库**——上游 init.ts 用的
+	// 项目的 `.specrune/`，然后把整棵脚手架写进**祖先仓库**——上游 init.ts 用的
 	// 就是 `process.cwd()`，没有路径选项。
 	//
 	// SPECRUNE_REPO 也不参与：它是读命令的定位辅助，让它改变 init 的写入位置
@@ -268,7 +268,7 @@ func (a *App) cmdInit(args []string) error {
 
 // initHelp 打印 init 的完整用法（§14：帮助路径不得触发执行）。
 func (a *App) initHelp() {
-	fmt.Fprint(a.Stdout, `specrune init — 在当前目录建立 .trellis/ 结构
+	fmt.Fprint(a.Stdout, `specrune init — 在当前目录建立 .specrune/ 结构
 
 用法:
   specrune init [--developer N] [--type T] [--package NAME=PATH]
@@ -290,7 +290,7 @@ func (a *App) initHelp() {
   --force                 覆盖已有文件；对已初始化项目重跑时不弹菜单
   -h, --help              显示本帮助
 
-目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .trellis/——否则在
+目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .specrune/——否则在
 未初始化的子目录里执行会把脚手架写进祖先仓库。
 平台一个都没给时：交互终端弹勾选框；非交互环境必须显式指定，否则报错。
 `)
@@ -353,8 +353,8 @@ func (a *App) printInitResult(res *trellis.InitResult) {
 		u.Printf("  - 规范目录现在是空骨架，任务 %s 负责把它填成本项目真实的约定：\n"+
 			"      specrune task start %s\n", u.Bold(res.InitTask), res.InitTask)
 	}
-	u.Println("  - 编辑 .trellis/workflow.md，让它描述你们真实的工作方式")
-	u.Println("  - 在 .trellis/spec/<层>/index.md 下写入本层的约定")
+	u.Println("  - 编辑 .specrune/workflow.md，让它描述你们真实的工作方式")
+	u.Println("  - 在 .specrune/spec/<层>/index.md 下写入本层的约定")
 	u.Println("  - specrune task create \"<标题>\" --slug <S> --description \"<描述>\"")
 }
 

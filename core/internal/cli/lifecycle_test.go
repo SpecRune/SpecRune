@@ -98,7 +98,7 @@ func TestCodexUpdateKeepsExistingUserHooks(t *testing.T) {
 
 func TestUpdateDetectsUserModification(t *testing.T) {
 	root, app := initProject(t)
-	wf := filepath.Join(root, ".trellis", "workflow.md")
+	wf := filepath.Join(root, ".specrune", "workflow.md")
 	raw, err := os.ReadFile(wf)
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestUpdateDetectsUserModification(t *testing.T) {
 	if err := app.cmdUpdate([]string{"--dry-run"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), ".trellis/workflow.md") || !strings.Contains(out.String(), "被你改过") {
+	if !strings.Contains(out.String(), ".specrune/workflow.md") || !strings.Contains(out.String(), "被你改过") {
 		t.Fatalf("改过的文件必须进入需要确认的队列:\n%s", out.String())
 	}
 	// 用户改过的内容不能被静默覆盖。
@@ -141,7 +141,7 @@ func TestUpdateRespectsUserDeletion(t *testing.T) {
 
 func TestUpdatePreservesMonorepoConfig(t *testing.T) {
 	root, app := initProject(t)
-	cfg := filepath.Join(root, ".trellis", "config.yaml")
+	cfg := filepath.Join(root, ".specrune", "config.yaml")
 	raw, err := os.ReadFile(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +153,7 @@ func TestUpdatePreservesMonorepoConfig(t *testing.T) {
 	}
 	// 让 config.yaml 进入「需要覆盖」的分支：改动它且改哈希。
 	hashes := trellis.LoadHashes(root)
-	if err := trellis.UpdateHashes(root, map[string]string{".trellis/config.yaml": "stale"}); err != nil {
+	if err := trellis.UpdateHashes(root, map[string]string{".specrune/config.yaml": "stale"}); err != nil {
 		t.Fatal(err)
 	}
 	_ = hashes
@@ -173,11 +173,11 @@ func TestUninstallDryRunDoesNothing(t *testing.T) {
 	if err := app.cmdUninstall([]string{"--dry-run"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".trellis")); err != nil {
-		t.Fatal("dry-run 不得删除 .trellis/")
+	if _, err := os.Stat(filepath.Join(root, ".specrune")); err != nil {
+		t.Fatal("dry-run 不得删除 .specrune/")
 	}
-	if !strings.Contains(out.String(), ".trellis/") {
-		t.Fatalf("计划里必须列出 .trellis/:\n%s", out.String())
+	if !strings.Contains(out.String(), ".specrune/") {
+		t.Fatalf("计划里必须列出 .specrune/:\n%s", out.String())
 	}
 }
 
@@ -191,8 +191,8 @@ func TestUninstallRemovesEverythingManaged(t *testing.T) {
 	if err := app.cmdUninstall([]string{"--yes"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".trellis")); !os.IsNotExist(err) {
-		t.Fatal(".trellis/ 必须被移除")
+	if _, err := os.Stat(filepath.Join(root, ".specrune")); !os.IsNotExist(err) {
+		t.Fatal(".specrune/ 必须被移除")
 	}
 	if _, err := os.Stat(filepath.Join(root, ".pi")); !os.IsNotExist(err) {
 		t.Fatal(".pi/ 里的受管文件删完之后目录也应被清理")
@@ -234,20 +234,20 @@ func TestAblateRestoreRoundTrip(t *testing.T) {
 	t.Setenv("SPECRUNE_ABLATION_STATE_ROOT", stateRoot)
 
 	secret := "# my private spec\n"
-	specFile := filepath.Join(root, ".trellis", "spec", "backend", "index.md")
+	specFile := filepath.Join(root, ".specrune", "spec", "backend", "index.md")
 	if err := os.WriteFile(specFile, []byte(secret), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	// ablate/restore 都用 --repo 显式锚定：ablate 会删掉 root 里的 .trellis，
-	// restore 若靠 FindRepoRoot 向上爬，开发机的任意上级 .trellis（家目录、
+	// ablate/restore 都用 --repo 显式锚定：ablate 会删掉 root 里的 .specrune，
+	// restore 若靠 FindRepoRoot 向上爬，开发机的任意上级 .specrune（家目录、
 	// 外层仓库）都会被误认为仓库根——环境链路不可假设。
 	app.Stdout = &strings.Builder{}
 	if err := app.cmdAblate([]string{"--yes", "--repo", root}); err != nil {
 		t.Fatalf("ablate 失败: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".trellis")); !os.IsNotExist(err) {
-		t.Fatal("ablate 之后 .trellis/ 应不存在")
+	if _, err := os.Stat(filepath.Join(root, ".specrune")); !os.IsNotExist(err) {
+		t.Fatal("ablate 之后 .specrune/ 应不存在")
 	}
 	if _, err := os.Stat(filepath.Join(root, ".pi")); !os.IsNotExist(err) {
 		t.Fatal("ablate 之后 .pi/ 应不存在")
@@ -342,7 +342,7 @@ func TestHomedirGuard(t *testing.T) {
 	t.Setenv("TRELLIS_ALLOW_HOMEDIR", "1")
 	// 加了旁路之后应当走正常出口（可能是「不是项目」，也可能是渲染计划），
 	// 但绝不能再是闸门本身。这里不断言具体出口，因为家目录里到底有没有
-	// .trellis/ 取决于机器，而这个测试只关心闸门。
+	// .specrune/ 取决于机器，而这个测试只关心闸门。
 	err = app.cmdUninstall([]string{"--dry-run"})
 	if err != nil && strings.Contains(err.Error(), "拒绝在家目录里执行") {
 		t.Fatalf("旁路之后不应再被闸门拦: %v", err)

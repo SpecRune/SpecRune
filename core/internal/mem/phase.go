@@ -121,15 +121,6 @@ func AppendTaskEvents(events *[]TaskEvent, command, timestamp string, turnIndex 
 	}
 }
 
-// ParseTaskPyCommand 只取第一个匹配，没有则返回 ok=false。
-func ParseTaskPyCommand(cmd string) (ParsedTaskCommand, bool) {
-	all := ParseTaskPyCommands(cmd)
-	if len(all) == 0 {
-		return ParsedTaskCommand{}, false
-	}
-	return all[0], true
-}
-
 func parseRestOfTaskCommand(action, restRaw string) ParsedTaskCommand {
 	args := SplitShellArgs(restRaw)
 	if action == "create" {
@@ -217,7 +208,7 @@ var slugDatePrefixRe = regexp.MustCompile(`^\d{2}-\d{2}-`)
 
 // SlugFromTaskDir 从 `start` 的任务目录路径推导 slug。
 //
-// `.trellis/tasks/05-08-mem-phase-slice/` → `mem-phase-slice`：剥掉 `MM-DD-`
+// `.specrune/tasks/05-08-mem-phase-slice/` → `mem-phase-slice`：剥掉 `MM-DD-`
 // 日期前缀，好与配对的 `create --slug` 对上。
 func SlugFromTaskDir(p string) string {
 	if p == "" {

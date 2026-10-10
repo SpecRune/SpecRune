@@ -56,7 +56,7 @@ const (
 	parityAssistantA    = "parity assistant first block"
 	parityAssistantB    = "parity assistant second block"
 	parityTaskCreate    = "task.py create --slug parity-slug"
-	parityTaskStart     = "task.py start .trellis/tasks/10-05-parity-slug"
+	parityTaskStart     = "task.py start .specrune/tasks/10-05-parity-slug"
 	parityAssistantText = "parity assistant wraps the shell calls"
 )
 

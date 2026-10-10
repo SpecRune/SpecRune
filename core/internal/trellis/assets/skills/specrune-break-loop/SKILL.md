@@ -48,7 +48,7 @@ action.
 
 ## 5. Knowledge capture — the actual deliverable
 
-- [ ] update the relevant `.trellis/spec/` docs (load `specrune-update-spec`)
+- [ ] update the relevant `.specrune/spec/` docs (load `specrune-update-spec`)
 - [ ] add the regression test that would have caught this
 - [ ] file an issue or follow-up task if the root fix exceeds this task's scope
 - [ ] update a check guideline if the check agent should have caught it

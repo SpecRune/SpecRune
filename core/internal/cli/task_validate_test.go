@@ -113,12 +113,12 @@ func TestTaskValidateJSONProblemsReturnSilentExit(t *testing.T) {
 // `--json` 不能把「用法错」降级成「有 problems」的 1。
 //
 // 断言点三个，不能只挑一个（error-handling.md）：① `*UsageError`；
-// ② `App.Run` 退出码 2；③ 跑在 **Cwd 无 `.trellis`** 的 App 上——这是「顺序契约」
+// ② `App.Run` 退出码 2；③ 跑在 **Cwd 无 `.specrune`** 的 App 上——这是「顺序契约」
 // 的判据，`requireRepo` 抢答的话退出码是 1，用例照样能跑完，只是拿到错的码。
 func TestTaskValidateUsageBeatsEnvironmentError(t *testing.T) {
 	for _, json := range []bool{false, true} {
 		t.Run(fmt.Sprintf("json=%v", json), func(t *testing.T) {
-			app := newHelpApp(t) // Cwd 是无 .trellis 的临时目录
+			app := newHelpApp(t) // Cwd 是无 .specrune 的临时目录
 
 			// taskValidate 收到的 args 已由 cmdTask 剥掉子命令名（task.go:60），
 			// 这里直接给「缺引用」形态——多传一个 token 会被当成任务引用。

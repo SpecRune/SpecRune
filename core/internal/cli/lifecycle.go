@@ -18,7 +18,7 @@ import (
 //  1. 交互式确认。任何会写盘的路径都必须先拿到明确同意；拿不到（非交互 shell）
 //     就失败退出，而不是「默认继续」。一次静默的 update 覆盖掉用户改过的
 //     workflow.md，是不可逆的。
-//  2. 先备份再写。备份目录是 `.trellis/.backup-<时间戳>/`。
+//  2. 先备份再写。备份目录是 `.specrune/.backup-<时间戳>/`。
 //  3. `--dry-run` 必须真的什么都不写，包括不写状态文件。
 
 // =============================================================================
@@ -80,10 +80,10 @@ func (a *App) lifecycleHelp(command string) {
   --migrate              应用待处理的路径迁移；破坏性升级里必须显式给
   -y, --yes              明确同意，跳过「继续？」确认（非交互 shell 里必给）
 
-所有写盘路径都遵守「先备份再写」：备份落在 .trellis/.backup-<时间戳>/。
+所有写盘路径都遵守「先备份再写」：备份落在 .specrune/.backup-<时间戳>/。
 `)
 	case "uninstall":
-		fmt.Fprint(a.Stdout, `specrune uninstall — 移除本工具写入的全部文件与 .trellis/
+		fmt.Fprint(a.Stdout, `specrune uninstall — 移除本工具写入的全部文件与 .specrune/
 
 用法:
   specrune uninstall [-y|--yes] [--dry-run]
@@ -92,7 +92,7 @@ func (a *App) lifecycleHelp(command string) {
   --dry-run              只打印删除计划，不删任何东西
   -y, --yes              明确同意，跳过确认
 
-.trellis/ 里没有备份的用户数据（规范、任务 PRD、journal）会被整棵树删掉，
+.specrune/ 里没有备份的用户数据（规范、任务 PRD、journal）会被整棵树删掉，
 所以计划里会单列「用户数据（保留）」与未提交文件清单。想留就先提交或 stash。
 `)
 	case "ablate":
@@ -241,8 +241,8 @@ func (a *App) cmdUpdate(args []string) error {
 			header = fmt.Sprintf("  将从 .template-hashes.json 剪掉 %d 条不可追溯条目（dry-run 不写盘）：", len(prune.Pruned))
 		}
 		// update 侧刻意不调 pruneNotes：本次更新既不写出也不删除这些路径，所以
-		// 「不写出、不删除」对 `.trellis/` 侧与外侧都成立，没有例外要限定。update
-		// 压根不碰整个 `.trellis/`，凭空加那句只会吓人。
+		// 「不写出、不删除」对 `.specrune/` 侧与外侧都成立，没有例外要限定。update
+		// 压根不碰整个 `.specrune/`，凭空加那句只会吓人。
 		//
 		// 「不可追溯」的定义必须与判据同口径。判据只认「不在当前分发的资产表里、
 		// 也不在任何尚未执行的迁移的源之下」，所以这里也**不能**说「追不到本工具
@@ -321,10 +321,10 @@ func (a *App) cmdUpdate(args []string) error {
 		fmt.Fprintln(a.Stdout, "首次启用哈希追踪。上面列出的改动未必都是用户改动；本次之后追踪才会准确。")
 	}
 
-	// `.gitattributes` 是增量合并，必须在「无事可做」的提前返回之前跑，
-	// 否则一个新克隆的仓库永远拿不到 journal 归并规则。
+	// 撤除已废弃的 journal 归并规则，必须在「无事可做」的提前返回之前跑，
+	// 否则老仓库不会在 update 时清掉那条指向已消失文件的规则。
 	if !dryRun {
-		if _, gerr := trellis.EnsureGitattributes(root); gerr != nil {
+		if _, gerr := trellis.RemoveJournalMergeRule(root); gerr != nil {
 			return gerr
 		}
 	}
@@ -610,19 +610,19 @@ func (a *App) printPrunedManifestKeys(pruned []string, header string, notes ...s
 	}
 }
 
-// pruneNotes 组出剪枝的注记：把「`.trellis/` 之内」与「之外」两组条目各自的
+// pruneNotes 组出剪枝的注记：把「`.specrune/` 之内」与「之外」两组条目各自的
 // 后果分开说，且每组只在非空时出现。
 //
-// 为什么必须分开说：剪掉一条 `.trellis/` 下的键，撤掉的只是「这是本工具生成的」
+// 为什么必须分开说：剪掉一条 `.specrune/` 下的键，撤掉的只是「这是本工具生成的」
 // 这句声明——**文件照样会走**（uninstall 整树删除、ablate 搬进恢复事务）；而
-// `.trellis/` 之外那几条的磁盘副本确实原地保留。两句话方向完全相反，混成一句
+// `.specrune/` 之外那几条的磁盘副本确实原地保留。两句话方向完全相反，混成一句
 // 通用文案必然对其中一组是**假的**。用户读 dry-run 正是为了判断「哪些东西我得
 // 先抢救」，一句假话足以让他错过唯一一次警告。
 //
 // 为什么每组都要按需出现：只无条件地说「磁盘上的副本原地保留」，一次只剪掉
-// `.trellis/` 侧条目的剪枝会让人在那半句上停住，而它对这一批一个都不适用。
+// `.specrune/` 侧条目的剪枝会让人在那半句上停住，而它对这一批一个都不适用。
 //
-// workflowConsequence 是本次命令对整个 `.trellis/` 的处置措辞，由调用点给：三个
+// workflowConsequence 是本次命令对整个 `.specrune/` 的处置措辞，由调用点给：三个
 // 命令的处置根本不同（update 压根不碰、uninstall 删、ablate 搬），写成一句通用
 // 文案必然对其中一个是假的。update 侧的注记本来就对两组都成立（它既不写出也不
 // 删除任何一侧），所以它不调本函数。
@@ -705,7 +705,7 @@ func (a *App) printChangeSummary(changes *trellis.ChangeAnalysis, root string) {
 	}
 	// 差集报告的措辞只能陈述清单事实，不能替清单断言所有权。
 	//
-	// 「清单里有一条」≠「本工具写过它」：`InitializeHashes` 对 `.trellis/` 是
+	// 「清单里有一条」≠「本工具写过它」：`InitializeHashes` 对 `.specrune/` 是
 	// 无差别递归扫描，从不进 hashExcludePatterns 的文件——哪怕本工具从没写过
 	// ——也会被登记成「受管」。所以「本工具曾写入 / 曾分发」对这类条目是**假的**。
 	// 「被你删除」同样错：用户会去找一个自己没做过的操作。
@@ -716,7 +716,7 @@ func (a *App) printChangeSummary(changes *trellis.ChangeAnalysis, root string) {
 	// 而这两类都已被 `collectUndistributed` 各自的排除项挡掉（前者仍在 templates
 	// 里，或被 update.skip 命中；后者命中 pathUnderAnyRoot）。
 	//
-	// 也就是说这个块在 update 链路上**恒为空**（实测：`.trellis/` 与平台侧各一条
+	// 也就是说这个块在 update 链路上**恒为空**（实测：`.specrune/` 与平台侧各一条
 	// 不可追溯条目跑一轮 update --dry-run，块出现 0 次，两条各被报 1 次）。
 	// 留着它不是为了「还能报点什么」，而是当**两个判据漂移的告警器**：一旦它
 	// 非空，就说明剪枝与差集对同一个键给出了矛盾结论——那正是本文件开头引用的
@@ -769,14 +769,14 @@ func (a *App) cmdUninstall(args []string) error {
 
 	workflowDir := trellis.WorkflowDir(root)
 	if info, err := os.Stat(workflowDir); err != nil || !info.IsDir() {
-		fmt.Fprintln(a.Stdout, "本项目没有安装 SpecRune（未找到 .trellis/ 目录）。")
+		fmt.Fprintln(a.Stdout, "本项目没有安装 SpecRune（未找到 .specrune/ 目录）。")
 		return nil
 	}
 
 	hashes := trellis.LoadHashes(root)
 	if len(hashes) == 0 {
-		return fmt.Errorf("找到了 .trellis/ 但没有清单文件，无法判断哪些平台文件是本工具写入的。\n" +
-			"  若确认不再需要，可手工删除 .trellis/。")
+		return fmt.Errorf("找到了 .specrune/ 但没有清单文件，无法判断哪些平台文件是本工具写入的。\n" +
+			"  若确认不再需要，可手工删除 .specrune/。")
 	}
 
 	// 清单自愈必须在建计划之前跑：被污染的条目一旦进了删除列表，
@@ -786,7 +786,7 @@ func (a *App) cmdUninstall(args []string) error {
 		return perr
 	}
 	if len(prune.Pruned) > 0 {
-		// 注记里「原地保留」只对 `.trellis/` 之外那几条成立，`.trellis/` 里那几条
+		// 注记里「原地保留」只对 `.specrune/` 之外那几条成立，`.specrune/` 里那几条
 		// 照样会被整树删掉——pruneNotes 按两组分开说。措辞刻意是「本工具不写入，
 		// 也不生成它们」而不是「本工具从没写过」：已停分发的平台模板
 		// （`specrune-channel` 那批）本工具确实写过，只是不再认领。
@@ -806,11 +806,11 @@ func (a *App) cmdUninstall(args []string) error {
 	}
 	a.printUninstallPlan(root, plan)
 
-	// `.trellis/` 里存着没有备份的用户数据（规范、任务 PRD、journal）。
+	// `.specrune/` 里存着没有备份的用户数据（规范、任务 PRD、journal）。
 	// uninstall 整棵树删掉且不备份，所以先列出来。
 	uncommitted := collectUncommittedTrellisData(root)
 	if len(uncommitted) > 0 {
-		a.ui().Warn("\n⚠ .trellis/ 下有 %d 个未提交文件（spec/tasks/workspace）将被永久删除且无备份：", len(uncommitted))
+		a.ui().Warn("\n⚠ .specrune/ 下有 %d 个未提交文件（spec/tasks/workspace）将被永久删除且无备份：", len(uncommitted))
 		shown := uncommitted
 		if len(shown) > 20 {
 			shown = shown[:20]
@@ -831,7 +831,7 @@ func (a *App) cmdUninstall(args []string) error {
 
 	// 脚本化的 --yes 运行时没人会读到上面的警告，所以在脏数据上失败关闭。
 	if len(uncommitted) > 0 && yes && strings.TrimSpace(os.Getenv("TRELLIS_ALLOW_DIRTY_UNINSTALL")) != "1" {
-		return fmt.Errorf("拒绝在 .trellis/ 存在未提交用户数据时用 --yes 卸载。\n" +
+		return fmt.Errorf("拒绝在 .specrune/ 存在未提交用户数据时用 --yes 卸载。\n" +
 			"  先提交或 stash；或去掉 --yes 以交互式确认；或设置 TRELLIS_ALLOW_DIRTY_UNINSTALL=1 覆盖。")
 	}
 
@@ -847,7 +847,7 @@ func (a *App) cmdUninstall(args []string) error {
 	return nil
 }
 
-// collectUncommittedTrellisData 列出 `.trellis/` 用户数据子目录下未提交的文件。
+// collectUncommittedTrellisData 列出 `.specrune/` 用户数据子目录下未提交的文件。
 //
 // 非 git 仓库或 git 不可用时返回空——那时我们无从判断，宁可少警告一次，
 // 也不要给出一个看起来权威的空列表。
@@ -893,7 +893,7 @@ func (a *App) printUninstallPlan(root string, plan *trellis.ManagedRemovalPlan) 
 	}
 	// 「受管条目」这个措辞是审过的：建计划之前清单先过了剪枝自愈，所以能留到
 	// 这里的每一条都追溯得到本工具某一次真实的写入（当前版本分发的资产，或某条
-	// 尚未执行的迁移的源）。`.trellis/` 下碰巧躺在那儿、本工具从没生成过的文件
+	// 尚未执行的迁移的源）。`.specrune/` 下碰巧躺在那儿、本工具从没生成过的文件
 	// **不会**被列成「将删除的受管条目」——它们已在剪枝那一步被逐条报出。
 	fmt.Fprintf(a.Stdout, "将删除（%d 项受管条目）：\n", len(present)+1)
 	for _, d := range present {
@@ -930,7 +930,7 @@ func (a *App) printUninstallPlan(root string, plan *trellis.ManagedRemovalPlan) 
 
 func (a *App) cmdAblate(args []string) error {
 	flags := parseArgs(args, "yes", "dry-run", "help", "h")
-	// 短路在建立消融事务（StageAblationTransaction 会搬走整个 .trellis）之前。
+	// 短路在建立消融事务（StageAblationTransaction 会搬走整个 .specrune）之前。
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
 		a.lifecycleHelp("ablate")
 		return nil
@@ -982,7 +982,7 @@ func (a *App) cmdAblate(args []string) error {
 	if len(prune.Pruned) > 0 {
 		// ablate 的剪枝恒为 Persist=false，所以「在内存里」这句限定必须留着：
 		// 它是用户判断「清单有没有被改」的唯一依据。
-		// 与 uninstall 侧同一处诚实性要求：剪掉的 `.trellis/` 条目照样会随整棵
+		// 与 uninstall 侧同一处诚实性要求：剪掉的 `.specrune/` 条目照样会随整棵
 		// 目录被搬进恢复事务，所以「原地保留」那句必须被例外限定。差别在于
 		// ablate 是**搬**不是删——用户读这份计划是为了知道 restore 能不能把
 		// 东西拿回来，说成「被删除」会让一份可逆的操作看起来不可逆。
@@ -1072,7 +1072,7 @@ func (a *App) printAblatePlan(plan *trellis.ManagedRemovalPlan, prunable []strin
 		fmt.Fprintf(a.Stdout, "  - %s\n", d.PosixPath)
 	}
 	// 与 uninstall 侧同一处诚实性要求，但措辞必须区分**搬**与**删**：ablate 的
-	// 整棵 .trellis/ 进恢复事务、restore 能搬回来，所以把「不是本工具生成的也在
+	// 整棵 .specrune/ 进恢复事务、restore 能搬回来，所以把「不是本工具生成的也在
 	// 内」说清楚之后还要告诉用户它们是可恢复的——否则一个可逆的操作会被读成不可逆。
 	fmt.Fprintf(a.Stdout, "  - %s/\n", trellis.DirWorkflow)
 	fmt.Fprintf(a.Stdout, "       （整棵目录都被搬进恢复事务：本工具生成的受管文件在上面逐条列出，\n")
@@ -1088,7 +1088,7 @@ func (a *App) printAblatePlan(plan *trellis.ManagedRemovalPlan, prunable []strin
 		fmt.Fprintf(a.Stdout, "\n将清理 %d 个变空的受管目录。\n", len(prunable))
 	}
 	fmt.Fprintf(a.Stdout, "\n恢复事务：%s\n", transactionDir)
-	fmt.Fprintln(a.Stdout, "恢复副本包含 .trellis 里任务/规范/工作区的精确字节，可能含你写的敏感文本。该事务保留到还原校验通过为止。")
+	fmt.Fprintln(a.Stdout, "恢复副本包含 .specrune 里任务/规范/工作区的精确字节，可能含你写的敏感文本。该事务保留到还原校验通过为止。")
 }
 
 func isTrellisPath(relativePath string) bool {
@@ -1179,7 +1179,7 @@ func collectPrunableDirectories(projectRoot string, plan *trellis.ManagedRemoval
 
 // isManagedDirTerritory 判断一个目录是否属于「受管目录的领地」。
 //
-// 排除 `.trellis` 自身：它是整体删除的目标，不是要清理的空目录候选。
+// 排除 `.specrune` 自身：它是整体删除的目标，不是要清理的空目录候选。
 func isManagedDirTerritory(relativeDir string) bool {
 	for _, managed := range trellis.AllManagedDirs() {
 		if managed == trellis.DirWorkflow {
@@ -1261,7 +1261,7 @@ func buildAblationEntries(projectRoot string, plan *trellis.ManagedRemovalPlan, 
 	return entries, nil
 }
 
-// applyAblationPlan 执行消融：先擦除混合文件，再删叶子，最后整体删 `.trellis/`。
+// applyAblationPlan 执行消融：先擦除混合文件，再删叶子，最后整体删 `.specrune/`。
 func applyAblationPlan(projectRoot string, plan *trellis.ManagedRemovalPlan, prunable []string, tx *trellis.LoadedAblationTransaction) error {
 	preByPath := map[string]trellis.PathFingerprint{}
 	for _, e := range tx.State.Entries {
