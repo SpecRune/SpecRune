@@ -384,9 +384,8 @@ root, err := a.requireRepo(flags)
 if err != nil { return err }
 ```
 
-**判据**：退出码是这个工具对 agent 的**唯一机器可读契约**。
-「用法有误」是 **2**，「环境不对」是 **1**——两者混了，agent 就无法区分
-「改命令」与「换目录」，一轮错一次。
+**判据**：退出码语义（用法有误 2 / 环境不对 1，且与输出形态无关）见
+req:cli-contract#house-rule-exit-code 与 req:cli-contract#task-validate-exit-code。
 
 ---
 
