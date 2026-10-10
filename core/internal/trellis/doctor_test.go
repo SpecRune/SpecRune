@@ -184,6 +184,71 @@ func TestDoctorArchiveAndEmptyExempt(t *testing.T) {
 	}
 }
 
+// TestDoctorResearchLaneOutOfBounds：research/ 是报告车道，子目录与非 .md 条目都是
+// 越界产物，记 errors（req:subagents#codex-host-integration）；--fix 只报不删。
+func TestDoctorResearchLaneOutOfBounds(t *testing.T) {
+	root := newDoctorRepo(t)
+	researchDir := filepath.Join(TasksDir(root), "t-doc", DirResearch)
+	if err := os.MkdirAll(filepath.Join(researchDir, "_refs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(researchDir, "notes.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Doctor(root, false)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if !hasPrefixIn(res.Errors, ".specrune/tasks/t-doc/research/_refs") {
+		t.Errorf("research/ 子目录应报 error: %v", res.Errors)
+	}
+	if !hasPrefixIn(res.Errors, ".specrune/tasks/t-doc/research/notes.txt") {
+		t.Errorf("research/ 非 .md 条目应报 error: %v", res.Errors)
+	}
+	if res.OK() {
+		t.Fatal("越界产物应使 doctor 不 OK")
+	}
+
+	// --fix 只报不删：越界目录/文件仍在，错误照报。
+	res, err = Doctor(root, true)
+	if err != nil {
+		t.Fatalf("Doctor --fix: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(researchDir, "_refs")); statErr != nil {
+		t.Errorf("--fix 不得删除越界目录: %v", statErr)
+	}
+	if _, statErr := os.Stat(filepath.Join(researchDir, "notes.txt")); statErr != nil {
+		t.Errorf("--fix 不得删除越界文件: %v", statErr)
+	}
+	if !hasPrefixIn(res.Errors, ".specrune/tasks/t-doc/research/notes.txt") {
+		t.Errorf("--fix 后越界条目仍应报 error: %v", res.Errors)
+	}
+	if len(res.Fixed) != 0 {
+		t.Errorf("--fix 不得修越界产物: %v", res.Fixed)
+	}
+}
+
+// TestDoctorResearchLaneClean：干净的 .md-only research 车道零误报。
+func TestDoctorResearchLaneClean(t *testing.T) {
+	root := newDoctorRepo(t)
+	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "spec.md"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeReport(t, root, "clean.md", "---\nstatus: VERIFIED\nsources:\n  - path: docs/spec.md\nrevision: abc\n---\nx")
+
+	res, err := Doctor(root, false)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if !res.OK() || len(res.Warnings) != 0 {
+		t.Fatalf("干净 .md-only research 应无 error/warning: errors=%v warnings=%v", res.Errors, res.Warnings)
+	}
+}
+
 func TestParseEvidenceCard(t *testing.T) {
 	cases := []struct {
 		name string
