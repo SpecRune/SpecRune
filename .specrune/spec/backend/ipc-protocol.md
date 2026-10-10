@@ -30,7 +30,7 @@ method 表与 DTO 字段名是 CLI 侧与桥侧共享的字段契约。
 | 改注入链的超时/熔断数字 | 判断数字该落在 Go 侧还是 TS 侧 |
 | 排查「注入没发生 / 注入内容不全」 | 先查预算档位，再查降级档位 |
 
-**边界外**：`decisions/` 投影（见 [decision-writeback.md](./decision-writeback.md)）、
+**边界外**：`.specrune/spec/decisions/` 投影（见 [decision-writeback.md](./decision-writeback.md)）、
 CLI 命令退出码（见 [cli-command-surface.md](./cli-command-surface.md)）。
 
 ---
