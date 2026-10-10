@@ -254,6 +254,11 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 
 - `prd.md` 在 create 时必写；`design.md` / `implement.md` 可选（曾存在的第四个产物名
   已随 `10-05-dead-code-cleanup` 删除，见本节上一条墓碑）。
+- **`prd.md` 章节骨架固定**（需求规格 §57）：`## Goal` / `## Confirmed Facts` /
+  `## Requirements` / `## Acceptance Criteria` / `## Out of Scope` /
+  `## Open Questions`。唯一权威是 `.agents/skills/specrune-brainstorm/SKILL.md`
+  的 Artifact rules；`task create` 按此骨架落地，workflow §1.1（native / tdd /
+  安装副本 `.specrune/workflow.md`）列出同一章节集。
 - `implement.jsonl` / `check.jsonl`：装了子代理平台的项目在 create 时建空文件。
 - **jsonl 行格式**：每行一个 JSON 对象，写侧只写
   `{"file": "<路径>", "reason": "<原因>"}`（路径仓库相对）。
