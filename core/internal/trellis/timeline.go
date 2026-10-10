@@ -291,6 +291,61 @@ func renderTimelineLine(e TimelineEntry, withNext bool) string {
 	return b.String()
 }
 
+// RenderTimelineCompactLines 把条目渲染成**紧凑时间线行**——`session log --timeline`
+// 的升序（旧→新）视图，供 grep/tail 消费。
+//
+// 与 renderTimelineLine 分开写是有意的，不是重复：那一份是给人读的摘要（带
+// task= / commit / next: 等可选栏），这一份是给管道消费的机器视图（一记录一行）。
+// 合并两者会让「摘要改一句措辞」连带改掉管道契约——而管道契约的稳定性正是这一
+// 视图存在的理由（req:sessions-memory#timeline-view-contract）。
+//
+// 行格式 `<日期> <#编号> <状态> <标题>`，空字段省略。**不截断**标题：时间线的消费方
+// 是 grep，截断会切掉要找的词；「紧凑」来自去掉可选栏，不是来自截断。
+func RenderTimelineCompactLines(entries []TimelineEntry) []string {
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, renderTimelineCompactLine(e))
+	}
+	return out
+}
+
+func renderTimelineCompactLine(e TimelineEntry) string {
+	parts := make([]string, 0, 4)
+	if e.Date != "" {
+		parts = append(parts, e.Date)
+	}
+	parts = append(parts, fmt.Sprintf("#%d", e.Num))
+	if e.Status != "" {
+		parts = append(parts, e.Status)
+	}
+	if e.Title != "" {
+		parts = append(parts, e.Title)
+	}
+	return strings.Join(parts, " ")
+}
+
+// FilterTimeline 返回命中关键词的条目，供时间线视图过滤。
+//
+// 关键词为空时**原样返回**（时间线无 --grep 就是全部）；这与 RenderTimelineSearch
+// 的「空关键词零结果」不同，因为这里的语义是「无过滤」而非「检索」。
+//
+// 判定复用 timelineEntryHits（与 RenderTimelineSearch 同一处）：同一关键词在
+// `--grep` 与 `--timeline --grep` 下必须命中同一批会话。时间线只是换一种渲染，
+// 不是换一套检索规则——否则用户得先知道内部实现才能预测加不加 --timeline 的差别。
+func FilterTimeline(entries []TimelineEntry, keyword string) []TimelineEntry {
+	kw := jscompat.LowerCase(strings.TrimSpace(keyword))
+	if kw == "" {
+		return entries
+	}
+	var out []TimelineEntry
+	for _, e := range entries {
+		if timelineEntryHits(e, kw) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // shortCommit 取 7 位短 hash（非 hex 原文原样返回）。
 func shortCommit(oid string) string {
 	if len(oid) > 7 {
@@ -330,13 +385,12 @@ func RenderTimelineSearch(entries []TimelineEntry, keyword string) []string {
 	}
 	var out []string
 	for _, e := range entries {
-		// 检索命中通常只有一两条，且是用户点名找的条目——此时 next: 是他要的
-		// 上下文的一部分，不适用「只有最新一条才带」的取向规则。
-		line := renderTimelineLine(e, true)
-		if !strings.Contains(jscompat.LowerCase(line), kw) {
+		if !timelineEntryHits(e, kw) {
 			continue
 		}
-		out = append(out, line)
+		// 检索命中通常只有一两条，且是用户点名找的条目——此时 next: 是他要的
+		// 上下文的一部分，不适用「只有最新一条才带」的取向规则。
+		out = append(out, renderTimelineLine(e, true))
 		if e.NextStep != "" {
 			out = append(out, "    next: "+truncateRunes(e.NextStep, digestNextRunes))
 		}
@@ -345,4 +399,14 @@ func RenderTimelineSearch(entries []TimelineEntry, keyword string) []string {
 		}
 	}
 	return out
+}
+
+// timelineEntryHits 判断条目是否命中**已折叠**的关键词。判据是「条目的富摘要行
+// 含关键词」，而非「整份记录文件含关键词」——记录正文动辄一整面墙，按文件匹配会把
+// 几乎所有条目判成命中。
+//
+// 单列成函数是给 FilterTimeline 复用：`--grep` 与 `--timeline --grep` 必须命中同一批
+// 会话，判定分叉则同一关键词在两个视图下答案不同。
+func timelineEntryHits(e TimelineEntry, foldedKeyword string) bool {
+	return strings.Contains(jscompat.LowerCase(renderTimelineLine(e, true)), foldedKeyword)
 }
