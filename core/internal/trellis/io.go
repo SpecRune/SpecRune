@@ -124,10 +124,18 @@ func ArchiveMonth() string { return time.Now().Format("2006-01") }
 // Today 返回 YYYY-MM-DD。
 func Today() string { return time.Now().Format("2006-01-02") }
 
-// DefaultPRDContent 返回与上游逐字一致的新建任务 prd.md 骨架。
+// DefaultPRDContent 返回新建任务 prd.md 的章节骨架。
 //
-// 逐字对齐很重要：用户拿同一套模板去对比两个工具的输出时，
-// 差异应当只出现在功能上，不出现在模板文案上。
+// 章节集以 brainstorm skill 的 Artifact rules 为唯一权威（需求规格 §57）：它声明
+// prd.md 含 goal and value / confirmed facts / requirements / checkable acceptance
+// criteria / out of scope / blocking open questions。骨架必须与之一致——否则每份
+// 新 prd.md 都会在 Phase 1 被重排格式，这正是此前那个版本的问题：它多出一个
+// `## Notes`（内容是给作者的写作说明）又缺三个章节。三处（骨架 / workflow §1.1 /
+// skill）现由 prdskeleton_test.go 钉在一起。
+//
+// 不再声称与上游逐字一致：需求规格 §1.2 是 clean-room，不复制上游模板内容。
+//
+// 换行走宿主语义（Windows 上 CRLF），与 task.json 同组，见本文件头注。
 func DefaultPRDContent(title, description string) string {
 	goal := strings.TrimSpace(description)
 	if goal == "" {
@@ -143,6 +151,10 @@ func DefaultPRDContent(title, description string) string {
 
 %s
 
+## Confirmed Facts
+
+- TBD
+
 ## Requirements
 
 - TBD
@@ -151,11 +163,13 @@ func DefaultPRDContent(title, description string) string {
 
 - [ ] TBD
 
-## Notes
+## Out of Scope
 
-- Keep `+"`prd.md`"+` focused on requirements, constraints, and acceptance criteria.
-- Lightweight tasks can remain PRD-only.
-- For complex tasks, add `+"`design.md`"+` for technical design and `+"`implement.md`"+` for execution planning before `+"`specrune task start`"+`.
+- TBD
+
+## Open Questions
+
+- TBD
 `, heading, goal)
 }
 
