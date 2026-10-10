@@ -59,7 +59,8 @@ tasks:
     dir: core
     cmds:
       # 规格引用闸门（core/internal/trellis/speccheck_gate_test.go）必须恒新鲜：
-      # 它读的是 module 外的真实规格树（仓库根 .specrune/spec/ 与 docs/需求规格.md），
+      # 它读的是 module 外的真实规格树（仓库根 .specrune/spec/ 与其中的
+      # requirements/ 层 anchors.json）与 core/**/*.go 注释，
       # 而 go test 的结果缓存只复核 module 内文件——只改规格不改 Go 代码时，
       # 全量 ./... 会回放陈旧绿。-count=1 是文档化的非缓存旗标（go help test），
       # 本行恒真跑、先行红灯；之后的全量 ./... 照常吃缓存。详见该测试文件头注。

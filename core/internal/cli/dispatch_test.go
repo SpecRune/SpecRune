@@ -14,7 +14,7 @@ import (
 	"specrune/internal/trellis"
 )
 
-// dispatch_test.go 锁住需求规格 §50/§57 的命令面：slug 与无任务是用法错
+// dispatch_test.go 锁住需求规格 §57 的命令面：slug 与无任务是用法错
 // （退出码 2，用法分支先于环境分支），成功路径 stdout 恒为单行摘要
 // 「底单已落: <path>（进 N 条 | 裁剪汇总）」——dropped 不再逐条刷屏。
 
@@ -43,7 +43,7 @@ func TestDispatchUsageErrors(t *testing.T) {
 		})
 	}
 
-	// 有仓库、无活跃任务：用法错（§50.1——底单要对账，无任务无从对账）。
+	// 有仓库、无活跃任务：用法错（§57——底单要对账，无任务无从对账）。
 	t.Run("无活跃任务", func(t *testing.T) {
 		root, _ := initProject(t)
 		app := newDispatchApp(t, root)
@@ -101,7 +101,7 @@ func TestDispatchWritesRecord(t *testing.T) {
 	}
 }
 
-// TestDispatchResolvesSessionBoundTask 锁 §50.1「任务解析与 context compile
+// TestDispatchResolvesSessionBoundTask 锁 §57「任务解析与 context compile
 // 同链」：session 绑定任务时 dispatch 不带 --task 也解析到同一任务——
 // 曾经 dispatch 传空 contextKey，同 cwd 同时刻 task current 有任务而
 // dispatch 报「没有活跃任务」。

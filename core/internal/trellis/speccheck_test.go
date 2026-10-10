@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 造一个最小规格项目：backend 层两份规格 + core 源码 + docs/需求规格。
+// 造一个最小规格项目：backend 层两份规格 + requirements 层（行为权威 + anchors.json 别名表）+ core 源码。
 // 夹具结构对齐 §12.3 的三类检查，各留一个命中点与一个悬空点。
 func writeCheckFixture(t *testing.T) string {
 	t.Helper()
@@ -44,7 +44,13 @@ func writeCheckFixture(t *testing.T) string {
 	mustWrite(".specrune/tasks/archive/2026-09/09-25-old/task.json", "{}\n")
 	mustWrite(".specrune/tasks/archive/2026-09/09-25-old/implement.jsonl", "")
 	mustWrite(".specrune/tasks/archive/2026-09/09-25-old/check.jsonl", "")
-	mustWrite("docs/需求规格.md", "# 规格\n\n## 3. 系统架构\n\n## 10. 工程约束\n")
+	// 行为权威层与别名表（§12.3）：§N 校验的对齐目标由旧单体规格文档迁到
+	// .specrune/spec/requirements/ + anchors.json。
+	mustWrite(".specrune/spec/requirements/index.md", "# 需求规格\n")
+	mustWrite(".specrune/spec/requirements/scope.md",
+		"# 行为权威\n\n## 系统架构 {#system-architecture}\n\n## 工程约束 {#engineering-constraints}\n")
+	mustWrite(".specrune/spec/requirements/anchors.json",
+		"{\"§3\":\"scope#system-architecture\",\"§10\":\"scope#engineering-constraints\"}\n")
 	return root
 }
 
@@ -64,14 +70,14 @@ func TestCheckSpecRefsFindsDangling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 三类各一个悬空点：ghost.md（index-ref）、§9（section-ref）、.agents/notes（path-ref）
+	// 三类各一个悬空点：ghost.md（index-ref）、§9（anchor-ref）、.agents/notes（path-ref）
 	if got := findProblems(problems, RefKindIndex, ".specrune/spec/backend/ghost.md"); len(got) != 1 {
 		t.Fatalf("应报 ghost.md 的 index-ref，实际: %+v", problems)
 	}
-	if got := findProblems(problems, RefKindSection, "§9"); len(got) != 1 {
-		t.Fatalf("应报 §9 的 section-ref，实际: %+v", problems)
+	if got := findProblems(problems, RefKindAnchor, "§9"); len(got) != 1 {
+		t.Fatalf("应报 §9 的 anchor-ref，实际: %+v", problems)
 	}
-	if got := findProblems(problems, RefKindSection, "§3"); len(got) != 0 {
+	if got := findProblems(problems, RefKindAnchor, "§3"); len(got) != 0 {
 		t.Fatalf("§3 存在，不应报: %+v", got)
 	}
 	notes := findProblems(problems, RefKindPath, ".agents/notes/implemented/architecture/2026-09-23-x.md")
@@ -201,24 +207,24 @@ func TestCheckSpecRefsClean(t *testing.T) {
 	}
 }
 
-func TestCheckSpecRefsSkipsSectionWhenDocMissing(t *testing.T) {
+func TestCheckSpecRefsSkipsAnchorsWhenLayerMissing(t *testing.T) {
 	root := writeCheckFixture(t)
-	if err := os.Remove(filepath.Join(root, "docs", "需求规格.md")); err != nil {
+	if err := os.Remove(filepath.Join(root, ".specrune", "spec", "requirements", "anchors.json")); err != nil {
 		t.Fatal(err)
 	}
 	problems, err := CheckSpecRefs(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 需求规格缺失：§ 检查整体静默跳过，不产生任何 section-ref——
-	// 带编号的需求规格是本仓库约定，通用项目没有它，缺失不该让闸门常红（§12.3）
+	// 别名表缺失：§ / req: 检查整体静默跳过，不产生任何 anchor-ref——
+	// 行为权威层是本仓库约定，通用项目没有它，缺失不该让闸门常红（§12.3）
 	for _, p := range problems {
-		if p.Kind == RefKindSection {
-			t.Fatalf("需求规格缺失时不应有任何 section-ref: %+v", p)
+		if p.Kind == RefKindAnchor {
+			t.Fatalf("行为权威层别名表缺失时不应有任何 anchor-ref: %+v", p)
 		}
 	}
 	if got := findProblems(problems, RefKindPath, ".agents/notes/implemented/architecture/2026-09-23-x.md"); len(got) != 1 {
-		t.Fatalf("路径检查不应受需求规格缺失影响: %+v", problems)
+		t.Fatalf("路径检查不应受别名表缺失影响: %+v", problems)
 	}
 }
 

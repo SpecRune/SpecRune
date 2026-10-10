@@ -67,9 +67,13 @@ func extractDecision(taskDir string) (decision, alternatives string, ok bool) {
 
 // inferLayer 从 implement.jsonl + check.jsonl 推断该任务改的是哪一层规范。
 //
-// 只筛 `.specrune/spec/` 前缀的条目：实测 `file` 字段有四类异质取值——spec 文件、
-// `docs/需求规格.md`、任务内 `research/*.md`、任务自身 `prd.md`。不筛会把
-// `docs/需求规格.md` 算成 spec 引用。
+// 只筛 `.specrune/spec/` 前缀的条目：`file` 字段还混有非规范取值——任务内
+// `research/*.md`、任务自身 `prd.md`、以及历史期在规范树外的 `docs/需求规格.md`。
+// 不筛会把它们算成 spec 引用。
+//
+// 行为权威层（`requirements/`）与实现约定层（`backend/`）一视同仁参与计数：权威层
+// 自 2026-10-10 起就在规范树内。旧布局下「权威文档不该决定任务属于哪一层」只是靠
+// `/` 前缀过滤顺带成立的特例，随迁移消解。
 //
 // 条目值裁空白：`ReadContextFile` 只对整行 TrimSpace，不裁 `file` 字段内部的空白。
 // `ContainsContextEntry`（ops.go）的归一化是**不对称**的（入参裁、清单侧不裁），

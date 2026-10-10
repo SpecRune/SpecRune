@@ -1,7 +1,7 @@
 # SpecRune × 上游 Trellis 功能对比清单
 
 > 对比对象：[mindfold-ai/Trellis](https://github.com/mindfold-ai/Trellis)（对标基线 v0.6.17 / v0.7.0-beta，AGPL-3.0）
-> SpecRune 基线：v0.4.0（`docs/需求规格.md`，2026-10-06 代码校准，含 §29 自更新、§30 双运输层、§35/§36 终态语义、§44 决策回写、§45/§46 校验与清单差集）
+> SpecRune 基线：v0.4.0（行为规格层 `.specrune/spec/requirements/`，2026-10-06 代码校准，含 §29 自更新、§30 双运输层、§35/§36 终态语义、§44 决策回写、§45/§46 校验与清单差集）
 > 整理日期：2026-10-06（初版 2026-09-27；2026-09-28 校准到 §26/§27；本次推到 v0.4.0 终态）
 >
 > **2026-10-09 路径口径更新：** SpecRune 元数据根已由 `.trellis/` 改为 `.specrune/`
@@ -20,14 +20,14 @@
 “桥”指 Pi/OpenCode 插件到 Go 的 `HookBridge → hook-serve` 帧协议；
 Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务。
 这项接入并不代表已实现上游所有平台能力。当前契约与验证边界见
-[需求规格 §48](需求规格.md#48-codex-宿主接入2026-09-29-追加)。
+[需求规格 §48](../.specrune/spec/requirements/subagents.md#codex-host-integration)。
 
 ## 0. 口径与判定符号
 
 | 项 | 说明 |
 |---|---|
-| 上游侧依据 | 官方文档站 `docs.trytrellis.app`（2026-09-27 读取：`index` / `start/everyday-use` / `advanced/{multi-platform,architecture,configuration,channel,custom-agents,custom-spec-template-marketplace,roadmap,appendix-b}` / `beta/advanced/{dynamic-spec-loading,dynamic-workflow-switching,custom-workflow}` / `skills-market/mem-recall`）、官方 `README.md`，以及本仓 `docs/需求规格.md` §1.1 的 2026-09-23 实测数据。**未克隆上游源码**（clean-room，见需求规格 §1.2），故上游侧结论限于「公开文档所声明的行为」，不保证与实现逐字一致。 |
-| SpecRune 侧依据 | `docs/需求规格.md`（v0.4.0，§N 只追加；注入链终态以 §26 的 per-call 改写为准，§25 描述「常驻 + 缓存」的段落已被 §26.3 整体作废；控制台整层以 §1.3 / §6.1-7 的 v0.4.0 修订为准）+ `core/internal/cli` 命令面实测枚举（本次逐条跑过 `--help` / `task help` / `platforms` / `specs --check`，并探过 `set-status done`、`console`、`subagent` 三条已消失或已改口的面）+ `.specrune/config.yaml` 实铺内容 + `.github/workflows/ci.yml` 实际门禁步骤。 |
+| 上游侧依据 | 官方文档站 `docs.trytrellis.app`（2026-09-27 读取：`index` / `start/everyday-use` / `advanced/{multi-platform,architecture,configuration,channel,custom-agents,custom-spec-template-marketplace,roadmap,appendix-b}` / `beta/advanced/{dynamic-spec-loading,dynamic-workflow-switching,custom-workflow}` / `skills-market/mem-recall`）、官方 `README.md`，以及本仓行为规格层（`.specrune/spec/requirements/`）§1.1 的 2026-09-23 实测数据。**未克隆上游源码**（clean-room，见需求规格 §1.2），故上游侧结论限于「公开文档所声明的行为」，不保证与实现逐字一致。 |
+| SpecRune 侧依据 | 行为规格层 `.specrune/spec/requirements/`（v0.4.0；注入链终态以 §26 的 per-call 改写为准，§25 描述「常驻 + 缓存」的段落已被 §26.3 整体作废；控制台整层以 §1.3 / §6.1-7 的 v0.4.0 修订为准）+ `core/internal/cli` 命令面实测枚举（本次逐条跑过 `--help` / `task help` / `platforms` / `specs --check`，并探过 `set-status done`、`console`、`subagent` 三条已消失或已改口的面）+ `.specrune/config.yaml` 实铺内容 + `.github/workflows/ci.yml` 实际门禁步骤。 |
 | ✅ | 双方都有，且能力大致等价 |
 | 🟡 | 部分覆盖 / 形态不同 / 覆盖面明显更窄 |
 | ❌ | 上游有、SpecRune 无 |
@@ -193,7 +193,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 根帮助意图路由 | 无 | 「我想做 X → 用哪条命令」速查段 + 根级别名文档化（`tasks`/`spec`/`snapshots`） | ⬆ |
 | 输出样式体系 | 纯文本 | `internal/ui` + lipgloss v2 一色一义 + huh v2 交互组件；非 TTY / `NO_COLOR` 零 ANSI；`--json` 逐字节不变（§20） | ⬆ |
 | 环境变量契约 | 无 | §13：每个读取点必须登记，`env_contract_test.go` 三类守护 | ⬆ |
-| 规格引用校验 | 无 | `specrune specs --check`：`index-ref` / `path-ref` / `section-ref` 三类真错误决定退出码 1/0/2；另归类 `path-example`（占位模式、机器本地路径、Go 包路径、**运行期目录**、**文档后缀裸文件名**、行号锚点）照样逐条输出但不计退出码（需求规格 §12.5）。`decisions/` 路径段的 `path-ref` / `section-ref` 整体豁免（§44.4） | ⬆ |
+| 规格引用校验 | 无 | `specrune specs --check`：`index-ref` / `path-ref` / `anchor-ref` 三类真错误决定退出码 1/0/2；另归类 `path-example`（占位模式、机器本地路径、Go 包路径、**运行期目录**、**文档后缀裸文件名**、行号锚点）照样逐条输出但不计退出码（需求规格 §12.5）。`decisions/` 路径段的 `path-ref` / `anchor-ref` 整体豁免（§44.4） | ⬆ |
 | 退出码分层 | 约定式 | `UsageError` = 2、失败 = 1、`silentExit` 不打印噪声。**house rule：退出码只由判定结果决定，与输出形态无关**——`specs --check`（§12.5）与 `task validate`（§45）两条命令同守此律，`--json` 不豁免（json 分支打完载荷才按 `code != 0` 决定是否 `silentExit`） | ⬆ |
 | IPC 参数完整性 | 不适用 | §16：CLI 行为开关必须原样过 IPC；「未提交」不得谎报 | ⬆ |
 

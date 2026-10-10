@@ -1,0 +1,32 @@
+{
+  "id": "spec-doc-split-stable-anchors",
+  "name": "spec-doc-split-stable-anchors",
+  "title": "需求规格拆分为稳定锚点规范层",
+  "description": "把 docs/需求规格.md 按主题拆入 .specrune/spec/，§N 换成稳定 ID，消除多 worktree 冲突并让行为权威可注入",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-10-10",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "10-10-req-layer-build",
+    "10-10-req-anchor-cut",
+    "10-10-req-backend-pointers"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "base-rev": "b6e3d6b97c14e52a3a3c6d238b5df5c1a4ce434c"
+  }
+}

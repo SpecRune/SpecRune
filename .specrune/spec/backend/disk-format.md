@@ -3,7 +3,7 @@
 > 覆盖 Go 写盘 / fork（52mzd）Rust 直读共用的磁盘格式：目录布局、`task.json`
 > 键集、任务目录命名、产物文件、快照结构与 spec frontmatter。
 > 不覆盖：读取语义与 JS 兼容原语（见 storage-guidelines.md、quality-guidelines.md
-> 的 jscompat 铁律）、CLI 行为（见 `docs/需求规格.md`）。
+> 的 jscompat 铁律）、CLI 行为（见 `.specrune/spec/requirements/`）。
 > **HTTP API 已随 v0.4.0 删除，不存在 API 契约**——本文件只覆盖磁盘形态。
 
 > **2026-10-01（需求规格 v0.4.0）**：fork 客户端改为 Rust 直读 `.specrune/` 文件，
@@ -377,8 +377,8 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 
 ### `specs --check` 段级豁免
 
-`trellis/speccheck.go:121` 对路径含 `/decisions/` 段的 spec 文件**整段跳过**
-path-ref 与 section-ref 检查（`:123-125`）。豁免的**只是引用检查**，
+`trellis/speccheck.go:203` 对路径含 `/decisions/` 段的 spec 文件**整段跳过**
+path-ref 与 anchor-ref 检查（`:209-211`）。豁免的**只是引用检查**，
 文件本身仍被 `specs` 正常列出。
 
 **豁免按路径段匹配，不按内容**：文件名叫 `<name>.md`、目录名叫 `mydecisions`

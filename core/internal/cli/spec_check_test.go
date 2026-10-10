@@ -35,7 +35,8 @@ func TestSpecsCheckReportsDanglingWithExitOne(t *testing.T) {
 		"| 文件 | 覆盖 |\n|------|------|\n| [err](./err.md) | 错误 |\n")
 	writeFile(".specrune/spec/backend/err.md", "# 错误\n\n见 `ipc/frame.go`；依据 §3 与 §9。\n")
 	writeFile("core/ipc/frame.go", "package ipc\n")
-	writeFile("docs/需求规格.md", "# 规格\n\n## 3. 系统架构\n")
+	writeFile(".specrune/spec/requirements/scope.md", "# 行为权威\n\n## 系统架构 {#system-architecture}\n")
+	writeFile(".specrune/spec/requirements/anchors.json", "{\"§3\":\"scope#system-architecture\"}\n")
 
 	var out strings.Builder
 	app.Stdout = &out
@@ -55,12 +56,13 @@ func TestSpecsCheckReportsDanglingWithExitOne(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		t.Fatalf("--json 应输出单行 JSON: %v\n%s", err, raw)
 	}
-	if len(parsed.Problems) != 1 || parsed.Problems[0].Kind != "section-ref" || parsed.Problems[0].Ref != "§9" {
+	if len(parsed.Problems) != 1 || parsed.Problems[0].Kind != "anchor-ref" || parsed.Problems[0].Ref != "§9" {
 		t.Fatalf("应只报 §9 悬空（ipc/frame.go 可解析），实际: %+v", parsed.Problems)
 	}
 
 	// 补上 §3 → §9 的缺失后重跑：干净路径退出码 0
-	writeFile("docs/需求规格.md", "# 规格\n\n## 3. 系统架构\n\n## 9. 附则\n")
+	writeFile(".specrune/spec/requirements/scope.md", "# 行为权威\n\n## 系统架构 {#system-architecture}\n\n## 附则 {#appendix-note}\n")
+	writeFile(".specrune/spec/requirements/anchors.json", "{\"§3\":\"scope#system-architecture\",\"§9\":\"scope#appendix-note\"}\n")
 	out.Reset()
 	app.Stdout = &out
 	if err := app.cmdSpecs([]string{"--check", "--json"}); err != nil {

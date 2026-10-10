@@ -3,7 +3,7 @@
 > 覆盖 `core/`（Go module `specrune`）的编写与组织约定。跨领域思考清单见
 > `../guides/`。本文档描述**现状**，不是愿望清单。
 >
-> 行为与范围的权威是 `docs/需求规格.md`（代码注释里的 §N 指它）；
+> 行为与范围的权威是 `.specrune/spec/requirements/`（代码注释里的 §N 与 `req:` 前缀标记指它）；
 > 工程决策的来龙去脉记在会话记录与任务执行记录里（动机制前先检索，改机制后必须补笔记）。
 
 ---
@@ -63,7 +63,7 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
 3. **指针必须能定位**——文件路径 + 章节，不能只写「详见决策记录」。
 
 `specrune spec check` 会校验：`index.md` 清单指向的文件都存在、
-反引号里的路径 token 能解析、反引号外的 `§N` 在 `docs/需求规格.md` 里存在。
+反引号里的路径 token 能解析、`§N` 与 `req:` 前缀标记解析到 `.specrune/spec/requirements/` 里存在的 `{#slug}`。
 提交前跑它。
 
 ---
