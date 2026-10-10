@@ -2,6 +2,8 @@ package trellis
 
 import (
 	"fmt"
+	"go/scanner"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -59,6 +61,10 @@ const (
 	// 运行期产物目录（读 gitignore 规则判定，见 req:consistency#example-classification-exit-code 判据⑤）。它们照样逐条
 	// 输出（分类而非隐藏，req:consistency#example-classification-exit-code），但**不计入退出码**——退出码只由真错误决定。
 	RefKindPathExample = "path-example"
+	// RefKindIndexOrphan 是**本层 index.md 的文件清单未收录的本层规范文件**。
+	// 与引用存在性无关：它是「规范是否存在但无人收录」的健康度信号（llmwiki 的
+	// 孤儿页）。纯机械可判；与 index-ref/path-ref/anchor-ref 同属真错误，计退出码。
+	RefKindIndexOrphan = "index-orphan"
 )
 
 // IsExampleRef 报告一条问题是否属于「示例」类别。它是退出码的唯一判据入口：
@@ -244,6 +250,9 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 	// Go 源码注释扫描（R5 漂移根因）：活引用面不止 .specrune/spec/**。
 	problems = append(problems, checkGoSourceAnchors(repoRoot)...)
 
+	// 孤儿规范文件：本层 index.md 的文件清单没收录的本层 .md（req:consistency#index-orphan）。
+	problems = append(problems, checkIndexOrphans(specs)...)
+
 	sort.Slice(problems, func(i, j int) bool {
 		if problems[i].SpecPath != problems[j].SpecPath {
 			return problems[i].SpecPath < problems[j].SpecPath
@@ -301,9 +310,13 @@ func anchorTargetExists(repoRoot, val string) bool {
 	return false
 }
 
-// checkGoSourceAnchors 扫 core/**/*.go（含 _test.go）**注释行**里的 req: 前缀标记。
-// 只认注释行（`//` 起头）：字符串字面量里的 req: 是夹具数据，不是活引用。
-// req: 是显式机器可读标记，不在散文里找裸 #。
+// checkGoSourceAnchors 扫 core/**/*.go（含 _test.go）**注释**里的 req: 前缀标记。
+//
+// 用 go/scanner 抽取注释，而不是逐行嗅探 `//`：整行注释、行尾注释
+// （`x := 1 // …`）与块注释（`/* … */`，含跨行）一视同仁；而字符串 / 字符 /
+// 原始字符串字面量里的 `req:` 是夹具数据，不是活引用——扫描器按 Go 词法天然
+// 跳过它们（见本任务 design.md 决策一）。此处刻意逐行切 `//` 做不到这一点：
+// 它会把 `http://` 当注释，也无法把注释与字符串字面量区分开。
 func checkGoSourceAnchors(repoRoot string) []RefProblem {
 	var problems []RefProblem
 	_ = filepath.WalkDir(filepath.Join(repoRoot, GoSourceRootRel), func(path string, d os.DirEntry, err error) error {
@@ -325,20 +338,18 @@ func checkGoSourceAnchors(repoRoot string) []RefProblem {
 		if rerr != nil {
 			return nil
 		}
-		for i, line := range strings.Split(string(raw), "\n") {
-			// 只认行注释（`//` 起头）：字符串字面量里的 req: 是夹具数据，
-			// 不是活引用（测试文件同属活引用面，但引用写在注释里）。
-			body := goCommentLine(line)
-			if body == "" {
-				continue
-			}
-			lineNo := i + 1
-			for _, m := range reqMarkerRe.FindAllStringSubmatch(body, -1) {
-				if anchorTargetExists(repoRoot, m[1]+"#"+m[2]) {
+		for _, c := range goCommentsInFile(raw) {
+			for _, m := range reqMarkerRe.FindAllStringSubmatchIndex(c.Text, -1) {
+				file, slug := c.Text[m[2]:m[3]], c.Text[m[4]:m[5]]
+				if anchorTargetExists(repoRoot, file+"#"+slug) {
 					continue
 				}
 				problems = append(problems, RefProblem{
-					SpecPath: rel, Line: lineNo, Kind: RefKindAnchor, Ref: "req:" + m[1] + "#" + m[2],
+					SpecPath: rel,
+					// 块注释可跨行：命中处相对注释起点的换行数换成绝对行号。
+					Line:    c.Line + strings.Count(c.Text[:m[0]], "\n"),
+					Kind:    RefKindAnchor,
+					Ref:     "req:" + file + "#" + slug,
 					Message: "req: 标记指向的锚点不存在",
 				})
 			}
@@ -348,13 +359,77 @@ func checkGoSourceAnchors(repoRoot string) []RefProblem {
 	return problems
 }
 
-// goCommentLine 返回该行的行注释正文（`//` 起头的行），非注释行返回空串。
-func goCommentLine(line string) string {
-	t := strings.TrimSpace(line)
-	if strings.HasPrefix(t, "//") {
-		return t
+// goComment 是一段注释：起始行（1 基）与正文（含 `//` 或 `/* */` 定界符）。
+type goComment struct {
+	Line int
+	Text string
+}
+
+// goCommentsInFile 返回 raw 里全部注释。
+//
+// 用 go/scanner（ScanComments 模式）而不是正则匹配 `//`：扫描器按 Go 词法区分
+// 注释与字符串 / 字符 / 原始字符串字面量，字符串里的 `req:` 因此不会混进活引用面。
+// 错误处理器传 nil——坏文件不该让整轮检查失败，注释仍照常产出。
+func goCommentsInFile(raw []byte) []goComment {
+	fset := token.NewFileSet()
+	file := fset.AddFile("", fset.Base(), len(raw))
+	var s scanner.Scanner
+	s.Init(file, raw, nil, scanner.ScanComments)
+	var out []goComment
+	for {
+		pos, tok, lit := s.Scan()
+		if tok == token.EOF {
+			break
+		}
+		if tok != token.COMMENT {
+			continue
+		}
+		out = append(out, goComment{Line: fset.Position(pos).Line, Text: lit})
 	}
-	return ""
+	return out
+}
+
+// checkIndexOrphans 报告「本层 index.md 的文件清单未收录的本层规范文件」。
+//
+// 判据只认**直接子 `.md`** 与**已解析出清单**的 index，两条都是防误报的承重墙：
+//   - 直接子文件：`decisions/` 是子目录，决策投影故意不进清单，递归扫会把它们
+//     全部误报成孤儿；
+//   - 有清单才判：`IndexRefs` 为空说明这份 index 没有可对的权威清单（如
+//     `guides/index.md` 的标题不在识别表），跳过而不是乱猜。
+func checkIndexOrphans(specs []SpecFile) []RefProblem {
+	problems := []RefProblem{}
+	// IndexRefs 与候选文件都归一成「POSIX 清理形态」再比，跨平台一致。
+	norm := func(p string) string {
+		return filepath.ToSlash(filepath.Clean(filepath.FromSlash(p)))
+	}
+	for _, sf := range specs {
+		if !sf.IsIndex || len(sf.IndexRefs) == 0 {
+			continue
+		}
+		entries, err := os.ReadDir(filepath.Dir(sf.AbsPath))
+		if err != nil {
+			continue
+		}
+		listed := make(map[string]bool, len(sf.IndexRefs))
+		for _, ref := range sf.IndexRefs {
+			listed[norm(ref)] = true
+		}
+		indexDir := filepath.Dir(sf.Path)
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") || e.Name() == FileRepoIndex {
+				continue
+			}
+			rel := norm(filepath.Join(indexDir, e.Name()))
+			if listed[rel] {
+				continue
+			}
+			problems = append(problems, RefProblem{
+				SpecPath: sf.Path, Kind: RefKindIndexOrphan, Ref: rel,
+				Message: "规范文件未被本层 index.md 的文件清单收录",
+			})
+		}
+	}
+	return problems
 }
 
 // pathTokensInLine 抽出一行里值得做存在性检查的路径 token。

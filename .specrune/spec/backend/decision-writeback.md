@@ -99,6 +99,7 @@ func autoCommitArchive(taskName, repoRoot string,
 |---|---|
 | 数据源 | **只读两份 jsonl**：`implement.jsonl` / `check.jsonl` |
 | 过滤 | **只筛 `.specrune/spec/` 前缀的条目**，取真实条目 `file` 字段的值 |
+| 层范围 | 权威层（`.specrune/spec/requirements/`）与实现层（`.specrune/spec/backend/`）**一视同仁**：权威层自 2026-10-10 起在规范树内，两层都按段名计数。归属由清单**实际读了哪些层文件**决定，不由层名决定（req:consistency#ref-coverage-rulings 裁决 5） |
 | 段名 | `.specrune/spec/` 之后**到下一个 `/` 之前**，即 `.specrune/spec/<layer>/…` |
 | 缺失该段 | `.specrune/spec/<file>`（规范根目录）**不计入**任何层（`:98-100`） |
 | 计数 | 按层名累加 |
