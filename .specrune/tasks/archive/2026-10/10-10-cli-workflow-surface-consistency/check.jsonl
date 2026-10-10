@@ -1,0 +1,2 @@
+{"file":".specrune/spec/requirements/consistency.md","reason":"workflow-surface-consistency 的失实描述裁决先例（D8/D9）"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"根帮助一致性与 flag 解析契约"}
