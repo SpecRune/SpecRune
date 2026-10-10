@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/requirements/sessions-memory.md", "reason": "会话记录结构（req:sessions-memory#record-contract）与读侧投影契约；--timeline 视图必须与它并存、不改存储格式"}
+{"file": ".specrune/spec/backend/cli-command-surface.md", "reason": "session log 命令面与 --json 零 ANSI 纪律（检查点表、退出码形态）"}
+{"file": ".specrune/spec/backend/cli-command-inventory.md", "reason": "session 组已实现选项的登记面（新增 --timeline 需登记）"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "测试纪律：变异验证、断言实际输出字节而非分支"}
