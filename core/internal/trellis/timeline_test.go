@@ -469,3 +469,62 @@ func TestRenderTimelineSearchMatchesRenderedLine(t *testing.T) {
 		t.Error("空关键词不该产出结果")
 	}
 }
+
+// TestRenderTimelineCompactLinesShape 锁住紧凑时间线的字段与顺序。
+//
+// 与 TestRenderTimelineLinesShape 是两套契约：摘要行给人读（含 task=/commit/next:），
+// 紧凑行给管道读（固定字段序、不截断）。这里钉的是后者不被动摇。
+func TestRenderTimelineCompactLinesShape(t *testing.T) {
+	lines := RenderTimelineCompactLines([]TimelineEntry{
+		{Num: 12, Title: "短标题", Date: "2026-10-02", Task: "补齐写侧",
+			Status: "Completed", Commits: []string{"9f376cd1bb"}, NextStep: "跑一次真实 record"},
+		{Num: 13, Title: "只有标题的条目"},
+	})
+	if len(lines) != 2 {
+		t.Fatalf("应渲染 2 行，实际 %d", len(lines))
+	}
+	if lines[0] != "2026-10-02 #12 Completed 短标题" {
+		t.Errorf("字段序应为 <日期> <#编号> <状态> <标题>，实际 %q", lines[0])
+	}
+	// 紧凑视图不含摘要栏；空字段省略但不留空占位。
+	for _, bad := range []string{"补齐写侧", "9f376cd", "next:", "task="} {
+		if strings.Contains(lines[0], bad) {
+			t.Errorf("紧凑行不该含摘要栏 %q: %q", bad, lines[0])
+		}
+	}
+	if lines[1] != "#13 只有标题的条目" {
+		t.Errorf("缺日期时省略该栏、不留空占位，实际 %q", lines[1])
+	}
+}
+
+// TestRenderTimelineCompactNoTruncation 钉住紧凑行不截断标题：截断会切掉 grep 要找的词。
+func TestRenderTimelineCompactNoTruncation(t *testing.T) {
+	long := strings.Repeat("会", 60)
+	line := RenderTimelineCompactLines([]TimelineEntry{{Num: 1, Title: long}})[0]
+	if !strings.Contains(line, long) {
+		t.Errorf("紧凑行不该截断标题（会影响 grep）: %q", line)
+	}
+}
+
+// TestFilterTimelineMatchesRenderedLine 钉住时间线过滤与 --grep 同一判定。
+func TestFilterTimelineMatchesRenderedLine(t *testing.T) {
+	entries := []TimelineEntry{
+		{Num: 2, Title: "修好了 slug 缺口", Task: "任务二", Status: "Completed", NextStep: "改文档"},
+		{Num: 1, Title: "无关会话", Status: "Completed"},
+	}
+	// 标题命中。
+	if got := FilterTimeline(entries, "slug"); len(got) != 1 || got[0].Num != 2 {
+		t.Errorf("关键词应命中标题含 slug 的条目: %+v", got)
+	}
+	// task= 栏命中——判定复用富摘要行，故任务名可检索（紧凑行本身不含它）。
+	if got := FilterTimeline(entries, "任务二"); len(got) != 1 || got[0].Num != 2 {
+		t.Errorf("关键词应命中 task 栏（与 --grep 同判定）: %+v", got)
+	}
+	// 空关键词 = 无过滤（原样返回），与 RenderTimelineSearch 的「零结果」不同。
+	if got := FilterTimeline(entries, ""); len(got) != len(entries) {
+		t.Errorf("空关键词应原样返回全部，实际 %+v", got)
+	}
+	if got := FilterTimeline(entries, "不存在的关键词"); len(got) != 0 {
+		t.Errorf("零命中应返回空，实际 %+v", got)
+	}
+}
