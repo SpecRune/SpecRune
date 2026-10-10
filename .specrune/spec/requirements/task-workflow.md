@@ -280,7 +280,7 @@ Non-Goal「不改 C4 的任何文件」的撞车理由此时已消失（C4 已�
 `archive/` 下的 design.md 一律豁免，**零新增代码**——`IsWithinTasksDir`
 （`store.go`）已内建两道判定：父目录必须等于 `TasksDir`，且 `Base != DirArchive`。
 
-理由与 req:task-workflow#decision-writeback 的「不回溯」同源：为一个月前的决策补写「当时否掉了什么」是编造。
+理由：为一个月前的决策补写「当时否掉了什么」是编造。
 
 「活跃任务」判定复用 `IsWithinTasksDir`——它已是 `ArchiveTask` 判定「这是活跃任务不是
 归档」的同一落点。已知与 `IterActiveTasks` 有一处细微分歧：后者额外要求 `task.json`
@@ -325,113 +325,6 @@ design.md 却缺备选段」不存在需要旁路的合法状态。加 flag 等�
 
 ---
 
-## 归档时把决策回写进 `decisions/` 分区（2026-10-05 追加，兑现 #597） {#decision-writeback}
-
-### 契约 {#writeback-contract}
-
-`task archive` 把任务连同 `design.md` 一起搬进 `archive/<YYYY-MM>/`，决策的「为什么」与
-「否决了什么」从此不在任何被检索的规范树里——`specrune specs` 看不见它，子代理的 check
-上下文也不会带上它。归档这个动作本身在销毁知识。本节让它顺带留痕。
-
-**核心不变式：`decisions/` 是从既有工件**提取**的投影，不是第二个真相源。** 它不新增任何
-判断——任务目录存判断，规范树存投影，两者单向。`archive` 是无 LLM 的 CLI 命令，所以
-**只提取，不生成**。
-
-| 项 | 契约 |
-|---|---|
-| 抽取源 | 任务的 `design.md`，只抽 `## 决策` / `## Decision` 与 `## 备选方案` / `## Alternatives considered` 两段 |
-| 章节判据 | **复用** req:task-workflow#design-alias-convention 的 `AlternativesHeadings` 与 `scanMarkdownSections`，**不重定义**——两份实现都没有明显错误时，人会去改错的那份 |
-| 决策段缺失 | **不阻断**：只要备选段在，那一段仍有价值（往往「否决了什么」比「做了什么」更该留下） |
-| 落点 | `.specrune/spec/decisions/<task-slug>-<YYYY-MM-DD>.md`（**跨层分区**，与 `guides/` 同级，不带层段） |
-| 层推断 | `implement.jsonl` + `check.jsonl` 里 `.specrune/spec/` 前缀条目按层计数，取多数；并列取字典序首（保证两次运行 diff 干净）；零命中写「归属层：未归属」**并告警，不猜层**——层只进正文元数据，不决定落点 |
-| 归一化 | 两侧都 `TrimSpace`。**不照抄** `ContainsContextEntry` 的不对称归一化（入参裁空白、清单侧不裁），照抄会漏配带尾随空白的条目 |
-| 失败处理 | 只进 `Warnings`，**归档继续**——归档是更重要的动作，摘要写不进去不该把任务卡在活跃态 |
-| 回溯历史 | **不给已归档任务补写决策**。补写「当时否掉了什么」是编造 |
-
-### 存储契约的对齐（`decisions/` 为什么落在 `.specrune/spec/` 而不是 `.specrune/.state/`） {#writeback-storage-alignment}
-
-落点看起来与 `storage-guidelines.md` 的「自写数据统一进 `.specrune/.state/`」冲突。
-**结论：不冲突，两条都成立**，依据是已有代码而不是直觉：
-
-- `manifestprune.go` 的 `ProtectedPaths` 已把 `.specrune/spec` 列为**用户数据**，任何模板
-  更新与迁移都不得触碰——它本来就是被保护的一等公民；
-- `specrune init` 本就往 `.specrune/spec/` 写工具生成内容（index 与指南模板）。
-
-且 `.specrune/spec/` 正是 `specrune specs` / `add-context` 的发现范围，**把决策写进
-`.specrune/.state/` 就等于写进一个没人检索的地方**——那正是本功能要解决的问题。
-「自写统一进 `.specrune/.state/`」针对的是**缓存与快照**这类可重建的派生物，规范树是用户资产。
-
-### 落点推导不失真 {#writeback-location-inference}
-
-`decisions/` 是**普通子目录**：`ListSpecs` 的 `WalkDir` 递归不限层数，遇到目录继续下潜，
-**不需要任何注册或白名单**。
-
-**决策是跨层分区，落点不随层漂移。** 它是与 `guides/` 同级的「来龙去脉」投影：同一份
-`design.md` 无论改了哪几层，投影都落同一个 `.specrune/spec/decisions/`。层信息只作为记录
-正文里的一行元数据（「归属层」）保留，**描述来源而不决定文件放在哪**——分区是投影的家，
-不是某一层的规范。
-
-层推导：`LoadSpecFile` 按 `len(parts)` 分档。decisions 文件是 **4 段**
-（`.specrune/spec/decisions/<name>.md`）→ `Layer = ""`、`Package = ""`，与 `guides/` 等
-根级分区一致。**这是正确语义，不是缺陷**：分区名（`decisions` / `guides`）不是层，不进
-任何字段。
-
-**禁止创建 `decisions/index.md`**：`IsIndex` 判据是 `Base == "index.md"`，一旦创建就会
-被解析成 Guidelines Index 表，凭空多出一堆 `index-ref`。
-
-### `decisions/` 免于 `path-ref` 与 `anchor-ref` 校验 {#writeback-decisions-exempt}
-
-抽取源 `design.md` **从不被 `speccheck` 扫描**（`CheckSpecRefs` 只走 `ListSpecs`，即
-`.specrune/spec/` 树），所以它的反引号 token 与 `§N` 引用从未被校验过。搬进规范树 =
-这些引用**第一次**被校验，而本仓 design.md 大量引用已删除代码。不豁免的结果是
-**每归档一个任务就往 `speccheck` 里永久加几条红**，功能自己制造自己最该消灭的东西。
-
-**决定**：`path-ref` **与 `anchor-ref`** 对路径含 `/decisions/` 的规范文件整体豁免，
-一行目录级判断。理由与叙事豁免一致——决策记录是**历史文档**，它引用当时的文件名、
-提到当时的 `§N`，都是事实陈述而不是对当下的断言。
-
-**两条都豁免而不是只豁免 `path-ref`**：抽取源 design.md 通篇 `§N`，而 §N 只追加不
-重排、要新写的那一节往往在**归档之后**才落笔。只豁免 `path-ref` 会让每条提到未来 §N
-的决策记录变成永久红条。
-
-**豁免必须窄**：条件只是本文件路径里的 `/decisions/` 子串（段级匹配——`decisions.md`
-与 `mydecisions/` 都不命中），**不放宽** `pathLikeToken` / `resolveSpecRef` 的判定规则
-（那会影响全部规范文件）。有反例用例钉住两件事：同一个不存在的路径、同一个不存在的
-`§N`，写在 `decisions/` 里放过，写在别的规范文件里仍要报红。
-
-生成器侧**不做**净化（剥反引号、改代码跨度）：那会把用户写的内容改形，且等于把
-`path-ref` 的判定逻辑复制一份进写入侧。
-
-### 自动提交必须带上新文件 {#writeback-autocommit-files}
-
-`autoCommitArchive` 用显式 pathspec 提交（上游 #579：裸 `git commit` 会把开发者归档前
-已暂存的无关条目卷进来）。新文件不在 pathspec 里就只留在工作区，与「代码和笔记一起落盘」
-相悖。
-
-改动是函数签名加一个 `extraPaths []string` 参数，在 `archiveDestRel` 之后 append 进
-`paths`。**不并进 `modifiedChildren`**：后者被强制加 `.specrune/tasks/` 前缀，表达不了
-`.specrune/spec/...`。存在性过滤对新路径自动生效（生成失败时不会把不存在的路径塞进
-pathspec——git 对 add/commit 的 pathspec 只要有一个不匹配就整体 fatal）。
-
-### 插入点即不变式 {#writeback-insertion-invariant}
-
-回写排在 `ArchiveTask` 内 `validateBranchMetadata` 通过之后、`data["status"]` 写入之前。
-**回写是有副作用的写盘动作，必须排在所有硬校验之后**：早于 `validateBranchMetadata` 的话，
-一次被拒绝的归档会在规范树里留下一个指向「从未归档过的任务」的孤儿文件，且没有任何东西
-会回头清理它。有反例用例钉住这一条。
-
-### 已知局限 {#writeback-known-limits}
-
-- **`decisions/` 必须同时免于未来的叙事检查。** 「spec 正文禁历史叙事」检查（子任务 A，
-  本次不做）要给 `decisions/` 加**目录级**豁免——该分区按定义存的就是「原来用 X、
-  现在用 Y」这类变更叙事。
-- **`LoadSpecFile` 的 off-by-one 不在本任务修。** `spec.go` 的 `len(parts) >= 5` 使 4 段的
-  既有规范文件 `Package` / `Layer` 全空。修它等于改所有用户可见的 `SpecEntry` 语义
-  （JSON 输出形状），是独立任务。**本功能不受影响**——decisions 文件与 `guides/` 同为
-  4 段根级分区，`Layer` 为空本就是它们的正确语义。
-
----
-
 ## 任务 prd.md 骨架的三处对齐 {#prd-skeleton-alignment}
 
 `task create` 落地的 prd.md 骨架、workflow §1.1 的写作指引、brainstorm skill 的 Artifact
@@ -462,5 +355,5 @@ rules 三处必须同说一套章节集——**以 brainstorm skill 的 Artifact
 （大小写不敏感）——三处任一改动而其余未跟即红。
 
 **为什么单列成契约**：三处曾各说各话（骨架四段、native §1.1 只列前三、skill 要求六段），
-每份新 prd 都在 Phase 1 被按 skill 形态重排。完整来龙去脉见 `decisions/`
-与任务记录 `10-10-prd-skeleton-align-skill`。
+每份新 prd 都在 Phase 1 被按 skill 形态重排。完整来龙去脉见任务记录
+`10-10-prd-skeleton-align-skill`。
