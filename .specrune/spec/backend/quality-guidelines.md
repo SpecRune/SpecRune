@@ -300,6 +300,20 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 
 - **建 PR**：`gh pr create --base master --head <branch>`。评审与 CI 都挂在 PR 上
   ——`.github/workflows/ci.yml` 的 `pull_request` 事件在 PR 上跑全套门禁。
+- **建 PR 前先跑收尾（`finish-work`）**（2026-10-10 追加）：`gh pr create` 之前，本分支必须
+  已经跑过收尾——`task finish`、`task archive <task>`、`session record`，两笔自动提交
+  （`chore(task): archive …`、`chore: record session`）落在**这个分支**上。没跑就先补跑，
+  再建 PR。
+  - **为什么不能等 PR 合入后再收尾**：archive 与 session record 是本次会话的收尾产物。
+    跑在 `master` 上就是直推 `master`（违反本节），另开分支则只为装这两笔提交；落在功能
+    分支上，它们才随 PR 一起进基线、与工作提交同批审查。
+  - **顺序**（`core/internal/trellis/assets/commands/finish-work.md:96-97`）：工作提交 →
+    `chore(task): archive …` → `chore: record session`。收尾命令自身会在脏工作区上停下
+    （同文件 Step 2），所以功能提交必须先于它。
+  - **自查**：`git log --oneline master..HEAD | rg 'chore\(task\): archive|chore: record session'`
+    两笔都能看到。
+  - **实测**：sessions #64 记「archive 已过」才开 PR；#67 的 `518f6c9`（归档）、`861e135`
+    （会话记录）与 `469eb32`（修复）一起随 PR #30 合入。
 - **本地合并没有挂载点**：review 与 CI 前置都发生在 PR 上；先本地 merge 再 push，
   等于删掉「复核后才进基线」这一步，与本节「禁止直推 master」的目标自相矛盾——
   它只是把直推换了个写法。
