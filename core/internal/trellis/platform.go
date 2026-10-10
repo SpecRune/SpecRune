@@ -51,7 +51,7 @@ func DetectPlatform() string {
 	// 完整映射下折叠成 `i_stanbul`。而本函数的结果会进平台键与**会话键**
 	// （`.specrune/.runtime/sessions/<key>.json`），是落盘格式的一部分，
 	// 走简单映射就等于读不懂别的实现写下的同名键（同 io.go 的 Slugify，
-	// 需求规格 §28 的同一条纪律）。SanitizeKey 掩不住差异：它的正则
+	// req:architecture#disk-key-case-mapping 的同一条纪律）。SanitizeKey 掩不住差异：它的正则
 	// [^A-Za-z0-9._-]+ 只把 U+0307 换成 `_`，`i_stanbul` 与 `istanbul` 照样不同。
 	if p := strings.TrimSpace(os.Getenv("SPECRUNE_PLATFORM")); p != "" {
 		return SanitizeKey(jscompat.LowerCase(p))
@@ -88,7 +88,7 @@ func DetectPlatform() string {
 	return ""
 }
 
-// ResolveSession 解析 CLI 会话身份；环境里有多个不同身份时拒绝猜测（§48.2）。
+// ResolveSession 解析 CLI 会话身份；环境里有多个不同身份时拒绝猜测（req:subagents#codex-session-injection）。
 func ResolveSession(explicitContextKey string) (platform, contextKey string, err error) {
 	return ResolveSessionFor(ResolveOptions{ContextKeyOverride: explicitContextKey})
 }

@@ -10,14 +10,14 @@ import (
 	"testing"
 )
 
-// 需求规格 §39 的守护：流程表面之间不许互相矛盾。
+// req:consistency#workflow-surface-consistency 的守护：流程表面之间不许互相矛盾。
 //
-// §38 的断言只测 native 一份——「只测一份正是 D1 漏掉的成因」（§39.6）。
+// req:consistency#breadcrumb-routing 的断言只测 native 一份——「只测一份正是 D1 漏掉的成因」（req:consistency#workflow-surface-guard）。
 // 因此本文件把面包屑标准**按模板参数化**施加于每个内置模板，而不是把断言
 // 复制成两份：复制的那份迟早只改一份，而没人会注意到哪份没跟。
 //
 // 另有一类断言是两份模板共有的跨表面契约：共享命令（start / continue /
-// finish-work）不得硬编码某一模板的 step 编号——那正是 §39 的核心缺陷，
+// finish-work）不得硬编码某一模板的 step 编号——那正是 req:consistency#workflow-surface-consistency 的核心缺陷，
 // 它让另一个模板下的 `[required]` 步骤被静默跳过（`--step` 对不存在的编号
 // 返回空串且退出码 0）。
 
@@ -46,9 +46,9 @@ func commandAsset(t *testing.T, name string) string {
 	return string(raw)
 }
 
-// TestEveryTemplateMeetsBreadcrumbStandard：§39.6 的双向断言。
+// TestEveryTemplateMeetsBreadcrumbStandard：req:consistency#workflow-surface-guard 的双向断言。
 //
-// 判据来自 §38 R1/R2，逐模板施加。注意 native 独有的 `*-inline` 块不在
+// 判据来自 req:consistency#breadcrumb-routing R1/R2，逐模板施加。注意 native 独有的 `*-inline` 块不在
 // 必查集合里——那是 codex inline 模式的产物，tdd 没有它也不该有。
 func TestEveryTemplateMeetsBreadcrumbStandard(t *testing.T) {
 	// 每块该点名的 skill。
@@ -58,7 +58,7 @@ func TestEveryTemplateMeetsBreadcrumbStandard(t *testing.T) {
 		"in_progress": "specrune-before-dev",
 		"completed":   "specrune-update-spec",
 	}
-	// 三块豁免 step id，各有理由——豁免本身是设计的一部分（§38 判据 5）。
+	// 三块豁免 step id，各有理由——豁免本身是设计的一部分（req:consistency#breadcrumb-routing 判据 5）。
 	exempt := map[string]string{
 		"delegated": "纯禁令，不对应 step",
 		"no_task":   "Phase 1 之前，没有任务可对应",
@@ -97,7 +97,7 @@ func TestEveryTemplateMeetsBreadcrumbStandard(t *testing.T) {
 				}
 			}
 
-			// Phase 3 的唯一入口：task finish（§36 之后）。
+			// Phase 3 的唯一入口：task finish（req:task-lifecycle#terminal-state-done-merge 之后）。
 			if !hasNorm(blocks["in_progress"], "specrune task finish") {
 				t.Errorf("in_progress 块未点名 task finish（进 Phase 3 的唯一入口）：\n%s", blocks["in_progress"])
 			}
@@ -113,23 +113,23 @@ func TestEveryTemplateMeetsBreadcrumbStandard(t *testing.T) {
 					t.Errorf("canceled 块缺 %q：\n%s", must, blocks["canceled"])
 				}
 			}
-			// §41 后「需要两条命令、任一顺序」是**主动有害**的指引：它把用户
+			// req:task-workflow#task-start-revives-canceled 后「需要两条命令、任一顺序」是**主动有害**的指引：它把用户
 			// 领去执行一条多余的命令。逐模板施加——只查一份正是 D1 漏掉的成因。
 			for _, stale := range []string{"you need both", "either order"} {
 				if strings.Contains(blocks["canceled"], stale) {
-					t.Errorf("canceled 块仍要求两条命令 %q（§41 后多余且有害）：\n%s", stale, blocks["canceled"])
+					t.Errorf("canceled 块仍要求两条命令 %q（req:task-workflow#task-start-revives-canceled 后多余且有害）：\n%s", stale, blocks["canceled"])
 				}
 			}
 			// 翻回只改状态，不知道 Phase 内进度：不给 --note 入口，捡回就是
 			// 静默从 Phase 起点重走（R3）。
 			if !hasNorm(blocks["canceled"], "--note") {
-				t.Errorf("canceled 块未提示用 --note 说明进度（§41 R3）：\n%s", blocks["canceled"])
+				t.Errorf("canceled 块未提示用 --note 说明进度（req:task-workflow#task-start-revives-canceled R3）：\n%s", blocks["canceled"])
 			}
 		})
 	}
 }
 
-// TestInstalledCanceledBlockMatchesTemplates：§41 R4 的双份真值护栏。
+// TestInstalledCanceledBlockMatchesTemplates：req:task-workflow#task-start-revives-canceled R4 的双份真值护栏。
 //
 // 模板与安装副本是两处独立的文本（新建走前者，存量走后者），改一处漏另一处
 // 就是两种行为。三份块正文必须逐字一致。
@@ -173,7 +173,7 @@ func phaseSteps(t *testing.T, content string, phase int) []int {
 	return out
 }
 
-// TestEveryTemplatePhase3NumberingHasNoHoles：§39.6。
+// TestEveryTemplatePhase3NumberingHasNoHoles：req:consistency#workflow-surface-guard。
 //
 // native 的 Phase 3 从首版就缺 3.1（它在 tdd 的 3.1/3.2/3.3 基础上插入了一个步骤
 // 却没重排）。空洞不报错：`--step 3.1` 返回空串、退出码 0，谁也看不出少了步。
@@ -198,11 +198,11 @@ func TestEveryTemplatePhase3NumberingHasNoHoles(t *testing.T) {
 // citedStepRe 抓面包屑块里对 Phase 3 步骤的引用：`Step 3.2 spec update ...`。
 var citedStepRe = regexp.MustCompile(`Step (\d)\.(\d+)`)
 
-// TestBreadcrumbStepIdsResolveInTheirOwnTemplate：§39.3 R2 的回归护栏。
+// TestBreadcrumbStepIdsResolveInTheirOwnTemplate：req:consistency#workflow-surface-contract R2 的回归护栏。
 //
 // 编号由**各模板自己的面包屑**提供（per-template），所以每条引用必须在本模板
 // 的正文里存在对应标题。R2 改号时改了一处漏一处，或日后有人在正文里插一个步骤
-// 却没更新块，块就会把模型指向别的步骤——这与 §39 修掉的 D3 是同一类缺陷，
+// 却没更新块，块就会把模型指向别的步骤——这与 req:consistency#workflow-surface-consistency 修掉的 D3 是同一类缺陷，
 // 只是从共享命令搬到了模板内部。
 func TestBreadcrumbStepIdsResolveInTheirOwnTemplate(t *testing.T) {
 	for _, tpl := range allTemplates(t) {
@@ -229,7 +229,7 @@ func stepIDExists(content, id string) bool {
 	return false
 }
 
-// TestSharedCommandsDoNotHardcodeStepNumbers：§39.3 R3 —— 本任务的核心护栏。
+// TestSharedCommandsDoNotHardcodeStepNumbers：req:consistency#workflow-surface-contract R3 —— 本任务的核心护栏。
 //
 // 回归的形态是**粗体绑定**（`→ step **3.3**`），不是说明文字：说明段必须举例
 // 为什么去编号（native 与 tdd 的编号不同），否则读者无从理解这个反直觉的设计。
@@ -248,7 +248,7 @@ func TestSharedCommandsDoNotHardcodeStepNumbers(t *testing.T) {
 	}
 }
 
-// TestContinueExplainsWhyNumbersAreAbsent：§39.3 R3 的说明段。
+// TestContinueExplainsWhyNumbersAreAbsent：req:consistency#workflow-surface-contract R3 的说明段。
 //
 // 没有这段，读者会把「这里不写编号」当成疏漏，顺手补回去——而这正是回归的
 // 触发路径。断言它指向 per-turn breadcrumb（编号的实际来源）。
@@ -302,7 +302,7 @@ func TestSharedCommandsCiteOnlyRealStepNumbering(t *testing.T) {
 	}
 }
 
-// TestTerminalStatusesHaveRoutingBranches：§39.3 R5。
+// TestTerminalStatusesHaveRoutingBranches：req:consistency#workflow-surface-contract R5。
 //
 // `done` / `canceled` 是合法 status，此前在 start 与 continue 的路由表里
 // 全无分支，落零信息兜底。
@@ -324,7 +324,7 @@ func TestTerminalStatusesHaveRoutingBranches(t *testing.T) {
 	}
 }
 
-// TestStartHasNoDeadReferences：§39.3 R4。
+// TestStartHasNoDeadReferences：req:consistency#workflow-surface-contract R4。
 //
 // `:93` 原本指向 workflow.md 里不存在的 anti-rationalization 小节，而它是整张
 // skill 路由表的**页脚**——一处死链污染 5/5 skill 的可信度。`:34` 原本声称
@@ -338,7 +338,7 @@ func TestStartHasNoDeadReferences(t *testing.T) {
 	}
 }
 
-// TestConfirmationGateLivesInTruthLayer：§39.3 R6。
+// TestConfirmationGateLivesInTruthLayer：req:consistency#workflow-surface-contract R6。
 //
 // 「激活前先问用户确认」此前只活在 continue.md，只读 breadcrumb + workflow.md 的
 // AI 永远学不到。门槛必须在**两份模板**的真值层里。
@@ -346,20 +346,20 @@ func TestConfirmationGateLivesInTruthLayer(t *testing.T) {
 	for _, tpl := range allTemplates(t) {
 		t.Run(tpl.ID, func(t *testing.T) {
 			if !strings.Contains(tpl.Content, "Ask the user before running") {
-				t.Errorf("模板缺「激活前先问用户确认」门槛（§39 R6）")
+				t.Errorf("模板缺「激活前先问用户确认」门槛（req:consistency#workflow-surface-consistency R6）")
 			}
 		})
 	}
-	// 安装副本与 native 模板逐字一致（§38 R7 的双份真值），门槛自然也在。
+	// 安装副本与 native 模板逐字一致（req:consistency#breadcrumb-routing R7 的双份真值），门槛自然也在。
 	if !strings.Contains(installedWorkflowMD(t), "Ask the user before running") {
 		t.Error("安装副本 .specrune/workflow.md 缺确认门槛")
 	}
 }
 
-// TestOverclaimedBehaviorIsNowStatedAccurately：§39.3 R7。
+// TestOverclaimedBehaviorIsNowStatedAccurately：req:consistency#workflow-surface-contract R7。
 //
 // 两条失实描述。初稿的判断依据是二手观察，实施时读一手代码后**两条前提都错**
-// （`task create` 确实绑、archive 确实翻状态），详见需求规格 §39.1。
+// （`task create` 确实绑、archive 确实翻状态），详见 req:consistency#workflow-surface-background。
 // 这里钉的是**纠正后**的事实：绑定是尽力而为；`canceled` 归档保持原状态。
 func TestOverclaimedBehaviorIsNowStatedAccurately(t *testing.T) {
 	for _, tpl := range allTemplates(t) {

@@ -1,8 +1,8 @@
 package cli
 
-// task set-status 的端到端回归（需求规格 §15）。
+// task set-status 的端到端回归（req:task-lifecycle#task-set-status-pathway）。
 //
-// 这里锁的不是「命令能跑」，而是 §15.2 的联动规则——它们全都是**不报错的
+// 这里锁的不是「命令能跑」，而是 req:task-lifecycle#set-status-contract 的联动规则——它们全都是**不报错的
 // 出错方式**：状态写了而指针没清（会话继续往已完成的任务注入上下文）、
 // 备注覆盖了老内容、报错不给可用取值（agent 得再猜一次）、回退后留着脏的
 // completedAt。这些都不会抛异常，只能靠断言钉住。
@@ -25,7 +25,7 @@ func newStatusTestTask(t *testing.T, slug string) (*App, string, string, *string
 	t.Helper()
 	// 隔离宿主注入的会话身份（pi 等平台会向 shell 工具注入 TRELLIS_CONTEXT_ID，
 	// 测试进程会继承）：否则 create/start 在临时仓库里多写一个宿主指针，
-	// 「恰有 1 个指针」类断言随宿主环境波动（§16.3）。
+	// 「恰有 1 个指针」类断言随宿主环境波动（req:cli-contract#ipc-payload-guard）。
 	t.Setenv("TRELLIS_CONTEXT_ID", "")
 	app, root, out := newGapTestApp(t)
 	if err := app.cmdTask([]string{"create", "状态", "--slug", slug, "--description", "d", "--no-start"}); err != nil {
@@ -79,7 +79,7 @@ func startForSession(t *testing.T, app *App, ref, key string) {
 	}
 }
 
-// assertListsAllStatuses 断言错误文本一次列出全部四个可用值（§14.2 的
+// assertListsAllStatuses 断言错误文本一次列出全部四个可用值（req:cli-contract#cli-discovery-contract 的
 // 一次报错即可自我纠错）。四个值在测试里写死而不是复用生产清单：
 // 要守护的正是「词表本身」，用被守护物去断言它自己等于没断言。
 func assertListsAllStatuses(t *testing.T, msg string) {
@@ -91,7 +91,7 @@ func assertListsAllStatuses(t *testing.T, msg string) {
 	}
 }
 
-// TestTaskSetStatusRejectsDone：§36 把 done 从写入口删除。它与 completed
+// TestTaskSetStatusRejectsDone：req:task-lifecycle#terminal-state-done-merge 把 done 从写入口删除。它与 completed
 // 无任何行为差异，留着等于词表永不收敛——下一个照帮助写 done 的人还会再踩。
 // 读侧仍认 done（IsTerminalStatus 覆盖它），所以老仓库不受影响。
 func TestTaskSetStatusRejectsDone(t *testing.T) {
@@ -112,7 +112,7 @@ func TestTaskSetStatusRejectsDone(t *testing.T) {
 	}
 }
 
-// TestLegacyDoneDisplaysAsCompleted 钉 §36 的读侧**展示**兼容：老仓库里
+// TestLegacyDoneDisplaysAsCompleted 钉 req:task-lifecycle#terminal-state-done-merge 的读侧**展示**兼容：老仓库里
 // `status: "done"` 的 task.json 必须照常显示为 completed。
 //
 // 为什么单列一条：写入口已拒 done（见 TestTaskSetStatusRejectsDone），于是
@@ -127,7 +127,7 @@ func TestLegacyDoneDisplaysAsCompleted(t *testing.T) {
 	}
 
 	app, _, dir, out := newStatusTestTask(t, "legacy")
-	// 绕过写入口直接改盘，模拟老仓库留下的文件（set-status done 已于 §36 被拒）。
+	// 绕过写入口直接改盘，模拟老仓库留下的文件（set-status done 已于 req:task-lifecycle#terminal-state-done-merge 被拒）。
 	data := readTaskJSON(t, dir)
 	data["status"] = trellis.StatusDone
 	if err := trellis.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
@@ -149,7 +149,7 @@ func TestLegacyDoneDisplaysAsCompleted(t *testing.T) {
 }
 
 // TestTaskSetStatusCompletedWritesEverything：completed 一次写全状态 /
-// completedAt / 备注，且**不清指针**——§36 之前终态即解绑，清了之后
+// completedAt / 备注，且**不清指针**——req:task-lifecycle#terminal-state-done-merge 之前终态即解绑，清了之后
 // [workflow-state:completed] 永远渲染不出来，3.3/3.4 两个 required gate 随之失效。
 func TestTaskSetStatusCompletedWritesEverything(t *testing.T) {
 	app, root, dir, _ := newStatusTestTask(t, "fin")
@@ -172,7 +172,7 @@ func TestTaskSetStatusCompletedWritesEverything(t *testing.T) {
 		t.Errorf("notes 缺新增行 %q，实际: %q", want, notes)
 	}
 
-	// 完成不解绑：指针存活才有 completed 面包屑（§36）。清理由 archive 负责。
+	// 完成不解绑：指针存活才有 completed 面包屑（req:task-lifecycle#terminal-state-done-merge）。清理由 archive 负责。
 	if got := sessionFiles(t, root); len(got) != 1 {
 		t.Errorf("set-status completed 不应清指针，实际剩余: %v", got)
 	}
@@ -281,7 +281,7 @@ func TestTaskSetStatusIsReversible(t *testing.T) {
 		t.Errorf("非终态不应清指针，实际剩余: %v", got)
 	}
 
-	// 终态：写日期，但**不清指针**（§36）。解绑归 archive 与 canceled，
+	// 终态：写日期，但**不清指针**（req:task-lifecycle#terminal-state-done-merge）。解绑归 archive 与 canceled，
 	// 完成之后还需要指针——completed 面包屑靠它渲染。
 	if err := app.cmdTask([]string{"set-status", "rev", "completed"}); err != nil {
 		t.Fatalf("set-status completed: %v", err)
@@ -294,7 +294,7 @@ func TestTaskSetStatusIsReversible(t *testing.T) {
 		t.Errorf("set-status completed 不应清指针，实际剩余: %v", got)
 	}
 
-	// 首次完成日期不可变（§36）：再写一次 completed 不刷新日期。
+	// 首次完成日期不可变（req:task-lifecycle#terminal-state-done-merge）：再写一次 completed 不刷新日期。
 	if err := app.cmdTask([]string{"set-status", "rev", "completed"}); err != nil {
 		t.Fatalf("重复 set-status completed: %v", err)
 	}
@@ -314,7 +314,7 @@ func TestTaskSetStatusIsReversible(t *testing.T) {
 	if data["completedAt"] != nil {
 		t.Errorf("复原后 completedAt 应置空，实际 %v", data["completedAt"])
 	}
-	// 指针自始至终没被清过：§36 起 completed 不解绑，回退到 in_progress 更是
+	// 指针自始至终没被清过：req:task-lifecycle#terminal-state-done-merge 起 completed 不解绑，回退到 in_progress 更是
 	// 不动指针。这里守的是「非终态那次写入没顺手把指针删了」。
 	if got := sessionFiles(t, root); len(got) != 1 {
 		t.Errorf("非终态不该动指针，实际剩余: %v", got)
@@ -328,14 +328,14 @@ func TestTaskSetStatusNeedsNoSessionIdentity(t *testing.T) {
 	if got := sessionFiles(t, root); len(got) != 0 {
 		t.Fatalf("起点不该有任何会话指针: %v", got)
 	}
-	// 没有身份就没有活跃任务（§4.2 绝不推断）——current 走「无」路径。
+	// 没有身份就没有活跃任务（req:injection-chain#task-state-machine-binding 绝不推断）——current 走「无」路径。
 	err := app.cmdTask([]string{"current"})
 	var se *silentExit
 	if !errors.As(err, &se) || se.code != 1 {
 		t.Fatalf("无绑定时 current 应返回退出码 1 的 silentExit，得到: %v", err)
 	}
 
-	// 但按任务引用写照常成功：写路径与身份无关（§15.2）。
+	// 但按任务引用写照常成功：写路径与身份无关（req:task-lifecycle#set-status-contract）。
 	if err := app.cmdTask([]string{"set-status", "noid", "completed"}); err != nil {
 		t.Fatalf("无会话身份时 set-status 应成功: %v", err)
 	}
@@ -344,7 +344,7 @@ func TestTaskSetStatusNeedsNoSessionIdentity(t *testing.T) {
 	}
 }
 
-// TestTaskFinishMarksCompletedAndKeepsBinding：§36 改掉了 finish 的语义。
+// TestTaskFinishMarksCompletedAndKeepsBinding：req:task-lifecycle#terminal-state-done-merge 改掉了 finish 的语义。
 // 它过去只解绑不改状态，而 [workflow-state:completed] 块靠指针存活才渲染得出
 // ——于是逐轮注入里唯一提到「更新 spec」「提交」的通道从来没出现过。
 // 现在 finish 转 completed 并**保留**绑定，archive 负责最终清指针。
@@ -370,7 +370,7 @@ func TestTaskFinishMarksCompletedAndKeepsBinding(t *testing.T) {
 		t.Error("finish 后原会话应仍解析到活跃任务")
 	}
 
-	// 幂等：重复 finish 不刷新首次完成日期（§36）。
+	// 幂等：重复 finish 不刷新首次完成日期（req:task-lifecycle#terminal-state-done-merge）。
 	first := data["completedAt"]
 	if err := app.cmdTask([]string{"finish", "--context-key", "ws-f"}); err != nil {
 		t.Fatalf("重复 finish: %v", err)
@@ -403,8 +403,8 @@ func TestTaskFinishRefusesCanceled(t *testing.T) {
 
 	// 前提：状态 canceled **且指针仍绑着**。
 	//
-	// §41 之前这里走 `set-status canceled` 再 `start`：canceled 清指针，而 start
-	// 只翻 planning，于是重新拿到的指针带着 canceled 状态。§41 让 start 直接把
+	// req:task-workflow#task-start-revives-canceled 之前这里走 `set-status canceled` 再 `start`：canceled 清指针，而 start
+	// 只翻 planning，于是重新拿到的指针带着 canceled 状态。req:task-workflow#task-start-revives-canceled 让 start 直接把
 	// canceled 捡回 in_progress，那条路不再产生这个形状——守卫改为直写
 	// task.json（手工编辑或旧版本写下的文件），这才是它剩下的真实可达路径。
 	data := readTaskJSON(t, dir)
@@ -459,9 +459,9 @@ func TestTaskSetStatusRejectsEmptyNote(t *testing.T) {
 	}
 }
 
-// TestTaskSetStatusJSONOutput：锁 §15.2 / PRD R10 的 --json 五字段契约。
+// TestTaskSetStatusJSONOutput：锁 req:task-lifecycle#set-status-contract / PRD R10 的 --json 五字段契约。
 // 同族 set-* 解析了 --json 却不生效，本命令是真正按契约输出的那个——没有
-// 这条断言，SetStatusResult 改字段名会静默破坏契约（§15.4）。
+// 这条断言，SetStatusResult 改字段名会静默破坏契约（req:task-lifecycle#set-status-guard）。
 func TestTaskSetStatusJSONOutput(t *testing.T) {
 	app, _, dir, out := newStatusTestTask(t, "jsn")
 	startForSession(t, app, "jsn", "ws-j")
@@ -483,7 +483,7 @@ func TestTaskSetStatusJSONOutput(t *testing.T) {
 	if payload["status"] != trellis.StatusCompleted {
 		t.Errorf("status = %v, want completed", payload["status"])
 	}
-	// completed 不清指针（§36），所以这里是 0；清理由 archive / canceled 负责。
+	// completed 不清指针（req:task-lifecycle#terminal-state-done-merge），所以这里是 0；清理由 archive / canceled 负责。
 	if payload["clearedPointers"] != float64(0) {
 		t.Errorf("clearedPointers = %v, want 0（完成不解绑）", payload["clearedPointers"])
 	}

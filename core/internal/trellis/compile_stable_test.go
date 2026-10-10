@@ -1,8 +1,8 @@
 package trellis
 
-// 本文件锁住需求规格 §4.3-1「注入块前缀逐字节稳定」在子代理编译路径上的自动化闸门。
+// 本文件锁住 req:injection-chain#injection-pipeline-hard-constraints「注入块前缀逐字节稳定」在子代理编译路径上的自动化闸门。
 //
-// 逐轮路径已由 §27 的会话快照测试覆盖；这里补的是 CompileContext 的
+// 逐轮路径已由 req:injection-runtime#per-round-session-snapshot 的会话快照测试覆盖；这里补的是 CompileContext 的
 // Stable / PreviousSnapshotID（context.go 的比较逻辑）。它们决定「本次注入能否
 // 命中宿主的前缀缓存」——坏了的表现是成本上升而不是任何报错，没有断言就永远
 // 无人看见。四条行为：首次基线、同段两次、内容变化段、角色隔离。

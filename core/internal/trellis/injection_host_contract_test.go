@@ -18,7 +18,7 @@ import (
 // sentinelDeclRe 抓 TS 侧的哨兵字面量定义。
 var sentinelDeclRe = regexp.MustCompile(`INJECTION_SENTINEL\s*=\s*"([^"]*)"`)
 
-// TestInjectionSentinelIsIdenticalInBothHosts 钉住跨宿主去重约定（§4.5 / W10）。
+// TestInjectionSentinelIsIdenticalInBothHosts 钉住跨宿主去重约定（req:injection-chain#subagent-dispatch / W10）。
 //
 // 失效模式：任一侧改了字面量（哪怕只差一个空格），跨宿主的「这块是不是我注入的」
 // 判定立刻分叉——历史注入块认不出来，同一份内容叠多层，而两侧都不报错。
@@ -38,13 +38,13 @@ func TestInjectionSentinelIsIdenticalInBothHosts(t *testing.T) {
 		}
 		if m[1] != InjectionSentinel {
 			t.Errorf("%s 的哨兵与 Go 侧不一致：\n  ts  = %q\n  go  = %q\n"+
-				"两宿主的历史注入块将互相认不出，去重约定静默失效（§4.5）",
+				"两宿主的历史注入块将互相认不出，去重约定静默失效（req:injection-chain#subagent-dispatch）",
 				host.name, m[1], InjectionSentinel)
 		}
 	}
 }
 
-// TestPluginCountsBridgeTimeoutAsFailure 钉住熔断覆盖超时（W8，§26.5）。
+// TestPluginCountsBridgeTimeoutAsFailure 钉住熔断覆盖超时（W8，req:architecture#bridge-degradation-contract）。
 //
 // 失效模式是本任务里最阴的一类：桥卡死时不回话，每轮都重试、永不冷却，症状是
 // 「注入时灵时不灵且零报错」——恰好是熔断当初要消灭的那个。超时路径不调
@@ -55,7 +55,7 @@ func TestPluginCountsBridgeTimeoutAsFailure(t *testing.T) {
 	// 超时回调里必须先 noteFailure 再 finish，且这一路的 reason 必须是 timeout。
 	re := regexp.MustCompile(`(?s)setTimeout\(\(\) => \{.{0,240}?noteFailure\(\).{0,240}?reason: "timeout"`)
 	if !re.MatchString(src) {
-		t.Error("超时回调未调用 noteFailure：桥卡死将不计入熔断，持续静默降级且无告警（§26.5）")
+		t.Error("超时回调未调用 noteFailure：桥卡死将不计入熔断，持续静默降级且无告警（req:architecture#bridge-degradation-contract）")
 	}
 
 	// 「连续失败」必须名副其实：成功后清零计数，否则偶发超时会在长会话里攒够
@@ -95,7 +95,7 @@ func TestHostDedupFollowsPersistenceNotSymmetry(t *testing.T) {
 	// Pi 侧**必须**保留 lastTurn：它的消息进历史，不去重才有意义。
 	if !strings.Contains(pi, "lastTurn.get(") {
 		t.Error("pi/extension.ts 缺少 lastTurn 去重——pi 的易变段是 append-only 消息、进历史，" +
-			"逐字节未变时重复投递才是噪声（§4.3-1）")
+			"逐字节未变时重复投递才是噪声（req:injection-chain#injection-pipeline-hard-constraints）")
 	}
 
 	// OpenCode 侧**必须没有**去重：ev.messages 不进持久历史。

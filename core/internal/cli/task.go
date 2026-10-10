@@ -28,8 +28,8 @@ func (a *App) cmdTask(args []string) error {
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
-	// §14：agent 靠「试一下 + 看报错」自我纠错，help/-h/--help 必须是
-	// 可用路径而不是报错——「未知的 task 子命令: --help」正是 §14.1 的实录病灶。
+	// req:cli-contract#cli-self-discovery-contract：agent 靠「试一下 + 看报错」自我纠错，help/-h/--help 必须是
+	// 可用路径而不是报错——「未知的 task 子命令: --help」正是 req:cli-contract#cli-discovery-background 的实录病灶。
 	case "help", "-h", "--help":
 		a.taskHelp()
 		return nil
@@ -73,13 +73,13 @@ func (a *App) cmdTask(args []string) error {
 	case "set-status":
 		return a.taskSetStatus(rest)
 	}
-	// §14：报错附完整清单，一次报错即可完成自我纠正，不必再敲裸命令。
+	// req:cli-contract#cli-self-discovery-contract：报错附完整清单，一次报错即可完成自我纠正，不必再敲裸命令。
 	return usagef("未知的 task 子命令: %s（可用：%s）", sub, strings.Join(taskSubcommands, " / "))
 }
 
-// taskHelp 打印 task 子命令的完整用法（§14）。文本与 taskSubcommands 的
+// taskHelp 打印 task 子命令的完整用法（req:cli-contract#cli-self-discovery-contract）。文本与 taskSubcommands 的
 // 一致性由 help_test.go 锁死：清单加项漏改这里会先红。状态词表同样受锁
-// （对照 TaskStatusValues，§15.2/§36）：帮助列出照抄即报错的值，比不写更坏。
+// （对照 TaskStatusValues，req:task-lifecycle#set-status-contract/req:task-lifecycle#terminal-state-done-merge）：帮助列出照抄即报错的值，比不写更坏。
 func (a *App) taskHelp() {
 	fmt.Fprint(a.Stdout, `specrune task — 任务全生命周期管理
 
@@ -181,7 +181,7 @@ func (a *App) taskCreate(args []string) error {
 	params := trellis.CreateParams{
 		Title: title,
 		Slug:  flags.flag("slug"),
-		// 不留 --desc 别名（§47）：未文档别名是隐藏面，缺参时 usagef 列正名即可自纠。
+		// 不留 --desc 别名（req:cli-commands#option-registration-cleanup）：未文档别名是隐藏面，缺参时 usagef 列正名即可自纠。
 		Description: flags.flag("description"),
 		Assignee:    flags.flag("assignee"),
 		Priority:    flags.flag("priority"),
@@ -217,7 +217,7 @@ func (a *App) taskCreate(args []string) error {
 	for _, w := range remote.Warnings {
 		a.uiErr().Warn("警告: %s", w)
 	}
-	// 反馈行统一走 ui 语法（§20）：绿✓ + 默认文本 + 实体名 bold。
+	// 反馈行统一走 ui 语法（req:cli-contract#cli-interaction-style）：绿✓ + 默认文本 + 实体名 bold。
 	u := a.ui()
 	u.OK(remote.DirName, "已创建任务")
 	u.Println()
@@ -291,7 +291,7 @@ func (a *App) taskStart(args []string) error {
 		// 注意色提示「有折衷」，而不是错误红。
 		u.Warn("任务已启动（降级模式，未持久化会话指针）: %s", remote.TaskRef)
 		// 捡回提示在这里也要打：降级只是没绑指针，recordStartState 照样翻了状态、
-		// 照样写了留痕。不提示就是「能走，但静默走错」（§41 R3）。
+		// 照样写了留痕。不提示就是「能走，但静默走错」（req:task-workflow#task-start-revives-canceled R3）。
 		if remote.Revived {
 			a.printReviveHint(remote.TaskRef)
 		}
@@ -321,10 +321,10 @@ func (a *App) taskStart(args []string) error {
 	return nil
 }
 
-// printReviveHint 打 §41 R3 的捡回提示：Phase 内的进度没有任何字段可记
+// printReviveHint 打 req:task-workflow#task-start-revives-canceled R3 的捡回提示：Phase 内的进度没有任何字段可记
 // （仓库里不存在 resume / lastStep 一类键），所以得让人自己补一句。
 //
-// **不自动推断进度**：自动猜测必然不准，且不准时不报错——正是 §39 修掉的 D3 那类
+// **不自动推断进度**：自动猜测必然不准，且不准时不报错——正是 req:consistency#workflow-surface-consistency 修掉的 D3 那类
 // 缺陷。少了这句提示，捡回就是「能走，但静默从 Phase 起点重走」。
 //
 // 两条输出路径都要经过它：正常路径与降级路径都真的翻了状态、真的写了留痕，
@@ -429,8 +429,8 @@ func (a *App) taskFinish(args []string) error {
 		fmt.Fprintln(a.Stdout, "当前没有设置活跃任务")
 		return nil
 	}
-	// 实体在括号内，不在行尾——用自由形态组装（§20：实体 bold）。
-	// 明说「绑定保留」：finish 不清指针是 §36 的刻意设计（completed 面包屑靠它
+	// 实体在括号内，不在行尾——用自由形态组装（req:cli-contract#cli-interaction-style：实体 bold）。
+	// 明说「绑定保留」：finish 不清指针是 req:task-lifecycle#terminal-state-done-merge 的刻意设计（completed 面包屑靠它
 	// 渲染），文案若仍说「已清除」会让人以为可以跳过 archive。
 	u := a.ui()
 	u.OKf("%s 已标记完成：%s（绑定保留，收尾用 specrune task archive）",
@@ -560,9 +560,9 @@ var archiveMonthRe = regexp.MustCompile(`^\d{4}-\d{2}$`)
 // 刻意不走守护进程：纯本地目录读取，同 task list-context 的处理。
 func (a *App) taskListArchive(args []string) error {
 	flags := parseArgs(args, "help", "h")
-	// §14「帮助路径不得触发执行」：短路必须早于 requireRepo 与月份校验。
+	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」：短路必须早于 requireRepo 与月份校验。
 	// 少了它 `--help` 会落进 arg(0) 被当月份，撞 archiveMonthRe 报出
-	// 「月份格式应为 YYYY-MM」——把帮助令牌当成用户输入的报错，正是 §14.1
+	// 「月份格式应为 YYYY-MM」——把帮助令牌当成用户输入的报错，正是 req:cli-contract#cli-discovery-background
 	// 说的「agent 自我纠错通道被堵死」。
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
 		a.taskHelp()
@@ -620,7 +620,7 @@ func (a *App) taskListArchive(args []string) error {
 	return nil
 }
 
-// childProgress 子任务进度阵列：1 ■ = 1 项（§20）；无子任务不显示。
+// childProgress 子任务进度阵列：1 ■ = 1 项（req:cli-contract#cli-interaction-style）；无子任务不显示。
 func childProgress(u *ui.Env, t ipc.TaskSummary) string {
 	if len(t.Children) == 0 {
 		return ""
@@ -735,7 +735,7 @@ func (a *App) taskShow(args []string) error {
 	}
 
 	// 详情页：字段标签弱化（元数据语义），状态用药丸，实体标题 bold；
-	// 子任务进度用固定刻度阵列（1 ■ = 1 项，§20）。对齐空格随标签
+	// 子任务进度用固定刻度阵列（1 ■ = 1 项，req:cli-contract#cli-interaction-style）。对齐空格随标签
 	// 进弱化段，与原版面逐字一致。
 	u := a.ui()
 	u.Println(u.Bold(res.Title))
@@ -745,7 +745,7 @@ func (a *App) taskShow(args []string) error {
 	u.Printf("%s%s\n", u.Muted("  负责人:   "), dashIfEmpty(res.Assignee))
 	u.Printf("%s%s\n", u.Muted("  创建:     "), dashIfEmpty(res.CreatedAt))
 	if res.WorktreePath != "" {
-		// 只在有值时增行（§49）：未用 worktree 的任务详情逐字节不变。
+		// 只在有值时增行（req:sessions-memory#task-worktree-path-record）：未用 worktree 的任务详情逐字节不变。
 		u.Printf("%s%s\n", u.Muted("  worktree: "), res.WorktreePath)
 	}
 	if res.Parent != "" {
@@ -823,7 +823,7 @@ func (a *App) taskArchive(args []string) error {
 	if remote.Committed {
 		u.OK(fmt.Sprintf("chore(task): archive %s", remote.DirName), "已自动提交")
 	} else if !noCommit {
-		// §16.2：用户没显式 --no-commit 却没提交，必须是可见的如实说明。
+		// req:cli-contract#ipc-payload-contract：用户没显式 --no-commit 却没提交，必须是可见的如实说明。
 		// 文案不预设原因——禁用、pathspec 过滤、无需提交都会走到这里，
 		// 操作层失败另有 stderr 警告。
 		fmt.Fprintln(a.Stdout, "说明: 归档移动未进 git（未执行自动提交）。")
@@ -1026,7 +1026,7 @@ func (a *App) taskValidate(args []string) error {
 	// 显式任务引用不读取当前会话。
 	problems := trellis.ValidateProject(root, ref, "")
 
-	// 退出码与输出形态无关（§45.3）：有 problems = 1，json 也不例外，否则
+	// 退出码与输出形态无关（req:cli-contract#house-rule-exit-code）：有 problems = 1，json 也不例外，否则
 	// 退出码与载荷互相矛盾——看退出码的消费者把不通过读成通过。形状照同族的
 	// specsCheck（context.go），先算 code，json 侧打印完载荷再判。
 	code := 0
@@ -1097,9 +1097,9 @@ func (a *App) taskSetField(args []string, field string) error {
 
 	// 缺引用与 set-meta 的键值校验一律放在 requireRepo 之前（与 taskSetStatus
 	// 同一条纪律）：用法错误必须以退出码 2 报出，而不是先被「这里不是
-	// SpecRune 项目」的环境错误抢答——agent 靠一次报错自我纠错（§14.2）。
+	// SpecRune 项目」的环境错误抢答——agent 靠一次报错自我纠错（req:cli-contract#cli-discovery-contract）。
 	// 同族的 set-branch / set-scope 的取值校验仍在 requireRepo 之后：
-	// §35 只改 set-meta 的报错形态，不动它们的既有退出码语义。
+	// req:task-lifecycle#task-cancel-and-setmeta 只改 set-meta 的报错形态，不动它们的既有退出码语义。
 	ref := flags.arg(0)
 	if ref == "" {
 		if field == "meta" {
@@ -1158,9 +1158,9 @@ func (a *App) taskSetField(args []string, field string) error {
 }
 
 // setMetaUsage 给出 set-meta 的参数形态，并在一次报错里点明它与
-// `task create --meta K=V` 的区别（§35）。
+// `task create --meta K=V` 的区别（req:task-lifecycle#task-cancel-and-setmeta）。
 //
-// §14.2 要求一次报错即可自我纠错：只说「用法: …」而不说清键与值怎么分，
+// req:cli-contract#cli-discovery-contract 要求一次报错即可自我纠错：只说「用法: …」而不说清键与值怎么分，
 // agent 会在 K=V 与位置参数之间再猜一轮——这正是实录里的那一次试错。
 func setMetaUsage() string {
 	return "用法: specrune task set-meta <任务> <键> <值>\n" +
@@ -1168,10 +1168,10 @@ func setMetaUsage() string {
 		"  注意: 键与值是两个独立参数；K=V 是 task create --meta 的形态"
 }
 
-// taskSetStatus 写任务状态（§15：状态终结的正式通路）。
+// taskSetStatus 写任务状态（req:task-lifecycle#task-set-status-pathway：状态终结的正式通路）。
 //
 // 参数校验放在 requireRepo 之前：用法错误必须以退出码 2 报出，而不是先被
-// 「这里不是 SpecRune 项目」的环境错误抢答——agent 靠一次报错自我纠错（§14.2）。
+// 「这里不是 SpecRune 项目」的环境错误抢答——agent 靠一次报错自我纠错（req:cli-contract#cli-discovery-contract）。
 func (a *App) taskSetStatus(args []string) error {
 	flags := parseArgs(args, "json")
 	ref := strings.TrimSpace(flags.arg(0))
@@ -1185,7 +1185,7 @@ func (a *App) taskSetStatus(args []string) error {
 			statusValues())
 	}
 	if !trellis.ValidTaskStatus(status) {
-		// 不做状态转移图校验（§15.2）：只收窄取值，终态可逆回 in_progress。
+		// 不做状态转移图校验（req:task-lifecycle#set-status-contract）：只收窄取值，终态可逆回 in_progress。
 		return usagef("非法状态 %q\n  可用状态: %s", status, statusValues())
 	}
 
@@ -1227,7 +1227,7 @@ func (a *App) taskSetStatus(args []string) error {
 }
 
 // statusValues 拼出错误文本里的状态清单：一次列出全部可用值，
-// 让「试一下 + 看报错」这条自我纠错通道一次就走通（§14.2 / §15.2）。
+// 让「试一下 + 看报错」这条自我纠错通道一次就走通（req:cli-contract#cli-discovery-contract / req:task-lifecycle#set-status-contract）。
 func statusValues() string {
 	return strings.Join(trellis.TaskStatusValues(), " / ")
 }

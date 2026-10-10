@@ -16,15 +16,15 @@ import (
 	"specrune/internal/trellis"
 )
 
-// 本文件锁死需求规格 §14（CLI 用法自发现契约）：各多子命令组的帮助路径、
-// 未知子命令报错，以及根帮助覆盖（§14.5）。agent 靠「试一下 + 看报错」
-// 自我纠错，帮助路径缺失或报错不给清单都会把这条通道堵死（§14.1 的
+// 本文件锁死 req:cli-contract#cli-self-discovery-contract（CLI 用法自发现契约）：各多子命令组的帮助路径、
+// 未知子命令报错，以及根帮助覆盖（req:cli-contract#root-help-contract）。agent 靠「试一下 + 看报错」
+// 自我纠错，帮助路径缺失或报错不给清单都会把这条通道堵死（req:cli-contract#cli-discovery-background 的
 // task record 实录）。
 //
 // 一致性用「清单驱动」保证：帮助输出逐一与 xxxSubcommands 比对，清单加项
 // 而帮助漏改时这里先红，而不是等用户撞上。
 //
-// （channel 组已随 §6.1-10 墓碑化移除，不再进本表；§14.2 的组清单同步收窄。）
+// （channel 组已随 req:scope#what-is-in-scope 墓碑化移除，不再进本表；req:cli-contract#cli-discovery-contract 的组清单同步收窄。）
 
 // helpGroups 覆盖现存多子命令组；新增组在表里加一行即可同时被下述测试覆盖。
 // （daemon / repo / subagent 组已随守护进程拆除任务整体删除。）
@@ -39,7 +39,7 @@ var helpGroups = []struct {
 }
 
 // rootCommands 是根帮助必须覆盖的全部根命令名，人工对齐 cli.go Run 的分发
-// switch（§14.5）。测试只锁「清单里的名字必须出现在根帮助」这一个方向：
+// switch（req:cli-contract#root-help-contract）。测试只锁「清单里的名字必须出现在根帮助」这一个方向：
 // 清单加项而根帮助漏改会先红；switch 加命令而清单漏更是盲区，靠评审把关。
 //
 // ponytail: 根治盲区需分发与帮助共用的命令注册表（加命令时编译期即被两处
@@ -73,7 +73,7 @@ var rootSubcommandGroups = []struct {
 	{"snapshot", snapshotSubcommands},
 }
 
-// rootAliases 是根级别名 → 实际命令（§14.5）：别名未文档化，agent 就永远
+// rootAliases 是根级别名 → 实际命令（req:cli-contract#root-help-contract）：别名未文档化，agent 就永远
 // 用不上它。
 var rootAliases = []struct{ alias, target string }{
 	{"tasks", "task list"},
@@ -81,7 +81,7 @@ var rootAliases = []struct{ alias, target string }{
 	{"snapshots", "snapshot"},
 }
 
-// rootIntents 是意图路由段必须覆盖的最小条目集（§14.5：每条映射指向真实
+// rootIntents 是意图路由段必须覆盖的最小条目集（req:cli-contract#root-help-contract：每条映射指向真实
 // 命令形态）。
 var rootIntents = []struct{ intent, command string }{
 	{"看当前绑定的任务", "task current"},
@@ -109,8 +109,8 @@ func newHelpApp(t *testing.T) *App {
 	}
 }
 
-// stripANSI 剥离 ANSI 转义序列（§20：帮助一致性测试断言前剥离后比对）。
-// 这是本文件相对 §14.4 原口径的唯一变更：内容锁死不变，只是允许输出
+// stripANSI 剥离 ANSI 转义序列（req:cli-contract#cli-interaction-style：帮助一致性测试断言前剥离后比对）。
+// 这是本文件相对 req:cli-contract#cli-discovery-guard 原口径的唯一变更：内容锁死不变，只是允许输出
 // 携带纯视觉叠加的转义序列。
 func stripANSI(s string) string {
 	var b strings.Builder
@@ -153,7 +153,7 @@ func TestGroupHelpCoversSubcommandList(t *testing.T) {
 }
 
 // TestUnknownSubcommandErrorListsAll：任一组用清单外的名字调用，报错必须附
-// 完整清单，一次报错即可完成自我纠正。task record 是 §14.1 记录的真实误用，
+// 完整清单，一次报错即可完成自我纠正。task record 是 req:cli-contract#cli-discovery-background 记录的真实误用，
 // 所有组共用它作锚点。
 func TestUnknownSubcommandErrorListsAll(t *testing.T) {
 	for _, g := range helpGroups {
@@ -175,7 +175,7 @@ func TestUnknownSubcommandErrorListsAll(t *testing.T) {
 
 // TestBareGroupStaysUsageError：裸调用组名保持既有行为（usagef 列清单，
 // 退出码 2）。mem / snapshot 裸调用默认 list，是既有高频捷径而非帮助路径
-// （§14.2），不进本表。
+// （req:cli-contract#cli-discovery-contract），不进本表。
 func TestBareGroupStaysUsageError(t *testing.T) {
 	for _, g := range []struct {
 		name string
@@ -193,7 +193,7 @@ func TestBareGroupStaysUsageError(t *testing.T) {
 	}
 }
 
-// TestRootHelpCoversCommands：根帮助必须覆盖全部根命令名与根级别名（§14.5）。
+// TestRootHelpCoversCommands：根帮助必须覆盖全部根命令名与根级别名（req:cli-contract#root-help-contract）。
 // 清单驱动：cli.go 的分发 switch 加命令时，先在这里补清单再补帮助文本。
 func TestRootHelpCoversCommands(t *testing.T) {
 	app := newHelpApp(t)
@@ -201,39 +201,39 @@ func TestRootHelpCoversCommands(t *testing.T) {
 	out := stripANSI(app.Stdout.(*bytes.Buffer).String())
 	for _, name := range rootCommands {
 		if !strings.Contains(out, name) {
-			t.Errorf("根帮助缺少根命令 %q（§14.5：根帮助必须覆盖全部分发命令）", name)
+			t.Errorf("根帮助缺少根命令 %q（req:cli-contract#root-help-contract：根帮助必须覆盖全部分发命令）", name)
 		}
 	}
 	// 子命令组段落逐组前缀精确比对——实录：任务组曾漏 set-base-branch、
-	// 会话组曾漏 session log，而当时会话组只断言了组名子串（§14.5）。
+	// 会话组曾漏 session log，而当时会话组只断言了组名子串（req:cli-contract#root-help-contract）。
 	// 同一盲区不许无测试地复发。
 	for _, g := range rootSubcommandGroups {
 		for _, sub := range g.list {
 			if !strings.Contains(out, g.group+" "+sub) {
-				t.Errorf("根帮助%s组缺少 %s %s（§14.5：子命令组段落须覆盖全部子命令）",
+				t.Errorf("根帮助%s组缺少 %s %s（req:cli-contract#root-help-contract：子命令组段落须覆盖全部子命令）",
 					g.group, g.group, sub)
 			}
 		}
 	}
 	for _, a := range rootAliases {
 		if !strings.Contains(out, a.alias) || !strings.Contains(out, a.target) {
-			t.Errorf("根帮助缺少别名说明 %q → %q（§14.5：别名必须文档化）", a.alias, a.target)
+			t.Errorf("根帮助缺少别名说明 %q → %q（req:cli-contract#root-help-contract：别名必须文档化）", a.alias, a.target)
 		}
 	}
 }
 
 // TestRootHelpIntentRouting：意图路由段存在，且每条映射指向真实命令形态
-// （§14.5：位置在用法之后、分组清单之前，这里锚定条目本身防漂移）。
+// （req:cli-contract#root-help-contract：位置在用法之后、分组清单之前，这里锚定条目本身防漂移）。
 func TestRootHelpIntentRouting(t *testing.T) {
 	app := newHelpApp(t)
 	app.printHelp()
 	out := stripANSI(app.Stdout.(*bytes.Buffer).String())
 	if !strings.Contains(out, "常用意图速查") {
-		t.Fatal("根帮助缺少意图路由段（§14.5）")
+		t.Fatal("根帮助缺少意图路由段（req:cli-contract#root-help-contract）")
 	}
 	// 路由段必须在分组清单（「项目:」）之前。
 	if strings.Index(out, "常用意图速查") > strings.Index(out, "\n项目:") {
-		t.Fatal("意图路由段应在分组清单之前（§14.5）")
+		t.Fatal("意图路由段应在分组清单之前（req:cli-contract#root-help-contract）")
 	}
 	for _, it := range rootIntents {
 		if !strings.Contains(out, it.intent) || !strings.Contains(out, it.command) {
@@ -243,7 +243,7 @@ func TestRootHelpIntentRouting(t *testing.T) {
 }
 
 // TestSessionHelpPathAlignedWithGroups：session 裸调用与帮助令牌打印用法、
-// 成功返回（Run 映射即退出码 0），与组帮助对齐（§14.2 单子命令族条款）。
+// 成功返回（Run 映射即退出码 0），与组帮助对齐（req:cli-contract#cli-discovery-contract 单子命令族条款）。
 func TestSessionHelpPathAlignedWithGroups(t *testing.T) {
 	for _, args := range [][]string{nil, {"help"}, {"-h"}, {"--help"}} {
 		app := newHelpApp(t)
@@ -258,7 +258,7 @@ func TestSessionHelpPathAlignedWithGroups(t *testing.T) {
 }
 
 // TestContextHelpDoesNotExecute：context 的帮助令牌只打印用法，绝不执行
-// 命令本体（§14.2「帮助路径不得触发执行」）。Cwd 是无 .specrune 的临时目录：
+// 命令本体（req:cli-contract#cli-discovery-contract「帮助路径不得触发执行」）。Cwd 是无 .specrune 的临时目录：
 // 若实现漏了短路，命令会先撞 requireRepo 报错，测试随即红。
 func TestContextHelpDoesNotExecute(t *testing.T) {
 	for _, args := range [][]string{{"help"}, {"-h"}, {"--help"}} {
@@ -328,7 +328,7 @@ var helpShortCircuit = []helpShortCircuitCase{
 }
 
 // TestEveryCommandShortCircuitsHelp：每条实现了 help 短路的命令，三个帮助
-// 令牌都必须打印用法并退出码 0（§14「帮助路径不得触发执行」）。
+// 令牌都必须打印用法并退出码 0（req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」）。
 //
 // 走 app.Run 而不是直接调 cmdXxx：分发 switch 里删掉一个 case 时，直接调用
 // 仍然会通过——那样的「通过」什么也不证明（R4/R5 的反向验证就是靠这一层）。
@@ -484,7 +484,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 
 	// hook-serve：这里没有磁盘可断言——它的副作用是**对管道读一帧、写一帧响应**。
 	// 少了短路时人直接跑它会读到 EOF 然后 return nil：退出码 0、零输出，
-	// 正是 §16.2 反对的「谎报成功」。所以断言点是 stdout 上「没写出响应帧」。
+	// 正是 req:cli-contract#ipc-payload-contract 反对的「谎报成功」。所以断言点是 stdout 上「没写出响应帧」。
 	t.Run("hook-serve", func(t *testing.T) {
 		var stdin bytes.Buffer
 		// 一条合法请求帧：真进了 serve 循环就必定回一帧带 Content-Length 的响应。
@@ -537,11 +537,11 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 }
 
 // TestTaskHelpStatusVocabulary：task help 的状态词表必须与写白名单一致，且
-// 历史撒谎词 done 不得再现（§36）。帮助照抄即报错的值，比不写更坏。
+// 历史撒谎词 done 不得再现（req:task-lifecycle#terminal-state-done-merge）。帮助照抄即报错的值，比不写更坏。
 //
 // 正向从 TaskStatusValues() 派生：白名单将来扩充时帮助不同步会先红，不硬编码
 // 四值。负向必须显式：done 不在白名单里，「白名单值都出现」推不出「done 不
-// 出现」，它是被 §36 移出的历史词，要单独点名。
+// 出现」，它是被 req:task-lifecycle#terminal-state-done-merge 移出的历史词，要单独点名。
 //
 // 扫描全文而非单行（design D2）：三处失真分布在词表、描述、示例三行，逐行
 // 定位会把断言焊死在排版上。
@@ -558,7 +558,7 @@ func TestTaskHelpStatusVocabulary(t *testing.T) {
 		}
 	}
 	if taskHelpDoneRe.MatchString(out) {
-		t.Errorf("task help 不应再出现状态词 done（§36 已把它移出写白名单，照抄帮助写 done 会报错）")
+		t.Errorf("task help 不应再出现状态词 done（req:task-lifecycle#terminal-state-done-merge 已把它移出写白名单，照抄帮助写 done 会报错）")
 	}
 }
 
@@ -567,7 +567,7 @@ func TestTaskHelpStatusVocabulary(t *testing.T) {
 var taskHelpDoneRe = regexp.MustCompile(`\bdone\b`)
 
 // TestInitHelpListsImplementedFlags：initHelp 必须列出已实现的三个选项
-// --dir / --platform / --json（§47）。帮助不列 = §14 自发现契约的盲区：
+// --dir / --platform / --json（req:cli-commands#option-registration-cleanup）。帮助不列 = req:cli-contract#cli-self-discovery-contract 自发现契约的盲区：
 // agent 敲 help 查不到的选项等于不存在，而它们都有真读点（--platform 还有
 // 平台侧提示语在引用）。帮助加回选项时这里绿；把选项从 initHelp 删掉则红。
 //
@@ -596,7 +596,7 @@ func TestInitHelpListsImplementedFlags(t *testing.T) {
 			}
 		}
 		if entry < 0 {
-			t.Errorf("init help 缺少已实现选项 %q 的条目行（§14：帮助是 agent 自发现的唯一入口；§47：登记的不只是旗标名）", tc.flag)
+			t.Errorf("init help 缺少已实现选项 %q 的条目行（req:cli-contract#cli-self-discovery-contract：帮助是 agent 自发现的唯一入口；req:cli-commands#option-registration-cleanup：登记的不只是旗标名）", tc.flag)
 			continue
 		}
 		if !strings.Contains(lines[entry], tc.semantic) {

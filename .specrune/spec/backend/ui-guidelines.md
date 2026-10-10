@@ -1,6 +1,6 @@
 # 样式与交互契约（`internal/ui`）
 
-> 覆盖 §20 体系在 `core/internal/ui/` 的落地：样式出口、符号表、降级矩阵、
+> 覆盖 req:cli-contract#cli-interaction-style 体系在 `core/internal/ui/` 的落地：样式出口、符号表、降级矩阵、
 > 反馈行语法、交互表单与 huh 主题。
 > 不覆盖：色值的设计理由（`style.go:3-4`、`theme.go:8` 注释引用的
 > `design.md` **不在本仓**，只在本任务的历史归档里存在）、依赖选型
@@ -172,7 +172,7 @@ a.ui().OK("", "完成")   // App.ui() 返回绑定 Stdout 的 *ui.Env（cli/cli.
 | 符号表完整性 | `Symbol` 常量数 == `symbolTable` 行数，两列非空 | `symbol_test.go` |
 | 降级矩阵 | 每行条件 → `styled` / `unicode` 布尔 | `env_test.go` |
 | 反馈行 | **剥离 ANSI 后**与期望文本逐字节一致 | `color_test.go`（`TestFeedbackLines`） |
-| 帮助页叠加 | 剥离 ANSI 后与原文逐字节一致（§14 逐字不变） | `help_test.go` |
+| 帮助页叠加 | 剥离 ANSI 后与原文逐字节一致（req:cli-contract#cli-self-discovery-contract 逐字不变） | `help_test.go` |
 | 符号/色板 | 走 `NewEnvWith` 显式能力，**不依赖进程环境** | `color_test.go` / `symbol_test.go` |
 
 ### 渲染必须单独钉
@@ -204,7 +204,7 @@ release 门禁炸出 `\x1b[91m`）。
 ### 断言「没有 ANSI」的反向坑
 
 上一条钉的是**开了样式之后渲染成什么样**；反过来「输出里没有 `\x1b`」更危险：
-§3 的矩阵给非 TTY 出口 `styled=false`，样式层压根不渲染，于是断言**恒真**。
+req:architecture#architecture 的矩阵给非 TTY 出口 `styled=false`，样式层压根不渲染，于是断言**恒真**。
 强推 styled 档的做法与那条守护用例见
 [testing-guidelines.md](./testing-guidelines.md)「测试纪律」，
 范本 `internal/cli/json_style_test.go`。

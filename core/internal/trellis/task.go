@@ -23,22 +23,22 @@ const (
 	StatusCanceled   = "canceled"
 )
 
-// taskStatusWhitelist 是**写入口**唯一接受的状态值（§15.2）。
+// taskStatusWhitelist 是**写入口**唯一接受的状态值（req:task-lifecycle#set-status-contract）。
 //
-// 读侧（§4.2）仍兼容任意字符串——上游与自定义扩展写下的状态不能被本实现
+// 读侧（req:injection-chain#task-state-machine-binding）仍兼容任意字符串——上游与自定义扩展写下的状态不能被本实现
 // 拒之门外；白名单只收窄本工具自己要写下去的值。
 //
-// `canceled` 是 §35 新增——任务被放弃，与「做完」是两件事，此前只能删目录
+// `canceled` 是 req:task-lifecycle#task-cancel-and-setmeta 新增——任务被放弃，与「做完」是两件事，此前只能删目录
 // 或谎称 completed，两者都破坏可追溯性。
 //
-// `done` 已于 §36 从白名单**移除**：它与 `completed` 没有任何行为差异（展示层
+// `done` 已于 req:task-lifecycle#terminal-state-done-merge 从白名单**移除**：它与 `completed` 没有任何行为差异（展示层
 // 折叠成同一个 case、所有谓词同分支、无任何生产代码写它），是个只有意图没有
 // 实现的重复值。留着它等于词表永远不收敛——下一个照 CLI 帮助写 `done` 的人
 // 还会再踩一次。读侧仍认它（见 IsTerminalStatus），所以老仓库不受影响。
 var taskStatusWhitelist = []string{StatusPlanning, StatusInProgress, StatusCompleted, StatusCanceled}
 
 // TaskStatusValues 返回白名单的稳定顺序副本。
-// 报错要**一次列出全部可用值**（§14.2：一次报错即可自我纠错），
+// 报错要**一次列出全部可用值**（req:cli-contract#cli-discovery-contract：一次报错即可自我纠错），
 // 复制一份是防止调用方就地改动词表。
 func TaskStatusValues() []string {
 	return append([]string(nil), taskStatusWhitelist...)
@@ -50,7 +50,7 @@ func ValidTaskStatus(status string) bool {
 }
 
 // IsTerminalStatus 判断「完成」：写入会写 completedAt，且被读侧当作子任务
-// 已完成计数（§15.2、§35）。
+// 已完成计数（req:task-lifecycle#set-status-contract、req:task-lifecycle#task-cancel-and-setmeta）。
 //
 // 这是「什么算完成」的唯一规则：写侧（SetTaskStatus）与读侧的子任务进度
 // 计数（ChildrenProgress / countDone）共用它——各写一遍
@@ -58,17 +58,17 @@ func ValidTaskStatus(status string) bool {
 // cli.go 的 statusLabel 是**展示**映射（done 显示为 completed），语义不同，
 // 刻意不用本谓词，别顺手收敛。
 //
-// ⚠ `canceled` 不在这里，且不得加进来（§35）：取消的任务没做完，
+// ⚠ `canceled` 不在这里，且不得加进来（req:task-lifecycle#task-cancel-and-setmeta）：取消的任务没做完，
 // 加进来会让父任务的 [n/m done] 把取消的子任务算作已完成。
 func IsTerminalStatus(status string) bool {
 	return status == StatusCompleted || status == StatusDone
 }
 
-// IsUnboundStatus 判断「写入后要解除全部会话指针」（§35、§36）。它是**唯一**管解绑的地方。
+// IsUnboundStatus 判断「写入后要解除全部会话指针」（req:task-lifecycle#task-cancel-and-setmeta、req:task-lifecycle#terminal-state-done-merge）。它是**唯一**管解绑的地方。
 //
 // 判据是「这个任务不会再需要上下文」，而不是「它完成了」——完成之后恰恰**还需要**
 // 上下文：`[workflow-state:completed]` 块是逐轮注入里唯一提到「更新 spec」「提交」
-// 的通道，它靠指针存活才能渲染。§36 之前这里判 `IsTerminalStatus`，于是 status 一变
+// 的通道，它靠指针存活才能渲染。req:task-lifecycle#terminal-state-done-merge 之前这里判 `IsTerminalStatus`，于是 status 一变
 // completed 指针就在同一次调用里被清掉，那个块从来没能出现过。
 //
 // 完成后的解绑由 `task archive` 负责（清指针 + 移目录），那是会话收尾动作。
@@ -76,13 +76,13 @@ func IsTerminalStatus(status string) bool {
 //
 // 与 IsTerminalStatus 分开是因为这两个谓词回答的是不同问题：
 // 取消的任务确实不该再往里注入上下文（要解绑），但它确实没做完
-// （不算完成、不写 completedAt、不计入进度）。§35 之前解绑挂在
+// （不算完成、不写 completedAt、不计入进度）。req:task-lifecycle#task-cancel-and-setmeta 之前解绑挂在
 // IsTerminalStatus 下兼职，一个谓词被迫同时表达两件事。
 func IsUnboundStatus(status string) bool {
 	return status == StatusCanceled
 }
 
-// completionDateMissing 报告 completedAt 是否**尚未填写**（§36）。
+// completionDateMissing 报告 completedAt 是否**尚未填写**（req:task-lifecycle#terminal-state-done-merge）。
 //
 // 首次完成日期是任务的历史事实：归档当天不是「做完的那天」，`finish` 重跑也不是。
 // 三个写入方（FinishTask / ArchiveTask / SetTaskStatus）共用这一个判据，
@@ -94,14 +94,14 @@ func completionDateMissing(data map[string]any) bool {
 	return StripBlank(str(data["completedAt"])) == ""
 }
 
-// IsActiveTask 判断「在手工作」：既没做完，也没被放弃（§36）。
+// IsActiveTask 判断「在手工作」：既没做完，也没被放弃（req:task-lifecycle#terminal-state-done-merge）。
 //
 // MY TASKS 注入给 agent 的就是这张清单。已完成的与已取消的都不是「现在该做什么」
 // ——两者都在等归档。
 //
-// 它**不能**用 `!IsUnboundStatus` 表达：§36 把那个谓词收窄成「写后须清指针」
-// 之后，它只剩 `canceled`，而「已完成」同样不该出现在清单里。§35 修过一次这个
-// 既有不一致（原条件只滤 `done`，`completed` 一直混在里面），§36 若再让它回流，
+// 它**不能**用 `!IsUnboundStatus` 表达：req:task-lifecycle#terminal-state-done-merge 把那个谓词收窄成「写后须清指针」
+// 之后，它只剩 `canceled`，而「已完成」同样不该出现在清单里。req:task-lifecycle#task-cancel-and-setmeta 修过一次这个
+// 既有不一致（原条件只滤 `done`，`completed` 一直混在里面），req:task-lifecycle#terminal-state-done-merge 若再让它回流，
 // 就是把刚修好的 bug 原样装回去。
 //
 // 三个谓词各答一个问题，别混用：`IsTerminalStatus` 算不算完成、
@@ -387,7 +387,7 @@ func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) ma
 		summary["archived"] = true
 		summary["archiveMonth"] = m
 	}
-	// WorktreePath 只在有值时进 summary（§49）：未用 worktree 的任务键集不变，
+	// WorktreePath 只在有值时进 summary（req:sessions-memory#task-worktree-path-record）：未用 worktree 的任务键集不变，
 	// 看板/列表的既有输出逐字节保持。
 	if wp := str(t.Raw["worktree_path"]); wp != "" {
 		summary["worktreePath"] = wp

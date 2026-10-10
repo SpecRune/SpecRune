@@ -51,7 +51,7 @@ CLI stderr，开发者看 `SPECRUNE_PLUGIN_DEBUG`。真的出现第三个受众�
 ## 注入链的观测口在 TS 侧
 
 `SPECRUNE_PLUGIN_DEBUG=1` 时，桥把关键节点打到宿主 stderr，**这是注入链唯一的
-观测口**（需求规格 §13.3）：
+观测口**（req:cli-contract#env-contract-table）：
 
 - `trellis/piplatform/extension.ts:101` — `const DEBUG = process.env["SPECRUNE_PLUGIN_DEBUG"] === "1"`
 - `trellis/piplatform/extension.ts:103-104` — `debug(msg)` 包装函数
@@ -84,7 +84,7 @@ Go 侧**刻意不打日志**：桥是每轮对话都被拉起的短命进程，�
 
 > **2026-09-27 退役**：「探针与自愈（AF_UNIX 探测结果、套接字残骸清理、守护进程拉起）」
 > 与「仓库注册 / watch 触发」两类随守护进程删除**整体失效**——探针对象、套接字残骸、
-> 跨仓库注册表、fsnotify watcher 都不复存在（需求规格 §10.5 / §26.1）。
+> 跨仓库注册表、fsnotify watcher 都不复存在（req:engineering#windows-go-implementation / req:architecture#injection-bridge-process-shape）。
 > **留下的教训**：「探针 + 可操作报错，不静默降级」这条做法本身继续有效，
 > 只是探针对象没有了；stdio 管道在旧系统上同样可用，故无最低系统版本约束。
 > 另：上一版称生产日志写用户级缓存目录的 `daemon.log`，随 daemon
@@ -93,9 +93,9 @@ Go 侧**刻意不打日志**：桥是每轮对话都被拉起的短命进程，�
 ## 什么不记
 
 - 每轮注入的正常成功（高频噪声，快照系统才是注入的可观测面，
-  需求规格 §4.4）。
+  req:injection-chain#injection-snapshot）。
 - 敏感内容：令牌、会话正文不进日志。
-- `--json` 路径的任何东西（机器输出禁止接触样式层，§20）。
+- `--json` 路径的任何东西（机器输出禁止接触样式层，req:cli-contract#cli-interaction-style）。
 
 ## CLI 面向用户的部分
 

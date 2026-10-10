@@ -13,7 +13,7 @@ import (
 // 逐字对齐是刻意的：这是注入到 AI 上下文里的内容，任何格式差异都会
 // 改变模型对项目的理解。上游用户切过来时，看到的应当是同一份上下文。
 //
-// 唯一登记偏差：PATHS 段的 Archive 行（规格 §17）。归档路径不进注入文本，
+// 唯一登记偏差：PATHS 段的 Archive 行（req:sessions-memory#archive-path-self-discovery）。归档路径不进注入文本，
 // agent 就拿「Tasks: .specrune/tasks/」外推出不存在的 `.specrune/tasks-archive`
 // （2026-09-26 实录）——一行静态路径换掉一类反复的路径幻觉，收益大于逐字一致。
 
@@ -131,7 +131,7 @@ type CurrentTask struct {
 	ContextKey  string `json:"contextKey,omitempty"`
 	Stale       bool   `json:"stale,omitempty"`
 	HasPRD      bool   `json:"hasPrd"`
-	// WorktreePath 是任务开工所在的 linked worktree 根绝对路径（§49）；
+	// WorktreePath 是任务开工所在的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record）；
 	// 主检出内为空、不展示，故空值省键。
 	WorktreePath string `json:"worktreePath,omitempty"`
 }
@@ -153,9 +153,9 @@ type SessionBuildOptions struct {
 	// SkipGit 不采集 git 状态（仓库根 status/branch/log 与包子仓库）。
 	//
 	// 为什么需要这个开关：稳定段渲染（RenderSessionStable）根本不读 git——易变
-	// 内容禁入稳定段是前缀稳定的前提（§4.3-1）——但 git 采集发生在构建阶段，
+	// 内容禁入稳定段是前缀稳定的前提（req:injection-chain#injection-pipeline-hard-constraints）——但 git 采集发生在构建阶段，
 	// 与渲染模式无关，于是 `mode=stable` 白跑一遍实测约 372ms 的 git 调用
-	// （§26.2 预算表自己记着这个数）。三个 mode 实测同档（~466ms）就是这个原因。
+	// （req:architecture#bridge-budget-tiers 预算表自己记着这个数）。三个 mode 实测同档（~466ms）就是这个原因。
 	SkipGit bool
 }
 
@@ -226,8 +226,8 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 
 	for _, t := range tasks {
 		// MY TASKS 是注入给 agent 的「在手工作」：已完成与已取消的都不是。
-		// 用 IsActiveTask 而不是 !IsUnboundStatus——§36 收窄后者之后它只剩
-		// canceled，completed 会重新混进来，那正是 §35 修掉的既有不一致。
+		// 用 IsActiveTask 而不是 !IsUnboundStatus——req:task-lifecycle#terminal-state-done-merge 收窄后者之后它只剩
+		// canceled，completed 会重新混进来，那正是 req:task-lifecycle#task-cancel-and-setmeta 修掉的既有不一致。
 		// task list 不过滤，用户仍能看到待归档的取消任务。
 		if dev != "" && t.Assignee == dev && IsActiveTask(t.Status) {
 			ctx.MyTasks = append(ctx.MyTasks, MyTask{
@@ -272,7 +272,7 @@ func RenderSessionText(ctx *SessionContext, cfg *Config) string {
 // RenderSessionStable 只渲染会话内不变的上下文：身份、包布局、路径。
 //
 // 与 RenderSessionVolatile 配对使用：稳定部分进 pi 的 systemPrompt 段（前缀
-// 缓存安全），易变部分按变化走 append-only 消息（规格 §4.3-1）。default 模式
+// 缓存安全），易变部分按变化走 append-only 消息（req:injection-chain#injection-pipeline-hard-constraints）。default 模式
 // 的 RenderSessionText 仍逐字节保留既有输出，本函数不改变它。
 func RenderSessionStable(ctx *SessionContext, cfg *Config) string {
 	lines := sessionHeader("SESSION CONTEXT (STABLE)")
@@ -340,7 +340,7 @@ func appendCurrentTaskSection(lines []string, ctx *SessionContext) []string {
 		lines = append(lines, "Path: "+cur.Path)
 		lines = append(lines, "Source: "+cur.Source)
 		if cur.WorktreePath != "" {
-			// 只在有值时才增行：未用 worktree 的任务输出必须逐字节不变（§49）。
+			// 只在有值时才增行：未用 worktree 的任务输出必须逐字节不变（req:sessions-memory#task-worktree-path-record）。
 			lines = append(lines, "Worktree: "+cur.WorktreePath)
 		}
 		lines = append(lines, "Name: "+cur.Name)
@@ -454,7 +454,7 @@ func appendPathsSection(lines []string, ctx *SessionContext) []string {
 	lines = append(lines, "Workspace: "+DirWorkflow+"/"+DirWorkspace+"/"+ctx.Developer+"/")
 	lines = append(lines, "Tasks: "+DirWorkflow+"/"+DirTasks+"/")
 	lines = append(lines, "Spec: "+DirWorkflow+"/"+DirSpec+"/")
-	// 规格 §17（登记偏差）：上游 PATHS 段没有归档路径，agent 冷启动只能凭
+	// req:sessions-memory#archive-path-self-discovery（登记偏差）：上游 PATHS 段没有归档路径，agent 冷启动只能凭
 	// 上面的 Tasks 行猜，实测猜出 `.specrune/tasks-archive`。静态行，不影响前缀缓存。
 	lines = append(lines, "Archive: "+DirWorkflow+"/"+DirTasks+"/"+DirArchive+"/<YYYY-MM>/")
 	lines = append(lines, "")
