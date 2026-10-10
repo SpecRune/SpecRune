@@ -3,7 +3,7 @@
   "name": "spec-write-time-conflict",
   "title": "写入规范时的矛盾检查与 supersedes 链",
   "description": "在 update-spec 写入新契约时检查与既有契约的矛盾，并留下显式 supersedes 链",
-  "status": "planning",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,8 +11,8 @@
   "creator": "Jia Sui",
   "assignee": "Jia Sui",
   "createdAt": "2026-10-10",
-  "completedAt": null,
-  "branch": null,
+  "completedAt": "2026-10-10",
+  "branch": "feat/spec-write-time-conflict",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
@@ -21,6 +21,6 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "",
+  "notes": "- [2026-10-10] PR #25 已合并（feat/spec-write-time-conflict）",
   "meta": {}
 }
