@@ -424,3 +424,36 @@ pathspec——git 对 add/commit 的 pathspec 只要有一个不匹配就整体 
   （JSON 输出形状），是独立任务。**本功能不受影响**——5 段的 decisions 文件恰好走对分支。
 
 ---
+
+## 任务 prd.md 骨架的三处对齐 {#prd-skeleton-alignment}
+
+`task create` 落地的 prd.md 骨架、workflow §1.1 的写作指引、brainstorm skill 的 Artifact
+rules 三处必须同说一套章节集——**以 brainstorm skill 的 Artifact rules 为唯一权威**。
+
+**契约**：
+
+- **骨架**（`trellis.DefaultPRDContent`）产出且仅产出六个二级标题，顺序固定：`## Goal`、
+  `## Confirmed Facts`、`## Requirements`、`## Acceptance Criteria`、`## Out of Scope`、
+  `## Open Questions`；除 `## Goal`（承自任务 description）外各带一个 `- TBD` 占位。
+- **不输出 `## Notes`**：那三条是给作者的写作说明，不属于任务内容；相关指引由 workflow §1.1
+  与 skill 承载。
+- **workflow §1.1**（native 与 tdd 两份模板，以及安装副本 `.specrune/workflow.md`）必须
+  列出同一章节集；措辞可因模板不同，语义必须一致。
+- 骨架同时是**宿主换行契约**（Windows 下 CRLF），见 `core/internal/trellis/io.go` 头注。
+
+**判据与锚点**：
+
+| 面 | 判据 / 锚点 |
+|---|---|
+| 骨架 | `trellis.DefaultPRDContent`（`core/internal/trellis/io.go`） |
+| workflow 指引 | `DefaultWorkflowMD()` §1.1（`core/internal/trellis/scaffold.go`）、tdd 模板 §1.1（`core/internal/trellis/workflowtemplates.go`）、安装副本 `.specrune/workflow.md` §1.1 |
+| 唯一权威 | `.agents/skills/specrune-brainstorm/SKILL.md` 的 Artifact rules |
+| 磁盘语义 | `req:backend/disk-format#artifacts-and-manifest` |
+
+**守护机制**：`core/internal/trellis/prdskeleton_test.go` 断言骨架的二级标题集合与顺序、
+两份 workflow 模板的 §1.1 均点名六章节、brainstorm skill 的 Artifact rules 含同一章节集
+（大小写不敏感）——三处任一改动而其余未跟即红。
+
+**为什么单列成契约**：三处曾各说各话（骨架四段、native §1.1 只列前三、skill 要求六段），
+每份新 prd 都在 Phase 1 被按 skill 形态重排。完整来龙去脉见 `backend/decisions/`
+与任务记录 `10-10-prd-skeleton-align-skill`。
