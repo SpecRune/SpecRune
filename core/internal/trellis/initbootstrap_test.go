@@ -209,7 +209,7 @@ func TestInitCreatesJoinerTaskWhenDeveloperFileMissing(t *testing.T) {
 // 核心场景：用户做完并归档引导任务后，tasks 目录只剩 .gitkeep 与 archive/。
 // 此后任何一次重跑 init（补平台/重设身份）都不该再冒出一个
 // 00-bootstrap-guidelines——旧的「tasks 为空则补」兜底无法区分「中断」与
-// 「已归档」，已随 §6.1-1 的行为修订移除。
+// 「已归档」，已随 req:scope#what-is-in-scope 的行为修订移除。
 func TestInitNoBootstrapWhenTasksDirExists(t *testing.T) {
 	root := t.TempDir()
 	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
@@ -363,7 +363,7 @@ func TestBootstrapPRDNamesSkillEntry(t *testing.T) {
 //
 // prd 是执行引导任务的 AI 的直接指令。只讲「填」不讲「删」时，无数据库的
 // 项目也会被指导填满 database-guidelines.md，而一份描述项目不做之事的规范
-// 会被子代理当成项目事实（需求规格 §19.2）。
+// 会被子代理当成项目事实（req:injection-runtime#bootstrap-instruction-contract）。
 func TestBootstrapPRDInstructsTemplateRemoval(t *testing.T) {
 	root := t.TempDir()
 	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {

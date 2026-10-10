@@ -6,7 +6,7 @@
 // 把逐轮注入链上真正会坏的地方真跑一遍。由 plugin_e2e_test.go 驱动；跑法、
 // 跳过条件、失败诊断都在那个文件里。
 //
-// 它存在的理由（需求规格 §32）：逐轮注入按会话自身 ID 取身份键，面包屑状态由
+// 它存在的理由（req:injection-runtime#workflow-state-consistency）：逐轮注入按会话自身 ID 取身份键，面包屑状态由
 // 会话指针推导。`task start` 把指针绑在主会话键上，子代理是宿主派生的独立
 // session、自己的键下永远无指针——于是每轮收到「Status: no_task + 先 task
 // create」的建任务引导，而同一块注入里 ACTIVE TASKS（全局口径）却显示任务在册。
@@ -111,7 +111,7 @@ async function round(host, sessionID) {
 //
 // 指针绑在主会话键下（写会话指针文件，与 Go 侧 SessionPath 同位：
 // .specrune/.runtime/sessions/<contextKey>.json，键名 current_task）。
-// 子代理会话自己的键下永远为空——这正是 §32 病灶的机制根源。
+// 子代理会话自己的键下永远为空——这正是 req:injection-runtime#workflow-state-consistency 病灶的机制根源。
 const MAIN = "ses_main_fixture";
 const CHILD = "ses_child_fixture";
 const FRESH = "ses_fresh_fixture";
@@ -148,12 +148,12 @@ check("主会话轮：指针键下的任务如实显示", main.text.includes(`Ta
 check("主会话轮：稳定段进 system", main.system.includes("SPEC-E2E-STABLE"),
   main.system.slice(0, 120));
 
-// 子会话轮（§32 的病灶场景）。修复后必须：delegated 到达、no_task 建任务
+// 子会话轮（req:injection-runtime#workflow-state-consistency 的病灶场景）。修复后必须：delegated 到达、no_task 建任务
 // 引导缺席、块内无「本会话无任务 × 全局在册」的口径并存。
 const child = await round(host, CHILD);
-check("子会话轮：收到 delegated 面包屑（§32.3）", child.text.includes("Status: delegated"),
+check("子会话轮：收到 delegated 面包屑（req:injection-runtime#workflow-state-decision）", child.text.includes("Status: delegated"),
   `实际收到:\n${child.text.slice(0, 400)}`);
-check("子会话轮：不收 no_task 建任务引导（§32.2 作用域例外）",
+check("子会话轮：不收 no_task 建任务引导（req:injection-runtime#workflow-state-contract 作用域例外）",
   !child.text.includes("Status: no_task") && !child.text.includes("task create"),
   `实际收到:\n${child.text.slice(0, 400)}`);
 check("块内自洽：不同时出现 no_task 引导与全局在册任务表（R1）",
@@ -172,7 +172,7 @@ check("子代理判定按会话缓存：第二轮不再查", host.getCalls.lengt
 const fresh = await round(host, FRESH);
 check("主会话无任务：仍收 no_task 引导（R5）", fresh.text.includes("Status: no_task"),
   `实际收到:\n${fresh.text.slice(0, 300)}`);
-check("主会话无任务：引导带 --slug 示例（§31）", fresh.text.includes("--slug"),
+check("主会话无任务：引导带 --slug 示例（req:task-lifecycle#task-create-slug-required）", fresh.text.includes("--slug"),
   fresh.text.slice(0, 300));
 
 // ── ③ session.get 失败：降级主会话路径（宁漏关不误关）────────────────────
@@ -189,7 +189,7 @@ check("session.get 失败：失败结论不进缓存（下轮重试）",
   host2.getCalls.filter((id) => id === C2).length === 2,
   `getCalls=${JSON.stringify(host2.getCalls)}`);
 
-// ── ④ prompt 暂存接线：workflow.state 收到本轮 prompt（§23.2）────────────
+// ── ④ prompt 暂存接线：workflow.state 收到本轮 prompt（req:injection-runtime#rpc-injection-contract）────────────
 const FRESH2 = "ses_prompt_fixture";
 await host.handlers.session["prompt"]({ sessionID: FRESH2, prompt: { text: "round-prompt" } });
 const prompted = await round(host, FRESH2);

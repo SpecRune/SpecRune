@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// 造一个最小规格项目：backend 层两份规格 + core 源码 + docs/需求规格。
-// 夹具结构对齐 §12.3 的三类检查，各留一个命中点与一个悬空点。
+// 造一个最小规格项目：backend 层两份规格 + requirements 层（行为权威层）+ core 源码。
+// 夹具结构对齐 req:consistency#check-scope-classes 的三类检查，各留一个命中点与一个悬空点。
 func writeCheckFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -30,7 +30,7 @@ func writeCheckFixture(t *testing.T) string {
 	mustWrite(".specrune/spec/backend/error-handling.md", "# 错误处理\n\n"+
 		"帧错误见 `ipc/frame.go`，用法错误见 `internal/cli/cli.go`，约定见 `.specrune/config.yaml`。\n"+
 		"依赖纪律见 `golang.org/x/sys`；任务工件见 `implement.jsonl`、`task.json`、`check.jsonl`。\n"+
-		"依据 §3 与 §10；编号 §9 尚不存在。\n"+
+		"依据 req:architecture#architecture 与 req:engineering#go-engineering-constraints；编号 req:scope#milestones 尚不存在。\n"+
 		"笔记在 `.agents/notes/implemented/architecture/2026-09-23-x.md`。\n"+
 		"命令例子 `go test ./...` 与 URL `https://example.com/a.md` 不应被报。\n")
 	mustWrite("core/internal/ipc/frame.go", "package ipc\n")
@@ -44,7 +44,13 @@ func writeCheckFixture(t *testing.T) string {
 	mustWrite(".specrune/tasks/archive/2026-09/09-25-old/task.json", "{}\n")
 	mustWrite(".specrune/tasks/archive/2026-09/09-25-old/implement.jsonl", "")
 	mustWrite(".specrune/tasks/archive/2026-09/09-25-old/check.jsonl", "")
-	mustWrite("docs/需求规格.md", "# 规格\n\n## 3. 系统架构\n\n## 10. 工程约束\n")
+	// 行为权威层（req:consistency#check-scope-classes）：req: 标记的对齐目标是
+	// .specrune/spec/requirements/ 里真实存在的 {#slug}。
+	mustWrite(".specrune/spec/requirements/index.md", "# 需求规格\n")
+	mustWrite(".specrune/spec/requirements/architecture.md",
+		"# 行为权威\n\n## 系统架构 {#architecture}\n")
+	mustWrite(".specrune/spec/requirements/engineering.md",
+		"# 行为权威\n\n## 工程约束 {#go-engineering-constraints}\n")
 	return root
 }
 
@@ -64,15 +70,15 @@ func TestCheckSpecRefsFindsDangling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 三类各一个悬空点：ghost.md（index-ref）、§9（section-ref）、.agents/notes（path-ref）
+	// 三类各一个悬空点：ghost.md（index-ref）、req:scope#milestones（anchor-ref）、.agents/notes（path-ref）
 	if got := findProblems(problems, RefKindIndex, ".specrune/spec/backend/ghost.md"); len(got) != 1 {
 		t.Fatalf("应报 ghost.md 的 index-ref，实际: %+v", problems)
 	}
-	if got := findProblems(problems, RefKindSection, "§9"); len(got) != 1 {
-		t.Fatalf("应报 §9 的 section-ref，实际: %+v", problems)
+	if got := findProblems(problems, RefKindAnchor, "req:scope#milestones"); len(got) != 1 {
+		t.Fatalf("应报 req:scope#milestones 的 anchor-ref，实际: %+v", problems)
 	}
-	if got := findProblems(problems, RefKindSection, "§3"); len(got) != 0 {
-		t.Fatalf("§3 存在，不应报: %+v", got)
+	if got := findProblems(problems, RefKindAnchor, "req:architecture#architecture"); len(got) != 0 {
+		t.Fatalf("req:architecture#architecture 存在，不应报: %+v", got)
 	}
 	notes := findProblems(problems, RefKindPath, ".agents/notes/implemented/architecture/2026-09-23-x.md")
 	if len(notes) != 1 {
@@ -177,7 +183,7 @@ func TestBareDomainStillFiltered(t *testing.T) {
 
 func TestCheckSpecRefsClean(t *testing.T) {
 	root := writeCheckFixture(t)
-	// 修掉三处悬空：删 ghost 行、改 §9 为 §10、去掉笔记引用
+	// 修掉三处悬空：删 ghost 行、改 req:scope#milestones 为 req:engineering#go-engineering-constraints、去掉笔记引用
 	rewrite := func(rel, old, new string) {
 		p := filepath.Join(root, filepath.FromSlash(rel))
 		raw, err := os.ReadFile(p)
@@ -189,7 +195,7 @@ func TestCheckSpecRefsClean(t *testing.T) {
 		}
 	}
 	rewrite(".specrune/spec/backend/index.md", "| [ghost](./ghost.md) | 不存在 |\n", "")
-	rewrite(".specrune/spec/backend/error-handling.md", "编号 §9 尚不存在", "编号 §10 已存在")
+	rewrite(".specrune/spec/backend/error-handling.md", "编号 req:scope#milestones 尚不存在", "编号 req:engineering#go-engineering-constraints 已存在")
 	rewrite(".specrune/spec/backend/error-handling.md",
 		"笔记在 `.agents/notes/implemented/architecture/2026-09-23-x.md`。\n", "")
 	problems, err := CheckSpecRefs(root)
@@ -201,28 +207,7 @@ func TestCheckSpecRefsClean(t *testing.T) {
 	}
 }
 
-func TestCheckSpecRefsSkipsSectionWhenDocMissing(t *testing.T) {
-	root := writeCheckFixture(t)
-	if err := os.Remove(filepath.Join(root, "docs", "需求规格.md")); err != nil {
-		t.Fatal(err)
-	}
-	problems, err := CheckSpecRefs(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 需求规格缺失：§ 检查整体静默跳过，不产生任何 section-ref——
-	// 带编号的需求规格是本仓库约定，通用项目没有它，缺失不该让闸门常红（§12.3）
-	for _, p := range problems {
-		if p.Kind == RefKindSection {
-			t.Fatalf("需求规格缺失时不应有任何 section-ref: %+v", p)
-		}
-	}
-	if got := findProblems(problems, RefKindPath, ".agents/notes/implemented/architecture/2026-09-23-x.md"); len(got) != 1 {
-		t.Fatalf("路径检查不应受需求规格缺失影响: %+v", problems)
-	}
-}
-
-// §12.5 的分类判据必须**窄**：占位符被替换成真实名字之后，token 要能自动回到
+// req:consistency#example-classification-exit-code 的分类判据必须**窄**：占位符被替换成真实名字之后，token 要能自动回到
 // 真错误。下表的负例就是反向验证——它们全部与正例**形似**，一旦规则放宽就全被放过，
 // 而门禁就此失去唯一的价值。
 func TestPathExampleRuleIsNarrow(t *testing.T) {
@@ -281,7 +266,7 @@ func TestPathExampleRuleIsNarrow(t *testing.T) {
 	}
 }
 
-// §12.5 的端到端契约：示例进 problems 且标 path-example，真错误仍是 path-ref，
+// req:consistency#example-classification-exit-code 的端到端契约：示例进 problems 且标 path-example，真错误仍是 path-ref，
 // 两者互不串味。
 func TestCheckSpecRefsSeparatesExamplesFromRealErrors(t *testing.T) {
 	root := writeCheckFixture(t)
@@ -345,7 +330,7 @@ func runtimeArtifactFixture(t *testing.T) (string, []string) {
 	return root, toks
 }
 
-// §12.5 判据⑤：gitignored 的运行期命名空间在**尚未创建**时归为 path-example。
+// req:consistency#example-classification-exit-code 判据⑤：gitignored 的运行期命名空间在**尚未创建**时归为 path-example。
 //
 // 这是新鲜 clone 上 `spec check` 退 1 的那 14 条引用的形态：规格陈述的是
 // 「工具运行时写在哪」，形态合法、路径真实，只是还没被创建。
@@ -376,7 +361,7 @@ func TestRuntimeArtifactRefIsExample(t *testing.T) {
 	}
 }
 
-// §12.5 判据⑤的反向验证：规则一旦放宽，下列 token 会被一起放过，而它们全是真错误。
+// req:consistency#example-classification-exit-code 判据⑤的反向验证：规则一旦放宽，下列 token 会被一起放过，而它们全是真错误。
 //
 // 覆盖的是**文件型规则**（无尾斜杠）圈住的单个文件：`generated.md` 与
 // `ghost.go` 都是「被误加进 .gitignore 的源文件」这一形态——它们不是运行期命名
@@ -553,5 +538,53 @@ func TestGitIgnoreRuleIsReadNotHardcoded(t *testing.T) {
 		if got := findProblems(problems, RefKindPathExample, tok); len(got) != 1 {
 			t.Errorf("多层 gitignore 规则应让 %q 归示例，实际: %+v", tok, got)
 		}
+	}
+}
+
+// 跨层锚点解析：req:<layer>/<file>#<slug> 在 `.specrune/spec/<layer>/<file>.md` 里找
+// `{#slug}`——层名取自 token 前缀。这是 backend 内部引用形态
+// `req:backend/<file>#<slug>` 能被闸门校验的前提。
+//
+// **先补负例**：backend 层的悬空锚点必须报 anchor-ref；存在的不得报。
+// 向后兼容：不带层前缀的 <file> 仍只按行为权威层 `requirements/` 解析——
+// 同名 backend 文件里的锚点**不**因跨层扩展而意外可解析（既有引用一字不动）。
+func TestBackendLayerAnchorResolves(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/backend/anchor-fixture.md",
+		"# 锚点夹具\n\n## 存在的节 {#anchor-existing}\n\n"+
+			"存在：req:backend/anchor-fixture#anchor-existing。\n"+
+			"悬空：req:backend/anchor-fixture#anchor-ghost。\n"+
+			"裸名不跨层：req:anchor-fixture#anchor-existing。\n"+
+			"穿越：req:backend/../requirements/architecture#architecture。\n")
+	// 锚点形态反例：`{#slug}` 出现在**散文**里不算锚点——否则任何提到过该字面量的
+	// 文件都会让悬空引用静默通过（`strings.Contains` 时代的洞）。
+	writeSpecFile(t, root, ".specrune/spec/backend/prose-anchor.md",
+		"# 散文锚点夹具\n\n正文提到 `{#prose-only}` 这个字面量，但它不在标题行上。\n\n"+
+			"引用：req:backend/prose-anchor#prose-only。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 负例：backend 层悬空锚点必须报 anchor-ref。
+	if got := findProblems(problems, RefKindAnchor, "req:backend/anchor-fixture#anchor-ghost"); len(got) != 1 {
+		t.Fatalf("backend 层悬空锚点应报 1 条 anchor-ref，实际: %+v", problems)
+	}
+	// 正例：存在的 backend 层锚点不得报。
+	if got := findProblems(problems, RefKindAnchor, "req:backend/anchor-fixture#anchor-existing"); len(got) != 0 {
+		t.Fatalf("存在的 backend 层锚点不应报: %+v", got)
+	}
+	// 向后兼容：无层前缀的 <file> 只在 requirements/ 解析，同名 backend 锚点解析不出。
+	if got := findProblems(problems, RefKindAnchor, "req:anchor-fixture#anchor-existing"); len(got) != 1 {
+		t.Fatalf("无层前缀的 req:anchor-fixture#anchor-existing 应报（requirements 层无此文件），实际: %+v", problems)
+	}
+	// 路径穿越防御：带 `..` 的段必须被拒。夹具里 requirements/architecture.md 真实存在
+	// 且带 {#architecture}——若防御失效，这条会借 `..` 穿越静默解析成功而不报，正是要钉住的。
+	if got := findProblems(problems, RefKindAnchor, "req:backend/../requirements/architecture#architecture"); len(got) != 1 {
+		t.Fatalf("带 `..` 的穿越引用必须被拒（报 anchor-ref），实际: %+v", problems)
+	}
+	// 锚点形态：散文 `{#slug}` 不算锚点 ⇒ 指向它的引用必须报红。
+	if got := findProblems(problems, RefKindAnchor, "req:backend/prose-anchor#prose-only"); len(got) != 1 {
+		t.Fatalf("散文里的 {#slug} 不算锚点（应报 1 条 anchor-ref），实际: %+v", problems)
 	}
 }

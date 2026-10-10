@@ -8,14 +8,14 @@ import (
 	"testing"
 )
 
-// 需求规格 §40 的守护：ValidateWorkflow 自己。
+// req:task-workflow#validate-workflow-invariant 的守护：ValidateWorkflow 自己。
 //
-// 为什么需要这份文件：§38/§39 的断言查的是**模板正文**，从头到尾没调用过
-// 校验函数——「校验器自己没被校验过」（§40.1 F3）。而 §40 要落地的恰恰是一条
+// 为什么需要这份文件：req:consistency#breadcrumb-routing/req:consistency#workflow-surface-consistency 的断言查的是**模板正文**，从头到尾没调用过
+// 校验函数——「校验器自己没被校验过」（req:task-workflow#validate-workflow-background F3）。而 req:task-workflow#validate-workflow-invariant 要落地的恰恰是一条
 // 关于「必做步能不能被逐轮通道驱动到」的不变量，它只在 ValidateWorkflow 里，
 // 于是它的测试也只该在这里。
 //
-// 参数化是硬要求（§40.6）：C4 的 D1 正是只测了一份模板漏掉的，所以下面
+// 参数化是硬要求（req:task-workflow#validate-workflow-guard）：C4 的 D1 正是只测了一份模板漏掉的，所以下面
 // 遍历 WorkflowTemplates()，而不是把同一套断言复制成两份。
 
 // refRe 是本文件自用的「步骤引用」正则，**故意与实现里的分开写**。
@@ -108,7 +108,7 @@ func dropLinesInStep(t *testing.T, content, stepID, substr string) string {
 
 // TestValidateProject_SurfacesReachabilityEndToEnd：端到端护栏。
 //
-// 为什么必须走 `ValidateProject` 而不是只测 `ValidateWorkflow`：§40.1 立论说
+// 为什么必须走 `ValidateProject` 而不是只测 `ValidateWorkflow`：req:task-workflow#validate-workflow-background 立论说
 // 「`ValidateWorkflow` / `ValidateProject` 零覆盖」，而本文件的用例全在
 // `ValidateWorkflow` 这一层。若接线断了——新检查算出来了、却没被带进用户实际
 // 看到的输出——上面全部用例照样绿。`specrune task validate` 的唯一内容来源
@@ -269,7 +269,7 @@ func TestValidateWorkflow_ReportsTheFourStructuralDefects(t *testing.T) {
 	}
 }
 
-// TestValidateWorkflow_RequiredStepReachability：§40.3 R1/R2/R3 的行为契约。
+// TestValidateWorkflow_RequiredStepReachability：req:task-workflow#validate-workflow-contract R1/R2/R3 的行为契约。
 //
 // 每行只改一处（删一处引用 / 把引用挪到错误阶段的块 / 改一个区间端点），
 // 于是每一行都能单独说出「为什么该这么报」：
@@ -310,7 +310,7 @@ func TestValidateWorkflow_RequiredStepReachability(t *testing.T) {
 			wantSilent:   []string{"1.0"},
 		},
 		{
-			// 同一条豁免在 tdd 上也要成立（§40.3 R5 明写「两份模板」）。只测 native
+			// 同一条豁免在 tdd 上也要成立（req:task-workflow#validate-workflow-contract R5 明写「两份模板」）。只测 native
 			// 会漏掉一种失效方式：豁免判据被改成依赖 native 才有的东西（planning-inline
 			// 之类），tdd 就悄悄退化成硬编码编号 1.0。
 			//
@@ -457,7 +457,7 @@ func assertBlockRefs(t *testing.T, content, block string, want []string) {
 // 旧实现认不出并列的第二项，**两份模板一起变红**——但只在有人动了 base 块之后
 // 才会暴露，那时已经晚了一轮。
 //
-// 这类「当前恰好没事」正是 §39 D1 的形状：块之间互相矛盾，只是被另一处
+// 这类「当前恰好没事」正是 req:consistency#workflow-surface-consistency D1 的形状：块之间互相矛盾，只是被另一处
 // 无意中兜住了。守护引用形态本身，才不依赖那处巧合。
 func TestCitesStepRecognizesEveryCitationForm(t *testing.T) {
 	cases := []struct {

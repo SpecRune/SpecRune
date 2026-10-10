@@ -9,10 +9,10 @@ import (
 	"time"
 )
 
-// doctor.go 实现 `specrune doctor`（需求规格 §48）：把 §47 的提示词层
+// doctor.go 实现 `specrune doctor`（req:subagents#codex-host-integration）：把 req:cli-commands#option-registration-cleanup 的提示词层
 // 契约升级为 core 可校验。manifest 引用与 research 报告证据卡的漏写、
 // 写坏、引用悬空显式报出；漏卡可 --fix 自动补——只往保守方向补，
-// 永不替宿主猜结论（§47 附表裁决）。
+// 永不替宿主猜结论（req:cli-commands#option-registration-cleanup 附表裁决）。
 
 // DoctorResult 是一次 doctor 运行的产物。条目全部带相对仓库根的文件
 // 定位，人读直接可行动；JSON 消费方按 Errors/Warnings/Fixed 三组取。
@@ -22,12 +22,12 @@ type DoctorResult struct {
 	Fixed    []string
 }
 
-// OK 仅看 errors：无卡是 fail-soft 的 warning（§47.2 旧格式合法），
+// OK 仅看 errors：无卡是 fail-soft 的 warning（req:cli-commands#init-options-documented 旧格式合法），
 // 不拦退出码。
 func (r *DoctorResult) OK() bool { return len(r.Errors) == 0 }
 
 // Doctor 扫描全部活跃任务的 manifest 与 research 报告。
-// archive/ 豁免——历史档案不改写、不追责（§48.1）；没有 tasks/ 的
+// archive/ 豁免——历史档案不改写、不追责（req:subagents#codex-scope-assets）；没有 tasks/ 的
 // 项目无可校验，恒绿。
 func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 	var res DoctorResult
@@ -54,7 +54,7 @@ func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 func doctorTask(repoRoot, name string, fix bool, res *DoctorResult) {
 	taskDir := filepath.Join(TasksDir(repoRoot), name)
 
-	// manifest 引用悬空（§48.2）：jsonl 里的 file 指向不存在的文件。
+	// manifest 引用悬空（req:subagents#codex-session-injection）：jsonl 里的 file 指向不存在的文件。
 	// context compile 对缺失文件是静默跳过——子代理拿到的上下文比
 	// 清单薄，而没人知道少了什么，这正是 doctor 要堵的静默。
 	for _, jf := range []string{FileImplementJL, FileCheckJL} {
@@ -103,21 +103,21 @@ func doctorTask(repoRoot, name string, fix bool, res *DoctorResult) {
 	}
 }
 
-// validateCard 按 §48.2 校验一张已存在的卡。坏卡只报不修：内容性
+// validateCard 按 req:subagents#codex-session-injection 校验一张已存在的卡。坏卡只报不修：内容性
 // 错误是人的判断，机器修卡等于替宿主编证据。
 func validateCard(repoRoot, rel string, card evidenceCard, res *DoctorResult) {
-	// status：三选一必声明其一（§47.1）。缺键与非三值同罪——都意味着
+	// status：三选一必声明其一（req:cli-commands#option-registration-background）。缺键与非三值同罪——都意味着
 	// 这份报告没说清「查到了、没查到、还是没查清」。
 	switch card.status {
 	case "VERIFIED", "INCONCLUSIVE", "NOT_FOUND":
 	default:
 		res.Errors = append(res.Errors, fmt.Sprintf("%s: 坏卡: status %q 非三值（VERIFIED/INCONCLUSIVE/NOT_FOUND）", rel, card.status))
 	}
-	// revision：缺失即无版本锚点，过期检测无从谈起（§47.1）。
+	// revision：缺失即无版本锚点，过期检测无从谈起（req:cli-commands#option-registration-background）。
 	if strings.TrimSpace(card.revision) == "" {
 		res.Errors = append(res.Errors, rel+": 坏卡: revision 缺失")
 	}
-	// VERIFIED 的结论必须有据可查；空列表与缺键同罪（§48.2 末条）。
+	// VERIFIED 的结论必须有据可查；空列表与缺键同罪（req:subagents#codex-session-injection 末条）。
 	if card.status == "VERIFIED" && len(card.paths) == 0 {
 		res.Errors = append(res.Errors, rel+": 坏卡: status 为 VERIFIED 但 sources 为空")
 	}
@@ -125,8 +125,8 @@ func validateCard(repoRoot, rel string, card evidenceCard, res *DoctorResult) {
 		res.Errors = append(res.Errors, rel+": 坏卡: sources 条目缺 path")
 	}
 	// 证据悬空：来源文件不存在即结论无据可查。相对路径按仓库根解析，
-	// 绝对路径按文件系统（research 可能引用仓库外文档，§47.1）。
-	// URL 形态（§51）指向外部仓库/外部文档：远端存在性核验不可靠也不
+	// 绝对路径按文件系统（research 可能引用仓库外文档，req:cli-commands#option-registration-background）。
+	// URL 形态（req:sessions-memory#session-record-authoritative）指向外部仓库/外部文档：远端存在性核验不可靠也不
 	// 必要——可重放性由 revision + 含 rev 的 permalink 承诺，跳过悬空
 	// 判定；坏卡判定（path 必填等）不受此豁免影响。
 	for _, p := range card.paths {
@@ -140,7 +140,7 @@ func validateCard(repoRoot, rel string, card evidenceCard, res *DoctorResult) {
 }
 
 // repoFileExists 判断路径存在且非目录：相对路径按仓库根解析，绝对路径按
-// 文件系统（research 可能引用仓库外文档，§47.1）。
+// 文件系统（research 可能引用仓库外文档，req:cli-commands#option-registration-background）。
 func repoFileExists(repoRoot, p string) bool {
 	if filepath.IsAbs(p) {
 		return fileExists(p)
@@ -148,7 +148,7 @@ func repoFileExists(repoRoot, p string) bool {
 	return fileExists(filepath.Join(repoRoot, p))
 }
 
-// evidenceCard 是 research 报告头部的登记表（§47.1）。解析不求全：
+// evidenceCard 是 research 报告头部的登记表（req:cli-commands#option-registration-background）。解析不求全：
 // 只取 doctor 要校验的键，卡内多余键原样忽略。
 type evidenceCard struct {
 	has      bool // 文件带闭合的 frontmatter
@@ -216,9 +216,9 @@ func cardValue(line, key string) string {
 	return v
 }
 
-// prependEvidenceCard 给无卡报告补一张保守卡（§48.3）：INCONCLUSIVE
+// prependEvidenceCard 给无卡报告补一张保守卡（req:subagents#codex-input-execution-output）：INCONCLUSIVE
 // 是唯一允许机器代填的状态；sources 恒空——没有 .dispatch/ 底单
-// （§47.4 第三条）之前机器不编造来源；auto: true 让后续运行把补的
+// （req:cli-commands#undocumented-aliases-removed 第三条）之前机器不编造来源；auto: true 让后续运行把补的
 // 卡当合法卡校验，不重复补。
 func prependEvidenceCard(path, repoRoot string) error {
 	raw, err := os.ReadFile(path)
@@ -231,7 +231,7 @@ func prependEvidenceCard(path, repoRoot string) error {
 
 // headRevision 取当前 HEAD 的完整 rev；非 git 目录或 rev-parse 失败返回空串。
 // 空串是「检测无从谈起」的信号：doctor 补卡降级记时间戳，编译期过期标注
-// （§49.1）直接跳过——两个消费方都 fail-soft，绝不把环境问题当成过期。
+// （req:sessions-memory#worktree-path-behavior）直接跳过——两个消费方都 fail-soft，绝不把环境问题当成过期。
 func headRevision(repoRoot string) string {
 	if code, out, _ := RunGit([]string{"rev-parse", "HEAD"}, repoRoot); code == 0 {
 		return strings.TrimSpace(out)
@@ -240,7 +240,7 @@ func headRevision(repoRoot string) string {
 }
 
 // doctorRevision 补卡时的版本锚。锚的是补卡时刻的 HEAD——补卡发生在
-// 现在，报告没有更早的锚可考；非 git 目录 fail-soft 记时间戳（§47.1 注）。
+// 现在，报告没有更早的锚可考；非 git 目录 fail-soft 记时间戳（req:cli-commands#option-registration-background 注）。
 func doctorRevision(repoRoot string) string {
 	if rev := headRevision(repoRoot); rev != "" {
 		return rev

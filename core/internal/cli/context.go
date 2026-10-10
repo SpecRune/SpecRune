@@ -15,7 +15,7 @@ import (
 // 「我是谁、仓库在哪、任务长什么样」一次性交给模型。
 func (a *App) cmdContext(args []string) error {
 	flags := parseArgs(args, "json", "help", "h")
-	// §14「帮助路径不得触发执行」：--help 曾被当参数吞掉、直接编译输出
+	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」：--help 曾被当参数吞掉、直接编译输出
 	// 会话上下文。help/h 必须在任何仓库定位与编译之前短路。
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
 		a.contextHelp()
@@ -28,7 +28,7 @@ func (a *App) cmdContext(args []string) error {
 	if mode == "" {
 		mode = sessionModeDefault
 	}
-	// 用法校验必须早于 requireRepo（§14.2）：在非 SpecRune 目录里 `--mode 拼错`
+	// 用法校验必须早于 requireRepo（req:cli-contract#cli-discovery-contract）：在非 SpecRune 目录里 `--mode 拼错`
 	// 的用户要的是「这个值不合法」，不是「这里不是 SpecRune 项目」。
 	if err := validateSessionMode(mode); err != nil {
 		return err
@@ -62,7 +62,7 @@ func (a *App) cmdContext(args []string) error {
 	}
 	// split 的正文分列在 Stable/Volatile 两个字段，Text 为空。不在这里把它们
 	// 拼出来的话，`context --mode split` 会「成功但什么都不打印」——退出码 0、
-	// 零输出，正是规格 §16.2 反对的谎报成功（2026-09-27 check pass 实测发现）。
+	// 零输出，正是 req:cli-contract#ipc-payload-contract 反对的谎报成功（2026-09-27 check pass 实测发现）。
 	if mode == "split" && text == "" {
 		text = res.Stable + "\n" + res.Volatile
 	}
@@ -73,7 +73,7 @@ func (a *App) cmdContext(args []string) error {
 	return werr
 }
 
-// contextHelp 打印 context 的完整用法（§14：帮助路径不得触发执行）。
+// contextHelp 打印 context 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 func (a *App) contextHelp() {
 	fmt.Fprint(a.Stdout, `specrune context — 会话上下文输出与子代理上下文编译
 
@@ -91,7 +91,7 @@ func (a *App) contextHelp() {
   phase [--step <步骤>]    workflow.md 阶段索引或单步内容
 
 子命令:
-  compile                  编译子代理上下文，stdout 恒为单行 JSON（§4.5）
+  compile                  编译子代理上下文，stdout 恒为单行 JSON（req:injection-chain#subagent-dispatch）
     --role implement|check|research
                            角色（必填）
     --task <ref>           任务引用；省略时 research 走规范目录树概览，
@@ -110,7 +110,7 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 	if err != nil {
 		return err
 	}
-	// 只有「渲染稳定段且不要完整 JSON」才跳过 git 采集（§4.3-1：易变内容禁入
+	// 只有「渲染稳定段且不要完整 JSON」才跳过 git 采集（req:injection-chain#injection-pipeline-hard-constraints：易变内容禁入
 	// 稳定段，而 git 是构建阶段最贵的一步，实测约 372ms）。JSON 路径要的是给人
 	// 看的完整快照，缺 git 会让 `--json` 与真实仓库状态不符——那是数据错误，
 	// 不是省时间。
@@ -130,13 +130,13 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 	return nil
 }
 
-// recordSessionSnapshot 在逐轮注入稳定段字节变化时落一份会话快照（§27）。
+// recordSessionSnapshot 在逐轮注入稳定段字节变化时落一份会话快照（req:injection-runtime#per-round-session-snapshot）。
 //
 // 只对逐轮的两个 mode 记录：stable 用 Text、split 用 Stable；其余 mode（default /
 // volatile / record / packages / phase）不是逐轮注入面，不记。
 //
 // best-effort：这是纯观测，失败绝不能把「注入成功」变成「注入失败」，也不在热路径
-// 写 stderr——变化门失败会每轮重复，刷屏比缺失更难归因（§27.2 / logging-guidelines）。
+// 写 stderr——变化门失败会每轮重复，刷屏比缺失更难归因（req:injection-runtime#round-snapshot-contract / logging-guidelines）。
 func recordSessionSnapshot(root, contextKey, mode string, res *ipc.SessionContextResult, ctx *trellis.SessionContext) {
 	var stable string
 	switch mode {
@@ -177,7 +177,7 @@ var sessionModes = []struct {
 		return nil
 	}},
 	{"stable", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, _, _ string) error {
-		// 会话内不变的身份与路径，供宿主注入 systemPrompt 段（§4.3-1）。
+		// 会话内不变的身份与路径，供宿主注入 systemPrompt 段（req:injection-chain#injection-pipeline-hard-constraints）。
 		res.Text = trellis.RenderSessionStable(ctx, cfg)
 		return nil
 	}},
@@ -187,7 +187,7 @@ var sessionModes = []struct {
 		return nil
 	}},
 	{"split", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, _, _ string) error {
-		// 一次构建、两段渲染（需求规格 §23）：调用方要的是「两段分开」，
+		// 一次构建、两段渲染（req:injection-runtime#opencode-rpc-injection）：调用方要的是「两段分开」，
 		// 不该为拆分付两次 BuildSessionContext 的 git 代价。
 		res.Stable = trellis.RenderSessionStable(ctx, cfg)
 		res.Volatile = trellis.RenderSessionVolatile(ctx, cfg)
@@ -225,11 +225,11 @@ func sessionModeNames() []string {
 	return names
 }
 
-// validateSessionMode 对未知的 `--mode` 返回用法错（退出码 2，§3 退出码表）。
+// validateSessionMode 对未知的 `--mode` 返回用法错（退出码 2，req:backend/cli-command-surface#exit-code-table 退出码表）。
 //
 // 改判据的依据：拼错的 `--mode` 原先静默落 default 分支，于是既白付一次
 // BuildSessionContext 的 git 采集（实测约 372ms），又交回一个「看似正常实则
-// 错误」的结果并退出码 0——正是 §16.2 反对的谎报成功。退出码是本工具对 agent 的
+// 错误」的结果并退出码 0——正是 req:cli-contract#ipc-payload-contract 反对的谎报成功。退出码是本工具对 agent 的
 // 唯一机器可读契约，用法有误必须落在 2 上。
 func validateSessionMode(mode string) error {
 	for _, m := range sessionModes {
@@ -242,7 +242,7 @@ func validateSessionMode(mode string) error {
 
 // renderSessionMode 把一个已构建的 SessionContext 渲染成各 mode 对应的响应。
 //
-// 它是 split 渲染的**唯一实现**：mode=split 一次构建、两段渲染（§23），调用方要
+// 它是 split 渲染的**唯一实现**：mode=split 一次构建、两段渲染（req:injection-runtime#opencode-rpc-injection），调用方要
 // 的是「两段分开」，不该为拆分付两次 BuildSessionContext 的 git 代价。CLI 直调与
 // hook-serve 桥共用它，渲染语义只有一份。
 func renderSessionMode(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, root, mode, step string) error {
@@ -260,7 +260,7 @@ func renderSessionMode(res *ipc.SessionContextResult, ctx *trellis.SessionContex
 	return nil
 }
 
-// cmdContextCompile 处理 `specrune context compile` 子命令（§4.5）。
+// cmdContextCompile 处理 `specrune context compile` 子命令（req:injection-chain#subagent-dispatch）。
 //
 // 这是扩展派发子代理的第一步：编译产物 + 快照 id。stdout 恒为**单行**
 // JSON——这是扩展直接解析的机器接口，MarshalIndent 的人读排版会破坏
@@ -284,7 +284,7 @@ func (a *App) cmdContextCompile(flags *argSet) error {
 		return err
 	}
 
-	// --package（§57）与 dispatch --package 同 flag 同语义：两本账对称传参。
+	// --package（req:injection-chain#research-package-priority）与 dispatch --package 同 flag 同语义：两本账对称传参。
 	// 只在 research 角色生效，其他角色忽略。
 	out, err := a.compileContext(root, role, flags.flag("task"), contextKey,
 		splitPackageFlag(flags.flag("package")))
@@ -344,18 +344,18 @@ func localContextCompile(root, role, taskRef, contextKey string, priority []stri
 	return nil
 }
 
-// specsCheck 校验规格内引用的存在性（§12）。
+// specsCheck 校验规格内引用的存在性（req:consistency#spec-ref-check）。
 // 进程内实现、不经守护进程：检查无状态、纯只读、面向 CI 闸门，
-// 不值得为它扩 §3.3 的 RPC 方法表。
+// 不值得为它扩 req:architecture#daemon-rpc-retired 的 RPC 方法表。
 func (a *App) specsCheck(root string, flags *argSet) error {
 	problems, err := trellis.CheckSpecRefs(root)
 	if err != nil {
 		return err
 	}
-	// 退出码与输出形态无关（§12.2）：真错误即 1，json 也不例外，
+	// 退出码与输出形态无关（req:consistency#check-command-surface）：真错误即 1，json 也不例外，
 	// 否则 CI 里 --json 会让闸门静默失效。
 	//
-	// 但**只有真错误计入退出码**（§12.5）：path-example 是被归类的文档示例
+	// 但**只有真错误计入退出码**（req:consistency#example-classification-exit-code）：path-example 是被归类的文档示例
 	// （占位模式、机器本地路径、Go 包路径、已核对过的行号锚点、尚未被创建的
 	// 运行期产物目录），解析不出是应该的。它们照样逐条输出——「已分类」一旦
 	// 退化成「已隐藏」，连审计都做不了。
@@ -389,7 +389,7 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 		fmt.Fprintf(a.Stdout, "\n共 %d 个悬空引用：真错误 %d、文档示例 %d。\n",
 			len(problems), real, len(problems)-real)
 		if real == 0 {
-			fmt.Fprintln(a.Stdout, "示例不计入退出码（§12.5）——但逐条列在上面，请人眼扫一遍。")
+			fmt.Fprintln(a.Stdout, "示例不计入退出码（req:consistency#example-classification-exit-code）——但逐条列在上面，请人眼扫一遍。")
 			return nil
 		}
 		// 正文已经输出，用 silentExit 避免把清单再渲染成一遍错误噪声。
@@ -430,7 +430,7 @@ func (a *App) cmdInject(args []string) error {
 	prompt := flags.flag("prompt")
 
 	var res ipc.WorkflowStateResult
-	// role 缺省传空：`inject` 的 CLI 面不区分子代理（§32.3 的判定在宿主插件的
+	// role 缺省传空：`inject` 的 CLI 面不区分子代理（req:injection-runtime#workflow-state-decision 的判定在宿主插件的
 	// SDK 面，CLI 钩子拿不到宿主父子关系），主会话语义逐字节不变。
 	if err := localWorkflowState(root, contextKey, platform, prompt, "", &res); err != nil {
 		if flags.boolFlag("quiet") {
@@ -451,7 +451,7 @@ func (a *App) cmdInject(args []string) error {
 
 // localWorkflowState 是逐轮面包屑的进程内实现（CLI `inject` 与 hook-serve 共用）。
 //
-// role 是可选的会话角色标记（§32.3）：宿主插件经 parentID 判定本会话是子代理时
+// role 是可选的会话角色标记（req:injection-runtime#workflow-state-decision）：宿主插件经 parentID 判定本会话是子代理时
 // 传 trellis.RoleSubagent；缺省传空串 = 主会话，逐字节现行为。语义在
 // trellis.DeriveWorkflowStatusForRole 落地——本函数只负责把参数接进去。
 func localWorkflowState(root, contextKey, platform, prompt, role string, res *ipc.WorkflowStateResult) error {
@@ -474,7 +474,7 @@ func localWorkflowState(root, contextKey, platform, prompt, role string, res *ip
 		// workflow.md 缺失时退化成纯状态标记，而不是让整条注入链断掉：
 		// 一个「没有面包屑」的会话会静默失去任务上下文，而原因只在
 		// 一条没人看的 stderr 里。delegated 是唯一例外：纯状态标记对
-		// 子代理零信息，走内建兜底整块（§32.3——改过 workflow.md 的存量
+		// 子代理零信息，走内建兜底整块（req:injection-runtime#workflow-state-decision——改过 workflow.md 的存量
 		// 用户没有 delegated 块，文件缺失档更没有，内建兜底是唯一到达路径）。
 		if res.Status == trellis.StatusDelegated {
 			res.Block = trellis.DelegatedFallbackBreadcrumb()
@@ -499,7 +499,7 @@ func localWorkflowState(root, contextKey, platform, prompt, role string, res *ip
 	return nil
 }
 
-// injectHelp 打印 inject 的完整用法（§14：帮助路径不得触发执行）。
+// injectHelp 打印 inject 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 func (a *App) injectHelp() {
 	fmt.Fprint(a.Stdout, `specrune inject — 输出逐轮状态面包屑（供钩子调用）
 
@@ -554,7 +554,7 @@ func (a *App) cmdPackages(args []string) error {
 	return werr
 }
 
-// packagesHelp 打印 packages 的完整用法（§14：帮助路径不得触发执行）。
+// packagesHelp 打印 packages 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 func (a *App) packagesHelp() {
 	fmt.Fprint(a.Stdout, `specrune packages — 输出包与规范目录信息
 
@@ -571,7 +571,7 @@ func (a *App) packagesHelp() {
 `)
 }
 
-// cmdSpecs 列出规范文件；--check 切换为引用存在性校验（§12）。
+// cmdSpecs 列出规范文件；--check 切换为引用存在性校验（req:consistency#spec-ref-check）。
 func (a *App) cmdSpecs(args []string) error {
 	flags := parseArgs(args, "json", "check", "help", "h")
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
@@ -630,7 +630,7 @@ func (a *App) cmdSpecs(args []string) error {
 	return nil
 }
 
-// specsHelp 打印 specs（含别名 spec）的完整用法（§14：帮助路径不得触发执行）。
+// specsHelp 打印 specs（含别名 spec）的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 func (a *App) specsHelp() {
 	fmt.Fprint(a.Stdout, `specrune specs — 列出规范文件 / 校验规格内引用（别名 spec）
 
@@ -639,7 +639,7 @@ func (a *App) specsHelp() {
 
 选项:
   --package <包名>         只看某个 monorepo 包下的规范
-  --check                 改为校验规范文件里的引用是否都存在（§12）
+  --check                 改为校验规范文件里的引用是否都存在（req:consistency#spec-ref-check）
   --json                  以 JSON 输出
   --repo <路径>           指定仓库根（默认从当前目录向上寻找）
   help, -h, --help        显示本帮助

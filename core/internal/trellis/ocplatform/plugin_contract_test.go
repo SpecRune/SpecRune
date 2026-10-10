@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// 这组测试把需求规格 §23 的修复钉在插件源码文本上。
+// 这组测试把 req:injection-runtime#opencode-rpc-injection 的修复钉在插件源码文本上。
 //
 // 为什么用文本断言而不是行为测试：插件是 TS 资产，由 Bun 在宿主里加载，Go 侧
 // 没有能驱动它的运行时。已有的先例是 env_contract_test.go 对内嵌 TS 做文本扫描，
@@ -22,7 +22,7 @@ func TestPluginDoesNotCallContextCompile(t *testing.T) {
 	src := PluginSource()
 	// 带引号才是调用点；注释里出现过这个名字（说明来龙去脉），不算。
 	if strings.Contains(src, `"context.compile"`) {
-		t.Error("插件仍在调用 context.compile：逐轮注入必须走 session.context + workflow.state（规格 §23）")
+		t.Error("插件仍在调用 context.compile：逐轮注入必须走 session.context + workflow.state（req:injection-runtime#opencode-rpc-injection）")
 	}
 }
 
@@ -33,17 +33,17 @@ func TestPluginDoesNotCallContextCompile(t *testing.T) {
 func TestPluginInjectsPerTurnViaSessionContext(t *testing.T) {
 	src := PluginSource()
 	// split 一次调用拿两段：分两次调会把 BuildSessionContext 的 git 成本翻倍，
-	// 200ms 逐轮预算（§4.3-3）顶不住，实测首次调用 timeout。
+	// 200ms 逐轮预算（req:injection-chain#injection-pipeline-hard-constraints）顶不住，实测首次调用 timeout。
 	for _, want := range []string{`"session.context"`, `"workflow.state"`, `mode: "split"`} {
 		if !strings.Contains(src, want) {
-			t.Errorf("插件缺少 %s（规格 §23.2）", want)
+			t.Errorf("插件缺少 %s（req:injection-runtime#rpc-injection-contract）", want)
 		}
 	}
 }
 
 // TestPluginHasNoBudgetConstants 钉住预算档位表**只存在于 Go 侧**。
 //
-// 断言方向是被 §26.2 反转过的：原先这里断言「两个预算常数存在」，那是
+// 断言方向是被 req:architecture#bridge-budget-tiers 反转过的：原先这里断言「两个预算常数存在」，那是
 // TS 侧自带预算的形态。两个宿主即将（现已）共用同一座 stdio 桥，预算只能有
 // 一个来源——`cli/hookserve.go` 按方法查表。TS 侧再写一份常数不只是冗余：
 // 它正是「Pi 至今每轮静默超时」的成因（单一 200ms 对 372ms 实测成本），
@@ -55,49 +55,49 @@ func TestPluginHasNoBudgetConstants(t *testing.T) {
 	src := PluginSource()
 	for _, banned := range []string{"BUDGET_MS", "CONTEXT_DEADLINE_MS", "COMPILE_BUDGET_MS"} {
 		if strings.Contains(src, banned) {
-			t.Errorf("插件出现 TS 侧预算常数 %s——预算档位表只存在于 Go 侧（规格 §26.2）", banned)
+			t.Errorf("插件出现 TS 侧预算常数 %s——预算档位表只存在于 Go 侧（req:architecture#bridge-budget-tiers）", banned)
 		}
 	}
 }
 
-// TestPluginSpawnsPerCallHookServe 钉住注入桥的进程形态（需求规格 §26.1）。
+// TestPluginSpawnsPerCallHookServe 钉住注入桥的进程形态（req:architecture#injection-bridge-process-shape）。
 //
 // 失效模式有几类，每一类都对应一次真实事故或一类整类故障：
 //   - 回到套接字：套接字路径长度、用户级运行时目录、访问令牌、peer credentials
-//     四类问题一并回来（§10.2 / §10.4 / §3.4）。
+//     四类问题一并回来（req:engineering#transport-af-unix-retired / req:engineering#runtime-directory-retired / req:architecture#daemon-lifecycle-retired）。
 //   - detached：子进程不绑宿主生命周期，2026-09-25 那次「两分钟倍增出上百
 //     进程」的递归拉起事故整类成因在结构上无法消失。
 //   - token：桥只与自己的父进程通信，不该有鉴权面。
 func TestPluginSpawnsPerCallHookServe(t *testing.T) {
 	src := PluginSource()
 	if !strings.Contains(src, `"hook-serve"`) {
-		t.Error("插件未 spawn `hook-serve` 子进程——注入链必须走 stdio 桥（规格 §26.1）")
+		t.Error("插件未 spawn `hook-serve` 子进程——注入链必须走 stdio 桥（req:architecture#injection-bridge-process-shape）")
 	}
 	if strings.Contains(src, `"daemon", "run"`) {
-		t.Error("插件仍在 spawn `daemon run`——全局单例进程已随注入链改造退出（规格 §26.1）")
+		t.Error("插件仍在 spawn `daemon run`——全局单例进程已随注入链改造退出（req:architecture#injection-bridge-process-shape）")
 	}
 	if strings.Contains(src, "daemon.token") {
-		t.Error("插件仍在读访问令牌——stdio 桥无鉴权面，令牌随守护进程一起消失（规格 §26.1）")
+		t.Error("插件仍在读访问令牌——stdio 桥无鉴权面，令牌随守护进程一起消失（req:architecture#injection-bridge-process-shape）")
 	}
 	if strings.Contains(src, `from "node:net"`) {
-		t.Error("插件仍 import node:net——套接字路径已整体退役（规格 §26.1）")
+		t.Error("插件仍 import node:net——套接字路径已整体退役（req:architecture#injection-bridge-process-shape）")
 	}
 	// detached 的缺席要显式钉住：它是「父子同生共死」这条结构性收益的开关。
 	if strings.Contains(src, "detached: true") {
-		t.Error("插件仍以 detached 拉起子进程——宿主退出后残留进程的风险回来了（规格 §26.1）")
+		t.Error("插件仍以 detached 拉起子进程——宿主退出后残留进程的风险回来了（req:architecture#injection-bridge-process-shape）")
 	}
 }
 
 // TestPluginHasNoResidentBridgeState 钉住 TS 侧**不存在常驻复用结构**
-// （需求规格 §26.1 / §26.3 / §26.7）。
+// （req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache / req:architecture#bridge-guard-mechanism）。
 //
-// 断言方向是被 §26.3 的实测反转过的。常驻版的整套机制（child 引用、`pending`
+// 断言方向是被 req:architecture#bridge-no-cache 的实测反转过的。常驻版的整套机制（child 引用、`pending`
 // 请求表、按 id 配对响应、`alive()` 存活探测、跨调用的 buf 累积）都是为
 // 「一个进程服务多轮」服务的，而 per-call 之后**一次调用只发一帧、只读一帧，
 // 响应错配在结构上不可能发生**——那套机制失去存在理由。
 //
 // 它们不只是冗余：每一件都是「长命进程里的状态需要保持新鲜」带来的义务，
-// 而新进程没有状态，也就不需要新鲜。留着它们等于把 §26.3 列出的整类故障
+// 而新进程没有状态，也就不需要新鲜。留着它们等于把 req:architecture#bridge-no-cache 列出的整类故障
 // （读 deadline 杀死常驻桥、哨兵失效的空操作、漏掉的写路径）重新请回来。
 func TestPluginHasNoResidentBridgeState(t *testing.T) {
 	src := PluginSource()
@@ -116,24 +116,24 @@ func TestPluginHasNoResidentBridgeState(t *testing.T) {
 	} {
 		if strings.Contains(src, banned) {
 			t.Errorf("插件出现常驻复用结构 %q——per-call 之后一次调用只发一帧、"+
-				"只读一帧，响应错配结构上不可能发生（规格 §26.1 / §26.3）", banned)
+				"只读一帧，响应错配结构上不可能发生（req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache）", banned)
 		}
 	}
 	// 反向确认：per-call 的收束动作必须在场（读完即毁，不留活进程）。
 	// child.stdout?.on("close") 是「桥没给帧就收流」的快速失败：缺了它，子进程
 	// 提前退出（超预算、崩溃、半截帧）时宿主会干等 BRIDGE_FALLBACK_MS 走完，
 	// 而 injectContext 逐轮要发两次调用——那就是 3s 停顿，正好违反
-	// 「绝不阻塞推理循环」（§26.5）。
+	// 「绝不阻塞推理循环」（req:architecture#bridge-degradation-contract）。
 	for _, want := range []string{"child.stdin?.end()", "child.kill()", "detached: false", `child.stdout?.on("close"`} {
 		if !strings.Contains(src, want) {
-			t.Errorf("per-call 桥缺少 %q——读完不终止子进程就等于白养进程（规格 §26.1）", want)
+			t.Errorf("per-call 桥缺少 %q——读完不终止子进程就等于白养进程（req:architecture#injection-bridge-process-shape）", want)
 		}
 	}
 	// 熔断必须留着：per-call 下每轮都 spawn，二进制缺失会让每轮都失败，
-	// 熔断是唯一的止血手段（规格 §26.5）。
+	// 熔断是唯一的止血手段（req:architecture#bridge-degradation-contract）。
 	for _, want := range []string{"MAX_SPAWN_FAILURES", "RETRY_COOLDOWN_MS"} {
 		if !strings.Contains(src, want) {
-			t.Errorf("per-call 桥缺少熔断 %q——每轮都 spawn 时它是唯一的止血手段（规格 §26.5）", want)
+			t.Errorf("per-call 桥缺少熔断 %q——每轮都 spawn 时它是唯一的止血手段（req:architecture#bridge-degradation-contract）", want)
 		}
 	}
 }
@@ -152,12 +152,12 @@ func TestPluginTicketRegexAcceptsWindowsPaths(t *testing.T) {
 	// 路径前缀组 + 可选 .exe：缺任何一个，Windows 调用就匹配不上。
 	for _, want := range []string{`(?:[^\s;&|]*[\\/])?specrune(?:\.exe)?`} {
 		if !strings.Contains(src, want) {
-			t.Errorf("票据正则未认路径前缀与 .exe（规格 §24）：缺少 %s", want)
+			t.Errorf("票据正则未认路径前缀与 .exe（req:injection-runtime#windows-shell-ticket）：缺少 %s", want)
 		}
 	}
 	// 旧形态（裸 \bspecrune\s+task）必须已经不存在，否则等于没改。
 	if strings.Contains(src, `\bspecrune\s+task`) {
-		t.Error("票据正则仍是只认裸 specrune 的旧形态（规格 §24）")
+		t.Error("票据正则仍是只认裸 specrune 的旧形态（req:injection-runtime#windows-shell-ticket）")
 	}
 }
 
@@ -175,7 +175,7 @@ func TestPluginPushesVolatileViaContentNotParts(t *testing.T) {
 	// 本用例要防的静默失效。断点取在 `text:`（键名末的冒号），既容忍表达式
 	// 变化又保住字段形状。
 	if !strings.Contains(src, `content: [{ type: "text", text:`) {
-		t.Error("易变段 push 未用 content 字段（规格 §23.2；Message 形状实测为 content 而非 parts）")
+		t.Error("易变段 push 未用 content 字段（req:injection-runtime#rpc-injection-contract；Message 形状实测为 content 而非 parts）")
 	}
 	if strings.Contains(src, "parts: [") {
 		t.Error("插件出现 parts: 字段——Message 用 content，parts 会静默丢失注入内容")
@@ -187,23 +187,23 @@ func TestPluginPushesVolatileViaContentNotParts(t *testing.T) {
 // （trellis 包 workflowtemplates_notask_test.go 的 TestNoTaskTemplatesKeepSlugExample），
 // 且它钉的本就是模板源自己。
 
-// TestPluginConsultsHostForSubagentDetection 钉子代理判定咨询宿主（规格 §32.3）。
+// TestPluginConsultsHostForSubagentDetection 钉子代理判定咨询宿主（req:injection-runtime#workflow-state-decision）。
 //
 // 失效模式：删掉 ctx.session.get 的调用后插件照常注入、一切走主会话路径——
-// §32 的矛盾口径静默回归，子代理重新收到 no_task 建任务引导，而全部测试
+// req:injection-runtime#workflow-state-consistency 的矛盾口径静默回归，子代理重新收到 no_task 建任务引导，而全部测试
 // （除 harness）都还绿着。parentID 判据必须同场：agent 名单会漂移（内置改名、
 // 用户自定义），只配辅助信号，不做主判定（research/01 §4 旁路评级）。
 func TestPluginConsultsHostForSubagentDetection(t *testing.T) {
 	src := PluginSource()
 	if !strings.Contains(src, "session.get") {
-		t.Error("插件不再调用 ctx.session.get——子代理判定脱离宿主事实，矛盾口径静默回归（规格 §32.3）")
+		t.Error("插件不再调用 ctx.session.get——子代理判定脱离宿主事实，矛盾口径静默回归（req:injection-runtime#workflow-state-decision）")
 	}
 	if !strings.Contains(src, "parentID") {
-		t.Error("插件不再以 parentID 判定子代理——agent 名单会漂移，不得做主判定（规格 §32.3）")
+		t.Error("插件不再以 parentID 判定子代理——agent 名单会漂移，不得做主判定（req:injection-runtime#workflow-state-decision）")
 	}
 }
 
-// TestPluginPassesRoleForSubagentSessions 钉 role 传参（规格 §32.3）。
+// TestPluginPassesRoleForSubagentSessions 钉 role 传参（req:injection-runtime#workflow-state-decision）。
 //
 // 失效模式：判定在、传参丢——workflow.state 永远不带 role，Go 侧的 delegated
 // 分支不可达，修了等于没修；症状与病灶期完全相同（子代理收 no_task 引导），
@@ -211,12 +211,12 @@ func TestPluginConsultsHostForSubagentDetection(t *testing.T) {
 func TestPluginPassesRoleForSubagentSessions(t *testing.T) {
 	src := PluginSource()
 	if !strings.Contains(src, `role: "subagent"`) {
-		t.Error("插件未向 workflow.state 传 role: \"subagent\"——delegated 分支不可达，§32 修复形同虚设")
+		t.Error("插件未向 workflow.state 传 role: \"subagent\"——delegated 分支不可达，req:injection-runtime#workflow-state-consistency 修复形同虚设")
 	}
 	// 判定失败降级的方向性：role 只在判定成立时出现，缺省路径不得带上它
-	// （缺省 = 逐字节现行为，§23/§31 语义锁定）。条件展开写法是唯一形态，
+	// （缺省 = 逐字节现行为，req:injection-runtime#opencode-rpc-injection/req:task-lifecycle#task-create-slug-required 语义锁定）。条件展开写法是唯一形态，
 	// 换成无条件 params.role = ... 会把主会话也标成子代理。
 	if !strings.Contains(src, "isSub ? { role: \"subagent\" } : {}") {
-		t.Error("role 传参未做条件展开——缺省路径必须逐字节现行为（规格 §32.3 design D2）")
+		t.Error("role 传参未做条件展开——缺省路径必须逐字节现行为（req:injection-runtime#workflow-state-decision design D2）")
 	}
 }

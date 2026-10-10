@@ -19,9 +19,9 @@
 //	.specrune/tasks/<MM-DD-slug>/check.jsonl      同上
 //	.specrune/tasks/<MM-DD-slug>/research/*.md    调研产物
 //	.specrune/tasks/archive/<YYYY-MM>/...         归档
-//	.specrune/sessions/<id>.md                    逐会话权威记录（需求规格 §51）
-//	.specrune/workspace/<dev>/index.md            个人索引（旧；由 import 迁移为记录 §54）
-//	.specrune/workspace/<dev>/journal-N.md        会话日志（旧；由 import 迁移为记录 §54）
+//	.specrune/sessions/<id>.md                    逐会话权威记录（req:sessions-memory#session-record-authoritative）
+//	.specrune/workspace/<dev>/index.md            个人索引（旧；由 import 迁移为记录 req:sessions-memory#journal-to-session-conversion）
+//	.specrune/workspace/<dev>/journal-N.md        会话日志（旧；由 import 迁移为记录 req:sessions-memory#journal-to-session-conversion）
 //	.specrune/.runtime/sessions/<key>.json        会话级活跃任务指针
 package trellis
 
@@ -63,7 +63,7 @@ const (
 	DirState     = ".state"
 	DirSnapshots = "snapshots"
 
-	// LegacyDirWorkflow 是分叉前的元数据根目录名（需求规格 §52）。运行期不再
+	// LegacyDirWorkflow 是分叉前的元数据根目录名（req:engineering#metadata-root-rename）。运行期不再
 	// 识别它；只有 `import` 的统一迁移入口会读它一次。
 	LegacyDirWorkflow = ".trellis"
 	// LegacyDirInternal 是旧根下的内部状态子目录名。Phase 1 起新的内部状态

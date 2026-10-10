@@ -16,8 +16,8 @@ import (
 // 本文件承载读 module 外仓库文件的 CI 闸门：spec 树的悬空引用检查（CheckSpecRefs
 // + IsExampleRef）与体量预算（spec 文件大小 / 活跃任务清单条目文件大小），以及已安装
 // 资产副本与嵌入源的一致性（技能副本）。
-// 本测试读的是 **module 外**的真实规格树（仓库根 .specrune/spec/ 与
-// docs/需求规格.md，repoRoot = 包目录回退三级）。go test 的结果缓存只复核
+// 本测试读的是 **module 外**的真实规格树（仓库根 .specrune/spec/，
+// repoRoot = 包目录回退三级）。go test 的结果缓存只复核
 // module 内的文件——cmd/go 的 computeTestInputsID 对 testlog 里模块外的
 // open/stat 条目直接跳过——所以「只改规格、不改 Go 代码」时，裸
 // `go test ./...` 会回放陈旧绿，本测试被缓存跳过、根本不执行。
@@ -38,8 +38,8 @@ import (
 // TestSpecCheckGateNamesMatchRunnerRegex）。
 const gateTestPrefix = "TestSpecCheckGate"
 
-// TestSpecCheckGateIsGreen 是需求规格 §12 的 CI 闸门：拿**本仓真实**的
-// `.specrune/spec/` 与 `docs/需求规格.md` 跑 CheckSpecRefs，随 `task test`
+// TestSpecCheckGateIsGreen 是 req:consistency#spec-ref-check 的 CI 闸门：拿**本仓真实**的
+// `.specrune/spec/`（含 requirements/ 行为权威层）跑 CheckSpecRefs，随 `task test`
 // 自动执行。
 //
 // 病根与单一机制（design.md D1）：此前 CheckSpecRefs 只有 speccheck_test.go
@@ -56,13 +56,11 @@ func TestSpecCheckGateIsGreen(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
 
 	// 锚点自证（design.md D2）：先证明「树真的在这」，再谈校验结果。
-	// 标记缺失必须 t.Fatal 而不是 t.Skip——`.specrune/spec/` 或需求规格被
+	// 标记缺失必须 t.Fatal 而不是 t.Skip——`.specrune/spec/` 或行为权威层被
 	// 改名/移动时，跳过会让闸门无声熄灭，复刻本任务要消灭的「靠人记得跑」
 	// 失效形态。找不到树本身就是锚点契约被破坏的信号。
-	// 两条标记分别对应 CheckSpecRefs 的两类输入：规格树（路径与 index 检查）
-	// 与需求规格文档（§N 检查的对齐目标 RequirementDocRel）。文档缺失时
-	// § 检查会静默跳过（§12.3），所以文档的存在性必须在这里单独钉住，
-	// 否则「§ 检查恒生效」没有证据。
+	// 两类标记分别对应 CheckSpecRefs 的两类输入：规格树（路径与 index 检查）
+	// 与行为权威层 requirements/（req: 检查的对齐目标）。
 	specRoot := SpecDir(root, "")
 	if info, err := os.Stat(specRoot); err != nil {
 		t.Fatalf("仓库根锚点缺失: %s 不存在（%v）。本测试以包目录相对路径 %s 定位仓库根，"+
@@ -73,11 +71,11 @@ func TestSpecCheckGateIsGreen(t *testing.T) {
 		t.Fatalf("仓库根锚点损坏: %s 不是目录。锚点契约要求此处是规格树根，"+
 			"闸门必须失败而非跳过。", specRoot)
 	}
-	reqDoc := filepath.Join(root, RequirementDocRel)
-	if _, err := os.Stat(reqDoc); err != nil {
-		t.Fatalf("仓库根锚点缺失: %s 不存在（%v）。需求规格是 §N 引用的对齐目标，"+
-			"它缺失时 CheckSpecRefs 会静默跳过 § 检查（§12.3）——锚点契约的存在正是为了让"+
-			"「检查被静默跳过」不可能发生。请核对仓库布局。", reqDoc, err)
+	if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(RequirementsDirRel))); err != nil {
+		t.Fatalf("仓库根锚点缺失: %s 不存在（%v）。它是行为权威层，锚点 {#slug} 的落点。",
+			RequirementsDirRel, err)
+	} else if !info.IsDir() {
+		t.Fatalf("仓库根锚点损坏: %s 不是目录。", RequirementsDirRel)
 	}
 
 	problems, err := CheckSpecRefs(root)
@@ -86,7 +84,7 @@ func TestSpecCheckGateIsGreen(t *testing.T) {
 	}
 
 	// 判真错误与 CLI 退出码共用同一入口 IsExampleRef（design.md D3）：
-	// path-example 是 §12.5 设计内的文档示例分类（占位模式、机器本地路径、
+	// path-example 是 req:consistency#example-classification-exit-code 设计内的文档示例分类（占位模式、机器本地路径、
 	// 已核对过的行号锚点等），解析不出是应该的，不计入闸门。在测试里另写
 	// 一份过滤逻辑，迟早与 CLI 漂移成两套标准。
 	var real []RefProblem
@@ -101,7 +99,7 @@ func TestSpecCheckGateIsGreen(t *testing.T) {
 
 	// 失败输出与 CLI 正文（cli/context.go specsCheck）逐列同形：
 	// specPath:L行  [类型] 引用  说明。红的时候不用再跑一遍 CLI；
-	// 示例分类项一并列出（§12.5：分类不是隐藏，供人眼审计）。
+	// 示例分类项一并列出（req:consistency#example-classification-exit-code：分类不是隐藏，供人眼审计）。
 	var b strings.Builder
 	for _, p := range problems {
 		b.WriteString(p.SpecPath)
@@ -110,8 +108,8 @@ func TestSpecCheckGateIsGreen(t *testing.T) {
 		}
 		fmt.Fprintf(&b, "  [%s] %s  %s\n", p.Kind, p.Ref, p.Message)
 	}
-	t.Fatalf("规格树存在 %d 条悬空引用——CI 闸门红线（§12）。\n%s"+
-		"以上共 %d 条：真错误 %d（闸门失败原因）、文档示例 %d（§12.5 豁免，不计入）。"+
+	t.Fatalf("规格树存在 %d 条悬空引用——CI 闸门红线（req:consistency#spec-ref-check）。\n%s"+
+		"以上共 %d 条：真错误 %d（闸门失败原因）、文档示例 %d（req:consistency#example-classification-exit-code 豁免，不计入）。"+
 		"修复规格文件里的悬空引用后重跑；全量分类视图也可用 "+
 		"`go run ./cmd/specrune specs --check` 查看。",
 		len(real), b.String(), len(problems), len(real), len(problems)-len(real))
@@ -336,7 +334,7 @@ func TestSpecCheckGateActiveManifestsFitBudget(t *testing.T) {
 		}
 		t.Fatalf("活跃任务清单指向以下超限文件——注入时会在此截断，"+
 			"清单 reason 所指的章节永远读不到。\n"+
-			"请拆分或从清单中移除（注意 docs/需求规格.md 328KB 不应在活跃清单中）：\n%s",
+			"请拆分或从清单中移除（行为契约应落在 .specrune/spec/requirements/ 并按主题拆分）：\n%s",
 			b.String())
 	}
 }
@@ -402,6 +400,76 @@ func TestSpecCheckGateActiveManifestsFitBudget_Fixture(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("夹具失败：清单条目指向超限文件但未被检测到（判据写反或遍历遗漏）")
+	}
+}
+
+// TestSpecCheckGateGoReqMarkerIsRed 锁住 R5 的第二半：core/**/*.go 注释里的显式
+// 标记 req:<file>#<slug> 必须被校验——目标不存在即为红。这是原漂移的根因面：
+// 此前 Go 注释完全不进检查管线，req:injection-chain#research-package-priority / req:sessions-memory#mem-search-scoring 的悬空引用长期无人发现。
+func TestSpecCheckGateGoReqMarkerIsRed(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, body string) {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".specrune/config.yaml", "session_auto_commit: false\n")
+	write(".specrune/spec/requirements/scope.md", "# 权威\n\n## 目标 {#goals}\n")
+	write("core/internal/foo/foo.go", "package foo\n\n// 见 req:scope#goals 与 req:scope#nope。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindAnchor, "req:scope#nope"); len(got) != 1 {
+		t.Fatalf("Go 注释里悬空的 req: 标记应报 1 条 anchor-ref，实际: %+v", problems)
+	}
+	if got := findProblems(problems, RefKindAnchor, "req:scope#goals"); len(got) != 0 {
+		t.Fatalf("可解析的 req: 标记不应报: %+v", got)
+	}
+}
+
+// TestSpecCheckGateExcludesHistoryTrees 锁住闸门的显式排除（R8）：tasks/ sessions/
+// .state/ .git/ 是冻结的历史 / 运行期树，其中的 req: 引用即使悬空也不得进闸门。
+func TestSpecCheckGateExcludesHistoryTrees(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, body string) {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".specrune/config.yaml", "session_auto_commit: false\n")
+	write(".specrune/spec/requirements/scope.md", "# 权威\n\n## 目标 {#goals}\n")
+	for _, rel := range []string{
+		".specrune/tasks/t1/record.md",
+		".specrune/sessions/2026.md",
+		".specrune/.state/notes.md",
+	} {
+		write(rel, "# 历史/运行期\n\n提 req:scope#nope 与 req:scope#ghost。\n")
+	}
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range problems {
+		if isGateExcluded(p.SpecPath) {
+			t.Fatalf("被排除树里的文件不应被扫：%+v", p)
+		}
+	}
+	// 排除清单必须覆盖设计要求的四棵树本身。
+	for _, tree := range []string{".specrune/tasks", ".specrune/sessions", ".specrune/.state", ".git"} {
+		if !isGateExcluded(tree + "/x.md") {
+			t.Fatalf("排除清单未覆盖 %s", tree)
+		}
 	}
 }
 

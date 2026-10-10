@@ -173,7 +173,7 @@ func TestInitRecreatesMissingSpecDir(t *testing.T) {
 	}
 }
 
-// 本文件锁定 init 重初始化路径的两个行为契约（配套 §6.1-1 的交互补齐）：
+// 本文件锁定 init 重初始化路径的两个行为契约（配套 req:scope#what-is-in-scope 的交互补齐）：
 //
 //  1. OverwriteDeveloper 只豁免 `.developer` 一个文件的跳过规则；
 //  2. `p.Packages` 为空时以 config.yaml 的包声明为准铺各包规范目录，
@@ -235,8 +235,8 @@ func TestInitOverwriteDeveloperReplacesIdentity(t *testing.T) {
 		t.Errorf(".developer 应记入 Updated，实际 %v", res.Updated)
 	}
 
-	// §51.6：fresh init 不再铺设 workspace 工作区与逐会话记录目录。
-	// 记录目录在首次写入时 MkdirAll，workspace 仅作旧仓库历史、由 import 迁移（§54）。
+	// req:sessions-memory#record-init-migration：fresh init 不再铺设 workspace 工作区与逐会话记录目录。
+	// 记录目录在首次写入时 MkdirAll，workspace 仅作旧仓库历史、由 import 迁移（req:sessions-memory#journal-to-session-conversion）。
 	if _, err := os.Stat(filepath.Join(root, DirWorkflow, DirWorkspace)); !os.IsNotExist(err) {
 		t.Errorf("fresh init 不该建 workspace 目录（err=%v）", err)
 	}

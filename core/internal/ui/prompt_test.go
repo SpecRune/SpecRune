@@ -158,7 +158,7 @@ func TestCheckboxShowsEveryOption(t *testing.T) {
 
 // TestSelectNonInteractiveReturnsMinusOne：非终端 stdin（管道/测试注入）
 // 不做任何输出、直接返回 -1——绝不挂住等输入，也绝不把 Bubble Tea 程序
-// 交给管道运行（§20.2 短路必须在构造表单之前）。
+// 交给管道运行（req:cli-contract#cli-style-contract 短路必须在构造表单之前）。
 func TestSelectNonInteractiveReturnsMinusOne(t *testing.T) {
 	var out strings.Builder
 	e := NewEnvWith(&out, true, true, true)
@@ -206,7 +206,7 @@ func TestCheckboxRejectsNonTerminal(t *testing.T) {
 	}
 }
 
-// TestThemeUsesRepoPalette：主题必须来自本仓色板而非 huh 默认（§20 一色一义）。
+// TestThemeUsesRepoPalette：主题必须来自本仓色板而非 huh 默认（req:cli-contract#cli-interaction-style 一色一义）。
 // 断言色值三元组而非整段 SGR——标题带 bold，SGR 会合并成 1;38;2;…。
 func TestThemeUsesRepoPalette(t *testing.T) {
 	e := NewEnvWith(&strings.Builder{}, true, true, true)
