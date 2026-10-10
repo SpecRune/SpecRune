@@ -32,7 +32,7 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 .specrune/.developer                      gitignore 的开发者身份（name=<x>）
 .specrune/workflow.md                     工作流定义 + [workflow-state:*] 面包屑块
 .specrune/spec/<pkg>/<layer>/index.md     规范索引（纯 markdown，无 frontmatter）
-.specrune/spec/<layer>/decisions/<slug>-<YYYY-MM-DD>.md  归档时自动提取的决策留痕（req:task-workflow#decision-writeback）
+.specrune/spec/decisions/<slug>-<YYYY-MM-DD>.md  归档时自动提取的决策留痕（req:task-workflow#decision-writeback）
 .specrune/spec/guides/index.md            跨包思考指南
 .specrune/tasks/<MM-DD-slug>/task.json    任务元数据
 .specrune/tasks/<MM-DD-slug>/prd.md       需求
@@ -306,9 +306,9 @@ req:task-lifecycle#terminal-state-done-merge 又拆出第三个：把「终态�
 
 路径布局 `.specrune/spec/<pkg>/<layer>/<file>.md` 同时是包名与层的推导来源。
 
-## 7. `decisions/` 分区（req:task-workflow#decision-writeback） {#decisions-partition}
+## 7. `.specrune/spec/decisions/` 分区（req:task-workflow#decision-writeback） {#decisions-partition}
 
-`.specrune/spec/**/decisions/` 是**机器生成的投影**，不是第二个真相源。
+`.specrune/spec/decisions/` 是**机器生成的投影**，不是第二个真相源。
 抽取与落盘的完整机制见 [decision-writeback.md](./decision-writeback.md)；
 本节只记**落盘形态**（fork 直读这些文件）。
 
@@ -317,8 +317,7 @@ req:task-lifecycle#terminal-state-done-merge 又拆出第三个：把「终态�
 | 项 | 规则 | 锚点 |
 |---|---|---|
 | 分区名 | `decisions` | `trellis/decisionrecord.go:29` |
-| 落点（层为空） | `.specrune/spec/<layer>/decisions/` **省略 `<layer>` 段** | `:132` |
-| 落点（有层） | `.specrune/spec/<layer>/decisions/` | `:134` |
+| 落点 | `.specrune/spec/decisions/`（**跨层分区**，不带层段） | `:134` |
 | 文件名 | `<任务目录名>-<YYYY-MM-DD>.md`，**同日重跑覆盖** | `:187` |
 | 权限 | `0o644` | `:188` |
 | 写入方式 | `WriteFileAtomic` | `:188` |
@@ -330,7 +329,7 @@ req:task-lifecycle#terminal-state-done-merge 又拆出第三个：把「终态�
 
 | 不做什么 | 为什么 | 锚点 |
 |---|---|---|
-| **绝不创建 `.specrune/spec/<layer>/decisions/index.md`** | `IsIndex` 判据是 `Base == "index.md"`，一旦创建就被当作 Guidelines Index 列出并产生**虚假的 `index-ref`** | `:178-179` |
+| **绝不创建 `.specrune/spec/decisions/` 分区下的 `index.md`** | `IsIndex` 判据是 `Base == "index.md"`，一旦创建就被当作 Guidelines Index 列出并产生**虚假的 `index-ref`** | `:178-179` |
 | **绝不写 frontmatter** | `scope` / `globs` 会把文件接入 **glob 自动注入**；机器投影**不该以「权威规范」的身份注入每个会话** | `:200-204` |
 | **绝不手工编辑** | 每次归档会从 `design.md` 重算并覆盖（尤其同日重跑）；手改内容会在下次归档时**静默丢失** | `:181-184` |
 
@@ -367,17 +366,17 @@ req:task-lifecycle#terminal-state-done-merge 又拆出第三个：把「终态�
 > **2026-10-05 修正**：上一版把 4 行元数据的标签与措辞写成「源自 / 抽取方式 /
 > 人工修订请改源文档 / 由…推断而来」，投影句也写成「不承载独立信息；规范目录以源文档
 > 为准」——**全部与代码不符**。本节是 fork 直读的落盘形态，必须逐字。
-> 校验：`Get-Content .specrune/spec/backend/decisions/*.md`（真实产物）。
+> 校验：`Get-Content .specrune/spec/decisions/*.md`（真实产物）。
 
 ### 不进 `.template-hashes.json`
 
 `hashExcludePatterns`（`trellis/templatehash.go:210-220`）含 `.specrune/spec/`，
-所以 `decisions/` **不进清单**。清单的语义是**所有权边界**（uninstall 按清单
+所以 `.specrune/spec/decisions/` **不进清单**。清单的语义是**所有权边界**（uninstall 按清单
 逐条 unlink），而投影可随时从 `design.md` 重算——**不能成为所有物**。
 
 ### `specs --check` 段级豁免
 
-`trellis/speccheck.go:203` 对路径含 `/decisions/` 段的 spec 文件**整段跳过**
+`trellis/speccheck.go:203` 对路径段是 `decisions` 的 spec 文件**整段跳过**
 path-ref 与 anchor-ref 检查（`:209-211`）。豁免的**只是引用检查**，
 文件本身仍被 `specs` 正常列出。
 
