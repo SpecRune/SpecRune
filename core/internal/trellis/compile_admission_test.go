@@ -18,7 +18,7 @@ import (
 
 // compileFixture 造一个能跑 CompileContext 的最小仓库，返回仓库根与任务目录名。
 //
-// 只造 CompileContext 真正会碰的四样：.trellis 存在（缺了直接报「不是 Trellis
+// 只造 CompileContext 真正会碰的四样：.specrune 存在（缺了直接报「不是 Trellis
 // 项目」）、任务目录、清单、以及被清单引用的规范文件。config.yaml 故意不造——
 // LoadConfig 对缺失是容忍的（返回空配置走默认预算），这样用例不必与默认值挂钩。
 func compileFixture(t *testing.T, taskName string) (root, taskDir string) {
@@ -73,7 +73,7 @@ func TestManifestDuplicatePathInjectedOnce(t *testing.T) {
 	root, taskDir := compileFixture(t, "dupe")
 
 	const marker = "DUPE-MARKER-7743"
-	rel := ".trellis/spec/backend/dupe.md"
+	rel := ".specrune/spec/backend/dupe.md"
 	writeSpecFile(t, root, rel, "# 规范\n"+marker+"\n")
 	line := fmt.Sprintf(`{"file": %q, "reason": "重复收录"}`, rel)
 	writeManifest(t, root, taskDir, "implement", line, line, line)
@@ -101,7 +101,7 @@ func TestManifestDuplicatePathInjectedOnce(t *testing.T) {
 // 悄悄掉回 max_file_bytes（32KB）。条目数是对的、体积断言也是绿的，只有大 prd.md
 // 被截断了没人知道。
 func TestDedupeKeepsArtifactIdentity(t *testing.T) {
-	const rel = ".trellis/tasks/x/prd.md"
+	const rel = ".specrune/tasks/x/prd.md"
 	got := dedupeCandidates([]candidate{
 		{Rel: rel, Source: "manifest", Reason: "清单也写了它"},
 		{Rel: rel, Source: "artifact", Reason: "需求文档", IsArtifact: true},
@@ -125,7 +125,7 @@ func TestDroppedReasonTellsTruthAboutMissingFile(t *testing.T) {
 	root, taskDir := compileFixture(t, "ghost")
 
 	const declared = "精心挑选的路径稳定性规范"
-	missing := ".trellis/spec/backend/ghost.md"
+	missing := ".specrune/spec/backend/ghost.md"
 	writeManifest(t, root, taskDir, "implement",
 		fmt.Sprintf(`{"file": %q, "reason": %q}`, missing, declared))
 
@@ -160,13 +160,13 @@ func TestDroppedReasonTellsTruthAboutMissingFile(t *testing.T) {
 func TestDroppedReasonDistinguishesDirectoryFailures(t *testing.T) {
 	root, taskDir := compileFixture(t, "dirfail")
 
-	empty := ".trellis/spec/emptypkg"
+	empty := ".specrune/spec/emptypkg"
 	if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(empty)), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// 「声明成目录、实际是文件」必须用一个**真文件**当路径：拿真目录去试是
 	// 测不到的——它是合法目录，会被正常展开，根本走不到失败分支。
-	loose := ".trellis/spec/loose.md"
+	loose := ".specrune/spec/loose.md"
 	writeSpecFile(t, root, loose, "# 我是文件\n")
 
 	writeManifest(t, root, taskDir, "implement",
@@ -194,7 +194,7 @@ func TestDroppedReasonDistinguishesDirectoryFailures(t *testing.T) {
 func TestDirectoryOverflowLeavesVerdict(t *testing.T) {
 	root, taskDir := compileFixture(t, "dirovf")
 
-	pkg := ".trellis/spec/bigpkg"
+	pkg := ".specrune/spec/bigpkg"
 	const total = maxDirectoryFiles + 3
 	for i := range total {
 		writeSpecFile(t, root, fmt.Sprintf("%s/spec-%02d.md", pkg, i),

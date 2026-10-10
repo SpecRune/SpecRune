@@ -30,7 +30,7 @@ func fixtureWorktree(t *testing.T) (mainRoot, wtRoot string) {
 	if err := os.MkdirAll(gitdir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(mainRoot, ".trellis"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(mainRoot, ".specrune"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	writeGitFile(t, wtRoot, gitdir)
@@ -98,13 +98,13 @@ func TestMainWorktreeRoot(t *testing.T) {
 }
 
 // TestDeveloperInheritsFromMainWorktree 锁住「worktree 读不到身份」这个用户可见症状：
-// 本 checkout 没有 `.trellis/.developer` 时，身份必须来自主检出。
+// 本 checkout 没有 `.specrune/.developer` 时，身份必须来自主检出。
 func TestDeveloperInheritsFromMainWorktree(t *testing.T) {
 	mainRoot, wtRoot := fixtureWorktree(t)
-	if err := os.MkdirAll(filepath.Join(wtRoot, ".trellis"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(wtRoot, ".specrune"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(mainRoot, ".trellis", ".developer"), []byte("name=alice\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(mainRoot, ".specrune", ".developer"), []byte("name=alice\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// 环境变量优先级最高，必须先隔离宿主可能注入的 TRELLIS_DEVELOPER。

@@ -432,7 +432,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		if len(res.Entries) == 0 {
 			parts = append([]string{fmt.Sprintf(
 				"[Trellis] %s 没有未整理的条目，因此没有注入任何规范/研究上下文。开展工作前，"+
-					"请自行阅读 .trellis/spec/ 下与你将要改动的代码相关的规范，并把下面的任务产物当作"+
+					"请自行阅读 .specrune/spec/ 下与你将要改动的代码相关的规范，并把下面的任务产物当作"+
 					"唯一已准备好的上下文。", agent+".jsonl")}, parts...)
 			res.Warnings = append(res.Warnings,
 				fmt.Sprintf("%s.jsonl 没有未整理的条目（文件为空）", agent))
@@ -644,7 +644,7 @@ func directoryMarkdown(dir string) ([]string, error) {
 
 // normalizeCandidatePath 把清单里的引用规范化成仓库相对 POSIX 路径。
 //
-// 清单里的路径历史上出现过三种写法（仓库相对、带 `./`、相对 `.trellis/`），
+// 清单里的路径历史上出现过三种写法（仓库相对、带 `./`、相对 `.specrune/`），
 // 全部收敛到这里，避免下游每处都猜一次基准。
 func normalizeCandidatePath(repoRoot, ref string) string {
 	ref = strings.TrimSpace(strings.ReplaceAll(ref, "\\", "/"))
@@ -667,7 +667,7 @@ func normalizeCandidatePath(repoRoot, ref string) string {
 	if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(ref))); err == nil {
 		return ref
 	}
-	// 退一步：当作相对 `.trellis/` 解析
+	// 退一步：当作相对 `.specrune/` 解析
 	alt := DirWorkflow + "/" + ref
 	if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(alt))); err == nil {
 		return alt
@@ -999,7 +999,7 @@ func shortRev(rev string) string {
 
 // readContained 读取文件，并保证它没有通过符号链接逃出仓库。
 //
-// `.trellis` 本身可能是指向仓库外共享存储的软链（上游 #567），
+// `.specrune` 本身可能是指向仓库外共享存储的软链（上游 #567），
 // 所以它自己的真实位置是第二个合法的包含基准。
 func readContained(repoRoot, full string) ([]byte, error) {
 	resolved, err := filepath.EvalSymlinks(full)

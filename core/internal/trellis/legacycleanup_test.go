@@ -133,7 +133,7 @@ func TestAssembledManifestUndo(t *testing.T) {
 			".claude/settings.json\n"+
 			"../outside.md\n"+
 			"README.md\n"+
-			".trellis/spec/evil.md\n")
+			".specrune/spec/evil.md\n")
 	got := AssembledManifestUndo(root)
 	if len(got) != 2 || got[0] != ".claude/commands/specrune-start.md" || got[1] != ".claude/settings.json" {
 		t.Fatalf("undo 面 = %v（越权/面外行应整行丢弃）", got)

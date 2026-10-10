@@ -258,7 +258,7 @@ func TestSessionHelpPathAlignedWithGroups(t *testing.T) {
 }
 
 // TestContextHelpDoesNotExecute：context 的帮助令牌只打印用法，绝不执行
-// 命令本体（§14.2「帮助路径不得触发执行」）。Cwd 是无 .trellis 的临时目录：
+// 命令本体（§14.2「帮助路径不得触发执行」）。Cwd 是无 .specrune 的临时目录：
 // 若实现漏了短路，命令会先撞 requireRepo 报错，测试随即红。
 func TestContextHelpDoesNotExecute(t *testing.T) {
 	for _, args := range [][]string{{"help"}, {"-h"}, {"--help"}} {
@@ -302,7 +302,7 @@ var helpShortCircuit = []helpShortCircuitCase{
 	// sessionHelp），故 want 里断言的是组帮助的锚点而非子命令专有文案。
 	// session record 的 tail 带 --title：**带着必填参数**再问帮助才是真问题
 	// ——parseArgs 会把 --help 记成未知 bool 而把 --title 解析成标题，短路若
-	// 落在 --title 校验之后，这条命令会真的写 journal 并提交。
+	// 落在 --title 校验之后，这条命令会真的写会话记录并提交。
 	{name: "task", sub: "list-archive", want: []string{"specrune task", "list-archive"}},
 	{name: "session", sub: "record", tail: []string{"--title", "收口 help 短路"},
 		want: []string{"specrune session record", "--title"}},
@@ -332,7 +332,7 @@ var helpShortCircuit = []helpShortCircuitCase{
 //
 // 走 app.Run 而不是直接调 cmdXxx：分发 switch 里删掉一个 case 时，直接调用
 // 仍然会通过——那样的「通过」什么也不证明（R4/R5 的反向验证就是靠这一层）。
-// App 的 Cwd 是无 .trellis 的临时目录，漏掉短路时命令会撞 requireRepo 报错。
+// App 的 Cwd 是无 .specrune 的临时目录，漏掉短路时命令会撞 requireRepo 报错。
 func TestEveryCommandShortCircuitsHelp(t *testing.T) {
 	for _, c := range helpShortCircuit {
 		for _, token := range []string{"help", "-h", "--help"} {
@@ -367,8 +367,8 @@ func TestEveryCommandShortCircuitsHelp(t *testing.T) {
 // 进入扫描）的退出码同样是 0，只断言退出码的用例会全绿通过。update /
 // uninstall / ablate / restore / init 都会真动用户文件，所以这里比对目录树指纹。
 func TestHelpTokensHaveNoSideEffects(t *testing.T) {
-	// 三条「不带 --repo 就会向上找 .trellis/」的命令一律显式锚定仓库根：
-	// 开发机上任意上级都可能存在真实 .trellis/，短路一旦失效就会命中它。
+	// 三条「不带 --repo 就会向上找 .specrune/」的命令一律显式锚定仓库根：
+	// 开发机上任意上级都可能存在真实 .specrune/，短路一旦失效就会命中它。
 	for _, c := range []struct {
 		name string
 		args []string // 已按 --repo 锚定
@@ -382,7 +382,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 			t.Setenv("SPECRUNE_ABLATION_STATE_ROOT", t.TempDir())
 			// 把受管文件改成「用户改过」的样子：update 少了短路就会走
 			// --force 把它覆盖回去（与 TestUpdateDetectsUserModification 同夹具）。
-			wf := filepath.Join(root, ".trellis", "workflow.md")
+			wf := filepath.Join(root, ".specrune", "workflow.md")
 			raw, err := os.ReadFile(wf)
 			if err != nil {
 				t.Fatal(err)
@@ -428,7 +428,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 		if err := app.cmdRestore([]string{"--yes", "--repo", root}); err != nil {
 			t.Fatalf("还原失败: %v", err)
 		}
-		if _, err := os.Stat(filepath.Join(root, ".trellis", "workflow.md")); err != nil {
+		if _, err := os.Stat(filepath.Join(root, ".specrune", "workflow.md")); err != nil {
 			t.Fatalf("真还原之后 workflow.md 应回来: %v", err)
 		}
 	})
@@ -451,8 +451,8 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 		}
 	})
 
-	// session record：会写 journal + index.md **并 git commit**，是全仓最贵的
-	// 一处失控，所以这一条必须**带 --title**。
+	// session record：会写逐会话记录 **并 git commit**，是全仓最贵的一处失控，
+	// 所以这一条必须**带 --title**。
 	//
 	// 只测 `session record --help` 是测不出真问题的：没有 --title 时
 	// flags.flag("title") 为空，命令在 usage 校验那里就退出了（退出码 2），
@@ -467,7 +467,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 			Stdin: strings.NewReader(""), Cwd: root,
 		}
 		before := treeFingerprint(t, root)
-		journalBefore := trellis.ActiveJournalFile(root)
+		recordsBefore := len(trellis.RecentTimeline(root, 0))
 		args := []string{"session", "record", "--title", "ask for help", "--help", "--repo", root}
 		if code := app.Run(args); code != 0 {
 			t.Fatalf("specrune %v 应退出码 0，实际 %d", args, code)
@@ -475,10 +475,10 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 		if got := treeFingerprint(t, root); got != before {
 			t.Fatalf("specrune %v 有写盘副作用：help 必须先于 --title 校验与 requireRepo 返回", args)
 		}
-		// 反证：短路没有把「记一笔」顺手做掉——journal 编号没有前进，
-		// 而真跑一次 record 会立刻写下 journal-N.md。
-		if got := trellis.ActiveJournalFile(root); got != journalBefore {
-			t.Fatalf("session record --help 不该留下 journal：%q → %q", journalBefore, got)
+		// 反证：短路没有把「记一笔」顺手做掉——时间线条目数没有前进，
+		// 而真跑一次 record 会立刻写下 .specrune/sessions/<id>.md。
+		if got := len(trellis.RecentTimeline(root, 0)); got != recordsBefore {
+			t.Fatalf("session record --help 不该留下会话记录：%d → %d 条", recordsBefore, got)
 		}
 	})
 

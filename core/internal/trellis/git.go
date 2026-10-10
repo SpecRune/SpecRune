@@ -45,7 +45,7 @@ func RunGitFull(args []string, dir string, timeout time.Duration) (int, string, 
 
 	// `-c i18n.logOutputEncoding=UTF-8` 与上游逐字一致：不设它，非 ASCII 的
 	// 提交标题会按用户 locale 输出，同一份仓库在两台机器上解析出不同的
-	// 「提交主题」，而提交主题会被写进 journal 的表格里。
+	// 「提交主题」，而提交主题会被写进会话记录的表格里。
 	argv := append([]string{"-c", "i18n.logOutputEncoding=UTF-8"}, args...)
 	cmd := exec.CommandContext(ctx, "git", argv...)
 	cmd.Dir = dir
@@ -192,38 +192,6 @@ func BranchRefExists(branch, dir string) bool {
 		}
 	}
 	return false
-}
-
-// DefaultBranchLocal 解析默认分支名，但**绝不触网**。
-//
-// 上游为会话记录专门写了这个「本地版」：`DefaultBranch` 会退回
-// `git remote show origin`，而那一步可能阻塞在一次 fetch 上，把一次
-// 「记一笔会话」变成一个能挂住几十秒的操作。会话记录在关键路径上，
-// 所以它只看本地符号引用与 main / master 两个约定名。
-func DefaultBranchLocal(dir string) string {
-	code, out, _, err := RunGitFull([]string{"symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"}, dir, ProbeTimeout)
-	if err == nil && code == 0 {
-		if line := strings.TrimSpace(out); line != "" {
-			if idx := strings.LastIndex(line, "/"); idx >= 0 {
-				return line[idx+1:]
-			}
-			return line
-		}
-	}
-	for _, candidate := range []string{"main", "master"} {
-		if BranchExistsLocally(candidate, dir) {
-			return candidate
-		}
-	}
-	return ""
-}
-
-// IndexLockHeld 判断一次 git 失败是否因为 `.git/index.lock` 被别的进程持有。
-//
-// 只有这种情况值得重试：路径写错、没有可提交的内容、钩子拒绝，重试都只是
-// 把真正的错误推迟几秒才报出来。
-func IndexLockHeld(stderr string) bool {
-	return strings.Contains(strings.ToLower(stderr), "index.lock")
 }
 
 func nonEmptyLines(s string) []string {

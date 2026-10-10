@@ -101,7 +101,7 @@ process.stdin.on("data", (c) => {
 
 function newProject(plan) {
   const root = mkdtempSync(join(tmpdir(), "parity-"));
-  mkdirSync(join(root, ".trellis"), { recursive: true });
+  mkdirSync(join(root, ".specrune"), { recursive: true });
   writeFileSync(join(root, "hook-serve"), FAKE_BRIDGE, "utf8");
   writeFileSync(join(root, "bridge-plan.json"), JSON.stringify(plan), "utf8");
   writeFileSync(join(root, "bridge-idx"), "0", "utf8");
@@ -198,13 +198,13 @@ async function rounds(project, handlers, ctx, n, prompt) {
   return injected;
 }
 
-// e2e 场景用的真工程：`.trellis/config.yaml` 里显式写死 skip_keyword，
+// e2e 场景用的真工程：`.specrune/config.yaml` 里显式写死 skip_keyword，
 // 别依赖默认值——默认值改动不该悄悄改掉这条断言的含义。
 function newRealProject() {
   const root = mkdtempSync(join(tmpdir(), "parity-e2e-"));
-  mkdirSync(join(root, ".trellis"), { recursive: true });
+  mkdirSync(join(root, ".specrune"), { recursive: true });
   writeFileSync(
-    join(root, ".trellis", "config.yaml"),
+    join(root, ".specrune", "config.yaml"),
     ["prompt_injection:", "  skip_keyword: no-trellis", ""].join("\n"),
     "utf8",
   );

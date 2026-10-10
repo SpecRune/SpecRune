@@ -15,7 +15,7 @@ import (
 //
 // 修法不是「警告用户」，而是让它在下一次常规命令（update / uninstall / ablate）里
 // 自动收敛：追不到本工具写入来源的条目，一律剪掉并逐条报给用户。判据见本文件下半
-// 部分的「归属判据」——它曾经是「当前平台模板表不认领」，那个口径说不清 `.trellis/`
+// 部分的「归属判据」——它曾经是「当前平台模板表不认领」，那个口径说不清 `.specrune/`
 // 侧（那里的条目大多只来自盲扫），于是被归属判据取代。
 
 // PruneResult 是一次自愈的结果。
@@ -108,7 +108,7 @@ func pathUnderAnyRoot(posixPath string, roots []string) bool {
 // 判定一份长期记录的归属，判据会在最需要它的那一时刻是空的。
 //
 // 为什么登记表取 `UpdateTemplateSet` 而不是 `PlatformTemplates`：前者多两项
-// `.trellis/` 资产（`config.yaml` / `workflow.md`），而那恰好是 `.trellis/` 下
+// `.specrune/` 资产（`config.yaml` / `workflow.md`），而那恰好是 `.specrune/` 下
 // 唯一需要保留清单条目的两处（见 PruneOrphanManifestKeys 保留规则 1）。
 type manifestWriteSources struct {
 	// assets 是当前版本分发的资产（POSIX 相对路径集合）。
@@ -148,16 +148,16 @@ func (s manifestWriteSources) traces(posixPath string) bool {
 // 「追不到」= 既不在当前版本分发的资产登记表里，也不在任何尚未执行的迁移的源
 // 之下，也就是**本工具没有任何一次运行写过它**。
 //
-// 这个缺口是真实存在的：`InitializeHashes` 对 `.trellis/` 走无差别递归扫描
-// （`templatehash.go` 的 `collectHashableFiles`），从 `.trellis/` 往上问的
-// 「谁写的」从来没有被问过，所以用户自己丢进 `.trellis/` 的文件也会被登记成
+// 这个缺口是真实存在的：`InitializeHashes` 对 `.specrune/` 走无差别递归扫描
+// （`templatehash.go` 的 `collectHashableFiles`），从 `.specrune/` 往上问的
+// 「谁写的」从来没有被问过，所以用户自己丢进 `.specrune/` 的文件也会被登记成
 // 受管条目。本函数是那份缺失答案的显式形态，守护测试读它。
 //
 // 递归扫描**故意保留**，但保住它的理由要说准：workflow.md / config.yaml 的清单
 // 条目只可能来自这次扫描——`InitializeHashes` 的 TrackedPaths 分支显式跳过
-// `.trellis/`——而这两条是 update 三向合并的基线。保住的是**这两个条目的来源**，
+// `.specrune/`——而这两条是 update 三向合并的基线。保住的是**这两个条目的来源**，
 // 不是「盲扫整体是合并基线」：`AnalyzeChanges` 的分类循环只遍历 templates 的 key，
-// `.trellis/` 下不在模板集合里的键对三向合并一个值都求不出来。
+// `.specrune/` 下不在模板集合里的键对三向合并一个值都求不出来。
 //
 // 所以本函数判出的键由 `PruneOrphanManifestKeys` 剪掉，并由用户可见的逐条报告
 // 告知，而不是「留着不动」。
@@ -192,13 +192,13 @@ func UntracedManifestKeys(cwd string, hashes TemplateHashes) []string {
 //
 // 保留规则：
 //
-//  1. **能追溯到写入来源的键**保留，`.trellis/` 侧具体就是 `config.yaml` 与
+//  1. **能追溯到写入来源的键**保留，`.specrune/` 侧具体就是 `config.yaml` 与
 //     `workflow.md`。update 的三向合并对**模板集合的 key** 求值
 //     （`AnalyzeChanges` 的分类循环遍历 templates），所以剪掉这两条会让用户改过
 //     的 workflow.md / config.yaml 识别不出来，退化成「永远覆盖」。
-//     反过来说：不在模板集合里的 `.trellis/` 键（用户的笔记、自己放的脚本、
+//     反过来说：不在模板集合里的 `.specrune/` 键（用户的笔记、自己放的脚本、
 //     本工具早已不写的历史文件）对三向合并一个值都求不出来，剪掉它们不损失
-//     任何合并精度——这正是规则 1 能从「`.trellis/` 恒保留」收窄的依据。
+//     任何合并精度——这正是规则 1 能从「`.specrune/` 恒保留」收窄的依据。
 //
 //  2. **尚未执行**的迁移，其源路径下的条目保留。剪掉它们会让还没执行的重命名
 //     迁移找不到源（rename-dir 的 dirHasManifestEntries 因此查不到），于是那次
@@ -207,9 +207,9 @@ func UntracedManifestKeys(cwd string, hashes TemplateHashes) []string {
 //     不在模板并集里说明它确实已停分发，该被剪掉并被报出来。见
 //     pendingMigrationManifestRoots。
 //
-//  3. 其余键剪掉，包含 `.trellis/` 下本工具从没生成过的文件。剪掉不改变任何
-//     删除结果——`.trellis/` 无论如何会被整树删掉；剪掉的只是那句「这是本工具
-//     生成的」声明，以及 `.trellis/` 之外那些键附带的 unlink 授权。
+//  3. 其余键剪掉，包含 `.specrune/` 下本工具从没生成过的文件。剪掉不改变任何
+//     删除结果——`.specrune/` 无论如何会被整树删掉；剪掉的只是那句「这是本工具
+//     生成的」声明，以及 `.specrune/` 之外那些键附带的 unlink 授权。
 func PruneOrphanManifestKeys(cwd string, hashes TemplateHashes, options PruneOptions) (PruneResult, error) {
 	persist := true
 	if options.Persist != nil {
@@ -398,11 +398,12 @@ func channelSkillDeletes() []MigrationItem {
 // ProtectedPaths 是任何迁移与模板更新都不得触碰的用户数据路径。
 //
 // `update` 把这里列出来不是为了「友好」，而是因为这几处是产品存在的理由：
-// 规范、任务 PRD、journal。它们被模板覆盖等于用户的工作被覆盖。
+// 规范、任务 PRD、journal、逐会话记录。它们被模板覆盖等于用户的工作被覆盖。
 var ProtectedPaths = []string{
 	DirWorkflow + "/" + DirWorkspace,
 	DirWorkflow + "/" + DirTasks,
 	DirWorkflow + "/" + DirSpec,
+	DirWorkflow + "/" + DirSessions,
 	DirWorkflow + "/" + FileDeveloper,
 	DirWorkflow + "/" + FileCurrentTask,
 }
@@ -417,7 +418,7 @@ func IsProtectedPath(posixPath string) bool {
 	return false
 }
 
-// ReadInstalledVersion 读取 `.trellis/.version`。
+// ReadInstalledVersion 读取 `.specrune/.version`。
 //
 // 读不到返回 "unknown" 而不是报错：版本号缺失时 update 走「跳过常规迁移、
 // 仍应用模板更新」的路径，这是有意为之——一个不知道自己版本的旧项目，最需要
@@ -443,7 +444,7 @@ func WriteInstalledVersion(cwd, version string) error {
 // 占位符有两个来源：cmd/specrune/main.go 的无 ldflags 兜底（0.1.0-dev）、
 // Taskfile 在拿不到 git tag 时的兜底（0.0.0-dev）。它们表达的是「构建时
 // 不知道版本」，不属于任何一次发布。历史上占位符经 update 落进
-// `.trellis/.version` 并被反复提交（0.1.0-dev 与 0.0.0-dev 来回横跳），
+// `.specrune/.version` 并被反复提交（0.1.0-dev 与 0.0.0-dev 来回横跳），
 // 而版本号的唯一来源是 git tag——所以版本戳与降级判定都必须绕开占位符：
 // 它既证明不了「比项目新」，也证明不了「更旧」。git describe 在两个 tag
 // 之间的输出（如 v0.3.0-2-g4d09c2d）不是占位符，可信。

@@ -22,7 +22,7 @@ import (
 	"strings"
 )
 
-// specDecisionsDir 是规范树里的决策分区名（`.trellis/spec/<layer>/decisions/`）。
+// specDecisionsDir 是规范树里的决策分区名（`.specrune/spec/<layer>/decisions/`）。
 //
 // 它是普通子目录：ListSpecs 的 WalkDir 递归不限层数，遇到目录继续下潜，
 // 所以不需要任何注册或白名单。speccheck 的 path-ref 豁免也按这个名字判断。
@@ -34,7 +34,7 @@ const specDecisionsDir = "decisions"
 // 比「做了什么」更该被留下。两者皆无才返回 ok=false。
 var decisionHeadings = []string{"决策", "Decision"}
 
-// specEntriesPrefix 是清单里规范引用的前缀（`.trellis/spec/`）。
+// specEntriesPrefix 是清单里规范引用的前缀（`.specrune/spec/`）。
 const specEntriesPrefix = DirWorkflow + "/" + DirSpec + "/"
 
 // extractDecision 从任务的 design.md 抽取决策段与备选段。
@@ -67,7 +67,7 @@ func extractDecision(taskDir string) (decision, alternatives string, ok bool) {
 
 // inferLayer 从 implement.jsonl + check.jsonl 推断该任务改的是哪一层规范。
 //
-// 只筛 `.trellis/spec/` 前缀的条目：实测 `file` 字段有四类异质取值——spec 文件、
+// 只筛 `.specrune/spec/` 前缀的条目：实测 `file` 字段有四类异质取值——spec 文件、
 // `docs/需求规格.md`、任务内 `research/*.md`、任务自身 `prd.md`。不筛会把
 // `docs/需求规格.md` 算成 spec 引用。
 //
@@ -92,8 +92,8 @@ func inferLayer(taskDir string) (layer string, ok bool) {
 			if !strings.HasPrefix(file, specEntriesPrefix) {
 				continue
 			}
-			// 首个 `/` 之前的段是层（单仓布局 `.trellis/spec/<layer>/<file>.md`）。
-			// 必须还有后续段：`.trellis/spec/<layer>` 指的是目录而不是规范文件。
+			// 首个 `/` 之前的段是层（单仓布局 `.specrune/spec/<layer>/<file>.md`）。
+			// 必须还有后续段：`.specrune/spec/<layer>` 指的是目录而不是规范文件。
 			rest := strings.TrimPrefix(file, specEntriesPrefix)
 			seg, _, found := strings.Cut(rest, "/")
 			if !found || seg == "" {
@@ -125,7 +125,7 @@ func sortedKeys(m map[string]int) []string {
 
 // decisionsDirFor 返回决策分区的落点目录。
 //
-// layer 为空（清单里零 `.trellis/spec/` 条目）时降级到 `.trellis/spec/decisions/`：
+// layer 为空（清单里零 `.specrune/spec/` 条目）时降级到 `.specrune/spec/decisions/`：
 // 它**不声称**任何层，与本仓 4 段规范文件一样解出 Layer=""。猜一个层比不猜更糟。
 func decisionsDirFor(repoRoot, layer string) string {
 	if layer == "" {
@@ -159,7 +159,7 @@ func prepareDecisionRecord(repoRoot, taskDir, taskName string) (rec decisionReco
 	layer, layered := inferLayer(taskDir)
 	if !layered {
 		notes = append(notes, fmt.Sprintf(
-			"%s 的 implement.jsonl / check.jsonl 里没有 .trellis/spec/ 条目，决策未归属到任何层。",
+			"%s 的 implement.jsonl / check.jsonl 里没有 .specrune/spec/ 条目，决策未归属到任何层。",
 			taskName))
 	}
 
@@ -211,9 +211,9 @@ func decisionRecordBody(taskName, taskDir, repoRoot, layer, decision, alternativ
 	fmt.Fprintf(&b, "- 归档日期：%s\n", Today())
 	fmt.Fprintf(&b, "- 提取方式：`specrune task archive` 自动提取，正文逐字来自上面那份 design.md。\n")
 	if layer == "" {
-		b.WriteString("- 归属层：未归属（清单里没有 `.trellis/spec/` 条目）。\n")
+		b.WriteString("- 归属层：未归属（清单里没有 `.specrune/spec/` 条目）。\n")
 	} else {
-		fmt.Fprintf(&b, "- 归属层：`%s`（按 implement.jsonl / check.jsonl 里的 `.trellis/spec/` 条目计数推断）。\n", layer)
+		fmt.Fprintf(&b, "- 归属层：`%s`（按 implement.jsonl / check.jsonl 里的 `.specrune/spec/` 条目计数推断）。\n", layer)
 	}
 	b.WriteString("\n本文件是任务 design.md 的**投影**，不是第二份判断。判断在任务目录里，规范树只存副本。\n")
 

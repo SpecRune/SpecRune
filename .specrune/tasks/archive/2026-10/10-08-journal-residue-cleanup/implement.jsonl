@@ -1,0 +1,3 @@
+{"file":".trellis/spec/backend/injection-chain.md","reason":"R1 移除 JOURNAL FILE 段需同步注入契约"}
+{"file":".trellis/spec/backend/quality-guidelines.md","reason":"R2 措辞清理须遵守的构建/工具链与文档纪律"}
+{"file":".trellis/tasks/archive/2026-10/10-08-session-record-store/research/current-state.md","reason":"前任务现状锚点（sessionctx/timeline/scaffold 的 file:line）"}

@@ -9,19 +9,19 @@ import (
 
 // 本文件锁住 R1：**清单条目必须能追溯到本工具的写入来源**。
 //
-// 缺陷的形状：`InitializeHashes` 对 `.trellis/` 走无差别递归扫描
-// （`templatehash.go` 的 `collectHashableFiles`），从 `.trellis/` 往上问的
-// 「谁写的」从来没有被问过。于是用户自己丢进 `.trellis/` 的文件也会被登记成
+// 缺陷的形状：`InitializeHashes` 对 `.specrune/` 走无差别递归扫描
+// （`templatehash.go` 的 `collectHashableFiles`），从 `.specrune/` 往上问的
+// 「谁写的」从来没有被问过。于是用户自己丢进 `.specrune/` 的文件也会被登记成
 // 受管条目，而清单条目在 uninstall / ablate 里是**逐条 unlink 授权**——用户没法
 // 从清单本身分辨一条授权到底该不该生效。
 //
 // 递归扫描不能收窄，但**理由必须写准**，否则下一个读者会顺着错的前提往下推：
 // 错的说法是「盲扫整体是三向合并的基线」——`AnalyzeChanges` 的分类循环只遍历
-// templates 的 key，`.trellis/` 下不在模板集合里的键永远进不了三向合并，剪掉它们
+// templates 的 key，`.specrune/` 下不在模板集合里的键永远进不了三向合并，剪掉它们
 // 一个值都不损失。
 //
 // 对的理由是**保住那两个条目的来源**：workflow.md / config.yaml 的清单条目只可能
-// 来自盲扫——`InitializeHashes` 的 TrackedPaths 分支显式跳过 `.trellis/`
+// 来自盲扫——`InitializeHashes` 的 TrackedPaths 分支显式跳过 `.specrune/`
 // （`templatehash.go`），而这两条正是三向合并的基线：条目一旦没了，用户改过的
 // workflow.md 只能落 ChangeConflict（需人工决定），而不是 ChangeAutoUpdate。
 // 要保的是这两条的**来源**，不是整棵树的扫描。
@@ -42,21 +42,21 @@ func TestUntracedManifestKeysIdentifiesForeignTrellisFile(t *testing.T) {
 	}
 
 	// 本工具真实写入的模板：全部可追溯，回归不得误判成不可追溯。
-	write(".trellis/workflow.md", "wf")
-	write(".trellis/config.yaml", "cfg")
+	write(".specrune/workflow.md", "wf")
+	write(".specrune/config.yaml", "cfg")
 	// 平台侧：装过 pi / opencode 的项目里，这些由登记表认领。
 	write(".pi/agents/specrune-check.md", "agent")
 	write(".agents/skills/specrune-meta/SKILL.md", "skill")
 
-	// 用户自建、只是碰巧躺在 `.trellis/` 下：必须被判为不可追溯。
-	write(".trellis/notes.md", "我的笔记")
-	write(".trellis/agents/architect.md", "我自己写的角色定义")
+	// 用户自建、只是碰巧躺在 `.specrune/` 下：必须被判为不可追溯。
+	write(".specrune/notes.md", "我的笔记")
+	write(".specrune/agents/architect.md", "我自己写的角色定义")
 
 	hashes := TemplateHashes{}
 	for _, rel := range []string{
-		".trellis/workflow.md", ".trellis/config.yaml",
+		".specrune/workflow.md", ".specrune/config.yaml",
 		".pi/agents/specrune-check.md", ".agents/skills/specrune-meta/SKILL.md",
-		".trellis/notes.md", ".trellis/agents/architect.md",
+		".specrune/notes.md", ".specrune/agents/architect.md",
 	} {
 		hashes[rel] = ComputeHash("whatever")
 	}
@@ -67,7 +67,7 @@ func TestUntracedManifestKeysIdentifiesForeignTrellisFile(t *testing.T) {
 
 	got := UntracedManifestKeys(dir, hashes)
 
-	want := map[string]bool{".trellis/notes.md": true, ".trellis/agents/architect.md": true}
+	want := map[string]bool{".specrune/notes.md": true, ".specrune/agents/architect.md": true}
 	if len(got) != len(want) {
 		t.Fatalf("不可追溯条目应恰好是 %d 条，实际 %#v", len(want), got)
 	}
@@ -104,7 +104,7 @@ func TestUntracedManifestKeysCoversPendingMigrationSources(t *testing.T) {
 //
 // 同时锁住剪枝不能伤到的那一半：`workflow.md` / `config.yaml` 必须留下——
 // update 的三向合并对模板集合的 key 求值，剪掉它们会让「用户改过 workflow.md」
-// 退化成永远覆盖（R4）。这条断言是规则 1 从「`.trellis/` 恒保留」收窄的全部
+// 退化成永远覆盖（R4）。这条断言是规则 1 从「`.specrune/` 恒保留」收窄的全部
 // 依据所在。
 func TestPruneDropsUntraceableTrellisEntries(t *testing.T) {
 	dir := t.TempDir()
@@ -112,15 +112,15 @@ func TestPruneDropsUntraceableTrellisEntries(t *testing.T) {
 		t.Helper()
 		writeFile(t, filepath.Join(dir, filepath.FromSlash(rel)), content)
 	}
-	write(".trellis/workflow.md", "wf")
-	write(".trellis/config.yaml", "cfg")
-	write(".trellis/notes.md", "用户自己的笔记")
+	write(".specrune/workflow.md", "wf")
+	write(".specrune/config.yaml", "cfg")
+	write(".specrune/notes.md", "用户自己的笔记")
 	write(".some-other-tool/config.md", "别的工具的配置")
 
 	hashes := TemplateHashes{
-		".trellis/workflow.md":       ComputeHash("wf"),
-		".trellis/config.yaml":       ComputeHash("cfg"),
-		".trellis/notes.md":          ComputeHash("用户自己的笔记"),
+		".specrune/workflow.md":      ComputeHash("wf"),
+		".specrune/config.yaml":      ComputeHash("cfg"),
+		".specrune/notes.md":         ComputeHash("用户自己的笔记"),
 		".some-other-tool/config.md": ComputeHash("别的工具的配置"),
 	}
 	if err := SaveHashes(dir, hashes); err != nil {
@@ -133,12 +133,12 @@ func TestPruneDropsUntraceableTrellisEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, keep := range []string{".trellis/workflow.md", ".trellis/config.yaml"} {
+	for _, keep := range []string{".specrune/workflow.md", ".specrune/config.yaml"} {
 		if _, ok := got.Hashes[keep]; !ok {
 			t.Errorf("%s 是三向合并的基线，绝不能被剪掉", keep)
 		}
 	}
-	for _, drop := range []string{".trellis/notes.md", ".some-other-tool/config.md"} {
+	for _, drop := range []string{".specrune/notes.md", ".some-other-tool/config.md"} {
 		if _, ok := got.Hashes[drop]; ok {
 			t.Errorf("%s 追不到本工具的写入来源，必须被剪掉", drop)
 		}
@@ -148,7 +148,7 @@ func TestPruneDropsUntraceableTrellisEntries(t *testing.T) {
 	}
 }
 
-// TestRuntimeDirsStayOutOfManifest 锁住 `.specrune/` / `.runtime/` 的排除。
+// TestRuntimeDirsStayOutOfManifest 锁住 `.state/` / `.runtime/` 的排除。
 //
 // 这两处是本工具写的**运行时状态**而非模板，`InitializeHashes` 的无差别递归
 // 扫描会扫进来（实测：7 条里 3 条），而 update 的三向合并对它们一个都求不到值。
@@ -160,24 +160,24 @@ func TestRuntimeDirsStayOutOfManifest(t *testing.T) {
 		t.Helper()
 		writeFile(t, filepath.Join(dir, filepath.FromSlash(rel)), "x")
 	}
-	write(".trellis/workflow.md")
-	write(".trellis/.specrune/snapshots/index.json")
-	write(".trellis/.runtime/sessions/opencode_ses_x.json")
+	write(".specrune/workflow.md")
+	write(".specrune/.state/snapshots/index.json")
+	write(".specrune/.runtime/sessions/opencode_ses_x.json")
 
 	if _, err := InitializeHashes(dir, InitializeHashesOptions{TrackedPaths: map[string]bool{}}); err != nil {
 		t.Fatal(err)
 	}
 	hashes := LoadHashes(dir)
 	for _, key := range []string{
-		".trellis/.specrune/snapshots/index.json",
-		".trellis/.runtime/sessions/opencode_ses_x.json",
+		".specrune/.state/snapshots/index.json",
+		".specrune/.runtime/sessions/opencode_ses_x.json",
 	} {
 		if _, ok := hashes[key]; ok {
 			t.Errorf("%s 是运行时状态，不是模板，绝不能进清单", key)
 		}
 	}
-	if _, ok := hashes[".trellis/workflow.md"]; !ok {
-		t.Error(".trellis/workflow.md 是模板，必须进清单（排除项不能误伤）")
+	if _, ok := hashes[".specrune/workflow.md"]; !ok {
+		t.Error(".specrune/workflow.md 是模板，必须进清单（排除项不能误伤）")
 	}
 }
 

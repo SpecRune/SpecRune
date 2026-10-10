@@ -5,10 +5,10 @@ package cli
 // 为什么 cli 层还要测（trellis 层已钉四象限纯函数）：role 参数从 hook-serve
 // 的 RPC params 流到 localWorkflowState 再进 DeriveWorkflowStatusForRole，中间
 // 任何一处漏接，语义表就是纸面正确的——插件传了 role、Go 静默丢弃、子代理
-// 照旧收到建任务引导。这里从进程内实现的真实入口驱动，磁盘夹具只有 .trellis
+// 照旧收到建任务引导。这里从进程内实现的真实入口驱动，磁盘夹具只有 .specrune
 // 与 workflow.md，不牵扯任务 fixture（有指针象限由 trellis 层纯函数覆盖）。
 //
-// 夹具里 session 指针文件写在 .trellis/.runtime/sessions/<key>.json，
+// 夹具里 session 指针文件写在 .specrune/.runtime/sessions/<key>.json，
 // 与 trellis.SessionPath 同位；current_task 指向不存在的目录 → stale
 // （不需要真实任务目录就能钉「有指针形态不被 role 吞掉」）。
 
@@ -25,9 +25,9 @@ import (
 func newWorkflowStateProject(t *testing.T, withWorkflowMD bool) string {
 	t.Helper()
 	root := t.TempDir()
-	trellisDir := filepath.Join(root, ".trellis")
+	trellisDir := filepath.Join(root, ".specrune")
 	if err := os.MkdirAll(trellisDir, 0o700); err != nil {
-		t.Fatalf("建 .trellis 失败: %v", err)
+		t.Fatalf("建 .specrune 失败: %v", err)
 	}
 	if withWorkflowMD {
 		md := "# Workflow\n\n[workflow-state:no_task]\nNo active task. If this request is task-shaped, start Phase 1 by creating one:\n  specrune task create \"<title>\" --slug <ascii-slug> --description \"<what it delivers>\"\nOtherwise just answer it. Do not invent a task to look busy.\n[/workflow-state:no_task]\n"
@@ -92,7 +92,7 @@ func delegatedBreadcrumbBody(t *testing.T) string {
 // 「去修指针」的动作指引对子代理同样成立。
 func TestLocalWorkflowStateSubagentWithStalePointer(t *testing.T) {
 	root := newWorkflowStateProject(t, true)
-	sessDir := filepath.Join(root, ".trellis", ".runtime", "sessions")
+	sessDir := filepath.Join(root, ".specrune", ".runtime", "sessions")
 	if err := os.MkdirAll(sessDir, 0o700); err != nil {
 		t.Fatalf("建 sessions 失败: %v", err)
 	}

@@ -446,7 +446,7 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 		return problems
 	}
 
-	// 裸 slug 只是 `.trellis/tasks/<name>` 的字面拼接，不走 ResolveTaskDir /
+	// 裸 slug 只是 `.specrune/tasks/<name>` 的字面拼接，不走 ResolveTaskDir /
 	// FindTaskByName 的后缀匹配——传一个拼错的名字会拿到一个不存在的路径，
 	// 而下面 LoadTask 对「目录不在」返回 (nil, nil) 被当成「没问题」。
 	// 两个静默叠在一起就是「校验一个不存在的任务恒绿」：新门把用户导向
@@ -514,17 +514,11 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 }
 
 // =============================================================================
-// 记录模式（journal）
+// 会话记录
 // =============================================================================
 
-// journal 的读写集中在 session.go。
+// 会话记录的读写集中在 session.go（写）与 timeline.go（读）。
 //
 // 这里曾经住着一个 `AppendJournal`：它自己判断「活跃文件是否已达行数上限」，
-// 达了就轮转。那个判断与上游的规则**不一样**——上游是在「追加这一条之后
-// 会不会超过上限」时才轮转（`current_lines + content_lines > max_lines`）。
-// 于是同一个仓库里，用旧入口记一笔会在第 2000 行处切开，用新入口记一笔会
-// 在 2001 行处切开，而两份实现都没有明显错误。
-//
-// 那种「两个都对、但不一样」的实现是这一层最贵的一类缺陷：它不会报错，
-// 只会在某一天让两份 journal 的编号对不上。所以它被删掉了，而不是留着
-// 「以防有人还要用」——要写 journal 就走 AddSession。
+// 达了就轮转。journal 写入随 §51 的逐会话记录改造整体退役——不再追加、不再
+// 轮转；旧 journal 由 import 一次性迁移为记录（§54），运行期读路径不再读它。

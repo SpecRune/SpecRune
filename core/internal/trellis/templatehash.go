@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-// 本文件实现 `.trellis/.template-hashes.json`——「哪些文件是本工具写的」的唯一
+// 本文件实现 `.specrune/.template-hashes.json`——「哪些文件是本工具写的」的唯一
 // 权威记录。
 //
 // 它不是缓存，而是**所有权边界**：`uninstall` 按清单逐条 unlink，`update` 按
@@ -185,14 +185,16 @@ func IsTemplateModified(cwd, relativePath string, hashes TemplateHashes) bool {
 // 每一条都对应一类「本工具写得出、但**不是**模板，因而绝不该持有 uninstall
 // 删除授权」的文件：
 //   - `.template-hashes.json` / `.version`：清单自身与版本戳，哈希自身是自指。
-//   - `workspace/` `tasks/`：用户写的规范、任务 PRD、journal——这些是产品存在的
-//     理由，绝不能因为「匹配了模板」被覆盖。
-//   - `.trellis/spec/`：init 铺的是骨架，之后由用户定制。
+//   - `workspace/` `tasks/` `sessions/`：用户写的规范、任务 PRD、journal、逐会话
+//     记录——这些是产品存在的理由，绝不能因为「匹配了模板」被覆盖。`sessions/`
+//     尤其如此：它是会话记忆的权威存储，进了清单就会在 update 的「不再分发」差集
+//     里被误报为孤儿（需求规格 §55.3）。
+//   - `.specrune/spec/`：init 铺的是骨架，之后由用户定制。
 //   - `tasks/` 里的 `.current-task`：运行时指针，每次切换任务都在变。
-//   - `.specrune/` / `.runtime/`：本工具写的**运行时状态**——注入快照与索引，
-//     宿主会话与 shell 票据的本地镜像。两者都在 `.trellis/.gitignore` 里被标成
+//   - `.state/` / `.runtime/`：本工具写的**运行时状态**——注入快照与索引，
+//     宿主会话与 shell 票据的本地镜像。两者都在 `.specrune/.gitignore` 里被标成
 //     机器本地、丢了可重建。它们必须排除，理由与 `.current-task` 同源而不是与
-//     `workspace/` 同源：`InitializeHashes` 对 `.trellis/` 是无差别递归扫描，
+//     `workspace/` 同源：`InitializeHashes` 对 `.specrune/` 是无差别递归扫描，
 //     实测一次 init 就能把它们扫进来（实测 7 条里 3 条）。而 update 的三向合并
 //     只对模板集合的 key 求值，对它们一个都求不到——于是清单凭空多出上百条
 //     归属不可追溯的条目，剪枝时逐条报告能把真正的孤儿一起盖掉。
@@ -203,10 +205,11 @@ var hashExcludePatterns = []string{
 	".developer",
 	"workspace/",
 	"tasks/",
+	"sessions/",
 	".current-task",
-	".trellis/spec/",
+	".specrune/spec/",
 	".backup-",
-	".specrune/",
+	".state/",
 	".runtime/",
 }
 
@@ -242,17 +245,17 @@ type InitializeHashesOptions struct {
 //     平台运行时数据收进清单，uninstall 逐条 unlink 就删掉了聊天记录。
 //     改成「只记本次写出的」之后，用户放在同一目录里的文件永远不会被记。
 //
-//   - **`.trellis/`** 仍然递归扫描，而它不是冗余：上面那一段显式跳过 `.trellis/`，
+//   - **`.specrune/`** 仍然递归扫描，而它不是冗余：上面那一段显式跳过 `.specrune/`，
 //     所以 workflow.md / config.yaml 的清单条目**只可能**从这里来。这两条正是
 //     update 三向合并的基线（条目没了，用户改过的 workflow.md 只能落 Conflict
 //     而非 AutoUpdate），收窄扫描源等于删掉基线。
 //
 //     但要说准「保住的是什么」：保住的是**这两个条目的来源**，不是「盲扫整体是
 //     合并基线」。`AnalyzeChanges` 的分类循环只遍历 templates 的 key，
-//     `.trellis/` 下不在模板集合里的键对三向合并一个值都求不出来——那类键的归属
+//     `.specrune/` 下不在模板集合里的键对三向合并一个值都求不出来——那类键的归属
 //     由剪枝判据（`PruneOrphanManifestKeys`）回答，与本扫描无关。
 //
-//     扫描进来的其余条目靠归属判据收口：uninstall 对整个 `.trellis/` 整树删除，
+//     扫描进来的其余条目靠归属判据收口：uninstall 对整个 `.specrune/` 整树删除，
 //     清单准不准不影响数据丢失，但会影响**对外措辞是否诚实**——把用户自己的文件
 //     列成「本工具生成的受管条目」就是这条链上的产物。
 func InitializeHashes(cwd string, options InitializeHashesOptions) (int, error) {
@@ -263,7 +266,7 @@ func InitializeHashes(cwd string, options InitializeHashesOptions) (int, error) 
 
 	if options.TrackedPaths != nil {
 		for rel := range options.TrackedPaths {
-			// `.trellis/` 由下面的递归扫描负责，不要重复计入。
+			// `.specrune/` 由下面的递归扫描负责，不要重复计入。
 			if rel == DirWorkflow || strings.HasPrefix(rel, DirWorkflow+"/") {
 				continue
 			}

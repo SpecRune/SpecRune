@@ -90,7 +90,7 @@ func dropSummary(dropped []trellis.DispatchDrop) string {
 	if len(dropped) == 0 {
 		return "无裁剪"
 	}
-	const prefix = ".trellis/spec/"
+	const prefix = trellis.DirWorkflow + "/" + trellis.DirSpec + "/"
 	var other int
 	counts := map[string]int{}
 	var order []string
@@ -128,7 +128,7 @@ func (a *App) dispatchHelp() {
   specrune dispatch <slug> [--task <ref>] [--package <pkg,...>]
 
 为一次 research 派发落底单：core 记录塞给调查员的完整输入清单
-（一次真实编译的实际条目 + git rev），落 .trellis/tasks/<task>/.dispatch/
+（一次真实编译的实际条目 + git rev），落 .specrune/tasks/<task>/.dispatch/
 <slug>.json。与报告头部的证据卡（§47.1 调查员自报）构成两本账。
 同 slug 重复派发覆盖前单。
 

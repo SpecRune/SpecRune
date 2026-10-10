@@ -13,7 +13,7 @@ import (
 //
 // 本文件承载 spec 树的全部 CI 闸门：悬空引用检查（CheckSpecRefs + IsExampleRef）
 // + 体量预算（spec 文件大小 / 活跃任务清单条目文件大小）。
-// 本测试读的是 **module 外**的真实规格树（仓库根 .trellis/spec/ 与
+// 本测试读的是 **module 外**的真实规格树（仓库根 .specrune/spec/ 与
 // docs/需求规格.md，repoRoot = 包目录回退三级）。go test 的结果缓存只复核
 // module 内的文件——cmd/go 的 computeTestInputsID 对 testlog 里模块外的
 // open/stat 条目直接跳过——所以「只改规格、不改 Go 代码」时，裸
@@ -36,7 +36,7 @@ import (
 const gateTestPrefix = "TestSpecCheckGate"
 
 // TestSpecCheckGateIsGreen 是需求规格 §12 的 CI 闸门：拿**本仓真实**的
-// `.trellis/spec/` 与 `docs/需求规格.md` 跑 CheckSpecRefs，随 `task test`
+// `.specrune/spec/` 与 `docs/需求规格.md` 跑 CheckSpecRefs，随 `task test`
 // 自动执行。
 //
 // 病根与单一机制（design.md D1）：此前 CheckSpecRefs 只有 speccheck_test.go
@@ -47,13 +47,13 @@ const gateTestPrefix = "TestSpecCheckGate"
 // 只读测试：CheckSpecRefs 对 repoRoot 只读不写，不需要清理。
 func TestSpecCheckGateIsGreen(t *testing.T) {
 	// go test 以包目录（core/internal/trellis）为 cwd，回退三级到仓库根；
-	// 两级落在 core/ 上，那儿没有 .trellis。与本包 breadcrumb_content_test.go
+	// 两级落在 core/ 上，那儿没有 .specrune。与本包 breadcrumb_content_test.go
 	// 的 installedBlocks、workflow_consistency_test.go 的 installedWorkflowMD
 	// 同一锚点约定。
 	root := filepath.Join("..", "..", "..")
 
 	// 锚点自证（design.md D2）：先证明「树真的在这」，再谈校验结果。
-	// 标记缺失必须 t.Fatal 而不是 t.Skip——`.trellis/spec/` 或需求规格被
+	// 标记缺失必须 t.Fatal 而不是 t.Skip——`.specrune/spec/` 或需求规格被
 	// 改名/移动时，跳过会让闸门无声熄灭，复刻本任务要消灭的「靠人记得跑」
 	// 失效形态。找不到树本身就是锚点契约被破坏的信号。
 	// 两条标记分别对应 CheckSpecRefs 的两类输入：规格树（路径与 index 检查）
@@ -178,7 +178,7 @@ func TestSpecCheckGateNamesMatchRunnerRegex(t *testing.T) {
 	}
 }
 
-// TestSpecCheckGateSpecFilesFitMaxFileBytes 检查 .trellis/spec/**/*.md 每个文件
+// TestSpecCheckGateSpecFilesFitMaxFileBytes 检查 .specrune/spec/**/*.md 每个文件
 // 不超过 DefaultContextInjectionMaxFileBytes（32768）。不引入新的魔数上限——
 // 判据与运行时注入预算同源（config.go:18）。
 //
@@ -208,7 +208,7 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes(t *testing.T) {
 			return nil
 		}
 		if info.Size() > int64(cap) {
-			rel, _ := filepath.Rel(filepath.Join(root, ".trellis"), path)
+			rel, _ := filepath.Rel(filepath.Join(root, ".specrune"), path)
 			offenders = append(offenders, fmt.Sprintf("%s  %d B  (触顶 %d B)",
 				rel, info.Size(), cap))
 		}
@@ -234,7 +234,7 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
 	root := t.TempDir()
 	cap := DefaultContextInjectionMaxFileBytes
 
-	specDir := filepath.Join(root, ".trellis", "spec", "backend")
+	specDir := filepath.Join(root, ".specrune", "spec", "backend")
 	if err := os.MkdirAll(specDir, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	specRoot := filepath.Join(root, ".trellis", "spec")
+	specRoot := filepath.Join(root, ".specrune", "spec")
 	var found bool
 	err := filepath.Walk(specRoot, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -266,7 +266,7 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
 	}
 }
 
-// TestSpecCheckGateActiveManifestsFitBudget 检查活跃任务（.trellis/tasks/*/）的
+// TestSpecCheckGateActiveManifestsFitBudget 检查活跃任务（.specrune/tasks/*/）的
 // implement.jsonl / check.jsonl 每个条目指向的文件不超过
 // DefaultContextInjectionMaxFileBytes（32768）。
 // 只扫活跃任务，不扫 archive/——归档清单不再参与注入（design.md §5）。
@@ -276,11 +276,11 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
 //   - 红侧（TestSpecCheckGateActiveManifestsFitBudget_Fixture）：故意超限条目被检测到
 func TestSpecCheckGateActiveManifestsFitBudget(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	tasksDir := filepath.Join(root, ".trellis", "tasks")
+	tasksDir := filepath.Join(root, ".specrune", "tasks")
 
 	tasksEntries, err := os.ReadDir(tasksDir)
 	if err != nil {
-		t.Fatalf("读 .trellis/tasks/ 失败: %v", err)
+		t.Fatalf("读 .specrune/tasks/ 失败: %v", err)
 	}
 
 	cap := DefaultContextInjectionMaxFileBytes
@@ -343,7 +343,7 @@ func TestSpecCheckGateActiveManifestsFitBudget_Fixture(t *testing.T) {
 	root := t.TempDir()
 	cap := DefaultContextInjectionMaxFileBytes
 
-	targetDir := filepath.Join(root, ".trellis", "spec")
+	targetDir := filepath.Join(root, ".specrune", "spec")
 	if err := os.MkdirAll(targetDir, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -353,18 +353,18 @@ func TestSpecCheckGateActiveManifestsFitBudget_Fixture(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	taskDir := filepath.Join(root, ".trellis", "tasks", "fixture-task")
+	taskDir := filepath.Join(root, ".specrune", "tasks", "fixture-task")
 	if err := os.MkdirAll(taskDir, 0755); err != nil {
 		t.Fatal(err)
 	}
 	manifestPath := filepath.Join(taskDir, "implement.jsonl")
-	relTarget := filepath.Join(".trellis", "spec", "oversized.md")
+	relTarget := filepath.Join(".specrune", "spec", "oversized.md")
 	manifestLine := fmt.Sprintf(`{"file":%q,"reason":"fixture"}`, relTarget)
 	if err := os.WriteFile(manifestPath, []byte(manifestLine+"\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
-	tasksDir := filepath.Join(root, ".trellis", "tasks")
+	tasksDir := filepath.Join(root, ".specrune", "tasks")
 	tasksEntries, err := os.ReadDir(tasksDir)
 	if err != nil {
 		t.Fatal(err)

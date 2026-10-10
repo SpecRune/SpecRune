@@ -8,7 +8,7 @@ platform has no session-start hook.
 
 ## Step 1: Current state
 
-Identity, git status, the session's bound task, and the journal location:
+Identity, git status, and the session's bound task:
 
 ```bash
 specrune context
@@ -31,13 +31,13 @@ skill for which to reach for.
 
 ## Step 3: Workflow overview
 
-The phase index and request triage rules parsed from `.trellis/workflow.md`:
+The phase index and request triage rules parsed from `.specrune/workflow.md`:
 
 ```bash
 specrune context --mode phase
 ```
 
-The full guide lives in `.trellis/workflow.md` (read on demand).
+The full guide lives in `.specrune/workflow.md` (read on demand).
 
 ## Step 4: Spec indexes
 
@@ -47,8 +47,8 @@ you expect to touch:
 ```bash
 specrune packages
 specrune specs
-cat .trellis/spec/<package>/<layer>/index.md   # for each relevant layer
-cat .trellis/spec/guides/index.md              # cross-cutting guides
+cat .specrune/spec/<package>/<layer>/index.md   # for each relevant layer
+cat .specrune/spec/guides/index.md              # cross-cutting guides
 ```
 
 Index files point at the concrete guideline docs; the index is not the
@@ -105,6 +105,6 @@ From Step 1 you know the bound task and its status:
 | Stuck / fixed the same bug multiple times | `specrune-break-loop` |
 | Learned something worth capturing | `specrune-update-spec` |
 
-Each step's full text lives in `.trellis/workflow.md`; load one on demand with
+Each step's full text lives in `.specrune/workflow.md`; load one on demand with
 `specrune context --mode phase --step N.N`. The per-turn breadcrumb names the
 skill to load for whichever phase you are in.

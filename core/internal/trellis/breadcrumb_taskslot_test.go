@@ -72,15 +72,15 @@ func tddSlotBlocks() []taskSlotBlock {
 // writeSlotWorkflowMD 把一份 workflow.md 落进临时仓库，返回仓库根与读回的 Workflow。
 //
 // 刻意把 root 一起返回而不是让调用方从 w.Path 反推：那条路要么少一层
-// Dir（落在 .trellis/ 上）要么多一层（跑到临时目录的父目录上），而本文件
+// Dir（落在 .specrune/ 上）要么多一层（跑到临时目录的父目录上），而本文件
 // 有一处要拿 root 建真任务——错了就是「用例看着绿、其实在别处建了仓库」。
 func writeSlotWorkflowMD(t *testing.T, content string) (string, *Workflow) {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, ".trellis"), 0o700); err != nil {
-		t.Fatalf("建 .trellis 失败: %v", err)
+	if err := os.MkdirAll(filepath.Join(root, ".specrune"), 0o700); err != nil {
+		t.Fatalf("建 .specrune 失败: %v", err)
 	}
-	path := filepath.Join(root, ".trellis", "workflow.md")
+	path := filepath.Join(root, ".specrune", "workflow.md")
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatalf("写 workflow.md 失败: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestBreadcrumbKeepsSlotWhenTaskIDEmpty(t *testing.T) {
 // 一条把 `active.TaskRef` 误当 TaskID 的接线照样绿。
 //
 // 这条用例有真实判别力：`CreateTask` 把 `task.json` 的 `id` 写成**裸 slug**，
-// 而 `TaskRef` 是带日期前缀与 `.trellis/tasks/` 前缀的目录引用。两者字面不同，
+// 而 `TaskRef` 是带日期前缀与 `.specrune/tasks/` 前缀的目录引用。两者字面不同，
 // 所以「正文填的是哪个」能被断言区分开。frontmatter 里的 `id` 若被改回目录名
 // （或反过来），这条会当场变红。
 func TestBreadcrumbBodyCarriesRealBreadcrumbID(t *testing.T) {

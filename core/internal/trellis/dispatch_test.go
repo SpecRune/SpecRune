@@ -13,8 +13,8 @@ import (
 
 func TestDispatchHappyPath(t *testing.T) {
 	root, taskDir := compileFixture(t, "disp")
-	writeSpecFile(t, root, ".trellis/spec/backend/g1.md", "# 规范一\n")
-	writeSpecFile(t, root, ".trellis/spec/backend/g2.md", "# 规范二\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/g1.md", "# 规范一\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/g2.md", "# 规范二\n")
 
 	got, err := Dispatch(root, taskDir, "auth-flow", nil)
 	if err != nil {
@@ -59,13 +59,13 @@ func TestDispatchHappyPath(t *testing.T) {
 
 func TestDispatchOverwriteSameSlug(t *testing.T) {
 	root, taskDir := compileFixture(t, "disp2")
-	writeSpecFile(t, root, ".trellis/spec/backend/g1.md", "# 规范一\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/g1.md", "# 规范一\n")
 
 	if _, err := Dispatch(root, taskDir, "s", nil); err != nil {
 		t.Fatal(err)
 	}
 	// 补发场景：第二轮派发前 spec 又多了一份——覆盖后底单必须是新一轮的账。
-	writeSpecFile(t, root, ".trellis/spec/backend/g2.md", "# 规范二\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/g2.md", "# 规范二\n")
 	over, err := Dispatch(root, taskDir, "s", nil)
 	if err != nil {
 		t.Fatal(err)

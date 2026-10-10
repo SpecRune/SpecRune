@@ -455,7 +455,7 @@ interface ToolEvent {
   input?: unknown;
 }
 
-// resolveRepoRoot 从起点目录向上找 `.trellis`。
+// resolveRepoRoot 从起点目录向上找 `.specrune`。
 //
 // OpenCode 的项目目录不保证是仓库根（从子目录启动、monorepo），直接把 cwd
 // 当 repoRoot 会让注入桥回答「这不是一个 SpecRune 项目」——注入静默消失，
@@ -466,7 +466,7 @@ function resolveRepoRoot(baseDir: string): string {
   const start = process.env["SPECRUNE_REPO"] || baseDir;
   let dir = path.resolve(start);
   for (;;) {
-    if (existsSync(path.join(dir, ".trellis"))) return dir;
+    if (existsSync(path.join(dir, ".specrune"))) return dir;
     const parent = path.dirname(dir);
     if (parent === dir) return path.resolve(start);
     dir = parent;
@@ -624,7 +624,7 @@ function parseTaskSubcommands(command: string): Array<{ name: string; task_ref?:
 // writeShellTicket 在 shell 工具执行前写一张 30 秒票据。
 //
 // 字段与 TTL 必须与 Go 侧 lookupShellTicketContextKey 的读取逻辑逐项一致
-// （.trellis/.runtime/shell-tickets/*.json，TTL 30 秒与 ShellTicketTTLSeconds
+// （.specrune/.runtime/shell-tickets/*.json，TTL 30 秒与 ShellTicketTTLSeconds
 // 对齐）。任何一步失败都静默退化为「无身份」——那是 task start 会显式报错的
 // 状态，不是崩溃状态。
 function writeShellTicket(ev: ToolEvent, repoRoot: string): void {
@@ -635,9 +635,9 @@ function writeShellTicket(ev: ToolEvent, repoRoot: string): void {
     const subs = parseTaskSubcommands(input.command);
     if (subs.length === 0) return; // 没有会话敏感的命令就不需要桥接
     // 非 SpecRune 仓库不落任何文件：不能因为装了 OpenCode 就在每个项目里
-    // 制造 .trellis/。
-    if (!existsSync(path.join(repoRoot, ".trellis"))) return;
-    const dir = path.join(repoRoot, ".trellis", ".runtime", "shell-tickets");
+    // 制造 .specrune/。
+    if (!existsSync(path.join(repoRoot, ".specrune"))) return;
+    const dir = path.join(repoRoot, ".specrune", ".runtime", "shell-tickets");
     mkdirSync(dir, { recursive: true });
     const now = Date.now() / 1000;
     const ticket = {

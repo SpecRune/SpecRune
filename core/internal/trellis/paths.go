@@ -1,27 +1,28 @@
 // Package trellis 实现与上游 Trellis 完全兼容的数据层。
 //
-// 兼容性是硬要求：本包读取 `.trellis/` 下的全部文件格式，且**不修改**
-// 上游字段。所有自有扩展数据写入独立命名空间 `.trellis/.specrune/`。
+// 兼容性是硬要求：本包读取 `.specrune/` 下的全部文件格式，且**不修改**
+// 上游字段。所有自有扩展数据写入独立命名空间 `.specrune/.state/`。
 //
 // 对齐的格式（逐项来自上游源码）：
 //
-//	.trellis/config.yaml                     配置（session_commit_message / packages / ...）
-//	.trellis/.version                        项目版本号
-//	.trellis/.developer                      gitignore 的开发者身份（name=<x>）
-//	.trellis/workflow.md                     工作流定义 + [workflow-state:*] 面包屑块
-//	.trellis/spec/<pkg>/<layer>/index.md     规范索引（纯 markdown，无 frontmatter）
-//	.trellis/spec/guides/index.md            跨包思考指南
-//	.trellis/tasks/<MM-DD-slug>/task.json    任务元数据
-//	.trellis/tasks/<MM-DD-slug>/prd.md       需求
-//	.trellis/tasks/<MM-DD-slug>/design.md    技术设计（可选）
-//	.trellis/tasks/<MM-DD-slug>/implement.md 执行计划（可选）
-//	.trellis/tasks/<MM-DD-slug>/implement.jsonl  规范清单 {"file":..,"reason":..}
-//	.trellis/tasks/<MM-DD-slug>/check.jsonl      同上
-//	.trellis/tasks/<MM-DD-slug>/research/*.md    调研产物
-//	.trellis/tasks/archive/<YYYY-MM>/...         归档
-//	.trellis/workspace/<dev>/index.md            个人索引
-//	.trellis/workspace/<dev>/journal-N.md        会话日志
-//	.trellis/.runtime/sessions/<key>.json        会话级活跃任务指针
+//	.specrune/config.yaml                     配置（session_commit_message / packages / ...）
+//	.specrune/.version                        项目版本号
+//	.specrune/.developer                      gitignore 的开发者身份（name=<x>）
+//	.specrune/workflow.md                     工作流定义 + [workflow-state:*] 面包屑块
+//	.specrune/spec/<pkg>/<layer>/index.md     规范索引（纯 markdown，无 frontmatter）
+//	.specrune/spec/guides/index.md            跨包思考指南
+//	.specrune/tasks/<MM-DD-slug>/task.json    任务元数据
+//	.specrune/tasks/<MM-DD-slug>/prd.md       需求
+//	.specrune/tasks/<MM-DD-slug>/design.md    技术设计（可选）
+//	.specrune/tasks/<MM-DD-slug>/implement.md 执行计划（可选）
+//	.specrune/tasks/<MM-DD-slug>/implement.jsonl  规范清单 {"file":..,"reason":..}
+//	.specrune/tasks/<MM-DD-slug>/check.jsonl      同上
+//	.specrune/tasks/<MM-DD-slug>/research/*.md    调研产物
+//	.specrune/tasks/archive/<YYYY-MM>/...         归档
+//	.specrune/sessions/<id>.md                    逐会话权威记录（需求规格 §51）
+//	.specrune/workspace/<dev>/index.md            个人索引（旧；由 import 迁移为记录 §54）
+//	.specrune/workspace/<dev>/journal-N.md        会话日志（旧；由 import 迁移为记录 §54）
+//	.specrune/.runtime/sessions/<key>.json        会话级活跃任务指针
 package trellis
 
 import (
@@ -29,13 +30,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 )
 
 // 目录与文件名常量（与上游 paths.py 逐字对齐）。
 const (
-	DirWorkflow  = ".trellis"
+	DirWorkflow  = ".specrune"
 	DirWorkspace = "workspace"
 	DirTasks     = "tasks"
 	DirArchive   = "archive"
@@ -60,8 +60,15 @@ const (
 	DirRuntime   = ".runtime"
 	DirSessions  = "sessions"
 	DirResearch  = "research"
-	DirSpecrune  = ".specrune"
+	DirState     = ".state"
 	DirSnapshots = "snapshots"
+
+	// LegacyDirWorkflow 是分叉前的元数据根目录名（需求规格 §52）。运行期不再
+	// 识别它；只有 `import` 的统一迁移入口会读它一次。
+	LegacyDirWorkflow = ".trellis"
+	// LegacyDirInternal 是旧根下的内部状态子目录名。Phase 1 起新的内部状态
+	// 子目录改名 DirState（`.state`），旧根里的仍是这个值。
+	LegacyDirInternal = ".specrune"
 
 	// EnvDeveloper 是覆盖开发者身份的环境变量（优先级高于 .developer 文件）。
 	EnvDeveloper = "TRELLIS_DEVELOPER"
@@ -71,9 +78,9 @@ const (
 
 // DeveloperHint 与上游保持一致，让「未初始化」的错误自带修复路径。
 const DeveloperHint = "  或者设置环境变量 " + EnvDeveloper + "=<你的名字>。\n" +
-	"  注意：`.trellis/.developer` 是 gitignore 的——git worktree 不会继承它。"
+	"  注意：`.specrune/.developer` 是 gitignore 的——git worktree 不会继承它。"
 
-// FindRepoRoot 从 start 向上寻找包含 `.trellis/` 的目录。
+// FindRepoRoot 从 start 向上寻找包含 `.specrune/` 的目录。
 //
 // 找不到时返回 start（而不是报错），与上游一致：非 Trellis 项目下
 // 各命令会各自给出更具体的提示。
@@ -84,7 +91,7 @@ const DeveloperHint = "  或者设置环境变量 " + EnvDeveloper + "=<你的�
 //     走到 `C:\`（或 `/`）时循环直接结束，根目录压根不作为候选参与判定，随后
 //     回退到 `Path.cwd()`。早先本函数的实现是在 `parent == cur` 时 `return cur`，
 //     于是「在一个还没初始化的目录里跑 init」会一路退到 `C:\` 并如实返回它——
-//     init 据此把 `.trellis/` 和 `.pi/` 写进了盘根。这是个静默的破坏性缺陷：
+//     init 据此把 `.specrune/` 和 `.pi/` 写进了盘根。这是个静默的破坏性缺陷：
 //     命令退出码是 0，输出还写着「已初始化: C:\」。
 //
 //  2. **回退目标是起点，不是停下的那一层**。两者在「逐级向上找到根」的场景里
@@ -172,13 +179,13 @@ func caseLookupDir(dir, name string) string {
 	return name
 }
 
-// WorkflowDir 返回 `.trellis` 的绝对路径。
+// WorkflowDir 返回 `.specrune` 的绝对路径。
 func WorkflowDir(repoRoot string) string { return filepath.Join(repoRoot, DirWorkflow) }
 
 // IsFilesystemRoot 判断 p 是否为文件系统根（Windows 的 `C:\`、POSIX 的 `/`）。
 //
 // 存在的唯一目的是给破坏性写入加一道闸门。`FindRepoRoot` 已经不会返回根目录，
-// 但「把 `.trellis/` 铺进 `C:\`」这种事的代价是不可逆的，值得用两行代码挡住第二次。
+// 但「把 `.specrune/` 铺进 `C:\`」这种事的代价是不可逆的，值得用两行代码挡住第二次。
 //
 // 先绝对化再判断：否则 `.` 这种相对路径会被 Clean 成 `.`，而 `Dir(".") == "."`，
 // 于是当前目录被误判成盘根，init 直接拒绝服务。
@@ -194,15 +201,15 @@ func IsFilesystemRoot(p string) bool {
 	return filepath.Dir(clean) == clean
 }
 
-// TasksDir 返回 `.trellis/tasks`。
+// TasksDir 返回 `.specrune/tasks`。
 func TasksDir(repoRoot string) string { return filepath.Join(repoRoot, DirWorkflow, DirTasks) }
 
-// ArchiveDir 返回 `.trellis/tasks/archive`。
+// ArchiveDir 返回 `.specrune/tasks/archive`。
 func ArchiveDir(repoRoot string) string {
 	return filepath.Join(TasksDir(repoRoot), DirArchive)
 }
 
-// SpecDir 返回 `.trellis/spec`（可选带包名）。
+// SpecDir 返回 `.specrune/spec`（可选带包名）。
 func SpecDir(repoRoot, pkg string) string {
 	base := filepath.Join(repoRoot, DirWorkflow, DirSpec)
 	if pkg != "" {
@@ -211,14 +218,14 @@ func SpecDir(repoRoot, pkg string) string {
 	return base
 }
 
-// SpecruneDir 返回自有命名空间 `.trellis/.specrune`。
+// SpecruneDir 返回自有命名空间 `.specrune/.state`。
 //
 // 与上游数据物理隔开：任何时刻整目录删除都不会影响规范与任务。
 func SpecruneDir(repoRoot string) string {
-	return filepath.Join(repoRoot, DirWorkflow, DirSpecrune)
+	return filepath.Join(repoRoot, DirWorkflow, DirState)
 }
 
-// SessionsDir 返回 `.trellis/.runtime/sessions`（会话级活跃任务指针）。
+// SessionsDir 返回 `.specrune/.runtime/sessions`（会话级活跃任务指针）。
 func SessionsDir(repoRoot string) string {
 	return filepath.Join(repoRoot, DirWorkflow, DirRuntime, DirSessions)
 }
@@ -264,60 +271,10 @@ func WorkspaceDir(repoRoot string) string {
 	return filepath.Join(repoRoot, DirWorkflow, DirWorkspace, dev)
 }
 
-// CountLines 统计文件行数；文件不存在返回 0。
-func CountLines(path string) int {
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
-		return 0
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return 0
-	}
-	if len(raw) == 0 {
-		return 0
-	}
-	n := strings.Count(string(raw), "\n")
-	if !strings.HasSuffix(string(raw), "\n") {
-		n++
-	}
-	return n
-}
-
-// ActiveJournalFile 返回编号最大的 journal-N.md。
-func ActiveJournalFile(repoRoot string) string {
-	dir := WorkspaceDir(repoRoot)
-	if dir == "" {
-		return ""
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return ""
-	}
-	best, bestNum := "", -1
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasPrefix(e.Name(), FileJournal) || !strings.HasSuffix(e.Name(), ".md") {
-			continue
-		}
-		stem := strings.TrimSuffix(e.Name(), ".md")
-		m := journalTrailingRe.FindStringSubmatch(stem)
-		if m == nil {
-			continue
-		}
-		if n, err := strconv.Atoi(m[1]); err == nil && n > bestNum {
-			bestNum, best = n, e.Name()
-		}
-	}
-	if best == "" {
-		return ""
-	}
-	return filepath.Join(dir, best)
-}
-
 // NormalizeTaskRef 把任务引用规范为仓库内 POSIX 相对路径。
 //
-// 规则（对齐上游）：去掉 `./` 前缀；裸名字补成 `.trellis/tasks/<name>`；
-// 已是 `.trellis/...` 的保持原样；绝对路径原样保留。
+// 规则（对齐上游）：去掉 `./` 前缀；裸名字补成 `.specrune/tasks/<name>`；
+// 已是 `.specrune/...` 的保持原样；绝对路径原样保留。
 func NormalizeTaskRef(ref string) string {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
@@ -340,7 +297,7 @@ func NormalizeTaskRef(ref string) string {
 //
 // 这是唯一的收敛点：所有读取活跃任务的路径都要经过这里。
 // 上游在此处修过一个真实漏洞——引用会经过会话指针往返，`..` 段
-// 得以存活，于是 `task.py start .trellis/tasks/../../../elsewhere`
+// 得以存活，于是 `task.py start .specrune/tasks/../../../elsewhere`
 // 既能改写外部目录的 task.json，又会把它的文件喂给模型。
 func ResolveTaskRef(ref, repoRoot string) (string, error) {
 	norm := NormalizeTaskRef(ref)
@@ -380,7 +337,7 @@ func ResolveTaskRef(ref, repoRoot string) (string, error) {
 	if within(resolved, realRoot) {
 		return resolved, nil
 	}
-	// `.trellis` 本身可能是指向外部的符号链接（上游 #567）：
+	// `.specrune` 本身可能是指向外部的符号链接（上游 #567）：
 	// 此时 workflow 目录的真实位置是第二个合理的包含基准。
 	realWorkflow := realRoot
 	if w, err := filepath.EvalSymlinks(WorkflowDir(root)); err == nil {
@@ -395,7 +352,7 @@ func ResolveTaskRef(ref, repoRoot string) (string, error) {
 // resolveForContainment 把路径落地成真实位置，供「包含判定」使用。
 //
 // 规则不是「路径包含」，而是「**先取绝对路径，再解析符号链接，最后词法包含**」：
-// `.trellis` 本身可能指向仓库外的共享存储（上游 #567），不解析就等于拿
+// `.specrune` 本身可能指向仓库外的共享存储（上游 #567），不解析就等于拿
 // 链接名去比真实位置，结论必错。
 //
 // **「Abs 先于 Eval」是契约，调换顺序就是回归。** `filepath.EvalSymlinks`

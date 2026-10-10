@@ -24,7 +24,7 @@ import (
 //  2. 为什么某个规范没被注入？（Dropped 带原因，Limits 带预算）
 //  3. 上一轮的注入块变了吗？（Hash + Stable，直接对应前缀缓存是否失效）
 //
-// 落盘位置在 `.trellis/.specrune/` 这个自有命名空间里：整目录删除都不会
+// 落盘位置在 `.specrune/.state/` 这个自有命名空间里：整目录删除都不会
 // 影响规范与任务，所以它是「可丢弃的观测数据」，而不是状态。
 
 const (
@@ -429,11 +429,6 @@ func pruneSnapshotFiles(repoRoot string) {
 	for _, n := range names[:len(names)-MaxSnapshotFiles] {
 		_ = os.Remove(filepath.Join(dir, n))
 	}
-}
-
-// CountSnapshots 返回磁盘上的快照数量。
-func CountSnapshots(repoRoot string) int {
-	return len(readSnapshotIndex(repoRoot).Items)
 }
 
 // =============================================================================

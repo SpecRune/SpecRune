@@ -153,7 +153,7 @@ func (a *App) runUpgrade(checkOnly bool, deps upgradeDeps) error {
 	tmpPath = ""
 
 	a.ui().OKf("已升级: %s -> %s", local, latest)
-	a.ui().Warn("如本仓 .trellis/ 模板需要同步，请运行 specrune update")
+	a.ui().Warn("如本仓 .specrune/ 模板需要同步，请运行 specrune update")
 	return nil
 }
 
@@ -289,7 +289,7 @@ func resolveExePath(deps upgradeDeps) (string, error) {
 // downloadAsset 把资产下载到目标同目录的临时文件（§29.2），返回临时路径。
 func (a *App) downloadAsset(deps upgradeDeps, asset *ghAsset, exePath string) (string, error) {
 	tmpPath := filepath.Join(filepath.Dir(exePath),
-		fmt.Sprintf(".specrune.upgrade.%d.tmp", os.Getpid()))
+		fmt.Sprintf(".state.upgrade.%d.tmp", os.Getpid()))
 
 	if err := downloadToFile(deps, asset.URL, tmpPath); err != nil {
 		_ = os.Remove(tmpPath)
