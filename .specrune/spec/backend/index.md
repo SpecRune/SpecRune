@@ -62,6 +62,10 @@ JS 语义原语 → `jscompat-primitives.md`；归档时的决策回写 → `dec
    会话记录、历史任务记录）；完整理由不进 spec 正文。
 3. **指针必须能定位**——文件路径 + 章节，不能只写「详见决策记录」。
 
+**取代关系**：code-spec 块被取代时，按 req:write-time-conflict#write-time-contract 写取代行
+——新块内 `取代：req:backend/<file>#<slug>`，旧块改成 `req:` 指针或加墓碑；写入前的检索与
+判定（R1/R2）同该节。**backend 内部引用带层前缀**，取代行照此写。
+
 `specrune spec check` 会校验：`index.md` 清单指向的文件都存在、本层全部 `.md` 都被清单收录
 （`index-orphan` 孤儿检测，req:consistency#index-orphan）、
 反引号里的路径 token 能解析、`req:` 前缀标记解析到 `.specrune/spec/<layer>/` 里存在的 `{#slug}`

@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/requirements/consistency.md", "reason": "核对新增 {#write-time-conflict-check} 的判据/校验矩阵/非目标是否与 {#spec-ref-check} 一致"}
+{"file": ".specrune/spec/requirements/index.md", "reason": "核对写作规范改动与锚点约定一致，且清单指向的 slug 真实存在"}
+{"file": ".specrune/spec/backend/index.md", "reason": "核对 backend 层指针不引入悬空 req:"}
+{"file": ".specrune/tasks/10-10-spec-write-time-conflict/prd.md", "reason": "逐条核对验收标准"}

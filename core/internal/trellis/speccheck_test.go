@@ -721,3 +721,30 @@ func TestParseIndexRefsRecognizesFileInventory(t *testing.T) {
 		t.Fatalf("`文件清单` 标题下的两个链接都应被解析，实际: %v", refs)
 	}
 }
+
+// 取代链的锚点同样受校验。req:write-time-conflict#write-time-contract 约定：新契约块内写一行
+// `取代：req:<file>#<slug>`（旧块改成指针或加墓碑）。这一行里的 `<file>#<slug>` 是一条
+// **普通 `req:` 标记**——所以它落在既有 anchor-ref 校验面上，无需新增闸门类别。
+//
+// 判据（负例 + 正例）：指向不存在的锚点 → 报 anchor-ref（死指针）；指向存在的 → 不报。
+// 这条负例是「取代行不是装饰、真的会被拦住」的证据；若有人把取代行改成别的形态
+// （例如不带 `req:` 前缀的散文），本用例会失去意义——故它同时是形态的回归锚。
+func TestSupersedesLineAnchorIsChecked(t *testing.T) {
+	root := writeCheckFixture(t)
+	// 夹具里 requirements/architecture.md 已有 {#architecture}，作为取代行的正例目标。
+	writeSpecFile(t, root, ".specrune/spec/requirements/supersede-fixture.md",
+		"# 取代夹具\n\n## 新契约 {#new-contract}\n\n"+
+			"取代：req:architecture#architecture。\n"+
+			"取代：req:architecture#ghost-contract。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindAnchor, "req:architecture#ghost-contract"); len(got) != 1 {
+		t.Fatalf("取代行指向不存在的锚点必须报 1 条 anchor-ref（死指针），实际: %+v", problems)
+	}
+	if got := findProblems(problems, RefKindAnchor, "req:architecture#architecture"); len(got) != 0 {
+		t.Fatalf("取代行指向存在的锚点不得报，实际: %+v", got)
+	}
+}

@@ -8,6 +8,16 @@
 > **锚点**：每个契约块标题带 `{#slug}`（文件内唯一，新增契约=新增块，不依赖追加位置）。
 > 引用写作 `req:<file>#<slug>`；跨层写 `req:backend/<file>#<slug>`。
 > 旧 `§N` 号只存在于 git 历史里，不再是解析路径。
+>
+> **写入前检索既有契约**：写新契约（或改既有块）前，先 `rg -n '<关键token>' .specrune/spec/`
+> 搜同一契约的现行描述，再 `specrune session log --grep '<关键token>'` 搜历史裁决；逐条判定
+> ——同题同规＝重复（改指针或扩写，不另起一块）、同题异规＝**冲突**（先裁决再写，不留两条
+> 现行描述）、同词异题＝放行。判据与处置见 req:write-time-conflict#write-time-contract。
+>
+> **取代关系显式化**：新块取代旧块时，新块内写一行 `取代：req:<file>#<slug>`（多个逗号
+> 分隔；跨层 `req:backend/<file>#<slug>`）；旧块改成 `req:` 指针，或在其顶部加一行
+> `> 已被 req:<file>#<slug> 取代（<日期>）；正文保留为历史。`。两处 `req:` 都受
+> req:consistency#spec-ref-check 的 anchor-ref 校验（指向不存在的锚点即红）。
 
 ## 文件清单（Guidelines Index）
 
@@ -25,6 +35,7 @@
 | [subagents.md](./subagents.md) | 子代理运输层多扩展兼容、Codex 宿主接入（req:subagents#subagent-transport-compat req:subagents#codex-host-integration） |
 | [consistency.md](./consistency.md) | 规格引用校验、孤儿检测、面包屑路由层、流程表面一致性（req:consistency#spec-ref-check req:consistency#index-orphan req:consistency#ref-coverage-rulings req:consistency#breadcrumb-routing req:consistency#workflow-surface-consistency） |
 | [runtime-artifact-example.md](./runtime-artifact-example.md) | 判据⑤：运行期产物目录示例的分类（req:runtime-artifact-example#runtime-artifact-example-rule） |
+| [write-time-conflict.md](./write-time-conflict.md) | 写入时的契约冲突检查与 supersedes 链（req:write-time-conflict#write-time-goal req:write-time-conflict#write-time-contract req:write-time-conflict#write-time-validation req:write-time-conflict#write-time-non-goals req:write-time-conflict#write-time-guard） |
 | [engineering.md](./engineering.md) | 上游缺陷修复清单、风险与未决项、Go 工程约束、命名核查、元数据根改名、import 迁移、journal 归并撤除（req:engineering#upstream-defect-fixes req:engineering#risk-and-open-items req:engineering#go-engineering-constraints req:engineering#naming-review req:engineering#metadata-root-rename req:engineering#import-unified-migration req:engineering#legacy-merge-union-removed） |
 
 ## 何时读
