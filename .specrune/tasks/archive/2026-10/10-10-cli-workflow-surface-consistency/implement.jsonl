@@ -1,0 +1,2 @@
+{"file":".specrune/spec/requirements/cli-contract.md","reason":"root-help-contract：根帮助意图映射必须指向真实命令形态"}
+{"file":".specrune/spec/requirements/cli-commands.md","reason":"-"}

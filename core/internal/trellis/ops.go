@@ -416,7 +416,7 @@ func designAlternativesGuidance(ref string) string {
 // ValidateProject 收集一个仓库的结构性问题。
 //
 // 返回空切片表示通过。检查项刻意是「会导致静默失效」的那些：
-// 缺 title/description 会在归档时才被拒，空清单会让子代理在零上下文下运行，
+// 缺 title/description 会让任务记录不完整，空清单会让子代理在零上下文下运行，
 // workflow.md 坏掉会让逐轮面包屑静默消失。
 func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 	var problems []string
@@ -487,10 +487,10 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 		problems = append(problems, fmt.Sprintf("task.json 读取失败: %v", lerr))
 	} else if t != nil {
 		if strings.TrimSpace(StripBlank(t.Title)) == "" || t.Title == "unknown" {
-			problems = append(problems, "缺少 title（归档时会被拒绝）")
+			problems = append(problems, "缺少 title（任务记录不完整）")
 		}
 		if StripBlank(t.Description()) == "" {
-			problems = append(problems, "缺少 description（归档时会被拒绝）")
+			problems = append(problems, "缺少 description（任务记录不完整）")
 		}
 		if t.Status == StatusInProgress {
 			empty := true
