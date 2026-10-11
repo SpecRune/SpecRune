@@ -360,6 +360,9 @@ func makeLegacyProject(t *testing.T) string {
 	write(".trellis/.version", "0.7.0-beta.3")
 	write(".trellis/config.yaml", "session_commit_message: \"x\"\n")
 	write(".trellis/tasks/01-01-demo/task.json", `{"id":"01-01-demo","name":"01-01-demo","status":"planning"}`)
+	// 任务清单含旧根前缀的 file 引用：随迁改写面（2026-10-11 补）。
+	write(".trellis/tasks/01-01-demo/implement.jsonl",
+		`{"file": ".trellis/spec/backend/disk-format.md", "reason": "磁盘格式契约"}`+"\n")
 	write(".trellis/.gitignore", ".developer\n.runtime/\n.specrune/\n")
 	write(".trellis/.specrune/snapshots/keep.json", "{}")
 	write(".trellis/.runtime/sessions/sess-1.json", `{"current_task":".trellis/tasks/01-01-demo","platform":"opencode"}`)
@@ -425,6 +428,17 @@ func TestImportLegacyMigration(t *testing.T) {
 	// 根 .gitattributes 的已废弃 journal 归并规则被撤除；文件仅含该规则 → 整体删除。
 	if _, err := os.Stat(filepath.Join(root, ".gitattributes")); !os.IsNotExist(err) {
 		t.Fatal("只含已废弃 journal 归并规则的 .gitattributes 应被删除")
+	}
+	// 任务清单的旧根前缀被改写（上下文注入按 file 找 spec，死路径=静默失效）。
+	mj, err := os.ReadFile(filepath.Join(root, ".specrune/tasks/01-01-demo/implement.jsonl"))
+	if err != nil {
+		t.Fatal("implement.jsonl 应已随任务树迁到 .specrune")
+	}
+	if !strings.Contains(string(mj), `"file": ".specrune/spec/backend/disk-format.md"`) {
+		t.Fatalf("清单 file 应改写为新根前缀:\n%s", mj)
+	}
+	if strings.Contains(string(mj), ".trellis/") {
+		t.Fatalf("清单不应残留旧根前缀:\n%s", mj)
 	}
 	// 根 .gitignore 改写。
 	gi, _ := os.ReadFile(filepath.Join(root, ".gitignore"))
