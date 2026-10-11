@@ -478,6 +478,13 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 			lg.log("改写 → %s", rel)
 		}
 	}
+	if rels, err := trellis.RewriteLegacyTaskManifests(root); err != nil {
+		lg.log("失败 → 任务清单改写: %v", err)
+	} else {
+		for _, rel := range rels {
+			lg.log("改写 → %s", rel)
+		}
+	}
 
 	// ---------------------------------------------------------- journal → 记录
 	// 旧 journal 逐块转成逐会话记录（Phase 3）。源 journal 转换后移除，

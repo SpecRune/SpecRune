@@ -212,6 +212,37 @@ func RewriteLegacyPlatformFiles(root string) ([]string, error) {
 // `.specrune/.current-task` 里的 `.trellis/` 前缀为 `.specrune/`。
 //
 // 这类指针在搬迁后若不修正会指向已不存在的旧根（本仓 Phase 1 曾因此绑定失配）。
+// RewriteLegacyTaskManifests 改写任务清单（implement.jsonl / check.jsonl）内的
+// `.trellis` 前缀引用：上下文注入按清单里的 file 路径找 spec 文件，旧根
+// 前缀在搬迁后指向不存在的路径——子代理零规范上下文、UI 显示死路径，
+// 且完全静默（fork 侧 525 处实测实证，2026-10-11）。只认 tasks 树下的
+// .jsonl（与研究产物/归档 md 的叙述性旧路径无关：那些是历史文字）。
+func RewriteLegacyTaskManifests(root string) ([]string, error) {
+	var changed []string
+	tasksDir := filepath.Join(root, DirWorkflow, DirTasks)
+	walkErr := filepath.WalkDir(tasksDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // 目录不存在等：空转
+		}
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
+			return nil
+		}
+		ok, rerr := rewriteFileToken(p, LegacyDirWorkflow, DirWorkflow)
+		if rerr != nil {
+			return rerr
+		}
+		if ok {
+			changed = append(changed, relPosix(root, p))
+		}
+		return nil
+	})
+	if walkErr != nil {
+		return changed, walkErr
+	}
+	sort.Strings(changed)
+	return changed, nil
+}
+
 func RewriteLegacyRuntimeRefs(root string) ([]string, error) {
 	var changed []string
 	runtimeDir := filepath.Join(root, DirWorkflow, DirRuntime)
