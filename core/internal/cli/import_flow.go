@@ -466,6 +466,13 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 			lg.log("改写 → %s", rel)
 		}
 	}
+	if rels, err := trellis.RewriteLegacyTaskManifests(root); err != nil {
+		lg.log("失败 → 任务清单改写: %v", err)
+	} else {
+		for _, rel := range rels {
+			lg.log("改写 → %s", rel)
+		}
+	}
 
 	// ---------------------------------------------------------- journal → 记录
 	// 旧 journal 逐块转成逐会话记录（Phase 3）。源 journal 转换后移除，
@@ -577,14 +584,14 @@ func importMergeGitignore(lg *importLog, root string) {
 	path := filepath.Join(root, trellis.DirWorkflow, ".gitignore")
 	raw, _ := os.ReadFile(path)
 	have := map[string]bool{}
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		t := strings.TrimSpace(line)
 		if t != "" && !strings.HasPrefix(t, "#") {
 			have[t] = true
 		}
 	}
 	var missing []string
-	for _, line := range strings.Split(trellis.TrellisGitignore(), "\n") {
+	for line := range strings.SplitSeq(trellis.TrellisGitignore(), "\n") {
 		t := strings.TrimSpace(line)
 		if t != "" && !strings.HasPrefix(t, "#") && !have[t] {
 			missing = append(missing, line)

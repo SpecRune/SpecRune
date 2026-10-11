@@ -249,6 +249,8 @@ GitHub 检索 `specforge` 命中 **354** 个仓库，其中至少 7 个与「AI 
   改写为 `.specrune/...`。
 - 运行时状态指针：`<root>/.specrune/.runtime/` 下的会话 JSON 与 `.current-task` 内若含
   `.trellis/` 前缀，改写为 `.specrune/`。
+- 任务清单：`tasks/**/*.jsonl` 的 `file` 字段 `.trellis/` 前缀改写为 `.specrune/`
+  （注入按清单找 spec，旧前缀=子代理零上下文且静默）。叙述性旧路径是历史，不改。
 - **不动的协议名**：`TRELLIS_DEVELOPER` / `TRELLIS_CONTEXT_ID` 环境变量、
   `<!-- trellis-hook-injected -->` 哨兵、`internal/trellis` 包名。
 
