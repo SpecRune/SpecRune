@@ -287,6 +287,16 @@
 
 ## 8. 结构性测试锁死了什么 {#structural-test-locks}
 
+> **flag↔帮助对账机器锁（10-08，2026-10-11 建）**：`help_flags_test.go` 的
+> `TestFlagHelpParity`——AST 扫 parseArgs 变参字面量（bool 注册）∪
+> flag/boolFlag/multi/raw 读取字面量 ∪ parseCountFlag 包装器，对账同文件
+> 域内 Help 函数字符串里的 --x（含 -n 短旗标）。静默生效（代码有/帮助无）
+> 域内报；死声明（帮助有/代码无）判**全局存在性**（共享 flag 如 --repo 由
+> cli.go helper 消费、各命令帮助在自家域列）。别名（y→yes、dev→developer）
+> 归一后比对；动态注册（platformInitFlagNames）与跨域示例引用逐条登记
+> domainExemptions（jsonSite 同款登记制）。`TestRootHelpFlagsAreReal` 单独
+> 锁根帮助的全局存在性。
+
 | 测试 | 纪律 | 锚点 |
 |---|---|---|
 | `TestSingleBinaryEntrypoint` | `core/cmd/` 下**有且仅有一个** `package main` | `entrypoint_test.go:20` |
