@@ -324,11 +324,12 @@ func ResolveTaskRef(ref, repoRoot string) (string, error) {
 	}
 	resolved, err := filepath.EvalSymlinks(candidate)
 	if err != nil {
-		// 不存在也允许（创建任务时需要），退化为字面路径（candidate 由
-		// root 拼出已是绝对路径）。基准换到 realRoot：root 前缀含符号
-		// 链接时（如 macOS 的 /var）字面量路径与 realRoot 分家，仓库
-		// 内路径会被 within 误判成逃逸。
-		resolved = candidate
+		// 不存在也允许（创建任务时需要），退化为字面路径。基准换到
+		// realRoot：root 前缀含符号链接时（如 macOS 的 /var）字面量
+		// 路径与 realRoot 分家，仓库内路径会被 within 误判成逃逸。
+		// 绝对引用可能不带 root 前缀（物理形式），换不了基准，但清洗
+		// 不能丢——脏路径会外泄给调用方。
+		resolved = filepath.Clean(candidate)
 		if rest, ok := strings.CutPrefix(candidate, root+string(filepath.Separator)); ok {
 			resolved = filepath.Join(realRoot, rest)
 		}
@@ -367,8 +368,11 @@ func ResolveTaskRef(ref, repoRoot string) (string, error) {
 // 是同一条规则的两次实现，故收敛到此处。
 //
 // 「解析不了」的退路是常态而非异常：创建任务时目标路径还没建出来，
-// `EvalSymlinks` 必然报错。退化成 `Abs` 的结果（已含 `Clean`）是词法形式——
-// 两侧都这么退时判定依然自洽。
+// `EvalSymlinks` 必然报错。退路解析**最深的存在祖先**、剩余尾段原样拼回，
+// 因此仍然落在物理形态上——「整段退回词法 Abs，两侧都退时判定自洽」的
+// 前提在「一侧存在、一侧不存在」时破裂（rename 的 newDir 还没建而 repoRoot
+// 已在），词法退路会与已物理化的一侧形态分叉，`Rel` 拼出向上穿越的乱串
+// （2026-10-07 实证：rename 的 newRel 以乱串落盘进 jsonl）。
 func resolveForContainment(p string) string {
 	a, err := filepath.Abs(p)
 	if err != nil {
@@ -379,7 +383,8 @@ func resolveForContainment(p string) string {
 	if r, err := filepath.EvalSymlinks(a); err == nil {
 		return r
 	}
-	return a
+	// 递归到根必有出口：`EvalSymlinks("/")` 恒成功。
+	return filepath.Join(resolveForContainment(filepath.Dir(a)), filepath.Base(a))
 }
 
 // within 判定 path 是否**词法上**位于 root 之内，**不解析符号链接**。

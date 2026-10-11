@@ -180,3 +180,19 @@ func TestResolveForContainmentFallsBackToAbsolute(t *testing.T) {
 		t.Errorf("解析成功时的结果必须仍是绝对路径，得到 %q", got)
 	}
 }
+
+// 退路必须落在**物理形态**上：尾段不存在的路径解析最深存在祖先 + 尾段。
+//
+// 整段退回词法 Abs 时，「两侧都退才自洽」的前提在「一侧存在、一侧不存在」
+// 下破裂——rename 的 newDir 还没建而 repoRoot 已在，词法退路与已物理化的
+// root 分叉，Rel 拼出向上穿越的乱串并落盘进 jsonl（2026-10-07 实证）。
+// macOS 的 t.TempDir 即原病环境：/var → /private/var。
+func TestResolveForContainmentFallbackStaysPhysical(t *testing.T) {
+	root := t.TempDir()
+	absent := filepath.Join(TasksDir(root), "09-25-new")
+	got := resolveForContainment(absent)
+	want := filepath.Join(resolveForContainment(root), ".specrune", "tasks", "09-25-new")
+	if got != want {
+		t.Errorf("退路 = %q, want 物理化前缀 + 尾段 %q", got, want)
+	}
+}
