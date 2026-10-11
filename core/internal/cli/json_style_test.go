@@ -433,6 +433,10 @@ func assertSingleJSON(t *testing.T, got jsonRun) {
 func TestStyledPathIsObservable(t *testing.T) {
 	t.Setenv("CLICOLOR_FORCE", "1")
 	t.Setenv("COLORTERM", "truecolor")
+	// 宿主 NO_COLOR 一票否决且优先于 CLICOLOR_FORCE（ui/env.go 的
+	// no-color.org 惯例）——不隔离的话本哨兵在 NO_COLOR 宿主上必红
+	//（强制失效→无转义），而它要守护的「样式层活着」结论就环境相关了。
+	t.Setenv("NO_COLOR", "")
 
 	app, _ := jsonProject(t)
 	jsonTask(t, app, "obs")
