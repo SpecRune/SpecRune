@@ -362,7 +362,7 @@ func makeLegacyProject(t *testing.T) string {
 	write(".trellis/tasks/01-01-demo/task.json", `{"id":"01-01-demo","name":"01-01-demo","status":"planning"}`)
 	// 任务清单含旧根前缀的 file 引用：随迁改写面（2026-10-11 补）。
 	write(".trellis/tasks/01-01-demo/implement.jsonl",
-		`{"file": ".trellis/spec/backend/disk-format.md", "reason": "磁盘格式契约"}`+"\n")
+		`{"file": ".trellis/spec/backend/disk-format.md", "reason": ".trellis 磁盘格式契约"}`+"\n")
 	write(".trellis/.gitignore", ".developer\n.runtime/\n.specrune/\n")
 	write(".trellis/.specrune/snapshots/keep.json", "{}")
 	write(".trellis/.runtime/sessions/sess-1.json", `{"current_task":".trellis/tasks/01-01-demo","platform":"opencode"}`)
@@ -439,6 +439,11 @@ func TestImportLegacyMigration(t *testing.T) {
 	}
 	if strings.Contains(string(mj), ".trellis/") {
 		t.Fatalf("清单不应残留旧根前缀:\n%s", mj)
+	}
+	// 行为锁：token 替换不分字段——reason 内的 .trellis 叙述随之换为现根
+	//（显式契约，防未来被当 bug「修复」；见 engineering #import-migration-fixes）。
+	if !strings.Contains(string(mj), `.specrune 磁盘格式契约`) {
+		t.Fatalf("reason 内 token 应一并替换:\n%s", mj)
 	}
 	// 根 .gitignore 改写。
 	gi, _ := os.ReadFile(filepath.Join(root, ".gitignore"))
