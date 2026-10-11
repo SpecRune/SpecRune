@@ -118,7 +118,7 @@ func (c *gitIgnoreChecker) match(rel string, dirShaped bool) ignoreVerdict {
 func (c *gitIgnoreChecker) matchIn(rel string, dirShaped bool) ignoreVerdict {
 	var res ignoreVerdict
 	segs := strings.Split(rel, "/")
-	for d := 0; d < len(segs); d++ {
+	for d := range segs {
 		dir := strings.Join(segs[:d], "/")
 		// 规则**相对所在 .gitignore 的目录**解释（git：`.gitignore` 里的模式相对
 		// 本文件目录），不是相对仓库根。先前直接拿仓库相对路径去比，于是
