@@ -190,16 +190,15 @@ func TestStripTSCommentsKeepsCodeAndDropsProse(t *testing.T) {
 
 // extractBetween 取 src 中 begin..end 之间的片段（不含 end 本身）。找不到返回 ""。
 func extractBetween(src, begin, end string) string {
-	i := strings.Index(src, begin)
-	if i < 0 {
+	_, after, ok := strings.Cut(src, begin)
+	if !ok {
 		return ""
 	}
-	rest := src[i+len(begin):]
-	j := strings.Index(rest, end)
-	if j < 0 {
+	before, _, ok := strings.Cut(after, end)
+	if !ok {
 		return ""
 	}
-	return rest[:j]
+	return before
 }
 
 // stripTSComments 去掉 TS 源码里的注释，只留代码。

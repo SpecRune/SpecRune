@@ -79,9 +79,11 @@ popen 的那个子进程，见 [ipc-protocol.md](./ipc-protocol.md)）。
 | `ablate` | — | `cmdAblate` |
 | `restore` | — | `cmdRestore` |
 | `platforms` | — | `cmdPlatforms` |
+| `doctor` | — | `cmdDoctor` |
+| `dispatch` | — | `cmdDispatch` |
 | `workflow` | — | `cmdWorkflow` |
 
-**19 条根命令 + 3 条别名**（`spec` / `tasks` / `snapshots`），由
+**21 条根命令 + 3 条别名**（`spec` / `tasks` / `snapshots`），由
 `help_test.go:196` 的 `TestRootHelpCoversCommands` 锁死（含**别名的目标**）。
 
 `help` / `-h` / `--help` / `version` / `-v` / `--version` 在 switch 里**提前

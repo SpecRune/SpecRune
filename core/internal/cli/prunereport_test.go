@@ -287,9 +287,9 @@ func sectionBetween(t *testing.T, out, start, stop string) string {
 		t.Fatalf("输出里找不到表头 %q，断言无法定位到对应小节:\n%s", start, out)
 	}
 	rest := out[i:]
-	j := strings.Index(rest, stop)
-	if j < 0 {
+	before, _, ok := strings.Cut(rest, stop)
+	if !ok {
 		return rest
 	}
-	return rest[:j]
+	return before
 }
