@@ -7,6 +7,53 @@ import (
 	"testing"
 )
 
+// TestRenameRewritesManifestRefsAcrossSymlinkedRoot 锁 jsonl 引用重写在
+// symlink 根下真的发生、且写进的是仓库相对路径。
+//
+// 病根（2026-10-07 归档清指针同源）：oldRel/newRel 来自 repoRel，而它的
+// path 侧已经过 EvalSymlinks（/var → /private/var）、root 侧还是逻辑形态，
+// 纯字符串 Rel 拼出 `../../../../../private/var/...` 乱串——needle 永不
+// 命中 manifest 行里的真实值，重写静默不发生，rename 后引用全部悬空。
+// 修复只治了一半：newDir 在移动前**不存在**，resolveForContainment 对它
+// 整段退回词法 Abs，与已物理化的 root 再次分叉，newRel 仍以乱串落盘进
+// jsonl——首轮回归测试的 Contains 断言恰好是乱串的尾部子串，放过了它。
+// 断言因此必须精确等值。退路现改为「解析最深存在祖先 + 尾段」。
+func TestRenameRewritesManifestRefsAcrossSymlinkedRoot(t *testing.T) {
+	root := t.TempDir() // macOS 上是 /var/...（逻辑形态，实为 /private/var/...）
+	oldName := "09-25-old"
+	taskDir := filepath.Join(TasksDir(root), oldName)
+	if err := os.MkdirAll(filepath.Join(taskDir, DirResearch), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(taskDir, FileTaskJSON),
+		[]byte(`{"id":"old","name":"old","title":"T"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(taskDir, FileImplementJL),
+		[]byte(`{"file":".specrune/tasks/09-25-old/research/x.md","reason":"r"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := RenameTask(root, RenameParams{Ref: oldName, NewSlug: "new"})
+	if err != nil {
+		t.Fatalf("RenameTask: %v", err)
+	}
+	if res.OldRel != ".specrune/tasks/09-25-old" || res.NewRel != ".specrune/tasks/09-25-new" {
+		t.Fatalf("OldRel/NewRel 应为仓库相对形态（修复前 newDir 不存在，NewRel 退词法拼出穿越乱串）: %q -> %q",
+			res.OldRel, res.NewRel)
+	}
+	if len(res.JSONL) != 1 || res.JSONL[0] != ".specrune/tasks/09-25-old/implement.jsonl" {
+		t.Fatalf("被重写的 jsonl 路径应为仓库相对形态: %v", res.JSONL)
+	}
+	raw, err := os.ReadFile(filepath.Join(TasksDir(root), "09-25-new", FileImplementJL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(raw), `{"file":".specrune/tasks/09-25-new/research/x.md","reason":"r"}`+"\n"; got != want {
+		t.Fatalf("manifest 引用未被改写为新路径（或以乱串落盘）:\n  got  %s\n  want %s", got, want)
+	}
+}
+
 // TestRenameReportedRefsBoundary 锁定 rename 的残留提及报告路径。
 //
 // 此前的边界锚定正则照搬上游 Python 的 lookbehind/lookahead 写法，而 Go 的

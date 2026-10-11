@@ -24,7 +24,7 @@
 // 断言只增不减。任何「让它好跑」的改法（删用例、放宽条件、拿延长超时掩盖时序
 // 问题、让降级用例捡到上一例的假服务）都会让这个文件失去价值。
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -665,7 +665,11 @@ function nbAsyncComplete(runId, { agent = "specrune-research", output = "NB-OK",
   } catch (err) {
     die(`读不到假 CLI 的调用日志 ${CLI_LOG}: ${err.message}（假 CLI 没被调用过？）`);
   }
-  const wrongCwd = calls.filter((c) => resolve(c[0]) !== resolve(PROJECT));
+  // cwd 比较必须物理化：macOS 的 t.TempDir 给 /var/...，而 sh 的 $PWD 在
+  // 与实际 cwd 不符时被重置成 getcwd 物理路径（/private/var/...）；resolve()
+  // 只做字符串归一，两侧一逻辑一物理就永远不等。
+  const physical = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  const wrongCwd = calls.filter((c) => physical(c[0]) !== physical(PROJECT));
   check("CLI 注入：假 CLI 被调用且都在假工程根下执行",
     calls.length > 0 && wrongCwd.length === 0,
     `calls=${calls.length} wrongCwd=${JSON.stringify(wrongCwd.slice(0, 2))}`);

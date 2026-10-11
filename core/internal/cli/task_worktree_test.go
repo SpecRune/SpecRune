@@ -65,6 +65,18 @@ func linkedWorktreeApp(t *testing.T) (app *App, wtRoot, taskRef string) {
 	return app, wtRoot, taskRef
 }
 
+// wantWorktreePath 把断言值归一到实路径：FindRepoRoot 会对起点做
+// EvalSymlinks（paths.go），macOS 的 t.TempDir() 在 /var/folders 下、
+// /var 是 /private/var 的 symlink，字面断言会在 /private 前缀上必挂。
+// 与 FindRepoRoot 同纪律：解析失败（路径已不存在等）退回 Clean。
+func wantWorktreePath(t *testing.T, root string) string {
+	t.Helper()
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return filepath.Clean(root)
+}
+
 // TestTaskStartRecordsWorktreeInLinkedCheckout：AC1 + R5——start 写盘并给反馈行。
 func TestTaskStartRecordsWorktreeInLinkedCheckout(t *testing.T) {
 	app, wtRoot, ref := linkedWorktreeApp(t)
@@ -72,7 +84,7 @@ func TestTaskStartRecordsWorktreeInLinkedCheckout(t *testing.T) {
 	if got.code != 0 {
 		t.Fatalf("task start 退出码 %d\nstdout=%s\nstderr=%s", got.code, got.stdout, got.stderr)
 	}
-	want := filepath.Clean(wtRoot)
+	want := wantWorktreePath(t, wtRoot)
 	if !strings.Contains(got.stdout, "已记录 worktree") || !strings.Contains(got.stdout, want) {
 		t.Errorf("start 输出缺 worktree 反馈行:\n%s", got.stdout)
 	}
@@ -91,7 +103,7 @@ func TestTaskStartRecordsWorktreeInLinkedCheckout(t *testing.T) {
 func TestTaskShowDisplaysWorktreeOnlyWhenSet(t *testing.T) {
 	app, wtRoot, ref := linkedWorktreeApp(t)
 	jsonCLI(app, "task", "start", ref, "--context-key", "ck", "--allow-empty-context")
-	want := filepath.Clean(wtRoot)
+	want := wantWorktreePath(t, wtRoot)
 
 	// --json：worktreePath 键非空。
 	jsonGot := jsonCLI(app, "task", "show", ref, "--json")
@@ -169,9 +181,9 @@ func TestContextJSONIncludesWorktreePathOnlyWhenSet(t *testing.T) {
 	if err := json.Unmarshal([]byte(got.stdout), &payload); err != nil {
 		t.Fatalf("解析 context --json: %v\n%s", err, got.stdout)
 	}
-	if payload.CurrentTask.WorktreePath != filepath.Clean(wtRoot) {
+	if payload.CurrentTask.WorktreePath != wantWorktreePath(t, wtRoot) {
 		t.Errorf("context --json currentTask.worktreePath = %q, want %q",
-			payload.CurrentTask.WorktreePath, filepath.Clean(wtRoot))
+			payload.CurrentTask.WorktreePath, wantWorktreePath(t, wtRoot))
 	}
 
 	// 无值：主检出内开工的任务，CurrentTask 必须无 worktreePath 键（omitempty）。
