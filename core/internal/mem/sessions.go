@@ -159,12 +159,23 @@ func BuildChildIndex(sessions []Session) map[string][]Session {
 	for _, pid := range order {
 		stack := append([]Session{}, direct[pid]...)
 		flat := []Session{}
+		// visited 切断环：parent_id 来自被解析的会话文件，A.parent=B、B.parent=A
+		// 这类互指会让无 visited 的传递展开永不终止且 flat 无界增长。把根自身
+		// 也预先记入，免得环走回根时把根当成自己的后代重复计入。
+		visited := map[string]bool{pid: true}
 		for len(stack) > 0 {
 			// 从尾部取（LIFO）。后代顺序会直接决定合并进父会话的轮次顺序，
 			// 进而影响摘录里的上下文；换成 FIFO 会得到一份读起来不一样、
 			// 但同样「合理」的对话。
+			//
+			// visited 只过滤重复项，不动首次访问的相对次序——重复项本就在原
+			// 实现里被再次展开，这里改为跳过，首次弹出的位置不变。
 			cur := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
+			if visited[cur.ID] {
+				continue
+			}
+			visited[cur.ID] = true
 			flat = append(flat, cur)
 			stack = append(stack, direct[cur.ID]...)
 		}
