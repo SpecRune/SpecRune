@@ -1,0 +1,3 @@
+{"file": ".specrune/spec/backend/storage-guidelines.md", "reason": "核对合并/跳过语义未被破坏"}
+{"file": ".specrune/spec/requirements/scope.md", "reason": "核对 init 幂等与合并行为一致"}
+{"file": ".specrune/spec/backend/quality-guidelines.md", "reason": "评审判据（静默替换用户结构的失败方向）"}

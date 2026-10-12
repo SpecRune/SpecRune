@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/backend/cli-command-surface.md", "reason": "契约 {#parse-args}（判定顺序 + 六条关键语义）与退出码表——D1 改的是被明文写下的语义，必须同步改这份规范；另含 {#repo-location-chain} 与 raw() 语义（D5）"}
+{"file": ".specrune/spec/requirements/cli-contract.md", "reason": "{#cli-self-discovery-contract}：help 位在子命令位、逐子命令帮助为非目标、帮助路径不得触发执行；含 context --help 被吞的先例——D2 的做法依据"}
+{"file": ".specrune/spec/requirements/sessions-memory.md", "reason": "会话记录的 frontmatter 形态与 journal 转换保真要求——D3 的转义取舍依据（往返可解析为唯一判据）"}
+{"file": ".specrune/spec/backend/error-handling.md", "reason": "{#error-layering} 的 UsageError 分层（退出码 2）与用法类错误的时机——D5 的 --dir 报错形态"}
