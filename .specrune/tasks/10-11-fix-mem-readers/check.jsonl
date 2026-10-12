@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/backend/memory-guidelines.md", "reason": "核对 D2 未破坏 {#jsonl-parming} 的两条包头性质：正常文件解析结果逐字节不变、按字节拼接语义保留、提前停止仍生效"}
+{"file": ".specrune/spec/backend/jscompat-primitives.md", "reason": "核对 D3 与 JS Date 语义一致、round-trip 闭环（ToISOString → ParseISOMillis 不失真）"}
+{"file": ".specrune/spec/backend/quality-guidelines.md", "reason": "评审判据——死循环叠无界内存、静默违反包头契约都是最贵失败方向；visited 方案是否真的收敛而非截断"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "重点核对 D1 的 LIFO 顺序断言是否存在（:163-165 注释声明该顺序影响输出内容，回归最易在这里静默破坏）"}
