@@ -1,8 +1,8 @@
 package cli
 
-// task set-status 的端到端回归（req:task-lifecycle#task-set-status-pathway）。
+// task set-status 的端到端回归（req:task-set-status-pathway#task-set-status-pathway）。
 //
-// 这里锁的不是「命令能跑」，而是 req:task-lifecycle#set-status-contract 的联动规则——它们全都是**不报错的
+// 这里锁的不是「命令能跑」，而是 req:task-set-status-pathway#set-status-contract 的联动规则——它们全都是**不报错的
 // 出错方式**：状态写了而指针没清（会话继续往已完成的任务注入上下文）、
 // 备注覆盖了老内容、报错不给可用取值（agent 得再猜一次）、回退后留着脏的
 // completedAt。这些都不会抛异常，只能靠断言钉住。
@@ -335,7 +335,7 @@ func TestTaskSetStatusNeedsNoSessionIdentity(t *testing.T) {
 		t.Fatalf("无绑定时 current 应返回退出码 1 的 silentExit，得到: %v", err)
 	}
 
-	// 但按任务引用写照常成功：写路径与身份无关（req:task-lifecycle#set-status-contract）。
+	// 但按任务引用写照常成功：写路径与身份无关（req:task-set-status-pathway#set-status-contract）。
 	if err := app.cmdTask([]string{"set-status", "noid", "completed"}); err != nil {
 		t.Fatalf("无会话身份时 set-status 应成功: %v", err)
 	}
@@ -459,9 +459,9 @@ func TestTaskSetStatusRejectsEmptyNote(t *testing.T) {
 	}
 }
 
-// TestTaskSetStatusJSONOutput：锁 req:task-lifecycle#set-status-contract / PRD R10 的 --json 五字段契约。
+// TestTaskSetStatusJSONOutput：锁 req:task-set-status-pathway#set-status-contract / PRD R10 的 --json 五字段契约。
 // 同族 set-* 解析了 --json 却不生效，本命令是真正按契约输出的那个——没有
-// 这条断言，SetStatusResult 改字段名会静默破坏契约（req:task-lifecycle#set-status-guard）。
+// 这条断言，SetStatusResult 改字段名会静默破坏契约（req:task-set-status-pathway#set-status-guard）。
 func TestTaskSetStatusJSONOutput(t *testing.T) {
 	app, _, dir, out := newStatusTestTask(t, "jsn")
 	startForSession(t, app, "jsn", "ws-j")

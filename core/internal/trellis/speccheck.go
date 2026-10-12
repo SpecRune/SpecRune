@@ -20,7 +20,7 @@ import (
 // （backend 规范的内部引用即 req:backend/<file>#<slug>，锚点在 backend 规范的顶层节上，
 // design.md §2）；本文件只认这一显式标记，不带层前缀的仍按 requirements 层解析。扫描面覆盖
 // core/**/*.go 注释——此前只扫 .specrune/spec/**，Go 注释里的
-// req:injection-chain#research-package-priority / req:sessions-memory#mem-search-scoring 长期无人校验，静默漂移了数个任务周期（R5 漂移根因）。
+// req:injection-chain#research-package-priority / req:mem-search-scoring#mem-search-scoring 长期无人校验，静默漂移了数个任务周期（R5 漂移根因）。
 const (
 	// RequirementsDirRel 是行为权威新层的仓库相对路径。
 	RequirementsDirRel = ".specrune/spec/requirements"

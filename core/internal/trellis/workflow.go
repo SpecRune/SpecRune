@@ -498,7 +498,7 @@ func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool
 		}
 	}
 
-	// 块正文里的 `{task}` 是模板槽位，不是要交给模型看的字面量（req:injection-chain#breadcrumb-task-placeholder）。
+	// 块正文里的 `{task}` 是模板槽位，不是要交给模型看的字面量（req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。
 	//
 	// 放在 FilterPlatform 之后：平台标记块的分切按整行处理，先填值会让槽位在
 	// 分切前就消失，这里统一在正文定稿后替换即可。
