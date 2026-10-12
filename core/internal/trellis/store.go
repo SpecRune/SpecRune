@@ -895,7 +895,18 @@ func FinishTask(repoRoot, contextKey string) (*FinishResult, error) {
 	}
 	res.PreviousRef = active.TaskRef
 
-	taskJSON := filepath.Join(repoRoot, filepath.FromSlash(active.TaskRef), FileTaskJSON)
+	// 引用必须与 start / archive 走**同一个收敛点**。这里曾是唯一裸奔的
+	// 写路径：会话指针里的 `..` 段能存活到 filepath.Join，于是一次被篡改/
+	// 陈旧的指针就能让 finish 在 tasks 树之外（乃至仓库外）创建或改写
+	// task.json。ResolveTaskDir 解析符号链接后要求结果严格落在
+	// `.specrune/tasks/` 之内，越界引用在这里被拦下，不做任何写入。
+	taskDir, rerr := ResolveTaskDir(active.TaskRef, repoRoot)
+	if rerr != nil {
+		return nil, fmt.Errorf("拒绝 finish %q：无法把它收敛到任务目录内（%v）。\n"+
+			"  会话指针仍指向它，未做改动。要改绑别的任务：specrune task start <task>",
+			active.TaskRef, rerr)
+	}
+	taskJSON := filepath.Join(taskDir, FileTaskJSON)
 	if !fileExists(taskJSON) {
 		// 指针指向的任务目录已经不在了。这是「指针陈旧」，不是一个可以顺手
 		// 悄悄修好的状态——清掉指针会让「谁删了这个任务」永远查不到
@@ -990,6 +1001,10 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	taskJSON := filepath.Join(taskDir, FileTaskJSON)
 	res := &ArchiveResult{DirName: dirName}
 	var modifiedChildren []string
+	// childJSON -> 原始 parent 值。声明在 if 之外是为了让**移动阶段**的失败
+	// 分支也能回滚：移动在子任务解除之后、目录搬走之前，那里的失败同样
+	// 必须把链接放回去。
+	unlinked := map[string]any{}
 
 	if fileExists(taskJSON) {
 		data, err := ReadJSONMap(taskJSON)
@@ -1000,8 +1015,13 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 				fmt.Sprintf("task.json 读取失败，归档时不更新状态/子任务：%v", err))
 		} else {
 			// 在任何变更之前：任务一旦离开活跃树，分支元数据就不可重建。
-			if err := validateBranchMetadata(data, p.Ref, repoRoot, p.SkipBranchValidation); err != nil {
-				return nil, fmt.Errorf("%w\n  未归档：%s 保持原样。", err, repoRel(taskDir, repoRoot))
+			// 「branch 已记录但本地不存在」是信息性告警（合并后分支通常会被
+			// 删除），必须经由 ArchiveResult.Warnings 让用户看见——它此前被
+			// 丢弃，归档成功输出里读不到任何痕迹。
+			warns, vbErr := validateBranchMetadata(data, p.Ref, repoRoot, p.SkipBranchValidation)
+			res.Warnings = append(res.Warnings, warns...)
+			if vbErr != nil {
+				return nil, fmt.Errorf("%w\n  未归档：%s 保持原样。", vbErr, repoRel(taskDir, repoRoot))
 			}
 
 			// 归档把在手工作收敛成 completed（req:task-lifecycle#cancel-decision-record 判据 2），但**不覆盖已有的
@@ -1024,7 +1044,6 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 			// 归档时的子任务关系处理：把这个任务保留在父任务的 children 里，
 			// 以便进度计数保持一致——不在活跃集合里的子任务按已完成计。
 			children := toStringSlice(data["children"])
-			unlinked := map[string]any{} // childJSON -> 原始 parent 值
 			for _, childName := range children {
 				childDir, ferr := FindTaskByName(childName, TasksDir(repoRoot))
 				if ferr != nil || childDir == "" {
@@ -1038,6 +1057,13 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 				if cErr != nil {
 					res.Warnings = append(res.Warnings,
 						fmt.Sprintf("子任务 %s 的 task.json 读取失败；它保留父任务引用。%v", filepath.Base(childDir), cErr))
+					continue
+				}
+				// 只解除**指向本任务**的父链接。children 是一份可能陈旧的缓
+				// 存：子任务曾被改挂到别的父任务时，旧父的列表里仍留着它。
+				// 无条件清 parent 会把那条真实指向新父的指针一起抹掉，而归档
+				// 旧父恰恰是唯一会做这件事的时刻。
+				if str(childData["parent"]) != dirName {
 					continue
 				}
 				firstVisit := true
@@ -1064,18 +1090,29 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 		}
 	}
 
-	// 在路径移动之前，清掉所有仍指向这个任务的会话指针。引用必须走
-	// CanonicalTaskRefOrRaw 归一：taskDir 经过 EvalSymlinks（macOS 的
-	// /var → /private/var），而 repoRel 是纯字符串 Rel，两者拼出向上穿越的
-	// 乱串，指针永远匹配不上（ops.go 的清指针同此形态）。
-	ClearTaskFromSessions(repoRoot, CanonicalTaskRefOrRaw(taskDir, repoRoot))
+	// 引用必须在**移动之前**归一：CanonicalTaskRefOrRaw 要求目录真实存在，
+	// 移走之后它只会退回绝对路径形态，而会话文件里存的是仓库相对引用，
+	// 两者词法不同、匹配不上——清指针会静默失效。归一同时处理符号链接
+	// 边界（taskDir 经过 EvalSymlinks，macOS 的 /var → /private/var），
+	// 否则同样拼不出能命中的引用（ops.go 的清指针同此形态）。
+	clearRef := CanonicalTaskRefOrRaw(taskDir, repoRoot)
 
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return nil, fmt.Errorf("创建归档目录失败: %w", err)
+		// 移动还没发生，先把已解除的子任务链接放回去，会话指针保持不动：
+		// 归档失败必须是「什么都没发生」。留下子任务指向一个已经离开
+		// .specrune/tasks/ 的父任务，是一条没有任何命令能修好的悬空引用。
+		restoreChildLinks(unlinked)
+		return nil, fmt.Errorf("创建归档目录失败: %w\n  未归档：%s 保持原样。", err, repoRel(taskDir, repoRoot))
 	}
 	if err := moveDir(taskDir, dest); err != nil {
-		return nil, fmt.Errorf("移动到归档目录失败: %w", err)
+		restoreChildLinks(unlinked)
+		return nil, fmt.Errorf("移动到归档目录失败: %w\n  未归档：%s 保持原样。", err, repoRel(taskDir, repoRoot))
 	}
+
+	// 指针清理排在移动**成功之后**：移动是不可逆动作，把它排到最前、成功后
+	// 再做可重复的清理，失败路径就不必回滚指针——指针从未被动过。
+	// 清指针与状态无关（req:task-lifecycle#task-cancel-and-setmeta）。
+	ClearTaskFromSessions(repoRoot, clearRef)
 
 	// dest 是 ResolveTaskDir 产物的物理前缀形态，与词法 repoRoot 直调
 	// filepath.Rel 会拼出穿越乱串（macOS symlink 边界，2026-10-07 实证）；
@@ -1109,22 +1146,23 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 // 而不是这份工作没有分支。纯本地仓库、以及没有 base_branch 的任务不受影响。
 //
 // 已记录但本地已不存在的分支只给警告：合并之后特性分支通常会被删除，
-// 那时拒绝归档是反过来的。
-func validateBranchMetadata(data map[string]any, taskName, repoRoot string, skip bool) error {
+// 那时拒绝归档是反过来的。警告经由返回值交给调用方收进
+// `ArchiveResult.Warnings`——只算不报等于没算。
+func validateBranchMetadata(data map[string]any, taskName, repoRoot string, skip bool) (warnings []string, err error) {
 	branch := StripBlank(str(data["branch"]))
 	baseBranch := StripBlank(str(data["base_branch"]))
 
 	if branch != "" && !BranchExistsLocally(branch, repoRoot) {
-		// 只警告，不返回错误
-		_ = branch
+		warnings = append(warnings, fmt.Sprintf(
+			"branch %q 已记录但本地不存在（合并后通常会被删除）；归档继续。", branch))
 	}
 
 	if skip {
-		return nil
+		return warnings, nil
 	}
 
 	if branch != "" && baseBranch != "" && branch == baseBranch {
-		return fmt.Errorf("拒绝归档 %q：branch 与 base_branch 都是 %q。"+
+		return warnings, fmt.Errorf("拒绝归档 %q：branch 与 base_branch 都是 %q。"+
 			"PR 无法以自身分支为目标，因此这份元数据无法描述被合并的工作。\n"+
 			"  修好其中出错的那个字段：\n"+
 			"    specrune task set-branch %s <feature-branch>\n"+
@@ -1134,14 +1172,14 @@ func validateBranchMetadata(data map[string]any, taskName, repoRoot string, skip
 	}
 
 	if branch == "" && baseBranch != "" && HasGitRemote(repoRoot) {
-		return fmt.Errorf("拒绝归档 %q：没有记录分支，但该任务在一个有远端的仓库里"+
+		return warnings, fmt.Errorf("拒绝归档 %q：没有记录分支，但该任务在一个有远端的仓库里"+
 			"以 base_branch %q 为目标——它所在的分支从未被写下来。\n"+
 			"  修复：\n"+
 			"    specrune task set-branch %s <branch>\n"+
 			"    specrune task archive %s --skip-branch-validation   # 仅当这份工作没有自己的分支",
 			taskName, baseBranch, taskName, taskName)
 	}
-	return nil
+	return warnings, nil
 }
 
 // restoreChildLinks 把这次归档尝试已经移除的父链接放回去。

@@ -207,6 +207,12 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 | `notes` | `""` | |
 | `meta` | `{}` | 自定义元数据 map |
 
+**父子链接：一个子任务同一时刻只有一个父。** `task add-subtask <父> <子>` 在子任务已属于
+**其它**父任务时**拒绝**（报错指路 `task remove-subtask <旧父> <子>`），不再静默改挂——
+静默改挂留下的是双写不一致：`a` 的 `children` 里还挂着 `c`，而 `c` 的 `parent` 已指向 `b`。
+`parent` 写的是**父目录名**（与 `CreateTask` / `LinkSubtask` / `rename.go` 同源）；同父重复
+挂载幂等，不会把同一子任务重复塞进 `children`。
+
 **改状态词表时问三个问题，不是问一个。** 这三个问题由三个独立谓词回答，
 合并会让词表加项必然漏改一半（`trellis/task.go` `IsTerminalStatus` /
 `IsUnboundStatus` / `IsActiveTask`，各自带注释说明边界）：

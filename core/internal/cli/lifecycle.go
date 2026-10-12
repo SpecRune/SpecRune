@@ -806,11 +806,11 @@ func (a *App) cmdUninstall(args []string) error {
 	}
 	a.printUninstallPlan(root, plan)
 
-	// `.specrune/` 里存着没有备份的用户数据（规范、任务 PRD、journal）。
+	// `.specrune/` 里存着没有备份的用户数据（规范、任务 PRD、会话记录）。
 	// uninstall 整棵树删掉且不备份，所以先列出来。
 	uncommitted := collectUncommittedTrellisData(root)
 	if len(uncommitted) > 0 {
-		a.ui().Warn("\n⚠ .specrune/ 下有 %d 个未提交文件（spec/tasks/workspace）将被永久删除且无备份：", len(uncommitted))
+		a.ui().Warn("\n⚠ .specrune/ 下有 %d 个未提交文件（spec/tasks/workspace/sessions）将被永久删除且无备份：", len(uncommitted))
 		shown := uncommitted
 		if len(shown) > 20 {
 			shown = shown[:20]
@@ -831,8 +831,9 @@ func (a *App) cmdUninstall(args []string) error {
 
 	// 脚本化的 --yes 运行时没人会读到上面的警告，所以在脏数据上失败关闭。
 	if len(uncommitted) > 0 && yes && strings.TrimSpace(os.Getenv("TRELLIS_ALLOW_DIRTY_UNINSTALL")) != "1" {
-		return fmt.Errorf("拒绝在 .specrune/ 存在未提交用户数据时用 --yes 卸载。\n" +
-			"  先提交或 stash；或去掉 --yes 以交互式确认；或设置 TRELLIS_ALLOW_DIRTY_UNINSTALL=1 覆盖。")
+		return fmt.Errorf("拒绝在 .specrune/ 存在未提交用户数据时用 --yes 卸载"+
+			"（spec/tasks/workspace/sessions 下共 %d 个文件）。\n"+
+			"  先提交或 stash；或去掉 --yes 以交互式确认；或设置 TRELLIS_ALLOW_DIRTY_UNINSTALL=1 覆盖。", len(uncommitted))
 	}
 
 	if !yes {
@@ -859,6 +860,10 @@ func collectUncommittedTrellisData(root string) []string {
 		trellis.DirWorkflow + "/" + trellis.DirSpec,
 		trellis.DirWorkflow + "/" + trellis.DirTasks,
 		trellis.DirWorkflow + "/" + trellis.DirWorkspace,
+		// 会话记录（req:sessions-memory#session-record-authoritative）是用户数据，
+		// 与 spec/tasks/workspace 同等——漏掉它等于给「有未提交记忆」的仓库
+		// 开了后门：uninstall 会无备份地删掉它。
+		trellis.DirWorkflow + "/" + trellis.DirSessions,
 	}
 	// status 可能很慢（大仓库 / 网络文件系统），所以要放宽超时而不是沿用 2 秒。
 	code, out, _, _ := trellis.RunGitFull(append([]string{"status", "--porcelain", "--"}, targets...), root, trellis.ProbeTimeout)
