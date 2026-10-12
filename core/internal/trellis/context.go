@@ -52,27 +52,35 @@ func TruncateUTF8(data []byte, cap int) []byte {
 		i--
 	}
 	if i == 0 {
+		// cap 窗口全是散续字节（非法 UTF-8 尾部）：一个完整序列都没有。
 		return nil
 	}
 	lead := truncated[i-1]
-	if lead&0x80 != 0 {
-		var seqLen int
-		switch {
-		case lead&0xE0 == 0xC0:
-			seqLen = 2
-		case lead&0xF0 == 0xE0:
-			seqLen = 3
-		case lead&0xF8 == 0xF0:
-			seqLen = 4
-		default:
-			seqLen = 1
-		}
-		// 首字节的完整序列没放下，那就连首字节一起丢掉
-		if (i-1)+seqLen > len(truncated) {
-			i--
-		}
+	if lead&0x80 == 0 {
+		// ASCII 末字节：序列长 1，恰好放下，回退循环未启动即整体保留。
+		return truncated[:i]
 	}
-	return truncated[:i]
+	var seqLen int
+	switch {
+	case lead&0xE0 == 0xC0:
+		seqLen = 2
+	case lead&0xF0 == 0xE0:
+		seqLen = 3
+	case lead&0xF8 == 0xF0:
+		seqLen = 4
+	default:
+		seqLen = 1
+	}
+	// 首字节的完整序列结束位置。此前在「序列恰好放下」时只返回到首字节
+	// 为止（`truncated[:i]`），丢掉其后**已存在的续字节**，产出非法 UTF-8
+	// ——注入到 prompt 里的规范变成乱码（比截断本身更糟）。
+	end := (i - 1) + seqLen
+	if end > len(truncated) {
+		// 完整序列没放下：连首字节一起丢掉。
+		return truncated[:i-1]
+	}
+	// 完整序列恰好放下：保留包括续字节在内的整个序列。
+	return truncated[:end]
 }
 
 // IsBinaryContent 判断原始字节是否不该被解码进模型上下文。
@@ -161,6 +169,12 @@ type materialized struct {
 	Inlined bool
 	// DropReason 是未内联的原因，仅在 Inlined=false 时有效。
 	DropReason string
+	// Warning 承载「本该写进块、但预算放不下而只能降级到 res.Warnings」的
+	// 事实（二进制索引行 / 候选索引行 / 目录超限裁决三类 notice）。
+	// Block 为空时表示该块未进入 parts；Warning 非空时由父循环并入
+	// res.Warnings——notice 的可见性必须保留（fail-visible），但绝不顶穿
+	// max_total_bytes（req:backend/injection-chain#byte-budget-table 的硬顶契约）。
+	Warning string
 }
 
 // =============================================================================
@@ -222,6 +236,15 @@ const InjectionSentinel = "<!-- trellis-hook-injected -->"
 
 // maxDirectoryFiles 是目录型条目最多展开的文件数（对齐上游）。
 const maxDirectoryFiles = 20
+
+// blockSep 是注入块之间分隔符 `"\n\n"` 的字节数。
+//
+// `res.Bytes` 是 `len(strings.Join(parts, "\n\n"))` 的直接度量，分隔符真实占字节。
+// 每个 part 记 `len(block)+blockSep` 是保守的（首块多记 2 字节），换来
+// `res.Bytes <= max_total_bytes` 的严格成立——只给块本身记账会漏掉
+// `2×(N-1)` 字节，在「候选多、预算小」的场景里足以逐条顶穿上限
+// （审计实测：候选 38、`max_total_bytes=900` 时 `res.Bytes=6106`）。
+const blockSep = 2
 
 // CompileContext 编译一个角色所需的注入上下文。
 //
@@ -412,7 +435,14 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 					Truncated: m.Truncated,
 				})
 			}
-			parts = append(parts, m.Block)
+			// notice 放不下时物化函数把 Block 留空并给出一条 Warning：块不进
+			// parts，事实进 Warnings——notice 的可见性保留，但绝不顶穿上限。
+			if m.Warning != "" {
+				res.Warnings = append(res.Warnings, m.Warning)
+			}
+			if m.Block != "" {
+				parts = append(parts, m.Block)
+			}
 		}
 	}
 
@@ -854,10 +884,22 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 
 	if IsBinaryContent(data) {
 		notice := binaryNotice(c.Rel, size, c.Reason)
-		budget.Add(len(notice))
+		block := "=== " + c.HeaderLabel + " ===\n" + notice
+		if !budget.HasRoom(len(block) + blockSep) {
+			// 预算放不下索引行：内容不进块，事实降级到 Warnings（fail-visible
+			// 但不破顶）；候选裁决仍如实落 Dropped，原因含「预算已耗尽」。
+			return &materialized{
+				candidate:  c,
+				Original:   size,
+				Inlined:    false,
+				DropReason: c.Reason + "（二进制文件，未内联；预算已耗尽，索引行亦未注入）",
+				Warning:    fmt.Sprintf("二进制文件索引行因注入预算耗尽未写入块内: %s", c.Rel),
+			}
+		}
+		budget.Add(len(block) + blockSep)
 		return &materialized{
 			candidate:  c,
-			Block:      "=== " + c.HeaderLabel + " ===\n" + notice,
+			Block:      block,
 			Bytes:      len(notice),
 			Original:   size,
 			Inlined:    false,
@@ -877,13 +919,25 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 	}
 
 	block := "=== " + c.HeaderLabel + " ===\n" + content
-	blockBytes := len(block)
-	if !budget.HasRoom(blockBytes) {
+	if !budget.HasRoom(len(block) + blockSep) {
 		notice := indexNotice(c.Rel, size, c.Reason)
-		budget.Add(len(notice))
+		noticeBlock := "=== " + c.HeaderLabel + " ===\n" + notice
+		if !budget.HasRoom(len(noticeBlock) + blockSep) {
+			// 连索引行都放不下：内容不进块，事实降级到 Warnings；候选仍落
+			// Dropped，原因点明预算耗尽（否则模型以为规范「没被选中」）。
+			return &materialized{
+				candidate:  c,
+				Original:   size,
+				Truncated:  true,
+				Inlined:    false,
+				DropReason: c.Reason + "（总预算已耗尽，索引行亦未注入）",
+				Warning:    fmt.Sprintf("候选因注入预算耗尽被淘汰，索引行亦未能写入块内: %s", c.Rel),
+			}
+		}
+		budget.Add(len(noticeBlock) + blockSep)
 		return &materialized{
 			candidate:  c,
-			Block:      "=== " + c.HeaderLabel + " ===\n" + notice,
+			Block:      noticeBlock,
 			Bytes:      len(notice),
 			Original:   size,
 			Truncated:  true,
@@ -891,11 +945,11 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 			DropReason: c.Reason + "（总预算已耗尽，仅保留索引行）",
 		}
 	}
-	budget.Add(blockBytes)
+	budget.Add(len(block) + blockSep)
 	return &materialized{
 		candidate: c,
 		Block:     block,
-		Bytes:     blockBytes,
+		Bytes:     len(block),
 		Original:  size,
 		Truncated: wasTruncated,
 		Inlined:   true,
@@ -918,16 +972,31 @@ func materializeDirectory(repoRoot string, c candidate, budget *Budget, maxFile,
 			"[Trellis] 目录 %s 下共有 %d 个 markdown，上限 %d，只注入了排序后的前 %d 个；"+
 				"其余 %d 个（%s 起）未被注入。",
 			c.Rel, len(mds), maxDirectoryFiles, maxDirectoryFiles, omitted, mds[maxDirectoryFiles])
-		budget.Add(len(notice))
-		out = append(out, materialized{
-			candidate:  c,
-			Block:      "=== " + c.HeaderLabel + " ===\n" + notice,
-			Bytes:      len(notice),
-			Original:   len(mds),
-			Truncated:  true,
-			Inlined:    false,
-			DropReason: fmt.Sprintf("目录 markdown 数量超过上限 %d，%d 个未注入", maxDirectoryFiles, omitted),
-		})
+		block := "=== " + c.HeaderLabel + " ===\n" + notice
+		verdict := fmt.Sprintf("目录 markdown 数量超过上限 %d，%d 个未注入", maxDirectoryFiles, omitted)
+		if budget.HasRoom(len(block) + blockSep) {
+			budget.Add(len(block) + blockSep)
+			out = append(out, materialized{
+				candidate:  c,
+				Block:      block,
+				Bytes:      len(notice),
+				Original:   len(mds),
+				Truncated:  true,
+				Inlined:    false,
+				DropReason: verdict,
+			})
+		} else {
+			// 截断裁决本身也放不下：内容不进块，事实降级到 Warnings（裁决仍须
+			// 可见），但上限内的文件继续按截断后的列表逐个走预算。
+			out = append(out, materialized{
+				candidate:  c,
+				Original:   len(mds),
+				Truncated:  true,
+				Inlined:    false,
+				DropReason: verdict,
+				Warning:    fmt.Sprintf("目录 %s 的超限截断裁决因注入预算耗尽未写入块内", c.Rel),
+			})
+		}
 		mds = mds[:maxDirectoryFiles]
 	}
 	for _, name := range mds {

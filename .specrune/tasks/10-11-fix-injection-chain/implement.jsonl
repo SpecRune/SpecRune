@@ -1,0 +1,3 @@
+{"file": ".specrune/spec/backend/injection-chain.md", "reason": "注入链字节预算、词字符/面包屑、stale-notice 护栏的契约（:184、:247、:349）"}
+{"file": ".specrune/spec/requirements/injection-runtime.md", "reason": "「目录上限截断必须留裁决」与运行时注入语义"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "回归测试纪律（表驱动、性质测试）"}
