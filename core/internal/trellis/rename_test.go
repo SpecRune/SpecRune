@@ -45,12 +45,15 @@ func TestRenameRewritesManifestRefsAcrossSymlinkedRoot(t *testing.T) {
 	if len(res.JSONL) != 1 || res.JSONL[0] != ".specrune/tasks/09-25-old/implement.jsonl" {
 		t.Fatalf("被重写的 jsonl 路径应为仓库相对形态: %v", res.JSONL)
 	}
+	// 断言内容正确：磁盘落盘格式由宿主换行语义决定（Windows 是 CRLF），
+	// 不假设行终止符。用 strings.TrimSpace 忽略尾随换行差异即可。
 	raw, err := os.ReadFile(filepath.Join(TasksDir(root), "09-25-new", FileImplementJL))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(raw), `{"file":".specrune/tasks/09-25-new/research/x.md","reason":"r"}`+"\n"; got != want {
-		t.Fatalf("manifest 引用未被改写为新路径（或以乱串落盘）:\n  got  %s\n  want %s", got, want)
+	wantContent := `{"file":".specrune/tasks/09-25-new/research/x.md","reason":"r"}`
+	if got := strings.TrimSpace(string(raw)); got != wantContent {
+		t.Fatalf("manifest 引用未被改写为新路径（或以乱串落盘）:\n  got  %q\n  want %q", got, wantContent)
 	}
 }
 
