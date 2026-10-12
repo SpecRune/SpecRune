@@ -1,0 +1,3 @@
+{"file": ".specrune/spec/backend/storage-guidelines.md", "reason": "核对锁协议改动未破坏 {#ablation-lock} 的不变量（年龄只挡、失败方向、平台分文件）"}
+{"file": ".specrune/spec/requirements/architecture.md", "reason": "核对进程终止不越界（不向自组发信号、不做 detached）"}
+{"file": ".specrune/spec/backend/quality-guidelines.md", "reason": "评审判据（自杀路径、挂死、永久活锁的失败方向）"}
