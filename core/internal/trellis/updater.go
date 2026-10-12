@@ -857,18 +857,19 @@ func applyRenameDir(cwd string, item MigrationItem, templates map[string]string)
 		// 模板集（ExecuteMigrations 透传）；模板集不可用时 dirMatchesCurrentTemplates
 		// 判 false，走保守路径。
 		//
-		// 删源还要再加一道闸：只有源**可安全丢弃**时才删。判据分两段：
-		//   - 清单里一条源条目都没有（判据缺失，如清单丢失/极旧安装）→ 无从判断，
-		//     沿用本分支的原语义（源是旧渲染副本，目标已是当前版本 → 删源）；
-		//   - 清单里有源条目 → 要求目录里每个文件都记过且未被改动才删。源里
-		//     若有用户改动或用户新增的文件，删掉就是丢用户内容——退回保守路径
-		//     （把源搬过去，用户改动随之保留；目标是模板内容，属可重建物）。
-		// 分类阶段只检查目标是否安全（dirSafeToReplace(To)），看不见源，
-		// 这道闸补的正是那一侧。
+		// 删源还要再加一道闸：只有源**可安全丢弃**时才删。判据就是
+		// dirSafeToReplace——源内每个文件要么逐字节等于当前模板、要么在清单里
+		// 记过且未被改动。分类阶段只检查目标是否安全（dirSafeToReplace(To)），
+		// 看不见源，这道闸补的正是那一侧。
+		//
+		// 判据缺失（清单里一条源条目都没有，如清单丢失/极旧安装）时不删：
+		// 无从证明源是未改动的旧渲染副本，静默删除可能丢用户内容。退回保守
+		// 路径把源搬进目标——用户改动随之保留，目标是模板内容、可重建，后续
+		// update 会以 Conflict 显式提示。该分支可达：目标已存在时分类不要求
+		// 源有清单条目（见 ClassifyMigrations 的 rename-dir 分支）。
 		hashes := LoadHashes(cwd)
-		sourceJudged := dirHasManifestEntries(item.From, hashes)
 		if dirMatchesCurrentTemplates(cwd, item.To, templates) &&
-			(!sourceJudged || dirSafeToReplace(cwd, item.From, hashes, templates)) {
+			dirSafeToReplace(cwd, item.From, hashes, templates) {
 			if err := os.RemoveAll(oldPath); err != nil {
 				return err
 			}
