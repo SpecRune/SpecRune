@@ -1110,11 +1110,12 @@ func TestExecuteMigrationsRenameDirPreservesModifiedSource(t *testing.T) {
 	}
 }
 
-// TestExecuteMigrationsRenameDirDeletesSourceWithoutManifestJudgement 锁住闸门的
-// 另一半：清单里没有源的任何条目时（判据缺失，如清单丢失），无从判断源是否被
-// 改过，沿用本分支原语义——目标已是当前模板则删源；不能因为「没有判据」把迁移
-// 做反（删掉好目标、把旧副本搬进来）。
-func TestExecuteMigrationsRenameDirDeletesSourceWithoutManifestJudgement(t *testing.T) {
+// TestExecuteMigrationsRenameDirPreservesSourceWithoutManifestJudgement 锁住判据
+// 缺失时的 fail-safe：清单里没有源的任何条目时，无从证明源是未改动的旧渲染
+// 副本，不能静默删除（可能丢用户内容）；退回保守路径把源搬进目标——用户内容
+// 保留、目标（模板内容）可重建，后续 update 会以 Conflict 显式提示。
+// 该状态在正常路径可达：目标已存在时分类只检查目标安全，不要求源有清单条目。
+func TestExecuteMigrationsRenameDirPreservesSourceWithoutManifestJudgement(t *testing.T) {
 	dir := t.TempDir()
 	const targetRel = ".agents/skills/specrune-x/SKILL.md"
 	writeFile(t, filepath.Join(dir, filepath.FromSlash(targetRel)), "current template")
@@ -1125,11 +1126,12 @@ func TestExecuteMigrationsRenameDirDeletesSourceWithoutManifestJudgement(t *test
 	if err := applyRenameDir(dir, item, templates); err != nil {
 		t.Fatal(err)
 	}
-	if got := readFile(t, filepath.Join(dir, filepath.FromSlash(targetRel))); got != "current template" {
-		t.Errorf("无判据时应保留目标、删源，而不是覆盖目标: %q", got)
+	// 源内容（可能是用户改动）必须保住：随源搬入目标，而不是被删源丢掉。
+	if got := readFile(t, filepath.Join(dir, filepath.FromSlash(targetRel))); got != "stale old copy" {
+		t.Errorf("判据缺失时不得静默删除源内容: %q", got)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "old")); !os.IsNotExist(err) {
-		t.Error("目标已是当前模板时源应被删除")
+		t.Error("源应已搬入目标（旧路径不再存在）")
 	}
 }
 
