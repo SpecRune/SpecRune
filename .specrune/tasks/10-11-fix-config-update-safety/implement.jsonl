@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/backend/storage-guidelines.md", "reason": "清单/模板集覆盖面契约（差集、剪枝）；本任务修改清单基线与模板集的写入语义"}
+{"file": ".specrune/spec/requirements/scope.md", "reason": "init/update 幂等语义与平台配置合并（.pi/settings.json 注册）的行为契约"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "回归测试纪律；本任务需要新增基线/合并断言"}
+{"file": ".specrune/spec/backend/quality-guidelines.md", "reason": "数据丢失类改动的质量判据"}
