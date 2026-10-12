@@ -68,10 +68,10 @@
 | `ISOMillisFormat` | `"2006-01-02T15:04:05.000Z"` | `time.go:14` | **不能用 `time.RFC3339Nano`**：它对整数秒省略小数、对非整毫秒输出 6/9 位，而**排序与去重都建立在这些字符串上**（`time.go:11-13`） |
 | `MaxTimeMillis` | `8.64e15` | `time.go:17` | JS Date 范围 |
 | `ToISOString` | `func(ms float64) (string, bool)` | `time.go:25` | 年份落在 0..9999 外时 JS 用**扩展年份**形（`+275760-09-13T…`，至少 6 位），Go `Format` 不自动这么写，**手工拼**（`:23-24`） |
-| `ISOFromTime` | `func(t time.Time) string` | `time.go:114` | `t.UTC().Format(ISOMillisFormat)` |
-| `ISODatePrefix` | `func(t time.Time) string` | `time.go:117` | 日期前缀，供目录名/键使用 |
-| `ParseISOMillis` | `func(string) (float64, bool)` | `time.go:80` | ok=false **等于 NaN** |
-| `ParseDate` | `func(string) (time.Time, bool)` | `time.go:105` | 同上 |
+| `ISOFromTime` | `func(t time.Time) string` | `time.go:119` | `t.UTC().Format(ISOMillisFormat)` |
+| `ISODatePrefix` | `func(t time.Time) string` | `time.go:122` | 日期前缀，供目录名/键使用 |
+| `ParseISOMillis` | `func(string) (float64, bool)` | `time.go:85` | ok=false **等于 NaN** |
+| `ParseDate` | `func(string) (time.Time, bool)` | `time.go:110` | 同上 |
 
 > **`NowISO` / `TrimLines` 已删除**（2026-05-05 同批，`10-05-dead-code-cleanup`）：
 > 零调用方。要「当前时刻的 ISO 串」用
@@ -83,18 +83,18 @@
 
 ---
 
-## 3. 时区分叉（最易踩，`time.go:52-57`） {#timezone-fork}
+## 3. 时区分叉（最易踩，`time.go:57-62`） {#timezone-fork}
 
 | 形态 | 按哪个时区 |
 |---|---|
 | **仅日期形**（`2026-09-24` / `2026-09` / `2026`） | **UTC** |
 | **带时间的无时区形**（`2026-09-24T01:00:00`） | **本地** |
 
-`localISOLayouts`（`time.go:58-66`）是「按本地时区解析」的布局表；
-`utcISOLayouts`（`:68-72`）管仅日期形。
+`localISOLayouts`（`time.go:63-71`）是「按本地时区解析」的布局表；
+`utcISOLayouts`（`:73-77`）管仅日期形。
 
 **同一份日志在 UTC+8 与 UTC 机器上解析成不同时刻。不是缺陷，是 JS 既定规则**
-（`time.go:57` 原文：「这不是缺陷而是 JS 的既定规则，上游继承了它，所以这里也照做」）。
+（`time.go:62` 原文：「这不是缺陷而是 JS 的既定规则，上游继承了它，所以这里也照做」）。
 
 **可观测后果**：跨机器比较 `--since` 过滤结果会不一致。**判据不是「这条时间戳
 看起来对吗」，而是「它是日期形还是日期时间形」。**
@@ -122,8 +122,9 @@
 > **为什么这个差别可观测**：会话文件**按块读取**，块边界可能落在多字节字符中间。
 > 于是「每块单独解码」与「整个文件一起解码」结果不同。
 > **分块方式与解码算法都得对齐**（`utf8lossy.go:20-22`）。
-> 这条同时约束 `mem/jsonl.go` 的 256KB 窗口：leftover 必须按**原始字节**拼接，
-> 解码在拼接之后做（`jsonl.go:39-41`）。
+> 这条同时约束 `mem/jsonl.go` 的 256KB 窗口：它是**逐块解码**再与 leftover 拼接
+> （`jsonl.go:48-50`），不是把原始字节拼起来整体解码——跨块切在字符中间时前者
+> 产出**两个** U+FFFD、后者产出零个；只有前者与上游一致。
 
 实现里**首字节的合法性区间是显式表**（`utf8lossy.go:42-64`）：
 `0xC2..0xDF` / `0xE0`（首后继限 `0xA0`）/ `0xE1..0xEC` / `0xED`（限 `0x9F`）/
@@ -228,7 +229,7 @@ k := jscompat.LowerCase(os.Getenv("SPECRUNE_PLATFORM"))
 错：2026-09-24T01:00:00Z      （省略小数，Go 与 JS 不一致）
     2026-09-24T01:00:00.123456789Z （9 位小数，JS 只到 3 位）
     → 排序结果不同、去重漏判
-对：jscompat.ISOMillisFormat = "2006-01-02T15:04:05.000Z"（time.go:15）
+对：jscompat.ISOMillisFormat = "2006-01-02T15:04:05.000Z"（time.go:14）
 ```
 
 ---
@@ -254,7 +255,7 @@ k := jscompat.LowerCase(os.Getenv("SPECRUNE_PLATFORM"))
 | 时区分叉 | 日期形按 UTC、日期时间形按本地，**两条各一个用例** | 有：`mem/time_test.go` `TestJSISOStringLocalRules` / `TestParseISOMillisMatchesNode` |
 
 | 有损解码 | `E4 B8` → **1** 个 U+FFFD；`FF FE FD` → **3** 个 | 有：`mem/utf8lossy_test.go`（`TestDecodeUTF8LossyFixed` / `TestDecodeUTF8LossyCorpus`） |
-| 分块一致性 | 同一文件按不同块大小解码，结果**逐字节相同** | `mem/jsonwire_test.go` |
+| 跨块解码 | 多字节字符被 256KB 块边界切开时产出 **2×U+FFFD**（逐块解码，非整体解码） | `mem/jsonl_test.go` |
 | 变异验证 | 退回 `strings.ToLower` 时 `TestSlugifyDeveloperName` / `TestDetectPlatformFullCaseMapping` 的 U+0130 子用例**变红** | 见 testing-guidelines.md |
 
 > **时区分叉必须两条各一个用例。** 两条形态只测一条时，另一条退回单一时区时

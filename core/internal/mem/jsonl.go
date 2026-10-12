@@ -1,6 +1,7 @@
 package mem
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"strings"
@@ -20,6 +21,14 @@ import (
 // 是空行 / 日志前言 / 半截写入，直接跳过，不付 JSON 解析的代价。
 
 const jsonlChunkSize = 256 * 1024
+
+// jsonlMaxLeftover 是跨块 leftover 的上界，超过即判定为「这一行超长」并丢弃。
+//
+// 取 64 个 chunk（16 MB）：这是**防畸形文件，不是限行宽**。工具输出整段嵌进
+// 事件行时，合法的单行常有几 MB，上界必须远大于它，否则会误伤正常内容；
+// 而一旦某行真的无界增长，read 循环会吃穿内存——`:15` 承诺的「有界内存」就
+// 成了空话。超限的处理与坏行一致：静默丢弃，跳到下一个换行重新同步。
+const jsonlMaxLeftover = 64 * jsonlChunkSize
 
 // jsonlOpenBrace 是 '{'。
 //
@@ -48,6 +57,10 @@ func ReadJSONL(file string, visit JSONLVisitor) {
 
 	buf := make([]byte, jsonlChunkSize)
 	leftover := ""
+	// overlong 为 true 表示 leftover 已被判定为一个超长行，正在丢弃它直到
+	// 下一个换行重新同步。这段丢弃不付解码与 JSON 解析的代价，但仍在 read
+	// 循环内推进，因此不会吞掉访问器返 true 的提前收手机会。
+	overlong := false
 	stop := false
 
 	for !stop {
@@ -58,12 +71,30 @@ func ReadJSONL(file string, visit JSONLVisitor) {
 			}
 			continue
 		}
-		chunk := leftover + decodeUTF8Lossy(buf[:n])
+		start := 0
+		if overlong {
+			i := bytes.IndexByte(buf[:n], '\n')
+			if i < 0 {
+				continue
+			}
+			// 换行之前的字节属于那条超长行，整段丢弃；换行之后的字节回到
+			// 正常解析路径，如同它是一条新行的开头。
+			overlong = false
+			leftover = ""
+			start = i + 1
+		}
+		chunk := leftover + decodeUTF8Lossy(buf[start:n])
 		from := 0
 		for {
 			rel := strings.IndexByte(chunk[from:], '\n')
 			if rel < 0 {
 				leftover = chunk[from:]
+				if len(leftover) > jsonlMaxLeftover {
+					// 这一行超长：丢弃已缓冲内容并跳到下一个换行重新同步。
+					// 与坏行同一处理——静默跳过，绝不返回错误。
+					leftover = ""
+					overlong = true
+				}
 				break
 			}
 			nl := from + rel
