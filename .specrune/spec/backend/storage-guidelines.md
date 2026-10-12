@@ -181,7 +181,11 @@ agents 目录条目，位于 `.specrune/` 之下）也早已不存在：该目�
 对的理由：`InitializeHashes` 的 TrackedPaths 分支显式跳过 `.specrune/`，所以
 `workflow.md` / `config.yaml` 的清单条目**只可能**来自这次扫描，而这两条正是三向合并
 的基线（条目没了，用户改过的 workflow.md 只能落 ChangeConflict 而非 ChangeAutoUpdate）。
-要保的是**这两个条目的来源**，不是整棵树的扫描。收窄扫描源会动到那条链。
+要保的是**这两个条目的存在**，不是整棵树的扫描。
+
+**2026-10-11 起这条论证已经收窄**：`Merge`（重跑 init）侧不再盲扫，那两个条目改由「合并
+已有清单」保住（req:backend/storage-guidelines#claim-gate-on-write）。盲扫**本身不是基线**，
+别再拿「保住基线」当保留无差别递归扫描的理由——真正的理由是上面那条。
 
 真正补上的不是「别扫」，而是「谁写的」这个缺失的答案。
 
@@ -216,6 +220,70 @@ agents 目录条目，位于 `.specrune/` 之下）也早已不存在：该目�
 夹具干净，证明不了「真实清单是干净的」。反向验证（塞一条不可追溯条目进清单必红）是
 这条测试有效的前提。
 
+
+## update 目标内容与认领门禁：用户配置默认不被覆盖 {#update-target-claim-gate}
+
+**2026-10-11 修掉的三条静默数据丢失路径**，共同形态是：`update` 把「出厂模板」当目标内容、
+把「用户改过的文件」当模板升级。三处各修一半责任，任一处单独看都自洽。
+
+#### 混合所有权路径：目标 = merge(当前磁盘) {#mixed-ownership-target}
+
+`<项目根>/.claude/settings.json`、`<项目根>/.pi/settings.json`、codex hooks 是用户与本工具
+**共写一份**的文件。
+`UpdateTemplateSet`（`core/internal/trellis/managedpaths.go`）对它们的目标内容不是出厂模板，
+而是「当前磁盘内容」过一遍键级合并：
+
+| 路径 | 合并函数 | 归属方 |
+|---|---|---|
+| `codexplatform.HooksPath` | `CodexHooksUpdateTemplate` | codex hooks |
+| `ccplatform.SettingsPath` | `ClaudeSettingsUpdateTemplate` | cc hooks / env |
+| `piplatform.SettingsPath` | `PiSettingsUpdateTemplate` | pi extensions / prompts |
+
+- **合并不了 → 该路径不进模板集。** 非法 JSON，或 `hooks` / `env` / `extensions` / `prompts`
+  的结构不是我们能安全改写的形态时返回 `ok=false`，`UpdateTemplateSet` 直接 `continue`：
+  本次 update 对它**不写、不删**，磁盘原样保留。代价是本轮静默放过它，换来的是绝不用模板
+  盖掉用户数据——与 req:scope#manifest-diff-report-only 同一条纪律（宁可少写，不可错删）。
+- **合并内核与 init 写盘同源。** 两个 `*UpdateTemplate*` 与 init 的 `mergeClaudeSettingsDoc` /
+  `mergePiSettingsDoc` 共用同一个 `doc` 级内核，只有「读盘 + 是否落盘」的壳不同。各写一遍的
+  症状就是 init 写出的字节和 update 期望的目标不一致，于是每次 update 都判出一次假升级。
+- **序列化形态必须逐字节一致**：`json.MarshalIndent(doc, "", "  ")` + 末尾 `"\n"`，与 init
+  写盘完全相同。否则「用户什么都没改」也会因空白差异被判成 `AutoUpdate` 而白写一次。
+
+#### 认领门禁：写不出来就不登记 {#claim-gate-on-write}
+
+`WriteRecorder.Record`（`core/internal/trellis/templatehash.go`）只登记两种情形：
+
+1. **真正写出**（`created` / `updated`）；
+2. **跳过，但磁盘内容与本次目标逐字节相同**——纯模板文件即等于模板本身，混合所有权文件则
+   是按当前磁盘合并后无需改动的那个结果。
+
+内容不同 = 用户改过它，**不登记**。旧行为「文件已存在就重记哈希」把用户的改动刷成基线，下
+一次 update 判成模板升级、静默覆盖——这是本组缺陷里最贵的一条。同理，`cc` / `pi` / `oc` /
+`assets` 的 `writeGenerated`、codex agents、`scaffold.go` 的写盘分支都改走这条判据；
+codex 侧原来的 `owned || hash == template` 里的 `owned` 会因「文件早已存在」而误记。
+
+#### 重跑 init 的扫描收窄（`InitializeHashes` 的 Merge 分支）
+
+`Merge`（重跑 init / 补装平台）时，`.specrune/` 的递归扫描**收窄到 `TrackedPaths` 命中的
+路径**（`core/internal/trellis/templatehash.go`），不再重读全部命中文件写哈希：未认领的路径
+要么被用户改过（认领门禁已拒收）、要么不是我们的模板，重读磁盘写哈希只会把前者的改动刷成
+基线。**历史条目由 `LoadHashes` 保留**，不因本次不认领而丢失。
+
+#### rename-dir 迁移删源前的第二道闸
+
+`applyRenameDir`（`core/internal/trellis/updater.go`）执行「目标已持有当前模板内容 ⇒ 删源保
+目标」之前，还要判**源能不能删**：清单里有源条目时要求 `dirSafeToReplace`（源内每个文件都
+记过且未被用户改动）；判据缺失时退回保守路径——把源搬进目标，保住用户改动，目标的内容本来
+就能由模板重建。只判目标不判源，会在「目标恰好是当前模板、源被用户改过」时删掉用户的改动。
+
+#### 测试锚点
+
+`ccplatform_install_test.go`、`piplatform_install_test.go`、`ocplatform_test.go`、
+`assets_install_test.go` 锁认领门禁；`TestClaudeSettingsUpdateTemplateToleratesNonObjectArrayElements`
+锁畸形数组元素下的不 panic（合并内核接进 `UpdateTemplateSet` 后，只读命令也会走它）；
+`lifecycle_test.go` 锁「init → 用户改动 → update 不覆盖」「重跑 init 不复活旧基线」；
+`TestExecuteMigrationsRenameDirPreservesModifiedSource` 与
+`...DeletesSourceWithoutManifestJudgement` 锁 rename-dir 的两条路径。
 
 ## YAML：自写子集解析器（`trellis/yaml.go`） {#yaml-parser}
 

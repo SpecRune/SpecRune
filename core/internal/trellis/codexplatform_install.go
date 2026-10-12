@@ -16,15 +16,15 @@ import (
 // InstallCodexPlatform installs Codex hooks and task agents without replacing user hooks.
 func InstallCodexPlatform(root string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
 	res := &PlatformInstallResult{}
-	known := LoadHashes(root)
 	for _, agent := range codexplatform.Agents() {
 		rel := codexplatform.AgentDir + "/" + agent.Name
 		abs := filepath.Join(root, filepath.FromSlash(rel))
 		existed := fileExists(abs)
 		if existed && !force {
-			// Preserve prior ownership; recover a lost manifest only for exact templates.
-			_, owned := known[rel]
-			if raw, err := os.ReadFile(abs); owned || (err == nil && ComputeHash(string(raw)) == ComputeHash(agent.Content)) {
+			// Only an exact template may be (re)claimed: re-recording the hash of a
+			// modified file would poison the baseline and a later update would
+			// silently auto-update over the user's edit.
+			if raw, err := os.ReadFile(abs); err == nil && ComputeHash(string(raw)) == ComputeHash(agent.Content) {
 				recorder.Record(rel)
 			}
 			res.Skipped = append(res.Skipped, rel)

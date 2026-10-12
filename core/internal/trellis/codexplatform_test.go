@@ -2,7 +2,6 @@ package trellis
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -361,28 +360,43 @@ func TestCodexReinitRecoversAgentOwnership(t *testing.T) {
 	}
 }
 
+// TestCodexSkippedAgentsRespectOwnership 锁定跳过分支的认领门禁（2026-10-11
+// 语义修正）：只有磁盘内容与本次模板逐字节一致才认领。旧行为「清单里有条目
+// 即认领」会把用户改动后的内容重记成哈希基线，后续 update 判成 auto-update
+// 静默覆盖——本用例的第二个子用例就是那条路径的回归锚。
 func TestCodexSkippedAgentsRespectOwnership(t *testing.T) {
-	for _, known := range []bool{false, true} {
-		t.Run(fmt.Sprint(known), func(t *testing.T) {
-			root := t.TempDir()
-			rel := codexplatform.AgentDir + "/" + codexplatform.Agents()[0].Name
-			content := "user-maintained agent"
-			writeFile(t, filepath.Join(root, rel), content)
-			if known {
-				if err := SaveHashes(root, TemplateHashes{rel: ComputeHash("previous template")}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			recorder := NewWriteRecorder()
-			if _, err := InstallCodexPlatform(root, false, recorder); err != nil {
-				t.Fatal(err)
-			}
-			if recorder.Tracked()[rel] != known {
-				t.Fatal("incorrect ownership")
-			}
-			if readFile(t, filepath.Join(root, rel)) != content {
-				t.Fatal("modified existing agent")
-			}
-		})
-	}
+	agent := codexplatform.Agents()[0]
+	rel := codexplatform.AgentDir + "/" + agent.Name
+
+	t.Run("内容等于模板时认领", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), agent.Content)
+		recorder := NewWriteRecorder()
+		if _, err := InstallCodexPlatform(root, false, recorder); err != nil {
+			t.Fatal(err)
+		}
+		if !recorder.Tracked()[rel] {
+			t.Fatal("未改动的既存模板应被认领（清单丢失时靠它恢复所有权）")
+		}
+	})
+
+	t.Run("改过时不认领", func(t *testing.T) {
+		root := t.TempDir()
+		content := "user-maintained agent"
+		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), content)
+		// 清单里已有条目也不豁免门禁：owned 且内容被改动时不得重记哈希。
+		if err := SaveHashes(root, TemplateHashes{rel: ComputeHash("previous template")}); err != nil {
+			t.Fatal(err)
+		}
+		recorder := NewWriteRecorder()
+		if _, err := InstallCodexPlatform(root, false, recorder); err != nil {
+			t.Fatal(err)
+		}
+		if recorder.Tracked()[rel] {
+			t.Fatal("改过的文件不得认领——重记哈希会污染基线")
+		}
+		if readFile(t, filepath.Join(root, filepath.FromSlash(rel))) != content {
+			t.Fatal("跳过分支不得改动磁盘")
+		}
+	})
 }
