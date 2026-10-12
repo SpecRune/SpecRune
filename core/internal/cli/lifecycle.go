@@ -30,6 +30,12 @@ import (
 // 非交互时返回 false 并给出可执行的指引，而不是默认同意。上游把这条写进了
 // 注释：脚本里 `trellis update --force` 是明确同意，而 `trellis update` 在
 // CI 里静默覆盖文件是事故。
+//
+// EOF 也按「否」，理由同上且更硬：8 个调用点里 7 个是破坏性的（覆盖文件、
+// 删目录、搬移任务、逐项点名删除），拿不到答案时默认同意的失败方向最贵。
+// 这与既有的非交互 requireInteractive 同属一类——「拿不到答案」就该
+// fail-visible，而不是朝相反方向猜。与 inquirer 的 default: true 一致的那条
+// 传统只保留在**真的答了**的位置：直接回车（空行）仍按「是」。
 func (a *App) confirmPrompt(message string) bool {
 	if !a.stdinInteractive() {
 		return false
@@ -37,10 +43,29 @@ func (a *App) confirmPrompt(message string) bool {
 	fmt.Fprintf(a.Stdout, "%s [Y/n] ", message)
 	reader := bufio.NewReader(a.Stdin)
 	line, err := reader.ReadString('\n')
+	// 判定一律走 confirmAnswer：把「是/否」的解释留在纯函数里，生产路径
+	// 与单测走同一份实现——两处各写一遍的话，改动真实行为的那份可以完全不红。
+	agree := confirmAnswer(line, err)
 	if err != nil && strings.TrimSpace(line) == "" {
-		// EOF：按「是」处理，与 inquirer 的 default: true 一致。
+		// 拿不到答案时说一句，别让用户对着「什么都没发生」发呆。
 		fmt.Fprintln(a.Stdout)
-		return true
+		fmt.Fprintln(a.Stdout, "（未读到输入，按「否」处理）")
+	}
+	return agree
+}
+
+// confirmAnswer 从一行回答里取「是否同意」。
+//
+// 纯逻辑，与终端读入分离（照本包既有分工：读 TTY 的部分不进单测，见
+// prompt.go 顶部注释）。**EOF 与回车必须分开判**：
+//
+//   - 回车（`"\n"`、err == nil）→ 是。`[Y/n]` 的默认语义，用户答了。
+//   - EOF 且无内容 → 否。没答上来，与非交互同属「拿不到答案」。
+//
+// 两条合成一条会让 EOF 改动被「反正回车也是是」掩盖——所以单测也分开。
+func confirmAnswer(line string, err error) bool {
+	if err != nil && strings.TrimSpace(line) == "" {
+		return false
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
 	return answer == "" || answer == "y" || answer == "yes"

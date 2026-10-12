@@ -146,12 +146,33 @@ func (a *App) taskHelp() {
 `)
 }
 
+// taskHelpShortCircuit 在任何副作用之前短路**选项位**的帮助令牌，返回是否已短路。
+//
+// req:cli-contract#cli-self-discovery-contract 只要求 help 落在子命令位，本函数
+// 补的是它留下的口子：`task finish --help` 的 `--help` 落进 parseArgs 的未知
+// 布尔被忽略，命令照常执行写操作——退出码 0、输出像成功，而任务状态已被改。
+// 修法沿用同契约的既有先例（`context --help` 曾把 `--help` 当参数吞掉）。
+//
+// 打的是组级帮助而非逐子命令帮助：后者是 req:cli-contract#cli-discovery-non-goals
+// 的非目标，且新文本必然与 taskSubcommands 清单漂移——组级帮助已覆盖全部子命令
+// 与参数形态，其与清单的一致性由 help_test.go 守着。
+func (a *App) taskHelpShortCircuit(flags *argSet) bool {
+	if !flags.boolFlag("help", "h") {
+		return false
+	}
+	a.taskHelp()
+	return true
+}
+
 // =============================================================================
 // create
 // =============================================================================
 
 func (a *App) taskCreate(args []string) error {
-	flags := parseArgs(args, "force", "no-start", "json")
+	flags := parseArgs(args, "force", "no-start", "json", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
 	title := strings.TrimSpace(flags.arg(0))
 	if title == "" {
 		return usagef("需要标题：specrune task create \"<标题>\" --slug <S> --description \"<描述>\"")
@@ -244,7 +265,10 @@ func (a *App) taskCreate(args []string) error {
 // =============================================================================
 
 func (a *App) taskStart(args []string) error {
-	flags := parseArgs(args, "allow-empty-context", "json")
+	flags := parseArgs(args, "allow-empty-context", "json", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
 	ref := strings.TrimSpace(flags.arg(0))
 	if ref == "" {
 		return usagef("需要一个任务名或路径：specrune task start <任务>")
@@ -399,8 +423,13 @@ func (a *App) taskCurrent(args []string) error {
 }
 
 func (a *App) taskFinish(args []string) error {
-	flags := parseArgs(args, "json")
+	flags := parseArgs(args, "json", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
+
 	root, err := a.requireRepo(flags)
+
 	if err != nil {
 		return err
 	}
@@ -786,7 +815,10 @@ func dashIfEmpty(s string) string {
 // =============================================================================
 
 func (a *App) taskArchive(args []string) error {
-	flags := parseArgs(args, "skip-branch-validation", "no-commit", "json")
+	flags := parseArgs(args, "skip-branch-validation", "no-commit", "json", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
 	ref := strings.TrimSpace(flags.arg(0))
 	if ref == "" {
 		return usagef("需要一个任务名：specrune task archive <任务>")
@@ -833,7 +865,10 @@ func (a *App) taskArchive(args []string) error {
 }
 
 func (a *App) taskRename(args []string) error {
-	flags := parseArgs(args, "dry-run", "json")
+	flags := parseArgs(args, "dry-run", "json", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
 	ref := strings.TrimSpace(flags.arg(0))
 	newSlug := strings.TrimSpace(flags.arg(1))
 	if ref == "" || newSlug == "" {
@@ -896,7 +931,10 @@ func (a *App) taskRename(args []string) error {
 // =============================================================================
 
 func (a *App) taskAddContext(args []string) error {
-	flags := parseArgs(args, "json")
+	flags := parseArgs(args, "json", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
 	root, err := a.requireRepo(flags)
 	if err != nil {
 		return err
@@ -1060,7 +1098,10 @@ func (a *App) taskValidate(args []string) error {
 // =============================================================================
 
 func (a *App) taskLinkSubtask(args []string, link bool) error {
-	flags := parseArgs(args, "json")
+	flags := parseArgs(args, "json", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
 	parent, child := flags.arg(0), flags.arg(1)
 	if parent == "" || child == "" {
 		verb := "add-subtask"
@@ -1093,7 +1134,10 @@ func (a *App) taskLinkSubtask(args []string, link bool) error {
 func (a *App) taskSetField(args []string, field string) error {
 	// 六处死 --json（本函数与 update / uninstall）已于 2026-10-06 删除：
 	// 声明即死是静默说谎，json_style_test.go 的声明点护栏禁止它回来。
-	flags := parseArgs(args)
+	flags := parseArgs(args, "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
 
 	// 缺引用与 set-meta 的键值校验一律放在 requireRepo 之前（与 taskSetStatus
 	// 同一条纪律）：用法错误必须以退出码 2 报出，而不是先被「这里不是
@@ -1173,7 +1217,10 @@ func setMetaUsage() string {
 // 参数校验放在 requireRepo 之前：用法错误必须以退出码 2 报出，而不是先被
 // 「这里不是 SpecRune 项目」的环境错误抢答——agent 靠一次报错自我纠错（req:cli-contract#cli-discovery-contract）。
 func (a *App) taskSetStatus(args []string) error {
-	flags := parseArgs(args, "json")
+	flags := parseArgs(args, "json", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
 	ref := strings.TrimSpace(flags.arg(0))
 	status := strings.TrimSpace(flags.arg(1))
 	if ref == "" {
