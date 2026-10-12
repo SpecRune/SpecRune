@@ -54,6 +54,44 @@ func TestSessionRecordRoundTrip(t *testing.T) {
 	}
 }
 
+// TestSessionRecordTitleNewlineCannotInjectFields：标题含换行时，
+// 渲染结果仍必须能被 parseSessionRecord 往返解析，且**不多出字段**。
+//
+// 这是注入路径：frontmatter 按行解析（parseSessionRecordFrontmatter），
+// `title: a\nstatus: Completed` 里的第二行会被读成真正的 status 字段——
+// 用户数据越出字段区覆盖结构化字段。折成空格是本次选的最小改法
+// （不动解析侧），判据只有「往返可解析」这一条。
+func TestSessionRecordTitleNewlineCannotInjectFields(t *testing.T) {
+	rec := sampleRecord()
+	rec.Title = "正常标题\nstatus: Completed\nid: forged-id"
+	raw := renderSessionRecord(rec)
+
+	got, ok := parseSessionRecord(raw)
+	if !ok {
+		t.Fatalf("渲染出的记录应仍能解析:\n%s", raw)
+	}
+	// 注入不奏效：id / status 仍是原值。
+	if got.ID != rec.ID {
+		t.Errorf("id 被标题注入改写: %q, want %q", got.ID, rec.ID)
+	}
+	if got.Status != rec.Status {
+		t.Errorf("status 被标题注入改写: %q, want %q", got.Status, rec.Status)
+	}
+	// 标题折成单行：换行没了，内容都在。
+	if strings.ContainsAny(got.Title, "\r\n") {
+		t.Errorf("标题仍含换行: %q", got.Title)
+	}
+	for _, want := range []string{"正常标题", "status: Completed", "id: forged-id"} {
+		if !strings.Contains(got.Title, want) {
+			t.Errorf("标题丢失片段 %q: %q", want, got.Title)
+		}
+	}
+	// 其它字段一并守恒。
+	if got.Task != rec.Task || got.Branch != rec.Branch || got.Session != rec.Session {
+		t.Errorf("注入牵连了其它字段: %+v", got)
+	}
+}
+
 // TestSessionRecordCRLF CRLF 文件也应解析干净——commit OID 不能被尾随 `\r` 污染。
 func TestSessionRecordCRLF(t *testing.T) {
 	raw := strings.ReplaceAll(renderSessionRecord(sampleRecord()), "\n", "\r\n")
