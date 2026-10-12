@@ -1,0 +1,3 @@
+{"file": ".specrune/spec/backend/memory-guidelines.md", "reason": "{#jsonl-parsing} 包头两条性质（有界内存/可提前停止，:150-153）与「JSONL 层永不返回错误」（:164）——D2 的修法形态由这两条直接定死：超限只能丢弃重同步，不能返回 error；规范无需改动，代码改即可"}
+{"file": ".specrune/spec/backend/jscompat-primitives.md", "reason": "时间原语表（:66-73）钉住 ToISOString 的签名与 JS 等价语义，{#duplicate-implementations}（:135）——D3 的取整改动在既有契约内，且不得为此另存一份折叠实现"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "回归测试纪律——本任务三项都是「旧行为静默出错」，需变异验证证明新用例有判别力"}
