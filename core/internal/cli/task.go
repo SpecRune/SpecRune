@@ -79,7 +79,7 @@ func (a *App) cmdTask(args []string) error {
 
 // taskHelp 打印 task 子命令的完整用法（req:cli-contract#cli-self-discovery-contract）。文本与 taskSubcommands 的
 // 一致性由 help_test.go 锁死：清单加项漏改这里会先红。状态词表同样受锁
-// （对照 TaskStatusValues，req:task-lifecycle#set-status-contract/req:task-lifecycle#terminal-state-done-merge）：帮助列出照抄即报错的值，比不写更坏。
+// （对照 TaskStatusValues，req:task-set-status-pathway#set-status-contract/req:task-lifecycle#terminal-state-done-merge）：帮助列出照抄即报错的值，比不写更坏。
 func (a *App) taskHelp() {
 	fmt.Fprint(a.Stdout, `specrune task — 任务全生命周期管理
 
@@ -1212,7 +1212,7 @@ func setMetaUsage() string {
 		"  注意: 键与值是两个独立参数；K=V 是 task create --meta 的形态"
 }
 
-// taskSetStatus 写任务状态（req:task-lifecycle#task-set-status-pathway：状态终结的正式通路）。
+// taskSetStatus 写任务状态（req:task-set-status-pathway#task-set-status-pathway：状态终结的正式通路）。
 //
 // 参数校验放在 requireRepo 之前：用法错误必须以退出码 2 报出，而不是先被
 // 「这里不是 SpecRune 项目」的环境错误抢答——agent 靠一次报错自我纠错（req:cli-contract#cli-discovery-contract）。
@@ -1232,7 +1232,7 @@ func (a *App) taskSetStatus(args []string) error {
 			statusValues())
 	}
 	if !trellis.ValidTaskStatus(status) {
-		// 不做状态转移图校验（req:task-lifecycle#set-status-contract）：只收窄取值，终态可逆回 in_progress。
+		// 不做状态转移图校验（req:task-set-status-pathway#set-status-contract）：只收窄取值，终态可逆回 in_progress。
 		return usagef("非法状态 %q\n  可用状态: %s", status, statusValues())
 	}
 
@@ -1274,7 +1274,7 @@ func (a *App) taskSetStatus(args []string) error {
 }
 
 // statusValues 拼出错误文本里的状态清单：一次列出全部可用值，
-// 让「试一下 + 看报错」这条自我纠错通道一次就走通（req:cli-contract#cli-discovery-contract / req:task-lifecycle#set-status-contract）。
+// 让「试一下 + 看报错」这条自我纠错通道一次就走通（req:cli-contract#cli-discovery-contract / req:task-set-status-pathway#set-status-contract）。
 func statusValues() string {
 	return strings.Join(trellis.TaskStatusValues(), " / ")
 }
