@@ -36,6 +36,47 @@
 反例（曾在评审中被否）：为迁移省事直接写上游文件与字段——格式从此与上游
 0.7.x 锁死，且 ablate（抹掉全部痕迹）无法区分哪些文件是本工具写的。
 
+## 原子写：替换语义，失败不销毁目标 {#atomic-write}
+
+`WriteFileAtomic`（`trellis/io.go`）是全仓写入热点：init / update / uninstall /
+ablate / 快照 / 任务工件都经它落盘。它用「临时文件 + 原子替换」实现，替换直接走
+**`os.Rename`**——它在两个平台上都是替换语义（Unix 的 `rename(2)`；Windows 的
+`syscall.Rename` 就是 `MoveFileEx(..., MOVEFILE_REPLACE_EXISTING)`），覆盖已存在
+目标即成功。
+
+- **替换失败只清临时文件，绝不 `os.Remove` 目标。** 首次替换失败的常见原因是
+  目标被占用（杀毒/索引器/编辑器）、权限不足、跨卷——**这些恰恰说明目标存在且
+  可能完好**。旧实现「先删目标再改名」会在二次失败时把完好内容永久销毁，与
+  「一次截断的写入就是用户数据丢失」直接矛盾。
+- **不给 `Remove` 加 `lstat` 条件判断**：目标「存在」正是最不能删的情形，条件
+  判断救不了这条路径，还引入 TOCTOU。直接用 `os.Rename` 让删除动作根本不存在。
+- **不要自己拼 `windows.MoveFileEx`**：`os.Rename` 自带 Go 的 `\\?\` 长路径处理，
+  裸 `MoveFileEx` 反而会让 >MAX_PATH 的路径从可用变失败。旧实现「Windows 上
+  rename 到已存在文件会失败」的前提**是错的**（实测覆盖已存在目标返回 `nil`），
+  平台分支纯属多余。
+- **锚点**：`TestWriteFileAtomicReplaceFailureKeepsTarget`（构造可移植的替换失败，
+  断言目标仍在、返回错误、临时文件被清理）。
+
+## 快照索引的跨进程互斥 {#snapshot-index-lock}
+
+`.specrune/.state/snapshots/index.json` 的更新是 read-modify-write：`snapshotMu`
+（`trellis/snapshot.go`）只在**进程内**互斥，两个 specrune 进程并发编译同一仓库时，
+后写者会覆盖前写者整份索引，丢掉 `Items`/`Latest` 条目——`Latest` 残留键的后果是
+「稳定性比较悄悄从头开始」的静默误判。
+
+- **整段 read-modify-write 纳入跨进程互斥**（`withSnapshotIndexLock`），锁文件
+  `.state/snapshots/index.json.lock`。
+- **沿用消融项目锁的纪律**（req:backend/storage-guidelines#ablation-lock：O_EXCL 建锁 +
+  pid/令牌身份 + 年龄闸门），**不另造更弱的协议**。与消融的 fail-fast 不同，索引写
+  是高频热路径，被活进程持有时短暂重试（有界），超时按 fail-soft 返回错误。
+- **残留阈值单列、比消融短**（`snapshotIndexLockStaleAge = 2 分钟`）：年龄只**挡**
+  回收，它唯一决定的量是「崩溃后残留锁多久才能回收」。消融的正常时长是分钟级，
+  故取 1 小时；快照索引写是毫秒级，沿用 1 小时会让崩溃后最长一小时里每次写盘都
+  空等 2 秒预算再失败。2 分钟相对正常持锁时长仍有百倍余量，且存活探测正常时
+  永远轮不到年龄触发回收。
+- **持锁范围仅限「读 → 改 → 写」**：快照正文文件名唯一，不进锁。
+- **锚点**：`TestSnapshotIndexConcurrentWriters`（真起两个实例并发写，断言不丢条目）。
+
 ## 消融项目锁（`trellis/ablationstore.go`） {#ablation-lock}
 
 消融是本工具唯一会**批量移动/删除用户文件**的操作，所以这把锁的失败方向是

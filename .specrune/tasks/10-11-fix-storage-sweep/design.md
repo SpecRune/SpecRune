@@ -16,12 +16,16 @@
 
 **根因**（`io.go:92-98`）：首次 `os.Rename` 失败的常见原因（文件被占用、权限、跨卷）**恰恰说明目标存在且可能完好**，此时无条件 `os.Remove(path)` 把它删了；二次 rename 再失败则只清临时文件，原文件永久丢失。
 
-**改法**：不做「删了再改名」，改用各平台原生的**原子替换**原语，让「目标已存在」不需要任何删除动作：
+**改法**：删掉整个 `os.Remove` 兜底，直接 `os.Rename`——**它本来就是替换语义，两个平台都是**：
 
-- Unix：`os.Rename` 本身就是替换语义，直接用；
-- Windows：`MoveFileEx(dst, src, MOVEFILE_REPLACE_EXISTING)`（`x/sys/windows` 已有依赖，`childproc_windows.go` 等已在用）。
+- **Windows 实测确认**（本任务核实）：`os.Rename` 覆盖已存在目标返回 `nil`，目标内容被替换——Go 的 `syscall.Rename` 就是 `MoveFileEx(..., MOVEFILE_REPLACE_EXISTING)`。故原注释「Windows 上 rename 到已存在的文件会失败」**是错的**，兜底纯属多余。
+- Unix：`rename(2)` 本就是原子替换。
+
+**不要新增平台分支文件**：`os.Rename` 已覆盖两平台，且自带 Go 的 `\\?\` 长路径处理；改用裸 `windows.MoveFileEx` 反而**丢掉**这层处理，让 >MAX_PATH 的路径从可用变失败（实测确认过 os.Rename 的替换行为，无需再自己拼原语）。
 
 替换失败 → 只清临时文件并返错，**原文件分毫未动**。
+
+**实测补充**：目标被占用时 `os.Rename` 返 `Access is denied`，而该场景下 `os.Remove` 同样会失败（Windows 不允许删打开中的文件）。所以兜底既没帮上忙，又在「Remove 成功而重试失败」的窄窗口里销毁了完好目标——删掉它没有任何损失。
 
 **为什么不给 `Remove` 加条件判断**：即使先 `lstat` 确认目标存在，「存在」恰恰是最不能删的情形；条件判断救不了这条路径。用平台原语让删除动作根本不存在，是唯一不留后门的做法。
 
@@ -31,9 +35,14 @@
 
 **根因**（`spec.go:56-65`）：守卫 `len(parts) >= 5` 而真实路径 `.specrune/spec/<layer>/<file>.md` 只切出 4 段，整个推导块**永不执行**，`Package`/`Layer` 恒空。`else` 分支的 `sf.Layer = parts[2]` 本来就对，只是够不着。
 
-**改法**：守卫按真实布局修正，`Layer = parts[2]`；`<pkg>/<layer>/<file>` 五段分支若本仓无此布局则**删除**，不留永不执行的分支。`Package` 字段若无消费方就明确置空并在注释里写清「本仓无包层」，不要留一个看起来能填实际永远空的赋值。
+**改法**：**两种布局都要支持**——本仓是单仓库（四段），但工具支持 monorepo，其规范布局正是五段（`paths.go` 的 `SpecDir(root, pkg)` 把 `pkg` 拼在 `.specrune/spec` 之下；`disk-format.md:312` 明写 `.specrune/spec/<pkg>/<layer>/<file>.md`「同时是包名与层的推导来源」）：
 
-**影响面**：`context.go:599` 消费该字段（`specs` 列表）。修好后 `specs` 输出的 `layer` 列由空变有值——这是修正而非回归，需有用例锁定。
+- 四段（单仓库）：`Layer = parts[2]`；
+- 五段（monorepo）：`Package = parts[2]`、`Layer = parts[3]`。
+
+**更正本节初稿的错误前提**：初稿写「五段分支若本仓无此布局则删除」——那是把「本仓是单仓库」误当成「工具只处理单仓库」。五段分支对 monorepo 用户是**活的**，删掉它等于让 monorepo 的 `Package`/`Layer` 永远推不出来。旧代码在五段下给 `Layer = parts[2]`（=包名）、`Package=""`，本来就是错的，不能拿它当「保持现状」的依据。
+
+**影响面**：`context.go:599` 消费该字段（`specs` 列表）。修好后 `specs` 输出的 `layer` 列由空变有值——这是修正而非回归，需有用例锁定**两种布局**。
 
 ## D4 snapshot 索引：进程内 mutex 不够，需跨进程互斥
 
@@ -56,6 +65,16 @@
 **根因**（`doctor.go:170`）：精确前缀 `HasPrefix(content, "---\n")`，文件开头带 U+FEFF 即判成「无卡」，`prependEvidenceCard`（`:227`）随即**再补一张** → 报告里两张卡。CRLF 已被 `:176/:188` 的 `TrimSpace` 覆盖，**不要动它**。
 
 **改法**：前缀判定前先剥掉开头的 U+FEFF，其余解析逻辑不动。改动越小越好——这是识别容错，不是格式规范化。
+
+## D7 speccheck 去重键：两侧统一到同一量纲
+
+**根因**（`speccheck.go`）：`missingIndex` 的写侧（`:182`）用 `filepath.Clean(filepath.FromSlash(ref))`——`ref` 来自 `sf.IndexRefs`，`:179` 已确立它按**仓库根**解析，故键是仓库根**相对**路径；读侧（`:199`）用 `filepath.Join(specDir, filepath.FromSlash(tok))`，而 `specDir := filepath.Dir(sf.AbsPath)`（`:189`）是**绝对**路径。两侧不只是根不同，**量纲都不同**（相对 vs 绝对），键永不相等，`:198`「index 表里已报告过的断链，正文扫描不重复报」的意图从不生效。
+
+**改法**：让两侧产出同量纲的键。最小改动是**把写侧也变成绝对**——`:179` 本来就已经算出 `filepath.Join(repoRoot, filepath.FromSlash(ref))` 拿去 `pathExists`，直接复用那个结果作键即可；读侧不动。
+
+**为什么改写侧而不是读侧**：读侧的 `tok` 来自正文反引号/行内链接，相对 spec 文件目录，要转成仓库根相对得先按 `resolveSpecRef` 的解析规则处理（`tok` 可能是 `./x.md`、也可能是 `.specrune/spec/...` 这类仓库根相对形态），改动面更大。写侧 `ref` 的语义已被 `:179` 钉死为仓库根相对，把它变成绝对只是一次 `Join`。
+
+**验证要点**：改后同一断链**不得**在 index 表与正文各报一次；且**不得**因此漏报——正文里指向**别的**断链仍要照常报。这两条要各有用例，否则「去重」可能退化成「全都不报」。
 
 ## 规范同步
 

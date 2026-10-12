@@ -176,10 +176,15 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 		// 断链直接让清单失真，优先级最高。
 		missingIndex := map[string]bool{}
 		for _, ref := range sf.IndexRefs {
-			if pathExists(filepath.Join(repoRoot, filepath.FromSlash(ref))) {
+			// 键与正文扫描（下方 missingIndex 查表）统一到**绝对路径**量纲：
+			// 写侧曾是仓库根相对、读侧是 spec 文件目录绝对，量纲不同键永不
+			// 相等，去重意图从不生效。ref 按仓库根解析（parseIndexRefs 的约定），
+			// 故键 = 仓库根 join ref。
+			abs := filepath.Join(repoRoot, filepath.FromSlash(ref))
+			if pathExists(abs) {
 				continue
 			}
-			missingIndex[filepath.Clean(filepath.FromSlash(ref))] = true
+			missingIndex[filepath.Clean(abs)] = true
 			problems = append(problems, RefProblem{
 				SpecPath: sf.Path, Kind: RefKindIndex, Ref: ref,
 				Message: "index 指向的文件不存在",
