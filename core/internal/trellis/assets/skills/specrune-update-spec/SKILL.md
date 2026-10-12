@@ -90,6 +90,11 @@ parsed for display only — selection of what gets injected stays manual via
      | same word, different subject | Not a conflict. Proceed. |
    - Found nothing? Say where you looked — a silent "I searched" is
      indistinguishable from not searching.
+   - **This search is targeted, not an audit.** You are checking the one
+     token you are about to write, not whether the tree is internally
+     consistent. When the doubt is "is the spec still coherent overall?",
+     run `specrune-spec-health` first — its per-item findings are the input
+     to this step, not edits of their own.
 4. **Read the target file first** — understand its structure, avoid
    duplicates, find the right section.
 5. **Write it concrete**: real example, file:line anchor where possible, the
