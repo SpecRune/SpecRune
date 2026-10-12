@@ -127,6 +127,29 @@ func diffKeys(a, b map[string]bool) []string {
 	return out
 }
 
+// TestOpencodeSkippedFilesRespectOwnership 锁定认领门禁：跳过分支只在磁盘内容
+// 与本次模板逐字节一致时认领；改过的文件不得重记哈希（那会把改动刷成 update
+// 的基线，让后续 update 静默覆盖）。
+func TestOpencodeSkippedFilesRespectOwnership(t *testing.T) {
+	root := initOpencode(t)
+	writeFile(t, filepath.Join(root, filepath.FromSlash(ocplatform.PluginRelPath)), "user patched plugin")
+
+	rec := NewWriteRecorder()
+	if _, err := InstallOpencodePlatform(root, false, rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Tracked()[ocplatform.PluginRelPath] {
+		t.Error("改过的插件不得在跳过分支被认领")
+	}
+	agent := ocplatform.AgentDir + "/" + ocplatform.Agents()[0].Name
+	if !rec.Tracked()[agent] {
+		t.Error("未改动的跳过分支仍应认领（保留所有权）")
+	}
+	if got := readFile(t, filepath.Join(root, filepath.FromSlash(ocplatform.PluginRelPath))); got != "user patched plugin" {
+		t.Error("跳过分支不得改动磁盘")
+	}
+}
+
 func TestConfiguredPlatformsDetectsOpencode(t *testing.T) {
 	root := initOpencode(t)
 

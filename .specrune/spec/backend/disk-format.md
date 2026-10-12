@@ -173,7 +173,7 @@ title: 会话记录存储改造
 
 | 占位符 | 语义 | 处理 | 安装副本实测计数 |
 |---|---|---|---|
-| `{task}` | 待填槽位 | 逐轮渲染填成 `active.BreadcrumbID(root)`（`trellis/workflow.go:516-518`，req:injection-chain#breadcrumb-task-placeholder） | **6 处**：`:139` / `:152` / `:168` / `:181` / `:197` / `:207`，**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` **不含**槽位（`workflow.go:510-511`） |
+| `{task}` | 待填槽位 | 逐轮渲染填成 `active.BreadcrumbID(root)`（`trellis/workflow.go:516-518`，req:breadcrumb-task-placeholder#breadcrumb-task-placeholder） | **6 处**：`:139` / `:152` / `:168` / `:181` / `:197` / `:207`，**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` **不含**槽位（`workflow.go:510-511`） |
 | `<task>` | 命令示例里的读法 | **不填** | **6 行、共 7 处**（`:209` 该行 2 个）：`:202`（completed）、`:209`（canceled，**该行 2 个**）、`:210`（canceled）、`:212`（canceled）、`:322`、`:392`。**5 处在含槽位的块内**（= completed 1 + canceled 4），**另 2 处在步骤体里** |
 
 三处副本的 `{task}` 合计 **16 处**：native 6（`trellis/scaffold.go:283/296/312/325/341/351`）、
@@ -183,7 +183,7 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 
 **fork 侧注意**：Rust 直读 `workflow.md` 时**不得对 `<task>` 做替换**——
 它是写给人看的说明文字，不是槽位。渲染契约见
-[injection-chain.md](./injection-chain.md) §8。
+[workflow-templates.md](./workflow-templates.md) §8（2026-10-11 从 injection-chain.md 拆出）。
 
 ## 2. `task.json` 键集 {#task-json-keys}
 
@@ -194,7 +194,7 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 | `id` / `name` | slug | 二者相同；读侧回退链 name → id → 目录名 |
 | `title` | `--title` | |
 | `description` | `--description` | 必填，纯空白视为空，缺失拒绝创建 |
-| `status` | `"planning"` | 写入口白名单：`planning` / `in_progress` / `completed` / `canceled`（req:task-lifecycle#set-status-contract）。`done` 已于 req:task-lifecycle#terminal-state-done-merge 从**写入口**删除——它与 `completed` 无行为差异，读侧仍认（老仓库兼容）。完成态 = `completed` ∨ `done`，写完成态**不清**会话指针（req:task-lifecycle#terminal-state-done-merge：解绑 = 归档或取消，不是完成）；`completedAt` 仅在缺失时写（首次完成日期不可变）；`canceled` 是「放弃」——**解绑**、不写 `completedAt`、不计入子任务进度，见 req:task-lifecycle#task-cancel-and-setmeta |
+| `status` | `"planning"` | 写入口白名单：`planning` / `in_progress` / `completed` / `canceled`（req:task-set-status-pathway#set-status-contract）。`done` 已于 req:task-lifecycle#terminal-state-done-merge 从**写入口**删除——它与 `completed` 无行为差异，读侧仍认（老仓库兼容）。完成态 = `completed` ∨ `done`，写完成态**不清**会话指针（req:task-lifecycle#terminal-state-done-merge：解绑 = 归档或取消，不是完成）；`completedAt` 仅在缺失时写（首次完成日期不可变）；`canceled` 是「放弃」——**解绑**、不写 `completedAt`、不计入子任务进度，见 req:task-lifecycle#task-cancel-and-setmeta |
 | `dev_type` / `scope` / `branch` / `commit` / `pr_url` / `parent` | `null` | 上游字段占位 |
 | `worktree_path` | `null` | 任务开工时所在的 linked worktree 根**绝对路径**（req:sessions-memory#task-worktree-path-record）。`start` 在 linked worktree 内且该键为空时写入；主检出内保持 `null`；非空时绝不覆盖（只填空，与 `branch` 同纪律）；写失败不阻断 `start`，走 `Warnings`。判定与写入在 `recordStartState`（`trellis/store.go`），与分支同一次读写 |
 | `package` | 包名或 `null` | |
@@ -206,6 +206,12 @@ tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 6（上
 | `subtasks` / `children` / `relatedFiles` | `[]` | |
 | `notes` | `""` | |
 | `meta` | `{}` | 自定义元数据 map |
+
+**父子链接：一个子任务同一时刻只有一个父。** `task add-subtask <父> <子>` 在子任务已属于
+**其它**父任务时**拒绝**（报错指路 `task remove-subtask <旧父> <子>`），不再静默改挂——
+静默改挂留下的是双写不一致：`a` 的 `children` 里还挂着 `c`，而 `c` 的 `parent` 已指向 `b`。
+`parent` 写的是**父目录名**（与 `CreateTask` / `LinkSubtask` / `rename.go` 同源）；同父重复
+挂载幂等，不会把同一子任务重复塞进 `children`。
 
 **改状态词表时问三个问题，不是问一个。** 这三个问题由三个独立谓词回答，
 合并会让词表加项必然漏改一半（`trellis/task.go` `IsTerminalStatus` /
@@ -311,7 +317,7 @@ req:task-lifecycle#terminal-state-done-merge 又拆出第三个：把「终态�
 
 ```text
 错：Go 侧把 status 词表加一个 "done2" 就发版——fork 的终态判定（completed ∨ done）
-    会把它当未知态悬挂；先改本文件与 req:task-lifecycle#set-status-contract，fork 对齐后再发版。
+    会把它当未知态悬挂；先改本文件与 req:task-set-status-pathway#set-status-contract，fork 对齐后再发版。
 
 错：读侧假设 task.json 键集固定、遇到未知键丢弃——Raw 透传原则下这是数据损失，
     写回时会把别人加的字段抹掉。

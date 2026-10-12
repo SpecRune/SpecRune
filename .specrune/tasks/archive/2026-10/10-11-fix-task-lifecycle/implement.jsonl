@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/requirements/task-lifecycle.md", "reason": "任务终态与归档语义（terminal-state-done-merge 等锚点）"}
+{"file": ".specrune/spec/backend/disk-format.md", "reason": "task.json 与会话指针的落盘形态"}
+{"file": ".specrune/spec/requirements/sessions-memory.md", "reason": "会话记录是用户数据——卸载闸门覆盖范围的依据"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "回归测试纪律"}

@@ -218,8 +218,12 @@ SESSION CONTEXT (VOLATILE)
 |---|---|---|---|
 | 二进制 | 只写一行索引 | false | 是 |
 | 超单文件上限 | `TruncateUTF8` 截断 | **true**（截断了也算「注入了」） | 否 |
-| `!budget.HasRoom` | 换索引行 | false | 是（`:351-356`） |
+| 预算不足（含块间分隔符） | 换索引行（自身仍过 `HasRoom`） | false | 是（`:922-937`） |
+| 索引行也放不下 | **该候选无块**，事实进 `res.Warnings` | false | 是（「预算已耗尽」） |
 | 物化失败 | 只留索引行 | false | 是（`:337-347`） |
+
+**记账口径与度量对齐**：每块按 `len(block)+blockSep`（`"\n\n"` = 2 字节）计账，
+`res.Bytes = len(strings.Join(parts, "\n\n"))`，故 `Used ≤ max_total_bytes` 蕴含 `res.Bytes < max_total_bytes`。
 
 **先到先得意味着 `implement.jsonl` 的书写顺序会决定谁被裁掉。** 这是现状，
 不是 bug 也不是特性——但**改清单顺序**会改变注入内容，属于行为变更。
@@ -245,7 +249,8 @@ SESSION CONTEXT (VOLATILE)
 `Warnings` 记一条，快照 Hash/Stable 相应变化——过期状态本身就是内容；
 预算放不下这条警告时**不插入块内**，降级为 `Warnings` 单独一条（警告
 是物化判定之后加的账，无条件插入会顶穿 `max_total_bytes`——fail-visible
-但不破顶）。
+但不破顶）。三类 notice（二进制索引行、候选索引行、目录裁决）同此规则，事实进
+`res.Warnings`（`context.go:888`/`:925`/`:977`）。
 
 **fail-soft 三分支**（返回空串，不标注）：无卡（旧格式，doctor 的账）、
 非 git / rev-parse 失败（环境问题不是过期）、rev 相符（常态）。二进制与
@@ -333,7 +338,7 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 8. `<workflow-state>` … `</workflow-state>` 包裹（`:527-531`）
 
 > **为什么 TaskID 为空时保留槽位**（`:506-518`）：填空串会产出 `Active task: ` 尾随
-> 空格。**填值而非删行**是 req:injection-chain#breadcrumb-task-placeholder 的 R2：模板一个字都不动，删行会让 22 个
+> 空格。**填值而非删行**是 req:breadcrumb-task-placeholder#breadcrumb-task-placeholder 的 R2：模板一个字都不动，删行会让 22 个
 > 平台各自的 `workflow.md` 与 `disk-format.md` 的逐字契约漂移。
 
 ### 刻意不加哨兵注释
@@ -387,54 +392,9 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 
 ---
 
-## 8. 契约：workflow 模板两变体与两种占位符 {#workflow-templates}
+## 8. 契约：workflow 模板两变体与两种占位符
 
-### 两变体
-
-| | native | tdd |
-|---|---|---|
-| 构造函数 | `DefaultWorkflowMD()` `scaffold.go:144` | `tddWorkflowMD()` `workflowtemplates.go:71` |
-| 状态块数 | **8**（含 2 个 `*-inline`） | **6**（无 `*-inline`） |
-| 字符串字面量 | — | 全文件 `~~~`，不含反引号字符，是干净的 Go 原始字符串 |
-
-**模板切换契约**（`workflowtemplates.go:9-13`）：native 写入后**必须刷新哈希**；
-非 native 写入后**必须移除哈希条目**——否则 update 会静默把用户选定的变体
-覆盖回 native。
-
-### 两种占位符：形态相近，语义相反
-
-| 占位符 | 语义 | 处理 | 计数 |
-|---|---|---|---|
-| `{task}` | **待填的模板槽位** | 逐轮渲染填成 `active.BreadcrumbID(root)`（`workflow.go:516-518`，req:injection-chain#breadcrumb-task-placeholder） | 三处副本共 **16 处**：native **6**（`trellis/scaffold.go:283/296/312/325/341/351`）、tdd **4**（`trellis/workflowtemplates.go:145/162/178/189`）、安装副本 **6**（`.specrune/workflow.md:139/152/168/181/197/207`）。**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` **不含**（`workflow.go:510-511` 明写「`no_task` / `delegated` 两块不含槽位」） |
-| `<task>` | **命令示例里的读法** | **不填** | 安装副本实测**命中 6 行、共 7 处**（`:209` 一行 2 个）：`:202`（completed）、`:209`（canceled，2 个）、`:210`（canceled）、`:212`（canceled）、`:322`、`:392`。**5 处在含槽位的块内**（202 / 209×2 / 210 / 212 = completed 1 + canceled 4），**另 2 处在步骤体里**（`:322` / `:392`）。模板侧另有 `scaffold.go:346,353,354,356,466,536` 与 `workflowtemplates.go:184,191,192,194,230,271` |
-
-**`<task>` 不填的理由**：填了就是改写**交付给模型的命令原文**，与「输出格式与上游
-逐字一致」冲突；模型能从首行 `Task: <id> (<status>)` 推出该代入什么。
-
-> **计数纪律**：`grep -c '\-task'` 之类的计数会把两者算在一起。
-> **数 `{task}` 必须带花括号**，数 `<task>` 必须带尖括号——两者命中行不重合，
-> 但 `task` 单词计数重合。
->
-> **代价已经付过一次**：2026-10-05 给检查子代理的前提是「`canceled` 块含 3 处
-> `{task}`」——实为 1 处 `{task}` + 4 处 `<task>`。假前提本身无害，但它让检查去核
-> 「计数是否自洽」，才顺藤摸出测试注释把两种形态混为一谈。
-
-### `ValidateWorkflow`（`workflow.go:636`）
-
-**唯一消费方是 `ValidateProject`（`ops.go:429-433`）**，结果**原样打印给人看，
-不驱动任何自动修复**。
-
-结构自检 4 项：`## Phase Index` / 至少一个状态块 / `#### 1.0` / 每个状态块非空。
-
-`requiredStepReachability`（`:662`，req:task-workflow#validate-workflow-contract R1「必做步可达性」）：
-
-| 判据 | 行为 | 锚点 |
-|---|---|---|
-| `[required]` 识别 | 判据是**前缀** `[required` 而非整个字面量 —— native 把它包在反引号里、tdd 裸写 | `:27` |
-| 豁免 1 | 正文含 `specrune task create` 的步骤跳过 —— 它结构上不可能出现在自己阶段的块里。**判据是内容不是编号**：写死 `1.0` 同样错（req:consistency#workflow-surface-consistency R2 刚重编过 Phase 3 编号） | `:668-670` |
-| 豁免 2 | 阶段不在 `phaseStatuses` 表里 → 无判据，`continue`。方向是**漏报，可接受**；硬报假阳性会让用户学会忽略整条检查 | `:671-677` |
-| 引用识别 | 三种写法都认：单点 / 并列（`, & and then`）/ 区间（`- – — to through`） | `:46-53` |
-| `rangeCites` | 端点按**字面**计入，**插值只在同阶段**做（跨阶段 `2.1-3.1` 会造出没人写过的 `3.0`） | `:766` |
+> 本节已拆到 req:backend/workflow-templates#workflow-templates——本文件触达注入预算上限后的**纯搬运**，判据与语义一字未改。
 
 ---
 
@@ -453,7 +413,7 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 | 编译 | 清单零条目 | Warning，**但 `Entries` 仍非空**（`context.go:394-404`） | stderr |
 | 编译 | 目录型候选 > 20 | 只展开前 20 条 | `Dropped` |
 | 编译 | 超单文件上限 | 截断且 `Inlined = true` | `SnapshotEntry.Truncated` |
-| 编译 | 总预算耗尽 | 换索引行，`Inlined = false` | `Dropped` |
+| 编译 | 总预算耗尽 | 换索引行；索引行也放不下则无块 + `res.Warnings` | `Dropped` |
 | 快照 | 子代理落盘失败 | 只加 Warning，**结果照常返回**（`context.go:447-450`） | stderr |
 | 快照 | 会话 `contextKey == ""` | 静默不记（`snapshot.go:330-332`） | 不可见 |
 

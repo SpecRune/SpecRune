@@ -99,8 +99,8 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 会话身份传递 | 改写用户 bash 命令前缀 | 仍用命令前缀注入 `TRELLIS_CONTEXT_ID`（与上游同构，req:cli-contract#env-extension-side-notes），但同时维护扩展侧内存键与核心侧会话表 | 🟡 |
 | 生命周期 hooks | `after_create/start/finish/archive`，注入 `TASK_JSON_PATH`，fail-open | 同四事件、同环境变量、同 fail-open 语义 | ✅ |
 | 归档自动提交 | `session_auto_commit` 控制 | 同；且「未提交」必须如实报告，禁止谎报 `✓ 已自动提交`（req:cli-contract#ipc-payload-contract） | ⬆ |
-| `workflow.md` 解析 | `## Phase Index` / `#### X.Y` / `[workflow-state:*]` / 平台标记对 | 同一份格式，同一解析器语义；但块正文升级为**路由层**：每块点名该用的 skill、给出编号 step id 与 `specrune context --mode phase --step N.N` 取全文命令，`{task}` 槽位由 `BuildBreadcrumb` 填真值（空值原样保留，不填空串）（req:consistency#breadcrumb-routing / req:injection-chain#breadcrumb-task-placeholder） | ⬆ |
-| 改前校验 | `trellis workflow --save` 缺标记时**告警** + `get_context.py --mode phase` 手工校验 | `specrune task validate` 真阻断，退出码 0 / 1 / 2 三分（req:cli-contract#task-validate-exit-code）：结构 4 项 + **每个标 `[required]` 的步骤必须被至少一个块正文引用且块状态与阶段相符**（req:task-workflow#validate-workflow-invariant，注释宣称零实现的那条不变量已落地）+ design.md 必须有备选段（只认 `## 备选方案` / `## Alternatives considered` 两个别名，req:task-workflow#design-alias-convention） | ⬆ |
+| `workflow.md` 解析 | `## Phase Index` / `#### X.Y` / `[workflow-state:*]` / 平台标记对 | 同一份格式，同一解析器语义；但块正文升级为**路由层**：每块点名该用的 skill、给出编号 step id 与 `specrune context --mode phase --step N.N` 取全文命令，`{task}` 槽位由 `BuildBreadcrumb` 填真值（空值原样保留，不填空串）（req:consistency#breadcrumb-routing / req:breadcrumb-task-placeholder#breadcrumb-task-placeholder） | ⬆ |
+| 改前校验 | `trellis workflow --save` 缺标记时**告警** + `get_context.py --mode phase` 手工校验 | `specrune task validate` 真阻断，退出码 0 / 1 / 2 三分（req:cli-contract#task-validate-exit-code）：结构 4 项 + **每个标 `[required]` 的步骤必须被至少一个块正文引用且块状态与阶段相符**（req:task-workflow#validate-workflow-invariant，注释宣称零实现的那条不变量已落地）+ design.md 必须有备选段（只认 `## 备选方案` / `## Alternatives considered` 两个别名，另接受二者同现的双语双锚形态如 `## 备选方案 (Alternatives considered)`，req:task-workflow#design-alias-convention） | ⬆ |
 | workflow 变体库 | 0.7：`.trellis/workflows/<id>.md` + 四级优先级链（`task.json` > `.developer` > `config.default_workflow` > 全局） | 无变体库；只有全局模板切换（`specrune workflow` 列 native / tdd） | ❌ |
 | 逐任务固定 workflow | `task.py create --workflow` / `task.py workflow [--clear]` | 无 | ❌ |
 | 会话边界命令 | `start` / `finish-work` / `continue` 三个（按平台落 slash command、prompt、workflow file、skill 四种形态） | 同三个：`.pi/prompts/specrune-{start,finish-work,continue}.md` + `.opencode/commands/specrune/*.md` | ✅ |
@@ -116,7 +116,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | `mem` 平台来源 | Claude Code / Codex / Devin CLI / Grok / OpenCode / Pi / ZCode（7） | **完全重合的同 7 家**（claude / codex / grok / opencode / pi / zcode / devin），JSONL + 纯 Go SQLite | ✅ |
 | `mem` 的平台盲区 | 未在文档中逐平台标注 | OpenCode 会话表无 `task.py` 边界事件，`--phase` 对其告警并返回全量；其余 6 家支持切片 | ⬆ 更诚实 |
 | `mem --include-children` | 无 | 有：合并 OpenCode 子智能体会话 | ⬆ |
-| `mem` 评分与清洗 | `(3×user + assistant)/turns`；剥离 prompt 注入与工具调用，compaction 打标记 | 计数改**轮级**（每命中轮按角色计 1）；排序**广度优先**（`3×user + assistant`）、同广度按密度破平（req:sessions-memory#hit-count-per-round、req:sessions-memory#sort-breadth-first-density）；另有 `jscompat` 与 JS 逐位对拍（大小写折叠、UTF-16 长度、时间戳语义） | ⬆ |
+| `mem` 评分与清洗 | `(3×user + assistant)/turns`；剥离 prompt 注入与工具调用，compaction 打标记 | 计数改**轮级**（每命中轮按角色计 1）；排序**广度优先**（`3×user + assistant`）、同广度按密度破平（req:mem-search-scoring#hit-count-per-round、req:mem-search-scoring#sort-breadth-first-density）；另有 `jscompat` 与 JS 逐位对拍（大小写折叠、UTF-16 长度、时间戳语义） | ⬆ |
 | `extract --phase` | 按 `task.py create/start` 边界切分规划窗口 | 同——且能切**上游 Trellis 写下的**会话（`mem/phase.go` 解析 `task.py` 调用） | ⬆ |
 | session-insight 技能 | `trellis-session-insight` | `specrune-session-insight` | ✅ |
 | 团队级跨人记忆 | 0.7 roadmap，未交付 | 无 | ❌（上游也没有） |
@@ -207,7 +207,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 4. **零条目门控 + 显式 bypass**——把「静默地没有规范」变成「显式地选择没有规范」。
 5. **取消会话身份推断**——从结构上消灭 #608 / #511 / #415 那一类误绑定。
 6. **两个真阻断的校验面**——`specs --check`（引用悬空即红）+ `task validate`（必做步不可达、备选段缺失即红），且退出码**只由判定结果决定**，`--json` 不豁免（req:consistency#example-classification-exit-code / req:cli-contract#task-validate-exit-code）。
-7. **面包屑即路由层**——`[workflow-state:*]` 块正文点名 skill、给出编号 step 与取全文命令；`{task}` 槽位填真值（req:consistency#breadcrumb-routing / req:injection-chain#breadcrumb-task-placeholder）。
+7. **面包屑即路由层**——`[workflow-state:*]` 块正文点名 skill、给出编号 step 与取全文命令；`{task}` 槽位填真值（req:consistency#breadcrumb-routing / req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。
 8. **子代理运输层可插拔**——GG + NB 双适配器现场探测，Lite 与裸装报错引导（req:subagents#subagent-transport-compat）。
 9. **CLI 自发现契约 + 意图路由 + 样式体系 + 环境变量契约**——面向 agent 调用者的工程化投入。
 10. **零运行时依赖**——不需要 Node、不需要 Python（上游 #503「Python 命令探测结果写死」的根治）。
@@ -223,7 +223,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | ~~N 宿主 = N 子进程 = N 份缓存~~ **已消解（2026-09-28）** | ~~多窗口各持一份冷缓存~~ → per-call 后**进程内无任何跨调用状态**，N 个宿主彼此完全独立；每轮多付约 18ms 进程启动（相对 372ms 的 git 成本约 5%），换取 req:architecture#bridge-no-cache 整类「长命进程状态变脏」故障消失（req:architecture#bridge-no-resident-state） |
 | 子代理进程内化 | 明确放弃「主会话崩溃后子代理继续存活」；无进程树取消问题 |
 | 双运输层适配（req:subagents#subagent-transport-compat） | 两套适配器各自的终态词表、事件通道、runId 语义都要各自归一到同一个四值出口，NB 侧还要额外靠 `asyncSnapshot.runs[]` → `details.results[]` → `lifecycleStatus.processTerminal` 三处证据按序收敛；NB 的 `success:true` 不作成功证据。代价是每次派发都要现场探测（GG 探测结果**禁止缓存**），且 Lite / 裸装用户直接报错引导而非降级 |
-| 面包屑即路由层（req:consistency#breadcrumb-routing / req:injection-chain#breadcrumb-task-placeholder） | 块正文里写死的 skill 名、step id 与 `{task}` 占位符，把「提示词契约」升级成「代码里填的值 + 测试里逐条断言的约束」；改流程要同时改 `workflow.md` 与安装副本，`ValidateWorkflow` 会因必做步不可达直接报红（req:task-workflow#validate-workflow-invariant） |
+| 面包屑即路由层（req:consistency#breadcrumb-routing / req:breadcrumb-task-placeholder#breadcrumb-task-placeholder） | 块正文里写死的 skill 名、step id 与 `{task}` 占位符，把「提示词契约」升级成「代码里填的值 + 测试里逐条断言的约束」；改流程要同时改 `workflow.md` 与安装副本，`ValidateWorkflow` 会因必做步不可达直接报红（req:task-workflow#validate-workflow-invariant） |
 | `upgrade` 只有一条通道（req:cli-commands#upgrade-command） | 只查 GitHub Release `latest`（天然排除 prerelease），无 beta / rc 通道、无 `--tag`、**无 dry-run**、无交互确认（显式调用即确认）；`checksums.txt` 未签名，只防传输损坏不防投毒；升级对象取 `os.Executable()` 不做 PATH 搜索。相对地，「错配退化为 PATH 上是旧二进制」这个普通问题变得更常见（v0.1.3 推翻了 v0.1.1「不设 upgrade」的裁决） |
 | 无 marketplace | 团队跨仓库统一规范起点要自己同步 `.specrune/spec/` |
 | 去模板指令（req:injection-runtime#bootstrap-instruction-removal） | 依赖执行引导任务的 AI 真的照做；是提示词约束，不是机制约束 |
@@ -295,7 +295,7 @@ req:engineering#risk-and-open-items 已列「上游格式演化」为风险。�
 | 「上下文编译逻辑只存在于 Go 一处」（req:injection-chain#injection-pipeline-hard-constraints 单实现） | **已消解（2026-09-27）**：6 个 RPC 方法 daemon 已分发、CLI 一律本地直调（`workflow.phase` / `task.rename` / `task.validate` / `task.listContext` / `snapshot.get` / `snapshot.diff`）——跨进程自调用塌陷后**只塌成一条路径**，「同一逻辑两套路径」在结构上不再可能 | 🚫 已消解 |
 | ~~`record.md` 出现在控制台任务产物枚举里~~ **已随 v0.4.0 控制台删除而消解** | 枚举随 `internal/console` 删除；常量 `FileRecord` 也已零调用方删除（2026-10-05，`10-05-dead-code-cleanup`），`record.md` 在 `core/` 内零出现 | 🚫 已消解 |
 | ~~未登记在规格的已实现选项~~ **已登记（2026-10-06，req:cli-commands#option-registration-cleanup）** | `init --dir`、`init --json`、`snapshot show --full`、`inject --quiet`、`mem --include-children`、`session record --content-file/--stdin/--idempotency-key`、`context --mode` 取值清单已全部登记进 req:cli-commands#option-registration-cleanup（~~`console --no-daemon`~~ 读盘已升为唯一路径不再是选项，req:scope#what-is-in-scope；~~`daemon status` 的开机自启行~~ 随自启删除；~~`console --addr/--open`~~ 随 v0.4.0 控制台删除） | ✓ 已登记 |
-| 解析但从不读取的选项 | ~~`update --json`、`uninstall --json`（声明即死，两文件内无 `boolFlag("json")`）；`task set-branch/base-branch/scope/meta` 的 `--json`（`taskSetField` 无任何 json 分支，req:task-lifecycle#set-status-contract 已自认是「同族怪癖」）~~ **六处已删（2026-10-06）**；~~`workflow --marketplace` / `-m` 被读但只用于触发硬错误「离线构建不可用」~~ **已删（2026-10-06）**：marketplace 有意不做（req:scope#explicitly-not-in-scope），恒不可用的 flag 是死面，误用走 stdlib 未定义 flag 路径（`TestWorkflowMarketplaceFlagIsGone` 锁裁决） | 低 |
+| 解析但从不读取的选项 | ~~`update --json`、`uninstall --json`（声明即死，两文件内无 `boolFlag("json")`）；`task set-branch/base-branch/scope/meta` 的 `--json`（`taskSetField` 无任何 json 分支，req:task-set-status-pathway#set-status-contract 已自认是「同族怪癖」）~~ **六处已删（2026-10-06）**；~~`workflow --marketplace` / `-m` 被读但只用于触发硬错误「离线构建不可用」~~ **已删（2026-10-06）**：marketplace 有意不做（req:scope#explicitly-not-in-scope），恒不可用的 flag 是死面，误用走 stdlib 未定义 flag 路径（`TestWorkflowMarketplaceFlagIsGone` 锁裁决） | 低 |
 | ~~`--json` 护栏只锁一个方向~~ **已补（2026-10-06）** | `json_style_test.go` 新增 `TestJSONFlagDeclarationsHaveReaders`：AST 扫描全部 `parseArgs` 声明，声明 `"json"` 的函数必须有读点；flags 原样下传的路由器进具名豁免名单（现仅 `mem.go:cmdMem`）。变异验证：声明加回即红 | ✓ 已闭环 |
 | ~~`task help` 与实现不一致~~ **已修（2026-10-06）** | 帮助词表改四值、解绑描述改为真话（仅 canceled 解绑）、示例改 `completed`；`TestTaskHelpStatusVocabulary` 从 `TaskStatusValues()` 派生正向断言 + `\bdone\b` 负向黑名单 | ✓ 已修 |
 | ~~`init` 的未文档选项~~ **已消解（2026-10-06，req:cli-commands#option-registration-cleanup）** | 三个选项（`--dir` / `--platform` / `--json`）已写进 initHelp 并由 `TestInitHelpListsImplementedFlags` 守护；五个别名（`--dev`、`--assignee`、`--desc`、`--root`、`--contextKey`）已删（全仓零使用核实），误用走正名报错自纠（req:cli-contract#cli-discovery-contract） | ✓ 已消解 |
@@ -309,7 +309,7 @@ req:engineering#risk-and-open-items 已列「上游格式演化」为风险。�
 | 上游路径 / 字段 | SpecRune | 依据 |
 |---|---|---|
 | `.trellis/spec/**` | 读；init 预存在时整块跳过 | req:architecture#data-contract、req:scope#what-is-in-scope |
-| `.trellis/tasks/**/task.json` | 读兼容任意 status；写加 `notes` / `set-status` / `meta` 等扩展字段；写侧状态收为四值（`done` 只读不写） | req:injection-chain#task-state-machine-binding、req:task-lifecycle#set-status-contract、req:task-lifecycle#terminal-state-done-merge |
+| `.trellis/tasks/**/task.json` | 读兼容任意 status；写加 `notes` / `set-status` / `meta` 等扩展字段；写侧状态收为四值（`done` 只读不写） | req:injection-chain#task-state-machine-binding、req:task-set-status-pathway#set-status-contract、req:task-lifecycle#terminal-state-done-merge |
 | `.trellis/tasks/**/{prd,design,implement,record}.md` | 读 + 注入（固定顺序 prd → design → implement） | req:injection-chain#spec-layering-and-injection |
 | `.trellis/tasks/**/{implement,check}.jsonl` | 读 + 校验（`task validate` / `list-context`） | req:scope#what-is-in-scope |
 | `.trellis/tasks/**/research/*.md` | 读；经 manifest 引用进后续阶段 | req:injection-chain#subagent-dispatch |

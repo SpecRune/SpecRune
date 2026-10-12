@@ -30,6 +30,12 @@ import (
 // 非交互时返回 false 并给出可执行的指引，而不是默认同意。上游把这条写进了
 // 注释：脚本里 `trellis update --force` 是明确同意，而 `trellis update` 在
 // CI 里静默覆盖文件是事故。
+//
+// EOF 也按「否」，理由同上且更硬：8 个调用点里 7 个是破坏性的（覆盖文件、
+// 删目录、搬移任务、逐项点名删除），拿不到答案时默认同意的失败方向最贵。
+// 这与既有的非交互 requireInteractive 同属一类——「拿不到答案」就该
+// fail-visible，而不是朝相反方向猜。与 inquirer 的 default: true 一致的那条
+// 传统只保留在**真的答了**的位置：直接回车（空行）仍按「是」。
 func (a *App) confirmPrompt(message string) bool {
 	if !a.stdinInteractive() {
 		return false
@@ -37,10 +43,29 @@ func (a *App) confirmPrompt(message string) bool {
 	fmt.Fprintf(a.Stdout, "%s [Y/n] ", message)
 	reader := bufio.NewReader(a.Stdin)
 	line, err := reader.ReadString('\n')
+	// 判定一律走 confirmAnswer：把「是/否」的解释留在纯函数里，生产路径
+	// 与单测走同一份实现——两处各写一遍的话，改动真实行为的那份可以完全不红。
+	agree := confirmAnswer(line, err)
 	if err != nil && strings.TrimSpace(line) == "" {
-		// EOF：按「是」处理，与 inquirer 的 default: true 一致。
+		// 拿不到答案时说一句，别让用户对着「什么都没发生」发呆。
 		fmt.Fprintln(a.Stdout)
-		return true
+		fmt.Fprintln(a.Stdout, "（未读到输入，按「否」处理）")
+	}
+	return agree
+}
+
+// confirmAnswer 从一行回答里取「是否同意」。
+//
+// 纯逻辑，与终端读入分离（照本包既有分工：读 TTY 的部分不进单测，见
+// prompt.go 顶部注释）。**EOF 与回车必须分开判**：
+//
+//   - 回车（`"\n"`、err == nil）→ 是。`[Y/n]` 的默认语义，用户答了。
+//   - EOF 且无内容 → 否。没答上来，与非交互同属「拿不到答案」。
+//
+// 两条合成一条会让 EOF 改动被「反正回车也是是」掩盖——所以单测也分开。
+func confirmAnswer(line string, err error) bool {
+	if err != nil && strings.TrimSpace(line) == "" {
+		return false
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
 	return answer == "" || answer == "y" || answer == "yes"
@@ -806,11 +831,11 @@ func (a *App) cmdUninstall(args []string) error {
 	}
 	a.printUninstallPlan(root, plan)
 
-	// `.specrune/` 里存着没有备份的用户数据（规范、任务 PRD、journal）。
+	// `.specrune/` 里存着没有备份的用户数据（规范、任务 PRD、会话记录）。
 	// uninstall 整棵树删掉且不备份，所以先列出来。
 	uncommitted := collectUncommittedTrellisData(root)
 	if len(uncommitted) > 0 {
-		a.ui().Warn("\n⚠ .specrune/ 下有 %d 个未提交文件（spec/tasks/workspace）将被永久删除且无备份：", len(uncommitted))
+		a.ui().Warn("\n⚠ .specrune/ 下有 %d 个未提交文件（spec/tasks/workspace/sessions）将被永久删除且无备份：", len(uncommitted))
 		shown := uncommitted
 		if len(shown) > 20 {
 			shown = shown[:20]
@@ -831,8 +856,9 @@ func (a *App) cmdUninstall(args []string) error {
 
 	// 脚本化的 --yes 运行时没人会读到上面的警告，所以在脏数据上失败关闭。
 	if len(uncommitted) > 0 && yes && strings.TrimSpace(os.Getenv("TRELLIS_ALLOW_DIRTY_UNINSTALL")) != "1" {
-		return fmt.Errorf("拒绝在 .specrune/ 存在未提交用户数据时用 --yes 卸载。\n" +
-			"  先提交或 stash；或去掉 --yes 以交互式确认；或设置 TRELLIS_ALLOW_DIRTY_UNINSTALL=1 覆盖。")
+		return fmt.Errorf("拒绝在 .specrune/ 存在未提交用户数据时用 --yes 卸载"+
+			"（spec/tasks/workspace/sessions 下共 %d 个文件）。\n"+
+			"  先提交或 stash；或去掉 --yes 以交互式确认；或设置 TRELLIS_ALLOW_DIRTY_UNINSTALL=1 覆盖。", len(uncommitted))
 	}
 
 	if !yes {
@@ -859,6 +885,10 @@ func collectUncommittedTrellisData(root string) []string {
 		trellis.DirWorkflow + "/" + trellis.DirSpec,
 		trellis.DirWorkflow + "/" + trellis.DirTasks,
 		trellis.DirWorkflow + "/" + trellis.DirWorkspace,
+		// 会话记录（req:sessions-memory#session-record-authoritative）是用户数据，
+		// 与 spec/tasks/workspace 同等——漏掉它等于给「有未提交记忆」的仓库
+		// 开了后门：uninstall 会无备份地删掉它。
+		trellis.DirWorkflow + "/" + trellis.DirSessions,
 	}
 	// status 可能很慢（大仓库 / 网络文件系统），所以要放宽超时而不是沿用 2 秒。
 	code, out, _, _ := trellis.RunGitFull(append([]string{"status", "--porcelain", "--"}, targets...), root, trellis.ProbeTimeout)

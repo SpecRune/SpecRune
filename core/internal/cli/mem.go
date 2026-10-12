@@ -10,6 +10,7 @@ import (
 
 	"specrune/internal/jscompat"
 	"specrune/internal/mem"
+	"specrune/internal/ui"
 )
 
 // =============================================================================
@@ -250,7 +251,7 @@ func memPadLeft(s string, n int) string {
 // memSessionLine 渲染一行会话。
 func memSessionLine(s mem.Session, extra string) string {
 	line := fmt.Sprintf("[%s] %s  %s  %s",
-		padRight(string(s.Platform), 8), memShortDate(mem.Recency(s)), memSessionID(s.ID), memShortPath(s.Cwd))
+		ui.PadRight(string(s.Platform), 8), memShortDate(mem.Recency(s)), memSessionID(s.ID), memShortPath(s.Cwd))
 	if s.Title != "" {
 		line += "  — " + s.Title
 	}
@@ -369,7 +370,7 @@ func (a *App) memSearch(flags *argSet) error {
 		}
 		s := m.Session
 		fmt.Fprintf(a.Stdout, "\n[%s] %s  %s  %s  score=%s  hits=%d (u=%d,a=%d)  turns=%d%s",
-			padRight(string(s.Platform), 8), memShortDate(mem.Recency(s)), memSessionID(s.ID), memShortPath(s.Cwd),
+			ui.PadRight(string(s.Platform), 8), memShortDate(mem.Recency(s)), memSessionID(s.ID), memShortPath(s.Cwd),
 			strconv.FormatFloat(m.Score, 'f', 3, 64), m.Hit.Count, m.Hit.UserCount, m.Hit.AsstCount,
 			m.Hit.TotalTurns, tag)
 		if s.Title != "" {

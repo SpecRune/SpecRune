@@ -179,7 +179,13 @@ func pruneLegacyClaudeSettings(root string) ([]string, bool) {
 				}
 				keptInner := make([]any, 0, len(inner))
 				for _, e := range inner {
-					cmd, _ := e.(map[string]any)["command"].(string)
+					// 非对象元素（null / 字符串 / 数字）不是老条目，也不是
+					// 我们的条目：单值断言会 panic，而这份文件是用户自己
+					// 手写的。原值保留，不摘不改。
+					cmd := ""
+					if obj, isObj := e.(map[string]any); isObj {
+						cmd, _ = obj["command"].(string)
+					}
 					if isLegacyHookCommand(cmd) {
 						if ref := legacyHookScriptRef(cmd); ref != "" {
 							scripts = append(scripts, ref)

@@ -54,9 +54,18 @@ func LoadSpecFile(repoRoot, absPath string) SpecFile {
 	rel = filepath.ToSlash(rel)
 
 	sf := SpecFile{Path: rel, AbsPath: absPath}
-	// 路径推导包名与层：.specrune/spec/<pkg>/<layer>/<file>.md
-	if parts := strings.Split(rel, "/"); len(parts) >= 5 && parts[0] == DirWorkflow && parts[1] == DirSpec {
-		if len(parts) >= 6 {
+	// 路径推导包名与层，两种布局都要支持：
+	//
+	//   单仓库（本仓）：.specrune/spec/<layer>/<file>.md        → Layer = parts[2]
+	//   monorepo：      .specrune/spec/<pkg>/<layer>/<file>.md  → Package = parts[2]、Layer = parts[3]
+	//
+	// 旧守卫 `len(parts) >= 5` 按五段布局写成，而单仓库只切出四段，整个推导块
+	// **永不执行**、Layer/Package 恒空（`specs` 列表的层列永远为空）；旧内层
+	// `>= 6` 阈值又把五段 monorepo 误判成单仓库（Layer 取到包名、Package 恒空）。
+	// monorepo 布局由 SpecDir(root, pkg) 拼出、disk-format.md 明写它是包名与层的
+	// 推导来源，是活的用户场景，不能删。
+	if parts := strings.Split(rel, "/"); len(parts) >= 4 && parts[0] == DirWorkflow && parts[1] == DirSpec {
+		if len(parts) >= 5 {
 			sf.Package = parts[2]
 			sf.Layer = parts[3]
 		} else {

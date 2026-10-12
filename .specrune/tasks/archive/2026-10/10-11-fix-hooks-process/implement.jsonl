@@ -1,0 +1,3 @@
+{"file": ".specrune/spec/backend/storage-guidelines.md", "reason": "消融项目锁契约（{#ablation-lock}：探测分文件、失败方向不对称、年龄只挡不触发）——D5 的判据与红线"}
+{"file": ".specrune/spec/requirements/architecture.md", "reason": "父子进程生命周期语义（同生共死、不做 detached）——D1/D2 进程组终止的边界"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "回归测试纪律与平台覆盖要求（不得用 t.Skip 让平台缺陷隐形）"}

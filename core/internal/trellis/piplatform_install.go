@@ -41,8 +41,13 @@ func InstallPiPlatform(repoRoot string, force bool, recorder *WriteRecorder) (*P
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
 		existed := fileExists(abs)
 		if existed && !force {
-			// 跳过的也要认领：那份文件是我们上一次写出去的模板。
-			recorder.Record(rel)
+			// 跳过分支只在磁盘内容与本次模板逐字节一致时认领：内容不同说明
+			// 用户改过它，重记哈希会把那份改动刷成基线，后续 update 判成
+			// auto-update 静默覆盖。已有的旧基线条目由 InitializeHashes 的
+			// Merge 保留，不因这里不认领而丢失。
+			if raw, rerr := os.ReadFile(abs); rerr == nil && ComputeHash(string(raw)) == ComputeHash(content) {
+				recorder.Record(rel)
+			}
 			res.Skipped = append(res.Skipped, rel)
 			return nil
 		}
@@ -82,7 +87,13 @@ func InstallPiPlatform(repoRoot string, force bool, recorder *WriteRecorder) (*P
 	if err != nil {
 		return nil, err
 	}
-	recorder.Record(rel)
+	// 认领门禁：只有「我们写了它」（created / updated）或「磁盘已等于合并
+	// 目标、无需改动」（skipped 且无备注）才记入清单。结构不可控的跳过
+	// （skipped 且有备注，如非法 JSON）不得认领——那会把一份我们没写过的
+	// 内容记成基线；已有的旧条目由 InitializeHashes 的 Merge 保留。
+	if action != "skipped" || note == "" {
+		recorder.Record(rel)
+	}
 	if note != "" {
 		res.Notes = append(res.Notes, note)
 	}
@@ -126,20 +137,46 @@ func mergePiSettings(repoRoot string) (string, string, string, error) {
 		doc = map[string]any{}
 	}
 
+	note, changed, ok := mergePiSettingsDoc(doc)
+	if !ok {
+		return rel, "skipped", note, nil
+	}
+	if !changed {
+		return rel, "skipped", "", nil
+	}
+	out, merr := json.MarshalIndent(doc, "", "  ")
+	if merr != nil {
+		return rel, "skipped", "", fmt.Errorf("序列化 %s 失败: %w", rel, merr)
+	}
+	out = append(out, '\n')
+	if werr := WriteFileAtomic(abs, out, 0o644); werr != nil {
+		return rel, "", "", fmt.Errorf("写入 %s 失败: %w", rel, werr)
+	}
+	return rel, "updated", "", nil
+}
+
+// mergePiSettingsDoc 是 `.pi/settings.json` 的键级合并内核（纯函数，doc 进）。
+//
+// 与 mergeClaudeSettingsDoc 同一理由：init 的写盘合并与 update 的目标计算共用，
+// 防止「init 保住用户键、update 冲掉」的两处漂移。
+//
+// 返回 (备注, 是否改动, 是否可合并)。备注非空且 ok=false 时说明结构不可控的
+// 原因，写盘包装据此拼出可执行指引。
+func mergePiSettingsDoc(doc map[string]any) (string, bool, bool) {
 	var list []any
 	if v, ok := doc["extensions"]; ok && v != nil {
 		arr, isArr := v.([]any)
 		if !isArr {
-			return rel, "skipped", fmt.Sprintf(
+			return fmt.Sprintf(
 				"%s 里的 extensions 不是数组，已保留原文件未改动；请手工加入 %q",
-				rel, piplatform.ExtensionMount,
-			), nil
+				piplatform.SettingsPath, piplatform.ExtensionMount,
+			), false, false
 		}
 		list = arr
 	}
 
-	extensionPresent := false
 	changed := false
+	extensionPresent := false
 	for _, item := range list {
 		if s, ok := item.(string); ok && sameExtensionMount(s, piplatform.ExtensionMount) {
 			extensionPresent = true
@@ -157,24 +194,42 @@ func mergePiSettings(repoRoot string) (string, string, string, error) {
 	// 两条都要检查，缺哪个补哪个。
 	promptsNote, promptsChanged, promptsOK := ensurePromptsMount(doc)
 	if !promptsOK {
-		return rel, "skipped", promptsNote, nil
+		return promptsNote, false, false
 	}
 	if promptsChanged {
 		changed = true
 	}
+	return "", changed, true
+}
 
-	if !changed {
-		return rel, "skipped", "", nil
+// PiSettingsUpdateTemplate 计算 update 场景下 `.pi/settings.json` 的目标内容。
+//
+// 与 ClaudeSettingsUpdateTemplate 同一契约：从**当前磁盘内容**出发做键级合并
+// （保留用户键、补齐挂载点），而不是拿出厂模板——出厂模板会把用户配置冲掉，
+// 而 update 一旦把差异判成「模板升级」就静默覆盖。
+//
+// 返回 (目标内容, 是否可合并)。不可合并（非法 JSON / extensions、prompts 结构
+// 不可控）时返回 (current, false)，调用方不得把该路径放进模板集。
+func PiSettingsUpdateTemplate(current string) (string, bool) {
+	var doc map[string]any
+	if json.Unmarshal([]byte(current), &doc) != nil {
+		return current, false
 	}
-	out, merr := json.MarshalIndent(doc, "", "  ")
-	if merr != nil {
-		return rel, "skipped", "", fmt.Errorf("序列化 %s 失败: %w", rel, merr)
+	if doc == nil {
+		doc = map[string]any{}
 	}
-	out = append(out, '\n')
-	if werr := WriteFileAtomic(abs, out, 0o644); werr != nil {
-		return rel, "", "", fmt.Errorf("写入 %s 失败: %w", rel, werr)
+	if _, changed, ok := mergePiSettingsDoc(doc); !ok {
+		return current, false
+	} else if !changed {
+		// 无需改动时目标就是磁盘原文：字节形态原样返回，AnalyzeChanges 判
+		// Unchanged、零写入（用户自己的格式也一并保留）。
+		return current, true
 	}
-	return rel, "updated", "", nil
+	out, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return current, false
+	}
+	return string(append(out, '\n')), true
 }
 
 // PromptsMount 是 settings.json 里要挂载的 prompts 目录。

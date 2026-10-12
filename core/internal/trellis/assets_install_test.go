@@ -311,6 +311,34 @@ func TestSkillsMigrationRegistered(t *testing.T) {
 	}
 }
 
+// TestSharedSkillSkipOnlyClaimsExactTemplate 锁定共享技能安装的认领门禁：
+// 跳过分支只在磁盘内容与本次模板逐字节一致时认领；改过的文件不得重记哈希
+// （那会把改动刷成 update 的基线，让后续 update 静默覆盖）。
+func TestSharedSkillSkipOnlyClaimsExactTemplate(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InstallSharedSkills(root, false, NewWriteRecorder()); err != nil {
+		t.Fatal(err)
+	}
+	skills := assets.Skills()
+	edited := SharedSkillDir + "/" + skills[0].Name + "/" + skills[0].Rel
+	untouched := SharedSkillDir + "/" + skills[1].Name + "/" + skills[1].Rel
+	writeFile(t, filepath.Join(root, filepath.FromSlash(edited)), "user edit")
+
+	rec := NewWriteRecorder()
+	if _, err := InstallSharedSkills(root, false, rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Tracked()[edited] {
+		t.Error("改过的技能文件不得在跳过分支被认领")
+	}
+	if !rec.Tracked()[untouched] {
+		t.Error("未改动的跳过分支仍应认领（保留所有权）")
+	}
+	if got := readFile(t, filepath.Join(root, filepath.FromSlash(edited))); got != "user edit" {
+		t.Error("跳过分支不得改动磁盘")
+	}
+}
+
 // TestPruneKeepsMigrationDirKeys 是迁移可用的前提：清单键是目录**下**的
 // 具体文件，prune 若只按精确匹配保留 from/to，整目录键会被剪光，
 // dirHasManifestEntries 随即判假，迁移永远卡在 Skip。

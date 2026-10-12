@@ -319,3 +319,71 @@ func TestLegacyJournalConversionIDCollisionKeepsExisting(t *testing.T) {
 		}
 	}
 }
+
+// TestLegacyJournalConversionRetainsBadBlockFiles 钉 D1 的不变量：含坏块的源
+// journal 必须**留在磁盘上**，其余已完整转换的照常删除。
+//
+// 旧实现不看 bad 就删掉全部 journal-*.md：坏块被「报告」了，源文件却被删了，
+// 用户拿不回内容——报告 ≠ 保护。把实现改回「有坏块也照删」，本条必红。
+func TestLegacyJournalConversionRetainsBadBlockFiles(t *testing.T) {
+	root := timelineFixture(t, "alice")
+	// journal-1.md 含一个坏块（`## Session 0:`）+ 一个好块。
+	good := timelineEntry(1, "好块", "2026-10-01", "t", "master", "Completed", nil, nil)
+	bad := "\n## Session 0: 编号为零\n**Date**: 2026-10-01\n\n### Status\n\n[OK] **Completed**\n"
+	writeJournalFile(t, root, "alice", "journal-1.md", good+bad)
+	// journal-2.md 无坏块，应照常删除。
+	writeJournalFile(t, root, "alice", "journal-2.md",
+		timelineEntry(2, "干净块", "2026-10-02", "t", "master", "Completed", nil, nil))
+
+	rep, err := ConvertLegacyJournals(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Converted != 2 {
+		t.Fatalf("两个好块都应转换，实际 %d: %+v", rep.Converted, rep)
+	}
+	if len(rep.BadBlocks) != 1 {
+		t.Fatalf("应报告 1 个坏块，实际 %d: %+v", len(rep.BadBlocks), rep.BadBlocks)
+	}
+	// 含坏块的源文件仍在磁盘上。
+	badPath := filepath.Join(root, DirWorkflow, DirWorkspace, "alice", "journal-1.md")
+	if _, serr := os.Stat(badPath); serr != nil {
+		t.Fatalf("含坏块的源 journal 必须保留，实际 stat err=%v", serr)
+	}
+	// 无坏块的源文件已删除。
+	cleanPath := filepath.Join(root, DirWorkflow, DirWorkspace, "alice", "journal-2.md")
+	if _, serr := os.Stat(cleanPath); !os.IsNotExist(serr) {
+		t.Fatalf("无坏块的源 journal 应已删除，实际 stat err=%v", serr)
+	}
+	// 报告里逐条记保留与删除，措辞可复核。
+	if len(rep.Retained) != 1 || !strings.HasSuffix(rep.Retained[0], "journal-1.md") {
+		t.Fatalf("Retained 应只含 journal-1.md，实际 %v", rep.Retained)
+	}
+	if len(rep.Removed) != 1 || !strings.HasSuffix(rep.Removed[0], "journal-2.md") {
+		t.Fatalf("Removed 应只含 journal-2.md，实际 %v", rep.Removed)
+	}
+}
+
+// TestLegacyJournalConversionRetainsFileWithNoBlocks 钉另一类坏块（文件内无
+// 任何 `## Session N:` 块）同样触发保留：手写说明文件不能被当垃圾清掉。
+func TestLegacyJournalConversionRetainsFileWithNoBlocks(t *testing.T) {
+	root := timelineFixture(t, "alice")
+	writeJournalFile(t, root, "alice", "journal-1.md",
+		timelineEntry(1, "好块", "2026-10-01", "t", "master", "Completed", nil, nil))
+	writeJournalFile(t, root, "alice", "journal-readme.md", "手写说明，没有 Session 块\n")
+
+	rep, err := ConvertLegacyJournals(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Retained) != 1 || !strings.HasSuffix(rep.Retained[0], "journal-readme.md") {
+		t.Fatalf("无块文件应保留，实际 %v", rep.Retained)
+	}
+	if len(rep.Removed) != 1 || !strings.HasSuffix(rep.Removed[0], "journal-1.md") {
+		t.Fatalf("干净文件应删除，实际 %v", rep.Removed)
+	}
+	readmePath := filepath.Join(root, DirWorkflow, DirWorkspace, "alice", "journal-readme.md")
+	if _, serr := os.Stat(readmePath); serr != nil {
+		t.Fatalf("无块的手写文件必须保留，实际 stat err=%v", serr)
+	}
+}

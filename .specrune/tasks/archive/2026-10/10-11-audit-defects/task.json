@@ -1,0 +1,37 @@
+{
+  "id": "audit-defects",
+  "name": "audit-defects",
+  "title": "审计缺陷修复（2026-10）",
+  "description": "2026-10-10 深度扫描发现的分组缺陷修复：八个子任务覆盖配置基线、注入链、任务完整性、安装器、hook 进程、CLI 输入、mem、杂项。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-10-11",
+  "completedAt": "2026-10-11",
+  "branch": "fix/audit-defects-2026-10",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "10-11-fix-config-update-safety",
+    "10-11-fix-injection-chain",
+    "10-11-fix-task-lifecycle",
+    "10-11-fix-hooks-process",
+    "10-11-fix-installers",
+    "10-11-fix-cli-surface",
+    "10-11-fix-mem-readers",
+    "10-11-fix-storage-sweep"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "check-followups": "Task1 check：F3（不可合并 settings 被剪条目，方向安全）、F4（空文件 init/update 不对称）接受为现状；F5 已挂 fix-installers；rename-dir 判据缺失已按规范保守语义裁决并修复。"
+  }
+}
