@@ -23,7 +23,7 @@ const (
 	StatusCanceled   = "canceled"
 )
 
-// taskStatusWhitelist 是**写入口**唯一接受的状态值（req:task-lifecycle#set-status-contract）。
+// taskStatusWhitelist 是**写入口**唯一接受的状态值（req:task-set-status-pathway#set-status-contract）。
 //
 // 读侧（req:injection-chain#task-state-machine-binding）仍兼容任意字符串——上游与自定义扩展写下的状态不能被本实现
 // 拒之门外；白名单只收窄本工具自己要写下去的值。
@@ -50,7 +50,7 @@ func ValidTaskStatus(status string) bool {
 }
 
 // IsTerminalStatus 判断「完成」：写入会写 completedAt，且被读侧当作子任务
-// 已完成计数（req:task-lifecycle#set-status-contract、req:task-lifecycle#task-cancel-and-setmeta）。
+// 已完成计数（req:task-set-status-pathway#set-status-contract、req:task-lifecycle#task-cancel-and-setmeta）。
 //
 // 这是「什么算完成」的唯一规则：写侧（SetTaskStatus）与读侧的子任务进度
 // 计数（ChildrenProgress / countDone）共用它——各写一遍

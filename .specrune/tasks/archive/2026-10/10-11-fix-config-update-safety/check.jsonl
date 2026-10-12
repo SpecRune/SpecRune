@@ -1,0 +1,3 @@
+{"file": ".specrune/spec/backend/storage-guidelines.md", "reason": "核对清单基线与模板集一致性未被破坏"}
+{"file": ".specrune/spec/requirements/scope.md", "reason": "核对 init/update 行为与验收标准一致"}
+{"file": ".specrune/spec/backend/quality-guidelines.md", "reason": "评审判据（静默数据丢失、失败模式）"}

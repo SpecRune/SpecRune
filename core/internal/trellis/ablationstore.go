@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -1076,32 +1077,91 @@ func WithAblationProjectLock[T any](paths TransactionPaths, operation func() (T,
 	return operation()
 }
 
+// parseLockHolder 解析锁文件里的持锁者（pid + 身份令牌）。
+//
+// 格式是「pid\n令牌\n」，旧格式只有 pid——解析必须容忍两者，否则一次升级
+// 就会把所有在用锁读成「读不出 pid」，锁虽仍被挡住，但会被误报成崩溃残留。
+// 令牌可空可缺：空 = 不可得，holderAlive 按「不确定」处理。
+func parseLockHolder(raw string) (pid int, token string) {
+	lines := strings.Split(strings.TrimRight(raw, "\r\n"), "\n")
+	if len(lines) == 0 {
+		return 0, ""
+	}
+	_, _ = fmt.Sscanf(strings.TrimSpace(lines[0]), "%d", &pid)
+	if len(lines) > 1 {
+		token = strings.TrimSpace(lines[1])
+	}
+	return pid, token
+}
+
+// holderAlive 判定锁文件记录的持锁进程是否还在。
+//
+// 只按 pid 判存活会被 pid 复用骗过：持锁者崩溃后系统把 pid 回收给一个
+// 无关进程，锁就被永久判成在用（规范点名的「最坏失败方向」，见
+// storage-guidelines.md {#ablation-lock}）。所以再加一道身份令牌——
+// 进程的启动时刻指纹（processStartToken 按平台分文件）。
+//
+// 令牌不可得时（旧格式的锁、不支持令牌的平台、拿不到当前指纹）一律返回
+// true，即「不确定 → 挡住」：消融是本工具唯一批量移动/删除用户文件的操作，
+// 误放并发的代价远高于误挡。
+func holderAlive(pid int, token string) bool {
+	if !pidAlive(pid) {
+		return false
+	}
+	if token == "" {
+		return true
+	}
+	current := processStartToken(pid)
+	if current == "" {
+		return true
+	}
+	return current == token
+}
+
 func acquireAblationLock(paths TransactionPaths) error {
 	if err := ensurePrivateDir(paths.StateRoot); err != nil {
 		return err
 	}
+	return acquireLockFile(paths.LockFile, "消融操作", ablationLockStaleAge)
+}
+
+// acquireLockFile 是消融项目锁纪律的共享实现：O_EXCL 建锁 + pid/令牌身份校验
+// + 年龄闸门兜底（见 storage-guidelines.md {#ablation-lock}）。
+//
+// 快照索引锁复用同一套判据，不另造更弱的协议。what 只影响文案，staleAge 决定
+// 「锁多老之后才允许按残留回收」这一道闸门——获取/回收的判据结构（存活探测
+// 优先、年龄只挡不触发）一字不改，各调用方按自己操作的正常时长给阈值。
+//
+// 返回值的两种哨兵错误供调用方区分处置：
+//   - errLockBusy：锁被一个存活进程持有——串行调用方据此等待重试；
+//   - errLockYoung：锁存在但年龄不足残留阈值——可能是刚建好尚未写完 pid 的
+//     在用锁（空文件竞态），短暂重试即可见分晓。
+func acquireLockFile(lockFile, what string, staleAge time.Duration) error {
 	for range 2 {
-		f, err := os.OpenFile(paths.LockFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		f, err := os.OpenFile(lockFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err == nil {
-			_, _ = fmt.Fprintf(f, "%d", os.Getpid())
+			// pid + 进程身份令牌（启动时刻指纹）：崩溃后 pid 被回收给无关
+			// 进程时，令牌能把它和真正的持锁者区分开（见 holderAlive）。
+			// 令牌不可得的平台写空行，解析侧按「不确定」处理。
+			_, _ = fmt.Fprintf(f, "%d\n%s\n", os.Getpid(), processStartToken(os.Getpid()))
 			_ = f.Close()
 			return nil
 		}
 		if !os.IsExist(err) {
 			return err
 		}
-		raw, rerr := os.ReadFile(paths.LockFile)
+		raw, rerr := os.ReadFile(lockFile)
 		if rerr != nil {
 			continue
 		}
-		holderPid := 0
-		_, _ = fmt.Sscanf(strings.TrimSpace(string(raw)), "%d", &holderPid)
-		if holderPid > 0 && pidAlive(holderPid) {
-			return fmt.Errorf("该项目已有另一个消融操作在进行中（pid %d）。", holderPid)
+		holderPid, holderToken := parseLockHolder(string(raw))
+		if holderPid > 0 && holderAlive(holderPid, holderToken) {
+			return &lockError{sentinel: errLockBusy,
+				msg: fmt.Sprintf("该项目已有另一个%s在进行中（pid %d）。", what, holderPid)}
 		}
-		// 存活探测说持锁者没了，但年龄还不够老——不回收（见 ablationLockStaleAge
-		// 的论证）。这道闸门只为「探测再次失效」兜底，所以它只能挡住回收，
-		// 永远不会自己触发回收：一次运行中的长消融因此不可能被年龄误判成 stale。
+		// 存活探测说持锁者没了，但年龄还不够老——不回收（见 staleAge 的论证）。
+		// 这道闸门只为「探测再次失效」兜底，所以它只能挡住回收，
+		// 永远不会自己触发回收：一次运行中的长操作因此不可能被年龄误判成 stale。
 		//
 		// 两种「不回收」给两种措辞：年龄读不出来（stat 失败）和年龄不够老是
 		// 不同的事实，混成一句话就会对用户谎报「才 0s 前创建」。
@@ -1109,22 +1169,42 @@ func acquireAblationLock(paths TransactionPaths) error {
 		if holderPid <= 0 {
 			holder = "锁里读不出持锁进程 pid"
 		}
-		age, aged := lockFileAge(paths.LockFile)
+		age, aged := lockFileAge(lockFile)
 		switch {
 		case !aged:
 			return fmt.Errorf("项目锁 %s 已存在（%s，且读不出锁文件的年龄，无法判断它是不是崩溃残留）。"+
-				"为避免与仍在运行的消融并发，本次不回收它；请确认没有消融在跑之后手动删除该文件。",
-				paths.LockFile, holder)
-		case age < ablationLockStaleAge:
-			return fmt.Errorf("项目锁 %s 已存在（%s，但锁文件才 %s 前创建，不足 %s 的残留阈值）。"+
-				"为避免与仍在运行的消融并发，本次不回收它；请确认没有消融在跑之后手动删除该文件。",
-				paths.LockFile, holder, age.Round(time.Second), ablationLockStaleAge)
+				"为避免与仍在运行的%s并发，本次不回收它；请确认没有%s在跑之后手动删除该文件。",
+				lockFile, holder, what, what)
+		case age < staleAge:
+			return &lockError{sentinel: errLockYoung,
+				msg: fmt.Sprintf("项目锁 %s 已存在（%s，但锁文件才 %s 前创建，不足 %s 的残留阈值）。"+
+					"为避免与仍在运行的%s并发，本次不回收它；请确认没有%s在跑之后手动删除该文件。",
+					lockFile, holder, age.Round(time.Second), staleAge, what, what)}
 		}
 		// 持锁进程确认已死且锁文件已老：删掉 stale 锁，再试一次原子创建。
-		_ = os.Remove(paths.LockFile)
+		_ = os.Remove(lockFile)
 	}
-	return fmt.Errorf("无法获取消融操作锁，请重试。")
+	return fmt.Errorf("无法获取%s锁，请重试。", what)
 }
+
+// errLockBusy / errLockYoung 是 acquireLockFile 的两种哨兵错误。
+var (
+	errLockBusy  = errors.New("lock busy")
+	errLockYoung = errors.New("lock young")
+)
+
+// lockError 把「哨兵身份」与「用户可见文案」分开：Error() 只回业务消息，
+// Is() 让 errors.Is 仍能识别 errLockBusy / errLockYoung。
+//
+// 不能拿 fmt.Errorf("%w：…", sentinel) 包：那会把内部的英文标识
+// （lock busy / lock young）拼进用户读到的错误里。
+type lockError struct {
+	sentinel error
+	msg      string
+}
+
+func (e *lockError) Error() string        { return e.msg }
+func (e *lockError) Is(target error) bool { return target == e.sentinel }
 
 // ablationLockStaleAge 是「一把锁有多老之后才允许按残留回收」。
 //
@@ -1159,14 +1239,46 @@ func lockFileAge(lockFile string) (time.Duration, bool) {
 }
 
 func releaseAblationLock(paths TransactionPaths) {
-	raw, err := os.ReadFile(paths.LockFile)
+	releaseLockFile(paths.LockFile)
+}
+
+// releaseLockFile 释放一把锁：只删自己持有的那把。
+//
+// 只按 pid 判归属：能走到释放说明本进程持有这把锁，令牌在这里不提供额外
+// 判据（对照「拿别人的锁来释放」这个真正的风险，pid 足够）。
+//
+// **删除要重试**：Windows 上 os.Remove 会因另一个进程正在读这把锁而失败——
+// Go 的 os.ReadFile 打开的句柄不带 FILE_SHARE_DELETE，而等待方在锁被占用时会
+// 反复读它做存活探测（acquireLockFile）。共享冲突是瞬时的（读只有微秒级），
+// 短暂重试即可；不重试则锁文件残留，且它的 pid 指向仍在运行的持锁者**本人**，
+// 该进程的下一次 acquire 会读到「自己还活着」而永远拿不回锁——实测在并发快照
+// 索引写入（高频、紧循环）上必然踩到，在低频的消融上则几乎不显现。
+func releaseLockFile(lockFile string) {
+	raw, err := os.ReadFile(lockFile)
 	if err != nil {
 		return
 	}
-	if strings.TrimSpace(string(raw)) == fmt.Sprintf("%d", os.Getpid()) {
-		_ = os.Remove(paths.LockFile)
+	holderPid, _ := parseLockHolder(string(raw))
+	if holderPid != os.Getpid() {
+		return
+	}
+	for attempt := 0; attempt < releaseLockRetries; attempt++ {
+		err := os.Remove(lockFile)
+		if err == nil || os.IsNotExist(err) {
+			return
+		}
+		time.Sleep(releaseLockRetryDelay)
 	}
 }
+
+// releaseLockRetries / releaseLockRetryDelay 界定释放锁时对 os.Remove 的重试预算。
+//
+// 冲突窗口是「另一个进程读锁文件的微秒级时刻」，2ms×50 有极大余量；预算有界，
+// 避免文件被真正占死时无限自旋。
+const (
+	releaseLockRetries    = 50
+	releaseLockRetryDelay = 2 * time.Millisecond
+)
 
 // pidAlive 判断进程是否还活着。
 //

@@ -2,6 +2,7 @@ package trellis
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"specrune/internal/trellis/assets"
@@ -18,8 +19,9 @@ import (
 // 调用方是 init 脚手架：选了任一真实平台时调用一次；`none`（显式跳过平台
 // 适配）不调用——没有宿主会加载它们。
 //
-// 幂等：文件已存在且非 force 时跳过，但仍认领所有权（那是我们上次写出去的
-// 模板），否则更新与卸载都会把它当用户自建文件。
+// 幂等：文件已存在且非 force 时跳过；只有磁盘内容与本次模板逐字节一致才认领
+// 所有权（内容不同说明用户改过它，重记哈希会把改动刷成基线，后续 update 会判成
+// auto-update 静默覆盖）。已有的旧基线条目由 InitializeHashes 的 Merge 保留。
 func InstallSharedSkills(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
 	res := &PlatformInstallResult{}
 
@@ -28,7 +30,9 @@ func InstallSharedSkills(repoRoot string, force bool, recorder *WriteRecorder) (
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
 		existed := fileExists(abs)
 		if existed && !force {
-			recorder.Record(rel)
+			if raw, rerr := os.ReadFile(abs); rerr == nil && ComputeHash(string(raw)) == ComputeHash(s.Content) {
+				recorder.Record(rel)
+			}
 			res.Skipped = append(res.Skipped, rel)
 			continue
 		}

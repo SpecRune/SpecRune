@@ -140,21 +140,21 @@
 
 ## 4. 契约：`parseArgs` {#parse-args}
 
-`cli.go:293-346`。**手写分发存在的唯一理由**（`cli.go:288-292` 原文）：stdlib `flag`
+`cli.go:315-368`。**手写分发存在的唯一理由**（注释原文）：stdlib `flag`
 在第一个位置参数后停止解析选项，`task create <title> --slug x` 直接失败。
 
 ### 判定顺序
 
 | # | 规则 | 锚点 |
 |---|---|---|
-| 1 | `--` 终止符：其后**全部**进 positional | `:302-305` |
-| 2 | 裸 `-` 或不以 `-` 开头 → positional | `:306-309` |
-| 3 | `TrimLeft(arg, "-")` 取名 —— **剥掉所有前导横杠**，`---foo` == `--foo` | `:310` |
-| 4 | `--key=value` 切分 | `:311` |
-| 5 | 精确布尔命中（名字在 `boolFlags` 里） | — |
-| 6 | 短选项聚合（按 **rune** 拆分，`-abc` → `a`/`b`/`c`） | — |
-| 7 | 取值回退：吃掉下一个 token | — |
-| 8 | 兜底 `bools[name] = true` | — |
+| 1 | `--` 终止符：其后**全部**进 positional | `:324-327` |
+| 2 | 裸 `-` 或不以 `-` 开头 → positional | `:328-331` |
+| 3 | `TrimLeft(arg, "-")` 取名 —— **剥掉所有前导横杠**，`---foo` == `--foo` | `:332` |
+| 4 | `--key=value` 切分 | `:333-338` |
+| 5 | 精确布尔命中（名字在 `boolFlags` 里） | `:339-342` |
+| 6 | 短选项聚合（按 **rune** 拆分，`-abc` → `a`/`b`/`c`） | `:343-358` |
+| 7 | 取值回退：下一个 token **不像旗标**才吃掉 | `:359-364` |
+| 8 | 兜底 `bools[name] = true` | `:365` |
 
 ### 六条关键语义
 
@@ -163,21 +163,20 @@
 | **选项可出现在任意位置**（含位置参数之后） | 这是手写解析器存在的理由 |
 | **未知选项永不报错** | 落到取值回退，或静默变布尔 `true` |
 | **布尔 vs 取值的唯一区分 = 调用方声明的 `boolFlags` 列表** | 漏声明 `--x` 就会吃掉下一个 token |
-| 取值回退**只看下一个 token 是否以 `--` 开头** | `--unknown -x` 会把 `-x` 当**值** |
+| 取值回退只对「**像旗标**」的 token 止步：`looksLikeFlag` = `-` 开头 + 长度 >1 + 剥横杠后**非纯数字** | `-f -y` 的 `-y` 不再被吞；纯数字**不算**旗标，才容得下 `--offset -5` |
 | `flags` **只留最后一个值**；`multis` 保留全部 | 重复选项想要「全都要」就得声明成 multi |
 | `arg(i)` 越界返回 `""`，**不报错** | 越界检查必须由调用方自己做（各 `usagef` 分支） |
 
-### `boolFlag` 的取值表（`:367-380`）
+### `boolFlag` 的取值表（`:413-426`）
 
-先查 `bools`（命中即真），再查 `flags` 且值折叠后 ∈ **`true` / `yes` / `1` / `on`**。
-折叠走 `strings.ToLower`（`:373`）——**安全**：布尔取值来自命令行字面量，
-`--flag=İstanbul` 不是布尔。
+先查 `bools`（命中即真），再查 `flags` 且值折叠 ∈ **`true` / `yes` / `1` / `on`**。
+折叠走 `strings.ToLower`（`:419`）——**安全**：布尔取值来自命令行字面量。
 
-### `raw()` 区分「没写」与「写成空串」（`:362-365`）
+### `raw()` 区分「没写」与「写成空串」（`:408-411`）
 
-`flag()` 两者都返 `""`，`raw()` 返回 `(值, 是否存在)`。
-**用途**：`--note=""` 与「没传 `--note`」的**语义不同**，前者是显式空值，
-后者是未指定（默认预填）。范本 `task.go:1154`。
+`flag()` 两者都返 `""`，`raw()` 返回 `(值, 是否存在)`。`--note=""` 是显式空值，
+「没传」是未指定。范本 `task.go:1241`。**只接 flags**：末尾裸 `--note` 落在
+`bools`，raw() 看不见，要连它一起拒得双查（同 `mem.go:157`）。
 
 ---
 
@@ -269,6 +268,20 @@
 
 **失败安全硬约束**（`upgrade.go:22-26`）：查询 / 下载 / 校验 / 替换**任一步失败，
 现有二进制 byte 级不变**（req:cli-commands#upgrade-behavior-contract）。**不设回滚命令**（`:22`）。
+
+### 子进程三纪律（2026-10-11 追加） {#subprocess-discipline}
+
+派生 `os/exec` 子进程时，三条失败方向最贵：
+
+| # | 纪律 | 锚点 |
+|---|---|---|
+| 1 | **隔离必须在 `Start()` 之前设置**——`SysProcAttr` 只在 `Start` 时被读取，之后再设**等于从未生效**（Windows 两个创建标志、Unix `Setpgid` 曾全是死设置） | `hooks.go:113` `prepareHookCmd` |
+| 2 | **绝不向自身进程组发信号**：比对 `Getpgid(0)`，相等**或读不到**一律退回 `cmd.Process.Kill()`——证明不了子进程在别的组里就不发，同 req:backend/storage-guidelines#ablation-lock 的「不确定 → 往挡住的方向倒」 | `hookproc_unix.go:34` `killHookTree` |
+| 3 | **超时必须有界**：`CommandContext` 到期只杀直接子进程，孙进程握管道时 `Wait` 挂死使超时形同虚设。设 `cmd.WaitDelay`，并把 `ErrWaitDelay` 归一成超时形态（`code=-1`、保留输出、`err=nil`），否则掉进非 `ExitError` 分支**丢弃已捕获输出** | `git.go:25` `gitWaitDelay` |
+
+**输出缓冲须并发安全**：`cmd.Stdout/Stderr` 非 `*os.File` 时 `os/exec` 起复制协程，宽限到期后可能仍在写；裸 `strings.Builder` 是数据竞争（`-race` 可抓），需互斥包装（`syncBuffer`）。
+
+**错误处理**：非交互 shell 拒绝请求确认（`requireInteractive`，退出码 2），不默认同意。
 
 ---
 
@@ -405,51 +418,9 @@ req:cli-contract#house-rule-exit-code 与 req:cli-contract#task-validate-exit-co
 
 **本文件只记录，不裁决。**
 
-## 13. 契约：主题优先 `--package` 的两本账对称 {#package-symmetry}
+## 13. 契约：主题优先 `--package` 的两本账对称
 
-派发侧与消费侧共用**同一个 flag、同一份语义**。两本账（dispatch 底单
-与调查员实际收到的编译块）靠两道机制合拢：**调用方对称传参**为主，
-core 做**底单兜底回填**——`context compile --role research` 未显式声明
-`--package` 时，自动采用本任务 `.dispatch` 目录下最近一张底单（按
-`created_at`）的 `priorityPkgs`，采用来源进 `warnings` 出声。显式
-`--package` 优先，底单不覆盖人的决定；无底单/最近底单无信号（无信号
-是明确的「无主题」，不回溯更早的信号）都退化为纯轮转。
-
-**签名**：
-
-```
-specrune dispatch <slug> [--task <ref>] [--package <pkg,...>]
-specrune context compile --role <role> [--package <pkg,...>]
-```
-
-**契约**：
-
-| 维度 | 约定 |
-|---|---|
-| 解析 | 逗号分隔、逐段 trim（`splitPackageFlag`）；空串=无声明 |
-| 生效范围 | 仅 `research` 角色生效；其他角色静默忽略（不报错） |
-| slug 自动提升 | 仅 dispatch：slug 按 `-_.` 切段，段名恰为规范包名即提升（`desktop-remote-terminal` → `desktop`），与显式声明合并去重 |
-| 兜底回填 | 仅 compile：`--package` 未声明（nil）且任务有带信号的最近底单时采用之（`latestDispatchPriority`）；坏底单 JSON 跳过不报错。dispatch 内部编译传**空切片**而非 nil——派发语境的「无信号」是显式结论，不许继承上一张底单的主题（加权了却不落账=反向断裂） |
-| 装配语义 | 优先包每轮取 1 个、普通包每 2 轮取 1 个（吞吐×2）；无优先时逐位退化为纯轮转 |
-| 拼错包名 | **不静默**：与 `.specrune/spec/` 实际包目录取交集，未知名进告警——dispatch 打 stderr，compile 进 stdout 单行 JSON 的 `warnings` 键（`omitempty`，四键恒在的老契约不破坏） |
-| dispatch stdout | 单行摘要 `底单已落: <path>（进 N 条 \| 仅索引行 M 条: backend 9/…）`；M=0 时尾段为「无裁剪」。**不再是裸路径行**（旧断言按此更新） |
-| 落盘对账 | 底单 JSON 记 `priorityPkgs`（验证后的有效集，字典序）；无信号时省键（老底单 schema 不漂移） |
-
-**必测**（断言点已固化）：
-
-- `compile_research_priority_test.go`：加权序 16 位逐位断言；纯轮转逐位
-  退化（`interleaveGroups` 单元级）；拼错告警；**兜底回填**（裸 compile
-  采用底单=显式同参等价、显式优先不采用、无底单不回填、无信号派发不
-  继承旧主题）
-- `dispatch_priority_test.go`（trellis 层）：slug 提升 / 合并去重 / 拼错
-  剔除 / 无信号省键
-- `dispatch_test.go`（cli 层）：摘要行单行、进账数与按包分布的正则形态、
-  stderr 告警、「无裁剪」分支
-- `context_compile_test.go`：--package 接线 + `warnings` 键省略/出现
-
-**Wrong**：循环里靠「本轮没取到任何条目」判定轮转结束——优先包先取尽
-时奇数轮天然为空（普通包只在偶数轮取），会把尾部普通包条目静默截断。
-**Correct**：预先算 `maxRound`（普通组上限=文件数×2）再循环。
+> 本节已拆到 req:backend/package-symmetry#package-symmetry——本文件触达注入预算上限后的**纯搬运**，判据与语义一字未改。
 
 ---
 

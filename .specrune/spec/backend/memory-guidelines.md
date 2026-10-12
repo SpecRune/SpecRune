@@ -60,13 +60,13 @@ const ( SourceClaude SourceKind = "claude"; SourceCodex = "codex"
 var SourceKinds = []SourceKind{ ... }                                // :50
 
 // mem/jsonl.go
-const jsonlChunkSize = 256 * 1024                                    // :22
-const jsonlOpenBrace = 0x7b                                          // :29
-type JSONLVisitor func(obj map[string]any) bool                      // :34
-func ReadJSONL(file string, visit JSONLVisitor)                      // :42
-func ReadJSONLFirst(file string) (map[string]any, bool)              // :106
+const jsonlChunkSize = 256 * 1024                                    // :23
+const jsonlOpenBrace = 0x7b                                          // :38
+type JSONLVisitor func(obj map[string]any) bool                      // :43
+func ReadJSONL(file string, visit JSONLVisitor)                      // :51
+func ReadJSONLFirst(file string) (map[string]any, bool)              // :137
 func FindInJSONL(file string, pred func(map[string]any) bool,
-    maxLines int) (map[string]any, bool)                             // :118
+    maxLines int) (map[string]any, bool)                             // :149
 
 // mem/sqlite.go
 type SQLiteReadOnly struct{ ... }                                    // :181
@@ -128,7 +128,7 @@ func inRangeOverlap(start, end string, f Filter) bool                // :116
 **签名一律带 `*Warnings`**（`:10-13`）——这样「给这个平台加一条警告」
 不需要改表、不需要改调用方，**只改适配器自己**。
 
-### 命中统计与排序（req:sessions-memory#mem-search-scoring）
+### 命中统计与排序（req:mem-search-scoring#mem-search-scoring）
 
 `SearchInDialogueOpts`（`search.go:126`）的 `Hit.UserCount` / `AsstCount` / `Count`
 单位是**命中轮数**（每命中轮按角色计 1，同轮内 token 重复不计），不是 token 出现
@@ -141,41 +141,42 @@ func inRangeOverlap(start, end string, f Filter) bool                // :116
 （`caseInsensitiveFS`，`filter.go:148`）时先对两侧路径 `strings.ToLower` 再比较；
 linux 保持逐字节敏感。这是**宿主文件系统**的形态归一，不是 JS `toLowerCase`
 语义，故不用 `jscompat`；也不使用 `EvalSymlinks`（后者不纠正大小写）。
-行为权威与完整契约见 req:sessions-memory#mem-search-scoring。
+行为权威与完整契约见 req:mem-search-scoring#mem-search-scoring。
 
 ---
 
 ## 4. 契约：JSONL 解析 {#jsonl-parsing}
 
-### 包头两条性质（`jsonl.go:9-20`）
+### 包头两条性质（`jsonl.go:10-21`）
 
-1. **有界内存**：256KB 窗口推进（`jsonlChunkSize`，`:22`）+ 跨块 leftover 拼接。
+1. **有界内存**：256KB 窗口推进（`jsonlChunkSize`，`:23`）+ 跨块 leftover 拼接。
 2. **可提前停止**：要文件头信息时访问器返 `true` 即收手。
 
-**0x7b 快速拒绝**（`:29`）：事件行几乎都以 `{` 开头，首字节不是它的行直接跳过，
+**0x7b 快速拒绝**（`:38`）：事件行几乎都以 `{` 开头，首字节不是它的行直接跳过，
 **不付 JSON 解析代价**（banner 行 / 日志前缀 / 续行）。
-判据是**字节**而非 rune（`:26-28`）：0x7b 作为 UTF-8 首字节只能来自 ASCII 的 `{`。
+判据是**字节**而非 rune（`:35-37`）：0x7b 作为 UTF-8 首字节只能来自 ASCII 的 `{`。
 
-> **为什么 leftover 必须按字节拼接**：跨块切在多字节字符中间时，若每块单独解码
-> 再拼接，会插入 U+FFFD。`jsonl.go:39-41` 明确要求拼接边界维持原始字节，
-> **解码必须与分块方式对齐**——见 [jscompat-primitives.md](./jscompat-primitives.md)
-> 的「UTF-8 最大子部分」。
+> **为什么是逐块解码、而不是整体解码**：`jsonl.go:48-50`（与 `utf8lossy.go:9-11`）
+> 点明——每读一块就**单独**做一次有损解码再与 leftover 拼接。这不是实现细节而是
+> 与上游对齐的语义：跨块切在多字节字符中间时，逐块解码会产出**两个** U+FFFD，
+> 整体解码只会产出一个。**分块方式与解码算法必须一起对齐**——见
+> [jscompat-primitives.md](./jscompat-primitives.md) 的「UTF-8 最大子部分」。
 
 ### 一句话契约：**JSONL 层永不返回错误**
 
 一切畸形输入静默跳过。这是「会话文件动辄几十 MB、且可能正被平台写入」的必然结果。
 `ReadJSONFile` 读/解析失败都返 `(nil, false)`，**调用方负责校验形状**。
 
-顶层必须**对象**（能走到这里的行首字节都是 `{`，而只有对象能长这样，`jsonl.go:33`）。
+顶层必须**对象**（能走到这里的行首字节都是 `{`，而只有对象能长这样，`jsonl.go:42`）。
 **JSONL 层不校验任何字段**——字段级校验全在各适配器。
 
 ### 三个读取器
 
 | 函数 | 语义 | 锚点 |
 |---|---|---|
-| `ReadJSONL` | 逐个访问对象，返回 `true` 提前停止 | `:42` |
-| `ReadJSONLFirst` | 只读**第一个**可解析对象 | `:106` |
-| `FindInJSONL` | 最多扫 `maxLines` 行，`maxLines <= 0` 走默认 **200** | `:118` / `:119-120` |
+| `ReadJSONL` | 逐个访问对象，返回 `true` 提前停止 | `:51` |
+| `ReadJSONLFirst` | 只读**第一个**可解析对象 | `:137` |
+| `FindInJSONL` | 最多扫 `maxLines` 行，`maxLines <= 0` 走默认 **200** | `:149` / `:150-151` |
 
 ### 时间戳三来源
 
@@ -375,7 +376,7 @@ func inRange(iso string, f Filter) bool {
 | SQLite 三轮 | 快照不稳定时重试 ≤ 3 次并返回 `SQLiteSnapshotUnstableError` | `sqlite_test.go` |
 | DSN 转义 | 路径含 `%` / `?` / `#` 时打开的是**正确文件** | `sqlite_test.go` |
 | 写禁令 | 全程无写：`mode=ro` + 指纹不变 + 临时副本不回写 | `sqlite_test.go` |
-| JSONL 分块 | 跨块的多字节字符**不产生 U+FFFD** | `jsonwire_test.go` / `utf8lossy_test.go` |
+| JSONL 分块 | 跨块多字节字符按**逐块解码**产出 2×U+FFFD（与上游一致，非 0） | `jsonl_test.go` |
 | JSONL 提前停止 | 访问器返 `true` 后**不再读文件** | `jsonwire_test.go` |
 | 0x7b 快速拒绝 | 非 `{` 开头的行不进入 JSON 解析 | `jsonwire_test.go` |
 | `FindInJSONL` 上限 | `maxLines <= 0` 走默认 **200** | `jsonwire_test.go` |

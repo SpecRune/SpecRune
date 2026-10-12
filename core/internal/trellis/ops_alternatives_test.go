@@ -68,6 +68,9 @@ func TestValidateProject_AcceptsAlternativesAliases(t *testing.T) {
 		{"英文别名", "## Alternatives considered\n\nRejected A, went with B.\n"},
 		{"英文别名全小写变体", "## alternatives considered\n\nRejected A, went with B.\n"},
 		{"英文别名标题式变体", "## Alternatives Considered\n\nRejected A, went with B.\n"},
+		{"双语双锚：中文锚 + 英文注记", "## 备选方案 (Alternatives considered)\n\n否决 A，用 B。\n"},
+		{"双语双锚：英文锚 + 中文注记（全角括号、反序）", "## Alternatives considered（备选方案）\n\nRejected A.\n"},
+		{"双语双锚叠加章节编号与大小写", "## 6. 备选方案 (Alternatives Considered)\n\n否决 A，用 B。\n"},
 		{"根本没有 design.md", ""},
 	}
 	for _, c := range cases {
@@ -87,12 +90,20 @@ func TestValidateProject_AcceptsAlternativesAliases(t *testing.T) {
 //
 // 两个反例各对应一条判据：正文必须**相等**而非包含；只认二级标题，`###`
 // 更深层不算顶层章节——把它算进来会把子节误判成顶层章节。
+//
+// 末四条是双语双锚分支自己的反例：注记不是别名（`（补充）`）、注记不在末尾、
+// 基础部分被括号切开、同一锚点重复——前三种放宽过头会滑回 2026-10-05 堵掉的
+// 模糊匹配，末一种把「另一个别名」这条字面要求钉住。
 func TestValidateProject_RejectsNonExactHeading(t *testing.T) {
 	for _, heading := range []string{
 		"## 备选方案与风险",
 		"## 备选方案 / 权衡",
 		"## 关于备选方案的说明",
 		"### 备选方案",
+		"## 备选方案（补充）",
+		"## 备选方案 (Alternatives considered) 与风险",
+		"## 备选方案 (X) (Alternatives considered)",
+		"## 备选方案 (备选方案)",
 	} {
 		t.Run(heading, func(t *testing.T) {
 			root, taskDir := newAlternativesRepo(t, "10-05-fuzzy")

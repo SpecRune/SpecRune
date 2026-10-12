@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/backend/storage-guidelines.md", "reason": "核对 D2/D4 未破坏原子性与锁纪律——尤其 D4 的锁判据不得比现有消融锁更弱"}
+{"file": ".specrune/spec/backend/sessions-memory.md", "reason": "核对 D1 的转换语义正确且源文件在坏块场景确实留存；同时确认该文件改后仍在 32768 B 注入预算内"}
+{"file": ".specrune/spec/backend/quality-guidelines.md", "reason": "评审判据：静默丢用户内容是本组最贵失败方向；D2 的 Remove 兜底与 D1 的无条件删除都属于这一类"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "重点核对两处判别力：D1 必须断言「源文件还在」而非只看报告文本；D4 必须真起两个实例并发，单进程内测不出该缺陷"}

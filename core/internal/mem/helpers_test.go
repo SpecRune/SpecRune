@@ -487,6 +487,39 @@ func TestBuildChildIndex(t *testing.T) {
 	}
 }
 
+// TestBuildChildIndexCycle 覆盖 parent_id 互指（外部可写的会话数据）：无 visited
+// 的传递展开会在这类输入上死循环，且 flat 无界增长。断言函数终止、结果无重复、
+// 环外后代仍收敛到祖先，且根不会被当成自己的后代重复计入。
+func TestBuildChildIndexCycle(t *testing.T) {
+	sessions := []Session{
+		{ID: "A", Platform: SourceOpencode, ParentID: "B"},
+		{ID: "B", Platform: SourceOpencode, ParentID: "A"},
+		{ID: "D", Platform: SourceOpencode, ParentID: "A"}, // 环外后代
+	}
+	idx := BuildChildIndex(sessions)
+
+	assertIDs := func(key string, want []string) {
+		t.Helper()
+		got := make([]string, 0, len(idx[key]))
+		for _, s := range idx[key] {
+			got = append(got, s.ID)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("idx[%q] = %v, want %v", key, got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("idx[%q] = %v, want %v", key, got, want)
+			}
+		}
+	}
+	// B 展开（LIFO）：弹 A → flat=[A]，压入 A 的子 [B,D]；B 是根，跳过；
+	// 弹 D → flat=[A,D]。环外的 D 收敛到 B。
+	assertIDs("B", []string{"A", "D"})
+	// A 展开：弹 D → flat=[D]；弹 B → flat=[D,B]，压入 B 的子 [A]；A 是根，跳过。
+	assertIDs("A", []string{"D", "B"})
+}
+
 // -----------------------------------------------------------------------------
 // applyLimit / sliceTurns
 // -----------------------------------------------------------------------------

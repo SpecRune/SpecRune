@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/trellis/ccplatform"
 )
 
 // 本文件的测试集中在「所有权」上。
@@ -218,6 +220,165 @@ func TestInitializeHashesMergeKeepsHistory(t *testing.T) {
 	}
 }
 
+// TestReinitDoesNotPolluteBaselineForEditedFile 锁住「重跑 init 不把用户改动刷成
+// 哈希基线」：安装器的跳过分支曾无条件认领，InitializeHashes 随即重读磁盘写
+// 哈希——用户改过的生成文件于是拿到一份「改动版基线」，后续 update 判成
+// auto-update 静默覆盖。认领必须只在磁盘内容与本次模板一致时发生。
+func TestReinitDoesNotPolluteBaselineForEditedFile(t *testing.T) {
+	root := t.TempDir()
+	params := InitParams{Developer: "alice", Platforms: []string{"claude"}}
+	if _, err := InitProject(root, params); err != nil {
+		t.Fatal(err)
+	}
+	rel := ccplatform.AgentDir + "/" + ccplatform.Agents()[0].Name
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+	baseline := LoadHashes(root)[rel]
+	if baseline == "" {
+		t.Fatalf("首次 init 应记下 %s 的基线", rel)
+	}
+
+	const edited = "user edited agent"
+	writeFile(t, abs, edited)
+	if _, err := InitProject(root, params); err != nil {
+		t.Fatal(err)
+	}
+
+	// 重跑 init 不得改动磁盘，也不得把基线刷成改动后的内容。
+	if got := readFile(t, abs); got != edited {
+		t.Errorf("重跑 init 改动了磁盘: %q", got)
+	}
+	if got := LoadHashes(root)[rel]; got != baseline {
+		t.Errorf("重跑 init 污染了基线: %q -> %q", baseline, got)
+	}
+	if LoadHashes(root)[rel] == ComputeHash(edited) {
+		t.Fatal("基线被换成了用户改动后的内容")
+	}
+
+	// update 侧分类必须落 Conflict（需要用户决定），而不是 auto-update。
+	changes, err := AnalyzeChanges(root, LoadHashes(root), UpdateTemplateSet(root), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflict := false
+	for _, c := range changes.Conflict {
+		if c.RelativePath == rel {
+			conflict = true
+		}
+	}
+	if !conflict {
+		var auto []string
+		for _, c := range changes.AutoUpdate {
+			auto = append(auto, c.RelativePath)
+		}
+		t.Fatalf("%s 应落 Conflict（用户改过、基线未变），auto-update=%v", rel, auto)
+	}
+	if got := readFile(t, abs); got != edited {
+		t.Errorf("分类过程不得改动磁盘: %q", got)
+	}
+}
+
+// TestReinitDoesNotPolluteBaselineForEditedWorkflow 是上一条在 `.specrune/` 侧的
+// 对偶：write 闭包的跳过分支曾无条件认领，InitializeHashes 的递归扫描随即重读
+// 磁盘写哈希——用户改过的 workflow.md 于是拿到一份「改动版基线」，后续 update
+// 判成 auto-update 静默覆盖。跳过时的认领必须只在磁盘内容与模板一致时发生，
+// Merge 模式的递归扫描只刷新被认领的条目。
+func TestReinitDoesNotPolluteBaselineForEditedWorkflow(t *testing.T) {
+	root := t.TempDir()
+	params := InitParams{Developer: "alice", Platform: "none"}
+	if _, err := InitProject(root, params); err != nil {
+		t.Fatal(err)
+	}
+	rel := DirWorkflow + "/" + FileWorkflowMD
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+	baseline := LoadHashes(root)[rel]
+	if baseline == "" {
+		t.Fatalf("首次 init 应记下 %s 的基线", rel)
+	}
+
+	const edited = "# 用户改过的流程\n"
+	writeFile(t, abs, edited)
+	if _, err := InitProject(root, params); err != nil {
+		t.Fatal(err)
+	}
+
+	// 重跑 init 不得改动磁盘，也不得把基线刷成改动后的内容。
+	if got := readFile(t, abs); got != edited {
+		t.Errorf("重跑 init 改动了磁盘: %q", got)
+	}
+	if got := LoadHashes(root)[rel]; got != baseline {
+		t.Errorf("重跑 init 污染了基线: %q -> %q", baseline, got)
+	}
+	if LoadHashes(root)[rel] == ComputeHash(edited) {
+		t.Fatal("基线被换成了用户改动后的内容")
+	}
+
+	// update 侧分类必须落 Conflict（需要用户决定），而不是 auto-update。
+	changes, err := AnalyzeChanges(root, LoadHashes(root), UpdateTemplateSet(root), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflict := false
+	for _, c := range changes.Conflict {
+		if c.RelativePath == rel {
+			conflict = true
+		}
+	}
+	if !conflict {
+		var auto []string
+		for _, c := range changes.AutoUpdate {
+			auto = append(auto, c.RelativePath)
+		}
+		t.Fatalf("%s 应落 Conflict（用户改过、基线未变），auto-update=%v", rel, auto)
+	}
+}
+
+// TestReinitDoesNotRefillRemovedWorkflowHash 锁住变体选择的哈希边界不被重跑
+// init 撤销：`workflow --template tdd` 会移除 workflow.md 的清单条目（非 native
+// 变体不得被 update 覆盖回 native），而递归扫描曾无条件把它按磁盘内容重新填回，
+// update 随即判成 auto-update 把变体静默覆盖回 native。条目一旦移除，重跑 init
+// 不得复活它；分类必须落 Conflict 交给用户。
+func TestReinitDoesNotRefillRemovedWorkflowHash(t *testing.T) {
+	root := t.TempDir()
+	params := InitParams{Developer: "alice", Platform: "none"}
+	if _, err := InitProject(root, params); err != nil {
+		t.Fatal(err)
+	}
+	rel := DirWorkflow + "/" + FileWorkflowMD
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+
+	// 模拟 `workflow --template tdd`：写变体内容并移除哈希条目。
+	writeFile(t, abs, tddWorkflowMD())
+	if err := RemoveHash(root, rel); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := InitProject(root, params); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := LoadHashes(root)[rel]; ok {
+		t.Fatal("重跑 init 把非 native 变体的条目填回了清单——update 会把它静默覆盖回 native")
+	}
+	if got := readFile(t, abs); got != tddWorkflowMD() {
+		t.Errorf("重跑 init 改动了 tdd 变体: %q", got)
+	}
+
+	changes, err := AnalyzeChanges(root, LoadHashes(root), UpdateTemplateSet(root), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range changes.Conflict {
+		if c.RelativePath == rel {
+			return
+		}
+	}
+	var auto []string
+	for _, c := range changes.AutoUpdate {
+		auto = append(auto, c.RelativePath)
+	}
+	t.Fatalf("%s 应落 Conflict（无基线，不得静默覆盖变体），auto-update=%v", rel, auto)
+}
+
 func TestWriteRecorder(t *testing.T) {
 	r := NewWriteRecorder()
 	r.Record(".pi/settings.json")
@@ -310,6 +471,37 @@ func TestScrubPiSettingsMalformedIsUntouched(t *testing.T) {
 	got := ScrubPiSettings("{ not json")
 	if got.FullyEmpty || got.Content != "{ not json" {
 		t.Fatalf("非法 JSON 必须原样返回: %#v", got)
+	}
+}
+
+// TestScrubPiSettingsToleratesMalformedArrayElements 锁 pi 侧擦除器对畸形数组
+// 元素的容忍：挂载数组里混入 null / 数字 / 对象时不得 panic，我方那条挂载
+// 照摘、其余元素原样保留。这条路径在 uninstall 里跑，输入是用户手写的
+// .pi/settings.json。
+func TestScrubPiSettingsToleratesMalformedArrayElements(t *testing.T) {
+	in := `{"extensions":[null,42,{"a":1},"./extensions/specrune/index.ts","mine"],` +
+		`"packages":[null,"npm:pi-subagents",42],"model":"opus"}`
+	got := ScrubPiSettings(in)
+
+	if got.FullyEmpty {
+		t.Fatalf("还有用户键时不该判成全空:\n%s", got.Content)
+	}
+	if strings.Contains(got.Content, "specrune/index.ts") {
+		t.Errorf("我方挂载应当被摘掉:\n%s", got.Content)
+	}
+	if strings.Contains(got.Content, "npm:pi-subagents") {
+		t.Errorf("packages 里我方那条应当被摘掉:\n%s", got.Content)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(got.Content), &doc); err != nil {
+		t.Fatalf("擦除结果不是合法 JSON: %v", err)
+	}
+	// 非字符串元素按「不是我们的挂载」原样保留：null/42/{a:1}/mine 四条留下。
+	if ext := doc["extensions"].([]any); len(ext) != 4 {
+		t.Errorf("extensions 应剩 4 个元素（null/42/{a:1}/mine），got %v", ext)
+	}
+	if !containsAllLiterals(t, got.Content, []string{"null", "42", `"mine"`, `"opus"`}) {
+		t.Errorf("用户元素未逐个保留:\n%s", got.Content)
 	}
 }
 
@@ -849,6 +1041,128 @@ func TestExecuteMigrationsRenameAndDelete(t *testing.T) {
 	}
 	if _, ok := LoadHashes(dir)["gone.md"]; ok {
 		t.Fatal("删除后清单条目必须被移除")
+	}
+}
+
+// TestExecuteMigrationsRenameDirKeepsCurrentTarget 锁住 rename-dir 的
+// 「目标已是当前模板 → 删源保目标」分支：ExecuteMigrations 必须把真实模板集
+// 透传给 applyRenameDir，否则 dirMatchesCurrentTemplates 恒假，迁移方向做反
+// （删目标、把旧内容搬进去）。
+func TestExecuteMigrationsRenameDirKeepsCurrentTarget(t *testing.T) {
+	dir := t.TempDir()
+	const targetRel = ".agents/skills/specrune-x/SKILL.md"
+	writeFile(t, filepath.Join(dir, "old", "SKILL.md"), "old platform copy")
+	writeFile(t, filepath.Join(dir, filepath.FromSlash(targetRel)), "current template")
+	hashes := TemplateHashes{
+		"old/SKILL.md": ComputeHash("old platform copy"),
+		targetRel:      ComputeHash("current template"),
+	}
+	if err := SaveHashes(dir, hashes); err != nil {
+		t.Fatal(err)
+	}
+	templates := map[string]string{targetRel: "current template"}
+	classified := ClassifyMigrations([]MigrationItem{
+		{Type: MigrationRenameDir, From: "old", To: ".agents/skills/specrune-x"},
+	}, dir, hashes, templates)
+	if len(classified.Auto) != 1 {
+		t.Fatalf("目标内容等于当前模板时应自动执行: %#v", classified)
+	}
+	result, err := ExecuteMigrations(classified, dir, templates, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Renamed != 1 {
+		t.Fatalf("计数不对: %#v", result)
+	}
+	// 目标保住了当前模板内容，源目录已被收掉。
+	if got := readFile(t, filepath.Join(dir, filepath.FromSlash(targetRel))); got != "current template" {
+		t.Errorf("目标内容被旧副本覆盖: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "old")); !os.IsNotExist(err) {
+		t.Error("源目录应被删除")
+	}
+	after := LoadHashes(dir)
+	if _, ok := after["old/SKILL.md"]; ok {
+		t.Error("源前缀的清单键应被清理")
+	}
+	if _, ok := after[targetRel]; !ok {
+		t.Error("目标清单条目应保留")
+	}
+}
+
+// TestExecuteMigrationsRenameDirReplacesStaleTarget 锁住 rename-dir 的另一半：
+// 目标内容与当前模板不符时走保守路径（先删目标、再搬源），方向不能做反——
+// 源可能是新渲染的副本，目标只是与本版本无关的旧文件。
+func TestExecuteMigrationsRenameDirReplacesStaleTarget(t *testing.T) {
+	dir := t.TempDir()
+	const targetRel = ".agents/skills/specrune-x/SKILL.md"
+	writeFile(t, filepath.Join(dir, "old", "SKILL.md"), "fresh source copy")
+	writeFile(t, filepath.Join(dir, filepath.FromSlash(targetRel)), "stale unrelated copy")
+
+	templates := map[string]string{targetRel: "current template"}
+	item := MigrationItem{Type: MigrationRenameDir, From: "old", To: ".agents/skills/specrune-x"}
+	if err := applyRenameDir(dir, item, templates); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(dir, filepath.FromSlash(targetRel))); got != "fresh source copy" {
+		t.Errorf("目标不符当前模板时应由源覆盖: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "old")); !os.IsNotExist(err) {
+		t.Error("搬走后源目录不应残留")
+	}
+}
+
+// TestExecuteMigrationsRenameDirPreservesModifiedSource 锁住删源闸门的另一半：
+// 目标等于当前模板、但源里被用户改过（清单哈希对不上）时，删源会丢用户内容。
+// 此时必须退回保守路径——把源搬过去，用户改动随之保留。分类阶段的
+// dirSafeToReplace 只检查目标，看不见源，这道闸补的正是那一侧。
+func TestExecuteMigrationsRenameDirPreservesModifiedSource(t *testing.T) {
+	dir := t.TempDir()
+	const targetRel = ".agents/skills/specrune-x/SKILL.md"
+	writeFile(t, filepath.Join(dir, filepath.FromSlash(targetRel)), "current template")
+	writeFile(t, filepath.Join(dir, "old", "SKILL.md"), "USER EDITED OLD")
+	// 清单里记的是旧模板内容，磁盘是用户改动后的内容 → 源不可安全丢弃。
+	hashes := TemplateHashes{
+		"old/SKILL.md": ComputeHash("previous template"),
+		targetRel:      ComputeHash("current template"),
+	}
+	if err := SaveHashes(dir, hashes); err != nil {
+		t.Fatal(err)
+	}
+
+	templates := map[string]string{targetRel: "current template"}
+	item := MigrationItem{Type: MigrationRenameDir, From: "old", To: ".agents/skills/specrune-x"}
+	if err := applyRenameDir(dir, item, templates); err != nil {
+		t.Fatal(err)
+	}
+	// 用户改动必须保住：走保守路径后它随源搬入目标，而不是被删源丢掉。
+	if got := readFile(t, filepath.Join(dir, filepath.FromSlash(targetRel))); got != "USER EDITED OLD" {
+		t.Errorf("源含用户改动时不得静默删除: %q", got)
+	}
+}
+
+// TestExecuteMigrationsRenameDirPreservesSourceWithoutManifestJudgement 锁住判据
+// 缺失时的 fail-safe：清单里没有源的任何条目时，无从证明源是未改动的旧渲染
+// 副本，不能静默删除（可能丢用户内容）；退回保守路径把源搬进目标——用户内容
+// 保留、目标（模板内容）可重建，后续 update 会以 Conflict 显式提示。
+// 该状态在正常路径可达：目标已存在时分类只检查目标安全，不要求源有清单条目。
+func TestExecuteMigrationsRenameDirPreservesSourceWithoutManifestJudgement(t *testing.T) {
+	dir := t.TempDir()
+	const targetRel = ".agents/skills/specrune-x/SKILL.md"
+	writeFile(t, filepath.Join(dir, filepath.FromSlash(targetRel)), "current template")
+	writeFile(t, filepath.Join(dir, "old", "SKILL.md"), "stale old copy")
+
+	templates := map[string]string{targetRel: "current template"}
+	item := MigrationItem{Type: MigrationRenameDir, From: "old", To: ".agents/skills/specrune-x"}
+	if err := applyRenameDir(dir, item, templates); err != nil {
+		t.Fatal(err)
+	}
+	// 源内容（可能是用户改动）必须保住：随源搬入目标，而不是被删源丢掉。
+	if got := readFile(t, filepath.Join(dir, filepath.FromSlash(targetRel))); got != "stale old copy" {
+		t.Errorf("判据缺失时不得静默删除源内容: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "old")); !os.IsNotExist(err) {
+		t.Error("源应已搬入目标（旧路径不再存在）")
 	}
 }
 

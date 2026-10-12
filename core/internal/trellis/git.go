@@ -2,6 +2,7 @@ package trellis
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"strings"
 	"time"
@@ -20,6 +21,13 @@ const gitTimeout = 2 * time.Second
 // 历史里搜文本，都是与仓库体量成正比的活。沿用 2 秒会把「仓库大了」变成
 // 「功能随机失灵」，且只在别人的机器上复现。
 const ProbeTimeout = 15 * time.Second
+
+// gitWaitDelay 是 ctx 到期（或进程退出）后等待 I/O 关闭的上限。
+//
+// ctx 取消时 os/exec 只杀直接子进程；孙进程（凭据助手等）握着继承来的
+// 管道时，Wait 会一直挂在读管道上——超时因此形同虚设。WaitDelay 到期后
+// stdlib 关闭管道、Wait 以 ErrWaitDelay 收尾，把「挂死」变成「有界失败」。
+const gitWaitDelay = 2 * time.Second
 
 // RunGit 执行 git 命令，返回 (退出码, 标准输出, 错误)。
 //
@@ -49,6 +57,7 @@ func RunGitFull(args []string, dir string, timeout time.Duration) (int, string, 
 	argv := append([]string{"-c", "i18n.logOutputEncoding=UTF-8"}, args...)
 	cmd := exec.CommandContext(ctx, "git", argv...)
 	cmd.Dir = dir
+	cmd.WaitDelay = gitWaitDelay
 	hideChildWindow(cmd) // 无控制台宿主派生 git 不闪黑框，见 childproc_windows.go
 	var out, errBuf strings.Builder
 	cmd.Stdout = &out
@@ -56,6 +65,13 @@ func RunGitFull(args []string, dir string, timeout time.Duration) (int, string, 
 	err := cmd.Run()
 	code := 0
 	if err != nil {
+		// WaitDelay 到期（进程已退出但孤儿仍握着管道）按超时形态归一：
+		// code=-1、保留已捕获输出，调用方按既有「code != 0」判失败。
+		// 不归一的话这条错误会走下面的非 ExitError 分支——已捕获的输出
+		// 被丢弃，与「杀进程后拿到 ExitError」的路径给出两种形态。
+		if errors.Is(err, exec.ErrWaitDelay) {
+			return -1, out.String(), errBuf.String(), nil
+		}
 		if ee, ok := err.(*exec.ExitError); ok {
 			code = ee.ExitCode()
 		} else {

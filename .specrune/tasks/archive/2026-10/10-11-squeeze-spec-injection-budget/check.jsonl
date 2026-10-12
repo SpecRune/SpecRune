@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/requirements/runtime-artifact-example.md", "reason": "核对拆分形态与范本一致：纯搬运、语义一字未改、新旧两处都有交叉引用"}
+{"file": ".specrune/spec/backend/index.md", "reason": "核对新文件已登记进清单、code-spec 形态未被破坏、D6 的余量规矩确已写入"}
+{"file": ".specrune/spec/requirements/consistency.md", "reason": "引用完整性的对照——它有「判据⑤已拆到 req:runtime-artifact-example#...」的交叉引用先例，核对本次搬动后的引用是否同样闭环"}
+{"file": ".specrune/spec/backend/quality-guidelines.md", "reason": "评审判据：本次改的是规范内容的位置，最贵的失败是静默断链与静默丢契约——核对这两条都未被引入"}

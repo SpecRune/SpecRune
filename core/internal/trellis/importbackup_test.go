@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // import 备份/恢复的测试集中在「全量语义」上——与 lifecycle_test.go 的
@@ -73,26 +74,39 @@ func TestCreateFullBackupStillExcludesRegenerable(t *testing.T) {
 }
 
 func TestCreateFullBackupSameSecondReuse(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
+	// 备份目录名是秒级时间戳（backupTimestampLayout），本用例断言两次
+	// 调用落进同一秒。这层前提对秒边界敏感：若首次调用正好落在秒末、
+	// 第二次跨到下一秒，用例会在毫无代码改动时随机失败。故先对齐到
+	// 整秒起点再跑，留出接近一整秒的余量；仍被调度长停顿拖过边界则重试。
+	const attempts = 5
+	for attempt := 1; ; attempt++ {
+		time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second)))
 
-	first, err := CreateFullBackup(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 模拟同秒二次 import：首次的补缺产物出现了。
-	writeFile(t, filepath.Join(dir, ".gitattributes"), "*.md text\n")
-	second, err := CreateFullBackup(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first != second {
-		t.Fatalf("同秒应复用同一备份目录：%s vs %s", first, second)
-	}
-	// 快照保持首次时刻：补缺产物不得混进「导入前」快照（否则恢复
-	// undo 的「备份里有→不删」判据失灵，.gitattributes 恢复后残留）。
-	if _, err := os.Stat(filepath.Join(second, ".gitattributes")); !os.IsNotExist(err) {
-		t.Fatal("同秒复用不得补写首次快照之后出现的文件")
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
+
+		first, err := CreateFullBackup(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 模拟同秒二次 import：首次的补缺产物出现了。
+		writeFile(t, filepath.Join(dir, ".gitattributes"), "*.md text\n")
+		second, err := CreateFullBackup(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first != second {
+			if attempt < attempts {
+				continue // 跨了秒边界，前提不成立，重来
+			}
+			t.Fatalf("同秒应复用同一备份目录：%s vs %s", first, second)
+		}
+		// 快照保持首次时刻：补缺产物不得混进「导入前」快照（否则恢复
+		// undo 的「备份里有→不删」判据失灵，.gitattributes 恢复后残留）。
+		if _, err := os.Stat(filepath.Join(second, ".gitattributes")); !os.IsNotExist(err) {
+			t.Fatal("同秒复用不得补写首次快照之后出现的文件")
+		}
+		return
 	}
 }
 

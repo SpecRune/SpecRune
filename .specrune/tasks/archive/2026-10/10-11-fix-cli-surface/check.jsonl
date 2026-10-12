@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/requirements/cli-contract.md", "reason": "核对 help 路径仍满足 {#cli-self-discovery-contract}（退出码 0、清单一致性、未新增逐子命令帮助文本）"}
+{"file": ".specrune/spec/backend/cli-command-surface.md", "reason": "核对 {#parse-args} 规范已与实现同步、且负数值选项未被新规则误伤"}
+{"file": ".specrune/spec/backend/quality-guidelines.md", "reason": "评审判据——静默吞旗标/静默执行写操作/默认同意破坏性操作都是静默错向"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "回归测试纪律；重点核对「task.json 状态未变」这类判别力断言是否真的存在"}

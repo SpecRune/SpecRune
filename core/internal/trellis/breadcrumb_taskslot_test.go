@@ -1,6 +1,6 @@
 package trellis
 
-// req:injection-chain#breadcrumb-task-placeholder 的守护：块正文里的 `{task}` 是模板槽位，渲染时必须被填成
+// req:breadcrumb-task-placeholder#breadcrumb-task-placeholder 的守护：块正文里的 `{task}` 是模板槽位，渲染时必须被填成
 // 真实的活跃任务引用。
 //
 // 为什么「渲染后不含 `{task}`」这条断言要**逐状态逐块**跑而不能只跑一个：
@@ -321,7 +321,7 @@ func TestBreadcrumbBodyCarriesRealBreadcrumbID(t *testing.T) {
 // 正文里插任务引用），只有在这个组合下才现形。断言整块逐字相等而不是
 // 「不含某个词」——后者对「整行被删」这类失效是绿的。
 //
-// 首行本来就带 `Task: <id> (<status>)`（req:injection-chain#breadcrumb-task-placeholder 明确接受这处与首行的冗余），
+// 首行本来就带 `Task: <id> (<status>)`（req:breadcrumb-task-placeholder#breadcrumb-task-placeholder 明确接受这处与首行的冗余），
 // 所以逐字基准里必须把它算进去；TaskID 是否落进**正文**由下面单独断言。
 func TestSlotlessBlocksRenderUnchanged(t *testing.T) {
 	_, w := writeSlotWorkflowMD(t, DefaultWorkflowMD())

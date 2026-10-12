@@ -1,0 +1,2 @@
+{"file":".specrune/spec/requirements/task-workflow.md","reason":"核对实现与契约一致、两处执法点共用同一判据"}
+{"file":".specrune/spec/backend/quality-guidelines.md","reason":"自查命令与 jscompat 铁律不因新正则漂移"}

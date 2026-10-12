@@ -405,7 +405,7 @@ func TestSpecCheckGateActiveManifestsFitBudget_Fixture(t *testing.T) {
 
 // TestSpecCheckGateGoReqMarkerIsRed 锁住 R5 的第二半：core/**/*.go 注释里的显式
 // 标记 req:<file>#<slug> 必须被校验——目标不存在即为红。这是原漂移的根因面：
-// 此前 Go 注释完全不进检查管线，req:injection-chain#research-package-priority / req:sessions-memory#mem-search-scoring 的悬空引用长期无人发现。
+// 此前 Go 注释完全不进检查管线，req:injection-chain#research-package-priority / req:mem-search-scoring#mem-search-scoring 的悬空引用长期无人发现。
 func TestSpecCheckGateGoReqMarkerIsRed(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, body string) {

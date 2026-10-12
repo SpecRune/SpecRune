@@ -356,7 +356,7 @@ func parseArgs(args []string, boolFlags ...string) *argSet {
 				continue
 			}
 		}
-		if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+		if i+1 < len(args) && !looksLikeFlag(args[i+1]) {
 			out.flags[name] = args[i+1]
 			out.multis[name] = append(out.multis[name], args[i+1])
 			i++
@@ -365,6 +365,33 @@ func parseArgs(args []string, boolFlags ...string) *argSet {
 		out.bools[name] = true
 	}
 	return out
+}
+
+// looksLikeFlag 判断一个 token 该不该被当成旗标（取值回退的止步条件）。
+//
+// 三条同时成立才算旗标，第三条是给负数值留的口子：`--offset -5`、
+// `--turns -1` 这类选项的取值本身就是负数，只看 `-` 前缀会把它们判成旗标
+// 而静默失去取值——那是用一个回归换另一个。
+//
+// 裸 `-`（长度 1）不判为旗标，与 :328 把它当位置参数（留给 stdin 之类）
+// 的处理一致。但全是横杠的 `--`/`---` 判为旗标：它是 :324 的终止符，若被
+// 吞成取值，规则 1 就失效——`--repo -- -x` 会把 `--` 当 repo 的值，`-x`
+// 随即被当选项解析而不是位置参数。
+func looksLikeFlag(tok string) bool {
+	if len(tok) < 2 || !strings.HasPrefix(tok, "-") {
+		return false
+	}
+	name := strings.TrimLeft(tok, "-")
+	if name == "" {
+		// 全是横杠：终止符，绝不能被取值回退吞掉。
+		return true
+	}
+	for _, r := range name {
+		if r < '0' || r > '9' {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *argSet) flag(names ...string) string {
@@ -563,15 +590,4 @@ func statusLabel(status string) string {
 		return "unknown"
 	}
 	return status
-}
-
-func padRight(s string, n int) string {
-	w := 0
-	for range s {
-		w++
-	}
-	if w >= n {
-		return s
-	}
-	return s + strings.Repeat(" ", n-w)
 }

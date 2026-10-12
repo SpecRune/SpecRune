@@ -193,6 +193,44 @@ func TestISOFromMillisRejectsNonPositive(t *testing.T) {
 	}
 }
 
+// TestToISOStringTruncatesMillis 锁定 JS TimeClip 的**向零截断**语义。
+//
+// 旧实现 sec 用 math.Floor、nsec 用 math.Round，是混合取整：正的小数毫秒会
+// 就近进位、负的小数毫秒会差 1ms（ms=-1500.7 得 -1501ms，JS 得 -1500ms）。
+// 期望值取自 `new Date(ms).toISOString()`（Node 实测）。
+func TestToISOStringTruncatesMillis(t *testing.T) {
+	cases := []struct {
+		ms   float64
+		want string
+	}{
+		{1500.7, "1970-01-01T00:00:01.500Z"}, // 截断到 1500，不是就近的 1501
+		{1500.5, "1970-01-01T00:00:01.500Z"}, // 半值向零，不是 Round 的 1501
+		{1500.4, "1970-01-01T00:00:01.500Z"},
+		{1500.999, "1970-01-01T00:00:01.500Z"},
+		{-1500.7, "1969-12-31T23:59:58.500Z"}, // 截断到 -1500，旧实现差 1ms
+		{-1500.5, "1969-12-31T23:59:58.500Z"},
+		{-1500.2, "1969-12-31T23:59:58.500Z"},
+		{-1.2, "1969-12-31T23:59:59.999Z"},
+		{0.9, "1970-01-01T00:00:00.000Z"}, // 向零截断回 epoch
+		{0.5, "1970-01-01T00:00:00.000Z"},
+		{-0.9, "1970-01-01T00:00:00.000Z"}, // 负零也落到 epoch
+		{-0.5, "1970-01-01T00:00:00.000Z"},
+		{1000.999, "1970-01-01T00:00:01.000Z"},
+		{-1000.999, "1969-12-31T23:59:59.000Z"},
+		{8.64e15, "+275760-09-13T00:00:00.000Z"}, // 上界仍走扩展年份
+	}
+	for _, tc := range cases {
+		got, ok := jsToISOString(tc.ms)
+		if !ok {
+			t.Errorf("jsToISOString(%v) 越界；want %s", tc.ms, tc.want)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("jsToISOString(%v) = %q, want %q", tc.ms, got, tc.want)
+		}
+	}
+}
+
 // TestInRangeOverlap 覆盖四种退化输入：两端都缺、缺一端、不可解析、正常区间。
 // 后三组（只给 since、只给 until、两端都给）逐条对译自上游 helpers.test.ts。
 func TestInRangeOverlap(t *testing.T) {

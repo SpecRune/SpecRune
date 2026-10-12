@@ -892,9 +892,13 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	write := func(rel string, content string, perm os.FileMode) error {
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
 		if fileExists(abs) && !p.Force {
-			// 跳过的也要认领：那份文件是我们上一次写出去的模板，所有权
-			// 仍然归本工具。不认领就会在下一次 update 里被当成用户自建文件。
-			recorder.Record(rel)
+			// 跳过只有在磁盘内容与本次模板逐字节一致时才认领：内容不同
+			// 说明用户改过它，认领会把改动刷成哈希基线，后续 update 判成
+			// 「模板升级」静默覆盖。历史条目由 InitializeHashes 的 Merge
+			// 保留，不因不认领而丢失；用户自建文件也不该被认领。
+			if raw, rerr := os.ReadFile(abs); rerr == nil && ComputeHash(string(raw)) == ComputeHash(content) {
+				recorder.Record(rel)
+			}
 			res.Skipped = append(res.Skipped, rel)
 			return nil
 		}

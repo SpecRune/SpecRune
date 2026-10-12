@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -91,20 +92,52 @@ func formatHookStreams(stdout, stderr string) string {
 	return b.String()
 }
 
-// runHookCommand 执行一条钩子命令，带超时与全进程树终止。
-func runHookCommand(command, dir string, env []string) (stdout, stderr string, timedOut bool, err error) {
+// syncBuffer 是并发安全的输出缓冲。
+//
+// os/exec 在 cmd.Stdout/Stderr 不是 *os.File 时会起复制协程；孙进程握着
+// 继承来的管道时，超时宽限到期后这些协程可能仍在写。裸 strings.Builder
+// 在「宽限后读取」与「复制协程写入」之间就是数据竞争（-race 可直接抓到）。
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// prepareHookCmd 构造钩子命令，并完成 Start 之前必须就位的全部设置。
+//
+// 隔离（detachHookProcess）必须在 Start **之前**调用：SysProcAttr 只在
+// Start 时被读取，Start 之后再设等于从未生效（Windows 的创建标志与 Unix
+// 的 Setpgid 都曾是死设置）。把它收进这个单点，顺序就不再依赖调用方记性。
+func prepareHookCmd(command, dir string, env []string) *exec.Cmd {
 	cmd := hookCmd(command)
 	cmd.Dir = dir
 	cmd.Env = env
+	detachHookProcess(cmd)
+	return cmd
+}
 
-	var outBuf, errBuf strings.Builder
+// runHookCommand 执行一条钩子命令，带超时与全进程树终止。
+func runHookCommand(command, dir string, env []string) (stdout, stderr string, timedOut bool, err error) {
+	cmd := prepareHookCmd(command, dir, env)
+
+	var outBuf, errBuf syncBuffer
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
 
 	if err := cmd.Start(); err != nil {
 		return "", "", false, err
 	}
-	detachHookProcess(cmd)
 
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()

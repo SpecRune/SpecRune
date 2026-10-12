@@ -11,7 +11,9 @@ import (
 	"strings"
 
 	"specrune/internal/trellis/assets"
+	"specrune/internal/trellis/ccplatform"
 	"specrune/internal/trellis/codexplatform"
+	"specrune/internal/trellis/piplatform"
 )
 
 // AllManagedDirs 返回本工具会往里写文件的顶层目录。
@@ -116,20 +118,47 @@ func UpdateTemplateSet(cwd string) map[string]string {
 	// 装的（用户可能比本工具更早就在用 Pi 或 OpenCode）。
 	configured := ConfiguredPlatforms(cwd)
 	for p, content := range PlatformTemplates() {
-		if configured[PlatformOfTemplate(p)] {
-			if p == codexplatform.HooksPath {
-				if current, err := os.ReadFile(filepath.Join(cwd, filepath.FromSlash(p))); err == nil {
-					var mergeable bool
-					content, mergeable = CodexHooksUpdateTemplate(string(current))
-					if !mergeable {
-						continue
-					}
+		if !configured[PlatformOfTemplate(p)] {
+			continue
+		}
+		// 混合所有权文件（各平台 settings.json / codex hooks）的目标内容必须从
+		// **当前磁盘内容**出发做键级合并：出厂模板会把用户键冲掉，而 update
+		// 一旦把差异判成「模板升级」就静默覆盖——这是本函数此前最贵的一条
+		// 数据丢失路径。合并函数与 init 写盘共用同一内核，两处不会漂移。
+		if merge := mixedOwnershipMerge(p); merge != nil {
+			raw, rerr := os.ReadFile(filepath.Join(cwd, filepath.FromSlash(p)))
+			if rerr == nil {
+				var mergeable bool
+				content, mergeable = merge(string(raw))
+				if !mergeable {
+					// 合并不了（非法 JSON / 结构不可控）→ 该路径不进模板集：
+					// 本次 update 不写不删它，磁盘原样保留。
+					continue
 				}
 			}
-			out[p] = content
+			// 读不到（文件不存在）→ 保持出厂模板：update 侧按 New 处理，
+			// 等价 init 的 created。
 		}
+		out[p] = content
 	}
 	return out
+}
+
+// mixedOwnershipMerge 返回一个混合所有权文件的「目标 = merge(当前磁盘)」函数。
+//
+// 纯自有文件（整文件都是我们的）返回 nil——它们的目标就是出厂模板本身。
+// 三个混合所有权文件都必须走合并：用户往 settings.json / hooks.json 里放的键
+// 不能因为一次 update 就被模板覆盖。
+func mixedOwnershipMerge(posixPath string) func(string) (string, bool) {
+	switch posixPath {
+	case codexplatform.HooksPath:
+		return CodexHooksUpdateTemplate
+	case ccplatform.SettingsPath:
+		return ClaudeSettingsUpdateTemplate
+	case piplatform.SettingsPath:
+		return PiSettingsUpdateTemplate
+	}
+	return nil
 }
 
 // PlatformOfTemplate 返回一条受管模板路径所属的平台 id。
