@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/requirements/runtime-artifact-example.md", "reason": "拆分范本本身——它就是「触达注入预算上限后从 consistency.md 纯搬运出来」的实例，照抄其开头来源说明与交叉引用形态即可不走样"}
+{"file": ".specrune/spec/backend/index.md", "reason": "code-spec 七节强制形态与文件清单（新文件登记处）；D6 的「留余量」规矩也拟落在这里的形态节"}
+{"file": ".specrune/spec/requirements/index.md", "reason": "requirements 层清单与「按主题机械拆分」的迁移备注——拆分先例与登记要求的出处"}
+{"file": ".specrune/spec/backend/injection-chain.md", "reason": "预算分档表（max_file_bytes 默认 32768 的规范锚点）与注入截断语义；同时它自己是余量最紧的文件（92 B），是本次待处理对象之一"}
