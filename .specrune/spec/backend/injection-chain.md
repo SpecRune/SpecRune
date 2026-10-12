@@ -218,8 +218,16 @@ SESSION CONTEXT (VOLATILE)
 |---|---|---|---|
 | 二进制 | 只写一行索引 | false | 是 |
 | 超单文件上限 | `TruncateUTF8` 截断 | **true**（截断了也算「注入了」） | 否 |
-| `!budget.HasRoom` | 换索引行 | false | 是（`:351-356`） |
+| `!budget.HasRoom(len(block)+blockSep)` | 换索引行（索引行自身仍要过 `HasRoom`） | false | 是（`:922-937`） |
+| 索引行/notice 自身也放不下 | **该候选无块**，事实进 `res.Warnings` | false | 是（原因含「预算已耗尽」） |
 | 物化失败 | 只留索引行 | false | 是（`:337-347`） |
+
+**记账口径必须与真实度量对齐**（2026-10-11）：每个进入 `parts` 的块按
+`len(block)+blockSep` 计账，`blockSep = 2` 是块间分隔符 `"\n\n"` 的字节数
+（`context.go:240-247`）；`res.Bytes = len(strings.Join(parts, "\n\n"))`。设 N 个块，
+`Budget.Used = Σlen(block)+2N` 而 `res.Bytes = Σlen(block)+2(N-1) = Used-2`，于是
+`Used ≤ max_total_bytes` 严格蕴含 `res.Bytes < max_total_bytes`。不记分隔符时块数一多
+就会顶穿上限——2 字节 × N 不是可忽略量，而 `max_total_bytes` 约束的是**整个块**。
 
 **先到先得意味着 `implement.jsonl` 的书写顺序会决定谁被裁掉。** 这是现状，
 不是 bug 也不是特性——但**改清单顺序**会改变注入内容，属于行为变更。
@@ -245,7 +253,10 @@ SESSION CONTEXT (VOLATILE)
 `Warnings` 记一条，快照 Hash/Stable 相应变化——过期状态本身就是内容；
 预算放不下这条警告时**不插入块内**，降级为 `Warnings` 单独一条（警告
 是物化判定之后加的账，无条件插入会顶穿 `max_total_bytes`——fail-visible
-但不破顶）。
+但不破顶）。**三类 notice（二进制索引行、候选索引行、目录超限裁决）自 2026-10-11 起同此
+规则**：`HasRoom` 不过就不进块，事实由 `materialized.Warning` 字段带到 `res.Warnings`
+（`context.go:888`/`:925`/`:977`）。同一条纪律的另一种失败方向——`res.Warnings` 是给宿主的
+stderr 事实，子代理读不到它，所以「降级过」这件事必须同时留在 `Dropped` 或快照里。
 
 **fail-soft 三分支**（返回空串，不标注）：无卡（旧格式，doctor 的账）、
 非 git / rev-parse 失败（环境问题不是过期）、rev 相符（常态）。二进制与
@@ -454,6 +465,7 @@ ResolveActiveTask(root, contextKey)          // :431  trellis/active.go:1107
 | 编译 | 目录型候选 > 20 | 只展开前 20 条 | `Dropped` |
 | 编译 | 超单文件上限 | 截断且 `Inlined = true` | `SnapshotEntry.Truncated` |
 | 编译 | 总预算耗尽 | 换索引行，`Inlined = false` | `Dropped` |
+| 编译 | 索引行/notice 自身也放不下 | 该候选无块，事实进 `res.Warnings` | `Dropped` + stderr |
 | 快照 | 子代理落盘失败 | 只加 Warning，**结果照常返回**（`context.go:447-450`） | stderr |
 | 快照 | 会话 `contextKey == ""` | 静默不记（`snapshot.go:330-332`） | 不可见 |
 
