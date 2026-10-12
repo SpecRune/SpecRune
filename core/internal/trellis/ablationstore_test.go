@@ -1,11 +1,13 @@
 package trellis
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -397,6 +399,24 @@ func ablationTestPaths(t *testing.T, projectRoot string) TransactionPaths {
 	return paths
 }
 
+// writeLockFile 按当前格式写锁文件（pid + 令牌），令牌为空时保留空行。
+func writeLockFile(t *testing.T, path string, pid int, token string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(fmt.Sprintf("%d\n%s\n", pid, token)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// lockHolderPid 读出锁文件里记录的持锁 pid。
+//
+// 锁文件格式是「pid\n令牌\n」，「锁没被删掉」类断言不该逐字节比对整份
+// 内容（令牌随平台/进程而变），只关心第一行的 pid 还是不是原来那个。
+func lockHolderPid(t *testing.T, lockFile string) int {
+	t.Helper()
+	pid, _ := parseLockHolder(readFile(t, lockFile))
+	return pid
+}
+
 // TestAblationLockRejectsMalformedHolder 钉住「锁文件内容读不出 pid」的处理。
 //
 // 锁内容坏掉时我们无法证明持锁者是谁，同样不许删——回收权只给「确认已死」，
@@ -433,8 +453,121 @@ func TestAblationLockRefusesLiveHolder(t *testing.T) {
 	}
 	// 被拒的同时锁必须原样还在：acquireAblationLock 的 stale 回收分支会
 	// 删掉锁再重建，只断言「返错」分不出「拒绝了」与「删锁后成功」。
-	if got := readFile(t, paths.LockFile); got != strconv.Itoa(os.Getpid()) {
-		t.Fatalf("拒绝并发时不得删掉在用锁，实际锁里是 %q", got)
+	if got := lockHolderPid(t, paths.LockFile); got != os.Getpid() {
+		t.Fatalf("拒绝并发时不得删掉在用锁，实际锁里的 pid 是 %d", got)
+	}
+}
+
+// TestAblationLockRefusesHolderWithMatchingToken 钉住「pid 存活 + 令牌一致 → 拒绝」。
+//
+// 显式构造锁文件（而不是靠 acquire 自己写）是为了把「pid 对、令牌也对」
+// 这一输入钉死：令牌判定若被实现成恒 false，锁会被当残留删掉，两个消融
+// 并发进入——正是这把锁要防的最贵失败。
+func TestAblationLockRefusesHolderWithMatchingToken(t *testing.T) {
+	paths := ablationTestPaths(t, t.TempDir())
+	writeLockFile(t, paths.LockFile, os.Getpid(), processStartToken(os.Getpid()))
+
+	err := acquireAblationLock(paths)
+	if err == nil {
+		t.Fatal("持锁进程活着且令牌一致时必须拒绝")
+	}
+	if !strings.Contains(err.Error(), "在进行中") {
+		t.Fatalf("拒绝文案应指出已有操作在进行中，实际: %v", err)
+	}
+	if got := lockHolderPid(t, paths.LockFile); got != os.Getpid() {
+		t.Fatalf("拒绝并发时不得删掉在用锁，实际锁里的 pid 是 %d", got)
+	}
+}
+
+// TestAblationLockRefusesLegacyHolderWithoutToken 钉住旧格式锁文件的兼容。
+//
+// 锁文件加上令牌行之后，旧版本写下的锁只有一个 pid。解析若不容忍它，一次升级
+// 就会把所有**在用**的锁读成「读不出 pid」：锁虽然仍被年龄闸门挡住，但报给
+// 用户的是「崩溃残留」而不是「有人在跑」，归因全错，还要白等一小时的闸门。
+//
+// 这里显式写出旧格式（单行 pid、无换行无令牌）且 pid 指向活进程，钉住它仍走
+// 「已有另一个消融操作在进行中」这条拒绝路径。
+func TestAblationLockRefusesLegacyHolderWithoutToken(t *testing.T) {
+	paths := ablationTestPaths(t, t.TempDir())
+	if err := os.WriteFile(paths.LockFile, []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := acquireAblationLock(paths)
+	if err == nil {
+		t.Fatal("旧格式的在用锁（只有 pid、无令牌行）必须被挡住")
+	}
+	if !strings.Contains(err.Error(), "在进行中") {
+		t.Fatalf("旧格式在用锁必须按「有人在跑」措辞拒绝，实际: %v", err)
+	}
+	if got := lockHolderPid(t, paths.LockFile); got != os.Getpid() {
+		t.Fatalf("拒绝并发时不得删掉在用锁，实际锁里的 pid 是 %d", got)
+	}
+}
+
+// TestAblationLockRejectsReusedPIDWithWrongToken 钉住「pid 被回收」的判死方向。
+//
+// 锁里的 pid 现在指向一个无关的活进程（用当前进程模拟）：令牌不符时必须
+// 走「持锁者已不在」这条分支，而不是误报「已有操作在进行中」——后者正是
+// pid 复用造成的永久活锁的形态。锁不够老时仍然挡住（年龄只挡、不触发）。
+//
+// 平台不支持令牌（processStartToken 恒空）时场景不可表达：任何令牌都按
+// 「不可得」处理，维持旧语义「挡住」，这里断言这一支而不是静默跳过。
+func TestAblationLockRejectsReusedPIDWithWrongToken(t *testing.T) {
+	paths := ablationTestPaths(t, t.TempDir())
+	const deadToken = "token-of-a-process-that-is-gone"
+	writeLockFile(t, paths.LockFile, os.Getpid(), deadToken)
+
+	err := acquireAblationLock(paths)
+	if err == nil {
+		t.Fatal("令牌不符但锁不够老时必须拒绝回收")
+	}
+	if processStartToken(os.Getpid()) == "" {
+		if !strings.Contains(err.Error(), "在进行中") {
+			t.Fatalf("无令牌平台必须维持旧语义「挡住」，实际: %v", err)
+		}
+		return
+	}
+	if strings.Contains(err.Error(), "在进行中") {
+		t.Fatalf("令牌不符必须走「持锁者已不在」方向，不能误报成进行中: %v", err)
+	}
+	if !strings.Contains(err.Error(), "不足") && !strings.Contains(err.Error(), "阈值") {
+		t.Fatalf("令牌不符 + 锁不够老应报年龄不足，实际: %v", err)
+	}
+	if got := readFile(t, paths.LockFile); got != fmt.Sprintf("%d\n%s\n", os.Getpid(), deadToken) {
+		t.Fatalf("拒绝回收时锁必须原样保留，实际锁里是 %q", got)
+	}
+}
+
+// TestAblationLockReclaimsOldLockWithReusedPID 钉住 pid 复用造成的永久活锁被解开。
+//
+// 与上一条同一构造，只把 mtime 拨老：pid 存活 + 令牌不符 + 够老 → 回收。
+// 这是 D5 要消灭的那个「最坏失败方向」的直接用例——缺令牌判定时，锁会被
+// 永久判成在用，用户每次重试都只看到「已有另一个操作在进行中」。
+func TestAblationLockReclaimsOldLockWithReusedPID(t *testing.T) {
+	paths := ablationTestPaths(t, t.TempDir())
+	writeLockFile(t, paths.LockFile, os.Getpid(), "token-of-a-process-that-is-gone")
+	old := time.Now().Add(-2 * ablationLockStaleAge)
+	if err := os.Chtimes(paths.LockFile, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	err := acquireAblationLock(paths)
+	if processStartToken(os.Getpid()) == "" {
+		// 无令牌平台：令牌不可得 → 「不确定」挡住，年龄不构成回收理由。
+		if err == nil {
+			t.Fatal("无令牌平台必须维持旧语义：存活 pid 挡住回收")
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("pid 复用 + 锁够老必须回收，否则锁被永久活锁: %v", err)
+	}
+	defer releaseAblationLock(paths)
+
+	pid, token := parseLockHolder(readFile(t, paths.LockFile))
+	if pid != os.Getpid() || token != processStartToken(os.Getpid()) {
+		t.Fatalf("回收后锁必须记当前进程的 pid+令牌，实际 pid=%d token=%q", pid, token)
 	}
 }
 
@@ -463,8 +596,8 @@ func TestAblationLockKeepsOldLockWhileHolderAlive(t *testing.T) {
 	if err := acquireAblationLock(paths); err == nil {
 		t.Fatal("锁再老也不能回收——持锁进程活着，年龄本身不构成回收理由")
 	}
-	if got := readFile(t, paths.LockFile); got != strconv.Itoa(os.Getpid()) {
-		t.Fatalf("拒绝并发时不得删掉在用锁，实际锁里是 %q", got)
+	if got := lockHolderPid(t, paths.LockFile); got != os.Getpid() {
+		t.Fatalf("拒绝并发时不得删掉在用锁，实际锁里的 pid 是 %d", got)
 	}
 }
 
@@ -511,8 +644,8 @@ func TestAblationLockReclaimsOldUnverifiedHolder(t *testing.T) {
 	}
 	defer releaseAblationLock(paths)
 
-	if got := readFile(t, paths.LockFile); got != strconv.Itoa(os.Getpid()) {
-		t.Fatalf("回收后锁里必须是当前 pid，实际 %q", got)
+	if got := lockHolderPid(t, paths.LockFile); got != os.Getpid() {
+		t.Fatalf("回收后锁里必须是当前 pid，实际 %d", got)
 	}
 }
 
@@ -540,7 +673,7 @@ func TestAblationLockReclaimsStaleHolder(t *testing.T) {
 	defer releaseAblationLock(paths)
 
 	got := readFile(t, paths.LockFile)
-	if got != strconv.Itoa(os.Getpid()) {
+	if pid, _ := parseLockHolder(got); pid != os.Getpid() {
 		t.Fatalf("回收后锁里必须是当前 pid，实际 %q", got)
 	}
 }
