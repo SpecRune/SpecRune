@@ -76,11 +76,36 @@ func TestTaskStartAcceptsAlternativesSection(t *testing.T) {
 		"# design\n\n## 备选方案\n\n否决了 B。\n",
 		"# design\n\n## 6. 备选方案\n\n否决了 B。\n",
 		"# design\n\n## Alternatives considered\n\nRejected B.\n",
+		"# design\n\n## 备选方案 (Alternatives considered)\n\n否决了 B。\n",
+		"# design\n\n## Alternatives considered（备选方案）\n\nRejected B.\n",
+		"# design\n\n## 6. 备选方案 (Alternatives Considered)\n\n否决了 B。\n",
 	} {
 		t.Run(strings.SplitN(design, "\n", 3)[1], func(t *testing.T) {
 			app, _, _ := newAlternativesCLITask(t, "altok", design)
 			if err := app.cmdTask([]string{"start", "altok", "--context-key", "ws-ok"}); err != nil {
 				t.Fatalf("有备选章节时不该被拒: %v", err)
+			}
+		})
+	}
+}
+
+// TestTaskStartRejectsNonAliasParenHeading：双语双锚没被放宽过头。
+//
+// 放宽只到「尾部注记**本身**是另一个别名」为止。这三种写法任意一种被放行，
+// 就等于滑回 2026-10-05 刻意堵掉的模糊匹配——trellis 层单测已经守着，这里在
+// 命令边界再证一次：闸门真的拦在 start 上，而不只是包级函数返回 false。
+func TestTaskStartRejectsNonAliasParenHeading(t *testing.T) {
+	cases := []struct{ name, heading string }{
+		{"注记不是别名", "## 备选方案（补充）"},
+		{"注记不在末尾", "## 备选方案 (Alternatives considered) 与风险"},
+		{"基础部分被括号切开", "## 备选方案 (X) (Alternatives considered)"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			app, _, _ := newAlternativesCLITask(t, "altbad",
+				"# design\n\n## 1. 边界\n\n做了 A。\n\n"+c.heading+"\n\n正文。\n")
+			if err := app.cmdTask([]string{"start", "altbad", "--context-key", "ws-bad"}); err == nil {
+				t.Errorf("%q 应判红（放宽过头），实际放行", c.heading)
 			}
 		})
 	}
