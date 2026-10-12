@@ -191,11 +191,17 @@ func mergeClaudeSettingsDoc(doc map[string]any) (string, bool, bool) {
 	// SessionStart 按 matcher 确保三条分组各含一条我们的命令；
 	// UserPromptSubmit 无 matcher 概念，确保任一分组里有一条即可。
 	for _, matcher := range claudeSessionMatchers {
-		if c := ensureHookEntry(hooks, "SessionStart", matcher, 30); c {
+		c, ok := ensureHookEntry(hooks, "SessionStart", matcher, 30)
+		if !ok {
+			return nonArrayHookNote("SessionStart"), false, false
+		}
+		if c {
 			changed = true
 		}
 	}
-	if ensureHookEntry(hooks, "UserPromptSubmit", "", 15) {
+	if c, ok := ensureHookEntry(hooks, "UserPromptSubmit", "", 15); !ok {
+		return nonArrayHookNote("UserPromptSubmit"), false, false
+	} else if c {
 		changed = true
 	}
 
@@ -239,6 +245,25 @@ func ClaudeSettingsUpdateTemplate(current string) (string, bool) {
 	return string(append(out, '\n')), true
 }
 
+// nonArrayHookNote 是事件值 / 分组内 hooks 不是数组时的备注。
+//
+// 为什么拒绝整个文件而不是「跳过这个事件、继续装其它键」：这样的结构
+// 我们读不懂，就无法判断哪些内容是用户的、哪些该由我们接管——继续写就
+// 可能覆盖用户意图，而跳过只处理事件值这一层，分组内 hooks 的同层问题
+// 还会重演。与 pi / codex 的同一判据保持一致，三处不再分叉。
+//
+// 措辞覆盖**两处**可能出问题的位置：分组内 hooks 非数组时，事件值本身
+// 恰恰是合法数组，只说「事件值不是数组」会把用户引到一个没问题的键上
+// ——用户照着看完发现那确实是数组，转头怀疑工具有毛病。比指名到路径
+// 便宜，也不至于让 note 失去可执行性。
+func nonArrayHookNote(event string) string {
+	return fmt.Sprintf(
+		"%s 里的 hooks.%s 不是数组（该事件的值本身，或其某个分组内的 hooks 键），"+
+			"已保留原文件未改动；请手工把它改成数组（或删掉该键）后重跑",
+		ccplatform.SettingsPath, event,
+	)
+}
+
 // ensureMap 取 doc[key] 为 map[string]any，缺失则建空表。
 //
 // 返回 false 表示键存在但不是对象——那是用户的结构，动它等于丢配置，
@@ -256,7 +281,7 @@ func ensureMap(doc map[string]any, key string) (map[string]any, bool) {
 	return m, true
 }
 
-// ensureHookEntry 确保事件里有一条我们的命令，返回是否改动。
+// ensureHookEntry 确保事件里有一条我们的命令，返回 (是否改动, 是否可合并)。
 //
 // 结构是 Claude Code 的 matcher 分组：[{matcher, hooks: [{command…}]}]。
 // 幂等判据与分组方式有关，分两支：
@@ -267,9 +292,21 @@ func ensureMap(doc map[string]any, key string) (map[string]any, bool) {
 //     不动它，只补齐我们自己那几个。
 //   - 无 matcher 的事件（UserPromptSubmit）：该事件不分 matcher，任一
 //     分组里已有即视为已装，避免重复追加裸分组。
-func ensureHookEntry(hooks map[string]any, event, matcher string, timeout int) bool {
-	groups, ok := hooks[event].([]any)
-	if !ok {
+//
+// ok=false 表示事件值或分组内 hooks「存在且非 nil 但不是数组」——那是用户
+// 手写的结构，覆盖它等于销毁内容。与 pi 的 extensions / prompts、codex 的
+// 事件值同判据：拒绝整文件，由调用方给出可执行指引。
+func ensureHookEntry(hooks map[string]any, event, matcher string, timeout int) (changed, ok bool) {
+	raw, exists := hooks[event]
+	var groups []any
+	if raw != nil {
+		arr, isArr := raw.([]any)
+		if !isArr {
+			return false, false
+		}
+		groups = arr
+	} else if !exists {
+		// 键缺失或值为 null：等同于没有用户内容，按创建处理。
 		groups = []any{}
 	}
 
@@ -281,14 +318,17 @@ func ensureHookEntry(hooks map[string]any, event, matcher string, timeout int) b
 
 	if matcher == "" {
 		if slices.ContainsFunc(groups, hasHookCommand) {
-			return false
+			return false, true
 		}
 		hooks[event] = append(groups, map[string]any{"hooks": []any{entry}})
-		return true
+		return true, true
 	}
 
-	idx := -1
-	for i, g := range groups {
+	// 命中分组时把 map 本身带出来，而不是回头再断言一次下标：这里唯一剩下
+	// 的单值断言 `groups[idx].(map[string]any)` 只因「idx 来自上面那次
+	// 成功断言」才安全，留下它等于给后人留一个改循环就会 panic 的雷。
+	var found map[string]any
+	for _, g := range groups {
 		// 非对象元素（用户手写的畸形结构）不是我们的分组：跳过继续找。
 		// 单值断言会 panic——而 update/ablate 的剪枝路径现在也会走到这里。
 		group, isMap := g.(map[string]any)
@@ -296,20 +336,28 @@ func ensureHookEntry(hooks map[string]any, event, matcher string, timeout int) b
 			continue
 		}
 		if m, _ := group["matcher"].(string); m == matcher {
-			idx = i
+			found = group
 			break
 		}
 	}
-	if idx >= 0 {
-		g := groups[idx].(map[string]any)
-		if hasHookCommand(g) {
-			return false
+	if found != nil {
+		if hasHookCommand(found) {
+			return false, true
 		}
-		inner, ok := g["hooks"].([]any)
-		if !ok {
+		innerRaw, innerExists := found["hooks"]
+		var inner []any
+		if innerRaw != nil {
+			arr, isArr := innerRaw.([]any)
+			if !isArr {
+				// 与事件值同判据：分组里的非数组 hooks 也是用户结构。追加自己
+				// 那条就非得覆盖掉用户那个值，销毁内容。
+				return false, false
+			}
+			inner = arr
+		} else if !innerExists {
 			inner = []any{}
 		}
-		g["hooks"] = append(inner, entry)
+		found["hooks"] = append(inner, entry)
 	} else {
 		groups = append(groups, map[string]any{
 			"matcher": matcher,
@@ -317,7 +365,7 @@ func ensureHookEntry(hooks map[string]any, event, matcher string, timeout int) b
 		})
 	}
 	hooks[event] = groups
-	return true
+	return true, true
 }
 
 // hasHookCommand 判断一个 matcher 分组里是否已有我们的命令条目。

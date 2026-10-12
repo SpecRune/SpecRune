@@ -40,8 +40,13 @@ func ScrubClaudeSettings(content string) ScrubResult {
 					if inner, ok := obj["hooks"].([]any); ok {
 						keptInner := make([]any, 0, len(inner))
 						for _, e := range inner {
-							if cmd, _ := e.(map[string]any)["command"].(string); cmd == claudeHookCommand {
-								continue
+							// 非对象元素（null / 字符串 / 数字）不是我们的条目：
+							// 单值断言会 panic，而这里的输入是用户手写的
+							// settings.json——崩溃比误判严重。原值一律保留。
+							if obj, isObj := e.(map[string]any); isObj {
+								if cmd, _ := obj["command"].(string); cmd == claudeHookCommand {
+									continue
+								}
 							}
 							keptInner = append(keptInner, e)
 						}

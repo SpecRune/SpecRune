@@ -106,6 +106,98 @@ func TestPruneLegacyClaudeSettings(t *testing.T) {
 	}
 }
 
+// TestPruneLegacyClaudeSettingsToleratesMalformedArrayElements 是老装配清理
+// 路径的对抗性矩阵：内层数组里混入非对象元素时 e.(map[string]any) 是单值
+// 断言，`[null]` / `["str"]` / `[42]` 任意一种都会 panic——而这条路径在
+// import 流里跑，崩的是用户机器。
+//
+// 三件套断言：①不 panic（跑到断言即成立）；②老条目照常摘净（判定动过、
+// 被引用脚本仍回收）；③非对象元素按「不是老条目」原样保留（逐元素比对）。
+func TestPruneLegacyClaudeSettingsToleratesMalformedArrayElements(t *testing.T) {
+	cases := map[string]struct {
+		in      string
+		kept    []string // 必须逐个保留的非对象元素
+		pruned  bool     // 期望判定动过
+		dropped bool     // 期望老条目被摘净
+	}{
+		"内层数组里的 null": {
+			in:   `{"hooks":{"SessionStart":[{"hooks":[null]}]}}`,
+			kept: []string{"null"},
+		},
+		"内层数组里的字符串": {
+			in:   `{"hooks":{"SessionStart":[{"hooks":["str"]}]}}`,
+			kept: []string{`"str"`},
+		},
+		"内层数组里的数字": {
+			in:   `{"hooks":{"SessionStart":[{"hooks":[42]}]}}`,
+			kept: []string{"42"},
+		},
+		"畸形元素与老条目同数组": {
+			in: `{"hooks":{"SessionStart":[{"hooks":[` +
+				`{"type":"command","command":"python3 .claude/hooks/session-start.py"},` +
+				`null,"x",42]}]}}`,
+			kept:    []string{"null", `"x"`, "42"},
+			pruned:  true,
+			dropped: true,
+		},
+		"畸形元素与整组混合": {
+			in: `{"hooks":{"SessionStart":[null,{"hooks":[` +
+				`{"type":"command","command":"python3 .claude/hooks/session-start.py"}]},42]}}`,
+			kept:    []string{"null", "42"},
+			pruned:  true,
+			dropped: true,
+		},
+		"分组本身是非对象元素": {
+			in:   `{"hooks":{"SessionStart":[null,"keep"]}}`,
+			kept: []string{"null", `"keep"`},
+		},
+		// prd 验收第 2 条的逐字形态：没有老条目 → pruned=false → 落到
+		// 「整份文件逐字节不动」那档断言上，分组 `{"hooks":[null]}` 的
+		// 存亡一并被它看着。
+		"prd 验收形态且无老条目": {
+			in:   `{"hooks":{"SessionStart":[null,"x",{"hooks":[null]}]}}`,
+			kept: []string{"null", `"x"`},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			rel := ".claude/settings.json"
+			writeFileT(t, root, rel, tc.in)
+			if tc.dropped {
+				writeFileT(t, root, ".claude/hooks/session-start.py", "# old")
+			}
+
+			scripts, pruned := pruneLegacyClaudeSettings(root)
+
+			if pruned != tc.pruned {
+				t.Errorf("pruned = %v，期望 %v", pruned, tc.pruned)
+			}
+			if tc.dropped {
+				if len(scripts) != 1 || scripts[0] != ".claude/hooks/session-start.py" {
+					t.Fatalf("被引用脚本 = %v，期望老脚本仍被回收", scripts)
+				}
+			} else if len(scripts) != 0 {
+				t.Errorf("无老条目时不应回收脚本，got %v", scripts)
+			}
+			// pruned=false 时整份文件逐字节不动（最强的一档「未动」断言）。
+			if !pruned {
+				if got := readFile(t, filepath.Join(root, rel)); got != tc.in {
+					t.Errorf("未判定动过时文件应逐字节不变:\n got %s\nwant %s", got, tc.in)
+				}
+				return
+			}
+			out := readFile(t, filepath.Join(root, rel))
+			if strings.Contains(out, "session-start.py") {
+				t.Errorf("老条目应摘净:\n%s", out)
+			}
+			if !containsAllLiterals(t, out, tc.kept) {
+				t.Errorf("非对象元素未逐个保留 %v，实际:\n%s", tc.kept, out)
+			}
+		})
+	}
+}
+
 func TestTrimTrellisBlock(t *testing.T) {
 	cases := []struct {
 		name, in, want string

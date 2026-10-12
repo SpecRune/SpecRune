@@ -474,6 +474,37 @@ func TestScrubPiSettingsMalformedIsUntouched(t *testing.T) {
 	}
 }
 
+// TestScrubPiSettingsToleratesMalformedArrayElements 锁 pi 侧擦除器对畸形数组
+// 元素的容忍：挂载数组里混入 null / 数字 / 对象时不得 panic，我方那条挂载
+// 照摘、其余元素原样保留。这条路径在 uninstall 里跑，输入是用户手写的
+// .pi/settings.json。
+func TestScrubPiSettingsToleratesMalformedArrayElements(t *testing.T) {
+	in := `{"extensions":[null,42,{"a":1},"./extensions/specrune/index.ts","mine"],` +
+		`"packages":[null,"npm:pi-subagents",42],"model":"opus"}`
+	got := ScrubPiSettings(in)
+
+	if got.FullyEmpty {
+		t.Fatalf("还有用户键时不该判成全空:\n%s", got.Content)
+	}
+	if strings.Contains(got.Content, "specrune/index.ts") {
+		t.Errorf("我方挂载应当被摘掉:\n%s", got.Content)
+	}
+	if strings.Contains(got.Content, "npm:pi-subagents") {
+		t.Errorf("packages 里我方那条应当被摘掉:\n%s", got.Content)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(got.Content), &doc); err != nil {
+		t.Fatalf("擦除结果不是合法 JSON: %v", err)
+	}
+	// 非字符串元素按「不是我们的挂载」原样保留：null/42/{a:1}/mine 四条留下。
+	if ext := doc["extensions"].([]any); len(ext) != 4 {
+		t.Errorf("extensions 应剩 4 个元素（null/42/{a:1}/mine），got %v", ext)
+	}
+	if !containsAllLiterals(t, got.Content, []string{"null", "42", `"mine"`, `"opus"`}) {
+		t.Errorf("用户元素未逐个保留:\n%s", got.Content)
+	}
+}
+
 // =============================================================================
 // 删除计划
 // =============================================================================
