@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -329,6 +330,56 @@ func TestClaudeSettingsUpdateTemplateToleratesNonObjectArrayElements(t *testing.
 	}
 }
 
+// TestClaudeSettingsUpdateTemplateMixedOwnershipAndMalformed 是「我方条目与
+// 畸形元素同数组」的混合用例（design D3 第 7 项）。它锁的是两件容易一起坏
+// 的事：非对象元素必须逐个原样留下，而**非对象分组不得被当成已装**——
+// 若认组只看「这个 matcher 找到了没有」，null/"x" 会让 startup 组被误判为
+// 已补齐，结果是我方条目静默缺失（用户看到的仍是一份合法 JSON）。
+func TestClaudeSettingsUpdateTemplateMixedOwnershipAndMalformed(t *testing.T) {
+	current := `{"hooks":{"SessionStart":[` +
+		`null,` +
+		`{"matcher":"startup","hooks":[{"type":"command","command":"specrune hook-claude","timeout":30},"user"]},` +
+		`"x",42` +
+		`]}}`
+	target, ok := ClaudeSettingsUpdateTemplate(current)
+	if !ok {
+		t.Fatal("非对象元素应被跳过而不是判为不可合并")
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(target), &doc); err != nil {
+		t.Fatalf("合并目标不是合法 JSON: %v", err)
+	}
+	hooks, isMap := doc["hooks"].(map[string]any)
+	if !isMap {
+		t.Fatalf("hooks 应为对象: %s", target)
+	}
+	groups, isArr := hooks["SessionStart"].([]any)
+	if !isArr {
+		t.Fatalf("SessionStart 应仍是数组: %s", target)
+	}
+	// 非对象元素逐个原样保留，且相对顺序不变（append 不得重排）。按「非对象
+	// 元素子序列」比对而不是固定下标——startup 组夹在中间，下标不是契约。
+	var scalars []any
+	for _, g := range groups {
+		if _, isMap := g.(map[string]any); !isMap {
+			scalars = append(scalars, g)
+		}
+	}
+	if want := []any{nil, "x", float64(42)}; !reflect.DeepEqual(scalars, want) {
+		t.Errorf("非对象元素应按原顺序逐个保留:\n got %#v\nwant %#v", scalars, want)
+	}
+	// startup 组里那条我方命令不得被重复追加（幂等判据按 command，不按整条相等）。
+	if got := strings.Count(target, ccplatform.HookCommand); got != 4 {
+		t.Errorf("HookCommand 应出现 4 次（startup 已有 + clear/compact/UserPromptSubmit 各一），实际 %d:\n%s", got, target)
+	}
+	if !strings.Contains(target, `"user"`) {
+		t.Errorf("用户自己的 hook 条目被丢弃: %s", target)
+	}
+	for _, matcher := range claudeSessionMatchers {
+		findMatcherGroup(t, groups, matcher)
+	}
+}
+
 // TestUpdateTemplateSetToleratesNonObjectArrayElements 是上一条的路径级形态：
 // 本 diff 让 update/ablate 的剪枝（prune→UpdateTemplateSet）也走合并内核，
 // 非对象数组元素不得让只读命令 panic，用户元素须保留在目标里。
@@ -464,6 +515,187 @@ func TestInstallClaudeSettingsUserMatcherMoved(t *testing.T) {
 	raw3, _ := os.ReadFile(setting)
 	if count := strings.Count(string(raw3), ccplatform.HookCommand); count != 5 {
 		t.Errorf("二次重装后 HookCommand 出现 %d 次，want 5（幂等失败）", count)
+	}
+}
+
+// TestMergeClaudeSettingsRefusesNonArrayHookStructures 锁定「结构不可控 →
+// 拒绝整文件」：事件值或分组内 hooks 存在且非 nil 但不是数组时，cc 必须与
+// pi（extensions/prompts）、codex（事件值）同一判据。
+//
+// 旧行为是把用户那个畸形值**替换**成我方分组——内容被销毁，用户拿到的是
+// 一个「看起来装成功」的 settings.json。三件套断言：①不 panic；②skipped +
+// 备注指名事件并给可执行指引；③原文件逐字节不动，且不得认领清单（认领会
+// 把没写过的内容记成 update 的基线）。
+func TestMergeClaudeSettingsRefusesNonArrayHookStructures(t *testing.T) {
+	cases := map[string]struct {
+		doc  string
+		want string // 备注必须点名的键
+		// nested=true 表示真正出问题的是分组内的 hooks 键，事件值本身是合法
+		// 数组。这类用例要求备注文案覆盖到嵌套位置——只说「事件值不是数组」
+		// 会把用户引到一个没问题的键上，他看完只会怀疑工具有毛病。
+		nested bool
+	}{
+		"事件值是字符串": {
+			doc:  `{"hooks":{"SessionStart":"oops"}}`,
+			want: "SessionStart",
+		},
+		"事件值是数字": {
+			doc:  `{"hooks":{"SessionStart":42}}`,
+			want: "SessionStart",
+		},
+		"事件值是对象": {
+			doc:  `{"hooks":{"SessionStart":{"matcher":"startup"}}}`,
+			want: "SessionStart",
+		},
+		"分组内 hooks 不是数组": {
+			doc:    `{"hooks":{"SessionStart":[{"matcher":"startup","hooks":"oops"}]}}`,
+			want:   "SessionStart",
+			nested: true,
+		},
+		"分组内 hooks 是对象": {
+			doc:    `{"hooks":{"SessionStart":[{"matcher":"startup","hooks":{"command":"x"}}]}}`,
+			want:   "SessionStart",
+			nested: true,
+		},
+		"无 matcher 的事件值不是数组": {
+			doc:  `{"hooks":{"UserPromptSubmit":"oops"}}`,
+			want: "UserPromptSubmit",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			abs := filepath.Join(root, filepath.FromSlash(ccplatform.SettingsPath))
+			writeFile(t, abs, tc.doc)
+
+			rel, action, note, err := mergeClaudeSettings(root)
+			if err != nil {
+				t.Fatalf("拒绝路径不该报错: %v", err)
+			}
+			if action != "skipped" {
+				t.Errorf("action = %q，期望 skipped", action)
+			}
+			if rel != ccplatform.SettingsPath {
+				t.Errorf("rel = %q", rel)
+			}
+			// 备注必须指名事件并给出可执行指引，否则用户无从下手。
+			if !strings.Contains(note, tc.want) || !strings.Contains(note, "请手工") {
+				t.Errorf("备注应点名 %s 并给出指引，got: %q", tc.want, note)
+			}
+			if tc.nested && !strings.Contains(note, "分组") {
+				t.Errorf("分组内 hooks 非数组时备注须覆盖嵌套位置，got: %q", note)
+			}
+			// 拒绝 = 不写盘：原文件逐字节不动。
+			if got := readFile(t, abs); got != tc.doc {
+				t.Errorf("拒绝整文件时磁盘应逐字节不变:\n got %s\nwant %s", got, tc.doc)
+			}
+
+			// 认领门禁：结构不可控的跳过不得登记（重记哈希会污染基线）。
+			rec := NewWriteRecorder()
+			if _, err := InstallClaudePlatform(root, false, rec); err != nil {
+				t.Fatalf("InstallClaudePlatform 失败: %v", err)
+			}
+			if rec.Tracked()[ccplatform.SettingsPath] {
+				t.Error("结构不可控的跳过不得认领清单")
+			}
+			if got := readFile(t, abs); got != tc.doc {
+				t.Errorf("二次安装后磁盘仍应逐字节不变:\n got %s\nwant %s", got, tc.doc)
+			}
+		})
+	}
+}
+
+// TestMergeClaudeSettingsTreatsMissingAndNilAsCreatable 锁「缺失 / null 仍按
+// 创建处理」：拒绝语义只针对「存在且非 nil 但不是数组」，null 与键缺失
+// 等同于没有用户内容。若把 null 也判成拒绝，模板里的 null 会让全新安装
+// 装不上自己的 hook。
+func TestMergeClaudeSettingsTreatsMissingAndNilAsCreatable(t *testing.T) {
+	cases := map[string]string{
+		"事件键缺失":     `{"env": {}}`,
+		"事件值为 null": `{"hooks": {"SessionStart": null}, "env": {}}`,
+		"分组内为 null": `{"hooks": {"SessionStart": [{"matcher": "startup", "hooks": null}]}, "env": {}}`,
+	}
+	for name, doc := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			abs := filepath.Join(root, filepath.FromSlash(ccplatform.SettingsPath))
+			writeFile(t, abs, doc)
+
+			_, action, note, err := mergeClaudeSettings(root)
+			if err != nil {
+				t.Fatalf("mergeClaudeSettings 失败: %v", err)
+			}
+			if action != "updated" || note != "" {
+				t.Fatalf("缺失/nil 应按创建处理，got action=%q note=%q", action, note)
+			}
+			var out map[string]any
+			if err := json.Unmarshal([]byte(readFile(t, abs)), &out); err != nil {
+				t.Fatalf("合并结果不是合法 JSON: %v", err)
+			}
+			hooks, ok := out["hooks"].(map[string]any)
+			if !ok {
+				t.Fatalf("hooks 应为对象: %v", out)
+			}
+			if groups, ok := hooks["SessionStart"].([]any); !ok || len(groups) == 0 {
+				t.Errorf("SessionStart 应补出分组: %v", hooks["SessionStart"])
+			}
+		})
+	}
+}
+
+// TestClaudeSettingsUpdateTemplateRefusesNonArrayHookValues 是拒绝路径的
+// update 侧形态：ClaudeSettingsUpdateTemplate 必须返回 (current, false)，
+// UpdateTemplateSet 据此把该路径排除出模板集——本次 update 不写不删它。
+// 只修写盘侧而漏掉这里，update 仍会拿模板覆盖用户的畸形结构。
+func TestClaudeSettingsUpdateTemplateRefusesNonArrayHookValues(t *testing.T) {
+	cases := map[string]struct {
+		current string
+		merge   bool // 是否期望可合并
+	}{
+		"事件值是字符串":          {`{"hooks":{"SessionStart":"oops"}}`, false},
+		"事件值是数字":           {`{"hooks":{"SessionStart":42}}`, false},
+		"事件值是对象":           {`{"hooks":{"SessionStart":{"matcher":"startup"}}}`, false},
+		"分组内 hooks 不是数组":   {`{"hooks":{"SessionStart":[{"matcher":"startup","hooks":"oops"}]}}`, false},
+		"无 matcher 事件非数组":  {`{"hooks":{"UserPromptSubmit":42}}`, false},
+		"分组内 hooks 是 null": {`{"hooks":{"SessionStart":[{"matcher":"startup","hooks":null}]}}`, true},
+		"事件值是 null":        {`{"hooks":{"SessionStart":null}}`, true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			target, ok := ClaudeSettingsUpdateTemplate(tc.current)
+			if ok != tc.merge {
+				t.Fatalf("ok = %v，期望 %v", ok, tc.merge)
+			}
+			if !tc.merge && target != tc.current {
+				t.Errorf("不可合并时必须原样返回 current:\n got %s\nwant %s", target, tc.current)
+			}
+			if tc.merge {
+				// 可合并路径必须仍然补齐我方条目（别把拒绝判据扩大成瘫痪）。
+				var doc map[string]any
+				if err := json.Unmarshal([]byte(target), &doc); err != nil {
+					t.Fatalf("合并目标不是合法 JSON: %v", err)
+				}
+				for _, matcher := range claudeSessionMatchers {
+					findMatcherGroup(t, doc["hooks"].(map[string]any)["SessionStart"].([]any), matcher)
+				}
+			}
+		})
+	}
+}
+
+// TestUpdateTemplateSetExcludesUnmergeableClaudeSettings 是上一条路径级形态：
+// 结构不可控的 settings.json 不得进模板集，否则 update 会拿「合并目标」
+// 去覆盖用户的畸形结构。
+func TestUpdateTemplateSetExcludesUnmergeableClaudeSettings(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InitProject(root, InitParams{Developer: "alice", Platforms: []string{"claude"}}); err != nil {
+		t.Fatal(err)
+	}
+	abs := filepath.Join(root, filepath.FromSlash(ccplatform.SettingsPath))
+	writeFile(t, abs, `{"hooks":{"SessionStart":"oops"}}`)
+
+	if _, ok := UpdateTemplateSet(root)[ccplatform.SettingsPath]; ok {
+		t.Error("结构不可控的 settings.json 不得进模板集")
 	}
 }
 

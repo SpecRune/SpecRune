@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -222,6 +223,56 @@ func TestCodexMixedGroupOwnership(t *testing.T) {
 	scrub := ScrubCodexHooks(updated)
 	if strings.Contains(scrub.Content, "specrune codex-hook") || !strings.Contains(scrub.Content, "my-hook") || !strings.Contains(scrub.Content, "user-matcher") || !strings.Contains(scrub.Content, `"timeout": 13`) {
 		t.Fatalf("错误擦除: %s", scrub.Content)
+	}
+}
+
+// TestScrubCodexHooksToleratesMalformedArrayElements 锁 codex 侧擦除器对畸形
+// 数组元素的容忍：分组数组里混入 null / 数字 / 字符串时不得 panic，我方那条
+// 命令照摘、其余元素与分组原样保留。codex 的 hooks.json 与 cc 一样是用户
+// 手写的混合所有权文件。
+func TestScrubCodexHooksToleratesMalformedArrayElements(t *testing.T) {
+	in := `{"hooks":{"SessionStart":[null,42,"str",{"hooks":[` +
+		`{"command":"specrune codex-hook"},null,"mine"]}]}}`
+	got := ScrubCodexHooks(in)
+
+	if got.FullyEmpty {
+		t.Fatalf("还有用户元素时不该判成全空:\n%s", got.Content)
+	}
+	if strings.Contains(got.Content, "specrune codex-hook") {
+		t.Errorf("我方命令应当被摘掉:\n%s", got.Content)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(got.Content), &doc); err != nil {
+		t.Fatalf("擦除结果不是合法 JSON: %v", err)
+	}
+	groups := doc["hooks"].(map[string]any)["SessionStart"].([]any)
+	// 非对象分组（null/42/"str"）不是我们的分组，原样保留；我方那条摘掉后
+	// 分组里还剩 null 与 "mine"，分组本身也必须留下。
+	if len(groups) != 4 {
+		t.Fatalf("分组数应为 4，实际 %d: %v", len(groups), groups)
+	}
+	if !containsAllLiterals(t, got.Content, []string{"null", "42", `"str"`, `"mine"`}) {
+		t.Errorf("用户元素未逐个保留:\n%s", got.Content)
+	}
+}
+
+// TestScrubCodexHooksKeepsFullyMalformedGroups 锁「非我方分组原值返回」：
+// 整份 hooks 里没有我方命令时，擦除不得改写任何分组。
+func TestScrubCodexHooksKeepsFullyMalformedGroups(t *testing.T) {
+	in := `{"hooks":{"SessionStart":[null,42,"str",{"hooks":[null,"mine"]}]}}`
+	got := ScrubCodexHooks(in)
+	if got.FullyEmpty {
+		t.Fatal("全是用户分组时不该判成全空")
+	}
+	var doc, want map[string]any
+	if err := json.Unmarshal([]byte(got.Content), &doc); err != nil {
+		t.Fatalf("擦除结果不是合法 JSON: %v", err)
+	}
+	if err := json.Unmarshal([]byte(in), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(doc, want) {
+		t.Errorf("无我方条目时不应改写任何分组:\n got %v\nwant %v", doc, want)
 	}
 }
 
