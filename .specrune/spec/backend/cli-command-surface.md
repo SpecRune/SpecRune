@@ -256,19 +256,7 @@
 | `init_flow.go:82` | `RunGit(["config","user.name"])`，**仅作交互回车默认建议，绝不静默采用** | `gitTimeout` = **2s** |
 | `lifecycle.go:760` | `RunGitFull(["status","--porcelain","--", spec/tasks/workspace])`，仅 uninstall 路径 | `ProbeTimeout` = **15s**（注释明说为此专门放宽） |
 
-### 子进程三纪律（2026-10-11 追加） {#subprocess-discipline}
-
-派生 `os/exec` 子进程时，三条失败方向最贵，逐一钉死：
-
-| # | 纪律 | 锚点 |
-|---|---|---|
-| 1 | **隔离必须在 `Start()` 之前设置**：`SysProcAttr` 只在 `Start` 时被读取，之后再设**等于从未生效**——Windows 的 `CREATE_NEW_PROCESS_GROUP`/`CREATE_NO_WINDOW` 与 Unix 的 `Setpgid` 都曾是死设置。构造收进单点 helper，不依赖调用方记性 | `hooks.go:113` `prepareHookCmd` |
-| 2 | **绝不向自身进程组发信号**：Unix 侧终止前比对 `Getpgid(0)`，相等**或读不到**（`ownErr != nil`）一律退回 `cmd.Process.Kill()`。读不到就证明不了子进程在别的组里，此时发 `kill(-pgid)` 仍可能自杀——证明不了就不发，与 req:backend/storage-guidelines#ablation-lock 的「不确定 → 往挡住的方向倒」同一条纪律 | `hookproc_unix.go:34` `killHookTree` |
-| 3 | **超时必须有界**：`exec.CommandContext` 到期只杀**直接子进程**，孙进程握着继承管道时 `Wait` 会一直挂在读管道上，超时形同虚设。设 `cmd.WaitDelay` 把挂死变成有界失败，并把 `exec.ErrWaitDelay` 归一成超时形态（`code=-1`、保留已捕获输出、`err=nil`），否则它会掉进非 `ExitError` 分支**丢弃已捕获输出** | `git.go:25` `gitWaitDelay` |
-
-**输出缓冲必须并发安全**：`cmd.Stdout/Stderr` 非 `*os.File` 时 `os/exec` 起复制协程；超时宽限到期后这些协程可能仍在写。裸 `strings.Builder` 在「宽限后读取」与「复制协程写入」之间是数据竞争（`-race` 可直接抓到），需互斥包装（`hooks.go` `syncBuffer`）。
-
-**错误处理**（同上纪律）：非交互 shell 拒绝请求确认（`requireInteractive`，退出码 2），不默认同意。
+`upgrade.go` 是**唯一网络路径**：
 
 | 项 | 值 | 锚点 |
 |---|---|---|
@@ -281,6 +269,20 @@
 
 **失败安全硬约束**（`upgrade.go:22-26`）：查询 / 下载 / 校验 / 替换**任一步失败，
 现有二进制 byte 级不变**（req:cli-commands#upgrade-behavior-contract）。**不设回滚命令**（`:22`）。
+
+### 子进程三纪律（2026-10-11 追加） {#subprocess-discipline}
+
+派生 `os/exec` 子进程时，三条失败方向最贵：
+
+| # | 纪律 | 锚点 |
+|---|---|---|
+| 1 | **隔离必须在 `Start()` 之前设置**——`SysProcAttr` 只在 `Start` 时被读取，之后再设**等于从未生效**（Windows 两个创建标志、Unix `Setpgid` 曾全是死设置） | `hooks.go:113` `prepareHookCmd` |
+| 2 | **绝不向自身进程组发信号**：比对 `Getpgid(0)`，相等**或读不到**一律退回 `cmd.Process.Kill()`——证明不了子进程在别的组里就不发，同 req:backend/storage-guidelines#ablation-lock 的「不确定 → 往挡住的方向倒」 | `hookproc_unix.go:34` `killHookTree` |
+| 3 | **超时必须有界**：`CommandContext` 到期只杀直接子进程，孙进程握管道时 `Wait` 挂死使超时形同虚设。设 `cmd.WaitDelay`，并把 `ErrWaitDelay` 归一成超时形态（`code=-1`、保留输出、`err=nil`），否则掉进非 `ExitError` 分支**丢弃已捕获输出** | `git.go:25` `gitWaitDelay` |
+
+**输出缓冲须并发安全**：`cmd.Stdout/Stderr` 非 `*os.File` 时 `os/exec` 起复制协程，宽限到期后可能仍在写；裸 `strings.Builder` 是数据竞争（`-race` 可抓），需互斥包装（`syncBuffer`）。
+
+**错误处理**：非交互 shell 拒绝请求确认（`requireInteractive`，退出码 2），不默认同意。
 
 ---
 
