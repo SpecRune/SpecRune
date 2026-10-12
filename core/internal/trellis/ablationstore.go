@@ -1076,6 +1076,47 @@ func WithAblationProjectLock[T any](paths TransactionPaths, operation func() (T,
 	return operation()
 }
 
+// parseLockHolder 解析锁文件里的持锁者（pid + 身份令牌）。
+//
+// 格式是「pid\n令牌\n」，旧格式只有 pid——解析必须容忍两者，否则一次升级
+// 就会把所有在用锁读成「读不出 pid」，锁虽仍被挡住，但会被误报成崩溃残留。
+// 令牌可空可缺：空 = 不可得，holderAlive 按「不确定」处理。
+func parseLockHolder(raw string) (pid int, token string) {
+	lines := strings.Split(strings.TrimRight(raw, "\r\n"), "\n")
+	if len(lines) == 0 {
+		return 0, ""
+	}
+	_, _ = fmt.Sscanf(strings.TrimSpace(lines[0]), "%d", &pid)
+	if len(lines) > 1 {
+		token = strings.TrimSpace(lines[1])
+	}
+	return pid, token
+}
+
+// holderAlive 判定锁文件记录的持锁进程是否还在。
+//
+// 只按 pid 判存活会被 pid 复用骗过：持锁者崩溃后系统把 pid 回收给一个
+// 无关进程，锁就被永久判成在用（规范点名的「最坏失败方向」，见
+// storage-guidelines.md {#ablation-lock}）。所以再加一道身份令牌——
+// 进程的启动时刻指纹（processStartToken 按平台分文件）。
+//
+// 令牌不可得时（旧格式的锁、不支持令牌的平台、拿不到当前指纹）一律返回
+// true，即「不确定 → 挡住」：消融是本工具唯一批量移动/删除用户文件的操作，
+// 误放并发的代价远高于误挡。
+func holderAlive(pid int, token string) bool {
+	if !pidAlive(pid) {
+		return false
+	}
+	if token == "" {
+		return true
+	}
+	current := processStartToken(pid)
+	if current == "" {
+		return true
+	}
+	return current == token
+}
+
 func acquireAblationLock(paths TransactionPaths) error {
 	if err := ensurePrivateDir(paths.StateRoot); err != nil {
 		return err
@@ -1083,7 +1124,10 @@ func acquireAblationLock(paths TransactionPaths) error {
 	for range 2 {
 		f, err := os.OpenFile(paths.LockFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err == nil {
-			_, _ = fmt.Fprintf(f, "%d", os.Getpid())
+			// pid + 进程身份令牌（启动时刻指纹）：崩溃后 pid 被回收给无关
+			// 进程时，令牌能把它和真正的持锁者区分开（见 holderAlive）。
+			// 令牌不可得的平台写空行，解析侧按「不确定」处理。
+			_, _ = fmt.Fprintf(f, "%d\n%s\n", os.Getpid(), processStartToken(os.Getpid()))
 			_ = f.Close()
 			return nil
 		}
@@ -1094,9 +1138,8 @@ func acquireAblationLock(paths TransactionPaths) error {
 		if rerr != nil {
 			continue
 		}
-		holderPid := 0
-		_, _ = fmt.Sscanf(strings.TrimSpace(string(raw)), "%d", &holderPid)
-		if holderPid > 0 && pidAlive(holderPid) {
+		holderPid, holderToken := parseLockHolder(string(raw))
+		if holderPid > 0 && holderAlive(holderPid, holderToken) {
 			return fmt.Errorf("该项目已有另一个消融操作在进行中（pid %d）。", holderPid)
 		}
 		// 存活探测说持锁者没了，但年龄还不够老——不回收（见 ablationLockStaleAge
@@ -1163,7 +1206,10 @@ func releaseAblationLock(paths TransactionPaths) {
 	if err != nil {
 		return
 	}
-	if strings.TrimSpace(string(raw)) == fmt.Sprintf("%d", os.Getpid()) {
+	// 只按 pid 判归属：能走到释放说明本进程持有这把锁，令牌在这里不提供
+	// 额外判据（对照「拿别人的锁来释放」这个真正的风险，pid 足够）。
+	holderPid, _ := parseLockHolder(string(raw))
+	if holderPid == os.Getpid() {
 		_ = os.Remove(paths.LockFile)
 	}
 }
