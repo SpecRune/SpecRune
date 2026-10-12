@@ -291,6 +291,15 @@ var AlternativesHeadings = []string{"备选方案", "Alternatives considered"}
 // 那是会让人立刻学会绕过的误报，而一个能被绕过的门等于没有门。
 var sectionNumPrefixRe = regexp.MustCompile(`^\d+(\.\d+)*[.)]?[ \t]+`)
 
+// 尾部括号注记，如 `备选方案 (Alternatives considered)` 的 `(Alternatives considered)`。
+//
+// 贪婪前缀 `(.*)` 让左括号取**最靠右**的那个（从右往左找最近的左括号），注记段
+// `[^()（）]*` 不含任何括号（不做嵌套）——于是 `备选方案 (X) (Alternatives considered)`
+// 拆成基础 `备选方案 (X)` 与注记 `Alternatives considered`，基础不是别名，照样判红。
+// 左 `(` 配右 `）` 也认：括号配对不严格，多认的只是手抄混用，没有歧义，
+// 换更严的配对检查不值一行代码。
+var trailingParenRe = regexp.MustCompile(`^(.*)[（(]([^()（）]*)[)）]$`)
+
 // sectionHeading 归一化一行二级 ATX 标题：剥掉 `## ` 与开头的章节编号，
 // 返回标题正文。不是二级标题或标题为空时 ok=false。
 //
@@ -368,9 +377,46 @@ func headingMatchesAny(heading string, aliases []string) bool {
 	return false
 }
 
+// splitTrailingParen 把一个标题拆成「基础部分」与「尾部括号注记」两段。
+//
+// `备选方案 (Alternatives considered)` → (`备选方案`, `Alternatives considered`)。
+// 标题不以 `)`/`）` 结尾或找不到左括号时 ok=false。注记段内不再含括号（不做嵌套），
+// 因此基础部分可以留着括号。两侧空白 TrimSpace 掉。
+func splitTrailingParen(heading string) (base, note string, ok bool) {
+	m := trailingParenRe.FindStringSubmatch(heading)
+	if m == nil {
+		return "", "", false
+	}
+	return strings.TrimSpace(m[1]), strings.TrimSpace(m[2]), true
+}
+
 // headingIsAlternatives 判断一个二级标题是否命中备选章节别名。
+//
+// 除完全相等外，再认一种形态：**基础部分命中别名 ∧ 尾部括号注记命中另一个别名**
+// （双语双锚，`## 备选方案 (Alternatives considered)`）。
+//
+// 为什么这不是「包含匹配」：包含匹配让「标题里出现过关键词」就过，
+// `## 备选方案与风险`、`## 关于备选方案的说明` 都会被放过——那正是 2026-10-05
+// 刻意堵掉的模糊匹配。这条分支要求**两个合法锚点同时出现**，而前者连括号都没有，
+// 走不到这里。放宽也只到「注记本身是另一个别名」为止：`## 备选方案（补充）` 判红。
+//
+// 「另一个」是字面要求：同一锚点重复（`## 备选方案 (备选方案)`）不算双锚，
+// 它既不是任何人的写法，也不是翻译——不加这一行，注释与代码就说两套话。
+//
+// jscompat 留痕：这条分支不引入新的比较原语——仍走 headingMatchesAny 的 EqualFold，
+// 值域同样是进程内的 markdown 标题文本与常量别名表，不读也不写磁盘格式，
+// 与上面那条留痕同一结论。
 func headingIsAlternatives(heading string) bool {
-	return headingMatchesAny(heading, AlternativesHeadings)
+	if headingMatchesAny(heading, AlternativesHeadings) {
+		return true
+	}
+	base, note, ok := splitTrailingParen(heading)
+	if !ok {
+		return false
+	}
+	return headingMatchesAny(base, AlternativesHeadings) &&
+		headingMatchesAny(note, AlternativesHeadings) &&
+		!strings.EqualFold(base, note)
 }
 
 // hasAlternativesSection 判断 design.md 正文里有没有备选章节。
