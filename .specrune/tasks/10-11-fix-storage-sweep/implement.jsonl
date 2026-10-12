@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/backend/storage-guidelines.md", "reason": "原子写纪律（D2 的失败方向要求）与 {#ablation-lock} 项目锁纪律（D4 要求沿用它、不得另造更弱协议）。该文件未超注入预算，可改"}
+{"file": ".specrune/spec/backend/sessions-memory.md", "reason": "journal→记录转换契约（D1 的判据与报告形态）。注意：该文件 32596 B / 32768，仅余约 170 B——要同步「坏块存在时保留源文件」必须先压缩再补，不得硬塞"}
+{"file": ".specrune/spec/backend/jscompat-primitives.md", "reason": "§5 重复实现清单（D5 要求与事实对齐）；时间/宽度原语表供判断 padRight 的宽度语义取舍。该文件未超预算"}
+{"file": ".specrune/spec/backend/disk-format.md", "reason": "`.specrune/` 目录布局契约——D3 判断本仓是否真有「包层」，决定五段分支是删还是修"}
