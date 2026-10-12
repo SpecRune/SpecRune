@@ -14,7 +14,7 @@
 | 2 | doctor 证据卡 CRLF/BOM 失配 | **半对：CRLF 无碍，BOM 有缺陷**。行比较用 `TrimSpace`（`doctor.go:176/188`）已吃掉 `\r`，CRLF 不是问题；但 `:170` 是精确前缀 `HasPrefix(content, "---\n")`，文件开头带 U+FEFF 即判成「无卡」，随后 `prependEvidenceCard` 会**再补一张** → 重复卡 |
 | 3 | legacyjournal 坏块文件仍被删 | **坐实，且是本任务最严重的一条（净数据丢失）**。见「坐实项详情」。 |
 | 4 | spec.go Layer/Package 推导错位 | **坐实，且比描述更严重：不是错位，是恒空**。见「坐实项详情」。 |
-| 5 | speccheck 去重键失配 | **未核实**（已定位 `speccheck.go:421-428` 用 `seen[tok]` 去重，判据未查） |
+| 5 | speccheck 去重键失配 | **坐实（轻）**：去重键写在两个不同的根上，`:198` 的去重意图从不生效。见「坐实项详情」。 |
 | 6 | managedremoval 非严格分支缺校验 | **未核实**（已定位 `managedremoval.go:315-364` 的 `StrictPaths` 分支，判据未查） |
 | 7 | ipc 头部无上限 | **半对**。负载**有**上限（`frame.go:69-71`，`MaxMessageSize = 64 << 20`，超出返 `ErrMessageTooLarge`）；头部循环 `:41-65` 确实无行数/长度上限 |
 | 8 | ui padRight 宽度 | **牵出新问题**：`padRight` 在 `cli.go:568` 与 `feedback.go:96` 有**两份实现**；而 `jscompat-primitives.md` §5 声明「仓内重复实现清单（**已清空**）」——清单已与事实脱节 |
