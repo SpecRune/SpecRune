@@ -2,7 +2,7 @@
 
 ## 目标
 
-修复存储与杂项层的健壮性缺陷。原始描述列 12 条，**逐条读代码核实后：3 条坐实、1 条半对、1 条牵出新问题、7 条未核实**（见下）。已坐实的进入需求；未核实的**不预设结论**，核实后再定。
+修复存储与杂项层的健壮性缺陷。原始描述列 12 条，**逐条读代码核实后：4 条坐实、2 条半对、1 条牵出新问题、2 条证伪、3 条未核实**（见下）。已坐实的进入需求；证伪的不实现；未核实的**不预设结论**，核实后再定。
 
 ## 核实结果（2026-10-11 读代码）
 
@@ -11,15 +11,15 @@
 | # | 原始描述 | 核实结论 |
 |---|---|---|
 | 1 | WriteFileAtomic Windows 回退双删致数据丢失 | **坐实**。见「坐实项详情」。 |
-| 2 | doctor 证据卡 CRLF/BOM 失配 | **未核实**（首轮 grep 模式写错，未触达 doctor 本体） |
-| 3 | legacyjournal 坏块文件仍被删 | **未核实**（grep 命中的 `Block` 全是 `context.go` 的注入块，噪音） |
+| 2 | doctor 证据卡 CRLF/BOM 失配 | **半对：CRLF 无碍，BOM 有缺陷**。行比较用 `TrimSpace`（`doctor.go:176/188`）已吃掉 `\r`，CRLF 不是问题；但 `:170` 是精确前缀 `HasPrefix(content, "---\n")`，文件开头带 U+FEFF 即判成「无卡」，随后 `prependEvidenceCard` 会**再补一张** → 重复卡 |
+| 3 | legacyjournal 坏块文件仍被删 | **坐实，且是本任务最严重的一条（净数据丢失）**。见「坐实项详情」。 |
 | 4 | spec.go Layer/Package 推导错位 | **坐实，且比描述更严重：不是错位，是恒空**。见「坐实项详情」。 |
 | 5 | speccheck 去重键失配 | **未核实**（已定位 `speccheck.go:421-428` 用 `seen[tok]` 去重，判据未查） |
 | 6 | managedremoval 非严格分支缺校验 | **未核实**（已定位 `managedremoval.go:315-364` 的 `StrictPaths` 分支，判据未查） |
 | 7 | ipc 头部无上限 | **半对**。负载**有**上限（`frame.go:69-71`，`MaxMessageSize = 64 << 20`，超出返 `ErrMessageTooLarge`）；头部循环 `:41-65` 确实无行数/长度上限 |
 | 8 | ui padRight 宽度 | **牵出新问题**：`padRight` 在 `cli.go:568` 与 `feedback.go:96` 有**两份实现**；而 `jscompat-primitives.md` §5 声明「仓内重复实现清单（**已清空**）」——清单已与事实脱节 |
-| 9 | templatehash .gitignore 排除 | **未核实**（已定位 `templatehash.go:195/204` 提及 `.gitignore`，判据未查） |
-| 10 | store 空警告 | **未核实**（已定位 `store.go:388-479` 的 warnings 机制，判据未查） |
+| 9 | templatehash .gitignore 排除 | **证伪：排除早已实现**。`.gitignore` 已在 `templatehash.go:200-211` 的 `hashExcludePatterns` 内，注释标了规范锚点 `req:sessions-memory#sessions-protection-manifest-exclusion` |
+| 10 | store 空警告 | **证伪：已过时，Task 3 已修**。`store.go:1021-1022` 已是 `warns, vbErr := validateBranchMetadata(...)` 紧跟 `res.Warnings = append(res.Warnings, warns...)`；`:1018-1020` 注释明写「**它此前被丢弃**」 |
 | 11 | YAML 转义 | **未核实** |
 | 12 | snapshot 索引跨进程竞态 | **坐实**。见「坐实项详情」。 |
 
@@ -36,7 +36,18 @@ if err := os.Rename(tmpName, path); err != nil {
         cleanup()                          // 只清临时文件，原文件已不可恢复
 ```
 
-首次 rename 失败的常见原因**不是**"目标不存在"，而是文件被占用（杀毒/索引器/编辑器）、权限不足、跨卷——此时目标文件本来是好的，却被无条件 `Remove`；二次 rename 再失败则新内容也没写进去。失败窗口不是注释 `:91` 说的"极短"，而是**持久的**：用户文件永久丢失。这与该函数 `:58-59` 自己声明的「一次截断的写入就是用户数据丢失」直接矛盾。
+首次 rename 失败的常见原因**不是**"目标不存在"，而是文件被占用（杀毒/索引器/编辑器）、权限不足、跨卷——此时目标文件本来是好的，却被无条件 `Remove`；二次 rename 再失败则新内容也没写进去。失败窗口不是注释 `:91` 说的"极短"，而是**持久的**。这与该函数 `:58-59` 自己声明的「一次截断的写入就是用户数据丢失」直接矛盾。
+
+**#3 legacyjournal 坏块被删（净数据丢失）**（`legacyjournal.go`）：
+
+```
+:204-205   cands, bad := scanLegacyJournals(root, workspaceDir)
+           report.BadBlocks = bad            // 坏块被收集并报给用户
+...
+:253       removed, rerr := removeLegacyJournalFiles(root, workspaceDir)   // ← 无条件
+```
+
+`:253` 的删除**不看 `bad` 是否非空**。`removeLegacyJournalFiles`（`:397-414`）删除 workspaceDir 下**所有** `journal-*.md`。于是：坏块被"报告"了，源文件却被删了，用户拿不回内容。**报告 ≠ 保护**——把坏块计入 `BadBlocks` 让人以为它被妥善处理，实际是"先告诉你我要删，删完你就没了"。
 
 **#4 spec.go 推导恒空**（`spec.go:56-65`）：守卫是 `len(parts) >= 5`，但真实路径
 `.specrune/spec/backend/cli-command-surface.md` 按 `/` 切分只有 **4 段**（`paths.go:38/42` 确认
@@ -50,33 +61,38 @@ if err := os.Rename(tmpName, path); err != nil {
 
 ## 需求（仅限已坐实项）
 
-1. **（#1）原子写不得在可恢复失败里删除目标**：只有确认 rename 失败的原因是「目标不存在」才可直接 rename；否则不得对可能完好的目标做无条件 `Remove`。需给出既保住原子性、又不在失败路径上销毁既有内容的写法（跨平台均成立）。补回归测试：模拟首次 rename 失败且二次失败的路径，断言原文件仍在。
+1. **（#3）坏块存在时不得删除源 journal**：`removeLegacyJournalFiles` 的调用须以「本次扫描无坏块」为前提；有坏块则保留源文件，并在报告里明确说明「因存在坏块，源文件已保留未删除」。这是本任务优先级最高的一条——它现在是**净丢失**。
 
-2. **（#4）spec 路径推导修正**：按本仓真实四段布局（`.specrune/spec/<layer>/<file>.md`）推导 `Layer`，并让 `Package` 的赋值路径可达或明确置空——不留「永不执行的分支」。消费点 `context.go:599` 需能看到正确的 `Layer`。补测试锁定真实布局下的推导结果。
+2. **（#1）原子写不得在可恢复失败里删除目标**：只有确认 rename 失败的原因是「目标不存在」才可直接 rename；否则不得对可能完好的目标做无条件 `Remove`。需给出既保住原子性、又不在失败路径上销毁既有内容的写法（跨平台均成立）。补回归测试：模拟两次 rename 均失败，断言原文件仍在。
 
-3. **（#12）snapshot 索引跨进程保护**：索引的 read-modify-write 必须在跨进程层面互斥（进程内 `snapshotMu` 不够）。测试须真正并发两个实例，断言不丢条目。
+3. **（#4）spec 路径推导修正**：按本仓真实四段布局（`.specrune/spec/<layer>/<file>.md`）推导 `Layer`，并让 `Package` 的赋值路径可达或明确置空——不留「永不执行的分支」。消费点 `context.go:599` 需能看到正确的 `Layer`。补测试锁定真实布局下的推导结果。
 
-4. **（#8）`padRight` 双实现收敛**：与 `jscompat-primitives.md` §5「重复实现清单已清空」的声明对齐——要么合并为单一实现，要么把清单改回如实状态。宽度语义（字节 vs rune）随收敛一并核实。
+4. **（#12）snapshot 索引跨进程保护**：索引的 read-modify-write 必须在跨进程层面互斥（进程内 `snapshotMu` 不够）。测试须真正并发两个实例，断言不丢条目。
+
+5. **（#8）`padRight` 双实现收敛**：与 `jscompat-primitives.md` §5「重复实现清单已清空」的声明对齐——要么合并为单一实现，要么把清单改回如实状态。宽度语义（字节 vs rune）随收敛一并核实。
+
+6. **（#2）BOM 前缀处理**：`parseEvidenceCard` 的前缀判定须容忍文件开头的 U+FEFF，避免 `prependEvidenceCard` 补出重复卡。CRLF 无需处理（`TrimSpace` 已覆盖），不得为此引入多余改动。
 
 ## 待核实项（核实后可能追加需求，不预设结论）
 
-doctor 证据卡 CRLF/BOM（#2）、legacyjournal 坏块删除（#3）、speccheck 去重键（#5）、managedremoval 非严格分支（#6）、templatehash .gitignore（#9）、store 空警告（#10）、YAML 转义（#11）。
-
-这 7 条在核实前不得当作可信缺陷实现。
+speccheck 去重键（#5）、managedremoval 非严格分支（#6）、YAML 转义（#11）。这 3 条在核实前不得当作可信缺陷实现。
 
 ## 验收标准（可复核）
 
+- [ ] `ConvertLegacyJournals`：扫描出坏块时，源 `journal-*.md` 文件仍在磁盘上；无坏块时才删除。
 - [ ] `WriteFileAtomic`：模拟两次 rename 均失败的路径，原文件内容不变（当前实现会丢）。
 - [ ] spec 推导：真实四段布局下 `Layer` 推导正确，`Package` 行为明确；`specs` 列表不再显示空层。
 - [ ] snapshot 索引：两实例并发写入不丢条目。
 - [ ] `padRight`：仓内只剩一处实现；宽度语义有测试锁定。
+- [ ] doctor 证据卡：带 BOM 的报告不被补出第二张卡。
 - [ ] `cd core && go test ./...` 全绿；`golangci-lint run ./...` 0 issue；三 GOOS `go build ./...` 通过。
 
 ## 不在范围
 
-- 未核实的 7 条（核实后再定）
+- 证伪的 2 条（#9 / #10）——实现它们会改坏已正确的代码
+- 未核实的 3 条（核实后再定）
 - 存储层整体重构
 
 ## 开放问题
 
-- 7 条待核实项（见上）。
+- 3 条待核实项（见上）。
