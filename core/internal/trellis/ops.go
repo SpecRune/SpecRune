@@ -92,6 +92,17 @@ func LinkSubtask(repoRoot, parentRef, childRef string, link bool) (parent string
 		return "", "", err
 	}
 	if link {
+		// 已有**不同**的父任务时拒绝，而不是静默改挂。改挂要同时写两个父任务
+		// 的 children（清旧、加新），是一次跨文件的非原子写：任一步失败都会留下
+		// 一条指向已归档父任务的悬空引用，而那种引用没有命令能自动修好。
+		// 拒绝 + 明确的两步指引把「换父」收敛成单一写路径。
+		if existing := str(childData["parent"]); existing != "" && existing != parentName {
+			return "", "", fmt.Errorf("拒绝挂载：子任务 %s 已属于父任务 %s，不能直接改挂到 %s。\n"+
+				"  先解除旧链接：specrune task remove-subtask %s %s\n"+
+				"  再挂到新父：  specrune task add-subtask %s %s",
+				childName, existing, parentName, existing, childName, parentName, childName)
+		}
+		// 同父重复挂载（existing == parentName）保持幂等成功。
 		childData["parent"] = parentName
 	} else if str(childData["parent"]) == parentName {
 		childData["parent"] = nil
