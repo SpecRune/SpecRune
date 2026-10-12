@@ -128,7 +128,7 @@ func inRangeOverlap(start, end string, f Filter) bool                // :116
 **签名一律带 `*Warnings`**（`:10-13`）——这样「给这个平台加一条警告」
 不需要改表、不需要改调用方，**只改适配器自己**。
 
-### 命中统计与排序（req:sessions-memory#mem-search-scoring）
+### 命中统计与排序（req:mem-search-scoring#mem-search-scoring）
 
 `SearchInDialogueOpts`（`search.go:126`）的 `Hit.UserCount` / `AsstCount` / `Count`
 单位是**命中轮数**（每命中轮按角色计 1，同轮内 token 重复不计），不是 token 出现
@@ -141,7 +141,7 @@ func inRangeOverlap(start, end string, f Filter) bool                // :116
 （`caseInsensitiveFS`，`filter.go:148`）时先对两侧路径 `strings.ToLower` 再比较；
 linux 保持逐字节敏感。这是**宿主文件系统**的形态归一，不是 JS `toLowerCase`
 语义，故不用 `jscompat`；也不使用 `EvalSymlinks`（后者不纠正大小写）。
-行为权威与完整契约见 req:sessions-memory#mem-search-scoring。
+行为权威与完整契约见 req:mem-search-scoring#mem-search-scoring。
 
 ---
 

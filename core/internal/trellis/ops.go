@@ -178,7 +178,7 @@ func SetTaskMeta(taskDir, key, value string) error {
 	return WriteTaskJSON(path, data)
 }
 
-// SetStatusResult 是 set-status 的结构化结果（req:task-lifecycle#set-status-contract），人读与 --json 输出共用。
+// SetStatusResult 是 set-status 的结构化结果（req:task-set-status-pathway#set-status-contract），人读与 --json 输出共用。
 type SetStatusResult struct {
 	Status          string   `json:"status"`
 	CompletedAt     string   `json:"completedAt"`
@@ -190,7 +190,7 @@ type SetStatusResult struct {
 // SetTaskStatus 写任务状态，并按状态值联动完成日期、会话指针与备注追加。
 //
 // 与 SetTaskField 的差别是这三件事都由**状态值本身**决定，而不是让调用方
-// 逐个传参：终态即解绑、completedAt 跟随状态、备注只追加不覆盖（req:task-lifecycle#set-status-contract）。
+// 逐个传参：终态即解绑、completedAt 跟随状态、备注只追加不覆盖（req:task-set-status-pathway#set-status-contract）。
 // 让调用方自己组合这三步，迟早会出现「状态写了、指针没清」的半截状态——
 // 那种状态不会报错，只会让某个会话一直往一个已完成的任务上注入上下文。
 //
@@ -222,7 +222,7 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, er
 		}
 	} else {
 		// 置空而不是留着旧日期：终态 → 进行中的回退要能逆干净，
-		// 否则 list 里会出现「状态在跑、完成日期已填」的自相矛盾（req:task-lifecycle#set-status-contract）。
+		// 否则 list 里会出现「状态在跑、完成日期已填」的自相矛盾（req:task-set-status-pathway#set-status-contract）。
 		data["completedAt"] = nil
 	}
 
@@ -255,7 +255,7 @@ func SetTaskStatus(repoRoot, taskDir, status, note string) (*SetStatusResult, er
 	return res, nil
 }
 
-// noteLine 生成一条备注行（req:task-lifecycle#set-status-contract 的 `- [YYYY-MM-DD] <text>` 形态）。
+// noteLine 生成一条备注行（req:task-set-status-pathway#set-status-contract 的 `- [YYYY-MM-DD] <text>` 形态）。
 func noteLine(note string) string {
 	return fmt.Sprintf("- [%s] %s", Today(), strings.TrimSpace(note))
 }
