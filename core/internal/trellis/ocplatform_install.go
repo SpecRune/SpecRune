@@ -2,6 +2,7 @@ package trellis
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"specrune/internal/trellis/assets"
@@ -37,8 +38,13 @@ func InstallOpencodePlatform(repoRoot string, force bool, recorder *WriteRecorde
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
 		existed := fileExists(abs)
 		if existed && !force {
-			// 跳过的也要认领：那份文件是我们上一次写出去的模板。
-			recorder.Record(rel)
+			// 跳过分支只在磁盘内容与本次模板逐字节一致时认领：内容不同说明
+			// 用户改过它，重记哈希会把那份改动刷成基线，后续 update 判成
+			// auto-update 静默覆盖。已有的旧基线条目由 InitializeHashes 的
+			// Merge 保留，不因这里不认领而丢失。
+			if raw, rerr := os.ReadFile(abs); rerr == nil && ComputeHash(string(raw)) == ComputeHash(content) {
+				recorder.Record(rel)
+			}
 			res.Skipped = append(res.Skipped, rel)
 			return nil
 		}

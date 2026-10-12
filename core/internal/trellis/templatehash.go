@@ -232,7 +232,8 @@ type InitializeHashesOptions struct {
 	TrackedPaths map[string]bool
 	// Merge 为真时把 TrackedPaths 派生的哈希并入已有清单，而不是替换。
 	// init 的「补装平台」流程用它，避免只记录新平台写入时把其它平台的
-	// 条目抹掉。默认 false（替换）。
+	// 条目抹掉。递归扫描同样只刷新 TrackedPaths 命中的 `.specrune/` 条目，
+	// 未被认领的文件（用户改过）保持历史基线。默认 false（替换）。
 	Merge bool
 }
 
@@ -249,6 +250,10 @@ type InitializeHashesOptions struct {
 //     所以 workflow.md / config.yaml 的清单条目**只可能**从这里来。这两条正是
 //     update 三向合并的基线（条目没了，用户改过的 workflow.md 只能落 Conflict
 //     而非 AutoUpdate），收窄扫描源等于删掉基线。
+//
+//     Merge（重跑 init）时扫描收窄到本次真正认领的路径：未被认领的文件要么被
+//     用户改过、要么不是我们的模板，重读磁盘写哈希只会把前者的改动刷成基线，
+//     update 随即判成「模板升级」静默覆盖。历史条目已由 LoadHashes 保留。
 //
 //     但要说准「保住的是什么」：保住的是**这两个条目的来源**，不是「盲扫整体是
 //     合并基线」。`AnalyzeChanges` 的分类循环只遍历 templates 的 key，
@@ -284,6 +289,13 @@ func InitializeHashes(cwd string, options InitializeHashesOptions) (int, error) 
 	}
 
 	for _, rel := range collectHashableFiles(cwd, DirWorkflow) {
+		// Merge（重跑 init）时只刷新本次真正认领的条目：集合外的路径要么
+		// 被用户改过（write 的认领门禁已拒收），要么根本不是我们的模板。
+		// 重读磁盘写哈希会把前者的改动刷成基线——update 随即判成「模板升级」
+		// 静默覆盖。历史条目已由 LoadHashes 保留，不因不认领而丢失。
+		if options.Merge && !options.TrackedPaths[rel] {
+			continue
+		}
 		abs := filepath.Join(cwd, filepath.FromSlash(rel))
 		raw, err := os.ReadFile(abs)
 		if err != nil {
@@ -332,9 +344,11 @@ func collectHashableFiles(cwd, dir string) []string {
 // 平台目录，而盲扫会把用户运行时数据收进清单——那是 uninstall 删用户数据的
 // 直接原因。
 //
-// 记录的是「写出**或**内容逐字节相同地认领」两种情形：init 在文件已存在且非
-// force 时会跳过，但那份文件仍然是我们上一次写出去的模板，所有权依然归我们，
-// 不认领就会在下一次 update 里被当成「用户自建文件」。
+// 记录的是两种情形：**真正写出**（created / updated），以及**跳过但磁盘内容
+// 已与本次目标一致**（逐字节等于模板，或混合所有权文件按当前磁盘合并后无需
+// 改动）。内容不同说明用户改过它，重记哈希等于把那份改动刷成基线，后续 update
+// 会判成「模板升级」静默覆盖——已有旧条目由 InitializeHashes 的 Merge 保留，
+// 不因不认领而丢失。
 type WriteRecorder struct {
 	tracked map[string]bool
 }

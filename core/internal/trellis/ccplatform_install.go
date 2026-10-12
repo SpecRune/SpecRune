@@ -34,8 +34,13 @@ func InstallClaudePlatform(repoRoot string, force bool, recorder *WriteRecorder)
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
 		existed := fileExists(abs)
 		if existed && !force {
-			// 跳过的也要认领：那份文件是我们上一次写出去的模板。
-			recorder.Record(rel)
+			// 跳过分支只在磁盘内容与本次模板逐字节一致时认领：内容不同说明
+			// 用户改过它，重记哈希会把那份改动刷成基线，后续 update 判成
+			// auto-update 静默覆盖。已有的旧基线条目由 InitializeHashes 的
+			// Merge 保留，不因这里不认领而丢失。
+			if raw, rerr := os.ReadFile(abs); rerr == nil && ComputeHash(string(raw)) == ComputeHash(content) {
+				recorder.Record(rel)
+			}
 			res.Skipped = append(res.Skipped, rel)
 			return nil
 		}
@@ -80,7 +85,13 @@ func InstallClaudePlatform(repoRoot string, force bool, recorder *WriteRecorder)
 	if err != nil {
 		return nil, err
 	}
-	recorder.Record(rel)
+	// 认领门禁：只有「我们写了它」（created / updated）或「磁盘已等于合并
+	// 目标、无需改动」（skipped 且无备注）才记入清单。结构不可控的跳过
+	// （skipped 且有备注，如非法 JSON）不得认领——那会把一份我们没写过的
+	// 内容记成基线；已有的旧条目由 InitializeHashes 的 Merge 保留。
+	if action != "skipped" || note == "" {
+		recorder.Record(rel)
+	}
 	if note != "" {
 		res.Notes = append(res.Notes, note)
 	}
@@ -133,19 +144,46 @@ func mergeClaudeSettings(repoRoot string) (string, string, string, error) {
 		doc = map[string]any{}
 	}
 
+	note, changed, ok := mergeClaudeSettingsDoc(doc)
+	if !ok {
+		return rel, "skipped", note, nil
+	}
+	if !changed {
+		return rel, "skipped", "", nil
+	}
+	out, merr := json.MarshalIndent(doc, "", "  ")
+	if merr != nil {
+		return rel, "skipped", "", fmt.Errorf("序列化 %s 失败: %w", rel, merr)
+	}
+	out = append(out, '\n')
+	if werr := WriteFileAtomic(abs, out, 0o644); werr != nil {
+		return rel, "", "", fmt.Errorf("写入 %s 失败: %w", rel, werr)
+	}
+	return rel, "updated", "", nil
+}
+
+// mergeClaudeSettingsDoc 是 settings.json 的键级合并内核（纯函数，doc 进）。
+//
+// init 的写盘合并（mergeClaudeSettings）与 update 的目标计算
+// （ClaudeSettingsUpdateTemplate）必须共用它：两处各写一遍合并语义，症状就是
+// 「init 保住了用户键、update 用出厂模板把它冲掉」——那正是本内核要消灭的缺陷。
+//
+// 返回 (备注, 是否改动, 是否可合并)。备注非空且 ok=false 时说明结构不可控的
+// 原因，写盘包装据此拼出可执行指引。
+func mergeClaudeSettingsDoc(doc map[string]any) (string, bool, bool) {
 	hooks, hooksOK := ensureMap(doc, "hooks")
 	if !hooksOK {
-		return rel, "skipped", fmt.Sprintf(
+		return fmt.Sprintf(
 			"%s 里的 hooks 不是对象，已保留原文件未改动；请手工把 %q 加进 hooks",
-			rel, ccplatform.HookCommand,
-		), nil
+			ccplatform.SettingsPath, ccplatform.HookCommand,
+		), false, false
 	}
 	env, envOK := ensureMap(doc, "env")
 	if !envOK {
-		return rel, "skipped", fmt.Sprintf(
+		return fmt.Sprintf(
 			"%s 里的 env 不是对象，已保留原文件未改动；请手工加入 CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR",
-			rel,
-		), nil
+			ccplatform.SettingsPath,
+		), false, false
 	}
 
 	changed := false
@@ -168,19 +206,37 @@ func mergeClaudeSettings(repoRoot string) (string, string, string, error) {
 		env[envKey] = "1"
 		changed = true
 	}
+	return "", changed, true
+}
 
-	if !changed {
-		return rel, "skipped", "", nil
+// ClaudeSettingsUpdateTemplate 计算 update 场景下 `.claude/settings.json` 的目标内容。
+//
+// 与 CodexHooksUpdateTemplate 同一契约：从**当前磁盘内容**出发做键级合并
+// （保留用户键、补齐我方条目），而不是拿出厂模板——出厂模板会把用户配置冲掉，
+// 而 update 一旦把差异判成「模板升级」就静默覆盖。合并内核与 init 侧同源。
+//
+// 返回 (目标内容, 是否可合并)。不可合并（非法 JSON / hooks、env 结构不可控）时
+// 返回 (current, false)，调用方不得把该路径放进模板集。
+func ClaudeSettingsUpdateTemplate(current string) (string, bool) {
+	var doc map[string]any
+	if json.Unmarshal([]byte(current), &doc) != nil {
+		return current, false
 	}
-	out, merr := json.MarshalIndent(doc, "", "  ")
-	if merr != nil {
-		return rel, "skipped", "", fmt.Errorf("序列化 %s 失败: %w", rel, merr)
+	if doc == nil {
+		doc = map[string]any{}
 	}
-	out = append(out, '\n')
-	if werr := WriteFileAtomic(abs, out, 0o644); werr != nil {
-		return rel, "", "", fmt.Errorf("写入 %s 失败: %w", rel, werr)
+	if _, changed, ok := mergeClaudeSettingsDoc(doc); !ok {
+		return current, false
+	} else if !changed {
+		// 无需改动时目标就是磁盘原文：字节形态原样返回，AnalyzeChanges 判
+		// Unchanged、零写入（用户自己的格式也一并保留）。
+		return current, true
 	}
-	return rel, "updated", "", nil
+	out, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return current, false
+	}
+	return string(append(out, '\n')), true
 }
 
 // ensureMap 取 doc[key] 为 map[string]any，缺失则建空表。
@@ -233,7 +289,13 @@ func ensureHookEntry(hooks map[string]any, event, matcher string, timeout int) b
 
 	idx := -1
 	for i, g := range groups {
-		if m, _ := g.(map[string]any)["matcher"].(string); m == matcher {
+		// 非对象元素（用户手写的畸形结构）不是我们的分组：跳过继续找。
+		// 单值断言会 panic——而 update/ablate 的剪枝路径现在也会走到这里。
+		group, isMap := g.(map[string]any)
+		if !isMap {
+			continue
+		}
+		if m, _ := group["matcher"].(string); m == matcher {
 			idx = i
 			break
 		}
@@ -269,7 +331,12 @@ func hasHookCommand(group any) bool {
 		return false
 	}
 	for _, e := range inner {
-		if cmd, _ := e.(map[string]any)["command"].(string); cmd == ccplatform.HookCommand {
+		// 非对象条目同样不是我们的命令：跳过，不得单值断言 panic。
+		entry, isMap := e.(map[string]any)
+		if !isMap {
+			continue
+		}
+		if cmd, _ := entry["command"].(string); cmd == ccplatform.HookCommand {
 			return true
 		}
 	}
