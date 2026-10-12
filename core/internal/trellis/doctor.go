@@ -167,6 +167,11 @@ type evidenceCard struct {
 // 卡的契约里，出现在卡里反而是坏格式的信号——按键行匹配自然忽略。
 func parseEvidenceCard(content string) evidenceCard {
 	var card evidenceCard
+	// 文件开头的 U+FEFF 会挡住精确前缀 `---\n`，把带 BOM 的合法卡判成
+	// 「无卡」，随后 prependEvidenceCard 再补一张 → 重复卡。前缀判定前先剥掉
+	// 开头这一个 BOM，其余解析一字不动。CRLF 无需处理：行比较用的 TrimSpace
+	// 已经吃掉 `\r`（req:subagents#codex-host-integration）。
+	content = strings.TrimPrefix(content, "\uFEFF")
 	if !strings.HasPrefix(content, "---\n") {
 		return card
 	}

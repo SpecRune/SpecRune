@@ -270,6 +270,11 @@ func TestParseEvidenceCard(t *testing.T) {
 			in:   "---\nstatus: VERIFIED\n正文没有闭合线\n",
 			want: evidenceCard{},
 		},
+		{
+			name: "开头带 U+FEFF BOM 的卡",
+			in:   "\uFEFF---\nstatus: VERIFIED\nsources:\n  - path: core/x.go\nrevision: a1b2c3d\n---\n",
+			want: evidenceCard{has: true, status: "VERIFIED", revision: "a1b2c3d", paths: []string{"core/x.go"}},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

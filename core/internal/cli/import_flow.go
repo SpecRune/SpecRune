@@ -181,6 +181,9 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 		filepath.Join(root, trellis.DirWorkflow, trellis.DirWorkspace))
 	if convCount > 0 || len(convBad) > 0 {
 		fmt.Fprintf(a.Stdout, "\n将转换 %d 条遗留 journal 记录；将跳过 %d 个坏块。\n", convCount, len(convBad))
+		if len(convBad) > 0 {
+			fmt.Fprintln(a.Stdout, "含坏块的源文件将保留未删除（坏块清单见转换报告）。")
+		}
 	}
 
 	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 遗留 journal→记录转换（若有）→ 幂等补缺（目录/gitignore/.developer 缺失项）+ 撤除已废弃的 journal 归并规则。")
@@ -230,7 +233,7 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 	if cerr != nil {
 		return fmt.Errorf("journal 转换失败（备份在 %s，可用 specrune import --restore 回滚）: %w", backupDir, cerr)
 	}
-	if rep.Converted > 0 || rep.Existing > 0 || len(rep.BadBlocks) > 0 || len(rep.Removed) > 0 {
+	if rep.Converted > 0 || rep.Existing > 0 || len(rep.BadBlocks) > 0 || len(rep.Removed) > 0 || len(rep.Retained) > 0 {
 		lg.log("—— journal → 记录转换 ——")
 		lg.log("转换 %d 条记录（已存在跳过 %d）", rep.Converted, rep.Existing)
 		for _, b := range rep.BadBlocks {
@@ -238,6 +241,12 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 				lg.log("跳过坏块 → %s 第 %d 块: %s", b.Source, b.Seq, b.Reason)
 			} else {
 				lg.log("跳过坏块 → %s: %s", b.Source, b.Reason)
+			}
+		}
+		if len(rep.Retained) > 0 {
+			lg.log("因存在坏块，%d 个源文件已保留未删除", len(rep.Retained))
+			for _, r := range rep.Retained {
+				lg.log("保留源 journal → %s", r)
 			}
 		}
 		for _, r := range rep.Removed {
@@ -382,6 +391,9 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	// journal → 记录转换预览（Phase 3）：dry-run 与正式路径共用同一份枚举。
 	convCount, convBad := trellis.CountLegacyJournals(root, filepath.Join(legacyRoot, trellis.DirWorkspace))
 	fmt.Fprintf(a.Stdout, "将转换 %d 条 journal 记录；将跳过 %d 个坏块。\n", convCount, len(convBad))
+	if len(convBad) > 0 {
+		fmt.Fprintln(a.Stdout, "含坏块的源文件将保留未删除（坏块清单见转换报告）。")
+	}
 
 	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 结构化搬迁 → 随迁改写 → journal→记录转换 → 幂等补缺 → 装配 → 报告。")
 
@@ -481,6 +493,12 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 			lg.log("跳过坏块 → %s 第 %d 块: %s", b.Source, b.Seq, b.Reason)
 		} else {
 			lg.log("跳过坏块 → %s: %s", b.Source, b.Reason)
+		}
+	}
+	if len(rep.Retained) > 0 {
+		lg.log("因存在坏块，%d 个源文件已保留未删除", len(rep.Retained))
+		for _, r := range rep.Retained {
+			lg.log("保留源 journal → %s", r)
 		}
 	}
 	for _, r := range rep.Removed {
