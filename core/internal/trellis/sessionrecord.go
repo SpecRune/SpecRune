@@ -174,6 +174,20 @@ func parseSessionRecord(raw string) (SessionRecord, bool) {
 	return rec, true
 }
 
+// frontmatterScalar 把值折成 frontmatter 的单行安全形态。
+//
+// parseSessionRecordFrontmatter 是**按行**解析的：值里一个换行，后面的内容
+// 就越出字段区，被读成新的 `key: value`——标题带换行等于让用户数据注入结构化
+// 字段（`title: a\nstatus: done` 会把 status 覆盖掉）。
+//
+// 取「折成空格」而不是 YAML 引号：往返可解析是唯一判据，而加引号要同步改解析侧
+// 才敢保证往返；折换行不动解析侧，改动面小得多。标题语义里换行本无意义。
+//
+// 只处理换行这一条注入路径；`: ` 等 YAML 标量陷阱不在本次范围。
+func frontmatterScalar(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
 // renderSessionRecord 渲染记录文件全文。
 //
 // 正文用与 journal 同构的段落名，让读侧的 `timelineSections` 原样复用；表格
@@ -191,7 +205,7 @@ func renderSessionRecord(rec SessionRecord) string {
 	fmt.Fprintf(&b, "branch: %s\n", rec.Branch)
 	fmt.Fprintf(&b, "task: %s\n", rec.Task)
 	fmt.Fprintf(&b, "status: %s\n", rec.Status)
-	fmt.Fprintf(&b, "title: %s\n", rec.Title)
+	fmt.Fprintf(&b, "title: %s\n", frontmatterScalar(rec.Title))
 	if rec.IdempotencyKey != "" {
 		fmt.Fprintf(&b, "idempotency_key: %s\n", rec.IdempotencyKey)
 	}
