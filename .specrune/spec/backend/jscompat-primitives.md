@@ -133,7 +133,7 @@
 
 ---
 
-## 5. 仓内重复实现清单（**已清空，2026-10-05**） {#duplicate-implementations}
+## 5. 仓内重复实现清单（**已清空，2026-10-05；2026-10-11 复核**） {#duplicate-implementations}
 
 「必须只有一份实现」是这个包存在的理由。本节曾逐条记录仓内的**第二份**实现；
 `10-05-mem-adapter-dedup` 把它们全部收敛掉了——**清单现在是空的**。
@@ -145,6 +145,7 @@
 | `ISODatePrefix` | `mem.ISODatePrefix` 逐字符等价 | `mem/mem.go:425` 改为**转发** |
 | ECMAScript 空白集 | **三份**等价改写：`jsSpaceCutset`（不导出）、`mem.isJSSpace`、`cli.isJSSpaceRune` | 后两份**已删除**；新增 `jscompat.IsSpace`（`:180`）作为 cutset 的逐字符判定出口 |
 | `recency`（非 JS 原语，平台排序键） | `mem.recency` 与 `cli.recencyOf` 各一份 | 导出为 `mem.Recency`（`mem/sessions.go:29`），CLI 改为复用 |
+| `padRight`（非 JS 原语，UI 宽度补齐） | `cli.padRight` 与 `ui/feedback.go` 的 `padRight` 两份逐字符等价实现 | **收敛为 `ui.PadRight` 单一实现**（`10-11-fix-storage-sweep`）；宽度按 **rune** 计，CLI 列对齐改为复用 |
 
 > **转发 ≠ 重复。** 留在 `mem` 的 `ParseDate` / `ISOString` / `ISODatePrefix`
 > 现在各是一行 `return jscompat.XXX(...)`，**不再持有任何实现**。它们保留是因为

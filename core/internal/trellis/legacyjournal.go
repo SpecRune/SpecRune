@@ -168,6 +168,12 @@ type LegacyJournalReport struct {
 	Existing int
 	// Removed 是转换后被移除的源 journal（仓库相对 POSIX 路径）。
 	Removed []string
+	// Retained 是因含坏块而**保留未删**的源 journal（仓库相对 POSIX 路径）。
+	//
+	// 「报告 ≠ 保护」：坏块此前只被计入 BadBlocks 就照删源文件，用户看到
+	// 「跳过了坏块」却已拿不回内容。含坏块的源文件必须留在磁盘上，其余已
+	// 完整转换的照常删除（req:sessions-memory#journal-to-session-conversion）。
+	Retained []string
 	// BadBlocks 是被跳过的坏块，逐条报告。
 	BadBlocks []LegacyBadBlock
 }
@@ -250,8 +256,9 @@ func ConvertLegacyJournals(root string) (*LegacyJournalReport, error) {
 		report.Converted++
 	}
 
-	removed, rerr := removeLegacyJournalFiles(root, workspaceDir)
+	removed, retained, rerr := removeLegacyJournalFiles(root, workspaceDir, bad)
 	report.Removed = removed
+	report.Retained = retained
 	if rerr != nil {
 		return report, rerr
 	}
@@ -392,24 +399,36 @@ func legacySourceKey(dev string, fileNum, seq int) string {
 	return fmt.Sprintf("%s|%d|%d", dev, fileNum, seq)
 }
 
-// removeLegacyJournalFiles 移除 workspaceDir 下全部 `journal-*.md`
-// （原件已在全量备份中），返回仓库相对 POSIX 路径清单。
-func removeLegacyJournalFiles(root, workspaceDir string) ([]string, error) {
+// removeLegacyJournalFiles 移除 workspaceDir 下**不含坏块**的 `journal-*.md`
+// （原件已在全量备份中），返回被移除与被保留的仓库相对 POSIX 路径清单。
+//
+// 含坏块的源文件必须保留：坏块已逐条报给用户，若仍删源文件，用户拿不回内容
+// ——报告 ≠ 保护。其余已完整转换的文件照常删除（按文件粒度，不让一个坏块
+// 永久阻塞全部清理）。判据是 bad 里的 Source 集合。
+func removeLegacyJournalFiles(root, workspaceDir string, bad []LegacyBadBlock) (removed, retained []string, err error) {
 	devEntries, err := os.ReadDir(workspaceDir)
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	var removed []string
+	keep := make(map[string]bool, len(bad))
+	for _, b := range bad {
+		keep[b.Source] = true
+	}
 	for _, de := range devEntries {
 		if !de.IsDir() {
 			continue
 		}
 		for _, f := range journalFiles(filepath.Join(workspaceDir, de.Name())) {
-			if err := os.Remove(f); err != nil {
-				return removed, fmt.Errorf("移除源 journal 失败 %s: %w", f, err)
+			rel := relPosix(root, f)
+			if keep[rel] {
+				retained = append(retained, rel)
+				continue
 			}
-			removed = append(removed, relPosix(root, f))
+			if err := os.Remove(f); err != nil {
+				return removed, retained, fmt.Errorf("移除源 journal 失败 %s: %w", f, err)
+			}
+			removed = append(removed, rel)
 		}
 	}
-	return removed, nil
+	return removed, retained, nil
 }

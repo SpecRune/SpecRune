@@ -181,6 +181,33 @@ func TestBareDomainStillFiltered(t *testing.T) {
 	}
 }
 
+// req:consistency#check-command-surface 的去重契约：index 表里已报告的断链，
+// 正文扫描不重复报——两侧键必须同量纲（都按仓库根解析成绝对路径）。
+//
+// 旧实现写侧是仓库根**相对**路径、读侧是 spec 文件目录**绝对**路径，量纲不同、
+// 键永不相等，去重意图从不生效：同一条断链在 index 表与正文各报一次。
+//
+// index.md 的表格行本身也是正文，`pathTokensInLine` 会把 `[ghost](./ghost.md)`
+// 抽成 `./ghost.md` token，故这条断链天然同时出现在 index-ref 与正文扫描里。
+func TestIndexRefDedupesBodyScan(t *testing.T) {
+	root := writeCheckFixture(t)
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ghost 只报 index-ref 一次，正文不再各报一次 path-ref。
+	if got := findProblems(problems, RefKindIndex, ".specrune/spec/backend/ghost.md"); len(got) != 1 {
+		t.Fatalf("ghost.md 应报 1 条 index-ref，实际: %+v", got)
+	}
+	if got := findProblems(problems, RefKindPath, "./ghost.md"); len(got) != 0 {
+		t.Fatalf("index 表已报告的断链不应在正文重复报，实际: %+v", got)
+	}
+	// 别的断链仍照常报：夹具里 .agents/notes/... 只出现在正文，必须报。
+	if got := findProblems(problems, RefKindPath, ".agents/notes/implemented/architecture/2026-09-23-x.md"); len(got) != 1 {
+		t.Fatalf("别的断链仍应报 1 条 path-ref，实际: %+v", got)
+	}
+}
+
 func TestCheckSpecRefsClean(t *testing.T) {
 	root := writeCheckFixture(t)
 	// 修掉三处悬空：删 ghost 行、改 req:scope#milestones 为 req:engineering#go-engineering-constraints、去掉笔记引用

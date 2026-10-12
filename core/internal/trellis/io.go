@@ -53,7 +53,7 @@ func WriteTextHostNewline(path, text string, perm os.FileMode) error {
 	return WriteFileAtomic(path, []byte(HostNewlineText(text)), perm)
 }
 
-// WriteFileAtomic 以「临时文件 + rename」的方式原子写入。
+// WriteFileAtomic 以「临时文件 + 原子替换」的方式原子写入。
 //
 // 上游把这条写进了 filesystem-safety 规范：Trellis 跑在真实 git 仓库里，
 // 一次截断的写入就是用户数据丢失，不是转瞬即逝的 bug。
@@ -87,14 +87,21 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		cleanup()
 		return err
 	}
-	// Windows 上 rename 到已存在的文件会失败，所以先删目标。
-	// 这一步让「原子」打了折：窗口极短，且是本项目唯一可行的写法。
+	// 用 os.Rename 覆盖目标，**不再「先删目标再改名」**。
+	//
+	// os.Rename 在两个平台上都是替换语义（Unix 的 rename(2)；Windows 的
+	// syscall.Rename 就是 MoveFileEx(..., MOVEFILE_REPLACE_EXISTING)，覆盖已存在
+	// 目标返回 nil），所以「目标已存在」不需要任何删除动作。旧实现以为 Windows
+	// 上 rename 到已存在文件会失败而先 os.Remove(path)：首次 rename 失败的常见
+	// 原因（目标被占用、权限不足、跨卷）恰恰说明目标存在且可能完好，无条件删除
+	// + 二次失败就把完好内容永久销毁——与该函数自己声明的「一次截断的写入就是
+	// 用户数据丢失」直接矛盾。替换失败只清临时文件，原文件分毫未动。
+	//
+	// 不自己拼 windows.MoveFileEx：os.Rename 自带 Go 的 `\\?\` 长路径处理，裸
+	// MoveFileEx 反而会让 >MAX_PATH 的路径从可用变失败。
 	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(path)
-		if err2 := os.Rename(tmpName, path); err2 != nil {
-			cleanup()
-			return fmt.Errorf("原子写入失败 %s: %w", path, err2)
-		}
+		cleanup()
+		return fmt.Errorf("原子写入失败 %s: %w", path, err)
 	}
 	return nil
 }

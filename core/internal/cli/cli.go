@@ -591,14 +591,3 @@ func statusLabel(status string) string {
 	}
 	return status
 }
-
-func padRight(s string, n int) string {
-	w := 0
-	for range s {
-		w++
-	}
-	if w >= n {
-		return s
-	}
-	return s + strings.Repeat(" ", n-w)
-}

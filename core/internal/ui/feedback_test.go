@@ -86,3 +86,34 @@ func TestStatusPill(t *testing.T) {
 		t.Errorf("药丸应整段同色: %q", pill)
 	}
 }
+
+// TestPadRight 钉住收敛后唯一实现的宽度语义（req:backend/jscompat-primitives#duplicate-implementations）。
+//
+// 宽度按 **rune** 计而非字节：中文按 1 个 rune 补齐，不会因 UTF-8 三字节把列宽
+// 算爆。`cli` 的列对齐与 `ui` 的药丸共用这一份实现，测试同时锁定中英文两档。
+func TestPadRight(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		n    int
+		want string
+	}{
+		{"ASCII 补足", "ab", 5, "ab   "},
+		{"ASCII 恰好等宽", "abc", 3, "abc"},
+		{"ASCII 超宽原样", "abcdef", 3, "abcdef"},
+		{"中文按 rune 计（非字节）", "中文", 4, "中文  "},
+		{"中文恰好等宽", "中文", 2, "中文"},
+		{"中文超宽原样", "中文", 1, "中文"},
+		{"中英混排", "a中", 4, "a中  "},
+		{"n=0 不补", "ab", 0, "ab"},
+		{"n<0 不补", "ab", -1, "ab"},
+		{"空串补足", "", 3, "   "},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := PadRight(tc.in, tc.n); got != tc.want {
+				t.Errorf("PadRight(%q, %d) = %q，期望 %q", tc.in, tc.n, got, tc.want)
+			}
+		})
+	}
+}
