@@ -2,9 +2,9 @@ package trellis
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -226,6 +226,56 @@ func TestCodexMixedGroupOwnership(t *testing.T) {
 	}
 }
 
+// TestScrubCodexHooksToleratesMalformedArrayElements 锁 codex 侧擦除器对畸形
+// 数组元素的容忍：分组数组里混入 null / 数字 / 字符串时不得 panic，我方那条
+// 命令照摘、其余元素与分组原样保留。codex 的 hooks.json 与 cc 一样是用户
+// 手写的混合所有权文件。
+func TestScrubCodexHooksToleratesMalformedArrayElements(t *testing.T) {
+	in := `{"hooks":{"SessionStart":[null,42,"str",{"hooks":[` +
+		`{"command":"specrune codex-hook"},null,"mine"]}]}}`
+	got := ScrubCodexHooks(in)
+
+	if got.FullyEmpty {
+		t.Fatalf("还有用户元素时不该判成全空:\n%s", got.Content)
+	}
+	if strings.Contains(got.Content, "specrune codex-hook") {
+		t.Errorf("我方命令应当被摘掉:\n%s", got.Content)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(got.Content), &doc); err != nil {
+		t.Fatalf("擦除结果不是合法 JSON: %v", err)
+	}
+	groups := doc["hooks"].(map[string]any)["SessionStart"].([]any)
+	// 非对象分组（null/42/"str"）不是我们的分组，原样保留；我方那条摘掉后
+	// 分组里还剩 null 与 "mine"，分组本身也必须留下。
+	if len(groups) != 4 {
+		t.Fatalf("分组数应为 4，实际 %d: %v", len(groups), groups)
+	}
+	if !containsAllLiterals(t, got.Content, []string{"null", "42", `"str"`, `"mine"`}) {
+		t.Errorf("用户元素未逐个保留:\n%s", got.Content)
+	}
+}
+
+// TestScrubCodexHooksKeepsFullyMalformedGroups 锁「非我方分组原值返回」：
+// 整份 hooks 里没有我方命令时，擦除不得改写任何分组。
+func TestScrubCodexHooksKeepsFullyMalformedGroups(t *testing.T) {
+	in := `{"hooks":{"SessionStart":[null,42,"str",{"hooks":[null,"mine"]}]}}`
+	got := ScrubCodexHooks(in)
+	if got.FullyEmpty {
+		t.Fatal("全是用户分组时不该判成全空")
+	}
+	var doc, want map[string]any
+	if err := json.Unmarshal([]byte(got.Content), &doc); err != nil {
+		t.Fatalf("擦除结果不是合法 JSON: %v", err)
+	}
+	if err := json.Unmarshal([]byte(in), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(doc, want) {
+		t.Errorf("无我方条目时不应改写任何分组:\n got %v\nwant %v", doc, want)
+	}
+}
+
 func TestCodexMixedHooksAblateRestore(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv(AblationStateRootEnv, t.TempDir())
@@ -361,28 +411,43 @@ func TestCodexReinitRecoversAgentOwnership(t *testing.T) {
 	}
 }
 
+// TestCodexSkippedAgentsRespectOwnership 锁定跳过分支的认领门禁（2026-10-11
+// 语义修正）：只有磁盘内容与本次模板逐字节一致才认领。旧行为「清单里有条目
+// 即认领」会把用户改动后的内容重记成哈希基线，后续 update 判成 auto-update
+// 静默覆盖——本用例的第二个子用例就是那条路径的回归锚。
 func TestCodexSkippedAgentsRespectOwnership(t *testing.T) {
-	for _, known := range []bool{false, true} {
-		t.Run(fmt.Sprint(known), func(t *testing.T) {
-			root := t.TempDir()
-			rel := codexplatform.AgentDir + "/" + codexplatform.Agents()[0].Name
-			content := "user-maintained agent"
-			writeFile(t, filepath.Join(root, rel), content)
-			if known {
-				if err := SaveHashes(root, TemplateHashes{rel: ComputeHash("previous template")}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			recorder := NewWriteRecorder()
-			if _, err := InstallCodexPlatform(root, false, recorder); err != nil {
-				t.Fatal(err)
-			}
-			if recorder.Tracked()[rel] != known {
-				t.Fatal("incorrect ownership")
-			}
-			if readFile(t, filepath.Join(root, rel)) != content {
-				t.Fatal("modified existing agent")
-			}
-		})
-	}
+	agent := codexplatform.Agents()[0]
+	rel := codexplatform.AgentDir + "/" + agent.Name
+
+	t.Run("内容等于模板时认领", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), agent.Content)
+		recorder := NewWriteRecorder()
+		if _, err := InstallCodexPlatform(root, false, recorder); err != nil {
+			t.Fatal(err)
+		}
+		if !recorder.Tracked()[rel] {
+			t.Fatal("未改动的既存模板应被认领（清单丢失时靠它恢复所有权）")
+		}
+	})
+
+	t.Run("改过时不认领", func(t *testing.T) {
+		root := t.TempDir()
+		content := "user-maintained agent"
+		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), content)
+		// 清单里已有条目也不豁免门禁：owned 且内容被改动时不得重记哈希。
+		if err := SaveHashes(root, TemplateHashes{rel: ComputeHash("previous template")}); err != nil {
+			t.Fatal(err)
+		}
+		recorder := NewWriteRecorder()
+		if _, err := InstallCodexPlatform(root, false, recorder); err != nil {
+			t.Fatal(err)
+		}
+		if recorder.Tracked()[rel] {
+			t.Fatal("改过的文件不得认领——重记哈希会污染基线")
+		}
+		if readFile(t, filepath.Join(root, filepath.FromSlash(rel))) != content {
+			t.Fatal("跳过分支不得改动磁盘")
+		}
+	})
 }

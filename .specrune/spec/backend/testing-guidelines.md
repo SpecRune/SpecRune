@@ -117,7 +117,7 @@
   得补一条查措辞的断言，否则下一次照样漏。
 - **`workflow.md` 里有两种占位符，形态相近而语义相反：`{task}` 要填，`<task>` 不能填。**
   - `{task}`（花括号）是**待填的模板槽位**，逐轮渲染时必须填成
-    `active.BreadcrumbID(root)`（req:injection-chain#breadcrumb-task-placeholder）。三处副本共 16 处：native 6
+    `active.BreadcrumbID(root)`（req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。三处副本共 16 处：native 6
     （`trellis/scaffold.go:283/296/312/325/341/351`）、tdd 4（`trellis/workflowtemplates.go:145/162/178/189`）、
     安装副本 6（`.specrune/workflow.md:139/152/168/181/197/207`），**6 个含槽位的块各 1 处**
     （`no_task` 与 `delegated` 两块**不含**槽位，见 `workflow.go:510-511`）。
@@ -133,7 +133,7 @@
     `workflowtemplates.go:184,191,192,194,230,271`。
     > **2026-10-05 修正**：上一版写「共 5 处」，那**只数了 `{task}` 块内的那 5 处**，
     > 漏掉步骤体里的 2 处。完整口径见
-    > [injection-chain.md](./injection-chain.md) §8 的表。
+    > [workflow-templates.md](./workflow-templates.md) §8 的表（2026-10-11 从 injection-chain.md 拆出）。
   - **代价已经付过一次**：2026-10-05 我给检查子代理的前提是「`canceled` 块含 3 处
     `{task}`」——实为 1 处 `{task}` + 4 处 `<task>`。假前提本身无害，但它让检查去核
     「计数是否自洽」，才顺藤摸出测试注释把两种形态混为一谈。`grep -c '\-task'` 之类的

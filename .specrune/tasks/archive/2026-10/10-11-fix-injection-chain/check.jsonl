@@ -1,0 +1,3 @@
+{"file": ".specrune/spec/backend/injection-chain.md", "reason": "核对预算/截断/面包屑契约未被破坏"}
+{"file": ".specrune/spec/requirements/injection-runtime.md", "reason": "核对裁决可见性语义"}
+{"file": ".specrune/spec/backend/quality-guidelines.md", "reason": "评审判据（静默损坏、边界安全）"}

@@ -1,0 +1,3 @@
+{"file": ".specrune/spec/requirements/scope.md", "reason": "init 的合并语义与幂等（.pi/settings.json 注册，:65）"}
+{"file": ".specrune/spec/backend/storage-guidelines.md", "reason": "认领门禁与 update 目标合并的既有判据（Task 1 新增节）——本任务在其上补「结构不可控」一致性"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "回归测试纪律（对抗性输入的表驱动写法）"}

@@ -1,0 +1,2 @@
+{"file":".specrune/spec/requirements/task-workflow.md","reason":"被改的契约本体：{#design-two-aliases} 判据第 3 条与「放宽只有两处」的表述"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"新增反例用例的形状与「先红后绿」纪律"}

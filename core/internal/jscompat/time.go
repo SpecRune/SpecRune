@@ -26,10 +26,15 @@ func ToISOString(ms float64) (string, bool) {
 	if math.IsNaN(ms) || ms < -MaxTimeMillis || ms > MaxTimeMillis {
 		return "", false
 	}
-	// 先取秒再取余：对负数用截断除法会得到 -0s 与 999ms 的组合，时间点虽然
-	// 一样，但把负的纳秒数交给 time.Unix 会绕远路，不如先规整。
-	sec := int64(math.Floor(ms / 1000))
-	nsec := int64(math.Round(ms-float64(sec)*1000)) * int64(time.Millisecond)
+	// JS 的 TimeClip 语义是**向零截断**（math.Trunc），不是「sec 向下、nsec 就近」
+	// 的混合取整——后者在负的非整数毫秒上会差 1ms（ms=-1500.7 时 Floor+Round 得
+	// -1501ms，JS 得 -1500ms）。先把毫秒整体截断，再用同一个值拆两半。
+	//
+	// sec 仍用 Floor：这保证 nsec 恒落在 [0, 1000ms)，对负数也不会出现
+	// 「-0s 加 999ms」那种把负纳秒交给 time.Unix 的绕远路。
+	msT := math.Trunc(ms)
+	sec := int64(math.Floor(msT / 1000))
+	nsec := int64(msT-float64(sec)*1000) * int64(time.Millisecond)
 	t := time.Unix(sec, nsec).UTC()
 
 	year := t.Year()

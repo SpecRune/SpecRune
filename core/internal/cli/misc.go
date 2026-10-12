@@ -110,12 +110,24 @@ func (a *App) cmdInit(args []string) error {
 		}
 		root = abs
 	}
-	if v := flags.flag("dir"); v != "" {
+	// flag() 把「没写 --dir」与「写了但没给值」都折叠成 ""，于是 init --dir
+	// 静默回退 cwd——用户以为指定了目录，脚手架实际落在别处。
+	//
+	// 两种「写了但没给值」的形态都要接住，判据照 mem.go parseCountFlag：
+	//   - 裸 `--dir`（后面是别的选项或已到末尾）→ 落在 bools，flags 里没有；
+	//   - `--dir=` / `--dir ""` → 落在 flags，值是空串。
+	// 用法错误必须以退出码 2 报出（req:backend/error-handling#error-layering）。
+	if v, ok := flags.raw("dir"); ok {
+		if strings.TrimSpace(v) == "" {
+			return usagef("--dir 需要一个目录路径（没给值）")
+		}
 		abs, err := filepath.Abs(v)
 		if err != nil {
 			return err
 		}
 		root = abs
+	} else if flags.bools["dir"] {
+		return usagef("--dir 需要一个目录路径（没给值）")
 	}
 
 	packages := map[string]string{}

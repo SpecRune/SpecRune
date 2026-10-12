@@ -498,7 +498,7 @@ func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool
 		}
 	}
 
-	// 块正文里的 `{task}` 是模板槽位，不是要交给模型看的字面量（req:injection-chain#breadcrumb-task-placeholder）。
+	// 块正文里的 `{task}` 是模板槽位，不是要交给模型看的字面量（req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。
 	//
 	// 放在 FilterPlatform 之后：平台标记块的分切按整行处理，先填值会让槽位在
 	// 分切前就消失，这里统一在正文定稿后替换即可。
@@ -544,32 +544,42 @@ func ShouldSkipBreadcrumb(prompt, keyword string) bool {
 	if keyword == "" {
 		return false
 	}
-	lowerPrompt := strings.ToLower(prompt)
-	lowerKeyword := strings.ToLower(keyword)
-	offset := 0
-	for {
-		idx := strings.Index(lowerPrompt[offset:], lowerKeyword)
-		if idx < 0 {
-			return false
+	// rune 粒度匹配，不做大小写折叠后的**字节偏移**切片。
+	//
+	// 旧实现把 prompt 与 keyword 都 ToLower 后按字节找位置，再拿折叠串的
+	// 字节偏移去切原串。折叠会改变字节长度的字符（如 Ⱥ U+023A 2 字节 →
+	// ⱥ U+2C65 3 字节）会让 start 越过 len(prompt) → 切片越界 panic；变短的
+	// （如 İ U+0130 3 字节 → i 1 字节）则取错边界 rune。rune 直配天然不 panic。
+	//
+	// 大小写判定用 `unicode.ToLower`（simple case mapping，逐 rune 一对一），
+	// 与 `strings.ToLower` 的语义一致（后者也是逐 rune 走 ToLower），故
+	// `[]rune(strings.ToLower(keyword))` 与逐 rune `unicode.ToLower` 比较等价。
+	promptRunes := []rune(prompt)
+	kwRunes := []rune(strings.ToLower(keyword))
+	if len(kwRunes) == 0 || len(promptRunes) < len(kwRunes) {
+		return false
+	}
+	for start := 0; start+len(kwRunes) <= len(promptRunes); start++ {
+		matched := true
+		for j := range kwRunes {
+			if unicode.ToLower(promptRunes[start+j]) != kwRunes[j] {
+				matched = false
+				break
+			}
 		}
-		start := offset + idx
-		end := start + len(lowerKeyword)
-		before := ""
-		if start > 0 {
-			before, _ = lastRune(prompt[:start])
+		if !matched {
+			continue
 		}
-		after := ""
-		if end < len(prompt) {
-			after, _ = firstRune(prompt[end:])
-		}
-		if !isWordCharStr(before) && !isWordCharStr(after) {
+		// 命中：关键字两侧都必须不是词字符。边界 rune 直接按下标取，
+		// 不经过折叠串的字节换算。
+		beforeOK := start == 0 || !isWordCharStr(string(promptRunes[start-1]))
+		afterIdx := start + len(kwRunes)
+		afterOK := afterIdx >= len(promptRunes) || !isWordCharStr(string(promptRunes[afterIdx]))
+		if beforeOK && afterOK {
 			return true
 		}
-		offset = start + 1
-		if offset >= len(lowerPrompt) {
-			return false
-		}
 	}
+	return false
 }
 
 // isWordCharStr 复刻 Python 正则 `[\w-]` 的判定范围。
@@ -585,16 +595,6 @@ func isWordCharStr(s string) bool {
 		return false
 	}
 	return r == '_' || r == '-' || unicode.IsLetter(r) || unicode.IsDigit(r)
-}
-
-func firstRune(s string) (string, int) {
-	r, size := utf8.DecodeRuneInString(s)
-	return string(r), size
-}
-
-func lastRune(s string) (string, int) {
-	r, size := utf8.DecodeLastRuneInString(s)
-	return string(r), size
 }
 
 // ValidateWorkflow 做一次 workflow.md 的一致性自检，唯一消费方是
