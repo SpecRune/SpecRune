@@ -161,6 +161,22 @@ func TestPluginTicketRegexAcceptsWindowsPaths(t *testing.T) {
 	}
 }
 
+// TestPluginTicketBridgesSessionRecord 钉住 `session record` 也在票据写端。
+//
+// 失效模式：正则与 Go 侧白名单都只认 task 的 start/current/finish，于是
+// OpenCode 下 `session record` 永远拿不到会话身份——而记录头的 session /
+// platform / task 三项全靠它。症状与「OpenCode 绑不上 session」同表，Pi 走
+// 注入变量却正常，于是同一个缺口在两个宿主上表现不同，最容易被读成宿主 bug。
+//
+// 与上一条一样只能文本断言（TS 正则在 Go 的 RE2 里无法求值）。
+func TestPluginTicketBridgesSessionRecord(t *testing.T) {
+	src := PluginSource()
+	if !strings.Contains(src, `session\s+(record)`) {
+		t.Error("票据正则未覆盖 session record：OpenCode 靠票据拿会话身份，" +
+			"少这一条，记录头的 session/platform/task 恒空（req:injection-runtime#shell-ticket-contract）")
+	}
+}
+
 // 失效模式：OpenCode v2 的 Message 是 { id, role, content, metadata }。写成
 // `parts` 时 push 不抛错（JS 数组 push 无运行时校验），但内容不会到达模型——
 // 表现为「注入日志打了字节数、模型却看不见」，是纯静默失效。

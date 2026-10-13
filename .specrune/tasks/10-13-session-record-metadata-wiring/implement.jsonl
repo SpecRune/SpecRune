@@ -1,0 +1,7 @@
+{"file":"requirements/sessions-memory.md","reason":"记录契约与身份元数据化的权威规格，改 frontmatter 字段写入前必读"}
+{"file":"requirements/injection-runtime.md","reason":"shell 票据契约与守卫（#shell-ticket-contract / #shell-ticket-guard），修复③的权威依据"}
+{"file":"requirements/task-lifecycle.md","reason":"archive 清指针的两段式收尾契约，修复②的权威依据"}
+{"file":"backend/ipc-protocol.md","reason":"DTO 表登记 SessionRecordParams，修复①加字段必须同步此处"}
+{"file":"backend/workflow-templates.md","reason":"模板变体与哈希刷新纪律，修复②改模板后的验收项"}
+{"file":"backend/testing-guidelines.md","reason":"测试纪律：每项一个失败测试的写法与断言点"}
+{"file":"backend/cli-command-surface.md","reason":"命令面契约，修复①③在 CLI 边界的落点纪律"}
