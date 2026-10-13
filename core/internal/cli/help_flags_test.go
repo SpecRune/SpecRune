@@ -248,7 +248,7 @@ func TestFlagHelpParity(t *testing.T) {
 // TestRootHelpFlagsAreReal 锁根帮助（printHelp）提到的每个 --flag 至少在
 // 某个域真实存在（根帮助是全命令概览，不做逐域对账，做全局存在性）。
 func TestRootHelpFlagsAreReal(t *testing.T) {
-	var all map[string]bool = map[string]bool{}
+	all := map[string]bool{}
 	for _, d := range scanFlagDomains(t) {
 		for _, f := range d.codeFlags {
 			all[f] = true
