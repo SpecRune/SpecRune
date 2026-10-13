@@ -1,0 +1,4 @@
+{"file":".specrune/spec/requirements/consistency.md","reason":"回归基准：扫描面、五类 kind 行为、example-classification 退出码分层必须逐字节不变（AC10）"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"新增 specassert 包的测试写法与夹具约定"}
+{"file":".specrune/spec/requirements/cli-contract.md","reason":"校验 --json 退出码与文本模式一致（AC8 house rule）"}
+{"file":".specrune/spec/requirements/spec-assertion.md","reason":"本任务新建的契约块（从 consistency.md 拆出，因 32768 上限）；specassert.go 必须逐条对齐它的语法、求值、6 条写法错误与退出码归属"}
