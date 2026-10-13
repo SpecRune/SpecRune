@@ -45,6 +45,10 @@ type SessionRecordParams struct {
 	CommitSubjects []string `json:"commitSubjects,omitempty"`
 	IdempotencyKey string   `json:"idempotencyKey,omitempty"`
 	ContextKey     string   `json:"contextKey,omitempty"`
+	// Platform 是调用方**已经解析出**的平台名。数据层不再自行 DetectPlatform()
+	// 覆盖它：CLI 边界算得出来（contextKey 前缀兜底），而 OpenCode 的 bash 里
+	// 没有 DetectPlatform() 认的环境变量，重算只会把已知信息抹成空串。
+	Platform string `json:"platform,omitempty"`
 }
 
 // Options 把入参转成数据层的记录选项。
@@ -63,6 +67,7 @@ func (p SessionRecordParams) Options() trellis.SessionRecordOptions {
 		CommitSubjects: p.CommitSubjects,
 		IdempotencyKey: p.IdempotencyKey,
 		ContextKey:     p.ContextKey,
+		Platform:       p.Platform,
 	}
 }
 
