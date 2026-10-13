@@ -22,23 +22,14 @@
 
 | 项 | 说明 | 应对 |
 |---|---|---|
-| ~~二进制分发~~ | **已消解**：`CGO_ENABLED=0 GOOS=... GOARCH=... go build` 一条命令出静态产物，`go tool dist list` 共 47 个 target | 发布期挂 GitHub Releases，或用 `goreleaser` 出多平台归档 |
-| ~~语言版本颠簸~~ | **已消解**：Go 1 兼容性承诺覆盖语言与 stdlib，不存在 Zig 那种小版本破坏性变更 | 只需锁补丁版（`toolchain go1.27.1`）；详见 req:engineering#version-toolchain |
-| 依赖面收敛 | 直接依赖 4 个（`fsnotify` / `golang.org/x/sys` / `golang.org/x/text` / `modernc.org/sqlite`），YAML 用自写子集解析器，其余全部 stdlib | SQLite 由 mem 历史会话检索（req:scope#what-is-in-scope）引入，是依赖树与二进制体积的最大单项；逐个核过维护状态与许可，见 req:engineering#dependency-selection |
-| ~~开发环境未就位~~ | **已消解**：本机已装 `go1.27.1 windows/amd64`（scoop），实测可用 | 见 req:engineering#version-toolchain |
-| 二进制体积 | 静态单文件约 5–12MB（Zig 约 1–2MB） | 自用场景不构成问题；不为此引入压缩或裁剪 |
+| 依赖面收敛 | 直接依赖 6 个（`charm.land/bubbletea/v2` / `huh/v2` / `lipgloss/v2` / `golang.org/x/sys` / `golang.org/x/text` / `modernc.org/sqlite`），YAML 用自写子集解析器，其余全部 stdlib | SQLite 由 mem 历史会话检索（req:scope#what-is-in-scope）引入，是依赖树与二进制体积的最大单项；逐个核过维护状态与许可，见 req:engineering#dependency-selection |
+| 二进制体积 | 静态单文件约 5–12MB | 自用场景不构成问题；不为此引入压缩或裁剪 |
 | 上游格式演化 | 0.7.x 仍在 beta，格式可能变动 | 读兼容 + 写扩展命名空间 |
 | Pi 扩展 API 未定版 | `@earendil-works` 与 `@mariozechner` 两套包名并存 | 扩展只依赖最小 `PiApi` 接口并对全部方法做可选探测（`piplatform/extension.ts`），接真实 Pi 包时按文档核对字段 |
 | 前缀缓存约束 | 字节稳定性要求需实测验证 | 用注入快照做回归验证 |
-| 单人维护税 | 上游正是被这个拖垮的 | ~~控制台只读~~（已随 v0.4.0 整体删除，服务面归零）、单平台、不做生态，即是对策 |
-| ~~**守护进程是单点故障**~~ | ~~它挂掉则全部会话失去注入~~ **已消解（2026-09-27，req:architecture#injection-bridge-percall）**：注入链是宿主各自的子进程，**父子同生共死**——不存在「另一个进程挂掉、全局失去注入」这个状态。取而代之的降级面是**本进程内的桥不可用**（子进程异常退出），仍由微缓存 + 预算 + 熔断兜底（req:architecture#bridge-degradation-contract） | 微缓存 + 按方法分档预算，降级而非阻塞；熔断 3 次 / 冷却 30s |
-| ~~**版本错配僵尸进程**~~ | ~~换二进制后旧实例仍在跑，扩展与新核心协议不一致~~ **已消解（2026-09-27，req:architecture#injection-bridge-percall）**：无常驻进程即无僵尸；**更根本地，无跨进程版本协商故无「错配」这个对象**（协议只在父子进程之间，父子必然同版本）。用户换二进制后，下次 spawn 拿到的就是新版本 | ~~不设 `upgrade` 命令（req:architecture#daemon-lifecycle-retired、req:scope#explicitly-not-in-scope 维持该裁决）~~ **该裁决已被推翻（v0.1.3，req:cli-commands#upgrade-command）**；「错配退化为 PATH 上是旧二进制这一普通问题」的结论不变——升级只针对 `os.Executable()` 一份，不影响宿主 spawn 的解析 |
-| ~~**本地套接字即权限边界**~~ | ~~守护进程可读写任意已注册仓库~~ **已消解（2026-09-27，req:architecture#injection-bridge-percall）**：**无套接字故无鉴权面**——桥只经 stdin/stdout 与自己的父进程通信，不接受任何外部连接，也就没有「谁能连上我」这个问题。四道防线（ACL / `0600` / 对端 UID / 访问令牌）随对象消失 | 无需应对；仓库根来自宿主而非网络入参，控制台侧路径越界由 `ResolveTaskRef` 收敛（req:cli-commands#console-detail-contract） |
-| ~~**Windows 套接字路径上限**~~ | ~~`UNIX_PATH_MAX = 108` 字节（Go `syscall/types_windows.go` 注释注明来自 `afunix.h`），超限时 `Listen` 失败~~ **已消解（随删除失效，2026-09-27）**：stdio 管道没有路径，无 108 字节约束 | 无需应对。**留档**：该实测是真实踩过的坑（`bind: invalid argument` 完全看不出是长度问题，见 req:engineering#m0-prevalidation），若将来重启任何「按路径寻址的本地传输」须重新面对 |
-| **进程树取消缺口** | ~~取消子代理可能留下孙进程~~ **随自研 spawn 链路删除而消解（v0.1.1）**：子代理是 pi 主进程内的子会话，不再有需要进程组语义的进程树 | 剩余的取消路径是 `SubagentsService.abort(id)`，进程内协作式取消，无孙进程问题 |
-| Windows 仓库路径大小写 | 路径大小写不敏感，同一仓库可能被识别成两个 | **改写（2026-09-27）**：~~同一仓库可能被注册两次~~ → 注册表随 D1 删除，比对对象改为**缓存键**（`filepath.Clean(repoRoot) + "\x00" + contextKey`，req:architecture#bridge-no-cache）与会话文件路径（req:injection-chain#task-state-machine-binding）。**大小写折叠纪律继续有效**——子进程缓存按仓库根分桶，Windows 上 `C:\Repo` 与 `c:\repo` 若不折叠会各占一份缓存 | 路径比较统一做 `filepath.Abs` / `Clean` + 大小写折叠（`jscompat` 的 JS 语义，req:engineering#dependency-selection） |
-| **长跑后无界增长** | 快照与内存缓存随运行时长累积 | 单仓库快照保留 50 份；内存缓存设上限（**具体值：桥内会话上下文缓存 256 条，req:architecture#bridge-no-cache**） |
-| ~~名称不可独占~~ | **已消解**：改用 `SpecRune`，三平台无同域撞名 | 见 req:naming-review#naming-review |
+| 单人维护税 | 上游正是被这个拖垮的 | 单平台、不做生态，即是对策 |
+| Windows 仓库路径大小写 | 路径大小写不敏感；子进程缓存按仓库根分桶，`C:\Repo` 与 `c:\repo` 若不折叠会各占一份缓存 | 路径比较统一做 `filepath.Abs` / `Clean` + 大小写折叠（`jscompat` 的 JS 语义，req:engineering#dependency-selection）；缓存键与会话文件路径一并规范化（req:architecture#bridge-no-cache、req:injection-chain#task-state-machine-binding） |
+| 长跑后无界增长 | 快照与内存缓存随运行时长累积 | 单仓库快照保留 50 份；内存缓存设上限（桥内会话上下文缓存 256 条，req:architecture#bridge-no-cache） |
 
 ---
 
@@ -62,78 +53,40 @@ Go 的生态成熟度正是这次换语言的核心收益，因此不再需要 Z
 
 | 需求 | 方案 | 判断 |
 |---|---|---|
-| JSON 编解码 | `encoding/json` | stdlib。~~JSON-RPC~~ 编解码随守护进程删除（`ipc/jsonrpc.go` 319 行）；`encoding/json` 仍被 CLI 的 `--json` 输出与快照存储使用，**保留** |
-| **stdio 分帧** | **自写 Content-Length 分帧（`ipc/frame.go`，约 80 行）** | stdlib。**必须保留**——`hook-serve` 桥在用（req:architecture#injection-bridge-process-shape）。~~本地套接字 + 分帧~~ 改为 stdio 管道 + 同一套分帧，**分帧协议与解析代码一字未改**，只是载体从 `net.Conn` 换成 `os.File` |
-| ~~HTTP + SSE（控制台）~~ **已随 v0.4.0 删除** | ~~`net/http` + `http.Flusher`（SSE 通道）~~ 随控制台删除；`net/http` 本身仍保留——`upgrade` 的 GitHub Release 下载在用（req:cli-commands#upgrade-command） | stdlib（v0.1.4 曾以「通道不删、删数据源」保留该行，D4；消费者归零后整行退役） |
+| JSON 编解码 | `encoding/json` | stdlib。CLI 的 `--json` 输出与快照存储在用 |
+| **stdio 分帧** | **自写 Content-Length 分帧（`ipc/frame.go`，约 80 行）** | stdlib。**必须保留**——`hook-serve` 桥在用（req:architecture#injection-bridge-process-shape），载体是 stdio 管道 + `os.File` |
+| HTTP 客户端 | `net/http` | stdlib——`upgrade` 的 GitHub Release 下载在用（req:cli-commands#upgrade-command） |
 | 并发与同步 | goroutine + `sync` + `context` | stdlib |
-| 子进程（宿主拉起~~常驻~~ `hook-serve`） | `os/exec` | stdlib。~~daemon 惰性拉起自身~~ → **改写为宿主拉起自己的子进程**（req:architecture#injection-bridge-process-shape）；进程形态以 req:architecture#bridge-no-cache 为准（每次调用现开进程，不常驻）；子代理运输层已改 pi-subagents 进程内派发，不经 `os/exec` |
-| ~~运行时目录定位~~ | ~~`os.UserCacheDir()` / `os.UserConfigDir()`~~ | **已废弃**（`platform/dirs.go` 与 `ErrNotInitialized` 随守护进程删除）——跨仓库那层用户级目录不再存在（req:architecture#components、req:engineering#runtime-directory-retired）。**留档**：宿主定位 CLI 二进制靠 `PATH` + `SPECRUNE_BIN`（req:cli-contract#env-contract-table），不依赖用户级目录 |
-| ~~单例锁文件~~ | ~~`os.O_CREATE\|os.O_EXCL` 原子创建~~ | **已废弃**（`platform/lock.go` 127 行只护 daemon 单例）。**留档**：该手法本身是三平台一致的原子创建技巧，若将来需要任何互斥仍可直接用 |
+| 子进程（宿主拉起 `hook-serve`） | `os/exec` | stdlib。宿主每次调用现开一个子进程（req:architecture#bridge-no-cache）；子代理运输层是 pi-subagents 进程内派发，不经 `os/exec` |
 | 交叉编译与分发 | `go build` | stdlib |
 | 命令行参数解析 | 手写子命令分发与参数解析（`internal/cli/cli.go`，未用 `flag` 包） | 实际采用。`flag` 在第一个位置参数后停止解析选项，不满足「子命令 + 位置参数 + 任意位置长选项」的组合（`task create <title> --slug x` 会直接失败）；支持布尔短选项聚合与可重复选项 |
-| **文件监听** | **`github.com/fsnotify/fsnotify` v1.10.1** | **采纳**（10,783★，BSD-3-Clause，2026-05-04 发布；Windows 走 `ReadDirectoryChangesW`）。Zig 方案里被迫用轮询，这里换成正真的事件监听。**注**：`daemon/watch.go`（226 行）随守护进程删除后本项无守护进程侧消费者（终态见 req:architecture#bridge-no-cache：失效改用哨兵文件 mtime 比对），实际依赖清单以删除任务实测为准 |
 | **frontmatter YAML** | 自写 YAML 子集解析器（`internal/trellis/yaml.go`，约 340 行） | **实际采用（v0.1.1 校准）**。config.yaml 与 frontmatter 只用到注释、`key: value` 标量、缩进嵌套、块/内联序列、单双引号字符串、布尔整数；不支持的形态（多行标量、锚点别名、标签）**明确报错**而非静默出错。原定 `goccy/go-yaml` 未引入——备选 `gopkg.in/yaml.v3` 的低维护判断仍然成立 |
 | **跨平台会话读取（mem）** | **`modernc.org/sqlite` v1.37.0**（纯 Go SQLite 驱动） | **采纳（v0.1.1，随 req:scope#what-is-in-scope 转正）**。无 CGO，`CGO_ENABLED=0` 静态交叉编译矩阵不受影响；代价是依赖树扩大（8 个 indirect）与二进制体积上升，自用场景可接受 |
 | **终端样式（CLI 交互样式体系）** | **`charm.land/lipgloss/v2`** | **采纳（随 req:cli-contract#cli-interaction-style 转正，2026-09-27）**。颜色降级链（TrueColor→256→16→无色）、终端 profile 探测、NO_COLOR 支持是最难手写对的兼容性长尾；v2 支持独立使用（`lipgloss.Println/Sprint`），不引入 Bubble Tea 运行时；MIT。仅用于人类可读输出，`--json` 与非 TTY 路径禁用（req:cli-contract#cli-interaction-style）。代价（实测）：直接依赖 +1，但 indirect 依赖树 +约 18（ultraviolet / colorprofile / x·ansi / termios / uniseg …）——与原估「+3–6」有出入，已按实测记录 |
 | **交互组件（prompt）** | **`charm.land/huh/v2`** | **采纳（随 req:cli-contract#cli-style-contract 修订，2026-09-27）**。Bubble Tea 生态的表单库，直接提供 `MultiSelect` / `Select` 与可访问模式；自研输入循环的手感明显更差（用户实测反馈）。其底层 `bubbletea v2` / `bubbles v2` 随之引入——而 bubbletea 的传递依赖（colorprofile / ultraviolet / x-ansi / cancelreader）**已由 lipgloss v2 带入**，所以边际新增集中在 huh 自身（bubbles、catppuccia、x/xpty、hashstructure 等）。仅用于交互式问答，不用于输出（req:cli-contract#cli-style-contract） |
-| **JS 语义兼容** | **`golang.org/x/text` v0.41.0** | **采纳（v0.1.1）**。服务 req:architecture#components 的 `jscompat` 层：与 JS 逐位等价的大小写折叠、编码转换，保证与上游互相认得对方写下的磁盘格式。**删除守护进程后本项更重要**：缓存键按仓库根分桶，Windows 上大小写不折叠会各占一份缓存（req:engineering#risk-and-open-items） |
-| ~~对端身份校验（Unix）~~ | ~~`golang.org/x/sys/unix`：`GetsockoptUcred`（Linux）/ `GetsockoptXucred`（macOS）~~ | **已废弃**（`platform/peercred*.go` 273 行删除，stdio 管道无对端凭据可查，req:architecture#daemon-lifecycle-retired）。**留档**：Zig 0.16 移除 `std.posix` 后做不了、Go 能做，这是当年选 Go 的净收益之一——**该收益在今天的 stdio 方案下不再需要，但选 Go 的其余理由不受影响** |
+| **JS 语义兼容** | **`golang.org/x/text` v0.41.0** | **采纳（v0.1.1）**。服务 req:architecture#components 的 `jscompat` 层：与 JS 逐位等价的大小写折叠、编码转换，保证与上游互相认得对方写下的磁盘格式。缓存键按仓库根分桶，Windows 上大小写不折叠会各占一份缓存（req:engineering#risk-and-open-items） |
 
-**直接依赖共 7 个**（`fsnotify` / `golang.org/x/sys` / `golang.org/x/term` / `golang.org/x/text` / `modernc.org/sqlite` / `lipgloss v2` / `huh v2`），YAML 为自写子集解析器，其余全部 stdlib。`x/term` 是早期 raw 模式勾选框就在直接 import 的（go.mod 曾误列为 indirect，随 req:cli-contract#cli-interaction-style lipgloss 引入时的 tidy 一并扶正）；lipgloss 与 huh 随 req:cli-contract#cli-interaction-style 体系引入。各自维护状态与许可已核对，无 copyleft 传染风险。
-
-> **2026-09-27 备注**：守护进程删除后 `x/sys`（仅 peercred 用）与 `fsnotify`（仅 `daemon/watch.go` 用）的消费面可能随之消失，**最终依赖个数以删除任务（`09-27-daemon-teardown`）实测 `go mod tidy` 结果为准**，本行不在本次规格退役中预先改写——避免在未删除代码时先改数字。
+**直接依赖共 6 个**（`charm.land/bubbletea/v2` / `huh/v2` / `lipgloss/v2` / `golang.org/x/sys` / `golang.org/x/text` / `modernc.org/sqlite`），YAML 为自写子集解析器，其余全部 stdlib。bubbletea / lipgloss / huh 随 req:cli-contract#cli-interaction-style 体系引入；`x/sys` 供平台差异收敛点（进程存活探测等）使用。各自维护状态与许可已核对，无 copyleft 传染风险。
 
 ### 运行时目录（已废弃，2026-09-27） {#runtime-directory-retired}
 ### Windows 与 Go 的实现要点 {#windows-go-implementation}
 
 | 事项 | 说明 |
 |---|---|
-| ~~AF_UNIX 最低系统~~ | ~~需 Windows 10 1803（RS4）+。**启动时探测**：在临时目录 `Listen` 一个探针套接字再删除；失败则输出可操作报错（含系统版本提示），不静默降级~~ **已废弃**（`platform.AFUnixSupported()` 探针随 `platform/afunix.go` 删除）。**留下的教训：「启动时探测 + 可操作报错，不静默降级」这个做法本身继续有效**——只是探测对象没有了，stdio 管道在 Windows 10 1803 之前同样可用 |
+| 教训：启动时探测 + 可操作报错 | 「启动时探测 + 可操作报错，不静默降级」是做任何平台能力分支时的通用做法（原载体 `platform.AFUnixSupported()` 探针随守护进程删除） |
 | 子代理启动方式 | **不再由守护进程拉起子进程**（v0.1.1 裁决）：子代理是 pi 主进程内的子会话（pi-subagents），`.cmd` shim、`CREATE_NO_WINDOW`、窗口隐藏等 Windows 专有补丁随 `os/exec` 运输层一并删除。**继续有效** |
-| 进程树取消 | ~~Go 没有内建进程组语义~~ 随 spawn 链路删除不再是问题：子代理取消走进程内 `abort(id)`（req:injection-chain#subagent-dispatch）。**注**：注入链的 `hook-serve` 子进程由宿主持有的 stdio 管道管生命周期，宿主退出即随之退出，**不引入新的进程树取消问题**（req:architecture#injection-bridge-process-shape） |
-| 静态二进制 | `CGO_ENABLED=0` 出完全静态单文件；代价是体积约 5–12MB（Zig 约 1–2MB）。自用场景不构成问题。**继续有效**（删除守护进程后产物**变小**，实测净减约 3,700 行 Go） |
-| Windows 路径大小写 | 大小写不敏感。~~仓库注册表、活跃任务绑定（会话文件）路径、路径白名单~~ → 改写为**缓存键与会话文件路径**比较必须统一规范化（req:architecture#bridge-no-cache），否则 `C:\Repo` 与 `c:\repo` 会各占一份缓存 |
-| ~~单例锁~~ | ~~不用 `flock`（跨平台语义不一致）。用 `os.O_CREATE\|os.O_EXCL` 原子创建锁文件取得互斥，再配合套接字绑定做最终单例判定~~ **已废弃**（`platform/lock.go` 127 行只护 daemon 单例）。**留档**：`O_CREAT|O_EXCL` 是三平台一致的原子创建手法，若将来需要任何互斥仍可用 |
-| ~~套接字文件清理~~ | ~~Unix 下进程崩溃会留下套接字文件。客户端连接失败后：取锁 → 确认无进程响应 → `os.Remove` → 重新绑定~~ **已废弃**——**stdio 管道没有「残留文件」这个形态**，这是 stdio 方案相对套接字的一处实打实的简化（无清理逻辑、无残留排查项）。**留下的教训**：「Unix 下进程崩溃留下套接字文件」是长寿命本地 IPC 的固有负担，选型时值得计一笔 |
+| 进程树取消 | 子代理取消走进程内 `abort(id)`（req:injection-chain#subagent-dispatch），无孙进程问题。**注**：注入链的 `hook-serve` 子进程由宿主持有的 stdio 管道管生命周期，宿主退出即随之退出（req:architecture#injection-bridge-process-shape） |
+| 静态二进制 | `CGO_ENABLED=0` 出完全静态单文件；代价是体积约 5–12MB。自用场景不构成问题 |
+| Windows 路径大小写 | 大小写不敏感；**缓存键与会话文件路径**比较必须统一规范化（req:architecture#bridge-no-cache），否则 `C:\Repo` 与 `c:\repo` 会各占一份缓存 |
+| 留档：原子创建互斥 | `os.O_CREATE\|os.O_EXCL` 是三平台一致的原子创建手法，若将来需要任何互斥仍可直接用（原载体 `platform/lock.go` 随守护进程删除） |
+| 留档教训：本地 IPC 的残留负担 | Unix 下进程崩溃会留下套接字文件，清理只能靠「取锁 → 确认无进程响应 → 删除 → 重绑」兜底；stdio 管道没有「残留文件」这个形态，是无残留排查项的净简化 |
 
-### 从 Zig 换到 Go 的取舍（备案） {#zig-to-go-tradeoff}
+### M0 前置验证：已实测通过（2026-09-23） {#m0-prevalidation}
 
-保留本节是为了留下技术选型变化的依据。
+一次性探测（AF_UNIX 往返、deadline 行为）随守护进程退役失效，留下两条仍被引用的教训：
 
-| 维度 | Zig 0.16 | Go 1.27 |
-|---|---|---|
-| 交付速度 | 慢：HTTP/SSE、YAML 子集、文件监听、CLI 解析全部自建 | 快：这些被 stdlib 或成熟库覆盖 |
-| 破坏性变更 | 0.16 重写整个 I/O 层，教程与库大面积失效 | Go 1 兼容承诺，无此问题 |
-| 文件监听 | 只能轮询（第三方库未适配 0.16） | `fsnotify` 事件式监听 |
-| 对端 UID 校验 | 做不了（`std.posix` 被移除） | Linux / macOS 可做（`x/sys`） |
-| 套接字路径陷阱 | 编译期 `orelse false` 静默失效，需断言兜住 | 运行期明确报错 + 路径长度断言 |
-| 二进制体积 | 约 1–2MB | 约 5–12MB |
-| 学习挑战 | 高（这是当初选它的原因） | 低 |
-| 作者熟悉度 | 低 | 高 |
-
-**结论**：换到 Go，付出的是「挑战性」与约 10MB 的体积，换来交付速度与生态成熟度，外加两项能力的**净增加**（事件式文件监听、Unix 对端身份校验），并消除一项静默陷阱（`has_unix_sockets` 的 `orelse false`）。
-
-### M0 前置验证：已实测通过（2026-09-23，Windows 11 专业版 Build 26200 / Go 1.27.1） {#m0-prevalidation}
-
-下面不是文档推测，是真跑过的探测程序——`net.Listen("unix", ...)` 完成一次往返，并单独验证 deadline 行为。
-
-| 验证项 | 实测结果 | 对方案的意义 |
-|---|---|---|
-| Windows 上 AF_UNIX 可用 | `Listen` + `Dial` + 往返成功（收到 `pong:ping`） | 传输层三平台一套代码成立，「Windows 另写命名管道绑定」确实不需要 |
-| 用户级套接字路径长度 | `C:\Users\jia.sui\AppData\Local\SpecRune\specrune.sock` = **53 字节**（余量 55） | req:engineering#runtime-directory-retired 的目录选择可行 |
-| ~~超长路径的失败形态~~ | ~~165 字节路径 → `bind: invalid argument`~~ **已废弃**（stdio 管道无路径）。**留档**：`bind: invalid argument` 完全看不出是长度问题——**凡按路径寻址的本地资源都必须预置长度断言**，别等 errno 说话（req:engineering#transport-af-unix-retired 已把该教训迁到新载体上） |
-| ~~200ms 硬超时~~ → **按方法分档** | ~~实际等待 200ms 后返回~~ | **改写**：实测「超时预算可精确控制、不会拖慢推理循环」成立，但数字已由 req:injection-chain#budget-tier-contract 取代为 `session.context` 800ms / 其余 200ms，且**在桥这一侧生效**（req:architecture#bridge-budget-tiers） |
-| ~~超时错误可识别~~ | ~~`net.Error.Timeout() == true`，错误文本 `i/o timeout`~~ **已废弃**（载体 `net.Error` 随 `net.Conn` 一起去；stdio 侧用 `os.ErrDeadlineExceeded`）。**留档**：**超时可与「对端已关闭」区分**这一性质不变 |
-| ~~超时后连接是否可用~~ | ~~仍可继续读（对端关闭时正常返回 EOF）~~ **已废弃**——**但教训的结论反过来了**：stdio 桥超时时**直接销毁并重起子进程**，不在坏流上继续读（`cli/hookserve.go` 既有口径）。长连接 + 超时可续读的假设只在「连接寿命长于单次请求」时成立，而 stdio 桥的流绑定单个子进程，超时后的流状态不可信 |
-| ~~对端已关闭~~ | ~~1ms 内返回 `EOF`，`Timeout() == false`~~ **已废弃**——子进程退出由宿主侧 `child.on('exit')` 事件判定，比「探测对端」更直接 |
-
-**结论改写**：~~最后两条合起来是整套降级策略的地基：「卡死」与「已死」在 Go 里是两个可区分的信号，因此不必用一个笼统的「连不上就重启」去兜底。~~ **终态（req:architecture#bridge-degradation-contract）**：这层分治**不再需要**——父子同生共死下不存在「别人留下的、可能卡死的全局进程」，只剩「我的子进程异常退出」一种信号，由宿主侧的事件 + 熔断统一处理。**留下的教训**：Go 的超时语义是可靠的（真取消 I/O），这条是 req:injection-chain#injection-pipeline-hard-constraints「超时必须真正取消、不得靠 `context` 竞速」的实测地基。
-
----
-
-## 命名核查记录（2026-09-23 实测）
-
-> 本节已拆到 req:naming-review#naming-review——本文件触达注入预算上限后的**纯搬运**，判据与语义一字未改。
+- **超时语义可靠**：Go 的 deadline 真取消 I/O（「超时」可与「对端已关闭」区分）——这是 req:injection-chain#injection-pipeline-hard-constraints「超时必须真正取消、不得靠 `context` 竞速」的实测地基，载体已由 `net.Conn` 换成 stdio 管道的 `*os.File`（req:architecture#bridge-degradation-contract）。
+- **按路径寻址的本地资源必须预置长度断言**：`bind: invalid argument` 完全看不出是长度问题（165 字节路径）——别等 errno 说话。
 
 ---
 
@@ -161,8 +114,6 @@ Go 的生态成熟度正是这次换语言的核心收益，因此不再需要 Z
 
 - Go 常量与全部路径字面量、测试夹具、资源/平台模板、`.gitignore` / `.gitattributes`
   生成规则、规格树路径引用同步改写；`specrune` 二进制需重建。
-- 本节按 §N 只追加规则新增；req:sessions-memory#session-record-authoritative 内 `.trellis/...` 路径字面量的
-  语义同步属后续期。
 
 ---
 

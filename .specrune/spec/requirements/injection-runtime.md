@@ -37,7 +37,6 @@ database-guidelines.md，且不会想到删文件、同步 index.md。`specrune-
 对应（既有断言延续）；专项测试锁定 prd 含「starting point, not a contract」「Delete
 every template」、具体模板文件名与 index.md 同步要求。
 
-本节按 §N 只追加规则新增。
 
 
 ---
@@ -55,12 +54,12 @@ every template」、具体模板文件名与 index.md 同步要求。
 
 实测发现 OpenCode 插件的逐轮 `context` 钩子调用的是 `context.compile`——那是**子代理派发专用**的方法，要求会话已绑定任务。后果分两种，都实测过：
 
-- **无活跃任务** → ~~守护进程~~ **（已废弃的当时表述）当时的服务端**回业务错误「没有活跃任务，无法编译上下文」→ 插件按既有设计静默跳过 → **模型收到零上下文**。
+- **无活跃任务** → 当时的服务端回业务错误「没有活跃任务，无法编译上下文」→ 插件按既有设计静默跳过 → **模型收到零上下文**。
 - **有活跃任务** → 注入的是子代理视角的 manifest + 任务产物块；主会话仍拿不到 SESSION CONTEXT（DEVELOPER / PACKAGES / PATHS / GIT STATUS / CURRENT TASK / ACTIVE TASKS / JOURNAL），也**永远拿不到** `[workflow-state:*]` 面包屑。
 
 真正的损害在引导链：`workflow.state` 在 `no_task` 时本来会回一段「若请求像任务样，先 `specrune task create`；否则直接答；不要为了显得忙而编任务」。OpenCode 侧从未收到过这段，于是**恰好在最需要引导的状态下引导为空**。2026-09-27 实录：agent 在 OpenCode 宿主里做一次跨 12 个官方文档页的对比调研，全程未建任务、未加载任何 `specrune-*` 技能，直接交付——根因即此。
 
-Pi 扩展一直是对的：`session.context`（stable / volatile）+ `workflow.state` 走常驻 `hook-serve` 桥（req:injection-chain#injection-pipeline-hard-constraints）。
+Pi 扩展一直是对的：`session.context`（stable / volatile）+ `workflow.state` 走 `hook-serve` 桥（req:injection-chain#injection-pipeline-hard-constraints）。
 
 **不是回归**（**保留，2026-09-27 复核：这条判断与本次退役无关，不可随节埋掉**）：`git log --follow core/internal/trellis/ocplatform/plugin.ts` 只有三次提交（`d2b98cc` 落地 / `fcaadcb` 子代理迁移 / `f80458b` worktree 修复 + 契约校准），`context.compile` 的接线自落地起未变。`f80458b` 修的 worktree 继承断裂症状字面相同（「OpenCode 绑不上 session、注不进上下文」），修完后症状减轻但未消失，本节才暴露真因。**留档的方法论**：症状字面相同不等于同一根因，两个问题叠在同一条链上时，**任何一个单独修好都只会让症状减轻而非消失**（同 req:injection-runtime#shell-ticket-background 末段）——这是排除「回归」假设的唯一办法是去数提交历史，不是靠推理。
 
@@ -74,8 +73,8 @@ Pi 扩展一直是对的：`session.context`（stable / volatile）+ `workflow.s
    - `Message` 形状实测为 `{ id, role, content: [{type,text}], metadata }`——**字段是 `content`，不是 `parts`**。push 无运行时校验，写错字段不报错但内容不会到达模型，属静默失效。
    - `ev.messages` 的改动只影响当次模型调用，不进持久历史。与 Pi 的 append-only 消息语义不同，但都满足「易变内容不进 system」这一硬约束。
 3. **删除 `context.compile` 调用。** 它在 OpenCode 插件里只有这一个用途，而该用途是错的。OpenCode 侧不做子代理派发（本就没有 `ctx.tool.transform` 注册），删除不带来能力损失。
-4. 任一子步骤失败都不阻断本轮：沿用既有降级链（微缓存 → 跳过 → ~~`warnOnceDaemonDown`~~ **已改写：子进程不可用告警**）。**这条降级链的形态继续有效**，它现在的对象是常驻 stdio 桥（req:architecture#bridge-degradation-contract），与宿主运行时无关。
-5. ~~快照语义不变：逐轮路径**不产生注入快照**——快照只由 `context.compile` 落（req:injection-chain#injection-snapshot）。~~ **已由 req:injection-runtime#per-round-session-snapshot 改写（2026-09-28）**：逐轮路径默认不落盘；稳定段字节变化时落一份会话快照（`Kind=session`）。
+4. 任一子步骤失败都不阻断本轮：沿用既有降级链（微缓存 → 跳过 → 子进程不可用告警），**其对象是 stdio 桥**（req:architecture#bridge-degradation-contract），与宿主运行时无关。
+5. 快照语义：逐轮路径默认不落盘；稳定段字节变化时落一份会话快照（`Kind=session`，req:injection-runtime#per-round-session-snapshot）。
 
 ### 非目标 {#rpc-injection-non-goals}
 
@@ -136,7 +135,6 @@ req:injection-runtime#opencode-rpc-injection 修好逐轮注入后，同一条�
 
 TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所以这条只能是文本断言，行为验证靠 e2e：跑一次 `opencode run`，确认 `.specrune/.runtime/shell-tickets/` 落下以 `opencode_<sessionID>` 命名的文件，且随后的 `task current` 能读回任务。
 
-本节按 §N 只追加规则新增。
 
 ---
 
@@ -191,7 +189,6 @@ TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所�
 - 既有子代理快照测试（`context_compile_test.go`、`snapshot_test.go`）不回归；
   `plugin_contract_test.go` / `pi_extension_bridge_test.go` 文本断言不出现 `context.compile`。
 
-本节按 §N 只追加规则新增。
 
 ## 子代理会话的注入口径一致性：workflow-state 不得与全局任务表同块矛盾（2026-10-02 追加） {#workflow-state-consistency}
 
@@ -256,7 +253,6 @@ OpenCode 插件确认受累，按 req:injection-runtime#workflow-state-decision 
 （运输层不触发 session_start 时递归闸门失效）登记为观察项，随 req:subagents#transport-adapter-seam 真机验证跟踪，
 不在本节展开。
 
-本节按 §N 只追加规则新增。
 
 ## 注入链缺陷修复（2026-10-03 修订，req:injection-chain#injection-pipeline-hard-constraints / req:injection-chain#injection-snapshot / req:injection-chain#subagent-dispatch / req:architecture#bridge-budget-tiers / req:architecture#bridge-degradation-contract / req:injection-runtime#per-round-session-snapshot 补记） {#injection-defect-fixes}
 
@@ -368,6 +364,5 @@ req:injection-chain#injection-snapshot 的差异化承诺是「回答为什么�
 （4 处写入、0 处读取的半实现状态）选择**删除**而非接上排序——真正排序会改变既有注入顺序，
 而 `candidate` 不参与序列化，故删除对下游零影响。
 
-本节按 §N 只追加规则新增。
 
 ---

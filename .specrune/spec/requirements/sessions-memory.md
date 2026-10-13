@@ -20,7 +20,7 @@
   约定的显式偏离，先例为 v0.1.2「上游一致性让位于零使用事实」——一行静态
   路径消灭一类反复出现的路径幻觉，收益大于逐字一致的边际价值。
   sessionctx.go 头注同步标注，防止后人当对齐缺口「修」回去。
-- 仅改文本渲染（`RenderSessionText`）；`--json` 模式不动（~~与控制台~~ 控制台已
+- 仅改文本渲染（`RenderSessionText`）；`--json` 模式不动（控制台已
   随 v0.4.0 删除），二者本就经 `ArchiveDir` 自行定位。
 
 ### 非目标 {#archive-path-non-goals}
@@ -170,8 +170,6 @@ req:sessions-memory#journal-read-background 记的 `appendJournalSection`（输�
 > **2026-10-09 更新（req:sessions-memory#read-side-single-generation）：** 上文 `## RECENT SESSIONS` 的「记录 + 旧 journal 双代
 > 合并」数据源已由 req:sessions-memory#read-side-single-generation 取代（读侧收敛为单代，journal 由 req:sessions-memory#journal-to-session-conversion 迁移后不再参与读取）。
 
-本节按 §N 只追加规则新增。
-
 ---
 
 ## 任务记录 worktree 路径（2026-10-09 追加） {#task-worktree-path-record}
@@ -249,7 +247,7 @@ worktree 靠人工择一侧；同 worktree 多会话并行时 index 是 last-wri
 - **身份降为记录内元数据**：记录路径不含开发者名；无身份时 `developer` 字段为空，
   记录照常可写（延续 req:injection-chain#injection-core-mechanisms 的无身份优雅降级）。
 
-本节按 §N 只追加规则新增；req:sessions-memory#workspace-session-journal-read 的写侧表述已标废弃（req:sessions-memory#journal-write-side-retired）。
+req:sessions-memory#workspace-session-journal-read 的写侧表述已标废弃（req:sessions-memory#journal-write-side-retired）。
 
 > **2026-10-09 更新（req:sessions-memory#read-side-single-generation）：** 本节读侧相关的 req:sessions-memory#record-background-positioning 末条（读取端合并旧 journal 条目）、
 > req:sessions-memory#record-read-dual-generation「双代聚合」与 req:sessions-memory#record-init-migration「无回填」表述已被 req:sessions-memory#read-side-single-generation 取代——迁移（req:sessions-memory#journal-to-session-conversion）落地后读侧收敛
@@ -351,9 +349,8 @@ title: 会话记录存储改造
   `merge=union` 规则；不预建 `.specrune/sessions/`（首次写入 `MkdirAll`）。
 - **既有仓库**：无回填（旧 journal 只读兼容），首个新记录落到 `.specrune/sessions/`，
   读取端自动双代合并；旧 index 按 req:sessions-memory#record-no-index-file 解除跟踪。
-- ~~`import` / `update` 对既有上游仓库仍可补 `.gitattributes` 归并规则（老 journal
-  仍需 union 合并），不属 fresh init 路径。~~ **已废弃（2026-10-09，req:engineering#legacy-merge-union-removed）**：journal
-  不再写入，该规则已由 `import` / `update` 撤除，本工具不再分发任何 `.gitattributes` 规则。
+- **`import` / `update` 撤除旧 `.gitattributes` 归并规则**（req:engineering#legacy-merge-union-removed）：
+  journal 不再写入，本工具不再分发任何 `.gitattributes` 规则。
 
 ### 身份元数据化 {#record-identity-metadata}
 

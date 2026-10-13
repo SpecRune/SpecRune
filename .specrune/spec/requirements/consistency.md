@@ -11,7 +11,7 @@
 
 `specrune specs --check [--package PKG] [--json]`
 
-- **进程内实现**：检查无状态、纯只读、面向 CI。~~不经守护进程……不为它扩 req:architecture#daemon-rpc-retired 的 RPC 方法表~~ **已改写（2026-09-27）**——守护进程与 req:architecture#daemon-rpc-retired 方法表均已标废弃（req:architecture#daemon-rpc-retired），本命令从不需要跨进程方法面这一事实现在**是全仓的默认形态而非特例**：任何命令都直接调进程内实现。
+- **进程内实现**：检查无状态、纯只读、面向 CI，直接调进程内实现，无跨进程方法面（req:architecture#daemon-rpc-retired 已标废弃）。
 - 退出码：发现**真错误**（`index-ref` / `path-ref` / `anchor-ref` / `index-orphan`）= 1；干净 = 0；用法错误 = 2（既有约定）。`path-example` 是归类的文档示例，**不计入退出码**（req:consistency#example-classification-exit-code）——「分类」而不是「隐藏」。
 - `--json`：单行 JSON `{"problems": [...]}`，每项含
   `specPath / line / kind / ref / message`；无问题时 `problems` 为空数组。

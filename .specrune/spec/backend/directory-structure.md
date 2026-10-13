@@ -10,9 +10,7 @@
 
 - `core/go.mod`（`module specrune`）是唯一 module，仓库根没有 `go.mod`。
   Go 工具链的递归边界就是 module 根，`go build ./...` 只扫 Go 代码，仓库其余
-  目录（文档、任务、CI 配置）不进编译视野（历史上仓库根放过前端依赖目录与上游
-  浅克隆，前者已随 2026-09-30 前端迁出删除、后者早已移除——独立 module
-  的结论不依赖它们的存在）。
+  目录（文档、任务、CI 配置）不进编译视野。
 - 所有 go 命令（build / vet / test / lint）一律 `cd core` 后执行。根目录跑
   `go build` 报 `no go.mod` 是刻意的失败信号。
 - 新增含 Go 文件的顶层目录＝不属于本 module；新服务应自建 module，不塞进 `core/`。
@@ -30,7 +28,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 | 包 | 职责 | 禁止 |
 |----|------|------|
 | `internal/cli` | 全部子命令入口、参数解析（手写分发，不用 `flag`）、help、`hook-serve` 桥 | 业务逻辑下沉到对应包 |
-| `internal/ipc` | 两块底座：`frame.go` 的 LSP 式 Content-Length 分帧（stdio 桥与 cli 共用）+ `methods.go` 的跨层 JSON DTO（`TaskSummary` / `SessionContextResult` …） | 任何 TCP；~~JSON-RPC 方法注册与编解码~~ 已随守护进程删除（req:architecture#injection-bridge-process-shape），但 **DTO 保留**——它是 CLI 与注入桥两方共享的字段契约唯一定义处（~~控制台~~为第三方，已随 v0.4.0 删除；~~`RepoStatus`~~ 其唯一消费者随之删除） |
+| `internal/ipc` | 两块底座：`frame.go` 的 LSP 式 Content-Length 分帧（stdio 桥与 cli 共用）+ `methods.go` 的跨层 JSON DTO（`TaskSummary` / `SessionContextResult` …） | 任何 TCP；**DTO 保留**——它是 CLI 与注入桥两方共享的字段契约唯一定义处 |
 | `internal/trellis` | `.specrune/` 读写核心：任务、规范、清单、快照、迁移、init/update、YAML 子集解析 | import 任何上游 Trellis 代码 |
 | `internal/mem` | 跨平台 AI 会话记忆读取（JSONL / SQLite），平台适配器 `platform_*.go` | 写任何源库 |
 | `internal/jscompat` | 与 JS 运行时逐位等价的原语（唯一出处） | 各包就地近似实现 |
@@ -57,8 +55,6 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 `trellis/childproc_unix.go` / `childproc_windows.go`。
 **注入链不再是例外**：`hook-serve` 的传输层是 stdio 双向管道，三平台天然一致，
 **不需要任何平台分支**（req:architecture#injection-bridge-process-shape）。
-~~`platform/openurl_{darwin,unix,windows,other}.go` 及其 `ErrNoBrowser` 兜底说明~~
-已随 v0.4.0 platform 包整包删除（需求规格 v0.4.0 修订记录）。
 
 ## 运行时落盘位置 {#runtime-paths}
 
@@ -66,12 +62,10 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 |------|------|----------|
 | 快照、索引、任务运行时状态 | 仓库内 `.specrune/.state/` | `trellis/paths.go` 收敛 |
 | 会话指针、shell 票据 | 仓库内 `.specrune/.runtime/` | `trellis/paths.go`（`DirRuntime`） |
-| ~~缓存失效哨兵文件~~ **已随 per-call 改写删除** | ~~仓库内 `.specrune/.runtime/`~~ | req:architecture#bridge-no-cache：无进程内缓存、无 TTL、无哨兵失效 |
 
-> **2026-09-27**：~~套接字、pid、令牌、锁、daemon.log 在用户级缓存目录；仓库注册表
-> `<userConfig>/repos.json` 在用户级配置目录~~ **全部删除**（req:engineering#runtime-directory-retired 墓碑）。终态**只有仓库内
-> 一层**，故**没有「按路径寻址的本地资源」，也没有 `UNIX_PATH_MAX` 108 字节的路径长度
-> 约束与启动时长度断言**（stdio 管道无路径）。
+> **运行时落盘只有仓库内一层**（req:engineering#runtime-directory-retired 墓碑）：不存在
+> 「按路径寻址的本地资源」，故没有 `UNIX_PATH_MAX` 108 字节的路径长度约束与启动时长度断言
+> （stdio 管道无路径）。
 
 ### `.runtime/` 与 `.state/` 的判据：清空后能否重建
 
@@ -127,9 +121,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 ## 反模式 {#anti-patterns}
 
 - 在仓库根放 Go 代码或 `go.mod`。
-- ~~按进程名识别守护进程（CLI 与 daemon 同名 `specrune.exe`）——身份判定走
-  IPC 套接字 + `daemon status`。~~ **已随守护进程删除而失效（2026-09-27）**：全局单例
-  与套接字都不存在了，「按进程名认领一个全局实例」这个反模式随之失去对象。**留下的
-  纪律仍然有效**：身份判定不得依赖进程名或任何可伪造的外部特征。
+- 身份判定依赖进程名或任何可伪造的外部特征（曾经的「按进程名识别守护进程」随守护进程
+  删除失去对象，但**纪律仍然有效**：身份判定不得依赖进程名）。
 - 把上游 Trellis 的代码或文案复制进任何自有路径（clean-room 纪律；上游语料不随
   本仓库分发，2026-09 起本地对照克隆也已移除）。

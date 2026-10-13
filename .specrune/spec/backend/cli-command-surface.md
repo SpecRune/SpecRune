@@ -72,23 +72,15 @@
 补一行**——只加检查点不补表会被 `TestJSONCheckpointTableMatchesSource` 拦下，
 但拦下的是「清单漏登记」，不是「纪律被破坏」，后者要靠那行真跑命令的断言。
 
-### ~~三个命令声明了 `--json` 但**从未读取**~~（2026-10-06 已删：声明即死是静默说谎）
+### `--json` 声明即死（2026-10-06 已删）
 
-留档说明它曾经的样子（行号已随删除失效，不再列）：
-
-| 命令 | 被删的声明 |
-|---|---|
-| `taskSetField`（set-branch / set-base-branch / set-scope / set-meta） | `parseArgs(args, "json", …)` |
-| `cmdUpdate` | 同上 |
-| `cmdUninstall` | 同上 |
-
-六处声明（4 命令 + 2 生命周期命令，同一 `taskSetField` 服务前四者）已全部删除
-（任务 `10-06-dead-json-flags-guard`）：零消费方就不许挂 `--json` 的招牌——
-`parseArgs` 从不拒绝未知 flag（req:backend/cli-command-surface#parse-args），死声明只会让调用方以为拿到了机器可读输出。
-现状：这三处**不声明也不读取**，行为仍是「`--json` 被静默忽略」
-（帮助从未宣传过它，`lifecycleHelp` 的四条帮助里本来就不列）。
-**记为「这三个命令不支持 `--json`」继续成立。**
-「声明了必须用」现在由**声明点护栏**锁死：`json_style_test.go` 的
+`taskSetField`（set-branch / set-base-branch / set-scope / set-meta）、`cmdUpdate`、
+`cmdUninstall` 曾声明 `--json` 却**零读取**（`parseArgs` 从不拒绝未知 flag）。六处声明
+（4 命令 + 2 生命周期命令，同一 `taskSetField` 服务前四者）已全部删除
+（任务 `10-06-dead-json-flags-guard`）——**零消费方就不许挂 `--json` 的招牌**，
+死声明只会让调用方以为拿到了机器可读输出。现状：这三处**不声明也不读取**，帮助也未宣传过它，
+**记为「这些命令不支持 `--json`」**。
+「声明了必须用」由**声明点护栏**锁死：`json_style_test.go` 的
 `TestJSONFlagDeclarationsHaveReaders` 要求声明 `"json"` 的外层函数必须有
 `boolFlag("json")` / `flag("json")` 读点；flags 原样下传的路由器
 （现仅 `cmdMem`，读点在五个 handler 里且已进 `jsonCheckpoints` 表）进
@@ -121,20 +113,13 @@
 | `task validate` **两处** | `task.go:1003` / `:1016` | 两侧都返回：退出码与输出形态无关（req:cli-contract#task-validate-contract）。json 侧载荷已输出过，只需退出码 |
 | `specs --check` 两处 | `context.go:282` / `:296` | 两侧都返回 |
 
-### ~~⚠️ 疑似缺陷：`task validate --json` 的退出码与文本路径不一致~~（2026-10-05 已修）
+### `task validate --json` 退出码（2026-10-05 已修）
 
-**已由 req:cli-contract#task-validate-exit-code 裁决并修复**，此处留档说明它曾经的样子：
-
-```
-修复前 文本路径： problems > 0  → return &silentExit{code: 1}
-       json 路径： 直接 return a.printJSON(...)  → 有 problems 也拿退出码 0
-```
-
-两条同类闸门里一条两侧一致、一条只有文本侧，`task validate <ref> --json` 因此永远绿灯。
-`44bc562` 把它记进本文件的「必测项」与「待裁决」；本轮按 `specs --check`
-（`context.go:271-284`）的形状统一为两侧返回 `silentExit`，并由
-`task_validate_test.go` 的四个格子锁住。**教训不变**：一条命令的退出码语义要有号——
-「代码里碰巧对」不等于「有契约」，下一次重构照样能改回去。
+契约见 req:cli-contract#task-validate-exit-code：`task validate` 的文本侧与 json 侧**同返** `silentExit`
+（有 problems → 退出码 1），按 `specs --check`（`context.go:271-284`）的形状统一，由
+`task_validate_test.go` 的四个格子锁住。此前 json 侧直接 return、有 problems 也拿退出码 0，
+两条同类闸门一条两侧一致、一条只有文本侧，`task validate <ref> --json` 因此永远绿灯。
+**教训**：一条命令的退出码语义要有号——「代码里碰巧对」不等于「有契约」，下一次重构照样能改回去。
 
 ---
 
@@ -320,11 +305,10 @@
 | `TestMain` | `os.Unsetenv("SPECRUNE_REPO")` 赶在所有测试之前 | `main_test.go:20` |
 | `TestSuiteStartsWithoutRepoEnv` | 哨兵 | `main_test.go:28` |
 
-### 两处已知盲区
+### 已知盲区
 
 | 盲区 | 证据 |
 |---|---|
-| ~~`TestEmbeddedAssetsOnlyReferenceExistingSubcommands` 的正则只覆盖 `task` / `mem` 两组~~ **已修（2026-10-06）** | 原 `parity_test.go` 白名单硬编码 `task|mem`，`session` / `snapshot` / `context` / `specs` 与**全部根命令**不受保护——已删除的 console 包文档 console.md（Task Board 速查，随 `645b3b3` 删除）教用户运行已删除的 `specrune console` 即由此漏网。现白名单由 `dispatchCommands`（`parity_test.go:73`）从 `cli.go:82-134` 的分发 switch **派生**，且正则匹配**任意** `specrune <词>` 再查表，方向反了就会匹配不到不存在的命令 |
 | 只锁「清单里的名字必须出现在根帮助」**这一个方向** | `help_test.go:40-45` 自陈。**switch 加了命令而清单漏补**这一方向由 `TestDispatchCoversEveryRootCommand`（`parity_test.go:124`）反向补上 |
 
 ---
@@ -422,9 +406,7 @@ req:cli-contract#house-rule-exit-code 与 req:cli-contract#task-validate-exit-co
 
 | 三条 stdlib `flag` 命令解析错误 → 退出码 1 | 而 `parseArgs` 路径的用法错是 2 | `upgrade.go:86-87` / `platforms.go:20` / `workflow.go:38` |
 | `platforms` / `workflow` 静默忽略位置参数 | `upgrade` 显式拒绝 | `platforms.go` / `cli/workflow.go` |
-| ~~`--json` 绕过 ui **无测试锁**~~ **已修（2026-10-06）** | 缺陷形态：33 处 `boolFlag("json")` 全靠作者记得 `return`，而唯一那条相关用例因 `styled=false` 而**恒真**（等于零覆盖）。**现由 `json_style_test.go` 表驱动逐条真跑命令**断言实际输出无 ANSI，AST 双向比对锁住表与源码 | `json_style_test.go` / req:backend/cli-command-surface#json-bypass-discipline |
 | `snapshot --full` 声明面大于消费面 | 只有 `show` 分支消费 | `misc.go:331` vs `:416` |
-| 三个命令声明 `--json` 但从不读取 | 帮助未宣传，自洽 | `task.go:1055` / `lifecycle.go:182` / `:661` |
 
 **本文件只记录，不裁决。**
 

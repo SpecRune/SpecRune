@@ -21,11 +21,8 @@
   **判据**：写进去的东西是「可重建的派生物」（缓存、快照 → `.state/`）还是
   「用户资产、且必须被检索到」（规范树 → 可写）。派生物丢了能再生，规范树丢了
   就真的没了。混淆这两类是本节最常见的误读。
-- ~~**自写（跨仓库）**：套接字、pid、令牌、注册表落用户级目录，不进任何仓库。~~
-  **已随守护进程删除（2026-09-27）**——「跨仓库自写数据」这一整类不存在了：写路径只剩
-  仓库内 `.specrune/.state/` 一层（req:engineering#runtime-directory-retired 墓碑 / req:architecture#injection-bridge-process-shape）。
-  ~~外加 `.specrune/.runtime/` 下的缓存失效哨兵文件~~ **该哨兵也随 per-call 改写删除**
-  （req:architecture#bridge-no-cache：无进程内缓存、无 TTL、无哨兵失效）。
+- **自写只落仓库内一层**：写路径只有 `.specrune/.state/`（可重建的派生物），不存在
+  「跨仓库自写数据」这一类（req:engineering#runtime-directory-retired 墓碑 / req:architecture#injection-bridge-process-shape）。
   > **2026-10-05 修正**：本条上一版把哨兵文件列为**现存**的第二条写路径。
   > 实测 `rg "哨兵" core/internal -g '!*_test.go'` 的**全部命中都是注入哨兵注释**
   > （`trellis/context.go:186` 的 `InjectionSentinel`、`trellis/workflow.go:469-470`），

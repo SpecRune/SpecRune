@@ -82,7 +82,7 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 - 写入口白名单扩为五值（req:task-set-status-pathway#set-status-contract 已原地更新）。
 - `IsTerminalStatus` **不加** `canceled`：它继续只回答「什么算完成」，驱动
   `completedAt` 写入与子任务进度计数。
-- 新增 `IsUnboundStatus`（~~`canceled ∨ completed ∨ done`~~ → **req:task-lifecycle#terminal-state-done-merge 收窄为仅 `canceled`**），
+- 新增 `IsUnboundStatus`（**仅 `canceled`**，req:task-lifecycle#terminal-state-done-merge 已收窄），
   是**唯一**管会话解绑的谓词。req:task-lifecycle#task-cancel-and-setmeta 之前解绑挂在 `IsTerminalStatus` 下兼职，一个谓词被迫
   同时表达「做完了」与「不再是在手工作」两件事。**req:task-lifecycle#terminal-state-done-merge 正式把这两件事拆开**：
   解绑的触发条件是「不会再需要上下文」= 归档或取消，完成不解绑。
@@ -163,8 +163,7 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
   （词表在测试里写死，不复用生产清单——用被守护物断言它自己等于没断言）。
 - 归档落点断言走 `trellis.ArchiveDestinationFor`，不在测试里手拼 `archive/<月>/<目录>`。
 
-本节按 §N 只追加规则新增（req:injection-chain#task-state-machine-binding / req:task-set-status-pathway#set-status-contract 描述的是当前事实，
-已就状态词表原地更新并标注本节）。
+本节就状态词表原地更新并标注本节（req:injection-chain#task-state-machine-binding / req:task-set-status-pathway#set-status-contract 描述的是当前事实）。
 
 ## 终态语义重构：`done` 并入 `completed` 与解绑解耦 {#terminal-state-done-merge}
 
@@ -329,6 +328,6 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 - `task_set_status_test.go` 中原有 6 处断言 `status == StatusDone` 的用例，
   按本节改写为断言 `set-status done` 被拒——它们断言的正是本节要删的行为。
 
-本节按 §N 只追加规则新增（req:injection-chain#task-state-machine-binding / req:task-set-status-pathway#set-status-contract 描述的是当前事实，
+req:injection-chain#task-state-machine-binding / req:task-set-status-pathway#set-status-contract 描述的是当前事实，
 已就状态词表原地更新并标注本节；req:task-lifecycle#cancel-contract 中 `IsUnboundStatus` 的定义已由本节取代，
-该处保留原文并就地加注）。
+该处保留原文并就地加注。

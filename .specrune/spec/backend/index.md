@@ -138,7 +138,7 @@ JS 语义原语 → `jscompat-primitives.md`。
     ——fork（github.com/52mzd/SpecRune）的桌面客户端用 Rust 直读这些文件，
     Go 侧改键名 fork 运行时才炸。改磁盘格式必须**先改 `disk-format.md`**，
     再改代码，fork 按语义化版本感知。
-    ~~控制台只读约束~~ 已随 v0.4.0 控制台删除而消解（本仓库零网络服务面）。
+    控制台只读约束已随 v0.4.0 控制台删除而消解（本仓库零网络服务面）。
 11. **禁止在 `master` 上提交，也禁止本地合并后推送**——Feature / bug 修复先开分支，
     成果经 PR 合入（平台侧无强制门禁，靠约定 + CI 可见性，见
     [quality-guidelines.md](./quality-guidelines.md)「分支纪律」）。
@@ -147,14 +147,8 @@ JS 语义原语 → `jscompat-primitives.md`。
 
 只记录、附证据，**不在本文件修**。修复走独立任务。
 
-| 疑似缺陷 | 证据 | 详见 |
-|---|---|---|
-| ~~`task validate --json` 有 problems 也**退出码 0**~~ **已修（2026-10-05，`2753c9e`）** | 缺陷形态：json 侧 `cli/task.go:1003` 直接 return、文本侧 `:1016` 返 `silentExit{1}`。对照 `context.go:271-272` 注释：「退出码与输出形态无关，json 也不例外，否则 CI 里 `--json` 会让闸门静默失效」。**现两侧同返 `silentExit`**，下面两处锚点即修好后的代码 | [cli-command-surface.md](./cli-command-surface.md) §5 |
-| ~~`.github/workflows/ci.yml` **只在 `pull_request` 触发**，master 直推不被门禁拦~~ **已修（2026-10-06，`10-06-ci-push-trigger`）** | 缺陷形态：`on:` 只有 `pull_request:`，无 push、无 schedule，与「分支纪律」构成真实缺口——约定侧禁直推，机制侧恰好不设防，绕过 PR 直推 master 可以合入任意红测试。**修法**：补 `push: branches: [master]`，触发范围只圈 master（分支上的门禁由 `pull_request` 覆盖，全分支会白烧配额）；门禁步骤逐字共用同一个 job（零个 step/job 级 `if`），故 push 路径不可能少跑一步。**注意这只是让红测试「看得见」而非「拦得住」**——后者靠 branch protection，属仓库设置（本仓该设置当前不可用：Free 私有库，见 quality-guidelines.md「分支纪律 · 合入 master 走 PR」） | [quality-guidelines.md](./quality-guidelines.md)「CI 与工具链版本来源」 |
-| ~~`jscompat.String` 的注释与代码不一致~~ **已失效（2026-10-05，`10-05-dead-code-cleanup` 删除该函数）** | 缺陷形态见下：注释说「走 json 编码作为兜底」，`default:` 实际返回空串。该函数零调用方，已随死代码删除，**锚点一并消失** | ~~[jscompat-primitives.md](./jscompat-primitives.md) §10~~ |
-| ~~**Windows 上消融项目锁不提供互斥**：`pidAlive` 对任何 pid 都返 false，在用锁被当 stale 回收~~ **已修（2026-10-06，`10-06-ablation-lock-windows-mutex`）** | 缺陷形态：`ablationstore.go` 的 `IsWindows()` 分支与非 Windows 分支**用同一个 `proc.Signal(syscall.Signal(0))` 探针**，而注释声称「必须真正探一次」；但 Windows 的 `os.Process.Signal` 只实现 `Kill`，其余信号一律返 `EWINDOWS`，该探针**不可能成功**（对自身 pid 也返 `EWINDOWS`）。于是 `acquireAblationLock` 走到 stale 回收分支把任何在用锁删掉重来。**修法**：探测按平台分文件（`processalive_windows.go` 走 `OpenProcess` + `WaitForSingleObject`，`processalive_unix.go` 保留 `Signal(0)`），`pidAlive` 留作跨平台入口；stale 回收加一道锁文件年龄兜底。**Windows 上两条互斥断言已解除 `t.Skip` 并实测通过** | [storage-guidelines.md](./storage-guidelines.md)「消融项目锁」 |
-| ~~`mem` 里有 4 份与 `jscompat` **逐字符等价**的副本~~ **已收敛（2026-10-05，`10-05-mem-adapter-dedup`）** | 三份时间原语改为转发 / 删除 `isoFromTime`（及随之孤立的 `isoMillisFormat`）；`mem` 与 `cli` 各自内联重写的 ECMAScript 空白集都删除，改调新增的 `jscompat.IsSpace`。**`isTrue` / `isFiniteNumber` 保持原样**——`Truthy` / `Number` 已随 `10-05-dead-code-cleanup` 删除，仓内本就只剩一份 | [jscompat-primitives.md](./jscompat-primitives.md) §5 |
-| ~~`--json` 绕过 ui **无任何测试锁**~~ **已修（2026-10-06，`10-06-json-bypass-ui-test-lock`）** | 缺陷形态：33 处 `boolFlag("json")` 全靠作者记得 `return`；唯一那条相关用例 `TestJSONPathNeverTouchesStyle` 在 `styled=false` 下**恒真**——测试 Stdout 是 buffer（非 TTY）且无 `CLICOLOR_FORCE`，样式层压根不渲染，**删掉 `--json` 分支的 `return` 让它走样式路径也照样全绿**。**修法**：`json_style_test.go` 表驱动 33 行逐条真跑命令，断言 stdout/stderr 实际字节无 `\x1b` 且 stdout 恰为一个 JSON 值；AST 双向比对锁住表与源码（旧用例并入表，见 R5） | [cli-command-surface.md](./cli-command-surface.md) §3 |
-| ~~`context --mode` 未知值**静默落 default**~~ **已修（2026-10-06，`10-06-cli-usage-error-consistency`）** | 缺陷形态：`cli/context.go` 取 `mode` 后无校验，拼错的值直接落 `renderSessionMode` 的 `default:` 分支——白付一次 git 采集（约 372ms），且交回一个「看似正常实则错误」的结果并退出码 0（req:cli-contract#ipc-payload-contract 反对的谎报成功）。**修法**：合法 mode 提成 `sessionModes` 表，**同时**供渲染分发与用法校验读取（switch 的 case 运行时不可枚举，另抄一份字面量必然与渲染分叉）；校验点落在 `requireRepo` 之前，未知值返 `UsageError`（退出码 2）并列出全部合法值。**渲染层刻意保留 default 兜底**——hook-serve 桥不经 CLI 校验，让它报错等于把桥侧拼错的 mode 变成整个请求失败 | [injection-chain.md](./injection-chain.md) §3 |
-| ~~`session` 未知子命令**不附子命令清单**~~ **已修（2026-10-06，`10-06-cli-usage-error-consistency`）** | 缺陷形态：`cli/session.go` 只有 `未知的 session 子命令: %s`，与 task / mem / snapshot 的「一次报错完成自我纠正」纪律不一致。**修法**：新增 `sessionSubcommands` 表（分发与报错清单共用同一来源）；**裁决：别名 `add` 可输入但不进清单**——它从未被 `sessionHelp` 或根帮助文档化，列进清单等于教 agent 一个非正式形态。裁决依据是 task 族对 `ls`/`get` 的同款处理（收别名、不收清单） | [cli-command-inventory.md](./cli-command-inventory.md) `## 命令表` |
-| ~~清单会把**本工具从没写过的文件**登记成受管~~ **已修（2026-10-06，`10-06-manifest-ownership-scope`）** | **原表述里的删除授权论据不成立**：`.specrune/` 下任何文件在不在清单都会被整树处置（`RemoveWorkflow` 恒真 / ablate 无条件 `RemoveAll`），清单条目并未带来额外删除权，据此保留的条目也已不存在。**真实缺陷是归属与措辞**：`InitializeHashes`（`templatehash.go`）对 `.specrune/` 递归扫描、不问「谁写的」，实测一次 init 就能扫进 `.state/` 与 `.runtime/` 的运行时文件（7 条里 3 条），而清单答不出「这是我们写的吗」。**修法**：递归扫描保留（承担三向合并职责），补上唯一归属判据（`UpdateTemplateSet` ∪ 待执行迁移源），剪枝规则 1 从「`.specrune/` 恒保留」收窄为「按归属判」，dry-run 对 `.specrune/` 侧剪枝条目单独说明「照样会被整树处置」 | [storage-guidelines.md](./storage-guidelines.md)「清单归属：判据、边界与对外措辞」 |
+当前**无未修**的疑似缺陷。历轮审计发现的缺陷均已修复，其现行契约落在各自的主题规范里
+（如 `task validate` 退出码 → req:cli-contract#task-validate-exit-code；`--json` 绕过 ui 的测试锁 →
+req:backend/cli-command-surface；消融锁的 Windows 互斥 → req:backend/storage-guidelines；
+CI 只在 `pull_request` 触发 → req:backend/quality-guidelines）。新发现在此登记一行（附证据与指向）。
+

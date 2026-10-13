@@ -78,29 +78,15 @@ fork 运行时才暴露（解析出空值、文件找不到），Rust 不会替 
 > `update` 撤除根 `.gitattributes` 里已废弃的 journal `merge=union` 规则及其紧邻注释
 > （`RemoveJournalMergeRule`），文件清空到只剩空白则删除。用户其它规则不受影响。
 
-> **2026-10-08（req:sessions-memory#session-record-authoritative）**：会话收尾改写全局 `.specrune/sessions/<id>.md`，
-> `workspace/<dev>/` 下的旧索引与 journal 文件**停止生成、冻结为只读历史**。
-> 读侧（`session log` / 注入段）双代合并（记录 + 旧 journal）后投影显示序号。
-> **（此读侧「双代合并」口径已废弃，由下方 req:sessions-memory#read-side-single-generation 注记取代。）**
-> fork 直读记录时的磁盘契约见 req:backend/disk-format#directory-layout。
->
-> **2026-10-09（req:sessions-memory#read-side-single-generation）——读侧收敛为单代：** 迁移（req:sessions-memory#journal-to-session-conversion）落地后运行期
-> **只读** `.specrune/sessions/<id>.md`：`collectTimeline` 不再聚合旧 journal，
-> 按 `created` 稳定排序投影 `#N`，legacy journal 解析只留在一次性转换器
-> `legacyjournal.go` 内。任何 `.specrune` 仓库跑 `import` 都触发**幂等**的
-> journal→记录转换（req:sessions-memory#specrune-repo-conversion）。`.specrune/sessions/` 同时进 `ProtectedPaths` 与
+> **2026-10-08/09（req:sessions-memory#session-record-authoritative、req:sessions-memory#read-side-single-generation）：** 会话收尾改写全局
+> `.specrune/sessions/<id>.md`；`workspace/<dev>/` 下的旧索引与 journal 停止生成、冻结为只读历史，
+> 由 `import` 一次性迁移为记录（req:sessions-memory#journal-to-session-conversion）。运行期读侧**只认记录**：
+> `collectTimeline` 不再聚合旧 journal，按 `created` 稳定排序投影 `#N`，legacy journal 解析只留在
+> 一次性转换器 `legacyjournal.go` 内。任何 `.specrune` 仓库跑 `import` 都触发**幂等**的 journal→记录转换
+> （req:sessions-memory#specrune-repo-conversion）。`.specrune/sessions/` 同时进 `ProtectedPaths` 与
 > `hashExcludePatterns`（req:sessions-memory#sessions-protection-manifest-exclusion / 本节「不进 `.template-hashes.json`」）。
->
-> **旧 journal 回填评估结论（2026-10-08，`10-08-journal-residue-cleanup`）：不实施回填。**
-> **已废弃（2026-10-09，req:sessions-memory#read-side-single-generation）：** 本结论的前提「读侧双代合并」已被 req:sessions-memory#read-side-single-generation 取代——journal
-> 改由 req:sessions-memory#journal-to-session-conversion 一次性迁移为记录、运行期读侧只认记录。下方原文留档，仅作历史依据。
-> 读侧已把逐会话记录与旧 journal 双代合并、按时间投影出统一序号（`session log` /
-> `## RECENT SESSIONS`），回填不带来任何可观测功能收益。反过来，回填要改写用户数据
-> ——journal 是自由文本、可被手改，段落解析有损（`### Summary` 正文不注入、`Task`
-> 与标题的差异均已在 req:sessions-memory#journal-read-fields 记为已知不精确），且会在 git 历史里制造一次
-> 不可逆的大规模重写。legacy journal 因此**永久只读兼容**，与 req:sessions-memory#record-init-migration「既有
-> 仓库无回填」一致。若将来确有统一存储诉求，作为独立任务按「保守、可重复、可逆、
-> 不丢信息」重开评估并加测试。
+> **不实施旧 journal 回填**（2026-10-08 评估）：回填要改写用户数据、段落解析有损、制造不可逆的大规模 git 重写，
+> 却不带来可观测收益；legacy journal 永久只读兼容（req:sessions-memory#record-init-migration 既有仓库无回填）。
 
 ### 1.1 逐会话记录文件 `.specrune/sessions/<id>.md`
 
@@ -142,11 +128,8 @@ title: 会话记录存储改造
 
 - `<MM-DD-slug>` 是**创建当天日期**（`DatePrefix()`），不是创建者自己拼的
   前缀——`--slug` 带日期前缀会被规范化或拒绝（上游 #377）。
-- ~~第四个产物名（常量 `File<Artifact>`，枚举时与 prd / design /
-  implement 并列，缺失不算错误）~~ **已失效（2026-10-05，`10-05-dead-code-cleanup`）**。
-  该常量零调用方、已删除；产物名枚举只有 prd / design / implement
-  三项（`context.go:629-631`、`task.go:347-349`），该产物名在 `core/` 内
-  **零出现**。本项目不生成、也不识别该产物名。
+- 产物名枚举只有 prd / design / implement **三项**（`context.go:629-631`、`task.go:347-349`）；
+  本项目不生成、也不识别其它产物名。
 - 归档是**整目录搬移**到 `archive/<YYYY-MM>/`，**不新增任何键**。归档引用形如
   `archive/<月>/<目录>`。
 - **但 task.json 会被写**：任务不是 `canceled` 时，归档写 `status=completed`，

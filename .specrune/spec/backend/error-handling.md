@@ -109,9 +109,7 @@ var ErrCanceled        = errors.New("交互已取消")                   // ui/p
 `trellis/active.go:916` 的 `errNoSessionIdentity`、
 `trellis/active.go:1039` 的 `ErrNoTaskRecord`（**导出但属 trellis 内部约定**，
 不构成跨包 API）。按平台分文件时，不支持的平台返回明确的
-「不支持」错误，**不静默成功**（~~platform 包的 openurl 分支走
-`ErrNoBrowser` 同一路径~~ 例随 v0.4.0 platform 包删除，纪律不变；
-`ErrNoBrowser` 同批退役，见下方退役注）。
+「不支持」错误，**不静默成功**（例子随 v0.4.0 platform 包删除，纪律不变）。
 
 > **2026-09-27 退役**：`ErrUnauthorized`（访问令牌，出自已删的 JSON-RPC 注册表文件）、
 > `ErrNotInitialized`（运行时目录，出自已删的 platform 目录探测）——两者的对象
@@ -183,14 +181,10 @@ var ErrCanceled        = errors.New("交互已取消")                   // ui/p
 
 ## 面向用户的错误消息 {#user-facing-messages}
 
-- 消息用中文，直接说明原因与可操作动作。点名环境变量、文件路径等具体实体：
-  ~~`client.go` 的 `测试态禁止拉起守护进程（SPECRUNE_NO_DAEMON_SPAWN）：测试二进制会递归执行测试套件`
-  是范本。~~ **范本随守护进程删除而留档（2026-09-27）**——`client.go` 与
-  `SPECRUNE_NO_DAEMON_SPAWN` 闸门一并退休，但**范本要示范的写法不变**：
-  点名具体实体 + 说清后果，而不是「操作失败」。
-- 探测类失败给含系统版本提示的可操作报错（~~`platform.AFUnixSupported()` 探针失败时~~），
-  不静默降级、不透出裸 errno。**该探针随守护进程删除**（stdio 管道无平台能力差异，
-  无可探测项）；**做法继续有效**——将来任何「按平台能力分支」的失败都要这样报。
+- 消息用中文，直接说明原因与可操作动作。点名环境变量、文件路径等具体实体，
+  说清后果，而不是「操作失败」。
+- 探测类失败给含系统版本提示的可操作报错，不静默降级、不透出裸 errno。
+  **做法**：将来任何「按平台能力分支」的失败都要这样报。
 
 ## 本仓库犯过的错（防重犯） {#past-mistakes}
 
