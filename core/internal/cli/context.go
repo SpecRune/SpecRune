@@ -365,12 +365,28 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 			real++
 		}
 	}
+	// 汇总的三个数各司其职（req:spec-assertion#spec-assertion-reporting）：
+	// 文档示例**数 IsExampleRef 的条数**，不用「总数减真错误」的减法——断言判假
+	// 是真错误，减法会把它落进「文档示例」桶，标签直接说谎。
+	examples := 0
+	assertFalse := 0
+	for _, p := range problems {
+		if trellis.IsExampleRef(p) {
+			examples++
+		}
+		if p.Kind == trellis.RefKindAssertion {
+			assertFalse++
+		}
+	}
 	code := 0
 	if real > 0 {
 		code = 1
 	}
 	if flags.boolFlag("json") {
-		if perr := a.printJSON(trellis.CheckOutput{Problems: problems}); perr != nil {
+		if perr := a.printJSON(trellis.CheckOutput{
+			Problems:       problems,
+			AssertionCount: trellis.CountSpecAssertions(root),
+		}); perr != nil {
 			return perr
 		}
 		if code != 0 {
@@ -386,8 +402,8 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 		fmt.Fprintf(a.Stdout, "  [%s] %s  %s\n", p.Kind, p.Ref, p.Message)
 	}
 	if len(problems) > 0 {
-		fmt.Fprintf(a.Stdout, "\n共 %d 个问题：真错误 %d、文档示例 %d。\n",
-			len(problems), real, len(problems)-real)
+		fmt.Fprintf(a.Stdout, "\n共 %d 个问题：真错误 %d（其中断言判假 %d）、文档示例 %d。\n",
+			len(problems), real, assertFalse, examples)
 		if real == 0 {
 			fmt.Fprintln(a.Stdout, "示例不计入退出码（req:consistency#example-classification-exit-code）——但逐条列在上面，请人眼扫一遍。")
 			return nil
