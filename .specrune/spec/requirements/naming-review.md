@@ -13,7 +13,7 @@
 | crates.io | `specrune` **空闲**（本项目已不走 Rust，此项仅作旁证） |
 | GitHub | 检索命中 2 个无关仓库，最高 1★，无同域项目 |
 
-**结论：采用 `SpecRune`。** 需同步的命名：本文档标题、Go module 路径与可执行文件名 `specrune`、仓库内运行时目录 `.specrune/.state/`、npm 扩展包名。（历史上曾同时有第二个可执行文件 `specrune-daemon`，**曾**合并进 `specrune daemon run`；2026-09-27 守护进程删除后该子命令组一并消失，只余 `hook-serve` 这一个子命令形态的常驻进程入口，见 req:architecture#daemon-process-retired「单二进制」与 req:architecture#injection-bridge-process-shape。**用户级目录 `SpecRune/` 随守护进程删除而不再有写入方**——它是套接字 / pid / 令牌 / 日志的落点，见 req:engineering#runtime-directory-retired 墓碑。）
+**结论：采用 `SpecRune`。** 需同步的命名：本文档标题、Go module 路径与可执行文件名 `specrune`、仓库内运行时目录 `.specrune/.state/`、npm 扩展包名。（沿用旧名的两处：`internal/trellis` 包名与协议名不随目录改名，见 req:engineering#metadata-rename-contract；`hook-serve` 是唯一的常驻进程入口，见 req:architecture#injection-bridge-process-shape。）
 
 ### 曾用名 SpecForge 的占用情况（保留备查） {#specforge-name-occupancy}
 
