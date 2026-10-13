@@ -48,20 +48,20 @@ func ReadMessage(r *bufio.Reader) ([]byte, error)      // :39
 // ipc/methods.go —— 全部是数据形状，无行为
 type SessionContextResult  struct{ ... }               // :14
 type SessionRecordParams   struct{ ... }               // :32
-func (p SessionRecordParams) Options() trellis.SessionRecordOptions // :51
-type SessionRecordResult = trellis.SessionRecordResult  // :71  类型别名
+func (p SessionRecordParams) Options() trellis.SessionRecordOptions // :55
+type SessionRecordResult = trellis.SessionRecordResult  // :76  类型别名
 type (
-    SnapshotEntry = trellis.SnapshotEntry              // :78  类型别名
-    DroppedEntry  = trellis.DroppedEntry               // :79  类型别名
+    SnapshotEntry = trellis.SnapshotEntry              // :83  类型别名
+    DroppedEntry  = trellis.DroppedEntry               // :84  类型别名
 )
-type CompileResult     struct{ ... }                    // :83
-type TaskSummary       struct{ ... }                    // :100
-type TaskListResult    struct{ ... }                    // :125
-type CurrentTaskResult struct{ ... }                    // :132
-type ContextCompileOut struct{ ... }                    // :146
-type WorkflowStateResult struct{ ... }                  // :154
-type SpecEntry         struct{ ... }                    // :162
-type SpecListResult    struct{ ... }                    // :181
+type CompileResult     struct{ ... }                    // :88
+type TaskSummary       struct{ ... }                    // :106
+type TaskListResult    struct{ ... }                    // :138
+type CurrentTaskResult struct{ ... }                    // :145
+type ContextCompileOut struct{ ... }                    // :159
+type WorkflowStateResult struct{ ... }                  // :170
+type SpecEntry         struct{ ... }                    // :178
+type SpecListResult    struct{ ... }                    // :197
 
 // cli/hookserve.go
 var  hookServeBudgets = map[string]time.Duration{"session.context": 800 * time.Millisecond} // :79
@@ -198,9 +198,22 @@ Content-Length: <n>\r\n\r\n<payload>
 ### DTO 是类型别名，不是复制
 
 `SnapshotEntry` / `DroppedEntry` / `SessionRecordResult` 是**指向 `trellis` 的
-类型别名**（`methods.go:71`、`:77-80`），不是字段相同的两份 struct。
+类型别名**（`methods.go:76`、`:82-85`），不是字段相同的两份 struct。
 两份定义漂移会让「看板显示的」与「落盘的」对不上——两侧消费者看到的必须是
 同一个类型。**加字段只改 `trellis` 一处。**
+
+`SessionRecordParams` 是**反向的一例**：它是入参 DTO（`trellis` 侧是
+`SessionRecordOptions`），因此不能是别名，两侧字段名靠 `Options()` 的逐行
+转写保持一致。`Platform`（2026-10-13 加）是这条转写链的活标本——
+
+- **它的值必须来自 CLI 边界的解析结果**（`ResolveSessionFor` 内建 contextKey
+  前缀兜底），数据层**不得**无条件 `DetectPlatform()` 覆盖；
+- 曾经的写法正是无条件重算，而 `DetectPlatform()` 只认
+  `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM` / `*_PROJECT_DIR` / 可执行文件路径，
+  OpenCode 的 bash 里四者皆无 → 逐条记录 `platform` 恒空且**零报错**。
+
+判据：**入参 DTO 里凡是调用方已经算出来的值，就只做搬运**。数据层的重算不是
+「兜底」，是「丢弃」——它丢的是一个已经确定的答案。
 
 ---
 

@@ -114,6 +114,13 @@ type SessionRecordOptions struct {
 	IdempotencyKey string
 	// ContextKey 指定会话身份（重试收敛键 + 确定自动提交该 stage 哪个任务目录）。
 	ContextKey string
+	// Platform 是调用方**已经解析出**的平台名（记录 frontmatter 的 platform）。
+	//
+	// 为什么由调用方传：本层的 DetectPlatform() 只认环境变量与可执行文件路径，
+	// 而 OpenCode 的 bash 里三者皆无——平台信息在 CLI 边界就已经算出来了
+	// （ResolveSessionFor 内建 contextKey 前缀兜底），在这层重算是丢掉它。
+	// 空串表示未解析，由本层按 contextKey 前缀 → DetectPlatform() 依次回落。
+	Platform string
 	// Log 是进度输出目标。同样的内容也会进返回结果的 Log 字段。
 	Log io.Writer
 }
@@ -761,13 +768,29 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 		created = now.Format(time.RFC3339)
 	}
 
+	// platform 优先用调用方解析出的值，只在解析不出时才回落。曾经的写法是
+	// 无条件 DetectPlatform()，于是 CLI 边界刚算出的 `opencode` 在这里被重算
+	// 成空串——DetectPlatform() 只认环境变量与可执行文件路径，而 OpenCode 的
+	// bash 里两者皆无。重算等于丢弃信息，且丢得毫无报错。
+	//
+	// 回落用 session（**已解析的身份**）而不是 opts.ContextKey：后者可能为空而
+	// session 由 TRELLIS_CONTEXT_ID 补上（Pi 走注入变量而非 --context-key），
+	// 只看 opts.ContextKey 会让这条路仍然落空。
+	platform := opts.Platform
+	if platform == "" {
+		platform = platformFromContextKey(session)
+	}
+	if platform == "" {
+		platform = DetectPlatform()
+	}
+
 	rec := SessionRecord{
 		Schema:         sessionRecordSchema,
 		ID:             id,
 		Session:        session,
 		Created:        created,
 		Developer:      developer,
-		Platform:       DetectPlatform(),
+		Platform:       platform,
 		Branch:         branch,
 		Task:           taskRef,
 		Status:         sessionRecordStatusCompleted,

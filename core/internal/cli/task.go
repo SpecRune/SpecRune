@@ -277,7 +277,7 @@ func (a *App) taskStart(args []string) error {
 	if err != nil {
 		return err
 	}
-	platform, contextKey, err := a.sessionForTask("start", ref, flags)
+	platform, contextKey, err := a.sessionWithTicket("start", ref, flags)
 	if err != nil {
 		return err
 	}
@@ -369,7 +369,7 @@ func (a *App) taskCurrent(args []string) error {
 	}
 	// platform 只服务于跨进程调用的入参；进程内直调不消费它，
 	// 但会话解析必须照跑（shell 票据在解析过程中生效）。
-	_, contextKey, err := a.sessionForTask("current", "", flags)
+	_, contextKey, err := a.sessionWithTicket("current", "", flags)
 	if err != nil {
 		return err
 	}
@@ -433,7 +433,7 @@ func (a *App) taskFinish(args []string) error {
 	if err != nil {
 		return err
 	}
-	_, contextKey, err := a.sessionForTask("finish", "", flags)
+	_, contextKey, err := a.sessionWithTicket("finish", "", flags)
 	if err != nil {
 		return err
 	}

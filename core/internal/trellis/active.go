@@ -69,11 +69,20 @@ const (
 	keyCwd         = "cwd"
 )
 
-// TaskSessionCommands 是会被 shell 票据桥接的 task 子命令。
+// TicketBridgedCommands 是会被 shell 票据桥接的会话敏感命令。
 //
-// 只有这三个命令需要会话身份：另外那些（create / list / archive…）
+// 只有这些命令需要会话身份：另外那些（create / list / archive…）
 // 要么不碰会话指针，要么本来就接受显式参数。
-var TaskSessionCommands = map[string]bool{"start": true, "current": true, "finish": true}
+//
+// `record` 是 `session record`，不是 task 子命令：记录头的 session / platform /
+// task 三项全靠会话身份，而 OpenCode 不注入环境变量、不把会话 id 交给 shell
+// 子进程，票据是它唯一的通道。曾只有那三个 task 命令，于是 OpenCode 下
+// `session record` 恒解析不出身份（实测 65/66 条记录 session 为空），Pi 走
+// 注入变量因而正常——同一个缺口在两个宿主上表现不同，最容易被读成宿主 bug。
+var TicketBridgedCommands = map[string]bool{
+	"start": true, "current": true, "finish": true,
+	"record": true,
+}
 
 // sessionKeys / conversationKeys / transcriptKeys 是平台钩子载荷里
 // 会话标识的候选字段名（同一概念的大小写变体）。
@@ -543,7 +552,7 @@ func ShellTicketDirs(repoRoot string) []string {
 // 三条同时成立时才算数；而且必须**恰好只有一个**匹配的上下文键。
 // 两个并行窗口因此会一起退化，而不是其中一个继承另一个的指针。
 func lookupShellTicketContextKey(o ResolveOptions) string {
-	if o.TicketCommand == "" || !TaskSessionCommands[o.TicketCommand] {
+	if o.TicketCommand == "" || !TicketBridgedCommands[o.TicketCommand] {
 		return ""
 	}
 	cwd := o.Cwd
