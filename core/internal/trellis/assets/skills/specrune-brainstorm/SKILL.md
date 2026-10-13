@@ -41,6 +41,46 @@ digits, hyphens; the title is never converted (non-ASCII titles would derive
 an empty slug). `create` scaffolds `prd.md`; fill in your current
 understanding before asking follow-up questions.
 
+## Coverage taxonomy
+
+Before leaving planning, walk every class below and mark it **covered**,
+**partial**, or **missing**. What the repository already answers is evidence,
+not a question (see the Evidence rule). A class the repo cannot answer is
+question material: rank the partial/missing classes by impact × uncertainty,
+ask about the highest first, and keep accounting for whatever stays open.
+
+1. **Goal & scope** — the outcome, who it serves, and what is explicitly out.
+2. **Domain & data** — the objects, their fields, ownership, and lifecycle.
+3. **Interaction & states** — states, transitions, and what the user can do
+   from each.
+4. **Non-functional quality** — performance, reliability, security, cost.
+5. **Integration & dependencies** — upstream/downstream contracts, versions,
+   and how a failing dependency behaves.
+6. **Edge cases & failure handling** — empty/boundary/large input, partial
+   failure, retry, rollback, recovery, concurrency.
+7. **Constraints & trade-offs** — compatibility, deadlines, budget, and what
+   we accept paying for it.
+8. **Completion signals** — how we know it is done and correct.
+
+A class is not covered just because nobody asked about it.
+
+## Implicit requirements sweep
+
+Things nobody says out loud but that are always true of production software.
+Walk this list line by line and judge each one **applied / not-applying /
+deferred**; never leave a line silent.
+
+- data that must survive a crash without loss or duplication
+- sensitive or personal data handling rules
+- permissions and who is allowed to do what
+- audit trail — who changed what, and when
+- what the user sees when something fails
+- who depends on current behavior, and the compatibility guarantees
+- accessibility, localization, or compliance obligations
+
+`applied` becomes a requirement, `not-applying` gets a one-line reason, and
+`deferred` becomes an Open Question with a safe default value.
+
 ## Planning flow
 
 1. Capture the request and initial known facts in `prd.md`.
@@ -60,7 +100,9 @@ understanding before asking follow-up questions.
    `specrune dispatch <slug>` to record what the sub-agent is handed
    (`.dispatch/<slug>.json`) — the ledger its evidence card answers to.
 3. Separate what you found into: confirmed facts / product intent still needed
-   / scope or risk decisions still needed / likely out-of-scope items.
+   / scope or risk decisions still needed / likely out-of-scope items. Walk the
+   **Coverage taxonomy** and the **Implicit requirements sweep** here, marking
+   each class and each row.
 4. If a user-owned decision remains → ask the single highest-value question,
    with your recommendation and the trade-off, then stop. Do no implementation
    work in the same turn.
@@ -84,6 +126,11 @@ evidence work directly. Recommendations are not default selections: never
 choose a product decision on the user's behalf just because they asked for
 implementation. When evidence plus the request already resolve everything, go
 straight to the final summary — which still requires explicit approval.
+Intent questions ("what are you actually trying to achieve here?", "even if it
+runs, what would make this delivery a failure?") are asked **open-ended** — do
+not hand the user an option menu that anchors them to your framing.
+"Recommendation plus trade-off" is for decisions with genuinely mutually
+exclusive options, not for discovering intent.
 
 ## Artifact rules
 
@@ -122,6 +169,12 @@ Before presenting the final summary, verify:
 - `prd.md` passed a convergence pass: repeated facts collapsed, resolved
   temporary sections folded in, no lost file:line anchors, decisions, or
   acceptance mappings
+- each `## Coverage taxonomy` class is covered or explicitly deferred, and every
+  deferred item is recorded in `## Open Questions` or `## Out of Scope`
+- the `## Implicit requirements sweep` was walked row by row, each row marked
+  applied / not-applying / deferred — no silent blanks
+- anti-goals are explicit: even if it runs, what would make this delivery a
+  failure
 
 The final summary shows Goal, In Scope, Out of Scope, Acceptance Criteria,
 Key Decisions, Risks / Deferred items, and artifact status.
