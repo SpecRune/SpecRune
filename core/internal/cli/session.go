@@ -276,7 +276,11 @@ func (a *App) cmdSessionRecord(args []string) error {
 		return err
 	}
 
-	_, contextKey, err := a.session(flags)
+	// 走票据通道而不是 a.session(flags)：记录头的 session / platform / task 三项
+	// 全靠会话身份，而 OpenCode 不注入 TRELLIS_CONTEXT_ID、不把会话 id 交给
+	// shell 子进程——它唯一的通道就是钩子写下的 30 秒票据。传 "record" 是让
+	// 票据查找认得这条命令（曾用 a.session(flags) 时票据查找根本不进入）。
+	platform, contextKey, err := a.sessionWithTicket("record", "", flags)
 	if err != nil {
 		return err
 	}
@@ -311,6 +315,9 @@ func (a *App) cmdSessionRecord(args []string) error {
 		CommitSubjects: flags.multi("commit-subject"),
 		IdempotencyKey: flags.flag("idempotency-key"),
 		ContextKey:     contextKey,
+		// 传已解析的平台，不让数据层重算：这里算出来的值（contextKey 前缀
+		// 兜底）在 OpenCode 的 bash 里是重算不出来的。
+		Platform: platform,
 	}
 
 	var res ipc.SessionRecordResult

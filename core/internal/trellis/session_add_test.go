@@ -106,6 +106,76 @@ func TestAddSessionConvergesBySession(t *testing.T) {
 	}
 }
 
+// TestAddSessionUsesResolvedPlatform 覆盖 platform 接线：调用方解析出的平台必须
+// 原样落盘，AddSession 不得用 DetectPlatform() 覆盖它。
+//
+// 回归形态是 AddSession 无条件重算：OpenCode 的 bash 里既没有
+// SPECRUNE_PLATFORM / *_PROJECT_DIR，可执行文件路径也认不出平台，于是刚解析出
+// 的 `opencode_` 前缀被丢掉、落盘成空串（实测 66/66 条记录 platform 全空）。
+func TestAddSessionUsesResolvedPlatform(t *testing.T) {
+	// 先让 DetectPlatform() 必然返回空串——否则「兜底恰好命中」会把回归藏起来。
+	t.Setenv("SPECRUNE_PLATFORM", "")
+	t.Setenv("TRELLIS_PLATFORM", "")
+	for _, entry := range platformProjectEnv {
+		t.Setenv(entry.Env, "")
+	}
+
+	t.Run("解析不出时才回落 DetectPlatform", func(t *testing.T) {
+		root := sessionAddFixture(t)
+		if _, err := AddSession(root, SessionRecordOptions{
+			Title: "独立调用", ContextKey: "opaque-key", Platform: "opencode", NoCommit: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// DetectPlatform() 在上面已必然返回空串：值只可能来自调用方。
+		if got := readOnlyRecord(t, root).Platform; got != "opencode" {
+			t.Errorf("platform=%q，调用方传入的值被覆盖或丢失", got)
+		}
+	})
+
+	t.Run("未传平台时从 contextKey 前缀回落", func(t *testing.T) {
+		root := sessionAddFixture(t)
+		if _, err := AddSession(root, SessionRecordOptions{
+			Title: "键前缀兜底", ContextKey: "opencode_ses_abc", NoCommit: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// AddSession 单独被调用（不经 CLI 边界）时仍要能独立工作。
+		if got := readOnlyRecord(t, root).Platform; got != "opencode" {
+			t.Errorf("platform=%q，未传平台时应从 contextKey 前缀回落", got)
+		}
+	})
+
+	t.Run("身份来自环境变量时同样回落", func(t *testing.T) {
+		root := sessionAddFixture(t)
+		// Pi 扩展注入的是环境变量而不是 --context-key：opts.ContextKey 为空，
+		// 身份由 sessionRecordIdentity 从环境取。只看 opts.ContextKey 的回落
+		// 会让这条路仍然写空 platform。
+		t.Setenv(EnvContextID, "pi_ses_xyz")
+		if _, err := AddSession(root, SessionRecordOptions{
+			Title: "环境身份", NoCommit: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got := readOnlyRecord(t, root).Platform; got != "pi" {
+			t.Errorf("platform=%q，身份来自环境变量时不得落空", got)
+		}
+	})
+
+	t.Run("两者都给不出就留空", func(t *testing.T) {
+		root := sessionAddFixture(t)
+		if _, err := AddSession(root, SessionRecordOptions{
+			Title: "认不出", ContextKey: "opaque-key", NoCommit: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// 猜错平台比承认不知道更贵（DetectPlatform 的原注释），故此处是空串。
+		if got := readOnlyRecord(t, root).Platform; got != "" {
+			t.Errorf("platform=%q，认不出平台时不得猜测", got)
+		}
+	})
+}
+
 // TestAddSessionDoesNotTouchWorkspace 覆盖 R2：旧 journal/index 只读，不再被写。
 func TestAddSessionDoesNotTouchWorkspace(t *testing.T) {
 	root := sessionAddFixture(t)
