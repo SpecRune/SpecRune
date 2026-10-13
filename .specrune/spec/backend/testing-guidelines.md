@@ -7,14 +7,8 @@
 
 ---
 
-- **~~`go test` 下禁止拉起守护进程**：任何会触发惰性启动链路的测试包必须带
-  TestMain 设置 `SPECRUNE_NO_DAEMON_SPAWN=1`~~ **已随守护进程删除（2026-09-27）**——
-  注入链改为宿主 spawn **自己的子进程**、父子同生共死，递归拉起在结构上不可能
-  （这正是 2026-09-25 事故的根治），闸门与 daemon 包的 server 测试一并退休。
-  **留下的教训**：闸门是事故的补丁，父子同生共死才是结构上的修复。
-- **~~测试不得在用户级仓库注册表留残留~~** **已随 `<userConfig>/repos.json` 与注册表删除而失效**
-  （req:cli-commands#stale-repo-prune 墓碑）。**同类纪律仍然有效**：哨兵文件与桥内缓存不得跨测试残留——
-  缓存按 `(CleanPath(repoRoot), contextKey)` 分桶，临时仓库根天然隔离（req:architecture#bridge-no-cache）。
+- **测试不得在真实用户数据面留残留**：测试写入 `.specrune/` 的产物落在临时仓库根内，不触碰用户数据。
+- **递归拉起在结构上不可能**：注入链只 spawn 宿主自己的子进程、父子同生共死，早先的 `SPECRUNE_NO_DAEMON_SPAWN` 闸门随之退休（req:architecture#injection-bridge-process-shape）。
 - **`go test` 前必须剥离 `SPECRUNE_REPO`**：**继续有效，与守护进程无关**。仓库定位解析
   顺序是 `--repo` → `SPECRUNE_REPO` → 从 Cwd 向上找，而扩展拉起 CLI 时会把
   `SPECRUNE_REPO` 注入进程环境并经 `childEnv()` 全量透传——在子代理会话里跑
@@ -94,8 +88,7 @@
     不写，断言读到 `spawns=0`。**换掉被测组件本身也是一种失败模式**，且症状
     （计数为 0）与「桥没被调用」几乎同形。
   - 结构性约束用测试锁死，不靠约定：单 main（`TestSingleBinaryEntrypoint`）、
-  清单剪枝契约（`TestPruneKeepsMigrationDirKeys`）、~~spawn 闸门
-  （`TestSpawnDaemonRefusedUnderGoTest`）~~（随守护进程删除而退休，2026-09-27）、
+  清单剪枝契约（`TestPruneKeepsMigrationDirKeys`）、
   平台一致性（`parity_test.go`）、
   上游行为对照（`upstream_gaps_test.go`）。**修 bug 时先加复现测试再修。**
 - **改流程表面的措辞要同改 4 处，其中 1 处没有措辞守卫。** `canceled` 块的真值分三份
@@ -138,10 +131,6 @@
     `{task}`」——实为 1 处 `{task}` + 4 处 `<task>`。假前提本身无害，但它让检查去核
     「计数是否自洽」，才顺藤摸出测试注释把两种形态混为一谈。`grep -c '\-task'` 之类的
     计数会把两者算在一起，**数 `{task}` 必须带花括号**。
-- ~~命令行为测试走 `call()` 的本地兜底路径（daemon 不可用时的进程内直调），
-  不依赖真实守护进程。~~ **已随 `call()` 间接层删除而失效（2026-09-27）**——
-  终态下命令本就只走进程内直调，「不依赖真实守护进程」从一条可选项变成默认事实，
-  不再需要声明为测试纪律。
 - **跳过必须先自证前提可表达**。平台可能根本表达不了场景：`filepath.EvalSymlinks`
   在 Windows 上**不解析目录联接**（junction 建得出来、原样返回），「仓库根是
   链接 + 解析后基准」这类用例在该平台上两侧同样未被解析——场景不成立，用例

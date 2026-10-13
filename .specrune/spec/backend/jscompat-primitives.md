@@ -292,9 +292,6 @@ fmt.Println(jscompat.LowerCase("İstanbul"))
 
 | 项 | 现状 | 证据 |
 |---|---|---|
-| ~~`String` 的注释与代码不一致~~ **已失效（2026-10-05，`10-05-dead-code-cleanup`）** | 该函数零调用方、已删除，**锚点一并消失** | — |
-| ~~`mem` 里的三份逐字符等价副本~~ **已收敛（2026-10-05，`10-05-mem-adapter-dedup`）** | `ParseDate` / `isoFromTime` / `ISODatePrefix` —— 前者改为转发、`isoFromTime` 与随之孤立的 `isoMillisFormat` 已删除 | 见 req:backend/jscompat-primitives#duplicate-implementations |
-| ~~`mem/phase.go` 内联重写 ECMAScript 空白集~~ **已收敛（2026-10-05，`10-05-mem-adapter-dedup`）** | `isJSSpace` 已删除（`cli` 侧的 `isJSSpaceRune` 同），改调 `jscompat.IsSpace` | `jscompat.go:180` |
 | `LocaleCompare` 的两处已知差异 | 标点相对顺序、同字母大小写 | `jscompat.go:178-180` |
 | `UnitSlice` 代理对边界偏差 | 最多少一个字符 | `jscompat.go:143-146` |
 
