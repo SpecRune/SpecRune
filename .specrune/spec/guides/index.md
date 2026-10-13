@@ -84,6 +84,16 @@ the questions that get skipped under time pressure.
 ### Reviewing a Change
 
 - [ ] Is the finding verified against the code, or inferred from the diff?
+- [ ] **Is a rationale in the diff load-bearing?** A "because" in a comment, a spec line or
+      a commit body stops being your opinion once written and becomes the next reader's
+      fact — nothing marks it as unverified. If the change would be *wrong* when the premise
+      is false, check the premise (ten seconds of arithmetic, one grep, one run); don't let
+      it rest on sounding right. Real case (2026-10-13): a plan argued the summary line's
+      subtraction "puts assertion kinds in the wrong bucket", but `real` **is** the
+      complement of `IsExampleRef`, so `len(problems) - real == examples` identically. The
+      false premise propagated into two files and produced a phantom bug report before
+      arithmetic caught it. (The rewrite was still right — for the real reason: subtraction
+      depends on the implicit invariant that the problem set is partitioned in two.)
 - [ ] Does the diff contain refactors, formatting, or abstractions the task never asked for?
 - [ ] Do intentional simplifications carry a `ponytail:` comment naming the ceiling?
 - [ ] What happens when each new call fails — and would anyone notice?
@@ -124,6 +134,11 @@ lookalike stood in for the real thing:
 - [ ] Does every `file:line` you *inherited* still point where it claims? Assume
       previous spec text is stale until you ran the command.
 - [ ] Is every "still valid" claim (`继续有效` / `仍在用`) backed by a search you just ran?
+- [ ] **Is every "because" you just wrote backed by a check you just ran?** A rationale that
+      justifies a change is the one line a future reader is least able to doubt — it sits in
+      prose, attributed to nobody, and gets inherited into code comments and follow-up specs.
+      Anchors and "still valid" claims get checked above; the premise underneath them gets
+      checked too, or gets deleted. See the load-bearing test under **Reviewing a Change**.
 - [ ] Does each relative link in `.specrune/spec/` resolve to a file that exists?
 - [ ] For a package you documented, does the package list match the filesystem?
 
