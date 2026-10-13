@@ -41,8 +41,8 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 | `*_PROJECT_DIR`（`PI_`/`ZCODE_`/`CURSOR_`/`CODEBUDDY_`/`FACTORY_`/`GEMINI_`/`QODER_`/`KIRO_`/`COPILOT_`/`TRAE_`/`OPENCODE_`/`GROK_`/`KIMI_CODE_`/`CLAUDE_`） | `internal/trellis/platform.go` `platformProjectEnv` | host-native | 各宿主声明项目根的原生变量，常量间接读取（定向守护钉住 `PI_PROJECT_DIR` / `CLAUDE_PROJECT_DIR`）；表序敏感：`CLAUDE_PROJECT_DIR` 被多家宿主当兼容别名，必须最后检查 |
 | `HOME` / `APPDATA` / `XDG_DATA_HOME` | `internal/mem` | host-native | 平台数据目录定位 |
 | `OPENCODE_DB` / `DEVIN_DB_PATH` / `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` | `internal/mem` | host-native | 第三方会话库定位 |
-| `SPECRUNE_BIN` | `.pi/extensions/specrune/index.ts`、`.opencode/plugins/specrune.ts` | ts-side | 两个平台的扩展/插件定位 CLI 二进制（开发期覆盖）；**两个宿主都用它拉起~~常驻~~ `hook-serve` 子进程**（req:architecture#injection-bridge-process-shape；**进程形态以 req:architecture#bridge-no-cache 为准**：每次调用现开进程）——这是删掉 `SPEC_RUNE_SOCKET` 后唯一的二进制定位入口 |
-| `SPECRUNE_PLUGIN_DEBUG` | `.opencode/plugins/specrune.ts` | ts-side | `=1` 时把桥的启动/注入关键节点打到宿主 stderr——插件唯一的观测口。~~把握手~~（握手已删，req:architecture#daemon-rpc-retired） |
+| `SPECRUNE_BIN` | `.pi/extensions/specrune/index.ts`、`.opencode/plugins/specrune.ts` | ts-side | 两个平台的扩展/插件定位 CLI 二进制（开发期覆盖）；两个宿主都用它拉起 `hook-serve` 子进程（每次调用现开进程，req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache）——唯一的二进制定位入口 |
+| `SPECRUNE_PLUGIN_DEBUG` | `.opencode/plugins/specrune.ts` | ts-side | `=1` 时把桥的启动/注入关键节点打到宿主 stderr——插件唯一的观测口 |
 
 > v0.1.2：随 channel 运行时移除（req:scope#what-is-in-scope），`TRELLIS_CHANNEL_ROOT` /
 > `TRELLIS_CHANNEL_PROJECT` / `TRELLIS_CHANNEL_WORKER_IDLE_TIMEOUT` /
@@ -57,16 +57,10 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 - `index.ts` 在子代理 `context.compile` 路径上以 `{...process.env, SPECRUNE_REPO: root}`
   全量透传拉起 CLI——这意味着**新增任何 strip-in-test 变量时，剥离必须发生在 Go 测试侧**，
   扩展无法逐项过滤。
-- ~~**两个宿主的逐轮注入（`session.context` / `workflow.state`）不再每轮 spawn CLI**：扩展
-  / 插件各 spawn 一次 `specrune hook-serve` 子进程并复用其 stdin/stdout 帧管道。~~
-  **已废弃（2026-09-28，req:architecture#bridge-no-cache）**——**现在每次调用都 spawn 一个新进程**，「不再每轮 spawn」
-  的前提已被实测推翻，**进程形态以 req:architecture#bridge-no-cache 为准**。
-  桥子进程按 `SPECRUNE_BIN` 定位（与 req:cli-contract#env-contract-table 同一条目）。~~**为何不是直连套接字**：Pi 由
-  Node 启动，Node 在 Windows 上不支持 AF_UNIX（实测 EACCES），只有 Bun（OpenCode）
-  能直连。~~ **已消解（2026-09-27，req:architecture#injection-bridge-process-shape）**——两个宿主现在共用这一座 stdio 桥，
-  运行时差异不再是设计变量；`SPEC_RUNE_SOCKET` 随之删除（无套接字可覆盖）。
+- **两个宿主共用同一座 stdio 桥**：扩展 / 插件**每次调用都 spawn 一个新 `specrune hook-serve` 子进程**（req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache），
+  按 `SPECRUNE_BIN` 定位（与 req:cli-contract#env-contract-table 同一条目）。
 - OpenCode 插件（`.opencode/plugins/specrune.ts`）读取的项目自有变量：
-  `SPECRUNE_BIN`、`SPECRUNE_REPO`、`SPECRUNE_PLUGIN_DEBUG`（~~`SPEC_RUNE_SOCKET`~~ 已删）。
+  `SPECRUNE_BIN`、`SPECRUNE_REPO`、`SPECRUNE_PLUGIN_DEBUG`。
   TS 侧没有类型检查，错名会静默失效（插件曾把前两者写成 `SPEC_RUNE_BIN` /
   `SPECRUNE_REPO_ROOT`，两个覆盖入口形同不存在），因此由 req:cli-contract#env-guard-mechanism 的第 3 条守护。
 - 会话身份通过 shell 命令前缀注入（变量名必须是 Go 侧权威名
@@ -122,13 +116,10 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 - 未知子命令报错（UsageError，退出码 2）必须附该组完整子命令清单，使一次报错
   即可完成自我纠正，无需再敲一次裸命令。
 - 裸调用组名（如 `specrune task`）保持既有行为：usagef 报错并列出清单（退出码 2）。
-  `mem` / `snapshot` 裸调用等价于 list，是既有高频捷径，不属于帮助路径，维持不变
-  （~~`repo` / `subagent`~~ 已随各自命令族删除，2026-09-27/28）。
+  `mem` / `snapshot` 裸调用等价于 list，是既有高频捷径，不属于帮助路径，维持不变。
 - 单子命令族的帮助路径与组帮助对齐：`context` 的 `help` / `-h` / `--help` 打印用法、
-  退出码 0。
-  ~~`session` 裸调用与 `session help` / `-h` / `--help` 打印用法、退出码 0~~
-  **已随 req:sessions-memory#workspace-session-journal-read 变为双子命令族**（`record` + `log`）：其帮助路径按上文多子命令组条款
-  兑现——退出码 0 且输出覆盖全部子命令，`TestSessionHelpListsBothSubcommands` 钉住。
+  退出码 0。`session` 已是双子命令族（`record` + `log`，req:sessions-memory#workspace-session-journal-read）：
+  其帮助路径按上文多子命令组条款兑现——退出码 0 且输出覆盖全部子命令，`TestSessionHelpListsBothSubcommands` 钉住。
 - 帮助文本与子命令清单的一致性由测试锁死：清单加项而帮助漏改必须变红。
 - 已实现（有读点）的选项必须登记进所在命令的帮助（2026-10-06 补登记与别名
   清除的裁决记录见 req:cli-commands#option-registration-cleanup）：帮助查不到的选项等于不存在，而读点让它真生效——
@@ -156,10 +147,7 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 - 覆盖全部根命令：`init` / `context` / `inject` / `packages` / `specs` / `task` /
   `session` / `mem` / `snapshot` /
   `update` / `uninstall` / `ablate` / `restore` / `platforms` / `workflow` /
-  `version` / `help`，与 cli.go 的分发 switch 一一对应。~~`daemon` / `repo`~~ 已随
-  守护进程与仓库注册表删除（2026-09-27，req:architecture#daemon-rpc-retired / req:cli-commands#stale-repo-prune 墓碑）、~~`subagent`~~ 已随
-  看板子代理表删除（2026-09-28，req:architecture#bridge-degradation-contract）、~~`console`~~ 已随控制台删除
-  （v0.4.0，req:scope#what-is-in-scope 墓碑），**清单与帮助两侧同步删除**。
+  `version` / `help`，与 cli.go 的分发 switch 一一对应；**清单与帮助两侧必须同步**。
   实录：`platforms` 与 `workflow` 在 switch 有分支、根帮助却无条目，agent 从根帮助
   出发看不到它们。
 - 任务组段落覆盖 task 全部子命令（实录：漏 `set-base-branch`）。
@@ -172,53 +160,14 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 
 ---
 
-## IPC 参数完整性与自动提交的如实报告 {#ipc-payload-autocommit-reporting}
+## 自动提交的如实报告 {#ipc-payload-autocommit-reporting}
 
-> **2026-09-27 拆分说明（必读）**：本节标题里挂着一个已退役的对象，但它记的**不是同一件事**——
-> 前半（16.2「参数完整性」）随 IPC 一起消失，**后半（16.2「自动提交如实报告」）是
-> `autoCommitArchive` 在进程内谎报「✓ 已自动提交」的真 bug，与守护进程无关**。
-> **整节标废弃是错的**，故本节保留编号、只标废弃前半，并把后半改写为进程内契约。
-
-### 背景 {#ipc-payload-background}
-
-CLI 侧 task create 解析的 `--no-start` / `--force` / `--meta` 随 IPC 请求发出，但
-`ipc.TaskCreateParams` 缺这三个字段，daemon 的 `taskCreate` 重建 `CreateParams`
-时再度丢失——仓库外因拿不到身份、被 ContextKey 守卫兜住而不可见；在注入
-`TRELLIS_CONTEXT_ID` 的宿主里必现：`--no-start` 的任务仍自动绑定会话指针。
-archive 侧有同类问题：`session_auto_commit: false` 时 `autoCommitArchive`
-静默返回成功，CLI 打印「✓ 已自动提交」而实际什么都没提交。
-
-两个缺陷同根：**行为开关与状态报告在跨进程传递中丢失/失实**。代价不是崩溃，
-而是「工具说的」与「盘上的」不一致，后续决策建立在假报告上。
-
-**注意二者的处置不同**：前者是**传输层缺陷**（丢字段），跨进程自调用塌陷后
-**不再有传递过程，因而不再有丢失的可能**（req:architecture#daemon-rpc-retired）；后者是**报告层缺陷**（谎报），
-与传了多少层无关——**进程内一样会谎报**，故必须原样保留并改写。
+`autoCommitArchive` 曾对 `session_auto_commit: false` 静默返回成功、CLI 打印「✓ 已自动提交」
+而实际什么都没提交。**这是报告层缺陷（谎报），与传了多少层无关——进程内一样会谎报**，
+故必须原样保留并改写为进程内契约。代价不是崩溃，而是「工具说的」与「盘上的」不一致，
+后续决策建立在假报告上。
 
 ### 契约 {#ipc-payload-contract}
-
-**参数完整性（create 路径）——已废弃，2026-09-27**
-
-- ~~CLI create 解析的全部行为开关（`noStart` / `force` / `meta`）必须经 IPC 原样到达
-  `trellis.CreateTask`；daemon 重建 `CreateParams` 不得丢字段。今后新增参数时，ipc 结构体、
-  CLI params map、handler 透传、trellis 层四处必须同步。~~ **已废弃**——`internal/ipc` 与
-  `internal/daemon` 随守护进程删除，**跨进程自调用塌陷后这条契约的对象不复存在**：CLI create
-  现在**直接**调 `trellis.CreateTask`，参数从解析到使用**没有中间层**，丢字段在结构上不可能。
-  **留下的教训**：这条契约的价值不在「参数要传全」，而在「**每一层都要显式列出参数**」——
-  四处同步的要求正是层次过多（解析 → map → 结构体 → 重建）的症状。塌陷为一层后这条要求自动消失，
-  比逐条核对更彻底。
-- ~~`--no-start` 语义两路径同效：无论本地还是 daemon 路径，create 都不写任何会话指针；
-  仅当 NoStart 为假且身份可用时才自动绑定。~~ **已废弃**（「两路径」只剩一路）。**语义本身
-  继续有效**：`--no-start` 恒不写会话指针，仅当 NoStart 为假且身份可用时才自动绑定。
-- ~~同族审计：8 个 task 类 IPC 方法（create / start / current / finish / archive / list /
-  get / add-context）的 CLI 发送字段逐对核对，其余七个无缺口。~~ **已废弃**（无 IPC 方法面）。
-
-**自动提交如实报告（archive 路径）——继续有效，2026-09-27 改写为进程内契约**
-
-> **这一段不是 daemon 的附属品**：`autoCommitArchive` 在**进程内**就把
-> `session_auto_commit: false` 当成「已提交」返回，CLI 据此打印
-> 「✓ 已自动提交」——**删除守护进程、路径从两跳塌成一跳之后，这个谎报一模一样存在**。
-> 唯一的改动是措辞：不再需要「无论哪条路径」，因为**现在只有一条路径**。
 
 - `Committed` 只有在 `git commit` 真实成功时才可为 true。以下情形都按
   「未提交」报告：配置禁用自动提交、用户显式 `--no-commit`、无需提交
@@ -231,20 +180,12 @@ archive 侧有同类问题：`session_auto_commit: false` 时 `autoCommitArchive
 
 ### 守护机制 {#ipc-payload-guard}
 
-- ~~`internal/daemon` 解码层测试：构造含 `noStart` / `force` / `meta` 的 create 参数，
-  经 `decodeParams` 后断言三字段全部到位（锁 JSON tag 一环）。~~ **已废弃**（`internal/daemon`
-  整包删除，无 `decodeParams` 一环可锁）→ **改写为进程内等价断言**：`internal/cli` 侧端到端
-  测试直接断言「`task create --no-start` 不产生任何会话指针、`--force` / `--meta` 落到 task.json」，
-  覆盖到的是**同一条语义的唯一真实路径**（比旧的两跳断言更强：旧断言只证明「传过去了」，
-  新断言直接证明「落对了」）。
-- ~~`internal/daemon` 对 handler 的透传做源码文本断言（`p.NoStart` / `p.Force` / `p.Meta`）——
-  handler 依赖活的 server 实例，无轻量直调基建~~ **已废弃**（无 handler、无活 server）。
-  **不需要替代的文本断言**：文本断言存在的前提是「无轻量直调基建」，而塌陷为进程内直调后
-  **直调就是轻量的**——这正是本次退役顺带消掉的一类测试债。
+- `internal/cli` 侧端到端测试直接断言「`task create --no-start` 不产生任何会话指针、
+  `--force` / `--meta` 落到 task.json」——覆盖同一条语义的唯一真实路径（旧的两跳断言
+  只证明「传过去了」，它直接证明「落对了」）。
 - `internal/cli` 的 set-status 端到端测试公共入口设置
   `t.Setenv("TRELLIS_CONTEXT_ID", "")`，隔离 pi 等宿主注入的会话身份，
   `go test` 在任何 shell 里稳定全绿。
-- 本节按 §N 只追加规则新增。
 
 ---
 
@@ -299,7 +240,6 @@ archive 侧有同类问题：`session_auto_commit: false` 时 `autoCommitArchive
 - 不改命令语法、命令名与参数形态（req:cli-contract#cli-self-discovery-contract 契约原样）。
 - 不做全屏 TUI：交互组件 inline 渲染，不进入备用屏、不做常驻界面或进度条动画。
   （Bubble Tea 运行时本身随 req:cli-contract#cli-style-contract 修订引入，仅用于一次性问答。）
-- ~~不改 Web 控制台（req:cli-commands#console-detail-view）的样式体系~~ **对象已迁出（v0.1.4）：Web 前端不在本仓库，CLI 样式体系与控制台零耦合**（本条随之失去对象，保留留档）。
 - 不追求 TrueColor 精确品牌色——ANSI 语义码为主，颜色由终端主题最终呈现。
 
 ### 守护机制 {#cli-style-guard}
@@ -310,7 +250,6 @@ archive 侧有同类问题：`session_auto_commit: false` 时 `autoCommitArchive
 - ui 包单测：语义域→ANSI 码映射、符号 ASCII 回退表、子任务阵列渲染
   （含 0、部分、满、越界、无子任务边界）。
 
-本节按 §N 只追加规则新增。
 
 ---
 
