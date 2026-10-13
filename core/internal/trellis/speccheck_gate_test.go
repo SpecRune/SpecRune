@@ -108,9 +108,11 @@ func TestSpecCheckGateIsGreen(t *testing.T) {
 		}
 		fmt.Fprintf(&b, "  [%s] %s  %s\n", p.Kind, p.Ref, p.Message)
 	}
-	t.Fatalf("规格树存在 %d 条悬空引用——CI 闸门红线（req:consistency#spec-ref-check）。\n%s"+
+	t.Fatalf("规格树存在 %d 条真错误——CI 闸门红线（req:consistency#spec-ref-check）。\n%s"+
 		"以上共 %d 条：真错误 %d（闸门失败原因）、文档示例 %d（req:consistency#example-classification-exit-code 豁免，不计入）。"+
-		"修复规格文件里的悬空引用后重跑；全量分类视图也可用 "+
+		"真错误既可能是悬空引用（index-ref / path-ref / anchor-ref），也可能是判定为假的"+
+		"规格断言（assertion，req:spec-assertion#spec-assertion）——两类按上面逐条的"+
+		"[类型] 列区分。修好后重跑；全量分类视图也可用 "+
 		"`go run ./cmd/specrune specs --check` 查看。",
 		len(real), b.String(), len(problems), len(real), len(problems)-len(real))
 }
