@@ -82,6 +82,90 @@ func TestSpecsCheckReportsDanglingWithExitOne(t *testing.T) {
 	}
 }
 
+// 断言判假在两条通道上得到**同一个答案**（req:cli-contract#house-rule-exit-code +
+// req:spec-assertion#spec-assertion-reporting）：
+//
+//  1. 退出码：文本与 --json 都是 1。--json 只换载荷编码、不换判定内容——判假
+//     在 --json 下返回 0 的话，CI 走 --json 就是绿灯，而矛盾的那条通道没有报错
+//     会提醒任何人。
+//  2. 汇总三分类：断言判假必须落在「真错误」桶并单独报出条数，绝不能被算进
+//     「文档示例」——那个桶的语义是「解析不出是应该的」，断言判假是**判定为假**。
+//
+// 夹具刻意同时放一条 path-example 与一条判假断言：两条都出现时，三分类的三个数
+// 才对得上（真错误 1 / 断言判假 1 / 文档示例 1）。只放判假断言的话，「文档示例」
+// 恒为 0，减法与计数两条路线给出同一个数，判据就退化成摆设。
+func TestSpecsCheckAssertionRefutedSameExitCodeInBothModes(t *testing.T) {
+	root, app := initProject(t)
+	if err := os.RemoveAll(filepath.Join(root, ".specrune", "spec")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile := func(rel, body string) {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 一条文档示例（归档占位）：它证明「文档示例」桶是独立的一类，不是残差。
+	writeFile(".specrune/spec/backend/index.md", "# Backend\n\n## Guidelines Index\n\n"+
+		"| 文件 | 覆盖 |\n|------|------|\n| [disk](./disk-format.md) | 磁盘 |\n")
+	writeFile(".specrune/spec/backend/disk-format.md", "# 磁盘\n\n归档落在 `archive/<YYYY-MM>/`。\n")
+	// 一条判假断言：目标里只有 1 处，断言写 2。
+	writeFile(".specrune/spec/requirements/scope.md",
+		"# 行为权威\n\n## 契约 {#contract}\n\n```assert\nhas-count core/a.go {task} 2\n```\n")
+	writeFile("core/a.go", "package a\n\n// {task}\n")
+
+	// 文本模式
+	var out strings.Builder
+	app.Stdout = &out
+	err := app.cmdSpecs([]string{"--check"})
+	var se *silentExit
+	if !errors.As(err, &se) || se.code != 1 {
+		t.Fatalf("断言判假在文本模式应返回 silentExit(1)，实际 %v", err)
+	}
+	text := out.String()
+	if !strings.Contains(text, "[assertion]") || !strings.Contains(text, "core/a.go") {
+		t.Fatalf("断言判假必须逐条出现在输出里: %s", text)
+	}
+	for _, want := range []string{"真错误 1", "断言判假 1", "文档示例 1"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("汇总行缺 %q（判假落进「文档示例」桶即标签说谎）: %s", want, text)
+		}
+	}
+
+	// --json 模式：退出码必须与文本模式**一致**（house rule），且总数可读（R1.2）。
+	out.Reset()
+	app.Stdout = &out
+	err = app.cmdSpecs([]string{"--check", "--json"})
+	if !errors.As(err, &se) || se.code != 1 {
+		t.Fatalf("断言判假在 --json 下也必须 silentExit(1)，实际 %v", err)
+	}
+	var parsed struct {
+		Problems []struct {
+			Kind string `json:"kind"`
+			Ref  string `json:"ref"`
+		} `json:"problems"`
+		AssertionCount int `json:"assertionCount"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out.String())), &parsed); err != nil {
+		t.Fatalf("--json 应输出单行 JSON: %v\n%s", err, out.String())
+	}
+	if parsed.AssertionCount != 1 {
+		t.Errorf("assertionCount 应为 1（审计「断言被批量删除」的分母），实际 %d", parsed.AssertionCount)
+	}
+	var sawAssertion bool
+	for _, p := range parsed.Problems {
+		if p.Kind == "assertion" && p.Ref == "core/a.go" {
+			sawAssertion = true
+		}
+	}
+	if !sawAssertion {
+		t.Errorf("--json 的 problems 里应有 kind=assertion 的条目: %+v", parsed.Problems)
+	}
+}
+
 // req:consistency#example-classification-exit-code 的退出码契约：示例**照样逐条输出**，但退出码只由真错误决定。
 // 判据「输出里有示例 + 退出码 0」缺一不可——只看退出码会让「已分类」退化成
 // 「已隐藏」，那样连审计都做不了。

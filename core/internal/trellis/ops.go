@@ -462,11 +462,17 @@ func designAlternativesProblem() string {
 // designAlternativesGuidance 是 task start 拒绝时补的三行修复指引。
 //
 // 与既有清单闸门同形：首行说问题，其余每行 `\n  ` 缩进，末段给校验命令。
+//
+// **「写什么」不许进标题。** 指引一度给出 `## 备选方案（否决了哪些做法 + 为什么）`，
+// 而闸门对尾部括号的唯一放宽是「注记本身也是另一个别名」（双语双锚）——这个注记不是
+// 别名，照抄指引写出来的标题会被同一道闸门判红：agent 改写成裸标题通过，下一个人
+// 又从指引抄回括号形态，于是标题在两种写法之间来回翻。说明留在正文行，标题只留锚点。
 func designAlternativesGuidance(ref string) string {
 	return "\n" +
 		"  有 design.md 说明这个任务有真实技术决策；只写结论，下一个会读的人\n" +
 		"  只能看到做了什么，看不到为什么不是别的做法。\n" +
-		"  修复:  在 " + ref + "/" + FileDesign + " 加一节 ## 备选方案（否决了哪些做法 + 为什么）\n" +
+		"  修复:  在 " + ref + "/" + FileDesign + " 加一节 ## 备选方案\n" +
+		"        （正文写清：否决了哪些做法、为什么否决）\n" +
 		"  校验:  specrune task validate " + ref
 }
 

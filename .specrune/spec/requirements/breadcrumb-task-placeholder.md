@@ -28,10 +28,16 @@ req:injection-runtime#shell-ticket-incidental-findings 记的缺陷：`workflow.
 builder 之前：`strings.ReplaceAll(body, "{task}", in.TaskID)`，仅在
 `in.TaskID != ""` 时执行。**不新增参数、不改调用方**——`TaskID` 已在参数里。
 
-**R2 模板与安装副本都不改。** 三处副本共 16 处字面量逐字保留：native 6 处
-（`scaffold.go` 的 6 个块）、tdd 4 处（`workflowtemplates.go`）、安装副本
-`.specrune/workflow.md` 6 处。安装副本是存量仓库的读取来源，改它反而会让存量
-与模板不一致。
+**R2 模板与安装副本都不改。** 三处副本（native 模板 / tdd 模板 / 安装副本
+`.specrune/workflow.md`）里的 `{task}` 字面量**逐字保留**，逐处的处数由本块的
+规格断言判定（req:spec-assertion#spec-assertion）。安装副本是存量仓库的读取来源，
+改它反而会让存量与模板不一致。
+
+```assert
+has-count core/internal/trellis/scaffold.go {task} 6
+has-count core/internal/trellis/workflowtemplates.go {task} 4
+has-count .specrune/workflow.md {task} 6
+```
 
 **R3 空 `TaskID` 时保留槽位。** 不替换、不填空串，原样输出 `{task}`（裁决 3）。
 这条要有独立用例，不能靠「正常路径测不到」蒙混：`no_task` / `delegated` 两块
@@ -49,21 +55,22 @@ builder 之前：`strings.ReplaceAll(body, "{task}", in.TaskID)`，仅在
 **记为同族欠账，另立任务**。
 
 **`<task>` 是另一种形态，不在 R1 的替换范围内。** `completed` / `canceled` 块的
-命令示例里另有 `<task>` 形态的引用（各 1 处与 4 处，三处副本同形），R1 只替换
-`{task}`，所以这些 `<task>` 填值后仍是原样交给模型。两点记录：其一，**16 处的
-计数不含 `<task>`**，`{task}` 每块恰好 1 处；其二，`<task>` 与 `{task}` 不是同
-一个东西——前者是上游命令示例里写给人看的读法（模型能从前一句的 `Task: <id>` 推出
-该填什么），后者是渲染槽位。本节不裁决要不要替换它，**先记为边界**；真要替换
-是另一个决策（会改变交付给模型的命令原文），不在 R1/R2 内。
+命令示例里另有 `<task>` 形态的引用（三处副本同形，逐处口径见
+[workflow-templates.md](../../backend/workflow-templates.md) 的表），R1 只替换
+`{task}`，所以这些 `<task>` 填值后仍是原样交给模型。两点记录：其一，**R2 的
+断言只数 `{task}`、不含 `<task>`**，`{task}` 每块恰好一处；其二，`<task>` 与
+`{task}` 不是同一个东西——前者是上游命令示例里写给人看的读法（模型能从前一句的
+`Task: <id>` 推出该填什么），后者是渲染槽位。本节不裁决要不要替换它，**先记为
+边界**；真要替换是另一个决策（会改变交付给模型的命令原文），不在 R1/R2 内。
 
 ### 守护机制 {#task-placeholder-guard}
 
 - **逐块而非逐状态**：`planning` / `in_progress` / `completed` / `canceled`
   与两个 inline 变体各自一条用例，断言渲染产物里不含 `{task}` 且带出了真实的
   任务引用。只测一个状态正是台账 N15 记的成因（test-thinking §3b）。
-- **模板未变的回归断言**：三处副本各自的 `{task}` 字面量处数（6 / 4 / 6）与
-  槽位行原文逐字钉住。这条守的是**另一种修法**——把整行删掉同样能让渲染产物
-  干净，但会让模板偏离上游；有了它那种修法会当场变红。
+- **模板未变的回归断言**：三处副本各自的 `{task}` 字面量**逐字未变**（逐处处数
+  由本块的规格断言判定，见 R2），且槽位行原文被钉住。这条守的是**另一种修法**——
+  把整行删掉同样能让渲染产物干净，但会让模板偏离上游；有了它那种修法会当场变红。
 - **`no_task` / `delegated` 的反向断言**：整块渲染产物逐字等于「首行 + 模板块
   正文」，且任务引用不得进正文。刻意传非空 `TaskID`——无条件往正文插引用的
   错误写法只在这个组合下才现形。
