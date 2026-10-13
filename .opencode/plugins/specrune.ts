@@ -589,7 +589,7 @@ async function injectContext(
   }
 }
 
-// parseTaskSubcommands 从 shell 命令串里识别会话敏感的 task 子命令。
+// parseTicketCommands 从 shell 命令串里识别会话敏感的 specrune 命令。
 //
 // 这是 shell 票据的写端。存在理由是实测结论（见 Go 侧 active.go 的票据注释）：
 // **没有任何被调研的平台会把会话 id 导出到 shell 子进程**——OpenCode 也是。
@@ -597,21 +597,28 @@ async function injectContext(
 // 哪个会话，任务指针写不到 `opencode_<sessionID>` 名下，注入就永远不会发生。
 // 钩子恰好在 shell 命令执行**前**触发，这里是唯一能桥接的时机。
 //
-// 只认显式 `specrune task start/current/finish`（带路径前缀与 .exe 后缀也认）；
-// 解析不出任务引用的 start 不写——票据侧 taskRefsMatch 对空引用本来也判不中。
+// 只认显式 `specrune task start/current/finish` 与 `specrune session record`
+// （带路径前缀与 .exe 后缀也认）；解析不出任务引用的 start 不写——票据侧
+// taskRefsMatch 对空引用本来也判不中。
+//
+// `session record` 在名单里：记录头的 session / platform / task 全靠会话身份，
+// OpenCode 不注入环境变量、也不把会话 id 交给 shell 子进程，票据是它唯一的
+// 通道。少了它，OpenCode 下每条记录都写不出身份（Pi 走注入变量因而正常）。
 //
 // 路径前缀不是可选项：Windows 上二进制叫 specrune.exe，且 agent 几乎总是用
 // 相对路径调它（bin\specrune.exe）。原正则只认裸 `specrune`，于是 Windows 上
 // 票据桥**从未生效过**——`task start` 一律走降级模式、指针绑不上。症状是
 // 「OpenCode 绑不上 session」，与 worktree 缺陷表象相同，两个问题极易互相掩盖。
-function parseTaskSubcommands(command: string): Array<{ name: string; task_ref?: string }> {
+function parseTicketCommands(command: string): Array<{ name: string; task_ref?: string }> {
   const out: Array<{ name: string; task_ref?: string }> = [];
-  const re = /\b(?:[^\s;&|]*[\\/])?specrune(?:\.exe)?\s+task\s+(start|current|finish)\b(?:\s+([^\s;&|]+))?/g;
+  const re =
+    /\b(?:[^\s;&|]*[\\/])?specrune(?:\.exe)?\s+(?:task\s+(start|current|finish)|session\s+(record))\b(?:\s+([^\s;&|]+))?/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(command)) !== null) {
-    const name = m[1];
+    const name = m[1] ?? m[2];
+    if (!name) continue;
     if (name === "start") {
-      const ref = m[2];
+      const ref = m[3];
       if (!ref || ref.startsWith("-")) continue;
       out.push({ name, task_ref: ref });
     } else {
@@ -632,7 +639,7 @@ function writeShellTicket(ev: ToolEvent, repoRoot: string): void {
     if (ev.tool !== "shell" || !ev.sessionID) return;
     const input = ev.input as { command?: string; workdir?: string } | undefined;
     if (!input?.command) return;
-    const subs = parseTaskSubcommands(input.command);
+    const subs = parseTicketCommands(input.command);
     if (subs.length === 0) return; // 没有会话敏感的命令就不需要桥接
     // 非 SpecRune 仓库不落任何文件：不能因为装了 OpenCode 就在每个项目里
     // 制造 .specrune/。
