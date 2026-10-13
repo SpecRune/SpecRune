@@ -1,8 +1,8 @@
 # SpecRune × 上游 Trellis 功能对比清单
 
 > 对比对象：[mindfold-ai/Trellis](https://github.com/mindfold-ai/Trellis)（对标基线 v0.6.17 / v0.7.0-beta，AGPL-3.0）
-> SpecRune 基线：v0.4.0（行为规格层 `.specrune/spec/requirements/`，2026-10-06 代码校准，含 req:cli-commands#upgrade-command 自更新、req:subagents#subagent-transport-compat 双运输层、req:task-lifecycle#task-cancel-and-setmeta/req:task-lifecycle#terminal-state-done-merge 终态语义、req:cli-contract#task-validate-exit-code/req:scope#manifest-template-diff 校验与清单差集）
-> 整理日期：2026-10-06（初版 2026-09-27；2026-09-28 校准到 req:architecture#injection-bridge-percall/req:injection-runtime#per-round-session-snapshot；本次推到 v0.4.0 终态）
+> SpecRune 基线：v0.5.3+（行为规格层 `.specrune/spec/requirements/`，2026-10-13 代码校准，含 req:cli-commands#upgrade-command 自更新、req:subagents#subagent-transport-compat 双运输层、req:subagents#codex-host-integration 第四宿主、req:task-lifecycle#task-cancel-and-setmeta/req:task-lifecycle#terminal-state-done-merge 终态语义、req:cli-contract#task-validate-exit-code/req:scope#manifest-template-diff 校验与清单差集、req:spec-assertion#spec-assertion 第六类检查、req:consistency#index-orphan 孤儿检测、req:write-time-conflict#write-time-contract 写入冲突闸门）
+> 整理日期：2026-10-13（初版 2026-09-27；2026-09-28 校准到 req:architecture#injection-bridge-percall/req:injection-runtime#per-round-session-snapshot；2026-10-06 推到 v0.4.0 终态；本次推到 v0.5.3+，主变更是宿主 2→4 与 `specs --check` 三类→六类）
 >
 > **2026-10-09 路径口径更新：** SpecRune 元数据根已由 `.trellis/` 改为 `.specrune/`
 > （req:engineering#metadata-root-rename，任务 `10-09-journal-to-session-migration`）。下文 SpecRune 侧凡指
@@ -10,16 +10,29 @@
 > （含 `~/.trellis/`、上游 `.trellis/scripts/`、`.trellis/workflows/` 等）保持 `.trellis`
 > 不变。旧 journal 已由 `import` 一次性迁移为逐会话记录（req:sessions-memory#journal-to-session-conversion），运行期读侧收敛为单代（req:sessions-memory#read-side-single-generation）。
 
-## 2026-10-05 Codex 接入补记
+## 2026-10-13 宿主扩到四个的补记
 
-下文主体保留 2026-09-28 的历史对比口径，不代表当前功能全量验收。
-本分支只更新 Codex 接入结论：SpecRune 增加第三种宿主适配、`init --codex`、
-项目 `.codex/hooks.json` 与三个代理 TOML，并纳入 update/uninstall/ablate/restore。
-真实 Codex 的信任、父子身份与长输出恢复尚待宿主验收。
+**四个宿主各走各的桥，不是四宿主共用一座**——这是本段唯一要防误读的地方：
 
-“桥”指 Pi/OpenCode 插件到 Go 的 `HookBridge → hook-serve` 帧协议；
-Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务。
-这项接入并不代表已实现上游所有平台能力。当前契约与验证边界见
+| 宿主 | 注入桥 | 事件适配 |
+|---|---|---|
+| Pi | `specrune hook-serve`（stdio 帧协议） | 扩展 `session_start` / `before_agent_start` |
+| OpenCode v2 | `specrune hook-serve`（同上，共用） | 插件 `session.context` / `workflow.state` |
+| Claude Code | `specrune hook-claude` | `.claude/settings.json` 事件 hooks（`HookCommand` 常量钉死，`ccplatform/embed.go:63`） |
+| Codex | `specrune codex-hook` | `.codex/hooks.json` 原生事件（单事件 JSON 输入输出） |
+
+四条路径**复用同一套 Go 业务**（上下文编译、快照、预算、熔断），差别只在事件外壳。
+Pi 与 OpenCode 是唯一真正共用 `hook-serve` 帧桥的一对；把 Claude Code / Codex 也说成
+「走 hook-serve」是错的——它们各有专用适配命令。
+
+宿主接入按时间：Pi / OpenCode（v0.1.1）→ Claude Code（2026-09-30 `ccplatform`，
+当时代码注释自称「第三平台」）→ Codex（2026-10-05 起，2026-10-07 接入原生 hooks）。
+四个平台经 `RegisterPlatform` 自注册（`core/internal/trellis/platform_registry.go`），
+ID 字典序维护、撞号 panic——安装、模板表、勾选框、旗标、`platforms` 展示全部从
+registry 派生，不再各写一份 switch。
+
+Codex 的宿主侧仍有未验收项：hooks 需用户在 `/hooks` 审阅信任，故
+`DefaultOn()` 为 false（不随 init 一次回车全装）。当前契约与验证边界见
 [req:subagents#codex-host-integration](../.specrune/spec/requirements/subagents.md#codex-host-integration)。
 
 ## 0. 口径与判定符号
@@ -27,7 +40,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 项 | 说明 |
 |---|---|
 | 上游侧依据 | 官方文档站 `docs.trytrellis.app`（2026-09-27 读取：`index` / `start/everyday-use` / `advanced/{multi-platform,architecture,configuration,channel,custom-agents,custom-spec-template-marketplace,roadmap,appendix-b}` / `beta/advanced/{dynamic-spec-loading,dynamic-workflow-switching,custom-workflow}` / `skills-market/mem-recall`）、官方 `README.md`，以及本仓行为规格层（`.specrune/spec/requirements/`）req:scope#upstream-status 的 2026-09-23 实测数据。**未克隆上游源码**（clean-room，见 req:scope#why-rewrite-not-fork），故上游侧结论限于「公开文档所声明的行为」，不保证与实现逐字一致。 |
-| SpecRune 侧依据 | 行为规格层 `.specrune/spec/requirements/`（v0.4.0；注入链终态以 req:architecture#injection-bridge-percall 的 per-call 改写为准，req:injection-chain#injection-budget-tiers 描述「常驻 + 缓存」的段落已被 req:architecture#bridge-no-cache 整体作废；控制台整层以 req:scope#goals / req:scope#what-is-in-scope 的 v0.4.0 修订为准）+ `core/internal/cli` 命令面实测枚举（本次逐条跑过 `--help` / `task help` / `platforms` / `specs --check`，并探过 `set-status done`、`console`、`subagent` 三条已消失或已改口的面）+ `.specrune/config.yaml` 实铺内容 + `.github/workflows/ci.yml` 实际门禁步骤。 |
+| SpecRune 侧依据 | 行为规格层 `.specrune/spec/requirements/`（v0.5.3+；注入链终态以 req:architecture#injection-bridge-percall 的 per-call 改写为准，req:injection-chain#injection-budget-tiers 描述「常驻 + 缓存」的段落已被 req:architecture#bridge-no-cache 整体作废；控制台整层以 req:scope#goals / req:scope#what-is-in-scope 的 v0.4.0 修订为准）+ `core/internal/cli` 命令面实测枚举（本次逐条跑过 `--help` / `task help` / `platforms` / `specs --check`，并探过 `set-status done`、`console`、`subagent` 三条已消失或已改口的面）+ `.specrune/config.yaml` 实铺内容 + `.github/workflows/ci.yml` 实际门禁步骤。**上游侧本次未重读**：见 §6.3，2026-10-13 复核确认上游自 2026-09-29 起无提交、npm dist-tags 逐字未变，故上游各列沿用 2026-09-27 读取的文档结论。 |
 | ✅ | 双方都有，且能力大致等价 |
 | 🟡 | 部分覆盖 / 形态不同 / 覆盖面明显更窄 |
 | ❌ | 上游有、SpecRune 无 |
@@ -42,11 +55,11 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 
 | 维度 | 结论 |
 |---|---|
-| **工程基座** | SpecRune 全面占优：单静态二进制（无 Node/Python 运行时）、注入链为 stdio 帧管道（每调用现开一个 `hook-serve` 子进程、用完即毁，父子同生共死，三平台统一）。代价是二进制 5–12MB、平台覆盖从 22 降到 2。 |
+| **工程基座** | SpecRune 全面占优：单静态二进制（无 Node/Python 运行时）、注入链为 stdio 帧管道（每调用现开一个桥子进程、用完即毁，父子同生共死）。代价是二进制 5–12MB、平台覆盖从 22 降到 4。 |
 | **注入正确性** | SpecRune 占优：前缀逐字节稳定、稳定段/易变段二分、零条目门控、取消会话身份推断、注入体量 15KB 硬上限、稳定段不采集 git（req:injection-runtime#stable-segment-no-git，实测 466ms → 33ms）。上游在这几处有已登记的 issue（#595 / #573 / #608 / #511 / #415）。 |
 | **可观测性** | SpecRune 独有：注入快照回放/diff（子代理快照 + 逐轮会话快照，`snapshot list/show/diff` 三个子命令）、workspace 会话时间线注入（`## RECENT SESSIONS`，462 字节）+ `session log` 下钻。**只读控制台 API 已在 v0.4.0 整体删除**（fork 改 Rust 直读 `.specrune/`），本仓库现在零网络服务面——这一格从「HTTP + SSE 看板」缩成「CLI + 快照文件」。上游注入过程仍是纯黑盒。 |
 | **CLI 工程面** | SpecRune 独有：帮助自发现契约、根帮助意图路由、输出样式体系与环境变量契约、**退出码只由判定结果决定**（`specs --check` req:consistency#example-classification-exit-code 与 `task validate` req:cli-contract#task-validate-exit-code 两条命令同一条 house rule，`--json` 不豁免）、`specs --check` 引用 CI 闸门。上游无对应机制。 |
-| **覆盖面** | SpecRune 明显落后：22 平台配置化 → 2；动态规范加载、workflow 变体库 + 优先级链、自定义子代理/技能/命令/钩子、模板 marketplace 均无。 |
+| **覆盖面** | SpecRune 明显落后：22 平台配置化 → 4；动态规范加载、workflow 变体库 + 优先级链、自定义子代理/技能/命令/钩子、模板 marketplace 均无。 |
 | **多 agent 协作** | 上游 channel 运行时（13 个子命令）远强于 SpecRune；SpecRune 已整体移除该能力（v0.1.2，理由为零使用），只剩主会话派发子代理。 |
 | **生态** | 上游有 marketplace（spec 模板 registry + 技能目录 + 社区）；SpecRune req:scope#explicitly-not-in-scope 明确不做。 |
 | **最需要复核的一条** | req:injection-chain#spec-layering-and-injection 裁决「上游没有自动匹配机制」时，依据的是 0.6 线。上游 0.7 beta 已引入 **Dynamic Spec Loading**（spec frontmatter `paths` + 触碰文件时注入 + 首次变更阻断握手）。该裁决的论据已过期，见 §6.1。 |
@@ -64,7 +77,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 首次 init 交互 | 开发者身份（默认取 git user）、已初始化三选一菜单 | 同语义；额外有 monorepo 探测确认（go.work / pnpm-workspace / workspaces / .gitmodules），req:scope#what-is-in-scope | ✅ |
 | 引导任务 | `00-bootstrap-guidelines` | 同名任务 + prd 内置「模板是候选起点不是契约」显式去模板指令与 index.md 同步要求（req:injection-runtime#bootstrap-instruction-removal） | ⬆ |
 | spec 模板来源 | init 写 `frontend/` `backend/` `guides/` 空占位；更多模板走 marketplace | 按项目类型分派候选模板集，`guides/` 预填 | 🟡 |
-| 平台选择面 | 22 个平台 flag（`--cursor --opencode --codex …`） | `--platform` / `--opencode`，交互多选框 | ❌ |
+| 平台选择面 | 22 个平台 flag（`--cursor --opencode --codex …`） | 4 个平台 flag（`--pi` / `--opencode` / `--claude` / `--codex`）+ `--platform` 单选（存量路径），交互多选框从 registry 派生 | ❌ |
 | 幂等重跑 | 支持 | 支持；`.specrune/spec/` 预存在时整块跳过（视为用户领地，`--force` 也不例外） | ⬆ |
 | 版本与模板指纹 | `.trellis/.version` + `.trellis/.template-hashes.json` | `.specrune/.version` + `.specrune/.template-hashes.json`（同义，根名随 req:engineering#metadata-root-rename 改名） | ✅ |
 
@@ -77,7 +90,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 零条目门控 | 无（#573：大量任务在无规范上下文下运行） | `task start` 报错拒绝，`--allow-empty-context` 显式 bypass | ⬆ |
 | 注入载体 | 宿主 hook / extension 调 Python 脚本，1500ms 缓存打补丁 | Go 侧编译（进程内，跨进程自调用已塌陷）；Pi 侧稳定内容进 `systemPromptOptions.sections`，易变内容走 append-only 消息 | ⬆ |
 | 前缀缓存稳定 | 无保证（#595） | 稳定段/易变段二分 + 哨兵标记，字节稳定为硬约束（req:injection-chain#injection-pipeline-hard-constraints） | ⬆ |
-| 逐轮取上下文成本 | 每轮 spawn Python 子进程 | 两个宿主共用 stdio 帧管道；每次调用现开一个 `specrune hook-serve` 子进程、用完即毁（不做逐轮复用，req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache）；预算按方法分档 800ms / 200ms（req:architecture#bridge-budget-tiers） | ⬆ |
+| 逐轮取上下文成本 | 每轮 spawn Python 子进程 | 每次调用现开一个桥子进程、用完即毁（不做逐轮复用，req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache）；Pi 与 OpenCode 共用 `specrune hook-serve`，Claude Code 走 `hook-claude`、Codex 走 `codex-hook`；预算按方法分档 800ms / 200ms（req:architecture#bridge-budget-tiers） | ⬆ |
 | 动态规范加载 | 0.7 beta 有：spec frontmatter `paths` 匹配，触碰文件时投递；`spec_injection` 预算 + 刷新窗口 + 首次变更阻断握手 | 无 | ❌ |
 | 注入预算 | `max_spec_chars` / `max_total_chars` / `refresh_window_seconds` | `context_injection.max_file_bytes` / `max_artifact_bytes` / `max_total_bytes` | ✅ |
 | 逐轮 workflow-state 面包屑 | `UserPromptSubmit` hook 注入 `[workflow-state:*]` | `workflow.state` 经 `specrune hook-serve` 桥（每次调用现开一个进程）+ `prompt_injection.skip_keyword` 逃生阀 | ✅ |
@@ -111,7 +124,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 能力 | 上游 Trellis | SpecRune | 判定 |
 |---|---|---|---|
 | workspace journal 写侧 | `.trellis/workspace/<dev>/journal-N.md` + `add_session.py` + 自动提交 + `max_journal_lines` 轮转 | 同（`session record`，进程内直调），另补 `--content-file` / `--stdin` / `--commit-subject` / `--idempotency-key` | ✅ |
-| workspace journal 读侧 | 文档宣称「AI 知道你昨天干了什么」，但 `session_context.py` 同款缺口——journal 基本只写不读 | **有**（req:sessions-memory#workspace-session-journal-read）：`specrune session log` 下钻（`-n` / `--grep` / `--session` / `--json`，排序按记录 `created`（req:sessions-memory#read-side-single-generation 单代），退出码 0/1/2 三分）+ 逐轮 stable 面注入 `## RECENT SESSIONS` 段（实测 462 字节，只挂最新一条的 `next:`，不注入 `### Summary` 正文；`default` 面逐字节不变） | ⬆ |
+| workspace journal 读侧 | 文档宣称「AI 知道你昨天干了什么」，但 `session_context.py` 同款缺口——journal 基本只写不读 | **有**（req:sessions-memory#workspace-session-journal-read）：`specrune session log` 下钻（`-n` / `--grep` / `--session` / `--json`，排序按记录 `created`（req:sessions-memory#read-side-single-generation 单代），退出码 0/1/2 三分）+ **`--timeline` 升序紧凑单行视图**（`<日期> <#编号> <状态> <标题>`，与注入 stable 段走 `trellis.RenderTimelineLines` 同一份实现，不另写一套，req:sessions-memory#timeline-view-contract）+ 逐轮 stable 面注入 `## RECENT SESSIONS` 段（实测 462 字节，只挂最新一条的 `next:`，不注入 `### Summary` 正文；`default` 面逐字节不变） | ⬆ |
 | `mem` 子命令 | `list` / `search` / `context` / `extract` / `projects` | 同五个，参数形态基本一致 | ✅ |
 | `mem` 平台来源 | Claude Code / Codex / Devin CLI / Grok / OpenCode / Pi / ZCode（7） | **完全重合的同 7 家**（claude / codex / grok / opencode / pi / zcode / devin），JSONL + 纯 Go SQLite | ✅ |
 | `mem` 的平台盲区 | 未在文档中逐平台标注 | OpenCode 会话表无 `task.py` 边界事件，`--phase` 对其告警并返回全量；其余 6 家支持切片 | ⬆ 更诚实 |
@@ -128,6 +141,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 |---|---|---|---|
 | 三个子代理 | `trellis-research` / `implement` / `check`（18 平台真子代理，Kilo/Antigravity/Devin inline） | 同三角色，Pi 进程内派发，**运输层可插拔**：`SubagentTransport` 接口挂两个完整适配器——GG（`@gotgenes/pi-subagents`，`Symbol.for` 服务接缝，**每次派发现场探测、禁止缓存**）与 NB（`pi-subagents`，版本化 RPC `request/reply` + `ready` 广播，正探测结果按会话缓存、负结果不缓存）。`pi-subagents-lite` 与裸装**报错引导**，不做内建兜底（req:subagents#subagent-transport-compat） | ⬆ |
 | 派发上下文供给 | hook 注入或 pull-based prelude（JSONL → prd → design → implement） | `context compile` 一次编译（异步 CLI）+ 进程内 spawn，编译—派发两步模型（req:injection-chain#subagent-dispatch） | ✅ |
+| research 车道台账 | 无 | 两条新根命令（v0.5.x 新增）：`dispatch <slug>` 派发前落底单（`.dispatch/`，把「塞给调查员什么」写成文件），`--package` 主题优先装配；`doctor [--json] [--fix]` 校验 research 证据卡与 manifest 引用。底单还承担**两本账闭环**——裸 `context compile` 自动采用本任务最近一张带信号底单的有效优先集并在 `Warnings` 标明来源，显式声明优先、底单不覆盖人的决定（req:injection-chain#research-package-priority） | ⬆ |
 | 失败呈现 | 退出码会说谎（#625 / #626） | 接口只出口 `completed / failed / aborted / timeout` 四值，非 `completed` 一律 `isError: true`；两侧终态词表各自归一（GG 七值含 `steered`，`steered` 是终态非错误；NB 读顶层 `state` + 结果集 + 进程退出证明作底，且 `success:true` **不作**成功证据）（req:subagents#transport-adapter-seam、req:subagents#transport-state-normalization） | ⬆ |
 | 角色工具集 | 平台 agent frontmatter `tools` | `.pi/agents/specrune-*.md` frontmatter 声明，pi-subagents 原生加载，本仓不重复维护 | ✅ |
 | 递归闸门 | 弱（环境变量） | `parentSession` 会话头字段，判定宁漏关不误关 | ⬆ |
@@ -140,8 +154,8 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 
 | 能力 | 上游 Trellis | SpecRune | 判定 |
 |---|---|---|---|
-| 平台数量 | 22 个配置化平台 + 任意读 `.agents/skills/` 的 agent | 2 个深度集成宿主（Pi、OpenCode v2）+ CLI 核心平台无关 | ❌ 覆盖面差 10 倍 |
-| 资产形态 | 每平台 hooks / agents / commands / skills / prompts（25 个适配器、226 个模板文件） | `.pi/{extensions,agents,prompts,settings.json}`、`.opencode/{plugins,agents,commands}`、共享根 `.agents/skills` | 🟡 |
+| 平台数量 | 22 个配置化平台 + 任意读 `.agents/skills/` 的 agent | **4 个深度集成宿主**（Pi、OpenCode v2、Claude Code、Codex）+ CLI 核心平台无关；平台经 `RegisterPlatform` 自注册（ID 字典序、撞号 panic），安装 / 模板表 / 勾选框 / 旗标 / 展示全部从 registry 派生 | ❌ 覆盖面差 5 倍 |
+| 资产形态 | 每平台 hooks / agents / commands / skills / prompts（25 个适配器、226 个模板文件） | `.pi/{extensions,agents,prompts,settings.json}`、`.opencode/{plugins,agents,commands}`、`.claude/{settings.json,agents,commands,skills}`、`.codex/{hooks.json,agents}`、共享根 `.agents/skills`（9 个 `specrune-*` 技能，不分平台各落一份） | 🟡 |
 | 能力矩阵公开 | 有（逐平台勾选表） | `specrune platforms` 查询命令 | 🟡 |
 | 宿主原生物境变量 | 分散在各 configurator | 统一 `platformProjectEnv` 表（14 个 `*_PROJECT_DIR`，表序敏感：`CLAUDE_PROJECT_DIR` 最后查）+ 契约测试 | ⬆ |
 | 会话身份三通道 | 主要靠 shell 前缀 | 显式传入 → 环境变量 → 30 秒 shell 票据（须新鲜 + 属本仓库 + 匹配子命令且唯一命中） | ⬆ |
@@ -193,7 +207,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 | 根帮助意图路由 | 无 | 「我想做 X → 用哪条命令」速查段 + 根级别名文档化（`tasks`/`spec`/`snapshots`） | ⬆ |
 | 输出样式体系 | 纯文本 | `internal/ui` + lipgloss v2 一色一义 + huh v2 交互组件；非 TTY / `NO_COLOR` 零 ANSI；`--json` 逐字节不变（req:cli-contract#cli-interaction-style） | ⬆ |
 | 环境变量契约 | 无 | req:cli-contract#env-inheritance-contract：每个读取点必须登记，`env_contract_test.go` 三类守护 | ⬆ |
-| 规格引用校验 | 无 | `specrune specs --check`：`index-ref` / `path-ref` / `anchor-ref` 三类真错误决定退出码 1/0/2；另归类 `path-example`（占位模式、机器本地路径、Go 包路径、**运行期目录**、**文档后缀裸文件名**、行号锚点）照样逐条输出但不计退出码（req:consistency#example-classification-exit-code） | ⬆ |
+| 规格引用校验 | 无 | `specrune specs --check`：**六类检查**，五类真错误决定退出码 1/0/2——`index-ref`（index.md 指南表断链）/ `path-ref`（正文路径引用无法解析）/ `anchor-ref`（`req:` 前缀解析不到锚点）/ `index-orphan`（本层 index.md 未收录的孤儿页）/ `assertion`（第六类，契约块 ```assert 围栏对代码事实的断言，`has-count <路径> <字面量> <整数>`）；另归类 `path-example`（占位模式、机器本地路径、Go 包路径、**运行期目录**、**文档后缀裸文件名**、行号锚点）照样逐条输出但不计退出码（req:consistency#example-classification-exit-code、req:consistency#index-orphan、req:spec-assertion#spec-assertion）。**闸门已接进 CI**：`speccheck_gate_test.go` 拿本仓真实规格树跑 `CheckSpecRefs`，经 `task test` 首行前置 `-count=1` 聚焦执行，非 `path-example` 问题即红 | ⬆ |
 | 退出码分层 | 约定式 | `UsageError` = 2、失败 = 1、`silentExit` 不打印噪声。**house rule：退出码只由判定结果决定，与输出形态无关**——`specs --check`（req:consistency#example-classification-exit-code）与 `task validate`（req:cli-contract#task-validate-exit-code）两条命令同守此律，`--json` 不豁免（json 分支打完载荷才按 `code != 0` 决定是否 `silentExit`） | ⬆ |
 | IPC 参数完整性 | 不适用 | req:cli-contract#ipc-payload-autocommit-reporting：CLI 行为开关必须原样过 IPC；「未提交」不得谎报 | ⬆ |
 
@@ -202,7 +216,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 ## 3. SpecRune 独有能力汇总（上游完全缺失）
 
 1. **注入快照**——命中原因与裁剪原因逐条落盘，使「上一轮注入了什么、为何」可反查（req:injection-chain#injection-snapshot）；逐轮稳定段字节变化另落会话快照，让不派发子代理的宿主（OpenCode）也能看到注入变化（req:injection-runtime#per-round-session-snapshot）；`snapshot diff` 是唯一读法与前缀缓存友好性的自动化闸门。~~只读控制台 API~~ 已随 v0.4.0 整层删除。
-2. **注入链的跨运行时统一**——stdio 帧管道在 Node（Pi）与 Bun（OpenCode）上行为一致，两个宿主共用同一座 `hook-serve` 桥，**不必各写一份传输层**（req:architecture#injection-bridge-process-shape）。~~常驻守护进程~~ 已随其整层删除。
+2. **注入链的跨运行时统一**——stdio 帧管道在 Node（Pi）与 Bun（OpenCode）上行为一致，两个宿主共用同一座 `hook-serve` 桥，**不必各写一份传输层**（req:architecture#injection-bridge-process-shape）。Claude Code 与 Codex 另配 `hook-claude` / `codex-hook` 两个事件适配命令，但**复用同一套 Go 业务**（上下文编译、快照、预算、熔断）——多一个宿主只多一层事件外壳，不多一份注入逻辑。~~常驻守护进程~~ 已随其整层删除。
 3. **前缀缓存字节稳定硬约束**——稳定段/易变段二分 + 哨兵幂等 + 注入体量 15KB 硬上限 + 稳定段不采集 git（req:injection-runtime#stable-segment-no-git，466ms → 33ms）。
 4. **零条目门控 + 显式 bypass**——把「静默地没有规范」变成「显式地选择没有规范」。
 5. **取消会话身份推断**——从结构上消灭 #608 / #511 / #415 那一类误绑定。
@@ -212,13 +226,17 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 9. **CLI 自发现契约 + 意图路由 + 样式体系 + 环境变量契约**——面向 agent 调用者的工程化投入。
 10. **零运行时依赖**——不需要 Node、不需要 Python（上游 #503「Python 命令探测结果写死」的根治）。
 11. **中文优先**——文档、模板、CLI 文案。
+12. **规格对代码的机器断言**——契约块内 ```assert 围栏写「某文件某字面量出现 N 次」，`specs --check` 第六类检查逐条真跑代码判真假（req:spec-assertion#spec-assertion-syntax）。上游的校验只验「规格之间自洽」，从不验「规格声称的代码事实是否还成立」——规格写完就与代码脱钩，正是不对称的第 6 条。
+13. **孤儿页检测**——`index-orphan` 检查本层 index.md 未收录的规范文件（req:consistency#index-orphan）。机械可判，接在引用闸门后面跑。
+14. **写入时契约冲突闸门**——落笔前先检索同题契约，同题同规判重复、同题异规判冲突并阻断、同词异题放行，取代关系显式化（req:write-time-conflict#write-time-contract）。上游的规范目录没有「写之前先对账」这一层。
+15. **平台注册表**——平台经 `RegisterPlatform` 自注册、ID 字典序、撞号 panic，安装/模板/勾选框/旗标/展示全派生（`core/internal/trellis/platform_registry.go`）。上游是 25 个 configurator 文件各写各的（§2.6「资产形态」）。
 
 ## 4. ⬆ 能力的代价与前置条件（不全是净收益）
 
 | 项 | 代价 / 条件 |
 |---|---|
 | 单二进制 | 5–12MB（上游 TS + Python 依赖树更大但按需安装）；放弃了「技术挑战」这一项（req:scope#confirmed-decisions、req:engineering#zig-to-go-tradeoff） |
-| 只保留 2 个深度宿主 | 团队成员用 Cursor / Codex / Copilot 等时，只吃得到 `.agents/skills` 共享层，**拿不到会话注入、逐轮面包屑、子代理上下文** |
+| 只保留 4 个深度宿主 | 团队成员用 Cursor / Copilot 等未装配平台时，只吃得到 `.agents/skills` 共享层，**拿不到会话注入、逐轮面包屑、子代理上下文**；另 Codex 侧 hooks 需用户手动信任（`DefaultOn()` 为 false），装上不等于生效 |
 | ~~注入经守护进程~~ **已消解（2026-09-27）** | ~~守护进程是单点故障~~ → 注入链是宿主每次调用现开的子进程，**父子同生共死、用完即毁**：不存在「另一个进程挂掉、全局失去注入」。降级面是 spawn 失败，靠微缓存 + 分档预算 + 熔断兜底（req:architecture#bridge-degradation-contract） |
 | ~~N 宿主 = N 子进程 = N 份缓存~~ **已消解（2026-09-28）** | ~~多窗口各持一份冷缓存~~ → per-call 后**进程内无任何跨调用状态**，N 个宿主彼此完全独立；每轮多付约 18ms 进程启动（相对 372ms 的 git 成本约 5%），换取 req:architecture#bridge-no-cache 整类「长命进程状态变脏」故障消失（req:architecture#bridge-no-resident-state） |
 | 子代理进程内化 | 明确放弃「主会话崩溃后子代理继续存活」；无进程树取消问题 |
@@ -234,7 +252,7 @@ Codex 使用 `codex-hook` 适配原生事件 JSON，两条路径复用 Go 业务
 
 | # | 缺失 | 上游形态 | 影响 | 是否有意 |
 |---|---|---|---|---|
-| 1 | 平台覆盖 | 22 个配置化平台 | **高**：非 Pi / OpenCode 用户拿不到注入 | 现实取舍（req:scope#confirmed-decisions「目标场景：自己或小团队」） |
+| 1 | 平台覆盖 | 22 个配置化平台 | **高**：非 Pi / OpenCode / Claude Code / Codex 用户拿不到注入 | 现实取舍（req:scope#confirmed-decisions「目标场景：自己或小团队」）。2026-09-30 补 Claude Code、2026-10-05 补 Codex，覆盖面由 2 升到 4，仍是 22 的零头 |
 | 2 | 动态规范加载 | 0.7 beta：`paths` frontmatter + 触碰注入 + 阻断握手 | **高**：大仓里规范命中靠人工清单维护 | 需复核（见 §6.1） |
 | 3 | workflow 变体库 + 优先级链 | 0.7：`.trellis/workflows/` + 四级优先级 + 逐任务固定 | 中高：多团队 / 多类任务走不同流程时无处安放 | 未实现，SpecRune 只有全局模板切换 |
 | 4 | 自定义子代理 / 技能 / 命令 / 钩子 | 四篇文档 + 12 平台格式表 | 中：团队无法按自己的流程扩展 | v0.1.2 随 channel 一并移除基建 |
@@ -265,22 +283,25 @@ req:injection-chain#spec-layering-and-injection 备注写于 2026-09-24，论据
 2. ~~**`.agents/skills/specrune-channel/` 是孤儿**~~ **已消解（2026-10-05，req:cli-commands#safe-file-delete）**：`safe-file-delete` 首次投入使用，`AllMigrations()` 新增 12 条迁移条目（`.agents/skills/` 6 + `.pi/skills/` 6），内容哈希命中才删——改过 → `skip-modified`、缺失 → `skip-missing`、受保护 → `skip-protected`，当前模板仍拥有的路径不删。本次实测本仓 `.agents/skills/` 只剩 8 个活技能，channel 那批已不在盘上。**注意 `.pi/skills/` 那 6 条在多数仓库命中 `skip-missing` 属正常**（rename-dir 迁移已把它们搬走），保留条目是为覆盖「从未跑过 `--migrate`」的存量仓库
 3. **`.trellis/workflow/agents/` 仍未纳管**：v0.1.2 移除了 agent 定义基建，req:scope#manifest-diff-not-done 明确「不改这一批」。本仓实测该目录在 git 历史里从未被创建过（`git log --all -- .trellis/workflow/agents` 为空），`core/` 内零引用——**对 SpecRune 自己经手过的仓库它是假想风险**，只对「手工塞过这个目录」的仓库成立，可手动删除
 
-### 6.3 上游 0.7 仍在 beta（2026-10-06 复核：仍没转正）
+### 6.3 上游 0.7 仍在 beta（2026-10-13 复核：仍没转正）
 
-req:engineering#risk-and-open-items 已列「上游格式演化」为风险。本次复核了上游的真实发布状态，结论是**这段时间上游没动**：
+req:engineering#risk-and-open-items 已列「上游格式演化」为风险。本次经 **npm registry 与 GitHub API 实测**复核了上游的真实发布状态，结论是**上游自 2026-09-29 起完全没动**：
 
-| 项 | 2026-09-23 实测（req:scope#upstream-status） | 2026-10-06 复核 | 变化 |
-|---|---|---|---|
-| npm `latest` | 0.6.17（2026-09-11） | 0.6.17 | 无 |
-| npm `beta` | 0.7.0-beta.4 | 0.7.0-beta.4 | 无 |
-| npm `rc` | — | 0.6.0-rc.0 | — |
-| Star / Fork | 14,784 / 841 | 14,875 / 852 | +91 / +11 |
-| Open issues | 64 | 80 | +16 |
-| 最后 push | — | 2026-09-29 | — |
+| 项 | 2026-09-23 实测（req:scope#upstream-status） | 2026-10-06 复核 | 2026-10-13 复核 | 变化 |
+|---|---|---|---|---|
+| npm `latest` | 0.6.17（2026-09-11） | 0.6.17 | 0.6.17 | 无 |
+| npm `beta` | 0.7.0-beta.4 | 0.7.0-beta.4 | 0.7.0-beta.4 | 无 |
+| npm `rc` | — | 0.6.0-rc.0 | 0.6.0-rc.0 | 无 |
+| Star / Fork | 14,784 / 841 | 14,875 / 852 | 14,927 / 856 | +52 / +15 |
+| Open issues | 64 | 80 | 80 | 无 |
+| 最后 push | — | 2026-09-29 | **2026-09-29** | 无 |
+| 许可 / 归档 | AGPL-3.0 | — | AGPL-3.0 / 未归档 | 无 |
 
-即：stable 线自 2026-09-11 起未发新版，beta 仍是 beta.4，仓库最后 push 在 8 天前。**本清单的上游侧结论因此不需要重跑**——2026-09-27 读的那批 0.7 beta 文档描述的能力，到今天仍然只存在于 beta 通道。
+即：stable 线自 2026-09-11 起未发新版，beta 仍是 beta.4，仓库最后 push 已停在 **14 天前的 2026-09-29**。npm `time.modified` 停在 2026-09-11，即包面一个月无变动。**本清单的上游侧结论因此不需要重跑**——2026-09-27 读的那批 0.7 beta 文档描述的能力，到今天仍然只存在于 beta 通道；本次未重读上游文档站，属**有意沿用**而非遗漏。
 
-本清单的上游侧结论取自 0.7 beta 文档，其中 Dynamic Spec Loading、Dynamic Workflow Switching、workflow 变体库都标注了平台限制（例如 OMP 扩展仍读全局 `workflow.md`、Snow 仍读全局 workflow）。**0.7 转正时这些限制大概率收敛，届时对比结论要重跑**——但从 open issues 16 个的增量看，转正还没到日程上。
+本清单的上游侧结论取自 0.7 beta 文档，其中 Dynamic Spec Loading、Dynamic Workflow Switching、workflow 变体库都标注了平台限制（例如 OMP 扩展仍读全局 `workflow.md`、Snow 仍读全局 workflow）。**0.7 转正时这些限制大概率收敛，届时对比结论要重跑**——但从 open issues 自 10-06 起零增长、最后 push 停在 09-29 看，转正还没到日程上。
+
+> **本清单的偏置方向**：上游静止而 SpecRune 在动（201 次提交），所以这份文档会**单向漂移**——过期的几乎必然是 SpecRune 侧那几列。本次校准的 5 处失实全部属此类（宿主数、校验类别数、挂账清单、基线版本、star/fork），上游侧无一失实。下次复核时按同样的方向预期：**先查 SpecRune 侧有没有漂移，再看上游有没有动**。
 
 ### 6.4 对比之外的自查：规格写了但代码未落地
 
@@ -347,7 +368,7 @@ req:engineering#risk-and-open-items 已列「上游格式演化」为风险。�
 
 ## 9. 一句话总结
 
-**SpecRune 用「窄而深」换掉了上游的「宽而全」**：它在注入正确性、运行时工程与流程自洽性上把上游的已登记缺陷逐条堵死，并做了上游没有的差异化能力（注入快照回放、两个真阻断的校验面、面包屑路由层、可插拔子代理运输层、CLI 契约、跨运行时统一的 stdio 注入桥），代价是平台覆盖从 22 降到 2、生态与定制面基本清空、以及三项需要主动复核的判断（动态规范加载、workflow 变体库、迁移兼容）。
+**SpecRune 用「窄而深」换掉了上游的「宽而全」**：它在注入正确性、运行时工程与流程自洽性上把上游的已登记缺陷逐条堵死，并做了上游没有的差异化能力（注入快照回放、两个真阻断的校验面、面包屑路由层、可插拔子代理运输层、CLI 契约、跨运行时统一的注入桥、规格对代码的机器断言），代价是平台覆盖从 22 降到 4、生态与定制面基本清空、以及三项需要主动复核的判断（动态规范加载、workflow 变体库、迁移兼容）。
 
 四轮「上游一致性让位于本仓库实测事实」的裁决，形状完全一致：
 
@@ -362,8 +383,19 @@ req:engineering#risk-and-open-items 已列「上游格式演化」为风险。�
 
 对比之外还有一笔内部账（§6.4）：**内存缓存上限、崩溃重试上限、6 个 RPC 方法两套实现这三条已随守护进程退役消解**（前两条本就实现在两个 TS 侧，第三条因跨进程自调用塌陷而不可能再发生）；随后 per-call 改写把进程内缓存整体删除，缓存上限连对象一起消失；channel skill 孤儿由 `safe-file-delete` 收口（req:cli-commands#safe-file-delete），14 个零调用方符号已清（2026-10-05）。
 
-**仍挂账的三笔，都不是「与上游比缺什么」，而是 SpecRune 自己对外承诺的东西没兑现**：
+**§9 曾列的三笔挂账已全部闭环**（这三笔都不是「与上游比缺什么」，而是 SpecRune 自己对外承诺的东西没兑现；本次逐条回查了代码，三笔都有测试为证）：
 
-1. **子代理路径的字节稳定闸门**——逐轮路径已由 req:injection-runtime#per-round-session-snapshot 闭环（行为测试锁死「同段不落、变段落」），但 `context.compile` 的 `CompileResult.Stable` / `PreviousSnapshotID` 仍无测试断言（本次 grep 全仓 `*_test.go` 零命中）。req:injection-chain#injection-pipeline-hard-constraints 在这一侧仍是口头承诺。
-2. **`specs --check` 没有自动触发路径**——闸门齐（退出码 0/1/2、`--json` 不豁免、示例与真错误分离），但 `ci.yml` 只跑 `task test` / `task lint` / `task build`，没有任何测试拿真实规格树跑 `CheckSpecRefs`。本仓真跑一次是 50 条示例 + 0 条真错误，但这靠人记得跑。文档反复称它为「CI 闸门」，那句话目前名不副实。
-3. **`task help` 仍把 `done` 列为可用状态**并演示 `set-status <ref> done`，而 req:task-lifecycle#terminal-state-done-merge 已把它移出写白名单——实测退出码 2。帮助文本说谎比不写更坏。
+| # | 当时的挂账 | 闭环凭据 |
+|---|---|---|
+| 1 | 子代理路径的字节稳定闸门——`context.compile` 的 `CompileResult.Stable` / `PreviousSnapshotID` 零测试断言，req:injection-chain#injection-pipeline-hard-constraints 在这一侧仍是口头承诺 | `compile_stable_test.go`（8KB）：锁首次基线、同段两次 `Stable=true`、变化段失配、角色分桶隔离。口头承诺已成行为锁定 |
+| 2 | `specs --check` 没有自动触发路径，文档反复称它为「CI 闸门」却名不副实 | `speccheck_gate_test.go` 拿本仓真实规格树跑 `CheckSpecRefs`，非 `path-example` 问题即红、锚点缺失 `t.Fatal` 不跳过；经 `Taskfile` `test` 首行 `-count=1` 聚焦执行（堵死缓存洞）。CI 里 `task test` 必经此门 |
+| 3 | `task help` 仍把 `done` 列为可用状态并演示 `set-status <ref> done`，照抄即报错 | `TestTaskHelpStatusVocabulary`：正向从 `TaskStatusValues()` 派生（白名单扩充时帮助不同步会先红，不焊死四值），负向 `\bdone\b` 词边界黑名单；扫描全文而非单行 |
+
+**这次闭环暴露的教训值得留着**：三笔里没有一笔是「没做」，全是「做了但没人验证它真的在做」。文档里的「已接 CI」「已修」在补上测试之前都只是**声明**——而声明与实现的偏差恰好是本清单 §6.4 整节在追的东西。所以现在判断任何「已闭环」的条目，一律追问一句：**哪条测试锁住它？**答不上来的按未闭环记。
+
+**接下来真正该盯的**（都不是欠账，是新长的）：
+
+1. **动态规范加载**（§6.1）——上游 0.7 beta 的 `paths` frontmatter 与 req:injection-chain#spec-layering-and-injection 的裁决论据仍冲突，裁决未做。
+2. **workflow 变体库**（§5 第 3 项）——多团队走不同流程时无处安放，未实现。
+3. **存量迁移的真实演练**（§6.2 第 1 项）——宿主侧文件内嵌 `python3 ./.trellis/scripts/task.py`，`init` 覆盖到上游仓库时这些文件的命运仍无决策记录。
+4. **Codex 宿主验收**（本文件头）——hooks 信任、父子身份、长输出恢复三项未在真实 Codex 上验过。
