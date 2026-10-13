@@ -243,3 +243,32 @@ func TestValidateProject_UnknownBareSlugIsNotGreen(t *testing.T) {
 		t.Errorf("真实任务应校验通过，实际: %v", got)
 	}
 }
+
+// TestAlternativesGuidanceHeadingPassesGate：修复指引给的标题自己必须过闸。
+//
+// 「照着指引写仍然被判红」是这道门唯一真正恼人的失败模式：指引一度把说明塞进
+// 标题括号（`## 备选方案（否决了哪些做法 + 为什么）`），而尾部括号的唯一放宽是
+// 「注记本身也是另一个别名」，于是照抄 → 判红 → 改写成裸标题 → 下一个人从指引
+// 抄回括号形态，标题在两种写法之间来回翻。
+//
+// 断言取指引里出现的**每一个二级标题字面量**喂给 hasAlternativesSection，不快照
+// 文案——要守住的是「指引与判据不冲突」这条关系，不是某几个字。
+func TestAlternativesGuidanceHeadingPassesGate(t *testing.T) {
+	guidance := designAlternativesGuidance("10-05-guide")
+
+	var headings []string
+	for _, line := range strings.Split(guidance, "\n") {
+		// 标题未必独占一行（「加一节 ## 备选方案」），所以从 `## ` 起取到行尾。
+		if i := strings.Index(line, "## "); i >= 0 {
+			headings = append(headings, strings.TrimSpace(line[i:]))
+		}
+	}
+	if len(headings) == 0 {
+		t.Fatalf("修复指引没给出任何标题字面量:\n%s", guidance)
+	}
+	for _, h := range headings {
+		if !hasAlternativesSection("# design\n\n" + h + "\n\n否决了 B。\n") {
+			t.Errorf("指引给的标题 %q 过不了闸，照着写仍被判红:\n%s", h, guidance)
+		}
+	}
+}
