@@ -12,11 +12,11 @@
 `specrune specs --check [--package PKG] [--json]`
 
 - **进程内实现**：检查无状态、纯只读、面向 CI，直接调进程内实现，无跨进程方法面（req:architecture#daemon-rpc-retired 已标废弃）。
-- 退出码：发现**真错误**（`index-ref` / `path-ref` / `anchor-ref` / `index-orphan`）= 1；干净 = 0；用法错误 = 2（既有约定）。`path-example` 是归类的文档示例，**不计入退出码**（req:consistency#example-classification-exit-code）——「分类」而不是「隐藏」。
+- 退出码：发现**真错误**（`index-ref` / `path-ref` / `anchor-ref` / `index-orphan` / `assertion`）= 1；干净 = 0；用法错误 = 2（既有约定）。`path-example` 是归类的文档示例，**不计入退出码**（req:consistency#example-classification-exit-code）——「分类」而不是「隐藏」。
 - `--json`：单行 JSON `{"problems": [...]}`，每项含
   `specPath / line / kind / ref / message`；无问题时 `problems` 为空数组。
 
-### 检查范围（五类） {#check-scope-classes}
+### 检查范围（五类引用 + 断言） {#check-scope-classes}
 
 | 类型 | 来源 | 判定 |
 |---|---|---|
@@ -113,7 +113,9 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 
 判据⑤已拆到 req:runtime-artifact-example#runtime-artifact-example-rule——本文件触达注入预算上限后的**纯搬运**，判据与语义一字未改。
 
-
+**第六类 `assertion`**（判定规格**对代码的声称**，不判引用存在性）同样因本文件触达注入
+预算上限而拆到 req:spec-assertion#spec-assertion——本文件保留它在退出码分类里的位置
+（真错误，非 `path-example`）。
 
 ---
 
