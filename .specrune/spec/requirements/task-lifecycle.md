@@ -223,8 +223,14 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 > 解绑的触发条件是「这个任务不会再需要上下文」= **归档或取消**，而不是「它完成了」。
 
 由此得到的两阶段收尾：`task finish`（转 `completed`、**留指针**）→
-`task archive`（清指针、移目录）。`finish-work.md:56-57` 早已是这个两段形状，
-缺的只是 `finish` 少转状态那一半。
+`task archive`（清指针、移目录）。`finish-work.md`（Step 4，`:92-93`）早已是这个
+两段形状，缺的只是 `finish` 少转状态那一半。
+
+> **2026-10-13 更正锚点（`10-13-session-record-metadata-wiring`）**：本节原写
+> `finish-work.md:56-57`。该模板此后把 `session record` 提到 `task archive`
+> **之前**（归档会清掉会话指针，记录写入时便解析不到活跃任务，`task:` 恒空
+> 且零报错），两段收尾因此从 Step 3 移到 Step 4。两阶段形状本身不变，
+> 变的只是它在模板里的位置与行号。
 
 **`done` 并入 `completed`**
 

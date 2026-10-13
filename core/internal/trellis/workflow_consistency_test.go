@@ -229,6 +229,57 @@ func stepIDExists(content, id string) bool {
 	return false
 }
 
+// TestFinishWorkRecordsBeforeArchive：会话记录必须早于任务归档。
+//
+// 失效模式是顺序而非内容：记录头要写 `task:`，取值靠活跃任务指针
+// （ResolveActiveTaskFull），而 `task archive` 的语义包含清掉指向该任务的
+// 会话指针。归档在前 → 指针没了 → 记录写出来 `task:` 为空，而归档提交照常
+// 成功、命令退出码 0，没有任何报错。实测：2026-10-08 之后自己写的记录
+// `task` 全空，此前迁移来的全有值——切换点正是新收尾顺序落地那天。
+//
+// 三份文本同批断言：模板（新建走它）与两处安装副本（存量走它们），
+// 只改一处就是两种行为。
+func TestFinishWorkRecordsBeforeArchive(t *testing.T) {
+	copies := map[string]string{"模板": commandAsset(t, "finish-work")}
+	for rel, label := range map[string]string{
+		filepath.Join("..", "..", "..", ".pi", "prompts", "specrune-finish-work.md"):           ".pi 安装副本",
+		filepath.Join("..", "..", "..", ".opencode", "commands", "specrune", "finish-work.md"): ".opencode 安装副本",
+	} {
+		raw, err := os.ReadFile(rel)
+		if err != nil {
+			t.Fatalf("读 %s 失败: %v", label, err)
+		}
+		copies[label] = string(raw)
+	}
+
+	for label, body := range copies {
+		t.Run(label, func(t *testing.T) {
+			record := strings.Index(body, "specrune session record")
+			archive := strings.Index(body, "specrune task archive")
+			if record < 0 || archive < 0 {
+				t.Fatalf("找不到两条命令（record=%d archive=%d）:\n%s", record, archive, body)
+			}
+			if record > archive {
+				t.Errorf("归档排在记录之前：archive@%d 早于 record@%d。\n"+
+					"归档清掉指向该任务的会话指针，记录写入时已解析不到活跃任务，"+
+					"落盘的 `task:` 恒为空且命令仍退出码 0。", archive, record)
+			}
+		})
+	}
+}
+
+// TestFinishWorkExplainsRecordBeforeArchive：说明段是这道顺序的回归护栏。
+//
+// 没有它，读者会照直觉把 archive 挪回前面（那确实是更常见的收尾顺序）。
+func TestFinishWorkExplainsRecordBeforeArchive(t *testing.T) {
+	body := commandAsset(t, "finish-work")
+	for _, must := range []string{"Record before archiving", "session pointers"} {
+		if !hasNorm(body, must) {
+			t.Errorf("finish-work.md 缺顺序理由 %q：\n%s", must, body)
+		}
+	}
+}
+
 // TestSharedCommandsDoNotHardcodeStepNumbers：req:consistency#workflow-surface-contract R3 —— 本任务的核心护栏。
 //
 // 回归的形态是**粗体绑定**（`→ step **3.3**`），不是说明文字：说明段必须举例

@@ -1,0 +1,6 @@
+{"file":"requirements/sessions-memory.md","reason":"记录契约验收基准"}
+{"file":"backend/ipc-protocol.md","reason":"校验 Platform 字段的 DTO 表同步与搬运契约"}
+{"file":"requirements/injection-runtime.md","reason":"校验 shell 票据契约与守护未被破坏"}
+{"file":"requirements/task-lifecycle.md","reason":"校验 archive 两段式收尾与失效行号更正"}
+{"file":"backend/workflow-templates.md","reason":"校验模板变体纪律与指纹刷新"}
+{"file":"backend/testing-guidelines.md","reason":"校验测试纪律：断言点是否真在行为上"}

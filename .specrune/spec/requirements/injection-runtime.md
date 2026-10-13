@@ -117,9 +117,22 @@ req:injection-runtime#opencode-rpc-injection 修好逐轮注入后，同一条�
 
 ### 契约 {#shell-ticket-contract}
 
-- 正则改为 `/\b(?:[^\s;&|]*[\\/])?specrune(?:\.exe)?\s+task\s+(start|current|finish)\b(?:\s+([^\s;&|]+))?/g`：可选路径前缀 + 可选 `.exe`。
+- 正则改为 `/\b(?:[^\s;&|]*[\\/])?specrune(?:\.exe)?\s+(?:task\s+(start|current|finish)|session\s+(record))\b(?:\s+([^\s;&|]+))?/g`：可选路径前缀 + 可选 `.exe`。
 - 边界不可放宽到「命令里出现 specrune 就算」：`\b` 保留，`foo-specrune task start` 之类仍不匹配。
 - 票据其余字段与 TTL 不变（req:cli-contract#env-extension-side-notes）。
+
+> **2026-10-13 追加（`10-13-session-record-metadata-wiring`）**：正则的 alternation 增补
+> `session record`，Go 侧白名单（`TicketBridgedCommands`，原名 `TaskSessionCommands`）
+> 同步增补 `record`，`cmdSessionRecord` 改走 `sessionWithTicket("record", …)`。
+>
+> **理由**：会话记录 frontmatter 的 `session` / `platform` / `task` 三项全靠会话身份，
+> 而 `session record` 此前用 `a.session(flags)`——**结构上读不到票据**。Pi 扩展往 bash
+> 命令注入 `TRELLIS_CONTEXT_ID` 故 Pi 上正常，OpenCode 不注入、走票据通道，于是
+> 「OpenCode 恒无身份」（实测 65/66 条记录 `session` 为空）。同一个缺口在两个宿主上
+> 表现不同，最容易被误读成宿主 bug。
+>
+> **判据是「这条命令需不需要会话身份」，不是「它属不属于 task」**：名字叫
+> `TaskSessionCommands` 时，`record` 加进去会让那个名字变成谎话，故一并改名。
 
 ### 顺带发现、未修（留给后续任务） {#shell-ticket-incidental-findings}
 
@@ -131,7 +144,12 @@ req:injection-runtime#opencode-rpc-injection 修好逐轮注入后，同一条�
 
 ### 守护机制 {#shell-ticket-guard}
 
-`ocplatform` 包文本断言：正则含 `(?:[^\s;&|]*[\\/])?specrune(?:\.exe)?`，且旧形态 `\bspecrune\s+task` 已不存在。
+`ocplatform` 包文本断言：正则含 `(?:[^\s;&|]*[\\/])?specrune(?:\.exe)?`，且旧形态 `\bspecrune\s+task` 已不存在；另含 `session\s+(record)`（`TestPluginTicketBridgesSessionRecord`，2026-10-13 追加）。
+
+Go 侧行为断言在 `internal/cli`：`session record` 在存在有效票据时必须解析出 contextKey
+（`TestCLISessionRecordReadsShellTicket`）。**只有文本断言是不够的**：写端正则认了
+`session record` 而 Go 侧白名单没加，两侧各自单测都绿，票据照样读不到——正是
+「跨语言边界两侧没有编译期检查」最典型的形态。
 
 TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所以这条只能是文本断言，行为验证靠 e2e：跑一次 `opencode run`，确认 `.specrune/.runtime/shell-tickets/` 落下以 `opencode_<sessionID>` 命名的文件，且随后的 `task current` 能读回任务。
 

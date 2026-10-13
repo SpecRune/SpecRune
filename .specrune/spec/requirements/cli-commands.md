@@ -240,7 +240,7 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 | `--dev` / `--assignee` | `--developer` | `cmdInit`（`internal/cli/misc.go`） |
 | `--desc` | `--description` | `taskCreate`（`internal/cli/task.go`） |
 | `--root` | `--repo` | `repoRoot`（`internal/cli/cli.go`，影响全部命令） |
-| `--contextKey` | `--context-key` | `session` / `sessionForTask`（`internal/cli/cli.go`）、`cmdSessionRecord`（`internal/cli/session.go`） |
+| `--contextKey` | `--context-key` | `session` / `sessionWithTicket`（`internal/cli/cli.go`）、`cmdSessionRecord`（`internal/cli/session.go`） |
 
 删除理由：别名是隐藏面——用了不报错、帮助规格都不提、读代码要维护两份真相；
 登记别名则徒增噪音（每加一个都要过一遍帮助）。删除前全仓核实零使用（`.pi/`、

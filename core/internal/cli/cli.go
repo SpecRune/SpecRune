@@ -546,14 +546,17 @@ func (a *App) session(flags *argSet) (platform, contextKey string, err error) {
 	return trellis.ResolveSession(flags.flag("context-key"))
 }
 
-// sessionForTask 解析会话身份，并把「本轮将要执行的 task 子命令」告诉解析器。
+// sessionWithTicket 解析会话身份，并把「本轮将要执行的会话敏感命令」告诉解析器。
 //
 // 多出来的这两个参数是给 shell 票据用的。宿主把会话 id 交给钩子、却不交给
 // 钩子派生出的 shell 子进程，所以钩子在 shell 命令执行前写一张 30 秒的票据，
 // 命令侧再读回来。票据只有在「新鲜 + 属于本仓库 + 匹配正在执行的子命令」
 // 三条同时成立时才算数——因此必须把命令名与任务引用传下去，否则票据通道
 // 要么用不上，要么会被一条不相干的命令误用。
-func (a *App) sessionForTask(command, taskRef string, flags *argSet) (platform, contextKey string, err error) {
+//
+// 命令名不是 task 专属：`session record` 同样要认票据（记录头的 session /
+// platform / task 全靠会话身份），只是它没有任务引用。
+func (a *App) sessionWithTicket(command, taskRef string, flags *argSet) (platform, contextKey string, err error) {
 	return trellis.ResolveSessionFor(trellis.ResolveOptions{
 		ContextKeyOverride: flags.flag("context-key"), // 不留 --contextKey 别名（req:cli-commands#option-registration-cleanup）
 		TicketCommand:      command,
