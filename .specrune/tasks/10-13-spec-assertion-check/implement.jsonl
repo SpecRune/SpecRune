@@ -1,0 +1,4 @@
+{"file":".specrune/spec/requirements/consistency.md","reason":"第六类检查 spec-ref-check 的归属文件；扫描面、五类 kind、example-classification 退出码分层都在此"}
+{"file":".specrune/spec/requirements/breadcrumb-task-placeholder.md","reason":"首批迁移目标：R2 契约块的 6/4/6 计数与散文改写"}
+{"file":".specrune/spec/requirements/cli-contract.md","reason":"退出码只由判定结果决定、--json 不豁免的 house rule"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"步骤 2-4 每个解析/求值/写法错误分支都要配用例；AC6/AC7/AC8 用临时夹具，不动真实规格树"}

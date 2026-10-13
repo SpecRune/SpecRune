@@ -65,6 +65,14 @@ const (
 	// 与引用存在性无关：它是「规范是否存在但无人收录」的健康度信号（llmwiki 的
 	// 孤儿页）。纯机械可判；与 index-ref/path-ref/anchor-ref 同属真错误，计退出码。
 	RefKindIndexOrphan = "index-orphan"
+	// RefKindAssertion 是**第六类**检查：契约块 ```assert 围栏里对代码事实的断言
+	// 判假（req:spec-assertion#spec-assertion）。
+	//
+	// **这个常量名不得改成 RefKindPathExample**：IsExampleRef 是退出码的唯一判据
+	// 入口，CLI 只对真错误返回非零。断言判假与「目标不存在」都是**判定为假**，
+	// 不是 path-example 那种「无法判定这是不是路径引用」（占位模式、机器本地
+	// 路径）——套用豁免会让守护看起来在、实际不存在且退出 0。
+	RefKindAssertion = "assertion"
 )
 
 // IsExampleRef 报告一条问题是否属于「示例」类别。它是退出码的唯一判据入口：
@@ -86,6 +94,10 @@ type RefProblem struct {
 // CheckOutput 是 `specs --check --json` 的输出契约（req:consistency#check-command-surface）。
 type CheckOutput struct {
 	Problems []RefProblem `json:"problems"`
+	// AssertionCount 是规格树里的**断言总数**（req:spec-assertion#spec-assertion-reporting），
+	// 供审计「断言被批量删除以消除红」读分母。**加字段而非改结构**：既有消费者
+	// 逐字段读，加键向后兼容。
+	AssertionCount int `json:"assertionCount"`
 }
 
 var (
@@ -241,6 +253,12 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 
 	// 孤儿规范文件：本层 index.md 的文件清单没收录的本层 .md（req:consistency#index-orphan）。
 	problems = append(problems, checkIndexOrphans(specs)...)
+
+	// 规格断言（req:spec-assertion#spec-assertion）：第六类检查，判定规格**对代码的
+	// 声称**而非引用存在性。独立一趟，追加在五类之后——既有五类的分支与顺序一字未动。
+	// 断言判假是新 kind，IsExampleRef 不豁免它，CLI 的退出码逻辑因此零改动。
+	assertProblems, _ := collectAssertions(repoRoot, specs)
+	problems = append(problems, assertProblems...)
 
 	sort.Slice(problems, func(i, j int) bool {
 		if problems[i].SpecPath != problems[j].SpecPath {
