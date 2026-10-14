@@ -1,0 +1,2 @@
+{"file":".specrune/spec/requirements/task-workflow.md","reason":"核对写入侧契约落地且闸门判据未被放宽"}
+{"file":".specrune/spec/backend/quality-guidelines.md","reason":"核对新增断言的证伪能力与注释质量"}
