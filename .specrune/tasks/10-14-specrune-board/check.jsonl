@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/disk-format.md","reason":"验收核对：界面计数须与磁盘实际条数一致，字段解读不得超出 task.json 键集与 sessions frontmatter 的定义。"}
+{"file":".specrune/spec/requirements/scope.md","reason":"验收核对：看板必须落在「零网络服务面」边界内（req:scope#confirmed-decisions），且不得为放资产新增 CLI 面或改 Go 判定。"}
