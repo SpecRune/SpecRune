@@ -441,6 +441,15 @@
       <button class="btn-primary" id="btn-pick">选择目录（Chrome / Edge 直读）</button>
       <button class="btn-ghost" id="btn-snapshot">选择文件夹（快照模式）</button>
     </div>
+    <!-- 恢复区块默认隐藏；仅当上次目录需要重新授权（prompt）时由 restoreLast 显示。 -->
+    <div id="restore-block" class="notice" style="display:none; max-width:680px; margin:0; text-align:center;">
+      <span id="restore-hint"></span>
+      <div style="display:flex; gap:12px; flex-wrap:wrap; justify-content:center; margin-top:10px;">
+        <button class="btn-primary" id="btn-restore">恢复上次目录</button>
+        <button class="btn-ghost" id="btn-change">换一个目录</button>
+        <button class="btn-ghost" id="btn-forget">忘记该目录</button>
+      </div>
+    </div>
     <p class="muted" style="font-size:12.5px; font-family:var(--font-mono);">
       也可以直接把文件夹拖进这个页面。快照模式是一次性读取，改盘后需重新选择。
     </p>
@@ -523,6 +532,9 @@
     searchHits: [], searchSel: 0,
     drawer: { stack: [] },
   };
+
+  // 上次目录的恢复记录（IndexedDB 读出、等待用户点击授权时才用），非持久状态。
+  let restorePending = null;
 
   // =========================================================================
   // 1. 小工具
@@ -790,6 +802,110 @@
     } else {
       text.textContent = '选择目录';
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // 2b. 目录记忆：把最近一次成功接入的 FSA 目录句柄存进 IndexedDB。
+  //
+  // 键用看板自身路径（location.pathname）分桶：Chrome/Edge 下所有 `file://`
+  // 页面共享同一个 origin 的存储，不按键区分的话，任何仓库里的看板副本都会命中
+  // 同一条记录、互相串目录。全链路 try/catch——不支持 IndexedDB 或读库失败一律
+  // 当「无记录」，退化到与改动前完全一致的接入界面。
+  // -------------------------------------------------------------------------
+
+  const IDB_NAME = 'specrune-board';
+  const IDB_STORE = 'handles';
+
+  function idbOpen() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB 不可用')); return; }
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('IndexedDB 打开失败'));
+    });
+  }
+
+  // 单次事务封装：显式 key（无 keyPath），事务结束即关闭连接。
+  function idbReq(mode, fn) {
+    return idbOpen().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, mode);
+      const req = fn(tx.objectStore(IDB_STORE));
+      tx.oncomplete = () => { db.close(); resolve(req ? req.result : undefined); };
+      tx.onerror = () => { db.close(); reject(tx.error || new Error('IndexedDB 事务失败')); };
+      tx.onabort = () => { db.close(); reject(tx.error || new Error('IndexedDB 事务中止')); };
+    }));
+  }
+
+  const idbGet = (key) => idbReq('readonly', (s) => s.get(key));
+  const idbPut = (key, val) => idbReq('readwrite', (s) => s.put(val, key));
+  const idbDel = (key) => idbReq('readwrite', (s) => s.delete(key));
+
+  function rememberKey() { return location.pathname; }
+
+  async function rememberSave(handle) {
+    try {
+      await idbPut(rememberKey(), { handle, name: handle.name, savedAt: Date.now() });
+    } catch (err) { /* 记忆是纯增益：存不进去也不影响本次渲染 */ }
+  }
+
+  async function rememberClear() {
+    try { await idbDel(rememberKey()); } catch (err) { /* 删不掉同样无害 */ }
+  }
+
+  async function loadRemembered(handle, name, silent) {
+    try {
+      const cands = await collectFsa(handle);
+      S.mode = 'fsa';
+      S.handle = handle;
+      hideRestorePrompt();
+      await loadFromCandidates(cands, { sourceLabel: name || handle.name });
+    } catch (err) {
+      // 句柄失效（目录被删 / 移动 / 读失败）：清掉坏记录、退回常规接入界面。
+      await rememberClear();
+      hideRestorePrompt();
+      toast(silent ? '上次的目录已不可用，请重新选择' : '上次的目录已不可用：' + ((err && err.message) || err));
+    }
+  }
+
+  function showRestorePrompt(rec) {
+    restorePending = rec;
+    const name = rec.name || '（未命名）';
+    $('restore-hint').innerHTML = '上次接入的目录：<strong>' + esc(name) + '</strong>' +
+      '<br><span class="muted mono">浏览器需要你确认一次读取授权。</span>';
+    $('btn-restore').textContent = '恢复上次目录：' + name;
+    $('restore-block').style.display = 'block';
+  }
+
+  function hideRestorePrompt() {
+    restorePending = null;
+    $('restore-block').style.display = 'none';
+  }
+
+  // 页面加载时的恢复流程（设计 §2.2）。绝不在这里自动调 requestPermission——
+  // 浏览器要求用户手势，加载时的静默申请只会抛错；需要重新授权时改为显示一个按钮。
+  async function restoreLast() {
+    if (typeof window.showDirectoryPicker !== 'function') return;
+    let rec;
+    try {
+      rec = await idbGet(rememberKey());
+    } catch (err) {
+      return; // 读库失败：当作没有记录
+    }
+    if (!rec || !rec.handle) return;
+    let perm;
+    try {
+      perm = rec.handle.queryPermission ? await rec.handle.queryPermission({ mode: 'read' }) : 'granted';
+    } catch (err) {
+      await rememberClear();
+      return;
+    }
+    if (perm === 'granted') { await loadRemembered(rec.handle, rec.name, true); return; }
+    if (perm === 'prompt') { showRestorePrompt(rec); return; }
+    await rememberClear(); // denied：明确拒绝，留着重试也没意义
   }
 
   // =========================================================================
@@ -1951,7 +2067,8 @@
     });
 
     // --- 目录接入 ---
-    $('btn-pick').addEventListener('click', async () => {
+    // 常规选择器流程：`btn-pick` 与恢复区块的「换一个目录」共用同一条路径。
+    async function pickDirectory() {
       if (typeof window.showDirectoryPicker !== 'function') {
         toast('当前浏览器不支持 File System Access API，改用快照模式');
         $('dir-input').click();
@@ -1971,10 +2088,38 @@
         const cands = await collectFsa(handle);
         S.mode = 'fsa';
         S.handle = handle;
+        const before = S.scannedAt;
         await loadFromCandidates(cands, { sourceLabel: handle.name });
+        // 只有真正接入了 SpecRune 仓库才记：选错目录（locate 失败）不该被记住。
+        if (S.scannedAt !== before) rememberSave(handle);
       } catch (err) {
         toast('扫描失败：' + ((err && err.message) || err));
       }
+    }
+    $('btn-pick').addEventListener('click', pickDirectory);
+
+    // 恢复区块：仅在 prompt 分支出现过，点击授权是唯一允许的 requestPermission 路径。
+    $('btn-restore').addEventListener('click', async () => {
+      const rec = restorePending;
+      if (!rec || !rec.handle) return;
+      let req;
+      try {
+        req = rec.handle.requestPermission ? await rec.handle.requestPermission({ mode: 'read' }) : 'granted';
+      } catch (err) {
+        hideRestorePrompt();
+        toast('授权失败：' + ((err && err.message) || err));
+        return;
+      }
+      // 没拿到授权就退回常规接入界面（R3 的「否则」分支），不留下一个点不动的按钮。
+      if (req !== 'granted') { hideRestorePrompt(); toast('未获得目录读取授权'); return; }
+      await loadRemembered(rec.handle, rec.name, false);
+    });
+    // 「换一个目录」：收起恢复区块，直接走常规选择器（与 btn-pick 同一条路径）。
+    $('btn-change').addEventListener('click', () => { hideRestorePrompt(); pickDirectory(); });
+    $('btn-forget').addEventListener('click', async () => {
+      await rememberClear();
+      hideRestorePrompt();
+      toast('已忘记上次的目录');
     });
 
     $('btn-snapshot').addEventListener('click', () => $('dir-input').click());
@@ -2000,6 +2145,7 @@
         setBeacon('scanning');
         const cands = await collectFsa(S.handle);
         await loadFromCandidates(cands, { sourceLabel: S.handle.name });
+        rememberSave(S.handle);
         toast('已重新扫描');
       } catch (err) {
         toast('重新扫描失败：' + ((err && err.message) || err));
@@ -2158,6 +2304,9 @@
         toast('数据可能已变，点右上角「重新扫描」刷新');
       }
     });
+
+    // 尝试复用上次目录。不 await：加载是异步的，不该阻塞首帧与事件接线。
+    restoreLast();
   }
 
   wire();
