@@ -374,6 +374,9 @@
   .md .md-h3 { font-size: 15.5px; } .md .md-h4, .md .md-h5, .md .md-h6 { font-size: 14px; }
   .md ul, .md ol { margin: 10px 0 10px 22px; }
   .md li { margin: 4px 0; }
+  .md li.md-task { list-style: none; margin-left: -18px; }
+  .md li.md-task input { margin-right: 7px; vertical-align: -1px; }
+  .md li.md-task.md-task-done { color: var(--text-tertiary); }
   .md blockquote { border-left: 3px solid var(--border-normal); padding: 4px 14px; color: var(--text-secondary); margin: 12px 0; }
   .md hr { border: 0; border-top: 1px solid var(--border-normal); margin: 20px 0; }
   .md code { font-family: var(--font-mono); font-size: 12.5px; background: var(--bg-subtle); padding: 2px 5px; border-radius: 3px; color: var(--brand-blue); }
@@ -1317,6 +1320,17 @@
     return t;
   }
 
+  // 任务列表项 `[ ]` / `[x]`：渲染成只读复选框，而不是把方括号当普通文本吐出来。
+  // 规范 / 任务产物里大量使用 GFM 任务清单，看板必须能读，故单列一个 li 渲染器。
+  function mdListItem(text) {
+    const m = /^\[([ xX])\]\s+(.*)$/.exec(text);
+    if (!m) return '<li>' + inlineMd(text) + '</li>';
+    const done = m[1].toLowerCase() === 'x';
+    return '<li class="md-task' + (done ? ' md-task-done' : '') + '">'
+      + '<input type="checkbox" disabled' + (done ? ' checked' : '') + '>'
+      + '<span>' + inlineMd(m[2]) + '</span></li>';
+  }
+
   function mdToHtml(src) {
     const lines = norm(src).split('\n');
     let out = '';
@@ -1376,14 +1390,14 @@
       if (/^\s*[-*+]\s+/.test(line)) {
         const buf = [];
         while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) { buf.push(lines[i].replace(/^\s*[-*+]\s+/, '')); i++; }
-        out += '<ul>' + buf.map((b) => '<li>' + inlineMd(b) + '</li>').join('') + '</ul>';
+        out += '<ul>' + buf.map(mdListItem).join('') + '</ul>';
         continue;
       }
 
       if (/^\s*\d+[.)]\s+/.test(line)) {
         const buf = [];
         while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) { buf.push(lines[i].replace(/^\s*\d+[.)]\s+/, '')); i++; }
-        out += '<ol>' + buf.map((b) => '<li>' + inlineMd(b) + '</li>').join('') + '</ol>';
+        out += '<ol>' + buf.map(mdListItem).join('') + '</ol>';
         continue;
       }
 
