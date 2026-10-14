@@ -272,3 +272,24 @@ func TestAlternativesGuidanceHeadingPassesGate(t *testing.T) {
 		}
 	}
 }
+
+// TestAlternativesGuidanceTitleEntryHasNoParenthetical：承载标题的那一段不许留可抄的括号。
+//
+// 「指引里每个 `##` 字面量必须过闸」只保证标题本身合法，挡不住括号留在旁边的说明里：
+// 它照样是可抄的内容，只是换个地方出现——折进标题（更早的形态，闸门判红后又被改写成
+// 裸标题），或抄进备选段正文成了空句（归档里多篇 design.md 的正文行就是
+// `（否决了哪些做法 + 为什么）`，2026-10-14 第三次撞见）。所以断言从 `## ` 起取到**指引
+// 末尾**而不止行尾：4eec1f2 恰恰是把括号从标题那行挪到下一行，只看标题这一行就漏掉了
+// 它搬家之后的位置，而那正是本次要堵的缺口。
+func TestAlternativesGuidanceTitleEntryHasNoParenthetical(t *testing.T) {
+	guidance := designAlternativesGuidance("10-05-guide")
+
+	i := strings.Index(guidance, "## ")
+	if i < 0 {
+		t.Fatalf("修复指引没给出任何标题字面量:\n%s", guidance)
+	}
+	tail := guidance[i:]
+	if strings.ContainsAny(tail, "（(") {
+		t.Errorf("修复指引在标题之后夹带了括号注记（会被抄进标题或正文）:\n%s", tail)
+	}
+}

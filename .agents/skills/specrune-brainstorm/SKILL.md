@@ -138,6 +138,11 @@ exclusive options, not for discovering intent.
   acceptance criteria, out of scope, blocking open questions.
 - `design.md` (complex tasks) — architecture and boundaries, data flow and
   contracts, compatibility/migration notes, trade-offs, rollback considerations.
+  One section must be headed exactly `## 备选方案` (or `## Alternatives
+  considered`): what was rejected, and why. The heading carries the anchors and
+  nothing else — a parenthetical there is what makes it unrecognisable, and the
+  reasons belong in that section's body. `specrune task start` refuses a
+  design.md without it, so write it in this pass rather than after the refusal.
 - `implement.md` (complex tasks) — ordered checklist, validation commands,
   risky files / rollback points, pre-start checks. It does **not** replace the
   manifests.
