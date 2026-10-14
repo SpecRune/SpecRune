@@ -73,6 +73,80 @@ func readBrainstormSkill(t *testing.T) string {
 	return string(raw)
 }
 
+// brainstormDesignBullet 取 skill 的 `## Artifact rules` 里 `design.md` 那一条（含折行）。
+func brainstormDesignBullet(t *testing.T, skill string) string {
+	t.Helper()
+	region := brainstormSection(t, skill, "## Artifact rules")
+	idx := strings.Index(region, "- `design.md`")
+	if idx < 0 {
+		t.Fatalf("Artifact rules 里没有 design.md 条目:\n%s", region)
+	}
+	bullet := region[idx:]
+	if next := strings.Index(bullet, "\n- "); next >= 0 {
+		bullet = bullet[:next]
+	}
+	return bullet
+}
+
+// declaredHeadingsIn 取一段文本里反引号括起的二级标题字面量。
+//
+// 先折行再取：skill 里的标题可能被换行拆开（`## Alternatives\n  considered`），
+// 按行取会把半截标题喂给闸门，那是假红——门该判的是标题形态，不是排版。
+func declaredHeadingsIn(text string) []string {
+	flat := strings.Join(strings.Fields(text), " ")
+	var out []string
+	// 反引号把文本切成「外 / 内 / 外 / 内…」，奇数下标即行内代码内容。
+	for i, part := range strings.Split(flat, "`") {
+		if i%2 == 1 {
+			if h := strings.TrimSpace(part); strings.HasPrefix(h, "## ") {
+				out = append(out, h)
+			}
+		}
+	}
+	return out
+}
+
+// TestBrainstormSkillDesignHeadingPassesGate：skill 点名的标题必须能过闸。
+//
+// skill 是写入侧的唯一权威（req:task-workflow#design-alternatives-write-side）：规划 agent
+// 照它写 design.md，闸门照 headingIsAlternatives 判。两处一旦分家，照权威写出来的标题
+// 会被判红——「自己发明 → 被拒 → 改写成裸标题 → 下个任务重来一遍」的往复正是这么来的。
+// 断言取 skill 声明里的标题**字面量**喂给闸门，不快照字串：要守的是两处一致这条关系。
+func TestBrainstormSkillDesignHeadingPassesGate(t *testing.T) {
+	bullet := brainstormDesignBullet(t, readBrainstormSkill(t))
+
+	declared := declaredHeadingsIn(bullet)
+	if len(declared) == 0 {
+		t.Fatalf("design.md 条目没声明任何标题字面量，写入侧又变回无指引:\n%s", bullet)
+	}
+	for _, h := range declared {
+		if !hasAlternativesSection("# design\n\n" + h + "\n\n否决了 B。\n") {
+			t.Errorf("skill 声明的标题 %q 过不了闸，照权威写仍被判红:\n%s", h, bullet)
+		}
+	}
+}
+
+// TestBrainstormSkillEmbeddedSourceMatchesInstalledCopy：两份 skill 必须逐字节一致。
+//
+// 嵌入源在 module 内，安装副本在仓库根 `.agents/skills`——同一份契约的两个落位，而写
+// 作者读到的通常只有副本；只改一份就是明暗两套指引。与
+// TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource 刻意重叠：那条以
+// PlatformTemplates() 表为准（表一改覆盖面就变），本条钉的是契约点名的这一对文件，
+// 两条互为兜底。
+func TestBrainstormSkillEmbeddedSourceMatchesInstalledCopy(t *testing.T) {
+	// 仓库根路径与 TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource 同一写法。
+	installed := filepath.Join("..", "..", "..",
+		filepath.FromSlash(SharedSkillDir), "specrune-brainstorm", "SKILL.md")
+
+	raw, err := os.ReadFile(installed)
+	if err != nil {
+		t.Fatalf("读安装副本 %s 失败（锚点被破坏应当失败而非跳过）: %v", installed, err)
+	}
+	if string(raw) != readBrainstormSkill(t) {
+		t.Errorf("安装副本 %s 与嵌入源 assets/skills/specrune-brainstorm/SKILL.md 内容不一致：改一份必须同批改另一份", installed)
+	}
+}
+
 // brainstormSection 取 skill 里 `## <heading>` 到下一个二级标题之间的正文。
 func brainstormSection(t *testing.T, skill, heading string) string {
 	t.Helper()

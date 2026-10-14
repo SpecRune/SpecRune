@@ -329,6 +329,43 @@ design.md 却缺备选段」不存在需要旁路的合法状态。加 flag 等�
 > 规范引用是**完整目录名**（与 `task list` / `CanonicalTaskRef` 一致）。`task start` 仍接受
 > slug（它走 `ResolveTaskDir`，支持后缀匹配）。两侧接受的形式本来就不同，这是既有形态。
 
+### 写入侧：标题形态的唯一权威是 skill 的 Artifact rules {#design-alternatives-write-side}
+
+（2026-10-14 追加）req:task-workflow#design-two-aliases 定的是**判据**（认哪两个标题），
+本节定的是**谁说给写作者听**。二者分开：判据只在 `headingIsAlternatives` 一处，写入侧
+的权威只在 brainstorm skill 的 `## Artifact rules` 一处。
+
+| 现场 | 角色 |
+|---|---|
+| `.agents/skills/specrune-brainstorm/SKILL.md` 的 `## Artifact rules` | **唯一权威**——`design.md` 条目点名 `## 备选方案`（可接受 `## Alternatives considered`），并写明标题只承载锚点、理由写在这一节的正文里 |
+| workflow §1.1 的 design.md 指引 | 引用权威，不另立一套措辞 |
+| `designAlternativesGuidance()` 的拒绝提示 | **第二现场**——只在闸门拒绝后出现，措辞必须逐字可过闸 |
+
+**禁止第二套说法。** 「多处同说一套、以 skill 的 Artifact rules 为唯一权威」的先例是
+req:task-workflow#prd-skeleton-alignment（prd 骨架 / workflow §1.1 / skill）。design.md 没有
+`DefaultPRDContent` 那样的骨架，能同说一套的只有 skill 与 workflow §1.1，权威因此落在
+skill。两处各写一套必然漂移，而漂移的代价由写作者承担：按一套写、被另一套判红。
+
+**判红只由判据决定，写入侧不放宽。** 标题带括号注记（`## 备选方案（否决记录）`）仍按
+req:task-workflow#design-two-aliases 判红。写入侧点名标题是让规划 agent **在写 design.md 的
+那一刻**知道写什么，不是给闸门加白名单——提示教一种写法、闸门认另一种，正是本节要
+消灭的往复。
+
+**提示里不留可抄的括号说明。** 拒绝提示的标题行只说标题，说明行必须是**不构成标题
+成分**的陈述句。括号说明会被当成可抄的内容：它折进标题
+（`## 备选方案（否决了哪些做法 + 为什么）`，闸门判红后又被改写成裸标题），或抄进备选段
+正文（归档里多篇 design.md 的正文行是 `（否决了哪些做法 + 为什么）`）。提示是第二现场，
+它自己也必须过闸。
+
+**守护机制**：`core/internal/trellis/ops_alternatives_test.go` 断言提示里承载标题的那一行
+不含括号注记，且提示里每个 `##` 字面量都能过闸；`brainstormcoverage_test.go` 断言 skill
+声明的标题字面量能过 `hasAlternativesSection`，并断言嵌入源
+（`core/internal/trellis/assets/skills/`）与安装副本（`.agents/skills/`）逐字节一致——
+skill 与闸门分家、或两份 skill 只改一份时即红。
+
+**存量不翻旧账**：归档的 design.md 及其中的括号正文行一律不改——为一个月前的决策补写
+「当时否掉了什么」是编造（req:task-workflow#design-active-tasks-only），本节只在写入时生效。
+
 ---
 
 ## 任务 prd.md 骨架的三处对齐 {#prd-skeleton-alignment}
