@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/disk-format.md","reason":"看板直读的三类盘上格式（目录布局/spec/\u003cpkg\u003e/\u003clayer\u003e、task.json 键集、产物与 jsonl 清单、sessions 记录 frontmatter）全部以本节为唯一权威；键集不封死与畸形记录跳过是解析器必须照做的读取纪律。"}
+{"file":".specrune/spec/requirements/sessions-memory.md","reason":"会话视图的时间线排序（按 created）、#N 显示序号是读侧投影不落盘、畸形记录跳过，均取自本节契约。"}
