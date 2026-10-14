@@ -305,6 +305,25 @@
 | `TestMain` | `os.Unsetenv("SPECRUNE_REPO")` 赶在所有测试之前 | `main_test.go:20` |
 | `TestSuiteStartsWithoutRepoEnv` | 哨兵 | `main_test.go:28` |
 
+> **资产引用闸门扫散文，且正则不带词界（2026-10-14）——写「本工具没有 X」也会判红。**
+> `TestEmbeddedAssetsOnlyReferenceExistingSubcommands` 的判据是正则
+> `` `specrune ([a-z][a-z0-9-]*)` ``（`parity_test.go:193`），它**不锚词界**，
+> 也不看句子在说什么。两个后果：
+>
+> 1. **否定 / 越界说明照样命中**。当天新增 `specrune-board` 技能时，SKILL.md 里把
+>    `` `specrune board` `` 写成 Out-of-Scope 说明，闸门报「引用了不存在的命令」——
+>    描述「这条命令不存在」与「调用这条命令」在正则眼里同形。
+> 2. **`.specrune <词>` 这种形态也命中**。未锚词界，于是「`.specrune` directory」
+>    这类散文里的普通英文词会被当成 `specrune directory`。
+>
+> **出口只有改写该行**，让那个词不紧跟在 `specrune` 之后（`parity_test.go:216` 自陈
+> 刻意不给豁免名单：一旦开口，`console` 那类已删命令的死链立刻复发）。
+> **纪律：往嵌入资产写「没有 X」时，不要写成 `specrune X` 的形状。**
+>
+> **扫描面不止 `.md`**：`assetDocs`（`parity_test.go:29`）的语料 = 工作流模板 +
+> `trellisassets.Commands()` + **`trellisassets.Skills()` 的全部文件**——技能若携带
+> 非 markdown 资产（本仓的看板技能就带了一个 HTML 文件），其正文同样进这条闸门。
+
 ### 已知盲区
 
 | 盲区 | 证据 |
