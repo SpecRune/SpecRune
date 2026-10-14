@@ -2,7 +2,7 @@
   "__version": 2,
   "hashes": {
     ".agents/skills/specrune-before-dev/SKILL.md": "71dc1ed74bfc36428e93d01f1894d08a00b936506c176bbf4848e68fef19e17d",
-    ".agents/skills/specrune-brainstorm/SKILL.md": "e4c788b8efd4ee39f5c3ba34f8cc3a0faf47e812f61a65eb54b32508aff352cc",
+    ".agents/skills/specrune-brainstorm/SKILL.md": "2bc9fa8493f50405638f53058fe1f9b5c305299317acc8e27a8a12177d17a590",
     ".agents/skills/specrune-break-loop/SKILL.md": "8e0f44179e510b009f172ab9ee4c62abfa801d9e7a39fdd1b919c0838637a4c0",
     ".agents/skills/specrune-check/SKILL.md": "fab28848ff8b5735ae99b07d3e268c8744f07f46d8ecdac957d0198b0855e705",
     ".agents/skills/specrune-meta/SKILL.md": "3b8d9105ae717782321663701402bd850e3c557d945f8142a9ce80076637d30c",
