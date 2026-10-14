@@ -254,6 +254,11 @@ req:task-lifecycle#terminal-state-done-merge 又拆出第三个：把「终态�
   ——别名是容错，不是第二种规范形态。
 - 变体行（如 research 代理的示例行）可能带额外键：解析侧**保留并如实标注**，
   不静默过滤；fork 同理不要丢弃未知键的行。
+- **产物正文是 GFM markdown，任务清单是常态**：写侧代理会把步骤写成
+  `- [ ]` / `- [x]`（`implement.md` 的步骤表就是清单），读侧必须认识这个语法——
+  看板的最小渲染子集一度把 `- [x]` 当普通文本，**勾选态整片不可见**（`bef196f`）。
+  新增读取方时把任务清单写进必认语法（看板侧证据：`.agents/skills/specrune-board/assets/specrune-board.html`
+  的 `li` 渲染器）。
 
 ## 5. 快照（`.specrune/.state/snapshots/`） {#snapshot}
 
@@ -293,6 +298,30 @@ req:task-lifecycle#terminal-state-done-merge 又拆出第三个：把「终态�
 | `always` | bool | |
 
 路径布局 `.specrune/spec/<pkg>/<layer>/<file>.md` 同时是包名与层的推导来源。
+
+---
+
+## 7. 读取方登记（无闸门） {#readers}
+
+本文件是跨语言契约，**每个读取方都要各自对齐**；除了 CLI 与 fork（Rust 直读），
+`specrune-board` 是第三个读取方，也是最容易漏掉的那个：
+
+- **读盘面**：`spec/<pkg>/<layer>/*.md`（`{#slug}` 契约块与 `req:<file>#<slug>` 引用图）、
+  `tasks/<MM-DD-slug>/` 与 `tasks/archive/<YYYY-MM>/`（`task.json`、`prd`/`design`/
+  `implement`、`research/*.md`、两个 jsonl 清单，见 req:backend/disk-format#artifacts-and-manifest）、
+  `sessions/<id>.md`。
+- **刻意不读**：`.state/` 快照与遗留的 `workspace/*/journal-*.md`——读取侧与 CLI 同为
+  单代际，只认 `sessions/`。
+- **不是写方**：看板只读，目录句柄记忆存在浏览器本地（IndexedDB，按看板自身文件路径
+  分桶，多份副本互不串台），**不落盘、不回写仓库**。
+- **没有闸门**：看板是 HTML 资产，只有资产闸门扫它的文本，而那条闸门只查
+  `` `specrune <命令>` `` 令牌、**不校验解析正确性**（req:backend/cli-command-surface#structural-test-locks）。
+  于是磁盘格式或资产路径一变，看板静默显示空数据／缺数据，而全套测试仍绿。
+  **纪律：改本文件的键名 / 布局 / 资产路径时，把看板过一遍**，这是判据不是愿望。
+
+行为、限制与范围（含快照模式、权限需用户手势、文本式悬空检测的已知误报）的唯一权威是
+`.agents/skills/specrune-board/SKILL.md`——本文件不复制它，本节只登记「它读什么、
+为什么没有守卫」。
 
 ---
 
