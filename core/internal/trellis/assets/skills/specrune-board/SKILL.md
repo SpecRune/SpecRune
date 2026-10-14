@@ -31,7 +31,10 @@ It is not a replacement for the CLI on single facts — `specrune task show`,
    file is fine; it works from a `file://` URL with no HTTP server.
 2. Click **选择目录** and pick either the repository root or the `.specrune`
    directory itself. The board tells them apart, and reports plainly if the
-   directory is neither.
+   directory is neither. Once a directory reads successfully, the board
+   remembers that handle, so reopening the same file reloads the repository
+   automatically — no picker. It reads on load and on demand only; it never
+   watches the disk.
 3. Read the four tabs — 总览 / 规范 / 任务 / 会话. Press `/` to focus the
    cross-cutting search.
 
@@ -63,6 +66,13 @@ Two behaviours worth knowing:
   read a directory directly. Elsewhere use **选择文件夹（快照模式）** or drag the
   folder onto the page — that is a one-shot read, so pick the folder again to
   refresh.
+- **Directory memory lives in the browser, not on disk.** The remembered handle
+  is stored in the browser's local IndexedDB, keyed by the board's own file
+  path; snapshot mode (文件夹快照 / drag) is never remembered. When Chromium
+  needs the grant confirmed again it shows a one-off **恢复上次目录** button —
+  browsers require a user gesture for permission, so it cannot be fully
+  silent. Switching browsers or clearing site data forgets the directory and
+  asks you to pick again.
 - If the browser refuses the directory picker (some configurations block it on
   `file://` pages), the board falls back to snapshot mode by itself and says so.
 - **Read-only.** No task status changes and no spec edits. Those go through the
