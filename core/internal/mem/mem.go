@@ -37,6 +37,7 @@ const (
 	SourceClaude   SourceKind = "claude"
 	SourceCodex    SourceKind = "codex"
 	SourceDevin    SourceKind = "devin"
+	SourceDsh      SourceKind = "dsh"
 	SourceGrok     SourceKind = "grok"
 	SourceOpencode SourceKind = "opencode"
 	SourcePi       SourceKind = "pi"
@@ -48,7 +49,7 @@ const (
 // 顺序会影响 `listAll` 的扇出顺序，进而影响排序相同时的稳定性。固定它，
 // 两次运行才会给出同样的列表。
 var SourceKinds = []SourceKind{
-	SourceClaude, SourceCodex, SourceDevin, SourceGrok,
+	SourceClaude, SourceCodex, SourceDevin, SourceDsh, SourceGrok,
 	SourceOpencode, SourcePi, SourceZcode,
 }
 
