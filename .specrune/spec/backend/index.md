@@ -13,6 +13,7 @@
 | 文件 | 覆盖范围 |
 |------|----------|
 | [directory-structure.md](./directory-structure.md) | module 边界、internal 包职责、平台分支、落盘位置 |
+| [platform-registry.md](./platform-registry.md) | 平台注册表：接口签名、注册机制、加平台怎么写、测试怎么锁（含 DSH 家目录受管块契约 §3.6——唯一写仓库外的平台） |
 | [storage-guidelines.md](./storage-guidelines.md) | `.specrune/.state` 写命名空间、清单与迁移 |
 | [error-handling.md](./error-handling.md) | 错误类型、哨兵错误、降级契约、退出码 |
 | [logging-guidelines.md](./logging-guidelines.md) | 输出目标、注入链 `SPECRUNE_PLUGIN_DEBUG` 观测口、降级记录 |
