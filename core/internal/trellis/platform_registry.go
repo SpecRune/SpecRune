@@ -46,7 +46,11 @@ type HomeManagedFile struct {
 	// Reason 是给人看的擦除理由。
 	Reason string
 	// Scrub 是纯擦除函数（与 StructuredFileSpec.Scrub 同形：块外内容保留）。
+	// WholeDir 条目不用它（目录没有「块外内容保留」语义），保持 nil。
 	Scrub func(content string) ScrubResult
+	// WholeDir 为真表示这是一个**整目录删除**条目：目录是本工具自己的领地
+	// （如 dsh 的 ~/.dsh/specrune），卸载即整目录清场，不走内容擦除。
+	WholeDir bool
 }
 
 // HomeManagedFileProvider 是 Platform 的**可选能力接口**：声明家目录受管

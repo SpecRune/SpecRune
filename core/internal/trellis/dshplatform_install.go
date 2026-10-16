@@ -11,11 +11,12 @@ import (
 
 // dshplatform_install —— DSH 桌面宿主的平台装配（fork 自有）。
 //
-// 与其余四平台的形态差异（design D2）：DSH 的插件挂载点不在仓库内，而在
-// 家目录 `~/.dsh/profiles/<profile>/cordis.patch.yml` 的 managed 块里，块内
-// 含指向本项目的绝对路径。清单/recorder 均以仓库相对路径为键，家目录文件
-// 进不了那本账——幂等与卸载以**标记注释块**为记账单元：块存在则整体替换
-// （路径变了刷新，没变则零 diff），删块即卸载。
+// 与其余四平台的形态差异：DSH 唯一从机器级 profile 读配置，项目内副本没有
+// 功能，所以插件+agents 住在**中立目录** `~/.dsh/specrune/`（10-16 design
+// D1/D2），profile 受管块指向该机器级绝对路径——指针不再跟最新 init 的项目
+// 走，删项目不影响别处的挂载。清单/recorder 均以仓库相对路径为键，家目录
+// 资产进不了那本账——profile 以**标记注释块**为记账单元（块存在则整体替换，
+// 删块即卸载），中立目录经 HomeManagedFiles 的 WholeDir 条目整目录清理。
 
 // ---- profile managed 块 ----
 
@@ -41,6 +42,14 @@ func dshHomeDir() string {
 	return os.Getenv("HOME")
 }
 
+// dshNeutralDir 返回机器级中立目录 `<dshHome>/.dsh/specrune`（design D1）。
+//
+// 与 profile 同在 DSH 领地内：卸载/排查时一个域看完。插件读 agents 用
+// MODULE_DIR 相对路径，目录内自包含，与项目位置无关。
+func dshNeutralDir() string {
+	return filepath.Join(dshHomeDir(), ".dsh", "specrune")
+}
+
 // DshProfilePath 返回当前 profile 的 patch 文件路径（家目录，仓库外）。
 func DshProfilePath() string {
 	profile := strings.TrimSpace(os.Getenv("DSH_PROFILE"))
@@ -48,16 +57,6 @@ func DshProfilePath() string {
 		profile = dshDefaultProfile
 	}
 	return filepath.Join(dshHomeDir(), ".dsh", "profiles", profile, "cordis.patch.yml")
-}
-
-// dshAbs 返回绝对化路径（失败退 Clean；不复用 sessionctx 的 mustAbs——那是
-// 任务引用解析，语义不同）。
-func dshAbs(p string) string {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return filepath.Clean(p)
-	}
-	return filepath.Clean(abs)
 }
 
 // dshDefaultProfileHeader 是新建 patch 文件时的头注释（与 DSH 自建文件同文），
@@ -69,19 +68,20 @@ const dshDefaultProfileHeader = `# Your patch layer for this dsh profile, applie
 
 // DshManagedBlock 生成挂在 profile 里的 managed 块（含首尾标记行）。
 //
-// 插件直挂项目内绝对路径：cordis-plugin-include 间接包含在真实桌面宿主里
-// 静默失效（loader 只挂内置 cordis:include，该包作普通条目不激活且无日志），
-// 直挂即刻可用——这是 10-15 排查的直接结论，别改成 include 链。
-func DshManagedBlock(repoRoot string) string {
+// 插件直挂机器级中立目录的绝对路径（design D1）：cordis-plugin-include 间接
+// 包含在真实桌面宿主里静默失效（loader 只挂内置 cordis:include，该包作普通
+// 条目不激活且无日志），直挂即刻可用——这是 10-15 排查的直接结论，别改成
+// include 链。中立路径只随 home 变，不随项目变。
+func DshManagedBlock() string {
 	var b strings.Builder
 	b.WriteString(dshBlockStart + "\n")
-	b.WriteString("# 由 specrune init --dsh 写入。插件直挂项目内绝对路径：cordis-plugin-include\n")
-	b.WriteString("# 间接包含在真实桌面宿主里静默失效（loader 只挂内置 cordis:include，该包作为\n")
-	b.WriteString("# 普通条目不激活、日志无痕迹），直挂即刻可用。换机器/换 clone 位置后重跑\n")
-	b.WriteString("# specrune init --dsh 刷新此行。\n")
+	b.WriteString("# 由 specrune init --dsh 写入。插件住在机器级中立目录 ~/.dsh/specrune/，\n")
+	b.WriteString("# profile 块只指这一处，与任何项目的生死解耦。cordis-plugin-include 间接\n")
+	b.WriteString("# 包含在真实桌面宿主里静默失效（loader 只挂内置 cordis:include，该包作为普通\n")
+	b.WriteString("# 条目不激活、日志无痕迹），故直挂。换机器后重跑 specrune init --dsh 刷新此行。\n")
 	b.WriteString("- insert:\n")
 	fmt.Fprintf(&b, "    - id: specrune\n      name: %q\n      config: {}\n",
-		filepath.Join(dshAbs(repoRoot), dshplatform.PluginRelPath))
+		filepath.Join(dshNeutralDir(), "plugin.js"))
 	b.WriteString("    # 三个角色各挂一个 subagent 工具实例。DSH 把「选哪个 provider」放在配置里\n")
 	b.WriteString("    # （Config.provider 是必填字符串），工具参数里没有角色位——所以一个 provider\n")
 	b.WriteString("    # 只能是一个角色，三个角色就是三个实例，toolName 各异以便模型区分。\n")
@@ -102,9 +102,9 @@ func DshManagedBlock(repoRoot string) string {
 // 三种情形：文件不存在 → 带默认头新建；文件存在且已有块 → 整体替换（块外
 // 内容一字不动）；文件存在但无块 → 追加到文件末尾。返回 action 供安装结果
 // 汇报（created / updated / unchanged）。
-func upsertDshProfileBlock(repoRoot string) (string, error) {
+func upsertDshProfileBlock() (string, error) {
 	path := DshProfilePath()
-	block := DshManagedBlock(repoRoot)
+	block := DshManagedBlock()
 	raw, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
@@ -208,36 +208,86 @@ func ScrubDshProfile(content string) ScrubResult {
 
 // ---- 平台安装 ----
 
-// InstallDshPlatform 把 DSH 集成落进项目并挂上 profile。
+// dshNeutralFiles 返回中立目录内的文件表（目录内相对 POSIX 路径 → 内容）。
+func dshNeutralFiles() map[string]string {
+	files := map[string]string{"plugin.js": dshplatform.PluginSource()}
+	for _, agent := range dshplatform.Agents() {
+		files["agents/"+agent.Name] = agent.Content
+	}
+	return files
+}
+
+// dshHomeDisplay 把家目录绝对路径折成 ~/ 前缀展示形态（折不动就原样返回）。
+func dshHomeDisplay(p string) string {
+	if home := dshHomeDir(); home != "" {
+		if rel, err := filepath.Rel(home, p); err == nil && !strings.HasPrefix(rel, "..") {
+			return "~/" + filepath.ToSlash(rel)
+		}
+	}
+	return p
+}
+
+// removeManifestKeys 从清单里摘除键（不存在则无操作）。
+//
+// 存量迁移专用：项目内 .dsh/ 的授权条目不摘掉，update 会按「清单有该平台」
+// 把已迁移删除的文件当 New 重新铺回项目里。
+func removeManifestKeys(repoRoot string, keys []string) error {
+	hashes := LoadHashes(repoRoot)
+	changed := false
+	for _, k := range keys {
+		if _, ok := hashes[k]; ok {
+			delete(hashes, k)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return SaveHashes(repoRoot, hashes)
+}
+
+// InstallDshPlatform 把 DSH 集成装到机器级中立目录并挂上 profile。
+//
+// 项目足迹为零（design D2）：plugin.js + agents 落 `~/.dsh/specrune/`，
+// 项目内不再写 .dsh/；存量项目检出旧 .dsh/ 时按内容迁移（一致→清理，
+// 被改→保留+告警），profile 一律重指中立路径。recorder 参数保留是为
+// Platform 接口签名统一——家目录资产走 HomeManagedFile 记账，不进仓库清单。
 func InstallDshPlatform(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
 	res := &PlatformInstallResult{}
 
-	files := map[string]string{dshplatform.PluginRelPath: dshplatform.PluginSource()}
-	for _, agent := range dshplatform.Agents() {
-		files[dshplatform.AgentDir+"/"+agent.Name] = agent.Content
+	// D3：~/.dsh 缺失只提示不闸门——必须在创建中立目录之前探测，否则探测
+	// 到的是自己刚建的目录。块照写，装好 DSH 即生效。
+	if _, err := os.Stat(filepath.Join(dshHomeDir(), ".dsh")); os.IsNotExist(err) {
+		res.Notes = append(res.Notes, "未检测到 ~/.dsh（DSH 可能未安装）：配置照写，装好 DSH 后即生效")
 	}
-	// 顺序稳定（插件 → agents 字典序）：安装清单要能用 diff 看。
+
+	// ---- 中立目录落盘 ----
+	files := dshNeutralFiles()
 	rels := make([]string, 0, len(files))
 	for rel := range files {
 		rels = append(rels, rel)
 	}
 	sortStrings(rels)
+	neutral := dshNeutralDir()
 	for _, rel := range rels {
-		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
+		abs := filepath.Join(neutral, filepath.FromSlash(rel))
 		existed := fileExists(abs)
 		if existed && !force {
-			// 只有磁盘内容与模板逐字节一致才重新认领：改过的文件重记哈希会把
-			// 用户改动刷成基线，后续 update 静默覆盖（四平台同款门禁）。
 			if raw, rerr := os.ReadFile(abs); rerr == nil && ComputeHash(string(raw)) == ComputeHash(files[rel]) {
-				recorder.Record(rel)
+				res.Skipped = append(res.Skipped, rel)
+				continue
 			}
+			// 用户改过中立目录里的文件：不覆盖（四平台同款门禁），点名告警。
 			res.Skipped = append(res.Skipped, rel)
+			res.Notes = append(res.Notes, "保留被改过的 "+dshHomeDisplay(abs)+"（不覆盖用户改动；如需重置请删除该文件后重跑 init --dsh）")
 			continue
 		}
-		if err := WriteFileAtomic(abs, []byte(files[rel]), 0o644); err != nil {
-			return nil, fmt.Errorf("写入 %s 失败: %w", rel, err)
+		if merr := os.MkdirAll(filepath.Dir(abs), 0o755); merr != nil {
+			return nil, fmt.Errorf("创建 %s 失败: %w", filepath.Dir(abs), merr)
 		}
-		recorder.Record(rel)
+		if werr := WriteFileAtomic(abs, []byte(files[rel]), 0o644); werr != nil {
+			return nil, fmt.Errorf("写入 %s 失败: %w", dshHomeDisplay(abs), werr)
+		}
 		if existed {
 			res.Updated = append(res.Updated, rel)
 		} else {
@@ -245,10 +295,54 @@ func InstallDshPlatform(repoRoot string, force bool, recorder *WriteRecorder) (*
 		}
 	}
 
-	action, err := upsertDshProfileBlock(repoRoot)
+	// ---- 存量项目内 .dsh/ 迁移（design D2）----
+	legacy := map[string]string{
+		dshplatform.PluginRelPath: dshplatform.PluginSource(),
+	}
+	for _, agent := range dshplatform.Agents() {
+		legacy[dshplatform.AgentDir+"/"+agent.Name] = agent.Content
+	}
+	legacyRels := make([]string, 0, len(legacy))
+	for rel := range legacy {
+		legacyRels = append(legacyRels, rel)
+	}
+	sortStrings(legacyRels)
+	var removedKeys, keptModified []string
+	for _, rel := range legacyRels {
+		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
+		raw, rerr := os.ReadFile(abs)
+		if os.IsNotExist(rerr) {
+			continue
+		}
+		if rerr != nil {
+			return nil, fmt.Errorf("读取存量 %s 失败: %w", rel, rerr)
+		}
+		// 无论一致与否，项目内的授权都要摘：一致的被删、被改的不再归我们管，
+		// 留着清单键 update 会把已迁走的文件铺回来。
+		removedKeys = append(removedKeys, rel)
+		if string(raw) == legacy[rel] {
+			if rmerr := os.Remove(abs); rmerr != nil {
+				return nil, fmt.Errorf("清理存量 %s 失败: %w", rel, rmerr)
+			}
+			res.Notes = append(res.Notes, "已清理存量 "+rel+"（插件已迁至机器级 "+dshHomeDisplay(neutral)+"）")
+			continue
+		}
+		keptModified = append(keptModified, rel)
+		res.Notes = append(res.Notes, "保留被改过的 "+rel+"（内容与模板不一致，不覆盖）；profile 已重指 "+dshHomeDisplay(neutral))
+	}
+	if len(removedKeys) > 0 {
+		if merr := removeManifestKeys(repoRoot, removedKeys); merr != nil {
+			res.Notes = append(res.Notes, "清单键摘除未完成（重跑 init --dsh 收敛）: "+merr.Error())
+		}
+		// 空的 .dsh/agents 顺手清掉；.dsh/ 本身是受管根不删（CleanupEmptyDirs
+		// 的既有闸门），空壳留给 git 状态一条可解释的删除线。
+		CleanupEmptyDirs(repoRoot, dshplatform.AgentDir)
+	}
+
+	action, err := upsertDshProfileBlock()
 	if err != nil {
-		// profile 写失败不回滚项目内文件：半装状态重跑 init 即可收敛，
-		// 而项目文件本身是自洽的（plugin/agents 已就位，只是宿主还没挂上）。
+		// profile 写失败不回滚中立目录：半装状态重跑 init 即可收敛，而中立
+		// 文件本身是自洽的（plugin/agents 已就位，只是宿主还没挂上）。
 		res.Notes = append(res.Notes, "DSH profile 挂载未完成: "+err.Error())
 		return res, nil
 	}
@@ -268,7 +362,7 @@ type dshPlatform struct{}
 
 func (dshPlatform) ID() string { return "dsh" }
 func (dshPlatform) Desc() string {
-	return "DSH 桌面宿主插件与子代理（.dsh/ + profile 挂载）"
+	return "DSH 桌面宿主插件与子代理（机器级 ~/.dsh/specrune + profile 挂载）"
 }
 func (dshPlatform) DefaultOn() bool     { return false }
 func (dshPlatform) DisplayName() string { return "DSH" }
@@ -278,10 +372,15 @@ func (dshPlatform) Install(repoRoot string, force bool, recorder *WriteRecorder)
 	return InstallDshPlatform(repoRoot, force, recorder)
 }
 
-// Templates 登记项目内落位：插件与三个代理定义。
+// Templates 登记的是**历史落位**（10-16 中立化前的项目内四件）。
 //
-// profile patch 在家目录，不在这张表里——表的键是仓库相对路径，家目录文件
-// 的记账单元是 managed 块本身（见文件头注释）。
+// 新装不写项目 .dsh/，这张表现在只剩两个作用：uninstall/prune 认领存量清单
+// 里仍指向项目内 .dsh/ 的旧键（没跑过迁移的项目卸载时能删干净）；update 对
+// 未迁移的存量项目维持旧行为。键一旦在迁移（InstallDshPlatform）时从清单
+// 摘除，update 就不再铺回。
+//
+// profile patch 与中立目录都在家目录，不在这张表里——表的键是仓库相对路径，
+// 家目录资产的记账单元是 managed 块与 HomeManagedFiles（见文件头注释）。
 func (dshPlatform) Templates() map[string]string {
 	out := map[string]string{dshplatform.PluginRelPath: dshplatform.PluginSource()}
 	for _, a := range dshplatform.Agents() {
@@ -297,25 +396,30 @@ func (dshPlatform) StructuredFileSpec() *StructuredFileSpec {
 }
 
 // HomeManagedFiles 申报家目录受管文件（可选能力接口，dsh 是唯一实现者）：
-// profile patch 的 specrune managed 块。uninstall 在仓库清理后经
-// ScrubHomeManagedFiles 擦除——家目录文件走不了仓库相对路径的
+// profile patch 的 specrune managed 块 + 机器级中立目录。uninstall 在仓库
+// 清理后经 ScrubHomeManagedFiles 处理——家目录文件走不了仓库相对路径的
 // StructuredFileSpec 通道（见文件头注释）。注意路径取**当下**的
 // DSH_PROFILE：与安装时同环境卸载即同 profile；跨 profile 卸载留待
 // 用户按 managed 块标记行自删（块首标记自带卸载指引）。
 func (dshPlatform) HomeManagedFiles() []HomeManagedFile {
-	p := DshProfilePath()
-	display := p
-	if home := dshHomeDir(); home != "" {
-		if rel, err := filepath.Rel(home, p); err == nil && !strings.HasPrefix(rel, "..") {
-			display = "~/" + filepath.ToSlash(rel)
-		}
+	neutral := dshNeutralDir()
+	return []HomeManagedFile{
+		{
+			Path:    dshHomeDisplay(DshProfilePath()),
+			AbsPath: DshProfilePath(),
+			Reason:  "擦除 DSH profile 的 specrune managed 块（块外内容保留）",
+			Scrub:   ScrubDshProfile,
+		},
+		{
+			// 中立目录整目录归本工具（名字就是我们起的，PRD R5：Scrub 后
+			// 整目录可删）；用户改过里面的文件不保护——那是我们的领地，
+			// 卸载语义就是清场。
+			Path:     dshHomeDisplay(neutral),
+			AbsPath:  neutral,
+			Reason:   "删除机器级中立目录（plugin.js + agents）",
+			WholeDir: true,
+		},
 	}
-	return []HomeManagedFile{{
-		Path:    display,
-		AbsPath: p,
-		Reason:  "擦除 DSH profile 的 specrune managed 块（块外内容保留）",
-		Scrub:   ScrubDshProfile,
-	}}
 }
 
 func init() { RegisterPlatform(dshPlatform{}) }

@@ -11,7 +11,8 @@ import (
 
 // newDshTestEnv 建一个临时仓库根 + 临时 HOME，返回两者。
 //
-// HOME 必须换掉：profile patch 写在家目录，测试往真实 ~/.dsh 写是事故。
+// HOME 必须换掉：中立目录与 profile patch 都写在家目录，测试往真实
+// ~/.dsh 写是事故。
 func newDshTestEnv(t *testing.T) (repoRoot, home string) {
 	t.Helper()
 	repoRoot = t.TempDir()
@@ -21,73 +22,103 @@ func newDshTestEnv(t *testing.T) (repoRoot, home string) {
 	return repoRoot, home
 }
 
-func dshInstalledRels(t *testing.T, repoRoot string) map[string]string {
+// dshNeutralRels 读中立目录里实际落盘的文件（目录内相对路径 → 内容）。
+func dshNeutralRels(t *testing.T, home string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	rel := ".dsh/plugin.js"
-	raw, err := os.ReadFile(filepath.Join(repoRoot, rel))
-	if err == nil {
-		out[rel] = string(raw)
+	root := filepath.Join(home, ".dsh", "specrune")
+	if raw, err := os.ReadFile(filepath.Join(root, "plugin.js")); err == nil {
+		out["plugin.js"] = string(raw)
 	}
-	entries, err := os.ReadDir(filepath.Join(repoRoot, ".dsh", "agents"))
+	entries, err := os.ReadDir(filepath.Join(root, "agents"))
 	if err == nil {
 		for _, e := range entries {
-			raw, rerr := os.ReadFile(filepath.Join(repoRoot, ".dsh", "agents", e.Name()))
-			if rerr == nil {
-				out[".dsh/agents/"+e.Name()] = string(raw)
+			if raw, rerr := os.ReadFile(filepath.Join(root, "agents", e.Name())); rerr == nil {
+				out["agents/"+e.Name()] = string(raw)
 			}
 		}
 	}
 	return out
 }
 
-// TestDshInstallCleanDir：干净目录首装——项目内四件 + profile patch 建块。
+// seedLegacyProjectDsh 在项目里铺一份旧形态的 .dsh/（中立化前的落位）。
+func seedLegacyProjectDsh(t *testing.T, repoRoot string, mutate bool) {
+	t.Helper()
+	files := map[string]string{
+		dshplatform.PluginRelPath: dshplatform.PluginSource(),
+	}
+	for _, agent := range dshplatform.Agents() {
+		files[dshplatform.AgentDir+"/"+agent.Name] = agent.Content
+	}
+	for rel, content := range files {
+		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if mutate && rel == dshplatform.PluginRelPath {
+			content = "// user edited legacy copy"
+		}
+		if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func dshProfilePathFor(home string) string {
+	return filepath.Join(home, ".dsh", "profiles", "desktop", "cordis.patch.yml")
+}
+
+// TestDshInstallCleanDir：干净目录首装——中立目录四件落位，项目内无 .dsh/，
+// profile 建块并指向中立路径（design D1/D2）。
 func TestDshInstallCleanDir(t *testing.T) {
 	repoRoot, home := newDshTestEnv(t)
-	rec := NewWriteRecorder()
-	res, err := InstallDshPlatform(repoRoot, false, rec)
+	res, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder())
 	if err != nil {
 		t.Fatalf("InstallDshPlatform: %v", err)
 	}
-	files := dshInstalledRels(t, repoRoot)
-	want := []string{".dsh/plugin.js", ".dsh/agents/specrune-check.md", ".dsh/agents/specrune-implement.md", ".dsh/agents/specrune-research.md"}
-	if len(files) != len(want) {
-		t.Fatalf("落盘文件 = %v，想要恰好 %v", dshRelKeys(files), want)
-	}
+	files := dshNeutralRels(t, home)
+	want := []string{"plugin.js", "agents/specrune-check.md", "agents/specrune-implement.md", "agents/specrune-research.md"}
 	for _, w := range want {
 		if _, ok := files[w]; !ok {
-			t.Fatalf("缺少落盘文件 %s（实际 %v）", w, dshRelKeys(files))
+			t.Fatalf("中立目录缺少 %s（实际 %v）", w, dshRelKeys(files))
 		}
+	}
+	if len(files) != len(want) {
+		t.Fatalf("中立目录文件 = %v，想要恰好 %v", dshRelKeys(files), want)
 	}
 	if len(res.Created) != len(want) {
 		t.Fatalf("Created = %v，想要 %d 条", res.Created, len(want))
 	}
-	// 插件逐字节等于嵌入资产（canonical 源）。
-	if files[".dsh/plugin.js"] != dshplatform.PluginSource() {
+	if files["plugin.js"] != dshplatform.PluginSource() {
 		t.Fatal("plugin.js 与嵌入资产不一致")
 	}
-	// profile patch：新建，含 managed 块与本项目绝对路径。
-	profile := filepath.Join(home, ".dsh", "profiles", "desktop", "cordis.patch.yml")
-	raw, err := os.ReadFile(profile)
+	// 项目足迹为零：.dsh/ 不该出现。
+	if _, err := os.Stat(filepath.Join(repoRoot, ".dsh")); !os.IsNotExist(err) {
+		t.Fatal("新装不应写项目内 .dsh/")
+	}
+	// profile patch：新建，含 managed 块与中立绝对路径。
+	raw, err := os.ReadFile(dshProfilePathFor(home))
 	if err != nil {
 		t.Fatalf("profile patch 未创建: %v", err)
 	}
 	if !strings.Contains(string(raw), dshBlockStart) || !strings.Contains(string(raw), dshBlockEnd) {
 		t.Fatal("profile patch 缺 managed 块标记")
 	}
-	if !strings.Contains(string(raw), filepath.Join(repoRoot, ".dsh", "plugin.js")) {
-		t.Fatal("profile patch 未挂本项目绝对路径")
+	if !strings.Contains(string(raw), filepath.Join(home, ".dsh", "specrune", "plugin.js")) {
+		t.Fatal("profile patch 未挂中立目录绝对路径")
+	}
+	if strings.Contains(string(raw), repoRoot) {
+		t.Fatal("profile patch 不应再含项目路径（指针与项目解耦）")
 	}
 }
 
-// TestDshInstallIdempotent：重跑——项目内文件全跳过、profile 字节不变。
+// TestDshInstallIdempotent：重跑——中立目录全跳过、profile 字节不变。
 func TestDshInstallIdempotent(t *testing.T) {
 	repoRoot, home := newDshTestEnv(t)
-	rec := NewWriteRecorder()
-	if _, err := InstallDshPlatform(repoRoot, false, rec); err != nil {
+	if _, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder()); err != nil {
 		t.Fatalf("首装: %v", err)
 	}
-	profile := filepath.Join(home, ".dsh", "profiles", "desktop", "cordis.patch.yml")
+	profile := dshProfilePathFor(home)
 	before, _ := os.ReadFile(profile)
 
 	res, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder())
@@ -103,11 +134,41 @@ func TestDshInstallIdempotent(t *testing.T) {
 	}
 }
 
+// TestDshInstallNeutralUserEditPreserved：用户改过中立目录文件——不覆盖、
+// 点名告警（不覆盖用户改动的既有纪律延伸到家目录）。
+func TestDshInstallNeutralUserEditPreserved(t *testing.T) {
+	repoRoot, home := newDshTestEnv(t)
+	if _, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder()); err != nil {
+		t.Fatalf("首装: %v", err)
+	}
+	target := filepath.Join(home, ".dsh", "specrune", "plugin.js")
+	if err := os.WriteFile(target, []byte("// user edited"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder())
+	if err != nil {
+		t.Fatalf("重跑: %v", err)
+	}
+	raw, _ := os.ReadFile(target)
+	if string(raw) != "// user edited" {
+		t.Fatal("用户改过的中立文件被覆盖")
+	}
+	warned := false
+	for _, n := range res.Notes {
+		if strings.Contains(n, "保留被改过") {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Fatalf("未对被改文件出告警注记：%v", res.Notes)
+	}
+}
+
 // TestDshInstallRecognizesExistingBlock：已有手工块（标记行一致、注释不同）
 // 被认领并整体替换，块外内容一字不动。
 func TestDshInstallRecognizesExistingBlock(t *testing.T) {
 	repoRoot, home := newDshTestEnv(t)
-	profile := filepath.Join(home, ".dsh", "profiles", "desktop", "cordis.patch.yml")
+	profile := dshProfilePathFor(home)
 	if err := os.MkdirAll(filepath.Dir(profile), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -125,8 +186,8 @@ func TestDshInstallRecognizesExistingBlock(t *testing.T) {
 	if strings.Contains(s, "/old/path") || strings.Contains(s, "旧版手工块注释") {
 		t.Fatal("旧块未被整体替换")
 	}
-	if !strings.Contains(s, filepath.Join(repoRoot, ".dsh", "plugin.js")) {
-		t.Fatal("新块未挂本项目路径")
+	if !strings.Contains(s, filepath.Join(home, ".dsh", "specrune", "plugin.js")) {
+		t.Fatal("新块未挂中立路径")
 	}
 	// 块外用户条目保留。
 	if !strings.Contains(s, "ui-settings-general") {
@@ -137,30 +198,168 @@ func TestDshInstallRecognizesExistingBlock(t *testing.T) {
 	}
 }
 
-// TestDshInstallModifiedFileNotReclaimed：用户改过的项目文件不覆盖、不认领。
-func TestDshInstallModifiedFileNotReclaimed(t *testing.T) {
-	repoRoot, _ := newDshTestEnv(t)
-	target := filepath.Join(repoRoot, ".dsh", "plugin.js")
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+// TestDshInstallLegacyMigrationMatching：存量项目 .dsh/ 内容一致——清理
+// + 清单键摘除 + 空目录收走 + profile 重指中立路径（design D2）。
+func TestDshInstallLegacyMigrationMatching(t *testing.T) {
+	repoRoot, home := newDshTestEnv(t)
+	seedLegacyProjectDsh(t, repoRoot, false)
+	// 旧形态清单：项目内 .dsh/ 四件的授权条目。
+	hashes := TemplateHashes{}
+	for rel := range map[string]string{
+		dshplatform.PluginRelPath: "",
+	} {
+		hashes[rel] = "stale"
+	}
+	for _, agent := range dshplatform.Agents() {
+		hashes[dshplatform.AgentDir+"/"+agent.Name] = "stale"
+	}
+	if err := SaveHashes(repoRoot, hashes); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(target, []byte("// user edited"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rec := NewWriteRecorder()
-	res, err := InstallDshPlatform(repoRoot, false, rec)
+
+	res, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder())
 	if err != nil {
-		t.Fatalf("安装: %v", err)
+		t.Fatalf("InstallDshPlatform: %v", err)
 	}
-	raw, _ := os.ReadFile(target)
-	if string(raw) != "// user edited" {
-		t.Fatal("用户改过的文件被覆盖")
+	// 项目内四件全被清理。
+	for _, rel := range []string{dshplatform.PluginRelPath, dshplatform.AgentDir + "/specrune-check.md"} {
+		if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+			t.Fatalf("存量 %s 未被清理", rel)
+		}
 	}
-	if len(res.Skipped) != 1 || res.Skipped[0] != ".dsh/plugin.js" {
-		t.Fatalf("Skipped = %v，想要仅 .dsh/plugin.js", res.Skipped)
+	// 清单键摘除（留着 update 会把文件铺回来）。
+	if after := LoadHashes(repoRoot); len(after) != 0 {
+		t.Fatalf("清单应已清空 dsh 键，实际 %v", after)
 	}
-	if len(res.Created) != 3 {
-		t.Fatalf("Created = %v，想要 3 条 agents", res.Created)
+	// 注记报告了清理动作。
+	noted := false
+	for _, n := range res.Notes {
+		if strings.Contains(n, "已清理存量") {
+			noted = true
+		}
+	}
+	if !noted {
+		t.Fatalf("未报告迁移清理：%v", res.Notes)
+	}
+	// profile 指中立路径。
+	raw, _ := os.ReadFile(dshProfilePathFor(home))
+	if !strings.Contains(string(raw), filepath.Join(home, ".dsh", "specrune", "plugin.js")) {
+		t.Fatal("profile 未重指中立路径")
+	}
+	// 中立目录就位。
+	if files := dshNeutralRels(t, home); len(files) != 4 {
+		t.Fatalf("中立目录应四件，实际 %v", dshRelKeys(files))
+	}
+}
+
+// TestDshInstallLegacyMigrationModified：存量被改——保留文件 + 告警 + 重指；
+// 清单键同样摘除（文件不再归我们管）。
+func TestDshInstallLegacyMigrationModified(t *testing.T) {
+	repoRoot, home := newDshTestEnv(t)
+	seedLegacyProjectDsh(t, repoRoot, true)
+	if err := SaveHashes(repoRoot, TemplateHashes{dshplatform.PluginRelPath: "stale"}); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder())
+	if err != nil {
+		t.Fatalf("InstallDshPlatform: %v", err)
+	}
+	target := filepath.Join(repoRoot, ".dsh", "plugin.js")
+	raw, rerr := os.ReadFile(target)
+	if rerr != nil || string(raw) != "// user edited legacy copy" {
+		t.Fatal("被改过的存量文件应保留原样")
+	}
+	warned := false
+	for _, n := range res.Notes {
+		if strings.Contains(n, "保留被改过的") {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Fatalf("未对被改存量出告警：%v", res.Notes)
+	}
+	if after := LoadHashes(repoRoot); len(after) != 0 {
+		t.Fatalf("被改存量的清单键也应摘除，实际 %v", after)
+	}
+	profile, _ := os.ReadFile(dshProfilePathFor(home))
+	if !strings.Contains(string(profile), filepath.Join(home, ".dsh", "specrune", "plugin.js")) {
+		t.Fatal("profile 未重指中立路径")
+	}
+}
+
+// TestDshInstallMissingDshHomeHint：~/.dsh 缺失——一行提示（非闸门），
+// 配置照写（design D3）。
+func TestDshInstallMissingDshHomeHint(t *testing.T) {
+	repoRoot, home := newDshTestEnv(t)
+	// home 是全新 TempDir：里面没有 .dsh。
+	res, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder())
+	if err != nil {
+		t.Fatalf("InstallDshPlatform: %v", err)
+	}
+	hinted := false
+	for _, n := range res.Notes {
+		if strings.Contains(n, "未检测到 ~/.dsh") {
+			hinted = true
+		}
+	}
+	if !hinted {
+		t.Fatalf("缺 ~/.dsh 时应有一行提示，Notes=%v", res.Notes)
+	}
+	if files := dshNeutralRels(t, home); len(files) != 4 {
+		t.Fatalf("提示不闸门：中立目录应照写四件，实际 %v", dshRelKeys(files))
+	}
+	if _, err := os.Stat(dshProfilePathFor(home)); err != nil {
+		t.Fatal("profile patch 应照写")
+	}
+}
+
+// TestDshLegacyManifestKeySemantics：钉住存量清单键的两端语义（10-16 注记 1/2）：
+//
+//   - 迁移摘键后，update 不再认领 dsh——ConfiguredPlatforms 掉出 dsh，
+//     UpdateTemplateSet 不含 .dsh/ 键，已迁走的文件不会被当 New 铺回项目；
+//   - 未迁移的存量项目（清单键还在），Templates 保留的历史落位仍被认领——
+//     UpdateTemplateSet 含 .dsh/ 键，prune 不会把这些键当孤儿剪掉，
+//     uninstall 的 unlink 授权因此不丢。
+func TestDshLegacyManifestKeySemantics(t *testing.T) {
+	repoRoot, _ := newDshTestEnv(t)
+	legacyKeys := []string{dshplatform.PluginRelPath}
+	for _, agent := range dshplatform.Agents() {
+		legacyKeys = append(legacyKeys, dshplatform.AgentDir+"/"+agent.Name)
+	}
+
+	// 未迁移：文件 + 清单键都在（迁移的摘键循环只认磁盘上存在的文件，
+	// 只铺键不铺文件属于「用户手工删过文件」的另一语义——update 按 New
+	// 铺回，与所有平台一致，不在本测试范围）。
+	seedLegacyProjectDsh(t, repoRoot, false)
+	hashes := TemplateHashes{}
+	for _, k := range legacyKeys {
+		hashes[k] = "stale"
+	}
+	if err := SaveHashes(repoRoot, hashes); err != nil {
+		t.Fatal(err)
+	}
+	if !ConfiguredPlatforms(repoRoot)["dsh"] {
+		t.Fatal("存量清单键在时 dsh 应被视为已装配（uninstall/prune 认领链）")
+	}
+	set := UpdateTemplateSet(repoRoot)
+	for _, k := range legacyKeys {
+		if _, ok := set[k]; !ok {
+			t.Fatalf("未迁移项目的模板集缺少存量键 %s（prune 会误剪、uninstall 漏删）", k)
+		}
+	}
+
+	// 迁移：摘键后 → update 不再铺回。
+	if _, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder()); err != nil {
+		t.Fatalf("InstallDshPlatform: %v", err)
+	}
+	if ConfiguredPlatforms(repoRoot)["dsh"] {
+		t.Fatal("迁移摘键后 dsh 不应再被视为已装配（update 会把文件铺回项目）")
+	}
+	for k := range UpdateTemplateSet(repoRoot) {
+		if strings.HasPrefix(k, dshplatform.PlatformDir+"/") {
+			t.Fatalf("迁移后模板集不应再含 .dsh/ 键，实际有 %s", k)
+		}
 	}
 }
 
@@ -203,19 +402,28 @@ func TestDshProfileEnvOverride(t *testing.T) {
 // 家目录受管文件（变异性守护：删掉 dsh 的 HomeManagedFiles 实现，此测试红；
 // 别的平台误实现它，此测试也红——能力面是单实现者的契约）。
 func TestHomeManagedFilesOnlyDsh(t *testing.T) {
+	_, home := newDshTestEnv(t)
 	files := HomeManagedFiles()
-	if len(files) != 1 {
-		t.Fatalf("HomeManagedFiles = %d 条，想要恰 1 条（dsh profile）： %+v", len(files), files)
+	if len(files) != 2 {
+		t.Fatalf("HomeManagedFiles = %d 条，想要恰 2 条（dsh profile + 中立目录）： %+v", len(files), files)
 	}
-	f := files[0]
-	if !strings.HasSuffix(f.AbsPath, filepath.Join(".dsh", "profiles", "desktop", "cordis.patch.yml")) {
-		t.Errorf("AbsPath 应指向默认 profile 的 patch 文件，实际 %s", f.AbsPath)
+	profile, neutral := files[0], files[1]
+	if !strings.HasSuffix(profile.AbsPath, filepath.Join(".dsh", "profiles", "desktop", "cordis.patch.yml")) {
+		t.Errorf("第一条 AbsPath 应指向默认 profile 的 patch 文件，实际 %s", profile.AbsPath)
 	}
-	if !strings.HasPrefix(f.Path, "~/") {
-		t.Errorf("展示路径应是 ~/ 前缀形态，实际 %s", f.Path)
+	if profile.Scrub == nil || profile.WholeDir || profile.Reason == "" {
+		t.Errorf("profile 条目应走 Scrub 且非 WholeDir：%+v", profile)
 	}
-	if f.Scrub == nil || f.Reason == "" {
-		t.Errorf("Scrub 与 Reason 必须完整： %+v", f)
+	if neutral.AbsPath != filepath.Join(home, ".dsh", "specrune") {
+		t.Errorf("第二条 AbsPath 应指向中立目录，实际 %s", neutral.AbsPath)
+	}
+	if !neutral.WholeDir || neutral.Scrub != nil || neutral.Reason == "" {
+		t.Errorf("中立目录条目应为 WholeDir 且无 Scrub：%+v", neutral)
+	}
+	for _, f := range files {
+		if !strings.HasPrefix(f.Path, "~/") {
+			t.Errorf("展示路径应是 ~/ 前缀形态，实际 %s", f.Path)
+		}
 	}
 }
 
@@ -226,7 +434,7 @@ func TestScrubHomeManagedFilesWiresProfile(t *testing.T) {
 	if _, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder()); err != nil {
 		t.Fatalf("InstallDshPlatform: %v", err)
 	}
-	profile := filepath.Join(home, ".dsh", "profiles", "desktop", "cordis.patch.yml")
+	profile := dshProfilePathFor(home)
 
 	// 在块**之前**注入一段用户自有条目：擦除后必须逐字保留。
 	userEntry := "- id: mine\n  name: \"my-own-loader\"\n"
@@ -242,8 +450,8 @@ func TestScrubHomeManagedFilesWiresProfile(t *testing.T) {
 	if len(failed) != 0 {
 		t.Fatalf("不应有失败条目：%v", failed)
 	}
-	if len(done) != 1 {
-		t.Fatalf("应执行 1 条家目录擦除，实际 %+v", done)
+	if len(done) != 2 {
+		t.Fatalf("应执行 2 条家目录擦除（profile 块 + 中立目录），实际 %+v", done)
 	}
 	after, err := os.ReadFile(profile)
 	if err != nil {
@@ -256,7 +464,7 @@ func TestScrubHomeManagedFilesWiresProfile(t *testing.T) {
 		t.Fatalf("managed 块未删净：\n%q", string(after))
 	}
 
-	// 幂等：再跑一遍无事可做（用户条目原样，无块可删）。
+	// 幂等：再跑一遍无事可做（用户条目原样，无块无目录可删）。
 	if re, rf := ScrubHomeManagedFiles(); len(re) != 0 || len(rf) != 0 {
 		t.Fatalf("无块时再次擦除应为空操作，实际 %+v", re)
 	}
@@ -273,12 +481,45 @@ func TestScrubHomeManagedFilesRemovesEmptyProfile(t *testing.T) {
 	if _, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder()); err != nil {
 		t.Fatalf("InstallDshPlatform: %v", err)
 	}
-	profile := filepath.Join(home, ".dsh", "profiles", "desktop", "cordis.patch.yml")
-	if got, rf := ScrubHomeManagedFiles(); len(got) != 1 || len(rf) != 0 {
-		t.Fatal("应执行 1 条家目录擦除")
+	profile := dshProfilePathFor(home)
+	if got, rf := ScrubHomeManagedFiles(); len(got) != 2 || len(rf) != 0 {
+		t.Fatal("应执行 2 条家目录擦除")
 	}
 	if _, err := os.Stat(profile); !os.IsNotExist(err) {
 		t.Fatal("只剩注释/空行的 profile 应被整个删除（FullyEmpty 语义）")
+	}
+}
+
+// TestScrubHomeManagedFilesRemovesNeutralDir：中立目录随卸载整目录删除
+// （PRD R5：Scrub 后 ~/.dsh/specrune/ 整目录可删）。
+func TestScrubHomeManagedFilesRemovesNeutralDir(t *testing.T) {
+	repoRoot, home := newDshTestEnv(t)
+	if _, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder()); err != nil {
+		t.Fatalf("InstallDshPlatform: %v", err)
+	}
+	neutral := filepath.Join(home, ".dsh", "specrune")
+	if _, err := os.Stat(neutral); err != nil {
+		t.Fatalf("前置：中立目录应存在: %v", err)
+	}
+	done, failed := ScrubHomeManagedFiles()
+	if len(failed) != 0 {
+		t.Fatalf("不应有失败条目：%v", failed)
+	}
+	sawDir := false
+	for _, d := range done {
+		if d.AbsPath == neutral {
+			sawDir = true
+		}
+	}
+	if !sawDir {
+		t.Fatalf("中立目录删除未进 done 清单：%+v", done)
+	}
+	if _, err := os.Stat(neutral); !os.IsNotExist(err) {
+		t.Fatal("中立目录应被整目录删除")
+	}
+	// ~/.dsh 本身（宿主领地）不删。
+	if _, err := os.Stat(filepath.Join(home, ".dsh")); err != nil {
+		t.Fatalf("~/.dsh 本身不应被删: %v", err)
 	}
 }
 
