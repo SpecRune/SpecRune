@@ -468,12 +468,21 @@ func pathLikeToken(tok string) bool {
 	if strings.ContainsAny(tok, " \t{}*?\"'()`|") {
 		return false
 	}
-	// 相对路径修饰与命令行开关不是引用
-	if strings.HasPrefix(tok, "-") || strings.Contains(tok, "..") || strings.Contains(tok, "=") {
+	// 相对路径修饰与命令行开关不是引用；`+` 开头同理是 diff 装饰前缀
+	// （`+/−/`——规格里引用 diff 行时的前缀），不是仓库内路径形态。
+	if strings.HasPrefix(tok, "-") || strings.HasPrefix(tok, "+") || strings.Contains(tok, "..") || strings.Contains(tok, "=") {
 		return false
 	}
 	lower := strings.ToLower(tok)
 	if strings.Contains(lower, "://") || strings.HasPrefix(lower, "mailto:") || strings.HasPrefix(tok, "#") {
+		return false
+	}
+	// 含 `:` 但冒号后不是行号锚点形态的 token 不是文件路径：`position:absolute/z-index`
+	// 这类 CSS 属性值被反引号包住时长得像路径（有 `/`、无扩展名），但冒号后
+	// 挂的不是 `12` / `139/152/168` 行号表。行号锚点形态（`file.go:12`）放行——
+	// 它引的是真文件，交由判据④审计基路径（`C:/x` 盘符同样落在此分支，仓库内
+	// 引用从不带盘符）。
+	if i := strings.IndexByte(tok, ':'); i >= 0 && !lineAnchorRe.MatchString(tok[i+1:]) {
 		return false
 	}
 	if strings.Contains(tok, "§") {
