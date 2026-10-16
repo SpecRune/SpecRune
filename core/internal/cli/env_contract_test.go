@@ -53,6 +53,9 @@ var envContract = map[string]string{
 	"DEVIN_DB_PATH":               "host-native",
 	"PI_CODING_AGENT_DIR":         "host-native",
 	"PI_CODING_AGENT_SESSION_DIR": "host-native",
+	// DSH 桌面宿主自己导出的 profile 名（dshplatform 安装器读），
+	// host-native：与 PI_* 同类，宿主环境的原生输入。
+	"DSH_PROFILE": "host-native",
 	// ts-side：平台扩展 / 插件读取，req:cli-contract#env-extension-side-notes
 	"SPECRUNE_BIN":          "ts-side",
 	"SPECRUNE_PLUGIN_DEBUG": "ts-side",

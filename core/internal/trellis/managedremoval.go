@@ -498,6 +498,72 @@ func ExecuteManagedRemovalPlan(cwd string, plan *ManagedRemovalPlan) RemovalSumm
 	return summary
 }
 
+// ScrubHomeManagedFiles 擦除全部平台申报的家目录受管文件（仓库清理后调用），
+// 返回实际落盘/删除的条目供 uninstall 汇报，以及读/写/删失败（含原因）的
+// 条目供降级告警。
+//
+// best-effort，与仓库内删除同一纪律（ExecuteManagedRemovalPlan 的注释）：
+// 单个文件读不了/写不了跳过不中断——家目录文件拦住整个 uninstall，用户
+// 得到的就是「仓库已删一半而宿主还挂着插件」。没有完整受管块（Scrub
+// 原样返回）时无事可做，也不算失败。但**跳过必须可观测**：dry-run 承诺了
+// 「将擦除」而执行无声跳过，用户无从发现宿主还挂着插件——失败条目与
+// 「文件不存在」（os.IsNotExist，无事可做）区分开，只有前者进 failed。
+func ScrubHomeManagedFiles() (done []PlannedModification, failed []string) {
+	for _, f := range HomeManagedFiles() {
+		// 整目录条目：本工具自己的领地，卸载即整目录清场（WholeDir 文档
+		// 语义）。不存在→无事可做；删除失败→点名进 failed，与文件条目
+		// 同一条可观测纪律。
+		if f.WholeDir {
+			info, serr := os.Stat(f.AbsPath)
+			if serr != nil {
+				if !os.IsNotExist(serr) {
+					failed = append(failed, fmt.Sprintf("%s：探测失败：%v", f.Path, serr))
+				}
+				continue
+			}
+			if !info.IsDir() {
+				failed = append(failed, fmt.Sprintf("%s：不是目录，跳过整目录删除", f.Path))
+				continue
+			}
+			if rerr := os.RemoveAll(f.AbsPath); rerr != nil {
+				failed = append(failed, fmt.Sprintf("%s：删除失败：%v", f.Path, rerr))
+				continue
+			}
+			done = append(done, PlannedModification{
+				PosixPath: f.Path, AbsPath: f.AbsPath, Reason: f.Reason,
+				Result: ScrubResult{FullyEmpty: true},
+			})
+			continue
+		}
+		raw, err := os.ReadFile(f.AbsPath)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				failed = append(failed, fmt.Sprintf("%s：读取失败：%v", f.Path, err))
+			}
+			continue
+		}
+		res := f.Scrub(string(raw))
+		if !res.FullyEmpty && res.Content == string(raw) {
+			continue
+		}
+		if res.FullyEmpty {
+			// 剩下的全是注释与空行：等价于空配置，整个删掉不丢用户数据
+			//（ScrubResult.FullyEmpty 的文档语义）。
+			if err := os.Remove(f.AbsPath); err != nil {
+				failed = append(failed, fmt.Sprintf("%s：删除失败：%v", f.Path, err))
+				continue
+			}
+		} else if err := WriteFileAtomic(f.AbsPath, []byte(res.Content), 0o644); err != nil {
+			failed = append(failed, fmt.Sprintf("%s：写入失败：%v", f.Path, err))
+			continue
+		}
+		done = append(done, PlannedModification{
+			PosixPath: f.Path, AbsPath: f.AbsPath, Reason: f.Reason, Result: res,
+		})
+	}
+	return done, failed
+}
+
 func sortPosixPaths(paths []string) {
 	for i := 1; i < len(paths); i++ {
 		for j := i; j > 0 && paths[j] < paths[j-1]; j-- {

@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/backend/index.md", "reason": "Go 约定"}
+{"file": ".specrune/spec/backend/platform-registry.md", "reason": "§3.6 家目录契约是本次改动面"}
+{"file": ".specrune/spec/requirements/subagents.md", "reason": "dsh-host-integration 资产/挂载描述需同步"}
+{"file": ".specrune/spec/backend/error-handling.md", "reason": "迁移告警的错误处理约定"}

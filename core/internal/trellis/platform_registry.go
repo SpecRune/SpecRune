@@ -33,6 +33,46 @@ type Platform interface {
 	StructuredFileSpec() *StructuredFileSpec
 }
 
+// HomeManagedFile 描述一个落在**用户家目录**（仓库外）的受管文件。
+//
+// 家目录文件走不了清单 / 仓库相对路径的 StructuredFileSpec 通道（清单键是
+// 仓库相对路径），由平台经 HomeManagedFileProvider 申报、卸载流程在仓库
+// 清理后统一擦除（10-16 ScrubDshProfile 接线，design D3）。
+type HomeManagedFile struct {
+	// Path 是给人看的展示路径（`~/` 前缀形态）。
+	Path string
+	// AbsPath 是绝对路径（擦除落盘用）。
+	AbsPath string
+	// Reason 是给人看的擦除理由。
+	Reason string
+	// Scrub 是纯擦除函数（与 StructuredFileSpec.Scrub 同形：块外内容保留）。
+	// WholeDir 条目不用它（目录没有「块外内容保留」语义），保持 nil。
+	Scrub func(content string) ScrubResult
+	// WholeDir 为真表示这是一个**整目录删除**条目：目录是本工具自己的领地
+	// （如 dsh 的 ~/.dsh/specrune），卸载即整目录清场，不走内容擦除。
+	WholeDir bool
+}
+
+// HomeManagedFileProvider 是 Platform 的**可选能力接口**：声明家目录受管
+// 文件的平台实现它。刻意不加进 Platform 主接口——四平台里只有写仓库外的
+// 平台（当前仅 dsh）需要它，主接口加必选方法等于三份空实现（对齐
+// StructuredFileSpec 的 nil 语义）。分发点经 HomeManagedFiles() 问注册表，
+// 不出现具体平台名（platform-registry.md §7 判据）。
+type HomeManagedFileProvider interface {
+	HomeManagedFiles() []HomeManagedFile
+}
+
+// HomeManagedFiles 收集全部平台申报的家目录受管文件（ID 字典序）。
+func HomeManagedFiles() []HomeManagedFile {
+	var out []HomeManagedFile
+	for _, p := range platformRegistry {
+		if hp, ok := p.(HomeManagedFileProvider); ok {
+			out = append(out, hp.HomeManagedFiles()...)
+		}
+	}
+	return out
+}
+
 // platformRegistry 是已注册的平台；恒按 ID 字典序维护。
 //
 // init() 在同包多个文件间的执行顺序是文件名序——让它决定勾选框 /

@@ -782,7 +782,7 @@ func TestInitProjectThreePlatforms(t *testing.T) {
 func TestInitProjectUnknownPlatformStillRejected(t *testing.T) {
 	root := t.TempDir()
 	_, err := InitProject(root, InitParams{Developer: "alice", Platforms: []string{"unknown-platform"}})
-	if err == nil || !strings.Contains(err.Error(), "claude / codex / opencode / pi / none") {
+	if err == nil || !strings.Contains(err.Error(), "claude / codex / dsh / opencode / pi / none") {
 		t.Fatalf("未知平台应报错并提示新清单（ID 字典序），got: %v", err)
 	}
 }
