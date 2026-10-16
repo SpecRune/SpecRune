@@ -246,3 +246,65 @@ research 的仓库可见面收敛为任务 `research/` 下的**平铺报告 `.md
 证据卡 `sources[].path`（`file:line`）+ `revision` 溯源。`research/` 下的子目录或非
 `.md` 条目属车道越界，由 `specrune doctor` 记 `errors`（退出码 1）；`doctor --fix`
 只报不删，`archive/` 仍豁免。
+
+## DSH 宿主接入（2026-10-15 追加） {#dsh-host-integration}
+
+### 范围与资产 {#dsh-scope-assets}
+
+`specrune init --dsh` 把 Cordis 插件与 `specrune-{implement,check,research}.md`
+三份代理定义装到**机器级中立目录** `~/.dsh/specrune/`（2026-10-16 中立化：
+DSH 是唯一「宿主从机器级 profile 读配置」的平台，项目内副本没有功能，
+指针跟项目走会在删项目后悬空）；技能只落共享根 `.agents/skills/`，项目内
+**不写** `.dsh/`——存量项目检出旧 `.dsh/` 时按内容迁移（一致→清理，被改→
+保留+告警），profile 一律重指。宿主侧接线是 `~/.dsh/profiles/<DSH_PROFILE 或
+desktop>/cordis.patch.yml` 的标记包围受管块，指向中立目录绝对路径
+（**唯一写仓库外的平台**——块的幂等/认领/擦除契约见 req 后端
+`platform-registry.md` §3.6；include 间接包含在真实桌面宿主静默失效，已否决
+留档）。卸载时中立目录经 HomeManagedFiles 整目录清理。
+
+### 会话与注入 {#dsh-session-injection}
+
+- 身份：assemble 上下文的 `agent.session.id` 为权威（`dsh_<id>` 键）；宿主
+  原生把 `DSH_SESSION_ID` 导出给 bash 工具——**不需要 OpenCode 的 shell
+  ticket 机制**。
+- 注入走同一 `hook-serve` stdio 桥（第三宿主）。稳定段注册同步占位
+  `systemPrompt.section`、由 `system-prompt/assemble` waterfall **按名覆写**
+  text；易变段注册 `systemPrompt.context`——DSH 的 context 快照本就逐轮整体
+  替换，**无需 OpenCode 侧「messages 无条件投递」的论证**。
+- **事件顺序契约**：`inbox.claim → systemPrompt.assemble → agent/pre-step`
+  （dsh-agent-loop:905-917）。workflow.state 的 prompt 暂存必须挂
+  `agent/inbox/claimed`（claim 时、assemble 前逐条 emit）；挂 pre-step 则每轮
+  第一步拿到上一轮的 prompt，skip_keyword 两方向皆错（2026-10-15 P1 实录）。
+- **子代理闸门（第三形态）**：`session.header.origin === "subagent" ||
+  delegationDepth > 0`（childSessionMeta 写入；模型切换分叉的延续会话无
+  origin 字段、delegationDepth 为 0，不受误伤）→ workflow.state 带
+  `role:"subagent"` → Go 渲染 delegated（同 req:injection-runtime#workflow-state-decision
+  语义）。三形态对照：pi=子会话注入整体关闭；OpenCode=parentID 判定 +
+  role 传参；DSH=header 双判据 + role 传参，稳定段与易变段照注。
+
+### 派发契约 {#dsh-dispatch-contract}
+
+- **provider.start 是工具路径的必选方法**（`dsh-subagent/lib/index.js:3129`
+  直调；只实现 prepareContinuable 的是 continuable 路径，工具派发得到
+  `TypeError`）。start 编译种子后委托官方 `startInProcessRun(request,
+  {seed})`——裸包名 import 从项目目录不可达，按 Electron 约定
+  （`process.resourcesPath`，env `SPECRUNE_DSH_APP` 可覆盖）定位 app 后文件
+  URL import。
+- 种子事件三约束（`assertSessionEventEnvelope` / `SurfaceManager`）：
+  `time` 必须是 epoch-毫秒**数字**；`user/message` 的 `data` 就是消息本身
+  （不包 message 层）且必须带 `surfaceOp:"append"`；`session/end-seed`
+  不得带 surfaceOp。
+- 工作流命令三路径读同一 `.agents/skills/<name>/SKILL.md`：`/` 菜单命令
+  （handler 经 `invocation.agent.followup()` 注入正文——宿主内部 API，升级
+  若变则回退手势路径）、`/name` 手势兜底（dsh-tool-skill 的 pre-step 注入）、
+  模型经 skill 工具自动触发。DSH 的 dsh-commands 返回值只进 UI 事件
+  （设计上不产生模型消息），不要试图用命令返回值驱动模型。
+- 前端技能 frontmatter 的未加引号 `: ` 会被宿主极简 YAML 解析静默丢弃
+  （无日志无报错）——description 避免 `: ` 或整体加引号；安装物校验属
+  req 任务 `10-16-doctor-installed-artifacts`。
+- **uninstall 冒烟必须沙箱 HOME**（2026-10-16 事故留档）：卸载会擦
+  `~/.dsh/profiles/.../cordis.patch.yml` 的受管块——真 HOME 下手肉冒烟
+  会把在用集成静默拆掉（运行中的宿主不重启无感，下次重启插件消失）。
+  隔离测试用 `t.Setenv("HOME", tmp)` 是对的；**测试外的人工冒烟同样必须
+  `HOME=$tmp` 前缀**，跑完核对真 profile 的受管块仍在（failure-mode §4c：
+  「测试过了」是弱验证，真产出被改了才是事实）。
