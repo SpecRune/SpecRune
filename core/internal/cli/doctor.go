@@ -76,6 +76,9 @@ func (a *App) doctorHelp() {
 校验全部活跃任务：implement/check 清单引用悬空、research 报告证据卡
 （状态三值/revision/来源悬空）。--fix 只往保守方向补：无卡报告自动加
 INCONCLUSIVE 卡（来源恒空，机器不编造）。archive/ 豁免。
+另校验安装物：.agents/skills/*/SKILL.md frontmatter（name 正则、
+description 非空、未加引号 ': ' 冒号陷阱）与共享资产包漂移——
+挑剔 frontmatter 的宿主解析器会静默丢弃坏技能，doctor 一跑即知。
 退出码：errors>0 为 1，仅 warnings 为 0。
 `)
 }
