@@ -714,7 +714,7 @@ func parsePhaseFlag(raw string) (mem.Phase, error) {
 // =============================================================================
 
 func (a *App) memPrintHelp() {
-	fmt.Fprintf(a.Stdout, `specrune mem — 检索 Claude/Codex/Devin/Grok/OpenCode/Pi/ZCode 的历史会话
+	fmt.Fprintf(a.Stdout, `specrune mem — 检索 Claude/Codex/Devin/DSH/Grok/OpenCode/Pi/ZCode 的历史会话
 
 子命令:
   list                     列出会话（不带子命令时默认执行）
