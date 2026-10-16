@@ -115,9 +115,16 @@ func TestDispatchResolvesSessionBoundTask(t *testing.T) {
 
 	// 会话文件带 current_task；身份经环境探测进入（CLAUDE_CODE_SESSION_ID
 	// 在 bash 子进程可见，active.go envSessionKeys 表）。清掉可能抢先的
-	// TRELLIS_CONTEXT_ID，保证来源单一可断言。contextKey 由环境值拼出
+	// TRELLIS_CONTEXT_ID 与宿主泄漏的会话身份（测试跑在代理宿主内时，宿主
+	// 导出的会话 id 环境变量与下述自设身份构成「会话身份冲突」），保证来源
+	// 单一可断言。contextKey 由环境值拼出
 	// （claude_<id>），文件名与 env 值差一个前缀。
 	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	// 清宿主会话身份：DSH_SESSION_ID 等（active.go envSessionKeys 表）——
+	// 在代理宿主内跑测试时真实会话 id 在环境里，会与自设身份冲突。
+	for _, k := range []string{"DSH_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID"} {
+		t.Setenv(k, "")
+	}
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "test-dispatch-session")
 	key := "claude_test-dispatch-session"
 	if err := os.MkdirAll(filepath.Dir(trellis.SessionPath(root, key)), 0o755); err != nil {
