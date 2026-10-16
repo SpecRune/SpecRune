@@ -775,3 +775,26 @@ func TestSupersedesLineAnchorIsChecked(t *testing.T) {
 		t.Fatalf("取代行指向存在的锚点不得报，实际: %+v", got)
 	}
 }
+
+// TestColonTokenIsNotPathUnlessLineAnchor：含 `:` 但冒号后不是行号锚表
+// （`^\d+([/-]\d+)*$`）的 token 不是路径——CSS 属性值（`position:absolute/z-index`）
+// 被反引号包住时长得像路径，此前是 specs --check 真错误的唯一常客。
+func TestColonTokenIsNotPathUnlessLineAnchor(t *testing.T) {
+	for _, tok := range []string{"position:absolute/z-index", "display:none", "C:/x"} {
+		if pathLikeToken(tok) {
+			t.Errorf("%q 含非行号冒号，是 CSS/盘符文本不是路径，不该进入检查管线", tok)
+		}
+	}
+	// 正例带 `/`（真实规格里的行号锚点形态）：filepath.Ext 只看最后一段，
+	// 冒号后跟行号表时裸 `a.go:10-12` 的 ext 是 ".go:10-12"、本就进不了管线
+	// （既有行为，非本次引入）；故正例的行号表后也带 `/`。
+	for _, tok := range []string{"trellis/speccheck.go:12/18", "scaffold.go:139/152/168", "trellis/a.go:10-12/14"} {
+		if !pathLikeToken(tok) {
+			t.Errorf("%q 是行号锚点形态，应进入检查管线（交判据④审计基路径）", tok)
+		}
+	}
+	// `+` 开头是 diff 装饰前缀（规格里引用 diff 行的 `+/−/`），不是仓库路径形态。
+	if pathLikeToken("+/−/") {
+		t.Errorf("`+/−/` 是 diff 行前缀描述，不该进入检查管线")
+	}
+}
