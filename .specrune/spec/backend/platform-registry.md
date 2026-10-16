@@ -59,15 +59,23 @@ func platformByID(id string) (Platform, bool) // scaffold 分发用
    登记共享条目。
 5. **init help 的旗标条目行是静态维护点**（§64）：加平台手动补一行，帮助是
    agent 自发现入口，漏了等于旗标不存在。
-6. **DSH 是唯一写仓库外的平台**：profile 受管块落在
+6. **DSH 是唯一写仓库外的平台，且仓库内足迹为零**（2026-10-16 中立化）：
+   插件与 agents 住机器级中立目录 `~/.dsh/specrune/`（`dshNeutralDir`，design
+   D1——与 profile 同域），profile 受管块落在
    `~/.dsh/profiles/<DSH_PROFILE 或 desktop>/cordis.patch.yml`（标记注释包围、
-   幂等整体替换、块外内容一字不动）。它走不了仓库相对路径的
-   StructuredFileSpec 通道——`dshPlatform.StructuredFileSpec()` 返回 nil，
-   项目内 `.dsh/` 按纯自有文件整删；profile 块经**可选能力接口**
-   `HomeManagedFileProvider`（2026-10-16 接线，对齐 StructuredFileSpec 的
-   nil 语义，dsh 唯一实现者）接入 uninstall：仓库清理后由
-   `ScrubHomeManagedFiles` 擦除，失败条目点名告警（区分 os.IsNotExist 的
-   无事可做），dry-run 列计划。
+   幂等整体替换、块外内容一字不动）并指向中立目录绝对路径——指针不随项目变，
+   删项目不影响挂载。新装不写项目内的旧 `.dsh` 目录；存量检出它时按内容迁移
+   （一致→清理，被改→保留+告警），且一律把项目内 dsh 清单键摘除（留着 update
+   会把已迁走的文件铺回来）。家目录资产走不了仓库相对路径的
+   StructuredFileSpec 通道——`dshPlatform.StructuredFileSpec()` 返回 nil；
+   profile 块与中立目录经**可选能力接口** `HomeManagedFileProvider`
+   （对齐 StructuredFileSpec 的 nil 语义，dsh 唯一实现者）接入 uninstall：
+   仓库清理后由 `ScrubHomeManagedFiles` 擦块/整目录（中立目录条目
+   `WholeDir: true`，本工具领地整删），失败条目点名告警（区分
+   os.IsNotExist 的无事可做），dry-run 列计划。`dshPlatform.Templates()`
+   仍登记项目内四件——那是**历史落位**，只服务存量清单的认领与卸载，
+   新装不再产生这些键。`~/.dsh` 缺失时 init 只出一行提示不闸门（design
+   D3：先 init 后装 DSH 是合法顺序）。
 
 ## 4. 校验与错误矩阵
 
