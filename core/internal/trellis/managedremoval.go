@@ -510,6 +510,31 @@ func ExecuteManagedRemovalPlan(cwd string, plan *ManagedRemovalPlan) RemovalSumm
 // 「文件不存在」（os.IsNotExist，无事可做）区分开，只有前者进 failed。
 func ScrubHomeManagedFiles() (done []PlannedModification, failed []string) {
 	for _, f := range HomeManagedFiles() {
+		// 整目录条目：本工具自己的领地，卸载即整目录清场（WholeDir 文档
+		// 语义）。不存在→无事可做；删除失败→点名进 failed，与文件条目
+		// 同一条可观测纪律。
+		if f.WholeDir {
+			info, serr := os.Stat(f.AbsPath)
+			if serr != nil {
+				if !os.IsNotExist(serr) {
+					failed = append(failed, fmt.Sprintf("%s：探测失败：%v", f.Path, serr))
+				}
+				continue
+			}
+			if !info.IsDir() {
+				failed = append(failed, fmt.Sprintf("%s：不是目录，跳过整目录删除", f.Path))
+				continue
+			}
+			if rerr := os.RemoveAll(f.AbsPath); rerr != nil {
+				failed = append(failed, fmt.Sprintf("%s：删除失败：%v", f.Path, rerr))
+				continue
+			}
+			done = append(done, PlannedModification{
+				PosixPath: f.Path, AbsPath: f.AbsPath, Reason: f.Reason,
+				Result: ScrubResult{FullyEmpty: true},
+			})
+			continue
+		}
 		raw, err := os.ReadFile(f.AbsPath)
 		if err != nil {
 			if !os.IsNotExist(err) {

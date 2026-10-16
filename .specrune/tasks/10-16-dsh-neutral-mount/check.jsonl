@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/backend/platform-registry.md", "reason": "核对 §3.6 更新"}
+{"file": ".specrune/spec/requirements/subagents.md", "reason": "核对挂载描述同步"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "测试质量"}
+{"file": ".specrune/tasks/10-16-dsh-neutral-mount/design.md", "reason": "核对 D1-D4"}

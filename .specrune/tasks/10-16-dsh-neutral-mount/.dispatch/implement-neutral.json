@@ -1,0 +1,273 @@
+{
+  "slug": "implement-neutral",
+  "task": "10-16-dsh-neutral-mount",
+  "agent": "research",
+  "revision": "56a08f5b5abe9f83fbf7c2619279d87ff2aacbda",
+  "created_at": "2026-10-16T05:20:50.028522Z",
+  "context": {
+    "hash": "9873ba4555f156f092a81e9b4f859f24ce4fdd53e414b89418f9642d4ebe0ef4",
+    "bytes": 130945,
+    "entries": [
+      {
+        "file": ".specrune/spec/backend/index.md",
+        "reason": "规范包 backend",
+        "source": "scope",
+        "bytes": 19729
+      },
+      {
+        "file": ".specrune/spec/desktop/index.md",
+        "reason": "规范包 desktop",
+        "source": "scope",
+        "bytes": 31500
+      },
+      {
+        "file": ".specrune/spec/frontend/index.md",
+        "reason": "规范包 frontend",
+        "source": "scope",
+        "bytes": 6671
+      },
+      {
+        "file": ".specrune/spec/guides/index.md",
+        "reason": "规范包 guides",
+        "source": "scope",
+        "bytes": 7446
+      },
+      {
+        "file": ".specrune/spec/requirements/index.md",
+        "reason": "规范包 requirements",
+        "source": "scope",
+        "bytes": 7838
+      },
+      {
+        "file": ".specrune/spec/backend/cli-command-inventory.md",
+        "reason": "规范包 backend",
+        "source": "scope",
+        "bytes": 12812
+      },
+      {
+        "file": ".specrune/spec/desktop/remote-protocol-e2ee.md",
+        "reason": "规范包 desktop",
+        "source": "scope",
+        "bytes": 8033
+      },
+      {
+        "file": ".specrune/spec/frontend/api-ops.md",
+        "reason": "规范包 frontend",
+        "source": "scope",
+        "bytes": 32811
+      },
+      {
+        "file": ".specrune/spec/guides/code-reuse-thinking-guide.md",
+        "reason": "规范包 guides",
+        "source": "scope",
+        "bytes": 3160
+      }
+    ],
+    "dropped": [
+      {
+        "file": ".specrune/spec/requirements/architecture.md",
+        "reason": "规范包 requirements（总预算已耗尽，仅保留索引行）"
+      },
+      {
+        "file": ".specrune/spec/backend/cli-command-surface.md",
+        "reason": "规范包 backend（总预算已耗尽，仅保留索引行）"
+      },
+      {
+        "file": ".specrune/spec/desktop/remote-protocol.md",
+        "reason": "规范包 desktop（总预算已耗尽，仅保留索引行）"
+      },
+      {
+        "file": ".specrune/spec/frontend/api.md",
+        "reason": "规范包 frontend（总预算已耗尽，仅保留索引行）"
+      },
+      {
+        "file": ".specrune/spec/guides/cross-layer-thinking-guide.md",
+        "reason": "规范包 guides（总预算已耗尽，仅保留索引行）"
+      },
+      {
+        "file": ".specrune/spec/requirements/breadcrumb-task-placeholder.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/directory-structure.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/frontend/architecture.md",
+        "reason": "规范包 frontend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/guides/failure-mode-thinking-guide.md",
+        "reason": "规范包 guides（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/cli-commands.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/disk-format.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/frontend/build-smoke.md",
+        "reason": "规范包 frontend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/guides/fork-sync-sop.md",
+        "reason": "规范包 guides（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/cli-contract.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/error-handling.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/frontend/github-view.md",
+        "reason": "规范包 frontend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/guides/karpathy-ponytail-thinking-guide.md",
+        "reason": "规范包 guides（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/consistency.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/fork-gotchas.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/frontend/interactions.md",
+        "reason": "规范包 frontend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/guides/subagent-dispatch-thinking-guide.md",
+        "reason": "规范包 guides（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/engineering.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/import-backup.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/frontend/pr-actions.md",
+        "reason": "规范包 frontend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/guides/test-thinking-guide.md",
+        "reason": "规范包 guides（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/injection-chain.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/injection-chain.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/frontend/terminal-contracts.md",
+        "reason": "规范包 frontend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/injection-runtime.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/ipc-protocol.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/frontend/worktree-panel.md",
+        "reason": "规范包 frontend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/mem-search-scoring.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/jscompat-primitives.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/naming-review.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/logging-guidelines.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/runtime-artifact-example.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/memory-guidelines.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/scope.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/package-symmetry.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/sessions-memory.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/platform-registry.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/subagents.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/quality-guidelines.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/task-lifecycle.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/storage-guidelines.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/task-set-status-pathway.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/testing-guidelines.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/task-workflow.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/ui-guidelines.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/requirements/write-time-conflict.md",
+        "reason": "规范包 requirements（总预算已耗尽，索引行亦未注入）"
+      },
+      {
+        "file": ".specrune/spec/backend/workflow-templates.md",
+        "reason": "规范包 backend（总预算已耗尽，索引行亦未注入）"
+      }
+    ]
+  }
+}
