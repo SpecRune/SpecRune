@@ -48,6 +48,7 @@ func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 	for _, name := range names {
 		doctorTask(repoRoot, name, fix, &res)
 	}
+	doctorInstalledSkills(repoRoot, &res)
 	return res, nil
 }
 
