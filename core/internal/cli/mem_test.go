@@ -573,7 +573,7 @@ func TestMemCLIHelp(t *testing.T) {
 	}
 
 	res := runMemCLI(t, cwd, "help")
-	if !strings.Contains(res.Stdout, "claude|codex|devin|grok|opencode|pi|zcode|all") {
+	if !strings.Contains(res.Stdout, "claude|codex|devin|dsh|grok|opencode|pi|zcode|all") {
 		t.Fatalf("帮助应列出全部平台，得到:\n%s", res.Stdout)
 	}
 	for _, sub := range memSubcommands {

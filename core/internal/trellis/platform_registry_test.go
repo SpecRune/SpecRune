@@ -9,14 +9,14 @@ import (
 	"specrune/internal/trellis/piplatform"
 )
 
-// TestPlatformRegistryCoversBuiltins 锁 registry 的静态契约：四内置平台
+// TestPlatformRegistryCoversBuiltins 锁 registry 的静态契约：五内置平台
 // 都已注册、ID 恒按字典序。
 //
 // 变异点：删掉任一平台的 init() 自注册，这里红——registry 悄悄缺平台时
 // 勾选框 / 旗标 / 模板表全部静默少一块，没有任何别处会报错。
 func TestPlatformRegistryCoversBuiltins(t *testing.T) {
 	got := PlatformIDs()
-	want := []string{"claude", "codex", "opencode", "pi"}
+	want := []string{"claude", "codex", "dsh", "opencode", "pi"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("内置平台注册清单 = %v，want %v（ID 字典序）", got, want)
 	}

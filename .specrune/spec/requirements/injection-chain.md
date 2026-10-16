@@ -51,6 +51,14 @@ always: false             # 是否无条件注入（可选，仅展示）
    - **单次 deadline 按方法分档**（`session.context` 800ms，其余 200ms），不是统一 200ms——`BuildSessionContext` 每次要跑 git，本机实测净成本 372ms，200ms 从未成立过（数字与生效点见 req:injection-chain#budget-tier-contract / req:architecture#bridge-budget-tiers）。
    - **两个宿主共用同一座桥**：stdio 管道在 Node（Pi）与 Bun（OpenCode）上行为一致，此前「只有 Bun 能直连套接字」的分叉不再是设计变量。子代理的 `context.compile` 非逐轮（一次派发一次调用），走异步 CLI 直调进程内实现（req:architecture#injection-bridge-percall）。
    - **机制前史（2026-09-27 补记，避免重复试错）**：这不是第一次撞墙。`36ccd9c` 曾引入 `pi-extension/`——一份 Node 直连 AF_UNIX 的 TS 扩展，其 README 已逐字记下「libuv 在部分 Windows 机器上直接报 `EACCES`，连 `net.createServer().listen({ path })` 都不行」；`114d35b` 因「无人加载的平行实现」将其整体删除，Pi 回落逐轮 CLI，这堵墙随之被遗忘。同批删掉的 `client.ts` 还带一个可注入的传输层（`RpcClientOptions.dial`，README 称「协议逻辑跟传输层无关，换成什么流都能跑」）——即后来被反复提议的「通用传输层」，它建过、没人用、删了。两条结论：① Windows 上不要重提「Node 直连套接字」；② 通用传输层属 YAGNI，真正缺的是「一条在每个宿主运行时都真能用的传输」，而不是抽象。另：req:engineering#transport-af-unix-retired 已明确否决 Win32 命名管道（选 AF_UNIX 的收益就是「命名管道工作量归零」），若要重启该路线须先解释为何当年判它不值。
+   - **DSH 为第三座桥上宿主（2026-10-15）**：`.dsh/plugin.js` 同样 spawn 逐轮
+     `hook-serve` 帧管道，分档 deadline 与熔断复用同一套（与 Pi 侧逐字同源的
+     HookBridge）。硬约束 1 的 DSH 实现形状：稳定段注册同步占位
+     `systemPrompt.section`、由 `system-prompt/assemble` waterfall 按名覆写
+     text（宿主保证段级稳定）；易变段走 `systemPrompt.context`——宿主的
+     context 快照逐轮整体替换，因此**不需要** OpenCode 侧「messages 不进持久
+     历史、必须无条件投递」的论证。会话身份/事件顺序/子代理闸门/派发契约
+     全集见 req:subagents#dsh-host-integration。
 4. **不污染用户可见输入**：禁止通过改写 bash 命令传递上下文标识（上游做法），改用扩展侧内存键与核心侧会话表。
 5. **单实现**：上下文编译逻辑只存在于 Go 一处，TS 侧不含任何业务逻辑，从结构上消除双实现不一致。
 

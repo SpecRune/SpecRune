@@ -271,6 +271,14 @@ OpenCode 插件确认受累，按 req:injection-runtime#workflow-state-decision 
 （运输层不触发 session_start 时递归闸门失效）登记为观察项，随 req:subagents#transport-adapter-seam 真机验证跟踪，
 不在本节展开。
 
+**DSH 侧第三形态（2026-10-15）**：判定用 `session.header.origin === "subagent" ||
+delegationDepth > 0`（宿主 `childSessionMeta` 写入的权威事实，与 OpenCode 的
+parentID 同构；模型切换分叉的延续会话无 origin 且 depth 为 0，不受误伤），判定成立
+同样传 `role:"subagent"` 走 Go 的 delegated 渲染；与 pi 不同，稳定段与易变段对子代理
+照注（git/任务状态对在岗子代理有用），变的只是面包屑角色。实测前症状：research
+子代理调查中途被灌「Status: no_task，去 task create」——正是本节裁决要防的毒性引导。
+完整契约见 req:subagents#dsh-host-integration。
+
 
 ## 注入链缺陷修复（2026-10-03 修订，req:injection-chain#injection-pipeline-hard-constraints / req:injection-chain#injection-snapshot / req:injection-chain#subagent-dispatch / req:architecture#bridge-budget-tiers / req:architecture#bridge-degradation-contract / req:injection-runtime#per-round-session-snapshot 补记） {#injection-defect-fixes}
 

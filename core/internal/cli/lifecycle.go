@@ -831,6 +831,12 @@ func (a *App) cmdUninstall(args []string) error {
 	}
 	a.printUninstallPlan(root, plan)
 
+	// 家目录受管文件（能力接口申报，当前仅 DSH profile）：仓库清理之外
+	// 的另一半卸载面。dry-run 只列不做。
+	for _, f := range trellis.HomeManagedFiles() {
+		fmt.Fprintf(a.Stdout, "  将擦除家目录受管文件（若存在）：%s（%s）\n", f.Path, f.Reason)
+	}
+
 	// `.specrune/` 里存着没有备份的用户数据（规范、任务 PRD、会话记录）。
 	// uninstall 整棵树删掉且不备份，所以先列出来。
 	uncommitted := collectUncommittedTrellisData(root)
@@ -870,6 +876,19 @@ func (a *App) cmdUninstall(args []string) error {
 	summary := trellis.ExecuteManagedRemovalPlan(root, plan)
 	fmt.Fprintf(a.Stdout, "\n已卸载：删除 %d 个文件，修改 %d 个文件，移除 %d 个目录。\n",
 		summary.DeletedFiles, summary.ModifiedFiles, summary.DeletedDirs)
+
+	// 家目录受管块在仓库清理**之后**擦除：仓库是主 uninstall 面，家目录是
+	// 宿主挂载面——主面失败时（上面的闸门/错误路径）不该动用户的
+	// cordis.patch.yml。best-effort，失败不回滚仓库删除。
+	done, failed := trellis.ScrubHomeManagedFiles()
+	for _, mod := range done {
+		fmt.Fprintf(a.Stdout, "已擦除家目录受管块：%s（%s）\n", mod.PosixPath, mod.Reason)
+	}
+	// dry-run 承诺过「将擦除」的条目执行时无声跳过 = 假成功（guides
+	// failure-mode §4c）——失败必须点名，让用户知道宿主可能还挂着插件。
+	for _, f := range failed {
+		fmt.Fprintf(a.Stderr, "警告：家目录受管块擦除失败——%s（宿主可能仍挂载 SpecRune 插件，请手查）\n", f)
+	}
 	return nil
 }
 

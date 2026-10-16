@@ -89,6 +89,14 @@ var Platforms = map[SourceKind]PlatformAdapter{
 		Search:         func(s Session, kw string, _ *Warnings) Hit { return CodexSearch(s, kw) },
 		Collect:        collectAdapter(CollectCodexTurnsAndEvents),
 	},
+	SourceDsh: {
+		// task.py 边界从 tool/call 事件里的 bash 命令取，与 Pi 同判据。
+		PhaseSupported: true,
+		List:           func(f Filter, _ *Warnings) []Session { return DshListSessions(f) },
+		Extract:        func(s Session, _ *Warnings) []Turn { return DshExtractDialogue(s) },
+		Search:         func(s Session, kw string, _ *Warnings) Hit { return DshSearch(s, kw) },
+		Collect:        collectAdapter(func(s Session, _ *Warnings) ([]Turn, []TaskEvent) { return CollectDshTurnsAndEvents(s) }),
+	},
 	SourceGrok: {
 		PhaseSupported: true,
 		List:           func(f Filter, _ *Warnings) []Session { return GrokListSessions(f) },
