@@ -437,6 +437,10 @@ func TestStyledPathIsObservable(t *testing.T) {
 	// no-color.org 惯例）——不隔离的话本哨兵在 NO_COLOR 宿主上必红
 	//（强制失效→无转义），而它要守护的「样式层活着」结论就环境相关了。
 	t.Setenv("NO_COLOR", "")
+	// TERM=dumb 同为一票否决（styled = (tty||force) && !noColor && !dumb）。
+	// 代理宿主常注入 TERM=dumb——不钉死 TERM，CLICOLOR_FORCE 与 COLORTERM
+	// 都白设，断言照样空转。
+	t.Setenv("TERM", "xterm-256color")
 
 	app, _ := jsonProject(t)
 	jsonTask(t, app, "obs")
