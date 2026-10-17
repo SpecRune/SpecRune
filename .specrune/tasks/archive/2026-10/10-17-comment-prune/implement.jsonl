@@ -1,0 +1,5 @@
+{"file":"core/internal/trellis/manifestprune.go","reason":"合规判例与 2026-10-01 裁决：哪些注释形态保留、哪些删除。"}
+{"file":"core/internal/trellis/session.go","reason":"jscompat/白名单等跨文件行为约束的保留判例。"}
+{"file":".specrune/spec/backend/memory-guidelines.md","reason":"mem 平台适配器的读取契约与平台差异（turnIndex、source.kind、只读 v2）判定依据。"}
+{"file":".specrune/spec/backend/injection-chain.md","reason":"宿主插件契约：TS/JS 侧不含业务逻辑、哨兵与注入流水线硬约束。"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"cli 包命令面契约：哪些错误文案与退出码属于对外行为，注释改动不得触碰。"}
