@@ -150,7 +150,8 @@ func runHookCommand(command, dir string, env []string) (stdout, stderr string, t
 		// 有界收集：逃过终止的孤儿仍握着管道，在这里无限等待就正是
 		// 超时想要避免的那种挂起。
 		select {
-		case <-done:
+		case werr := <-done:
+			_ = werr // 宽限期只等进程退场；超时返回值语义固定为 true, nil，这个错误没有消费者
 		case <-time.After(hookKillGraceDuration):
 		}
 		return outBuf.String(), errBuf.String(), true, nil
