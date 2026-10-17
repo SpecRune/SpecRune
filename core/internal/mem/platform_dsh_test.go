@@ -28,11 +28,11 @@ func writeDshSession(t *testing.T, home, projectDir, sessionID string, lines []s
 	}
 	w := bufio.NewWriter(enc)
 	for _, line := range lines {
-		w.WriteString(line + "\n")
+		_, _ = w.WriteString(line + "\n")
 	}
-	w.Flush()
-	enc.Close()
-	file.Close()
+	_ = w.Flush()
+	_ = enc.Close()
+	_ = file.Close()
 	return path
 }
 
