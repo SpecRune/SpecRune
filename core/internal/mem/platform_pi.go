@@ -1,8 +1,6 @@
 package mem
 
-// =============================================================================
-// Pi Agent 适配器
-// =============================================================================
+// platform_pi.go 是 Pi Agent 适配器。
 //
 // 布局：默认存储在 `~/.pi/agent/sessions/--<编码后的 cwd>--/<时间戳>_<id>.jsonl`；
 // 也可以通过环境变量或 settings 指定自定义会话目录，那种情况下目录下直接放
@@ -216,8 +214,7 @@ func piActivePath(filePath string) []map[string]any {
 		}
 		current = byID[parentID]
 	}
-	// 往回走得到的是倒序，翻回来才是时间顺序。先前插（unshift）做法在长会话上
-	// 是 O(n²) 的元素搬移，一万条条目就是几千万次拷贝。
+	// 往回走得到的是倒序，翻回来才是时间顺序。
 	active := make([]map[string]any, len(reversed))
 	for i, entry := range reversed {
 		active[len(reversed)-1-i] = entry

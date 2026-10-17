@@ -1,21 +1,18 @@
 package mem
 
-// =============================================================================
-// DSH 桌面宿主适配器
-// =============================================================================
+// platform_dsh.go 是 DSH 桌面宿主的适配器。
 //
-// 布局：`~/.dsh/sessions/<munged-cwd>/<session-id>/session.v4.jsonl.zstd`——
-// 项目目录名是 `--<cwd 去首分隔符、[/\:] 换成 ->--`（与 Pi 同族规则）；会话
-// 目录名是头部 id（顶层会话带 `session-` 前缀，subagent 会话是裸 UUID）。
-// 日志是 zstd 帧包着的 JSONL，事件形状 `{type, seq, time, data}`。
+// 布局：`~/.dsh/sessions/<munged-cwd>/<session-id>/session.v4.jsonl.zstd`——项目目录名是
+// `--<cwd 去首分隔符、[/\:] 换成 ->--`（与 Pi 同族规则）；会话目录名是头部 id（顶层会话带
+// `session-` 前缀，subagent 会话是裸 UUID）。日志是 zstd 帧包着的 JSONL，事件形状
+// `{type, seq, time, data}`。
 //
-// 只认 v4 文件：同名目录里的 session.jsonl.zstd 是旧版本格式，头部校验
-// （首事件 type=="session"）兜底，不专门解析。
+// 只认 v4 文件：同名目录里的 session.jsonl.zstd 是旧版本格式，靠头部校验
+// （首事件 type=="session"）兜底。
 //
-// 用户侧有个别的平台都没有的坑：`user/message` 事件大量是宿主注入的
-// （runtime-context / skill-catalog / agent-instructions…），真用户原话只占
-// 一小部分。判据是 `data.source.kind == "user"`——不带这道过滤，检索池子
-// 会被注入噪声灌满，每条命中都是假线索。
+// DSH 特有：`user/message` 事件大量是宿主注入的（runtime-context / skill-catalog /
+// agent-instructions…），真用户原话只占一小部分。判据是 `data.source.kind == "user"`
+// ——不带这道过滤，检索池会被注入噪声灌满。
 
 import (
 	"bufio"
@@ -42,8 +39,7 @@ func joinHome(parts ...string) string {
 
 // dshCandidateFiles 列出所有候选的 v4 会话文件。
 //
-// 有 --cwd 时只扫该项目目录（walkDir 递归会跨会话目录，无须再按会话目录
-// 过滤）；没有则全量。返回顺序经 walkDir 排序，稳定可复现。
+// 有 --cwd 时只扫该项目目录（walkDir 递归已跨会话目录）；没有则全量。顺序由 walkDir 保证稳定。
 func dshCandidateFiles(f Filter) []string {
 	root := dshSessionsDir()
 	if f.Cwd != "" {
@@ -76,9 +72,8 @@ func dshProjectDirFromCwd(cwd string) string {
 
 // readDshJSONL 流式解压并逐行派发 zstd JSONL。
 //
-// 与其余 JSONL 平台的差异只在解压层：行语义（坏行跳过、visit 返回 true 停）
-// 对齐 ReadJSONL，适配器代码因此不用为 zstd 长出第二套控制流。
-// 超大日志按行流式处理，不全量进内存（design D3 取舍）。
+// 与其余 JSONL 平台的差异只在解压层：行语义（坏行跳过、visit 返回 true 停）对齐 ReadJSONL，
+// 适配器代码因此不用为 zstd 长出第二套控制流。超大日志按行流式处理，不全量进内存。
 func readDshJSONL(path string, visit func(entry map[string]any) bool) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -137,13 +132,11 @@ func dshBuildTurn(role Role, content any) (Turn, bool) {
 	return Turn{Role: role, Text: merged}, true
 }
 
-// dshFirstUserText 记录首条用户原话，作标题兜底。
+// dshTitleFallback 把种子/注入文本收敛成可读标题：注入消息以哨兵开头，剥掉后取首个
+// markdown 标题行（子代理种子是「# Check Agent」这种角色标题），没有标题行再用剩余文本；
+// 不剥的话列表里整排都是 `<!-- trellis-hook-injected --> # …`。
 func dshTitleFallback(text string) string {
 	t := strings.TrimSpace(text)
-	// 种子/注入消息以哨兵开头——那是 SpecRune 注入的上下文，不是用户原话。
-	// 剥掉哨兵后取首个 markdown 标题行（子代理种子是「# Check Agent」这种
-	// 角色标题），没有标题行再退回首行文本；不剥的话列表里整排都是
-	// `<!-- trellis-hook-injected --> # …`。
 	const sentinel = "<!-- trellis-hook-injected -->"
 	if strings.HasPrefix(t, sentinel) {
 		t = strings.TrimSpace(strings.TrimPrefix(t, sentinel))
@@ -186,8 +179,7 @@ func DshListSessions(f Filter) []Session {
 				// 最后一次说了算：DSH 可能在会话中途改标题。
 				if data != nil {
 					title = str(data["title"])
-					// 预览是哨兵开头说明它派生自注入消息——截断预览不如
-					// 从完整种子文本解析的角色标题（见下方 titleFromInjection 让位）。
+					// 预览以哨兵开头说明它派生自注入消息——此时改用从完整种子文本解析的角色标题。
 					titleFromInjection = strings.HasPrefix(title, "<!-- trellis-hook-injected -->")
 				}
 			case "user/message":
@@ -211,16 +203,16 @@ func DshListSessions(f Filter) []Session {
 		if f.Cwd != "" && !sameProject(cwd, f.Cwd) {
 			continue
 		}
-		// createdAt 缺失/异型时置 0（isoFromMillis 会折叠成 ""），不能裸
-		// 断言 `.(float64)`：一条坏头部会让整个 mem 枚举 panic。
+		// createdAt 缺失/异型时置 0（isoFromMillis 会折叠成 ""），不能裸断言 `.(float64)`：一条
+		// 坏头部会让整个 mem 枚举 panic。
 		createdMs, _ := asFiniteNumber(header["createdAt"])
 		created := isoFromMillis(createdMs)
 		updated, _ := jsToISOString(lastMs)
 		if updated == "" {
 			updated = fileModTimeISO(filePath)
 		}
-		// createdAt 缺失时 created 折叠成 ""，CLI 侧渲染成 1970 纪元——
-		// 退到 updated（已含 mtime 兜底），好过给用户一个 Unix 纪元生日。
+		// createdAt 缺失时 created 折叠成 ""，CLI 侧会渲染成 1970 纪元——退到 updated（已含 mtime
+		// 兜底）。
 		if created == "" {
 			created = updated
 		}
@@ -230,8 +222,7 @@ func DshListSessions(f Filter) []Session {
 		if title == "" || titleFromInjection {
 			title = titleFallback
 		}
-		// DSH 的 session/title 常是首消息预览——种子/注入消息开头就是哨兵，
-		// 事件侧的标题同样要剥（与 dshTitleFallback 同一规则）。
+		// session/title 常是首消息预览——种子/注入消息开头就是哨兵，事件侧标题同样要剥。
 		title = dshTitleFallback(title)
 		out = append(out, Session{
 			Platform: SourceDsh,
@@ -241,8 +232,7 @@ func DshListSessions(f Filter) []Session {
 			Created:  created,
 			Updated:  updated,
 			FilePath: filePath,
-			// subagent 会话头部带 parentSession；与 OpenCode 同语义，
-			// 供检索时的子会话合并。
+			// subagent 会话头部带 parentSession；与 OpenCode 同语义，供检索时的子会话合并。
 			ParentID: str(header["parentSession"]),
 		})
 	}
@@ -291,8 +281,8 @@ func dshBuildTurnsAndEvents(s Session) ([]Turn, []TaskEvent) {
 		}
 		switch str(entry["type"]) {
 		case "user/message":
-			// 注入消息（skill-catalog / runtime-context / …）在这里跳过，
-			// 见文件头注释——不跳的话检索池全是宿主噪声。
+			// 注入消息（skill-catalog / runtime-context / …）在检索里跳过（见文件头注释）——
+			// 不跳的话检索池全是宿主噪声。
 			if !dshUserSourceOK(data) {
 				return false
 			}
@@ -300,6 +290,7 @@ func dshBuildTurnsAndEvents(s Session) ([]Turn, []TaskEvent) {
 				turns = append(turns, turn)
 			}
 		case "assistant/message":
+			// content 里 reasoning / tool-call 与 text 混排，只取 text 分片。
 			msg := obj(data["message"])
 			if msg == nil {
 				return false

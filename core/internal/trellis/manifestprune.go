@@ -6,18 +6,6 @@ import (
 	"strings"
 )
 
-// 本文件实现清单自愈。
-//
-// 为什么需要它：早期的 init 用盲扫目录的方式算清单，于是把用户自己的运行时
-// 数据（平台会话记录、聊天历史）也收了进去。那些清单已经写进了别人的仓库，
-// 而 uninstall 对清单里的每一条都做 unlink——一份被污染的清单就是一颗定时
-// 炸弹，而且它在被 uninstall 触发之前毫无症状。
-//
-// 修法不是「警告用户」，而是让它在下一次常规命令（update / uninstall / ablate）里
-// 自动收敛：追不到本工具写入来源的条目，一律剪掉并逐条报给用户。判据见本文件下半
-// 部分的「归属判据」——它曾经是「当前平台模板表不认领」，那个口径说不清 `.specrune/`
-// 侧（那里的条目大多只来自盲扫），于是被归属判据取代。
-
 // PruneResult 是一次自愈的结果。
 type PruneResult struct {
 	// Pruned 是被剪掉的清单键（POSIX）。
@@ -32,40 +20,20 @@ type PruneOptions struct {
 	Persist *bool
 }
 
-// migrationApplied 判断一条迁移是否已经应用完毕。
-//
-// 判据是「源还在不在」，与 CollectOrphanedMigrations 一致（源在 = 这次搬家
-// 还没发生）。它刻意**不看目标**：源不在就是搬完了，无论目标当时在不在。
-//
-// 为什么必须可复用而不是在调用点内联：这个判断有两个消费者——剪枝保留规则 2
-// 与差集报告的排除项——而任一侧判错的后果是对同一个键给出相反结论。
+// migrationApplied 判断一条迁移是否已经应用完毕。判据是源路径已不存在，刻意不看目标。
 func migrationApplied(cwd string, item MigrationItem) bool {
 	if item.From == "" {
 		return true
 	}
 	info, err := lstatIfPresent(filepath.Join(cwd, filepath.FromSlash(item.From)))
 	if err != nil {
-		// 读不到源（权限等真错误）时按「已应用」处理，即不豁免：宁可多报一条，
-		// 也不在一个自己都读不清的路径上开永久盲区。
 		return true
 	}
 	return info == nil
 }
 
-// pendingMigrationManifestRoots 返回**尚未应用**的迁移的源路径（POSIX）。
-//
-// 「清单键是否落在某条还没搬完的家之下」有两个消费者——剪枝保留规则 2 与
-// 差集报告的排除项——所以它们必须读同一份来源。各自遍历一遍 AllMigrations()
-// 看着无害，但任一侧漏掉 safe-file-delete 的 From（例如），差集报告就会把
-// 「等着被迁移搬走的文件」说成「不再被分发」，而剪枝又在同一时刻保留它。
-// 一个机制两处各写一遍，症状是自相矛盾的报告。
-//
-// 只收 `From`，绝不收 `To`。`To` 是迁移**完成后**受管文件的当前落位，它理应
-// 在模板集合里；不在，就说明它确实已经停分发——而那正是本机制要报的东西。
-// 把 `To` 也豁免掉会造成一个永久盲区：`.agents/skills` 是 v0.1.1 rename-dir 的
-// `To`，于是每一个 skill 路径都被永久豁免，而那恰恰是孤儿第一次发作
-// （specrune-channel）的目录。排除项本意是保护「待执行的源」，把已完成迁移的
-// 目标也一起豁免，等于在出事的路径上留了一个永远看不见的地方。
+// pendingMigrationManifestRoots 返回尚未应用的迁移源路径（POSIX）。只收 From，不收 To：
+// 收 To 会让已完成迁移的目标（如 .agents/skills）下的孤儿永远豁免。
 func pendingMigrationManifestRoots(cwd string) []string {
 	var roots []string
 	for _, item := range AllMigrations() {
@@ -77,12 +45,6 @@ func pendingMigrationManifestRoots(cwd string) []string {
 	return roots
 }
 
-// pathUnderAnyRoot 判断路径是否落在某个根之下（含相等）。
-//
-// 按前缀而非精确匹配：rename-dir 的源是目录，清单里记的是它下面的具体文件
-// （`.pi/skills/specrune-meta/SKILL.md`）。只认 `.pi/skills` 这个键本身，会把
-// 整目录的清单键当孤儿剪光——而 dirHasManifestEntries 一旦查不到旧路径，那条
-// 迁移就永远被 Skip，文件留在旧位置成为永久孤儿。
 func pathUnderAnyRoot(posixPath string, roots []string) bool {
 	for _, root := range roots {
 		if posixPath == root || strings.HasPrefix(posixPath, strings.TrimSuffix(root, "/")+"/") {
@@ -92,35 +54,14 @@ func pathUnderAnyRoot(posixPath string, roots []string) bool {
 	return false
 }
 
-// =============================================================================
-// 归属判据：一条清单键是谁写出来的
-// =============================================================================
-
-// manifestWriteSources 是「这条清单键能不能追溯到本工具的写入来源」的唯一判据。
-//
-// 来源只有一处：**分发资产登记表** `UpdateTemplateSet(cwd)`，外加尚未执行的
-// 迁移的源路径。剪枝保留、删除计划的口径、守护测试三方都读它——一个机制两处
-// 各写一遍的症状就是同一个键在三处得到三种结论（`pendingMigrationManifestRoots`
-// 的同一条纪律，换个消费者而已）。
-//
-// 为什么不用 `WriteRecorder.TrackedPaths`：它是**进程内**的写入记录，init 一返回
-// 就不存在了，而清单是跨进程、跨版本的数据文件。拿一个活不过一次调用的来源去
-// 判定一份长期记录的归属，判据会在最需要它的那一时刻是空的。
-//
-// 为什么登记表取 `UpdateTemplateSet` 而不是 `PlatformTemplates`：前者多两项
-// `.specrune/` 资产（`config.yaml` / `workflow.md`），而那恰好是 `.specrune/` 下
-// 唯一需要保留清单条目的两处（见 PruneOrphanManifestKeys 保留规则 1）。
+// manifestWriteSources 是「这条清单键能否追溯到本工具写入来源」的唯一判据：当前分发
+// 资产登记表加上尚未执行的迁移源。不用进程内的 WriteRecorder，因为它活不过一次调用。
 type manifestWriteSources struct {
-	// assets 是当前版本分发的资产（POSIX 相对路径集合）。
-	assets map[string]bool
-	// migrationRoots 是尚未执行的迁移的源，按**前缀**匹配而非集合成员。
+	assets         map[string]bool
 	migrationRoots []string
 }
 
-// newManifestWriteSources 采集判据。
-//
-// `UpdateTemplateSet` 会读盘（config.yaml 的用户段落要合并、已配置平台要看清单），
-// 所以它只能在一次判定里调一次，而不是每条清单键调一次。
+// newManifestWriteSources 采集判据。UpdateTemplateSet 会读盘，所以一次判定只调一次。
 func newManifestWriteSources(cwd string) manifestWriteSources {
 	assets := map[string]bool{}
 	for p := range UpdateTemplateSet(cwd) {
@@ -132,35 +73,15 @@ func newManifestWriteSources(cwd string) manifestWriteSources {
 	}
 }
 
-// traces 报告这条清单键能否追溯到本工具的写入来源。
 func (s manifestWriteSources) traces(posixPath string) bool {
 	key := toPosixPath(posixPath)
 	if s.assets[key] {
 		return true
 	}
-	// 待执行迁移的源必须按前缀匹配：rename-dir 的源是目录，清单里记的是它下面
-	// 的具体文件（理由见 pathUnderAnyRoot）。
 	return pathUnderAnyRoot(key, s.migrationRoots)
 }
 
 // UntracedManifestKeys 返回清单里追不到本工具写入来源的键（POSIX，已排序）。
-//
-// 「追不到」= 既不在当前版本分发的资产登记表里，也不在任何尚未执行的迁移的源
-// 之下，也就是**本工具没有任何一次运行写过它**。
-//
-// 这个缺口是真实存在的：`InitializeHashes` 对 `.specrune/` 走无差别递归扫描
-// （`templatehash.go` 的 `collectHashableFiles`），从 `.specrune/` 往上问的
-// 「谁写的」从来没有被问过，所以用户自己丢进 `.specrune/` 的文件也会被登记成
-// 受管条目。本函数是那份缺失答案的显式形态，守护测试读它。
-//
-// 递归扫描**故意保留**，但保住它的理由要说准：workflow.md / config.yaml 的清单
-// 条目只可能来自这次扫描——`InitializeHashes` 的 TrackedPaths 分支显式跳过
-// `.specrune/`——而这两条是 update 三向合并的基线。保住的是**这两个条目的来源**，
-// 不是「盲扫整体是合并基线」：`AnalyzeChanges` 的分类循环只遍历 templates 的 key，
-// `.specrune/` 下不在模板集合里的键对三向合并一个值都求不出来。
-//
-// 所以本函数判出的键由 `PruneOrphanManifestKeys` 剪掉，并由用户可见的逐条报告
-// 告知，而不是「留着不动」。
 func UntracedManifestKeys(cwd string, hashes TemplateHashes) []string {
 	sources := newManifestWriteSources(cwd)
 
@@ -179,37 +100,10 @@ func UntracedManifestKeys(cwd string, hashes TemplateHashes) []string {
 	return out
 }
 
-// =============================================================================
-// 清单自愈
-// =============================================================================
-
 // PruneOrphanManifestKeys 剪掉追不到本工具写入来源的清单条目。
 //
-// 判据不是「看起来像不像孤儿」，而是**归属**：一条条目只有能追溯到一次真实的
-// 写入才配留在清单里。清单不是缓存——它是 uninstall 的逐条 unlink 授权，而用户
-// 没法从清单本身分辨一条授权到底该不该生效（本工具写的？还是它只是碰巧躺在
-// 受管目录里被扫进去的？）。留着后者等于留着一份我们自己都不认的授权。
-//
-// 保留规则：
-//
-//  1. **能追溯到写入来源的键**保留，`.specrune/` 侧具体就是 `config.yaml` 与
-//     `workflow.md`。update 的三向合并对**模板集合的 key** 求值
-//     （`AnalyzeChanges` 的分类循环遍历 templates），所以剪掉这两条会让用户改过
-//     的 workflow.md / config.yaml 识别不出来，退化成「永远覆盖」。
-//     反过来说：不在模板集合里的 `.specrune/` 键（用户的笔记、自己放的脚本、
-//     本工具早已不写的历史文件）对三向合并一个值都求不出来，剪掉它们不损失
-//     任何合并精度——这正是规则 1 能从「`.specrune/` 恒保留」收窄的依据。
-//
-//  2. **尚未执行**的迁移，其源路径下的条目保留。剪掉它们会让还没执行的重命名
-//     迁移找不到源（rename-dir 的 dirHasManifestEntries 因此查不到），于是那次
-//     迁移永远卡在 Skip，文件留在旧位置成为永久孤儿。
-//     只认「未执行的源」，不认 `To`：迁移完成后 `To` 就是受管文件的当前落位，
-//     不在模板并集里说明它确实已停分发，该被剪掉并被报出来。见
-//     pendingMigrationManifestRoots。
-//
-//  3. 其余键剪掉，包含 `.specrune/` 下本工具从没生成过的文件。剪掉不改变任何
-//     删除结果——`.specrune/` 无论如何会被整树删掉；剪掉的只是那句「这是本工具
-//     生成的」声明，以及 `.specrune/` 之外那些键附带的 unlink 授权。
+// 清单是 uninstall 的逐条 unlink 授权，只有能追溯到一次真实写入的条目才配留下。
+// 未执行的迁移源保留（见 pendingMigrationManifestRoots），其余一律剪掉。
 func PruneOrphanManifestKeys(cwd string, hashes TemplateHashes, options PruneOptions) (PruneResult, error) {
 	persist := true
 	if options.Persist != nil {
@@ -250,46 +144,28 @@ func PruneOrphanManifestKeys(cwd string, hashes TemplateHashes, options PruneOpt
 type MigrationKind string
 
 const (
-	// MigrationRename 重命名单个文件。
-	MigrationRename MigrationKind = "rename"
-	// MigrationRenameDir 重命名整个目录。
-	MigrationRenameDir MigrationKind = "rename-dir"
-	// MigrationDelete 删除一个文件。
-	MigrationDelete MigrationKind = "delete"
-	// MigrationSafeFileDelete 按哈希白名单删除一个已废弃文件。
-	//
-	// 与 delete 的区别：delete 只在 `--migrate` 下执行，而 safe-file-delete
-	// 不需要该开关——它的安全性由「内容哈希必须命中白名单」保证，而不是由
-	// 「用户记得加一个命令行开关」保证。
+	MigrationRename         MigrationKind = "rename"
+	MigrationRenameDir      MigrationKind = "rename-dir"
+	MigrationDelete         MigrationKind = "delete"
 	MigrationSafeFileDelete MigrationKind = "safe-file-delete"
 )
 
 // MigrationItem 是一条迁移。
 type MigrationItem struct {
-	Type MigrationKind
-	// From 是源路径（POSIX）。
-	From string
-	// To 是目标路径（POSIX），仅 rename / rename-dir 有。
-	To string
-	// Version 是引入这条迁移的版本。
-	Version string
-	// Description 是给人看的说明。
-	Description string
-	// Reason 解释为什么它会被单独提示（通常是「文件被改过」）。
-	Reason string
+	Type        MigrationKind
+	From        string // 源路径（POSIX）
+	To          string // 目标路径（POSIX），仅 rename / rename-dir 有
+	Version     string // 引入这条迁移的版本
+	Description string // 给人看的说明
+	Reason      string // 为什么它会被单独提示（通常是「文件被改过」）
 	// AllowedHashes 是 safe-file-delete 的哈希白名单。为空表示永不自动删。
 	AllowedHashes []string
 }
 
 // AllMigrations 返回全部历史迁移。
 //
-// 第一条：技能从 `.pi/skills` 搬到共享根 `.agents/skills`（正文改为两平台
-// 同源后，Pi 侧落位随之迁移）。Version 用 0.1.1 而**不** bump
-// ScaffoldVersion——后者抬高会让新 init 的项目版本高于二进制，触发「安装
-// 版本高于工具」的降级闸门。当前版本窗口算不到这条迁移，它靠
-// CollectOrphanedMigrations（源在、目标不在）生效。
-//
-// 想新增迁移就往这里加；破坏性变更才需要同步提升 ScaffoldVersion。
+// Version 用 0.1.1 而不 bump ScaffoldVersion：后者抬高会让新 init 的项目版本高于
+// 二进制，触发「安装版本高于工具」的降级闸门。
 func AllMigrations() []MigrationItem {
 	base := []MigrationItem{
 		{
@@ -299,8 +175,6 @@ func AllMigrations() []MigrationItem {
 			Version:     "0.1.1",
 			Description: "Pi 技能目录迁移到共享根 .agents/skills",
 		},
-		// 子代理更名 trellis-* → specrune-*（去上游品牌残留）：文件名即代理
-		// 名，旧文件不迁走会让 pi / opencode 同时加载两套角色定义。
 		{
 			Type:        MigrationRename,
 			From:        ".pi/agents/trellis-implement.md",

@@ -18,11 +18,8 @@ import (
 
 // upgrade 命令：从 GitHub Release 自更新二进制（req:cli-commands#upgrade-command）。
 //
-// v0.1.3 推翻了 v0.1.1「不设 upgrade 命令、不联网下载二进制」的裁决——
-// 原前提「二进制更新以本仓库构建分发为准」已随 GitHub Releases 的出现失效。
-//
-// 失败安全是本命令的硬约束（req:cli-commands#upgrade-behavior-contract）：查询、下载、校验、替换任何一步失败，
-// 现有二进制必须 byte 级不变。替换用 rename 链而非覆盖写——Windows 禁止
+// 失败安全是本命令的硬约束（req:cli-commands#upgrade-behavior-contract）：查询、下载、校验、替换任何
+// 一步失败，现有二进制必须 byte 级不变。替换用 rename 链而非覆盖写——Windows 禁止
 // 写/删运行中的 exe，但允许 rename。
 
 const (
@@ -183,9 +180,8 @@ func fetchLatestRelease(deps upgradeDeps) (*ghRelease, error) {
 
 // needsUpgrade 判断本地版本是否需要升级到 latest（req:cli-commands#upgrade-behavior-contract 版本比较契约）。
 //
-// 规则：剥 `v` 前缀按 `.` 分段数字比较，段数不齐补零；相等返回 false；
-// 本地含 `dev` 字样或无法解析为数字段 → 一律 true——dev 版本号不可信，
-// 不能作为「比远端新」的依据。
+// 规则：剥 `v` 前缀按 `.` 分段数字比较，段数不齐补零；相等返回 false；本地无法解析
+// 为数字段（含 `dev` 形态）→ 一律 true——dev 版本号不可信，不能作为「比远端新」的依据。
 func needsUpgrade(local, latest string) bool {
 	local = strings.TrimPrefix(strings.TrimSpace(local), "v")
 	latest = strings.TrimPrefix(strings.TrimSpace(latest), "v")
@@ -265,9 +261,9 @@ func upgradeAssetName(tag, goos string) string {
 	return name
 }
 
-// resolveExePath 取正在运行的二进制的真实路径。解析符号链接：经 symlink
-// 安装时（/usr/local/bin/specrune -> ...），升级目标是实体文件而非链接本身。
-// 不做 PATH 搜索（req:cli-commands#upgrade-behavior-contract）——升级「这一份」，不是「PATH 上的那一份」。
+// resolveExePath 取正在运行的二进制的真实路径。解析符号链接：经 symlink 安装时
+// （/usr/local/bin/specrune -> ...），升级目标是实体文件而非链接本身。不做 PATH 搜索
+// （req:cli-commands#upgrade-behavior-contract）——升级「这一份」。
 func resolveExePath(deps upgradeDeps) (string, error) {
 	path := deps.exePath
 	if path == "" {
@@ -369,9 +365,8 @@ func fetchChecksums(deps upgradeDeps, rel *ghRelease) (map[string]string, error)
 // checksumsAssetName 是 release 里校验清单的固定资产名（Taskfile release 约定）。
 const checksumsAssetName = "checksums.txt"
 
-// getAsset 经 API 资产端点取资产（octet-stream）。GitHub 收到后 302 到
-// 预签名 S3：Go 客户端跨域重定向自动剥离 Authorization，S3 只认签名参数，
-// 无需特殊处理。
+// getAsset 经 API 资产端点取资产（octet-stream）。GitHub 收到后 302 到预签名 S3：
+// Go 客户端跨域重定向自动剥离 Authorization，S3 只认签名参数，无需特殊处理。
 func (deps upgradeDeps) getAsset(url string) (*http.Response, error) {
 	req, err := deps.newRequest("GET", url)
 	if err != nil {
@@ -459,14 +454,14 @@ func swapBinary(exePath, newPath string) error {
 		return fmt.Errorf("放置新二进制失败（已还原旧版）: %w", err)
 	}
 	if runtime.GOOS != "windows" {
-		// Windows 的执行位由扩展名决定，chmod 只翻只读位，跳过；
-		// Unix 上下载落盘的 0644 必须补执行位。
+		// Windows 的执行位由扩展名决定，chmod 只翻只读位，跳过；Unix 上下载落盘的
+		// 0644 必须补执行位。
 		if err := os.Chmod(exePath, 0o755); err != nil {
 			return fmt.Errorf("设置执行权限失败: %w", err)
 		}
 	}
-	// .old 清理在 Windows 上常因旧进程仍持有映像而失败：静默容忍（req:cli-commands#upgrade-behavior-contract），
-	// 留待下次升级覆盖。
+	// .old 清理在 Windows 上常因旧进程仍持有映像而失败：静默容忍
+	// （req:cli-commands#upgrade-behavior-contract），留待下次升级覆盖。
 	_ = os.Remove(oldPath)
 	return nil
 }

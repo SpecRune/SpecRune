@@ -11,12 +11,10 @@ import (
 
 // cmdContext 输出会话上下文。
 //
-// 这是上游 `get_context.py` 的等价物：会话启动时由钩子调用，把
-// 「我是谁、仓库在哪、任务长什么样」一次性交给模型。
+// 会话启动时由钩子调用，把「我是谁、仓库在哪、任务长什么样」一次性交给模型。
 func (a *App) cmdContext(args []string) error {
 	flags := parseArgs(args, "json", "help", "h")
-	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」：--help 曾被当参数吞掉、直接编译输出
-	// 会话上下文。help/h 必须在任何仓库定位与编译之前短路。
+	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」：help/h 必须在任何仓库定位与编译之前短路。
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
 		a.contextHelp()
 		return nil
@@ -37,8 +35,7 @@ func (a *App) cmdContext(args []string) error {
 	if err != nil {
 		return err
 	}
-	// platform 已无跨进程调用方消费（守护进程已删除），进程内直调的
-	// 渲染不消费它，但会话身份冲突仍须在读取任务或写快照前报错。
+	// 渲染不消费 platform，但会话身份冲突仍须在读取任务或写快照前报错。
 	_, contextKey, err := a.session(flags)
 	if err != nil {
 		return err
@@ -60,9 +57,8 @@ func (a *App) cmdContext(args []string) error {
 	if mode == "phase" && res.Text == "" {
 		text = "（workflow.md 里找不到该步骤）"
 	}
-	// split 的正文分列在 Stable/Volatile 两个字段，Text 为空。不在这里把它们
-	// 拼出来的话，`context --mode split` 会「成功但什么都不打印」——退出码 0、
-	// 零输出，正是 req:cli-contract#ipc-payload-contract 反对的谎报成功（2026-09-27 check pass 实测发现）。
+	// split 的正文分列在 Stable/Volatile 两个字段，Text 为空。不在这里拼出来的话
+	// `context --mode split` 会退出码 0 却零输出——正是 req:cli-contract#ipc-payload-contract 反对的谎报成功。
 	if mode == "split" && text == "" {
 		text = res.Stable + "\n" + res.Volatile
 	}
@@ -110,10 +106,9 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 	if err != nil {
 		return err
 	}
-	// 只有「渲染稳定段且不要完整 JSON」才跳过 git 采集（req:injection-chain#injection-pipeline-hard-constraints：易变内容禁入
-	// 稳定段，而 git 是构建阶段最贵的一步，实测约 372ms）。JSON 路径要的是给人
-	// 看的完整快照，缺 git 会让 `--json` 与真实仓库状态不符——那是数据错误，
-	// 不是省时间。
+	// 只有「渲染稳定段且不要完整 JSON」才跳过 git 采集（req:injection-chain#injection-pipeline-hard-constraints：
+	// 易变内容禁入稳定段，而 git 是构建阶段最贵的一步）。JSON 路径要的是完整快照，
+	// 缺 git 会让 `--json` 与真实仓库状态不符——那是数据错误，不是省时间。
 	skipGit := mode == "stable" && !wantJSON
 	ctx, err := trellis.BuildSessionContext(root, contextKey, trellis.SessionBuildOptions{SkipGit: skipGit})
 	if err != nil {
@@ -157,17 +152,16 @@ func recordSessionSnapshot(root, contextKey, mode string, res *ipc.SessionContex
 // sessionModeDefault 是 `--mode` 缺省时落到的 mode。
 const sessionModeDefault = "default"
 
-// sessionModeRender 是一个 mode 的渲染实现。签名与 renderSessionMode 原先
-// 各分支实际需要的输入一致：只有 phase 用得到 step，多数分支用不到 root。
+// sessionModeRender 是一个 mode 的渲染实现。签名覆盖全部分支需要的输入：
+// 只有 phase 用得到 step，多数分支用不到 root。
 type sessionModeRender func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, root, step string) error
 
 // sessionModes 是 `--mode` 取值的**唯一来源**：合法值清单（validateSessionMode
-// 的报错）与渲染分发（renderSessionMode）读同一张表，因此不存在「加了 case 却
-// 没进清单」的静默盲区——那会让新 mode 合法却无法被 agent 发现。
+// 的报错）与渲染分发（renderSessionMode）读同一张表，所以不存在「加了 case 却没
+// 进清单」的静默盲区。
 //
-// 为什么不留 switch：switch 的 case 标签在运行时不可枚举，想让报错列出全部合法
-// 值就只能另抄一份字面量，而两份清单迟早分叉（help_test.go:40-45 记的同一条纪律）。
-// 表化让「哪些值合法」变成可枚举数据，是让清单与分发放生的唯一办法。
+// 不用 switch 是因为 case 标签在运行时不可枚举，报错要列全部合法值就只能另抄一份
+// 字面量，两份清单迟早分叉。表化让「哪些值合法」成为可枚举数据。
 var sessionModes = []struct {
 	name   string
 	render sessionModeRender
@@ -262,9 +256,8 @@ func renderSessionMode(res *ipc.SessionContextResult, ctx *trellis.SessionContex
 
 // cmdContextCompile 处理 `specrune context compile` 子命令（req:injection-chain#subagent-dispatch）。
 //
-// 这是扩展派发子代理的第一步：编译产物 + 快照 id。stdout 恒为**单行**
-// JSON——这是扩展直接解析的机器接口，MarshalIndent 的人读排版会破坏
-// 「读一行、解析一行」的消费方式。
+// stdout 恒为**单行** JSON——这是扩展直接解析的机器接口，MarshalIndent 的人读排版会
+// 破坏「读一行、解析一行」的消费方式。
 func (a *App) cmdContextCompile(flags *argSet) error {
 	role := strings.TrimSpace(flags.flag("role"))
 	if role == "" {
@@ -345,8 +338,7 @@ func localContextCompile(root, role, taskRef, contextKey string, priority []stri
 }
 
 // specsCheck 校验规格内引用的存在性（req:consistency#spec-ref-check）。
-// 进程内实现、不经守护进程：检查无状态、纯只读、面向 CI 闸门，
-// 不值得为它扩 req:architecture#daemon-rpc-retired 的 RPC 方法表。
+// 进程内实现、不经 RPC：检查无状态、纯只读、面向 CI 闸门（req:architecture#daemon-rpc-retired）。
 func (a *App) specsCheck(root string, flags *argSet) error {
 	problems, err := trellis.CheckSpecRefs(root)
 	if err != nil {
@@ -417,21 +409,18 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 
 // cmdInject 输出逐轮状态面包屑。
 //
-// 钩子每轮调用一次，所以它必须**极快且无副作用**：它只读会话指针与
-// workflow.md，然后拼出一个状态块。任何一次写入都会让「只是问一句话」
-// 变成一次磁盘修改。
+// 钩子每轮调用一次，所以它必须**极快且无副作用**：只读会话指针与 workflow.md，
+// 然后拼出一个状态块。任何一次写入都会把「只是问一句话」变成一次磁盘修改。
 func (a *App) cmdInject(args []string) error {
 	flags := parseArgs(args, "json", "quiet", "help", "h")
-	// 短路在仓库定位之前：inject 是钩子每轮调用的热路径，而 --help 的用户
-	// 要的是用法，不是「当前目录不是一个 SpecRune 项目」。
+	// 短路在仓库定位之前：inject 是钩子每轮调用的热路径。
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
 		a.injectHelp()
 		return nil
 	}
 	root := a.repoRoot(flags)
-	// 静默模式：不是在项目里就什么都不输出。
-	// 钩子被全局注册时会在任意目录触发，此时打一行错误到 stderr
-	// 只会污染用户的终端。
+	// 静默模式：不是在项目里就什么都不输出。钩子被全局注册时会在任意目录触发，
+	// 此时打一行错误到 stderr 只会污染用户的终端。
 	if info, err := statDir(trellis.WorkflowDir(root)); err != nil || !info {
 		if flags.boolFlag("quiet") {
 			return nil
@@ -487,11 +476,10 @@ func localWorkflowState(root, contextKey, platform, prompt, role string, res *ip
 
 	w, err := trellis.LoadWorkflow(root)
 	if err != nil {
-		// workflow.md 缺失时退化成纯状态标记，而不是让整条注入链断掉：
-		// 一个「没有面包屑」的会话会静默失去任务上下文，而原因只在
-		// 一条没人看的 stderr 里。delegated 是唯一例外：纯状态标记对
-		// 子代理零信息，走内建兜底整块（req:injection-runtime#workflow-state-decision——改过 workflow.md 的存量
-		// 用户没有 delegated 块，文件缺失档更没有，内建兜底是唯一到达路径）。
+		// workflow.md 缺失时退化成纯状态标记，而不是让整条注入链断掉——「没有面包屑」
+		// 的会话会静默失去任务上下文。delegated 是唯一例外：纯状态标记对子代理零信息，
+		// 走内建兜底整块（req:injection-runtime#workflow-state-decision——改过 workflow.md 的存量
+		// 用户没有 delegated 块，内建兜底是唯一到达路径）。
 		if res.Status == trellis.StatusDelegated {
 			res.Block = trellis.DelegatedFallbackBreadcrumb()
 			res.Reason = "workflow.md 不存在，delegated 走内建兜底"

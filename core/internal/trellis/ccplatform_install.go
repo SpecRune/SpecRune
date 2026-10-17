@@ -12,21 +12,17 @@ import (
 	"specrune/internal/trellis/ccplatform"
 )
 
-// InstallClaudePlatform 把 Claude Code 平台的适配资产落到仓库里。
-//
-// 落四样东西：
-//   - `.claude/agents/specrune-*.md`        子代理定义（pull 指令版，见 ccplatform 包注释）
-//   - `.claude/commands/specrune-*.md`      命令（正文在 assets 包，包 description frontmatter）
-//   - `.claude/skills/<name>/…`             技能副本（宿主不扫共享根，见下）
+// InstallClaudePlatform 把 Claude Code 平台的适配资产落到仓库里：
+//   - `.claude/agents/specrune-*.md`        子代理定义
+//   - `.claude/commands/specrune-*.md`      命令
+//   - `.claude/skills/<name>/…`             技能副本
 //   - `.claude/settings.json`               事件 hook 与 env 键（键级合并）
 //
-// 技能要单独落一份：Claude Code 只扫 `.claude/skills/`，不像 OpenCode 那样
-// 兼容共享根 `.agents/skills/`。正文仍是 assets 单源，这里只是拷贝落位——
-// 与命令「按平台各落一份、登记落位不复制内容」同一先例（任务 prd D5）。
+// 技能要单独落一份：Claude Code 只扫 `.claude/skills/`，不像 OpenCode 那样兼容共享根
+// `.agents/skills/`。正文仍是 assets 单源，这里只是拷贝落位。
 //
-// 与 Pi 同款的两段式：生成物按 force 覆盖；settings.json 是**用户的文件**，
-// 只做合并。一个 init 把用户自己配的 hooks 冲掉，是那种「跑完看起来成功
-// 了、损失要等两天后才被发现」的破坏。
+// 与 Pi 同款的两段式：生成物按 force 覆盖；settings.json 是用户的文件，只做合并——
+// 一个 init 把用户自己配的 hooks 冲掉，损失要等两天后才被发现。
 func InstallClaudePlatform(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
 	res := &PlatformInstallResult{}
 
@@ -34,10 +30,9 @@ func InstallClaudePlatform(repoRoot string, force bool, recorder *WriteRecorder)
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
 		existed := fileExists(abs)
 		if existed && !force {
-			// 跳过分支只在磁盘内容与本次模板逐字节一致时认领：内容不同说明
-			// 用户改过它，重记哈希会把那份改动刷成基线，后续 update 判成
-			// auto-update 静默覆盖。已有的旧基线条目由 InitializeHashes 的
-			// Merge 保留，不因这里不认领而丢失。
+			// 内容与本次模板逐字节一致时才认领：内容不同说明用户改过它，重记哈希会把那份
+			// 改动刷成基线，后续 update 判成 auto-update 静默覆盖。旧基线条目由
+			// InitializeHashes 的 Merge 保留。
 			if raw, rerr := os.ReadFile(abs); rerr == nil && ComputeHash(string(raw)) == ComputeHash(content) {
 				recorder.Record(rel)
 			}
@@ -61,9 +56,8 @@ func InstallClaudePlatform(repoRoot string, force bool, recorder *WriteRecorder)
 			return nil, err
 		}
 	}
-	// 文件名加 `specrune-` 前缀做命名空间：Claude Code 里子目录不构成命令
-	// 前缀（commands/trellis/start.md 注册的是 /start），裸名会与用户自有
-	// 命令撞名。`/specrune-start` 与 Pi 侧同名命令指向同一份正文。
+	// 文件名加 `specrune-` 前缀做命名空间：Claude Code 里子目录不构成命令前缀
+	// （commands/trellis/start.md 注册的是 /start），裸名会与用户自有命令撞名。
 	for _, c := range assets.Commands() {
 		rel := ccplatform.CommandDir + "/specrune-" + c.Name + ".md"
 		if err := writeGenerated(rel, ccplatform.CommandFile(c.Name, c.Content)); err != nil {
@@ -77,18 +71,16 @@ func InstallClaudePlatform(repoRoot string, force bool, recorder *WriteRecorder)
 		}
 	}
 
-	// `.claude/settings.json` 是混合所有权文件：我们在里面追加自己的 hook
-	// 条目与 env 键，用户的其它配置必须留着。它因此**必须**进清单——
-	// uninstall 走的是「摘除」而不是「删除」，而没有清单条目时规划器根本
-	// 看不到这个文件，我们装的 hooks 就永远留着了。
+	// `.claude/settings.json` 是混合所有权文件：我们在里面追加自己的 hook 条目与 env 键，
+	// 用户的其它配置必须留着。它因此必须进清单——uninstall 摘除而非删除，没有清单条目时
+	// 规划器根本看不到这个文件，我们装的 hooks 就永远留着了。
 	rel, action, note, err := mergeClaudeSettings(repoRoot)
 	if err != nil {
 		return nil, err
 	}
-	// 认领门禁：只有「我们写了它」（created / updated）或「磁盘已等于合并
-	// 目标、无需改动」（skipped 且无备注）才记入清单。结构不可控的跳过
-	// （skipped 且有备注，如非法 JSON）不得认领——那会把一份我们没写过的
-	// 内容记成基线；已有的旧条目由 InitializeHashes 的 Merge 保留。
+	// 认领门禁：只有我们写了它（created / updated）或磁盘已等于合并目标（skipped 且无备注）
+	// 才记入清单。结构不可控的跳过（如非法 JSON）不得认领——那会把一份我们没写过的内容记成
+	// 基线；旧条目由 InitializeHashes 的 Merge 保留。
 	if action != "skipped" || note == "" {
 		recorder.Record(rel)
 	}
@@ -109,16 +101,14 @@ func InstallClaudePlatform(repoRoot string, force bool, recorder *WriteRecorder)
 
 // claudeSessionMatchers 是 SessionStart 事件要确保存在的 matcher 集合。
 //
-// 不含 resume：resume 时对话上下文已经带着上一场的注入块，再注一遍只会
-// 重复；clear / compact 之后上下文被清空，需要重新注入（任务 design §2）。
+// 不含 resume：resume 时对话上下文已经带着上一场的注入块，再注一遍只会重复；clear /
+// compact 之后上下文被清空，需要重新注入。
 var claudeSessionMatchers = []string{"startup", "clear", "compact"}
 
-// mergeClaudeSettings 把 specrune 的 hook 条目与 env 键并进
-// `.claude/settings.json`。
+// mergeClaudeSettings 把 specrune 的 hook 条目与 env 键并进 `.claude/settings.json`。
 //
-// 返回 (相对路径, 动作, 备注, 错误)，动作取 created / updated / skipped，
-// 与 mergePiSettings 同一契约：备注非空而动作是 skipped 时，备注就是
-// 「为什么没动这个文件」的可执行指引。
+// 返回 (相对路径, 动作, 备注, 错误)，动作取 created / updated / skipped，与 mergePiSettings
+// 同一契约：备注非空而动作是 skipped 时，备注就是「为什么没动这个文件」的可执行指引。
 func mergeClaudeSettings(repoRoot string) (string, string, string, error) {
 	abs := filepath.Join(repoRoot, filepath.FromSlash(ccplatform.SettingsPath))
 	rel := ccplatform.SettingsPath
@@ -164,12 +154,11 @@ func mergeClaudeSettings(repoRoot string) (string, string, string, error) {
 
 // mergeClaudeSettingsDoc 是 settings.json 的键级合并内核（纯函数，doc 进）。
 //
-// init 的写盘合并（mergeClaudeSettings）与 update 的目标计算
-// （ClaudeSettingsUpdateTemplate）必须共用它：两处各写一遍合并语义，症状就是
-// 「init 保住了用户键、update 用出厂模板把它冲掉」——那正是本内核要消灭的缺陷。
+// init 的写盘合并（mergeClaudeSettings）与 update 的目标计算（ClaudeSettingsUpdateTemplate）
+// 必须共用它：两处各写一遍合并语义，症状就是「init 保住了用户键、update 用出厂模板把它冲掉」。
 //
-// 返回 (备注, 是否改动, 是否可合并)。备注非空且 ok=false 时说明结构不可控的
-// 原因，写盘包装据此拼出可执行指引。
+// 返回 (备注, 是否改动, 是否可合并)。备注非空且 ok=false 时说明结构不可控的原因，写盘包装
+// 据此拼出可执行指引。
 func mergeClaudeSettingsDoc(doc map[string]any) (string, bool, bool) {
 	hooks, hooksOK := ensureMap(doc, "hooks")
 	if !hooksOK {
@@ -205,8 +194,7 @@ func mergeClaudeSettingsDoc(doc map[string]any) (string, bool, bool) {
 		changed = true
 	}
 
-	// env 键只在用户未设时补：用户显式关掉（设成别的值）是他们的决定，
-	// 覆盖它等于替用户改主意。
+	// env 键只在用户未设时补：用户显式设成别的值是他们的决定，覆盖它等于替用户改主意。
 	const envKey = "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"
 	if _, set := env[envKey]; !set {
 		env[envKey] = "1"
@@ -247,15 +235,12 @@ func ClaudeSettingsUpdateTemplate(current string) (string, bool) {
 
 // nonArrayHookNote 是事件值 / 分组内 hooks 不是数组时的备注。
 //
-// 为什么拒绝整个文件而不是「跳过这个事件、继续装其它键」：这样的结构
-// 我们读不懂，就无法判断哪些内容是用户的、哪些该由我们接管——继续写就
-// 可能覆盖用户意图，而跳过只处理事件值这一层，分组内 hooks 的同层问题
-// 还会重演。与 pi / codex 的同一判据保持一致，三处不再分叉。
+// 拒绝整个文件而不是「跳过这个事件、继续装其它键」：这样的结构我们读不懂，就无法判断
+// 哪些内容是用户的；只跳过事件值这一层，分组内 hooks 的同层问题还会重演。与 pi / codex
+// 的同一判据保持一致。
 //
-// 措辞覆盖**两处**可能出问题的位置：分组内 hooks 非数组时，事件值本身
-// 恰恰是合法数组，只说「事件值不是数组」会把用户引到一个没问题的键上
-// ——用户照着看完发现那确实是数组，转头怀疑工具有毛病。比指名到路径
-// 便宜，也不至于让 note 失去可执行性。
+// 措辞要点明两处可能出问题的位置：分组内 hooks 非数组时事件值本身是合法数组，只说「事件
+// 值不是数组」会把用户引到一个没问题的键上。
 func nonArrayHookNote(event string) string {
 	return fmt.Sprintf(
 		"%s 里的 hooks.%s 不是数组（该事件的值本身，或其某个分组内的 hooks 键），"+
@@ -264,10 +249,8 @@ func nonArrayHookNote(event string) string {
 	)
 }
 
-// ensureMap 取 doc[key] 为 map[string]any，缺失则建空表。
-//
-// 返回 false 表示键存在但不是对象——那是用户的结构，动它等于丢配置，
-// 调用方应跳过整个文件。
+// ensureMap 取 doc[key] 为 map[string]any，缺失则建空表。返回 false 表示键存在但不是对象
+// ——那是用户的结构，动它等于丢配置，调用方应跳过整个文件。
 func ensureMap(doc map[string]any, key string) (map[string]any, bool) {
 	if v, ok := doc[key]; ok && v != nil {
 		m, isMap := v.(map[string]any)
@@ -283,19 +266,17 @@ func ensureMap(doc map[string]any, key string) (map[string]any, bool) {
 
 // ensureHookEntry 确保事件里有一条我们的命令，返回 (是否改动, 是否可合并)。
 //
-// 结构是 Claude Code 的 matcher 分组：[{matcher, hooks: [{command…}]}]。
-// 幂等判据与分组方式有关，分两支：
-//   - 带 matcher 的事件（SessionStart）：每个 matcher 各自判——同 matcher
-//     分组里已有我们的命令就不动，缺分组建分组、缺条目往该分组补。判据
-//     是 command 等于 HookCommand 而不是整个条目相等，用户改过 timeout
-//     不该导致重复追加。用户把条目挪进别的 matcher 分组是他们的结构，
-//     不动它，只补齐我们自己那几个。
-//   - 无 matcher 的事件（UserPromptSubmit）：该事件不分 matcher，任一
-//     分组里已有即视为已装，避免重复追加裸分组。
+// 结构是 Claude Code 的 matcher 分组：[{matcher, hooks: [{command…}]}]。幂等判据与分组
+// 方式有关，分两支：
+//   - 带 matcher 的事件（SessionStart）：每个 matcher 各自判——同 matcher 分组里已有我们的
+//     命令就不动，缺分组建分组、缺条目往该分组补。判据是 command 等于 HookCommand 而不是
+//     整个条目相等，用户改过 timeout 不该导致重复追加。用户把条目挪进别的 matcher 分组是
+//     他们的结构，不动它，只补齐我们自己那几个。
+//   - 无 matcher 的事件（UserPromptSubmit）：该事件不分 matcher，任一分组里已有即视为已装。
 //
-// ok=false 表示事件值或分组内 hooks「存在且非 nil 但不是数组」——那是用户
-// 手写的结构，覆盖它等于销毁内容。与 pi 的 extensions / prompts、codex 的
-// 事件值同判据：拒绝整文件，由调用方给出可执行指引。
+// ok=false 表示事件值或分组内 hooks「存在且非 nil 但不是数组」——那是用户手写的结构，覆盖
+// 它等于销毁内容。与 pi 的 extensions / prompts、codex 的事件值同判据：拒绝整文件，由调用
+// 方给出可执行指引。
 func ensureHookEntry(hooks map[string]any, event, matcher string, timeout int) (changed, ok bool) {
 	raw, exists := hooks[event]
 	var groups []any
@@ -324,13 +305,10 @@ func ensureHookEntry(hooks map[string]any, event, matcher string, timeout int) (
 		return true, true
 	}
 
-	// 命中分组时把 map 本身带出来，而不是回头再断言一次下标：这里唯一剩下
-	// 的单值断言 `groups[idx].(map[string]any)` 只因「idx 来自上面那次
-	// 成功断言」才安全，留下它等于给后人留一个改循环就会 panic 的雷。
+	// 命中分组时直接带出 map 本身，不回头再按下标断言：单值断言在遇到用户手写的畸形结构时
+	// 会 panic。
 	var found map[string]any
 	for _, g := range groups {
-		// 非对象元素（用户手写的畸形结构）不是我们的分组：跳过继续找。
-		// 单值断言会 panic——而 update/ablate 的剪枝路径现在也会走到这里。
 		group, isMap := g.(map[string]any)
 		if !isMap {
 			continue

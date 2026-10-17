@@ -12,19 +12,17 @@ import (
 	"specrune/internal/trellis"
 )
 
-// import：把存量上游 Trellis 项目接管进 SpecRune（任务 10-02-trellis）。
+// import：把存量上游 Trellis 项目接管进 SpecRune（req:engineering#import-unified-migration）。
 //
-// 语义 = 接管前全量备份 → 幂等补缺 → 报告；--restore 从 .backup-* 文件级
-// 回拷。不做任何规范化（title 补齐/workflow 刷新/scripts 删除等——prd
-// 裁决，刷新归 specrune update）。补缺面与 prd 逐条对齐：五个脚手架
-// 目录、.gitignore 行级合并、.gitattributes 归并规则、缺失的 .developer。
+// 语义 = 接管前全量备份 → 幂等补缺 → 报告；--restore 从 .backup-* 文件级回拷。
+// 不做任何规范化：title 补齐 / workflow 刷新 / scripts 删除都归 specrune update。
+// 补缺面：五个脚手架目录、.gitignore 行级合并、.gitattributes 归并规则、缺失的 .developer。
 
 // importKnownPlatforms 是检测报告的平台目录名单（相对项目根）。
 //
-// 前四项是 SpecRune 装配面（pi/opencode/claude-code + .agents 共享根）；
-// 其余来自 trellis.KnownUnmanagedPlatformDirs（与全量备份共用名单，
-// 单一权威源）——import 对非受管平台零触碰，报告里如实列出。名单是
-// 展示口径不是能力声明：探测面（platform.go DetectPlatform）与此处
+// 前四项是 SpecRune 装配面（pi/opencode/claude-code + .agents 共享根）；其余来自
+// trellis.KnownUnmanagedPlatformDirs（与全量备份共用名单）——import 对非受管平台
+// 零触碰。名单是展示口径不是能力声明：探测面（platform.go DetectPlatform）与此处
 // 独立演化。
 var importKnownPlatforms = func() []struct{ dir, note string } {
 	list := []struct{ dir, note string }{
@@ -39,12 +37,11 @@ var importKnownPlatforms = func() []struct{ dir, note string } {
 	return list
 }()
 
-// importLog 把操作流水 tee 到 stdout 与 .specrune/.state/ 下的日志文件
-// （同源同内容——「可复制排查」的单一权威源；.state/ 在 gitignore 内，
-// 删掉只丢历史不丢状态）。
+// importLog 把操作流水 tee 到 stdout 与 .specrune/.state/ 下的日志文件（同源同内容
+// ——「可复制排查」的单一权威源；.state/ 在 gitignore 内，删掉只丢历史不丢状态）。
 //
-// pending 只在「文件尚未就绪」时非 nil：旧根迁移要先把 `.trellis` 搬成
-// `.specrune` 才能建日志，之前的流水先缓存在内存，attach 时一次性落盘。
+// pending 只在「文件尚未就绪」时非 nil：旧根迁移要先把 `.trellis` 搬成 `.specrune`
+// 才能建日志，之前的流水先缓存在内存，attach 时一次性落盘。
 type importLog struct {
 	out     io.Writer
 	file    *os.File
@@ -72,7 +69,6 @@ func (l *importLog) attach(f *os.File) {
 
 // openImportLogFile 在 `.specrune/.state/` 下创建操作日志文件
 // （import-<ts>.log / restore-<ts>.log，ts 与备份目录同格式，便于排序互查）。
-// .state/ 本就是补缺项之一，这里建它不算越权写面。
 func openImportLogFile(root, prefix string) (*os.File, error) {
 	ts := time.Now().UTC().Format("2006-01-02T15-04-05")
 	dir := filepath.Join(root, trellis.DirWorkflow, trellis.DirState)
@@ -140,7 +136,6 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 	// （Windows 不允许删除打开中的文件，见 cmdImportRestore）。
 	defer func() { _ = lg.file.Close() }()
 
-	// ---------------------------------------------------------- 检测报告
 	version := "未知（缺失 .version）"
 	if raw, err := os.ReadFile(filepath.Join(root, trellis.DirWorkflow, trellis.FileVersion)); err == nil {
 		if v := strings.TrimSpace(string(raw)); v != "" {
@@ -175,8 +170,7 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 		}
 	}
 
-	// journal → 记录转换预览（Phase 4）：已硬切 `.specrune` 但历史尚未迁移的
-	// 仓库（含本仓自身）走这条路径。与正式路径共用同一份枚举，dry-run 报数。
+	// journal → 记录转换预览：与正式路径共用同一份枚举，dry-run 报数。
 	convCount, convBad := trellis.CountLegacyJournals(root,
 		filepath.Join(root, trellis.DirWorkflow, trellis.DirWorkspace))
 	if convCount > 0 || len(convBad) > 0 {
@@ -189,17 +183,14 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 遗留 journal→记录转换（若有）→ 幂等补缺（目录/gitignore/.developer 缺失项）+ 撤除已废弃的 journal 归并规则。")
 	fmt.Fprintln(a.Stdout, "除遗留 journal 外既有文件不动；非受管平台目录零触碰。")
 
-	// ---------------------------------------------------------- 确认闸门
-	// --dry-run 只看计划：上面已把检测与计划打印完，到这里停住，
-	// 不落任何文件（requireInteractive 的指引对主路径从此真实有效）。
+	// --dry-run 只看计划：检测与计划已打印完，到此停住不落任何文件。
 	if dryRun {
 		fmt.Fprintln(a.Stdout, "\n已按 --dry-run 停止：未备份、未补缺、未清理（仅留操作日志）。")
 		return nil
 	}
 	if !yes {
-		// 两态分开：非交互 shell 拿不到答案，给统一的指引；交互下
-		// 答 n 是用户明确拒绝，如实说「已取消」——不能把拒绝指责成
-		// 「非交互 shell」。
+		// 两态分开：非交互 shell 拿不到答案，给统一指引；交互下答 n 是用户明确
+		// 拒绝，如实说「已取消」——不能把拒绝指责成「非交互 shell」。
 		if !a.stdinInteractive() {
 			return a.requireInteractive("import")
 		}
@@ -209,7 +200,6 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 		}
 	}
 
-	// ---------------------------------------------------------- 备份
 	lg.log("—— 备份 ——")
 	backupDir, berr := trellis.CreateFullBackup(root)
 	if berr != nil {
@@ -222,13 +212,9 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 		lg.log("备份 → %s", rel)
 	}
 
-	// ---------------------------------------------------------- journal → 记录
-	// 已是 `.specrune` 的仓库（含本仓自身）若有遗留 journal，这里做**幂等**
-	// 转换：`legacy_source` 已存在的条目跳过、源 journal 移除。原件在本段之前
-	// 的全量备份里；转换失败即停（备份可 restore 回滚）。
-	//
-	// 无遗留 journal 时整段静默（`ConvertLegacyJournals` 对空 workspace 是 no-op）：
-	// 「转换 0 条」不是用户需要看的流水，重复 import 因此不产生噪声。
+	// journal → 记录：已存在的条目跳过、源 journal 移除。原件在上一步的全量备份里。
+	// 无遗留 journal 时整段静默（`ConvertLegacyJournals` 对空 workspace 是 no-op），
+	// 重复 import 因此不产生噪声。
 	rep, cerr := trellis.ConvertLegacyJournals(root)
 	if cerr != nil {
 		return fmt.Errorf("journal 转换失败（备份在 %s，可用 specrune import --restore 回滚）: %w", backupDir, cerr)
@@ -254,13 +240,10 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 		}
 	}
 
-	// ---------------------------------------------------------- 补缺
 	a.importFill(lg, root, flags)
 
-	// ------------------------------------------------- 老装配清理 + 装配
 	a.importCleanupAssemble(lg, root, backupDir)
 
-	// ---------------------------------------------------------- 尾报告
 	fmt.Fprintln(a.Stdout, "\n导入完成。")
 	if backupDir != "" {
 		fmt.Fprintf(a.Stdout, "备份：%s\n", backupDir)
@@ -343,7 +326,6 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	lg := &importLog{out: a.Stdout, pending: []string{}}
 	legacyRoot := filepath.Join(root, trellis.LegacyDirWorkflow)
 
-	// ---------------------------------------------------------- 检测报告
 	version := "未知（缺失 .version）"
 	if raw, err := os.ReadFile(filepath.Join(legacyRoot, trellis.FileVersion)); err == nil {
 		if v := strings.TrimSpace(string(raw)); v != "" {
@@ -397,7 +379,6 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 
 	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 结构化搬迁 → 随迁改写 → journal→记录转换 → 幂等补缺 → 装配 → 报告。")
 
-	// ---------------------------------------------------------- 确认闸门
 	if dryRun {
 		fmt.Fprintln(a.Stdout, "\n已按 --dry-run 停止：未备份、未搬迁、未改写。")
 		return nil
@@ -412,14 +393,12 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 		}
 	}
 
-	// ---------------------------------------------------------- 备份
 	lg.log("—— 备份 ——")
 	backupDir, berr := trellis.CreateLegacyFullBackup(root)
 	if berr != nil {
 		return fmt.Errorf("备份失败: %w", berr)
 	}
 
-	// ---------------------------------------------------------- 结构化搬迁
 	lg.log("—— 结构化搬迁 ——")
 	mig, merr := trellis.MigrateLegacyWorkflow(root)
 	if merr != nil {
@@ -486,9 +465,8 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 		}
 	}
 
-	// ---------------------------------------------------------- journal → 记录
-	// 旧 journal 逐块转成逐会话记录（Phase 3）。源 journal 转换后移除，
-	// 原件已在前面那条全量备份里；失败即停（备份可 restore 回滚）。
+	// journal → 记录：旧 journal 逐块转成逐会话记录，源 journal 转换后移除（原件已
+	// 在全量备份里）。
 	lg.log("—— journal → 记录转换 ——")
 	rep, cerr := trellis.ConvertLegacyJournals(root)
 	if cerr != nil {
@@ -528,11 +506,10 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	return nil
 }
 
-// importAssemble 装配 SpecRune 指令面：claude 恒装（壳的主宿主，装配
-// 幂等、settings 键级合并安全）；pi/opencode 等位替换（老装配过才装，
-// 不给没用过的项目引入新平台目录）。force=false——既存 specrune 文件
-// 跳过认领，重复 import 与用户手改都不被覆盖。写入清单累积进
-// import-assembled，restore 据此撤净。
+// importAssemble 装配 SpecRune 指令面：claude 恒装（壳的主宿主，装配幂等、settings
+// 键级合并安全）；pi/opencode 等位替换（老装配过才装，不给没用过的项目引入新平台
+// 目录）。force=false——既存 specrune 文件跳过认领，用户手改不被覆盖。写入清单累积
+// 进 import-assembled，restore 据此撤净。
 func (a *App) importAssemble(lg *importLog, root string) {
 	recorder := trellis.NewWriteRecorder()
 	var installed []string
@@ -573,8 +550,8 @@ func (a *App) importAssemble(lg *importLog, root string) {
 	trellis.AppendAssembledManifest(root, installed)
 }
 
-// importEnsureDirs 幂等补建脚手架目录（清单与 init 的无条件 MkdirAll 段
-// 一致，scaffold.go：已存在不记录）。
+// importEnsureDirs 幂等补建脚手架目录（清单与 init 的无条件 MkdirAll 段一致，
+// 已存在不记录）。
 func importEnsureDirs(lg *importLog, root string) {
 	for _, rel := range []string{
 		trellis.DirWorkflow,
@@ -595,9 +572,8 @@ func importEnsureDirs(lg *importLog, root string) {
 	}
 }
 
-// importMergeGitignore 行级合并模板条目：只比对非注释行（trim 后相等
-// 视为已有），缺失行追加到文件尾并带来源注释头。注释行不比对——同义
-// 注释的重复无害且判断复杂化不值当。
+// importMergeGitignore 行级合并模板条目：只比对非注释行（trim 后相等视为已有），
+// 缺失行追加到文件尾并带来源注释头。注释行不比对——同义注释的重复无害。
 func importMergeGitignore(lg *importLog, root string) {
 	path := filepath.Join(root, trellis.DirWorkflow, ".gitignore")
 	raw, _ := os.ReadFile(path)
@@ -691,8 +667,8 @@ func (a *App) cmdImportRestore(flags *argSet) error {
 	pick := 0
 	if name := flags.flag("backup"); name != "" {
 		if name == "latest" {
-			// 显式语义「取最新」：非交互调用方（壳向导的「恢复此备份」）
-			// 不必先查询备份名。ListBackups 已新→旧排序，pick 0 即最新。
+			// 显式语义「取最新」：非交互调用方不必先查询备份名。
+			// ListBackups 已新→旧排序，pick 0 即最新。
 			name = list[0].Name
 		}
 		found := -1
@@ -735,11 +711,9 @@ func (a *App) cmdImportRestore(flags *argSet) error {
 	if r, err := filepath.Rel(root, lg.file.Name()); err == nil {
 		logRel, logRelOK = r, true
 	}
-	// fd 必须在 RestoreBackup 之前释放：Windows 对打开中的文件做
-	// RemoveAll 直接失败，.state/ 删不掉则 detect 判据不归零，
-	// 「回到导入前」的恢复语义破产。置 nil 后 tee 的文件半边自动
-	// 停写、stdout 回显照旧——与 POSIX 下写孤儿 fd 的可观察效果
-	// 逐字等价（盘上日志本就随目录消亡，回拷清单只进回显）。
+	// fd 必须在 RestoreBackup 之前释放：Windows 对打开中的文件做 RemoveAll 直接
+	// 失败，.state/ 删不掉则恢复语义破产。置 nil 后 tee 的文件半边自动停写、
+	// stdout 回显照旧。
 	releaseRestoreLog(lg)
 
 	fmt.Fprintln(a.Stdout, "\nSpecRune 恢复")
@@ -780,8 +754,7 @@ func (a *App) cmdImportRestore(flags *argSet) error {
 	}
 	if logRelOK {
 		if !dryRun && len(res.Removed) > 0 {
-			// fd 已在 RestoreBackup 前释放，.state/ 随恢复移除在
-			// 两个平台都真实成立（不再依赖「孤儿 inode」的 POSIX 推理）。
+			// fd 已在 RestoreBackup 前释放，.state/ 随恢复移除在 Windows 上也真实成立。
 			fmt.Fprintf(a.Stdout, "操作日志：已随恢复移除（完整输出见上方回显）\n")
 		} else {
 			fmt.Fprintf(a.Stdout, "操作日志：%s\n", logRel)
@@ -798,9 +771,9 @@ func importBackupNames(list []trellis.BackupEntry) string {
 	return strings.Join(names, ", ")
 }
 
-// releaseRestoreLog 关闭并停用 restore 日志的盘上半边（stdout 回显不受
-// 影响）。RestoreBackup 会移除 .specrune/.state/，Windows 不允许删除
-// 打开中的文件——fd 必须在此之前释放。
+// releaseRestoreLog 关闭并停用 restore 日志的盘上半边（stdout 回显不受影响）。
+// RestoreBackup 会移除 .specrune/.state/，Windows 不允许删除打开中的文件——
+// fd 必须在此之前释放。
 func releaseRestoreLog(lg *importLog) {
 	_ = lg.file.Close()
 	lg.file = nil

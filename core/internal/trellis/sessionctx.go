@@ -8,16 +8,13 @@ import (
 	"strings"
 )
 
-// 本文件生成与上游 `get_context.py` 逐字对齐的 SESSION CONTEXT 文本。
+// sessionctx.go 生成与上游 get_context.py 逐字对齐的 SESSION CONTEXT 文本。
 //
-// 逐字对齐是刻意的：这是注入到 AI 上下文里的内容，任何格式差异都会
-// 改变模型对项目的理解。上游用户切过来时，看到的应当是同一份上下文。
+// 逐字对齐是刻意的：这是注入给模型的内容，任何格式差异都会改变它对项目的理解。
 //
-// 唯一登记偏差：PATHS 段的 Archive 行（req:sessions-memory#archive-path-self-discovery）。归档路径不进注入文本，
-// agent 就拿「Tasks: .specrune/tasks/」外推出不存在的 `.specrune/tasks-archive`
-// （2026-09-26 实录）——一行静态路径换掉一类反复的路径幻觉，收益大于逐字一致。
-
-// GitInfo 是一个仓库的 git 状态快照。
+// 唯一登记偏差：PATHS 段的 Archive 行（req:sessions-memory#archive-path-self-discovery）。归档路径
+// 不进注入文本，agent 就会从「Tasks: .specrune/tasks/」外推出不存在的
+// `.specrune/tasks-archive`——一行静态路径换掉一类反复的路径幻觉。
 type GitInfo struct {
 	Name               string   `json:"name,omitempty"`
 	Path               string   `json:"path,omitempty"`
@@ -152,20 +149,19 @@ type MyTask struct {
 type SessionBuildOptions struct {
 	// SkipGit 不采集 git 状态（仓库根 status/branch/log 与包子仓库）。
 	//
-	// 为什么需要这个开关：稳定段渲染（RenderSessionStable）根本不读 git——易变
-	// 内容禁入稳定段是前缀稳定的前提（req:injection-chain#injection-pipeline-hard-constraints）——但 git 采集发生在构建阶段，
-	// 与渲染模式无关，于是 `mode=stable` 白跑一遍实测约 372ms 的 git 调用
-	// （req:architecture#bridge-budget-tiers 预算表自己记着这个数）。三个 mode 实测同档（~466ms）就是这个原因。
+	// 稳定段渲染（RenderSessionStable）根本不读 git——易变内容禁入稳定段是前缀稳定的前提
+	// （req:injection-chain#injection-pipeline-hard-constraints）——但 git 采集发生在构建阶段、
+	// 与渲染模式无关，于是 mode=stable 会白跑一遍最贵的 git 调用
+	// （req:architecture#bridge-budget-tiers）。
 	SkipGit bool
 }
 
 // BuildSessionContext 收集会话上下文数据。
 //
-// 一次遍历收集任务、状态与进度，避免像上游那样在多个函数里重复扫描。
+// 一次遍历收集任务、状态与进度。
 //
-// 只有渲染稳定段且不需要完整 JSON 时才应传 SkipGit：git 是构建阶段最贵的一步，
-// 而它在稳定段里没有任何读者。完整 JSON 输出仍需 git（那是要给人看的完整快照，
-// 不是渲染结果），拿不准就别开这个开关。
+// 只有渲染稳定段且不需要完整 JSON 时才应传 SkipGit：完整 JSON 输出要给人看完整快照，
+// 仍需 git，拿不准就别开这个开关。
 func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) (*SessionContext, error) {
 	cfg, err := LoadConfig(repoRoot)
 	if err != nil {
@@ -225,10 +221,10 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 	}
 
 	for _, t := range tasks {
-		// MY TASKS 是注入给 agent 的「在手工作」：已完成与已取消的都不是。
-		// 用 IsActiveTask 而不是 !IsUnboundStatus——req:task-lifecycle#terminal-state-done-merge 收窄后者之后它只剩
-		// canceled，completed 会重新混进来，那正是 req:task-lifecycle#task-cancel-and-setmeta 修掉的既有不一致。
-		// task list 不过滤，用户仍能看到待归档的取消任务。
+		// MY TASKS 是注入给 agent 的「在手工作」：已完成与已取消的都不是。必须用
+		// IsActiveTask 而不是 !IsUnboundStatus——后者在 req:task-lifecycle#terminal-state-done-merge
+		// 收窄后只剩 canceled，completed 会重新混进来——那正是 req:task-lifecycle#task-cancel-and-setmeta 修掉的既有不一致。task list 不过滤，用户仍能看到待归档的
+		// 取消任务。
 		if dev != "" && t.Assignee == dev && IsActiveTask(t.Status) {
 			ctx.MyTasks = append(ctx.MyTasks, MyTask{
 				Dir:       t.DirName,

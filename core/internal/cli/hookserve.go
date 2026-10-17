@@ -11,23 +11,22 @@ import (
 
 // cmdHookServe 是两个宿主（Pi 扩展 / OpenCode 插件）共用的注入桥。
 //
-// 进程形态与理由见 req:architecture#injection-bridge-process-shape：**每次调用 spawn 一个子进程，发一帧、
-// 读一帧、随即终止**。不做逐轮复用——复用原本只为省掉重复的上下文构建，
-// 而实测证明那个节省从不发生（req:architecture#bridge-no-cache 的推翻过程）。
+// 进程形态见 req:architecture#injection-bridge-process-shape：**每次调用 spawn 一个子进程，
+// 发一帧、读一帧、随即终止**。不做逐轮复用，进程内因此不存在会陈旧的跨调用状态
+// （req:architecture#bridge-no-cache）。
 //
-// 协议与 ipc 套接字同一分帧（LSP 式 Content-Length），但**刻意不走守护进程
-// 的 JSON-RPC**：那套带 `jsonrpc` 字段与访问令牌，宿主侧实现没有、也不该有
-// 鉴权面（req:architecture#injection-bridge-process-shape「无常驻进程、无监听端口、无鉴权面」）。形状不同不是 bug。
+// 协议与 ipc 套接字同一分帧（LSP 式 Content-Length），但**刻意不走 JSON-RPC**：那套带
+// `jsonrpc` 字段与访问令牌，宿主侧实现没有、也不该有鉴权面
+// （req:architecture#injection-bridge-process-shape「无常驻进程、无监听端口、无鉴权面」）。
 //
-// 正常形态是「一帧请求 → 一帧响应 → stdin 关闭」，所以这个循环在实践中只跑
-// 一轮。保留循环而不是直接跑一次是为了让 EOF 与畸形输入都有确定的收束方式：
-// 出现不可恢复的解帧错误即结束服务，不在坏流上继续读（req:injection-chain#injection-pipeline-hard-constraints）。
+// 正常形态是「一帧请求 → 一帧响应 → stdin 关闭」，所以这个循环在实践中只跑一轮。保留
+// 循环是为了让 EOF 与畸形输入都有确定的收束方式：出现不可恢复的解帧错误即结束服务，
+// 不在坏流上继续读（req:injection-chain#injection-pipeline-hard-constraints）。
 func (a *App) cmdHookServe(args []string) error {
-	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」，而这条比人机命令更硬：桥是宿主 popen 出来的
-	// IPC 子进程，**唯一的输入输出就是管道**。少了短路，`hook-serve --help`
-	// 会去读 stdin 上的第一帧——宿主那侧此刻通常什么都没写，于是读到 EOF
-	// 直接 return nil：退出码 0、零输出。调用方看到「成功」却什么都没拿到，
-	// 这正是 req:cli-contract#ipc-payload-contract 反对的谎报成功。短路必须早于碰 stdin。
+	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」，这条比人机命令更硬：桥是宿主
+	// popen 出来的 IPC 子进程，**唯一的输入输出就是管道**。少了短路，`hook-serve --help`
+	// 会去读 stdin 上的第一帧，读到 EOF 后退出码 0、零输出——正是
+	// req:cli-contract#ipc-payload-contract 反对的谎报成功。短路必须早于碰 stdin。
 	flags := parseArgs(args, "help", "h")
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
 		a.hookServeHelp()
@@ -66,13 +65,12 @@ func (a *App) cmdHookServe(args []string) error {
 		if merr != nil {
 			continue
 		}
-		// 写响应带 deadline：宿主停止读时管道会填满，写调用会一直挂着。
-		// 到期即返回错误，与其它 I/O 失败同路——结束服务。
+		// 写响应带 deadline：宿主停止读时管道会填满，写调用会一直挂着。到期即返回
+		// 错误，与其它 I/O 失败同路——结束服务。
 		//
-		// 为什么只有写这一侧有截止时间：写是对端**已经在等**的应答，宿主刚发了
-		// 请求却不再读，5s 不动就说明流已经废了。读那一侧则由宿主侧兜底
-		// （BRIDGE_FALLBACK_MS，超时即杀子进程，req:architecture#bridge-degradation-contract）——per-call 下宿主
-		// 一定是「刚写完、正在等」，所以读与写的判据不再冲突。
+		// 只有写这一侧有截止时间：写是对端**已经在等**的应答，宿主刚发了请求却不再
+		// 读，5s 不动就说明流已经废了。读那一侧由宿主侧兜底（BRIDGE_FALLBACK_MS，
+		// 超时即杀子进程，req:architecture#bridge-degradation-contract）。
 		setStdioWriteDeadline(a.Stdout, time.Now().Add(hookServeStdioWriteBudget))
 		if werr := ipc.WriteMessage(a.Stdout, out); werr != nil {
 			return nil
@@ -111,10 +109,10 @@ func (a *App) hookServeHelp() {
 
 // hookServeBudgets 是逐轮往返的预算档位表（req:architecture#bridge-budget-tiers）。
 //
-// 数字沿用 req:injection-chain#budget-tier-contract，**生效点在这里**：两个宿主共用同一座桥，预算只能有一个
-// 来源，TS 侧不再自带 deadline 常数。依据是「这个方法要付多少钱」：
-//   - session.context 要跑 BuildSessionContext（git status / for-each-ref /
-//     log），实测净成本 372ms（req:injection-chain#budget-tier-background），原定的 200ms 从写下那天起就没成立过。
+// 数字沿用 req:injection-chain#budget-tier-contract，**生效点在这里**：两个宿主共用同一座桥，
+// 预算只能有一个来源，TS 侧不自带 deadline 常数。依据是「这个方法要付多少钱」：
+//   - session.context 要跑 BuildSessionContext（git status / for-each-ref / log），
+//     净成本约 372ms（req:injection-chain#budget-tier-background）。
 //   - 其余方法是纯读盘，短到「桥卡住」不会拖慢调用。
 var hookServeBudgets = map[string]time.Duration{
 	"session.context": 800 * time.Millisecond,
@@ -146,12 +144,12 @@ type hookServeResult struct {
 
 // serveHookRequest 在该方法的预算内完成一次派发。
 //
-// 超预算不写响应：迟到几百毫秒的答案对宿主与「本轮没拿到」价值相同，但它会让
-// 日志显示「注入成功」而实际超出了这一档能接受的等待——req:injection-chain#budget-tier-background 记录的静默超时
-// 正是从这种「超时了但看不出来」开始的。
+// 超预算不写响应：迟到几百毫秒的答案对宿主与「本轮没拿到」价值相同，但它会让日志
+// 显示「注入成功」而实际超出了这一档能接受的等待——静默超时正是从这种「超时了但
+// 看不出来」开始的（req:injection-chain#budget-tier-background）。
 //
-// 这里不做「context 竞速 + 假装取消」：派发同步跑完，判定落在耗时上，真正的
-// I/O 取消由**进程退出**完成（管道随之关闭，宿主侧的挂起读被真正解除）。
+// 这里不做「context 竞速 + 假装取消」：派发同步跑完，判定落在耗时上，真正的 I/O 取消
+// 由**进程退出**完成（管道随之关闭，宿主侧的挂起读被真正解除）。
 func (a *App) serveHookRequest(
 	req *hookRequest,
 	resp *hookResponse,
@@ -186,9 +184,8 @@ type hookResponse struct {
 
 // hookDispatch 把一条桥请求映射到进程内的只读实现。
 //
-// 刻意不走守护进程：这两个方法都是纯读盘（BuildSessionContext /
-// LoadWorkflow），进程内实现让注入链在守护进程缺席时依然完整工作——桥的存在
-// 本就是为了摆脱对「宿主能连套接字」的依赖，不该再引入新的运行时依赖。
+// 两个方法都是纯读盘（BuildSessionContext / LoadWorkflow），进程内实现让注入链在不依赖
+// 宿主能连套接字的前提下完整工作。
 func hookDispatch(method string, params json.RawMessage, resp *hookResponse) error {
 	switch method {
 	case "session.context":
