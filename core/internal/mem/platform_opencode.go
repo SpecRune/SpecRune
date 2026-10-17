@@ -1,21 +1,17 @@
 package mem
 
-// =============================================================================
-// OpenCode v2 适配器（2.0+）
-// =============================================================================
+// platform_opencode.go 是 OpenCode v2 适配器（2.0+）。
 //
-// v2 把 v1 的 session / message / part 三张表迁移成两张（迁移在 OpenCode 自己
-// 的升级路径里就地完成，旧表被删，所以本适配器只认 v2）：
+// v2 把 v1 的 session / message / part 三张表迁移成两张（迁移在 OpenCode 自己的升级路径里
+// 就地完成，旧表被删，所以本适配器只认 v2）：
 //
 //	session_v2      —— id / parent_id（子智能体链）/ directory（工作目录）/
 //	                   title / time_created / time_updated（毫秒整数）
-//	session_message —— id / session_id / type / seq / time_created /
-//	                   data（JSON，形状随 type 变化）
+//	session_message —— id / session_id / type / seq / time_created / data（JSON，形状随 type 变化）
 //
-// 分片不再有独立的 part 表：user 消息的文本在 data.text；assistant 的分片
-// 内联在 data.content（{type:"text"|"reasoning"|"tool"|...}）。
-// 压缩摘要从 v1 的「分片标记」变成独立消息类型 type='compaction'
-// （data.summary 是摘要全文）。
+// 分片不再有独立的 part 表：user 消息的文本在 data.text；assistant 的分片内联在
+// data.content（{type:"text"|"reasoning"|"tool"|...}）。压缩摘要从 v1 的「分片标记」变成
+// 独立消息类型 type='compaction'（data.summary 是摘要全文）。
 //
 // 全程只读：只做快照与解析，不打开写、不加锁、不做 checkpoint、不覆盖源库。
 
@@ -28,8 +24,8 @@ const (
 	opencodeMessageTable = "session_message"
 )
 
-// opencodeMessageTable 的列契约：id 定位、session_id 归组、type 分派形状、
-// seq 排序、time_created 兜底排序、data 承载内容。
+// opencodeMessageTable 的列契约：id 定位、session_id 归组、type 分派形状、seq 排序、
+// time_created 兜底排序、data 承载内容。
 var opencodeMessageColumns = []string{"id", "session_id", "type", "seq", "time_created", "data"}
 
 // opencodeSessionTable 的列契约：title / parent_id 可空，宽松读取，不进契约。
@@ -52,11 +48,8 @@ func opencodeWarnings() SQLiteWarningCopy {
 	}
 }
 
-// sortableRow 是「时间优先、seq 打破平局」的排序键。
-//
-// v2 的 seq 在会话内唯一且单调，本身就够排序；带上时间是为了让消息与压缩
-// 标记两个序列能用同一个比较器归并，时间相同的行最终仍落在 seq 决定的
-// 确定顺序上。
+// sortableRow 是「时间优先、seq 打破平局」的排序键。v2 的 seq 在会话内唯一且单调，本身
+// 就够排序；带上时间是为了让消息与压缩标记两个序列能用同一个比较器归并。
 type sortableRow struct {
 	timeCreated float64
 	seq         int
@@ -109,9 +102,8 @@ func newOpencodeSessionStore() *opencodeSessionStore {
 
 // opencodeDialogueParts 把一条 user / assistant 消息的 data 拆成分片序列。
 //
-// user：文本就是 data.text 一个整体。assistant：data.content 数组里的每个
-// 元素都是一个分片——只挑出对话用得到的 text 分片，reasoning / tool 的体积
-// 可能很大，留在堆里只为被 opencodeBuildTextTurn 跳过不值得。
+// user：文本就是 data.text 一个整体。assistant：data.content 数组里的每个元素都是一个分片
+// ——只挑出对话用得到的 text 分片，reasoning / tool 的体积可能很大。
 func opencodeDialogueParts(msgType string, data map[string]any) []opencodePartRow {
 	var parts []opencodePartRow
 	switch msgType {
@@ -244,12 +236,11 @@ func opencodeReadSessionStore(dbPath, sessionID string, w *Warnings) *opencodeSe
 
 const opencodeCompactionDetail = "context compacted here; the turns above are still in the OpenCode database"
 
-// opencodeBuildTextTurn 一条消息 = 一轮：把它的 `text` 分片拼起来再清洗。
-// `reasoning` / `tool` 不是对话，扫描阶段已过滤。清洗后没有文本存活的消息
-// 被丢掉（含只调了工具没说话的 assistant 轮）。
+// opencodeBuildTextTurn 一条消息 = 一轮：把它的 text 分片拼起来再清洗。reasoning / tool 不是对话，
+// 扫描阶段已过滤。清洗后没有文本存活的消息被丢掉（含只调了工具没说话的 assistant 轮）。
 func opencodeBuildTextTurn(msg opencodeMessageRow, parts []opencodePartRow) (Turn, bool) {
-	// keepEmpty=false：与 ZCode 相反，这里只收录清洗后非空的分片。看着像可以
-	// 「顺手修正」成一致——不能，两边输出必须各自与上游逐字节相同。
+	// keepEmpty=false：与 ZCode 相反，这里只收录清洗后非空的分片。两边输出必须各自与上游
+	// 逐字节相同，不能「顺手修正」成一致。
 	merged, totalRaw, collected := collectTextParts(parts, opencodePartData, textKind, false)
 	if collected == 0 {
 		return Turn{}, false
@@ -264,7 +255,7 @@ func opencodeBuildTextTurn(msg opencodeMessageRow, parts []opencodePartRow) (Tur
 	return Turn{Role: msg.Role, Text: merged}, true
 }
 
-// opencodeBuildTurns 把消息与压缩标记按（时间， seq）归并成对话轮次。
+// opencodeBuildTurns 把消息与压缩标记按（时间，seq）归并成对话轮次。
 //
 // 被压缩的那些轮次仍然作为行留在同一个库里，所以它们继续留在对话中，摘要
 // 在自己的消息位置上渲染成边界标记。
@@ -295,14 +286,10 @@ func opencodeBuildTurns(messages []opencodeMessageRow, partsByMsg map[string][]o
 	return turns
 }
 
-// -----------------------------------------------------------------------------
-// 列表
-// -----------------------------------------------------------------------------
-
 // OpencodeListSessions 列出 OpenCode 会话。
 //
-// 只从 `session_v2` 表读——列表从不碰 `session_message`。没装 OpenCode 的
-// 机器上列出空列表，也不报任何告警。
+// 只从 session_v2 表读——列表从不碰 session_message。没装 OpenCode 的机器上列出空列表，
+// 也不报任何告警。
 func OpencodeListSessions(f Filter, w *Warnings) []Session {
 	dbPath := opencodeDBPath()
 	if dbPath == "" || !fileExists(dbPath) {

@@ -1,8 +1,6 @@
 package mem
 
-// =============================================================================
-// Grok CLI 适配器
-// =============================================================================
+// platform_grok.go 是 Grok CLI 适配器。
 //
 // 布局：`~/.grok/sessions/<url 编码的 cwd>/<session-id>/chat_history.jsonl`，
 // 同级的 `summary.json` 提供元数据（`info.id`、`info.cwd`、`session_summary`、
