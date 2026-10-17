@@ -307,7 +307,7 @@ func InstallDshPlatform(repoRoot string, force bool, recorder *WriteRecorder) (*
 		legacyRels = append(legacyRels, rel)
 	}
 	sortStrings(legacyRels)
-	var removedKeys, keptModified []string
+	var removedKeys []string
 	for _, rel := range legacyRels {
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
 		raw, rerr := os.ReadFile(abs)
@@ -327,7 +327,6 @@ func InstallDshPlatform(repoRoot string, force bool, recorder *WriteRecorder) (*
 			res.Notes = append(res.Notes, "已清理存量 "+rel+"（插件已迁至机器级 "+dshHomeDisplay(neutral)+"）")
 			continue
 		}
-		keptModified = append(keptModified, rel)
 		res.Notes = append(res.Notes, "保留被改过的 "+rel+"（内容与模板不一致，不覆盖）；profile 已重指 "+dshHomeDisplay(neutral))
 	}
 	if len(removedKeys) > 0 {

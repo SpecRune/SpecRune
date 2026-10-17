@@ -79,7 +79,7 @@ func readDshJSONL(path string, visit func(entry map[string]any) bool) {
 	if err != nil {
 		return
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	dec, err := zstd.NewReader(bufio.NewReaderSize(file, 1<<16))
 	if err != nil {
 		return
