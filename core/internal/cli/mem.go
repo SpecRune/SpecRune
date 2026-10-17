@@ -13,17 +13,13 @@ import (
 	"specrune/internal/ui"
 )
 
-// =============================================================================
-// specrune mem
-// =============================================================================
+// mem.go 是 `specrune mem` 的实现。
 //
-// 跨会话记忆召回。这里只有 CLI 该管的事：参数解析、终端渲染、告警呈现、
-// 退出码。检索与窗口提取的全部逻辑在 internal/mem。
+// 跨会话记忆召回。这里只有 CLI 该管的事：参数解析、终端渲染、告警呈现、退出码。
+// 检索与窗口提取的全部逻辑在 internal/mem。
 //
-// **这个命令不走守护进程，是本项目里唯一一条这样的命令。** 其余命令优先
-// 走常驻进程是为了共享状态（跨会话的注入快照、看板数据、子代理实例）；mem
-// 读的是**别的应用**写在磁盘上的会话日志，没有任何属于本项目的状态要共享。
-// 绕一趟 IPC 的代价是把整份对话序列化两遍——而 mem 的全部输出就是那些对话。
+// 这个命令读的是**别的应用**写在磁盘上的会话日志，没有任何属于本项目的状态要共享，
+// 所以不走 IPC——绕一趟的代价是把整份对话序列化两遍。
 //
 // 五个子命令：
 //
@@ -85,10 +81,6 @@ func (a *App) cmdMem(args []string) error {
 	return usagef("未知的 mem 子命令: %s（可用 %s），或 specrune mem help",
 		cmd, strings.Join(memSubcommands, " / "))
 }
-
-// =============================================================================
-// 参数 → MemFilter
-// =============================================================================
 
 // memBuildFilter 把 CLI 参数翻译成 Filter。校验失败一律返回 UsageError
 // （退出码 2）——core 永远看不到未经校验的原始参数。
@@ -175,10 +167,6 @@ func parseCountFlag(flags *argSet, name string, fallback int, display string) (i
 	return int(v), nil
 }
 
-// =============================================================================
-// 渲染
-// =============================================================================
-
 // memShortDate 等价于 `iso.slice(0, 16).replace("T", " ")`。
 //
 // 缺时间戳时返回 9 个空格，让列对齐而不是让那一行塌下来。
@@ -259,10 +247,6 @@ func memSessionLine(s mem.Session, extra string) string {
 	return line
 }
 
-// =============================================================================
-// list
-// =============================================================================
-
 func (a *App) memList(flags *argSet) error {
 	f, err := a.memBuildFilter(flags)
 	if err != nil {
@@ -298,10 +282,6 @@ func memChildTag(s mem.Session, prefix string) string {
 	}
 	return prefix + parent
 }
-
-// =============================================================================
-// search
-// =============================================================================
 
 // memSearchMatchWire 是检索结果的 JSON 形状。
 //
@@ -395,10 +375,6 @@ func roundTo(v float64, digits int) float64 {
 	return math.Round(v*scale) / scale
 }
 
-// =============================================================================
-// projects
-// =============================================================================
-
 func (a *App) memProjects(flags *argSet) error {
 	// 项目聚合恒定全局扫描：这个子命令回答的问题就是「有哪些项目」，
 	// 用当前目录限定它会让答案永远只有一个。
@@ -459,10 +435,6 @@ func (a *App) memProjects(flags *argSet) error {
 	fmt.Fprintln(a.Stdout, footer)
 	return nil
 }
-
-// =============================================================================
-// context
-// =============================================================================
 
 // memContextWire 是下钻结果的 JSON 形状。
 type memContextWire struct {
@@ -598,10 +570,6 @@ func splitWords(s string) []string {
 	return strings.FieldsFunc(s, jscompat.IsSpace)
 }
 
-// =============================================================================
-// extract
-// =============================================================================
-
 // memExtractWire 是导出的 JSON 形状。
 type memExtractWire struct {
 	Session    mem.Session  `json:"session"`
@@ -690,9 +658,8 @@ func (a *App) memExtract(flags *argSet) error {
 
 // jsLower 复刻 JS 的 `String.prototype.toLowerCase`。
 //
-// 这里只需要它来渲染标题里的 `(filtered by /kw/)`。用 strings.ToLower 会让
-// `İ` 少一个小点，标题显示的过滤词与真正生效的过滤词就不一样了——那正是
-// 这种「只是显示」的代码最容易让人误判的地方。
+// 用 strings.ToLower 会让 `İ` 少一个小点，标题显示的过滤词与真正生效的过滤词
+// 就不一样了——「只是显示」的代码最容易让人误判。
 func jsLower(s string) string { return mem.Lower(s) }
 
 func parsePhaseFlag(raw string) (mem.Phase, error) {
@@ -708,10 +675,6 @@ func parsePhaseFlag(raw string) (mem.Phase, error) {
 	}
 	return "", usagef("未知的 --phase: %s（可用 brainstorm|implement|all）", raw)
 }
-
-// =============================================================================
-// help
-// =============================================================================
 
 func (a *App) memPrintHelp() {
 	fmt.Fprintf(a.Stdout, `specrune mem — 检索 Claude/Codex/Devin/DSH/Grok/OpenCode/Pi/ZCode 的历史会话

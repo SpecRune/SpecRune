@@ -11,22 +11,18 @@ import (
 
 // ScaffoldVersion 是本实现写入 `.specrune/.version` 的版本号。
 //
-// 它与上游的版本号语义相同（「这份 `.specrune/` 是按哪个版本生成的」），
-// 但取值独立：把本实现的版本号伪装成某个上游版本会让后续的迁移判断
-// 建立在一条假信息上。
+// 取值独立于上游：把本实现的版本号伪装成某个上游版本会让后续的迁移判断建立在一条
+// 假信息上。
 const ScaffoldVersion = "0.1.0"
 
 // DefaultConfigYAML 返回 `.specrune/config.yaml` 的初始内容。
 //
-// 注释文案是自撰的（clean-room），但**键名与生效值必须与上游逐条一致**：
-// 这个文件是跨工具共享的，第三方读取器（上游的 Python 脚本、别人写的 IDE
-// 插件）只认键名和值，注释写了什么它们不在乎。所以这里的约束是
-// 「解析出的键值集合相同」，而不是「文件看起来像」。
+// 键名与生效值必须与上游逐条一致：这个文件是跨工具共享的，第三方读取器只认键名和值，
+// 注释写了什么它们不在乎。约束是「解析出的键值集合相同」，而不是「文件看起来像」。
 //
-// 上游模板里 `session_commit_message` 和 `max_journal_lines` 是**未注释的**
-// （其余是注释掉的示例）。这一区别
-// 有实际后果：把它们注释掉，本工具靠内置默认值行为相同，但上游读取器
-// 会看到「用户没配置」而走它自己的默认——两边默认值一旦漂移就是静默的行为差。
+// 上游模板里 session_commit_message 与 max_journal_lines 是未注释的（其余是注释掉的
+// 示例）。这一区别有实际后果：注释掉它们本工具行为相同，但上游读取器会看到「用户没
+// 配置」而走它自己的默认——两边默认值一旦漂移就是静默的行为差。
 func DefaultConfigYAML() string {
 	return `# SpecRune Configuration
 # Project-level settings for the SpecRune workflow system.
@@ -141,8 +137,7 @@ max_journal_lines: 2000
 //	#### N.M <Title>                        可单独加载的步骤
 //	[Platform, ...] ... [/...]              平台限定块
 //
-// 正文文案是本实现自撰的：格式要兼容，措辞不必。逐字复制上游文案会把
-// 本实现变成上游的镜像，而镜像无法独立演进。
+// 正文措辞可以自撰，格式不能变。
 func DefaultWorkflowMD() string {
 	return `# Development Workflow
 
@@ -577,19 +572,14 @@ team actually works.
 
 // TrellisGitignore 返回 `.specrune/.gitignore` 的内容。
 //
-// 放在 `.specrune/` 内部而不是改写仓库根的 `.gitignore`：后者是用户的文件，
-// 每一次工具写入都可能与用户自己的编辑冲突，而一个被工具反复改写的
-// `.gitignore` 是没人敢再手动编辑的文件。
-// TrellisGitignore 返回 `.specrune/.gitignore` 的内容。
+// 放在 `.specrune/` 内部而不是改写仓库根的 `.gitignore`：后者是用户的文件，工具反复
+// 改写它会与用户的编辑冲突，也再没人敢手动编辑。
 //
-// 覆盖范围按「这棵树里会出现哪些未跟踪产物」逐条列，而不是只列 SpecRune
-// 自己会用到的几个。清单与历史版本保持逐条对齐：这些条目描述的是路径约定，
-// 不是实现细节——同一个仓库被不同 Trellis 版本或不同工具读写时，少写一条，
-// 用户就会在 `git status` 里看到本不该出现的垃圾，而且是在切换工具之后才
-// 出现，那种问题很难归因。多写一条的代价只是忽略了一个永远不会出现的路径。
+// 覆盖范围按「这棵树里会出现哪些未跟踪产物」逐条列，并与历史版本保持逐条对齐：这些
+// 条目描述的是路径约定，同一个仓库被不同版本或不同工具读写时少写一条，用户就会在
+// git status 里看到本不该出现的垃圾。多写一条的代价只是忽略了一个永远不会出现的路径。
 //
-// 末尾多一条 `.state/`：那是本工具自有的观察数据（注入快照）。它与上游
-// 无关，删掉只丢历史、不丢状态，所以永久忽略。
+// 末尾的 `.state/` 是本工具自有的观察数据（注入快照），删掉只丢历史、不丢状态。
 func TrellisGitignore() string {
 	return `# Machine-local and personal state. Not for sharing.
 
@@ -634,16 +624,15 @@ workspace/*/index.md
 `
 }
 
-// legacyWorkspaceIndexRules 是迁移要补进 `.specrune/.gitignore` 的规则。
-// 两条覆盖工作区总索引与按开发者索引——两者都已停止生成（req:sessions-memory#record-no-index-file）。
+// legacyWorkspaceIndexRules 是迁移要补进 `.specrune/.gitignore` 的规则，覆盖工作区总索引与
+// 按开发者索引——两者都已停止生成（req:sessions-memory#record-no-index-file）。
 var legacyWorkspaceIndexRules = []string{"workspace/index.md", "workspace/*/index.md"}
 
 // migrateLegacyWorkspaceIndex 执行旧 index 的一次性解除跟踪（req:sessions-memory#record-no-index-file）。
 //
-// 两步：把 `workspace/*/index.md` 补进 `.specrune/.gitignore`（gitignore 本身
-// 不解除已跟踪文件的跟踪），再对 `git ls-files` 里仍在跟踪的旧 index 逐个
-// `git rm --cached`（本地文件与 git 历史保留）。非 git 仓库或 git 不可用时
-// 安静跳过——这是迁移，不是记录写入的前置。
+// 两步：把规则补进 `.specrune/.gitignore`（gitignore 本身不解除已跟踪文件的跟踪），再对
+// `git ls-files` 里仍在跟踪的旧 index 逐个 `git rm --cached`（本地文件与历史保留）。
+// 非 git 仓库或 git 不可用时安静跳过——这是迁移，不是记录写入的前置。
 func migrateLegacyWorkspaceIndex(repoRoot string) (string, error) {
 	changedGitignore := ensureTrellisGitignoreRules(repoRoot, legacyWorkspaceIndexRules)
 
@@ -685,8 +674,8 @@ func migrateLegacyWorkspaceIndex(repoRoot string) (string, error) {
 
 // ensureTrellisGitignoreRules 确保 `.specrune/.gitignore` 含全部规则行。
 //
-// 与 `write` 的「存在即跳过」不同：这是纯增量合并，已有文件也要补规则（旧
-// 仓库的 `.gitignore` 是上一版工具写的，不会自动带上新规则）。返回是否改动。
+// 与 write 的「存在即跳过」不同：这是纯增量合并，已有文件也要补规则——旧仓库的
+// .gitignore 是上一版工具写的。返回是否改动。
 func ensureTrellisGitignoreRules(repoRoot string, rules []string) bool {
 	target := filepath.Join(WorkflowDir(repoRoot), ".gitignore")
 	existing, err := os.ReadFile(target)
@@ -718,12 +707,12 @@ func ensureTrellisGitignoreRules(repoRoot string, rules []string) bool {
 	return true
 }
 
-// RemoveJournalMergeRule 撤除项目根 `.gitattributes` 里已废弃的 journal
-// `merge=union` 规则（连同本工具曾整块追加的注释），幂等。
+// RemoveJournalMergeRule 撤除项目根 `.gitattributes` 里已废弃的 journal `merge=union` 规则
+// （连同本工具曾整块追加的注释），幂等。
 //
 // journal 已由 `specrune import` 一次性迁移为逐会话记录、不再追加写入
-// （req:sessions-memory#journal-to-session-conversion/req:sessions-memory#read-side-single-generation），该规则指向的文件不再产生，故整条撤除；本工具不再向
-// `.gitattributes` 分发任何规则。文件被清空到只剩空白时删除之。
+// （req:sessions-memory#journal-to-session-conversion/req:sessions-memory#read-side-single-generation），该规则指向的文件不再产生，故整条撤除；
+// 本工具不再向 `.gitattributes` 分发任何规则。文件被清空到只剩空白时删除之。
 //
 // 返回被改动的文件（仓库相对 POSIX 路径）；无文件、无规则时返回空串。
 func RemoveJournalMergeRule(repoRoot string) (string, error) {
@@ -751,9 +740,8 @@ func RemoveJournalMergeRule(repoRoot string) (string, error) {
 	return ".gitattributes", nil
 }
 
-// stripJournalMergeRule 删掉 journal `merge=union` 规则行，并连同紧邻其上的
-// 注释块一起移除——那条规则过去由本工具作为「注释若干行 + 规则行」整块追加，
-// 只删规则行会留下无主的注释。
+// stripJournalMergeRule 删掉 journal `merge=union` 规则行，并连同紧邻其上的注释块一起
+// 移除——那条规则过去由本工具按「注释若干行 + 规则行」整块追加，只删规则行会留下无主的注释。
 func stripJournalMergeRule(content string) string {
 	lines := strings.Split(content, "\n")
 	out := make([]string, 0, len(lines))
@@ -772,11 +760,8 @@ func stripJournalMergeRule(content string) string {
 // journalMergeUnionRe 匹配任意空白变体的 journal 归并规则，用于撤除。
 var journalMergeUnionRe = regexp.MustCompile(`journal-\*\.md\s+merge=union`)
 
-// FileTasksKeep 是 `.specrune/tasks/.gitkeep`。
-//
-// 存在的意义是让空目录进入 git：任务目录本身必须被跟踪，否则一次
-// `git clone` 之后 `tasks/` 不存在，后续写入要依赖「顺手 MkdirAll」的
-// 调用点全都正确——而那是靠不住的。
+// FileTasksKeep 是 `.specrune/tasks/.gitkeep`。它让空目录进入 git：任务目录本身必须被跟踪，
+// 否则一次 clone 之后 tasks/ 不存在。
 const FileTasksKeep = ".gitkeep"
 
 // InitParams 是初始化输入。
@@ -784,27 +769,22 @@ type InitParams struct {
 	Developer string
 	// Packages 声明 monorepo 包；为空表示单仓库。值是包目录（相对仓库根）。
 	Packages map[string]string
-	// ProjectType 决定规范目录里落哪套模板。空值表示按磁盘线索探测；
-	// 探测不出结果时按 fullstack 处理。
+	// ProjectType 决定规范目录里落哪套模板。空值表示按磁盘线索探测；探测不出结果时按
+	// fullstack 处理。
 	ProjectType SpecProjectType
-	// Platform 指定要落盘的宿主平台适配。空值等同 "pi"（本项目的主平台）；
-	// "none" 表示只建 `.specrune/`，不碰宿主的配置目录。
-	//
-	// 多选走 Platforms，本字段只服务单选（CLI 的 --platform 与存量调用）。
+	// Platform 指定要落盘的宿主平台适配。空值等同 "pi"；"none" 表示只建 `.specrune/`，
+	// 不碰宿主的配置目录。多选走 Platforms，本字段只服务单选。
 	Platform string
-	// Platforms 是多选入口：CLI 的 --pi/--opencode/--claude/--codex 或交互勾选的产物，
-	// 元素取值 pi / opencode / claude / codex / none（none 只允许单独出现）。
-	// nil 表示未使用多选、沿用 Platform 的单选语义；非 nil 时 Platform 被忽略。
-	// 空切片是调用方的编程错误，报错而不是静默变成「什么都不装」。
+	// Platforms 是多选入口：元素取值 pi / opencode / claude / codex / none（none 只允许单独
+	// 出现）。nil 表示沿用 Platform 的单选语义；非 nil 时 Platform 被忽略。空切片是调用方的
+	// 编程错误，报错而不是静默变成「什么都不装」。
 	Platforms []string
 	Force     bool
-	// OverwriteDeveloper 只豁免 `.developer` 一个文件的「已存在即跳过」：
-	// 服务 init 重初始化菜单的「重设本机开发者身份」动作（上游
-	// init_developer.py 的语义）。其余文件不受影响；默认 false 维持幂等。
+	// OverwriteDeveloper 只豁免 `.developer` 一个文件的「已存在即跳过」，服务「重设本机
+	// 开发者身份」。其余文件不受影响；默认 false 维持幂等。
 	OverwriteDeveloper bool
-	// Recorder 收集本次真正写出的路径，供 `.template-hashes.json` 使用。
-	// 调用方可传入自己的记录器（init 与 update 共用一条写入通道时有用）；
-	// 为空时 InitProject 自建一份，并通过 InitResult 回传。
+	// Recorder 收集本次真正写出的路径，供 `.template-hashes.json` 使用。为空时 InitProject
+	// 自建一份，并通过 InitResult 回传。
 	Recorder *WriteRecorder
 }
 
@@ -822,9 +802,8 @@ type InitResult struct {
 	InitTask string
 	// Notes 是需要用户看一眼但不构成失败的提示。
 	Notes []string
-	// Recorder 是本次写出的路径集合。调用方应当用它调用 InitializeHashes
-	// 落盘 `.template-hashes.json`——清单是 uninstall / update 的所有权边界，
-	// init 之后不落清单，后面两个命令就都无从判断哪些文件归本工具管。
+	// Recorder 是本次写出的路径集合。调用方应当用它调用 InitializeHashes 落盘
+	// `.template-hashes.json`——清单是 uninstall / update 的所有权边界。
 	Recorder *WriteRecorder
 	// HashedFiles 是本次实际写入 `.template-hashes.json` 的条目数。
 	HashedFiles int
@@ -832,8 +811,7 @@ type InitResult struct {
 
 // InitProject 建立 `.specrune/` 目录结构。
 //
-// 默认**不覆盖**已有文件：`init` 在已有项目上被重复运行是常态
-// （新同事克隆后、脚本里顺手调一次），而「重跑一次 init 就把用户的
+// 默认不覆盖已有文件：init 在已有项目上被重复运行是常态，「重跑一次 init 就把用户的
 // workflow.md 换回模板」是最容易让人失去信任的行为。要覆盖请显式传 Force。
 func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	if repoRoot == "" {
@@ -851,28 +829,21 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		return nil, fmt.Errorf("缺少开发者身份。\n  传 --developer <名字>，或设置环境变量 " + EnvDeveloper + "。")
 	}
 
-	// 这两个判断必须取 init **开始前** 的磁盘状态。
-	//
-	// 本次 init 自己会写出 `.specrune/` 与 `.developer`，等写完再判断就永远
-	// 得到「已经初始化过」——那会把首次初始化错判成同一个人重复 init，于是
-	// 一个引导任务都不会创建，而使用者永远不知道规范还是空的。
+	// 这两个判断必须取 init 开始前的磁盘状态：本次 init 会自己写出 `.specrune/` 与
+	// `.developer`，等写完再判就永远是「已经初始化过」，首次初始化会被错判成重复 init，
+	// 一个引导任务都不会创建。
 	workflowRoot := filepath.Join(repoRoot, DirWorkflow)
 	_, statErr := os.Stat(workflowRoot)
 	isFirstInit := os.IsNotExist(statErr)
 	hadDeveloperFile := fileExists(filepath.Join(workflowRoot, FileDeveloper))
 
-	// spec 目录的判据同样取 init **开始前** 的磁盘状态：spec 的铺设动作
-	// 发生在本次 init 内部，写完再判就永远是「已存在」。已存在即整块跳过
-	// （spec 是用户领地），不存在才照常铺设。用 IsDir 排除同名普通文件的
-	// 意外占位——那种坏状态沿用旧路径让 mkdir 报错，比静默跳过更早暴露。
+	// spec 目录的判据同样取 init 开始前的磁盘状态：铺设发生在本次 init 内部，写完再判就
+	// 永远是「已存在」。用 IsDir 排除同名普通文件的意外占位——那种坏状态让 mkdir 报错，
+	// 比静默跳过更早暴露。
 	specInfo, specStatErr := os.Stat(filepath.Join(workflowRoot, DirSpec))
 	specDirExisted := specStatErr == nil && specInfo.IsDir()
 
-	// 闸门：拒绝把脚手架铺进文件系统根。
-	//
-	// 这条路径曾经真实发生过——仓库根解析在找不到 `.specrune/` 时退到了 `C:\`，
-	// 于是 init 在盘根创建 `.specrune/` 与 `.pi/`，退出码还是 0。解析逻辑已修，
-	// 但写入本身不可逆，所以这里再挡一次：宁可报错，也不要再造一次。
+	// 闸门：拒绝把脚手架铺进文件系统根。写入不可逆（会在盘根创建 `.specrune/`），宁可报错。
 	if IsFilesystemRoot(repoRoot) {
 		return nil, fmt.Errorf(
 			"拒绝在文件系统根 %s 上初始化。\n"+
@@ -886,16 +857,13 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	}
 
 	res := &InitResult{RepoRoot: repoRoot, Developer: dev, Recorder: recorder}
-	// write 是 TS 侧语义：按字面写字节，行终止符恒为 LF。凡上游由
-	// `fs.writeFileSync` 产出的文件（workflow.md / config.yaml / .gitignore /
-	// .gitattributes / spec / 平台目录 / .version）都走它。
+	// write 按字面写字节，行终止符恒为 LF（对齐 TS 侧 fs.writeFileSync 的产出）。
 	write := func(rel string, content string, perm os.FileMode) error {
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
 		if fileExists(abs) && !p.Force {
-			// 跳过只有在磁盘内容与本次模板逐字节一致时才认领：内容不同
-			// 说明用户改过它，认领会把改动刷成哈希基线，后续 update 判成
-			// 「模板升级」静默覆盖。历史条目由 InitializeHashes 的 Merge
-			// 保留，不因不认领而丢失；用户自建文件也不该被认领。
+			// 内容与本次模板逐字节一致时才认领：内容不同说明用户改过它，认领会把改动刷成
+			// 哈希基线，后续 update 判成「模板升级」静默覆盖。历史条目由 InitializeHashes
+			// 的 Merge 保留，不因不认领而丢失；用户自建文件也不该被认领。
 			if raw, rerr := os.ReadFile(abs); rerr == nil && ComputeHash(string(raw)) == ComputeHash(content) {
 				recorder.Record(rel)
 			}
@@ -909,9 +877,8 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		res.Created = append(res.Created, rel)
 		return nil
 	}
-	// writeHostNLForce 是带单文件豁免的版本：force=true 时即使文件已存在也
-	// 覆写（记入 Updated 而不是 Skipped）。目前只有 `.developer` 用得上
-	// （OverwriteDeveloper），不做成全局写模式。
+	// writeHostNLForce 是带单文件豁免的写入口：force=true 时即使文件已存在也覆写
+	// （记入 Updated 而不是 Skipped）。只有 `.developer` 用得上，不做成全局写模式。
 	writeHostNLForce := func(rel string, content string, perm os.FileMode, force bool) error {
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
 		existed := fileExists(abs)
@@ -940,17 +907,12 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		return nil
 	}
 
-	// 这里每一项都必须是**仓库内相对路径**：下方的 mkdir 会把它们与
-	// repoRoot 拼起来。早先这一行写的是 SpecruneDir(repoRoot)，那是个
-	// 绝对路径，拼完变成 `<root>\<root>\...`，在 Windows 上手到一个
-	// 中间带冒号的路径直接失败。
-	// 注意 spec 目录不在这一批里：它的创建与铺设是同一件事，由下方
-	// writeGuidesDocs / writeSpecDocs 内部的 mkdir（MkdirAll 隐式建父目录）
-	// 完成且受 specDirExisted 闸门控制。无条件 MkdirAll 会让重复 init 往
-	// Created 里混入 spec 噪音，也与「已存在即零操作」的判据相抵。
-	// 不再建 `.specrune/workspace/`：逐会话记录取代了共享 journal/index，新仓库
-	// 没有需要共享写入的工作区。旧仓库里既有的 workspace/ 由 import 一次性
-	// 迁移为记录（req:sessions-memory#journal-to-session-conversion）。`.specrune/sessions/` 也**不预建**——首次写入时 MkdirAll（req:sessions-memory#record-init-migration）。
+	// 这里每一项都必须是仓库内相对路径：下方的 mkdir 会把它们与 repoRoot 拼起来。
+	// spec 目录不在这一批里：它的创建与铺设是同一件事，由 writeGuidesDocs / writeSpecDocs
+	// 内部的 mkdir 完成且受 specDirExisted 闸门控制。
+	// 不建 `.specrune/workspace/`（逐会话记录取代了共享 journal/index，旧仓库由 import 一次性
+	// 迁移，req:sessions-memory#journal-to-session-conversion），也不预建 `.specrune/sessions/`
+	// ——首次写入时 MkdirAll（req:sessions-memory#record-init-migration）。
 	for _, d := range []string{
 		DirWorkflow,
 		DirWorkflow + "/" + DirTasks,
@@ -972,15 +934,13 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	if err := write(DirWorkflow+"/"+FileWorkflowMD, DefaultWorkflowMD(), 0o644); err != nil {
 		return nil, err
 	}
-	// .version 与上游同样**不带结尾换行**：上游是
-	// `fs.writeFileSync(versionPath, VERSION)`，写的是裸字符串。
-	// 多一个换行不改变语义，但会让两边交替写入时每次都产生一个字节的 diff。
+	// .version 与上游同样不带结尾换行（上游写的是裸字符串）：多一个换行不改变语义，但会让
+	// 两边交替写入时每次都产生一个字节的 diff。
 	if err := write(DirWorkflow+"/"+FileVersion, ScaffoldVersion, 0o644); err != nil {
 		return nil, err
 	}
-	// .developer 归宿主换行那一组：内容是 `name=` 与 `initialized_at=` 两行。第二行只有展示价值，但它是文件格式的
-	// 一部分——少写它，别人对着这个文件就看不出身份是什么时候建立的。
-	// OverwriteDeveloper 豁免跳过：重设身份的语义就是覆写。
+	// .developer 走宿主换行那一组，内容是 name= 与 initialized_at= 两行。第二行是文件格式的
+	// 一部分——少写它就看不出身份是什么时候建立的。
 	devContent := fmt.Sprintf("name=%s\ninitialized_at=%s\n", dev, time.Now().Format("2006-01-02T15:04:05.000000"))
 	if err := writeHostNLForce(DirWorkflow+"/"+FileDeveloper, devContent, 0o644, p.OverwriteDeveloper); err != nil {
 		return nil, err
@@ -988,22 +948,14 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	if err := write(DirWorkflow+"/.gitignore", TrellisGitignore(), 0o644); err != nil {
 		return nil, err
 	}
-	// 规范目录。
-	//
-	// guides 与项目类型无关，先落它且只落一次：`spec/guides/` 讲的是「动手之前
-	// 该问自己什么」，这个问题前端后端都有，而且它不会被任何一套类型模板覆盖。
-	//
-	// 之后按类型落具体规范。单仓库直接落 `spec/<layer>/`，monorepo 落
-	// `spec/<pkg>/<layer>/`——每个包的类型是从该包目录自己探测出来的，不用仓库
-	// 根的类型：一个 monorepo 里同时有前端包和后端包是常态，用根的类型给所有包
-	// 铺同一套文件，等于给一半的包铺错。
+	// guides 与项目类型无关，先落且只落一次；之后按包自己的类型落具体规范——单仓库落
+	// `spec/<layer>/`，monorepo 落 `spec/<pkg>/<layer>/`。包的类型必须从该包目录自身探测：
+	// monorepo 里前端包与后端包并存是常态，用根的类型会给一半的包铺错。
 	projectType := resolveSpecProjectType(repoRoot, p.ProjectType)
 	res.ProjectType = string(projectType)
 
-	// spec 目录是用户领地：init 开始前它已存在，说明用户已在其中沉淀过规范，
-	// 本次对它零操作——不补铺缺文件、不覆盖、不认领清单条目。Force 的语义是
-	// 「覆写本工具的脚手架」，不延伸到用户亲手维护的规范；补平台/重设身份这些
-	// 重初始化动作同样不例外。monorepo 的 spec/<pkg>/ 也被这个顶层判据覆盖。
+	// spec 目录是用户领地：init 开始前它已存在就在本次零操作——不补铺缺文件、不覆盖、不认领
+	// 清单条目。Force 的语义是「覆写本工具的脚手架」，不延伸到用户亲手维护的规范。
 	if specDirExisted {
 		res.Notes = append(res.Notes,
 			"已跳过 spec/ 铺设：`.specrune/spec/` 已存在，视为用户领地，"+
@@ -1015,10 +967,9 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	packages := p.Packages
 	packagesFromConfig := false
 	if len(packages) == 0 {
-		// config.yaml 已声明包时以声明为准：monorepo 项目裸跑重 init（含重
-		// 初始化菜单的三个动作）不能往仓库根铺一套单仓规范目录，那会把
-		// 「幂等」打破。config 来源不回写 EnsureMonorepoConfig——写回同样的
-		// 数据只会产生无谓的格式抖动。
+		// config.yaml 已声明包时以声明为准：monorepo 项目裸跑重 init 不能往仓库根铺一套单仓
+		// 规范目录，那会打破幂等。config 来源不回写 EnsureMonorepoConfig——写回同样的数据只会
+		// 产生格式抖动。
 		if cfg, cfgErr := LoadConfig(repoRoot); cfgErr == nil && cfg != nil {
 			if declared := cfg.Packages(); declared != nil {
 				packages = make(map[string]string, len(declared))
@@ -1065,15 +1016,8 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		}
 	}
 
-	// 不再铺设 journal/index 模板（req:sessions-memory#record-init-migration）：逐会话记录取代共享 journal/index，
-	// 会话收尾写 `.specrune/sessions/<id>.md`。旧仓库的 journal/index 由 import
-	// 一次性迁移（req:sessions-memory#journal-to-session-conversion），读侧只读记录（req:sessions-memory#read-side-single-generation）；新仓库不再有这两个文件。
-
-	// 平台适配。
-	//
-	// 这一步决定了 `.specrune/` 里的东西是被真正使用的，还是只是一堆
-	// 没人读的文件。缺了它，用户在编辑器里打开项目后什么都不会发生：
-	// 没有会话上下文、没有逐轮状态、也没有可派发的子代理。
+	// 平台适配决定了 `.specrune/` 里的东西是被真正使用的，还是一堆没人读的文件：缺了它，
+	// 用户在编辑器里打开项目后没有会话上下文、没有逐轮状态、也没有可派发的子代理。
 	platforms := p.Platforms
 	if platforms == nil {
 		one := strings.TrimSpace(p.Platform)
@@ -1114,9 +1058,8 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		}
 	}
 
-	// 共享技能只落一份 `.agents/skills/`：正文平台无关，各平台读的是同一份，
-	// 按平台各拷一份副本只会随时间漂移。选了任一真实平台就装；`none` 是显式
-	// 跳过平台适配，没有宿主会加载它们。
+	// 共享技能只落一份 `.agents/skills/`：正文平台无关，各平台读的是同一份，按平台各拷
+	// 一份副本只会随时间漂移。`none` 是显式跳过，没有宿主会加载它们。
 	if sharedNeeded {
 		sharedRes, serr := InstallSharedSkills(repoRoot, p.Force, recorder)
 		if serr != nil {
@@ -1129,20 +1072,15 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	}
 
 	// 一次性迁移（req:sessions-memory#record-no-index-file）：旧 `workspace/<dev>/index.md` 解除跟踪。
-	//
-	// 失败不阻塞 init——记录写入不依赖它，而 gitignore 本身不会解除已跟踪
-	// 文件的跟踪，所以必须显式 `git rm --cached`（先判在不在跟踪中）。
+	// 失败不阻塞 init——记录写入不依赖它。
 	if note, merr := migrateLegacyWorkspaceIndex(repoRoot); merr != nil {
 		res.Notes = append(res.Notes, "旧 index 解除跟踪失败（不阻塞初始化）: "+merr.Error())
 	} else if note != "" {
 		res.Notes = append(res.Notes, note)
 	}
 
-	// 所有权清单。
-	//
-	// 放在所有写入之后：清单记的是「本次写完之后磁盘上的样子」，早一步落盘
-	// 就会漏掉后面的文件。重复 init（补装平台）用 merge，避免只记录新平台的
-	// 写入时把其它平台的历史条目抹掉。
+	// 所有权清单放在所有写入之后：清单记的是「本次写完之后磁盘上的样子」，早一步落盘就会
+	// 漏掉后面的文件。重复 init（补装平台）用 merge，避免把其它平台的历史条目抹掉。
 	hashed, herr := InitializeHashes(repoRoot, InitializeHashesOptions{
 		TrackedPaths: recorder.Tracked(),
 		Merge:        !isFirstInit,
@@ -1152,11 +1090,8 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	}
 	res.HashedFiles = hashed
 
-	// 引导任务放在最后：它是唯一一件「铺完空骨架之后还需要人做点什么」的
-	// 提示。前面的步骤失败时不该留下一个指向半成品目录的任务。
-	//
-	// 包的类型在这里重新探测一次，而不是复用上面的循环——那个循环只在
-	// monorepo 分支里跑，而这里两条分支都要用。
+	// 引导任务放在最后：前面的步骤失败时不该留下一个指向半成品目录的任务。
+	// 包的类型在这里重新探测一次——上面的循环只在 monorepo 分支里跑，而这里两条分支都要用。
 	initPkgs := make([]InitPackage, 0, len(packages))
 	if len(packages) > 0 {
 		names := make([]string, 0, len(packages))
@@ -1174,9 +1109,9 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	}
 	taskName, terr := EnsureInitTasks(repoRoot, dev, projectType, initPkgs, isFirstInit, hadDeveloperFile)
 	if terr != nil {
-		// 引导/加入任务创建失败不该让整个 init 失败：`.specrune/` 已经完整落盘。
-		// 但此时 isFirstInit / hadDeveloperFile 的磁盘状态已被本次 init 改写，
-		// 重跑 init 不会再走进任何建任务分支——提示手动创建或删掉重来。
+		// 引导/加入任务创建失败不该让整个 init 失败：`.specrune/` 已经完整落盘。但此时
+		// isFirstInit / hadDeveloperFile 的磁盘状态已被本次 init 改写，重跑 init 不会再走进
+		// 任何建任务分支——提示手动创建或删掉重来。
 		res.Notes = append(res.Notes, "引导任务创建失败（可手动 task create，或删除 .specrune 后重新 init）: "+terr.Error())
 	} else if taskName != "" {
 		res.InitTask = taskName
