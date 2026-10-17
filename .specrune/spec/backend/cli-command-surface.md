@@ -43,7 +43,7 @@
 | 例外机制 | 无。`ui/env.go` 不知道 `--json` 存在 |
 | 测试覆盖 | **33/33 逐条**（`json_style_test.go`，2026-10-06 加）。表驱动逐条**真跑命令**，断言 stdout / stderr 的**实际字节**里没有 `\x1b`，且 stdout **恰好是一个 JSON 值**（`Unmarshal` 拒绝顶层值之后的非空白内容，尾部混排照样抓得到） |
 | 表与代码的分叉 | 由 `TestJSONCheckpointTableMatchesSource` 用 **AST** 扫生产源码与表**双向**比对：源码多一处 → 红（检查点漏登记）；表里多一行 → 红（检查点已删）；两边 `kind` 不同 → 红（出口被改成读法或反过来）。调用点不落在任何具名函数内（顶层 var 初始化 / 闭包）时**直接报错而不是跳过**——跳过就等于开后门 |
-| **绕过 `boolFlag` 碰 `bools["json"]`** | **报错，且不计进 33**（2026-10-06 加）。它不是「另一种合法检查点」：直读只认裸 `--json`，而 `boolFlag` 另认 `--json=true/yes/1/on`（`cli.go:367-380`），于是带值形态被**静默**忽略、命令退回文本路径——消费方（agent / CI）不报错，只解析失败。收进表里等于在 33 处之外承认一种合法形态，所以判为错误。**读与写都报，报错文案分两条**（后果相反）：写 `bools["json"] = true` 是伪造标志，让 `--json` 恒真、命令一律走 JSON 出口，与读的因果完全相反，共用一条文案等于让人照反着的因果排查。**只认字符串字面量下标 `"json"`**：变量下标（`mem.go:152` 的 `flags.bools[name]`，处理 `--limit` 一类数字选项）与非 `"json"` 的字面量（`task.go:1155` 的 `flags.bools["note"]`）都**不得**误报——门禁一旦变成噪音源就会被忽略，连真的绕过也一起看不见 |
+| **绕过 `boolFlag` 碰 `bools["json"]`** | **报错，且不计进 33**（2026-10-06 加）。它不是「另一种合法检查点」：直读只认裸 `--json`，而 `boolFlag` 另认 `--json=true/yes/1/on`（`cli.go:367-380`），于是带值形态被**静默**忽略、命令退回文本路径——消费方（agent / CI）不报错，只解析失败。收进表里等于在 33 处之外承认一种合法形态，所以判为错误。**读与写都报，报错文案分两条**（后果相反）：写 `bools["json"] = true` 是伪造标志，让 `--json` 恒真、命令一律走 JSON 出口，与读的因果完全相反，共用一条文案等于让人照反着的因果排查。**只认字符串字面量下标 `"json"`**：变量下标（`mem.go:153` 的 `flags.bools[name]`，处理 `--limit` 一类数字选项）与非 `"json"` 的字面量（`task.go:1155` 的 `flags.bools["note"]`）都**不得**误报——门禁一旦变成噪音源就会被忽略，连真的绕过也一起看不见 |
 | 唯一兜底 | `App.ui()` / `App.uiErr()` 只在需要时惰性构建（`cli.go:41-54`） |
 
 **30 处出口检查点 / 3 处非出口读法**的分布：`task.go` 13（全出口）、
@@ -111,12 +111,12 @@
 |---|---|---|
 | `task current` 三处 | `task.go:354` / `:370` / `:375` | 无活跃任务是**正常结果**。渲染成红色错误会让脚本 `if specrune task current >/dev/null` 噪声满屏 |
 | `task validate` **两处** | `task.go:1003` / `:1016` | 两侧都返回：退出码与输出形态无关（req:cli-contract#task-validate-contract）。json 侧载荷已输出过，只需退出码 |
-| `specs --check` 两处 | `context.go:282` / `:296` | 两侧都返回 |
+| `specs --check` 两处 | `context.go:377` / `:396` | 两侧都返回 |
 
 ### `task validate --json` 退出码（2026-10-05 已修）
 
 契约见 req:cli-contract#task-validate-exit-code：`task validate` 的文本侧与 json 侧**同返** `silentExit`
-（有 problems → 退出码 1），按 `specs --check`（`context.go:271-284`）的形状统一，由
+（有 problems → 退出码 1），按 `specs --check`（`context.go:389-397`）的形状统一，由
 `task_validate_test.go` 的四个格子锁住。此前 json 侧直接 return、有 problems 也拿退出码 0，
 两条同类闸门一条两侧一致、一条只有文本侧，`task validate <ref> --json` 因此永远绿灯。
 **教训**：一条命令的退出码语义要有号——「代码里碰巧对」不等于「有契约」，下一次重构照样能改回去。
@@ -161,7 +161,7 @@
 
 `flag()` 两者都返 `""`，`raw()` 返回 `(值, 是否存在)`。`--note=""` 是显式空值，
 「没传」是未指定。范本 `task.go:1241`。**只接 flags**：末尾裸 `--note` 落在
-`bools`，raw() 看不见，要连它一起拒得双查（同 `mem.go:157`）。
+`bools`，raw() 看不见，要连它一起拒得双查（同 `mem.go:153`）。
 
 ---
 
@@ -201,9 +201,9 @@
 
 | 命令 | 位置 | 位置参数处理 | 解析错误 |
 |---|---|---|---|
-| `upgrade` | `upgrade.go:84` | **显式拒绝**：`fs.NArg() > 0` → `usagef`（`:89-90`） | 原样 return → 退出码 **1** |
+| `upgrade` | `upgrade.go:81` | **显式拒绝**：`fs.NArg() > 0` → `usagef`（`:86-87`） | 原样 return → 退出码 **1** |
 | `platforms` | `platforms.go:17` | **不检查 `fs.NArg()`**，位置参数**静默忽略** | 原样 return → 退出码 **1** |
-| `workflow` | `workflow.go:30` | **不检查 `fs.NArg()`**，位置参数**静默忽略** | 原样 return → 退出码 **1** |
+| `workflow` | `workflow.go:28` | **不检查 `fs.NArg()`**，位置参数**静默忽略** | 原样 return → 退出码 **1** |
 
 三处都用 `flag.ContinueOnError`，且 **`Parse` 的错误被原样 return**——
 不是 `usagef`，所以 `Run` 的第 6 条判定不命中，落到第 8 条 → **退出码 1 而非 2**。
@@ -238,7 +238,7 @@
 | 位置 | 调用 | 超时 |
 |---|---|---|
 | `init_flow.go:82` | `RunGit(["config","user.name"])`，**仅作交互回车默认建议，绝不静默采用** | `gitTimeout` = **2s** |
-| `lifecycle.go:760` | `RunGitFull(["status","--porcelain","--", spec/tasks/workspace])`，仅 uninstall 路径 | `ProbeTimeout` = **15s**（注释明说为此专门放宽） |
+| `lifecycle.go:848` | `RunGitFull(["status","--porcelain","--", spec/tasks/workspace])`，仅 uninstall 路径 | `ProbeTimeout` = **15s**（注释明说为此专门放宽） |
 
 `upgrade.go` 是**唯一网络路径**：
 
@@ -251,7 +251,7 @@
 | `checksums.txt` | `io.LimitReader(body, 1<<20)` | `:359` |
 | 替换 | rename 链（exe → `.old` → 新 → exe），第二跳失败尽力还原 | `:33` / `:446-471` |
 
-**失败安全硬约束**（`upgrade.go:22-26`）：查询 / 下载 / 校验 / 替换**任一步失败，
+**失败安全硬约束**（`upgrade.go:19-22`）：查询 / 下载 / 校验 / 替换**任一步失败，
 现有二进制 byte 级不变**（req:cli-commands#upgrade-behavior-contract）。**不设回滚命令**（`:22`）。
 
 ### 子进程三纪律（2026-10-11 追加） {#subprocess-discipline}

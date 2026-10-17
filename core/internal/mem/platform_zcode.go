@@ -1,29 +1,24 @@
 package mem
 
-// =============================================================================
-// ZCode（智谱）适配器
-// =============================================================================
+// platform_zcode.go 是 ZCode（智谱）适配器。
 //
 // ZCode 把会话存在 `~/.zcode/cli/db/db.sqlite`（WAL 模式）。读三张表：
 //
-//	session  —— id / title / directory（工作目录）/ time_created /
-//	            time_updated / task_type
+//	session  —— id / title / directory（工作目录）/ time_created / time_updated / task_type
 //	message  —— id / session_id / time_created / data（JSON：{role, ...}）
 //	part     —— message_id / time_created / data（JSON：{type, text|tool, ...}），
 //	            外加把先前对话替换成摘要消息的压缩标记
 //
-// 旧的 `~/.zcode/v2/sessions/*.json` 布局已被现行 ZCode 弃用，
-// `~/.zcode/cli/rollout/*.jsonl` 是会被定期清理的非持久化模型 IO 流——两者都
-// 不读。SQLite 是唯一完整的真相来源。
+// 旧的 `~/.zcode/v2/sessions/*.json` 布局已被现行 ZCode 弃用，`~/.zcode/cli/rollout/*.jsonl`
+// 是会被定期清理的非持久化模型 IO 流——两者都不读。SQLite 是唯一完整的真相来源。
 //
-// 与 OpenCode 同源（ZCode 从它分叉而来），但有若干**必须照抄**的差异，错一处
-// 就会让两边的输出对不上：
-//   - 没有 `cwd`/`directory` 的候选列名机制，只认 `directory`
-//   - `task_type === "subagent_child"` 的子智能体会话一律排除
+// 与 OpenCode 同源（ZCode 从它分叉而来），但必须照抄以下差异，错一处输出就对不上：
+//   - 没有 cwd/directory 的候选列名机制，只认 directory
+//   - task_type === "subagent_child" 的子智能体会话一律排除
 //   - 没有「schema 不支持」这一档告警，结构不匹配退化成「读不了」
-//   - 文本拼接时**无条件**收录每个 text 分片（哪怕是清洗后为空串），
-//     于是分段之间会多出空行——OpenCode 那边是只收录非空的
-//   - 工具的 turnIndex 是在**推入本消息的文本轮之后**记录的（见下）
+//   - 文本拼接时无条件收录每个 text 分片（哪怕清洗后为空串），于是分段之间会多出空行
+//     ——OpenCode 那边只收录非空的
+//   - 工具的 turnIndex 是在推入本消息的文本轮之后记录的（见 CollectZcodeTurnsAndEvents）
 
 import (
 	"sort"
@@ -37,8 +32,8 @@ const (
 )
 
 func zcodeWarnings() SQLiteWarningCopy {
-	// 没有 SchemaUnsupportedCode：ZCode 这一档不存在，结构不匹配会归到
-	// 「读不了」。别顺手补上——那会让告警的 code 与上游不一致。
+	// 没有 SchemaUnsupportedCode：ZCode 这一档不存在，结构不匹配会归到「读不了」。补上会让
+	// 告警的 code 与上游不一致。
 	return SQLiteWarningCopy{
 		UnreadableCode:       "zcode-db-unreadable",
 		SnapshotUnstableCode: "zcode-db-snapshot-unstable",
@@ -53,9 +48,8 @@ func zcodeWarnings() SQLiteWarningCopy {
 
 // zcodeToISO 把 epoch 毫秒转成 ISO 字符串。
 //
-// 上游这里只判 `typeof number && > 0`，没有上界。于是 Infinity 会让
-// `toISOString()` 抛 RangeError 把命令带崩——本实现选择退化成「没有时间戳」，
-// 理由是「一条荒谬的时间戳」不该有中止整条命令的权力。
+// 上游只判 `typeof number && > 0`、没有上界，于是 Infinity 会让 toISOString() 抛 RangeError
+// 把命令带崩。本实现退化成「没有时间戳」：一条荒谬的时间戳不该有中止整条命令的权力。
 func zcodeToISO(epochMs any) string {
 	v, ok := asFiniteNumber(epochMs)
 	if !ok || v <= 0 || v > maxTimeMillis {
@@ -65,9 +59,7 @@ func zcodeToISO(epochMs any) string {
 	return s
 }
 
-// -----------------------------------------------------------------------------
-// 会话内数据
-// -----------------------------------------------------------------------------
+// 会话内数据。
 
 type zcodeMessageRow struct {
 	ID          string
@@ -129,8 +121,7 @@ func zcodeScanMessagesAndParts(db *SQLiteReadOnly, sessionID string, filterBySes
 	if !filterBySession {
 		parts, err = db.ScanTable(zcodePartTable)
 	} else {
-		// 先收出本会话的消息 id，再据此过滤 part。ZCode 的 part 表没有
-		// session_id 可用来直接筛。
+		// 先收出本会话的消息 id 再据此过滤 part：ZCode 的 part 表没有 session_id 可直接筛。
 		messageIDs := map[string]bool{}
 		for _, row := range messages {
 			if id, ok := row["id"].(string); ok {
@@ -179,8 +170,8 @@ func zcodeBuildSessionStore(allMessages, allParts []SQLiteRow) *zcodeSessionStor
 		)
 	}
 	for id, list := range store.MessagesBySession {
-		// 时间相同的行保持扫描顺序：JS 的 sort 是稳定的，若用不稳定排序，
-		// 同一毫秒内写入的消息顺序会在两次运行间抖动。
+		// 稳定排序：JS 的 sort 是稳定的，用不稳定排序会让同一毫秒内写入的消息顺序在两次
+		// 运行间抖动。
 		sort.SliceStable(list, func(i, j int) bool { return list[i].TimeCreated < list[j].TimeCreated })
 		store.MessagesBySession[id] = list
 	}
@@ -225,8 +216,8 @@ func PrepareZcodeSessionStore(dbPath string, w *Warnings) {
 // ReleaseZcodeSessionStore 释放预热缓存。
 func ReleaseZcodeSessionStore() { zcodePreparedStore.release() }
 
-// zcodeReadSessionMessages 读单个会话；若编排层已经预热了同路径的整库缓存
-// 就直接复用，否则按会话过滤地扫一遍（只保留这一个会话的行）。
+// zcodeReadSessionMessages 读单个会话；编排层已预热同路径整库缓存时直接复用，否则按会话
+// 过滤地扫一遍（只保留这一个会话的行）。
 func zcodeReadSessionMessages(dbPath, sessionID string, w *Warnings) ([]zcodeMessageRow, map[string][]zcodePartRow) {
 	if prepared, ok := zcodePreparedStore.get(dbPath); ok {
 		return prepared.MessagesBySession[sessionID], prepared.PartsByMsg
@@ -369,9 +360,8 @@ func ZcodeListSessions(f Filter, w *Warnings) []Session {
 
 	var out []Session
 	for _, row := range rows {
-		// `subagent_child` 是子智能体会话（Explore / research 派发）。默认列表
-		// 里排除：对日常复盘这类工作流它们是噪音。排除范围覆盖 list/search/
-		// extract 三处；将来若有工作流需要查看子智能体运行，再放宽。
+		// subagent_child 是子智能体会话（Explore / research 派发），对日常复盘是噪音，默认列表里
+		// 排除。排除范围覆盖 list/search/extract 三处。
 		if str(row["task_type"]) == zcodeSubagentType {
 			continue
 		}
@@ -429,21 +419,17 @@ func ZcodeSearch(s Session, kw string, w *Warnings) Hit {
 	return SearchInDialogue(ZcodeExtractDialogue(s, w), kw)
 }
 
-// CollectZcodeTurnsAndEvents 单趟扫过 messages + parts。
+// CollectZcodeTurnsAndEvents 单趟扫过 messages + parts，产出清洗后的对话轮次与 Bash 工具分片里的
+// `task.py create|start` 调用（形状是 {type:"tool", tool:"Bash", state:{input:{command:"..."}}}）。
 //
-// 同时产出清洗后的对话轮次，以及 `Bash` 工具分片里的 `task.py create|start`
-// 调用（形状是 `{type:"tool", tool:"Bash", state:{input:{command:"..."}}}`）。
+// 压缩：ZCode 写一条带 compaction 分片（含 tail_start_id / compactBoundary）的摘要消息。被摘要
+// 的消息仍在库里，因此留在轮次池中，摘要消息变成边界标记——压缩之前记下的 task.py 边界仍然
+// 指向真实存在的那些轮次。
 //
-// 压缩：ZCode 写一条带 `compaction` 分片（含 `tail_start_id` /
-// `compactBoundary`）的摘要消息。被摘要的消息仍在库里，因此留在轮次池中，摘要
-// 消息变成边界标记——压缩之前记下的 task.py 边界仍然指向真实存在的那些轮次。
-//
-// turnIndex 与 claude/codex **不同**：ZCode 里一条消息的 text 分片与 tool 分片
-// 是兄弟关系，这个循环先推入本消息的文本轮、再记录它的工具事件，所以消息 M 上
-// 的工具事件 turnIndex = 含 M 文本的轮数。claude/codex 是反过来的，比它少 1。
-// 两者在各自平台内部都自洽（create 与 start 用同一约定），phase 边界因此都算得
-// 对；ZCode 的顺序也更贴近真实时间（助手先写，工具后跑）。**不要**为了「统一」
-// 而改这里，除非同时改掉测试期望。
+// turnIndex 与 claude/codex 不同：ZCode 里一条消息的 text 分片与 tool 分片是兄弟关系，这个循环
+// 先推入本消息的文本轮、再记录它的工具事件，所以消息 M 上的工具事件 turnIndex = 含 M 文本的
+// 轮数；claude/codex 比它少 1。两者在各自平台内部都自洽（create 与 start 用同一约定），phase
+// 边界因此都算得对。改这里的顺序必须同时改掉测试期望。
 func CollectZcodeTurnsAndEvents(s Session, w *Warnings) ([]Turn, []TaskEvent) {
 	messages, partsByMsg := zcodeReadSessionMessages(s.FilePath, s.ID, w)
 	summaryIDs := zcodeCompactSummaryMessageIDs(messages, partsByMsg)

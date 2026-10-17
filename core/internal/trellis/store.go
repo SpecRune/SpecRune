@@ -19,11 +19,9 @@ import (
 
 // BlankChars 是判定 title / description 是否为空时要剔除的字符集合。
 //
-// 取 Python `str.strip()` 与 ECMAScript `String.trim()` 的**并集**：
-// 两者并不一致——Python 剥离 U+0085(NEL) 与 U+001C-U+001F，JS 不剥离；
-// JS 剥离 U+FEFF(BOM)，Python 不剥离。剥离并集意味着「在这里被接受」
-// 的字符串在任何一侧 trim 之后都不会变成空，于是不会出现「创建通过、
-// 归档时被另一个实现判为空标题」这种跨实现不一致。
+// 取 Python str.strip() 与 ECMAScript String.trim() 的并集：Python 剥 U+0085/U+001C-U+001F
+// 而 JS 不剥，JS 剥 U+FEFF 而 Python 不剥；取并集才能保证在这里被接受的字符串不会被
+// 另一侧 trim 成空标题。
 const BlankChars = "\t\n\v\f\r\x1c\x1d\x1e\x1f \u0085\u00a0\u1680" +
 	"\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
 	"\u2028\u2029\u202f\u205f\u3000\ufeff"
@@ -31,11 +29,8 @@ const BlankChars = "\t\n\v\f\r\x1c\x1d\x1e\x1f \u0085\u00a0\u1680" +
 // StripBlank 剥离首尾的空白类字符。
 func StripBlank(v string) string { return strings.Trim(v, BlankChars) }
 
-// PyBlankChars 是 Python `str.strip()` 会剥离的字符集合。
-//
-// 与 BlankChars 的差别只有一项：不含 U+FEFF（BOM）。需要与 Python 产物
-// 逐字节比对的地方（workflow.md 的章节切分）必须用这一份，否则一个
-// 结尾的 BOM 会让我们的输出比上游少一行。
+// PyBlankChars 是 Python str.strip() 会剥离的字符集合，唯一差别是不含 U+FEFF。
+// 需要与 Python 产物逐字节比对的地方（workflow.md 章节切分）必须用这一份。
 const PyBlankChars = "\t\n\v\f\r\x1c\x1d\x1e\x1f \u0085\u00a0\u1680" +
 	"\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
 	"\u2028\u2029\u202f\u205f\u3000"
@@ -44,10 +39,8 @@ const PyBlankChars = "\t\n\v\f\r\x1c\x1d\x1e\x1f \u0085\u00a0\u1680" +
 // task.json 序列化
 // =============================================================================
 
-// taskFieldOrder 是 task.json 的字段输出顺序，与上游构造字面量的顺序一致。
-//
-// 在意顺序的原因很实际：两个实现的产物要能直接 `diff`。JSON 对象本无序，
-// 但字段顺序不同会让人误以为数据结构不同，从而去查一个不存在的兼容问题。
+// taskFieldOrder 是 task.json 的字段输出顺序，与上游构造字面量的顺序一致，
+// 使两个实现的产物可以直接 diff。
 var taskFieldOrder = []string{
 	"id", "name", "title", "description", "status", "dev_type", "scope",
 	"package", "priority", "creator", "assignee", "createdAt", "completedAt",
@@ -59,11 +52,8 @@ func isKnownTaskField(key string) bool {
 	return slices.Contains(taskFieldOrder, key)
 }
 
-// MarshalTaskJSON 按上游格式序列化 task.json：indent=2、不转义非 ASCII、
-// 无结尾换行（`json.dumps(indent=2, ensure_ascii=False)` 的等价物）。
-//
-// 未知字段不会被丢弃——排序后追加在已知字段之后。丢掉未知字段等于
-// 让本实现成为「写入即降级」的工具，那是兼容性的反面。
+// MarshalTaskJSON 按上游格式序列化 task.json：indent=2、不转义非 ASCII、无结尾换行。
+// 未知字段不丢弃，排序后追加在已知字段之后，避免本实现成为「写入即降级」的工具。
 func MarshalTaskJSON(data map[string]any) ([]byte, error) {
 	var buf bytes.Buffer
 	buf.WriteString("{\n")
@@ -130,12 +120,8 @@ func indentBlock(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// WriteTaskJSON 以原子方式写入 task.json。
-//
-// 走 Python 换行语义：上游的 task.json 由 `common/io.py` 的 `write_json`
-// 写出，那条路径是 Python 文本模式，Windows 上落 CRLF。编码本身仍然与
-// `json.dumps(indent=2, ensure_ascii=False)` 逐字节对齐——键序、缩进、
-// 以及**没有结尾换行**这三件事都由 MarshalTaskJSON 保证，这里只改行终止符。
+// WriteTaskJSON 以原子方式写入 task.json。走 Python 文本模式的行终止符语义
+// （Windows 上落 CRLF）；键序、缩进与无结尾换行由 MarshalTaskJSON 保证。
 func WriteTaskJSON(path string, data map[string]any) error {
 	enc, err := MarshalTaskJSON(data)
 	if err != nil {
@@ -148,10 +134,9 @@ func WriteTaskJSON(path string, data map[string]any) error {
 // 子代理平台探测
 // =============================================================================
 
-// SubagentConfigDirs 是「会消费 jsonl 清单」的平台配置目录。
-//
-// 不在此列的平台（Kilo / Antigravity / Devin）通过 skill 加载规范，
-// 不读 jsonl；Codex 单独判断，因为它的 inline 模式同样不读 jsonl。
+// SubagentConfigDirs 是「会消费 jsonl 清单」的平台配置目录。不在此列的平台
+// （Kilo / Antigravity / Devin）通过 skill 加载规范；Codex 单独判断，因其 inline
+// 模式同样不读 jsonl。
 var SubagentConfigDirs = []string{
 	".claude",
 	".cursor",
@@ -194,14 +179,9 @@ func HasSubagentPlatform(repoRoot string, cfg *Config) bool {
 
 var taskDirNameRe = regexp.MustCompile(`^(\d{2})-(\d{2})-(.+)$`)
 
-// FindTaskByName 在 tasks 目录下按目录名查找任务。
-//
-// 语义（对齐上游）：
-//   - 精确匹配优先；
-//   - 否则按 `-<name>` 后缀匹配，且**必须唯一**——同一天/不同天复用同名
-//     slug 是常见意外，而 `ReadDir` 的顺序是文件系统顺序，静默取第一个
-//     等于「换台机器就选到另一个任务」；
-//   - 名字里带路径分隔符或 `.`/`..` 直接拒绝，不进入拼接。
+// FindTaskByName 在 tasks 目录下按目录名查找任务（语义对齐上游）：精确匹配优先；
+// 否则按 `-<name>` 后缀匹配且必须唯一（ReadDir 顺序即文件系统顺序，静默取首个
+// 等于换台机器就选到另一个任务）；名字里带路径分隔符或 `.`/`..` 直接拒绝。
 func FindTaskByName(name, tasksDir string) (string, error) {
 	if name == "" || tasksDir == "" {
 		return "", fmt.Errorf("任务名为空")
@@ -240,11 +220,8 @@ func FindTaskByName(name, tasksDir string) (string, error) {
 	}
 }
 
-// IsWithinTasksDir 判断路径是否是 tasks 目录的**直接**子目录。
-//
-// 这一条比「在 tasks 树内」更严：`archive/<YYYY-MM>/<task>` 也在 tasks 树内，
-// 但把已归档的任务再归档一次会在归档目录里套出一层同名子目录，最终打印出
-// 一个任务并不在那里的路径。
+// IsWithinTasksDir 判断路径是否是 tasks 目录的直接子目录。比「在 tasks 树内」更严：
+// 把已归档任务再归档会在 archive/<YYYY-MM>/ 里再套一层同名子目录。
 func IsWithinTasksDir(taskDir, repoRoot string) bool {
 	resolved, err := filepath.EvalSymlinks(taskDir)
 	if err != nil {
@@ -260,13 +237,10 @@ func IsWithinTasksDir(taskDir, repoRoot string) bool {
 	return filepath.Base(resolved) != DirArchive
 }
 
-// ResolveTaskDir 把任务引用解析为 tasks 目录内的绝对路径。
-//
-// 这是所有接受「任务目录」参数的命令的**唯一收敛点**：候选路径解析符号
-// 链接后必须严格落在 `.specrune/tasks/` 之内。`../victim`、仓库外的绝对
-// 路径、被软链到任务树之外的目录、以及 tasks 目录自身，都在这里被拒。
-// 包含基准取 tasks 目录自身的真实位置，因此 `.specrune` 本身是指向外部
-// 共享存储的软链时（上游 #567）依然工作。
+// ResolveTaskDir 把任务引用解析为 tasks 目录内的绝对路径，是所有接受任务目录参数的
+// 命令的唯一收敛点：候选路径解析符号链接后必须严格落在 `.specrune/tasks/` 之内，
+// 越界引用、tasks 目录自身都在这里被拒。基准取 tasks 目录的真实位置，因此
+// `.specrune` 指向外部共享存储（上游 #567）时依然工作。
 func ResolveTaskDir(target, repoRoot string) (string, error) {
 	if strings.TrimSpace(target) == "" {
 		return "", fmt.Errorf("任务目录不能为空")
@@ -320,9 +294,8 @@ func ResolveTaskDir(target, repoRoot string) (string, error) {
 		return "", fmt.Errorf("拒绝使用 %q：%s 不在 %s 之内", target, resolved, tasksResolved)
 	}
 
-	// 用 tasks 目录的**词法**形式拼回，而不是 resolved：
-	// `.specrune` 可能是指向仓库外共享存储的软链（#567），此时 resolved
-	// 位于仓库外，而任务本身完全合法；调用方把它转成仓库相对引用时会被拒。
+	// 用 tasks 目录的词法形式拼回而非 resolved：`.specrune` 可能软链到仓库外，
+	// 此时 resolved 位于仓库外，调用方转仓库相对引用时会被拒。
 	rel, err := filepath.Rel(tasksResolved, resolved)
 	if err != nil {
 		return "", err
@@ -336,11 +309,8 @@ func ArchiveDestinationFor(taskDir string) string {
 	return filepath.Join(filepath.Dir(taskDir), DirArchive, ArchiveMonth(), filepath.Base(taskDir))
 }
 
-// CuratedEntryCount 统计 jsonl 清单里的真实条目数。
-//
-// 第二个返回值表示文件是否存在：`create` 只在子代理平台上播种清单，
-// 文件不存在意味着没有子代理会读它，调用方不应据此拦人。真实条目是
-// 带非空 `file`（或旧版 `path`）的 JSON 行——与注入钩子物化的是同一批行。
+// CuratedEntryCount 统计 jsonl 清单里的真实条目数。第二个返回值表示文件是否存在：
+// create 只在子代理平台上播种清单，文件不存在意味着没有子代理会读它，调用方不应据此拦人。
 func CuratedEntryCount(path string) (count int, exists bool) {
 	info, err := os.Stat(path)
 	if err != nil || info.IsDir() {
@@ -394,9 +364,8 @@ type CreateResult struct {
 
 // CreateTask 创建任务，返回仓库相对引用。
 //
-// 顺序刻意与上游一致：**所有校验都在任何写入之前**。被拒绝的创建必须
-// 让工作树保持原样——先建目录再校验会把「一次失败的请求」变成一个
-// 需要人工清理的半成品。
+// 所有校验都在任何写入之前（与上游一致）：被拒绝的创建必须让工作树保持原样，
+// 否则一次失败的请求会留下需要人工清理的半成品。
 func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	title := StripBlank(p.Title)
 	if title == "" {
@@ -479,8 +448,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		}
 	}
 
-	// 父任务在任何写入之前解析：显式指定的父任务解析失败是一次失败的请求，
-	// 不是一条警告——照样把任务建出来会留下一个「看起来成功了」的半成品关系。
+	// 父任务在任何写入之前解析：失败即失败的请求，不能留下「看起来成功了」的半成品关系。
 	var parentDir string
 	var parentData map[string]any
 	if strings.TrimSpace(p.Parent) != "" {
@@ -641,9 +609,8 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		Warnings:   warnings,
 	}
 
-	// 自动绑定到当前会话，让逐轮面包屑从 planning 态开始工作。
-	// 尽力而为：没有会话身份（在 AI 会话之外跑 CLI）时静默降级——
-	// 任务照样建出来，用户可以稍后手动 start。指针是会话级的，不会影响其他会话。
+	// 自动绑定到当前会话，让逐轮面包屑从 planning 态开始工作。没有会话身份时
+	// 静默降级，任务照样建出来。指针是会话级的，不影响其他会话。
 	if !p.NoStart && p.ContextKey != "" {
 		if err := SetActiveTask(repoRoot, res.TaskRef, ResolveOptions{
 			ContextKeyOverride: p.ContextKey,
@@ -672,24 +639,20 @@ type StartResult struct {
 	RelDir     string
 	Degraded   bool
 	StatusFlip bool
-	// Revived 表示本次 start 把一个 canceled 任务捡回了（req:task-workflow#task-start-revives-canceled R1）。翻回时会
-	// 自动往 notes 追加一条留痕，所以调用方据此提示用户补一句进度（R3）。
+	// Revived 表示本次 start 把一个 canceled 任务捡回了（req:task-workflow#task-start-revives-canceled R1），
+	// 翻回时会往 notes 追加留痕，调用方据此提示用户补一句进度（R3）。
 	Revived bool
 	Branch  string
-	// Worktree 是本次 start 记录的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record）。非空
-	// 仅当本次确实写入；已有值时保持原样、不在此返回。
+	// Worktree 是本次 start 记录的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record），
+	// 非空仅当本次确实写入。
 	Worktree string
 	Warnings []string
 }
 
 // StartTask 绑定活跃任务，并把 planning 或 canceled 翻到 in_progress。
 //
-// 两处更新共用一次读写：状态翻转，以及在 `branch` 仍为空时记录当前分支。
-// 「在启动时记录」是 `branch` 在归档时可信的前提——只靠手工设置的分支，
-// 到归档时往往是 `null`。
-//
-// 宽容是刻意的：task.json 坏掉不该让 start 失败，因为会话指针才是这个
-// 命令的目的。但读写会覆盖刚读到的文件，所以任何失败都不能沉默。
+// 状态翻转与记录当前分支共用一次读写；启动时记录是 branch 在归档时可信的前提。
+// task.json 坏掉不该让 start 失败（会话指针才是目的），但读写会覆盖数据，故失败不沉默。
 func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext bool) (*StartResult, error) {
 	taskDir, err := ResolveTaskDir(ref, repoRoot)
 	if err != nil {
@@ -703,10 +666,8 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 
 	res := &StartResult{TaskRef: taskDirRef, RelDir: taskDirRef}
 
-	// 上下文清单闸门（上游 #573）：一个「已播种但未整理」的 implement/check
-	// 清单意味着为这个任务派发的每个子代理都在零规范上下文下运行，而且
-	// 下游没有任何地方会把这件事暴露给主会话。清单**不存在**不拦——
-	// create 只在子代理平台上播种它们，不存在就等于没有子代理会读它。
+	// 上下文清单闸门（上游 #573）：已播种但未整理的 implement/check 清单意味着每个
+	// 子代理都在零规范上下文下运行。清单不存在不拦——create 只在子代理平台上播种它们。
 	if !allowEmptyContext {
 		var empty []string
 		for _, name := range []string{FileImplementJL, FileCheckJL} {
@@ -724,18 +685,13 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 		}
 	}
 
-	// 备选章节闸门：design.md 存在却没有「否决了什么」，下一个会读的人只能看到
-	// 做了什么，看不到为什么不是别的做法。
+	// 备选章节闸门：design.md 存在却没有「否决了什么」，下一个会读的人只能看到做了什么。
 	//
-	// 位置即零副作用：此处之前全是只读与纯内存（ResolveTaskDir / os.Stat /
-	// CanonicalTaskRefOrRaw / &StartResult{}），第一处写是下面的 recordStartState，
-	// 再往后是 RunTaskHooks 与 SetActiveTask。新门插在这里就继承这一性质——
-	// 拒绝发生时 status 仍是 planning、branch 仍是 null、SessionsDir 为空。
+	// 位置即零副作用：此处之前全是只读，第一处写是下面的 recordStartState，拒绝时
+	// status 仍是 planning、branch 仍是 null、SessionsDir 为空。
 	//
-	// 不提供旁路 flag：workflow.md 的纪律是「Add design.md when there is a real
-	// technical decision to make」，没有技术决策的任务根本不该有 design.md，
-	// 所以「有 design.md 却缺备选段」不存在需要旁路的合法状态。加 flag 等于
-	// 承认这个状态合法。
+	// 不提供旁路 flag：没有技术决策的任务根本不该有 design.md，所以「有 design.md 却
+	// 缺备选段」不存在需要旁路的合法状态。
 	missing, err := designMissingAlternatives(taskDir, repoRoot)
 	if err != nil {
 		return nil, fmt.Errorf("读取 %s 失败: %w", filepath.Join(taskDir, FileDesign), err)
@@ -745,9 +701,7 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 	}
 
 	if contextKey == "" {
-		// 降级模式：拿不到会话身份（钩子未注入 TRELLIS_CONTEXT_ID、
-		// --continue 恢复路径、fork 分发、钩子被禁用等）。跳过会话级指针写入，
-		// AI 依靠对话上下文继续。
+		// 降级模式：拿不到会话身份，跳过会话级指针写入，AI 依靠对话上下文继续。
 		res.Degraded = true
 		res.Warnings = append(res.Warnings,
 			"会话身份不可用；本次未持久化活跃任务指针（降级模式）。",
@@ -785,12 +739,11 @@ func StartTask(repoRoot, ref, contextKey, platform string, allowEmptyContext boo
 
 // recordStartState 把刚启动的任务移到 in_progress 并记录分支与 worktree 路径。
 //
-// 返回的 revived 表示这次搬动是**捡回**一个 canceled 任务（req:task-workflow#task-start-revives-canceled R1）——它与
-// 常规启动的差别不在结果状态，而在「这个任务被放弃过」这条历史：翻状态会覆盖
-// 它，所以走留痕而不是让它消失。调用方据此提示用户补一句当前进度（R3）。
+// revived 表示这次搬动捡回了一个 canceled 任务（req:task-workflow#task-start-revives-canceled R1）；
+// 翻状态会覆盖「被放弃过」这条历史，所以走 notes 留痕。
 //
-// worktree 是本次写入的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record）；主检出内不写、
-// 已有值不覆盖，故非空仅代表「这次真的写了」。
+// worktree 是本次写入的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record），
+// 主检出内不写、已有值不覆盖，故非空仅代表这次真的写了。
 func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived bool, branch string, worktree string, warnings []string) {
 	data, err := ReadJSONMap(taskJSON)
 	if err != nil {
@@ -799,19 +752,17 @@ func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived b
 	}
 	changed := false
 
-	// 两条路径共用同一次读写，不为捡回另开旁路：planning → in_progress 是常规
-	// 开工，canceled → in_progress 是把放弃的任务捡回来（req:task-workflow#task-start-revives-canceled R1）。此前只翻
-	// planning，于是 start 一个 canceled 任务会绑上指针却留着 canceled，随后
-	// FinishTask 按 req:task-lifecycle#task-cancel-and-setmeta 把它挡死——捡回要两条命令，而那个组合没人记得住。
+	// planning → in_progress 是常规开工，canceled → in_progress 是捡回
+	// （req:task-workflow#task-start-revives-canceled R1）。只翻 planning 会让 start 绑上指针却留着
+	// canceled，随后被 FinishTask 按 req:task-lifecycle#task-cancel-and-setmeta 挡死。
 	if s := str(data["status"]); s == StatusPlanning || s == StatusCanceled {
 		data["status"] = StatusInProgress
 		flipped, revived = true, s == StatusCanceled
 		changed = true
 	}
 
-	// 留痕（req:task-workflow#task-start-revives-canceled R2）：notes 是唯一现成的追加式载体，appendNote 保证已有内容
-	// 逐字节保留。非字符串的 notes 一律不覆盖，但要说出来——静默丢弃等于让
-	// 「捡回过」这条历史凭空消失，那正是 req:task-lifecycle#task-cancel-and-setmeta 立 canceled 时要保住的东西。
+	// 留痕（req:task-workflow#task-start-revives-canceled R2）：notes 是唯一现成的追加式载体。非字符串
+	// 一律不覆盖但要说出来，静默丢弃等于让「捡回过」这条历史消失。
 	if revived {
 		const revivedNote = "从 canceled 捡回"
 		if existing, present := data["notes"]; !present || existing == nil {
@@ -841,10 +792,9 @@ func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived b
 		}
 	}
 
-	// worktree_path 与 branch 并列、同一纪律：只填空。它记的是「这个任务在哪棵树
-	// 开的工」——branch 只记分支名，切树不改它，所以两者不是一回事（req:sessions-memory#task-worktree-path-record）。
-	// 判据用 MainWorktreeRoot：它只在 linked worktree 里返回非空（主检出返回空），
-	// 因此主检出天然不写；返回的主检出根只作探测器，写入的值是 repoRoot 本身。
+	// worktree_path 与 branch 同纪律：只填空。它记的是「这个任务在哪棵树开的工」
+	// （req:sessions-memory#task-worktree-path-record）。判据用 MainWorktreeRoot：只在 linked worktree
+	// 里返回非空，因此主检出天然不写。
 	if str(data["worktree_path"]) == "" {
 		if MainWorktreeRoot(repoRoot) != "" {
 			worktree = filepath.Clean(repoRoot)
@@ -859,14 +809,12 @@ func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived b
 	if err := WriteTaskJSON(taskJSON, data); err != nil {
 		warnings = append(warnings,
 			fmt.Sprintf("写入 %s 失败；状态、分支与 worktree 未改变。%v", taskJSON, err))
-		// 什么都没落盘，四个标志一并收回——报「已捡回」而盘上没有留痕，
-		// 比报「没捡回」更难排查。
+		// 什么都没落盘，四个标志一并收回——报「已捡回」而盘上没有留痕比报「没捡回」更难排查。
 		flipped, revived, branch, worktree = false, false, "", ""
 		return
 	}
 	if baseBranchConflict != "" {
-		// 值是真的，只是无法描述一个 PR——归档会拒绝这个形状，
-		// 所以现在就说，而不是等到闸门那里。
+		// 归档会拒绝这个形状，所以现在就说，而不是等到闸门那里。
 		warnings = append(warnings,
 			fmt.Sprintf("%q 同时也是本任务的 base_branch；PR 无法以自身分支为目标，归档会拒绝。", baseBranchConflict),
 			"切出特性分支后运行：specrune task set-branch <task> <feature-branch>")
