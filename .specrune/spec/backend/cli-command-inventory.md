@@ -100,7 +100,7 @@ return 0**，不进命令表。
 
 | 命令 | 裸调用行为 | 锚点 |
 |---|---|---|
-| `mem` | 补 `list` | `mem.go:49-50`（注释：既有高频捷径） |
+| `mem` | 补 `list` | `mem.go:28-33`（注释：既有高频捷径） |
 | `snapshot` | 补 `list` | `misc.go:322-324` |
 | `task` | **保持 `UsageError`** | `task.go:26-28` |
 | `session` | 走 help | `session.go:64-66` |
@@ -141,7 +141,7 @@ req:cli-contract#cli-discovery-contract 要求「一次报错完成自我纠正�
 
 | 路径 | 实现 | 覆盖命令 |
 |---|---|---|
-| `parseArgs` 路径 | `flags.boolFlag("help", "h") \|\| flags.arg(0) == "help"` | `init` / `context` / `inject` / `packages` / `specs` / `update` / `uninstall` / `ablate` / `restore` / `hook-serve`（`hookserve.go:32`） |
+| `parseArgs` 路径 | `flags.boolFlag("help", "h") \|\| flags.arg(0) == "help"` | `init` / `context` / `inject` / `packages` / `specs` / `update` / `uninstall` / `ablate` / `restore` / `hook-serve`（`hookserve.go:30-31`） |
 | 同上、但落在**子命令函数**里 | 同上 | `task list-archive`（`task.go:541`）/ `session record`（`session.go:227`） |
 | 子命令组 switch | `case "help", "-h", "--help"` | `task` / `snapshot` |
 | 裸调用 + 令牌合并 | `case "", "help", "-h", "--help"` | `session`（`""` 也打帮助） |
@@ -184,7 +184,7 @@ req:cli-contract#cli-discovery-contract 要求「一次报错完成自我纠正�
 log 两段本来就分开写，抄第二份只会让帮助与实现分叉——而帮助文本一旦与实现对不
 上号就没人再核。
 
-`hook-serve` 的帮助文本（`hookserve.go:84`）必须说清三件事，否则它对读它的人
+`hook-serve` 的帮助文本（`hookserve.go:81`）必须说清三件事，否则它对读它的人
 毫无意义：它是**宿主 popen 的 IPC 子进程**、帧协议走 **stdin/stdout**、以及
 **人直接跑通常只会零输出**（没有请求就什么都没有，不是坏了）。
 
@@ -220,7 +220,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 供 hook-serve 桥使用（它直调 `localSessionContext`、不经 CLI 校验）——
 两道闸的分工见 [injection-chain.md](./injection-chain.md) §3。
 
-`context compile` 恒输出**单行** JSON（`context.go:285-289` 用 `json.Marshal`
+`context compile` 恒输出**单行** JSON（`context.go:287` 用 `json.Marshal`
 而非 `MarshalIndent`）——刻意保持单行，因为扩展按「读一行解析一行」消费。
 
 ### `snapshot --full` 的声明面大于消费面

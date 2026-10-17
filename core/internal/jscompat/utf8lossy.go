@@ -2,24 +2,20 @@ package jscompat
 
 import "strings"
 
-// =============================================================================
-// UTF-8 有损解码
-// =============================================================================
+// utf8lossy.go 是有损 UTF-8 解码（对齐 Node 的 Buffer.prototype.toString("utf8")）。
 //
-// 参考实现是 Node 的 `Buffer.prototype.toString("utf8")`，它遵循 Unicode 的
-// 「最大子部分」（maximal subpart）规则：
+// Node 遵循 Unicode 的「最大子部分」（maximal subpart）规则：
 //
 //	E4 B8         → 一个 U+FFFD（截断的序列整体算一个）
 //	E4 B8 2D 41   → U+FFFD + "-A"（0x2D 不是合法续字节，子部分停在 E4 B8）
 //	FF FE FD      → 三个 U+FFFD（三个非法起始字节各自成组）
 //	E4 B8 E4 B8   → 两个 U+FFFD
 //
-// Go 标准库的两个候选都不等价：`utf8.DecodeRune` 恒返回 size=1（会多报替换
-// 字符），`strings.ToValidUTF8` 把**连续**非法字节折叠成一个（会少报）。
+// Go 标准库的两个候选都不等价：utf8.DecodeRune 恒返回 size=1（会多报替换字符），
+// strings.ToValidUTF8 把连续非法字节折叠成一个（会少报）。
 //
-// 这个差别是可观测的：会话文件按块读取，块边界可能正好落在一个多字节字符
-// 中间，于是「每块单独解码」与「整个文件一起解码」的结果不同。要逐字节对齐
-// 上游，分块方式与解码算法都得对齐。
+// 这个差别是可观测的：会话文件按块读取，块边界可能落在一个多字节字符中间，于是「每块单独
+// 解码」与「整个文件一起解码」结果不同。要逐字节对齐上游，解码算法也得对齐。
 func DecodeUTF8Lossy(b []byte) string {
 	if len(b) == 0 {
 		return ""

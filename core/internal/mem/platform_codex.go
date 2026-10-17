@@ -1,23 +1,19 @@
 package mem
 
-// =============================================================================
-// Codex 适配器
-// =============================================================================
+// platform_codex.go 是 Codex 适配器。
 //
 // 布局：`~/.codex/sessions/**/rollout-<ts>-<id>.jsonl`。元数据取第一个事件的
 // `payload`；文件名里的时间戳是 `created` 的兜底。
 //
-// 压缩：顶层 `compacted` 事件标记 Codex 在哪里切了自己的上下文。它的
-// `payload.replacement_history` **不是摘要**——对 1865 份本地 rollout 的实测
-// 显示它是对话的逐字保留切片（268k 条 message/user，3 条 message/assistant）。
-// 在续接的会话里，它是更早那段对话唯一的存在形式。所以：标出边界、保留已收集
-// 的轮次、把 `replacement_history` 用「按出现次数去重」并进来——池子里已有的
-// 不重复加，只有 Codex 留住的那部分被找回。
+// 压缩：顶层 `compacted` 事件标记切上下文的位置。`payload.replacement_history`
+// 不是摘要，是对话的逐字保留切片——在续接的会话里它是更早那段对话唯一的
+// 存在形式。所以标出边界、保留已收集的轮次、把保留历史「按出现次数去重」并进
+// 池子：已有的不重复加，只有 Codex 留住的那部分被找回。
 //
 // 多智能体：`response_item` / `agent_message` 事件带
 // `Message Type: NEW_TASK | MESSAGE | FINAL_ANSWER` 信封。只有 `FINAL_ANSWER`
-// 有明文负载；`NEW_TASK` / `MESSAGE` 是 `encrypted_content`，读不回来——这一点
-// 会以告警如实报告，而不是含糊过去。
+// 有明文负载；`NEW_TASK` / `MESSAGE` 是 `encrypted_content`，读不回来——以告警
+// 如实报告。
 
 import (
 	"encoding/json"
@@ -101,9 +97,8 @@ var codexNameTimeRe = regexp.MustCompile(`T(\d{2})-(\d{2})-(\d{2})`)
 
 // codexTimeFromName 从文件名里的时间戳恢复 ISO 字符串。
 //
-// 文件名用 `-` 分隔时分秒，替换回 `:` 再按 **UTC** 解析（末尾补 `Z`）。解析
-// 不出来时返回空串：上游在这里会抛 RangeError 把整条命令带崩，而一个畸形
-// 文件名不该有这种权力。
+// 文件名用 `-` 分隔时分秒，替换回 `:` 再按 **UTC** 解析（末尾补 `Z`）。解析不出来
+// 返回空串：上游会抛 RangeError 带崩整条命令，畸形文件名不该有这种权力。
 func codexTimeFromName(raw string) string {
 	normalized := codexNameTimeRe.ReplaceAllString(raw, "T$1:$2:$3")
 	t, err := time.Parse("2006-01-02T15:04:05Z07:00", normalized+"Z")
@@ -142,8 +137,8 @@ func CodexListSessions(f Filter) []Session {
 		}
 
 		// id 的取法照抄上游的三级兜底 `meta?.id ?? m?.[2] ?? base`。
-		// 注意 `??` 只在 null/undefined 时下沉：`id` 存在但为空串时**不会**
-		// 往下走。所以这里要区分「没取到」与「取到空串」。
+		// JS 的 `??` 只在 null/undefined 时下沉：`id` 存在但为空串时**不会**
+		// 往下走，所以要区分「没取到」与「取到空串」。
 		id := ""
 		idTaken := false
 		if meta != nil {
@@ -198,7 +193,7 @@ func CodexListSessions(f Filter) []Session {
 // buildTurnFromMessage 把一条 Codex message 的 content 拼成一轮。
 //
 // 只取 `input_text` / `output_text` 两类分片：其它类型（reasoning、加密负载、
-// 工具输出）不是对话。`totalRaw` 累加的是**原始**长度，用于引导轮次判定。
+// 工具输出）不是对话。`totalRaw` 是**原始**长度，供引导轮次判定。
 func buildTurnFromMessage(role Role, parts []any) (Turn, bool) {
 	merged, totalRaw, _ := collectTextParts(parts, obj, codexTextPartKinds, false)
 	if merged == "" {
@@ -243,13 +238,12 @@ func (p *codexTurnPool) bump(turn Turn) {
 
 // absorbRetainedHistory 并入 Codex 跨压缩保留下来的对话。
 //
-// 池里已有的丢弃；其余插到已收集轮次**之前**，因为保留历史在时间上是这个文件
-// 所展示内容的更早前缀。返回找回的轮次，供调用方平移事件下标。
+// 池里已有的丢弃；其余插到已收集轮次**之前**，保留历史在时间上是这个文件所展示
+// 内容的更早前缀。返回找回的轮次，供调用方平移事件下标。
 //
-// 第二次及以后的压缩时，「插到最前」也会把找回的轮次排到更早那个边界标记之前，
-// 这只是对它们真实位置的一个近似。对本地 365 份含两次以上压缩的 rollout 实测：
-// 这么晚才被找回的共 32 项，且全部是被重新注入的 AGENTS.md / 插件前言而非对话。
-// 若将来情况变了，需要回到这里重新审视。
+// 第二次及以后的压缩时「插到最前」会把找回的轮次排到更早那个边界标记之前，只是
+// 对它们真实位置的一个近似（实测被找回的多是重新注入的 AGENTS.md / 插件前言而非
+// 对话）。若将来情况变了，需要回到这里重新审视。
 func (p *codexTurnPool) absorbRetainedHistory(items []any) []Turn {
 	consumed := map[string]int{}
 	var recovered []Turn
@@ -369,7 +363,7 @@ func CodexSearch(s Session, kw string) Hit {
 	return SearchInDialogue(CodexExtractDialogue(s, nil), kw)
 }
 
-// CollectCodexTurnsAndEvents 是 claude 那个单趟扫描的 Codex 版。
+// CollectCodexTurnsAndEvents 单趟扫过 rollout，产出对话与 `task.py` 事件。
 //
 // 压缩时一切都保留：已收集的轮次留下、保留历史并入到它们之前、边界标记记录
 // 切口。压缩**之前**记录的事件 turnIndex 要按找回的轮次数平移，这样 brainstorm

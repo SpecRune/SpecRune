@@ -5,12 +5,8 @@
 // 它派生。因此这里的每一条分支都对应上游一个真实修过的缺陷，而不是
 // 「顺手加一层容错」。
 //
-// 一条贯穿全文件的设计约束：**没有会话身份就没有活跃任务**。
-// 上游曾经在拿不到身份时退化为「会话目录里只有一个文件，那它就是活跃
-// 任务的」，这条推断路径产生了 #549 / #608 / #511 / #415——两个窗口
-// 并行时，一个窗口会认领另一个窗口的任务。0.6.17 的上游把这条退化
-// 路径改成了必须显式开启（`allow_single_session_fallback`），本实现
-// 连那个开关也不提供，只保留显式绑定。
+// 一条贯穿全文件的设计约束：没有会话身份就没有活跃任务。拿不到身份时不得退化为
+// 「会话目录里只有一个文件，那它就是活跃任务的」——两个窗口并行时会互相认领。
 package trellis
 
 import (
@@ -37,12 +33,8 @@ const (
 	// SourceNone 表示没有会话身份，因而没有活跃任务。
 	SourceNone = "none"
 
-	// ShellTicketTTLSeconds 是 shell 票据的有效期（秒）。
-	//
-	// 30 秒不是随手取的：票据的作用是把「钩子刚刚看到的会话身份」递给
-	// 「紧接着由 Agent 发起的 shell 命令」。这个间隔是人机交互级别的一次
-	// 工具调用，30 秒足够；而它短到即使某张票据没被消费掉，也不会在
-	// 下一个命令上意外生效。
+	// ShellTicketTTLSeconds 是 shell 票据的有效期（秒）。它只负责把钩子刚看到的
+	// 会话身份递给紧随其后的一次工具调用，30 秒足够，又短到不会误伤下一个命令。
 	ShellTicketTTLSeconds = 30
 
 	// KeySanitizeMaxLen 是会话标识片段的最大长度（对齐上游 `[:160]`）。
@@ -50,9 +42,7 @@ const (
 
 	// ShellTicketDirName 是 shell 票据目录名。
 	ShellTicketDirName = "shell-tickets"
-	// ShellTicketLegacyDirName 是 0.6.13 之前 Cursor 专用的旧目录名。
-	//
-	// 只读不写：升级过程中跨版本执行的那一条命令不该悄悄退化。
+	// ShellTicketLegacyDirName 是 0.6.13 之前 Cursor 专用的旧目录名，只读不写。
 	ShellTicketLegacyDirName = "cursor-shell"
 )
 
@@ -69,16 +59,11 @@ const (
 	keyCwd         = "cwd"
 )
 
-// TicketBridgedCommands 是会被 shell 票据桥接的会话敏感命令。
+// TicketBridgedCommands 是会被 shell 票据桥接的会话敏感命令；其余命令要么不碰会话指针，
+// 要么本就接受显式参数。
 //
-// 只有这些命令需要会话身份：另外那些（create / list / archive…）
-// 要么不碰会话指针，要么本来就接受显式参数。
-//
-// `record` 是 `session record`，不是 task 子命令：记录头的 session / platform /
-// task 三项全靠会话身份，而 OpenCode 不注入环境变量、不把会话 id 交给 shell
-// 子进程，票据是它唯一的通道。曾只有那三个 task 命令，于是 OpenCode 下
-// `session record` 恒解析不出身份（实测 65/66 条记录 session 为空），Pi 走
-// 注入变量因而正常——同一个缺口在两个宿主上表现不同，最容易被读成宿主 bug。
+// record 指 session record：它的会话 / 平台 / 任务三项全靠会话身份，而 OpenCode 不注入
+// 环境变量、不把会话 id 交给 shell 子进程，票据是它唯一的通道。
 var TicketBridgedCommands = map[string]bool{
 	"start": true, "current": true, "finish": true,
 	"record": true,
@@ -94,10 +79,8 @@ var (
 	nestedKeys = []string{"input", "properties", "event", "hook_input", "hookInput"}
 )
 
-// knownPlatforms 是会被认作「上下文键前缀」的平台名。
-//
-// 用途单一但重要：钩子没报平台时，从上下文键的 `<platform>_` 前缀反推，
-// 这样会话文件里的 platform 字段不会退化成 "session"。
+// knownPlatforms 是会被认作上下文键前缀的平台名：钩子没报平台时从 `<platform>_` 前缀反推，
+// 使会话文件的 platform 字段不退化成 "session"。
 var knownPlatforms = map[string]bool{
 	"claude": true, "codex": true, "cursor": true, "opencode": true,
 	"gemini": true, "droid": true, "qoder": true, "codebuddy": true,
@@ -107,12 +90,9 @@ var knownPlatforms = map[string]bool{
 
 // envKeyTable 是「平台 → 该平台导出的环境变量名」的有序表。
 //
-// 上游对 21 个平台做过一次审计，结论是**绝大多数猜测出来的
-// `<PLATFORM>_SESSION_ID` 从来不存在**，而它们的整齐划一恰恰是唯一
-// 「证据」。所以这里只保留被实际验证过的名字；没有验证过名字的平台
-// 在这张表里没有条目，它只能经由 TRELLIS_CONTEXT_ID 或 shell 票据解析。
-//
-// 顺序有语义：表按序扫描，所以「可能被别的宿主继承」的条目不能排在前面。
+// 只保留实测验证过的名字：绝大多数猜测出来的 `<PLATFORM>_SESSION_ID` 从未存在，
+// 未验证的平台在表里没有条目，只能经由 TRELLIS_CONTEXT_ID 或 shell 票据解析。
+// 顺序有语义：表按序扫描，可能被别的宿主继承的条目不能排在前面。
 type envKeyTable []struct {
 	Platform string
 	Keys     []string
@@ -120,29 +100,23 @@ type envKeyTable []struct {
 
 // envSessionKeys 是会话标识环境变量表。
 //
-// 表序保留既有兼容行为；环境变量可能由外层宿主继承，静态顺序无法
-// 判定嵌套方向。已知当前会话身份的调用方应显式传 ContextKeyOverride，
-// 而不是依赖某个宿主变量比另一个宿主变量更优先。
+// 表序保留既有兼容行为；环境变量可能被外层宿主继承，静态顺序无法判定嵌套方向。
+// 已知当前会话身份的调用方应显式传 ContextKeyOverride，而不是依赖表序。
 var envSessionKeys = envKeyTable{
 	{"dsh", []string{"DSH_SESSION_ID"}},
-	// 真实存在但未进文档：在 Claude Code 的 bash 子进程环境里可见。
-	// CLAUDE_SESSION_ID 已被移除——同一个环境里确认不存在。
+	// 未进文档但在 Claude Code 的 bash 子进程环境里可见；CLAUDE_SESSION_ID 实测不存在。
 	{"claude", []string{"CLAUDE_CODE_SESSION_ID"}},
-	// 真实存在但未进文档：codex-cli 会注入到 shell 子进程。
-	// Codex 条目只列 CODEX_THREAD_ID；CLI 在 ResolveSessionFor 检查环境身份冲突。
-	// 原生 Codex Hook 由事件 session_id 定位，不回退到这张环境表。
+	// codex-cli 注入到 shell 子进程；原生 Codex Hook 由事件 session_id 定位，不回退到此表。
 	{"codex", []string{"CODEX_THREAD_ID"}},
-	// 只有钩子作用域可见：Gemini 的钩子运行器会设置它，
-	// 但它的 shell 工具不会把它带进子进程。
+	// 只有钩子作用域可见：钩子运行器会设置，shell 工具不会带进子进程。
 	{"gemini", []string{"GEMINI_SESSION_ID"}},
 	// 同上：Qoder IDE 插件的钩子执行期间注入。
 	{"qoder", []string{"QODER_SESSION_ID"}},
-	// 未经证实（文档里没有，但多个代理运行时都以它做判定），保留。
+	// 未经证实（文档里没有），保留历史名作为兜底。
 	{"kiro", []string{"KIRO_SESSION_ID"}},
 	// 未经证实，保留历史名作为兜底。
 	{"copilot", []string{"COPILOT_SESSION_ID", "COPILOT_SESSIONID"}},
-	// ZCode 闭源，命名上向 Claude 看齐。平台限定的查找（_iter_env_keys
-	// 会按平台名过滤）保证它只在已判定为 zcode 时才生效，
+	// ZCode 闭源，命名上向 Claude 看齐：平台限定的查找保证它只在已判定为 zcode 时生效，
 	// 与上面 claude 的条目不会互相抢。
 	{"zcode", []string{"CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"}},
 	// Snow 按设计导出（它的 sessionIdentityEnv.ts 明确为 Trellis 准备）。
@@ -151,8 +125,7 @@ var envSessionKeys = envKeyTable{
 
 // envConversationKeys 是会话「对话 id」环境变量表。
 var envConversationKeys = envKeyTable{
-	// cursor-agent（CLI）真实导出，未进文档。Cursor IDE 侧未证实。
-	// 编造出来的 CURSOR_SESSION_ID 已从会话表移除——实测为空。
+	// cursor-agent（CLI）真实导出但未进文档，Cursor IDE 侧未证实。
 	{"cursor", []string{"CURSOR_CONVERSATION_ID", "CURSOR_CONVERSATIONID"}},
 }
 
@@ -177,14 +150,11 @@ var envPlatformAliases = map[string]string{
 
 // contextKeyPlatformAliases 把上下文键里的平台名归一。
 //
-// ZCode 刻意复用 Claude 的会话环境变量名：钩子知道宿主是 ZCode，
-// 而后来的 shell 命令只看得见那个共用名，于是从 claude 条目解析出来。
-// 两条路径必须落到同一个运行时文件名上，否则会写出一个谁也不会再读的
-// 会话文件。
+// ZCode 刻意复用 Claude 的会话环境变量名：钩子知道宿主是 ZCode，而后来的 shell 命令
+// 只看得见共用名。两条路径必须落到同一个运行时文件名上，否则会写出没人再读的会话文件。
 var contextKeyPlatformAliases = map[string]string{
 	"zcode": "claude",
-	// Factory Droid 的配置目录是 `.factory/`，按安装目录自称的平台会报
-	// "factory"，它的兄弟钩子报 "droid"。归一到同一个。
+	// Factory Droid 的配置目录是 `.factory/`，按安装目录自称的平台会报 factory，兄弟钩子报 droid。
 	"factory": "droid",
 }
 
@@ -203,10 +173,8 @@ type ActiveTask struct {
 	ContextKey string
 	// Stale 表示指针指向的任务目录已不存在。
 	Stale bool
-	// StatusHint 是 task.json 里声明的状态；读不到时为 ""。
-	//
-	// 空串有明确含义：**任务记录坏了**（文件缺失 / 非法 JSON / status 为空），
-	// 面包屑据此走 task_error 分支，而不是误报成「没有任务」。
+	// StatusHint 是 task.json 里声明的状态；读不到时为 ""——空串意味着任务记录坏了
+	// （文件缺失 / 非法 JSON / status 为空），面包屑据此走 task_error 分支。
 	StatusHint string
 }
 
@@ -221,12 +189,8 @@ func (a ActiveTask) Describe() string {
 // HasTask 表示解析结果指向一个任务（可能已 stale）。
 func (a ActiveTask) HasTask() bool { return a.TaskRef != "" }
 
-// BreadcrumbID 返回面包屑首行展示的任务标识。
-//
-// 取 task.json 的 `id`，缺失时退化为目录名——与上游 `data.get("id") or
-// task_dir.name` 一致。目录名是唯一一个「即使记录坏了也还存在」的标识，
-// 所以它必须能兜住：一个 task_error 面包屑如果连任务都指不出来，
-// 用户就不知道该去修哪个目录。
+// BreadcrumbID 返回面包屑首行展示的任务标识：取 task.json 的 `id`，缺失时退化为目录名
+// （唯一在记录坏掉时仍存在的标识）。
 func (a ActiveTask) BreadcrumbID(repoRoot string) string {
 	if a.TaskRef == "" {
 		return ""
@@ -266,10 +230,8 @@ func SanitizeKey(raw string) string {
 	return out
 }
 
-// HashValue 返回 sha256 前 24 个十六进制字符（对齐上游 `_hash_value`）。
-//
-// 用途：某个标识 sanitize 之后留不下可用字符时（全中文、全符号），
-// 也要有个稳定且不冲突的文件名。
+// HashValue 返回 sha256 前 24 个十六进制字符（对齐上游 _hash_value）：
+// 标识 sanitize 后留不下可用字符时（全中文、全符号），也要有稳定且不冲突的文件名。
 func HashValue(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])[:24]
@@ -292,10 +254,8 @@ func stringValue(v any) string {
 	return strings.TrimSpace(s)
 }
 
-// lookupString 在载荷里按候选键名找字符串，会递归进嵌套容器。
-//
-// 「先查本层所有键，再递归进嵌套」的顺序与上游一致：宿主把同一个字段
-// 放在本层或放在 `input` 下面都可能，本层优先。
+// lookupString 在载荷里按候选键名找字符串，先查本层所有键再递归进嵌套容器
+// （宿主把同一个字段放在本层或 `input` 下面都可能，本层优先）。
 func lookupString(data map[string]any, keys []string) string {
 	if data == nil {
 		return ""
@@ -317,11 +277,8 @@ func lookupString(data map[string]any, keys []string) string {
 	return ""
 }
 
-// detectPlatform 判定载荷来自哪个平台。
-//
-// 平台名影响上下文键的前缀，进而决定会话文件名。判错平台不会报错，
-// 只会让指针写进一个没人再读的文件——所以这里按证据强弱排序，
-// 拿不准就返回 "session"。
+// detectPlatform 判定载荷来自哪个平台。判错平台不会报错，只会让指针写进一个没人再读的
+// 文件；所以按证据强弱排序，拿不准就返回 "session"。
 func detectPlatform(data map[string]any, platform string) string {
 	if strings.TrimSpace(platform) != "" {
 		if k := SanitizeKey(platform); k != "" {
@@ -345,11 +302,8 @@ func detectPlatform(data map[string]any, platform string) string {
 	return "session"
 }
 
-// contextKeyFor 组装上下文键。
-//
-// transcript 走哈希而不是原值：transcript 是一个长文件路径，
-// sanitize 之后会变成一个又长又不可读的文件名；而会话 id 是短标识，
-// 保留原值让 `ls .specrune/.runtime/sessions/` 直接可读。
+// contextKeyFor 组装上下文键。transcript 走哈希因为它是长文件路径，会得到不可读的文件名；
+// 会话 id 是短标识，保留原值让 `ls .specrune/.runtime/sessions/` 直接可读。
 func contextKeyFor(platformName, kind, value string) string {
 	if alias, ok := contextKeyPlatformAliases[platformName]; ok {
 		platformName = alias

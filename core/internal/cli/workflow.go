@@ -16,16 +16,14 @@ import (
 // update 会把用户选定的变体静默覆盖回 native。
 const workflowHashKey = trellis.DirWorkflow + "/" + trellis.FileWorkflowMD
 
-// cmdWorkflow 实现 `specrune workflow`：列出或切换当前项目的
-// `.specrune/workflow.md` 模板。
+// cmdWorkflow 实现 `specrune workflow`：列出或切换当前项目的 `.specrune/workflow.md` 模板。
 //
 // 哈希边界契约（与上游一致）：
-//   - 写入 native 内容后，刷新哈希条目（它就是我们的范本，update 应当保持它）；
+//   - 写入 native 内容后，刷新哈希条目（它就是范本，update 应当保持它）；
 //   - 写入非 native 内容后，移除哈希条目（否则 update 会把它覆盖回 native）。
 //
 // marketplace 模板源有意不做（req:scope#explicitly-not-in-scope / req:scope#what-is-in-scope「不在范围内」），故本命令
-// 无 --marketplace / -m flag：误用会被 stdlib flag 当未定义 flag 拒绝（退出码 1），
-// 不要把它当遗漏补回——补回的前提是先推翻不做的决策。
+// 无 --marketplace / -m flag：误用会被 stdlib flag 当未定义 flag 拒绝（退出码 1）。
 func (a *App) cmdWorkflow(args []string) error {
 	fs := flag.NewFlagSet("workflow", flag.ContinueOnError)
 	listFlag := fs.Bool("list", false, "列出可用模板并退出")
@@ -54,8 +52,7 @@ func (a *App) cmdWorkflow(args []string) error {
 		return nil
 	}
 
-	// 无 --template：交互终端弹模板选择列表（上游同语义）；非交互维持
-	// 清单展示退出——脚本本来就不该裸调这条命令，报错反而是惊吓。
+	// 无 --template：交互终端弹模板选择列表；非交互维持清单展示退出。
 	if tmplID == "" && !*createNew {
 		if a.stdinInteractive() {
 			tmplID = a.chooseWorkflowTemplate()
@@ -90,9 +87,8 @@ func (a *App) cmdWorkflow(args []string) error {
 		return nil
 	}
 
-	// 被改动保护：文件在磁盘上、哈希不匹配、且内容并不等于目标模板时，
-	// 需要 --force 或交互确认，避免覆盖用户的手写改动。交互是三选一
-	// （覆盖 / 写 .new / 跳过），非交互要求显式旗标。
+	// 被改动保护：哈希不匹配且内容不等于目标模板时需要 --force 或交互确认，避免
+	// 覆盖用户的手写改动。交互是三选一（覆盖 / 写 .new / 跳过），非交互要求显式旗标。
 	if !*force {
 		if changed, reason := workflowModified(root, path, tmpl.Content); changed {
 			if !isTerminal(a.Stdin) {
@@ -140,8 +136,8 @@ func (a *App) cmdWorkflow(args []string) error {
 
 // workflowModified 判断磁盘上的 workflow.md 是否被用户改动过。
 //
-// 判据与上游一致：哈希缺失（清单里没有这条）一律视为「不是本工具装的」，
-// 不拦截；哈希存在但不匹配、且内容也不等于目标模板，才算改动。
+// 判据与上游一致：哈希缺失一律视为「不是本工具装的」，不拦截；哈希存在但不匹配、
+// 且内容也不等于目标模板，才算改动。
 func workflowModified(cwd, path, targetContent string) (bool, string) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -176,8 +172,7 @@ func (a *App) printWorkflowListing() {
 	fmt.Fprintln(a.Stdout, "  specrune workflow --template tdd --create-new 写入 workflow.md.new")
 }
 
-// chooseWorkflowTemplate 交互式选择 workflow 模板。native 永远在首位，
-// 也是默认项——它是 init 的默认内容，回车即回到默认。
+// chooseWorkflowTemplate 交互式选择 workflow 模板。native 永远在首位，也是默认项。
 func (a *App) chooseWorkflowTemplate() string {
 	templates := trellis.WorkflowTemplates()
 	items := make([]ui.Option, 0, len(templates))

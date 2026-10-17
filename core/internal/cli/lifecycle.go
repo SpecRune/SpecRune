@@ -21,21 +21,10 @@ import (
 //  2. 先备份再写。备份目录是 `.specrune/.backup-<时间戳>/`。
 //  3. `--dry-run` 必须真的什么都不写，包括不写状态文件。
 
-// =============================================================================
-// 交互
-// =============================================================================
-
 // confirmPrompt 向用户要一次「是/否」，默认「是」。
 //
-// 非交互时返回 false 并给出可执行的指引，而不是默认同意。上游把这条写进了
-// 注释：脚本里 `trellis update --force` 是明确同意，而 `trellis update` 在
-// CI 里静默覆盖文件是事故。
-//
-// EOF 也按「否」，理由同上且更硬：8 个调用点里 7 个是破坏性的（覆盖文件、
-// 删目录、搬移任务、逐项点名删除），拿不到答案时默认同意的失败方向最贵。
-// 这与既有的非交互 requireInteractive 同属一类——「拿不到答案」就该
-// fail-visible，而不是朝相反方向猜。与 inquirer 的 default: true 一致的那条
-// 传统只保留在**真的答了**的位置：直接回车（空行）仍按「是」。
+// 非交互与 EOF 都按「否」：拿不到答案时默认同意的失败方向最贵（8 个调用点里 7 个
+// 是破坏性的）。直接回车（空行）仍按「是」。
 func (a *App) confirmPrompt(message string) bool {
 	if !a.stdinInteractive() {
 		return false
@@ -76,10 +65,6 @@ func (a *App) requireInteractive(command string) error {
 	return fmt.Errorf("拒绝在非交互 shell 里为 %s 请求确认。\n"+
 		"  加 --yes/-y 明确同意，或加 --dry-run 只看计划。", command)
 }
-
-// =============================================================================
-// 帮助
-// =============================================================================
 
 // lifecycleHelp 打印四条生命周期命令的用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 //
@@ -155,10 +140,6 @@ func (a *App) lifecycleHelp(command string) {
 `)
 }
 
-// =============================================================================
-// homedir 闸门
-// =============================================================================
-
 // isCwdHomedir 判断当前目录是否恰好是家目录。
 //
 // 只挡「恰好相等」，不挡子目录：家目录下的项目目录是正常使用方式。
@@ -198,10 +179,6 @@ func homedirGuardMessage(command string) string {
 		"请在项目目录里运行。确实要在 $HOME 下运行请设置 TRELLIS_ALLOW_HOMEDIR=1。",
 		command)
 }
-
-// =============================================================================
-// update
-// =============================================================================
 
 func (a *App) cmdUpdate(args []string) error {
 	flags := parseArgs(args, "dry-run", "force", "skip-all", "create-new", "allow-downgrade", "migrate", "yes", "help", "h")
@@ -259,21 +236,15 @@ func (a *App) cmdUpdate(args []string) error {
 	}
 	if len(prune.Pruned) > 0 {
 		hashes = prune.Hashes
-		// dry-run 下剪枝只在内存里发生（Persist=false），所以措辞必须区分
-		// 「已写盘」与「将要写盘」——说成「已剪掉」会让用户以为 dry-run 改了清单。
+		// dry-run 下剪枝只在内存里发生（Persist=false），措辞须区分「已写盘」与
+		// 「将要写盘」——说成「已剪掉」会让用户以为 dry-run 改了清单。
 		header := fmt.Sprintf("  已从 .template-hashes.json 剪掉 %d 条不可追溯条目：", len(prune.Pruned))
 		if dryRun {
 			header = fmt.Sprintf("  将从 .template-hashes.json 剪掉 %d 条不可追溯条目（dry-run 不写盘）：", len(prune.Pruned))
 		}
-		// update 侧刻意不调 pruneNotes：本次更新既不写出也不删除这些路径，所以
-		// 「不写出、不删除」对 `.specrune/` 侧与外侧都成立，没有例外要限定。update
-		// 压根不碰整个 `.specrune/`，凭空加那句只会吓人。
-		//
-		// 「不可追溯」的定义必须与判据同口径。判据只认「不在当前分发的资产表里、
-		// 也不在任何尚未执行的迁移的源之下」，所以这里也**不能**说「追不到本工具
-		// 任何一次写入」——更早版本写过、后来停分发的文件同样落进这个差集（已停
-		// 分发的 `specrune-channel` 那批就是）。拿判据答不了的事实当结论，正是 R2
-		// 要消灭的那类措辞。
+		// update 侧不调 pruneNotes：本次更新既不写出也不删除这些路径，所以
+		// 「不写出、不删除」两侧都成立。措辞只能说「当前版本不再认领」，不能说
+		// 「本工具从没写过」——判据答不了后者。
 		a.printPrunedManifestKeys(prune.Pruned, header,
 			"（清单不再认领这些路径，本次更新不写出、不删除它们。",
 			"  「不可追溯」= 不在当前版本分发的资产表里，也不在任何尚未执行的迁移的源之下，",
@@ -298,11 +269,8 @@ func (a *App) cmdUpdate(args []string) error {
 	}
 	a.printSafeFileDeleteSummary(safeDeletes)
 
-	// 迁移：只在 --migrate 下执行，但**分类与展示**总是做。
-	//
-	// 分类要总是做，是因为「有未执行的迁移」本身就是用户该知道的信息；执行
-	// 要 --migrate，是因为重命名/删除是不可逆的，而一次意外的半迁移会让项目
-	// 同时存在新旧两套路径。
+	// 迁移：只在 --migrate 下执行，但**分类与展示**总是做——「有未执行的迁移」
+	// 本身是用户该知道的信息；重命名/删除不可逆，执行要显式 --migrate。
 	var classified *trellis.ClassifiedMigrations
 	pending := trellis.MigrationsForVersion(projectVersion, cliVersion)
 	if projectVersion != "unknown" {
@@ -354,15 +322,14 @@ func (a *App) cmdUpdate(args []string) error {
 		}
 	}
 
-	// 与上游一致：只有「确实有可执行的迁移项」时，--migrate 才算有事可做。
-	// 否则一个空的 --migrate 也会走到「确认继续」并建一份备份，而用户什么
-	// 都没得到。
+	// 只有「确实有可执行的迁移项」时，--migrate 才算有事可做——否则一个空的
+	// --migrate 也会走到确认并建一份备份，而用户什么也没得到。
 	hasPendingMigrations := migrate && classified != nil &&
 		(len(classified.Auto) > 0 || len(classified.Confirm) > 0)
 
 	if len(changes.New) == 0 && len(changes.AutoUpdate) == 0 && len(changes.Conflict) == 0 && !hasPendingMigrations && !hasSafeDeletes {
-		// 「已经最新」的出口也要修清单：这正是所有文件都在 unchanged 桶里的
-		// 那次运行，也就是唯一会让一个错条目再次被跳过的运行。
+		// 「已经最新」的出口也要修清单：所有文件都落在 unchanged 桶里的那次运行，
+		// 正是唯一会让错条目再次被跳过的运行。
 		if !dryRun && len(repairs) > 0 {
 			if err := trellis.UpdateHashes(root, repairs); err != nil {
 				return err
@@ -513,15 +480,15 @@ func (a *App) cmdUpdate(args []string) error {
 			filesToHash[file.RelativePath] = file.NewContent
 			updated++
 		}
-		// action=="" 只出现在非交互环境（chooseOption 拿不到输入）：按最
-		// 安全的跳过处理了，但得让用户知道有东西没动，以及怎么显式处理。
+		// action=="" 只出现在非交互环境（chooseOption 拿不到输入）：按最安全的跳过
+		// 处理，但得让用户知道有东西没动。
 		if nonInteractiveSkipped {
 			a.uiErr().Warn("! 有冲突文件被跳过（非交互环境拿不到选择）。" +
 				"用 --force / --skip-all / --create-new 显式处理，或在交互终端重跑。")
 		}
 	}
-	// 版本戳只能记录真实发布版本（唯一来源是 git tag）。开发构建同步完
-	// 模板后保留原戳，等真正的发布版跑 update 时再推进。
+	// 版本戳只能记录真实发布版本（唯一来源是 git tag）。开发构建同步完模板后
+	// 保留原戳，等真正的发布版跑 update 时再推进。
 	if !devBuild {
 		if err := trellis.WriteInstalledVersion(root, cliVersion); err != nil {
 			return err
@@ -613,18 +580,12 @@ func (a *App) printSafeFileDeleteSummary(classified []trellis.SafeFileDelete) {
 
 // printPrunedManifestKeys 逐条列出被清单自愈剪掉的键。
 //
-// 为什么必须逐条、不能只报计数：「剪掉 1 条」与「什么也没说」对用户的价值一样
-// ——他既没法判断本工具是不是误认了所有权，也没法自己处置。剪枝是**写盘**动作
-// （撤销 uninstall 对这些路径的 unlink 授权），一个不可见的写盘动作比不写更糟，
-// 所以剪掉的每一条都必须出现在输出里。计数只是折叠后的同一条事实，两者不冲突。
+// 必须逐条而非只报计数：剪枝是**写盘**动作（撤销 uninstall 对这些路径的 unlink
+// 授权），不可见的写盘动作比不写更糟。标记 `·` 与差集块一致——两个来源在用户
+// 眼里都是「清单认领过、而本工具现在不认领」，两种符号只会让人以为那是两种故障。
 //
-// 标记 `·` 与差集块刻意一致：两个来源在用户眼里都是「清单认领过、而本工具现在
-// 不认领」，用两种符号只会让人怀疑那是不是两种不同的故障，进而去查一个并不存在
-// 的问题。两个来源**不重叠**——update 侧先剪枝，差集拿到的是剪完的清单，所以同
-// 一条路径只会被报一次（详见 printChangeSummary 的注释）。
-//
-// 三个调用点（update / uninstall / ablate）必须都走这里：剪枝在三处都会发生，
-// 只在一处逐条报告，等于让同一个隐形在另外两处复活。
+// 三个调用点（update / uninstall / ablate）必须都走这里：只在一处逐条报告，等于
+// 让同一个隐形在另外两处复活。
 func (a *App) printPrunedManifestKeys(pruned []string, header string, notes ...string) {
 	fmt.Fprintf(a.Stdout, "%s\n", header)
 	for _, p := range pruned {
@@ -635,28 +596,19 @@ func (a *App) printPrunedManifestKeys(pruned []string, header string, notes ...s
 	}
 }
 
-// pruneNotes 组出剪枝的注记：把「`.specrune/` 之内」与「之外」两组条目各自的
-// 后果分开说，且每组只在非空时出现。
+// pruneNotes 组出剪枝的注记：把「`.specrune/` 之内」与「之外」两组各自的后果
+// 分开说，且每组只在非空时出现。
 //
-// 为什么必须分开说：剪掉一条 `.specrune/` 下的键，撤掉的只是「这是本工具生成的」
-// 这句声明——**文件照样会走**（uninstall 整树删除、ablate 搬进恢复事务）；而
-// `.specrune/` 之外那几条的磁盘副本确实原地保留。两句话方向完全相反，混成一句
-// 通用文案必然对其中一组是**假的**。用户读 dry-run 正是为了判断「哪些东西我得
-// 先抢救」，一句假话足以让他错过唯一一次警告。
+// 必须分开说：剪掉 `.specrune/` 下的键撤掉的只是「这是本工具生成的」这句声明——
+// 文件照样会走（uninstall 整树删除、ablate 搬进恢复事务）；而 `.specrune/` 之外那
+// 几条的磁盘副本确实原地保留。两句话方向相反，混成一句必然对其中一组是假的。
 //
-// 为什么每组都要按需出现：只无条件地说「磁盘上的副本原地保留」，一次只剪掉
-// `.specrune/` 侧条目的剪枝会让人在那半句上停住，而它对这一批一个都不适用。
+// workflowConsequence 是本次命令对整个 `.specrune/` 的处置措辞：update 不碰、
+// uninstall 删、ablate 搬，三个命令的处置不同。update 侧的注记对两组都成立，
+// 所以它不调本函数。
 //
-// workflowConsequence 是本次命令对整个 `.specrune/` 的处置措辞，由调用点给：三个
-// 命令的处置根本不同（update 压根不碰、uninstall 删、ablate 搬），写成一句通用
-// 文案必然对其中一个是假的。update 侧的注记本来就对两组都成立（它既不写出也不
-// 删除任何一侧），所以它不调本函数。
-//
-// 措辞的硬约束：**只说「当前版本不再认领」，不说「本工具从没生成过」**。判据答不了
-// 后者——它只知道「不在当前分发的资产表里，也不在待执行迁移的源之下」，而一个更早
-// 版本写过、后来停分发的文件同样落进这个差集（`specrune-channel` 那批就是）。
-// 说「从没生成过」是在拿判据证明不了的事实当结论，那正是 R2 要消灭的那类措辞。
-// 真正被证明的只有一件事：这些路径本工具**现在**不写入、不生成。
+// 措辞硬约束：**只说「当前版本不再认领」，不说「本工具从没生成过」**——判据答不了
+// 后者（更早版本写过、后来停分发的文件同样落进这个差集）。
 func pruneNotes(pruned []string, workflowConsequence string) []string {
 	underWorkflow, outside := 0, 0
 	for _, p := range pruned {
@@ -730,23 +682,14 @@ func (a *App) printChangeSummary(changes *trellis.ChangeAnalysis, root string) {
 	}
 	// 差集报告的措辞只能陈述清单事实，不能替清单断言所有权。
 	//
-	// 「清单里有一条」≠「本工具写过它」：`InitializeHashes` 对 `.specrune/` 是
-	// 无差别递归扫描，从不进 hashExcludePatterns 的文件——哪怕本工具从没写过
-	// ——也会被登记成「受管」。所以「本工具曾写入 / 曾分发」对这类条目是**假的**。
-	// 「被你删除」同样错：用户会去找一个自己没做过的操作。
+	// 「清单里有一条」≠「本工具写过它」：`InitializeHashes` 对 `.specrune/` 是无差别
+	// 递归扫描，被登记成「受管」不等于本工具写过。所以「本工具曾写入 / 曾分发」对
+	// 这类条目是假的；「被你删除」同样错，用户会去找一个自己没做过的操作。
 	//
-	// `·` 与剪枝逐条列表（printPrunedManifestKeys）同标记，两个来源不重叠：
-	// `cmdUpdate` 先剪枝、并把剪完的清单交给 `AnalyzeChanges`，所以进到这里的键
-	// 只可能是剪枝**判为可追溯**的那批（在资产表里，或在待执行迁移的源之下）。
-	// 而这两类都已被 `collectUndistributed` 各自的排除项挡掉（前者仍在 templates
-	// 里，或被 update.skip 命中；后者命中 pathUnderAnyRoot）。
-	//
-	// 也就是说这个块在 update 链路上**恒为空**（实测：`.specrune/` 与平台侧各一条
-	// 不可追溯条目跑一轮 update --dry-run，块出现 0 次，两条各被报 1 次）。
-	// 留着它不是为了「还能报点什么」，而是当**两个判据漂移的告警器**：一旦它
-	// 非空，就说明剪枝与差集对同一个键给出了矛盾结论——那正是本文件开头引用的
-	// 「一个机制两处各写一遍」纪律要防的故障。`TestRepoManifestHasNoUndistributed-
-	// Entries` 直接拿真实清单 × `collectUndistributed` 守住这个函数本身。
+	// `·` 与 printPrunedManifestKeys 同标记。两个来源不重叠：`cmdUpdate` 先剪枝再把
+	// 剪完的清单交给 `AnalyzeChanges`，所以这个块在 update 链路上**恒为空**。留着它
+	// 是当**两个判据漂移的告警器**——一旦非空，就说明剪枝与差集对同一个键给出了矛盾
+	// 结论。`TestRepoManifestHasNoUndistributedEntries` 拿真实清单守住这个函数本身。
 	if len(changes.NoLongerDistributed) > 0 {
 		fmt.Fprintln(a.Stdout, "  清单登记为受管、当前版本不再分发：")
 		for _, f := range changes.NoLongerDistributed {
@@ -771,10 +714,6 @@ func (a *App) printChangeSummary(changes *trellis.ChangeAnalysis, root string) {
 		fmt.Fprintln(a.Stdout)
 	}
 }
-
-// =============================================================================
-// uninstall
-// =============================================================================
 
 func (a *App) cmdUninstall(args []string) error {
 	flags := parseArgs(args, "yes", "dry-run", "help", "h")
@@ -811,10 +750,8 @@ func (a *App) cmdUninstall(args []string) error {
 		return perr
 	}
 	if len(prune.Pruned) > 0 {
-		// 注记里「原地保留」只对 `.specrune/` 之外那几条成立，`.specrune/` 里那几条
-		// 照样会被整树删掉——pruneNotes 按两组分开说。措辞刻意是「本工具不写入，
-		// 也不生成它们」而不是「本工具从没写过」：已停分发的平台模板
-		// （`specrune-channel` 那批）本工具确实写过，只是不再认领。
+		// 注记里「原地保留」只对 `.specrune/` 之外那几条成立，里面那几条照样会被整树
+		// 删掉——pruneNotes 按两组分开说，这里的处置句只补 uninstall 那一半。
 		header := fmt.Sprintf("  已剪掉 %d 条不可追溯清单条目：", len(prune.Pruned))
 		if dryRun {
 			header = fmt.Sprintf("  将剪掉 %d 条不可追溯清单条目（dry-run 不写盘）：", len(prune.Pruned))
@@ -877,15 +814,13 @@ func (a *App) cmdUninstall(args []string) error {
 	fmt.Fprintf(a.Stdout, "\n已卸载：删除 %d 个文件，修改 %d 个文件，移除 %d 个目录。\n",
 		summary.DeletedFiles, summary.ModifiedFiles, summary.DeletedDirs)
 
-	// 家目录受管块在仓库清理**之后**擦除：仓库是主 uninstall 面，家目录是
-	// 宿主挂载面——主面失败时（上面的闸门/错误路径）不该动用户的
-	// cordis.patch.yml。best-effort，失败不回滚仓库删除。
+	// 家目录受管块在仓库清理**之后**擦除：仓库是主 uninstall 面，家目录是宿主
+	// 挂载面——主面失败时不该动用户的 cordis.patch.yml。best-effort，失败不回滚。
 	done, failed := trellis.ScrubHomeManagedFiles()
 	for _, mod := range done {
 		fmt.Fprintf(a.Stdout, "已擦除家目录受管块：%s（%s）\n", mod.PosixPath, mod.Reason)
 	}
-	// dry-run 承诺过「将擦除」的条目执行时无声跳过 = 假成功（guides
-	// failure-mode §4c）——失败必须点名，让用户知道宿主可能还挂着插件。
+	// dry-run 承诺过「将擦除」的条目执行时无声跳过 = 假成功——失败必须点名。
 	for _, f := range failed {
 		fmt.Fprintf(a.Stderr, "警告：家目录受管块擦除失败——%s（宿主可能仍挂载 SpecRune 插件，请手查）\n", f)
 	}
@@ -973,10 +908,6 @@ func (a *App) printUninstallPlan(root string, plan *trellis.ManagedRemovalPlan) 
 	fmt.Fprintln(a.Stdout)
 }
 
-// =============================================================================
-// ablate
-// =============================================================================
-
 func (a *App) cmdAblate(args []string) error {
 	flags := parseArgs(args, "yes", "dry-run", "help", "h")
 	// 短路在建立消融事务（StageAblationTransaction 会搬走整个 .specrune）之前。
@@ -1029,13 +960,9 @@ func (a *App) cmdAblate(args []string) error {
 		return prerr
 	}
 	if len(prune.Pruned) > 0 {
-		// ablate 的剪枝恒为 Persist=false，所以「在内存里」这句限定必须留着：
-		// 它是用户判断「清单有没有被改」的唯一依据。
-		// 与 uninstall 侧同一处诚实性要求：剪掉的 `.specrune/` 条目照样会随整棵
-		// 目录被搬进恢复事务，所以「原地保留」那句必须被例外限定。差别在于
-		// ablate 是**搬**不是删——用户读这份计划是为了知道 restore 能不能把
-		// 东西拿回来，说成「被删除」会让一份可逆的操作看起来不可逆。
-		// 「清单文件本身也不改」是 ablate 独有的事实（剪枝恒为 Persist=false），
+		// ablate 的剪枝恒为 Persist=false，「在内存里」这句限定是用户判断「清单有没有
+		// 被改」的唯一依据。处置句必须说「搬」而不是「删」——用户读这份计划是为了
+		// 知道 restore 能不能把东西拿回来。「清单文件本身也不改」是 ablate 独有的事实，
 		// 所以放在调用点而不是 pruneNotes 里。
 		notes := append(
 			pruneNotes(prune.Pruned,
@@ -1370,10 +1297,6 @@ func applyAblationPlan(projectRoot string, plan *trellis.ManagedRemovalPlan, pru
 	}
 	return nil
 }
-
-// =============================================================================
-// restore
-// =============================================================================
 
 func (a *App) cmdRestore(args []string) error {
 	flags := parseArgs(args, "yes", "dry-run", "help", "h")
