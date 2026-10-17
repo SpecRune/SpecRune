@@ -80,27 +80,11 @@ const (
 const DeveloperHint = "  或者设置环境变量 " + EnvDeveloper + "=<你的名字>。\n" +
 	"  注意：`.specrune/.developer` 是 gitignore 的——git worktree 不会继承它。"
 
-// FindRepoRoot 从 start 向上寻找包含 `.specrune/` 的目录。
+// FindRepoRoot 从 start 向上寻找包含 `.specrune/` 的目录，找不到时返回 start。
 //
-// 找不到时返回 start（而不是报错），与上游一致：非 Trellis 项目下
-// 各命令会各自给出更具体的提示。
-//
-// 两个必须守住的边界，都与上游 `paths.get_repo_root` 逐条对应：
-//
-//  1. **绝不返回文件系统根**。上游的循环条件是 `while current != current.parent`，
-//     走到 `C:\`（或 `/`）时循环直接结束，根目录压根不作为候选参与判定，随后
-//     回退到 `Path.cwd()`。早先本函数的实现是在 `parent == cur` 时 `return cur`，
-//     于是「在一个还没初始化的目录里跑 init」会一路退到 `C:\` 并如实返回它——
-//     init 据此把 `.specrune/` 和 `.pi/` 写进了盘根。这是个静默的破坏性缺陷：
-//     命令退出码是 0，输出还写着「已初始化: C:\」。
-//
-//  2. **回退目标是起点，不是停下的那一层**。两者在「逐级向上找到根」的场景里
-//     必然不同，写错就等于把根目录当成仓库根交给调用方。
-//
-// 另外做了 best-effort 的符号链接解析，对齐上游的 `Path.resolve()`：Windows 上
-// 目录联接（junction）会让同一棵树有两个字面路径，进而让会话键、仓库注册表里
-// 出现重复条目。解析失败就退回原路径——路径不存在时 EvalSymlinks 会报错，而
-// 「不存在的路径」正是 init 的常规输入。
+// 两个必须守住的边界（对应上游 paths.get_repo_root）：绝不返回文件系统根，且
+// 走到根时回退到起点而非根。二者写错都曾让 init 把 `.specrune/` 写进盘根。
+// 另做 best-effort 的符号链接解析，避免 Windows junction 产生重复的会话键。
 func FindRepoRoot(start string) string {
 	if start == "" {
 		start, _ = os.Getwd()
@@ -118,7 +102,6 @@ func FindRepoRoot(start string) string {
 	for {
 		parent := filepath.Dir(cur)
 		if parent == cur {
-			// 到达文件系统根。上游此处不检查、直接回退到起点。
 			return origin
 		}
 		if info, err := os.Stat(filepath.Join(cur, DirWorkflow)); err == nil && info.IsDir() {
@@ -128,12 +111,8 @@ func FindRepoRoot(start string) string {
 	}
 }
 
-// NormalizeRepoRoot 把仓库根归一到真实形态：EvalSymlinks 之后，在大小写
-// 不敏感卷（darwin/windows）上再逐段大小写归一。EvalSymlinks 不纠正
-// 大小写——以别名形态（如小写 specrune，真名 SpecRune）cd 进仓库时，
-// 进入形态会原样穿透全链路，落盘路径（底单/快照）与 canonical 路径的
-// 字符串对账在形态漂移时静默失配。linux 大小写敏感，跳过第二步。
-// 路径段不存在时保留字面段（容忍「init 时目录还不存在」）。
+// NormalizeRepoRoot 把仓库根归一到真实形态，并在大小写不敏感卷上逐段纠正大小写。
+// EvalSymlinks 不纠正大小写，别名形态 cd 进来会让落盘路径与 canonical 路径静默失配。
 func NormalizeRepoRoot(root string) string {
 	if root == "" {
 		return root
@@ -148,9 +127,7 @@ func NormalizeRepoRoot(root string) string {
 	return caseCorrectPath(resolved)
 }
 
-// caseCorrectPath 逐段纠正路径大小写：每段在已归一前缀下用 ReadDir 找
-// EqualFold 的真实目录名。大小写不敏感卷上不可能存在两个互为 EqualFold
-// 的目录项，所以首个匹配即唯一。段缺失（不存在/父目录不可读）保留字面段。
+// caseCorrectPath 逐段纠正路径大小写，段缺失时保留字面段。
 func caseCorrectPath(p string) string {
 	p = filepath.Clean(p)
 	sep := string(filepath.Separator)
@@ -165,7 +142,6 @@ func caseCorrectPath(p string) string {
 	return cur
 }
 
-// caseLookupDir 在 dir 里找与 name 大小写不敏感等值的真实目录项名。
 func caseLookupDir(dir, name string) string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -182,13 +158,8 @@ func caseLookupDir(dir, name string) string {
 // WorkflowDir 返回 `.specrune` 的绝对路径。
 func WorkflowDir(repoRoot string) string { return filepath.Join(repoRoot, DirWorkflow) }
 
-// IsFilesystemRoot 判断 p 是否为文件系统根（Windows 的 `C:\`、POSIX 的 `/`）。
-//
-// 存在的唯一目的是给破坏性写入加一道闸门。`FindRepoRoot` 已经不会返回根目录，
-// 但「把 `.specrune/` 铺进 `C:\`」这种事的代价是不可逆的，值得用两行代码挡住第二次。
-//
-// 先绝对化再判断：否则 `.` 这种相对路径会被 Clean 成 `.`，而 `Dir(".") == "."`，
-// 于是当前目录被误判成盘根，init 直接拒绝服务。
+// IsFilesystemRoot 判断 p 是否为文件系统根。必须在 Clean 之前绝对化，
+// 否则 `.` 会被误判成盘根。
 func IsFilesystemRoot(p string) bool {
 	abs, err := filepath.Abs(p)
 	if err != nil {
@@ -293,12 +264,8 @@ func NormalizeTaskRef(ref string) string {
 	return ref
 }
 
-// ResolveTaskRef 把任务引用解析为绝对路径，并保证不逃出仓库。
-//
-// 这是唯一的收敛点：所有读取活跃任务的路径都要经过这里。
-// 上游在此处修过一个真实漏洞——引用会经过会话指针往返，`..` 段
-// 得以存活，于是 `task.py start .specrune/tasks/../../../elsewhere`
-// 既能改写外部目录的 task.json，又会把它的文件喂给模型。
+// ResolveTaskRef 把任务引用解析为绝对路径，并保证不逃出仓库。所有读取活跃任务的
+// 路径都要经过这里：引用会经会话指针往返，`..` 段得以存活。
 func ResolveTaskRef(ref, repoRoot string) (string, error) {
 	norm := NormalizeTaskRef(ref)
 	if norm == "" {
@@ -324,11 +291,8 @@ func ResolveTaskRef(ref, repoRoot string) (string, error) {
 	}
 	resolved, err := filepath.EvalSymlinks(candidate)
 	if err != nil {
-		// 不存在也允许（创建任务时需要），退化为字面路径。基准换到
-		// realRoot：root 前缀含符号链接时（如 macOS 的 /var）字面量
-		// 路径与 realRoot 分家，仓库内路径会被 within 误判成逃逸。
-		// 绝对引用可能不带 root 前缀（物理形式），换不了基准，但清洗
-		// 不能丢——脏路径会外泄给调用方。
+		// 不存在也允许（创建任务时需要）。基准换到 realRoot，否则含符号链接的
+		// root 前缀会让仓库内路径被误判成逃逸。
 		resolved = filepath.Clean(candidate)
 		if rest, ok := strings.CutPrefix(candidate, root+string(filepath.Separator)); ok {
 			resolved = filepath.Join(realRoot, rest)
@@ -338,8 +302,8 @@ func ResolveTaskRef(ref, repoRoot string) (string, error) {
 	if within(resolved, realRoot) {
 		return resolved, nil
 	}
-	// `.specrune` 本身可能是指向外部的符号链接（上游 #567）：
-	// 此时 workflow 目录的真实位置是第二个合理的包含基准。
+	// `.specrune` 本身可能是指向外部的符号链接（上游 #567）：此时 workflow
+	// 目录的真实位置是第二个合理的包含基准。
 	realWorkflow := realRoot
 	if w, err := filepath.EvalSymlinks(WorkflowDir(root)); err == nil {
 		realWorkflow = w
@@ -350,29 +314,13 @@ func ResolveTaskRef(ref, repoRoot string) (string, error) {
 	return "", fmt.Errorf("任务引用逃出了仓库范围: %s", ref)
 }
 
-// resolveForContainment 把路径落地成真实位置，供「包含判定」使用。
+// resolveForContainment 把路径落地成真实位置供包含判定：先 Abs，再 EvalSymlinks，
+// 最后才做词法比较。
 //
-// 规则不是「路径包含」，而是「**先取绝对路径，再解析符号链接，最后词法包含**」：
-// `.specrune` 本身可能指向仓库外的共享存储（上游 #567），不解析就等于拿
-// 链接名去比真实位置，结论必错。
+// Abs 必须先于 Eval：EvalSymlinks 对相对路径返回相对结果，先解析会把相对形态递给
+// within，导致仓库内的路径被判成越界。锁住这条的是 TestPathWithinResolvesBeforeComparing。
 //
-// **「Abs 先于 Eval」是契约，调换顺序就是回归。** `filepath.EvalSymlinks`
-// 对相对路径会返回**相对**结果（实测 `EvalSymlinks("root/sub")` == `"root\sub"`）。
-// 于是「先解析后取绝对」会把相对形态原样递给 `within`，与绝对形态的 root
-// 一比必然 false——把一个真实在仓库内的路径判成越界。2026-10-06 差分实测：
-// 调换前 `pathWithin("root/sub", <绝对 root>)` 为 false，调换后为 true，
-// 而本函数**改之前的** `pathWithin`（Abs 先于 Eval）返回 true。
-// 锁住这条的是 `TestPathWithinResolvesBeforeComparing`。
-//
-// `pathWithin` 与 `relWithin` 曾各写一份「Abs + EvalSymlinks 两侧」的样板，
-// 是同一条规则的两次实现，故收敛到此处。
-//
-// 「解析不了」的退路是常态而非异常：创建任务时目标路径还没建出来，
-// `EvalSymlinks` 必然报错。退路解析**最深的存在祖先**、剩余尾段原样拼回，
-// 因此仍然落在物理形态上——「整段退回词法 Abs，两侧都退时判定自洽」的
-// 前提在「一侧存在、一侧不存在」时破裂（rename 的 newDir 还没建而 repoRoot
-// 已在），词法退路会与已物理化的一侧形态分叉，`Rel` 拼出向上穿越的乱串
-// （2026-10-07 实证：rename 的 newRel 以乱串落盘进 jsonl）。
+// 解析失败（目标尚未创建）时递归解析最深的存在祖先，剩余尾段原样拼回。
 func resolveForContainment(p string) string {
 	a, err := filepath.Abs(p)
 	if err != nil {
@@ -387,20 +335,11 @@ func resolveForContainment(p string) string {
 	return filepath.Join(resolveForContainment(filepath.Dir(a)), filepath.Base(a))
 }
 
-// within 判定 path 是否**词法上**位于 root 之内，**不解析符号链接**。
+// within 判定 path 是否词法上位于 root 之内，不解析符号链接。
 //
-// 规则：两侧各自 Clean（Windows 上折叠大小写）后，path 等于 root，
-// 或以 root + 分隔符开头。纯字符串前缀判定。
-//
-// **它与 `withinPath` 不是同一条规则，不要合并**（判据见
-// `TestWithinAndWithinPathDifferOnDotDotPrefixedSegment`）：
-// 本函数把「某段以 `..` 开头」当作合法段名（`/repo/..foo` 算在 `/repo` 内），
-// 而 `withinPath` 判它越界。差别真实存在且方向相反，不是写法差异——
-// `managedremoval.go` 的删除授权闸门依赖 `withinPath` 的严格语义，
-// 放宽它等于让一条外来清单里的 `..foo` 段获得删除授权。
-//
-// 调用点必须自己保证传入的是该判定该用的形态：想要「解析链接后」，
-// 先过 `resolveForContainment`。
+// 不要与 withinPath 合并：本函数允许「以 .. 开头」的段名（`/repo/..foo` 算在内），
+// withinPath 判它越界。managedremoval.go 的删除授权闸门依赖后者更严的语义。
+// 需要「解析链接后」的语义请先过 resolveForContainment。
 func within(path, root string) bool {
 	normPath := normForCompare(path)
 	normRoot := normForCompare(root)

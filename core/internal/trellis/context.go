@@ -13,14 +13,9 @@ import (
 	"time"
 )
 
-// =============================================================================
-// 注入预算
-// =============================================================================
-
 // Budget 跟踪已经写入子代理上下文的累计字节数。
 //
-// `MaxTotal <= 0` 表示无上限——与上游一致，让「关掉预算」是一个可表达的
-// 配置，而不是一个魔法大数。
+// MaxTotal <= 0 表示无上限——让「关掉预算」是一个可表达的配置，而不是一个魔法大数。
 type Budget struct {
 	MaxTotal int
 	Used     int
@@ -39,8 +34,7 @@ func (b *Budget) Add(size int) { b.Used += size }
 
 // TruncateUTF8 把 data 截到至多 cap 字节，且不切断 UTF-8 多字节序列。
 //
-// `cap <= 0` 表示不限制。切断序列会让解码产生替换字符，注入到 prompt 里
-// 就是一段损坏的规范——比截断本身更糟。
+// cap <= 0 表示不限制。切断序列会让解码产生替换字符，注入到 prompt 里就是一段损坏的规范。
 func TruncateUTF8(data []byte, cap int) []byte {
 	if cap <= 0 || len(data) <= cap {
 		return data
@@ -71,9 +65,8 @@ func TruncateUTF8(data []byte, cap int) []byte {
 	default:
 		seqLen = 1
 	}
-	// 首字节的完整序列结束位置。此前在「序列恰好放下」时只返回到首字节
-	// 为止（`truncated[:i]`），丢掉其后**已存在的续字节**，产出非法 UTF-8
-	// ——注入到 prompt 里的规范变成乱码（比截断本身更糟）。
+	// 首字节的完整序列结束位置。回退到首字节为止（truncated[:i]）会丢掉其后已存在的
+	// 续字节，产出非法 UTF-8。
 	end := (i - 1) + seqLen
 	if end > len(truncated) {
 		// 完整序列没放下：连首字节一起丢掉。
@@ -136,10 +129,6 @@ func indexNotice(path string, size int, reason string) string {
 	return fmt.Sprintf("[Trellis: not inlined (total context limit reached) — %s (%d bytes): %s]", path, size, reason)
 }
 
-// =============================================================================
-// 候选条目
-// =============================================================================
-
 // candidate 是一条候选注入来源。
 type candidate struct {
 	// Rel 是仓库相对 POSIX 路径
@@ -162,24 +151,18 @@ type materialized struct {
 	Original  int
 	Truncated bool
 	Count     int // 目录型条目实际展开的文件数
-	// Inlined 表示正文是否真的写进了 Block。二进制文件与「总预算耗尽、仅保留
-	// 索引行」两种情形为 false——它们仍出现在 Block 里（作为说明/索引行），但不含
-	// 正文，必须在快照里如实计为 Dropped（req:injection-chain#injection-snapshot）。此前靠字符串前缀嗅探判定，
-	// 而 Block 以 "=== … ===" 开头，判断永不命中，两类都错记成了 Entries。
+	// Inlined 表示正文是否真的写进了 Block。二进制文件与「总预算耗尽、仅保留索引行」两种
+	// 情形为 false——它们仍出现在 Block 里（作为说明/索引行），必须在快照里如实计为
+	// Dropped（req:injection-chain#injection-snapshot）。
 	Inlined bool
 	// DropReason 是未内联的原因，仅在 Inlined=false 时有效。
 	DropReason string
-	// Warning 承载「本该写进块、但预算放不下而只能降级到 res.Warnings」的
-	// 事实（二进制索引行 / 候选索引行 / 目录超限裁决三类 notice）。
-	// Block 为空时表示该块未进入 parts；Warning 非空时由父循环并入
-	// res.Warnings——notice 的可见性必须保留（fail-visible），但绝不顶穿
-	// max_total_bytes（req:backend/injection-chain#byte-budget-table 的硬顶契约）。
+	// Warning 承载「本该写进块、但预算放不下而只能降级到 res.Warnings」的事实（二进制
+	// 索引行 / 候选索引行 / 目录超限裁决三类 notice）。Block 为空表示该块未进入 parts；
+	// Warning 非空时由父循环并入 res.Warnings——notice 的可见性必须保留（fail-visible），
+	// 但绝不顶穿 max_total_bytes（req:backend/injection-chain#byte-budget-table 的硬顶契约）。
 	Warning string
 }
-
-// =============================================================================
-// 编译
-// =============================================================================
 
 // CompileParams 是上下文编译的输入。
 type CompileParams struct {
@@ -214,9 +197,8 @@ type CompileResult struct {
 	Entries []SnapshotEntry
 	Dropped []DroppedEntry
 
-	// Stable 表示本次注入块与上一次（同任务同角色）逐字节相同。
-	// 这一项直接对应「前缀缓存是否还活着」——systemPrompt 从 byte 0 起失效，
-	// 所以任何一个字节的变化都要能让上层看见。
+	// Stable 表示本次注入块与上一次（同任务同角色）逐字节相同——直接对应「前缀缓存是否
+	// 还活着」，systemPrompt 从 byte 0 起失效。
 	Stable             bool
 	PreviousSnapshotID string
 	Hash               string
@@ -239,19 +221,15 @@ const maxDirectoryFiles = 20
 
 // blockSep 是注入块之间分隔符 `"\n\n"` 的字节数。
 //
-// `res.Bytes` 是 `len(strings.Join(parts, "\n\n"))` 的直接度量，分隔符真实占字节。
-// 每个 part 记 `len(block)+blockSep` 是保守的（首块多记 2 字节），换来
-// `res.Bytes <= max_total_bytes` 的严格成立——只给块本身记账会漏掉
-// `2×(N-1)` 字节，在「候选多、预算小」的场景里足以逐条顶穿上限
-// （审计实测：候选 38、`max_total_bytes=900` 时 `res.Bytes=6106`）。
+// res.Bytes 是 len(strings.Join(parts, "\n\n")) 的直接度量，分隔符真实占字节。每个 part
+// 记 len(block)+blockSep 是保守的（首块多记 2 字节），换来 res.Bytes <= max_total_bytes
+// 严格成立：只给块本身记账会漏掉 2×(N-1) 字节，在「候选多、预算小」时足以顶穿上限。
 const blockSep = 2
 
 // CompileContext 编译一个角色所需的注入上下文。
 //
-// 与上游的关键差异不在「注入了什么」，而在「为什么没注入」：上游把被裁掉
-// 的候选完全丢掉，规范没进 prompt 时只能靠猜。这里每一条候选都带一个明确的
-// 取舍结论（Entries / Dropped），于是「子代理说没看到某规范」这类问题
-// 可以从产物直接读出原因，而不是去读 1200 行 hook 源码。
+// 每条候选都带一个明确的取舍结论（Entries / Dropped），而不只是「注入了什么」：
+// 规范没进 prompt 时，故障原因可以直接从产物读出。
 func CompileContext(p CompileParams) (*CompileResult, error) {
 	start := time.Now()
 	repoRoot := p.RepoRoot
@@ -273,8 +251,8 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		return nil, fmt.Errorf("未知的子代理角色 %q（可选：implement / check / research）", p.Agent)
 	}
 
-	// 规范索引未建立时，唯一合理的回答是明确的「尚未初始化」，
-	// 而不是一个空块——空块会让子代理以为「这个项目没有规范」。
+	// 规范目录不存在时要明说「尚未初始化」，而不是返回空块——空块会让子代理以为这个项目
+	// 没有规范。
 	if info, statErr := os.Stat(WorkflowDir(repoRoot)); statErr != nil || !info.IsDir() {
 		return nil, fmt.Errorf("这不是一个 Trellis 项目：%s 不存在。\n  先运行 specrune init 初始化。", WorkflowDir(repoRoot))
 	}
@@ -324,15 +302,13 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	}
 
 	var cands []candidate
-	// manifestWarnings 单独留一份：它要进 prompt 正文（见下方），而
-	// res.Warnings 只走 stderr——子代理读不到 stderr。
+	// 单独留一份：manifestWarnings 要进 prompt 正文，而 res.Warnings 只走 stderr——
+	// 子代理读不到 stderr。
 	var manifestWarnings []string
 	if agent == "research" {
-		// 两本账闭环（req:injection-chain#research-package-priority）：未显式声明优先包（nil）时，采用本任务最近
-		// 一张派发底单的有效集——dispatch 落账与 compile 消账共用同一份
-		// 信号，派发命令只要带 --task（三平台扩展现状如此）就自动闭环。
-		// 显式 --package 优先，底单不覆盖人的决定；采用来源必须出声
-		// （Warnings），静默加权等于让对账失真。
+		// 两本账闭环（req:injection-chain#research-package-priority）：优先包为 nil（未显式声明）时
+		// 采用本任务最近一张派发底单的有效集。显式 --package 优先，底单不覆盖人的决定；
+		// 采用来源必须进 Warnings——静默加权等于让对账失真。
 		if p.PriorityPkgs == nil {
 			if pkgs, recRel := latestDispatchPriority(repoRoot, taskDir); len(pkgs) > 0 {
 				p.PriorityPkgs = pkgs
@@ -355,9 +331,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		}
 		cands = researchCandidates(repoRoot, priority)
 	} else if taskDir != "" {
-		// 告警必须收下：readManifest 刻意构造了「清单不存在」与「读取失败」
-		// 两种不同的失败（见其 428/430 行），丢弃返回值等于把它们一起丢进
-		// 地板——子代理只会以为自己拿到了完整的规范上下文（上游 #573 的教训）。
+		// 告警必须收下：丢弃它们，子代理只会以为自己拿到了完整的规范上下文。
 		manifestEntries, warns := readManifest(repoRoot, taskDir, agent)
 		res.Warnings = append(res.Warnings, warns...)
 		manifestWarnings = warns
@@ -387,10 +361,8 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	for _, c := range cands {
 		items := materializeCandidate(repoRoot, c, budget, maxFile, maxArtifact)
 		if len(items) == 0 {
-			// 记录淘汰原因，而不是静默丢弃。**不能用清单里声明的 reason**：
-			// 那是「为什么选中它」，不是「为什么没注入」。路径打错时沿用声明
-			// 理由会把一次故障显示成「精心挑选」，而 Dropped 的唯一用途就是
-			// 回答「为什么某条规范没被注入」。
+			// 记录淘汰原因，而不是静默丢弃。不能用清单里声明的 reason——那是「为什么选中
+			// 它」，不是「为什么没注入」；沿用它会把一次路径打错显示成「精心挑选」。
 			res.Dropped = append(res.Dropped, DroppedEntry{
 				File:   c.Rel,
 				Reason: materializeFailureReason(repoRoot, c),
@@ -410,12 +382,10 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 				})
 			} else {
 				// req:sessions-memory#worktree-path-behavior：卡锚定的 rev 落后 HEAD 时，警告写进注入块首段——
-				// 「过期」不可能不被看见。重核动作仍归 agent，core 只做
-				// 提示词覆盖不了的版本差计算。
+				// 「过期」不可能不被看见。重核动作仍归 agent。
 				if notice := researchStaleNotice(repoRoot, m, headOf); notice != "" {
-					// 预算护栏：notice 是在物化判定之后加的账，无条件插入
-					// 会顶穿 max_total_bytes——放不下时降级为 res.Warnings，
-					// fail-visible 但不破顶。
+					// notice 是物化判定之后加的账，无条件插入会顶穿 max_total_bytes；
+					// 放不下时降级为 res.Warnings（fail-visible 但不破顶）。
 					if budget.HasRoom(len(notice) + 1) {
 						m.Block = insertAfterHeader(m.Block, notice)
 						m.Bytes += len(notice) + 1
@@ -435,8 +405,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 					Truncated: m.Truncated,
 				})
 			}
-			// notice 放不下时物化函数把 Block 留空并给出一条 Warning：块不进
-			// parts，事实进 Warnings——notice 的可见性保留，但绝不顶穿上限。
+			// 物化函数把 Block 留空并给出一条 Warning 时：块不进 parts，事实进 Warnings。
 			if m.Warning != "" {
 				res.Warnings = append(res.Warnings, m.Warning)
 			}
@@ -446,18 +415,17 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		}
 	}
 
-	// 清单读不到必须说进 prompt 本身：stderr 的告警进不了任何会话（上游 #573
-	// 的真实教训）。而这一条不能由下面的「没有条目」分支代劳——清单缺失时
-	// 任务产物（prd/design/implement）通常照常注入，Entries 非空，分支不触发，
-	// 子代理看到的是一份「看起来完整」的上下文，完全看不出规范清单根本没读到。
+	// 清单读不到必须说进 prompt 本身（stderr 的告警子代理看不见）。这一条不能交给下面
+	// 的「没有条目」分支：清单缺失时任务产物通常照常注入、Entries 非空，子代理看到的
+	// 会是一份「看起来完整」的上下文。
 	if len(manifestWarnings) > 0 {
 		parts = append([]string{fmt.Sprintf(
 			"[Trellis] 规范清单**未能读取**，本次只注入了任务产物上下文，没有注入任何"+
 				"清单里挑选的规范/研究条目。原因：%s", strings.Join(manifestWarnings, "；"))}, parts...)
 	}
 
-	// 清单为空时把这件事说进 prompt 本身：stderr 的告警进不了任何会话
-	// （上游 #573 的真实教训），子代理只会以为规范上下文是完整的。
+	// 清单为空时同样说进 prompt 本身：stderr 的告警子代理看不见，否则它会把一份空上下文
+	// 当成完整的规范上下文。
 	if agent != "research" && countManifestEntries(res.Entries) == 0 {
 		if len(res.Entries) == 0 {
 			parts = append([]string{fmt.Sprintf(
@@ -502,9 +470,9 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		Block:   res.Block,
 		Entries: res.Entries,
 		Dropped: res.Dropped,
-		// 告警随记录一起落盘：「这次编译出过什么问题」必须在事后仍可回答。
+		// 告警随记录一起落盘：「这次编译出过什么问题」必须事后仍可回答。
 		Warnings: res.Warnings,
-		// 记录三个预算上限，让「为什么被截断」在事后可复算
+		// 三个预算上限随记录落盘，让「为什么被截断」事后可复算。
 		Limits: map[string]int{
 			"maxFileBytes":     maxFile,
 			"maxArtifactBytes": maxArtifact,
@@ -574,24 +542,16 @@ func readManifest(repoRoot, taskDir, agent string) ([]candidate, []string) {
 	return out, nil
 }
 
-// dedupeCandidates 按规范化路径去重，保留**首次**出现的那条。
+// dedupeCandidates 按规范化路径去重，保留首次出现的那条：清单的书写顺序就是人的编排意图，
+// artifact 候选是兜底追加的，被 manifest 条目覆盖才对。
 //
-// 同一份文件可能被收进来两次：清单里手写了一遍、artifactCandidates 又收了一遍，
-// 或同一路径在多行里重复。后果是正文内联两遍并双倍计费——上游 #532 实测过一次
-// 单次注入 1,015,618 字节（约 253,905 tokens）。
+// 同一份文件可能同时来自清单与 artifactCandidates，内联两遍就是双倍计费。
+// 按规范化后的 Rel 去重而不是 real path：去重发生在读文件之前，而 normalizeCandidatePath
+// 已把同一文件的等价写法收敛成同一个 Rel。
 //
-// 按规范化后的 Rel 去重而不是 real path：真实路径要在读文件时才解析得到，
-// 而去重发生在读之前。清单里同一份文件被写成两种等价写法时 normalizeCandidatePath
-// 已把它们收敛成同一个 Rel，那正是需要消掉的重复。
-//
-// 保留首次而非最后一条：清单的书写顺序就是人的编排意图，artifact 候选是兜底
-// 追加的，被 manifest 条目覆盖才是对的。
-//
-// 但产物身份要**并集**而不是随首条丢失：IsArtifact 决定单文件上限走
-// max_artifact_bytes 还是 max_file_bytes（默认 64KB vs 32KB），它是「这个文件
-// 是什么角色」的事实，与它是被清单还是被兜底发现出来的无关。丢掉它会让
-// 「清单里也写了 prd.md」这种最常见的重叠把产物预算悄悄砍半——去重本是为了
-// 少注入一份，不该顺带少注入内容。
+// IsArtifact 要取并集而不是随首条丢失：它决定单文件上限走 max_artifact_bytes 还是
+// max_file_bytes，是「这个文件是什么角色」的事实，与它从哪条路径被发现无关。丢掉它会让
+// 「清单里也写了 prd.md」这种最常见的重叠把产物预算悄悄砍半。
 func dedupeCandidates(cands []candidate) []candidate {
 	if len(cands) < 2 {
 		return cands
@@ -611,12 +571,11 @@ func dedupeCandidates(cands []candidate) []candidate {
 
 // materializeFailureReason 说清「这条候选为什么没能物化成任何注入块」。
 //
-// 清单声明的 reason 回答的是「为什么选中它」，不是「为什么没注入」——两者混用
-// 会把路径打错显示成「精心挑选」，而 Dropped 记录的全部价值就是回答后者
-// （快照契约第 2 问：为什么某个规范没被注入）。
+// 清单声明的 reason 回答的是「为什么选中它」，不是「为什么没注入」——混用会把路径打错
+// 显示成「精心挑选」，而 Dropped 记录的用途就是回答后者。
 //
-// 这里重跑一次读取只为拿到真实错误：materializeFile 读不到时只返回 nil，
-// 不携带原因。代价只落在失败路径上（成功路径一次都不执行）。
+// 这里重跑一次读取只为拿到真实错误：materializeFile 读不到时只返回 nil，不携带原因。
+// 代价只落在失败路径上。
 func materializeFailureReason(repoRoot string, c candidate) string {
 	full := filepath.Join(repoRoot, filepath.FromSlash(c.Rel))
 	info, err := os.Stat(full)
@@ -626,11 +585,8 @@ func materializeFailureReason(repoRoot string, c candidate) string {
 		}
 		return c.Reason + fmt.Sprintf("（无法访问：%v）", err)
 	}
-	// 目录型候选必须单独判：materializeDirectory 的失败点全在 ReadDir 与
-	// 「目录里没有 markdown」上，与文件型的读取失败毫无关系。混用一条路径会
-	// 说反话——空目录会被报成「读取失败：is a directory」（目录其实好得很），
-	// 而「声明成目录的路径其实是个文件」会被报成「未能物化」（真实原因是
-	// 类型不符）。两者都恰好是 W5 要消灭的那类张冠李戴。
+	// 目录型候选必须单独判：它的失败点（ReadDir 失败、目录下没有 markdown、路径其实是文件）
+	// 与文件型的读取失败不同，混用一条路径会说反话。
 	if c.Kind == "directory" {
 		if !info.IsDir() {
 			return c.Reason + "（该路径不是目录，无法展开其中的规范文件）"
@@ -672,10 +628,8 @@ func directoryMarkdown(dir string) ([]string, error) {
 	return mds, nil
 }
 
-// normalizeCandidatePath 把清单里的引用规范化成仓库相对 POSIX 路径。
-//
-// 清单里的路径历史上出现过三种写法（仓库相对、带 `./`、相对 `.specrune/`），
-// 全部收敛到这里，避免下游每处都猜一次基准。
+// normalizeCandidatePath 把清单里的引用规范化成仓库相对 POSIX 路径。清单里出现过三种写法
+// （仓库相对、带 `./`、相对 `.specrune/`），全部收敛到这里，避免下游每处都猜一次基准。
 func normalizeCandidatePath(repoRoot, ref string) string {
 	ref = strings.TrimSpace(strings.ReplaceAll(ref, "\\", "/"))
 	for strings.HasPrefix(ref, "./") {
@@ -762,8 +716,8 @@ func researchCandidates(repoRoot string, priority map[string]bool) []candidate {
 		}
 	}
 	sort.Strings(names)
-	// 每包展开文件级候选：文件筛选复用 directoryMarkdown，保证与 manifest
-	// 声明 directory 时的展开规则一致；index.md 提到首位。
+	// 每包展开文件级候选：文件筛选复用 directoryMarkdown，保证与 manifest 声明 directory
+	// 时的展开规则一致；index.md 提到首位。
 	groups := make([]pkgGroup, 0, len(names))
 	for _, name := range names {
 		mds, merr := directoryMarkdown(filepath.Join(specRoot, name))
@@ -886,8 +840,8 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 		notice := binaryNotice(c.Rel, size, c.Reason)
 		block := "=== " + c.HeaderLabel + " ===\n" + notice
 		if !budget.HasRoom(len(block) + blockSep) {
-			// 预算放不下索引行：内容不进块，事实降级到 Warnings（fail-visible
-			// 但不破顶）；候选裁决仍如实落 Dropped，原因含「预算已耗尽」。
+			// 预算放不下索引行：内容不进块，事实降级到 Warnings（fail-visible 但不破顶），
+			// 候选裁决仍如实落 Dropped。
 			return &materialized{
 				candidate:  c,
 				Original:   size,
@@ -964,9 +918,8 @@ func materializeDirectory(repoRoot string, c candidate, budget *Budget, maxFile,
 	}
 	var out []materialized
 	if len(mds) > maxDirectoryFiles {
-		// 上限截断必须留下裁决记录。被砍掉的文件此前既不在 Entries 也不在
-		// Dropped，读者无从区分「这个目录里就只有这么多规范」与「还有，但被
-		// 上限砍了」——后者是会随上限调整而变化的实质缺失。
+		// 上限截断必须留下裁决记录：否则被砍掉的文件既不在 Entries 也不在 Dropped，读者
+		// 无从区分「目录里就只有这么多」与「还有，但被上限砍了」。
 		omitted := len(mds) - maxDirectoryFiles
 		notice := fmt.Sprintf(
 			"[Trellis] 目录 %s 下共有 %d 个 markdown，上限 %d，只注入了排序后的前 %d 个；"+
@@ -986,8 +939,8 @@ func materializeDirectory(repoRoot string, c candidate, budget *Budget, maxFile,
 				DropReason: verdict,
 			})
 		} else {
-			// 截断裁决本身也放不下：内容不进块，事实降级到 Warnings（裁决仍须
-			// 可见），但上限内的文件继续按截断后的列表逐个走预算。
+			// 截断裁决本身也放不下：内容不进块，事实降级到 Warnings；上限内的文件继续
+			// 按截断后的列表逐个走预算。
 			out = append(out, materialized{
 				candidate:  c,
 				Original:   len(mds),
@@ -1012,18 +965,16 @@ func materializeDirectory(repoRoot string, c candidate, budget *Budget, maxFile,
 }
 
 // isResearchDoc 判定一条候选是否 research 报告（req:sessions-memory#worktree-path-behavior）：路径在
-// .trellis/tasks/<task>/research/ 下的文件。不问来源——manifest 引用、
-// scope 追加、目录展开进来的都算，消费侧只认路径。
+// .specrune/tasks/<task>/research/ 下。不问来源——只认路径。
 func isResearchDoc(rel string) bool {
 	return strings.HasPrefix(rel, DirWorkflow+"/"+DirTasks+"/") &&
 		strings.Contains(rel, "/"+DirResearch+"/")
 }
 
 // researchStaleNotice 按 req:sessions-memory#worktree-path-behavior 判定一份已物化的 research 报告是否过期，
-// 过期则返回注入块内的警告文本；空串表示不标注——无卡（旧格式，
-// doctor 已单独警告）、卡缺 revision、非 git（head 为空串）或锚定的
-// rev 与当前 HEAD 相符（等值或短缩写前缀）。全部 fail-soft：环境问题
-// 与「没写卡」都不是过期。
+// 过期则返回注入块内的警告文本；空串表示不标注——无卡（旧格式）、卡缺 revision、非 git
+// （head 为空串）或锚定的 rev 与当前 HEAD 相符（等值或短缩写前缀）。全部 fail-soft：
+// 环境问题与「没写卡」都不是过期。
 func researchStaleNotice(repoRoot string, m materialized, head func() string) string {
 	if !isResearchDoc(m.Rel) {
 		return ""
@@ -1038,9 +989,8 @@ func researchStaleNotice(repoRoot string, m materialized, head func() string) st
 		return ""
 	}
 	cur := head()
-	// 缩写也算新鲜：卡里的 revision 可能是 HEAD 的缩写形态（手写卡、
-	// 外部工具落盘都常见 7~12 位短 rev），与 HEAD 等值或为其前缀都算
-	// 锚定当前——全量比对会把短 rev 永久误标过期。
+	// 短缩写也算新鲜：卡里常见 7~12 位短 rev，与 HEAD 等值或为其前缀都算锚定当前——
+	// 全量比对会把短 rev 永久误标过期。
 	if cur == "" || cardRev == cur || strings.HasPrefix(cur, cardRev) {
 		return ""
 	}
@@ -1049,16 +999,14 @@ func researchStaleNotice(repoRoot string, m materialized, head func() string) st
 		shortRev(cardRev), shortRev(cur))
 }
 
-// insertAfterHeader 把警告插进注入块标题行之后——警告要出现在报告正文的
-// 第一段，agent 想跳过都跳不掉（req:sessions-memory#worktree-path-behavior 的全部意义）。
+// insertAfterHeader 把警告插进注入块标题行之后：警告要出现在报告正文第一段，agent 想跳过
+// 都跳不掉（req:sessions-memory#worktree-path-behavior 的全部意义）。
 func insertAfterHeader(block, notice string) string {
 	header, rest, _ := strings.Cut(block, "\n")
 	return header + "\n" + notice + "\n" + rest
 }
 
-// shortRev 缩写 rev 到 12 位：警告是给人/agent 扫读的，全 40 位只会把
-// 两个 rev 的对比埋掉。新鲜比对容忍卡侧短缩写（前缀即锚定当前，见
-// researchStaleNotice），缩写在文案里也只有展示意义（req:sessions-memory#worktree-path-behavior）。
+// shortRev 缩写 rev 到 12 位：警告是给人/agent 扫读的，全 40 位会把两个 rev 的对比埋掉。
 func shortRev(rev string) string {
 	if len(rev) > 12 {
 		return rev[:12]
@@ -1068,8 +1016,8 @@ func shortRev(rev string) string {
 
 // readContained 读取文件，并保证它没有通过符号链接逃出仓库。
 //
-// `.specrune` 本身可能是指向仓库外共享存储的软链（上游 #567），
-// 所以它自己的真实位置是第二个合法的包含基准。
+// `.specrune` 本身可能是指向仓库外共享存储的软链，所以它自己的真实位置是第二个合法的
+// 包含基准。
 func readContained(repoRoot, full string) ([]byte, error) {
 	resolved, err := filepath.EvalSymlinks(full)
 	if err != nil {
