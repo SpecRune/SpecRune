@@ -234,7 +234,12 @@ stdin 解码最多 1 MiB、等待 500ms；收到完整 JSON 对象即可继续�
 不代表资料完整。随后补读截断/丢弃项及任务 PRD、design、implement 和对应 manifest
 引用的规范。没有注入时，使用父代理明确给出的任务路径；不得从其它会话推测任务。
 缺少必需任务资料时向父代理报告，research 无任务时仍可完成独立调研。
-check 默认只报告，只有父代理明确要求修复才编辑；research 不编辑。
+check 默认只报告，只有父代理明确要求修复才编辑。Codex research 在 Hook
+交付或父代理显式路径确认任务目录后，只写该任务 `research/<slug>.md` 平铺报告，
+以 `status` / `sources` / `revision` YAML 证据卡开头；先落报告，再回复路径与摘要。
+不得从子会话自己的 `task current` 或继承环境推断父任务；无可核实任务但问题可独立
+调查时仅返回有来源的结论，不猜目录。research 不编辑代码、规格、平台配置或任务既有
+工件，也不递归派发同角色；写报告是唯一例外，不放宽宿主权限。
 
 模板不设置 `additionalContextLimit`，沿用宿主默认溢出处理，避免替宿主制定高注入量。
 Go 编译器 `max_total_bytes` 与宿主按 token 估算的交付阈值是两层独立限制。
