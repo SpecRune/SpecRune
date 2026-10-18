@@ -171,6 +171,31 @@ Go 的生态成熟度正是这次换语言的核心收益，因此不再需要 Z
 
 ---
 
+## `import` 装配面改为存在才装（2026-10-18 追加） {#import-assemble-presence-gated}
+
+### 背景与裁决 {#import-assemble-presence-gated-background}
+
+`importAssemble` 原本 claude 恒装（「壳的主宿主」）、pi/opencode 按「老装配过才装」等位替换。
+恒装会在没用过 Claude Code 的项目上凭空造出 `.claude/` 与 `.agents/`。裁决（2026-10-18）：
+装配面一律**存在才装**——import 是接管既有装配，不是平台分发渠道，不给没用过的项目引入
+新平台目录。
+
+### 契约 {#import-assemble-presence-gated-contract}
+
+- claude 面（agents / commands / skills 副本 / settings 键级合并）：项目根已有 `.claude/` 才装配。
+- pi / opencode：维持既有 `isDir` 门控不变。
+- `.agents/` 共享技能根：`.pi/`、`.opencode/` 任一存在才装（消费方只有这两个：Pi 直读、
+  OpenCode v2 作兼容源）；claude 不消费共享根——Claude Code 不扫 `.agents/skills/`，
+  其技能副本在 `.claude/skills/`，只有 `.claude/` 时不得造共享根。
+- 存在性判断时点在 legacy 清理之后：`LegacyTrellisCleanup` 只删 trellis-\* 痕迹不删平台目录
+  本身，上游装过 claude 的项目清理后 `.claude/` 仍在，照常等位替换为 SpecRune 面。
+- 跳过不报错不询问：未存在的平台面静默不装（与 pi/opencode 既有行为一致）；头部探测报告
+  只列已存在的目录（`importKnownPlatforms` 名单不变）。
+- 装配清单照实记录实际写入面；`import --restore` 语义不变（清单驱动）。
+- init / update 的平台装配不在本契约内：init 勾选框 DefaultOn 语义不变。
+
+---
+
 ## 撤除已废弃的 journal `merge=union` 规则（2026-10-09 追加） {#legacy-merge-union-removed}
 
 journal 已由 req:sessions-memory#journal-to-session-conversion 一次性迁移为逐会话记录、运行期不再追加写入（req:sessions-memory#read-side-single-generation），
