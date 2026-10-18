@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -125,6 +126,97 @@ func TestImportFullFlow(t *testing.T) {
 	logRaw, _ := os.ReadFile(logs[0])
 	if !strings.Contains(string(logRaw), "备份 → ") {
 		t.Fatalf("日志应含备份流水:\n%s", logRaw)
+	}
+}
+
+// TestImportAssemblePresenceGated 钉装配面「存在才装」契约
+// （req:engineering#import-assemble-presence-gated）：没用过的平台目录不被
+// import 凭空造出；有 .claude 的项目照常装配并键级合并 settings。
+func TestImportAssemblePresenceGated(t *testing.T) {
+	// a) current 项目无 .claude：不造 .claude/ 与 .agents/。
+	a := newImportTestApp(t)
+	root := makeUpstreamProject(t)
+	if err := runImport(t, a, "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{".claude", ".agents"} {
+		if _, err := os.Stat(filepath.Join(root, dir)); !os.IsNotExist(err) {
+			t.Fatalf("无 .claude 的项目 import 后不应产生 %s/", dir)
+		}
+	}
+
+	// b) 有 .claude 的 current 项目：照常装配，settings 键级合并。
+	a2 := newImportTestApp(t)
+	root2 := makeUpstreamProject(t)
+	if err := os.MkdirAll(filepath.Join(root2, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root2, ".claude/settings.json"),
+		[]byte(`{"env":{"MY_KEY":"x"},"model":"opus"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runImport(t, a2, "--yes", root2); err != nil {
+		t.Fatal(err)
+	}
+	cmds, _ := filepath.Glob(filepath.Join(root2, ".claude/commands/specrune-*.md"))
+	if len(cmds) == 0 {
+		t.Fatal("有 .claude 的项目 import 后应装配 .claude/commands")
+	}
+	// claude 不消费共享根：只有 .claude 时不得造 .agents/。
+	if _, err := os.Stat(filepath.Join(root2, ".agents")); !os.IsNotExist(err) {
+		t.Fatal("只有 .claude 的项目 import 后不应产生 .agents/（Claude Code 不扫共享根）")
+	}
+	raw, err := os.ReadFile(filepath.Join(root2, ".claude/settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Env map[string]string `json:"env"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("settings.json 应为合法 JSON: %v", err)
+	}
+	if doc.Env["MY_KEY"] != "x" {
+		t.Fatalf("用户自有键应保留:\n%s", raw)
+	}
+	if doc.Env["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"] != "1" {
+		t.Fatalf("应补入 CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR:\n%s", raw)
+	}
+
+	// c) legacy 路径：迁移完成不得再造 .claude/（也没有任何平台目录时
+	// 不装共享技能根）。
+	a3 := newImportTestApp(t)
+	root3 := makeLegacyProject(t)
+	if err := os.RemoveAll(filepath.Join(root3, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+	if err := runImport(t, a3, "--yes", root3); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{".claude", ".agents"} {
+		if _, err := os.Stat(filepath.Join(root3, dir)); !os.IsNotExist(err) {
+			t.Fatalf("legacy 迁移不得再造 %s/", dir)
+		}
+	}
+
+	// d) 只有 .pi/ 的项目：pi 面照常装配，共享技能根随 pi 存在，不造 .claude/。
+	a4 := newImportTestApp(t)
+	root4 := makeUpstreamProject(t)
+	if err := os.MkdirAll(filepath.Join(root4, ".pi"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := runImport(t, a4, "--yes", root4); err != nil {
+		t.Fatal(err)
+	}
+	prompts, _ := filepath.Glob(filepath.Join(root4, ".pi/prompts/specrune-*.md"))
+	if len(prompts) == 0 {
+		t.Fatal("有 .pi 的项目 import 后应装配 .pi/prompts")
+	}
+	if _, err := os.Stat(filepath.Join(root4, ".agents/skills")); err != nil {
+		t.Fatal("有 .pi 的项目 import 后应有 .agents/skills 共享技能根")
+	}
+	if _, err := os.Stat(filepath.Join(root4, ".claude")); !os.IsNotExist(err) {
+		t.Fatal("只有 .pi 的项目 import 后不应产生 .claude/")
 	}
 }
 
