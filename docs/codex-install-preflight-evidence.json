@@ -1,0 +1,206 @@
+{
+  "base_revision": "6c03ad77245ef1a68edaab7afa584533b97f34a8",
+  "environment": "Linux-7.2.10-arch1-1-x86_64-with-glibc2.44",
+  "before": {
+    "phase": "before-change",
+    "command": [
+      "/tmp/specrune-codex-preflight-hrvh1rlj/specrune-before",
+      "doctor",
+      "--json"
+    ],
+    "cwd": "/tmp/specrune-codex-preflight-hrvh1rlj/project",
+    "binary_sha256": "b49a417fb96bac1b5bd1d9ed96f9eb746bd8802a24b13f8f6f66cd80ffe7075a",
+    "PATH": "/tmp/specrune-codex-preflight-hrvh1rlj/empty-path",
+    "exit_code": 0,
+    "stdout": "{\n  \"errors\": null,\n  \"fixed\": null,\n  \"ok\": true,\n  \"warnings\": null\n}\n",
+    "stderr": ""
+  },
+  "after": {
+    "binary_sha256": "ce013ae40039ee35b7851d0a81bf2c05d965f22b3602c1065e6e4a21b2d087b6",
+    "cases": [
+      {
+        "case": "healthy-static-check",
+        "command": [
+          "/tmp/specrune-codex-preflight-hrvh1rlj/bin/specrune",
+          "doctor",
+          "--json"
+        ],
+        "PATH": "/tmp/specrune-codex-preflight-hrvh1rlj/bin",
+        "exit_code": 0,
+        "result": {
+          "errors": null,
+          "fixed": null,
+          "ok": true,
+          "warnings": [
+            ".codex/hooks.json: 仅静态检查项目文件与当前 PATH；未验证版本兼容、宿主 PATH 或信任/启用状态，请在 Codex /hooks 审阅并信任当前定义"
+          ]
+        },
+        "stderr": ""
+      },
+      {
+        "case": "missing-path-command",
+        "command": [
+          "/tmp/specrune-codex-preflight-hrvh1rlj/bin/specrune",
+          "doctor",
+          "--json"
+        ],
+        "PATH": "/tmp/specrune-codex-preflight-hrvh1rlj/empty-path",
+        "exit_code": 1,
+        "result": {
+          "errors": [
+            ".codex/hooks.json: 当前 PATH 找不到可执行的 specrune；请安装 CLI 并修复 PATH: exec: \"specrune\": executable file not found in $PATH"
+          ],
+          "fixed": null,
+          "ok": false,
+          "warnings": [
+            ".codex/hooks.json: 仅静态检查项目文件与当前 PATH；未验证版本兼容、宿主 PATH 或信任/启用状态，请在 Codex /hooks 审阅并信任当前定义"
+          ]
+        },
+        "stderr": ""
+      },
+      {
+        "case": "missing-managed-hooks",
+        "command": [
+          "/tmp/specrune-codex-preflight-hrvh1rlj/bin/specrune",
+          "doctor",
+          "--json"
+        ],
+        "PATH": "/tmp/specrune-codex-preflight-hrvh1rlj/bin",
+        "exit_code": 1,
+        "result": {
+          "errors": [
+            ".codex/hooks.json: 文件缺失；请对照 specrune init --codex / specrune update 的安装模板检查项目 Hook"
+          ],
+          "fixed": null,
+          "ok": false,
+          "warnings": [
+            ".codex/hooks.json: 仅静态检查项目文件与当前 PATH；未验证版本兼容、宿主 PATH 或信任/启用状态，请在 Codex /hooks 审阅并信任当前定义"
+          ]
+        },
+        "stderr": ""
+      },
+      {
+        "case": "matcher-drift",
+        "command": [
+          "/tmp/specrune-codex-preflight-hrvh1rlj/bin/specrune",
+          "doctor",
+          "--json"
+        ],
+        "PATH": "/tmp/specrune-codex-preflight-hrvh1rlj/bin",
+        "exit_code": 0,
+        "result": {
+          "errors": null,
+          "fixed": null,
+          "ok": true,
+          "warnings": [
+            ".codex/hooks.json: 仅静态检查项目文件与当前 PATH；未验证版本兼容、宿主 PATH 或信任/启用状态，请在 Codex /hooks 审阅并信任当前定义",
+            ".codex/hooks.json SubagentStart[0]: 自有 Hook 的 matcher 与模板不同（模板漂移；未判断自定义正则的有效性或语义等价性）"
+          ]
+        },
+        "stderr": ""
+      },
+      {
+        "case": "fix-does-not-alter-hooks",
+        "command": [
+          "/tmp/specrune-codex-preflight-hrvh1rlj/bin/specrune",
+          "doctor",
+          "--json",
+          "--fix"
+        ],
+        "PATH": "/tmp/specrune-codex-preflight-hrvh1rlj/bin",
+        "exit_code": 0,
+        "result": {
+          "errors": null,
+          "fixed": null,
+          "ok": true,
+          "warnings": [
+            ".codex/hooks.json: 仅静态检查项目文件与当前 PATH；未验证版本兼容、宿主 PATH 或信任/启用状态，请在 Codex /hooks 审阅并信任当前定义",
+            ".codex/hooks.json SubagentStart[0]: 自有 Hook 的 matcher 与模板不同（模板漂移；未判断自定义正则的有效性或语义等价性）"
+          ]
+        },
+        "stderr": ""
+      },
+      {
+        "case": "malformed-json",
+        "command": [
+          "/tmp/specrune-codex-preflight-hrvh1rlj/bin/specrune",
+          "doctor",
+          "--json"
+        ],
+        "PATH": "/tmp/specrune-codex-preflight-hrvh1rlj/bin",
+        "exit_code": 1,
+        "result": {
+          "errors": [
+            ".codex/hooks.json: 必须是合法 JSON 对象；请对照 specrune init --codex / specrune update 的安装模板检查项目 Hook"
+          ],
+          "fixed": null,
+          "ok": false,
+          "warnings": [
+            ".codex/hooks.json: 仅静态检查项目文件与当前 PATH；未验证版本兼容、宿主 PATH 或信任/启用状态，请在 Codex /hooks 审阅并信任当前定义"
+          ]
+        },
+        "stderr": ""
+      },
+      {
+        "case": "missing-tasks-still-checks-path",
+        "command": [
+          "/tmp/specrune-codex-preflight-hrvh1rlj/bin/specrune",
+          "doctor",
+          "--json"
+        ],
+        "PATH": "/tmp/specrune-codex-preflight-hrvh1rlj/empty-path",
+        "exit_code": 1,
+        "result": {
+          "errors": [
+            ".codex/hooks.json: 当前 PATH 找不到可执行的 specrune；请安装 CLI 并修复 PATH: exec: \"specrune\": executable file not found in $PATH"
+          ],
+          "fixed": null,
+          "ok": false,
+          "warnings": [
+            ".codex/hooks.json: 仅静态检查项目文件与当前 PATH；未验证版本兼容、宿主 PATH 或信任/启用状态，请在 Codex /hooks 审阅并信任当前定义"
+          ]
+        },
+        "stderr": ""
+      }
+    ]
+  },
+  "checks": {
+    "focused_doctor": "PASS",
+    "spec_gate_uncached": "PASS",
+    "go_test_all": "?   \tspecrune/cmd/specrune\t[no test files]\nok  \tspecrune/internal/cli\t13.503s\nok  \tspecrune/internal/ipc\t0.020s\nok  \tspecrune/internal/jscompat\t(cached)\nok  \tspecrune/internal/mem\t(cached)\nok  \tspecrune/internal/trellis\t9.225s\n?   \tspecrune/internal/trellis/assets\t[no test files]\nok  \tspecrune/internal/trellis/ccplatform\t(cached)\n?   \tspecrune/internal/trellis/codexplatform\t[no test files]\n?   \tspecrune/internal/trellis/dshplatform\t[no test files]\nok  \tspecrune/internal/trellis/ocplatform\t(cached)\nok  \tspecrune/internal/trellis/piplatform\t(cached)\nok  \tspecrune/internal/ui\t(cached)\n",
+    "lint": "0 issues.\n",
+    "go_fix": {
+      "exit_code": 1,
+      "existing_file_count": 25,
+      "files": [
+        "core/internal/mem/api_test.go",
+        "core/internal/mem/platform_dsh.go",
+        "core/internal/trellis/ablationstore.go",
+        "core/internal/trellis/brainstormcoverage_test.go",
+        "core/internal/trellis/compile_research_priority_test.go",
+        "core/internal/trellis/dispatch.go",
+        "core/internal/trellis/doctor_skills.go",
+        "core/internal/trellis/hooks_test.go",
+        "core/internal/trellis/legacyjournal.go",
+        "core/internal/trellis/ops_alternatives_test.go",
+        "core/internal/trellis/paths.go",
+        "core/internal/trellis/prdskeleton_test.go",
+        "core/internal/trellis/sessionrecord.go",
+        "core/internal/trellis/snapshot_concurrent_test.go",
+        "core/internal/trellis/specassert.go",
+        "core/internal/trellis/speccheck.go",
+        "core/internal/trellis/speccheck_gate_test.go",
+        "core/internal/trellis/timeline.go",
+        "core/internal/cli/cli_input_surface_test.go",
+        "core/internal/cli/dispatch.go",
+        "core/internal/cli/dispatch_test.go",
+        "core/internal/cli/help_flags_test.go",
+        "core/internal/cli/pi_extension_bridge_test.go",
+        "core/internal/cli/session_routing_test.go",
+        "core/internal/cli/workflow_test.go"
+      ],
+      "changed_files_with_suggestions": []
+    },
+    "independent_review": "PASS; no blocking findings; focused TestDoctorCodex passed"
+  }
+}

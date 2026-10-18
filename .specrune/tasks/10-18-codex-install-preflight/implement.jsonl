@@ -1,0 +1,4 @@
+{"file":".specrune/spec/requirements/subagents.md","reason":"Codex 安装预检契约及所有权"}
+{"file":".specrune/spec/backend/error-handling.md","reason":"错误及文本 JSON 退出码"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"测试隔离与有意义的断言"}
+{"file":".specrune/tasks/10-18-codex-install-preflight/research/codex-install-surface.md","reason":"当前接口与边界"}

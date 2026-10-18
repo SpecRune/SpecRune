@@ -79,6 +79,10 @@ INCONCLUSIVE 卡（来源恒空，机器不编造）。archive/ 豁免。
 另校验安装物：.agents/skills/*/SKILL.md frontmatter（name 正则、
 description 非空、未加引号 ': ' 冒号陷阱）与共享资产包漂移——
 挑剔 frontmatter 的宿主解析器会静默丢弃坏技能，doctor 一跑即知。
+已安装 Codex 时，静态检查 .codex/hooks.json 的注册、matcher 模板漂移与
+当前 PATH 的 specrune；无 tasks 目录也检查。--fix 不修改 Codex 安装物。
+不执行 Hook，不验证版本兼容或宿主 PATH、信任/启用状态；请在 Codex /hooks
+审阅并信任当前定义。
 退出码：errors>0 为 1，仅 warnings 为 0。
 `)
 }

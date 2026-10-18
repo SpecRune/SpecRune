@@ -1,0 +1,3 @@
+{"file":".specrune/spec/requirements/subagents.md","reason":"逐项验收安装预检"}
+{"file":".specrune/spec/backend/quality-guidelines.md","reason":"构建 lint 和检查门禁"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"断言与隔离"}
