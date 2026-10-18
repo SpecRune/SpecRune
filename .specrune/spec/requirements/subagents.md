@@ -177,6 +177,25 @@ Pi/OpenCode 的 `HookBridge → hook-serve` 帧协议，不另起业务子进程
 项目级文件只按模板清单认领；
 `update`、`uninstall`、`ablate/restore` 不得误管 `.codex/` 下其它用户文件。
 
+### 安装静态预检 {#codex-install-preflight}
+
+`specrune doctor` 在清单标记已配置 Codex，或项目 hooks 文件含自有命令时，
+自动检查 `.codex/hooks.json`；不以 `.codex/` 目录存在作为安装依据。
+即使 tasks 目录不存在也运行此检查。未安装 Codex 且只有用户配置时静默跳过。
+
+- 缺失、不可读、非法 JSON/必要结构，以及三个预期事件缺少
+  `specrune codex-hook` 或自有 handler 的 type 不是 `command`，记 errors。
+- 自有命令识别复用安装器的精确命令边界。matcher 按内嵌模板逐值比较；
+  差异记 warnings，并明确是模板漂移，不宣称任意自定义正则无效或语义不等价。
+  同事件重复自有命令、非预期事件中的自有命令同样告警；邻接用户命令不计入。
+- 使用当前进程 PATH 静态查找 `specrune`，不可执行或不可找到记 errors；
+  不执行 hooks、用户命令或探测子进程，不据此保证版本兼容或宿主 PATH 相同。
+- 每次预检均提示：仅检查项目文件与当前 PATH；宿主信任/启用状态未验证，
+  需在 Codex `/hooks` 审阅当前定义。不得推断已信任、读取或修改全局信任配置。
+- 沿用 doctor 的 errors/warnings/fixed 输出及退出码；仅 warnings 为 0，
+  errors 为 1，文本与 JSON 一致。`--fix` 对 Codex 预检仍只报不修，
+  不修改项目 hooks、平台资产或清单。既有补证据卡行为保持不变。
+
 ### 会话与注入 {#codex-session-injection}
 
 Hook stdin 为 JSON 事件，`session_id` 为身份权威，使用
