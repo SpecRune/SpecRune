@@ -5,7 +5,7 @@
 - [x] 表驱动覆盖安装判据、JSON/事件/type、matcher、重复、PATH、只读、无 tasks；CLI 文本/JSON 同码。
 - [x] 聚焦测试后独立检查；运行全量 go test、规格门禁、golangci-lint、go fix -diff。
 - [x] 当前源码构建，在临时项目做有效/缺命令/坏注册 CLI 冒烟，记录边界。
-- [ ] 更新验收记录并独立提交；session record 在 task finish/archive 之前；等待用户验收。
+- [x] 更新验收记录并独立提交；session record 在 task finish/archive 之前；等待用户验收。
 
 所有 Go 命令在 core/，测试剥离 SPECRUNE_REPO 与外层宿主身份环境。新增测试仅写临时项目。改动面为 doctor_codex.go/test、doctor.go 最小接线、CLI help/test、需求及任务证据；其它文件异常先反馈。
 
