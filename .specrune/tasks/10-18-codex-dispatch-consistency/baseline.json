@@ -1,0 +1,13 @@
+{
+  "fixture": "/tmp/specrune-codex-dispatch-l_jvz34e",
+  "binary": "/home/yan97ao/source/SpecRune-codex-research-parity/bin/specrune",
+  "explicit_task": ".specrune/tasks/10-18-probe-b",
+  "dispatch_record_task": ".specrune/tasks/10-18-probe-b",
+  "hook_header": [
+    "Role: specrune_research",
+    "Active task: .specrune/tasks/10-18-probe-a",
+    "Context status: compiled; included=9 truncated=0 dropped=0 warnings=0"
+  ],
+  "dispatch_stdout": "底单已落: /tmp/specrune-codex-dispatch-l_jvz34e/project/.specrune/tasks/10-18-probe-b/.dispatch/topic-b.json（进 9 条 | 无裁剪）\n",
+  "binding_after": ".specrune/tasks/10-18-probe-a\n"
+}

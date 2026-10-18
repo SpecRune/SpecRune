@@ -50,6 +50,7 @@ var envContract = map[string]string{
 	"XDG_DATA_HOME":               "host-native",
 	"OPENCODE_DB":                 "host-native",
 	"CLAUDE_ENV_FILE":             "host-native",
+	"CODEX_THREAD_ID":             "host-native",
 	"DEVIN_DB_PATH":               "host-native",
 	"PI_CODING_AGENT_DIR":         "host-native",
 	"PI_CODING_AGENT_SESSION_DIR": "host-native",

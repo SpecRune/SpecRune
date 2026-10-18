@@ -99,6 +99,14 @@ deferred**; never leave a line silent.
    card (status / sources / revision). Before each dispatch, run
    `specrune dispatch <slug>` to record what the sub-agent is handed
    (`.dispatch/<slug>.json`) — the ledger its evidence card answers to.
+   For Codex, use `specrune dispatch <slug> --codex [--task <ref>]`.
+   Only launch the research agent after dispatch succeeds, and include the
+   confirmed expected task path in its assignment. A mismatch is a stop:
+   do not bypass the check with a different identity or switch tasks automatically.
+   Do not switch the parent binding before the child's startup check. The child
+   compares its Hook task with the expected path and stops on mismatch.
+   `task start` binds and activates a task; it may advance planning/canceled to
+   in_progress, so do not use it as an automatic repair during planning research.
 3. Separate what you found into: confirmed facts / product intent still needed
    / scope or risk decisions still needed / likely out-of-scope items. Walk the
    **Coverage taxonomy** and the **Implicit requirements sweep** here, marking

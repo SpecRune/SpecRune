@@ -56,5 +56,9 @@ class HostEnvironmentTest(unittest.TestCase):
             self.assertEqual(dict(os.environ), inherited)
 
 
+class DispatchEnvironmentTest(HostEnvironmentTest):
+    helper_path = REPO / "docs/codex-dispatch-consistency/reproduce.py"
+
+
 if __name__ == "__main__":
     unittest.main()

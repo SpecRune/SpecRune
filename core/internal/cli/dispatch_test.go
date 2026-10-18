@@ -20,6 +20,11 @@ import (
 
 func newDispatchApp(t *testing.T, root string) *App {
 	t.Helper()
+	// Legacy dispatch cases declare their own identity instead of inheriting
+	// the Codex session that launches go test and enabling its strict guard.
+	clearRoutingEnvironment(t)
+	t.Setenv("SPECRUNE_PLATFORM", "")
+	t.Setenv("TRELLIS_PLATFORM", "")
 	return &App{
 		Version: "test", Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{},
 		Stdin: strings.NewReader(""), Cwd: root,
@@ -113,18 +118,8 @@ func TestDispatchResolvesSessionBoundTask(t *testing.T) {
 	}
 	taskRef := time.Now().Format("01-02") + "-disp2"
 
-	// 会话文件带 current_task；身份经环境探测进入（CLAUDE_CODE_SESSION_ID
-	// 在 bash 子进程可见，active.go envSessionKeys 表）。清掉可能抢先的
-	// TRELLIS_CONTEXT_ID 与宿主泄漏的会话身份（测试跑在代理宿主内时，宿主
-	// 导出的会话 id 环境变量与下述自设身份构成「会话身份冲突」），保证来源
-	// 单一可断言。contextKey 由环境值拼出
-	// （claude_<id>），文件名与 env 值差一个前缀。
-	t.Setenv("TRELLIS_CONTEXT_ID", "")
-	// 清宿主会话身份：DSH_SESSION_ID 等（active.go envSessionKeys 表）——
-	// 在代理宿主内跑测试时真实会话 id 在环境里，会与自设身份冲突。
-	for _, k := range []string{"DSH_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID"} {
-		t.Setenv(k, "")
-	}
+	// newDispatchApp 已清理外层身份；本例声明 Claude 原生身份，并验证
+	// 环境值解析成 claude_<id> 后，task current 与 dispatch 使用同一绑定。
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "test-dispatch-session")
 	key := "claude_test-dispatch-session"
 	if err := os.MkdirAll(filepath.Dir(trellis.SessionPath(root, key)), 0o755); err != nil {

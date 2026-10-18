@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/trellis/assets"
 	"specrune/internal/trellis/ccplatform"
 	"specrune/internal/trellis/codexplatform"
 	"specrune/internal/trellis/dshplatform"
@@ -141,5 +142,48 @@ func TestCodexResearchTaskReportContract(t *testing.T) {
 	}
 	if strings.Contains(body, "Do not edit files") {
 		t.Error("Codex research 不得保留禁止写报告的全局指令")
+	}
+}
+
+func TestCodexResearchStrictDispatchContract(t *testing.T) {
+	var body string
+	for _, a := range codexplatform.Agents() {
+		if a.Name == "specrune_research.toml" {
+			body = a.Content
+		}
+	}
+	for _, required := range []string{
+		"expected task path for a strict Codex dispatch",
+		"compare its resolved task directory with the Hook's Active task",
+		"stop task-dependent work before reading task artifacts or writing a report",
+		"never let an explicit path override a different Hook task",
+		"Do not change a session binding or use the parent's context key",
+	} {
+		if !strings.Contains(body, required) {
+			t.Errorf("Codex research 缺少同任务核对契约: %s", required)
+		}
+	}
+	if strings.Contains(body, "--dispatch <dispatch>") || strings.Contains(body, "verified explicit task takes precedence") {
+		t.Error("不得保留跨任务交接或显式任务覆盖 Hook 的规则")
+	}
+	var skill string
+	for _, s := range assets.Skills() {
+		if s.Name == "specrune-brainstorm" && s.Rel == "SKILL.md" {
+			skill = s.Content
+		}
+	}
+	for _, required := range []string{
+		"For Codex, use `specrune dispatch <slug> --codex",
+		"Only launch the research agent after dispatch succeeds",
+		"confirmed expected task path",
+		"Do not switch the parent binding before the child's startup check",
+	} {
+		if !strings.Contains(skill, required) {
+			t.Errorf("Codex 协调指引缺少同任务派发规则: %s", required)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", ".agents", "skills", "specrune-brainstorm", "SKILL.md"))
+	if err != nil || string(raw) != skill {
+		t.Fatalf("brainstorm 安装副本与嵌入源不一致: %v", err)
 	}
 }

@@ -32,6 +32,7 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 | `TRELLIS_ALLOW_DIRTY_UNINSTALL` | `internal/cli/lifecycle.go` | strip-in-test | 解锁 `--yes` 脏卸载的旁路开关 |
 | `TRELLIS_DEVELOPER` | `internal/trellis/paths.go` 常量，`internal/cli/misc.go` 读取 | propagate | 开发者身份覆盖（优先于 `.developer` 文件；常量间接读取，定向守护） |
 | `TRELLIS_CONTEXT_ID` | `internal/trellis/paths.go` 常量，`internal/cli/session.go` 读取 | propagate | 显式会话覆盖；扩展逐命令注入（req:cli-contract#env-extension-side-notes），Claude 事件桥经 CLAUDE_ENV_FILE 导出；优先于原生变量（req:subagents#codex-session-injection），子代理继承后供 parentSession 检测 |
+| `CODEX_THREAD_ID` | `internal/trellis/active.go` 原生身份表、`internal/cli/dispatch.go` 冲突防绕过 | host-native | Codex shell 原生会话身份；只作为当前调用身份信号，不借给子代理推断父任务。严格派发在身份解析冲突时仍须拒绝，见 req:subagents#codex-dispatch-consistency；测试主动隔离宿主值 |
 | `MEM_CASE_CORPUS` | `internal/mem` 测试 | test-only | 大小写折叠语料路径 |
 | `MEM_TIME_CORPUS` | `internal/mem` 测试 | test-only | 时间戳语料路径 |
 | `MEM_ALLOW_ANY_TZ` | `internal/mem` 测试 | test-only | 放开时区严格断言 |
