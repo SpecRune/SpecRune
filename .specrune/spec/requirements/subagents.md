@@ -201,7 +201,8 @@ Claude 的 `CLAUDE_ENV_FILE` 桥同时导出 `CLAUDE_CODE_SESSION_ID` 与事件�
 `SubagentStart` 的事件身份仅用于父任务编译，不作为子代理自身 CLI 身份交付。
 
 输出使用 JSON `hookSpecificOutput.hookEventName/additionalContext`；诊断使用
-`systemMessage`，业务失败不阻断对话。独立成功内容与诊断可同时交付。
+`systemMessage`，业务失败不阻断对话。独立成功内容与诊断可同时交付；
+子代理无成功上下文时的模型可见诊断见 req:subagents#codex-subagent-failure-context。
 
 - `SessionStart`：仅交付角色中立的项目入口、规范/技能路径与按需查询命令。
   startup/resume/clear/compact 同路，不扫描 git/journal，不写会话快照，
@@ -213,6 +214,21 @@ Claude 的 `CLAUDE_ENV_FILE` 桥同时导出 `CLAUDE_CODE_SESSION_ID` 与事件�
   交付头包含明确角色、任务及 included/truncated/dropped/warnings 状态，
   `<!-- specrune-codex-context -->` 仅表示收到编译结果，不表示资料完整。
   截断/丢弃与快照等警告必须进入正文；不重写编译器及其预算/快照协议。
+
+### 子代理失败诊断 {#codex-subagent-failure-context}
+
+自有 `SubagentStart` 已识别但上下文编译失败或等待超时、没有成功内容时，
+保留 `systemMessage`，并通过 `hookSpecificOutput.additionalContext` 交付
+`Context status: unavailable`、同一具体错误以及向父代理索取明确任务路径的恢复指引。
+不得只依赖宿主 UI 警告让模型得知失败；不得伪造 compiled 状态、交付标记、任务路径或父会话身份。
+子代理不得自行绑定或猜测父任务。已有独立成功内容时原样保留，不以失败摘要覆盖。
+缺身份、无关角色、无效事件继续按静默降级契约处理；失败输出仍为正常 JSON、退出码 0。
+
+### 无任务交付标识 {#codex-empty-task-label}
+
+编译结果无有效任务时，research 的 Active task 为 `(none; research overview only)`；
+implement/check 为 `(none; required task unavailable)`，不得将这两种角色描述成 research 概览。
+失效任务指针产生的编译器警告、included/truncated/dropped 状态照常交付；交付标记不代表任务资料完整。
 
 ### 输入、执行与输出等待边界 {#codex-input-execution-output}
 

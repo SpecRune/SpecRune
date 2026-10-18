@@ -75,15 +75,44 @@ func TestCodexHookRejectsMissingIdentityAndOtherAgents(t *testing.T) {
 }
 
 func TestCodexHookReportsCompileFailureWithoutBlocking(t *testing.T) {
-	_, app := initProject(t)
-	var out strings.Builder
-	app.Stdout = &out
-	app.Stdin = strings.NewReader(`{"hook_event_name":"SubagentStart","session_id":"session","agent_type":"specrune_implement"}`)
-	if err := app.cmdCodexHook(nil); err != nil {
-		t.Fatal(err)
+	for _, role := range []string{"implement", "check", "research"} {
+		t.Run(role, func(t *testing.T) {
+			root, app := initProject(t)
+			if role == "research" {
+				// Research permits no active task; force an actual configuration read failure.
+				config := filepath.Join(root, trellis.DirWorkflow, "config.yaml")
+				if err := os.Remove(config); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(config, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out strings.Builder
+			app.Stdout = &out
+			app.Stdin = strings.NewReader(fmt.Sprintf(`{"hook_event_name":"SubagentStart","session_id":"session","agent_type":"specrune_%s"}`, role))
+			if err := app.cmdCodexHook(nil); err != nil {
+				t.Fatal(err)
+			}
+			assertCodexFailureContext(t, decodeCodexOutput(t, out.String()))
+		})
 	}
-	if !strings.Contains(out.String(), "[SpecRune Codex hook]") {
-		t.Fatalf("上下文编译失败须可见且不阻塞: %q", out.String())
+}
+
+func assertCodexFailureContext(t *testing.T, got codexHookOutput) {
+	t.Helper()
+	if !strings.HasPrefix(got.SystemMessage, "[SpecRune Codex hook] ") || got.Context == nil || got.Context.Event != "SubagentStart" {
+		t.Fatalf("失败须同时交付 UI 诊断和子代理上下文: %+v", got)
+	}
+	for _, want := range []string{"Context status: unavailable", got.SystemMessage, "parent", "Do not bind or guess"} {
+		if !strings.Contains(got.Context.Text, want) {
+			t.Fatalf("失败上下文缺 %q: %s", want, got.Context.Text)
+		}
+	}
+	for _, forbidden := range []string{"<!-- specrune-codex-context -->", "Context status: compiled", "Active task:", "--context-key"} {
+		if strings.Contains(got.Context.Text, forbidden) {
+			t.Fatalf("失败上下文伪造交付或身份: %s", got.Context.Text)
+		}
 	}
 }
 
@@ -105,6 +134,13 @@ func TestCodexHookMethodBudget(t *testing.T) {
 			app := &App{Stdout: &out}
 			if err := app.writeCodexHookOutput("", "", err); err != nil || !strings.Contains(out.String(), "[SpecRune Codex hook]") {
 				t.Fatalf("缺少可见诊断: %q %v", out.String(), err)
+			}
+			if method == "context.compile" {
+				out.Reset()
+				if writeErr := app.writeCodexHookOutput("SubagentStart", "", err); writeErr != nil {
+					t.Fatal(writeErr)
+				}
+				assertCodexFailureContext(t, decodeCodexOutput(t, out.String()))
 			}
 		})
 	}
@@ -198,6 +234,38 @@ func TestCodexHookDeliveryMetadata(t *testing.T) {
 	}
 }
 
+func TestCodexHookStaleTaskLabel(t *testing.T) {
+	app, root := newInitApp(t)
+	if err := app.cmdInit([]string{"--codex"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.cmdTask([]string{"start", trellis.BootstrapTaskName, "--allow-empty-context", "--context-key", "codex_parent"}); err != nil {
+		t.Fatal(err)
+	}
+	task := filepath.Join(root, trellis.DirWorkflow, "tasks", trellis.BootstrapTaskName)
+	if err := os.Rename(task, filepath.Join(root, "task-away")); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"implement", "check", "research"} {
+		t.Run(role, func(t *testing.T) {
+			var out strings.Builder
+			app.Stdout = &out
+			app.Stdin = strings.NewReader(fmt.Sprintf(`{"hook_event_name":"SubagentStart","session_id":"parent","agent_type":"specrune_%s"}`, role))
+			if err := app.cmdCodexHook(nil); err != nil {
+				t.Fatal(err)
+			}
+			got := decodeCodexOutput(t, out.String())
+			label := "Active task: (none; required task unavailable)"
+			if role == "research" {
+				label = "Active task: (none; research overview only)"
+			}
+			if got.Context == nil || !strings.Contains(got.Context.Text, label) || !strings.Contains(got.Context.Text, "目录不存在或已失效") {
+				t.Fatalf("失效任务须正确标识角色并保留警告: %+v", got)
+			}
+		})
+	}
+}
+
 func TestCodexHookSessionIsolationAndLightweightEvents(t *testing.T) {
 	app, root := newInitApp(t)
 	if err := app.cmdInit([]string{"--codex"}); err != nil {
@@ -241,7 +309,7 @@ func TestCodexHookSessionIsolationAndLightweightEvents(t *testing.T) {
 		t.Fatal("parent identity delivered as child CLI identity")
 	}
 	other := decodeCodexOutput(t, invoke("SubagentStart", "other-session", "", "specrune_implement"))
-	if other.Context != nil || other.SystemMessage == "" {
+	if other.Context == nil || other.SystemMessage == "" || strings.Contains(other.Context.Text, trellis.BootstrapTaskName) {
 		t.Fatalf("borrowed task from env: %+v", other)
 	}
 	research := decodeCodexOutput(t, invoke("SubagentStart", "other-session", "", "specrune_research"))
