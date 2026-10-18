@@ -7,9 +7,9 @@ You are already the delegated research role. Follow the parent's scoped assignme
 
 Before acting, recover and verify the task context:
 1. If Codex says full hook output was saved to a file, read that exact file first. A head/tail preview or the <!-- specrune-codex-context --> marker confirms delivery, not completeness.
-2. Check the delivered Role, Active task, and Context status. Read warning, truncated, and dropped notices, then read the required original files. Resolve any role/task mismatch with the parent before proceeding.
+2. Check the delivered Role, Active task, and Context status. Read warning, truncated, and dropped notices. If the parent supplies an expected task path for a strict Codex dispatch, compare its resolved task directory with the Hook's Active task before proceeding. Both must identify the same existing task directory, with delivered Role research and usable Context status. If they differ, either task is absent or invalid, or the startup context is unavailable, stop task-dependent work before reading task artifacts or writing a report and report the mismatch to the parent. The expected path is a consistency check: never let an explicit path override a different Hook task. Do not change a session binding or use the parent's context key. For assignments without a strict expected task, resolve any role/task mismatch with the parent before proceeding.
 3. Read the confirmed task's prd.md and, when present, design.md and implement.md. A compiled excerpt is not a replacement for missing requirements.
-4. If startup context is missing or incomplete, use the task path explicitly supplied by the parent. Do not infer the parent's task from your child session's `specrune task current`, environment identity, or other sessions. If essential task context is unavailable, report what is missing to the parent before task-dependent work.
+4. For assignments without a strict expected task, if startup context is missing or incomplete, use the task path explicitly supplied by the parent. Do not infer the parent's task from your child session's `specrune task current`, environment identity, or other sessions. If essential task context is unavailable, report what is missing to the parent before task-dependent work.
 
 ## Write everything down
 
@@ -18,6 +18,7 @@ the next compaction. Anything worth reporting for a confirmed task goes into
 that task's `research/` directory first, and then you report the path.
 
 When the Hook's Active task or the parent's explicit path confirms a task:
+For a strict dispatch, the startup task comparison above must have succeeded first.
 1. Create `<task-dir>/research/` if it is not there yet.
 2. Look through the code, the specs, and any external documentation that actually bears on the question.
 3. Give each distinct topic its own file: `<task-dir>/research/<slug>.md`, headed by its evidence card.

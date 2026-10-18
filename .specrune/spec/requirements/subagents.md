@@ -262,6 +262,32 @@ stdin 解码最多 1 MiB、等待 500ms；收到完整 JSON 对象即可继续�
 不能将本接口当成长寿命进程的可取消调用服务。Pi/OpenCode 仍为按次启动的
 帧协议桥；Codex 为宿主直接启动的单事件命令，不引入常驻进程。
 
+### research 派发任务一致性 {#codex-dispatch-consistency}
+
+Codex research 派发采用同任务规则：`dispatch <slug> --codex [--task <ref>]`
+必须先确认当前 Codex 会话身份及其有效绑定任务；已解析为 Codex 的会话即使不带
+`--codex` 也执行同一检查。显式 --task 不得绕过。缺身份、身份冲突、无绑定、
+失效/损坏任务或目标与当前任务不同均明确失败，先于上下文编译、快照与底单写入。
+有效任务须有可解析的 task.json，原始 status 是非空字符串；沿用读侧自定义/legacy
+状态兼容，不把 LoadTask 的缺省 unknown 当成存在 status 的证据。
+目标缺省取绑定任务；等价路径按 tasks 范围内解析后的真实目录比较，不比较原字符串
+或上下文 hash。成功仍输出原单行摘要，底单 schema 不变，无跨任务交接 JSON。
+
+本操作不改父会话绑定或任务状态。错配报告当前/目标任务并提示协调会话显式切换；
+`task start` 绑定并激活任务，可能推进 planning/canceled 状态，不得自动调用来消除
+错误。其它平台和无宿主 shell 的显式派发保留原有行为；--codex 明确要求 Codex
+身份，不接受其它平台 context-key。身份优先级沿 req:subagents#codex-session-injection。
+
+协调技能必须在严格派发成功后才启动 research，并将确认的预期任务路径交给子代理；
+派发到启动核对期间不切换父任务。子代理先恢复完整 Hook 输出，再比较 Hook Active
+task 与预期任务的真实目录。有预期却无可核实 Hook 任务、任务不一致或上下文不可用
+时停止任务相关读写并报告，不以父显式路径覆盖另一 Hook 任务，不借父 context-key
+或自动绑定。未携带严格派发预期的普通缺上下文恢复及无任务独立 overview 仍遵循
+既有契约。启动核对是角色协议；本机制不承诺宿主强制阻止任意绕过派发的 agent。
+
+本修复不新增 context compile --dispatch、pending 队列、精确底单优先集锁定或
+旧快照重放；同任务不同主题的最新优先集选择不由任务一致性检查解决。
+
 ### 子代理交付与恢复 {#codex-delivery-recovery}
 
 代理模板必须先核对角色与任务，已经派出的角色不得按主会话工作流递归派发自己。

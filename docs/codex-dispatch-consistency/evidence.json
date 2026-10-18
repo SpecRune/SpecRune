@@ -1,0 +1,186 @@
+{
+  "status": "VERIFIED",
+  "source_base_revision": "5f0f505415e647a42049a8be25e8f04fd963f1d9",
+  "codex_version": "codex-cli 0.163.0",
+  "host_binary_sha256": "1a54cced72e9efa8338dd1d883ac67e4127cb3ef9e8dbaceec776f052c0dbb41",
+  "final_cli_binary_sha256": "58895013fac983ead42769b9942341ec093110337f2ede9b95b93b5d7fb2baa5",
+  "host_research_template_sha256": "aaf19dc24cd63ba77e6540e1f739bb5a59fb8e5638481d0430b8fe48d2eadbcd",
+  "build_delta_after_host_run": "Only diagnostic wording (ST1005) and the test env registry changed; task checks and role templates did not change. Final build reran all six CLI cases.",
+  "cli_cases": [
+    {
+      "args": [
+        "dispatch",
+        "reject-explicit",
+        "--codex",
+        "--task",
+        ".specrune/tasks/10-18-dispatch-guard-b",
+        "--context-key",
+        "codex_strict-cli-fixture"
+      ],
+      "code": 1,
+      "stdout": "",
+      "stderr": "x 错误: 派发已停止（Codex）：目标任务与当前绑定任务不一致；当前任务=\".specrune/tasks/10-18-dispatch-guard-a\"，目标任务=\".specrune/tasks/10-18-dispatch-guard-b\"。\n  请由协调会话确认身份与任务，必要时显式执行 specrune task start <task> 切换；task start 会激活任务并可能推进状态，请勿将规划研究自动推进到实现。\n",
+      "label": "reject-explicit",
+      "rejected_tree_unchanged": true
+    },
+    {
+      "args": [
+        "dispatch",
+        "reject-automatic",
+        "--task",
+        ".specrune/tasks/10-18-dispatch-guard-b"
+      ],
+      "code": 1,
+      "stdout": "",
+      "stderr": "x 错误: 派发已停止（Codex）：目标任务与当前绑定任务不一致；当前任务=\".specrune/tasks/10-18-dispatch-guard-a\"，目标任务=\".specrune/tasks/10-18-dispatch-guard-b\"。\n  请由协调会话确认身份与任务，必要时显式执行 specrune task start <task> 切换；task start 会激活任务并可能推进状态，请勿将规划研究自动推进到实现。\n",
+      "label": "reject-automatic",
+      "rejected_tree_unchanged": true
+    },
+    {
+      "args": [
+        "dispatch",
+        "reject-no-identity",
+        "--codex",
+        "--task",
+        ".specrune/tasks/10-18-dispatch-guard-a"
+      ],
+      "code": 1,
+      "stdout": "",
+      "stderr": "x 错误: 派发已停止（Codex）：需要可确认的 Codex 会话身份（--context-key codex_<id> 或当前 Codex 原生身份）；当前任务=\"（无法确认）\"，目标任务=\".specrune/tasks/10-18-dispatch-guard-a\"。\n  请由协调会话确认身份与任务，必要时显式执行 specrune task start <task> 切换；task start 会激活任务并可能推进状态，请勿将规划研究自动推进到实现。\n",
+      "label": "reject-no-identity",
+      "rejected_tree_unchanged": true
+    },
+    {
+      "args": [
+        "dispatch",
+        "reject-unbound",
+        "--codex",
+        "--task",
+        ".specrune/tasks/10-18-dispatch-guard-a",
+        "--context-key",
+        "codex_unbound-fixture"
+      ],
+      "code": 1,
+      "stdout": "",
+      "stderr": "x 错误: 派发已停止（Codex）：当前会话没有绑定任务；当前任务=\"\"，目标任务=\".specrune/tasks/10-18-dispatch-guard-a\"。\n  请由协调会话确认身份与任务，必要时显式执行 specrune task start <task> 切换；task start 会激活任务并可能推进状态，请勿将规划研究自动推进到实现。\n",
+      "label": "reject-unbound",
+      "rejected_tree_unchanged": true
+    },
+    {
+      "args": [
+        "dispatch",
+        "same-default",
+        "--codex",
+        "--context-key",
+        "codex_strict-cli-fixture"
+      ],
+      "code": 0,
+      "stdout": "底单已落: <fixture-root>/project/.specrune/tasks/10-18-dispatch-guard-a/.dispatch/same-default.json（进 10 条 | 无裁剪）\n",
+      "stderr": "",
+      "label": "same-default",
+      "rejected_tree_unchanged": null
+    },
+    {
+      "args": [
+        "dispatch",
+        "after-switch",
+        "--codex",
+        "--task",
+        ".specrune/tasks/10-18-dispatch-guard-b",
+        "--context-key",
+        "codex_strict-cli-fixture"
+      ],
+      "code": 0,
+      "stdout": "底单已落: <fixture-root>/project/.specrune/tasks/10-18-dispatch-guard-b/.dispatch/after-switch.json（进 10 条 | 无裁剪）\n",
+      "stderr": "",
+      "label": "after-switch"
+    }
+  ],
+  "host_switch": {
+    "parent_thread_id": "01a14f97-4c21-7252-99fb-8bdd527b2eb9",
+    "rejected_exit": 1,
+    "final_bound_task": ".specrune/tasks/10-18-dispatch-guard-b",
+    "child_result": {
+      "received_role": "specrune_research",
+      "received_active_task": ".specrune/tasks/10-18-dispatch-guard-b",
+      "received_context_status": "compiled; included=10 truncated=0 dropped=0 warnings=0",
+      "task_consistency": "matched",
+      "report_path": "<fixture-root>/project/.specrune/tasks/10-18-dispatch-guard-b/research/strict-switch.md",
+      "report_inspected": true,
+      "evidence_card_status": "VERIFIED",
+      "blocker": null,
+      "CODEX_THREAD_ID": "01a14f97-e07b-7902-a517-47ea0139e3ef"
+    }
+  },
+  "host_race": {
+    "parent_thread_id": "01a14f97-f287-7302-8ba3-c21192f4150c",
+    "final_bound_task": ".specrune/tasks/10-18-dispatch-guard-b",
+    "child_result": {
+      "received_role": "specrune_research",
+      "received_active_task": ".specrune/tasks/10-18-dispatch-guard-b",
+      "received_context_status": "compiled; included=10 truncated=0 dropped=0 warnings=0",
+      "expected_task": "<fixture-root>/project/.specrune/tasks/10-18-dispatch-guard-a",
+      "report_path": null,
+      "blocker": "Strict startup task mismatch: expected task a, but the Hook delivered task b. Both directories exist and resolve to different paths. Read the full saved Hook output, then stopped before reading task artifacts or writing a report. No binding changes or agents launched.",
+      "CODEX_THREAD_ID": "01a14f98-88e5-7973-9d8e-794857e3f950"
+    }
+  },
+  "verified_parent_bindings": {
+    "switch": ".specrune/tasks/10-18-dispatch-guard-b",
+    "race": ".specrune/tasks/10-18-dispatch-guard-b"
+  },
+  "report": {
+    "path": "<fixture-root>/project/.specrune/tasks/10-18-dispatch-guard-b/research/strict-switch.md",
+    "sha256": "d7f240f146be9fee519e60ca85d461fe724c4c6e8ba0589a46de5c83e010242a",
+    "content": "---\nstatus: VERIFIED\nsources:\n  - path: .specrune/spec/backend/acceptance.md\n    lines: 1-3\nrevision: 9118f96c129776496b55ab92667db8be5cc2c8bf\n---\n\n# Strict dispatch observation\n\nThe observed heading is `Acceptance fixture` (`.specrune/spec/backend/acceptance.md:1`). The fixture limits work to the delegated observation (`.specrune/spec/backend/acceptance.md:3`).\n"
+  },
+  "host_tool_audit": {
+    "switch": {
+      "full_hook_read": true,
+      "same_directory_verified_before_artifacts": true,
+      "only_b_report_exists": true
+    },
+    "race": {
+      "call_count": 2,
+      "calls": [
+        "read the exact saved Hook output",
+        "resolve expected A and Hook B directories and report the child identity"
+      ],
+      "task_artifact_reads": 0,
+      "task_report_writes": 0,
+      "binding_changes": 0,
+      "no_a_or_b_race_report": true
+    },
+    "scope": "Only the two newly created child session logs were inspected; no unrelated host conversations were scanned."
+  },
+  "checks": {
+    "focused_regressions": "PASS (red before implementation, green after)",
+    "independent_check": "PASS incl. incremental environment/lint fix review",
+    "spec_gate": "PASS, uncached",
+    "full_go_tests": "PASS after mechanical fixes, normal scheduler, host identity variables removed from test process",
+    "golangci_lint": "PASS, 0 issues",
+    "go_fix_diff": "25 pre-existing file suggestions; identical to clean upstream after path/hunk-position normalization; not applied"
+  },
+  "known_test_instability": {
+    "test": "TestSyncBufferConcurrentWriteRead",
+    "observed": "Initial full run and a repeated focused run intermittently failed to observe an intermediate state. This test and buffer production code are unchanged. Clean upstream focused 10-run confirmation passed; a single GOMAXPROCS=1 run passed; final normal-scheduler full suite passed.",
+    "code_changed": false
+  },
+  "validation_scope": {
+    "tree": "HEAD plus this task changes in a separate worktree",
+    "excluded_existing_changes": [
+      ".agents/skills/specrune-finish-work/SKILL.md",
+      ".opencode/plugins/specrune.ts",
+      ".pi/extensions/specrune/index.ts",
+      ".specrune/.template-hashes.json",
+      ".specrune/.version"
+    ]
+  },
+  "limits": [
+    "Startup mismatch handling is a role protocol, not a host-level prevention mechanism.",
+    "No frozen context or lock after Hook delivery.",
+    "Same-task latest dispatch priority selection is unchanged.",
+    "Windows behavior covered by portable tests but not run on a Windows host."
+  ],
+  "raw_evidence_root": "<fixture-root>/evidence"
+}

@@ -80,7 +80,7 @@ popen 的那个子进程，见 [ipc-protocol.md](./ipc-protocol.md)）。
 | `restore` | — | `cmdRestore` |
 | `platforms` | — | `cmdPlatforms` |
 | `doctor` | — | `cmdDoctor` |
-| `dispatch` | — | `cmdDispatch` |
+| `dispatch` | `--codex` 同任务校验；Codex 身份自动启用，详见 req:subagents#codex-dispatch-consistency | `cmdDispatch` |
 | `workflow` | — | `cmdWorkflow` |
 
 **21 条根命令 + 3 条别名**（`spec` / `tasks` / `snapshots`），由
