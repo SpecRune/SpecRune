@@ -506,9 +506,12 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	return nil
 }
 
-// importAssemble 装配 SpecRune 指令面：claude 恒装（壳的主宿主，装配幂等、settings
-// 键级合并安全）；pi/opencode 等位替换（老装配过才装，不给没用过的项目引入新平台
-// 目录）。force=false——既存 specrune 文件跳过认领，用户手改不被覆盖。写入清单累积
+// importAssemble 装配 SpecRune 指令面：一律存在才装——import 是接管既有装配而非
+// 平台分发渠道，不给没用过的项目引入新平台目录（req:engineering#import-assemble-presence-gated；
+// 判定时点在老 trellis 装配清理之后，清理不删平台目录本身）。共享技能根只随
+// pi/opencode 装：其消费方只有这两个平台，claude 的技能副本在 .claude/skills/
+// 不读共享根（Claude Code 不扫 .agents/skills/，与 ccplatform/embed.go 同一事实）。
+// force=false——既存 specrune 文件跳过认领，用户手改不被覆盖。写入清单累积
 // 进 import-assembled，restore 据此撤净。
 func (a *App) importAssemble(lg *importLog, root string) {
 	recorder := trellis.NewWriteRecorder()
@@ -525,13 +528,14 @@ func (a *App) importAssemble(lg *importLog, root string) {
 			lg.log("装配 → %s", c)
 		}
 	}
-	run("claude", func() (*trellis.PlatformInstallResult, error) {
-		return trellis.InstallClaudePlatform(root, false, recorder)
-	})
-	// pi/opencode 等位替换：老装配过才装，不给没用过的项目引入新平台目录。
 	isDir := func(d string) bool {
 		info, err := os.Stat(filepath.Join(root, d))
 		return err == nil && info.IsDir()
+	}
+	if isDir(".claude") {
+		run("claude", func() (*trellis.PlatformInstallResult, error) {
+			return trellis.InstallClaudePlatform(root, false, recorder)
+		})
 	}
 	if isDir(".pi") {
 		run("pi", func() (*trellis.PlatformInstallResult, error) {
@@ -543,10 +547,11 @@ func (a *App) importAssemble(lg *importLog, root string) {
 			return trellis.InstallOpencodePlatform(root, false, recorder)
 		})
 	}
-	// claude 恒装即需共享技能根。
-	run("shared-skills", func() (*trellis.PlatformInstallResult, error) {
-		return trellis.InstallSharedSkills(root, false, recorder)
-	})
+	if isDir(".pi") || isDir(".opencode") {
+		run("shared-skills", func() (*trellis.PlatformInstallResult, error) {
+			return trellis.InstallSharedSkills(root, false, recorder)
+		})
+	}
 	trellis.AppendAssembledManifest(root, installed)
 }
 
