@@ -816,8 +816,9 @@ func recordStartState(taskJSON, repoRoot, label string) (flipped bool, revived b
 	if baseBranchConflict != "" {
 		// 归档会拒绝这个形状，所以现在就说，而不是等到闸门那里。
 		warnings = append(warnings,
-			fmt.Sprintf("%q 同时也是本任务的 base_branch；PR 无法以自身分支为目标，归档会拒绝。", baseBranchConflict),
-			"切出特性分支后运行：specrune task set-branch <task> <feature-branch>")
+			fmt.Sprintf("%q 同时也是本任务的 base_branch；两字段相同意味着这个任务是在目标分支上建的，"+
+				"base_branch 是 PR 目标、branch 是工作分支，归档会拒绝。", baseBranchConflict),
+			"现在切分支仍来得及，切完运行：specrune task set-branch <task> <branch>")
 	}
 	return
 }
@@ -904,7 +905,8 @@ func FinishTask(repoRoot, contextKey string) (*FinishResult, error) {
 // ArchiveParams 是归档输入。
 type ArchiveParams struct {
 	Ref string
-	// SkipBranchValidation 跳过分支元数据校验（任务从未以 PR 形式落地时用）
+	// SkipBranchValidation 跳过分支元数据校验。它放行归档但不改元数据：自相矛盾或
+	// 缺失的分支字段仍原样记录。
 	SkipBranchValidation bool
 	// NoCommit 跳过 git 自动提交
 	NoCommit bool
@@ -1115,20 +1117,20 @@ func validateBranchMetadata(data map[string]any, taskName, repoRoot string, skip
 
 	if branch != "" && baseBranch != "" && branch == baseBranch {
 		return warnings, fmt.Errorf("拒绝归档 %q：branch 与 base_branch 都是 %q。"+
-			"PR 无法以自身分支为目标，因此这份元数据无法描述被合并的工作。\n"+
-			"  修好其中出错的那个字段：\n"+
-			"    specrune task set-branch %s <feature-branch>\n"+
-			"    specrune task set-base-branch %s <target-branch>\n"+
-			"    specrune task archive %s --skip-branch-validation   # 仅当这个任务从未以 PR 形式落地",
-			taskName, branch, taskName, taskName, taskName)
+			"两字段相同意味着这个任务是在目标分支上建的：base_branch 是 PR 目标，"+
+			"branch 是工作分支，这份元数据描述不了被合并的工作。\n"+
+			"  两条出路：\n"+
+			"    git switch -c feature/<主题> && specrune task set-branch %s feature/<主题>\n"+
+			"    specrune task archive %s --skip-branch-validation   # 不记录 PR，只归档",
+			taskName, branch, taskName, taskName)
 	}
 
 	if branch == "" && baseBranch != "" && HasGitRemote(repoRoot) {
 		return warnings, fmt.Errorf("拒绝归档 %q：没有记录分支，但该任务在一个有远端的仓库里"+
 			"以 base_branch %q 为目标——它所在的分支从未被写下来。\n"+
-			"  修复：\n"+
+			"  两条出路：\n"+
 			"    specrune task set-branch %s <branch>\n"+
-			"    specrune task archive %s --skip-branch-validation   # 仅当这份工作没有自己的分支",
+			"    specrune task archive %s --skip-branch-validation   # 不记录分支，只归档",
 			taskName, baseBranch, taskName, taskName)
 	}
 	return warnings, nil
