@@ -15,7 +15,7 @@ description: Turn a request into requirements and planning artifacts during Phas
   that response must approve the final planning summary below.
 - While any user-owned product, scope, UX, compatibility, risk, or acceptance
   decision remains unresolved: end the turn with exactly one highest-value
-  question, and do not edit product code or run `specrune task start`.
+  question; do not edit product code or run `specrune task start`.
 
 ## Evidence rule (non-negotiable)
 
@@ -23,8 +23,7 @@ If a question can be answered by exploring the repository — code, tests,
 configs, docs, existing specs, task history, past sessions — explore instead
 of asking. Ask only for product intent, preference, scope, risk tolerance, or
 decisions inspection leaves ambiguous. Existing patterns are recommendation
-evidence, not decisions; the user's intended behavior is never answerable
-from repository evidence alone.
+evidence, not decisions.
 
 ## Preconditions
 
@@ -35,19 +34,16 @@ planning. If no task exists yet:
 specrune task create "<short task title>" --slug <ascii-slug> --description "<one-line summary>"
 ```
 
-Title, slug and description must all be passed — `create` rejects blanks; an
-empty record stays empty. `--slug` is required: ASCII letters,
-digits, hyphens; the title is never converted (non-ASCII titles would derive
-an empty slug). `create` scaffolds `prd.md`; fill in your current
-understanding before asking follow-up questions.
+Title, slug and description are all required — `create` rejects blanks.
+`--slug` takes ASCII letters, digits and hyphens. `create` scaffolds `prd.md`;
+fill in your current understanding before asking follow-up questions.
 
 ## Coverage taxonomy
 
 Before leaving planning, walk every class below and mark it **covered**,
-**partial**, or **missing**. What the repository already answers is evidence,
-not a question (see the Evidence rule). A class the repo cannot answer is
-question material: rank the partial/missing classes by impact × uncertainty,
-ask about the highest first, and keep accounting for whatever stays open.
+**partial**, or **missing**. A class the repo cannot answer is question
+material: rank the partial/missing classes by impact × uncertainty, ask about
+the highest first, and keep accounting for whatever stays open.
 
 1. **Goal & scope** — the outcome, who it serves, and what is explicitly out.
 2. **Domain & data** — the objects, their fields, ownership, and lifecycle.
@@ -66,7 +62,6 @@ A class is not covered just because nobody asked about it.
 
 ## Implicit requirements sweep
 
-Things nobody says out loud but that are always true of production software.
 Walk this list line by line and judge each one **applied / not-applying /
 deferred**; never leave a line silent.
 
@@ -85,26 +80,22 @@ deferred**; never leave a line silent.
 
 1. Capture the request and initial known facts in `prd.md`.
 2. Inspect available evidence before asking questions: code, tests, fixtures,
-   configs, docs, existing specs, related tasks and research files, prior
-   sessions (`specrune session log --grep "<topic>"`), and prior discussion
-   (`specrune mem search "<topic>"` — load `specrune-session-insight` to pick
-   between them). When the investigation exceeds
-   the research trigger lines — five or more files to read, answers outside the
-   repository that affect requirements, or reading that would crowd out this
-   session's context — dispatch a `specrune-research` sub-agent to do the legwork
-   and bring its conclusions back before continuing the question loop, instead
-   of reading everything in this session. A question too large for one pass
-   gets split into smaller questions, one `specrune-research` dispatch each —
-   they can run in parallel, and their reports each open with an evidence
-   card (status / sources / revision). Before each dispatch, run
+   configs, docs, existing specs, related tasks and research files,
+   `specrune session log --grep "<topic>"`, and
+   `specrune mem search "<topic>"` (load `specrune-session-insight` to pick
+   between the two). When the investigation exceeds the research trigger lines
+   — five or more files to read, answers outside the repository, or reading
+   that would crowd out this session's context — dispatch a `specrune-research`
+   sub-agent and bring its conclusions back before continuing the question
+   loop. Split an oversized question into smaller ones, one dispatch each;
+   they can run in parallel. Before each dispatch, run
    `specrune dispatch <slug>` to record what the sub-agent is handed
-   (`.dispatch/<slug>.json`) — the ledger its evidence card answers to.
-3. Separate what you found into: confirmed facts / product intent still needed
-   / scope or risk decisions still needed / likely out-of-scope items. Walk the
-   **Coverage taxonomy** and the **Implicit requirements sweep** here, marking
-   each class and each row.
+   (`.dispatch/<slug>.json`), the ledger its evidence card answers to.
+3. Sort findings into: confirmed facts / product intent still needed / scope
+   or risk decisions still needed / likely out-of-scope items. Walk the
+   **Coverage taxonomy** and the **Implicit requirements sweep** here.
 4. If a user-owned decision remains → ask the single highest-value question,
-   with your recommendation and the trade-off, then stop. Do no implementation
+   with your recommendation and the trade-off, then stop. No implementation
    work in the same turn.
 5. After each answer → update `prd.md`, recompute the decision inventory, and
    repeat from step 2.
@@ -119,18 +110,18 @@ deferred**; never leave a line silent.
 
 ## Question rules
 
-One question per message. Each question carries: the decision needed, why the
-answer matters, your recommended answer, and the trade-off of choosing
-differently. Do not ask process questions ("should I search?") — do the
-evidence work directly. Recommendations are not default selections: never
-choose a product decision on the user's behalf just because they asked for
-implementation. When evidence plus the request already resolve everything, go
-straight to the final summary — which still requires explicit approval.
-Intent questions ("what are you actually trying to achieve here?", "even if it
-runs, what would make this delivery a failure?") are asked **open-ended** — do
-not hand the user an option menu that anchors them to your framing.
-"Recommendation plus trade-off" is for decisions with genuinely mutually
-exclusive options, not for discovering intent.
+One question per message: the decision needed, why it matters, your
+recommended answer, and the trade-off of choosing differently. Do not ask
+process questions ("should I search?") — do the evidence work directly.
+Recommendations are not default selections: never choose a product decision
+on the user's behalf just because they asked for implementation. When evidence
+plus the request already resolve everything, go straight to the final summary
+— which still requires explicit approval. Intent questions ("what are you
+actually trying to achieve here?", "even if it runs, what would make this
+delivery a failure?") are asked **open-ended**: do not hand the user an option
+menu that anchors them to your framing. "Recommendation plus trade-off" is for
+decisions with genuinely mutually exclusive options, not for discovering
+intent.
 
 ## Artifact rules
 
@@ -140,9 +131,8 @@ exclusive options, not for discovering intent.
   contracts, compatibility/migration notes, trade-offs, rollback considerations.
   One section must be headed exactly `## 备选方案` (or `## Alternatives
   considered`): what was rejected, and why. The heading carries the anchors and
-  nothing else — a parenthetical there is what makes it unrecognisable, and the
-  reasons belong in that section's body. `specrune task start` refuses a
-  design.md without it, so write it in this pass rather than after the refusal.
+  nothing else; put the reasons in that section's body. `specrune task start`
+  refuses a design.md without it.
 - `implement.md` (complex tasks) — ordered checklist, validation commands,
   risky files / rollback points, pre-start checks. It does **not** replace the
   manifests.
@@ -157,34 +147,26 @@ specrune task add-context <task> check <spec-or-research-file> "<reason>"
 specrune task list-context <task>
 ```
 
-An empty manifest means every sub-agent runs with zero spec context;
-`specrune task start` refuses that unless you pass `--allow-empty-context`.
-
+`specrune task start` refuses an empty manifest (every sub-agent would run with
+zero spec context) unless you pass `--allow-empty-context`.
 ## Convergence gates
 
 Before presenting the final summary, verify:
 
-- user outcome and product value are explicit
-- in-scope and out-of-scope behavior are explicit
+- user outcome, product value, and in-scope / out-of-scope behavior are explicit
 - acceptance criteria describe observable outcomes
 - user-owned product / scope / UX / compatibility / risk decisions are resolved
-- blocking open questions are empty
-- technical unknowns are researched (a `specrune-research` sub-agent dispatch
-  satisfies this gate) or deferred without changing MVP behavior
+- blocking open questions are empty and anti-goals are explicit: even if it
+  runs, what would make this delivery a failure
+- technical unknowns are researched (a `specrune-research` dispatch satisfies
+  this) or deferred without changing MVP behavior
 - `prd.md` passed a convergence pass: repeated facts collapsed, resolved
   temporary sections folded in, no lost file:line anchors, decisions, or
   acceptance mappings
-- each `## Coverage taxonomy` class is covered or explicitly deferred, and every
-  deferred item is recorded in `## Open Questions` or `## Out of Scope`
+- every `## Coverage taxonomy` class is covered or explicitly deferred, with
+  each deferred item recorded in `## Open Questions` or `## Out of Scope`
 - the `## Implicit requirements sweep` was walked row by row, each row marked
   applied / not-applying / deferred — no silent blanks
-- anti-goals are explicit: even if it runs, what would make this delivery a
-  failure
 
 The final summary shows Goal, In Scope, Out of Scope, Acceptance Criteria,
 Key Decisions, Risks / Deferred items, and artifact status.
-
-## Quality bar
-
-Do not start implementation because the user originally asked for
-implementation. Start only when they explicitly approve the latest summary.

@@ -5,106 +5,69 @@ description: Recall earlier sessions through two sources with different jobs —
 
 # specrune-session-insight
 
-Cross-session recall has **two sources** here, and they answer different
-questions. Choosing wrongly is the actual failure mode: `mem` will cheerfully
-return a week of unrelated sessions when you asked "who touched this", and a
-session record will confidently summarize how a decision turned out without ever
-saying why it was made.
+Two sources answer different questions, and choosing wrongly is the failure
+mode: `mem` returns a week of unrelated sessions for "who touched this", a
+session record summarizes what happened without the why.
 
-It is a **capability skill, not a workflow**: no output file, no required
-write-back, no "always run at finish-work" rule. What to do with what you find
-is a judgement call made in the moment.
+A capability, not a workflow: no output file, no required write-back. What to do
+with a finding is a judgement call in the moment.
 
 ## The two sources
 
-| Question | Source | Why that one |
-|---|---|---|
-| What did we do, which task was it, how did it end, where do we pick up? | `specrune session log` | Committed to the repo, distilled when recorded, survives session-store cleanup, present on every machine and every host |
-| What did we decide, and **why**? | `specrune mem` | Only raw dialogue carries the reasoning; a session-record summary is a deliberately lossy one-paragraph digest |
-| What rule does the team follow? | `.specrune/spec/` | Neither — specs are normative, both sources are descriptive |
-| What is this task meant to deliver? | the task's `prd.md` | — |
+| Question | Source |
+|---|---|
+| What did we do, which task, how did it end, where to pick up? | `specrune session log` |
+| What did we decide, and **why**? | `specrune mem` |
+| What rule does the team follow? | `.specrune/spec/` — neither source is normative |
+| What is this task meant to deliver? | the task's `prd.md` |
 
 ## Order matters
 
-Start with `session log`. Escalate to `mem` only when the question is really
-about reasoning.
-
-- `session log --grep` is a text scan over committed markdown: cheap,
-  deterministic, nothing to rank or argue with.
-- `mem search` ranks across every session on this machine from every host.
-  Recall is good, but a keyword like `config` matches a hundred sessions and
-  none of them may be the one you want.
-
-This order means the common questions — "what did we do with this", "where
-were we" — cost one cheap command, and only genuine *why* questions pay for a
-search.
-
-## `session log`, concretely
+Start with `session log` — a text scan over committed markdown: cheap and
+deterministic. Escalate to `mem` only when the question is about reasoning: it
+ranks across every session on this machine from every host, so a keyword like
+`config` matches a hundred sessions and none may be the one.
 
 ```bash
 specrune session log                 # last 3: title, task, status, next step
-specrune session log -n 10           # more of them
-specrune session log --grep slug     # scan every session, oldest first
+specrune session log -n 10
+specrune session log --grep slug     # scan every session
 specrune session log --session 37    # one session in full
-specrune session log --json          # structured
 ```
 
-Entries carry **Next Steps** — the "pick up here" breadcrumb written when that
-session ended. Entries recorded before that field existed simply lack it;
-their absence is normal, not a defect to go back and backfill.
+The last few are usually already injected as `RECENT SESSIONS`; run the command
+when you need more or the injected list is stale. Entries without **Next Steps**
+were recorded before the field existed — normal, not to be backfilled.
 
-The recent sessions are also injected into your context automatically (the
-`RECENT SESSIONS` block), so the last few sessions are usually already in
-front of you — run the command when you need more than three, or when the
-injected list is stale.
+`mem` reads the platform's own stores — single-machine, per-host, gone once
+those stores are cleaned. That asymmetry is why `session log` is the default and
+`mem` the escalation: questions about a repo should be answerable from the repo.
 
 ## `mem`, concretely
 
 ```bash
 specrune mem search "<keyword>"          # sessions mentioning a keyword
-specrune mem list                        # what sessions exist
-specrune mem extract <session-id> --phase brainstorm   # or --grep "<keyword>"
 specrune mem context <session-id>        # densest turns + surrounding context
-specrune mem projects                    # known project directories, then narrow
+specrune mem extract <session-id> --phase brainstorm   # or --grep "<keyword>"
+specrune mem projects                    # known project directories
 ```
 
 `--phase brainstorm|implement|all` slices a session at the `task create` /
-`task start` boundaries: brainstorm recovers planning, implement recovers the
-execution loop. Most subcommands accept `--cwd <project>` and `--json`.
+`task start` boundaries. Most subcommands accept `--cwd <project>` and `--json`.
 
-Reach for `mem` **only when the reasoning is the answer**. It reads the
-platform's own session stores — single-machine, per-host, and gone once those
-stores are cleaned or rotated. That asymmetry is why `session log` is the
-default and `mem` is the escalation: the questions worth asking about a repo
-should be answerable from what is in the repo.
+## When not to use either
 
-## When NOT to reach for either
-
-- The context is already in this turn, `prd.md`, recent `git log`, or the
-  open files.
-- The question is about a fact in the code — `grep` / reading the file is
-  faster and more authoritative than either source.
+- The context is already in this turn, `prd.md`, recent `git log`, or open files.
+- The question is about a fact in the code — `grep` / reading the file wins.
 - You are a sub-agent whose dispatch prompt already carries the curated
-  `implement.jsonl` / `check.jsonl` context; piling recall on top just
-  clutters it.
+  manifests.
 - The user said not to dig through history.
 
 ## What to do with the result
 
-Raw material, not a deliverable:
+Raw material, not a deliverable: quote inline with the session number so the
+user can verify; fold load-bearing decisions into `prd.md` / `design.md`
+(surface the edit first); append to task notes; promote project-wide rules via
+`specrune-update-spec`; or just absorb it and answer better.
 
-- **Quote inline** and cite the session number (or id) so the user can verify.
-- **Fold a load-bearing decision into `prd.md` / `design.md`** — surface the
-  proposed edit first.
-- **Append to task notes** when it belongs to this task's record but not the
-  PRD.
-- **Promote to `.specrune/spec/`** via `specrune-update-spec` when it is a
-  project-wide rule — this skill ends at the discovery.
-- **Just absorb it** and answer better. Often right for one-off recall.
-
-## Out of scope
-
-- Neither source edits code or files; any write-back is your moment's decision.
-- `mem` is read-only over the platform stores and never pushes to a remote.
-- Neither replaces `specrune-update-spec` (promoting a finding) or the
-  task/spec workflow itself.
+Neither source edits files, and `mem` never pushes anything anywhere.

@@ -5,8 +5,8 @@ description: Quality check of the working tree against the task requirements and
 
 # specrune-check
 
-Comprehensive verification of recently written code: spec compliance,
-cross-layer safety, and pre-commit checks.
+Verify recently written code: spec compliance, cross-layer safety, pre-commit
+checks.
 
 ## Step 1: Identify what changed
 
@@ -15,96 +15,57 @@ git diff --name-only HEAD
 git status
 ```
 
-## Step 2: Read task artifacts and applicable specs
+## Step 2: Read requirements and specs
 
-Read the current task's artifacts in order: `prd.md`, then `design.md` and
-`implement.md` when present.
+Read the current task's artifacts (`prd.md`, then `design.md` /
+`implement.md` when present), then for each changed package/layer read its
+spec index and follow the quality checklist it points at:
 
 ```bash
 specrune task show <task>
 specrune packages
-```
-
-For each changed package/layer, read the spec index and follow its quality
-check section into the concrete guideline files — the index is a pointer, not
-the goal:
-
-```bash
 cat .specrune/spec/<package>/<layer>/index.md
 ```
 
 ## Step 3: Run project checks
 
-Run the project's lint, type-check, and test commands. Fix any failures
-before proceeding.
+Run the lint, type-check and test commands. Fix failures before going on.
 
-## Step 4: Review against checklist
+## Step 4: Review against the checklist
 
-### Code quality
+**Code quality** — linter, type checker and tests pass; no debug logging left
+in; no suppressed warnings or type-safety bypasses.
 
-- [ ] linter passes
-- [ ] type checker passes (if applicable)
-- [ ] tests pass
-- [ ] no debug logging left in
-- [ ] no suppressed warnings or type-safety bypasses
+**Test coverage** — new function → unit test; bug fix → regression test;
+changed behavior → existing tests updated.
 
-### Test coverage
+**Spec sync** — if this change taught something non-obvious, load
+`specrune-update-spec`.
 
-- [ ] new function → unit test added
-- [ ] bug fix → regression test added
-- [ ] changed behavior → existing tests updated
+**Scope discipline** — no tidying the task did not require, no abstraction or
+extension point for a case that does not exist, no fallback for a state that
+cannot occur, no file the acceptance criteria do not mention, no workaround
+piled at the caller when the behavior lives elsewhere.
 
-### Spec sync
+## Step 5: Cross-layer dimensions (skip if single-layer)
 
-- [ ] does `.specrune/spec/` need an update (new pattern, convention, lesson)?
-      If this change taught something non-obvious, load `specrune-update-spec`.
-
-### Scope discipline
-
-- [ ] any tidying of code the task did not require?
-- [ ] any abstraction, config or extension point added for a case that does
-      not exist yet?
-- [ ] any speculative fallback for a state that cannot occur?
-- [ ] any file changed that the acceptance criteria do not mention?
-- [ ] any workaround added at the caller instead of a fix where the behavior
-      actually lives?
-
-## Step 5: Cross-layer dimensions (if applicable)
-
-Skip this step if the change is confined to a single layer.
-
-### A. Data flow (changes touch 3+ layers)
-
-- [ ] read flow traces correctly: storage → service → API → UI
-- [ ] write flow traces correctly: UI → API → service → storage
-- [ ] types/schemas correctly passed between layers
-- [ ] errors properly propagated to the caller
-
-### B. Code reuse (new utilities, repeated values)
-
-- [ ] searched for existing similar code before creating new
-- [ ] a repeated value extracted only if it is one stable concept whose
-      callers must change together — two literals that merely happen to match
-      today stay separate
-- [ ] after batch modification, all occurrences updated
-
-### C. Import/dependency (new files)
-
-- [ ] correct import paths, no cycles
-
-### D. Same-layer consistency
-
-- [ ] other places using the same concept behave consistently
+- **Data flow** — trace one read path and one write path end to end; types,
+  schemas and errors pass cleanly between layers.
+- **Code reuse** — existing similar code searched before adding new; a repeated
+  value extracted only when it is one concept whose callers must change
+  together.
+- **Imports** — correct paths, no cycles.
+- **Same-layer consistency** — other places using the same concept behave the
+  same way.
 
 ## Step 6: Report and fix
 
-Report every violation you find. Then:
+Report every violation. Then split:
 
 - **Mechanical and local** (lint nit, missing type, wrong import, dead branch,
-  failing assertion) → fix in place, then re-run project checks.
+  failing assertion) → fix in place, re-run the checks.
 - **Design or judgment** (naming a shared concept, moving a module boundary,
   changing a public interface, reassigning where behavior lives) → record the
   evidence and your recommendation, and stop. Do not rewrite it silently.
 
-If a fix would touch files outside the current task's scope, say so and stop
-instead of widening the change.
+If a fix would touch files outside the task's scope, say so and stop.

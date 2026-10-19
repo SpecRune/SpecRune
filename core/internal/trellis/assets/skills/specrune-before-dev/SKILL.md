@@ -5,60 +5,40 @@ description: Load the task's requirements, specs and conventions before writing 
 
 # specrune-before-dev
 
-Reading the relevant specs first is mandatory: the point of this workflow is
-that the implementation follows the specs rather than the model's habits.
+Read the specs before coding so the implementation follows them, not the
+model's habits.
 
 ## Steps
 
-1. **Read the current task's planning artifacts** (if a task is bound):
+1. **Read the task's planning artifacts** (if a task is bound):
 
    ```bash
    specrune task current
    specrune task show <task>
    ```
 
-   - `prd.md` — requirements and acceptance criteria
-   - `design.md` — technical design, when the task has one
-   - `implement.md` — ordered execution plan, when the task has one
+   `prd.md` first; `design.md` / `implement.md` when present.
 
-2. **Discover packages and their spec layers**:
+2. **Find the specs that apply**:
 
    ```bash
    specrune packages
    specrune specs
    ```
 
-3. **Identify which specs apply** — from the packages you are modifying, the
-   kind of work (backend / frontend / tests / docs), and any spec or research
-   paths the task artifacts cite.
+   Read `.specrune/spec/<package>/<layer>/index.md` for each package you touch
+   and follow it into the concrete guideline files. The index is a pointer, not
+   the goal. Include `spec/guides/index.md` for cross-cutting checklists.
 
-4. **Read the spec index of each relevant module**, then the guideline files
-   it points to:
+3. **State the change boundary** before writing code, for a non-trivial change
+   (more than one file, crosses a layer, changes a public interface, or edits
+   code you did not just write):
 
-   ```bash
-   cat .specrune/spec/<package>/<layer>/index.md
-   cat .specrune/spec/guides/index.md
-   ```
-
-   The index is a pointer, not the goal. Follow its pre-development checklist
-   into the concrete files (error handling, conventions, mock strategies, …)
-   — those are the coding standards you are about to be held to.
-
-5. **For a non-trivial task, state the change boundary before writing code.**
-   Non-trivial means it touches more than one file, crosses a layer, changes
-   a public interface, or edits code you did not just write. Write down:
-
-   - the smallest behavior gap between what happens now and what should happen
+   - the behavior gap between now and target
    - where that behavior actually lives (not where it is easiest to intercept)
-   - which files you expect to change, and why each one is necessary
-   - what you are explicitly not doing in this task
-   - if a local refactor is needed, how you will show it did not change behavior
+   - files you expect to change, and why each is necessary
+   - what this task explicitly does not do
+   - how you will show a local refactor did not change behavior
 
-   A small, well-scoped change does not need this — do it directly.
-
-   If the real scope turns out clearly larger than this, say so and why before
-   continuing. Do not widen the change on your own.
-
-6. Understand the standards you just read, then proceed with your plan.
-
-This step is **mandatory** before writing any code.
+   If the real scope is clearly larger than that, say so before continuing.
+   Do not widen the change on your own.
