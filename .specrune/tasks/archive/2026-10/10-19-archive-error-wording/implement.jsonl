@@ -1,0 +1,2 @@
+{"file":".specrune/spec/requirements/task-lifecycle.md","reason":"task archive 的收尾契约与状态语义"}
+{"file":".specrune/spec/backend/disk-format.md","reason":"branch / base_branch 字段的磁盘语义"}

@@ -89,8 +89,12 @@ deferred**; never leave a line silent.
    sub-agent and bring its conclusions back before continuing the question
    loop. Split an oversized question into smaller ones, one dispatch each;
    they can run in parallel. Before each dispatch, run
-   `specrune dispatch <slug>` to record what the sub-agent is handed
-   (`.dispatch/<slug>.json`), the ledger its evidence card answers to.
+   `specrune dispatch <slug>`. It records the **compiled context list**
+   (`.dispatch/<slug>.json`) — the spec entries injected, the `priorityPkgs`,
+   and the candidates that were cut — the ledger its evidence card answers
+   to. It does **not** record your prompt: the sub-agent's task text comes
+   from the dispatch call, so the ledger answers "what did it read", never
+   "what was it asked".
 3. Sort findings into: confirmed facts / product intent still needed / scope
    or risk decisions still needed / likely out-of-scope items. Walk the
    **Coverage taxonomy** and the **Implicit requirements sweep** here.
