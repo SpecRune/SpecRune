@@ -1,0 +1,4 @@
+{"file":".specrune/spec/requirements/consistency.md","reason":"workflow-surface-consistency 约束技能/命令与工作流表面的表述一致性"}
+{"file":".specrune/spec/requirements/write-time-conflict.md","reason":"update-spec 技能的检索与取代形态是这道契约的执行入口"}
+{"file":".specrune/spec/requirements/task-workflow.md","reason":"design-alternatives-write-side 规定 brainstorm 技能与闸门的标题契约"}
+{"file":".specrune/spec/backend/platform-registry.md","reason":"共享技能资产落位与 PlatformTemplates 单一来源"}
