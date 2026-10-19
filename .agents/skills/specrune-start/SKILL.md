@@ -4,102 +4,58 @@ description: Bootstrap a SpecRune session in a fresh conversation — load the c
 ---
 # Start Session
 
-Bootstrap a SpecRune session by loading the compact context by hand. Use this
-at the beginning of a conversation in a SpecRune project, or whenever the host
-platform has no session-start hook.
+Load the compact context by hand — at the start of a conversation, or when the
+host platform has no session-start hook.
 
----
-
-## Step 1: Current state
-
-Identity, git status, and the session's bound task:
+## Step 1: Current state and recent sessions
 
 ```bash
 specrune context
-```
-
-## Step 2: Recent sessions
-
-```bash
 specrune session log
 ```
 
-What happened recently, with the task each session belonged to and where it
-left off. Hook-driven platforms get the same three entries injected into their
-stable context automatically — this step is for platforms that only get
-`specrune context`, and it is the same list either way.
+The log shows what happened recently, which task each session belonged to, and
+where it left off. Hook-driven platforms get the same three entries injected
+automatically; ask the user what they were working on only when both are empty.
+For the reasoning behind an old decision, `specrune mem` — see
+`specrune-session-insight` for which source to use.
 
-Use it before asking the user what they were working on. For the reasoning
-behind an old decision, `specrune mem` — see the `specrune-session-insight`
-skill for which to reach for.
-
-## Step 3: Workflow overview
-
-The phase index and request triage rules parsed from `.specrune/workflow.md`:
+## Step 2: Workflow and spec indexes
 
 ```bash
 specrune context --mode phase
-```
-
-The full guide lives in `.specrune/workflow.md` (read on demand).
-
-## Step 4: Spec indexes
-
-Discover packages and their spec layers, then read the index of each layer
-you expect to touch:
-
-```bash
 specrune packages
 specrune specs
-cat .specrune/spec/<package>/<layer>/index.md   # for each relevant layer
-cat .specrune/spec/guides/index.md              # cross-cutting guides
+cat .specrune/spec/<package>/<layer>/index.md   # each layer you expect to touch
+cat .specrune/spec/guides/index.md
 ```
 
-Index files point at the concrete guideline docs; the index is not the
-guideline.
+Read indexes only for areas the work will touch; the index points at the
+guidelines, and `.specrune/workflow.md` holds the full flow (read on demand).
 
-## Step 5: Decide the next action
+## Step 3: Decide the next action
 
-From Step 1 you know the bound task and its status:
-
-- **No task bound** → classify the request. For simple conversation or a
-  one-off answer, just answer it. For work with requirements worth writing
-  down, ask whether to create a task:
+- **No task bound** — answer simple questions directly. For work with
+  requirements worth writing down, ask before creating a task:
   ```bash
   specrune task create "<title>" --slug <ascii-slug> --description "<what it delivers>"
   ```
-- **Status `planning` + no `prd.md`** → Phase 1. Load the `specrune-brainstorm`
-  skill and run requirement exploration (step 1.1).
-- **Status `planning` + `prd.md` exists** → stay in Phase 1. Lightweight
-  tasks can be PRD-only; complex tasks need `design.md` + `implement.md`.
-  Curate the manifests, then activate after the user confirms:
-  ```bash
-  specrune task start <task>
-  ```
-- **Status `in_progress`** → the step depends on how far it got, and the numbers
-  depend on which workflow template this project uses (`native` runs Phase 3 as
-  `3.1/3.2/3.3/3.4`, `tdd` as `3.1/3.2/3.3`). Route by role, then resolve the
-  number:
-  ```bash
-  specrune context --mode phase      # phase index for this project's template
-  specrune context --mode phase --step <N.N>
-  ```
-  Implementation not started → the implement step. Done but unchecked → the
-  quality check step. Checked → the spec update, commit and archive steps.
-  For most projects `/specrune-continue` answers this for you.
-- **Status `completed` or `done`** → the work is finished but not yet archived.
-  Phase 3 remains: the spec update, the commit, then
+- **`planning`, no `prd.md`** — load `specrune-brainstorm` and run requirement
+  exploration.
+- **`planning`, `prd.md` exists** — lightweight tasks can be PRD-only; complex
+  ones also need `design.md` + `implement.md`. Curate the manifests, then
+  activate after the user confirms: `specrune task start <task>`.
+- **`in_progress`** — route by how far it got: implementation not started →
+  implement; done but unchecked → `specrune-check`; checked → spec update,
+  commit, archive. Resolve step numbers from `specrune context --mode phase`
+  (they differ per template); `/specrune-continue` does this routing for you.
+- **`completed` / `done`** — work finished, not archived: spec update, commit,
   `specrune task archive <task>`.
-- **Status `canceled`** → the task was abandoned, not finished. There is no
-  wrap-up to do and it must not be flipped to completed. Archive it to close the
-  record, or pick it up again with `specrune task start <task>` — it flips the
-  status back to `in_progress` and records the pickup in `notes`. It cannot know
-  how far you got, so add `specrune task set-status <task> in_progress --note
-  "…"` to say so.
+- **`canceled`** — abandoned, not finished; never flip it to completed. Archive
+  it, or revive with `specrune task start <task>` plus
+  `specrune task set-status <task> in_progress --note "..."`.
 
----
-
-## Skill routing (quick reference)
+## Skill routing
 
 | User intent | Skill |
 |---|---|
@@ -109,6 +65,6 @@ From Step 1 you know the bound task and its status:
 | Stuck / fixed the same bug multiple times | `specrune-break-loop` |
 | Learned something worth capturing | `specrune-update-spec` |
 
-Each step's full text lives in `.specrune/workflow.md`; load one on demand with
+Each step's full text lives in `.specrune/workflow.md`; load one with
 `specrune context --mode phase --step N.N`. The per-turn breadcrumb names the
-skill to load for whichever phase you are in.
+skill for the phase you are in.
