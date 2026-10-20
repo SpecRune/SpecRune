@@ -35,7 +35,9 @@
 
 - [x] `specs --check` 真错误 0 → 30 条全为 path-example
 - [x] `sqlite-reader.md` 存在、`#sqlite-reader` 锚点在位、index.md 已登记
-- [x] `rg 'memory-guidelines#sqlite-reader'` 在 `.specrune/spec/` 与 `core/` 中 0 命中
+- [x] 引用方向与裁决一致：`memory-guidelines#sqlite-reader`（正文权威位）现存 2 处合法指向
+      （`sqlite-reader.md:4`、`storage-guidelines.md:96`），`{#sqlite-reader}` 锚点恰存在一次，
+      `specs --check` 证明全部可解析——原写的「0 命中」是裁决前的旧口径，正文回驻后失效
 - [x] 五处叙事已改写；`rg '曾声明|赔过'` 在 backend 下 0 命中
 - [ ] ~~`memory-guidelines.md` < 24576 B~~ —— **放弃**，见下方裁决
 
