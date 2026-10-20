@@ -64,15 +64,9 @@ flow.
    and the candidates that were cut — the ledger its evidence card answers
    to. It does **not** record your prompt: the sub-agent's task text comes
    from the dispatch call, so the ledger answers "what did it read", never
-   "what was it asked".
-   For Codex, use `specrune dispatch <slug> --codex [--task <ref>]`.
-   Only launch the research agent after dispatch succeeds, and include the
-   confirmed expected task path in its assignment. A mismatch is a stop:
-   do not bypass the check with a different identity or switch tasks automatically.
-   Do not switch the parent binding before the child's startup check. The child
-   compares its Hook task with the expected path and stops on mismatch.
-   `task start` binds and activates a task; it may advance planning/canceled to
-   in_progress, so do not use it as an automatic repair during planning research.
+   "what was it asked". On a Codex host, read
+   [references/codex-dispatch.md](references/codex-dispatch.md) before the
+   first dispatch: Codex adds a same-task check and a required `--codex` flag.
 3. Sort findings into: confirmed facts / product intent still needed / scope
    or risk decisions still needed / likely out-of-scope items. Apply the two
    checklists above here, using the taxonomy and sweep from
