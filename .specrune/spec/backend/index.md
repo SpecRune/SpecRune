@@ -13,7 +13,7 @@
 | 文件 | 覆盖范围 |
 |------|----------|
 | [directory-structure.md](./directory-structure.md) | module 边界、internal 包职责、平台分支、落盘位置 |
-| [platform-registry.md](./platform-registry.md) | 平台注册表：接口签名、注册机制、加平台怎么写、测试怎么锁（含 DSH 家目录受管块契约 §3.6——唯一写仓库外的平台） |
+| [platform-registry.md](./platform-registry.md) | 平台注册表：接口签名、注册机制、加平台怎么写、测试怎么锁受管块契约见 req:backend/platform-registry#contracts（DSH——唯一写仓库外的平台） |
 | [skill-docs-package.md](./skill-docs-package.md) | `specrune-*` 技能包的 Agent Skills 规范契约：description 预算、references 一层与完整性、禁硬编码 workflow 编号、路由唯一权威 |
 | [storage-guidelines.md](./storage-guidelines.md) | `.specrune/.state` 写命名空间、清单与迁移 |
 | [error-handling.md](./error-handling.md) | 错误类型、哨兵错误、降级契约、退出码 |
@@ -131,13 +131,13 @@ JS 语义原语 → `jscompat-primitives.md`。
    任何新写路径都要先改本节。
 5. **`internal/mem` 永不写源库**：DSN 恒带 `mode=ro`、不加锁、不 checkpoint、
    临时副本只复制不回写。三个宿主（OpenCode / ZCode / Devin）的会话库**可能正在
-   被平台写入**，一次误写就是不可逆的数据损失。见
-   [memory-guidelines.md](./memory-guidelines.md) §5。
+   被平台写入**，一次误写就是不可逆的数据损失。写禁令见
+   req:backend/memory-guidelines#sqlite-reader。
 6. **注入链故障必须转化为「降级」，不是「等待」**：子进程不可用时降级到 TS 微缓存、
    再降级为跳过本轮，熔断 3 次 / 冷却 30s，**绝不阻塞 Agent 的推理循环**。
    **微缓存上限必须分两侧写**：pi 侧 **16**（LRU 式 FIFO），
    OpenCode 侧 **64**（**刻意不做 LRU**）——req:architecture#bridge-no-cache 的「16 条 LRU」
-   只覆盖 pi 侧。见 [ipc-protocol.md](./ipc-protocol.md) §7。
+   只覆盖 pi 侧。微缓存与熔断数字见 req:backend/ipc-protocol#cache-breaker-numbers。
    **熔断计数的三条契约两侧已对齐并被测试钉住**（2026-10-06 修复前 Pi 侧三条
    全部不成立：超时那一路不计入熔断、计数只增不减、告警只写「无法启动」）：
    超时计入熔断 / 成功后清零 / 告警覆盖两类故障。熔断体是纯 TS 私有状态，
@@ -155,13 +155,13 @@ JS 语义原语 → `jscompat-primitives.md`。
    全包 33 处 `boolFlag("json")`（30 处出口检查点 + 3 处非出口读法）靠每个
    命令在分支里自己 `return`——**现已由测试锁逐条锁住**（2026-10-06）：
    `json_style_test.go` 表驱动真跑命令断言实际输出零 ANSI，AST 双向比对
-   锁住表与源码（见 [cli-command-surface.md](./cli-command-surface.md) §3）。
+   锁住表与源码（json 测试锁见 req:backend/cli-command-surface#json-bypass-discipline）。
 9. **退出码是这个工具对 agent 的唯一机器可读契约**：`2` = 用法有误、
    `1` = 执行 / 环境失败、`0` = 成功。用法校验**必须在 `requireRepo` 之前**
    （顺序反了，agent 会先 `cd` 再重试一轮）。凡带 `--json` 的命令，
    **退出码与输出形态无关**——`specs --check` 与 `task validate` 现均为范本
    （后者曾是有 problems 也退出 0 的反例，2026-10-05 已修成两侧同返
-   `silentExit`，见 [cli-command-surface.md](./cli-command-surface.md) §5）。
+   `silentExit`，退出码表见 req:backend/cli-command-surface#exit-code-table）。
 10. **磁盘格式改动先改 disk-format.md**：`.specrune/` 的落盘形态（task.json 键集、
     目录布局、`workflow.md` 两种占位符、快照结构）是跨语言契约
     ——fork（github.com/52mzd/SpecRune）的桌面客户端用 Rust 直读这些文件，
@@ -176,11 +176,9 @@ JS 语义原语 → `jscompat-primitives.md`。
 
 只记录、附证据，**不在本文件修**。修复走独立任务。
 
-- **硬约束速览的 §N 引用漂移**（2026-10-20 发现，证据见 10-20-memory-matrix-split 的 check 记录）：
-  第 5 条「见 memory-guidelines.md §5」指写禁令，但拆分前后 §5 都是 JSONL 解析节，写禁令在 §6
-  （`{#sqlite-reader}`）——差一，且 §N 是纯文本引用，`specs --check` 校验不到。同风格引用第 6 条
-  「ipc-protocol.md §7」（微缓存/熔断数字实际在 §8）疑似同样差一；第 8、9 条 §3/§5 未逐条复核。
-  裁决建议：整类改为 `req:<file>#<slug>` 锚点引用（机器校验可达性），一次清完，不单修第 5 条。
+- **~~硬约束速览的 §N 引用漂移~~**——已清于任务 10-20-section-ref-to-req（速览五处全部换成
+  `req:` 锚点）。教训沉淀：跨文件位置引用禁用 §N 章节号——纯文本、`specs --check` 校验不到，
+  本文件已实测漂移两次；统一写 `req:<file>#<slug>`（见 #codespec-shape 贯穿要求第 1 条）。
 
 历轮审计发现的缺陷均已修复，其现行契约落在各自的主题规范里
 （如 `task validate` 退出码 → req:cli-contract#task-validate-exit-code；`--json` 绕过 ui 的测试锁 →
