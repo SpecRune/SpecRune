@@ -55,7 +55,7 @@ bin/                构建产物（gitignore 掉的 specrune[.exe] 与交叉编�
 
 ---
 
-## 注入链终态：per-call stdio 子进程桥（2026-09-27 追加，2026-09-28 改写为 per-call） {#injection-bridge-percall}
+## 注入链终态：per-call stdio 子进程桥 {#injection-bridge-percall}
 
 本节是守护进程退役的**终态契约**，也是 `09-27-stdio-bridge-switch`（切链）与
 `09-27-daemon-teardown`（删层）两个任务的实现依据。req:architecture#daemon-process-retired / req:architecture#daemon-rpc-retired / req:architecture#daemon-lifecycle-retired / req:engineering#transport-af-unix-retired /
@@ -111,7 +111,7 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 - **验收口径**：Pi 侧 e2e 首次出现「注入 STABLE / 易变段」两行，而不再只有面包屑
   （req:injection-chain#budget-tier-background 描述的正是这个症状）。
 
-### 无缓存：每次调用现开进程（2026-09-28 改写） {#bridge-no-cache}
+### 无缓存：每次调用现开进程 {#bridge-no-cache}
 
 **每次调用现开进程，进程内无缓存、无 TTL、无哨兵失效**——进程内缓存恒为空，也就没有
 任何东西会陈旧。每次调用付一次完整成本（约 385ms：进程启动约 18ms + `BuildSessionContext`
@@ -195,7 +195,7 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 
 ---
 
-## 落盘键的大小写映射：任务目录 slug 与平台/会话键（2026-09-29 追加） {#disk-key-case-mapping}
+## 落盘键的大小写映射：任务目录 slug 与平台/会话键 {#disk-key-case-mapping}
 
 ### 背景 {#disk-key-background}
 
@@ -217,7 +217,7 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 很容易被推断成「平台值必然是 ASCII」。**那张表只管回退路径**（`*_PROJECT_DIR` 探测），
 管不到上面两个环境变量。
 
-### 实测的分叉面（2026-09-29） {#disk-key-case-forks}
+### 实测的分叉面 {#disk-key-case-forks}
 
 逐字符对照 Python `str.lower()` 与 Go `strings.ToLower`：
 

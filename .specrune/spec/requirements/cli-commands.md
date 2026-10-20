@@ -31,7 +31,7 @@
 
 ---
 
-## `upgrade` 命令：从 GitHub Release 自更新二进制（2026-09-30 追加） {#upgrade-command}
+## `upgrade` 命令：从 GitHub Release 自更新二进制 {#upgrade-command}
 
 ### 背景与裁决 {#upgrade-background-decision}
 
@@ -191,7 +191,7 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 
 ---
 
-## 选项登记补全与未文档别名清除（2026-10-06 追加） {#option-registration-cleanup}
+## 选项登记补全与未文档别名清除 {#option-registration-cleanup}
 
 ### 背景 {#option-registration-background}
 

@@ -141,7 +141,7 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 报错文本必须包含该组全部子命令名；根帮助测试覆盖全部根命令名、根级别名与意图
 路由段（req:cli-contract#root-help-contract）。
 
-### 根帮助契约（2026-09-26 追加） {#root-help-contract}
+### 根帮助契约 {#root-help-contract}
 
 根帮助（`specrune` 裸调用 / `help` / `-h` / `--help`）是 agent 从零起步的唯一
 入口，必须自洽、防漂移：
@@ -191,7 +191,7 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 
 ---
 
-## CLI 交互样式体系（2026-09-27 追加） {#cli-interaction-style}
+## CLI 交互样式体系 {#cli-interaction-style}
 
 ### 背景 {#cli-style-background}
 
@@ -255,7 +255,7 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 
 ---
 
-## `task validate` 的退出码契约（2026-10-05 追加） {#task-validate-exit-code}
+## `task validate` 的退出码契约 {#task-validate-exit-code}
 
 ### 背景：house rule 早就有，缺的是需求规格的号与一次兑现 {#task-validate-background}
 

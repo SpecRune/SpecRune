@@ -72,7 +72,7 @@
 补一行**——只加检查点不补表会被 `TestJSONCheckpointTableMatchesSource` 拦下，
 但拦下的是「清单漏登记」，不是「纪律被破坏」，后者要靠那行真跑命令的断言。
 
-### `--json` 声明即死（2026-10-06 已删）
+### `--json` 声明即死（已删）
 
 `taskSetField`（set-branch / set-base-branch / set-scope / set-meta）、`cmdUpdate`、
 `cmdUninstall` 曾声明 `--json` 却**零读取**（`parseArgs` 从不拒绝未知 flag）。六处声明
@@ -113,7 +113,7 @@
 | `task validate` **两处** | `task.go:1003` / `:1016` | 两侧都返回：退出码与输出形态无关（req:cli-contract#task-validate-contract）。json 侧载荷已输出过，只需退出码 |
 | `specs --check` 两处 | `context.go:377` / `:396` | 两侧都返回 |
 
-### `task validate --json` 退出码（2026-10-05 已修）
+### `task validate --json` 退出码（已修）
 
 契约见 req:cli-contract#task-validate-exit-code：`task validate` 的文本侧与 json 侧**同返** `silentExit`
 （有 problems → 退出码 1），按 `specs --check`（`context.go:389-397`）的形状统一，由
@@ -211,7 +211,7 @@
 **这是与 `parseArgs` 路径的语义差异，不是 bug。** 现状记录：用户在这三条命令上
 写错 flag 名拿到的是「执行失败（1）」而不是「用法有误（2）」。
 
-### `parseFlagSet` —— flag 的三种出口接回本仓契约（2026-10-05 加）
+### `parseFlagSet` —— flag 的三种出口接回本仓契约
 
 三处不再直接调 `fs.Parse`，改调 `a.parseFlagSet(fs, args)`（`cli.go:414`）。
 它只做一件事：**把 flag 包的三种出口接到本仓的契约上**，不碰 flag 的解析语义。
@@ -254,7 +254,7 @@
 **失败安全硬约束**（`upgrade.go:19-22`）：查询 / 下载 / 校验 / 替换**任一步失败，
 现有二进制 byte 级不变**（req:cli-commands#upgrade-behavior-contract）。**不设回滚命令**（`:22`）。
 
-### 子进程三纪律（2026-10-11 追加） {#subprocess-discipline}
+### 子进程三纪律 {#subprocess-discipline}
 
 派生 `os/exec` 子进程时，三条失败方向最贵：
 
@@ -435,7 +435,7 @@ req:cli-contract#house-rule-exit-code 与 req:cli-contract#task-validate-exit-co
 
 ---
 
-## 14. import 的迁移分流（2026-10-09） {#import-routing}
+## 14. import 的迁移分流 {#import-routing}
 
 `import` 升级为统一迁移入口（req:engineering#import-unified-migration）。`cmdImport` 先检测再分流：
 

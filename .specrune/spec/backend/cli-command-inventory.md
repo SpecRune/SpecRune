@@ -109,7 +109,7 @@ return 0**，不进命令表。
 （`help_test.go:174-176` 把 mem/snapshot 排除，理由是「裸调用默认 list 是既有
 高频捷径」）。
 
-### 未知子命令的报错纪律（2026-10-06 收口：四组全部附清单）
+### 未知子命令的报错纪律
 
 | 命令 | 报错是否附清单 | 清单来源 |
 |---|---|---|
@@ -130,7 +130,7 @@ req:cli-contract#cli-discovery-contract 要求「一次报错完成自我纠正�
 「帮助文本与实现对不上号就没人再核」。别名单独收在 `sessionAliasSubcommands`
 这样的映射里，与清单结构上分开，防止有人顺手把别名写进表。
 
-### `--help` 覆盖面（2026-10-05 补齐并收口）
+### `--help` 覆盖面
 
 补齐前有 **13 条**命令对 `--help` 无短路：根级 `init` / `inject` / `packages` /
 `specs` / `update` / `upgrade` / `uninstall` / `ablate` / `restore` /
@@ -167,7 +167,7 @@ req:cli-contract#cli-discovery-contract 要求「一次报错完成自我纠正�
    `help` → **真写记录文件并真提交**。与 `update --help` 同类的失控，且丢的是
    不可撤销的历史。
 
-### 收口的最后三处（2026-10-05）
+### 收口的最后三处
 
 上一轮补完 8 条根命令 + 3 条 `flag` 命令后，本轮收口剩下三处。**三处的现状都是
 「不报错但没干对」**，只有 `session record` 有真副作用：
@@ -195,7 +195,7 @@ log 两段本来就分开写，抄第二份只会让帮助与实现分叉——�
 「注入桥：stdin/stdout 帧协议，每次调用现开一个进程（内部）」，与
 `hookserve.go:14-16` 的注释、req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache 一致。
 
-### 根帮助的三个漂移（2026-10-05 已补）
+### 根帮助的三个漂移
 
 | 项 | 补齐前 | 现状 |
 |---|---|---|

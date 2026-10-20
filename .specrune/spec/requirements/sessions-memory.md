@@ -226,7 +226,7 @@ req:sessions-memory#journal-read-background 记的 `appendJournalSection`（输�
 - 回滚：纯新增字段值，老代码读 `task.json` 忽略该键；`worktree_path` 是既有
   键、无需迁移。回滚后已写入的值成为「无人读的占位」，无数据损坏。
 
-## `mem search` 评分与作用域契约（2026-10-09 追加）
+## `mem search` 评分与作用域契约
 
 > 本节已拆到 req:mem-search-scoring#mem-search-scoring——本文件触达注入预算上限后的**纯搬运**，判据与语义一字未改。
 
