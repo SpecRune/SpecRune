@@ -1,6 +1,6 @@
 ---
 name: specrune-board
-description: Open a zero-dependency single-file offline dashboard that reads a `.specrune/` directory straight from disk — spec contract blocks plus their req anchor reference graph (forward / backward / dangling / unreferenced), active and archived tasks with their prd / design / implement / research artifacts and jsonl manifests, and the per-session record timeline. Use when the user wants the whole-repo picture rather than grep, asks to audit broken or dangling spec references, wants one task's artifacts side by side, or says 看板 / 规范看板 / 离线看板 / 打开看板 / board / dashboard / overview of the specs.
+description: Open a zero-dependency single-file offline dashboard that renders `.specrune/` from disk — spec contract blocks and their req anchor reference graph (forward / backward / dangling / unreferenced), active and archived tasks with their prd / design / implement / research artifacts and jsonl manifests, and the per-session record timeline. Use when the user wants the whole-repo picture rather than grep, asks to audit broken or dangling spec references, wants one task's artifacts side by side, or says 看板 / 规范看板 / 离线看板 / 打开看板 / board / dashboard / overview of the specs.
 ---
 
 # specrune-board
@@ -56,22 +56,8 @@ Two behaviours worth knowing:
 
 ## Limits
 
-- **Snapshot mode for non-Chromium browsers.** Only Chromium-class browsers can
-  read a directory directly. Elsewhere use **选择文件夹（快照模式）** or drag the
-  folder onto the page — a one-shot read, so pick the folder again to refresh.
-- **Directory memory lives in the browser, not on disk** (IndexedDB, keyed by
-  the board's file path). Snapshot mode is never remembered. Chromium may ask
-  once via **恢复上次目录**; switching browsers or clearing site data asks you to
-  pick again.
-- If the browser refuses the directory picker, the board falls back to
-  snapshot mode by itself and says so.
-- **Read-only.** No task status changes and no spec edits; the CLI is the only
-  writer.
-- **Out of scope by design.** `.state/` snapshots and legacy
-  `workspace/*/journal-*.md` are not read; the runtime read side only honours
-  `sessions/`.
-- **Dangling detection is textual.** A document that spells the reference
-  syntax out as an example counts as a reference, so a few false positives can
-  appear in task artifacts. The board shows the source file for every hit.
-- The only network request is an optional web font; offline it degrades to
-  local fonts and the page still renders.
+Read [references/limits.md](references/limits.md) before relying on the board
+for browser support, directory memory, read-only scope, data it does not read,
+or dangling-detection caveats. The board is snapshot-oriented, so a stale
+view is the normal failure mode, not an exception.
+
