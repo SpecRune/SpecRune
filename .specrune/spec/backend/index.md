@@ -81,7 +81,10 @@ JS 语义原语 → `jscompat-primitives.md`。
   把能独立成题的小节整体搬进新文件，**判据与语义一字未改**，原位置留
   `req:<新文件>#<slug>` 指针（范本 req:runtime-artifact-example#runtime-artifact-example-rule、
   [workflow-templates.md](./workflow-templates.md)），并在本层 `index.md` 清单登记新文件、
-  全仓更新指向被搬 slug 的 `req:` 引用（含 `core/**/*.go` 注释）。**不新增闸门**——
+  全仓更新指向被搬 slug 的 `req:` 引用（含 `core/**/*.go` 注释）。**「搬运」要真的搬走**：
+  原位置只留指针，保留重复副本等于没拆——实测（10-20 sqlite-reader 拆分）先复制后忘删，
+  字节数纹丝不动；`#slug` 锚点随正文落在**节本身**，不落在改名后的小节标题上。
+  **不新增闸门**——
   超限由 `TestSpecCheckGateSpecFilesFitMaxFileBytes` 负责，本条补的是「别贴着上限写」。
   另有一条**厚度信号**（`specrune specs` 的正文行/标题数列，2026-10-20 追加）：
   标题多而每节只有一句话的文件会追加一行提示。它**只提示、不进闸门、不改退出码**——
