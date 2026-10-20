@@ -36,6 +36,18 @@ func evidenceCardSection(doc string) string {
 	return doc[start:]
 }
 
+// skillReference 取某技能下某个 reference 的嵌入源内容。
+func skillReference(t *testing.T, skill, rel string) string {
+	t.Helper()
+	for _, s := range assets.Skills() {
+		if s.Name == skill && s.Rel == rel {
+			return s.Content
+		}
+	}
+	t.Fatalf("%s/%s 缺失——派发契约没有落盘", skill, rel)
+	return ""
+}
+
 func TestResearchAgentEvidenceCardConsistency(t *testing.T) {
 	const name = "specrune-research.md"
 	type source struct {
@@ -172,14 +184,31 @@ func TestCodexResearchStrictDispatchContract(t *testing.T) {
 			skill = s.Content
 		}
 	}
+	// SKILL.md 只留指针：Codex 专属规则进 reference，其它平台不为它付 token。
 	for _, required := range []string{
-		"For Codex, use `specrune dispatch <slug> --codex",
-		"Only launch the research agent after dispatch succeeds",
-		"confirmed expected task path",
-		"Do not switch the parent binding before the child's startup check",
+		"On a Codex host, read",
+		"references/codex-dispatch.md",
 	} {
 		if !strings.Contains(skill, required) {
-			t.Errorf("Codex 协调指引缺少同任务派发规则: %s", required)
+			t.Errorf("Codex 协调指引缺少派发 reference 指针: %s", required)
+		}
+	}
+	for _, forbidden := range []string{"dispatch <slug> --codex", "binds **and activates**"} {
+		if strings.Contains(skill, forbidden) {
+			t.Errorf("Codex 专属规则必须在 references/codex-dispatch.md，不得留在 SKILL.md: %q", forbidden)
+		}
+	}
+	ref := skillReference(t, "specrune-brainstorm", "references/codex-dispatch.md")
+	for _, required := range []string{
+		"`specrune dispatch <slug> --codex [--task <ref>]`",
+		"Launch the research agent only after dispatch succeeds",
+		"confirmed",
+		"expected task path",
+		"Do not rebind the parent session before the child's startup check",
+		"may advance a planning or",
+	} {
+		if !strings.Contains(ref, required) {
+			t.Errorf("Codex 派发 reference 缺少同任务派发规则: %s", required)
 		}
 	}
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", ".agents", "skills", "specrune-brainstorm", "SKILL.md"))
