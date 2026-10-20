@@ -1,0 +1,5 @@
+{"file":".specrune/spec/requirements/consistency.md","reason":"工作流表面一致性：技能里不硬编码 step 编号、路由唯一权威"}
+{"file":".specrune/spec/requirements/sessions-memory.md","reason":"description 是宿主机发现契约面：长度与 YAML 解析约束"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"Go 测试纪律：字面量锚点只锁语义不锁整句"}
+{"file":".specrune/spec/requirements/write-time-conflict.md","reason":"skills 与嵌入源逐字节一致的写时冲突判据"}
+{"file":".specrune/spec/requirements/subagents.md","reason":"技能落点与宿主发现契约（Pi/OpenCode 共享根）"}

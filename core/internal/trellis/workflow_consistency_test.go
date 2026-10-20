@@ -46,6 +46,20 @@ func commandAsset(t *testing.T, name string) string {
 	return string(raw)
 }
 
+// skillAsset 读一个技能的 SKILL.md。
+//
+// 同样读真实文件（理由见 commandAsset），但走 skills 目录。与 commandAsset
+// 分开是因为语义不同：命令侧的正文在 10-20 之后不再持有路由表，读错了地方
+// 断言会静默空转。
+func skillAsset(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("assets", "skills", name, "SKILL.md"))
+	if err != nil {
+		t.Fatalf("读技能模板 %s 失败: %v", name, err)
+	}
+	return string(raw)
+}
+
 // TestEveryTemplateMeetsBreadcrumbStandard：req:consistency#workflow-surface-guard 的双向断言。
 //
 // 判据来自 req:consistency#breadcrumb-routing R1/R2，逐模板施加。注意 native 独有的 `*-inline` 块不在
@@ -303,12 +317,41 @@ func TestSharedCommandsDoNotHardcodeStepNumbers(t *testing.T) {
 //
 // 没有这段，读者会把「这里不写编号」当成疏漏，顺手补回去——而这正是回归的
 // 触发路径。断言它指向 per-turn breadcrumb（编号的实际来源）。
+//
+// 读技能源码而非命令正文：路由（含这段说明）的唯一权威在 `specrune-continue`
+// 技能，命令侧只指路（10-20-continue-routing-dedupe）。
 func TestContinueExplainsWhyNumbersAreAbsent(t *testing.T) {
-	body := commandAsset(t, "continue")
+	body := skillAsset(t, "specrune-continue")
 	for _, must := range []string{"per-turn breadcrumb", "tdd", "native"} {
 		if !strings.Contains(strings.ToLower(body), strings.ToLower(must)) {
-			t.Errorf("continue.md 的去编号说明缺 %q（说明段是回归护栏的一部分）：\n%s", must, body)
+			t.Errorf("specrune-continue 的去编号说明缺 %q（说明段是回归护栏的一部分）：\n%s", must, body)
 		}
+	}
+}
+
+// continueTableMarker 是九行状态表的标志行：只该出现在技能里。
+const continueTableMarker = "`planning`, no `prd.md`"
+
+// TestContinueRoutingTableLivesOnlyInSkill：路由表只许定义一次。
+//
+// 两处各写一份的失效形态是「改一处忘另一处」——模型自动加载的文档与用户敲的
+// 命令说两套话，而没有任何测试会红。命令侧退化为指路后，这里把「表不许回到
+// 命令侧」钉住：命令正文一旦重新出现标志行，说明有人复制了第二份。
+func TestContinueRoutingTableLivesOnlyInSkill(t *testing.T) {
+	skill := skillAsset(t, "specrune-continue")
+	if !strings.Contains(skill, continueTableMarker) {
+		t.Errorf("specrune-continue 技能缺路由表标志行 %q——权威被清空了", continueTableMarker)
+	}
+	cmd := commandAsset(t, "continue")
+	if strings.Contains(cmd, continueTableMarker) {
+		t.Errorf("continue.md 重新含路由表标志行 %q：路由表只许在 specrune-continue 技能里定义一份，命令侧写指路句：\n%s",
+			continueTableMarker, cmd)
+	}
+	if !hasNorm(cmd, "load that skill") {
+		t.Errorf("continue.md 未告知加载 specrune-continue 技能（不写「运行 /specrune-continue」——模型不能执行命令）：\n%s", cmd)
+	}
+	if !hasNorm(cmd, "specrune context --mode phase") {
+		t.Errorf("continue.md 丢了取号指引（编号因模板而异，从 per-turn breadcrumb 或 workflow.md 取）：\n%s", cmd)
 	}
 }
 
@@ -356,20 +399,25 @@ func TestSharedCommandsCiteOnlyRealStepNumbering(t *testing.T) {
 // TestTerminalStatusesHaveRoutingBranches：req:consistency#workflow-surface-contract R5。
 //
 // `done` / `canceled` 是合法 status，此前在 start 与 continue 的路由表里
-// 全无分支，落零信息兜底。
+// 全无分支，落零信息兜底。continue 的路由表现在住在技能里（10-20 之后），
+// start 仍在自己命令正文里——读取面按权威所在处分开，断言不变。
 func TestTerminalStatusesHaveRoutingBranches(t *testing.T) {
+	bodies := map[string]string{
+		"continue": skillAsset(t, "specrune-continue"),
+		"start":    commandAsset(t, "start"),
+	}
 	for _, name := range []string{"continue", "start"} {
 		t.Run(name, func(t *testing.T) {
-			body := commandAsset(t, name)
+			body := bodies[name]
 			for _, status := range []string{"canceled", "done"} {
 				if !strings.Contains(body, status) {
-					t.Errorf("%s.md 的路由表缺 %s 分支", name, status)
+					t.Errorf("%s 的路由表缺 %s 分支", name, status)
 				}
 			}
 			// done 已并入 completed，路由上两者同归——只写 done 会让人以为
 			// 它是另一条路径。
 			if !strings.Contains(body, "completed") {
-				t.Errorf("%s.md 未提 completed（done 应与它同归）", name)
+				t.Errorf("%s 未提 completed（done 应与它同归）", name)
 			}
 		})
 	}

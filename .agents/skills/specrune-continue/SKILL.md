@@ -7,6 +7,9 @@ description: Resume the session's bound task at the right workflow step of .spec
 Pick up the bound task at the right step of `.specrune/workflow.md` instead of
 re-deriving the flow.
 
+This is the single definition of the routing table: the `/specrune-continue`
+command points here instead of repeating it.
+
 ## Step 1: Load current context
 
 ```bash

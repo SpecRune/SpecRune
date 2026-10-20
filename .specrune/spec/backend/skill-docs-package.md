@@ -1,0 +1,96 @@
+# 技能包契约：按 Agent Skills 规范攒 `specrune-*` 技能
+
+> 权威出处：Anthropic Agent Skills 的
+> [overview](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview)
+> 与
+> [authoring best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices)。
+> 本文件只登记**本仓自己加的判据**与**已发生的偏离**；官方原文仍是上位依据，
+> 措辞以官方站点为准。
+
+## 1. 范围与触发
+
+改动 `core/internal/trellis/assets/skills/` 下任何技能正文之前读本节。新加技能、
+拆 references、改 description、合并技能职责都触发。
+
+**不覆盖**：`core/internal/trellis/assets/commands/`（斜杠命令正文，不是技能）与
+`core/internal/trellis/assets/skills/specrune-board/assets/specrune-board.html`
+（资产不是指令）。
+
+## 2. 签名
+
+```go
+// core/internal/trellis/assets/embed.go
+func Skills() []SkillFile   // fs.WalkDir("skills")；Rel 可以是 references/<name>.md
+type SkillFile struct { Name, Rel, Content string }
+```
+
+宿主发现面只有 `name` 与 `description` 两个键（`core/internal/trellis/doctor_skills.go`
+的 `skillFrontmatter`）；正文与 references 由 `specrune init` / `update` 落盘。
+
+## 3. 契约
+
+| # | 契约 | 判据来源 |
+|---|---|---|
+| K1 | `description` 非空、≤ **1024 字节**、不含 `<` `>` 标签形态 | 官方 1024 characters；取字节数是更保守的一端 |
+| K2 | `description` = 「做什么」+「何时用」两要素，第三人称 | 官方 |
+| K3 | 触发词（`/` 手势、中文触发词、`NOT for` 边界）不得在压缩描述时丢失 | 本仓加：描述是唯一的自动唤醒面 |
+| K4 | 正文里提到的 references 目录下文件必须真实存在 | 官方 progressive disclosure；本仓加闸门 |
+| K5 | references 只允许一层（一个文件直接放在 references 目录下，不再套子目录） | 官方 "Keep references one level deep" |
+| K6 | 技能正文 < 500 行；超出才拆 | 官方 |
+| K7 | 技能里不硬编码 workflow 的 step 编号（`Phase 2 step 2.2` 之类） | req:consistency#workflow-surface-consistency；编号由模板决定，`--step` 对不存在的编号返回空且退出 0 |
+| K8 | **状态路由的唯一权威在 `specrune-continue` 技能**；同名命令 `continue` 只写「加载该技能」，其它技能同理只保留跳转 | 本仓加：命令不是模型能执行的入口，只有技能能被 description 自动加载（10-20-continue-routing-dedupe） |
+
+**K7 的边界**：说的是**引用 workflow 步号**，不是技能自己的 Steps 1..N。技能内部
+流程可以编号；`--step <X.X>` 这种占位符也不算违规。
+
+## 4. 校验与错误矩阵
+
+| 条件 | 结果 | 谁负责发现 |
+|---|---|---|
+| `description` 超 1024 字节 | 宿主截断，触发词可能被切掉 | `TestSkillDescriptionsFitHostBudget` |
+| `description` 含未加引号冒号加空格 | DSH 宿主静默丢弃整个技能 | `specrune doctor`（`doctor_skills.go`） |
+| SKILL.md 指向不存在的 reference | 读了 404，细节层形同虚设 | `TestSkillReferencesResolve` |
+| references 嵌套第二层 | 模型可能只读前半截 | `TestSkillReferencesStayOneLevelDeep` |
+| 命令正文丢了终态分支 | 会话开始时无从路由 | `TestTerminalStatusesHaveRoutingBranches` |
+| 技能正文改了而安装副本没跟 | 用户拿到旧版 | `TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource` |
+| 命令正文改了而安装副本没跟 | 用户敲到的还是旧命令 | `TestSpecCheckGateRepoInstalledCommandsMatchEmbeddedSource` |
+
+## 5. 正例 / 基例 / 反例
+
+- **正例**（拆 references）：把「只在某一分支才需要」的细节段原文搬到
+  `references/<topic>.md`，SKILL.md 留一句指向 + 触发条件。例：
+  `core/internal/trellis/assets/skills/specrune-brainstorm/references/coverage-checklists.md`、
+  `core/internal/trellis/assets/skills/specrune-update-spec/references/code-spec-shape.md`。
+- **基例**（不拆）：`specrune-before-dev` 只有 44 行全是要用的契约，没有可下沉的
+  分支——不拆是对的，别为凑行数而拆。
+- **反例**（借拆分藏内容）：把「触发即要用」的步骤顺序或闸门搬进 reference，
+  等于让模型多一次读盘才拿到必须知道的东西，违反 progressive disclosure 的本意。
+
+## 6. 守护机制与必测项
+
+`core/internal/trellis/skilldocs_gate_test.go` 三条 + 既有两条：
+
+| 测试 | 断言点 |
+|---|---|
+| `TestSkillDescriptionsFitHostBudget` | 13 个 SKILL.md 的 description 逐条 ≤1024 字节、非空、无尖括号 |
+| `TestSkillReferencesResolve` | 每处 references 链接在同技能下存在 |
+| `TestSkillReferencesStayOneLevelDeep` | references 目录下不出现更深路径 |
+| `TestBrainstormSkillDeclaresCoverageTaxonomy` | 覆盖清单在 SKILL.md **或其引用的 reference** 中（读取面拼接） |
+| `TestFinishWorkRecordsBeforeArchive` | 命令正文里 record 早于 archive |
+
+**故意不做的**：真模型 eval（触发是否命中只能靠宿主行为观察）。结构断言只保证
+「合规且含触发词」，不保证「会唤醒」。
+
+## 7. Wrong vs Correct
+
+```markdown
+<!-- Wrong：把 workflow 编号写进技能描述，模板一换就指向别处 -->
+description: ... Use at Phase 2 step 2.2, when asked to review ...
+
+<!-- Correct：写角色，不写编号 -->
+description: ... Use when asked to review or verify recent changes, when the
+task's implementation is done but unverified, or before committing.
+```
+
+判据：**技能里出现 `Phase N step N.N` 就是错的**，除非它是在说明「这些编号因模板
+而异」——`specrune-continue` 的那一段正是唯一的例外。

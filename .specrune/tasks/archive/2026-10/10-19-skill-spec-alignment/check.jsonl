@@ -1,0 +1,3 @@
+{"file":".specrune/spec/requirements/task-workflow.md","reason":"design.md 备选方案章节与 prd 骨架契约的守护机制"}
+{"file":".specrune/spec/backend/platform-registry.md","reason":"共享技能落点：.agents/skills 一份、不属任何平台"}
+{"file":".specrune/spec/backend/disk-format.md","reason":"任务目录与 prd/design/implement 落盘形态"}

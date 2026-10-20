@@ -1,0 +1,2 @@
+{"file":".specrune/spec/requirements/subagents.md","reason":"技能与命令三路径读同一正文的宿主发现契约"}
+{"file":".specrune/spec/requirements/write-time-conflict.md","reason":"嵌入源与安装副本逐字节一致的写时冲突判据"}

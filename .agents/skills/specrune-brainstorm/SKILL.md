@@ -1,6 +1,6 @@
 ---
 name: specrune-brainstorm
-description: Turn a request into requirements and planning artifacts during Phase 1. Use when a new feature or unclear requirement arrives, when prd.md is missing or stale, before specrune task start, or when the user asks to brainstorm or refine scope.
+description: Turn a request into requirements and planning artifacts during planning. Use when a new feature or unclear requirement arrives, when prd.md is missing or stale, before specrune task start, or when the user asks to brainstorm or refine scope.
 ---
 
 # specrune-brainstorm
@@ -38,43 +38,13 @@ Title, slug and description are all required — `create` rejects blanks.
 `--slug` takes ASCII letters, digits and hyphens. `create` scaffolds `prd.md`;
 fill in your current understanding before asking follow-up questions.
 
-## Coverage taxonomy
+## Coverage checklists
 
-Before leaving planning, walk every class below and mark it **covered**,
-**partial**, or **missing**. A class the repo cannot answer is question
-material: rank the partial/missing classes by impact × uncertainty, ask about
-the highest first, and keep accounting for whatever stays open.
-
-1. **Goal & scope** — the outcome, who it serves, and what is explicitly out.
-2. **Domain & data** — the objects, their fields, ownership, and lifecycle.
-3. **Interaction & states** — states, transitions, and what the user can do
-   from each.
-4. **Non-functional quality** — performance, reliability, security, cost.
-5. **Integration & dependencies** — upstream/downstream contracts, versions,
-   and how a failing dependency behaves.
-6. **Edge cases & failure handling** — empty/boundary/large input, partial
-   failure, retry, rollback, recovery, concurrency.
-7. **Constraints & trade-offs** — compatibility, deadlines, budget, and what
-   we accept paying for it.
-8. **Completion signals** — how we know it is done and correct.
-
-A class is not covered just because nobody asked about it.
-
-## Implicit requirements sweep
-
-Walk this list line by line and judge each one **applied / not-applying /
-deferred**; never leave a line silent.
-
-- data that must survive a crash without loss or duplication
-- sensitive or personal data handling rules
-- permissions and who is allowed to do what
-- audit trail — who changed what, and when
-- what the user sees when something fails
-- who depends on current behavior, and the compatibility guarantees
-- accessibility, localization, or compliance obligations
-
-`applied` becomes a requirement, `not-applying` gets a one-line reason, and
-`deferred` becomes an Open Question with a safe default value.
+Before leaving planning, walk every class of the **Coverage taxonomy** and every
+line of the **Implicit requirements sweep** — open
+[references/coverage-checklists.md](references/coverage-checklists.md) now, they
+are the checklists you apply at the "Coverage checklists" step of the planning
+flow.
 
 ## Planning flow
 
@@ -96,8 +66,9 @@ deferred**; never leave a line silent.
    from the dispatch call, so the ledger answers "what did it read", never
    "what was it asked".
 3. Sort findings into: confirmed facts / product intent still needed / scope
-   or risk decisions still needed / likely out-of-scope items. Walk the
-   **Coverage taxonomy** and the **Implicit requirements sweep** here.
+   or risk decisions still needed / likely out-of-scope items. Apply the two
+   checklists above here, using the taxonomy and sweep from
+   [references/coverage-checklists.md](references/coverage-checklists.md).
 4. If a user-owned decision remains → ask the single highest-value question,
    with your recommendation and the trade-off, then stop. No implementation
    work in the same turn.
@@ -171,6 +142,9 @@ Before presenting the final summary, verify:
   each deferred item recorded in `## Open Questions` or `## Out of Scope`
 - the `## Implicit requirements sweep` was walked row by row, each row marked
   applied / not-applying / deferred — no silent blanks
+
+Both checklists live in [references/coverage-checklists.md](references/coverage-checklists.md);
+the gates above are the same list restated as pass/fail.
 
 The final summary shows Goal, In Scope, Out of Scope, Acceptance Criteria,
 Key Decisions, Risks / Deferred items, and artifact status.
