@@ -1,6 +1,6 @@
 # 注入运行时
 
-## 引导任务的去模板指令（2026-09-27 追加） {#bootstrap-instruction-removal}
+## 引导任务的去模板指令 {#bootstrap-instruction-removal}
 
 ### 背景 {#bootstrap-instruction-background}
 
@@ -41,7 +41,7 @@ every template」、具体模板文件名与 index.md 同步要求。
 
 ---
 
-## OpenCode 逐轮注入的 RPC 接线（2026-09-27 追加） {#opencode-rpc-injection}
+## OpenCode 逐轮注入的 RPC 接线 {#opencode-rpc-injection}
 
 > **本节标废弃（2026-09-27）**——本节修的「OpenCode 走套接字 JSON-RPC 逐轮接线」
 > 随守护进程一起不存在了：OpenCode 现在经**常驻 `specrune hook-serve` 子进程的 stdio
@@ -90,7 +90,7 @@ Pi 扩展一直是对的：`session.context`（stable / volatile）+ `workflow.s
 
 ---
 
-## shell 票据的 Windows 调用形态（2026-09-27 追加） {#windows-shell-ticket}
+## shell 票据的 Windows 调用形态 {#windows-shell-ticket}
 
 ### 背景 {#shell-ticket-background}
 
@@ -156,7 +156,7 @@ TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所�
 
 ---
 
-## 逐轮会话快照（2026-09-28 追加） {#per-round-session-snapshot}
+## 逐轮会话快照 {#per-round-session-snapshot}
 
 ### 背景 {#round-snapshot-background}
 
@@ -263,7 +263,7 @@ OpenCode 插件的逐轮注入按会话自身 ID 取身份键（`ocplatform/plug
   变体写入后哈希条目移除，update 不会补块）——改过 workflow.md 的用户只有内建兜底能
   覆盖。兜底正文即角色宣告的浓缩版，与「上游刻意让降级可见」哲学不冲突。
 
-### 适用面（2026-10-02 查证回填） {#workflow-state-applicability}
+### 适用面 {#workflow-state-applicability}
 
 OpenCode 插件确认受累，按 req:injection-runtime#workflow-state-decision 修复。pi 侧**不同病**：pi 子会话的逐轮注入整体关闭
 （`piplatform/extension.ts` 子会话 `before_agent_start` 返回 undefined），任务上下文

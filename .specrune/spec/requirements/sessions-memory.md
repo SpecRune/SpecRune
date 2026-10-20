@@ -36,7 +36,7 @@
 Workspace / Tasks / Spec / Archive 四行齐备，Archive 行逐字符等于契约文本。
 四行缺一即红——Archive 行被当「对齐缺口」删掉时，测试负责拦下。
 
-## workspace 会话 journal 的读侧：时间线注入 + `session log`（2026-10-02 追加） {#workspace-session-journal-read}
+## workspace 会话 journal 的读侧：时间线注入 + `session log` {#workspace-session-journal-read}
 
 ### 背景：journal 此前只写不读 {#journal-read-background}
 
@@ -74,7 +74,7 @@ Workspace / Tasks / Spec / Archive 四行齐备，Archive 行逐字符等于契�
   （已按数字后缀升序）——重写等于引入第二份可能分叉的实现。选项 `-n` / `--grep` /
   `--session` / `--json`。
 
-### 字段取舍与体积（2026-10-02 dogfood 实测） {#journal-read-fields}
+### 字段取舍与体积 {#journal-read-fields}
 
 实测注入段 **462 字节**（验收线 300–500）。初版实测 **822 字节**，三处修正，每处先
 站得住、顺带省字节：
@@ -145,7 +145,7 @@ Branch |`，丢 `Task` / `Status` 两列）**不改**——改它是磁盘格式
   （`usagef`）。三条均有断言。
 - **`--json` 空值形状统一**：零命中时列表与检索两个分支都归一成 `[]` 而非 `null`。
 
-### 写侧已废弃（2026-10-08，见 req:sessions-memory#session-record-authoritative） {#journal-write-side-retired}
+### 写侧已废弃 {#journal-write-side-retired}
 
 本节 33.1–33.6 描述的**写侧**已废弃：`workspace/<dev>/journal-N.md` 不再追加、
 `<dev>/index.md` 不再生成、journal 轮转与跨分支取号一并删除。会话收尾改写全局
@@ -157,7 +157,7 @@ Branch |`，丢 `Task` / `Status` 两列）**不改**——改它是磁盘格式
 > 「读侧双代合并」两项口径已被 req:sessions-memory#read-side-single-generation 取代——journal 由 req:sessions-memory#journal-to-session-conversion 一次性迁移为记录，运行期
 > 读侧收敛为单代、只认记录；接口与输出形状仍不变。
 
-### JOURNAL FILE 注入段已删（2026-10-08，`10-08-journal-residue-cleanup`） {#journal-injection-removed}
+### JOURNAL FILE 注入段已删 {#journal-injection-removed}
 
 req:sessions-memory#journal-read-background 记的 `appendJournalSection`（输出 `## JOURNAL FILE` + `Active file` +
 `Line count`）已随 req:sessions-memory#session-record-authoritative 的存储改造删除：journal 不再追加、不再轮转，注入「写到第几
@@ -172,7 +172,7 @@ req:sessions-memory#journal-read-background 记的 `appendJournalSection`（输�
 
 ---
 
-## 任务记录 worktree 路径（2026-10-09 追加） {#task-worktree-path-record}
+## 任务记录 worktree 路径 {#task-worktree-path-record}
 
 来源 issue #12 的收敛版：只做「记录 + 展示」，**不**建树、不清场、不设门禁。
 本仓的 workflow 约定「所有修改新开 worktree」，但开完之后没有任何工具记得住
@@ -230,7 +230,7 @@ req:sessions-memory#journal-read-background 记的 `appendJournalSection`（输�
 
 > 本节已拆到 req:mem-search-scoring#mem-search-scoring——本文件触达注入预算上限后的**纯搬运**，判据与语义一字未改。
 
-## 逐会话权威记录与派生读取投影（2026-10-08 追加） {#session-record-authoritative}
+## 逐会话权威记录与派生读取投影 {#session-record-authoritative}
 
 ### 背景与定位 {#record-background-positioning}
 
@@ -361,7 +361,7 @@ MY TASKS 过滤。**不再路由任何写入路径**——记录目录全局、�
 
 ---
 
-## 旧 journal → 逐会话记录的一次性转换（2026-10-09 追加） {#journal-to-session-conversion}
+## 旧 journal → 逐会话记录的一次性转换 {#journal-to-session-conversion}
 
 ### 定位 {#conversion-positioning}
 
@@ -402,7 +402,7 @@ MY TASKS 过滤。**不再路由任何写入路径**——记录目录全局、�
 
 ---
 
-## 读侧收敛为单代 + 补齐 sessions 保护（2026-10-09 追加） {#read-side-single-generation}
+## 读侧收敛为单代 + 补齐 sessions 保护 {#read-side-single-generation}
 
 ### 读路径只认逐会话记录 {#read-single-generation}
 
@@ -434,7 +434,7 @@ req:sessions-memory#conversion-contract 的触发条件（仅在旧根 `cmdImpor
 
 ---
 
-## session log 时间线视图：`--timeline`（2026-10-10 追加） {#timeline-view-contract}
+## session log 时间线视图：`--timeline` {#timeline-view-contract}
 
 `specrune session log --timeline` 是同一批会话条目的**升序（旧→新）**视图：一记录一行，
 行格式 `<日期> <#编号> <状态> <标题>`，空字段省略、标题**不截断**（截断会切掉 grep 要找的词）。
