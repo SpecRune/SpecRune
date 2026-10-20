@@ -157,7 +157,7 @@ title: 会话记录存储改造
 
 - 归档是**整目录搬移**到 `archive/<YYYY-MM>/`，**不新增任何键**。
 - **但 task.json 会被写**：任务不是 `canceled` 时写 `status=completed`，并**仅当
-  `completedAt` 缺失时**补当天（`ArchiveTask`，`store.go:987`）。判据是「**不等于
+  `completedAt` 缺失时**补当天**（`ArchiveTask`，`store.go:929`）。判据是「**不等于
   `canceled`**」，不是「status 属于 planning / in_progress 的白名单」——req:injection-chain#task-state-machine-binding
   允许任意字符串作 status，`blocked` 这类自定义态同样是在手工作。
 - **`completedAt` 是首次完成日期，归档不得覆盖它**（req:task-lifecycle#terminal-state-done-merge）。
