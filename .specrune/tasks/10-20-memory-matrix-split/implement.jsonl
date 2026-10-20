@@ -1,0 +1,4 @@
+{"file":".specrune/spec/backend/index.md","reason":"拆分纪律与纯搬运成法的权威（#codespec-shape）：整体搬运、判据一字未改、原位留 req: 指针、index 登记"}
+{"file":".specrune/spec/backend/memory-guidelines.md","reason":"被拆的母文件：八宿主矩阵、JSONL 契约、签名块、必测项都要按归属搬迁"}
+{"file":".specrune/spec/backend/sqlite-reader.md","reason":"子文件形态的范本（范围引言+指针），并接收迁入的 sqlite.go 签名节"}
+{"file":".specrune/spec/backend/storage-guidelines.md","reason":"在役引用点：#sqlite-reader 指向正文权威位，拆分不得破坏该指向"}
