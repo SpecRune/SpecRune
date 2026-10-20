@@ -1,7 +1,7 @@
 # 会话记忆读取（`internal/mem`）
 
-> 覆盖八宿主适配器矩阵、JSONL 解析契约、命中统计与排序。SQLite 只读读取器（三策略、DSN 转义、
-> 指纹与三轮流程）已拆到 req:backend/sqlite-reader。
+> 覆盖八宿主适配器矩阵、JSONL 解析契约、SQLite 只读读取器的正文、命中统计与排序。
+> SQLite 的校验矩阵、反例与必测项在 req:backend/sqlite-reader，本文只留指针。
 > 不覆盖：JS 语义原语本身（见 req:backend/jscompat-primitives）、注入链与会话上下文编译
 > （见 req:backend/injection-chain）。
 
@@ -309,9 +309,6 @@ DSH 是第 4 项的反例：它只读 `homeDir()`、没有环境覆盖变量，`
 | Pi | `parentId` 成环 | `seen` 集合截断 | 静默（防死循环） |
 | ZCode | `task_type == "subagent_child"` | 排除 | 静默（正常） |
 
-> SQLite 阶段的四类失败（`size < 100`、魔数/页大小、`-shm` 兜底、指纹三轮不一致）见
-> req:backend/sqlite-reader#validation-error-matrix。
-
 ---
 
 ## 正例 / 基例 / 反例 {#examples}
@@ -364,12 +361,11 @@ func inRange(iso string, f Filter) bool {
 
 ## 必测项与断言点 {#test-assertions}
 
+> SQLite 三项必测（三轮重试、DSN 转义、写禁令）见 req:backend/sqlite-reader#test-assertions。
+
 | 测试 | 断言点 | 文件 |
 |---|---|---|
 | 家目录隔离 | `isolateHome` **显式清掉每个覆盖变量**（新增有覆盖变量的宿主必须同步补） | `api_test.go:31` |
-| SQLite 三轮 | 快照不稳定时重试 ≤ 3 次并返回 `SQLiteSnapshotUnstableError` | `sqlite_test.go` |
-| DSN 转义 | 路径含 `%` / `?` / `#` 时打开的是**正确文件** | `sqlite_test.go` |
-| 写禁令 | 全程无写：`mode=ro` + 指纹不变 + 临时副本不回写 | `sqlite_test.go` |
 | JSONL 分块 | 跨块多字节字符按**逐块解码**产出 2×U+FFFD（与上游一致，非 0） | `jsonl_test.go:170` `TestReadJSONLCrossChunkMultibyte` |
 | JSONL 提前停止 | 访问器返 `true` 后**不再读文件** | `jsonwire_test.go` |
 | 0x7b 快速拒绝 | 非 `{` 开头的行不进入 JSON 解析 | `jsonwire_test.go` |
