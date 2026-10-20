@@ -261,8 +261,11 @@ func TestPathExampleRuleIsNarrow(t *testing.T) {
 		return resolveSpecRef(root, specDir, tok) || !ex(specDir, tok)
 	}
 
-	// 正例：四条判据各自命中
+	// 正例：六条判据各自命中
 	for _, tok := range []string{
+		"/api/projects",        // ⓪ HTTP 端点：首段为空的仓库外形态
+		"/specrune/tasks",      // ⓪ 同上（dshplatform 面板路由）
+		"@xterm/xterm",         // ⓪' npm scope 包名
 		"archive/<YYYY-MM>/",   // ① 占位标记
 		"feature/<主题>",         // ① 占位标记
 		"</workflow-state>",    // ① 占位标记
@@ -286,6 +289,7 @@ func TestPathExampleRuleIsNarrow(t *testing.T) {
 		"core/internal/trellis/ghost.go:283", // 锚点基路径解析不出
 		"ipc/ghost.go",                       // 首段不是标准包名的普通错路径
 		"mem/ghost.go",                       // 同上，形式更接近包路径
+		"/docs/ghost.md",                     // ⓪ 反例：带扩展名的绝对路径仍是真错误
 	} {
 		if !real(root, tok) {
 			t.Errorf("%q 是真错误却被当示例放过（规则太宽）", tok)

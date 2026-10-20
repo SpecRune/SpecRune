@@ -481,6 +481,18 @@ func pathLikeToken(tok string) bool {
 // 五条判据各自给出可证伪的反例（TestPathExampleRuleIsNarrow 与
 // TestRuntimeArtifactRuleIsNarrow 的反向验证）。
 func pathExampleReason(repoRoot, specDir, tok string, ignore *gitIgnoreChecker) (string, bool) {
+	// ⓪ HTTP 端点：`/api/*`、`/specrune/*`。仓库内引用从不以 / 开头（解析基准
+	//    全是相对 join），首段为空在结构上不可能是仓库内路径。带扩展名的绝对
+	//    路径（`/docs/ghost.md`）不命中——它仍是真错误；真写错的绝对路径本来
+	//    就无法被相对基准解析，归示例后仍逐条输出在审计清单里，不是静默吞掉。
+	if strings.HasPrefix(tok, "/") && filepath.Ext(tok) == "" {
+		return "文档示例：HTTP 端点/绝对路径", true
+	}
+	// ⓪' npm scope 包名：`@xterm/xterm`、`@modelcontextprotocol/sdk`——@ 开头
+	//    非仓库内路径形态。
+	if strings.HasPrefix(tok, "@") {
+		return "文档示例：npm 包名", true
+	}
 	// ① 占位标记：`<YYYY-MM>`、`<taskDir>`、`<主题>`。占位符一旦被替换成真实名字
 	//    （`archive/2026-10/`），token 立刻不再命中本判据，重新回到真错误。
 	if strings.ContainsAny(tok, "<>") {
