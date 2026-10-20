@@ -1,11 +1,12 @@
 ---
 name: specrune-finish-work
-description: Wrap up a finished task — capture spec updates, commit the work, then archive the task (specrune task archive). Use only AFTER implementation passed its quality check, or when the user types /specrune-finish-work or says “收尾/finish work/归档”. For reviewing uncommitted changes use specrune-check first; this skill never skips that gate.
+description: Wrap up a finished task — commit the work, record the session, then archive the task (specrune task archive). Use only AFTER implementation passed its quality check, or when the user types /specrune-finish-work or says “收尾/finish work/归档”. For reviewing uncommitted changes use specrune-check first; this skill never skips that gate. Spec updates belong to specrune-update-spec.
 ---
 # Finish Work
 
 Wrap up the session: verify the tree, record the session, archive the finished
-task(s). Code commits are NOT done here — they belong to the workflow's commit
+task(s). Spec updates are not done here — load `specrune-update-spec` for those.
+Code commits are NOT done here — they belong to the workflow's commit
 step and must already be in history. That step is named, not numbered: numbers
 differ per workflow template and a stale one points at the wrong step with no
 error.

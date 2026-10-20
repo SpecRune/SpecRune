@@ -1,6 +1,6 @@
 ---
 name: specrune-check
-description: Quality check of the working tree against the task requirements and the project specs. Use at Phase 2 step 2.2, when asked to review or verify recent changes, or before committing.
+description: Quality check of the working tree against the task requirements and the project specs. Use when asked to review or verify recent changes, when the task's implementation is done but unverified, or before committing.
 ---
 
 # specrune-check

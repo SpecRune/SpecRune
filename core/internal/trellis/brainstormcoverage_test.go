@@ -20,11 +20,13 @@ var brainstormCoverageClasses = []string{
 	"Completion signals",
 }
 
-// TestBrainstormSkillDeclaresCoverageTaxonomy 钉住 brainstorm skill 的两个新小节：
-// 覆盖分类学与隐式需求扫描。它们插在 `## Artifact rules` 之前，故与六章节骨架契约
-// （prdskeleton_test.go）互不干扰。
+// TestBrainstormSkillDeclaresCoverageTaxonomy 钉住 brainstorm skill 的两个检查清单：
+// 覆盖分类学与隐式需求扫描。它们已按 progressive disclosure 外置到
+// `references/coverage-checklists.md`（任务 10-19-skill-spec-alignment），故读取面
+// 是「SKILL.md + 它引用的 reference」拼接——外层仍须有一句指向，清单正文在 reference
+// 里逐字保留。与六章节骨架契约（prdskeleton_test.go）互不干扰。
 func TestBrainstormSkillDeclaresCoverageTaxonomy(t *testing.T) {
-	skill := readBrainstormSkill(t)
+	skill := readBrainstormCoverage(t)
 
 	for _, heading := range []string{"## Coverage taxonomy", "## Implicit requirements sweep"} {
 		if !strings.Contains(skill, heading) {
@@ -38,6 +40,34 @@ func TestBrainstormSkillDeclaresCoverageTaxonomy(t *testing.T) {
 			t.Errorf("Coverage taxonomy 未列类目 %q：\n%s", class, region)
 		}
 	}
+}
+
+// readBrainstormCoverage：SKILL.md 与它引用的 references 拼在一起，供覆盖清单断言。
+//
+// 外置不等于可以藏起来：SKILL.md 必须直接链接 reference（下面的引用检查），否则
+// 拼接后的文本里就只有一份没人能读到的清单。
+//
+// 拼接顺序是「reference 在前、SKILL.md 在后」：`brainstormSection` 取的是首个
+// `## <heading>` 之后的正文，而 SKILL.md 正文里会**在句中**提到 `## Coverage
+// taxonomy`（收敛门与流程步骤），若 SKILL.md 在前，取到的就是该段句而不是清单本身。
+// reference 里的标题是真正的二级标题，先出现即被取到。
+func readBrainstormCoverage(t *testing.T) string {
+	t.Helper()
+	skill := readBrainstormSkill(t)
+	text := ""
+	linked := false
+	for _, ref := range referencedDocs(skill) {
+		raw, err := os.ReadFile(filepath.Join("assets", "skills", "specrune-brainstorm", filepath.FromSlash(ref)))
+		if err != nil {
+			t.Fatalf("SKILL.md 引用的 %s 读不到（拆分后没落文件？）: %v", ref, err)
+		}
+		linked = true
+		text += string(raw) + "\n"
+	}
+	if !linked {
+		t.Fatal("SKILL.md 没引用任何 references/*.md——外置的检查清单已无处可读")
+	}
+	return text + skill
 }
 
 // TestBrainstormConvergenceGatesAccountForCoverage 钉住收敛门新增的三条：taxonomy 未覆盖项

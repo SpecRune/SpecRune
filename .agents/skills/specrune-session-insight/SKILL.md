@@ -1,6 +1,6 @@
 ---
 name: specrune-session-insight
-description: Recall earlier sessions through two sources with different jobs — `specrune session log` (the committed session records — what was done, which task it belonged to, how it ended, where it left off) and `specrune mem` (raw host conversation logs — why a decision was made). Use whenever the user asks "how did we solve X last time", "have we discussed this before", "what was the decision on X", "where were we", "上次怎么解的", "之前讨论过吗", when starting a brainstorm that overlaps prior work, debugging a familiar bug, continuing a task across sessions, or doing a finish-work retrospective.
+description: Recall earlier sessions through two sources with different jobs — `specrune session log` (committed session records — what was done, which task, how it ended, where it left off) and `specrune mem` (raw host conversation logs — why a decision was made). Use whenever the user asks "how did we solve X last time", "have we discussed this before", "what was the decision on X", "where were we", "上次怎么解的", "之前讨论过吗", when starting a brainstorm that overlaps prior work, debugging a familiar bug, continuing a task across sessions, or doing a finish-work retrospective.
 ---
 
 # specrune-session-insight
@@ -45,15 +45,9 @@ those stores are cleaned. That asymmetry is why `session log` is the default and
 
 ## `mem`, concretely
 
-```bash
-specrune mem search "<keyword>"          # sessions mentioning a keyword
-specrune mem context <session-id>        # densest turns + surrounding context
-specrune mem extract <session-id> --phase brainstorm   # or --grep "<keyword>"
-specrune mem projects                    # known project directories
-```
-
-`--phase brainstorm|implement|all` slices a session at the `task create` /
-`task start` boundaries. Most subcommands accept `--cwd <project>` and `--json`.
+Command shapes and flags live in
+[references/cli-quick-reference.md](references/cli-quick-reference.md) — read it
+when the question needs `mem` at all, not before.
 
 ## When not to use either
 
