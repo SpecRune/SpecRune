@@ -51,8 +51,8 @@
 
 `task set-branch` / `set-base-branch` / `set-scope` / `set-meta`（同一
 `taskSetField` 服务四者）、`update`、`uninstall` **声明了 `--json` 却零读取**是禁止形态：
-零消费方就不许挂 `--json` 的招牌，只会让调用方以为拿到了机器可读输出。这些命令
-**不支持 `--json`**。
+零消费方就不许挂 `--json` 的招牌，只会让调用方以为拿到了机器可读输出。**这六处声明
+一律删除**——这些命令**不支持 `--json`**。
 
 「声明了必须用」由 `TestJSONFlagDeclarationsHaveReaders` 锁死：AST 扫全部
 `parseArgs` 调用，声明 `"json"` 的外层函数必须有 `boolFlag("json")` /

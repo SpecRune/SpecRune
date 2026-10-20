@@ -1,6 +1,7 @@
 # 会话记忆读取（`internal/mem`）
 
-> 覆盖八宿主适配器矩阵、JSONL 解析契约、SQLite 只读读取器的三策略与 DSN 转义。
+> 覆盖八宿主适配器矩阵、JSONL 解析契约、命中统计与排序。SQLite 只读读取器（三策略、DSN 转义、
+> 指纹与三轮流程）已拆到 req:backend/sqlite-reader。
 > 不覆盖：JS 语义原语本身（见 req:backend/jscompat-primitives）、注入链与会话上下文编译
 > （见 req:backend/injection-chain）。
 
@@ -194,9 +195,80 @@ ASCII 的 `{`。
 
 ---
 
-## SQLite 只读读取器
+## SQLite 只读读取器 {#sqlite-reader}
 
-> 已拆到 req:backend/sqlite-reader#sqlite-reader——触达注入预算余量线后的**纯搬运**，判据与语义一字未改。归属包仍是 `mem`。
+### 三条策略（`sqlite.go:3-28`）
+
+**前提事实**：四个平台的会话库是 SQLite 且都跑 WAL、通常**还开着写连接**。
+
+1. **必须能看到未 checkpoint 的数据。** `immutable=1` 会**静默忽略 WAL** 返回陈旧快照。
+   实测：同一时刻 `mode=ro` 读到 2 行，`immutable=1` 报「表不存在」。
+2. **必须永不写源库**：不加锁、不 checkpoint、不覆写。
+3. **快照必须自洽**：读前后各取指纹，不一致整轮重来（最多 **3** 次，`sqliteSnapshotAttempts`），
+   再不行报「快照不稳定」。**这与「文件损坏」是两种失败**，调用方要给不同提示。
+
+**实现取舍**：上游是手写 SQLite 解析器（含 WAL 重放，1149 行），本仓换现代驱动——真引擎天然满足
+前两点，第三点用文件指纹补上。
+
+**唯一能力落差**：源库目录不可写且无 `-shm` 时，只读连接无法自建 `-shm` 从而读不了 WAL（上游
+进程内重放没这个限制）→ `openViaTempCopy`（`sqlite.go:323`）兜底，**只复制、绝不回写**。
+
+### DSN 与转义（`sqliteReadOnlyDSN`，`sqlite.go:203`）
+
+```go
+var sqliteDSNEscaper = strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23")
+
+func sqliteReadOnlyDSN(mainPath string) string {
+    slashed := strings.ReplaceAll(mainPath, "\\", "/")
+    return "file:" + sqliteDSNEscaper.Replace(slashed) + "?mode=ro"
+}
+```
+
+`file:` 开头的 DSN 被**原样交给 SQLite 自己的 URI 解析器**（驱动只是透传），而 SQLite 会对路径做
+百分号解码、把 `?` 当查询分隔符、`#` 当路径终止符。
+
+| 字符 | 不转义的后果 |
+|---|---|
+| `#` | **实测 `hash#tag.db` 会静默打开一个叫 `hash` 的空库并报「表不存在」** |
+| `%` | 百分号解码吃掉路径里合法的 `%` 序列 |
+| `?` | 被当查询分隔符，后半截变成查询参数 |
+| 空格 / `&` | **实测无需转义** |
+
+### 指纹与三轮流程
+
+`sqliteStamp{size, modTime, info}`，`sameAs` 比 size + mtime + `os.SameFile`。对应上游比较
+`(size, mtimeMs, ctimeMs, dev, ino)`：Go 没有可移植 ctime，但 `os.SameFile` 覆盖了「文件被同名
+替换」这一类，**比单纯比 size+mtime 更严**。
+
+`OpenSQLiteReadOnly`（`sqlite.go:216`）：
+
+1. 取主库指纹 → `size < 100` 拒（不是 SQLite 库的最小尺寸）
+2. 验头（`validateSQLiteHeader`：魔数 `SQLite format 3` + 页大小）
+3. 取 `-wal` 指纹（**可选**）
+4. 开句柄；CANTOPEN 且 `-wal` 存在 → 临时副本兜底
+5. 探测读 —— **真正碰到库页，把结构性损坏暴露出来**
+6. 重取指纹比对 → 不一致则重来，**最多 3 次**
+
+失败两类消息**固定**，会原样出现在用户告警里：
+
+| 错误 | 消息 |
+|---|---|
+| `SQLiteSnapshotUnstableError`（`newSQLiteUnstable`，`:118`） | `SQLite main/WAL files changed while capturing a read snapshot: ` + path |
+| `SQLiteParseError`（`classifySQLiteOpenError`，`:391`） | `cannot capture SQLite snapshot: ` + path |
+
+`readStable`（`:431`）在读**之后**重新取指纹，与该句柄打开时记录的指纹比较；不一致时报「快照
+不稳定」而不是「读失败」，因为两种情况**处置完全不同**。
+
+### 写禁令（硬约束）
+
+`mem` 包**任何位置**都不得写源库：
+
+| 机制 | 位置 |
+|---|---|
+| DSN 恒带 `mode=ro` | `sqliteReadOnlyDSN` |
+| 不加锁、不 checkpoint、不覆写 | 全包 |
+| 临时副本**只复制不回写** | `openViaTempCopy` |
+| Devin 用 `ScanTableWhere` 逐行解析 | **原始 JSON 从不留在堆上**——在跑的库光 `chat_message` 一列就有几百 MB TEXT |
 
 ---
 
@@ -233,13 +305,12 @@ DSH 是第 4 项的反例：它只读 `homeDir()`、没有环境覆盖变量，`
 | 时间 | epoch 数字为 `0` | 判为「**没有时间戳**」而非 1970 | — |
 | 时间 | 文件名时间戳解析失败 | 返空串，**不抛错** | — |
 | 过滤 | 时间戳坏/缺 | **放行**（不过滤） | — |
-| SQLite | 主库 `size < 100` | 拒 | `SQLiteParseError` |
-| SQLite | 魔数 / 页大小不对 | 拒 | `SQLiteParseError` |
-| SQLite | 目录不可写且无 `-shm` | 临时副本兜底 | 静默 |
-| SQLite | 指纹三轮都不一致 | `SQLiteSnapshotUnstableError` | stderr |
 | Devin | `main_chain_id` 的 tip 缺失 | **不猜**，返 `missingTip` | 告警 |
 | Pi | `parentId` 成环 | `seen` 集合截断 | 静默（防死循环） |
 | ZCode | `task_type == "subagent_child"` | 排除 | 静默（正常） |
+
+> SQLite 阶段的四类失败（`size < 100`、魔数/页大小、`-shm` 兜底、指纹三轮不一致）见
+> req:backend/sqlite-reader#validation-error-matrix。
 
 ---
 
