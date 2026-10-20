@@ -142,7 +142,8 @@ finish-work），它会被装进用户的仓库。
 
 **这四处只有前三处有措辞断言**：`TestTerminalStatusesHaveRoutingBranches`
 （`workflow_consistency_test.go`）只查 `canceled`/`done`/`completed` 三个词**是否出现**，不查它
-周围说了什么。改这类文案前先 `rg` 第四处，改完若断言只查子串，得补一条查措辞的断言。
+周围说了什么。**这是一处真实的静默失配风险**：行为变了而指引没变，全套测试仍绿。改这类文案前先
+`rg` 第四处，改完若断言只查子串，得补一条查措辞的断言。
 
 `workflow.md` 的两种占位符（`{task}` 要填、`<task>` 不能填）与各自的计数见
 req:backend/workflow-templates#placeholders。

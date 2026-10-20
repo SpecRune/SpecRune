@@ -50,8 +50,8 @@
 ### 声明即死
 
 `task set-branch` / `set-base-branch` / `set-scope` / `set-meta`（同一
-`taskSetField` 服务四者）、`update`、`uninstall` 曾声明 `--json` 却零读取。
-六处声明已全部删除：**零消费方就不许挂 `--json` 的招牌**，现状是这些命令
+`taskSetField` 服务四者）、`update`、`uninstall` **声明了 `--json` 却零读取**是禁止形态：
+零消费方就不许挂 `--json` 的招牌，只会让调用方以为拿到了机器可读输出。这些命令
 **不支持 `--json`**。
 
 「声明了必须用」由 `TestJSONFlagDeclarationsHaveReaders` 锁死：AST 扫全部
@@ -186,8 +186,8 @@
 | 解析错误 | 打印 → `a.Stderr` + 原样 return | 保住上表的退出码 1 语义 |
 | 裸 `help`（`fs.Arg(0)`） | 打印用法 → `silentExit{0}` | 裸 `help` 会被当位置参数：`platforms help` 去列平台、`upgrade help` 报「不接受位置参数」 |
 
-**`silentExit{0}` 而非 `nil` 是关键**：`nil` 与「解析成功」同形，命令会继续执行本体
-（`upgrade --help` 于是先打用法、再真去 GitHub 查版本 → 404 → 退出码 1）。
+**`silentExit{0}` 而非 `nil` 是关键**：`nil` 与「解析成功」同形，命令会继续执行本体——
+`upgrade --help` 会先打完用法，再真的去查版本，最终以退出码 1 结束。
 
 **帮助文本必须经缓冲区中转**：flag 把帮助与解析错误写到同一个出口，而两者正确去向
 不同（stdout / stderr）；顺带修掉 flag 默认写 `os.Stderr` 绕过 `App` 的问题。
