@@ -41,15 +41,12 @@ guidelines, and `.specrune/workflow.md` holds the full flow (read on demand).
 - **`planning`, `prd.md` exists** — lightweight tasks can be PRD-only; complex
   ones also need `design.md` + `implement.md`. Curate the manifests, then
   activate after the user confirms: `specrune task start <task>`.
-- **`in_progress`** — route by how far it got: implementation not started →
-  implement; done but unchecked → `specrune-check`; checked → spec update,
-  commit, archive. Resolve step numbers from `specrune context --mode phase`
-  (they differ per template); `/specrune-continue` does this routing for you.
-- **`completed` / `done`** — work finished, not archived: spec update, commit,
-  `specrune task archive <task>`.
-- **`canceled`** — abandoned, not finished; never flip it to completed. Archive
-  it, or revive with `specrune task start <task>` plus
-  `specrune task set-status <task> in_progress --note "..."`.
+- **Any task bound** — routing by status and artifacts belongs to the
+  `specrune-continue` skill, which holds the single authoritative table
+  (including the `completed` / `done` and `canceled` terminal branches). Load
+  that skill instead of re-deriving the next step here; a user may also run
+  `/specrune-continue`, which loads the same routing. Step numbers come from
+  `specrune context --mode phase` — they differ per template.
 
 ## Skill routing
 

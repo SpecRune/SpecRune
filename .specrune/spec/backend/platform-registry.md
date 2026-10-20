@@ -56,7 +56,9 @@ func platformByID(id string) (Platform, bool) // scaffold 分发用
    期读到半初始化注册表。
 4. **共享技能不属任何平台**：`.agents/skills/` 落一份，归属判成
    `PlatformShared`（`PlatformOfTemplate` 前缀特判），各平台 Templates 不重复
-   登记共享条目。
+   登记共享条目。**技能包按 Agent Skills 规范攒**（{req:backend/skill-docs-package}）：
+   body 只放触发即要用的正文，低频分支下沉到技能内的 references 目录（一层）；改技能正文
+   等于改宿主行为，纪律与派发契约一样硬。
 5. **init help 的旗标条目行是静态维护点**（§64）：加平台手动补一行，帮助是
    agent 自发现入口，漏了等于旗标不存在。
 6. **DSH 是唯一写仓库外的平台，且仓库内足迹为零**（2026-10-16 中立化）：

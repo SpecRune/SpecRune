@@ -6,8 +6,8 @@ description: Capture a learned contract, convention or gotcha into .specrune/spe
 # specrune-update-spec
 
 Promote what you learned — from debugging, implementing or discussion — into
-the project's specs. Do it when the insight is fresh; Phase 3 step 3.3 is only
-the scheduled checkpoint.
+the project's specs. Do it when the insight is fresh; the workflow's scheduled
+spec-update step is only a checkpoint for what was already learned.
 
 ## Code-spec first rule
 
@@ -78,18 +78,10 @@ chosen by hand via `implement.jsonl` / `check.jsonl`.
    holds the authoritative form.
 6. **Update the index** if you added a section.
 
-Mandatory shape:
-
-```markdown
-## Scenario: <name>
-1. Scope / Trigger — why this needs code-spec depth
-2. Signatures — command/API/DB
-3. Contracts — request/response/env keys
-4. Validation & Error Matrix — condition → error
-5. Good / Base / Bad cases
-6. Tests Required — with assertion points
-7. Wrong vs Correct — one pair
-```
+The section shape a triggered update must take is in
+[references/code-spec-shape.md](references/code-spec-shape.md) — read it when
+step 5's mandatory trigger applies (the four conditions listed under "Code-spec
+depth is mandatory" above).
 
 ## Out of scope
 
