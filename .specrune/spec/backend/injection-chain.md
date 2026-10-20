@@ -150,9 +150,9 @@ SESSION CONTEXT (VOLATILE)
 ### 为什么 stable / volatile 拆开
 
 稳定段进宿主 systemPrompt 段（**前缀缓存安全**），易变段走 append-only 消息
-（req:injection-chain#injection-pipeline-hard-constraints）。上游为此赔过 prompt-cache 前缀失效：
-刷新动作打断了 cache 前缀，缓存从 byte 0 失效。**症状表现为「成本上升」，与「内容陈旧」毫无
-关联**（`injection_invariants_test.go:80` 记录）。
+（req:injection-chain#injection-pipeline-hard-constraints）。**刷新动作会打断 prompt-cache 前缀，
+缓存从 byte 0 失效**——症状表现为「成本上升」，与「内容陈旧」毫无关联
+（`injection_invariants_test.go:80` 记录）。
 
 `split` 是渲染 `stable` + `volatile` 的**唯一实现**（`cli/context.go:183`）：一次
 `BuildSessionContext` 后分两路渲染。**不要**为 stable 单独跑一次构建再调

@@ -25,7 +25,8 @@
 | [ipc-protocol.md](./ipc-protocol.md) | `internal/ipc` 帧协议（64 MiB 上限、三种头部错误）、DTO 表、hook-serve 桥的帧循环与预算档位、两侧微缓存数字 |
 | [injection-chain.md](./injection-chain.md) | `BuildSessionContext` 三个 mode 与区块顺序、字节预算表、候选裁剪、快照 stable 判定、`[workflow-state:*]` 推导与渲染、workflow 模板两变体与两种占位符 |
 | [workflow-templates.md](./workflow-templates.md) | workflow 模板两变体（native / tdd）与两种占位符（`{task}` 填值 / `<task>` 不填）、`ValidateWorkflow` 必做步可达性 |
-| [memory-guidelines.md](./memory-guidelines.md) | `internal/mem` 八宿主适配器矩阵、JSONL 契约、SQLite 只读三策略与 DSN 转义、命中统计与排序（轮级计数/广度优先）、写禁令 |
+| [memory-guidelines.md](./memory-guidelines.md) | `internal/mem` 八宿主适配器矩阵、JSONL 契约、命中统计与排序（轮级计数/广度优先）、写禁令 |
+| [sqlite-reader.md](./sqlite-reader.md) | `internal/mem` 的 SQLite 只读读取器：三条策略、DSN 转义、指纹与三轮流程、写禁令 |
 | [jscompat-primitives.md](./jscompat-primitives.md) | 逐函数原语表（为什么不能用近似）、时区分叉、UTF-8 有损解码、仓内重复实现清单 |
 | [cli-command-surface.md](./cli-command-surface.md) | `parseArgs` 契约、退出码映射全表、仓库定位链、三条 stdlib `flag` 命令、外部命令、子进程三纪律（隔离时序 / 进程组信号 / 有界等待）、结构性测试锁 |
 | [package-symmetry.md](./package-symmetry.md) | 主题优先 `--package` 的两本账对称（dispatch 底单与 compile 兜底回填）、slug 自动提升 |

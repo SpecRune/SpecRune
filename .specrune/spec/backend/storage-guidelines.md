@@ -93,7 +93,7 @@
 
 ## SQLite：只读读取器 {#sqlite-reader}
 
-**策略细节以 req:backend/memory-guidelines#sqlite-reader 为准**（三条策略、DSN 转义、指纹与
+**策略细节以 req:backend/sqlite-reader#sqlite-reader 为准**（三条策略、DSN 转义、指纹与
 三轮流程、写禁令）——`mem` 是它的归属包，这里只留跨包的判断：
 
 - **一律 `mode=ro`，禁止 `immutable=1`**：immutable 会静默忽略 WAL 返回陈旧快照。
