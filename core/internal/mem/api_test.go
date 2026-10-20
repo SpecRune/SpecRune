@@ -32,7 +32,7 @@ func isolateHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	t.Setenv("USERPROFILE", home) // Windows 下 os.UserHomeDir 的来源
 	// Windows 上 Devin CLI 走 %APPDATA% 而不是 XDG。
 	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
 	t.Setenv("XDG_DATA_HOME", "")

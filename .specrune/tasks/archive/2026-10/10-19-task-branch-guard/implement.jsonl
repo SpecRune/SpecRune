@@ -1,0 +1,3 @@
+{"file":".specrune/spec/backend/quality-guidelines.md","reason":"branch-discipline 契约块是本任务判定的权威"}
+{"file":".specrune/spec/requirements/task-lifecycle.md","reason":"task create / start 的元数据写入与状态机"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"新增拒绝路径的错误文案与退出码"}

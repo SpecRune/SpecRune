@@ -2,6 +2,7 @@ package mem
 
 import (
 	"bufio"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,19 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 )
+
+// mustJSONString 把字符串编码成 JSON 字面量（含引号）。
+//
+// Windows 路径带反斜杠，直接拼进 `"cwd":"..."` 会让整行 json.Unmarshal 失败、
+// 被当坏行丢掉；头部一丢，文件就被判成「非 v4」而整份跳过。
+func mustJSONString(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatalf("json.Marshal(%q): %v", s, err)
+	}
+	return string(b)
+}
 
 // writeDshSession 在临时 HOME 下按真实布局落一个 v4 会话日志（zstd JSONL）。
 func writeDshSession(t *testing.T, home, projectDir, sessionID string, lines []string) string {
@@ -36,17 +50,25 @@ func writeDshSession(t *testing.T, home, projectDir, sessionID string, lines []s
 	return path
 }
 
+// dshEscapeCwd 与生产侧 dshProjectDirFromCwd 同规则：absClean 后先去掉前导 `/`
+// 与 `\`（Windows 盘符路径没有前导斜杠，但 `\Users\...` 形态有），再把 `/ \ :`
+// 换成 `-`。少一步 TrimPrefix 就会造出代码不会去读的目录，测试表现为「会话 0 条」。
 func dshEscapeCwd(cwd string) string {
 	safe := strings.TrimPrefix(absClean(cwd), "/")
+	safe = strings.TrimPrefix(safe, `\`)
 	return dshCwdEscapeRe.ReplaceAllString(safe, "-")
 }
 
 // dshSampleLines 是一个最小但形态真实的会话：头部 + 各类注入 user 消息 +
 // 真用户消息 + assistant 消息（reasoning/text/tool-call 混排）+ bash tool/call
 // （task.py 边界）+ 标题。
+//
+// cwd 必须走 JSON 编码：Windows 路径带反斜杠，直接拼进字面量会让整行
+// json.Unmarshal 失败被当坏行丢掉，头部随之消失、文件被判成「非 v4」。
 func dshSampleLines(cwd string) []string {
+	cwdJSON, _ := json.Marshal(cwd)
 	return []string{
-		`{"type":"session","version":4,"id":"session-abc","createdAt":1792000000000,"cwd":"` + cwd + `","delegationDepth":0}`,
+		`{"type":"session","version":4,"id":"session-abc","createdAt":1792000000000,"cwd":` + string(cwdJSON) + `,"delegationDepth":0}`,
 		`{"type":"user/message","seq":0,"time":1792000000100,"data":{"id":"x1","role":"user","content":[{"type":"text","text":"runtime-context noise"}],"source":{"kind":"runtime-context"}}}`,
 		`{"type":"user/message","seq":2,"time":1792000000200,"data":{"id":"x2","role":"user","content":[{"type":"text","text":"帮我把 zstd 日志读出来"}],"source":{"kind":"user"}}}`,
 		`{"type":"session/title","seq":3,"time":1792000000210,"data":{"title":"zstd 读取任务"}}`,
@@ -60,6 +82,7 @@ func dshSampleLines(cwd string) []string {
 func TestDshListAndFilter(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows 下 os.UserHomeDir 的来源
 	cwd := t.TempDir()
 	writeDshSession(t, home, cwd, "session-abc", dshSampleLines(cwd))
 
@@ -100,6 +123,7 @@ func TestDshListAndFilter(t *testing.T) {
 func TestDshExtractDialogue(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows 下 os.UserHomeDir 的来源
 	cwd := t.TempDir()
 	path := writeDshSession(t, home, cwd, "session-abc", dshSampleLines(cwd))
 	s := Session{Platform: SourceDsh, ID: "session-abc", FilePath: path}
@@ -134,6 +158,7 @@ func TestDshExtractDialogue(t *testing.T) {
 func TestDshTaskEvents(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows 下 os.UserHomeDir 的来源
 	cwd := t.TempDir()
 	path := writeDshSession(t, home, cwd, "session-abc", dshSampleLines(cwd))
 	s := Session{Platform: SourceDsh, ID: "session-abc", FilePath: path}
@@ -155,6 +180,7 @@ func TestDshTaskEvents(t *testing.T) {
 func TestDshSkipsNonV4AndBadFiles(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows 下 os.UserHomeDir 的来源
 	cwd := t.TempDir()
 	// 首事件不是 session 头部。
 	writeDshSession(t, home, cwd, "session-bad", []string{
@@ -170,9 +196,10 @@ func TestDshSkipsNonV4AndBadFiles(t *testing.T) {
 func TestDshMissingCreatedAt(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows 下 os.UserHomeDir 的来源
 	cwd := t.TempDir()
 	lines := []string{
-		`{"type":"session","version":4,"id":"session-no-ts","cwd":"` + cwd + `","delegationDepth":0}`,
+		`{"type":"session","version":4,"id":"session-no-ts","cwd":` + mustJSONString(t, cwd) + `,"delegationDepth":0}`,
 		`{"type":"user/message","seq":1,"time":1792000000100,"data":{"id":"x","role":"user","content":[{"type":"text","text":"没有时间戳的头部"}],"source":{"kind":"user"}}}`,
 	}
 	writeDshSession(t, home, cwd, "session-no-ts", lines)

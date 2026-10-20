@@ -18,6 +18,7 @@ import (
 func TestUninstallScrubsDshProfile(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows 下 os.UserHomeDir 的来源
 	t.Setenv("DSH_PROFILE", "")
 	app, root := newInitApp(t)
 	t.Setenv("TRELLIS_ALLOW_DIRTY_UNINSTALL", "1")
