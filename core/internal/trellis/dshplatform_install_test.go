@@ -9,15 +9,27 @@ import (
 	"specrune/internal/trellis/dshplatform"
 )
 
+// yamlQuotedPath 返回路径在 DSH managed 块里的字面形态。
+//
+// DshManagedBlock 用 %q 写路径，Windows 反斜杠会变成 `\\`。测试若直接拿
+// filepath.Join 的原始形态去 Contains，永远匹配不上——那是断言写错，不是
+// 平台差异。
+func yamlQuotedPath(p string) string {
+	return `"` + strings.ReplaceAll(p, `\`, `\\`) + `"`
+}
+
 // newDshTestEnv 建一个临时仓库根 + 临时 HOME，返回两者。
 //
 // HOME 必须换掉：中立目录与 profile patch 都写在家目录，测试往真实
-// ~/.dsh 写是事故。
+// ~/.dsh 写是事故。Windows 上 os.UserHomeDir 只认 USERPROFILE，两个都要设。
 func newDshTestEnv(t *testing.T) (repoRoot, home string) {
 	t.Helper()
 	repoRoot = t.TempDir()
 	home = t.TempDir()
 	t.Setenv("HOME", home)
+	// Windows 上 os.UserHomeDir 只认 USERPROFILE；不设它，沙箱会被忽略，
+	// 中立目录与 profile patch 会落到开发者真实的 ~/.dsh 下。
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("DSH_PROFILE", "")
 	return repoRoot, home
 }
@@ -104,7 +116,7 @@ func TestDshInstallCleanDir(t *testing.T) {
 	if !strings.Contains(string(raw), dshBlockStart) || !strings.Contains(string(raw), dshBlockEnd) {
 		t.Fatal("profile patch 缺 managed 块标记")
 	}
-	if !strings.Contains(string(raw), filepath.Join(home, ".dsh", "specrune", "plugin.js")) {
+	if !strings.Contains(string(raw), yamlQuotedPath(filepath.Join(home, ".dsh", "specrune", "plugin.js"))) {
 		t.Fatal("profile patch 未挂中立目录绝对路径")
 	}
 	if strings.Contains(string(raw), repoRoot) {
@@ -186,7 +198,7 @@ func TestDshInstallRecognizesExistingBlock(t *testing.T) {
 	if strings.Contains(s, "/old/path") || strings.Contains(s, "旧版手工块注释") {
 		t.Fatal("旧块未被整体替换")
 	}
-	if !strings.Contains(s, filepath.Join(home, ".dsh", "specrune", "plugin.js")) {
+	if !strings.Contains(s, yamlQuotedPath(filepath.Join(home, ".dsh", "specrune", "plugin.js"))) {
 		t.Fatal("新块未挂中立路径")
 	}
 	// 块外用户条目保留。
@@ -243,7 +255,7 @@ func TestDshInstallLegacyMigrationMatching(t *testing.T) {
 	}
 	// profile 指中立路径。
 	raw, _ := os.ReadFile(dshProfilePathFor(home))
-	if !strings.Contains(string(raw), filepath.Join(home, ".dsh", "specrune", "plugin.js")) {
+	if !strings.Contains(string(raw), yamlQuotedPath(filepath.Join(home, ".dsh", "specrune", "plugin.js"))) {
 		t.Fatal("profile 未重指中立路径")
 	}
 	// 中立目录就位。
@@ -283,7 +295,7 @@ func TestDshInstallLegacyMigrationModified(t *testing.T) {
 		t.Fatalf("被改存量的清单键也应摘除，实际 %v", after)
 	}
 	profile, _ := os.ReadFile(dshProfilePathFor(home))
-	if !strings.Contains(string(profile), filepath.Join(home, ".dsh", "specrune", "plugin.js")) {
+	if !strings.Contains(string(profile), yamlQuotedPath(filepath.Join(home, ".dsh", "specrune", "plugin.js"))) {
 		t.Fatal("profile 未重指中立路径")
 	}
 }

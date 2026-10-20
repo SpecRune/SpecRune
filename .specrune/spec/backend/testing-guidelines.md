@@ -169,3 +169,30 @@
     根因是 module 边界（仓库根无 go.mod），测试内无解。
   - 判据：新闸门测试若读模块外文件，同批补「Taskfile 前置行 + 名字落正则 + 守护测试」
     三件套；验证红绿必须 `-count=1`，缓存命中不构成证据。
+
+- **测试隔离家目录，Windows 上必须同时设 `HOME` 与 `USERPROFILE`**。`os.UserHomeDir()`
+  按平台只认一个：Windows 读 `%USERPROFILE%`，其余平台读 `$HOME`。只设 `HOME` 时
+  Windows 上被测代码仍读到**开发者真实家目录**，而测试断言却按临时目录算——两个症状：
+  - **显式失败**：断言比对临时目录 → 红。
+  - **静默污染**：写类用例（DSH 中立目录、profile patch、备份导出）把文件写进真实
+    `~/.dsh`、`~/AGENTS.md`，用例照样绿。这是「测试不得在真实用户数据面留残留」那条
+    唯一的漏法：残留发生在被测代码里，夹具看不出来。
+  - 正解是一行：`t.Setenv("HOME", home)` 与 `t.Setenv("USERPROFILE", home)` 成对出现。
+    先例：`mem/helpers_test.go` 的 `isolateHome`、`cli/mem_test.go` 的 `isolateMemHome`、
+    `trellis/legacycleanup_test.go`、`trellis/dshplatform_install_test.go` 的 `newDshTestEnv`。
+  - 判据：出现 `t.Setenv("HOME", ...)` 而相邻没有 `USERPROFILE`，就查被测代码是否经
+    `os.UserHomeDir`；经了就是缺陷。**反过来不要改产品代码去适配测试**——真机上
+    `UserHomeDir` 的取法是对的，改它等于为测试扭曲产品行为。
+- **断言「路径落进了文本」，先把路径按落盘形态编码再比**。Windows 路径写进 YAML
+  双引号标量（`DshManagedBlock` 用 `%q`）反斜杠变 `\\`，写进 JSON 字面量同理；
+  直接拿 `filepath.Join` 的原始形态去 `strings.Contains` **在任何平台都匹配不上**，
+  且症状与「代码压根没写路径」完全同形（2026-10-19：四条 DSH 断言因此恒红）。
+  - YAML：给路径加引号并把 `\` 转成 `\\`（范本 `trellis/dshplatform_install_test.go`
+    的 `yamlQuotedPath`）。
+  - JSON：`json.Marshal` 后再拼（范本 `mem/platform_dsh_test.go` 的 `mustJSONString`）。
+  - 夹具手拼 JSON 行时同样要编码：未转义的 Windows 路径会让**整行** unmarshal 失败
+    被当坏行丢掉，头部一丢整份会话被判成「非 v4」而整条跳过——症状是「0 条会话」，
+    与路径没对上、解析器坏了同形。
+- **测试夹具复刻生产侧路径编码规则时，逐行对照，别凭印象**。`mem/platform_dsh_test.go`
+  的 `dshEscapeCwd` 曾漏掉生产侧 `dshProjectDirFromCwd` 里的 `TrimPrefix(safe, "\")`，
+  造出代码永远不会去读的目录；只在 Windows 盘符路径下暴露，Linux 上恰好等价而全绿。
