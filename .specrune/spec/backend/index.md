@@ -25,8 +25,10 @@
 | [ipc-protocol.md](./ipc-protocol.md) | `internal/ipc` 帧协议（64 MiB 上限、三种头部错误）、DTO 表、hook-serve 桥的帧循环与预算档位、两侧微缓存数字 |
 | [injection-chain.md](./injection-chain.md) | `BuildSessionContext` 三个 mode 与区块顺序、字节预算表、候选裁剪、快照 stable 判定、`[workflow-state:*]` 推导与渲染、workflow 模板两变体与两种占位符 |
 | [workflow-templates.md](./workflow-templates.md) | workflow 模板两变体（native / tdd）与两种占位符（`{task}` 填值 / `<task>` 不填）、`ValidateWorkflow` 必做步可达性 |
-| [memory-guidelines.md](./memory-guidelines.md) | `internal/mem` 八宿主适配器矩阵、JSONL 契约、命中统计与排序（轮级计数/广度优先）、写禁令 |
-| [sqlite-reader.md](./sqlite-reader.md) | `internal/mem` 的 SQLite 只读读取器：三条策略、DSN 转义、指纹与三轮流程、写禁令 |
+| [memory-guidelines.md](./memory-guidelines.md) | `internal/mem` 跨宿主抽象与总览：宿主一览、三条不对称性、加宿主流程、命中统计与排序（轮级计数/广度优先）、校验与错误矩阵、写禁令正文；宿主详表见两份宿主文件 |
+| [memory-hosts-jsonl.md](./memory-hosts-jsonl.md) | `internal/mem` 的 JSONL 五宿主（Claude / Codex / DSH / Grok / Pi）详表与解析契约（0x7b、时间戳三来源、区间过滤）、jsonl.go 签名、JSONL 侧必测项 |
+| [memory-hosts-sqlite.md](./memory-hosts-sqlite.md) | `internal/mem` 的 SQLite 三宿主（Devin / OpenCode / ZCode）详表：路径解析、schema、过滤与特例 |
+| [sqlite-reader.md](./sqlite-reader.md) | `internal/mem` 的 SQLite 只读读取器：三条策略、DSN 转义、指纹与三轮流程、写禁令、sqlite.go 签名 |
 | [jscompat-primitives.md](./jscompat-primitives.md) | 逐函数原语表（为什么不能用近似）、时区分叉、UTF-8 有损解码、仓内重复实现清单 |
 | [cli-command-surface.md](./cli-command-surface.md) | `parseArgs` 契约、退出码映射全表、仓库定位链、三条 stdlib `flag` 命令、外部命令、子进程三纪律（隔离时序 / 进程组信号 / 有界等待）、结构性测试锁 |
 | [package-symmetry.md](./package-symmetry.md) | 主题优先 `--package` 的两本账对称（dispatch 底单与 compile 兜底回填）、slug 自动提升 |
@@ -36,7 +38,8 @@
 **按主题查**：磁盘格式与跨语言契约 → `disk-format.md`；注入链内容 →
 `injection-chain.md`；注入链**协议** → `ipc-protocol.md`；workflow 模板 →
 `workflow-templates.md`；命令行为 → `cli-command-surface.md`；`--package` 两本账 →
-`package-symmetry.md`；会话数据读取 → `memory-guidelines.md`；
+`package-symmetry.md`；会话数据读取 → `memory-guidelines.md`（宿主详表：
+`memory-hosts-jsonl.md` / `memory-hosts-sqlite.md`）；
 JS 语义原语 → `jscompat-primitives.md`。
 
 ## 每份 code-spec 的强制形态 {#codespec-shape}
@@ -70,7 +73,9 @@ JS 语义原语 → `jscompat-primitives.md`。
 另加三条贯穿全文的要求：
 
 - **所有 `file:line` 引用必须真实存在。** 自己新增的引用要 `rg` 核一遍；
-  从前一轮继承的引用**假定已陈旧**，直到你跑过命令。
+  从前一轮继承的引用**假定已陈旧**，直到你跑过命令。跨文件的位置引用用
+  `req:<file>#<slug>` 锚点，不用「§N」章节号——§N 是纯文本、`specs --check` 校验不到，
+  已实测漂移（本文件 #suspected-defects 首条；2026-10-20 追加）。
 - **只写现状，不写愿望清单。** 发现不一致就在文中标注「疑似缺陷」并附证据，
   修复走独立任务。**退役段与生效段必须可区分**：
   「文件已删」（示范写法）与「从未复核、写错」（教训）不是一回事。
@@ -171,7 +176,13 @@ JS 语义原语 → `jscompat-primitives.md`。
 
 只记录、附证据，**不在本文件修**。修复走独立任务。
 
-当前**无未修**的疑似缺陷。历轮审计发现的缺陷均已修复，其现行契约落在各自的主题规范里
+- **硬约束速览的 §N 引用漂移**（2026-10-20 发现，证据见 10-20-memory-matrix-split 的 check 记录）：
+  第 5 条「见 memory-guidelines.md §5」指写禁令，但拆分前后 §5 都是 JSONL 解析节，写禁令在 §6
+  （`{#sqlite-reader}`）——差一，且 §N 是纯文本引用，`specs --check` 校验不到。同风格引用第 6 条
+  「ipc-protocol.md §7」（微缓存/熔断数字实际在 §8）疑似同样差一；第 8、9 条 §3/§5 未逐条复核。
+  裁决建议：整类改为 `req:<file>#<slug>` 锚点引用（机器校验可达性），一次清完，不单修第 5 条。
+
+历轮审计发现的缺陷均已修复，其现行契约落在各自的主题规范里
 （如 `task validate` 退出码 → req:cli-contract#task-validate-exit-code；`--json` 绕过 ui 的测试锁 →
 req:backend/cli-command-surface；消融锁的 Windows 互斥 → req:backend/storage-guidelines；
 CI 只在 `pull_request` 触发 → req:backend/quality-guidelines）。新发现在此登记一行（附证据与指向）。
