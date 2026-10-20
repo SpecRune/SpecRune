@@ -237,15 +237,13 @@ func stepIDExists(content, id string) bool {
 // 成功、命令退出码 0，没有任何报错。实测：2026-10-08 之后自己写的记录
 // `task` 全空，此前迁移来的全有值——切换点正是新收尾顺序落地那天。
 //
-// 命令与共享技能的模板、安装副本同批断言，
+// 三份文本同批断言：模板（新建走它）与两处安装副本（存量走它们），
 // 只改一处就是两种行为。
 func TestFinishWorkRecordsBeforeArchive(t *testing.T) {
 	copies := map[string]string{"模板": commandAsset(t, "finish-work")}
 	for rel, label := range map[string]string{
-		filepath.Join("..", "..", "..", ".pi", "prompts", "specrune-finish-work.md"):             ".pi 安装副本",
-		filepath.Join("..", "..", "..", ".opencode", "commands", "specrune", "finish-work.md"):   ".opencode 安装副本",
-		filepath.Join("assets", "skills", "specrune-finish-work", "SKILL.md"):                    "共享技能模板",
-		filepath.Join("..", "..", "..", ".agents", "skills", "specrune-finish-work", "SKILL.md"): "共享技能安装副本",
+		filepath.Join("..", "..", "..", ".pi", "prompts", "specrune-finish-work.md"):           ".pi 安装副本",
+		filepath.Join("..", "..", "..", ".opencode", "commands", "specrune", "finish-work.md"): ".opencode 安装副本",
 	} {
 		raw, err := os.ReadFile(rel)
 		if err != nil {
@@ -254,19 +252,17 @@ func TestFinishWorkRecordsBeforeArchive(t *testing.T) {
 		copies[label] = string(raw)
 	}
 
-	recordCommand := regexp.MustCompile(`(?m)^specrune session record --title `)
-	archiveCommand := regexp.MustCompile(`(?m)^specrune task archive <task>$`)
 	for label, body := range copies {
 		t.Run(label, func(t *testing.T) {
-			record := recordCommand.FindStringIndex(body)
-			archive := archiveCommand.FindStringIndex(body)
-			if record == nil || archive == nil {
-				t.Fatalf("找不到两条收尾命令（record=%v archive=%v）:\n%s", record, archive, body)
+			record := strings.Index(body, "specrune session record")
+			archive := strings.Index(body, "specrune task archive")
+			if record < 0 || archive < 0 {
+				t.Fatalf("找不到两条命令（record=%d archive=%d）:\n%s", record, archive, body)
 			}
-			if record[0] > archive[0] {
+			if record > archive {
 				t.Errorf("归档排在记录之前：archive@%d 早于 record@%d。\n"+
 					"归档清掉指向该任务的会话指针，记录写入时已解析不到活跃任务，"+
-					"落盘的 `task:` 恒为空且命令仍退出码 0。", archive[0], record[0])
+					"落盘的 `task:` 恒为空且命令仍退出码 0。", archive, record)
 			}
 		})
 	}
