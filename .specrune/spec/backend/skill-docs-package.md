@@ -38,7 +38,7 @@ type SkillFile struct { Name, Rel, Content string }
 | K5 | references 只允许一层（一个文件直接放在 references 目录下，不再套子目录） | 官方 "Keep references one level deep" |
 | K6 | 技能正文 < 500 行；超出才拆 | 官方 |
 | K7 | 技能里不硬编码 workflow 的 step 编号（`Phase 2 step 2.2` 之类） | req:consistency#workflow-surface-consistency；编号由模板决定，`--step` 对不存在的编号返回空且退出 0 |
-| K8 | **状态路由的唯一权威在 `specrune-continue`**；其它技能/命令只保留「任务已绑定 → 去 continue」的跳转 | 本仓加：`core/internal/trellis/assets/commands/start.md` 的一份复述表会与 continue 漂移 |
+| K8 | **状态路由的唯一权威在 `specrune-continue` 技能**；同名命令 `continue` 只写「加载该技能」，其它技能同理只保留跳转 | 本仓加：命令不是模型能执行的入口，只有技能能被 description 自动加载（10-20-continue-routing-dedupe） |
 
 **K7 的边界**：说的是**引用 workflow 步号**，不是技能自己的 Steps 1..N。技能内部
 流程可以编号；`--step <X.X>` 这种占位符也不算违规。
@@ -53,6 +53,7 @@ type SkillFile struct { Name, Rel, Content string }
 | references 嵌套第二层 | 模型可能只读前半截 | `TestSkillReferencesStayOneLevelDeep` |
 | 命令正文丢了终态分支 | 会话开始时无从路由 | `TestTerminalStatusesHaveRoutingBranches` |
 | 技能正文改了而安装副本没跟 | 用户拿到旧版 | `TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource` |
+| 命令正文改了而安装副本没跟 | 用户敲到的还是旧命令 | `TestSpecCheckGateRepoInstalledCommandsMatchEmbeddedSource` |
 
 ## 5. 正例 / 基例 / 反例
 
