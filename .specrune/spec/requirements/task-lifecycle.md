@@ -6,7 +6,7 @@
 
 ---
 
-## task create 的 slug 必须显式传入：废除缺省 Slugify 推导（2026-10-02 追加） {#task-create-slug-required}
+## task create 的 slug 必须显式传入：废除缺省 Slugify 推导 {#task-create-slug-required}
 
 ### 背景与裁决 {#slug-explicit-background}
 

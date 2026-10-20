@@ -1,0 +1,5 @@
+{"file":".specrune/spec/backend/index.md","reason":"核对登记行、覆盖描述与按主题查行是否与新形态一致"}
+{"file":".specrune/spec/backend/memory-guidelines.md","reason":"核对拆后母文件：跨宿主内容在位、指针行就位、无残留宿主详表与重复反例"}
+{"file":".specrune/spec/backend/memory-hosts-jsonl.md","reason":"核对新文件：五宿主详表与 JSONL 契约判据与母文件原文一致"}
+{"file":".specrune/spec/backend/memory-hosts-sqlite.md","reason":"核对新文件：三宿主详表判据与母文件原文一致"}
+{"file":".specrune/spec/backend/sqlite-reader.md","reason":"核对迁入的 sqlite.go 签名节与原有矩阵/反例/必测项无冲突"}

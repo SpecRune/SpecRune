@@ -35,6 +35,14 @@ type SpecFile struct {
 	// IndexRefs 是 index.md 的 Guidelines Index 表里指向的子文件（仓库相对路径）
 	IndexRefs []string `json:"indexRefs,omitempty"`
 
+	// BodyLines / Headings 是「这份文件有多厚」的两个分量，供 specs 输出提示
+	// 「标题多、内容薄」的文件。它们只是可读信号，不参与任何闸门。
+	//
+	// 口径写死在这里而不是调用方：jscompat 之外不该出现第二套「怎么数行」的
+	// 近似实现，而厚度只有一处消费方（CLI 展示）。
+	BodyLines int `json:"bodyLines"`
+	Headings  int `json:"headings"`
+
 	// AbsPath 只供进程内使用：序列化出去没有收益，还平白泄露本机目录
 	// 布局，这里显式排除。
 	AbsPath string `json:"-"`
@@ -99,11 +107,53 @@ func LoadSpecFile(repoRoot, absPath string) SpecFile {
 	sf.Content = body
 	sf.IsIndex = filepath.Base(absPath) == FileRepoIndex
 	sf.Title = firstHeading(body)
+	sf.BodyLines, sf.Headings = specDensity(body)
 
 	if sf.IsIndex {
 		sf.IndexRefs = parseIndexRefs(rel, body)
 	}
 	return sf
+}
+
+// specDensity 返回一份规范正文的「厚度」两个分量：实质正文行数与标题数。
+//
+// 存在的理由是规格的失效形态之一不是写错而是写空——一堆小标题各带一句话，
+// 看起来结构完整、实际没有可执行内容，而且每轮注入都要付全额成本。单看字节数
+// 发现不了它（标题本身就够占字节），所以要一个和标题数挂钩的口径。
+//
+// 计数规则刻意保守，宁可高估厚度也不误报薄文件：
+//   - 围栏代码块整体算正文（里面的每一行都可能承载契约，例如签名）；
+//   - 表格行不算正文（表格通常依附于上方的规则句，重复计会把表格型文件夸大）；
+//   - 空行、标题行、纯注释行不算。
+func specDensity(body string) (bodyLines, headings int) {
+	inFence := false
+	for raw := range strings.SplitSeq(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
+		line := strings.TrimSpace(raw)
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			if line != "" {
+				bodyLines++
+			}
+			continue
+		}
+		switch {
+		case line == "":
+			continue
+		case strings.HasPrefix(line, "## "), strings.HasPrefix(line, "### "),
+			strings.HasPrefix(line, "#### "):
+			headings++
+			continue
+		case strings.HasPrefix(line, "# "):
+			continue
+		case strings.HasPrefix(line, "|"), strings.HasPrefix(line, "<!--"):
+			continue
+		}
+		bodyLines++
+	}
+	return bodyLines, headings
 }
 
 // firstHeading 取正文里第一个 `# ` 标题。

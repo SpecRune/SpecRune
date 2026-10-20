@@ -1,0 +1,3 @@
+{"file":".specrune/spec/backend/index.md","reason":"拆分纪律（按主题纯搬运、预算余量线）与清单登记要求"}
+{"file":".specrune/spec/backend/memory-guidelines.md","reason":"被拆的源文件"}
+{"file":".specrune/spec/backend/storage-guidelines.md","reason":"已有指向 §5 的 req: 指针需要改指新文件"}

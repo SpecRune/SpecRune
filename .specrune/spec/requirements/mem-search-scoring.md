@@ -2,7 +2,7 @@
 
 > 从 [sessions-memory.md](./sessions-memory.md) 拆出的**纯搬运**（该文件触达注入预算上限），判据与语义一字未改；归档路径、journal 读侧、逐会话权威记录与 session log 见 req:sessions-memory#archive-path-self-discovery。
 
-## `mem search` 评分与作用域契约（2026-10-09 追加） {#mem-search-scoring}
+## `mem search` 评分与作用域契约 {#mem-search-scoring}
 
 修复 issue #9 的三处缺陷后固定下来的对外契约。四条都是**行为语义**，
 `--json` 键集与文本渲染格式不变（req:mem-search-scoring#search-external-shape）。

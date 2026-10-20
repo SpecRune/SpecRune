@@ -2,7 +2,7 @@
 
 > 从 [engineering.md](./engineering.md) 拆出的**纯搬运**（该文件触达注入预算上限），判据与语义一字未改；上游缺陷修复、风险未决项、Go 工程约束与迁移见 req:engineering#go-engineering-constraints。
 
-## 命名核查记录（2026-09-23 实测） {#naming-review}
+## 命名核查记录 {#naming-review}
 
 ### 最终命名：SpecRune（已确认） {#final-name-specrune}
 

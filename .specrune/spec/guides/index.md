@@ -143,7 +143,7 @@ lookalike stood in for the real thing:
 - [ ] For a package you documented, does the package list match the filesystem?
 
 → Read the [Backend spec index](../backend/index.md) for the mandatory code-spec shape
-  (七节表) and the repo-wide hard constraints.
+  (four required sections, three optional) and the repo-wide hard constraints.
 
 ---
 

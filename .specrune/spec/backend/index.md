@@ -13,7 +13,7 @@
 | 文件 | 覆盖范围 |
 |------|----------|
 | [directory-structure.md](./directory-structure.md) | module 边界、internal 包职责、平台分支、落盘位置 |
-| [platform-registry.md](./platform-registry.md) | 平台注册表：接口签名、注册机制、加平台怎么写、测试怎么锁（含 DSH 家目录受管块契约 §3.6——唯一写仓库外的平台） |
+| [platform-registry.md](./platform-registry.md) | 平台注册表：接口签名、注册机制、加平台怎么写、测试怎么锁受管块契约见 req:backend/platform-registry#contracts（DSH——唯一写仓库外的平台） |
 | [skill-docs-package.md](./skill-docs-package.md) | `specrune-*` 技能包的 Agent Skills 规范契约：description 预算、references 一层与完整性、禁硬编码 workflow 编号、路由唯一权威 |
 | [storage-guidelines.md](./storage-guidelines.md) | `.specrune/.state` 写命名空间、清单与迁移 |
 | [error-handling.md](./error-handling.md) | 错误类型、哨兵错误、降级契约、退出码 |
@@ -25,7 +25,10 @@
 | [ipc-protocol.md](./ipc-protocol.md) | `internal/ipc` 帧协议（64 MiB 上限、三种头部错误）、DTO 表、hook-serve 桥的帧循环与预算档位、两侧微缓存数字 |
 | [injection-chain.md](./injection-chain.md) | `BuildSessionContext` 三个 mode 与区块顺序、字节预算表、候选裁剪、快照 stable 判定、`[workflow-state:*]` 推导与渲染、workflow 模板两变体与两种占位符 |
 | [workflow-templates.md](./workflow-templates.md) | workflow 模板两变体（native / tdd）与两种占位符（`{task}` 填值 / `<task>` 不填）、`ValidateWorkflow` 必做步可达性 |
-| [memory-guidelines.md](./memory-guidelines.md) | `internal/mem` 七宿主适配器矩阵、JSONL 契约、SQLite 只读三策略与 DSN 转义、命中统计与排序（轮级计数/广度优先）、写禁令 |
+| [memory-guidelines.md](./memory-guidelines.md) | `internal/mem` 跨宿主抽象与总览：宿主一览、三条不对称性、加宿主流程、命中统计与排序（轮级计数/广度优先）、校验与错误矩阵、写禁令正文；宿主详表见两份宿主文件 |
+| [memory-hosts-jsonl.md](./memory-hosts-jsonl.md) | `internal/mem` 的 JSONL 五宿主（Claude / Codex / DSH / Grok / Pi）详表与解析契约（0x7b、时间戳三来源、区间过滤）、jsonl.go 签名、JSONL 侧必测项 |
+| [memory-hosts-sqlite.md](./memory-hosts-sqlite.md) | `internal/mem` 的 SQLite 三宿主（Devin / OpenCode / ZCode）详表：路径解析、schema、过滤与特例 |
+| [sqlite-reader.md](./sqlite-reader.md) | `internal/mem` 的 SQLite 只读读取器：三条策略、DSN 转义、指纹与三轮流程、写禁令、sqlite.go 签名 |
 | [jscompat-primitives.md](./jscompat-primitives.md) | 逐函数原语表（为什么不能用近似）、时区分叉、UTF-8 有损解码、仓内重复实现清单 |
 | [cli-command-surface.md](./cli-command-surface.md) | `parseArgs` 契约、退出码映射全表、仓库定位链、三条 stdlib `flag` 命令、外部命令、子进程三纪律（隔离时序 / 进程组信号 / 有界等待）、结构性测试锁 |
 | [package-symmetry.md](./package-symmetry.md) | 主题优先 `--package` 的两本账对称（dispatch 底单与 compile 兜底回填）、slug 自动提升 |
@@ -35,27 +38,44 @@
 **按主题查**：磁盘格式与跨语言契约 → `disk-format.md`；注入链内容 →
 `injection-chain.md`；注入链**协议** → `ipc-protocol.md`；workflow 模板 →
 `workflow-templates.md`；命令行为 → `cli-command-surface.md`；`--package` 两本账 →
-`package-symmetry.md`；会话数据读取 → `memory-guidelines.md`；
+`package-symmetry.md`；会话数据读取 → `memory-guidelines.md`（宿主详表：
+`memory-hosts-jsonl.md` / `memory-hosts-sqlite.md`）；
 JS 语义原语 → `jscompat-primitives.md`。
 
 ## 每份 code-spec 的强制形态 {#codespec-shape}
 
-**七节，缺一节不算 code-spec**（`disk-format.md` 与 `ui-guidelines.md` 是范本）：
+**必填四件 + 按需三件**，与 `specrune-update-spec` 技能里的 code-spec 形态说明同一口径
+（`disk-format.md` 与 `ui-guidelines.md` 是范本）：
 
 | # | 节 | 判据 |
 |---|---|---|
-| 1 | **范围与触发** | 说清「什么时候该读本文」，最好是一张「何时读 / 典型动作」的表 |
+| 1 | **范围与触发** | 一句话：什么时候该读这一块。不写它是怎么来的 |
 | 2 | **签名** | 类型与函数签名带 `文件:行号`；不是散文摘要 |
 | 3 | **契约** | 逐条规则，每条带锚点；数字必须有出处 |
-| 4 | **校验与错误矩阵** | 「条件 → 结果 → 谁负责发现」三列表；失败路径不能只有一条 |
-| 5 | **正例 / 基例 / 反例** | **三者都要有**：正例（该怎么做）、基例（看似该改其实不改）、反例（错在哪，带后果） |
-| 6 | **必测项与断言点** | 「测试 → 断言点」表；**同族形态必须逐条列全** |
-| 7 | **Wrong vs Correct** | 对照代码块 + 一句**判据**（下次怎么自己判断） |
+| 4 | **校验与错误矩阵** | 「条件 → 结果 → 谁负责发现」三列表；失败路径至少一条 |
+
+按需三件——**只在「错了代价高且不易自查」时才写，缺了不是缺口，是判断**：
+
+| 节 | 什么时候加 |
+|---|---|
+| 正例 / 基例 / 反例 | 错的写法看起来很合理，评审会放过 |
+| 必测项与断言点 | 行为会静默回归，且现有测试抓不住 |
+| Wrong vs Correct | 错误够机械，一对前后对照比一段话更快说清 |
+
+**永远不该进块的三类**（进了就是废话，每轮注入都在收费）：
+
+| 类别 | 落点 |
+|---|---|
+| 决策过程、备选方案、否决过的做法 | 会话记录 / 任务 `design.md`；spec 只留一句指针 |
+| 未修清单、顺带发现 | 独立任务，或 `task.json` 的 `notes` |
+| 自述缺勤（「本文尚未复核」「此处待补」） | 不写；要么写事实，要么删掉这段 |
 
 另加三条贯穿全文的要求：
 
 - **所有 `file:line` 引用必须真实存在。** 自己新增的引用要 `rg` 核一遍；
-  从前一轮继承的引用**假定已陈旧**，直到你跑过命令。
+  从前一轮继承的引用**假定已陈旧**，直到你跑过命令。跨文件的位置引用用
+  `req:<file>#<slug>` 锚点，不用「§N」章节号——§N 是纯文本、`specs --check` 校验不到，
+  已实测漂移（本文件 #suspected-defects 首条；2026-10-20 追加）。
 - **只写现状，不写愿望清单。** 发现不一致就在文中标注「疑似缺陷」并附证据，
   修复走独立任务。**退役段与生效段必须可区分**：
   「文件已删」（示范写法）与「从未复核、写错」（教训）不是一回事。
@@ -66,8 +86,14 @@ JS 语义原语 → `jscompat-primitives.md`。
   把能独立成题的小节整体搬进新文件，**判据与语义一字未改**，原位置留
   `req:<新文件>#<slug>` 指针（范本 req:runtime-artifact-example#runtime-artifact-example-rule、
   [workflow-templates.md](./workflow-templates.md)），并在本层 `index.md` 清单登记新文件、
-  全仓更新指向被搬 slug 的 `req:` 引用（含 `core/**/*.go` 注释）。**不新增闸门**——
+  全仓更新指向被搬 slug 的 `req:` 引用（含 `core/**/*.go` 注释）。**「搬运」要真的搬走**：
+  原位置只留指针，保留重复副本等于没拆——实测（10-20 sqlite-reader 拆分）先复制后忘删，
+  字节数纹丝不动；`#slug` 锚点随正文落在**节本身**，不落在改名后的小节标题上。
+  **不新增闸门**——
   超限由 `TestSpecCheckGateSpecFilesFitMaxFileBytes` 负责，本条补的是「别贴着上限写」。
+  另有一条**厚度信号**（`specrune specs` 的正文行/标题数列，2026-10-20 追加）：
+  标题多而每节只有一句话的文件会追加一行提示。它**只提示、不进闸门、不改退出码**——
+  发现空壳靠人看，不靠红灯。
 
 **因果段落写法**（2026-10-07 追加）：
 
@@ -105,13 +131,13 @@ JS 语义原语 → `jscompat-primitives.md`。
    任何新写路径都要先改本节。
 5. **`internal/mem` 永不写源库**：DSN 恒带 `mode=ro`、不加锁、不 checkpoint、
    临时副本只复制不回写。三个宿主（OpenCode / ZCode / Devin）的会话库**可能正在
-   被平台写入**，一次误写就是不可逆的数据损失。见
-   [memory-guidelines.md](./memory-guidelines.md) §5。
+   被平台写入**，一次误写就是不可逆的数据损失。写禁令见
+   req:backend/memory-guidelines#sqlite-reader。
 6. **注入链故障必须转化为「降级」，不是「等待」**：子进程不可用时降级到 TS 微缓存、
    再降级为跳过本轮，熔断 3 次 / 冷却 30s，**绝不阻塞 Agent 的推理循环**。
    **微缓存上限必须分两侧写**：pi 侧 **16**（LRU 式 FIFO），
    OpenCode 侧 **64**（**刻意不做 LRU**）——req:architecture#bridge-no-cache 的「16 条 LRU」
-   只覆盖 pi 侧。见 [ipc-protocol.md](./ipc-protocol.md) §7。
+   只覆盖 pi 侧。微缓存与熔断数字见 req:backend/ipc-protocol#cache-breaker-numbers。
    **熔断计数的三条契约两侧已对齐并被测试钉住**（2026-10-06 修复前 Pi 侧三条
    全部不成立：超时那一路不计入熔断、计数只增不减、告警只写「无法启动」）：
    超时计入熔断 / 成功后清零 / 告警覆盖两类故障。熔断体是纯 TS 私有状态，
@@ -129,13 +155,13 @@ JS 语义原语 → `jscompat-primitives.md`。
    全包 33 处 `boolFlag("json")`（30 处出口检查点 + 3 处非出口读法）靠每个
    命令在分支里自己 `return`——**现已由测试锁逐条锁住**（2026-10-06）：
    `json_style_test.go` 表驱动真跑命令断言实际输出零 ANSI，AST 双向比对
-   锁住表与源码（见 [cli-command-surface.md](./cli-command-surface.md) §3）。
+   锁住表与源码（json 测试锁见 req:backend/cli-command-surface#json-bypass-discipline）。
 9. **退出码是这个工具对 agent 的唯一机器可读契约**：`2` = 用法有误、
    `1` = 执行 / 环境失败、`0` = 成功。用法校验**必须在 `requireRepo` 之前**
    （顺序反了，agent 会先 `cd` 再重试一轮）。凡带 `--json` 的命令，
    **退出码与输出形态无关**——`specs --check` 与 `task validate` 现均为范本
    （后者曾是有 problems 也退出 0 的反例，2026-10-05 已修成两侧同返
-   `silentExit`，见 [cli-command-surface.md](./cli-command-surface.md) §5）。
+   `silentExit`，退出码表见 req:backend/cli-command-surface#exit-code-table）。
 10. **磁盘格式改动先改 disk-format.md**：`.specrune/` 的落盘形态（task.json 键集、
     目录布局、`workflow.md` 两种占位符、快照结构）是跨语言契约
     ——fork（github.com/52mzd/SpecRune）的桌面客户端用 Rust 直读这些文件，
@@ -150,7 +176,11 @@ JS 语义原语 → `jscompat-primitives.md`。
 
 只记录、附证据，**不在本文件修**。修复走独立任务。
 
-当前**无未修**的疑似缺陷。历轮审计发现的缺陷均已修复，其现行契约落在各自的主题规范里
+- **~~硬约束速览的 §N 引用漂移~~**——已清于任务 10-20-section-ref-to-req（速览五处全部换成
+  `req:` 锚点）。教训沉淀：跨文件位置引用禁用 §N 章节号——纯文本、`specs --check` 校验不到，
+  本文件已实测漂移两次；统一写 `req:<file>#<slug>`（见 #codespec-shape 贯穿要求第 1 条）。
+
+历轮审计发现的缺陷均已修复，其现行契约落在各自的主题规范里
 （如 `task validate` 退出码 → req:cli-contract#task-validate-exit-code；`--json` 绕过 ui 的测试锁 →
 req:backend/cli-command-surface；消融锁的 Windows 互斥 → req:backend/storage-guidelines；
 CI 只在 `pull_request` 触发 → req:backend/quality-guidelines）。新发现在此登记一行（附证据与指向）。

@@ -2,7 +2,7 @@
 
 > 从 [consistency.md](./consistency.md) 拆出的**纯搬运**（该文件触达注入预算上限），判据与语义一字未改；判据①–④与分类总则见 req:consistency#example-classification-exit-code。
 
-## 判据⑤：运行期产物目录（2026-10-06 追加） {#runtime-artifact-example-rule}
+## 判据⑤：运行期产物目录 {#runtime-artifact-example-rule}
 
 前四条判据都只看 token 的**形态**。⑤ 看**磁盘**：它要读实际生效的忽略规则。
 

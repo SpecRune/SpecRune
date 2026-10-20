@@ -1,6 +1,6 @@
 # 子代理
 
-## 子代理运输层多扩展兼容：GG+NB 双适配器（2026-09-30 追加） {#subagent-transport-compat}
+## 子代理运输层多扩展兼容：GG+NB 双适配器 {#subagent-transport-compat}
 
 ### 背景与裁决 {#transport-background-decision}
 
@@ -155,7 +155,7 @@ api.npmjs.org）：`pi-subagents`（nicobailon，下称 NB）185,674、`@gotgene
 
 ---
 
-## Codex 宿主接入（2026-09-29 追加） {#codex-host-integration}
+## Codex 宿主接入 {#codex-host-integration}
 
 ### 范围与资产 {#codex-scope-assets}
 
@@ -313,7 +313,7 @@ research 的仓库可见面收敛为任务 `research/` 下的**平铺报告 `.md
 `.md` 条目属车道越界，由 `specrune doctor` 记 `errors`（退出码 1）；`doctor --fix`
 只报不删，`archive/` 仍豁免。
 
-## DSH 宿主接入（2026-10-15 追加） {#dsh-host-integration}
+## DSH 宿主接入 {#dsh-host-integration}
 
 ### 范围与资产 {#dsh-scope-assets}
 

@@ -1,0 +1,4 @@
+{"file":".specrune/spec/backend/skill-docs-package.md","reason":"技能正文契约：K1-K8、分发副本一致性闸门"}
+{"file":".specrune/spec/backend/disk-format.md","reason":"spec 块的形态条款在本文件，要改分层口径"}
+{"file":".specrune/spec/backend/index.md","reason":"本仓 spec 层的清单与现存的转述段，是 R3 的改造对象"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"specs 输出面与 --json/退出码纪律"}

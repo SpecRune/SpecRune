@@ -250,7 +250,7 @@ Non-Goal「不改 C4 的任何文件」的撞车理由此时已消失（C4 已�
 
 ---
 
-## design.md 备选章节：别名约定与执法点（2026-10-05 追加） {#design-alias-convention}
+## design.md 备选章节：别名约定与执法点 {#design-alias-convention}
 
 ### 两个别名 {#design-two-aliases}
 
