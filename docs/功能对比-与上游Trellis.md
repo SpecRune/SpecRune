@@ -31,8 +31,10 @@ Pi 与 OpenCode 是唯一真正共用 `hook-serve` 帧桥的一对；把 Claude 
 ID 字典序维护、撞号 panic——安装、模板表、勾选框、旗标、`platforms` 展示全部从
 registry 派生，不再各写一份 switch。
 
-Codex 的宿主侧仍有未验收项：hooks 需用户在 `/hooks` 审阅信任，故
-`DefaultOn()` 为 false（不随 init 一次回车全装）。当前契约与验证边界见
+Codex hooks 需用户在 `/hooks` 审阅信任，故
+`DefaultOn()` 为 false（不随 init 一次回车全装）。2026-10-18 已完成 Linux / Codex 0.163.0
+的本地宿主验收，发现并修复两处失败交付问题；结果与版本边界见
+[真实宿主验收报告](codex-host-acceptance.md)。当前契约见
 [req:subagents#codex-host-integration](../.specrune/spec/requirements/subagents.md#codex-host-integration)。
 
 ## 0. 口径与判定符号
@@ -398,4 +400,4 @@ req:engineering#risk-and-open-items 已列「上游格式演化」为风险。�
 1. **动态规范加载**（§6.1）——上游 0.7 beta 的 `paths` frontmatter 与 req:injection-chain#spec-layering-and-injection 的裁决论据仍冲突，裁决未做。
 2. **workflow 变体库**（§5 第 3 项）——多团队走不同流程时无处安放，未实现。
 3. **存量迁移的真实演练**（§6.2 第 1 项）——宿主侧文件内嵌 `python3 ./.trellis/scripts/task.py`，`init` 覆盖到上游仓库时这些文件的命运仍无决策记录。
-4. **Codex 宿主验收**（本文件头）——hooks 信任、父子身份、长输出恢复三项未在真实 Codex 上验过。
+4. **Codex 宿主验收**（本文件头）——2026-10-18 已在 Linux / Codex 0.163.0 验证 hooks 信任、父子身份和长输出恢复；其它宿主版本与运行模式仍需独立验收，见 [验收报告](codex-host-acceptance.md)。

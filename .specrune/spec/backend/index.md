@@ -29,6 +29,7 @@
 | [jscompat-primitives.md](./jscompat-primitives.md) | 逐函数原语表（为什么不能用近似）、时区分叉、UTF-8 有损解码、仓内重复实现清单 |
 | [cli-command-surface.md](./cli-command-surface.md) | `parseArgs` 契约、退出码映射全表、仓库定位链、三条 stdlib `flag` 命令、外部命令、子进程三纪律（隔离时序 / 进程组信号 / 有界等待）、结构性测试锁 |
 | [package-symmetry.md](./package-symmetry.md) | 主题优先 `--package` 的两本账对称（dispatch 底单与 compile 兜底回填）、slug 自动提升 |
+| [codex-dispatch-consistency.md](./codex-dispatch-consistency.md) | Codex 同任务派发、会话校验与 research 启动核对 |
 | [cli-command-inventory.md](./cli-command-inventory.md) | 根 / task / 其余命令表、`App` 签名 |
 
 **按主题查**：磁盘格式与跨语言契约 → `disk-format.md`；注入链内容 →

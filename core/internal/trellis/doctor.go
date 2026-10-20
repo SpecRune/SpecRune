@@ -26,11 +26,12 @@ type DoctorResult struct {
 // 不拦退出码。
 func (r *DoctorResult) OK() bool { return len(r.Errors) == 0 }
 
-// Doctor 扫描全部活跃任务的 manifest 与 research 报告。
+// Doctor 检查 Codex 安装并扫描全部活跃任务的 manifest 与 research 报告。
 // archive/ 豁免——历史档案不改写、不追责（req:subagents#codex-scope-assets）；没有 tasks/ 的
-// 项目无可校验，恒绿。
+// 项目仍做 Codex 安装预检（req:subagents#codex-install-preflight）。
 func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 	var res DoctorResult
+	doctorCodexInstallation(repoRoot, &res)
 	entries, err := os.ReadDir(TasksDir(repoRoot))
 	if err != nil {
 		if os.IsNotExist(err) {
