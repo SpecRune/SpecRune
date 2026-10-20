@@ -85,7 +85,18 @@ depth is mandatory" above).
 
 ## Out of scope
 
+A spec is read on every injection. Everything below costs the reader time and
+buys nothing, so it belongs somewhere else — or nowhere.
+
 - One-off implementation details and typo-level changes — noise hides the real
   updates.
 - Project-wide rules found in one task's history → promote them here (mine the
   evidence with `specrune mem` first).
+- **Decision process** — what was tried, rejected, or argued over. A spec states
+  what holds now. Keep the reasoning in the session record or the task's
+  `design.md`, and leave at most a one-line pointer.
+- **Unfixed findings** — "noticed along the way", deferred defects, cleanups for
+  later. These become their own task, or a line in `task.json`'s `notes`.
+- **Self-reports of absence** — "not yet reviewed", "to be filled", "assumed
+  stale". Say what you verified instead; a note about your own uncertainty is
+  not a contract.
