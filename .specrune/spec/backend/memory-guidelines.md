@@ -281,7 +281,7 @@ func sqliteReadOnlyDSN(mainPath string) string {
 | 2 | `mem/mem.go`：`Source<Name>` 常量 + 加进 `SourceKinds`（**改变扇出顺序**）+ 根目录解析函数 + cwd 编码函数 | ✅ |
 | 3 | `mem/platforms.go`：`Platforms` map 增一项 | ✅ |
 | 4 | `mem/api_test.go`：`isolateHome` **必须显式清掉新增的环境覆盖变量**（若该平台有） | 有覆盖变量时必改 |
-| 5-9 | `dialogue.go` / `phase.go` / `sqlite_test.go` / `search.go` / CLI 层 | 条件 |
+| 5-9 | `dialogue.go` / `phase.go` / 各 `platform_<name>.go` / `sqlite_test.go` / `search.go` / CLI 层 | 条件 |
 
 DSH 是第 4 项的反例：它只读 `homeDir()`、没有环境覆盖变量，`isolateHome` 因此无需改动。
 
