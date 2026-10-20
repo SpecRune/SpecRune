@@ -11,10 +11,10 @@
  *   4. 派发子代理：先异步调 `context compile` 拿编译产物与快照 id，
  *      再交给所选适配器起子会话，经通用等待编排收敛终态。
  *
- * 上游 Trellis 的等价扩展有 2100 余行，因为它在扩展进程内重新实现了一遍
- * 上下文编译（YAML 解析、JSONL 读取、路径归一化）。那份实现与它命令行侧的
- * 版本是两套代码，长期必然漂移——同一个字段在两处被解释成不同含义时，
- * 没有任何测试会失败，只会有一个用户报告「注入的内容不对」。
+ * 上游 Trellis 的等价扩展在进程内重新实现了一遍上下文编译（YAML 解析、JSONL
+ * 读取、路径归一化），与它命令行侧的版本是两套代码，长期必然漂移——同一个字段
+ * 在两处被解释成不同含义时，没有任何测试会失败，只会有一个用户报告「注入的内容
+ * 不对」。本扩展不复刻那套实现。
  *
  * 三个必须遵守的契约：
  *
@@ -27,10 +27,8 @@
  *    只有子代理的 context compile（非逐轮）仍走异步 execFile。
  *
  * 2. CLI 调用全部异步。
- *    曾经 `specrune_subagent` 同步等待子代理跑完（阻塞 pi 主进程事件循环，
- *    上限 30 分钟，派发期间 TUI 完全卡死）。
- *    现在扩展内禁止任何同步 exec：编译走 execFile 异步（毫秒级），
- *    等待子代理走事件订阅 + 轮询，主进程始终可响应。
+ *    扩展内禁止任何同步 exec：编译走 execFile 异步（毫秒级），等待子代理走事件
+ *    订阅 + 轮询，主进程始终可响应。
  *
  * 3. 子会话里不激活工作流（递归闸门）。
  *    进程内子会话与父会话共享进程环境，环境变量闸门因此失效。替代判据：
@@ -50,10 +48,7 @@ const BIN = (process.env.SPECRUNE_BIN || "").trim() || "specrune";
 // BRIDGE_FALLBACK_MS 是「等不到响应就降级」的兜底，**不是**决定成败的预算。
 //
 // 预算档位表只在 Go 侧（`cli/hookserve.go` 按方法查表，req:architecture#bridge-budget-tiers）：两个宿主
-// 共用同一座桥，预算只能有一个来源。这里曾是一个对所有方法统一使用的 200ms，
-// 于是 Pi 的 `session.context`（实测净成本 372ms）**至今每轮静默超时**——稳定段
-// 与易变段一直在丢，只有不跑 git 的面包屑能到，症状是「注入只有一点引导」且零
-// 报错（req:injection-chain#budget-tier-background）。
+// 共用同一座桥，预算只能有一个来源。
 //
 // 它必须大于桥的最高档（800ms），否则兜底会抢在档位之前掐掉请求，那等于把预算
 // 又搬回 TS 侧。它只负责「桥已经没了 / 卡住了」这两种情况。
@@ -64,12 +59,12 @@ const CLI_TIMEOUT_MS = 20000;
 const RUNTIME_CONTEXT_TYPE = "specrune-runtime-context";
 const TOOL_NAME = "specrune_subagent";
 
-// ── 子代理运输层接缝字面量（req:subagents#subagent-transport-compat） ──────────────────────────────────
+// 子代理运输层接缝字面量（req:subagents#subagent-transport-compat）
 //
-// 这些裸字符串是各 subagent 扩展的跨扩展接缝，没有 import 可依赖：上游改名
-// 只会静默失联——服务取不到还有「未安装」兜底，事件名变了则事件路径死、轮询
-// 路径活，半失效更难察觉（D1/D9/D11 教训）。它们全部集中在这里，每个字面量
-// 在本源里恰好出现一次（定义处），其余位置一律引用常量；守卫测试按此钉住。
+// 这些裸字符串是各 subagent 扩展的跨扩展接缝，没有 import 可依赖：上游改名只会静默
+// 失联——服务取不到还有「未安装」兜底，事件名变了则事件路径死、轮询路径活，半失效
+// 更难察觉。它们全部集中在这里，每个字面量在本源里恰好出现一次（定义处），其余位置
+// 一律引用常量；守卫测试按此钉住。
 
 // GG（@gotgenes/pi-subagents）：Symbol 服务 + 复数前缀生命周期事件。
 const GG_SERVICE_KEY = "@gotgenes/pi-subagents:service";
@@ -87,17 +82,15 @@ const NB_EVENT_ASYNC_COMPLETE = "subagent:async-complete";
 const NB_EVENT_ASYNC_STARTED = "subagent:async-started";
 const NB_INSTALL_CMD = "pi install npm:pi-subagents";
 
-// 与守护进程侧 trellis.InjectionSentinel 同值：编译产物不含哨兵，由扩展
-// 置于 prompt 之首，保持「上下文块可被识别去重」的约定（req:injection-chain#injection-pipeline-hard-constraints）。
+// 与 Go 侧 trellis.InjectionSentinel 同值：编译产物不含哨兵，由扩展置于 prompt 之首，
+// 保持「上下文块可被识别去重」的约定（req:injection-chain#injection-pipeline-hard-constraints）。
 const INJECTION_SENTINEL = "<!-- trellis-hook-injected -->";
 
 // SPECRUNE_PLUGIN_DEBUG 打开后，注入的关键节点各打一行到 stderr，格式与
 // `ocplatform/plugin.ts` 逐字对齐。
 //
-// 为什么 Pi 侧也需要：Pi 曾经每轮静默丢掉稳定段与易变段（单一 200ms 预算对
-// 372ms 实测成本，req:injection-chain#budget-tier-background），而**外部看不出任何异常**——「没注入」和「注入了
-// 但内容为空」在宿主日志里是同一件事。修好之后如果仍然没有观测口，下一次
-// 静默退化又会无人察觉。req:architecture#bridge-budget-tiers 的验收口径「Pi 侧首次出现这两行」依赖它。
+// 插件跑在宿主进程里，出问题时唯一的观测口就是宿主日志——没有它，「没注入」与
+// 「注入了但内容为空」在外部看来是同一件事。
 const DEBUG = process.env["SPECRUNE_PLUGIN_DEBUG"] === "1";
 
 function debug(msg: string): void {
@@ -105,15 +98,13 @@ function debug(msg: string): void {
 }
 
 
-// ── per-call 注入桥（req:injection-chain#injection-pipeline-hard-constraints / req:architecture#injection-bridge-process-shape） ──────────────────────────────────
+// per-call 注入桥（req:injection-chain#injection-pipeline-hard-constraints / req:architecture#injection-bridge-process-shape）
 //
-// 逐轮上下文获取走「每次调用 spawn 一个 `specrune hook-serve` 子进程，发一帧、
-// 读一帧、随即终止」。宿主只等 BRIDGE_FALLBACK_MS，超时即降级，绝不阻塞推理循环。
+// 逐轮上下文获取走「每次调用 spawn 一个 `specrune hook-serve` 子进程，发一帧、读一帧、
+// 随即终止」。宿主只等 BRIDGE_FALLBACK_MS，超时即降级，绝不阻塞推理循环。
 //
-// 为什么不是直连守护进程套接字：Pi 由 Node 启动，而 Node 在 Windows 上不
-// 支持 AF_UNIX（Node v26 实测连自己建的 .sock 都 EACCES）；OpenCode 能直连
-// 是因为它跑在 Bun 上。于是改由本扩展 spawn `hook-serve` 子进程，用它的
-// stdin/stdout 帧管道——跨平台可行，领域逻辑仍全在 Go 一处（req:injection-chain#injection-pipeline-hard-constraints）。
+// 不做套接字直连：Pi 由 Node 启动，而 Node 在 Windows 上不支持 AF_UNIX。spawn
+// `hook-serve` 并用它的 stdin/stdout 帧管道跨平台可行，领域逻辑仍全在 Go 一处。
 
 const MAX_SPAWN_FAILURES = 3;
 const RETRY_COOLDOWN_MS = 30_000;
@@ -156,19 +147,14 @@ interface CallResult<T> {
   message?: string;
 }
 
-// HookBridge 是一次性的注入桥：**每次调用 spawn 一个 `specrune hook-serve`
-// 子进程，发一帧、读一帧、随即终止**（req:architecture#injection-bridge-process-shape）。
+// HookBridge 是一次性的注入桥：**每次调用 spawn 一个 `specrune hook-serve` 子进程，
+// 发一帧、读一帧、随即终止**（req:architecture#injection-bridge-process-shape）。
 //
-// 为什么不常驻：常驻唯一的收益是省掉重复的 `BuildSessionContext`（实测净成本
-// 372ms），而那个节省**从不发生**——缓存 TTL 1s，而 `session.context` 每轮只调
-// 一次、轮次间隔秒到分钟，缓存永远命中不了（req:architecture#bridge-no-cache 的实测：睡 1.5s 后的第三次
-// 调用 367ms ≈ 首次 378ms）。于是常驻每轮都在白养一个进程，只多付约 18ms 的
-// 启动成本，换来的却是一整类「长命进程里的状态需要保持新鲜」的 bug。
-// per-call 之后新进程没有状态，也就不需要新鲜。
+// 不做常驻：常驻唯一的收益是省掉重复的 `BuildSessionContext`，而缓存 TTL 1s、每轮只
+// 调一次，那个节省从不发生（req:architecture#bridge-no-cache）。per-call 后新进程没有状态。
 //
-// 一句话推论，也是这套实现比常驻版简单得多的原因：**一次调用只发一帧、只读
-// 一帧，所以响应错配在结构上不可能发生**。child 引用、请求表、按 id 配对、
-// 存活探测、跨调用的缓冲累积全都不需要——它们都是为常驻服务的。
+// **一次调用只发一帧、只读一帧，所以响应错配在结构上不可能发生**——child 引用、请求表、
+// 按 id 配对、存活探测、跨调用的缓冲累积全都不需要，它们都是为常驻服务的。
 class HookBridge {
   private failures = 0;
   private cooldownUntil = 0;
@@ -257,14 +243,12 @@ class HookBridge {
         finish({ ok: true, value: frame as unknown as T });
       });
 
-      // 桥没给出任何帧就收流了（超预算退出、崩溃、半截帧）——立刻判本轮失败，
-      // 不让宿主干等 BRIDGE_FALLBACK_MS 走完。
+      // 桥没给出任何帧就收流了（超预算退出、崩溃、半截帧）——立刻判本轮失败，不让宿主
+      // 干等 BRIDGE_FALLBACK_MS 走完。
       //
-      // 为什么监听 stdout 的 'close' 而不是子进程的 'exit'：'exit' 可能早于
-      // stdout 排空触发（进程已经死了，管道里的字节还没被父进程读走），那一刻
-      // 判失败会把**已经写完、正在路上的**应答丢掉。'close' 保证排在所有
-      // 'data' 之后，于是顺序是确定的：先 data（拿到应答或拿到 error），
-      // 后 close（什么都没拿到）。settled 标志让两者只有一次生效。
+      // 监听 stdout 的 'close' 而不是子进程的 'exit'：'exit' 可能早于 stdout 排空触发，
+      // 那一刻判失败会把**已经写完、正在路上的**应答丢掉。'close' 保证排在所有 'data'
+      // 之后，顺序确定：先 data（拿到应答或 error），后 close（什么都没拿到）。
       child.stdout?.on("close", () => finish({ ok: false, reason: "dead" }));
 
       try {
@@ -278,18 +262,16 @@ class HookBridge {
     });
   }
 
-  // noteFailure 累计 spawn 失败并决定是否进入冷却。
+  // noteFailure 累计失败并决定是否进入冷却。
   //
-  // 熔断在 per-call 下**比常驻版更要紧**：常驻版一次会话只 spawn 一次，
-  // per-call 每轮都 spawn——二进制缺失会让每轮都失败，熔断是唯一的止血手段
-  // （req:architecture#bridge-degradation-contract）。
+  // 熔断在 per-call 下**比常驻版更要紧**：per-call 每轮都 spawn，二进制缺失会让每轮都
+  // 失败，熔断是唯一的止血手段（req:architecture#bridge-degradation-contract）。
   //
-  // 冷却要**显式告警**而不静默失败：降级还在跑（保留上一轮的块），用户看到的
-  // 现象只是「规范好像没生效」，没人知道原因（req:architecture#daemon-lifecycle-retired / req:architecture#bridge-degradation-contract）。
+  // 冷却要**显式告警**而不静默失败：降级还在跑（保留上一轮的块），用户看到的现象只是
+  // 「规范好像没生效」，没人知道原因。
   //
-  // 告警措辞必须覆盖两类失败：spawn 失败（桥起不来）与超时（桥起来了但不回话）。
-  // 只写「无法启动」的话，超时熔断会打出一条与真实故障相反的日志——排障第一步
-  // 就是错的（与 ocplatform/plugin.ts 的 noteFailure 对齐）。
+  // 告警措辞必须覆盖两类失败：spawn 失败（桥起不来）与超时（桥起来了但不回话）。只写
+  // 「无法启动」的话，超时熔断会打出一条与真实故障相反的日志（同 ocplatform/plugin.ts）。
   private noteFailure(): void {
     this.failures += 1;
     if (this.failures < MAX_SPAWN_FAILURES) return;
@@ -307,11 +289,9 @@ class HookBridge {
 
   // noteSuccess 清零连续失败计数。
   //
-  // 为什么必须有：熔断要判的是「**连续**失败」。超时是瞬时故障（机器某刻繁忙、
-  // git 探测偶尔挂起），若成功不重置，插件进程活得越久、偶发超时攒得越多，总有
-  // 一天凑满三次就把一条基本健康的桥打进 30 秒冷却——而告警里写的却是
-  // 「连续 3 次」，与事实相反。成功后清零让「连续」名副其实，也让真正卡死的桥
-  // （每轮都超时，没有成功可清）照样在三次后冷却。
+  // 熔断要判的是「**连续**失败」。超时是瞬时故障（机器某刻繁忙、git 探测偶尔挂起），若成功
+  // 不重置，偶发超时会在长会话里攒满三次、把一条基本健康的桥打进冷却——而告警写的是
+  // 「连续 3 次」，与事实相反。成功后清零，真正卡死的桥照样在三次后冷却。
   private noteSuccess(): void {
     this.failures = 0;
   }
@@ -319,7 +299,7 @@ class HookBridge {
 
 const bridge = new HookBridge();
 
-// ── 子代理运输层（req:injection-chain#subagent-dispatch / req:subagents#subagent-transport-compat：可插拔，GG+NB 双适配器） ──────────────────
+// 子代理运输层（req:injection-chain#subagent-dispatch / req:subagents#subagent-transport-compat：可插拔，GG+NB 双适配器）
 
 // GG 的七值状态词表（req:subagents#transport-adapter-seam）。steered 是终态但非错误：事件路径它走完成通道；
 // 事件丢失退化为纯轮询时，终态集合若漏了它，等待会悬挂到 timeout。
@@ -344,22 +324,20 @@ interface SubagentsService {
   abort(id: string): boolean;
 }
 
-// 服务经 Symbol.for 发布在 globalThis（GG 的跨扩展公共接缝）。不走动态 import：
-// 扩展落在项目目录里，模块解析看不到 agent 级 npm 树，而发布路径对「装没装、
-// 开没开」的判定语义完全一致。
+// 服务经 Symbol.for 发布在 globalThis（GG 的跨扩展公共接缝）。不走动态 import：扩展
+// 落在项目目录里，模块解析看不到 agent 级 npm 树。
 const SUBAGENTS_SERVICE_KEY = Symbol.for(GG_SERVICE_KEY);
 
-// 返回值**禁止缓存**（req:subagents#transport-probe-order）：GG 在任一 in-process 子会话关停时会 unpublish
-// 共享服务且无再发布路径（2026-09-30 实测，接缝在本进程内永久失效直至重启
-// pi），服务可在会话中途消失——每次派发现查。
+// 返回值**禁止缓存**（req:subagents#transport-probe-order）：GG 在任一 in-process 子会话关停时会
+// unpublish 共享服务且无再发布路径，服务可在会话中途消失——每次派发现查。
 function getGotgenesService(): SubagentsService | undefined {
   return (globalThis as Record<symbol, unknown>)[SUBAGENTS_SERVICE_KEY] as
     | SubagentsService
     | undefined;
 }
 
-// 扩展自有四值词表（req:injection-chain#subagent-dispatch / req:subagents#transport-state-normalization）：接口只出口这四个，各包词表（GG 七值、
-// NB run 工件 outcome 体系）关进各自适配器内部。
+// 扩展自有四值词表（req:injection-chain#subagent-dispatch / req:subagents#transport-state-normalization）：接口只出口
+// 这四个，各包词表（GG 七值、NB run 工件 outcome 体系）关进各自适配器内部。
 type SubagentState = "completed" | "failed" | "aborted" | "timeout";
 
 // 归一后的终态（不含 timeout——它由通用编排的计时器产生，适配器不感知）。
@@ -369,10 +347,8 @@ interface TransportTerminal {
   error?: string;
 }
 
-// 状态查询的一次回读。terminal=false 表示「记录在、但还没到终态」：编排层据此
-// 继续等（不能据此收敛），只在超时/中止的抓取里取它的 result 当部分产出。
-// 保留这条是为了不丢「跑到一半的产出」——改造前超时路径直接回传 getRecord
-// 记录，无论是否终态，模型拿得到半截结果。
+// 状态查询的一次回读。terminal=false 表示「记录在、但还没到终态」：编排层据此继续等
+// （不能据此收敛），只在超时/中止的抓取里取它的 result 当部分产出。
 interface TransportProbe {
   terminal: boolean;
   state?: "completed" | "failed" | "aborted";
@@ -416,7 +392,7 @@ interface SubagentTransport {
   abort(id: string): boolean;
 }
 
-// ── GG 适配器（现状下沉，行为不变，req:subagents#transport-adapter-seam） ──────────────────────────
+// GG 适配器（req:subagents#transport-adapter-seam）
 
 function createGotgenesTransport(pi: PiApi, svc: SubagentsService): SubagentTransport {
   return {
@@ -556,12 +532,9 @@ function nbRpc(
   });
 }
 
-// NB 的终态证据与形状全部来自 2026-09-30 实机探测（research/nb-real-shapes.md，
-// 抓 ping/spawn/status 回信与 async 事件原始载荷）。终态事件（NB_EVENT_ASYNC_COMPLETE
-// 通道）的载荷顶层是 `state`（实测 "complete"）与 `success`，
-// **没有** outcome 字段——初版按 outcome/status 解析，实机全部落空：run 照样跑完，
-// 但同步抛了「spawn reply carried no run id」把成功误报成失败。故词源含 state。
-// 判定不了返回 null 交给下一条路径，只在有确凿终态证据时才收敛。
+// NB 的终态证据与形状全部来自实机探测：终态事件（NB_EVENT_ASYNC_COMPLETE 通道）的载荷
+// 顶层是 `state` 与 `success`，**没有** outcome 字段，故词源含 state。判定不了返回 null
+// 交给下一条路径，只在有确凿终态证据时才收敛。
 const NB_OUTCOME_OK = new Set(["ok", "success", "succeeded", "completed", "complete", "done", "finished"]);
 const NB_OUTCOME_FAILED = new Set(["error", "failed", "failure", "timeout", "timed-out"]);
 const NB_OUTCOME_ABORTED = new Set(["aborted", "abort", "cancelled", "canceled", "stopped", "stop"]);
@@ -736,17 +709,16 @@ function createNicobailonTransport(pi: PiApi): SubagentTransport {
         };
       })
       .catch((err) => {
-        // 派发失败也要退订：否则每次失败的派发都漏两个事件监听器。
-        // 成功路径不走这里（dispose 交给编排层在收敛时调用）；finishOnce
-        // 已退订过的 off 重复调用无害（退订是幂等的）。
+        // 派发失败也要退订：否则每次失败的派发都漏两个事件监听器。成功路径把 dispose
+        // 交给编排层；重复退订无害（幂等）。
         for (const off of offs) off();
         throw err;
       });
     },
     async pollOnce(id) {
-      // status DTO 与 GG record 完全不同（req:subagents#transport-adapter-seam 实测）：终态证据在
-      // details.lifecycleStatus / asyncSnapshot.runs[]，产出在 details.results。
-      // ping 广告说没有 status 能力时省掉这次必无回应的往返。
+      // 终态证据在 details.lifecycleStatus / asyncSnapshot.runs[]，产出在 details.results
+      // （req:subagents#transport-adapter-seam）。ping 广告说没有 status 能力时省掉这次
+      // 必无回应的往返。
       if (nbStatusSupported === false) return null;
       try {
         const reply = await nbRpc(pi, "status", { runId: id }, NB_RPC_TIMEOUT_MS);
@@ -774,7 +746,7 @@ function createNicobailonTransport(pi: PiApi): SubagentTransport {
   };
 }
 
-// ── 运输层探测与降级（req:subagents#transport-probe-order，每次派发现场执行） ────────────────────
+// 运输层探测与降级（req:subagents#transport-probe-order，每次派发现场执行）
 
 async function detectNicobailon(pi: PiApi): Promise<boolean> {
   if (nbAvailable) return true;
