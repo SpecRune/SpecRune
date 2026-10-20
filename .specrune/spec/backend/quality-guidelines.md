@@ -260,8 +260,15 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 
 ## 注释与文档约定 {#comment-doc-conventions}
 
-- 注释解释**为什么**，不解释做了什么；复杂业务逻辑、模块限制、设计权衡必须注释。
+- **非必要不写注释。代码本身能说清的不注释。** 判据是「删掉这行注释，读者会不会
+  做出错误改动」；不会，就是噪声。类型、循环、显而易见的空值检查都属此类。
+- **只在需要时注释，且只解释「为什么」而非「做了什么」**——具体是三类现场：
+  复杂业务逻辑、模块限制（为什么不能那样改）、设计权衡（为什么选 A 不选 B）。
   `internal/mem/sqlite.go` 的包注释（三段式：约束→实测依据→策略）是范本。
+- **「为什么」也不能兜底放行**：解释完仍不产生下一任维护者的决策（复述过程、
+  自证清白、弥合不了的差异就地的抱怨），同样不写。
+  「不知道能不能测」的托辞反例见 req:backend/testing-guidelines、req:backend/ui-guidelines
+  的「别把『我以为测不了』写进注释当理由」。
 - 引用需求规格用 `req:<file>#<slug>`（如 req:engineering#dependency-selection），指 `.specrune/spec/requirements/` 里的锚点；行为改动
   先改规格再改代码。
 - 改机制必须同批写决策记录（会话记录与任务执行记录，格式沿用既有条目），
