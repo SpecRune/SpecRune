@@ -1,7 +1,9 @@
 # 会话记忆读取（`internal/mem`）
 
-> 覆盖八宿主适配器矩阵、JSONL 解析契约、SQLite 只读读取器的正文、命中统计与排序。
-> SQLite 的校验矩阵、反例与必测项在 req:backend/sqlite-reader，本文只留指针。
+> 覆盖跨宿主抽象与总览（宿主一览、三条不对称性、加宿主流程、命中统计与排序）。
+> JSONL 五宿主详表与解析契约在 req:backend/memory-hosts-jsonl，SQLite 三宿主详表在
+> req:backend/memory-hosts-sqlite；SQLite 的校验矩阵、反例与必测项在 req:backend/sqlite-reader，
+> 本文只留指针。
 > 不覆盖：JS 语义原语本身（见 req:backend/jscompat-primitives）、注入链与会话上下文编译
 > （见 req:backend/injection-chain）。
 
@@ -25,10 +27,10 @@
 | 何时读本文 | 典型动作 |
 |---|---|
 | 加一个新宿主 | 改 4 个必需文件，见 req:backend/memory-guidelines#adding-a-host |
-| 改 JSONL 读取 | 改分块、解码、提前停止 |
-| 改 SQLite 打开 | 改 DSN、重试次数、指纹 |
+| 改 JSONL 读取 | 改分块、解码、提前停止，见 req:backend/memory-hosts-jsonl#jsonl-parsing |
+| 改 SQLite 打开 | 改 DSN、重试次数、指纹，见 req:backend/sqlite-reader |
 | 排查「`mem list` 少了几条 / 列不出来」 | 先查路径解析，再查 `--since` 过滤 |
-| 排查「`mem` 报 schema 不匹配」 | 对照 req:backend/memory-guidelines#adapter-matrix 的必需列 |
+| 排查「`mem` 报 schema 不匹配」 | 对照 req:backend/memory-hosts-jsonl / req:backend/memory-hosts-sqlite 的宿主详表必需列 |
 
 **边界外**：CLI 层的 `--json` 输出形态（见 req:backend/cli-command-surface）。
 
@@ -56,27 +58,8 @@ var Platforms = map[SourceKind]PlatformAdapter{...}                 // :77
 const ( SourceClaude SourceKind = "claude" ... SourceZcode SourceKind = "zcode" )  // :36-45
 var SourceKinds = []SourceKind{ ... }                               // :51
 
-// mem/jsonl.go
-const jsonlChunkSize    = 256 * 1024                                // :23
-const jsonlMaxLeftover  = 64 * jsonlChunkSize                       // :31
-const jsonlOpenBrace    = 0x7b                                      // :38
-type JSONLVisitor func(obj map[string]any) bool                     // :43
-func ReadJSONL(file string, visit JSONLVisitor)                     // :51
-func ReadJSONLFirst(file string) (map[string]any, bool)             // :137
-func FindInJSONL(file string, pred func(map[string]any) bool,
-    maxLines int) (map[string]any, bool)                            // :149
-func ReadJSONFile(file string) (any, bool)                          // :170
-
-// mem/sqlite.go
-type SQLiteReadOnly struct{ ... }                                   // :181
-type sqliteStamp struct{ size int64; modTime time.Time; info os.FileInfo } // :155
-func (s sqliteStamp) sameAs(o sqliteStamp) bool                     // :169
-var sqliteDSNEscaper = strings.NewReplacer("%","%25","?","%3F","#","%23") // :197
-func sqliteReadOnlyDSN(mainPath string) string                      // :203
-func OpenSQLiteReadOnly(mainPath string) (*SQLiteReadOnly, error)   // :216
-func (db *SQLiteReadOnly) readStable(read func() error) error       // :431
-func (db *SQLiteReadOnly) ScanTableWhere(table string,
-    pred func(SQLiteRow) bool) ([]SQLiteRow, error)                 // :512
+// mem/jsonl.go 与 mem/sqlite.go 的签名随各自主题拆出：
+// jsonl.go 在 req:backend/memory-hosts-jsonl#jsonl-signatures，sqlite.go 在 req:backend/sqlite-reader#signatures
 
 // mem/filter.go
 func inRange(iso string, f Filter) bool                             // :91
@@ -88,16 +71,18 @@ func sameProject(sessionCwd, target string) bool                    // :159
 
 ## 八宿主适配器矩阵 {#adapter-matrix}
 
-| 宿主 | 路径 | 格式 | 关键 schema | 过滤与特例 |
-|---|---|---|---|---|
-| **Claude** | `~/.claude/projects/<cwd-escaped>/<id>.jsonl`；转义把 `/ \ : _ .` 全换成 `-`（`claudeCwdEscapeRe`） | JSONL | `type`=user/assistant；user 需 `content` 是**字符串**、assistant 需**数组**只取 `text` 块；`isCompactSummary` 标记压缩 | `--cwd` 快路径，**推出的目录不存在则退回全量扫描**（绝不静默返 0 条）；只取 `*.jsonl` 且 `IsFile`（**符号链接为假**，刻意不顺着读）；`sameProject`；`inRangeOverlap` |
-| **Codex** | `~/.codex/sessions/**/rollout-<ts>-<id>.jsonl` | JSONL | 首事件 `payload` 取元数据；事件 `payload.type` = message / function_call / agent_message / compacted | `walkDir` **用栈不用递归**（按日期分层、深度不可控）；文件名 regex 解析 UTC 时间戳；id 三级兜底，**只在取不到时下沉**，故用 `idTaken` 布尔区分「没取到」与「取到空串」 |
-| **Devin CLI** | Unix `$XDG_DATA_HOME/devin/cli/sessions.db`，未设则 `~/.local/share/devin/cli`；Windows `%APPDATA%\devin\cli`（**不是 XDG 下**）；覆盖 `DEVIN_DB_PATH` | SQLite WAL | `sessions{id,working_directory,created_at}` + `{last_activity_at,title,main_chain_id,hidden}`；`message_nodes{session_id,node_id,parent_node_id,chat_message}`，**`created_at` 不在必需列**（缺它按 0 而非报 schema 不匹配） | `hidden != 0` 跳过；`sameProject`；**message_nodes 是森林**——从 `main_chain_id` 沿父指针回溯才能丢掉分叉侧枝；**tip 缺失不猜**（不退而取 `max(node_id)`，那通常是被放弃的分叉），返回 `missingTip` + 告警；秒/毫秒自动判别（cutoff `1e12`）；`ScanTableWhere` 逐行解析，**原始 JSON 从不留在堆上** |
-| **DSH** | `~/.dsh/sessions/<munged-cwd>/<session-id>/session.v4.jsonl.zstd`；cwd 转义与 Pi 同规则（`/ \ :` → `-`，外层包成 `--<x>--`） | **zstd 压缩的 JSONL** | 事件 `{type, seq, time, data}`；首条必须 `type=="session"`；只认 v4 文件名（不读旧的 `session.jsonl.zstd`） | 用户发言必须 `data.source.kind == "user"`——runtime-context / skill-catalog / agent-instructions 都由宿主以 user 角色注入，不筛就把它们当成用户发言；任务事件取工具调用的 bash/shell；`--cwd` 走快路径，否则全树 walk 后按文件名过滤 |
-| **Grok CLI** | `~/.grok/sessions/<url-encoded-cwd>/<id>/chat_history.jsonl` | JSONL | 同级的会话摘要文件取 `info.id` / `info.cwd`；**`synthetic_reason` 判键是否存在**（JSON null 在 JS 里 `!== undefined` 也为真，同样要丢）；`compaction_meta` → 压缩边界；**同级 `session_search.sqlite` 是它自己的检索索引，刻意不读** | 目录名即 cwd 的快路径；**必须存在**该文件；`updated` 空则退回文件 mtime；目录名非法百分号编码返空串**不抛错** |
-| **OpenCode v2** | `$XDG_DATA_HOME/opencode` 或 `~/.local/share/opencode`（**所有平台都遵循 XDG，Windows 上落 `%USERPROFILE%\.local\share`**）；DB 解析顺序 `OPENCODE_DB` → `opencode.db` → 按 mtime 取最新 `opencode-<channel>.db` | SQLite | `session_v2{id,directory,time_created,time_updated}`（title/parent_id 宽松读取、**不进契约**）；`session_message{id,session_id,type,seq,time_created,data}`。**v2 把 v1 三表迁成两张**，本适配器只认 v2；分片不再有独立 part 表，assistant 分片内联在 `data.content`；压缩是独立消息类型 `type='compaction'` | `dbPath` 空或不存在 → **返回 nil 且不报任何告警**（没装 OpenCode 的机器上列出空列表不是问题）；只认 user/assistant/compaction，其余类型直接丢弃；**`PhaseSupported: false`** |
-| **Pi Agent** | 默认 `~/.pi/agent/sessions/--<cwd>--/<ts>_<id>.jsonl`；覆盖 `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` + 全局/项目 `.pi/settings.json` 的 `sessionDir` | JSONL | 首条必须 `type=="session"`；条目通过 `id` / `parentId` 构成**树**（回退/分叉过就不止一条链），提取走「最后一个条目所在的那条活跃分支」；`compaction` 条目**指名它保留下来的第一个条目**（更早的都还在活跃路径上，所以提取**不做截断**） | **多个会话根**（默认 + env + 全局 + 项目）按规范化绝对路径去重；同一文件可能从两个根被列出，**必须去重否则同一会话占两个结果位次**；`piActivePath` 有 `seen` 集合兜住**环形 parentId**（日志被截断或手工改过时可能成环，没有这道防线就是死循环） |
-| **ZCode（智谱）** | `~/.zcode/cli/db/db.sqlite`；**刻意不读**旧 `~/.zcode/v2/sessions/*.json`（已弃用）与 `~/.zcode/cli/rollout/*.jsonl`（会被定期清理的非持久化 IO 流） | SQLite WAL | `session{id,directory,time_created,time_updated}` + `{title,task_type}`；`message{id,session_id,data}`；`part{message_id,data}`。压缩写**两个**标记 | **`task_type === "subagent_child"` 一律排除**（在 `List` 处过滤，search/extract 走的是已列出的 `Session`，结构上继承这条排除）；**没有「schema 不支持」告警档**（注释明写「别顺手补上——那会让告警的 code 与上游不一致」）；**不跳过空 id**；part 表**没有 `session_id`**，单会话读取要「先收出消息 id 再据此过滤」；`zcodeToISO` 比上游多一个上界判断（Infinity 会让 `toISOString()` 抛 RangeError 带崩命令，本实现退化成「没有时间戳」，理由是「一条荒谬的时间戳不该有中止整条命令的权力」） |
+八宿主按存储格式分两组，宿主详表（路径、关键 schema、过滤与特例）落在两份按格式分组的文件里：
+
+| 宿主 | 格式 | 详表 |
+|---|---|---|
+| Claude | JSONL | req:backend/memory-hosts-jsonl#jsonl-hosts |
+| Codex | JSONL | req:backend/memory-hosts-jsonl#jsonl-hosts |
+| DSH | zstd 压缩的 JSONL | req:backend/memory-hosts-jsonl#jsonl-hosts |
+| Grok CLI | JSONL | req:backend/memory-hosts-jsonl#jsonl-hosts |
+| Pi Agent | JSONL | req:backend/memory-hosts-jsonl#jsonl-hosts |
+| Devin CLI | SQLite WAL | req:backend/memory-hosts-sqlite#sqlite-hosts |
+| OpenCode v2 | SQLite | req:backend/memory-hosts-sqlite#sqlite-hosts |
+| ZCode（智谱） | SQLite WAL | req:backend/memory-hosts-sqlite#sqlite-hosts |
 
 ### 三条不对称性
 
@@ -144,54 +129,10 @@ func sameProject(sessionCwd, target string) bool                    // :159
 
 ---
 
-## JSONL 解析 {#jsonl-parsing}
+## JSONL 解析
 
-### 包头两条性质（`jsonl.go:10-21`）
-
-1. **有界内存**：256 KB 窗口推进（`jsonlChunkSize`）+ 跨块 leftover 拼接（上限
-   `jsonlMaxLeftover` = 64 块，超长行重同步）。
-2. **可提前停止**：要文件头信息时访问器返 `true` 即收手。
-
-**0x7b 快速拒绝**：事件行几乎都以 `{` 开头，首字节不是它的行直接跳过，**不付 JSON 解析代价**
-（banner 行 / 日志前缀 / 续行）。判据是**字节**而非 rune：0x7b 作为 UTF-8 首字节只能来自
-ASCII 的 `{`。
-
-> **为什么是逐块解码、而不是整体解码**：每读一块就**单独**做一次有损解码再与 leftover 拼接
-> （`chunk := leftover + decodeUTF8Lossy(...)`）。这不是实现细节而是与上游对齐的语义：跨块切在
-> 多字节字符中间时，逐块解码会产出**两个** U+FFFD，整体解码只会产出一个。**分块方式与解码
-> 算法必须一起对齐**——见 req:backend/jscompat-primitives#utf8-lossy-decode。
-
-### 一句话契约：**JSONL 层永不返回错误**
-
-一切畸形输入静默跳过。这是「会话文件动辄几十 MB、且可能正被平台写入」的必然结果。
-`ReadJSONFile` 读/解析失败都返 `(nil, false)`，**调用方负责校验形状**。顶层必须**对象**。
-**JSONL 层不校验任何字段**——字段级校验全在各适配器。
-
-### 三个读取器
-
-| 函数 | 语义 |
-|---|---|
-| `ReadJSONL` | 逐个访问对象，返回 `true` 提前停止 |
-| `ReadJSONLFirst` | 只读**第一个**可解析对象 |
-| `FindInJSONL` | 最多扫 `maxLines` 行，`maxLines <= 0` 走默认 **200** |
-
-### 时间戳三来源
-
-| 来源 | 处理 |
-|---|---|
-| ISO 字符串 | 走 `ParseISOMillis` → **JS 时区分叉**（req:backend/jscompat-primitives#timezone-fork） |
-| epoch 数字 | **必须先做类型判断再做值域裁剪**，否则 RangeError 会抛出行循环。范围 `(0, 8.64e15]` —— **epoch 0 被判为「没有时间戳」而不是 1970** |
-| 文件名内嵌 | **解析不出来返回空串** —— 上游在这里会抛 RangeError 带崩命令，畸形文件名不该有这种权力 |
-
-### 区间过滤的两个原语
-
-| 原语 | 语义 |
-|---|---|
-| `inRange`（单点） | **iso 为空或不可解析时放行** |
-| `inRangeOverlap`（**会话列表实际用这个**） | 跨天长会话 created 早于 `--since` 但仍活跃于窗口内，按单点判断会被丢掉——而这恰恰是最该被找回来的那种会话 |
-
-`inRange` 的放行语义来自上游：`Number.isNaN(+t)` 为真时直接 `return true`。
-**「时间戳坏了」在这里的表达是「不过滤」不是「过滤掉」。**
+包头两条性质、0x7b 快速拒绝、一句话契约、三个读取器、时间戳三来源、区间过滤两原语：
+req:backend/memory-hosts-jsonl#jsonl-parsing。
 
 ---
 
@@ -311,7 +252,7 @@ DSH 是第 4 项的反例：它只读 `homeDir()`、没有环境覆盖变量，`
 
 ---
 
-## 正例 / 基例 / 反例 {#examples}
+## 正例 {#examples}
 
 **正例**——加宿主时先落三处必改：
 
@@ -332,45 +273,20 @@ var Platforms = map[SourceKind]PlatformAdapter{
 }
 ```
 
-**基例**——时间戳坏了怎么办：**放行**，不是丢弃：
-
-```go
-// 基例：「不过滤」（filter.go:91，与上游 Number.isNaN(+t) 为真时 return true 一致）
-func inRange(iso string, f Filter) bool {
-    if iso == "" { return true }   // 「时间戳坏了」= 不过滤
-    ...
-}
-```
-
-**反例**——用 `immutable=1` 打开源库：
-
-```text
-错：file:/path/to/db?immutable=1  —— 静默忽略 WAL，返回陈旧快照。
-    实测同一时刻 mode=ro 读到 2 行、immutable=1 报「表不存在」。
-对：file:/path/to/db?mode=ro（sqliteReadOnlyDSN）
-```
-
-**反例**——不转义 DSN 里的 `#`：
-
-```text
-错：file:/data/hash#tag.db?mode=ro  → 静默打开一个叫 hash 的空库，报「表不存在」
-对：sqliteReadOnlyDSN 先把 % ? # 转义再拼 DSN
-```
+**反例**（SQLite DSN 两条：`immutable=1`、不转义 `#`）在 req:backend/sqlite-reader#examples；
+**基例**（时间戳坏了放行，`inRange`）随 JSONL 解析契约在 req:backend/memory-hosts-jsonl#jsonl-examples。
 
 ---
 
 ## 必测项与断言点 {#test-assertions}
 
-> SQLite 三项必测（三轮重试、DSN 转义、写禁令）见 req:backend/sqlite-reader#test-assertions。
+> SQLite 三项必测（三轮重试、DSN 转义、写禁令）见 req:backend/sqlite-reader#test-assertions；
+> JSONL 侧五行（jsonl_test.go / jsonwire_test.go / TestInRange）见
+> req:backend/memory-hosts-jsonl#jsonl-test-assertions。
 
 | 测试 | 断言点 | 文件 |
 |---|---|---|
 | 家目录隔离 | `isolateHome` **显式清掉每个覆盖变量**（新增有覆盖变量的宿主必须同步补） | `api_test.go:31` |
-| JSONL 分块 | 跨块多字节字符按**逐块解码**产出 2×U+FFFD（与上游一致，非 0） | `jsonl_test.go:170` `TestReadJSONLCrossChunkMultibyte` |
-| JSONL 提前停止 | 访问器返 `true` 后**不再读文件** | `jsonwire_test.go` |
-| 0x7b 快速拒绝 | 非 `{` 开头的行不进入 JSON 解析 | `jsonwire_test.go` |
-| `FindInJSONL` 上限 | `maxLines <= 0` 走默认 **200** | `jsonwire_test.go` |
-| `inRange` 放行 | 时间戳缺失/不可解析时**返回 true** | `helpers_test.go` 的 `TestInRange` |
 | `collectAdapter` nil 归一 | 返回的 `Turns` / `Events` **非 nil**（是 `[]` 不是 `null`） | 适配器用例 |
 | 抽取前后逐字节对照 | 各平台 `Collect` 输出与 `testdata/parity/*.golden` **逐字节相同** | `parity_dump_test.go` |
 

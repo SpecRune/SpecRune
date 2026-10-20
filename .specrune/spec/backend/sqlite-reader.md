@@ -3,9 +3,27 @@
 > **这是 memory-guidelines 的 SQLite 子章节**：正文（三条策略、DSN 转义、指纹与三轮流程、写禁令）
 > 在 req:backend/memory-guidelines#sqlite-reader，本节只承载它的**校验矩阵、反例与必测项**。
 > 拆开的原因是该节四块内容合起来会顶穿单文件预算，不是为了把读取器整体搬走。
-> 宿主矩阵、JSONL 契约、命中统计见 req:backend/memory-guidelines。
+> SQLite 三宿主详表见 req:backend/memory-hosts-sqlite；跨宿主总览、JSONL 契约、命中统计见
+> req:backend/memory-guidelines。
 
 **范围**：任何改动 `mem/sqlite.go`、`OpenSQLiteReadOnly`、DSN 构造、指纹与重试流程的工作。
+
+---
+
+## 签名 {#signatures}
+
+```go
+// mem/sqlite.go
+type SQLiteReadOnly struct{ ... }                                   // :181
+type sqliteStamp struct{ size int64; modTime time.Time; info os.FileInfo } // :155
+func (s sqliteStamp) sameAs(o sqliteStamp) bool                     // :169
+var sqliteDSNEscaper = strings.NewReplacer("%","%25","?","%3F","#","%23") // :197
+func sqliteReadOnlyDSN(mainPath string) string                      // :203
+func OpenSQLiteReadOnly(mainPath string) (*SQLiteReadOnly, error)   // :216
+func (db *SQLiteReadOnly) readStable(read func() error) error       // :431
+func (db *SQLiteReadOnly) ScanTableWhere(table string,
+    pred func(SQLiteRow) bool) ([]SQLiteRow, error)                 // :512
+```
 
 ---
 
