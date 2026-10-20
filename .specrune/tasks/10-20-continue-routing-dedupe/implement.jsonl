@@ -1,0 +1,3 @@
+{"file":".specrune/spec/requirements/consistency.md","reason":"路由权威与跨表面一致性的判据来源"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"改测试读取面时，断言强度不得下降"}
+{"file":".specrune/spec/backend/skill-docs-package.md","reason":"K8 状态路由唯一权威；技能与命令的身份差异"}

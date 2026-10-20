@@ -15,34 +15,12 @@ are. One binding per session; switch with `specrune task start <task>`.
 
 ## Step 2: Route by status and artifacts
 
-Routing does not approve implementation; the activation step owns that gate.
+The routing rules live in the `specrune-continue` skill: load that skill and
+follow its table (state + artifacts → next step).
 
-| State | Next step |
-|---|---|
-| `planning`, no `prd.md` | requirement exploration → `specrune-brainstorm` |
-| `planning`, `prd.md` only | decide lightweight vs complex: lightweight → manifest curation; complex → back to `specrune-brainstorm` for `design.md` + `implement.md` |
-| `planning`, artifacts complete, manifests empty | manifest curation → `specrune task add-context` |
-| `planning`, manifests curated | activation → ask the user first |
-| `in_progress`, not started | implement → `specrune-before-dev` |
-| `in_progress`, done, not checked | quality check → `specrune-check` |
-| `in_progress`, check passed | spec update → commit → archive |
-| `completed` / `done` | spec update → commit → `specrune task archive <task>` (`done` is a legacy spelling of `completed`) |
-| `canceled` | abandoned, not finished. Archive it, or revive with `specrune task start <task>` (flips to `in_progress`, records the pickup) plus `specrune task set-status <task> in_progress --note "..."` to say how far it got |
-| no task bound | run the `specrune-start` flow |
-
-Step numbers are deliberately absent: they differ per workflow template
-(`native` and `tdd` disagree), and `--step` returns empty with exit code 0 for a
-number that does not exist — a hardcoded number silently skips `[required]`
-steps. Route by role, then get the numbers from the per-turn breadcrumb or the
-step headings in `.specrune/workflow.md`.
-
-Phase rules:
-
-1. Run steps in order within a phase; `[required]` steps are gates.
-2. `[once]` steps are done once the required output exists. `prd.md` alone
-   suffices only for lightweight tasks; complex ones also need `design.md` and
-   `implement.md`.
-3. Going back to an earlier phase is allowed when discoveries require it.
+Step numbers are deliberately absent from these commands because they differ
+per workflow template. Route by role, then get the numbers from the per-turn
+breadcrumb or the step headings in `.specrune/workflow.md`.
 
 ## Step 3: Load the specific step
 

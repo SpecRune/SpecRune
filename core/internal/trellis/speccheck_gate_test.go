@@ -550,6 +550,78 @@ func TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource(t *testing.T) {
 	}
 }
 
+// TestSpecCheckGateRepoInstalledCommandsMatchEmbeddedSource 守护仓库内已提交的命令
+// 安装副本与嵌入源逐字节一致。与上面的技能闸门同族、互补：
+//
+//   - 技能闸门管 `assets/skills/` → `.agents/skills`（含 `.claude/skills`）；
+//   - 本闸门管 `assets/commands/` → 各平台的斜杠命令落位（Pi 的
+//     `.pi/prompts/specrune-<name>.md`、OpenCode 的
+//     `.opencode/commands/specrune/<name>.md`、Claude 的 `.claude/commands/`）。
+//
+// 两者必须分开写而不是合成一条：命令的落位文件名由平台拼装（Pi 加
+// `specrune-` 前缀、OpenCode 用子目录当命名空间、Claude 用平铺前缀），
+// 与技能的「目录 + 相对路径」不同构，硬凑成通用循环会把落位规则写进测试，
+// 下次平台改名就两边一起错。
+//
+// 落位不硬编码，以模板表 `PlatformTemplates()` 为准——凡是表里指向
+// `assets/commands/<name>.md` 的键就是一个安装落位，新增平台无需改本测试。
+//
+// 判据「落位根存在才锁、存在即要求齐全」：某平台本仓没装（根目录不存在）就
+// 跳过，不误报；装了则每个嵌入命令文件都必须逐字节等于源——缺一个同样是
+// 副本落后于源。主要失效形态是「嵌入源改了、忘了跑 init」：源在 module 内，
+// 缓存必失效，真跑即红。这正是本任务的现场：continue 的路由文本搬到技能侧后，
+// 两份安装副本仍留着已删除的九行状态表。
+func TestSpecCheckGateRepoInstalledCommandsMatchEmbeddedSource(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+
+	commands := assets.Commands()
+	if len(commands) == 0 {
+		t.Fatal("assets.Commands() 为空，守护已失去意义")
+	}
+
+	// 嵌入源根是本仓必装的落位：它缺失说明仓库被破坏，闸门必须失败而非跳过
+	// （与本文件其它闸门「锚点缺失 t.Fatal」同哲学）。其余平台落位本仓可能
+	// 未安装，缺席时跳过、不误报。
+	if _, err := os.Stat(filepath.Join(root, "core", "internal", "trellis", "assets", "commands")); err != nil {
+		t.Fatalf("嵌入命令源目录缺失或不可访问——闸门锚点被破坏，必须失败而非跳过: %v", err)
+	}
+
+	tpl := PlatformTemplates()
+	checked := 0
+	for _, c := range commands {
+		// 模板键的尾段与源文件名一致：命令源是平铺的 `<name>.md`，落位的
+		// 前缀由平台决定，所以按尾段匹配、用 TrimSuffix 取回落位根。
+		suffix := "/" + c.Name + ".md"
+		placed := false
+		for p, content := range tpl {
+			if !strings.HasSuffix(p, suffix) || content != c.Content {
+				continue
+			}
+			placed = true
+			installRoot := strings.TrimSuffix(p, suffix)
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(installRoot))); os.IsNotExist(err) {
+				continue // 该平台本仓未安装
+			}
+			raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p)))
+			if err != nil {
+				t.Errorf("落位根 %s 存在，副本 %s 缺失（跑 specrune init --force）: %v", installRoot, p, err)
+				continue
+			}
+			checked++
+			if string(raw) != c.Content {
+				t.Errorf("安装副本 %s 与嵌入源 assets/commands/%s.md 不一致（副本 %d B，源 %d B），"+
+					"跑 specrune init --force 刷新", p, c.Name, len(raw), len(c.Content))
+			}
+		}
+		if !placed {
+			t.Errorf("模板表没有任何落位指向嵌入命令 %s.md", c.Name)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("本仓一个命令副本都没校验到——枚举或锚点失效，闸门必须失败而非跳过")
+	}
+}
+
 // TestSpecCheckGateWriteTimeConflictConventionMatchesSkill 把「写入时冲突检查」的多处载体
 // 钉在一起：update-spec 技能源（纪律）与 requirements 层写作规范 + 契约块（权威）。
 //
