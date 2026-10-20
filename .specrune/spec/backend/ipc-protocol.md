@@ -200,9 +200,8 @@ Content-Length: <n>\r\n\r\n<payload>
 
 - **它的值必须来自 CLI 边界的解析结果**（`ResolveSessionFor` 内建 contextKey 前缀兜底），数据层
   **不得**无条件 `DetectPlatform()` 覆盖；
-- 曾经的写法正是无条件重算，而 `DetectPlatform()` 只认
-  `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM` / `*_PROJECT_DIR` / 可执行文件路径，OpenCode 的 bash
-  里四者皆无 → 逐条记录 `platform` 恒空且**零报错**。
+- `DetectPlatform()` 只认 `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM` / `*_PROJECT_DIR` / 可执行文件
+  路径，OpenCode 的 bash 里四者皆无 → 无条件重算会让逐条记录的 `platform` 恒空且**零报错**。
 
 **判据**：入参 DTO 里凡是调用方已经算出来的值，就只做搬运。数据层的重算不是「兜底」，是
 「丢弃」——它丢的是一个已经确定的答案。
