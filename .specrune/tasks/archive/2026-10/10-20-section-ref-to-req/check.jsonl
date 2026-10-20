@@ -1,0 +1,5 @@
+{"file":".specrune/spec/backend/index.md","reason":"核对五处替换与墓碑行"}
+{"file":".specrune/spec/backend/memory-guidelines.md","reason":"核对 #sqlite-reader 锚点在位（替换目标）"}
+{"file":".specrune/spec/backend/ipc-protocol.md","reason":"核对 #cache-breaker-numbers 锚点在位"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"核对 #json-bypass-discipline / #exit-code-table 锚点在位"}
+{"file":".specrune/spec/backend/platform-registry.md","reason":"核对 #contracts 锚点在位"}

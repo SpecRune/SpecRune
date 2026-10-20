@@ -2,7 +2,7 @@
 
 > 从 [injection-chain.md](./injection-chain.md) 拆出的**纯搬运**（该文件触达注入预算上限），判据与语义一字未改；核心机制、逐轮预算分档与主题优先装配见 req:injection-chain#injection-core-mechanisms。
 
-## 面包屑 `{task}` 槽位的填值契约（2026-10-05 追加） {#breadcrumb-task-placeholder}
+## 面包屑 `{task}` 槽位的填值契约 {#breadcrumb-task-placeholder}
 
 ### 背景 {#task-placeholder-background}
 

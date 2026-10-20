@@ -604,6 +604,7 @@ func (a *App) cmdSpecs(args []string) error {
 			IsIndex: s.IsIndex, Scope: s.Scope, Globs: s.Globs, Tags: s.Tags,
 			Priority: s.Priority, Always: s.Always, Bytes: s.Bytes,
 			HasFrontmatter: s.HasFrontmatter, IndexRefs: s.IndexRefs,
+			BodyLines: s.BodyLines, Headings: s.Headings,
 		})
 	}
 	if flags.boolFlag("json") {
@@ -615,6 +616,7 @@ func (a *App) cmdSpecs(args []string) error {
 		return nil
 	}
 	fmt.Fprintf(a.Stdout, "共 %d 个规范文件\n\n", len(res.Entries))
+	thin := 0
 	for _, e := range res.Entries {
 		marker := "  "
 		if e.IsIndex {
@@ -624,14 +626,50 @@ func (a *App) cmdSpecs(args []string) error {
 		if title == "" {
 			title = "(无标题)"
 		}
-		fmt.Fprintf(a.Stdout, "%s%-56s %6d  %s\n", marker, e.Path, e.Bytes, title)
+		fmt.Fprintf(a.Stdout, "%s%-56s %7d %8s  %s\n", marker, e.Path, e.Bytes, specDensityLabel(e.Headings, e.BodyLines), title)
+		if specIsThin(e.Headings, e.BodyLines) {
+			thin++
+		}
 		if len(e.IndexRefs) > 0 {
 			for _, ref := range e.IndexRefs {
 				fmt.Fprintf(a.Stdout, "      └─ %s\n", ref)
 			}
 		}
 	}
+	if thin > 0 {
+		fmt.Fprintf(a.Stdout, "\n%s 个文件的标题多于内容（每个标题不足 %d 行正文）——先合并小节，再考虑补内容。这不是错误，不影响退出码。\n",
+			specThinMark(), specThinMinLines)
+	}
 	return nil
+}
+
+// specThinMinLines 是「标题多、内容薄」的提示阈值：每个标题平均不足这么多行
+// 正文就提示。数值来自本仓 spec 树的实测分布，选在「多数正常文件之上、空壳
+// 之下」的那一段。
+const specThinMinLines = 4
+
+// specDensityLabel 渲染厚度列。标题为 0 时写 "-"，不制造除零。
+func specDensityLabel(headings, bodyLines int) string {
+	if headings == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%d/%d", bodyLines, headings)
+}
+
+// specIsThin 判定一份规范是否「标题多、内容薄」。
+//
+// 少于 3 个标题的文件不判：一两个小节的短文件（如单条裁决记录）本来就该短，
+// 判它只会制造噪音。判的是「结构上分了节，却没有一节装得下内容」。
+func specIsThin(headings, bodyLines int) bool {
+	if headings < 3 {
+		return false
+	}
+	return bodyLines < headings*specThinMinLines
+}
+
+// specThinMark 返回提示行的前缀符号。
+func specThinMark() string {
+	return "!"
 }
 
 // specsHelp 打印 specs（含别名 spec）的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。

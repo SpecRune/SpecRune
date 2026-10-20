@@ -66,7 +66,7 @@ frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chai
 `IndexRefs` 恒空——`index-ref` 与孤儿检测双双静默失效；补认后 backend 的 index 断链
 才重新纳入 `index-ref`。
 
-### 引用校验覆盖面裁决（2026-10-10） {#ref-coverage-rulings}
+### 引用校验覆盖面裁决 {#ref-coverage-rulings}
 
 PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不做 / 后续）。**不做**的也在此
 记明原因，不留暗箱：
@@ -84,7 +84,7 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 - 不修复悬空引用，只暴露；
 - 不检查网络引用。
 
-### 示例的分类与退出码（2026-10-06 新增） {#example-classification-exit-code}
+### 示例的分类与退出码 {#example-classification-exit-code}
 
 `path-ref` 的 token 抽取对**形态**过滤，文档里的举例于是被一并当成断言来校验：
 占位模式（`archive/<YYYY-MM>/`）、Go 包路径（`os/exec`）、机器本地路径

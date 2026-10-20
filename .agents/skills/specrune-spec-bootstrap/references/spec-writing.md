@@ -19,6 +19,10 @@ A spec file earns its place by changing how someone writes or reviews code.
 - Implementation plans — those belong in `implement.md`.
 - Rules with no evidence behind them: every rule should answer "which file does
   this come from?"
+- The decision process, rejected options, and unfixed findings — those live in
+  the task's `design.md`, the session record, or a follow-up task.
+- Self-reports of absence ("not yet reviewed", "to be filled"). State what you
+  verified; do not record your own uncertainty.
 
 ## Structure
 
