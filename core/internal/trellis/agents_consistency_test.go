@@ -1,13 +1,10 @@
 package trellis
 
-// 三平台 specrune-research 证据卡模板的一致性护栏（req:cli-commands#option-registration-background / req:sessions-memory#session-record-authoritative）。
+// 五平台 specrune-research 证据卡模板的一致性护栏（req:subagents#codex-delivery-recovery / req:sessions-memory#session-record-authoritative）。
 //
-// 这份模板活在六处：三份源（ccplatform/ocplatform/piplatform 的
-// agents/specrune-research.md，编译期嵌入）与三份安装副本（各平台
-// AgentDir 下，随 init 写进仓库）。2026-10-07 补 req:sessions-memory#session-record-authoritative URL 形态时六处
-// 靠手工同步——与 quality-guidelines「改流程措辞同改 4 处」同族：漏一
-// 处不报错，只是下一份调查报告的卡又回到旧形态。锁三件事：模板含
-// req:sessions-memory#session-record-authoritative URL 形态、三份源的 Evidence card 节同构、安装副本与源逐字节一致。
+// Pi/OpenCode/Claude Code/DSH 的 Markdown 源与 Codex TOML 源共享证据卡
+// 契约；安装副本存在时还需与源逐字节一致。Codex 的有任务写报告、无任务只返回
+// 结论是宿主身份边界下的专属分支，也在此处锁住。
 
 import (
 	"os"
@@ -16,13 +13,16 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/trellis/assets"
 	"specrune/internal/trellis/ccplatform"
+	"specrune/internal/trellis/codexplatform"
+	"specrune/internal/trellis/dshplatform"
 	"specrune/internal/trellis/ocplatform"
 	"specrune/internal/trellis/piplatform"
 )
 
 // evidenceCardSection 抽 `## Evidence card` 节正文（到下一个二级标题）。
-// 三份源的这一节应当逐字同构；frontmatter 与工具清单是平台差异，不比。
+// 五份源的这一节应当逐字同构；frontmatter 与 Codex TOML 包装不比。
 func evidenceCardSection(doc string) string {
 	const heading = "## Evidence card"
 	start := strings.Index(doc, heading)
@@ -38,40 +38,38 @@ func evidenceCardSection(doc string) string {
 
 func TestResearchAgentEvidenceCardConsistency(t *testing.T) {
 	const name = "specrune-research.md"
-	sources := []struct {
-		id   string
-		dir  string
-		body string
-	}{}
+	type source struct {
+		id, dir, name, body string
+	}
+	sources := []source{}
 	for _, a := range ccplatform.Agents() {
 		if a.Name == name {
-			sources = append(sources, struct {
-				id   string
-				dir  string
-				body string
-			}{"cc", ccplatform.AgentDir, a.Content})
+			sources = append(sources, source{"cc", ccplatform.AgentDir, a.Name, a.Content})
 		}
 	}
 	for _, a := range ocplatform.Agents() {
 		if a.Name == name {
-			sources = append(sources, struct {
-				id   string
-				dir  string
-				body string
-			}{"oc", ocplatform.AgentDir, a.Content})
+			sources = append(sources, source{"oc", ocplatform.AgentDir, a.Name, a.Content})
 		}
 	}
 	for _, a := range piplatform.Agents() {
 		if a.Name == name {
-			sources = append(sources, struct {
-				id   string
-				dir  string
-				body string
-			}{"pi", piplatform.AgentDir, a.Content})
+			sources = append(sources, source{"pi", piplatform.AgentDir, a.Name, a.Content})
 		}
 	}
-	if len(sources) != 3 {
-		t.Fatalf("三平台应各有 %s，实得 %d 份", name, len(sources))
+	for _, a := range dshplatform.Agents() {
+		if a.Name == name {
+			// DSH 的安装位置在机器级目录，不从本仓测试读取安装副本。
+			sources = append(sources, source{"dsh", "", a.Name, a.Content})
+		}
+	}
+	for _, a := range codexplatform.Agents() {
+		if a.Name == "specrune_research.toml" {
+			sources = append(sources, source{"codex", codexplatform.AgentDir, a.Name, a.Content})
+		}
+	}
+	if len(sources) != 5 {
+		t.Fatalf("五平台应各有 research 模板，实得 %d 份", len(sources))
 	}
 
 	// URL 示例行与 req:sessions-memory#session-record-authoritative 指引：主代理照模板派调查员，模板缺了 URL 形态，
@@ -89,7 +87,7 @@ func TestResearchAgentEvidenceCardConsistency(t *testing.T) {
 		}
 	}
 
-	// 三份源的 Evidence card 节同构：防「改一份漏两份」。
+	// 五份源的 Evidence card 节同构：防「改一份漏其它宿主」。
 	want := evidenceCardSection(sources[0].body)
 	if want == "" {
 		t.Fatal("cc 源缺 Evidence card 节，同构基准不存在")
@@ -104,16 +102,88 @@ func TestResearchAgentEvidenceCardConsistency(t *testing.T) {
 	// 安装位不存在的仓库（如上游不收录该平台的安装副本）跳过——「存在
 	// 才锁」：锁的是「副本落后于源」，不是「仓库必须有哪些目录」。
 	for _, s := range sources {
-		raw, err := os.ReadFile(filepath.Join("..", "..", "..", filepath.FromSlash(s.dir), name))
+		if s.dir == "" {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join("..", "..", "..", filepath.FromSlash(s.dir), s.name))
 		if os.IsNotExist(err) {
-			t.Logf("%s 安装位（%s/%s）本仓不存在，跳过副本一致性", s.id, s.dir, name)
+			t.Logf("%s 安装位（%s/%s）本仓不存在，跳过副本一致性", s.id, s.dir, s.name)
 			continue
 		}
 		if err != nil {
 			t.Fatalf("读 %s 安装副本失败: %v", s.id, err)
 		}
 		if string(raw) != s.body {
-			t.Errorf("%s 安装副本（%s/%s）与嵌入源不一致，跑 specrune init --force 刷新", s.id, s.dir, name)
+			t.Errorf("%s 安装副本（%s/%s）与嵌入源不一致，跑 specrune init --force 刷新", s.id, s.dir, s.name)
 		}
+	}
+}
+
+func TestCodexResearchTaskReportContract(t *testing.T) {
+	var body string
+	for _, a := range codexplatform.Agents() {
+		if a.Name == "specrune_research.toml" {
+			body = a.Content
+		}
+	}
+	if body == "" {
+		t.Fatal("Codex research 模板缺失")
+	}
+	for _, line := range []string{
+		"When the Hook's Active task or the parent's explicit path confirms a task:",
+		"`<task-dir>/research/<slug>.md`",
+		"If no task can be confirmed but the delegated question is self-contained",
+		"Do not infer the parent's task from your child session's `specrune task current`",
+		"do not repeat coordinator dispatch steps or spawn another agent",
+	} {
+		if !strings.Contains(body, line) {
+			t.Errorf("Codex research 模板缺少任务报告/身份边界: %q", line)
+		}
+	}
+	if strings.Contains(body, "Do not edit files") {
+		t.Error("Codex research 不得保留禁止写报告的全局指令")
+	}
+}
+
+func TestCodexResearchStrictDispatchContract(t *testing.T) {
+	var body string
+	for _, a := range codexplatform.Agents() {
+		if a.Name == "specrune_research.toml" {
+			body = a.Content
+		}
+	}
+	for _, required := range []string{
+		"expected task path for a strict Codex dispatch",
+		"compare its resolved task directory with the Hook's Active task",
+		"stop task-dependent work before reading task artifacts or writing a report",
+		"never let an explicit path override a different Hook task",
+		"Do not change a session binding or use the parent's context key",
+	} {
+		if !strings.Contains(body, required) {
+			t.Errorf("Codex research 缺少同任务核对契约: %s", required)
+		}
+	}
+	if strings.Contains(body, "--dispatch <dispatch>") || strings.Contains(body, "verified explicit task takes precedence") {
+		t.Error("不得保留跨任务交接或显式任务覆盖 Hook 的规则")
+	}
+	var skill string
+	for _, s := range assets.Skills() {
+		if s.Name == "specrune-brainstorm" && s.Rel == "SKILL.md" {
+			skill = s.Content
+		}
+	}
+	for _, required := range []string{
+		"For Codex, use `specrune dispatch <slug> --codex",
+		"Only launch the research agent after dispatch succeeds",
+		"confirmed expected task path",
+		"Do not switch the parent binding before the child's startup check",
+	} {
+		if !strings.Contains(skill, required) {
+			t.Errorf("Codex 协调指引缺少同任务派发规则: %s", required)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", ".agents", "skills", "specrune-brainstorm", "SKILL.md"))
+	if err != nil || string(raw) != skill {
+		t.Fatalf("brainstorm 安装副本与嵌入源不一致: %v", err)
 	}
 }

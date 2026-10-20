@@ -1,0 +1,6 @@
+{"file": ".specrune/spec/requirements/subagents.md", "reason": "Codex 同任务派发权威契约"}
+{"file": ".specrune/spec/backend/codex-dispatch-consistency.md", "reason": "严格检查、零副作用与启动核对"}
+{"file": ".specrune/spec/backend/error-handling.md", "reason": "用法与执行失败退出码"}
+{"file": ".specrune/spec/backend/quality-guidelines.md", "reason": "代码质量与提交门禁"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "行为回归、环境隔离与真实验收"}
+{"file": ".specrune/tasks/archive/2026-10/10-18-codex-dispatch-consistency/research/codex-strict-dispatch-inputs.md", "reason": "当前源码解析事实"}

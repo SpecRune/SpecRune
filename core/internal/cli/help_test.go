@@ -324,7 +324,7 @@ var helpShortCircuit = []helpShortCircuitCase{
 	{name: "upgrade", want: []string{"upgrade", "-check"}},
 	{name: "platforms", want: []string{"platforms", "-json"}},
 	{name: "doctor", want: []string{"specrune doctor", "--fix"}},
-	{name: "dispatch", want: []string{"specrune dispatch", "--task"}},
+	{name: "dispatch", want: []string{"specrune dispatch", "--task", "--codex", "激活"}},
 	{name: "workflow", tail: []string{"--list"}, want: []string{"workflow", "-list", "-template"}},
 }
 

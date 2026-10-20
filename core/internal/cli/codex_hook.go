@@ -152,7 +152,11 @@ func readCodexHookInput(reader io.Reader) (codexHookInput, error) {
 func renderCodexCompiledContext(result *trellis.CompileResult) string {
 	task := result.TaskRef
 	if task == "" {
-		task = "(none; research overview only)"
+		// req:subagents#codex-empty-task-label: only research can use an overview without a task.
+		task = "(none; required task unavailable)"
+		if result.Agent == "research" {
+			task = "(none; research overview only)"
+		}
 	}
 	truncated := 0
 	for _, entry := range result.Entries {
@@ -182,6 +186,12 @@ func (a *App) writeCodexHookOutput(event, text string, diagnostic error) error {
 	output := codexHookOutput{}
 	if diagnostic != nil {
 		output.SystemMessage = "[SpecRune Codex hook] " + diagnostic.Error()
+		// systemMessage is a host warning, not model context. A failed child
+		// compile must also reach the child (req:subagents#codex-subagent-failure-context).
+		if event == "SubagentStart" && strings.TrimSpace(text) == "" {
+			text = "Context status: unavailable\n" + output.SystemMessage +
+				"\nNo compiled task context was delivered. Ask your parent for an explicit task path and the missing requirements. Do not bind or guess the parent's task or session identity."
+		}
 	}
 	if strings.TrimSpace(text) != "" {
 		output.Context = &codexHookContext{Event: event, Text: text}

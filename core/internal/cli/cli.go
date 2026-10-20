@@ -276,7 +276,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   snapshot show <id>        查看一份快照
   snapshot diff <from> <to> 比较两份快照（前缀缓存友好性）
   doctor [--json] [--fix]  校验 research 证据卡、manifest 引用与安装物（.agents/skills frontmatter/冒号陷阱）；--fix 补 INCONCLUSIVE 卡
-  dispatch <slug>          research 派发前落底单（.dispatch/，记录塞给调查员什么）
+  dispatch <slug> [--codex] research 派发前落底单（.dispatch/，记录塞给调查员什么）
                            [--package <pkg,...>] 主题优先装配（req:injection-chain#research-package-priority，吞吐×2）
   platforms [--json]       列出当前项目已装配的平台
 
