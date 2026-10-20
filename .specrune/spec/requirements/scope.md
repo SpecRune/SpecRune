@@ -86,7 +86,7 @@
 
 ---
 
-## 清单与模板集合的差集：孤儿必须可被报告（2026-10-06 追加） {#manifest-template-diff}
+## 清单与模板集合的差集：孤儿必须可被报告 {#manifest-template-diff}
 
 ### 背景：清单与模板集合的覆盖面必须一致 {#manifest-diff-background}
 

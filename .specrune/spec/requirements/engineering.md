@@ -81,7 +81,7 @@ Go 的生态成熟度正是这次换语言的核心收益，因此不再需要 Z
 | 留档：原子创建互斥 | `os.O_CREATE\|os.O_EXCL` 是三平台一致的原子创建手法，若将来需要任何互斥仍可直接用（原载体 `platform/lock.go` 随守护进程删除） |
 | 留档教训：本地 IPC 的残留负担 | Unix 下进程崩溃会留下套接字文件，清理只能靠「取锁 → 确认无进程响应 → 删除 → 重绑」兜底；stdio 管道没有「残留文件」这个形态，是无残留排查项的净简化 |
 
-### M0 前置验证：已实测通过（2026-09-23） {#m0-prevalidation}
+### M0 前置验证：已实测通过 {#m0-prevalidation}
 
 一次性探测（AF_UNIX 往返、deadline 行为）随守护进程退役失效，留下两条仍被引用的教训：
 
@@ -90,7 +90,7 @@ Go 的生态成熟度正是这次换语言的核心收益，因此不再需要 Z
 
 ---
 
-## 元数据根目录 `.trellis` → `.specrune`（2026-10-09 追加） {#metadata-root-rename}
+## 元数据根目录 `.trellis` → `.specrune` {#metadata-root-rename}
 
 ### 背景与裁决 {#metadata-rename-background}
 
@@ -117,7 +117,7 @@ Go 的生态成熟度正是这次换语言的核心收益，因此不再需要 Z
 
 ---
 
-## `import` 升级为统一迁移入口（2026-10-09 追加） {#import-unified-migration}
+## `import` 升级为统一迁移入口 {#import-unified-migration}
 
 ### 定位与分流 {#import-positioning-routing}
 
@@ -171,7 +171,7 @@ Go 的生态成熟度正是这次换语言的核心收益，因此不再需要 Z
 
 ---
 
-## `import` 装配面改为存在才装（2026-10-18 追加） {#import-assemble-presence-gated}
+## `import` 装配面改为存在才装 {#import-assemble-presence-gated}
 
 ### 背景与裁决 {#import-assemble-presence-gated-background}
 
@@ -196,7 +196,7 @@ Go 的生态成熟度正是这次换语言的核心收益，因此不再需要 Z
 
 ---
 
-## 撤除已废弃的 journal `merge=union` 规则（2026-10-09 追加） {#legacy-merge-union-removed}
+## 撤除已废弃的 journal `merge=union` 规则 {#legacy-merge-union-removed}
 
 journal 已由 req:sessions-memory#journal-to-session-conversion 一次性迁移为逐会话记录、运行期不再追加写入（req:sessions-memory#read-side-single-generation），
 `.specrune/workspace/*/journal-*.md` 不再产生，该 `merge=union` 规则失去对象。

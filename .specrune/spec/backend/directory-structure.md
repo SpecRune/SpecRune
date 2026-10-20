@@ -101,7 +101,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 **正确做法**：留在 `.specrune/.state/snapshots/`，判据是它是不可重建的历史证据，
 且 fork 按 `disk-format.md` §5 直读该路径。
 
-### 改元数据根常量是结构性变更（2026-10-09 迁移实测）
+### 改元数据根常量是结构性变更
 
 `DirWorkflow`（值 `.specrune`，`paths.go:37`）不是普通常量。改它必须与「本仓目录改名 +
 二进制重建 + 硬编码字面量」**原子**完成，否则规格引用闸门（`speccheck_gate_test.go` 读真实

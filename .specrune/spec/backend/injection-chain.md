@@ -237,7 +237,7 @@ SESSION CONTEXT (VOLATILE)
 > 「**为什么选中它**」，而 `Dropped` 里的 `reason` 是「**为什么没注入**」。
 > 两个语义的字段名相同、值域不同。改字段时不要把它们合流。
 
-### research 报告的过期标注（2026-10-07 加）
+### research 报告的过期标注
 
 物化成功的 research 报告（路径在 `.trellis/tasks/<task>/research/` 下的
 .md，**不问来源**——manifest / scope / 目录展开一视同仁）多一道版本核对：

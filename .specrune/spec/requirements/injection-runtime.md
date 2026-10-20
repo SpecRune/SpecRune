@@ -208,7 +208,7 @@ TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所�
   `plugin_contract_test.go` / `pi_extension_bridge_test.go` 文本断言不出现 `context.compile`。
 
 
-## 子代理会话的注入口径一致性：workflow-state 不得与全局任务表同块矛盾（2026-10-02 追加） {#workflow-state-consistency}
+## 子代理会话的注入口径一致性：workflow-state 不得与全局任务表同块矛盾 {#workflow-state-consistency}
 
 ### 问题 {#workflow-state-problem}
 
@@ -280,7 +280,7 @@ parentID 同构；模型切换分叉的延续会话无 origin 且 depth 为 0，
 完整契约见 req:subagents#dsh-host-integration。
 
 
-## 注入链缺陷修复（2026-10-03 修订，req:injection-chain#injection-pipeline-hard-constraints / req:injection-chain#injection-snapshot / req:injection-chain#subagent-dispatch / req:architecture#bridge-budget-tiers / req:architecture#bridge-degradation-contract / req:injection-runtime#per-round-session-snapshot 补记） {#injection-defect-fixes}
+## 注入链缺陷修复（req:injection-chain#injection-pipeline-hard-constraints / req:injection-chain#injection-snapshot / req:injection-chain#subagent-dispatch / req:architecture#bridge-budget-tiers / req:architecture#bridge-degradation-contract / req:injection-runtime#per-round-session-snapshot 补记） {#injection-defect-fixes}
 
 一次针对注入链的全面复核（逐行读码 + 实测）修掉 11 个缺陷，行为变更集中在本节；
 req:injection-chain#injection-pipeline-hard-constraints / req:injection-chain#injection-snapshot / req:injection-chain#subagent-dispatch / req:architecture#bridge-budget-tiers / req:architecture#bridge-degradation-contract / req:injection-runtime#per-round-session-snapshot 的**编号与原文不动**，只在需要时回指本节。

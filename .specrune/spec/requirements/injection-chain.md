@@ -105,7 +105,7 @@ specrune_subagent（扩展）
 
 ---
 
-## 逐轮注入的预算分档与会话上下文缓存（2026-09-27 追加） {#injection-budget-tiers}
+## 逐轮注入的预算分档与会话上下文缓存 {#injection-budget-tiers}
 
 ### 背景 {#budget-tier-background}
 
@@ -167,7 +167,7 @@ req:injection-runtime#opencode-rpc-injection / req:injection-runtime#windows-she
 
 ---
 
-## 面包屑 `{task}` 槽位的填值契约（2026-10-05 追加）
+## 面包屑 `{task}` 槽位的填值契约
 
 > 本节已拆到 req:breadcrumb-task-placeholder#breadcrumb-task-placeholder——本文件触达注入预算上限后的**纯搬运**，判据与语义一字未改。
 

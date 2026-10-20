@@ -299,7 +299,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   分支上改行为，就同批把需求规格（`.specrune/spec/requirements/`）与 `.specrune/spec/` 的修订提在那个
   分支上，提交信息标 `docs(spec):` 以便与功能提交区分。
 
-### 合入 master 走 PR（2026-10-09 裁决）
+### 合入 master 走 PR（裁决）
 
 分支完成后的合并动作同样受本节约束：**经 Pull Request 合入 `master`，不做本地
 合并后推送**（`git switch master` → `git merge <branch>` → `git push` 一律禁止）。
