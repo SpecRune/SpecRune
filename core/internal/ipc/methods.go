@@ -187,6 +187,9 @@ type SpecEntry struct {
 	Priority int      `json:"priority,omitempty"`
 	Always   bool     `json:"always,omitempty"`
 	Bytes    int      `json:"bytes"`
+	// BodyLines / Headings 是"标题多、正文薄"的可读信号，只用于 specs 展示。
+	BodyLines int `json:"bodyLines"`
+	Headings  int `json:"headings"`
 	// HasFrontmatter 表示是否带可选 frontmatter 扩展（上游文件都没有）
 	HasFrontmatter bool `json:"hasFrontmatter"`
 	// IndexRefs 是 index.md 指向的子文件路径

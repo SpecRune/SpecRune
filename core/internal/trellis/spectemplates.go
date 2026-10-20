@@ -408,8 +408,9 @@ func frontendSpecDocs() []SpecDoc {
 
 // fillInstructions 是两份 index 共用的「怎么填」段落。
 //
-// 四条的顺序是有意的：先说「记实际做法而不是理想做法」，因为这一条决定了
-// 文件有没有用；再说「带例子」，因为例子是唯一能让子代理照着写的东西。
+// 三条的顺序是有意的：先说「记实际做法而不是理想做法」，因为这一条决定了
+// 文件有没有用；再说「带例子」，因为例子是唯一能让子代理照着写的东西；最后说
+// 「没答案就删」，因为空节会把整份文件读成「这里有人占坑、没内容」。
 func fillInstructions() string {
 	return `## How to Fill These Guidelines
 
@@ -417,9 +418,12 @@ For each file:
 
 1. Write down what this project **actually does**, not what it should do.
 2. Quote real code from this repository as the example.
-3. Name the patterns that are forbidden here, and the incident that made them forbidden.
-4. Record the mistakes the team has already made — a mistake documented once is a
-   mistake the next contributor does not repeat.
+3. Delete any section this project has no answer for. An empty heading with
+   "To be filled" under it is worse than a missing one — it teaches every reader
+   that the file is not maintained.
+
+Forbidden patterns and recorded mistakes each cost one line and save the next
+contributor a repeat; keep the reason they were banned, not the story of finding out.
 
 These files are read by AI assistants and by new team members. Both need the same
 thing: enough specifics to produce code that looks like it was written here.
@@ -441,14 +445,6 @@ func backendIndexDoc() string {
 
 ---
 
-## Overview
-
-Each file below covers one decision area. A file is only worth reading once it
-states this project's real practice; the generic advice is already in the model's
-training data, and the specifics are what it cannot guess.
-
----
-
 ## Guidelines Index
 
 | Guide | Description | Status |
@@ -458,6 +454,10 @@ training data, and the specifics are what it cannot guess.
 | [Error Handling](./error-handling.md) | Error types, handling strategies | To fill |
 | [Quality Guidelines](./quality-guidelines.md) | Code standards, forbidden patterns | To fill |
 | [Logging Guidelines](./logging-guidelines.md) | Structured logging, log levels | To fill |
+
+Each file covers one decision area. A file is only worth reading once it states
+this project's real practice; the generic advice is already in the model's
+training data, and the specifics are what it cannot guess.
 
 ---
 
@@ -526,220 +526,175 @@ src/
 func databaseDoc() string {
 	return `# Database Guidelines
 
-> How this project talks to its database.
+> How this project talks to its database. Delete any section below that this
+> project has no answer for — an empty section costs the reader a scroll and
+> teaches them the file is not maintained.
 
 ---
 
 ## Overview
 
-<!--
-Describe this project's database conventions.
+Which query layer or ORM is actually used, and where it is configured. Migrations:
+how they are authored, reviewed and applied. Transactions: how they are scoped and
+who is allowed to open one.
 
-Questions worth answering:
-- Which query layer or ORM is actually used?
-- How are migrations authored, reviewed and applied?
-- What are the naming rules for tables, columns and indexes?
-- How are transactions scoped, and who is allowed to open one?
--->
-
-(To be filled by the team)
+<!-- Replace with this project's real answer, e.g.
+We use sqlc over PostgreSQL. Queries live beside the migration that created the
+table; ` + tick + `db.WithTx` + tick + ` is the only way to open a transaction, and only handlers may call it. -->
 
 ---
 
 ## Query Patterns
 
-<!-- How queries are written, how lists are batched, what N+1 looks like here -->
+How queries are written and where the boundaries are (batching, N+1, what a
+"query" file is allowed to contain).
 
-(To be filled by the team)
-
----
-
-## Migrations
-
-<!-- How to add, order, and roll back a migration -->
-
-(To be filled by the team)
+<!-- Replace with a real 5-10 line excerpt from this repo. -->
 
 ---
 
 ## Naming Conventions
 
-<!-- Tables, columns, indexes, constraints -->
+Tables, columns, indexes and constraints.
 
-(To be filled by the team)
+<!-- Replace with the actual rules, e.g. table names are plural snake_case;
+index names are ` + tick + `idx_<table>_<column>` + tick + `. -->
 
 ---
 
 ## Common Mistakes
 
-<!-- Database mistakes this team has already made -->
+Database mistakes this team has actually made, each with what broke.
 
-(To be filled by the team)
+<!-- Replace with a real incident, or delete this section. -->
 `
 }
 
 func errorHandlingDoc() string {
 	return `# Error Handling
 
-> How failures travel through this codebase.
+> How failures travel through this codebase. Delete any section below that this
+> project has no answer for.
 
 ---
 
 ## Overview
 
-<!--
-Describe this project's error handling conventions.
+The error types this project defines and what each one means to a caller; how
+errors cross layer boundaries (wrapped, translated, replaced); where errors are
+logged and where they are deliberately not.
 
-Questions worth answering:
-- What error types does this project define, and what does each one mean?
-- How do errors cross layer boundaries — wrapped, translated, or replaced?
-- Where are errors logged, and where are they deliberately not logged?
-- What reaches the client, and what stays server-side?
--->
-
-(To be filled by the team)
-
----
-
-## Error Types
-
-<!-- The project's own error types and what each one implies for the caller -->
-
-(To be filled by the team)
+<!-- Replace with this project's real answer. -->
 
 ---
 
 ## Error Handling Patterns
 
-<!-- Propagation, wrapping, retries, and where failures are allowed to be swallowed -->
+Propagation, wrapping, retries, and where failures are allowed to be swallowed.
 
-(To be filled by the team)
+<!-- Replace with a real 5-10 line excerpt from this repo. -->
 
 ---
 
 ## API Error Responses
 
-<!-- The response shape clients actually receive -->
+The response shape clients actually receive, with one real example.
 
-(To be filled by the team)
+<!-- Replace with the actual payload, or delete this section for a library. -->
 
 ---
 
 ## Common Mistakes
 
-<!-- Error handling mistakes this team has already made -->
+Error-handling mistakes this team has actually made, each with what broke.
 
-(To be filled by the team)
+<!-- Replace with a real incident, or delete this section. -->
 `
 }
 
 func loggingDoc() string {
 	return `# Logging Guidelines
 
-> What this project writes to its logs.
+> What this project writes to its logs. Delete any section below that this
+> project has no answer for.
 
 ---
 
 ## Overview
 
-<!--
-Describe this project's logging conventions.
+Which logging library is used and where it is configured; what each level means
+here, in terms of who is expected to act on it.
 
-Questions worth answering:
-- Which logging library is used, and where is it configured?
-- What does each level mean here, in terms of who is expected to act on it?
-- Which events must be logged?
-- What must never be logged?
--->
-
-(To be filled by the team)
+<!-- Replace with this project's real answer. -->
 
 ---
 
 ## Log Levels
 
-<!-- What debug / info / warn / error each mean in this project -->
+What debug / info / warn / error each mean in this project.
 
-(To be filled by the team)
+<!-- Replace with the actual rules, e.g. warn = someone will act on it tomorrow. -->
 
 ---
 
 ## Structured Logging
 
-<!-- Field names, formats, and correlation identifiers -->
+Field names, formats, and correlation identifiers.
 
-(To be filled by the team)
-
----
-
-## What to Log
-
-<!-- The events that must leave a trace -->
-
-(To be filled by the team)
+<!-- Replace with a real log line from this repo, or delete for a plain-text logger. -->
 
 ---
 
 ## What NOT to Log
 
-<!-- Secrets, credentials, personal data, and anything a support ticket should not contain -->
+Secrets, credentials, personal data, and anything a support ticket should not
+contain.
 
-(To be filled by the team)
+<!-- Replace with the actual rules. -->
 `
 }
 
 func backendQualityDoc() string {
 	return `# Quality Guidelines
 
-> The bar backend code is held to in this project.
+> The bar backend code is held to in this project. Delete any section below that
+> this project has no answer for.
 
 ---
 
 ## Overview
 
-<!--
-Describe this project's quality expectations.
+Which patterns are banned and what broke the last time one was used; which lint
+and type rules are enforced in CI rather than by review; what testing is required
+before a change can land.
 
-Questions worth answering:
-- Which patterns are banned, and what broke the last time one was used?
-- Which lint and type rules are enforced in CI rather than by review?
-- What testing is required before a change can land?
-- What do reviewers look for first?
--->
-
-(To be filled by the team)
+<!-- Replace with this project's real answer. -->
 
 ---
 
 ## Forbidden Patterns
 
-<!-- Patterns that must not be used, each with the reason it was banned -->
+Patterns that must not be used, each with the reason it was banned.
 
-(To be filled by the team)
+<!-- Replace with real entries, e.g. raw SQL string concatenation (one injection
+incident in 2025); direct map iteration where order matters. -->
 
 ---
 
 ## Required Patterns
 
-<!-- Patterns that must be used, even when a shorter alternative exists -->
+Patterns that must be used, even when a shorter alternative exists.
 
-(To be filled by the team)
+<!-- Replace with real entries, or delete this section. -->
 
 ---
 
 ## Testing Requirements
 
-<!-- What must be covered, and at which level -->
+What must be covered, and at which level.
 
-(To be filled by the team)
-
----
-
-## Code Review Checklist
-
-<!-- What a reviewer checks before approving -->
-
-(To be filled by the team)
+<!-- Replace with the actual rule, e.g. every new endpoint needs one test that
+fails when the endpoint is deleted. -->
 `
 }
 
@@ -754,14 +709,6 @@ func frontendIndexDoc() string {
 
 ---
 
-## Overview
-
-Each file below covers one decision area. A file is only worth reading once it
-states this project's real practice; the generic advice is already in the model's
-training data, and the specifics are what it cannot guess.
-
----
-
 ## Guidelines Index
 
 | Guide | Description | Status |
@@ -773,6 +720,10 @@ training data, and the specifics are what it cannot guess.
 | [Quality Guidelines](./quality-guidelines.md) | Code standards, forbidden patterns | To fill |
 | [Type Safety](./type-safety.md) | Type patterns, validation | To fill |
 
+Each file covers one decision area. A file is only worth reading once it states
+this project's real practice; the generic advice is already in the model's
+training data, and the specifics are what it cannot guess.
+
 ---
 
 ` + fillInstructions()
@@ -781,23 +732,17 @@ training data, and the specifics are what it cannot guess.
 func frontendDirectoryDoc() string {
 	return `# Directory Structure
 
-> Where frontend code lives in this project.
+> Where frontend code lives in this project. Delete any section below that this
+> project has no answer for.
 
 ---
 
 ## Overview
 
-<!--
-Describe this project's frontend layout.
+Where components live and what separates a component from a page; whether features
+are grouped by route, domain or type; where shared utilities and assets live.
 
-Questions worth answering:
-- Where do components live, and what separates a component from a page?
-- Are features grouped by route, by domain, or by type?
-- Where do shared utilities go?
-- Where do assets live, and how are they referenced?
--->
-
-(To be filled by the team)
+<!-- Replace with this project's real answer. -->
 
 ---
 
@@ -812,200 +757,132 @@ src/
 
 ---
 
-## Module Organization
-
-<!-- How a new feature is laid out, from route to shared pieces -->
-
-(To be filled by the team)
-
----
-
 ## Naming Conventions
 
-<!-- File and folder naming rules -->
+File and folder naming rules.
 
-(To be filled by the team)
-
----
-
-## Examples
-
-<!-- Link to features that already look the way new ones should -->
-
-(To be filled by the team)
+<!-- Replace with the actual rules, e.g. components are PascalCase folders with
+an index.tsx; hooks are use<Thing>.ts. -->
 `
 }
 
 func typeSafetyDoc() string {
 	return `# Type Safety
 
-> How types are written and trusted in this project.
+> How types are written and trusted in this project. Delete any section below
+> that this project has no answer for.
 
 ---
 
 ## Overview
 
-<!--
-Describe this project's type conventions.
+How much of the codebase is typed and where typing stops; where shared types live
+versus types local to one module; when inference is preferred over an annotation.
 
-Questions worth answering:
-- How much of the codebase is typed, and where does typing stop?
-- Where do shared types live, as opposed to types local to one module?
-- What validates untrusted input at runtime?
-- When is inference preferred over an explicit annotation?
--->
-
-(To be filled by the team)
+<!-- Replace with this project's real answer. -->
 
 ---
 
 ## Type Organization
 
-<!-- Where types are declared; what belongs in a shared module and what does not -->
+Where types are declared; what belongs in a shared module and what does not.
 
-(To be filled by the team)
+<!-- Replace with a real 5-10 line excerpt from this repo. -->
 
 ---
 
 ## Validation
 
-<!-- Runtime validation at the boundaries: API responses, form input, URL state -->
+Runtime validation at the boundaries: API responses, form input, URL state.
 
-(To be filled by the team)
-
----
-
-## Common Patterns
-
-<!-- Generics, type guards, discriminated unions, and utilities the project relies on -->
-
-(To be filled by the team)
+<!-- Replace with the actual mechanism, e.g. every fetch goes through
+` + tick + `parseResponse(schema)` + tick + `; no unvalidated cast from JSON. -->
 
 ---
 
 ## Forbidden Patterns
 
-<!-- Escape hatches that must not appear, and the alternative to use instead -->
+Escape hatches that must not appear, and the alternative to use instead.
 
-(To be filled by the team)
+<!-- Replace with real entries, e.g. ` + tick + `as any` + tick + ` (banned after the
+2025 incident where a renamed field passed silently). -->
 `
 }
 
 func hookDoc() string {
 	return `# Hook Guidelines
 
-> How reusable stateful logic is written in this project.
+> How reusable stateful logic is written in this project. Delete any section
+> below that this project has no answer for.
 
 ---
 
 ## Overview
 
-<!--
-Describe this project's hook conventions.
+Which custom hooks already exist and what they own; how data fetching is done and
+what happens on error or refetch; what separates a hook from a utility function.
 
-Questions worth answering:
-- Which custom hooks already exist, and what do they own?
-- How is data fetching done, and what happens on error or refetch?
-- What separates a hook from a utility function?
-- How is shared stateful logic kept out of components?
--->
-
-(To be filled by the team)
-
----
-
-## Custom Hook Patterns
-
-<!-- How a hook is structured, and what it may and may not do -->
-
-(To be filled by the team)
+<!-- Replace with this project's real answer. -->
 
 ---
 
 ## Data Fetching
 
-<!-- The fetching approach, caching, invalidation, and loading/error states -->
+The fetching approach, caching, invalidation, and loading/error states.
 
-(To be filled by the team)
+<!-- Replace with the actual mechanism, e.g. every query goes through
+` + tick + `useApi` + tick + `, which owns retry and error surface. -->
 
 ---
 
 ## Naming Conventions
 
-<!-- Naming rules for hooks and for what they return -->
+Naming rules for hooks and for what they return.
 
-(To be filled by the team)
-
----
-
-## Common Mistakes
-
-<!-- Hook mistakes this team has already made -->
-
-(To be filled by the team)
+<!-- Replace with the actual rules, or delete this section. -->
 `
 }
 
 func componentDoc() string {
 	return `# Component Guidelines
 
-> How components are built in this project.
+> How components are built in this project. Delete any section below that this
+> project has no answer for.
 
 ---
 
 ## Overview
 
-<!--
-Describe this project's component conventions.
+What component patterns are used and when each applies; how props are shaped and
+named; how composition is done (children, slots, render props).
 
-Questions worth answering:
-- What component patterns are used, and when is each appropriate?
-- How are props shaped and named?
-- How is composition done — children, slots, render props?
-- Which accessibility requirements are non-negotiable?
--->
-
-(To be filled by the team)
+<!-- Replace with this project's real answer. -->
 
 ---
 
 ## Component Structure
 
-<!-- The standard shape of a component file, top to bottom -->
+The standard shape of a component file, top to bottom.
 
-(To be filled by the team)
-
----
-
-## Props Conventions
-
-<!-- How props are declared, typed, defaulted and documented -->
-
-(To be filled by the team)
+<!-- Replace with a real 10-15 line excerpt from this repo. -->
 
 ---
 
 ## Styling Patterns
 
-<!-- Where styles live and how they are applied -->
+Where styles live and how they are applied.
 
-(To be filled by the team)
+<!-- Replace with the actual mechanism, e.g. CSS modules colocated with the
+component; no global stylesheet. -->
 
 ---
 
 ## Accessibility
 
-<!-- The rules this project enforces, and how they are verified -->
+The rules this project enforces, and how they are verified.
 
-(To be filled by the team)
-
----
-
-## Common Mistakes
-
-<!-- Component mistakes this team has already made -->
-
-(To be filled by the team)
+<!-- Replace with real entries, e.g. every interactive element is reachable by
+keyboard; axe runs in CI on the component story. -->
 `
 }
 
@@ -1018,49 +895,36 @@ func frontendQualityDoc() string {
 
 ## Overview
 
-<!--
-Describe this project's quality expectations.
+Which patterns are banned and what broke the last time one was used; which lint
+and type rules are enforced in CI rather than by review; what testing is required
+before a change can land.
 
-Questions worth answering:
-- Which patterns are banned, and what broke the last time one was used?
-- Which lint and type rules are enforced in CI rather than by review?
-- What testing is required before a change can land?
-- What do reviewers look for first?
--->
-
-(To be filled by the team)
+<!-- Replace with this project's real answer. -->
 
 ---
 
 ## Forbidden Patterns
 
-<!-- Patterns that must not be used, each with the reason it was banned -->
+Patterns that must not be used, each with the reason it was banned.
 
-(To be filled by the team)
+<!-- Replace with real entries, e.g. global CSS imports; inline event handlers
+that bypass the analytics wrapper. -->
 
 ---
 
 ## Required Patterns
 
-<!-- Patterns that must be used, even when a shorter alternative exists -->
+Patterns that must be used, even when a shorter alternative exists.
 
-(To be filled by the team)
+<!-- Replace with real entries, or delete this section. -->
 
 ---
 
 ## Testing Requirements
 
-<!-- What must be covered, and at which level -->
+What must be covered, and at which level.
 
-(To be filled by the team)
-
----
-
-## Code Review Checklist
-
-<!-- What a reviewer checks before approving -->
-
-(To be filled by the team)
+<!-- Replace with the actual rule, or delete this section. -->
 `
 }
 
@@ -1073,49 +937,35 @@ func stateManagementDoc() string {
 
 ## Overview
 
-<!--
-Describe this project's state conventions.
+Which state solutions are in use and for what kind of state; what decides whether
+state is local or shared; whether server data lives with UI state.
 
-Questions worth answering:
-- Which state solutions are in use, and for what kind of state?
-- What decides whether state is local or shared?
-- Is server data kept in the same place as UI state?
-- How is derived state computed versus stored?
--->
-
-(To be filled by the team)
+<!-- Replace with this project's real answer. -->
 
 ---
 
 ## State Categories
 
-<!-- Local, shared, server, and URL state: what falls into each -->
+Local, shared, server and URL state: what falls into each.
 
-(To be filled by the team)
+<!-- Replace with the actual mapping, or delete this section. -->
 
 ---
 
 ## When to Use Global State
 
-<!-- The threshold for promoting state out of a component -->
+The threshold for promoting state out of a component.
 
-(To be filled by the team)
+<!-- Replace with a real rule, e.g. only when three or more unrelated subtrees
+need it; otherwise lift to the nearest common parent. -->
 
 ---
 
 ## Server State
 
-<!-- How remote data is cached, refreshed and invalidated -->
+How remote data is cached, refreshed and invalidated.
 
-(To be filled by the team)
-
----
-
-## Common Mistakes
-
-<!-- State mistakes this team has already made -->
-
-(To be filled by the team)
+<!-- Replace with the actual mechanism, or delete this section for a static app. -->
 `
 }
 

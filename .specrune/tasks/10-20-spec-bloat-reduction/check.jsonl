@@ -1,0 +1,2 @@
+{"file":".specrune/spec/requirements/consistency.md","reason":"specs --check 的判定与退出码，R4 不得改动它"}
+{"file":".specrune/spec/backend/skill-docs-package.md","reason":"验收要核安装副本一致与 description 预算"}
