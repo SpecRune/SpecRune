@@ -55,7 +55,7 @@
 
 | 需求 | 方案 | 判断 |
 |---|---|---|
-| JSON 编解码 | `encoding/json` | stdlib。`--json` 输出与快照存储在�� |
+| JSON 编解码 | `encoding/json` | stdlib。`--json` 输出与快照存储都在用 |
 | **stdio 分帧** | **自写 Content-Length 分帧（`ipc/frame.go`）** | stdlib，**必须保留**——`hook-serve` 桥在用（req:architecture#injection-bridge-process-shape），载体是 stdio 管道 + `os.File` |
 | HTTP 客户端 | `net/http` | stdlib——`upgrade` 的 GitHub Release 下载在用（req:cli-commands#upgrade-command） |
 | 并发与同步 | goroutine + `sync` + `context` | stdlib |
