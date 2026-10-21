@@ -95,10 +95,14 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 
 **归档不覆盖已终止状态**
 
-- `ArchiveTask` 仅在任务**不处于已终止态**时写 `status=completed` + `completedAt=今天`
-  ——判据是 `!IsUnboundStatus(status)`，不是「等于 planning / in_progress」的白名单：
-  req:injection-chain#task-state-machine-binding 允许任意字符串作 status，缺失或自定义状态（如上游扩展的 `blocked`）同样是
-  在手工作，归档时一律收敛成 `completed`，与 req:task-lifecycle#task-cancel-and-setmeta 之前一致。
+- `ArchiveTask` 仅在任务**不处于 `canceled`** 时写 `status=completed` + **当 `completedAt` 缺失时**写今天
+  ——两个判据分开：状态判据是 `status != canceled`，日期判据是 `completionDateMissing`。**不是**
+  「等于 planning / in_progress」的白名单：req:injection-chain#task-state-machine-binding 允许任意字符串作 status，
+  缺失或自定义状态（如上游扩展的 `blocked`）同样是在手工作，归档时一律收敛成 `completed`，与
+  req:task-lifecycle#task-cancel-and-setmeta 之前一致。
+- **`completedAt` 判据不再走 `IsUnboundStatus`**：该谓词已收窄为仅 `canceled`
+  （req:task-lifecycle#terminal-state-done-merge），拿它判日期会与状态判据混成一件事，并把
+  「首次完成日期不可变」丢掉。
 - 已是 `completed` / `done` / `canceled` 的：保持原状态，`canceled` 的 `completedAt`
   保持空。理由：无条件写 `completed` 的初衷是「不让活跃态悬空」，而 `canceled`
   同样是合法终止态，覆盖它等于在归档这个唯一该长期保留该信息的时刻把它销毁。
@@ -106,9 +110,10 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 
 **MY TASKS 过滤，`task list` 保留**
 
-- MY TASKS 的过滤条件改为 `!IsUnboundStatus(status)`。它注入给 agent，是「在手工作」
-  清单，已完成与已取消的都不是。顺带修一个既有不一致：原条件只滤 `done`，
-  `completed` 任务一直混在里面。
+- MY TASKS 的过滤条件改为 `IsActiveTask`（`!IsTerminalStatus && !IsUnboundStatus`）。它注入给 agent，
+  是「在手工作」清单，已完成与已取消的都不是。顺带修一个既有不一致：原条件只滤 `done`，
+  `completed` 任务一直混在里面。**不能用 `!IsUnboundStatus`**——该谓词已在
+  req:task-lifecycle#terminal-state-done-merge 收窄为仅 `canceled`，用它会把 `completed` 混回清单。
 - `task list` **不过滤**——用户需要看到待归档的取消任务，否则它们会积压在活跃树里。
   `--status canceled` 是纯字符串比对（无需改代码即可用）。
 

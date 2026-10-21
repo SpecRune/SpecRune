@@ -210,17 +210,25 @@ req:task-lifecycle#terminal-state-done-merge 之后 `task finish` 转 `completed
 
 **R5 新增 `canceled` 块**
 
-说明这是已放弃而非做完的任务、没有收尾指引，并给出
-`task show`（看）/ `task archive`（归档以保留「被放弃」这条记录）/ `set-status
-in_progress` + `task start`（**两条都要**，见下）。
+说明这是已放弃而非做完的任务、没有收尾指引，并给出 `task show`（看）/
+`task archive`（归档以保留「被放弃」这条记录）/ `task start`（捡回：单跑即翻状态并留痕）。
+
+> **2026-10-21 更新（A 级冲突收口）。** 原文此处给的是 `set-status in_progress` +
+> `task start` **两条都要**，理由是「`recordStartState` 只翻 `planning`」。该前提已不成立：
+> `recordStartState` 增加了 `canceled → in_progress` 分支并自动追加留痕
+> （req:task-workflow#start-revives-contract R1/R2）。下面两段保留为历史，**不是现行指引**——
+> 照它执行会让人白跑一条命令。
+
 这条块的主要价值是**阻止模型对 canceled 任务跑 `finish`**——
 `FinishTask` 已有守卫（req:task-lifecycle#terminal-state-done-merge），块是注入层的第二道。
 
-**「重新捡起」需要两条命令，不是三条里的任意一条。** `recordStartState` 只翻
-`planning`，所以 `task start` 一个 canceled 任务会**保留** canceled；而
-`FinishTask` 拒绝 canceled。二者相乘得到一条死路：模型按 `start` 开工，干完活
-收尾时被守卫挡回来，而块没给出该走的下一步。单给 `set-status in_progress` 也不够——
-`set-status` 只翻状态不绑指针，面包屑仍落 `no_task`。故块必须把两条都给。
+> 已被 req:task-workflow#start-revives-contract 取代（2026-10-21）；正文保留为历史。
+>
+> **「重新捡起」需要两条命令，不是三条里的任意一条。** `recordStartState` 只翻
+> `planning`，所以 `task start` 一个 canceled 任务会**保留** canceled；而
+> `FinishTask` 拒绝 canceled。二者相乘得到一条死路：模型按 `start` 开工，干完活
+> 收尾时被守卫挡回来，而块没给出该走的下一步。单给 `set-status in_progress` 也不够——
+> `set-status` 只翻状态不绑指针，面包屑仍落 `no_task`。故块必须把两条都给。
 
 **R6 每块 ≤ 8 行**
 
@@ -322,9 +330,11 @@ req:consistency#breadcrumb-routing 给 native 模板的 8 个面包屑块补上�
 
 **R1 tdd 模板的块对齐 req:consistency#breadcrumb-routing 标准**
 
-tdd 的 7 个块补上与 native 同等的 skill 名 / step id / `task finish` 入口 /
-判断规则，编号用 **tdd 自己的**（`3.1` spec update / `3.2` commit / `3.3` wrap-up）。
-tdd 的 `delegated` 块同样豁免（req:consistency#breadcrumb-routing 判据 5）。
+tdd 的 **6** 个块（`no_task` / `delegated` / `planning` / `in_progress` / `completed` /
+`canceled`；`completed` 内含 `Step 3.1/3.2/3.3`）补上与 native 同等的 skill 名 / step id /
+`task finish` 入口 / 判断规则，编号用 **tdd 自己的**（`3.1` spec update / `3.2` commit / `3.3` wrap-up）。
+tdd 的 `delegated` 块同样豁免（req:consistency#breadcrumb-routing 判据 5）。三处副本的权威块数见
+req:backend/workflow-templates#workflow-block-counts。
 
 **R2 native Phase 3 重编号为 `3.1–3.4`**
 
