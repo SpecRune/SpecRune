@@ -72,7 +72,7 @@ type SkillFile struct { Name, Rel, Content string }
 
 | 测试 | 断言点 |
 |---|---|
-| `TestSkillDescriptionsFitHostBudget` | 13 个 SKILL.md 的 description 逐条 ≤1024 字节、非空、无尖括号 |
+| `TestSkillDescriptionsFitHostBudget` | 每个 SKILL.md 的 description 逐条 ≤1024 字节、非空、无尖括号。**现行份数只从这条命令取**：`Get-ChildItem -Recurse -Filter SKILL.md core/internal/trellis/assets/skills \| Measure-Object`（2026-10-21 实测 13，安装副本 `.agents/skills` 同为 13） |
 | `TestSkillReferencesResolve` | 每处 references 链接在同技能下存在 |
 | `TestSkillReferencesStayOneLevelDeep` | references 目录下不出现更深路径 |
 | `TestBrainstormSkillDeclaresCoverageTaxonomy` | 覆盖清单在 SKILL.md **或其引用的 reference** 中（读取面拼接） |

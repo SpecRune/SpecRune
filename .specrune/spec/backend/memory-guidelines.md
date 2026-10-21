@@ -2,8 +2,8 @@
 
 > 覆盖跨宿主抽象与总览（宿主一览、三条不对称性、加宿主流程、命中统计与排序）。
 > JSONL 五宿主详表与解析契约在 req:backend/memory-hosts-jsonl，SQLite 三宿主详表在
-> req:backend/memory-hosts-sqlite；SQLite 的校验矩阵、反例与必测项在 req:backend/sqlite-reader，
-> 本文只留指针。
+> req:backend/memory-hosts-sqlite；SQLite 的**签名、校验矩阵、反例与必测项**在
+> req:backend/sqlite-reader，实现侧判据（三条策略、DSN 转义、写禁令）留在本文 `#sqlite-reader`。
 > 不覆盖：JS 语义原语本身（见 req:backend/jscompat-primitives）、注入链与会话上下文编译
 > （见 req:backend/injection-chain）。
 
@@ -138,6 +138,10 @@ req:backend/memory-hosts-jsonl#jsonl-parsing。
 
 ## SQLite 只读读取器 {#sqlite-reader}
 
+> 签名（`sqlite.go` 的类型与函数表）在 req:backend/sqlite-reader#signatures，校验矩阵、反例与必测项
+> 也在该文件。本节只留**实现侧的判据与理由**——单独拆出去时与签名分家，正会让「这个函数为什么必须
+> 这样写」和「它的签名长什么样」相隔两个文件。
+
 ### 三条策略（`sqlite.go:3-28`）
 
 **前提事实**：四个平台的会话库是 SQLite 且都跑 WAL、通常**还开着写连接**。
@@ -154,7 +158,7 @@ req:backend/memory-hosts-jsonl#jsonl-parsing。
 **唯一能力落差**：源库目录不可写且无 `-shm` 时，只读连接无法自建 `-shm` 从而读不了 WAL（上游
 进程内重放没这个限制）→ `openViaTempCopy`（`sqlite.go:323`）兜底，**只复制、绝不回写**。
 
-### DSN 与转义（`sqliteReadOnlyDSN`，`sqlite.go:203`）
+### DSN 与转义（`sqliteReadOnlyDSN`，签名见 req:backend/sqlite-reader#signatures）
 
 ```go
 var sqliteDSNEscaper = strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23")
@@ -181,7 +185,7 @@ func sqliteReadOnlyDSN(mainPath string) string {
 `(size, mtimeMs, ctimeMs, dev, ino)`：Go 没有可移植 ctime，但 `os.SameFile` 覆盖了「文件被同名
 替换」这一类，**比单纯比 size+mtime 更严**。
 
-`OpenSQLiteReadOnly`（`sqlite.go:216`）：
+`OpenSQLiteReadOnly`（签名见 req:backend/sqlite-reader#signatures）：
 
 1. 取主库指纹 → `size < 100` 拒（不是 SQLite 库的最小尺寸）
 2. 验头（`validateSQLiteHeader`：魔数 `SQLite format 3` + 页大小）

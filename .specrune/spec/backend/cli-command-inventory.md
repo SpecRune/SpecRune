@@ -61,7 +61,7 @@ popen 的那个子进程（见 [ipc-protocol.md](./ipc-protocol.md)）。
 | `context` | — | `cmdContext`（含 `compile` 子命令） |
 | `inject` | — | `cmdInject` |
 | `hook-serve` | — | `cmdHookServe` |
-| `hook-claude` | — | `cmdHookClaude` |
+| `hook-claude` | — | `cmdHookClaude`（`cli.go:100`；裸帮助检查在 case 内先于 `cmdHookClaude`，见下表「先于 `parseArgs` 的裸检查」） |
 | `codex-hook` | — | `cmdCodexHook` |
 | `import` | — | `cmdImport` |
 | `packages` | — | `cmdPackages` |
