@@ -11,7 +11,62 @@
 | | native | tdd |
 |---|---|---|
 | 构造函数 | `DefaultWorkflowMD()`（`scaffold.go:141`） | `tddWorkflowMD()`（`workflowtemplates.go:71`） |
+| 来源文件 | `core/internal/trellis/scaffold.go` **8**、安装副本 `.specrune/workflow.md` **8** | `core/internal/trellis/workflowtemplates.go` **6** |
 | 状态块数 | **8**（含 2 个 `*-inline`） | **6**（无 `*-inline`） |
+| 字符串字面量 | 需要拼接转义 | 全文件 `~~~`，不含反引号字符，是干净的 Go 原始字符串 |
+
+三处副本的权威块数、计数命令与 `has-count` 断言见
+req:backend/workflow-templates#workflow-block-counts。
+
+### 三处副本的块数与计数纪律 {#workflow-block-counts}
+
+**权威数字**（2026-10-21 实测，命令见下）：
+
+| 副本 | 块数 | 含 `*-inline` |
+|---|---|---|
+| `scaffold.go` 的 `DefaultWorkflowMD()`（native） | **8** | 是（`planning-inline` / `in_progress-inline`） |
+| 安装副本 `.specrune/workflow.md`（native 生成物） | **8** | 是 |
+| `workflowtemplates.go` 的 `tddWorkflowMD()`（tdd） | **6** | 否 |
+
+**数块不能数行。** 字面量 `[workflow-state:*]` 在模板里以三种形态出现，**只有行首开块行算一个块**：
+
+| 形态 | 计不计 | 例 |
+|---|---|---|
+| **开块**（行首） | **计** | 行首 `` `[workflow-state:<状态>]` `` |
+| **闭块** | 不计 | `[/workflow-state:<状态>]` |
+| **正文引用**（行内代码） | 不计 | 讲「面包屑会落到哪个状态」的 `` `[workflow-state:planning]` `` |
+
+不带行首锚点的 `rg -c` 会把后两种一起算上，实测得到 **12 / 10 / 11**（按上表顺序：
+scaffold.go / 安装副本 / tdd 模板）——那是「含前缀的行数」，不是块数。**两者没有固定倍数关系**：
+闭块数恒等于开块数，正文引用数则随模板措辞漂移，所以「行数 ÷ 2」也不是判据。规格里曾据此写出
+6 / 4 与 7 两组错误数字。**判据只能是行首开块行**：
+
+```bash
+cd core && rg -n '^\[workflow-state:[a-z_-]+' internal/trellis/scaffold.go \
+  ../.specrune/workflow.md internal/trellis/workflowtemplates.go
+```
+
+三个文件的命中数按上表顺序（scaffold.go / 安装副本 / tdd 模板）依次为 **8 / 8 / 6**。
+
+**为什么单列成契约**：这份表被 `ValidateWorkflow`、`.specrune/spec/backend/disk-format.md` 的
+占位符契约与 req:consistency#breadcrumb-routing 的块级断言同时引用。三处数字不一致时，读取方
+无从判断哪个是真值——这正是本节存在的理由。
+
+**守护是三条 `has-count` 断言**（判据见 req:spec-assertion#spec-assertion）：每个文件里
+`[workflow-state:no_task]` 的**非重叠出现次数**必须恰为 1。三条断言一起钉住三处副本都恰好
+含一个 `no_task` 开块——**只断言上表的「块数」没有意义**：本节正文自己就写着 `no_task` 与
+「8 / 8 / 6」，任何拿块数当字面量的断言都会数到规格文本自己，永远为真。
+
+```assert
+has-count core/internal/trellis/scaffold.go [workflow-state:no_task] 1
+has-count core/internal/trellis/workflowtemplates.go [workflow-state:no_task] 1
+has-count .specrune/workflow.md [workflow-state:no_task] 1
+```
+
+`has-count` 数的是**整文件字节里的非重叠子串**，没有「行首锚点」概念，因而数不了开块行
+（闭块与正文引用它一并算上）。这也说明上面那条 `rg -n '^\[workflow-state:…'` 只能手工复跑、
+无法写成断言：**块数的自动化守护仍缺**，不是靠这三条补上的。
+
 | 字符串字面量 | 需要拼接转义 | 全文件 `~~~`，不含反引号字符，是干净的 Go 原始字符串 |
 
 **模板切换契约**（`workflowtemplates.go:9-13`）：native 写入后**必须刷新哈希**；非 native 写入后

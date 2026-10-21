@@ -71,10 +71,16 @@
 | `task finish` | → `completed`（对 `canceled` 拒绝并报错） | 缺失时才写今天 | 保留绑定（清理由 `archive` 负责） |
 | `task archive` | → `completed`（`canceled` 保持原状） | → 今天，**已有值则不覆盖**（req:task-lifecycle#terminal-state-done-merge 追记） | 清全部指向该任务的指针 |
 | `task set-status` | 四值之一（`done` 并入 `completed`） | 终态→缺失时才写今天；非终态与 `canceled`→空 | 仅 `canceled` 清全部指针（走收窄后的 `IsUnboundStatus`） |
-| `task start` | 仅 `planning` → `in_progress` | 不改 | 绑定本会话 |
+| `task start` | `planning` 与 `canceled` → `in_progress`（后者自动追加留痕） | 不改 | 绑定本会话 |
 
-- `task start` 行为不变：对非 `planning` 状态不改写 status（与上游一致）。
-  **终态任务的重启路径**是先 `set-status <任务> in_progress`，再 `task start`。
+- `task start` 对**其它**状态不改写 status（与上游一致）。**`canceled` 的捡回是唯一例外**：单跑
+  `task start` 即把状态翻回 `in_progress` 并往 `notes` 追加 `- [YYYY-MM-DD] 从 canceled 捡回`
+  （req:task-workflow#start-revives-contract R1/R2）。
+- **重启路径按目标状态分两种**：`canceled` **不需要** `set-status`，直接 `task start`——
+  这正是回收窄前那条「先 `set-status … in_progress` 再 `task start`」组合的取代者。
+  `completed` 尚无捡回分支，仍需先 `set-status <任务> in_progress` 再 `task start`；它是
+  折中路径而非契约的一部分（`set-status` 不绑指针，单跑后面包屑仍落 `no_task`），
+  要不要把 `completed` 也纳入捡回另开任务裁决。
 - `task finish` 转 `completed` 并**保留**绑定；两段式收尾（`finish` 留指针 → `archive` 清指针并移目录）
   是新契约（req:task-lifecycle#terminal-state-done-merge、req:task-lifecycle#terminal-contract）。
 - 同步 req:cli-contract#cli-self-discovery-contract 自发现：`taskSubcommands` 与组帮助、顶层 usage 任务段同时加入 `set-status`。
@@ -85,7 +91,8 @@
 - 不做 did-you-mean / 编辑距离近似建议（req:cli-contract#cli-discovery-non-goals 已排除，同一理由：清单与参数形态
   本身就是最短纠错路径）；
 - 不做状态转移图校验；
-- 不改 `task start` / `task finish` 的行为，不改 workflow.md 模板；
+- **不改 `task finish` 的行为，不新增 `task start` 的入口**——`canceled` 捡回已在
+  req:task-workflow#start-revives-contract 落地，本节只描述它、不重新定义；不改 workflow.md 模板；
 - 本命令纯进程内、不新增任何跨进程方法面；不迁移存量任务数据。
 
 ### 守护机制 {#set-status-guard}

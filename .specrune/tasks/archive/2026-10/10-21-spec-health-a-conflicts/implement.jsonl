@@ -1,0 +1,3 @@
+{"file":".specrune/spec/requirements/task-workflow.md","reason":"R1 捡回契约与 R4 canceled 块改写的现状"}
+{"file":".specrune/spec/requirements/task-lifecycle.md","reason":"cancel-contract / terminal-contract 的谓词与归档判据"}
+{"file":".specrune/spec/backend/disk-format.md","reason":"task.json 状态谓词与 archived completedAt 的现行判据"}
