@@ -1,0 +1,2 @@
+{"file":".specrune/spec/requirements/task-workflow.md","reason":"核对 R1/R4 与 task-set-status 的 task start 行是否一致"}
+{"file":".specrune/spec/requirements/consistency.md","reason":"R5 canceled 块需加取代指针"}
