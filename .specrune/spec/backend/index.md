@@ -152,10 +152,10 @@ JS 语义原语 → `jscompat-primitives.md`。
 8. **含样式的输出必须经 `internal/ui` 的 `Env`**，业务代码不得手写 ANSI 转义，
    也不得 `fmt.Print` 到原始流——降级剥离发生在出口处，绕过它就会把转义序列
    漏进管道。**`--json` 绕过 ui 是纪律不是机制**：没有运行时强制，
-   全包 33 处 `boolFlag("json")`（30 处出口检查点 + 3 处非出口读法）靠每个
-   命令在分支里自己 `return`——**现已由测试锁逐条锁住**（2026-10-06）：
-   `json_style_test.go` 表驱动真跑命令断言实际输出零 ANSI，AST 双向比对
-   锁住表与源码（json 测试锁见 req:backend/cli-command-surface#json-bypass-discipline）。
+   全包每一处 `boolFlag("json")` 都靠命令在分支里自己 `return`——**现已由测试锁
+   逐条锁住**（2026-10-06）：`json_style_test.go` 表驱动真跑命令断言实际输出零 ANSI，
+   AST 双向比对锁住表与源码。**现状处数与出处只记在一处**：
+   req:backend/cli-command-surface#json-bypass-discipline。
 9. **退出码是这个工具对 agent 的唯一机器可读契约**：`2` = 用法有误、
    `1` = 执行 / 环境失败、`0` = 成功。用法校验**必须在 `requireRepo` 之前**
    （顺序反了，agent 会先 `cd` 再重试一轮）。凡带 `--json` 的命令，
