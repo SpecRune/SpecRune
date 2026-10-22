@@ -12,7 +12,7 @@
   "assignee": "Jia Sui",
   "createdAt": "2026-10-22",
   "completedAt": "2026-10-22",
-  "branch": "master",
+  "branch": "feature/manifest-self-heal",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
