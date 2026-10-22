@@ -264,14 +264,20 @@ func TestDoctorCodexDetection(t *testing.T) {
 			}
 		})
 	}
+	// 写出 hooks.json 即建出 .codex/，ConfiguredPlatforms 据目录判为已配置 Codex，
+	// 因此这里走的是「已安装」分支而非 req:subagents#codex-install-preflight 的静默跳过：
+	// 结构非法与 PATH 缺失都要报 error。
 	for _, raw := range []string{"", "{", `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo user"}]}]}}`, `{"hooks":{"SessionStart":[{"hooks":[{"command":"/bin/specrune codex-hook"}]}]}}`} {
 		t.Run("user-only/"+raw, func(t *testing.T) {
-			t.Setenv("PATH", t.TempDir())
 			root := t.TempDir()
 			writeDoctorCodexFile(t, root, codexplatform.HooksPath, raw)
+			t.Setenv("PATH", t.TempDir())
 			res, err := Doctor(root, false)
-			if err != nil || !res.OK() || len(res.Warnings) != 0 {
-				t.Fatalf("user-owned config must stay quiet: %+v %v", res, err)
+			if err != nil || res.OK() || len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "Codex /hooks") {
+				t.Fatalf("installed but user-shaped hooks must report statically: %+v %v", res, err)
+			}
+			if !strings.Contains(strings.Join(res.Errors, "\n"), "当前 PATH 找不到可执行的 specrune") {
+				t.Fatalf("PATH failure missing: %+v", res)
 			}
 		})
 	}
