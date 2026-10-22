@@ -251,6 +251,10 @@ func (codexPlatform) DefaultOn() bool     { return false }
 func (codexPlatform) DisplayName() string { return "Codex" }
 func (codexPlatform) ConfigDir() string   { return codexplatform.PlatformDir }
 
+// ConfigDirImpliesInstalled：init 必建 .codex/，目录在即说明本工具装过它
+// （req:backend/storage-guidelines#platform-detection）。
+func (codexPlatform) ConfigDirImpliesInstalled() bool { return true }
+
 func (codexPlatform) Install(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
 	res, err := InstallCodexPlatform(repoRoot, force, recorder)
 	if err != nil {

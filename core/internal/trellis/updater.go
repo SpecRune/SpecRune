@@ -68,6 +68,20 @@ type ChangeAnalysis struct {
 // skipPaths 是 `update.skip` 列表：调用方已用它过滤过 templates，而差集报告需要它来区分
 // 「被 skip 排除」与「不再分发」——两者在 templates 里长得一模一样。
 func AnalyzeChanges(cwd string, hashes TemplateHashes, templates map[string]string, skipPaths []string) (*ChangeAnalysis, error) {
+	return analyzeChanges(cwd, hashes, true, templates, skipPaths)
+}
+
+// AnalyzeChangesUnverified 是「清单不可信」形态的分析。
+//
+// 与 AnalyzeChanges 的唯一区别：磁盘上缺失的路径一律判 New（补齐），不产生
+// ChangeUserDeleted。理由见 req:backend/storage-guidelines#manifest-read-states：
+// 「清单登记过、磁盘没了」这个结论需要清单作证据，清单不可用时没有证据，把缺失
+// 读成用户删除就是本缺陷反向的另一半。
+func AnalyzeChangesUnverified(cwd string, hashes TemplateHashes, templates map[string]string, skipPaths []string) (*ChangeAnalysis, error) {
+	return analyzeChanges(cwd, hashes, false, templates, skipPaths)
+}
+
+func analyzeChanges(cwd string, hashes TemplateHashes, trustManifest bool, templates map[string]string, skipPaths []string) (*ChangeAnalysis, error) {
 	result := &ChangeAnalysis{Protected: append([]string(nil), ProtectedPaths...)}
 
 	paths := make([]string, 0, len(templates))
@@ -89,7 +103,7 @@ func AnalyzeChanges(cwd string, hashes TemplateHashes, templates map[string]stri
 		raw, err := os.ReadFile(absPath)
 		if err != nil {
 			if os.IsNotExist(err) {
-				if hashes[relativePath] != "" {
+				if trustManifest && hashes[relativePath] != "" {
 					// 我们装过、用户删了。重建等于把用户明确表达过的意图再抹掉一次。
 					change.Status = ChangeUserDeleted
 					result.UserDeleted = append(result.UserDeleted, change)

@@ -1,0 +1,3 @@
+{"file":"../.specrune/spec/requirements/scope.md","reason":"清单与模板集合差集、剪枝/分析先后、只报告不自动清理的边界"}
+{"file":"../.specrune/spec/backend/storage-guidelines.md","reason":"模板与清单的落盘格式与 schema 版本"}
+{"file":"../.specrune/spec/backend/platform-registry.md","reason":"平台注册表派生面、共享技能归属 PlatformShared"}

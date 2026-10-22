@@ -265,3 +265,45 @@ update 判成模板升级、静默覆盖——这是本组缺陷里最贵的一�
 - 模板内容有 hash 登记（`trellis/templatehash.go`，文件 `.template-hashes.json`，
   `hashesSchemaVersion = 2`），update 靠它做三向合并——改模板落盘格式先动这里。
 - 新增落盘文件必须登记进清单（manifest），否则 uninstall / ablate 留孤儿。
+
+## 清单读取的三态：不可用 ≠ 空 {#manifest-read-states}
+
+清单有两个读者，对「读不到」的解释方向相反：**空清单对 uninstall 是安全信号**（没有
+unlink 授权），**对 update / 装配判定是危险信号**（会被读成「本工具没装任何东西」）。
+把它压成同一个空表，等于让危险的方向假扮成安全的方向。
+
+契约：
+
+1. `LoadManifest` 必须返回可观测的三态：`ManifestOK` / `ManifestAbsent`（文件不存在）/
+   `ManifestCorrupt`（存在但 JSON 非法或 `__version != hashesSchemaVersion`）。
+   「存在但解析不了」不得降级成「不存在」。
+2. **消费者必须显式选择失效语义**，不得依赖空表：
+   - uninstall / ablate：`Absent` / `Corrupt` 一律拒绝执行并要求先跑 `update`
+     （现状已是此行为，见 `cmdUninstall` / `cmdAblate` 的空表闸门）；
+   - update：`Corrupt` 下**不得**产生 `ChangeUserDeleted`——「清单登记过、磁盘没了」
+     这个结论需要清单作为证据，清单不可用时没有证据。撞不上的文件进冲突队列（保守），
+     磁盘上缺失的文件判 `New` 补齐；
+   - `.specrune/workflow.md` 的改动判定（`workflowModified`）：三态下都是「没有基线
+     ⇒ 不算改动」，与现状一致。
+3. 旧扁平格式（无 `__version`）按 `Corrupt` 报，不再静默丢弃——它同样是「存在但不是
+   我能懂的清单」，静默丢弃正是本缺陷的成因。
+4. `update` 在 `Corrupt` 下重建清单前必须留下备份，并在输出中点明这件事；不给出提示的
+   重建等于让用户无法解释随后出现的冲突队列。
+
+## 平台装配判定的双依据 {#platform-detection}
+
+「哪些平台已装配」的判据原先只有一条：清单里有该平台的模板键。这让**清单本身成为
+装配状态的唯一存储**，于是清单缺条目就等于「平台没装」，连带的后果是 `UpdateTemplateSet`
+把该平台的模板（含共享技能）整批排除，缺失文件永远补不回来。
+
+契约：
+
+1. 判据是**析取**：清单登记过该平台 **或** 磁盘上存在该平台的 `ConfigDir()`。
+   新增依据的理由是 `ConfigDir()` 是本工具 `init` 时必然创建的目录，用户自建同名目录的
+   概率远低于「清单缺一条」的概率；而认领的净效果受第 3 条约束。
+2. 共享技能根 `.agents/skills/` 归属 `PlatformShared`，只在「任一真实平台已装配」时纳入
+   ——保持 req:backend/platform-registry 第 4 条不变。
+3. **删除面不受影响**：`BuildManagedRemovalPlan` 仍只删清单里登记过的路径。装配判定
+   放宽只影响 update 会纳管哪些模板，不放宽 uninstall / ablate 的 unlink 授权。
+4. 该判据必须只读磁盘与注册表，**不得读清单内容以外的进程内状态**——`UpdateTemplateSet`
+   与剪枝守卫共用它，两处漂移的后果就是本缺陷本身。
