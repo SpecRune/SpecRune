@@ -226,13 +226,27 @@ func (a *App) cmdUpdate(args []string) error {
 		fmt.Fprintln(a.Stdout, "已设置 --allow-downgrade，继续降级。")
 	}
 
-	hashes := trellis.LoadHashes(root)
+	// 三态读清单：损坏必须与「空」分开（req:backend/storage-guidelines#manifest-read-states）。
+	// 损坏时既不产生「被你删除」，也不剪枝——剪枝要按模板表认领，而模板表本身
+	// 就依赖清单判定装配状态，拿一份读不懂的清单当地基只会把错误放大。
+	hashes, manifestState := trellis.LoadManifest(root)
+	manifestTrusted := manifestState == trellis.ManifestOK
 	isFirstHashTracking := len(hashes) == 0
+	if !manifestTrusted && manifestState == trellis.ManifestCorrupt {
+		fmt.Fprintln(a.Stdout, "清单不可用：.specrune/.template-hashes.json 存在但已损坏（非法 JSON 或非 v2 schema）。")
+		fmt.Fprintln(a.Stdout, "  本次按「没有基线」处理：缺失的受管文件会被补齐，内容对不上的会进冲突队列，")
+		fmt.Fprintln(a.Stdout, "  但不会有任何文件被判成「被你删除」。清单将在本次更新后按磁盘实际内容重建。")
+		fmt.Fprintln(a.Stdout)
+	}
 
 	// 清单自愈：剪掉当前平台模板表不认领的条目。
-	prune, perr := trellis.PruneOrphanManifestKeys(root, hashes, trellis.PruneOptions{Persist: new(!dryRun)})
-	if perr != nil {
-		return perr
+	prune := trellis.PruneResult{Hashes: hashes}
+	if manifestTrusted {
+		var perr error
+		prune, perr = trellis.PruneOrphanManifestKeys(root, hashes, trellis.PruneOptions{Persist: new(!dryRun)})
+		if perr != nil {
+			return perr
+		}
 	}
 	if len(prune.Pruned) > 0 {
 		hashes = prune.Hashes
@@ -304,6 +318,9 @@ func (a *App) cmdUpdate(args []string) error {
 	}
 
 	changes, cerr := trellis.AnalyzeChanges(root, hashes, templates, skipPaths)
+	if !manifestTrusted {
+		changes, cerr = trellis.AnalyzeChangesUnverified(root, hashes, templates, skipPaths)
+	}
 	if cerr != nil {
 		return cerr
 	}

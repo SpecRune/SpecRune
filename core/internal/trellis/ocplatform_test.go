@@ -172,13 +172,18 @@ func TestConfiguredPlatformsDetectsOpencode(t *testing.T) {
 			t.Fatalf("OpenCode-only 项目未认领共享技能路径 %s", p)
 		}
 	}
-	// 判据是清单条目而不是目录存在：用户手工 mkdir 的目录不算我们装的。
+	// 判据是析取：清单条目 **或** 平台 ConfigDir 存在（req:backend/storage-guidelines#platform-detection）。
+	// 只看清单曾让「清单缺一条」等于「平台没装」，连带把该平台的模板整批排除，
+	// 缺失文件永远补不回来。认领放宽不放宽删除面——删的仍只是清单里登记过的路径。
 	empty := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(empty, ocplatform.PlatformDir, "plugins"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if ConfiguredPlatforms(empty)["opencode"] {
-		t.Fatal("只有目录而没有清单条目时不应判定为已装配")
+	if !ConfiguredPlatforms(empty)["opencode"] {
+		t.Fatal("平台上存在 ConfigDir 时应判定为已装配")
+	}
+	if ConfiguredPlatforms(t.TempDir())["opencode"] {
+		t.Fatal("目录与清单条目都缺席时不应判定为已装配")
 	}
 }
 
