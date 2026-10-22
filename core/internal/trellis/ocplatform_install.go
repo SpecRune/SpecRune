@@ -89,6 +89,10 @@ func (ocPlatform) DefaultOn() bool     { return true }
 func (ocPlatform) DisplayName() string { return "OpenCode v2" }
 func (ocPlatform) ConfigDir() string   { return ocplatform.PlatformDir }
 
+// ConfigDirImpliesInstalled：init 必建 .opencode/，目录在即说明本工具装过它
+// （req:backend/storage-guidelines#platform-detection）。
+func (ocPlatform) ConfigDirImpliesInstalled() bool { return true }
+
 func (ocPlatform) Install(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
 	return InstallOpencodePlatform(repoRoot, force, recorder)
 }

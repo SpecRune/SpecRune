@@ -288,6 +288,10 @@ func (piPlatform) DefaultOn() bool     { return true }
 func (piPlatform) DisplayName() string { return "Pi Agent" }
 func (piPlatform) ConfigDir() string   { return PiConfigDir }
 
+// ConfigDirImpliesInstalled：init 必建 .pi/，目录在即说明本工具装过它
+// （req:backend/storage-guidelines#platform-detection）。
+func (piPlatform) ConfigDirImpliesInstalled() bool { return true }
+
 func (piPlatform) Install(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
 	return InstallPiPlatform(repoRoot, force, recorder)
 }
