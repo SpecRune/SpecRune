@@ -58,6 +58,25 @@ type HomeManagedFileProvider interface {
 	HomeManagedFiles() []HomeManagedFile
 }
 
+// DirImpliesInstalled 是 Platform 的可选能力接口：ConfigDir 存在即说明本工具装过它。
+//
+// 只对「init 必建该目录」的平台成立（opencode / pi / claude / codex）。不实现的平台
+// （当前仅 dsh）只认清单——dsh 的项目足迹为零，`.dsh/` 是中立化之前的历史落位，
+// 迁移摘键后目录往往还在，拿它当证据会把已迁走的文件重新认领回项目
+// （req:backend/storage-guidelines#platform-detection）。
+//
+// 刻意不做成主接口方法：不认这条判据的平台本来就少，加进主接口等于给每个 adapter
+// 一份 false 样板。
+type DirImpliesInstalled interface {
+	ConfigDirImpliesInstalled() bool
+}
+
+// configDirImpliesInstalled 查询平台的目录判据；未实现该能力的平台返回 false。
+func configDirImpliesInstalled(p Platform) bool {
+	d, ok := p.(DirImpliesInstalled)
+	return ok && d.ConfigDirImpliesInstalled()
+}
+
 // HomeManagedFiles 收集全部平台申报的家目录受管文件（ID 字典序）。
 func HomeManagedFiles() []HomeManagedFile {
 	var out []HomeManagedFile

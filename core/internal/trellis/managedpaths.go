@@ -181,15 +181,22 @@ func PlatformOfTemplate(posixPath string) string {
 	return ""
 }
 
-// ConfiguredPlatforms 探测当前项目已装配的平台。
+// ConfiguredPlatforms 探测当前项目认领了哪些平台。
 //
-// 判据是「清单里有该平台的模板条目」，而不是「该平台的目录存在」。目录可能
-// 早于本工具就存在（用户自己的 Pi / OpenCode / Claude Code / Codex 配置），只看目录会把用户配置
-// 当成我们装的，于是 update 往里铺模板、uninstall 把它删掉。
+// 判据是**析取**（req:backend/storage-guidelines#platform-detection）：
+//
+//   - 清单里有该平台的模板条目——最精确，说明本工具确实写过它；
+//   - 或磁盘上存在该平台的 ConfigDir——本工具 init 时必然创建的目录。
+//
+// 只看清单曾是唯一判据，于是清单缺一条就等于「平台没装」，而 UpdateTemplateSet
+// 会因此把该平台的模板（含共享技能）整批排除，缺失文件永远补不回来；清单整份
+// 损坏时更是全平台失配，update 退化成只认领 config.yaml / workflow.md。
+//
+// 加磁盘依据不会放宽删除面：BuildManagedRemovalPlan 仍只删清单里登记过的路径，
+// 多认领只影响「update 会纳管哪些模板」。
 //
 // 返回的 map 里额外带一个 PlatformShared：共享技能不属于任何单一平台，只要
-// 项目装过任一平台就随它一起纳入；只剩共享条目（平台文件被手工删过）时也认，
-// 否则 update 会停止更新它们。
+// 项目装过任一平台就随它一起纳入。
 func ConfiguredPlatforms(cwd string) map[string]bool {
 	out := map[string]bool{}
 	hashes := LoadHashes(cwd)
@@ -201,8 +208,15 @@ func ConfiguredPlatforms(cwd string) map[string]bool {
 			out[owner] = true
 		}
 	}
-	// 任一平台已装配，共享技能就随它一起纳入；只剩共享条目（平台文件被
-	// 手工删过）时也认，否则 update 会停止更新它们。
+	for _, p := range platformRegistry {
+		if !configDirImpliesInstalled(p) {
+			continue
+		}
+		if isDir(filepath.Join(cwd, filepath.FromSlash(p.ConfigDir()))) {
+			out[p.ID()] = true
+		}
+	}
+	// 任一平台已装配，共享技能就随它一起纳入。
 	platformConfigured := false
 	for _, p := range platformRegistry {
 		if out[p.ID()] {
@@ -214,6 +228,12 @@ func ConfiguredPlatforms(cwd string) map[string]bool {
 		out[PlatformShared] = true
 	}
 	return out
+}
+
+// isDir 报告路径是否是已存在的目录。
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
 }
 
 // PlatformInfo 是 `platforms` 命令展示的一条平台信息。

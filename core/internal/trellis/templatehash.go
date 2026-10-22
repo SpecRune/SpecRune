@@ -55,32 +55,66 @@ func HashesPath(cwd string) string {
 	return filepath.Join(cwd, DirWorkflow, FileHashes)
 }
 
-// LoadHashes 读取清单。
+// ManifestState 是清单的读取状态。
 //
-// 返回空表（而非错误）的情形：文件不存在、JSON 非法、旧扁平格式、形状不符。
-// 「读不到」与「清单是空的」对调用方是同一件事——都意味着「本次还没有任何
-// 所有权记录」，而 update 会自己重建它。
-func LoadHashes(cwd string) TemplateHashes {
+// 「不可用」必须与「空」分开：空清单对 uninstall 是安全信号（没有 unlink 授权），
+// 对 update 却是危险信号（会被读成「本工具没装任何东西」）。压成同一个空表，
+// 等于让危险的方向假扮成安全的方向（req:backend/storage-guidelines#manifest-read-states）。
+type ManifestState int
+
+const (
+	// ManifestOK 表示清单读到了、schema 也对。
+	ManifestOK ManifestState = iota
+	// ManifestAbsent 表示清单文件不存在：首次 init 之前，或用户删了它。
+	ManifestAbsent
+	// ManifestCorrupt 表示文件存在但不合 v2 schema：JSON 非法、形状不符、
+	// 或是没有 `__version` 的旧扁平格式。「存在但读不懂」不是「不存在」。
+	ManifestCorrupt
+)
+
+// LoadManifest 读取清单并返回三态。
+//
+// 所有需要区分失效语义的调用方用它；只有「空表就够」的调用方继续用 LoadHashes
+// （见该函数的注释——它把三态压成空表，仅供不需要区分的场景）。
+func LoadManifest(cwd string) (TemplateHashes, ManifestState) {
 	raw, err := os.ReadFile(HashesPath(cwd))
 	if err != nil {
-		return TemplateHashes{}
+		if os.IsNotExist(err) {
+			return TemplateHashes{}, ManifestAbsent
+		}
+		// 读不了（权限等）与读不懂同等对待：都不足以支撑「清单登记过」这个结论。
+		return TemplateHashes{}, ManifestCorrupt
 	}
 	var parsed struct {
 		Version float64        `json:"__version"`
 		Hashes  TemplateHashes `json:"hashes"`
 	}
 	if json.Unmarshal(raw, &parsed) != nil {
-		return TemplateHashes{}
+		return TemplateHashes{}, ManifestCorrupt
 	}
 	if int(parsed.Version) != hashesSchemaVersion || parsed.Hashes == nil {
-		return TemplateHashes{}
+		return TemplateHashes{}, ManifestCorrupt
 	}
 	// 防御：即便某个写入方漏了归一化，这里再强制一次。
 	out := TemplateHashes{}
 	for k, v := range parsed.Hashes {
 		out[toPosixPath(k)] = v
 	}
-	return out
+	return out, ManifestOK
+}
+
+// LoadHashes 读取清单。
+//
+// 返回空表（而非错误）的情形：文件不存在、JSON 非法、旧扁平格式、形状不符。
+// 「读不到」与「清单是空的」对**部分**调用方是同一件事：uninstall / ablate 拿到空表
+// 就拒绝执行，workflowModified 拿到空表就认为「没有基线、不算改动」。这两类调用
+// 的直接后果都是「更保守」，不会误删也不会误覆盖。
+//
+// 需要区分失效语义的调用方（update 的三向合并、平台装配判定）必须改用
+// LoadManifest——对它们来说空表意味着「什么都能补」，那是反向的失效。
+func LoadHashes(cwd string) TemplateHashes {
+	hashes, _ := LoadManifest(cwd)
+	return hashes
 }
 
 // SaveHashes 原子写入清单（恒为 v2 schema、POSIX 键）。

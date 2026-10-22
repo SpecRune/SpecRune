@@ -380,6 +380,10 @@ func (ccPlatform) DefaultOn() bool     { return true }
 func (ccPlatform) DisplayName() string { return "Claude Code" }
 func (ccPlatform) ConfigDir() string   { return ccplatform.PlatformDir }
 
+// ConfigDirImpliesInstalled：init 必建 .claude/，目录在即说明本工具装过它
+// （req:backend/storage-guidelines#platform-detection）。
+func (ccPlatform) ConfigDirImpliesInstalled() bool { return true }
+
 func (ccPlatform) Install(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
 	return InstallClaudePlatform(repoRoot, force, recorder)
 }
