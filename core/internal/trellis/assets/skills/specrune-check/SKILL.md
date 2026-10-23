@@ -40,7 +40,8 @@ in; no suppressed warnings or type-safety bypasses.
 changed behavior → existing tests updated.
 
 **Spec sync** — if this change taught something non-obvious, load
-`specrune-update-spec`.
+`specrune-update-spec`. The wrap-up itself (record the session, then archive)
+belongs to `specrune-finish-work`, not here.
 
 **Scope discipline** — no tidying the task did not require, no abstraction or
 extension point for a case that does not exist, no fallback for a state that
