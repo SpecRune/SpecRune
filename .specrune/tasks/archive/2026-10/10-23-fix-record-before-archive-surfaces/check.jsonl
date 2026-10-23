@@ -1,0 +1,2 @@
+{"file":".specrune/spec/requirements/sessions-memory.md","reason":"会话记录的写侧契约：task 字段靠活跃任务指针解析，归档清指针"}
+{"file":".specrune/spec/requirements/consistency.md","reason":"流程表面之间一致性契约与守护形态的判断依据"}

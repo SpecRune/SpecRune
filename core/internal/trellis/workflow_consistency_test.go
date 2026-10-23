@@ -251,8 +251,9 @@ func stepIDExists(content, id string) bool {
 // 成功、命令退出码 0，没有任何报错。实测：2026-10-08 之后自己写的记录
 // `task` 全空，此前迁移来的全有值——切换点正是新收尾顺序落地那天。
 //
-// 三份文本同批断言：模板（新建走它）与两处安装副本（存量走它们），
-// 只改一处就是两种行为。
+// 样本集是**按表面类别**枚举的受管文本（见 recapSurfaces）：14b02ad 只改了
+// 文本没扩样本集，于是同一类漏法在技能、spec、生成物里各漏一处且全绿，
+// 这正是本测试从「三份 finish-work」扩到全表面的原因。
 func TestFinishWorkRecordsBeforeArchive(t *testing.T) {
 	copies := map[string]string{"模板": commandAsset(t, "finish-work")}
 	for rel, label := range map[string]string{
@@ -268,18 +269,235 @@ func TestFinishWorkRecordsBeforeArchive(t *testing.T) {
 
 	for label, body := range copies {
 		t.Run(label, func(t *testing.T) {
-			record := strings.Index(body, "specrune session record")
-			archive := strings.Index(body, "specrune task archive")
-			if record < 0 || archive < 0 {
-				t.Fatalf("找不到两条命令（record=%d archive=%d）:\n%s", record, archive, body)
-			}
-			if record > archive {
-				t.Errorf("归档排在记录之前：archive@%d 早于 record@%d。\n"+
-					"归档清掉指向该任务的会话指针，记录写入时已解析不到活跃任务，"+
-					"落盘的 `task:` 恒为空且命令仍退出码 0。", archive, record)
-			}
+			assertRecordsBeforeArchive(t, body)
 		})
 	}
+}
+
+// assertRecordsBeforeArchive 是顺序不变量本身：record 下标必须小于 archive。
+//
+// 命令有两种写法：一条命令（`specrune session record` / `specrune task archive`）
+// 或它提交的 chore 标题（`chore: record session` / `chore(task): archive …`）。
+// 两种都接受，取先出现者——否则 spec 段落用 chore 写法时会被判成「找不到命令」。
+//
+// 只在调用方已把文本收窄到「确实在描述收尾顺序」的范围内时才适用——
+// 全仓 grep 会把「归档清指针」这类**解释性讨论**误判成顺序声明。
+func assertRecordsBeforeArchive(t *testing.T, body string) {
+	t.Helper()
+	record := firstIndex(body, "specrune session record", "chore: record session")
+	archive := firstIndex(body, "specrune task archive", "chore(task): archive")
+	if record < 0 || archive < 0 {
+		t.Fatalf("找不到两条命令（record=%d archive=%d）:\n%s", record, archive, body)
+	}
+	if record > archive {
+		t.Errorf("归档排在记录之前：archive@%d 早于 record@%d。\n"+
+			"归档清掉指向该任务的会话指针，记录写入时已解析不到活跃任务，"+
+			"落盘的 `task:` 恒为空且命令仍退出码 0。", archive, record)
+	}
+}
+
+// firstIndex 返回 needles 中最先出现者的下标；全不出现返回 -1。
+func firstIndex(body string, needles ...string) int {
+	best := -1
+	for _, n := range needles {
+		if i := strings.Index(body, n); i >= 0 && (best < 0 || i < best) {
+			best = i
+		}
+	}
+	return best
+}
+
+// readRepoFileOrEmpty 读仓库根相对的文件；不存在时返回空串，由调用方决定是跳过还是判红。
+//
+// 不与「跳过」合并：跳过是对单个子测试的处置，而「样本集体消失」必须是红——
+// 全部样本都缺席时，逐个 t.Skip 会让整个守护静默变绿，守护看起来还在、实际
+// 从未跑过。空串让调用方保留这个区分。
+func readRepoFileOrEmpty(parts ...string) (string, bool) {
+	rel := filepath.Join(append([]string{"..", "..", ".."}, parts...)...)
+	raw, err := os.ReadFile(rel)
+	if err != nil {
+		return "", false
+	}
+	return string(raw), true
+}
+
+// requireSample 取一个样本；缺失即红（该样本是收尾顺序守护的必读面）。
+func requireSample(t *testing.T, parts ...string) string {
+	t.Helper()
+	body, ok := readRepoFileOrEmpty(parts...)
+	if !ok {
+		t.Fatalf("收尾顺序守护的必读样本 %s 不存在：它一旦缺席，本守护就什么都验证不了。"+
+			"若这是有意裁掉的表面，请同批删掉这里的断言，而不是让它静默跳过。",
+			filepath.Join(parts...))
+	}
+	return body
+}
+
+// optionalSample 取一个安装副本；缺失时跳过本子测试。
+//
+// 只有**安装副本**走这条路：worktree 与浅检出里 `.agents/` 确实可能不存在，
+// 那是环境的限制而非回归。assets 侧（真相源）一律走 requireSample。
+func optionalSample(t *testing.T, parts ...string) string {
+	t.Helper()
+	body, ok := readRepoFileOrEmpty(parts...)
+	if !ok {
+		t.Skipf("安装副本 %s 不存在，跳过：本检出未安装该平台", filepath.Join(parts...))
+	}
+	return body
+}
+
+// recapParagraph 从 spec 文本里切出「收尾顺序」那一段：从含 `chore: record
+// session` 与 `chore(task): archive` 的行起，到下一个列表项之前。
+//
+// 不能对全文取下标：quality-guidelines 里 `task archive` 在分支纪律、
+// 任务生命周期等多处作为**讨论**出现，全文下标比的是别的段落。切段后比序，
+// 把 record 挪到 archive 之后仍会变红（同一段落内两者都在），而讨论性文字
+// 不会混进来。
+func recapParagraph(t *testing.T, body string, from int) string {
+	t.Helper()
+	lines := strings.Split(body, "\n")
+	if from >= len(lines) {
+		t.Fatalf("段落起始行 %d 越界（共 %d 行）", from, len(lines))
+	}
+	end := from + 1
+	for end < len(lines) && !strings.HasPrefix(strings.TrimSpace(lines[end]), "- **") {
+		end++
+	}
+	return strings.Join(lines[from:end], "\n")
+}
+
+// recapFencedBlock 从 headingAt 那行起，取出第一个围栏代码块（```…```）的正文。
+//
+// 与 recapParagraph 同因：joiner PRD 在别处用散文提过 `specrune session record`，
+// 只有 Completion 的代码块才是「照着敲」的顺序声明，判序必须落在这个块上。
+func recapFencedBlock(t *testing.T, body string, headingAt int) string {
+	t.Helper()
+	lines := strings.Split(body, "\n")
+	if headingAt >= len(lines) {
+		t.Fatalf("段落起始行 %d 越界（共 %d 行）", headingAt, len(lines))
+	}
+	open := -1
+	for i := headingAt; i < len(lines); i++ {
+		if strings.HasPrefix(strings.TrimSpace(lines[i]), "```") {
+			open = i
+			break
+		}
+	}
+	if open < 0 {
+		t.Fatalf("从第 %d 行起找不到围栏代码块", headingAt)
+	}
+	for i := open + 1; i < len(lines); i++ {
+		if strings.HasPrefix(strings.TrimSpace(lines[i]), "```") {
+			return strings.Join(lines[open+1:i], "\n")
+		}
+	}
+	t.Fatalf("围栏代码块未闭合（起始行 %d）", open+1)
+	return ""
+}
+
+// assertContinueRouteRows 逐行校验 continue 路由表的两个终态分支。
+//
+// 不能对整份文件取一次下标：第 36 行（`completed` / `done`）含
+// `specrune task archive`，而第 35 行（`in_progress, check passed`）只写裸词
+// `archive`。全文下标会把第 35 行的反转藏进第 36 行后面，实测变异后仍绿。
+// 因此按 `|` 行切分，每个终态行内单独判序。
+func assertContinueRouteRows(t *testing.T, body string) {
+	t.Helper()
+	// 行内命令名：record 可省写为裸词，archive 同样是裸词或 `task archive`。
+	sawRow := map[string]bool{}
+	for _, line := range strings.Split(body, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "|") {
+			continue
+		}
+		var key, want string
+		switch {
+		case strings.Contains(line, "| `in_progress`, check passed |"):
+			key, want = "in_progress, check passed", "archive"
+		case strings.Contains(line, "| `completed` / `done` |"):
+			key, want = "completed / done", "`specrune task archive <task>`"
+		default:
+			continue
+		}
+		sawRow[key] = true
+		record := firstIndex(line, "specrune session record", "session record")
+		archive := firstIndex(line, "specrune task archive", want, "archive")
+		if record < 0 {
+			t.Errorf("路由表 %q 行没有 session record（归档前的记录步骤被漏掉）：\n%s", key, line)
+			continue
+		}
+		if archive < 0 {
+			t.Errorf("路由表 %q 行找不到 task archive（record=%d）：\n%s", key, record, line)
+			continue
+		}
+		if record > archive {
+			t.Errorf("路由表 %q 行把归档排在记录之前：archive@%d 早于 record@%d。\n"+
+				"归档清掉指向该任务的会话指针，记录写入时已解析不到活跃任务，"+
+				"落盘的 `task:` 恒为空且命令仍退出码 0。", key, archive, record)
+		}
+	}
+	for _, key := range []string{"in_progress, check passed", "completed / done"} {
+		if !sawRow[key] {
+			t.Errorf("路由表缺终态分支 %q——表被改过，本守护的样本随之空转", key)
+		}
+	}
+}
+
+// TestRecapOrderAcrossSurfaces：收尾顺序在全部受管文本里一致（req:consistency#workflow-surface-consistency）。
+//
+// 覆盖四类表面：finish-work 三份（回归）、continue 技能与它的 .agents 副本、
+// 项目 spec 的收尾段落、init 生成的 joiner PRD。check 技能走另一分支——
+// 它只把读者交回 finish-work，不列顺序，不该被逼着抄一遍命令序列。
+func TestRecapOrderAcrossSurfaces(t *testing.T) {
+	t.Run("continue 技能", func(t *testing.T) {
+		assertContinueRouteRows(t, skillAsset(t, "specrune-continue"))
+	})
+	t.Run("continue .agents 副本", func(t *testing.T) {
+		assertContinueRouteRows(t, optionalSample(t, ".agents", "skills", "specrune-continue", "SKILL.md"))
+	})
+	t.Run("quality-guidelines", func(t *testing.T) {
+		body := requireSample(t, ".specrune", "spec", "backend", "quality-guidelines.md")
+		// 定位「**顺序**」这一条：它给出 record → archive 的提交序，是该段唯一的顺序声明。
+		// 命令名可能换行到下一行，所以先按行合并整段再判序（recapParagraph 负责）。
+		lines := strings.Split(body, "\n")
+		start := -1
+		for i, line := range lines {
+			if strings.Contains(line, "**顺序**") {
+				start = i
+				break
+			}
+		}
+		if start < 0 {
+			t.Fatalf("quality-guidelines 找不到收尾顺序那一条（需含 %q）", "**顺序**")
+		}
+		assertRecordsBeforeArchive(t, recapParagraph(t, body, start))
+	})
+	t.Run("joiner PRD", func(t *testing.T) {
+		// 必须切到 Completion 段再判序：PRD 别处有「…`specrune session record` writes the
+		// session record at the end」这句机制介绍，全文取下标会先命中它，于是
+		// Completion 段里把 archive 挪到 record 之前也照样绿——本任务实施时实测到的盲区。
+		body := joinerPRDContent("joiner")
+		start := -1
+		for i, line := range strings.Split(body, "\n") {
+			if strings.HasPrefix(line, "## Completion") {
+				start = i
+				break
+			}
+		}
+		if start < 0 {
+			t.Fatal("joiner PRD 缺 ## Completion 段")
+		}
+		assertRecordsBeforeArchive(t, recapFencedBlock(t, body, start))
+	})
+	t.Run("check 技能交回 finish-work", func(t *testing.T) {
+		for label, body := range map[string]string{
+			"assets":  skillAsset(t, "specrune-check"),
+			".agents": optionalSample(t, ".agents", "skills", "specrune-check", "SKILL.md"),
+		} {
+			if !strings.Contains(body, "specrune-finish-work") {
+				t.Errorf("%s 的 check 技能没有把读者交回 specrune-finish-work（检查通过后无收尾入口）：\n%s", label, body)
+			}
+		}
+	})
 }
 
 // TestFinishWorkExplainsRecordBeforeArchive：说明段是这道顺序的回归护栏。

@@ -1,0 +1,3 @@
+{"file":".specrune/spec/requirements/task-lifecycle.md","reason":"两阶段收尾 finish→archive 与指针清理时机；本任务不改变它的层级划分"}
+{"file":".specrune/spec/backend/skill-docs-package.md","reason":"技能与命令资产的分发形态：assets 是源、平台目录是安装副本"}
+{"file":".specrune/spec/backend/quality-guidelines.md","reason":"本任务要修的文件本身；分支纪律与 PR 前收尾顺序在此定义"}
