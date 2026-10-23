@@ -76,7 +76,8 @@ type SkillFile struct { Name, Rel, Content string }
 | `TestSkillReferencesResolve` | 每处 references 链接在同技能下存在 |
 | `TestSkillReferencesStayOneLevelDeep` | references 目录下不出现更深路径 |
 | `TestBrainstormSkillDeclaresCoverageTaxonomy` | 覆盖清单在 SKILL.md **或其引用的 reference** 中（读取面拼接） |
-| `TestFinishWorkRecordsBeforeArchive` | 命令正文里 record 早于 archive |
+| `TestFinishWorkRecordsBeforeArchive` | 命令正文里 record 早于 archive（finish-work 模板 + `.pi` / `.opencode` 副本） |
+| `TestRecapOrderAcrossSurfaces` | 同一顺序在其余受管文本里一致：continue 技能（assets + `.agents`）、`quality-guidelines.md` 的「顺序」条、joiner PRD 的 Completion 块；check 技能只断言交回 `specrune-finish-work`。**必读样本（assets 与 spec）缺失即红，安装副本缺失才跳过**——整体跳过会让守护静默变绿，看起来还在、实际从未跑过 |
 
 **故意不做的**：真模型 eval（触发是否命中只能靠宿主行为观察）。结构断言只保证
 「合规且含触发词」，不保证「会唤醒」。

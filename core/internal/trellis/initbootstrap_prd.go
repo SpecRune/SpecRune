@@ -269,6 +269,7 @@ func joinerPRDContent(developer string) string {
 	b.WriteString("When they feel oriented, guide them to run:\n\n")
 	b.WriteString(fence + "bash\n")
 	b.WriteString("specrune task finish\n")
+	b.WriteString("specrune session record --title \"...\" --summary \"...\"\n")
 	b.WriteString("specrune task archive " + JoinerTaskPrefix + slug + "\n")
 	b.WriteString(fence + "\n\n")
 	b.WriteString("---\n\n")
