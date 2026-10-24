@@ -21,7 +21,8 @@ but in making this class of bug impossible to repeat.
 ## 2. Why earlier fixes failed (if applicable)
 
 Check whether this was hit before: `specrune session log --grep "<symptom>"`
-(load `specrune-session-insight` for the reasoning behind older entries). A
+(escalate to `specrune mem` for the reasoning behind older entries — update-spec
+step 3 has the two-sources table). A
 repeat is the strongest evidence for which category applies.
 
 - **Surface Fix** — treated the symptom, not the root cause
