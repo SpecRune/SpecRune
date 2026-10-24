@@ -490,8 +490,8 @@ func TestRecapOrderAcrossSurfaces(t *testing.T) {
 	})
 	t.Run("check 技能交回 finish-work", func(t *testing.T) {
 		for label, body := range map[string]string{
-			"assets":  skillAsset(t, "specrune-check"),
-			".agents": optionalSample(t, ".agents", "skills", "specrune-check", "SKILL.md"),
+			"assets":  skillAsset(t, "specrune-review"),
+			".agents": optionalSample(t, ".agents", "skills", "specrune-review", "SKILL.md"),
 		} {
 			if !strings.Contains(body, "specrune-finish-work") {
 				t.Errorf("%s 的 check 技能没有把读者交回 specrune-finish-work（检查通过后无收尾入口）：\n%s", label, body)

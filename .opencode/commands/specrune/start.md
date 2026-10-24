@@ -50,7 +50,7 @@ guidelines, and `.specrune/workflow.md` holds the full flow (read on demand).
 |---|---|
 | New feature / unclear requirements | `specrune-brainstorm` |
 | About to write code | `specrune-before-dev` |
-| Done coding / quality check | `specrune-check` |
+| Done coding / quality check | `specrune-review` |
 | Stuck / fixed the same bug multiple times | `specrune-break-loop` |
 | Learned something worth capturing | `specrune-update-spec` |
 
