@@ -244,7 +244,7 @@ func TestMergePiSettingsPromptsIdempotent(t *testing.T) {
 
 func TestPlatformOfTemplateSharedAndNewPaths(t *testing.T) {
 	cases := map[string]string{
-		".agents/skills/specrune-check/SKILL.md":   PlatformShared,
+		".agents/skills/specrune-review/SKILL.md":  PlatformShared,
 		".pi/prompts/specrune-start.md":            "pi",
 		".opencode/skills/specrune-check/SKILL.md": "opencode",
 		".opencode/commands/specrune/start.md":     "opencode",

@@ -217,6 +217,23 @@ func AllMigrations() []MigrationItem {
 			Version:     "0.1.1",
 			Description: "子代理 trellis-research 更名为 specrune-research",
 		},
+		// 0.6.7：check 技能让名给同名子代理（技能与代理同名，宿主按名解析无法消歧）。
+		// 技能只落共享根；.pi/skills 是 0.1.1 之前的历史根，rename-dir 之前的存量
+		// 项目技能还在那里，与 channelSkillRoots 同一覆盖判据。
+		{
+			Type:        MigrationRename,
+			From:        ".agents/skills/specrune-check",
+			To:          ".agents/skills/specrune-review",
+			Version:     "0.6.7",
+			Description: "check 技能更名 specrune-review（让名给同名子代理）",
+		},
+		{
+			Type:        MigrationRename,
+			From:        ".pi/skills/specrune-check",
+			To:          ".pi/skills/specrune-review",
+			Version:     "0.6.7",
+			Description: "check 技能更名 specrune-review（历史 .pi/skills 根）",
+		},
 	}
 	// 废弃资产的清理条目单列在后面：它们是本机制**首次投入使用**（req:cli-commands#safe-file-delete），
 	// 与上面那批「搬家」迁移不是一回事，混在一起会让两种语义互相掩盖。
