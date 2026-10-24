@@ -2,9 +2,9 @@
 
 > 覆盖 `parseArgs` 参数解析契约、退出码映射全表、仓库定位链、三条 stdlib `flag`
 > 命令的差异、外部命令与网络、`--json` 绕过样式层的纪律、结构性测试锁。
-> 不覆盖：`App` 签名与命令表（见 [cli-command-inventory.md](./cli-command-inventory.md)）；
+> 不覆盖：`App` 签名与命令表（见 [cli-command-inventory.md](../guides/cli-command-inventory.md)）；
 > 命令内部实现语义（见 [disk-format.md](./disk-format.md)、
-> [injection-chain.md](./injection-chain.md)）；样式层（见
+> [injection-chain.md](../injection-chain.md)）；样式层（见
 > [ui-guidelines.md](./ui-guidelines.md)）。
 
 ---

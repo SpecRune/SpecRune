@@ -1,0 +1,5 @@
+{"file": ".specrune/spec/consistency.md", "reason": "specs --check 的检查面契约与散文层豁免裁决：本轮改动的 anchorTargetExists / proseLayer 判据都归它管"}
+{"file": ".specrune/spec/index.md", "reason": "单层树之后的唯一索引与写作规范：目录深度判据、锚点并列、取代与墓碑约定"}
+{"file": ".specrune/spec/write-time-conflict.md", "reason": "写入时的契约冲突检查与 supersedes 链：本轮删历史沉积的依据"}
+{"file": ".specrune/spec/backend/disk-format.md", "reason": "规格树的磁盘结构与键集：两层合并改变了落盘布局"}
+{"file": ".specrune/spec/injection-chain.md", "reason": "注入预算分档：决定单文件 32768 B 上限，是 injection-chain 必须拆分的原因"}

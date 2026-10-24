@@ -15,15 +15,18 @@ import (
 // 一旦悬空，规格就从「权威」退化为「误导」。本文件只做存在性检查，不判断被引用内容的
 // 语义是否过时（req:consistency#check-non-goals 非目标）。
 //
-// 行为权威层是 .specrune/spec/requirements/（req:consistency#check-scope-classes）：锚点以 {#slug} 标记在契约
-// 块标题上，引用写作 req:<file>#<slug>；带层前缀的跨层引用写作 req:<layer>/<file>#<slug>
-// （backend 规范的内部引用即 req:backend/<file>#<slug>），不带层前缀的按 requirements 层解析。
+// `spec/` 是单层规格树：根目录下的 `.md` 是行为权威（散文），`<layer>/` 子目录是实现约定
+// （req:consistency#check-scope-classes）。锚点以 {#slug} 标记在契约块标题上，引用写作
+// req:<file>#<slug>；带层前缀的历史写法 req:<layer>/<file>#<slug>（如
+// req:backend/<file>#<slug>）在层目录里找不到文件时回退到根目录找同名文件。
 // 扫描面覆盖 core/**/*.go 注释——那里也有活引用，同样会漂移（req:injection-chain#research-package-priority / req:mem-search-scoring#mem-search-scoring 曾长期无人校验而静默漂移，故须纳入扫描面）。
 const (
-	// RequirementsDirRel 是行为权威新层的仓库相对路径。
-	RequirementsDirRel = ".specrune/spec/requirements"
-	// DirRequirements 是层目录名（路径段级匹配用）。
-	DirRequirements = "requirements"
+	// RequirementsDirRel 是行为权威（散文）的仓库相对路径。单层化后散文文件住在 spec/ 根，
+	// 但 spec/ 同时装着 backend/、guides/ 子目录，故权威落点仍是 spec/ 本身。
+	RequirementsDirRel = ".specrune/spec"
+	// DirRequirements 是无层前缀 token 的默认层。单层化后散文就在 spec/ 根，
+	// 故默认层为空（直接命中 spec/<stem>.md），不再落到任何子目录名上。
+	DirRequirements = ""
 	// GoSourceRootRel 是 Go 注释扫描面（core/**/*.go，含 _test.go）。
 	GoSourceRootRel = "core"
 )
@@ -186,10 +189,15 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 		}
 
 		specDir := filepath.Dir(sf.AbsPath)
-		// 行为权威层是散文：反引号 token 多是描述性引用与
+		// **散文文件**不参与 path-ref 校验：反引号 token 多是描述性引用与
 		// req:consistency#example-classification-exit-code 的反例（`archive/2099-99/` 之类故意不存在的示例），
-		// 不参与 path-ref 校验。锚点（req:）与 index 仍全量校验（req:consistency#check-scope-classes）。
-		proseLayer := strings.Contains("/"+filepath.ToSlash(sf.Path)+"/", "/"+DirRequirements+"/")
+		// 打开只会制造误报。锚点（req:）与 index 仍全量校验（req:consistency#check-scope-classes）。
+		//
+		// 判据曾是「路径含 `/requirements/`」。两层合并成单层后散文文件搬到了 spec 根目录，
+		// 按目录判据会整层失去豁免（实测打开即报 165 条真错误、逐类核对真错误 0 条）。判据改为
+		// **文件形态**：散文是单层根目录下的 `spec/<file>.md`，实现规范带一层子目录
+		// （`spec/<layer>/<file>.md`）。目录结构变了判据不该跟着失效。
+		proseLayer := isRootProse(sf.Path)
 		for i, line := range strings.Split(sf.Content, "\n") {
 			lineNo := i + 1
 			if !proseLayer {
@@ -249,32 +257,70 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 	return problems, nil
 }
 
-// anchorTargetExists 报告 <file>#<slug> 目标是否存在。层名取自 token 前缀：
-// `req:<layer>/<file>#<slug>` 在 `.specrune/spec/<layer>/<file>.md` 里找 `{#slug}`。
-// 不带层前缀的裸 `<file>` 按行为权威层 `requirements/` 解析。
+// isRootProse 报告一份规范文件是否是**散文文件**：直接位于 `spec/` 根下的 `.md`。
+//
+// 两层合并后，行为契约与实现约定同住在 `spec/` 下，靠**目录深度**区分形态：
+// 根目录里的是散文（行为契约），子目录里的是实现规范。散文层不查 path-ref
+// （req:consistency#check-scope-classes 的裁决：打开即 150+ 条误报、真错误 0 条）。
+func isRootProse(relPath string) bool {
+	rel := filepath.ToSlash(relPath)
+	prefix := DirWorkflow + "/" + DirSpec + "/"
+	if !strings.HasPrefix(rel, prefix) {
+		return false
+	}
+	return !strings.Contains(strings.TrimPrefix(rel, prefix), "/")
+}
+
+// anchorTargetExists 报告 <file>#<slug> 目标是否存在。
+//
+// 单层规格树下的解析顺序：
+//   - 裸 `<file>#<slug>`（今天推荐的写法）→ `spec/<file>.md`
+//   - 带层前缀 `<layer>/<file>#<slug>`（历史写法，如 `backend/<file>`）→ 先 `spec/<layer>/<file>.md`，
+//     找不到再回退 `spec/<file>.md`。两层并列时这些文件住在 `backend/` 里，合并成单层后
+//     其中散文升到了根目录，回退让老引用不必整仓改写。
+//   - 同名不同义的两个文件（`injection-chain` 是行为契约、`injection-chain-impl` 是实现）：
+//     带层前缀的引用如果在指定层里没命中，**优先在子目录里找那个锚点真正所在的文件**，
+//     再退回根目录。否则「`backend/injection-chain` 指向实现」这条历史意图会被同名散文抢走。
 func anchorTargetExists(repoRoot, val string) bool {
 	file, slug, ok := strings.Cut(val, "#")
 	if !ok || file == "" || slug == "" {
 		return false
 	}
-	// 层名取前缀：有 `/` 时（`backend/injection-chain`）第一段是层；否则按行为权威层。
-	layer, stem := DirRequirements, file
-	if i := strings.IndexByte(file, '/'); i >= 0 {
-		layer, stem = file[:i], file[i+1:]
-	}
 	// 防御：token 前缀来自规格正文，拒绝空段与 `..` 段，杜绝借路径穿越逃出规格树。
-	if layer == "" || stem == "" || strings.Contains(layer, "..") || strings.Contains(stem, "..") {
+	if strings.Contains(file, "..") {
 		return false
 	}
-	cand := filepath.Join(repoRoot, DirWorkflow, DirSpec, filepath.FromSlash(layer), filepath.FromSlash(stem)+".md")
-	raw, err := os.ReadFile(cand)
-	if err != nil {
-		return false
+	root := filepath.Join(repoRoot, DirWorkflow, DirSpec)
+	base := filepath.Base(file)
+	var cands []string
+	if i := strings.IndexByte(file, '/'); i >= 0 {
+		layer := file[:i]
+		cands = append(cands, filepath.Join(root, filepath.FromSlash(file)+".md"))
+		// 同层里名字带后缀的实现文件（`<stem>-impl.md`）优先于根目录的同名散文。
+		if stem := strings.TrimSuffix(base, ".md"); stem != "" {
+			if matches, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(layer), stem+"-*.md")); len(matches) > 0 {
+				sort.Strings(matches)
+				cands = append(cands, matches...)
+			}
+		}
 	}
-	// 锚点只认标题行上的标记：散文里的 `{#slug}`（示例、说明）不是锚点，否则指向它的
-	// 引用会因目标文件正文提到过这个字面量而被误判为可解析。
-	// 代码围栏内的伪标题同理不算（那是待复制的模板，不是本文的契约节）。
-	marker := "{#" + slug + "}"
+	cands = append(cands, filepath.Join(root, filepath.FromSlash(base)+".md"))
+
+	for _, cand := range cands {
+		if raw, err := os.ReadFile(cand); err == nil {
+			if fileHasAnchor(raw, slug) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// fileHasAnchor 报告 raw 里是否有标题行挂着 slug 锚点。
+// 锚点只认标题行上的标记：散文里的 `{#slug}`（示例、说明）不是锚点，否则指向它的
+// 引用会因目标文件正文提到过这个字面量而被误判为可解析。
+// 代码围栏内的伪标题同理不算（那是待复制的模板，不是本文的契约节）。
+func fileHasAnchor(raw []byte, slug string) bool {
 	inFence := false
 	for _, line := range strings.Split(string(raw), "\n") {
 		line = strings.TrimSpace(line)
@@ -288,9 +334,35 @@ func anchorTargetExists(repoRoot, val string) bool {
 		if !strings.HasPrefix(line, "## ") && !strings.HasPrefix(line, "### ") && !strings.HasPrefix(line, "#### ") {
 			continue
 		}
-		if strings.HasSuffix(line, marker) {
+		// 标题行可并列多个锚点（`### 已退役：X {#a} {#b}`），供墓碑块把多个退役 slug
+		// 收进同一行——一个 slug 一个标题时，墓碑会把「删掉正文」省下的行又还回去。
+		if hasAnchorMarker(line, slug) {
 			return true
 		}
+	}
+	return false
+}
+
+// anchorMarkerExists 报告 line 上是否挂着 slug 这个锚点标记 `{#slug}`。
+//
+// 只认**完整 token**（前后是空白或行首尾）：散文里提到 `{#a}-{#b}` 这类字面量不是锚点。
+// 抽成独立函数是为了让「一个标题行挂多个锚点」与「散文提及」两个判据共用同一段规则，
+// 而不是各自写一遍前缀/后缀判断——它们曾经不一致（只判 HasSuffix），并列锚点因此全部判悬空。
+func hasAnchorMarker(line, slug string) bool {
+	marker := "{#" + slug + "}"
+	idx := strings.Index(line, marker)
+	for idx >= 0 {
+		before := idx == 0 || line[idx-1] == ' ' || line[idx-1] == '\t'
+		end := idx + len(marker)
+		after := end == len(line) || line[end] == ' ' || line[end] == '\t'
+		if before && after {
+			return true
+		}
+		next := strings.Index(line[idx+1:], marker)
+		if next < 0 {
+			return false
+		}
+		idx += 1 + next
 	}
 	return false
 }

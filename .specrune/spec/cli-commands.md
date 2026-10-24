@@ -1,33 +1,33 @@
 # CLI 命令面与运维
 
-## 控制台（已废弃，v0.4.0） {#console-detail-view}
+### 已退役：控制台与 repo prune（v0.4.0 / 2026-09-27） {#console-detail-view}
 
-> **整组控制台契约标废弃（v0.4.0，2026-10-01）**：`internal/console`（`/api/*`）与 `web/` 前端整体删除，
-> 本仓库回归零网络服务面。本节原描述的详情视图、全量可点击与截断可见化
-> （req:cli-commands#console-full-clickable-truncation）、视觉系统与板块导航
-> （req:cli-commands#console-visual-system）三段随之失去对象，正文删除、保留锚点。
-> fork 客户端（github.com/52mzd/SpecRune）改 Rust 直读 `.specrune/` 文件，磁盘格式以
-> `.specrune/spec/backend/disk-format.md` 为锚点。
->
-> **仍然有效的语义**：`trellis.ResolveTaskRef`（EvalSymlinks + within，上游 #567 收敛点）的路径安全
-> 由该函数自身承载、CLI 侧继续生效（req:injection-chain#injection-core-mechanisms）。
+`internal/console`（`/api/*`）、`web/` 前端与用户级仓库登记（`repos.json`、`specrune repo *`）
+整体删除，本仓库回归零网络服务面，故详情视图、全量可点击与截断可见化
+（`console-full-clickable-truncation`）、视觉系统与板块导航（`console-visual-system`）三段失去对象。
+现行 CLI 面见本节 req:cli-commands#upgrade-command 等其余契约；磁盘格式以
+req:backend/disk-format 为锚点。`trellis.ResolveTaskRef` 的路径安全仍由该函数自身承载
+（req:injection-chain#injection-core-mechanisms）。
 
-### 全量可点击与截断可见化（已废弃） {#console-full-clickable-truncation}
+### 已退役：控制台全量可点击与截断可见化 {#console-full-clickable-truncation}
 
-### 视觉系统与板块导航（已废弃） {#console-visual-system}
+见上节 req:cli-commands#console-detail-view。
 
----
+### 已退役：控制台视觉系统与板块导航 {#console-visual-system}
 
-## 失效仓库条目的一键清理（repo prune，已废弃，2026-09-27） {#stale-repo-prune}
+见上节 req:cli-commands#console-detail-view。
 
-> **整节标废弃（2026-09-27，D1）**：命令、注册表、守护进程内存名单都是守护进程长出的脚手架。
-> `repos.json` 与 `specrune repo *` 子命令整体删除——「内存副本 + 磁盘文件」造出的
-> 「工具说清理了、其实没清理」那一整类静默出错从此不可能发生（req:engineering#runtime-directory-retired）。
->
-> **保留的教训**：只增不减的名单必然沉淀死条目（删掉的目录、未挂载的盘符、测试套件残留），
-> 而移除路径只有手工逐条一条。凡「内存副本 + 磁盘文件」的双真相结构，先问清理路径是否对称。
+### 已退役：失效仓库条目的一键清理（repo prune） {#stale-repo-prune}
 
-### 契约（已废弃，2026-09-27） {#repo-prune-contract-retired}
+命令、注册表与守护进程内存名单都是守护进程长出的脚手架，随守护进程一并删除——
+「内存副本 + 磁盘文件」造出的「工具说清理了、其实没清理」那一整类静默出错从此不可能发生。
+**保留的教训**（对新增名单的普遍约束，现行适用）：只增不减的名单必然沉淀死条目（删掉的目录、
+未挂载的盘符、测试套件残留），而移除路径只有手工逐条一条。凡「内存副本 + 磁盘文件」的
+双真相结构，先问清理路径是否对称。
+
+### 已退役：repo prune 契约 {#repo-prune-contract-retired}
+
+见上节 req:cli-commands#stale-repo-prune。
 
 ---
 

@@ -216,19 +216,11 @@ req:task-lifecycle#terminal-state-done-merge 之后 `task finish` 转 `completed
 > **2026-10-21 更新（A 级冲突收口）。** 原文此处给的是 `set-status in_progress` +
 > `task start` **两条都要**，理由是「`recordStartState` 只翻 `planning`」。该前提已不成立：
 > `recordStartState` 增加了 `canceled → in_progress` 分支并自动追加留痕
-> （req:task-workflow#start-revives-contract R1/R2）。下面两段保留为历史，**不是现行指引**——
-> 照它执行会让人白跑一条命令。
+> （req:task-workflow#start-revives-contract R1/R2）。**为什么当初判错**见
+> `.specrune/tasks/archive/2026-10/10-05-start-revives-canceled/research/why-two-commands-was-wrong.md`。
 
 这条块的主要价值是**阻止模型对 canceled 任务跑 `finish`**——
 `FinishTask` 已有守卫（req:task-lifecycle#terminal-state-done-merge），块是注入层的第二道。
-
-> 已被 req:task-workflow#start-revives-contract 取代（2026-10-21）；正文保留为历史。
->
-> **「重新捡起」需要两条命令，不是三条里的任意一条。** `recordStartState` 只翻
-> `planning`，所以 `task start` 一个 canceled 任务会**保留** canceled；而
-> `FinishTask` 拒绝 canceled。二者相乘得到一条死路：模型按 `start` 开工，干完活
-> 收尾时被守卫挡回来，而块没给出该走的下一步。单给 `set-status in_progress` 也不够——
-> `set-status` 只翻状态不绑指针，面包屑仍落 `no_task`。故块必须把两条都给。
 
 **R6 每块 ≤ 8 行**
 

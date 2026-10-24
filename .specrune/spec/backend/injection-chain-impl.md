@@ -1,24 +1,16 @@
-# 注入链与上下文编译（`internal/trellis`）
+# 注入链实现（`internal/trellis`）
 
-> 覆盖会话上下文三个 mode 的区块组成与字节预算、子代理上下文候选的构造与裁剪、快照的
+> 讲会话上下文三个 mode 的区块组成与字节预算、子代理上下文候选的构造与裁剪、快照的
 > `stable` 判定、`[workflow-state:*]` 面包屑的状态推导与渲染分支。
-> 不覆盖：帧协议与桥的预算分档（req:backend/ipc-protocol）、磁盘结构与键集
-> （req:backend/disk-format）、workflow 模板两变体与占位符（req:backend/workflow-templates）、
-> CLI 命令面（req:backend/cli-command-surface）。
+> **行为契约**见 [injection-chain.md](../injection-chain.md)（根目录散文）。
+> 
+> 2026-10-24：本文件与根目录的 `../injection-chain.md` 曾是两个同名的并列文件（一个行为契约、
+> 一个 Go 实现）。两层合并为单层时先并成一份，随即因触达 32768 B 注入预算上限而按**纯搬运**
+> 拆回独立文件——判据与语义一字未改，只是换了位置。锚点全部保留，故
+> `req:injection-chain#<slug>` 与历史写法 `req:backend/injection-chain#<slug>` 都仍可解析。
 
 ---
 
-## 范围与触发 {#scope-and-triggers}
-
-| 何时读本文 | 典型动作 |
-|---|---|
-| 改 `SESSION CONTEXT` 的区块顺序或增删 | 加一个注入块 |
-| 改字节预算默认值或配置键 | 调 `max_file_bytes` / `max_total_bytes` |
-| 改候选构造顺序或裁剪规则 | 加一类候选来源 |
-| 改面包屑的渲染分支 | 加状态块、改 header 形态 |
-| 排查「注入内容缺一块 / 超预算」 | 先查预算表，再查裁剪分支 |
-
----
 
 ## 签名 {#signatures}
 
@@ -190,8 +182,7 @@ git，采了也是白采。
 
 | 条件 | 候选来源 |
 |---|---|
-| `agent == "research"` | `researchCandidates(repoRoot, priority)` —— **文件级**候选：`.specrune/spec/<pkg>/` 下每个 `.md` 各一条 `Source:"scope"`，包内 `index.md` 提首位，跨包按 `interleaveGroups` 交错（req:backend/package-symmetry#package-symmetry） |
-| 否则且 `taskDir != ""` | 先 `readManifest`（读 `<taskDir>/<agent>.jsonl`），后 `artifactCandidates`（prd → design → implement，`:665`） |
+| `agent == "research"` | `researchCandidates(repoRoot, priority)` —— **文件级**候选：`.specrune/spec/<pkg>/` 下每个 `.md` 各一条 `Source:"scope"`，包内 index.md 提首位，跨包按 `interleaveGroups` 交错（req:backend/package-symmetry#package-symmetry） || 否则且 `taskDir != ""` | 先 `readManifest`（读 `<taskDir>/<agent>.jsonl`），后 `artifactCandidates`（prd → design → implement，`:665`） |
 | `taskDir == ""` | 只留一条 Warning 进 `res.Warnings`（`:340`） |
 
 ### 去重：`IsArtifact` 取**并集**

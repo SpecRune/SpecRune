@@ -1,12 +1,20 @@
-# Requirements 行为规格（产品做什么 · 契约是什么）
+# 规格索引（单层规格树）
 
-> 覆盖 `.specrune/spec/requirements/`：产品行为与范围的**权威**（normative），
-> 读者是计划与实现阶段。`.specrune/spec/backend/` 讲 `core/` 的 Go 怎么写，
-> 讲实现时以它为准；讲行为与契约时以本层为准（`backend/**` 里的行为复述正在清成
-> 一行 `req:` 指针）。为什么这么定的来龙去脉在任务执行记录里。
+> `.specrune/spec/` 是**单层**规格树：
+>
+> - **根目录下的 `.md`**（本文件所在处）是产品行为与范围的**权威**（normative），读者是计划与
+>   实现阶段；
+> - **`<layer>/` 子目录**（如 `backend/`、`guides/`）是**实现约定**与**写作指南**，讲 `core/` 的
+>   Go 怎么写、怎么写文档，讲实现时以它们为准。
+>
+> 这两类曾经分处 `requirements/` 与 `backend/` 两棵并列子树，靠目录名区分谁是权威。合并成单层后
+> 判据改为**目录深度**：根目录 = 散文（行为契约），子目录 = 实现规范（`isRootProse`）。
+> 散文文件不参与 `path-ref` 校验（其反引号 token 多是描述性引用与故意不存在的反例），
+> 锚点与 index 仍全量校验。为什么这么定的来龙去脉在任务执行记录里。
 >
 > **锚点**：每个契约块标题带 `{#slug}`（文件内唯一，新增契约=新增块，不依赖追加位置）。
-> 引用写作 `req:<file>#<slug>`；跨层写 `req:backend/<file>#<slug>`。
+> 引用写作 `req:<file>#<slug>`；历史写法 `req:backend/<file>#<slug>` 仍可解析——`backend/` 前缀
+> 找不到文件时回退到根目录找同名文件，故老引用不必整仓改写。
 > 旧 `§N` 号只存在于 git 历史里，不再是解析路径。
 >
 > **写入前检索既有契约**：写新契约（或改既有块）前，先 `rg -n '<关键token>' .specrune/spec/`
@@ -15,11 +23,16 @@
 > 现行描述）、同词异题＝放行。判据与处置见 req:write-time-conflict#write-time-contract。
 >
 > **取代关系显式化**：新块取代旧块时，新块内写一行 `取代：req:<file>#<slug>`（多个逗号
-> 分隔；跨层 `req:backend/<file>#<slug>`）；旧块改成 `req:` 指针，或在其顶部加一行
+> 分隔）；旧块改成 `req:` 指针，或在其顶部加一行
 > `> 已被 req:<file>#<slug> 取代（<日期>）；正文保留为历史。`。两处 `req:` 都受
 > req:consistency#spec-ref-check 的 anchor-ref 校验（指向不存在的锚点即红）。
+>
+> **墓碑压缩**：退役契约的正文删掉后，多个退役 slug 可以并列挂在同一个标题行
+> （`### 已退役：X {#a} {#b}`），不必一个 slug 占一个标题——后者会把删正文省下的行又还回去。
 
 ## 文件清单（Guidelines Index）
+
+### 行为契约（本目录）
 
 | 文件 | 覆盖范围 |
 |------|----------|
@@ -43,17 +56,28 @@
 | [naming-review.md](./naming-review.md) | 命名核查记录（req:naming-review#naming-review） |
 | [task-set-status-pathway.md](./task-set-status-pathway.md) | 任务状态终结通路 `task set-status`（req:task-set-status-pathway#task-set-status-pathway） |
 
+### 实现约定与写作指南（子目录）
+
+| 目录 | 覆盖范围 |
+|------|----------|
+| [backend/](./backend/) | `core/` 的 Go 实现约定：命令面、磁盘格式、IPC、存储、内存、平台注册 |
+| [guides/](./guides/) | 写作与思考指南：测试、故障模式、复用、跨层、命名 |
+
 ## 何时读
 
 | 场景 | 先读 |
 |------|------|
-| 定「产品做什么 / 契约是什么」，或需要引用行为条款时 | 本层；按上表定位主题文件 |
-| 写或改 `core/` 的 Go 代码 | `backend/index.md`（实现约定）；行为依据回本层取 |
+| 定「产品做什么 / 契约是什么」，或需要引用行为条款时 | 本目录；按上表定位主题文件 |
+| 写或改 `core/` 的 Go 代码 | [backend/](./backend/)；行为依据回本目录取 |
 | 注入链 / 快照 / 面包屑的运行时语义 | [injection-chain.md](./injection-chain.md)、[injection-runtime.md](./injection-runtime.md) |
 | 任务状态机、归档 | [task-lifecycle.md](./task-lifecycle.md)、[task-workflow.md](./task-workflow.md) |
 | 会话记录与 `mem` | [sessions-memory.md](./sessions-memory.md) |
 | CLI 命令面与退出码契约 | [cli-contract.md](./cli-contract.md)、[cli-commands.md](./cli-commands.md) |
 
-> 迁移备注（子①）：本层由旧单体需求规格文档按主题机械拆分而来，内容未逐字重写；
+> 迁移备注：本目录的文件由旧单体需求规格文档按主题机械拆分而来，内容未逐字重写；
 > 顶部修订记录与「已废弃的 §N」附录已删（理由在 git 历史与会话记录）。
 > 分节编号（§N）不再作为锚点身份。
+>
+> 2026-10-24：`requirements/` 与 `backend/` 两棵并列子树合并为单层——散文文件升到 `spec/` 根目录，
+> 实现约定留在 `backend/` 子目录，写作指南留在 `guides/` 子目录。原 `backend/index.md` 已删，
+> 本文件是**唯一**索引。

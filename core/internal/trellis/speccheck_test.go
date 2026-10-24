@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 造一个最小规格项目：backend 层两份规格 + requirements 层（行为权威层）+ core 源码。
+// 造一个最小规格项目：backend 层两份规格 + 根目录散文（行为权威）+ core 源码。
 // 夹具结构对齐 req:consistency#check-scope-classes 的三类检查，各留一个命中点与一个悬空点。
 func writeCheckFixture(t *testing.T) string {
 	t.Helper()
@@ -45,11 +45,11 @@ func writeCheckFixture(t *testing.T) string {
 	mustWrite(".specrune/tasks/archive/2026-09/09-25-old/implement.jsonl", "")
 	mustWrite(".specrune/tasks/archive/2026-09/09-25-old/check.jsonl", "")
 	// 行为权威层（req:consistency#check-scope-classes）：req: 标记的对齐目标是
-	// .specrune/spec/requirements/ 里真实存在的 {#slug}。
-	mustWrite(".specrune/spec/requirements/index.md", "# 需求规格\n")
-	mustWrite(".specrune/spec/requirements/architecture.md",
+	// .specrune/spec/ 里真实存在的 {#slug}。
+	mustWrite(".specrune/spec/index.md", "# 需求规格\n")
+	mustWrite(".specrune/spec/architecture.md",
 		"# 行为权威\n\n## 系统架构 {#architecture}\n")
-	mustWrite(".specrune/spec/requirements/engineering.md",
+	mustWrite(".specrune/spec/engineering.md",
 		"# 行为权威\n\n## 工程约束 {#go-engineering-constraints}\n")
 	return root
 }
@@ -573,16 +573,16 @@ func TestGitIgnoreRuleIsReadNotHardcoded(t *testing.T) {
 // `req:backend/<file>#<slug>` 能被闸门校验的前提。
 //
 // **先补负例**：backend 层的悬空锚点必须报 anchor-ref；存在的不得报。
-// 向后兼容：不带层前缀的 <file> 仍只按行为权威层 `requirements/` 解析——
-// 同名 backend 文件里的锚点**不**因跨层扩展而意外可解析（既有引用一字不动）。
+// 单层化：不带层前缀的 <file> 直接命中根目录散文（spec/<file>.md）——
+// 带层前缀的历史写法先在子目录找，找不到再回退根目录。
 func TestBackendLayerAnchorResolves(t *testing.T) {
 	root := writeCheckFixture(t)
 	writeSpecFile(t, root, ".specrune/spec/backend/anchor-fixture.md",
 		"# 锚点夹具\n\n## 存在的节 {#anchor-existing}\n\n"+
 			"存在：req:backend/anchor-fixture#anchor-existing。\n"+
 			"悬空：req:backend/anchor-fixture#anchor-ghost。\n"+
-			"裸名不跨层：req:anchor-fixture#anchor-existing。\n"+
-			"穿越：req:backend/../requirements/architecture#architecture。\n")
+			"裸名回退到根目录：req:architecture#architecture。\n"+
+			"穿越：req:backend/../architecture#architecture。\n")
 	// 锚点形态反例：`{#slug}` 出现在**散文**里不算锚点——否则任何提到过该字面量的
 	// 文件都会让悬空引用静默通过（`strings.Contains` 时代的洞）。
 	writeSpecFile(t, root, ".specrune/spec/backend/prose-anchor.md",
@@ -601,18 +601,47 @@ func TestBackendLayerAnchorResolves(t *testing.T) {
 	if got := findProblems(problems, RefKindAnchor, "req:backend/anchor-fixture#anchor-existing"); len(got) != 0 {
 		t.Fatalf("存在的 backend 层锚点不应报: %+v", got)
 	}
-	// 向后兼容：无层前缀的 <file> 只在 requirements/ 解析，同名 backend 锚点解析不出。
-	if got := findProblems(problems, RefKindAnchor, "req:anchor-fixture#anchor-existing"); len(got) != 1 {
-		t.Fatalf("无层前缀的 req:anchor-fixture#anchor-existing 应报（requirements 层无此文件），实际: %+v", problems)
+	// 单层化：裸名直接命中根目录散文，不再限定某个层目录名。
+	if got := findProblems(problems, RefKindAnchor, "req:architecture#architecture"); len(got) != 0 {
+		t.Fatalf("无层前缀的 req:architecture#architecture 应命中根目录散文（不能被报为悬空），实际: %+v", problems)
 	}
 	// 路径穿越防御：带 `..` 的段必须被拒。夹具里 requirements/architecture.md 真实存在
 	// 且带 {#architecture}——若防御失效，这条会借 `..` 穿越静默解析成功而不报，正是要钉住的。
-	if got := findProblems(problems, RefKindAnchor, "req:backend/../requirements/architecture#architecture"); len(got) != 1 {
+	if got := findProblems(problems, RefKindAnchor, "req:backend/../architecture#architecture"); len(got) != 1 {
 		t.Fatalf("带 `..` 的穿越引用必须被拒（报 anchor-ref），实际: %+v", problems)
 	}
 	// 锚点形态：散文 `{#slug}` 不算锚点 ⇒ 指向它的引用必须报红。
 	if got := findProblems(problems, RefKindAnchor, "req:backend/prose-anchor#prose-only"); len(got) != 1 {
 		t.Fatalf("散文里的 {#slug} 不算锚点（应报 1 条 anchor-ref），实际: %+v", problems)
+	}
+}
+
+// 标题行可并列多个锚点：墓碑块（正文删掉、只剩 slug）把多个退役 slug 挂在同一行，
+// 否则「一个 slug 一个标题」会把删正文省下的行又还回去。
+//
+// 负例优先：散文里提到的 `{#a}-{#b}` 字面量**不是**锚点——规则退回 `strings.Contains`
+// 就会让任何提到过该字面量的引用静默通过。
+func TestParallelAnchorsOnHeading(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/retired.md",
+		"# 退役台账\n\n"+
+			"## 已退役：X {#retired-a} {#retired-b}\n\n见上节。\n\n"+
+			"## 散文提及\n\n正文提到 `{#prose-a} {#prose-b}`，不在标题行上。\n\n"+
+			"引用：req:retired#prose-a\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 正例：并列锚点各自都可解析。
+	for _, ref := range []string{"req:retired#retired-a", "req:retired#retired-b"} {
+		if got := findProblems(problems, RefKindAnchor, ref); len(got) != 0 {
+			t.Errorf("并列锚点 %s 应可解析，实际报: %+v", ref, got)
+		}
+	}
+	// 负例：散文提及不算锚点。
+	if got := findProblems(problems, RefKindAnchor, "req:retired#prose-a"); len(got) != 1 {
+		t.Errorf("散文里提到的 {#prose-a} 不是锚点，引用它必须报红，实际: %+v", problems)
 	}
 }
 
@@ -758,8 +787,8 @@ func TestParseIndexRefsRecognizesFileInventory(t *testing.T) {
 // （例如不带 `req:` 前缀的散文），本用例会失去意义——故它同时是形态的回归锚。
 func TestSupersedesLineAnchorIsChecked(t *testing.T) {
 	root := writeCheckFixture(t)
-	// 夹具里 requirements/architecture.md 已有 {#architecture}，作为取代行的正例目标。
-	writeSpecFile(t, root, ".specrune/spec/requirements/supersede-fixture.md",
+	// 夹具里根目录的 architecture.md 已有 {#architecture}，作为取代行的正例目标。
+	writeSpecFile(t, root, ".specrune/spec/supersede-fixture.md",
 		"# 取代夹具\n\n## 新契约 {#new-contract}\n\n"+
 			"取代：req:architecture#architecture。\n"+
 			"取代：req:architecture#ghost-contract。\n")

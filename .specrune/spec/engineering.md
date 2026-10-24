@@ -44,11 +44,6 @@
   `{windows,linux,darwin}/{amd64,arm64}` 六个目标
 - **Go 1 兼容性承诺**：语言与 stdlib 向后兼容，不存在「小版本重写整个 I/O 层」的情况
 
-### 传输层：三平台统一用 AF_UNIX（已废弃） {#transport-af-unix-retired}
-
-> 墓碑：套接字传输随守护进程删除（req:architecture#daemon-rpc-retired）。注入桥改为 stdio
-> 管道（req:architecture#injection-bridge-process-shape）。锚点保留给引用方。
-
 ### 依赖选型 {#dependency-selection}
 
 原则：**stdlib 能覆盖的一律用 stdlib；stdlib 明显缺失、社区已有稳定实现的，直接用成熟库**。
@@ -70,10 +65,15 @@
 bubbletea / lipgloss / huh 随交互样式体系引入；`x/sys` 供平台差异收敛点（进程存活探测等）
 使用。各自维护状态与许可已核对，无 copyleft 传染风险。
 
-### 运行时目录（已废弃） {#runtime-directory-retired}
+### 已退役：套接字传输与用户级运行时目录 {#transport-af-unix-retired}
 
-> 墓碑：用户级运行时目录随守护进程删除（req:architecture#daemon-rpc-retired）。写路径只剩
-> 仓库内 `.specrune/.state/`（req:backend/storage-guidelines）。锚点保留给引用方。
+三平台统一 AF_UNIX 的传输层与用户级运行时目录随守护进程删除，现行形态见
+req:architecture#injection-bridge-process-shape 与 req:backend/storage-guidelines。
+本锚点与 `runtime-directory-retired` 保留给既有引用方。
+
+### 已退役：用户级运行时目录 {#runtime-directory-retired}
+
+见上节 req:engineering#transport-af-unix-retired。
 
 ### Windows 与 Go 的实现要点 {#windows-go-implementation}
 
@@ -92,6 +92,16 @@ bubbletea / lipgloss / huh 随交互样式体系引入；`x/sys` 供平台差异
   「超时必须真正取消、不得靠 `context` 竞速」的实测地基，载体已由 `net.Conn` 换成 stdio 管道的 `*os.File`
   （req:architecture#bridge-degradation-contract）。
 - **按路径寻址的本地资源必须预置长度断言**：`bind: invalid argument` 完全看不出是长度问题（165 字节路径）。
+
+### 已退役：套接字传输与用户级运行时目录 {#transport-af-unix-retired}
+
+三平台统一 AF_UNIX 的传输层与用户级运行时目录随守护进程删除，现行形态见
+req:architecture#injection-bridge-process-shape 与 req:backend/storage-guidelines。
+本锚点与 `runtime-directory-retired` 保留给既有引用方。
+
+### 已退役：用户级运行时目录 {#runtime-directory-retired}
+
+见上节 req:engineering#transport-af-unix-retired。
 
 ---
 
