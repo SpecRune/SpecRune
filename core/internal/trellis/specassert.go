@@ -67,6 +67,30 @@ func countAssertions(specs []SpecFile) int {
 	return total
 }
 
+// CountSpecTree 汇总规格树的体积基线（req:spec-health#spec-tree-baseline）。
+// 口径与检查本身一致：走 ListSpecs、跳过显式排除的历史树，退役块用 RetiredBlockLines 数。
+func CountSpecTree(repoRoot string) TreeStats {
+	cfg, err := LoadConfig(repoRoot)
+	if err != nil {
+		return TreeStats{}
+	}
+	var st TreeStats
+	for _, sf := range ListSpecs(repoRoot, cfg, "") {
+		if isGateExcluded(sf.Path) {
+			continue
+		}
+		st.Files++
+		st.Bytes += sf.Bytes
+		c := strings.ReplaceAll(sf.Content, "\r\n", "\n")
+		st.Lines += len(strings.Split(c, "\n"))
+		st.RetiredLines += RetiredBlockLines(sf.Content)
+		if sf.Bytes > st.LargestBytes {
+			st.Largest, st.LargestBytes = sf.Path, sf.Bytes
+		}
+	}
+	return st
+}
+
 // CountSpecAssertions 返回规格树里的**断言总数**（req:spec-assertion#spec-assertion-reporting）。
 //
 // 与 problems 数组分开暴露的原因：那条数组只含**判假**的断言，审计「断言被批量

@@ -23,7 +23,7 @@
     ".agents/skills/specrune-spec-bootstrap/references/spec-writing.md": "7014ea1b8d5673a421025c6adb5e9a4bb111541575b350095113af47583d64b6",
     ".agents/skills/specrune-spec-health/SKILL.md": "1f1b56e1898c340e31685d85e0386e0011dfdf6fb2d5b3b84660433d477ad473",
     ".agents/skills/specrune-start/SKILL.md": "37ae5e38c913b0dacee7d982bf38d82572f4ab82880e06e614c45786aa3bff58",
-    ".agents/skills/specrune-update-spec/SKILL.md": "0122bd8ac241ee24ac130451f19b9b53d18bb6a671e9eab14d91d4d5a546080a",
+    ".agents/skills/specrune-update-spec/SKILL.md": "02f86dfc974ea1fe9ebaa9bc4d3ebfeaec02bcdb87fe64513d394cd1fe1ba0f1",
     ".agents/skills/specrune-update-spec/references/code-spec-shape.md": "edd4cd875a080ef0bdef62b3aa17c26fe770cc8bc5bbf9634824ab74c78edcb8",
     ".codex/agents/specrune_check.toml": "531e118767553f587b24656e0456852fd320c712f7b59f59b461683fdb9d9731",
     ".codex/agents/specrune_implement.toml": "d7c3b86c643163b00754223b593034701367d958c4accf2d8be2b5bcc8467c77",

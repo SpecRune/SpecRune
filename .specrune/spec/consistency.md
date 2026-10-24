@@ -16,7 +16,7 @@
 - `--json`：单行 JSON `{"problems": [...]}`，每项含
   `specPath / line / kind / ref / message`；无问题时 `problems` 为空数组。
 
-### 检查范围（五类引用 + 断言 + 锚点重复） {#check-scope-classes}
+### 检查范围（六类问题） {#check-scope-classes}
 
 | 类型 | 来源 | 判定 |
 |---|---|---|
@@ -26,6 +26,7 @@
 | `anchor-ref` | 正文与 Go 注释里的显式标记 `req:<file>#<slug>`；历史写法 `req:<layer>/<file>#<slug>` | 不带层前缀的命中 `spec/<file>.md`（散文在根目录）；带层前缀的先找 `spec/<layer>/<file>.md`，再找同层 `<stem>-*.md`，最后回退 `spec/<file>.md` |
 | `index-orphan` | 某层 `index.md` 的文件清单（Guidelines Index / `文件清单` 表）未收录的**本层直接子 `.md`** | 文件存在但无人收录（孤儿）；只判直接子文件、只判**已有清单**的层（req:consistency#index-orphan） |
 | `anchor-duplicate` | 同一文件里同一 `{#slug}` 在**标题行**上被声明两次以上 | 真错误；报第二次及以后的位置，`message` 给首次声明行号（req:consistency#anchor-duplicate） |
+| `retired-budget` | 单文件退役块行数占非空行比例 ≥ 10% | **警告级，不计退出码**；判据只认「标题含关键词」与「`> 已被` / `> 墓碑` 开头的行」，不认「行内包含」（req:spec-health#retired-budget） |
 
 扫描面是 `.specrune/spec/**/*.md` 与 `core/**/*.go`（含 `_test.go`——测试里的引用同属活引用面，但只认**注释**：整行 `//`、行尾 `//` 与块 `/* … */` 一视同仁（req:consistency#ref-coverage-rulings 裁决 1）；字符串字面量里的 `req:` 是夹具数据，不是活引用）。后者是 **R5 漂移根因**的修复：此前只扫 `.specrune/spec/**`，Go 注释里的 `req:injection-chain#research-package-priority` / `req:mem-search-scoring#mem-search-scoring` 长期无人校验，静默漂移了数个任务周期。`.specrune/tasks/**`、`.specrune/sessions/**`、`.specrune/.state/**`、`.git/**` 是**显式排除**的历史/运行期树（R8 历史冻结）。
 

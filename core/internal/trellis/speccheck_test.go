@@ -660,6 +660,68 @@ func TestDuplicateAnchorsReported(t *testing.T) {
 	}
 }
 
+// 退役块体积预算（req:spec-health#retired-budget）：超阈值报警告级问题，不计退出码。
+//
+// 负例优先：**误报比漏报更贵**——一条「该清了」的假警报会让整个信号失去可信度。
+// 本用例钉住三次真实误判的形态：正文引用带「已废弃」字样的真实输出、活文档里的
+// `> 已废弃…见 X` 指路句、标题含「已废弃」但整节是现行契约。
+func TestRetiredBudgetDetection(t *testing.T) {
+	root := writeCheckFixture(t)
+
+	// 1) 真退役块：标题含关键词，块内只有一行指针。
+	var over strings.Builder
+	over.WriteString("# 超标\n\n")
+	over.WriteString("## 已退役：旧机制 {#old-thing-retired}\n\n见 req:retired-budget#live-thing。\n\n")
+	// 2) 现役块，但正文用 `>` 引用了一段**真实输出**，输出里带「已废弃」字样。
+	over.WriteString("## 自查命令 {#live-thing}\n\n```text\n$ rg 已废弃\n其中 3 行已废弃\n```\n\n")
+	// 3) 现役块，正文有 `> 已废弃…见 X` 这种指路句（不是 `> 已被`）。
+	over.WriteString("## 写侧 {#live-write-side}\n\n> 已废弃的写法见上文。\n\n正常内容若干行。\n")
+	writeSpecFile(t, root, ".specrune/spec/over.md", over.String())
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []RefProblem{}
+	for _, p := range problems {
+		if p.Kind == RefKindRetiredBudget {
+			got = append(got, p)
+		}
+	}
+	if len(got) != 1 {
+		t.Fatalf("应只报 1 条 retired-budget（只有 over.md 超标），实际 %d 条: %+v", len(got), got)
+	}
+	if !strings.Contains(got[0].SpecPath, "over.md") {
+		t.Errorf("应报 over.md，实际 %s", got[0].SpecPath)
+	}
+	// 警告级：不计退出码，必须被 IsExampleRef 认作可豁免。
+	if !IsExampleRef(got[0]) {
+		t.Errorf("retired-budget 必须计入警告级（IsExampleRef），否则退出码会被它打红")
+	}
+}
+
+// 同一口径下，正常文件（退役块占比很低）不得报警。
+func TestRetiredBudgetSilentBelowThreshold(t *testing.T) {
+	root := writeCheckFixture(t)
+	var b strings.Builder
+	b.WriteString("# 正常\n\n## 现役契约 {#alive}\n\n")
+	for i := 0; i < 40; i++ {
+		b.WriteString("一行活文档内容。\n")
+	}
+	b.WriteString("\n### 已退役：小的 {#tiny-retired}\n\n见 req:consistency#anchor-duplicate。\n")
+	writeSpecFile(t, root, ".specrune/spec/fine.md", b.String())
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range problems {
+		if p.Kind == RefKindRetiredBudget {
+			t.Errorf("占比远低于阈值不该报警，实际: %+v", p)
+		}
+	}
+}
+
 // 标题行可并列多个锚点：墓碑块（正文删掉、只剩 slug）把多个退役 slug 挂在同一行，
 // 否则「一个 slug 一个标题」会把删正文省下的行又还回去。
 //

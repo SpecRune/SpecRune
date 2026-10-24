@@ -67,6 +67,13 @@ chosen by hand via `implement.jsonl` / `check.jsonl`.
      searching.
    - This is targeted, not an audit. For "is the spec still coherent overall",
      run `specrune-spec-health` first and treat its findings as input.
+
+   **Before adding a block, check whether the subject already has a retired
+   block.** If it does, extend the live block, or replace the retired block's
+   body with a pointer and put the new content in the live one — do not open a
+   third block beside them. Two blocks on one subject is how a spec starts
+   contradicting itself; `anchor-duplicate` and `retired-budget` catch it after
+   the fact, but a gate firing is more expensive than checking here.
 4. **Read the target file first** — structure, duplicates, the right section.
 5. **Write it concrete** — a real example, a `file:line` anchor where possible,
    the why, and the contract when the mandatory trigger applies. One concept per

@@ -74,12 +74,27 @@ const (
 	// 对它完全无感。它坏在别处：两份正文都在、引用方永远只看到其中一份、删掉哪一份都可能
 	// 让另一个引用方的语义悄悄改变。真错误：它只会在合并/迁移时被写出来，没有合法场景。
 	RefKindAnchorDuplicate = "anchor-duplicate"
+	// RefKindRetiredBudget 是单文件里退役块占比超过阈值（req:spec-health#retired-budget）。
+	//
+	// **警告级，不计退出码**：刚退役一个大块是合法的瞬态，做成真错误会逼人「为了转绿而删正文」。
+	// 这条只回答「这个文件的历史沉积是不是该清了」。
+	RefKindRetiredBudget = "retired-budget"
 )
+
+// retiredBudgetPercent 是单文件退役块行数的容忍比例（req:spec-health#retired-budget）。
+//
+// 取 10%：实测当前全仓 0.6%，而清理前 consistency.md 曾到 17%。阈值要低于「已经明显发胖」
+// 的位置、高于正常刚退役一个块的位置，10% 落在两者之间。
+const retiredBudgetPercent = 10
 
 // IsExampleRef 报告一条问题是否属于「示例」类别。它是退出码的唯一判据入口：
 // CLI 只对真错误返回非零，示例继续出现在输出里供审计。
+//
+// `retired-budget` 与 `path-example` 同为**警告级**：都逐条输出、都不计退出码。
+// 但它们是两个不同的桶——示例说「解析不出是应该的」，预算说「这份文件该清了」。
+// 汇总行按 IsExampleRef 分桶，故这里两个都算进去；断言判假、锚点重复是真错误，不算。
 func IsExampleRef(p RefProblem) bool {
-	return p.Kind == RefKindPathExample
+	return p.Kind == RefKindPathExample || p.Kind == RefKindRetiredBudget
 }
 
 // RefProblem 是一条悬空引用。Line 为 1 基行号，0 表示无法定位到行
@@ -98,6 +113,22 @@ type CheckOutput struct {
 	// AssertionCount 是规格树里的断言总数（req:spec-assertion#spec-assertion-reporting），供审计
 	// 「断言被批量删除以消除红」读分母。加字段而非改结构：既有消费者逐字段读，加键向后兼容。
 	AssertionCount int `json:"assertionCount"`
+	// Tree 是规格树体积基线（req:spec-health#spec-tree-baseline），始终出现，
+	// 让「spec 有没有变胖」有一个可 diff 的数字，而不是每次临时写脚本去数。
+	Tree TreeStats `json:"tree"`
+}
+
+// TreeStats 是规格树体积基线（req:spec-health#spec-tree-baseline）。
+//
+// 只报告，不设闸门：体积该多大取决于项目，工具能提供的是**可比较的数字**。
+type TreeStats struct {
+	Files        int `json:"files"`
+	Bytes        int `json:"bytes"`
+	Lines        int `json:"lines"`
+	RetiredLines int `json:"retiredLines"`
+	// Largest / LargestBytes 是最大的那份规格——单文件超注入预算时它就是原因。
+	Largest      string `json:"largest"`
+	LargestBytes int    `json:"largestBytes"`
 }
 
 var (
@@ -253,6 +284,9 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 
 	// 锚点重复声明（req:consistency#anchor-duplicate）：同一文件里同一个 `{#slug}` 写了两遍。
 	problems = append(problems, checkDuplicateAnchors(specs)...)
+
+	// 退役块体积预算（req:spec-health#retired-budget）：警告级，IsExampleRef 需同时认它。
+	problems = append(problems, checkRetiredBudget(specs)...)
 
 	// 规格断言（req:spec-assertion#spec-assertion）：判定规格对代码的声称而非引用存在性。
 	// 独立一趟；断言判假是新 kind，IsExampleRef 不豁免它，退出码逻辑不变。
@@ -540,6 +574,137 @@ func checkDuplicateAnchors(specs []SpecFile) []RefProblem {
 		}
 	}
 	return problems
+}
+
+// checkRetiredBudget 报告单文件里退役块行数占比超阈值的文件（req:spec-health#retired-budget）。
+//
+// 「退役块」= 一个 `#{2,4}` 标题到下一个同级/更高级标题之间，且满足下列任一条的区域：
+//   - 块内有行以 `>` 开头并提到「已被」「墓碑」「已废弃」；
+//   - 标题本身含「已废弃」「退役」「墓碑」。
+//
+// **只报不计退出码**：刚退役一个大块是合法瞬态，做成真错误会逼人为了转绿去删正文，
+// 而那正是这条想防的反面。它只把「该清了」这个判断从「靠人偶尔想起来」变成每次都可见。
+func checkRetiredBudget(specs []SpecFile) []RefProblem {
+	problems := []RefProblem{}
+	for _, sf := range specs {
+		if isGateExcluded(sf.Path) {
+			continue
+		}
+		lines := strings.Split(strings.ReplaceAll(sf.Content, "\r\n", "\n"), "\n")
+		total := 0
+		for _, l := range lines {
+			if strings.TrimSpace(l) != "" {
+				total++
+			}
+		}
+		if total == 0 {
+			continue
+		}
+		retired, blocks := retiredBlockLines(lines)
+		if retired == 0 {
+			continue
+		}
+		pct := retired * 100 / total
+		if pct < retiredBudgetPercent {
+			continue
+		}
+		problems = append(problems, RefProblem{
+			SpecPath: sf.Path, Line: 0, Kind: RefKindRetiredBudget, Ref: sf.Path,
+			Message: fmt.Sprintf("退役块占 %d%%（%d/%d 行，%d 个块）超过 %d%%：历史沉积该清了",
+				pct, retired, total, blocks, retiredBudgetPercent),
+		})
+	}
+	return problems
+}
+
+// retiredBlockLines 数出一份文件里退役块占用的行数与块数。口径与 index.md 的
+// 「墓碑压缩」约定一致：块内标记行或标题关键词命中即整块计入。
+func retiredBlockLines(lines []string) (retiredLines, blockCount int) {
+	type heading struct{ idx, level int }
+	var heads []heading
+	inFence := false
+	for i, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		if level := headingLevel(line); level > 0 {
+			heads = append(heads, heading{idx: i, level: level})
+		}
+	}
+	for k, h := range heads {
+		end := len(lines) - 1
+		for j := k + 1; j < len(heads); j++ {
+			if heads[j].level <= h.level {
+				end = heads[j].idx - 1
+				break
+			}
+		}
+		if isRetiredBlock(lines[h.idx : end+1]) {
+			retiredLines += end - h.idx + 1
+			blockCount++
+		}
+	}
+	return retiredLines, blockCount
+}
+
+// isRetiredBlock 判定一个标题块是否是退役块。
+//
+// 判据刻意窄，只认两种形态：
+//  1. **标题**含「已废弃 / 退役 / 墓碑」——整块就是退役台账；
+//  2. 块内有一行以 `> 已被` 或 `> 墓碑` **开头**——取代声明与墓碑指路的标准写法。
+//
+// 不认 `> 已废弃`：那个词在活文档里也常用（「写侧已废弃…见 X」这种指路句、引用真实输出里
+// 的「已废弃」字样），按行首匹配会把它所在的**整个现役块**判成退役块，体积虚高到 113 行。
+// 2026-10-24 首版两个错都在这里：`strings.Contains` 误判 `index.md` 的「何时读」与
+// `quality-guidelines.md` 的「自查命令」；`> 已废弃` 误判 `sessions-memory.md` 的
+// 「逐会话权威记录」。**误报比漏报更贵**——它会让「该清了」这个信号直接失去可信度。
+func isRetiredBlock(block []string) bool {
+	if len(block) == 0 {
+		return false
+	}
+	head := block[0]
+	for _, kw := range []string{"已废弃", "退役", "墓碑"} {
+		if strings.Contains(head, kw) {
+			return true
+		}
+	}
+	for _, line := range block[1:] {
+		t := strings.TrimSpace(line)
+		if !strings.HasPrefix(t, ">") {
+			continue
+		}
+		t = strings.TrimSpace(strings.TrimLeft(t, ">"))
+		t = strings.TrimPrefix(t, "**")
+		for _, kw := range []string{"已被", "墓碑"} {
+			if strings.HasPrefix(t, kw) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// headingLevel 返回 markdown 标题层级（`## `..`#### `），非标题返回 0。
+func headingLevel(line string) int {
+	for n := 2; n <= 4; n++ {
+		if strings.HasPrefix(line, strings.Repeat("#", n)+" ") {
+			return n
+		}
+	}
+	return 0
+}
+
+// RetiredBlockLines 数出一份规格正文里退役块占用的行数（req:spec-health#retired-budget）。
+// 供外部（CLI 的体积基线、审计脚本）复用同一套口径，避免第二份「怎么算退役块」。
+func RetiredBlockLines(content string) int {
+	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
+	retired, _ := retiredBlockLines(lines)
+	return retired
 }
 
 // pathTokensInLine 抽出一行里值得做存在性检查的路径 token。

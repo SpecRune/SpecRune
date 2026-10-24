@@ -46,13 +46,8 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 | `SPECRUNE_BIN` | `.pi/extensions/specrune/index.ts`、`.opencode/plugins/specrune.ts` | ts-side | 两个平台的扩展/插件定位 CLI 二进制（开发期覆盖）；两个宿主都用它拉起 `hook-serve` 子进程（每次调用现开进程，req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache）——唯一的二进制定位入口 |
 | `SPECRUNE_PLUGIN_DEBUG` | `.opencode/plugins/specrune.ts` | ts-side | `=1` 时把桥的启动/注入关键节点打到宿主 stderr——插件唯一的观测口 |
 
-> v0.1.2：随 channel 运行时移除（req:scope#what-is-in-scope），`TRELLIS_CHANNEL_ROOT` /
-> `TRELLIS_CHANNEL_PROJECT` / `TRELLIS_CHANNEL_WORKER_IDLE_TIMEOUT` /
-> `TRELLIS_CHANNEL_MAX_LIVE_WORKERS` / `TRELLIS_CHANNEL_AS` 及 `PATH`
-> （唯一读取点 `channel_supervisor.go`）的登记行已删。
->
-> v0.4.0：随控制台删除（req:scope#what-is-in-scope 墓碑），`SPECRUNE_CONSOLE_ADDR`
-> （唯一读取点 `internal/cli/console.go`）的登记行已删。
+已移除变量的登记行不再在此留档：`TRELLIS_CHANNEL_*`（v0.1.2）、`SPECRUNE_CONSOLE_ADDR`
+（v0.4.0）的读取点已随功能删除，删除记录在 git 历史与对应任务里。
 
 ### 扩展侧备注（ts-side） {#env-extension-side-notes}
 

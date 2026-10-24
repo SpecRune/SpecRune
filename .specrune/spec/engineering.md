@@ -179,7 +179,7 @@ req:engineering#go-engineering-constraints 与 req:architecture#daemon-process-r
 
 ---
 
-## 撤除已废弃的 journal `merge=union` 规则 {#legacy-merge-union-removed}
+## 不再分发 journal `merge=union` 规则 {#legacy-merge-union-removed}
 
 journal 已由 req:sessions-memory#journal-to-session-conversion 一次性迁移为逐会话记录、
 运行期不再追加写入（req:sessions-memory#read-side-single-generation），该 `merge=union` 规则

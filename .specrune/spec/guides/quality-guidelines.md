@@ -171,7 +171,6 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 > 输入**的环境变量，结果进平台键与**会话键**（`.specrune/.runtime/sessions/<key>.json`），明确
 > 落盘。它一度被当成安全，是因为紧挨着 `platformProjectEnv` 那张**全 ASCII 字面量表**——那张表
 > 只管**回退路径**，管不到 env 路径。**看着相邻就以为同一条路径，是第二类判断最常见的错法。**
-
 > **凡要写「刻意如此」，必须能指出上游或某处显式决策记录为据**；指不出就不许写。把一个 bug 归类
 > 成「刻意设计」，能让自己不必去查上游——分类动作本身有**掩盖缺陷的结构性倾向**。
 
