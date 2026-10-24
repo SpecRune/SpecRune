@@ -71,7 +71,8 @@
 
 社区市场与模板生态、TUI 进度卡片美化。
 
-> v0.1.1：原列表中的多平台适配、跨平台会话记录检索、临时剥离与恢复（ablate / restore）已实现，经确认转为正式范围，移入 req:scope#what-is-in-scope（同期转正的多 Agent channel 运行时已于 v0.1.2 移除，见 req:scope#what-is-in-scope 墓碑）。同批补齐上游既有而本版缺失的交互命令面：init 的姓名询问 / monorepo 探测确认 / 重初始化菜单（req:scope#what-is-in-scope）、update 的冲突六选一与迁移逐条询问（req:scope#what-is-in-scope）、workflow 的选择器与冲突三选一（req:scope#what-is-in-scope）。
+> v0.1.1 曾把多平台适配、跨平台会话记录检索、`ablate` / `restore` 列在此处，后来实测可行，
+> 已转为正式范围（req:scope#what-is-in-scope）。转正的判据是**实测过**而不是「觉得能做」。
 
 ---
 

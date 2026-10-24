@@ -378,6 +378,7 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 		if perr := a.printJSON(trellis.CheckOutput{
 			Problems:       problems,
 			AssertionCount: trellis.CountSpecAssertions(root),
+			Tree:           trellis.CountSpecTree(root),
 		}); perr != nil {
 			return perr
 		}
@@ -397,14 +398,30 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 		fmt.Fprintf(a.Stdout, "\n共 %d 个问题：真错误 %d（其中断言判假 %d）、文档示例 %d。\n",
 			len(problems), real, assertFalse, examples)
 		if real == 0 {
-			fmt.Fprintln(a.Stdout, "示例不计入退出码（req:consistency#example-classification-exit-code）——但逐条列在上面，请人眼扫一遍。")
+			fmt.Fprintln(a.Stdout, "不计退出码的条目已逐条列在上面（文档示例 req:consistency#example-classification-exit-code / 退役预算 req:spec-health#retired-budget），请人眼扫一遍。")
+			a.printTreeBaseline(root)
 			return nil
 		}
 		// 正文已经输出，用 silentExit 避免把清单再渲染成一遍错误噪声。
 		return &silentExit{code: code}
 	}
 	fmt.Fprintln(a.Stdout, "规格引用校验通过：没有悬空引用，也没有未被 index 收录的孤儿规范文件。")
+	a.printTreeBaseline(root)
 	return nil
+}
+
+// printTreeBaseline 打印规格树体积基线（req:spec-health#spec-tree-baseline）。
+//
+// 只报告不判定：体积该多大取决于项目。这条的价值在**可 diff**——两次运行的两个数字
+// 放一起，「spec 这个月胖了没有」就不再需要临时写脚本去数。
+func (a *App) printTreeBaseline(root string) {
+	st := trellis.CountSpecTree(root)
+	if st.Files == 0 {
+		return
+	}
+	fmt.Fprintf(a.Stdout, "spec 体积：%d 文件 / %.1f KB / %d 行（退役块 %d 行，最大 %s %.1f KB）\n",
+		st.Files, float64(st.Bytes)/1024, st.Lines, st.RetiredLines,
+		st.Largest, float64(st.LargestBytes)/1024)
 }
 
 // cmdInject 输出逐轮状态面包屑。

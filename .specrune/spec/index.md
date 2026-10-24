@@ -17,6 +17,10 @@
 > 找不到文件时回退到根目录找同名文件，故老引用不必整仓改写。
 > 旧 `§N` 号只存在于 git 历史里，不再是解析路径。
 >
+> **历史留在 git，不留在这里**：退役的契约正文删掉，只留一行指针与 slug；「当初为什么这样、
+> 后来为什么改」写在任务记录或 `.specrune/sessions/`，不进规格。文件里退役块占比超 10% 时
+> `specs --check` 会以 `retired-budget` 警告提醒（req:spec-health#retired-budget）。
+>
 > **写入前检索既有契约**：写新契约（或改既有块）前，先 `rg -n '<关键token>' .specrune/spec/`
 > 搜同一契约的现行描述，再 `specrune session log --grep '<关键token>'` 搜历史裁决；逐条判定
 > ——同题同规＝重复（改指针或扩写，不另起一块）、同题异规＝**冲突**（先裁决再写，不留两条
@@ -48,6 +52,7 @@
 | [subagents.md](./subagents.md) | 子代理运输层多扩展兼容、Codex 宿主接入、DSH 宿主接入（req:subagents#subagent-transport-compat req:subagents#codex-host-integration req:subagents#dsh-host-integration） |
 | [consistency.md](./consistency.md) | 规格引用校验、孤儿检测、面包屑路由层、流程表面一致性（req:consistency#spec-ref-check req:consistency#index-orphan req:consistency#ref-coverage-rulings req:consistency#breadcrumb-routing req:consistency#workflow-surface-consistency） |
 | [runtime-artifact-example.md](./runtime-artifact-example.md) | 判据⑤：运行期产物目录示例的分类（req:runtime-artifact-example#runtime-artifact-example-rule） |
+| [spec-health.md](./spec-health.md) | 规格树健康度：退役块体积预算与体积基线（req:spec-health#retired-budget req:spec-health#spec-tree-baseline） |
 | [spec-assertion.md](./spec-assertion.md) | 规格断言 `has-count`：第六类检查的语法、求值、写法错误与作者规矩（req:spec-assertion#spec-assertion req:spec-assertion#spec-assertion-syntax req:spec-assertion#spec-assertion-eval req:spec-assertion#spec-assertion-errors req:spec-assertion#spec-assertion-authoring req:spec-assertion#spec-assertion-reporting req:spec-assertion#spec-assertion-limits req:spec-assertion#spec-assertion-guard） |
 | [write-time-conflict.md](./write-time-conflict.md) | 写入时的契约冲突检查与 supersedes 链（req:write-time-conflict#write-time-goal req:write-time-conflict#write-time-contract req:write-time-conflict#write-time-validation req:write-time-conflict#write-time-non-goals req:write-time-conflict#write-time-guard） |
 | [engineering.md](./engineering.md) | 上游缺陷修复清单、风险与未决项、Go 工程约束、元数据根改名、import 迁移、装配存在才装、journal 归并撤除（req:engineering#upstream-defect-fixes req:engineering#risk-and-open-items req:engineering#go-engineering-constraints req:engineering#metadata-root-rename req:engineering#import-unified-migration req:engineering#import-assemble-presence-gated req:engineering#legacy-merge-union-removed） |

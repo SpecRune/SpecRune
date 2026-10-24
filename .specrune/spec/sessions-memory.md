@@ -239,17 +239,12 @@ worktree 靠人工择一侧；同 worktree 多会话并行时 index 是 last-wri
 
 - **记录是权威记忆**；不再有索引文件，浏览/检索走 `specrune session log`，
   机器上下文走注入段。
-- **显示序号 `#N` 是投影视图**，不是存储值：读取端把记录与旧 journal 条目按时间
-  合并排序后派生。稳定 ID 才是唯一寻址。
+- **显示序号 `#N` 是投影视图**，不是存储值：读取端按时间排序后派生。稳定 ID 才是唯一寻址。
 - **身份降为记录内元数据**：记录路径不含开发者名；无身份时 `developer` 字段为空，
   记录照常可写（延续 req:injection-chain#injection-core-mechanisms 的无身份优雅降级）。
 
-req:sessions-memory#workspace-session-journal-read 的写侧表述已标废弃（req:sessions-memory#journal-write-side-retired）。
-
-> **2026-10-09 更新（req:sessions-memory#read-side-single-generation）：** 本节读侧相关的 req:sessions-memory#record-background-positioning 末条（读取端合并旧 journal 条目）、
-> req:sessions-memory#record-read-dual-generation「双代聚合」与 req:sessions-memory#record-init-migration「无回填」表述已被 req:sessions-memory#read-side-single-generation 取代——迁移（req:sessions-memory#journal-to-session-conversion）落地后读侧收敛
-> 为单代、只认记录。记录契约（req:sessions-memory#record-contract）、无索引（req:sessions-memory#record-no-index-file）、写侧（req:sessions-memory#record-write-flow-retry）、身份（req:sessions-memory#record-identity-metadata）
-> 仍然有效。
+写侧表述的废弃与读侧收敛为单代见 req:sessions-memory#journal-write-side-retired 与
+req:sessions-memory#read-side-single-generation。
 
 ### 记录契约 {#record-contract}
 
@@ -322,30 +317,17 @@ title: 会话记录存储改造
 
 ### 读侧双代聚合与投影序 {#record-read-dual-generation}
 
-> **已废弃（2026-10-09，req:sessions-memory#read-side-single-generation）：** 本节的双代聚合方案由 req:sessions-memory#read-single-generation 取代——`collectTimeline`
-> 只聚合 `.specrune/sessions/<id>.md`，不再读旧 journal。下方为历史留档。
-
-`RecentTimeline` / `AllTimelineEntries` / `TimelineEntryBody` **签名不变**：
-
-- 聚合两代：记录用 `created` 作时间键；legacy 条目用 `**Date**:` 解析，失败回退
-  journal 文件号 + 条目序。
-- 稳定排序后按时间升序投影 `#N`（`Num = 位置`）。`TimelineEntry.Num` 语义变为
-  投影序，**不再等于 journal 原文的 `Session N` 字样**（`grep` 原文不受影响）。
-- `RecentTimeline` 返回最新 limit 条（降序）；`AllTimelineEntries` 升序。
-- `TimelineEntryBody(repoRoot, num)` 在合并投影里按位置定位后返回原文（记录返回
-  文件全文，legacy 返回区块原文）。
-
-代价：投影 `#N` 随新会话插入漂移；每次读取需聚合全部条目（不再能只扫尾部）。
+> **已废弃（2026-10-09）：** 本节的双代聚合方案由 req:sessions-memory#read-side-single-generation
+> 取代——`collectTimeline` 只聚合 `.specrune/sessions/<id>.md`，不再读旧 journal。历史留档见
+> `.specrune/sessions/` 与本文件 git 历史。
 
 ### init 与迁移 {#record-init-migration}
 
-> **已废弃（2026-10-09，req:sessions-memory#read-side-single-generation）：** 「无回填、读取端双代合并」的既有仓库口径已由 req:sessions-memory#journal-to-session-conversion
-> （迁移）与 req:sessions-memory#read-side-single-generation（读侧单代）取代；下方「既有仓库」一条为历史留档。
-
 - **fresh 安装**不再铺设 journal/index 模板，不再写 `.gitattributes` 的 journal
   `merge=union` 规则；不预建 `.specrune/sessions/`（首次写入 `MkdirAll`）。
-- **既有仓库**：无回填（旧 journal 只读兼容），首个新记录落到 `.specrune/sessions/`，
-  读取端自动双代合并；旧 index 按 req:sessions-memory#record-no-index-file 解除跟踪。
+- **既有仓库**：旧 journal 由 req:sessions-memory#journal-to-session-conversion 一次性迁移为记录，
+  迁移后读侧收敛为单代（req:sessions-memory#read-side-single-generation）——不再有「无回填 +
+  读取端双代合并」的口径；旧 index 按 req:sessions-memory#record-no-index-file 解除跟踪。
 - **`import` / `update` 撤除旧 `.gitattributes` 归并规则**（req:engineering#legacy-merge-union-removed）：
   journal 不再写入，本工具不再分发任何 `.gitattributes` 规则。
 
