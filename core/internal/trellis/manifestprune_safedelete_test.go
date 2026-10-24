@@ -29,19 +29,29 @@ func TestChannelSkillDeleteEntriesAreWellFormed(t *testing.T) {
 	}
 
 	var entries []MigrationItem
+	var retired []MigrationItem
 	for _, m := range AllMigrations() {
-		if m.Type == MigrationSafeFileDelete {
+		if m.Type != MigrationSafeFileDelete {
+			continue
+		}
+		if strings.HasPrefix(m.From, ".agents/skills/specrune-channel/") ||
+			strings.HasPrefix(m.From, ".pi/skills/specrune-channel/") {
 			entries = append(entries, m)
+		} else {
+			retired = append(retired, m)
 		}
 	}
 	if got, want := len(entries), len(channelSkillFiles)*len(channelSkillRoots); got != want {
-		t.Fatalf("safe-file-delete 条目 = %d 条, want %d", got, want)
+		t.Fatalf("channel 的 safe-file-delete 条目 = %d 条, want %d", got, want)
+	}
+	if got, want := len(retired), 6; got != want {
+		t.Fatalf("10-24 退役技能的 safe-file-delete 条目 = %d 条, want %d（start 1 + session-insight 2，各两根）", got, want)
 	}
 
 	seen := map[string]bool{}
-	for _, m := range entries {
-		if m.Version != "0.1.2" {
-			t.Errorf("%s 的 Version = %q, want 0.1.2", m.From, m.Version)
+	for _, m := range append(entries, retired...) {
+		if m.Version != "0.1.2" && m.Version != "0.6.7" {
+			t.Errorf("%s 的 Version = %q, want 0.1.2 或 0.6.7", m.From, m.Version)
 		}
 		if len(m.AllowedHashes) != 1 || m.AllowedHashes[0] == "" {
 			t.Errorf("%s 的 AllowedHashes 必须恰好一个非空哈希，实际 %v", m.From, m.AllowedHashes)
@@ -61,6 +71,9 @@ func TestChannelSkillDeleteEntriesAreWellFormed(t *testing.T) {
 	for _, want := range []string{
 		".agents/skills/specrune-channel/SKILL.md",
 		".pi/skills/specrune-channel/SKILL.md",
+		".agents/skills/specrune-start/SKILL.md",
+		".agents/skills/specrune-session-insight/SKILL.md",
+		".agents/skills/specrune-session-insight/references/cli-quick-reference.md",
 	} {
 		if !seen[want] {
 			t.Errorf("缺少条目 %s", want)

@@ -245,8 +245,9 @@ req:task-lifecycle#terminal-state-done-merge 之后 `task finish` 转 `completed
 
 **R6 每块 ≤ 8 行**
 
-逐轮注入，每块都付成本。常驻不等于塞满：全集罗列是 `start.md` 路由表的职责，
-而那张表只在用户手动跑 `/specrune-start` 时出现。
+逐轮注入，每块都付成本。常驻不等于塞满：全集罗列是 `specrune-continue` 技能
+路由表的职责，而那张表只在用户手动跑 `/specrune-start` 或 `/specrune-continue`
+时出现（10-24 起两条命令读同一份技能正文）。
 
 **R7 双份同步**
 
@@ -260,9 +261,9 @@ req:task-lifecycle#terminal-state-done-merge 之后 `task finish` 转 `completed
 但宿主是否扫 description、以及扫不扫，仍取决于宿主实现。本节只保证
 「逐轮上下文里有这个名字」，不声称「skill 一定会被加载」。
 
-**`start.md:91` 的 update-spec 路由条目与本节的 `completed` 块会同时存在。**
+**`start.md` 的 skill 路由表与本节的 `completed` 块会同时存在。**
 这是有意的重复：`start.md` 只在手动跑 `/specrune-start` 时出现，
-`completed` 块每轮都在，两条路都得通。两者内容一致性靠 req:cli-commands#safe-file-delete 之外的人工同步，
+`completed` 块每轮都在，两条路都得通。两者内容一致性靠人工同步，
 **尚无守护**——`start.md` 不在 `ValidateWorkflow` 的检查范围内。
 
 ### 非目标 {#breadcrumb-non-goals}

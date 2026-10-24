@@ -220,7 +220,55 @@ func AllMigrations() []MigrationItem {
 	}
 	// 废弃资产的清理条目单列在后面：它们是本机制**首次投入使用**（req:cli-commands#safe-file-delete），
 	// 与上面那批「搬家」迁移不是一回事，混在一起会让两种语义互相掩盖。
-	return append(base, channelSkillDeletes()...)
+	return append(base, append(channelSkillDeletes(), retiredSkillDeletes()...)...)
+}
+
+// retiredSkillDeletes 生成 10-24 删除的两个技能（specrune-start、
+// specrune-session-insight）的 safe-file-delete 条目。
+//
+// 哈希取删除时点的嵌入源内容（ComputeHash 产物，CRLF 已归一）——白名单只放行
+// 「从未被用户改过」的副本；被改过的留着并在 update 时提示。
+// start 只有 SKILL.md 一个文件；session-insight 含一层 references。
+var retiredSkillFiles = []struct {
+	skill string
+	rels  []string
+}{
+	{"specrune-start", []string{"SKILL.md"}},
+	{"specrune-session-insight", []string{
+		"SKILL.md",
+		"references/cli-quick-reference.md",
+	}},
+}
+
+// retiredSkillHashes 与 retiredSkillFiles 一一对应；来源是被删版本的嵌入资产。
+var retiredSkillHashes = map[string]map[string]string{
+	"specrune-start": {
+		"SKILL.md": "37ae5e38c913b0dacee7d982bf38d82572f4ab82880e06e614c45786aa3bff58",
+	},
+	"specrune-session-insight": {
+		"SKILL.md":                          "b9c99d9d869d9969c19ec9194e8235136b02efe91703af48b1b07f9943d8a0db",
+		"references/cli-quick-reference.md": "9d25b5812125eeb41e7845ccf1751e064c5a9dbacabdf540bc478b91e2bf7e78",
+	},
+}
+
+func retiredSkillDeletes() []MigrationItem {
+	var out []MigrationItem
+	for _, root := range channelSkillRoots {
+		for _, s := range retiredSkillFiles {
+			for _, rel := range s.rels {
+				out = append(out, MigrationItem{
+					Type:        MigrationSafeFileDelete,
+					From:        root + "/" + s.skill + "/" + rel,
+					Version:     "0.6.7",
+					Description: "移除 v0.6.7 已合并的 " + s.skill + " 技能：" + rel,
+					Reason: "该技能与命令资产逐字重复（specrune-start）或已并入 specrune-update-spec" +
+						"（specrune-session-insight）；残留副本会与权威表面分叉",
+					AllowedHashes: []string{retiredSkillHashes[s.skill][rel]},
+				})
+			}
+		}
+	}
+	return out
 }
 
 // channelSkillFiles 列出 v0.1.2 随整个 channel 特性一并删除的

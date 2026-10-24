@@ -52,8 +52,8 @@ flow.
 2. Inspect available evidence before asking questions: code, tests, fixtures,
    configs, docs, existing specs, related tasks and research files,
    `specrune session log --grep "<topic>"`, and
-   `specrune mem search "<topic>"` (load `specrune-session-insight` to pick
-   between the two). When the investigation exceeds the research trigger lines
+   `specrune mem search "<topic>"` — update-spec step 3 holds the two-sources
+   table for picking between them and reading the results. When the investigation exceeds the research trigger lines
    — five or more files to read, answers outside the repository, or reading
    that would crowd out this session's context — dispatch a `specrune-research`
    sub-agent and bring its conclusions back before continuing the question

@@ -752,14 +752,17 @@ export function apply(ctx, config) {
     {
       name: "specrune-start",
       description: "Start a SpecRune session — load context, pick or resume a task",
+      skill: "specrune-continue",
     },
     {
       name: "specrune-continue",
       description: "Resume the bound task at the right workflow step",
+      skill: "specrune-continue",
     },
     {
       name: "specrune-finish-work",
       description: "Wrap up — spec update, commit check, archive, session record",
+      skill: "specrune-finish-work",
     },
   ];
 
@@ -780,13 +783,13 @@ export function apply(ctx, config) {
           async handler(invocation) {
             const agent = invocation?.agent;
             const root = repoRootFor(agent?.session);
-            const body = root === undefined ? null : readSkillBody(root, cmd.name);
+            const body = root === undefined ? null : readSkillBody(root, cmd.skill || cmd.name);
             if (body === null) {
               return {
                 kind: "error",
                 text:
                   `specrune: /${cmd.name} 需要 SpecRune 项目——` +
-                  `当前会话目录下找不到 .agents/skills/${cmd.name}/SKILL.md` +
+                  `当前会话目录下找不到 .agents/skills/${cmd.skill || cmd.name}/SKILL.md` +
                   `${root === undefined ? "（cwd 不在 SpecRune 项目内）" : ""}。`,
               };
             }
