@@ -147,15 +147,12 @@ Branch |`，丢 `Task` / `Status` 两列）**不改**——改它是磁盘格式
 
 ### 写侧已废弃 {#journal-write-side-retired}
 
-本节 33.1–33.6 描述的**写侧**已废弃：`workspace/<dev>/journal-N.md` 不再追加、
-`<dev>/index.md` 不再生成、journal 轮转与跨分支取号一并删除。会话收尾改写全局
-逐会话记录 `.specrune/sessions/<id>.md`（req:sessions-memory#session-record-authoritative）。既有 `journal-*.md` 原样冻结为
-只读历史，本节的**读侧**（`session log` / 注入段）继续有效，只是改为双代合并
-（记录 + 旧 journal）后按时间投影显示序号；接口与输出形状不变。完整契约见 req:sessions-memory#session-record-authoritative。
-
-> **2026-10-09 更新（req:sessions-memory#read-side-single-generation）：** 上文「既有 `journal-*.md` 原样冻结为只读历史」与
-> 「读侧双代合并」两项口径已被 req:sessions-memory#read-side-single-generation 取代——journal 由 req:sessions-memory#journal-to-session-conversion 一次性迁移为记录，运行期
-> 读侧收敛为单代、只认记录；接口与输出形状仍不变。
+**写侧**已废弃：`workspace/<dev>/journal-N.md` 不再追加、`<dev>/index.md` 不再生成、
+journal 轮转与跨分支取号一并删除。会话收尾改写全局逐会话记录
+`.specrune/sessions/<id>.md`（req:sessions-memory#session-record-authoritative）。
+既有 `journal-*.md` 由 req:sessions-memory#journal-to-session-conversion 一次性迁移为记录，
+运行期读侧收敛为单代、只认记录；本节的**读侧**（`session log` / 注入段）接口与输出形状继续有效
+（req:sessions-memory#read-side-single-generation）。
 
 ### JOURNAL FILE 注入段已删 {#journal-injection-removed}
 
