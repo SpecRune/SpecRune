@@ -13,8 +13,8 @@ specrune session log
 The log shows what happened recently, which task each session belonged to, and
 where it left off. Hook-driven platforms get the same three entries injected
 automatically; ask the user what they were working on only when both are empty.
-For the reasoning behind an old decision, `specrune mem` — see
-`specrune-session-insight` for which source to use.
+For the reasoning behind an old decision, `specrune mem` — the `specrune-update-spec`
+skill's step 3 holds the two-sources table for choosing between the two.
 
 ## Step 2: Workflow and spec indexes
 
@@ -41,12 +41,8 @@ guidelines, and `.specrune/workflow.md` holds the full flow (read on demand).
 - **`planning`, `prd.md` exists** — lightweight tasks can be PRD-only; complex
   ones also need `design.md` + `implement.md`. Curate the manifests, then
   activate after the user confirms: `specrune task start <task>`.
-- **Any task bound** — routing by status and artifacts belongs to the
-  `specrune-continue` skill, which holds the single authoritative table
-  (including the `completed` / `done` and `canceled` terminal branches). Load
-  that skill instead of re-deriving the next step here; a user may also run
-  `/specrune-continue`, which loads the same routing. Step numbers come from
-  `specrune context --mode phase` — they differ per template.
+- **Any task bound** — load the `specrune-continue` skill, which holds the
+  single authoritative routing table. Do not re-derive the next step here.
 
 ## Skill routing
 

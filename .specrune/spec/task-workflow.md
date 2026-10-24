@@ -211,7 +211,7 @@ Phase 3 编号，按编号豁免等于给同一种错误再开一个口子。
 「那属 C4 的改动面」为由回滚，用户裁定一并改）。原措辞「`set-status … in_progress`
 followed by `task start`」并非失实——它没说单跑 `task start` 不够——而是 R1 落地后
 **多余**：会让人白跑一条命令。两个文件是装进每个新项目的共享命令，留着不改就让本仓库
-`workflow.md` 说一条命令、而装到别人项目里的 `specrune-start` 说两条，自相矛盾。原
+`workflow.md` 说一条命令、而装到别人项目里的命令资产说两条，自相矛盾。原
 Non-Goal「不改 C4 的任何文件」的撞车理由此时已消失（C4 已合入 `0367e8f`）。
 
 ### 已知边界 {#start-revives-known-limits}

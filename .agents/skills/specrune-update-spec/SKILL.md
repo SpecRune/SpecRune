@@ -1,6 +1,6 @@
 ---
 name: specrune-update-spec
-description: Capture a learned contract, convention or gotcha into .specrune/spec/. Use after finishing a task, fixing a bug, or whenever a decision or pattern emerges that future sessions must know.
+description: Capture a learned contract, convention or gotcha into .specrune/spec/. Use after finishing a task, fixing a bug, or whenever a decision or pattern emerges that future sessions must know. Also the recall entry — when the user asks "how did we solve X last time", "have we discussed this before", "上次怎么解的", "之前讨论过吗", use its step-3 sources to look it up before writing.
 ---
 
 # specrune-update-spec
@@ -55,6 +55,24 @@ chosen by hand via `implement.jsonl` / `check.jsonl`.
      function name, and the `{#slug}` you intend to use.
    - `rg -n '<token>' .specrune/spec/` — contracts in force now.
    - `specrune session log --grep '<token>'` — how it was decided before.
+   - `specrune mem search '<token>'` — the original conversation behind a
+     decision. Two sources, two jobs; choosing wrongly gets neither:
+
+     | Question | Source |
+     |---|---|
+     | What did we do, which task, how did it end, where to pick up? | `session log` |
+     | What did we decide, and **why**? | `mem` |
+     | What rule does the team follow? | `.specrune/spec/` — neither source is normative |
+
+     Start with `session log` (committed markdown, cheap, deterministic);
+     escalate to `mem` only for reasoning — it ranks across every session on
+     this machine from every host, so a keyword like `config` matches a hundred
+     sessions and none may be the one. `mem` is also per-host and gone once
+     those stores are cleaned; questions about a repo should be answerable
+     from the repo. Command shapes:
+     [references/mem-cli.md](references/mem-cli.md). The last few sessions are
+     usually already injected as `RECENT SESSIONS`; run the command when you
+     need more or that list is stale.
    - Classify every hit:
 
      | Hit | Action |
@@ -67,6 +85,14 @@ chosen by hand via `implement.jsonl` / `check.jsonl`.
      searching.
    - This is targeted, not an audit. For "is the spec still coherent overall",
      run `specrune-spec-health` first and treat its findings as input.
+   - This step also serves pure recall: when the question is only "how did we
+     do X last time", stop after the sources answer it — quoting the session
+     number inline, folding a load-bearing decision into `prd.md` / `design.md`
+     (surface the edit first), promoting a project-wide rule here, or just
+     absorbing it. Neither source edits files, and `mem` never pushes anything.
+     Skip the search when the context is already in this turn, `prd.md`, recent
+     `git log`, or open files — or when you are a sub-agent whose dispatch
+     prompt already carries the curated manifests.
 
    **Before adding a block, check whether the subject already has a retired
    block.** If it does, extend the live block, or replace the retired block's
