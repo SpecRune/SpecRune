@@ -111,8 +111,9 @@ Workspace / Tasks / Spec / Archive 四行齐备，Archive 行逐字符等于契�
 - **`specrune mem`**（原始对话 / 单机 / 宿主私有 / 可被清理）：当初**为什么**那么定。
 
 顺序错了两边都拿不到最优答案：journal 摘要有损，mem 跨库搜索常捞出无关会话。
-路由落在 `specrune-session-insight` 的分流表，`brainstorm` 第 2 步与 `break-loop`
-第 2 节各加一行指回它（单一出处，不复制内容）。
+路由原落在 `specrune-session-insight` 技能的分流表；10-24 该技能并入
+`specrune-update-spec` 的第 3 步（单一出处，`brainstorm` 第 2 步与 `break-loop`
+第 2 节的一行指回随之改指向）。
 
 ### 磁盘格式未变 {#journal-read-disk-format}
 
@@ -137,7 +138,7 @@ Branch |`，丢 `Task` / `Status` 两列）**不改**——改它是磁盘格式
   `… #2 #12 #11 #10 #1`——条数齐全、每条字段完整，**看起来完全正常而顺序全错**。
 - **skill frontmatter 必须宿主可解析**：`description` 是 YAML plain scalar，出现
   `: `（冒号加空格）会让宿主解析失败并**静默不注册该技能**（2026-10-02 实测：
-  `specrune-session-insight` 直接从宿主技能列表消失，而全套测试全绿——原
+  当时的 `specrune-session-insight` 直接从宿主技能列表消失，而全套测试全绿——原
   `TestAssetsAreNonEmpty` 只查文件非空）。`TestSkillFrontmatterIsHostLoadable` 钉住
   该约束并校验 `name` 与目录名一致（宿主以 name 注册，不一致会加载成另一个 ID）。
 - **退出码契约**：无 journal = 0 + 提示（查询无结果不是失败）；`--session` 未命中 = 1

@@ -1,6 +1,9 @@
 # `specrune mem` — CLI Quick Reference
 
-`specrune mem help` is authoritative; these are the common shapes.
+`specrune mem help` is authoritative; these are the common shapes. Escalate to
+`mem` only when the question is about **why** a decision was made — for "what
+happened / which task / where did it leave off", `specrune session log` is
+cheaper and deterministic (see the two-sources table in the skill body).
 
 | Command | What it does |
 |---------|--------------|

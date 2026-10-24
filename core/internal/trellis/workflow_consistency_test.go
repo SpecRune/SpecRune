@@ -617,27 +617,20 @@ func TestSharedCommandsCiteOnlyRealStepNumbering(t *testing.T) {
 // TestTerminalStatusesHaveRoutingBranches：req:consistency#workflow-surface-contract R5。
 //
 // `done` / `canceled` 是合法 status，此前在 start 与 continue 的路由表里
-// 全无分支，落零信息兜底。continue 的路由表现在住在技能里（10-20 之后），
-// start 仍在自己命令正文里——读取面按权威所在处分开，断言不变。
+// 全无分支，落零信息兜底。continue 的路由表住在技能里（10-20 之后）；
+// start 的正文已把路由权威整体交给该技能（10-24 删除 specrune-start 技能后
+// 两者不再重复），终态断言只对权威一份跑。
 func TestTerminalStatusesHaveRoutingBranches(t *testing.T) {
-	bodies := map[string]string{
-		"continue": skillAsset(t, "specrune-continue"),
-		"start":    commandAsset(t, "start"),
+	body := skillAsset(t, "specrune-continue")
+	for _, status := range []string{"canceled", "done"} {
+		if !strings.Contains(body, status) {
+			t.Errorf("specrune-continue 的路由表缺 %s 分支", status)
+		}
 	}
-	for _, name := range []string{"continue", "start"} {
-		t.Run(name, func(t *testing.T) {
-			body := bodies[name]
-			for _, status := range []string{"canceled", "done"} {
-				if !strings.Contains(body, status) {
-					t.Errorf("%s 的路由表缺 %s 分支", name, status)
-				}
-			}
-			// done 已并入 completed，路由上两者同归——只写 done 会让人以为
-			// 它是另一条路径。
-			if !strings.Contains(body, "completed") {
-				t.Errorf("%s 未提 completed（done 应与它同归）", name)
-			}
-		})
+	// done 已并入 completed，路由上两者同归——只写 done 会让人以为
+	// 它是另一条路径。
+	if !strings.Contains(body, "completed") {
+		t.Error("specrune-continue 未提 completed（done 应与它同归）")
 	}
 }
 
