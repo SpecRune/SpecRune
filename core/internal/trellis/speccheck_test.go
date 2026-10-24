@@ -616,6 +616,50 @@ func TestBackendLayerAnchorResolves(t *testing.T) {
 	}
 }
 
+// 锚点重复声明（req:consistency#anchor-duplicate）：同一文件里同一 `{#slug}` 写了两遍即报红。
+//
+// 负例优先：**重复声明的文件仍然能解析**，所以 anchor-ref 全绿——这正是它需要独立成类的原因。
+// 正向断言必须证明「只报重复、不误报散文提及或围栏内的伪标题」。
+func TestDuplicateAnchorsReported(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/dup.md",
+		"# 重复锚点\n\n"+
+			"## 第一份 {#twin}\n\n正文 A。\n\n"+
+			"## 第二份 {#twin}\n\n正文 B。\n\n"+
+			"## 散文提及\n\n这里提到 `{#twin}` 两次 `{#twin}`，不是标题行。\n\n"+
+			"```text\n## 围栏里的伪标题 {#twin}\n```\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dups := []RefProblem{}
+	for _, p := range problems {
+		if p.Kind == RefKindAnchorDuplicate {
+			dups = append(dups, p)
+		}
+	}
+	if len(dups) != 1 {
+		t.Fatalf("应只报 1 条 anchor-duplicate（散文提及与围栏伪标题不算），实际 %d 条: %+v", len(dups), dups)
+	}
+	if dups[0].Ref != "{#twin}" {
+		t.Errorf("Ref 应为 {#twin}，实际 %q", dups[0].Ref)
+	}
+	if dups[0].Line != 7 {
+		t.Errorf("应报在第二次出现的行（7），实际 L%d", dups[0].Line)
+	}
+	if !strings.Contains(dups[0].Message, "第 3 行") {
+		t.Errorf("message 应给出首次声明行号（第 3 行），实际 %q", dups[0].Message)
+	}
+	// 重复声明不影响解析：引用它不产生 anchor-ref。这条钉住「为什么需要独立成类」。
+	// 只看 dup.md 自己的问题——夹具里另有既有的悬空引用，与本用例无关。
+	for _, p := range problems {
+		if p.Kind == RefKindAnchor && strings.Contains(p.SpecPath, "dup.md") {
+			t.Errorf("重复声明不应导致 anchor-ref，实际: %+v", p)
+		}
+	}
+}
+
 // 标题行可并列多个锚点：墓碑块（正文删掉、只剩 slug）把多个退役 slug 挂在同一行，
 // 否则「一个 slug 一个标题」会把删正文省下的行又还回去。
 //

@@ -16,15 +16,16 @@
 - `--json`：单行 JSON `{"problems": [...]}`，每项含
   `specPath / line / kind / ref / message`；无问题时 `problems` 为空数组。
 
-### 检查范围（五类引用 + 断言） {#check-scope-classes}
+### 检查范围（五类引用 + 断言 + 锚点重复） {#check-scope-classes}
 
 | 类型 | 来源 | 判定 |
 |---|---|---|
 | `index-ref` | index.md「Guidelines Index」表内链接（既有 IndexRefs 解析） | 目标文件必须存在 |
 | `path-ref` | 正文反引号 token 与行内 markdown 链接中形如仓库路径者 | 按「规格所在目录 → 仓库根 → `core/` → `core/internal/` → `.specrune/`」顺序解析，全部未命中**且不满足 req:consistency#example-classification-exit-code 分类判据**才记悬空；任务标准工件名（`prd.md`、`design.md`、`implement.md`、`implement.jsonl`、`check.jsonl`、`task.json`）按「任意任务中存在」解析，**活跃任务与归档任务都算**（归档在 `tasks/archive/<YYYY-MM>/<任务>/`，比活跃任务深两级） |
 | `path-example` | 同上，但**解析不出是应该的**（占位模式、机器本地路径、Go 包路径、行号锚点、运行期产物目录） | 分类判据见 req:consistency#example-classification-exit-code；照样逐条输出，**不计入退出码** |
-| `anchor-ref` | 正文与 Go 注释里的显式标记 `req:<file>#<slug>`；跨层写 `req:<layer>/<file>#<slug>`（backend 规范的内部引用形即 `req:backend/<file>#<slug>`） | 不带层前缀的按行为权威层 `.specrune/spec/requirements/` 解析；带层前缀的在 `.specrune/spec/<layer>/<file>.md` 里找真实存在的 `{#slug}` |
+| `anchor-ref` | 正文与 Go 注释里的显式标记 `req:<file>#<slug>`；历史写法 `req:<layer>/<file>#<slug>` | 不带层前缀的命中 `spec/<file>.md`（散文在根目录）；带层前缀的先找 `spec/<layer>/<file>.md`，再找同层 `<stem>-*.md`，最后回退 `spec/<file>.md` |
 | `index-orphan` | 某层 `index.md` 的文件清单（Guidelines Index / `文件清单` 表）未收录的**本层直接子 `.md`** | 文件存在但无人收录（孤儿）；只判直接子文件、只判**已有清单**的层（req:consistency#index-orphan） |
+| `anchor-duplicate` | 同一文件里同一 `{#slug}` 在**标题行**上被声明两次以上 | 真错误；报第二次及以后的位置，`message` 给首次声明行号（req:consistency#anchor-duplicate） |
 
 扫描面是 `.specrune/spec/**/*.md` 与 `core/**/*.go`（含 `_test.go`——测试里的引用同属活引用面，但只认**注释**：整行 `//`、行尾 `//` 与块 `/* … */` 一视同仁（req:consistency#ref-coverage-rulings 裁决 1）；字符串字面量里的 `req:` 是夹具数据，不是活引用）。后者是 **R5 漂移根因**的修复：此前只扫 `.specrune/spec/**`，Go 注释里的 `req:injection-chain#research-package-priority` / `req:mem-search-scoring#mem-search-scoring` 长期无人校验，静默漂移了数个任务周期。`.specrune/tasks/**`、`.specrune/sessions/**`、`.specrune/.state/**`、`.git/**` 是**显式排除**的历史/运行期树（R8 历史冻结）。
 
@@ -65,6 +66,25 @@ frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chai
 （`backend/index.md` 的 `## 文件清单 {#file-inventory}`）曾因漏认「文件清单」导致该层
 `IndexRefs` 恒空——`index-ref` 与孤儿检测双双静默失效；补认后 backend 的 index 断链
 才重新纳入 `index-ref`。
+
+### 锚点重复声明（`anchor-duplicate`） {#anchor-duplicate}
+
+同一文件里同一个 `{#slug}` 被**声明了两次以上**即报 `anchor-duplicate`，**真错误**（计退出码）。
+
+判据只认**标题行**上的 `{#slug}`，与 `req:` 解析同源：散文里提到的字面量不是锚点，
+重复提及也就不算重复声明；代码围栏内的伪标题同样跳过。报在**第二次及以后**的出现位置，
+`message` 给出首次声明的行号。
+
+**为什么它必须独立成一类真错误**：重复声明**不破坏解析**——`req:` 解析命中第一个就返回
+true，所以 `anchor-ref` 对它完全无感，五类引用检查全绿。它坏在别处：
+
+- 两份正文并排放着，引用方永远只看到其中一份；
+- 删掉任一份都可能让另一个引用方的语义悄悄改变；
+- 它只由「复制粘贴」产生，**没有合法场景**。
+
+**产生自真实事故**：2026-10-24 两层规格树合并时，`engineering.md` 里 `transport-af-unix-retired`
+与 `runtime-directory-retired` 各被写了两遍（第 68-76 行与第 96-104 行逐字相同），
+而当时 `specs --check` 报 0 真错误。这类错误在合并、迁移、拆文件时最容易发生。
 
 ### 引用校验覆盖面裁决 {#ref-coverage-rulings}
 

@@ -68,6 +68,12 @@ const (
 	// 这个常量名不得改成 RefKindPathExample：IsExampleRef 是退出码的唯一判据入口，断言判假是
 	// 判定为假，不是「无法判定是不是路径引用」。套用豁免会让守护看起来在、实际退出 0。
 	RefKindAssertion = "assertion"
+	// RefKindAnchorDuplicate 是同一文件里同一个 `{#slug}` 被声明了两次（req:consistency#anchor-duplicate）。
+	//
+	// 重复声明**不**破坏解析——anchorTargetExists 命中第一个就返回 true，所以悬空类检查
+	// 对它完全无感。它坏在别处：两份正文都在、引用方永远只看到其中一份、删掉哪一份都可能
+	// 让另一个引用方的语义悄悄改变。真错误：它只会在合并/迁移时被写出来，没有合法场景。
+	RefKindAnchorDuplicate = "anchor-duplicate"
 )
 
 // IsExampleRef 报告一条问题是否属于「示例」类别。它是退出码的唯一判据入口：
@@ -116,6 +122,8 @@ var (
 	// 行号锚点后缀：`file.go:12`、`file.go:139/152/168`、`a.go:10-12`。
 	// 只认**纯数字与分隔符**，所以 `C:/x`（Windows 盘符）不命中。
 	lineAnchorRe = regexp.MustCompile(`^\d+(?:[/-]\d+)*$`)
+	// 标题行上的锚点声明 `{#slug}`，供重复声明检测逐行抽取。
+	headingAnchorRe = regexp.MustCompile(`\{#([a-z0-9-]+)\}`)
 )
 
 // goStdlibTop 是 Go 标准库的一级包名。
@@ -242,6 +250,9 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 
 	// 孤儿规范文件：本层 index.md 的文件清单没收录的本层 .md（req:consistency#index-orphan）。
 	problems = append(problems, checkIndexOrphans(specs)...)
+
+	// 锚点重复声明（req:consistency#anchor-duplicate）：同一文件里同一个 `{#slug}` 写了两遍。
+	problems = append(problems, checkDuplicateAnchors(specs)...)
 
 	// 规格断言（req:spec-assertion#spec-assertion）：判定规格对代码的声称而非引用存在性。
 	// 独立一趟；断言判假是新 kind，IsExampleRef 不豁免它，退出码逻辑不变。
@@ -481,6 +492,51 @@ func checkIndexOrphans(specs []SpecFile) []RefProblem {
 				SpecPath: sf.Path, Kind: RefKindIndexOrphan, Ref: rel,
 				Message: "规范文件未被本层 index.md 的文件清单收录",
 			})
+		}
+	}
+	return problems
+}
+
+// checkDuplicateAnchors 报告同一文件里被声明了两次以上的锚点（req:consistency#anchor-duplicate）。
+//
+// 判据只认**标题行**上的 `{#slug}`，与 anchorTargetExists 同源——散文里提到的字面量
+// 不算锚点，重复提及也就不算重复声明。围栏内的伪标题同样跳过。
+//
+// 为什么它值得独立成一类真错误：重复声明不破坏解析（命中第一个就返回 true），悬空类
+// 检查对它完全无感。两层合并那轮就在 engineering.md 里留下了两句逐字相同的墓碑，
+// 两份正文并排放着，而当时所有检查全绿。这类错误只由「复制粘贴」产生，没有合法场景。
+func checkDuplicateAnchors(specs []SpecFile) []RefProblem {
+	problems := []RefProblem{}
+	for _, sf := range specs {
+		if isGateExcluded(sf.Path) {
+			continue
+		}
+		seen := map[string]int{} // slug → 首次出现的行号
+		inFence := false
+		for i, raw := range strings.Split(sf.Content, "\n") {
+			line := strings.TrimSpace(strings.ReplaceAll(raw, "\r", ""))
+			if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+				inFence = !inFence
+				continue
+			}
+			if inFence {
+				continue
+			}
+			if !strings.HasPrefix(line, "## ") && !strings.HasPrefix(line, "### ") && !strings.HasPrefix(line, "#### ") {
+				continue
+			}
+			for _, m := range headingAnchorRe.FindAllStringSubmatch(line, -1) {
+				slug := m[1]
+				if first, ok := seen[slug]; ok {
+					problems = append(problems, RefProblem{
+						SpecPath: sf.Path, Line: i + 1, Kind: RefKindAnchorDuplicate,
+						Ref:     "{#" + slug + "}",
+						Message: fmt.Sprintf("锚点重复声明：本文件第 %d 行已声明过同一个 slug", first),
+					})
+					continue
+				}
+				seen[slug] = i + 1
+			}
 		}
 	}
 	return problems
