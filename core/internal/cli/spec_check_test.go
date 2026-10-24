@@ -35,8 +35,8 @@ func TestSpecsCheckReportsDanglingWithExitOne(t *testing.T) {
 		"| 文件 | 覆盖 |\n|------|------|\n| [err](./err.md) | 错误 |\n")
 	writeFile(".specrune/spec/backend/err.md", "# 错误\n\n见 `ipc/frame.go`；依据 req:architecture#architecture 与 req:scope#milestones。\n")
 	writeFile("core/ipc/frame.go", "package ipc\n")
-	writeFile(".specrune/spec/requirements/architecture.md", "# 行为权威\n\n## 系统架构 {#architecture}\n")
-	writeFile(".specrune/spec/requirements/scope.md", "# 行为权威\n\n## 其他 {#other}\n")
+	writeFile(".specrune/spec/architecture.md", "# 行为权威\n\n## 系统架构 {#architecture}\n")
+	writeFile(".specrune/spec/scope.md", "# 行为权威\n\n## 其他 {#other}\n")
 
 	var out strings.Builder
 	app.Stdout = &out
@@ -61,7 +61,7 @@ func TestSpecsCheckReportsDanglingWithExitOne(t *testing.T) {
 	}
 
 	// 补上 req:scope#milestones 的缺失后重跑：干净路径退出码 0
-	writeFile(".specrune/spec/requirements/scope.md", "# 行为权威\n\n## 其他 {#other}\n\n## 里程碑 {#milestones}\n")
+	writeFile(".specrune/spec/scope.md", "# 行为权威\n\n## 其他 {#other}\n\n## 里程碑 {#milestones}\n")
 	out.Reset()
 	app.Stdout = &out
 	if err := app.cmdSpecs([]string{"--check", "--json"}); err != nil {
@@ -113,7 +113,7 @@ func TestSpecsCheckAssertionRefutedSameExitCodeInBothModes(t *testing.T) {
 		"| 文件 | 覆盖 |\n|------|------|\n| [disk](./disk-format.md) | 磁盘 |\n")
 	writeFile(".specrune/spec/backend/disk-format.md", "# 磁盘\n\n归档落在 `archive/<YYYY-MM>/`。\n")
 	// 一条判假断言：目标里只有 1 处，断言写 2。
-	writeFile(".specrune/spec/requirements/scope.md",
+	writeFile(".specrune/spec/scope.md",
 		"# 行为权威\n\n## 契约 {#contract}\n\n```assert\nhas-count core/a.go {task} 2\n```\n")
 	writeFile("core/a.go", "package a\n\n// {task}\n")
 

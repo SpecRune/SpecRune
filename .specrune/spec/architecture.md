@@ -40,9 +40,20 @@ bin/                构建产物（gitignore 掉的 specrune[.exe] 与交叉编�
 
 运行时数据**只有一层**：内容落在 `.specrune/.state/`（自有命名空间，与上游数据隔离，见 req:architecture#data-contract）；不存在「用户级目录里的全局状态」这一层（跨仓库层随守护进程消失，见 req:engineering#runtime-directory-retired 墓碑），故也不再有「运行时目录定位」问题（req:architecture#injection-bridge-process-shape）。
 
-### 进程模型（守护进程形态：已废弃，2026-09-27） {#daemon-process-retired}
-### 通信协议（AF_UNIX + JSON-RPC 方法表：已废弃，2026-09-27） {#daemon-rpc-retired}
-### 守护进程生命周期与安全（已废弃，2026-09-27） {#daemon-lifecycle-retired}
+### 已退役：守护进程形态（2026-09-27） {#daemon-process-retired}
+
+进程模型、通信协议（AF_UNIX + JSON-RPC 方法表）与守护进程生命周期/安全三节随守护进程一并删除，
+现行形态见 req:architecture#injection-bridge-percall。锚点 `daemon-rpc-retired` /
+`daemon-lifecycle-retired` 保留给既有引用方（含 req:engineering#go-engineering-constraints
+的退役清单）。
+
+### 已退役：守护进程通信协议（2026-09-27） {#daemon-rpc-retired}
+
+见上节 req:architecture#daemon-process-retired。
+
+### 已退役：守护进程生命周期与安全（2026-09-27） {#daemon-lifecycle-retired}
+
+见上节 req:architecture#daemon-process-retired。
 
 ## 数据契约 {#data-contract}
 

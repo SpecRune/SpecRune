@@ -2,8 +2,8 @@
 
 > 覆盖 `App` 签名、根命令分发表、子命令组清单、`--help` 覆盖面、别名纪律。
 > 不覆盖：`parseArgs` 契约、退出码映射、仓库定位链、进程与网络（见
-> [cli-command-surface.md](./cli-command-surface.md)）；命令行为（见
-> `.specrune/spec/requirements/`）。
+> [cli-command-surface.md](../backend/cli-command-surface.md)）；命令行为（见
+> `.specrune/spec/` 根目录下的散文文件）。
 
 ---
 
@@ -44,7 +44,7 @@ func (a *App) printJSON(v any) error                             // :569
 
 `internal/cli` 的非测试代码里没有任何 `os/exec`。外部命令只有 git，经
 `trellis.RunGit` / `RunGitFull` 封装；`hook-serve` 自己也不 spawn——它是被宿主
-popen 的那个子进程（见 [ipc-protocol.md](./ipc-protocol.md)）。
+popen 的那个子进程（见 [ipc-protocol.md](../backend/ipc-protocol.md)）。
 
 ---
 

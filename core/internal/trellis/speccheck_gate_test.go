@@ -39,7 +39,7 @@ import (
 const gateTestPrefix = "TestSpecCheckGate"
 
 // TestSpecCheckGateIsGreen 是 req:consistency#spec-ref-check 的 CI 闸门：拿**本仓真实**的
-// `.specrune/spec/`（含 requirements/ 行为权威层）跑 CheckSpecRefs，随 `task test`
+// `.specrune/spec/`（单层：根目录是行为权威）跑 CheckSpecRefs，随 `task test`
 // 自动执行。
 //
 // 病根与单一机制（design.md D1）：此前 CheckSpecRefs 只有 speccheck_test.go
@@ -59,8 +59,9 @@ func TestSpecCheckGateIsGreen(t *testing.T) {
 	// 标记缺失必须 t.Fatal 而不是 t.Skip——`.specrune/spec/` 或行为权威层被
 	// 改名/移动时，跳过会让闸门无声熄灭，复刻本任务要消灭的「靠人记得跑」
 	// 失效形态。找不到树本身就是锚点契约被破坏的信号。
-	// 两类标记分别对应 CheckSpecRefs 的两类输入：规格树（路径与 index 检查）
-	// 与行为权威层 requirements/（req: 检查的对齐目标）。
+	// 单层规格树：`spec/` 既是规格树根，也是行为权威（散文文件就住在它下面）。
+	// req: 检查的对齐目标因此就是 specRoot 本身——这两次 Stat 现在是同一个目录，
+	// 但两次断言各说各的契约（「树在」与「权威落点在」），合并会丢掉后者的语义。
 	specRoot := SpecDir(root, "")
 	if info, err := os.Stat(specRoot); err != nil {
 		t.Fatalf("仓库根锚点缺失: %s 不存在（%v）。本测试以包目录相对路径 %s 定位仓库根，"+
@@ -72,7 +73,7 @@ func TestSpecCheckGateIsGreen(t *testing.T) {
 			"闸门必须失败而非跳过。", specRoot)
 	}
 	if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(RequirementsDirRel))); err != nil {
-		t.Fatalf("仓库根锚点缺失: %s 不存在（%v）。它是行为权威层，锚点 {#slug} 的落点。",
+		t.Fatalf("仓库根锚点缺失: %s 不存在（%v）。它是行为权威，锚点 {#slug} 的落点。",
 			RequirementsDirRel, err)
 	} else if !info.IsDir() {
 		t.Fatalf("仓库根锚点损坏: %s 不是目录。", RequirementsDirRel)
@@ -336,7 +337,7 @@ func TestSpecCheckGateActiveManifestsFitBudget(t *testing.T) {
 		}
 		t.Fatalf("活跃任务清单指向以下超限文件——注入时会在此截断，"+
 			"清单 reason 所指的章节永远读不到。\n"+
-			"请拆分或从清单中移除（行为契约应落在 .specrune/spec/requirements/ 并按主题拆分）：\n%s",
+			"请拆分或从清单中移除（行为契约应落在 .specrune/spec/ 根目录并按主题拆分）：\n%s",
 			b.String())
 	}
 }
@@ -420,7 +421,7 @@ func TestSpecCheckGateGoReqMarkerIsRed(t *testing.T) {
 		}
 	}
 	write(".specrune/config.yaml", "session_auto_commit: false\n")
-	write(".specrune/spec/requirements/scope.md", "# 权威\n\n## 目标 {#goals}\n")
+	write(".specrune/spec/scope.md", "# 权威\n\n## 目标 {#goals}\n")
 	write("core/internal/foo/foo.go", "package foo\n\n// 见 req:scope#goals 与 req:scope#nope。\n")
 
 	problems, err := CheckSpecRefs(root)
@@ -449,7 +450,7 @@ func TestSpecCheckGateExcludesHistoryTrees(t *testing.T) {
 		}
 	}
 	write(".specrune/config.yaml", "session_auto_commit: false\n")
-	write(".specrune/spec/requirements/scope.md", "# 权威\n\n## 目标 {#goals}\n")
+	write(".specrune/spec/scope.md", "# 权威\n\n## 目标 {#goals}\n")
 	for _, rel := range []string{
 		".specrune/tasks/t1/record.md",
 		".specrune/sessions/2026.md",
@@ -660,7 +661,7 @@ func TestSpecCheckGateWriteTimeConflictConventionMatchesSkill(t *testing.T) {
 	index := read(RequirementsDirRel + "/index.md")
 	for _, want := range []string{"req:write-time-conflict#write-time-contract", "取代："} {
 		if !strings.Contains(index, want) {
-			t.Errorf("requirements/index.md 的写作规范缺 %q——supersedes 形态/检索判据未落进写作规范", want)
+			t.Errorf("spec/index.md 的写作规范缺 %q——supersedes 形态/检索判据未落进写作规范", want)
 		}
 	}
 	contract := read(RequirementsDirRel + "/write-time-conflict.md")

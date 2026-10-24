@@ -186,7 +186,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   （三段式：约束→实测依据→策略）是范本。
 - **「为什么」也不能兜底放行**：解释完仍不产生下一任维护者的决策（复述过程、自证清白、弥合不了
   的差异就地的抱怨），同样不写。
-- 引用需求规格用 `req:<file>#<slug>`，指 `.specrune/spec/requirements/` 里的锚点；**行为改动先改
+- 引用需求规格用 `req:<file>#<slug>`，指 `.specrune/spec/` 根目录散文文件里的锚点；**行为改动先改
   规格再改代码**。
 - 改机制必须同批写决策记录，写前先检索历史：`rg "<关键词>" .specrune/tasks`。
 
