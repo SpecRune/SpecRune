@@ -65,15 +65,12 @@
 bubbletea / lipgloss / huh 随交互样式体系引入；`x/sys` 供平台差异收敛点（进程存活探测等）
 使用。各自维护状态与许可已核对，无 copyleft 传染风险。
 
-### 已退役：套接字传输与用户级运行时目录 {#transport-af-unix-retired}
+### 已退役：套接字传输、用户级运行时目录与守护进程形态 {#transport-af-unix-retired} {#runtime-directory-retired}
 
-三平台统一 AF_UNIX 的传输层与用户级运行时目录随守护进程删除，现行形态见
-req:architecture#injection-bridge-process-shape 与 req:backend/storage-guidelines。
-本锚点与 `runtime-directory-retired` 保留给既有引用方。
-
-### 已退役：用户级运行时目录 {#runtime-directory-retired}
-
-见上节 req:engineering#transport-af-unix-retired。
+三平台统一 AF_UNIX 的传输层、用户级运行时目录与守护进程一并删除。现行形态见
+req:architecture#injection-bridge-percall、req:architecture#injection-bridge-process-shape
+与 req:backend/storage-guidelines。三个 slug 保留给既有引用方（各节引用面见
+req:engineering#go-engineering-constraints 与 req:architecture#daemon-process-retired）。
 
 ### Windows 与 Go 的实现要点 {#windows-go-implementation}
 
@@ -92,16 +89,6 @@ req:architecture#injection-bridge-process-shape 与 req:backend/storage-guidelin
   「超时必须真正取消、不得靠 `context` 竞速」的实测地基，载体已由 `net.Conn` 换成 stdio 管道的 `*os.File`
   （req:architecture#bridge-degradation-contract）。
 - **按路径寻址的本地资源必须预置长度断言**：`bind: invalid argument` 完全看不出是长度问题（165 字节路径）。
-
-### 已退役：套接字传输与用户级运行时目录 {#transport-af-unix-retired}
-
-三平台统一 AF_UNIX 的传输层与用户级运行时目录随守护进程删除，现行形态见
-req:architecture#injection-bridge-process-shape 与 req:backend/storage-guidelines。
-本锚点与 `runtime-directory-retired` 保留给既有引用方。
-
-### 已退役：用户级运行时目录 {#runtime-directory-retired}
-
-见上节 req:engineering#transport-af-unix-retired。
 
 ---
 

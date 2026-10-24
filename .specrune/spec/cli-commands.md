@@ -1,33 +1,16 @@
 # CLI 命令面与运维
 
-### 已退役：控制台与 repo prune（v0.4.0 / 2026-09-27） {#console-detail-view}
+### 已退役：控制台与 repo prune（v0.4.0 / 2026-09-27） {#console-detail-view} {#console-full-clickable-truncation} {#console-visual-system} {#stale-repo-prune} {#repo-prune-contract-retired}
 
 `internal/console`（`/api/*`）、`web/` 前端与用户级仓库登记（`repos.json`、`specrune repo *`）
-整体删除，本仓库回归零网络服务面，故详情视图、全量可点击与截断可见化
-（`console-full-clickable-truncation`）、视觉系统与板块导航（`console-visual-system`）三段失去对象。
-现行 CLI 面见本节 req:cli-commands#upgrade-command 等其余契约；磁盘格式以
+整体删除，本仓库回归零网络服务面，故详情视图、全量可点击与截断可见化、视觉系统与板块导航
+三段失去对象。现行 CLI 面见 req:cli-commands#upgrade-command 等其余契约；磁盘格式以
 req:backend/disk-format 为锚点。`trellis.ResolveTaskRef` 的路径安全仍由该函数自身承载
 （req:injection-chain#injection-core-mechanisms）。
 
-### 已退役：控制台全量可点击与截断可见化 {#console-full-clickable-truncation}
-
-见上节 req:cli-commands#console-detail-view。
-
-### 已退役：控制台视觉系统与板块导航 {#console-visual-system}
-
-见上节 req:cli-commands#console-detail-view。
-
-### 已退役：失效仓库条目的一键清理（repo prune） {#stale-repo-prune}
-
-命令、注册表与守护进程内存名单都是守护进程长出的脚手架，随守护进程一并删除——
-「内存副本 + 磁盘文件」造出的「工具说清理了、其实没清理」那一整类静默出错从此不可能发生。
 **保留的教训**（对新增名单的普遍约束，现行适用）：只增不减的名单必然沉淀死条目（删掉的目录、
 未挂载的盘符、测试套件残留），而移除路径只有手工逐条一条。凡「内存副本 + 磁盘文件」的
 双真相结构，先问清理路径是否对称。
-
-### 已退役：repo prune 契约 {#repo-prune-contract-retired}
-
-见上节 req:cli-commands#stale-repo-prune。
 
 ---
 
