@@ -80,7 +80,7 @@ func TestFinishMakesCompletedBreadcrumbReachable(t *testing.T) {
 		t.Fatalf("前置状态 = %q, want in_progress", got)
 	}
 
-	if _, err := FinishTask(root, key); err != nil {
+	if _, err := FinishTask(root, key, false); err != nil {
 		t.Fatalf("FinishTask: %v", err)
 	}
 
@@ -127,7 +127,7 @@ func TestArchiveIsWhatClearsThePointer(t *testing.T) {
 	const key = "ws-two"
 	taskRef := createBoundTask(t, root, "twostep", key)
 
-	if _, err := FinishTask(root, key); err != nil {
+	if _, err := FinishTask(root, key, false); err != nil {
 		t.Fatalf("FinishTask: %v", err)
 	}
 	if active := ResolveActiveTaskFull(root, ResolveOptions{ContextKeyOverride: key}); active.TaskRef == "" {
@@ -161,7 +161,7 @@ func TestCompletionDateIsNotRefreshed(t *testing.T) {
 
 	read := func() string { return str(readTaskJSONOrFail(t, taskDir)["completedAt"]) }
 
-	if _, err := FinishTask(root, key); err != nil {
+	if _, err := FinishTask(root, key, false); err != nil {
 		t.Fatalf("FinishTask: %v", err)
 	}
 	first := read()
@@ -170,7 +170,7 @@ func TestCompletionDateIsNotRefreshed(t *testing.T) {
 	}
 
 	// ① 重跑 finish。
-	if _, err := FinishTask(root, key); err != nil {
+	if _, err := FinishTask(root, key, false); err != nil {
 		t.Fatalf("重复 FinishTask: %v", err)
 	}
 	if got := read(); got != first {

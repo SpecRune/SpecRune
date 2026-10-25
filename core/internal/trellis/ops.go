@@ -2,6 +2,7 @@ package trellis
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -140,6 +141,25 @@ func SetTaskField(taskDir, field, value string) error {
 		return err
 	}
 	data[field] = strings.TrimSpace(value)
+	return WriteTaskJSON(path, data)
+}
+
+// SetTaskDecomposeReason 写「不拆的理由」（req:task-decomposition#task-decomposition-keys）。
+//
+// 与 SetTaskField 分开而不是并进白名单：这个字段写空串等于「未判定」，而
+// `task start` 的闸门正是按非空判定放行——把空值当合法输入会让闸门放行一个
+// 从没做过判定的任务。
+func SetTaskDecomposeReason(taskDir, reason string) error {
+	reason = StripBlank(reason)
+	if reason == "" {
+		return errors.New("decompose_reason 不能为空：空值等于没有做过拆分判定")
+	}
+	path := filepath.Join(taskDir, FileTaskJSON)
+	data, err := ReadJSONMap(path)
+	if err != nil {
+		return err
+	}
+	data["decompose_reason"] = reason
 	return WriteTaskJSON(path, data)
 }
 
@@ -481,8 +501,82 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 				problems = append(problems, "任务处于 in_progress 但两个清单都是空的")
 			}
 		}
+		problems = append(problems, dependencyProblems(repoRoot, t)...)
 	}
 	return problems
+}
+
+// dependencyProblems 是依赖表的三条条款（req:task-decomposition#task-depends-on-contract）：
+//
+//  1. 依赖指向的任务目录不存在         → problem
+//  2. 依赖指向的不是同一父下的兄弟     → problem
+//  3. 依赖成环（DFS）                  → problem，带环路径
+//
+// 三条都是「不报错就会静默失效」的形态：`task next` 会忽略坏依赖并告警，
+// 于是循环照转、任务照做，只有这里能把脏数据摆到台面上。校验在**活跃树**
+// 内进行——归档任务不再参与调度（`ChildrenProgress` 对它们的既有约定不变）。
+func dependencyProblems(repoRoot string, t *TaskInfo) []string {
+	if len(t.DependsOn) == 0 {
+		return nil
+	}
+	active, _ := IterActiveTasks(TasksDir(repoRoot))
+	byName := make(map[string]*TaskInfo, len(active))
+	for _, a := range active {
+		byName[a.DirName] = a
+	}
+
+	var problems []string
+	for _, dep := range t.DependsOn {
+		dep = strings.TrimSpace(dep)
+		if dep == "" {
+			continue
+		}
+		target, ok := byName[dep]
+		if !ok {
+			problems = append(problems, fmt.Sprintf(
+				"依赖指向不存在的任务: %s -> %s（活跃树里找不到该目录）", t.DirName, dep))
+			continue
+		}
+		if target.Parent != t.Parent {
+			got := target.Parent
+			if got == "" {
+				got = "（无父任务）"
+			}
+			// 同一条边会被父子两侧各看到一次：两个任务都带着依赖时，只报一次。
+			problems = append(problems, fmt.Sprintf(
+				"依赖不是同一父下的兄弟: %s -> %s（%s 的父任务是 %s）",
+				t.DirName, dep, dep, got))
+		}
+	}
+
+	// 环用**全树**邻接表算，而不是只看当前任务：环可能由三个任务串成，
+	// 从其中任一节点起都该报同一条路径。
+	adj := dependencyGraph(byName)
+	if cycle := FindDependencyCycle(adj); cycle != nil {
+		problems = append(problems, fmt.Sprintf(
+			"依赖成环: %s", strings.Join(cycle, " -> ")))
+	}
+	return problems
+}
+
+// dependencyGraph 构造活跃任务的依赖邻接表，只保留**同父且存在**的边。
+//
+// 悬空边与跨父边各有自己的条款，混进图里只会让环路径出现不存在的节点。
+func dependencyGraph(tasks map[string]*TaskInfo) map[string][]string {
+	adj := make(map[string][]string, len(tasks))
+	for name, t := range tasks {
+		deps := make([]string, 0, len(t.DependsOn))
+		for _, dep := range t.DependsOn {
+			dep = strings.TrimSpace(dep)
+			target, ok := tasks[dep]
+			if !ok || dep == name || target.Parent != t.Parent {
+				continue
+			}
+			deps = append(deps, dep)
+		}
+		adj[name] = deps
+	}
+	return adj
 }
 
 // =============================================================================

@@ -167,6 +167,20 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			ref := jsonTask(t, app, "js13")
 			return jsonCLI(app, "task", "set-status", ref, "in_progress", "--json")
 		}},
+	{anchor: "task.go:taskNext#1", kind: jsonGate, note: "列可开工子任务",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			parent := jsonTask(t, app, "js14p")
+			child := jsonTask(t, app, "js14c")
+			jsonCLI(app, "task", "add-subtask", parent, child)
+			return jsonCLI(app, "task", "next", parent, "--json")
+		}},
+	{anchor: "task.go:taskSetDecompose#1", kind: jsonGate, note: "写不拆理由",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			ref := jsonTask(t, app, "js15")
+			return jsonCLI(app, "task", "set-decompose", ref, "单文件改动", "--json")
+		}},
 
 	// ---------------- context.go：5 处 gate + 1 处 read ----------------
 	{anchor: "context.go:cmdContext#1", kind: jsonRead,
@@ -311,12 +325,25 @@ func jsonJournalApp(t *testing.T) *App {
 }
 
 // jsonTask 建一个任务，返回它的引用（MM-DD-slug）。
+//
+// 顺手写一条不拆理由：这些用例关心的是 `--json` 出口纪律，不是拆分闸门；
+// 不写的话 `task start` 会在闸门处被拒，测的就不是它要测的东西了。
 func jsonTask(t *testing.T, app *App, slug string) string {
 	t.Helper()
 	if err := app.cmdTask([]string{"create", "标题", "--slug", slug, "--description", "d", "--no-start"}); err != nil {
 		t.Fatalf("create %s: %v", slug, err)
 	}
-	return time.Now().Format("01-02") + "-" + slug
+	ref := time.Now().Format("01-02") + "-" + slug
+	jsonDecompose(t, app, ref)
+	return ref
+}
+
+// jsonDecompose 给任务写一条不拆理由，让 `task start` 的拆分闸门放行。
+func jsonDecompose(t *testing.T, app *App, ref string) {
+	t.Helper()
+	if err := app.cmdTask([]string{"set-decompose", ref, "测试夹具：单点改动，不拆分"}); err != nil {
+		t.Fatalf("set-decompose %s: %v", ref, err)
+	}
 }
 
 // jsonSnapshot 落一条注入快照，返回其 id。

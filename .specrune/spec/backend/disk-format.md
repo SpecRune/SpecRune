@@ -125,6 +125,8 @@ title: 会话记录存储改造
 | `completedAt` | `null` | |
 | `base_branch` | 仓库默认分支 | PR 目标，非工作分支。解析不出时记为当前分支并附 Warning |
 | `subtasks` / `children` / `relatedFiles` | `[]` | |
+| `depends_on` | 缺键 = 无依赖 | 本任务依赖的**兄弟任务目录名**列表（`parent` / `children` 同一约定，不是 slug）。`create --parent X --depends-on Y` 是唯一写入口；只在有依赖时落键。判据见 req:task-decomposition#task-depends-on-contract |
+| `decompose_reason` | 缺键 = 未判定 | 「不拆的理由」。空串或缺键 = 没做过拆分判定，`task start` 会拒；只有 `task set-decompose` 写非空值 |
 | `notes` | `""` | |
 | `meta` | `{}` | 自定义元数据 map |
 

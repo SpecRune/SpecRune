@@ -1,0 +1,4 @@
+{"file":".specrune/spec/task-lifecycle.md","reason":"父子任务链接、终态/解绑谓词、finish 与 archive 的两阶段收尾语义"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"新命令注册与帮助面的一致性纪律"}
+{"file":".specrune/spec/backend/disk-format.md","reason":"task.json 字段白名单与新增字段的落盘约定"}
+{"file":".specrune/spec/backend/error-handling.md","reason":"闸门报错文案与退出码约定"}

@@ -104,6 +104,10 @@ type backrefChange struct {
 //
 // `subtasks` 是 `children` 的历史拼法，老 task.json 里仍然带着，两个列表
 // 都要重写。
+//
+// `depends_on` 必须进同一个循环：它存的是**完整目录名**（与 parent/children
+// 同一约定），漏掉它，重命名后依赖会静默悬空——`task validate` 报「依赖不存在」，
+// 而没有任何东西提示是重命名造成的（req:task-decomposition#task-depends-on-contract）。
 func planBackrefs(tasksDir, taskDir, oldName, newName string) ([]backrefChange, []string) {
 	var changes []backrefChange
 	var unreadable []string
@@ -140,7 +144,7 @@ func planBackrefs(tasksDir, taskDir, oldName, newName string) ([]backrefChange, 
 			data["parent"] = newName
 			labels = append(labels, "parent")
 		}
-		for _, field := range []string{"children", "subtasks"} {
+		for _, field := range []string{"children", "subtasks", "depends_on"} {
 			values, ok := data[field].([]any)
 			if !ok {
 				continue
