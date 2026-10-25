@@ -264,12 +264,16 @@ func TestDoctorCodexDetection(t *testing.T) {
 			}
 		})
 	}
-	// 写出 hooks.json 即建出 .codex/，ConfiguredPlatforms 据目录判为已配置 Codex，
-	// 因此这里走的是「已安装」分支而非 req:subagents#codex-install-preflight 的静默跳过：
-	// 结构非法与 PATH 缺失都要报 error。
+	// 本例考察的是 doctor 的静态检查，不是装配判定：用户手里的 hooks.json 可能整份是
+	// 他自己的内容，当前一例甚至不是合法 JSON，判不出我方痕迹。所以要进「已安装」分支，
+	// 装配证据必须由别处提供——落一份我们登记名的 agent TOML（req:backend/storage-guidelines#platform-detection
+	// 的痕迹判据），否则 ConfiguredPlatforms 认不出 Codex，doctor 会按
+	// req:subagents#codex-install-preflight 静默跳过，什么也测不到。
+	marker := codexplatform.AgentDir + "/" + codexplatform.Agents()[0].Name
 	for _, raw := range []string{"", "{", `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo user"}]}]}}`, `{"hooks":{"SessionStart":[{"hooks":[{"command":"/bin/specrune codex-hook"}]}]}}`} {
 		t.Run("user-only/"+raw, func(t *testing.T) {
 			root := t.TempDir()
+			writeDoctorCodexFile(t, root, marker, codexplatform.Agents()[0].Content)
 			writeDoctorCodexFile(t, root, codexplatform.HooksPath, raw)
 			t.Setenv("PATH", t.TempDir())
 			res, err := Doctor(root, false)

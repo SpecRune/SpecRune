@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"specrune/internal/trellis/assets"
+	"specrune/internal/trellis/ocplatform"
 )
 
 // 本文件的守护对象：清单失效不得被读成「本工具什么都没装」。
@@ -71,10 +72,16 @@ func TestUnverifiedAnalysisNeverReportsUserDeleted(t *testing.T) {
 //
 // 缺陷形态：ConfiguredPlatforms 只读清单 → 清单损坏 → 全平台失配 → 模板集合
 // 只剩 config.yaml / workflow.md，update 认不出几乎任何受管文件。
+//
+// 清单判据失效后，平台改由「我方痕迹」认领：init 落的插件本体就是那个痕迹，
+// 所以这里用「清单损坏 + 痕迹存在」的形态守住同一句断言。
 func TestCorruptManifestStillYieldsFullTemplateSet(t *testing.T) {
 	root := t.TempDir()
 	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "opencode"}); err != nil {
 		t.Fatal(err)
+	}
+	if !fileExists(filepath.Join(root, filepath.FromSlash(ocplatform.PluginRelPath))) {
+		t.Fatal("前置条件失败：init 应落下 opencode 插件痕迹")
 	}
 	writeFile(t, filepath.Join(root, DirWorkflow, FileHashes), "corrupted")
 	if _, state := LoadManifest(root); state != ManifestCorrupt {

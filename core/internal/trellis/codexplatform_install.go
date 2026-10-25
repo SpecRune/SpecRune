@@ -251,9 +251,24 @@ func (codexPlatform) DefaultOn() bool     { return false }
 func (codexPlatform) DisplayName() string { return "Codex" }
 func (codexPlatform) ConfigDir() string   { return codexplatform.PlatformDir }
 
-// ConfigDirImpliesInstalled：init 必建 .codex/，目录在即说明本工具装过它
-// （req:backend/storage-guidelines#platform-detection）。
-func (codexPlatform) ConfigDirImpliesInstalled() bool { return true }
+// InstalledByMarker 认两种只有本工具会留下的痕迹（req:backend/storage-guidelines#platform-detection）：
+// hooks.json 里的 `specrune codex-hook`，或我们登记过的子代理 TOML 落位。
+//
+// `.codex/` 目录不算证据——Codex 自己也建它。子代理只按 codexplatform.Agents() 登记的
+// 文件名逐个查，用户自建的 agent TOML 不参与判定。
+func (codexPlatform) InstalledByMarker(cwd string) bool {
+	if raw, err := os.ReadFile(filepath.Join(cwd, filepath.FromSlash(codexplatform.HooksPath))); err == nil {
+		if hasSpecRuneCodexHook(raw) {
+			return true
+		}
+	}
+	for _, a := range codexplatform.Agents() {
+		if fileExists(filepath.Join(cwd, filepath.FromSlash(codexplatform.AgentDir), a.Name)) {
+			return true
+		}
+	}
+	return false
+}
 
 func (codexPlatform) Install(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
 	res, err := InstallCodexPlatform(repoRoot, force, recorder)

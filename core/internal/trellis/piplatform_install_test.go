@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"specrune/internal/trellis/assets"
 	"specrune/internal/trellis/piplatform"
 )
 
@@ -170,5 +171,68 @@ func TestPiSettingsBadJSONNotClaimed(t *testing.T) {
 	}
 	if !noted {
 		t.Errorf("应给出可执行备注，got %v", res.Notes)
+	}
+}
+
+// TestPiInstalledByMarker 锁定痕迹判据（req:backend/storage-guidelines#platform-detection）：
+// 目录存在与用户自建内容都不算装过，只有本工具独占的落位才算。每种痕迹单独一例，
+// 另加「坏 JSON 不得 panic / 不得报错」的容错要求。
+func TestPiInstalledByMarker(t *testing.T) {
+	configDir := filepath.Dir(piplatform.SettingsPath)
+	dir := func(paths ...string) string {
+		t.Helper()
+		root := t.TempDir()
+		for _, p := range paths {
+			writeFile(t, filepath.Join(root, filepath.FromSlash(p)), "x")
+		}
+		return root
+	}
+	cmd := piplatform.CommandDir + "/specrune-" + assets.Commands()[0].Name + ".md"
+
+	cases := []struct {
+		name string
+		root string
+		want bool
+	}{
+		{"空仓库", t.TempDir(), false},
+		{"只有 .pi 目录", dir(configDir + "/placeholder"), false},
+		{"只有用户自建代理", dir(piplatform.AgentDir + "/mine.md"), false},
+		{"只有用户自建 prompt", dir(piplatform.CommandDir + "/mine.md"), false},
+		{"只有用户自建 settings", dir(piplatform.SettingsPath), false},
+		{"扩展本体", dir(piplatform.ExtensionPath), true},
+		{"命令模板", dir(cmd), true},
+		// `./prompts` 是 Pi 的约定俗成名，用户手工挂自己的 prompts 目录完全可能写成
+		// 同一个值。它因此**不是**装配证据——否则一次 update 就铺进别人的 .pi/，
+		// 正是 req:backend/storage-guidelines#platform-detection 要消灭的误装。
+		{"settings 挂载 prompts 不算证据", func() string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(piplatform.SettingsPath)),
+				`{"prompts":["./prompts"]}`)
+			return root
+		}(), false},
+		{"settings 挂载扩展不算证据", func() string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(piplatform.SettingsPath)),
+				`{"extensions":["./`+strings.TrimPrefix(piplatform.ExtensionMount, "./")+`"]}`)
+			return root
+		}(), false},
+		{"settings 只有别人的挂载", func() string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(piplatform.SettingsPath)),
+				`{"extensions":["./extensions/mine.ts"],"prompts":["./other"]}`)
+			return root
+		}(), false},
+		{"settings 非法 JSON", func() string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(piplatform.SettingsPath)), "{broken")
+			return root
+		}(), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := (piPlatform{}).InstalledByMarker(tc.root); got != tc.want {
+				t.Fatalf("InstalledByMarker=%v，期望 %v", got, tc.want)
+			}
+		})
 	}
 }
