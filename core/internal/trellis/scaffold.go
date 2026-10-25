@@ -256,6 +256,8 @@ No active task. Unclear scope or a new feature: load the specrune-brainstorm
 skill first — a task needs a real slug and description, so do not create one from
 a guess. Otherwise, if this request is task-shaped, start Phase 1:
   specrune task create "<title>" --slug <ascii-slug> --description "<what it delivers>"
+Then decide the split (over 5 acceptance criteria or 3 deliverables → children,
+or one specrune task set-decompose <task> "<why>"); task start refuses neither.
 Simple questions, typo fixes, one-off edits: just do them.
 Do not invent a task to look busy.
 [/workflow-state:no_task]

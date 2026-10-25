@@ -85,12 +85,16 @@ popen 的那个子进程（见 [ipc-protocol.md](../backend/ipc-protocol.md)）�
 `help` / `-h` / `--help` / `version` / `-v` / `--version` 在 switch 里**提前
 return 0**，不进命令表。
 
-### `task` 族 19 个（`taskSubcommands`，`task.go:17-22`）
+### `task` 族 21 个（`taskSubcommands`，`task.go:17-23`）
 
-`create` / `start` / `current` / `finish` / `list`(ls) / `show`(get) / `archive` /
-`list-archive` / `rename` / `add-context` / `list-context` / `validate` /
-`add-subtask` / `remove-subtask` / `set-branch` / `set-base-branch` /
-`set-scope` / `set-meta` / `set-status`。
+`create` / `start` / `current` / `finish` / `next` / `list`(ls) / `show`(get) /
+`archive` / `list-archive` / `rename` / `add-context` / `list-context` /
+`validate` / `add-subtask` / `remove-subtask` / `set-branch` /
+`set-base-branch` / `set-scope` / `set-meta` / `set-status` / `set-decompose`。
+
+`next` 与 `set-decompose` 属 req:task-decomposition#task-decomposition-gate：
+前者取活（纯读），后者写不拆理由。`create` 新增 `--depends-on`、`finish` 新增
+`--force`，两者都是需求规格登记的形态，不是新子命令。
 
 ### 其余三组
 

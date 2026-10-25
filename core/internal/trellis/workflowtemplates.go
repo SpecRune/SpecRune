@@ -121,6 +121,8 @@ No active task. Unclear scope or a new feature: load the specrune-brainstorm
 skill first — a task needs a real slug and description, so do not create one from
 a guess. Otherwise, if this request is task-shaped, start by creating one:
   specrune task create "<title>" --slug <ascii-slug> --description "<what it delivers>"
+Then decide the split (over 5 acceptance criteria or 3 deliverables → children,
+or one specrune task set-decompose <task> "<why>"); task start refuses neither.
 Simple questions, typo fixes, one-off edits: just do them.
 Do not invent a task to look busy.
 [/workflow-state:no_task]
@@ -217,11 +219,16 @@ session identity is available; run from a bare shell (no session identity) or wi
 
 #### 1.1 Requirement exploration [required · repeatable]
 
-Read the request against the codebase. Fill prd.md with the six sections the
-specrune-brainstorm skill defines — Goal, Confirmed Facts, Requirements,
-Acceptance Criteria, Out of Scope, Open Questions — and for each acceptance
-criterion decide the test that will prove it: write the failing test's name and
-intent beside that criterion.
+Before writing requirements, answer the decomposition question: does this finish
+in one task? Over 5 checkboxes under "## 验收标准" or over 3 items under
+"## 交付物" means split it. Related slices become children of a parent
+(--parent, plus --depends-on for the ordering); unrelated slices become separate
+tasks with no link. Either way specrune task start demands the answer: children
+on the task, or one specrune task set-decompose <task> "<why one task finishes
+this>". Then fill prd.md with the six sections the specrune-brainstorm skill
+defines — Goal, Confirmed Facts, Requirements, Acceptance Criteria, Out of Scope,
+Open Questions — and for each acceptance criterion decide the test that will prove
+it: write the failing test's name and intent beside that criterion.
 
 #### 1.2 Configure context [required · once]
 
