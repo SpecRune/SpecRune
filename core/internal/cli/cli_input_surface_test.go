@@ -110,6 +110,7 @@ func TestTaskFinishHelpLeavesTaskStatusUntouched(t *testing.T) {
 	if err := app.cmdTask([]string{"create", "帮助短路", "--slug", "helpcut", "--description", "d", "--no-start"}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
+	jsonDecompose(t, app, "helpcut") // 拆分闸门与本用例无关
 	if err := app.cmdTask([]string{"start", "helpcut", "--context-key", "k1", "--allow-empty-context"}); err != nil {
 		t.Fatalf("start: %v", err)
 	}

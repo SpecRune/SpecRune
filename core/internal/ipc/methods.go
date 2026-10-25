@@ -104,24 +104,29 @@ type CompileResult struct {
 
 // TaskSummary 是任务的精简视图（列表与看板用）。
 type TaskSummary struct {
-	Dir          string   `json:"dir"`
-	Name         string   `json:"name"`
-	Title        string   `json:"title"`
-	Status       string   `json:"status"`
-	Priority     string   `json:"priority"`
-	Assignee     string   `json:"assignee"`
-	Package      string   `json:"package,omitempty"`
-	Children     []string `json:"children"`
-	Parent       string   `json:"parent,omitempty"`
-	ChildDone    int      `json:"childDone"`
-	CreatedAt    string   `json:"createdAt,omitempty"`
-	CompletedAt  string   `json:"completedAt,omitempty"`
-	HasPRD       bool     `json:"hasPrd"`
-	HasDesign    bool     `json:"hasDesign"`
-	HasImplement bool     `json:"hasImplement"`
-	ContextCount int      `json:"contextCount"`
-	Archived     bool     `json:"archived"`
-	ArchiveMonth string   `json:"archiveMonth,omitempty"`
+	Dir       string   `json:"dir"`
+	Name      string   `json:"name"`
+	Title     string   `json:"title"`
+	Status    string   `json:"status"`
+	Priority  string   `json:"priority"`
+	Assignee  string   `json:"assignee"`
+	Package   string   `json:"package,omitempty"`
+	Children  []string `json:"children"`
+	Parent    string   `json:"parent,omitempty"`
+	ChildDone int      `json:"childDone"`
+	// DependsOn 是本任务依赖的兄弟任务目录名（req:task-decomposition#task-depends-on-contract）；
+	// 无依赖时为空数组——与 children 同形，消费方不必判缺。
+	DependsOn []string `json:"dependsOn"`
+	// DecomposeReason 是「不拆的理由」，空串表示尚未判定（req:task-decomposition#task-decomposition-keys）。
+	DecomposeReason string `json:"decomposeReason,omitempty"`
+	CreatedAt       string `json:"createdAt,omitempty"`
+	CompletedAt     string `json:"completedAt,omitempty"`
+	HasPRD          bool   `json:"hasPrd"`
+	HasDesign       bool   `json:"hasDesign"`
+	HasImplement    bool   `json:"hasImplement"`
+	ContextCount    int    `json:"contextCount"`
+	Archived        bool   `json:"archived"`
+	ArchiveMonth    string `json:"archiveMonth,omitempty"`
 	// Active 表示这是当前会话的活跃任务
 	Active bool   `json:"active"`
 	Path   string `json:"path"`

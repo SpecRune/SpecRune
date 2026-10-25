@@ -124,7 +124,12 @@ type TaskInfo struct {
 	Children  []string
 	Parent    string
 	Package   string
-	Raw       map[string]any
+	// DependsOn 是本任务依赖的兄弟任务目录名（req:task-decomposition#task-depends-on-contract）。
+	// 老仓库没有该键时为空切片——「无依赖」。
+	DependsOn []string
+	// DecomposeReason 是「不拆的理由」，空串表示尚未做过拆分判定（req:task-decomposition#task-decomposition-keys）。
+	DecomposeReason string
+	Raw             map[string]any
 }
 
 // Name 返回任务的 name（回退到 id，再回退到目录名）。
@@ -200,6 +205,10 @@ func LoadTask(taskDir string) (*TaskInfo, error) {
 	t.Parent = str(raw["parent"])
 	t.Package = str(raw["package"])
 	t.Children = toStringSlice(raw["children"])
+	// 缺键读成空值：老仓库没有这两个字段，行为必须与改动前一致
+	// （req:task-decomposition#task-decomposition-keys）。
+	t.DependsOn = toStringSlice(raw["depends_on"])
+	t.DecomposeReason = str(raw["decompose_reason"])
 	return t, nil
 }
 
@@ -352,6 +361,7 @@ func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) ma
 		"assignee":   t.Assignee,
 		"children":   t.Children,
 		"childDone":  countDone(t.Children, statuses),
+		"dependsOn":  t.DependsOn,
 		"createdAt":  t.CreatedAt(),
 		"hasPrd":     fileExists(filepath.Join(dir, FilePRD)),
 		"hasDesign":  fileExists(filepath.Join(dir, FileDesign)),

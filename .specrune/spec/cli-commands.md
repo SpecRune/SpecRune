@@ -240,6 +240,20 @@ req:scope#v01-feature-scope）：删除后旧别名写法**静默失效**——�
 因标题为空触发 usagef，报错文本列出正名 `--description`；`init` 缺 `--developer`
 时交互询问 / 非交互报错。给 `parseArgs` 加未知 flag 拒绝是独立任务，不在本节范围。
 
+### 登记三：任务拆分的命令面 {#decomposition-command-surface}
+
+req:task-decomposition#task-decomposition-gate 落地的命令形态，规格与帮助两侧都要有：
+
+| 形态 | 读点 | 语义 |
+|---|---|---|
+| `task next [<父任务>] [--json]` | `taskNext`（`internal/cli/task.go`） | 列可开工子任务；无参数时取活跃任务的父任务（活跃任务本身是父任务则取自己），都推不出就 UsageError（2）。纯读 |
+| `task set-decompose <任务> "<理由>"` | `taskSetDecompose` | 写 `decompose_reason`；空理由 = UsageError，且在 `requireRepo` 之前判 |
+| `task create --depends-on <T>` | `taskCreate` → `trellis.CreateParams.DependsOn` | 可重复或逗号分隔；只能指向同一 `--parent` 下已存在的兄弟任务，无 `--parent` 时拒绝。解析全部在任何写入之前 |
+| `task finish --force` | `taskFinish` | 越过「子任务未全部完成」的父任务闸门；`Bypassed` 在文本与 `--json` 两条路径都输出 |
+
+`task next` 与 `set-decompose` 已登记进 `taskSubcommands` 与两级帮助，子命令清单
+（req:guides/cli-command-inventory#subcommand-dispatch）同步为 21 个。
+
 ### 不做 {#option-registration-not-done}
 
 - 不给 `parseArgs` 加未知 flag 拒绝（改动波及全部命令，独立任务）。

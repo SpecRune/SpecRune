@@ -15,10 +15,10 @@ import (
 
 // taskSubcommands 是 task 子命令清单（usage 提示与一致性测试共用）。
 var taskSubcommands = []string{
-	"create", "start", "current", "finish", "list", "show", "archive",
+	"create", "start", "current", "finish", "next", "list", "show", "archive",
 	"list-archive", "rename", "add-context", "list-context", "validate",
 	"add-subtask", "remove-subtask", "set-branch", "set-base-branch",
-	"set-scope", "set-meta", "set-status",
+	"set-scope", "set-meta", "set-status", "set-decompose",
 }
 
 // cmdTask 分发 task 子命令。
@@ -42,6 +42,8 @@ func (a *App) cmdTask(args []string) error {
 		return a.taskCurrent(rest)
 	case "finish":
 		return a.taskFinish(rest)
+	case "next":
+		return a.taskNext(rest)
 	case "list", "ls":
 		return a.taskList(rest)
 	case "list-archive":
@@ -72,6 +74,8 @@ func (a *App) cmdTask(args []string) error {
 		return a.taskSetField(rest, "meta")
 	case "set-status":
 		return a.taskSetStatus(rest)
+	case "set-decompose":
+		return a.taskSetDecompose(rest)
 	}
 	// req:cli-contract#cli-self-discovery-contract：报错附完整清单，一次报错即可完成自我纠正，不必再敲裸命令。
 	return usagef("未知的 task 子命令: %s（可用：%s）", sub, strings.Join(taskSubcommands, " / "))
@@ -88,17 +92,26 @@ func (a *App) taskHelp() {
 
 生命周期:
   create <标题> --slug <S> --description <描述>
-        [--assignee A] [--priority P] [--parent P]
+        [--assignee A] [--priority P] [--parent P] [--depends-on T]
         [--package NAME=PATH] [--base-branch B] [--meta K=V]
         [--no-start] [--force]
                           建立任务并绑定为本会话活跃任务（--no-start 只建不绑）
                           --slug 必填：ASCII 字母/数字/连字符，标题不做推导
+                          --depends-on 可重复或逗号分隔；依赖必须是同一父下的
+                          兄弟任务，不依赖就各自独立（不要加 --parent）
   start <任务> [--allow-empty-context]
                           把任务绑定为本会话活跃任务
                           （清单零条目时须显式 --allow-empty-context 才放行）
+                          有子任务、或写过不拆理由、或验收标准与交付物未超阈值
+                          才放行；否则先拆或先写理由（见 set-decompose）
   current [--source] [--json]
                           显示当前会话绑定的活跃任务
-  finish [--json]         标记当前任务为完成（保留绑定，收尾用 archive）
+  finish [--force] [--json]
+                          标记当前任务为完成（保留绑定，收尾用 archive）
+                          有未完成子任务时拒绝；--force 越过并在输出里列出
+  next [<父任务>] [--json]
+                          列出当前可开工的子任务（依赖已全部完成的在手子任务）
+                          无参数时取活跃任务的父任务（活跃任务本身是父任务则取自己）
   list [--mine] [--status S] [--all] [--json]
                           列出任务
   list-archive [YYYY-MM]  列出已归档任务
@@ -129,6 +142,9 @@ func (a *App) taskHelp() {
                           但会解除全部会话绑定（归档不会抹掉它）
                           --note 追加一条备注；只有 canceled 解除会话绑定
                           （completed 保留绑定，解绑在归档时发生）
+  set-decompose <任务> "<理由>"
+                          写明「为什么这个任务不需要拆分」（不拆的理由）
+                          写了 task start 才放行；留空等于没做判定
 
 通用参数:
   --repo <路径>            指定仓库根（默认从当前目录向上寻找）
@@ -199,6 +215,17 @@ func (a *App) taskCreate(args []string) error {
 		meta[key] = value
 	}
 
+	// --depends-on 可重复给出；逗号分隔同样接受，因为一次列三条依赖时
+	// `--depends-on a,b,c` 是更自然的写法，而 parseArgs 不会替调用方拆。
+	var dependsOn []string
+	for _, raw := range flags.multi("depends-on") {
+		for part := range strings.SplitSeq(raw, ",") {
+			if p := strings.TrimSpace(part); p != "" {
+				dependsOn = append(dependsOn, p)
+			}
+		}
+	}
+
 	params := trellis.CreateParams{
 		Title: title,
 		Slug:  flags.flag("slug"),
@@ -207,6 +234,7 @@ func (a *App) taskCreate(args []string) error {
 		Assignee:    flags.flag("assignee"),
 		Priority:    flags.flag("priority"),
 		Parent:      flags.flag("parent"),
+		DependsOn:   dependsOn,
 		Package:     flags.flag("package"),
 		BaseBranch:  flags.flag("base-branch"),
 		Meta:        meta,
@@ -275,6 +303,14 @@ func (a *App) taskStart(args []string) error {
 	}
 	root, err := a.requireRepo(flags)
 	if err != nil {
+		return err
+	}
+	// 拆分闸门（req:task-decomposition#task-decomposition-gate）：排在 requireRepo **之后**——
+	// 它要读任务目录里的 prd.md 与 task.json，没有仓库就没有判定对象；排在会话
+	// 绑定**之前**——被拒的 start 不得留下指针、不得翻状态。
+	// 与上面的用法校验次序相反是刻意的：缺参数是用法错（2），未通过拆分判定
+	// 是执行结果（1），两者不该共用同一条退出码。
+	if err := a.checkDecomposition(root, ref); err != nil {
 		return err
 	}
 	platform, contextKey, err := a.sessionWithTicket("start", ref, flags)
@@ -441,13 +477,18 @@ func (a *App) taskFinish(args []string) error {
 	var remote struct {
 		PreviousRef string   `json:"previousRef"`
 		Completed   bool     `json:"completed"`
+		Bypassed    []string `json:"bypassed"`
 		Warnings    []string `json:"warnings"`
 	}
-	fres, err := trellis.FinishTask(root, contextKey)
+	fres, err := trellis.FinishTask(root, contextKey, flags.boolFlag("force"))
 	if err != nil {
 		return err
 	}
-	remote.PreviousRef, remote.Completed, remote.Warnings = fres.PreviousRef, fres.Completed, fres.Warnings
+	remote.PreviousRef, remote.Completed = fres.PreviousRef, fres.Completed
+	remote.Bypassed, remote.Warnings = fres.Bypassed, fres.Warnings
+	if remote.Bypassed == nil {
+		remote.Bypassed = []string{}
+	}
 	if flags.boolFlag("json") {
 		return a.printJSON(remote)
 	}
@@ -464,7 +505,197 @@ func (a *App) taskFinish(args []string) error {
 	u := a.ui()
 	u.OKf("%s 已标记完成：%s（绑定保留，收尾用 specrune task archive）",
 		u.OkMark(), u.Bold(remote.PreviousRef))
+	// 越过必须说出来：静默越过让「父任务做完了」变成一句不可信的话
+	// （req:task-decomposition#task-parent-finish-gate）。
+	if len(remote.Bypassed) > 0 {
+		u.Warn("--force 越过 %d 个未完成的子任务: %s", len(remote.Bypassed), strings.Join(remote.Bypassed, ", "))
+	}
 	return nil
+}
+
+// checkDecomposition 是 `task start` 的拆分闸门（req:task-decomposition#task-decomposition-gate）。
+//
+// 判定顺序固定，第一条命中即返回（design.md「闸门语义」）：
+//
+//  1. 已有子任务          → 放行（父做规划，不做实现）
+//  2. decompose_reason 非空 → 放行（显式声明不拆）
+//  3. 超阈值              → 拒：列出超出的信号与各自阈值，给拆 / 不拆两条路径
+//  4. 其余                → 拒：只说「先写不拆理由」，给具体命令
+//
+// 排在 `--allow-empty-context` 之前是刻意的：两者正交，任一不过都该拒，
+// 但先报的那条必须是「需求太大」——它是这一步真正的决策，缺失的清单是它的下游。
+//
+// 拒绝走普通 error（退出码 1），因为它是「任务当前的规划状态不允许开工」，
+// 不是命令写错了。文案必须可执行（req:cli-contract#cli-discovery-contract）：
+// 只说「未通过拆分判定」，agent 会再猜一轮该怎么过。
+func (a *App) checkDecomposition(root, ref string) error {
+	taskDir, err := trellis.ResolveTaskDir(ref, root)
+	if err != nil {
+		// 解析失败留给 StartTask 报它自己的错：同一个失败只该有一个诊断。
+		return nil
+	}
+	t, err := trellis.LoadTask(taskDir)
+	if err != nil || t == nil {
+		// 读不出来的 task.json 由 StartTask 的既有路径处理（它要保证会话指针
+		// 与状态的一致性），这里不抢答。
+		return nil
+	}
+	if len(t.Children) > 0 {
+		return nil
+	}
+	if strings.TrimSpace(t.DecomposeReason) != "" {
+		return nil
+	}
+
+	c := trellis.TaskComplexityFor(t)
+	if c.Over {
+		return fmt.Errorf("拒绝开始：%s 未通过拆分判定\n"+
+			"  %s\n"+
+			"  两条路径：\n"+
+			"    拆分:  specrune task create \"<子标题>\" --slug %s-part1 --description \"<描述>\" --parent %s\n"+
+			"            （无关联的切片不加 --parent，各自独立）\n"+
+			"    不拆:  specrune task set-decompose %s \"<为什么可以一个任务做完>\"",
+			t.DirName, strings.Join(c.Reasons, "，"), t.Name(), t.DirName, t.DirName)
+	}
+	return fmt.Errorf("拒绝开始：%s 还没做过拆分判定\n"+
+		"  验收标准 %d 条（阈值 %d），交付物 %d 个（阈值 %d）——未超阈值，所以只差一句理由。\n"+
+		"  确实不拆:  specrune task set-decompose %s \"<为什么可以一个任务做完>\"\n"+
+		"  要拆:      specrune task create \"<子标题>\" --slug %s-part1 --description \"<描述>\" --parent %s",
+		t.DirName, c.Acceptance, c.ThresholdAcc, c.Deliverables, c.ThresholdDel,
+		t.DirName, t.Name(), t.DirName)
+}
+
+// taskSetDecompose 写「不拆的理由」（req:task-decomposition#task-decomposition-keys）。
+//
+// 空理由直接 UsageError：写进空串等于让任务看起来「已判定」，而 `task start`
+// 的闸门会放行——那正是这个字段要防的形态。
+func (a *App) taskSetDecompose(args []string) error {
+	flags := parseArgs(args, "json", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
+	ref := strings.TrimSpace(flags.arg(0))
+	reason := strings.TrimSpace(flags.arg(1))
+	if reason == "" {
+		// 理由里极可能带空格，位置参数形态最容易踩「忘了加引号」。
+		reason = strings.TrimSpace(flags.flag("reason"))
+	}
+	if ref == "" || reason == "" {
+		return usagef("用法: specrune task set-decompose <任务> \"<为什么可以一个任务做完>\"\n" +
+			"  理由必填：留空等于没做判定，specrune task start 仍会拒绝")
+	}
+
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	taskDir, err := trellis.ResolveTaskDir(ref, root)
+	if err != nil {
+		return err
+	}
+	if err := trellis.SetTaskDecomposeReason(taskDir, reason); err != nil {
+		return err
+	}
+	if flags.boolFlag("json") {
+		return a.printJSON(map[string]any{"ok": true, "decomposeReason": reason})
+	}
+	a.ui().OKf("%s decompose_reason = %s", a.ui().OkMark(), a.ui().Bold(reason))
+	return nil
+}
+
+// taskNext 列出当前可开工的子任务（req:task-decomposition#task-next-contract）。
+//
+// 无参数时取当前会话活跃任务的父任务：活跃任务是父任务则取自己，是子任务则取
+// 它的父。两条都不命中就报 UsageError——「猜一个看起来像父的任务」会让 agent
+// 在错误的树上取活，而这条命令是循环的入口，猜错的代价是整轮跑偏。
+func (a *App) taskNext(args []string) error {
+	flags := parseArgs(args, "json", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
+	ref := strings.TrimSpace(flags.arg(0))
+
+	root, err := a.requireRepo(flags)
+	if err != nil {
+		return err
+	}
+	_, contextKey, err := a.sessionWithTicket("next", ref, flags)
+	if err != nil {
+		return err
+	}
+
+	parentRef := ref
+	if parentRef == "" {
+		parentRef, err = resolveNextParent(root, contextKey)
+		if err != nil {
+			return err
+		}
+	}
+
+	res, err := trellis.NextSubtasks(root, parentRef)
+	if err != nil {
+		return err
+	}
+	if flags.boolFlag("json") {
+		return a.printJSON(res)
+	}
+
+	u := a.ui()
+	for _, w := range res.Warnings {
+		a.uiErr().Warn("警告: %s", w)
+	}
+	u.Printf("%s %s\n", u.Muted("父任务:"), u.Bold(res.Parent))
+	if len(res.Ready) == 0 {
+		fmt.Fprintln(a.Stdout, "没有可开工的子任务。")
+	} else {
+		u.Println()
+		u.Println(u.Bold("可开工:"))
+		for _, r := range res.Ready {
+			u.Printf("  %s %s %s\n", u.Bold(fmt.Sprintf("%-34s", r.Ref)),
+				u.StatusPill(statusLabel(r.Status), 12), r.Title)
+		}
+	}
+	if len(res.Blocked) > 0 {
+		u.Println()
+		u.Println(u.Bold("等待依赖:"))
+		for _, b := range res.Blocked {
+			waiting := strings.Join(b.WaitingOn, ", ")
+			if waiting == "" {
+				waiting = "父任务未收尾"
+			}
+			u.Printf("  %s %s  ← %s\n", u.Bold(fmt.Sprintf("%-34s", b.Ref)), b.Title, u.Muted(waiting))
+		}
+	}
+	return nil
+}
+
+// resolveNextParent 在无参数时定位 `task next` 要列的父任务。
+//
+// 会话没有活跃任务、或活跃任务既不是父任务也没有父任务时返回 UsageError（退出码 2）：
+// 这不是「环境不对」，而是「输入不足以确定一棵树」——让 agent 直接改成
+// `task next <父任务>`，而不是先去排查目录。
+//
+// 只认活跃树：父任务已归档时它的子任务也已各自收口，列出来没有可执行动作。
+func resolveNextParent(root, contextKey string) (string, error) {
+	active := trellis.ResolveActiveTask(root, contextKey)
+	if active.TaskRef == "" || active.Stale {
+		return "", usagef("没有活跃任务，无法推断要列哪个父任务：specrune task next <父任务>")
+	}
+	dir, err := trellis.ResolveTaskDir(active.TaskRef, root)
+	if err != nil {
+		return "", usagef("活跃任务 %s 无法解析（%v）：specrune task next <父任务>", active.TaskRef, err)
+	}
+	t, err := trellis.LoadTask(dir)
+	if err != nil || t == nil {
+		return "", usagef("活跃任务 %s 的 task.json 读不出来：specrune task next <父任务>", active.TaskRef)
+	}
+	if len(t.Children) > 0 {
+		return t.DirName, nil
+	}
+	if t.Parent != "" {
+		return t.Parent, nil
+	}
+	return "", usagef("%s 既不是父任务也没有父任务：specrune task next <父任务>", t.DirName)
 }
 
 // =============================================================================
@@ -552,6 +783,9 @@ func (a *App) taskList(args []string) error {
 				t.Title)
 			if done := childProgress(u, t); done != "" {
 				line += "  " + done
+			}
+			if len(t.DependsOn) > 0 {
+				line += "  " + u.Muted("<- "+strings.Join(t.DependsOn, ", "))
 			}
 			if t.Assignee != "" {
 				line += "  " + u.Muted("@"+t.Assignee)
@@ -697,8 +931,15 @@ func summaryFrom(t *trellis.TaskInfo, statuses map[string]string, activeRef stri
 		Dir: t.DirName, Name: t.Name(), Title: t.Title,
 		Status: trellis.DisplayStatus(t, statuses), Priority: t.Priority,
 		Assignee: t.Assignee, Package: t.Package, Children: t.Children, Parent: t.Parent,
+		DependsOn: t.DependsOn, DecomposeReason: t.DecomposeReason,
 		CreatedAt: t.CreatedAt(), CompletedAt: t.CompletedAt(),
 		Path: t.Directory, Active: t.DirName == activeRef,
+	}
+	if s.Children == nil {
+		s.Children = []string{}
+	}
+	if s.DependsOn == nil {
+		s.DependsOn = []string{}
 	}
 	if v, ok := raw["hasPrd"].(bool); ok {
 		s.HasPRD = v
@@ -783,6 +1024,12 @@ func (a *App) taskShow(args []string) error {
 	if len(res.Children) > 0 {
 		u.Printf("%s%s %s\n", u.Muted("  子任务:   "),
 			strings.Join(res.Children, ", "), u.Items(res.ChildDone, len(res.Children)))
+	}
+	if len(res.DependsOn) > 0 {
+		u.Printf("%s%s\n", u.Muted("  依赖:     "), strings.Join(res.DependsOn, ", "))
+	}
+	if res.DecomposeReason != "" {
+		u.Printf("%s%s\n", u.Muted("  不拆理由: "), res.DecomposeReason)
 	}
 	if res.Archived {
 		u.Printf("%s%s\n", u.Muted("  已归档:   "), u.Muted(res.ArchiveMonth))

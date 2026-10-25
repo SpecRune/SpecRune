@@ -35,6 +35,8 @@ func newStatusTestTask(t *testing.T, slug string) (*App, string, string, *string
 	if _, err := os.Stat(filepath.Join(dir, "task.json")); err != nil {
 		t.Fatalf("任务目录未生成: %v", err)
 	}
+	// 拆分闸门与这些用例无关：预先写一条不拆理由，让 task start 放行它要测的东西。
+	jsonDecompose(t, app, slug)
 	return app, root, dir, out
 }
 
@@ -70,6 +72,7 @@ func sessionFiles(t *testing.T, repoRoot string) []string {
 // startForSession 把任务绑给指定会话，作为「该被解绑」的前置。
 func startForSession(t *testing.T, app *App, ref, key string) {
 	t.Helper()
+	jsonDecompose(t, app, ref) // 拆分闸门与这些用例无关，先让它放行
 	// --allow-empty-context：本测试关心的是状态通路，不是清单闸门。
 	if err := app.cmdTask([]string{"start", ref, "--context-key", key, "--allow-empty-context"}); err != nil {
 		t.Fatalf("start: %v", err)

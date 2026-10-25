@@ -342,3 +342,4 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 req:injection-chain#task-state-machine-binding / req:task-set-status-pathway#set-status-contract 描述的是当前事实，
 已就状态词表原地更新并标注本节；req:task-lifecycle#cancel-contract 中 `IsUnboundStatus` 的定义已由本节取代，
 该处保留原文并就地加注。
+

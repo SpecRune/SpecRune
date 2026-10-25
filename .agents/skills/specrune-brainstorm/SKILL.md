@@ -38,6 +38,43 @@ Title, slug and description are all required — `create` rejects blanks.
 `--slug` takes ASCII letters, digits and hyphens. `create` scaffolds `prd.md`;
 fill in your current understanding before asking follow-up questions.
 
+## Decomposition decision (gate, not advice)
+
+`specrune task start` refuses a task that has no children, no
+`decompose_reason`, and fails the complexity threshold. The threshold is
+structural: **more than 5 checkboxes under `## 验收标准`** (or
+`## Acceptance Criteria`) or **more than 3 list items under `## 交付物`** (or
+`## Deliverables`). Parsing failure counts as zero and never blocks — but the
+reason is required either way. Both numbers can be overridden per task with
+`task set-meta <task> decompose_threshold "<acc>/<del>"`.
+
+Decide before writing `prd.md`, and pick exactly one of three shapes:
+
+| Shape | When | How |
+|---|---|---|
+| One task | Slices are not independently acceptable, or there are none | Write the reason: `specrune task set-decompose <task> "<why one task finishes this>"` |
+| Parent + children, ordered | Slices relate: one cannot be accepted before another | Create the parent, then each child with `--parent`; add `--depends-on` for the ordering |
+| Siblings, no parent | Slices are unrelated and independently acceptable | Create each on its own — no `--parent`, no `--depends-on` |
+
+```bash
+# parent + ordered children (the parent carries the goal and the dependency graph)
+specrune task create "<parent title>" --slug <ascii-slug> --description "<total goal>"
+specrune task create "<slice A>" --slug <slice-a-slug> --description "<slice A>" --parent <parent-dir>
+specrune task create "<slice B>" --slug <slice-b-slug> --description "<slice B>" --parent <parent-dir> --depends-on <parent-dir>/slice-a
+
+# unrelated slices: two independent tasks, same origin, no link
+specrune task create "<slice A>" --slug <slice-a-slug> --description "<slice A>"
+specrune task create "<slice B>" --slug <slice-b-slug> --description "<slice B>"
+```
+
+- `--depends-on` takes the **directory name** (e.g. `10-25-slice-a`), repeatable
+  or comma-separated, and only siblings under the same `--parent`.
+- `canceled` does not satisfy a dependency. A child that depends on an abandoned
+  slice stays blocked on purpose: re-decide it, do not let it start.
+- A parent is a container: `task finish` on it is refused while any child is not
+  `completed`. Once the children are filed, `specrune task next <parent>` is the
+  loop's entry point — it lists children whose dependencies are all met.
+
 ## Coverage checklists
 
 Before leaving planning, walk every class of the **Coverage taxonomy** and every
@@ -49,7 +86,11 @@ flow.
 ## Planning flow
 
 1. Capture the request and initial known facts in `prd.md`.
-2. Inspect available evidence before asking questions: code, tests, fixtures,
+2. Run the **Decomposition decision** above before writing requirements. Record
+   the verdict: children created, or one `decompose_reason` on the task. A PRD
+   that grows past the threshold after this point needs the decision revisited —
+   `task start` will refuse it.
+3. Inspect available evidence before asking questions: code, tests, fixtures,
    configs, docs, existing specs, related tasks and research files,
    `specrune session log --grep "<topic>"`, and
    `specrune mem search "<topic>"` — update-spec step 3 holds the two-sources
@@ -70,12 +111,14 @@ flow.
 3. Sort findings into: confirmed facts / product intent still needed / scope
    or risk decisions still needed / likely out-of-scope items. Apply the two
    checklists above here, using the taxonomy and sweep from
-   [references/coverage-checklists.md](references/coverage-checklists.md).
+   [references/coverage-checklists.md](references/coverage-checklists.md). If
+   the findings widen the scope past the decomposition threshold, go back to
+   the decision in step 2 before continuing.
 4. If a user-owned decision remains → ask the single highest-value question,
    with your recommendation and the trade-off, then stop. No implementation
    work in the same turn.
 5. After each answer → update `prd.md`, recompute the decision inventory, and
-   repeat from step 2.
+   repeat from step 3.
 6. When no user-owned decision remains → create or update `design.md` and
    `implement.md` for complex tasks.
 7. Run the convergence gates below.
@@ -103,7 +146,12 @@ intent.
 ## Artifact rules
 
 - `prd.md` — goal and value, confirmed facts, requirements, checkable
-  acceptance criteria, out of scope, blocking open questions.
+  acceptance criteria, out of scope, blocking open questions. The complexity
+  gate counts structure, so the two headings must be exactly `## 验收标准` (or
+  `## Acceptance Criteria`) and `## 交付物` (or `## Deliverables`), each
+  followed by list items: `- [ ]` checkboxes for acceptance criteria, plain
+  `-` / `1.` items for deliverables. A different heading means zero, and zero
+  means the threshold never fires.
 - `design.md` (complex tasks) — architecture and boundaries, data flow and
   contracts, compatibility/migration notes, trade-offs, rollback considerations.
   One section must be headed exactly `## 备选方案` (or `## Alternatives
@@ -131,6 +179,8 @@ zero spec context) unless you pass `--allow-empty-context`.
 Before presenting the final summary, verify:
 
 - user outcome, product value, and in-scope / out-of-scope behavior are explicit
+- the Decomposition decision is recorded: the parent and children exist, or the
+  task carries a `decompose_reason` — `task start` refuses the task otherwise
 - acceptance criteria describe observable outcomes
 - user-owned product / scope / UX / compatibility / risk decisions are resolved
 - blocking open questions are empty and anti-goals are explicit: even if it
