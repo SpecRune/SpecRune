@@ -12,7 +12,7 @@
   "assignee": "Jia Sui",
   "createdAt": "2026-10-25",
   "completedAt": "2026-10-25",
-  "branch": "master",
+  "branch": "feature/task-decomposition",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
