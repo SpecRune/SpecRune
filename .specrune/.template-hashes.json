@@ -5,7 +5,7 @@
     ".agents/skills/specrune-board/SKILL.md": "14351a99b639f3c5ce7df1388ada43ef3186f8ddfe9ee0d7aa991aacb65faec4",
     ".agents/skills/specrune-board/assets/specrune-board.html": "94282ac6a9c5c35c365b8bf24a0236b7014b289c394ccb1002aebc05d988270c",
     ".agents/skills/specrune-board/references/limits.md": "07f149f3c68fac47bca2a49e769a0c6be2e7dc2b5d7e9ff438cff7320c5fa79e",
-    ".agents/skills/specrune-brainstorm/SKILL.md": "2d624d124b22c48bcbbca9ec483959ff12c25ed637b895cca11c913fdb6e7e2e",
+    ".agents/skills/specrune-brainstorm/SKILL.md": "a26c4ca0b07387d82148919210c340073130d5f37c3d1ea1e38386fa611860a2",
     ".agents/skills/specrune-brainstorm/references/codex-dispatch.md": "c44407d0b045d5e132ba9e9c6e2e9d0ee34db76e23f8db5a626258c5874257f2",
     ".agents/skills/specrune-brainstorm/references/coverage-checklists.md": "b58f6c0b5f25e7fff70e7d2b95306a207c24fcae10b35d3edd3c2561bc4b7c53",
     ".agents/skills/specrune-break-loop/SKILL.md": "b87b604e87b814210b866df34d0b9755c255547fef9916e752b55e3347273163",
@@ -44,6 +44,6 @@
     ".pi/settings.json": "9efee1247c350d0301c327ed3019bd6a0b66c34de7d2cecb6fc19bbe60999035",
     ".specrune/.gitignore": "10d86f9f2d96cb9a1ae88814d700de8b3c88a554541bbfcdfae2aed6bc997daf",
     ".specrune/config.yaml": "9a313372ec1a449390a57b0bda6c948269fb2014bdbe1b0106869f50f26d8261",
-    ".specrune/workflow.md": "ad3970691b7d52ac0fabd3a5cd5e3c4bf9b406ad022491794b4d1d3f7a4b5fe6"
+    ".specrune/workflow.md": "802af51ace5fc8a8c82874a972547943d5230450d2ea85a50bcfbf60d91e7b68"
   }
 }

@@ -108,23 +108,6 @@ A task that is too large to finish in one session becomes a parent with child
 tasks. Children are full tasks: they get their own directory, their own
 artifacts, their own manifest. The parent tracks progress and nothing else.
 
-Decide this before writing requirements, and record the answer — `specrune task
-start` refuses a task that has neither children nor a `decompose_reason`:
-
-| Signal | Threshold | Shape |
-|---|---|---|
-| checkboxes under `## 验收标准` | over **5** | split |
-| list items under `## 交付物` | over **3** | split |
-
-- **Related slices** → one parent, children created with `--parent`; order them
-  with `--depends-on <sibling-dir>` (same parent only).
-- **Unrelated slices** → separate tasks, no `--parent`, no `--depends-on`.
-- **Not split** → `specrune task set-decompose <task> "<why one task finishes this>"`.
-
-`specrune task next <parent>` lists the children whose dependencies are met —
-`canceled` never satisfies one. A parent's `task finish` is refused while a child
-is not `completed`; `--force` overrides and lists what it skipped.
-
 <!-- Per-turn breadcrumb: no active task (before Phase 1) -->
 ```
 [workflow-state:no_task]
