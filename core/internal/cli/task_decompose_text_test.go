@@ -7,18 +7,13 @@ import (
 	"specrune/internal/trellis"
 )
 
-// captureErr 把 app 的 stderr 换成缓冲区并返回取文本的闭包。
+// errTextOf 跑一遍命令，返回 stderr 文本与退出码。
 //
-// 不能事后改 `app.Stderr`：`uiErr()` 惰性构建的样式环境**缓存了创建时的
-// writer**（cli.go:49），第二次起 `errors.AsType` 分支写的仍是旧 writer——
-// `newInitApp` 那个是 `io.Discard`，于是断言恒假：真跑通、真报错，测试却红。
-// 必须在任何 `uiErr()` 调用**之前**换掉。
-func captureErr(app *App) func() string {
-	buf := &strings.Builder{}
-	app.Stderr = buf
-	return buf.String
-}
-
+// 这里能直接读 `app.Stderr`，是因为本文件的夹具都出自 `newInitApp`：
+// 它的 Stderr 从一开始就是 `*strings.Builder`，`uiErr()` 惰性构建时缓存的
+// 就是这个 writer（cli.go:49）。反过来，`newGapTestApp` 的 Stderr 是
+// `io.Discard`——在那类 app 上事后再换 writer 也读不到拒绝文案，那些文案
+// 断言只能放在本文件里（task_decompose_test.go 对应位置都有指针注释）。
 func errTextOf(t *testing.T, app *App, args ...string) (string, int) {
 	t.Helper()
 	code := app.Run(args)
