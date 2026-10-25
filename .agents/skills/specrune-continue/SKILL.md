@@ -36,7 +36,7 @@ Routing does not approve implementation; the activation step owns that gate.
 | `planning`, artifacts complete, manifests empty | manifest curation → `specrune task add-context` |
 | `planning`, manifests curated | activation → ask the user first |
 | `in_progress`, not started | implement → `specrune-before-dev` |
-| `in_progress`, done, not checked | quality check → `specrune-check` |
+| `in_progress`, done, not checked | quality check → `specrune-review` |
 | `in_progress`, check passed | spec update → commit → `specrune session record` → archive |
 | `completed` / `done` | spec update → commit → `specrune session record` → `specrune task archive <task>` (`done` is a legacy spelling of `completed`) |
 | `canceled` | abandoned, not finished. Archive it, or revive with `specrune task start <task>` (flips to `in_progress`, records the pickup) plus `specrune task set-status <task> in_progress --note "..."` to say how far it got |
