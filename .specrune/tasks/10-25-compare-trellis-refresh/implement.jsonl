@@ -1,0 +1,6 @@
+{"file": ".specrune/spec/cli-commands.md", "reason": "命令面与 upgrade 自更新、已退役面的权威"}
+{"file": ".specrune/spec/consistency.md", "reason": "specs --check 六类真错误 + 两类不计退出码的分类判据"}
+{"file": ".specrune/spec/task-decomposition.md", "reason": "拆分闸门、depends_on、task next、父 finish 闸门"}
+{"file": ".specrune/spec/subagents.md", "reason": "五宿主接入与子代理运输层"}
+{"file": ".specrune/spec/scope.md", "reason": "非目标、已删面、upstream-status"}
+{"file": ".specrune/spec/sessions-memory.md", "reason": "session log/timeline 与技能退役"}
