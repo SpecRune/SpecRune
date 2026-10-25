@@ -89,9 +89,12 @@ func (ocPlatform) DefaultOn() bool     { return true }
 func (ocPlatform) DisplayName() string { return "OpenCode v2" }
 func (ocPlatform) ConfigDir() string   { return ocplatform.PlatformDir }
 
-// ConfigDirImpliesInstalled：init 必建 .opencode/，目录在即说明本工具装过它
-// （req:backend/storage-guidelines#platform-detection）。
-func (ocPlatform) ConfigDirImpliesInstalled() bool { return true }
+// InstalledByMarker 只认插件本体 `.opencode/plugins/specrune.ts`：这个文件名由本工具
+// 固定，OpenCode 自己不生成（req:backend/storage-guidelines#platform-detection）。
+// `.opencode/` 目录与 agents / commands 都不算证据——用户自己的代理与命令就住在那儿。
+func (ocPlatform) InstalledByMarker(cwd string) bool {
+	return fileExists(filepath.Join(cwd, filepath.FromSlash(ocplatform.PluginRelPath)))
+}
 
 func (ocPlatform) Install(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
 	return InstallOpencodePlatform(repoRoot, force, recorder)

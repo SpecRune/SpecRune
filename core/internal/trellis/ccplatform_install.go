@@ -380,16 +380,42 @@ func (ccPlatform) DefaultOn() bool     { return true }
 func (ccPlatform) DisplayName() string { return "Claude Code" }
 func (ccPlatform) ConfigDir() string   { return ccplatform.PlatformDir }
 
-// ConfigDirImpliesInstalled：init 必建 .claude/，目录在即说明本工具装过它
-// （req:backend/storage-guidelines#platform-detection）。
-func (ccPlatform) ConfigDirImpliesInstalled() bool { return true }
+// Templates 落位由 ccplatform 自描述（fork 自有平台注册点）。
+func (ccPlatform) Templates() map[string]string { return ccplatform.TemplateEntries() }
 
 func (ccPlatform) Install(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
 	return InstallClaudePlatform(repoRoot, force, recorder)
 }
 
-// Templates 落位由 ccplatform 自描述（fork 自有平台注册点）。
-func (ccPlatform) Templates() map[string]string { return ccplatform.TemplateEntries() }
+// InstalledByMarker 认两种只有本工具会留下的痕迹（req:backend/storage-guidelines#platform-detection）：
+// 带 `specrune-` 命名空间前缀的命令文件，或 settings.json hooks 里的 HookCommand。
+// `.claude/` 本身不算证据——宿主、其它工具与用户都会建它。
+func (ccPlatform) InstalledByMarker(cwd string) bool {
+	for _, c := range assets.Commands() {
+		if fileExists(filepath.Join(cwd, filepath.FromSlash(ccplatform.CommandDir), "specrune-"+c.Name+".md")) {
+			return true
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(cwd, filepath.FromSlash(ccplatform.SettingsPath)))
+	if err != nil {
+		return false
+	}
+	var doc map[string]any
+	if json.Unmarshal(raw, &doc) != nil || doc == nil {
+		return false
+	}
+	hooks, ok := doc["hooks"].(map[string]any)
+	if !ok {
+		return false
+	}
+	for _, value := range hooks {
+		groups, _ := value.([]any)
+		if slices.ContainsFunc(groups, hasHookCommand) {
+			return true
+		}
+	}
+	return false
+}
 
 func (ccPlatform) StructuredFileSpec() *StructuredFileSpec {
 	return &StructuredFileSpec{

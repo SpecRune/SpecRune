@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/storage-guidelines.md","reason":"platform-detection 契约本次要改写，实现须对齐"}
+{"file":".specrune/spec/backend/platform-registry.md","reason":"改可选能力接口 DirImpliesInstalled 的签名与语义"}
