@@ -1,0 +1,2 @@
+{"file": ".specrune/spec/consistency.md", "reason": "核对清单里 specs --check 的类别数与判据表述是否与实现一致"}
+{"file": ".specrune/spec/guides/skill-docs-package.md", "reason": "核对技能份数（11）与技能的权威来源"}
