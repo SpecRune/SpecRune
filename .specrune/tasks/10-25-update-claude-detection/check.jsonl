@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/storage-guidelines.md","reason":"验收判据来源：platform-detection 与 manifest-read-states"}
+{"file":".specrune/spec/backend/platform-registry.md","reason":"检查接口改名后四平台是否都自报痕迹"}

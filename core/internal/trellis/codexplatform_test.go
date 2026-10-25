@@ -451,3 +451,57 @@ func TestCodexSkippedAgentsRespectOwnership(t *testing.T) {
 		}
 	})
 }
+
+// TestCodexInstalledByMarker 锁定痕迹判据（req:backend/storage-guidelines#platform-detection）：
+// `.codex/` 目录与用户自建的 agent TOML 都不算证据，只有本工具写入的 hook 命令或
+// 我们登记过的 agent 落位才算。坏 JSON 与不可读文件必须容错为 false。
+func TestCodexInstalledByMarker(t *testing.T) {
+	marker := codexplatform.Agents()[0].Name
+
+	cases := []struct {
+		name string
+		root func(t *testing.T) string
+		want bool
+	}{
+		{"空仓库", func(t *testing.T) string { return t.TempDir() }, false},
+		{"只有 .codex 目录", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, codexplatform.PlatformDir, "placeholder"), "x")
+			return root
+		}, false},
+		{"只有用户自建 agent", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(codexplatform.AgentDir), "mine.toml"), "x")
+			return root
+		}, false},
+		{"只有用户的 hooks", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(codexplatform.HooksPath)),
+				`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"my-hook"}]}]}}`)
+			return root
+		}, false},
+		{"hooks 含我方命令", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(codexplatform.HooksPath)),
+				`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"specrune codex-hook"}]}]}}`)
+			return root
+		}, true},
+		{"我们登记的 agent 落位", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(codexplatform.AgentDir), marker), "x")
+			return root
+		}, true},
+		{"hooks 非法 JSON", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(codexplatform.HooksPath)), "{broken")
+			return root
+		}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := (codexPlatform{}).InstalledByMarker(tc.root(t)); got != tc.want {
+				t.Fatalf("InstalledByMarker=%v，期望 %v", got, tc.want)
+			}
+		})
+	}
+}

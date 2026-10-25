@@ -288,9 +288,27 @@ func (piPlatform) DefaultOn() bool     { return true }
 func (piPlatform) DisplayName() string { return "Pi Agent" }
 func (piPlatform) ConfigDir() string   { return PiConfigDir }
 
-// ConfigDirImpliesInstalled：init 必建 .pi/，目录在即说明本工具装过它
-// （req:backend/storage-guidelines#platform-detection）。
-func (piPlatform) ConfigDirImpliesInstalled() bool { return true }
+// InstalledByMarker 认两种只有本工具会留下的痕迹，任一即算装过
+// （req:backend/storage-guidelines#platform-detection）：扩展本体，或带 `specrune-`
+// 前缀的命令模板。
+//
+// `.pi/` 目录与 `.pi/agents/` 都不算证据——用户自己的代理就住在那儿。
+//
+// **`prompts: ["./prompts"]` 挂载不算证据**：那是 Pi 的约定俗成名，用户手工挂自己的
+// prompts 目录完全可能写成这个值，拿它当证据会重新引入「判成装过 → 往别人目录铺资产」
+// 的误装。挂载只有在我们自己那份 `specrune-*.md` 真的落在该目录下时才可能成立，
+// 而那时前缀判据已经命中，不必单列。同理 extensions 挂载也由扩展本体覆盖。
+func (piPlatform) InstalledByMarker(cwd string) bool {
+	if fileExists(filepath.Join(cwd, filepath.FromSlash(piplatform.ExtensionPath))) {
+		return true
+	}
+	for _, c := range assets.Commands() {
+		if fileExists(filepath.Join(cwd, filepath.FromSlash(piplatform.CommandDir), "specrune-"+c.Name+".md")) {
+			return true
+		}
+	}
+	return false
+}
 
 func (piPlatform) Install(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
 	return InstallPiPlatform(repoRoot, force, recorder)

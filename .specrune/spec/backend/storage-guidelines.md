@@ -298,12 +298,37 @@ unlink 授权），**对 update / 装配判定是危险信号**（会被读成�
 
 契约：
 
-1. 判据是**析取**：清单登记过该平台 **或** 磁盘上存在该平台的 `ConfigDir()`。
-   新增依据的理由是 `ConfigDir()` 是本工具 `init` 时必然创建的目录，用户自建同名目录的
-   概率远低于「清单缺一条」的概率；而认领的净效果受第 3 条约束。
-2. 共享技能根 `.agents/skills/` 归属 `PlatformShared`，只在「任一真实平台已装配」时纳入
-   ——保持 req:backend/platform-registry 第 4 条不变。
-3. **删除面不受影响**：`BuildManagedRemovalPlan` 仍只删清单里登记过的路径。装配判定
-   放宽只影响 update 会纳管哪些模板，不放宽 uninstall / ablate 的 unlink 授权。
-4. 该判据必须只读磁盘与注册表，**不得读清单内容以外的进程内状态**——`UpdateTemplateSet`
+1. 判据是**析取**：清单登记过该平台 **或** 该平台自己申报的**我方痕迹**存在
+   （`InstalledMarker.InstalledByMarker`，各 adapter 在注册点实现）。
+   - **为什么放弃裸目录判据**：`<project>/.claude/`、`<project>/.opencode/`、`<project>/.pi/`、
+     `<project>/.codex/` 都是宿主自己
+     与其它工具都会创建的目录。拿「目录存在」当装配证据，等于把别人的目录判成本工具的
+     领地；而 `WriteFileAtomic` 会先 `MkdirAll` 目录，于是「判成已装」的净效果就是**在
+     别人仓库里凭空建目录、铺配置**，不可逆。
+   - 痕迹只用本工具独占的东西：命令文件的 `specrune-` 命名空间前缀（`--pi` / `--claude` 把
+     前缀加在文件名上，`--opencode` 改用一个 `<project>/.opencode/commands/specrune/` 子目录
+     作命名空间）、本工具写死的插件/扩展落位、用户 settings / hooks 里本工具专属的命令
+     字符串（`HookCommand`、`specrune codex-hook`）、按 `Agents()` 登记名逐个查的 agent 落位。
+   - **挂载配置本身不算痕迹**：`<project>/.pi/settings.json` 里的 `prompts` / `extensions`
+     数组值是宿主约定俗成的路径写法，用户手工挂自己的目录可能写出同一个值。它们只在
+     我方文件真的落在目标目录时才可能成立，而那时落位判据已命中，不必单列。把挂载当
+     证据等于把误装重新引进来，只是概率更低。
+2. **误判的失效方向是不对称的**：判成「已装」→ 污染别人的目录（不可逆）；判成「未装」→
+   只是不自动补齐，显式 `init --<platform>` 即可恢复。所以痕迹判定一律容错为 false：
+   目录不存在、文件读不到、JSON 非法都返回 false，不返回 error、不 panic、不写盘——
+   装配判定不该因为一个坏文件让整个 update 失败。
+3. **代价**：用户若把该平台的我方文件**全部**删光（命令、插件/扩展、hook 条目都清掉），
+   痕迹消失，update 不再自动补回。这是有意接受的取舍——「他确实不想要了」比「他误删了
+   想找回」更可能，且显式 `init --<platform>` 立即恢复。清单里仍登记过该平台的旧项目不受
+   影响：清单判据优先于痕迹判据。
+4. 共享技能根 `.agents/skills/` 归属 `PlatformShared`，只在「任一真实平台已装配」时纳入
+   ——保持 req:backend/platform-registry 第 4 条不变。四个平台都没痕迹时它也不被认领，
+   否则空仓库的 update 会往 `.agents/skills/` 铺技能。
+5. **删除面不受影响**：`BuildManagedRemovalPlan` 仍只删清单里登记过的路径。装配判定
+   只影响 update 会纳管哪些模板，不放宽 uninstall / ablate 的 unlink 授权。
+6. 该判据必须只读磁盘与注册表，**不得读清单内容以外的进程内状态**——`UpdateTemplateSet`
    与剪枝守卫共用它，两处漂移的后果就是本缺陷本身。
+
+锚点：`platform_marker_test.go`（空仓库不认领、只有他人内容不认领、每种痕迹单独认领、
+清单有键无痕迹仍认领、空仓库模板集合无平台路径），各 adapter 的 `*InstalledByMarker`
+测试（坏 JSON / 畸形数组元素容错）。
