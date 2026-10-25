@@ -1,0 +1,2 @@
+{"file":".specrune/spec/task-lifecycle.md","reason":"校验父任务 finish 闸门没有违背解绑不变量"}
+{"file":".specrune/spec/cli-contract.md","reason":"校验退出码与 --json 形状"}

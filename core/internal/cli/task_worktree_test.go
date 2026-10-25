@@ -56,7 +56,7 @@ func linkedWorktreeApp(t *testing.T) (app *App, wtRoot, taskRef string) {
 	if err := os.WriteFile(filepath.Join(workflowDir, trellis.FileDeveloper), []byte("name=tester\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	body := `{"id":"10-09-wt","name":"10-09-wt","title":"wt","description":"d","status":"planning","creator":"tester","assignee":"tester","createdAt":"2026-10-09","branch":null,"worktree_path":null}`
+	body := `{"id":"10-09-wt","name":"10-09-wt","title":"wt","description":"d","status":"planning","creator":"tester","assignee":"tester","createdAt":"2026-10-09","branch":null,"worktree_path":null,"decompose_reason":"测试夹具：单点改动，不拆分","notes":"","meta":{}}`
 	if err := os.WriteFile(filepath.Join(taskDir, trellis.FileTaskJSON), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}

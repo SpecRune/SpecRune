@@ -223,9 +223,11 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
 
 任务:
   task create <标题> --slug <S> --description <描述>
+             [--parent P] [--depends-on T]
   task start <任务> [--allow-empty-context]
   task current [--source] [--json]
-  task finish [--json]
+  task finish [--force] [--json]
+  task next [<父任务>] [--json]
   task list [--mine] [--status S] [--all] [--json]
   task list-archive [YYYY-MM]
   task show <任务>
@@ -241,6 +243,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   task set-scope <任务> <scope>
   task set-meta <任务> <键> <值>
   task set-status <任务> <状态> [--note <文本>]
+  task set-decompose <任务> "<理由>"
 
 会话:
   session record --title <标题>  把本轮会话写成逐会话记录

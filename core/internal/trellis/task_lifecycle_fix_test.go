@@ -79,7 +79,7 @@ func TestFinishRejectsTaskRefOutsideTasksTree(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if _, err := FinishTask(root, key); err == nil {
+			if _, err := FinishTask(root, key, false); err == nil {
 				t.Fatal("越界引用必须被拒绝，而不是在 tasks 树之外写 task.json")
 			}
 			got, readErr := os.ReadFile(decoy)
@@ -106,7 +106,7 @@ func TestFinishStalePointerKeepsItsMessage(t *testing.T) {
 	ref := DirWorkflow + "/" + DirTasks + "/10-01-gone"
 	writeSessionRaw(SessionPath(root, key), map[string]any{keyCurrentTask: ref})
 
-	_, err := FinishTask(root, key)
+	_, err := FinishTask(root, key, false)
 	if err == nil {
 		t.Fatal("指针陈旧时必须报错（状态要显式暴露，不能顺手修好）")
 	}

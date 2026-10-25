@@ -41,11 +41,16 @@ const PyBlankChars = "\t\n\v\f\r\x1c\x1d\x1e\x1f \u0085\u00a0\u1680" +
 
 // taskFieldOrder 是 task.json 的字段输出顺序，与上游构造字面量的顺序一致，
 // 使两个实现的产物可以直接 diff。
+//
+// depends_on / decompose_reason 由「复杂任务拆分机制」新增（req:task-decomposition#task-decomposition-keys）：
+// 前者是兄弟任务依赖（元素为完整目录名，与 parent/children 同一约定），后者是「不拆的理由」。
+// 两者都只在有值时写入，老仓库缺键读成空值——白名单登记是为了让它们按固定位置落盘，
+// 而不是被当成未知字段排到末尾（req:backend/disk-format#task-json-keys）。
 var taskFieldOrder = []string{
 	"id", "name", "title", "description", "status", "dev_type", "scope",
 	"package", "priority", "creator", "assignee", "createdAt", "completedAt",
 	"branch", "base_branch", "worktree_path", "commit", "pr_url", "subtasks",
-	"children", "parent", "relatedFiles", "notes", "meta",
+	"children", "parent", "depends_on", "decompose_reason", "relatedFiles", "notes", "meta",
 }
 
 func isKnownTaskField(key string) bool {
@@ -337,6 +342,9 @@ type CreateParams struct {
 	Priority string
 	// Parent 是父任务的目录名或引用
 	Parent string
+	// DependsOn 是本任务依赖的兄弟任务（目录名或引用），建任务时一次写完依赖表
+	// （req:task-decomposition#task-depends-on-contract）。解析与校验发生在任何写入之前。
+	DependsOn []string
 	// Package 仅多仓库模式生效
 	Package    string
 	BaseBranch string
@@ -467,6 +475,13 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		parentDir, parentData = pd, data
 	}
 
+	// 依赖同样在任何写入之前解析：依赖表是「先后」的唯一表达，写错了要人工比对
+	// 两个 task.json 才能发现（req:task-decomposition#task-depends-on-contract）。
+	dependsOn, err := resolveCreateDependsOn(p.DependsOn, parentDir, repoRoot)
+	if err != nil {
+		return nil, err
+	}
+
 	if err := EnsureTasksDir(repoRoot); err != nil {
 		return nil, err
 	}
@@ -546,6 +561,12 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		"meta":          toAnyMap(meta),
 	}
 
+	// depends_on 只在有依赖时落键：空数组没有任何信息，却会让每个新 task.json
+	// 多出一行，老仓库与新建任务的可读差异平白拉开。读侧两种形态都视为「无依赖」。
+	if len(dependsOn) > 0 {
+		taskData["depends_on"] = refsToAny(dependsOn)
+	}
+
 	if err := WriteTaskJSON(taskJSON, taskData); err != nil {
 		if createdDir {
 			_ = os.Remove(taskDir)
@@ -597,6 +618,13 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 			return nil, fmt.Errorf("写入 task.json 失败: %w\n"+
 				"  链接处于半写状态：%s 已把 %q 记为子任务，但新任务没有记录父任务。",
 				err, filepath.Base(parentDir), dirName)
+		}
+	} else if len(dependsOn) > 0 {
+		// 没有父任务时依赖表仍然成立，但落键语句在上面那段分支里——
+		// 补一次写入，免得「--parent 与 --depends-on 同时给」和「只给后者」两种形态
+		// 一个落盘一个不落盘。
+		if err := WriteTaskJSON(taskJSON, taskData); err != nil {
+			return nil, fmt.Errorf("写入 task.json 失败: %w\n  未创建任何任务: %s", err, dirName)
 		}
 	}
 
@@ -828,6 +856,43 @@ type FinishResult struct {
 	PreviousRef string
 	Completed   bool
 	Warnings    []string
+	// Bypassed 是本次 --force 越过的未完成子任务（req:task-decomposition#task-parent-finish-gate）。
+	// 非空只在「确实有东西被越过」时出现，调用方据此在输出里说明越过了什么——
+	// 静默越过等于让「父任务做完了」这句话变得不可信。
+	Bypassed []string
+}
+
+// FinishParams 是 finish 的输入。
+type FinishParams struct {
+	ContextKey string
+	// Force 越过「子任务未全部完成」的闸门。越过是显式的，且会在 Bypassed 里留痕。
+	Force bool
+}
+
+// PendingChildren 返回父任务下**未完成**的子任务目录名。
+//
+// 判据是 IsTerminalStatus：`canceled` 不算完成（放弃的切片不算做完，
+// req:task-decomposition#task-parent-finish-gate）。这与 ChildrenProgress 把已归档
+// canceled 计为完成是两条不同的谓词，别收敛到一处。
+//
+// 已在活跃树里找不到的子任务（已归档、目录被删）不阻塞：归档是会话收尾动作，
+// 它搬走的那一刻进度就该收敛，否则父任务会永远等一个不会再被碰的孩子。
+func PendingChildren(repoRoot string, children []string) []string {
+	if len(children) == 0 {
+		return nil
+	}
+	var pending []string
+	for _, name := range children {
+		dir := filepath.Join(TasksDir(repoRoot), name)
+		t, err := LoadTask(dir)
+		if err != nil || t == nil {
+			continue
+		}
+		if !IsTerminalStatus(t.Status) {
+			pending = append(pending, name)
+		}
+	}
+	return pending
 }
 
 // FinishTask 把当前会话的活跃任务标记为完成，并**保留**会话指针（req:task-lifecycle#terminal-state-done-merge）。
@@ -840,7 +905,7 @@ type FinishResult struct {
 // 指针的最终清理由 `task archive` 负责（清指针 + 移目录），两步构成两段式收尾。
 //
 // 重复调用是幂等的：已有 completedAt 时不覆盖，首次完成日期因此不会被刷新。
-func FinishTask(repoRoot, contextKey string) (*FinishResult, error) {
+func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) {
 	active := ResolveActiveTask(repoRoot, contextKey)
 	res := &FinishResult{}
 	if active.TaskRef == "" {
@@ -879,6 +944,24 @@ func FinishTask(repoRoot, contextKey string) (*FinishResult, error) {
 		// 「这个任务被放弃了」这条信息，而它恰恰只在归档时才该被长期保留。
 		return nil, fmt.Errorf("拒绝 finish %q：它已被标为 canceled（已放弃），不是「做完了」。\n"+
 			"  要归档它并保留取消记录：specrune task archive %s", active.TaskRef, active.TaskRef)
+	}
+
+	// 父任务闸门（req:task-decomposition#task-parent-finish-gate）：父任务是容器，
+	// 它的「完成」等于「全部子任务都收口了」。未收口时拒绝，`--force` 可越，
+	// 越过必须在结果里留痕——不报错地宣告完成是最难查的那类失真。
+	pending := PendingChildren(repoRoot, toStringSlice(data["children"]))
+	if len(pending) > 0 {
+		if !force {
+			return nil, fmt.Errorf("拒绝 finish %s：还有 %d 个子任务未完成\n"+
+				"  未完成: %s\n"+
+				"  父任务是容器，子任务全部进入 completed 之后才能收尾。\n"+
+				"  继续推进: specrune task next %s\n"+
+				"  确实要越过: specrune task finish --force（会在输出里列出被越过的子任务）",
+				active.TaskRef, len(pending), strings.Join(pending, ", "), active.TaskRef)
+		}
+		res.Bypassed = append(res.Bypassed, pending...)
+		res.Warnings = append(res.Warnings, fmt.Sprintf(
+			"--force：越过了 %d 个未完成的子任务（%s）", len(pending), strings.Join(pending, ", ")))
 	}
 
 	data["status"] = StatusCompleted
@@ -1134,6 +1217,90 @@ func validateBranchMetadata(data map[string]any, taskName, repoRoot string, skip
 			taskName, baseBranch, taskName, taskName)
 	}
 	return warnings, nil
+}
+
+// --- 依赖表的小工具（req:task-decomposition#task-depends-on-contract）---
+
+// normalizeTaskRefs 去空白、去空项、去重，保持首次出现顺序。
+//
+// 依赖表是集合语义：同一项写两遍不表达任何额外含义，而去重让「依赖是否满足」的
+// 判定与展示都不必处理重复。
+func normalizeTaskRefs(refs []string) []string {
+	out := make([]string, 0, len(refs))
+	seen := map[string]bool{}
+	for _, r := range refs {
+		r = strings.TrimSpace(r)
+		if r == "" || seen[r] {
+			continue
+		}
+		seen[r] = true
+		out = append(out, r)
+	}
+	return out
+}
+
+// refsToAny 把字符串切片转成 task.json 里的列表形态。
+func refsToAny(refs []string) []any {
+	out := make([]any, 0, len(refs))
+	for _, r := range refs {
+		out = append(out, r)
+	}
+	return out
+}
+
+// resolveCreateDependsOn 把 create 收到的依赖引用收敛成完整目录名。
+//
+// 三条约束在写入任一文件之前判定（req:task-decomposition#task-depends-on-contract）：
+//   - 依赖必须能解析到一个存在的任务；
+//   - 依赖必须**已属同一父任务**——`--parent` 只在本任务一侧自动挂链，兄弟任务
+//     不会跟着被改写，所以「先建父、再按顺序建子」是唯一不会留下跨父依赖的顺序；
+//   - 依赖链不得成环（新任务没有后继，成环只可能由依赖之间互相指认造成）。
+//
+// 第三条留给 `task validate` 兜：这里的任务是新的，任何已有任务都不可能依赖它。
+func resolveCreateDependsOn(refs []string, parentDir, repoRoot string) ([]string, error) {
+	raw := normalizeTaskRefs(refs)
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	parentName := ""
+	if parentDir != "" {
+		parentName = filepath.Base(parentDir)
+	}
+	out := make([]string, 0, len(raw))
+	for _, ref := range raw {
+		dir, err := ResolveTaskDir(ref, repoRoot)
+		if err != nil {
+			return nil, fmt.Errorf("依赖任务无法解析: %s（%v）\n  未创建任何任务。", ref, err)
+		}
+		if parentDir != "" && normForCompare(dir) == normForCompare(parentDir) {
+			return nil, fmt.Errorf("--depends-on %s 指向父任务自己\n"+
+				"  父任务是容器，不依赖自己的子任务。未创建任何任务。", ref)
+		}
+		name := filepath.Base(dir)
+		t, lerr := LoadTask(dir)
+		if lerr != nil {
+			return nil, fmt.Errorf("依赖任务 %s 的 task.json 读取失败: %w\n  未创建任何任务。", name, lerr)
+		}
+		if t == nil {
+			return nil, fmt.Errorf("依赖任务不存在: %s\n  未创建任何任务。", ref)
+		}
+		if parentName == "" {
+			return nil, fmt.Errorf("--depends-on %s 需要同时给 --parent\n"+
+				"  依赖表表达的是**同一父任务下**子任务的先后；没有父任务就没有兄弟。"+
+				"无关联的切片各自独立建任务，不要加依赖。未创建任何任务。", name)
+		}
+		if t.Parent != parentName {
+			got := t.Parent
+			if got == "" {
+				got = "（无父任务）"
+			}
+			return nil, fmt.Errorf("依赖任务 %s 的父任务是 %s，不是 %s\n"+
+				"  同父依赖才能表达先后。先把它挂到 %s：specrune task add-subtask %s %s\n"+
+				"  未创建任何任务。", name, got, parentName, parentName, parentName, name)
+		}
+		out = append(out, name)
+	}
+	return out, nil
 }
 
 // restoreChildLinks 把这次归档尝试已经移除的父链接放回去。
