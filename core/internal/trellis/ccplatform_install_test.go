@@ -786,3 +786,74 @@ func TestInitProjectUnknownPlatformStillRejected(t *testing.T) {
 		t.Fatalf("未知平台应报错并提示新清单（ID 字典序），got: %v", err)
 	}
 }
+
+// TestClaudeInstalledByMarker 锁定痕迹判据（req:backend/storage-guidelines#platform-detection）：
+// `.claude/` 目录是宿主与其它工具都会建的，只有带 `specrune-` 前缀的命令文件或
+// settings.json 里的 HookCommand 才算装过。用户自建内容与坏 JSON 一律不认领。
+func TestClaudeInstalledByMarker(t *testing.T) {
+	cmd := ccplatform.CommandDir + "/specrune-" + assets.Commands()[0].Name + ".md"
+
+	cases := []struct {
+		name string
+		root func(t *testing.T) string
+		want bool
+	}{
+		{"空仓库", func(t *testing.T) string { return t.TempDir() }, false},
+		{"只有 .claude 目录", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, ccplatform.PlatformDir, "placeholder"), "x")
+			return root
+		}, false},
+		{"只有用户自己的 rules", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, ccplatform.PlatformDir, "rules.md"), "mine")
+			return root
+		}, false},
+		{"只有用户自建命令与代理", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(ccplatform.CommandDir), "deploy.md"), "mine")
+			writeFile(t, filepath.Join(root, filepath.FromSlash(ccplatform.AgentDir), "mine.md"), "mine")
+			return root
+		}, false},
+		{"只有用户自己的 hooks（命令不同）", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(ccplatform.SettingsPath)),
+				`{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"my-hook"}]}]}}`)
+			return root
+		}, false},
+		{"命令文件", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(cmd)), "x")
+			return root
+		}, true},
+		{"settings 含我方 hook", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(ccplatform.SettingsPath)),
+				`{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"`+ccplatform.HookCommand+`"}]}]}}`)
+			return root
+		}, true},
+		{"settings 非法 JSON", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(ccplatform.SettingsPath)), "{broken")
+			return root
+		}, false},
+		{"settings 的 hooks 不是对象", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(ccplatform.SettingsPath)), `{"hooks":"nope"}`)
+			return root
+		}, false},
+		{"数组里混入畸形条目", func(t *testing.T) string {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, filepath.FromSlash(ccplatform.SettingsPath)),
+				`{"hooks":{"SessionStart":[null,42,{"hooks":[{"type":"command","command":"`+ccplatform.HookCommand+`"}]}]}}`)
+			return root
+		}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := (ccPlatform{}).InstalledByMarker(tc.root(t)); got != tc.want {
+				t.Fatalf("InstalledByMarker=%v，期望 %v", got, tc.want)
+			}
+		})
+	}
+}

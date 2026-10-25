@@ -186,13 +186,17 @@ func PlatformOfTemplate(posixPath string) string {
 // 判据是**析取**（req:backend/storage-guidelines#platform-detection）：
 //
 //   - 清单里有该平台的模板条目——最精确，说明本工具确实写过它；
-//   - 或磁盘上存在该平台的 ConfigDir——本工具 init 时必然创建的目录。
+//   - 或该平台在磁盘上留有**我方痕迹**（平台自己申报，InstalledMarker）。
 //
 // 只看清单曾是唯一判据，于是清单缺一条就等于「平台没装」，而 UpdateTemplateSet
 // 会因此把该平台的模板（含共享技能）整批排除，缺失文件永远补不回来；清单整份
 // 损坏时更是全平台失配，update 退化成只认领 config.yaml / workflow.md。
 //
-// 加磁盘依据不会放宽删除面：BuildManagedRemovalPlan 仍只删清单里登记过的路径，
+// 磁盘依据只认本工具独占的落位，不认「ConfigDir 存在」：配置目录是宿主自己与
+// 其它工具都会创建的，拿它当证据会把别人的目录判成我们的领地，一次 update 就在
+// 那里凭空落资产（WriteFileAtomic 会连目录一起建出来）。
+//
+// 加痕迹依据不会放宽删除面：BuildManagedRemovalPlan 仍只删清单里登记过的路径，
 // 多认领只影响「update 会纳管哪些模板」。
 //
 // 返回的 map 里额外带一个 PlatformShared：共享技能不属于任何单一平台，只要
@@ -209,10 +213,7 @@ func ConfiguredPlatforms(cwd string) map[string]bool {
 		}
 	}
 	for _, p := range platformRegistry {
-		if !configDirImpliesInstalled(p) {
-			continue
-		}
-		if isDir(filepath.Join(cwd, filepath.FromSlash(p.ConfigDir()))) {
+		if installedByMarker(p, cwd) {
 			out[p.ID()] = true
 		}
 	}
@@ -228,12 +229,6 @@ func ConfiguredPlatforms(cwd string) map[string]bool {
 		out[PlatformShared] = true
 	}
 	return out
-}
-
-// isDir 报告路径是否是已存在的目录。
-func isDir(p string) bool {
-	info, err := os.Stat(p)
-	return err == nil && info.IsDir()
 }
 
 // PlatformInfo 是 `platforms` 命令展示的一条平台信息。

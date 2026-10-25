@@ -58,23 +58,29 @@ type HomeManagedFileProvider interface {
 	HomeManagedFiles() []HomeManagedFile
 }
 
-// DirImpliesInstalled 是 Platform 的可选能力接口：ConfigDir 存在即说明本工具装过它。
+// InstalledMarker 是 Platform 的可选能力接口：在平台的配置目录里找到「只有本工具
+// 会写」的痕迹，才判定本工具装过它。
 //
-// 只对「init 必建该目录」的平台成立（opencode / pi / claude / codex）。不实现的平台
-// （当前仅 dsh）只认清单——dsh 的项目足迹为零，`.dsh/` 是中立化之前的历史落位，
-// 迁移摘键后目录往往还在，拿它当证据会把已迁走的文件重新认领回项目
+// 为什么不用「ConfigDir 存在」：配置目录是宿主自己与其它工具都会创建的，
+// 目录存在只说明「有人用过这个宿主」，不说明「本工具装过」。拿目录当证据会让
+// update 在别人的目录里凭空落资产（并顺手建出目录与配置文件）。
+//
+// 不实现的平台（当前仅 dsh）只认清单——dsh 的项目足迹为零，`.dsh/` 是中立化之前的
+// 历史落位，迁移摘键后目录往往还在，拿它当证据会把已迁走的文件重新认领回项目
 // （req:backend/storage-guidelines#platform-detection）。
 //
 // 刻意不做成主接口方法：不认这条判据的平台本来就少，加进主接口等于给每个 adapter
 // 一份 false 样板。
-type DirImpliesInstalled interface {
-	ConfigDirImpliesInstalled() bool
+type InstalledMarker interface {
+	// InstalledByMarker 是纯只读探测：目录缺失、文件读不到、JSON 非法一律返回
+	// false，不返回 error——装配判定不该因为一个坏文件让整个 update 失败。
+	InstalledByMarker(cwd string) bool
 }
 
-// configDirImpliesInstalled 查询平台的目录判据；未实现该能力的平台返回 false。
-func configDirImpliesInstalled(p Platform) bool {
-	d, ok := p.(DirImpliesInstalled)
-	return ok && d.ConfigDirImpliesInstalled()
+// installedByMarker 查询平台的痕迹判据；未实现该能力的平台返回 false（只认清单）。
+func installedByMarker(p Platform, cwd string) bool {
+	m, ok := p.(InstalledMarker)
+	return ok && m.InstalledByMarker(cwd)
 }
 
 // HomeManagedFiles 收集全部平台申报的家目录受管文件（ID 字典序）。
