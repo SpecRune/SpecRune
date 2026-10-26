@@ -8,7 +8,8 @@
 
 - **显式清单优先**：每个任务有 `implement.jsonl` / `check.jsonl` 两份清单（`task create` 时创建为空，由 AI 在规划阶段逐条填充「文件 + 选中原因」）。子代理注入时按清单逐条物化，受单文件上限与总字节预算裁剪
 - **任务产物**：任务的 `prd.md` / `design.md` / `implement.md` 存在即注入，顺序固定（prd → design → implement）
-- **研究代理**：不要求任务目录，注入规范目录树概览，先看清项目有哪些规范
+- **研究代理**：不要求任务目录，先交付精简规范导航，再按调查问题读取正文。导航覆盖 `.specrune/spec/` 根目录和嵌套 Markdown，使用路径及简短标题定位，无 index.md 时仍须可发现；不自动预加载普通规范正文。根目录公共规范在前，主题目录按 req:injection-chain#research-package-priority 排序。
+- **研究导航的预算与失败**：正常未预加载正文不记淘汰、不逐文件报警；只有导航本身遗漏或真实读取故障才记诊断，并在块内给出一条汇总及规范根路径。必需说明无法装入预算时编译失败，不返回看似完整的空块。标题读取与正文读取采用相同路径沙箱，稳定输入产生稳定块。
 - **零条目门控**（上游原版语义）：清单为零条目时 `task start` 报错拒绝，确要留空须显式 `--allow-empty-context`——堵住上游 #573「大量任务在无规范上下文下运行」的主路径
 
 ```yaml
@@ -67,7 +68,7 @@ always: false             # 是否无条件注入（可选，仅展示）
 每次 `context.compile` 成功时落一份快照，内容包括：
 
 - 注入块全文
-- 命中的规范清单，逐条附「为何被选中」
+- 实际交付的条目清单，逐条附「为何被选中」；条目 `kind: "navigation"` 表示仅交付入口，不能解释为已注入正文或代理已阅读；旧记录缺 kind 沿用既有正文语义
 - 因字节预算被裁掉的候选，逐条附「被裁原因」
 - 本次任务与 agent 标识
 
@@ -175,14 +176,14 @@ req:injection-runtime#opencode-rpc-injection / req:injection-runtime#windows-she
 
 ## 主题优先装配（--package / slug 提升） {#research-package-priority}
 
-research 角色的规范装配从**纯轮转**升级为**加权轮转**：主题优先包每轮各取 1 个、普通包每 2 轮取 1 个（吞吐 ×2）；无优先声明时逐位退化为既有的纯轮转装配（req:injection-chain#spec-layering-and-injection 研究代理的目录树概览）。
+research 的主题目录导航采用**加权轮转**：主题优先包每轮各取 1 个、普通包每 2 轮取 1 个（吞吐 ×2）；无优先声明时退化为纯轮转。根目录公共规范先于主题组，组内涵盖嵌套 Markdown、index.md 优先，其余按路径稳定排序。权重只影响导航顺序，不要求预加载正文，也不排除其它主题。
 
 - **两个主题信号源**：① `dispatch --package` 与 `context compile --role research --package` 的显式声明（两命令同 flag 同语义）；② slug 的分隔段（`-` / `_` / `.` 切开）恰为规范包名时自动提升（`desktop-remote-terminal` → `desktop`）。两源合并去重（保持首次出现序）后生效。
 - **优先信号必须落在真实规范包上**：优先包与实际 spec 目录取交集，拼错的包名**告警不静默**——「以为优先了实际没有」比不传更糟；`dispatch` 打 stderr，`context compile` 进单行 JSON 的 `warnings` 键。
 - **两本账闭环**：`dispatch` 落底单时把有效优先集记入 `priorityPkgs`（`omitempty`，无信号不落字段）；裸 `context compile`（`--package` 未显式声明）自动采用本任务最近一张**带信号**底单的有效集，并在 `Warnings` 标出来源——显式声明优先，底单不覆盖人的决定；最近底单无信号时不回溯更早的信号。派发语境的「无信号」是显式结论：本单不继承上一张底单的主题。
 - **装配序**：`round=0` 时优先包与普通包各取第 0 个（`index.md` 入口保底同轮进）；循环上限**预先算定**——优先包先取尽时奇数轮天然为空，那不是「全部取尽」，按空轮提前退出会静默截断尾部条目。
-- **落账形状**：`dispatch` stdout 不再逐条列裁剪，改为单行摘要「底单已落: <path>（进 N 条 | 仅索引行 M 条: <包> k/…）」；逐条明细仍在底单 JSON 与快照里。Codex 同任务校验见 req:subagents#codex-dispatch-consistency，成功摘要形状不变。
-- **底单的边界**：底单记录的是**编译出的上下文清单**（`context` 条目、`priorityPkgs` 与被裁候选），不是整份派发输入——**不含调用方提示词**。子代理实际收到的任务描述由派发方在工具调用里给出，不回写底单；要回答「它为什么做这个」得看调用方，要回答「它读到了哪些规范」才看底单。
+- **落账形状**：`dispatch` stdout 为单行摘要「底单已落: <path>（导航 N 条 | 无裁剪）」或「导航 N 条 | 导航未交付 M 条: <包> k/…」；明细保留在底单 JSON 与快照里。导航已交付和导航未交付须明确区分；Codex 同任务校验见 req:subagents#codex-dispatch-consistency。
+- **底单的边界**：底单记录的是**编译出的上下文清单**（`context` 条目、`priorityPkgs` 与被裁候选），不含调用方提示词或后续文件读取日志。`context.entries[].kind: "navigation"` 和实际导航字节数必须从快照同源透传；列出入口不等于交付全文。启动交付看底单，结论依据看报告证据卡；两者均不能替代完整的实际读取审计。
 
 ---
 

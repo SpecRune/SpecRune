@@ -52,6 +52,8 @@ const (
 
 // SnapshotEntry 是一条被选中并注入的规范/研究文件。
 type SnapshotEntry struct {
+	// Kind=navigation means only a path/title was delivered; absent means body.
+	Kind   string `json:"kind,omitempty"`
 	File   string `json:"file"`
 	Reason string `json:"reason"`
 	// Source 取 manifest | artifact | scope | guide | directory
@@ -66,6 +68,7 @@ type SnapshotEntry struct {
 // 上游在这里是黑盒：规范没被注入时只能靠猜。这份「为什么没被选中」
 // 是本项目最核心的差异化——它把注入过程从「结果」变成了「可解释的结果」。
 type DroppedEntry struct {
+	Kind   string `json:"kind,omitempty"`
 	File   string `json:"file"`
 	Reason string `json:"reason"`
 	Source string `json:"source"`

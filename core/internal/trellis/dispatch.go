@@ -40,6 +40,7 @@ type DispatchContext struct {
 }
 
 type DispatchEntry struct {
+	Kind   string `json:"kind,omitempty"`
 	File   string `json:"file"`
 	Reason string `json:"reason"`
 	Source string `json:"source"`
@@ -47,6 +48,7 @@ type DispatchEntry struct {
 }
 
 type DispatchDrop struct {
+	Kind   string `json:"kind,omitempty"`
 	File   string `json:"file"`
 	Reason string `json:"reason"`
 }
@@ -115,12 +117,12 @@ func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (Dispat
 	}
 	for _, e := range res.Entries {
 		rec.Context.Entries = append(rec.Context.Entries, DispatchEntry{
-			File: e.File, Reason: e.Reason, Source: e.Source, Bytes: e.Bytes,
+			File: e.File, Reason: e.Reason, Source: e.Source, Bytes: e.Bytes, Kind: e.Kind,
 		})
 	}
 	for _, d := range res.Dropped {
 		rec.Context.Dropped = append(rec.Context.Dropped, DispatchDrop{
-			File: d.File, Reason: d.Reason,
+			File: d.File, Reason: d.Reason, Kind: d.Kind,
 		})
 	}
 

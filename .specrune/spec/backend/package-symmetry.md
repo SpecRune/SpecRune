@@ -26,9 +26,9 @@ specrune context compile --role <role> [--package <pkg,...>]
 
 ```go
 func splitPackageFlag(v string) []string                                  // cli/dispatch.go:141
-func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (DispatchRecord, error) // trellis/dispatch.go:69
-func latestDispatchPriority(repoRoot, taskDir string) ([]string, string)  // trellis/dispatch.go:160
-func interleaveGroups(groups []pkgGroup) []candidate                      // trellis/context.go:776
+func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (DispatchRecord, error) // trellis/dispatch.go:71
+func latestDispatchPriority(repoRoot, taskDir string) ([]string, string)  // trellis/dispatch.go:162
+func interleaveGroups(groups []pkgGroup) []candidate                      // trellis/context.go:727
 ```
 
 | 维度 | 约定 | 锚点 |
@@ -38,10 +38,10 @@ func interleaveGroups(groups []pkgGroup) []candidate                      // tre
 | slug 自动提升 | 仅 dispatch：slug 按 `-_.` 切段（`dispatchSegRe`），段名恰为规范包名即提升（`desktop-remote-terminal` → `desktop`），与显式声明合并去重 | `slugPriorityPkgs` / `mergePriorityPkgs` |
 | 兜底回填 | 仅 compile：`--package` 未声明（nil）且任务有**带信号**的最近底单时采用之；坏底单 JSON 跳过不报错 | `core/internal/trellis/context.go` / `latestDispatchPriority` |
 | dispatch 内部编译 | 传**空切片**而非 nil——派发语境的「无信号」是显式结论，不许继承上一张底单的主题（加权了却不落账 = 反向断裂） | `Dispatch` 的 `priority` 初始化 |
-| 装配语义 | 优先包每轮取 1 个、普通包每 2 轮取 1 个（吞吐×2）；无优先时逐位退化为纯轮转 | `interleaveGroups` |
-| 拼错包名 | **不静默**：与 `.specrune/spec/` 实际包目录取交集，未知名进告警——dispatch 打 stderr，compile 进 stdout 单行 JSON 的 `warnings` 键（`omitempty`） | `specPackageNames` / `core/internal/trellis/context.go` |
-| dispatch stdout | 单行摘要 `底单已落: <path>（进 N 条 \| 仅索引行 M 条: backend 9/…）`；M=0 时尾段为「无裁剪」。**不是裸路径行** | `dropSummary`，`core/internal/cli/dispatch.go` |
-| 落盘对账 | 底单 JSON 记 `priorityPkgs`（验证后的有效集，字典序）；无信号时**省键**（`omitempty`，老底单 schema 不漂移） | `core/internal/trellis/dispatch.go` / `:141` |
+| 装配语义 | 根目录公共规范在前；主题组的导航优先包每轮取 1 个、普通包每 2 轮取 1 个（吞吐×2）；无优先时组间退化为纯轮转；不预加载普通规范正文 | `interleaveGroups` |
+| 拼错包名 | **不静默**：与 `.specrune/spec/` 实际包目录取交集，未知名进告警——dispatch 打 stderr，compile 进 stdout 单行 JSON 的 `warnings` 键（`omitempty`） | `specPackageNames` / `core/internal/trellis/context.go` 的 `CompileContext` |
+| dispatch stdout | 单行摘要 `底单已落: <path>（导航 N 条 \| 导航未交付 M 条: backend 9/…）`；M=0 时尾段为「无裁剪」。**不是裸路径行** | `core/internal/cli/dispatch.go` 的 `App.cmdDispatch` / `dropSummary` |
+| 落盘对账 | 底单 JSON 记 `priorityPkgs`（验证后的有效集，字典序）；无信号时**省键**（`omitempty`，老底单 schema 不漂移） | `core/internal/trellis/dispatch.go` 的 `DispatchRecord` / `Dispatch` |
 
 ---
 

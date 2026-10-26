@@ -66,7 +66,7 @@ func (a *App) cmdDispatch(args []string) error {
 	for _, w := range rec.Warnings {
 		fmt.Fprintf(a.Stderr, "警告: %s\n", w)
 	}
-	fmt.Fprintf(a.Stdout, "底单已落: %s（进 %d 条 | %s）\n",
+	fmt.Fprintf(a.Stdout, "底单已落: %s（导航 %d 条 | %s）\n",
 		rec.Path, len(rec.Context.Entries), dropSummary(rec.Context.Dropped))
 	return nil
 }
@@ -152,7 +152,7 @@ func splitPackageFlag(v string) []string {
 }
 
 // dropSummary 把 Dropped 账汇总成一行（req:injection-chain#research-package-priority）：不再逐条刷屏——按 spec
-// 包路径前缀统计「仅索引行」的分布，人读就看这一行；逐条明细在底单
+// 包路径前缀统计未交付导航的分布，人读就看这一行；逐条明细在底单
 // JSON 与快照里，机器可查。非 spec 包的落单（路径打错等）按 basename
 // 计入 other。
 func dropSummary(dropped []trellis.DispatchDrop) string {
@@ -187,7 +187,11 @@ func dropSummary(dropped []trellis.DispatchDrop) string {
 	if other > 0 {
 		parts = append(parts, fmt.Sprintf("其他 %d", other))
 	}
-	return fmt.Sprintf("仅索引行 %d 条: %s", len(dropped), strings.Join(parts, "/"))
+	label := "仅索引行"
+	if dropped[0].Kind == trellis.EntryKindNavigation {
+		label = "导航未交付"
+	}
+	return fmt.Sprintf("%s %d 条: %s", label, len(dropped), strings.Join(parts, "/"))
 }
 
 func (a *App) dispatchHelp() {

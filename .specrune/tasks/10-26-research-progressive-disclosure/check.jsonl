@@ -1,0 +1,4 @@
+{"file":".specrune/spec/injection-chain.md","reason":"验证研究语义、预算硬顶与主题导航"}
+{"file":".specrune/spec/subagents.md","reason":"验证宿主恢复与任务证据规则未回归"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"验证隔离环境、非缓存规格闸门与行为断言"}
+{"file":".specrune/tasks/10-26-research-progressive-disclosure/research/context-boundaries.md","reason":"核对共享字段透传、宿主导航获取与旧测试语义"}

@@ -270,6 +270,11 @@ title: 会话记录存储改造
   `entryCount`、`droppedCount`、`stable`、`hash`（注入块 sha256）。
 - **`SnapshotRecord` 键**：`meta`、`block`（注入正文）、`entries`、`dropped`（被裁候选 +
   原因）、`warnings`（本次编译的告警，缺失即无告警）、`limits`（生效预算，复算用）。
+- **交付条目形态**：`entries[].kind` 是可选字段，`navigation` 表示只交付规范路径/主题入口，
+  缺失时按既有正文条目解释。条目 `bytes` 是实际交付字节，不代表文件全文大小或已阅读量；
+  `source` 继续表示来源。派发底单 `context.entries[]` 同步该字段；旧 JSON 无需重写。
+  正常未预加载正文不属于 `dropped`，导航入口本身未交付才记遗漏原因；`dropped[].kind`
+  及底单 `context.dropped[].kind` 同样可选，导航遗漏写 `navigation`。
 - **`stable` 的两种语义**（同一个键，按 `kind` 分）：
   - `kind=subagent`：「本次注入块与上一轮**同任务同角色**逐字节相同」。
   - `kind=session`：「这条记录（变化点）在之后的某一轮被逐字节复现过」——会话路径在稳定段
