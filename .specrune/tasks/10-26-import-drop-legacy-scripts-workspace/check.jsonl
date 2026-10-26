@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/disk-format.md","reason":"验收时比对目录布局契约与 ProtectedPaths 口径"}
+{"file":".specrune/spec/sessions-memory.md","reason":"workspace 冻结为只读历史的表述需随本次清理改写"}

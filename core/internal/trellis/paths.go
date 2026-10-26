@@ -20,9 +20,11 @@
 //	.specrune/tasks/<MM-DD-slug>/research/*.md    调研产物
 //	.specrune/tasks/archive/<YYYY-MM>/...         归档
 //	.specrune/sessions/<id>.md                    逐会话权威记录（req:sessions-memory#session-record-authoritative）
-//	.specrune/workspace/<dev>/index.md            个人索引（旧；由 import 迁移为记录 req:sessions-memory#journal-to-session-conversion）
-//	.specrune/workspace/<dev>/journal-N.md        会话日志（旧；由 import 迁移为记录 req:sessions-memory#journal-to-session-conversion）
 //	.specrune/.runtime/sessions/<key>.json        会话级活跃任务指针
+//
+// `.specrune/workspace/`（旧 index + journal）与 `.specrune/scripts/`（上游 Python
+// 运行时）是上游遗留：journal 由 import 一次性转换为记录后，两者整树清理，不再
+// 存在于正常仓库中（req:sessions-memory#journal-to-session-conversion）。
 package trellis
 
 import (
@@ -37,11 +39,14 @@ import (
 const (
 	DirWorkflow  = ".specrune"
 	DirWorkspace = "workspace"
-	DirTasks     = "tasks"
-	DirArchive   = "archive"
-	DirSpec      = "spec"
-	DirGuides    = "guides"
-	DirDispatch  = ".dispatch"
+	// DirScripts 是上游 Trellis 的 Python 运行时常量目录名；本 CLI 已实现其全部
+	// 语义，import 后整树清理，不再有读者。
+	DirScripts  = "scripts"
+	DirTasks    = "tasks"
+	DirArchive  = "archive"
+	DirSpec     = "spec"
+	DirGuides   = "guides"
+	DirDispatch = ".dispatch"
 
 	FileDeveloper   = ".developer"
 	FileCurrentTask = ".current-task"

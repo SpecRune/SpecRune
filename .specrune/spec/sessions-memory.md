@@ -373,7 +373,14 @@ MY TASKS 过滤。**不再路由任何写入路径**——记录目录全局、�
   坏块已逐条报出，若仍删源文件，用户拿不回内容——报告 ≠ 保护。保留按**文件粒度**，
   同文件内好块照常转换，其余已完整转换的源照常删除；报告另记「因存在坏块，N 个源
   文件已保留未删除」。
-- **触发条件**：仅在存在 `.trellis` 的旧根路径（`cmdImportLegacy`）执行一次。
+- **workspace 整树清理**：转换完成后 `import` 删除整个 `.specrune/workspace/`（残留
+  `index.md`、开发者目录、无坏块的 journal 一并清掉；`index` 是 journal 的派生投影，
+  不另迁移）。**`Retained` 非空时不删**：整个 workspace 保留现场，日志报「workspace
+  已保留未删除」。`.specrune/scripts/`（上游 Python 运行时）不经过转换，同样在备份后
+  整树删除。两处都逐条进操作日志（`清理 → <路径>`），不存在时零动作零噪声，`import`
+  也不再补建 workspace。
+- **触发条件**：旧根（`cmdImportLegacy`）与新根（`cmdImportCurrent`，见
+  req:sessions-memory#specrune-repo-conversion）两条路径都执行一次。
 
 ### `--dry-run` {#conversion-dry-run}
 
