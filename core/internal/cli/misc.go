@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"specrune/internal/trellis"
@@ -280,22 +281,26 @@ func (a *App) cmdInit(args []string) error {
 
 // initHelp 打印 init 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 func (a *App) initHelp() {
-	fmt.Fprint(a.Stdout, `specrune init — 在当前目录建立 .specrune/ 结构
+	var platformFlags []string
+	for _, id := range trellis.PlatformIDs() {
+		platformFlags = append(platformFlags, "[--"+id+"]")
+	}
+	fmt.Fprintf(a.Stdout, `specrune init — 在当前目录建立 .specrune/ 结构
 
 用法:
   specrune init [--developer N] [--type T] [--package NAME=PATH]
-                [--pi] [--opencode] [--claude] [--codex] [--platform pi|opencode|claude|codex|none]
-                [--dir <路径>] [--json] [--force]
+                %s
+                [--platform %s|none] [--dir <路径>] [--json] [--force]
 
 选项:
   --developer <姓名>       本机开发者身份（写进 .developer 与 workspace 目录）
   --type <类型>           backend / frontend / fullstack；留空按磁盘线索探测
   --package <名=路径>      monorepo 包声明（可重复），决定规范目录的铺法
-  --pi                    装 Pi 扩展与代理/技能资产（.pi/）
-  --opencode              装 OpenCode 插件（.opencode/plugins/specrune.ts）
-  --claude                装 Claude Code hooks（.claude/）
-  --codex                 装 Codex hooks 与子代理（.codex/）
-  --platform <p>          存量单选：pi / opencode / claude / codex / none；与平台多选旗标互斥
+`, strings.Join(platformFlags, " "), platformChoiceList())
+	for _, platform := range trellis.Platforms() {
+		fmt.Fprintf(a.Stdout, "  --%-21s %s\n", platform.ID(), platform.Desc())
+	}
+	fmt.Fprintf(a.Stdout, `  --platform <p>          存量单选：%s / none；与平台多选旗标互斥
   --dir <路径>            目标目录（缺省当前目录）
   --json                  结果以 JSON 输出；给出时不弹重初始化菜单（脚本化重
                           初始化用）
@@ -305,7 +310,7 @@ func (a *App) initHelp() {
 目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .specrune/——否则在
 未初始化的子目录里执行会把脚手架写进祖先仓库。
 平台一个都没给时：交互终端弹勾选框；非交互环境必须显式指定，否则报错。
-`)
+`, strings.Join(trellis.PlatformIDs(), " / "))
 }
 
 // runInit 调 InitProject 并打印结果，是 cmdInit 与重初始化菜单动作共用的
@@ -381,8 +386,13 @@ func (a *App) cmdSnapshot(args []string) error {
 		a.snapshotHelp()
 		return nil
 	}
-	flags := parseArgs(args, "json", "full")
+	flags := parseArgs(args, "json", "full", "help", "h")
 	sub := flags.arg(0)
+	known := slices.Contains(snapshotSubcommands, sub) || sub == "ls" || sub == "get"
+	if known && (flags.boolFlag("help", "h") || (len(args) == 2 && args[1] == "help")) {
+		a.snapshotHelp()
+		return nil
+	}
 
 	switch sub {
 	case "list", "ls":

@@ -107,9 +107,11 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
   stdout，退出码 0。help 是隐式子命令，不计入各组子命令清单（与 parity_test 既有
   约定一致）。
 - 帮助路径不得触发执行：位于帮助位的帮助令牌（`help` / `-h` / `--help`）只打印
-  用法，绝不执行命令本体。各组的帮助位是子命令位；`mem` / `context` 另在选项
-  位也识别帮助令牌（2026-09-26 实录：`context --help` 曾把 `--help` 当参数
-  吞掉、直接输出会话上下文）。
+  用法，绝不执行命令本体。`task` / `snapshot` / `session` 的全部已知子命令也支持
+  `-h` / `--help`，以及子命令之后单独一个裸 `help`，均复用组帮助、退出码 0，且
+  短路早于仓库定位、取数与必填参数校验。`--` 之后的 token 和选项的值仍是
+  数据，不因恰为 `help` / `--help` 而变成帮助请求。`mem` / `context` 也在选项
+  位识别帮助令牌。
 - 未知子命令报错（UsageError，退出码 2）必须附该组完整子命令清单，使一次报错
   即可完成自我纠正，无需再敲一次裸命令。
 - 裸调用组名（如 `specrune task`）保持既有行为：usagef 报错并列出清单（退出码 2）。
@@ -125,14 +127,17 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 ### 非目标 {#cli-discovery-non-goals}
 
 - 不做「你是不是想要」近似建议（编辑距离 / 前缀匹配）——清单本身已是最短纠错路径。
-- 不做逐子命令帮助（如 `task create --help`）；组级帮助列出全部子命令与参数形态已够。
+- 不维护逐子命令的独立帮助文案；`task create --help` 等入口返回组级帮助，
+  由同一份文案列出全部子命令与参数形态。
 - 不改顶层 `specrune help`；帮助详细文本与顶层汇总段并存不抽公共
   （mem 帮助同此先例）。
 
 ### 守护机制 {#cli-discovery-guard}
 
 `internal/cli` 帮助一致性测试（help_test.go）：全部多子命令组的 `help` / `-h` /
-`--help` 退出码为 0 且输出覆盖各自清单全部子命令；任一组用清单外的名字调用时，
+`--help` 退出码为 0 且输出覆盖各自清单全部子命令；`task` / `snapshot` / `session` 的子命令
+帮助用生产清单逐条验证，并覆盖无项目、缺必填参数、`--` 和参数值为帮助词的边界。
+任一组用清单外的名字调用时，
 报错文本必须包含该组全部子命令名；根帮助测试覆盖全部根命令名、根级别名与意图
 路由段（req:cli-contract#root-help-contract）。
 

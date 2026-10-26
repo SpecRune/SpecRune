@@ -90,8 +90,9 @@ func (a *App) contextHelp() {
   compile                  编译子代理上下文，stdout 恒为单行 JSON（req:injection-chain#subagent-dispatch）
     --role implement|check|research
                            角色（必填）
-    --task <ref>           任务引用；省略时 research 走规范目录树概览，
-                           其余角色报错
+    --task <ref>           显式任务引用；省略时使用当前会话的活跃任务
+                           没有任务时 research 输出规范目录树概览，implement/check 报错
+    --package <pkg,...>    优先装配的包（逗号分隔，仅 research 生效）
     --context-key <key>    显式指定会话身份
 
 通用参数:

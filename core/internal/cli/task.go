@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -27,6 +28,12 @@ func (a *App) cmdTask(args []string) error {
 		return usagef("task 需要一个子命令（%s）", strings.Join(taskSubcommands, " / "))
 	}
 	sub, rest := args[0], args[1:]
+	// Only the sole raw help argument is a shortcut: -- help and option values
+	// remain data, and unknown subcommands still report the valid command list.
+	if len(rest) == 1 && rest[0] == "help" && (slices.Contains(taskSubcommands, sub) || sub == "ls" || sub == "get") {
+		a.taskHelp()
+		return nil
+	}
 	switch sub {
 	// req:cli-contract#cli-self-discovery-contract：agent 靠「试一下 + 看报错」自我纠错，help/-h/--help 必须是
 	// 可用路径而不是报错——「未知的 task 子命令: --help」正是 req:cli-contract#cli-discovery-background 的实录病灶。
@@ -93,7 +100,7 @@ func (a *App) taskHelp() {
 生命周期:
   create <标题> --slug <S> --description <描述>
         [--assignee A] [--priority P] [--parent P] [--depends-on T]
-        [--package NAME=PATH] [--base-branch B] [--meta K=V]
+        [--package <包名>] [--base-branch B] [--meta K=V]
         [--no-start] [--force]
                           建立任务并绑定为本会话活跃任务（--no-start 只建不绑）
                           --slug 必填：ASCII 字母/数字/连字符，标题不做推导
@@ -398,7 +405,10 @@ func (a *App) printReviveHint(taskRef string) {
 }
 
 func (a *App) taskCurrent(args []string) error {
-	flags := parseArgs(args, "source", "json")
+	flags := parseArgs(args, "source", "json", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
 	root, err := a.requireRepo(flags)
 	if err != nil {
 		return err
@@ -703,7 +713,10 @@ func resolveNextParent(root, contextKey string) (string, error) {
 // =============================================================================
 
 func (a *App) taskList(args []string) error {
-	flags := parseArgs(args, "mine", "json", "all")
+	flags := parseArgs(args, "mine", "json", "all", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
 	root, err := a.requireRepo(flags)
 	if err != nil {
 		return err
@@ -827,7 +840,7 @@ func (a *App) taskListArchive(args []string) error {
 	// 少了它 `--help` 会落进 arg(0) 被当月份，撞 archiveMonthRe 报出
 	// 「月份格式应为 YYYY-MM」——把帮助令牌当成用户输入的报错，正是 req:cli-contract#cli-discovery-background
 	// 说的「agent 自我纠错通道被堵死」。
-	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+	if flags.boolFlag("help", "h") || (len(args) > 0 && args[0] == "help") {
 		a.taskHelp()
 		return nil
 	}
@@ -972,7 +985,10 @@ func summaryFrom(t *trellis.TaskInfo, statuses map[string]string, activeRef stri
 }
 
 func (a *App) taskShow(args []string) error {
-	flags := parseArgs(args, "json")
+	flags := parseArgs(args, "json", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
 	ref := strings.TrimSpace(flags.arg(0))
 	if ref == "" {
 		return usagef("需要一个任务名：specrune task show <任务>")
@@ -1250,7 +1266,10 @@ func localAddContext(root, ref, action, file, reason string, out *struct {
 }
 
 func (a *App) taskListContext(args []string) error {
-	flags := parseArgs(args, "json")
+	flags := parseArgs(args, "json", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
 	ref := flags.arg(0)
 	if ref == "" {
 		return usagef("用法: specrune task list-context <任务>")
@@ -1299,7 +1318,10 @@ func (a *App) taskListContext(args []string) error {
 }
 
 func (a *App) taskValidate(args []string) error {
-	flags := parseArgs(args, "json")
+	flags := parseArgs(args, "json", "help", "h")
+	if a.taskHelpShortCircuit(flags) {
+		return nil
+	}
 	ref := flags.arg(0)
 	if ref == "" {
 		return usagef("用法: specrune task validate <任务>")
