@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"specrune/internal/trellis/assets"
 )
 
 // PruneResult 是一次自愈的结果。
@@ -235,52 +237,84 @@ func AllMigrations() []MigrationItem {
 			Description: "check 技能更名 specrune-review（历史 .pi/skills 根）",
 		},
 	}
+	sweeps := retiredSkillSweeps(retiredSkills, liveSkillNames())
+	base = dropRenamesOfRetiredSkills(base, sweeps)
+
 	// 废弃资产的清理条目单列在后面：它们是本机制**首次投入使用**（req:cli-commands#safe-file-delete），
 	// 与上面那批「搬家」迁移不是一回事，混在一起会让两种语义互相掩盖。
-	return append(base, append(channelSkillDeletes(), retiredSkillDeletes()...)...)
+	return append(base, append(channelSkillDeletes(), retiredSkillDeletes(sweeps)...)...)
 }
 
-// retiredSkillDeletes 生成 10-24 删除的两个技能（specrune-start、
-// specrune-session-insight）的 safe-file-delete 条目。
+// liveSkillNames 返回当前嵌入资产里分发的技能名集合。
 //
-// 哈希取删除时点的嵌入源内容（ComputeHash 产物，CRLF 已归一）——白名单只放行
-// 「从未被用户改过」的副本；被改过的留着并在 update 时提示。
-// start 只有 SKILL.md 一个文件；session-insight 含一层 references。
-var retiredSkillFiles = []struct {
-	skill string
-	rels  []string
-}{
-	{"specrune-start", []string{"SKILL.md"}},
-	{"specrune-session-insight", []string{
-		"SKILL.md",
-		"references/cli-quick-reference.md",
-	}},
+// 判「某技能是否退役」只认这一处事实：盘上的同名目录是工具留下的残留还是用户
+// 自己写的，内容上区分不了，而「当前版本不再分发它」是确定的。
+func liveSkillNames() map[string]bool {
+	live := map[string]bool{}
+	for _, f := range assets.Skills() {
+		live[f.Name] = true
+	}
+	return live
 }
 
-// retiredSkillHashes 与 retiredSkillFiles 一一对应；来源是被删版本的嵌入资产。
-var retiredSkillHashes = map[string]map[string]string{
-	"specrune-start": {
-		"SKILL.md": "37ae5e38c913b0dacee7d982bf38d82572f4ab82880e06e614c45786aa3bff58",
-	},
-	"specrune-session-insight": {
-		"SKILL.md":                          "b9c99d9d869d9969c19ec9194e8235136b02efe91703af48b1b07f9943d8a0db",
-		"references/cli-quick-reference.md": "9d25b5812125eeb41e7845ccf1751e064c5a9dbacabdf540bc478b91e2bf7e78",
-	},
+// retiredSkillSweeps 挑出登记簿里当前已不再分发的技能。
+//
+// 判定读资产而不读登记簿的某个开关：撤回一个技能只需把目录加回 assets/skills/，
+// 删除条目自动失效，不需要额外的回滚动作。
+func retiredSkillSweeps(registry []retiredSkillSource, live map[string]bool) []retiredSkillSource {
+	var out []retiredSkillSource
+	for _, s := range registry {
+		if !live[s.Skill] {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
-func retiredSkillDeletes() []MigrationItem {
-	var out []MigrationItem
+// dropRenamesOfRetiredSkills 剔除与退役技能源路径重合的更名条目。
+//
+// 更名把旧路径搬到新名，删除要求旧名与新名都不存在：同一技能既更名又退役时，
+// 改名会先搬走目录，删除条目只认新名，用户手改过而被整体保留的旧目录就永远
+// 漏删。判据必须是精确相等——更名条目也指向 `.pi/agents/…` 这类相邻路径，
+// 前缀匹配会误伤。
+func dropRenamesOfRetiredSkills(items []MigrationItem, sweeps []retiredSkillSource) []MigrationItem {
+	retiredFrom := map[string]bool{}
 	for _, root := range channelSkillRoots {
-		for _, s := range retiredSkillFiles {
-			for _, rel := range s.rels {
+		for _, s := range sweeps {
+			retiredFrom[root+"/"+s.Skill] = true
+		}
+	}
+	out := make([]MigrationItem, 0, len(items))
+	for _, item := range items {
+		if (item.Type == MigrationRename || item.Type == MigrationRenameDir) && retiredFrom[item.From] {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// retiredSkillDeletes 把退役技能展开成 safe-file-delete 条目。
+//
+// 哈希取登记簿里的退役正文现算（ComputeHash 产物，CRLF 已归一）——白名单只放行
+// 「从未被用户改过」的副本；被改过的留着并在 update 时提示。
+func retiredSkillDeletes(sweeps []retiredSkillSource) []MigrationItem {
+	var out []MigrationItem
+	for _, s := range sweeps {
+		rels := make([]string, 0, len(s.Files))
+		for rel := range s.Files {
+			rels = append(rels, rel)
+		}
+		sortPosixPaths(rels)
+		for _, root := range channelSkillRoots {
+			for _, rel := range rels {
 				out = append(out, MigrationItem{
-					Type:        MigrationSafeFileDelete,
-					From:        root + "/" + s.skill + "/" + rel,
-					Version:     "0.6.7",
-					Description: "移除 v0.6.7 已合并的 " + s.skill + " 技能：" + rel,
-					Reason: "该技能与命令资产逐字重复（specrune-start）或已并入 specrune-update-spec" +
-						"（specrune-session-insight）；残留副本会与权威表面分叉",
-					AllowedHashes: []string{retiredSkillHashes[s.skill][rel]},
+					Type:          MigrationSafeFileDelete,
+					From:          root + "/" + s.Skill + "/" + rel,
+					Version:       s.Version,
+					Description:   "移除 v" + s.Version + " 已合并的 " + s.Skill + " 技能：" + rel,
+					Reason:        s.Reason,
+					AllowedHashes: []string{ComputeHash(s.Files[rel])},
 				})
 			}
 		}
