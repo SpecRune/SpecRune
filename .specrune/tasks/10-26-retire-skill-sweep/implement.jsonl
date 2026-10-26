@@ -1,0 +1,3 @@
+{"file": ".specrune/spec/cli-commands.md", "reason": "safe-file-delete 契约（#safe-file-delete / #delete-contract / #delete-decision-record）：条目形状、双根覆盖、哈希必须由 ComputeHash 产出、不升 ScaffoldVersion"}
+{"file": ".specrune/spec/backend/storage-guidelines.md", "reason": "清单剪枝与迁移（#manifest-prune-migration）：剪枝与差集报告共用 pendingMigrationManifestRoots，迁移 From 按前缀保留、known 键保持精确匹配"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "断言点选择与闸门新鲜性：守护测试必须精确等值、含反向断言"}

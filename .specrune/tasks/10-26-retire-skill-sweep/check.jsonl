@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/cli-commands.md", "reason": "按 #delete-contract 核对：条目 From 覆盖两根、AllowedHashes 逐条非空、Version 是字面量、已发布条目的文案与版本不变"}
+{"file": ".specrune/spec/backend/storage-guidelines.md", "reason": "按 #manifest-prune-migration 核对：新条目不得让剪枝与差集报告对同一键给出相反结论"}
+{"file": ".specrune/spec/backend/testing-guidelines.md", "reason": "核对断言是否精确等值、是否有反向断言（改过的副本必须保留）"}
+{"file": ".specrune/spec/consistency.md", "reason": "一致性校验：技能名/条目数等硬编码锚点是否与代码同步"}
