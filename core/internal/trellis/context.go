@@ -302,6 +302,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	}
 
 	var cands []candidate
+	var researchParts []string
 	// 单独留一份：manifestWarnings 要进 prompt 正文，而 res.Warnings 只走 stderr——
 	// 子代理读不到 stderr。
 	var manifestWarnings []string
@@ -329,7 +330,13 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 				priority[name] = true
 			}
 		}
-		cands = researchCandidates(repoRoot, priority)
+		block, entries, dropped, warnings, nerr := compileResearchNavigation(repoRoot, priority, maxTotal)
+		if nerr != nil {
+			return nil, nerr
+		}
+		researchParts = []string{block}
+		res.Entries, res.Dropped = entries, dropped
+		res.Warnings = append(res.Warnings, warnings...)
 	} else if taskDir != "" {
 		// 告警必须收下：丢弃它们，子代理只会以为自己拿到了完整的规范上下文。
 		manifestEntries, warns := readManifest(repoRoot, taskDir, agent)
@@ -356,7 +363,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	}
 
 	budget := &Budget{MaxTotal: maxTotal}
-	var parts []string
+	parts := researchParts
 
 	for _, c := range cands {
 		items := materializeCandidate(repoRoot, c, budget, maxFile, maxArtifact)
@@ -690,62 +697,6 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 	return out
 }
 
-// researchCandidates 返回研究代理的候选：规范目录树概览（req:sessions-memory#journal-to-session-conversion/req:injection-chain#research-package-priority）。
-//
-// 研究代理不要求任务目录，它的价值在于「先看清项目有哪些规范」，
-// 所以候选就是 spec 树本身。形态是文件级候选跨包加权轮转：包内
-// index.md 优先（其余字典序），跨包按包名字典序交错——优先包（req:injection-chain#research-package-priority：
-// --package 声明或 slug 提升的主题信号）每轮取 1 个、普通包每 2 轮
-// 取 1 个（吞吐×2），无优先包时逐位退化为 req:sessions-memory#journal-to-session-conversion 纯轮转。预算截断时
-// 每包至少入口文件先进入，调查员拿全仓地图、细节按需自读。曾经的
-// 包级先到先得让字典序靠前的包吃光预算、其余包整包降级索引行，
-// 装配供给与调研对象错位（dropped 仍如实记录，语义不变）。
-func researchCandidates(repoRoot string, priority map[string]bool) []candidate {
-	specRoot := SpecDir(repoRoot, "")
-	if info, err := os.Stat(specRoot); err != nil || !info.IsDir() {
-		return nil
-	}
-	pkgs, err := os.ReadDir(specRoot)
-	if err != nil {
-		return nil
-	}
-	names := make([]string, 0, len(pkgs))
-	for _, d := range pkgs {
-		if d.IsDir() {
-			names = append(names, d.Name())
-		}
-	}
-	sort.Strings(names)
-	// 每包展开文件级候选：文件筛选复用 directoryMarkdown，保证与 manifest 声明 directory
-	// 时的展开规则一致；index.md 提到首位。
-	groups := make([]pkgGroup, 0, len(names))
-	for _, name := range names {
-		mds, merr := directoryMarkdown(filepath.Join(specRoot, name))
-		if merr != nil || len(mds) == 0 {
-			continue
-		}
-		for i, md := range mds {
-			if md == "index.md" && i > 0 {
-				mds = append([]string{"index.md"}, append(mds[:i:i], mds[i+1:]...)...)
-				break
-			}
-		}
-		files := make([]candidate, 0, len(mds))
-		for _, md := range mds {
-			rel := DirWorkflow + "/" + DirSpec + "/" + name + "/" + md
-			files = append(files, candidate{
-				Rel:         rel,
-				Source:      "scope",
-				Reason:      "规范包 " + name,
-				Kind:        "file",
-				HeaderLabel: rel,
-			})
-		}
-		groups = append(groups, pkgGroup{files: files, priority: priority[name]})
-	}
-	return interleaveGroups(groups)
-}
-
 // specPackageNames 返回 spec 树下的包目录名集合（req:injection-chain#research-package-priority 优先信号的校验源）。
 func specPackageNames(repoRoot string) map[string]bool {
 	out := map[string]bool{}
@@ -1019,9 +970,18 @@ func shortRev(rev string) string {
 // `.specrune` 本身可能是指向仓库外共享存储的软链，所以它自己的真实位置是第二个合法的
 // 包含基准。
 func readContained(repoRoot, full string) ([]byte, error) {
-	resolved, err := filepath.EvalSymlinks(full)
+	resolved, err := resolveContained(repoRoot, full)
 	if err != nil {
 		return nil, err
+	}
+	return os.ReadFile(resolved)
+}
+
+// resolveContained is shared by research directory traversal and file reads.
+func resolveContained(repoRoot, full string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		return "", err
 	}
 	rootReal, err := filepath.EvalSymlinks(repoRoot)
 	if err != nil {
@@ -1032,7 +992,7 @@ func readContained(repoRoot, full string) ([]byte, error) {
 		workflowReal = WorkflowDir(repoRoot)
 	}
 	if !within(resolved, rootReal) && !within(resolved, workflowReal) {
-		return nil, fmt.Errorf("拒绝读取仓库外的文件: %s", full)
+		return "", fmt.Errorf("拒绝读取仓库外的文件: %s", full)
 	}
-	return os.ReadFile(resolved)
+	return resolved, nil
 }

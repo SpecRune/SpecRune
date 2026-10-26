@@ -30,20 +30,28 @@ const InjectionSentinel = "<!-- trellis-hook-injected -->"          // :217
 const maxDirectoryFiles = 20                                        // :220
 const blockSep = 2                                                  // :227
 func CompileContext(p CompileParams) (*CompileResult, error)         // :233
-func readManifest(repoRoot, taskDir, agent string) ([]candidate, []string) // :502
-func dedupeCandidates(cands []candidate) []candidate                 // :555
-func artifactCandidates(repoRoot, taskDir string) []candidate        // :665
-func researchCandidates(repoRoot string, priority map[string]bool) []candidate // :703
+func readManifest(repoRoot, taskDir, agent string) ([]candidate, []string) // :509
+func dedupeCandidates(cands []candidate) []candidate                 // :562
+func artifactCandidates(repoRoot, taskDir string) []candidate        // :672
 func materializeFile(repoRoot string, c candidate, budget *Budget,
-    maxFile, maxArtifact int) *materialized                          // :831
-func materializeDirectory(...) []materialized                        // :913
-func researchStaleNotice(repoRoot string, m materialized, head func() string) string // :978
+    maxFile, maxArtifact int) *materialized                          // :782
+func materializeDirectory(...) []materialized                        // :864
+func researchStaleNotice(repoRoot string, m materialized, head func() string) string // :929
+func resolveContained(repoRoot, full string) (string, error)         // :981
+
+// trellis/research_navigation.go
+const EntryKindNavigation = "navigation"                             // :14
+func compileResearchNavigation(repoRoot string, priority map[string]bool,
+    maxTotal int) (string, []SnapshotEntry, []DroppedEntry, []string, error) // :24
+func researchNavigationCandidates(repoRoot string,
+    priority map[string]bool) ([]candidate, []DroppedEntry)           // :97
 
 // trellis/snapshot.go
 const SnapshotIndexVersion = 1                                      // :33
 const MaxSnapshotIndex  = 50                                        // :40
 const MaxSnapshotFiles  = 50                                        // :42
-type DroppedEntry struct{ File, Reason, Source string; Bytes int }  // :68
+type SnapshotEntry struct { Kind, File, Reason, Source string; Bytes int; Truncated bool } // :54
+type DroppedEntry struct{ Kind, File, Reason, Source string; Bytes int } // :70
 func latestKey(kind, taskRef, agent, contextKey string) string      // :232
 func SaveSessionSnapshot(repoRoot, contextKey, stableText,
     taskRef, taskName string) (*SnapshotMeta, error)                // :411
@@ -182,8 +190,31 @@ git，采了也是白采。
 
 | 条件 | 候选来源 |
 |---|---|
-| `agent == "research"` | `researchCandidates(repoRoot, priority)` —— **文件级**候选：`.specrune/spec/<pkg>/` 下每个 `.md` 各一条 `Source:"scope"`，包内 index.md 提首位，跨包按 `interleaveGroups` 交错（req:backend/package-symmetry#package-symmetry） || 否则且 `taskDir != ""` | 先 `readManifest`（读 `<taskDir>/<agent>.jsonl`），后 `artifactCandidates`（prd → design → implement，`:665`） |
+| `agent == "research"` | 研究专用导航装配；递归发现 spec 根目录及嵌套 Markdown，根公共规范在前，主题组按 `interleaveGroups` 加权；只交付路径和简短主题，`Source:"scope"`、`Kind:"navigation"` |
+| 否则且 `taskDir != ""` | 先 `readManifest`（读 `<taskDir>/<agent>.jsonl`），后 `artifactCandidates`（prd → design → implement） |
 | `taskDir == ""` | 只留一条 Warning 进 `res.Warnings`（`:340`） |
+
+### Research 导航与记录
+
+**范围**：research 的启动规范交付；不适用于 implement/check 的正文物化。
+
+- 导航递归覆盖规范根及深层目录，不继承 manifest 目录的 20 文件上限。每组 index.md 提前，其余路径稳定排序；无入口文件时仍可枚举。
+- 标题只提供定位主题，不代替条款正文；读取采用现有 repoReal/workflowReal 包含检查，保留合法外置 workflow，越界链接不得泄漏正文或标题。
+- `SnapshotEntry.Kind` 的可选 JSON 键为 `kind`；`navigation` 表示入口，缺失表示既有正文。`DispatchEntry` 同字段透传，Bytes 为实际导航行字节数，不是源文件正文体积。
+- `DroppedEntry` / `DispatchDrop` 也携带可选 kind，导航遗漏与原正文裁剪在读取和展示时保持可区分；旧条目省略字段的语义不变。
+- 正常未预加载正文不进入 Dropped。只有导航本身未交付时记录原因，预算遗漏/真实读取故障用块内摘要及 warning 汇总，不按所有未预加载正文逐条报警。
+- 导航协议与遗漏摘要先预留预算；必需说明放不下时编译失败。结果块始终受 max_total_bytes 约束；后续宿主工具读取不属于该块预算。
+- CLI、Hook、看板展示必须区分导航与正文；快照/底单只能证明启动交付，报告证据卡才列结论所依据的来源，不宣称采集了实际工具读取审计。
+
+| 条件 | 结果 | 检测点 |
+|---|---|---|
+| 普通规范正文很大 | 仍仅交付导航，不因正文大小淘汰 | research 编译回归 |
+| 根/深层/无 index.md | 文件仍可定位，重复编译字节稳定 | research 导航回归 |
+| 导航超过预算 | 记真实遗漏并在块内汇总 | 编译块、Dropped 和 warning |
+| 必需说明无法装入预算 | 编译错误，无成功空块 | CLI/Hook 编译失败处理 |
+| 空/缺失规范树 | 块内明确暂无规范 | research 编译 |
+| 规范根是悬空 symlink | 记 unavailable 及汇总诊断，不误报 absent/empty | 根 Lstat / research 回归 |
+| 旧快照条目缺 kind | 按正文读取与展示，不改写历史 | 快照兼容回归 |
 
 ### 去重：`IsArtifact` 取**并集**
 
@@ -191,7 +222,7 @@ git，采了也是白采。
 理由：产物身份决定走 64 KB 还是 32 KB 上限，取交集会让「清单先选中、产物后出现」的路径落回
 32 KB，**无声地把大产物截断**。
 
-### 裁剪：先到先得，**无优先级**（`:361`）
+### implement/check 正文裁剪：先到先得，**无优先级**
 
 | 候选形态 | 行为 | `Inlined` | 进 `Dropped` |
 |---|---|---|---|
@@ -369,9 +400,10 @@ ResolveActiveTask(root, contextKey)            // cli/context.go:467
 | 编译 | 清单零条目 | Warning，**但 `Entries` 仍非空**（`:421`） | stderr |
 | 编译 | 目录型候选 > 20 | 只展开前 20 条 | `Dropped` |
 | 编译 | 超单文件上限 | 截断且 `Inlined = true` | `SnapshotEntry.Truncated` |
-| 编译 | 总预算耗尽 | 换索引行；索引行也放不下则无块 + `res.Warnings` | `Dropped` |
-| 快照 | 子代理落盘失败 | 只加 Warning，**结果照常返回**（`core/internal/trellis/context.go`） | stderr |
-| 快照 | 会话 `contextKey == ""` | 静默不记（`core/internal/trellis/snapshot.go`） | 不可见 |
+| 正文编译 | 总预算耗尽 | 换索引行；索引行也放不下则无块 + `res.Warnings` | `Dropped` |
+| 研究导航 | 总预算耗尽 | 导航遗漏汇总；必需说明放不下则错误 | 块内摘要 / 编译错误 |
+| 快照 | 子代理落盘失败 | 只加 Warning，**结果照常返回**（`core/internal/trellis/context.go` 的 `CompileContext`） | stderr |
+| 快照 | 会话 `contextKey == ""` | 静默不记（`core/internal/trellis/snapshot.go` 的 `SaveSessionSnapshot`） | 不可见 |
 
 ---
 
@@ -440,6 +472,9 @@ block = "<!-- trellis-hook-injected -->\n" + block
 | 快照 stable | 子代理 hash 相同 → `Stable=true`（含首次基线、变化段、角色分桶隔离）；会话 hash 相同 → **记录数不变**、`latest` 指向未变 | `compile_stable_test.go` / `session_snapshot_test.go` |
 | 去重并集 | 同一文件被清单与产物同时选中 → `IsArtifact` 为真 | `core/internal/trellis/compile_admission_test.go` |
 | research 过期标注 | 过期 → 警告在**标题行之后正文之前**且含两个 rev 缩写；rev 相符 / 无卡 / 非 git 三分支**逐条**不标注 | `compile_research_stale_test.go` |
+| research 导航 | 根目录/深层/无入口均可定位，正文哨兵不进入块；仅正文变更 hash 不变；真实导航超限一条汇总、极小预算失败 | `research_navigation_test.go` |
+| 导航沙箱与记录 | 外置 workflow 合法；目录逃逸/循环和不可读文件可见；kind 贯通快照/派发，旧 JSON 正常读取 | `research_navigation_test.go` |
+| 导航展示 | snapshot show 区分导航与旧正文，Codex Hook 明确导航交付数量 | `cli/research_navigation_test.go` |
 
 > **同族形态必须逐条列全**：豁免 1（`task create` 内容）与豁免 2（未知阶段）**各要一个用例**。
 > 只测其中一条时，漏改的那条**必然全绿**——漏改的正是没被断言的那条。

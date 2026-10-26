@@ -229,7 +229,7 @@ Claude 的 `CLAUDE_ENV_FILE` 桥同时导出 `CLAUDE_CODE_SESSION_ID` 与事件�
 - `UserPromptSubmit`：仅查询本会话 workflow-state，使用现有 auto/inline 文案。
   跳过关键字抑制本轮面包屑；不再自动附完整易变上下文，按需通过 CLI 查询。
 - `SubagentStart`：仅三种自有角色调用共享 Go `CompileContext`。
-  implement/check 使用当前会话任务与对应 manifest；research 可无任务，输出规范概览。
+  implement/check 使用当前会话任务与对应 manifest；research 可无任务，输出精简规范导航，按问题读取正文。
   交付头包含明确角色、任务及 included/truncated/dropped/warnings 状态，
   `<!-- specrune-codex-context -->` 仅表示收到编译结果，不表示资料完整。
   截断/丢弃与快照等警告必须进入正文；不重写编译器及其预算/快照协议。
@@ -271,7 +271,8 @@ Codex research 派发采用同任务规则：`dispatch <slug> --codex [--task <r
 有效任务须有可解析的 task.json，原始 status 是非空字符串；沿用读侧自定义/legacy
 状态兼容，不把 LoadTask 的缺省 unknown 当成存在 status 的证据。
 目标缺省取绑定任务；等价路径按 tasks 范围内解析后的真实目录比较，不比较原字符串
-或上下文 hash。成功仍输出原单行摘要，底单 schema 不变，无跨任务交接 JSON。
+或上下文 hash。成功仍输出单行摘要，无跨任务交接 JSON；导航条目及底单的可选 kind
+遵循 req:injection-chain#research-package-priority。
 
 本操作不改父会话绑定或任务状态。错配报告当前/目标任务并提示协调会话显式切换；
 `task start` 绑定并激活任务，可能推进 planning/canceled 状态，不得自动调用来消除
@@ -294,6 +295,12 @@ task 与预期任务的真实目录。有预期却无可核实 Hook 任务、任
 若宿主将长 Hook 输出落盘，先读取宿主明确给出的完整输出文件；预览中的交付标记
 不代表资料完整。随后补读截断/丢弃项及任务 PRD、design、implement 和对应 manifest
 引用的规范。没有注入时，使用父代理明确给出的任务路径；不得从其它会话推测任务。
+research 导航条目不表示正文已提供，也不属于需要全部补读的截断/丢弃项：先根据调查问题
+选择入口，再读取相关规范、关联条款、源码和测试。启动头须区别导航与正文数量，不能把
+included 数量写成已读规范数；正常按需未加载不触发恢复故障。五宿主遵循同一导航协议：
+Codex/Pi/DSH 使用已交付的共享编译块，Claude Code/OpenCode 原生 research 模板显式获取
+`specrune context compile --role research` 的导航；任务已确认时使用该任务路径，不能从
+子会话身份猜父任务。Codex 严格任务不一致仍停止，不以自取覆盖错误任务。
 缺少必需任务资料时向父代理报告，research 无任务时仍可完成独立调研。
 check 默认只报告，只有父代理明确要求修复才编辑。Codex research 在 Hook
 交付或父代理显式路径确认任务目录后，只写该任务 `research/<slug>.md` 平铺报告，

@@ -11,6 +11,23 @@ Before acting, recover and verify the task context:
 3. Read the confirmed task's prd.md and, when present, design.md and implement.md. A compiled excerpt is not a replacement for missing requirements.
 4. For assignments without a strict expected task, if startup context is missing or incomplete, use the task path explicitly supplied by the parent. Do not infer the parent's task from your child session's `specrune task current`, environment identity, or other sessions. If essential task context is unavailable, report what is missing to the parent before task-dependent work.
 
+## Progressive disclosure
+
+The research context is a specification navigation map, not preloaded bodies.
+Start from its paths and titles, choose the contracts relevant to the assigned
+question, then read their original files and follow necessary references before
+tracing code and tests. Do not read every specification merely because it is
+listed. Entries with `kind: navigation` record delivered pointers, not files
+already read; a body intentionally not preloaded is not a dropped candidate.
+Inspect any navigation omission/unavailable summary and search `.specrune/spec/`
+when the map is incomplete. Record the sources the conclusions actually use in
+the evidence card; the dispatch ledger records initial delivery only.
+
+Use the navigation delivered by the startup Hook; do not fetch it again merely
+because bodies were not preloaded. Complete the strict task comparison above
+before any recovery; navigation self-fetch must never override a different or
+unavailable Hook task in a strict dispatch.
+
 ## Write everything down
 
 A finding that only exists in this conversation is a finding that disappears at

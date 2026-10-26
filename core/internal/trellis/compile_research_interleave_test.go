@@ -8,18 +8,13 @@ import (
 	"testing"
 )
 
-// compile_research_interleave_test.go 锁住 req:sessions-memory#journal-to-session-conversion：research 装配
-// 跨包轮转，预算截断时每包入口 index.md 必进 Entries。曾经的包级先到
-// 先得让字典序靠前的包吃光预算、其余包整包降级索引行——装配供给与
-// 调研对象错位（dropped 仍如实记录）。
+// Research navigation keeps cross-package round-robin ordering while large file
+// bodies no longer consume the initial delivery budget.
 
 func TestCompileResearchInterleavesPackages(t *testing.T) {
 	root, taskDir := compileFixture(t, "research-interleave")
 
-	// 预算压力要落在「块级 HasRoom」上：HasRoom 判的是「这个块装不装得
-	// 下剩余预算」，不是「预算尽即全拒」——小文件总能挤进残额。所以
-	// 每个文件都造成中量级（超过残额），让旧实现的包级先到先得真正
-	// 挤掉后续包：backend 的 index + 两个大文件就能吃掉大半预算。
+	// Bodies exceed the shared cap; their small navigation rows should still fit.
 	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +40,7 @@ func TestCompileResearchInterleavesPackages(t *testing.T) {
 	for _, e := range res.Entries {
 		inlined[e.File] = true
 	}
-	// 轮转保底：四个包的入口 index.md 都必须真正进注入块。
+	// Each package entry must be present as navigation in this bounded fixture.
 	for _, pkg := range pkgs {
 		rel := ".specrune/spec/" + pkg + "/index.md"
 		if !inlined[rel] {
@@ -53,16 +48,13 @@ func TestCompileResearchInterleavesPackages(t *testing.T) {
 				pkg, entryFiles(res), dropFiles(res))
 		}
 	}
-	// 预算耗尽的牺牲品可以是任何正文文件，但入口 index.md 一个都不许裁
-	// ——它们是调查员的仓库地图。旧实现下同样的预算让 desktop/
-	// frontend/guides 整包降级（连 index 都不剩）。
-	dropped := dropFiles(res)
-	if len(dropped) == 0 {
-		t.Fatal("预算压力下应有条目被裁（fixture 应让正文文件超预算）")
+	// 正文体积不再消耗导航预算；全部路径应交付，正文不预加载也不算淘汰。
+	if len(res.Dropped) != 0 || len(res.Warnings) != 0 || len(res.Entries) != 10 {
+		t.Fatalf("紧预算应容纳精简导航: entries=%d dropped=%v warnings=%v", len(res.Entries), res.Dropped, res.Warnings)
 	}
-	for _, d := range dropped {
-		if strings.HasSuffix(d, "/index.md") {
-			t.Fatalf("入口 index.md 不得被裁，实际裁了 %q", d)
+	for _, e := range res.Entries {
+		if e.Kind != EntryKindNavigation {
+			t.Fatalf("expected navigation, got %+v", e)
 		}
 	}
 }
