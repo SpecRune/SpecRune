@@ -1,0 +1,6 @@
+{"file":".specrune/spec/cli-contract.md","reason":"帮助自发现、组级帮助与副作用边界"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"参数解析和帮助短路契约"}
+{"file":".specrune/spec/guides/cli-command-inventory.md","reason":"命令与别名覆盖以及详细帮助约定"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"临时夹具隔离和行为回归纪律"}
+{"file":".specrune/spec/backend/platform-registry.md","reason":"验证平台帮助与动态注册一致"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"全量测试、lint、go fix 与当前源码构建检查"}
