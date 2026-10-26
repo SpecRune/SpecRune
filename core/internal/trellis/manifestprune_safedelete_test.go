@@ -20,6 +20,9 @@ import (
 // 「跑一次 update 就红」的雷。
 
 // A 层：真实条目。
+//
+// 断言点从「数手写表」改成「查 AllMigrations() 的结果」：退役条目由登记簿 ×
+// 当前资产自动生成，再数一遍表等于既验表又验生成逻辑，表被绕过也照样绿。
 func TestChannelSkillDeleteEntriesAreWellFormed(t *testing.T) {
 	if got, want := len(channelSkillFiles), 6; got != want {
 		t.Fatalf("channelSkillFiles = %d 条, want %d", got, want)
@@ -44,8 +47,16 @@ func TestChannelSkillDeleteEntriesAreWellFormed(t *testing.T) {
 	if got, want := len(entries), len(channelSkillFiles)*len(channelSkillRoots); got != want {
 		t.Fatalf("channel 的 safe-file-delete 条目 = %d 条, want %d", got, want)
 	}
-	if got, want := len(retired), 6; got != want {
-		t.Fatalf("10-24 退役技能的 safe-file-delete 条目 = %d 条, want %d（start 1 + session-insight 2，各两根）", got, want)
+	// 期望值同样从登记簿算：start 1 + session-insight 2，各两根。
+	wantRetired := 0
+	for _, s := range retiredSkillSweeps(retiredSkills, liveSkillNames()) {
+		wantRetired += len(s.Files) * len(channelSkillRoots)
+	}
+	if wantRetired == 0 {
+		t.Fatal("退役条目为 0：登记簿没生效，下面关于退役条目的断言会空转")
+	}
+	if got := len(retired); got != wantRetired {
+		t.Fatalf("退役技能的 safe-file-delete 条目 = %d 条, want %d（登记簿文件数 × 两个根）", got, wantRetired)
 	}
 
 	seen := map[string]bool{}
@@ -67,6 +78,7 @@ func TestChannelSkillDeleteEntriesAreWellFormed(t *testing.T) {
 			t.Errorf("%s 缺 Reason：删除不可逆，得说清为什么", m.From)
 		}
 	}
+
 	// 两个路径根都要覆盖，否则停在 0.1.1 之前的用户漏掉。
 	for _, want := range []string{
 		".agents/skills/specrune-channel/SKILL.md",
@@ -155,7 +167,263 @@ func TestSafeFileDeleteOnlyDeletesUnmodifiedContent(t *testing.T) {
 	})
 }
 
-// classifyOne 只关心某一条路径的分类结果。
+// TestRetiredSkillRegistryMatchesAssets 是登记簿与嵌入资产的双向一致守护。
+//
+// 单向断言留不住漏写的最后一段：资产里新增一个技能却被当成「退役」写进登记簿，
+// 或者登记簿里某条已悄悄回到资产，都不会让任何删除条目出错——条目只是不再产出，
+// 或者永远产出。所以两个方向都要红，且要指名是哪个技能。
+func TestRetiredSkillRegistryMatchesAssets(t *testing.T) {
+	live := liveSkillNames()
+	if len(live) == 0 {
+		t.Fatal("资产里没有任何技能：本守护会空转")
+	}
+
+	known := map[string]bool{}
+	for _, s := range retiredSkills {
+		if known[s.Skill] {
+			t.Errorf("登记簿里 %s 出现两次", s.Skill)
+		}
+		known[s.Skill] = true
+		if live[s.Skill] {
+			t.Errorf("登记簿里的 %s 仍在嵌入资产中：它没有被退役，不该出现在登记簿里", s.Skill)
+		}
+		if s.Version == "" {
+			t.Errorf("%s 缺退役版本", s.Skill)
+		}
+		if s.Reason == "" {
+			t.Errorf("%s 缺删除理由（删除不可逆，用户得看得到为什么）", s.Skill)
+		}
+		if len(s.Files) == 0 {
+			t.Errorf("%s 没有登记任何文件：不会有条目产出", s.Skill)
+		}
+		for rel, body := range s.Files {
+			if rel == "" || strings.HasPrefix(rel, "/") || strings.Contains(rel, "\\") {
+				t.Errorf("%s 的文件路径 %q 必须是相对技能目录的 POSIX 路径", s.Skill, rel)
+			}
+			if body == "" {
+				t.Errorf("%s/%s 的正文为空：哈希会对上所有空文件", s.Skill, rel)
+			}
+		}
+	}
+
+	// 另一方向：已知退役名单必须真的产出条目。上面口径是「登记簿 ⊇ 资产外技能」，
+	// 这条保证「登记簿没有漏掉任何一个已退役技能」——漏写不会报错，只会让残留活下来。
+	produced := map[string]bool{}
+	for _, m := range AllMigrations() {
+		if m.Type != MigrationSafeFileDelete {
+			continue
+		}
+		for _, s := range retiredSkills {
+			if strings.HasPrefix(m.From, ".agents/skills/"+s.Skill+"/") {
+				produced[s.Skill] = true
+			}
+		}
+	}
+	for _, s := range retiredSkills {
+		if !produced[s.Skill] {
+			t.Errorf("登记簿里的 %s 没有产出任何 safe-file-delete 条目", s.Skill)
+		}
+	}
+}
+
+// TestRetiredSkillDeletesPreserveModifiedCopies 把 R4 钉在**真实登记簿条目**上。
+//
+// B 层那个用例喂的是合成条目：它证明的是分类器这一层，证明不了登记簿产出的
+// 白名单真的等于退役正文——哈希算错任何一个字节，副本会被静默判成
+// skip-modified、永远留着，而合成用例照样全绿。所以这里拿 AllMigrations()
+// 里的真实条目跑一遍：原样写入 → 必须 delete，改一个字节 → 必须保留。
+func TestRetiredSkillDeletesPreserveModifiedCopies(t *testing.T) {
+	sweeps := retiredSkillSweeps(retiredSkills, liveSkillNames())
+	if len(sweeps) == 0 {
+		t.Fatal("没有退役技能：本用例会空转")
+	}
+	for _, s := range sweeps {
+		for rel, body := range s.Files {
+			from := ".agents/skills/" + s.Skill + "/" + rel
+			t.Run(s.Skill+"/"+rel, func(t *testing.T) {
+				t.Run("原样副本被删除", func(t *testing.T) {
+					cwd := newSafeDeleteRepo(t)
+					abs := filepath.Join(cwd, filepath.FromSlash(from))
+					writeFileForTest(t, abs, body)
+
+					got := classifyOne(t, AllMigrations(), cwd, from)
+					if got.Action != "delete" {
+						t.Fatalf("Action = %q, want delete（白名单与退役正文不符？）", got.Action)
+					}
+					if n := ExecuteSafeFileDeletes([]SafeFileDelete{got}, cwd); n != 1 {
+						t.Errorf("ExecuteSafeFileDeletes = %d, want 1", n)
+					}
+					if _, err := os.Stat(abs); !os.IsNotExist(err) {
+						t.Error("未改动的退役副本未被删除")
+					}
+				})
+
+				// 反向断言：R4 的承诺是「用户改过就保留」，只测能删等于没测。
+				t.Run("改过的副本被保留", func(t *testing.T) {
+					cwd := newSafeDeleteRepo(t)
+					abs := filepath.Join(cwd, filepath.FromSlash(from))
+					writeFileForTest(t, abs, body+"\n用户加了一行")
+
+					got := classifyOne(t, AllMigrations(), cwd, from)
+					if got.Action != "skip-modified" {
+						t.Fatalf("Action = %q, want skip-modified（改过的副本绝不能删）", got.Action)
+					}
+					if n := ExecuteSafeFileDeletes([]SafeFileDelete{got}, cwd); n != 0 {
+						t.Errorf("ExecuteSafeFileDeletes = %d, want 0", n)
+					}
+					if _, err := os.Stat(abs); err != nil {
+						t.Error("用户改过的退役副本被删了——哈希白名单没起作用")
+					}
+				})
+			})
+		}
+	}
+}
+
+// TestRetiredSkillSweepsSkipsRestoredSkill 钉 R7 的撤回语义：技能回到资产即不再清理。
+//
+// 用测试内构造的 sweeps 而非改全局资产——否则改回来失败一次，后续用例全被污染。
+func TestRetiredSkillSweepsSkipsRestoredSkill(t *testing.T) {
+	registry := []retiredSkillSource{
+		{Skill: "ghost", Version: "1.0.0", Reason: "合成用例", Files: map[string]string{"SKILL.md": "x"}},
+		{Skill: "live", Version: "1.0.0", Reason: "合成用例", Files: map[string]string{"SKILL.md": "y"}},
+	}
+
+	sweeps := retiredSkillSweeps(registry, map[string]bool{"live": true})
+	if len(sweeps) != 1 || sweeps[0].Skill != "ghost" {
+		t.Fatalf("sweeps = %v, want 只剩 ghost（回到资产的那个不该被清理）", sweeps)
+	}
+	for _, item := range retiredSkillDeletes(sweeps) {
+		if strings.Contains(item.From, "/live/") {
+			t.Errorf("已重新分发的技能仍产出删除条目：%s", item.From)
+		}
+	}
+}
+
+// TestRetiredSkillRenamesAreDropped 钉 R6：同一技能既更名又退役时，更名条目必须被剔除。
+//
+// 两种语义相反：更名把旧路径搬到新名，删除要求两者都不存在。共存时改名先搬走目录，
+// 删除条目只认新名，被 dirSafeToReplace 整体保留的旧目录就永远漏删。
+// 判据必须精确相等：更名条目也指向 `.pi/agents/…` 这类相邻路径，前缀匹配会误伤。
+func TestRetiredSkillRenamesAreDropped(t *testing.T) {
+	sweeps := []retiredSkillSource{{Skill: "specrune-start", Version: "0.6.7", Reason: "合成用例"}}
+	items := []MigrationItem{
+		{Type: MigrationRename, From: ".agents/skills/specrune-start", To: ".agents/skills/specrune-start-next"},
+		{Type: MigrationRename, From: ".pi/skills/specrune-start", To: ".pi/skills/specrune-start-next"},
+		// 前缀相同但不是退役目录本身：必须留下。
+		{Type: MigrationRename, From: ".pi/agents/specrune-start.md", To: ".pi/agents/specrune-review.md"},
+		{Type: MigrationRename, From: ".agents/skills/specrune-start-extra", To: ".agents/skills/x"},
+		{Type: MigrationRename, From: ".agents/skills/specrune-check", To: ".agents/skills/specrune-review"},
+	}
+
+	kept := map[string]bool{}
+	for _, item := range dropRenamesOfRetiredSkills(items, sweeps) {
+		kept[item.From] = true
+	}
+	for _, banned := range []string{".agents/skills/specrune-start", ".pi/skills/specrune-start"} {
+		if kept[banned] {
+			t.Errorf("退役技能的更名条目未被剔除：%s", banned)
+		}
+	}
+	for _, want := range []string{
+		".pi/agents/specrune-start.md",
+		".agents/skills/specrune-start-extra",
+		".agents/skills/specrune-check",
+	} {
+		if !kept[want] {
+			t.Errorf("剔除逻辑误伤了不相关条目：%s", want)
+		}
+	}
+}
+
+// TestRetiredSkillEntriesMatchFrozenHashes 是登记簿的 provenance 门禁。
+//
+// 正文抄错一个字节不会报错，只会让白名单失配、清理静默失效——正是本任务要
+// 消灭的失效模式。这三个值取自 9a1fd48^ 的嵌入资产、经 ComputeHash 复算，
+// 改它必须重走 provenance 流程（git show 取正文再核），不能凭印象改。
+func TestRetiredSkillEntriesMatchFrozenHashes(t *testing.T) {
+	frozen := map[string]map[string]string{
+		"specrune-start": {
+			"SKILL.md": "37ae5e38c913b0dacee7d982bf38d82572f4ab82880e06e614c45786aa3bff58",
+		},
+		"specrune-session-insight": {
+			"SKILL.md":                          "b9c99d9d869d9969c19ec9194e8235136b02efe91703af48b1b07f9943d8a0db",
+			"references/cli-quick-reference.md": "9d25b5812125eeb41e7845ccf1751e064c5a9dbacabdf540bc478b91e2bf7e78",
+		},
+	}
+
+	got := map[string]map[string]string{}
+	for _, s := range retiredSkills {
+		got[s.Skill] = map[string]string{}
+		for rel, body := range s.Files {
+			got[s.Skill][rel] = ComputeHash(body)
+		}
+	}
+	if len(got) != len(frozen) {
+		t.Fatalf("登记簿技能数 = %d, want %d", len(got), len(frozen))
+	}
+	for skill, files := range frozen {
+		if len(got[skill]) != len(files) {
+			t.Errorf("%s 登记的文件数 = %d, want %d", skill, len(got[skill]), len(files))
+		}
+		for rel, want := range files {
+			if got[skill][rel] != want {
+				t.Errorf("%s/%s 的指纹与冻结值不符：\n  登记簿 = %s\n  冻结值 = %s\n"+
+					"  正文取自 9a1fd48^；失配说明抄错或换行/BOM 被改动，改正文而不是改这里。",
+					skill, rel, got[skill][rel], want)
+			}
+		}
+	}
+}
+
+// TestRetiredSkillDeletesKeepPublishedShape 钉已发布条目的对外形状。
+//
+// Version 必须是真实 tag 的字面量：safe-file-delete 不进版本区间，但它会出现在
+// 诊断里；`v0.6.6-26-g…` 这种构建期串落进来就是无法回改的污染。
+// 顺序也必须稳定——条目每次跑都换序，会让「这次到底改了什么」没法用 diff 看。
+func TestRetiredSkillDeletesKeepPublishedShape(t *testing.T) {
+	sweeps := retiredSkillSweeps(retiredSkills, liveSkillNames())
+	items := retiredSkillDeletes(sweeps)
+	if len(items) == 0 {
+		t.Fatal("没有退役条目")
+	}
+
+	index := map[string]int{}
+	for i, item := range items {
+		index[item.From] = i
+		if item.Version != "0.6.7" {
+			t.Errorf("%s 的 Version = %q, want 字面量 0.6.7", item.From, item.Version)
+		}
+		if strings.Contains(item.Version, "-g") || strings.HasSuffix(item.Version, "-dev") {
+			t.Errorf("%s 的 Version 像构建期产物：%q", item.From, item.Version)
+		}
+	}
+
+	// 每个技能在 channelSkillRoots 的每个根下按相对路径排序；根在外层，
+	// 与改造前手写表（root → skill → rel）的产出顺序逐条一致。
+	want := []string{
+		".agents/skills/specrune-start/SKILL.md",
+		".pi/skills/specrune-start/SKILL.md",
+		".agents/skills/specrune-session-insight/SKILL.md",
+		".agents/skills/specrune-session-insight/references/cli-quick-reference.md",
+		".pi/skills/specrune-session-insight/SKILL.md",
+		".pi/skills/specrune-session-insight/references/cli-quick-reference.md",
+	}
+	if len(sweeps) == len(retiredSkills) {
+		if len(items) != len(want) {
+			t.Fatalf("退役条目 = %d 条, want %d", len(items), len(want))
+		}
+		for i, from := range want {
+			if items[i].From != from {
+				t.Errorf("第 %d 条 = %s, want %s（顺序变化会让 update 输出失去可比性）", i, items[i].From, from)
+			}
+		}
+	}
+	if len(index) != len(items) {
+		t.Error("退役条目里有重复路径")
+	}
+}
+
 func classifyOne(t *testing.T, migrations []MigrationItem, cwd, rel string) SafeFileDelete {
 	t.Helper()
 	classified := ClassifySafeFileDeletes(migrations, cwd, nil, map[string]bool{}, false)
