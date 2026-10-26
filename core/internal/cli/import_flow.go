@@ -136,11 +136,10 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 	// （Windows 不允许删除打开中的文件，见 cmdImportRestore）。
 	defer func() { _ = lg.file.Close() }()
 
-	version := "未知（缺失 .version）"
-	if raw, err := os.ReadFile(filepath.Join(root, trellis.DirWorkflow, trellis.FileVersion)); err == nil {
-		if v := strings.TrimSpace(string(raw)); v != "" {
-			version = v
-		}
+	// 上游 origination 必须在改写之前取：改写后磁盘上已读不到上游值。
+	version := importDiskVersion(root)
+	if version == "" {
+		version = "未知（缺失 .version）"
 	}
 	tasksDir := filepath.Join(root, trellis.DirWorkflow, trellis.DirTasks)
 	active, aerr := trellis.IterActiveTasks(tasksDir)
@@ -180,6 +179,7 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 		}
 	}
 	importPreviewLegacyRootDirs(a, root, "")
+	importPreviewVersion(a, root, version)
 
 	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 遗留 journal→记录转换（若有）→ 清理上游遗留的 .specrune/scripts/ 与 .specrune/workspace/（含坏块时保留 workspace）→ 幂等补缺（目录/gitignore/.developer 缺失项）+ 撤除已废弃的 journal 归并规则。")
 	fmt.Fprintln(a.Stdout, "除遗留 journal 外既有文件不动；非受管平台目录零触碰。")
@@ -245,7 +245,12 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 
 	a.importCleanupAssemble(lg, root, backupDir, rep.Retained)
 
+	verr := importWriteVersion(a, lg, root, version, "")
+
 	fmt.Fprintln(a.Stdout, "\n导入完成。")
+	if verr != nil {
+		fmt.Fprintf(a.Stdout, "⚠ 版本戳未改写：%v（.version 仍是 %s）\n", verr, importDisplayVersion(importDiskVersion(root)))
+	}
 	if backupDir != "" {
 		fmt.Fprintf(a.Stdout, "备份：%s\n", backupDir)
 		fmt.Fprintln(a.Stdout, "恢复：specrune import --restore")
@@ -343,13 +348,10 @@ func (a *App) importCleanupAssemble(lg *importLog, root, backupDir string, retai
 func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) error {
 	lg := &importLog{out: a.Stdout, pending: []string{}}
 	legacyRoot := filepath.Join(root, trellis.LegacyDirWorkflow)
+	// 旧根版本必须此刻取：迁移会搬走/丢弃 `.trellis/.version`，收尾再读就只剩
+	// 既有的 `.specrune/.version`（合并场景）或空值。
+	legacyVer := importLegacyVersionBefore(root)
 
-	version := "未知（缺失 .version）"
-	if raw, err := os.ReadFile(filepath.Join(legacyRoot, trellis.FileVersion)); err == nil {
-		if v := strings.TrimSpace(string(raw)); v != "" {
-			version = v
-		}
-	}
 	tasksDir := filepath.Join(legacyRoot, trellis.DirTasks)
 	active, aerr := trellis.IterActiveTasks(tasksDir)
 	archived, rerr := trellis.IterArchivedTasksAt(filepath.Join(tasksDir, trellis.DirArchive))
@@ -367,7 +369,10 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 
 	fmt.Fprintln(a.Stdout, "\nSpecRune 迁移（.trellis → .specrune）")
 	lg.log("项目根：%s", root)
-	lg.log("旧版本：%s", version)
+	lg.log("旧版本：%s", importLegacyVersionBefore(root))
+	if v := importDiskVersion(root); v != "" {
+		lg.log("既有 .specrune 版本：%s", v)
+	}
 	lg.log("任务：活跃 %d + 归档 %d", len(active), len(archived))
 	if noTitle > 0 {
 		lg.log("老任务 %d 个无 title 键——读取回退 name，无需处理。", noTitle)
@@ -396,6 +401,7 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	}
 	// 清理由迁移后的 .specrune 根扫描：这两处随 `.trellis` 整树搬过来。
 	importPreviewLegacyRootDirs(a, root, trellis.LegacyDirWorkflow)
+	importPreviewVersion(a, root, importLegacyVersionBefore(root))
 
 	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 结构化搬迁 → 随迁改写 → journal→记录转换 → 清理上游遗留的 .specrune/scripts/ 与 .specrune/workspace/（含坏块时保留 workspace）→ 幂等补缺 → 装配 → 报告。")
 
@@ -514,6 +520,14 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	a.importFill(lg, root, flags)
 	a.importCleanupAssemble(lg, root, backupDir, rep.Retained)
 
+	// 合并场景的旧根值已随 `.trellis` 消失，用迁移前的快照；磁盘值此刻才是改写起点。
+	diskVer := importDiskVersion(root)
+	if verr := importWriteVersion(a, lg, root, diskVer, legacyVer); verr != nil {
+		// 写失败只记流水、不中断 import；但完成面必须明说，否则「迁移完成」会
+		// 掩盖版本戳还停在上游、下次 update 重做迁移的后果。
+		fmt.Fprintf(a.Stdout, "\n⚠ 版本戳未改写：%v（.version 仍是 %s）\n", verr, importDisplayVersion(importDiskVersion(root)))
+	}
+
 	// ---------------------------------------------------------- 尾报告
 	fmt.Fprintln(a.Stdout, "\n迁移完成。")
 	if backupDir != "" {
@@ -605,6 +619,103 @@ func importPreviewLegacyRootDirs(a *App, root, fromDir string) {
 	for _, l := range lines {
 		fmt.Fprintln(a.Stdout, "  "+l)
 	}
+}
+
+// importWriteVersion 在 import 收尾把 `.specrune/.version` 改写成 CLI 构建版本，
+// 让版本戳只表达「本工具写到了哪一代」（与 update 的写入口径一致）。
+//
+// 刻意不做降级闸门：上游 Trellis 与 SpecRune 的版本号不在同一坐标系，按大小比较
+// 会拒绝接管版本号更大的上游项目。开发构建不写——`-dev` 写进版本戳会污染版本
+// 坐标，update 自己也拒绝在开发构建下推进版本戳（IsPlaceholderVersion）。
+//
+// before 必须是**改写前**从磁盘读到的值（新根读 `.specrune`，旧根读
+// `.trellis`——见 importLegacyVersionBefore）：改写后磁盘上已无从再看，这条日志
+// 是上游 origination 的唯一留存。legacyRootVersion 是旧根值；与磁盘值不一致
+// （合并场景：既有 `.specrune/.version` 保住了自己，旧根值只在备份里）时两者都
+// 要留在日志里。
+func importWriteVersion(a *App, lg *importLog, root, diskBefore, legacyRootVersion string) error {
+	ver := a.Version
+	if trellis.IsPlaceholderVersion(ver) {
+		lg.log("跳过 → .version（工具版本是开发构建 %s，保留上游 %s）", ver, importDisplayVersion(diskBefore))
+		return nil
+	}
+	if diskBefore == ver {
+		// 幂等重跑：写同样内容无副作用，但「版本 → X → X」会被读成一次改写。
+		lg.log("保持 → .version（已是 SpecRune 版本 %s，无需改写）", ver)
+		return nil
+	}
+	// 合并场景：目标 `.specrune/.version` 原样保住既有值（merge 保留目标），旧根
+	// 值随来源文件被丢弃、只在备份里。改写起点必须是磁盘值，否则「X → Y」在磁盘
+	// 上找不到 X；旧根值另开一行保留上游 origination。
+	if legacyRootVersion != "" {
+		lg.log("合并既有 .specrune 的 .version：既有 %s（旧根 %s 见备份）",
+			importDisplayVersion(diskBefore), importDisplayVersion(legacyRootVersion))
+	}
+	if err := trellis.WriteInstalledVersion(root, ver); err != nil {
+		lg.log("失败/锁定 → .version: %v（版本戳仍为 %s）", err, importDisplayVersion(diskBefore))
+		return err
+	}
+	lg.log("版本 → %s → %s（SpecRune）", importDisplayVersion(diskBefore), ver)
+	return nil
+}
+
+// importDisplayVersion 把「读不到」的空值统一成日志措辞（同一写法也出现在
+// 开头「上游版本 / 旧版本」行）。
+func importDisplayVersion(v string) string {
+	if v == "" {
+		return "未知（缺失 .version）"
+	}
+	return v
+}
+
+// importPreviewVersion 是 importWriteVersion 的 --dry-run 对应物：同样给出
+// 将写入 / 将跳过的判定，但不落盘。合并场景（legacy 旧根已有 `.specrune/.version`）
+// 的磁盘值预览时读不到，改写后的日志由 importWriteVersion 补全。
+func importPreviewVersion(a *App, root, before string) {
+	before = importDisplayVersion(before)
+	ver := a.Version
+	if trellis.IsPlaceholderVersion(ver) {
+		fmt.Fprintf(a.Stdout, "将跳过 .version（工具版本是开发构建 %s，保留上游 %s）。\n", ver, before)
+		return
+	}
+	if before == ver {
+		fmt.Fprintf(a.Stdout, "将保持 .version（已是 SpecRune 版本 %s，无需改写）。\n", ver)
+		return
+	}
+	fmt.Fprintf(a.Stdout, "将改写 .version：%s → %s（SpecRune）。\n", before, ver)
+}
+
+// importLegacyVersionBefore 取得旧根路径「改写前的 .version 值」：先读
+// `.trellis/.version`（上游真值），再看目标 `.specrune/.version`。
+//
+// 已有 `.specrune` 的合并场景里，同一路径 `.specrune/.version` 可能有三个不同的
+// 值：旧根值（随迁/冲突丢弃，见备份）、既有值（merge 保留目标，磁盘实际值）、
+// CLI 版本。日志要分别说清，不能把它们混成一句「旧版本：X」。
+// 迁移前读不到新根值，迁移后由 importDiskVersion 补。
+func importLegacyVersionBefore(root string) string {
+	if v := importLegacyDiskVersion(root); v != "" {
+		return v
+	}
+	return importDiskVersion(root)
+}
+
+// importLegacyDiskVersion 读 `.trellis/.version`（旧根，不是 `.specrune`）。
+func importLegacyDiskVersion(root string) string {
+	raw, err := os.ReadFile(filepath.Join(root, trellis.LegacyDirWorkflow, trellis.FileVersion))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+// importDiskVersion 读 `<base>/.specrune/.version`，读不到返回空串（调用方
+// 负责换成日志措辞）。
+func importDiskVersion(base string) string {
+	raw, err := os.ReadFile(filepath.Join(base, trellis.DirWorkflow, trellis.FileVersion))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
 }
 
 // importEnsureDirs 幂等补建脚手架目录（清单与 init 的无条件 MkdirAll 段一致，
@@ -711,6 +822,9 @@ func (a *App) importHelp() {
   .specrune/workspace/  转换完成后整树删除（含 index.md）；若存在坏块导致源
                         journal 被保留，则整个 workspace 保留不删并如实报告
 两者不在时零动作；不再补建 .specrune/workspace/。
+收尾把 .specrune/.version 改写成本次构建的 SpecRune 版本（上游版本只留在日志里；
+不做版本高低比较，接管更高版本号的上游项目照样改写）。工具是开发构建
+（版本以 -dev 结尾）时保留上游版本不动。
 非受管平台目录零触碰。恢复回拷备份（含 .trellis）、移除 .specrune 补缺与
 搬迁产物。
 `)

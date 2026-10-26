@@ -873,3 +873,276 @@ func TestImportLegacyHelpContract(t *testing.T) {
 		t.Fatalf("旧的「既有文件一律不动」契约应已删除:\n%s", out)
 	}
 }
+
+// ------------------------------------------------------------ 版本戳改写
+
+// importVersionApp 造一个「真实发布版」的测试 App：App.Version 决定 import
+// 收尾写进 .version 的值，必须显式给定，不能用脚手架默认值。
+func importVersionApp(t *testing.T, version string) *App {
+	t.Helper()
+	a := newImportTestApp(t)
+	a.Version = version
+	return a
+}
+
+func readVersionFile(t *testing.T, root, workflowDir string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(workflowDir), ".version"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func writeVersionFile(t *testing.T, root, workflowDir, ver string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(workflowDir), ".version")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(ver), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestImportWritesOwnVersion 覆盖验收 1：新根上游版本被改写成 CLI 构建版本，
+// 文件恰好无结尾换行，日志留下上游 origination（改写后磁盘上已读不到）。
+func TestImportWritesOwnVersion(t *testing.T) {
+	root := makeUpstreamProject(t)
+	writeVersionFile(t, root, ".specrune", "v0.6.6-26-g98948c1")
+
+	a := importVersionApp(t, "v0.7.1")
+	if err := runImport(t, a, "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	if got := readVersionFile(t, root, ".specrune"); got != "v0.7.1" {
+		t.Fatalf(".version 应恰为 v0.7.1（无结尾换行），得到 %q", got)
+	}
+	if out := importOut(t, a); !strings.Contains(out, "版本 → v0.6.6-26-g98948c1 → v0.7.1（SpecRune）") {
+		t.Fatalf("日志应含上游 → SpecRune 的版本行:\n%s", out)
+	}
+}
+
+// TestImportLegacyWritesOwnVersion 覆盖验收 2：旧根（.trellis/.version）同样被
+// 改写成 CLI 构建版本，且日志保留「旧版本：<上游>」。
+func TestImportLegacyWritesOwnVersion(t *testing.T) {
+	root := makeLegacyProject(t)
+	writeVersionFile(t, root, ".trellis", "v0.5.3")
+
+	a := importVersionApp(t, "v0.7.1")
+	if err := runImport(t, a, "--yes", "--developer", "alice", root); err != nil {
+		t.Fatal(err)
+	}
+	if got := readVersionFile(t, root, ".specrune"); got != "v0.7.1" {
+		t.Fatalf(".version 应恰为 v0.7.1，得到 %q", got)
+	}
+	out := importOut(t, a)
+	if !strings.Contains(out, "旧版本：v0.5.3") {
+		t.Fatalf("日志应保留旧版本:\n%s", out)
+	}
+	if !strings.Contains(out, "版本 → v0.5.3 → v0.7.1（SpecRune）") {
+		t.Fatalf("日志应含旧版本 → SpecRune 的版本行:\n%s", out)
+	}
+}
+
+// TestImportForcesVersionRewrite 覆盖验收 3：上游版本号比 CLI 高也照样改写，
+// 不报错、不要求旗标（与 update 的降级闸门刻意不同——两边版本不在同一坐标系）。
+func TestImportForcesVersionRewrite(t *testing.T) {
+	root := makeUpstreamProject(t)
+	writeVersionFile(t, root, ".specrune", "v9.9.9")
+
+	a := importVersionApp(t, "v0.7.1")
+	if err := runImport(t, a, "--yes", root); err != nil {
+		t.Fatalf("不得因上游版本更高而拒绝: %v", err)
+	}
+	if got := readVersionFile(t, root, ".specrune"); got != "v0.7.1" {
+		t.Fatalf("高版本号也应被改写为 v0.7.1，得到 %q", got)
+	}
+}
+
+// TestImportDevBuildKeepsUpstreamVersion 覆盖验收 4：开发构建不写 .version，
+// 保持上游值；重复 import 仍不写。
+func TestImportDevBuildKeepsUpstreamVersion(t *testing.T) {
+	root := makeUpstreamProject(t)
+	writeVersionFile(t, root, ".specrune", "v0.6.6-26-g98948c1")
+
+	a := importVersionApp(t, "0.1.0-dev")
+	if err := runImport(t, a, "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	if got := readVersionFile(t, root, ".specrune"); got != "v0.6.6-26-g98948c1" {
+		t.Fatalf("开发构建不得改写 .version，得到 %q", got)
+	}
+	out := importOut(t, a)
+	if !strings.Contains(out, "跳过 → .version（工具版本是开发构建 0.1.0-dev，保留上游 v0.6.6-26-g98948c1）") {
+		t.Fatalf("日志应含跳过原因:\n%s", out)
+	}
+
+	a2 := importVersionApp(t, "0.1.0-dev")
+	if err := runImport(t, a2, "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	if got := readVersionFile(t, root, ".specrune"); got != "v0.6.6-26-g98948c1" {
+		t.Fatalf("重复 import 仍不得改写 .version，得到 %q", got)
+	}
+}
+
+// TestImportDryRunPreviewsVersion 覆盖验收 5：dry-run 打印将写入的版本（含开发
+// 构建跳过判定），磁盘上的 .version 保持不变。
+func TestImportDryRunPreviewsVersion(t *testing.T) {
+	root := makeUpstreamProject(t)
+	writeVersionFile(t, root, ".specrune", "v0.6.6-26-g98948c1")
+
+	a := importVersionApp(t, "v0.7.1")
+	if err := runImport(t, a, "--dry-run", root); err != nil {
+		t.Fatal(err)
+	}
+	if out := importOut(t, a); !strings.Contains(out, "将改写 .version：v0.6.6-26-g98948c1 → v0.7.1（SpecRune）") {
+		t.Fatalf("dry-run 应预览将写入的版本:\n%s", out)
+	}
+	if got := readVersionFile(t, root, ".specrune"); got != "v0.6.6-26-g98948c1" {
+		t.Fatalf("dry-run 不得落盘，得到 %q", got)
+	}
+
+	// 开发构建：预览「将跳过」，同样不落盘。
+	dev := importVersionApp(t, "0.1.0-dev")
+	if err := runImport(t, dev, "--dry-run", root); err != nil {
+		t.Fatal(err)
+	}
+	out := importOut(t, dev)
+	if !strings.Contains(out, "将跳过 .version（工具版本是开发构建 0.1.0-dev，保留上游 v0.6.6-26-g98948c1）") {
+		t.Fatalf("dry-run 应预览开发构建跳过:\n%s", out)
+	}
+	if strings.Contains(out, "将改写 .version") {
+		t.Fatalf("开发构建不应预告改写:\n%s", out)
+	}
+	if got := readVersionFile(t, root, ".specrune"); got != "v0.6.6-26-g98948c1" {
+		t.Fatalf("开发构建 dry-run 不得落盘，得到 %q", got)
+	}
+}
+
+// TestImportRestoreRestoresUpstreamVersion 覆盖验收 6：import --restore 之后
+// .version 回到备份里的上游版本（恢复语义 = 回到导入前）。
+func TestImportRestoreRestoresUpstreamVersion(t *testing.T) {
+	root := makeUpstreamProject(t)
+	writeVersionFile(t, root, ".specrune", "v0.6.6-26-g98948c1")
+
+	a := importVersionApp(t, "v0.7.1")
+	if err := runImport(t, a, "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	if got := readVersionFile(t, root, ".specrune"); got != "v0.7.1" {
+		t.Fatalf("导入后 .version 应为 v0.7.1，得到 %q", got)
+	}
+	backupName := findBackupName(t, root)
+
+	fix := importVersionApp(t, "v0.7.1")
+	if err := runImport(t, fix, "--restore", "--yes", "--backup", backupName, root); err != nil {
+		t.Fatal(err)
+	}
+	if got := readVersionFile(t, root, ".specrune"); got != "v0.6.6-26-g98948c1" {
+		t.Fatalf("恢复后 .version 应回到上游版本，得到 %q", got)
+	}
+}
+
+// TestImportVersionRewriteIdempotent 覆盖验收 7：已是 a.Version 时不产生
+// 「已改写」的噪声，重复 import 只有一行「保持」，不出现第二行版本改写。
+func TestImportVersionRewriteIdempotent(t *testing.T) {
+	root := makeUpstreamProject(t)
+
+	if err := runImport(t, importVersionApp(t, "v0.7.1"), "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	a2 := importVersionApp(t, "v0.7.1")
+	if err := runImport(t, a2, "--yes", root); err != nil {
+		t.Fatal(err)
+	}
+	if got := readVersionFile(t, root, ".specrune"); got != "v0.7.1" {
+		t.Fatalf(".version 应保持 v0.7.1，得到 %q", got)
+	}
+	out := importOut(t, a2)
+	if strings.Contains(out, "版本 → ") {
+		t.Fatalf("已是 SpecRune 版本时不该报版本改写:\n%s", out)
+	}
+	if !strings.Contains(out, "保持 → .version（已是 SpecRune 版本 v0.7.1，无需改写）") {
+		t.Fatalf("应报告保持而非改写:\n%s", out)
+	}
+	if n := strings.Count(out, ".version（已经是"); n > 0 {
+		t.Fatalf("不应出现误导性措辞:\n%s", out)
+	}
+}
+
+// TestImportHelpMentionsVersionRewrite 钉 R5 的 help 面：用户能从帮助里知道
+// import 会改写 .version、且开发构建例外。
+func TestImportHelpMentionsVersionRewrite(t *testing.T) {
+	a := newImportTestApp(t)
+	if err := runImport(t, a, "--help"); err != nil {
+		t.Fatal(err)
+	}
+	out := importOut(t, a)
+	if !strings.Contains(out, "收尾把 .specrune/.version 改写成本次构建的 SpecRune 版本") {
+		t.Fatalf("help 应说明版本改写语义:\n%s", out)
+	}
+	if !strings.Contains(out, "-dev") {
+		t.Fatalf("help 应说明开发构建例外:\n%s", out)
+	}
+}
+
+// TestImportLegacyVersionBeforeReadsLegacyRoot 钉 before 的来源：旧根路径必须从
+// `.trellis/.version` 取值（那是上游真值），不能读迁移后的 `.specrune/.version`
+// 或迁移前不存在的目标文件。这里让新根已有 `.specrune`（合并场景），并给两侧
+// 不同版本，确认导入前的「旧版本」行与改写行都说的是旧根值。
+func TestImportLegacyVersionBeforeTracksLegacyRoot(t *testing.T) {
+	root := makeLegacyProject(t)
+	writeVersionFile(t, root, ".trellis", "v0.5.3")
+	// 合并场景：既有 .specrune 有自己的版本，与旧根不同。
+	writeVersionFile(t, root, ".specrune", "v0.4.0")
+
+	a := importVersionApp(t, "v0.7.1")
+	if err := runImport(t, a, "--yes", "--developer", "alice", root); err != nil {
+		t.Fatal(err)
+	}
+	out := importOut(t, a)
+	if !strings.Contains(out, "旧版本：v0.5.3") {
+		t.Fatalf("旧版本应来自 .trellis/.version:\n%s", out)
+	}
+	if !strings.Contains(out, "既有 .specrune 版本：v0.4.0") {
+		t.Fatalf("合并场景应如实报出既有 .specrune 版本:\n%s", out)
+	}
+	if !strings.Contains(out, "合并既有 .specrune 的 .version：既有 v0.4.0（旧根 v0.5.3 见备份）") {
+		t.Fatalf("合并改写行应标出「旧根值见备份」而非冒充磁盘值:\n%s", out)
+	}
+	if got := readVersionFile(t, root, ".specrune"); got != "v0.7.1" {
+		t.Fatalf(".version 应改写为 v0.7.1，得到 %q", got)
+	}
+}
+
+// TestImportVersionWriteFailureIsVisible 钉写失败不静默：版本戳写不进去时，
+// 日志与完成面都须明说「仍未改写」，否则「导入成功」会掩盖版本戳还停在上游、
+// 下次 update 重做迁移的后果。
+func TestImportVersionWriteFailureIsVisible(t *testing.T) {
+	root := makeUpstreamProject(t)
+	writeVersionFile(t, root, ".specrune", "v0.6.6-26-g98948c1")
+
+	// 占位目录让原子写入的 rename 必失败，同时保留「上游值可读」的场景
+	// （直接删掉 .version 会让上游值读成未知，测不到真正要说的那句话）。
+	verPath := filepath.Join(root, ".specrune", ".version")
+	if err := os.Remove(verPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(verPath, "blocked"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	a := importVersionApp(t, "v0.7.1")
+	if err := runImport(t, a, "--yes", root); err != nil {
+		t.Fatalf("写失败不得中断 import: %v", err)
+	}
+	out := importOut(t, a)
+	if !strings.Contains(out, "失败/锁定 → .version") {
+		t.Fatalf("写失败应记流水:\n%s", out)
+	}
+	if !strings.Contains(out, "版本戳未改写") {
+		t.Fatalf("完成面应点明版本戳未改写:\n%s", out)
+	}
+}

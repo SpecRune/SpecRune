@@ -54,6 +54,28 @@ journal 解析只留在一次性转换器 `legacyjournal.go` 内。`.specrune/se
 工作区目录刻意**不**进 `ProtectedPaths`：它是 import 的清理对象，不是需要长期保护的
 用户数据。
 
+### 版本戳 `.specrune/.version` 的写入口径 {#version-stamp}
+
+版本戳只表达「本工具写到了哪一代」，**不带结尾换行**（与 init / update 同一写入口
+`trellis.WriteInstalledVersion`）。三个写入方，口径刻意不同：
+
+| 写入方 | 写入值 | 说明 |
+|---|---|---|
+| `init` | `ScaffoldVersion` 常量 | 新项目的起点 |
+| `update` | `a.Version`，占位符构建不写 | 版本号唯一来源是 git tag（`IsPlaceholderVersion`） |
+| `import` | `a.Version`，**强制改写、不做降级闸门** | 见下 |
+
+- **import 必须改写，且不比大小。** 接管前 `.version` 是上游 Trellis 的版本号
+  （如 `v0.6.6-26-g98948c1`），与 SpecRune 版本不在同一坐标系；若照搬 `update`
+  的降级闸门，接管版本号更大的上游项目会直接失败，而 import 的主要用途正是接管。
+  上游版本只留在操作日志的 `版本 → <上游> → <SpecRune>` 一行里作 origination。
+- **占位符构建不写**（`IsPlaceholderVersion` 为真）：把 `-dev` 写进版本戳会污染
+  版本坐标，依赖版本戳做升降级判定的后续命令全部失真。
+- **改写前的值要从正确的根读**：新根读 `.specrune/.version`；旧根读
+  `.trellis/.version`（**不是** `.specrune/.version`）。合并场景（旧根 + 已有
+  `.specrune`）里两者可能不同，日志须分行说明。
+- **`import --restore` 回拷备份里的上游值**：恢复语义是「回到导入前」，不需要特判。
+
 ### 逐会话记录文件 `.specrune/sessions/<id>.md` {#session-record-file}
 
 `<id>` = `YYYYMMDDTHHMMSS-<4hex>`（**UTC**；文件名排序即时间序，同秒冲突靠 4hex 随机位，
