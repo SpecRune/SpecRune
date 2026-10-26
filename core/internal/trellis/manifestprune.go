@@ -371,9 +371,14 @@ func channelSkillDeletes() []MigrationItem {
 // ProtectedPaths 是任何迁移与模板更新都不得触碰的用户数据路径。
 //
 // `update` 把这里列出来不是为了「友好」，而是因为这几处是产品存在的理由：
-// 规范、任务 PRD、journal、逐会话记录。它们被模板覆盖等于用户的工作被覆盖。
+// 规范、任务 PRD、逐会话记录。它们被模板覆盖等于用户的工作被覆盖。
+//
+// 刻意**不**含 `workspace/`：import 在 journal 转换完成后整树删除它
+// （10-26，req:sessions-memory#journal-to-session-conversion），把它留在这里
+// 会让「不再需要」与「永不删」直接打架。因此它既不是 update 的保护区，也不再
+// 拦得住删除类迁移；import 的保护面独立在 trellis.LegacyRootCleanup 里
+// （坏块时保留整树）。
 var ProtectedPaths = []string{
-	DirWorkflow + "/" + DirWorkspace,
 	DirWorkflow + "/" + DirTasks,
 	DirWorkflow + "/" + DirSpec,
 	DirWorkflow + "/" + DirSessions,

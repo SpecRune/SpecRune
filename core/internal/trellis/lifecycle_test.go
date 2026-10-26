@@ -670,7 +670,6 @@ func TestPruneOrphanManifestKeys(t *testing.T) {
 
 func TestIsProtectedPath(t *testing.T) {
 	protected := []string{
-		".specrune/workspace/alice/j.md",
 		".specrune/tasks/01-01-x/prd.md",
 		".specrune/spec/backend/index.md",
 		".specrune/sessions/20261001T000000-aaaa.md",
@@ -684,6 +683,14 @@ func TestIsProtectedPath(t *testing.T) {
 	}
 	if IsProtectedPath(".specrune/workflow.md") {
 		t.Error(".specrune/workflow.md 是模板文件，不是用户数据")
+	}
+	// workspace 不再受保护：import 在 journal 转换完成后整树删除它（10-26），
+	// 把它留在这里会让删除类迁移永远够不着这块「已不再需要」的目录。
+	if IsProtectedPath(".specrune/workspace/alice/x.md") {
+		t.Error(".specrune/workspace/ 不再属于用户数据保护面（import 会整树清理）")
+	}
+	if IsProtectedPath(".specrune/scripts/task.py") {
+		t.Error(".specrune/scripts/ 不是用户数据保护面（import 整树清理）")
 	}
 }
 

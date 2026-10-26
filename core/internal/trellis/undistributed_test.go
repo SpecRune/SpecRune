@@ -89,6 +89,8 @@ func TestCollectUndistributedExcludesNonOrphanKeys(t *testing.T) {
 		".pi/skills/specrune-meta/SKILL.md": "x",
 		// 受保护的用户数据。
 		".specrune/tasks/01-01-x/prd.md": "x",
+		// workspace 已不在保护面内（import 会整树删除，10-26），它和普通
+		// 受管文件一样：不在模板集里、没有待执行迁移 = 真孤儿。
 		".specrune/workspace/alice/j.md": "x",
 		// 逐会话记录（受保护 + 清单排除）：修 R7「不再分发」孤儿误报缺口。
 		".specrune/sessions/20261001T000000-aaaa.md": "x",

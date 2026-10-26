@@ -176,11 +176,12 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 	if convCount > 0 || len(convBad) > 0 {
 		fmt.Fprintf(a.Stdout, "\n将转换 %d 条遗留 journal 记录；将跳过 %d 个坏块。\n", convCount, len(convBad))
 		if len(convBad) > 0 {
-			fmt.Fprintln(a.Stdout, "含坏块的源文件将保留未删除（坏块清单见转换报告）。")
+			fmt.Fprintln(a.Stdout, "含坏块的源文件将保留未删除（坏块清单见转换报告），.specrune/workspace/ 随之整树保留。")
 		}
 	}
+	importPreviewLegacyRootDirs(a, root, "")
 
-	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 遗留 journal→记录转换（若有）→ 幂等补缺（目录/gitignore/.developer 缺失项）+ 撤除已废弃的 journal 归并规则。")
+	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 遗留 journal→记录转换（若有）→ 清理上游遗留的 .specrune/scripts/ 与 .specrune/workspace/（含坏块时保留 workspace）→ 幂等补缺（目录/gitignore/.developer 缺失项）+ 撤除已废弃的 journal 归并规则。")
 	fmt.Fprintln(a.Stdout, "除遗留 journal 外既有文件不动；非受管平台目录零触碰。")
 
 	// --dry-run 只看计划：检测与计划已打印完，到此停住不落任何文件。
@@ -242,7 +243,7 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 
 	a.importFill(lg, root, flags)
 
-	a.importCleanupAssemble(lg, root, backupDir)
+	a.importCleanupAssemble(lg, root, backupDir, rep.Retained)
 
 	fmt.Fprintln(a.Stdout, "\n导入完成。")
 	if backupDir != "" {
@@ -295,7 +296,10 @@ func (a *App) importFill(lg *importLog, root string, flags *argSet) {
 // importCleanupAssemble 是「老 trellis 装配清理 + 装配 SpecRune 指令面」段。
 // （10-04-import-assemble-legacy-cleanup：转换 = 数据接管 + 指令面接管。
 // 备份已含受管面原件，清理即删；装配幂等重跑安全。）
-func (a *App) importCleanupAssemble(lg *importLog, root, backupDir string) {
+//
+// retained 来自本次 journal 转换的 LegacyJournalReport.Retained：非空时 workspace
+// 得整树保留（坏块原文只在那里），其余清理照常。
+func (a *App) importCleanupAssemble(lg *importLog, root, backupDir string, retained []string) {
 	lg.log("—— 老 trellis 装配清理 ——")
 	clean := trellis.LegacyTrellisCleanup(root, backupDir)
 	for _, r := range clean.Removed {
@@ -306,6 +310,20 @@ func (a *App) importCleanupAssemble(lg *importLog, root, backupDir string) {
 	}
 	if clean.HomeAgentsPruned {
 		lg.log("清理 → ~/AGENTS.md TRELLIS 全局块（原文件已入备份）")
+	}
+
+	// 上游遗留的 .specrune/scripts 与 .specrune/workspace（10-26）：前者无迁移
+	// 语义整树删，后者在 journal→记录转换完成后整树删。必须在装配之前——先清
+	// 现场再装，与上面同序。
+	rootClean := trellis.LegacyRootCleanup(root, retained)
+	for _, r := range rootClean.Removed {
+		lg.log("清理 → %s", r)
+	}
+	for _, f := range rootClean.Failed {
+		lg.log("失败/锁定 → %s", f)
+	}
+	if rootClean.WorkspaceRetained {
+		lg.log("因存在坏块，%s/ 已保留未删除（内容见上方「保留源 journal」）", trellis.DirWorkflow+"/"+trellis.DirWorkspace)
 	}
 
 	lg.log("—— 装配 SpecRune 指令面 ——")
@@ -374,10 +392,12 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	convCount, convBad := trellis.CountLegacyJournals(root, filepath.Join(legacyRoot, trellis.DirWorkspace))
 	fmt.Fprintf(a.Stdout, "将转换 %d 条 journal 记录；将跳过 %d 个坏块。\n", convCount, len(convBad))
 	if len(convBad) > 0 {
-		fmt.Fprintln(a.Stdout, "含坏块的源文件将保留未删除（坏块清单见转换报告）。")
+		fmt.Fprintln(a.Stdout, "含坏块的源文件将保留未删除（坏块清单见转换报告），.specrune/workspace/ 随之整树保留。")
 	}
+	// 清理由迁移后的 .specrune 根扫描：这两处随 `.trellis` 整树搬过来。
+	importPreviewLegacyRootDirs(a, root, trellis.LegacyDirWorkflow)
 
-	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 结构化搬迁 → 随迁改写 → journal→记录转换 → 幂等补缺 → 装配 → 报告。")
+	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 结构化搬迁 → 随迁改写 → journal→记录转换 → 清理上游遗留的 .specrune/scripts/ 与 .specrune/workspace/（含坏块时保留 workspace）→ 幂等补缺 → 装配 → 报告。")
 
 	if dryRun {
 		fmt.Fprintln(a.Stdout, "\n已按 --dry-run 停止：未备份、未搬迁、未改写。")
@@ -492,7 +512,7 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 
 	// ---------------------------------------------------------- 补缺 + 装配
 	a.importFill(lg, root, flags)
-	a.importCleanupAssemble(lg, root, backupDir)
+	a.importCleanupAssemble(lg, root, backupDir, rep.Retained)
 
 	// ---------------------------------------------------------- 尾报告
 	fmt.Fprintln(a.Stdout, "\n迁移完成。")
@@ -555,14 +575,49 @@ func (a *App) importAssemble(lg *importLog, root string) {
 	trellis.AppendAssembledManifest(root, installed)
 }
 
+// importPreviewLegacyRootDirs 打印 `.specrune/scripts` 与 `.specrune/workspace`
+// 是否存在、将如何处置（10-26：两者 import 后都不再需要）。
+//
+// 传 fromDir 时按迁移**之后**的落点扫描——旧根整树随后会搬到 `.specrune`，
+// 只看现状会漏报「将被搬过来再清掉」的目录。只读，不落盘。
+func importPreviewLegacyRootDirs(a *App, root, fromDir string) {
+	var lines []string
+	for _, rel := range trellis.LegacyRootDirs {
+		probe := rel
+		if fromDir != "" {
+			probe = fromDir + strings.TrimPrefix(rel, trellis.DirWorkflow)
+		}
+		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(probe)))
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		if rel == trellis.DirWorkflow+"/"+trellis.DirWorkspace {
+			lines = append(lines, rel+"/（journal 转换后删除；含坏块时整树保留）")
+		} else {
+			lines = append(lines, rel+"/（直接删除）")
+		}
+	}
+	if len(lines) == 0 {
+		fmt.Fprintln(a.Stdout, "无上游遗留的 .specrune/scripts/ 与 .specrune/workspace/。")
+		return
+	}
+	fmt.Fprintln(a.Stdout, "将清理的上游遗留目录（迁移后落点）：")
+	for _, l := range lines {
+		fmt.Fprintln(a.Stdout, "  "+l)
+	}
+}
+
 // importEnsureDirs 幂等补建脚手架目录（清单与 init 的无条件 MkdirAll 段一致，
 // 已存在不记录）。
+//
+// 不建 `.specrune/workspace/`：逐会话记录取代了共享 journal/index，import 随后
+// 还会把它当上游遗留整树清掉——补建等于每次 import 都复活一个刚删掉的目录
+// （与 scaffold.go 同口径，req:sessions-memory#journal-to-session-conversion）。
 func importEnsureDirs(lg *importLog, root string) {
 	for _, rel := range []string{
 		trellis.DirWorkflow,
 		trellis.DirWorkflow + "/" + trellis.DirTasks,
 		trellis.DirWorkflow + "/" + trellis.DirTasks + "/" + trellis.DirArchive,
-		trellis.DirWorkflow + "/" + trellis.DirWorkspace,
 		trellis.DirWorkflow + "/" + trellis.DirState + "/" + trellis.DirSnapshots,
 	} {
 		abs := filepath.Join(root, filepath.FromSlash(rel))
@@ -650,8 +705,12 @@ func (a *App) importHelp() {
     搬迁后执行 journal→记录转换。
   - 新根：备份后（a）若有遗留 .specrune/workspace/*/journal-*.md，幂等转换为
     .specrune/sessions/<id>.md 并移除源 journal（原件在备份中）；（b）幂等补缺
-    （目录/gitignore/gitattributes/.developer 缺失项）。不搬迁，除遗留 journal
-    外既有文件不动。
+    （目录/gitignore/.developer 缺失项）。不搬迁，除遗留 journal 外既有文件不动。
+两条路径都会在 journal 转换之后清理上游遗留的两个目录（原件都在备份里）：
+  .specrune/scripts/    上游 Trellis 的 Python 运行时，SpecRune 已实现其语义，整树删除
+  .specrune/workspace/  转换完成后整树删除（含 index.md）；若存在坏块导致源
+                        journal 被保留，则整个 workspace 保留不删并如实报告
+两者不在时零动作；不再补建 .specrune/workspace/。
 非受管平台目录零触碰。恢复回拷备份（含 .trellis）、移除 .specrune 补缺与
 搬迁产物。
 `)

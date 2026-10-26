@@ -32,21 +32,27 @@
 .specrune/tasks/<MM-DD-slug>/research/*.md    调研产物
 .specrune/tasks/archive/<YYYY-MM>/...     归档
 .specrune/sessions/<id>.md                逐会话权威记录
-.specrune/workspace/index.md              工作区总索引（旧，只读历史）
-.specrune/workspace/<dev>/index.md        个人索引（旧，只读历史）
-.specrune/workspace/<dev>/journal-N.md    会话日志（旧；由 import 迁移为记录）
 .specrune/.runtime/sessions/<key>.json    会话级活跃任务指针
 .specrune/.state/                         自有命名空间（快照等，见 req:backend/disk-format#snapshot）
 ```
+
+**工作区目录与脚本目录是上游遗留，import 后不再存在**：上游 Trellis 根下的
+工作区目录（总 index、按开发者的 index 与 journal-N）与脚本目录（Python 运行时）
+随新旧根改名落到新根下。`import` 在 journal→记录转换完成后把两者
+**整树删除**（原件在全量备份里，`import --restore` 回拷）；唯一例外是存在坏块导致源
+journal 被保留时，整个工作区保留不删并如实报告。`init` 与 `import` 都不再补建
+它们（req:sessions-memory#journal-to-session-conversion）。
 
 **两个自写命名空间**：`.state/`（快照、装配清单）与 `.runtime/`（会话指针）。运行期
 只认 `.specrune` 根，不再识别 `.trellis`（req:engineering#metadata-root-rename）；旧树仅由
 `import` 一次性识别并迁移（req:engineering#import-unified-migration、req:sessions-memory#journal-to-session-conversion）。
 
-**会话读侧只认记录**：`workspace/<dev>/` 下的旧索引与 journal 停止生成、冻结为只读历史；
-`collectTimeline` 按 `created` 稳定排序投影 `#N`，legacy journal 解析只留在一次性转换器
-`legacyjournal.go` 内。`.specrune/sessions/` 同时进 `ProtectedPaths` 与
-`hashExcludePatterns`（req:sessions-memory#sessions-protection-manifest-exclusion）。
+**会话读侧只认记录**：工作区目录在 `import` 之后不再存在（其 journal 已被转换为
+`.specrune/sessions/<id>.md`）；`collectTimeline` 按 `created` 稳定排序投影 `#N`，legacy
+journal 解析只留在一次性转换器 `legacyjournal.go` 内。`.specrune/sessions/` 同时进
+`ProtectedPaths` 与 `hashExcludePatterns`（req:sessions-memory#sessions-protection-manifest-exclusion）。
+工作区目录刻意**不**进 `ProtectedPaths`：它是 import 的清理对象，不是需要长期保护的
+用户数据。
 
 ### 逐会话记录文件 `.specrune/sessions/<id>.md` {#session-record-file}
 
