@@ -144,13 +144,14 @@ return 0**，不进命令表。
 
 ## `--help` 覆盖面 {#help-coverage}
 
-**分发 switch 里的全部根命令、子命令组与子命令都有 help 短路**，三种令牌
-（`help` / `-h` / `--help`）一律打用法 + 退出码 0。
+根命令与子命令组支持 `help` / `-h` / `--help`。`task` / `snapshot` /
+`session` 的全部已知子命令也支持帮助短路，返回原组帮助、退出码 0。
+`mem search help` 中的 `help` 则是查询内容；不能把任意位置的帮助词都当成请求。
 
 | 路径 | 实现 | 覆盖命令 |
 |---|---|---|
 | `parseArgs` 路径 | `flags.boolFlag("help", "h") \|\| flags.arg(0) == "help"` | `init` / `context` / `inject` / `hook-serve` / `packages` / `specs` / `update` / `uninstall` / `ablate` / `restore` |
-| 同上、但落在**子命令函数**里 | 同上 | `task list-archive` / `session record` |
+| 子命令参数解析后的帮助短路 | 见 req:cli-contract#cli-discovery-contract；`--` 后和选项值中的帮助词仍是数据 | `task` / `snapshot` / `session` 的全部已知子命令 |
 | 子命令组 switch | `case "help", "-h", "--help"` | `task` / `snapshot` |
 | 裸调用 + 令牌合并 | `case "", "help", "-h", "--help"` | `session`（`""` 也打帮助） |
 | 先于 `parseArgs` 的裸检查 | `rest[0] == "help" \|\| "-h" \|\| "--help"` | `hook-claude`（`core/internal/cli/cli.go`） |
@@ -174,7 +175,8 @@ return 0**，不进命令表。
 
 子命令级 help 打**各自的组帮助**（`task list-archive` → `taskHelp()`，
 `session record` → `sessionHelp()`），不另抄子命令专用文案：抄第二份只会让帮助
-与实现分叉。
+与实现分叉。`TestEverySubcommandHelpShortCircuits` 读取生产子命令清单逐条验证，
+`TestHelpTokensRemainArguments` 则锁住数据与帮助请求的边界。
 
 ### `hook-serve` 的帮助必须说清三件事
 

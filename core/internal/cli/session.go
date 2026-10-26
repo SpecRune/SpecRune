@@ -148,7 +148,11 @@ func (a *App) sessionHelp() {
 // 渲染」两件事，与默认列表**共用**同一个 --json 出口与「无记录」提示；既有三条路径
 // （--grep / --session / 默认列表）的输出因此逐字节不变。
 func (a *App) cmdSessionLog(args []string) error {
-	flags := parseArgs(args, "json", "timeline")
+	flags := parseArgs(args, "json", "timeline", "help", "h")
+	if flags.boolFlag("help", "h") || (len(args) > 0 && args[0] == "help") {
+		a.sessionHelp()
+		return nil
+	}
 
 	root, err := a.requireRepo(flags)
 	if err != nil {
@@ -261,7 +265,7 @@ func (a *App) cmdSessionRecord(args []string) error {
 	// 解析出 title="X" + help=true。短路若落在 title 校验**之后**，
 	// `--help` 的用户会拿到一条真记录加一次真提交——与 `update --help` 同类的
 	// 失控，且这里丢的是不可撤销的历史。
-	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
+	if flags.boolFlag("help", "h") || (len(args) > 0 && args[0] == "help") {
 		a.sessionHelp()
 		return nil
 	}
