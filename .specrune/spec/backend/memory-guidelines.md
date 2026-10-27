@@ -88,42 +88,42 @@ func sameProject(sessionCwd, target string) bool                    // :159
 
 | 不对称 | 现状 | 理由（代码注释） |
 |---|---|---|
-| `PhaseSupported` | **只有 OpenCode 是 false**（`platforms.go:111`），其余七个为 true | 会话表里没有等价于 task.py 事件的东西，part 表记的是子智能体内部工具调用；硬凑窗口只会给出「看起来像 brainstorm 边界、实际不是」的下标 |
+| `PhaseSupported` | **只有 OpenCode 是 false**（`core/internal/mem/platforms.go`），其余七个为 true | 会话表里没有等价于 task.py 事件的东西，part 表记的是子智能体内部工具调用；硬凑窗口只会给出「看起来像 brainstorm 边界、实际不是」的下标 |
 | 告警档位 | ZCode **刻意没有**「schema 不支持」档 | 「别顺手补上——那会让告警的 code 与上游不一致」 |
 | 缺失时间戳 | ZCode 多一个上界判断，其余不判 | Infinity 会让上游 `toISOString()` 抛 RangeError 带崩整条命令 |
 
 ### `SourceKinds` 顺序有语义 {#source-kinds-order}
 
-`SourceKinds`（`mem.go:51`）的顺序**与 `Platforms` map 字面量顺序不同**（map 里 Devin 排最后）。
-`ListAll`（`sessions.go:45`）按 `SourceKinds` 迭代，所以**扇出顺序影响排序相同时结果的稳定性**。
+`SourceKinds`（`core/internal/mem/mem.go`）的顺序**与 `Platforms` map 字面量顺序不同**（map 里 Devin 排最后）。
+`ListAll`（`core/internal/mem/sessions.go`）按 `SourceKinds` 迭代，所以**扇出顺序影响排序相同时结果的稳定性**。
 **加平台时 `SourceKinds` 与 `Platforms` 两处都要改，而顺序不同是允许的**——只有
 `SourceKinds` 的顺序被依赖。
 
-> **锚点纪律**：`mem.go:57` 那处 `range SourceKinds` 在 **`IsSourceKind`** 里，是**集合成员
-> 判定**，不是扇出。真正的扇出在 `sessions.go:47` 与 `projects.go:13`（`emptyByPlatform`）。
+> **锚点纪律**：`core/internal/mem/mem.go` 那处 `range SourceKinds` 在 **`IsSourceKind`** 里，是**集合成员
+> 判定**，不是扇出。真正的扇出在 `core/internal/mem/sessions.go` 的 `ListAll` 与 `core/internal/mem/projects.go`（`emptyByPlatform`）。
 
 ### `TurnsAndEvents` 必须一起取
 
-`platforms.go:15-22`：**事件里的轮次下标是相对于同一次提取得到的对话数组的**。分两次取再拼，
+`core/internal/mem/platforms.go`：**事件里的轮次下标是相对于同一次提取得到的对话数组的**。分两次取再拼，
 下标会指向错的轮次。`collectAdapter`（`:53`）把双返回值适配器装成它，并把 **nil 归一到空切片**
 ——`[]` 才是「边界没找到」的正确表达，`null` 不然。
 
 ### 为什么是函数字段结构体而不是 interface
 
-`platforms.go:3-13`：每个平台一个 `platform_<name>.go`，函数签名全部对齐，差异收进
+`core/internal/mem/platforms.go`：每个平台一个 `platform_<name>.go`，函数签名全部对齐，差异收进
 `Prepare` / `Release`；跨平台公共逻辑走 `sessions.go` 的统一读取框架。**签名一律带
 `*Warnings`**——「给这个平台加一条警告」不需要改表、不需要改调用方，**只改适配器自己**。
 
 ### 命中统计与排序
 
-`SearchInDialogueOpts`（`search.go:126`）的 `Hit.UserCount` / `AsstCount` / `Count` 单位是
+`SearchInDialogueOpts`（`core/internal/mem/search.go`）的 `Hit.UserCount` / `AsstCount` / `Count` 单位是
 **命中轮数**（每命中轮按角色计 1，同轮内 token 重复不计），不是 token 出现次数。排序主键
-`Match.Score = relevanceScore`（`search.go:22`）= `3*UserCount + AsstCount`（广度）；同广度按
-`relevanceDensity`（`search.go:31`）= 广度 ÷ 总轮数 破平，再按 `Recency`（`sessions.go:29`，
+`Match.Score = relevanceScore`（`core/internal/mem/search.go`）= `3*UserCount + AsstCount`（广度）；同广度按
+`relevanceDensity`（`core/internal/mem/search.go`）= 广度 ÷ 总轮数 破平，再按 `Recency`（`core/internal/mem/sessions.go`，
 `sort.SliceStable` 调用在 `:60` / `:381`）。摘录排序仍用 token 位置/词频，**不参与**命中计数。
 
-`sameProject`（`filter.go:159`）在 `GOOS == darwin || windows`（`caseInsensitiveFS`，
-`filter.go:148`）时先对两侧路径 `strings.ToLower` 再比较；linux 保持逐字节敏感。这是
+`sameProject`（`core/internal/mem/filter.go`）在 `GOOS == darwin || windows`（`caseInsensitiveFS`，
+`core/internal/mem/filter.go` 的 `caseInsensitiveFS`）时先对两侧路径 `strings.ToLower` 再比较；linux 保持逐字节敏感。这是
 **宿主文件系统**的形态归一，不是 JS `toLowerCase` 语义，故不用 `jscompat`；也不使用
 `EvalSymlinks`（后者不纠正大小写）。行为权威见 req:mem-search-scoring#mem-search-scoring。
 
@@ -142,7 +142,7 @@ req:backend/memory-hosts-jsonl#jsonl-parsing。
 > 也在该文件。本节只留**实现侧的判据与理由**——单独拆出去时与签名分家，正会让「这个函数为什么必须
 > 这样写」和「它的签名长什么样」相隔两个文件。
 
-### 三条策略（`sqlite.go:3-28`）
+### 三条策略（`core/internal/mem/sqlite.go`）
 
 **前提事实**：四个平台的会话库是 SQLite 且都跑 WAL、通常**还开着写连接**。
 
@@ -156,7 +156,7 @@ req:backend/memory-hosts-jsonl#jsonl-parsing。
 前两点，第三点用文件指纹补上。
 
 **唯一能力落差**：源库目录不可写且无 `-shm` 时，只读连接无法自建 `-shm` 从而读不了 WAL（上游
-进程内重放没这个限制）→ `openViaTempCopy`（`sqlite.go:323`）兜底，**只复制、绝不回写**。
+进程内重放没这个限制）→ `openViaTempCopy`（`core/internal/mem/sqlite.go`）兜底，**只复制、绝不回写**。
 
 ### DSN 与转义（`sqliteReadOnlyDSN`，签名见 req:backend/sqlite-reader#signatures）
 
@@ -229,7 +229,7 @@ func sqliteReadOnlyDSN(mainPath string) string {
 
 DSH 是第 4 项的反例：它只读 `homeDir()`、没有环境覆盖变量，`isolateHome` 因此无需改动。
 
-> 第 4 项不是形式主义。`api_test.go:26-30` 的注释原文：漏一个就会让测试去读**开发机真实存在**
+> 第 4 项不是形式主义。`core/internal/mem/api_test.go` 的 `isolateHome` 注释原文：漏一个就会让测试去读**开发机真实存在**
 > 的那个平台的会话库，测试结果取决于**跑测试的机器上装了什么**，而失败信息只会说「多了一条匹配」。
 
 ---
@@ -290,7 +290,7 @@ var Platforms = map[SourceKind]PlatformAdapter{
 
 | 测试 | 断言点 | 文件 |
 |---|---|---|
-| 家目录隔离 | `isolateHome` **显式清掉每个覆盖变量**（新增有覆盖变量的宿主必须同步补） | `api_test.go:31` |
+| 家目录隔离 | `isolateHome` **显式清掉每个覆盖变量**（新增有覆盖变量的宿主必须同步补） | `core/internal/mem/api_test.go` |
 | `collectAdapter` nil 归一 | 返回的 `Turns` / `Events` **非 nil**（是 `[]` 不是 `null`） | 适配器用例 |
 | 抽取前后逐字节对照 | 各平台 `Collect` 输出与 `testdata/parity/*.golden` **逐字节相同** | `parity_dump_test.go` |
 

@@ -80,34 +80,34 @@ func hookDispatch(method string, params json.RawMessage, resp *hookResponse) err
 Content-Length: <n>\r\n\r\n<payload>
 ```
 
-**为什么不用换行分帧**（`frame.go:12-15` 原文）：单次上下文注入块可达数十 KB，内容是 markdown +
+**为什么不用换行分帧**（`core/internal/ipc/frame.go` 原文）：单次上下文注入块可达数十 KB，内容是 markdown +
 代码块，**换行符在负载里必然出现**，换行分帧无法安全解析。
 
 | 项 | 值 | 锚点 |
 |---|---|---|
-| 头体分隔符 | `\r\n\r\n` | `frame.go:18` |
-| 单条消息上限 | `64 << 20` = **64 MiB** | `frame.go:20` |
-| 写入 | 先写头，再写 payload | `frame.go:28` |
+| 头体分隔符 | `\r\n\r\n` | `core/internal/ipc/frame.go` |
+| 单条消息上限 | `64 << 20` = **64 MiB** | `core/internal/ipc/frame.go` |
+| 写入 | 先写头，再写 payload | `core/internal/ipc/frame.go` |
 
 ### 读帧的四种头部错误
 
 | 条件 | 返回 | 锚点 |
 |---|---|---|
-| 头行不含 `:` | `ipc: 无法解析头部行 %q` | `frame.go:54` |
-| `Content-Length` 值非整数或为负 | `ipc: Content-Length 非法 %q` | `frame.go:59` |
-| 整个头里没有 `Content-Length` | `ipc: 缺少 Content-Length 头` | `frame.go:66` |
-| 声明长度 > `MaxMessageSize` | `ErrMessageTooLarge` | `frame.go:69` |
+| 头行不含 `:` | `ipc: 无法解析头部行 %q` | `core/internal/ipc/frame.go` |
+| `Content-Length` 值非整数或为负 | `ipc: Content-Length 非法 %q` | `core/internal/ipc/frame.go` |
+| 整个头里没有 `Content-Length` | `ipc: 缺少 Content-Length 头` | `core/internal/ipc/frame.go` |
+| 声明长度 > `MaxMessageSize` | `ErrMessageTooLarge` | `core/internal/ipc/frame.go` |
 
-- **`Content-Length` 键大小写不敏感**：`strings.EqualFold`（`frame.go:58`）。写侧只发
+- **`Content-Length` 键大小写不敏感**：`strings.EqualFold`（`core/internal/ipc/frame.go` 的 `ReadMessage`）。写侧只发
   `Content-Length` 这一种形态，读侧的宽松是给对端留的余地。
-- **纯 EOF 的判定是三元合取**：`errors.Is(err, io.EOF) && length < 0 && line == ""`（`frame.go:44`）。
+- **纯 EOF 的判定是三元合取**：`errors.Is(err, io.EOF) && length < 0 && line == ""`（`core/internal/ipc/frame.go` 的 `ReadMessage`）。
   读到一半断流（`length >= 0`）返回真实 err 而**不是** `io.EOF`，否则半个消息会被当成「干净结束」。
 
 ---
 
 ## 三个流的归属 {#stream-ownership}
 
-桥是**宿主 popen 出来的那个子进程**（`cmdHookServe`，`hookserve.go:25` 全程只用 `a.Stdin` 与
+桥是**宿主 popen 出来的那个子进程**（`cmdHookServe`，`core/internal/cli/hookserve.go` 的 `App.cmdHookServe` 全程只用 `a.Stdin` 与
 `a.Stdout`）。它**自己不 spawn 任何东西**。
 
 | 流 | 归属 | 桥里的用途 |
@@ -124,7 +124,7 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ## 帧循环 {#frame-loop}
 
-`cmdHookServe`（`hookserve.go:25`）。**多帧但一问一答**：读完一帧、派发、答一帧，然后回读 stdin
+`cmdHookServe`（`core/internal/cli/hookserve.go` 的 `App.cmdHookServe`）。**多帧但一问一答**：读完一帧、派发、答一帧，然后回读 stdin
 直到对端关闭。
 
 | 条件 | 行为 | 锚点 |
@@ -148,7 +148,7 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ### 预算判定是事后测耗时
 
-`serveHookRequest`（`hookserve.go:153`）：派发**同步跑完**，再比较 `time.Since(start)` 与
+`serveHookRequest`（`core/internal/cli/hookserve.go` 的 `App.serveHookRequest`）：派发**同步跑完**，再比较 `time.Since(start)` 与
 `hookServeBudget(req.Method)`。**刻意不做 `context` 竞速 + 假装取消**——被放弃的读仍会挂在系统
 调用上、占住管道，真正的 I/O 取消由进程退出完成
 （req:architecture#bridge-budget-tiers、req:injection-chain#injection-pipeline-hard-constraints）。
@@ -164,7 +164,7 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ### 写 deadline 在 Windows 上大概率无效
 
-`setStdioWriteDeadline`（`hookserve.go:258`）做类型断言，失败**静默忽略**。从父进程继承的
+`setStdioWriteDeadline`（`core/internal/cli/hookserve.go`）做类型断言，失败**静默忽略**。从父进程继承的
 `os.Stdout` 不是 pollable fd，`SetWriteDeadline` 对它不生效。**正确性没有押在它生效上**：兜底是
 `WriteMessage` 的返回值 + 宿主侧 `BRIDGE_FALLBACK_MS`。
 
@@ -172,7 +172,7 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ## method 表 {#method-table}
 
-`hookDispatch`（`hookserve.go:189`）**只有 2 个 method**。
+`hookDispatch`（`core/internal/cli/hookserve.go`）**只有 2 个 method**。
 
 | method | 入参 | 返回字段 | 硬编码空值 | 锚点 |
 |---|---|---|---|---|
@@ -185,14 +185,14 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ### 刻意不走 JSON-RPC
 
-`ipc/methods.go:5-11` 记载方法名表已随守护进程删除退役，**保留的只有数据形状**。桥侧同样**没有**
+`core/internal/ipc/methods.go` 记载方法名表已随守护进程删除退役，**保留的只有数据形状**。桥侧同样**没有**
 `jsonrpc` 字段、没有访问令牌、没有监听端口。两个方法都是纯读盘，进程内实现让注入链在没有守护
 进程的前提下依然完整工作。
 
 ### DTO 是类型别名，不是复制
 
 `SnapshotEntry` / `DroppedEntry` / `SessionRecordResult` 是**指向 `trellis` 的类型别名**
-（`methods.go:76`、`:82-85`），不是字段相同的两份 struct。两份定义漂移会让「看板显示的」与
+（`core/internal/ipc/methods.go` 的 `SessionRecordResult`、`:82-85`），不是字段相同的两份 struct。两份定义漂移会让「看板显示的」与
 「落盘的」对不上。**加字段只改 `trellis` 一处。**
 
 `SessionRecordParams` 是**反向的一例**：它是入参 DTO（`trellis` 侧是 `SessionRecordOptions`），
@@ -333,7 +333,7 @@ if !derr.served {
 | 两侧行为对齐 | 同一批场景、同一套断言跑 pi 与 OpenCode | `cli/bridge_parity_e2e_test.go` |
 | `ContextCompileOut` | 四个键**恒在**（消费方不需判缺） | `internal/trellis` 侧测试 |
 
-> `ContextCompileOut` 的四个键恒在是**显式契约**（`methods.go:156-158` 原文：「结构固定，扩展时
+> `ContextCompileOut` 的四个键恒在是**显式契约**（`core/internal/ipc/methods.go` 的 `CurrentTaskResult` 原文：「结构固定，扩展时
 > 新增键……**消费方不需要判缺**」）。加字段时不要给这四个键加 `omitempty`。
 
 ---
@@ -363,10 +363,10 @@ type (
 
 | 物 | 状态 | 出处 |
 |---|---|---|
-| JSON-RPC 方法注册与编解码 | **文件已删**（守护进程删除，req:architecture#injection-bridge-process-shape） | `ipc/methods.go:5-11` 注释留档 |
+| JSON-RPC 方法注册与编解码 | **文件已删**（守护进程删除，req:architecture#injection-bridge-process-shape） | `core/internal/ipc/methods.go` 注释留档 |
 | `ErrUnauthorized`（访问令牌） | **文件已删** | req:backend/error-handling 退役注 |
-| `RepoStatus` DTO | **随 console 包删除**（v0.4.0） | `ipc/methods.go:6` |
+| `RepoStatus` DTO | **随 console 包删除**（v0.4.0） | `core/internal/ipc/methods.go` |
 | HTTP `/api/*` 契约 | **已删除**（fork 改 Rust 直读磁盘） | req:backend/disk-format 抬头 |
 
-**留下的纪律**：退役物**留在留档段**，并在 `ipc/methods.go:5-11` 明确写「方法名表已退役，**保留
+**留下的纪律**：退役物**留在留档段**，并在 `core/internal/ipc/methods.go` 明确写「方法名表已退役，**保留
 的只有数据形状**」——否则下一个人会照着留档把 JSON-RPC 注册表重建回来。

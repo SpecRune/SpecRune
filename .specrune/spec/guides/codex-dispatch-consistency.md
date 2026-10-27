@@ -13,10 +13,10 @@
 
 | 入口 | 源码 |
 |---|---|
-| `(*App).cmdDispatch(args []string) error` | `core/internal/cli/dispatch.go:21` |
-| `codexDispatchTask(root, platform, contextKey, target string) (string, error)` | `core/internal/cli/dispatch.go:76` |
-| `dispatchTaskDirectory(root, ref string) (string, os.FileInfo, error)` | `core/internal/cli/dispatch.go:109` |
-| `trellis.Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (DispatchRecord, error)` | `core/internal/trellis/dispatch.go:69` |
+| `(*App).cmdDispatch(args []string) error` | `core/internal/cli/dispatch.go` |
+| `codexDispatchTask(root, platform, contextKey, target string) (string, error)` | `core/internal/cli/dispatch.go` |
+| `dispatchTaskDirectory(root, ref string) (string, os.FileInfo, error)` | `core/internal/cli/dispatch.go` |
+| `trellis.Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (DispatchRecord, error)` | `core/internal/trellis/dispatch.go` |
 
 命令：`dispatch <slug> [--codex] [--task <ref>] [--package <pkg,...>]`。
 

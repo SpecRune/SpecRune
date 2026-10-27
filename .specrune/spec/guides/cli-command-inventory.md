@@ -50,7 +50,7 @@ popen 的那个子进程（见 [ipc-protocol.md](../backend/ipc-protocol.md)）�
 
 ## 根命令表 {#command-table}
 
-分发 switch 在 `cli/cli.go:82-148`，每个 case 只做一次转发。清单由
+分发 switch 在 `core/internal/cli/cli.go` 的 `App.Run`，每个 case 只做一次转发。清单由
 `help_test.go` 的 `rootCommands` 与 `parity_test.go` 的
 `TestDispatchCoversEveryRootCommand` **双向**锁住：switch 加命令而清单漏补报错，
 清单加名字而根帮助漏写也报错。
@@ -61,7 +61,7 @@ popen 的那个子进程（见 [ipc-protocol.md](../backend/ipc-protocol.md)）�
 | `context` | — | `cmdContext`（含 `compile` 子命令） |
 | `inject` | — | `cmdInject` |
 | `hook-serve` | — | `cmdHookServe` |
-| `hook-claude` | — | `cmdHookClaude`（`cli.go:100`；裸帮助检查在 case 内先于 `cmdHookClaude`，见下表「先于 `parseArgs` 的裸检查」） |
+| `hook-claude` | — | `cmdHookClaude`（`core/internal/cli/cli.go`；裸帮助检查在 case 内先于 `cmdHookClaude`，见下表「先于 `parseArgs` 的裸检查」） |
 | `codex-hook` | — | `cmdCodexHook` |
 | `import` | — | `cmdImport` |
 | `packages` | — | `cmdPackages` |
@@ -85,7 +85,7 @@ popen 的那个子进程（见 [ipc-protocol.md](../backend/ipc-protocol.md)）�
 `help` / `-h` / `--help` / `version` / `-v` / `--version` 在 switch 里**提前
 return 0**，不进命令表。
 
-### `task` 族 21 个（`taskSubcommands`，`task.go:17-23`）
+### `task` 族 21 个（`taskSubcommands`，`core/internal/cli/task.go`）
 
 `create` / `start` / `current` / `finish` / `next` / `list`(ls) / `show`(get) /
 `archive` / `list-archive` / `rename` / `add-context` / `list-context` /
@@ -100,9 +100,9 @@ return 0**，不进命令表。
 
 | 组 | 清单来源 | 内容 |
 |---|---|---|
-| `session` | `sessionSubcommands`（`session.go:35`） | `record` / `log` |
-| `mem` | `memSubcommands`（`mem.go:33`） | `list` / `search` / `context` / `extract` / `projects` |
-| `snapshot` | `snapshotSubcommands`（`misc.go:526`） | `list` / `show` / `diff` |
+| `session` | `sessionSubcommands`（`core/internal/cli/session.go`） | `record` / `log` |
+| `mem` | `memSubcommands`（`core/internal/cli/mem.go`） | `list` / `search` / `context` / `extract` / `projects` |
+| `snapshot` | `snapshotSubcommands`（`core/internal/cli/misc.go`） | `list` / `show` / `diff` |
 
 ---
 
@@ -114,7 +114,7 @@ return 0**，不进命令表。
 **2. 别名收进清单外的映射，不进清单。** `ls`/`get` 对 `list`/`show`，
 `add` 对 `record`：别名是可输入的兼容形态，但从未在帮助里文档化。列进清单等于
 教 agent 一个非正式形态，且让清单与帮助不一致。别名住在结构上分开的
-`sessionAliasSubcommands`（`session.go:54`）里，防止有人顺手写进表。
+`sessionAliasSubcommands`（`core/internal/cli/session.go`）里，防止有人顺手写进表。
 
 **3. 报错附完整清单。** 四组的未知子命令都返回 `*UsageError` 并列出全部合法名
 （req:cli-contract#cli-discovery-contract「一次报错完成自我纠正」）。
@@ -123,10 +123,10 @@ return 0**，不进命令表。
 
 | 命令 | 裸调用行为 | 锚点 |
 |---|---|---|
-| `mem` | 补 `list` | `mem.go:44-52`（注释：既有高频捷径） |
-| `snapshot` | 补 `list` | `misc.go:374-377` |
-| `session` | 打组帮助 | `session.go:63-67` |
-| `task` | **保持 `UsageError`** | `task.go:26-28` |
+| `mem` | 补 `list` | `core/internal/cli/mem.go`（注释：既有高频捷径） |
+| `snapshot` | 补 `list` | `core/internal/cli/misc.go` |
+| `session` | 打组帮助 | `core/internal/cli/session.go` |
+| `task` | **保持 `UsageError`** | `core/internal/cli/task.go` |
 
 `help_test.go` 的 `TestBareGroupStaysUsageError` 只对 `task` 断言这一点，另三个
 各由 `TestSessionHelpPathAlignedWithGroups` 等单独覆盖。
@@ -144,7 +144,7 @@ return 0**，不进命令表。
 | 同上、但落在**子命令函数**里 | 同上 | `task list-archive` / `session record` |
 | 子命令组 switch | `case "help", "-h", "--help"` | `task` / `snapshot` |
 | 裸调用 + 令牌合并 | `case "", "help", "-h", "--help"` | `session`（`""` 也打帮助） |
-| 先于 `parseArgs` 的裸检查 | `rest[0] == "help" \|\| "-h" \|\| "--help"` | `hook-claude`（`cli.go:101`） |
+| 先于 `parseArgs` 的裸检查 | `rest[0] == "help" \|\| "-h" \|\| "--help"` | `hook-claude`（`core/internal/cli/cli.go`） |
 | `parseFlagSet` | `flag.ErrHelp` → `silentExit{0}` + 裸 `help` 兜底 | `upgrade` / `platforms` / `workflow` |
 
 **三条硬约束**（`help_test.go` 的 `TestEveryCommandShortCircuitsHelp` 与
@@ -170,7 +170,7 @@ return 0**，不进命令表。
 ### `hook-serve` 的帮助必须说清三件事
 
 它是**宿主 popen 的 IPC 子进程**、帧协议走 **stdin/stdout**、**人直接跑通常只会
-零输出**（没有请求就什么都没有，不是坏了）。见 `hookserve.go:82`。
+零输出**（没有请求就什么都没有，不是坏了）。见 `core/internal/cli/hookserve.go` 的 `App.hookServeHelp`。
 
 **进程形态不能说反**：每次调用现开一个进程、发一帧、读一帧、随即终止，**不做
 逐轮复用**（req:architecture#injection-bridge-process-shape）。根帮助现写
@@ -180,7 +180,7 @@ return 0**，不进命令表。
 
 ## 根帮助 {#root-help}
 
-`rootHelpText`（`cli.go:178`）是根帮助原文，样式器 `ui.StyleHelp` 以它为唯一
+`rootHelpText`（`core/internal/cli/cli.go`）是根帮助原文，样式器 `ui.StyleHelp` 以它为唯一
 输入——内容只改这个常量，样式器不动。
 
 三个必须结构性保证的点，各由测试锁住：
@@ -197,20 +197,20 @@ return 0**，不进命令表。
 ### `context --mode` 的取值校验
 
 取值：`default` / `stable` / `volatile` / `split` / `record` / `packages` /
-`phase`，**唯一定义在 `sessionModes` 表**（`cli/context.go:165`）。合法值清单与
+`phase`，**唯一定义在 `sessionModes` 表**（`core/internal/cli/context.go`）。合法值清单与
 渲染分发读同一张表，不存在「加了 mode 却没进报错清单」的盲区。
 
 CLI 路径对未知值返 `UsageError`（退出码 2）并列出全部合法值，校验点落在
-`requireRepo` **之前**（`context.go:31-33`）。渲染层仍保留 default 兜底，供
+`requireRepo` **之前**（`core/internal/cli/context.go` 的 `App.cmdContext`）。渲染层仍保留 default 兜底，供
 hook-serve 桥使用——它直调 `localSessionContext`、不经 CLI 校验（分工见
 req:backend/injection-chain#modes-and-blocks）。
 
-`context compile` 恒输出**单行** JSON（`context.go:287` 用 `json.Marshal`）——
+`context compile` 恒输出**单行** JSON（`core/internal/cli/context.go` 的 `App.cmdContextCompile` 用 `json.Marshal`）——
 扩展按「读一行解析一行」消费。
 
 ### `snapshot --full` 的声明面大于消费面
 
-`parseArgs(args, "json", "full")`（`misc.go:384`）对**全部** snapshot 子命令声明
-了 `--full`，但**只有 `show` 分支消费**（`misc.go:469`）。`list --full` /
+`parseArgs(args, "json", "full")`（`core/internal/cli/misc.go` 的 `App.cmdSnapshot`）对**全部** snapshot 子命令声明
+了 `--full`，但**只有 `show` 分支消费**（`core/internal/cli/misc.go` 的 `App.cmdSnapshot`）。`list --full` /
 `diff --full` 静默无效。记录在
 req:backend/cli-command-surface#open-questions，不在此裁决。

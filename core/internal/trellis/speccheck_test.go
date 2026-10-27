@@ -660,6 +660,54 @@ func TestDuplicateAnchorsReported(t *testing.T) {
 	}
 }
 
+// 裸行号闸门（req:spec-assertion#spec-assertion-noline）：正文反引号内的 `*.go:N` 报为
+// line-anchor，**警告级不计退出码**。
+//
+// 正向（必须报）覆盖三种行号锚形态；反向（不得报）覆盖围栏内的代码片段——围栏里是
+// 引用它的原文，逐行改它的行号没有意义，报它只会制造一片假警告。
+func TestLineAnchorDetection(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/lineanchor.md",
+		"# 行号引用\n\n"+
+			"单行见 `core/internal/ipc/frame.go:24`，区间见 `a.go:10-12`，表见 `b.go:139/152`。\n"+
+			"围栏里的原文不算：\n\n"+
+			"```go\n// 见 frame.go:24\n```\n"+
+			"非行号形态不算：`frame.go` 与 `frame.go:x`。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []RefProblem
+	for _, p := range problems {
+		if p.Kind == RefKindLineAnchor {
+			got = append(got, p)
+		}
+	}
+	want := []string{"core/internal/ipc/frame.go:24", "a.go:10-12", "b.go:139/152"}
+	if len(got) != len(want) {
+		t.Fatalf("应只报 %d 条 line-anchor，实际 %d 条: %+v", len(want), len(got), got)
+	}
+	for i, ref := range want {
+		if got[i].Ref != ref {
+			t.Errorf("第 %d 条应为 %q，实际 %q", i, ref, got[i].Ref)
+		}
+		// 警告级：不计退出码，必须被 IsExampleRef 认作可豁免。
+		if !IsExampleRef(got[i]) {
+			t.Errorf("line-anchor 必须计入警告级（IsExampleRef），否则退出码会被它打红: %+v", got[i])
+		}
+		// 处置必须可执行：只说「行号不好」而不说改什么，读者只能自己发明写法。
+		for _, sub := range []string{"符号", "has-symbol"} {
+			if !strings.Contains(got[i].Message, sub) {
+				t.Errorf("message 必须指明替代写法（缺 %q）: %q", sub, got[i].Message)
+			}
+		}
+		if got[i].Line <= 0 {
+			t.Errorf("必须能定位到行，实际 line=%d", got[i].Line)
+		}
+	}
+}
+
 // 退役块体积预算（req:spec-health#retired-budget）：超阈值报警告级问题，不计退出码。
 //
 // 负例优先：**误报比漏报更贵**——一条「该清了」的假警报会让整个信号失去可信度。

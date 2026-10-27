@@ -79,6 +79,12 @@ const (
 	// **警告级，不计退出码**：刚退役一个大块是合法的瞬态，做成真错误会逼人「为了转绿而删正文」。
 	// 这条只回答「这个文件的历史沉积是不是该清了」。
 	RefKindRetiredBudget = "retired-budget"
+	// RefKindLineAnchor 是反引号里 `*.go:N` 形态的裸行号引用（req:spec-assertion#spec-assertion-noline）。
+	//
+	// **警告级，不计退出码**：规则上线时存量可能还有残留，做成阻断会让门禁恒红；
+	// 恒红的门禁训练所有人忽略它。它报的是「这条引用会用错的方式腐化」——
+	// 行号偏一行、指到隔壁函数、指向已删符号都不会有任何输出。
+	RefKindLineAnchor = "line-anchor"
 )
 
 // retiredBudgetPercent 是单文件退役块行数的容忍比例（req:spec-health#retired-budget）。
@@ -90,11 +96,15 @@ const retiredBudgetPercent = 10
 // IsExampleRef 报告一条问题是否属于「示例」类别。它是退出码的唯一判据入口：
 // CLI 只对真错误返回非零，示例继续出现在输出里供审计。
 //
-// `retired-budget` 与 `path-example` 同为**警告级**：都逐条输出、都不计退出码。
-// 但它们是两个不同的桶——示例说「解析不出是应该的」，预算说「这份文件该清了」。
-// 汇总行按 IsExampleRef 分桶，故这里两个都算进去；断言判假、锚点重复是真错误，不算。
+// `retired-budget` 与 `line-anchor` 同 `path-example` 一样是**警告级**：都逐条输出、都不计退出码。
+// 但它们是不同的桶——示例说「解析不出是应该的」，预算说「这份文件该清了」，行号说
+// 「这条引用的定位手段会静默腐化」。汇总行按 IsExampleRef 分桶，故这里三个都算进去；
+// 断言判假、锚点重复是真错误，不算。
+//
+// 把警告级一律挂在这个入口上，而不是另开一个「警告」判断：CLI、闸门测试、审计脚本
+// 都已经只认这一个函数，第二个入口迟早与它给出互相矛盾的结论。
 func IsExampleRef(p RefProblem) bool {
-	return p.Kind == RefKindPathExample || p.Kind == RefKindRetiredBudget
+	return p.Kind == RefKindPathExample || p.Kind == RefKindRetiredBudget || p.Kind == RefKindLineAnchor
 }
 
 // RefProblem 是一条悬空引用。Line 为 1 基行号，0 表示无法定位到行
@@ -155,6 +165,10 @@ var (
 	lineAnchorRe = regexp.MustCompile(`^\d+(?:[/-]\d+)*$`)
 	// 标题行上的锚点声明 `{#slug}`，供重复声明检测逐行抽取。
 	headingAnchorRe = regexp.MustCompile(`\{#([a-z0-9-]+)\}`)
+	// 反引号 token 里的 `*.go:<行号锚>` 形态：path 段不含空白、反引号与括号，行号锚
+	// 沿用 lineAnchorRe 的口径（N / N-M / N/M）。只认 `.go`：其它语言没有对应的
+	// 「文件 + 符号」迁移目标，扩进来只是凭空造新误报。
+	bareLineAnchorRe = regexp.MustCompile(`^(.+\.go):(\d+(?:[/-]\d+)*)$`)
 )
 
 // goStdlibTop 是 Go 标准库的一级包名。
@@ -292,6 +306,9 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 	// 独立一趟；断言判假是新 kind，IsExampleRef 不豁免它，退出码逻辑不变。
 	assertProblems, _ := collectAssertions(repoRoot, specs)
 	problems = append(problems, assertProblems...)
+
+	// 裸行号引用（req:spec-assertion#spec-assertion-noline）：警告级，IsExampleRef 需认它。
+	problems = append(problems, checkLineAnchors(specs)...)
 
 	sort.Slice(problems, func(i, j int) bool {
 		if problems[i].SpecPath != problems[j].SpecPath {
@@ -705,6 +722,50 @@ func RetiredBlockLines(content string) int {
 	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
 	retired, _ := retiredBlockLines(lines)
 	return retired
+}
+
+// checkLineAnchors 报告规格正文里反引号内的 `*.go:N` 裸行号引用
+// （req:spec-assertion#spec-assertion-noline）。
+//
+// 为什么它值得一类独立的问题而不是并进 path-ref：path-ref 问的是「这个文件在不在」，
+// `file.go:12` 的基路径通常存在，于是行号部分**从来没被任何人看过**——行号偏一行、
+// 指到隔壁函数、指到已删的符号，全部静默通过。判据④甚至把它归成 path-example 明确放过。
+// 这条不判断行号对不对（判断不出稳定意义），只报「这里用了行号」。
+//
+// 只扫反引号内：围栏里的代码片段是引用它的原文，逐行改它的行号没有意义，反而会把
+// 一大片合法示例变成警告；正文反引号是规格自己的定位手段，正是要管的那一面。
+//
+// **警告级**：存量可能仍有残留，做成真错误会让门禁恒红，而恒红的门禁训练所有人忽略它。
+func checkLineAnchors(specs []SpecFile) []RefProblem {
+	problems := []RefProblem{}
+	for _, sf := range specs {
+		if isGateExcluded(sf.Path) {
+			continue
+		}
+		inFence := false
+		for i, raw := range strings.Split(sf.Content, "\n") {
+			line := strings.TrimSpace(raw)
+			if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+				inFence = !inFence
+				continue
+			}
+			if inFence {
+				continue
+			}
+			for _, m := range backtickRe.FindAllStringSubmatch(line, -1) {
+				tok := strings.TrimSpace(m[1])
+				if !bareLineAnchorRe.MatchString(tok) {
+					continue
+				}
+				problems = append(problems, RefProblem{
+					SpecPath: sf.Path, Line: i + 1, Kind: RefKindLineAnchor, Ref: tok,
+					Message: "裸行号引用：行号不是稳定的定位手段（改一行代码就会指错且没有任何输出），" +
+						"请改为「文件 + 符号」——正文写符号名，需要机器判定时用 `has-symbol` 断言",
+				})
+			}
+		}
+	}
+	return problems
 }
 
 // pathTokensInLine 抽出一行里值得做存在性检查的路径 token。

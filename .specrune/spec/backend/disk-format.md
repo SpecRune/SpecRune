@@ -120,7 +120,7 @@ title: 会话记录存储改造
 
 | 占位符 | 语义 | 处理 | 计数 |
 |---|---|---|---|
-| `{task}` | 待填槽位 | 逐轮渲染填成 `in.TaskID`（`trellis/workflow.go:442`，req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。**`TaskID` 为空时保留槽位原文** | native **6**、tdd **4**、安装副本 **6**，共 16 处。**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` 不含槽位（`TestSlotlessBlocksRenderUnchanged` 钉住） |
+| `{task}` | 待填槽位 | 逐轮渲染填成 `in.TaskID`（`core/internal/trellis/workflow.go`，req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。**`TaskID` 为空时保留槽位原文** | native **6**、tdd **4**、安装副本 **6**，共 16 处。**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` 不含槽位（`TestSlotlessBlocksRenderUnchanged` 钉住） |
 | `<task>` | 命令示例里的读法 | **不填** | 安装副本 6 行共 7 处。模板侧另有 `scaffold.go` 与 `workflowtemplates.go` 各 6 处 |
 
 **`<task>` 不填的理由**：填了就是改写**交付给模型的命令原文**，与「输出格式逐字一致」
@@ -136,7 +136,7 @@ title: 会话记录存储改造
 
 ## `task.json` 键集 {#task-json-keys}
 
-`CreateTask`（`store.go:369`）写入的初始键集：
+`CreateTask`（`core/internal/trellis/store.go` 的 `CreateResult`）写入的初始键集：
 
 | 键 | 初始值 | 说明 |
 |---|---|---|
@@ -145,7 +145,7 @@ title: 会话记录存储改造
 | `description` | `--description` | 必填，纯空白视为空，缺失拒绝创建 |
 | `status` | `"planning"` | 写入口白名单：`planning` / `in_progress` / `completed` / `canceled`（req:task-set-status-pathway#set-status-contract）。`done` 已从**写入口**删除，读侧仍认（老仓库兼容） |
 | `dev_type` / `scope` / `branch` / `commit` / `pr_url` / `parent` | `null` | 上游字段占位 |
-| `worktree_path` | `null` | 任务开工时所在的 linked worktree 根**绝对路径**（req:sessions-memory#task-worktree-path-record）。`start` 在 linked worktree 内且该键为空时写入；主检出内保持 `null`；**非空时绝不覆盖**；写失败不阻断 `start`，走 `Warnings`。判定与写入在 `recordStartState`（`store.go:747`），与分支同一次读写 |
+| `worktree_path` | `null` | 任务开工时所在的 linked worktree 根**绝对路径**（req:sessions-memory#task-worktree-path-record）。`start` 在 linked worktree 内且该键为空时写入；主检出内保持 `null`；**非空时绝不覆盖**；写失败不阻断 `start`，走 `Warnings`。判定与写入在 `recordStartState`（`core/internal/trellis/store.go`），与分支同一次读写 |
 | `package` | 包名或 `null` | |
 | `priority` | `P2` 缺省 | |
 | `creator` / `assignee` | 开发者身份 | |
@@ -187,7 +187,7 @@ title: 会话记录存储改造
 
 - 归档是**整目录搬移**到 `archive/<YYYY-MM>/`，**不新增任何键**。
 - **但 task.json 会被写**：任务不是 `canceled` 时写 `status=completed`，并**仅当
-  `completedAt` 缺失时**补当天（`ArchiveTask`，`store.go:929`）。两个判据各答一件事：状态判据是
+  `completedAt` 缺失时**补当天（`ArchiveTask`，`core/internal/trellis/store.go` 的 `FinishTask`）。两个判据各答一件事：状态判据是
   「**不等于 `canceled`**」，不是「status 属于 planning / in_progress 的白名单」——req:injection-chain#task-state-machine-binding
   允许任意字符串作 status，`blocked` 这类自定义态同样是在手工作；日期判据是 `completionDateMissing`。
   **日期判据不走 `IsUnboundStatus`**：该谓词已收窄为仅 `canceled`，用它会把「首次完成日期不可变」丢掉。
@@ -238,10 +238,10 @@ title: 会话记录存储改造
 自有命名空间，与上游数据物理隔离；整目录可删并自动重建。
 
 - 一份快照一个 `<id>.json`（`id` 时间可排序），外加轻量索引文件。路径由
-  `snapshotsDir()` / `snapshotIndexPath()`（`snapshot.go:146` / `:154`）拼出（运行期产物，
+  `snapshotsDir()` / `snapshotIndexPath()`（`core/internal/trellis/snapshot.go` / `:154`）拼出（运行期产物，
   `path-ref` 因此**不引用那条路径**：整个快照目录被 gitignore 排除）。
 - **保留上限**：索引条目 `MaxSnapshotIndex = 50`、磁盘文件 `MaxSnapshotFiles = 50`
-  （`snapshot.go:40` / `:42`）。索引格式版本 `SnapshotIndexVersion = 1`。
+  （`core/internal/trellis/snapshot.go` 的 `MaxSnapshotIndex` / `:42`）。索引格式版本 `SnapshotIndexVersion = 1`。
 - **`SnapshotMeta` 键**：`id`、`kind`（`subagent`∨`session`，旧记录缺失按 subagent 处理）、
   `repoRoot`、`taskRef`、`taskName`、`agent`、`contextKey`、`createdAt`、`bytes`、
   `entryCount`、`droppedCount`、`stable`、`hash`（注入块 sha256）。
