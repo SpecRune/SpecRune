@@ -1,0 +1,32 @@
+{
+  "id": "spec-rot-prevention",
+  "name": "spec-rot-prevention",
+  "title": "spec 防腐化与自愈：面向下游项目的机制",
+  "description": "让 specrune 作为 spec 管理工具，在任意项目中防止 spec 腐化并具备自愈能力：从模板层内建防腐化形态，到工具层提供腐化检测与修复。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-10-27",
+  "completedAt": "2026-10-27",
+  "branch": "feature/spec-rot-prevention",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "10-27-spec-rot-templates",
+    "10-27-spec-rot-detect",
+    "10-27-spec-rot-skill-refs",
+    "10-27-spec-rot-autofix"
+  ],
+  "parent": null,
+  "decompose_reason": "四块可独立验收且有序：模板层（下游起步即有护栏）→ 检测层（检查越过 Go 边界）→ skill 层（语言指南与形态契约对齐）→ 自愈层（依赖检测结果，需 git 证据）。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

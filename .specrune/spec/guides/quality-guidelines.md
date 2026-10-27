@@ -34,12 +34,12 @@
 
 | 事实 | 锚点 |
 |---|---|
-| `.github/workflows/ci.yml` 在 **`pull_request` 与 `push: branches: [master]`** 两个事件上触发 | `ci.yml:13-19` |
-| `.github/workflows/release.yml` 只在 `push` 到 `v*` tag 触发 | `release.yml:11-14` |
+| `.github/workflows/ci.yml` 在 **`pull_request` 与 `push: branches: [master]`** 两个事件上触发 | `.github/workflows/ci.yml` 的 `on` 段 |
+| `.github/workflows/release.yml` 只在 `push` 到 `v*` tag 触发 | `.github/workflows/release.yml` 的 `on` 段 |
 | Go 工具链**单一来源是 `core/go.mod`**，两个工作流都用 `go-version-file` | `core/go.mod`；两处 `setup-go` 步 |
-| `golangci-lint` 在 CI **钉死 v2.14.0**（官方安装脚本，不走 `golangci-lint-action`） | `ci.yml:54-61` |
+| `golangci-lint` 在 CI **钉死 v2.14.0**（官方安装脚本，不走 `golangci-lint-action`） | `.github/workflows/ci.yml` 的「安装 golangci-lint」步 |
 | 发布工作流**必须 `fetch-depth: 0`**（`git describe --tags` 要完整 tag 历史） | 该工作流的 checkout 步 |
-| CI 三步：`task test` → 装 lint → `task lint` → `task build` | `ci.yml:49` / `:63` / `:68` |
+| CI 三步：`task test` → 装 lint → `task lint` → `task build` | `.github/workflows/ci.yml` 的「测试」/「静态检查」/「构建本机平台二进制」三个 step |
 
 **`push: branches: [master]` 只让红测试「看得见」，不是「拦得住」。** 两点必须一并记住：
 
@@ -83,7 +83,7 @@ slicescontains、errorsastype、newexpr 等，全集见 `go tool fix help`）。
 - **linter 集合 = v2 默认 `standard`**：errcheck / govet / ineffassign / staticcheck / unused。
   `core/.golangci.yml` 只做两件事：豁免打印调用、关掉会截断告警的去重上限。除这两条外**不钉任何
   东西**——要加规则先改本节。
-- **`max-same-issues` 与 `max-issues-per-linter` 必须都为 0**（`.golangci.yml:17-18`）：默认值分别
+- **`max-same-issues` 与 `max-issues-per-linter` 必须都为 0**（`.golangci.yml` 的 `issues` 段）：默认值分别
   是 3 与 50，同一类告警只吐 3 条、单 linter 最多 50 条——实测 268 条 errcheck 只显示出 12 条，
   「看着快修完了」是截断造成的错觉。**两个键都影响可见告警的条数，只关一个仍然截断。**
 - **必须带 `./...`、必须在 `core/` 下跑**（module 边界见 req:backend/directory-structure）。

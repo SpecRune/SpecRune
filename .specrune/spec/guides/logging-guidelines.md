@@ -32,9 +32,9 @@
 `SPECRUNE_PLUGIN_DEBUG=1` 时，桥把关键节点打到宿主 stderr，**这是注入链唯一的观测口**
 （req:cli-contract#env-contract-table）：
 
-- `trellis/piplatform/extension.ts:94` — `const DEBUG = process.env["SPECRUNE_PLUGIN_DEBUG"] === "1"`，
-  `:96` 的 `debug(msg)` 在 `:97` 统一判断开关；
-- `trellis/ocplatform/plugin.ts:290` — 同一开关，`debug()` 在 `:292`。两个宿主各持一份。
+- `trellis/piplatform/extension.ts` 的顶层 `DEBUG` 常量 — `const DEBUG = process.env["SPECRUNE_PLUGIN_DEBUG"] === "1"`，
+  同文件的 `debug(msg)` 内统一判断开关；
+- `trellis/ocplatform/plugin.ts` 的顶层 `DEBUG` 常量 — 同一开关，`debug()` 同文件。两个宿主各持一份。
 
 Go 侧**刻意不打日志**：桥是每轮对话都被拉起的短命进程，写日志文件既没有进程级的稳定路径（写路径
 只有仓库内两个命名空间，见 req:backend/directory-structure#runtime-paths），也会在用户没开开关时
@@ -53,8 +53,8 @@ Go 侧**刻意不打日志**：桥是每轮对话都被拉起的短命进程，�
 
 ### 熔断的冷却告警不经 `debug()`
 
-熔断进入冷却时额外打一条 **`process.stderr.write` 直写**的告警（pi `extension.ts:281`、
-oc `plugin.ts:242`）。冷却是用户**可感知**的行为改变——「规范注入静默降级了」用户没理由知道，但
+熔断进入冷却时额外打一条 **`process.stderr.write` 直写**的告警（pi `extension.ts` 的
+`HookBridge.noteFailure`、oc `plugin.ts` 的 `HookBridge.noteFailure`）。冷却是用户**可感知**的行为改变——「规范注入静默降级了」用户没理由知道，但
 「接下来的 30 秒不会重试」必须知道。
 
 **告警文案必须同时覆盖「启动失败」与「超时未回」两类故障**：只写「无法启动」时，超时熔断会打出一条

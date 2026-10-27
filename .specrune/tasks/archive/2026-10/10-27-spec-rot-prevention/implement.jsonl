@@ -1,0 +1,3 @@
+{"file":".specrune/spec/spec-assertion.md","reason":"断言体系：has-count / has-symbol / line-anchor 的语法与求值，防腐化机制的基础"}
+{"file":".specrune/spec/consistency.md","reason":"specs --check 六类检查、扫描面与退出码分桶"}
+{"file":".specrune/spec/backend/workflow-templates.md","reason":"工作流模板生成与哈希刷新，init 产物的形态权威"}

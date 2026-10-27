@@ -350,7 +350,7 @@ desktop>/cordis.patch.yml` 的标记包围受管块，指向中立目录绝对�
 
 ### 派发契约 {#dsh-dispatch-contract}
 
-- **provider.start 是工具路径的必选方法**（`dsh-subagent/lib/index.js:3129`
+- **provider.start 是工具路径的必选方法**（`dsh-subagent/lib/index.js` 的 `provider.start`
   直调；只实现 prepareContinuable 的是 continuable 路径，工具派发得到
   `TypeError`）。start 编译种子后委托官方 `startInProcessRun(request,
   {seed})`——裸包名 import 从项目目录不可达，按 Electron 约定

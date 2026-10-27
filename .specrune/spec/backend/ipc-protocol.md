@@ -219,11 +219,11 @@ Content-Length: <n>\r\n\r\n<payload>
 
 | 数字 | 值 | pi | OpenCode |
 |---|---|---|---|
-| `BRIDGE_FALLBACK_MS`（宿主兜底，**不是**预算） | 1500ms | `extension.ts:55` | `plugin.ts:98` |
-| `MAX_SPAWN_FAILURES`（熔断阈值） | 3 | `extension.ts:109` | `plugin.ts:42` |
-| `RETRY_COOLDOWN_MS`（冷却） | 30000ms | `extension.ts:110` | `plugin.ts:43` |
-| 有界微缓存容量 | **16** vs **64** | `CACHE_LIMIT` `:1037` | `SUBAGENT_CACHE_LIMIT` `:345` |
-| 淘汰策略 | — | `boundedSet` 命中先 `delete` 再 `set`，超限弹**队首**（Map 插入序），**命中项不重排**——名义 LRU、实为 FIFO（`:1041`） | `cacheSubagentFlag` 满了就删**队首一条**然后照写（`:347`），不重排命中项。`:302` 注释原话：「上限 64 条：只为防长会话无界增长，**LRU 不做**」 |
+| `BRIDGE_FALLBACK_MS`（宿主兜底，**不是**预算） | 1500ms | `extension.ts` 的 `BRIDGE_FALLBACK_MS` | `plugin.ts` 的 `BRIDGE_FALLBACK_MS` |
+| `MAX_SPAWN_FAILURES`（熔断阈值） | 3 | `extension.ts` 的 `MAX_SPAWN_FAILURES` | `plugin.ts` 的 `MAX_SPAWN_FAILURES` |
+| `RETRY_COOLDOWN_MS`（冷却） | 30000ms | `extension.ts` 的 `RETRY_COOLDOWN_MS` | `plugin.ts` 的 `RETRY_COOLDOWN_MS` |
+| 有界微缓存容量 | **16** vs **64** | `CACHE_LIMIT` | `SUBAGENT_CACHE_LIMIT` |
+| 淘汰策略 | — | `boundedSet` 命中先 `delete` 再 `set`，超限弹**队首**（Map 插入序），**命中项不重排**——名义 LRU、实为 FIFO | `cacheSubagentFlag` 满了就删**队首一条**然后照写，不重排命中项。`SUBAGENT_CACHE_LIMIT` 处的注释原话：「上限 64 条：只为防长会话无界增长，**LRU 不做**」 |
 
 > **口径冲突（必须分两侧写）**：req:architecture#bridge-no-cache 的「16 条 LRU」**只对 pi 侧
 > 成立**，且**连 pi 侧也不是精确 LRU**。OpenCode 侧上限是 **64** 且**刻意不做 LRU**。
@@ -234,14 +234,14 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ### 熔断计数的三条行为契约 {#breaker-contracts}
 
-熔断体是 `HookBridge` 的私有成员（pi `extension.ts:159` / oc `plugin.ts:109`），**Go 侧没有任何
+熔断体是 `HookBridge` 的私有成员（pi `extension.ts` 与 oc `plugin.ts` 的 `HookBridge.failures` / `HookBridge.cooldownUntil`），**Go 侧没有任何
 代码能观测它**——它是纯 TS 内部状态。正确性只能靠两侧各自的实现加**跨侧行为测试**保证：
 
 | 契约 | 语义 | 为什么它是行为而不是实现细节 |
 |---|---|---|
-| **超时计入熔断** | 预算到期（`BRIDGE_FALLBACK_MS`）走 `noteFailure()` | 这段预算防的正是「桥起来了但不回话」（卡死、死锁、git 挂起）。只计 spawn 失败的话这类卡死**每轮重试、永不冷却**。pi `:212`、oc `:171` |
-| **成功后清零** | 一次成功往返走 `noteSuccess()` 把 `failures` 归零 | 熔断判的是「**连续**失败」。不清零则长会话里偶发超时攒满三次就把健康桥打进冷却，而告警写着「连续 3 次」——与事实相反。pi `:242` / `:295`、oc `:200` / `:258` |
-| **告警覆盖两类故障** | 文案必须同时涵盖「启动失败」与「超时未回」 | 冷却是用户可感知的行为改变，排障第一步就是读这条告警；只写「无法启动」时超时熔断会打出一条与真实故障相反的日志。pi `:281`、oc `:242` |
+| **超时计入熔断** | 预算到期（`BRIDGE_FALLBACK_MS`）走 `noteFailure()` | 这段预算防的正是「桥起来了但不回话」（卡死、死锁、git 挂起）。只计 spawn 失败的话这类卡死**每轮重试、永不冷却**。pi / oc 的 `HookBridge` 均如此 |
+| **成功后清零** | 一次成功往返走 `noteSuccess()` 把 `failures` 归零 | 熔断判的是「**连续**失败」。不清零则长会话里偶发超时攒满三次就把健康桥打进冷却，而告警写着「连续 3 次」——与事实相反。pi / oc 的 `HookBridge.noteSuccess` |
+| **告警覆盖两类故障** | 文案必须同时涵盖「启动失败」与「超时未回」 | 冷却是用户可感知的行为改变，排障第一步就是读这条告警；只写「无法启动」时超时熔断会打出一条与真实故障相反的日志。pi `extension.ts`、oc `plugin.ts` 的 `HookBridge.noteFailure` |
 
 **这正是「不做结构合并」的兜底**：两侧桥接层仍有可观的重复（合并需改资产布局，成本高于收益），
 重复的代价是「以后改要动两处」；`core/internal/cli/bridge_parity_e2e_test.go` 对**两侧跑同一批
