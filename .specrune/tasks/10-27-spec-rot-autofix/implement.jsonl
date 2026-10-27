@@ -1,0 +1,3 @@
+{"file":".specrune/spec/consistency.md","reason":"specs --check 的输出结构（RefProblem 字段）与六类问题语义：自愈的输入"}
+{"file":".specrune/spec/spec-assertion.md","reason":"assert 围栏语义：自愈不得修改断言内容的原因"}
+{"file":".specrune/spec/cli-contract.md","reason":"CLI 命令面约定：新增命令的形态与退出码"}
