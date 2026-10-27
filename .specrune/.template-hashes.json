@@ -20,9 +20,11 @@
     ".agents/skills/specrune-spec-bootstrap/references/repository-analysis.md": "844b8685e48ee24ae558838609698eafa030641ac8ccbac068578eef6e4a4b30",
     ".agents/skills/specrune-spec-bootstrap/references/spec-writing.md": "7014ea1b8d5673a421025c6adb5e9a4bb111541575b350095113af47583d64b6",
     ".agents/skills/specrune-spec-health/SKILL.md": "1f1b56e1898c340e31685d85e0386e0011dfdf6fb2d5b3b84660433d477ad473",
-    ".agents/skills/specrune-update-spec/SKILL.md": "10b8a708c1d420de93b2f36e9794a3e8ed3050e80a76677faa5f360e188239a8",
+    ".agents/skills/specrune-update-spec/SKILL.md": "6f5ca4ed3f80c5ebf78087e00a14dcc73da399430327bcf27340a23cfc2ad02a",
     ".agents/skills/specrune-update-spec/references/code-spec-shape.md": "edd4cd875a080ef0bdef62b3aa17c26fe770cc8bc5bbf9634824ab74c78edcb8",
+    ".agents/skills/specrune-update-spec/references/go.md": "5835078e5a7bab015b87e340f4e7e2fe74a1cbbb0a08706c896c37741c0d45c1",
     ".agents/skills/specrune-update-spec/references/mem-cli.md": "dbc9512b404ea7b5ebac6329f42d9ea37e3c7b784322ee0e61d5451c56996ce7",
+    ".agents/skills/specrune-update-spec/references/typescript.md": "f20a8a46fdb1460636504ef2d3d003c9e317809ab6cbed53ad2770d58d3bb784",
     ".codex/agents/specrune_check.toml": "531e118767553f587b24656e0456852fd320c712f7b59f59b461683fdb9d9731",
     ".codex/agents/specrune_implement.toml": "d7c3b86c643163b00754223b593034701367d958c4accf2d8be2b5bcc8467c77",
     ".codex/agents/specrune_research.toml": "794efac1dd3fb963f74da0c3eeadd1f8c7d68ff95a35d5982c71cc577aefb6af",
@@ -43,7 +45,7 @@
     ".pi/prompts/specrune-start.md": "ef1f1d438815d505f0f22849d525354ea01a5bb887698b757650cd761de18b06",
     ".pi/settings.json": "9efee1247c350d0301c327ed3019bd6a0b66c34de7d2cecb6fc19bbe60999035",
     ".specrune/.gitignore": "10d86f9f2d96cb9a1ae88814d700de8b3c88a554541bbfcdfae2aed6bc997daf",
-    ".specrune/config.yaml": "9a313372ec1a449390a57b0bda6c948269fb2014bdbe1b0106869f50f26d8261",
+    ".specrune/config.yaml": "0ce9d6674057bbe55ea6ed6a806fa2ae791b1bc7a93c6b23616659231377c845",
     ".specrune/workflow.md": "802af51ace5fc8a8c82874a972547943d5230450d2ea85a50bcfbf60d91e7b68"
   }
 }
