@@ -10,8 +10,8 @@
 ## 签名 {#signatures}
 
 ```go
-// cli/cli.go
-type App struct {                       // :26
+// core/internal/cli/cli.go
+type App struct {
     Version string
     Stdout  io.Writer
     Stderr  io.Writer
@@ -22,24 +22,33 @@ type App struct {                       // :26
     uiErrEnv *ui.Env   // 惰性
 }
 
-func (a *App) ui() *ui.Env              // :41  绑 Stdout
-func (a *App) uiErr() *ui.Env           // :49  绑 Stderr
-func (a *App) Run(args []string) int    // :72  唯一的退出码决策点
+func (a *App) ui() *ui.Env              // 绑 Stdout
+func (a *App) uiErr() *ui.Env           // 绑 Stderr
+func (a *App) Run(args []string) int    // 唯一的退出码决策点
 
-type UsageError struct{ Msg string }    // :63
-type silentExit struct{ code int }      // task.go:1287，「结果已输出，只需退出码」
+type UsageError struct{ Msg string }
 
-func parseArgs(args []string, boolFlags ...string) *argSet  // :315
-func (s *argSet) flag(names ...string) string        // :397
-func (s *argSet) raw(name string) (string, bool)     // :411
-func (s *argSet) boolFlag(names ...string) bool      // :416
-func (s *argSet) multi(names ...string) []string     // :432
-func (s *argSet) arg(i int) string                   // :441
+func parseArgs(args []string, boolFlags ...string) *argSet
+func (s *argSet) flag(names ...string) string
+func (s *argSet) raw(name string) (string, bool)
+func (s *argSet) boolFlag(names ...string) bool
+func (s *argSet) multi(names ...string) []string
+func (s *argSet) arg(i int) string
 
-func (a *App) repoRoot(flags *argSet) string                     // :507
-func (a *App) repoRootFrom(explicit string) string               // :517
-func (a *App) requireRepo(flags *argSet) (string, error)         // :535
-func (a *App) printJSON(v any) error                             // :569
+func (a *App) repoRoot(flags *argSet) string
+func (a *App) repoRootFrom(explicit string) string
+func (a *App) requireRepo(flags *argSet) (string, error)
+func (a *App) printJSON(v any) error
+```
+
+**符号名即定位手段。** 上表每行左侧就是它在代码里的声明形态，按名检索即可；
+不另记行号——行号随任何一次前部插入整体失准，而 `specs --check` 对此无感
+（实测这张表曾有 11 处漂移，其中 `silentExit` 偏了 247 行）。
+
+`silentExit` 不定义在 `cli.go`，在 `core/internal/cli/task.go`——「结果已输出，只需退出码」：
+
+```go
+type silentExit struct{ code int }
 ```
 
 `internal/cli` 的非测试代码里没有任何 `os/exec`。外部命令只有 git，经
