@@ -102,8 +102,8 @@ func (a *App) lifecycleHelp(command string) {
   --dry-run              只打印删除计划，不删任何东西
   -y, --yes              明确同意，跳过确认
 
-.specrune/ 里没有备份的用户数据（规范、任务 PRD、journal）会被整棵树删掉，
-所以计划里会单列「用户数据（保留）」与未提交文件清单。想留就先提交或 stash。
+整个 .specrune/ 都会删除，包括规范、任务 PRD、会话记录及自行放入的文件，不自动备份。
+--dry-run 会列出删除计划及未提交文件；需要保留的数据请先移出，或提交/stash 后按需恢复。
 `)
 	case "ablate":
 		fmt.Fprint(a.Stdout, `specrune ablate — 临时抹掉全部痕迹（可精确还原，用于对照实验）
