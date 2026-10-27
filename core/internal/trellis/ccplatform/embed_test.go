@@ -39,7 +39,7 @@ func TestAgentsComplete(t *testing.T) {
 }
 
 // TestImplementCheckPullLadder 锁 pull 指令在位：implement / check 的正文
-// 必须教子代理自取上下文与兜底阶梯（prd D9），research 本就是 pull 式不适用。
+// 必须教子代理自取上下文与兜底阶梯（prd D9）；research 的导航自取由跨宿主一致性测试覆盖。
 func TestImplementCheckPullLadder(t *testing.T) {
 	for _, a := range Agents() {
 		if a.Name == "specrune-research.md" {

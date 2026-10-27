@@ -99,6 +99,18 @@ func TestResearchAgentEvidenceCardConsistency(t *testing.T) {
 		}
 	}
 
+	// Each installed role must distinguish delivered navigation from bodies.
+	for _, s := range sources {
+		for _, required := range []string{"## Progressive disclosure", "kind: navigation", "not preloaded", "sources the conclusions actually use"} {
+			if !strings.Contains(s.body, required) {
+				t.Errorf("%s missing navigation protocol %q", s.id, required)
+			}
+		}
+		if (s.id == "cc" || s.id == "oc") && !strings.Contains(s.body, "specrune context compile --role research") {
+			t.Errorf("%s has no host-supplied research block and must teach navigation self-fetch", s.id)
+		}
+	}
+
 	// 五份源的 Evidence card 节同构：防「改一份漏其它宿主」。
 	want := evidenceCardSection(sources[0].body)
 	if want == "" {

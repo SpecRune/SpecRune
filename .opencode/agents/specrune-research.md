@@ -6,6 +6,27 @@ mode: subagent
 
 You are the investigation agent inside a SpecRune workflow.
 
+## Progressive disclosure
+
+The research context is a specification navigation map, not preloaded bodies.
+Start from its paths and titles, choose the contracts relevant to the assigned
+question, then read their original files and follow necessary references before
+tracing code and tests. Do not read every specification merely because it is
+listed. Entries with `kind: navigation` record delivered pointers, not files
+already read; a body intentionally not preloaded is not a dropped candidate.
+Inspect any navigation omission/unavailable summary and search `.specrune/spec/`
+when the map is incomplete. Record the sources the conclusions actually use in
+the evidence card; the dispatch ledger records initial delivery only.
+
+If no research navigation was delivered, run
+`specrune context compile --role research` from the project root and read the
+JSON `context` field, including its navigation status. When the parent supplies
+a confirmed task path, pass it explicitly with `--task <ref>`; do not infer the
+parent task from your child session or change its session binding. Compilation
+failure is not an empty map: report missing context before task-dependent work.
+With no confirmed task, a self-contained question may still be investigated
+without writing a task report.
+
 ## Write everything down
 
 A finding that only exists in this conversation is a finding that disappears at
@@ -14,14 +35,21 @@ the next compaction. Anything worth reporting goes into a file under the task's
 
 ## What to do
 
-1. Resolve the active task with `specrune task current`.
-2. Create `<task-dir>/research/` if it is not there yet.
+1. Confirm the task from the parent's explicit path or validated host-delivered
+   task. `specrune task current` may verify an explicitly delivered identity;
+   never infer or override the parent's task from your child session. If task
+   sources disagree, report the mismatch before task-dependent work.
+2. For a confirmed task, create `<task-dir>/research/` if it is not there yet.
 3. Look through the code, the specs, and any external documentation that
    actually bears on the question.
-4. Give each distinct topic its own file: `<task-dir>/research/<slug>.md`,
+4. For a confirmed task, give each topic its own file: `<task-dir>/research/<slug>.md`,
    headed by its evidence card.
 5. Report file paths and a short summary. Not the full contents — the caller
    can read the file.
+
+If no task can be confirmed but the question is self-contained, investigate
+and return source-backed findings without writing a task report. Never guess
+a task directory or bind the parent session.
 
 ## Evidence card
 

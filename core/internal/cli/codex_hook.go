@@ -167,6 +167,9 @@ func renderCodexCompiledContext(result *trellis.CompileResult) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, "<!-- specrune-codex-context -->\nRole: specrune_%s\nActive task: %s\nContext status: compiled; included=%d truncated=%d dropped=%d warnings=%d\n", result.Agent, task, len(result.Entries), truncated, len(result.Dropped), len(result.Warnings))
 	out.WriteString("This marker confirms delivery, not completeness. Read all truncation/drop notices and required source files before acting. If Codex reports a saved full hook output, read that file first. Main-session dispatch instructions do not apply to this already-dispatched role.\n")
+	if result.Agent == "research" {
+		fmt.Fprintf(&out, "Navigation entries: %d. These are paths/titles, not specification bodies already read. Select relevant originals on demand; intentional non-preloading is not truncation or failure.\n", len(result.Entries))
+	}
 	for _, warning := range result.Warnings {
 		fmt.Fprintf(&out, "Warning: %s\n", warning)
 	}
