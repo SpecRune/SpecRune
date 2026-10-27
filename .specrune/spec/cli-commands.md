@@ -97,9 +97,9 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 直到 8 天后的 `fde9055` 才首次被 git 跟踪，于是把孤儿提交进了仓库。
 
 **它为什么至今没被自愈机制清掉**：机制其实**存在且完整接线**——
-`MigrationSafeFileDelete`（枚举与语义见 `manifestprune.go:132-137`）、
-分类（`updater.go:567`）、展示（`lifecycle.go:169`）、
-执行（`lifecycle.go:312`，连带 `RemoveHash` 摘清单键与 `CleanupEmptyDirs` 清空目录），
+`MigrationSafeFileDelete`（枚举与语义见 `core/internal/trellis/manifestprune.go` 的 `PruneOrphanManifestKeys`）、
+分类（`core/internal/trellis/updater.go` 的 `fileSafeToReplace`）、展示（`core/internal/cli/lifecycle.go` 的 `App.printSafeFileDeleteSummary`）、
+执行（`core/internal/cli/lifecycle.go` 的 `App.cmdUpdate`，连带 `RemoveHash` 摘清单键与 `CleanupEmptyDirs` 清空目录），
 外加 `PruneOrphanManifestKeys` 会自动剪掉无人认领的清单键。
 缺的只是**一条迁移条目**：`AllMigrations()` 里从未有过 `safe-file-delete`。
 一条为废弃文件准备的机制，从未被使用过。

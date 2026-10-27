@@ -9,19 +9,19 @@
 
 | 层 | 形态 | 退出码 | 构造 |
 |---|---|---|---|
-| 用法有误 | `*UsageError` | **2** | `usagef()`（`cli/cli.go:67`） |
-| 结果已输出 | `*silentExit` | `se.code` | `&silentExit{code}`（`cli/task.go:1287`） |
+| 用法有误 | `*UsageError` | **2** | `usagef()`（`core/internal/cli/cli.go`） |
+| 结果已输出 | `*silentExit` | `se.code` | `&silentExit{code}`（`core/internal/cli/task.go`） |
 | 执行 / 环境失败 | 其他任意 `error` | **1** | 原样 return |
 
 `Run` 用 `errors.AsType` 判定前两层。`silentExit` 的 `Error()` 只给占位串，
 **永不被打印**——它的语义是「结果已经输出过，只需要一个退出码」。
 
-**签名**：`func (a *App) Run(args []string) int`（`cli/cli.go:72`），全仓唯一的退出码
+**签名**：`func (a *App) Run(args []string) int`（`core/internal/cli/cli.go` 的 `App.Run`），全仓唯一的退出码
 决策点。判定顺序见 req:backend/cli-command-surface#exit-code-table。
 
 ### 顺序契约：用法校验必须在 `requireRepo` 之前
 
-**这不是风格偏好，是可观测的退出码差异。** `requireRepo`（`cli/cli.go:535`）在非仓库
+**这不是风格偏好，是可观测的退出码差异。** `requireRepo`（`core/internal/cli/cli.go` 的 `App.repoRootFrom`）在非仓库
 目录下返回**普通 `error`** → 退出码 1。若用法校验排在它后面，用户在仓库外敲错命令拿到
 的是「当前目录不是一个 SpecRune 项目」——**报的是环境，不是用法**，agent 会先 `cd` 再
 错一次（req:cli-contract#cli-discovery-contract）。
@@ -32,8 +32,8 @@
 | `requireRepo` 之后 | 普通 error，**退出码 1** | 先找对目录，再错一次 |
 
 **签名**：命令体固定形态——解析 flags 后立刻跑完所有 `usagef` 分支，再调
-`requireRepo`。`taskSetField`（`cli/task.go:1134`）与 `taskSetStatus`
-（`cli/task.go:1219`）是两处正确范例，注释都点明理由。
+`requireRepo`。`taskSetField`（`core/internal/cli/task.go` 的 `App.taskRename`）与 `taskSetStatus`
+（`core/internal/cli/task.go`）是两处正确范例，注释都点明理由。
 
 **测试要求**：断言点有三个，不能只挑一个——① 返回值 `errors.As` 到 `*UsageError`；
 ② `App.Run` 退出码为 2；③ 用例在 **Cwd 无 `.specrune`** 的 `App` 上跑
@@ -66,13 +66,13 @@ if err != nil {
 ```
 
 > **范围**：这条纪律只约束**新增**的用法校验。`set-branch` / `set-scope` 的取值校验
-> 仍在 `requireRepo` 之后（`cli/task.go:1145` 已注明），改它们要另一次裁决。
+> 仍在 `requireRepo` 之后（`core/internal/cli/task.go` 的 `App.taskRename` 已注明），改它们要另一次裁决。
 
 ### 另一条：输出形态不改退出码
 
 **凡有 `--json` 的命令，两侧退出码必须相同。** 完整契约见
 req:cli-contract#house-rule-exit-code 与 req:cli-contract#task-validate-contract；
-`specs --check`（`cli/context.go:342`）与 `task validate`（`cli/task.go:1054`）是范本。
+`specs --check`（`core/internal/cli/context.go` 的 `App.specsCheck`）与 `task validate`（`core/internal/cli/task.go` 的 `dashIfEmpty`）是范本。
 
 - **载荷与退出码同时正确**：只改退出码会让清单丢失，只改载荷会让闸门失效。
   `silentExit` 的「零打印」正是它安全承担这件事的前提。
@@ -90,8 +90,8 @@ var ErrMessageTooLarge = errors.New("ipc: 消息超过大小上限")   // ipc/fr
 var ErrCanceled        = errors.New("交互已取消")              // ui/prompt.go:24
 ```
 
-仅包内使用的错误用非导出形式：`mem/filter.go:42` 的 `errURI`、
-`trellis/active.go:870` 的 `errNoSessionIdentity`。`trellis/active.go:981` 的
+仅包内使用的错误用非导出形式：`core/internal/mem/filter.go` 的 `errURI`、
+`core/internal/trellis/active.go` 的 `errNoSessionIdentity`。`core/internal/trellis/active.go` 的 `ErrNoTaskRecord` 的
 `ErrNoTaskRecord` **导出但属 trellis 内部约定**，不构成跨包 API。按平台分文件时，
 不支持的平台返回明确的「不支持」错误，**不静默成功**。
 
@@ -110,7 +110,7 @@ JSON-RPC 注册表）、`ErrNotInitialized`（运行时目录探测）、`ErrUns
 > **不要写进 spec 的计数**：`%w` 的出现次数随每次重构漂移。写进 spec 的应该是命令，
 > 不是当天的结果。
 
-`errors.AsType[E]`（go 1.26+）在 `cli/cli.go:145` 用于 `silentExit` 这类私有类型判定。
+`errors.AsType[E]`（go 1.26+）在 `core/internal/cli/cli.go` 的 `App.Run` 用于 `silentExit` 这类私有类型判定。
 **它约束 `E error`**，`errors.As` 不约束——不能拿它去匹配「非 error 接口」的 target，
 `go fix` 的 `errorsastype` 会给出编译不过的建议（见
 req:backend/quality-guidelines）。
@@ -124,7 +124,7 @@ req:backend/quality-guidelines）。
 | 约束 | 形态 |
 |---|---|
 | **超时必须真正取消 I/O** | 载体是 `*os.File.SetReadDeadline`（stdio 管道）。超时即销毁子进程，**不在坏流上继续读** |
-| **预算按方法分档，档位表只在 Go 侧** | `session.context` 800ms、其余 200ms（`cli/hookserve.go:117` / `:122`）。**TS 侧不带 deadline 常数**——两个宿主共用同一座桥，预算只能有一个来源；扩展侧的 deadline 只是「等不到就降级」的兜底 |
+| **预算按方法分档，档位表只在 Go 侧** | `session.context` 800ms、其余 200ms（`core/internal/cli/hookserve.go` / `:122`）。**TS 侧不带 deadline 常数**——两个宿主共用同一座桥，预算只能有一个来源；扩展侧的 deadline 只是「等不到就降级」的兜底 |
 | **子进程不可用 → 静默降级到微缓存** | 无微缓存则跳过本轮注入。**绝不阻塞 Agent 的推理循环** |
 | **上下文获取一次往返** | 每个方法在一个**刚起的子进程**里完成「发一帧、读一帧」，随即终止（req:architecture#injection-bridge-process-shape）。每轮多付的只有约 18ms 进程启动 |
 | **降级也要留日志** | 微缓存回退、跳过注入、熔断进入冷却都留 debug 日志，不静默吞 |

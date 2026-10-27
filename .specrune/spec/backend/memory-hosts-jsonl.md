@@ -34,7 +34,7 @@
 
 ## JSONL 解析 {#jsonl-parsing}
 
-### 包头两条性质（`jsonl.go:10-21`）
+### 包头两条性质（`core/internal/mem/jsonl.go`）
 
 1. **有界内存**：256 KB 窗口推进（`jsonlChunkSize`）+ 跨块 leftover 拼接（上限
    `jsonlMaxLeftover` = 64 块，超长行重同步）。
@@ -104,7 +104,7 @@ func ReadJSONFile(file string) (any, bool)                          // :170
 
 | 测试 | 断言点 | 文件 |
 |---|---|---|
-| JSONL 分块 | 跨块多字节字符按**逐块解码**产出 2×U+FFFD（与上游一致，非 0） | `jsonl_test.go:170` `TestReadJSONLCrossChunkMultibyte` |
+| JSONL 分块 | 跨块多字节字符按**逐块解码**产出 2×U+FFFD（与上游一致，非 0） | `core/internal/mem/jsonl_test.go` `TestReadJSONLCrossChunkMultibyte` |
 | JSONL 提前停止 | 访问器返 `true` 后**不再读文件** | `jsonwire_test.go` |
 | 0x7b 快速拒绝 | 非 `{` 开头的行不进入 JSON 解析 | `jsonwire_test.go` |
 | `FindInJSONL` 上限 | `maxLines <= 0` 走默认 **200** | `jsonwire_test.go` |

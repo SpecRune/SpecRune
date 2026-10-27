@@ -174,7 +174,7 @@ func TestSpecAssertionWriteErrors(t *testing.T) {
 		{"期望次数为负",
 			specWithAssert("has-count core/a.go {task} -1"), "十进制"},
 		{"未知 kind",
-			specWithAssert("has-symbol core/a.go Foo 1"), "未知 kind"},
+			specWithAssert("has-whatever core/a.go Foo 1"), "未知 kind"},
 		{"引号字面量",
 			specWithAssert(`has-count core/a.go "{task}" 1`), "引号"},
 		{"路径为空",
@@ -330,5 +330,150 @@ func TestSpecAssertionIgnoresOtherFenceTags(t *testing.T) {
 	root := assertFixture(t, body, "core/a.go", "x {task} z\n")
 	if got := assertProblems(t, root); len(got) != 0 {
 		t.Fatalf("非 assert 标签的围栏不应被求值，实际: %+v", got)
+	}
+}
+
+// hasSymbolFixture 造一个含多种声明形态的 Go 目标文件：顶层函数、带方法的结构体、
+// 类型、多名字 var/const，以及「方法名只在别的接收者上」这个极易被数错的负例。
+const hasSymbolFixture = `package a
+
+// Foo 只出现在注释里，不是声明。
+var _ = "Foo"
+
+type Recv struct{}
+
+func Foo() {}
+
+func (r *Recv) Method() {}
+
+func (Recv) Other() {}
+
+func (o Recv) Plain() {}
+
+const (
+	alpha = 1
+	beta  = 2
+)
+
+var x, y int
+`
+
+// 符号存在 → 判真。这是全部负向用例的地基：它不成立时，「符号不存在」的用例
+// 分不清是判假在报还是恒红。
+func TestSpecAssertionHasSymbolPasses(t *testing.T) {
+	root := assertFixture(t, specWithAssert(
+		"has-symbol core/a.go Foo 1",
+		"has-symbol core/a.go Recv 1",
+		"has-symbol core/a.go alpha 1",
+		"has-symbol core/a.go beta 1",
+		"has-symbol core/a.go x 1",
+		"has-symbol core/a.go y 1",
+	), "core/a.go", hasSymbolFixture)
+	if got := assertProblems(t, root); len(got) != 0 {
+		t.Fatalf("符号存在时不应报问题，实际: %+v", got)
+	}
+}
+
+// 符号不存在 → 判假，且 message 同时含**符号名、目标路径与两个数字**。
+// 一条规格里常有多个符号断言，只说数字时读者还得回头数第几行。
+func TestSpecAssertionHasSymbolAbsentIsRefuted(t *testing.T) {
+	root := assertFixture(t, specWithAssert("has-symbol core/a.go Ghost 1"),
+		"core/a.go", hasSymbolFixture)
+	got := assertProblems(t, root)
+	if len(got) != 1 {
+		t.Fatalf("符号不存在应报 1 条，实际 %d 条: %+v", len(got), got)
+	}
+	if got[0].Kind != RefKindAssertion {
+		t.Errorf("Kind 应为 %s，实际 %q", RefKindAssertion, got[0].Kind)
+	}
+	if IsExampleRef(got[0]) {
+		t.Errorf("符号判假不得归为示例（否则退出码 0，守护形同不存在）: %+v", got[0])
+	}
+	for _, want := range []string{"Ghost", "core/a.go", "实得 0", "断言 1"} {
+		if !strings.Contains(got[0].Message, want) {
+			t.Errorf("Message 必须含 %q，实际 %q", want, got[0].Message)
+		}
+	}
+}
+
+// 方法按 `Recv.Method` 计：同名方法挂在别的接收者上是**另一个符号**。
+// 这条守的是「正则数方法名」那条错路——它会给出 A.Foo 与 B.Foo 合并后的次数。
+func TestSpecAssertionHasSymbolMethodIsReceiverQualified(t *testing.T) {
+	root := assertFixture(t, specWithAssert(
+		"has-symbol core/a.go Recv.Method 1", // 指针接收者也归到类型名下
+		"has-symbol core/a.go Recv.Other 1",
+		"has-symbol core/a.go Recv.Plain 1",
+		// 裸写方法名不命中：它不是顶层声明名。
+		"has-symbol core/a.go Method 0",
+	), "core/a.go", hasSymbolFixture)
+	if got := assertProblems(t, root); len(got) != 0 {
+		t.Fatalf("接收者限定名应能命中且裸方法名不计，实际: %+v", got)
+	}
+	// 反向：把方法记到别的接收者上是判假，不是命中。
+	bad := assertFixture(t, specWithAssert("has-symbol core/a.go Other.Method 1"),
+		"core/a.go", hasSymbolFixture)
+	got := assertProblems(t, bad)
+	if len(got) != 1 {
+		t.Fatalf("错误的接收者限定名应判假 1 条，实际 %d 条: %+v", len(got), got)
+	}
+}
+
+// 目标文件不存在 = 退出 1（与 has-count 同一前置），且报的是「文件不存在」而非判假——
+// 两种情形的处置相同，但输出必须能区分，否则读者分不清「改错路径」与「改错符号」。
+func TestSpecAssertionHasSymbolMissingTarget(t *testing.T) {
+	root := assertFixture(t, specWithAssert("has-symbol core/ghost.go Foo 1"), "", "")
+	got := assertProblems(t, root)
+	if len(got) != 1 {
+		t.Fatalf("目标缺失应报 1 条，实际 %d 条: %+v", len(got), got)
+	}
+	if !strings.Contains(got[0].Message, "不存在") {
+		t.Errorf("目标缺失的报错应说明文件不存在，实际 %q", got[0].Message)
+	}
+	if IsExampleRef(got[0]) {
+		t.Errorf("目标缺失不得归为示例: %+v", got[0])
+	}
+}
+
+// 符号存在但重数不符 = 判假，且两个数字都在。断言 2 而实际 1 是「加了一个同名声明」
+// 或「删了一个」的现场，与「符号整个没了」必须给出同族的输出。
+func TestSpecAssertionHasSymbolCountMismatch(t *testing.T) {
+	root := assertFixture(t, specWithAssert("has-symbol core/a.go Foo 2"),
+		"core/a.go", hasSymbolFixture)
+	got := assertProblems(t, root)
+	if len(got) != 1 {
+		t.Fatalf("重数不符应报 1 条，实际 %d 条: %+v", len(got), got)
+	}
+	for _, want := range []string{"Foo", "实得 1", "断言 2"} {
+		if !strings.Contains(got[0].Message, want) {
+			t.Errorf("Message 必须含 %q，实际 %q", want, got[0].Message)
+		}
+	}
+}
+
+// 目标解析不出 Go 源码 → 报错而非跳过。跳过等于把「路径指错」的断言变成绿灯，
+// 与未知 kind 同族的失败形态：守护看起来在、实际不存在。
+func TestSpecAssertionHasSymbolUnparsableTargetIsReported(t *testing.T) {
+	root := assertFixture(t, specWithAssert("has-symbol core/a.json Foo 1"),
+		"core/a.json", `{"Foo": 1}`)
+	got := assertProblems(t, root)
+	if len(got) != 1 {
+		t.Fatalf("解析不出应报 1 条，实际 %d 条: %+v", len(got), got)
+	}
+	if !strings.Contains(got[0].Message, "解析") {
+		t.Errorf("报错应说明解析失败，实际 %q", got[0].Message)
+	}
+	if IsExampleRef(got[0]) {
+		t.Errorf("解析失败不得归为示例: %+v", got[0])
+	}
+}
+
+// has-symbol 也进断言分母：审计「断言被批量删除」数的是全部 kind。
+func TestCountSpecAssertionsCountsHasSymbol(t *testing.T) {
+	root := assertFixture(t, specWithAssert(
+		"has-count core/a.go package 1",
+		"has-symbol core/a.go Foo 1",
+	), "core/a.go", hasSymbolFixture)
+	if got := CountSpecAssertions(root); got != 2 {
+		t.Fatalf("两种 kind 都应计入断言总数，实际 %d", got)
 	}
 }

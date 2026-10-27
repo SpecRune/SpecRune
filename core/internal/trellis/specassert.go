@@ -2,6 +2,9 @@ package trellis
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -22,6 +25,11 @@ const assertionFields = 4
 
 // assertionKindHasCount 是首版唯一实现的 kind（req:spec-assertion#spec-assertion-limits）。
 const assertionKindHasCount = "has-count"
+
+// assertionKindHasSymbol 断言「某 Go 文件里以这个名字声明了几次」
+// （req:spec-assertion#spec-assertion-symbol）。它取代行号型断言：符号名是稳定定位手段，
+// 改名/挪行都会判假，而行号只会静默指向隔壁函数。
+const assertionKindHasSymbol = "has-symbol"
 
 // assertion 是围栏里解析出的一条断言。Line 为规格文件内的 1 基行号。
 type assertion struct {
@@ -195,8 +203,15 @@ func parseAssertionLine(raw string) (assertion, string) {
 	a.Kind, a.Path, a.Literal = fields[0], fields[1], fields[2]
 	// **未知 kind 必须报错而非跳过**：跳过的后果是「守护看起来在、实际不存在且
 	// 退出 0」，是最坏的失败形态。kind 是开集，新增 kind 只加分支不改旧语义。
-	if a.Kind != assertionKindHasCount {
-		return assertion{}, fmt.Sprintf("未知 kind %q（首版只实现 %s）", a.Kind, assertionKindHasCount)
+	//
+	// 两个 kind 共用第三、四字段的词法（都是「一个非空 token + 十进制 want」），
+	// 只有第三字段的语义不同；分派放在这一层而不是各写一份词法，是因为复制出去的
+	// 那份迟早与这里漂移——漂移的表现正是「某个 kind 的写法错误不再报」。
+	switch a.Kind {
+	case assertionKindHasCount, assertionKindHasSymbol:
+	default:
+		return assertion{}, fmt.Sprintf("未知 kind %q（已实现 %s / %s）",
+			a.Kind, assertionKindHasCount, assertionKindHasSymbol)
 	}
 	if a.Path == "" {
 		return assertion{}, "目标路径为空"
@@ -224,8 +239,10 @@ func isDecimalCount(s string) bool {
 	return true
 }
 
-// evaluateAssertion 求值一条断言：目标文件的全部字节里，字面量出现 got 次。
-// 相等返回 nil，否则返回一条 RefKindAssertion 问题。
+// evaluateAssertion 按 kind 分派求值，返回 nil 表示判真。
+//
+// 两种 kind 共用「目标必须是普通文件」这道前置：它们都是对**代码事实**的判定，目标缺失
+// 与字面量为假同属「判定为假」，不套用 path-example（req:spec-assertion#spec-assertion-errors）。
 func evaluateAssertion(repoRoot string, a assertion, specPath string) *RefProblem {
 	abs := filepath.Join(repoRoot, filepath.FromSlash(a.Path))
 	// 目标不存在 / 不是普通文件 = 退出 1（req:spec-assertion#spec-assertion-errors）：
@@ -246,16 +263,107 @@ func evaluateAssertion(repoRoot string, a assertion, specPath string) *RefProble
 			Message: fmt.Sprintf("断言的目标文件读不出: %v", err),
 		}
 	}
-	// strings.Count 数的是**非重叠**出现次数，正是契约口径。
-	got := strings.Count(string(raw), a.Literal)
+	// kind 已在 parseAssertionLine 里分派过；这里再按同一个值走求值路径，两个 kind
+	// 各自「怎么数」而不共用计数口径。
+	var got int
+	switch a.Kind {
+	case assertionKindHasSymbol:
+		got, err = countSymbolDecls(raw, a.Literal)
+		if err != nil {
+			// 解析不出源码 = 判不出，按真错误报：跳过会让一条写错了路径的断言
+			// （比如指向 JSON）静默变成绿灯。
+			return &RefProblem{
+				SpecPath: specPath, Line: a.Line, Kind: RefKindAssertion, Ref: a.Path,
+				Message: fmt.Sprintf("断言的目标解析不出 Go 源码: %v", err),
+			}
+		}
+	default:
+		// strings.Count 数的是**非重叠**出现次数，正是契约口径。
+		got = strings.Count(string(raw), a.Literal)
+	}
 	if got == a.Want {
 		return nil
 	}
 	// Message **必须同时含 got 与 want 两个数字**（req:spec-assertion#spec-assertion-eval）：
 	// 让人看出是**代码动了**而非**规格错了**——只写「不匹配」的话，判假之后的
 	// 唯一绿灯手段就是改规格，而那正是本机制要防的改法。
+	if a.Kind == assertionKindHasSymbol {
+		// 符号名也进 message：一条规格文件里可能同时断言多个符号，只说「实得 0」时
+		// 读者还得回头数第几行才知道是哪一个。
+		return &RefProblem{
+			SpecPath: specPath, Line: a.Line, Kind: RefKindAssertion, Ref: a.Path,
+			Message: fmt.Sprintf("断言判假：符号 %s 在 %s 里实得 %d，断言 %d",
+				a.Literal, a.Path, got, a.Want),
+		}
+	}
 	return &RefProblem{
 		SpecPath: specPath, Line: a.Line, Kind: RefKindAssertion, Ref: a.Path,
 		Message: fmt.Sprintf("断言判假：实得 %d，断言 %d（非重叠出现次数）", got, a.Want),
 	}
+}
+
+// countSymbolDecls 数 raw 里以 name 作为**具名声明**出现的次数。
+//
+// 用 go/ast 而不是正则：正则分不清声明与使用（调用处、注释、字符串里的同名文本都会
+// 被数进去），那样「符号还在」的判定等于恒真。声明面按契约只认 func / type / var /
+// const 的**声明名**，方法按 `Recv.Method` 计——方法名裸写在别的接收者上是另一个符号，
+// 不合并计数。
+//
+// 解析失败**必须返回错误**：spec 作者写错路径（指到非 Go 文件）时，跳过等于把写错的
+// 断言变成绿灯。
+func countSymbolDecls(raw []byte, name string) (int, error) {
+	fset := token.NewFileSet()
+	// 只要声明、不要注释与文档：这样 `// Foo 是...` 里的同名文本不会被当声明。
+	f, err := parser.ParseFile(fset, "", raw, parser.SkipObjectResolution)
+	if err != nil {
+		return 0, err
+	}
+	got := 0
+	seen := func(v string) {
+		if v != "" && v == name {
+			got++
+		}
+	}
+	for _, decl := range f.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil || len(d.Recv.List) == 0 {
+				seen(d.Name.Name)
+				continue
+			}
+			seen(recvTypeName(d.Recv.List[0].Type) + "." + d.Name.Name)
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch s := spec.(type) {
+				case *ast.TypeSpec:
+					seen(s.Name.Name)
+				case *ast.ValueSpec:
+					// var / const 一次可声明多个名字（`var a, b int`），逐个计。
+					for _, n := range s.Names {
+						seen(n.Name)
+					}
+				}
+			}
+		}
+	}
+	return got, nil
+}
+
+// recvTypeName 取方法接收者的类型名，剥掉指针与泛型实例参数：
+// `*T` / `T` / `*Pair[K, V]` 都返回 `T` / `Pair`。接收者写成指针还是值不影响
+// 「这是哪个类型的方法」——契约里的 `Recv.Method` 指的是类型，不是类型表达式。
+func recvTypeName(expr ast.Expr) string {
+	switch t := expr.(type) {
+	case *ast.StarExpr:
+		return recvTypeName(t.X)
+	case *ast.ParenExpr:
+		return recvTypeName(t.X)
+	case *ast.IndexExpr:
+		return recvTypeName(t.X)
+	case *ast.IndexListExpr:
+		return recvTypeName(t.X)
+	case *ast.Ident:
+		return t.Name
+	}
+	return ""
 }
