@@ -27,7 +27,9 @@ const (
 	// DirRequirements 是无层前缀 token 的默认层。单层化后散文就在 spec/ 根，
 	// 故默认层为空（直接命中 spec/<stem>.md），不再落到任何子目录名上。
 	DirRequirements = ""
-	// GoSourceRootRel 是 Go 注释扫描面（core/**/*.go，含 _test.go）。
+	// GoSourceRootRel 是 Go 注释扫描面的默认源码根（core/**/*.go，含 _test.go）。
+	// 可被 .specrune/config.yaml 的 spec_check.source_roots 覆盖（req:consistency#check-scope-classes）；
+	// 保留默认值是因为本仓库自己就是这个布局，未配置时行为不变。
 	GoSourceRootRel = "core"
 )
 
@@ -165,11 +167,29 @@ var (
 	lineAnchorRe = regexp.MustCompile(`^\d+(?:[/-]\d+)*$`)
 	// 标题行上的锚点声明 `{#slug}`，供重复声明检测逐行抽取。
 	headingAnchorRe = regexp.MustCompile(`\{#([a-z0-9-]+)\}`)
-	// 反引号 token 里的 `*.go:<行号锚>` 形态：path 段不含空白、反引号与括号，行号锚
-	// 沿用 lineAnchorRe 的口径（N / N-M / N/M）。只认 `.go`：其它语言没有对应的
-	// 「文件 + 符号」迁移目标，扩进来只是凭空造新误报。
-	bareLineAnchorRe = regexp.MustCompile(`^(.+\.go):(\d+(?:[/-]\d+)*)$`)
+	// 反引号 token 里的 `<file>:<行号锚>` 形态：path 段不含空白、反引号与括号，行号锚
+	// 沿用 lineAnchorRe 的口径（N / N-M / N/M）。path 段不再限定 `.go`——行号是唯一
+	// 没有机制守护的代码事实形态，语言无关化后 TS/Python/Markdown 的行号引用同样报警。
+	// 放开后的误报风险由 isLineAnchorPath 承接（端口与纯数字冒号对，见该函数注释）。
+	bareLineAnchorRe = regexp.MustCompile(`^(.+):(\d+(?:[/-]\d+)*)$`)
 )
+
+// isLineAnchorPath 判定 line-anchor 的 path 段是否像文件路径。
+//
+// 正则放开成「任意 token + 数字」后，`localhost:8080`、`redis:6379`、`127.0.0.1:5432`
+// 与 `file.go:12` 结构上完全同构，全都会命中。判据是 path 段必须先像路径：
+//   - 带 `/`：形如 `cmd/server/main.ts:42` 的相对路径引用；
+//   - 或带 specKnownExt 里的已知扩展名：裸 `main.go:3`、`run.py:10-12`。
+//
+// 不另造后缀清单：specKnownExt 已经是「哪些扩展名值得当文件看」的既有口径，
+// 第二份清单迟早与它给出互相矛盾的结论。
+// 端口误报因此被挡住：`localhost` / `redis` / `127.0.0.1` 既不含 `/` 也没有已知扩展名。
+func isLineAnchorPath(path string) bool {
+	if strings.Contains(path, "/") {
+		return true
+	}
+	return specKnownExt[strings.ToLower(filepath.Ext(path))]
+}
 
 // goStdlibTop 是 Go 标准库的一级包名。
 //
@@ -291,7 +311,7 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 	}
 
 	// Go 源码注释扫描：活引用面不止 .specrune/spec/**。
-	problems = append(problems, checkGoSourceAnchors(repoRoot)...)
+	problems = append(problems, checkGoSourceAnchors(repoRoot, cfg)...)
 
 	// 孤儿规范文件：本层 index.md 的文件清单没收录的本层 .md（req:consistency#index-orphan）。
 	problems = append(problems, checkIndexOrphans(specs)...)
@@ -429,14 +449,27 @@ func hasAnchorMarker(line, slug string) bool {
 	return false
 }
 
-// checkGoSourceAnchors 扫 core/**/*.go（含 _test.go）注释里的 req: 前缀标记。
+// checkGoSourceAnchors 扫各源码根下 *.go（含 _test.go）注释里的 req: 前缀标记。
 //
 // 用 go/scanner 抽取注释，而不是逐行嗅探 `//`：整行注释、行尾注释与块注释一视同仁；
 // 字符串 / 字符 / 原始字符串字面量里的 `req:` 是夹具数据，不是活引用——扫描器按 Go 词法
 // 天然跳过它们。逐行切 `//` 做不到：它会把 `http://` 当注释，也无法区分注释与字符串。
-func checkGoSourceAnchors(repoRoot string) []RefProblem {
+//
+// 扫描面来自 config 的 spec_check.source_roots（默认 core）：非 Go 项目可能没有 core/，
+// 目录不存在时静默跳过——该检查对这个项目不适用，不是错误。
+func checkGoSourceAnchors(repoRoot string, cfg *Config) []RefProblem {
 	var problems []RefProblem
-	_ = filepath.WalkDir(filepath.Join(repoRoot, GoSourceRootRel), func(path string, d os.DirEntry, err error) error {
+	for _, root := range cfg.SpecCheckSourceRoots() {
+		problems = append(problems, checkGoSourceAnchorsInRoot(repoRoot, root)...)
+	}
+	return problems
+}
+
+// checkGoSourceAnchorsInRoot 扫单个源码根（仓库相对路径）下的 Go 注释。
+// 根不存在或读不了时返回空——扫描面缺失不是规格腐化。
+func checkGoSourceAnchorsInRoot(repoRoot, sourceRoot string) []RefProblem {
+	var problems []RefProblem
+	_ = filepath.WalkDir(filepath.Join(repoRoot, filepath.FromSlash(sourceRoot)), func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -754,6 +787,12 @@ func checkLineAnchors(specs []SpecFile) []RefProblem {
 			}
 			for _, m := range backtickRe.FindAllStringSubmatch(line, -1) {
 				tok := strings.TrimSpace(m[1])
+				// 先过 path 形态判据再报：正则放开成「任意 token + 数字」后，
+				// `localhost:8080` 这类纯数字冒号对与行号引用同构，必须靠 isLineAnchorPath 挡住。
+				base, _, ok := strings.Cut(tok, ":")
+				if !ok || !isLineAnchorPath(base) {
+					continue
+				}
 				if !bareLineAnchorRe.MatchString(tok) {
 					continue
 				}

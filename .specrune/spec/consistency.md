@@ -28,7 +28,7 @@
 | `anchor-duplicate` | 同一文件里同一 `{#slug}` 在**标题行**上被声明两次以上 | 真错误；报第二次及以后的位置，`message` 给首次声明行号（req:consistency#anchor-duplicate） |
 | `retired-budget` | 单文件退役块行数占非空行比例 ≥ 10% | **警告级，不计退出码**；判据只认「标题含关键词」与「`> 已被` / `> 墓碑` 开头的行」，不认「行内包含」（req:spec-health#retired-budget） |
 
-扫描面是 `.specrune/spec/**/*.md` 与 `core/**/*.go`（含 `_test.go`——测试里的引用同属活引用面，但只认**注释**：整行 `//`、行尾 `//` 与块 `/* … */` 一视同仁（req:consistency#ref-coverage-rulings 裁决 1）；字符串字面量里的 `req:` 是夹具数据，不是活引用）。后者是 **R5 漂移根因**的修复：此前只扫 `.specrune/spec/**`，Go 注释里的 `req:injection-chain#research-package-priority` / `req:mem-search-scoring#mem-search-scoring` 长期无人校验，静默漂移了数个任务周期。`.specrune/tasks/**`、`.specrune/sessions/**`、`.specrune/.state/**`、`.git/**` 是**显式排除**的历史/运行期树（R8 历史冻结）。
+扫描面是 `.specrune/spec/**/*.md` 与各**源码根**下的 `*.go`（含 `_test.go`——测试里的引用同属活引用面，但只认**注释**：整行 `//`、行尾 `//` 与块 `/* … */` 一视同仁（req:consistency#ref-coverage-rulings 裁决 1）；字符串字面量里的 `req:` 是夹具数据，不是活引用）。源码根列表由 `.specrune/config.yaml` 的 `spec_check.source_roots` 声明，未配置时默认 `core`（本仓库行为不变）；非 Go 项目没有该目录时**静默跳过**——扫描面缺失不是规格腐化，不是错误；配置为**空列表**是显式关闭扫描面。后者是 **R5 漂移根因**的修复：此前只扫 `.specrune/spec/**`，Go 注释里的 `req:injection-chain#research-package-priority` / `req:mem-search-scoring#mem-search-scoring` 长期无人校验，静默漂移了数个任务周期。`.specrune/tasks/**`、`.specrune/sessions/**`、`.specrune/.state/**`、`.git/**` 是**显式排除**的历史/运行期树（R8 历史冻结）。
 
 行为权威层 `requirements/**` 只查 index-ref 与 anchor-ref，**不查 path-ref**：该层是散文，反引号 token 多为描述性引用与 req:consistency#example-classification-exit-code 的反例（`archive/2099-99/`、`core/generated/` 之类**故意不存在**的示例），path-ref 在此只制造误报；该内容在旧单体规格文档时代本就不在扫描面内。
 

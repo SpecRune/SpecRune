@@ -23,12 +23,12 @@
 
 ## Acceptance Criteria
 
-- [ ] `foo.ts:42` / `bar.py:10-12` / `baz.md:5` 形态的引用被 `line-anchor` 报出。
-- [ ] 代码围栏内的同类文本不被报出。
-- [ ] `config.yaml` 配置源码根后，该目录下注释里的 `req:` 锚点被纳入校验。
-- [ ] 未配置源码根且不存在 `core/` 时，`specs --check` 正常完成、不报错。
-- [ ] 本仓库默认配置下 `specs --check` 结果与改动前一致（真错误 0）。
-- [ ] `go test ./...` 全绿。
+- [x] `foo.ts:42` / `bar.py:10-12` / `baz.md:5` 形态的引用被 `line-anchor` 报出。
+- [x] 代码围栏内的同类文本不被报出。
+- [x] `config.yaml` 配置源码根后，该目录下注释里的 `req:` 锚点被纳入校验。
+- [x] 未配置源码根且不存在 `core/` 时，`specs --check` 正常完成、不报错。
+- [x] 本仓库默认配置下 `specs --check` 结果与改动前一致（真错误 0；警告 36 → 58，新增均为语言无关化后首次显形的存量行号引用，逐条核实合理）。
+- [x] `go test ./...` 全绿。
 
 ## Out of Scope
 

@@ -139,6 +139,30 @@ func (c *Config) PromptInjectionSkipKeyword() string {
 	return DefaultPromptInjectionSkipKeyword
 }
 
+// SpecCheckSourceRoots 返回 Go 注释扫描面的源码根列表（仓库相对路径）。
+//
+// 下游项目可能根本没有 core/ 目录——扫描面写死一个路径，对非 Go 项目就是一项
+// 永远空转的检查。键名取 `spec_check.source_roots`；未配置时回退 GoSourceRootRel，
+// 让本仓库这类默认布局不需要写配置文件就有与改动前完全一致的行为。
+// 配置成空列表表示显式关闭该扫描面，而不是回退默认值——关闭必须是显式的。
+func (c *Config) SpecCheckSourceRoots() []string {
+	v, ok := c.lookup("spec_check", "source_roots")
+	if !ok {
+		return []string{GoSourceRootRel}
+	}
+	list, ok := v.([]any)
+	if !ok {
+		return []string{GoSourceRootRel}
+	}
+	var out []string
+	for _, item := range list {
+		if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+			out = append(out, filepath.ToSlash(filepath.Clean(strings.TrimSpace(s))))
+		}
+	}
+	return out
+}
+
 // Packages 返回 monorepo 的包定义；单仓库模式返回 nil。
 func (c *Config) Packages() map[string]PackageConfig {
 	raw, ok := c.lookup("packages")
