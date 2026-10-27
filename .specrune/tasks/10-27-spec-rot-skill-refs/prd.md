@@ -21,12 +21,12 @@
 
 ## Acceptance Criteria
 
-- [ ] `references/` 下存在至少两份语言指南，覆盖 Go 与 TypeScript。
-- [ ] 每份指南描述的引用形态，都能在 `specs --check` 中触发对应检查。
-- [ ] 指南明确写出「行号不作定位手段」。
-- [ ] 指南明确写出非 Go 语言的符号探测由项目配置。
-- [ ] 主 `SKILL.md` 未内联语言特定细节，只做路由。
-- [ ] 现有 skill 一致性测试全绿。
+- [x] `references/` 下存在至少两份语言指南，覆盖 Go 与 TypeScript。
+- [x] 每份指南描述的引用形态，都能在 `specs --check` 中触发对应检查。
+- [x] 指南明确写出「行号不作定位手段」。
+- [x] 指南明确写出非 Go 语言的符号探测由项目配置。
+- [x] 主 `SKILL.md` 未内联语言特定细节，只做路由（顺带修正了步骤 5 与指南矛盾的「file:line anchor」旧表述）。
+- [x] 现有 skill 一致性测试全绿。
 
 ## Out of Scope
 
