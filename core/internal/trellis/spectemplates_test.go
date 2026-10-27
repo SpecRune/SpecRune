@@ -522,3 +522,88 @@ func TestMonorepoConfigIsAppendedNotRewritten(t *testing.T) {
 		t.Errorf("顶层 packages: 声明出现 %d 次，期望 1 次", decl)
 	}
 }
+
+// TestSpecTemplatesCarryGuards 锁定「下游起步即有护栏」：生成的规范必须带
+// 锚点、可求值的断言，以及至少一条 req: 引用（能否解析由
+// TestFreshInitPassesSpecCheck 覆盖）。
+//
+// 这不是文档完整性测试。模板里没有锚点与断言时，下游项目拿到的是一份无法被
+// specs --check 校验的裸文档：代码一动，规范里的说法就静默变成错的，而错法
+// 没有任何输出。req: 引用同理——没有它，锚点只是装饰，anchor-ref 无物可解。
+func TestSpecTemplatesCarryGuards(t *testing.T) {
+	for _, typ := range []SpecProjectType{SpecTypeBackend, SpecTypeFrontend, SpecTypeFullstack} {
+		t.Run(string(typ), func(t *testing.T) {
+			_, root := initInto(t, nil, InitParams{ProjectType: typ})
+			anchors, asserts, reqs := 0, 0, 0
+			base := filepath.Join(root, DirWorkflow, DirSpec)
+			err := filepath.Walk(base, func(p string, info os.FileInfo, err error) error {
+				if err != nil || info.IsDir() {
+					return err
+				}
+				raw, rerr := os.ReadFile(p)
+				if rerr != nil {
+					return rerr
+				}
+				for _, line := range strings.Split(string(raw), "\n") {
+					trimmed := strings.TrimSpace(line)
+					if headingLevel(trimmed) > 0 && headingAnchorRe.MatchString(trimmed) {
+						anchors++
+					}
+					if trimmed == assertFenceTag {
+						asserts++
+					}
+					if reqMarkerRe.MatchString(trimmed) {
+						reqs++
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if anchors == 0 {
+				t.Error("生成的规范里没有任何 {#slug} 锚点——下游无法建立可校验的引用")
+			}
+			if asserts == 0 {
+				t.Error("生成的规范里没有 assert 围栏——下游起步就没有事实断言")
+			}
+			if reqs == 0 {
+				t.Error("生成的规范里没有任何 req: 引用——锚点无法被 anchor-ref 解析，下游看不到跨文件引用的活样例")
+			}
+		})
+	}
+}
+
+// TestFreshInitPassesSpecCheck 是模板层的验收闸门：全新项目 init 完就能过
+// specs --check，且断言真的被求值。
+//
+// 断言计数必须 > 0：只有「没有错误」还不够——一份零断言的规范树同样零错误，
+// 但它对代码漂移没有任何防御。
+func TestFreshInitPassesSpecCheck(t *testing.T) {
+	cases := []struct {
+		name string
+		p    InitParams
+	}{
+		{name: "backend", p: InitParams{ProjectType: SpecTypeBackend}},
+		{name: "frontend", p: InitParams{ProjectType: SpecTypeFrontend}},
+		{name: "fullstack", p: InitParams{ProjectType: SpecTypeFullstack}},
+		{name: "monorepo", p: InitParams{Packages: map[string]string{"api": "services/api"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, root := initInto(t, nil, tc.p)
+			problems, err := CheckSpecRefs(root)
+			if err != nil {
+				t.Fatalf("CheckSpecRefs 失败: %v", err)
+			}
+			for _, p := range problems {
+				if !IsExampleRef(p) {
+					t.Errorf("全新项目出现真错误: %s:%d [%s] %s", p.SpecPath, p.Line, p.Kind, p.Ref)
+				}
+			}
+			if n := CountSpecAssertions(root); n == 0 {
+				t.Error("assertionCount = 0：模板没有可求值的断言，下游对事实漂移没有防御")
+			}
+		})
+	}
+}
