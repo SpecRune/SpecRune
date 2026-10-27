@@ -3,7 +3,7 @@
   "name": "spec-rot-skill-refs",
   "title": "skill 层：语言指南与形态契约对齐",
   "description": "在 skill references 下提供语言指南，讲各语言怎么引用才不腐，并与 specs --check 的检查口径保持单一真相源。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -12,7 +12,7 @@
   "assignee": "Jia Sui",
   "createdAt": "2026-10-27",
   "completedAt": null,
-  "branch": null,
+  "branch": "feature/spec-rot-prevention",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
@@ -23,6 +23,7 @@
   "depends_on": [
     "10-27-spec-rot-detect"
   ],
+  "decompose_reason": "纯文档改动：两份语言指南加 SKILL.md 路由一行，单一真相源靠「指南形态必须在 specs --check 可判」这一条验收串起，拆开反而无法独立验证对齐。",
   "relatedFiles": [],
   "notes": "",
   "meta": {}
