@@ -3,7 +3,7 @@
   "name": "spec-rot-autofix",
   "title": "自愈层：自动修复引用类腐化并留痕",
   "description": "自愈直接修引用失效类腐化，产出变更报告并默认独立 commit；语义冲突按 git 证据只报告不改写；提供配置开关供 CI 关闭。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -12,7 +12,7 @@
   "assignee": "Jia Sui",
   "createdAt": "2026-10-27",
   "completedAt": null,
-  "branch": null,
+  "branch": "feature/spec-rot-prevention",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
@@ -23,6 +23,7 @@
   "depends_on": [
     "10-27-spec-rot-skill-refs"
   ],
+  "decompose_reason": "自愈是四层里唯一会改用户文件的部分：检测（复用 speccheck 的输出）、git 证据（RunGit 判定哪边动过）、修复执行、报告与 commit 是一条串行链，任何一环单拆出去都无法端到端验证「改了什么、为什么敢改」，合成一个任务才能对照 AC 逐条实测。",
   "relatedFiles": [],
   "notes": "",
   "meta": {}

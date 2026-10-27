@@ -9,12 +9,24 @@
 
 ### 命令面 {#check-command-surface}
 
-`specrune specs --check [--package PKG] [--json]`
+`specrune specs --check [--package PKG] [--json]` / `specrune specs --fix [--package PKG]`
 
 - **进程内实现**：检查无状态、纯只读、面向 CI，直接调进程内实现，无跨进程方法面（req:architecture#daemon-rpc-retired 已标废弃）。
 - 退出码：发现**真错误**（`index-ref` / `path-ref` / `anchor-ref` / `index-orphan` / `assertion`）= 1；干净 = 0；用法错误 = 2（既有约定）。`path-example` 是归类的文档示例，**不计入退出码**（req:consistency#example-classification-exit-code）——「分类」而不是「隐藏」。
 - `--json`：单行 JSON `{"problems": [...]}`，每项含
   `specPath / line / kind / ref / message`；无问题时 `problems` 为空数组。
+- `--fix` 是检查的**修复侧**（`trellis/specfix.go` 的 `RunSpecFix`），只修机械可判的三类：
+  index-ref（清单行移除）、path-ref（git 改名记录可判定前身时改写为新路径）、
+  index-orphan（孤儿收录）。悬空锚点判不出正确目标、assertion 判假是代码错了、
+  line-anchor / path-example / retired-budget 是警告级——全部只报告不修。
+- **自愈受 git 时序判据约束**：spec 最后改动**晚于**目标才修（spec 有机会跟上却没跟上）；
+  目标更晚一律报「疑似代码 bug」不改，附两侧 commit 与时间——把 bug 写成规格比腐化更糟。
+  孤儿收录同受此判据：代码新增文件而 spec 未动时不自动收录，等人确认。
+- **自愈不触碰 `assert` 围栏**：断言是人声明的意图，改它等于让「代码与 spec 一起改错」
+  合法化（req:spec-assertion#spec-assertion）——这是挡两边一起错的唯一机制。
+- 自愈默认产生独立 commit（`chore(spec): 自愈 N 处腐化`，只 add 本次改动的 spec 文件）；
+  `spec_check.auto_commit: false` 关闭供 CI（只报告不提交）。非 git 仓库降级为只报告。
+  修复后剩余真错误 > 0 退 1，干净退 0——CI 可 `--fix` 后直接续闸门。
 
 ### 检查范围（六类问题） {#check-scope-classes}
 
