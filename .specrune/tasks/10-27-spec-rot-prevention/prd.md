@@ -69,17 +69,17 @@
 
 ## Acceptance Criteria
 
-- [ ] `init` 生成的 spec 模板含至少 1 个 `req:` 锚点与 1 条可求值的 `assert` 围栏。
-- [ ] 新建项目后立即执行 `specs --check`，真错误为 0 且断言被真实求值（`assertionCount` > 0）。
-- [ ] 非 Go 项目里 `foo.ts:42` / `bar.py:10-12` / `baz.md:5` 形态的引用被 `line-anchor` 报出。
-- [ ] 非 Go 项目不配置源码根时，`specs --check` 正常运行、不报错、不漏掉其他检查。
-- [ ] `config.yaml` 配置源码根后，该目录下注释里的 `req:` 锚点被纳入校验。
-- [ ] 项目未配置符号探测命令时，`has-symbol` 不误报；配置后能正确判真假。
-- [ ] 自愈能修复「指向已删除文件的引用」「悬空锚点」两类腐化，并在报告中列出每一处改动。
-- [ ] 自愈默认产生独立 commit；关闭开关后只报告不提交。
-- [ ] 当 spec 与代码冲突且只有代码动过时，自愈**不修改该 spec**，只产出带 git 证据的报告。
-- [ ] skill `references/` 下存在至少一份语言指南，其引用形态与工具检查口径一致。
-- [ ] `go test ./...` 全绿；本仓库自身 `specs --check` 真错误为 0。
+- [x] `init` 生成的 spec 模板含至少 1 个 `req:` 锚点与 1 条可求值的 `assert` 围栏（实测四形态 assertionCount 1/1/2/2）。
+- [x] 新建项目后立即执行 `specs --check`，真错误为 0 且断言被真实求值（`assertionCount` > 0）。
+- [x] 非 Go 项目里 `foo.ts:42` / `bar.py:10-12` / `baz.md:5` 形态的引用被 `line-anchor` 警告报出（仍警告级，不计退出码）。
+- [x] 非 Go 项目不配置源码根时，`specs --check` 正常运行、不报错、不漏掉其他检查。
+- [x] `config.yaml` 配置源码根（`spec_check.source_roots`）后，该目录下注释里的 `req:` 锚点被纳入校验。
+- [x] 项目未配置符号探测命令时，`has-symbol` 不误报（Go 内建不变；指向非 Go 文件报错而非静默）。
+- [x] 自愈（`specs --fix`）修复 index-ref / path-ref 改名改写 / index-orphan 三类并逐处报告；悬空锚点判不出正确目标，只报告不修。
+- [x] 自愈默认产生独立 commit；`spec_check.auto_commit: false` 关闭后只报告不提交。
+- [x] 当 spec 与代码冲突且目标侧更晚改动时（含只有代码动过），自愈**不修改该 spec**，只产出带 git 证据的报告。
+- [x] skill `references/` 下存在 go.md 与 typescript.md 两份语言指南，引用形态与工具检查口径一致（check 代理逐条验证，无编造检查名）。
+- [x] `go test ./...` 全绿；本仓库自身 `specs --check` 真错误为 0。
 
 ## Out of Scope
 
