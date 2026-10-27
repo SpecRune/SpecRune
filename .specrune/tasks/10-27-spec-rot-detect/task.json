@@ -1,0 +1,29 @@
+{
+  "id": "spec-rot-detect",
+  "name": "spec-rot-detect",
+  "title": "检测层：检查越过 Go 边界",
+  "description": "line-anchor 扩展到任意文件形态；Go 注释扫描面改为可配置源码根；使引用失效类检查对任意项目生效。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-10-27",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "10-27-spec-rot-prevention",
+  "depends_on": [
+    "10-27-spec-rot-templates"
+  ],
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
