@@ -108,7 +108,7 @@ degraded branch
 ```
 
 `task start` on a canceled task hit this on 2026-10-05: the degraded branch
-(`core/internal/cli/task.go:275`) returned before the progress hint that
+(`core/internal/cli/task.go` 的 `App.taskCreate`) returned before the progress hint that
 §41 R3 requires. The pickup still happened in full — status flipped to
 `in_progress`, notes appended — so the command looked like it worked. What
 was lost is the one instruction the user cannot reconstruct: the repo has no
@@ -116,7 +116,7 @@ was lost is the one instruction the user cannot reconstruct: the repo has no
 entrypoint with no error anywhere.
 
 The fix is structural, not a warning: the hint moved into
-`printReviveHint` (`task.go:316`) which **both** the degraded and the normal
+`printReviveHint` (`core/internal/cli/task.go` 的 `App.taskStart`) which **both** the degraded and the normal
 path call, so a future branch cannot forget it. When a branch is a degradation
 rather than an abort, ask which outputs are load-bearing and route them
 through a shared helper instead of duplicating the tail.

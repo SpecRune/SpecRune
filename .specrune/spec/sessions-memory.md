@@ -81,7 +81,7 @@ Workspace / Tasks / Spec / Archive 四行齐备，Archive 行逐字符等于契�
 
 | 修正 | 省 | 依据 |
 |---|---|---|
-| `task=` 只在与标题不同时输出 | ~216 B | 写入侧 `generateSessionContent` 写的是 `"**Task**: " + title`（`session.go:1092`），同一字符串打两遍是纯浪费；本仓标题全中文，一个字 3 字节 |
+| `task=` 只在与标题不同时输出 | ~216 B | 写入侧把 `SessionRecord.Task` 填成标题的副本（`core/internal/trellis/session.go` 的 `AddSession`），同一字符串打两遍是纯浪费；本仓标题全中文，一个字 3 字节 |
 | `next:` 只挂最新一条 | ~90 B | 更早的 Next Steps 是历史事实而非待办，显示它会诱导模型执行已过期动作 |
 | 提示语合并为一行、不复述选项 | ~78 B | 注入职责是指路；选项形式在 `session log --help` |
 

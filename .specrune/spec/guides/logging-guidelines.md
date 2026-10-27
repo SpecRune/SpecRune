@@ -7,7 +7,7 @@
 
 ## Go 侧没有日志层——只有两个输出流 {#two-output-streams}
 
-`cli.App` 持有 `Stdout` / `Stderr` / `Stdin`（`cli/cli.go:26`），全部输出经它流出。**这就是全部**
+`cli.App` 持有 `Stdout` / `Stderr` / `Stdin`（`core/internal/cli/cli.go`），全部输出经它流出。**这就是全部**
 ——本仓库不存在第二个输出目标，也没有任何形式的日志文件，更没有 `log.Logger`（`core/` 从未 import
 `log` 包）。
 
@@ -15,7 +15,7 @@
 |------|------|----------|
 | CLI 正常结果 | `App.Stdout` | `cli.App` 字段 |
 | CLI 错误 | `App.Stderr` | 同上 |
-| 含样式 token 的行 | `App.Stdout` / `App.Stderr` 绑定的 `ui.Env` | `cli.go:35` / `:37` 惰性构建 |
+| 含样式 token 的行 | `App.Stdout` / `App.Stderr` 绑定的 `ui.Env` | `core/internal/cli/cli.go` / `:37` 惰性构建 |
 | 注入链关键节点 | 宿主 stderr（TS 侧） | `SPECRUNE_PLUGIN_DEBUG=1` |
 | **注入桥自身** | **不写 stderr** | 业务错误**带内**返回进 `hookResponse.Error`（req:backend/ipc-protocol#stream-ownership） |
 

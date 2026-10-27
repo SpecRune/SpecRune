@@ -33,7 +33,7 @@
 | 覆盖 | `json_style_test.go` 的 `jsonCheckpoints` 表：**34 处 `boolFlag("json")` = 31 处出口检查点 + 3 处非出口读法**，表驱动逐条真跑命令，断言 stdout / stderr 的**实际字节**里没有 `\x1b`，且 stdout **恰好是一个 JSON 值** |
 | 表与代码的分叉 | `TestJSONCheckpointTableMatchesSource` 用 **AST** 扫生产源码与表**双向**比对：源码多一处、表多一行、`kind` 不同，各自报错。调用点不落在任何具名函数内时**报错而不是跳过**——跳过等于开后门 |
 | **绕过 `boolFlag` 碰 `bools["json"]`** | **报错，且不计进 34**。直读只认裸 `--json`，而 `boolFlag` 另认 `--json=true/yes/1/on`，带值形态会被**静默**忽略、命令退回文本路径——消费方不报错，只解析失败。读与写分开报错（写 `bools["json"] = true` 是伪造标志，因果相反）。**只认字符串字面量下标 `"json"`**：变量下标与非 `"json"` 字面量（如 `task.go` 的 `flags.bools["note"]`）**不得**误报——门禁变成噪音源就会被忽略 |
-| 唯一兜底 | `App.ui()` / `App.uiErr()` 惰性构建（`cli.go:41` / `:49`） |
+| 唯一兜底 | `App.ui()` / `App.uiErr()` 惰性构建（`core/internal/cli/cli.go` / `:49`） |
 
 3 处非出口读法：`cmdContext` 把 json 传给 `localSessionContext`、`cmdInit` 的
 **取反守卫**（给了 `--json` 就不弹重初始化菜单）、`cmdInit` 把 json 传给
@@ -61,7 +61,7 @@
 
 ---
 
-## 退出码映射全表（`Run`，`cli/cli.go:72`） {#exit-code-table}
+## 退出码映射全表（`Run`，`core/internal/cli/cli.go` 的 `App.Run`） {#exit-code-table}
 
 **判定顺序自上而下，命中即返回：**
 
@@ -76,17 +76,17 @@
 | 7 | `errors.AsType[*silentExit]` | `se.code` | **零输出** |
 | 8 | 其他任意 error | **1** | `uiErr().ERR` |
 
-`silentExit`（`task.go:1287`）的 `Error()` 是占位串，**永不被打印**。
+`silentExit`（`core/internal/cli/task.go` 的 `App.taskListContext`）的 `Error()` 是占位串，**永不被打印**。
 
 ### `silentExit` 的全部使用点
 
 | 位置 | 码 | 理由 |
 |---|---|---|
 | `parseFlagSet` 的 `ErrHelp` 与裸 `help` | 0 | 帮助路径 |
-| `task current` 三处（`task.go:398` / `:414` / `:419`） | 1 | 无活跃任务是**正常结果**，渲染成红色错误会让 `if specrune task current >/dev/null` 噪声满屏 |
-| `task validate` 两处（`task.go:1080` / `:1093`） | `code` / 1 | 两侧都返回：退出码与输出形态无关（req:cli-contract#task-validate-contract） |
-| `specs --check` 两处（`context.go:385` / `:404`） | `code` | 两侧都返回 |
-| `doctor` 两处（`doctor.go:37` / `:65`） | `code` | 两侧都返回 |
+| `task current` 三处（`core/internal/cli/task.go` / `:414` / `:419`） | 1 | 无活跃任务是**正常结果**，渲染成红色错误会让 `if specrune task current >/dev/null` 噪声满屏 |
+| `task validate` 两处（`core/internal/cli/task.go` / `:1093`） | `code` / 1 | 两侧都返回：退出码与输出形态无关（req:cli-contract#task-validate-contract） |
+| `specs --check` 两处（`core/internal/cli/context.go` / `:404`） | `code` | 两侧都返回 |
+| `doctor` 两处（`core/internal/cli/doctor.go` / `:65`） | `code` | 两侧都返回 |
 
 **一条命令的退出码语义要有号。**「代码里碰巧对」不等于「有契约」，下一次重构
 照样能改回去。
@@ -95,7 +95,7 @@
 
 ## `parseArgs` 契约 {#parse-args}
 
-`cli.go:315`。**手写而不是用 `flag` 的唯一理由**（注释原文）：`flag` 在第一个位置
+`core/internal/cli/cli.go`。**手写而不是用 `flag` 的唯一理由**（注释原文）：`flag` 在第一个位置
 参数后停止解析选项，`task create <title> --slug x` 直接失败。
 
 ### 判定顺序
@@ -131,13 +131,13 @@
 
 `flag()` 两者都返 `""`，`raw()` 返回 `(值, 是否存在)`。`--note=""` 是显式空值，
 「没传」是未指定。**只接 flags**：末尾裸 `--note` 落在 `bools`，要连它一起拒得双查
-（范本 `task.go:1243`，同 `mem.go:153`）。
+（范本 `core/internal/cli/task.go` 的 `localAddContext`，同 `core/internal/cli/mem.go` 的 `parseCountFlag`）。
 
 ---
 
 ## 仓库定位链 {#repo-location-chain}
 
-`repoRoot`（`cli.go:507`，转发）/ `repoRootFrom`（`cli.go:517`）**三级**：
+`repoRoot`（`core/internal/cli/cli.go`，转发）/ `repoRootFrom`（`core/internal/cli/cli.go`）**三级**：
 
 | # | 来源 |
 |---|---|
@@ -146,7 +146,7 @@
 | 3 | `trellis.FindRepoRoot(a.Cwd)` |
 
 **找不到 `.specrune/` 时返回当前目录而不报错**，让具体命令给更贴切的诊断。
-`requireRepo`（`cli.go:535`）失败返回**普通 error → 退出码 1**（不是 2），文案含
+`requireRepo`（`core/internal/cli/cli.go` 的 `App.repoRootFrom`）失败返回**普通 error → 退出码 1**（不是 2），文案含
 `.specrune/` 的**绝对路径**。
 
 `workflow` / `platforms` 两条 stdlib `flag` 命令经 `repoRootFrom` 复用同一条链——
@@ -154,11 +154,11 @@
 
 > **用法校验必须在 `requireRepo` 之前**（req:backend/error-handling#error-layering）：
 > 顺序反了，用户在仓库外敲错命令拿到的是环境错误，agent 会先 `cd` 再重试一轮。
-> 正确范例：`taskSetField`（`task.go:1134`）、`taskSetStatus`（`task.go:1219`）。
+> 正确范例：`taskSetField`（`core/internal/cli/task.go` 的 `App.taskRename`）、`taskSetStatus`（`core/internal/cli/task.go`）。
 
 ### `init` 是唯一不参与定位链的命令
 
-`misc.go:105` 直接取 `a.Cwd`。它要**创建**项目，若也向上找，在未初始化的子目录
+`core/internal/cli/misc.go` 的 `App.cmdInit` 直接取 `a.Cwd`。它要**创建**项目，若也向上找，在未初始化的子目录
 执行会命中祖先项目的 `.specrune/`，把脚手架写进**祖先仓库**。`SPECRUNE_REPO` 也不
 参与。它另有**根帮助未记载**的 `--dir`。
 
@@ -168,15 +168,15 @@
 
 | 命令 | 位置 | 位置参数处理 | 帮助 |
 |---|---|---|---|
-| `upgrade` | `upgrade.go:80` | **显式拒绝**：`fs.NArg() > 0` → `usagef`（`:86`） | `parseFlagSet` |
-| `platforms` | `platforms.go:16` | **不检查**，位置参数静默忽略 | `parseFlagSet` |
-| `workflow` | `workflow.go:27` | **不检查**，位置参数静默忽略 | `parseFlagSet` |
+| `upgrade` | `core/internal/cli/upgrade.go` | **显式拒绝**：`fs.NArg() > 0` → `usagef`（`:86`） | `parseFlagSet` |
+| `platforms` | `core/internal/cli/platforms.go` | **不检查**，位置参数静默忽略 | `parseFlagSet` |
+| `workflow` | `core/internal/cli/workflow.go` | **不检查**，位置参数静默忽略 | `parseFlagSet` |
 
 三处都用 `flag.ContinueOnError`，**`Parse` 的错误被原样 return**——不是 `usagef`，
 所以落 `Run` 第 8 条 → **退出码 1 而非 2**。这是与 `parseArgs` 路径的语义差异，已登记
 为待裁决项，不在本文修。
 
-### `parseFlagSet`（`cli.go:463`）
+### `parseFlagSet`（`core/internal/cli/cli.go`）
 
 把 flag 的三种出口接到本仓契约上，不碰 flag 的解析语义：
 
@@ -215,16 +215,16 @@
 **失败安全硬约束**：查询 / 下载 / 校验 / 替换**任一步失败，现有二进制 byte 级不变**
 （req:cli-commands#upgrade-behavior-contract）。**不设回滚命令**。
 
-`requireInteractive`（`lifecycle.go:64`）在非交互 shell 里拒绝请求确认（退出码 2），
+`requireInteractive`（`core/internal/cli/lifecycle.go` 的 `App.requireInteractive`）在非交互 shell 里拒绝请求确认（退出码 2），
 不默认同意。被 `update` / `uninstall` / `ablate` / `restore` / `import` 调用。
 
 ### 子进程三纪律 {#subprocess-discipline}
 
 | # | 纪律 | 锚点 |
 |---|---|---|
-| 1 | **隔离必须在 `Start()` 之前设置**——`SysProcAttr` 只在 `Start` 时被读取，之后再设等于从未生效 | `hooks.go:113` `prepareHookCmd` |
-| 2 | **绝不向自身进程组发信号**：比对 `Getpgid(0)`，相等**或读不到**一律退回 `cmd.Process.Kill()`——证明不了子进程在别的组里就不发（同 req:backend/storage-guidelines#ablation-lock 的「不确定就往挡住的方向倒」） | `hookproc_unix.go:34` `killHookTree` |
-| 3 | **超时必须有界**：`CommandContext` 到期只杀直接子进程，孙进程握管道时 `Wait` 挂死。设 `cmd.WaitDelay`，并把 `ErrWaitDelay` 归一成超时形态（`code=-1`、保留输出、`err=nil`），否则掉进非 `ExitError` 分支**丢弃已捕获输出** | `git.go:25` `gitWaitDelay` |
+| 1 | **隔离必须在 `Start()` 之前设置**——`SysProcAttr` 只在 `Start` 时被读取，之后再设等于从未生效 | `core/internal/trellis/hooks.go` `prepareHookCmd` |
+| 2 | **绝不向自身进程组发信号**：比对 `Getpgid(0)`，相等**或读不到**一律退回 `cmd.Process.Kill()`——证明不了子进程在别的组里就不发（同 req:backend/storage-guidelines#ablation-lock 的「不确定就往挡住的方向倒」） | `core/internal/trellis/hookproc_unix.go` `killHookTree` |
+| 3 | **超时必须有界**：`CommandContext` 到期只杀直接子进程，孙进程握管道时 `Wait` 挂死。设 `cmd.WaitDelay`，并把 `ErrWaitDelay` 归一成超时形态（`code=-1`、保留输出、`err=nil`），否则掉进非 `ExitError` 分支**丢弃已捕获输出** | `core/internal/trellis/git.go` `gitWaitDelay` |
 
 **输出缓冲须并发安全**：`cmd.Stdout/Stderr` 非 `*os.File` 时 `os/exec` 起复制协程，
 宽限到期后可能仍在写；裸 `strings.Builder` 是数据竞争，需互斥包装（`syncBuffer`）。
@@ -356,9 +356,9 @@ if err != nil { return err }
 
 | 项 | 现状 |
 |---|---|
-| 三条 stdlib `flag` 命令解析错误 → 退出码 1 | 而 `parseArgs` 路径的用法错是 2（`upgrade.go:86` / `platforms.go` / `workflow.go`） |
+| 三条 stdlib `flag` 命令解析错误 → 退出码 1 | 而 `parseArgs` 路径的用法错是 2（`core/internal/cli/upgrade.go` / `platforms.go` / `workflow.go`） |
 | `platforms` / `workflow` 静默忽略位置参数 | `upgrade` 显式拒绝 |
-| `snapshot --full` 声明面大于消费面 | 只有 `show` 分支消费（`misc.go:384` vs `:469`） |
+| `snapshot --full` 声明面大于消费面 | 只有 `show` 分支消费（`core/internal/cli/misc.go` vs `:469`） |
 
 **本文件只记录，不裁决。**
 
@@ -372,7 +372,7 @@ if err != nil { return err }
 
 ## import 的迁移分流 {#import-routing}
 
-`cmdImport`（`import_flow.go:105`）先检测再分流：
+`cmdImport`（`core/internal/cli/import_flow.go` 的 `App.cmdImport`）先检测再分流：
 
 | 检测 | 路径 | `--dry-run` |
 |---|---|---|

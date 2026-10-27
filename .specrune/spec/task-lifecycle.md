@@ -183,11 +183,11 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 `workflow.md` 为 Phase 3 准备的 `completed` 块是逐轮注入里**唯一**提到
 「更新 spec」「提交」的通道，而它永远不会被渲染：
 
-- 面包屑的 status **只从会话指针得出**（`active.go:1048` → `workflow.go:335-346`），
+- 面包屑的 status **只从会话指针得出**（`core/internal/trellis/active.go` → `core/internal/trellis/workflow.go`），
   指针为空即 `no_task`；
 - status 变 `completed` 的两条写路径都在**同一次函数调用内**清掉指针：
-  `ArchiveTask`（`store.go:914` 写 → `:966` 清）、`SetTaskStatus`（`ops.go:201` 写
-  → `:234` 清）；`FinishTask`（`store.go:818-828`）**从不写状态**，只清指针。
+  `ArchiveTask`（`core/internal/trellis/store.go` 的 `FinishTask` 写 → `:966` 清）、`SetTaskStatus`（`core/internal/trellis/ops.go` 写
+  → `:234` 清）；`FinishTask`（`core/internal/trellis/store.go` 的 `recordStartState`）**从不写状态**，只清指针。
 
 于是 workflow 声明为 `[required · once]` 的 3.3（spec update）与 3.4（commit）
 在正常流程里执行率为 0，而 `finish-work.md` 既不提 3.3，又明确把 commit 排除在
@@ -201,10 +201,10 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 
 | 检查点 | 证据 |
 |---|---|
-| 展示 | `cli.go:468` 两值折叠成同一个 `case`，都显示 `completed` |
-| 算完成 | `task.go:58` `status == completed \|\| status == done` |
-| 解绑 | `task.go:69` `IsTerminalStatus \|\| canceled`，两者同分支 |
-| 进度计数 | `task.go:260,334` 都只问 `IsTerminalStatus` |
+| 展示 | `core/internal/cli/cli.go` 两值折叠成同一个 `case`，都显示 `completed` |
+| 算完成 | `core/internal/cli/task.go` `status == completed \|\| status == done` |
+| 解绑 | `core/internal/cli/task.go` `IsTerminalStatus \|\| canceled`，两者同分支 |
+| 进度计数 | `core/internal/cli/task.go` 的 `taskCreate` / `taskListContext` 都只问 `IsTerminalStatus` |
 | 谁会写它 | **无任何生产代码**；唯一入口是用户手打 `set-status done` |
 | 本仓库用量 | 47 个任务（含全部归档）**零使用** |
 

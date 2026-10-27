@@ -207,13 +207,13 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 **磁盘键**上就固化了：别的实现按完整映射写下的键，本实现按简单映射找不到。
 
 本仓同族的 `SlugifyDeveloperName`（开发者名 → `.specrune/workspace/<dev>/`）**早已
-认定该分叉不可接受**并采用完整映射（`initbootstrap.go:47-54`）。其余两处落盘键
+认定该分叉不可接受**并采用完整映射（`core/internal/trellis/initbootstrap.go` 的 `lowerCaser`）。其余两处落盘键
 用 `strings.ToLower`，且**零测试**：
 
 | 位置 | 落盘去向 | 值来源 |
 |------|---------|--------|
-| `io.go` `Slugify`（唯一调用点 `store.go:461`，`--slug` 缺省时） | `.specrune/tasks/<MM-DD-slug>/` | 任务标题（用户输入） |
-| `platform.go:45,48` `DetectPlatform` 的 env 路径 | 平台键与**会话键** `.specrune/.runtime/sessions/<key>.json` | `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM`（**任意用户输入**） |
+| `io.go` `Slugify`（唯一调用点 `core/internal/trellis/store.go`，`--slug` 缺省时） | `.specrune/tasks/<MM-DD-slug>/` | 任务标题（用户输入） |
+| `core/internal/trellis/platform.go` 的 `DetectPlatform` 两个 env 路径 | 平台键与**会话键** `.specrune/.runtime/sessions/<key>.json` | `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM`（**任意用户输入**） |
 
 第二处尤其容易看漏：它紧挨着 `platformProjectEnv` 那张**全 ASCII 字面量表**，
 很容易被推断成「平台值必然是 ASCII」。**那张表只管回退路径**（`*_PROJECT_DIR` 探测），
@@ -252,14 +252,14 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
   `jscompat.LowerCase` 的包注释已点名 U+0130 分叉作为其存在理由。
   **判据不是「值域看起来像 ASCII」，而是「这个值从哪来、下游流到哪」**——
   `platform.go` 那处紧挨着全 ASCII 的探测表，恰恰是最容易误判为安全的一处。
-- **不是** `cases.Lower` 直调：`SlugifyDeveloperName`（`initbootstrap.go:54`）是
+- **不是** `cases.Lower` 直调：`SlugifyDeveloperName`（`core/internal/trellis/initbootstrap.go` 的 `lowerCaser`）是
   绕开唯一出处的既有写法，本节**不把它作为范本**，新代码走 `jscompat`。
 - **`Slugify` 与 `SlugifyDeveloperName` 的其余规则不必相同**：
   后者额外做 NFKD 分解并保留 Unicode 字母数字（`SlugifyDeveloperName` 是全 Unicode
   目录名），`Slugify` 是 ASCII slug（`[a-z0-9-]`）。**统一的只有大小写映射这一项**，
   统一它是因为它决定「读不读得懂上游写下的键」，而非外观一致性。
-- **首尾连字符裁剪、空串语义不变**：`Slugify` 的 `Trim(out, "-")`（`io.go:155`）与
-  `store.go:463` 的 `slug == ""` 守卫均**保持现状**，本节不改。
+- **首尾连字符裁剪、空串语义不变**：`Slugify` 的 `Trim(out, "-")`（`core/internal/trellis/io.go` 的 `DefaultPRDContent`）与
+  `core/internal/trellis/store.go` 的 `CreateTask` 的 `slug == ""` 守卫均**保持现状**，本节不改。
   全非 ASCII 标题（如中文、纯希腊文）得到空串、由守卫报错要求显式 `--slug`，
   **这与上游一致**，是既定行为而非缺陷。
 - **`SanitizeKey` 掩不住映射差异**：它的正则 `[^A-Za-z0-9._-]+` 只把 U+0307 换成

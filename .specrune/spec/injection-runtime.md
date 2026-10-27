@@ -136,9 +136,9 @@ req:injection-runtime#opencode-rpc-injection 修好逐轮注入后，同一条�
 
 ### 顺带发现、未修（留给后续任务） {#shell-ticket-incidental-findings}
 
-`workflow.md` 的六个 `[workflow-state:*]` 块（native 模板）与四个（tdd 模板）都含字面量 `Active task: {task}`，而**渲染侧没有任何 `{task}` 替换逻辑**（`scaffold.go:283/296/312/325/341/351`、`workflowtemplates.go:145/162/178/189`，安装副本 `.specrune/workflow.md:139/152/168/181/197/207`，三处副本共 16 处）。于是逐轮面包屑给模型的是 `Active task: {task}`——一个没被填的模板槽位。两个宿主都受影响（同一 `workflow.state`）。
+`workflow.md` 的六个 `[workflow-state:*]` 块（native 模板）与四个（tdd 模板）都含字面量 `Active task: {task}`，而**渲染侧没有任何 `{task}` 替换逻辑**（`core/internal/trellis/scaffold.go` 的 `DefaultWorkflowMD`、`core/internal/trellis/workflowtemplates.go` 的 `tddWorkflowMD`，安装副本 `.specrune/workflow.md:139/152/168/181/197/207`，三处副本共 16 处）。于是逐轮面包屑给模型的是 `Active task: {task}`——一个没被填的模板槽位。两个宿主都受影响（同一 `workflow.state`）。
 
-> **2026-10-05 更正（事实性锚点，编号与结论方向未动）**：本节原写「五个块」与 `scaffold.go:269/280/294/303/316`、`workflowtemplates.go:132/145/157`。块数与行号两处都错：native 是 **6 块**（`planning` / `planning-inline` / `in_progress` / `in_progress-inline` / `completed` / `canceled`，多了两个 codex inline 变体），tdd 是 **4 块**（无 inline 变体）；行号全部位移，按 §N 只追加规则**不改编号**——更正事实不是重排。修法与裁决见 req:breadcrumb-task-placeholder#breadcrumb-task-placeholder。
+> **2026-10-05 更正（事实性锚点，编号与结论方向未动）**：本节原写「五个块」与 `core/internal/trellis/scaffold.go` 的 `DefaultWorkflowMD`、`core/internal/trellis/workflowtemplates.go` 的 `tddWorkflowMD`。块数与行号两处都错：native 是 **6 块**（`planning` / `planning-inline` / `in_progress` / `in_progress-inline` / `completed` / `canceled`，多了两个 codex inline 变体），tdd 是 **4 块**（无 inline 变体）；行号全部位移，按 §N 只追加规则**不改编号**——更正事实不是重排。修法与裁决见 req:breadcrumb-task-placeholder#breadcrumb-task-placeholder。
 >
 > **2026-10-21 再更正**：上段块数已随模板演进变为 native **8** 块（多出 `no_task` / `delegated`）、tdd **6 块**（同样多出这两块）。上段保留为当时的事实。**现行权威数字与计数命令见 req:backend/workflow-templates#workflow-block-counts**——数块必须用行首锚点，不带锚点的 `rg -c` 数的是「含前缀的行数」，不是块数。
 
