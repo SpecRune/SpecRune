@@ -101,8 +101,9 @@ chosen by hand via `implement.jsonl` / `check.jsonl`.
    contradicting itself; `anchor-duplicate` and `retired-budget` catch it after
    the fact, but a gate firing is more expensive than checking here.
 4. **Read the target file first** — structure, duplicates, the right section.
-5. **Write it concrete** — a real example, a `file:line` anchor where possible,
-   the why, and the contract when the mandatory trigger applies. One concept per
+5. **Write it concrete** — a real example, a `file` + symbol anchor (never a
+   line number — see the language guides below), the why, and the contract when
+   the mandatory trigger applies. One concept per
    section. Replacing an existing block: write `取代：req:<file>#<slug>`
    (comma-separate several; cross-layer `req:<layer>/<file>#<slug>`) and turn
    the old block into a `req:` pointer or add
@@ -115,6 +116,13 @@ The section shape a triggered update must take is in
 [references/code-spec-shape.md](references/code-spec-shape.md) — read it when
 step 5's mandatory trigger applies (the four conditions listed under "Code-spec
 depth is mandatory" above).
+
+When writing references into a spec, read the language guide for the code you
+are citing — [references/go.md](references/go.md) for Go, or
+[references/typescript.md](references/typescript.md) for TypeScript and
+JavaScript. Each covers which reference shapes stay checkable and which rot
+(line numbers never locate; symbol assertions are Go-only, other languages pin
+facts via `has-count` and project-configured probing).
 
 ## Out of scope
 

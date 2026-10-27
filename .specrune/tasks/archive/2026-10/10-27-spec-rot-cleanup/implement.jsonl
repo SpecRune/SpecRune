@@ -1,0 +1,2 @@
+{"file":".specrune/spec/spec-assertion.md","reason":"line-anchor 的语义与替代写法（文件+符号、has-symbol）：清理时的判据来源"}
+{"file":".specrune/spec/consistency.md","reason":"specs --check 的检查分类与 --fix 的修复范围/时序判据"}

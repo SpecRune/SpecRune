@@ -214,7 +214,8 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   hook-claude              Claude Code 事件注入桥：stdin 事件 JSON → stdout 注入块（内部）
   codex-hook               Codex 原生事件适配：单事件 JSON 输入输出（内部）
   packages                 输出包与规范目录信息
-  specs [--package PKG] [--check]  列出规范文件 / 校验规格内引用
+  specs [--package PKG] [--check] [--fix]
+                          列出规范文件 / 校验规格内引用 / 自愈引用类腐化
   workflow [--list] [--template ID]
                            列出/切换 .specrune/workflow.md 模板（native / tdd）
   import [<路径>]          迁移存量 Trellis 项目：备份后结构化搬迁（.trellis

@@ -424,6 +424,34 @@ func (a *App) printTreeBaseline(root string) {
 		st.Largest, float64(st.LargestBytes)/1024)
 }
 
+// specsFix 自愈规格引用类腐化（req: 任务 10-27-spec-rot-autofix）。
+//
+// 与 specsCheck 同走进程内实现：修改直接落盘 + 默认独立 commit。
+// 退出码跟随 specs --check 的闸门口径——修复后仍有真错误（如「疑似代码 bug」
+// 未修的 assertion、anchor-ref）时退 1，干净退 0，让 CI 在 --fix 后能直接续接
+// --check 做闸门。
+func (a *App) specsFix(root string, flags *argSet) error {
+	var out strings.Builder
+	if _, err := trellis.RunSpecFix(root, &out); err != nil {
+		return err
+	}
+	fmt.Fprint(a.Stdout, out.String())
+	// 未提交时的原因（开关关闭 / 无 git）已由内层输出如实说明，
+	// 这里不再重复——「✓ 已自动提交」文案只留给真实提交
+	// （req:cli-contract#ipc-payload-contract）。
+	// 退出码与 --check 同判据：剩余真错误（非警告级）> 0 则 1。
+	problems, err := trellis.CheckSpecRefs(root)
+	if err != nil {
+		return err
+	}
+	for _, p := range problems {
+		if !trellis.IsExampleRef(p) {
+			return &silentExit{code: 1}
+		}
+	}
+	return nil
+}
+
 // cmdInject 输出逐轮状态面包屑。
 //
 // 钩子每轮调用一次，所以它必须**极快且无副作用**：只读会话指针与 workflow.md，
@@ -592,9 +620,10 @@ func (a *App) packagesHelp() {
 `)
 }
 
-// cmdSpecs 列出规范文件；--check 切换为引用存在性校验（req:consistency#spec-ref-check）。
+// cmdSpecs 列出规范文件；--check 切换为引用存在性校验（req:consistency#spec-ref-check），
+// --fix 切换为自愈（修机械可判的引用类腐化，req: 任务 10-27-spec-rot-autofix）。
 func (a *App) cmdSpecs(args []string) error {
-	flags := parseArgs(args, "json", "check", "help", "h")
+	flags := parseArgs(args, "json", "check", "fix", "help", "h")
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
 		a.specsHelp()
 		return nil
@@ -605,6 +634,9 @@ func (a *App) cmdSpecs(args []string) error {
 	}
 	if flags.boolFlag("check") {
 		return a.specsCheck(root, flags)
+	}
+	if flags.boolFlag("fix") {
+		return a.specsFix(root, flags)
 	}
 	pkg := flags.flag("package")
 
@@ -694,16 +726,22 @@ func (a *App) specsHelp() {
 	fmt.Fprint(a.Stdout, `specrune specs — 列出规范文件 / 校验规格内引用（别名 spec）
 
 用法:
-  specrune specs [--package PKG] [--check] [--json]
+  specrune specs [--package PKG] [--check] [--fix] [--json]
 
 选项:
   --package <包名>         只看某个 monorepo 包下的规范
   --check                 改为校验规范文件里的引用是否都存在（req:consistency#spec-ref-check）
+  --fix                   自愈机械可判的引用类腐化（index-ref / path-ref / index-orphan）：
+                          直接改文件并默认产生独立 commit（chore(spec): 自愈 N 处腐化）；
+                          只有代码动过时报告「疑似代码 bug」不改 spec；
+                          assert 围栏内容永不修改；无 git 仓库降级为只报告
   --json                  以 JSON 输出
   --repo <路径>           指定仓库根（默认从当前目录向上寻找）
   help, -h, --help        显示本帮助
 
 --check 有问题时退出码为 1（闸门），--json 与文本两侧退出码相同。
+--fix 结束后按剩余真错误退出（与 --check 同判据）；commit 可用
+spec_check.auto_commit: false 关闭（CI 只报告）。
 `)
 }
 

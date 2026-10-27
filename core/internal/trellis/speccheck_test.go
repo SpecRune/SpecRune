@@ -981,3 +981,141 @@ func TestColonTokenIsNotPathUnlessLineAnchor(t *testing.T) {
 		t.Errorf("`+/−/` 是 diff 行前缀描述，不该进入检查管线")
 	}
 }
+
+// line-anchor 语言无关化（req:spec-assertion#spec-assertion-noline）后的四类实测。
+// 正则放开成「任意 token + 数字」后，端口写法（localhost:8080）与行号引用结构同构，
+// 必须靠 path 段形态判据挡住——这些用例是「挡得住」的证据，不是推理。
+
+// 正例：任意语言文件形态的行号锚都要报。此前只认 .go，TS/Python/Markdown 的
+// `file.ts:42` 全部静默通过——行号腐化对它们同样无感。
+func TestLineAnchorLanguageAgnostic(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/multilang.md",
+		"# 多语言行号\n\n"+
+			"TS 见 `src/foo.ts:42`，Python 区间见 `bar.py:10-12`，Markdown 单行见 `baz.md:5`。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range problems {
+		if p.Kind == RefKindLineAnchor {
+			got = append(got, p.Ref)
+		}
+	}
+	want := []string{"src/foo.ts:42", "bar.py:10-12", "baz.md:5"}
+	if len(got) != len(want) {
+		t.Fatalf("应报 %d 条 line-anchor（任意语言的行号锚），实际 %d 条: %v", len(want), len(got), got)
+	}
+	for i, ref := range want {
+		if got[i] != ref {
+			t.Errorf("第 %d 条应为 %q，实际 %q", i, ref, got[i])
+		}
+	}
+}
+
+// 负例：端口与纯数字冒号对不得报。放开正则的最大风险就是 localhost:8080 / redis:6379
+// 这类写法被当成行号引用——它们的 path 段既无 `/` 也无已知扩展名，应被挡在门外。
+func TestLineAnchorPortTokensNotReported(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/ports.md",
+		"# 端口写法\n\n"+
+			"服务地址见 `localhost:8080`，缓存见 `redis:6379`，数据库见 `127.0.0.1:5432`。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range problems {
+		if p.Kind == RefKindLineAnchor {
+			t.Errorf("端口冒号对不是行号引用，不得报 line-anchor: %+v", p)
+		}
+	}
+}
+
+// 非 Go 项目（无 core/ 目录）不配置 source_roots 时：specs --check 正常完成、不报错，
+// 其余语言无关检查照常工作。扫描面缺失是「检查不适用」，不是错误。
+func TestCheckWithoutCoreDirAndNoConfig(t *testing.T) {
+	root := writeCheckFixture(t)
+	// 夹具自带 core/：删掉它，模拟完全没有 Go 源码根的项目。
+	if err := os.RemoveAll(filepath.Join(root, "core")); err != nil {
+		t.Fatal(err)
+	}
+	writeSpecFile(t, root, ".specrune/spec/no-core.md",
+		"# 无源码根\n\n见 req:architecture#architecture 与 `ghost-file.md:12`。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatalf("无 core/ 目录时 CheckSpecRefs 不得报错: %v", err)
+	}
+	// 其余检查不受影响：行号警告仍在。
+	found := false
+	for _, p := range problems {
+		if p.Kind == RefKindLineAnchor && p.Ref == "ghost-file.md:12" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("语言无关检查应照常工作（ghost-file.md:12 仍报 line-anchor）: %+v", problems)
+	}
+}
+
+// source_roots 可配置：指向新根后该目录下 Go 注释里的 req: 被纳入校验；
+// 默认值不变——未配置时回退 core，本仓库行为不变。
+func TestSpecCheckSourceRootsConfig(t *testing.T) {
+	root := writeCheckFixture(t)
+	// 新根 lib/ 下放一个指向不存在锚点的注释；core/ 下的夹具保持原样。
+	mustWriteSource := func(rel, body string) {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustWriteSource("lib/util.go", "package lib\n\n// 见 req:ghost#no-such-anchor。\n")
+	mustWriteSource(".specrune/config.yaml", "session_auto_commit: false\nspec_check:\n  source_roots:\n    - lib\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindAnchor, "req:ghost#no-such-anchor"); len(got) != 1 {
+		t.Fatalf("配置 source_roots 后 lib/ 下的 req: 应纳入校验（报 1 条 anchor-ref），实际: %+v", problems)
+	}
+
+	// 显式空列表 = 关闭扫描面：连 core/ 都不扫。这与「未配置回退默认」是两条不同路径，
+	// 关闭必须是显式的（req:consistency#check-scope-classes）。
+	mustWriteSource(".specrune/config.yaml", "session_auto_commit: false\nspec_check:\n  source_roots: []\n")
+	problems, err = CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range problems {
+		// 只看 Go 注释扫描面的产出：夹具 spec 文件本身就带悬空 req:（error-handling.md），
+		// 那是锚点检查的既有行为，与扫描面开关无关。
+		if p.Kind == RefKindAnchor && strings.HasSuffix(p.SpecPath, ".go") {
+			t.Errorf("显式空列表应关闭全部注释扫描面（core/ 与 lib/ 都不扫）: %+v", p)
+		}
+	}
+	if roots := (&Config{Root: root, Raw: map[string]any{"spec_check": map[string]any{"source_roots": []any{}}}}).SpecCheckSourceRoots(); len(roots) != 0 {
+		t.Errorf("显式空列表应返回空切片而非回退默认，实际 %v", roots)
+	}
+
+	// 未配置时回退默认 core：去掉配置键，lib/ 里的注释退出扫描面，core/ 下的保持被扫。
+	mustWriteSource(".specrune/config.yaml", "session_auto_commit: false\n")
+	problems, err = CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range problems {
+		if p.Kind == RefKindAnchor && strings.Contains(p.SpecPath, "lib/") {
+			t.Errorf("未配置时不应扫 lib/: %+v", p)
+		}
+	}
+	if c := (&Config{Root: root, Raw: map[string]any{}}); len(c.SpecCheckSourceRoots()) != 1 || c.SpecCheckSourceRoots()[0] != GoSourceRootRel {
+		t.Errorf("未配置时 SpecCheckSourceRoots 应回退默认 [%s]，实际 %v", GoSourceRootRel, c.SpecCheckSourceRoots())
+	}
+}

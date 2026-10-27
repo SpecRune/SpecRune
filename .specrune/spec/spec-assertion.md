@@ -134,8 +134,12 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 
 ### 裸行号引用（`line-anchor`） {#spec-assertion-noline}
 
-`specs --check` 把**正文反引号内**形如 `<path>.go:<行号锚>` 的 token 报为 `line-anchor`，
-行号锚是 `N` / `N-M` / `N/M`。围栏内的代码片段不算——那是引用它的原文，改它的行号没有意义。
+`specs --check` 把**正文反引号内**形如 `<path>:<行号锚>` 的 token 报为 `line-anchor`，
+行号锚是 `N` / `N-M` / `N/M`。path 段**语言无关**（TS / Python / Markdown 的行号引用
+同样报警），但必须先像文件路径：含 `/`，或带 specKnownExt 里的已知扩展名
+（`core/internal/trellis/speccheck.go` 的 `isLineAnchorPath`）——否则 `localhost:8080`
+这类「冒号后纯数字」的端口写法会被误报。围栏内的代码片段不算——那是引用它的原文，
+改它的行号没有意义。
 
 **警告级，不计退出码**：与 `path-example` / `retired-budget` 同为 `IsExampleRef` 认的桶，
 照样逐条输出。理由是存量可能仍有残留，做成阻断会让门禁恒红，而恒红的门禁训练所有人忽略它。

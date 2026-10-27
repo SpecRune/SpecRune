@@ -1,0 +1,2 @@
+{"file":".specrune/spec/spec-assertion.md","reason":"has-count/has-symbol/line-anchor 的语法与口径：语言指南写的形态必须能被这些检查判出"}
+{"file":".specrune/spec/consistency.md","reason":"specs --check 六类检查与扫描面：指南引用形态的判据来源"}

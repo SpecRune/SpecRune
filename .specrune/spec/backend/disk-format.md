@@ -54,6 +54,29 @@ journal 解析只留在一次性转换器 `legacyjournal.go` 内。`.specrune/se
 工作区目录刻意**不**进 `ProtectedPaths`：它是 import 的清理对象，不是需要长期保护的
 用户数据。
 
+### `init` 生成的 spec 模板自带护栏 {#spec-template-guards}
+
+模板是下游规范树的**唯一初始形态**，所以它必须自己示范「可被校验的规范」。
+`spectemplates.go` 的产出受两条测试锁定：
+
+| 约束 | 具体形态 | 守护 |
+|---|---|---|
+| 锚点 | `.specrune/spec/guides/index.md` 的防腐节带 `{#spec-hygiene}` | `TestSpecTemplatesCarryGuards` |
+| 活引用 | 层 index.md 里有一条指向该锚点的 `req:` 引用 | 同上 |
+| 断言 | 层 index.md 的 assert 围栏计数同一个锚点字面量 | `TestFreshInitPassesSpecCheck` |
+| 开箱干净 | backend / frontend / fullstack / monorepo 四种形态 init 后真错误 0 且 assertionCount > 0 | 同上 |
+
+**锚点必须被引用**：只声明 `{#slug}` 而不写 `req:` 时，`anchor-ref` 永远不会解析它，
+锚点写错也没有任何输出——「看起来有护栏、实际没有」是最坏的失败形态。
+
+断言目标必须落在 `init` **无条件生成**的文件上（`.specrune/spec/guides/index.md`），
+不得写死只在本仓库成立的字面量，否则下游一 `init` 就红。样例旁的 `<!-- SAMPLE ... -->`
+注释要求下游按项目实际替换：演示值不是项目事实。
+
+本仓库的 `spec/guides/index.md` 是用户领地、`init` 不去覆盖，所以它没有那个锚点。
+因此引用模板锚点时不要写出会被 `anchor-ref` 求值的 `req:` 标记——要么指向本仓库真实存在的
+锚点，要么写成不带 `req:` 前缀的描述。
+
 ### 版本戳 `.specrune/.version` 的写入口径 {#version-stamp}
 
 版本戳只表达「本工具写到了哪一代」，**不带结尾换行**（与 init / update 同一写入口

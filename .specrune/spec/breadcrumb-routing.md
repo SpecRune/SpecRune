@@ -39,7 +39,7 @@
 
 
 
-`workflow.md` 承担着 `specrune-meta/SKILL.md:41-43` 自己宣称的
+`workflow.md` 承担着 `specrune-meta/SKILL.md` 自己宣称的
 
 「local workflow source of truth」，却不提及它管辖的任何 skill。
 
