@@ -95,7 +95,7 @@
 
 ## `parseArgs` 契约 {#parse-args}
 
-`core/internal/cli/cli.go`。**手写而不是用 `flag` 的唯一理由**（注释原文）：`flag` 在第一个位置
+`core/internal/cli/cli.go` 的 `parseArgs`。**手写而不是用 `flag` 的唯一理由**（注释原文）：`flag` 在第一个位置
 参数后停止解析选项，`task create <title> --slug x` 直接失败。
 
 ### 判定顺序
