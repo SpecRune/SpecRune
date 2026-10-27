@@ -155,8 +155,6 @@ type specFixAction struct {
 	spec      SpecFile
 	problem   RefProblem
 	kind      string // fix-remove / fix-rewrite / fix-append
-	oldLine   string // fix-remove / fix-rewrite 的原始行
-	newLine   string // fix-rewrite 的改写行
 	appendRef string // fix-append 的待收录文件（仓库相对）
 	rename    string // 找到的 git 改名前身（fix-rewrite 的新值来源）
 }
@@ -525,15 +523,6 @@ func findIndexRowToRemove(sf SpecFile, ref string) (int, string, bool) {
 		return fallback, fallbackRaw, true
 	}
 	return 0, "", false
-}
-
-// lineText 返回 sf 第 n 行（1 基）原文。
-func lineText(sf SpecFile, n int) string {
-	lines := strings.Split(sf.Content, "\n")
-	if n < 1 || n > len(lines) {
-		return ""
-	}
-	return lines[n-1]
 }
 
 // applySpecEdits 把一组行编辑应用到一个 spec 文件的内容上。
