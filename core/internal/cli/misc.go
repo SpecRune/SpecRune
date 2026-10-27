@@ -464,7 +464,9 @@ func (a *App) cmdSnapshot(args []string) error {
 		fmt.Fprintf(a.Stdout, "\n注入条目 (%d):\n", len(rec.Entries))
 		for _, e := range rec.Entries {
 			flag := ""
-			if e.Truncated {
+			if e.Kind == trellis.EntryKindNavigation {
+				flag = " [导航，正文按需读取]"
+			} else if e.Truncated {
 				flag = " [已截断]"
 			}
 			fmt.Fprintf(a.Stdout, "  %-52s %8d  %-9s %s%s\n",

@@ -176,8 +176,8 @@ func dispatchPathOf(t *testing.T, out string) string {
 func TestDispatchSummaryLine(t *testing.T) {
 	root, _ := initProject(t)
 	app := newDispatchApp(t, root)
-	// 紧预算让 dropped 必然出现：两份中量级 spec，总预算只够一份多一点。
-	cfg := "context_injection:\n  max_file_bytes: 4096\n  max_total_bytes: 4096\n"
+	// Tight navigation budget omits some seeded spec pointers, independent of body size.
+	cfg := "context_injection:\n  max_file_bytes: 4096\n  max_total_bytes: 1024\n"
 	if err := os.WriteFile(filepath.Join(root, ".specrune", "config.yaml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -202,12 +202,12 @@ func TestDispatchSummaryLine(t *testing.T) {
 	if strings.Count(out, "\n") != 1 || !strings.HasPrefix(out, "底单已落: ") {
 		t.Fatalf("stdout 应为单行摘要，得到 %q", out)
 	}
-	// 紧预算下必有落单：分布段按包统计（backend <n> 形态），总数与
+	// 紧导航预算下必有落单：分布段按包统计（backend <n> 形态），总数与
 	// dropped 一致——数字随夹具规范量浮动，锁形态不锁具体值。
-	if !regexp.MustCompile(`进 \d+ 条`).MatchString(out) {
+	if !regexp.MustCompile(`导航 \d+ 条`).MatchString(out) {
 		t.Fatalf("摘要应含进账数，得到 %q", out)
 	}
-	if !regexp.MustCompile(`仅索引行 \d+ 条: (\w+ \d+)(/\w+ \d+)*`).MatchString(out) {
+	if !regexp.MustCompile(`导航未交付 \d+ 条: (\w+ \d+)(/\w+ \d+)*`).MatchString(out) {
 		t.Fatalf("摘要应含按包落单分布，得到 %q", out)
 	}
 	// 拼错的包：stderr 告警，不混进 stdout。

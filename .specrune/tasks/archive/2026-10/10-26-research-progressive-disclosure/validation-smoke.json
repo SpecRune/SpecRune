@@ -1,0 +1,39 @@
+{
+  "source": "worktree bin/specrune, post-review build",
+  "first": {
+    "id": "20261026T155718Z-29e77a",
+    "kind": "subagent",
+    "repoRoot": "<repo-root>",
+    "taskRef": "10-26-research-progressive-disclosure",
+    "taskName": "research-progressive-disclosure",
+    "agent": "research",
+    "contextKey": "codex_01a178c4-b179-7f23-a296-35aab34f005d",
+    "createdAt": "2026-10-26T15:57:18Z",
+    "bytes": 4482,
+    "entryCount": 50,
+    "droppedCount": 0,
+    "stable": false,
+    "hash": "8dcc966fe68fb46dc1aefe55d478646d8d3af6e58222ddad706346d275726543"
+  },
+  "second": {
+    "id": "20261026T155718Z-47b4b7",
+    "kind": "subagent",
+    "repoRoot": "<repo-root>",
+    "taskRef": "10-26-research-progressive-disclosure",
+    "taskName": "research-progressive-disclosure",
+    "agent": "research",
+    "contextKey": "codex_01a178c4-b179-7f23-a296-35aab34f005d",
+    "createdAt": "2026-10-26T15:57:18Z",
+    "bytes": 4482,
+    "entryCount": 50,
+    "droppedCount": 0,
+    "stable": true,
+    "hash": "8dcc966fe68fb46dc1aefe55d478646d8d3af6e58222ddad706346d275726543"
+  },
+  "limits": {
+    "maxArtifactBytes": 65536,
+    "maxFileBytes": 32768,
+    "maxTotalBytes": 131072
+  },
+  "warnings": []
+}

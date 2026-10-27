@@ -31,7 +31,8 @@
   必须是非空字符串，保留自定义 / legacy 读态。以 `os.SameFile` 比较真实目录，**不比较字面路径、
   标题或 hash**。
 - **所有严格校验在共享 `Dispatch` 之前完成**；拒绝时不编译、不写快照/底单、不改绑定或任务状态。
-  成功时使用已确认的当前目录，原单行摘要与底单 schema 不变。
+  成功时使用已确认的当前目录，保留单行摘要与同任务底单；导航字段遵循
+  req:injection-chain#research-package-priority，不另加跨任务交接协议。
 - 协调模板在派发成功后才启动，交付预期任务路径并保持绑定直至子代理启动核对。research 恢复完整
   Hook 后比较；有预期但无有效 Hook 任务、上下文不可用或不一致时停止任务相关读写并报告，**不以显式
   路径覆盖 Hook**。
@@ -45,7 +46,7 @@
 | 缺 slug / 非法 slug | 用法 2，**先于仓库解析** | CLI |
 | Codex 无身份 / 无绑定 / 失效或损坏任务 | 执行失败 1，零任务 / 底单 / 快照写入 | CLI |
 | 父 A、显式 B | 失败 1，提示显式切换；父绑定与状态不变 | CLI |
-| 父 A、缺省或等价 A | 成功，底单 A、原摘要 | CLI |
+| 父 A、缺省或等价 A | 成功，底单 A、单行摘要 | CLI |
 | `--codex` + 其他平台身份 | 失败 1，不借用身份 | CLI |
 | 预期 A、Hook B / 无任务 / 不可用 | 停止任务相关读写并报告 | research 模板 |
 
@@ -64,7 +65,7 @@ Codex 绑定规则；自定义状态仍可读取。
 | 测试 | 断言 |
 |---|---|
 | `TestCodexDispatchRejectsOtherTaskWithoutWrites` | 身份通道 × 带/不带 flag；退出 1、诊断双方任务、**文件指纹不变** |
-| `TestCodexDispatchEquivalentTask` | 缺省 / 绝对 / 相对 / 完整裸名 / 唯一后缀 / 合法 symlink、自定义与 legacy 状态；只写 A、原单行摘要、绑定与状态不变 |
+| `TestCodexDispatchEquivalentTask` | 缺省 / 绝对 / 相对 / 完整裸名 / 唯一后缀 / 合法 symlink、自定义与 legacy 状态；只写 A、单行摘要、绑定与状态不变 |
 | `TestCodexDispatchInvalidBindingAndIdentity` | 缺身份 / 无绑定 / stale / 坏 JSON / 缺或空或非字符串状态 / 冲突 / 异平台 / 后缀歧义 / tasks 根 / 不存在 / 越界 / symlink 逃逸；**零写入** |
 | `TestDispatchNonCodexCompatibility` | shell、pi、非 Codex 冲突、显式与环境覆盖；非 Codex 兼容，且不绕过 Codex 的自动检查 |
 | `TestCodexResearchStrictDispatchContract` | 模板含停止规则与协调门控、拒绝「方案一覆盖」、源与安装副本一致 |
