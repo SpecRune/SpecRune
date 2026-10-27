@@ -253,6 +253,66 @@ func TestSpecFixCodeOnlyChangeLeavesSpecAlone(t *testing.T) {
 	}
 }
 
+// 孤儿收录不受 git 时序判据约束（R4）：新文件加入本层但 index 未更新，
+// 且该文件 commit 晚于 index 时，`--fix` 必须直接收录——索引漏收是索引过期，
+// 与该文件新旧无关。时序判据只对 index-ref / path-ref 成立。
+func TestSpecFixOrphanIgnoresTimingGate(t *testing.T) {
+	root, git := specFixFixture(t)
+
+	// 顺序承重：先在 index.md 之后单独 commit 一个新规范文件，造出
+	// 「目标侧最后改动晚于 spec 侧」——这正是 index-ref / path-ref 走
+	// 「疑似代码 bug」分支的形态，孤儿却必须照收。
+	bare := filepath.Join(root, ".specrune", "spec", "backend", "late.md")
+	if err := os.WriteFile(bare, []byte("# Late\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git.run("add", "-A")
+	git.run("commit", "-q", "-m", "add late.md after index")
+
+	var out strings.Builder
+	rep, err := runSpecFix(root, loadSpecFixConfig(root), &out)
+	if err != nil {
+		t.Fatalf("runSpecFix: %v", err)
+	}
+	text := out.String()
+
+	if strings.Contains(text, "疑似代码 bug") {
+		t.Fatalf("孤儿不得走「疑似代码 bug」分支: %s", text)
+	}
+	raw, _ := os.ReadFile(filepath.Join(root, ".specrune", "spec", "backend", "index.md"))
+	if !strings.Contains(string(raw), "late.md") {
+		t.Fatalf("晚于 index 的新文件也应被收录: %s", raw)
+	}
+	if rep.FixedCount() < 1 {
+		t.Fatalf("应至少修复 1 处（孤儿收录）: %s", text)
+	}
+}
+
+// 时序判据对 index-ref 仍然有效：目标更晚改动时照旧报「疑似代码 bug」不改。
+// 与 TestSpecFixCodeOnlyChangeLeavesSpecAlone（path-ref 侧）成对，钉住 R5。
+func TestSpecFixIndexRefStillHonorsTimingGate(t *testing.T) {
+	root, git := specFixFixture(t)
+	// norm.md 在 index.md 之后被删并 commit：只有目标侧动过。
+	if err := os.Remove(filepath.Join(root, ".specrune", "spec", "backend", "norm.md")); err != nil {
+		t.Fatal(err)
+	}
+	git.run("add", "-A")
+	git.run("commit", "-q", "-m", "delete norm.md")
+
+	var out strings.Builder
+	if _, err := runSpecFix(root, loadSpecFixConfig(root), &out); err != nil {
+		t.Fatalf("runSpecFix: %v", err)
+	}
+	text := out.String()
+	if !strings.Contains(text, "疑似代码 bug") {
+		t.Fatalf("index-ref 必须仍标「疑似代码 bug」: %s", text)
+	}
+	raw, _ := os.ReadFile(filepath.Join(root, ".specrune", "spec", "backend", "index.md"))
+	if !strings.Contains(string(raw), "./norm.md") {
+		t.Fatalf("只有代码动过时 index 行不得被移除: %s", raw)
+	}
+}
+
 // assert 围栏内容逐字不变（硬性要求 3）：删掉被 path-ref 引用的文件后，
 // 自愈对 spec 无可修点，围栏必须与运行前逐字相同。
 func TestSpecFixNeverTouchesAssertFence(t *testing.T) {

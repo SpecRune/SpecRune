@@ -238,19 +238,25 @@ func runSpecFix(repoRoot string, fcfg *specFixConfig, stdout *strings.Builder) (
 		// git 证据：spec 侧与目标侧的最后改动。目标已删时查其改名前身的历史路径。
 		evidence := ""
 		targetOnly := false
-		if hasGit {
+		// 孤儿不走时序判据（req:consistency#index-orphan）：索引漏收是**索引过期**，
+		// 与该文件新旧无关。要求 spec 比被收录文件更晚才收录，方向是反的——旧文件
+		// 没被收录同样该补，所以这里无条件收录，连证据都不查。
+		skipTiming := act.kind == "fix-append"
+		if !hasGit {
+			evidence = "无 git 仓库"
+		} else if skipTiming {
+			evidence = "孤儿收录不看时序：索引过期与文件新旧无关"
+		} else {
 			specHash, _, sOK := gitLastCommit(repoRoot, specRel)
 			tRel := ref
-			if act.kind != "fix-append" {
+			if !pathExists(filepath.Join(repoRoot, filepath.FromSlash(tRel))) {
 				// 目标不在盘上 ≠ 历史里没有：改名（删旧建新）后 `git log -1 -- 旧路径`
 				// 仍命中删除那次 commit，所以不能拿「查得到 commit」当触发条件——
 				// 那会让改名分支永远走不到。触发条件是**目标当前不存在**：先查
 				// 「这个路径被改名到了哪」，查到就记为新路径并沿新路径取证据。
-				if !pathExists(filepath.Join(repoRoot, filepath.FromSlash(tRel))) {
-					if next := gitRenameTarget(repoRoot, tRel); next != "" {
-						tRel = next
-						act.rename = next
-					}
+				if next := gitRenameTarget(repoRoot, tRel); next != "" {
+					tRel = next
+					act.rename = next
 				}
 			}
 			tHash, _, tOK := gitLastCommit(repoRoot, tRel)
@@ -261,8 +267,6 @@ func runSpecFix(repoRoot string, fcfg *specFixConfig, stdout *strings.Builder) (
 			} else {
 				evidence = "git 证据不全（一侧未被跟踪），按可修处理"
 			}
-		} else {
-			evidence = "无 git 仓库"
 		}
 
 		// 无 git 仓库：一律降级为只报告，不改文件（prd 硬性边界）。
@@ -339,7 +343,7 @@ func runSpecFix(repoRoot string, fcfg *specFixConfig, stdout *strings.Builder) (
 			report.Actions = append(report.Actions, FixAction{
 				SpecPath: specRel, Kind: act.problem.Kind,
 				Old: "", New: ref, Applied: true,
-				Basis: "本层规范文件未被 index 收录，追加进清单表；" + evidence,
+				Basis: "本层规范文件未被 index 收录，无条件追加进清单表（" + evidence + "）",
 			})
 		}
 	}
