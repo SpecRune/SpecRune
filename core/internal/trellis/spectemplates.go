@@ -408,9 +408,12 @@ func frontendSpecDocs() []SpecDoc {
 
 // fillInstructions 是两份 index 共用的「怎么填」段落。
 //
-// 三条的顺序是有意的：先说「记实际做法而不是理想做法」，因为这一条决定了
+// 前三条的顺序是有意的：先说「记实际做法而不是理想做法」，因为这一条决定了
 // 文件有没有用；再说「带例子」，因为例子是唯一能让子代理照着写的东西；最后说
 // 「没答案就删」，因为空节会把整份文件读成「这里有人占坑、没内容」。
+//
+// 后两条讲这份文件怎么才能不腐：引用按符号定位而不是行号，机械可判的事实写成
+// 断言。缺了它们，规范写得越具体，代码一动就越快变成错的——而错法没有任何输出。
 func fillInstructions() string {
 	return `## How to Fill These Guidelines
 
@@ -421,6 +424,23 @@ For each file:
 3. Delete any section this project has no answer for. An empty heading with
    "To be filled" under it is worse than a missing one — it teaches every reader
    that the file is not maintained.
+4. Reference code by the **symbol** that owns the fact, then by its file. Never
+   use a line number as a locator: it is stale after the next edit and nothing
+   checks it. A symbol name survives a rename; a line number survives nothing.
+   For references between spec files, write ` + tick + `req:<file>#<anchor>` + tick + ` — the shared
+   hygiene rules are at req:guides/index#spec-hygiene.
+5. State numbers a machine can re-check (a count, a limit, a default) in an
+   assertion fence next to the prose (see the sample below), so drift fails
+   ` + tick + `specrune specs --check` + tick + ` instead of reading like a fact.
+
+   ` + fence + `assert
+   has-count .specrune/spec/guides/index.md {#spec-hygiene} 1
+   ` + fence + `
+
+   <!-- SAMPLE: this one only proves the hygiene section of the guides index
+   still exists. Replace the path, the literal, and the count with a fact this
+   project depends on, or delete the fence while there is none. A tree with zero
+   assertions has no defence against a spec and its code drifting together. -->
 
 Forbidden patterns and recorded mistakes each cost one line and save the next
 contributor a repeat; keep the reason they were banned, not the story of finding out.
@@ -1040,6 +1060,22 @@ This one habit prevents most "forgot to update the other place" defects.
 
 ---
 
+## Keeping These Specs True {#spec-hygiene}
+
+A spec that points at something which no longer exists is worse than a missing
+one: it teaches every reader a fact that has already expired. ` + tick + `specrune specs --check` + tick + `
+verifies what can be verified mechanically — file paths, ` + tick + `req:` + tick + ` anchor
+references, and the assertions declared next to the facts they guard.
+
+Rules that keep a reference from rotting:
+
+- Point at a **symbol** before pointing at a file. A symbol survives a rename, a
+  file path survives a move, a line number survives nothing.
+- Never locate code by line number: the next edit shifts it and no check notices.
+- State numbers in an ` + tick + `assert` + tick + ` fence, not only in prose. Prose cannot fail.
+
+---
+
 ## How to Use This Directory
 
 1. **Before coding** — skim the guide that matches the change you are about to make.
@@ -1234,10 +1270,10 @@ something else.
 | A rule about the domain | The domain layer, next to the data it constrains |
 | A format or a wire contract | The boundary module that owns serialization |
 | A path or file name | The module that owns the directory layout |
-| A UI pattern | The component directory, not a generic ` + tick + `utils/` + tick + ` |
+| A UI pattern | The component directory, not a generic ` + tick + `utils` + tick + ` directory |
 
-A shared helper in ` + tick + `utils/` + tick + ` has no owner and no reason to exist, which is why
-` + tick + `utils/` + tick + ` grows and nobody can say what may be deleted from it.
+A shared helper in ` + tick + `utils` + tick + ` has no owner and no reason to exist, which is why
+` + tick + `utils` + tick + ` grows and nobody can say what may be deleted from it.
 
 ---
 

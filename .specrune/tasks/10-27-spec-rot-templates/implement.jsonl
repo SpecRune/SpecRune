@@ -1,0 +1,2 @@
+{"file":".specrune/spec/spec-assertion.md","reason":"assert 围栏语法与求值口径：模板里要内建的断言样例必须符合这套词法"}
+{"file":".specrune/spec/consistency.md","reason":"specs --check 的六类检查与 anchor-ref 解析口径：模板锚点须能被校验"}

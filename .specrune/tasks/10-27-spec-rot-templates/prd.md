@@ -20,11 +20,11 @@
 
 ## Acceptance Criteria
 
-- [ ] `init` 生成的 spec 模板含至少 1 个 `req:` 锚点。
-- [ ] `init` 生成的 spec 模板含至少 1 条可求值的 `assert` 围栏。
-- [ ] 在全新空目录 `init` 后立即跑 `specs --check`，真错误为 0，且 `assertionCount` > 0。
-- [ ] 填法指导含引用防腐规则。
-- [ ] 相关模板测试全绿。
+- [x] `init` 生成的 spec 模板含至少 1 个 `req:` 锚点。
+- [x] `init` 生成的 spec 模板含至少 1 条可求值的 `assert` 围栏。
+- [x] 在全新空目录 `init` 后立即跑 `specs --check`，真错误为 0，且 `assertionCount` > 0。
+- [x] 填法指导含引用防腐规则。
+- [x] 相关模板测试全绿。
 
 ## Out of Scope
 
