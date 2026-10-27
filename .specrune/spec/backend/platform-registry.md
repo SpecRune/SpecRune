@@ -66,8 +66,10 @@ func platformByID(id string) (Platform, bool)   // :107
 4. **共享技能不属任何平台**：`.agents/skills/` 落一份，归属判成 `PlatformShared`
    （`PlatformOfTemplate` 前缀特判），各平台 `Templates` 不重复登记共享条目。技能包按 Agent
    Skills 规范攒（req:backend/skill-docs-package）——改技能正文等于改宿主行为。
-5. **init help 的旗标条目行是静态维护点**：加平台手动补一行，帮助是 agent 自发现入口，漏了等于
-   旗标不存在。由 `TestInitHelpListsImplementedFlags` 锁住。
+5. **init help 与旗标注册同源**：多选旗标、逐平台条目和 `--platform` 的合法值从注册表
+   派生（单选另加 `none`），不得维护一份静态平台名单。条目描述取 adapter 的
+   `Desc()`；DSH 的机器级安装位置也由其描述说明。测试逐个平台验证帮助条目与单选取值，
+   新增注册平台无需再手动补帮助。
 6. **DSH 是唯一写仓库外的平台，且仓库内足迹为零**：
 
    - 插件与 agents 住机器级中立目录（`dshNeutralDir`，与 profile 同域）；
@@ -111,7 +113,7 @@ func platformByID(id string) (Platform, bool)   // :107
 
 ## 必测项与断言点 {#test-assertions}
 
-`platform_registry_test.go`，一测一契约：
+`platform_registry_test.go` 与 CLI 帮助回归检查，一测一契约：
 
 | 测试 | 断言点 |
 |---|---|
@@ -119,6 +121,7 @@ func platformByID(id string) (Platform, bool)   // :107
 | `TestPlatformOfTemplateDerivesFromRegistry` | 各平台模板归自己 / 共享根归 shared / 陌生路径归空串 |
 | `TestAllManagedDirsOrder` | `.specrune` 首位、`.agents` 收尾、平台目录全在表 |
 | `TestStructuredFileSpecsFromRegistry` | 恰好 pi+claude+codex 三条（OpenCode nil 不出现），Scrub / Reason 完整 |
+| `cli.TestInitHelpCoversPlatformRegistry` | 注册表每个平台都有独立帮助条目、描述和 `--platform` 单选取值（另含 `none`） |
 
 **纪律**：改 registry 后做一次变异验证（注释掉任一 `init` 注册，确认测试红）。
 

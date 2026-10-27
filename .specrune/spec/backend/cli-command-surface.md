@@ -244,6 +244,8 @@
 | `TestGroupHelpCoversSubcommandList` | 组帮助返 nil error 且覆盖每一条 |
 | `TestUnknownSubcommandErrorListsAll` | 未知子命令须返 `*UsageError` 且含清单每一条 |
 | `TestEveryCommandShortCircuitsHelp` | 走 `app.Run` 而非直接调 `cmdXxx`——直接调用时 switch 删掉一个 case 仍然会通过 |
+| `TestEverySubcommandHelpShortCircuits` | 从生产子命令清单生成矩阵；无项目、缺必填参数时仍返回同一组帮助、退出码 0，覆盖别名 |
+| `TestHelpTokensRemainArguments` | `task` / `session` / `snapshot` 中 `--` 后的帮助词和选项值保留数据含义，正常调用继续成功 |
 | `TestHelpTokensHaveNoSideEffects` | help 令牌不得写盘：比对目录树**内容指纹**（不是 mtime） |
 | `TestFlagHelpParity` | AST 扫 `boolFlags` 注册 ∪ flag/boolFlag/multi/raw 读取字面量，与同文件域内 Help 字符串里的 `--x` 对账。静默生效（代码有/帮助无）域内报；死声明（帮助有/代码无）判全局存在性。别名归一后比对，动态注册与跨域示例逐条登记 |
 | `TestJSONCheckpointTableMatchesSource` | 见 req:backend/cli-command-surface#json-bypass-discipline |
