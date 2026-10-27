@@ -20,17 +20,32 @@ AI 写代码很快，但没人管它「该做什么、做到了哪、是不是�
 
 ## 安装
 
-从 [Releases](https://github.com/jsfaint/SpecRune/releases) 下载对应平台的单文件二进制（windows / linux / darwin × amd64 / arm64，附 `checksums.txt`）。产物名带版本号，格式为 `specrune_<版本>_<os>_<arch>`：
+从 [Releases](https://github.com/jsfaint/SpecRune/releases) 下载对应平台的单文件二进制（windows / linux / darwin × amd64 / arm64）。仓库当前为私有，需要先安装 [GitHub CLI](https://cli.github.com/)，并用有仓库读取权限的账号登录。
+
+Linux amd64 示例，在空目录执行，自动安装最新稳定版：
 
 ```bash
-# Linux amd64 示例（版本号换成要下的那个）
-VERSION=v0.5.3
-curl -fsSLO https://github.com/jsfaint/SpecRune/releases/download/${VERSION}/specrune_${VERSION}_linux_amd64
-sha256sum -c checksums.txt          # 可选：核对产物完整性
-chmod +x specrune_${VERSION}_linux_amd64 && mv specrune_${VERSION}_linux_amd64 /usr/local/bin/specrune
+gh auth login --hostname github.com  # 已登录可跳过
+VERSION=$(gh release view --repo jsfaint/SpecRune --json tagName --jq .tagName)
+
+# 下载二进制和校验清单，校验通过后安装到用户目录（无需 sudo）
+gh release download "$VERSION" --repo jsfaint/SpecRune \
+  --pattern "specrune_${VERSION}_linux_amd64" --pattern checksums.txt &&
+sha256sum --check --ignore-missing checksums.txt &&
+mkdir -p "$HOME/bin" &&
+install -m 0755 "specrune_${VERSION}_linux_amd64" "$HOME/bin/specrune"
+
+export PATH="$HOME/bin:$PATH"
+specrune --version
 ```
 
-已装过的话，用 `specrune upgrade` 自更新（`--check` 只查不装）。
+将上面的 `export PATH=...` 一行加入 shell 启动配置（如 `~/.bashrc`），使新终端也能使用。
+
+已安装后自更新（加 `--check` 只查不装）：
+
+```bash
+GITHUB_TOKEN=$(gh auth token) specrune upgrade
+```
 
 从源码构建：
 
