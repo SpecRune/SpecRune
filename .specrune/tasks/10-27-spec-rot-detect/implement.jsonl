@@ -1,0 +1,2 @@
+{"file":".specrune/spec/consistency.md","reason":"specs --check 六类检查、扫描面与退出码分桶：line-anchor 与 Go 注释扫描面的现行口径"}
+{"file":".specrune/spec/spec-assertion.md","reason":"line-anchor 作为警告级的语义来源；has-symbol 的语言绑定现状"}

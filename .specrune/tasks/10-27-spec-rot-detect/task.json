@@ -3,7 +3,7 @@
   "name": "spec-rot-detect",
   "title": "检测层：检查越过 Go 边界",
   "description": "line-anchor 扩展到任意文件形态；Go 注释扫描面改为可配置源码根；使引用失效类检查对任意项目生效。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -12,7 +12,7 @@
   "assignee": "Jia Sui",
   "createdAt": "2026-10-27",
   "completedAt": null,
-  "branch": null,
+  "branch": "feature/spec-rot-prevention",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
@@ -23,6 +23,7 @@
   "depends_on": [
     "10-27-spec-rot-templates"
   ],
+  "decompose_reason": "两处改动各自独立可验：line-anchor 正则去掉语言后缀白名单（R1/R5），Go 注释扫描面改走 config 源码根列表（R2/R3）。两者共用一处 check 入口但不共享判据，合成一个任务时「改了配置却没改正则」这类半拉子改动看不出来。",
   "relatedFiles": [],
   "notes": "",
   "meta": {}
