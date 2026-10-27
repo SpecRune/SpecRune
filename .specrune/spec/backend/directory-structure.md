@@ -92,7 +92,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 
 ### 改元数据根常量是结构性变更 {#metadata-root-constant}
 
-`DirWorkflow`（值 `.specrune`，`paths.go:38`）不是普通常量。改它必须与「本仓目录改名 + 二进制重建 +
+`DirWorkflow`（值 `.specrune`，`core/internal/trellis/paths.go` 的同名常量）不是普通常量。改它必须与「本仓目录改名 + 二进制重建 +
 硬编码字面量」**原子**完成，否则规格引用闸门（`speccheck_gate_test.go` 读真实仓库的
 `.specrune/spec/`）会红、CLI 会在错的根目录找文件。
 

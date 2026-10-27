@@ -1,0 +1,2 @@
+{"file":".specrune/spec/spec-assertion.md","reason":"断言语法/求值/已知边界：has-symbol 的落地位置与开集规则"}
+{"file":".specrune/spec/consistency.md","reason":"specs --check 的六类检查与退出码分桶"}

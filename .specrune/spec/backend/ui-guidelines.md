@@ -21,7 +21,7 @@
   必须经 `Env` 的打印方法落地——降级剥离发生在出口处，直接 `fmt.Print` 到原始流会把 ANSI 漏进管道。
 - **零 ANSI 的实现取「不渲染」而非「渲染后剥离」**：降级档的 token 方法直接返回原文，不依赖任何
   转义序列剥离器的完备性。
-- `ui` **不反向依赖 `cli`**。TTY 判据 `isTerminalFile` 在 `ui/env.go:151` 与 `cli` 侧各存一份，
+- `ui` **不反向依赖 `cli`**。TTY 判据 `isTerminalFile` 在 `core/internal/ui/env.go` 与 `cli` 侧各存一份，
   就是为了避开这个环。
 
 | 文件 | 内容 |
@@ -80,7 +80,7 @@ func (e *Env) StyleHelp(text string) string
 
 ## 降级矩阵 {#degradation-matrix}
 
-`env.go:8-17`（表）+ `env.go:96-105`（实现）：
+`core/internal/ui/env.go`（降级矩阵表）+ `core/internal/ui/env.go` 的 `resolve`（实现）：
 
 | 条件 | `styled` | `unicode` | 说明 |
 |------|:--:|:--:|------|
@@ -97,11 +97,11 @@ unicodeSymbols = tty && !dumb && env["SPECRUNE_ASCII"] == ""  // :103
 
 - **`NO_COLOR` 优先级高于 `CLICOLOR_FORCE`**（no-color.org 惯例）。
 - `NO_COLOR` **不改变符号集**——这是设计选择不是疏漏：色是装饰，形状是信息。
-- `--json` 路径**根本不经过本包**（调用侧保证，见 `cli/cli.go:38-40`）。
+- `--json` 路径**根本不经过本包**（调用侧保证，见 `core/internal/cli/cli.go`）。
 
 ### 背景探测只做一次
 
-`detectDark` 受进程级 `sync.Once` 保护（`env.go:166` / `:173`）。这是样式层**唯一一处读用户输入**
+`detectDark` 受进程级 `sync.Once` 保护（`core/internal/ui/env.go` 的 `darkOnce` / `:173`）。这是样式层**唯一一处读用户输入**
 的动作（OSC 查询 + 读 stdin 响应）——重复执行既费性能，也可能在交互命令起来之前多吞一次按键。
 探测失败默认深色：错一半只影响色值明暗，不影响语义绑定。
 
@@ -113,7 +113,7 @@ unicodeSymbols = tty && !dumb && env["SPECRUNE_ASCII"] == ""  // :103
 |------|------|
 | `Checkbox` 的 `items` 为空 | 返回 `(nil, nil)`，**不进 Bubble Tea** |
 | `Checkbox` 的 `in` 非真实终端 | 返回错误「stdin 不是终端，无法弹出勾选框」 |
-| huh 返回 `ErrUserAborted` / `ErrTimeout` | `mapFormErr`（`prompt.go:143`）统一映射为 `ErrCanceled` |
+| huh 返回 `ErrUserAborted` / `ErrTimeout` | `mapFormErr`（`core/internal/ui/prompt.go`）统一映射为 `ErrCanceled` |
 | `Select` 的 `in` 非 TTY 或 `items` 为空 | 返回 `-1`，**绝不挂住等输入** |
 | `Select` 的 `defaultIdx` 越界 | 归一到 `0` |
 | `Sym` 收到表外取值 | 返回空串，不 panic |
@@ -197,14 +197,14 @@ return e.newForm(huh.NewMultiSelect[string]().
 
 ## 其他约定 {#other-conventions}
 
-- **勾选前缀必须来自符号表**：`theme.go:40` 用 `SetString(e.Sym(SymOK) + " ")` /
+- **勾选前缀必须来自符号表**：`core/internal/ui/theme.go` 的 `Env.theme` 用 `SetString(e.Sym(SymOK) + " ")` /
   `e.Sym(SymCellTodo)`，与输出层同一套字形（含 ASCII 回退）。用 huh 默认字形会让表单与输出变成
   两套视觉语言。
-- **不要用 `huh.ThemeCharm`**：它的紫/品红与「一色一义」冲突（`theme.go:10`）。要改色用
+- **不要用 `huh.ThemeCharm`**：它的紫/品红与「一色一义」冲突（`core/internal/ui/theme.go`）。要改色用
   `.Foreground(...)` 就地改，**不要整个替换**——`ThemeBase` 已在部分字段上 `SetString`，替换会把
   字形一起丢掉。
 - **主题的 `isDark` 用 huh 传进来的值**（表单启动时 Bubble Tea 查的背景），不要用 `Env` 自己缓存的
-  探测结果，否则会出现「输出层按深色、表单按浅色」的割裂（`theme.go:13`）。
+  探测结果，否则会出现「输出层按深色、表单按浅色」的割裂（`core/internal/ui/theme.go`）。
 - **样式方法返回的串不能直接拿去补齐**：着色后的串混着 ANSI，按 rune 数补空格会数错。`StatusPill`
   的做法是**先补齐再着色**。宽度补齐统一走 `ui.PadRight`（按 rune 计）。
 - **`--json` 路径禁止经过本包**。
