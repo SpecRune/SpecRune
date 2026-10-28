@@ -212,10 +212,11 @@ func TestInProgressInlineKeepsCheckManifest(t *testing.T) {
 // TestBreadcrumbBlocksStayShort：R6。
 //
 // 块是逐轮注入的，每块每轮都付成本。塞满等于把 start.md 的整张路由表搬进上下文。
+// 上限 6 行：200 tok 的逐轮预算里，面包屑自己最多占一半。
 func TestBreadcrumbBlocksStayShort(t *testing.T) {
 	for name, body := range templateBlocks(t) {
-		if n := len(strings.Split(body, "\n")); n > 8 {
-			t.Errorf("%s 块 %d 行，超过 8 行上限：\n%s", name, n, body)
+		if n := len(strings.Split(body, "\n")); n > 6 {
+			t.Errorf("%s 块 %d 行，超过 6 行上限：\n%s", name, n, body)
 		}
 	}
 }

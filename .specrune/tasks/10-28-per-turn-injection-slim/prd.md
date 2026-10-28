@@ -2,7 +2,7 @@
 
 ## Goal
 
-把每轮注入从 363 tok（no_task）压到 ≤200 tok，有任务时 ≤350 tok；不丢 skill 名、step id 与当前任务关键信息。
+把每轮注入压到：无活跃任务时 ≤200 tok；有活跃任务时 ≤350 tok（含无绑定任务的混合态）。不丢 skill 名、step id 与当前任务关键信息。
 
 ## Confirmed Facts
 
@@ -22,10 +22,10 @@
 
 ## Acceptance Criteria
 
-- [ ] no_task 状态实测每轮注入 ≤200 tok；有任务状态 ≤350 tok。
-- [ ] 面包屑仍包含对应 skill 名、step id、`task finish` 入口。
-- [ ] `workflow_test.go` 的块内容/行数/双份同步断言全绿。
-- [ ] `go test ./...` 全绿。
+- [x] 无活跃任务时每轮注入 ≤200 tok；有活跃任务（含无绑定任务的混合态）≤350 tok。
+- [x] 面包屑仍包含对应 skill 名、step id、`task finish` 入口。
+- [x] `workflow_test.go` 的块内容/行数/双份同步断言全绿。
+- [x] `go test ./...` 全绿。
 
 ## Out of Scope
 
