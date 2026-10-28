@@ -24,9 +24,9 @@ var prdSkeletonSections = []string{
 // prdH2Headings 收集文本里全部 `## ` 标题（去前缀与首尾空白），按出现顺序。
 func prdH2Headings(text string) []string {
 	var out []string
-	for _, line := range strings.Split(text, "\n") {
-		if strings.HasPrefix(line, "## ") {
-			out = append(out, strings.TrimSpace(strings.TrimPrefix(line, "## ")))
+	for line := range strings.SplitSeq(text, "\n") {
+		if after, ok := strings.CutPrefix(line, "## "); ok {
+			out = append(out, strings.TrimSpace(after))
 		}
 	}
 	return out
@@ -98,8 +98,8 @@ func workflowStepBody(t *testing.T, content, id string) string {
 		t.Fatalf("模板缺 step %s", id)
 	}
 	rest := content[idx:]
-	if next := strings.Index(rest, "\n#### "); next >= 0 {
-		return rest[:next]
+	if before, _, ok := strings.Cut(rest, "\n#### "); ok {
+		return before
 	}
 	return rest
 }
@@ -113,8 +113,8 @@ func brainstormArtifactRules(t *testing.T, skill string) string {
 		t.Fatal("brainstorm skill 缺 `## Artifact rules` 小节")
 	}
 	rest := skill[idx:]
-	if next := strings.Index(rest, "\n## "); next >= 0 {
-		return rest[:next]
+	if before, _, ok := strings.Cut(rest, "\n## "); ok {
+		return before
 	}
 	return rest
 }

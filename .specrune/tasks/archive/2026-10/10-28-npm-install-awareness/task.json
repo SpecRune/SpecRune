@@ -1,0 +1,30 @@
+{
+  "id": "npm-install-awareness",
+  "name": "npm-install-awareness",
+  "title": "npm 安装形态识别",
+  "description": "upgrade 拒绝 npm 自更新、init 拒绝 npx、doctor 报告渠道、Windows 插件定位 .cmd",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-10-28",
+  "completedAt": "2026-10-28",
+  "branch": "feature/npm-distribution",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "10-28-npm-distribution",
+  "depends_on": [
+    "10-28-npm-packages"
+  ],
+  "decompose_reason": "渠道判定、upgrade/init/doctor 三处守卫与 Windows 插件定位共享同一条判定链；拆开会产生半套识别，验收必须一次跑完。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

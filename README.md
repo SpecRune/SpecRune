@@ -4,7 +4,7 @@
 
 AI 写代码很快，但没人管它「该做什么、做到了哪、是不是真的做对了」。SpecRune 把这件事变成一条轨道：需求先落成规格，实现对照清单，每轮会话自动注入该注入的上下文，注入过程全程可回放。
 
-单静态二进制（Go，`CGO_ENABLED=0`），不依赖 Node / Python。支持 Pi、OpenCode、Claude Code、Codex 四种宿主接入。
+单静态二进制（Go，`CGO_ENABLED=0`），二进制本身不依赖 Node / Python；npm 安装渠道需要 Node.js >= 18 运行启动器。支持 Pi、OpenCode、Claude Code、Codex 四种宿主接入。
 
 ## 核心特性
 
@@ -16,9 +16,22 @@ AI 写代码很快，但没人管它「该做什么、做到了哪、是不是�
 | 任务状态机 | create / start / current / finish / archive，会话绑定显式，worktree 天然隔离 |
 | 子代理派发 | `specrune-implement` / `specrune-check` / `specrune-research`，上下文按清单编译 |
 | 记忆与检索 | `session record` 记录会话，`mem search` 检索七家宿主的历史对话 |
-| 生命周期管理 | `update`（模板三向合并）、`upgrade`（自更新）、`uninstall`、`ablate` / `restore` |
+| 生命周期管理 | `update`（模板三向合并）、`upgrade`（独立二进制自更新）、`uninstall`、`ablate` / `restore` |
 
 ## 安装
+
+### 方式一：npm（推荐）
+
+```bash
+npm i -g specrune
+specrune version
+```
+
+- 需要 **Node.js >= 18**。
+- **只支持全局安装**（`-g`）。`npm i specrune` 这类项目内安装与 `npx specrune init` 都不受支持：npx 把包装进临时目录，退出即清，装配好的宿主钩子会指向不存在的路径。
+- npm 下升级用 `npm i -g specrune@latest`。`specrune upgrade` 识别到 npm 渠道会直接拒绝——二进制归 npm 管理，自更新会破坏下一次 npm 操作。
+
+### 方式二：独立二进制（GitHub Releases）
 
 从 [Releases](https://github.com/jsfaint/SpecRune/releases) 下载对应平台的单文件二进制（windows / linux / darwin × amd64 / arm64，附 `checksums.txt`）。产物名带版本号，格式为 `specrune_<版本>_<os>_<arch>`：
 
@@ -30,9 +43,9 @@ sha256sum -c checksums.txt          # 可选：核对产物完整性
 chmod +x specrune_${VERSION}_linux_amd64 && mv specrune_${VERSION}_linux_amd64 /usr/local/bin/specrune
 ```
 
-已装过的话，用 `specrune upgrade` 自更新（`--check` 只查不装）。
+这条路不分发 Node 启动器；这类安装可用 `specrune upgrade` 自更新（`--check` 只查不装）。
 
-从源码构建：
+### 方式三：从源码构建
 
 ```bash
 task build            # 产物在 bin/specrune
@@ -100,4 +113,4 @@ task lint      # golangci-lint
 task release   # 交叉编译 6 平台产物
 ```
 
-CI（`task test` + `task lint` + `task build`）跑在每个 PR 上；推 `v*` tag 触发发布流水线。
+CI（`task test` + npm 打包/发布单测 + `task lint` + `task build`）跑在每个 PR 上；推 `v*` tag 触发发布流水线。

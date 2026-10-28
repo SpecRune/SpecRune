@@ -172,6 +172,10 @@
 | `platforms` | `core/internal/cli/platforms.go` | **不检查**，位置参数静默忽略 | `parseFlagSet` |
 | `workflow` | `core/internal/cli/workflow.go` | **不检查**，位置参数静默忽略 | `parseFlagSet` |
 
+`upgrade` 另有一道**安装渠道守卫**：启动器注入 `SPECRUNE_LAUNCHER=npm`，或可执行路径落在
+`node_modules` 下时，在任何网络请求之前退出 1（`--check` 同样拒绝），提示改用
+`npm i -g specrune@latest`（req:backend/npm-distribution#install-awareness）。
+
 三处都用 `flag.ContinueOnError`，**`Parse` 的错误被原样 return**——不是 `usagef`，
 所以落 `Run` 第 8 条 → **退出码 1 而非 2**。这是与 `parseArgs` 路径的语义差异，已登记
 为待裁决项，不在本文修。

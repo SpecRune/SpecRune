@@ -53,12 +53,12 @@ func parseSkillFrontmatter(content string) skillFrontmatter {
 	}
 	fm.has = true
 	for _, ln := range lines[:end] {
-		i := strings.Index(ln, ":")
-		if i < 0 {
+		before, after, ok := strings.Cut(ln, ":")
+		if !ok {
 			continue
 		}
-		key := strings.TrimSpace(ln[:i])
-		val := strings.TrimSpace(ln[i+1:])
+		key := strings.TrimSpace(before)
+		val := strings.TrimSpace(after)
 		switch key {
 		case "name":
 			fm.name = val

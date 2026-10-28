@@ -138,6 +138,43 @@ func TestPluginHasNoResidentBridgeState(t *testing.T) {
 	}
 }
 
+// TestPluginLaunchesNpmCmdShimOnWindows 钉住 npm 安装形态的 Windows 起桥路径
+// （req:backend/npm-distribution#launcher-contract）。
+//
+// 失效模式：npm 全局 bin 只有 specrune.cmd，插件写死 specrune.exe 时 spawn
+// 直接 ENOENT/EINVAL；桥起不来 → 每轮注入降级，而错误只出现在宿主日志里。
+// 只加 .cmd 定位还不够：spawn 不能直接执行 .cmd，必须经 cmd.exe；超时只 kill
+// cmd.exe 又会把真正的 specrune 子进程留成孤儿。
+func TestPluginLaunchesNpmCmdShimOnWindows(t *testing.T) {
+	src := PluginSource()
+	for _, want := range []string{
+		`"SPECRUNE_BIN"`,
+		`"specrune.exe"`,
+		`"specrune.cmd"`,
+		`"cmd.exe"`,
+		`"taskkill"`,
+		"windowsVerbatimArguments: true",
+		`"/d"`,
+		`"/s"`,
+		`"/c"`,
+		`"/T"`,
+		`"/F"`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("插件缺少 %s——npm 安装的 Windows 起桥路径不完整（req:backend/npm-distribution#launcher-contract）", want)
+		}
+	}
+	if !strings.Contains(src, `/\.(?:cmd|bat)$/i`) {
+		t.Error("SPECRUNE_BIN 未识别 .cmd/.bat 后缀——指向 shim 时仍会直接 spawn")
+	}
+	envIdx := strings.Index(src, `process.env["SPECRUNE_BIN"]`)
+	exeIdx := strings.Index(src, `findOnPath("specrune.exe")`)
+	cmdIdx := strings.Index(src, `findOnPath("specrune.cmd")`)
+	if envIdx < 0 || exeIdx < 0 || cmdIdx < 0 || envIdx >= exeIdx || exeIdx >= cmdIdx {
+		t.Errorf("定位顺序必须是 SPECRUNE_BIN → specrune.exe → specrune.cmd（index: env=%d exe=%d cmd=%d）", envIdx, exeIdx, cmdIdx)
+	}
+}
+
 // TestPluginTicketRegexAcceptsWindowsPaths 钉住 shell 票据的正则认得 Windows 调用形态。
 //
 // 失效模式：正则只认裸 `specrune` 时，Windows 上带路径与 .exe 的调用（agent 的

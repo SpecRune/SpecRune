@@ -164,8 +164,8 @@ func dispatchPathOf(t *testing.T, out string) string {
 	if !ok {
 		t.Fatalf("stdout 应为底单摘要行，得到 %q", out)
 	}
-	if i := strings.Index(rest, "（"); i >= 0 {
-		return rest[:i]
+	if before, _, ok := strings.Cut(rest, "（"); ok {
+		return before
 	}
 	return rest
 }

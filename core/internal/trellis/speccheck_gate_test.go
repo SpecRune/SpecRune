@@ -159,7 +159,7 @@ func TestSpecCheckGateNamesMatchRunnerRegex(t *testing.T) {
 	// 先定位前置行（含 -run 正则的那一行），再要求三要素同行齐全；
 	// 行整体被删时找不到前置行，同样红。
 	var runnerLine string
-	for _, line := range strings.Split(string(taskfile), "\n") {
+	for line := range strings.SplitSeq(string(taskfile), "\n") {
 		if strings.Contains(line, "-run '^"+gateTestPrefix+"'") {
 			runnerLine = line
 			break
@@ -308,7 +308,7 @@ func TestSpecCheckGateActiveManifestsFitBudget(t *testing.T) {
 				t.Fatalf("读 %s 失败: %v", manifestPath, err)
 			}
 
-			for _, line := range strings.Split(string(data), "\n") {
+			for line := range strings.SplitSeq(string(data), "\n") {
 				line = strings.TrimSpace(line)
 				if line == "" {
 					continue
@@ -385,7 +385,7 @@ func TestSpecCheckGateActiveManifestsFitBudget_Fixture(t *testing.T) {
 			if err != nil {
 				continue
 			}
-			for _, line := range strings.Split(string(data), "\n") {
+			for line := range strings.SplitSeq(string(data), "\n") {
 				line = strings.TrimSpace(line)
 				if line == "" {
 					continue
@@ -480,16 +480,16 @@ func TestSpecCheckGateExcludesHistoryTrees(t *testing.T) {
 // {"file":"...","reason":"..."} 格式的简单解析。不引入 json 包依赖。
 func extractJSONLFile(line string) string {
 	prefix := `"file":"`
-	idx := strings.Index(line, prefix)
-	if idx < 0 {
+	_, after, ok := strings.Cut(line, prefix)
+	if !ok {
 		return ""
 	}
-	rest := line[idx+len(prefix):]
-	end := strings.IndexByte(rest, '"')
-	if end < 0 {
+	rest := after
+	before0, _, ok0 := strings.Cut(rest, "\"")
+	if !ok0 {
 		return ""
 	}
-	return rest[:end]
+	return before0
 }
 
 // TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource 守护仓库内已提交的技能

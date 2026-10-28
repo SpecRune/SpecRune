@@ -40,11 +40,10 @@
 
 import { execFile, spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
-const BIN = (process.env.SPECRUNE_BIN || "").trim() || "specrune";
 // BRIDGE_FALLBACK_MS 是「等不到响应就降级」的兜底，**不是**决定成败的预算。
 //
 // 预算档位表只在 Go 侧（`cli/hookserve.go` 按方法查表，req:architecture#bridge-budget-tiers）：两个宿主
@@ -110,10 +109,87 @@ const MAX_SPAWN_FAILURES = 3;
 const RETRY_COOLDOWN_MS = 30_000;
 const HEADER_END = "\r\n\r\n";
 
-function locateSpecruneBinary(): string {
+// npm 全局安装的 Windows bin 只有 specrune.cmd，没有 .exe；spawn 不能直接执行
+// .cmd（req:backend/npm-distribution#launcher-contract）。win32 下按
+// SPECRUNE_BIN → specrune.exe → specrune.cmd 解析，.cmd 经 cmd.exe 拉起。
+type BinarySpec = { command: string; viaCmd: boolean };
+
+// findOnPath 在 PATH 里找一个存在的文件；名字自带扩展名，不做 PATHEXT 展开。
+function findOnPath(name: string): string | undefined {
+  const raw = process.env["PATH"] ?? process.env["Path"] ?? "";
+  for (const dir of raw.split(delimiter)) {
+    if (!dir) continue;
+    const candidate = join(dir, name);
+    try {
+      if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+    } catch {
+      // 单个坏目录项不该让整条 PATH 解析失败。
+    }
+  }
+  return undefined;
+}
+
+function locateSpecruneBinary(): BinarySpec {
   const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
-  if (fromEnv) return fromEnv;
-  return process.platform === "win32" ? "specrune.exe" : "specrune";
+  if (fromEnv) return { command: fromEnv, viaCmd: /\.(?:cmd|bat)$/i.test(fromEnv) };
+  if (process.platform !== "win32") return { command: "specrune", viaCmd: false };
+  const exe = findOnPath("specrune.exe");
+  if (exe) return { command: exe, viaCmd: false };
+  const cmd = findOnPath("specrune.cmd");
+  if (cmd) return { command: cmd, viaCmd: true };
+  return { command: "specrune.exe", viaCmd: false };
+}
+
+// cmdCommandLine 拼 cmd.exe /c 的命令行。每个参数单独加引号：路径与 --task
+// 取值都可能含空格，裸拼会被 cmd 拆成多个参数；windowsVerbatimArguments 下
+// Node 不再替我们转义。
+function cmdCommandLine(spec: BinarySpec, args: string[]): string {
+  return [`"${spec.command}"`, ...args.map((a) => `"${a.replace(/"/g, '""')}"`)].join(" ");
+}
+
+// spawnSpecrune 按定位结果起进程：.cmd 必须经 cmd.exe /d /s /c 执行，
+// windowsVerbatimArguments 保证路径里的空格不被 Node 的二次转义拆坏。
+function spawnSpecrune(
+  spec: BinarySpec,
+  args: string[],
+  options: Parameters<typeof spawn>[2],
+): ReturnType<typeof spawn> {
+  if (!spec.viaCmd) return spawn(spec.command, args, options);
+  return spawn(process.env["ComSpec"] || "cmd.exe", ["/d", "/s", "/c", `"${cmdCommandLine(spec, args)}"`], {
+    ...options,
+    windowsVerbatimArguments: true,
+  });
+}
+
+// killSpecrune 终止一次调用的进程树。.cmd 分支的 child.pid 是 cmd.exe，
+// 只 kill 它会把真正的 specrune 子进程留下；taskkill /pid <pid> /T /F 才是整棵树。
+function killSpecrune(child: ReturnType<typeof spawn>, viaCmd: boolean): void {
+  if (!viaCmd) {
+    try {
+      if (child.exitCode === null) child.kill();
+    } catch {
+      /* 已经死了 */
+    }
+    return;
+  }
+  const pid = child.pid;
+  if (pid === undefined) return;
+  const fallback = (): void => {
+    try {
+      if (child.exitCode === null) child.kill();
+    } catch {
+      /* 已经死了 */
+    }
+  };
+  try {
+    const killer = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+      windowsHide: true,
+      stdio: "ignore",
+    });
+    killer.on("error", fallback);
+  } catch {
+    fallback();
+  }
 }
 
 function encodeFrame(obj: unknown): Buffer {
@@ -170,9 +246,12 @@ class HookBridge {
   private exchange<T>(method: string, params: unknown, root: string): Promise<CallResult<T>> {
     return new Promise<CallResult<T>>((resolve) => {
       let child: ReturnType<typeof spawn>;
+      let viaCmd = false;
       try {
+        const spec = locateSpecruneBinary();
+        viaCmd = spec.viaCmd;
         // detached: false —— 父子同生共死，不做后台进程（req:architecture#injection-bridge-process-shape）。
-        child = spawn(locateSpecruneBinary(), ["hook-serve"], {
+        child = spawnSpecrune(spec, ["hook-serve"], {
           cwd: root,
           windowsHide: true,
           stdio: ["pipe", "pipe", "ignore"],
@@ -192,18 +271,14 @@ class HookBridge {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        // 读完即毁：关 stdin 让 Go 侧读到 EOF 正常退出，再 kill 兜底。
+        // 读完即毁：关 stdin 让 Go 侧读到 EOF 正常退出，再终止兜底。
         // 不留活进程是 per-call 的硬要求（req:architecture#injection-bridge-process-shape）。
         try {
           child.stdin?.end();
         } catch {
           /* 已关闭 */
         }
-        try {
-          if (child.exitCode === null) child.kill();
-        } catch {
-          /* 已经死了 */
-        }
+        killSpecrune(child, viaCmd);
         resolve(result);
       };
       // 超时**必须**计入熔断（req:architecture#bridge-degradation-contract）：这段预算防的是「桥还在但不回话」——卡死、
@@ -281,8 +356,8 @@ class HookBridge {
     process.stderr.write(
       `[specrune] 警告：已连续 ${MAX_SPAWN_FAILURES} 次没能应答（启动失败或超时未回），接下来 ` +
         `${Math.round(RETRY_COOLDOWN_MS / 1000)} 秒内不再重试，规范注入降级为「跳过/微缓存」。\n` +
-        `  排查：① 确认 \`${binary}\` 在 PATH 上（可用 SPECRUNE_BIN 指定绝对路径）；\n` +
-        `        ② 手动执行 \`${binary} hook-serve\` 看前台报错；\n` +
+        `  排查：① 确认 \`${binary.command}\` 在 PATH 上（可用 SPECRUNE_BIN 指定绝对路径）；\n` +
+        `        ② 手动执行 \`${binary.command} hook-serve\` 看前台报错；\n` +
         `        ③ 若能启动但经常超时，多半是仓库过大或 git 探测挂起，先复现本条告警再调预算。\n`,
     );
   }
@@ -969,9 +1044,13 @@ function isChildSession(ctx?: PiContext): boolean {
 // ── CLI 调用（全部异步） ─────────────────────────────────────────────
 
 async function runCli(args: string[], root: string, timeout: number): Promise<string> {
-  const { stdout } = await execFileAsync(BIN, args, {
+  // 与逐轮桥共用同一套定位：npm 全局安装在 Windows 上只有 .cmd shim，
+  // execFile 不能直接执行它；此时经 cmd.exe /d /s /c 拉起（仍是异步，
+  // 不阻塞推理循环——只有子代理编译走这里，不是逐轮路径）。
+  const spec = locateSpecruneBinary();
+  const options = {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf8" as const,
     timeout,
     // windowsHide：钩子在无控制台可继承的宿主（RPC/GUI 集成）里跑时，
     // 每次派生 console 程序都会让系统分配一个新控制台——用户看到
@@ -979,7 +1058,14 @@ async function runCli(args: string[], root: string, timeout: number): Promise<st
     windowsHide: true,
     maxBuffer: 32 * 1024 * 1024,
     env: { ...process.env, SPECRUNE_REPO: root },
-  });
+  };
+  const { stdout } = spec.viaCmd
+    ? await execFileAsync(
+        process.env["ComSpec"] || "cmd.exe",
+        ["/d", "/s", "/c", `"${cmdCommandLine(spec, args)}"`],
+        { ...options, windowsVerbatimArguments: true },
+      )
+    : await execFileAsync(spec.command, args, options);
   return stdout;
 }
 

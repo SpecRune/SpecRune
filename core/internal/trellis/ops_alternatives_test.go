@@ -257,7 +257,7 @@ func TestAlternativesGuidanceHeadingPassesGate(t *testing.T) {
 	guidance := designAlternativesGuidance("10-05-guide")
 
 	var headings []string
-	for _, line := range strings.Split(guidance, "\n") {
+	for line := range strings.SplitSeq(guidance, "\n") {
 		// 标题未必独占一行（「加一节 ## 备选方案」），所以从 `## ` 起取到行尾。
 		if i := strings.Index(line, "## "); i >= 0 {
 			headings = append(headings, strings.TrimSpace(line[i:]))

@@ -375,8 +375,8 @@ func anchorTargetExists(repoRoot, val string) bool {
 	root := filepath.Join(repoRoot, DirWorkflow, DirSpec)
 	base := filepath.Base(file)
 	var cands []string
-	if i := strings.IndexByte(file, '/'); i >= 0 {
-		layer := file[:i]
+	if before, _, ok := strings.Cut(file, "/"); ok {
+		layer := before
 		cands = append(cands, filepath.Join(root, filepath.FromSlash(file)+".md"))
 		// 同层里名字带后缀的实现文件（`<stem>-impl.md`）优先于根目录的同名散文。
 		if stem := strings.TrimSuffix(base, ".md"); stem != "" {
@@ -404,7 +404,7 @@ func anchorTargetExists(repoRoot, val string) bool {
 // 代码围栏内的伪标题同理不算（那是待复制的模板，不是本文的契约节）。
 func fileHasAnchor(raw []byte, slug string) bool {
 	inFence := false
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
 			inFence = !inFence

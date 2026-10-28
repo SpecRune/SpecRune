@@ -26,7 +26,7 @@ func TestInterleaveGroupsPureRoundRobin(t *testing.T) {
 	file := func(name string) candidate { return candidate{Rel: name} }
 	group := func(n int, prefix string) pkgGroup {
 		g := pkgGroup{}
-		for i := 0; i < n; i++ {
+		for i := range n {
 			g.files = append(g.files, file(fmt.Sprintf("%s%d", prefix, i)))
 		}
 		return g

@@ -33,8 +33,7 @@ func assertUndefinedFlag(t *testing.T, err error, flagName string) {
 	if err == nil {
 		t.Fatalf("%s 应被当作未定义 flag 拒绝（req:scope#explicitly-not-in-scope 有意不做），却解析成功了", flagName)
 	}
-	var se *silentExit
-	if errors.As(err, &se) {
+	if se, ok := errors.AsType[*silentExit](err); ok {
 		t.Fatalf("应走 stdlib 解析错误路径（Run → 退出码 1），却返回 silentExit{%d}", se.code)
 	}
 	// stdlib 的报错把双横线规范成单横线（-marketplace），所以按裸名匹配。

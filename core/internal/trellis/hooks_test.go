@@ -35,9 +35,7 @@ func TestSyncBufferConcurrentWriteRead(t *testing.T) {
 
 	done := make(chan struct{})
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		defer close(done)
 		for range writes {
 			if _, err := buf.Write([]byte(chunk)); err != nil {
@@ -48,7 +46,7 @@ func TestSyncBufferConcurrentWriteRead(t *testing.T) {
 			//（Windows 实测），而「读写真的并发」正是本用例的前提。
 			runtime.Gosched()
 		}
-	}()
+	})
 
 	// 并发阶段只做廉价断言（长度对齐）；逐块全量校验放到 writer 结束后：
 	// 缓冲在并发期持续增长，每轮全量扫描会退化成二次方工作量（实测挂死）。

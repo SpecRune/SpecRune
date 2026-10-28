@@ -17,9 +17,11 @@ import (
 // DoctorResult 是一次 doctor 运行的产物。条目全部带相对仓库根的文件
 // 定位，人读直接可行动；JSON 消费方按 Errors/Warnings/Fixed 三组取。
 type DoctorResult struct {
-	Errors   []string
-	Warnings []string
-	Fixed    []string
+	// InstallChannel 是当前 CLI 的安装渠道：npm / standalone（req:backend/npm-distribution#launcher-contract）。
+	InstallChannel string
+	Errors         []string
+	Warnings       []string
+	Fixed          []string
 }
 
 // OK 仅看 errors：无卡是 fail-soft 的 warning（req:cli-commands#init-options-documented 旧格式合法），
@@ -30,7 +32,7 @@ func (r *DoctorResult) OK() bool { return len(r.Errors) == 0 }
 // archive/ 豁免——历史档案不改写、不追责（req:subagents#codex-scope-assets）；没有 tasks/ 的
 // 项目仍做 Codex 安装预检（req:subagents#codex-install-preflight）。
 func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
-	var res DoctorResult
+	res := DoctorResult{InstallChannel: InstallChannel()}
 	doctorCodexInstallation(repoRoot, &res)
 	entries, err := os.ReadDir(TasksDir(repoRoot))
 	if err != nil {

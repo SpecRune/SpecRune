@@ -1,0 +1,49 @@
+# specrune
+
+SpecRune 的 npm 安装入口：一个很小的 Node 启动器，按平台拉起对应的原生 Go 二进制。
+
+```bash
+npm i -g specrune
+specrune version
+```
+
+真正的二进制放在 6 个平台包（`specrune-linux-x64`、`specrune-darwin-arm64`、`specrune-win32-x64` …）里，
+由本包的 `optionalDependencies` 精确锁定版本。npm 只安装与当前平台匹配的那一个，所以安装体积就是一个
+二进制的体积。
+
+## 运行要求
+
+- **Node.js >= 18**。
+- **只支持全局安装**（`npm i -g specrune`）。项目内安装与 `npx specrune init` 都不受支持：npx 把包装进临时 `_npx` 目录，命令退出后即被清掉，`init` 装配的宿主钩子会指向不存在的路径（`init` 在该目录下会拒绝并提示先全局安装）。
+
+## 升级
+
+二进制归 npm 管理，`specrune upgrade` 会拒绝自更新（`--check` 同样拒绝）。升级用：
+
+```bash
+npm i -g specrune@latest
+```
+
+## 可选依赖被跳过时
+
+启动器找不到平台包会直接退出并说明原因。常见情形：
+
+- `npm i -g specrune --omit=optional`
+- `npm i -g specrune --ignore-optional`
+- pnpm 的 `--no-optional` 或镜像跳过了可选依赖
+
+处置：`npm i -g specrune@latest` 重装。若该平台没有预编译包，改用
+[Releases](https://github.com/jsfaint/SpecRune/releases) 里的独立二进制。
+
+## 安装渠道
+
+启动器给子进程注入 `SPECRUNE_LAUNCHER=npm`，SpecRune 据此识别自己由 npm 安装（这类安装不应走
+`specrune upgrade` 自更新）。
+
+npm 安装不执行任何 install/postinstall 脚本，也没有额外的网络下载。
+
+## 卸载
+
+```bash
+npm uninstall -g specrune
+```
