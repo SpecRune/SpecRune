@@ -38,6 +38,7 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 | `MEM_ALLOW_ANY_TZ` | `internal/mem` 测试 | test-only | 放开时区严格断言 |
 | `MEM_UTF8_CORPUS` | `internal/mem/utf8lossy_test.go` | test-only | UTF-8 对拍语料路径，未设置则跳过 |
 | `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM` | `internal/trellis/platform.go` | propagate | 平台检测覆盖（优先于 `*_PROJECT_DIR` 探测）；会话身份一致性依赖它跨进程透传 |
+| `SPECRUNE_LAUNCHER` | `internal/trellis/installchannel.go` | propagate | npm 启动器注入的安装渠道信号（`npm/cli/lib/launcher.js`，req:backend/npm-distribution#launcher-contract）：`upgrade` / `init` / `doctor` 据此识别 npm 安装；显式信号优先，`/node_modules/` 路径兜底 |
 | `GITHUB_TOKEN` / `GH_TOKEN` | `internal/cli/upgrade.go` | propagate | `upgrade` 的可选 GitHub 令牌（req:cli-commands#upgrade-behavior-contract）：`GITHUB_TOKEN` 优先，`GH_TOKEN` 兼容 gh CLI 约定；私有仓阶段必需（req:cli-commands#upgrade-known-limits），泄漏进测试无副作用（upgrade 测试直接注入 deps，不读真环境） |
 | `*_PROJECT_DIR`（`PI_`/`ZCODE_`/`CURSOR_`/`CODEBUDDY_`/`FACTORY_`/`GEMINI_`/`QODER_`/`KIRO_`/`COPILOT_`/`TRAE_`/`OPENCODE_`/`GROK_`/`KIMI_CODE_`/`CLAUDE_`） | `internal/trellis/platform.go` `platformProjectEnv` | host-native | 各宿主声明项目根的原生变量，常量间接读取（定向守护钉住 `PI_PROJECT_DIR` / `CLAUDE_PROJECT_DIR`）；表序敏感：`CLAUDE_PROJECT_DIR` 被多家宿主当兼容别名，必须最后检查 |
 | `DSH_PROFILE` | `internal/trellis/dshplatform_install.go` | host-native | DSH 桌面宿主自己导出的 profile 名（`specrune init --dsh` 定位 `~/.dsh/profiles/<profile>/cordis.patch.yml`），未设默认 `desktop` |

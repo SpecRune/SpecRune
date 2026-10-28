@@ -1,7 +1,6 @@
 # npm 分发
 
-> 覆盖 npm 包的物理布局、平台映射、启动器契约、打包与发布脚本。
-> 安装形态识别在后续章节补齐。
+> 覆盖 npm 包的物理布局、平台映射、启动器契约、打包与发布脚本、安装形态识别。
 
 ## 包模型 {#package-model}
 
@@ -58,6 +57,18 @@
   `::error::` 退出 1；npm 失败只让 job 变红，不回收已建的 Release。
 - 预发布 tag（含 `-`）发 `next`，稳定 tag 发 `latest`。
 - 私有仓不生成 provenance。仓库转公开后再改用 Trusted Publishing。
+
+## 安装形态识别 {#install-awareness}
+
+- 判定在 `core/internal/trellis/installchannel.go`：启动器注入的
+  `SPECRUNE_LAUNCHER=npm` 优先；否则看可执行文件路径是否含 node_modules 段；
+  都不是则 standalone。
+- `upgrade` 在任何网络请求之前拒绝 npm 安装，`--check` 同样拒绝；错误提示
+  `npm i -g specrune@latest`。
+- `init` 在 npm 的 `_npx` 临时目录拒绝，提示先全局安装。
+- `doctor` 人读输出「安装渠道」，`--json` 增加 `installChannel`。
+- Windows 插件按 `SPECRUNE_BIN` → exe → cmd shim 的顺序定位；cmd shim 经
+  `cmd /d /s /c` 拉起；超时用 `taskkill` 杀进程树。
 
 ## 反模式 {#anti-patterns}
 

@@ -41,6 +41,9 @@ var envContract = map[string]string{
 	// propagate：跨进程语义依赖（平台检测覆盖）
 	"SPECRUNE_PLATFORM": "propagate",
 	"TRELLIS_PLATFORM":  "propagate",
+	// propagate：npm 启动器注入的安装渠道信号（req:backend/npm-distribution#launcher-contract）；
+	// upgrade / init / doctor 据此识别 npm 安装，子进程继承同判。
+	"SPECRUNE_LAUNCHER": "propagate",
 	// propagate：upgrade 的可选 GitHub 令牌（req:cli-commands#upgrade-behavior-contract，req:cli-contract#env-contract-table 同步登记）
 	"GITHUB_TOKEN": "propagate",
 	"GH_TOKEN":     "propagate",
@@ -189,6 +192,11 @@ func TestDynamicEnvReadsStayContracted(t *testing.T) {
 		"core/internal/trellis/paths.go": {
 			// 常量 EnvDeveloper / EnvContextID 的字面量定义
 			"TRELLIS_DEVELOPER", "TRELLIS_CONTEXT_ID",
+		},
+		"core/internal/trellis/installchannel.go": {
+			// 常量 LauncherEnv 的字面量定义（npm 启动器注入的渠道信号）。
+			// 钉声明而不是裸串：文件注释里也写着这个名字，裸串断言在常量改名后仍会绿。
+			`LauncherEnv = "SPECRUNE_LAUNCHER"`,
 		},
 	}
 	for rel, needles := range mustContain {
