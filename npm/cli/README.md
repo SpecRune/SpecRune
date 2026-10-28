@@ -11,6 +11,19 @@ specrune version
 由本包的 `optionalDependencies` 精确锁定版本。npm 只安装与当前平台匹配的那一个，所以安装体积就是一个
 二进制的体积。
 
+## 运行要求
+
+- **Node.js >= 18**。
+- **只支持全局安装**（`npm i -g specrune`）。项目内安装与 `npx specrune init` 都不受支持：npx 把包装进临时 `_npx` 目录，命令退出后即被清掉，`init` 装配的宿主钩子会指向不存在的路径（`init` 在该目录下会拒绝并提示先全局安装）。
+
+## 升级
+
+二进制归 npm 管理，`specrune upgrade` 会拒绝自更新（`--check` 同样拒绝）。升级用：
+
+```bash
+npm i -g specrune@latest
+```
+
 ## 可选依赖被跳过时
 
 启动器找不到平台包会直接退出并说明原因。常见情形：
