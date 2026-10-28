@@ -60,7 +60,7 @@ const (
 	RefKindAnchor = "anchor-ref" // req: 前缀标记解析不到存在的锚点
 	// RefKindPathExample 是解析不出、但本来就不该解析的路径样 token：占位模式、机器本地路径、
 	// Go 包路径、已核对过的行号锚点，以及尚未被创建的运行期产物目录（读 gitignore 规则判定，
-	// 见 req:consistency#example-classification-exit-code 判据⑤）。它们照样逐条输出，但**不计入退出码**。
+	// 见 req:consistency#example-classification-exit-code 判据⑤）。默认只报计数，`--verbose` 逐条输出，但**不计入退出码**。
 	RefKindPathExample = "path-example"
 	// RefKindIndexOrphan 是本层 index.md 的文件清单未收录的本层规范文件：与引用存在性无关，
 	// 是「规范存在但无人收录」的健康度信号。同属真错误，计退出码。
@@ -96,9 +96,9 @@ const (
 const retiredBudgetPercent = 10
 
 // IsExampleRef 报告一条问题是否属于「示例」类别。它是退出码的唯一判据入口：
-// CLI 只对真错误返回非零，示例继续出现在输出里供审计。
+// CLI 只对真错误返回非零；示例默认只报计数，`--verbose` 逐条输出供审计。
 //
-// `retired-budget` 与 `line-anchor` 同 `path-example` 一样是**警告级**：都逐条输出、都不计退出码。
+// `retired-budget` 与 `line-anchor` 同 `path-example` 一样是**警告级**：默认只报计数、`--verbose` 逐条输出、都不计退出码。
 // 但它们是不同的桶——示例说「解析不出是应该的」，预算说「这份文件该清了」，行号说
 // 「这条引用的定位手段会静默腐化」。汇总行按 IsExampleRef 分桶，故这里三个都算进去；
 // 断言判假、锚点重复是真错误，不算。
@@ -283,7 +283,7 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 						continue
 					}
 					// 解析不出不等于写错了：占位模式、机器本地路径、Go 包路径、已核对过的行号锚点
-					// 解析不出是应该的。归成 path-example 继续逐条输出，但退出码只由
+					// 解析不出是应该的。归成 path-example 继续报告（默认计数，`--verbose` 逐条），但退出码只由
 					// path-ref / index-ref / anchor-ref 决定（req:consistency#example-classification-exit-code）。
 					if reason, ok := pathExampleReason(repoRoot, specDir, tok, ignore); ok {
 						problems = append(problems, RefProblem{

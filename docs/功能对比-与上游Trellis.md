@@ -221,7 +221,7 @@ Codex hooks 需用户在 `/hooks` 审阅信任，故 `DefaultOn()` 为 false（�
 | 根帮助意图路由 | 无 | 「我想做 X → 用哪条命令」速查段 + 根级别名文档化（`tasks`/`spec`/`snapshots`） | ⬆ |
 | 输出样式体系 | 纯文本 | `internal/ui` + lipgloss v2 一色一义 + huh v2 交互组件；非 TTY / `NO_COLOR` 零 ANSI；`--json` 逐字节不变（req:cli-contract#cli-interaction-style） | ⬆ |
 | 环境变量契约 | 无 | req:cli-contract#env-inheritance-contract：每个读取点必须登记，`env_contract_test.go` 三类守护 | ⬆ |
-| 规格引用校验 | 无 | `specrune specs --check [--package PKG] [--json]`：**六类真错误**（决定退出码 1/0/2）——`index-ref`（index.md 指南表断链）/ `path-ref`（正文路径引用无法解析）/ `anchor-ref`（`req:` 前缀解析不到锚点）/ `index-orphan`（本层 index.md 未收录的孤儿页）/ **`anchor-duplicate`**（同一文件同一 `{#slug}` 声明两次以上，req:consistency#anchor-duplicate）/ `assertion`（```assert 围栏对代码事实的断言，`has-count <路径> <字面量> <整数>`，req:spec-assertion#spec-assertion）。**两类不计退出码、照样逐条输出**：`path-example`（占位模式、机器本地路径、Go 包路径、运行期目录、文档后缀裸文件名、行号锚点）与 `retired-budget`（退役块占比 ≥10% 的体积提示）。扫描面是规格树 + **`core/**/*.go` 注释**，并顺带报 spec 体积统计（req:consistency#check-scope-classes、req:consistency#example-classification-exit-code）。**闸门已接进 CI**：`speccheck_gate_test.go` 拿真实规格树跑，经 `task test` 首行 `-count=1` 聚焦执行，非 `path-example` 即红 | ⬆ |
+| 规格引用校验 | 无 | `specrune specs --check [--package PKG] [--verbose] [--json]`：**六类真错误**（决定退出码 1/0/2）——`index-ref`（index.md 指南表断链）/ `path-ref`（正文路径引用无法解析）/ `anchor-ref`（`req:` 前缀解析不到锚点）/ `index-orphan`（本层 index.md 未收录的孤儿页）/ **`anchor-duplicate`**（同一文件同一 `{#slug}` 声明两次以上，req:consistency#anchor-duplicate）/ `assertion`（```assert 围栏对代码事实的断言，`has-count <路径> <字面量> <整数>`，req:spec-assertion#spec-assertion）。**两类不计退出码；默认只报计数，`--verbose` 逐条输出**：`path-example`（占位模式、机器本地路径、Go 包路径、运行期目录、文档后缀裸文件名、行号锚点）与 `retired-budget`（退役块占比 ≥10% 的体积提示）。扫描面是规格树 + **`core/**/*.go` 注释**，并顺带报 spec 体积统计（req:consistency#check-scope-classes、req:consistency#example-classification-exit-code）。**闸门已接进 CI**：`speccheck_gate_test.go` 拿真实规格树跑，经 `task test` 首行 `-count=1` 聚焦执行，非 `path-example` 即红 | ⬆ |
 | 退出码分层 | 约定式 | `UsageError` = 2、失败 = 1、`silentExit` 不打印噪声。**house rule：退出码只由判定结果决定，与输出形态无关**——`specs --check` 与 `task validate` 两条命令同守此律，`--json` 不豁免 | ⬆ |
 | IPC 参数完整性 | 不适用 | req:cli-contract#ipc-payload-autocommit-reporting：CLI 行为开关必须原样过 IPC；「未提交」不得谎报 | ⬆ |
 
@@ -345,7 +345,7 @@ req:engineering#risk-and-open-items 已列「上游格式演化」为风险。�
 | 解析但从不读取的选项 | 六处 `--json` 死声明与 `workflow --marketplace` 已删（2026-10-06）；`json_style_test.go` 的 `TestJSONFlagDeclarationsHaveReaders` 用 AST 扫描守护 | ✓ 已闭环 |
 | ~~`task help` 与实现不一致~~ | 帮助词表改四值，`TestTaskHelpStatusVocabulary` 正向从 `TaskStatusValues()` 派生 + `\bdone\b` 负向黑名单 | ✓ 已修 |
 | ~~`init` 的未文档选项~~ | 三个选项写进 initHelp 并由 `TestInitHelpListsImplementedFlags` 守护；五个别名已删 | ✓ 已消解 |
-| ~~`specs --check` 未接进 CI~~ | `speccheck_gate_test.go` + `Taskfile` test 首行 `-count=1` 聚焦跑；本次实跑确认退出码 0、真错误 0、文档示例 35 条照样列出 | ✓ 已接 |
+| ~~`specs --check` 未接进 CI~~ | `speccheck_gate_test.go` + `Taskfile` test 首行 `-count=1` 聚焦跑；本次实跑确认退出码 0、真错误 0、文档示例 35 条默认只报计数（--verbose 可逐条列出） | ✓ 已接 |
 | ~~死常量 `trellis.DirContext`~~ | 同批删 `FileRecord` 与 14 个零调用方符号 | ✓ 已删 |
 | **本清单自己**（2026-10-25 新发现） | 上一版的 §6.2 写「`.agents/skills/` 只剩 8 个活技能」（实为 11）、引用 `req:scope#manifest-diff-not-done`（锚点已不存在）、§2.8/§4 写 `upgrade`「无 dry-run」（实有）、§2.4 与 §2.3 仍列 `specrune-session-insight` 为现行技能（已退役）。这些是**散文里的裸 token**，`specs --check` 的扫描面覆盖不到——对比文档不在闸门内 | ⚠ 已在本版修正；**靠人读，不靠闸门** |
 
