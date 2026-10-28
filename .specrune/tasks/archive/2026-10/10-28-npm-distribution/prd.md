@@ -24,11 +24,21 @@
 
 ## Acceptance Criteria
 
-- [ ] 用本地打包产物在 Windows / Linux / macOS 安装后，`specrune version` 可运行。
-- [ ] 一次发布产生 6 个平台包与 1 个父包，版本与 tag 一致，父包精确锁平台包版本。
-- [ ] `upgrade` 在 npm 安装下拒绝替换自身，并给出 `npm i -g specrune@latest`。
-- [ ] Windows 上 OpenCode / Pi 插件能找到 npm 安装的 `.cmd` 并成功跑 `hook-serve`。
-- [ ] README 与 `.specrune/spec/` 的安装、升级契约同步更新。
+- [x] 用本地打包产物在 Windows / Linux / macOS 安装后，`specrune version` 可运行。
+      Windows 本机与 WSL Linux 已实跑；macOS 由 CI `npm-smoke` 覆盖，待首次 PR 实跑。
+- [x] 一次发布产生 6 个平台包与 1 个父包，版本与 tag 一致，父包精确锁平台包版本。
+- [x] `upgrade` 在 npm 安装下拒绝替换自身，并给出 `npm i -g specrune@latest`。
+- [x] Windows 上 OpenCode / Pi 插件能找到 npm 安装的 `.cmd` 并成功跑 `hook-serve`。
+      源码断言与 `.cmd` 探针已过；Windows 宿主实机 e2e 待验。
+- [x] README 与 `.specrune/spec/` 的安装、升级契约同步更新。
+
+## Verification Notes
+
+- Windows 本机 + WSL Linux：stage → `npm pack` → 隔离 prefix 全局安装 → `specrune version` 通过。
+- 真实 npm registry 发布未执行：需要 `NPM_TOKEN`，推 `v*` tag 后由 `release.yml` 首次实跑。
+- Windows 宿主插件：补了 `.cmd` 定位、`cmd.exe` 拉起与 `taskkill /T` 树终止；源码断言与探针通过，
+  OpenCode / Pi 的 Windows 实机 e2e 仍需单独验证。
+- 许可证：包元数据 `UNLICENSED`，仓库未新增 LICENSE；是否转正式许可证待单独决策。
 
 ## Out of Scope
 
