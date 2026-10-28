@@ -22,7 +22,7 @@
   "bugs": {
     "url": "https://github.com/jsfaint/SpecRune/issues"
   },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "private": true,
   "keywords": [
     "spec-driven",

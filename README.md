@@ -114,3 +114,7 @@ task release   # 交叉编译 6 平台产物
 ```
 
 CI（`task test` + npm 打包/发布单测 + `task lint` + `task build`）跑在每个 PR 上；推 `v*` tag 触发发布流水线。
+
+## 许可证
+
+[MIT](LICENSE)。
