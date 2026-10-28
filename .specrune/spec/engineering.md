@@ -37,8 +37,9 @@
 
 ### 版本与工具链 {#version-toolchain}
 
-- **目标版本：Go 1.27.1**（`go.dev/dl` stable 首位）
-- `core/go.mod`：`go 1.27` + `toolchain go1.27.1`，连补丁版一起钉死
+- **目标版本：Go 1.27.3**（`go.dev/dl` stable 首位）
+- `core/go.mod`：`go 1.27` + `toolchain go1.27.3`，连补丁版一起钉死——`go fix` 门禁要
+  ≥1.27.3，原因见 req:guides/quality-guidelines#go-fix
 - 构建可复现：依赖版本由 `go.sum` 锁定，日常构建加 `-mod=readonly`
 - **交叉编译**：`CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build`；发布矩阵是
   `{windows,linux,darwin}/{amd64,arm64}` 六个目标
