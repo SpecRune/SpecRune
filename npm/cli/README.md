@@ -7,7 +7,7 @@ npm i -g specrune
 specrune version
 ```
 
-真正的二进制放在 6 个平台包（`specrune-linux-x64`、`specrune-darwin-arm64`、`specrune-win32-x64` …）里，
+真正的二进制放在 6 个平台包（`specrune-linux-x64`、`specrune-darwin-arm64`、`specrune-windows-x64` …）里，
 由本包的 `optionalDependencies` 精确锁定版本。npm 只安装与当前平台匹配的那一个，所以安装体积就是一个
 二进制的体积。
 

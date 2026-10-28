@@ -21,11 +21,16 @@
 | linux-arm64 | `specrune-linux-arm64` | `bin/specrune` |
 | darwin-x64 | `specrune-darwin-x64` | `bin/specrune` |
 | darwin-arm64 | `specrune-darwin-arm64` | `bin/specrune` |
-| win32-x64 | `specrune-win32-x64` | `bin/specrune.exe` |
-| win32-arm64 | `specrune-win32-arm64` | `bin/specrune.exe` |
+| win32-x64 | `specrune-windows-x64` | `bin/specrune.exe` |
+| win32-arm64 | `specrune-windows-arm64` | `bin/specrune.exe` |
 
 映射表唯一出处是 `npm/cli/lib/launcher.js` 的 `TARGETS`；`npm/stage.mjs` 复用它，
 不另抄一份。
+
+包名用 `windows` 而非 `win32` 是 npm 的硬约束：新包名带 `win32` 会被判成垃圾名，
+`npm publish` 直接回 403 `Package name triggered spam detection`，重试无用（git-cliff
+等包有过同样遭遇）。平台包元数据里的 `os` 字段反过来必须是 Node 的平台名 `win32`，
+写成 `windows` 会让 npm 在任何平台都不安装该包。两者是两个不同命名空间，不要统一。
 
 ## 启动器 {#launcher-contract}
 
