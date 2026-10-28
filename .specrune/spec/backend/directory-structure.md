@@ -10,7 +10,7 @@
 
 - `core/go.mod`（`module specrune`）是唯一 module，仓库根没有 `go.mod`。Go 工具链的递归边界就是
   module 根，`go build ./...` 只扫 Go 代码。
-- 所有 go 命令（build / vet / test / lint）一律 `cd core` 后执行。根目录跑 `go build` 报
+- 所有 go 命令（build / vet / fix / test / lint）一律 `cd core` 后执行。根目录跑 `go build` 报
   `no go.mod` 是刻意的失败信号。
 - 新增含 Go 文件的顶层目录＝不属于本 module；新服务应自建 module，不塞进 `core/`。
 

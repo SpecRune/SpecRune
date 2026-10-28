@@ -46,7 +46,7 @@ npm `latest` 仍是 0.6.17、`beta` 仍是 0.7.0-beta.4、`rc` 仍是 0.6.0-rc.0
 | 宿主平台 | CLI 核心平台无关（会话识别、agent 定义、命令模板对齐多宿主），Pi 经扩展、OpenCode v2 经插件 + `hook-serve` 子进程桥做深度集成（每次调用现开进程，req:architecture#bridge-no-cache） | 原定「单平台做透」；实现为直接吃现有 `.trellis` 项目，把上游的多宿主识别能力一并带了进来，v0.1.1 转正为正式范围（req:scope#what-is-in-scope）；2026-09-27 起两个宿主共用同一座 stdio 桥（req:architecture#injection-bridge-percall） |
 | 产品形态 | **CLI（v0.4.0，2026-10-01）** | 零网络服务面；社区 fork（github.com/52mzd/SpecRune）的独立客户端改 Rust 直读 `.specrune/` 文件，磁盘格式契约以 `.specrune/spec/backend/disk-format.md` 为锚点 |
 | 数据目录 | 兼容 `.specrune` 目录格式 | 可直接吃现有项目与社区模板 |
-| 核心语言 | **Go 1.27.1** | 作者最熟，以交付速度优先；关键依赖（YAML 子集、终端样式）成熟可用；交叉编译 47 个 target 出静态单二进制。详见 req:engineering#go-engineering-constraints |
+| 核心语言 | **Go 1.27.3** | 作者最熟，以交付速度优先；关键依赖（YAML 子集、终端样式）成熟可用；交叉编译 47 个 target 出静态单二进制。详见 req:engineering#go-engineering-constraints |
 | 并发模型 | goroutine + `net.Conn` deadline | 全阻塞式 I/O 是 Go 的默认范式，不需要额外抽象层；超时用内核层 deadline 实现，不存在 Zig `io.async` 那种静默降级陷阱 |
 | 进程形态 | **无常驻进程** | 注入链是宿主各自持有的 `specrune hook-serve` 子进程，**每次调用现开一个、父子同生共死**（req:architecture#injection-bridge-percall、req:architecture#bridge-no-cache） |
 | 子代理 | **运输层可插拔（`SubagentTransport` 接口）：GG（`@gotgenes/pi-subagents`，进程内服务接缝）与 NB（`pi-subagents`，nicobailon，版本化事件 RPC 接缝）双完整适配器，每次派发现场探测、探测到哪个用哪个**（req:subagents#subagent-transport-compat） | 自研 spawn 子进程链路的病灶（阻塞主进程事件循环、子进程冷启动、Windows 专有补丁）已随删除消失。pi 生态的 subagent 扩展互不兼容且基数悬殊（周下载 NB 约 18.6 万、GG 约 0.28 万、Lite 约 0.05 万，2026-09-30 取证），单一接缝会把头部用户挡在门外；Lite 无程序化接缝，明确报错引导换装，不做内建兜底运输。**明确放弃的能力**：主会话崩溃后子代理继续存活——进程内子会话随主进程消亡 |

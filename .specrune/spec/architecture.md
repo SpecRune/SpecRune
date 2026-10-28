@@ -6,7 +6,7 @@
 
 ```
 core/               Go module 根（独立 module 的理由见下方说明）
-  go.mod              module specrune，`toolchain go1.27.1`
+  go.mod              module specrune，`toolchain go1.27.3`
   cmd/
     specrune/        唯一可执行文件 `specrune`：命令 init / context / inject / task /
                      session / mem / snapshot / subagent /

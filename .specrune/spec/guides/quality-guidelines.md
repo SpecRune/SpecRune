@@ -58,29 +58,29 @@
 
 ---
 
-## 静态检查：`go fix` 必跑 {#go-fix}
+## 静态检查：`go fix` 必过 {#go-fix}
 
-本仓库工具链的 `go fix` 内置一组现代化分析器（rangeint、minmax、stringsseq、mapsloop、
-slicescontains、errorsastype、newexpr 等，全集见 `go tool fix help`）。现代化债**随工具链演进持续
-新增**，一次性清理追不上，必须进常规门禁。
+`go fix` 与 `golangci-lint` 是 `task lint` 的两步。工具链内置一组现代化分析器（rangeint、minmax、
+stringsseq、mapsloop、slicescontains、errorsastype、newexpr 等，全集见 `go tool fix help`）。现代化
+债**随工具链演进持续新增**，一次性清理追不上，所以每次门禁都跑。
 
-- **提交前必跑 `go fix -diff ./...`**：只读检查，有可现代化项时打统一补丁并以非零码退出。**带
-  `./...`**——裸 `go fix` 只作用于当前目录的包。
-- **命中后的处置二选一**：
-  - **应用**：`go fix ./...` 原地改写，随后**必须全量编译 + 测试**——fixer 建议可能编译不过（见
-    下「已知坏建议」）。
-  - **拒绝**：确属误报或损害可读性时保持原样，并在现场留「为什么不能换」注释（范本：
-    `internal/mem/sqlite.go` 的 `primaryCodeOf`）。拒绝类残留会让 `-diff` 恒非零（cmd/fix 没有
-    逐行抑制指令），属已知噪声：门禁看「每条命中都已处置且留痕」，**不硬卡退出码**。
-- **已知坏建议**：`errorsastype` 对「非 error 接口的 `errors.As` 目标」会给出编译不过的建议——
-  `errors.As` 允许任意接口类型作 target，而 `errors.AsType[E]` 约束 `E error`，cmd/fix 不识别这个
-  差异（建议代码报 `interface{Code() int} does not satisfy error`）。
+- **入口**：`task lint` 的第一步 = `cd core && go fix -diff ./...`（`task lint` 从仓库根跑）。只读，
+  有可现代化项时打统一补丁并**以非零码退出**——退出码即门禁，不做「有命中也放过」。
+- **必须带 `./...`**：裸 `go fix` 只作用于当前目录的包。
+- **命中即应用**：`go fix ./...` 原地改写，随后**必须全量编译 + 测试**——fixer 建议不保证编译通过。
+- **命中只能应用或改写**：cmd/fix 不支持逐行抑制，`ignore_error` / 删掉这一步只会让门禁变装饰。
+  `-diff` 的补丁编译不过或语义变了就不要应用：改写触发模式使其不命中，并在现场留「为什么不能换」
+  的注释（范本：`primaryCodeOf` 用非 error 接口接住 `errors.As`）。
+- **工具链下限 1.27.3**：`errorsastype` 在 1.27.1 会对非 error 的 `errors.As` 目标给出编译不过的
+  建议（`errors.AsType[interface{ Code() int }]` 不满足 `E error`），而 cmd/fix 无抑制手段——门禁
+  在旧工具链上恒红。1.27.3 起分析器先判目标类型是否实现 `error`，不再误报。所以 `core/go.mod` 的
+  `toolchain` 钉 1.27.3；红绿与预期不符时先 `go version` 比对。
 - 现代化改写**单独成 `chore:` 提交**，不与功能改动混提。
 
 ## 静态检查：`golangci-lint` 必过 {#golangci-lint}
 
-- **入口**：`task lint`（Taskfile，`dir: core`）= `cd core && golangci-lint run ./...`。**退出码即
-  门禁**，不做「有命中也放过」。
+- **入口**：`task lint` 的最后一步 = `cd core && golangci-lint run ./...`（第一步是 `go fix -diff`，
+  req:guides/quality-guidelines#go-fix）。**退出码即门禁**，不做「有命中也放过」。
 - **linter 集合 = v2 默认 `standard`**：errcheck / govet / ineffassign / staticcheck / unused。
   `core/.golangci.yml` 只做两件事：豁免打印调用、关掉会截断告警的去重上限。除这两条外**不钉任何
   东西**——要加规则先改本节。
@@ -243,8 +243,8 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 # 0. 分支闸门：站在 master 上就拒绝自查（见「分支纪律」）
 [ "$(git branch --show-current)" != "master" ] || { echo "在 master 上：先 git switch -c <branch> 再动手"; exit 1; }
 # task lint 从仓库根跑（go-task 从 cwd 向上找 Taskfile.yml），其余命令在 core/
-task lint && cd core && go fix -diff ./... && gofmt -l . && go vet ./... && go test ./... -count=1
+task lint && cd core && gofmt -l . && go vet ./... && go test ./... -count=1
 ```
 
-`go fix -diff` 因拒绝类残留恒非零时，以「逐条处置并留痕」为准。**`task lint` 没有这种豁免：它必须
-零。**
+`task lint` 的两步（`go fix -diff` + `golangci-lint`）都硬卡退出码，**没有豁免**；命中处置见上文
+两节。
