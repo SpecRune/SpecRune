@@ -236,6 +236,53 @@ func AllMigrations() []MigrationItem {
 			Version:     "0.6.7",
 			Description: "check 技能更名 specrune-review（历史 .pi/skills 根）",
 		},
+		// 0.7.5：continue 与 OpenCode 内置 /continue（/sessions 的别名）共享词根，
+		// TUI 补全里并排出现容易误选；技能与命令一起改名 specrune-next，旧名不留别名。
+		// 技能落三个根：共享 .agents/skills、Claude Code 的 .claude/skills
+		// （ccplatform.SkillsDir），以及 0.1.1 之前的历史根 .pi/skills（与 channelSkillRoots
+		// 同一覆盖判据）。命令同样按平台各一份：OpenCode、Pi prompt、Claude。
+		{
+			Type:        MigrationRename,
+			From:        ".agents/skills/specrune-continue",
+			To:          ".agents/skills/specrune-next",
+			Version:     "0.7.5",
+			Description: "continue 技能更名 specrune-next（避让 OpenCode 内置 /continue）",
+		},
+		{
+			Type:        MigrationRename,
+			From:        ".pi/skills/specrune-continue",
+			To:          ".pi/skills/specrune-next",
+			Version:     "0.7.5",
+			Description: "continue 技能更名 specrune-next（历史 .pi/skills 根）",
+		},
+		{
+			Type:        MigrationRename,
+			From:        ".claude/skills/specrune-continue",
+			To:          ".claude/skills/specrune-next",
+			Version:     "0.7.5",
+			Description: "continue 技能更名 specrune-next（Claude Code 技能根）",
+		},
+		{
+			Type:        MigrationRename,
+			From:        ".opencode/commands/specrune/continue.md",
+			To:          ".opencode/commands/specrune/next.md",
+			Version:     "0.7.5",
+			Description: "continue 命令更名 next（OpenCode）",
+		},
+		{
+			Type:        MigrationRename,
+			From:        ".pi/prompts/specrune-continue.md",
+			To:          ".pi/prompts/specrune-next.md",
+			Version:     "0.7.5",
+			Description: "continue 命令更名 next（Pi prompt）",
+		},
+		{
+			Type:        MigrationRename,
+			From:        ".claude/commands/specrune-continue.md",
+			To:          ".claude/commands/specrune-next.md",
+			Version:     "0.7.5",
+			Description: "continue 命令更名 next（Claude Code 命令）",
+		},
 	}
 	sweeps := retiredSkillSweeps(retiredSkills, liveSkillNames())
 	base = dropRenamesOfRetiredSkills(base, sweeps)

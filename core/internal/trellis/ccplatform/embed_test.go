@@ -119,7 +119,7 @@ func TestSettingsJSONContract(t *testing.T) {
 func TestCommandFileWrapsFrontmatter(t *testing.T) {
 	for name, body := range map[string]string{
 		"start":       "# Start\n\n正文",
-		"continue":    "# Continue\n\n正文",
+		"next":        "# Next\n\n正文",
 		"finish-work": "# Finish\n\n正文",
 	} {
 		out := CommandFile(name, body)

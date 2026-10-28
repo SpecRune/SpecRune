@@ -38,7 +38,8 @@ type SkillFile struct { Name, Rel, Content string }
 | K5 | references 只允许一层（一个文件直接放在 references 目录下，不再套子目录） | 官方 "Keep references one level deep" |
 | K6 | 技能正文 < 500 行；超出才拆 | 官方 |
 | K7 | 技能里不硬编码 workflow 的 step 编号（`Phase 2 step 2.2` 之类） | req:consistency#workflow-surface-consistency；编号由模板决定，`--step` 对不存在的编号返回空且退出 0 |
-| K8 | **状态路由的唯一权威在 `specrune-continue` 技能**；同名命令 `continue` 只写「加载该技能」，其它技能同理只保留跳转 | 本仓加：命令不是模型能执行的入口，只有技能能被 description 自动加载（10-20-continue-routing-dedupe） |
+| K8 | **状态路由的唯一权威在 `specrune-next` 技能**；同名命令 `next` 只写「加载该技能」，其它技能同理只保留跳转 | 本仓加：命令不是模型能执行的入口，只有技能能被 description 自动加载（10-20-continue-routing-dedupe） |
+| K9 | 技能/命令改名必须为**每个安装落位**登记 `MigrationRename`：技能 `<project>/.agents/skills`、`<project>/.claude/skills`、历史 `<project>/.pi/skills`；命令 `<project>/.opencode/commands/specrune`、`<project>/.pi/prompts`、`<project>/.claude/commands`。漏一条不会让现有测试变红，只会让用户侧旧名残留 | 本仓加：10-28-rename-continue-to-next；守护 `TestContinueRenameMigrationsRegistered` |
 
 **K7 的边界**：说的是**引用 workflow 步号**，不是技能自己的 Steps 1..N。技能内部
 流程可以编号；`--step <X.X>` 这种占位符也不算违规。
@@ -68,7 +69,7 @@ type SkillFile struct { Name, Rel, Content string }
 
 ## 6. 守护机制与必测项
 
-`core/internal/trellis/skilldocs_gate_test.go` 三条 + 既有两条：
+技能契约相关的守护测试：
 
 | 测试 | 断言点 |
 |---|---|
@@ -77,7 +78,8 @@ type SkillFile struct { Name, Rel, Content string }
 | `TestSkillReferencesStayOneLevelDeep` | references 目录下不出现更深路径 |
 | `TestBrainstormSkillDeclaresCoverageTaxonomy` | 覆盖清单在 SKILL.md **或其引用的 reference** 中（读取面拼接） |
 | `TestFinishWorkRecordsBeforeArchive` | 命令正文里 record 早于 archive（finish-work 模板 + `.pi` / `.opencode` 副本） |
-| `TestRecapOrderAcrossSurfaces` | 同一顺序在其余受管文本里一致：continue 技能（assets + `.agents`）、`quality-guidelines.md` 的「顺序」条、joiner PRD 的 Completion 块；check 技能只断言交回 `specrune-finish-work`。**必读样本（assets 与 spec）缺失即红，安装副本缺失才跳过**——整体跳过会让守护静默变绿，看起来还在、实际从未跑过 |
+| `TestRecapOrderAcrossSurfaces` | 同一顺序在其余受管文本里一致：next 技能（assets + `.agents`）、`quality-guidelines.md` 的「顺序」条、joiner PRD 的 Completion 块；check 技能只断言交回 `specrune-finish-work`。**必读样本（assets 与 spec）缺失即红，安装副本缺失才跳过**——整体跳过会让守护静默变绿，看起来还在、实际从未跑过 |
+| `TestContinueRenameMigrationsRegistered` | 技能/命令改名的六个安装落位都有 `MigrationRename`，`From → To` 精确匹配且 `Version` 为 `0.7.5`；漏一条即红 |
 
 **故意不做的**：真模型 eval（触发是否命中只能靠宿主行为观察）。结构断言只保证
 「合规且含触发词」，不保证「会唤醒」。
@@ -94,4 +96,4 @@ task's implementation is done but unverified, or before committing.
 ```
 
 判据：**技能里出现 `Phase N step N.N` 就是错的**，除非它是在说明「这些编号因模板
-而异」——`specrune-continue` 的那一段正是唯一的例外。
+而异」——`specrune-next` 的那一段正是唯一的例外。

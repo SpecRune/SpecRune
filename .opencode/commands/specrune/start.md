@@ -41,7 +41,7 @@ guidelines, and `.specrune/workflow.md` holds the full flow (read on demand).
 - **`planning`, `prd.md` exists** — lightweight tasks can be PRD-only; complex
   ones also need `design.md` + `implement.md`. Curate the manifests, then
   activate after the user confirms: `specrune task start <task>`.
-- **Any task bound** — load the `specrune-continue` skill, which holds the
+- **Any task bound** — load the `specrune-next` skill, which holds the
   single authoritative routing table. Do not re-derive the next step here.
 
 ## Skill routing
