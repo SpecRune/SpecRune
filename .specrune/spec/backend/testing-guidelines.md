@@ -137,7 +137,7 @@ Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓三处：`trel
 **改流程表面的措辞要同改 4 处，其中 1 处没有措辞守卫。** `canceled` 块的真值分三份
 （`DefaultWorkflowMD()` / `tddWorkflowMD()` + 安装副本 `.specrune/workflow.md`，
 `TestInstalledCanceledBlockMatchesTemplates` 逐字比对），但**共享命令的路由表是第四处独立副本**
-——`core/internal/trellis/assets/commands/` 下的**三个**命令模板文件（start / continue /
+——`core/internal/trellis/assets/commands/` 下的**三个**命令模板文件（start / next /
 finish-work），它会被装进用户的仓库。
 
 **这四处只有前三处有措辞断言**：`TestTerminalStatusesHaveRoutingBranches`

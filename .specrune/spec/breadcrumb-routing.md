@@ -209,9 +209,9 @@ req:task-lifecycle#terminal-state-done-merge 之后 `task finish` 转 `completed
 
 
 
-逐轮注入，每块都付成本。常驻不等于塞满：全集罗列是 `specrune-continue` 技能
+逐轮注入，每块都付成本。常驻不等于塞满：全集罗列是 `specrune-next` 技能
 
-路由表的职责，而那张表只在用户手动跑 `/specrune-start` 或 `/specrune-continue`
+路由表的职责，而那张表只在用户手动跑 `/specrune-start` 或 `/specrune-next`
 
 时出现（10-24 起两条命令读同一份技能正文）。
 

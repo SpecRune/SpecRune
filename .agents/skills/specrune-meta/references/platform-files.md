@@ -7,7 +7,7 @@ Where each host picks SpecRune up, and what each file is for.
 | Path | Role |
 |------|------|
 | `.pi/agents/specrune-{implement,check,research}.md` | sub-agent definitions for native dispatch |
-| `.pi/prompts/specrune-{start,continue,finish-work}.md` | slash-command prompts, mounted via settings |
+| `.pi/prompts/specrune-{start,next,finish-work}.md` | slash-command prompts, mounted via settings |
 | `.pi/extensions/specrune/index.ts` | extension: session identity, hook wiring, sub-agent isolation |
 | `.pi/settings.json` | mixed-ownership file: we add `extensions`, `prompts` and `enableSkillCommands`; other keys are the user's |
 
@@ -18,7 +18,7 @@ Install merges `settings.json`; uninstall scrubs only our keys.
 | Path | Role |
 |------|------|
 | `.opencode/agents/specrune-{implement,check,research}.md` | sub-agents (`mode: subagent`; body is the system prompt) |
-| `.opencode/commands/specrune/{start,continue,finish-work}.md` | slash commands → `/specrune/start` etc. |
+| `.opencode/commands/specrune/{start,next,finish-work}.md` | slash commands → `/specrune/start` etc. |
 | `.opencode/plugins/specrune.ts` | plugin: session identity and hook wiring; auto-loaded by path |
 
 Skills are deliberately not installed under `.opencode/skills/`: OpenCode v2

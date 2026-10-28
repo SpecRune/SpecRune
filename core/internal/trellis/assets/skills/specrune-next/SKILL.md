@@ -1,14 +1,14 @@
 ---
-name: specrune-continue
-description: Bootstrap or resume a SpecRune session in a fresh conversation — load the compact context (specrune context), review recent sessions, then route the bound task to the right workflow step of .specrune/workflow.md. Use when the user types /specrune-continue or /specrune-start or says 开始会话/继续/continue/接着干, when no task is bound yet (bootstrap), or when a task is already bound (routing). For new requirement exploration use specrune-brainstorm.
+name: specrune-next
+description: Bootstrap or resume a SpecRune session in a fresh conversation — load the compact context (specrune context), review recent sessions, then route the bound task to the right workflow step of .specrune/workflow.md. Use when the user types /specrune-next or /specrune-start, asks what to do next in the current task, or says 开始会话/继续/接着干, when no task is bound yet (bootstrap), or when a task is already bound (routing). For new requirement exploration use specrune-brainstorm.
 ---
-# Continue Current Task
+# Next Step
 
 Bootstrap a session (no task bound) or pick up the bound task at the right step
 of `.specrune/workflow.md` instead of re-deriving the flow.
 
 This is the single definition of the routing table: the `/specrune-start` and
-`/specrune-continue` commands point here instead of repeating it.
+`/specrune-next` commands point here instead of repeating it.
 
 ## Step 1: Load current context
 

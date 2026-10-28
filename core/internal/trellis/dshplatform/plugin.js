@@ -741,7 +741,7 @@ export function apply(ctx, config) {
   // dsh-commands 的返回值只进 UI 流程节点，不产生模型消息；但 handler 拿到的
   // invocation.agent 自带 followup()——入 next-turn inbox 并唤醒回合。这里用它把技能正文
   // 投为 user message，让命令执行与「正文即 prompt」的原版语义一致：菜单选中或直接输入
-  // /specrune-continue → 正文注入 → 模型按路由表行动。
+  // /specrune-next → 正文注入 → 模型按路由表行动。
   //
   // 与技能手势不冲突：命令先拦截该行，手势只在未命中命令时兜底。正文读的就是
   // .agents/skills/<name>/SKILL.md——同一份文件，三条路径看到的内容一致。
@@ -752,12 +752,12 @@ export function apply(ctx, config) {
     {
       name: "specrune-start",
       description: "Start a SpecRune session — load context, pick or resume a task",
-      skill: "specrune-continue",
+      skill: "specrune-next",
     },
     {
-      name: "specrune-continue",
-      description: "Resume the bound task at the right workflow step",
-      skill: "specrune-continue",
+      name: "specrune-next",
+      description: "Pick up the bound task at the right workflow step",
+      skill: "specrune-next",
     },
     {
       name: "specrune-finish-work",
