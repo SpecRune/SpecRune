@@ -2,6 +2,7 @@ package trellis
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,7 +17,7 @@ import (
 // 因此本文件把面包屑标准**按模板参数化**施加于每个内置模板，而不是把断言
 // 复制成两份：复制的那份迟早只改一份，而没人会注意到哪份没跟。
 //
-// 另有一类断言是两份模板共有的跨表面契约：共享命令（start / continue /
+// 另有一类断言是两份模板共有的跨表面契约：共享命令（start / next /
 // finish-work）不得硬编码某一模板的 step 编号——那正是 req:consistency#workflow-surface-consistency 的核心缺陷，
 // 它让另一个模板下的 `[required]` 步骤被静默跳过（`--step` 对不存在的编号
 // 返回空串且退出码 0）。
@@ -395,13 +396,13 @@ func recapFencedBlock(t *testing.T, body string, headingAt int) string {
 	return ""
 }
 
-// assertContinueRouteRows 逐行校验 continue 路由表的两个终态分支。
+// assertNextRouteRows 逐行校验 next 路由表的两个终态分支。
 //
 // 不能对整份文件取一次下标：第 36 行（`completed` / `done`）含
 // `specrune task archive`，而第 35 行（`in_progress, check passed`）只写裸词
 // `archive`。全文下标会把第 35 行的反转藏进第 36 行后面，实测变异后仍绿。
 // 因此按 `|` 行切分，每个终态行内单独判序。
-func assertContinueRouteRows(t *testing.T, body string) {
+func assertNextRouteRows(t *testing.T, body string) {
 	t.Helper()
 	// 行内命令名：record 可省写为裸词，archive 同样是裸词或 `task archive`。
 	sawRow := map[string]bool{}
@@ -444,15 +445,15 @@ func assertContinueRouteRows(t *testing.T, body string) {
 
 // TestRecapOrderAcrossSurfaces：收尾顺序在全部受管文本里一致（req:consistency#workflow-surface-consistency）。
 //
-// 覆盖四类表面：finish-work 三份（回归）、continue 技能与它的 .agents 副本、
+// 覆盖四类表面：finish-work 三份（回归）、next 技能与它的 .agents 副本、
 // 项目 spec 的收尾段落、init 生成的 joiner PRD。check 技能走另一分支——
 // 它只把读者交回 finish-work，不列顺序，不该被逼着抄一遍命令序列。
 func TestRecapOrderAcrossSurfaces(t *testing.T) {
-	t.Run("continue 技能", func(t *testing.T) {
-		assertContinueRouteRows(t, skillAsset(t, "specrune-continue"))
+	t.Run("next 技能", func(t *testing.T) {
+		assertNextRouteRows(t, skillAsset(t, "specrune-next"))
 	})
-	t.Run("continue .agents 副本", func(t *testing.T) {
-		assertContinueRouteRows(t, optionalSample(t, ".agents", "skills", "specrune-continue", "SKILL.md"))
+	t.Run("next .agents 副本", func(t *testing.T) {
+		assertNextRouteRows(t, optionalSample(t, ".agents", "skills", "specrune-next", "SKILL.md"))
 	})
 	t.Run("quality-guidelines", func(t *testing.T) {
 		body := requireSample(t, ".specrune", "spec", "guides", "quality-guidelines.md")
@@ -519,7 +520,7 @@ func TestFinishWorkExplainsRecordBeforeArchive(t *testing.T) {
 // 因此断言收窄到绑定式，不写成「全文不含 N.N」。
 func TestSharedCommandsDoNotHardcodeStepNumbers(t *testing.T) {
 	bindingRe := regexp.MustCompile(`→\s*step \*\*\d+\.\d+\*\*`)
-	for _, name := range []string{"continue", "start", "finish-work"} {
+	for _, name := range []string{"next", "start", "finish-work"} {
 		t.Run(name, func(t *testing.T) {
 			body := commandAsset(t, name)
 			if m := bindingRe.FindString(body); m != "" {
@@ -531,45 +532,99 @@ func TestSharedCommandsDoNotHardcodeStepNumbers(t *testing.T) {
 	}
 }
 
-// TestContinueExplainsWhyNumbersAreAbsent：req:consistency#workflow-surface-contract R3 的说明段。
+// TestNextExplainsWhyNumbersAreAbsent：req:consistency#workflow-surface-contract R3 的说明段。
 //
 // 没有这段，读者会把「这里不写编号」当成疏漏，顺手补回去——而这正是回归的
 // 触发路径。断言它指向 per-turn breadcrumb（编号的实际来源）。
 //
-// 读技能源码而非命令正文：路由（含这段说明）的唯一权威在 `specrune-continue`
+// 读技能源码而非命令正文：路由（含这段说明）的唯一权威在 `specrune-next`
 // 技能，命令侧只指路（10-20-continue-routing-dedupe）。
-func TestContinueExplainsWhyNumbersAreAbsent(t *testing.T) {
-	body := skillAsset(t, "specrune-continue")
+func TestNextExplainsWhyNumbersAreAbsent(t *testing.T) {
+	body := skillAsset(t, "specrune-next")
 	for _, must := range []string{"per-turn breadcrumb", "tdd", "native"} {
 		if !strings.Contains(strings.ToLower(body), strings.ToLower(must)) {
-			t.Errorf("specrune-continue 的去编号说明缺 %q（说明段是回归护栏的一部分）：\n%s", must, body)
+			t.Errorf("specrune-next 的去编号说明缺 %q（说明段是回归护栏的一部分）：\n%s", must, body)
 		}
 	}
 }
 
-// continueTableMarker 是九行状态表的标志行：只该出现在技能里。
-const continueTableMarker = "`planning`, no `prd.md`"
+// nextTableMarker 是九行状态表的标志行：只该出现在技能里。
+const nextTableMarker = "`planning`, no `prd.md`"
 
-// TestContinueRoutingTableLivesOnlyInSkill：路由表只许定义一次。
+// TestNextRoutingTableLivesOnlyInSkill：路由表只许定义一次。
 //
 // 两处各写一份的失效形态是「改一处忘另一处」——模型自动加载的文档与用户敲的
 // 命令说两套话，而没有任何测试会红。命令侧退化为指路后，这里把「表不许回到
 // 命令侧」钉住：命令正文一旦重新出现标志行，说明有人复制了第二份。
-func TestContinueRoutingTableLivesOnlyInSkill(t *testing.T) {
-	skill := skillAsset(t, "specrune-continue")
-	if !strings.Contains(skill, continueTableMarker) {
-		t.Errorf("specrune-continue 技能缺路由表标志行 %q——权威被清空了", continueTableMarker)
+func TestNextRoutingTableLivesOnlyInSkill(t *testing.T) {
+	skill := skillAsset(t, "specrune-next")
+	if !strings.Contains(skill, nextTableMarker) {
+		t.Errorf("specrune-next 技能缺路由表标志行 %q——权威被清空了", nextTableMarker)
 	}
-	cmd := commandAsset(t, "continue")
-	if strings.Contains(cmd, continueTableMarker) {
-		t.Errorf("continue.md 重新含路由表标志行 %q：路由表只许在 specrune-continue 技能里定义一份，命令侧写指路句：\n%s",
-			continueTableMarker, cmd)
+	cmd := commandAsset(t, "next")
+	if strings.Contains(cmd, nextTableMarker) {
+		t.Errorf("next.md 重新含路由表标志行 %q：路由表只许在 specrune-next 技能里定义一份，命令侧写指路句：\n%s",
+			nextTableMarker, cmd)
 	}
 	if !hasNorm(cmd, "load that skill") {
-		t.Errorf("continue.md 未告知加载 specrune-continue 技能（不写「运行 /specrune-continue」——模型不能执行命令）：\n%s", cmd)
+		t.Errorf("next.md 未告知加载 specrune-next 技能（不写「运行 /specrune-next」——模型不能执行命令）：\n%s", cmd)
 	}
 	if !hasNorm(cmd, "specrune context --mode phase") {
-		t.Errorf("continue.md 丢了取号指引（编号因模板而异，从 per-turn breadcrumb 或 workflow.md 取）：\n%s", cmd)
+		t.Errorf("next.md 丢了取号指引（编号因模板而异，从 per-turn breadcrumb 或 workflow.md 取）：\n%s", cmd)
+	}
+}
+
+// TestLiveSurfacesDropContinueName 是 10-28 更名的回归断言：活资产与安装副本里
+// 不再出现 `specrune-continue`。历史面（归档、会话、备份、退役技能正文）刻意不扫。
+//
+// 枚举活目录而不是逐个写死文件名：新增一条命令或一份平台副本时，漏改旧名的
+// 症状是「用户敲到的还是旧手势」，而列举式断言不会自动覆盖新落位。
+func TestLiveSurfacesDropContinueName(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	dirs := []string{
+		filepath.Join(root, "core", "internal", "trellis", "assets"),
+		filepath.Join(root, ".agents", "skills"),
+		filepath.Join(root, ".claude", "skills"),
+		filepath.Join(root, ".claude", "commands"),
+		filepath.Join(root, ".pi", "prompts"),
+		filepath.Join(root, ".pi", "extensions"),
+		filepath.Join(root, ".opencode", "commands", "specrune"),
+		filepath.Join(root, ".opencode", "plugins"),
+	}
+	files := []string{
+		filepath.Join(root, "core", "internal", "trellis", "dshplatform", "plugin.js"),
+		filepath.Join(root, "core", "internal", "trellis", "ccplatform", "embed.go"),
+	}
+
+	checked := 0
+	seen := map[string]bool{}
+	for _, dir := range dirs {
+		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || seen[p] {
+				return nil
+			}
+			seen[p] = true
+			files = append(files, p)
+			return nil
+		})
+	}
+	for _, p := range files {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		checked++
+		if strings.Contains(string(raw), "specrune-continue") {
+			rel, relErr := filepath.Rel(root, p)
+			if relErr != nil {
+				rel = p
+			}
+			t.Errorf("活资产 %s 仍含 `specrune-continue`：改名后只留 specrune-next，旧名不留别名",
+				filepath.ToSlash(rel))
+		}
+	}
+	if checked == 0 {
+		t.Fatal("一个活资产都没读到——扫描锚点失效，本守护空转")
 	}
 }
 
@@ -598,7 +653,7 @@ func TestSharedCommandsCiteOnlyRealStepNumbering(t *testing.T) {
 		real[strings.Join(parts, "/")] = true
 	}
 
-	for _, name := range []string{"continue", "start"} {
+	for _, name := range []string{"next", "start"} {
 		t.Run(name, func(t *testing.T) {
 			body := commandAsset(t, name)
 			for _, cited := range citedSeqRe.FindAllString(body, -1) {
@@ -616,21 +671,21 @@ func TestSharedCommandsCiteOnlyRealStepNumbering(t *testing.T) {
 
 // TestTerminalStatusesHaveRoutingBranches：req:consistency#workflow-surface-contract R5。
 //
-// `done` / `canceled` 是合法 status，此前在 start 与 continue 的路由表里
-// 全无分支，落零信息兜底。continue 的路由表住在技能里（10-20 之后）；
+// `done` / `canceled` 是合法 status，此前在 start 与 next 的路由表里
+// 全无分支，落零信息兜底。next 的路由表住在技能里（10-20 之后）；
 // start 的正文已把路由权威整体交给该技能（10-24 删除 specrune-start 技能后
 // 两者不再重复），终态断言只对权威一份跑。
 func TestTerminalStatusesHaveRoutingBranches(t *testing.T) {
-	body := skillAsset(t, "specrune-continue")
+	body := skillAsset(t, "specrune-next")
 	for _, status := range []string{"canceled", "done"} {
 		if !strings.Contains(body, status) {
-			t.Errorf("specrune-continue 的路由表缺 %s 分支", status)
+			t.Errorf("specrune-next 的路由表缺 %s 分支", status)
 		}
 	}
 	// done 已并入 completed，路由上两者同归——只写 done 会让人以为
 	// 它是另一条路径。
 	if !strings.Contains(body, "completed") {
-		t.Error("specrune-continue 未提 completed（done 应与它同归）")
+		t.Error("specrune-next 未提 completed（done 应与它同归）")
 	}
 }
 
@@ -650,7 +705,7 @@ func TestStartHasNoDeadReferences(t *testing.T) {
 
 // TestConfirmationGateLivesInTruthLayer：req:consistency#workflow-surface-contract R6。
 //
-// 「激活前先问用户确认」此前只活在 continue.md，只读 breadcrumb + workflow.md 的
+// 「激活前先问用户确认」此前只活在 next.md（原名 continue.md），只读 breadcrumb + workflow.md 的
 // AI 永远学不到。门槛必须在**两份模板**的真值层里。
 func TestConfirmationGateLivesInTruthLayer(t *testing.T) {
 	for _, tpl := range allTemplates(t) {

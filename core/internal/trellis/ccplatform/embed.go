@@ -111,7 +111,7 @@ func Agents() []AgentFile {
 // 进 assets 会让另两个平台的正文无端多出一段死配置。
 var commandDescriptions = map[string]string{
 	"start":       "Start a SpecRune session: load context, pick or resume the active task",
-	"continue":    "Resume the current task at the right step of the workflow",
+	"next":        "Pick up the current task at the right step of the workflow",
 	"finish-work": "Wrap up: verify the tree, archive finished tasks, record the session",
 }
 

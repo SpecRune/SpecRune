@@ -128,8 +128,8 @@ Codex hooks 需用户在 `/hooks` 审阅信任，故 `DefaultOn()` 为 false（�
 | 改前校验 | `trellis workflow --save` 缺标记时**告警** + `get_context.py --mode phase` 手工校验 | `specrune task validate` 真阻断，退出码 0 / 1 / 2 三分（req:cli-contract#task-validate-exit-code）：结构 4 项 + **每个标 `[required]` 的步骤必须被至少一个块正文引用且块状态与阶段相符**（req:task-workflow#validate-workflow-invariant）+ design.md 必须有备选段（`## 备选方案` / `## Alternatives considered`，也接受双语双锚形态，req:task-workflow#design-alias-convention）+ **`depends_on` 三条追加条款**（悬空 / 跨父 / 成环，req:task-decomposition#task-depends-on-contract） | ⬆ |
 | workflow 变体库 | 0.7：`.trellis/workflows/<id>.md` + 四级优先级链（`task.json` > `.developer` > `config.default_workflow` > 全局） | 无变体库；只有全局模板切换（`specrune workflow` 列 native / tdd） | ❌ |
 | 逐任务固定 workflow | `task.py create --workflow` / `task.py workflow [--clear]` | 无 | ❌ |
-| 会话边界命令 | `start` / `finish-work` / `continue` 三个（按平台落 slash command、prompt、workflow file、skill 四种形态） | 同三个：`.pi/prompts/specrune-{start,finish-work,continue}.md` + `.opencode/commands/specrune/*.md`（命令原型在 `core/internal/trellis/assets/commands/`） | ✅ |
-| 自动触发技能 | brainstorm / before-dev / check / update-spec / break-loop | 同五个 `specrune-*`，另加 spec-bootstrap / spec-health / board / meta（**session-insight 已于 10-24 退役**，职责并入 `specrune-continue`，见 req:sessions-memory#workspace-session-journal-read） | ✅ |
+| 会话边界命令 | `start` / `finish-work` / `continue` 三个（按平台落 slash command、prompt、workflow file、skill 四种形态） | 同三个：`.pi/prompts/specrune-{start,finish-work,next}.md` + `.opencode/commands/specrune/*.md`（命令原型在 `core/internal/trellis/assets/commands/`；`continue` 于 0.7.5 更名为 `next`） | ✅ |
+| 自动触发技能 | brainstorm / before-dev / check / update-spec / break-loop | 同五个 `specrune-*`，另加 spec-bootstrap / spec-health / board / meta（**session-insight 已于 10-24 退役**，职责并入 `specrune-next`（原 `specrune-continue`），见 req:sessions-memory#workspace-session-journal-read） | ✅ |
 
 ### 2.4 记忆与跨会话检索
 
@@ -143,7 +143,7 @@ Codex hooks 需用户在 `/hooks` 审阅信任，故 `DefaultOn()` 为 false（�
 | `mem --include-children` | 无 | 有：合并子智能体会话（实测 `mem list` 以 `↳ child of …` 标注） | ⬆ |
 | `mem` 评分与清洗 | `(3×user + assistant)/turns`；剥离 prompt 注入与工具调用，compaction 打标记 | 计数改**轮级**（每命中轮按角色计 1）；排序**广度优先**（`3×user + assistant`）、同广度按密度破平（req:mem-search-scoring#hit-count-per-round、req:mem-search-scoring#sort-breadth-first-density）；另有 `jscompat` 与 JS 逐位对拍（大小写折叠、UTF-16 长度、时间戳语义） | ⬆ |
 | `extract --phase` | 按 `task.py create/start` 边界切分规划窗口 | 同——且能切**上游 Trellis 写下的**会话（`mem/phase.go` 解析 `task.py` 调用） | ⬆ |
-| session-insight 技能 | `trellis-session-insight` | **已退役**（10-24 并入 `specrune-continue`）：`session log` 成了唯一跨会话回忆入口 | 🟡 有意收敛 |
+| session-insight 技能 | `trellis-session-insight` | **已退役**（10-24 并入 `specrune-next`，当时名 `specrune-continue`）：`session log` 成了唯一跨会话回忆入口 | 🟡 有意收敛 |
 | 团队级跨人记忆 | 0.7 roadmap，未交付 | 无 | ❌（上游也没有） |
 | 中文优先 | 0.7 roadmap 提「Chinese localization」，未交付 | 文档、模板、CLI 文案原生中文（req:engineering#upstream-defect-fixes #193） | ⬆ |
 
@@ -407,7 +407,7 @@ req:engineering#risk-and-open-items 已列「上游格式演化」为风险。�
 | 3 | per-call 改写，把「活得够久的进程」这个前提也去掉 | 实测证明那笔缓存从未命中（req:architecture#bridge-no-cache） |
 | 4 | 只读控制台 API 整层删除 | fork 客户端改 Rust 直读 `.specrune/`，`/api/*` 失去唯一消费者 |
 
-反向的一轮也成立：**v0.1.3 推翻了 v0.1.1「不设 `upgrade`」的裁决**（req:cli-commands#upgrade-command）。所以这四条不是「越来越保守」，是同一条判据反复执行：留下能被实测支撑的部分，删掉不能的。**10-24 的两次技能退役（`specrune-start`、`specrune-session-insight`）是同一条判据的第五次执行**——安装面收敛，职责并入 `specrune-continue`。
+反向的一轮也成立：**v0.1.3 推翻了 v0.1.1「不设 `upgrade`」的裁决**（req:cli-commands#upgrade-command）。所以这四条不是「越来越保守」，是同一条判据反复执行：留下能被实测支撑的部分，删掉不能的。**10-24 的两次技能退役（`specrune-start`、`specrune-session-insight`）是同一条判据的第五次执行**——安装面收敛，职责并入 `specrune-next`（原 `specrune-continue`）。
 
 **这次闭环暴露的教训值得留着**：判断任何「已闭环」的条目，一律追问一句 **哪条测试锁住它？** 答不上来的按未闭环记。§6.4 里上一版清单自己的四处失实，没有一处是被闸门抓到的——它们全是散文里的裸 token 与人为统计，而 `specs --check` 的扫描面覆盖不到对比文档。**闸门能守的是引用与断言，守不住「有人手工数了个 8 却漏掉了后加的 3 个」。**
 
