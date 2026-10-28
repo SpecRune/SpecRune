@@ -1,0 +1,5 @@
+{"file":".specrune/spec/injection-chain.md","reason":"stable/volatile 二分与注入硬约束"}
+{"file":".specrune/spec/injection-runtime.md","reason":"逐轮注入、快照与降级行为"}
+{"file":".specrune/spec/breadcrumb-routing.md","reason":"面包屑块内容与路由契约"}
+{"file":".specrune/spec/backend/workflow-templates.md","reason":"native/tdd 模板双份同步"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"回归测试与断言点选择"}

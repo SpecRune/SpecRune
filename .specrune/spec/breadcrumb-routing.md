@@ -83,7 +83,7 @@ Phase 3。`in_progress` 块只说「before moving to Phase 3」，不说什么�
 
 |---|---|---|---|
 
-| 1 | 块里放多少 | **只放与本状态相关的 skill/step，每块 ≤ 8 行** | 放全集：逐轮注入是每轮都付的成本，塞满等于把 `start.md` 路由表搬进上下文 |
+| 1 | 块里放多少 | **只放与本状态相关的 skill/step，每块 ≤ 6 行** | 放全集：逐轮注入是每轮都付的成本，塞满等于把 `start.md` 路由表搬进上下文 |
 
 | 2 | 块与 step 正文的关系 | **块给判断与路由，正文给全文** | 把正文全文搬进块：块会变成第二份真值，两份各自漂移——这正是本节要修的病因 |
 
@@ -205,7 +205,7 @@ req:task-lifecycle#terminal-state-done-merge 之后 `task finish` 转 `completed
 
 
 
-**R6 每块 ≤ 8 行**
+**R6 每块 ≤ 6 行**
 
 
 
@@ -277,7 +277,7 @@ req:task-lifecycle#terminal-state-done-merge 之后 `task finish` 转 `completed
 
   `completed` 块含两条判断规则，`in_progress` 块含 `task finish`，
 
-  `canceled` 块存在且非空，每块 ≤ 8 行。
+  `canceled` 块存在且非空，每块 ≤ 6 行。
 
 - `delegated` 块**逐字未改**的断言——它是刻意豁免的，防止后续顺手「统一风格」。
 
