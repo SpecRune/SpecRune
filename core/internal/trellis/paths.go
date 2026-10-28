@@ -138,7 +138,7 @@ func caseCorrectPath(p string) string {
 	sep := string(filepath.Separator)
 	vol := filepath.VolumeName(p)
 	cur := vol + sep
-	for _, seg := range strings.Split(strings.TrimPrefix(p, vol+sep), sep) {
+	for seg := range strings.SplitSeq(strings.TrimPrefix(p, vol+sep), sep) {
 		if seg == "" {
 			continue
 		}

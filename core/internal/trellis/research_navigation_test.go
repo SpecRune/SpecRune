@@ -42,7 +42,7 @@ func TestResearchNavigationCoversRootAndNestedWithoutBodies(t *testing.T) {
 
 func TestResearchNavigationBudgetSummaryAndTinyFailure(t *testing.T) {
 	root, task := compileFixture(t, "navigation-budget")
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		writeSpecFile(t, root, fmt.Sprintf(".specrune/spec/backend/topic-%03d.md", i), "# Topic\nbody\n")
 	}
 	res, err := CompileContext(CompileParams{RepoRoot: root, TaskRef: task, Agent: "research", Budget: 1024})
@@ -189,7 +189,7 @@ func TestResearchNavigationSnapshotAndDispatchKinds(t *testing.T) {
 		t.Fatalf("legacy body entry changed meaning: %+v", old.Entries)
 	}
 	// True navigation omissions keep the same discriminator in the ledger.
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		writeSpecFile(t, root, fmt.Sprintf(".specrune/spec/topic-%03d.md", i), "# Topic\n")
 	}
 	writeSpecFile(t, root, ".specrune/config.yaml", "context_injection:\n  max_total_bytes: 1024\n")

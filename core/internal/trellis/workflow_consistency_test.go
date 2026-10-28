@@ -405,7 +405,7 @@ func assertContinueRouteRows(t *testing.T, body string) {
 	t.Helper()
 	// 行内命令名：record 可省写为裸词，archive 同样是裸词或 `task archive`。
 	sawRow := map[string]bool{}
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		if !strings.HasPrefix(strings.TrimSpace(line), "|") {
 			continue
 		}

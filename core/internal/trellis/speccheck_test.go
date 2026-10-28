@@ -753,7 +753,7 @@ func TestRetiredBudgetSilentBelowThreshold(t *testing.T) {
 	root := writeCheckFixture(t)
 	var b strings.Builder
 	b.WriteString("# 正常\n\n## 现役契约 {#alive}\n\n")
-	for i := 0; i < 40; i++ {
+	for range 40 {
 		b.WriteString("一行活文档内容。\n")
 	}
 	b.WriteString("\n### 已退役：小的 {#tiny-retired}\n\n见 req:consistency#anchor-duplicate。\n")

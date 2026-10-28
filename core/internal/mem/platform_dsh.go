@@ -138,12 +138,12 @@ func dshBuildTurn(role Role, content any) (Turn, bool) {
 func dshTitleFallback(text string) string {
 	t := strings.TrimSpace(text)
 	const sentinel = "<!-- trellis-hook-injected -->"
-	if strings.HasPrefix(t, sentinel) {
-		t = strings.TrimSpace(strings.TrimPrefix(t, sentinel))
-		for _, line := range strings.Split(t, "\n") {
+	if after, ok := strings.CutPrefix(t, sentinel); ok {
+		t = strings.TrimSpace(after)
+		for line := range strings.SplitSeq(t, "\n") {
 			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "# ") {
-				t = strings.TrimSpace(strings.TrimPrefix(line, "# "))
+			if after, ok := strings.CutPrefix(line, "# "); ok {
+				t = strings.TrimSpace(after)
 				break
 			}
 		}

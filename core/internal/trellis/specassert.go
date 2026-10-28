@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -193,10 +194,8 @@ func parseAssertionLine(raw string) (assertion, string) {
 	}
 	fields := strings.Split(line, " ")
 	if len(fields) != assertionFields {
-		for _, f := range fields {
-			if f == "" {
-				return a, fmt.Sprintf("字段间空白必须恰为一个空格（要求 %d 个字段）", assertionFields)
-			}
+		if slices.Contains(fields, "") {
+			return a, fmt.Sprintf("字段间空白必须恰为一个空格（要求 %d 个字段）", assertionFields)
 		}
 		return a, fmt.Sprintf("字段数 %d，要求恰好 %d（kind path literal want）", len(fields), assertionFields)
 	}

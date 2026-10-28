@@ -380,7 +380,7 @@ func legacyRecordID(c legacyJournalCandidate, exists map[string]bool) string {
 	if id := base + "-" + legacySourceHex(c.developer, c.fileNum, c.seq); !exists[id] {
 		return id
 	}
-	for i := 0; i < 64; i++ {
+	for range 64 {
 		if id := base + "-" + randomHex(sessionRecordIDHexLen); !exists[id] {
 			return id
 		}

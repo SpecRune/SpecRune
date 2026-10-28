@@ -243,10 +243,10 @@ func recordFrontmatter(t *testing.T, root, key string) string {
 		t.Fatal(err)
 	}
 	prefix := key + ": "
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		line = strings.TrimRight(line, "\r")
-		if strings.HasPrefix(line, prefix) {
-			return strings.TrimSpace(strings.TrimPrefix(line, prefix))
+		if after, ok := strings.CutPrefix(line, prefix); ok {
+			return strings.TrimSpace(after)
 		}
 	}
 	t.Fatalf("记录里没有 frontmatter 键 %q:\n%s", key, raw)

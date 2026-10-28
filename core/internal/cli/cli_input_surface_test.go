@@ -230,8 +230,7 @@ func TestInitDirWithoutValueIsUsageError(t *testing.T) {
 			app, cwd := newInitApp(t)
 			full := append([]string{"--platform", "none"}, args...)
 			err := app.cmdInit(full)
-			var ue *UsageError
-			if !errors.As(err, &ue) {
+			if _, ok := errors.AsType[*UsageError](err); !ok {
 				t.Fatalf("应返回 UsageError，实际: %v", err)
 			}
 			if code := app.Run(append([]string{"init"}, full...)); code != 2 {

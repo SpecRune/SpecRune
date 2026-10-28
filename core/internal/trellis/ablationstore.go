@@ -1262,7 +1262,7 @@ func releaseLockFile(lockFile string) {
 	if holderPid != os.Getpid() {
 		return
 	}
-	for attempt := 0; attempt < releaseLockRetries; attempt++ {
+	for range releaseLockRetries {
 		err := os.Remove(lockFile)
 		if err == nil || os.IsNotExist(err) {
 			return

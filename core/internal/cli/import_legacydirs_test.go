@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -38,7 +39,7 @@ func writeImportFile(t *testing.T, root, rel, content string) {
 // importCleanupLines 取流水里的全部「清理 → 」行。
 func importCleanupLines(out string) []string {
 	var lines []string
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "清理 → ") {
 			lines = append(lines, strings.TrimSpace(line))
 		}
@@ -67,13 +68,7 @@ func TestImportDropsLegacyScriptsAndWorkspace(t *testing.T) {
 
 	lines := importCleanupLines(importOut(t, a))
 	for _, want := range []string{"清理 → .specrune/scripts", "清理 → .specrune/workspace"} {
-		found := false
-		for _, l := range lines {
-			if l == want {
-				found = true
-				break
-			}
-		}
+		found := slices.Contains(lines, want)
 		if !found {
 			t.Fatalf("日志缺少 %q，实际 %v", want, lines)
 		}
@@ -269,13 +264,7 @@ func TestImportLegacyDirCleanupReportMatchesDisk(t *testing.T) {
 		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel))); !os.IsNotExist(err) {
 			continue // 坏块场景下允许保留，且另有日志行
 		}
-		reported := false
-		for _, l := range lines {
-			if l == "清理 → "+rel {
-				reported = true
-				break
-			}
-		}
+		reported := slices.Contains(lines, "清理 → "+rel)
 		if !reported {
 			t.Errorf("%s 已从磁盘消失但日志未报告（漏报）", rel)
 		}

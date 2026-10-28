@@ -278,13 +278,13 @@ func TestPiAgentDefinitionsIntersectionFrontmatter(t *testing.T) {
 			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 				continue
 			}
-			idx := strings.Index(trimmed, ":")
-			if idx < 0 {
+			before, after, ok := strings.Cut(trimmed, ":")
+			if !ok {
 				t.Errorf("%s frontmatter 行不是扁平键值: %q（req:subagents#transport-agent-definition）", a.Name, line)
 				continue
 			}
-			key := strings.TrimSpace(trimmed[:idx])
-			value := strings.TrimSpace(trimmed[idx+1:])
+			key := strings.TrimSpace(before)
+			value := strings.TrimSpace(after)
 			switch key {
 			case "name", "description", "tools", "model", "thinking", "max_turns":
 				// 三家交集字段（req:subagents#transport-agent-definition）。
