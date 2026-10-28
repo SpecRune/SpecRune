@@ -1,0 +1,359 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import launcher from "./cli/lib/launcher.js";
+
+const npmDir = path.dirname(fileURLToPath(import.meta.url));
+const stageScript = path.join(npmDir, "stage.mjs");
+const templateDir = path.join(npmDir, "cli");
+
+const isWindows = process.platform === "win32";
+const currentTarget = launcher.resolveTarget();
+const LAUNCHER_VERSION = "1.2.3";
+
+// 独立抄一遍设计表：产物名与平台字段不能从被测代码里取，否则映射写反了测试照样绿。
+const EXPECTED = [
+  { dir: "specrune-linux-x64", os: "linux", cpu: "x64", artifact: "specrune_<tag>_linux_amd64", binary: "bin/specrune" },
+  { dir: "specrune-linux-arm64", os: "linux", cpu: "arm64", artifact: "specrune_<tag>_linux_arm64", binary: "bin/specrune" },
+  { dir: "specrune-darwin-x64", os: "darwin", cpu: "x64", artifact: "specrune_<tag>_darwin_amd64", binary: "bin/specrune" },
+  { dir: "specrune-darwin-arm64", os: "darwin", cpu: "arm64", artifact: "specrune_<tag>_darwin_arm64", binary: "bin/specrune" },
+  { dir: "specrune-win32-x64", os: "win32", cpu: "x64", artifact: "specrune_<tag>_windows_amd64.exe", binary: "bin/specrune.exe" },
+  { dir: "specrune-win32-arm64", os: "win32", cpu: "arm64", artifact: "specrune_<tag>_windows_arm64.exe", binary: "bin/specrune.exe" },
+];
+
+function artifactName(entry, tag) {
+  return entry.artifact.replace("<tag>", tag);
+}
+
+function fakeArtifactContent(name) {
+  return `fake binary ${name}\n`;
+}
+
+function tempRoot(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "specrune-stage-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function readJson(file) {
+  return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
+function writeJson(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+function writeArtifacts(dir, tag, { omit = [] } = {}) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const entry of EXPECTED) {
+    const name = artifactName(entry, tag);
+    if (omit.includes(name)) continue;
+    fs.writeFileSync(path.join(dir, name), fakeArtifactContent(name));
+  }
+}
+
+function runStage(args) {
+  return spawnSync(process.execPath, [stageScript, ...args], { encoding: "utf8" });
+}
+
+test("stage 生成 7 个包：版本、os、cpu、optionalDependencies", (t) => {
+  const root = tempRoot(t);
+  const tag = "v1.2.3";
+  const artifactsDir = path.join(root, "bin");
+  const outDir = path.join(root, "dist", "npm");
+  writeArtifacts(artifactsDir, tag);
+
+  // 上一轮构建残留必须被清掉，否则发出去的可能是旧平台的包。
+  // 先写 stage 标记：没有标记的非空目录现在会被拒绝删除（防 --out 手误）。
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, ".specrune-npm-stage"), "test\n");
+  writeJson(path.join(outDir, "specrune-stale", "package.json"), { name: "specrune-stale", version: "0.0.1" });
+
+  const result = runStage(["--tag", tag, "--artifacts", artifactsDir, "--out", outDir]);
+  assert.equal(result.status, 0, result.stderr);
+
+  const parent = readJson(path.join(outDir, "specrune", "package.json"));
+  assert.equal(parent.name, "specrune");
+  assert.equal(parent.version, "1.2.3");
+  assert.deepEqual(parent.bin, { specrune: "bin/specrune.js" });
+  assert.equal(parent.engines.node, ">=18");
+  assert.equal(parent.license, "UNLICENSED");
+  assert.equal(parent.private, undefined, "源模板的 private 必须在产物里摘掉，否则发不出去");
+  assert.match(parent.repository.url, /github\.com\/jsfaint\/SpecRune/);
+  assert.ok(Array.isArray(parent.files) && parent.files.includes("lib"), "父包 files 必须带上 lib/launcher.js");
+
+  const optional = parent.optionalDependencies;
+  assert.deepEqual(Object.keys(optional).sort(), EXPECTED.map((entry) => entry.dir).sort());
+  for (const name of Object.keys(optional)) {
+    assert.equal(optional[name], "1.2.3", `${name} 必须精确锁同版本，不用 ^`);
+  }
+
+  assert.ok(fs.existsSync(path.join(outDir, "specrune", "bin", "specrune.js")));
+  assert.ok(fs.existsSync(path.join(outDir, "specrune", "lib", "launcher.js")));
+  assert.ok(fs.existsSync(path.join(outDir, "specrune", "README.md")));
+  assert.equal(fs.existsSync(path.join(outDir, "specrune-stale")), false, "旧包目录必须清理");
+
+  for (const entry of EXPECTED) {
+    const dir = path.join(outDir, entry.dir);
+    const pkg = readJson(path.join(dir, "package.json"));
+    assert.equal(pkg.name, entry.dir);
+    assert.equal(pkg.version, "1.2.3");
+    assert.deepEqual(pkg.os, [entry.os]);
+    assert.deepEqual(pkg.cpu, [entry.cpu]);
+    assert.equal(pkg.preferUnplugged, true);
+    assert.deepEqual(pkg.bin, { "specrune-native": entry.binary });
+    assert.equal(pkg.exports, undefined, "平台包不能声明 exports，启动器要解析 package.json 子路径");
+
+    const name = artifactName(entry, tag);
+    const binFile = path.join(dir, entry.binary);
+    assert.ok(fs.existsSync(binFile), `${entry.dir} 缺少 ${entry.binary}`);
+    assert.equal(fs.readFileSync(binFile, "utf8"), fakeArtifactContent(name));
+  }
+});
+
+test("预发布 tag：包版本去掉 v，产物名保留 v", (t) => {
+  const root = tempRoot(t);
+  const tag = "v2.0.0-rc.1";
+  const artifactsDir = path.join(root, "bin");
+  const outDir = path.join(root, "dist", "npm");
+  writeArtifacts(artifactsDir, tag);
+
+  const result = runStage(["--tag", tag, "--artifacts", artifactsDir, "--out", outDir]);
+  assert.equal(result.status, 0, result.stderr);
+
+  const parent = readJson(path.join(outDir, "specrune", "package.json"));
+  assert.equal(parent.version, "2.0.0-rc.1");
+  for (const entry of EXPECTED) {
+    const pkg = readJson(path.join(outDir, entry.dir, "package.json"));
+    assert.equal(pkg.version, "2.0.0-rc.1");
+    assert.ok(fs.existsSync(path.join(outDir, entry.dir, entry.binary)));
+  }
+});
+
+test("非空且无 stage 标记的输出目录拒绝删除", (t) => {
+  const root = tempRoot(t);
+  const tag = "v1.2.3";
+  const artifactsDir = path.join(root, "bin");
+  const outDir = path.join(root, "dist", "npm");
+  writeArtifacts(artifactsDir, tag);
+  fs.mkdirSync(outDir, { recursive: true });
+  const sentinel = path.join(outDir, "do-not-delete.txt");
+  fs.writeFileSync(sentinel, "keep me\n");
+
+  const result = runStage(["--tag", tag, "--artifacts", artifactsDir, "--out", outDir]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /不是上一次 stage 的产物/);
+  assert.equal(fs.readFileSync(sentinel, "utf8"), "keep me\n", "没有标记的目录不得被清空");
+});
+
+test("--out 与 --artifacts 重叠时拒绝，产物保持完整", (t) => {
+  const root = tempRoot(t);
+  const tag = "v1.2.3";
+  const artifactsDir = path.join(root, "bin");
+  writeArtifacts(artifactsDir, tag);
+
+  const result = runStage(["--tag", tag, "--artifacts", artifactsDir, "--out", artifactsDir]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /不能互相包含/);
+  assert.ok(fs.existsSync(path.join(artifactsDir, artifactName(EXPECTED[0], tag))));
+});
+
+test("缺任一平台产物即失败，且不生成半套包", (t) => {
+  const root = tempRoot(t);
+  const tag = "v1.2.3";
+  const artifactsDir = path.join(root, "bin");
+  const outDir = path.join(root, "dist", "npm");
+  const missing = "specrune_v1.2.3_darwin_arm64";
+  writeArtifacts(artifactsDir, tag, { omit: [missing] });
+
+  const result = runStage(["--tag", tag, "--artifacts", artifactsDir, "--out", outDir]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /缺少 1\/6 个平台产物/);
+  assert.ok(result.stderr.includes(missing), `报错必须点名缺失文件：${result.stderr}`);
+  assert.equal(fs.existsSync(outDir), false, "失败时不得留下半套包");
+});
+
+test("tag 不以 v 开头时直接失败", (t) => {
+  const root = tempRoot(t);
+  const artifactsDir = path.join(root, "bin");
+  const outDir = path.join(root, "dist", "npm");
+  writeArtifacts(artifactsDir, "v1.2.3");
+
+  const result = runStage(["--tag", "1.2.3", "--artifacts", artifactsDir, "--out", outDir]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /必须以 v 开头/);
+  assert.equal(fs.existsSync(outDir), false);
+});
+
+function makeLauncherTree(t, { withPlatform = true, platformVersion = LAUNCHER_VERSION, withBinary = true } = {}) {
+  assert.ok(currentTarget, `当前平台 ${process.platform}-${process.arch} 不在支持矩阵内`);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "specrune-launcher-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const parentDir = path.join(root, "node_modules", "specrune");
+  fs.mkdirSync(path.join(parentDir, "bin"), { recursive: true });
+  fs.mkdirSync(path.join(parentDir, "lib"), { recursive: true });
+  fs.copyFileSync(path.join(templateDir, "bin", "specrune.js"), path.join(parentDir, "bin", "specrune.js"));
+  fs.copyFileSync(path.join(templateDir, "lib", "launcher.js"), path.join(parentDir, "lib", "launcher.js"));
+  writeJson(path.join(parentDir, "package.json"), {
+    name: "specrune",
+    version: LAUNCHER_VERSION,
+    bin: { specrune: "bin/specrune.js" },
+    optionalDependencies: { [currentTarget.package]: LAUNCHER_VERSION },
+  });
+
+  // 假二进制 = 当前 Node 可执行文件的副本：这样同一套断言在 Windows（必须是 .exe）
+  // 与 POSIX 上都能真的 spawn，并且可以用 Node 的 argv/env/exit 逐字验证透传。
+  if (withPlatform) {
+    const pkgDir = path.join(root, "node_modules", currentTarget.package);
+    writeJson(path.join(pkgDir, "package.json"), {
+      name: currentTarget.package,
+      version: platformVersion,
+      bin: { "specrune-native": currentTarget.binary },
+    });
+    if (withBinary) {
+      const binPath = path.join(pkgDir, currentTarget.binary);
+      fs.mkdirSync(path.dirname(binPath), { recursive: true });
+      fs.copyFileSync(process.execPath, binPath);
+      // POSIX 上先剥掉执行位，逼启动器走 best-effort chmod——否则 spawn 会 EACCES。
+      if (!isWindows) fs.chmodSync(binPath, 0o644);
+    }
+  }
+
+  const probe = path.join(root, "probe.cjs");
+  fs.writeFileSync(
+    probe,
+    [
+      '"use strict";',
+      "const hang = process.argv.includes(\"--hang\");",
+      // --hang 时先装 SIGTERM 处理器，再把 JSON 打出来：测试读到第一行就说明处理器已就位，
+      // 不会出现「信号先于 handler 注册」的竞态。
+      "if (hang) {",
+      "  process.on(\"SIGTERM\", () => {",
+      // 写回调里才自杀：管道是非阻塞的，直接 fs.writeSync 可能 EAGAIN 丢标记。
+      "    process.stdout.write(\"PROBE_SIGTERM\\n\", () => {",
+      "      process.removeAllListeners(\"SIGTERM\");",
+      "      process.kill(process.pid, \"SIGTERM\");",
+      "    });",
+      "  });",
+      "}",
+      "process.stdout.write(JSON.stringify({",
+      "  argv: process.argv.slice(2),",
+      "  launcher: process.env.SPECRUNE_LAUNCHER ?? null,",
+      "}) + \"\\n\");",
+      "if (process.env.SPECRUNE_TEST_EXIT) process.exit(Number(process.env.SPECRUNE_TEST_EXIT));",
+      "if (hang) setInterval(() => {}, 1000);",
+      "",
+    ].join("\n"),
+  );
+
+  return { root, parentDir, probe };
+}
+
+function launcherPath(tree) {
+  return path.join(tree.parentDir, "bin", "specrune.js");
+}
+
+function runLauncher(tree, args, env = {}) {
+  return spawnSync(process.execPath, [launcherPath(tree), ...args], {
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
+}
+
+const launcherTests = currentTarget ? {} : { skip: `当前平台 ${process.platform}-${process.arch} 不在支持矩阵内` };
+
+test("启动器透传参数、继承 stdio、注入 SPECRUNE_LAUNCHER", launcherTests, (t) => {
+  const tree = makeLauncherTree(t);
+  const args = [tree.probe, "alpha", "--beta=1", "带空格 的值"];
+
+  const result = runLauncher(tree, args);
+  assert.equal(result.status, 0, result.stderr);
+
+  // 能读到子进程 stdout 本身就说明 stdio 是继承的（管道被吞则这里为空）。
+  const payload = JSON.parse(result.stdout.trim());
+  assert.deepEqual(payload.argv, ["alpha", "--beta=1", "带空格 的值"]);
+  assert.equal(payload.launcher, "npm");
+});
+
+test("启动器逐字透传退出码", launcherTests, (t) => {
+  const tree = makeLauncherTree(t);
+
+  const result = runLauncher(tree, [tree.probe], { SPECRUNE_TEST_EXIT: "42" });
+  assert.equal(result.status, 42);
+});
+
+test("缺平台包时报可操作错误并退出 1", launcherTests, (t) => {
+  const tree = makeLauncherTree(t, { withPlatform: false });
+
+  const result = runLauncher(tree, [tree.probe]);
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes(currentTarget.package), result.stderr);
+  assert.match(result.stderr, /--omit=optional/);
+  assert.match(result.stderr, new RegExp(`npm i -g specrune@${LAUNCHER_VERSION.replace(/\./g, "\\.")}`));
+  assert.doesNotMatch(result.stderr, /\n\s+at .*launcher\.js/, "报错不要以堆栈收场");
+});
+
+test("平台包版本不一致时报可操作错误", launcherTests, (t) => {
+  const tree = makeLauncherTree(t, { platformVersion: "9.9.9", withBinary: false });
+
+  const result = runLauncher(tree, [tree.probe]);
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes("9.9.9"), result.stderr);
+  assert.ok(result.stderr.includes(LAUNCHER_VERSION), result.stderr);
+  assert.match(result.stderr, /npm i -g specrune@latest/);
+  assert.doesNotMatch(result.stderr, /\n\s+at .*launcher\.js/, "报错不要以堆栈收场");
+});
+
+test(
+  "启动器把终止信号透传给子进程，并以同一信号退出",
+  {
+    skip: isWindows ? "Windows 没有 POSIX 信号语义，命令行里也拿不到 signal 退出状态" : false,
+    // 转发一旦坏了（子进程收不到信号）就永远等不到 close；不给上限会把整套测试挂死。
+    timeout: 15_000,
+  },
+  async (t) => {
+    const tree = makeLauncherTree(t);
+    // detached：让启动器自成进程组。转发一旦坏掉，子进程会成孤儿并攥住 stdout 管道，
+    // 单杀启动器 PID 关不掉它，整套测试会永远等不到 close——清理必须连组端。
+    const child = spawn(process.execPath, [launcherPath(tree), tree.probe, "--hang"], {
+      stdio: ["ignore", "pipe", "inherit"],
+      detached: true,
+    });
+    let stdout = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    t.after(() => {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // 进程组已空
+      }
+    });
+
+    // 等子进程真的跑起来再发信号：太早会打在启动器注册 handler 之前。
+    await new Promise((resolve, reject) => {
+      child.stdout.once("data", resolve);
+      child.once("error", reject);
+    });
+
+    child.kill("SIGTERM");
+    const [code, signal] = await new Promise((resolve) => {
+      child.once("close", (exitCode, exitSignal) => resolve([exitCode, exitSignal]));
+    });
+
+    // 只断言「启动器死于 SIGTERM」等于没测转发：完全不转发时它自己也会被信号打死。
+    // PROBE_SIGTERM 是子进程收到转发后才写的，才是真正的覆盖。
+    assert.match(stdout, /PROBE_SIGTERM/, "启动器没有把 SIGTERM 转发给子进程");
+    assert.equal(signal, "SIGTERM", `退出码 ${code}（期望被 SIGTERM 终止）`);
+  },
+);
