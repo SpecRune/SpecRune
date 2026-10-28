@@ -61,13 +61,16 @@ tasks:
       - node --test npm/stage.test.mjs npm/publish.test.mjs
 
   lint:
-    desc: golangci-lint 静态检查（v2 默认 standard 集合，退出码即门禁）
+    desc: 静态检查：go fix 现代化 + golangci-lint（退出码即门禁）
     dir: core
     # 工具缺失必须响亮失败——没跑的检查和通过的检查在结果里长得一样。
     preconditions:
       - sh: golangci-lint --version
         msg: '未找到 golangci-lint。装：scoop install golangci-lint，或 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest'
     cmds:
+      # 现代化债随工具链新增，一次性清理追不上；-diff 只读，有补丁即以非零码退出。
+      # 必须带 ./...：裸 go fix 只作用于当前目录的包。工具链下限见 core/go.mod 注释。
+      - go fix -diff ./...
       - golangci-lint run ./...
 
   test:

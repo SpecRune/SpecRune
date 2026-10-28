@@ -26,7 +26,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: core/go.mod # toolchain go1.27.1 单一事实来源
+          go-version-file: core/go.mod # toolchain go1.27.3 单一事实来源
           cache-dependency-path: core/go.sum
 
       - uses: arduino/setup-task@v3
