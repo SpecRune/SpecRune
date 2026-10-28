@@ -1,7 +1,7 @@
 # npm 分发
 
-> 覆盖 npm 包的物理布局、平台映射、启动器契约与打包脚本。
-> 发布流水线与安装形态识别在后续章节补齐。
+> 覆盖 npm 包的物理布局、平台映射、启动器契约、打包与发布脚本。
+> 安装形态识别在后续章节补齐。
 
 ## 包模型 {#package-model}
 
@@ -45,6 +45,19 @@
 - `task npm:stage` 要求 HEAD 正好在 tag 上；本地试打包直接跑
   `node npm/stage.mjs --tag v0.0.0-test`。
 - `dist/` 是构建产物，不入库。
+
+## 发布 {#publish-contract}
+
+- `node npm/publish.mjs [--dir dist/npm] [--tag latest] [--dry-run]` 发布 stage 产物。
+- 顺序：平台包按包名排序，父包最后。平台包任一失败即中止，不碰父包。
+- 幂等：发布前查 `npm view <pkg>@<version> version --json`。同版本跳过；只有 `E404`
+  视为未发布；网络或认证错误中止，不盲目重试。
+- `--dry-run` 只打印计划，不查 registry、不发布。
+- `--tag` 允许 `latest` / `next` / `beta.1`；语义化版本范围（`1.2.3`、`x.x`、`^1`）拒绝。
+- `.github/workflows/release.yml` 在 GitHub Release 之后执行 stage 与 publish。`NPM_TOKEN` 缺失时用
+  `::error::` 退出 1；npm 失败只让 job 变红，不回收已建的 Release。
+- 预发布 tag（含 `-`）发 `next`，稳定 tag 发 `latest`。
+- 私有仓不生成 provenance。仓库转公开后再改用 Trusted Publishing。
 
 ## 反模式 {#anti-patterns}
 
