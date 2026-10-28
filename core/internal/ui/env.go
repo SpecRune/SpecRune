@@ -133,6 +133,16 @@ func (e *Env) Print(args ...any) {
 	lipgloss.Fprint(e.w, args...) //nolint:errcheck
 }
 
+// WithWriter 返回一个绑定到另一个输出流、但保留同一能力判定的 Env。
+//
+// 用途：输出预算把 stdout 换成内存缓冲时，样式判定必须沿用真实终端的能力——
+// 直接对 buffer 调 NewEnv 会探测到「非 TTY」，TTY 上的颜色与符号会整体降级。
+func (e *Env) WithWriter(w io.Writer) *Env {
+	clone := *e
+	clone.w = w
+	return &clone
+}
+
 // isTTY 判断输出流是否直连终端；非 *os.File（测试 buffer、进程内注入）
 // 视为否。与 cli 侧 isTerminalWriter 同判据——两处独立存在是因为 ui
 // 不反向依赖 cli。

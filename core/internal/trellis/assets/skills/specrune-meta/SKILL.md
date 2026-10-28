@@ -29,7 +29,9 @@ the extension surface.
 1. Read `references/architecture.md` first.
 2. Host-specific request → `references/platform-files.md`.
 3. "Change how X works" → `references/customization.md`.
-4. Task state → `specrune task list` / `specrune task current`.
+4. Task state → `specrune task list` / `specrune task current`. `task list`
+   defaults to active tasks, the first 20 rows and a count for the rest;
+   `--all` includes archived tasks and expands the full list.
 5. Before editing, read the actual files — local content is authoritative.
 
 ## Key rules

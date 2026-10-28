@@ -23,7 +23,7 @@ model's habits.
 
    ```bash
    specrune packages
-   specrune specs
+   specrune specs            # path + title only; add --verbose for bytes/density/index refs
    ```
 
    Read `.specrune/spec/<package>/<layer>/index.md` for each package you touch

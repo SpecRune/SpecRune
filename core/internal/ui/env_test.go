@@ -55,6 +55,31 @@ func TestNonTTYOutputHasZeroANSI(t *testing.T) {
 	}
 }
 
+// WithWriter 必须保留能力判定：输出预算把 stdout 换成缓冲区时，TTY 上的
+// 颜色与符号不能因为「buffer 不是终端」而整体降级。
+func TestWithWriterKeepsCapabilities(t *testing.T) {
+	// 钉死 lipgloss 出口 profile：否则 styled 档在非 TTY 上仍会被降采样成纯文本，
+	// 断言「没有转义」就变成空转（见 backend/testing-guidelines#terminal-and-render）。
+	t.Setenv("CLICOLOR_FORCE", "1")
+	t.Setenv("COLORTERM", "truecolor")
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "xterm-256color")
+
+	var styled, plain bytes.Buffer
+	styledEnv := NewEnvWith(&plain, true, true, true)
+	styledEnv.WithWriter(&styled).Println(styledEnv.Bold("x"))
+	if !strings.Contains(styled.String(), "\x1b") {
+		t.Fatalf("WithWriter 丢了 styled 能力: %q", styled.String())
+	}
+
+	var plainOut, src bytes.Buffer
+	plainEnv := NewEnvWith(&src, false, false, true)
+	plainEnv.WithWriter(&plainOut).Println(plainEnv.Bold("x"))
+	if strings.Contains(plainOut.String(), "\x1b") {
+		t.Fatalf("WithWriter 凭空造出 ANSI: %q", plainOut.String())
+	}
+}
+
 // isTTY 与降级判定：buffer / 非 *os.File 一律非终端。
 func TestIsTTY(t *testing.T) {
 	if isTTY(&bytes.Buffer{}) {
