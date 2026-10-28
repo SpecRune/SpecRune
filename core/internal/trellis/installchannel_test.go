@@ -17,8 +17,8 @@ func TestInstallChannelForMatchesNodeModules(t *testing.T) {
 		exePath string
 		want    string
 	}{
-		{"POSIX 全局 npm", "/usr/local/lib/node_modules/specrune-win32-x64/bin/specrune", InstallChannelNPM},
-		{"Windows 全局 npm", `C:\Users\alice\AppData\Roaming\npm\node_modules\specrune-win32-x64\bin\specrune.exe`, InstallChannelNPM},
+		{"POSIX 全局 npm", "/usr/local/lib/node_modules/specrune-windows-x64/bin/specrune", InstallChannelNPM},
+		{"Windows 全局 npm", `C:\Users\alice\AppData\Roaming\npm\node_modules\specrune-windows-x64\bin\specrune.exe`, InstallChannelNPM},
 		{"Windows 大小写不敏感", `C:\Users\alice\AppData\Roaming\npm\Node_Modules\specrune\bin\specrune.exe`, InstallChannelNPM},
 		{"POSIX npx 临时目录", "/home/alice/.npm/_npx/abc123/node_modules/specrune-darwin-arm64/bin/specrune", InstallChannelNPM},
 		{"pnpm store 路径", "/home/alice/.local/share/pnpm/global/5/node_modules/specrune/bin/specrune", InstallChannelNPM},
@@ -43,7 +43,7 @@ func TestIsNpxTempPath(t *testing.T) {
 		exePath string
 		want    bool
 	}{
-		{"Windows npx", `C:\Users\alice\AppData\Local\npm-cache\_npx\abc123\node_modules\specrune-win32-x64\bin\specrune.exe`, true},
+		{"Windows npx", `C:\Users\alice\AppData\Local\npm-cache\_npx\abc123\node_modules\specrune-windows-x64\bin\specrune.exe`, true},
 		{"POSIX npx", "/home/alice/.npm/_npx/abc123/node_modules/specrune-darwin-arm64/bin/specrune", true},
 		{"npx 根目录末尾", "/home/alice/.npm/_npx/", true},
 		{"npm 全局安装不是 npx", "/usr/local/lib/node_modules/specrune/bin/specrune", false},
