@@ -109,7 +109,7 @@ docs/                      对外文档
 
 ```bash
 task test      # core/ 全量测试（含规格引用闸门）
-task lint      # golangci-lint
+task lint      # go fix + golangci-lint
 task release   # 交叉编译 6 平台产物
 ```
 

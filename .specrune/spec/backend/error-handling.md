@@ -111,9 +111,9 @@ JSON-RPC 注册表）、`ErrNotInitialized`（运行时目录探测）、`ErrUns
 > 不是当天的结果。
 
 `errors.AsType[E]`（go 1.26+）在 `core/internal/cli/cli.go` 的 `App.Run` 用于 `silentExit` 这类私有类型判定。
-**它约束 `E error`**，`errors.As` 不约束——不能拿它去匹配「非 error 接口」的 target，
-`go fix` 的 `errorsastype` 会给出编译不过的建议（见
-req:backend/quality-guidelines）。
+**它约束 `E error`**，`errors.As` 不约束——不能拿它去匹配「非 error 接口」的 target（如
+`internal/mem/sqlite.go` 的 `primaryCodeOf`）。1.27.3 起 `errorsastype` 会跳过这类目标；更低版本会
+给出编译不过的建议，这也是门禁钉 1.27.3 的原因（req:guides/quality-guidelines#go-fix）。
 
 ---
 
