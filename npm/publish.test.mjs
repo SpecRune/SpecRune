@@ -19,8 +19,8 @@ const PLATFORM_PACKAGES = [
   "specrune-darwin-x64",
   "specrune-linux-arm64",
   "specrune-linux-x64",
-  "specrune-win32-arm64",
-  "specrune-win32-x64",
+  "specrune-windows-arm64",
+  "specrune-windows-x64",
 ];
 
 function writeJson(file, value) {

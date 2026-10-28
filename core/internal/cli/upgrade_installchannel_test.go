@@ -52,7 +52,7 @@ func TestUpgradeRejectsNpmLauncherBeforeNetwork(t *testing.T) {
 func TestUpgradeRejectsNodeModulesPathBeforeNetwork(t *testing.T) {
 	server, hits := zeroRequestServer(t)
 	// 路径兜底：绕过 npm 启动器直接执行平台包里的二进制时没有 env。
-	exe := filepath.Join(t.TempDir(), "node_modules", "specrune-win32-x64", "bin", "specrune.exe")
+	exe := filepath.Join(t.TempDir(), "node_modules", "specrune-windows-x64", "bin", "specrune.exe")
 	t.Setenv(trellis.LauncherEnv, "")
 
 	app := newUpgradeTestApp("v0.1.4")

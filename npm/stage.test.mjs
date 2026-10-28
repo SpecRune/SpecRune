@@ -22,8 +22,8 @@ const EXPECTED = [
   { dir: "specrune-linux-arm64", os: "linux", cpu: "arm64", artifact: "specrune_<tag>_linux_arm64", binary: "bin/specrune" },
   { dir: "specrune-darwin-x64", os: "darwin", cpu: "x64", artifact: "specrune_<tag>_darwin_amd64", binary: "bin/specrune" },
   { dir: "specrune-darwin-arm64", os: "darwin", cpu: "arm64", artifact: "specrune_<tag>_darwin_arm64", binary: "bin/specrune" },
-  { dir: "specrune-win32-x64", os: "win32", cpu: "x64", artifact: "specrune_<tag>_windows_amd64.exe", binary: "bin/specrune.exe" },
-  { dir: "specrune-win32-arm64", os: "win32", cpu: "arm64", artifact: "specrune_<tag>_windows_arm64.exe", binary: "bin/specrune.exe" },
+  { dir: "specrune-windows-x64", os: "win32", cpu: "x64", artifact: "specrune_<tag>_windows_amd64.exe", binary: "bin/specrune.exe" },
+  { dir: "specrune-windows-arm64", os: "win32", cpu: "arm64", artifact: "specrune_<tag>_windows_arm64.exe", binary: "bin/specrune.exe" },
 ];
 
 function artifactName(entry, tag) {
@@ -61,6 +61,14 @@ function writeArtifacts(dir, tag, { omit = [] } = {}) {
 function runStage(args) {
   return spawnSync(process.execPath, [stageScript, ...args], { encoding: "utf8" });
 }
+
+// npm 会把带 win32 的新包名判成垃圾名（403 spam detection），包名只走 windows；
+// 这个约束没法在运行时发现，只能靠测试焊住，防止有人「统一命名」时改回去。
+test("平台包名避开 npm 的 win32 垃圾名拦截", () => {
+  for (const target of Object.values(launcher.TARGETS)) {
+    assert.ok(!target.package.includes("win32"), `${target.package} 含 win32：npm publish 会回 403`);
+  }
+});
 
 test("stage 生成 7 个包：版本、os、cpu、optionalDependencies", (t) => {
   const root = tempRoot(t);
