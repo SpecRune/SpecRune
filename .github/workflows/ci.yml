@@ -49,6 +49,16 @@ jobs:
       - name: 测试
         run: task test
 
+      # npm 打包与发布脚本单测。npm-smoke 只验证「装得上」，覆盖不到发布顺序、
+      # 幂等判定与 dist-tag 校验；这些只有单测能拦。Node 版本与 release.yml 一致。
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: npm 打包与发布脚本测试
+        run: node --test npm/stage.test.mjs npm/publish.test.mjs
+
       # 官方安装脚本钉死版本：门禁跑 `task lint`，与本地同命令同配置，
       # 结果可直接对照（不用 golangci-lint-action，它要额外的 checks: write 才有注解）。
       - name: 安装 golangci-lint

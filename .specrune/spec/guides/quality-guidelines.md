@@ -39,7 +39,8 @@
 | Go 工具链**单一来源是 `core/go.mod`**，两个工作流都用 `go-version-file` | `core/go.mod`；两处 `setup-go` 步 |
 | `golangci-lint` 在 CI **钉死 v2.14.0**（官方安装脚本，不走 `golangci-lint-action`） | `.github/workflows/ci.yml` 的「安装 golangci-lint」步 |
 | 发布工作流**必须 `fetch-depth: 0`**（`git describe --tags` 要完整 tag 历史） | 该工作流的 checkout 步 |
-| CI 三步：`task test` → 装 lint → `task lint` → `task build` | `.github/workflows/ci.yml` 的「测试」/「静态检查」/「构建本机平台二进制」三个 step |
+| CI 四步：`task test` → npm 单测 → `task lint` → `task build`（装 lint 是前置 step） | `.github/workflows/ci.yml` 的「测试」/「npm 打包与发布脚本测试」/「静态检查」/「构建本机平台二进制」四个 step |
+| npm 单测跑在 **Node 24**（`setup-node@v7`，关掉包管理器缓存），与 release 工作流同大版本 | `.github/workflows/ci.yml` 的 setup-node step |
 
 **`push: branches: [master]` 只让红测试「看得见」，不是「拦得住」。** 两点必须一并记住：
 

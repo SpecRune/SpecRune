@@ -10,6 +10,8 @@
   键不能叫 `specrune`，否则会与父包的全局 shim 抢链接，启动器可能被覆盖。
 - 父包 `optionalDependencies` 精确锁同版本，不用 `^`。
 - 版本唯一来源是 git tag：包版本去掉 `v`，产物名保留 `v`。
+- 包元数据 `license` 为 `UNLICENSED`；仓库不提供 LICENSE 文件，README 不宣称开源许可。
+  是否转许可证是独立的产品/法律决策，不在分发实现里顺手决定。
 
 ## 平台映射 {#platform-matrix}
 
@@ -57,6 +59,17 @@
   `::error::` 退出 1；npm 失败只让 job 变红，不回收已建的 Release。
 - 预发布 tag（含 `-`）发 `next`，稳定 tag 发 `latest`。
 - 私有仓不生成 provenance。仓库转公开后再改用 Trusted Publishing。
+
+## CI 覆盖 {#ci-coverage}
+
+- `.github/workflows/ci.yml` 的 `gate` job 跑
+  `node --test npm/stage.test.mjs npm/publish.test.mjs`（Node 24，`setup-node@v7`，
+  与 release 工作流同大版本；本地等价入口是 `task npm:test`）。
+- 单测覆盖 stage 的产物结构、标记与输出路径守卫，以及 publish 的发布顺序、幂等判定与
+  dist-tag 校验。这些断言不进 `task test`：Go 门禁不该依赖 Node。
+- `npm-smoke` job 在三平台跑「stage → npm pack → 隔离 prefix 全局安装 → `specrune version`」，
+  验证包结构与启动器能拉起二进制。它不访问 registry，也不覆盖发布计划。
+- gate 不跑 `npm pack` 与真实安装：那需要 6 个平台产物和三平台矩阵，成本由 `npm-smoke` 承担。
 
 ## 安装形态识别 {#install-awareness}
 
