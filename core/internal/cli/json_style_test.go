@@ -81,12 +81,12 @@ type jsonCheckpointCase struct {
 // read 行同样断言：那处读法所在命令的 --json 输出本就该是一个 JSON 值
 // （载荷由同一命令里的 gate 分支或它喂给的那个函数产出）。
 
-// jsonCheckpoints 覆盖生产代码里全部 33 处 `boolFlag("json")`：
-// 30 处 gate（task 13 / context 5 / mem 5 / snapshot 3 / session 4）
+// jsonCheckpoints 覆盖生产代码里全部 37 处 `boolFlag("json")`：
+// 34 处 gate（task 16 / context 5 / doctor 1 / mem 5 / snapshot 3 / session 4）
 // 加 3 处 read（context 1 / init 2）。总数由
 // TestJSONCheckpointTableMatchesSource 与源码双向比对锁死。
 var jsonCheckpoints = []jsonCheckpointCase{
-	// ---------------- task.go：13 处，全部 gate ----------------
+	// ---------------- task.go：16 处，全部 gate ----------------
 	{anchor: "task.go:taskCreate#1", kind: jsonGate, note: "建任务（--no-start：不碰会话指针）",
 		run: func(t *testing.T) jsonRun {
 			app, _ := jsonProject(t)
@@ -141,6 +141,13 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			app, _ := jsonProject(t)
 			ref := jsonTask(t, app, "js9")
 			return jsonCLI(app, "task", "add-context", ref, "implement", "docs/需求规格.md", "契约依据", "--json")
+		}},
+	{anchor: "task.go:taskAddContextBatch#1", kind: jsonGate, note: "批量追加上下文条目（--file 形态）",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			ref := jsonTask(t, app, "js9b")
+			return jsonCLI(app, "task", "add-context", ref, "implement",
+				"--file", "docs/一.md", "--file", "docs/二.md", "--reason", "契约依据", "--json")
 		}},
 	{anchor: "task.go:taskListContext#1", kind: jsonGate, note: "列上下文条目",
 		run: func(t *testing.T) jsonRun {

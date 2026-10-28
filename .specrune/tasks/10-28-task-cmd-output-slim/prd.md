@@ -19,10 +19,10 @@
 
 ## Acceptance Criteria
 
-- [ ] create/start/finish/archive 默认输出 ≤2 行（warnings 除外）。
-- [ ] add-context 一次可添加 ≥2 个文件，清单行数与顺序正确。
-- [ ] `--json` 字段不变。
-- [ ] `go test ./...` 全绿。
+- [x] create/start/finish/archive 默认输出 ≤2 行（warnings 除外）。
+- [x] add-context 一次可添加 ≥2 个文件，清单行数与顺序正确。
+- [x] `--json` 字段不变。
+- [x] `go test ./...` 全绿。
 
 ## Out of Scope
 
