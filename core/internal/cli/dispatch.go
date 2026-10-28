@@ -143,7 +143,7 @@ func splitPackageFlag(v string) []string {
 		return nil
 	}
 	var out []string
-	for _, seg := range strings.Split(v, ",") {
+	for seg := range strings.SplitSeq(v, ",") {
 		if name := strings.TrimSpace(seg); name != "" {
 			out = append(out, name)
 		}

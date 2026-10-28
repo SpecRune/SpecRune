@@ -1,0 +1,4 @@
+{"file":".specrune/spec/backend/npm-distribution.md","reason":"npm 分发契约"}
+{"file":".specrune/spec/cli-commands.md","reason":"upgrade 契约"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"CI 步骤"}
+{"file":".specrune/spec/cli-contract.md","reason":"环境变量契约"}

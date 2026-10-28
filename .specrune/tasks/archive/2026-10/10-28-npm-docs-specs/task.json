@@ -1,0 +1,32 @@
+{
+  "id": "npm-docs-specs",
+  "name": "npm-docs-specs",
+  "title": "npm 分发文档与规范",
+  "description": "README 安装段、规范契约更新、许可证口径",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-10-28",
+  "completedAt": "2026-10-28",
+  "branch": "feature/npm-distribution",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "10-28-npm-distribution",
+  "depends_on": [
+    "10-28-npm-packages",
+    "10-28-npm-publish",
+    "10-28-npm-install-awareness"
+  ],
+  "decompose_reason": "README、upgrade 契约与 CI 门禁是同一轮收口：文档不写 npm 用户就会按 Releases 操作，CI 不跑 npm 单测则发布脚本无门禁。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

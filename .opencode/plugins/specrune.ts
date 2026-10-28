@@ -23,17 +23,92 @@
 // 协议层（分帧、超时、微缓存、降级）不动。
 
 import path from "node:path";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 
 // 二进制定位 + 熔断
 
+// npm 全局安装的 Windows bin 只有 specrune.cmd，没有 .exe；spawn 不能直接执行
+// .cmd（req:backend/npm-distribution#launcher-contract）。win32 下按
+// SPECRUNE_BIN → specrune.exe → specrune.cmd 解析，.cmd 经 cmd.exe 拉起。
+type BinarySpec = { command: string; viaCmd: boolean };
+
+// findOnPath 在 PATH 里找一个存在的文件；名字自带扩展名，不做 PATHEXT 展开。
+// 扫 PATH 而不是 `where`：省一次进程，且宿主启动路径上任何额外进程都要付
+// 控制台闪窗与超时的代价。
+function findOnPath(name: string): string | undefined {
+  const raw = process.env["PATH"] ?? process.env["Path"] ?? "";
+  for (const dir of raw.split(path.delimiter)) {
+    if (!dir) continue;
+    const candidate = path.join(dir, name);
+    try {
+      if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+    } catch {
+      // 单个坏目录项不该让整条 PATH 解析失败。
+    }
+  }
+  return undefined;
+}
+
 // 定位 specrune 可执行文件。SPECRUNE_BIN 供本地开发期指向 go build 产物
-// （与 pi 扩展同名，见 req:cli-contract#env-contract-table），其余交给 PATH。不做目录扫描。
-function locateSpecruneBinary(): string {
-  const fromEnv = process.env["SPECRUNE_BIN"];
-  if (fromEnv && fromEnv.length > 0) return fromEnv;
-  return process.platform === "win32" ? "specrune.exe" : "specrune";
+// （与 pi 扩展同名，见 req:cli-contract#env-contract-table），最优先；
+// win32 下 fallback 依次找 specrune.exe、specrune.cmd，都没有时回退
+// specrune.exe 让 spawn 报 ENOENT（保留旧失败形态）。
+function locateSpecruneBinary(): BinarySpec {
+  const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
+  if (fromEnv) return { command: fromEnv, viaCmd: /\.(?:cmd|bat)$/i.test(fromEnv) };
+  if (process.platform !== "win32") return { command: "specrune", viaCmd: false };
+  const exe = findOnPath("specrune.exe");
+  if (exe) return { command: exe, viaCmd: false };
+  const cmd = findOnPath("specrune.cmd");
+  if (cmd) return { command: cmd, viaCmd: true };
+  return { command: "specrune.exe", viaCmd: false };
+}
+
+// spawnSpecrune 按定位结果起进程：.cmd 必须经 cmd.exe /d /s /c 执行，
+// windowsVerbatimArguments 保证路径里的空格不被 Node 的二次转义拆坏。
+function spawnSpecrune(
+  spec: BinarySpec,
+  args: string[],
+  options: Parameters<typeof spawn>[2],
+): ReturnType<typeof spawn> {
+  if (!spec.viaCmd) return spawn(spec.command, args, options);
+  const line = [`"${spec.command}"`, ...args].join(" ");
+  return spawn(process.env["ComSpec"] || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], {
+    ...options,
+    windowsVerbatimArguments: true,
+  });
+}
+
+// killSpecrune 终止一次调用的进程树。.cmd 分支的 child.pid 是 cmd.exe，
+// 只 kill 它会把真正的 specrune 子进程留下；taskkill /pid <pid> /T /F 才是整棵树。
+function killSpecrune(child: ReturnType<typeof spawn>, viaCmd: boolean): void {
+  if (!viaCmd) {
+    try {
+      if (child.exitCode === null) child.kill();
+    } catch {
+      /* 已经死了 */
+    }
+    return;
+  }
+  const pid = child.pid;
+  if (pid === undefined) return;
+  const fallback = (): void => {
+    try {
+      if (child.exitCode === null) child.kill();
+    } catch {
+      /* 已经死了 */
+    }
+  };
+  try {
+    const killer = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+      windowsHide: true,
+      stdio: "ignore",
+    });
+    killer.on("error", fallback);
+  } catch {
+    fallback();
+  }
 }
 
 // 拉起失败几乎总是环境性的（二进制不在 PATH、目录不可写、权限不足），重试不会
@@ -126,11 +201,14 @@ class HookBridge {
   private exchange<T>(method: string, params: unknown, root: string): Promise<CallResult<T>> {
     return new Promise<CallResult<T>>((resolve) => {
       let child: ReturnType<typeof spawn>;
+      let viaCmd = false;
       try {
+        const spec = locateSpecruneBinary();
+        viaCmd = spec.viaCmd;
         // cwd + SPECRUNE_REPO：桥要知道服务哪个仓库，而它不继承宿主的启动目录
         // （OpenCode 的 location.directory 可能是子目录）。
         // detached: false —— 父子同生共死，不做后台进程（req:architecture#injection-bridge-process-shape）。
-        child = spawn(locateSpecruneBinary(), ["hook-serve"], {
+        child = spawnSpecrune(spec, ["hook-serve"], {
           cwd: root,
           windowsHide: true,
           stdio: ["pipe", "pipe", "ignore"],
@@ -150,18 +228,14 @@ class HookBridge {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        // 读完即毁：关 stdin 让 Go 侧读到 EOF 正常退出，再 kill 兜底。不留活进程是
+        // 读完即毁：关 stdin 让 Go 侧读到 EOF 正常退出，再终止兜底。不留活进程是
         // per-call 的硬要求（req:architecture#injection-bridge-process-shape）。
         try {
           child.stdin?.end();
         } catch {
           /* 已关闭 */
         }
-        try {
-          if (child.exitCode === null) child.kill();
-        } catch {
-          /* 已经死了 */
-        }
+        killSpecrune(child, viaCmd);
         resolve(result);
       };
       // 超时**必须**计入熔断（req:architecture#bridge-degradation-contract）：这段预算防的是「桥还在但不回话」——卡死、
@@ -242,8 +316,8 @@ class HookBridge {
     process.stderr.write(
       `[specrune] 警告：注入桥已连续 ${MAX_SPAWN_FAILURES} 次没能应答（启动失败或超时未回），接下来 ` +
         `${Math.round(RETRY_COOLDOWN_MS / 1000)} 秒内不再重试，规范注入降级为「跳过/微缓存」。\n` +
-        `  排查：① 确认 \`${binary}\` 在 PATH 上（可用 SPECRUNE_BIN 指定绝对路径）；\n` +
-        `        ② 手动执行 \`${binary} hook-serve\` 看前台报错；\n` +
+        `  排查：① 确认 \`${binary.command}\` 在 PATH 上（可用 SPECRUNE_BIN 指定绝对路径）；\n` +
+        `        ② 手动执行 \`${binary.command} hook-serve\` 看前台报错；\n` +
         `        ③ 若能启动但经常超时，多半是仓库过大或 git 探测挂起，先复现本条告警再调预算。\n`,
     );
   }

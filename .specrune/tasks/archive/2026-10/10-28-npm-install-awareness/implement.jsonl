@@ -1,0 +1,5 @@
+{"file":".specrune/tasks/10-28-npm-distribution/research/npm-distribution.md","reason":"Windows .cmd 探针与 npm 安装模型"}
+{"file":".specrune/spec/cli-contract.md","reason":"环境变量继承契约"}
+{"file":".specrune/spec/cli-commands.md","reason":"upgrade 行为契约"}
+{"file":".specrune/spec/backend/npm-distribution.md","reason":"启动器与包契约"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"upgrade 命令面"}

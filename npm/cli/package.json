@@ -1,0 +1,34 @@
+{
+  "name": "specrune",
+  "version": "0.0.0",
+  "description": "SpecRune 命令行：规格驱动的 AI 编码工作流引擎（单二进制 Go CLI 的 npm 启动器）",
+  "bin": {
+    "specrune": "bin/specrune.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jsfaint/SpecRune.git",
+    "directory": "npm/cli"
+  },
+  "homepage": "https://github.com/jsfaint/SpecRune#readme",
+  "bugs": {
+    "url": "https://github.com/jsfaint/SpecRune/issues"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "keywords": [
+    "spec-driven",
+    "workflow",
+    "ai-agents",
+    "cli"
+  ],
+  "optionalDependencies": {}
+}

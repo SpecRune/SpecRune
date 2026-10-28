@@ -44,6 +44,22 @@ tasks:
         # 在 Windows 上会给 linux/darwin 产物也加 .exe。
         cmd: CGO_ENABLED=0 GOOS={{.ITEM.GOOS}} GOARCH={{.ITEM.GOARCH}} go build -trimpath -ldflags "{{.LDFLAGS}}" -o {{.OUT}}/specrune_{{.VERSION}}_{{.ITEM.GOOS}}_{{.ITEM.GOARCH}}{{if eq .ITEM.GOOS "windows"}}.exe{{end}} {{.MAIN}}
 
+  npm:stage:
+    desc: 从 bin/ 的 6 个平台产物生成 dist/npm/ 七个包（版本取自 git tag）
+    # tag 与产物名逐字对应：VERSION 来自 git describe --tags（含 v 前缀）。
+    # HEAD 不是 tag 时 describe 会带上 -<n>-g<sha> 后缀，它仍是合法 semver 前缀，
+    # stage 会照单全收、打出错误版本的包——所以这里先把「HEAD 正好是 tag」钉成前提。
+    preconditions:
+      - sh: git describe --tags --exact-match >/dev/null 2>&1
+        msg: 'HEAD 不是 tag：npm 包版本只能取自 git tag。先给当前提交打 tag；只想本地试打包就跑 node npm/stage.mjs --tag v0.0.0-test。'
+    cmds:
+      - node npm/stage.mjs --tag {{.VERSION}}
+
+  npm:test:
+    desc: npm 打包、发布脚本与启动器测试（node --test）
+    cmds:
+      - node --test npm/stage.test.mjs npm/publish.test.mjs
+
   lint:
     desc: golangci-lint 静态检查（v2 默认 standard 集合，退出码即门禁）
     dir: core

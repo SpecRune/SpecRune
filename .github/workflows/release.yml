@@ -65,3 +65,40 @@ jobs:
           # 含 `-` 的 tag（如 v0.2.0-rc.1）标为预发布，不占用 latest 位。
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: bin/*
+
+      # ---- npm 发布 ----
+      # 刻意排在 GitHub Release 之后：npm 侧失败只让 job 变红，不回收已经建好的 Release。
+      # 重跑时 publish.mjs 先查 registry，已发布的包直接跳过，可以安全补发。
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          # 仓库没有 lockfile；开 package-manager 缓存会直接失败，发布也不需要缓存。
+          package-manager-cache: false
+
+      # 显式检查，别让 E401 埋在 npm 的长日志里。
+      - name: 检查 NPM_TOKEN
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::缺少 NPM_TOKEN。在仓库 Settings → Secrets and variables → Actions 配置 granular token，并授予 specrune 与 6 个平台包的写权限。"
+            exit 1
+          fi
+
+      - name: 生成 npm 包
+        run: node npm/stage.mjs --tag "$GITHUB_REF_NAME"
+
+      - name: 发布到 npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        # 预发布 tag 发到 next，不移动 latest；稳定 tag 才发 latest。
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF_NAME" in
+            *-*) dist_tag=next ;;
+            *) dist_tag=latest ;;
+          esac
+          echo "npm dist-tag: $dist_tag"
+          node npm/publish.mjs --tag "$dist_tag"

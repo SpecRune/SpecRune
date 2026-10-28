@@ -185,8 +185,8 @@ func brainstormSection(t *testing.T, skill, heading string) string {
 		t.Fatalf("brainstorm skill 缺 %q 小节", heading)
 	}
 	rest := skill[idx:]
-	if next := strings.Index(rest, "\n## "); next >= 0 {
-		return rest[:next]
+	if before, _, ok := strings.Cut(rest, "\n## "); ok {
+		return before
 	}
 	return rest
 }

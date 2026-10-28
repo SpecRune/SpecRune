@@ -459,7 +459,7 @@ func seedSearchRankingFixtures(t *testing.T) (injectedID, discussionID string) {
 	userHit := map[int]bool{0: true, 2: true, 4: true, 6: true, 8: true, 10: true}
 	asstHit := map[int]bool{1: true, 3: true, 5: true, 7: true, 9: true, 11: true, 13: true, 15: true}
 	var discussion []any
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		if i%2 == 0 {
 			text := fmt.Sprintf("filler user turn %d", i)
 			if userHit[i] {
@@ -517,7 +517,7 @@ func seedSearchDensityFixtures(t *testing.T) (denseID, sparseID string) {
 	})
 
 	sparse := []any{userLine("zebra once in a long rambling session")}
-	for i := 0; i < 29; i++ {
+	for i := range 29 {
 		sparse = append(sparse, asstLine(fmt.Sprintf("filler %d", i)))
 	}
 	sparseFile := filepath.Join(dir, sparseID+".jsonl")

@@ -92,6 +92,13 @@ func (a *App) cmdInit(args []string) error {
 		return nil
 	}
 
+	// npx 把包解到临时的 _npx 目录，退出即清。此时 init 写下的宿主钩子会指向
+	// 一个很快消失的 specrune；全局安装是唯一能让钩子长期可用的形态
+	// （req:backend/npm-distribution#launcher-contract）。
+	if trellis.InstallChannel() == trellis.InstallChannelNPM && trellis.IsNpxTempPath(trellis.ExecutablePath()) {
+		return fmt.Errorf("npx 安装是临时的：退出后宿主钩子找不到 specrune。请先 npm i -g specrune，再重跑 init。")
+	}
+
 	// init 的目标目录是**当前目录**，不做向上查找。
 	//
 	// 这与其它子命令不同，而且必须不同：`task` / `context` 这些命令用

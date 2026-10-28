@@ -544,7 +544,7 @@ func TestSpecTemplatesCarryGuards(t *testing.T) {
 				if rerr != nil {
 					return rerr
 				}
-				for _, line := range strings.Split(string(raw), "\n") {
+				for line := range strings.SplitSeq(string(raw), "\n") {
 					trimmed := strings.TrimSpace(line)
 					if headingLevel(trimmed) > 0 && headingAnchorRe.MatchString(trimmed) {
 						anchors++

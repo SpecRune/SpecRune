@@ -1,0 +1,30 @@
+{
+  "id": "npm-publish",
+  "name": "npm-publish",
+  "title": "npm 发布流水线",
+  "description": "发布脚本与 release 工作流：平台包先发、父包后发、幂等重试、预发布 tag",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-10-28",
+  "completedAt": "2026-10-28",
+  "branch": "feature/npm-distribution",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "10-28-npm-distribution",
+  "depends_on": [
+    "10-28-npm-packages"
+  ],
+  "decompose_reason": "发布脚本与工作流接线是一个可验收单元：脚本不接进 release.yml 就没有发布路径，工作流没有脚本就没有顺序与幂等。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
