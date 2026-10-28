@@ -350,8 +350,8 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 	//
 	// 但**只有真错误计入退出码**（req:consistency#example-classification-exit-code）：path-example 是被归类的文档示例
 	// （占位模式、机器本地路径、Go 包路径、已核对过的行号锚点、尚未被创建的
-	// 运行期产物目录），解析不出是应该的。它们照样逐条输出——「已分类」一旦
-	// 退化成「已隐藏」，连审计都做不了。
+	// 运行期产物目录），解析不出是应该的。默认只列真错误、示例只报计数——
+	// 逐轮注入里 1.4 KB 的清单收益是负的；`--verbose` 保留全量供审计。
 	real := 0
 	for _, p := range problems {
 		if !trellis.IsExampleRef(p) {
@@ -388,7 +388,12 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 		}
 		return nil
 	}
+	// --verbose 保留旧的全量清单（含文档示例与警告级条目）；默认只列真错误。
+	verbose := flags.boolFlag("verbose")
 	for _, p := range problems {
+		if !verbose && trellis.IsExampleRef(p) {
+			continue
+		}
 		fmt.Fprintf(a.Stdout, "%s", p.SpecPath)
 		if p.Line > 0 {
 			fmt.Fprintf(a.Stdout, ":L%d", p.Line)
@@ -396,14 +401,31 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 		fmt.Fprintf(a.Stdout, "  [%s] %s  %s\n", p.Kind, p.Ref, p.Message)
 	}
 	if len(problems) > 0 {
-		fmt.Fprintf(a.Stdout, "\n共 %d 个问题：真错误 %d（其中断言判假 %d）、文档示例 %d。\n",
-			len(problems), real, assertFalse, examples)
+		if verbose {
+			fmt.Fprintf(a.Stdout, "\n共 %d 个问题：真错误 %d（其中断言判假 %d）、文档示例 %d。\n",
+				len(problems), real, assertFalse, examples)
+			if real == 0 {
+				fmt.Fprintln(a.Stdout, "不计退出码的条目已逐条列在上面（文档示例 req:consistency#example-classification-exit-code / 退役预算 req:spec-health#retired-budget），请人眼扫一遍。")
+				a.printTreeBaseline(root)
+				return nil
+			}
+			// 正文已经输出，用 silentExit 避免把清单再渲染成一遍错误噪声。
+			return &silentExit{code: code}
+		}
 		if real == 0 {
-			fmt.Fprintln(a.Stdout, "不计退出码的条目已逐条列在上面（文档示例 req:consistency#example-classification-exit-code / 退役预算 req:spec-health#retired-budget），请人眼扫一遍。")
+			// 只剩示例 / 警告：结论与干净态相同，示例只报计数，逐条内容走 --verbose。
+			fmt.Fprintln(a.Stdout, "规格引用校验通过：没有悬空引用，也没有未被 index 收录的孤儿规范文件。")
+			fmt.Fprintf(a.Stdout, "文档示例 %d 条（--verbose 逐条查看）。\n", examples)
 			a.printTreeBaseline(root)
 			return nil
 		}
-		// 正文已经输出，用 silentExit 避免把清单再渲染成一遍错误噪声。
+		summary := fmt.Sprintf("\n共 %d 个问题：真错误 %d（其中断言判假 %d）、文档示例 %d。",
+			len(problems), real, assertFalse, examples)
+		if examples > 0 {
+			// 计数与提示同一行：多一行就多一次逐轮注入的固定成本。
+			summary += " 加 --verbose 逐条查看示例。"
+		}
+		fmt.Fprintln(a.Stdout, summary)
 		return &silentExit{code: code}
 	}
 	fmt.Fprintln(a.Stdout, "规格引用校验通过：没有悬空引用，也没有未被 index 收录的孤儿规范文件。")
@@ -624,7 +646,7 @@ func (a *App) packagesHelp() {
 // cmdSpecs 列出规范文件；--check 切换为引用存在性校验（req:consistency#spec-ref-check），
 // --fix 切换为自愈（修机械可判的引用类腐化，req: 任务 10-27-spec-rot-autofix）。
 func (a *App) cmdSpecs(args []string) error {
-	flags := parseArgs(args, "json", "check", "fix", "help", "h")
+	flags := parseArgs(args, "json", "check", "fix", "verbose", "help", "h")
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
 		a.specsHelp()
 		return nil
@@ -727,11 +749,13 @@ func (a *App) specsHelp() {
 	fmt.Fprint(a.Stdout, `specrune specs — 列出规范文件 / 校验规格内引用（别名 spec）
 
 用法:
-  specrune specs [--package PKG] [--check] [--fix] [--json]
+  specrune specs [--package PKG] [--check [--verbose]] [--fix] [--json]
 
 选项:
   --package <包名>         只看某个 monorepo 包下的规范
   --check                 改为校验规范文件里的引用是否都存在（req:consistency#spec-ref-check）
+  --verbose               与 --check 同用：逐条列出文档示例与警告级条目
+                          （默认只列真错误，示例只报计数）
   --fix                   自愈机械可判的引用类腐化（index-ref / path-ref / index-orphan）：
                           直接改文件并默认产生独立 commit（chore(spec): 自愈 N 处腐化）；
                           只有代码动过时报告「疑似代码 bug」不改 spec；
