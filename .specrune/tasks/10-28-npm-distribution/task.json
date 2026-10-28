@@ -3,7 +3,7 @@
   "name": "npm-distribution",
   "title": "通过 npm 分发 SpecRune 二进制",
   "description": "父任务：用父包加六个平台包的方式，把 SpecRune 发布到 npm，并处理安装形态识别与文档",
-  "status": "planning",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,8 +11,8 @@
   "creator": "Jia Sui",
   "assignee": "Jia Sui",
   "createdAt": "2026-10-28",
-  "completedAt": null,
-  "branch": null,
+  "completedAt": "2026-10-28",
+  "branch": "feature/npm-distribution",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
@@ -27,5 +27,7 @@
   "parent": null,
   "relatedFiles": [],
   "notes": "",
-  "meta": {}
+  "meta": {
+    "residual_verification": "Windows 与 WSL Linux 已实跑；macOS、真实 npm 发布与 OpenCode Windows 插件 e2e 等 CI/实机首跑"
+  }
 }
