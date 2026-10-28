@@ -1,6 +1,6 @@
 ---
 name: specrune-spec-bootstrap
-description: Create or refresh .specrune/spec/ guidelines from the real codebase with a platform-neutral single-agent workflow. Use when bootstrapping project specs, reshaping spec boundaries by package and layer, or filling placeholder spec files with source-backed rules.
+description: Create or refresh .specrune/spec/ from the codebase. Use when bootstrapping specs, reshaping boundaries by package/layer, or filling placeholders with source-backed rules.
 ---
 
 # specrune-spec-bootstrap

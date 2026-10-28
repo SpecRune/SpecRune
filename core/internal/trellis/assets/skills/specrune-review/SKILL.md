@@ -1,6 +1,6 @@
 ---
 name: specrune-review
-description: Quality check of the working tree against the task requirements and the project specs. Use when asked to review or verify recent changes, when the task's implementation is done but unverified, or before committing. On sub-agent platforms the workflow dispatches the specrune-check agent instead; this skill serves the main session — inline hosts, user-requested reviews, and triaging what the agent found.
+description: Quality check changes against task requirements and specs. Use to review or verify recent changes, when implementation is done but unverified, or before committing. Sub-agents dispatch specrune-check; main session only.
 ---
 
 # specrune-review

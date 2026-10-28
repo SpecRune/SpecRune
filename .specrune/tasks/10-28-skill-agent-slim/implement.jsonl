@@ -1,0 +1,4 @@
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"技能包契约：描述预算、正文拆分、references 与安装副本同步"}
+{"file":".specrune/spec/subagents.md","reason":"子代理角色边界与提示词职责"}
+{"file":".specrune/spec/breadcrumb-routing.md","reason":"面包屑里的 skill 名与 step id"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"回归测试与断言点选择"}

@@ -1,6 +1,6 @@
 ---
 name: specrune-board
-description: Open a zero-dependency single-file offline dashboard that renders `.specrune/` from disk — spec contract blocks and their req anchor reference graph (forward / backward / dangling / unreferenced), active and archived tasks with their prd / design / implement / research artifacts and jsonl manifests, and the per-session record timeline. Use when the user wants the whole-repo picture rather than grep, asks to audit broken or dangling spec references, wants one task's artifacts side by side, or says 看板 / 规范看板 / 离线看板 / 打开看板 / board / dashboard / overview of the specs.
+description: Open the offline dashboard for `.specrune/` — contract blocks and req graph, tasks, sessions. Use for whole-repo overview, dangling-reference audits, one task side by side, or 看板/规范看板/离线看板/打开看板/board/dashboard.
 ---
 
 # specrune-board

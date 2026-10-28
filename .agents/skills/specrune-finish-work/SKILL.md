@@ -1,6 +1,6 @@
 ---
 name: specrune-finish-work
-description: Wrap up a finished task — commit the work, record the session, then archive the task (specrune task archive). Use only AFTER implementation passed its quality check, or when the user types /specrune-finish-work or says “收尾/finish work/归档”. For reviewing uncommitted changes use specrune-check first; this skill never skips that gate. Spec updates belong to specrune-update-spec.
+description: Record the session, then archive the finished task. Use only AFTER its quality check passed, on /specrune-finish-work or 收尾/finish work/归档. Not for review or spec updates (specrune-check/-update-spec).
 ---
 # Finish Work
 
