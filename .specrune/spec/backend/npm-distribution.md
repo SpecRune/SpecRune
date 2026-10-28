@@ -10,8 +10,9 @@
   键不能叫 `specrune`，否则会与父包的全局 shim 抢链接，启动器可能被覆盖。
 - 父包 `optionalDependencies` 精确锁同版本，不用 `^`。
 - 版本唯一来源是 git tag：包版本去掉 `v`，产物名保留 `v`。
-- 包元数据 `license` 为 `UNLICENSED`；仓库不提供 LICENSE 文件，README 不宣称开源许可。
-  是否转许可证是独立的产品/法律决策，不在分发实现里顺手决定。
+- 许可证为 MIT：仓库根 `LICENSE` 是唯一文本来源，包元数据 `license` 为 `MIT`。
+  stage 时把 `LICENSE` 复制进父包与每个平台包的根目录——npm 只自动收录包根目录的
+  LICENSE，仓库根那份不会进 tarball。GitHub Release 同样附一份 `LICENSE`。
 
 ## 平台映射 {#platform-matrix}
 

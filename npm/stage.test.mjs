@@ -91,7 +91,7 @@ test("stage 生成 7 个包：版本、os、cpu、optionalDependencies", (t) => 
   assert.equal(parent.version, "1.2.3");
   assert.deepEqual(parent.bin, { specrune: "bin/specrune.js" });
   assert.equal(parent.engines.node, ">=18");
-  assert.equal(parent.license, "UNLICENSED");
+  assert.equal(parent.license, "MIT");
   assert.equal(parent.private, undefined, "源模板的 private 必须在产物里摘掉，否则发不出去");
   assert.match(parent.repository.url, /github\.com\/jsfaint\/SpecRune/);
   assert.ok(Array.isArray(parent.files) && parent.files.includes("lib"), "父包 files 必须带上 lib/launcher.js");
@@ -107,6 +107,10 @@ test("stage 生成 7 个包：版本、os、cpu、optionalDependencies", (t) => 
   assert.ok(fs.existsSync(path.join(outDir, "specrune", "README.md")));
   assert.equal(fs.existsSync(path.join(outDir, "specrune-stale")), false, "旧包目录必须清理");
 
+  // 根仓库的 LICENSE 不会自动进 npm tarball，必须由 stage 复制到每个包的根目录。
+  const licenseText = fs.readFileSync(path.join(path.dirname(npmDir), "LICENSE"), "utf8");
+  assert.equal(fs.readFileSync(path.join(outDir, "specrune", "LICENSE"), "utf8"), licenseText);
+
   for (const entry of EXPECTED) {
     const dir = path.join(outDir, entry.dir);
     const pkg = readJson(path.join(dir, "package.json"));
@@ -117,6 +121,7 @@ test("stage 生成 7 个包：版本、os、cpu、optionalDependencies", (t) => 
     assert.equal(pkg.preferUnplugged, true);
     assert.deepEqual(pkg.bin, { "specrune-native": entry.binary });
     assert.equal(pkg.exports, undefined, "平台包不能声明 exports，启动器要解析 package.json 子路径");
+    assert.equal(fs.readFileSync(path.join(dir, "LICENSE"), "utf8"), licenseText, `${entry.dir} 缺少 LICENSE`);
 
     const name = artifactName(entry, tag);
     const binFile = path.join(dir, entry.binary);

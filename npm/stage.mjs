@@ -18,6 +18,7 @@ const { TARGETS } = launcher;
 const npmDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.dirname(npmDir);
 const templateDir = path.join(npmDir, "cli");
+const licenseFile = path.join(repoRoot, "LICENSE");
 
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 // 只有带这个标记的目录才允许被 stage 清空。没有标记的非空目录一律拒绝，
@@ -99,6 +100,12 @@ function copyEntry(fromDir, toDir, entry) {
   fs.cpSync(source, path.join(toDir, entry), { recursive: true });
 }
 
+// npm 只自动收录包根目录的 LICENSE；根仓库那一份不会被打进 npm/cli 的 tarball，
+// 所以每个产物目录都要各放一份。
+function copyLicense(dir) {
+  fs.copyFileSync(licenseFile, path.join(dir, "LICENSE"));
+}
+
 function makeExecutable(file) {
   if (process.platform === "win32") return;
   try {
@@ -156,6 +163,7 @@ function stageParent({ version, outDir, template }) {
   // 产物必须可发布，所以这里摘掉。漏摘的代价是发布直接失败，不会发出半成品。
   delete pkg.private;
   writeJson(path.join(dir, "package.json"), pkg);
+  copyLicense(dir);
   makeExecutable(path.join(dir, "bin", "specrune.js"));
   return dir;
 }
@@ -182,12 +190,14 @@ function stagePlatform({ target, version, artifactPath, outDir, template }) {
     license: template.license,
     repository: { type: template.repository.type, url: template.repository.url },
   });
+  copyLicense(dir);
   return dir;
 }
 
 export function stage({ tag, artifactsDir, outDir }) {
   const version = normalizeTag(tag);
   const template = JSON.parse(fs.readFileSync(path.join(templateDir, "package.json"), "utf8"));
+  if (!fs.existsSync(licenseFile)) throw new Error(`缺少许可证文件：${licenseFile}`);
 
   const artifacts = [];
   const missing = [];
