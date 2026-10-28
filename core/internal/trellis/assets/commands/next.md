@@ -1,4 +1,4 @@
-# Continue Current Task
+# Next Step
 
 Pick up the bound task at the right step of `.specrune/workflow.md` instead of
 re-deriving the flow.
@@ -15,7 +15,7 @@ are. One binding per session; switch with `specrune task start <task>`.
 
 ## Step 2: Route by status and artifacts
 
-The routing rules live in the `specrune-continue` skill: load that skill and
+The routing rules live in the `specrune-next` skill: load that skill and
 follow its table (state + artifacts → next step).
 
 Step numbers are deliberately absent from these commands because they differ

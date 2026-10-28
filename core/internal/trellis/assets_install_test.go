@@ -311,6 +311,40 @@ func TestSkillsMigrationRegistered(t *testing.T) {
 	}
 }
 
+// TestContinueRenameMigrationsRegistered 锁定 0.7.5 更名的六个落位。
+//
+// 漏一条不会报错：旧安装里的 specrune-continue 技能目录或 continue.md 会与新的
+// next 并存，旧 description 仍会响应 /continue——这正是本次改名要消除的冲突。
+// 其中 `.claude/skills` 与 `.pi/skills` 在本仓没有安装副本，只能靠这张表钉住。
+func TestContinueRenameMigrationsRegistered(t *testing.T) {
+	want := map[string]string{
+		".agents/skills/specrune-continue":        ".agents/skills/specrune-next",
+		".pi/skills/specrune-continue":            ".pi/skills/specrune-next",
+		".claude/skills/specrune-continue":        ".claude/skills/specrune-next",
+		".opencode/commands/specrune/continue.md": ".opencode/commands/specrune/next.md",
+		".pi/prompts/specrune-continue.md":        ".pi/prompts/specrune-next.md",
+		".claude/commands/specrune-continue.md":   ".claude/commands/specrune-next.md",
+	}
+	got := map[string]string{}
+	for _, m := range AllMigrations() {
+		if m.Type != MigrationRename {
+			continue
+		}
+		if _, ok := want[m.From]; !ok {
+			continue
+		}
+		got[m.From] = m.To
+		if m.Version != "0.7.5" {
+			t.Errorf("%s 的迁移版本 = %q, want 0.7.5（版本不对等于这条迁移永不执行）", m.From, m.Version)
+		}
+	}
+	for from, to := range want {
+		if got[from] != to {
+			t.Errorf("缺迁移 %s → %s（实际目标 %q）", from, to, got[from])
+		}
+	}
+}
+
 // TestSharedSkillSkipOnlyClaimsExactTemplate 锁定共享技能安装的认领门禁：
 // 跳过分支只在磁盘内容与本次模板逐字节一致时认领；改过的文件不得重记哈希
 // （那会把改动刷成 update 的基线，让后续 update 静默覆盖）。

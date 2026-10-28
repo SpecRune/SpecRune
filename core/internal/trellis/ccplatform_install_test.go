@@ -36,7 +36,7 @@ func TestInstallClaudeLandsAssets(t *testing.T) {
 		}
 	}
 	// 命令必须带 description frontmatter（落盘与模板同走 CommandFile）。
-	for _, name := range []string{"start", "continue", "finish-work"} {
+	for _, name := range []string{"start", "next", "finish-work"} {
 		rel := ccplatform.CommandDir + "/specrune-" + name + ".md"
 		raw, rerr := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if rerr != nil {
