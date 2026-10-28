@@ -56,9 +56,9 @@ tasks:
       - node npm/stage.mjs --tag {{.VERSION}}
 
   npm:test:
-    desc: npm 打包脚本与启动器测试（node --test）
+    desc: npm 打包、发布脚本与启动器测试（node --test）
     cmds:
-      - node --test npm/stage.test.mjs
+      - node --test npm/stage.test.mjs npm/publish.test.mjs
 
   lint:
     desc: golangci-lint 静态检查（v2 默认 standard 集合，退出码即门禁）
