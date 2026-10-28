@@ -4,18 +4,20 @@
 
 AI 写代码很快，但没人管它「该做什么、做到了哪、是不是真的做对了」。SpecRune 把这件事变成一条轨道：需求先落成规格，实现对照清单，每轮会话自动注入该注入的上下文，注入过程全程可回放。
 
-单静态二进制（Go，`CGO_ENABLED=0`），二进制本身不依赖 Node / Python；npm 安装渠道需要 Node.js >= 18 运行启动器。支持 Pi、OpenCode、Claude Code、Codex 四种宿主接入。
+单静态二进制（Go，`CGO_ENABLED=0`），二进制本身不依赖 Node / Python；npm 安装渠道需要 Node.js >= 18 运行启动器。支持 Pi、OpenCode、Claude Code、Codex、DSH 五种宿主接入（DSH 的集成装在机器级 `~/.dsh/`，不写进项目目录）。
 
 ## 核心特性
 
 | 能力 | 说明 |
 | --- | --- |
 | 规格驱动工作流 | `.specrune/spec/` 项目规范 + `.specrune/tasks/` 任务四件套（prd → design → implement → record），勾选进度即真实进度 |
-| 自动上下文注入 | 宿主插件拉起 `specrune hook-serve` 桥，每轮注入开发者身份、git 状态、活跃任务、工作流阶段 |
+| 自动上下文注入 | 宿主钩子/插件拉起注入桥（Pi / OpenCode / DSH 共用 `hook-serve`，Claude Code / Codex 走专用事件适配），每轮注入开发者身份、git 状态、活跃任务、工作流阶段 |
 | 注入可观测 | 每份注入落快照（含命中原因与裁剪原因），`snapshot list / show / diff` 可回放任意两轮 |
 | 任务状态机 | create / start / current / finish / archive，会话绑定显式，worktree 天然隔离 |
-| 子代理派发 | `specrune-implement` / `specrune-check` / `specrune-research`，上下文按清单编译 |
-| 记忆与检索 | `session record` 记录会话，`mem search` 检索七家宿主的历史对话 |
+| 子代理派发 | `specrune-implement` / `specrune-check` / `specrune-research`，上下文按清单编译，五个宿主各自接线 |
+| 技能与命令 | 11 个 `specrune-*` 技能（会话续接、需求收敛、实现、检查、收尾、规范维护、离线看板…），Pi / OpenCode / Claude Code 另有斜杠命令入口 |
+| 记忆与检索 | `session record` 记录会话，`mem search` 检索八家宿主（Claude Code / Codex / Devin / DSH / Grok / OpenCode / Pi / ZCode）的历史对话 |
+| 健康检查 | `doctor` 校验技能 frontmatter、manifest 引用与安装物；`specs --check` 校验规格内引用 |
 | 生命周期管理 | `update`（模板三向合并）、`upgrade`（独立二进制自更新）、`uninstall`、`ablate` / `restore` |
 
 ## 安装
@@ -37,9 +39,10 @@ specrune version
 
 ```bash
 # Linux amd64 示例（版本号换成要下的那个）
-VERSION=v0.5.3
+VERSION=v0.7.4
 curl -fsSLO https://github.com/jsfaint/SpecRune/releases/download/${VERSION}/specrune_${VERSION}_linux_amd64
-sha256sum -c checksums.txt          # 可选：核对产物完整性
+curl -fsSLO https://github.com/jsfaint/SpecRune/releases/download/${VERSION}/checksums.txt
+sha256sum -c --ignore-missing checksums.txt   # 可选：核对产物完整性
 chmod +x specrune_${VERSION}_linux_amd64 && mv specrune_${VERSION}_linux_amd64 /usr/local/bin/specrune
 ```
 
@@ -63,8 +66,10 @@ specrune init --developer 你的名字 --pi --opencode
 specrune task create "做某件事" --slug do-something --description "背景与目标"
 specrune task start do-something
 
-# 3. 之后在 Pi / OpenCode / Claude Code / Codex 里正常对话，注入自动发生
+# 3. 之后在 Pi / OpenCode / Claude Code / Codex / DSH 里正常对话，注入自动发生
 ```
+
+宿主 flag 有 `--pi` / `--opencode` / `--claude` / `--codex` / `--dsh`；不写且在终端里会弹勾选框。
 
 看一眼注入与上下文：
 
@@ -72,7 +77,22 @@ specrune task start do-something
 specrune context              # 当前会话上下文
 specrune snapshot list        # 注入快照
 specrune platforms            # 已装配的平台
+specrune doctor               # 安装物与技能健康检查
 ```
+
+## 宿主内入口
+
+`init` 会把 11 个 `specrune-*` 技能装到共享根 `.agents/skills/`。常用的几个：
+
+| 技能 | 作用 |
+| --- | --- |
+| `specrune-next` | 开始/续接会话：加载上下文、看活跃任务、路由到工作流下一步 |
+| `specrune-brainstorm` | 把模糊需求收敛成 prd / 任务拆分 |
+| `specrune-before-dev` / `specrune-review` / `specrune-finish-work` | 实现前加载约束 / 质量检查 / 收尾归档 |
+| `specrune-spec-bootstrap` / `specrune-spec-health` / `specrune-update-spec` | 规范建立 / 规范体检 / 经验沉淀 |
+| `specrune-board` / `specrune-break-loop` / `specrune-meta` | 离线看板 / 复发复盘 / 机制说明 |
+
+Pi、OpenCode、Claude Code 还会装上斜杠命令：`/specrune-start`、`/specrune-next`、`/specrune-finish-work`（OpenCode 的落位是 `/specrune/start`、`/specrune/next`、`/specrune/finish-work`）。命令只是用户手势，路由判据在技能里；模型也会按 description 自动加载技能。
 
 ## 常用命令
 
@@ -81,22 +101,26 @@ specrune platforms            # 已装配的平台
 | 命令 | 作用 |
 | --- | --- |
 | `specrune init` | 建立 `.specrune/` 结构并装配宿主平台 |
-| `specrune task <create\|start\|current\|finish\|archive>` | 任务全生命周期 |
+| `specrune task <create\|start\|current\|finish\|archive>` | 任务全生命周期（另有 `list` / `show` / `next`） |
 | `specrune context [--mode]` | 输出会话上下文（default / stable / volatile / phase …） |
 | `specrune context compile --role <implement\|check\|research>` | 编译子代理上下文 |
 | `specrune specs --check` | 校验规格内引用（可接 CI） |
+| `specrune workflow [--template <native\|tdd>]` | 查看 / 切换工作流模板 |
 | `specrune snapshot <list\|show\|diff>` | 注入快照回放 |
-| `specrune session record` / `specrune mem search` | 记录与检索会话 |
+| `specrune session record` / `session log` / `mem search` | 记录、回看与检索会话 |
+| `specrune doctor` | 安装物与技能健康检查 |
 | `specrune update` / `upgrade` / `uninstall` | 模板更新 / 自更新 / 卸载 |
 
 ## 目录结构
 
 ```text
 core/                      Go CLI（独立 module，所有 go 命令在此执行）
+npm/                       npm 启动器、平台包打包与发布脚本
 docs/                      对外文档
 .specrune/spec/            规格层：requirements/（行为契约）+ backend/（Go 实现约定）
 .specrune/tasks/           任务目录
-.agents/ .pi/ .opencode/ .codex/   init 装配的宿主资产
+.specrune/sessions/        逐会话记录
+.agents/ .pi/ .opencode/ .claude/ .codex/   init 装配的宿主资产（DSH 装在 ~/.dsh/）
 ```
 
 ## 与上游 Trellis 的关系
