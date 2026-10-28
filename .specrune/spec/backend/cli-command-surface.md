@@ -61,6 +61,21 @@
 
 ---
 
+## 输出体积与 brief 默认 {#output-budget-discipline}
+
+检索/列表类命令默认给 brief 视图；完整视图用显式出口：
+
+| 命令 | 默认 | 完整出口 | 说明 |
+|---|---|---|---|
+| `mem search` | 最多 3 个会话、每会话 1 条 ≤200 rune 摘录 | `--full` | `--json` 载荷不变 |
+| `task list` | 活跃任务，最多 20 行；空清单告警合并为一行计数 | `--all` | `--all` 含归档并逐条告警 |
+| `specs` | 路径 + 标题 | `--verbose` | 含字节/密度/index refs |
+| `context` | 既有模式字节稳定 | `--mode current` | 只打当前任务 + 状态 |
+
+**4KB 预算**：上述非 `context compile` 命令的文本输出超过 4096 字节时，全文原子写入 `.specrune/.runtime/reports/<command>-<UTC 时间戳>.txt`，stdout 只留摘要与路径；`--json`、`--full`、`--all`、`--verbose` 是显式完整出口，绕过预算。落盘失败退化为直接输出全文并在 stderr 告警；非 SpecRune 目录不创建 `.specrune/`。退出码与输出形态无关（req:cli-contract#house-rule-exit-code）。
+
+---
+
 ## 退出码映射全表（`Run`，`core/internal/cli/cli.go` 的 `App.Run`） {#exit-code-table}
 
 **判定顺序自上而下，命中即返回：**

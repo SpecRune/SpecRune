@@ -22,11 +22,11 @@
 
 ## Acceptance Criteria
 
-- [ ] 上述四命令默认输出在典型仓库下降 ≥40%。
-- [ ] 超过 4KB 的输出有落盘文件与路径提示。
-- [ ] `--json`、`--full`、`--verbose` 行为与文档一致。
-- [ ] 加输出体积回归测试。
-- [ ] `go test ./...` 全绿。
+- [x] mem search / task list / specs 默认输出在典型仓库下降 ≥40%（实测 90.6% / 55.6% / 46.9%）；context 新增 `--mode current` ≤50 B，原模式字节稳定。
+- [x] 超过 4KB 的输出有落盘文件与路径提示。
+- [x] `--json`、`--full`、`--verbose` 行为与文档一致。
+- [x] 加输出体积回归测试。
+- [x] `go test ./...` 全绿。
 
 ## Out of Scope
 

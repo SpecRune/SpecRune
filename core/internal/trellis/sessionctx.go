@@ -314,6 +314,23 @@ func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string {
 	return strings.Join(lines, "\n")
 }
 
+// RenderSessionCurrent 只渲染「当前任务 + 状态」（`context --mode current`）。
+//
+// 这是给「我只需要知道自己在哪个任务上」的 agent 的最小答案：不含 git、包、
+// 任务树与会话时间线。无活跃任务时也明确说 none——退出码仍是 0，
+// 「没有任务」是正常状态，不是命令失败。
+func RenderSessionCurrent(ctx *SessionContext) string {
+	if ctx.CurrentTask == nil {
+		return "Task: (none)"
+	}
+	t := ctx.CurrentTask
+	line := "Task: " + t.Path + " (" + t.Status + ")"
+	if t.Title != "" {
+		line += " — " + t.Title
+	}
+	return line
+}
+
 func sessionHeader(title string) []string {
 	return []string{
 		"========================================",

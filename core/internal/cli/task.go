@@ -120,7 +120,10 @@ func (a *App) taskHelp() {
                           列出当前可开工的子任务（依赖已全部完成的在手子任务）
                           无参数时取活跃任务的父任务（活跃任务本身是父任务则取自己）
   list [--mine] [--status S] [--all] [--json]
-                          列出任务
+                          列出活跃任务（默认只列前 20 条，其余只报计数；
+                          空上下文告警默认收成一行计数）
+                          --all 含已归档任务、展开完整清单与逐条告警
+                          （不受 4KB 输出预算限制）
   list-archive [YYYY-MM]  列出已归档任务
   show <任务> [--json]    查看任务详情
   archive <任务> [--skip-branch-validation] [--no-commit] [--json] [--verbose]
@@ -831,55 +834,88 @@ func (a *App) taskList(args []string) error {
 		return a.printJSON(map[string]any{"tasks": active, "archive": archived})
 	}
 
-	if len(active) == 0 {
-		fmt.Fprintln(a.Stdout, "没有活跃任务。")
-	} else {
-		u := a.ui()
-		u.Println(u.Bold(fmt.Sprintf("活跃任务 (%d):", len(active))))
-		for _, t := range active {
-			// 列扫读线：活跃指示（活动色）→ ID（bold）→ 状态药丸（语义色）
-			// → 优先级（P1 注意色）→ 标题 → 进度阵列 → 负责人（弱化）。
-			// 补齐在着色前做：着色后的串混入 ANSI，pad 会数错。
-			marker := "  "
-			if t.Active {
-				marker = u.Accent(u.Sym(ui.SymCurrent) + " ")
-			}
-			line := fmt.Sprintf("%s%s %s %s %s",
-				marker,
-				u.Bold(fmt.Sprintf("%-34s", t.Dir)),
-				u.StatusPill(statusLabel(t.Status), 12),
-				priorityCell(u, t.Priority),
-				t.Title)
-			if done := childProgress(u, t); done != "" {
-				line += "  " + done
-			}
-			if len(t.DependsOn) > 0 {
-				line += "  " + u.Muted("<- "+strings.Join(t.DependsOn, ", "))
-			}
-			if t.Assignee != "" {
-				line += "  " + u.Muted("@"+t.Assignee)
-			}
-			u.Println(line)
-			if t.ContextCount == 0 {
-				u.Warn("     注意: 上下文清单为空，子代理将在零规范上下文下运行")
-			}
+	showAll := flags.boolFlag("all")
+	shownActive := active
+	if !showAll && len(shownActive) > taskListRowLimit {
+		shownActive = shownActive[:taskListRowLimit]
+	}
+	// 空上下文告警在默认视图里收成一行计数：24 个任务就是 24 行同义警告，
+	// 它曾把「默认 brief」的缩减吃掉近一半。`--all` 是逐条查看的出口。
+	emptyContext := 0
+	for _, t := range active {
+		if t.ContextCount == 0 {
+			emptyContext++
 		}
 	}
 
-	if len(archived) > 0 && flags.boolFlag("all") {
-		u := a.ui()
-		u.Println(u.Bold(fmt.Sprintf("\n已归档 (%d):", len(archived))))
-		for _, t := range archived {
-			u.Printf("  %s %s %s %s  %s\n",
-				u.Bold(fmt.Sprintf("%-34s", t.Dir)),
-				u.StatusPill(statusLabel(t.Status), 12),
-				priorityCell(u, t.Priority),
-				t.Title,
-				u.Muted("["+t.ArchiveMonth+"]"))
+	summary := fmt.Sprintf("任务列表：活跃 %d 条", len(active))
+	// --all 是 task list 的「看全」出口：与 --full 同级，超过 4KB 也不能换成
+	// 摘要 + 报告路径，否则「展开完整清单」这句帮助就是假话。
+	return a.boundedTextOutput(root, "task list", summary, showAll, func() error {
+		if len(active) == 0 {
+			fmt.Fprintln(a.Stdout, "没有活跃任务。")
+		} else {
+			u := a.ui()
+			u.Println(u.Bold(fmt.Sprintf("活跃任务 (%d):", len(active))))
+			for _, t := range shownActive {
+				// 列扫读线：活跃指示（活动色）→ ID（bold）→ 状态药丸（语义色）
+				// → 优先级（P1 注意色）→ 标题 → 进度阵列 → 负责人（弱化）。
+				// 补齐在着色前做：着色后的串混入 ANSI，pad 会数错。
+				marker := "  "
+				if t.Active {
+					marker = u.Accent(u.Sym(ui.SymCurrent) + " ")
+				}
+				line := fmt.Sprintf("%s%s %s %s %s",
+					marker,
+					u.Bold(fmt.Sprintf("%-34s", t.Dir)),
+					u.StatusPill(statusLabel(t.Status), 12),
+					priorityCell(u, t.Priority),
+					t.Title)
+				if done := childProgress(u, t); done != "" {
+					line += "  " + done
+				}
+				if len(t.DependsOn) > 0 {
+					line += "  " + u.Muted("<- "+strings.Join(t.DependsOn, ", "))
+				}
+				if t.Assignee != "" {
+					line += "  " + u.Muted("@"+t.Assignee)
+				}
+				u.Println(line)
+				if showAll && t.ContextCount == 0 {
+					u.Warn("     注意: 上下文清单为空，子代理将在零规范上下文下运行")
+				}
+			}
+			// 长列表只报计数：条数本身就是信息，逐行展开是长尾成本的来源。
+			// `--all` 同时承担「展开完整清单」的出口（含归档）。
+			if len(active) > len(shownActive) {
+				u.Println(u.Muted(fmt.Sprintf("  …还有 %d 条（共 %d 条；--all 展开完整清单）",
+					len(active)-len(shownActive), len(active))))
+			}
+			if !showAll && emptyContext > 0 {
+				u.Warn("%s", fmt.Sprintf("     注意: %d 个任务的上下文清单为空，子代理将在零规范上下文下运行（--all 逐条标注）", emptyContext))
+			}
 		}
-	}
-	return nil
+
+		if showAll && len(archived) > 0 {
+			u := a.ui()
+			u.Println(u.Bold(fmt.Sprintf("\n已归档 (%d):", len(archived))))
+			for _, t := range archived {
+				u.Printf("  %s %s %s %s  %s\n",
+					u.Bold(fmt.Sprintf("%-34s", t.Dir)),
+					u.StatusPill(statusLabel(t.Status), 12),
+					priorityCell(u, t.Priority),
+					t.Title,
+					u.Muted("["+t.ArchiveMonth+"]"))
+			}
+		} else if !showAll && len(archived) > 0 {
+			a.ui().Println(a.ui().Muted(fmt.Sprintf("已归档 %d 条（--all 查看）", len(archived))))
+		}
+		return nil
+	})
 }
+
+// taskListRowLimit 是 task list 默认展开的活跃任务条数上限（PRD R2）。
+const taskListRowLimit = 20
 
 // archiveMonthRe 限制 list-archive 的月份入参形态。
 //

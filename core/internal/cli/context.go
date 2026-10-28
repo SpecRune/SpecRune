@@ -65,8 +65,17 @@ func (a *App) cmdContext(args []string) error {
 	if !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	_, werr := fmt.Fprint(a.Stdout, text)
-	return werr
+	printText := func() error {
+		_, werr := fmt.Fprint(a.Stdout, text)
+		return werr
+	}
+	// stable / volatile / split 是逐轮注入的字节面（req:injection-runtime#opencode-rpc-injection）：
+	// 超过 4KB 也不能换成「摘要 + 报告路径」，否则注入格式就变了。
+	// 其余 mode 是给人/agent 的一次性查询，套用通用输出预算。
+	if mode == "stable" || mode == "volatile" || mode == "split" {
+		return printText()
+	}
+	return a.boundedTextOutput(root, "context "+mode, fmt.Sprintf("context --mode %s：输出超过 %d 字节", mode, outputBudgetBytes), false, printText)
 }
 
 // contextHelp 打印 context 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
@@ -79,6 +88,7 @@ func (a *App) contextHelp() {
 
 模式（--mode，缺省 default）:
   default                  会话启动上下文：身份、仓库、当前任务
+  current                  只输出当前任务 + 状态（不采集 git、不列任务树）
   stable                   仅会话内不变项（身份/包/路径），供 systemPrompt 注入
   volatile                 仅易变项（git/任务），供逐轮增量注入
   split                    stable + volatile 两段分列（宿主逐轮注入用；一次构建两段渲染）
@@ -110,7 +120,8 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 	// 只有「渲染稳定段且不要完整 JSON」才跳过 git 采集（req:injection-chain#injection-pipeline-hard-constraints：
 	// 易变内容禁入稳定段，而 git 是构建阶段最贵的一步）。JSON 路径要的是完整快照，
 	// 缺 git 会让 `--json` 与真实仓库状态不符——那是数据错误，不是省时间。
-	skipGit := mode == "stable" && !wantJSON
+	// current 同理：它只回答「我在哪个任务上」，git 是纯浪费。
+	skipGit := (mode == "stable" || mode == "current") && !wantJSON
 	ctx, err := trellis.BuildSessionContext(root, contextKey, trellis.SessionBuildOptions{SkipGit: skipGit})
 	if err != nil {
 		return err
@@ -169,6 +180,12 @@ var sessionModes = []struct {
 }{
 	{sessionModeDefault, func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, _, _ string) error {
 		res.Text = trellis.RenderSessionText(ctx, cfg)
+		return nil
+	}},
+	{"current", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, _ *trellis.Config, _, _ string) error {
+		// 「我在哪」的最小答案：当前任务 + 状态。不渲染 git、包与任务树，
+		// 也不构建逐轮注入面——给只要一句定位的 agent 用（PRD R4）。
+		res.Text = trellis.RenderSessionCurrent(ctx)
 		return nil
 	}},
 	{"stable", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, _, _ string) error {
@@ -389,48 +406,52 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 		return nil
 	}
 	// --verbose 保留旧的全量清单（含文档示例与警告级条目）；默认只列真错误。
+	// 与 `specs` 列表同理：显式要审计细节时不受输出预算限制。
 	verbose := flags.boolFlag("verbose")
-	for _, p := range problems {
-		if !verbose && trellis.IsExampleRef(p) {
-			continue
+	summary := fmt.Sprintf("specs --check：共 %d 个问题（真错误 %d）", len(problems), real)
+	return a.boundedTextOutput(root, "specs check", summary, verbose, func() error {
+		for _, p := range problems {
+			if !verbose && trellis.IsExampleRef(p) {
+				continue
+			}
+			fmt.Fprintf(a.Stdout, "%s", p.SpecPath)
+			if p.Line > 0 {
+				fmt.Fprintf(a.Stdout, ":L%d", p.Line)
+			}
+			fmt.Fprintf(a.Stdout, "  [%s] %s  %s\n", p.Kind, p.Ref, p.Message)
 		}
-		fmt.Fprintf(a.Stdout, "%s", p.SpecPath)
-		if p.Line > 0 {
-			fmt.Fprintf(a.Stdout, ":L%d", p.Line)
-		}
-		fmt.Fprintf(a.Stdout, "  [%s] %s  %s\n", p.Kind, p.Ref, p.Message)
-	}
-	if len(problems) > 0 {
-		if verbose {
-			fmt.Fprintf(a.Stdout, "\n共 %d 个问题：真错误 %d（其中断言判假 %d）、文档示例 %d。\n",
-				len(problems), real, assertFalse, examples)
+		if len(problems) > 0 {
+			if verbose {
+				fmt.Fprintf(a.Stdout, "\n共 %d 个问题：真错误 %d（其中断言判假 %d）、文档示例 %d。\n",
+					len(problems), real, assertFalse, examples)
+				if real == 0 {
+					fmt.Fprintln(a.Stdout, "不计退出码的条目已逐条列在上面（文档示例 req:consistency#example-classification-exit-code / 退役预算 req:spec-health#retired-budget），请人眼扫一遍。")
+					a.printTreeBaseline(root)
+					return nil
+				}
+				// 正文已经输出，用 silentExit 避免把清单再渲染成一遍错误噪声。
+				return &silentExit{code: code}
+			}
 			if real == 0 {
-				fmt.Fprintln(a.Stdout, "不计退出码的条目已逐条列在上面（文档示例 req:consistency#example-classification-exit-code / 退役预算 req:spec-health#retired-budget），请人眼扫一遍。")
+				// 只剩示例 / 警告：结论与干净态相同，示例只报计数，逐条内容走 --verbose。
+				fmt.Fprintln(a.Stdout, "规格引用校验通过：没有悬空引用，也没有未被 index 收录的孤儿规范文件。")
+				fmt.Fprintf(a.Stdout, "文档示例 %d 条（--verbose 逐条查看）。\n", examples)
 				a.printTreeBaseline(root)
 				return nil
 			}
-			// 正文已经输出，用 silentExit 避免把清单再渲染成一遍错误噪声。
+			headline := fmt.Sprintf("\n共 %d 个问题：真错误 %d（其中断言判假 %d）、文档示例 %d。",
+				len(problems), real, assertFalse, examples)
+			if examples > 0 {
+				// 计数与提示同一行：多一行就多一次逐轮注入的固定成本。
+				headline += " 加 --verbose 逐条查看示例。"
+			}
+			fmt.Fprintln(a.Stdout, headline)
 			return &silentExit{code: code}
 		}
-		if real == 0 {
-			// 只剩示例 / 警告：结论与干净态相同，示例只报计数，逐条内容走 --verbose。
-			fmt.Fprintln(a.Stdout, "规格引用校验通过：没有悬空引用，也没有未被 index 收录的孤儿规范文件。")
-			fmt.Fprintf(a.Stdout, "文档示例 %d 条（--verbose 逐条查看）。\n", examples)
-			a.printTreeBaseline(root)
-			return nil
-		}
-		summary := fmt.Sprintf("\n共 %d 个问题：真错误 %d（其中断言判假 %d）、文档示例 %d。",
-			len(problems), real, assertFalse, examples)
-		if examples > 0 {
-			// 计数与提示同一行：多一行就多一次逐轮注入的固定成本。
-			summary += " 加 --verbose 逐条查看示例。"
-		}
-		fmt.Fprintln(a.Stdout, summary)
-		return &silentExit{code: code}
-	}
-	fmt.Fprintln(a.Stdout, "规格引用校验通过：没有悬空引用，也没有未被 index 收录的孤儿规范文件。")
-	a.printTreeBaseline(root)
-	return nil
+		fmt.Fprintln(a.Stdout, "规格引用校验通过：没有悬空引用，也没有未被 index 收录的孤儿规范文件。")
+		a.printTreeBaseline(root)
+		return nil
+	})
 }
 
 // printTreeBaseline 打印规格树体积基线（req:spec-health#spec-tree-baseline）。
@@ -458,7 +479,12 @@ func (a *App) specsFix(root string, flags *argSet) error {
 	if _, err := trellis.RunSpecFix(root, &out); err != nil {
 		return err
 	}
-	fmt.Fprint(a.Stdout, out.String())
+	if err := a.boundedTextOutput(root, "specs fix", "specs --fix：完整输出已超过输出预算", false, func() error {
+		fmt.Fprint(a.Stdout, out.String())
+		return nil
+	}); err != nil {
+		return err
+	}
 	// 未提交时的原因（开关关闭 / 无 git）已由内层输出如实说明，
 	// 这里不再重复——「✓ 已自动提交」文案只留给真实提交
 	// （req:cli-contract#ipc-payload-contract）。
@@ -682,37 +708,48 @@ func (a *App) cmdSpecs(args []string) error {
 	if flags.boolFlag("json") {
 		return a.printJSON(res)
 	}
-	if len(res.Entries) == 0 {
-		fmt.Fprintln(a.Stdout, "没有找到规范文件。")
-		fmt.Fprintf(a.Stdout, "在 %s 下建立 <包>/<层>/index.md。\n", trellis.SpecDir(root, ""))
-		return nil
-	}
-	fmt.Fprintf(a.Stdout, "共 %d 个规范文件\n\n", len(res.Entries))
-	thin := 0
-	for _, e := range res.Entries {
-		marker := "  "
-		if e.IsIndex {
-			marker = "▸ "
+	verbose := flags.boolFlag("verbose")
+	summary := fmt.Sprintf("规范文件：共 %d 个（--verbose 看字节/密度/index refs）", len(res.Entries))
+	// --verbose 是显式要细节的出口，与 --full 同级：落盘摘要会把「我要的细节」换成路径。
+	return a.boundedTextOutput(root, "specs", summary, verbose, func() error {
+		if len(res.Entries) == 0 {
+			fmt.Fprintln(a.Stdout, "没有找到规范文件。")
+			fmt.Fprintf(a.Stdout, "在 %s 下建立 <包>/<层>/index.md。\n", trellis.SpecDir(root, ""))
+			return nil
 		}
-		title := e.Title
-		if title == "" {
-			title = "(无标题)"
-		}
-		fmt.Fprintf(a.Stdout, "%s%-56s %7d %8s  %s\n", marker, e.Path, e.Bytes, specDensityLabel(e.Headings, e.BodyLines), title)
-		if specIsThin(e.Headings, e.BodyLines) {
-			thin++
-		}
-		if len(e.IndexRefs) > 0 {
-			for _, ref := range e.IndexRefs {
-				fmt.Fprintf(a.Stdout, "      └─ %s\n", ref)
+		fmt.Fprintf(a.Stdout, "共 %d 个规范文件\n\n", len(res.Entries))
+		thin := 0
+		for _, e := range res.Entries {
+			marker := "  "
+			if e.IsIndex {
+				marker = "▸ "
+			}
+			title := e.Title
+			if title == "" {
+				title = "(无标题)"
+			}
+			if !verbose {
+				// 默认只列路径 + 标题：字节数、密度与 index 引用是审计信息，
+				// 105 次调用里绝大多数只想确认「有没有这份规范」。
+				fmt.Fprintf(a.Stdout, "%s%s  %s\n", marker, e.Path, title)
+				continue
+			}
+			fmt.Fprintf(a.Stdout, "%s%-56s %7d %8s  %s\n", marker, e.Path, e.Bytes, specDensityLabel(e.Headings, e.BodyLines), title)
+			if specIsThin(e.Headings, e.BodyLines) {
+				thin++
+			}
+			if len(e.IndexRefs) > 0 {
+				for _, ref := range e.IndexRefs {
+					fmt.Fprintf(a.Stdout, "      └─ %s\n", ref)
+				}
 			}
 		}
-	}
-	if thin > 0 {
-		fmt.Fprintf(a.Stdout, "\n%s 个文件的标题多于内容（每个标题不足 %d 行正文）——先合并小节，再考虑补内容。这不是错误，不影响退出码。\n",
-			specThinMark(), specThinMinLines)
-	}
-	return nil
+		if verbose && thin > 0 {
+			fmt.Fprintf(a.Stdout, "\n%s 个文件的标题多于内容（每个标题不足 %d 行正文）——先合并小节，再考虑补内容。这不是错误，不影响退出码。\n",
+				specThinMark(), specThinMinLines)
+		}
+		return nil
+	})
 }
 
 // specThinMinLines 是「标题多、内容薄」的提示阈值：每个标题平均不足这么多行
@@ -754,7 +791,8 @@ func (a *App) specsHelp() {
 选项:
   --package <包名>         只看某个 monorepo 包下的规范
   --check                 改为校验规范文件里的引用是否都存在（req:consistency#spec-ref-check）
-  --verbose               与 --check 同用：逐条列出文档示例与警告级条目
+  --verbose               列表时显示字节数 / 密度 / index refs（默认只列路径 + 标题）；
+                          与 --check 同用时逐条列出文档示例与警告级条目
                           （默认只列真错误，示例只报计数）
   --fix                   自愈机械可判的引用类腐化（index-ref / path-ref / index-orphan）：
                           直接改文件并默认产生独立 commit（chore(spec): 自愈 N 处腐化）；
@@ -767,6 +805,8 @@ func (a *App) specsHelp() {
 --check 有问题时退出码为 1（闸门），--json 与文本两侧退出码相同。
 --fix 结束后按剩余真错误退出（与 --check 同判据）；commit 可用
 spec_check.auto_commit: false 关闭（CI 只报告）。
+列表输出超过 4KB 时全文写入 .specrune/.runtime/reports/，屏幕只留摘要与路径；
+--json 与 --verbose 不受预算限制。
 `)
 }
 

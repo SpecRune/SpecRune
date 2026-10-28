@@ -14,6 +14,7 @@ This is the single definition of the routing table: the `/specrune-start` and
 
 ```bash
 specrune context
+specrune context --mode current   # just the bound task + status
 specrune session log
 specrune context --mode phase
 ```
