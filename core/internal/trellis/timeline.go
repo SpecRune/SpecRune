@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -64,8 +65,8 @@ var (
 func RecentTimeline(repoRoot string, limit int) []TimelineEntry {
 	items := collectTimeline(repoRoot)
 	out := make([]TimelineEntry, 0, len(items))
-	for i := len(items) - 1; i >= 0; i-- {
-		out = append(out, items[i].entry)
+	for _, item := range slices.Backward(items) {
+		out = append(out, item.entry)
 		if limit > 0 && len(out) >= limit {
 			break
 		}

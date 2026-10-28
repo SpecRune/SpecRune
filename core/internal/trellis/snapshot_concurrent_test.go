@@ -32,7 +32,7 @@ func TestHelperProcessSnapshotWriter(t *testing.T) {
 		fmt.Fprintln(os.Stderr, "并发写入者缺少环境变量")
 		os.Exit(2)
 	}
-	for i := 0; i < count; i++ {
+	for i := range count {
 		rec := &SnapshotRecord{
 			Meta: SnapshotMeta{
 				ID:        fmt.Sprintf("%s-%04d", prefix, i),
@@ -58,7 +58,7 @@ func TestSnapshotIndexConcurrentWriters(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, writers)
 	outs := make([]string, writers)
-	for w := 0; w < writers; w++ {
+	for w := range writers {
 		wg.Add(1)
 		go func(w int) {
 			defer wg.Done()
@@ -76,7 +76,7 @@ func TestSnapshotIndexConcurrentWriters(t *testing.T) {
 		}(w)
 	}
 	wg.Wait()
-	for w := 0; w < writers; w++ {
+	for w := range writers {
 		if errs[w] != nil {
 			t.Fatalf("写入者 %d 失败: %v\n%s", w, errs[w], outs[w])
 		}
@@ -103,8 +103,8 @@ func TestSnapshotIndexConcurrentWriters(t *testing.T) {
 		seen[m.ID] = true
 	}
 	var missing []string
-	for w := 0; w < writers; w++ {
-		for i := 0; i < perWriter; i++ {
+	for w := range writers {
+		for i := range perWriter {
 			id := fmt.Sprintf("w%d-%04d", w, i)
 			if !seen[id] {
 				missing = append(missing, id)

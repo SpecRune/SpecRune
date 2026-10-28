@@ -249,7 +249,7 @@ func renderSessionRecord(rec SessionRecord) string {
 // 的碰撞概率极低，但仍做有限次重试而非假设不碰撞。
 func generateSessionRecordID(now time.Time, exists func(string) bool) string {
 	base := now.UTC().Format(sessionRecordIDLayout)
-	for i := 0; i < 64; i++ {
+	for range 64 {
 		id := base + "-" + randomHex(sessionRecordIDHexLen)
 		if exists == nil || !exists(id) {
 			return id
