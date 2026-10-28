@@ -1,6 +1,6 @@
 ---
 name: specrune-before-dev
-description: Load the task's requirements, specs and conventions before writing any code. Use when about to implement, when starting a task's implementation step, or whenever code is touched outside a brainstorm.
+description: Load task requirements, specs and conventions before coding. Use when implementing or touching code outside a brainstorm.
 ---
 
 # specrune-before-dev

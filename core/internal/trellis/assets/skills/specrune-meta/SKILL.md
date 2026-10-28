@@ -1,6 +1,6 @@
 ---
 name: specrune-meta
-description: Understand and customize the SpecRune installation inside a user project — .specrune/ structure, workflow.md, task/spec/workspace systems, platform files (.pi/, .opencode/, .codex/), skills, commands, agents, context injection, and specrune mem. Use when modifying any generated SpecRune file or mechanism.
+description: Understand and customize SpecRune — .specrune/ structure, workflow, tasks, specs, workspace, platform files, skills, commands, agents, injection, and specrune mem. Use when modifying any generated file or mechanism.
 ---
 
 # specrune-meta

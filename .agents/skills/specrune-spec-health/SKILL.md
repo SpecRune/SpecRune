@@ -1,6 +1,6 @@
 ---
 name: specrune-spec-health
-description: On-demand semantic health review of .specrune/spec/ — find contracts stated inconsistently, stale assertions superseded by later decisions, concepts mentioned but never given a page, missing cross-references, and data gaps. Use when the user asks for a spec health check / audit / 规范体检 / 规范健康度检查, before a large spec rewrite, or as a periodic maintenance pass. NOT a CI gate.
+description: On-demand semantic health review of .specrune/spec — contradictions, stale assertions, unpaged concepts, missing cross-refs, data gaps. Use for 规范体检/规范健康度检查, before a rewrite, or periodically. NOT a CI gate.
 ---
 
 # specrune-spec-health

@@ -21,11 +21,11 @@
 
 ## Acceptance Criteria
 
-- [ ] skill 描述总 token ≤600（当前 1,044）。
-- [ ] brainstorm/update-spec 正文各 ≤1,800 tok。
-- [ ] 子代理提示词总 token ≤1,700（当前 2,375）。
-- [ ] 触发词/`NOT for` 边界无丢失；`doctor` 与相关测试全绿。
-- [ ] `go test ./...` 全绿。
+- [x] skill 描述总 token ≤600（当前 1,044）。
+- [x] brainstorm/update-spec 正文各 ≤1,800 tok。
+- [x] 子代理提示词总 token ≤1,700（当前 2,375）。
+- [x] 触发词/`NOT for` 边界无丢失；`doctor` 与相关测试全绿。
+- [x] `go test ./...` 全绿。
 
 ## Out of Scope
 
