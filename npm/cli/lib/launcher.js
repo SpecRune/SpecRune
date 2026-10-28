@@ -40,8 +40,11 @@ const TARGETS = {
     goarch: "arm64",
     binary: "bin/specrune",
   },
+  // 包名用 windows 而不是 win32：npm 会把新包名里的 `win32` 判成垃圾名并回 403
+  // "Package name triggered spam detection"（同 git-cliff 等包的遭遇）。`os` 字段
+  // 反过来必须是 Node 的平台名 win32，两者不是一回事，别顺手统一。
   "win32-x64": {
-    package: "specrune-win32-x64",
+    package: "specrune-windows-x64",
     os: "win32",
     cpu: "x64",
     goos: "windows",
@@ -49,7 +52,7 @@ const TARGETS = {
     binary: "bin/specrune.exe",
   },
   "win32-arm64": {
-    package: "specrune-win32-arm64",
+    package: "specrune-windows-arm64",
     os: "win32",
     cpu: "arm64",
     goos: "windows",
