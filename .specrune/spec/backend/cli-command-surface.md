@@ -30,9 +30,9 @@
 |---|---|
 | 强制方式 | 靠作者记得在 `boolFlag("json")` 分支里 `return` |
 | 例外机制 | 无。`ui/env.go` 不知道 `--json` 存在 |
-| 覆盖 | `json_style_test.go` 的 `jsonCheckpoints` 表：**34 处 `boolFlag("json")` = 31 处出口检查点 + 3 处非出口读法**，表驱动逐条真跑命令，断言 stdout / stderr 的**实际字节**里没有 `\x1b`，且 stdout **恰好是一个 JSON 值** |
+| 覆盖 | `json_style_test.go` 的 `jsonCheckpoints` 表：**37 处 `boolFlag("json")` = 34 处出口检查点 + 3 处非出口读法**，表驱动逐条真跑命令，断言 stdout / stderr 的**实际字节**里没有 `\x1b`，且 stdout **恰好是一个 JSON 值** |
 | 表与代码的分叉 | `TestJSONCheckpointTableMatchesSource` 用 **AST** 扫生产源码与表**双向**比对：源码多一处、表多一行、`kind` 不同，各自报错。调用点不落在任何具名函数内时**报错而不是跳过**——跳过等于开后门 |
-| **绕过 `boolFlag` 碰 `bools["json"]`** | **报错，且不计进 34**。直读只认裸 `--json`，而 `boolFlag` 另认 `--json=true/yes/1/on`，带值形态会被**静默**忽略、命令退回文本路径——消费方不报错，只解析失败。读与写分开报错（写 `bools["json"] = true` 是伪造标志，因果相反）。**只认字符串字面量下标 `"json"`**：变量下标与非 `"json"` 字面量（如 `task.go` 的 `flags.bools["note"]`）**不得**误报——门禁变成噪音源就会被忽略 |
+| **绕过 `boolFlag` 碰 `bools["json"]`** | **报错，且不计进 37**。直读只认裸 `--json`，而 `boolFlag` 另认 `--json=true/yes/1/on`，带值形态会被**静默**忽略、命令退回文本路径——消费方不报错，只解析失败。读与写分开报错（写 `bools["json"] = true` 是伪造标志，因果相反）。**只认字符串字面量下标 `"json"`**：变量下标与非 `"json"` 字面量（如 `task.go` 的 `flags.bools["note"]`）**不得**误报——门禁变成噪音源就会被忽略 |
 | 唯一兜底 | `App.ui()` / `App.uiErr()` 惰性构建（`core/internal/cli/cli.go` / `:49`） |
 
 3 处非出口读法：`cmdContext` 把 json 传给 `localSessionContext`、`cmdInit` 的
@@ -58,6 +58,21 @@
 `parseArgs` 调用，声明 `"json"` 的外层函数必须有 `boolFlag("json")` /
 `flag("json")` 读点（同函数而非同文件）；flags 原样下传的路由器（现仅 `cmdMem`）
 进 `jsonPassThroughDeclarations` 具名豁免。
+
+---
+
+## 输出体积与 brief 默认 {#output-budget-discipline}
+
+检索/列表类命令默认给 brief 视图；完整视图用显式出口：
+
+| 命令 | 默认 | 完整出口 | 说明 |
+|---|---|---|---|
+| `mem search` | 最多 3 个会话、每会话 1 条 ≤200 rune 摘录 | `--full` | `--json` 载荷不变 |
+| `task list` | 活跃任务，最多 20 行；空清单告警合并为一行计数 | `--all` | `--all` 含归档并逐条告警 |
+| `specs` | 路径 + 标题 | `--verbose` | 含字节/密度/index refs |
+| `context` | 既有模式字节稳定 | `--mode current` | 只打当前任务 + 状态 |
+
+**4KB 预算**：上述非 `context compile` 命令的文本输出超过 4096 字节时，全文原子写入 `.specrune/.runtime/reports/<command>-<UTC 时间戳>.txt`，stdout 只留摘要与路径；`--json`、`--full`、`--all`、`--verbose` 是显式完整出口，绕过预算。落盘失败退化为直接输出全文并在 stderr 告警；非 SpecRune 目录不创建 `.specrune/`。退出码与输出形态无关（req:cli-contract#house-rule-exit-code）。
 
 ---
 
@@ -334,7 +349,7 @@ if flags.boolFlag("json") {
 | `boolFlags` 漏声明的后果 | 未声明的 `--x` 会吃掉下一个 token（**已知行为**，测试要锁住它） |
 | `raw` vs `flag` | `--note=""` 与未传 `--note` 的行为差异 |
 | 退出码与形态无关 | 凡有 `--json` 的命令，两侧退出码必须相同 |
-| `--json` 输出零 ANSI | 34 处 token 逐条真跑命令，断言实际字节里没有 `\x1b` 且 stdout 恰好一个 JSON 值。**前提是强推 styled 档**，否则断言恒真（见 [testing-guidelines.md](./testing-guidelines.md)） |
+| `--json` 输出零 ANSI | 37 处 token 逐条真跑命令，断言实际字节里没有 `\x1b` 且 stdout 恰好一个 JSON 值。**前提是强推 styled 档**，否则断言恒真（见 [testing-guidelines.md](./testing-guidelines.md)） |
 
 ---
 

@@ -162,6 +162,10 @@ type materialized struct {
 	// Warning 非空时由父循环并入 res.Warnings——notice 的可见性必须保留（fail-visible），
 	// 但绝不顶穿 max_total_bytes（req:backend/injection-chain#byte-budget-table 的硬顶契约）。
 	Warning string
+	// BudgetDrop 表示这条候选是被**总预算**挡下的，而不是路径写错、文件读不到或二进制内容。
+	// 两种故障的处方相反：前者该加 --budget 或精简清单，后者该修清单。逐条比 Reason 文案
+	// 可靠——文案会随改写漂移，而这条事实在裁决发生处是已知的。
+	BudgetDrop bool
 }
 
 // CompileParams 是上下文编译的输入。
@@ -193,6 +197,11 @@ type CompileResult struct {
 
 	Bytes  int
 	Budget int
+
+	// BudgetDrops 是因总预算未交付的条目数（含 research 导航的预算遗漏）。
+	// 与 len(Dropped) 不同：后者还含路径写错、读取失败、二进制等非预算原因。
+	// `context compile --budget` 用它决定是否向 stderr 告警，因此不能靠 Reason 文案反推。
+	BudgetDrops int
 
 	Entries []SnapshotEntry
 	Dropped []DroppedEntry
@@ -330,13 +339,14 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 				priority[name] = true
 			}
 		}
-		block, entries, dropped, warnings, nerr := compileResearchNavigation(repoRoot, priority, maxTotal)
+		block, entries, dropped, warnings, omitted, nerr := compileResearchNavigation(repoRoot, priority, maxTotal)
 		if nerr != nil {
 			return nil, nerr
 		}
 		researchParts = []string{block}
 		res.Entries, res.Dropped = entries, dropped
 		res.Warnings = append(res.Warnings, warnings...)
+		res.BudgetDrops += omitted
 	} else if taskDir != "" {
 		// 告警必须收下：丢弃它们，子代理只会以为自己拿到了完整的规范上下文。
 		manifestEntries, warns := readManifest(repoRoot, taskDir, agent)
@@ -379,6 +389,9 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 			continue
 		}
 		for _, m := range items {
+			if m.BudgetDrop {
+				res.BudgetDrops++
+			}
 			if !m.Inlined {
 				// 二进制或预算耗尽：块进了 prompt（作索引/说明行），但不含正文。
 				res.Dropped = append(res.Dropped, DroppedEntry{
@@ -799,6 +812,7 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 				Inlined:    false,
 				DropReason: c.Reason + "（二进制文件，未内联；预算已耗尽，索引行亦未注入）",
 				Warning:    fmt.Sprintf("二进制文件索引行因注入预算耗尽未写入块内: %s", c.Rel),
+				BudgetDrop: true,
 			}
 		}
 		budget.Add(len(block) + blockSep)
@@ -837,6 +851,7 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 				Inlined:    false,
 				DropReason: c.Reason + "（总预算已耗尽，索引行亦未注入）",
 				Warning:    fmt.Sprintf("候选因注入预算耗尽被淘汰，索引行亦未能写入块内: %s", c.Rel),
+				BudgetDrop: true,
 			}
 		}
 		budget.Add(len(noticeBlock) + blockSep)
@@ -848,6 +863,7 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 			Truncated:  true,
 			Inlined:    false,
 			DropReason: c.Reason + "（总预算已耗尽，仅保留索引行）",
+			BudgetDrop: true,
 		}
 	}
 	budget.Add(len(block) + blockSep)
@@ -899,6 +915,7 @@ func materializeDirectory(repoRoot string, c candidate, budget *Budget, maxFile,
 				Inlined:    false,
 				DropReason: verdict,
 				Warning:    fmt.Sprintf("目录 %s 的超限截断裁决因注入预算耗尽未写入块内", c.Rel),
+				BudgetDrop: true,
 			})
 		}
 		mds = mds[:maxDirectoryFiles]

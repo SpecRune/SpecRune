@@ -132,9 +132,9 @@ func TestValidateProject_SurfacesReachabilityEndToEnd(t *testing.T) {
 			// 三块的内容一起换掉：base 与 inline 两个 Phase 2 块都要处理，
 			// 否则 inline 块的引用仍然兜住（正是 C5 修过的那处偶然耦合）。
 			workflow: strings.NewReplacer(
-				"Step 2.1 — load the specrune-before-dev skill, then dispatch the specrune-implement",
+				"Step 2.1 load specrune-before-dev, dispatch specrune-implement; if its context",
 				"Do the work yourself.",
-				"Step 2.2 dispatch the specrune-check agent and fix what it finds.",
+				"Step 2.2 dispatch specrune-check and fix what it finds.",
 				"Then check it yourself.",
 				"do steps 2.1 and 2.2 yourself",
 				"do the work yourself",
@@ -511,7 +511,7 @@ func TestCitesStepRecognizesEveryCitationForm(t *testing.T) {
 func TestCitationFormsSurviveWithoutTheRescuingBlock(t *testing.T) {
 	text := strings.Replace(
 		DefaultWorkflowMD(),
-		"Step 2.2 dispatch the specrune-check agent and fix what it finds.",
+		"Step 2.2 dispatch specrune-check and fix what it finds.",
 		"Do the check pass yourself; no sub-agent.",
 		1)
 	if strings.Contains(text, "Step 2.2") {

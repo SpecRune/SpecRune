@@ -9,10 +9,10 @@
 
 ### 命令面 {#check-command-surface}
 
-`specrune specs --check [--package PKG] [--json]` / `specrune specs --fix [--package PKG]`
+`specrune specs --check [--package PKG] [--verbose] [--json]` / `specrune specs --fix [--package PKG]`
 
 - **进程内实现**：检查无状态、纯只读、面向 CI，直接调进程内实现，无跨进程方法面（req:architecture#daemon-rpc-retired 已标废弃）。
-- 退出码：发现**真错误**（`index-ref` / `path-ref` / `anchor-ref` / `index-orphan` / `assertion`）= 1；干净 = 0；用法错误 = 2（既有约定）。`path-example` 是归类的文档示例，**不计入退出码**（req:consistency#example-classification-exit-code）——「分类」而不是「隐藏」。
+- 退出码：发现**真错误**（`index-ref` / `path-ref` / `anchor-ref` / `index-orphan` / `assertion`）= 1；干净 = 0；用法错误 = 2（既有约定）。`path-example` 是归类的文档示例，**不计入退出码**（req:consistency#example-classification-exit-code）——「分类」而不是「隐藏」。默认只报计数，`--verbose` 逐条输出；`--json` 始终包含全部条目。
 - `--json`：单行 JSON `{"problems": [...]}`，每项含
   `specPath / line / kind / ref / message`；无问题时 `problems` 为空数组。
 - `--fix` 是检查的**修复侧**（`trellis/specfix.go` 的 `RunSpecFix`），只修机械可判的三类：
@@ -34,7 +34,7 @@
 |---|---|---|
 | `index-ref` | index.md「Guidelines Index」表内链接（既有 IndexRefs 解析） | 目标文件必须存在 |
 | `path-ref` | 正文反引号 token 与行内 markdown 链接中形如仓库路径者 | 按「规格所在目录 → 仓库根 → `core/` → `core/internal/` → `.specrune/`」顺序解析，全部未命中**且不满足 req:consistency#example-classification-exit-code 分类判据**才记悬空；任务标准工件名（`prd.md`、`design.md`、`implement.md`、`implement.jsonl`、`check.jsonl`、`task.json`）按「任意任务中存在」解析，**活跃任务与归档任务都算**（归档在 `tasks/archive/<YYYY-MM>/<任务>/`，比活跃任务深两级） |
-| `path-example` | 同上，但**解析不出是应该的**（占位模式、机器本地路径、Go 包路径、行号锚点、运行期产物目录） | 分类判据见 req:consistency#example-classification-exit-code；照样逐条输出，**不计入退出码** |
+| `path-example` | 同上，但**解析不出是应该的**（占位模式、机器本地路径、Go 包路径、行号锚点、运行期产物目录） | 分类判据见 req:consistency#example-classification-exit-code；默认只报计数，`--verbose` 逐条输出（`--json` 始终包含），**不计入退出码** |
 | `anchor-ref` | 正文与 Go 注释里的显式标记 `req:<file>#<slug>`；历史写法 `req:<layer>/<file>#<slug>` | 不带层前缀的命中 `spec/<file>.md`（散文在根目录）；带层前缀的先找 `spec/<layer>/<file>.md`，再找同层 `<stem>-*.md`，最后回退 `spec/<file>.md` |
 | `index-orphan` | 某层 `index.md` 的文件清单（Guidelines Index / `文件清单` 表）未收录的**本层直接子 `.md`** | 文件存在但无人收录（孤儿）；只判直接子文件、只判**已有清单**的层（req:consistency#index-orphan） |
 | `anchor-duplicate` | 同一文件里同一 `{#slug}` 在**标题行**上被声明两次以上 | 真错误；报第二次及以后的位置，`message` 给首次声明行号（req:consistency#anchor-duplicate） |
@@ -124,8 +124,8 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 （`~/.local/share/opencode`）、协议片段（`</workflow-state>`）。这些解析不出是**应该**的。
 按已测比例，悬空清单里约 57% 是这类误报——门禁恒红，于是「恒红的测试会训练所有人忽略它」。
 
-**决定：分两类。** 满足下列五条判据之一的 token 归为 `path-example`：它**照样逐条输出**
-（`kind` 字段与文本行都带 `path-example`），但**不计入退出码**——退出码只由真错误决定。
+**决定：分两类。** 满足下列五条判据之一的 token 归为 `path-example`：它**默认只报计数**；
+`--verbose` 逐条输出（`kind` 字段与文本行都带 `path-example`），`--json` 始终包含；**不计入退出码**——退出码只由真错误决定。
 
 | # | 判据 | 反例（必须仍报为真错误） |
 |---|---|---|
@@ -141,8 +141,11 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 
 **已知并接受的代价**：退出码转绿后，「靠 spec check 发现文档里写错的示例路径名」这条
 能力消失，只能靠人读输出。选另一条路（静默跳过）会让它消失得更彻底——连输出都没有。
-因此**输出必须继续列出这些示例**：文本模式给出「共 N 个问题：真错误 X、文档示例 Y」
-的汇总，`--json` 的 `problems` 数组同样包含它们。
+因此**示例必须仍然可审计**：文本模式默认给出「文档示例 N 条（--verbose 逐条查看）」
+的计数，`--verbose` 逐条列出，`--json` 的 `problems` 数组始终包含它们。
+
+守护：`TestSpecsCheckDefaultOutputIsCompact` 钉住默认 ≤300 B、示例计数与 `--verbose` 提示；
+`TestSpecsCheckExamplesStayVisibleViaVerbose` 钉住真错误可见、`--verbose` 全量与退出码。
 
 #### 判据⑤：运行期产物目录
 

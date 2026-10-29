@@ -33,6 +33,7 @@
 .specrune/tasks/archive/<YYYY-MM>/...     归档
 .specrune/sessions/<id>.md                逐会话权威记录
 .specrune/.runtime/sessions/<key>.json    会话级活跃任务指针
+.specrune/.runtime/reports/<cmd>-<ts>.txt 超预算输出全文（可删，自动重建）
 .specrune/.state/                         自有命名空间（快照等，见 req:backend/disk-format#snapshot）
 ```
 
@@ -46,6 +47,11 @@ journal 被保留时，整个工作区保留不删并如实报告。`init` 与 `
 **两个自写命名空间**：`.state/`（快照、装配清单）与 `.runtime/`（会话指针）。运行期
 只认 `.specrune` 根，不再识别 `.trellis`（req:engineering#metadata-root-rename）；旧树仅由
 `import` 一次性识别并迁移（req:engineering#import-unified-migration、req:sessions-memory#journal-to-session-conversion）。
+
+**输出报告是 `.runtime/` 的一次性产物**：检索/列表类命令的文本输出超过 4KB 时，
+全文原子写入 `.runtime/reports/<command>-<UTC 时间戳>.txt`，stdout 只留摘要与路径；
+`--json` 与 `--full` 绕过预算；`task list --all` 与 `specs --verbose` 是显式展开出口，同样绕过。
+目录可整删、自动重建，不进受管清单，也没有读取方依赖。
 
 **会话读侧只认记录**：工作区目录在 `import` 之后不再存在（其 journal 已被转换为
 `.specrune/sessions/<id>.md`）；`collectTimeline` 按 `created` 稳定排序投影 `#N`，legacy

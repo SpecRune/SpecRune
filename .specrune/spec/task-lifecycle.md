@@ -274,9 +274,10 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 - **CLI 契约变更**：`--json` 输出的字段 `cleared`（bool）改名为 `completed`（bool），
   语义随之反转——`false` 现在表示「没有活跃任务可标记」而非「没有清掉指针」。
   字段**没有**被删或新增（`previousRef` / `warnings` 不变），但取值含义变了，
-  消费该输出的脚本需同步。人读文案同步改写，并**明说绑定保留**
-  （`已标记完成：<ref>（绑定保留，收尾用 specrune task archive）`）——
-  文案若仍说「已清除」会让人以为可以跳过 archive。
+  消费该输出的脚本需同步。默认人读文案压成一行 `已标记完成：<ref>`；
+  「绑定保留，收尾用 specrune task archive」的提示移到 `--verbose` 与 `task help`，
+  但**行为不变**——指针仍保留，Phase 3 仍以 `task archive` 收尾。文案不得说「已清除」：
+  默认行的省略不等于指针被清，说反了会让人跳过 archive。
 
 **首次完成日期不可变**
 

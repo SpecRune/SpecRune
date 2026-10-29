@@ -16,14 +16,14 @@
 
 ```go
 // trellis/sessionctx.go
-type SessionBuildOptions struct{ SkipGit bool }                     // :149
+type SessionBuildOptions struct{ SkipGit bool }                     // :162
 func BuildSessionContext(repoRoot, contextKey string,
-    opts SessionBuildOptions) (*SessionContext, error)              // :165
-func RenderSessionText(ctx *SessionContext, cfg *Config) string     // :251
-func RenderSessionStable(ctx *SessionContext, cfg *Config) string   // :273
-func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string // :289
+    opts SessionBuildOptions) (*SessionContext, error)              // :178
+func RenderSessionText(ctx *SessionContext, cfg *Config) string     // :264
+func RenderSessionStable(ctx *SessionContext, cfg *Config) string   // :286
+func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string // :305
 func RenderRecordModeText(ctx *SessionContext,
-    statuses map[string]string) string                              // :497
+    statuses map[string]string) string                              // :633
 
 // trellis/context.go
 const InjectionSentinel = "<!-- trellis-hook-injected -->"          // :217
@@ -103,43 +103,49 @@ func ValidateWorkflow(w *Workflow) []string                         // :526
 **default（`RenderSessionText`，`core/internal/trellis/sessionctx.go`）**：
 
 ```
-SESSION CONTEXT          ← sessionHeader(:302)
-## DEVELOPER             ← appendDeveloperSection(:313)
+SESSION CONTEXT          ← sessionHeader(:317)
+## DEVELOPER             ← appendDeveloperSection(:328)
 ## GIT STATUS            ┐
 ## RECENT COMMITS        ┘ appendGitSection —— 根 + 每个包各一份
 ## CURRENT TASK
 ## ACTIVE TASKS
 ## MY TASKS
 ## PACKAGES              ← 非空才追加
-## PATHS                 ← appendPathsSection(:448)
+## PATHS                 ← appendPathsSection(:584)
 ```
 
-**stable（`RenderSessionStable`，`:273`）**：
+**stable（`RenderSessionStable`，`:286`）**：
 
 ```
 SESSION CONTEXT (STABLE)
 ## DEVELOPER
 ## PACKAGES              ← 非空才追加
-## RECENT SESSIONS       ← appendTimelineSection(:434)，无条目整段省略(:435)
+## RECENT SESSIONS       ← appendTimelineSection(:566)，无条目整段省略(:567)
                           （数据源：逐会话记录 `.specrune/sessions/<id>.md` 单代，
                             req:sessions-memory#read-side-single-generation）
 ## PATHS
 ```
 
-**volatile（`RenderSessionVolatile`，`:289`）**：
+**volatile（`RenderSessionVolatile`，`:305`）**：
 
 ```
 SESSION CONTEXT (VOLATILE)
-## GIT STATUS / ## RECENT COMMITS
-## CURRENT TASK
-## ACTIVE TASKS
-## MY TASKS
-========================================   ← 收尾分隔线(:298)
+## GIT STATUS            ← appendGitStatusSection：branch + 变更数；脏时最多 5 条改动，
+                          不列 ## RECENT COMMITS（会话内基本不变，逐轮重发是浪费）
+## CURRENT TASK          ← Description 截断到 200 字符（rune，UTF-8 安全；仅 volatile，
+                          default 保留全文——截断写在 volatile 的渲染分支里，不是共享段函数）
+## TASKS                 ← ACTIVE / MY TASKS 合并：本人任务行尾 `@me`，
+                          最多 10 条，超出 `...N more`；空状态一行
+========================================   ← 收尾分隔线(:313)
 ```
+
+**volatile 刻意比 default 短**：default 是会话启动快照（与上游逐字对齐），volatile 是每轮
+都付的增量。两者的差异是预算决定，不是格式漂移——最近提交在 volatile 整段不出现，
+任务清单也只列一遍。
 
 ### 三条不可调换的顺序纪律
 
-1. **`DEVELOPER` 缺失即整块截断**（default `:253` / stable `:275`）。它是权威身份段，缺失时
+1. **`DEVELOPER` 缺失即整块截断**（default `:266` / stable `:288`）。它是权威身份段，缺失时
    继续渲染后面的块等于把没有主人的上下文塞给模型。`RenderSessionVolatile` **不含**它——
    身份已给过。
 2. **`RECENT SESSIONS` 只在 stable 段**：记录**会话中途永不变**（在收尾写一次），符合 stable
@@ -177,7 +183,7 @@ git，采了也是白采。
 | 快照索引保留上限 | **50** | `core/internal/trellis/snapshot.go` |
 | 磁盘快照文件保留上限 | **50** | `core/internal/trellis/snapshot.go` |
 | 逐轮注入体量测试闸门 | **15360** | `core/internal/trellis/injection_invariants_test.go` |
-| git 最近提交条数 | **5** | `core/internal/trellis/sessionctx.go`（根）/ `:78`（包） |
+| git 最近提交条数 | **5**（仅 default / record 渲染；volatile 不列） | `core/internal/trellis/sessionctx.go`（根）/ `:78`（包） |
 
 **闸门与实测差一个数量级**。这不是「可以放心放大」，而是说明**回归会立刻被测试抓住**。放大预算
 前先想清楚：是内容变多了，还是「以防万一」预留的？后者会永久抬高中位数 prompt 的字节数。
@@ -459,7 +465,8 @@ block = "<!-- trellis-hook-injected -->\n" + block
 | 测试 | 断言点 | 文件 |
 |---|---|---|
 | 注入体量闸门 | stable+volatile 合计 ≤ **15360** 字节 | `core/internal/trellis/injection_invariants_test.go` |
-| stable 不含 volatile | `RenderSessionStable` 输出**不含** `GIT STATUS` / `MY TASKS` | `sessionctx_render_test.go` |
+| 逐轮瘦身预算 | volatile + 面包屑 ≤ 720 B（no_task）/ ≤ 1260 B（有任务），按 3.6 字符/token 折算 | `core/internal/trellis/sessionctx_budget_test.go` |
+| stable 不含 volatile | `RenderSessionStable` 输出**不含** `GIT STATUS` / `## TASKS` | `sessionctx_render_test.go` |
 | volatile 不重复身份 | `RenderSessionVolatile` 输出**不含** `DEVELOPER` / `RECENT SESSIONS` | `sessionctx_render_test.go` |
 | 前缀缓存 | stable 段在两轮之间**逐字节相同** | `core/internal/trellis/injection_invariants_test.go` |
 | 注入哨兵契约 | 注入块**恰好一处** `InjectionSentinel` | `injection_host_contract_test.go` |

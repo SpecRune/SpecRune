@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"specrune/internal/ipc"
@@ -65,8 +66,17 @@ func (a *App) cmdContext(args []string) error {
 	if !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	_, werr := fmt.Fprint(a.Stdout, text)
-	return werr
+	printText := func() error {
+		_, werr := fmt.Fprint(a.Stdout, text)
+		return werr
+	}
+	// stable / volatile / split 是逐轮注入的字节面（req:injection-runtime#opencode-rpc-injection）：
+	// 超过 4KB 也不能换成「摘要 + 报告路径」，否则注入格式就变了。
+	// 其余 mode 是给人/agent 的一次性查询，套用通用输出预算。
+	if mode == "stable" || mode == "volatile" || mode == "split" {
+		return printText()
+	}
+	return a.boundedTextOutput(root, "context "+mode, fmt.Sprintf("context --mode %s：输出超过 %d 字节", mode, outputBudgetBytes), false, printText)
 }
 
 // contextHelp 打印 context 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
@@ -79,6 +89,7 @@ func (a *App) contextHelp() {
 
 模式（--mode，缺省 default）:
   default                  会话启动上下文：身份、仓库、当前任务
+  current                  只输出当前任务 + 状态（不采集 git、不列任务树）
   stable                   仅会话内不变项（身份/包/路径），供 systemPrompt 注入
   volatile                 仅易变项（git/任务），供逐轮增量注入
   split                    stable + volatile 两段分列（宿主逐轮注入用；一次构建两段渲染）
@@ -94,6 +105,8 @@ func (a *App) contextHelp() {
                            没有任务时 research 输出规范目录树概览，implement/check 报错
     --package <pkg,...>    优先装配的包（逗号分隔，仅 research 生效）
     --context-key <key>    显式指定会话身份
+    --budget <bytes>       总注入预算（字节），覆盖 context_injection.max_total_bytes
+                           触顶或因此丢条目时在 stderr 告警；stdout 契约不变
 
 通用参数:
   --repo <路径>            指定仓库根（默认从当前目录向上寻找）
@@ -110,7 +123,8 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 	// 只有「渲染稳定段且不要完整 JSON」才跳过 git 采集（req:injection-chain#injection-pipeline-hard-constraints：
 	// 易变内容禁入稳定段，而 git 是构建阶段最贵的一步）。JSON 路径要的是完整快照，
 	// 缺 git 会让 `--json` 与真实仓库状态不符——那是数据错误，不是省时间。
-	skipGit := mode == "stable" && !wantJSON
+	// current 同理：它只回答「我在哪个任务上」，git 是纯浪费。
+	skipGit := (mode == "stable" || mode == "current") && !wantJSON
 	ctx, err := trellis.BuildSessionContext(root, contextKey, trellis.SessionBuildOptions{SkipGit: skipGit})
 	if err != nil {
 		return err
@@ -169,6 +183,12 @@ var sessionModes = []struct {
 }{
 	{sessionModeDefault, func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, _, _ string) error {
 		res.Text = trellis.RenderSessionText(ctx, cfg)
+		return nil
+	}},
+	{"current", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, _ *trellis.Config, _, _ string) error {
+		// 「我在哪」的最小答案：当前任务 + 状态。不渲染 git、包与任务树，
+		// 也不构建逐轮注入面——给只要一句定位的 agent 用（PRD R4）。
+		res.Text = trellis.RenderSessionCurrent(ctx)
 		return nil
 	}},
 	{"stable", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, _, _ string) error {
@@ -262,12 +282,16 @@ func renderSessionMode(res *ipc.SessionContextResult, ctx *trellis.SessionContex
 func (a *App) cmdContextCompile(flags *argSet) error {
 	role := strings.TrimSpace(flags.flag("role"))
 	if role == "" {
-		return usagef("用法: specrune context compile --role implement|check|research [--task <ref>] [--context-key <key>] [--package <pkg,...>]")
+		return usagef("用法: specrune context compile --role implement|check|research [--task <ref>] [--context-key <key>] [--package <pkg,...>] [--budget <bytes>]")
 	}
 	switch role {
 	case "implement", "check", "research":
 	default:
 		return usagef("--role 只能是 implement / check / research，收到 %q", role)
+	}
+	budget, err := parseByteBudgetFlag(flags)
+	if err != nil {
+		return err
 	}
 	root, err := a.requireRepo(flags)
 	if err != nil {
@@ -280,10 +304,16 @@ func (a *App) cmdContextCompile(flags *argSet) error {
 
 	// --package（req:injection-chain#research-package-priority）与 dispatch --package 同 flag 同语义：两本账对称传参。
 	// 只在 research 角色生效，其他角色忽略。
-	out, err := a.compileContext(root, role, flags.flag("task"), contextKey,
-		splitPackageFlag(flags.flag("package")))
+	out, res, err := a.compileContext(root, role, flags.flag("task"), contextKey,
+		splitPackageFlag(flags.flag("package")), budget)
 	if err != nil {
 		return err
+	}
+	// 预算诊断走 stderr，且**不**进 stdout 的单行 JSON：stdout 是扩展逐行解析的机器契约
+	// （四键 role/task/context/snapshotId + 可选 warnings），加键等于改契约。写 stderr 失败
+	// 不能翻转退出码——诊断是旁路，不是执行结果。
+	if warn := compileBudgetWarning(res); warn != "" {
+		_, _ = fmt.Fprintln(a.Stderr, warn)
 	}
 	enc, merr := json.Marshal(out)
 	if merr != nil {
@@ -293,12 +323,52 @@ func (a *App) cmdContextCompile(flags *argSet) error {
 	return werr
 }
 
+// parseByteBudgetFlag 解析 `--budget <bytes>`。未传返回 0，表示沿用配置的
+// `context_injection.max_total_bytes`（trellis.CompileParams.Budget 的 0 = 默认约定）。
+func parseByteBudgetFlag(flags *argSet) (int, error) {
+	raw, present := flags.raw("budget")
+	if !present {
+		// 裸 `--budget`（后面跟着另一个选项或到末尾）落在 bools：没给取值是调用方的错，
+		// 不该静默退回配置默认值——那会让「我调了预算」与「没调」在结果上完全同形。
+		if flags.bools["budget"] {
+			return 0, usagef("--budget 需要正整数（字节），例如 --budget 65536")
+		}
+		return 0, nil
+	}
+	n, aerr := strconv.Atoi(strings.TrimSpace(raw))
+	if aerr != nil || n <= 0 {
+		return 0, usagef("--budget 需要正整数（字节），收到 %q", raw)
+	}
+	return n, nil
+}
+
+// compileBudgetWarning 生成超预算诊断。只在「已触顶」或「有条目因预算未交付」时返回
+// 非空文案——预算充裕的正常编译一行不写，否则每轮派发的 stderr 都是噪声，告警会被习惯性忽略。
+func compileBudgetWarning(res *ipc.CompileResult) string {
+	if res == nil || res.Budget <= 0 {
+		return ""
+	}
+	if res.Bytes < res.Budget && res.BudgetDrops == 0 {
+		return ""
+	}
+	// research 走导航而非 jsonl 清单：给它「精简 research.jsonl」的建议是错的处方。
+	if res.Agent == "research" {
+		return fmt.Sprintf(
+			"context compile: 规范导航 %d 字节 / 预算 %d 字节，%d 条导航因总预算未注入。要收全导航，用更大的 --budget 重跑。",
+			res.Bytes, res.Budget, res.BudgetDrops)
+	}
+	return fmt.Sprintf(
+		"context compile: 注入块 %d 字节 / 预算 %d 字节，%d 条因总预算未注入。要收全上下文，精简 .specrune/tasks/<task>/%s.jsonl 的条目，或用更大的 --budget 重跑。",
+		res.Bytes, res.Budget, res.BudgetDrops, res.Agent)
+}
+
 // compileContext 取一份编译后的子代理上下文：进程内直调，
-// 快照由数据层 CompileContext 自己落盘。
-func (a *App) compileContext(root, role, taskRef, contextKey string, priority []string) (*ipc.ContextCompileOut, error) {
+// 快照由数据层 CompileContext 自己落盘。返回值里的 res 供调用方做预算诊断
+// （--budget 告警），不进 stdout 契约。
+func (a *App) compileContext(root, role, taskRef, contextKey string, priority []string, budget int) (*ipc.ContextCompileOut, *ipc.CompileResult, error) {
 	var res ipc.CompileResult
-	if err := localContextCompile(root, role, taskRef, contextKey, priority, &res); err != nil {
-		return nil, err
+	if err := localContextCompile(root, role, taskRef, contextKey, priority, budget, &res); err != nil {
+		return nil, nil, err
 	}
 	return &ipc.ContextCompileOut{
 		Role:       res.Agent,
@@ -306,14 +376,16 @@ func (a *App) compileContext(root, role, taskRef, contextKey string, priority []
 		Context:    res.Block,
 		SnapshotID: res.SnapshotID,
 		Warnings:   res.Warnings,
-	}, nil
+	}, &res, nil
 }
 
 // localContextCompile 是 compileContext 的进程内兜底路径。
-func localContextCompile(root, role, taskRef, contextKey string, priority []string, res *ipc.CompileResult) error {
+func localContextCompile(root, role, taskRef, contextKey string, priority []string, budget int, res *ipc.CompileResult) error {
 	compiled, err := trellis.CompileContext(trellis.CompileParams{
 		RepoRoot: root, TaskRef: taskRef, Agent: role, ContextKey: contextKey,
 		PriorityPkgs: priority,
+		// budget 为 0 时 CompileContext 用配置的 max_total_bytes；非 0 则整体覆盖。
+		Budget: budget,
 	})
 	if err != nil {
 		return err
@@ -329,6 +401,7 @@ func localContextCompile(root, role, taskRef, contextKey string, priority []stri
 	res.Agent = compiled.Agent
 	res.Bytes = compiled.Bytes
 	res.Budget = compiled.Budget
+	res.BudgetDrops = compiled.BudgetDrops
 	res.Entries = compiled.Entries
 	res.Dropped = compiled.Dropped
 	res.Stable = compiled.Stable
@@ -350,8 +423,8 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 	//
 	// 但**只有真错误计入退出码**（req:consistency#example-classification-exit-code）：path-example 是被归类的文档示例
 	// （占位模式、机器本地路径、Go 包路径、已核对过的行号锚点、尚未被创建的
-	// 运行期产物目录），解析不出是应该的。它们照样逐条输出——「已分类」一旦
-	// 退化成「已隐藏」，连审计都做不了。
+	// 运行期产物目录），解析不出是应该的。默认只列真错误、示例只报计数——
+	// 逐轮注入里 1.4 KB 的清单收益是负的；`--verbose` 保留全量供审计。
 	real := 0
 	for _, p := range problems {
 		if !trellis.IsExampleRef(p) {
@@ -388,27 +461,53 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 		}
 		return nil
 	}
-	for _, p := range problems {
-		fmt.Fprintf(a.Stdout, "%s", p.SpecPath)
-		if p.Line > 0 {
-			fmt.Fprintf(a.Stdout, ":L%d", p.Line)
+	// --verbose 保留旧的全量清单（含文档示例与警告级条目）；默认只列真错误。
+	// 与 `specs` 列表同理：显式要审计细节时不受输出预算限制。
+	verbose := flags.boolFlag("verbose")
+	summary := fmt.Sprintf("specs --check：共 %d 个问题（真错误 %d）", len(problems), real)
+	return a.boundedTextOutput(root, "specs check", summary, verbose, func() error {
+		for _, p := range problems {
+			if !verbose && trellis.IsExampleRef(p) {
+				continue
+			}
+			fmt.Fprintf(a.Stdout, "%s", p.SpecPath)
+			if p.Line > 0 {
+				fmt.Fprintf(a.Stdout, ":L%d", p.Line)
+			}
+			fmt.Fprintf(a.Stdout, "  [%s] %s  %s\n", p.Kind, p.Ref, p.Message)
 		}
-		fmt.Fprintf(a.Stdout, "  [%s] %s  %s\n", p.Kind, p.Ref, p.Message)
-	}
-	if len(problems) > 0 {
-		fmt.Fprintf(a.Stdout, "\n共 %d 个问题：真错误 %d（其中断言判假 %d）、文档示例 %d。\n",
-			len(problems), real, assertFalse, examples)
-		if real == 0 {
-			fmt.Fprintln(a.Stdout, "不计退出码的条目已逐条列在上面（文档示例 req:consistency#example-classification-exit-code / 退役预算 req:spec-health#retired-budget），请人眼扫一遍。")
-			a.printTreeBaseline(root)
-			return nil
+		if len(problems) > 0 {
+			if verbose {
+				fmt.Fprintf(a.Stdout, "\n共 %d 个问题：真错误 %d（其中断言判假 %d）、文档示例 %d。\n",
+					len(problems), real, assertFalse, examples)
+				if real == 0 {
+					fmt.Fprintln(a.Stdout, "不计退出码的条目已逐条列在上面（文档示例 req:consistency#example-classification-exit-code / 退役预算 req:spec-health#retired-budget），请人眼扫一遍。")
+					a.printTreeBaseline(root)
+					return nil
+				}
+				// 正文已经输出，用 silentExit 避免把清单再渲染成一遍错误噪声。
+				return &silentExit{code: code}
+			}
+			if real == 0 {
+				// 只剩示例 / 警告：结论与干净态相同，示例只报计数，逐条内容走 --verbose。
+				fmt.Fprintln(a.Stdout, "规格引用校验通过：没有悬空引用，也没有未被 index 收录的孤儿规范文件。")
+				fmt.Fprintf(a.Stdout, "文档示例 %d 条（--verbose 逐条查看）。\n", examples)
+				a.printTreeBaseline(root)
+				return nil
+			}
+			headline := fmt.Sprintf("\n共 %d 个问题：真错误 %d（其中断言判假 %d）、文档示例 %d。",
+				len(problems), real, assertFalse, examples)
+			if examples > 0 {
+				// 计数与提示同一行：多一行就多一次逐轮注入的固定成本。
+				headline += " 加 --verbose 逐条查看示例。"
+			}
+			fmt.Fprintln(a.Stdout, headline)
+			return &silentExit{code: code}
 		}
-		// 正文已经输出，用 silentExit 避免把清单再渲染成一遍错误噪声。
-		return &silentExit{code: code}
-	}
-	fmt.Fprintln(a.Stdout, "规格引用校验通过：没有悬空引用，也没有未被 index 收录的孤儿规范文件。")
-	a.printTreeBaseline(root)
-	return nil
+		fmt.Fprintln(a.Stdout, "规格引用校验通过：没有悬空引用，也没有未被 index 收录的孤儿规范文件。")
+		a.printTreeBaseline(root)
+		return nil
+	})
 }
 
 // printTreeBaseline 打印规格树体积基线（req:spec-health#spec-tree-baseline）。
@@ -436,7 +535,12 @@ func (a *App) specsFix(root string, flags *argSet) error {
 	if _, err := trellis.RunSpecFix(root, &out); err != nil {
 		return err
 	}
-	fmt.Fprint(a.Stdout, out.String())
+	if err := a.boundedTextOutput(root, "specs fix", "specs --fix：完整输出已超过输出预算", false, func() error {
+		fmt.Fprint(a.Stdout, out.String())
+		return nil
+	}); err != nil {
+		return err
+	}
 	// 未提交时的原因（开关关闭 / 无 git）已由内层输出如实说明，
 	// 这里不再重复——「✓ 已自动提交」文案只留给真实提交
 	// （req:cli-contract#ipc-payload-contract）。
@@ -624,7 +728,7 @@ func (a *App) packagesHelp() {
 // cmdSpecs 列出规范文件；--check 切换为引用存在性校验（req:consistency#spec-ref-check），
 // --fix 切换为自愈（修机械可判的引用类腐化，req: 任务 10-27-spec-rot-autofix）。
 func (a *App) cmdSpecs(args []string) error {
-	flags := parseArgs(args, "json", "check", "fix", "help", "h")
+	flags := parseArgs(args, "json", "check", "fix", "verbose", "help", "h")
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
 		a.specsHelp()
 		return nil
@@ -660,37 +764,48 @@ func (a *App) cmdSpecs(args []string) error {
 	if flags.boolFlag("json") {
 		return a.printJSON(res)
 	}
-	if len(res.Entries) == 0 {
-		fmt.Fprintln(a.Stdout, "没有找到规范文件。")
-		fmt.Fprintf(a.Stdout, "在 %s 下建立 <包>/<层>/index.md。\n", trellis.SpecDir(root, ""))
-		return nil
-	}
-	fmt.Fprintf(a.Stdout, "共 %d 个规范文件\n\n", len(res.Entries))
-	thin := 0
-	for _, e := range res.Entries {
-		marker := "  "
-		if e.IsIndex {
-			marker = "▸ "
+	verbose := flags.boolFlag("verbose")
+	summary := fmt.Sprintf("规范文件：共 %d 个（--verbose 看字节/密度/index refs）", len(res.Entries))
+	// --verbose 是显式要细节的出口，与 --full 同级：落盘摘要会把「我要的细节」换成路径。
+	return a.boundedTextOutput(root, "specs", summary, verbose, func() error {
+		if len(res.Entries) == 0 {
+			fmt.Fprintln(a.Stdout, "没有找到规范文件。")
+			fmt.Fprintf(a.Stdout, "在 %s 下建立 <包>/<层>/index.md。\n", trellis.SpecDir(root, ""))
+			return nil
 		}
-		title := e.Title
-		if title == "" {
-			title = "(无标题)"
-		}
-		fmt.Fprintf(a.Stdout, "%s%-56s %7d %8s  %s\n", marker, e.Path, e.Bytes, specDensityLabel(e.Headings, e.BodyLines), title)
-		if specIsThin(e.Headings, e.BodyLines) {
-			thin++
-		}
-		if len(e.IndexRefs) > 0 {
-			for _, ref := range e.IndexRefs {
-				fmt.Fprintf(a.Stdout, "      └─ %s\n", ref)
+		fmt.Fprintf(a.Stdout, "共 %d 个规范文件\n\n", len(res.Entries))
+		thin := 0
+		for _, e := range res.Entries {
+			marker := "  "
+			if e.IsIndex {
+				marker = "▸ "
+			}
+			title := e.Title
+			if title == "" {
+				title = "(无标题)"
+			}
+			if !verbose {
+				// 默认只列路径 + 标题：字节数、密度与 index 引用是审计信息，
+				// 105 次调用里绝大多数只想确认「有没有这份规范」。
+				fmt.Fprintf(a.Stdout, "%s%s  %s\n", marker, e.Path, title)
+				continue
+			}
+			fmt.Fprintf(a.Stdout, "%s%-56s %7d %8s  %s\n", marker, e.Path, e.Bytes, specDensityLabel(e.Headings, e.BodyLines), title)
+			if specIsThin(e.Headings, e.BodyLines) {
+				thin++
+			}
+			if len(e.IndexRefs) > 0 {
+				for _, ref := range e.IndexRefs {
+					fmt.Fprintf(a.Stdout, "      └─ %s\n", ref)
+				}
 			}
 		}
-	}
-	if thin > 0 {
-		fmt.Fprintf(a.Stdout, "\n%s 个文件的标题多于内容（每个标题不足 %d 行正文）——先合并小节，再考虑补内容。这不是错误，不影响退出码。\n",
-			specThinMark(), specThinMinLines)
-	}
-	return nil
+		if verbose && thin > 0 {
+			fmt.Fprintf(a.Stdout, "\n%s 个文件的标题多于内容（每个标题不足 %d 行正文）——先合并小节，再考虑补内容。这不是错误，不影响退出码。\n",
+				specThinMark(), specThinMinLines)
+		}
+		return nil
+	})
 }
 
 // specThinMinLines 是「标题多、内容薄」的提示阈值：每个标题平均不足这么多行
@@ -727,11 +842,14 @@ func (a *App) specsHelp() {
 	fmt.Fprint(a.Stdout, `specrune specs — 列出规范文件 / 校验规格内引用（别名 spec）
 
 用法:
-  specrune specs [--package PKG] [--check] [--fix] [--json]
+  specrune specs [--package PKG] [--check [--verbose]] [--fix] [--json]
 
 选项:
   --package <包名>         只看某个 monorepo 包下的规范
   --check                 改为校验规范文件里的引用是否都存在（req:consistency#spec-ref-check）
+  --verbose               列表时显示字节数 / 密度 / index refs（默认只列路径 + 标题）；
+                          与 --check 同用时逐条列出文档示例与警告级条目
+                          （默认只列真错误，示例只报计数）
   --fix                   自愈机械可判的引用类腐化（index-ref / path-ref / index-orphan）：
                           直接改文件并默认产生独立 commit（chore(spec): 自愈 N 处腐化）；
                           只有代码动过时报告「疑似代码 bug」不改 spec；
@@ -743,6 +861,8 @@ func (a *App) specsHelp() {
 --check 有问题时退出码为 1（闸门），--json 与文本两侧退出码相同。
 --fix 结束后按剩余真错误退出（与 --check 同判据）；commit 可用
 spec_check.auto_commit: false 关闭（CI 只报告）。
+列表输出超过 4KB 时全文写入 .specrune/.runtime/reports/，屏幕只留摘要与路径；
+--json 与 --verbose 不受预算限制。
 `)
 }
 

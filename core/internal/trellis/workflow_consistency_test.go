@@ -95,8 +95,8 @@ func TestEveryTemplateMeetsBreadcrumbStandard(t *testing.T) {
 					t.Errorf("缺 %s 块", name)
 					continue
 				}
-				if n := len(strings.Split(body, "\n")); n > 8 {
-					t.Errorf("%s 块 %d 行，超过 8 行上限（逐轮注入，每轮都付成本）：\n%s", name, n, body)
+				if n := len(strings.Split(body, "\n")); n > 6 {
+					t.Errorf("%s 块 %d 行，超过 6 行上限（逐轮注入，每轮都付成本）：\n%s", name, n, body)
 				}
 				if skill, ok := wantSkill[name]; ok && !hasNorm(body, skill) {
 					t.Errorf("%s 块未点名 %s：\n%s", name, skill, body)

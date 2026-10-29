@@ -15,6 +15,19 @@ import (
 // 唯一登记偏差：PATHS 段的 Archive 行（req:sessions-memory#archive-path-self-discovery）。归档路径
 // 不进注入文本，agent 就会从「Tasks: .specrune/tasks/」外推出不存在的
 // `.specrune/tasks-archive`——一行静态路径换掉一类反复的路径幻觉。
+//
+// default 模式保持与上游逐字一致；逐轮注入面（volatile）另行刻意瘦身：不列最近提交、
+// 改动最多 5 条、ACTIVE/MY TASKS 合并成一段。每轮都付的字节与「会话启动快照」不是
+// 同一个预算（req:consistency#breadcrumb-routing R6 的同一判据）。
+const (
+	// volatileStatusLimit 是 volatile 段最多列出的未提交改动行数。
+	volatileStatusLimit = 5
+	// volatileTaskLimit 是 TASKS 段最多列出的任务条数，其余以 `...N more` 概括。
+	volatileTaskLimit = 10
+	// currentTaskDescriptionRunes 是 CURRENT TASK 段 Description 的字符上限。
+	currentTaskDescriptionRunes = 200
+)
+
 type GitInfo struct {
 	Name               string   `json:"name,omitempty"`
 	Path               string   `json:"path,omitempty"`
@@ -255,7 +268,7 @@ func RenderSessionText(ctx *SessionContext, cfg *Config) string {
 		return strings.Join(lines, "\n")
 	}
 	lines = appendGitSection(lines, ctx)
-	lines = appendCurrentTaskSection(lines, ctx)
+	lines = appendCurrentTaskSection(lines, ctx, false)
 	lines = appendActiveTasksSection(lines, ctx)
 	lines = appendMyTasksSection(lines, ctx)
 	if section := RenderPackagesSection(ctx.RepoRoot, cfg, ctx.ContextKey); section != "" {
@@ -286,17 +299,36 @@ func RenderSessionStable(ctx *SessionContext, cfg *Config) string {
 
 // RenderSessionVolatile 只渲染会随会话推进变化的上下文：git 状态、当前任务、
 // 活跃任务清单。供逐轮增量注入使用。
+//
+// 与 default 的差别是刻意的：volatile 每轮都付一次，最近提交整段不要、改动行截到
+// 5 条、任务清单一段说完。default 是与上游对齐的会话启动快照，不受此影响。
 func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string {
 	lines := sessionHeader("SESSION CONTEXT (VOLATILE)")
 	if ctx.NotInit {
 		return strings.Join(lines, "\n")
 	}
-	lines = appendGitSection(lines, ctx)
-	lines = appendCurrentTaskSection(lines, ctx)
-	lines = appendActiveTasksSection(lines, ctx)
-	lines = appendMyTasksSection(lines, ctx)
+	lines = appendGitStatusSection(lines, ctx)
+	lines = appendCurrentTaskSection(lines, ctx, true)
+	lines = appendTasksSection(lines, ctx)
 	lines = append(lines, "========================================")
 	return strings.Join(lines, "\n")
+}
+
+// RenderSessionCurrent 只渲染「当前任务 + 状态」（`context --mode current`）。
+//
+// 这是给「我只需要知道自己在哪个任务上」的 agent 的最小答案：不含 git、包、
+// 任务树与会话时间线。无活跃任务时也明确说 none——退出码仍是 0，
+// 「没有任务」是正常状态，不是命令失败。
+func RenderSessionCurrent(ctx *SessionContext) string {
+	if ctx.CurrentTask == nil {
+		return "Task: (none)"
+	}
+	t := ctx.CurrentTask
+	line := "Task: " + t.Path + " (" + t.Status + ")"
+	if t.Title != "" {
+		line += " — " + t.Title
+	}
+	return line
 }
 
 func sessionHeader(title string) []string {
@@ -329,7 +361,44 @@ func appendGitSection(lines []string, ctx *SessionContext) []string {
 	return lines
 }
 
-func appendCurrentTaskSection(lines []string, ctx *SessionContext) []string {
+// appendGitStatusSection 是 volatile 专用的紧凑 git 段：只要 branch 与变更数，
+// 脏时最多列 volatileStatusLimit 条改动，最近提交整段不要。
+//
+// 最近提交在会话内基本不变，逐轮重发是纯浪费；default 模式仍走 appendGitSection
+// 以保持与上游逐字一致。
+func appendGitStatusSection(lines []string, ctx *SessionContext) []string {
+	lines = appendGitStatusLine(lines, ctx.Git, "")
+	for _, pkg := range ctx.PackageGit {
+		lines = appendGitStatusLine(lines, pkg, fmt.Sprintf(" (%s: %s)", pkg.Name, pkg.Path))
+	}
+	return lines
+}
+
+func appendGitStatusLine(lines []string, g GitInfo, suffix string) []string {
+	lines = append(lines, "## GIT STATUS"+suffix)
+	if !g.IsRepo {
+		lines = append(lines,
+			"Root is not a Git repository.",
+			"Run Git commands from the package repository paths listed below.")
+		lines = append(lines, "")
+		return lines
+	}
+	if g.IsClean {
+		lines = append(lines, "Branch: "+g.Branch+" · clean")
+	} else {
+		// 变更计数与 branch 同一行：脏工作区的每轮注入只该多出「有多少改动 +
+		// 至多 5 条路径」，不该为一行标题再付一次。
+		lines = append(lines, fmt.Sprintf("Branch: %s · %d change(s)", g.Branch, g.UncommittedChanges))
+		limit := min(len(g.StatusShort), volatileStatusLimit)
+		lines = append(lines, g.StatusShort[:limit]...)
+	}
+	lines = append(lines, "")
+	return lines
+}
+
+// clip 为 true 时把 Description 截到 currentTaskDescriptionRunes。只有 volatile 传 true：
+// default 是与上游逐字对齐的会话启动快照，截断它属格式漂移，不是预算决策。
+func appendCurrentTaskSection(lines []string, ctx *SessionContext, clip bool) []string {
 	lines = append(lines, "## CURRENT TASK")
 	if ctx.CurrentTask != nil {
 		cur := ctx.CurrentTask
@@ -347,7 +416,13 @@ func appendCurrentTaskSection(lines []string, ctx *SessionContext) []string {
 			lines = append(lines, "Created: unknown")
 		}
 		if cur.Description != "" {
-			lines = append(lines, "Description: "+cur.Description)
+			// Description 可能是一整段 PRD 摘录；逐轮注入只给识别任务所需的前 200 字符
+			// （rune 粒度，UTF-8 安全）。完整内容在 prd.md，紧跟其后的提示行指向它。
+			desc := cur.Description
+			if clip {
+				desc = clipDescription(desc, currentTaskDescriptionRunes)
+			}
+			lines = append(lines, "Description: "+desc)
 		}
 		if cur.Stale {
 			lines = append(lines, "[!] 该任务目录已不存在（指针失效），请用 task start 重新绑定")
@@ -425,18 +500,96 @@ func appendMyTasksSection(lines []string, ctx *SessionContext) []string {
 	return lines
 }
 
+// appendTasksSection 是 volatile 专用的合并任务段：ACTIVE TASKS 与 MY TASKS 各列
+// 一遍同一批任务，在多数项目里两份清单几乎重合，每轮为此付双份字节。
+//
+// 合并后只列一次，把「分配给我」降级为行尾 `@me` 标记；空状态一行说完；
+// 超过 volatileTaskLimit 条的任务用 `...N more` 概括（父任务进度已给出比例，
+// 不列全也不丢「还有多少」）。
+func appendTasksSection(lines []string, ctx *SessionContext) []string {
+	lines = append(lines, "## TASKS")
+	statuses, byDir := taskIndex(ctx)
+	dirs := make([]string, 0, len(byDir))
+	for d := range byDir {
+		dirs = append(dirs, d)
+	}
+	sort.Strings(dirs)
+
+	var entries []string
+	var walk func(dir string, indent int)
+	walk = func(dir string, indent int) {
+		t, ok := byDir[dir]
+		if !ok {
+			return
+		}
+		progress := ChildrenProgress(t.Children, statuses)
+		entries = append(entries, fmt.Sprintf("%s- %s/ (%s)%s %s",
+			strings.Repeat("  ", indent), dir, t.Status, progress, assigneeMarker(t.Assignee, ctx.Developer)))
+		for _, child := range t.Children {
+			walk(child, indent+1)
+		}
+	}
+	for _, d := range dirs {
+		if byDir[d].Parent == "" {
+			walk(d, 0)
+		}
+	}
+	if len(entries) == 0 {
+		lines = append(lines, "(no active tasks)", "")
+		return lines
+	}
+	limit := min(len(entries), volatileTaskLimit)
+	lines = append(lines, entries[:limit]...)
+	if rest := len(entries) - limit; rest > 0 {
+		lines = append(lines, fmt.Sprintf("...%d more", rest))
+	}
+	lines = append(lines, "")
+	return lines
+}
+
+// assigneeMarker 把「分配给我」压成 `@me`：合并后的任务段不再单列 MY TASKS，
+// 归属只能靠行尾标记辨别。无归属仍走 `@-`，与既有输出一致。
+func assigneeMarker(assignee, developer string) string {
+	if developer != "" && assignee == developer {
+		return "@me"
+	}
+	return "@" + dashIfEmpty(assignee)
+}
+
+// clipDescription 把描述截到至多 limit 个字符（rune）。省略号计入上限：
+// 「200 字符」是硬上限，不是「200 再加一个省略号」。按 rune 不按字节，
+// 截断点不会落在 UTF-8 汉字中间。
+func clipDescription(s string, limit int) string {
+	r := []rune(s)
+	if len(r) <= limit {
+		return s
+	}
+	if limit <= 1 {
+		return "…"
+	}
+	return strings.TrimRight(string(r[:limit-1]), " ") + "…"
+}
+
 // appendTimelineSection 追加最近会话摘要段（stable 专用）。
 //
 // 放 stable 而非 volatile：会话记录只在收尾写一次，会话中途永不变，符合 stable
 // 「会话内不变」的定义；放进逐轮面是白付每轮字节。
+//
+// stable 是系统提示的一部分，只留最近一条：回答「上次做到哪」一行就够，更早的
+// 条目是历史事实而非待办，列出来只会诱导模型执行已过期的动作（与 `session log`
+// 的默认 3 条不同——那个是给人看的查询结果）。完整历史走 `specrune session log`。
 //
 // 无条目时整段省略，不输出空标题。
 func appendTimelineSection(lines []string, ctx *SessionContext) []string {
 	if len(ctx.Timeline) == 0 {
 		return lines
 	}
+	entries := ctx.Timeline
+	if len(entries) > 1 {
+		entries = entries[:1]
+	}
 	lines = append(lines, "## RECENT SESSIONS")
-	lines = append(lines, RenderTimelineLines(ctx.Timeline)...)
+	lines = append(lines, RenderTimelineLines(entries)...)
 	// 一行说完两条路由，不复述选项形式（那些在 `session log --help` 里）：这段每轮
 	// 都注入，元信息本身就是成本——dogfood 初版两行提示语占 130 字节，约为整段 1/6。
 	lines = append(lines,

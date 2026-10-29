@@ -64,6 +64,7 @@ const (
 
 	DirRuntime   = ".runtime"
 	DirSessions  = "sessions"
+	DirReports   = "reports"
 	DirResearch  = "research"
 	DirState     = ".state"
 	DirSnapshots = "snapshots"
@@ -204,6 +205,14 @@ func SpecruneDir(repoRoot string) string {
 // SessionsDir 返回 `.specrune/.runtime/sessions`（会话级活跃任务指针）。
 func SessionsDir(repoRoot string) string {
 	return filepath.Join(repoRoot, DirWorkflow, DirRuntime, DirSessions)
+}
+
+// ReportsDir 返回 `.specrune/.runtime/reports`（超出输出预算的完整文本落盘处）。
+//
+// 与 sessions 同属 `.runtime/` 自写命名空间：整个目录可删、自动重建，
+// 不进受管清单，也不被 git 跟踪（`.specrune/.gitignore` 的 `.runtime/` 规则）。
+func ReportsDir(repoRoot string) string {
+	return filepath.Join(repoRoot, DirWorkflow, DirRuntime, DirReports)
 }
 
 // ReadDeveloperFile 从 `.developer` 文件里读出 `name=` 字段。

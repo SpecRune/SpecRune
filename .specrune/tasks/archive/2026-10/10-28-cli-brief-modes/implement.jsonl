@@ -1,0 +1,5 @@
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"CLI 输出面、--json 纪律与退出码表"}
+{"file":".specrune/spec/cli-contract.md","reason":"CLI 交互风格与自发现契约"}
+{"file":".specrune/spec/mem-search-scoring.md","reason":"mem search 结果形态与评分"}
+{"file":".specrune/spec/backend/disk-format.md","reason":".runtime/reports 落盘格式"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"回归测试与断言点选择"}

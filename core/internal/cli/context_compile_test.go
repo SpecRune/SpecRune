@@ -3,11 +3,14 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	"specrune/internal/ipc"
 	"specrune/internal/trellis"
 )
 
@@ -192,5 +195,200 @@ func TestContextCompileImplementWithTask(t *testing.T) {
 	}
 	if snapshotID == "" {
 		t.Fatal("编译成功必须回传 snapshotId")
+	}
+}
+
+// createBudgetTask 建一个任务目录并返回目录名（不猜日期，用 glob 找回）。
+// 与 TestContextCompileImplementWithTask 同一写法：日期前缀由产品决定，测试不复制。
+func createBudgetTask(t *testing.T, app *App, root, slug string) string {
+	t.Helper()
+	var out strings.Builder
+	app.Stdout = &out
+	if err := app.cmdTask([]string{"create", "预算契约", "--slug", slug, "--description", "d", "--no-start"}); err != nil {
+		t.Fatalf("创建任务失败: %v", err)
+	}
+	matches, _ := filepath.Glob(filepath.Join(root, ".specrune", "tasks", "*-"+slug))
+	if len(matches) != 1 {
+		t.Fatalf("应恰好找到一个任务目录，实际 %v", matches)
+	}
+	return filepath.Base(matches[0])
+}
+
+// seedBudgetFixture 铺「清单里三条各约 3.6KB 的规范」：2048 预算必然丢条目，
+// 默认 128KB 预算全收。两侧都要真的走到对应分支，断言才有信息量。
+func seedBudgetFixture(t *testing.T, root, taskDirName string) {
+	t.Helper()
+	var lines []string
+	for i := range 3 {
+		rel := fmt.Sprintf(".specrune/spec/backend/budget-%d.md", i)
+		body := fmt.Sprintf("# 预算规范 %d\n\n%s\n", i, strings.Repeat("内容", 600))
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, fmt.Sprintf(`{"file": %q, "reason": "预算候选 %d"}`, rel, i))
+	}
+	manifest := filepath.Join(root, ".specrune", "tasks", taskDirName, "implement.jsonl")
+	if err := os.WriteFile(manifest, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// loadCompileSnapshot 按 snapshotId 读回落盘记录：--budget 是否真的传到了
+// CompileParams.Budget，只有快照的 limits 能证明——只看 context 变短可能是巧合。
+func loadCompileSnapshot(t *testing.T, root, snapshotID string) *trellis.SnapshotRecord {
+	t.Helper()
+	rec, err := trellis.LoadSnapshot(root, snapshotID)
+	if err != nil {
+		t.Fatalf("读取快照 %s 失败: %v", snapshotID, err)
+	}
+	return rec
+}
+
+// TestContextCompileBudgetFlag 锁 --budget 的透传与硬顶（req:backend/injection-chain#byte-budget-table）：
+// 显式预算必须成为本次编译的 maxTotalBytes，且正文不越过它。
+func TestContextCompileBudgetFlag(t *testing.T) {
+	root, app := initProject(t)
+	seedSpec(t, root)
+	dirName := createBudgetTask(t, app, root, "budgetflag")
+	seedBudgetFixture(t, root, dirName)
+
+	_, parsed := runCompile(t, app, "--role", "implement", "--task", dirName, "--budget", "2048")
+	_, _, context, snapshotID := requireKeys(t, parsed)
+	if got := len(context); got > 2048 {
+		t.Fatalf("--budget 2048 未生效：context %d 字节", got)
+	}
+	rec := loadCompileSnapshot(t, root, snapshotID)
+	if got := rec.Limits["maxTotalBytes"]; got != 2048 {
+		t.Fatalf("--budget 未传到 CompileParams.Budget：快照 maxTotalBytes=%d，期望 2048", got)
+	}
+	// 小预算必须真的丢东西，否则「被硬顶裁过」这一侧没被覆盖。
+	if len(rec.Dropped) == 0 {
+		t.Fatalf("2048 预算放不下三条 3.6KB 规范，Dropped 不应为空: %+v", rec.Entries)
+	}
+}
+
+// TestContextCompileDefaultBudgetUnchanged 锁「不传 --budget 时默认值不变」。
+// 默认从 128KB 降到 64KB 会让所有派发少拿上下文，这不许由一次 CLI 改动顺带发生。
+func TestContextCompileDefaultBudgetUnchanged(t *testing.T) {
+	root, app := initProject(t)
+	seedSpec(t, root)
+	dirName := createBudgetTask(t, app, root, "budgetdefault")
+	seedBudgetFixture(t, root, dirName)
+
+	_, parsed := runCompile(t, app, "--role", "implement", "--task", dirName)
+	_, _, context, snapshotID := requireKeys(t, parsed)
+	rec := loadCompileSnapshot(t, root, snapshotID)
+	if got := rec.Limits["maxTotalBytes"]; got != trellis.DefaultContextInjectionMaxTotalBytes {
+		t.Fatalf("默认预算被改动：maxTotalBytes=%d，期望 %d", got, trellis.DefaultContextInjectionMaxTotalBytes)
+	}
+	// 默认预算下三条规范全收、零丢弃：这是「默认值没变小」的行为侧证据。
+	if len(rec.Dropped) != 0 {
+		t.Fatalf("默认预算下不应有丢弃: %+v", rec.Dropped)
+	}
+	if len(context) == 0 {
+		t.Fatal("默认预算下 context 不应为空")
+	}
+	// stdout 契约不变：仍是四键（+ 可选 warnings），内部量不得混进机器输出。
+	for _, k := range []string{"bytes", "budget", "budgetDrops"} {
+		if _, has := parsed[k]; has {
+			t.Fatalf("stdout 契约被扩张：多出键 %q: %v", k, parsed)
+		}
+	}
+	// 预算充裕时不写预算诊断：告警每轮都响就等于没有告警。只比对「预算」字样，
+	// 不比对整段 stderr——建任务等前置步骤本来就会写自己的告警。
+	if got := app.Stderr.(*strings.Builder).String(); strings.Contains(got, "条因总预算未注入") {
+		t.Fatalf("预算充裕时不得产生超预算告警，实际: %q", got)
+	}
+}
+
+// TestContextCompileBudgetWarning 锁超预算告警：报告字节、预算、丢弃条数与可执行提示，
+// 且只走 stderr——stdout 仍是单行 JSON（runCompile 已断言单行与可解析）。
+func TestContextCompileBudgetWarning(t *testing.T) {
+	root, app := initProject(t)
+	seedSpec(t, root)
+	dirName := createBudgetTask(t, app, root, "budgetwarn")
+	seedBudgetFixture(t, root, dirName)
+
+	_, parsed := runCompile(t, app, "--role", "implement", "--task", dirName, "--budget", "2048")
+	_, _, context, snapshotID := requireKeys(t, parsed)
+	rec := loadCompileSnapshot(t, root, snapshotID)
+
+	stderr := app.Stderr.(*strings.Builder).String()
+	for _, want := range []string{"预算", "2048", "--budget", "条因总预算未注入"} {
+		if !strings.Contains(stderr, want) {
+			t.Fatalf("stderr 告警缺少 %q，实际: %q", want, stderr)
+		}
+	}
+	// 报告的是真实字节数，不是占位符。
+	if !strings.Contains(stderr, strconv.Itoa(rec.Meta.Bytes)) {
+		t.Fatalf("告警应含本次注入块字节数 %d，实际: %q", rec.Meta.Bytes, stderr)
+	}
+	// 告警不得混进 stdout（机器输出只能有一个 JSON 值）。
+	if strings.Contains(parsed["context"].(string), "条因总预算未注入") {
+		t.Fatal("告警不得写进 context 正文或 stdout")
+	}
+	if len(context) == 0 {
+		t.Fatal("context 不应为空")
+	}
+}
+
+// TestCompileBudgetWarningRule 单测告警判据本身：什么时候响、响什么，比跑一次完整编译
+// 更容易把边界（触顶 vs 未触顶、有丢 vs 无丢）逐条覆盖。
+func TestCompileBudgetWarningRule(t *testing.T) {
+	cases := []struct {
+		name string
+		res  *ipc.CompileResult
+		want bool
+	}{
+		{"nil", nil, false},
+		{"无预算上限", &ipc.CompileResult{Bytes: 999999, Budget: 0}, false},
+		{"预算充裕", &ipc.CompileResult{Bytes: 100, Budget: 1000, Agent: "implement"}, false},
+		{"恰好触顶", &ipc.CompileResult{Bytes: 1000, Budget: 1000, Agent: "implement"}, true},
+		{"未触顶但有预算丢弃", &ipc.CompileResult{Bytes: 100, Budget: 1000, BudgetDrops: 2, Agent: "implement"}, true},
+	}
+	for _, c := range cases {
+		got := compileBudgetWarning(c.res) != ""
+		if got != c.want {
+			t.Fatalf("%s：告警=%v，期望 %v（文案 %q）", c.name, got, c.want, compileBudgetWarning(c.res))
+		}
+	}
+
+	// 处方必须按角色给：research 走导航，没有 research.jsonl 可精简。
+	research := compileBudgetWarning(&ipc.CompileResult{Bytes: 1000, Budget: 1000, BudgetDrops: 3, Agent: "research"})
+	if strings.Contains(research, "research.jsonl") {
+		t.Fatalf("research 的告警不得建议精简 jsonl 清单: %q", research)
+	}
+	if !strings.Contains(research, "--budget") || !strings.Contains(research, "3 条") {
+		t.Fatalf("research 告警应给出条数与 --budget 提示: %q", research)
+	}
+	impl := compileBudgetWarning(&ipc.CompileResult{Bytes: 1000, Budget: 1000, BudgetDrops: 1, Agent: "implement"})
+	if !strings.Contains(impl, "implement.jsonl") {
+		t.Fatalf("implement 告警应指向对应清单: %q", impl)
+	}
+}
+
+// TestContextCompileBudgetInvalidIsUsageError 锁取值校验：写法错误是调用方有误，
+// 退出码 2（*UsageError），不得静默退回配置默认值让「我调了预算」与「没调」同形。
+func TestContextCompileBudgetInvalidIsUsageError(t *testing.T) {
+	_, app := initProject(t)
+	cases := [][]string{
+		{"--budget", "abc"},
+		{"--budget", "0"},
+		{"--budget", "-5"},
+		{"--budget"}, // 裸 --budget：落在 bools，也必须报错
+	}
+	for _, args := range cases {
+		full := append([]string{"compile", "--role", "research"}, args...)
+		err := app.cmdContext(full)
+		if err == nil {
+			t.Fatalf("args %v 应报用法错", args)
+		}
+		if _, ok := errors.AsType[*UsageError](err); !ok {
+			t.Fatalf("args %v 应为 *UsageError（退出码 2），实际 %T %v", args, err, err)
+		}
 	}
 }

@@ -60,7 +60,7 @@ func (a *App) cmdMem(args []string) error {
 	// 显式声明布尔选项：否则 `--include-children` 会把后面第一个位置参数
 	// 当成自己的取值，`search kw --include-children` 看起来能用、
 	// `search --include-children kw` 就会把 kw 吃掉。
-	flags := parseArgs(rest, "json", "global", "include-children", "help", "h")
+	flags := parseArgs(rest, "json", "global", "include-children", "full", "help", "h")
 	if flags.boolFlag("help", "h") {
 		a.memPrintHelp()
 		return nil
@@ -334,39 +334,102 @@ func (a *App) memSearch(flags *argSet) error {
 		return a.printJSON(wire)
 	}
 
-	line := memScopeLine(f) + fmt.Sprintf("  keyword=%q", kw)
-	if includeChildren {
-		line += "  include-children=on"
-	}
-	fmt.Fprintln(a.Stdout, line)
-	if len(result.Matches) == 0 {
-		fmt.Fprintln(a.Stdout, "(no matches)")
+	full := flags.boolFlag("full")
+	root := a.repoRoot(flags)
+	summary := fmt.Sprintf("搜索 %q：命中 %d 个会话（brief 模式，--full 看全部）", kw, len(result.Matches))
+	return a.boundedTextOutput(root, "mem search", summary, full, func() error {
+		line := memScopeLine(f) + fmt.Sprintf("  keyword=%q", kw)
+		if includeChildren {
+			line += "  include-children=on"
+		}
+		if !full {
+			line += "  brief"
+		}
+		fmt.Fprintln(a.Stdout, line)
+		if len(result.Matches) == 0 {
+			fmt.Fprintln(a.Stdout, "(no matches)")
+			return nil
+		}
+		if !full {
+			for _, m := range briefMatches(result.Matches, memBriefMatchLimit) {
+				renderMemMatch(a, m, includeChildren, true)
+			}
+			footer := fmt.Sprintf("\n%d session(s)", min(len(result.Matches), memBriefMatchLimit))
+			if result.TotalMatches > len(result.Matches) {
+				footer += fmt.Sprintf(" (of %d)", result.TotalMatches)
+			}
+			if len(result.Matches) > memBriefMatchLimit {
+				footer += fmt.Sprintf("；只显示前 %d 条，--full 看全部", memBriefMatchLimit)
+			}
+			fmt.Fprintln(a.Stdout, footer)
+			return nil
+		}
+		for _, m := range result.Matches {
+			renderMemMatch(a, m, includeChildren, false)
+		}
+		footer := fmt.Sprintf("\n%d session(s)", len(result.Matches))
+		if result.TotalMatches > len(result.Matches) {
+			footer += fmt.Sprintf(" (of %d)", result.TotalMatches)
+		}
+		fmt.Fprintln(a.Stdout, footer)
 		return nil
+	})
+}
+
+// memBriefMatchLimit 是 brief 模式展示的会话条数上限（PRD R1）。
+const memBriefMatchLimit = 3
+
+// memBriefExcerptChars 是 brief 模式每会话摘录的字符上限（按 rune 计，中文不腰斩）。
+const memBriefExcerptChars = 200
+
+// briefMatches 取 brief 模式要展示的前 n 条；排序与过滤语义不变，只限制显示条数。
+func briefMatches(matches []mem.Match, n int) []mem.Match {
+	if len(matches) <= n {
+		return matches
 	}
-	for _, m := range result.Matches {
-		tag := ""
-		if includeChildren && m.DescendantsMerged > 0 {
-			tag = fmt.Sprintf("  +%d child", m.DescendantsMerged)
-		}
-		s := m.Session
-		fmt.Fprintf(a.Stdout, "\n[%s] %s  %s  %s  score=%s  hits=%d (u=%d,a=%d)  turns=%d%s",
-			ui.PadRight(string(s.Platform), 8), memShortDate(mem.Recency(s)), memSessionID(s.ID), memShortPath(s.Cwd),
-			strconv.FormatFloat(m.Score, 'f', 3, 64), m.Hit.Count, m.Hit.UserCount, m.Hit.AsstCount,
-			m.Hit.TotalTurns, tag)
-		if s.Title != "" {
-			fmt.Fprint(a.Stdout, "  — "+s.Title)
-		}
-		fmt.Fprintln(a.Stdout)
-		for _, ex := range m.Hit.Excerpts {
-			fmt.Fprintf(a.Stdout, "    [%s] %s\n", ex.Role, ex.Snippet)
-		}
+	return matches[:n]
+}
+
+// renderMemMatch 渲染一条命中。brief 只保留一条摘录并截到 memBriefExcerptChars；
+// full 逐字沿用旧形态（全部摘录、原文）。
+func renderMemMatch(a *App, m mem.Match, includeChildren, brief bool) {
+	tag := ""
+	if includeChildren && m.DescendantsMerged > 0 {
+		tag = fmt.Sprintf("  +%d child", m.DescendantsMerged)
 	}
-	footer := fmt.Sprintf("\n%d session(s)", len(result.Matches))
-	if result.TotalMatches > len(result.Matches) {
-		footer += fmt.Sprintf(" (of %d)", result.TotalMatches)
+	s := m.Session
+	fmt.Fprintf(a.Stdout, "\n[%s] %s  %s  %s  score=%s  hits=%d (u=%d,a=%d)  turns=%d%s",
+		ui.PadRight(string(s.Platform), 8), memShortDate(mem.Recency(s)), memSessionID(s.ID), memShortPath(s.Cwd),
+		strconv.FormatFloat(m.Score, 'f', 3, 64), m.Hit.Count, m.Hit.UserCount, m.Hit.AsstCount,
+		m.Hit.TotalTurns, tag)
+	if s.Title != "" {
+		fmt.Fprint(a.Stdout, "  — "+s.Title)
 	}
-	fmt.Fprintln(a.Stdout, footer)
-	return nil
+	fmt.Fprintln(a.Stdout)
+	excerpts := m.Hit.Excerpts
+	if brief && len(excerpts) > 1 {
+		excerpts = excerpts[:1]
+	}
+	for _, ex := range excerpts {
+		snippet := ex.Snippet
+		if brief {
+			snippet = clipRunes(snippet, memBriefExcerptChars)
+		}
+		fmt.Fprintf(a.Stdout, "    [%s] %s\n", ex.Role, snippet)
+	}
+}
+
+// clipRunes 按 rune 截断并标记省略号（按字节截断会把多字节字符切坏）。
+// 返回串的总长度不超过 n（省略号占一个 rune），与「200 字摘录」的上限一致。
+func clipRunes(s string, n int) string {
+	runes := []rune(s)
+	if len(runes) <= n {
+		return s
+	}
+	if n <= 1 {
+		return "…"
+	}
+	return string(runes[:n-1]) + "…"
 }
 
 // roundTo 复刻 `Number(x.toFixed(n))`。
@@ -682,6 +745,8 @@ func (a *App) memPrintHelp() {
 子命令:
   list                     列出会话（不带子命令时默认执行）
   search <关键词>           检索会话内容
+                            默认 brief：每个会话一行统计 + 至多 1 条 200 字摘录，
+                            只显示前 3 个会话；--full 恢复全部会话与完整摘录
   context <会话 id>         下钻：命中密度最高的若干轮 + 上下文
                             （与 search 配对使用，用 --grep KW 指定锚点）
   extract <会话 id>         导出清洗后的完整对话（--grep KW 过滤轮次）
