@@ -33,7 +33,7 @@ func seedClaudeSessions(t *testing.T, home, cwd string, n int) []string {
 		t.Fatal(err)
 	}
 	ids := make([]string, 0, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		id := fmt.Sprintf("sess%04d-1234-5678-9abc-def012345678", i)
 		lines := []string{
 			`{"type":"user","id":"` + id + `","cwd":` + jsonString(cwd) + `,"timestamp":"2026-04-15T10:0` + fmt.Sprint(i%10) + `:00Z","message":{"role":"user","content":"I want to debug a memory leak number ` + fmt.Sprint(i) + `"}}`,
@@ -68,16 +68,16 @@ func TestMemSearchBriefDefaultAndFull(t *testing.T) {
 	}
 	// 摘录按 rune 截到 200 字（含省略号），长中文/长英文都不能超。
 	excerptLines := 0
-	for _, line := range strings.Split(brief.Stdout, "\n") {
+	for line := range strings.SplitSeq(brief.Stdout, "\n") {
 		if !strings.HasPrefix(line, "    [") {
 			continue
 		}
 		excerptLines++
-		idx := strings.Index(line, "] ")
-		if idx < 0 {
+		_, after, ok := strings.Cut(line, "] ")
+		if !ok {
 			t.Fatalf("摘录行缺角色锚点: %q", line)
 		}
-		snippet := line[idx+2:]
+		snippet := after
 		if !utf8.ValidString(snippet) {
 			t.Fatalf("摘录被截成非法 UTF-8: %q", snippet)
 		}
@@ -146,11 +146,11 @@ func TestMemSearchBriefClipsLongExcerpt(t *testing.T) {
 		t.Fatalf("brief 退出码 = %d, stderr=%s", brief.Code, brief.Stderr)
 	}
 	var snippet string
-	for _, line := range strings.Split(brief.Stdout, "\n") {
+	for line := range strings.SplitSeq(brief.Stdout, "\n") {
 		if strings.HasPrefix(line, "    [") {
-			idx := strings.Index(line, "] ")
-			if idx >= 0 {
-				snippet = line[idx+2:]
+			_, after, ok := strings.Cut(line, "] ")
+			if ok {
+				snippet = after
 				break
 			}
 		}
@@ -196,7 +196,7 @@ func TestTaskListBriefDefaultAllAndArchive(t *testing.T) {
 	app, _, out := newGapTestApp(t)
 
 	const total = taskListRowLimit + 3
-	for i := 0; i < total; i++ {
+	for i := range total {
 		slug := fmt.Sprintf("blk%02d", i)
 		if err := app.cmdTask([]string{"create", "批量任务", "--slug", slug, "--description", "d", "--no-start"}); err != nil {
 			t.Fatalf("create %s: %v", slug, err)
@@ -270,7 +270,7 @@ func TestTaskListBriefDefaultAllAndArchive(t *testing.T) {
 	if strings.Contains(got, "…还有") {
 		t.Fatalf("--all 不应再截断:\n%s", got)
 	}
-	for i := 0; i < total; i++ {
+	for i := range total {
 		if !strings.Contains(got, fmt.Sprintf("blk%02d", i)) {
 			t.Fatalf("--all 漏掉 blk%02d:\n%s", i, got)
 		}
@@ -299,7 +299,7 @@ func TestTaskListAllBypassesBudget(t *testing.T) {
 	t.Setenv("TRELLIS_CONTEXT_ID", "")
 	app, root, out := newGapTestApp(t)
 	longTitle := strings.Repeat("长标题", 80) // 240 runes，单行就超过一行 80 列
-	for i := 0; i < 15; i++ {
+	for i := range 15 {
 		slug := fmt.Sprintf("big%02d", i)
 		if err := app.cmdTask([]string{"create", fmt.Sprintf("%02d-%s", i, longTitle), "--slug", slug, "--description", "d", "--no-start"}); err != nil {
 			t.Fatalf("create %s: %v", slug, err)
@@ -370,7 +370,7 @@ func TestSpecsVerboseBypassesBudget(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(root, ".specrune", "spec")); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 80; i++ {
+	for i := range 80 {
 		body := fmt.Sprintf("# 规范标题 %02d %s\n\n正文。\n", i, strings.Repeat("细节", 15))
 		writeSpecFixture(t, root, fmt.Sprintf(".specrune/spec/backend/file-%02d.md", i), body)
 	}
@@ -396,7 +396,7 @@ func TestSpecsVerboseBypassesBudget(t *testing.T) {
 	}
 	var b strings.Builder
 	b.WriteString("# 大量断链\n\n")
-	for i := 0; i < 120; i++ {
+	for i := range 120 {
 		fmt.Fprintf(&b, "见 `.specrune/spec/backend/missing-%03d.md`。\n", i)
 	}
 	writeSpecFixture(t, root, ".specrune/spec/backend/broken.md", b.String())
@@ -582,7 +582,7 @@ func TestSpecsDefaultSpillsOverBudget(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(root, ".specrune", "spec")); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 80; i++ {
+	for i := range 80 {
 		body := fmt.Sprintf("# 规范标题 %02d %s\n\n正文。\n", i, strings.Repeat("细节", 15))
 		writeSpecFixture(t, root, fmt.Sprintf(".specrune/spec/backend/file-%02d.md", i), body)
 	}
@@ -617,7 +617,7 @@ func TestSpecsDefaultSpillsOverBudget(t *testing.T) {
 // 与「…还有」汇总行。
 func countTaskListRows(out string) int {
 	n := 0
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if strings.HasPrefix(line, "  ") && strings.TrimSpace(line) != "" &&
 			!strings.Contains(line, "注意:") && !strings.Contains(line, "…还有") {
 			n++
@@ -656,7 +656,7 @@ func TestSpecsCheckSpillsWithoutChangingExitCode(t *testing.T) {
 	}
 	var b strings.Builder
 	b.WriteString("# 大量断链\n\n")
-	for i := 0; i < 120; i++ {
+	for i := range 120 {
 		fmt.Fprintf(&b, "见 `.specrune/spec/backend/missing-%03d.md`。\n", i)
 	}
 	writeSpecFixture(t, root, ".specrune/spec/backend/broken.md", b.String())

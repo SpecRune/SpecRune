@@ -234,7 +234,7 @@ func TestRenderSessionVolatileGitStatusCapsChanges(t *testing.T) {
 		t.Errorf("volatile 缺变更计数：\n%s", volatile)
 	}
 	printed := 0
-	for _, line := range strings.Split(volatile, "\n") {
+	for line := range strings.SplitSeq(volatile, "\n") {
 		if strings.HasPrefix(line, " M file-") {
 			printed++
 		}
@@ -320,7 +320,7 @@ func TestRenderSessionVolatileCapsTaskList(t *testing.T) {
 	volatile := RenderSessionVolatile(ctx, &Config{})
 
 	printed := 0
-	for _, line := range strings.Split(volatile, "\n") {
+	for line := range strings.SplitSeq(volatile, "\n") {
 		if strings.HasPrefix(line, "- 10-01-task-") {
 			printed++
 		}
@@ -345,9 +345,9 @@ func TestRenderSessionVolatileTruncatesDescription(t *testing.T) {
 	volatile := RenderSessionVolatile(ctx, &Config{})
 
 	line := ""
-	for _, l := range strings.Split(volatile, "\n") {
-		if strings.HasPrefix(l, "Description: ") {
-			line = strings.TrimPrefix(l, "Description: ")
+	for l := range strings.SplitSeq(volatile, "\n") {
+		if after, ok := strings.CutPrefix(l, "Description: "); ok {
+			line = after
 		}
 	}
 	if line == "" {

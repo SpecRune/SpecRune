@@ -21,7 +21,7 @@ import (
 // 出现空行；先滤空行是为了让「≤2 行」不被末尾换行切成三行。
 func slimLines(s string) []string {
 	var out []string
-	for _, line := range strings.Split(strings.TrimRight(s, "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.TrimRight(s, "\n"), "\n") {
 		if strings.TrimSpace(line) != "" {
 			out = append(out, line)
 		}
