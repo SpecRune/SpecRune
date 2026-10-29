@@ -79,7 +79,7 @@ func writeOutputReport(root, command, text string) (string, error) {
 	}
 	stem := reportFileStem(command)
 	stamp := time.Now().UTC().Format("20060102T150405Z")
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		name := stem + "-" + stamp + ".txt"
 		if i > 0 {
 			name = fmt.Sprintf("%s-%s-%d.txt", stem, stamp, i)
