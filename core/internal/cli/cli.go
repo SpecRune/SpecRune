@@ -34,13 +34,25 @@ type App struct {
 	// App 以指针流转不做值拷贝，字段可以安全挂在结构上。
 	uiOut    *ui.Env
 	uiErrEnv *ui.Env
+	// uiProbe 是输出预算缓冲期间的「能力探测流」：探测在真实 stdout 上做，
+	// 渲染仍写进缓冲。为 nil 时探测流就是 Stdout。
+	uiProbe io.Writer
 }
 
 // ui 返回绑定 Stdout 的样式环境（req:cli-contract#cli-interaction-style：业务代码不手写 ANSI，统一经 ui 出口）。
 // --json 路径不调用本方法——机器输出禁止接触样式层（req:cli-contract#cli-interaction-style）。
 func (a *App) ui() *ui.Env {
 	if a.uiOut == nil {
-		a.uiOut = ui.NewEnv(a.Stdout, a.Stdin, os.Environ())
+		probe := a.Stdout
+		if a.uiProbe != nil {
+			probe = a.uiProbe
+		}
+		env := ui.NewEnv(probe, a.Stdin, os.Environ())
+		if a.uiProbe != nil {
+			// 能力判定沿用真实流，字节写进缓冲：否则预算缓冲会把 TTY 样式整体降级。
+			env = env.WithWriter(a.Stdout)
+		}
+		a.uiOut = env
 	}
 	return a.uiOut
 }
@@ -203,7 +215,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                             不给且在终端里会弹勾选框，非交互必须显式指定；
                             对已初始化项目重跑时会弹菜单（补平台 /
                             重设开发者身份 / 完整重初始化）
-  context [--mode MODE]    输出会话上下文（default / stable / volatile / split /
+  context [--mode MODE]    输出会话上下文（default / current / stable / volatile / split /
                              record / packages / phase；default 缺省）
                              stable/volatile/split 是逐轮注入真正使用的三个
   context compile          编译子代理上下文，输出单行 JSON
@@ -214,8 +226,9 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   hook-claude              Claude Code 事件注入桥：stdin 事件 JSON → stdout 注入块（内部）
   codex-hook               Codex 原生事件适配：单事件 JSON 输入输出（内部）
   packages                 输出包与规范目录信息
-  specs [--package PKG] [--check] [--fix]
-                          列出规范文件 / 校验规格内引用 / 自愈引用类腐化
+  specs [--package PKG] [--check] [--fix] [--verbose]
+                          列出规范文件（默认路径+标题，--verbose 看字节/密度）/
+                          校验规格内引用 / 自愈引用类腐化
   workflow [--list] [--template ID]
                            列出/切换 .specrune/workflow.md 模板（native / tdd）
   import [<路径>]          迁移存量 Trellis 项目：备份后结构化搬迁（.trellis
@@ -255,7 +268,8 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
 
 历史会话检索:
   mem list                 列出各平台的历史会话（裸调用 specrune mem 等价于此）
-  mem search <关键词>       按关键词检索历史会话内容
+  mem search <关键词>       按关键词检索历史会话内容（默认 brief，前 3 条/200 字；
+                           --full 看全部）
   mem context <会话 id>     下钻：命中密度最高的若干轮 + 上下文
   mem extract <会话 id>     导出清洗后的完整对话（--phase / --grep 过滤）
   mem projects             列出有活动的项目目录
@@ -287,6 +301,10 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
 通用:
   --json                   以 JSON 输出（在支持的子命令上）
   --repo <路径>             指定仓库根（默认从当前目录向上寻找）
+  输出预算                 检索/列表类命令超过 4KB 时，全文写入
+                            .specrune/.runtime/reports/<命令>-<时间戳>.txt，
+                            屏幕只留摘要与路径；--json / --full /
+                            task list --all / specs --verbose 不受限制
   version                  打印版本
   help                     显示本帮助
 

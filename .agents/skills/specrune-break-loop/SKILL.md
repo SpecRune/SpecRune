@@ -1,6 +1,6 @@
 ---
 name: specrune-break-loop
-description: Deep post-mortem of a just-fixed bug so the class of bug stops recurring. Use after fixing a stubborn bug, when the same bug came back, or when asked to analyze why earlier fixes kept failing.
+description: Deep post-mortem of a fixed bug so its class stops recurring. Use after fixing a stubborn bug, when the same bug came back, or to analyze why earlier fixes failed.
 ---
 
 # specrune-break-loop

@@ -113,7 +113,7 @@ func TestStableSegmentSurvivesVolatileChangesWithoutByteDrift(t *testing.T) {
 	stableBefore := RenderSessionStable(before, cfg)
 	volatileBefore := RenderSessionVolatile(before, cfg)
 
-	// 只动易变事实：新增一个活跃任务，它只进 ACTIVE TASKS（volatile），
+	// 只动易变事实：新增一个活跃任务，它只进 ## TASKS（volatile），
 	// 稳定段里没有任何读者。
 	taskDir := filepath.Join(TasksDir(root), "10-02-drift")
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {

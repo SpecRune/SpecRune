@@ -101,36 +101,43 @@ func (a *App) taskHelp() {
   create <标题> --slug <S> --description <描述>
         [--assignee A] [--priority P] [--parent P] [--depends-on T]
         [--package <包名>] [--base-branch B] [--meta K=V]
-        [--no-start] [--force]
+        [--no-start] [--force] [--verbose]
                           建立任务并绑定为本会话活跃任务（--no-start 只建不绑）
                           --slug 必填：ASCII 字母/数字/连字符，标题不做推导
                           --depends-on 可重复或逗号分隔；依赖必须是同一父下的
                           兄弟任务，不依赖就各自独立（不要加 --parent）
-  start <任务> [--allow-empty-context]
+  start <任务> [--allow-empty-context] [--verbose]
                           把任务绑定为本会话活跃任务
                           （清单零条目时须显式 --allow-empty-context 才放行）
                           有子任务、或写过不拆理由、或验收标准与交付物未超阈值
                           才放行；否则先拆或先写理由（见 set-decompose）
   current [--source] [--json]
                           显示当前会话绑定的活跃任务
-  finish [--force] [--json]
+  finish [--force] [--json] [--verbose]
                           标记当前任务为完成（保留绑定，收尾用 archive）
                           有未完成子任务时拒绝；--force 越过并在输出里列出
   next [<父任务>] [--json]
                           列出当前可开工的子任务（依赖已全部完成的在手子任务）
                           无参数时取活跃任务的父任务（活跃任务本身是父任务则取自己）
   list [--mine] [--status S] [--all] [--json]
-                          列出任务
+                          列出活跃任务（默认只列前 20 条，其余只报计数；
+                          空上下文告警默认收成一行计数）
+                          --all 含已归档任务、展开完整清单与逐条告警
+                          （不受 4KB 输出预算限制）
   list-archive [YYYY-MM]  列出已归档任务
   show <任务> [--json]    查看任务详情
-  archive <任务> [--skip-branch-validation] [--no-commit] [--json]
+  archive <任务> [--skip-branch-validation] [--no-commit] [--json] [--verbose]
                           归档任务
 
 内容与结构:
   rename <任务> <新slug> [--dry-run] [--json]
                           重命名任务
   add-context <任务> <implement|check> <文件> [原因]
+  add-context <任务> <implement|check> --file <文件>...
+               [--reason <原因>]...
                           向任务的 implement/check 清单添加规范条目
+                          --file 可重复：一次加入多个文件；--reason 可重复，
+                          数量与 --file 相等时按顺序配对，只给一条则用于全部
   list-context <任务>     列出任务清单条目
   validate <任务>         校验任务清单
   add-subtask <父> <子>   建立父子任务关联
@@ -157,6 +164,7 @@ func (a *App) taskHelp() {
   --repo <路径>            指定仓库根（默认从当前目录向上寻找）
   --context-key <key>      显式指定会话身份
   --json                   以 JSON 输出（在支持的子命令上）
+  --verbose                输出完整下一步提示（默认只打一行结果）
   help, -h, --help         显示本帮助
 
 示例:
@@ -192,7 +200,7 @@ func (a *App) taskHelpShortCircuit(flags *argSet) bool {
 // =============================================================================
 
 func (a *App) taskCreate(args []string) error {
-	flags := parseArgs(args, "force", "no-start", "json", "help", "h")
+	flags := parseArgs(args, "force", "no-start", "json", "verbose", "help", "h")
 	if a.taskHelpShortCircuit(flags) {
 		return nil
 	}
@@ -275,6 +283,16 @@ func (a *App) taskCreate(args []string) error {
 	}
 	// 反馈行统一走 ui 语法（req:cli-contract#cli-interaction-style）：绿✓ + 默认文本 + 实体名 bold。
 	u := a.ui()
+	if !flags.boolFlag("verbose") {
+		// 默认一行：长会话里每条多行提示都会被逐轮缓存放大，详细指引走 --verbose
+		// 与 task help（两处都覆盖，默认输出才敢只留结果）。
+		line := u.OkMark() + " 已创建任务: " + u.Bold(remote.DirName)
+		if remote.Activated {
+			line += u.Muted("（已激活为本会话任务）")
+		}
+		u.Println(line)
+		return nil
+	}
 	u.OK(remote.DirName, "已创建任务")
 	u.Println()
 	u.Println(u.Bold("下一步:"))
@@ -300,7 +318,7 @@ func (a *App) taskCreate(args []string) error {
 // =============================================================================
 
 func (a *App) taskStart(args []string) error {
-	flags := parseArgs(args, "allow-empty-context", "json", "help", "h")
+	flags := parseArgs(args, "allow-empty-context", "json", "verbose", "help", "h")
 	if a.taskHelpShortCircuit(flags) {
 		return nil
 	}
@@ -353,6 +371,7 @@ func (a *App) taskStart(args []string) error {
 		a.uiErr().Println(a.uiErr().Muted("说明: " + w))
 	}
 	u := a.ui()
+	verbose := flags.boolFlag("verbose")
 	if remote.Degraded {
 		// 降级不是失败：任务状态仍然翻转过，AI 会靠对话上下文继续。
 		// 注意色提示「有折衷」，而不是错误红。
@@ -360,7 +379,31 @@ func (a *App) taskStart(args []string) error {
 		// 捡回提示在这里也要打：降级只是没绑指针，recordStartState 照样翻了状态、
 		// 照样写了留痕。不提示就是「能走，但静默走错」（req:task-workflow#task-start-revives-canceled R3）。
 		if remote.Revived {
-			a.printReviveHint(remote.TaskRef)
+			a.printReviveHint(remote.TaskRef, verbose)
+		}
+		return nil
+	}
+	if !verbose {
+		// 默认一行结果：来源/状态翻转/分支/worktree 收进同一行的括号里，
+		// 逐轮注入的固定成本从 4-7 行降到 1 行（要求见 PRD R1）。
+		line := u.OkMark() + " 当前任务已设为: " + u.Bold(remote.TaskRef)
+		notes := []string{"来源: session:" + contextKey}
+		if remote.StatusFlip {
+			from := trellis.StatusPlanning
+			if remote.Revived {
+				from = trellis.StatusCanceled
+			}
+			notes = append(notes, "状态: "+from+" → "+trellis.StatusInProgress)
+		}
+		if remote.Branch != "" {
+			notes = append(notes, "已记录分支 "+remote.Branch)
+		}
+		if remote.Worktree != "" {
+			notes = append(notes, "已记录 worktree "+remote.Worktree)
+		}
+		u.Println(line + u.Muted("（"+strings.Join(notes, "；")+"）"))
+		if remote.Revived {
+			a.printReviveHint(remote.TaskRef, false)
 		}
 		return nil
 	}
@@ -381,7 +424,7 @@ func (a *App) taskStart(args []string) error {
 		u.OK(remote.Worktree, "已记录 worktree")
 	}
 	if remote.Revived {
-		a.printReviveHint(remote.TaskRef)
+		a.printReviveHint(remote.TaskRef, true)
 	}
 	u.Println()
 	u.Println("逐轮钩子现在会从该任务的 jsonl 清单注入上下文。")
@@ -397,8 +440,14 @@ func (a *App) taskStart(args []string) error {
 // 两条输出路径都要经过它：正常路径与降级路径都真的翻了状态、真的写了留痕，
 // 少任何一条都会让这次捡回静默发生。措辞刻意不提面包屑——降级路径压根不渲染
 // 面包屑，在那里说「面包屑只会说 Phase 起点」就是在讲一个不存在的东西。
-func (a *App) printReviveHint(taskRef string) {
+func (a *App) printReviveHint(taskRef string, verbose bool) {
 	u := a.ui()
+	if !verbose {
+		// 默认只留一行，但保留 --note 与进度语义：省略的是排版，不是提示本身。
+		u.Println(u.Muted("说明: 已往 notes 追加捡回记录；用 specrune task set-status " + taskRef +
+			" in_progress --note \"进度到哪一步\" 补进度（--verbose 看完整提示）"))
+		return
+	}
 	u.Println()
 	u.Println("已往 notes 追加一条捡回记录。Phase 内的进度没有任何字段可记，补一句你干到哪了：")
 	u.Printf("  specrune task set-status %s in_progress --note \"进度到哪一步\"\n", taskRef)
@@ -469,7 +518,7 @@ func (a *App) taskCurrent(args []string) error {
 }
 
 func (a *App) taskFinish(args []string) error {
-	flags := parseArgs(args, "json", "help", "h")
+	flags := parseArgs(args, "json", "verbose", "help", "h")
 	if a.taskHelpShortCircuit(flags) {
 		return nil
 	}
@@ -507,6 +556,16 @@ func (a *App) taskFinish(args []string) error {
 	}
 	if !remote.Completed {
 		fmt.Fprintln(a.Stdout, "当前没有设置活跃任务")
+		return nil
+	}
+	if !flags.boolFlag("verbose") {
+		u := a.ui()
+		u.Println(u.OkMark() + " 已标记完成: " + u.Bold(remote.PreviousRef))
+		// 越过必须说出来：静默越过让「父任务做完了」变成一句不可信的话
+		// （req:task-decomposition#task-parent-finish-gate）。
+		if len(remote.Bypassed) > 0 {
+			u.Warn("--force 越过 %d 个未完成的子任务: %s", len(remote.Bypassed), strings.Join(remote.Bypassed, ", "))
+		}
 		return nil
 	}
 	// 实体在括号内，不在行尾——用自由形态组装（req:cli-contract#cli-interaction-style：实体 bold）。
@@ -775,55 +834,88 @@ func (a *App) taskList(args []string) error {
 		return a.printJSON(map[string]any{"tasks": active, "archive": archived})
 	}
 
-	if len(active) == 0 {
-		fmt.Fprintln(a.Stdout, "没有活跃任务。")
-	} else {
-		u := a.ui()
-		u.Println(u.Bold(fmt.Sprintf("活跃任务 (%d):", len(active))))
-		for _, t := range active {
-			// 列扫读线：活跃指示（活动色）→ ID（bold）→ 状态药丸（语义色）
-			// → 优先级（P1 注意色）→ 标题 → 进度阵列 → 负责人（弱化）。
-			// 补齐在着色前做：着色后的串混入 ANSI，pad 会数错。
-			marker := "  "
-			if t.Active {
-				marker = u.Accent(u.Sym(ui.SymCurrent) + " ")
-			}
-			line := fmt.Sprintf("%s%s %s %s %s",
-				marker,
-				u.Bold(fmt.Sprintf("%-34s", t.Dir)),
-				u.StatusPill(statusLabel(t.Status), 12),
-				priorityCell(u, t.Priority),
-				t.Title)
-			if done := childProgress(u, t); done != "" {
-				line += "  " + done
-			}
-			if len(t.DependsOn) > 0 {
-				line += "  " + u.Muted("<- "+strings.Join(t.DependsOn, ", "))
-			}
-			if t.Assignee != "" {
-				line += "  " + u.Muted("@"+t.Assignee)
-			}
-			u.Println(line)
-			if t.ContextCount == 0 {
-				u.Warn("     注意: 上下文清单为空，子代理将在零规范上下文下运行")
-			}
+	showAll := flags.boolFlag("all")
+	shownActive := active
+	if !showAll && len(shownActive) > taskListRowLimit {
+		shownActive = shownActive[:taskListRowLimit]
+	}
+	// 空上下文告警在默认视图里收成一行计数：24 个任务就是 24 行同义警告，
+	// 它曾把「默认 brief」的缩减吃掉近一半。`--all` 是逐条查看的出口。
+	emptyContext := 0
+	for _, t := range active {
+		if t.ContextCount == 0 {
+			emptyContext++
 		}
 	}
 
-	if len(archived) > 0 && flags.boolFlag("all") {
-		u := a.ui()
-		u.Println(u.Bold(fmt.Sprintf("\n已归档 (%d):", len(archived))))
-		for _, t := range archived {
-			u.Printf("  %s %s %s %s  %s\n",
-				u.Bold(fmt.Sprintf("%-34s", t.Dir)),
-				u.StatusPill(statusLabel(t.Status), 12),
-				priorityCell(u, t.Priority),
-				t.Title,
-				u.Muted("["+t.ArchiveMonth+"]"))
+	summary := fmt.Sprintf("任务列表：活跃 %d 条", len(active))
+	// --all 是 task list 的「看全」出口：与 --full 同级，超过 4KB 也不能换成
+	// 摘要 + 报告路径，否则「展开完整清单」这句帮助就是假话。
+	return a.boundedTextOutput(root, "task list", summary, showAll, func() error {
+		if len(active) == 0 {
+			fmt.Fprintln(a.Stdout, "没有活跃任务。")
+		} else {
+			u := a.ui()
+			u.Println(u.Bold(fmt.Sprintf("活跃任务 (%d):", len(active))))
+			for _, t := range shownActive {
+				// 列扫读线：活跃指示（活动色）→ ID（bold）→ 状态药丸（语义色）
+				// → 优先级（P1 注意色）→ 标题 → 进度阵列 → 负责人（弱化）。
+				// 补齐在着色前做：着色后的串混入 ANSI，pad 会数错。
+				marker := "  "
+				if t.Active {
+					marker = u.Accent(u.Sym(ui.SymCurrent) + " ")
+				}
+				line := fmt.Sprintf("%s%s %s %s %s",
+					marker,
+					u.Bold(fmt.Sprintf("%-34s", t.Dir)),
+					u.StatusPill(statusLabel(t.Status), 12),
+					priorityCell(u, t.Priority),
+					t.Title)
+				if done := childProgress(u, t); done != "" {
+					line += "  " + done
+				}
+				if len(t.DependsOn) > 0 {
+					line += "  " + u.Muted("<- "+strings.Join(t.DependsOn, ", "))
+				}
+				if t.Assignee != "" {
+					line += "  " + u.Muted("@"+t.Assignee)
+				}
+				u.Println(line)
+				if showAll && t.ContextCount == 0 {
+					u.Warn("     注意: 上下文清单为空，子代理将在零规范上下文下运行")
+				}
+			}
+			// 长列表只报计数：条数本身就是信息，逐行展开是长尾成本的来源。
+			// `--all` 同时承担「展开完整清单」的出口（含归档）。
+			if len(active) > len(shownActive) {
+				u.Println(u.Muted(fmt.Sprintf("  …还有 %d 条（共 %d 条；--all 展开完整清单）",
+					len(active)-len(shownActive), len(active))))
+			}
+			if !showAll && emptyContext > 0 {
+				u.Warn("%s", fmt.Sprintf("     注意: %d 个任务的上下文清单为空，子代理将在零规范上下文下运行（--all 逐条标注）", emptyContext))
+			}
 		}
-	}
-	return nil
+
+		if showAll && len(archived) > 0 {
+			u := a.ui()
+			u.Println(u.Bold(fmt.Sprintf("\n已归档 (%d):", len(archived))))
+			for _, t := range archived {
+				u.Printf("  %s %s %s %s  %s\n",
+					u.Bold(fmt.Sprintf("%-34s", t.Dir)),
+					u.StatusPill(statusLabel(t.Status), 12),
+					priorityCell(u, t.Priority),
+					t.Title,
+					u.Muted("["+t.ArchiveMonth+"]"))
+			}
+		} else if !showAll && len(archived) > 0 {
+			a.ui().Println(a.ui().Muted(fmt.Sprintf("已归档 %d 条（--all 查看）", len(archived))))
+		}
+		return nil
+	})
 }
+
+// taskListRowLimit 是 task list 默认展开的活跃任务条数上限（PRD R2）。
+const taskListRowLimit = 20
 
 // archiveMonthRe 限制 list-archive 的月份入参形态。
 //
@@ -1078,7 +1170,7 @@ func dashIfEmpty(s string) string {
 // =============================================================================
 
 func (a *App) taskArchive(args []string) error {
-	flags := parseArgs(args, "skip-branch-validation", "no-commit", "json", "help", "h")
+	flags := parseArgs(args, "skip-branch-validation", "no-commit", "json", "verbose", "help", "h")
 	if a.taskHelpShortCircuit(flags) {
 		return nil
 	}
@@ -1114,13 +1206,24 @@ func (a *App) taskArchive(args []string) error {
 		a.uiErr().Warn("警告: %s", w)
 	}
 	u := a.ui()
+	// 提交状态必须如实可见（req:cli-contract#ipc-payload-contract）：压缩成一行时
+	// 不再另起一行，但仍逐字表达「提交了没有」。
+	commitNote := ""
+	if remote.Committed {
+		commitNote = "（已自动提交）"
+	} else if !noCommit {
+		// 不预设原因——禁用、pathspec 过滤、无需提交都会走到这里，
+		// 操作层失败另有 stderr 警告。
+		commitNote = "（未自动提交）"
+	}
+	if !flags.boolFlag("verbose") {
+		u.Println(u.OkMark() + " 已归档: " + u.Bold(remote.DirName) + " -> archive/" + remote.Month + "/" + u.Muted(commitNote))
+		return nil
+	}
 	u.OKf("%s 已归档: %s -> archive/%s/", u.OkMark(), u.Bold(remote.DirName), remote.Month)
 	if remote.Committed {
 		u.OK(fmt.Sprintf("chore(task): archive %s", remote.DirName), "已自动提交")
 	} else if !noCommit {
-		// req:cli-contract#ipc-payload-contract：用户没显式 --no-commit 却没提交，必须是可见的如实说明。
-		// 文案不预设原因——禁用、pathspec 过滤、无需提交都会走到这里，
-		// 操作层失败另有 stderr 警告。
 		fmt.Fprintln(a.Stdout, "说明: 归档移动未进 git（未执行自动提交）。")
 	}
 	fmt.Fprintln(a.Stdout, remote.ArchivedRef)
@@ -1193,6 +1296,28 @@ func (a *App) taskRename(args []string) error {
 // 上下文清单
 // =============================================================================
 
+// addContextResult 是单条清单写入的结果。键集是单文件 --json 形态的既有契约，
+// 逐字保留（req:backend/cli-command-surface#json-bypass-discipline 之外还有兼容性：
+// 已有脚本按这些键读）。
+type addContextResult struct {
+	Added   bool   `json:"added"`
+	Already bool   `json:"already"`
+	File    string `json:"file"`
+	Reason  string `json:"reason"`
+	Count   int    `json:"count"`
+}
+
+// addContextBatchResult 是批量形态的载荷。单文件形态不套这层壳——
+// 那会改掉既有 --json 字段；批量是新增面，因此另开形状。
+type addContextBatchResult struct {
+	Added   int                `json:"added"`
+	Already int                `json:"already"`
+	Entries []addContextResult `json:"entries"`
+}
+
+const addContextUsage = "用法: specrune task add-context <任务> <implement|check> <文件> [原因]\n" +
+	"      批量: specrune task add-context <任务> <implement|check> --file <文件>... [--reason <原因>]..."
+
 func (a *App) taskAddContext(args []string) error {
 	flags := parseArgs(args, "json", "help", "h")
 	if a.taskHelpShortCircuit(flags) {
@@ -1202,23 +1327,41 @@ func (a *App) taskAddContext(args []string) error {
 	if err != nil {
 		return err
 	}
-	ref, action, file := flags.arg(0), flags.arg(1), flags.arg(2)
+	ref, action, positionalFile := flags.arg(0), flags.arg(1), flags.arg(2)
+	files := flags.multi("file")
+	// 裸 --file（后面没有值）会落进 bools，静默忽略就等于丢条目。
+	if flags.bools["file"] {
+		return usagef("--file 需要文件路径\n%s", addContextUsage)
+	}
+	// 任务与动作是两种形态共用的前置：批量形态若不在这里拦，空 ref 会拖到
+	// ResolveTaskDir 才失败（退出码 1），与单文件形态的 2 不一致。
+	if ref == "" || action == "" {
+		return usagef("%s", addContextUsage)
+	}
+	if len(files) > 0 && positionalFile != "" {
+		return usagef("单文件位置参数与 --file 不能混用\n%s", addContextUsage)
+	}
+	if len(files) == 0 && positionalFile == "" {
+		return usagef("%s", addContextUsage)
+	}
+
+	if len(files) > 0 {
+		// 空路径必须在循环之前拒绝：否则第二条为空时第一条已落盘，
+		// 而且退出码会是 1（AppendContextEntry 的 I/O 错）而不是用法错的 2。
+		for _, f := range files {
+			if strings.TrimSpace(f) == "" {
+				return usagef("--file 的路径不能为空\n%s", addContextUsage)
+			}
+		}
+		return a.taskAddContextBatch(root, ref, action, files, flags)
+	}
+
 	reason := flags.arg(3)
 	if reason == "" {
 		reason = flags.flag("reason")
 	}
-	if ref == "" || action == "" || file == "" {
-		return usagef("用法: specrune task add-context <任务> <implement|check> <文件> [原因]")
-	}
-
-	var remote struct {
-		Added   bool   `json:"added"`
-		Already bool   `json:"already"`
-		File    string `json:"file"`
-		Reason  string `json:"reason"`
-		Count   int    `json:"count"`
-	}
-	err = localAddContext(root, ref, action, file, reason, &remote)
+	var remote addContextResult
+	err = localAddContext(root, ref, action, positionalFile, reason, &remote)
 	if err != nil {
 		return err
 	}
@@ -1233,13 +1376,72 @@ func (a *App) taskAddContext(args []string) error {
 	return nil
 }
 
-func localAddContext(root, ref, action, file, reason string, out *struct {
-	Added   bool   `json:"added"`
-	Already bool   `json:"already"`
-	File    string `json:"file"`
-	Reason  string `json:"reason"`
-	Count   int    `json:"count"`
-}) error {
+// taskAddContextBatch 是 --file 批量形态：一次追加多条，顺序与 --file 的给出顺序一致。
+//
+// 逐条追加而不整份重写：jsonl 是追加式清单（req:backend/disk-format#artifacts-and-manifest），
+// 按 file 去重后重跑同一条命令即收敛——中途 I/O 失败留下的是已写入的前缀，
+// 不会出现「少写一条却报成功」。
+//
+// 独立成函数而不是挤在 taskAddContext 里，是为了让 --json 出口的检查点有稳定
+// 锚点（taskAddContextBatch#1）：单文件形态的旧锚点 taskAddContext#1 因此不动。
+func (a *App) taskAddContextBatch(root, ref, action string, files []string, flags *argSet) error {
+	reasons, err := addContextReasons(flags, len(files))
+	if err != nil {
+		return err
+	}
+	batch := addContextBatchResult{Entries: make([]addContextResult, 0, len(files))}
+	for i, file := range files {
+		var one addContextResult
+		if err := localAddContext(root, ref, action, file, reasons[i], &one); err != nil {
+			return err
+		}
+		if one.Already {
+			batch.Already++
+		} else {
+			batch.Added++
+		}
+		batch.Entries = append(batch.Entries, one)
+	}
+	if flags.boolFlag("json") {
+		return a.printJSON(batch)
+	}
+	// 一次调用只打一行汇总：条目数按「新增」计，跳过的另起括号计数。
+	summary := fmt.Sprintf("已加入 %s: %d 条", strings.ToLower(action), batch.Added)
+	if batch.Already > 0 {
+		summary += fmt.Sprintf("（已存在跳过 %d 条）", batch.Already)
+	}
+	a.ui().OKf("%s %s", a.ui().OkMark(), summary)
+	return nil
+}
+
+// addContextReasons 把可重复的 --reason 展开成与 files 等长的原因列表。
+//
+// 三种合法形态：不写（全空）、写一条（用于全部）、逐条配对（数量相等）。
+// 数量对不上时报错而不是静默截断——静默会让「第三条的 reason 丢了」这种
+// 数据损失看起来像成功。
+func addContextReasons(flags *argSet, n int) ([]string, error) {
+	if flags.bools["reason"] {
+		return nil, usagef("--reason 需要文本\n%s", addContextUsage)
+	}
+	reasons := flags.multi("reason")
+	switch {
+	case len(reasons) == 0:
+		return make([]string, n), nil
+	case len(reasons) == 1:
+		out := make([]string, n)
+		for i := range out {
+			out[i] = reasons[0]
+		}
+		return out, nil
+	case len(reasons) == n:
+		return reasons, nil
+	default:
+		return nil, usagef("--reason 给了 %d 条，--file 有 %d 个：数量必须相等，或只给一条用于全部\n%s",
+			len(reasons), n, addContextUsage)
+	}
+}
+
+func localAddContext(root, ref, action, file, reason string, out *addContextResult) error {
 	var name string
 	switch strings.ToLower(action) {
 	case "implement":

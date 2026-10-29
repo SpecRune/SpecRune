@@ -117,14 +117,11 @@ not per task.
 
 ~~~ Per-turn breadcrumb: no active task
 [workflow-state:no_task]
-No active task. Unclear scope or a new feature: load the specrune-brainstorm
-skill first — a task needs a real slug and description, so do not create one from
-a guess. Otherwise, if this request is task-shaped, start by creating one:
-  specrune task create "<title>" --slug <ascii-slug> --description "<what it delivers>"
-Then decide the split (over 5 acceptance criteria or 3 deliverables → children,
-or one specrune task set-decompose <task> "<why>"); task start refuses neither.
-Simple questions, typo fixes, one-off edits: just do them.
-Do not invent a task to look busy.
+No active task. Unclear scope or a new feature: load specrune-brainstorm first —
+a task needs a real slug and description, never one invented from a guess.
+Task-shaped: specrune task create "<title>" --slug <ascii-slug> --description "<what it delivers>"
+Over 5 acceptance criteria or 3 deliverables: split into children, or one
+specrune task set-decompose <task> "<why>". Simple questions/typos: just do them.
 [/workflow-state:no_task]
 ~~~
 
@@ -145,13 +142,11 @@ Understand the request, write it down, gather context, then activate the task.
 ~~~ Per-turn breadcrumb: Phase 1 (status='planning')
 [workflow-state:planning]
 Phase 1 — Plan. Active task: {task}
-Step 1.1 requirement exploration — load the specrune-brainstorm skill. Write prd.md
-with checkable acceptance criteria, and note which test will prove each one: Phase 2
-is test-first, so an AC without a test is not actionable.
-Step 1.2 curate implement.jsonl / check.jsonl (specrune task add-context), or the
-sub-agents run with no spec context at all. Step 1.3 activates with specrune task start.
-Full text of any step: specrune context --mode phase --step N.N
-Do not write implementation code in this phase.
+Step 1.1 load specrune-brainstorm; write prd.md with checkable acceptance
+criteria and the test that proves each one — Phase 2 is test-first.
+Step 1.2 curate implement.jsonl / check.jsonl. Step 1.3 specrune task start.
+Full text: specrune context --mode phase --step N.N
+No implementation code in this phase.
 [/workflow-state:planning]
 ~~~
 
@@ -162,12 +157,11 @@ Write the test that expresses the requirement, watch it fail, then implement.
 ~~~ Per-turn breadcrumb: Phase 2 (status='in_progress')
 [workflow-state:in_progress]
 Phase 2 — Execute (TDD). Active task: {task}
-Load the specrune-before-dev skill first. Steps 2.1-2.3, for each requirement: write
-a failing test (red), implement to pass (green), refactor within green. Do not
-declare the task done while a test is red.
-Step 2.4 quality check — dispatch the specrune-check agent and fix what it finds.
-When the check passes, run specrune task finish to enter Phase 3.
-Full text of any step: specrune context --mode phase --step N.N
+Load specrune-before-dev. Steps 2.1-2.3 per requirement: failing test (red),
+implement to pass (green), refactor within green.
+Step 2.4 dispatch specrune-check and fix findings.
+When it passes: specrune task finish (Phase 3).
+Full text: specrune context --mode phase --step N.N
 [/workflow-state:in_progress]
 ~~~
 
@@ -178,22 +172,19 @@ Verify every acceptance criterion, update stale specs, commit, archive.
 ~~~ Per-turn breadcrumb: Phase 3 (status='completed')
 [workflow-state:completed]
 Phase 3 — Finish. Active task: {task}
-Step 3.1 spec update — load the specrune-update-spec skill. Read the target spec
-file before editing it (a duplicate section is worse than a missing one), and skip
-typo-level changes: that noise buries the real updates.
+Step 3.1 load specrune-update-spec. Read the target spec before editing
+(a duplicate section is worse), and skip typo-level changes: noise buries real updates.
 Step 3.2 commit code and spec updates together.
-Step 3.3 confirm every acceptance criterion in prd.md is backed by a passing test,
-then: specrune task archive <task>
-Full text of any step: specrune context --mode phase --step N.N
+Step 3.3 every acceptance criterion backed by a passing test, then: specrune task archive <task>
+Full text: specrune context --mode phase --step N.N
 [/workflow-state:completed]
 
 [workflow-state:canceled]
-Task {task} was canceled — abandoned, not finished. There is no wrap-up to do, and
-it must not be flipped back to completed: that would erase the record of why.
-To look at it: specrune task show <task>. To close the record: specrune task archive <task>.
-To pick it up again: specrune task start <task> — it flips the status back to in_progress
-and records the pickup in notes, nothing to undo by hand. It does not know how far you
-got, so say so: specrune task set-status <task> in_progress --note "进度到哪一步"
+Task {task} was canceled — abandoned, not finished; it must not be flipped back
+to completed: that would erase the record of why. No wrap-up to do.
+Look: specrune task show <task>. Close the record: specrune task archive <task>.
+Resume: specrune task start <task> (reopens it, records the pickup; it cannot
+know your progress, so note it: specrune task set-status <task> in_progress --note "进度到哪一步")
 [/workflow-state:canceled]
 ~~~
 

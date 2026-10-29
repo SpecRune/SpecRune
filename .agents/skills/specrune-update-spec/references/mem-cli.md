@@ -8,14 +8,15 @@ cheaper and deterministic (see the two-sources table in the skill body).
 | Command | What it does |
 |---------|--------------|
 | `specrune mem [list]` | sessions known for this project, newest first |
-| `specrune mem search "<keyword>"` | sessions whose contents mention the keyword |
+| `specrune mem search "<keyword>"` | sessions whose contents mention the keyword (brief: top 3 sessions, one 200-char excerpt each; `--full` for all) |
 | `specrune mem context <session-id>` | densest turns plus surrounding context |
 | `specrune mem extract <session-id>` | export the cleaned dialogue |
 | `specrune mem projects` | known project directories — start here when the cwd is unknown |
 
-Flags: `--cwd <path>`; `--phase brainstorm\|implement\|all` (on `extract`,
-slicing at `task create` / `task start`, default `all`); `--grep "<keyword>"`
-(on `extract` / `context`); `--json`.
+Flags: `--cwd <path>`; `--full` (on `search`, restore all matches and full
+excerpts — the default is deliberately small); `--phase brainstorm\|implement\|all`
+(on `extract`, slicing at `task create` / `task start`, default `all`);
+`--grep "<keyword>"` (on `extract` / `context`); `--json`.
 
 ## Typical sequences
 

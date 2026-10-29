@@ -101,7 +101,7 @@ Codex hooks 需用户在 `/hooks` 审阅信任，故 `DefaultOn()` 为 false（�
 | 前缀缓存稳定 | 无保证（#595） | 稳定段/易变段二分 + 哨兵标记，字节稳定为硬约束（req:injection-chain#injection-pipeline-hard-constraints） | ⬆ |
 | 逐轮取上下文成本 | 每轮 spawn Python 子进程 | 每次调用现开一个桥子进程、用完即毁（不做逐轮复用，req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache）；Pi / OpenCode / DSH 共用 `hook-serve`，Claude Code 走 `hook-claude`、Codex 走 `codex-hook`；预算按方法分档 800ms / 200ms（req:architecture#bridge-budget-tiers） | ⬆ |
 | 动态规范加载 | 0.7 beta 有：spec frontmatter `paths` 匹配，触碰文件时投递；`spec_injection` 预算 + 刷新窗口 + 首次变更阻断握手 | 无 | ❌ |
-| 注入预算 | `max_spec_chars` / `max_total_chars` / `refresh_window_seconds` | `context_injection.max_file_bytes` / `max_artifact_bytes` / `max_total_bytes` | ✅ |
+| 注入预算 | `max_spec_chars` / `max_total_chars` / `refresh_window_seconds` | `context_injection.max_file_bytes` / `max_artifact_bytes` / `max_total_bytes`；单次派发可用 `context compile --budget <bytes>` 覆盖总预算，触顶或因此丢条目时向 stderr 告警 | ✅ |
 | 逐轮 workflow-state 面包屑 | `UserPromptSubmit` hook 注入 `[workflow-state:*]` | 经各宿主的事件外壳投递（Pi / OpenCode / DSH 走 `hook-serve`，Claude Code / Codex 走各自适配）+ `prompt_injection.skip_keyword` 逃生阀 | ✅ |
 | 注入可观测性 | 无 | 注入快照：全文 + 逐条「为何被选中」+ 逐条「因预算被裁」，保留 50 份，支持 diff（req:injection-chain#injection-snapshot）；另有逐轮「会话快照」——稳定段字节变化时落盘（req:injection-runtime#per-round-session-snapshot）。注入体量有 15KB 硬上限（split 两段合计，`injection_invariants_test.go` 守护），超限即降级而不是无声塞爆 | ⬆ |
 
@@ -221,7 +221,7 @@ Codex hooks 需用户在 `/hooks` 审阅信任，故 `DefaultOn()` 为 false（�
 | 根帮助意图路由 | 无 | 「我想做 X → 用哪条命令」速查段 + 根级别名文档化（`tasks`/`spec`/`snapshots`） | ⬆ |
 | 输出样式体系 | 纯文本 | `internal/ui` + lipgloss v2 一色一义 + huh v2 交互组件；非 TTY / `NO_COLOR` 零 ANSI；`--json` 逐字节不变（req:cli-contract#cli-interaction-style） | ⬆ |
 | 环境变量契约 | 无 | req:cli-contract#env-inheritance-contract：每个读取点必须登记，`env_contract_test.go` 三类守护 | ⬆ |
-| 规格引用校验 | 无 | `specrune specs --check [--package PKG] [--json]`：**六类真错误**（决定退出码 1/0/2）——`index-ref`（index.md 指南表断链）/ `path-ref`（正文路径引用无法解析）/ `anchor-ref`（`req:` 前缀解析不到锚点）/ `index-orphan`（本层 index.md 未收录的孤儿页）/ **`anchor-duplicate`**（同一文件同一 `{#slug}` 声明两次以上，req:consistency#anchor-duplicate）/ `assertion`（```assert 围栏对代码事实的断言，`has-count <路径> <字面量> <整数>`，req:spec-assertion#spec-assertion）。**两类不计退出码、照样逐条输出**：`path-example`（占位模式、机器本地路径、Go 包路径、运行期目录、文档后缀裸文件名、行号锚点）与 `retired-budget`（退役块占比 ≥10% 的体积提示）。扫描面是规格树 + **`core/**/*.go` 注释**，并顺带报 spec 体积统计（req:consistency#check-scope-classes、req:consistency#example-classification-exit-code）。**闸门已接进 CI**：`speccheck_gate_test.go` 拿真实规格树跑，经 `task test` 首行 `-count=1` 聚焦执行，非 `path-example` 即红 | ⬆ |
+| 规格引用校验 | 无 | `specrune specs --check [--package PKG] [--verbose] [--json]`：**六类真错误**（决定退出码 1/0/2）——`index-ref`（index.md 指南表断链）/ `path-ref`（正文路径引用无法解析）/ `anchor-ref`（`req:` 前缀解析不到锚点）/ `index-orphan`（本层 index.md 未收录的孤儿页）/ **`anchor-duplicate`**（同一文件同一 `{#slug}` 声明两次以上，req:consistency#anchor-duplicate）/ `assertion`（```assert 围栏对代码事实的断言，`has-count <路径> <字面量> <整数>`，req:spec-assertion#spec-assertion）。**两类不计退出码；默认只报计数，`--verbose` 逐条输出**：`path-example`（占位模式、机器本地路径、Go 包路径、运行期目录、文档后缀裸文件名、行号锚点）与 `retired-budget`（退役块占比 ≥10% 的体积提示）。扫描面是规格树 + **`core/**/*.go` 注释**，并顺带报 spec 体积统计（req:consistency#check-scope-classes、req:consistency#example-classification-exit-code）。**闸门已接进 CI**：`speccheck_gate_test.go` 拿真实规格树跑，经 `task test` 首行 `-count=1` 聚焦执行，非 `path-example` 即红 | ⬆ |
 | 退出码分层 | 约定式 | `UsageError` = 2、失败 = 1、`silentExit` 不打印噪声。**house rule：退出码只由判定结果决定，与输出形态无关**——`specs --check` 与 `task validate` 两条命令同守此律，`--json` 不豁免 | ⬆ |
 | IPC 参数完整性 | 不适用 | req:cli-contract#ipc-payload-autocommit-reporting：CLI 行为开关必须原样过 IPC；「未提交」不得谎报 | ⬆ |
 
@@ -345,7 +345,7 @@ req:engineering#risk-and-open-items 已列「上游格式演化」为风险。�
 | 解析但从不读取的选项 | 六处 `--json` 死声明与 `workflow --marketplace` 已删（2026-10-06）；`json_style_test.go` 的 `TestJSONFlagDeclarationsHaveReaders` 用 AST 扫描守护 | ✓ 已闭环 |
 | ~~`task help` 与实现不一致~~ | 帮助词表改四值，`TestTaskHelpStatusVocabulary` 正向从 `TaskStatusValues()` 派生 + `\bdone\b` 负向黑名单 | ✓ 已修 |
 | ~~`init` 的未文档选项~~ | 三个选项写进 initHelp 并由 `TestInitHelpListsImplementedFlags` 守护；五个别名已删 | ✓ 已消解 |
-| ~~`specs --check` 未接进 CI~~ | `speccheck_gate_test.go` + `Taskfile` test 首行 `-count=1` 聚焦跑；本次实跑确认退出码 0、真错误 0、文档示例 35 条照样列出 | ✓ 已接 |
+| ~~`specs --check` 未接进 CI~~ | `speccheck_gate_test.go` + `Taskfile` test 首行 `-count=1` 聚焦跑；本次实跑确认退出码 0、真错误 0、文档示例 35 条默认只报计数（--verbose 可逐条列出） | ✓ 已接 |
 | ~~死常量 `trellis.DirContext`~~ | 同批删 `FileRecord` 与 14 个零调用方符号 | ✓ 已删 |
 | **本清单自己**（2026-10-25 新发现） | 上一版的 §6.2 写「`.agents/skills/` 只剩 8 个活技能」（实为 11）、引用 `req:scope#manifest-diff-not-done`（锚点已不存在）、§2.8/§4 写 `upgrade`「无 dry-run」（实有）、§2.4 与 §2.3 仍列 `specrune-session-insight` 为现行技能（已退役）。这些是**散文里的裸 token**，`specs --check` 的扫描面覆盖不到——对比文档不在闸门内 | ⚠ 已在本版修正；**靠人读，不靠闸门** |
 

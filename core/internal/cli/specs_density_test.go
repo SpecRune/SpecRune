@@ -67,7 +67,7 @@ func TestSpecsPrintsDensityColumn(t *testing.T) {
 	}
 	writeSpecFixture(t, root, ".specrune/spec/backend/thick.md", thickSpec)
 
-	if err := app.cmdSpecs(nil); err != nil {
+	if err := app.cmdSpecs([]string{"--verbose"}); err != nil {
 		t.Fatalf("specs 失败: %v", err)
 	}
 	out := app.Stdout.(*strings.Builder).String()
@@ -88,7 +88,7 @@ func TestSpecsFlagsThinFileWithoutChangingExitCode(t *testing.T) {
 	}
 	writeSpecFixture(t, root, ".specrune/spec/backend/thin.md", thinSpec)
 
-	if err := app.cmdSpecs(nil); err != nil {
+	if err := app.cmdSpecs([]string{"--verbose"}); err != nil {
 		t.Fatalf("薄文件不得让 specs 失败（不是闸门）: %v", err)
 	}
 	out := app.Stdout.(*strings.Builder).String()
@@ -106,7 +106,7 @@ func TestSpecsDensityIgnoresTinyFiles(t *testing.T) {
 	writeSpecFixture(t, root, ".specrune/spec/backend/tiny.md",
 		"# 小文件\n\n## 甲\n一句。\n")
 
-	if err := app.cmdSpecs(nil); err != nil {
+	if err := app.cmdSpecs([]string{"--verbose"}); err != nil {
 		t.Fatalf("specs 失败: %v", err)
 	}
 	out := app.Stdout.(*strings.Builder).String()

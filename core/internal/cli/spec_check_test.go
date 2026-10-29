@@ -166,10 +166,11 @@ func TestSpecsCheckAssertionRefutedSameExitCodeInBothModes(t *testing.T) {
 	}
 }
 
-// req:consistency#example-classification-exit-code 的退出码契约：示例**照样逐条输出**，但退出码只由真错误决定。
-// 判据「输出里有示例 + 退出码 0」缺一不可——只看退出码会让「已分类」退化成
-// 「已隐藏」，那样连审计都做不了。
-func TestSpecsCheckExamplesStayVisibleButExitZero(t *testing.T) {
+// req:consistency#example-classification-exit-code 的退出码契约：真错误计入退出码，
+// 文档示例只报计数、不逐条刷屏（`--verbose` 仍是审计通道——「已分类」不能退化成
+// 「已隐藏」）。判据「默认输出含计数且不含示例行 + `--verbose` 含示例行 + 退出码 0」
+// 缺一不可。
+func TestSpecsCheckExamplesStayVisibleViaVerbose(t *testing.T) {
 	root, app := initProject(t)
 	if err := os.RemoveAll(filepath.Join(root, ".specrune", "spec")); err != nil {
 		t.Fatal(err)
@@ -192,21 +193,36 @@ func TestSpecsCheckExamplesStayVisibleButExitZero(t *testing.T) {
 	var out strings.Builder
 	app.Stdout = &out
 
-	// 真错误在 → 退出码 1，且示例必须同时出现在输出里
+	// 真错误在 → 退出码 1；默认只列真错误，示例只出现在汇总计数里
 	err := app.cmdSpecs([]string{"--check"})
 	var se *silentExit
 	if !errors.As(err, &se) || se.code != 1 {
 		t.Fatalf("存在真错误时应返回 silentExit(1)，实际 %v", err)
 	}
 	text := out.String()
-	if !strings.Contains(text, "path-example") || !strings.Contains(text, "archive/<YYYY-MM>/") {
-		t.Fatalf("示例必须逐条出现在输出里: %s", text)
+	if strings.Contains(text, "path-example") || strings.Contains(text, "archive/<YYYY-MM>/") {
+		t.Fatalf("默认输出不应逐条列出文档示例: %s", text)
+	}
+	if !strings.Contains(text, "文档示例 1") || !strings.Contains(text, "--verbose") {
+		t.Fatalf("默认输出须在汇总里报出示例条数与 --verbose 提示: %s", text)
 	}
 	if !strings.Contains(text, "path-ref") || !strings.Contains(text, "core/nope.go") {
 		t.Fatalf("真错误必须照常报出: %s", text)
 	}
 
-	// 补上真错误 → 只剩示例 → 退出码 0，但示例仍在输出里
+	// --verbose 保留全量：示例与真错误都在
+	out.Reset()
+	app.Stdout = &out
+	err = app.cmdSpecs([]string{"--check", "--verbose"})
+	if !errors.As(err, &se) || se.code != 1 {
+		t.Fatalf("--verbose 下真错误仍应返回 silentExit(1)，实际 %v", err)
+	}
+	text = out.String()
+	if !strings.Contains(text, "path-example") || !strings.Contains(text, "archive/<YYYY-MM>/") {
+		t.Fatalf("--verbose 必须逐条列出示例: %s", text)
+	}
+
+	// 补上真错误 → 只剩示例 → 退出码 0；默认只报计数，--verbose 仍可审计
 	if err := os.MkdirAll(filepath.Join(root, "core"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -219,10 +235,78 @@ func TestSpecsCheckExamplesStayVisibleButExitZero(t *testing.T) {
 		t.Fatalf("只剩示例时不应报错（退出码须为 0）: %v", err)
 	}
 	text = out.String()
-	if !strings.Contains(text, "archive/<YYYY-MM>/") {
-		t.Fatalf("退出码转绿后示例仍须可见，否则「已分类」退化成「已隐藏」: %s", text)
+	if strings.Contains(text, "archive/<YYYY-MM>/") {
+		t.Fatalf("只剩示例时默认输出不应逐条列出: %s", text)
+	}
+	if !strings.Contains(text, "文档示例 1") || !strings.Contains(text, "校验通过") {
+		t.Fatalf("只剩示例时应给出通过结论与示例计数: %s", text)
 	}
 	if strings.Contains(text, "path-ref") {
 		t.Fatalf("真错误已修好，不应再有 path-ref: %s", text)
+	}
+	out.Reset()
+	app.Stdout = &out
+	if err := app.cmdSpecs([]string{"--check", "--verbose"}); err != nil {
+		t.Fatalf("--verbose 下只剩示例也不应报错: %v", err)
+	}
+	if !strings.Contains(out.String(), "archive/<YYYY-MM>/") {
+		t.Fatalf("退出码转绿后示例仍须可审计（--verbose）: %s", out.String())
+	}
+}
+
+// 默认输出必须紧凑：文档示例再多也只占一行计数，否则逐轮注入的成本随规格树线性上涨。
+// 300 B 是「通过结论 + 示例计数 + 体积基线」三条短行加上余量的上限；
+// `--verbose` 则必须逐条恢复，证明省略的是展示而不是数据。
+func TestSpecsCheckDefaultOutputIsCompact(t *testing.T) {
+	root, app := initProject(t)
+	if err := os.RemoveAll(filepath.Join(root, ".specrune", "spec")); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(root, ".specrune", "spec", "backend")
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p, "index.md"), []byte("# Backend\n\n## Guidelines Index\n\n"+
+		"| 文件 | 覆盖 |\n|------|------|\n| [disk](./disk-format.md) | 磁盘 |\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 只有示例，没有真错误：干净态的常见形态。
+	if err := os.WriteFile(filepath.Join(p, "disk-format.md"), []byte(
+		"# 磁盘\n\n归档落在 `archive/<YYYY-MM>/`；机器本地 `~/.local/share/specrune`。\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out strings.Builder
+	app.Stdout = &out
+	if err := app.cmdSpecs([]string{"--check"}); err != nil {
+		t.Fatalf("只剩示例时退出码应为 0: %v", err)
+	}
+	def := out.String()
+	if len(def) > 300 {
+		t.Fatalf("默认输出应 <=300 B，实际 %d B:\n%s", len(def), def)
+	}
+	if !strings.Contains(def, "文档示例 2") {
+		t.Fatalf("默认输出须报示例计数: %s", def)
+	}
+	if !strings.Contains(def, "--verbose") {
+		t.Fatalf("默认输出须提示 --verbose: %s", def)
+	}
+	if !strings.Contains(def, "spec 体积") {
+		t.Fatalf("默认输出须保留体积基线: %s", def)
+	}
+	if strings.Contains(def, "archive/<YYYY-MM>/") || strings.Contains(def, "~/.local/share/specrune") {
+		t.Fatalf("默认输出不应逐条列出示例: %s", def)
+	}
+
+	out.Reset()
+	app.Stdout = &out
+	if err := app.cmdSpecs([]string{"--check", "--verbose"}); err != nil {
+		t.Fatalf("--verbose 下只剩示例时退出码应为 0: %v", err)
+	}
+	verbose := out.String()
+	for _, want := range []string{"archive/<YYYY-MM>/", "~/.local/share/specrune", "path-example", "文档示例 2"} {
+		if !strings.Contains(verbose, want) {
+			t.Errorf("--verbose 输出缺 %q: %s", want, verbose)
+		}
 	}
 }

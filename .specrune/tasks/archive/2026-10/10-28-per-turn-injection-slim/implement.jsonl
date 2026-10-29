@@ -1,0 +1,5 @@
+{"file":".specrune/spec/injection-chain.md","reason":"stable/volatile 二分与注入硬约束"}
+{"file":".specrune/spec/backend/injection-chain-impl.md","reason":"SessionContext 稳定段/易变段实现"}
+{"file":".specrune/spec/breadcrumb-routing.md","reason":"面包屑块内容与路由契约"}
+{"file":".specrune/spec/sessions-memory.md","reason":"会话上下文、时间线与路径语义"}
+{"file":".specrune/spec/backend/workflow-templates.md","reason":"native/tdd 模板双份同步"}

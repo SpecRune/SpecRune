@@ -86,15 +86,18 @@ type (
 
 // CompileResult 是 context.compile 的返回。
 type CompileResult struct {
-	Block      string          `json:"block"`
-	SnapshotID string          `json:"snapshotId"`
-	TaskRef    string          `json:"taskRef,omitempty"`
-	TaskName   string          `json:"taskName,omitempty"`
-	Agent      string          `json:"agent,omitempty"`
-	Bytes      int             `json:"bytes"`
-	Budget     int             `json:"budget"`
-	Entries    []SnapshotEntry `json:"entries"`
-	Dropped    []DroppedEntry  `json:"dropped"`
+	Block      string `json:"block"`
+	SnapshotID string `json:"snapshotId"`
+	TaskRef    string `json:"taskRef,omitempty"`
+	TaskName   string `json:"taskName,omitempty"`
+	Agent      string `json:"agent,omitempty"`
+	Bytes      int    `json:"bytes"`
+	Budget     int    `json:"budget"`
+	// BudgetDrops 是因总预算未交付的条目数（含 research 导航遗漏）。与 Dropped 分开：
+	// 后者还含路径写错/读取失败，前者才是「加预算或精简清单」这一个处方。
+	BudgetDrops int             `json:"budgetDrops,omitempty"`
+	Entries     []SnapshotEntry `json:"entries"`
+	Dropped     []DroppedEntry  `json:"dropped"`
 	// Stable 表示本次注入块与前一次是否逐字节相同（前缀缓存友好性）
 	Stable             bool     `json:"stable"`
 	PreviousSnapshotID string   `json:"previousSnapshotId,omitempty"`

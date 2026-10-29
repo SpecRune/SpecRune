@@ -82,15 +82,18 @@ func TestStartReviveBringsTaskBackIntoMyTasks(t *testing.T) {
 
 	// 再走一步渲染：注入面确实能看到它，而不只是结构体里有。req:task-lifecycle#terminal-state-done-merge 的教训就是
 	// 「每层都绿、注入面空着」，所以断言必须落到渲染文本为止。
+	//
+	// 10-28 起 volatile 的 ACTIVE / MY TASKS 合并成一段 `## TASKS`，本人任务以
+	// `@me` 标记——断言跟着落到合并后的清单上。
 	ctx, err := BuildSessionContext(root, key, SessionBuildOptions{SkipGit: true})
 	if err != nil {
 		t.Fatalf("BuildSessionContext: %v", err)
 	}
 	body := RenderSessionVolatile(ctx, &Config{})
-	if !strings.Contains(body, "MY TASKS") {
-		t.Fatalf("渲染面缺 MY TASKS 段:\n%s", body)
+	if !strings.Contains(body, "## TASKS") {
+		t.Fatalf("渲染面缺 TASKS 段:\n%s", body)
 	}
-	if !strings.Contains(body, "捡回可达性") || !strings.Contains(body, "("+StatusInProgress+")") {
-		t.Errorf("MY TASKS 段未列出捡回后的任务与状态:\n%s", body)
+	if !strings.Contains(body, res.DirName) || !strings.Contains(body, "("+StatusInProgress+")") {
+		t.Errorf("TASKS 段未列出捡回后的任务与状态:\n%s", body)
 	}
 }

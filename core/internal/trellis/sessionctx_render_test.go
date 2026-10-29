@@ -1,8 +1,10 @@
 package trellis
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // goldenDefaultSessionText 是重构前 RenderSessionText 在最小 fixture 下的逐字节输出。
@@ -68,7 +70,7 @@ func TestRenderSessionStableExcludesVolatile(t *testing.T) {
 			t.Errorf("stable 缺稳定段 %q\n%s", want, stable)
 		}
 	}
-	for _, forbidden := range []string{"GIT STATUS", "RECENT COMMITS", "CURRENT TASK", "ACTIVE TASKS", "MY TASKS"} {
+	for _, forbidden := range []string{"GIT STATUS", "RECENT COMMITS", "CURRENT TASK", "## TASKS", "MY TASKS"} {
 		if strings.Contains(stable, forbidden) {
 			t.Errorf("stable 不应包含易变段 %q\n%s", forbidden, stable)
 		}
@@ -77,7 +79,7 @@ func TestRenderSessionStableExcludesVolatile(t *testing.T) {
 
 func TestRenderSessionVolatileExcludesStable(t *testing.T) {
 	volatile := RenderSessionVolatile(minimalSessionContext(t), &Config{})
-	for _, want := range []string{"GIT STATUS", "CURRENT TASK", "ACTIVE TASKS", "MY TASKS"} {
+	for _, want := range []string{"GIT STATUS", "CURRENT TASK", "## TASKS"} {
 		if !strings.Contains(volatile, want) {
 			t.Errorf("volatile 缺易变段 %q\n%s", want, volatile)
 		}
@@ -192,5 +194,215 @@ func TestRenderCurrentTaskWorktreeOnlyWhenSet(t *testing.T) {
 	got := RenderSessionVolatile(ctx, &Config{})
 	if !strings.Contains(got, "Worktree: /tmp/wt-root") {
 		t.Errorf("有值时应出现 Worktree 行\n%s", got)
+	}
+}
+
+// TestRenderSessionVolatileOmitsRecentCommits 钉住逐轮瘦身的 R1：最近提交在会话内
+// 基本不变，逐轮重发纯浪费；default 仍保留（与上游对齐），只有 volatile 不列。
+func TestRenderSessionVolatileOmitsRecentCommits(t *testing.T) {
+	ctx := minimalSessionContext(t)
+	ctx.Git = GitInfo{
+		IsRepo: true, Branch: "master", IsClean: true,
+		RecentCommits: []Commit{{Hash: "abc1234", Message: "不该进逐轮注入"}},
+	}
+	volatile := RenderSessionVolatile(ctx, &Config{})
+	for _, forbidden := range []string{"RECENT COMMITS", "abc1234", "不该进逐轮注入"} {
+		if strings.Contains(volatile, forbidden) {
+			t.Errorf("volatile 不该含 %q：\n%s", forbidden, volatile)
+		}
+	}
+	if !strings.Contains(volatile, "Branch: master") {
+		t.Errorf("volatile 丢了分支信息：\n%s", volatile)
+	}
+}
+
+// TestRenderSessionVolatileGitStatusCapsChanges 钉住 R1 的另一半：脏工作区最多列
+// volatileStatusLimit 条改动，条数由变更计数概括；不能因为改动多就把注入撑大。
+func TestRenderSessionVolatileGitStatusCapsChanges(t *testing.T) {
+	const total = 12
+	status := make([]string, total)
+	for i := range status {
+		status[i] = fmt.Sprintf(" M file-%02d.go", i)
+	}
+	ctx := minimalSessionContext(t)
+	ctx.Git = GitInfo{
+		IsRepo: true, Branch: "master", UncommittedChanges: total, StatusShort: status,
+	}
+	volatile := RenderSessionVolatile(ctx, &Config{})
+
+	if !strings.Contains(volatile, "12 change(s)") {
+		t.Errorf("volatile 缺变更计数：\n%s", volatile)
+	}
+	printed := 0
+	for line := range strings.SplitSeq(volatile, "\n") {
+		if strings.HasPrefix(line, " M file-") {
+			printed++
+		}
+	}
+	if printed != volatileStatusLimit {
+		t.Errorf("改动行 %d 条，want %d（超出部分由计数概括）：\n%s", printed, volatileStatusLimit, volatile)
+	}
+	if strings.Contains(volatile, "file-05.go") {
+		t.Errorf("第 6 条改动不该出现：\n%s", volatile)
+	}
+}
+
+// TestRenderSessionVolatileCleanStatusIsOneLine 钉住 R1 的干净态：branch 与 `clean`
+// 同一行。旧输出是 `Branch:` + `Working directory: Clean` 两行，回归后体量测试也不会红
+// （那两行只差十几个字节），故必须单独钉形状。
+func TestRenderSessionVolatileCleanStatusIsOneLine(t *testing.T) {
+	ctx := minimalSessionContext(t)
+	ctx.Git = GitInfo{IsRepo: true, Branch: "master", IsClean: true}
+	volatile := RenderSessionVolatile(ctx, &Config{})
+
+	if !strings.Contains(volatile, "## GIT STATUS\nBranch: master · clean\n") {
+		t.Errorf("干净工作区应压成一行 `Branch: <b> · clean`：\n%s", volatile)
+	}
+}
+
+// TestRenderSessionVolatileMergesTaskSections 钉住 R2：ACTIVE TASKS 与 MY TASKS
+// 合成一段，本人任务用 @me 标记，不再整份重复列出。
+func TestRenderSessionVolatileMergesTaskSections(t *testing.T) {
+	ctx := &SessionContext{
+		Developer: "tester",
+		RepoRoot:  t.TempDir(),
+		Tasks: ContextTasks{Active: []TaskBrief{
+			{Dir: "10-01-parent", Name: "parent", Status: StatusPlanning, Assignee: "tester", Children: []string{"10-01-child"}},
+			{Dir: "10-01-child", Name: "child", Status: StatusInProgress, Assignee: "other", Parent: "10-01-parent"},
+			{Dir: "10-02-mine", Name: "mine", Status: StatusInProgress, Assignee: "tester"},
+		}},
+	}
+	volatile := RenderSessionVolatile(ctx, &Config{})
+
+	if n := strings.Count(volatile, "## TASKS"); n != 1 {
+		t.Errorf("合并后应恰好一段 `## TASKS`，实际 %d 段：\n%s", n, volatile)
+	}
+	for _, gone := range []string{"## ACTIVE TASKS", "## MY TASKS"} {
+		if strings.Contains(volatile, gone) {
+			t.Errorf("合并后不该再有 %q：\n%s", gone, volatile)
+		}
+	}
+	for _, want := range []string{
+		"- 10-01-parent/ (planning) [0/1 done] @me",
+		"  - 10-01-child/ (in_progress) @other",
+		"- 10-02-mine/ (in_progress) @me",
+	} {
+		if !strings.Contains(volatile, want) {
+			t.Errorf("TASKS 段缺 %q：\n%s", want, volatile)
+		}
+	}
+}
+
+// TestRenderSessionVolatileEmptyTasksIsOneLine 钉住 R2 的空状态：一行说完，
+// 不再输出两段标题 + Total 行。
+func TestRenderSessionVolatileEmptyTasksIsOneLine(t *testing.T) {
+	volatile := RenderSessionVolatile(minimalSessionContext(t), &Config{})
+	if !strings.Contains(volatile, "## TASKS\n(no active tasks)\n") {
+		t.Errorf("空任务段应是一行 `(no active tasks)`：\n%s", volatile)
+	}
+	for _, gone := range []string{"MY TASKS", "Total:"} {
+		if strings.Contains(volatile, gone) {
+			t.Errorf("空状态不该再有 %q：\n%s", gone, volatile)
+		}
+	}
+}
+
+// TestRenderSessionVolatileCapsTaskList 钉住 R3 的任务条数上限与 `...N more`。
+func TestRenderSessionVolatileCapsTaskList(t *testing.T) {
+	var tasks []TaskBrief
+	for i := range volatileTaskLimit + 3 {
+		tasks = append(tasks, TaskBrief{
+			Dir: fmt.Sprintf("10-01-task-%02d", i), Name: "t", Status: StatusInProgress, Assignee: "tester",
+		})
+	}
+	ctx := minimalSessionContext(t)
+	ctx.Tasks.Active = tasks
+	volatile := RenderSessionVolatile(ctx, &Config{})
+
+	printed := 0
+	for line := range strings.SplitSeq(volatile, "\n") {
+		if strings.HasPrefix(line, "- 10-01-task-") {
+			printed++
+		}
+	}
+	if printed != volatileTaskLimit {
+		t.Errorf("任务行 %d 条，want %d：\n%s", printed, volatileTaskLimit, volatile)
+	}
+	if !strings.Contains(volatile, "...3 more") {
+		t.Errorf("超出上限应概括成 `...3 more`：\n%s", volatile)
+	}
+}
+
+// TestRenderSessionVolatileTruncatesDescription 钉住 R3 的描述截断：至多 200 个
+// 字符（rune），UTF-8 合法，且不丢 prd.md 提示。
+func TestRenderSessionVolatileTruncatesDescription(t *testing.T) {
+	desc := strings.Repeat("瘦", 260)
+	ctx := minimalSessionContext(t)
+	ctx.CurrentTask = &CurrentTask{
+		Path: "10-28-slim", Name: "slim", Status: StatusInProgress,
+		Source: "session:ck", Description: desc, HasPRD: true,
+	}
+	volatile := RenderSessionVolatile(ctx, &Config{})
+
+	line := ""
+	for l := range strings.SplitSeq(volatile, "\n") {
+		if after, ok := strings.CutPrefix(l, "Description: "); ok {
+			line = after
+		}
+	}
+	if line == "" {
+		t.Fatalf("缺 Description 行：\n%s", volatile)
+	}
+	if !utf8.ValidString(line) {
+		t.Errorf("截断产生了非法 UTF-8：%q", line)
+	}
+	if n := utf8.RuneCountInString(line); n > currentTaskDescriptionRunes {
+		t.Errorf("Description %d 字符，超过上限 %d：%q", n, currentTaskDescriptionRunes, line)
+	}
+	if !strings.HasSuffix(line, "…") {
+		t.Errorf("超长描述应以省略号收尾：%q", line)
+	}
+	if !strings.Contains(volatile, "[!] This task has prd.md") {
+		t.Errorf("截断不该丢掉 prd.md 提示：\n%s", volatile)
+	}
+}
+
+// TestRenderSessionTextKeepsFullDescription 钉住截断的作用域：只对 volatile 生效。
+// default 是与上游逐字对齐的会话启动快照（req:injection-chain#injection-pipeline-hard-constraints），
+// 在共享的 appendCurrentTaskSection 里无条件截断会把它一起改掉——而 golden 夹具里没有
+// 当前任务，这条泄漏不会被 TestRenderSessionTextDefaultByteStable 抓到。
+func TestRenderSessionTextKeepsFullDescription(t *testing.T) {
+	desc := strings.Repeat("瘦", 260)
+	ctx := minimalSessionContext(t)
+	ctx.CurrentTask = &CurrentTask{
+		Path: "10-28-slim", Name: "slim", Status: StatusInProgress,
+		Source: "session:ck", Description: desc, HasPRD: true,
+	}
+
+	if got := RenderSessionText(ctx, &Config{}); !strings.Contains(got, desc) {
+		t.Errorf("default 模式不该截断 Description（截断只属于 volatile）：\n%s", got)
+	}
+	if got := RenderSessionVolatile(ctx, &Config{}); strings.Contains(got, desc) {
+		t.Errorf("volatile 未截断 Description：\n%s", got)
+	}
+}
+
+// TestRenderSessionStableKeepsOneRecentSession 钉住 R5：stable 段只留最近 1 条
+// 会话摘要（更早的是历史，不是待办）。
+func TestRenderSessionStableKeepsOneRecentSession(t *testing.T) {
+	ctx := &SessionContext{
+		Developer: "tester",
+		RepoRoot:  t.TempDir(),
+		Timeline: []TimelineEntry{
+			{Num: 12, Title: "最新一条", Status: "Completed"},
+			{Num: 11, Title: "更早一条", Status: "Completed"},
+		},
+	}
+	stable := RenderSessionStable(ctx, &Config{})
+	if !strings.Contains(stable, "最新一条") {
+		t.Errorf("stable 缺最近一条会话：\n%s", stable)
+	}
+	if strings.Contains(stable, "更早一条") {
+		t.Errorf("stable 只该留 1 条，实际列出了更早的条目：\n%s", stable)
 	}
 }
