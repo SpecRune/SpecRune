@@ -21,11 +21,11 @@
 
 ## Acceptance Criteria
 
-- [ ] 版本与 research compile 前后对比数据落盘。
-- [ ] A/B 报告包含成功率、返工、token 三项。
-- [ ] 默认值有明确结论（64KB 或保留 128KB + 警告）。
-- [ ] `--budget` 可用且有测试。
-- [ ] `go test ./...` 全绿。
+- [x] 版本与 research compile 前后对比数据落盘。
+- [x] A/B 报告包含成功率、返工、token 三项。
+- [x] 默认值有明确结论（64KB 或保留 128KB + 警告）。
+- [x] `--budget` 可用且有测试。
+- [x] `go test ./...` 全绿。
 
 ## Out of Scope
 

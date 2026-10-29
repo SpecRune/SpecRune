@@ -1,0 +1,5 @@
+{"file":".specrune/spec/injection-chain.md","reason":"上下文注入预算法与淘汰记录"}
+{"file":".specrune/spec/backend/injection-chain-impl.md","reason":"CompileContext 物化、预算与快照实现"}
+{"file":".specrune/spec/subagents.md","reason":"子代理派发与策展上下文"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"新增 --budget 旗标的登记面"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"回归测试与断言点选择"}
