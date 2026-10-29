@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"specrune/internal/ipc"
@@ -104,6 +105,8 @@ func (a *App) contextHelp() {
                            没有任务时 research 输出规范目录树概览，implement/check 报错
     --package <pkg,...>    优先装配的包（逗号分隔，仅 research 生效）
     --context-key <key>    显式指定会话身份
+    --budget <bytes>       总注入预算（字节），覆盖 context_injection.max_total_bytes
+                           触顶或因此丢条目时在 stderr 告警；stdout 契约不变
 
 通用参数:
   --repo <路径>            指定仓库根（默认从当前目录向上寻找）
@@ -279,12 +282,16 @@ func renderSessionMode(res *ipc.SessionContextResult, ctx *trellis.SessionContex
 func (a *App) cmdContextCompile(flags *argSet) error {
 	role := strings.TrimSpace(flags.flag("role"))
 	if role == "" {
-		return usagef("用法: specrune context compile --role implement|check|research [--task <ref>] [--context-key <key>] [--package <pkg,...>]")
+		return usagef("用法: specrune context compile --role implement|check|research [--task <ref>] [--context-key <key>] [--package <pkg,...>] [--budget <bytes>]")
 	}
 	switch role {
 	case "implement", "check", "research":
 	default:
 		return usagef("--role 只能是 implement / check / research，收到 %q", role)
+	}
+	budget, err := parseByteBudgetFlag(flags)
+	if err != nil {
+		return err
 	}
 	root, err := a.requireRepo(flags)
 	if err != nil {
@@ -297,10 +304,16 @@ func (a *App) cmdContextCompile(flags *argSet) error {
 
 	// --package（req:injection-chain#research-package-priority）与 dispatch --package 同 flag 同语义：两本账对称传参。
 	// 只在 research 角色生效，其他角色忽略。
-	out, err := a.compileContext(root, role, flags.flag("task"), contextKey,
-		splitPackageFlag(flags.flag("package")))
+	out, res, err := a.compileContext(root, role, flags.flag("task"), contextKey,
+		splitPackageFlag(flags.flag("package")), budget)
 	if err != nil {
 		return err
+	}
+	// 预算诊断走 stderr，且**不**进 stdout 的单行 JSON：stdout 是扩展逐行解析的机器契约
+	// （四键 role/task/context/snapshotId + 可选 warnings），加键等于改契约。写 stderr 失败
+	// 不能翻转退出码——诊断是旁路，不是执行结果。
+	if warn := compileBudgetWarning(res); warn != "" {
+		_, _ = fmt.Fprintln(a.Stderr, warn)
 	}
 	enc, merr := json.Marshal(out)
 	if merr != nil {
@@ -310,12 +323,52 @@ func (a *App) cmdContextCompile(flags *argSet) error {
 	return werr
 }
 
+// parseByteBudgetFlag 解析 `--budget <bytes>`。未传返回 0，表示沿用配置的
+// `context_injection.max_total_bytes`（trellis.CompileParams.Budget 的 0 = 默认约定）。
+func parseByteBudgetFlag(flags *argSet) (int, error) {
+	raw, present := flags.raw("budget")
+	if !present {
+		// 裸 `--budget`（后面跟着另一个选项或到末尾）落在 bools：没给取值是调用方的错，
+		// 不该静默退回配置默认值——那会让「我调了预算」与「没调」在结果上完全同形。
+		if flags.bools["budget"] {
+			return 0, usagef("--budget 需要正整数（字节），例如 --budget 65536")
+		}
+		return 0, nil
+	}
+	n, aerr := strconv.Atoi(strings.TrimSpace(raw))
+	if aerr != nil || n <= 0 {
+		return 0, usagef("--budget 需要正整数（字节），收到 %q", raw)
+	}
+	return n, nil
+}
+
+// compileBudgetWarning 生成超预算诊断。只在「已触顶」或「有条目因预算未交付」时返回
+// 非空文案——预算充裕的正常编译一行不写，否则每轮派发的 stderr 都是噪声，告警会被习惯性忽略。
+func compileBudgetWarning(res *ipc.CompileResult) string {
+	if res == nil || res.Budget <= 0 {
+		return ""
+	}
+	if res.Bytes < res.Budget && res.BudgetDrops == 0 {
+		return ""
+	}
+	// research 走导航而非 jsonl 清单：给它「精简 research.jsonl」的建议是错的处方。
+	if res.Agent == "research" {
+		return fmt.Sprintf(
+			"context compile: 规范导航 %d 字节 / 预算 %d 字节，%d 条导航因总预算未注入。要收全导航，用更大的 --budget 重跑。",
+			res.Bytes, res.Budget, res.BudgetDrops)
+	}
+	return fmt.Sprintf(
+		"context compile: 注入块 %d 字节 / 预算 %d 字节，%d 条因总预算未注入。要收全上下文，精简 .specrune/tasks/<task>/%s.jsonl 的条目，或用更大的 --budget 重跑。",
+		res.Bytes, res.Budget, res.BudgetDrops, res.Agent)
+}
+
 // compileContext 取一份编译后的子代理上下文：进程内直调，
-// 快照由数据层 CompileContext 自己落盘。
-func (a *App) compileContext(root, role, taskRef, contextKey string, priority []string) (*ipc.ContextCompileOut, error) {
+// 快照由数据层 CompileContext 自己落盘。返回值里的 res 供调用方做预算诊断
+// （--budget 告警），不进 stdout 契约。
+func (a *App) compileContext(root, role, taskRef, contextKey string, priority []string, budget int) (*ipc.ContextCompileOut, *ipc.CompileResult, error) {
 	var res ipc.CompileResult
-	if err := localContextCompile(root, role, taskRef, contextKey, priority, &res); err != nil {
-		return nil, err
+	if err := localContextCompile(root, role, taskRef, contextKey, priority, budget, &res); err != nil {
+		return nil, nil, err
 	}
 	return &ipc.ContextCompileOut{
 		Role:       res.Agent,
@@ -323,14 +376,16 @@ func (a *App) compileContext(root, role, taskRef, contextKey string, priority []
 		Context:    res.Block,
 		SnapshotID: res.SnapshotID,
 		Warnings:   res.Warnings,
-	}, nil
+	}, &res, nil
 }
 
 // localContextCompile 是 compileContext 的进程内兜底路径。
-func localContextCompile(root, role, taskRef, contextKey string, priority []string, res *ipc.CompileResult) error {
+func localContextCompile(root, role, taskRef, contextKey string, priority []string, budget int, res *ipc.CompileResult) error {
 	compiled, err := trellis.CompileContext(trellis.CompileParams{
 		RepoRoot: root, TaskRef: taskRef, Agent: role, ContextKey: contextKey,
 		PriorityPkgs: priority,
+		// budget 为 0 时 CompileContext 用配置的 max_total_bytes；非 0 则整体覆盖。
+		Budget: budget,
 	})
 	if err != nil {
 		return err
@@ -346,6 +401,7 @@ func localContextCompile(root, role, taskRef, contextKey string, priority []stri
 	res.Agent = compiled.Agent
 	res.Bytes = compiled.Bytes
 	res.Budget = compiled.Budget
+	res.BudgetDrops = compiled.BudgetDrops
 	res.Entries = compiled.Entries
 	res.Dropped = compiled.Dropped
 	res.Stable = compiled.Stable

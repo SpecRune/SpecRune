@@ -50,7 +50,7 @@
     ".pi/prompts/specrune-start.md": "8f202b9a5faad8076175d9356ad9baefdaea001ad4d6260038b933403a9b0677",
     ".pi/settings.json": "9efee1247c350d0301c327ed3019bd6a0b66c34de7d2cecb6fc19bbe60999035",
     ".specrune/.gitignore": "10d86f9f2d96cb9a1ae88814d700de8b3c88a554541bbfcdfae2aed6bc997daf",
-    ".specrune/config.yaml": "0ce9d6674057bbe55ea6ed6a806fa2ae791b1bc7a93c6b23616659231377c845",
+    ".specrune/config.yaml": "3bbc9cedfa881bf34a65afed1a0cc19b838c4a381decdb17eede659acfdeb20d",
     ".specrune/workflow.md": "a82d127af4fbb45ac6e5ec7d0fc8449025223c49728efa2fc66f6a7941f72677"
   }
 }

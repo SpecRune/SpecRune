@@ -21,7 +21,10 @@ const researchNavigationHeader = "Research specification navigation (progressive
 // compileResearchNavigation assembles only paths and bounded titles. Its budget
 // includes the protocol and a reserved summary, so omissions stay visible even
 // on hosts which consume context but ignore the separate warnings field.
-func compileResearchNavigation(repoRoot string, priority map[string]bool, maxTotal int) (string, []SnapshotEntry, []DroppedEntry, []string, error) {
+//
+// omitted is also returned by value (not left to Reason text matching): the CLI's
+// over-budget warning needs the count, and reasons are prose that may be reworded.
+func compileResearchNavigation(repoRoot string, priority map[string]bool, maxTotal int) (string, []SnapshotEntry, []DroppedEntry, []string, int, error) {
 	cands, unavailable := researchNavigationCandidates(repoRoot, priority)
 	type row struct {
 		candidate
@@ -61,7 +64,7 @@ func compileResearchNavigation(repoRoot string, priority map[string]bool, maxTot
 	// possible footer before admitting rows. Zero/negative budgets remain unlimited.
 	reserved := len(researchNavigationHeader) + len(summary(total, total))
 	if maxTotal > 0 && reserved > maxTotal {
-		return "", nil, nil, nil, fmt.Errorf("research 规范导航预算不足：必需说明及摘要需要 %d 字节，预算 %d", reserved, maxTotal)
+		return "", nil, nil, nil, 0, fmt.Errorf("research 规范导航预算不足：必需说明及摘要需要 %d 字节，预算 %d", reserved, maxTotal)
 	}
 	used := reserved
 	var content strings.Builder
@@ -84,7 +87,7 @@ func compileResearchNavigation(repoRoot string, priority map[string]bool, maxTot
 	if omitted > 0 || len(unavailable) > 0 {
 		warnings = append(warnings, fmt.Sprintf("research 规范导航不完整：预算遗漏 %d，读取失败 %d；请按需检查 .specrune/spec/", omitted, len(unavailable)))
 	}
-	return content.String(), entries, dropped, warnings, nil
+	return content.String(), entries, dropped, warnings, omitted, nil
 }
 
 func navigationFailure(rel string, err error) DroppedEntry {

@@ -101,7 +101,7 @@ Codex hooks 需用户在 `/hooks` 审阅信任，故 `DefaultOn()` 为 false（�
 | 前缀缓存稳定 | 无保证（#595） | 稳定段/易变段二分 + 哨兵标记，字节稳定为硬约束（req:injection-chain#injection-pipeline-hard-constraints） | ⬆ |
 | 逐轮取上下文成本 | 每轮 spawn Python 子进程 | 每次调用现开一个桥子进程、用完即毁（不做逐轮复用，req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache）；Pi / OpenCode / DSH 共用 `hook-serve`，Claude Code 走 `hook-claude`、Codex 走 `codex-hook`；预算按方法分档 800ms / 200ms（req:architecture#bridge-budget-tiers） | ⬆ |
 | 动态规范加载 | 0.7 beta 有：spec frontmatter `paths` 匹配，触碰文件时投递；`spec_injection` 预算 + 刷新窗口 + 首次变更阻断握手 | 无 | ❌ |
-| 注入预算 | `max_spec_chars` / `max_total_chars` / `refresh_window_seconds` | `context_injection.max_file_bytes` / `max_artifact_bytes` / `max_total_bytes` | ✅ |
+| 注入预算 | `max_spec_chars` / `max_total_chars` / `refresh_window_seconds` | `context_injection.max_file_bytes` / `max_artifact_bytes` / `max_total_bytes`；单次派发可用 `context compile --budget <bytes>` 覆盖总预算，触顶或因此丢条目时向 stderr 告警 | ✅ |
 | 逐轮 workflow-state 面包屑 | `UserPromptSubmit` hook 注入 `[workflow-state:*]` | 经各宿主的事件外壳投递（Pi / OpenCode / DSH 走 `hook-serve`，Claude Code / Codex 走各自适配）+ `prompt_injection.skip_keyword` 逃生阀 | ✅ |
 | 注入可观测性 | 无 | 注入快照：全文 + 逐条「为何被选中」+ 逐条「因预算被裁」，保留 50 份，支持 diff（req:injection-chain#injection-snapshot）；另有逐轮「会话快照」——稳定段字节变化时落盘（req:injection-runtime#per-round-session-snapshot）。注入体量有 15KB 硬上限（split 两段合计，`injection_invariants_test.go` 守护），超限即降级而不是无声塞爆 | ⬆ |
 

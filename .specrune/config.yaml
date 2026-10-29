@@ -61,10 +61,16 @@ max_journal_lines: 2000
 # entire context and push out everything else — silently, from the model's
 # point of view.
 #
+# max_total_bytes is the whole block: when entries run out of room, the rest
+# still appear as index lines (or as dropped-with-reason in the snapshot), so
+# audit tooling can explain what was left out. Raise it when a task genuinely
+# needs more; lower it only to bound cost for a narrow task. A single dispatch
+# can override it without touching this file: context compile --budget N.
+#
 # context_injection:
 #   max_file_bytes: 32768       # per jsonl-referenced file
 #   max_artifact_bytes: 65536   # per task artifact (prd / design / implement)
-#   max_total_bytes: 131072     # whole block
+#   max_total_bytes: 131072     # whole block; --budget N overrides per call
 
 #-------------------------------------------------------------------------------
 # Spec Check

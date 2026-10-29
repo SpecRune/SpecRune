@@ -219,6 +219,11 @@ req:backend/injection-chain#modes-and-blocks）。
 `context compile` 恒输出**单行** JSON（`core/internal/cli/context.go` 的 `App.cmdContextCompile` 用 `json.Marshal`）——
 扩展按「读一行解析一行」消费。
 
+总预算默认取 `context_injection.max_total_bytes`，单次派发可用 `--budget <bytes>` 覆盖
+（`core/internal/trellis/context.go` 的 `CompileParams.Budget`）。触顶或因此丢条目时，
+`App.cmdContextCompile` 把诊断写 **stderr**（字节数 / 预算 / 丢弃条数 / 处置提示），
+**不**扩 stdout 的 JSON 键——机器契约与人类诊断分流，退出码不受告警影响。
+
 ### `snapshot --full` 的声明面大于消费面
 
 `parseArgs(args, "json", "full")`（`core/internal/cli/misc.go` 的 `App.cmdSnapshot`）对**全部** snapshot 子命令声明
