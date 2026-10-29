@@ -228,6 +228,11 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
     清掉指向该任务的会话指针，归档在前则 `task:` 恒为空且命令仍退出码 0；收尾命令自身又会在脏工作区
     上停下，所以功能提交必须先于它。
   - **自查**：`git log --oneline master..HEAD | rg 'chore\(task\): archive|chore: record session'`。
+- **建 PR 前 `task lint` 必须绿，且必须是对着「要推的那份提交」绿**：`go fix -diff` 读的是**工作区**
+  而不是提交。本地跑过 `go fix ./...` 却没提交时，`task lint` 本机绿、推上去的提交在 PR 的静态检查
+  上照样红——「PR 建完才发现 lint 失败」多半就是这么来的。所以建 PR 前先 `git status --short` 确认
+  工作区干净（或改动都已提交），再跑 `task lint`；已经建了才发现红，把 `go fix` 的改写单独提一个
+  `chore:` 提交推上去（req:guides/quality-guidelines#go-fix），别让 CI 红挂在 PR 上等评审。
 - **本地合并没有挂载点**：review 与 CI 前置都发生在 PR 上；先本地 merge 再 push，等于删掉「复核
   后才进基线」这一步。
 - **平台侧没有强制门禁**：本仓是 GitHub Free 上的私有库，rulesets 与 branch protection 均不可用
