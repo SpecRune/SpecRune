@@ -20,6 +20,9 @@ func TestUninstallScrubsDshProfile(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home) // Windows 下 os.UserHomeDir 的来源
 	t.Setenv("DSH_PROFILE", "")
+	// DSH 宿主还会导出 DSH_HOME（数据根）：不清掉的话 profile 落进宿主
+	// 实际的根，下面按 HOME/.dsh 断言的路径全部扑空。
+	t.Setenv("DSH_HOME", "")
 	app, root := newInitApp(t)
 	t.Setenv("TRELLIS_ALLOW_DIRTY_UNINSTALL", "1")
 

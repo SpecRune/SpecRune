@@ -242,3 +242,47 @@ func TestInitDirWithoutValueIsUsageError(t *testing.T) {
 		})
 	}
 }
+
+// TestTaskFinishRejectsForeignTaskRef：finish 只作用于当前绑定任务，位置参数
+// 历来被静默忽略——finish <别的任务> 实际完成的是当前任务，曾把刚立项的任务
+// 误标完成。现在参数与当前绑定不符必须报错且不改任何状态。
+func TestTaskFinishRejectsForeignTaskRef(t *testing.T) {
+	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	app, root, _ := newGapTestApp(t)
+	if err := app.cmdTask([]string{"create", "当前任务", "--slug", "cur", "--description", "d", "--no-start"}); err != nil {
+		t.Fatalf("create cur: %v", err)
+	}
+	if err := app.cmdTask([]string{"create", "别的任务", "--slug", "other", "--description", "d", "--no-start"}); err != nil {
+		t.Fatalf("create other: %v", err)
+	}
+	// 拆分闸门：start 前必须做过拆分判定。本测试只测 finish 的参数校验，
+	// 先写「不拆的理由」解开闸门。
+	if err := app.cmdTask([]string{"set-decompose", "cur", "单测夹具，无需拆分"}); err != nil {
+		t.Fatalf("set-decompose cur: %v", err)
+	}
+	if err := app.cmdTask([]string{"start", "cur", "--context-key", "k1", "--allow-empty-context"}); err != nil {
+		t.Fatalf("start cur: %v", err)
+	}
+	curDir := filepath.Join(trellis.TasksDir(root), time.Now().Format("01-02")+"-cur")
+	otherDir := filepath.Join(trellis.TasksDir(root), time.Now().Format("01-02")+"-other")
+	before := readTaskJSON(t, curDir)
+
+	err := app.cmdTask([]string{"finish", "other", "--repo", root, "--context-key", "k1"})
+	if err == nil {
+		t.Fatal("finish <非当前任务> 必须报错，实际成功")
+	}
+	if !strings.Contains(err.Error(), "other") {
+		t.Fatalf("报错应点名被拒的任务，实际: %v", err)
+	}
+	after := readTaskJSON(t, curDir)
+	if after["status"] != before["status"] {
+		t.Fatalf("被拒的 finish 不许改当前任务状态: %v -> %v", before["status"], after["status"])
+	}
+	if st := readTaskJSON(t, otherDir)["status"]; st == "completed" {
+		t.Fatal("被拒的 finish 不许把别的任务标完成")
+	}
+	// 正例：finish 当前任务（带与绑定一致的名字）照常工作。
+	if err := app.cmdTask([]string{"finish", "cur", "--repo", root, "--context-key", "k1"}); err != nil {
+		t.Fatalf("finish 当前任务（名字匹配）应成功: %v", err)
+	}
+}

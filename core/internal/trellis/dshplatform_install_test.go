@@ -31,6 +31,9 @@ func newDshTestEnv(t *testing.T) (repoRoot, home string) {
 	// 中立目录与 profile patch 会落到开发者真实的 ~/.dsh 下。
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("DSH_PROFILE", "")
+	// DSH 会把 DSH_HOME 导出进会话 shell（在 DSH 里跑 go test 时环境带着
+	// 真实值），不清掉的话中立目录会落进开发机真实的 DSH 领地。
+	t.Setenv("DSH_HOME", "")
 	return repoRoot, home
 }
 
@@ -541,4 +544,26 @@ func dshRelKeys(m map[string]string) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// TestDshHomeEnvOverride：DSH_HOME 本身就是数据根（dsh-home-paths 语义，
+// 整体替换 ~/.dsh，不是再叠一层 .dsh）。DSH 把 DSH_HOME 导出到会话 shell，
+// 在 DSH 会话里跑 init --dsh 时装配必须跟着 dsh 实际在用的根走，否则装进
+// 另一个 home 的插件永远不加载。
+func TestDshHomeEnvOverride(t *testing.T) {
+	repoRoot, home := newDshTestEnv(t)
+	root := t.TempDir()
+	t.Setenv("DSH_HOME", root)
+	if want := filepath.Join(root, "profiles", "desktop", "cordis.patch.yml"); DshProfilePath() != want {
+		t.Fatalf("DshProfilePath() = %s, want %s", DshProfilePath(), want)
+	}
+	if _, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder()); err != nil {
+		t.Fatalf("InstallDshPlatform: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "specrune", "plugin.js")); err != nil {
+		t.Fatalf("plugin.js 应落 DSH_HOME/specrune：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".dsh")); !os.IsNotExist(err) {
+		t.Fatal("DSH_HOME 语义下不应再往 HOME 叠 .dsh 目录")
+	}
 }
