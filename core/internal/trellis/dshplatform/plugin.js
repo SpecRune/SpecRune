@@ -321,8 +321,12 @@ export function apply(ctx, config) {
     const cached = rootCache.get(cwd);
     if (cached !== undefined) return cached || undefined;
     const found = resolveRepoRoot(cwd);
-    const ok = existsSync(join(found, ".specrune")) ? found : "";
-    rootCache.set(cwd, ok);
+    // 判据对齐 CLI 侧（context.go）：只看 .specrune 目录会把无 workflow.md 的
+    // 配置目录残留误判成项目，家目录会话被灌无关上下文。
+    const ok = existsSync(join(found, ".specrune", "workflow.md")) ? found : "";
+    // 负结果不缓存：会话先于 init 启动时「不是项目」会被记死，init 之后
+    // 插件对本会话永远沉默。正结果照旧缓存；负结果每轮多一次 stat，可忽略。
+    if (ok) rootCache.set(cwd, ok);
     return ok || undefined;
   };
 

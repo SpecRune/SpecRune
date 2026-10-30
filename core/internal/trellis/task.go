@@ -352,17 +352,26 @@ func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) ma
 	// 的条目，看板「共享规范」关联组的数据锚，与 Rust data.rs 同步产出）。
 	implRows, _ := ReadContextFile(filepath.Join(dir, FileImplementJL))
 	checkRows, _ := ReadContextFile(filepath.Join(dir, FileCheckJL))
+	implMD := ""
+	if b, err := os.ReadFile(filepath.Join(dir, FileImplement)); err == nil {
+		implMD = string(b)
+	}
+	implDone, implTotal := CountChecklist(implMD)
 	summary := map[string]any{
-		"dir":        t.DirName,
-		"name":       t.Name(),
-		"title":      t.Title,
-		"status":     t.Status,
-		"priority":   t.Priority,
-		"assignee":   t.Assignee,
-		"children":   t.Children,
-		"childDone":  countDone(t.Children, statuses),
-		"dependsOn":  t.DependsOn,
-		"createdAt":  t.CreatedAt(),
+		"dir":       t.DirName,
+		"name":      t.Name(),
+		"title":     t.Title,
+		"status":    t.Status,
+		"priority":  t.Priority,
+		"assignee":  t.Assignee,
+		"children":  t.Children,
+		"childDone": countDone(t.Children, statuses),
+		"dependsOn": t.DependsOn,
+		"createdAt": t.CreatedAt(),
+		// implement.md 勾选进度：有子任务时消费方优先 childDone/children，
+		// 这两个键是无子任务任务的进度来源（total==0 即「无进度数据」）。
+		"implDone":   implDone,
+		"implTotal":  implTotal,
 		"hasPrd":     fileExists(filepath.Join(dir, FilePRD)),
 		"hasDesign":  fileExists(filepath.Join(dir, FileDesign)),
 		"hasImpl":    fileExists(filepath.Join(dir, FileImplement)),
@@ -403,6 +412,36 @@ func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) ma
 		summary["worktreePath"] = wp
 	}
 	return summary
+}
+
+// CountChecklist 统计 markdown 勾选行（done, total）。``` 围栏内不算、
+// 行首缩进与三种列表符（-*+）都认，不追求全文解析——续行并入上一条对
+// 计数无影响。
+func CountChecklist(md string) (done, total int) {
+	fence := false
+	for _, line := range strings.Split(md, "\n") {
+		trimmed := strings.TrimLeft(line, " \t")
+		if strings.HasPrefix(trimmed, "```") {
+			fence = !fence
+			continue
+		}
+		if fence {
+			continue
+		}
+		rest := strings.TrimLeft(trimmed, "-*+")
+		if len(rest) == len(trimmed) {
+			continue // 不是列表行
+		}
+		rest = strings.TrimLeft(rest, " \t")
+		if len(rest) < 3 || rest[0] != '[' || rest[2] != ']' {
+			continue
+		}
+		total++
+		if rest[1] == 'x' || rest[1] == 'X' {
+			done++
+		}
+	}
+	return done, total
 }
 
 func countDone(children []string, statuses map[string]string) int {
