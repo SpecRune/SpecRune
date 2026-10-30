@@ -58,6 +58,12 @@ func legacyRootCleanupWith(root string, retained []string, removeAll func(string
 	if aerr != nil {
 		return res
 	}
+	// macOS 的 /var、/tmp 是符号链接：Abs 保留 /var/... 而 EvalSymlinks 解析出
+	// /private/var/...，同一目录两副面孔会让 withinPath 误判「仓库外」而拒绝
+	// 删除。基准同样解析一遍，两边同口径再比。
+	if real, err := filepath.EvalSymlinks(rootAbs); err == nil {
+		rootAbs = real
+	}
 	for _, rel := range LegacyRootDirs {
 		abs := filepath.Join(rootAbs, filepath.FromSlash(rel))
 		if _, err := os.Lstat(abs); err != nil {

@@ -60,6 +60,8 @@ var envContract = map[string]string{
 	// DSH 桌面宿主自己导出的 profile 名（dshplatform 安装器读），
 	// host-native：与 PI_* 同类，宿主环境的原生输入。
 	"DSH_PROFILE": "host-native",
+	// DSH 桌面宿主导出的数据根（dshplatform 安装器读，整体替换 ~/.dsh）。
+	"DSH_HOME": "host-native",
 	// ts-side：平台扩展 / 插件读取，req:cli-contract#env-extension-side-notes
 	"SPECRUNE_BIN":          "ts-side",
 	"SPECRUNE_PLUGIN_DEBUG": "ts-side",

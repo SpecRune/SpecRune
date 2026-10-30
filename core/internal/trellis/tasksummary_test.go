@@ -54,3 +54,46 @@ func TestTaskSummaryOfSpecRefs(t *testing.T) {
 		t.Fatal("无 spec 引用的任务不应出现 specRefs 键")
 	}
 }
+
+// TestCountChecklist：勾选行计数——三种列表符、大小写 x、缩进都认；
+// ``` 围栏内不计数；非勾选列表行不算 total。
+func TestCountChecklist(t *testing.T) {
+	md := "" +
+		"# 标题\n" +
+		"- [ ] 未完成\n" +
+		"  - [x] 缩进的已完成\n" +
+		"* [X] 大写 X\n" +
+		"+ [ ] 加号列表\n" +
+		"- 普通列表行（不算勾选项）\n" +
+		"```\n" +
+		"- [ ] 围栏内不算\n" +
+		"- [x] 围栏内已完成也不算\n" +
+		"```\n" +
+		"- [x] 围栏外的已完成\n"
+	done, total := CountChecklist(md)
+	if done != 3 || total != 5 {
+		t.Fatalf("CountChecklist = (%d, %d)，want (3, 5)", done, total)
+	}
+	if d, n := CountChecklist(""); d != 0 || n != 0 {
+		t.Fatalf("空文应得 (0,0)，got (%d,%d)", d, n)
+	}
+}
+
+// TestTaskSummaryOfImplProgress：implement.md 的勾选进度进 implDone/implTotal；
+// 无 implement.md 的任务是 (0, 0)——消费方据 total==0 判「无进度数据」。
+func TestTaskSummaryOfImplProgress(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "implement.md"), []byte("- [x] a\n- [ ] b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ti := &TaskInfo{DirName: "t1", Directory: dir, Title: "T", Status: "execute", Raw: map[string]any{}}
+	s := TaskSummaryOf(ti, nil, "")
+	if s["implDone"].(int) != 1 || s["implTotal"].(int) != 2 {
+		t.Fatalf("impl 进度 = (%v, %v)，want (1, 2)", s["implDone"], s["implTotal"])
+	}
+	plain := t.TempDir()
+	ti2 := &TaskInfo{DirName: "t2", Directory: plain, Title: "T2", Status: "plan", Raw: map[string]any{}}
+	if s2 := TaskSummaryOf(ti2, nil, ""); s2["implTotal"].(int) != 0 {
+		t.Fatalf("无 implement.md 应得 total=0，got %v", s2["implTotal"])
+	}
+}

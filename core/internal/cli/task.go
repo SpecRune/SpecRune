@@ -533,6 +533,22 @@ func (a *App) taskFinish(args []string) error {
 		return err
 	}
 
+	// finish 只作用于当前绑定任务，位置参数历来被静默忽略——finish <别的任务>
+	// 实际完成的是当前任务，误标直接落盘。参数与绑定不符时报错且零副作用；
+	// 名字兼容完整指针、目录名、剥掉 MM-DD- 前缀的裸名三种形态。
+	if given := flags.arg(0); given != "" {
+		if ref := trellis.ResolveActiveTask(root, contextKey).TaskRef; ref != "" {
+			base := filepath.Base(ref)
+			bare := base
+			if len(base) > 6 && base[2] == '-' && base[5] == '-' {
+				bare = base[6:] // 剥 MM-DD- 日期前缀得裸名
+			}
+			if given != ref && given != base && given != bare {
+				return fmt.Errorf("finish 只作用于当前任务（当前是 %s）；要收尾 %s 先 specrune task start 绑定它", ref, given)
+			}
+		}
+	}
+
 	var remote struct {
 		PreviousRef string   `json:"previousRef"`
 		Completed   bool     `json:"completed"`
@@ -1060,6 +1076,12 @@ func summaryFrom(t *trellis.TaskInfo, statuses map[string]string, activeRef stri
 	}
 	if v, ok := raw["childDone"].(int); ok {
 		s.ChildDone = v
+	}
+	if v, ok := raw["implDone"].(int); ok {
+		s.ImplDone = v
+	}
+	if v, ok := raw["implTotal"].(int); ok {
+		s.ImplTotal = v
 	}
 	if v, ok := raw["archived"].(bool); ok {
 		s.Archived = v
