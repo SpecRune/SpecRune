@@ -173,3 +173,28 @@ func TestConvertThenCleanupDropsWorkspace(t *testing.T) {
 		t.Fatalf("记录应在删除 workspace 之前落盘，实际 %v", recs)
 	}
 }
+
+// TestLegacyRootCleanupSymlinkBasis：root 经符号链接引用时（macOS 的
+// t.TempDir() 在 /var/folders/... 即 /private/var/... 的符号链接形态），
+// 待清理目录被 EvalSymlinks 解析成真身，与未解析的 rootAbs 前缀比对失败，
+// 正常目录被误判「解析到仓库外的符号链接」而拒绝删除。基准同样解析后应正常清理。
+func TestLegacyRootCleanupSymlinkBasis(t *testing.T) {
+	root := t.TempDir()
+	if real, err := filepath.EvalSymlinks(root); err != nil || real == root {
+		t.Skip("TempDir 不经符号链接，本机无法复现该场景")
+	}
+	legacy := filepath.Join(root, ".specrune", "scripts")
+	if err := os.MkdirAll(legacy, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacy, "marker"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := LegacyRootCleanup(root, nil)
+	if _, err := os.Lstat(legacy); err == nil {
+		t.Fatalf("符号链接路径下清理被拒：Failed=%v Removed=%v", res.Failed, res.Removed)
+	}
+	if len(res.Removed) == 0 {
+		t.Fatalf("应至少清理一处：Failed=%v Removed=%v", res.Failed, res.Removed)
+	}
+}

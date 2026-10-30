@@ -122,14 +122,18 @@ type TaskSummary struct {
 	DependsOn []string `json:"dependsOn"`
 	// DecomposeReason 是「不拆的理由」，空串表示尚未判定（req:task-decomposition#task-decomposition-keys）。
 	DecomposeReason string `json:"decomposeReason,omitempty"`
-	CreatedAt       string `json:"createdAt,omitempty"`
-	CompletedAt     string `json:"completedAt,omitempty"`
-	HasPRD          bool   `json:"hasPrd"`
-	HasDesign       bool   `json:"hasDesign"`
-	HasImplement    bool   `json:"hasImplement"`
-	ContextCount    int    `json:"contextCount"`
-	Archived        bool   `json:"archived"`
-	ArchiveMonth    string `json:"archiveMonth,omitempty"`
+	// ImplDone/ImplTotal：implement.md 勾选行统计。有子任务时消费方优先
+	// childDone/children，这两个键是无子任务任务的进度来源。
+	ImplDone     int    `json:"implDone"`
+	ImplTotal    int    `json:"implTotal"`
+	CreatedAt    string `json:"createdAt,omitempty"`
+	CompletedAt  string `json:"completedAt,omitempty"`
+	HasPRD       bool   `json:"hasPrd"`
+	HasDesign    bool   `json:"hasDesign"`
+	HasImplement bool   `json:"hasImplement"`
+	ContextCount int    `json:"contextCount"`
+	Archived     bool   `json:"archived"`
+	ArchiveMonth string `json:"archiveMonth,omitempty"`
 	// Active 表示这是当前会话的活跃任务
 	Active bool   `json:"active"`
 	Path   string `json:"path"`

@@ -42,12 +42,25 @@ func dshHomeDir() string {
 	return os.Getenv("HOME")
 }
 
-// dshNeutralDir 返回机器级中立目录 `<dshHome>/.dsh/specrune`（design D1）。
+// dshBaseDir 返回 DSH 领地目录（默认 ~/.dsh）。
+//
+// 对齐 dsh-home-paths 语义（DSH 自身解析 home 的权威顺序）：显式 $DSH_HOME
+// **本身就是数据根**（整体替换 ~/.dsh，不是再叠一层 .dsh）。DSH 会把 DSH_HOME
+// 导出到会话 shell——在 DSH 会话里跑 init --dsh 时，装配必须落到 dsh 实际
+// 在用的那个根，否则装进另一个 home 的插件永远不加载。
+func dshBaseDir() string {
+	if v := strings.TrimSpace(os.Getenv("DSH_HOME")); v != "" {
+		return v
+	}
+	return filepath.Join(dshHomeDir(), ".dsh")
+}
+
+// dshNeutralDir 返回机器级中立目录 `<dshBaseDir>/specrune`（design D1）。
 //
 // 与 profile 同在 DSH 领地内：卸载/排查时一个域看完。插件读 agents 用
 // MODULE_DIR 相对路径，目录内自包含，与项目位置无关。
 func dshNeutralDir() string {
-	return filepath.Join(dshHomeDir(), ".dsh", "specrune")
+	return filepath.Join(dshBaseDir(), "specrune")
 }
 
 // DshProfilePath 返回当前 profile 的 patch 文件路径（家目录，仓库外）。
@@ -56,7 +69,7 @@ func DshProfilePath() string {
 	if profile == "" {
 		profile = dshDefaultProfile
 	}
-	return filepath.Join(dshHomeDir(), ".dsh", "profiles", profile, "cordis.patch.yml")
+	return filepath.Join(dshBaseDir(), "profiles", profile, "cordis.patch.yml")
 }
 
 // dshDefaultProfileHeader 是新建 patch 文件时的头注释（与 DSH 自建文件同文），
