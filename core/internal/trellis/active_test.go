@@ -61,3 +61,36 @@ func TestSetActiveTaskStillRequiresExplicitIdentityWithoutKey(t *testing.T) {
 		t.Fatalf("有平台但解析不出键也应报错，得到: %v", err)
 	}
 }
+
+// TestSanitizeKeyPrefixNormalization（10-31 键归一判例）：env 侧裸 uuid 与
+// assemble 侧带 session- 前缀的两种形态必须归一到同一键，否则 task start
+// 与注入/派发编译互指不上（新宿主实录）。plugin.js 侧同款剥前缀。
+func TestSanitizeKeyPrefixNormalization(t *testing.T) {
+	if SanitizeKey("session-abc123") != SanitizeKey("abc123") {
+		t.Fatalf("session- 前缀未归一: %q vs %q", SanitizeKey("session-abc123"), SanitizeKey("abc123"))
+	}
+	// 剥后都空是自然行为（记录）：空键在调用侧早被空串检查拦截。
+	if SanitizeKey("session-") != SanitizeKey("") {
+		t.Fatal("剥前缀后空形态应与空键等同")
+	}
+}
+
+// TestSessionCompatLegacyKeyFallback（10-31 键归一判例）：归一前落盘的
+// dsh_session-<uuid> 存量绑定在裸 uuid 键查询时必须仍可命中（回退只读、
+// 写一律新键——旧文件不被迁移也不被改写）。
+func TestSessionCompatLegacyKeyFallback(t *testing.T) {
+	repoRoot := t.TempDir()
+	if err := os.MkdirAll(SessionsDir(repoRoot), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacy := SessionPath(repoRoot, "dsh_session-abc123")
+	if err := os.WriteFile(legacy, []byte(`{"current_task":"x"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSessionCompat(repoRoot, "dsh_abc123"); got == nil {
+		t.Fatal("裸键应回退命中旧前缀文件")
+	}
+	if got := readSessionCompat(repoRoot, "dsh_nope"); got != nil {
+		t.Fatal("无对应旧文件时应返回 nil")
+	}
+}
