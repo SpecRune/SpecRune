@@ -232,6 +232,33 @@ async function runCliJson(args, root, { timeoutMs = 30_000, signal } = {}) {
 // 值必须与 Go 侧 context.go 的 InjectionSentinel 逐字一致。
 const INJECTION_SENTINEL = "<!-- trellis-hook-injected -->";
 
+// 派发时记录 childId→role：prepareContinuable 的 request 带 sessionId（即
+// childId），子代理首轮 assemble 同进程查表——把角色正文带给主形态注入。
+// 替代自造种子（种子格式与宿主 v4 会话校验/渲染器不兼容，见 compileSeed
+// 注释）；500 条上限淘汰防长宿主无界增长（旧映射属已结束的子代理）。
+const roleByChild = new Map();
+
+/** 记录 childId→role（导出供 dispatch_role.test.mjs 回归）：派发路径
+ * （start 的 run.id 与 prepareContinuable 的 request.sessionId）都经此
+ * 写入；500 上限淘汰防长宿主无界增长。 */
+/** 工具派发路径的角色传递（导出供 dispatch_role.test.mjs 回归）：把角色
+ * 正文前缀进 request.prompt——宿主把 prompt 作为子代理首条 user 消息投递，
+ * 时序无关（不依赖子代理启动后的任何回写）。任务上下文仍由主形态注入
+ * 的 systemPrompt 通道提供（子代理会话继承 profile 组合）。 */
+export const prefixPromptWithRole = (request, role) => {
+  const prompt = String(request?.prompt ?? "");
+  const body = readAgentBody(role);
+  if (!body || !request) return request;
+  return { ...request, prompt: `${INJECTION_SENTINEL}\n${body}\n\n---\n\n${prompt}` };
+};
+
+export const recordRoleForChild = (childId, role) => {
+  const key = String(childId || "");
+  if (!key) return;
+  if (roleByChild.size > 500) roleByChild.delete(roleByChild.keys().next().value);
+  roleByChild.set(key, role);
+};
+
 const STABLE_SECTION = "specrune:stable";
 const VOLATILE_CONTEXT = "specrune:volatile";
 
@@ -262,6 +289,19 @@ function resolveRepoRoot(baseDir) {
 
 // ESM 没有 __dirname。代理定义与插件同目录，用 import.meta.url 还原。
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
+
+function readAgentBody(role) {
+  try {
+    const raw = readFileSync(join(MODULE_DIR, "agents", `specrune-${role}.md`), "utf8");
+    // frontmatter 以两行 `---` 包夹；正文是第二个 `---` 之后的部分。
+    const parts = raw.split(/^---\s*$/m);
+    const body = (parts.length >= 3 ? parts.slice(2).join("---") : raw).trim();
+    return body || null;
+  } catch {
+    return null;
+  }
+}
+
 
 // 子代理真正跑起来要用官方的 in-process driver（dsh-subagent-in-process-driver 的
 // startInProcessRun）：它构造子 Agent、投递 prompt、返回 {id, result, dispose} 的 run
@@ -452,6 +492,18 @@ export function apply(ctx, config) {
         session?.header?.origin === "subagent" ||
         (session?.header?.delegationDepth ?? 0) > 0;
 
+      // 子代理角色正文：查 childId→role 映射（prepareContinuable 写入），
+      // 命中则在稳定段头部附该角色的代理正文——替代种子通道（种子里的
+      // 角色正文随种子废弃）。未命中（generic subagent 等其他派发）不附。
+      let rolePrelude = "";
+      if (isSubagent) {
+        const role = roleByChild.get(String(sessionId || ""));
+        if (role) {
+          const body = readAgentBody(role);
+          if (body) rolePrelude = `${INJECTION_SENTINEL}\n${body}\n\n---\n\n`;
+        }
+      }
+
       // 桥是 per-call 的一次性进程，两次调用各起一个。session.context 用 mode=split 一次
       // 拿两段——刻意不分两次调，因为 BuildSessionContext 每次都要跑 git。
       const [splitRes, wfRes] = await Promise.all([
@@ -486,7 +538,9 @@ export function apply(ctx, config) {
       if (stable) {
         stableCache.set(root, stable);
         const entry = result.sections.find((s) => s.name === STABLE_SECTION);
-        if (entry) entry.text = `${INJECTION_SENTINEL}\n${stable}`;
+        if (entry) entry.text = rolePrelude
+          ? `${rolePrelude}${INJECTION_SENTINEL}\n${stable}`
+          : `${INJECTION_SENTINEL}\n${stable}`;
         debug(`注入 STABLE ${Buffer.byteLength(stable, "utf8")} 字节`);
       } else if (splitRes.ok) {
         debug("跳过 STABLE：注入桥返回空段");
@@ -495,7 +549,9 @@ export function apply(ctx, config) {
         const cached = stableCache.get(root);
         if (cached) {
           const entry = result.sections.find((s) => s.name === STABLE_SECTION);
-          if (entry) entry.text = `${INJECTION_SENTINEL}\n${cached}`;
+          if (entry) entry.text = rolePrelude
+            ? `${rolePrelude}${INJECTION_SENTINEL}\n${cached}`
+            : `${INJECTION_SENTINEL}\n${cached}`;
           debug(
             `注入 STABLE 微缓存 ${Buffer.byteLength(cached, "utf8")} 字节` +
               `（split ${splitRes.reason}）`,
@@ -594,17 +650,6 @@ export function apply(ctx, config) {
    *
    * @returns 正文；文件不存在或读不出时返回 null（调用方据此报错）。
    */
-  function readAgentBody(role) {
-    try {
-      const raw = readFileSync(join(MODULE_DIR, "agents", `specrune-${role}.md`), "utf8");
-      // frontmatter 以两行 `---` 包夹；正文是第二个 `---` 之后的部分。
-      const parts = raw.split(/^---\s*$/m);
-      const body = (parts.length >= 3 ? parts.slice(2).join("---") : raw).trim();
-      return body || null;
-    } catch {
-      return null;
-    }
-  }
 
   /**
    * 造一个角色 provider。
@@ -631,92 +676,18 @@ export function apply(ctx, config) {
     },
 
     /**
-     * 编译种子：SpecRune 任务上下文 + 该角色的代理正文，做成子会话的起始事件。
+     * 无种子——对齐官方 subagent-spawn-in-process（"a spawned child starts
+     * fresh, so it contributes no seed"）。子代理会话由宿主全权构造
+     * （descriptor + turn 账本 + system + user），天然符合 v4 会话格式。
      *
-     * 两条派发路径共用：
-     *   - `start`（工具路径）：request 含 prompt；种子经 startInProcessRun 的 options.seed
-     *     进入子会话，prompt 由 driver 作为子会话的第一条 followup 投递。
-     *   - `prepareContinuable`（continuable 路径，fork/agent-team 用）：request 不含 prompt，
-     *     种子由 DSH 的 startContinuable 物化。
-     *
-     * 事件序列的形状对齐 buildForkSeed 的产物：从 seq 0 连续，末尾补一条 session/end-seed
-     * 标记种子边界（inherited: false——这些事件是 SpecRune 现场编译的，不是从父会话继承）。
-     *
-     * 三处形状约束来自 dsh-session 的 assertSessionEventEnvelope 与
-     * SurfaceManager.validateNext，任何一条不符都会在子代理构造时抛错：
-     *   ① `time` 必须是**数字**（epoch 毫秒），不是 ISO 字符串。
-     *   ② user/message 的 `data` 就是消息本身（**不包一层 message**）；只有
-     *      developer/system/assistant/tool 那几种才走 data.message。
-     *   ③ user/message 是 surface-eligible 类型，**必须带** `surfaceOp: "append"`；
-     *      而 session/end-seed 不是 surface-eligible，**不能**带这个字段。
-     *
-     * 正文与任务材料之间用哨兵分隔：子代理据此区分「我是谁」与「任务是什么」。从不返回空
-     * 种子：编译不出上下文是**错误**，该让派发失败而不是静默起一个没有上下文的子代理。
+     * 此前的自造种子（user 首条 + 自带 end-seed）不符合 v4 校验的三层要求
+     * （system 首条 protected head / turn 账本 / inherited 标记），子代理
+     * 历史会话加载全部报 corrupt；补全格式后又撞宿主渲染器崩溃（种子区
+     * turn 事件）。角色正文与任务上下文改走主形态注入的 systemPrompt 通道
+     * （见 apply 的 isSubagent 分支与 roleByChild）。
      */
-    async compileSeed(request) {
-      const signal = request?.signal;
-      const parent = request?.parent;
-
-      const body = readAgentBody(role);
-      if (body === null) {
-        throw new Error(
-          `specrune: 找不到 ${role} 角色的代理定义` +
-            `（期望 ${join(MODULE_DIR, "agents", `specrune-${role}.md`)}）——` +
-            `没有正文的子代理会不知道自己是谁，派发中止`,
-        );
-      }
-
-      // 会话身份取**父会话**：request.sessionId 是子代理自己的新会话 id（派发
-      // 即焚，不在 ~/.dsh/sessions 存储），优先用它会让 compile 的 key 与
-      // `task start`（父会话身份，与 DSH_SESSION_ID 同源）对不上——症状是
-      // 「没有活跃任务，无法编译 check 上下文」。parent.session.id 是注入
-      // 路径（assemble 的 agent.session.id）同款真身，两者天然一致。
-      const contextKey = contextKeyFor(parent?.session?.id || request?.sessionId);
-      // 仓库根同样按父会话的 cwd 解析——provider 与注入共用同一个会话身份。
-      const root = repoRootFor(parent?.session);
-      if (root === undefined) {
-        throw new Error(
-          `specrune: ${role} 派发中止——父会话的 cwd 不在任何 SpecRune 项目内` +
-            `（找不到 .specrune）。`,
-        );
-      }
-      const args = ["context", "compile", "--role", role, "--json", "--context-key", contextKey];
-      const compiled = await runCliJson(args, root, { signal });
-      const context = String(compiled?.context || "");
-      if (!context.trim()) {
-        throw new Error(
-          `specrune: ${role} 的上下文编译为空，派发中止` +
-            `（通常是该会话没有活跃任务；先 specrune task start <task>）`,
-        );
-      }
-
-      const text = `${INJECTION_SENTINEL}\n${body}\n\n---\n\n${context}`;
-      const now = Date.now();
-      const seed = [
-        {
-          type: "user/message",
-          seq: 0,
-          time: now,
-          surfaceOp: "append",
-          data: {
-            id: `specrune-${role}-${now.toString(36)}`,
-            role: "user",
-            content: [{ type: "text", text }],
-            source: { kind: "user" },
-          },
-        },
-        {
-          type: "session/end-seed",
-          seq: 1,
-          time: now,
-          data: { inherited: false },
-        },
-      ];
-      ctx.logger?.info?.(
-        `specrune: ${role} 子代理种子已编译（task=${compiled?.task || "(无)"} ` +
-          `snapshot=${compiled?.snapshotId || "(无)"} ${Buffer.byteLength(text, "utf8")} 字节）`,
-      );
-      return { seed };
+    async compileSeed() {
+      return {};
     },
 
     /**
@@ -729,6 +700,13 @@ export function apply(ctx, config) {
     async start(request) {
       const startInProcessRun = await loadSubagentDriver();
       const { seed } = await provider.compileSeed(request);
+      // 工具派发路径的角色传递（二轮 review：映射回写有启动竞态——
+      // startInProcessRun 返回前子代理可能已进首轮 assemble，run.id 回写
+      // 晚于注入）。本路径 request 无预分配 childId（宿主 spec 的 childId
+      // 仅 continuable 续聊携带），映射无法前置——改走 prompt 前缀：
+      // 在调 driver 前变换 request.prompt，角色正文随宿主投递的首条
+      // user 消息进入子代理，时序无关。
+      request = prefixPromptWithRole(request, role);
       return startInProcessRun(request, { seed });
     },
 
@@ -737,6 +715,8 @@ export function apply(ctx, config) {
      * 物化并另行投递 prompt。
      */
     async prepareContinuable(request) {
+      // continuable 路径的 childId 在 request.sessionId（manager 预分配）。
+      recordRoleForChild(request?.sessionId, role);
       return provider.compileSeed(request);
     },
   });
