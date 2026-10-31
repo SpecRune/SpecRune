@@ -222,9 +222,11 @@ var keySanitizer = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 // SanitizeKey 把任意字符串压成可安全用作文件名的键。
 func SanitizeKey(raw string) string {
-	// 前缀归一：DSH 宿主 env 的会话 id 新版裸 uuid、旧版带 session- 前缀，
-	// assemble 侧 session.id 恒带前缀——plugin.js 的 contextKeyFor 同步剥
-	// session- 前缀，两侧归一到同一键（互指不上 = 任务绑定与注入错位）。
+	// 前缀归一（10-31 实录）：新宿主 env 的 DSH_SESSION_ID 是裸 uuid，旧版带
+	// session- 前缀，assemble 侧 session.id 恒带前缀——plugin.js 的
+	// sanitizeDshSessionKey 同步剥 session- 前缀，Go 侧在此对齐，两种宿主
+	// 形态归一到同一键（只剥 JS 侧会在旧宿主下互指不上，fork f65b3939 的
+	// 回归修正）。
 	raw = strings.TrimPrefix(strings.TrimSpace(raw), "session-")
 	out := keySanitizer.ReplaceAllString(raw, "_")
 	out = strings.Trim(out, "._-")
@@ -763,6 +765,20 @@ func SessionPath(repoRoot, contextKey string) string {
 	return filepath.Join(SessionsDir(repoRoot), contextKey+".json")
 }
 
+// readSessionCompat 读会话绑定，带旧键回退（10-31 键归一判例）：裸 uuid 键
+// miss 时回退查 dsh_session-<同名> ——SanitizeKey 剥 session- 前缀后，归一
+// 前落盘的存量绑定（文件名带前缀）不迁移也能命中。回退只读：写路径一律写
+// 新键，旧文件在下次绑定时自然被新键取代。
+func readSessionCompat(repoRoot, contextKey string) map[string]any {
+	if ctx := readSessionRaw(SessionPath(repoRoot, contextKey)); ctx != nil {
+		return ctx
+	}
+	if legacy, ok := strings.CutPrefix(contextKey, "dsh_"); ok {
+		return readSessionRaw(SessionPath(repoRoot, "dsh_session-"+legacy))
+	}
+	return nil
+}
+
 // readSessionRaw 容错读取会话文件；非对象一律当成空。
 func readSessionRaw(path string) map[string]any {
 	raw, err := os.ReadFile(path)
@@ -839,8 +855,7 @@ func SetActiveTask(repoRoot, taskRef string, o ResolveOptions) error {
 		return errNoSessionIdentity
 	}
 
-	path := SessionPath(repoRoot, contextKey)
-	ctx := readSessionRaw(path)
+	ctx := readSessionCompat(repoRoot, contextKey)
 	if ctx == nil {
 		ctx = map[string]any{}
 	}
@@ -849,8 +864,9 @@ func SetActiveTask(repoRoot, taskRef string, o ResolveOptions) error {
 	if _, ok := ctx[keyCurrentRun]; !ok {
 		ctx[keyCurrentRun] = nil
 	}
-	if !writeSessionRaw(path, ctx) {
-		return fmt.Errorf("写入会话文件失败: %s", path)
+	// 写一律走新键路径（回退只读——旧文件下次绑定时被新键取代）。
+	if !writeSessionRaw(SessionPath(repoRoot, contextKey), ctx) {
+		return fmt.Errorf("写入会话文件失败: %s", SessionPath(repoRoot, contextKey))
 	}
 	return nil
 }
@@ -994,7 +1010,7 @@ var ErrNoTaskRecord = fmt.Errorf("活跃任务记录不可读")
 func ResolveActiveTaskFull(repoRoot string, o ResolveOptions) ActiveTask {
 	contextKey := ResolveContextKeyFull(o)
 	if contextKey != "" {
-		ctx := readSessionRaw(SessionPath(repoRoot, contextKey))
+		ctx := readSessionCompat(repoRoot, contextKey)
 		if ctx != nil {
 			if a := activeFromRef(stringValue(ctx[keyCurrentTask]), repoRoot, SourceSession, contextKey); a != nil {
 				a.StatusHint = taskStatusHint(*a, repoRoot)
