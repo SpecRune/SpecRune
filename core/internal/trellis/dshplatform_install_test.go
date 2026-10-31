@@ -34,6 +34,11 @@ func newDshTestEnv(t *testing.T) (repoRoot, home string) {
 	// DSH 会把 DSH_HOME 导出进会话 shell（在 DSH 里跑 go test 时环境带着
 	// 真实值），不清掉的话中立目录会落进开发机真实的 DSH 领地。
 	t.Setenv("DSH_HOME", "")
+	// PATH 收紧到系统目录：排除 /opt/homebrew/bin 上的 pnpm（corepack shim
+	// 会解析到 native 变体并在无 stdin 环境挂死，pnpm 12.9.1 实录）。link
+	// 步骤据此走 LookPath 失败的 Notes 分支——本测试面只验中立目录与
+	// patch，pnpm 环节从不真测。
+	t.Setenv("PATH", "/usr/bin:/bin")
 	return repoRoot, home
 }
 
