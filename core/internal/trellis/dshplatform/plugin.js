@@ -342,7 +342,11 @@ export function apply(ctx, config) {
   // 键并**明确告警**——多会话并行时进程级键会把两个会话认成同一个（静默错绑比降级更危险）。
   const contextKeyFor = (sessionId) => {
     const id = String(sessionId || "").trim();
-    if (id) return `dsh_${id.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._-]+|[._-]+$/g, "")}`;
+    // 前缀归一：新宿主 env 的 DSH_SESSION_ID 是裸 uuid，旧版带 session- 前缀，
+    // assemble 侧 session.id 恒带前缀——两种形态必须归一到同一个键，否则
+    // task start（env 侧）与注入/派发编译（assemble 侧）互指不上。Go 侧
+    // SanitizeKey 同步剥（active.go）。
+    if (id) return `dsh_${id.replace(/^session-/, "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._-]+|[._-]+$/g, "")}`;
     const fromEnv = (process.env["DSH_SESSION_ID"] || "").trim();
     if (fromEnv) return `dsh_${fromEnv}`;
     return `dsh_process_${process.pid}`;
@@ -654,7 +658,12 @@ export function apply(ctx, config) {
         );
       }
 
-      const contextKey = contextKeyFor(request?.sessionId || parent?.session?.id);
+      // 会话身份取**父会话**：request.sessionId 是子代理自己的新会话 id（派发
+      // 即焚，不在 ~/.dsh/sessions 存储），优先用它会让 compile 的 key 与
+      // `task start`（父会话身份，与 DSH_SESSION_ID 同源）对不上——症状是
+      // 「没有活跃任务，无法编译 check 上下文」。parent.session.id 是注入
+      // 路径（assemble 的 agent.session.id）同款真身，两者天然一致。
+      const contextKey = contextKeyFor(parent?.session?.id || request?.sessionId);
       // 仓库根同样按父会话的 cwd 解析——provider 与注入共用同一个会话身份。
       const root = repoRootFor(parent?.session);
       if (root === undefined) {

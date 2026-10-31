@@ -61,3 +61,12 @@ func TestSetActiveTaskStillRequiresExplicitIdentityWithoutKey(t *testing.T) {
 		t.Fatalf("有平台但解析不出键也应报错，得到: %v", err)
 	}
 }
+
+// TestSanitizeKeyPrefixNormalization：DSH 会话 id 的 env 侧（裸 uuid）与
+// assemble 侧（带 session- 前缀）必须归一到同一键，否则 task start 与
+// 注入/派发编译互指不上。plugin.js 侧 contextKeyFor 同款剥前缀。
+func TestSanitizeKeyPrefixNormalization(t *testing.T) {
+	if SanitizeKey("session-abc123") != SanitizeKey("abc123") {
+		t.Fatalf("session- 前缀未归一: %q vs %q", SanitizeKey("session-abc123"), SanitizeKey("abc123"))
+	}
+}
