@@ -419,7 +419,7 @@ func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) ma
 // 计数无影响。
 func CountChecklist(md string) (done, total int) {
 	fence := false
-	for _, line := range strings.Split(md, "\n") {
+	for line := range strings.SplitSeq(md, "\n") {
 		trimmed := strings.TrimLeft(line, " \t")
 		if strings.HasPrefix(trimmed, "```") {
 			fence = !fence
