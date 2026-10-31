@@ -222,7 +222,11 @@ var keySanitizer = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 // SanitizeKey 把任意字符串压成可安全用作文件名的键。
 func SanitizeKey(raw string) string {
-	out := keySanitizer.ReplaceAllString(strings.TrimSpace(raw), "_")
+	// 前缀归一：DSH 宿主 env 的会话 id 新版裸 uuid、旧版带 session- 前缀，
+	// assemble 侧 session.id 恒带前缀——plugin.js 的 contextKeyFor 同步剥
+	// session- 前缀，两侧归一到同一键（互指不上 = 任务绑定与注入错位）。
+	raw = strings.TrimPrefix(strings.TrimSpace(raw), "session-")
+	out := keySanitizer.ReplaceAllString(raw, "_")
 	out = strings.Trim(out, "._-")
 	if len(out) > KeySanitizeMaxLen {
 		out = out[:KeySanitizeMaxLen]
