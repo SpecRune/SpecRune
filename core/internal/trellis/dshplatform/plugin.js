@@ -301,6 +301,12 @@ function loadSubagentDriver() {
 }
 
 export const name = "specrune";
+
+/** DSH 会话 id 归一（导出供 context_key.test.mjs 回归）：剥 session- 前缀 +
+ * 非法字符清洗。Go 侧 SanitizeKey 同款（active.go），两侧必须逐字一致。 */
+export const normalizeDshSessionId = (id) =>
+  String(id || "").trim().replace(/^session-/, "")
+    .replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._-]+|[._-]+$/g, "");
 export const inject = ["systemPrompt"];
 
 export function apply(ctx, config) {
@@ -340,15 +346,17 @@ export function apply(ctx, config) {
   //
   // 环境变量只作兜底：DSH 不保证把 session id 导出给插件进程。两者都没有时退化为进程级
   // 键并**明确告警**——多会话并行时进程级键会把两个会话认成同一个（静默错绑比降级更危险）。
+  // 归一导出（context_key.test.mjs 覆盖）：env 兜底与显式 id 走同一逻辑
+  // （review 指出旧宿主 env 带 session- 前缀时，不归一会双键漂移）。
   const contextKeyFor = (sessionId) => {
     const id = String(sessionId || "").trim();
     // 前缀归一：新宿主 env 的 DSH_SESSION_ID 是裸 uuid，旧版带 session- 前缀，
     // assemble 侧 session.id 恒带前缀——两种形态必须归一到同一个键，否则
     // task start（env 侧）与注入/派发编译（assemble 侧）互指不上。Go 侧
     // SanitizeKey 同步剥（active.go）。
-    if (id) return `dsh_${id.replace(/^session-/, "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._-]+|[._-]+$/g, "")}`;
+    if (id) return `dsh_${normalizeDshSessionId(id)}`;
     const fromEnv = (process.env["DSH_SESSION_ID"] || "").trim();
-    if (fromEnv) return `dsh_${fromEnv}`;
+    if (fromEnv) return `dsh_${normalizeDshSessionId(fromEnv)}`;
     return `dsh_process_${process.pid}`;
   };
   let warnedDegraded = false;
