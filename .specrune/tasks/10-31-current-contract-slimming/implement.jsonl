@@ -1,0 +1,4 @@
+{"file":".specrune/spec/task-workflow.md","reason":"保留任务状态机、可达性、恢复和守护契约"}
+{"file":".specrune/spec/injection-chain.md","reason":"保留清单注入、预算、快照和子代理派发契约"}
+{"file":".specrune/spec/architecture.md","reason":"保留单二进制、per-call bridge 和运行时数据边界"}
+{"file":".specrune/spec/injection-runtime.md","reason":"保留宿主注入、票据、快照和降级契约"}
