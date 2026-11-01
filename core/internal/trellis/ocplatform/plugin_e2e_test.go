@@ -45,6 +45,9 @@ var (
 )
 
 func TestPluginE2E(t *testing.T) {
+	if testing.Short() {
+		t.Skip("跳过 Node 宿主插件 E2E：需要启动 Node 与真实跨进程宿主 harness")
+	}
 	if runtime.GOOS == "windows" {
 		t.Skip("假 CLI 是 POSIX 脚本，Node 的 spawn 在 Windows 上无法直接执行它")
 	}

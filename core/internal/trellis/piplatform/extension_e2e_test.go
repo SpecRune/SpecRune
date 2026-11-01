@@ -48,6 +48,9 @@ const minE2EChecks = 25
 var harnessRel = filepath.Join("testdata", "e2e", "harness.mjs")
 
 func TestSubagentE2E(t *testing.T) {
+	if testing.Short() {
+		t.Skip("跳过 Node 宿主扩展 E2E：需要启动 Node 与真实跨进程宿主 harness")
+	}
 	if runtime.GOOS == "windows" {
 		t.Skip("假 CLI 是 POSIX sh 脚本，Node 的 execFile 在 Windows 上无法直接执行它")
 	}
