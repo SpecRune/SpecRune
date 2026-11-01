@@ -1,0 +1,3 @@
+{"file":".specrune/spec/subagents.md","reason":"Pi/DSH 宿主接缝、递归闸门和 e2e 守护机制"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"跨语言 e2e、环境隔离、跳过和反例测试纪律"}
+{"file":".specrune/spec/cli-contract.md","reason":"SPECRUNE_BIN、宿主环境变量和会话身份契约"}
