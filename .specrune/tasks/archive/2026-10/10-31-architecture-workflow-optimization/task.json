@@ -3,7 +3,7 @@
   "name": "architecture-workflow-optimization",
   "title": "架构与工作流优化",
   "description": "收敛工作流入口、精简现行契约、补齐真实宿主验证，并建立注入性能预算账本",
-  "status": "planning",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "Jia Sui",
   "assignee": "Jia Sui",
   "createdAt": "2026-10-31",
-  "completedAt": null,
+  "completedAt": "2026-10-31",
   "branch": null,
   "base_branch": "master",
   "worktree_path": null,
@@ -26,6 +26,6 @@
   ],
   "parent": null,
   "relatedFiles": [],
-  "notes": "",
+  "notes": "- [2026-10-31] 四个子任务均已完成并归档；父任务仅做生命周期收口。",
   "meta": {}
 }
