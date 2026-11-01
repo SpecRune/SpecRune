@@ -3,7 +3,7 @@
   "name": "host-runtime-smoke-matrix",
   "title": "建立真实宿主验证矩阵",
   "description": "为 Pi、OpenCode、DSH 建立 no-task、active-task、票据与降级场景的真实运行验证矩阵",
-  "status": "planning",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,8 +11,8 @@
   "creator": "Jia Sui",
   "assignee": "Jia Sui",
   "createdAt": "2026-10-31",
-  "completedAt": null,
-  "branch": null,
+  "completedAt": "2026-10-31",
+  "branch": "host-runtime-smoke-matrix",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
@@ -20,9 +20,7 @@
   "subtasks": [],
   "children": [],
   "parent": "10-31-architecture-workflow-optimization",
-  "depends_on": [
-    "10-31-current-contract-slimming"
-  ],
+  "decompose_reason": "宿主矩阵、证据等级、跨平台跳过和 DSH 补齐共同构成一个可审阅的验证闭环；拆开会让矩阵定义与运行结果分离，无法独立判断验证覆盖是否真实，因此保持单任务。",
   "relatedFiles": [],
   "notes": "",
   "meta": {}
