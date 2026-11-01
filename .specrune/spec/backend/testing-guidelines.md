@@ -141,6 +141,17 @@ Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓三处：`trel
   拿真二进制去跑，假工程没有 config.yaml、每次都失败，断言读到 `spawns=0`。**换掉被测组件本身也
   是一种失败模式**，且症状（计数为 0）与「桥没被调用」几乎同形。
 
+### 快速测试路径与重型回归
+
+会启动真实 Go/Node/宿主进程，或必须等待超时、孤儿进程与 `WaitDelay` 边界的测试，可以在顶层测试入口
+用标准 `testing.Short()` 从快速路径隔离；跳过信息必须说明所需的进程或等待条件。当前约定的重型入口包括
+`cli.TestInjectionBridgeParityE2E`、`trellis/piplatform.TestSubagentE2E`、
+`trellis/ocplatform.TestPluginE2E` 与 `trellis.TestRunGitFullWaitDelayBoundsOrphanedPipe`。
+
+- `go test ./... -short -count=1` 是日常快速反馈路径，允许跳过上述重型回归。
+- 不带 `-short` 的 `go test ./... -count=1` 必须实际运行这些测试；不能通过删除断言、减少场景或改变超时预算来加速。
+- 新增重型测试时，先证明它会显著增加快速路径成本，再在测试入口增加明确的 `testing.Short()` skip；完整模式仍必须保留原有行为。
+
 ### 结构性约束用测试锁死，不靠约定
 
 单 main（`TestSingleBinaryEntrypoint`）、清单剪枝契约（`TestPruneKeepsMigrationDirKeys`）、平台

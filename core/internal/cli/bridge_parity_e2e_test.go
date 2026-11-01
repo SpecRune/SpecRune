@@ -67,6 +67,9 @@ var parityCases = []struct {
 // 六个子用例并行跑：每个都要真等 BRIDGE_FALLBACK_MS（1.5s）若干次来把熔断计数
 // 推到阈值，串行会让这条测试白等十几秒。
 func TestInjectionBridgeParityE2E(t *testing.T) {
+	if testing.Short() {
+		t.Skip("跳过桥接行为级 E2E：需要构建真实 specrune 进程并等待跨进程熔断场景")
+	}
 	node := bridgeParityNode(t)
 
 	// 两侧资产都从 embed 落盘：测的必须是**随二进制分发的那份**，而不是仓库里

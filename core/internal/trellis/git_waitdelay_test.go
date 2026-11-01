@@ -36,6 +36,9 @@ func orphanHolderCommand() (foreground, background string) {
 //   - ctx 到期、只杀掉 git、孤儿握管道 → I/O 等待必须有界，返回既有
 //     ExitError 形态（err=nil、code != 0）。
 func TestRunGitFullWaitDelayBoundsOrphanedPipe(t *testing.T) {
+	if testing.Short() {
+		t.Skip("跳过 Git 孤儿管道回归：需要等待子进程超时与 WaitDelay 边界")
+	}
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skipf("环境无 git，构造不出 alias 场景: %v", err)
 	}
