@@ -14,7 +14,7 @@
 
 ## 目录布局 {#directory-layout}
 
-权威出处 `trellis/paths.go` 包注释：
+权威出处 `specrune/paths.go` 包注释：
 
 ```
 .specrune/config.yaml                     配置（session_commit_message / packages / ...）
@@ -37,7 +37,7 @@
 .specrune/.state/                         自有命名空间（快照等，见 req:backend/disk-format#snapshot）
 ```
 
-**工作区目录与脚本目录是上游遗留，import 后不再存在**：上游 Trellis 根下的
+**工作区目录与脚本目录是上游遗留，import 后不再存在**：上游根下的
 工作区目录（总 index、按开发者的 index 与 journal-N）与脚本目录（Python 运行时）
 随新旧根改名落到新根下。`import` 在 journal→记录转换完成后把两者
 **整树删除**（原件在全量备份里，`import --restore` 回拷）；唯一例外是存在坏块导致源
@@ -45,7 +45,7 @@ journal 被保留时，整个工作区保留不删并如实报告。`init` 与 `
 它们（req:sessions-memory#journal-to-session-conversion）。
 
 **两个自写命名空间**：`.state/`（快照、装配清单）与 `.runtime/`（会话指针）。运行期
-只认 `.specrune` 根，不再识别 `.trellis`（req:engineering#metadata-root-rename）；旧树仅由
+只认 `.specrune` 根，不再识别旧根 `.trellis`（req:engineering#metadata-root-rename）；旧树仅由
 `import` 一次性识别并迁移（req:engineering#import-unified-migration、req:sessions-memory#journal-to-session-conversion）。
 
 **输出报告是 `.runtime/` 的一次性产物**：检索/列表类命令的文本输出超过 4KB 时，
@@ -86,7 +86,7 @@ journal 解析只留在一次性转换器 `legacyjournal.go` 内。`.specrune/se
 ### 版本戳 `.specrune/.version` 的写入口径 {#version-stamp}
 
 版本戳只表达「本工具写到了哪一代」，**不带结尾换行**（与 init / update 同一写入口
-`trellis.WriteInstalledVersion`）。三个写入方，口径刻意不同：
+`specrune.WriteInstalledVersion`）。三个写入方，口径刻意不同：
 
 | 写入方 | 写入值 | 说明 |
 |---|---|---|
@@ -94,14 +94,14 @@ journal 解析只留在一次性转换器 `legacyjournal.go` 内。`.specrune/se
 | `update` | `a.Version`，占位符构建不写 | 版本号唯一来源是 git tag（`IsPlaceholderVersion`） |
 | `import` | `a.Version`，**强制改写、不做降级闸门** | 见下 |
 
-- **import 必须改写，且不比大小。** 接管前 `.version` 是上游 Trellis 的版本号
+- **import 必须改写，且不比大小。** 接管前 `.version` 是上游的版本号
   （如 `v0.6.6-26-g98948c1`），与 SpecRune 版本不在同一坐标系；若照搬 `update`
   的降级闸门，接管版本号更大的上游项目会直接失败，而 import 的主要用途正是接管。
   上游版本只留在操作日志的 `版本 → <上游> → <SpecRune>` 一行里作 origination。
 - **占位符构建不写**（`IsPlaceholderVersion` 为真）：把 `-dev` 写进版本戳会污染
   版本坐标，依赖版本戳做升降级判定的后续命令全部失真。
 - **改写前的值要从正确的根读**：新根读 `.specrune/.version`；旧根读
-  `.trellis/.version`（**不是** `.specrune/.version`）。合并场景（旧根 + 已有
+  旧根 `.version`（**不是** `.specrune/.version`）。合并场景（旧根 + 已有
   `.specrune`）里两者可能不同，日志须分行说明。
 - **`import --restore` 回拷备份里的上游值**：恢复语义是「回到导入前」，不需要特判。
 
@@ -149,7 +149,7 @@ title: 会话记录存储改造
 
 | 占位符 | 语义 | 处理 | 计数 |
 |---|---|---|---|
-| `{task}` | 待填槽位 | 逐轮渲染填成 `in.TaskID`（`core/internal/trellis/workflow.go`，req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。**`TaskID` 为空时保留槽位原文** | native **6**、tdd **4**、安装副本 **6**，共 16 处。**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` 不含槽位（`TestSlotlessBlocksRenderUnchanged` 钉住） |
+| `{task}` | 待填槽位 | 逐轮渲染填成 `in.TaskID`（`core/internal/specrune/workflow.go`，req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。**`TaskID` 为空时保留槽位原文** | native **6**、tdd **4**、安装副本 **6**，共 16 处。**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` 不含槽位（`TestSlotlessBlocksRenderUnchanged` 钉住） |
 | `<task>` | 命令示例里的读法 | **不填** | 安装副本 6 行共 7 处。模板侧另有 `scaffold.go` 与 `workflowtemplates.go` 各 6 处 |
 
 **`<task>` 不填的理由**：填了就是改写**交付给模型的命令原文**，与「输出格式逐字一致」
@@ -165,7 +165,7 @@ title: 会话记录存储改造
 
 ## `task.json` 键集 {#task-json-keys}
 
-`CreateTask`（`core/internal/trellis/store.go` 的 `CreateResult`）写入的初始键集：
+`CreateTask`（`core/internal/specrune/store.go` 的 `CreateResult`）写入的初始键集：
 
 | 键 | 初始值 | 说明 |
 |---|---|---|
@@ -174,7 +174,7 @@ title: 会话记录存储改造
 | `description` | `--description` | 必填，纯空白视为空，缺失拒绝创建 |
 | `status` | `"planning"` | 写入口白名单：`planning` / `in_progress` / `completed` / `canceled`（req:task-set-status-pathway#set-status-contract）。`done` 已从**写入口**删除，读侧仍认（老仓库兼容） |
 | `dev_type` / `scope` / `branch` / `commit` / `pr_url` / `parent` | `null` | 上游字段占位 |
-| `worktree_path` | `null` | 任务开工时所在的 linked worktree 根**绝对路径**（req:sessions-memory#task-worktree-path-record）。`start` 在 linked worktree 内且该键为空时写入；主检出内保持 `null`；**非空时绝不覆盖**；写失败不阻断 `start`，走 `Warnings`。判定与写入在 `recordStartState`（`core/internal/trellis/store.go`），与分支同一次读写 |
+| `worktree_path` | `null` | 任务开工时所在的 linked worktree 根**绝对路径**（req:sessions-memory#task-worktree-path-record）。`start` 在 linked worktree 内且该键为空时写入；主检出内保持 `null`；**非空时绝不覆盖**；写失败不阻断 `start`，走 `Warnings`。判定与写入在 `recordStartState`（`core/internal/specrune/store.go`），与分支同一次读写 |
 | `package` | 包名或 `null` | |
 | `priority` | `P2` 缺省 | |
 | `creator` / `assignee` | 开发者身份 | |
@@ -192,7 +192,7 @@ title: 会话记录存储改造
 双写不一致：`a` 的 `children` 里还挂着 `c`，而 `c` 的 `parent` 已指向 `b`。`parent` 写的是
 **父目录名**；同父重复挂载幂等。
 
-**改状态词表时问三个问题，不是问一个**（`trellis/task.go`，三个独立谓词，各自带注释）：
+**改状态词表时问三个问题，不是问一个**（`specrune/task.go`，三个独立谓词，各自带注释）：
 
 | 问题 | 谓词 | 决定 |
 |---|---|---|
@@ -216,7 +216,7 @@ title: 会话记录存储改造
 
 - 归档是**整目录搬移**到 `archive/<YYYY-MM>/`，**不新增任何键**。
 - **但 task.json 会被写**：任务不是 `canceled` 时写 `status=completed`，并**仅当
-  `completedAt` 缺失时**补当天（`ArchiveTask`，`core/internal/trellis/store.go` 的 `FinishTask`）。两个判据各答一件事：状态判据是
+  `completedAt` 缺失时**补当天（`ArchiveTask`，`core/internal/specrune/store.go` 的 `FinishTask`）。两个判据各答一件事：状态判据是
   「**不等于 `canceled`**」，不是「status 属于 planning / in_progress 的白名单」——req:injection-chain#task-state-machine-binding
   允许任意字符串作 status，`blocked` 这类自定义态同样是在手工作；日期判据是 `completionDateMissing`。
   **日期判据不走 `IsUnboundStatus`**：该谓词已收窄为仅 `canceled`，用它会把「首次完成日期不可变」丢掉。
@@ -267,10 +267,10 @@ title: 会话记录存储改造
 自有命名空间，与上游数据物理隔离；整目录可删并自动重建。
 
 - 一份快照一个 `<id>.json`（`id` 时间可排序），外加轻量索引文件。路径由
-  `snapshotsDir()` / `snapshotIndexPath()`（`core/internal/trellis/snapshot.go` / `:154`）拼出（运行期产物，
+  `snapshotsDir()` / `snapshotIndexPath()`（`core/internal/specrune/snapshot.go` / `:154`）拼出（运行期产物，
   `path-ref` 因此**不引用那条路径**：整个快照目录被 gitignore 排除）。
 - **保留上限**：索引条目 `MaxSnapshotIndex = 50`、磁盘文件 `MaxSnapshotFiles = 50`
-  （`core/internal/trellis/snapshot.go` 的 `MaxSnapshotIndex` / `:42`）。索引格式版本 `SnapshotIndexVersion = 1`。
+  （`core/internal/specrune/snapshot.go` 的 `MaxSnapshotIndex` / `:42`）。索引格式版本 `SnapshotIndexVersion = 1`。
 - **`SnapshotMeta` 键**：`id`、`kind`（`subagent`∨`session`，旧记录缺失按 subagent 处理）、
   `repoRoot`、`taskRef`、`taskName`、`agent`、`contextKey`、`createdAt`、`bytes`、
   `entryCount`、`droppedCount`、`stable`、`hash`（注入块 sha256）。

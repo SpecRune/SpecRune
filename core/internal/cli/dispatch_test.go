@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // dispatch_test.go 锁住 req:injection-chain#research-package-priority 的命令面：slug 与无任务是用法错
@@ -24,7 +24,7 @@ func newDispatchApp(t *testing.T, root string) *App {
 	// the Codex session that launches go test and enabling its strict guard.
 	clearRoutingEnvironment(t)
 	t.Setenv("SPECRUNE_PLATFORM", "")
-	t.Setenv("TRELLIS_PLATFORM", "")
+	t.Setenv(specrune.EnvPlatform, "")
 	return &App{
 		Version: "test", Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{},
 		Stdin: strings.NewReader(""), Cwd: root,
@@ -32,7 +32,7 @@ func newDispatchApp(t *testing.T, root string) *App {
 }
 
 func TestDispatchUsageErrors(t *testing.T) {
-	// slug 非法在 requireRepo 之前：Cwd 无 .trellis 也不该报环境错。
+	// slug 非法在 requireRepo 之前：Cwd 无 `.specrune` 也不该报环境错。
 	// 直调 cmdDispatch 传的是去掉命令名的 rest。
 	for name, args := range map[string][]string{
 		"裸调用":   {},
@@ -122,11 +122,11 @@ func TestDispatchResolvesSessionBoundTask(t *testing.T) {
 	// 环境值解析成 claude_<id> 后，task current 与 dispatch 使用同一绑定。
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "test-dispatch-session")
 	key := "claude_test-dispatch-session"
-	if err := os.MkdirAll(filepath.Dir(trellis.SessionPath(root, key)), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(specrune.SessionPath(root, key)), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	raw := []byte(`{"current_task": "` + filepath.ToSlash(filepath.Join(".specrune", "tasks", taskRef)) + `"}`)
-	if err := os.WriteFile(trellis.SessionPath(root, key), raw, 0o644); err != nil {
+	if err := os.WriteFile(specrune.SessionPath(root, key), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -265,7 +265,7 @@ func TestDispatchRecordPathCanonicalForm(t *testing.T) {
 	}
 	out := aliasApp.Stdout.(*bytes.Buffer).String()
 	path := dispatchPathOf(t, out)
-	want := trellis.NormalizeRepoRoot(root)
+	want := specrune.NormalizeRepoRoot(root)
 	if !strings.HasPrefix(path, want) {
 		t.Fatalf("底单路径应携带真实形态 %q，得到 %q", want, out)
 	}

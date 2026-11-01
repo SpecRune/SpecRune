@@ -29,12 +29,12 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 |---|---|---|
 | `internal/cli` | 全部子命令入口、参数解析（手写分发，不用 `flag`）、help、`hook-serve` 桥 | 业务逻辑不下沉到对应包 |
 | `internal/ipc` | 两块底座：`frame.go` 的 LSP 式 Content-Length 分帧（stdio 桥与 cli 共用）+ `methods.go` 的跨层 JSON DTO | 任何 TCP；**DTO 保留**——它是 CLI 与注入桥两方共享的字段契约唯一定义处 |
-| `internal/trellis` | `.specrune/` 读写核心：任务、规范、清单、快照、迁移、init/update、YAML 子集解析、平台注册表 | import 任何上游 Trellis 代码 |
+| `internal/specrune` | `.specrune/` 读写核心：任务、规范、清单、快照、迁移、init/update、YAML 子集解析、平台注册表 | 引入任何上游代码 |
 | `internal/mem` | 跨平台 AI 会话记忆读取（JSONL / SQLite），平台适配器 `platform_*.go` | 写任何源库 |
 | `internal/jscompat` | 与 JS 运行时逐位等价的原语（唯一出处） | 各包就地近似实现 |
 | `internal/ui` | CLI 唯一样式出口：语义色板、符号集、反馈行、交互表单、主题（req:cli-contract#cli-interaction-style） | 手写 ANSI 转义；在业务包自定义颜色 |
 
-导入方向为 `cli → {trellis, ipc, ui} → mem → jscompat`；`jscompat`、`ipc` 是被依赖的底座，不得反向
+导入方向为 `cli → {specrune, ipc, ui} → mem → jscompat`；`jscompat`、`ipc` 是被依赖的底座，不得反向
 依赖上层。**`ui` 不反向依赖 `cli`**：TTY 判据 `isTerminalFile` 在 `ui` 与 `cli` 各存一份，正是因为
 反向依赖会形成环。
 
@@ -46,8 +46,8 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 ## 平台分支文件 {#platform-files}
 
 同一能力跨平台实现时用文件名后缀分文件（build tag 分离），不写在同一文件里运行时 `if`：
-`trellis/hookproc_unix.go` / `hookproc_windows.go`、`trellis/childproc_unix.go` /
-`childproc_windows.go`、`trellis/processalive_unix.go` / `processalive_windows.go`。
+`specrune/hookproc_unix.go` / `hookproc_windows.go`、`specrune/childproc_unix.go` /
+`childproc_windows.go`、`specrune/processalive_unix.go` / `processalive_windows.go`。
 
 **注入链不是例外**：`hook-serve` 的传输层是 stdio 双向管道，三平台天然一致，**不需要任何平台
 分支**（req:architecture#injection-bridge-process-shape）。
@@ -56,15 +56,15 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 
 | 内容 | 位置 | 定位方式 |
 |------|------|----------|
-| 快照、索引、装配清单 | 仓库内 `.specrune/.state/` | `trellis/paths.go`（`DirState`） |
-| 会话指针、shell 票据 | 仓库内 `.specrune/.runtime/` | `trellis/paths.go`（`DirRuntime`） |
+| 快照、索引、装配清单 | 仓库内 `.specrune/.state/` | `specrune/paths.go`（`DirState`） |
+| 会话指针、shell 票据 | 仓库内 `.specrune/.runtime/` | `specrune/paths.go`（`DirRuntime`） |
 
 **运行时落盘只有仓库内一层**（req:engineering#runtime-directory-retired 墓碑）：不存在「按路径
 寻址的本地资源」，故没有 `UNIX_PATH_MAX` 的路径长度约束与启动时长度断言（stdio 管道无路径）。
 
 ### `.runtime/` 与 `.state/` 的判据：清空后能否重建
 
-两者都被 `.specrune/.gitignore` 忽略（`TrellisGitignore()` 生成），因此「都是机器本地的运行时数据」
+两者都被 `.specrune/.gitignore` 忽略（`DefaultGitignore()` 生成），因此「都是机器本地的运行时数据」
 **不构成搬迁理由**。
 
 **判据：这份数据被清空后能否重建？能 → `.runtime/`；不能 → `.state/`。**
@@ -92,7 +92,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 
 ### 改元数据根常量是结构性变更 {#metadata-root-constant}
 
-`DirWorkflow`（值 `.specrune`，`core/internal/trellis/paths.go` 的同名常量）不是普通常量。改它必须与「本仓目录改名 + 二进制重建 +
+`DirWorkflow`（值 `.specrune`，`core/internal/specrune/paths.go` 的同名常量）不是普通常量。改它必须与「本仓目录改名 + 二进制重建 +
 硬编码字面量」**原子**完成，否则规格引用闸门（`speccheck_gate_test.go` 读真实仓库的
 `.specrune/spec/`）会红、CLI 会在错的根目录找文件。
 
@@ -111,5 +111,5 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 - 在仓库根放 Go 代码或 `go.mod`。
 - 身份判定依赖进程名或任何可伪造的外部特征（「按进程名识别守护进程」的对象已消失，但**纪律仍然
   有效**）。
-- 把上游 Trellis 的代码或文案复制进任何自有路径（clean-room 纪律；上游语料不随本仓库分发，本地
+- 把上游的代码或文案复制进任何自有路径（clean-room 纪律；上游语料不随本仓库分发，本地
   对照克隆也已移除）。

@@ -6,18 +6,18 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // 本文件锁住 req:injection-chain#injection-snapshot 的预算记账契约：没进正文的候选必须出现在 Dropped 里并带上
 // 正确原因，进了正文的出现在 Entries 里。
 //
-// 回归背景：CompileContext 曾用 `strings.HasPrefix(m.Block, "[Trellis: not inlined")`
+// 回归背景：CompileContext 曾用 `strings.HasPrefix(m.Block, "[SpecRune: not inlined")`
 // 判定，而 materializeFile 产出的 Block 以 `=== <标题> ===` 开头，前缀永不命中，
 // 于是二进制文件与「总预算耗尽只留索引行」两类都被错记成 Entries——快照对外声称
 // 「这些规范已注入」，而子代理实际只看到一行索引。
 
-func compileForBudgetTest(t *testing.T, budget int) *trellis.CompileResult {
+func compileForBudgetTest(t *testing.T, budget int) *specrune.CompileResult {
 	t.Helper()
 	root, app := initProject(t)
 	seedSpec(t, root)
@@ -51,7 +51,7 @@ func compileForBudgetTest(t *testing.T, budget int) *trellis.CompileResult {
 		t.Fatal(err)
 	}
 
-	res, err := trellis.CompileContext(trellis.CompileParams{
+	res, err := specrune.CompileContext(specrune.CompileParams{
 		RepoRoot: root, TaskRef: dirName, Agent: "implement", Budget: budget,
 	})
 	if err != nil {
@@ -60,7 +60,7 @@ func compileForBudgetTest(t *testing.T, budget int) *trellis.CompileResult {
 	return res
 }
 
-func findDropped(res *trellis.CompileResult, file string) *trellis.DroppedEntry {
+func findDropped(res *specrune.CompileResult, file string) *specrune.DroppedEntry {
 	for i := range res.Dropped {
 		if res.Dropped[i].File == file {
 			return &res.Dropped[i]
@@ -69,7 +69,7 @@ func findDropped(res *trellis.CompileResult, file string) *trellis.DroppedEntry 
 	return nil
 }
 
-func inEntries(res *trellis.CompileResult, file string) bool {
+func inEntries(res *specrune.CompileResult, file string) bool {
 	for i := range res.Entries {
 		if res.Entries[i].File == file {
 			return true

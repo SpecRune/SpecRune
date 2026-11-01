@@ -25,7 +25,7 @@ Every report file opens with this YAML header:
     ---
     status: VERIFIED            # VERIFIED | INCONCLUSIVE | NOT_FOUND
     sources:                    # files the conclusion actually rests on
-      - path: core/internal/trellis/context.go
+      - path: core/internal/specrune/context.go
         lines: 654-682
       - path: https://github.com/<org>/<repo>/blob/<rev>/<path>
     revision: a1b2c3d           # git rev at investigation time

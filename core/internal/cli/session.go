@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"specrune/internal/ipc"
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // `session` 是「会话收尾」这一族命令的入口。
@@ -140,7 +140,7 @@ func (a *App) sessionHelp() {
 // cmdSessionLog 读回会话时间线（只读逐会话记录，残留 journal 已由 import 迁移；写侧是
 // cmdSessionRecord）。
 //
-// 摘要行与注入 stable 段走 trellis.RenderTimelineLines 同一份实现——两处各写一套
+// 摘要行与注入 stable 段走 specrune.RenderTimelineLines 同一份实现——两处各写一套
 // 是同规则的两份副本，必然分叉成同一个仓库里两种「最近会话」长相。
 //
 // `--timeline` 是同一批条目的另一种视图：升序（旧→新）、一记录一行的紧凑形态，供
@@ -170,7 +170,7 @@ func (a *App) cmdSessionLog(args []string) error {
 
 	// 非时间线的 --grep 走既有检索路径（富摘要行 + 上下文行），逐字节不变。
 	if kw := flags.flag("grep"); kw != "" && !compact {
-		hits := trellis.RenderTimelineSearch(trellis.AllTimelineEntries(root), kw)
+		hits := specrune.RenderTimelineSearch(specrune.AllTimelineEntries(root), kw)
 		if flags.boolFlag("json") {
 			if hits == nil {
 				hits = []string{} // 空数组而非 null，与下面列表分支同一口径
@@ -192,7 +192,7 @@ func (a *App) cmdSessionLog(args []string) error {
 		if cerr != nil || num <= 0 {
 			return usagef("--session 需要一个正整数编号，收到 %q", raw)
 		}
-		body, ok := trellis.TimelineEntryBody(root, num)
+		body, ok := specrune.TimelineEntryBody(root, num)
 		if !ok {
 			// 退出码 1（执行失败）而非 2（用法错误）：调用方式没错，是这条不存在。
 			return fmt.Errorf("没有编号为 %d 的会话记录；先跑 specrune session log 看现有编号", num)
@@ -204,7 +204,7 @@ func (a *App) cmdSessionLog(args []string) error {
 		return nil
 	}
 
-	limit, limitSet := trellis.TimelineDefaultLimit, false
+	limit, limitSet := specrune.TimelineDefaultLimit, false
 	if raw := flags.flag("n"); raw != "" {
 		n, cerr := strconv.Atoi(raw)
 		if cerr != nil || n <= 0 {
@@ -215,21 +215,21 @@ func (a *App) cmdSessionLog(args []string) error {
 
 	// 选定要显示的条目。时间线与默认列表是同一批条目的两种排布，共用一个 --json
 	// 出口与「无记录」提示——分成两套出口会让空值形状与退出码各走各的。
-	var entries []trellis.TimelineEntry
+	var entries []specrune.TimelineEntry
 	if compact {
 		// 默认全部：时间线的用途是被管道消费（grep/tail），默认 3 条会让 `| tail -5`
 		// 至多拿到 3 行。显式 -n 时取**最近 N 条**（与默认列表 -n 同义，只是正序显示）。
-		entries = trellis.FilterTimeline(trellis.AllTimelineEntries(root), flags.flag("grep"))
+		entries = specrune.FilterTimeline(specrune.AllTimelineEntries(root), flags.flag("grep"))
 		if limitSet && limit < len(entries) {
 			entries = entries[len(entries)-limit:]
 		}
 	} else {
-		entries = trellis.RecentTimeline(root, limit)
+		entries = specrune.RecentTimeline(root, limit)
 	}
 
 	if flags.boolFlag("json") {
 		if entries == nil {
-			entries = []trellis.TimelineEntry{} // 空数组而非 null，脚本少一个分支
+			entries = []specrune.TimelineEntry{} // 空数组而非 null，脚本少一个分支
 		}
 		return a.printJSON(entries)
 	}
@@ -240,12 +240,12 @@ func (a *App) cmdSessionLog(args []string) error {
 			return nil
 		}
 		fmt.Fprintf(a.Stdout, "还没有会话记录（记录目录：%s）\n",
-			filepath.ToSlash(trellis.SessionRecordsDir(root)))
+			filepath.ToSlash(specrune.SessionRecordsDir(root)))
 		return nil
 	}
-	lines := trellis.RenderTimelineLines(entries)
+	lines := specrune.RenderTimelineLines(entries)
 	if compact {
-		lines = trellis.RenderTimelineCompactLines(entries)
+		lines = specrune.RenderTimelineCompactLines(entries)
 	}
 	for _, l := range lines {
 		fmt.Fprintln(a.Stdout, l)
@@ -281,7 +281,7 @@ func (a *App) cmdSessionRecord(args []string) error {
 	}
 
 	// 走票据通道而不是 a.session(flags)：记录头的 session / platform / task 三项
-	// 全靠会话身份，而 OpenCode 不注入 TRELLIS_CONTEXT_ID、不把会话 id 交给
+	// 全靠会话身份，而 OpenCode 不注入 SPECRUNE_CONTEXT_ID、不把会话 id 交给
 	// shell 子进程——它唯一的通道就是钩子写下的 30 秒票据。传 "record" 是让
 	// 票据查找认得这条命令（曾用 a.session(flags) 时票据查找根本不进入）。
 	platform, contextKey, err := a.sessionWithTicket("record", "", flags)
@@ -325,7 +325,7 @@ func (a *App) cmdSessionRecord(args []string) error {
 	}
 
 	var res ipc.SessionRecordResult
-	res, err = trellis.AddSession(root, params.Options())
+	res, err = specrune.AddSession(root, params.Options())
 	if err != nil {
 		return err
 	}
@@ -347,13 +347,13 @@ func (a *App) cmdSessionRecord(args []string) error {
 
 func commitOutcomeLabel(outcome string) string {
 	switch outcome {
-	case trellis.CommitOutcomeDone:
+	case specrune.CommitOutcomeDone:
 		return "已提交"
-	case trellis.CommitOutcomeSkipped:
+	case specrune.CommitOutcomeSkipped:
 		return "跳过"
-	case trellis.CommitOutcomeBlocked:
+	case specrune.CommitOutcomeBlocked:
 		return "被 gitignore 挡住"
-	case trellis.CommitOutcomeFailed:
+	case specrune.CommitOutcomeFailed:
 		return "失败"
 	case "":
 		return "未尝试"

@@ -92,7 +92,7 @@ max_journal_lines: 2000
 # A prompt containing this keyword skips the per-turn workflow-state
 # breadcrumb injection. Set to "" to disable the escape hatch.
 # prompt_injection:
-#   skip_keyword: no-trellis
+#   skip_keyword: no-specrune
 
 #-------------------------------------------------------------------------------
 # Lifecycle Hooks

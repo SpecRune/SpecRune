@@ -15,7 +15,7 @@
 - 退出码：发现**真错误**（`index-ref` / `path-ref` / `anchor-ref` / `index-orphan` / `assertion`）= 1；干净 = 0；用法错误 = 2（既有约定）。`path-example` 是归类的文档示例，**不计入退出码**（req:consistency#example-classification-exit-code）——「分类」而不是「隐藏」。默认只报计数，`--verbose` 逐条输出；`--json` 始终包含全部条目。
 - `--json`：单行 JSON `{"problems": [...]}`，每项含
   `specPath / line / kind / ref / message`；无问题时 `problems` 为空数组。
-- `--fix` 是检查的**修复侧**（`trellis/specfix.go` 的 `RunSpecFix`），只修机械可判的三类：
+- `--fix` 是检查的**修复侧**（`specrune/specfix.go` 的 `RunSpecFix`），只修机械可判的三类：
   index-ref（清单行移除）、path-ref（git 改名记录可判定前身时改写为新路径）、
   index-orphan（孤儿收录）。悬空锚点判不出正确目标、assertion 判假是代码错了、
   line-anchor / path-example / retired-budget 是警告级——全部只报告不修。
@@ -44,7 +44,7 @@
 
 行为权威层 `requirements/**` 只查 index-ref 与 anchor-ref，**不查 path-ref**：该层是散文，反引号 token 多为描述性引用与 req:consistency#example-classification-exit-code 的反例（`archive/2099-99/`、`core/generated/` 之类**故意不存在**的示例），path-ref 在此只制造误报；该内容在旧单体规格文档时代本就不在扫描面内。
 
-**裁决（2026-10-10 实测，req:consistency#ref-coverage-rulings 裁决 2）**：临时打开该层的 `path-ref` 校验，当前干净仓立即退 1、报出约 150 条，逐类核对**真错误 0 条**——退役/历史路径（`.trellis/` 家族、`internal/console`、`web/`、`daemon/*.go`）、以**其它基准**书写的裸文件名（`start.md`、`continue.md`）、外部标识（`@scoped/pkg`、`/api/...` 路由）与「上游曾是什么」的事实陈述。整体豁免**正确且必须**；**不**引入分类规则：这些 token 形态完全合法、只是不属于仓库路径引用，给不出既窄又能证伪的判据，放宽只会把真悬空一起放过。
+**裁决（2026-10-10 实测，req:consistency#ref-coverage-rulings 裁决 2）**：临时打开该层的 `path-ref` 校验，当前干净仓立即退 1、报出约 150 条，逐类核对**真错误 0 条**——退役/历史路径（旧根家族、`internal/console`、`web/`、`daemon/*.go`）、以**其它基准**书写的裸文件名（`start.md`、`continue.md`）、外部标识（`@scoped/pkg`、`/api/...` 路由）与「上游曾是什么」的事实陈述。整体豁免**正确且必须**；**不**引入分类规则：这些 token 形态完全合法、只是不属于仓库路径引用，给不出既窄又能证伪的判据，放宽只会把真悬空一起放过。
 
 **子节编号的锚点精度只到节（req:consistency#ref-coverage-rulings 裁决 3）**：`§4.3-1` / `§6.1-1` 这类是契约块内的**编号列表项**，不是标题，没有独立锚点。**不**提升为标题——那要重排整篇并重写全部引用面，收益与代价不成比例；`req:` 契约的粒度本来就到「契约块」，列表项是块内枚举。
 
@@ -132,7 +132,7 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 | ① | 含 `<` / `>` 占位标记 | `archive/2099-99/` |
 | ② | 以 `~/` 起头，或以 `$VAR` / `%VAR%` 起头 | `.specrune/config.yaml` |
 | ③ | 无扩展名、无尾斜杠、末段是合法 Go 标识符，且首段是标准库一级包名或 `x`（`internal` **刻意不在表内**） | `internal/daemon`、`os/exec.go`、`archive/` |
-| ④ | 行号锚点形态（`:12` / `:139/152` / `:10-12`）且**基路径可解析** | `core/internal/trellis/ghost.go` |
+| ④ | 行号锚点形态（`:12` / `:139/152` / `:10-12`）且**基路径可解析** | `core/internal/specrune/ghost.go` |
 | ⑤ | **运行期产物目录**：token 写成目录形态（带尾斜杠）**且**路径被**目录型** gitignore 规则圈住（规则尾斜杠）**且**整条基准链上都当前不存在 | 被 `.gitignore` 误收的源文件（`.specrune/generated.md`）；非 gitignored 的缺失路径；与某目录型规则同名的文件引用（`.specrune/probe`） |
 
 四条判据都刻意**窄**：判据是「结构上不可能是仓库内真实引用」而不是「含 `<` 就放过」。
@@ -196,11 +196,11 @@ req:consistency#breadcrumb-routing 给 native 模板的 8 个面包屑块补上�
 - D8：`workflow.md` 的 step 1.0 声称「建任务即激活，面包屑切到 planning」。
   N1 的实测（建完 breadcrumb 仍是 `no_task`）**不能推出「不绑」**：`CreateTask`
   确实调用 `SetActiveTask`，但条件是 `!NoStart && ContextKey != ""`
-  （`core/internal/trellis/store.go` 的 `CreateTask`）。裸 shell 里没有会话身份，条件不成立，于是静默降级。
+  （`core/internal/specrune/store.go` 的 `CreateTask`）。裸 shell 里没有会话身份，条件不成立，于是静默降级。
   真缺陷是**措辞把条件说没了**——「建任务即激活」读起来是无条件的。
   应如实写明绑定是**尽力而为**，且 `--no-start` 与无会话身份两条都会跳过。
 - D9：初稿称「req:task-lifecycle#terminal-state-done-merge 之后 archive 不再翻状态」。**这与实现相反**：`ArchiveTask`
-  仍然写 `status=completed`（`core/internal/trellis/store.go` 的 `FinishTask`），req:task-lifecycle#terminal-state-done-merge 改的是 **`completedAt` 仅在
+  仍然写 `status=completed`（`core/internal/specrune/store.go` 的 `FinishTask`），req:task-lifecycle#terminal-state-done-merge 改的是 **`completedAt` 仅在
   缺失时才写**，不是状态不翻。真缺陷是 workflow.md 的描述漏了 `canceled` 例外
   （`canceled` 归档**保持原状态**）与「日期不覆盖」这一条。
 

@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // upgrade_installchannel_test.go 锁死「npm 安装不得自更新」（req:backend/npm-distribution#launcher-contract）。
@@ -34,7 +34,7 @@ func TestUpgradeRejectsNpmLauncherBeforeNetwork(t *testing.T) {
 	server, hits := zeroRequestServer(t)
 	// exePath 故意放一个普通路径：把「env 优先」与「路径兜底」分开验证。
 	exe := filepath.Join(t.TempDir(), "specrune-bin")
-	t.Setenv(trellis.LauncherEnv, "npm")
+	t.Setenv(specrune.LauncherEnv, "npm")
 
 	app := newUpgradeTestApp("v0.1.4")
 	deps := upgradeDeps{apiURL: server.URL, client: server.Client(), exePath: exe}
@@ -53,7 +53,7 @@ func TestUpgradeRejectsNodeModulesPathBeforeNetwork(t *testing.T) {
 	server, hits := zeroRequestServer(t)
 	// 路径兜底：绕过 npm 启动器直接执行平台包里的二进制时没有 env。
 	exe := filepath.Join(t.TempDir(), "node_modules", "specrune-windows-x64", "bin", "specrune.exe")
-	t.Setenv(trellis.LauncherEnv, "")
+	t.Setenv(specrune.LauncherEnv, "")
 
 	app := newUpgradeTestApp("v0.1.4")
 	deps := upgradeDeps{apiURL: server.URL, client: server.Client(), exePath: exe}
@@ -66,13 +66,13 @@ func TestUpgradeRejectsNodeModulesPathBeforeNetwork(t *testing.T) {
 }
 
 func TestUpgradeInstallChannelUsesInjectedExePath(t *testing.T) {
-	t.Setenv(trellis.LauncherEnv, "")
+	t.Setenv(specrune.LauncherEnv, "")
 	deps := upgradeDeps{exePath: filepath.Join("x", "node_modules", "specrune", "bin", "specrune")}
-	if got := deps.installChannel(); got != trellis.InstallChannelNPM {
-		t.Fatalf("deps.installChannel() = %q, want %q", got, trellis.InstallChannelNPM)
+	if got := deps.installChannel(); got != specrune.InstallChannelNPM {
+		t.Fatalf("deps.installChannel() = %q, want %q", got, specrune.InstallChannelNPM)
 	}
 	deps.exePath = filepath.Join("x", "bin", "specrune")
-	if got := deps.installChannel(); got != trellis.InstallChannelStandalone {
-		t.Fatalf("普通路径 deps.installChannel() = %q, want %q", got, trellis.InstallChannelStandalone)
+	if got := deps.installChannel(); got != specrune.InstallChannelStandalone {
+		t.Fatalf("普通路径 deps.installChannel() = %q, want %q", got, specrune.InstallChannelStandalone)
 	}
 }

@@ -44,7 +44,7 @@ agent 一路做下去跑偏，等到发现时 PRD 与实现已经对不上。
 - 写入通路：`set-decompose` 写理由；`create --parent X --depends-on Y` 一次写完父子链接与依赖。
   空理由、依赖指向父任务自己、依赖跨父、无 `--parent` 却给 `--depends-on` 都在任何写入之前拒绝。
 
-**复杂度判据（`trellis.TaskComplexity`）**
+**复杂度判据（`specrune.TaskComplexity`）**
 
 - 只数结构，不数语义：`## 验收标准` / `## Acceptance Criteria` 下的 checkbox 行数
   （`- [ ]` / `- [x]`），`## 交付物` / `## Deliverables` 下的列表行数。
@@ -161,10 +161,10 @@ specrune task set-decompose 10-25-small "单文件改动，三条验收都在同
 
 ### 守护机制 {#decomposition-guard}
 
-- `internal/trellis/decompose_test.go`：标题缺失计 0、checkbox 与普通列表区分、
+- `internal/specrune/decompose_test.go`：标题缺失计 0、checkbox 与普通列表区分、
   阈值覆盖与写坏退回缺省、`DepSatisfied` 对 `canceled` 返回 false、`NextSubtasks` 的
   ready / blocked / 脏依赖告警、`FindDependencyCycle` 的环路径。
-- `internal/trellis/rename_test.go`：重命名后 `depends_on` 指向新目录名，不悬空。
+- `internal/specrune/rename_test.go`：重命名后 `depends_on` 指向新目录名，不悬空。
 - `internal/cli/task_decompose_test.go`：四条 `task start` 闸门分支、`set-decompose` 的
   空理由与 requireRepo 之前校验、`task next` 的文本与 `--json` 形状、父任务 `finish` 闸门与
   `--force` 的 `bypassed`、`validate` 三条条款的退出码、老任务目录行为不变。

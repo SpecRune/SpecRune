@@ -190,7 +190,7 @@ Non-Goal「不改 C4 的任何文件」的撞车理由此时已消失（C4 已�
 （「权衡记录」「取舍」「权威约束 / 取舍」「关键决策与权衡」「权衡与回滚」…）。再多认一种
 写法就回到「标题各写各的」原点，而一个认不出的门会让人立刻学会绕过它。
 
-判据（`hasAlternativesSection`，实现在 `internal/trellis/ops.go`）四条：
+判据（`hasAlternativesSection`，实现在 `internal/specrune/ops.go`）四条：
 
 1. ATX 标题 `## ` 起（2 级）——`###` 更深层不算，避免把子节误判成顶层章节；
 2. 剥掉开头章节编号前缀（`## 6. 备选方案` 认）；
@@ -205,7 +205,7 @@ Non-Goal「不改 C4 的任何文件」的撞车理由此时已消失（C4 已�
 不是「标题各写各的」。放宽也只到「尾部注记**本身**是另一个别名」为止：注记不是别名的
 `## 备选方案（补充）`、注记不在末尾的 `## 备选方案 (Alternatives considered) 与风险`、
 基础部分被括号切开的 `## 备选方案 (X) (Alternatives considered)` 仍判红。拆尾部括号由
-`splitTrailingParen`（`internal/trellis/ops.go`）实现，判据仍只有 `headingIsAlternatives` 一份。
+`splitTrailingParen`（`internal/specrune/ops.go`）实现，判据仍只有 `headingIsAlternatives` 一份。
 
 **不做代码围栏状态机。** `speccheck.go` 里有现成一份（子任务 A 的产物），复制一份
 等于制造「两份实现都没有明显错误」的那类分歧。方向上安全：围栏内的标题只会让门
@@ -287,10 +287,10 @@ req:task-workflow#design-two-aliases 判红。写入侧点名标题是让规划 
 正文（归档里多篇 design.md 的正文行是 `（否决了哪些做法 + 为什么）`）。提示是第二现场，
 它自己也必须过闸。
 
-**守护机制**：`core/internal/trellis/ops_alternatives_test.go` 断言提示里承载标题的那一行
+**守护机制**：`core/internal/specrune/ops_alternatives_test.go` 断言提示里承载标题的那一行
 不含括号注记，且提示里每个 `##` 字面量都能过闸；`brainstormcoverage_test.go` 断言 skill
 声明的标题字面量能过 `hasAlternativesSection`，并断言嵌入源
-（`core/internal/trellis/assets/skills/`）与安装副本（`.agents/skills/`）逐字节一致——
+（`core/internal/specrune/assets/skills/`）与安装副本（`.agents/skills/`）逐字节一致——
 skill 与闸门分家、或两份 skill 只改一份时即红。
 
 **存量不翻旧账**：归档的 design.md 及其中的括号正文行一律不改——为一个月前的决策补写
@@ -305,25 +305,25 @@ rules 三处必须同说一套章节集——**以 brainstorm skill 的 Artifact
 
 **契约**：
 
-- **骨架**（`trellis.DefaultPRDContent`）产出且仅产出六个二级标题，顺序固定：`## Goal`、
+- **骨架**（`specrune.DefaultPRDContent`）产出且仅产出六个二级标题，顺序固定：`## Goal`、
   `## Confirmed Facts`、`## Requirements`、`## Acceptance Criteria`、`## Out of Scope`、
   `## Open Questions`；除 `## Goal`（承自任务 description）外各带一个 `- TBD` 占位。
 - **不输出 `## Notes`**：那三条是给作者的写作说明，不属于任务内容；相关指引由 workflow §1.1
   与 skill 承载。
 - **workflow §1.1**（native 与 tdd 两份模板，以及安装副本 `.specrune/workflow.md`）必须
   列出同一章节集；措辞可因模板不同，语义必须一致。
-- 骨架同时是**宿主换行契约**（Windows 下 CRLF），见 `core/internal/trellis/io.go` 头注。
+- 骨架同时是**宿主换行契约**（Windows 下 CRLF），见 `core/internal/specrune/io.go` 头注。
 
 **判据与锚点**：
 
 | 面 | 判据 / 锚点 |
 |---|---|
-| 骨架 | `trellis.DefaultPRDContent`（`core/internal/trellis/io.go`） |
-| workflow 指引 | `DefaultWorkflowMD()` §1.1（`core/internal/trellis/scaffold.go`）、tdd 模板 §1.1（`core/internal/trellis/workflowtemplates.go`）、安装副本 `.specrune/workflow.md` §1.1 |
+| 骨架 | `specrune.DefaultPRDContent`（`core/internal/specrune/io.go`） |
+| workflow 指引 | `DefaultWorkflowMD()` §1.1（`core/internal/specrune/scaffold.go`）、tdd 模板 §1.1（`core/internal/specrune/workflowtemplates.go`）、安装副本 `.specrune/workflow.md` §1.1 |
 | 唯一权威 | `.agents/skills/specrune-brainstorm/SKILL.md` 的 Artifact rules |
 | 磁盘语义 | `req:backend/disk-format#artifacts-and-manifest` |
 
-**守护机制**：`core/internal/trellis/prdskeleton_test.go` 断言骨架的二级标题集合与顺序、
+**守护机制**：`core/internal/specrune/prdskeleton_test.go` 断言骨架的二级标题集合与顺序、
 两份 workflow 模板的 §1.1 均点名六章节、brainstorm skill 的 Artifact rules 含同一章节集
 （大小写不敏感）——三处任一改动而其余未跟即红。
 

@@ -151,7 +151,7 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 
 ### 守护机制 {#cancel-guard}
 
-- `internal/trellis/status_predicate_test.go`：`IsTerminalStatus` 排除 `canceled`、
+- `internal/specrune/status_predicate_test.go`：`IsTerminalStatus` 排除 `canceled`、
   `IsUnboundStatus` 覆盖 `canceled`、含 `canceled` 子任务的进度为 `1/2`、写入口白名单
   放行 `canceled` 且拒 `cancel`/`cancelled`/`CANCELED`。两个谓词的区别只能靠断言
   钉住——错并进 `IsTerminalStatus` 数字失真，错漏出 `IsUnboundStatus` 继续注入，两边
@@ -166,7 +166,7 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
   `requireRepo` 之后的校验漏网）。
 - `internal/cli/task_set_status_test.go`：`assertListsAllStatuses` 改为断言五个值
   （词表在测试里写死，不复用生产清单——用被守护物断言它自己等于没断言）。
-- 归档落点断言走 `trellis.ArchiveDestinationFor`，不在测试里手拼 `archive/<月>/<目录>`。
+- 归档落点断言走 `specrune.ArchiveDestinationFor`，不在测试里手拼 `archive/<月>/<目录>`。
 
 本节就状态词表原地更新并标注本节（req:injection-chain#task-state-machine-binding / req:task-set-status-pathway#set-status-contract 描述的是当前事实）。
 
@@ -183,11 +183,11 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 `workflow.md` 为 Phase 3 准备的 `completed` 块是逐轮注入里**唯一**提到
 「更新 spec」「提交」的通道，而它永远不会被渲染：
 
-- 面包屑的 status **只从会话指针得出**（`core/internal/trellis/active.go` → `core/internal/trellis/workflow.go`），
+- 面包屑的 status **只从会话指针得出**（`core/internal/specrune/active.go` → `core/internal/specrune/workflow.go`），
   指针为空即 `no_task`；
 - status 变 `completed` 的两条写路径都在**同一次函数调用内**清掉指针：
-  `ArchiveTask`（`core/internal/trellis/store.go` 的 `FinishTask` 写 → `:966` 清）、`SetTaskStatus`（`core/internal/trellis/ops.go` 写
-  → `:234` 清）；`FinishTask`（`core/internal/trellis/store.go` 的 `recordStartState`）**从不写状态**，只清指针。
+  `ArchiveTask`（`core/internal/specrune/store.go` 的 `FinishTask` 写 → `:966` 清）、`SetTaskStatus`（`core/internal/specrune/ops.go` 写
+  → `:234` 清）；`FinishTask`（`core/internal/specrune/store.go` 的 `recordStartState`）**从不写状态**，只清指针。
 
 于是 workflow 声明为 `[required · once]` 的 3.3（spec update）与 3.4（commit）
 在正常流程里执行率为 0，而 `finish-work.md` 既不提 3.3，又明确把 commit 排除在
@@ -313,7 +313,7 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 
 ### 守护机制 {#terminal-guard}
 
-- `internal/trellis/status_predicate_test.go`：`IsTerminalStatus` 含 `done`、不含 `canceled`；
+- `internal/specrune/status_predicate_test.go`：`IsTerminalStatus` 含 `done`、不含 `canceled`；
   `IsUnboundStatus` **仅**含 `canceled`（不再含 `completed` / `done`）；
   `IsActiveTask` 排除 `completed` / `done` / `canceled`。
   三个谓词的反差只能靠断言钉住——错并进 `IsTerminalStatus` 数字失真，
@@ -323,7 +323,7 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
   `DeriveWorkflowStatus` 返回 `completed` **且** `BuildBreadcrumb` 产出
   `completed` 块的正文。只测 `FinishTask` 的返回值等于重犯本次缺陷——
   审计结论正是在「函数返回正确但注入仍是 `no_task`」这个缝隙里错的。
-  落在 `internal/trellis/terminal_reachable_test.go`。
+  落在 `internal/specrune/terminal_reachable_test.go`。
 - `completedAt` 不可变回归测试：`finish` 连跑两次、`finish` 后再 `archive`、
   已带日期的 `completed` 任务直接 `archive`，三者日期均保持首次值。
 - `set-status done` 退出码 2 + 错误文本列出四值且不含 `done`。

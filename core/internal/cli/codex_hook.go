@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"specrune/internal/ipc"
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 const (
@@ -79,12 +79,12 @@ func (a *App) cmdCodexHook(args []string) error {
 	default:
 		return nil
 	}
-	root := trellis.FindRepoRoot(a.Cwd)
-	info, err := os.Stat(filepath.Join(root, trellis.DirWorkflow))
+	root := specrune.FindRepoRoot(a.Cwd)
+	info, err := os.Stat(filepath.Join(root, specrune.DirWorkflow))
 	if err != nil || !info.IsDir() {
 		return nil
 	}
-	key := trellis.ResolveContextKeyFull(trellis.ResolveOptions{
+	key := specrune.ResolveContextKeyFull(specrune.ResolveOptions{
 		Platform: "codex", PlatformInput: map[string]any{"session_id": input.SessionID},
 		AllowEnvironmentContext: false,
 	})
@@ -111,7 +111,7 @@ func (a *App) cmdCodexHook(args []string) error {
 		text, err = waitCodexHook("context.compile", codexHookCompileBudget, func() (string, error) {
 			// Use the same compiler as CLI/Pi, including its path checks and snapshots.
 			// Its richer result is needed to distinguish received from complete context.
-			compiled, err := trellis.CompileContext(trellis.CompileParams{RepoRoot: root, Agent: role, ContextKey: key})
+			compiled, err := specrune.CompileContext(specrune.CompileParams{RepoRoot: root, Agent: role, ContextKey: key})
 			if err != nil {
 				return "", err
 			}
@@ -149,7 +149,7 @@ func readCodexHookInput(reader io.Reader) (codexHookInput, error) {
 	return input, nil
 }
 
-func renderCodexCompiledContext(result *trellis.CompileResult) string {
+func renderCodexCompiledContext(result *specrune.CompileResult) string {
 	task := result.TaskRef
 	if task == "" {
 		// req:subagents#codex-empty-task-label: only research can use an overview without a task.

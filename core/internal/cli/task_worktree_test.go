@@ -2,7 +2,7 @@ package cli
 
 // `task start` / `task show` / `context` 展示 worktree 路径的端到端守护（req:sessions-memory#task-worktree-path-record）。
 //
-// 写入面已在 trellis 包内单测（start_worktree_test.go）；这里守的是**接线**：
+// 写入面已在 specrune 包内单测（start_worktree_test.go）；这里守的是**接线**：
 // 记录真的从 start 流到 CLI 输出、task show 与 context --json 真的展示，且无值时
 // 输出里不出现任何 worktree 痕迹。
 
@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // runGitCLI 在 dir 下跑一条 git 命令，失败即终止用例。
@@ -47,17 +47,17 @@ func linkedWorktreeApp(t *testing.T) (app *App, wtRoot, taskRef string) {
 	wtRoot = filepath.Join(t.TempDir(), "wt")
 	runGitCLI(t, main, "worktree", "add", "-q", wtRoot)
 
-	workflowDir := filepath.Join(wtRoot, trellis.DirWorkflow)
+	workflowDir := filepath.Join(wtRoot, specrune.DirWorkflow)
 	taskRef = "10-09-wt"
 	taskDir := filepath.Join(workflowDir, "tasks", taskRef)
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(workflowDir, trellis.FileDeveloper), []byte("name=tester\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(workflowDir, specrune.FileDeveloper), []byte("name=tester\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	body := `{"id":"10-09-wt","name":"10-09-wt","title":"wt","description":"d","status":"planning","creator":"tester","assignee":"tester","createdAt":"2026-10-09","branch":null,"worktree_path":null,"decompose_reason":"测试夹具：单点改动，不拆分","notes":"","meta":{}}`
-	if err := os.WriteFile(filepath.Join(taskDir, trellis.FileTaskJSON), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(taskDir, specrune.FileTaskJSON), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -89,7 +89,7 @@ func TestTaskStartRecordsWorktreeInLinkedCheckout(t *testing.T) {
 		t.Errorf("start 输出缺 worktree 反馈行:\n%s", got.stdout)
 	}
 
-	data, err := trellis.ReadJSONMap(filepath.Join(wtRoot, trellis.DirWorkflow, "tasks", ref, trellis.FileTaskJSON))
+	data, err := specrune.ReadJSONMap(filepath.Join(wtRoot, specrune.DirWorkflow, "tasks", ref, specrune.FileTaskJSON))
 	if err != nil {
 		t.Fatalf("读 task.json: %v", err)
 	}

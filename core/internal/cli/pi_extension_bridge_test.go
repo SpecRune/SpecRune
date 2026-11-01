@@ -3,10 +3,12 @@ package cli
 // pi 扩展会话身份桥接的守护测试（req:cli-contract#env-extension-side-notes）。
 //
 // 缘起：pi 扩展的 tool_call 钩子曾只拦 bash 工具（Windows 上 pi 的 shell
-// 工具叫 powershell，整条注入链路断死），且注入变量名写成
-// SPECRUNE_CONTEXT_ID——Go CLI 权威读取名是 TRELLIS_CONTEXT_ID
-// （trellis.EnvContextID），即便注入成功 CLI 也读不到。两条断裂叠加，
+// 工具叫 powershell，整条注入链路断死），且注入变量名与 Go CLI 权威读取名
+// （specrune.EnvContextID）不一致，即便注入成功 CLI 也读不到。两条断裂叠加，
 // Windows 上 task start/finish 全部降级、会话指针建立不起来。
+//
+// 改名后权威名是 SPECRUNE_CONTEXT_ID，读取与注入两侧都只用它——硬切，无兼容层
+// （req:engineering#metadata-rename-contract）。
 //
 // TS 侧没有测试设施，与 env_contract_test.go 的定向内容检查同一思路：
 // 把关键行为钉在嵌入源码的文本断言上。断言的是「断裂的教训」而非
@@ -16,11 +18,11 @@ import (
 	"strings"
 	"testing"
 
-	trellispi "specrune/internal/trellis/piplatform"
+	"specrune/internal/specrune/piplatform"
 )
 
 func TestPiExtensionSessionBridge(t *testing.T) {
-	src := trellispi.ExtensionSource()
+	src := piplatform.ExtensionSource()
 	if src == "" {
 		t.Fatal("扩展源码为空——embed 资产缺失")
 	}
@@ -35,25 +37,24 @@ func TestPiExtensionSessionBridge(t *testing.T) {
 
 	// 注入变量名必须与 Go 侧权威读取名一致；两种 shell 语法各一条。
 	for _, want := range []string{
-		"export TRELLIS_CONTEXT_ID=",
-		"$env:TRELLIS_CONTEXT_ID",
+		"export SPECRUNE_CONTEXT_ID=",
+		"$env:SPECRUNE_CONTEXT_ID",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("扩展缺少 %q 注入语句", want)
 		}
 	}
 
-	// 品牌前缀名从未被 Go 侧读取（req:cli-contract#env-contract-table 契约表无此条目），写它等于
-	// 静默丢弃会话身份。唯一允许的出处是「为什么不能用它」的教训注释。
-	if got := strings.Count(src, "SPECRUNE_CONTEXT_ID"); got > 1 {
-		t.Errorf("SPECRUNE_CONTEXT_ID 出现 %d 次（至多允许教训注释里的 1 次）——注入变量名回归了", got)
+	// 读取侧只认权威名。
+	if !strings.Contains(src, `process.env.SPECRUNE_CONTEXT_ID`) {
+		t.Error("扩展读取会话身份必须用权威名 SPECRUNE_CONTEXT_ID")
 	}
 
-	// hasContextExport 必须整串识别 TRELLIS_CONTEXT_ID 赋值（POSIX 与 PowerShell
-	// 两种写法都命中），而不是只看行首：`cd x && export TRELLIS_CONTEXT_ID=…`
+	// hasContextExport 必须整串识别权威名的赋值（POSIX 与 PowerShell
+	// 两种写法都命中），而不是只看行首：`cd x && export SPECRUNE_CONTEXT_ID=…`
 	// 这类写法曾经被漏检，命令会被再前缀一层。
-	if !strings.Contains(src, `/TRELLIS_CONTEXT_ID\s*=/`) {
-		t.Error("hasContextExport 应整串匹配 TRELLIS_CONTEXT_ID 赋值——只看行首会让非行首写法被重复注入")
+	if !strings.Contains(src, `/SPECRUNE_CONTEXT_ID\s*=/.test(cmd)`) {
+		t.Error("hasContextExport 应整串匹配身份变量赋值——只看行首会让非行首写法被重复注入")
 	}
 }
 
@@ -67,7 +68,7 @@ func TestPiExtensionSessionBridge(t *testing.T) {
 // 把 bridge.call 换回 execFile，用户的每一轮推理关键路径上就又多了一次进程创建，
 // 而且那还是「无分帧、无降级」的那种。
 func TestPiExtensionUsesPerCallBridge(t *testing.T) {
-	src := trellispi.ExtensionSource()
+	src := piplatform.ExtensionSource()
 	for _, want := range []string{
 		`"hook-serve"`,
 		"class HookBridge",
@@ -98,7 +99,7 @@ func TestPiExtensionUsesPerCallBridge(t *testing.T) {
 // 留着它们不是冗余而是负债：每一件都带来「长命进程里的状态需要保持新鲜」的
 // 义务（读 deadline 杀死桥、失效管道漏写），而新进程没有状态，也就不需要新鲜。
 func TestPiExtensionHasNoResidentBridgeState(t *testing.T) {
-	src := trellispi.ExtensionSource()
+	src := piplatform.ExtensionSource()
 	for _, banned := range []string{
 		"private child",
 		"private pending",
@@ -145,7 +146,7 @@ func TestPiExtensionHasNoResidentBridgeState(t *testing.T) {
 // 两个宿主现在共用同一座 stdio 桥，预算表在 `cli/hookserve.go` 按方法查；TS 侧
 // 再带一份常数不只是冗余，它会让「预算有几个来源」这个问题重新出现。
 func TestPiExtensionHasNoBudgetConstant(t *testing.T) {
-	src := trellispi.ExtensionSource()
+	src := piplatform.ExtensionSource()
 	for _, banned := range []string{"BUDGET_MS", "CONTEXT_DEADLINE_MS", "COMPILE_BUDGET_MS"} {
 		if strings.Contains(src, banned) {
 			t.Errorf("pi 扩展出现 TS 侧预算常数 %s——预算档位表只存在于 Go 侧（req:architecture#bridge-budget-tiers）", banned)
@@ -169,7 +170,7 @@ func TestPiExtensionHasNoBudgetConstant(t *testing.T) {
 // unpublish 共享服务且无再发布，接缝可在会话中途消失）；steered 必须在 GG
 // 终态集合里（它不走失败事件，事件丢失退化为纯轮询时漏掉它会悬挂到超时）。
 func TestPiExtensionSubagentTransportContract(t *testing.T) {
-	src := trellispi.ExtensionSource()
+	src := piplatform.ExtensionSource()
 
 	// 接口存在：运输层可插拔是 req:subagents#subagent-transport-compat 的裁决本体，不是内部重构细节。
 	for _, want := range []string{
@@ -254,7 +255,7 @@ func TestPiExtensionSubagentTransportContract(t *testing.T) {
 // GG 的解析器是真 YAML，Lite 是朴素解析器；`|` 块标量之类的 YAML 专有写法
 // 在 Lite 侧会解析失败。定义层不排它（Lite 虽不进本期运输，文件要能被读）。
 func TestPiAgentDefinitionsIntersectionFrontmatter(t *testing.T) {
-	agents := trellispi.Agents()
+	agents := piplatform.Agents()
 	if len(agents) < 3 {
 		t.Fatalf("embed 代理定义只有 %d 份，embed 资产可能缺失", len(agents))
 	}

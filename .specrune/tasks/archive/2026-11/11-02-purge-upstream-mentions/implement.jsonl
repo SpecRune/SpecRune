@@ -1,0 +1,4 @@
+{"file":".specrune/spec/engineering.md","reason":"import 章节与 .trellis 迁移历史的保留边界"}
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"SKILL.md 改动须同步安装副本并刷新清单哈希"}
+{"file":".specrune/spec/backend/storage-guidelines.md","reason":"清单哈希复算契约"}
+{"file":".specrune/spec/consistency.md","reason":"规格引用与死链纪律"}

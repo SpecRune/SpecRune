@@ -26,21 +26,18 @@ import (
 // value = 分类（strip-in-test / propagate / test-only / host-native / ts-side）。
 // 表与规格文档一对一：改任何一边都必须同步另一边（规格先行）。
 var envContract = map[string]string{
-	// strip-in-test：进入测试进程必须剥离
-	"SPECRUNE_REPO":                 "strip-in-test",
-	"TRELLIS_ALLOW_HOMEDIR":         "strip-in-test",
-	"TRELLIS_ALLOW_DIRTY_UNINSTALL": "strip-in-test",
-	// propagate：跨进程语义依赖
-	"TRELLIS_DEVELOPER":  "propagate",
-	"TRELLIS_CONTEXT_ID": "propagate",
+	// 本工具自有（权威）：写侧/注入侧/读取只用这些名字。
+	"SPECRUNE_REPO":                  "strip-in-test",
+	"SPECRUNE_ALLOW_HOMEDIR":         "strip-in-test",
+	"SPECRUNE_ALLOW_DIRTY_UNINSTALL": "strip-in-test",
+	"SPECRUNE_DEVELOPER":             "propagate",
+	"SPECRUNE_CONTEXT_ID":            "propagate",
+	"SPECRUNE_PLATFORM":              "propagate",
 	// test-only：仅测试注入
 	"MEM_CASE_CORPUS":  "test-only",
 	"MEM_TIME_CORPUS":  "test-only",
 	"MEM_UTF8_CORPUS":  "test-only",
 	"MEM_ALLOW_ANY_TZ": "test-only",
-	// propagate：跨进程语义依赖（平台检测覆盖）
-	"SPECRUNE_PLATFORM": "propagate",
-	"TRELLIS_PLATFORM":  "propagate",
 	// propagate：npm 启动器注入的安装渠道信号（req:backend/npm-distribution#launcher-contract）；
 	// upgrade / init / doctor 据此识别 npm 安装，子进程继承同判。
 	"SPECRUNE_LAUNCHER": "propagate",
@@ -76,7 +73,9 @@ var tsEnvReadRe = regexp.MustCompile(`process\.env(?:\.([A-Za-z_][A-Za-z0-9_]*)|
 
 // tsProjectEnvPrefixes 是需要在契约表登记的项目自有前缀。
 // 宿主 OS 变量（LOCALAPPDATA / XDG_CACHE_HOME 等）不在守护范围内。
-var tsProjectEnvPrefixes = []string{"SPECRUNE_", "SPEC_RUNE_", "TRELLIS_"}
+// SPEC_RUNE_ 是防错名写法（正确名是 SPECRUNE_）：TS 侧没有类型检查，
+// 错名读取会静默失效，所以一并扫。
+var tsProjectEnvPrefixes = []string{"SPECRUNE_", "SPEC_RUNE_"}
 
 // repoRootFromTest 用 runtime.Caller 定位仓库根：本文件在 core/internal/cli 下，
 // 向上三级即仓库根。不依赖测试进程 cwd，worktree 与主检出都能跑。
@@ -148,8 +147,8 @@ func TestEnvReadsAreContracted(t *testing.T) {
 func TestTsEnvReadsAreContracted(t *testing.T) {
 	root := repoRootFromTest(t)
 	files := []string{
-		"core/internal/trellis/piplatform/extension.ts",
-		"core/internal/trellis/ocplatform/plugin.ts",
+		"core/internal/specrune/piplatform/extension.ts",
+		"core/internal/specrune/ocplatform/plugin.ts",
 	}
 	found := 0
 	for _, rel := range files {
@@ -191,11 +190,18 @@ func hasAnyPrefix(s string, prefixes []string) bool {
 func TestDynamicEnvReadsStayContracted(t *testing.T) {
 	root := repoRootFromTest(t)
 	mustContain := map[string][]string{
-		"core/internal/trellis/paths.go": {
-			// 常量 EnvDeveloper / EnvContextID 的字面量定义
-			"TRELLIS_DEVELOPER", "TRELLIS_CONTEXT_ID",
+		"core/internal/specrune/paths.go": {
+			// 常量 EnvDeveloper / EnvContextID / EnvPlatform 的字面量定义（权威名）
+			`EnvDeveloper = "SPECRUNE_DEVELOPER"`,
+			`EnvContextID = "SPECRUNE_CONTEXT_ID"`,
+			`EnvPlatform = "SPECRUNE_PLATFORM"`,
 		},
-		"core/internal/trellis/installchannel.go": {
+		"core/internal/cli/lifecycle.go": {
+			// 旁路开关的定义；读取只认这两个名字，无别名。
+			`"SPECRUNE_ALLOW_HOMEDIR"`,
+			`"SPECRUNE_ALLOW_DIRTY_UNINSTALL"`,
+		},
+		"core/internal/specrune/installchannel.go": {
 			// 常量 LauncherEnv 的字面量定义（npm 启动器注入的渠道信号）。
 			// 钉声明而不是裸串：文件注释里也写着这个名字，裸串断言在常量改名后仍会绿。
 			`LauncherEnv = "SPECRUNE_LAUNCHER"`,

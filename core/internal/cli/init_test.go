@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/specrune"
 )
 
 // 本文件覆盖 init 的平台选择入口：--pi/--opencode 多选、--platform 存量
@@ -13,7 +15,7 @@ import (
 
 func newInitApp(t *testing.T) (*App, string) {
 	t.Helper()
-	t.Setenv("TRELLIS_DEVELOPER", "alice") // 开发者身份与平台选择正交，固定住
+	t.Setenv(specrune.EnvDeveloper, "alice") // 开发者身份与平台选择正交，固定住
 	root := t.TempDir()
 	return &App{
 		Version: "0.1.0",

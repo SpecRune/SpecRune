@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
-	"specrune/internal/trellis/codexplatform"
+	"specrune/internal/specrune"
+	"specrune/internal/specrune/codexplatform"
 )
 
 func TestDoctorCodexCLIExitCodeAndReadOnly(t *testing.T) {
@@ -28,7 +28,7 @@ func TestDoctorCodexCLIExitCodeAndReadOnly(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root, bin := t.TempDir(), t.TempDir()
 			// No tasks directory: CLI must still expose installation diagnostics.
-			if err := trellis.SaveHashes(root, trellis.TemplateHashes{codexplatform.HooksPath: "installed"}); err != nil {
+			if err := specrune.SaveHashes(root, specrune.TemplateHashes{codexplatform.HooksPath: "installed"}); err != nil {
 				t.Fatal(err)
 			}
 			hookPath := filepath.Join(root, filepath.FromSlash(codexplatform.HooksPath))
@@ -55,7 +55,7 @@ func TestDoctorCodexCLIExitCodeAndReadOnly(t *testing.T) {
 			t.Setenv("PATH", bin)
 			before := map[string]os.FileInfo{}
 			contents := map[string]string{}
-			for _, path := range []string{hookPath, trellis.HashesPath(root)} {
+			for _, path := range []string{hookPath, specrune.HashesPath(root)} {
 				info, err := os.Stat(path)
 				if os.IsNotExist(err) {
 					continue

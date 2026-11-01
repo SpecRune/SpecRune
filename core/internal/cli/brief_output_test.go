@@ -16,7 +16,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // ---------------------------------------------------------------------------
@@ -192,7 +192,7 @@ func TestClipRunesReservesEllipsis(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestTaskListBriefDefaultAllAndArchive(t *testing.T) {
-	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	t.Setenv(specrune.EnvContextID, "")
 	app, _, out := newGapTestApp(t)
 
 	const total = taskListRowLimit + 3
@@ -296,7 +296,7 @@ func TestTaskListBriefDefaultAllAndArchive(t *testing.T) {
 // TestTaskListAllBypassesBudget 锁住 --all 的「看全」语义：清单超过 4KB 时
 // 也必须直接展开，不能换成摘要 + 报告路径（那会让帮助里的「展开完整清单」说谎）。
 func TestTaskListAllBypassesBudget(t *testing.T) {
-	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	t.Setenv(specrune.EnvContextID, "")
 	app, root, out := newGapTestApp(t)
 	longTitle := strings.Repeat("长标题", 80) // 240 runes，单行就超过一行 80 列
 	for i := range 15 {
@@ -421,7 +421,7 @@ func TestSpecsVerboseBypassesBudget(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestContextModeCurrent(t *testing.T) {
-	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	t.Setenv(specrune.EnvContextID, "")
 	app, _, out := newGapTestApp(t)
 	ref := jsonTask(t, app, "ctx-current")
 	startForSession(t, app, ref, "ctx-ck")
@@ -477,7 +477,7 @@ func TestContextModeCurrent(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestBoundedTextOutputSpillsAndBypasses(t *testing.T) {
-	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	t.Setenv(specrune.EnvContextID, "")
 	app, root, out := newGapTestApp(t)
 	big := strings.Repeat("x", outputBudgetBytes+512)
 
@@ -519,7 +519,7 @@ func TestBoundedTextOutputSpillsAndBypasses(t *testing.T) {
 	if len(reports) != 1 {
 		t.Fatalf("应只落一份报告，实际 %d", len(reports))
 	}
-	raw, rerr := os.ReadFile(filepath.Join(trellis.ReportsDir(root), reports[0]))
+	raw, rerr := os.ReadFile(filepath.Join(specrune.ReportsDir(root), reports[0]))
 	if rerr != nil {
 		t.Fatal(rerr)
 	}
@@ -601,7 +601,7 @@ func TestSpecsDefaultSpillsOverBudget(t *testing.T) {
 	if len(reports) != 1 {
 		t.Fatalf("应落一份报告，实际 %d", len(reports))
 	}
-	raw, err := os.ReadFile(filepath.Join(trellis.ReportsDir(root), reports[0]))
+	raw, err := os.ReadFile(filepath.Join(specrune.ReportsDir(root), reports[0]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -633,7 +633,7 @@ func TestTaskListBudgetPreservesStyle(t *testing.T) {
 	t.Setenv("COLORTERM", "truecolor")
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("TERM", "xterm-256color")
-	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	t.Setenv(specrune.EnvContextID, "")
 	app, _, out := newGapTestApp(t)
 	if err := app.cmdTask([]string{"create", "样式任务", "--slug", "style-budget", "--description", "d", "--no-start"}); err != nil {
 		t.Fatalf("create: %v", err)
@@ -673,7 +673,7 @@ func TestSpecsCheckSpillsWithoutChangingExitCode(t *testing.T) {
 	if len(reports) != 1 {
 		t.Fatalf("应落一份报告，实际 %d", len(reports))
 	}
-	raw, err := os.ReadFile(filepath.Join(trellis.ReportsDir(root), reports[0]))
+	raw, err := os.ReadFile(filepath.Join(specrune.ReportsDir(root), reports[0]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -699,7 +699,7 @@ func TestBudgetedRawCommandsDoNotProbeStyle(t *testing.T) {
 
 func reportFiles(t *testing.T, root string) []string {
 	t.Helper()
-	entries, err := os.ReadDir(trellis.ReportsDir(root))
+	entries, err := os.ReadDir(specrune.ReportsDir(root))
 	if os.IsNotExist(err) {
 		return nil
 	}

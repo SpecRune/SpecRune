@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // TestSnapshotListLabelsLegacyRecordsAsSubagent 钉住 req:injection-runtime#per-round-session-snapshot 的类型展示（验收标准 4）：
@@ -14,9 +14,9 @@ func TestSnapshotListLabelsLegacyRecordsAsSubagent(t *testing.T) {
 	root, app := initProject(t)
 
 	// 旧记录：无 Kind，Latest 键按子代理命名空间。
-	if err := trellis.SaveSnapshot(root, &trellis.SnapshotRecord{
-		Meta: trellis.SnapshotMeta{
-			ID: trellis.NewSnapshotID(), TaskRef: "t", Agent: "implement",
+	if err := specrune.SaveSnapshot(root, &specrune.SnapshotRecord{
+		Meta: specrune.SnapshotMeta{
+			ID: specrune.NewSnapshotID(), TaskRef: "t", Agent: "implement",
 			CreatedAt: "2026-09-28T00:00:00Z",
 		},
 		Block: "legacy block",
@@ -24,7 +24,7 @@ func TestSnapshotListLabelsLegacyRecordsAsSubagent(t *testing.T) {
 		t.Fatalf("落旧记录失败: %v", err)
 	}
 	// 会话快照：带 Kind=session。
-	if _, err := trellis.SaveSessionSnapshot(root, "ctx", "stable text", "t", "任务 T"); err != nil {
+	if _, err := specrune.SaveSessionSnapshot(root, "ctx", "stable text", "t", "任务 T"); err != nil {
 		t.Fatalf("落会话快照失败: %v", err)
 	}
 

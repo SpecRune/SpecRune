@@ -22,6 +22,8 @@ import (
 	"strings"
 
 	"github.com/klauspost/compress/zstd"
+
+	"specrune/internal/specrune"
 )
 
 // dshSessionFileName 是 DSH v4 会话日志的文件名（固定）。
@@ -134,11 +136,10 @@ func dshBuildTurn(role Role, content any) (Turn, bool) {
 
 // dshTitleFallback 把种子/注入文本收敛成可读标题：注入消息以哨兵开头，剥掉后取首个
 // markdown 标题行（子代理种子是「# Check Agent」这种角色标题），没有标题行再用剩余文本；
-// 不剥的话列表里整排都是 `<!-- trellis-hook-injected --> # …`。
+// 不剥的话列表里整排都是 `<!-- specrune-hook-injected --> # …`。
 func dshTitleFallback(text string) string {
 	t := strings.TrimSpace(text)
-	const sentinel = "<!-- trellis-hook-injected -->"
-	if after, ok := strings.CutPrefix(t, sentinel); ok {
+	if after, ok := specrune.TrimInjectionSentinelPrefix(t); ok {
 		t = strings.TrimSpace(after)
 		for line := range strings.SplitSeq(t, "\n") {
 			line = strings.TrimSpace(line)
@@ -180,7 +181,8 @@ func DshListSessions(f Filter) []Session {
 				if data != nil {
 					title = str(data["title"])
 					// 预览以哨兵开头说明它派生自注入消息——此时改用从完整种子文本解析的角色标题。
-					titleFromInjection = strings.HasPrefix(title, "<!-- trellis-hook-injected -->")
+					// 用与标题剥离同一个 helper：前缀语义（不是 Contains）。
+					_, titleFromInjection = specrune.TrimInjectionSentinelPrefix(title)
 				}
 			case "user/message":
 				if data != nil && dshUserSourceOK(data) && titleFallback == "" {

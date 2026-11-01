@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // 本文件锁住一条对外契约：**剪枝剪掉的每一条清单路径都必须出现在输出里**，
@@ -28,8 +28,8 @@ import (
 //   - `.agents/skills/zzz/SKILL.md`：平台侧，磁盘上碰巧存在的用户技能。它的副本
 //     确实原地保留，两类后果必须分开说。
 
-// trellisOrphan 是 `.specrune/` 侧不可追溯条目。
-const trellisOrphan = ".specrune/agents/zzz.md"
+// managedOrphan 是 `.specrune/` 侧不可追溯条目。
+const managedOrphan = ".specrune/agents/zzz.md"
 
 // platformOrphan 是平台侧不可追溯条目。
 const platformOrphan = ".agents/skills/zzz/SKILL.md"
@@ -42,7 +42,7 @@ func initProjectWithOrphans(t *testing.T) (string, *App) {
 	// 磁盘上都要有真实文件：uninstall / ablate 的删除计划按清单逐条 unlink，
 	// 只有磁盘上存在的路径才构成那个计划的一部分。可追溯与否与磁盘无关
 	// （判据是「追不到本工具的写入来源」），所以造文件不改变被测行为。
-	for _, p := range []string{trellisOrphan, platformOrphan} {
+	for _, p := range []string{managedOrphan, platformOrphan} {
 		full := filepath.Join(root, filepath.FromSlash(p))
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			t.Fatal(err)
@@ -52,13 +52,13 @@ func initProjectWithOrphans(t *testing.T) (string, *App) {
 		}
 	}
 
-	hashes := trellis.LoadHashes(root)
+	hashes := specrune.LoadHashes(root)
 	if len(hashes) == 0 {
 		t.Fatal("夹具前提不成立：init 之后清单应是空的")
 	}
-	hashes[trellisOrphan] = trellis.ComputeHash("orphan")
-	hashes[platformOrphan] = trellis.ComputeHash("orphan")
-	if err := trellis.SaveHashes(root, hashes); err != nil {
+	hashes[managedOrphan] = specrune.ComputeHash("orphan")
+	hashes[platformOrphan] = specrune.ComputeHash("orphan")
+	if err := specrune.SaveHashes(root, hashes); err != nil {
 		t.Fatal(err)
 	}
 	return root, app
@@ -86,14 +86,14 @@ func TestUpdateReportsBothUntraceableForms(t *testing.T) {
 		t.Fatalf("update --dry-run 失败: %v", err)
 	}
 	got := out.String()
-	assertPrunedPathsListed(t, got, trellisOrphan, platformOrphan)
+	assertPrunedPathsListed(t, got, managedOrphan, platformOrphan)
 
 	// 同一条路径只许出现一次。剪枝报告与差集报告都以 `· path` 呈现（标记刻意一致），
 	// 而 `.specrune/` 侧的条目在剪枝规则 1 收窄之前走的是差集报告。两条路径同时报，
 	// 用户就会看到同一批文件被列两遍——而两处给的成因说法并不相同。
 	//
 	// 之所以断言「恰好一次」而不是「至少一次」：多一次就是重复报告，与剪掉几条无关。
-	for _, p := range []string{trellisOrphan, platformOrphan} {
+	for _, p := range []string{managedOrphan, platformOrphan} {
 		if n := strings.Count(got, p); n != 1 {
 			t.Errorf("%s 在 update 输出里应恰好出现 1 次（剪枝报告与差集报告不得重复报同一批文件），实际 %d 次:\n%s",
 				p, n, got)
@@ -101,8 +101,8 @@ func TestUpdateReportsBothUntraceableForms(t *testing.T) {
 	}
 
 	// dry-run 不写盘，所以清单必须原样保留这两条。
-	hashes := trellis.LoadHashes(root)
-	for _, p := range []string{trellisOrphan, platformOrphan} {
+	hashes := specrune.LoadHashes(root)
+	for _, p := range []string{managedOrphan, platformOrphan} {
 		if _, ok := hashes[p]; !ok {
 			t.Errorf("dry-run 不得写盘：%s 应仍在清单里", p)
 		}
@@ -116,7 +116,7 @@ func TestUninstallReportsPrunedPaths(t *testing.T) {
 	if err := app.cmdUninstall([]string{"--dry-run"}); err != nil {
 		t.Fatalf("uninstall --dry-run 失败: %v", err)
 	}
-	assertPrunedPathsListed(t, out.String(), trellisOrphan, platformOrphan)
+	assertPrunedPathsListed(t, out.String(), managedOrphan, platformOrphan)
 }
 
 func TestAblateReportsPrunedPaths(t *testing.T) {
@@ -127,7 +127,7 @@ func TestAblateReportsPrunedPaths(t *testing.T) {
 	if err := app.cmdAblate([]string{"--dry-run", "--repo", root}); err != nil {
 		t.Fatalf("ablate --dry-run 失败: %v", err)
 	}
-	assertPrunedPathsListed(t, out.String(), trellisOrphan, platformOrphan)
+	assertPrunedPathsListed(t, out.String(), managedOrphan, platformOrphan)
 	// ablate 的剪枝恒为 Persist=false，措辞必须留着「在内存里」——那是用户判断
 	// 「清单有没有被改」的唯一依据。
 	if !strings.Contains(out.String(), "内存里") {
@@ -156,14 +156,14 @@ func TestUninstallPlanDoesNotClaimUserFileAsOurs(t *testing.T) {
 	got := out.String()
 
 	deletions := sectionBetween(t, got, "将删除（", "\n将修改")
-	if strings.Contains(deletions, trellisOrphan) {
-		t.Errorf("%s 不是本工具生成的，绝不能被列进「将删除」的受管条目里:\n%s", trellisOrphan, got)
+	if strings.Contains(deletions, managedOrphan) {
+		t.Errorf("%s 不是本工具生成的，绝不能被列进「将删除」的受管条目里:\n%s", managedOrphan, got)
 	}
 	if !strings.Contains(got, "任何你自己放进去、本工具从没生成过的东西") {
 		t.Errorf("卸载计划必须说清 .specrune/ 里不是本工具生成的文件也会被删:\n%s", got)
 	}
 	// `.specrune/` 侧剪枝条目的后果必须被单独限定，否则「原地保留」那句对它是假的。
-	if !strings.Contains(got, "但它们仍会随整个 "+trellis.DirWorkflow+"/ 被整树删除") {
+	if !strings.Contains(got, "但它们仍会随整个 "+specrune.DirWorkflow+"/ 被整树删除") {
 		t.Errorf("剪掉 .specrune/ 条目必须说清文件照样会被整树删除:\n%s", got)
 	}
 }
@@ -182,7 +182,7 @@ func TestAblatePlanSaysMovedNotDeleted(t *testing.T) {
 	}
 	got := out.String()
 
-	if !strings.Contains(got, "但它们仍会随整棵 "+trellis.DirWorkflow+"/ 被搬进恢复事务") {
+	if !strings.Contains(got, "但它们仍会随整棵 "+specrune.DirWorkflow+"/ 被搬进恢复事务") {
 		t.Errorf("ablate 侧剪掉的 .specrune/ 条目必须说清是「搬进恢复事务」而非删除:\n%s", got)
 	}
 	if !strings.Contains(got, "它们会被搬走而不是删掉") {

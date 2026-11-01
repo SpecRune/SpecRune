@@ -19,27 +19,27 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
-	trellisassets "specrune/internal/trellis/assets"
-	trellisoc "specrune/internal/trellis/ocplatform"
-	trellispi "specrune/internal/trellis/piplatform"
+	"specrune/internal/specrune"
+	"specrune/internal/specrune/assets"
+	"specrune/internal/specrune/ocplatform"
+	"specrune/internal/specrune/piplatform"
 )
 
 // assetDocs 收集所有可能引用命令行的嵌入文本，键为来源标识（报错时定位用）。
 func assetDocs(t *testing.T) map[string]string {
 	t.Helper()
 	docs := map[string]string{}
-	for _, tpl := range trellis.WorkflowTemplates() {
+	for _, tpl := range specrune.WorkflowTemplates() {
 		docs["workflow/"+tpl.ID] = tpl.Content
 	}
-	for _, c := range trellisassets.Commands() {
+	for _, c := range assets.Commands() {
 		docs["command/"+c.Name] = c.Content
 	}
-	for _, s := range trellisassets.Skills() {
+	for _, s := range assets.Skills() {
 		docs["skill/"+s.Name+"/"+s.Rel] = s.Content
 	}
-	docs["pi/extension.ts"] = trellispi.ExtensionSource()
-	docs["oc/plugin.ts"] = trellisoc.PluginSource()
+	docs["pi/extension.ts"] = piplatform.ExtensionSource()
+	docs["oc/plugin.ts"] = ocplatform.PluginSource()
 	if len(docs) < 20 {
 		t.Fatalf("嵌入资产收集异常：只拿到 %d 份文档，embed 指令可能出了问题", len(docs))
 	}
@@ -224,11 +224,11 @@ func TestEmbeddedAssetsOnlyReferenceExistingSubcommands(t *testing.T) {
 }
 
 // TestPlatformInfoJSONFieldNames 锁定 `platforms --json` 的输出字段名。
-// 上游 Trellis 输出 id / displayName / configDir；字段名一变，切平台
+// 上游输出 id / displayName / configDir；字段名一变，切平台
 // 的脚本就得跟着改。struct 没有 tag 时 encoding/json 会用 Go 字段名
 // （ID/DisplayName/ConfigDir），这个坑已经踩过一次。
 func TestPlatformInfoJSONFieldNames(t *testing.T) {
-	data, err := json.Marshal(trellis.PlatformInfo{ID: "pi", DisplayName: "Pi Agent", ConfigDir: ".pi/"})
+	data, err := json.Marshal(specrune.PlatformInfo{ID: "pi", DisplayName: "Pi Agent", ConfigDir: ".pi/"})
 	if err != nil {
 		t.Fatal(err)
 	}

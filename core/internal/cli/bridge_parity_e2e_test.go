@@ -34,8 +34,8 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis/ocplatform"
-	trellispi "specrune/internal/trellis/piplatform"
+	"specrune/internal/specrune/ocplatform"
+	"specrune/internal/specrune/piplatform"
 )
 
 // parityHarnessRel 是 harness 相对本包目录的路径（go test 的工作目录就是包目录）。
@@ -75,7 +75,7 @@ func TestInjectionBridgeParityE2E(t *testing.T) {
 	// 两侧资产都从 embed 落盘：测的必须是**随二进制分发的那份**，而不是仓库里
 	// 某个可能已经过期的副本（与两个既有 e2e 的 assertSameExtension 同款考量）。
 	src := t.TempDir()
-	writeParityAsset(t, filepath.Join(src, "extension.ts"), trellispi.ExtensionSource())
+	writeParityAsset(t, filepath.Join(src, "extension.ts"), piplatform.ExtensionSource())
 	writeParityAsset(t, filepath.Join(src, "plugin.ts"), ocplatform.PluginSource())
 
 	// 真二进制只给 e2e 场景用：skip_keyword 的判定在 Go 侧，假桥证明不了

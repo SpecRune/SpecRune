@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 func TestSnapshotShowDistinguishesNavigationFromLegacyBody(t *testing.T) {
 	root, app := initProject(t)
 	// Absence of entry kind is a legacy body; the second row is an explicit pointer.
 	raw := `{"meta":{"id":"navigation-show","agent":"research"},"block":"navigation","entries":[{"file":"legacy.md","source":"manifest","bytes":4},{"file":"pointer.md","source":"scope","bytes":20,"kind":"navigation"}]}`
-	dir := filepath.Join(root, trellis.DirWorkflow, trellis.DirState, trellis.DirSnapshots)
+	dir := filepath.Join(root, specrune.DirWorkflow, specrune.DirState, specrune.DirSnapshots)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestSnapshotShowDistinguishesNavigationFromLegacyBody(t *testing.T) {
 }
 
 func TestCodexResearchNavigationDeliveryMetadata(t *testing.T) {
-	result := &trellis.CompileResult{Agent: "research", Block: "navigation-block", Entries: []trellis.SnapshotEntry{{File: "topic.md", Kind: trellis.EntryKindNavigation}}}
+	result := &specrune.CompileResult{Agent: "research", Block: "navigation-block", Entries: []specrune.SnapshotEntry{{File: "topic.md", Kind: specrune.EntryKindNavigation}}}
 	text := renderCodexCompiledContext(result)
 	for _, want := range []string{"Navigation entries: 1", "not specification bodies already read", "Select relevant originals on demand", "navigation-block"} {
 		if !strings.Contains(text, want) {

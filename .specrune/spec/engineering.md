@@ -57,7 +57,7 @@
 | 并发与同步 | goroutine + `sync` + `context` | stdlib |
 | 子进程（宿主拉起 `hook-serve`） | `os/exec` | stdlib；子代理运输层是进程内派发，不经 `os/exec` |
 | 命令行参数解析 | 手写 `parseArgs`（req:backend/cli-command-surface#parse-args） | `flag` 在第一个位置参数后停止解析选项，不满足「子命令 + 位置参数 + 任意位置长选项」 |
-| **frontmatter YAML** | 自写子集解析器（`internal/trellis/yaml.go`） | config.yaml 与 frontmatter 只用到注释、`key: value` 标量、缩进嵌套、块/内联序列、引号字符串、布尔整数；`gopkg.in/yaml.v3` 的低维护判断仍然成立 |
+| **frontmatter YAML** | 自写子集解析器（`internal/specrune/yaml.go`） | config.yaml 与 frontmatter 只用到注释、`key: value` 标量、缩进嵌套、块/内联序列、引号字符串、布尔整数；`gopkg.in/yaml.v3` 的低维护判断仍然成立 |
 | **跨平台会话读取（mem）** | **`modernc.org/sqlite`** | 纯 Go、无 CGO，`CGO_ENABLED=0` 静态交叉编译不受影响；代价是依赖树扩大与体积上升 |
 | **终端样式** | **`charm.land/lipgloss/v2`** | 颜色降级链、终端 profile 探测、NO_COLOR 支持是最难手写对的兼容性长尾；仅用于人类可读输出，`--json` 与非 TTY 路径禁用（req:cli-contract#cli-interaction-style） |
 | **交互组件** | **`charm.land/huh/v2`** | `MultiSelect` / `Select` + 可访问模式；自研输入循环手感明显更差。仅用于一次性问答，不用于输出 |
@@ -93,17 +93,17 @@ req:engineering#go-engineering-constraints 与 req:architecture#daemon-process-r
 
 ---
 
-## 元数据根目录 `.trellis` → `.specrune` {#metadata-root-rename}
+## 元数据根目录：旧根 → 新根 {#metadata-root-rename}
 
 ### 契约 {#metadata-rename-contract}
 
 **契约**
 
-- **元数据根**：`.trellis/` → `.specrune/`。`DirWorkflow` 常量值改为 `.specrune`，其下全部
+- **元数据根**：旧根 `.trellis/` → `.specrune/`。`DirWorkflow` 常量值改为 `.specrune`，其下全部
   子路径（`spec/`、`tasks/`、`sessions/`、`workspace/`、`.runtime/`）随之。
-- **内部状态子目录**：原 `.trellis/.specrune/`（snapshots / 装配清单等）改名
+- **内部状态子目录**：原旧根内的旧内部状态目录（snapshots / 装配清单等）改名
   `.specrune/.state/`，避免 `.specrune/.specrune/` 撞车。该目录 gitignored、用户不可见。
-- **兼容姿态**：硬切。运行期只认 `.specrune/`；`.trellis/` 仅在 `import` 一次性识别并迁移，
+- **兼容姿态**：硬切。运行期只认 `.specrune/`；旧根仅在 `import` 一次性识别并迁移，
   迁完后只存于全量备份 `.backup-*`。
 
 **影响面**：Go 常量与全部路径字面量、测试夹具、平台模板、`.gitignore` / `.gitattributes`
@@ -115,20 +115,20 @@ req:engineering#go-engineering-constraints 与 req:architecture#daemon-process-r
 
 ### 定位与分流 {#import-positioning-routing}
 
-`import` 是既有仓库接入 SpecRune 的**统一迁移入口**：识别旧根 `.trellis/`，备份后
+`import` 是既有仓库接入 SpecRune 的**统一迁移入口**：识别旧根，备份后
 **结构化搬迁**到 `.specrune/`，并随迁修正规则、平台装配与运行时指针。
 
-- 旧项目：存在 `<root>/.trellis/workflow.md` → 结构化搬迁（req:engineering#import-structured-migration）。
+- 旧项目：存在 `<root>/<旧根>/workflow.md` → 结构化搬迁（req:engineering#import-structured-migration）。
 - 新项目：存在 `<root>/.specrune/workflow.md` → 「幂等补缺」路径（既有行为不变）。
-- 两者皆无 → 「不是 Trellis 项目」诊断。
+- 两者皆无 → 「不是上游项目」诊断。
 
 ### 结构化搬迁 {#import-structured-migration}
 
-- **先全量备份**：备份目录落在旧根内（`.trellis/.backup-import-<ts>`），随搬迁成为
+- **先全量备份**：备份目录落在旧根内（`<旧根>/.backup-import-<ts>`），随搬迁成为
   `.specrune/.backup-import-<ts>`。
-- **目录搬迁**：git 仓库优先 `git mv .trellis .specrune`，失败或非 git 用 `os.Rename`；
+- **目录搬迁**：git 仓库优先 `git mv <旧根> .specrune`，失败或非 git 用 `os.Rename`；
   目标 `.specrune` 已存在时按 req:engineering#import-existing-merge 合并，不做整目录覆盖。
-- **内部状态子目录**：`.trellis/.specrune/` → `.specrune/.state/`。
+- **内部状态子目录**：旧根内部状态目录 → `.specrune/.state/`。
 
 ### 已存在 `.specrune` 时的合并策略 {#import-existing-merge}
 
@@ -137,27 +137,30 @@ req:engineering#go-engineering-constraints 与 req:architecture#daemon-process-r
 
 ### 随迁修正 {#import-migration-fixes}
 
-- `.gitignore` / `.gitattributes`：根文件内的 `.trellis/...` 规则改写为 `.specrune/...`；
+- `.gitignore` / `.gitattributes`：根文件内的旧根规则改写为 `.specrune/...`；
   内部 `.gitignore` 的旧内部目录规则改写为 `.state/`。
 - host 侧平台装配：复用 `importAssemble` 重装；已存在的受管平台文件（settings / agents /
-  commands / skills / extension）内的 `.trellis/...` 引用就地改写。
-- 运行时状态指针：`.specrune/.runtime/` 下的会话 JSON 与 `.current-task` 内的 `.trellis/`
+  commands / skills / extension）内的旧根引用就地改写。
+- 运行时状态指针：`.specrune/.runtime/` 下的会话 JSON 与 `.current-task` 内的旧根
   前缀改写。
-- 任务清单：`tasks/**/*.jsonl`（含归档）内 `.trellis` token 整体替换（注入按清单找 spec，
+- 任务清单：`tasks/**/*.jsonl`（含归档）内旧根 token 整体替换（注入按清单找 spec，
   旧前缀 = 子代理零上下文且静默）。prd/design/research 不在改写面。
-- **不动的协议名**：`TRELLIS_DEVELOPER` / `TRELLIS_CONTEXT_ID` 环境变量、
-  `<!-- trellis-hook-injected -->` 哨兵、`internal/trellis` 包名。
+- **上游遗留名保留**：旧根目录、journal 标记、上游文件/二进制前缀与上游 npm 包名等
+  识别面。**本工具协议与内部命名已全部 specrune，无兼容层**：`SPECRUNE_DEVELOPER` /
+  `SPECRUNE_CONTEXT_ID` 环境变量与 `<!-- specrune-hook-injected -->` 哨兵只认新名，
+  读取点不做旧名回退。这些字面量集中在 `internal/specrune/legacyupstream.go`，
+  只在 import 识别/迁移/清理链路上引用。
 
 ### `--dry-run` / `--yes` / `--restore` {#import-dry-run-yes-restore}
 
 - `--dry-run`：只报告将搬迁的树与将改写的条目，不落盘。
 - `--yes` / `-y`：跳过确认。
-- `import --restore`：回拷备份（含 `.trellis` 整树）、移除 `.specrune` 补缺产物与搬迁产物
+- `import --restore`：回拷备份（含旧根整树）、移除 `.specrune` 补缺产物与搬迁产物
   （内部状态目录、缺失时新建的 `.developer` / `.gitattributes`、装配清单）。
 
 ### 幂等 {#import-idempotence}
 
-已是 `.specrune` 且无 `.trellis` → 只跑既有补缺行为，不搬迁。
+已是 `.specrune` 且无旧根 → 只跑既有补缺行为，不搬迁。
 
 ---
 
@@ -173,7 +176,7 @@ req:engineering#go-engineering-constraints 与 req:architecture#daemon-process-r
 - pi / opencode：维持既有 `isDir` 门控不变。
 - `.agents/` 共享技能根：`.pi/`、`.opencode/` 任一存在才装（消费方只有这两个）。claude 不消费
   共享根——Claude Code 不扫 `.agents/skills/`，只有 `.claude/` 时不得造共享根。
-- 存在性判断时点在 legacy 清理之后：`LegacyTrellisCleanup` 只删 trellis-\* 痕迹不删平台目录本身。
+- 存在性判断时点在 legacy 清理之后：`LegacyCleanup` 只删上游前缀痕迹不删平台目录本身。
 - 跳过不报错不询问；头部探测报告只列已存在的目录。
 - 装配清单照实记录实际写入面；`import --restore` 语义不变（清单驱动）。
 - init / update 的平台装配不在本契约内：init 勾选框 DefaultOn 语义不变。
@@ -190,6 +193,6 @@ journal 已由 req:sessions-memory#journal-to-session-conversion 一次性迁移
 - `import`（两条路径）与 `update`：把根 `.gitattributes` 里已废弃的 journal `merge=union` 规则
   **连同本工具曾整块追加的注释一起撤除**（`RemoveJournalMergeRule`）；文件被清空到只剩空白时
   删除该文件。幂等，无文件 / 无规则时空转。
-- 迁移（`RewriteLegacyRules`）在改写根 `.gitattributes` 的 `.trellis` 引用之外，一并撤除该规则。
+- 迁移（`RewriteLegacyRules`）在改写根 `.gitattributes` 的旧根引用之外，一并撤除该规则。
 
 用户自己写的其它 `.gitattributes` 规则不受影响。

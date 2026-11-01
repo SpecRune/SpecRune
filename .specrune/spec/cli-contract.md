@@ -25,30 +25,39 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 
 ### 契约表 {#env-contract-table}
 
+#### 本工具自有（权威） {#env-contract-authoritative}
+
+写侧 / 注入侧只用这一组名字。`SPECRUNE_*` 是本工具的权威名，新增读取一律用它。
+
 | 变量 | 读取点 | 分类 | 继承语义与备注 |
 |---|---|---|---|
 | `SPECRUNE_REPO` | `internal/cli/cli.go`、`.opencode/plugins/specrune.ts` | strip-in-test | 仓库根覆盖，优先级高于向上查找。097f3ef 事故源；`main_test.go` TestMain 剥离 + 哨兵测试 |
-| `TRELLIS_ALLOW_HOMEDIR` | `internal/cli/lifecycle.go` | strip-in-test | 解锁家目录写入的旁路开关，泄漏进测试会放大破坏半径 |
-| `TRELLIS_ALLOW_DIRTY_UNINSTALL` | `internal/cli/lifecycle.go` | strip-in-test | 解锁 `--yes` 脏卸载的旁路开关 |
-| `TRELLIS_DEVELOPER` | `internal/trellis/paths.go` 常量，`internal/cli/misc.go` 读取 | propagate | 开发者身份覆盖（优先于 `.developer` 文件；常量间接读取，定向守护） |
-| `TRELLIS_CONTEXT_ID` | `internal/trellis/paths.go` 常量，`internal/cli/session.go` 读取 | propagate | 显式会话覆盖；扩展逐命令注入（req:cli-contract#env-extension-side-notes），Claude 事件桥经 CLAUDE_ENV_FILE 导出；优先于原生变量（req:subagents#codex-session-injection），子代理继承后供 parentSession 检测 |
-| `CODEX_THREAD_ID` | `internal/trellis/active.go` 原生身份表、`internal/cli/dispatch.go` 冲突防绕过 | host-native | Codex shell 原生会话身份；只作为当前调用身份信号，不借给子代理推断父任务。严格派发在身份解析冲突时仍须拒绝，见 req:subagents#codex-dispatch-consistency；测试主动隔离宿主值 |
+| `SPECRUNE_ALLOW_HOMEDIR` | `internal/cli/lifecycle.go` | strip-in-test | 解锁家目录写入的旁路开关，泄漏进测试会放大破坏半径 |
+| `SPECRUNE_ALLOW_DIRTY_UNINSTALL` | `internal/cli/lifecycle.go` | strip-in-test | 解锁 `--yes` 脏卸载的旁路开关 |
+| `SPECRUNE_DEVELOPER` | `internal/specrune/paths.go` 常量，`internal/cli/misc.go` 读取 | propagate | 开发者身份覆盖（优先于 `.developer` 文件；常量间接读取，定向守护） |
+| `SPECRUNE_CONTEXT_ID` | `internal/specrune/paths.go` 常量，`internal/cli/session.go` 读取 | propagate | 显式会话覆盖；扩展逐命令注入（req:cli-contract#env-extension-side-notes），Claude 事件桥经 CLAUDE_ENV_FILE 导出；优先于原生变量（req:subagents#codex-session-injection），子代理继承后供 parentSession 检测 |
+| `SPECRUNE_PLATFORM` | `internal/specrune/platform.go` | propagate | 平台检测覆盖（优先于 `*_PROJECT_DIR` 探测）；会话身份一致性依赖它跨进程透传 |
+| `SPECRUNE_LAUNCHER` | `internal/specrune/installchannel.go` | propagate | npm 启动器注入的安装渠道信号（`npm/cli/lib/launcher.js`，req:backend/npm-distribution#launcher-contract）：`upgrade` / `init` / `doctor` 据此识别 npm 安装；显式信号优先，`/node_modules/` 路径兜底 |
+| `SPECRUNE_BIN` | `.pi/extensions/specrune/index.ts`、`.opencode/plugins/specrune.ts` | ts-side | 两个平台的扩展/插件定位 CLI 二进制（开发期覆盖）；两个宿主都用它拉起 `hook-serve` 子进程（每次调用现开进程，req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache）——唯一的二进制定位入口 |
+| `SPECRUNE_PLUGIN_DEBUG` | `.opencode/plugins/specrune.ts` | ts-side | `=1` 时把桥的启动/注入关键节点打到宿主 stderr——插件唯一的观测口 |
+
+#### 宿主原生与测试专用
+
+| 变量 | 读取点 | 分类 | 继承语义与备注 |
+|---|---|---|---|
+| `CODEX_THREAD_ID` | `internal/specrune/active.go` 原生身份表、`internal/cli/dispatch.go` 冲突防绕过 | host-native | Codex shell 原生会话身份；只作为当前调用身份信号，不借给子代理推断父任务。严格派发在身份解析冲突时仍须拒绝，见 req:subagents#codex-dispatch-consistency；测试主动隔离宿主值 |
 | `MEM_CASE_CORPUS` | `internal/mem` 测试 | test-only | 大小写折叠语料路径 |
 | `MEM_TIME_CORPUS` | `internal/mem` 测试 | test-only | 时间戳语料路径 |
 | `MEM_ALLOW_ANY_TZ` | `internal/mem` 测试 | test-only | 放开时区严格断言 |
 | `MEM_UTF8_CORPUS` | `internal/mem/utf8lossy_test.go` | test-only | UTF-8 对拍语料路径，未设置则跳过 |
-| `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM` | `internal/trellis/platform.go` | propagate | 平台检测覆盖（优先于 `*_PROJECT_DIR` 探测）；会话身份一致性依赖它跨进程透传 |
-| `SPECRUNE_LAUNCHER` | `internal/trellis/installchannel.go` | propagate | npm 启动器注入的安装渠道信号（`npm/cli/lib/launcher.js`，req:backend/npm-distribution#launcher-contract）：`upgrade` / `init` / `doctor` 据此识别 npm 安装；显式信号优先，`/node_modules/` 路径兜底 |
 | `GITHUB_TOKEN` / `GH_TOKEN` | `internal/cli/upgrade.go` | propagate | `upgrade` 的可选 GitHub 令牌（req:cli-commands#upgrade-behavior-contract）：`GITHUB_TOKEN` 优先，`GH_TOKEN` 兼容 gh CLI 约定；私有仓阶段必需（req:cli-commands#upgrade-known-limits），泄漏进测试无副作用（upgrade 测试直接注入 deps，不读真环境） |
-| `*_PROJECT_DIR`（`PI_`/`ZCODE_`/`CURSOR_`/`CODEBUDDY_`/`FACTORY_`/`GEMINI_`/`QODER_`/`KIRO_`/`COPILOT_`/`TRAE_`/`OPENCODE_`/`GROK_`/`KIMI_CODE_`/`CLAUDE_`） | `internal/trellis/platform.go` `platformProjectEnv` | host-native | 各宿主声明项目根的原生变量，常量间接读取（定向守护钉住 `PI_PROJECT_DIR` / `CLAUDE_PROJECT_DIR`）；表序敏感：`CLAUDE_PROJECT_DIR` 被多家宿主当兼容别名，必须最后检查 |
-| `DSH_PROFILE` | `internal/trellis/dshplatform_install.go` | host-native | DSH 桌面宿主自己导出的 profile 名（`specrune init --dsh` 定位 `~/.dsh/profiles/<profile>/cordis.patch.yml`），未设默认 `desktop` |
+| `*_PROJECT_DIR`（`PI_`/`ZCODE_`/`CURSOR_`/`CODEBUDDY_`/`FACTORY_`/`GEMINI_`/`QODER_`/`KIRO_`/`COPILOT_`/`TRAE_`/`OPENCODE_`/`GROK_`/`KIMI_CODE_`/`CLAUDE_`） | `internal/specrune/platform.go` `platformProjectEnv` | host-native | 各宿主声明项目根的原生变量，常量间接读取（定向守护钉住 `PI_PROJECT_DIR` / `CLAUDE_PROJECT_DIR`）；表序敏感：`CLAUDE_PROJECT_DIR` 被多家宿主当兼容别名，必须最后检查 |
+| `DSH_PROFILE` | `internal/specrune/dshplatform_install.go` | host-native | DSH 桌面宿主自己导出的 profile 名（`specrune init --dsh` 定位 `~/.dsh/profiles/<profile>/cordis.patch.yml`），未设默认 `desktop` |
 | `HOME` / `APPDATA` / `XDG_DATA_HOME` | `internal/mem` | host-native | 平台数据目录定位 |
 | `OPENCODE_DB` / `DEVIN_DB_PATH` / `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` | `internal/mem` | host-native | 第三方会话库定位 |
-| `SPECRUNE_BIN` | `.pi/extensions/specrune/index.ts`、`.opencode/plugins/specrune.ts` | ts-side | 两个平台的扩展/插件定位 CLI 二进制（开发期覆盖）；两个宿主都用它拉起 `hook-serve` 子进程（每次调用现开进程，req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache）——唯一的二进制定位入口 |
-| `SPECRUNE_PLUGIN_DEBUG` | `.opencode/plugins/specrune.ts` | ts-side | `=1` 时把桥的启动/注入关键节点打到宿主 stderr——插件唯一的观测口 |
 
-已移除变量的登记行不再在此留档：`TRELLIS_CHANNEL_*`（v0.1.2）、`SPECRUNE_CONSOLE_ADDR`
-（v0.4.0）的读取点已随功能删除，删除记录在 git 历史与对应任务里。
+已移除变量的登记行不再在此留档：读取点随功能删除时，登记行一并删除（不留「曾存在」
+记录），删除记录在 git 历史与对应任务里。
 
 ### 扩展侧备注（ts-side） {#env-extension-side-notes}
 
@@ -62,10 +71,11 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
   TS 侧没有类型检查，错名会静默失效（插件曾把前两者写成 `SPEC_RUNE_BIN` /
   `SPECRUNE_REPO_ROOT`，两个覆盖入口形同不存在），因此由 req:cli-contract#env-guard-mechanism 的第 3 条守护。
 - 会话身份通过 shell 命令前缀注入（变量名必须是 Go 侧权威名
-  `TRELLIS_CONTEXT_ID`，不是品牌前缀名），且**两个 shell 工具都要拦**：
-  POSIX 上 `bash` 用 `export TRELLIS_CONTEXT_ID=...`，Windows 上 pi 的
-  shell 工具叫 `powershell`，用 `$env:TRELLIS_CONTEXT_ID = '...'`。
-  曾只拦 bash 且把变量名写成 `SPECRUNE_CONTEXT_ID`（CLI 从不读取），
+  `SPECRUNE_CONTEXT_ID`），且**两个 shell 工具都要拦**：
+  POSIX 上 `bash` 用 `export SPECRUNE_CONTEXT_ID=...`，Windows 上 pi 的
+  shell 工具叫 `powershell`，用 `$env:SPECRUNE_CONTEXT_ID = '...'`。
+  读取端与宿主侧都只用权威名。
+  曾只拦 bash 且把变量名写成与权威名不符的名字（CLI 从不读取），
   两条断裂叠加，Windows 上 task start/finish 全部降级——由
   `TestPiExtensionSessionBridge` 钉住。子会话继承它，扩展用
   「宁漏关不误关」的启发式判定子会话并摘除派发工具。
@@ -76,10 +86,10 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 
 1. 扫描 `core/` 全部 `.go` 源码的 `os.Getenv("…")` / `os.LookupEnv("…")` 字面量，
    出现契约表之外的变量名即失败，报错指引先补表再新增读取；
-2. 定向内容检查常量间接读取点（`TRELLIS_DEVELOPER` / `TRELLIS_CONTEXT_ID` 等），
+2. 定向内容检查常量间接读取点（`SPECRUNE_DEVELOPER` / `SPECRUNE_CONTEXT_ID` 等），
    防止常量改名后静默逃出契约；
 3. 扫描两份内嵌 TS 资产（`piplatform/extension.ts` / `ocplatform/plugin.ts`）的
-   `process.env` 读取，项目自有前缀（`SPECRUNE_` / `SPEC_RUNE_` / `TRELLIS_`）
+   `process.env` 读取，项目自有前缀（`SPECRUNE_` / `SPEC_RUNE_`，后者是防错名写法）
    必须登记在 req:cli-contract#env-contract-table；宿主 OS 变量不在此列。
 
 ## CLI 用法自发现契约 {#cli-self-discovery-contract}
@@ -187,8 +197,8 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
   `--force` / `--meta` 落到 task.json」——覆盖同一条语义的唯一真实路径（旧的两跳断言
   只证明「传过去了」，它直接证明「落对了」）。
 - `internal/cli` 的 set-status 端到端测试公共入口设置
-  `t.Setenv("TRELLIS_CONTEXT_ID", "")`，隔离 pi 等宿主注入的会话身份，
-  `go test` 在任何 shell 里稳定全绿。
+  `t.Setenv("SPECRUNE_CONTEXT_ID", "")`，
+  隔离 pi 等宿主注入的会话身份，`go test` 在任何 shell 里稳定全绿。
 
 ---
 

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // slimLines 返回非空行。空行同样占注入预算，但本组用例的默认输出本就不该
@@ -34,7 +34,7 @@ func slimLines(s string) []string {
 // 四条命令逐条列全（同族形态只测一条时，漏改的那条必然绿）。revived 的 start
 // 单独一条：它要多打一句 --note 提示，是最可能偷偷回到多行的分支。
 func TestTaskCommandDefaultOutputIsCompact(t *testing.T) {
-	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	t.Setenv(specrune.EnvContextID, "")
 
 	t.Run("create", func(t *testing.T) {
 		app, _, out := newGapTestApp(t)
@@ -147,7 +147,7 @@ func assertCompactOutput(t *testing.T, name, got string) {
 // 每条命令断言它独有的那段文本，而不是「输出变长了」——长度不是信息，
 // 提示内容才是。缺了这条，把 --verbose 分支整个删掉也能让上一条保持全绿。
 func TestTaskCommandVerboseKeepsHints(t *testing.T) {
-	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	t.Setenv(specrune.EnvContextID, "")
 
 	t.Run("create", func(t *testing.T) {
 		app, _, out := newGapTestApp(t)
@@ -208,7 +208,7 @@ func TestTaskCommandVerboseKeepsHints(t *testing.T) {
 // 解析成 map 比对键集合（而不是解码进生产结构体）：后者对新增字段是宽容的，
 // 新增一个键不会让解码失败——那正是要抓的回归。
 func TestTaskCommandJSONFieldsUnchanged(t *testing.T) {
-	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	t.Setenv(specrune.EnvContextID, "")
 	app, _ := jsonProject(t)
 
 	create := jsonCLI(app, "task", "create", "契约", "--slug", "slim-json", "--description", "d", "--no-start", "--json")
@@ -269,7 +269,7 @@ func TestTaskAddContextBatch(t *testing.T) {
 	if lines := slimLines(res.stdout); len(lines) != 1 || !strings.Contains(lines[0], "已加入 implement: 2 条") {
 		t.Fatalf("批量 add-context 应只打一行汇总:\n%s", res.stdout)
 	}
-	assertEntries(t, dir, trellis.FileImplementJL, []trellis.ContextEntryRow{
+	assertEntries(t, dir, specrune.FileImplementJL, []specrune.ContextEntryRow{
 		{File: "docs/a.md", Reason: "原因A"},
 		{File: "docs/b.md", Reason: "原因B"},
 	})
@@ -280,7 +280,7 @@ func TestTaskAddContextBatch(t *testing.T) {
 	if res.code != 0 {
 		t.Fatalf("单原因批量: 退出码 %d\nstderr=%s", res.code, res.stderr)
 	}
-	assertEntries(t, dir, trellis.FileImplementJL, []trellis.ContextEntryRow{
+	assertEntries(t, dir, specrune.FileImplementJL, []specrune.ContextEntryRow{
 		{File: "docs/a.md", Reason: "原因A"},
 		{File: "docs/b.md", Reason: "原因B"},
 		{File: "docs/c.md", Reason: "同因"},
@@ -296,7 +296,7 @@ func TestTaskAddContextBatch(t *testing.T) {
 	if got := res.stdout; !strings.Contains(got, "已加入 implement: 1 条") || !strings.Contains(got, "已存在跳过 1 条") {
 		t.Fatalf("重复条目的汇总不正确:\n%s", got)
 	}
-	assertEntries(t, dir, trellis.FileImplementJL, []trellis.ContextEntryRow{
+	assertEntries(t, dir, specrune.FileImplementJL, []specrune.ContextEntryRow{
 		{File: "docs/a.md", Reason: "原因A"},
 		{File: "docs/b.md", Reason: "原因B"},
 		{File: "docs/c.md", Reason: "同因"},
@@ -309,7 +309,7 @@ func TestTaskAddContextBatch(t *testing.T) {
 	if res.code != 0 {
 		t.Fatalf("check 批量: 退出码 %d\nstderr=%s", res.code, res.stderr)
 	}
-	assertEntries(t, dir, trellis.FileCheckJL, []trellis.ContextEntryRow{
+	assertEntries(t, dir, specrune.FileCheckJL, []specrune.ContextEntryRow{
 		{File: "spec/one.md", Reason: "-"}, // AppendContextEntry 对空原因写 "-"
 		{File: "spec/two.md", Reason: "-"},
 	})
@@ -369,7 +369,7 @@ func TestTaskAddContextBatchRejectsBadShapes(t *testing.T) {
 				t.Fatalf("退出码 = %d, want 2\nstdout=%s\nstderr=%s", res.code, res.stdout, res.stderr)
 			}
 			// 用法错必须发生在任何写入之前：连合法的那条（ok.md）也不许进清单。
-			assertEntries(t, dir, trellis.FileImplementJL, nil)
+			assertEntries(t, dir, specrune.FileImplementJL, nil)
 		})
 	}
 }
@@ -386,7 +386,7 @@ func TestTaskAddContextSingleFormUnchanged(t *testing.T) {
 	if got := res.stdout; !strings.Contains(got, "已加入 implement") || !strings.Contains(got, "docs/old.md") {
 		t.Fatalf("单文件形态输出变化:\n%s", got)
 	}
-	assertEntries(t, dir, trellis.FileImplementJL, []trellis.ContextEntryRow{{File: "docs/old.md", Reason: "旧形态"}})
+	assertEntries(t, dir, specrune.FileImplementJL, []specrune.ContextEntryRow{{File: "docs/old.md", Reason: "旧形态"}})
 
 	// 重复添加保持既有的「已存在，跳过」路径。
 	res = jsonCLI(app, "task", "add-context", "single", "implement", "docs/old.md", "旧形态")
@@ -402,13 +402,13 @@ func TestTaskAddContextSingleFormUnchanged(t *testing.T) {
 	assertJSONKeys(t, "add-context", res.stdout, []string{"added", "already", "count", "file", "reason"})
 }
 
-func assertEntries(t *testing.T, dir, name string, want []trellis.ContextEntryRow) {
+func assertEntries(t *testing.T, dir, name string, want []specrune.ContextEntryRow) {
 	t.Helper()
-	rows, err := trellis.ReadContextFile(filepath.Join(dir, name))
+	rows, err := specrune.ReadContextFile(filepath.Join(dir, name))
 	if err != nil {
 		t.Fatalf("读 %s: %v", name, err)
 	}
-	got := trellis.RealEntries(rows)
+	got := specrune.RealEntries(rows)
 	if len(got) != len(want) {
 		t.Fatalf("%s 条目数 = %d, want %d\n%+v", name, len(got), len(want), got)
 	}

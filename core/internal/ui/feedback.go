@@ -77,7 +77,7 @@ func (e *Env) StatusPill(status string, width int) string {
 }
 
 // statusGlyph 把归一化后的状态值映射到符号与语义色（design.md §1）。
-// 状态字面量常量定义在 trellis 层，ui 不反向依赖，收窄后的字符串直接
+// 状态字面量常量定义在 specrune 层，ui 不反向依赖，收窄后的字符串直接
 // 匹配；"done"/"active" 是历史数据里出现的等价值，一并兼容。
 func (e *Env) statusGlyph(status string) (icon string, paint func(string) string) {
 	switch status {

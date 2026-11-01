@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"specrune/internal/ipc"
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 	"specrune/internal/ui"
 )
 
@@ -213,7 +213,7 @@ func (a *App) taskCreate(args []string) error {
 	if err != nil {
 		return err
 	}
-	platform, contextKey := trellis.DetectPlatform(), ""
+	platform, contextKey := specrune.DetectPlatform(), ""
 	if !flags.boolFlag("no-start") {
 		platform, contextKey, err = a.session(flags)
 		if err != nil {
@@ -241,7 +241,7 @@ func (a *App) taskCreate(args []string) error {
 		}
 	}
 
-	params := trellis.CreateParams{
+	params := specrune.CreateParams{
 		Title: title,
 		Slug:  flags.flag("slug"),
 		// 不留 --desc 别名（req:cli-commands#option-registration-cleanup）：未文档别名是隐藏面，缺参时 usagef 列正名即可自纠。
@@ -267,7 +267,7 @@ func (a *App) taskCreate(args []string) error {
 		CreatedJL bool     `json:"createdJl"`
 		Warnings  []string `json:"warnings"`
 	}
-	res, err := trellis.CreateTask(root, params)
+	res, err := specrune.CreateTask(root, params)
 	if err != nil {
 		return err
 	}
@@ -353,7 +353,7 @@ func (a *App) taskStart(args []string) error {
 		Warnings   []string `json:"warnings"`
 	}
 	allowEmpty := flags.boolFlag("allow-empty-context")
-	res, err := trellis.StartTask(root, ref, contextKey, platform, allowEmpty)
+	res, err := specrune.StartTask(root, ref, contextKey, platform, allowEmpty)
 	if err != nil {
 		return err
 	}
@@ -389,11 +389,11 @@ func (a *App) taskStart(args []string) error {
 		line := u.OkMark() + " 当前任务已设为: " + u.Bold(remote.TaskRef)
 		notes := []string{"来源: session:" + contextKey}
 		if remote.StatusFlip {
-			from := trellis.StatusPlanning
+			from := specrune.StatusPlanning
 			if remote.Revived {
-				from = trellis.StatusCanceled
+				from = specrune.StatusCanceled
 			}
-			notes = append(notes, "状态: "+from+" → "+trellis.StatusInProgress)
+			notes = append(notes, "状态: "+from+" → "+specrune.StatusInProgress)
 		}
 		if remote.Branch != "" {
 			notes = append(notes, "已记录分支 "+remote.Branch)
@@ -411,11 +411,11 @@ func (a *App) taskStart(args []string) error {
 	u.Println(u.Muted("来源: session:" + contextKey))
 	if remote.StatusFlip {
 		// 捡回时来源状态是 canceled，不是 planning——照抄下面那句就是在说谎。
-		from := trellis.StatusPlanning
+		from := specrune.StatusPlanning
 		if remote.Revived {
-			from = trellis.StatusCanceled
+			from = specrune.StatusCanceled
 		}
-		u.OKf("%s 状态: %s → %s", u.OkMark(), from, trellis.StatusInProgress)
+		u.OKf("%s 状态: %s → %s", u.OkMark(), from, specrune.StatusInProgress)
 	}
 	if remote.Branch != "" {
 		u.OK(remote.Branch, "已记录分支")
@@ -471,14 +471,14 @@ func (a *App) taskCurrent(args []string) error {
 
 	var res ipc.CurrentTaskResult
 	{
-		active := trellis.ResolveActiveTask(root, contextKey)
+		active := specrune.ResolveActiveTask(root, contextKey)
 		res = ipc.CurrentTaskResult{
 			TaskRef: active.TaskRef, Source: active.Describe(),
 			ContextKey: active.ContextKey, Stale: active.Stale,
 		}
 		if active.TaskRef != "" && !active.Stale {
-			if abs, rerr := trellis.ResolveTaskRef(active.TaskRef, root); rerr == nil {
-				if t, lerr := trellis.LoadTask(abs); lerr == nil && t != nil {
+			if abs, rerr := specrune.ResolveTaskRef(active.TaskRef, root); rerr == nil {
+				if t, lerr := specrune.LoadTask(abs); lerr == nil && t != nil {
 					res.TaskPath, res.TaskName, res.Title, res.Status = active.TaskRef, t.Name(), t.Title, t.Status
 				}
 			}
@@ -537,7 +537,7 @@ func (a *App) taskFinish(args []string) error {
 	// 实际完成的是当前任务，误标直接落盘。参数与绑定不符时报错且零副作用；
 	// 名字兼容完整指针、目录名、剥掉 MM-DD- 前缀的裸名三种形态。
 	if given := flags.arg(0); given != "" {
-		if ref := trellis.ResolveActiveTask(root, contextKey).TaskRef; ref != "" {
+		if ref := specrune.ResolveActiveTask(root, contextKey).TaskRef; ref != "" {
 			base := filepath.Base(ref)
 			bare := base
 			if len(base) > 6 && base[2] == '-' && base[5] == '-' {
@@ -555,7 +555,7 @@ func (a *App) taskFinish(args []string) error {
 		Bypassed    []string `json:"bypassed"`
 		Warnings    []string `json:"warnings"`
 	}
-	fres, err := trellis.FinishTask(root, contextKey, flags.boolFlag("force"))
+	fres, err := specrune.FinishTask(root, contextKey, flags.boolFlag("force"))
 	if err != nil {
 		return err
 	}
@@ -614,12 +614,12 @@ func (a *App) taskFinish(args []string) error {
 // 不是命令写错了。文案必须可执行（req:cli-contract#cli-discovery-contract）：
 // 只说「未通过拆分判定」，agent 会再猜一轮该怎么过。
 func (a *App) checkDecomposition(root, ref string) error {
-	taskDir, err := trellis.ResolveTaskDir(ref, root)
+	taskDir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		// 解析失败留给 StartTask 报它自己的错：同一个失败只该有一个诊断。
 		return nil
 	}
-	t, err := trellis.LoadTask(taskDir)
+	t, err := specrune.LoadTask(taskDir)
 	if err != nil || t == nil {
 		// 读不出来的 task.json 由 StartTask 的既有路径处理（它要保证会话指针
 		// 与状态的一致性），这里不抢答。
@@ -632,7 +632,7 @@ func (a *App) checkDecomposition(root, ref string) error {
 		return nil
 	}
 
-	c := trellis.TaskComplexityFor(t)
+	c := specrune.TaskComplexityFor(t)
 	if c.Over {
 		return fmt.Errorf("拒绝开始：%s 未通过拆分判定\n"+
 			"  %s\n"+
@@ -674,11 +674,11 @@ func (a *App) taskSetDecompose(args []string) error {
 	if err != nil {
 		return err
 	}
-	taskDir, err := trellis.ResolveTaskDir(ref, root)
+	taskDir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		return err
 	}
-	if err := trellis.SetTaskDecomposeReason(taskDir, reason); err != nil {
+	if err := specrune.SetTaskDecomposeReason(taskDir, reason); err != nil {
 		return err
 	}
 	if flags.boolFlag("json") {
@@ -717,7 +717,7 @@ func (a *App) taskNext(args []string) error {
 		}
 	}
 
-	res, err := trellis.NextSubtasks(root, parentRef)
+	res, err := specrune.NextSubtasks(root, parentRef)
 	if err != nil {
 		return err
 	}
@@ -762,15 +762,15 @@ func (a *App) taskNext(args []string) error {
 //
 // 只认活跃树：父任务已归档时它的子任务也已各自收口，列出来没有可执行动作。
 func resolveNextParent(root, contextKey string) (string, error) {
-	active := trellis.ResolveActiveTask(root, contextKey)
+	active := specrune.ResolveActiveTask(root, contextKey)
 	if active.TaskRef == "" || active.Stale {
 		return "", usagef("没有活跃任务，无法推断要列哪个父任务：specrune task next <父任务>")
 	}
-	dir, err := trellis.ResolveTaskDir(active.TaskRef, root)
+	dir, err := specrune.ResolveTaskDir(active.TaskRef, root)
 	if err != nil {
 		return "", usagef("活跃任务 %s 无法解析（%v）：specrune task next <父任务>", active.TaskRef, err)
 	}
-	t, err := trellis.LoadTask(dir)
+	t, err := specrune.LoadTask(dir)
 	if err != nil || t == nil {
 		return "", usagef("活跃任务 %s 的 task.json 读不出来：specrune task next <父任务>", active.TaskRef)
 	}
@@ -806,7 +806,7 @@ func (a *App) taskList(args []string) error {
 		return err
 	}
 
-	dev := trellis.Developer(root)
+	dev := specrune.Developer(root)
 	statusFilter := flags.flag("status")
 	mine := flags.boolFlag("mine")
 
@@ -962,7 +962,7 @@ func (a *App) taskListArchive(args []string) error {
 		return usagef("月份格式应为 YYYY-MM，得到 %q", month)
 	}
 
-	archiveDir := filepath.Join(trellis.TasksDir(root), "archive")
+	archiveDir := filepath.Join(specrune.TasksDir(root), "archive")
 	fmt.Fprintln(a.Stdout, "已归档任务:")
 	fmt.Fprintln(a.Stdout)
 
@@ -1023,22 +1023,22 @@ func priorityCell(u *ui.Env, prio string) string {
 }
 
 func localTaskList(root, contextKey string, res *ipc.TaskListResult) error {
-	active := trellis.ResolveActiveTask(root, contextKey)
+	active := specrune.ResolveActiveTask(root, contextKey)
 	activeRef := ""
 	if active.TaskRef != "" && !active.Stale {
 		activeRef = filepath.Base(active.TaskRef)
 	}
-	tasks, err := trellis.IterActiveTasks(trellis.TasksDir(root))
+	tasks, err := specrune.IterActiveTasks(specrune.TasksDir(root))
 	if err != nil {
 		return err
 	}
-	statuses := trellis.StatusMap(tasks)
+	statuses := specrune.StatusMap(tasks)
 	res.Tasks = make([]ipc.TaskSummary, 0, len(tasks))
 	res.TotalActive = len(tasks)
 	for _, t := range tasks {
 		res.Tasks = append(res.Tasks, summaryFrom(t, statuses, activeRef))
 	}
-	archived, _ := trellis.IterArchivedTasks(root)
+	archived, _ := specrune.IterArchivedTasks(root)
 	res.Archive = make([]ipc.TaskSummary, 0, len(archived))
 	for _, t := range archived {
 		res.Archive = append(res.Archive, summaryFrom(t, statuses, activeRef))
@@ -1046,11 +1046,11 @@ func localTaskList(root, contextKey string, res *ipc.TaskListResult) error {
 	return nil
 }
 
-func summaryFrom(t *trellis.TaskInfo, statuses map[string]string, activeRef string) ipc.TaskSummary {
-	raw := trellis.TaskSummaryOf(t, statuses, activeRef)
+func summaryFrom(t *specrune.TaskInfo, statuses map[string]string, activeRef string) ipc.TaskSummary {
+	raw := specrune.TaskSummaryOf(t, statuses, activeRef)
 	s := ipc.TaskSummary{
 		Dir: t.DirName, Name: t.Name(), Title: t.Title,
-		Status: trellis.DisplayStatus(t, statuses), Priority: t.Priority,
+		Status: specrune.DisplayStatus(t, statuses), Priority: t.Priority,
 		Assignee: t.Assignee, Package: t.Package, Children: t.Children, Parent: t.Parent,
 		DependsOn: t.DependsOn, DecomposeReason: t.DecomposeReason,
 		CreatedAt: t.CreatedAt(), CompletedAt: t.CompletedAt(),
@@ -1118,17 +1118,17 @@ func (a *App) taskShow(args []string) error {
 
 	var res ipc.TaskSummary
 	{
-		t, lerr := trellis.FindTask(root, ref)
+		t, lerr := specrune.FindTask(root, ref)
 		if lerr != nil {
 			return lerr
 		}
-		tasks, _ := trellis.IterActiveTasks(trellis.TasksDir(root))
-		active := trellis.ResolveActiveTask(root, contextKey)
+		tasks, _ := specrune.IterActiveTasks(specrune.TasksDir(root))
+		active := specrune.ResolveActiveTask(root, contextKey)
 		activeRef := ""
 		if active.TaskRef != "" {
 			activeRef = filepath.Base(active.TaskRef)
 		}
-		res = summaryFrom(t, trellis.StatusMap(tasks), activeRef)
+		res = summaryFrom(t, specrune.StatusMap(tasks), activeRef)
 	}
 	if flags.boolFlag("json") {
 		return a.printJSON(res)
@@ -1213,7 +1213,7 @@ func (a *App) taskArchive(args []string) error {
 		Committed   bool     `json:"committed"`
 		Warnings    []string `json:"warnings"`
 	}
-	ares, err := trellis.ArchiveTask(root, trellis.ArchiveParams{
+	ares, err := specrune.ArchiveTask(root, specrune.ArchiveParams{
 		Ref: ref, SkipBranchValidation: skip, NoCommit: noCommit,
 	})
 	if err != nil {
@@ -1268,7 +1268,7 @@ func (a *App) taskRename(args []string) error {
 	}
 	dry := flags.boolFlag("dry-run")
 
-	res, rerr := trellis.RenameTask(root, trellis.RenameParams{Ref: ref, NewSlug: newSlug, DryRun: dry})
+	res, rerr := specrune.RenameTask(root, specrune.RenameParams{Ref: ref, NewSlug: newSlug, DryRun: dry})
 	if rerr != nil {
 		return rerr
 	}
@@ -1467,22 +1467,22 @@ func localAddContext(root, ref, action, file, reason string, out *addContextResu
 	var name string
 	switch strings.ToLower(action) {
 	case "implement":
-		name = trellis.FileImplementJL
+		name = specrune.FileImplementJL
 	case "check":
-		name = trellis.FileCheckJL
+		name = specrune.FileCheckJL
 	default:
 		return usagef("action 必须是 implement 或 check，收到 %q", action)
 	}
-	taskDir, err := trellis.ResolveTaskDir(ref, root)
+	taskDir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		return err
 	}
-	exists, count := trellis.ContainsContextEntry(taskDir, name, file)
+	exists, count := specrune.ContainsContextEntry(taskDir, name, file)
 	if exists {
 		out.Already, out.File, out.Count = true, filepath.ToSlash(file), count
 		return nil
 	}
-	if err := trellis.AppendContextEntry(taskDir, name, file, reason); err != nil {
+	if err := specrune.AppendContextEntry(taskDir, name, file, reason); err != nil {
 		return err
 	}
 	out.Added, out.File, out.Reason = true, filepath.ToSlash(file), reason
@@ -1502,19 +1502,19 @@ func (a *App) taskListContext(args []string) error {
 	if err != nil {
 		return err
 	}
-	taskDir, err := trellis.ResolveTaskDir(ref, root)
+	taskDir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		return err
 	}
 
 	out := map[string]any{}
-	for _, name := range []string{trellis.FileImplementJL, trellis.FileCheckJL} {
-		rows, rerr := trellis.ReadContextFile(filepath.Join(taskDir, name))
+	for _, name := range []string{specrune.FileImplementJL, specrune.FileCheckJL} {
+		rows, rerr := specrune.ReadContextFile(filepath.Join(taskDir, name))
 		if rerr != nil {
 			out[name] = map[string]any{"error": rerr.Error()}
 			continue
 		}
-		real := trellis.RealEntries(rows)
+		real := specrune.RealEntries(rows)
 		entries := make([]map[string]string, 0, len(real))
 		for _, r := range real {
 			entries = append(entries, map[string]string{"file": r.File, "reason": r.Reason})
@@ -1524,7 +1524,7 @@ func (a *App) taskListContext(args []string) error {
 	if flags.boolFlag("json") {
 		return a.printJSON(out)
 	}
-	for _, name := range []string{trellis.FileImplementJL, trellis.FileCheckJL} {
+	for _, name := range []string{specrune.FileImplementJL, specrune.FileCheckJL} {
 		m, _ := out[name].(map[string]any)
 		if m == nil {
 			continue
@@ -1555,7 +1555,7 @@ func (a *App) taskValidate(args []string) error {
 		return err
 	}
 	// 显式任务引用不读取当前会话。
-	problems := trellis.ValidateProject(root, ref, "")
+	problems := specrune.ValidateProject(root, ref, "")
 
 	// 退出码与输出形态无关（req:cli-contract#house-rule-exit-code）：有 problems = 1，json 也不例外，否则
 	// 退出码与载荷互相矛盾——看退出码的消费者把不通过读成通过。形状照同族的
@@ -1608,7 +1608,7 @@ func (a *App) taskLinkSubtask(args []string, link bool) error {
 		return err
 	}
 
-	parentName, childName, err := trellis.LinkSubtask(root, parent, child, link)
+	parentName, childName, err := specrune.LinkSubtask(root, parent, child, link)
 	if err != nil {
 		return err
 	}
@@ -1670,7 +1670,7 @@ func (a *App) taskSetField(args []string, field string) error {
 		return err
 	}
 
-	taskDir, err := trellis.ResolveTaskDir(ref, root)
+	taskDir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		return err
 	}
@@ -1681,12 +1681,12 @@ func (a *App) taskSetField(args []string, field string) error {
 		if v == "" {
 			return usagef("需要一个取值")
 		}
-		if err := trellis.SetTaskField(taskDir, field, v); err != nil {
+		if err := specrune.SetTaskField(taskDir, field, v); err != nil {
 			return err
 		}
 		a.ui().OKf("%s %s = %s", a.ui().OkMark(), field, a.ui().Bold(v))
 	case "meta":
-		if err := trellis.SetTaskMeta(taskDir, key, value); err != nil {
+		if err := specrune.SetTaskMeta(taskDir, key, value); err != nil {
 			return err
 		}
 		a.ui().OKf("%s meta.%s = %s", a.ui().OkMark(), key, a.ui().Bold(value))
@@ -1724,7 +1724,7 @@ func (a *App) taskSetStatus(args []string) error {
 		return usagef("需要一个状态：specrune task set-status <任务> <状态> [--note <文本>]\n  可用状态: %s",
 			statusValues())
 	}
-	if !trellis.ValidTaskStatus(status) {
+	if !specrune.ValidTaskStatus(status) {
 		// 不做状态转移图校验（req:task-set-status-pathway#set-status-contract）：只收窄取值，终态可逆回 in_progress。
 		return usagef("非法状态 %q\n  可用状态: %s", status, statusValues())
 	}
@@ -1741,12 +1741,12 @@ func (a *App) taskSetStatus(args []string) error {
 	if err != nil {
 		return err
 	}
-	taskDir, err := trellis.ResolveTaskDir(ref, root)
+	taskDir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		return err
 	}
 
-	res, err := trellis.SetTaskStatus(root, taskDir, status, note)
+	res, err := specrune.SetTaskStatus(root, taskDir, status, note)
 	if err != nil {
 		return err
 	}
@@ -1769,7 +1769,7 @@ func (a *App) taskSetStatus(args []string) error {
 // statusValues 拼出错误文本里的状态清单：一次列出全部可用值，
 // 让「试一下 + 看报错」这条自我纠错通道一次就走通（req:cli-contract#cli-discovery-contract / req:task-set-status-pathway#set-status-contract）。
 func statusValues() string {
-	return strings.Join(trellis.TaskStatusValues(), " / ")
+	return strings.Join(specrune.TaskStatusValues(), " / ")
 }
 
 // silentExit 表示「已经输出过结果，只需要一个非零退出码」。
