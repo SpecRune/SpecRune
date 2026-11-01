@@ -26,36 +26,18 @@ decide below. A bound task also reports itself in `specrune task current`.
 `task current` shows the binding, git state, and where the phase index says you
 are. One binding per session; switch with `specrune task start <task>`.
 
-## Step 2: Route by status and artifacts
+## Step 2: Follow this project's workflow
 
-Routing does not approve implementation; the activation step owns that gate.
+`.specrune/workflow.md` is the only routing authority. Read its `## Phase
+Index`, the current per-turn breadcrumb, and the relevant `#### N.N` step before
+choosing an action. Use the status and artifacts named by that file; do not
+assume a particular status set, phase count, step number, or native/tdd route.
 
-| State | Next step |
-|---|---|
-| `planning`, no `prd.md` | requirement exploration → `specrune-brainstorm` |
-| `planning`, `prd.md` only | decide lightweight vs complex: lightweight → manifest curation; complex → back to `specrune-brainstorm` for `design.md` + `implement.md` |
-| `planning`, artifacts complete, manifests empty | manifest curation → `specrune task add-context` |
-| `planning`, manifests curated | activation → ask the user first |
-| `in_progress`, not started | implement → `specrune-before-dev` |
-| `in_progress`, done, not checked | quality check → `specrune-review` |
-| `in_progress`, check passed | spec update → commit → `specrune session record` → archive |
-| `completed` / `done` | spec update → commit → `specrune session record` → `specrune task archive <task>` (`done` is a legacy spelling of `completed`) |
-| `canceled` | abandoned, not finished. Archive it, or revive with `specrune task start <task>` (flips to `in_progress`, records the pickup) plus `specrune task set-status <task> in_progress --note "..."` to say how far it got |
-| no task bound | simple questions: just answer. Task-shaped work: `specrune task create "<title>" --slug <ascii-slug> --description "<what it delivers>"`, then run requirement exploration via `specrune-brainstorm` |
-
-Step numbers are deliberately absent: they differ per workflow template
-(`native` and `tdd` disagree), and `--step` returns empty with exit code 0 for a
-number that does not exist — a hardcoded number silently skips `[required]`
-steps. Route by role, then get the numbers from the per-turn breadcrumb or the
-step headings in `.specrune/workflow.md`.
-
-Phase rules:
-
-1. Run steps in order within a phase; `[required]` steps are gates.
-2. `[once]` steps are done once the required output exists. `prd.md` alone
-   suffices only for lightweight tasks; complex ones also need `design.md` and
-   `implement.md`.
-3. Going back to an earlier phase is allowed when discoveries require it.
+The workflow may be customized by the project. If the breadcrumb and workflow
+give a step id, use that id exactly; a missing id can otherwise return an empty
+result without an error. This skill only explains how to load the project's
+instructions and which generic helper skill to invoke when the workflow names
+one.
 
 ## Step 3: Load the specific step
 

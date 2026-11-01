@@ -209,11 +209,11 @@ req:task-lifecycle#terminal-state-done-merge 之后 `task finish` 转 `completed
 
 
 
-逐轮注入，每块都付成本。常驻不等于塞满：全集罗列是 `specrune-next` 技能
+逐轮注入，每块都付成本。常驻不等于塞满：面包屑只提供当前状态所需的
 
-路由表的职责，而那张表只在用户手动跑 `/specrune-start` 或 `/specrune-next`
+skill / step 指路；完整流程和步骤正文由项目自己的 `.specrune/workflow.md`
 
-时出现（10-24 起两条命令读同一份技能正文）。
+承载，入口技能与命令不复制一份状态路由表。
 
 
 
@@ -241,13 +241,10 @@ req:task-lifecycle#terminal-state-done-merge 之后 `task finish` 转 `completed
 
 
 
-**`start.md` 的 skill 路由表与本节的 `completed` 块会同时存在。**
+**入口技能/命令与本节的 `completed` 块不再各自维护项目路由。**
 
-这是有意的重复：`start.md` 只在手动跑 `/specrune-start` 时出现，
-
-`completed` 块每轮都在，两条路都得通。两者内容一致性靠人工同步，
-
-**尚无守护**——`start.md` 不在 `ValidateWorkflow` 的检查范围内。
+入口只提示读取当前项目 `.specrune/workflow.md`；`completed` 块由该文件提供，
+因此用户修改项目流程后不会留下第二份旧路由。入口通用性由流程一致性测试守护。
 
 
 
@@ -286,4 +283,3 @@ req:task-lifecycle#terminal-state-done-merge 之后 `task finish` 转 `completed
 - 实跑快照：`DeriveWorkflowStatus` + `BuildBreadcrumb` 对 8 个状态各自产出预期块正文。
 
   只测「块里有没有这个词」不够——要断言渲染出来的**产物**含它。
-

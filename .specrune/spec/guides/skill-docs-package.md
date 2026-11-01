@@ -38,7 +38,7 @@ type SkillFile struct { Name, Rel, Content string }
 | K5 | references 只允许一层（一个文件直接放在 references 目录下，不再套子目录） | 官方 "Keep references one level deep" |
 | K6 | 技能正文 < 500 行；超出才拆 | 官方 |
 | K7 | 技能里不硬编码 workflow 的 step 编号（`Phase 2 step 2.2` 之类） | req:consistency#workflow-surface-consistency；编号由模板决定，`--step` 对不存在的编号返回空且退出 0 |
-| K8 | **状态路由的唯一权威在 `specrune-next` 技能**；同名命令 `next` 只写「加载该技能」，其它技能同理只保留跳转 | 本仓加：命令不是模型能执行的入口，只有技能能被 description 自动加载（10-20-continue-routing-dedupe） |
+| K8 | **项目状态路由的唯一权威在项目 `.specrune/workflow.md`**；`specrune-next` 技能与同名命令只提供通用加载指引，不复制状态表、步骤编号或项目流程正文 | SpecRune 资产会被复制到外部项目；项目可自定义状态、阶段和步骤，入口副本不得形成第二份真值 |
 | K9 | 技能/命令改名必须为**每个安装落位**登记 `MigrationRename`：技能 `<project>/.agents/skills`、`<project>/.claude/skills`、历史 `<project>/.pi/skills`；命令 `<project>/.opencode/commands/specrune`、`<project>/.pi/prompts`、`<project>/.claude/commands`。漏一条不会让现有测试变红，只会让用户侧旧名残留 | 本仓加：10-28-rename-continue-to-next；守护 `TestContinueRenameMigrationsRegistered` |
 
 **K7 的边界**：说的是**引用 workflow 步号**，不是技能自己的 Steps 1..N。技能内部
