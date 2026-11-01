@@ -1,0 +1,3 @@
+{"file":".specrune/spec/injection-chain.md","reason":"检查性能观测不改变注入和预算契约"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"检查 p50/p95 样本和 fail-open 观测"}
+{"file":".specrune/spec/architecture.md","reason":"检查不恢复 daemon/cache 且响应兼容"}

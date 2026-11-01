@@ -1,0 +1,3 @@
+{"file":".specrune/spec/injection-chain.md","reason":"注入预算分档、per-call 桥和不缓存边界"}
+{"file":".specrune/spec/architecture.md","reason":"per-call 进程模型、桥预算和无跨调用状态"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"性能统计边界测试、环境隔离和反例纪律"}

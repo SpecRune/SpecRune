@@ -127,6 +127,15 @@ specrune_subagent（扩展）
 
 逐轮桥**不缓存上下文**：每次调用现开一个 `hook-serve` 子进程并在响应后退出，因此没有 TTL、哨兵失效、缓存上限或跨调用状态。每次调用都重新读取当前状态；桥不可用时只能按 req:architecture#bridge-degradation-contract 降级到宿主微缓存或跳过注入。
 
+### 性能账本 {#injection-performance-ledger}
+
+性能观测是进程内诊断数据，不进入默认 IPC 响应、stdout、快照格式或预算裁决。样本可记录方法、总耗时、启动、构建、渲染、快照、预算与结果；结果至少区分 `success`、`fallback` 和 `timeout`。
+
+- 观测失败不得阻塞或改变注入结果；debug 输出走 stderr，测试可通过进程内 sink 读取。
+- 统计使用 nearest-rank 规则计算 p50/p95；空样本返回明确的 empty 结果，统计前复制并排序，不修改调用方样本。
+- 样本收集有固定上限并淘汰最旧记录，不形成跨调用的无界历史；per-call 进程退出后样本自然消失。
+- p50/p95 只用于预算校准与后续任务定位，不根据单机单次测量自动修改 800ms/200ms 数值。
+
 ### 非目标 {#budget-tier-non-goals}
 
 - 不改 req:injection-chain#injection-pipeline-hard-constraints 的其余内容（超时必须真正取消 I/O、不得靠 `context` 竞速）——那条继续有效（载体由 `net.Conn` 改为 `os.File`，req:injection-chain#injection-pipeline-hard-constraints）。
