@@ -1,0 +1,30 @@
+{
+  "id": "current-contract-slimming",
+  "name": "current-contract-slimming",
+  "title": "精简现行契约",
+  "description": "精简高频现行规范，分离当前契约与历史背景，降低实现阶段上下文噪声",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-10-31",
+  "completedAt": "2026-10-31",
+  "branch": "current-contract-slimming",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "10-31-architecture-workflow-optimization",
+  "depends_on": [
+    "10-31-workflow-routing-source"
+  ],
+  "decompose_reason": "四个规格文件共享同一套精简规则、引用保护和前后统计验收；必须作为一个规格收敛批次统一审阅，拆分会产生中间态锚点和重复历史指针，因此保持单任务。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

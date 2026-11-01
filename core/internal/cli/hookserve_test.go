@@ -342,3 +342,41 @@ func TestHookServeBudgetServesSlowContext(t *testing.T) {
 		t.Error("workflow.state 是 200ms 档，300ms 的派发应被判超预算")
 	}
 }
+
+func TestPercentileNearestRankBoundaries(t *testing.T) {
+	tests := []struct {
+		name     string
+		values   []time.Duration
+		p50, p95 time.Duration
+		empty    bool
+	}{
+		{"empty", nil, 0, 0, true},
+		{"single", []time.Duration{7 * time.Millisecond}, 7 * time.Millisecond, 7 * time.Millisecond, false},
+		{"odd", []time.Duration{5 * time.Millisecond, 1 * time.Millisecond, 9 * time.Millisecond}, 5 * time.Millisecond, 9 * time.Millisecond, false},
+		{"even", []time.Duration{4 * time.Millisecond, 1 * time.Millisecond, 8 * time.Millisecond, 2 * time.Millisecond}, 2 * time.Millisecond, 8 * time.Millisecond, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			input := append([]time.Duration(nil), tc.values...)
+			got := percentileNearestRank(input)
+			if got.Empty != tc.empty || got.P50 != tc.p50 || got.P95 != tc.p95 {
+				t.Fatalf("percentiles = %+v, want empty=%v p50=%v p95=%v", got, tc.empty, tc.p50, tc.p95)
+			}
+			for i := range input {
+				if input[i] != tc.values[i] {
+					t.Fatalf("input was modified: %v", input)
+				}
+			}
+		})
+	}
+}
+
+func TestHookPerformanceStatsIncludesTimeout(t *testing.T) {
+	stats := hookPerformanceStats{}
+	stats.Add(hookPerformanceSample{Total: 10 * time.Millisecond, Outcome: "success"})
+	stats.Add(hookPerformanceSample{Total: 100 * time.Millisecond, Outcome: "timeout"})
+	got := stats.TotalPercentiles()
+	if got.P50 != 10*time.Millisecond || got.P95 != 100*time.Millisecond {
+		t.Fatalf("timeout sample must remain in distribution: %+v", got)
+	}
+}

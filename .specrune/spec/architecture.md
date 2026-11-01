@@ -201,49 +201,11 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 
 ### 背景 {#disk-key-background}
 
-上游是 **Python** 实现（`trellis/paths.py`，`trellis/paths.go` 注释多处引
-`paths.py` / `paths.get_repo_root`），而 Python 的 `str.lower()` 走 Unicode **完整**
-大小写映射。Go 的 `strings.ToLower` 走**简单**映射，两者会分叉。分叉一旦落到
-**磁盘键**上就固化了：别的实现按完整映射写下的键，本实现按简单映射找不到。
-
-本仓同族的 `SlugifyDeveloperName`（开发者名 → `.specrune/workspace/<dev>/`）**早已
-认定该分叉不可接受**并采用完整映射（`core/internal/trellis/initbootstrap.go` 的 `lowerCaser`）。其余两处落盘键
-用 `strings.ToLower`，且**零测试**：
-
-| 位置 | 落盘去向 | 值来源 |
-|------|---------|--------|
-| `io.go` `Slugify`（唯一调用点 `core/internal/trellis/store.go`，`--slug` 缺省时） | `.specrune/tasks/<MM-DD-slug>/` | 任务标题（用户输入） |
-| `core/internal/trellis/platform.go` 的 `DetectPlatform` 两个 env 路径 | 平台键与**会话键** `.specrune/.runtime/sessions/<key>.json` | `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM`（**任意用户输入**） |
-
-第二处尤其容易看漏：它紧挨着 `platformProjectEnv` 那张**全 ASCII 字面量表**，
-很容易被推断成「平台值必然是 ASCII」。**那张表只管回退路径**（`*_PROJECT_DIR` 探测），
-管不到上面两个环境变量。
+完整映射差异的调查留在任务/会话；当前适用路径与映射规则见契约。
 
 ### 实测的分叉面 {#disk-key-case-forks}
 
-逐字符对照 Python `str.lower()` 与 Go `strings.ToLower`：
-
-| 字符 / 场景 | Python（上游） | Go 简单映射 | 判定 |
-|------|---------------|------------|------|
-| **U+0130 `İ`** | `i` + U+0307，**8→9 码点**（1→N） | `i`（1→1） | **分叉** |
-| **U+03A3 `Σ`（词尾）** | `ς` U+03C2（Final_Sigma 上下文规则） | `σ` U+03C3 | **分叉**（1→1，上下文相关） |
-| U+03A3 `Σ`（非词尾，如 `Σigma`） | `σ` U+03C3 | `σ` U+03C3 | 一致 |
-| U+212A `K` | `k` | `k` | 一致 |
-| U+1E9E `ẞ` | `ß` | `ß` | 一致 |
-| U+00C5 `Å` | `å` | `å` | 一致 |
-
-分叉有**两类**，不是一类：
-
-1. **1→N 展开**（U+0130）——只有完整映射做得到，故 Python 侧确为完整映射。
-2. **上下文相关的条件映射**（Final_Sigma：`Σ` 在词尾 → `ς`）。`strings.ToLower`
-   没有上下文概念，恒给 `σ`；`jscompat.LowerCase` 与 Python 一致给 `ς`。
-
-**对 `Slugify` 而言只有第 1 类可观测**：非 ASCII 一律压成 `-`，`σ` 与 `ς` 同样
-落成 `-`，第 2 类不改变它的输出。真正会一路传到目录名上的也是第 1 类：
-`İstanbul 功能` 一侧得到 `istanbul`、另一侧得到 `i-stanbul`。
-
-（`SlugifyDeveloperName` 不受此掩蔽——它保留 Unicode 字母，第 2 类会实打实改变
-目录名里的那个字母。该函数本就走的完整映射，无此分歧。）
+历史对照样本仅用于解释为何必须使用完整映射；可执行规则与测试见契约和守护。
 
 ### 契约 {#disk-key-contract}
 

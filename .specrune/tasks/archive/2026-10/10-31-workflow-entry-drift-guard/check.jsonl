@@ -1,0 +1,3 @@
+{"file":".specrune/spec/backend/workflow-templates.md","reason":"验证模板保留且不成为运行时回退来源"}
+{"file":".specrune/spec/consistency.md","reason":"验证固定步骤绑定与入口副本漂移能被发现"}
+{"file":".specrune/spec/breadcrumb-routing.md","reason":"验证入口不复制项目流程正文"}

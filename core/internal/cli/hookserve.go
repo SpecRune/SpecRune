@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"os"
 	"time"
 
 	"specrune/internal/ipc"
@@ -23,6 +24,7 @@ import (
 // 循环是为了让 EOF 与畸形输入都有确定的收束方式：出现不可恢复的解帧错误即结束服务，
 // 不在坏流上继续读（req:injection-chain#injection-pipeline-hard-constraints）。
 func (a *App) cmdHookServe(args []string) error {
+	bridgeStarted := time.Now()
 	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」，这条比人机命令更硬：桥是宿主
 	// popen 出来的 IPC 子进程，**唯一的输入输出就是管道**。少了短路，`hook-serve --help`
 	// 会去读 stdin 上的第一帧，读到 EOF 后退出码 0、零输出——正是
@@ -50,9 +52,13 @@ func (a *App) cmdHookServe(args []string) error {
 			continue
 		}
 		resp := hookResponse{ID: req.ID}
+		var stages hookStageDurations
 		derr := a.serveHookRequest(&req, &resp, func(method string, params json.RawMessage, out *hookResponse) error {
-			return hookDispatch(method, params, out)
+			return hookDispatchObserved(method, params, out, func(value hookStageDurations) { stages = value })
 		})
+		derr.sample.Build, derr.sample.Render, derr.sample.Snapshot = stages.Build, stages.Render, stages.Snapshot
+		derr.sample.Startup = time.Since(bridgeStarted)
+		a.observeHookPerformance(derr.sample)
 		if !derr.served {
 			// 超预算：不在坏流上继续读（req:injection-chain#injection-pipeline-hard-constraints / req:architecture#bridge-budget-tiers）。进程退出即关闭管道，
 			// 宿主那侧挂着的读被真正取消，本轮降级，下一轮是新进程。
@@ -140,6 +146,7 @@ func hookServeBudget(method string) time.Duration {
 type hookServeResult struct {
 	served bool // 预算内完成；false 表示超预算，调用方应结束服务
 	err    error
+	sample hookPerformanceSample
 }
 
 // serveHookRequest 在该方法的预算内完成一次派发。
@@ -158,9 +165,49 @@ func (a *App) serveHookRequest(
 	start := time.Now()
 	derr := dispatch(req.Method, req.Params, resp)
 	if elapsed := time.Since(start); elapsed > hookServeBudget(req.Method) {
-		return hookServeResult{served: false}
+		return hookServeResult{served: false, sample: hookPerformanceSample{Method: req.Method, Total: elapsed, Budget: hookServeBudget(req.Method), Outcome: "timeout", Fallback: true}}
 	}
-	return hookServeResult{served: true, err: derr}
+	return hookServeResult{served: true, err: derr, sample: hookPerformanceSample{Method: req.Method, Total: time.Since(start), Budget: hookServeBudget(req.Method), Outcome: outcomeForError(derr), Fallback: derr != nil}}
+}
+
+func outcomeForError(err error) string {
+	if err != nil {
+		return "fallback"
+	}
+	return "success"
+}
+
+func (a *App) observeHookPerformance(sample hookPerformanceSample) {
+	if sample.Method == "" {
+		return
+	}
+	debug := os.Getenv("SPECRUNE_PLUGIN_DEBUG") == "1" && a.Stderr != nil
+	if a.hookPerformanceSink == nil && !debug {
+		return
+	}
+	// Diagnostic writers are arbitrary (and may block). A one-slot queue makes
+	// observation fail-open: a full queue drops the sample rather than delaying
+	// the IPC response. The queue is owned by this App and never crosses calls.
+	a.hookPerformanceOnce.Do(func() {
+		a.hookPerformanceQueue = make(chan hookPerformanceSample, 1)
+		go func() {
+			for value := range a.hookPerformanceQueue {
+				func() {
+					defer func() { _ = recover() }()
+					if a.hookPerformanceSink != nil {
+						a.hookPerformanceSink(value)
+					}
+					if debug {
+						_, _ = fmt.Fprintf(a.Stderr, "hook performance method=%s total_ms=%d build_ms=%d render_ms=%d snapshot_ms=%d startup_ms=%d budget_ms=%d outcome=%s\n", value.Method, value.Total.Milliseconds(), value.Build.Milliseconds(), value.Render.Milliseconds(), value.Snapshot.Milliseconds(), value.Startup.Milliseconds(), value.Budget.Milliseconds(), value.Outcome)
+					}
+				}()
+			}
+		}()
+	})
+	select {
+	case a.hookPerformanceQueue <- sample:
+	default:
+	}
 }
 
 type hookRequest struct {
@@ -182,11 +229,7 @@ type hookResponse struct {
 	Error    string `json:"error,omitempty"`
 }
 
-// hookDispatch 把一条桥请求映射到进程内的只读实现。
-//
-// 两个方法都是纯读盘（BuildSessionContext / LoadWorkflow），进程内实现让注入链在不依赖
-// 宿主能连套接字的前提下完整工作。
-func hookDispatch(method string, params json.RawMessage, resp *hookResponse) error {
+func hookDispatchObserved(method string, params json.RawMessage, resp *hookResponse, observe func(hookStageDurations)) error {
 	switch method {
 	case "session.context":
 		var p struct {
@@ -200,7 +243,7 @@ func hookDispatch(method string, params json.RawMessage, resp *hookResponse) err
 		var res ipc.SessionContextResult
 		// 直接走 CLI 直调那条实现，不包缓存：per-call 之后进程内没有可缓存的
 		// 跨调用状态，进程内的缓存恒为空，也就没有任何东西会陈旧（req:architecture#bridge-no-cache）。
-		if err := localSessionContext(p.RepoRoot, p.Mode, "", p.ContextKey, false, &res); err != nil {
+		if err := localSessionContextObserved(p.RepoRoot, p.Mode, "", p.ContextKey, false, &res, observe); err != nil {
 			return err
 		}
 		resp.Text = res.Text

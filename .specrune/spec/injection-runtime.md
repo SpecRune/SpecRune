@@ -4,13 +4,7 @@
 
 ### 背景 {#bootstrap-instruction-background}
 
-init 铺出的 `.specrune/spec/` 是按项目类型分派的候选模板集（req:scope#what-is-in-scope），引导任务
-（00-bootstrap-guidelines）的 prd.md 是执行该任务的 AI 的直接指令。旧文案通篇只讲
-「填」：清单为 Fill guidelines / Add code examples，"Spec files to populate" 表格列出
-全部模板。照做的 AI 会把不适用的模板也填满——无数据库的项目照样产出一份
-database-guidelines.md，且不会想到删文件、同步 index.md。`specrune-spec-bootstrap`
-技能虽已有「delete, rename, split, or add files」规则，但那只是装了技能平台的 Step 0
-路径；Step 1–3 手工回退路径同样需要这条指令。
+模板误导的历史记录留在引导任务；现行要求只见下方契约。
 
 ### 契约 {#bootstrap-instruction-contract}
 
@@ -52,16 +46,7 @@ every template」、具体模板文件名与 index.md 同步要求。
 
 ### 背景 {#rpc-injection-background}
 
-实测发现 OpenCode 插件的逐轮 `context` 钩子调用的是 `context.compile`——那是**子代理派发专用**的方法，要求会话已绑定任务。后果分两种，都实测过：
-
-- **无活跃任务** → 当时的服务端回业务错误「没有活跃任务，无法编译上下文」→ 插件按既有设计静默跳过 → **模型收到零上下文**。
-- **有活跃任务** → 注入的是子代理视角的 manifest + 任务产物块；主会话仍拿不到 SESSION CONTEXT（DEVELOPER / PACKAGES / PATHS / GIT STATUS / CURRENT TASK / ACTIVE TASKS / JOURNAL），也**永远拿不到** `[workflow-state:*]` 面包屑。
-
-真正的损害在引导链：`workflow.state` 在 `no_task` 时本来会回一段「若请求像任务样，先 `specrune task create`；否则直接答；不要为了显得忙而编任务」。OpenCode 侧从未收到过这段，于是**恰好在最需要引导的状态下引导为空**。2026-09-27 实录：agent 在 OpenCode 宿主里做一次跨 12 个官方文档页的对比调研，全程未建任务、未加载任何 `specrune-*` 技能，直接交付——根因即此。
-
-Pi 扩展一直是对的：`session.context`（stable / volatile）+ `workflow.state` 走 `hook-serve` 桥（req:injection-chain#injection-pipeline-hard-constraints）。
-
-**不是回归**（**保留，2026-09-27 复核：这条判断与本次退役无关，不可随节埋掉**）：`git log --follow core/internal/trellis/ocplatform/plugin.ts` 只有三次提交（`d2b98cc` 落地 / `fcaadcb` 子代理迁移 / `f80458b` worktree 修复 + 契约校准），`context.compile` 的接线自落地起未变。`f80458b` 修的 worktree 继承断裂症状字面相同（「OpenCode 绑不上 session、注不进上下文」），修完后症状减轻但未消失，本节才暴露真因。**留档的方法论**：症状字面相同不等于同一根因，两个问题叠在同一条链上时，**任何一个单独修好都只会让症状减轻而非消失**（同 req:injection-runtime#shell-ticket-background 末段）——这是排除「回归」假设的唯一办法是去数提交历史，不是靠推理。
+接线缺陷的调查与提交历史留在任务/会话；现行宿主行为只见下方契约。
 
 ### 契约 {#rpc-injection-contract}
 
@@ -94,26 +79,7 @@ Pi 扩展一直是对的：`session.context`（stable / volatile）+ `workflow.s
 
 ### 背景 {#shell-ticket-background}
 
-req:injection-runtime#opencode-rpc-injection 修好逐轮注入后，同一条链上暴露出下一个断点：`specrune task start` 在 OpenCode 里**始终走降级模式**——「会话身份不可用；本次未持久化活跃任务指针」，`task current` 恒空。
-
-根因在票据写端正则：
-
-```ts
-/\bspecrune\s+task\s+(start|current|finish)\b(?:\s+([^\s;&|]+))?/g
-```
-
-它只认裸 `specrune`。而 Windows 上二进制叫 `specrune.exe`，且调用几乎总带相对路径（`& bin\specrune.exe task start <ref>`）。实测四种形态：
-
-| 命令 | 旧正则 |
-|---|---|
-| `specrune task start 09-27-x` | MATCH |
-| `bin\specrune.exe task start 09-27-x` | NO-MATCH |
-| `& bin\specrune.exe task current` | NO-MATCH |
-| `specrune.exe task finish` | NO-MATCH |
-
-即**票据桥在 Windows 上从未生效过**。原注释写着「带路径前缀也认」，代码没做到——注释是假的。
-
-它与 req:injection-runtime#opencode-rpc-injection 是两个独立缺陷，但症状同表（「OpenCode 绑不上 session」），且 `f80458b` 修的 worktree 缺陷也是同一句症状。三个问题叠在同一条链上，任何一个单独修好都只会让症状减轻而非消失——这正是它被拖到今天的原因。
+Windows 票据故障的调查留在任务/会话；现行匹配边界只见下方契约。
 
 ### 契约 {#shell-ticket-contract}
 
@@ -162,9 +128,7 @@ TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所�
 
 ### 背景 {#round-snapshot-background}
 
-逐轮注入（`session.context` stable / split）此前不落任何快照，req:injection-runtime#rpc-injection-contract 甚至明文禁止。
-后果：无子代理派发的 OpenCode 宿主，注入快照恒空，前缀缓存是否失效无从观测——req:injection-chain#injection-snapshot 的
-可观测性承诺在逐轮路径上是缺口。本节补上这块：**稳定段字节变化时落一份会话快照**。
+快照缺口的调查留在任务/会话；现行触发、格式和失败语义只见下方契约。
 
 ### 契约 {#round-snapshot-contract}
 
@@ -214,23 +178,7 @@ TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所�
 
 ### 问题 {#workflow-state-problem}
 
-OpenCode 插件的逐轮注入按会话自身 ID 取身份键（`ocplatform/plugin.ts` 的
-`contextKey: opencode_${ev.sessionID}`），面包屑状态由会话指针推导
-（`DeriveWorkflowStatus`：无指针 → no_task）。`task start` 把指针绑在主会话键上，
-子代理是宿主派生的独立 session、自己的键下永远无指针，于是每轮收到：
-
-- `Status: no_task` 面包屑，**含「先 task create」引导**；
-- 同一块 SESSION CONTEXT 里 `ACTIVE TASKS` / `MY TASKS`（全局口径）却显示任务在册且已派发，
-  `GIT STATUS` 显示其本人的实现改动。
-
-两套口径同块并存、互相矛盾。后果不是理论上的——workflow.go 注释记着上游前科：
-状态误报后「AI 高高兴兴地去建了第二个任务」。no_task 的建任务引导对在岗子代理是
-毒性引导：它恰好站在一个 in_progress 任务里，却被告知「建一个」。
-
-2026-10-02 实录（外部项目任务 10-02-octagram）：子代理如实上报「工作流状态块与实际
-不符」，自行核实全局任务表与 git 后继续既定工作、未建重复任务——处置正确，但正确性
-依赖模型自觉，机制上每次派发都复现一次同样的仲裁。现状 OpenCode 插件对子代理会话
-零特判（无 subagent / parentSession 分支）。
+问题归因保留为边界说明：子代理会话键可能没有任务指针，而全局任务表仍有任务；当前处置见契约。
 
 ### 契约 {#workflow-state-contract}
 
