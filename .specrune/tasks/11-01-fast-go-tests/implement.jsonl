@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"测试短路径、跨进程 E2E 与跳过纪律"}
+{"file":".specrune/tasks/11-01-fast-go-tests/design.md","reason":"本任务的实现边界、方案与验证策略"}
