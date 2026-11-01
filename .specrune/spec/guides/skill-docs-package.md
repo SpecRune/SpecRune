@@ -9,22 +9,22 @@
 
 ## 1. 范围与触发
 
-改动 `core/internal/trellis/assets/skills/` 下任何技能正文之前读本节。新加技能、
+改动 `core/internal/specrune/assets/skills/` 下任何技能正文之前读本节。新加技能、
 拆 references、改 description、合并技能职责都触发。
 
-**不覆盖**：`core/internal/trellis/assets/commands/`（斜杠命令正文，不是技能）与
-`core/internal/trellis/assets/skills/specrune-board/assets/specrune-board.html`
+**不覆盖**：`core/internal/specrune/assets/commands/`（斜杠命令正文，不是技能）与
+`core/internal/specrune/assets/skills/specrune-board/assets/specrune-board.html`
 （资产不是指令）。
 
 ## 2. 签名
 
 ```go
-// core/internal/trellis/assets/embed.go
+// core/internal/specrune/assets/embed.go
 func Skills() []SkillFile   // fs.WalkDir("skills")；Rel 可以是 references/<name>.md
 type SkillFile struct { Name, Rel, Content string }
 ```
 
-宿主发现面只有 `name` 与 `description` 两个键（`core/internal/trellis/doctor_skills.go`
+宿主发现面只有 `name` 与 `description` 两个键（`core/internal/specrune/doctor_skills.go`
 的 `skillFrontmatter`）；正文与 references 由 `specrune init` / `update` 落盘。
 
 ## 3. 契约
@@ -60,8 +60,8 @@ type SkillFile struct { Name, Rel, Content string }
 
 - **正例**（拆 references）：把「只在某一分支才需要」的细节段原文搬到
   `references/<topic>.md`，SKILL.md 留一句指向 + 触发条件。例：
-  `core/internal/trellis/assets/skills/specrune-brainstorm/references/coverage-checklists.md`、
-  `core/internal/trellis/assets/skills/specrune-update-spec/references/code-spec-shape.md`。
+  `core/internal/specrune/assets/skills/specrune-brainstorm/references/coverage-checklists.md`、
+  `core/internal/specrune/assets/skills/specrune-update-spec/references/code-spec-shape.md`。
 - **基例**（不拆）：`specrune-before-dev` 只有 44 行全是要用的契约，没有可下沉的
   分支——不拆是对的，别为凑行数而拆。
 - **反例**（借拆分藏内容）：把「触发即要用」的步骤顺序或闸门搬进 reference，
@@ -73,7 +73,7 @@ type SkillFile struct { Name, Rel, Content string }
 
 | 测试 | 断言点 |
 |---|---|
-| `TestSkillDescriptionsFitHostBudget` | 每个 SKILL.md 的 description 逐条 ≤1024 字节、非空、无尖括号。**现行份数只从这条命令取**：`Get-ChildItem -Recurse -Filter SKILL.md core/internal/trellis/assets/skills \| Measure-Object`（2026-10-24 实测 11，10-24 删除 specrune-start 与 specrune-session-insight 后；安装副本 `.agents/skills` 同为 11） |
+| `TestSkillDescriptionsFitHostBudget` | 每个 SKILL.md 的 description 逐条 ≤1024 字节、非空、无尖括号。**现行份数只从这条命令取**：`Get-ChildItem -Recurse -Filter SKILL.md core/internal/specrune/assets/skills \| Measure-Object`（2026-10-24 实测 11，10-24 删除 specrune-start 与 specrune-session-insight 后；安装副本 `.agents/skills` 同为 11） |
 | `TestSkillReferencesResolve` | 每处 references 链接在同技能下存在 |
 | `TestSkillReferencesStayOneLevelDeep` | references 目录下不出现更深路径 |
 | `TestBrainstormSkillDeclaresCoverageTaxonomy` | 覆盖清单在 SKILL.md **或其引用的 reference** 中（读取面拼接） |

@@ -32,7 +32,7 @@
 
 ### 守护机制 {#archive-path-guard}
 
-`internal/trellis` 渲染测试：最小 SessionContext 渲染全文，断言 PATHS 段
+`internal/specrune` 渲染测试：最小 SessionContext 渲染全文，断言 PATHS 段
 Workspace / Tasks / Spec / Archive 四行齐备，Archive 行逐字符等于契约文本。
 四行缺一即红——Archive 行被当「对齐缺口」删掉时，测试负责拦下。
 
@@ -81,7 +81,7 @@ Workspace / Tasks / Spec / Archive 四行齐备，Archive 行逐字符等于契�
 
 | 修正 | 省 | 依据 |
 |---|---|---|
-| `task=` 只在与标题不同时输出 | ~216 B | 写入侧把 `SessionRecord.Task` 填成标题的副本（`core/internal/trellis/session.go` 的 `AddSession`），同一字符串打两遍是纯浪费；本仓标题全中文，一个字 3 字节 |
+| `task=` 只在与标题不同时输出 | ~216 B | 写入侧把 `SessionRecord.Task` 填成标题的副本（`core/internal/specrune/session.go` 的 `AddSession`），同一字符串打两遍是纯浪费；本仓标题全中文，一个字 3 字节 |
 | `next:` 只挂最新一条 | ~90 B | 更早的 Next Steps 是历史事实而非待办，显示它会诱导模型执行已过期动作 |
 | 提示语合并为一行、不复述选项 | ~78 B | 注入职责是指路；选项形式在 `session log --help` |
 
@@ -130,7 +130,7 @@ Branch |`，丢 `Task` / `Status` 两列）**不改**——改它是磁盘格式
 ### 守护机制 {#journal-read-guard}
 
 - **接线必须有测试**：解析层与渲染层各自为政时，**中间那行 `ctx.Timeline = …` 没人
-  测**——变异验证（注释掉该行）曾使 `./internal/trellis/` 与 `./internal/cli/` 全套
+  测**——变异验证（注释掉该行）曾使 `./internal/specrune/` 与 `./internal/cli/` 全套
   仍绿，而真实注入里会静悄悄地少掉整段。`TestBuildSessionContextCarriesTimeline` 从
   磁盘出发走真实入口钉死它，并断言 stable 有、default 无。
 - **轮转顺序变异验证**：`journalFiles()` 改回字典序 → `TestTimelineNumericOrder…`
@@ -198,11 +198,11 @@ req:sessions-memory#journal-read-background 记的 `appendJournalSection`（输�
 
 | 项 | 判据 / 锚点 |
 |---|---|
-| 是否 linked worktree | `MainWorktreeRoot(repoRoot) != ""`（`trellis/worktree.go`）。它返回主检出根，只作**探测器**；写入的值是 `repoRoot` 本身 |
+| 是否 linked worktree | `MainWorktreeRoot(repoRoot) != ""`（`specrune/worktree.go`）。它返回主检出根，只作**探测器**；写入的值是 `repoRoot` 本身 |
 | 是否需写 | `str(data["worktree_path"]) == ""`（只填空） |
-| 唯一写入点 | `recordStartState`（`trellis/store.go`），与 `branch` 同一次读写、同一个容错 |
+| 唯一写入点 | `recordStartState`（`specrune/store.go`），与 `branch` 同一次读写、同一个容错 |
 | 值 | `repoRoot`（`requireRepo`/`FindRepoRoot` 已保证绝对且 Clean），再 `filepath.Clean` 兜底 |
-| 契约字段 | `trellis.CurrentTask.WorktreePath`、`ipc.TaskSummary.WorktreePath`（均 `json:"worktreePath,omitempty"`） |
+| 契约字段 | `specrune.CurrentTask.WorktreePath`、`ipc.TaskSummary.WorktreePath`（均 `json:"worktreePath,omitempty"`） |
 | 展示源 | `BuildSessionContext` 读 `t.Raw["worktree_path"]`；`TaskSummaryOf` 在值非空时加 `worktreePath` |
 | 磁盘语义 | `.specrune/spec/backend/disk-format.md` §2 的 `worktree_path` 行（规范先行） |
 
@@ -309,7 +309,7 @@ title: 会话记录存储改造
    已有同 `session` 的记录 → 覆盖同一条文件（沿用原 `id` 与 `created`）；否则新
    生成 ID。替代原 journal 内指纹标记机制。
 3. `MkdirAll .specrune/sessions/`，原子写 `<id>.md`。首次写入才建目录，init 不预建。
-4. 自动提交只 stage **新记录文件 + 当前任务目录**（`SafeTrellisPathsToAdd` 扩展
+4. 自动提交只 stage **新记录文件 + 当前任务目录**（`SafePathsToAdd` 扩展
    sessions 路径、移除 workspace 路径），提交与「无改动即跳过」幂等机制照旧。
 5. 记录默认 `status: Completed`；自动提交被 gitignore 挡住或失败时改写为
    `status: Pending`（记录已落盘但未提交），重跑同 session 覆盖并重试提交。
@@ -336,8 +336,8 @@ title: 会话记录存储改造
 
 `Developer()` 职责收窄为：记录内 `developer` 元数据、任务 assignee 默认值、
 MY TASKS 过滤。**不再路由任何写入路径**——记录目录全局、与开发者名无关。
-清空 `.specrune/.developer` 且无 `TRELLIS_DEVELOPER` 时，finish-work 仍能写记录，
-`developer` 字段为空。
+清空 `.specrune/.developer` 且无 `SPECRUNE_DEVELOPER` 时，
+finish-work 仍能写记录，`developer` 字段为空。
 
 ---
 

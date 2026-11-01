@@ -70,10 +70,10 @@
 
 ## 守护机制 {#write-time-guard}
 
-- **取代行负例**：`core/internal/trellis/speccheck_test.go` 的
+- **取代行负例**：`core/internal/specrune/speccheck_test.go` 的
   `TestSupersedesLineAnchorIsChecked`——夹具里 `取代：req:<file>#<slug>` 指向不存在的锚点
   必须报 `anchor-ref`，指向存在的不得报（负例 + 正例）。
-- **技能 ↔ 规范一致**：`core/internal/trellis/speccheck_gate_test.go` 的
+- **技能 ↔ 规范一致**：`core/internal/specrune/speccheck_gate_test.go` 的
   `TestSpecCheckGateWriteTimeConflictConventionMatchesSkill` 断言 update-spec 技能源含
   写入前检索步骤（`session log --grep`）与 `取代：` 形态，且本文件真实含
   `{#write-time-contract}`、`{#write-time-non-goals}` 等锚点与检索命令。

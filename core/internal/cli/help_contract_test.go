@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // Use the production command lists: checking a few examples leaves read-only
@@ -71,7 +71,7 @@ func TestHelpTokensRemainArguments(t *testing.T) {
 	}
 	// task show resolves a literal directory named help; bare slug lookup is
 	// intentionally outside this help contract.
-	created, err := trellis.ResolveTaskDir("help", root)
+	created, err := specrune.ResolveTaskDir("help", root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestHelpTokensRemainArguments(t *testing.T) {
 		}
 	}
 	seedSpec(t, root)
-	compiled, err := trellis.CompileContext(trellis.CompileParams{RepoRoot: root, Agent: "research"})
+	compiled, err := specrune.CompileContext(specrune.CompileParams{RepoRoot: root, Agent: "research"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestInitHelpCoversPlatformRegistry(t *testing.T) {
 		t.Fatal(code)
 	}
 	out := app.Stdout.(*bytes.Buffer).String()
-	if !strings.Contains(out, "[--platform "+strings.Join(trellis.PlatformIDs(), "|")+"|none]") {
+	if !strings.Contains(out, "[--platform "+strings.Join(specrune.PlatformIDs(), "|")+"|none]") {
 		t.Fatal("synopsis choices do not match the platform registry")
 	}
 	choices := ""
@@ -146,7 +146,7 @@ func TestInitHelpCoversPlatformRegistry(t *testing.T) {
 			choices = line
 		}
 	}
-	for _, platform := range trellis.Platforms() {
+	for _, platform := range specrune.Platforms() {
 		found := false
 		for line := range strings.SplitSeq(out, "\n") {
 			fields := strings.Fields(line)
@@ -158,7 +158,7 @@ func TestInitHelpCoversPlatformRegistry(t *testing.T) {
 			t.Errorf("missing registry platform %s entry or --platform choice", platform.ID())
 		}
 	}
-	if !strings.Contains(choices, strings.Join(trellis.PlatformIDs(), " / ")+" / none") {
+	if !strings.Contains(choices, strings.Join(specrune.PlatformIDs(), " / ")+" / none") {
 		t.Fatal("option choices do not match the platform registry")
 	}
 }
@@ -216,7 +216,7 @@ func TestTaskCreateHelpPackageMatchesBehavior(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &result); err != nil {
 		t.Fatal(err)
 	}
-	task, err := trellis.LoadTask(result.TaskDir)
+	task, err := specrune.LoadTask(result.TaskDir)
 	if err != nil || task.Package != "api" {
 		t.Fatalf("package was not recorded: task=%+v err=%v", task, err)
 	}
@@ -226,12 +226,12 @@ func TestContextCompileFallsBackToActiveTask(t *testing.T) {
 	clearRoutingEnvironment(t)
 	root, app := initProject(t)
 	seedSpec(t, root)
-	created, err := trellis.CreateTask(root, trellis.CreateParams{Title: "bound", Slug: "bound", Description: "active task fallback", NoStart: true})
+	created, err := specrune.CreateTask(root, specrune.CreateParams{Title: "bound", Slug: "bound", Description: "active task fallback", NoStart: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	const key = "pi_help_fallback"
-	if err := trellis.SetActiveTask(root, created.TaskRef, trellis.ResolveOptions{ContextKeyOverride: key}); err != nil {
+	if err := specrune.SetActiveTask(root, created.TaskRef, specrune.ResolveOptions{ContextKeyOverride: key}); err != nil {
 		t.Fatal(err)
 	}
 	_, parsed := runCompile(t, app, "--role", "implement", "--context-key", key)

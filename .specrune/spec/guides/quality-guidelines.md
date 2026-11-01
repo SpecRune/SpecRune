@@ -161,14 +161,14 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 
 | 类别 | 判据 | 实例 |
 |---|---|---|
-| **ASCII-only，构造上就安全** | 值域被正则或字面量约束成 ASCII，大小写映射不可能分叉 | `core/internal/trellis/session.go` 折叠 git OID（`commitTokenRe` 已限定 7-40 位十六进制）；`core/internal/trellis/yaml.go` 解析布尔标量；`cli.go` 的 `boolFlag` 折叠 `--x=true/yes/1/on` |
-| **走别的等价实现，理由在案** | 不是 `jscompat`，但同样是 full case mapping，且现场有论证 | `core/internal/trellis/initbootstrap.go` 附近 `var lowerCaser = cases.Lower(language.Und)`（x/text）——理由是 slug 语义要求「先小写再 NFKD 分解」，组合记号要落进非字母数字类被换成 `-` |
+| **ASCII-only，构造上就安全** | 值域被正则或字面量约束成 ASCII，大小写映射不可能分叉 | `core/internal/specrune/session.go` 折叠 git OID（`commitTokenRe` 已限定 7-40 位十六进制）；`core/internal/specrune/yaml.go` 解析布尔标量；`cli.go` 的 `boolFlag` 折叠 `--x=true/yes/1/on` |
+| **走别的等价实现，理由在案** | 不是 `jscompat`，但同样是 full case mapping，且现场有论证 | `core/internal/specrune/initbootstrap.go` 附近 `var lowerCaser = cases.Lower(language.Und)`（x/text）——理由是 slug 语义要求「先小写再 NFKD 分解」，组合记号要落进非字母数字类被换成 `-` |
 
 **真正该盯的是第二类**：它绕开了「唯一出处」这条纪律，靠现场注释自证。新增这类实现时，注释必须
 写清**为什么 `jscompat` 在这里不适用**。
 
 > **不要给「剩下的命中」打包票。** 曾经写过「其余命中都是进程内比较，不落盘、不跨进程」——已被
-> `platform.go` 证伪：`DetectPlatform` 读 `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM` 两个**任意用户
+> `platform.go` 证伪：`DetectPlatform` 读 `SPECRUNE_PLATFORM` 这个**任意用户
 > 输入**的环境变量，结果进平台键与**会话键**（`.specrune/.runtime/sessions/<key>.json`），明确
 > 落盘。它一度被当成安全，是因为紧挨着 `platformProjectEnv` 那张**全 ASCII 字面量表**——那张表
 > 只管**回退路径**，管不到 env 路径。**看着相邻就以为同一条路径，是第二类判断最常见的错法。**
@@ -223,7 +223,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   分支**上。没跑就先补跑，再建 PR。
   - **为什么不能等 PR 合入后再收尾**：archive 与 session record 是本次会话的收尾产物。跑在
     `master` 上就是直推，另开分支则只为装这两笔提交；落在功能分支上，它们才随 PR 一起进基线。
-  - **顺序**（`core/internal/trellis/assets/commands/finish-work.md`）：工作提交 →
+  - **顺序**（`core/internal/specrune/assets/commands/finish-work.md`）：工作提交 →
     `chore: record session` → `chore(task): archive …`。记录头的 `task:` 靠活跃任务指针解析，归档会
     清掉指向该任务的会话指针，归档在前则 `task:` 恒为空且命令仍退出码 0；收尾命令自身又会在脏工作区
     上停下，所以功能提交必须先于它。

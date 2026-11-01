@@ -93,7 +93,8 @@ Windows 票据故障的调查留在任务/会话；现行匹配边界只见下�
 >
 > **理由**：会话记录 frontmatter 的 `session` / `platform` / `task` 三项全靠会话身份，
 > 而 `session record` 此前用 `a.session(flags)`——**结构上读不到票据**。Pi 扩展往 bash
-> 命令注入 `TRELLIS_CONTEXT_ID` 故 Pi 上正常，OpenCode 不注入、走票据通道，于是
+> 命令注入 `SPECRUNE_CONTEXT_ID` 故 Pi 上正常，
+> OpenCode 不注入、走票据通道，于是
 > 「OpenCode 恒无身份」（实测 65/66 条记录 `session` 为空）。同一个缺口在两个宿主上
 > 表现不同，最容易被误读成宿主 bug。
 >
@@ -102,9 +103,9 @@ Windows 票据故障的调查留在任务/会话；现行匹配边界只见下�
 
 ### 顺带发现、未修（留给后续任务） {#shell-ticket-incidental-findings}
 
-`workflow.md` 的六个 `[workflow-state:*]` 块（native 模板）与四个（tdd 模板）都含字面量 `Active task: {task}`，而**渲染侧没有任何 `{task}` 替换逻辑**（`core/internal/trellis/scaffold.go` 的 `DefaultWorkflowMD`、`core/internal/trellis/workflowtemplates.go` 的 `tddWorkflowMD`，安装副本 `.specrune/workflow.md` 的 `planning` / `planning-inline` / `in_progress` / `in_progress-inline` / `completed` / `canceled` 六个块，三处副本共 16 处）。于是逐轮面包屑给模型的是 `Active task: {task}`——一个没被填的模板槽位。两个宿主都受影响（同一 `workflow.state`）。
+`workflow.md` 的六个 `[workflow-state:*]` 块（native 模板）与四个（tdd 模板）都含字面量 `Active task: {task}`，而**渲染侧没有任何 `{task}` 替换逻辑**（`core/internal/specrune/scaffold.go` 的 `DefaultWorkflowMD`、`core/internal/specrune/workflowtemplates.go` 的 `tddWorkflowMD`，安装副本 `.specrune/workflow.md` 的 `planning` / `planning-inline` / `in_progress` / `in_progress-inline` / `completed` / `canceled` 六个块，三处副本共 16 处）。于是逐轮面包屑给模型的是 `Active task: {task}`——一个没被填的模板槽位。两个宿主都受影响（同一 `workflow.state`）。
 
-> **2026-10-05 更正（事实性锚点，编号与结论方向未动）**：本节原写「五个块」与 `core/internal/trellis/scaffold.go` 的 `DefaultWorkflowMD`、`core/internal/trellis/workflowtemplates.go` 的 `tddWorkflowMD`。块数与行号两处都错：native 是 **6 块**（`planning` / `planning-inline` / `in_progress` / `in_progress-inline` / `completed` / `canceled`，多了两个 codex inline 变体），tdd 是 **4 块**（无 inline 变体）；行号全部位移，按 §N 只追加规则**不改编号**——更正事实不是重排。修法与裁决见 req:breadcrumb-task-placeholder#breadcrumb-task-placeholder。
+> **2026-10-05 更正（事实性锚点，编号与结论方向未动）**：本节原写「五个块」与 `core/internal/specrune/scaffold.go` 的 `DefaultWorkflowMD`、`core/internal/specrune/workflowtemplates.go` 的 `tddWorkflowMD`。块数与行号两处都错：native 是 **6 块**（`planning` / `planning-inline` / `in_progress` / `in_progress-inline` / `completed` / `canceled`，多了两个 codex inline 变体），tdd 是 **4 块**（无 inline 变体）；行号全部位移，按 §N 只追加规则**不改编号**——更正事实不是重排。修法与裁决见 req:breadcrumb-task-placeholder#breadcrumb-task-placeholder。
 >
 > **2026-10-21 再更正**：上段块数已随模板演进变为 native **8** 块（多出 `no_task` / `delegated`）、tdd **6 块**（同样多出这两块）。上段保留为当时的事实。**现行权威数字与计数命令见 req:backend/workflow-templates#workflow-block-counts**——数块必须用行首锚点，不带锚点的 `rg -c` 数的是「含前缀的行数」，不是块数。
 
@@ -154,7 +155,7 @@ TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所�
 
 - 改写 req:injection-runtime#rpc-injection-contract「逐轮路径不产生注入快照」为「逐轮路径默认不落盘；稳定段字节变化时落一份会话快照」。
 - 子代理 `context.compile` 快照语义（req:injection-chain#injection-snapshot / req:injection-chain#subagent-dispatch）不变，仅补 `Kind="subagent"` 标记。
-- req:architecture#bridge-non-goals「不改 trellis 领域逻辑」的 carve-out：本节新增的会话快照领域函数属本节授权范围。
+- req:architecture#bridge-non-goals「不改 specrune 领域逻辑」的 carve-out：本节新增的会话快照领域函数属本节授权范围。
 - 热路径约束仍受 req:architecture#bridge-budget-tiers 预算（`session.context` 800ms）与 req:architecture#bridge-degradation-contract 降级契约支配：每轮新增一次
   索引读、仅变化时一次原子写，均为小文件，须保持廉价。
 
@@ -166,7 +167,7 @@ TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所�
 
 ### 守护机制 {#round-snapshot-guard}
 
-- `trellis` 包行为测试：同稳定段两次只落一份会话快照，变化后再落一份；`Kind="session"`、
+- `specrune` 包行为测试：同稳定段两次只落一份会话快照，变化后再落一份；`Kind="session"`、
   `Hash`、`Block` 正确，`ListSnapshots` 可见。
 - `hook-serve` 往返测试：`session.context mode=stable` 后索引出现 `Kind=session` 条目，
   再调一次条目不增（扩 `TestHookServeRoundTrip` 家族）。

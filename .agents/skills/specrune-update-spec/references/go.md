@@ -15,8 +15,8 @@ numbers are the only reference form with **no correctness mechanism at all**.
 Wrong → Correct:
 
 ```text
-Wrong:   `core/internal/trellis/store.go:951`
-Correct: `core/internal/trellis/store.go` and the `Slugify` function
+Wrong:   `core/internal/specrune/store.go:951`
+Correct: `core/internal/specrune/store.go` and the `Slugify` function
 ```
 
 Write the symbol in prose; if the fact needs mechanical guarding, add an
@@ -47,8 +47,8 @@ this language. The third field is a symbol name — a Go identifier or a
 receiver-qualified `Recv.Method` — not a free-text literal:
 
 ```text
-has-symbol core/internal/trellis/store.go Slugify 1
-has-symbol core/internal/trellis/store.go Store.CreateTask 1
+has-symbol core/internal/specrune/store.go Slugify 1
+has-symbol core/internal/specrune/store.go Store.CreateTask 1
 ```
 
 It counts named top-level declarations: `func Foo`, `func (r *Recv) Foo`

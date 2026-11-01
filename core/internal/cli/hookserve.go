@@ -255,7 +255,7 @@ func hookDispatchObserved(method string, params json.RawMessage, resp *hookRespo
 			RepoRoot   string `json:"repoRoot"`
 			ContextKey string `json:"contextKey"`
 			Prompt     string `json:"prompt"`
-			// Role 是可选的会话角色标记（req:injection-runtime#workflow-state-decision，取值见 trellis.RoleSubagent）。
+			// Role 是可选的会话角色标记（req:injection-runtime#workflow-state-decision，取值见 specrune.RoleSubagent）。
 			// 由宿主插件按 parentID 判定后传入；缺省 = 主会话，逐字节现行为。
 			Role string `json:"role"`
 		}

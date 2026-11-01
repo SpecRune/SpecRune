@@ -15,8 +15,8 @@ core/               Go module 根（独立 module 的理由见下方说明）
   internal/
     ipc/              LSP 式 Content-Length 分帧（stdio 桥与 cli 共用）——
                       `hook-serve` 在用的传输底座（`frame.go`）
-    trellis/          规范索引、任务状态机、上下文编译、快照存储、会话记录、workflow
-                      （原规划的 `internal/core`；包名沿用历史名，协议名不随目录改名，
+    specrune/          规范索引、任务状态机、上下文编译、快照存储、会话记录、workflow
+                      （原规划的 `internal/core`；目录与包名均已改为 `specrune`，沿用旧名的只有协议名，
                       见 req:engineering#metadata-rename-contract。纯逻辑部分不碰全局状态，可独立 `go test`）
       piplatform/     Pi 平台资产：`extension.ts` + `settings.json` + agents（`go:embed`，
                       init 落 `.pi/extensions/specrune/index.ts`——扩展是薄壳，
@@ -158,7 +158,7 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 
 ### 非目标 {#bridge-non-goals}
 
-- 不改 `trellis` 包的领域逻辑（任务、会话、快照、git 读取）。（**2026-09-28 追加**：req:injection-runtime#per-round-session-snapshot 的会话快照属该条之后经 req:injection-runtime#per-round-session-snapshot 授权的新增领域逻辑，不在此非目标之列。）
+- 不改 `specrune` 包的领域逻辑（任务、会话、快照、git 读取）。（**2026-09-28 追加**：req:injection-runtime#per-round-session-snapshot 的会话快照属该条之后经 req:injection-runtime#per-round-session-snapshot 授权的新增领域逻辑，不在此非目标之列。）
 - 不改 Pi 扩展的注入语义（它已经是 stdio，只在必要时对齐协议细节）。
 - 不改子代理派发链路（`subagent.list` 本就是常量空集）。
 - **不优化 `BuildSessionContext` 本身的 372ms**——per-call 之后每次调用都要付满这笔钱
@@ -214,32 +214,31 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
   `jscompat.LowerCase` 的包注释已点名 U+0130 分叉作为其存在理由。
   **判据不是「值域看起来像 ASCII」，而是「这个值从哪来、下游流到哪」**——
   `platform.go` 那处紧挨着全 ASCII 的探测表，恰恰是最容易误判为安全的一处。
-- **不是** `cases.Lower` 直调：`SlugifyDeveloperName`（`core/internal/trellis/initbootstrap.go` 的 `lowerCaser`）是
+- **不是** `cases.Lower` 直调：`SlugifyDeveloperName`（`core/internal/specrune/initbootstrap.go` 的 `lowerCaser`）是
   绕开唯一出处的既有写法，本节**不把它作为范本**，新代码走 `jscompat`。
 - **`Slugify` 与 `SlugifyDeveloperName` 的其余规则不必相同**：
   后者额外做 NFKD 分解并保留 Unicode 字母数字（`SlugifyDeveloperName` 是全 Unicode
   目录名），`Slugify` 是 ASCII slug（`[a-z0-9-]`）。**统一的只有大小写映射这一项**，
   统一它是因为它决定「读不读得懂上游写下的键」，而非外观一致性。
-- **首尾连字符裁剪、空串语义不变**：`Slugify` 的 `Trim(out, "-")`（`core/internal/trellis/io.go` 的 `DefaultPRDContent`）与
-  `core/internal/trellis/store.go` 的 `CreateTask` 的 `slug == ""` 守卫均**保持现状**，本节不改。
+- **首尾连字符裁剪、空串语义不变**：`Slugify` 的 `Trim(out, "-")`（`core/internal/specrune/io.go` 的 `DefaultPRDContent`）与
+  `core/internal/specrune/store.go` 的 `CreateTask` 的 `slug == ""` 守卫均**保持现状**，本节不改。
   全非 ASCII 标题（如中文、纯希腊文）得到空串、由守卫报错要求显式 `--slug`，
   **这与上游一致**，是既定行为而非缺陷。
 - **`SanitizeKey` 掩不住映射差异**：它的正则 `[^A-Za-z0-9._-]+` 只把 U+0307 换成
   `_`，`i_stanbul` 与 `istanbul` 照样是两个键。**不要因为「后面还有一层清洗」
   就认为差异被吸收了**。
 - **存量键不迁移**：slug 只在 `task create` 建目录时使用，不参与查找；平台/会话键
-  虽参与查找，但只有当 `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM` 被设成含 U+0130 类
-  字符的值时才会有存量分叉——实践中无人如此设置。两处都**不写迁移**。
+  虽参与查找，但只有当 `SPECRUNE_PLATFORM` 被设成含 U+0130 类字符的值时才会有存量分叉——实践中无人如此设置。两处都**不写迁移**。
 - **`platformProjectEnv` 回退路径不变**：那张表的值是 ASCII 字面量，
-  两个 env 分支的优先级顺序（`SPECRUNE_PLATFORM` 先于 `TRELLIS_PLATFORM`）也**维持现状**，
-  本节只改映射、不改探测与优先级。
+  env 分支的优先级顺序也**维持现状**：`SPECRUNE_PLATFORM` 权威，未设置时走
+  `*_PROJECT_DIR` 探测。本节只改映射、不改探测与优先级。
 
 ### 守护机制 {#disk-key-guard}
 
-- `trellis` 包 `TestSlugify`：覆盖 ASCII 形态与首尾裁剪、中文 / 纯希腊文 / 纯符号
+- `specrune` 包 `TestSlugify`：覆盖 ASCII 形态与首尾裁剪、中文 / 纯希腊文 / 纯符号
   （空串）、U+0130（`i-stanbul`）、U+212A / U+1E9E / U+00C5（两侧一致、且映射结果
   落在 ASCII 区间因而可观测）。
-- `trellis` 包 `TestDetectPlatformFullCaseMapping`：U+0130 → `i_stanbul`，
+- `specrune` 包 `TestDetectPlatformFullCaseMapping`：U+0130 → `i_stanbul`，
   外加 ASCII 快路径；`TestDetectPlatformEnvPrecedence` 锁住两个 env 变量的取值顺序。
 - **U+03A3 在 `Slugify` 上不可观测，测试不覆盖它**（见 28.2 第 2 类）：`σ` 与 `ς`
   同为非 ASCII，都被压成 `-`。现有「纯希腊文得空串」用例锁的是**空串语义**，

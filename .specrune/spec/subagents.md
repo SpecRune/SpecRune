@@ -130,7 +130,7 @@ api.npmjs.org）：`pi-subagents`（nicobailon，下称 NB）185,674、`@gotgene
   NB）、`steered` 在终态集合、两条安装命令与 Lite 点名在场、GG 探测无缓存。
 - agent 定义交集由文本断言守护：frontmatter 字段 ∈ 交集集合、无块标量写法。
 - 派发编排的 e2e 模拟入库为可复现回归资产：
-  `core/internal/trellis/piplatform/extension_e2e_test.go` 驱动
+  `core/internal/specrune/piplatform/extension_e2e_test.go` 驱动
   `testdata/e2e/harness.mjs`（假宿主/假事件总线/假 CLI/假 NB，23 条断言），经 Node
   type-stripping 直接加载扩展源码。覆盖事件路径、纯轮询收敛、超时保留部分产出、
   三态降级、NB rpc 全链路、CLI 会话键传递。逐例清服务符号 + `session_shutdown`
@@ -203,15 +203,16 @@ Hook stdin 为 JSON 事件，`session_id` 为身份权威，使用
 缺身份、未知事件及无关子代理安静返回，不借用环境或其它会话任务。
 从进程工作目录向上查找项目；shell CLI 保留 `CODEX_THREAD_ID` / 显式 context-key 入口。
 `SessionStart` 与逐轮提示不要求模型逐命令传递 context-key；普通 CLI 自动读取唯一的宿主身份。
-CLI 身份优先级为显式 `--context-key` → `TRELLIS_CONTEXT_ID` → 原生身份。
-`TRELLIS_CONTEXT_ID` 保留调用方显式覆盖语义；Pi 的命令级注入必须压过继承的原生变量。
+CLI 身份优先级为显式 `--context-key` → `SPECRUNE_CONTEXT_ID` → 原生身份。
+`SPECRUNE_CONTEXT_ID` 保留调用方显式覆盖语义；
+Pi 的命令级注入必须压过继承的原生变量。
 没有上述显式身份时，原生环境按规范平台收集，平台内保留 session → conversation → transcript
 的优先层级；各平台最高可用层候选按最终 context-key 去重。不同原生身份产生明确的冲突错误，
 提示清理继承环境或显式指定身份，不按变量顺序择一、退回票据或执行相关读写。
 唯一原生身份自动解析；无身份保持原有契约。环境覆盖值即便来自继承也按显式契约使用，
 因此不承诺自动识别任意嵌套宿主：启动内层宿主时应清理外层覆盖，或由内层执行桥重新注入。
 Claude 的 `CLAUDE_ENV_FILE` 桥同时导出 `CLAUDE_CODE_SESSION_ID` 与事件确定的
-`TRELLIS_CONTEXT_ID`，安全引用两个值、替换各自旧行并保留其它环境设置；使后续 CLI
+`SPECRUNE_CONTEXT_ID`，安全引用两个值、替换各自旧行并保留其它环境设置；使后续 CLI
 在继承其它原生变量时仍使用 Claude 当前身份。
 此检查位于 CLI 会话解析边界，Hook 的权威事件身份和插件显式身份不受环境冲突影响。
 不根据项目目录变量或进程名猜测嵌套宿主；Codex 适配器不修改宿主 shell 环境。

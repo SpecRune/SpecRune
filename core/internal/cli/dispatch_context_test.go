@@ -7,17 +7,17 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 func strictDispatchFixture(t *testing.T) (string, *App, string, string) {
 	t.Helper()
 	clearRoutingEnvironment(t)
 	t.Setenv("SPECRUNE_PLATFORM", "")
-	t.Setenv("TRELLIS_PLATFORM", "")
+	t.Setenv(specrune.EnvPlatform, "")
 	root, app := initProject(t)
-	a := filepath.Join(trellis.TasksDir(root), "10-18-alpha")
-	b := filepath.Join(trellis.TasksDir(root), "10-18-beta")
+	a := filepath.Join(specrune.TasksDir(root), "10-18-alpha")
+	b := filepath.Join(specrune.TasksDir(root), "10-18-beta")
 	for _, p := range []string{a, b} {
 		if err := os.MkdirAll(p, 0o755); err != nil {
 			t.Fatal(err)
@@ -26,7 +26,7 @@ func strictDispatchFixture(t *testing.T) (string, *App, string, string) {
 			t.Fatal(err)
 		}
 	}
-	if err := trellis.SetActiveTask(root, a, trellis.ResolveOptions{ContextKeyOverride: "codex_parent"}); err != nil {
+	if err := specrune.SetActiveTask(root, a, specrune.ResolveOptions{ContextKeyOverride: "codex_parent"}); err != nil {
 		t.Fatal(err)
 	}
 	return root, app, a, b
@@ -45,7 +45,7 @@ func TestCodexDispatchRejectsOtherTaskWithoutWrites(t *testing.T) {
 				case "context-key":
 					args = append(args, "--context-key", "codex_parent")
 				case "override":
-					t.Setenv("TRELLIS_CONTEXT_ID", "codex_parent")
+					t.Setenv(specrune.EnvContextID, "codex_parent")
 				}
 				if flag != "" {
 					args = append(args, flag)
@@ -87,7 +87,7 @@ func TestCodexDispatchEquivalentTask(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "symlink":
-				target = filepath.Join(trellis.TasksDir(root), "alias")
+				target = filepath.Join(specrune.TasksDir(root), "alias")
 				if err := os.Symlink(a, target); err != nil {
 					t.Skipf("symlink unavailable: %v", err)
 				}
@@ -95,7 +95,7 @@ func TestCodexDispatchEquivalentTask(t *testing.T) {
 			if target != "" {
 				args = append(args, "--task", target)
 			}
-			beforeSession, err := os.ReadFile(trellis.SessionPath(root, "codex_parent"))
+			beforeSession, err := os.ReadFile(specrune.SessionPath(root, "codex_parent"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -114,7 +114,7 @@ func TestCodexDispatchEquivalentTask(t *testing.T) {
 			if !strings.Contains(out, filepath.Join(realA, ".dispatch", "topic.json")) {
 				t.Fatalf("record not under A: %s", out)
 			}
-			afterSession, _ := os.ReadFile(trellis.SessionPath(root, "codex_parent"))
+			afterSession, _ := os.ReadFile(specrune.SessionPath(root, "codex_parent"))
 			afterTask, _ := os.ReadFile(filepath.Join(a, "task.json"))
 			if string(afterSession) != string(beforeSession) || string(afterTask) != string(beforeTask) {
 				t.Fatal("dispatch changed binding or planning status")
@@ -149,11 +149,11 @@ func TestCodexDispatchInvalidBindingAndIdentity(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "bad session":
-				if err := os.WriteFile(trellis.SessionPath(root, "codex_parent"), []byte("{"), 0o644); err != nil {
+				if err := os.WriteFile(specrune.SessionPath(root, "codex_parent"), []byte("{"), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			case "current outside":
-				if err := os.WriteFile(trellis.SessionPath(root, "codex_parent"), []byte(`{"current_task":".specrune/spec"}`), 0o644); err != nil {
+				if err := os.WriteFile(specrune.SessionPath(root, "codex_parent"), []byte(`{"current_task":".specrune/spec"}`), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			case "conflict":
@@ -166,18 +166,18 @@ func TestCodexDispatchInvalidBindingAndIdentity(t *testing.T) {
 			case "other platform":
 				args = append(args, "--codex", "--context-key", "pi_other")
 			case "ambiguous suffix":
-				if err := os.MkdirAll(filepath.Join(trellis.TasksDir(root), "10-19-alpha"), 0o755); err != nil {
+				if err := os.MkdirAll(filepath.Join(specrune.TasksDir(root), "10-19-alpha"), 0o755); err != nil {
 					t.Fatal(err)
 				}
 				args[3] = "alpha"
 			case "tasks root":
-				args[3] = trellis.TasksDir(root)
+				args[3] = specrune.TasksDir(root)
 			case "missing target":
-				args[3] = filepath.Join(trellis.TasksDir(root), "missing")
+				args[3] = filepath.Join(specrune.TasksDir(root), "missing")
 			case "outside":
 				args[3] = root
 			case "symlink escape":
-				args[3] = filepath.Join(trellis.TasksDir(root), "escape")
+				args[3] = filepath.Join(specrune.TasksDir(root), "escape")
 				if err := os.Symlink(t.TempDir(), args[3]); err != nil {
 					t.Skipf("symlink unavailable: %v", err)
 				}
@@ -202,24 +202,24 @@ func TestDispatchNonCodexCompatibility(t *testing.T) {
 			want := 0
 			switch kind {
 			case "pi":
-				t.Setenv("TRELLIS_CONTEXT_ID", "pi_parent")
+				t.Setenv(specrune.EnvContextID, "pi_parent")
 			case "noncodex conflict":
 				t.Setenv("CLAUDE_CODE_SESSION_ID", "one")
 				t.Setenv("DSH_SESSION_ID", "two")
 			case "explicit override":
 				t.Setenv("CODEX_THREAD_ID", "parent")
-				t.Setenv("TRELLIS_CONTEXT_ID", "codex_parent")
+				t.Setenv(specrune.EnvContextID, "codex_parent")
 				args = append(args, "--context-key", "pi_parent")
 			case "environment override":
 				t.Setenv("CODEX_THREAD_ID", "parent")
-				t.Setenv("TRELLIS_CONTEXT_ID", "pi_parent")
+				t.Setenv(specrune.EnvContextID, "pi_parent")
 			case "codex explicit wins":
-				t.Setenv("TRELLIS_CONTEXT_ID", "pi_parent")
+				t.Setenv(specrune.EnvContextID, "pi_parent")
 				args = append(args, "--context-key", "codex_parent")
 				want = 1
 			case "codex env wins":
 				t.Setenv("CLAUDE_CODE_SESSION_ID", "other")
-				t.Setenv("TRELLIS_CONTEXT_ID", "codex_parent")
+				t.Setenv(specrune.EnvContextID, "codex_parent")
 				want = 1
 			}
 			before := dispatchFingerprint(t, root)
@@ -230,8 +230,8 @@ func TestDispatchNonCodexCompatibility(t *testing.T) {
 			if want == 1 && dispatchFingerprint(t, root) != before {
 				t.Fatal("rejected override wrote files")
 			}
-			active := trellis.ResolveActiveTask(root, "codex_parent")
-			resolved, err := trellis.ResolveTaskRef(active.TaskRef, root)
+			active := specrune.ResolveActiveTask(root, "codex_parent")
+			resolved, err := specrune.ResolveTaskRef(active.TaskRef, root)
 			realA, _ := filepath.EvalSymlinks(a)
 			if err != nil || resolved != realA {
 				t.Fatalf("parent binding changed: %+v %v", active, err)

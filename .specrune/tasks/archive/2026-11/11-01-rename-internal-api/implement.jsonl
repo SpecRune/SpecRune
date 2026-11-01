@@ -1,0 +1,4 @@
+{"file":".specrune/spec/architecture.md","reason":"模块职责与输出文案的权威描述"}
+{"file":".specrune/spec/backend/directory-structure.md","reason":"internal 包职责与文件命名"}
+{"file":".specrune/spec/backend/error-handling.md","reason":"错误文案与 Trellis 内部约定的边界"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"命名与可读性纪律"}

@@ -16,22 +16,22 @@ import (
 	"testing"
 	"time"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // newStatusTestTask 造一个只建不绑的任务。
 // 刻意 `--no-start`：set-status 按任务引用写，起点就不该有会话绑定。
 func newStatusTestTask(t *testing.T, slug string) (*App, string, string, *strings.Builder) {
 	t.Helper()
-	// 隔离宿主注入的会话身份（pi 等平台会向 shell 工具注入 TRELLIS_CONTEXT_ID，
+	// 隔离宿主注入的会话身份（pi 等平台会向 shell 工具注入 SPECRUNE_CONTEXT_ID，
 	// 测试进程会继承）：否则 create/start 在临时仓库里多写一个宿主指针，
 	// 「恰有 1 个指针」类断言随宿主环境波动（req:cli-contract#ipc-payload-guard）。
-	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	t.Setenv(specrune.EnvContextID, "")
 	app, root, out := newGapTestApp(t)
 	if err := app.cmdTask([]string{"create", "状态", "--slug", slug, "--description", "d", "--no-start"}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	dir := filepath.Join(trellis.TasksDir(root), time.Now().Format("01-02")+"-"+slug)
+	dir := filepath.Join(specrune.TasksDir(root), time.Now().Format("01-02")+"-"+slug)
 	if _, err := os.Stat(filepath.Join(dir, "task.json")); err != nil {
 		t.Fatalf("任务目录未生成: %v", err)
 	}
@@ -56,7 +56,7 @@ func readTaskJSON(t *testing.T, dir string) map[string]any {
 // sessionFiles 列出仓库里现存的会话指针文件——「解绑」的物证。
 func sessionFiles(t *testing.T, repoRoot string) []string {
 	t.Helper()
-	entries, err := os.ReadDir(trellis.SessionsDir(repoRoot))
+	entries, err := os.ReadDir(specrune.SessionsDir(repoRoot))
 	if err != nil {
 		return nil
 	}
@@ -110,7 +110,7 @@ func TestTaskSetStatusRejectsDone(t *testing.T) {
 		t.Errorf("退出码 = %d, want 2", code)
 	}
 	// 报错之外不能碰盘。
-	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusPlanning {
+	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusPlanning {
 		t.Errorf("被拒的调用改写了 status: %v", data["status"])
 	}
 }
@@ -125,15 +125,15 @@ func TestTaskSetStatusRejectsDone(t *testing.T) {
 // 读侧承诺不留测试，就等于没有承诺。
 func TestLegacyDoneDisplaysAsCompleted(t *testing.T) {
 	// 展示映射本身就是契约：done 折叠成 completed（cli.go statusLabel）。
-	if got := statusLabel(trellis.StatusDone); got != "completed" {
+	if got := statusLabel(specrune.StatusDone); got != "completed" {
 		t.Errorf("statusLabel(done) = %q, want completed", got)
 	}
 
 	app, _, dir, out := newStatusTestTask(t, "legacy")
 	// 绕过写入口直接改盘，模拟老仓库留下的文件（set-status done 已于 req:task-lifecycle#terminal-state-done-merge 被拒）。
 	data := readTaskJSON(t, dir)
-	data["status"] = trellis.StatusDone
-	if err := trellis.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
+	data["status"] = specrune.StatusDone
+	if err := specrune.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
 		t.Fatalf("写 legacy done: %v", err)
 	}
 
@@ -164,7 +164,7 @@ func TestTaskSetStatusCompletedWritesEverything(t *testing.T) {
 
 	today := time.Now().Format("2006-01-02")
 	data := readTaskJSON(t, dir)
-	if data["status"] != trellis.StatusCompleted {
+	if data["status"] != specrune.StatusCompleted {
 		t.Errorf("status = %v, want completed", data["status"])
 	}
 	if data["completedAt"] != today {
@@ -179,7 +179,7 @@ func TestTaskSetStatusCompletedWritesEverything(t *testing.T) {
 	if got := sessionFiles(t, root); len(got) != 1 {
 		t.Errorf("set-status completed 不应清指针，实际剩余: %v", got)
 	}
-	if active := trellis.ResolveActiveTask(root, "ws-a"); active.TaskRef == "" {
+	if active := specrune.ResolveActiveTask(root, "ws-a"); active.TaskRef == "" {
 		t.Error("原会话应仍解析到活跃任务")
 	}
 }
@@ -190,12 +190,12 @@ func TestTaskSetStatusAppendsNotesWithoutClobbering(t *testing.T) {
 	// 预置一条**没有结尾换行**的老内容：这是最坏情况，追加要么逐字节
 	// 保留它，要么把它和新行连成一行——后者会让历史条目从此读不出来。
 	path := filepath.Join(dir, "task.json")
-	preset, err := trellis.ReadJSONMap(path)
+	preset, err := specrune.ReadJSONMap(path)
 	if err != nil {
 		t.Fatalf("读 task.json: %v", err)
 	}
 	preset["notes"] = "手工写的老条目"
-	if err := trellis.WriteTaskJSON(path, preset); err != nil {
+	if err := specrune.WriteTaskJSON(path, preset); err != nil {
 		t.Fatalf("预置 notes: %v", err)
 	}
 
@@ -258,7 +258,7 @@ func TestTaskSetStatusRejectsUnknownStatus(t *testing.T) {
 	}
 
 	// 报错之外不能碰盘。
-	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusPlanning {
+	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusPlanning {
 		t.Errorf("被拒的调用改写了 status: %v", data["status"])
 	}
 }
@@ -274,7 +274,7 @@ func TestTaskSetStatusIsReversible(t *testing.T) {
 		t.Fatalf("set-status in_progress: %v", err)
 	}
 	data := readTaskJSON(t, dir)
-	if data["status"] != trellis.StatusInProgress {
+	if data["status"] != specrune.StatusInProgress {
 		t.Errorf("status = %v, want in_progress", data["status"])
 	}
 	if data["completedAt"] != nil {
@@ -311,7 +311,7 @@ func TestTaskSetStatusIsReversible(t *testing.T) {
 		t.Fatalf("复原 in_progress: %v", err)
 	}
 	data = readTaskJSON(t, dir)
-	if data["status"] != trellis.StatusInProgress {
+	if data["status"] != specrune.StatusInProgress {
 		t.Errorf("复原后 status = %v, want in_progress", data["status"])
 	}
 	if data["completedAt"] != nil {
@@ -325,7 +325,7 @@ func TestTaskSetStatusIsReversible(t *testing.T) {
 }
 
 func TestTaskSetStatusNeedsNoSessionIdentity(t *testing.T) {
-	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	t.Setenv(specrune.EnvContextID, "")
 	app, root, dir, _ := newStatusTestTask(t, "noid")
 
 	if got := sessionFiles(t, root); len(got) != 0 {
@@ -342,7 +342,7 @@ func TestTaskSetStatusNeedsNoSessionIdentity(t *testing.T) {
 	if err := app.cmdTask([]string{"set-status", "noid", "completed"}); err != nil {
 		t.Fatalf("无会话身份时 set-status 应成功: %v", err)
 	}
-	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusCompleted {
+	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusCompleted {
 		t.Errorf("status = %v, want completed", data["status"])
 	}
 }
@@ -359,7 +359,7 @@ func TestTaskFinishMarksCompletedAndKeepsBinding(t *testing.T) {
 		t.Fatalf("finish: %v", err)
 	}
 	data := readTaskJSON(t, dir)
-	if data["status"] != trellis.StatusCompleted {
+	if data["status"] != specrune.StatusCompleted {
 		t.Errorf("finish 未标记完成，status = %v", data["status"])
 	}
 	if data["completedAt"] == nil {
@@ -369,7 +369,7 @@ func TestTaskFinishMarksCompletedAndKeepsBinding(t *testing.T) {
 	if got := sessionFiles(t, root); len(got) != 1 {
 		t.Errorf("finish 应保留本会话指针，实际剩余: %v", got)
 	}
-	if active := trellis.ResolveActiveTask(root, "ws-f"); active.TaskRef == "" {
+	if active := specrune.ResolveActiveTask(root, "ws-f"); active.TaskRef == "" {
 		t.Error("finish 后原会话应仍解析到活跃任务")
 	}
 
@@ -411,11 +411,11 @@ func TestTaskFinishRefusesCanceled(t *testing.T) {
 	// canceled 捡回 in_progress，那条路不再产生这个形状——守卫改为直写
 	// task.json（手工编辑或旧版本写下的文件），这才是它剩下的真实可达路径。
 	data := readTaskJSON(t, dir)
-	data["status"] = trellis.StatusCanceled
-	if err := trellis.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
+	data["status"] = specrune.StatusCanceled
+	if err := specrune.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
 		t.Fatalf("写 canceled 前提: %v", err)
 	}
-	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusCanceled {
+	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusCanceled {
 		t.Fatalf("前提不成立：status = %v, want canceled", data["status"])
 	}
 
@@ -423,7 +423,7 @@ func TestTaskFinishRefusesCanceled(t *testing.T) {
 	if err == nil {
 		t.Fatal("finish 对 canceled 任务应报错")
 	}
-	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusCanceled {
+	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusCanceled {
 		t.Errorf("被拒的 finish 改写了 status: %v", data["status"])
 	}
 	if data := readTaskJSON(t, dir); data["completedAt"] != nil {
@@ -457,7 +457,7 @@ func TestTaskSetStatusRejectsEmptyNote(t *testing.T) {
 	}
 
 	// 被拒的调用不许碰盘。
-	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusPlanning {
+	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusPlanning {
 		t.Errorf("被拒的调用改写了 status: %v", data["status"])
 	}
 }
@@ -483,7 +483,7 @@ func TestTaskSetStatusJSONOutput(t *testing.T) {
 			t.Errorf("--json 输出缺字段 %q: %v", k, payload)
 		}
 	}
-	if payload["status"] != trellis.StatusCompleted {
+	if payload["status"] != specrune.StatusCompleted {
 		t.Errorf("status = %v, want completed", payload["status"])
 	}
 	// completed 不清指针（req:task-lifecycle#terminal-state-done-merge），所以这里是 0；清理由 archive / canceled 负责。
@@ -494,7 +494,7 @@ func TestTaskSetStatusJSONOutput(t *testing.T) {
 	if strings.Contains(out.String(), "✓") {
 		t.Errorf("--json 输出混入人读文案: %s", out.String())
 	}
-	if data := readTaskJSON(t, dir); data["status"] != trellis.StatusCompleted {
+	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusCompleted {
 		t.Errorf("status = %v, want completed（JSON 模式也必须真写盘）", data["status"])
 	}
 }

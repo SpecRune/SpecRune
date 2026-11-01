@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"specrune/internal/ipc"
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // cmdContext 输出会话上下文。
@@ -121,7 +121,7 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 }
 
 func localSessionContextObserved(root, mode, step, contextKey string, wantJSON bool, res *ipc.SessionContextResult, observe func(hookStageDurations)) error {
-	cfg, err := trellis.LoadConfig(root)
+	cfg, err := specrune.LoadConfig(root)
 	if err != nil {
 		return err
 	}
@@ -131,7 +131,7 @@ func localSessionContextObserved(root, mode, step, contextKey string, wantJSON b
 	// current 同理：它只回答「我在哪个任务上」，git 是纯浪费。
 	skipGit := (mode == "stable" || mode == "current") && !wantJSON
 	buildStart := time.Now()
-	ctx, err := trellis.BuildSessionContext(root, contextKey, trellis.SessionBuildOptions{SkipGit: skipGit})
+	ctx, err := specrune.BuildSessionContext(root, contextKey, specrune.SessionBuildOptions{SkipGit: skipGit})
 	buildDuration := time.Since(buildStart)
 	if err != nil {
 		if observe != nil {
@@ -166,7 +166,7 @@ func localSessionContextObserved(root, mode, step, contextKey string, wantJSON b
 //
 // best-effort：这是纯观测，失败绝不能把「注入成功」变成「注入失败」，也不在热路径
 // 写 stderr——变化门失败会每轮重复，刷屏比缺失更难归因（req:injection-runtime#round-snapshot-contract / logging-guidelines）。
-func recordSessionSnapshot(root, contextKey, mode string, res *ipc.SessionContextResult, ctx *trellis.SessionContext) {
+func recordSessionSnapshot(root, contextKey, mode string, res *ipc.SessionContextResult, ctx *specrune.SessionContext) {
 	var stable string
 	switch mode {
 	case "stable":
@@ -180,7 +180,7 @@ func recordSessionSnapshot(root, contextKey, mode string, res *ipc.SessionContex
 	if ctx.CurrentTask != nil {
 		taskRef, taskName = ctx.CurrentTask.Path, ctx.CurrentTask.Title
 	}
-	_, _ = trellis.SaveSessionSnapshot(root, contextKey, stable, taskRef, taskName)
+	_, _ = specrune.SaveSessionSnapshot(root, contextKey, stable, taskRef, taskName)
 }
 
 // sessionModeDefault 是 `--mode` 缺省时落到的 mode。
@@ -188,7 +188,7 @@ const sessionModeDefault = "default"
 
 // sessionModeRender 是一个 mode 的渲染实现。签名覆盖全部分支需要的输入：
 // 只有 phase 用得到 step，多数分支用不到 root。
-type sessionModeRender func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, root, step string) error
+type sessionModeRender func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, root, step string) error
 
 // sessionModes 是 `--mode` 取值的**唯一来源**：合法值清单（validateSessionMode
 // 的报错）与渲染分发（renderSessionMode）读同一张表，所以不存在「加了 case 却没
@@ -200,44 +200,44 @@ var sessionModes = []struct {
 	name   string
 	render sessionModeRender
 }{
-	{sessionModeDefault, func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, _, _ string) error {
-		res.Text = trellis.RenderSessionText(ctx, cfg)
+	{sessionModeDefault, func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, _, _ string) error {
+		res.Text = specrune.RenderSessionText(ctx, cfg)
 		return nil
 	}},
-	{"current", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, _ *trellis.Config, _, _ string) error {
+	{"current", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, _ *specrune.Config, _, _ string) error {
 		// 「我在哪」的最小答案：当前任务 + 状态。不渲染 git、包与任务树，
 		// 也不构建逐轮注入面——给只要一句定位的 agent 用（PRD R4）。
-		res.Text = trellis.RenderSessionCurrent(ctx)
+		res.Text = specrune.RenderSessionCurrent(ctx)
 		return nil
 	}},
-	{"stable", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, _, _ string) error {
+	{"stable", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, _, _ string) error {
 		// 会话内不变的身份与路径，供宿主注入 systemPrompt 段（req:injection-chain#injection-pipeline-hard-constraints）。
-		res.Text = trellis.RenderSessionStable(ctx, cfg)
+		res.Text = specrune.RenderSessionStable(ctx, cfg)
 		return nil
 	}},
-	{"volatile", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, _, _ string) error {
+	{"volatile", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, _, _ string) error {
 		// 逐轮可能变化的 git/任务，供逐轮增量注入。
-		res.Text = trellis.RenderSessionVolatile(ctx, cfg)
+		res.Text = specrune.RenderSessionVolatile(ctx, cfg)
 		return nil
 	}},
-	{"split", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, _, _ string) error {
+	{"split", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, _, _ string) error {
 		// 一次构建、两段渲染（req:injection-runtime#opencode-rpc-injection）：调用方要的是「两段分开」，
 		// 不该为拆分付两次 BuildSessionContext 的 git 代价。
-		res.Stable = trellis.RenderSessionStable(ctx, cfg)
-		res.Volatile = trellis.RenderSessionVolatile(ctx, cfg)
+		res.Stable = specrune.RenderSessionStable(ctx, cfg)
+		res.Volatile = specrune.RenderSessionVolatile(ctx, cfg)
 		return nil
 	}},
-	{"record", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, _ *trellis.Config, root, _ string) error {
-		tasks, _ := trellis.IterActiveTasks(trellis.TasksDir(root))
-		res.Text = trellis.RenderRecordModeText(ctx, trellis.StatusMap(tasks))
+	{"record", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, _ *specrune.Config, root, _ string) error {
+		tasks, _ := specrune.IterActiveTasks(specrune.TasksDir(root))
+		res.Text = specrune.RenderRecordModeText(ctx, specrune.StatusMap(tasks))
 		return nil
 	}},
-	{"packages", func(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, root, _ string) error {
-		res.Text = trellis.GetPackagesText(root, cfg, ctx.ContextKey)
+	{"packages", func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, root, _ string) error {
+		res.Text = specrune.GetPackagesText(root, cfg, ctx.ContextKey)
 		return nil
 	}},
-	{"phase", func(res *ipc.SessionContextResult, _ *trellis.SessionContext, _ *trellis.Config, root, step string) error {
-		w, werr := trellis.LoadWorkflow(root)
+	{"phase", func(res *ipc.SessionContextResult, _ *specrune.SessionContext, _ *specrune.Config, root, step string) error {
+		w, werr := specrune.LoadWorkflow(root)
 		if werr != nil {
 			return fmt.Errorf("读取 workflow.md 失败: %w", werr)
 		}
@@ -279,7 +279,7 @@ func validateSessionMode(mode string) error {
 // 它是 split 渲染的**唯一实现**：mode=split 一次构建、两段渲染（req:injection-runtime#opencode-rpc-injection），调用方要
 // 的是「两段分开」，不该为拆分付两次 BuildSessionContext 的 git 代价。CLI 直调与
 // hook-serve 桥共用它，渲染语义只有一份。
-func renderSessionMode(res *ipc.SessionContextResult, ctx *trellis.SessionContext, cfg *trellis.Config, root, mode, step string) error {
+func renderSessionMode(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, root, mode, step string) error {
 	for _, m := range sessionModes {
 		if m.name == mode {
 			return m.render(res, ctx, cfg, root, step)
@@ -290,7 +290,7 @@ func renderSessionMode(res *ipc.SessionContextResult, ctx *trellis.SessionContex
 	// session.context）直调 localSessionContext、不经 CLI 校验。让它在这里报错
 	// 等于把桥侧一个拼错的 mode 变成整个请求失败——桥没有退出码契约可退回，
 	// 报错的代价（宿主会话丢上下文）远大于回退到 default 渲染。
-	res.Text = trellis.RenderSessionText(ctx, cfg)
+	res.Text = specrune.RenderSessionText(ctx, cfg)
 	return nil
 }
 
@@ -343,7 +343,7 @@ func (a *App) cmdContextCompile(flags *argSet) error {
 }
 
 // parseByteBudgetFlag 解析 `--budget <bytes>`。未传返回 0，表示沿用配置的
-// `context_injection.max_total_bytes`（trellis.CompileParams.Budget 的 0 = 默认约定）。
+// `context_injection.max_total_bytes`（specrune.CompileParams.Budget 的 0 = 默认约定）。
 func parseByteBudgetFlag(flags *argSet) (int, error) {
 	raw, present := flags.raw("budget")
 	if !present {
@@ -400,7 +400,7 @@ func (a *App) compileContext(root, role, taskRef, contextKey string, priority []
 
 // localContextCompile 是 compileContext 的进程内兜底路径。
 func localContextCompile(root, role, taskRef, contextKey string, priority []string, budget int, res *ipc.CompileResult) error {
-	compiled, err := trellis.CompileContext(trellis.CompileParams{
+	compiled, err := specrune.CompileContext(specrune.CompileParams{
 		RepoRoot: root, TaskRef: taskRef, Agent: role, ContextKey: contextKey,
 		PriorityPkgs: priority,
 		// budget 为 0 时 CompileContext 用配置的 max_total_bytes；非 0 则整体覆盖。
@@ -433,7 +433,7 @@ func localContextCompile(root, role, taskRef, contextKey string, priority []stri
 // specsCheck 校验规格内引用的存在性（req:consistency#spec-ref-check）。
 // 进程内实现、不经 RPC：检查无状态、纯只读、面向 CI 闸门（req:architecture#daemon-rpc-retired）。
 func (a *App) specsCheck(root string, flags *argSet) error {
-	problems, err := trellis.CheckSpecRefs(root)
+	problems, err := specrune.CheckSpecRefs(root)
 	if err != nil {
 		return err
 	}
@@ -446,7 +446,7 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 	// 逐轮注入里 1.4 KB 的清单收益是负的；`--verbose` 保留全量供审计。
 	real := 0
 	for _, p := range problems {
-		if !trellis.IsExampleRef(p) {
+		if !specrune.IsExampleRef(p) {
 			real++
 		}
 	}
@@ -456,10 +456,10 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 	examples := 0
 	assertFalse := 0
 	for _, p := range problems {
-		if trellis.IsExampleRef(p) {
+		if specrune.IsExampleRef(p) {
 			examples++
 		}
-		if p.Kind == trellis.RefKindAssertion {
+		if p.Kind == specrune.RefKindAssertion {
 			assertFalse++
 		}
 	}
@@ -468,10 +468,10 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 		code = 1
 	}
 	if flags.boolFlag("json") {
-		if perr := a.printJSON(trellis.CheckOutput{
+		if perr := a.printJSON(specrune.CheckOutput{
 			Problems:       problems,
-			AssertionCount: trellis.CountSpecAssertions(root),
-			Tree:           trellis.CountSpecTree(root),
+			AssertionCount: specrune.CountSpecAssertions(root),
+			Tree:           specrune.CountSpecTree(root),
 		}); perr != nil {
 			return perr
 		}
@@ -486,7 +486,7 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 	summary := fmt.Sprintf("specs --check：共 %d 个问题（真错误 %d）", len(problems), real)
 	return a.boundedTextOutput(root, "specs check", summary, verbose, func() error {
 		for _, p := range problems {
-			if !verbose && trellis.IsExampleRef(p) {
+			if !verbose && specrune.IsExampleRef(p) {
 				continue
 			}
 			fmt.Fprintf(a.Stdout, "%s", p.SpecPath)
@@ -534,7 +534,7 @@ func (a *App) specsCheck(root string, flags *argSet) error {
 // 只报告不判定：体积该多大取决于项目。这条的价值在**可 diff**——两次运行的两个数字
 // 放一起，「spec 这个月胖了没有」就不再需要临时写脚本去数。
 func (a *App) printTreeBaseline(root string) {
-	st := trellis.CountSpecTree(root)
+	st := specrune.CountSpecTree(root)
 	if st.Files == 0 {
 		return
 	}
@@ -551,7 +551,7 @@ func (a *App) printTreeBaseline(root string) {
 // --check 做闸门。
 func (a *App) specsFix(root string, flags *argSet) error {
 	var out strings.Builder
-	if _, err := trellis.RunSpecFix(root, &out); err != nil {
+	if _, err := specrune.RunSpecFix(root, &out); err != nil {
 		return err
 	}
 	if err := a.boundedTextOutput(root, "specs fix", "specs --fix：完整输出已超过输出预算", false, func() error {
@@ -564,12 +564,12 @@ func (a *App) specsFix(root string, flags *argSet) error {
 	// 这里不再重复——「✓ 已自动提交」文案只留给真实提交
 	// （req:cli-contract#ipc-payload-contract）。
 	// 退出码与 --check 同判据：剩余真错误（非警告级）> 0 则 1。
-	problems, err := trellis.CheckSpecRefs(root)
+	problems, err := specrune.CheckSpecRefs(root)
 	if err != nil {
 		return err
 	}
 	for _, p := range problems {
-		if !trellis.IsExampleRef(p) {
+		if !specrune.IsExampleRef(p) {
 			return &silentExit{code: 1}
 		}
 	}
@@ -590,11 +590,11 @@ func (a *App) cmdInject(args []string) error {
 	root := a.repoRoot(flags)
 	// 静默模式：不是在项目里就什么都不输出。钩子被全局注册时会在任意目录触发，
 	// 此时打一行错误到 stderr 只会污染用户的终端。
-	if info, err := statDir(trellis.WorkflowDir(root)); err != nil || !info {
+	if info, err := statDir(specrune.WorkflowDir(root)); err != nil || !info {
 		if flags.boolFlag("quiet") {
 			return nil
 		}
-		return fmt.Errorf("当前目录不是一个 SpecRune 项目：%s 不存在", trellis.WorkflowDir(root))
+		return fmt.Errorf("当前目录不是一个 SpecRune 项目：%s 不存在", specrune.WorkflowDir(root))
 	}
 
 	platform, contextKey, err := a.session(flags)
@@ -626,31 +626,31 @@ func (a *App) cmdInject(args []string) error {
 // localWorkflowState 是逐轮面包屑的进程内实现（CLI `inject` 与 hook-serve 共用）。
 //
 // role 是可选的会话角色标记（req:injection-runtime#workflow-state-decision）：宿主插件经 parentID 判定本会话是子代理时
-// 传 trellis.RoleSubagent；缺省传空串 = 主会话，逐字节现行为。语义在
-// trellis.DeriveWorkflowStatusForRole 落地——本函数只负责把参数接进去。
+// 传 specrune.RoleSubagent；缺省传空串 = 主会话，逐字节现行为。语义在
+// specrune.DeriveWorkflowStatusForRole 落地——本函数只负责把参数接进去。
 func localWorkflowState(root, contextKey, platform, prompt, role string, res *ipc.WorkflowStateResult) error {
-	cfg, err := trellis.LoadConfig(root)
+	cfg, err := specrune.LoadConfig(root)
 	if err != nil {
 		return err
 	}
-	active := trellis.ResolveActiveTask(root, contextKey)
-	res.Status = trellis.DeriveWorkflowStatusForRole(active, role)
+	active := specrune.ResolveActiveTask(root, contextKey)
+	res.Status = specrune.DeriveWorkflowStatusForRole(active, role)
 
-	if keyword := cfg.PromptInjectionSkipKeyword(); keyword != "" &&
-		trellis.ShouldSkipBreadcrumb(prompt, keyword) {
+	// 跳过词至多一个生效值（PromptInjectionSkipKeywords 返回空集 = 显式禁用逃生口）。
+	if keywords := cfg.PromptInjectionSkipKeywords(); len(keywords) > 0 && specrune.ShouldSkipBreadcrumb(prompt, keywords[0]) {
 		res.Skipped = true
-		res.Reason = "提示里包含跳过关键字 " + keyword
+		res.Reason = "提示里包含跳过关键字 " + keywords[0]
 		return nil
 	}
 
-	w, err := trellis.LoadWorkflow(root)
+	w, err := specrune.LoadWorkflow(root)
 	if err != nil {
 		// workflow.md 缺失时退化成纯状态标记，而不是让整条注入链断掉——「没有面包屑」
 		// 的会话会静默失去任务上下文。delegated 是唯一例外：纯状态标记对子代理零信息，
 		// 走内建兜底整块（req:injection-runtime#workflow-state-decision——改过 workflow.md 的存量
 		// 用户没有 delegated 块，内建兜底是唯一到达路径）。
-		if res.Status == trellis.StatusDelegated {
-			res.Block = trellis.DelegatedFallbackBreadcrumb()
+		if res.Status == specrune.StatusDelegated {
+			res.Block = specrune.DelegatedFallbackBreadcrumb()
 			res.Reason = "workflow.md 不存在，delegated 走内建兜底"
 		} else {
 			res.Block = fmt.Sprintf("[workflow-state:%s]", res.Status)
@@ -658,7 +658,7 @@ func localWorkflowState(root, contextKey, platform, prompt, role string, res *ip
 		}
 		return nil
 	}
-	block, ok := trellis.BuildBreadcrumb(w, trellis.BreadcrumbInput{
+	block, ok := specrune.BuildBreadcrumb(w, specrune.BreadcrumbInput{
 		TaskID:   active.BreadcrumbID(root),
 		Status:   res.Status,
 		Source:   active.Describe(),
@@ -705,18 +705,18 @@ func (a *App) cmdPackages(args []string) error {
 	var out struct {
 		Text string `json:"text"`
 	}
-	cfg, cerr := trellis.LoadConfig(root)
+	cfg, cerr := specrune.LoadConfig(root)
 	if cerr != nil {
 		return cerr
 	}
 	contextKey := ""
-	if trellis.PackageScopeUsesSession(cfg) {
+	if specrune.PackageScopeUsesSession(cfg) {
 		_, contextKey, err = a.session(flags)
 		if err != nil {
 			return err
 		}
 	}
-	out.Text = trellis.GetPackagesText(root, cfg, contextKey)
+	out.Text = specrune.GetPackagesText(root, cfg, contextKey)
 	if flags.boolFlag("json") {
 		return a.printJSON(out)
 	}
@@ -765,11 +765,11 @@ func (a *App) cmdSpecs(args []string) error {
 	pkg := flags.flag("package")
 
 	var res ipc.SpecListResult
-	cfg, cerr := trellis.LoadConfig(root)
+	cfg, cerr := specrune.LoadConfig(root)
 	if cerr != nil {
 		return cerr
 	}
-	specs := trellis.ListSpecs(root, cfg, pkg)
+	specs := specrune.ListSpecs(root, cfg, pkg)
 	res.Entries = make([]ipc.SpecEntry, 0, len(specs))
 	for _, s := range specs {
 		res.Entries = append(res.Entries, ipc.SpecEntry{
@@ -789,7 +789,7 @@ func (a *App) cmdSpecs(args []string) error {
 	return a.boundedTextOutput(root, "specs", summary, verbose, func() error {
 		if len(res.Entries) == 0 {
 			fmt.Fprintln(a.Stdout, "没有找到规范文件。")
-			fmt.Fprintf(a.Stdout, "在 %s 下建立 <包>/<层>/index.md。\n", trellis.SpecDir(root, ""))
+			fmt.Fprintf(a.Stdout, "在 %s 下建立 <包>/<层>/index.md。\n", specrune.SpecDir(root, ""))
 			return nil
 		}
 		fmt.Fprintf(a.Stdout, "共 %d 个规范文件\n\n", len(res.Entries))

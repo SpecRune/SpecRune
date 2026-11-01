@@ -7,15 +7,15 @@ import (
 	"sort"
 	"strings"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // dispatch.go 实现 `specrune dispatch`（req:injection-chain#research-package-priority）：为一次 research
 // 派发落底单——core 记「塞给调查员什么」，与 req:cli-commands#option-registration-background 登记表（调查员自报
 // 「翻了什么」）构成两本账。
 
-// dispatchSlugRe 与 trellis 层同款（req:injection-chain#research-package-priority）：CLI 侧先报用法错（退出码 2），
-// trellis 层的校验是写穿防御，两侧同集不同责。
+// dispatchSlugRe 与 specrune 层同款（req:injection-chain#research-package-priority）：CLI 侧先报用法错（退出码 2），
+// specrune 层的校验是写穿防御，两侧同集不同责。
 var dispatchSlugRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 func (a *App) cmdDispatch(args []string) error {
@@ -51,7 +51,7 @@ func (a *App) cmdDispatch(args []string) error {
 			return err
 		}
 	} else if taskRef == "" {
-		active := trellis.ResolveActiveTask(root, contextKey)
+		active := specrune.ResolveActiveTask(root, contextKey)
 		taskRef = active.TaskRef
 	}
 	// 无任务是用法错而不是环境错：底单的价值在于与任务 research/ 对账，
@@ -59,7 +59,7 @@ func (a *App) cmdDispatch(args []string) error {
 	if taskRef == "" {
 		return usagef("没有活跃任务，无法落派发底单。\n  先 specrune task start <task> 绑定任务，或用 --task <ref> 显式指定。")
 	}
-	rec, derr := trellis.Dispatch(root, taskRef, slug, splitPackageFlag(flags.flag("package")))
+	rec, derr := specrune.Dispatch(root, taskRef, slug, splitPackageFlag(flags.flag("package")))
 	if derr != nil {
 		return derr
 	}
@@ -81,7 +81,7 @@ func codexDispatchTask(root, platform, contextKey, target string) (string, error
 	if platform != "codex" || !strings.HasPrefix(contextKey, "codex_") || contextKey == "codex_" {
 		return fail("需要可确认的 Codex 会话身份（--context-key codex_<id> 或当前 Codex 原生身份）")
 	}
-	active := trellis.ResolveActiveTask(root, contextKey)
+	active := specrune.ResolveActiveTask(root, contextKey)
 	current = active.TaskRef
 	if strings.TrimSpace(target) == "" {
 		target = current
@@ -107,7 +107,7 @@ func codexDispatchTask(root, platform, contextKey, target string) (string, error
 }
 
 func dispatchTaskDirectory(root, ref string) (string, os.FileInfo, error) {
-	dir, err := trellis.ResolveTaskDir(ref, root)
+	dir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		return "", nil, err
 	}
@@ -118,7 +118,7 @@ func dispatchTaskDirectory(root, ref string) (string, os.FileInfo, error) {
 	if !info.IsDir() {
 		return "", nil, fmt.Errorf("不是任务目录：%s", dir)
 	}
-	task, err := trellis.LoadTask(dir)
+	task, err := specrune.LoadTask(dir)
 	if err != nil {
 		return "", nil, err
 	}
@@ -155,11 +155,11 @@ func splitPackageFlag(v string) []string {
 // 包路径前缀统计未交付导航的分布，人读就看这一行；逐条明细在底单
 // JSON 与快照里，机器可查。非 spec 包的落单（路径打错等）按 basename
 // 计入 other。
-func dropSummary(dropped []trellis.DispatchDrop) string {
+func dropSummary(dropped []specrune.DispatchDrop) string {
 	if len(dropped) == 0 {
 		return "无裁剪"
 	}
-	const prefix = trellis.DirWorkflow + "/" + trellis.DirSpec + "/"
+	const prefix = specrune.DirWorkflow + "/" + specrune.DirSpec + "/"
 	var other int
 	counts := map[string]int{}
 	var order []string
@@ -188,7 +188,7 @@ func dropSummary(dropped []trellis.DispatchDrop) string {
 		parts = append(parts, fmt.Sprintf("其他 %d", other))
 	}
 	label := "仅索引行"
-	if dropped[0].Kind == trellis.EntryKindNavigation {
+	if dropped[0].Kind == specrune.EntryKindNavigation {
 		label = "导航未交付"
 	}
 	return fmt.Sprintf("%s %d 条: %s", label, len(dropped), strings.Join(parts, "/"))

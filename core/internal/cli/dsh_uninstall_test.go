@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // 10-16 ScrubDshProfile 接线的 CLI 层验收：临时目录 init --dsh 装好两端
 // （仓库内 .dsh/ + 家目录 profile managed 块），走完整 uninstall 流程后
 // profile 受管块被擦除、块外用户内容逐字保留、仓库内平台目录移除。
 //
-// HOME 必须换掉（同 trellis 侧 newDshTestEnv 的理由）：本用例跑在 DSH 宿主
+// HOME 必须换掉（同 specrune 侧 newDshTestEnv 的理由）：本用例跑在 DSH 宿主
 // 内时真实 ~/.dsh 就在环境里，不隔离等于对真实 profile 做卸载演练。
 func TestUninstallScrubsDshProfile(t *testing.T) {
 	home := t.TempDir()
@@ -24,7 +24,7 @@ func TestUninstallScrubsDshProfile(t *testing.T) {
 	// 实际的根，下面按 HOME/.dsh 断言的路径全部扑空。
 	t.Setenv("DSH_HOME", "")
 	app, root := newInitApp(t)
-	t.Setenv("TRELLIS_ALLOW_DIRTY_UNINSTALL", "1")
+	t.Setenv(envAllowDirtyUninstall, "1")
 
 	if err := app.cmdInit([]string{"--dsh"}); err != nil {
 		t.Fatalf("cmdInit --dsh: %v", err)
@@ -60,7 +60,7 @@ func TestUninstallScrubsDshProfile(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".dsh")); !os.IsNotExist(err) {
 		t.Fatal("仓库内 .dsh/ 应随 uninstall 移除")
 	}
-	if _, err := os.Stat(filepath.Join(root, trellis.DirWorkflow)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, specrune.DirWorkflow)); !os.IsNotExist(err) {
 		t.Fatal(".specrune/ 应随 uninstall 移除")
 	}
 	if !strings.Contains(out.String(), "已擦除家目录受管块") {

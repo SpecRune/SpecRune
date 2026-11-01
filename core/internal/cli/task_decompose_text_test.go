@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // errTextOf 跑一遍命令，返回 stderr 文本与退出码。
@@ -108,7 +108,7 @@ func TestFinishParentGateRefusalText(t *testing.T) {
 		t.Errorf("拒绝文案应列出未完成的子任务 %s:\n%s", child, msg)
 	}
 	_ = root
-	_ = trellis.StatusPlanning
+	_ = specrune.StatusPlanning
 }
 
 // TestFinishParentForceIsVisible 钉住 --force 越过时**文本路径**也留痕。

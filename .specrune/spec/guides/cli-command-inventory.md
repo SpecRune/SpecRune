@@ -52,7 +52,7 @@ type silentExit struct{ code int }
 ```
 
 `internal/cli` 的非测试代码里没有任何 `os/exec`。外部命令只有 git，经
-`trellis.RunGit` / `RunGitFull` 封装；`hook-serve` 自己也不 spawn——它是被宿主
+`specrune.RunGit` / `RunGitFull` 封装；`hook-serve` 自己也不 spawn——它是被宿主
 popen 的那个子进程（见 [ipc-protocol.md](../backend/ipc-protocol.md)）。
 
 ---
@@ -220,7 +220,7 @@ req:backend/injection-chain#modes-and-blocks）。
 扩展按「读一行解析一行」消费。
 
 总预算默认取 `context_injection.max_total_bytes`，单次派发可用 `--budget <bytes>` 覆盖
-（`core/internal/trellis/context.go` 的 `CompileParams.Budget`）。触顶或因此丢条目时，
+（`core/internal/specrune/context.go` 的 `CompileParams.Budget`）。触顶或因此丢条目时，
 `App.cmdContextCompile` 把诊断写 **stderr**（字节数 / 预算 / 丢弃条数 / 处置提示），
 **不**扩 stdout 的 JSON 键——机器契约与人类诊断分流，退出码不受告警影响。
 

@@ -91,13 +91,13 @@ var ErrCanceled        = errors.New("交互已取消")              // ui/prompt
 ```
 
 仅包内使用的错误用非导出形式：`core/internal/mem/filter.go` 的 `errURI`、
-`core/internal/trellis/active.go` 的 `errNoSessionIdentity`。`core/internal/trellis/active.go` 的 `ErrNoTaskRecord` 的
-`ErrNoTaskRecord` **导出但属 trellis 内部约定**，不构成跨包 API。按平台分文件时，
+`core/internal/specrune/active.go` 的 `errNoSessionIdentity`。`core/internal/specrune/active.go` 的 `ErrNoTaskRecord` 的
+`ErrNoTaskRecord` **导出但属 specrune 内部约定**，不构成跨包 API。按平台分文件时，
 不支持的平台返回明确的「不支持」错误，**不静默成功**。
 
 **退役记录**（文件已删，不要再引用）：`ErrUnauthorized`（访问令牌，出自已删的
 JSON-RPC 注册表）、`ErrNotInitialized`（运行时目录探测）、`ErrUnsafeName`
-（`trellis/paths.go`，实测不存在）、`errAutostartUnsupported`（platform 包，已整包删除）。
+（`specrune/paths.go`，实测不存在）、`errAutostartUnsupported`（platform 包，已整包删除）。
 
 ---
 

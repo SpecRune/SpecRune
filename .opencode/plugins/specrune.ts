@@ -394,7 +394,7 @@ function stashPrompt(sessionID: string, text: string | undefined): void {
 //
 // 刻意不加在 `<workflow-state>` 面包屑上：那是 workflow 块自己的格式，哨兵会让两处的
 // 存在性判定互相干扰（同 workflow.go）。
-const INJECTION_SENTINEL = "<!-- trellis-hook-injected -->";
+const INJECTION_SENTINEL = "<!-- specrune-hook-injected -->";
 
 // 易变段**不做**逐轮去重，且这是刻意的——不要照抄 pi 侧的 `lastTurn`。
 //

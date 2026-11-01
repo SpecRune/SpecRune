@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"specrune/internal/ipc"
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // 本文件锁住 `specrune context compile` 的 stdout 契约（req:injection-chain#subagent-dispatch）：
@@ -89,7 +89,7 @@ func TestContextCompileResearchWithoutTask(t *testing.T) {
 	// 快照必须真的落盘且 id 对得上：这是「看板看到的」与「编译产出的」
 	// 是同一份的可观测性根基（req:injection-chain#injection-snapshot）。
 	found := false
-	for _, meta := range trellis.ListSnapshots(root) {
+	for _, meta := range specrune.ListSnapshots(root) {
 		if meta.ID == snapshotID {
 			found = true
 			break
@@ -239,9 +239,9 @@ func seedBudgetFixture(t *testing.T, root, taskDirName string) {
 
 // loadCompileSnapshot 按 snapshotId 读回落盘记录：--budget 是否真的传到了
 // CompileParams.Budget，只有快照的 limits 能证明——只看 context 变短可能是巧合。
-func loadCompileSnapshot(t *testing.T, root, snapshotID string) *trellis.SnapshotRecord {
+func loadCompileSnapshot(t *testing.T, root, snapshotID string) *specrune.SnapshotRecord {
 	t.Helper()
-	rec, err := trellis.LoadSnapshot(root, snapshotID)
+	rec, err := specrune.LoadSnapshot(root, snapshotID)
 	if err != nil {
 		t.Fatalf("读取快照 %s 失败: %v", snapshotID, err)
 	}
@@ -282,8 +282,8 @@ func TestContextCompileDefaultBudgetUnchanged(t *testing.T) {
 	_, parsed := runCompile(t, app, "--role", "implement", "--task", dirName)
 	_, _, context, snapshotID := requireKeys(t, parsed)
 	rec := loadCompileSnapshot(t, root, snapshotID)
-	if got := rec.Limits["maxTotalBytes"]; got != trellis.DefaultContextInjectionMaxTotalBytes {
-		t.Fatalf("默认预算被改动：maxTotalBytes=%d，期望 %d", got, trellis.DefaultContextInjectionMaxTotalBytes)
+	if got := rec.Limits["maxTotalBytes"]; got != specrune.DefaultContextInjectionMaxTotalBytes {
+		t.Fatalf("默认预算被改动：maxTotalBytes=%d，期望 %d", got, specrune.DefaultContextInjectionMaxTotalBytes)
 	}
 	// 默认预算下三条规范全收、零丢弃：这是「默认值没变小」的行为侧证据。
 	if len(rec.Dropped) != 0 {

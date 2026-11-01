@@ -123,11 +123,11 @@ docs/                      对外文档
 .agents/ .pi/ .opencode/ .claude/ .codex/   init 装配的宿主资产（DSH 装在 ~/.dsh/）
 ```
 
-## 与上游 Trellis 的关系
+## 与上游的关系
 
-对标 [mindfold-ai/Trellis](https://github.com/mindfold-ai/Trellis)（AGPL-3.0）。因 fork 会带来传染性开源义务，本项目采用 **clean-room 重写**：只借鉴公开理念与目录约定，不复制其代码与模板。逐项对比见 [docs/功能对比-与上游Trellis.md](docs/功能对比-与上游Trellis.md)。
+对标上游项目（AGPL-3.0）。因 fork 会带来传染性开源义务，本项目采用 **clean-room 重写**：只借鉴公开理念与目录约定，不复制其代码与模板。
 
-存量 Trellis 项目用 `specrune import` 迁移（先备份，`--restore` 可回退）。
+存量旧项目用 `specrune import` 迁移（先备份，`--restore` 可回退）。
 
 ## 开发
 

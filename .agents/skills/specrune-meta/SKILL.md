@@ -54,7 +54,7 @@ the extension surface.
 
 ## Do not
 
-- Do not modify a global npm install or the upstream Trellis source; extend the
+- Do not modify a global npm install or the upstream source; extend the
   local files.
 - Do not overwrite user-modified local files without checking the manifest
   first.
