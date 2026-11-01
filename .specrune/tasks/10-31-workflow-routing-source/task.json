@@ -19,7 +19,8 @@
   "pr_url": null,
   "subtasks": [],
   "children": [
-    "10-31-workflow-runtime-source"
+    "10-31-workflow-runtime-source",
+    "10-31-workflow-entry-drift-guard"
   ],
   "parent": "10-31-architecture-workflow-optimization",
   "relatedFiles": [],
