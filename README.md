@@ -132,10 +132,15 @@ docs/                      对外文档
 ## 开发
 
 ```bash
+(cd core && go test ./... -short -count=1)  # 日常快速反馈，跳过重型进程级回归
+(cd core && go test ./... -count=1)        # 完整验证，包含 E2E、进程级与超时回归
 task test      # core/ 全量测试（含规格引用闸门）
 task lint      # go fix + golangci-lint
 task release   # 交叉编译 6 平台产物
 ```
+
+日常开发可使用短测试路径；发布或提交前使用不带 `-short` 的完整命令，确保
+跨进程 E2E、Git 孤儿管道和超时回归仍然执行。
 
 CI（`task test` + npm 打包/发布单测 + `task lint` + `task build`）跑在每个 PR 上；推 `v*` tag 触发发布流水线。
 
