@@ -1,0 +1,4 @@
+{"file":".specrune/spec/task-workflow.md","reason":"检查任务工作流锚点、引用和现行规则未丢失"}
+{"file":".specrune/spec/injection-chain.md","reason":"检查注入链引用和当前 transport 边界"}
+{"file":".specrune/spec/injection-runtime.md","reason":"检查运行时契约、引用和退役路径边界"}
+{"file":".specrune/spec/architecture.md","reason":"检查组件边界、数据契约和退役指针"}
