@@ -29,20 +29,13 @@ cat .specrune/spec/guides/index.md
 Read indexes only for areas the work will touch; the index points at the
 guidelines, and `.specrune/workflow.md` holds the full flow (read on demand).
 
-## Step 3: Decide the next action
+## Step 3: Follow the project workflow
 
-- **No task bound** — answer simple questions directly. For work with
-  requirements worth writing down, ask before creating a task:
-  ```bash
-  specrune task create "<title>" --slug <ascii-slug> --description "<what it delivers>"
-  ```
-- **`planning`, no `prd.md`** — load `specrune-brainstorm` and run requirement
-  exploration.
-- **`planning`, `prd.md` exists** — lightweight tasks can be PRD-only; complex
-  ones also need `design.md` + `implement.md`. Curate the manifests, then
-  activate after the user confirms: `specrune task start <task>`.
-- **Any task bound** — load the `specrune-next` skill, which holds the
-  single authoritative routing table. Do not re-derive the next step here.
+`.specrune/workflow.md` is the only routing authority. Read its phase index,
+the current breadcrumb, and the relevant step before choosing an action. Do not
+assume a particular status set, phase count, step number, or native/tdd route.
+For a bound task, load `specrune-next`; it explains how to use the project's
+workflow rather than copying a route table into this command.
 
 ## Skill routing
 

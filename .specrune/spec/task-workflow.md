@@ -4,47 +4,11 @@
 
 ### 背景 {#validate-workflow-background}
 
-父任务 C5 的台账写「`ValidateWorkflow` 补上注释宣称的不变量」。实施时读一手代码，
-发现台账描述低估了问题：**注释宣称的不变量根本没有实现**，不是「实现得不完整」。
-
-`internal/trellis/workflow.go` 的 `ValidateWorkflow` 函数注释写着「校验的是上游用测试
-钉死的那条不变量：每个 `[required · once]` 步骤都必须在其所属阶段的面包屑块里被
-提到——面包屑是唯一的逐轮通道，没提到的必做步骤会被 AI 静默跳过」。函数体里却
-**没有任何一行代码**解析 `[required]` 标记或比对步骤与面包屑块。实际只做 4 项结构
-检查：`## Phase Index` 存在、有 `[workflow-state:*]` 块、有 `#### 1.0`、块非空。
-
-**注释说谎比没有注释更糟**：它让读者以为这条不变量有人守着，于是新加 `[required]`
-步骤时不再考虑逐轮通道能否驱动到它。req:consistency#breadcrumb-routing 把面包屑变成真正的路由层之后，这条不变量
-从「锦上添花」变成了「C4 成果的守护」，缺口此时才要紧。
-
-三处与现实不符的描述：
-
-| # | 描述 | 事实 |
-|---|---|---|
-| D1 | 注释首句「供控制台展示」 | HTTP API 已随 v0.4.0 删除，仓库内无 `console` 代码。唯一调用方是 `ValidateProject` → `specrune task validate` |
-| D2 | 注释宣称校验 required 步骤可达性 | 完全未实现 |
-| D3 | 台账：「检查 `#### 1.0` 硬编码单模板编号」 | **更正**：两份模板都有 `#### 1.0 Create task`，Phase 1 起点编号一致，不构成 req:consistency#workflow-surface-consistency 那类跨模板冲突。它只是对具体编号的脆弱假设 |
-
-`ValidateWorkflow` / `ValidateProject` 目前**零测试覆盖**。req:consistency#breadcrumb-routing/req:consistency#workflow-surface-consistency 新写的
-`workflow_consistency_test.go` 断言的是**模板正文**满足标准，从不调用校验器——
-「校验器自己没被校验过」。
-
-**这条不变量的字面表述直接实现会产生假阳性。** 实测两份模板：`#### 1.0 Create task`
-标记为 `[required · once]`，但它**结构上不可能**出现在 `planning` 块里——执行它时任务
-还不存在，逐轮通道给的是 `no_task` 块（那里才有 `specrune task create`）。任何
-「required 步骤必须出现在其阶段块内」的检查都会把 `1.0` 报成缺陷，且对两份模板都报。
-
-这正是「注释里的不变量未经实现检验」的下场：它听起来合理，实际自相矛盾。**注释里的
-断言必须先验证再写进代码**——与 req:consistency#workflow-surface-background 那条教训同源。
+历史背景与调查记录见任务 `10-31-workflow-routing-source`；本块只保留可执行不变量、边界和守护。
 
 ### 裁决记录 {#validate-workflow-decision}
 
-| # | 决策点 | 选定 | 否决项与代价 |
-|---|---|---|---|
-| 1 | 这条不变量怎么表述 | **A：每个 `[required]` 步骤必须被某块提到，且该块对应状态与步骤所属阶段一致；建任务步豁免** | B（只管 `required · once`）：字面照抄注释，但 repeatable 步骤同样是必做的，漏检。C（删掉宣称）：零风险零成本，但放弃一条对 req:consistency#breadcrumb-routing 成果真正有价值的守护 |
-| 2 | 建任务步怎么豁免 | **按内容豁免**（步骤正文含建任务命令），不按编号 | 按编号豁免（`1.0`）：换模板或重编 Phase 1 编号即失效——req:consistency#workflow-surface-consistency 已证明硬编码编号是缺陷源头 |
-| 3 | 阶段↔状态映射怎么表达 | **按步骤编号的首位数字取阶段**，状态集合随模板实际存在的块取交集 | 写死「Phase 1 ↔ planning」全表：tdd 没有 `planning-inline` 等变体时会产生误报 |
-| 4 | `#### 1.0` 那项检查 | **保留不动**，在注释里写明它假设的是「Phase 1 起点为 `1.0`」 | 改成「Phase 1 至少有一个步骤」：多改一处解析逻辑，收益仅是让一条当前正确的检查更宽容 |
+裁决已落实于下方契约；完整取舍见任务 `10-31-workflow-routing-source`，不在现行规格重复。
 
 ### 契约 {#validate-workflow-contract}
 
@@ -137,45 +101,11 @@ Phase 3 编号，按编号豁免等于给同一种错误再开一个口子。
 
 ### 背景 {#start-revives-background}
 
-父任务 `10-05-closed-loop-fixes` 的 N10。捡回一个被放弃的任务，此前需要两条命令的
-特定组合，而那个组合**没人记得住**。
-
-组合之所以必需，是两处实现各缺一半：
-
-| # | 缺口 | 位置 |
-|---|---|---|
-| D1 | `recordStartState` 只翻一个状态（`planning`），`canceled` 落不进分支 → **绑了指针但状态仍是 `canceled`** | `internal/trellis/store.go` |
-| D2 | `FinishTask` 对 `canceled` 直接报错「已被标为 canceled，不是『做完了』」 | `internal/trellis/store.go` |
-
-于是 `task start` 打在 canceled 任务上会绑上指针却不翻状态，随后 `task finish` 被 D2
-挡死——`start` → 干活 → `finish` 这条自然路径被封死。这就是总账记的「主动有害」。
-
-**只补 `set-status in_progress` 也不够**：翻成 `in_progress` 不触发解绑，但它**只改
-状态不绑指针**，而面包屑状态是从指针读出来的（`DeriveWorkflowStatus`），结果仍是
-`no_task`。两条命令各解决一半，缺一不可。
-
-**翻转不等于销毁取消记录。** req:task-lifecycle#task-cancel-and-setmeta 立 `canceled` 时刻意要保的是「这个任务被放弃过」
-这条信息；直接翻状态会覆盖它。上下文因此分四层，第 4 层**无任何记录机制**：
-
-| 层 | 存在哪 | cancel 时 | 翻回后 |
-|---|---|---|---|
-| 会话指针 | `.runtime/sessions/*.json` | 被清 | ✅ `task start` 本就绑 |
-| MY TASKS 清单 | 逐轮注入 | 消失 | ✅ 翻回即自动回来 |
-| 任务产物文件 | `prd.md` / jsonl / `research/` | **从不删** | ✅ 一直在 |
-| **Phase 内进度** | **无字段** | 无记录 | ❌ 恢复不了 |
-
-`notes` 是唯一现成的追加式载体：`appendNote` 只往后追加、已有内容逐字节保留。
-
-**两份模板的 `canceled` 块此时会主动有害**：它们写着「需要两条命令，任一顺序」并列出
-两条命令，R1 落地后那段指引把用户领去执行一条多余的命令。
+历史缺口与两命令事故记录见任务 `10-05-closed-loop-fixes`；现行行为以本块契约为准。
 
 ### 裁决记录 {#start-revives-decision}
 
-| # | 决策点 | 选定 | 否决项与代价 |
-|---|---|---|---|
-| 1 | 用什么方式捡回 | **B：`task start` 直接翻状态 + 自动追加一条 `notes` 留痕** | A（仅翻状态、不留痕）：代码更小，但 `notes` 是唯一现成的追加式载体，翻状态就覆盖了 req:task-lifecycle#task-cancel-and-setmeta 想保的那条记录——「放弃过、又捡回来了」这条历史会丢 |
-| 2 | 进度怎么恢复 | **不自动推断，改为提示用 `--note` 说明** | 自动猜测：必然不准，且不准时不报错——这正是 req:consistency#workflow-surface-consistency 修掉的 D3 那类缺陷。少了这条提示 B 会退化成 A：能走，但静默走错 |
-| 3 | 是否改 `FinishTask` 对 `canceled` 的拒绝 | **不改** | 取消后不做 finish 仍然是对的。本节只解决「捡回」，不解决「假装做完」 |
+裁决已落实于下方契约；完整取舍见任务 `10-05-closed-loop-fixes`，不在现行规格重复。
 
 ### 契约 {#start-revives-contract}
 

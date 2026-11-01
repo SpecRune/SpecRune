@@ -396,65 +396,12 @@ func recapFencedBlock(t *testing.T, body string, headingAt int) string {
 	return ""
 }
 
-// assertNextRouteRows 逐行校验 next 路由表的两个终态分支。
-//
-// 不能对整份文件取一次下标：第 36 行（`completed` / `done`）含
-// `specrune task archive`，而第 35 行（`in_progress, check passed`）只写裸词
-// `archive`。全文下标会把第 35 行的反转藏进第 36 行后面，实测变异后仍绿。
-// 因此按 `|` 行切分，每个终态行内单独判序。
-func assertNextRouteRows(t *testing.T, body string) {
-	t.Helper()
-	// 行内命令名：record 可省写为裸词，archive 同样是裸词或 `task archive`。
-	sawRow := map[string]bool{}
-	for line := range strings.SplitSeq(body, "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "|") {
-			continue
-		}
-		var key, want string
-		switch {
-		case strings.Contains(line, "| `in_progress`, check passed |"):
-			key, want = "in_progress, check passed", "archive"
-		case strings.Contains(line, "| `completed` / `done` |"):
-			key, want = "completed / done", "`specrune task archive <task>`"
-		default:
-			continue
-		}
-		sawRow[key] = true
-		record := firstIndex(line, "specrune session record", "session record")
-		archive := firstIndex(line, "specrune task archive", want, "archive")
-		if record < 0 {
-			t.Errorf("路由表 %q 行没有 session record（归档前的记录步骤被漏掉）：\n%s", key, line)
-			continue
-		}
-		if archive < 0 {
-			t.Errorf("路由表 %q 行找不到 task archive（record=%d）：\n%s", key, record, line)
-			continue
-		}
-		if record > archive {
-			t.Errorf("路由表 %q 行把归档排在记录之前：archive@%d 早于 record@%d。\n"+
-				"归档清掉指向该任务的会话指针，记录写入时已解析不到活跃任务，"+
-				"落盘的 `task:` 恒为空且命令仍退出码 0。", key, archive, record)
-		}
-	}
-	for _, key := range []string{"in_progress, check passed", "completed / done"} {
-		if !sawRow[key] {
-			t.Errorf("路由表缺终态分支 %q——表被改过，本守护的样本随之空转", key)
-		}
-	}
-}
-
 // TestRecapOrderAcrossSurfaces：收尾顺序在全部受管文本里一致（req:consistency#workflow-surface-consistency）。
 //
 // 覆盖四类表面：finish-work 三份（回归）、next 技能与它的 .agents 副本、
 // 项目 spec 的收尾段落、init 生成的 joiner PRD。check 技能走另一分支——
 // 它只把读者交回 finish-work，不列顺序，不该被逼着抄一遍命令序列。
 func TestRecapOrderAcrossSurfaces(t *testing.T) {
-	t.Run("next 技能", func(t *testing.T) {
-		assertNextRouteRows(t, skillAsset(t, "specrune-next"))
-	})
-	t.Run("next .agents 副本", func(t *testing.T) {
-		assertNextRouteRows(t, optionalSample(t, ".agents", "skills", "specrune-next", "SKILL.md"))
-	})
 	t.Run("quality-guidelines", func(t *testing.T) {
 		body := requireSample(t, ".specrune", "spec", "guides", "quality-guidelines.md")
 		// 定位「**顺序**」这一条：它给出 record → archive 的提交序，是该段唯一的顺序声明。
@@ -548,30 +495,57 @@ func TestNextExplainsWhyNumbersAreAbsent(t *testing.T) {
 	}
 }
 
-// nextTableMarker 是九行状态表的标志行：只该出现在技能里。
-const nextTableMarker = "`planning`, no `prd.md`"
-
-// TestNextRoutingTableLivesOnlyInSkill：路由表只许定义一次。
+// TestSharedEntriesAreWorkflowOnly：入口只负责加载项目 workflow，不携带本仓库的路由表。
 //
-// 两处各写一份的失效形态是「改一处忘另一处」——模型自动加载的文档与用户敲的
-// 命令说两套话，而没有任何测试会红。命令侧退化为指路后，这里把「表不许回到
-// 命令侧」钉住：命令正文一旦重新出现标志行，说明有人复制了第二份。
-func TestNextRoutingTableLivesOnlyInSkill(t *testing.T) {
-	skill := skillAsset(t, "specrune-next")
-	if !strings.Contains(skill, nextTableMarker) {
-		t.Errorf("specrune-next 技能缺路由表标志行 %q——权威被清空了", nextTableMarker)
+// 入口资产会被复制到外部项目；如果这里重新出现 native/tdd 的状态表，用户修改
+// workflow.md 后仍会被旧规则路由。固定步骤绑定是另一个同样危险的形态：不存在的
+// step 会被 CLI 静默接受。
+func TestSharedEntriesAreWorkflowOnly(t *testing.T) {
+	for _, name := range []string{"start", "next"} {
+		t.Run(name, func(t *testing.T) {
+			body := commandAsset(t, name)
+			assertGenericEntry(t, name, body)
+		})
 	}
-	cmd := commandAsset(t, "next")
-	if strings.Contains(cmd, nextTableMarker) {
-		t.Errorf("next.md 重新含路由表标志行 %q：路由表只许在 specrune-next 技能里定义一份，命令侧写指路句：\n%s",
-			nextTableMarker, cmd)
+	assertGenericEntry(t, "specrune-next skill", skillAsset(t, "specrune-next"))
+}
+
+func assertGenericEntry(t *testing.T, name, body string) {
+	t.Helper()
+	if !hasNorm(body, ".specrune/workflow.md") {
+		t.Errorf("%s 未指向项目 workflow.md：\n%s", name, body)
 	}
-	if !hasNorm(cmd, "load that skill") {
-		t.Errorf("next.md 未告知加载 specrune-next 技能（不写「运行 /specrune-next」——模型不能执行命令）：\n%s", cmd)
+	if strings.Contains(body, "| `planning`, no `prd.md` |") ||
+		strings.Contains(body, "| `in_progress`, not started |") {
+		t.Errorf("%s 携带固定状态路由表：\n%s", name, body)
 	}
-	if !hasNorm(cmd, "specrune context --mode phase") {
-		t.Errorf("next.md 丢了取号指引（编号因模板而异，从 per-turn breadcrumb 或 workflow.md 取）：\n%s", cmd)
+	if regexp.MustCompile(`→\s*step \*\*\d+\.\d+\*\*`).MatchString(body) {
+		t.Errorf("%s 携带固定 step 绑定：\n%s", name, body)
 	}
+}
+
+// TestSharedEntryGuardCatchesRealDrift：真实缺陷反例。
+// 把 native 入口的路由表或固定 step 绑定抄回共享入口时，守护必须变红，不能只测
+// 当前样本文本而永远通过。
+func TestSharedEntryGuardCatchesRealDrift(t *testing.T) {
+	for _, bad := range []string{
+		".specrune/workflow.md\n| `planning`, no `prd.md` | requirement exploration |",
+		".specrune/workflow.md\n→ step **3.3**",
+	} {
+		if sharedEntryDrift(bad) == "" {
+			t.Errorf("缺陷反例未被识别：%q", bad)
+		}
+	}
+}
+
+func sharedEntryDrift(body string) string {
+	if strings.Contains(body, "| `planning`, no `prd.md` |") {
+		return "fixed state route"
+	}
+	if regexp.MustCompile(`→\s*step \*\*\d+\.\d+\*\*`).MatchString(body) {
+		return "fixed step binding"
+	}
+	return ""
 }
 
 // TestLiveSurfacesDropContinueName 是 10-28 更名的回归断言：活资产与安装副本里
@@ -666,26 +640,6 @@ func TestSharedCommandsCiteOnlyRealStepNumbering(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestTerminalStatusesHaveRoutingBranches：req:consistency#workflow-surface-contract R5。
-//
-// `done` / `canceled` 是合法 status，此前在 start 与 next 的路由表里
-// 全无分支，落零信息兜底。next 的路由表住在技能里（10-20 之后）；
-// start 的正文已把路由权威整体交给该技能（10-24 删除 specrune-start 技能后
-// 两者不再重复），终态断言只对权威一份跑。
-func TestTerminalStatusesHaveRoutingBranches(t *testing.T) {
-	body := skillAsset(t, "specrune-next")
-	for _, status := range []string{"canceled", "done"} {
-		if !strings.Contains(body, status) {
-			t.Errorf("specrune-next 的路由表缺 %s 分支", status)
-		}
-	}
-	// done 已并入 completed，路由上两者同归——只写 done 会让人以为
-	// 它是另一条路径。
-	if !strings.Contains(body, "completed") {
-		t.Error("specrune-next 未提 completed（done 应与它同归）")
 	}
 }
 

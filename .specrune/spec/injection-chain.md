@@ -48,10 +48,10 @@ always: false             # 是否无条件注入（可选，仅展示）
 1. **前缀逐字节稳定**：注入到 systemPrompt 的内容必须逐字节稳定，否则 provider 的 prefix cache 会从 byte 0 失效。稳定内容（身份/包/路径）写进宿主的结构化 prompt 段——Pi 侧即 `before_agent_start` 事件的 `systemPromptOptions.sections`，由宿主按段名 diff 后只向 transcript 追补 delta，逐字节稳定由宿主保证；返回 `systemPrompt` 是「整体替换该 run 的 prompt」的重手段，只在宿主无 sections 时退化使用。易变状态（git/任务进度/计数/时间戳）一律走 append-only 消息，禁止进入 systemPrompt。会话上下文按此拆成两半：`session.context --mode stable` 供稳定段，`--mode volatile` 供逐轮增量。
 2. **注入幂等**：注入块用哨兵标记包裹，重复注入可被识别去重，且需在 compaction 后依然存活。主会话的两条注入（稳定段与逐轮消息）同样以哨兵起头，不只子代理 prompt。
 3. ~~**每轮禁止创建进程**：上下文获取必须走**已建立的**常驻子进程（stdio 帧管道一次往返），**逐轮不得 spawn**~~ **已废弃（2026-09-28，req:architecture#bridge-no-cache）**：常驻的前提被实测推翻（缓存 TTL 1s 而轮次间隔秒到分钟，永远命中不了），**进程形态以 req:architecture#bridge-no-cache 为准——每次调用现开进程**，不再是「已建立的」子进程。（上游用 Python 逐轮 spawn 并靠 1500ms 缓存打补丁）。单次往返需设硬超时，超时即降级，不得阻塞推理循环。传输层由「本地套接字一次往返」改为**宿主与~~常驻~~ `specrune hook-serve` 子进程之间的 stdio 帧管道**（req:architecture#injection-bridge-process-shape）。
-   - **超时必须用真正的 I/O deadline 实现，不能只靠 `context` + 协程竞速（2026-09-27 复核：本条继续有效，只换载体）。** 被放弃的 `Read` 仍会阻塞在系统调用上直到对端有数据或流关闭，**那个 goroutine 会一直挂着并占住一条管道**——竞速写法只是让调用方提前返回，并没有真正取消 I/O。**载体变更**：原表述点名 `net.Conn.SetDeadline` / `SetReadDeadline`（AF_UNIX 套接字专用）；stdio 管道侧对应 `*os.File.SetReadDeadline` / `SetWriteDeadline`（Go 1.20+ 起 `os.File` 提供，对 pollable 的管道 fd 生效）。**「取消是真实的」这个理由原样成立**，超时后同样必须**销毁并重起子进程**，而不是在坏流上继续猜（既有口径见 `cli/hookserve.go`：出现不可恢复的解帧错误即结束服务，让宿主重起新桥）。~~约定：单次取上下文 200ms deadline。~~ → 按方法分档（req:injection-chain#budget-tier-contract / req:architecture#bridge-budget-tiers）。
+    - **超时必须真正终止本次调用，不能只靠 `context` + 协程竞速。** per-call 桥超时后结束当前 `hook-serve` 子进程；宿主侧也必须杀掉未响应的子进程并降级，不能在坏流上继续读。预算按方法分档（req:injection-chain#budget-tier-contract / req:architecture#bridge-budget-tiers），下一次调用自然创建新进程。
     > **v0.1.3 勘误（2026-09-27，req:injection-chain#injection-budget-tiers）**：上面「单次取上下文 200ms」这条约定**对 `session.context` 从未成立过**，该数字已由 req:injection-chain#injection-budget-tiers 取代为**按方法分档**（`session.context` 800ms，其余 200ms）。失效机制：`BuildSessionContext` 每次要跑 git（status / for-each-ref / log），本机实测净成本 **372ms**（常驻 `hook-serve` 进程内 11 次请求减去 1 次的启动成本，摊到单次），而 200ms 正是为它定的。两个宿主逐轮都套用这条 deadline，于是一直在超时——Pi 的稳定段/易变段因此每轮静默丢失，只有不跑 git 的 `workflow.state` 面包屑能到。本节其余内容（超时必须真正取消 I/O、不得靠 `context` 竞速）**继续有效**。~~两个宿主（Pi 的 hook-serve 桥、OpenCode 的套接字）~~ 的这处分叉随本次退役消失：**两个宿主共用同一座 stdio 桥**（req:architecture#injection-bridge-process-shape），此前「只有 Bun（OpenCode）能直连套接字、Node（Pi）不能」的分叉不再是设计变量。
-   - **两个宿主共用一座桥（2026-09-27 裁决）**：逐轮 `session.context`（stable / volatile）与 `workflow.state` 由宿主 spawn ~~常驻~~ `specrune hook-serve` 子进程，经 stdin/stdout 帧管道复用（~~一次建立、逐轮复用~~**每次调用现开进程**，超时销毁子进程后带熔断重起；**进程形态以 req:architecture#bridge-no-cache 为准**）。~~为何不用套接字：Pi 由 Node 启动，Node 在 Windows 上不支持 AF_UNIX（实测 EACCES），直连套接字只在 Bun 宿主（OpenCode）可行。~~ **这处分叉已消失**——stdio 管道在 Node 与 Bun 上行为一致，运行时差异不再是设计变量，Pi 侧原为绕开它而建的桥成为**两个宿主共同的唯一路径**。子代理的 `context.compile` 非逐轮（一次派发一次调用），仍走异步 CLI 并带进程内兜底。完整契约见 req:architecture#injection-bridge-percall。
-   - **机制前史（2026-09-27 补记，避免重复试错）**：这不是第一次撞墙。`36ccd9c` 曾引入 `pi-extension/`——一份 Node 直连 AF_UNIX 的 TS 扩展，其 README 已逐字记下「libuv 在部分 Windows 机器上直接报 `EACCES`，连 `net.createServer().listen({ path })` 都不行」；`114d35b` 因「无人加载的平行实现」将其整体删除，Pi 回落逐轮 CLI，这堵墙随之被遗忘。同批删掉的 `client.ts` 还带一个可注入的传输层（`RpcClientOptions.dial`，README 称「协议逻辑跟传输层无关，换成什么流都能用」）——即后来被反复提议的「通用传输层」，它建过、没人用、删了。两条结论：① Windows 上不要重提「Node 直连套接字」；② 通用传输层属 YAGNI，真正缺的是「一条在每个宿主运行时都真能用的传输」，而不是抽象。另：req:engineering#transport-af-unix-retired 已明确否决 Win32 命名管道（选 AF_UNIX 的收益就是「命名管道工作量归零」），若要重启该路线须先解释为何当年判它不值。
+    - **两个宿主共用一座桥**：逐轮 `session.context`（stable / volatile）与 `workflow.state` 均由宿主每次调用 `specrune hook-serve`，经 stdin/stdout 帧管道完成一次往返后退出；不复用常驻进程。子代理的 `context.compile` 非逐轮，仍走异步 CLI 直调进程内实现。完整契约见 req:architecture#injection-bridge-percall。
+    - 传输层只保留跨宿主均可用的 stdio 帧管道；已退役的 AF_UNIX、命名管道和通用传输层方案不属于当前实现，追溯见 `req:engineering#transport-af-unix-retired`。
    - **DSH 为第三座桥上宿主（2026-10-15）**：DSH 插件（2026-10-16 起住机器级 ~/.dsh/specrune/plugin.js，见 req:subagents#dsh-scope-assets）同样 spawn 逐轮
      `hook-serve` 帧管道，分档 deadline 与熔断复用同一套（与 Pi 侧逐字同源的
      HookBridge）。硬约束 1 的 DSH 实现形状：稳定段注册同步占位
@@ -110,23 +110,7 @@ specrune_subagent（扩展）
 
 ### 背景 {#budget-tier-background}
 
-req:injection-runtime#opencode-rpc-injection / req:injection-runtime#windows-shell-ticket 修好接线之后，逐轮注入仍只送进来面包屑，稳定段与易变段每轮静默超时。根因不是接线，是**预算与实现成本不匹配**：
-
-`req:injection-chain#injection-pipeline-hard-constraints` 定的「单次取上下文 200ms deadline」就是为 `session.context` 定的，而 `BuildSessionContext` 每次都要跑 git（`status` / `for-each-ref` / `log`）。本机实测：
-
-| 测法 | 结果 |
-|---|---|
-| `specrune context` 冷启动（含进程启动） | 523ms |
-| `specrune context` 热 | 447ms |
-| 常驻 `hook-serve` 内 11 次请求总耗时 | 4167ms |
-| 常驻 `hook-serve` 内 1 次请求总耗时 | 443ms |
-| **单次净成本**（(4167−443)/10） | **372ms** |
-
-即这条 deadline 从写下那天起就没成立过。两个宿主逐轮都套用它：~~Pi 走 `hook-serve` 桥、OpenCode 走套接字~~ **（测量时的形态；2026-09-27 起两个宿主共用同一座 stdio 桥，req:architecture#injection-bridge-process-shape）**，于是**两个宿主的稳定段与易变段都在每轮静默超时**，只有不跑 git 的 `workflow.state` 面包屑能送达。面包屑恰好含 no_task 引导（req:injection-runtime#rpc-injection-background），所以「无任务时零引导」那个最要命的症状被掩盖成「只有一点引导」。
-
-这也解释了为什么 req:injection-chain#injection-pipeline-hard-constraints 选了 200ms 却从没被质疑过：超时是静默的（req:architecture#daemon-lifecycle-retired 要求显式暴露，但那段代码路径当时还没有把失败说出来）。
-
-> **上表是新节的设计依据，不可删**（2026-09-27 注）：372ms 这个实测净成本直接决定了 req:architecture#bridge-budget-tiers 的 800ms 档位与 req:architecture#bridge-no-cache 缓存的必要性。**测量在常驻 `hook-serve` 子进程内完成这一事实本身就是「缓存要搬进子进程而非跨进程共享」的先例依据**。
+预算数字由历史实测校准；现行分档、缓存与守护见下方契约及 `architecture.md`，完整测量记录留在任务/会话。
 
 ### 契约 {#budget-tier-contract}
 
@@ -141,15 +125,16 @@ req:injection-runtime#opencode-rpc-injection / req:injection-runtime#windows-she
 
 > **2026-09-27 改写**：**预算分档的数字不变，但生效点从「两个 TS 侧各写一份常数」移到桥这一侧**（req:architecture#bridge-budget-tiers）——两个宿主即将共用同一个 `hook-serve`，预算只能有一个来源。TS 侧不再自带 deadline 常数，只保留「等不到响应就降级」的超时兜底。这顺带修掉一个活 bug：Pi 侧至今只用了单一 200ms 常数（`extension.ts` 的 `send()` 对所有方法统一使用），故 Pi 的 `session.context` 从未吃到过 800ms 档。
 
-**~~守护进程侧~~桥侧加会话上下文缓存**，让稳态不必付这 372ms：
+逐轮桥**不缓存上下文**：每次调用现开一个 `hook-serve` 子进程并在响应后退出，因此没有 TTL、哨兵失效、缓存上限或跨调用状态。每次调用都重新读取当前状态；桥不可用时只能按 req:architecture#bridge-degradation-contract 降级到宿主微缓存或跳过注入。
 
-- 键：`(CleanPath(repoRoot), contextKey)`，以 NUL 分隔（NUL 不可能出现在路径里，避免 `/repo` 清缓存时误清 `/repo-two`）。**继续有效**（req:architecture#bridge-no-cache 沿用）。
-- 失效两条路，缺一不可：
-  - ~~**事件失效（快路径）**：所有状态变更都经 `broadcastStateChanged` 收口（watcher 事件与任务写操作都在那里汇流），按仓库清空该仓库全部条目。~~ **已废弃**——`broadcastStateChanged`（9 个调用点）与 `daemon/watch.go`（fsnotify，226 行）随守护进程删除。**改写为哨兵文件 mtime 比对**（req:architecture#bridge-no-cache）：写操作在 `.specrune/.runtime/` 落一个带 mtime 的哨兵文件，桥每次请求 `os.Stat` 一次（约 0.1ms）比对。**为何更简单也更全**：现有 watcher 恰恰**看不见 CLI 写操作**（那正是它需要 broadcast 漏斗的原因），哨兵方案下 CLI 写操作天然被覆盖，**没有漏斗可漏**。
-  - **TTL 失效（兜底）**：1s。**继续有效**。理由不变：volatile 段含 GIT STATUS，**改源码文件不触发任何事件**，没有 TTL 的话「工作区有未提交改动」会一直停在缓存那一刻。1s 的取舍：一次模型调用内部可能触发多次 context 请求（工具循环），1s 足以收敛成一次 git；跨轮次（秒级）大多自然过期，保证「刚刚改了什么」不晚于一轮进上下文。
-- 条目上限 256，超限按插入序号淘汰最旧。**继续有效**（req:architecture#bridge-no-cache）；~~守护进程跨仓库常驻~~ → **桥只服务单个宿主，但缓存按仓库根分桶，单仓库下 N=1**（req:architecture#bridge-no-resident-state）。不封顶就是 req:engineering#risk-and-open-items「长跑后无界增长」的又一个实例。
-- **命中与未命中必须渲染出完全一致的结果**：两种路径共用同一个 `splitResult`，两份渲染逻辑分叉就等于缓存变成「有时新有时旧」。
-- 缓存是加速器：nil / 未命中 / 失效都只是退回「现算」，不影响正确性。
+### 性能账本 {#injection-performance-ledger}
+
+性能观测是进程内诊断数据，不进入默认 IPC 响应、stdout、快照格式或预算裁决。样本可记录方法、总耗时、启动、构建、渲染、快照、预算与结果；结果至少区分 `success`、`fallback` 和 `timeout`。
+
+- 观测失败不得阻塞或改变注入结果；debug 输出走 stderr，测试可通过进程内 sink 读取。
+- 统计使用 nearest-rank 规则计算 p50/p95；空样本返回明确的 empty 结果，统计前复制并排序，不修改调用方样本。
+- 样本收集有固定上限并淘汰最旧记录，不形成跨调用的无界历史；per-call 进程退出后样本自然消失。
+- p50/p95 只用于预算校准与后续任务定位，不根据单机单次测量自动修改 800ms/200ms 数值。
 
 ### 非目标 {#budget-tier-non-goals}
 
@@ -160,7 +145,7 @@ req:injection-runtime#opencode-rpc-injection / req:injection-runtime#windows-she
 
 ### 守护机制 {#budget-tier-guard}
 
-- `sessionctxcache_test.go`（**随守护进程删除后迁入 `hook-serve` 桥**，req:architecture#bridge-no-cache）：往返、TTL 过期且过期条目被删、按仓库清空的范围、**前缀相同仓库不被误清**（NUL 分隔的回归闸门）、条目上限、nil 缓存零值安全。**新增**：哨兵 mtime 变化后失效、未变化时命中（req:architecture#bridge-no-cache 契约要求）。
+- `TestHookServeRoundTrip` 及 per-call 用例必须覆盖：每次调用独立、子进程退出后下一次调用可用；不再保留已退役的 TTL、哨兵或进程内缓存断言。
 - ~~`ocplatform` 文本断言：两个预算常量存在、`session.context` 调用点显式传高档预算、旧单档常量名 `COMPILE_BUDGET_MS` 已消失。~~ **已改写（2026-09-27）**：预算移到桥侧后，**TS 侧不应再存在预算常数**——断言方向反转：插件源码中不得再出现 `BUDGET_MS` 一类常数，档位表只存在于 Go 侧（req:architecture#bridge-budget-tiers）。`plugin_contract_test.go` 相应调整。
 - 端到端：`SPECRUNE_PLUGIN_DEBUG=1 opencode run --standalone --print-logs` 必须出现「注入 STABLE N 字节」与「注入易变段 N 字节」两行，而不再只有面包屑。
 

@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/workflow-templates.md","reason":"workflow 模板解析、阶段步骤和项目文件来源约束"}
+{"file":".specrune/spec/breadcrumb-routing.md","reason":"阶段、步骤与 breadcrumb 路由的现有契约"}

@@ -1,0 +1,3 @@
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"检查矩阵证据等级、环境前提和真实用户数据隔离"}
+{"file":".specrune/spec/subagents.md","reason":"检查宿主适配器真实运行证据和失败收敛"}
+{"file":".specrune/spec/cli-contract.md","reason":"检查宿主 smoke 的环境变量和身份传递"}

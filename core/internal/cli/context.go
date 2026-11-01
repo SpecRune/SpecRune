@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"specrune/internal/ipc"
 	"specrune/internal/trellis"
@@ -116,6 +117,10 @@ func (a *App) contextHelp() {
 }
 
 func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res *ipc.SessionContextResult) error {
+	return localSessionContextObserved(root, mode, step, contextKey, wantJSON, res, nil)
+}
+
+func localSessionContextObserved(root, mode, step, contextKey string, wantJSON bool, res *ipc.SessionContextResult, observe func(hookStageDurations)) error {
 	cfg, err := trellis.LoadConfig(root)
 	if err != nil {
 		return err
@@ -125,15 +130,29 @@ func localSessionContext(root, mode, step, contextKey string, wantJSON bool, res
 	// 缺 git 会让 `--json` 与真实仓库状态不符——那是数据错误，不是省时间。
 	// current 同理：它只回答「我在哪个任务上」，git 是纯浪费。
 	skipGit := (mode == "stable" || mode == "current") && !wantJSON
+	buildStart := time.Now()
 	ctx, err := trellis.BuildSessionContext(root, contextKey, trellis.SessionBuildOptions{SkipGit: skipGit})
+	buildDuration := time.Since(buildStart)
 	if err != nil {
+		if observe != nil {
+			observe(hookStageDurations{Build: buildDuration})
+		}
 		return err
 	}
 	res.Mode, res.Source, res.Status = mode, ctx.Source, ctx.Status
+	renderStart := time.Now()
 	if err := renderSessionMode(res, ctx, cfg, root, mode, step); err != nil {
+		if observe != nil {
+			observe(hookStageDurations{Build: buildDuration, Render: time.Since(renderStart)})
+		}
 		return err
 	}
+	renderDuration := time.Since(renderStart)
+	snapshotStart := time.Now()
 	recordSessionSnapshot(root, contextKey, mode, res, ctx)
+	if observe != nil {
+		observe(hookStageDurations{Build: buildDuration, Render: renderDuration, Snapshot: time.Since(snapshotStart)})
+	}
 	if wantJSON {
 		res.JSON = ctx
 	}

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"specrune/internal/trellis"
 	"specrune/internal/ui"
@@ -37,6 +38,11 @@ type App struct {
 	// uiProbe 是输出预算缓冲期间的「能力探测流」：探测在真实 stdout 上做，
 	// 渲染仍写进缓冲。为 nil 时探测流就是 Stdout。
 	uiProbe io.Writer
+	// hookPerformanceSink is test/debug-only observation. It is intentionally
+	// not shared between App instances or calls.
+	hookPerformanceSink  func(hookPerformanceSample)
+	hookPerformanceOnce  sync.Once
+	hookPerformanceQueue chan hookPerformanceSample
 }
 
 // ui 返回绑定 Stdout 的样式环境（req:cli-contract#cli-interaction-style：业务代码不手写 ANSI，统一经 ui 出口）。

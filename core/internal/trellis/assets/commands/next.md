@@ -13,10 +13,12 @@ specrune context --mode phase
 `task current` shows the binding, git state, and where the phase index says you
 are. One binding per session; switch with `specrune task start <task>`.
 
-## Step 2: Route by status and artifacts
+## Step 2: Follow the project workflow
 
-The routing rules live in the `specrune-next` skill: load that skill and
-follow its table (state + artifacts → next step).
+`.specrune/workflow.md` is the only routing authority. Read its phase index,
+the current breadcrumb, and the relevant step; do not assume a particular
+status set, phase count, step number, or native/tdd route. The `specrune-next`
+skill only provides generic instructions for loading this project workflow.
 
 Step numbers are deliberately absent from these commands because they differ
 per workflow template. Route by role, then get the numbers from the per-turn
