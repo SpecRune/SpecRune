@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/workflow-templates.md","reason":"检查运行时读取项目 workflow 且不回退到模板副本"}
+{"file":".specrune/spec/breadcrumb-routing.md","reason":"验证项目 workflow 变更能影响运行时路由"}

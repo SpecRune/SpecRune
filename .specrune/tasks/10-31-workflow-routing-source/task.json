@@ -1,0 +1,28 @@
+{
+  "id": "workflow-routing-source",
+  "name": "workflow-routing-source",
+  "title": "统一工作流路由来源",
+  "description": "让 workflow.md 成为流程步骤与路由的唯一权威来源，并为 skill、command、breadcrumb 与模板副本建立漂移检查",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-10-31",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "10-31-workflow-runtime-source"
+  ],
+  "parent": "10-31-architecture-workflow-optimization",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
