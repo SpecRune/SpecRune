@@ -2,7 +2,6 @@ package trellis
 
 import (
 	"encoding/json"
-	"fmt"
 	"testing"
 )
 
@@ -67,7 +66,7 @@ func TestHostRuntimeSmokeMatrix(t *testing.T) {
 	for _, host := range []string{"pi", "opencode", "dsh"} {
 		for _, scenario := range []string{"no-task", "active-task", "identity/ticket", "degradation"} {
 			if !seen[host+"/"+scenario] {
-				t.Fatal(fmt.Sprintf("missing matrix cell %s/%s", host, scenario))
+				t.Fatalf("missing matrix cell %s/%s", host, scenario)
 			}
 		}
 	}
