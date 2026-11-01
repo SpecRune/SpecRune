@@ -229,14 +229,6 @@ type hookResponse struct {
 	Error    string `json:"error,omitempty"`
 }
 
-// hookDispatch 把一条桥请求映射到进程内的只读实现。
-//
-// 两个方法都是纯读盘（BuildSessionContext / LoadWorkflow），进程内实现让注入链在不依赖
-// 宿主能连套接字的前提下完整工作。
-func hookDispatch(method string, params json.RawMessage, resp *hookResponse) error {
-	return hookDispatchObserved(method, params, resp, nil)
-}
-
 func hookDispatchObserved(method string, params json.RawMessage, resp *hookResponse, observe func(hookStageDurations)) error {
 	switch method {
 	case "session.context":

@@ -396,53 +396,6 @@ func recapFencedBlock(t *testing.T, body string, headingAt int) string {
 	return ""
 }
 
-// assertNextRouteRows 逐行校验 next 路由表的两个终态分支。
-//
-// 不能对整份文件取一次下标：第 36 行（`completed` / `done`）含
-// `specrune task archive`，而第 35 行（`in_progress, check passed`）只写裸词
-// `archive`。全文下标会把第 35 行的反转藏进第 36 行后面，实测变异后仍绿。
-// 因此按 `|` 行切分，每个终态行内单独判序。
-func assertNextRouteRows(t *testing.T, body string) {
-	t.Helper()
-	// 行内命令名：record 可省写为裸词，archive 同样是裸词或 `task archive`。
-	sawRow := map[string]bool{}
-	for line := range strings.SplitSeq(body, "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "|") {
-			continue
-		}
-		var key, want string
-		switch {
-		case strings.Contains(line, "| `in_progress`, check passed |"):
-			key, want = "in_progress, check passed", "archive"
-		case strings.Contains(line, "| `completed` / `done` |"):
-			key, want = "completed / done", "`specrune task archive <task>`"
-		default:
-			continue
-		}
-		sawRow[key] = true
-		record := firstIndex(line, "specrune session record", "session record")
-		archive := firstIndex(line, "specrune task archive", want, "archive")
-		if record < 0 {
-			t.Errorf("路由表 %q 行没有 session record（归档前的记录步骤被漏掉）：\n%s", key, line)
-			continue
-		}
-		if archive < 0 {
-			t.Errorf("路由表 %q 行找不到 task archive（record=%d）：\n%s", key, record, line)
-			continue
-		}
-		if record > archive {
-			t.Errorf("路由表 %q 行把归档排在记录之前：archive@%d 早于 record@%d。\n"+
-				"归档清掉指向该任务的会话指针，记录写入时已解析不到活跃任务，"+
-				"落盘的 `task:` 恒为空且命令仍退出码 0。", key, archive, record)
-		}
-	}
-	for _, key := range []string{"in_progress, check passed", "completed / done"} {
-		if !sawRow[key] {
-			t.Errorf("路由表缺终态分支 %q——表被改过，本守护的样本随之空转", key)
-		}
-	}
-}
-
 // TestRecapOrderAcrossSurfaces：收尾顺序在全部受管文本里一致（req:consistency#workflow-surface-consistency）。
 //
 // 覆盖四类表面：finish-work 三份（回归）、next 技能与它的 .agents 副本、

@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"sort"
+	"slices"
 	"time"
 )
 
@@ -39,7 +39,7 @@ func percentileNearestRank(samples []time.Duration) performancePercentiles {
 		return performancePercentiles{Empty: true}
 	}
 	values := append([]time.Duration(nil), samples...)
-	sort.Slice(values, func(i, j int) bool { return values[i] < values[j] })
+	slices.Sort(values)
 	rank := func(percent int) time.Duration {
 		index := (len(values)*percent + 99) / 100
 		return values[index-1]
