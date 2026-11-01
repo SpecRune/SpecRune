@@ -3,7 +3,7 @@
   "name": "injection-performance-budget",
   "title": "建立注入性能预算账本",
   "description": "记录注入链各阶段耗时并以 p50/p95 数据校准预算，不改变 per-call 桥的进程模型",
-  "status": "planning",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,8 +11,8 @@
   "creator": "Jia Sui",
   "assignee": "Jia Sui",
   "createdAt": "2026-10-31",
-  "completedAt": null,
-  "branch": null,
+  "completedAt": "2026-10-31",
+  "branch": "injection-performance-budget",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
@@ -20,9 +20,7 @@
   "subtasks": [],
   "children": [],
   "parent": "10-31-architecture-workflow-optimization",
-  "depends_on": [
-    "10-31-host-runtime-smoke-matrix"
-  ],
+  "decompose_reason": "性能样本、统计器、桥接计时和契约验证必须作为同一条账本闭环验收；拆分会导致统计结果与运行时观测脱节，因此保持单任务。",
   "relatedFiles": [],
   "notes": "",
   "meta": {}
