@@ -5,7 +5,7 @@ import (
 	"flag"
 	"fmt"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // cmdPlatforms 实现 `specrune platforms`：列出当前项目已配置（已装配）的平台。
@@ -22,10 +22,10 @@ func (a *App) cmdPlatforms(args []string) error {
 	}
 
 	// 走统一仓库根解析，而非 a.Cwd：从子目录运行或传 --repo 时旧写法会读错项目。
-	infos := trellis.ConfiguredPlatformInfos(a.repoRootFrom(*repo))
+	infos := specrune.ConfiguredPlatformInfos(a.repoRootFrom(*repo))
 	if *jsonFlag {
 		out := struct {
-			Platforms []trellis.PlatformInfo `json:"platforms"`
+			Platforms []specrune.PlatformInfo `json:"platforms"`
 		}{Platforms: infos}
 		data, err := json.MarshalIndent(out, "", "  ")
 		if err != nil {

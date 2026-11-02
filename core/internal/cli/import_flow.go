@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
-// import：把存量上游 Trellis 项目接管进 SpecRune（req:engineering#import-unified-migration）。
+// import：把存量上游项目接管进 SpecRune（req:engineering#import-unified-migration）。
 //
 // 语义 = 接管前全量备份 → 幂等补缺 → 报告；--restore 从 .backup-* 文件级回拷。
 // 不做任何规范化：title 补齐 / workflow 刷新 / scripts 删除都归 specrune update。
@@ -21,7 +21,7 @@ import (
 // importKnownPlatforms 是检测报告的平台目录名单（相对项目根）。
 //
 // 前四项是 SpecRune 装配面（pi/opencode/claude-code + .agents 共享根）；其余来自
-// trellis.KnownUnmanagedPlatformDirs（与全量备份共用名单）——import 对非受管平台
+// specrune.KnownUnmanagedPlatformDirs（与全量备份共用名单）——import 对非受管平台
 // 零触碰。名单是展示口径不是能力声明：探测面（platform.go DetectPlatform）与此处
 // 独立演化。
 var importKnownPlatforms = func() []struct{ dir, note string } {
@@ -31,7 +31,7 @@ var importKnownPlatforms = func() []struct{ dir, note string } {
 		{".claude", "SpecRune 装配面"},
 		{".agents", "共享技能根（SpecRune 装配面）"},
 	}
-	for _, d := range trellis.KnownUnmanagedPlatformDirs {
+	for _, d := range specrune.KnownUnmanagedPlatformDirs {
 		list = append(list, struct{ dir, note string }{d, "上游装配，保留未动"})
 	}
 	return list
@@ -40,7 +40,7 @@ var importKnownPlatforms = func() []struct{ dir, note string } {
 // importLog 把操作流水 tee 到 stdout 与 .specrune/.state/ 下的日志文件（同源同内容
 // ——「可复制排查」的单一权威源；.state/ 在 gitignore 内，删掉只丢历史不丢状态）。
 //
-// pending 只在「文件尚未就绪」时非 nil：旧根迁移要先把 `.trellis` 搬成 `.specrune`
+// pending 只在「文件尚未就绪」时非 nil：旧根迁移要先把旧根搬成 `.specrune`
 // 才能建日志，之前的流水先缓存在内存，attach 时一次性落盘。
 type importLog struct {
 	out     io.Writer
@@ -71,7 +71,7 @@ func (l *importLog) attach(f *os.File) {
 // （import-<ts>.log / restore-<ts>.log，ts 与备份目录同格式，便于排序互查）。
 func openImportLogFile(root, prefix string) (*os.File, error) {
 	ts := time.Now().UTC().Format("2006-01-02T15-04-05")
-	dir := filepath.Join(root, trellis.DirWorkflow, trellis.DirState)
+	dir := filepath.Join(root, specrune.DirWorkflow, specrune.DirState)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -89,7 +89,7 @@ func newImportLog(a *App, root, prefix string) (*importLog, error) {
 
 // resolveImportRoot 解析 import 目标根：positional 路径优先（自然的
 // `specrune import <path>` 用法），其次沿用 repoRoot 的 --repo/env/
-// 向上找链。不做事后校验——「不是 Trellis 项目」的诊断由调用方给出。
+// 向上找链。不做事后校验——「不是上游项目」的诊断由调用方给出。
 func (a *App) resolveImportRoot(flags *argSet) string {
 	if len(flags.positional) > 0 && strings.TrimSpace(flags.positional[0]) != "" {
 		if abs, err := filepath.Abs(flags.positional[0]); err == nil {
@@ -100,7 +100,7 @@ func (a *App) resolveImportRoot(flags *argSet) string {
 	return a.repoRoot(flags)
 }
 
-// cmdImport 是统一迁移入口的分发器（req:engineering#import-unified-migration）：旧根 `.trellis`
+// cmdImport 是统一迁移入口的分发器（req:engineering#import-unified-migration）：旧根
 // 走结构化搬迁，已是 `.specrune` 的走幂等补缺，两者皆无则拒绝。
 func (a *App) cmdImport(args []string) error {
 	flags := parseArgs(args, "restore", "dry-run", "yes", "y", "help", "h")
@@ -115,12 +115,12 @@ func (a *App) cmdImport(args []string) error {
 	dryRun := flags.boolFlag("dry-run")
 
 	root := a.resolveImportRoot(flags)
-	if trellis.HasLegacyWorkflow(root) {
+	if specrune.HasLegacyWorkflow(root) {
 		return a.cmdImportLegacy(root, flags, yes, dryRun)
 	}
-	if !trellis.HasWorkflow(root) {
-		return fmt.Errorf("未发现 %s 或 %s：%.80s 不是 Trellis 项目。\n  新项目请用 specrune init 初始化。",
-			trellis.LegacyDirWorkflow+"/"+trellis.FileWorkflowMD, trellis.DirWorkflow+"/"+trellis.FileWorkflowMD, root)
+	if !specrune.HasWorkflow(root) {
+		return fmt.Errorf("未发现 %s 或 %s：%.80s 不是上游项目。\n  新项目请用 specrune init 初始化。",
+			specrune.LegacyDirWorkflow+"/"+specrune.FileWorkflowMD, specrune.DirWorkflow+"/"+specrune.FileWorkflowMD, root)
 	}
 	return a.cmdImportCurrent(root, flags, yes, dryRun)
 }
@@ -141,14 +141,14 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 	if version == "" {
 		version = "未知（缺失 .version）"
 	}
-	tasksDir := filepath.Join(root, trellis.DirWorkflow, trellis.DirTasks)
-	active, aerr := trellis.IterActiveTasks(tasksDir)
-	archived, rerr := trellis.IterArchivedTasks(root)
+	tasksDir := filepath.Join(root, specrune.DirWorkflow, specrune.DirTasks)
+	active, aerr := specrune.IterActiveTasks(tasksDir)
+	archived, rerr := specrune.IterArchivedTasks(root)
 	if aerr != nil || rerr != nil {
 		lg.log("⚠ 任务读取不完整（active: %v / archive: %v）——继续导入。", aerr, rerr)
 	}
 	noTitle := 0
-	for _, list := range [][]*trellis.TaskInfo{active, archived} {
+	for _, list := range [][]*specrune.TaskInfo{active, archived} {
 		for _, t := range list {
 			if s, ok := t.Raw["title"].(string); !ok || strings.TrimSpace(s) == "" {
 				noTitle++
@@ -170,8 +170,8 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 	}
 
 	// journal → 记录转换预览：与正式路径共用同一份枚举，dry-run 报数。
-	convCount, convBad := trellis.CountLegacyJournals(root,
-		filepath.Join(root, trellis.DirWorkflow, trellis.DirWorkspace))
+	convCount, convBad := specrune.CountLegacyJournals(root,
+		filepath.Join(root, specrune.DirWorkflow, specrune.DirWorkspace))
 	if convCount > 0 || len(convBad) > 0 {
 		fmt.Fprintf(a.Stdout, "\n将转换 %d 条遗留 journal 记录；将跳过 %d 个坏块。\n", convCount, len(convBad))
 		if len(convBad) > 0 {
@@ -202,7 +202,7 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 	}
 
 	lg.log("—— 备份 ——")
-	backupDir, berr := trellis.CreateFullBackup(root)
+	backupDir, berr := specrune.CreateFullBackup(root)
 	if berr != nil {
 		return fmt.Errorf("备份失败: %w", berr)
 	}
@@ -216,7 +216,7 @@ func (a *App) cmdImportCurrent(root string, flags *argSet, yes, dryRun bool) err
 	// journal → 记录：已存在的条目跳过、源 journal 移除。原件在上一步的全量备份里。
 	// 无遗留 journal 时整段静默（`ConvertLegacyJournals` 对空 workspace 是 no-op），
 	// 重复 import 因此不产生噪声。
-	rep, cerr := trellis.ConvertLegacyJournals(root)
+	rep, cerr := specrune.ConvertLegacyJournals(root)
 	if cerr != nil {
 		return fmt.Errorf("journal 转换失败（备份在 %s，可用 specrune import --restore 回滚）: %w", backupDir, cerr)
 	}
@@ -267,14 +267,14 @@ func (a *App) importFill(lg *importLog, root string, flags *argSet) {
 	lg.log("—— 补缺 ——")
 	importEnsureDirs(lg, root)
 	importMergeGitignore(lg, root)
-	if rel, err := trellis.RemoveJournalMergeRule(root); err != nil {
+	if rel, err := specrune.RemoveJournalMergeRule(root); err != nil {
 		lg.log("失败/锁定 → .gitattributes: %v", err)
 	} else if rel != "" {
 		lg.log("移除 → %s（已废弃的 journal 归并规则）", rel)
 	} else {
 		lg.log("跳过 → .gitattributes（无已废弃规则）")
 	}
-	if dev := trellis.ReadDeveloperFile(filepath.Join(root, trellis.DirWorkflow, trellis.FileDeveloper)); dev != "" {
+	if dev := specrune.ReadDeveloperFile(filepath.Join(root, specrune.DirWorkflow, specrune.FileDeveloper)); dev != "" {
 		if argDev := flags.flag("developer", "dev"); argDev != "" && argDev != dev {
 			// 显式改名 → 覆盖（10-03 用户裁决 A：壳向导预填既有名、可改，
 			// 改了才传）。.developer 是工具写的身份配置非用户内容，覆盖
@@ -298,15 +298,15 @@ func (a *App) importFill(lg *importLog, root string, flags *argSet) {
 	}
 }
 
-// importCleanupAssemble 是「老 trellis 装配清理 + 装配 SpecRune 指令面」段。
+// importCleanupAssemble 是「老上游装配清理 + 装配 SpecRune 指令面」段。
 // （10-04-import-assemble-legacy-cleanup：转换 = 数据接管 + 指令面接管。
 // 备份已含受管面原件，清理即删；装配幂等重跑安全。）
 //
 // retained 来自本次 journal 转换的 LegacyJournalReport.Retained：非空时 workspace
 // 得整树保留（坏块原文只在那里），其余清理照常。
 func (a *App) importCleanupAssemble(lg *importLog, root, backupDir string, retained []string) {
-	lg.log("—— 老 trellis 装配清理 ——")
-	clean := trellis.LegacyTrellisCleanup(root, backupDir)
+	lg.log("—— 老上游装配清理 ——")
+	clean := specrune.LegacyCleanup(root, backupDir)
 	for _, r := range clean.Removed {
 		lg.log("清理 → %s", r)
 	}
@@ -314,13 +314,13 @@ func (a *App) importCleanupAssemble(lg *importLog, root, backupDir string, retai
 		lg.log("摘除 → .claude/settings.json 老 hook 条目（含被引用脚本）")
 	}
 	if clean.HomeAgentsPruned {
-		lg.log("清理 → ~/AGENTS.md TRELLIS 全局块（原文件已入备份）")
+		lg.log("清理 → ~/AGENTS.md 上游全局块（原文件已入备份）")
 	}
 
 	// 上游遗留的 .specrune/scripts 与 .specrune/workspace（10-26）：前者无迁移
 	// 语义整树删，后者在 journal→记录转换完成后整树删。必须在装配之前——先清
 	// 现场再装，与上面同序。
-	rootClean := trellis.LegacyRootCleanup(root, retained)
+	rootClean := specrune.LegacyRootCleanup(root, retained)
 	for _, r := range rootClean.Removed {
 		lg.log("清理 → %s", r)
 	}
@@ -328,38 +328,38 @@ func (a *App) importCleanupAssemble(lg *importLog, root, backupDir string, retai
 		lg.log("失败/锁定 → %s", f)
 	}
 	if rootClean.WorkspaceRetained {
-		lg.log("因存在坏块，%s/ 已保留未删除（内容见上方「保留源 journal」）", trellis.DirWorkflow+"/"+trellis.DirWorkspace)
+		lg.log("因存在坏块，%s/ 已保留未删除（内容见上方「保留源 journal」）", specrune.DirWorkflow+"/"+specrune.DirWorkspace)
 	}
 
 	lg.log("—— 装配 SpecRune 指令面 ——")
 	a.importAssemble(lg, root)
-	if cmds := trellis.ReadAssembledManifest(root); len(cmds) == 0 {
+	if cmds := specrune.ReadAssembledManifest(root); len(cmds) == 0 {
 		lg.log("跳过 → 无新增装配产物")
 	} else {
-		lg.log("装配清单 → %s（%d 项，恢复时随之移除）", trellis.AssembledManifestRel, len(cmds))
+		lg.log("装配清单 → %s（%d 项，恢复时随之移除）", specrune.AssembledManifestRel, len(cmds))
 	}
 }
 
-// cmdImportLegacy 是旧根（`.trellis`）结构化搬迁路径（req:engineering#import-unified-migration）。
+// cmdImportLegacy 是旧根结构化搬迁路径（req:engineering#import-unified-migration）。
 //
 // 与补缺路径的差别是「先备份、再整目录搬迁」：日志文件必须在搬迁完成、
 // `.specrune` 就位之后才能落盘（搬迁前建 `.specrune` 会把整目录重命名变成
 // 合并），因此搬迁前的流水先缓存在内存（importLog.pending），attach 时补写。
 func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) error {
 	lg := &importLog{out: a.Stdout, pending: []string{}}
-	legacyRoot := filepath.Join(root, trellis.LegacyDirWorkflow)
-	// 旧根版本必须此刻取：迁移会搬走/丢弃 `.trellis/.version`，收尾再读就只剩
+	legacyRoot := filepath.Join(root, specrune.LegacyDirWorkflow)
+	// 旧根版本必须此刻取：迁移会搬走/丢弃旧根 `.version`，收尾再读就只剩
 	// 既有的 `.specrune/.version`（合并场景）或空值。
 	legacyVer := importLegacyVersionBefore(root)
 
-	tasksDir := filepath.Join(legacyRoot, trellis.DirTasks)
-	active, aerr := trellis.IterActiveTasks(tasksDir)
-	archived, rerr := trellis.IterArchivedTasksAt(filepath.Join(tasksDir, trellis.DirArchive))
+	tasksDir := filepath.Join(legacyRoot, specrune.DirTasks)
+	active, aerr := specrune.IterActiveTasks(tasksDir)
+	archived, rerr := specrune.IterArchivedTasksAt(filepath.Join(tasksDir, specrune.DirArchive))
 	if aerr != nil || rerr != nil {
 		lg.log("⚠ 任务读取不完整（active: %v / archive: %v）——继续迁移。", aerr, rerr)
 	}
 	noTitle := 0
-	for _, list := range [][]*trellis.TaskInfo{active, archived} {
+	for _, list := range [][]*specrune.TaskInfo{active, archived} {
 		for _, t := range list {
 			if s, ok := t.Raw["title"].(string); !ok || strings.TrimSpace(s) == "" {
 				noTitle++
@@ -367,7 +367,7 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 		}
 	}
 
-	fmt.Fprintln(a.Stdout, "\nSpecRune 迁移（.trellis → .specrune）")
+	fmt.Fprintf(a.Stdout, "\nSpecRune 迁移（%s → %s）\n", specrune.LegacyDirWorkflow, specrune.DirWorkflow)
 	lg.log("项目根：%s", root)
 	lg.log("旧版本：%s", importLegacyVersionBefore(root))
 	if v := importDiskVersion(root); v != "" {
@@ -387,20 +387,20 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	fmt.Fprintln(a.Stdout, "\n将搬迁的树：")
 	if entries, err := os.ReadDir(legacyRoot); err == nil {
 		for _, e := range entries {
-			fmt.Fprintf(a.Stdout, "  %s/%s\n", trellis.LegacyDirWorkflow, e.Name())
+			fmt.Fprintf(a.Stdout, "  %s/%s\n", specrune.LegacyDirWorkflow, e.Name())
 		}
 	}
 	fmt.Fprintf(a.Stdout, "  内部状态子目录 %s/%s → %s/%s\n",
-		trellis.LegacyDirWorkflow, trellis.LegacyDirInternal, trellis.DirWorkflow, trellis.DirState)
+		specrune.LegacyDirWorkflow, specrune.LegacyDirInternal, specrune.DirWorkflow, specrune.DirState)
 	fmt.Fprintln(a.Stdout, "将随迁改写：.gitignore/.gitattributes 规则、平台装配写死路径、运行时状态指针。")
 	// journal → 记录转换预览（Phase 3）：dry-run 与正式路径共用同一份枚举。
-	convCount, convBad := trellis.CountLegacyJournals(root, filepath.Join(legacyRoot, trellis.DirWorkspace))
+	convCount, convBad := specrune.CountLegacyJournals(root, filepath.Join(legacyRoot, specrune.DirWorkspace))
 	fmt.Fprintf(a.Stdout, "将转换 %d 条 journal 记录；将跳过 %d 个坏块。\n", convCount, len(convBad))
 	if len(convBad) > 0 {
 		fmt.Fprintln(a.Stdout, "含坏块的源文件将保留未删除（坏块清单见转换报告），.specrune/workspace/ 随之整树保留。")
 	}
-	// 清理由迁移后的 .specrune 根扫描：这两处随 `.trellis` 整树搬过来。
-	importPreviewLegacyRootDirs(a, root, trellis.LegacyDirWorkflow)
+	// 清理由迁移后的 .specrune 根扫描：这两处随旧根整树搬过来。
+	importPreviewLegacyRootDirs(a, root, specrune.LegacyDirWorkflow)
 	importPreviewVersion(a, root, importLegacyVersionBefore(root))
 
 	fmt.Fprintln(a.Stdout, "\n计划：全量备份 → 结构化搬迁 → 随迁改写 → journal→记录转换 → 清理上游遗留的 .specrune/scripts/ 与 .specrune/workspace/（含坏块时保留 workspace）→ 幂等补缺 → 装配 → 报告。")
@@ -413,20 +413,20 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 		if !a.stdinInteractive() {
 			return a.requireInteractive("import")
 		}
-		if !a.confirmPrompt("执行迁移（.trellis → .specrune）？") {
+		if !a.confirmPrompt("执行迁移（" + specrune.LegacyDirWorkflow + " → " + specrune.DirWorkflow + "）？") {
 			fmt.Fprintln(a.Stdout, "已取消。")
 			return nil
 		}
 	}
 
 	lg.log("—— 备份 ——")
-	backupDir, berr := trellis.CreateLegacyFullBackup(root)
+	backupDir, berr := specrune.CreateLegacyFullBackup(root)
 	if berr != nil {
 		return fmt.Errorf("备份失败: %w", berr)
 	}
 
 	lg.log("—— 结构化搬迁 ——")
-	mig, merr := trellis.MigrateLegacyWorkflow(root)
+	mig, merr := specrune.MigrateLegacyWorkflow(root)
 	if merr != nil {
 		return fmt.Errorf("搬迁失败（备份在 %s，可用 specrune import --restore 回滚）: %w", backupDir, merr)
 	}
@@ -438,14 +438,14 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 			lg.log("冲突（保留既有 .specrune 版本，来源原件见备份）→ %s", c)
 		}
 	} else {
-		lg.log("整目录搬迁 → %s/", trellis.DirWorkflow)
+		lg.log("整目录搬迁 → %s/", specrune.DirWorkflow)
 	}
 	if mig.InternalDir != "" {
-		lg.log("内部状态 → %s（%s/%s → %s）", mig.InternalDir, trellis.LegacyDirWorkflow, trellis.LegacyDirInternal, trellis.DirState)
+		lg.log("内部状态 → %s（%s/%s → %s）", mig.InternalDir, specrune.LegacyDirWorkflow, specrune.LegacyDirInternal, specrune.DirState)
 	}
 	// 备份目录随搬迁进入新根；重算其位置供后续清理与报告使用。
 	if backupDir != "" {
-		backupDir = filepath.Join(root, trellis.DirWorkflow, filepath.Base(backupDir))
+		backupDir = filepath.Join(root, specrune.DirWorkflow, filepath.Base(backupDir))
 		rel, _ := filepath.Rel(root, backupDir)
 		lg.log("备份 → %s", filepath.ToSlash(rel))
 	} else {
@@ -462,28 +462,28 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 
 	// ---------------------------------------------------------- 随迁改写
 	lg.log("—— 随迁改写 ——")
-	if rels, err := trellis.RewriteLegacyRules(root); err != nil {
+	if rels, err := specrune.RewriteLegacyRules(root); err != nil {
 		lg.log("失败 → 规则文件改写: %v", err)
 	} else {
 		for _, rel := range rels {
 			lg.log("改写 → %s", rel)
 		}
 	}
-	if rels, err := trellis.RewriteLegacyPlatformFiles(root); err != nil {
+	if rels, err := specrune.RewriteLegacyPlatformFiles(root); err != nil {
 		lg.log("失败 → 平台装配改写: %v", err)
 	} else {
 		for _, rel := range rels {
 			lg.log("改写 → %s", rel)
 		}
 	}
-	if rels, err := trellis.RewriteLegacyRuntimeRefs(root); err != nil {
+	if rels, err := specrune.RewriteLegacyRuntimeRefs(root); err != nil {
 		lg.log("失败 → 运行时指针改写: %v", err)
 	} else {
 		for _, rel := range rels {
 			lg.log("改写 → %s", rel)
 		}
 	}
-	if rels, err := trellis.RewriteLegacyTaskManifests(root); err != nil {
+	if rels, err := specrune.RewriteLegacyTaskManifests(root); err != nil {
 		lg.log("失败 → 任务清单改写: %v", err)
 	} else {
 		for _, rel := range rels {
@@ -494,7 +494,7 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	// journal → 记录：旧 journal 逐块转成逐会话记录，源 journal 转换后移除（原件已
 	// 在全量备份里）。
 	lg.log("—— journal → 记录转换 ——")
-	rep, cerr := trellis.ConvertLegacyJournals(root)
+	rep, cerr := specrune.ConvertLegacyJournals(root)
 	if cerr != nil {
 		return fmt.Errorf("journal 转换失败（备份在 %s，可用 specrune import --restore 回滚）: %w", backupDir, cerr)
 	}
@@ -520,7 +520,7 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	a.importFill(lg, root, flags)
 	a.importCleanupAssemble(lg, root, backupDir, rep.Retained)
 
-	// 合并场景的旧根值已随 `.trellis` 消失，用迁移前的快照；磁盘值此刻才是改写起点。
+	// 合并场景的旧根值已随旧根消失，用迁移前的快照；磁盘值此刻才是改写起点。
 	diskVer := importDiskVersion(root)
 	if verr := importWriteVersion(a, lg, root, diskVer, legacyVer); verr != nil {
 		// 写失败只记流水、不中断 import；但完成面必须明说，否则「迁移完成」会
@@ -542,15 +542,15 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 
 // importAssemble 装配 SpecRune 指令面：一律存在才装——import 是接管既有装配而非
 // 平台分发渠道，不给没用过的项目引入新平台目录（req:engineering#import-assemble-presence-gated；
-// 判定时点在老 trellis 装配清理之后，清理不删平台目录本身）。共享技能根只随
+// 判定时点在老上游装配清理之后，清理不删平台目录本身）。共享技能根只随
 // pi/opencode 装：其消费方只有这两个平台，claude 的技能副本在 .claude/skills/
 // 不读共享根（Claude Code 不扫 .agents/skills/，与 ccplatform/embed.go 同一事实）。
 // force=false——既存 specrune 文件跳过认领，用户手改不被覆盖。写入清单累积
 // 进 import-assembled，restore 据此撤净。
 func (a *App) importAssemble(lg *importLog, root string) {
-	recorder := trellis.NewWriteRecorder()
+	recorder := specrune.NewWriteRecorder()
 	var installed []string
-	run := func(name string, fn func() (*trellis.PlatformInstallResult, error)) {
+	run := func(name string, fn func() (*specrune.PlatformInstallResult, error)) {
 		res, err := fn()
 		if err != nil {
 			lg.log("失败/锁定 → %s 装配: %v", name, err)
@@ -567,26 +567,26 @@ func (a *App) importAssemble(lg *importLog, root string) {
 		return err == nil && info.IsDir()
 	}
 	if isDir(".claude") {
-		run("claude", func() (*trellis.PlatformInstallResult, error) {
-			return trellis.InstallClaudePlatform(root, false, recorder)
+		run("claude", func() (*specrune.PlatformInstallResult, error) {
+			return specrune.InstallClaudePlatform(root, false, recorder)
 		})
 	}
 	if isDir(".pi") {
-		run("pi", func() (*trellis.PlatformInstallResult, error) {
-			return trellis.InstallPiPlatform(root, false, recorder)
+		run("pi", func() (*specrune.PlatformInstallResult, error) {
+			return specrune.InstallPiPlatform(root, false, recorder)
 		})
 	}
 	if isDir(".opencode") {
-		run("opencode", func() (*trellis.PlatformInstallResult, error) {
-			return trellis.InstallOpencodePlatform(root, false, recorder)
+		run("opencode", func() (*specrune.PlatformInstallResult, error) {
+			return specrune.InstallOpencodePlatform(root, false, recorder)
 		})
 	}
 	if isDir(".pi") || isDir(".opencode") {
-		run("shared-skills", func() (*trellis.PlatformInstallResult, error) {
-			return trellis.InstallSharedSkills(root, false, recorder)
+		run("shared-skills", func() (*specrune.PlatformInstallResult, error) {
+			return specrune.InstallSharedSkills(root, false, recorder)
 		})
 	}
-	trellis.AppendAssembledManifest(root, installed)
+	specrune.AppendAssembledManifest(root, installed)
 }
 
 // importPreviewLegacyRootDirs 打印 `.specrune/scripts` 与 `.specrune/workspace`
@@ -596,16 +596,16 @@ func (a *App) importAssemble(lg *importLog, root string) {
 // 只看现状会漏报「将被搬过来再清掉」的目录。只读，不落盘。
 func importPreviewLegacyRootDirs(a *App, root, fromDir string) {
 	var lines []string
-	for _, rel := range trellis.LegacyRootDirs {
+	for _, rel := range specrune.LegacyRootDirs {
 		probe := rel
 		if fromDir != "" {
-			probe = fromDir + strings.TrimPrefix(rel, trellis.DirWorkflow)
+			probe = fromDir + strings.TrimPrefix(rel, specrune.DirWorkflow)
 		}
 		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(probe)))
 		if err != nil || !info.IsDir() {
 			continue
 		}
-		if rel == trellis.DirWorkflow+"/"+trellis.DirWorkspace {
+		if rel == specrune.DirWorkflow+"/"+specrune.DirWorkspace {
 			lines = append(lines, rel+"/（journal 转换后删除；含坏块时整树保留）")
 		} else {
 			lines = append(lines, rel+"/（直接删除）")
@@ -624,18 +624,18 @@ func importPreviewLegacyRootDirs(a *App, root, fromDir string) {
 // importWriteVersion 在 import 收尾把 `.specrune/.version` 改写成 CLI 构建版本，
 // 让版本戳只表达「本工具写到了哪一代」（与 update 的写入口径一致）。
 //
-// 刻意不做降级闸门：上游 Trellis 与 SpecRune 的版本号不在同一坐标系，按大小比较
+// 刻意不做降级闸门：上游与本工具的版本号不在同一坐标系，按大小比较
 // 会拒绝接管版本号更大的上游项目。开发构建不写——`-dev` 写进版本戳会污染版本
 // 坐标，update 自己也拒绝在开发构建下推进版本戳（IsPlaceholderVersion）。
 //
-// before 必须是**改写前**从磁盘读到的值（新根读 `.specrune`，旧根读
-// `.trellis`——见 importLegacyVersionBefore）：改写后磁盘上已无从再看，这条日志
+// before 必须是**改写前**从磁盘读到的值（新根读 `.specrune`，旧根读旧根
+// `.version`——见 importLegacyVersionBefore）：改写后磁盘上已无从再看，这条日志
 // 是上游 origination 的唯一留存。legacyRootVersion 是旧根值；与磁盘值不一致
 // （合并场景：既有 `.specrune/.version` 保住了自己，旧根值只在备份里）时两者都
 // 要留在日志里。
 func importWriteVersion(a *App, lg *importLog, root, diskBefore, legacyRootVersion string) error {
 	ver := a.Version
-	if trellis.IsPlaceholderVersion(ver) {
+	if specrune.IsPlaceholderVersion(ver) {
 		lg.log("跳过 → .version（工具版本是开发构建 %s，保留上游 %s）", ver, importDisplayVersion(diskBefore))
 		return nil
 	}
@@ -651,7 +651,7 @@ func importWriteVersion(a *App, lg *importLog, root, diskBefore, legacyRootVersi
 		lg.log("合并既有 .specrune 的 .version：既有 %s（旧根 %s 见备份）",
 			importDisplayVersion(diskBefore), importDisplayVersion(legacyRootVersion))
 	}
-	if err := trellis.WriteInstalledVersion(root, ver); err != nil {
+	if err := specrune.WriteInstalledVersion(root, ver); err != nil {
 		lg.log("失败/锁定 → .version: %v（版本戳仍为 %s）", err, importDisplayVersion(diskBefore))
 		return err
 	}
@@ -674,7 +674,7 @@ func importDisplayVersion(v string) string {
 func importPreviewVersion(a *App, root, before string) {
 	before = importDisplayVersion(before)
 	ver := a.Version
-	if trellis.IsPlaceholderVersion(ver) {
+	if specrune.IsPlaceholderVersion(ver) {
 		fmt.Fprintf(a.Stdout, "将跳过 .version（工具版本是开发构建 %s，保留上游 %s）。\n", ver, before)
 		return
 	}
@@ -686,7 +686,7 @@ func importPreviewVersion(a *App, root, before string) {
 }
 
 // importLegacyVersionBefore 取得旧根路径「改写前的 .version 值」：先读
-// `.trellis/.version`（上游真值），再看目标 `.specrune/.version`。
+// 旧根 `.version`（上游真值），再看目标 `.specrune/.version`。
 //
 // 已有 `.specrune` 的合并场景里，同一路径 `.specrune/.version` 可能有三个不同的
 // 值：旧根值（随迁/冲突丢弃，见备份）、既有值（merge 保留目标，磁盘实际值）、
@@ -699,9 +699,9 @@ func importLegacyVersionBefore(root string) string {
 	return importDiskVersion(root)
 }
 
-// importLegacyDiskVersion 读 `.trellis/.version`（旧根，不是 `.specrune`）。
+// importLegacyDiskVersion 读旧根 `.version`（不是 `.specrune`）。
 func importLegacyDiskVersion(root string) string {
-	raw, err := os.ReadFile(filepath.Join(root, trellis.LegacyDirWorkflow, trellis.FileVersion))
+	raw, err := os.ReadFile(filepath.Join(root, specrune.LegacyDirWorkflow, specrune.FileVersion))
 	if err != nil {
 		return ""
 	}
@@ -711,7 +711,7 @@ func importLegacyDiskVersion(root string) string {
 // importDiskVersion 读 `<base>/.specrune/.version`，读不到返回空串（调用方
 // 负责换成日志措辞）。
 func importDiskVersion(base string) string {
-	raw, err := os.ReadFile(filepath.Join(base, trellis.DirWorkflow, trellis.FileVersion))
+	raw, err := os.ReadFile(filepath.Join(base, specrune.DirWorkflow, specrune.FileVersion))
 	if err != nil {
 		return ""
 	}
@@ -726,10 +726,10 @@ func importDiskVersion(base string) string {
 // （与 scaffold.go 同口径，req:sessions-memory#journal-to-session-conversion）。
 func importEnsureDirs(lg *importLog, root string) {
 	for _, rel := range []string{
-		trellis.DirWorkflow,
-		trellis.DirWorkflow + "/" + trellis.DirTasks,
-		trellis.DirWorkflow + "/" + trellis.DirTasks + "/" + trellis.DirArchive,
-		trellis.DirWorkflow + "/" + trellis.DirState + "/" + trellis.DirSnapshots,
+		specrune.DirWorkflow,
+		specrune.DirWorkflow + "/" + specrune.DirTasks,
+		specrune.DirWorkflow + "/" + specrune.DirTasks + "/" + specrune.DirArchive,
+		specrune.DirWorkflow + "/" + specrune.DirState + "/" + specrune.DirSnapshots,
 	} {
 		abs := filepath.Join(root, filepath.FromSlash(rel))
 		if _, err := os.Stat(abs); err == nil {
@@ -746,7 +746,7 @@ func importEnsureDirs(lg *importLog, root string) {
 // importMergeGitignore 行级合并模板条目：只比对非注释行（trim 后相等视为已有），
 // 缺失行追加到文件尾并带来源注释头。注释行不比对——同义注释的重复无害。
 func importMergeGitignore(lg *importLog, root string) {
-	path := filepath.Join(root, trellis.DirWorkflow, ".gitignore")
+	path := filepath.Join(root, specrune.DirWorkflow, ".gitignore")
 	raw, _ := os.ReadFile(path)
 	have := map[string]bool{}
 	for line := range strings.SplitSeq(string(raw), "\n") {
@@ -756,7 +756,7 @@ func importMergeGitignore(lg *importLog, root string) {
 		}
 	}
 	var missing []string
-	for line := range strings.SplitSeq(trellis.TrellisGitignore(), "\n") {
+	for line := range strings.SplitSeq(specrune.DefaultGitignore(), "\n") {
 		t := strings.TrimSpace(line)
 		if t != "" && !strings.HasPrefix(t, "#") && !have[t] {
 			missing = append(missing, line)
@@ -784,7 +784,7 @@ func importMergeGitignore(lg *importLog, root string) {
 // 成功与否由返回值给出——补缺/覆盖的日志语义由调用方区分。
 func importWriteDeveloper(lg *importLog, root, dev string) bool {
 	content := fmt.Sprintf("name=%s\ninitialized_at=%s\n", dev, time.Now().Format("2006-01-02T15:04:05.000000"))
-	path := filepath.Join(root, trellis.DirWorkflow, trellis.FileDeveloper)
+	path := filepath.Join(root, specrune.DirWorkflow, specrune.FileDeveloper)
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		lg.log("失败/锁定 → .developer: %v", err)
 		return false
@@ -795,7 +795,7 @@ func importWriteDeveloper(lg *importLog, root, dev string) bool {
 // importHelp 打印 import 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行——
 // --help 落进确认框或 import help 被当成路径，都是死胡同）。
 func (a *App) importHelp() {
-	fmt.Fprint(a.Stdout, `specrune import — 把存量 Trellis 项目迁移进 SpecRune
+	fmt.Fprintf(a.Stdout, `specrune import — 把存量上游项目迁移进 SpecRune
 
 用法:
   specrune import [<路径>] [--developer N]
@@ -809,8 +809,8 @@ func (a *App) importHelp() {
   --yes / -y               跳过确认
   -h, --help               显示本帮助
 
-语义 = 识别旧根（.trellis）或新根（.specrune）后分流：
-  - 旧根：备份后结构化搬迁——.trellis 整树搬到 .specrune（内部 .specrune
+语义 = 识别旧根（%s）或新根（%s）后分流：
+  - 旧根：备份后结构化搬迁——%s 整树搬到 %s（内部 %s
     子目录改名 .state），随迁改写 .gitignore/.gitattributes 规则、平台装配
     写死路径与运行时状态指针；目标 .specrune 已存在时逐条合并、不覆盖。
     搬迁后执行 journal→记录转换。
@@ -818,16 +818,17 @@ func (a *App) importHelp() {
     .specrune/sessions/<id>.md 并移除源 journal（原件在备份中）；（b）幂等补缺
     （目录/gitignore/.developer 缺失项）。不搬迁，除遗留 journal 外既有文件不动。
 两条路径都会在 journal 转换之后清理上游遗留的两个目录（原件都在备份里）：
-  .specrune/scripts/    上游 Trellis 的 Python 运行时，SpecRune 已实现其语义，整树删除
+  .specrune/scripts/    上游遗留的 Python 运行时，SpecRune 已实现其语义，整树删除
   .specrune/workspace/  转换完成后整树删除（含 index.md）；若存在坏块导致源
                         journal 被保留，则整个 workspace 保留不删并如实报告
 两者不在时零动作；不再补建 .specrune/workspace/。
 收尾把 .specrune/.version 改写成本次构建的 SpecRune 版本（上游版本只留在日志里；
 不做版本高低比较，接管更高版本号的上游项目照样改写）。工具是开发构建
 （版本以 -dev 结尾）时保留上游版本不动。
-非受管平台目录零触碰。恢复回拷备份（含 .trellis）、移除 .specrune 补缺与
+非受管平台目录零触碰。恢复回拷备份（含旧根整树）、移除 .specrune 补缺与
 搬迁产物。
-`)
+`, specrune.LegacyDirWorkflow, specrune.DirWorkflow, specrune.LegacyDirWorkflow,
+		specrune.DirWorkflow, specrune.LegacyDirInternal)
 }
 
 // cmdImportRestore 从 .specrune/.backup-* 恢复。文件级回拷：把备份里的
@@ -837,9 +838,9 @@ func (a *App) cmdImportRestore(flags *argSet) error {
 	yes := flags.boolFlag("yes", "y")
 
 	root := a.resolveImportRoot(flags)
-	list := trellis.ListBackups(root)
+	list := specrune.ListBackups(root)
 	if len(list) == 0 {
-		return fmt.Errorf("%s 下没有 .backup-* 备份目录。", trellis.DirWorkflow)
+		return fmt.Errorf("%s 下没有 .backup-* 备份目录。", specrune.DirWorkflow)
 	}
 
 	pick := 0
@@ -904,7 +905,7 @@ func (a *App) cmdImportRestore(flags *argSet) error {
 		}
 	}
 
-	res, err := trellis.RestoreBackup(root, chosen.Name, dryRun)
+	res, err := specrune.RestoreBackup(root, chosen.Name, dryRun)
 	if err != nil {
 		return err
 	}
@@ -941,7 +942,7 @@ func (a *App) cmdImportRestore(flags *argSet) error {
 	return nil
 }
 
-func importBackupNames(list []trellis.BackupEntry) string {
+func importBackupNames(list []specrune.BackupEntry) string {
 	names := make([]string, len(list))
 	for i, b := range list {
 		names[i] = b.Name

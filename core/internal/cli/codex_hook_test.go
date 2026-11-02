@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 func TestCodexHookSessionAndTurn(t *testing.T) {
@@ -19,21 +19,21 @@ func TestCodexHookSessionAndTurn(t *testing.T) {
 	if err := app.cmdInit([]string{"--codex"}); err != nil {
 		t.Fatal(err)
 	}
-	key := trellis.ResolveContextKeyFull(trellis.ResolveOptions{
+	key := specrune.ResolveContextKeyFull(specrune.ResolveOptions{
 		Platform: "codex", PlatformInput: map[string]any{"session_id": "test-codex-session"},
 	})
 	if key != "codex_test-codex-session" {
 		t.Fatalf("会话键不符: %q", key)
 	}
-	if err := trellis.SetActiveTask(root, ".specrune/tasks/does-not-exist", trellis.ResolveOptions{ContextKeyOverride: key}); err == nil {
+	if err := specrune.SetActiveTask(root, ".specrune/tasks/does-not-exist", specrune.ResolveOptions{ContextKeyOverride: key}); err == nil {
 		// CanonicalTaskRef must reject a missing task.
 		t.Fatal("不存在的任务不应绑定")
 	}
 	// Explicit fixture identity must win over any inherited environment identity.
-	t.Setenv(trellis.EnvContextID, "unrelated-session")
+	t.Setenv(specrune.EnvContextID, "unrelated-session")
 	t.Setenv("CODEX_THREAD_ID", "child-session")
 	t.Setenv("DSH_SESSION_ID", "outer-session")
-	if err := app.cmdTask([]string{"start", trellis.BootstrapTaskName, "--allow-empty-context", "--context-key", key}); err != nil {
+	if err := app.cmdTask([]string{"start", specrune.BootstrapTaskName, "--allow-empty-context", "--context-key", key}); err != nil {
 		t.Fatal(err)
 	}
 	for _, event := range []struct{ name, want string }{
@@ -49,7 +49,7 @@ func TestCodexHookSessionAndTurn(t *testing.T) {
 		if strings.Contains(out.String(), "--context-key") || strings.Contains(out.String(), "context-key for this session") {
 			t.Fatalf("%s 不应要求模型传递会话身份: %s", event.name, out.String())
 		}
-		if event.name == "UserPromptSubmit" && !strings.Contains(out.String(), trellis.BootstrapTaskName) {
+		if event.name == "UserPromptSubmit" && !strings.Contains(out.String(), specrune.BootstrapTaskName) {
 			t.Fatalf("逐轮上下文没有当前 Codex 会话任务: %q", out.String())
 		}
 		if event.name == "SessionStart" && (!strings.Contains(out.String(), "specrune task current`") || !strings.Contains(out.String(), "specrune context --mode volatile`")) {
@@ -80,7 +80,7 @@ func TestCodexHookReportsCompileFailureWithoutBlocking(t *testing.T) {
 			root, app := initProject(t)
 			if role == "research" {
 				// Research permits no active task; force an actual configuration read failure.
-				config := filepath.Join(root, trellis.DirWorkflow, "config.yaml")
+				config := filepath.Join(root, specrune.DirWorkflow, "config.yaml")
 				if err := os.Remove(config); err != nil {
 					t.Fatal(err)
 				}
@@ -225,7 +225,7 @@ type failingCodexWriter struct{}
 func (failingCodexWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func TestCodexHookDeliveryMetadata(t *testing.T) {
-	result := &trellis.CompileResult{Agent: "implement", TaskRef: ".specrune/tasks/target", Block: strings.Repeat("large context\n", 10000), Warnings: []string{"snapshot unavailable"}, Entries: []trellis.SnapshotEntry{{File: "large.md", Truncated: true}}, Dropped: []trellis.DroppedEntry{{File: "missing.md", Reason: "not found"}}}
+	result := &specrune.CompileResult{Agent: "implement", TaskRef: ".specrune/tasks/target", Block: strings.Repeat("large context\n", 10000), Warnings: []string{"snapshot unavailable"}, Entries: []specrune.SnapshotEntry{{File: "large.md", Truncated: true}}, Dropped: []specrune.DroppedEntry{{File: "missing.md", Reason: "not found"}}}
 	text := renderCodexCompiledContext(result)
 	for _, want := range []string{"specrune-codex-context", "Role: specrune_implement", "Active task: .specrune/tasks/target", "included=1 truncated=1 dropped=1 warnings=1", "snapshot unavailable", "Truncated: large.md", "Dropped: missing.md", result.Block} {
 		if !strings.Contains(text, want) {
@@ -239,10 +239,10 @@ func TestCodexHookStaleTaskLabel(t *testing.T) {
 	if err := app.cmdInit([]string{"--codex"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.cmdTask([]string{"start", trellis.BootstrapTaskName, "--allow-empty-context", "--context-key", "codex_parent"}); err != nil {
+	if err := app.cmdTask([]string{"start", specrune.BootstrapTaskName, "--allow-empty-context", "--context-key", "codex_parent"}); err != nil {
 		t.Fatal(err)
 	}
-	task := filepath.Join(root, trellis.DirWorkflow, "tasks", trellis.BootstrapTaskName)
+	task := filepath.Join(root, specrune.DirWorkflow, "tasks", specrune.BootstrapTaskName)
 	if err := os.Rename(task, filepath.Join(root, "task-away")); err != nil {
 		t.Fatal(err)
 	}
@@ -271,10 +271,10 @@ func TestCodexHookSessionIsolationAndLightweightEvents(t *testing.T) {
 	if err := app.cmdInit([]string{"--codex"}); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(trellis.EnvContextID, "unrelated-session")
+	t.Setenv(specrune.EnvContextID, "unrelated-session")
 	t.Setenv("CODEX_THREAD_ID", "child-session")
 	t.Setenv("DSH_SESSION_ID", "outer-session")
-	if err := app.cmdTask([]string{"start", trellis.BootstrapTaskName, "--allow-empty-context", "--context-key", "codex_parent-session"}); err != nil {
+	if err := app.cmdTask([]string{"start", specrune.BootstrapTaskName, "--allow-empty-context", "--context-key", "codex_parent-session"}); err != nil {
 		t.Fatal(err)
 	}
 	invoke := func(event, session, prompt, role string) string {
@@ -289,7 +289,7 @@ func TestCodexHookSessionIsolationAndLightweightEvents(t *testing.T) {
 		return out.String()
 	}
 	before := invoke("SessionStart", "parent-session", "", "")
-	if strings.Contains(before, trellis.BootstrapTaskName) || strings.Contains(before, "VOLATILE") {
+	if strings.Contains(before, specrune.BootstrapTaskName) || strings.Contains(before, "VOLATILE") {
 		t.Fatal("startup includes volatile state")
 	}
 	if err := os.WriteFile(filepath.Join(root, "untracked-state.txt"), []byte("changed"), 0o644); err != nil {
@@ -298,18 +298,21 @@ func TestCodexHookSessionIsolationAndLightweightEvents(t *testing.T) {
 	if after := invoke("SessionStart", "parent-session", "", ""); after != before {
 		t.Fatal("startup depends on project state")
 	}
-	if out := invoke("UserPromptSubmit", "parent-session", "no-trellis", ""); out != "" {
-		t.Fatalf("skip ignored: %s", out)
+	// 默认跳过词仍生效（生效词只有配置的那一个，无别名）。
+	for _, prompt := range []string{"no-specrune", "No-SpecRune"} {
+		if out := invoke("UserPromptSubmit", "parent-session", prompt, ""); out != "" {
+			t.Fatalf("skip ignored for %q: %s", prompt, out)
+		}
 	}
 	got := decodeCodexOutput(t, invoke("SubagentStart", "parent-session", "", "specrune_implement"))
-	if got.Context == nil || !strings.Contains(got.Context.Text, trellis.BootstrapTaskName) {
+	if got.Context == nil || !strings.Contains(got.Context.Text, specrune.BootstrapTaskName) {
 		t.Fatalf("lost parent task: %+v", got)
 	}
 	if strings.Contains(got.Context.Text, "--context-key codex_parent-session") {
 		t.Fatal("parent identity delivered as child CLI identity")
 	}
 	other := decodeCodexOutput(t, invoke("SubagentStart", "other-session", "", "specrune_implement"))
-	if other.Context == nil || other.SystemMessage == "" || strings.Contains(other.Context.Text, trellis.BootstrapTaskName) {
+	if other.Context == nil || other.SystemMessage == "" || strings.Contains(other.Context.Text, specrune.BootstrapTaskName) {
 		t.Fatalf("borrowed task from env: %+v", other)
 	}
 	research := decodeCodexOutput(t, invoke("SubagentStart", "other-session", "", "specrune_research"))

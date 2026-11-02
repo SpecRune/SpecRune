@@ -37,7 +37,7 @@ import (
 	"testing"
 	"time"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // jsonKind 区分一处 `boolFlag("json")` 是「输出出口检查点」还是「别的读法」。
@@ -356,14 +356,14 @@ func jsonDecompose(t *testing.T, app *App, ref string) {
 // jsonSnapshot 落一条注入快照，返回其 id。
 func jsonSnapshot(t *testing.T, root, block string) string {
 	t.Helper()
-	rec := &trellis.SnapshotRecord{
-		Meta: trellis.SnapshotMeta{
-			ID: trellis.NewSnapshotID(), TaskRef: "json-ck", TaskName: "契约任务",
+	rec := &specrune.SnapshotRecord{
+		Meta: specrune.SnapshotMeta{
+			ID: specrune.NewSnapshotID(), TaskRef: "json-ck", TaskName: "契约任务",
 			Agent: "implement", CreatedAt: "2026-10-06T00:00:00Z",
 		},
 		Block: block,
 	}
-	if err := trellis.SaveSnapshot(root, rec); err != nil {
+	if err := specrune.SaveSnapshot(root, rec); err != nil {
 		t.Fatalf("落快照失败: %v", err)
 	}
 	return rec.Meta.ID

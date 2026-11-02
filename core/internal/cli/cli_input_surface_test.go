@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // =============================================================================
@@ -105,7 +105,7 @@ func TestParseArgsValueFallbackStopsAtFlagLikeToken(t *testing.T) {
 // 只断言退出码是没用的——`task finish --help` 在短路失效时**也是**退出码 0、
 // 也打印「已标记完成」式的成功输出，状态却被改了。所以断言点是 task.json。
 func TestTaskFinishHelpLeavesTaskStatusUntouched(t *testing.T) {
-	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	t.Setenv(specrune.EnvContextID, "")
 	app, root, _ := newGapTestApp(t)
 	if err := app.cmdTask([]string{"create", "帮助短路", "--slug", "helpcut", "--description", "d", "--no-start"}); err != nil {
 		t.Fatalf("create: %v", err)
@@ -114,7 +114,7 @@ func TestTaskFinishHelpLeavesTaskStatusUntouched(t *testing.T) {
 	if err := app.cmdTask([]string{"start", "helpcut", "--context-key", "k1", "--allow-empty-context"}); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	dir := filepath.Join(trellis.TasksDir(root), time.Now().Format("01-02")+"-helpcut")
+	dir := filepath.Join(specrune.TasksDir(root), time.Now().Format("01-02")+"-helpcut")
 	before := readTaskJSON(t, dir)
 
 	// 只测选项位的 `-h`/`--help`：裸 `help` 在 parseArgs 里是位置参数而非旗标，
@@ -247,7 +247,7 @@ func TestInitDirWithoutValueIsUsageError(t *testing.T) {
 // 历来被静默忽略——finish <别的任务> 实际完成的是当前任务，曾把刚立项的任务
 // 误标完成。现在参数与当前绑定不符必须报错且不改任何状态。
 func TestTaskFinishRejectsForeignTaskRef(t *testing.T) {
-	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	t.Setenv(specrune.EnvContextID, "")
 	app, root, _ := newGapTestApp(t)
 	if err := app.cmdTask([]string{"create", "当前任务", "--slug", "cur", "--description", "d", "--no-start"}); err != nil {
 		t.Fatalf("create cur: %v", err)
@@ -263,8 +263,8 @@ func TestTaskFinishRejectsForeignTaskRef(t *testing.T) {
 	if err := app.cmdTask([]string{"start", "cur", "--context-key", "k1", "--allow-empty-context"}); err != nil {
 		t.Fatalf("start cur: %v", err)
 	}
-	curDir := filepath.Join(trellis.TasksDir(root), time.Now().Format("01-02")+"-cur")
-	otherDir := filepath.Join(trellis.TasksDir(root), time.Now().Format("01-02")+"-other")
+	curDir := filepath.Join(specrune.TasksDir(root), time.Now().Format("01-02")+"-cur")
+	otherDir := filepath.Join(specrune.TasksDir(root), time.Now().Format("01-02")+"-other")
 	before := readTaskJSON(t, curDir)
 
 	err := app.cmdTask([]string{"finish", "other", "--repo", root, "--context-key", "k1"})

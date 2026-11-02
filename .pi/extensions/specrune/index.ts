@@ -11,7 +11,7 @@
  *   4. 派发子代理：先异步调 `context compile` 拿编译产物与快照 id，
  *      再交给所选适配器起子会话，经通用等待编排收敛终态。
  *
- * 上游 Trellis 的等价扩展在进程内重新实现了一遍上下文编译（YAML 解析、JSONL
+ * 上游的等价扩展在进程内重新实现了一遍上下文编译（YAML 解析、JSONL
  * 读取、路径归一化），与它命令行侧的版本是两套代码，长期必然漂移——同一个字段
  * 在两处被解释成不同含义时，没有任何测试会失败，只会有一个用户报告「注入的内容
  * 不对」。本扩展不复刻那套实现。
@@ -81,9 +81,9 @@ const NB_EVENT_ASYNC_COMPLETE = "subagent:async-complete";
 const NB_EVENT_ASYNC_STARTED = "subagent:async-started";
 const NB_INSTALL_CMD = "pi install npm:pi-subagents";
 
-// 与 Go 侧 trellis.InjectionSentinel 同值：编译产物不含哨兵，由扩展置于 prompt 之首，
+// 与 Go 侧 specrune.InjectionSentinel 同值：编译产物不含哨兵，由扩展置于 prompt 之首，
 // 保持「上下文块可被识别去重」的约定（req:injection-chain#injection-pipeline-hard-constraints）。
-const INJECTION_SENTINEL = "<!-- trellis-hook-injected -->";
+const INJECTION_SENTINEL = "<!-- specrune-hook-injected -->";
 
 // SPECRUNE_PLUGIN_DEBUG 打开后，注入的关键节点各打一行到 stderr，格式与
 // `ocplatform/plugin.ts` 逐字对齐。
@@ -1013,10 +1013,9 @@ function getKey(event: unknown, ctx?: PiContext): string {
   if (fromEvent) return fromEvent;
   const fromCtx = lookup(ctx);
   if (fromCtx) return fromCtx;
-  // 变量名必须与 Go 侧权威名一致（trellis.EnvContextID，req:cli-contract#env-contract-table 契约表）。
-  // 曾写成 SPECRUNE_CONTEXT_ID，CLI 从不读这个名字——注入了也等于没注入，
-  // task start/finish 全部降级。改名时同步守护测试 TestPiExtensionSessionBridge。
-  const fromEnv = (process.env.TRELLIS_CONTEXT_ID || "").trim();
+  // 变量名必须与 Go 侧权威名一致（specrune.EnvContextID，req:cli-contract#env-contract-table 契约表）。
+  // 改名时同步守护测试 TestPiExtensionSessionBridge。
+  const fromEnv = (process.env.SPECRUNE_CONTEXT_ID || "").trim();
   if (fromEnv) return fromEnv;
   if (!fallbackKey) fallbackKey = `pi_process_${process.pid}`;
   return fallbackKey;
@@ -1080,11 +1079,11 @@ function psQuote(v: string): string {
 }
 
 function hasContextExport(cmd: string): boolean {
-  // 整串匹配，而不是只看行首：`cd x && export TRELLIS_CONTEXT_ID=…` 这类写法
+  // 整串匹配，而不是只看行首：`cd x && export SPECRUNE_CONTEXT_ID=…` 这类写法
   // 也要认出来，否则会被再前缀一层（会话标识被覆盖是本函数要防的唯一后果）。
   // 单条正则同时覆盖 POSIX（`export X=` / `X=` / `env … X=`）与 PowerShell
-  // （`$env:X =`，等号前可有空白）。TRELLIS_CONTEXT_ID 是 Go 侧权威名（req:cli-contract#env-contract-table）。
-  return /TRELLIS_CONTEXT_ID\s*=/.test(cmd);
+  // （`$env:X =`，等号前可有空白）。
+  return /SPECRUNE_CONTEXT_ID\s*=/.test(cmd);
 }
 
 // ── 子代理定义 ────────────────────────────────────────────────────────
@@ -1493,7 +1492,7 @@ export default function specruneExtension(pi: PiApi): void {
    * 必须同时拦两个 shell 工具：POSIX 上是 `bash`，Windows 上是
    * `powershell`（pi 的 ToolName 联合类型里两者并存）。曾只拦 bash，
    * Windows 上整条身份链路断死，这是本次修复的主因。注入语法与引号
-   * 转义按目标 shell 分别处理，变量名用 Go 侧权威名 TRELLIS_CONTEXT_ID。
+   * 转义按目标 shell 分别处理，变量名用 Go 侧权威名 SPECRUNE_CONTEXT_ID。
    * 这是身份通道而非工作流注入，子会话里同样保留。
    */
   pi.on?.("tool_call", (event, ctx) => {
@@ -1504,9 +1503,9 @@ export default function specruneExtension(pi: PiApi): void {
     const command = ev.input.command;
     if (typeof command !== "string" || hasContextExport(command)) return undefined;
     if (ev.toolName === "bash") {
-      ev.input.command = `export TRELLIS_CONTEXT_ID=${shellQuote(getKey(event, ctx))}; ${command}`;
+      ev.input.command = `export SPECRUNE_CONTEXT_ID=${shellQuote(getKey(event, ctx))}; ${command}`;
     } else if (ev.toolName === "powershell") {
-      ev.input.command = `$env:TRELLIS_CONTEXT_ID = ${psQuote(getKey(event, ctx))}; ${command}`;
+      ev.input.command = `$env:SPECRUNE_CONTEXT_ID = ${psQuote(getKey(event, ctx))}; ${command}`;
     }
     return undefined;
   });

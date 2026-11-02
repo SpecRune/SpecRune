@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // Each routing fixture declares its host environment instead of inheriting the
@@ -14,7 +14,7 @@ import (
 func clearRoutingEnvironment(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{
-		"TRELLIS_CONTEXT_ID", "DSH_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID", "CODEX_THREAD_ID",
+		specrune.EnvContextID, "DSH_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID", "CODEX_THREAD_ID",
 		"GEMINI_SESSION_ID", "QODER_SESSION_ID", "KIRO_SESSION_ID", "COPILOT_SESSION_ID", "COPILOT_SESSIONID", "SNOW_SESSION_ID",
 		"CURSOR_CONVERSATION_ID", "CURSOR_CONVERSATIONID", "CURSOR_TRANSCRIPT_PATH", "GEMINI_TRANSCRIPT_PATH", "FACTORY_TRANSCRIPT_PATH",
 		"DROID_TRANSCRIPT_PATH", "QODER_TRANSCRIPT_PATH", "CODEBUDDY_TRANSCRIPT_PATH",
@@ -35,20 +35,20 @@ func TestCLICodexAutomaticSession(t *testing.T) {
 	t.Setenv("CODEX_THREAD_ID", "inner")
 	root, app := initProject(t)
 	for _, args := range [][]string{
-		{"task", "start", trellis.BootstrapTaskName, "--allow-empty-context"},
+		{"task", "start", specrune.BootstrapTaskName, "--allow-empty-context"},
 		{"task", "current", "--json"},
 		{"context", "--mode", "volatile"},
 		{"task", "finish", "--json"},
 	} {
 		code, out, diagnostics := runRoutingCLI(app, args...)
-		if code != 0 || !strings.Contains(out, trellis.BootstrapTaskName) {
+		if code != 0 || !strings.Contains(out, specrune.BootstrapTaskName) {
 			t.Fatalf("%v: code=%d out=%s stderr=%s", args, code, out, diagnostics)
 		}
-		if active := trellis.ResolveActiveTask(root, "codex_inner"); !active.HasTask() {
+		if active := specrune.ResolveActiveTask(root, "codex_inner"); !active.HasTask() {
 			t.Fatal("lost automatic Codex binding")
 		}
 	}
-	task, err := trellis.FindTask(root, trellis.BootstrapTaskName)
+	task, err := specrune.FindTask(root, specrune.BootstrapTaskName)
 	if err != nil || task.Status != "completed" {
 		t.Fatalf("finish did not complete task: task=%+v err=%v", task, err)
 	}
@@ -61,13 +61,13 @@ func TestCLISessionConflictNoWrites(t *testing.T) {
 		t.Run(conflict.name, func(t *testing.T) {
 			clearRoutingEnvironment(t)
 			root, app := initProject(t)
-			if code, out, diag := runRoutingCLI(app, "task", "start", trellis.BootstrapTaskName, "--allow-empty-context", "--context-key", "codex_inner"); code != 0 {
+			if code, out, diag := runRoutingCLI(app, "task", "start", specrune.BootstrapTaskName, "--allow-empty-context", "--context-key", "codex_inner"); code != 0 {
 				t.Fatalf("fixture: %d %s %s", code, out, diag)
 			}
 			t.Setenv("CODEX_THREAD_ID", "inner")
 			t.Setenv(conflict.name, conflict.value)
 			// A matching ticket must neither resolve the conflict nor be cleaned up.
-			dir := filepath.Join(root, ".specrune", ".runtime", trellis.ShellTicketDirName)
+			dir := filepath.Join(root, ".specrune", ".runtime", specrune.ShellTicketDirName)
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -77,9 +77,9 @@ func TestCLISessionConflictNoWrites(t *testing.T) {
 			before := treeFingerprint(t, root)
 			for _, args := range [][]string{
 				{"task", "create", "must not exist", "--slug", "must-not-exist", "--description", "blocked"},
-				{"task", "start", trellis.BootstrapTaskName, "--allow-empty-context"},
+				{"task", "start", specrune.BootstrapTaskName, "--allow-empty-context"},
 				{"task", "current"}, {"task", "current", "--json"}, {"task", "finish", "--json"},
-				{"task", "list", "--json"}, {"task", "show", trellis.BootstrapTaskName, "--json"},
+				{"task", "list", "--json"}, {"task", "show", specrune.BootstrapTaskName, "--json"},
 				{"context", "--mode", "volatile"}, {"context", "--json"},
 				{"context", "compile", "--role", "implement"}, {"inject", "--quiet"},
 				{"session", "record", "--title", "must not record", "--no-commit"},
@@ -100,10 +100,10 @@ func TestCLISessionExplicitRecovery(t *testing.T) {
 	clearRoutingEnvironment(t)
 	t.Setenv("DSH_SESSION_ID", "outer")
 	t.Setenv("CODEX_THREAD_ID", "inner")
-	t.Setenv("TRELLIS_CONTEXT_ID", "unrelated")
+	t.Setenv(specrune.EnvContextID, "unrelated")
 	root, app := initProject(t)
 	for _, args := range [][]string{
-		{"task", "start", trellis.BootstrapTaskName, "--allow-empty-context"},
+		{"task", "start", specrune.BootstrapTaskName, "--allow-empty-context"},
 		{"task", "current", "--json"}, {"context", "--mode", "volatile"},
 		{"session", "record", "--title", "explicit recovery", "--no-commit"},
 		{"task", "finish", "--json"},
@@ -113,7 +113,7 @@ func TestCLISessionExplicitRecovery(t *testing.T) {
 			t.Fatalf("%v: %d %s %s", args, code, out, diag)
 		}
 	}
-	if sessions := trellis.ListSessions(root); len(sessions) != 1 || sessions[0]["contextKey"] != "codex_inner" {
+	if sessions := specrune.ListSessions(root); len(sessions) != 1 || sessions[0]["contextKey"] != "codex_inner" {
 		t.Fatalf("cross-session write: %+v", sessions)
 	}
 }
@@ -126,11 +126,11 @@ func TestCLITaskReferenceWithoutSession(t *testing.T) {
 	if code, out, diag := runRoutingCLI(app, "task", "create", "unbound", "--slug", "unbound", "--description", "explicit unbound creation", "--no-start"); code != 0 {
 		t.Fatalf("no-start: %d %s %s", code, out, diag)
 	}
-	if sessions := trellis.ListSessions(root); len(sessions) != 0 {
+	if sessions := specrune.ListSessions(root); len(sessions) != 0 {
 		t.Fatalf("no-start bound session: %+v", sessions)
 	}
 	// Validation may report project problems, but must not require a session.
-	if _, _, diag := runRoutingCLI(app, "task", "validate", trellis.BootstrapTaskName); strings.Contains(diag, "会话身份冲突") {
+	if _, _, diag := runRoutingCLI(app, "task", "validate", specrune.BootstrapTaskName); strings.Contains(diag, "会话身份冲突") {
 		t.Fatal(diag)
 	}
 }
@@ -147,11 +147,11 @@ func TestCLIPackageScopeSessionRouting(t *testing.T) {
 	}
 	writeScope("spec_scope: active_task\n")
 	for _, fixture := range []struct{ pkg, key string }{{"alpha", "dsh_outer"}, {"beta", "codex_inner"}} {
-		task, err := trellis.CreateTask(root, trellis.CreateParams{Title: fixture.pkg, Slug: fixture.pkg, Description: "scope routing", Package: fixture.pkg, NoStart: true})
+		task, err := specrune.CreateTask(root, specrune.CreateParams{Title: fixture.pkg, Slug: fixture.pkg, Description: "scope routing", Package: fixture.pkg, NoStart: true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := trellis.SetActiveTask(root, task.TaskRef, trellis.ResolveOptions{ContextKeyOverride: fixture.key}); err != nil {
+		if err := specrune.SetActiveTask(root, task.TaskRef, specrune.ResolveOptions{ContextKeyOverride: fixture.key}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -172,21 +172,21 @@ func TestCLIPackageScopeSessionRouting(t *testing.T) {
 		}
 	}
 	// The build/render API must carry a caller's identity even in conflicting env.
-	ctx, err := trellis.BuildSessionContext(root, "codex_inner", trellis.SessionBuildOptions{SkipGit: true})
+	ctx, err := specrune.BuildSessionContext(root, "codex_inner", specrune.SessionBuildOptions{SkipGit: true})
 	if err != nil || ctx.ContextKey != "codex_inner" {
 		t.Fatalf("build lost identity: ctx=%+v err=%v", ctx, err)
 	}
-	cfg, err := trellis.LoadConfig(root)
+	cfg, err := specrune.LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := trellis.ReadActiveTaskPackage(root, ctx.ContextKey); got != "beta" {
+	if got := specrune.ReadActiveTaskPackage(root, ctx.ContextKey); got != "beta" {
 		t.Fatalf("explicit package=%q", got)
 	}
-	if got := trellis.ReadActiveTaskPackage(root, ""); got != "" {
+	if got := specrune.ReadActiveTaskPackage(root, ""); got != "" {
 		t.Fatalf("empty identity borrowed package=%q", got)
 	}
-	for _, info := range trellis.PackagesInfo(root, cfg, ctx.ContextKey) {
+	for _, info := range specrune.PackagesInfo(root, cfg, ctx.ContextKey) {
 		if info.OutOfScope != (info.Name == "alpha") {
 			t.Fatalf("wrong explicit scope: %+v", info)
 		}
@@ -208,12 +208,12 @@ func TestCLIPackageScopeSessionRouting(t *testing.T) {
 
 func TestCLIGenericSessionOverride(t *testing.T) {
 	clearRoutingEnvironment(t)
-	t.Setenv("TRELLIS_CONTEXT_ID", "pi_inner")
+	t.Setenv(specrune.EnvContextID, "pi_inner")
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "outer")
 	t.Setenv("CODEX_THREAD_ID", "outer")
 	root, app := initProject(t)
 	for _, args := range [][]string{
-		{"task", "start", trellis.BootstrapTaskName, "--allow-empty-context"},
+		{"task", "start", specrune.BootstrapTaskName, "--allow-empty-context"},
 		{"task", "current", "--json"}, {"context", "--mode", "volatile"},
 		{"session", "record", "--title", "Pi override", "--no-commit"},
 		{"task", "finish", "--json"},
@@ -222,7 +222,7 @@ func TestCLIGenericSessionOverride(t *testing.T) {
 			t.Fatalf("%v: %d %s %s", args, code, out, diag)
 		}
 	}
-	if sessions := trellis.ListSessions(root); len(sessions) != 1 || sessions[0]["contextKey"] != "pi_inner" {
+	if sessions := specrune.ListSessions(root); len(sessions) != 1 || sessions[0]["contextKey"] != "pi_inner" {
 		t.Fatalf("override did not isolate Pi session: %+v", sessions)
 	}
 }
@@ -233,7 +233,7 @@ func TestCLIGenericSessionOverride(t *testing.T) {
 // 经一层派生（时间线投影 / 会话指针）会把最要紧的那段静默清零。
 func recordFrontmatter(t *testing.T, root, key string) string {
 	t.Helper()
-	dir := trellis.SessionRecordsDir(root)
+	dir := specrune.SessionRecordsDir(root)
 	files, err := os.ReadDir(dir)
 	if err != nil || len(files) != 1 {
 		t.Fatalf("应恰好写出一条记录，实际 %d 条（err=%v）", len(files), err)
@@ -256,7 +256,7 @@ func recordFrontmatter(t *testing.T, root, key string) string {
 // writeShellTicketFixture 落一张尚未过期、归属本仓库的 shell 票据。
 func writeShellTicketFixture(t *testing.T, root, contextKey string, subs string) {
 	t.Helper()
-	dir := filepath.Join(root, ".specrune", ".runtime", trellis.ShellTicketDirName)
+	dir := filepath.Join(root, ".specrune", ".runtime", specrune.ShellTicketDirName)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestCLISessionRecordCarriesResolvedPlatform(t *testing.T) {
 	clearRoutingEnvironment(t)
 	// 让 AddSession 侧的 DetectPlatform() 必然返回空串：值只可能来自 CLI 解析结果。
 	t.Setenv("SPECRUNE_PLATFORM", "")
-	t.Setenv("TRELLIS_PLATFORM", "")
+	t.Setenv(specrune.EnvPlatform, "")
 	root, app := initProject(t)
 
 	if code, out, diag := runRoutingCLI(app, "session", "record", "--title", "平台接线",
@@ -310,13 +310,13 @@ func TestCLISessionRecordTaskFieldFollowsFinishWorkOrder(t *testing.T) {
 	t.Run("先记录后归档：新顺序", func(t *testing.T) {
 		clearRoutingEnvironment(t)
 		root, app := initProject(t)
-		if code, out, diag := runRoutingCLI(app, "task", "start", trellis.BootstrapTaskName, "--allow-empty-context", "--context-key", key); code != 0 {
+		if code, out, diag := runRoutingCLI(app, "task", "start", specrune.BootstrapTaskName, "--allow-empty-context", "--context-key", key); code != 0 {
 			t.Fatalf("task start: %d %s %s", code, out, diag)
 		}
 		if code, out, diag := runRoutingCLI(app, "session", "record", "--title", "新顺序", "--no-commit", "--context-key", key); code != 0 {
 			t.Fatalf("session record: %d %s %s", code, out, diag)
 		}
-		if got := recordFrontmatter(t, root, "task"); got != trellis.BootstrapTaskName {
+		if got := recordFrontmatter(t, root, "task"); got != specrune.BootstrapTaskName {
 			t.Errorf("task=%q，记录应写出本次会话所属任务", got)
 		}
 	})
@@ -324,13 +324,13 @@ func TestCLISessionRecordTaskFieldFollowsFinishWorkOrder(t *testing.T) {
 	t.Run("先归档后记录：旧顺序丢失归属", func(t *testing.T) {
 		clearRoutingEnvironment(t)
 		root, app := initProject(t)
-		if code, out, diag := runRoutingCLI(app, "task", "start", trellis.BootstrapTaskName, "--allow-empty-context", "--context-key", key); code != 0 {
+		if code, out, diag := runRoutingCLI(app, "task", "start", specrune.BootstrapTaskName, "--allow-empty-context", "--context-key", key); code != 0 {
 			t.Fatalf("task start: %d %s %s", code, out, diag)
 		}
 		if code, out, diag := runRoutingCLI(app, "task", "finish", "--context-key", key); code != 0 {
 			t.Fatalf("task finish: %d %s %s", code, out, diag)
 		}
-		if code, out, diag := runRoutingCLI(app, "task", "archive", trellis.BootstrapTaskName); code != 0 {
+		if code, out, diag := runRoutingCLI(app, "task", "archive", specrune.BootstrapTaskName); code != 0 {
 			t.Fatalf("task archive: %d %s %s", code, out, diag)
 		}
 		// 命令仍然退出码 0 —— 这正是它此前无人发现的原因。
@@ -348,11 +348,11 @@ func TestCLISessionRecordTaskFieldFollowsFinishWorkOrder(t *testing.T) {
 // 回归形态是**结构上读不到**：cmdSessionRecord 走 a.session(flags)——不带票据
 // 参数，票据查找根本不进入；而票据写端正则与白名单都只认 task 的
 // start/current/finish。于是 OpenCode 里 `session record` 恒无身份（实测
-// 65/66 条为空），Pi 靠注入 TRELLIS_CONTEXT_ID 反而正常。
+// 65/66 条为空），Pi 靠注入 SPECRUNE_CONTEXT_ID 反而正常（旧名只读回退）。
 func TestCLISessionRecordReadsShellTicket(t *testing.T) {
 	clearRoutingEnvironment(t)
 	t.Setenv("SPECRUNE_PLATFORM", "")
-	t.Setenv("TRELLIS_PLATFORM", "")
+	t.Setenv(specrune.EnvPlatform, "")
 	root, app := initProject(t)
 	writeShellTicketFixture(t, root, "opencode_ses_ticket", `{"name":"record"}`)
 

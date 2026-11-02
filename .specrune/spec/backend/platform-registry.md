@@ -1,6 +1,6 @@
 # 平台注册表（Platform Registry）
 
-> 覆盖 `core/internal/trellis/platform_registry.go` 的接口签名、注册机制、加平台怎么写、
+> 覆盖 `core/internal/specrune/platform_registry.go` 的接口签名、注册机制、加平台怎么写、
 > 测试怎么锁，以及 DSH 这个唯一写仓库外的平台。
 > 行为契约（清单字典序、唯一来源原则）见 req:scope 的清单节；本文讲**实现契约**。
 

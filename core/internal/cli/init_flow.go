@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // =============================================================================
@@ -26,15 +26,15 @@ import (
 // 首次 init 创建（见 EnsureInitTasks），任务目录为空无法区分中断与已归档。
 // 判据与任务读取侧一致：只数「任务目录」，.gitkeep 与 archive/ 不算。
 func (a *App) initializedWithTasks(root string) bool {
-	if _, err := os.Stat(filepath.Join(root, trellis.DirWorkflow, trellis.FileWorkflowMD)); err != nil {
+	if _, err := os.Stat(filepath.Join(root, specrune.DirWorkflow, specrune.FileWorkflowMD)); err != nil {
 		return false
 	}
-	entries, err := os.ReadDir(filepath.Join(root, trellis.DirWorkflow, trellis.DirTasks))
+	entries, err := os.ReadDir(filepath.Join(root, specrune.DirWorkflow, specrune.DirTasks))
 	if err != nil {
 		return false
 	}
 	for _, e := range entries {
-		if e.IsDir() && e.Name() != trellis.DirArchive {
+		if e.IsDir() && e.Name() != specrune.DirArchive {
 			return true
 		}
 	}
@@ -64,7 +64,7 @@ func (a *App) askDeveloperNameSuggested(suggestion string) (string, error) {
 		if err != nil && strings.TrimSpace(line) == "" {
 			// EOF / Ctrl+D：拿不到有效输入就失败，不编一个名字。
 			return "", fmt.Errorf("名字必答（拿不到输入）。请传 --developer <名字> 或设置 %s。",
-				trellis.EnvDeveloper)
+				specrune.EnvDeveloper)
 		}
 		name := strings.TrimSpace(line)
 		if name == "" && suggestion != "" {
@@ -79,7 +79,7 @@ func (a *App) askDeveloperNameSuggested(suggestion string) (string, error) {
 
 // gitUserName 返回 `git config user.name`（含 local 与 global），拿不到返回空串。
 func gitUserName(dir string) string {
-	_, out, err := trellis.RunGit([]string{"config", "user.name"}, dir)
+	_, out, err := specrune.RunGit([]string{"config", "user.name"}, dir)
 	if err != nil {
 		return ""
 	}
@@ -113,13 +113,13 @@ func (a *App) reinitAddPlatforms(root string) error {
 	if len(picked) == 0 {
 		picked = []string{"none"} // 全不勾 = 显式跳过，scaffold 会打警告
 	}
-	dev := trellis.Developer(root)
+	dev := specrune.Developer(root)
 	if dev == "" {
 		if dev, err = a.askDeveloperName(); err != nil {
 			return err
 		}
 	}
-	return a.runInit(root, trellis.InitParams{Developer: dev, Platforms: picked}, false)
+	return a.runInit(root, specrune.InitParams{Developer: dev, Platforms: picked}, false)
 }
 
 // reinitAddDeveloper 是重初始化菜单的「重设本机开发者身份」动作。
@@ -133,8 +133,8 @@ func (a *App) reinitAddDeveloper(root string) error {
 		return err
 	}
 	var platforms []string
-	configured := trellis.ConfiguredPlatforms(root)
-	for _, p := range trellis.PlatformIDs() {
+	configured := specrune.ConfiguredPlatforms(root)
+	for _, p := range specrune.PlatformIDs() {
 		if configured[p] {
 			platforms = append(platforms, p)
 		}
@@ -142,7 +142,7 @@ func (a *App) reinitAddDeveloper(root string) error {
 	if len(platforms) == 0 {
 		platforms = []string{"none"}
 	}
-	return a.runInit(root, trellis.InitParams{
+	return a.runInit(root, specrune.InitParams{
 		Developer:          dev,
 		Platforms:          platforms,
 		OverwriteDeveloper: true,

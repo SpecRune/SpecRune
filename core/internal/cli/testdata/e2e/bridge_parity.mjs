@@ -205,7 +205,7 @@ function newRealProject() {
   mkdirSync(join(root, ".specrune"), { recursive: true });
   writeFileSync(
     join(root, ".specrune", "config.yaml"),
-    ["prompt_injection:", "  skip_keyword: no-trellis", ""].join("\n"),
+    ["prompt_injection:", "  skip_keyword: no-specrune", ""].join("\n"),
     "utf8",
   );
   return root;
@@ -243,7 +243,7 @@ if (SCENARIO === "cooldown") {
   // 这是「源码断言」做不到的那一层：它不检查代码里有没有 prompt 这个词，而是检查
   // 桥**在帧上真的收到了本轮 prompt**。传空串充数的写法在这里会立刻现形
   // （params.prompt === "" !== 实际文本）。
-  const PROMPT = "先把测试跑一遍 no-trellis";
+  const PROMPT = "先把测试跑一遍";
   const project = newProject(new Array(6).fill("ok"));
   const h = side(project);
   h.install(entry);
@@ -265,7 +265,7 @@ if (SCENARIO === "cooldown") {
   // 为什么必须真跑而不是源码断言：`currentPrompt` 的 `{text}` 分支曾经是
   // **装饰性覆盖**——mutation 验证把整个分支删掉，这套测试照样全绿，缺的正是
   // 这一格。三个形态都跑真帧，才轮得到「宿主换一种给法」被抓住。
-  const TEXT = "先把测试跑一遍 no-trellis";
+  const TEXT = "先把测试跑一遍";
   const shapes = [
     ["字符串形态取到原文", { prompt: TEXT }, (p) => p.prompt === TEXT],
     ["{text} 对象形态取到 text", { prompt: { text: TEXT } }, (p) => p.prompt === TEXT],
@@ -295,7 +295,7 @@ if (SCENARIO === "cooldown") {
   // 这一条把三段接起来验：TS 从事件取 prompt → 帧上传给桥 → 桥判关键字 →
   // 命中就不回块 → 注入里没有面包屑。前三段里任何一段断掉（本次修的正是第一段）
   // 都会让「不注入」这条断言失败。
-  const KEYWORD_PROMPT = "先把测试跑一遍 no-trellis";
+  const KEYWORD_PROMPT = "先把测试跑一遍 no-specrune";
   const NORMAL_PROMPT = "先把测试跑一遍";
 
   // ① 含关键字 → 不注入面包屑

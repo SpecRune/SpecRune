@@ -1,0 +1,4 @@
+{"file":".specrune/spec/cli-contract.md","reason":"环境变量契约表：删 legacy 行与只读回退表述"}
+{"file":".specrune/spec/backend/injection-chain-impl.md","reason":"哨兵与跳过词：删旧值兼容说明"}
+{"file":".specrune/spec/engineering.md","reason":"metadata-rename-contract：无兼容层的新边界"}
+{"file":".specrune/spec/naming-review.md","reason":"沿用旧名表述改写"}

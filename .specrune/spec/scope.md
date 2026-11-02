@@ -4,7 +4,7 @@
 
 ### 上游现状 {#upstream-status}
 
-对标项目 [mindfold-ai/Trellis](https://github.com/mindfold-ai/Trellis)，2026-09-23 实测数据：
+对标上游项目，2026-09-23 实测数据：
 
 | 指标 | 数值 |
 |---|---|
@@ -43,7 +43,7 @@ npm `latest` 仍是 0.6.17、`beta` 仍是 0.7.0-beta.4、`rc` 仍是 0.6.0-rc.0
 |---|---|---|
 | 复刻路线 | Clean-room 重写 | 需闭源；不承接上游代码与演化约束 |
 | 目标场景 | 自己或小团队提效 | 不追求对外交付质量，可容忍粗糙 |
-| 宿主平台 | CLI 核心平台无关（会话识别、agent 定义、命令模板对齐多宿主），Pi 经扩展、OpenCode v2 经插件 + `hook-serve` 子进程桥做深度集成（每次调用现开进程，req:architecture#bridge-no-cache） | 原定「单平台做透」；实现为直接吃现有 `.trellis` 项目，把上游的多宿主识别能力一并带了进来，v0.1.1 转正为正式范围（req:scope#what-is-in-scope）；2026-09-27 起两个宿主共用同一座 stdio 桥（req:architecture#injection-bridge-percall） |
+| 宿主平台 | CLI 核心平台无关（会话识别、agent 定义、命令模板对齐多宿主），Pi 经扩展、OpenCode v2 经插件 + `hook-serve` 子进程桥做深度集成（每次调用现开进程，req:architecture#bridge-no-cache） | 原定「单平台做透」；实现为直接接管存量旧项目（import 迁移），把上游的多宿主识别能力一并带了进来，v0.1.1 转正为正式范围（req:scope#what-is-in-scope）；2026-09-27 起两个宿主共用同一座 stdio 桥（req:architecture#injection-bridge-percall） |
 | 产品形态 | **CLI（v0.4.0，2026-10-01）** | 零网络服务面；社区 fork（github.com/52mzd/SpecRune）的独立客户端改 Rust 直读 `.specrune/` 文件，磁盘格式契约以 `.specrune/spec/backend/disk-format.md` 为锚点 |
 | 数据目录 | 兼容 `.specrune` 目录格式 | 可直接吃现有项目与社区模板 |
 | 核心语言 | **Go 1.27.3** | 作者最熟，以交付速度优先；关键依赖（YAML 子集、终端样式）成熟可用；交叉编译 47 个 target 出静态单二进制。详见 req:engineering#go-engineering-constraints |
@@ -62,7 +62,7 @@ npm `latest` 仍是 0.6.17、`beta` 仍是 0.7.0-beta.4、`rc` 仍是 0.6.0-rc.0
 2. ~~Go 常驻守护进程~~ ——**已废弃（2026-09-27，编号保留以免条目漂移）**：整层删除（本地套接字 JSON-RPC、惰性单例、崩溃自愈、版本一致性重启、访问令牌校验、仓库路径白名单），承接见 req:architecture#injection-bridge-percall。
 3. 规范索引 + 上下文编译 + 注入快照
 4. 任务状态机（create / start / current / finish / archive，绑定入口为 `task start`，见 req:injection-chain#task-state-machine-binding）
-5. Pi 扩展薄壳（`core/internal/trellis/piplatform/extension.ts`，经 `go:embed` 由 init 落 `.pi/extensions/specrune/index.ts`）：`session_start` 提示、`before_agent_start` 注入（稳定内容进 systemPrompt、逐轮变化走 message，保前缀缓存）、`tool_call` 给 bash 带会话标识、`tool_result` 如实标出子代理失败、`specrune_subagent` 派发工具（编译—派发两步模型，req:injection-chain#subagent-dispatch；CLI 调用全部异步，扩展内禁止 `execFileSync`）
+5. Pi 扩展薄壳（`core/internal/specrune/piplatform/extension.ts`，经 `go:embed` 由 init 落 `.pi/extensions/specrune/index.ts`）：`session_start` 提示、`before_agent_start` 注入（稳定内容进 systemPrompt、逐轮变化走 message，保前缀缓存）、`tool_call` 给 bash 带会话标识、`tool_result` 如实标出子代理失败、`specrune_subagent` 派发工具（编译—派发两步模型，req:injection-chain#subagent-dispatch；CLI 调用全部异步，扩展内禁止 `execFileSync`）
 6. 子代理派发（implement / check / research）经可插拔运输层（GG/NB 双适配器，req:subagents#subagent-transport-compat）派发，终态判定与失败呈现正确，子会话内闸门生效（无派发工具、无二次注入）
 7. ~~只读控制台 / 只读 API~~ ——**已废弃（v0.4.0，2026-10-01，编号保留以免条目漂移）**：`internal/console` 整包与 `cli console` 命令整体删除，`/api/*` 失去唯一消费者，本仓库零网络服务面；fork 的客户端改 Rust 直读 `.specrune/` 文件。
 8. **多平台宿主适配（v0.1.1 转正）**——CLI 核心平台无关：会话身份识别（平台环境变量审计表 / 钩子载荷 / shell 票据三通道）、agent 定义与命令模板按宿主落位、`platforms` 查询命令；Pi 仍是扩展 + **stdio 子进程桥**深度集成的首要宿主，OpenCode v2 经 `.opencode/plugins/specrune.ts` 插件（`session/context` stable/volatile 注入、`workflow.state` 面包屑、`tool/execute.before` 审计与 shell 票据写端，`specrune init --opencode`（终端裸跑弹平台勾选框，`--platform` 为存量单选）落盘）成为第二个深度集成宿主。`session/prompt` 握手已删（`session.handshake` 随守护进程一起消失，协议版本协商失去对象，req:architecture#daemon-rpc-retired）；两个宿主改由**同一座 `hook-serve` stdio 桥**承载逐轮注入（req:architecture#injection-bridge-process-shape）
@@ -95,7 +95,7 @@ npm `latest` 仍是 0.6.17、`beta` 仍是 0.7.0-beta.4、`rc` 仍是 0.6.0-rc.0
 
 ### 背景：清单与模板集合的覆盖面必须一致 {#manifest-diff-background}
 
-`AnalyzeChanges` 的分类循环遍历的是**本次模板集合的 key**（`trellis/updater.go`）。
+`AnalyzeChanges` 的分类循环遍历的是**本次模板集合的 key**（`specrune/updater.go`）。
 一个记在 `.specrune/.template-hashes.json` 里、但已不在模板集合中的路径，于是：
 
 - 走不到 `ChangeUserDeleted` 分支——那条分支要求路径**先**在 `templates` 里；
@@ -112,7 +112,7 @@ npm `latest` 仍是 0.6.17、`beta` 仍是 0.7.0-beta.4、`rc` 仍是 0.6.0-rc.0
 | 1 | `.agents/skills/specrune-channel/` 6 个文件 | 人工审计 | 已手工删（`f128ae9` 删 core 资产时漏了安装副本） |
 | 2 | `.specrune/agents/*.md` 5 条 | 2026-10-05 审计 | 本节移除清单条目（定性见任务 design.md） |
 
-`trellis/workflowtemplates.go` 顶部那条既有注释（「必须**移除**哈希条目——否则 update 会静默地
+`specrune/workflowtemplates.go` 顶部那条既有注释（「必须**移除**哈希条目——否则 update 会静默地
 把用户选定的变体覆盖回 native」）记的是同一个坑的**另一种**症状：那次是「错误覆盖」，
 这次是「彻底隐形」。**同一根因，两种症状。**
 
@@ -154,7 +154,7 @@ npm `latest` 仍是 0.6.17、`beta` 仍是 0.7.0-beta.4、`rc` 仍是 0.6.0-rc.0
 
 差集**只报告**，本身不写盘：既不写出也不删除文件，也不被计入「已经是最新的」的提前返回条件。
 
-理由是清单的语义：它是**所有权记录**（`trellis/templatehash.go` 包注释：「哪些文件是本工具
+理由是清单的语义：它是**所有权记录**（`specrune/templatehash.go` 包注释：「哪些文件是本工具
 写的」的唯一权威记录）。删一条 = 宣称「这个文件我们不再负责」，而 orphan 文件可能仍在磁盘上、
 且可能已被用户改过。
 
@@ -200,7 +200,7 @@ uninstall 安全边界，把上述范围差异一次抹平，代价（一条错�
 3. **必须点明「磁盘上的副本不受本次更新影响」**，否则会被读成故障；
 4. **不得替清单断言所有权**——文案只能说「清单登记为受管、当前版本不再分发」，
    不能说「本工具曾写入 / 曾分发」。两类条目来源不同：既有「本工具写过、后来停
-   分发」的，也有 `InitializeHashes` 对 `.specrune/` 无差别递归扫描（`core/internal/trellis/templatehash.go`）
+   分发」的，也有 `InitializeHashes` 对 `.specrune/` 无差别递归扫描（`core/internal/specrune/templatehash.go`）
    扫进去的、**本工具从没写过**的（`.specrune/` 下 agents 目录那 5 条即属后者，
    见 index.md 疑似缺陷表）。对后者说「曾由本工具写入」是假话，用户会去找一个
    自己没做过的写入操作——比「被你删除」更糟。
@@ -211,7 +211,7 @@ uninstall 安全边界，把上述范围差异一次抹平，代价（一条错�
 人工审计。守卫读**真实清单 × 真实模板集合**：孤儿两次都发生在本仓库自己的安装副本上，
 合成夹具证明不了「真实清单里没有孤儿」。
 
-为此 `update` 的模板集合组装从 `cli` 包搬进 `trellis.UpdateTemplateSet(cwd)`，守卫与
+为此 `update` 的模板集合组装从 `cli` 包搬进 `specrune.UpdateTemplateSet(cwd)`，守卫与
 `cmdUpdate` 共用同一个函数——**守卫若自己重拼一份模板集合，两处迟早漂移，而漂移的后果
 恰好就是本缺陷本身**。
 

@@ -158,7 +158,7 @@
 |---|---|
 | 1 | `--repo`（原 `--root` 别名已删，见 req:cli-commands#option-registration-cleanup） |
 | 2 | `SPECRUNE_REPO` 环境变量 |
-| 3 | `trellis.FindRepoRoot(a.Cwd)` |
+| 3 | `specrune.FindRepoRoot(a.Cwd)` |
 
 **找不到 `.specrune/` 时返回当前目录而不报错**，让具体命令给更贴切的诊断。
 `requireRepo`（`core/internal/cli/cli.go` 的 `App.repoRootFrom`）失败返回**普通 error → 退出码 1**（不是 2），文案含
@@ -241,9 +241,9 @@
 
 | # | 纪律 | 锚点 |
 |---|---|---|
-| 1 | **隔离必须在 `Start()` 之前设置**——`SysProcAttr` 只在 `Start` 时被读取，之后再设等于从未生效 | `core/internal/trellis/hooks.go` `prepareHookCmd` |
-| 2 | **绝不向自身进程组发信号**：比对 `Getpgid(0)`，相等**或读不到**一律退回 `cmd.Process.Kill()`——证明不了子进程在别的组里就不发（同 req:backend/storage-guidelines#ablation-lock 的「不确定就往挡住的方向倒」） | `core/internal/trellis/hookproc_unix.go` `killHookTree` |
-| 3 | **超时必须有界**：`CommandContext` 到期只杀直接子进程，孙进程握管道时 `Wait` 挂死。设 `cmd.WaitDelay`，并把 `ErrWaitDelay` 归一成超时形态（`code=-1`、保留输出、`err=nil`），否则掉进非 `ExitError` 分支**丢弃已捕获输出** | `core/internal/trellis/git.go` `gitWaitDelay` |
+| 1 | **隔离必须在 `Start()` 之前设置**——`SysProcAttr` 只在 `Start` 时被读取，之后再设等于从未生效 | `core/internal/specrune/hooks.go` `prepareHookCmd` |
+| 2 | **绝不向自身进程组发信号**：比对 `Getpgid(0)`，相等**或读不到**一律退回 `cmd.Process.Kill()`——证明不了子进程在别的组里就不发（同 req:backend/storage-guidelines#ablation-lock 的「不确定就往挡住的方向倒」） | `core/internal/specrune/hookproc_unix.go` `killHookTree` |
+| 3 | **超时必须有界**：`CommandContext` 到期只杀直接子进程，孙进程握管道时 `Wait` 挂死。设 `cmd.WaitDelay`，并把 `ErrWaitDelay` 归一成超时形态（`code=-1`、保留输出、`err=nil`），否则掉进非 `ExitError` 分支**丢弃已捕获输出** | `core/internal/specrune/git.go` `gitWaitDelay` |
 
 **输出缓冲须并发安全**：`cmd.Stdout/Stderr` 非 `*os.File` 时 `os/exec` 起复制协程，
 宽限到期后可能仍在写；裸 `strings.Builder` 是数据竞争，需互斥包装（`syncBuffer`）。
@@ -280,8 +280,8 @@
 
 **出口只有改写该行**，让那个词不紧跟在 `specrune` 之后（刻意不给豁免名单：一开口，
 `console` 那类已删命令的死链立刻复发）。**纪律：往嵌入资产写「没有 X」时，不要写成
-`specrune X` 的形状。** 扫描面不止 `.md`——工作流模板 + `trellisassets.Commands()` +
-`trellisassets.Skills()` 的全部文件，技能携带的非 markdown 资产同样进这条闸门。
+`specrune X` 的形状。** 扫描面不止 `.md`——工作流模板 + `assets.Commands()` +
+`assets.Skills()` 的全部文件，技能携带的非 markdown 资产同样进这条闸门。
 
 ### 已知盲区
 
@@ -399,7 +399,7 @@ if err != nil { return err }
 |---|---|---|
 | `<root>/.trellis/workflow.md` 存在 | 结构化搬迁（`cmdImportLegacy`） | 列出将搬迁的树、将改写的条目与「将转换 N 条 journal 记录 / 将跳过 M 个坏块」，不落盘 |
 | 否则 `<root>/.specrune/workflow.md` 存在 | 幂等补缺（`cmdImportCurrent`） | 打印计划，仅留操作日志 |
-| 两者皆无 | `不是 Trellis 项目`（普通 error → 退出码 1） | — |
+| 两者皆无 | `不是上游项目`（普通 error → 退出码 1） | — |
 
 - 搬迁前全量备份落在旧根内，随目录迁移进入 `.specrune/**`。
 - 搬迁后、补缺前执行 journal → 逐会话记录转换（req:sessions-memory#journal-to-session-conversion）。

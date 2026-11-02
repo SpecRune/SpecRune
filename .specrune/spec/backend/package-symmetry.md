@@ -26,22 +26,22 @@ specrune context compile --role <role> [--package <pkg,...>]
 
 ```go
 func splitPackageFlag(v string) []string                                  // cli/dispatch.go:141
-func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (DispatchRecord, error) // trellis/dispatch.go:71
-func latestDispatchPriority(repoRoot, taskDir string) ([]string, string)  // trellis/dispatch.go:162
-func interleaveGroups(groups []pkgGroup) []candidate                      // trellis/context.go:727
+func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (DispatchRecord, error) // specrune/dispatch.go:71
+func latestDispatchPriority(repoRoot, taskDir string) ([]string, string)  // specrune/dispatch.go:162
+func interleaveGroups(groups []pkgGroup) []candidate                      // specrune/context.go:727
 ```
 
 | 维度 | 约定 | 锚点 |
 |---|---|---|
 | 解析 | 逗号分隔、逐段 trim；空串 = 无声明（`nil`） | `splitPackageFlag` |
-| 生效范围 | 仅 `research` 角色生效；其他角色静默忽略（不报错） | `core/internal/trellis/context.go` |
+| 生效范围 | 仅 `research` 角色生效；其他角色静默忽略（不报错） | `core/internal/specrune/context.go` |
 | slug 自动提升 | 仅 dispatch：slug 按 `-_.` 切段（`dispatchSegRe`），段名恰为规范包名即提升（`desktop-remote-terminal` → `desktop`），与显式声明合并去重 | `slugPriorityPkgs` / `mergePriorityPkgs` |
-| 兜底回填 | 仅 compile：`--package` 未声明（nil）且任务有**带信号**的最近底单时采用之；坏底单 JSON 跳过不报错 | `core/internal/trellis/context.go` / `latestDispatchPriority` |
+| 兜底回填 | 仅 compile：`--package` 未声明（nil）且任务有**带信号**的最近底单时采用之；坏底单 JSON 跳过不报错 | `core/internal/specrune/context.go` / `latestDispatchPriority` |
 | dispatch 内部编译 | 传**空切片**而非 nil——派发语境的「无信号」是显式结论，不许继承上一张底单的主题（加权了却不落账 = 反向断裂） | `Dispatch` 的 `priority` 初始化 |
 | 装配语义 | 根目录公共规范在前；主题组的导航优先包每轮取 1 个、普通包每 2 轮取 1 个（吞吐×2）；无优先时组间退化为纯轮转；不预加载普通规范正文 | `interleaveGroups` |
-| 拼错包名 | **不静默**：与 `.specrune/spec/` 实际包目录取交集，未知名进告警——dispatch 打 stderr，compile 进 stdout 单行 JSON 的 `warnings` 键（`omitempty`） | `specPackageNames` / `core/internal/trellis/context.go` 的 `CompileContext` |
+| 拼错包名 | **不静默**：与 `.specrune/spec/` 实际包目录取交集，未知名进告警——dispatch 打 stderr，compile 进 stdout 单行 JSON 的 `warnings` 键（`omitempty`） | `specPackageNames` / `core/internal/specrune/context.go` 的 `CompileContext` |
 | dispatch stdout | 单行摘要 `底单已落: <path>（导航 N 条 \| 导航未交付 M 条: backend 9/…）`；M=0 时尾段为「无裁剪」。**不是裸路径行** | `core/internal/cli/dispatch.go` 的 `App.cmdDispatch` / `dropSummary` |
-| 落盘对账 | 底单 JSON 记 `priorityPkgs`（验证后的有效集，字典序）；无信号时**省键**（`omitempty`，老底单 schema 不漂移） | `core/internal/trellis/dispatch.go` 的 `DispatchRecord` / `Dispatch` |
+| 落盘对账 | 底单 JSON 记 `priorityPkgs`（验证后的有效集，字典序）；无信号时**省键**（`omitempty`，老底单 schema 不漂移） | `core/internal/specrune/dispatch.go` 的 `DispatchRecord` / `Dispatch` |
 
 ---
 
@@ -62,7 +62,7 @@ func interleaveGroups(groups []pkgGroup) []candidate                      // tre
 | 测试 | 断言点 |
 |---|---|
 | `compile_research_priority_test.go` | 加权序逐位断言；纯轮转逐位退化（`TestInterleaveGroupsPureRoundRobin`）；拼错告警；**兜底回填**（裸 compile 采用底单 = 显式同参等价、显式优先不采用、无底单不回填、无信号派发不继承旧主题） |
-| `dispatch_priority_test.go`（trellis 层） | slug 提升 / 合并去重 / 拼错剔除 / 无信号省键 |
+| `dispatch_priority_test.go`（specrune 层） | slug 提升 / 合并去重 / 拼错剔除 / 无信号省键 |
 | `dispatch_test.go`（cli 层） | 摘要行单行、进账数与按包分布的正则形态、stderr 告警、「无裁剪」分支 |
 | `context_compile_test.go` | `--package` 接线 + `warnings` 键省略/出现 |
 
@@ -75,7 +75,7 @@ func interleaveGroups(groups []pkgGroup) []candidate                      // tre
 //     奇数轮天然为空（普通包只在偶数轮取），会把尾部普通包条目静默截断
 for { if len(picked) == 0 { break } }
 
-// 对：预先算 maxRound（普通组上限 = 文件数×2）再循环（trellis/context.go:784）
+// 对：预先算 maxRound（普通组上限 = 文件数×2）再循环（specrune/context.go:784）
 maxRound := 0
 for _, g := range groups { limit := len(g.files); if !g.priority { limit *= 2 }; maxRound = max(maxRound, limit) }
 ```

@@ -14,12 +14,12 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // reviveNoteLine 是捡回时自动追加的那一行（req:task-workflow#task-start-revives-canceled R2）。
 func reviveNoteLine() string {
-	return "- [" + trellis.Today() + "] 从 canceled 捡回"
+	return "- [" + specrune.Today() + "] 从 canceled 捡回"
 }
 
 // cancelTask 把任务置为 canceled 并预置一条手写备注。
@@ -34,7 +34,7 @@ func cancelTask(t *testing.T, app *App, slug, dir, key, handwritten string) {
 	}
 	data := readTaskJSON(t, dir)
 	data["notes"] = handwritten
-	if err := trellis.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
+	if err := specrune.WriteTaskJSON(filepath.Join(dir, "task.json"), data); err != nil {
 		t.Fatalf("预置手写 notes: %v", err)
 	}
 }
@@ -58,7 +58,7 @@ func TestStartRevivesCanceledInOneCommand(t *testing.T) {
 		t.Fatalf("start 捡回: %v", err)
 	}
 
-	if got := readTaskJSON(t, dir)["status"]; got != trellis.StatusInProgress {
+	if got := readTaskJSON(t, dir)["status"]; got != specrune.StatusInProgress {
 		t.Errorf("start 后 status = %v, want in_progress", got)
 	}
 	if got := sessionFiles(t, app.Cwd); len(got) != 1 {
@@ -89,7 +89,7 @@ func TestStartOnCanceledThenFinishIsOpen(t *testing.T) {
 	if err := app.cmdTask([]string{"finish", "--context-key", "ws-open"}); err != nil {
 		t.Fatalf("捡回后 finish 应畅通: %v", err)
 	}
-	if got := readTaskJSON(t, dir)["status"]; got != trellis.StatusCompleted {
+	if got := readTaskJSON(t, dir)["status"]; got != specrune.StatusCompleted {
 		t.Errorf("finish 后 status = %v, want completed", got)
 	}
 }
@@ -131,12 +131,12 @@ func TestStartOnCanceledPromptsForProgressInDegradedMode(t *testing.T) {
 	cancelTask(t, app, "degraded", dir, "ws-degraded", "")
 
 	out.Reset()
-	// 不传 --context-key：newStatusTestTask 已清空 TRELLIS_CONTEXT_ID → 降级模式。
+	// 不传 --context-key：newStatusTestTask 已清空 SPECRUNE_CONTEXT_ID → 降级模式。
 	if err := app.cmdTask([]string{"start", "degraded", "--allow-empty-context"}); err != nil {
 		t.Fatalf("start 捡回: %v", err)
 	}
 	// 前提：降级模式下状态照样翻了（这正是必须提示的原因）。
-	if got := readTaskJSON(t, dir)["status"]; got != trellis.StatusInProgress {
+	if got := readTaskJSON(t, dir)["status"]; got != specrune.StatusInProgress {
 		t.Fatalf("前提不成立：降级模式应同样翻状态，实际 %v", got)
 	}
 	if got := out.String(); !strings.Contains(got, "--note") {
@@ -153,8 +153,8 @@ func TestStartLeavesNonPickableStatusesAlone(t *testing.T) {
 		name string
 		want string
 	}{
-		{"planning", trellis.StatusInProgress}, // 既有行为，无回归
-		{"completed", trellis.StatusCompleted}, // 不被翻
+		{"planning", specrune.StatusInProgress}, // 既有行为，无回归
+		{"completed", specrune.StatusCompleted}, // 不被翻
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app, _, dir, _ := newStatusTestTask(t, "keep-"+tc.name)

@@ -1,4 +1,4 @@
-# 注入链实现（`internal/trellis`）
+# 注入链实现（`internal/specrune`）
 
 > 讲会话上下文三个 mode 的区块组成与字节预算、子代理上下文候选的构造与裁剪、快照的
 > `stable` 判定、`[workflow-state:*]` 面包屑的状态推导与渲染分支。
@@ -15,7 +15,7 @@
 ## 签名 {#signatures}
 
 ```go
-// trellis/sessionctx.go
+// specrune/sessionctx.go
 type SessionBuildOptions struct{ SkipGit bool }                     // :162
 func BuildSessionContext(repoRoot, contextKey string,
     opts SessionBuildOptions) (*SessionContext, error)              // :178
@@ -25,8 +25,8 @@ func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string // :305
 func RenderRecordModeText(ctx *SessionContext,
     statuses map[string]string) string                              // :633
 
-// trellis/context.go
-const InjectionSentinel = "<!-- trellis-hook-injected -->"          // :217
+// specrune/context.go
+const InjectionSentinel = "<!-- specrune-hook-injected -->"         // :217
 const maxDirectoryFiles = 20                                        // :220
 const blockSep = 2                                                  // :227
 func CompileContext(p CompileParams) (*CompileResult, error)         // :233
@@ -39,14 +39,14 @@ func materializeDirectory(...) []materialized                        // :864
 func researchStaleNotice(repoRoot string, m materialized, head func() string) string // :929
 func resolveContained(repoRoot, full string) (string, error)         // :981
 
-// trellis/research_navigation.go
+// specrune/research_navigation.go
 const EntryKindNavigation = "navigation"                             // :14
 func compileResearchNavigation(repoRoot string, priority map[string]bool,
     maxTotal int) (string, []SnapshotEntry, []DroppedEntry, []string, error) // :24
 func researchNavigationCandidates(repoRoot string,
     priority map[string]bool) ([]candidate, []DroppedEntry)           // :97
 
-// trellis/snapshot.go
+// specrune/snapshot.go
 const SnapshotIndexVersion = 1                                      // :33
 const MaxSnapshotIndex  = 50                                        // :40
 const MaxSnapshotFiles  = 50                                        // :42
@@ -57,7 +57,7 @@ func SaveSessionSnapshot(repoRoot, contextKey, stableText,
     taskRef, taskName string) (*SnapshotMeta, error)                // :411
 func markSnapshotStable(repoRoot, id string) (*SnapshotMeta, error) // :456
 
-// trellis/workflow.go
+// specrune/workflow.go
 const ( StatusNoTask = "no_task"; StatusTaskError = "task_error"
         StatusDelegated = "delegated" )                             // :295-302
 const RoleSubagent   = "subagent"                                   // :309
@@ -100,7 +100,7 @@ func ValidateWorkflow(w *Workflow) []string                         // :526
 
 ### 三个 mode 各自的区块顺序
 
-**default（`RenderSessionText`，`core/internal/trellis/sessionctx.go`）**：
+**default（`RenderSessionText`，`core/internal/specrune/sessionctx.go`）**：
 
 ```
 SESSION CONTEXT          ← sessionHeader(:317)
@@ -158,14 +158,14 @@ SESSION CONTEXT (VOLATILE)
 稳定段进宿主 systemPrompt 段（**前缀缓存安全**），易变段走 append-only 消息
 （req:injection-chain#injection-pipeline-hard-constraints）。**刷新动作会打断 prompt-cache 前缀，
 缓存从 byte 0 失效**——症状表现为「成本上升」，与「内容陈旧」毫无关联
-（`core/internal/trellis/injection_invariants_test.go` 记录）。
+（`core/internal/specrune/injection_invariants_test.go` 记录）。
 
 `split` 是渲染 `stable` + `volatile` 的**唯一实现**（`core/internal/cli/context.go` 的 `sessionModes`）：一次
 `BuildSessionContext` 后分两路渲染。**不要**为 stable 单独跑一次构建再调
 `BuildSessionContext`——每次都要跑 git（status / for-each-ref / log），两次调用等于把 git 成本
 翻倍，而逐轮注入超时预算只有 200ms（req:architecture#bridge-budget-tiers）。
 
-`SessionBuildOptions.SkipGit`（`core/internal/trellis/sessionctx.go`）就是为此存在：`RenderSessionStable` 根本不读
+`SessionBuildOptions.SkipGit`（`core/internal/specrune/sessionctx.go`）就是为此存在：`RenderSessionStable` 根本不读
 git，采了也是白采。
 
 ---
@@ -174,16 +174,16 @@ git，采了也是白采。
 
 | 项 | 值 | 锚点 |
 |---|---|---|
-| `max_file_bytes` 默认 | **32768** | `core/internal/trellis/config.go` |
-| `max_artifact_bytes` 默认 | **65536** | `core/internal/trellis/config.go` |
-| `max_total_bytes` 默认 | **131072** | `core/internal/trellis/config.go` |
-| 配置键读取 | `ContextInjectionLimits` | `core/internal/trellis/config.go` |
-| 目录型条目最多展开 | **20** | `core/internal/trellis/context.go` |
-| 块间分隔符记账 | **2**（`"\n\n"`） | `core/internal/trellis/context.go` |
-| 快照索引保留上限 | **50** | `core/internal/trellis/snapshot.go` |
-| 磁盘快照文件保留上限 | **50** | `core/internal/trellis/snapshot.go` |
-| 逐轮注入体量测试闸门 | **15360** | `core/internal/trellis/injection_invariants_test.go` |
-| git 最近提交条数 | **5**（仅 default / record 渲染；volatile 不列） | `core/internal/trellis/sessionctx.go`（根）/ `:78`（包） |
+| `max_file_bytes` 默认 | **32768** | `core/internal/specrune/config.go` |
+| `max_artifact_bytes` 默认 | **65536** | `core/internal/specrune/config.go` |
+| `max_total_bytes` 默认 | **131072** | `core/internal/specrune/config.go` |
+| 配置键读取 | `ContextInjectionLimits` | `core/internal/specrune/config.go` |
+| 目录型条目最多展开 | **20** | `core/internal/specrune/context.go` |
+| 块间分隔符记账 | **2**（`"\n\n"`） | `core/internal/specrune/context.go` |
+| 快照索引保留上限 | **50** | `core/internal/specrune/snapshot.go` |
+| 磁盘快照文件保留上限 | **50** | `core/internal/specrune/snapshot.go` |
+| 逐轮注入体量测试闸门 | **15360** | `core/internal/specrune/injection_invariants_test.go` |
+| git 最近提交条数 | **5**（仅 default / record 渲染；volatile 不列） | `core/internal/specrune/sessionctx.go`（根）/ `:78`（包） |
 
 **闸门与实测差一个数量级**。这不是「可以放心放大」，而是说明**回归会立刻被测试抓住**。放大预算
 前先想清楚：是内容变多了，还是「以防万一」预留的？后者会永久抬高中位数 prompt 的字节数。
@@ -192,7 +192,7 @@ git，采了也是白采。
 
 ## 候选构造与裁剪 {#candidate-selection}
 
-### 构造顺序（`CompileContext`，`core/internal/trellis/context.go`）
+### 构造顺序（`CompileContext`，`core/internal/specrune/context.go`）
 
 | 条件 | 候选来源 |
 |---|---|
@@ -247,16 +247,16 @@ git，采了也是白采。
 
 ### `DroppedEntry` 的字段不变式
 
-`DroppedEntry`（`core/internal/trellis/snapshot.go`）：`File` / `Reason` / `Source`
+`DroppedEntry`（`core/internal/specrune/snapshot.go`）：`File` / `Reason` / `Source`
 （`manifest`∣`artifact`∣`scope`∣`directory`∣`guide`）/ `Bytes`。
 
 > **不变式**：不可复用清单里声明的 `reason` 是「**为什么选中它**」，而 `Dropped` 里的 `reason`
-> 是「**为什么没注入**」（`materializeFailureReason`，`core/internal/trellis/context.go`）。两个语义的字段名相同、
+> 是「**为什么没注入**」（`materializeFailureReason`，`core/internal/specrune/context.go`）。两个语义的字段名相同、
 > 值域不同。改字段时不要把它们合流。
 
 ### research 报告的过期标注
 
-物化成功的 research 报告（`isResearchDoc`，`core/internal/trellis/context.go`，**不问来源**——manifest / scope /
+物化成功的 research 报告（`isResearchDoc`，`core/internal/specrune/context.go`，**不问来源**——manifest / scope /
 目录展开一视同仁）多一道版本核对：卡内 `revision` 与当前 HEAD 不相符 → 注入块**标题行之后**插入
 过期警告（含锚定 rev、当前 HEAD、消费规则三要素，rev 用 12 位缩写，`researchStaleNotice`）。
 相符的判定容忍**卡侧短缩写**：等值或 HEAD 的前缀都算锚定当前——手写卡、外部工具落盘常见 7~12 位
@@ -274,10 +274,10 @@ git，采了也是白采。
 
 | 路径 | hash 来源 | `stable` 怎么来 | 落盘 |
 |---|---|---|---|
-| 子代理 | `sha256(res.Block)`（`core/internal/trellis/context.go`） | 与**上一轮同任务同角色**的 `hash` 比：`prev.Hash == res.Hash`（`:448`） | **无条件落盘**，失败只加 Warning（`:482`） |
-| 会话 | `sha256(stableText)`（`core/internal/trellis/snapshot.go`） | hash 相同 → **不新建记录**，改调 `markSnapshotStable` 就地标 `true`（`:421`） | 在 `SaveSessionSnapshot` 内部 |
+| 子代理 | `sha256(res.Block)`（`core/internal/specrune/context.go`） | 与**上一轮同任务同角色**的 `hash` 比：`prev.Hash == res.Hash`（`:448`） | **无条件落盘**，失败只加 Warning（`:482`） |
+| 会话 | `sha256(stableText)`（`core/internal/specrune/snapshot.go`） | hash 相同 → **不新建记录**，改调 `markSnapshotStable` 就地标 `true`（`:421`） | 在 `SaveSessionSnapshot` 内部 |
 
-> **不要把子代理的落盘语义套到会话路径上。** `SaveSessionSnapshot`（`core/internal/trellis/snapshot.go`）：
+> **不要把子代理的落盘语义套到会话路径上。** `SaveSessionSnapshot`（`core/internal/specrune/snapshot.go`）：
 > `contextKey == ""` 直接返回，hash 相同走 `markSnapshotStable` **不新建**，只有 hash 变化才
 > `SaveSnapshot`。
 
@@ -288,14 +288,14 @@ git，采了也是白采。
 ### 索引里的 `Latest`：**既有 ID 就地更新**
 
 保存时把 `Latest[latestKey(...)]` 指向新 ID，而 `Items` 按 ID 匹配后**就地替换、不顶到最前**
-（`core/internal/trellis/snapshot.go` 的 `SaveSnapshot`）。连续 stable 轮次走的是 `markSnapshotStable` 路径而非新建，所以每次都顶到
+（`core/internal/specrune/snapshot.go` 的 `SaveSnapshot`）。连续 stable 轮次走的是 `markSnapshotStable` 路径而非新建，所以每次都顶到
 最前的话，时序会被冲成一串标记轮次、把「变化点在哪」这个唯一信息冲掉。
 
 超 50 时删文件并 `pruneLatestKeys` 清掉指向已淘汰文件的键。
 
 ### Latest 键的命名空间
 
-`latestKey`（`core/internal/trellis/snapshot.go`）：会话 = `"session|" + contextKey`；子代理 =
+`latestKey`（`core/internal/specrune/snapshot.go`）：会话 = `"session|" + contextKey`；子代理 =
 `taskRef + "|" + agent`（`taskRef` 为空时归一成 `-`）。**两个命名空间不交叉**——`session|abc` 与
 `abc|implement` 是不同的桶。
 
@@ -314,7 +314,7 @@ ResolveActiveTask(root, contextKey)            // cli/context.go:467
   → BuildBreadcrumb(w, {TaskID, Status, Source, Platform}, cfg) // :492
 ```
 
-### 状态推导（`core/internal/trellis/workflow.go`）
+### 状态推导（`core/internal/specrune/workflow.go`）
 
 | 条件 | 状态 |
 |---|---|
@@ -328,7 +328,7 @@ ResolveActiveTask(root, contextKey)            // cli/context.go:467
 不变**，折了会把「去修什么」也丢掉。`delegated` 替代 `no_task` 是因为 `no_task` 的建任务引导对在
 岗子代理**结构上到不了**（req:injection-runtime#workflow-state-decision）。
 
-### 渲染分支（`BuildBreadcrumb`，`core/internal/trellis/workflow.go`）
+### 渲染分支（`BuildBreadcrumb`，`core/internal/specrune/workflow.go`）
 
 按顺序：
 
@@ -349,15 +349,16 @@ ResolveActiveTask(root, contextKey)            // cli/context.go:467
 
 ### 刻意不加哨兵注释
 
-面包屑**不加** `<!-- trellis-hook-injected -->`（`InjectionSentinel`）。那是子代理上下文注入的
+面包屑**不加** `<!-- specrune-hook-injected -->`（`InjectionSentinel`）。那是子代理上下文注入的
 约定，面包屑另加一份会让两处的**存在性判定互相干扰**——`injection_host_contract_test.go` 按哨兵
-判定注入是否发生。
+判定注入是否发生，并断言三份宿主资产与 Go 侧 `InjectionSentinel` **逐字相等**（识别只认新值）。
 
 ### 跳过关键字的匹配面
 
-`ShouldSkipBreadcrumb`（`core/internal/trellis/workflow.go`）：匹配**大小写不敏感**，且**两侧必须不是词字符**
-（`isWordCharStr`，含连字符——所以 `xno-trellis` / `no-trellisx` 都不算命中）。默认关键字
-`no-trellis`（`core/internal/trellis/config.go` 的 `DefaultPromptInjectionSkipKeyword`，配置键读取在 `PromptInjectionSkipKeyword`，`core/internal/trellis/config.go` 的 `Config.PromptInjectionSkipKeyword`）。
+`ShouldSkipBreadcrumb`（`core/internal/specrune/workflow.go`）：匹配**大小写不敏感**，且**两侧必须不是词字符**
+（`isWordCharStr`，含连字符——所以 `xno-specrune` / `no-specrunex` 都不算命中）。生效词只有配置的
+那一个（`PromptInjectionSkipKeywords`）：未配置时是默认词 `no-specrune`（`core/internal/specrune/config.go`
+的 `DefaultPromptInjectionSkipKeyword`），显式改了 `skip_keyword` 就只认自己的词，显式空串禁用逃生口。
 
 ### prompt 的取值来源按宿主分列——**两侧不同源，且都不可省**
 
@@ -366,7 +367,7 @@ ResolveActiveTask(root, contextKey)            // cli/context.go:467
 
 | 宿主 | prompt 来源 | 注入发生在 | 形态 |
 |---|---|---|---|
-| OpenCode | `session` 的 `prompt` 钩子 → `stashPrompt` 存进 `lastPrompt` Map（`core/internal/trellis/ocplatform/plugin.ts` 的 `stashPrompt`），注入时按 `sessionID` 取（同文件的 `lastPrompt.get`） | `session` 的 `context` 钩子 | **与 prompt 事件不同源**，所以必须缓存；Map 上限 64（`LAST_PROMPT_LIMIT`） |
+| OpenCode | `session` 的 `prompt` 钩子 → `stashPrompt` 存进 `lastPrompt` Map（`core/internal/specrune/ocplatform/plugin.ts` 的 `stashPrompt`），注入时按 `sessionID` 取（同文件的 `lastPrompt.get`） | `session` 的 `context` 钩子 | **与 prompt 事件不同源**，所以必须缓存；Map 上限 64（`LAST_PROMPT_LIMIT`） |
 | Pi | `before_agent_start` 事件载荷自带的 `prompt` 字段，当场取当场用（`piplatform` 的 `currentPrompt`） | 同一个 `before_agent_start` 事件 | **与 prompt 事件同源**，不需要缓存 |
 
 **三条纪律**：
@@ -396,7 +397,7 @@ ResolveActiveTask(root, contextKey)            // cli/context.go:467
 
 | 阶段 | 条件 | 结果 | 是否可观测 |
 |---|---|---|---|
-| 构建 | 未初始化仓库 | `NotInit` 标记，volatile 段只出 header（`core/internal/trellis/sessionctx.go`） | 注入块缺内容 |
+| 构建 | 未初始化仓库 | `NotInit` 标记，volatile 段只出 header（`core/internal/specrune/sessionctx.go`） | 注入块缺内容 |
 | 构建 | `git` 不可用 | `GitInfo.IsRepo = false`，GIT STATUS 段给出「不是 Git 仓库」说明 | — |
 | 渲染 | `DEVELOPER` 缺失 | **整块截断**（stable/default），只留 header | 注入块异常短 |
 | 渲染 | stable 且无会话条目 | `## RECENT SESSIONS` **整段省略** | 正常 |
@@ -408,8 +409,8 @@ ResolveActiveTask(root, contextKey)            // cli/context.go:467
 | 编译 | 超单文件上限 | 截断且 `Inlined = true` | `SnapshotEntry.Truncated` |
 | 正文编译 | 总预算耗尽 | 换索引行；索引行也放不下则无块 + `res.Warnings` | `Dropped` |
 | 研究导航 | 总预算耗尽 | 导航遗漏汇总；必需说明放不下则错误 | 块内摘要 / 编译错误 |
-| 快照 | 子代理落盘失败 | 只加 Warning，**结果照常返回**（`core/internal/trellis/context.go` 的 `CompileContext`） | stderr |
-| 快照 | 会话 `contextKey == ""` | 静默不记（`core/internal/trellis/snapshot.go` 的 `SaveSessionSnapshot`） | 不可见 |
+| 快照 | 子代理落盘失败 | 只加 Warning，**结果照常返回**（`core/internal/specrune/context.go` 的 `CompileContext`） | stderr |
+| 快照 | 会话 `contextKey == ""` | 静默不记（`core/internal/specrune/snapshot.go` 的 `SaveSessionSnapshot`） | 不可见 |
 
 ---
 
@@ -441,13 +442,13 @@ res.Dropped = append(res.Dropped, DroppedEntry{
 ```go
 // 错：BuildSessionContext 每次都跑 git（status/for-each-ref/log），
 //     两次调用把 git 成本翻倍，而逐轮预算只有 200ms
-ctxStable, _ := trellis.BuildSessionContext(root, key, trellis.SessionBuildOptions{SkipGit: true})
-ctxVol, _ := trellis.BuildSessionContext(root, key, trellis.SessionBuildOptions{}) // 又一次 git
+ctxStable, _ := specrune.BuildSessionContext(root, key, specrune.SessionBuildOptions{SkipGit: true})
+ctxVol, _ := specrune.BuildSessionContext(root, key, specrune.SessionBuildOptions{}) // 又一次 git
 
 // 对：一次构建，split 分两路渲染（cli/context.go:183）
-ctx, _ := trellis.BuildSessionContext(root, key, opts)
-res.Stable = trellis.RenderSessionStable(ctx, cfg)
-res.Volatile = trellis.RenderSessionVolatile(ctx, cfg)
+ctx, _ := specrune.BuildSessionContext(root, key, opts)
+res.Stable = specrune.RenderSessionStable(ctx, cfg)
+res.Volatile = specrune.RenderSessionVolatile(ctx, cfg)
 ```
 
 **反例**——给面包屑加注入哨兵：
@@ -455,7 +456,7 @@ res.Volatile = trellis.RenderSessionVolatile(ctx, cfg)
 ```go
 // 错：面包屑里塞 InjectionSentinel —— 注入存在性判定会同时被两处命中，
 //     宿主与测试互相误判
-block = "<!-- trellis-hook-injected -->\n" + block
+block = "<!-- specrune-hook-injected -->\n" + block
 ```
 
 ---
@@ -464,20 +465,20 @@ block = "<!-- trellis-hook-injected -->\n" + block
 
 | 测试 | 断言点 | 文件 |
 |---|---|---|
-| 注入体量闸门 | stable+volatile 合计 ≤ **15360** 字节 | `core/internal/trellis/injection_invariants_test.go` |
-| 逐轮瘦身预算 | volatile + 面包屑 ≤ 720 B（no_task）/ ≤ 1260 B（有任务），按 3.6 字符/token 折算 | `core/internal/trellis/sessionctx_budget_test.go` |
+| 注入体量闸门 | stable+volatile 合计 ≤ **15360** 字节 | `core/internal/specrune/injection_invariants_test.go` |
+| 逐轮瘦身预算 | volatile + 面包屑 ≤ 720 B（no_task）/ ≤ 1260 B（有任务），按 3.6 字符/token 折算 | `core/internal/specrune/sessionctx_budget_test.go` |
 | stable 不含 volatile | `RenderSessionStable` 输出**不含** `GIT STATUS` / `## TASKS` | `sessionctx_render_test.go` |
 | volatile 不重复身份 | `RenderSessionVolatile` 输出**不含** `DEVELOPER` / `RECENT SESSIONS` | `sessionctx_render_test.go` |
-| 前缀缓存 | stable 段在两轮之间**逐字节相同** | `core/internal/trellis/injection_invariants_test.go` |
+| 前缀缓存 | stable 段在两轮之间**逐字节相同** | `core/internal/specrune/injection_invariants_test.go` |
 | 注入哨兵契约 | 注入块**恰好一处** `InjectionSentinel` | `injection_host_contract_test.go` |
 | 面包屑槽位 | `TaskID != ""` 时渲染后**不留 `{task}`**、不产生尾随空格 | `breadcrumb_taskslot_test.go` |
-| 无槽位块 | `no_task` / `delegated` 两块渲染后**原样不变** | `core/internal/trellis/breadcrumb_taskslot_test.go` |
+| 无槽位块 | `no_task` / `delegated` 两块渲染后**原样不变** | `core/internal/specrune/breadcrumb_taskslot_test.go` |
 | 面包屑内容 | 分支回退（inline → 基础块 → 兜底）逐条断言 | `breadcrumb_content_test.go` |
 | `delegated` 角色 | `role=subagent` × `no_task` → `StatusDelegated` | `workflow_delegated_test.go` |
 | 模板一致性 | `TestInstalledCanceledBlockMatchesTemplates` 逐字比对三处副本 | `workflow_consistency_test.go` |
 | 必做步可达性 | 每条豁免各有一个用例（**同族形态逐条列全**） | `terminal_reachable_test.go` |
 | 快照 stable | 子代理 hash 相同 → `Stable=true`（含首次基线、变化段、角色分桶隔离）；会话 hash 相同 → **记录数不变**、`latest` 指向未变 | `compile_stable_test.go` / `session_snapshot_test.go` |
-| 去重并集 | 同一文件被清单与产物同时选中 → `IsArtifact` 为真 | `core/internal/trellis/compile_admission_test.go` |
+| 去重并集 | 同一文件被清单与产物同时选中 → `IsArtifact` 为真 | `core/internal/specrune/compile_admission_test.go` |
 | research 过期标注 | 过期 → 警告在**标题行之后正文之前**且含两个 rev 缩写；rev 相符 / 无卡 / 非 git 三分支**逐条**不标注 | `compile_research_stale_test.go` |
 | research 导航 | 根目录/深层/无入口均可定位，正文哨兵不进入块；仅正文变更 hash 不变；真实导航超限一条汇总、极小预算失败 | `research_navigation_test.go` |
 | 导航沙箱与记录 | 外置 workflow 合法；目录逃逸/循环和不可读文件可见；kind 贯通快照/派发，旧 JSON 正常读取 | `research_navigation_test.go` |

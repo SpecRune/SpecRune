@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"specrune/internal/specrune"
 )
 
 // -----------------------------------------------------------------------------
@@ -18,11 +20,11 @@ import (
 // 读侧已收敛为单代（req:sessions-memory#read-side-single-generation）：只读 `.specrune/sessions/<id>.md`，不再读旧 journal，
 // 所以 fixture 直接造记录——测试表达的就是「读侧只读记录」这件事。
 //
-// TRELLIS_DEVELOPER 必须清空：Developer() 的第一顺位是环境变量，开发机上恰好设了
+// SPECRUNE_DEVELOPER 必须清空：Developer() 的第一顺位是环境变量，开发机上恰好设了
 // 它就会让用例读到别人的身份。
 func sessionLogFixture(t *testing.T, dev string, recordCount int) string {
 	t.Helper()
-	t.Setenv("TRELLIS_DEVELOPER", "")
+	t.Setenv(specrune.EnvDeveloper, "")
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".specrune", "sessions"), 0o755); err != nil {
 		t.Fatal(err)
@@ -239,7 +241,7 @@ func TestSessionLogJSON(t *testing.T) {
 
 // TestSessionLogWithoutRecords 无记录时给提示且退出码为 0。
 func TestSessionLogWithoutRecords(t *testing.T) {
-	t.Setenv("TRELLIS_DEVELOPER", "")
+	t.Setenv(specrune.EnvDeveloper, "")
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".specrune", "sessions"), 0o755); err != nil {
 		t.Fatal(err)
@@ -385,7 +387,7 @@ func TestSessionLogTimelineJSON(t *testing.T) {
 	}
 
 	// 无数据时给空数组而非 null。
-	t.Setenv("TRELLIS_DEVELOPER", "")
+	t.Setenv(specrune.EnvDeveloper, "")
 	empty := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(empty, ".specrune", "sessions"), 0o755); err != nil {
 		t.Fatal(err)
@@ -417,7 +419,7 @@ func TestSessionLogTimelineExitCodes(t *testing.T) {
 	}
 
 	// 无记录：提示 + 退出码 0。
-	t.Setenv("TRELLIS_DEVELOPER", "")
+	t.Setenv(specrune.EnvDeveloper, "")
 	empty := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(empty, ".specrune", "sessions"), 0o755); err != nil {
 		t.Fatal(err)

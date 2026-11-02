@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"specrune/internal/ipc"
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // 本文件锁死 req:cli-contract#cli-self-discovery-contract（CLI 用法自发现契约）：各多子命令组的帮助路径、
@@ -468,7 +468,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 			Stdin: strings.NewReader(""), Cwd: root,
 		}
 		before := treeFingerprint(t, root)
-		recordsBefore := len(trellis.RecentTimeline(root, 0))
+		recordsBefore := len(specrune.RecentTimeline(root, 0))
 		args := []string{"session", "record", "--title", "ask for help", "--help", "--repo", root}
 		if code := app.Run(args); code != 0 {
 			t.Fatalf("specrune %v 应退出码 0，实际 %d", args, code)
@@ -478,7 +478,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 		}
 		// 反证：短路没有把「记一笔」顺手做掉——时间线条目数没有前进，
 		// 而真跑一次 record 会立刻写下 .specrune/sessions/<id>.md。
-		if got := len(trellis.RecentTimeline(root, 0)); got != recordsBefore {
+		if got := len(specrune.RecentTimeline(root, 0)); got != recordsBefore {
 			t.Fatalf("session record --help 不该留下会话记录：%d → %d 条", recordsBefore, got)
 		}
 	})
@@ -553,7 +553,7 @@ func TestTaskHelpStatusVocabulary(t *testing.T) {
 	}
 	out := stripANSI(app.Stdout.(*bytes.Buffer).String())
 
-	for _, status := range trellis.TaskStatusValues() {
+	for _, status := range specrune.TaskStatusValues() {
 		if !strings.Contains(out, status) {
 			t.Errorf("task help 缺少写白名单状态值 %q（帮助词表与 TaskStatusValues 失去一致性）", status)
 		}

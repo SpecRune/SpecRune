@@ -1,0 +1,13 @@
+?   	specrune/cmd/specrune	[no test files]
+ok  	specrune/internal/cli	234.116s
+ok  	specrune/internal/ipc	0.033s
+ok  	specrune/internal/jscompat	0.044s
+ok  	specrune/internal/mem	2.595s
+ok  	specrune/internal/specrune	76.878s
+?   	specrune/internal/specrune/assets	[no test files]
+ok  	specrune/internal/specrune/ccplatform	0.036s
+?   	specrune/internal/specrune/codexplatform	[no test files]
+?   	specrune/internal/specrune/dshplatform	[no test files]
+ok  	specrune/internal/specrune/ocplatform	0.028s
+ok  	specrune/internal/specrune/piplatform	0.028s
+ok  	specrune/internal/ui	0.084s

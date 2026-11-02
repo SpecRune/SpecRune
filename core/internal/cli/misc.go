@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 	"specrune/internal/ui"
 )
 
@@ -36,7 +36,7 @@ func (a *App) pickPlatforms() ([]string, error) {
 	// 标题只写「选什么」，按键提示由 huh 自己渲染帮助行（空格/回车/Esc），
 	// 手写在标题里会和真实键位漂移。
 	items := make([]ui.CheckItem, 0)
-	for _, p := range trellis.Platforms() {
+	for _, p := range specrune.Platforms() {
 		items = append(items, ui.CheckItem{Label: p.ID(), Desc: p.Desc(), On: p.DefaultOn()})
 	}
 	picked, err := a.ui().Checkbox(f, "选择要初始化的平台", items)
@@ -55,26 +55,26 @@ func (a *App) pickPlatforms() ([]string, error) {
 }
 
 // platformInitFlagNames 是 cmdInit 的 bool 旗标清单：固定项 + 各平台
-// `--<ID>` 多选旗标（平台从 trellis registry 派生，加平台自动获得旗标）。
+// `--<ID>` 多选旗标（平台从 specrune registry 派生，加平台自动获得旗标）。
 func platformInitFlagNames() []string {
-	return append([]string{"force", "json", "help", "h"}, trellis.PlatformIDs()...)
+	return append([]string{"force", "json", "help", "h"}, specrune.PlatformIDs()...)
 }
 
 // platformFlagList 报 "--pi/--opencode/--claude" 形态的旗标清单（文案用）。
 func platformFlagList() string {
-	return "--" + strings.Join(trellis.PlatformIDs(), "/--")
+	return "--" + strings.Join(specrune.PlatformIDs(), "/--")
 }
 
 // platformChoiceList 报 "pi|opencode|claude" 形态的取值清单（文案用）。
 func platformChoiceList() string {
-	return strings.Join(trellis.PlatformIDs(), "|")
+	return strings.Join(specrune.PlatformIDs(), "|")
 }
 
 // platformInstallList 报 "--pi 装 Pi Agent；--opencode 装 OpenCode v2"
 // 形态的安装提示（文案用；描述从平台 registry 派生）。
 func platformInstallList() string {
 	parts := make([]string, 0)
-	for _, p := range trellis.Platforms() {
+	for _, p := range specrune.Platforms() {
 		parts = append(parts, "--"+p.ID()+" 装 "+p.DisplayName())
 	}
 	return strings.Join(parts, "；")
@@ -95,7 +95,7 @@ func (a *App) cmdInit(args []string) error {
 	// npx 把包解到临时的 _npx 目录，退出即清。此时 init 写下的宿主钩子会指向
 	// 一个很快消失的 specrune；全局安装是唯一能让钩子长期可用的形态
 	// （req:backend/npm-distribution#launcher-contract）。
-	if trellis.InstallChannel() == trellis.InstallChannelNPM && trellis.IsNpxTempPath(trellis.ExecutablePath()) {
+	if specrune.InstallChannel() == specrune.InstallChannelNPM && specrune.IsNpxTempPath(specrune.ExecutablePath()) {
 		return fmt.Errorf("npx 安装是临时的：退出后宿主钩子找不到 specrune。请先 npm i -g specrune，再重跑 init。")
 	}
 
@@ -153,7 +153,7 @@ func (a *App) cmdInit(args []string) error {
 
 	// --type 决定规范目录里铺哪套模板。留空表示按磁盘线索探测——一个 go.mod
 	// 已经把答案写在磁盘上了，让人再回答一遍只会多一个可能答错的地方。
-	projectType, ok := trellis.ParseSpecProjectType(flags.flag("type"))
+	projectType, ok := specrune.ParseSpecProjectType(flags.flag("type"))
 	if !ok {
 		return usagef("--type 取值无效 %q（可选 backend / frontend / fullstack / auto）",
 			flags.flag("type"))
@@ -163,7 +163,7 @@ func (a *App) cmdInit(args []string) error {
 	// 存量单选（pi|opencode|claude|codex|none，extension.ts 的提示语在用它）。两者同时
 	// 出现意味着意图不明确，报错而不是替用户挑一个。
 	wantPlatforms := make(map[string]bool)
-	for _, id := range trellis.PlatformIDs() {
+	for _, id := range specrune.PlatformIDs() {
 		if flags.boolFlag(id) {
 			wantPlatforms[id] = true
 		}
@@ -187,7 +187,7 @@ func (a *App) cmdInit(args []string) error {
 		developerFlag == "" && len(packages) == 0 &&
 		flags.flag("type") == "" && !flags.boolFlag("json") {
 		switch a.chooseOption("该项目已初始化。要做什么？", []ui.Option{
-			{Label: "补装平台适配（" + strings.Join(trellis.PlatformIDs(), " / ") + "）", Value: "add-platform"},
+			{Label: "补装平台适配（" + strings.Join(specrune.PlatformIDs(), " / ") + "）", Value: "add-platform"},
 			{Label: "重设本机开发者身份", Value: "add-developer"},
 			{Label: "完整重初始化（补齐缺失文件，不改已有内容）", Value: "full"},
 		}, 2) {
@@ -209,10 +209,10 @@ func (a *App) cmdInit(args []string) error {
 	// 的全局配置经常不是本项目身份，写错会进 .developer 与 workspace 目录。
 	developer := developerFlag
 	if developer == "" {
-		developer = os.Getenv(trellis.EnvDeveloper)
+		developer = strings.TrimSpace(os.Getenv(specrune.EnvDeveloper))
 	}
 	if developer == "" {
-		developer = trellis.Developer(root)
+		developer = specrune.Developer(root)
 	}
 	if developer == "" && a.stdinInteractive() {
 		name, nerr := a.askDeveloperName()
@@ -228,10 +228,10 @@ func (a *App) cmdInit(args []string) error {
 	// 悄悄改变 spec 目录布局是惊吓，stderr 提示即可。
 	if len(packages) == 0 {
 		alreadyDeclared := false
-		if cfg, cfgErr := trellis.LoadConfig(root); cfgErr == nil && cfg != nil {
+		if cfg, cfgErr := specrune.LoadConfig(root); cfgErr == nil && cfg != nil {
 			alreadyDeclared = cfg.IsMonorepo()
 		}
-		if detected := trellis.DetectMonorepoPackages(root); !alreadyDeclared && len(detected) > 0 {
+		if detected := specrune.DetectMonorepoPackages(root); !alreadyDeclared && len(detected) > 0 {
 			if a.stdinInteractive() {
 				fmt.Fprintln(a.Stdout, "检测到 monorepo 包：")
 				for _, pair := range sortedDetectedPackages(detected) {
@@ -250,7 +250,7 @@ func (a *App) cmdInit(args []string) error {
 	var platforms []string
 	if len(wantPlatforms) > 0 {
 		// 注册序保证旗标组合的落盘顺序稳定（与勾选框一致）。
-		for _, id := range trellis.PlatformIDs() {
+		for _, id := range specrune.PlatformIDs() {
 			if wantPlatforms[id] {
 				platforms = append(platforms, id)
 			}
@@ -277,7 +277,7 @@ func (a *App) cmdInit(args []string) error {
 		platforms = picked
 	}
 
-	return a.runInit(root, trellis.InitParams{
+	return a.runInit(root, specrune.InitParams{
 		Developer:   developer,
 		Packages:    packages,
 		ProjectType: projectType,
@@ -289,7 +289,7 @@ func (a *App) cmdInit(args []string) error {
 // initHelp 打印 init 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 func (a *App) initHelp() {
 	var platformFlags []string
-	for _, id := range trellis.PlatformIDs() {
+	for _, id := range specrune.PlatformIDs() {
 		platformFlags = append(platformFlags, "[--"+id+"]")
 	}
 	fmt.Fprintf(a.Stdout, `specrune init — 在当前目录建立 .specrune/ 结构
@@ -304,7 +304,7 @@ func (a *App) initHelp() {
   --type <类型>           backend / frontend / fullstack；留空按磁盘线索探测
   --package <名=路径>      monorepo 包声明（可重复），决定规范目录的铺法
 `, strings.Join(platformFlags, " "), platformChoiceList())
-	for _, platform := range trellis.Platforms() {
+	for _, platform := range specrune.Platforms() {
 		fmt.Fprintf(a.Stdout, "  --%-21s %s\n", platform.ID(), platform.Desc())
 	}
 	fmt.Fprintf(a.Stdout, `  --platform <p>          存量单选：%s / none；与平台多选旗标互斥
@@ -317,13 +317,13 @@ func (a *App) initHelp() {
 目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .specrune/——否则在
 未初始化的子目录里执行会把脚手架写进祖先仓库。
 平台一个都没给时：交互终端弹勾选框；非交互环境必须显式指定，否则报错。
-`, strings.Join(trellis.PlatformIDs(), " / "))
+`, strings.Join(specrune.PlatformIDs(), " / "))
 }
 
 // runInit 调 InitProject 并打印结果，是 cmdInit 与重初始化菜单动作共用的
 // 收尾通道：菜单三个动作最终也走同一条落盘与报告路径，保证输出形状一致。
-func (a *App) runInit(root string, params trellis.InitParams, jsonOut bool) error {
-	res, err := trellis.InitProject(root, params)
+func (a *App) runInit(root string, params specrune.InitParams, jsonOut bool) error {
+	res, err := specrune.InitProject(root, params)
 	if err != nil {
 		return err
 	}
@@ -338,7 +338,7 @@ func (a *App) runInit(root string, params trellis.InitParams, jsonOut bool) erro
 // 所以「需要知道但不构成失败」的提示必须留在 stderr。
 // 视觉层次（req:cli-contract#cli-interaction-style）：✓ 行走统一反馈语法，分组标题 bold；文件清单标记是
 // 结构性符号，保持素面不落语义色。
-func (a *App) printInitResult(res *trellis.InitResult) {
+func (a *App) printInitResult(res *specrune.InitResult) {
 	u := a.ui()
 	u.OK(res.RepoRoot, "已初始化")
 	u.Printf("%s %s\n", u.Muted("  开发者:"), res.Developer)
@@ -408,9 +408,9 @@ func (a *App) cmdSnapshot(args []string) error {
 			return err
 		}
 		var out struct {
-			Snapshots []trellis.SnapshotMeta `json:"snapshots"`
+			Snapshots []specrune.SnapshotMeta `json:"snapshots"`
 		}
-		out.Snapshots = trellis.ListSnapshots(root)
+		out.Snapshots = specrune.ListSnapshots(root)
 		if flags.boolFlag("json") {
 			return a.printJSON(out)
 		}
@@ -443,7 +443,7 @@ func (a *App) cmdSnapshot(args []string) error {
 		if id == "" {
 			return usagef("用法: specrune snapshot show <id>")
 		}
-		rec, err := trellis.LoadSnapshot(root, id)
+		rec, err := specrune.LoadSnapshot(root, id)
 		if err != nil {
 			return err
 		}
@@ -471,7 +471,7 @@ func (a *App) cmdSnapshot(args []string) error {
 		fmt.Fprintf(a.Stdout, "\n注入条目 (%d):\n", len(rec.Entries))
 		for _, e := range rec.Entries {
 			flag := ""
-			if e.Kind == trellis.EntryKindNavigation {
+			if e.Kind == specrune.EntryKindNavigation {
 				flag = " [导航，正文按需读取]"
 			} else if e.Truncated {
 				flag = " [已截断]"
@@ -500,15 +500,15 @@ func (a *App) cmdSnapshot(args []string) error {
 		if fromID == "" || toID == "" {
 			return usagef("用法: specrune snapshot diff <旧id> <新id>")
 		}
-		from, err := trellis.LoadSnapshot(root, fromID)
+		from, err := specrune.LoadSnapshot(root, fromID)
 		if err != nil {
 			return err
 		}
-		to, err := trellis.LoadSnapshot(root, toID)
+		to, err := specrune.LoadSnapshot(root, toID)
 		if err != nil {
 			return err
 		}
-		diff := trellis.DiffSnapshots(from, to)
+		diff := specrune.DiffSnapshots(from, to)
 		if flags.boolFlag("json") {
 			return a.printJSON(diff)
 		}
@@ -569,7 +569,7 @@ func (a *App) snapshotHelp() {
 // snapshotKindLabel 把快照来源渲染成人读标签（req:injection-runtime#per-round-session-snapshot）：会话快照与会话内逐轮注入
 // 对应，子代理快照对应 context.compile；升级前的旧记录无 Kind，按子代理处理。
 func snapshotKindLabel(kind string) string {
-	if kind == trellis.SnapshotKindSession {
+	if kind == specrune.SnapshotKindSession {
 		return "会话"
 	}
 	return "子代理"

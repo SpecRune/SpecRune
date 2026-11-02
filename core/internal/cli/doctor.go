@@ -3,7 +3,7 @@ package cli
 import (
 	"fmt"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // cmdDoctor 实现 `specrune doctor`（req:subagents#codex-host-integration）：research 报告
@@ -19,7 +19,7 @@ func (a *App) cmdDoctor(args []string) error {
 	if err != nil {
 		return err
 	}
-	res, derr := trellis.Doctor(root, flags.boolFlag("fix"))
+	res, derr := specrune.Doctor(root, flags.boolFlag("fix"))
 	if derr != nil {
 		return derr
 	}

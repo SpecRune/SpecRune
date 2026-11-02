@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // 本文件是对四个生命周期命令的端到端冒烟。
@@ -17,7 +17,7 @@ import (
 func initProject(t *testing.T) (string, *App) {
 	t.Helper()
 	root := t.TempDir()
-	if _, err := trellis.InitProject(root, trellis.InitParams{Developer: "alice"}); err != nil {
+	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
 		t.Fatalf("初始化失败: %v", err)
 	}
 	return root, &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
@@ -27,21 +27,21 @@ func TestUpdateDevBuildKeepsVersionStamp(t *testing.T) {
 	root, _ := initProject(t)
 	// 项目上次由 v0.3.0 发布版同步；随后一个忘了注 ldflags 的开发构建（main.go
 	// 兜底 0.1.0-dev）跑 update：既不能被降级闸门挡住，也不能把占位符写进版本戳。
-	if err := trellis.WriteInstalledVersion(root, "v0.3.0"); err != nil {
+	if err := specrune.WriteInstalledVersion(root, "v0.3.0"); err != nil {
 		t.Fatal(err)
 	}
 	app := &App{Version: "0.1.0-dev", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
 	if err := app.cmdUpdate([]string{"--force"}); err != nil {
 		t.Fatalf("开发构建不应被降级闸门拒绝: %v", err)
 	}
-	if got := trellis.ReadInstalledVersion(root); got != "v0.3.0" {
+	if got := specrune.ReadInstalledVersion(root); got != "v0.3.0" {
 		t.Fatalf("占位符版本不得写入版本戳，戳被改成 %q", got)
 	}
 }
 
 func TestUpdateRefusesDowngrade(t *testing.T) {
 	root, app := initProject(t)
-	if err := trellis.WriteInstalledVersion(root, "v9.9.9"); err != nil {
+	if err := specrune.WriteInstalledVersion(root, "v9.9.9"); err != nil {
 		t.Fatal(err)
 	}
 	err := app.cmdUpdate([]string{})
@@ -80,10 +80,10 @@ func TestCodexUpdateKeepsExistingUserHooks(t *testing.T) {
 	if err := os.WriteFile(hooks, []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"my-hook"}]}]}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := trellis.InitProject(root, trellis.InitParams{Developer: "alice", Platforms: []string{"codex"}}); err != nil {
+	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice", Platforms: []string{"codex"}}); err != nil {
 		t.Fatal(err)
 	}
-	app := &App{Version: trellis.ScaffoldVersion, Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
+	app := &App{Version: specrune.ScaffoldVersion, Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
 	if err := app.cmdUpdate([]string{"--yes"}); err != nil {
 		t.Fatal(err)
 	}
@@ -152,8 +152,8 @@ func TestUpdatePreservesMonorepoConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 让 config.yaml 进入「需要覆盖」的分支：改动它且改哈希。
-	hashes := trellis.LoadHashes(root)
-	if err := trellis.UpdateHashes(root, map[string]string{".specrune/config.yaml": "stale"}); err != nil {
+	hashes := specrune.LoadHashes(root)
+	if err := specrune.UpdateHashes(root, map[string]string{".specrune/config.yaml": "stale"}); err != nil {
 		t.Fatal(err)
 	}
 	_ = hashes
@@ -187,7 +187,7 @@ func TestUninstallRemovesEverythingManaged(t *testing.T) {
 	app.Stdout = &out
 	// 绕过「未提交用户数据」闸门：这个临时目录不是 git 仓库时不会触发，
 	// 但显式设置更稳定。
-	t.Setenv("TRELLIS_ALLOW_DIRTY_UNINSTALL", "1")
+	t.Setenv(envAllowDirtyUninstall, "1")
 	if err := app.cmdUninstall([]string{"--yes"}); err != nil {
 		t.Fatal(err)
 	}
@@ -201,11 +201,11 @@ func TestUninstallRemovesEverythingManaged(t *testing.T) {
 
 func TestUninstallRemovesOpencodePlugin(t *testing.T) {
 	root := t.TempDir()
-	if _, err := trellis.InitProject(root, trellis.InitParams{Developer: "alice", Platform: "opencode"}); err != nil {
+	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice", Platform: "opencode"}); err != nil {
 		t.Fatalf("初始化失败: %v", err)
 	}
 	app := &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
-	t.Setenv("TRELLIS_ALLOW_DIRTY_UNINSTALL", "1")
+	t.Setenv(envAllowDirtyUninstall, "1")
 	if err := app.cmdUninstall([]string{"--yes"}); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestUninstallRemovesOpencodePlugin(t *testing.T) {
 
 func TestUninstallRefusesWithoutManifest(t *testing.T) {
 	root, _ := initProject(t)
-	if err := os.Remove(trellis.HashesPath(root)); err != nil {
+	if err := os.Remove(specrune.HashesPath(root)); err != nil {
 		t.Fatal(err)
 	}
 	app := &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
@@ -267,7 +267,7 @@ func TestAblateRestoreRoundTrip(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".pi", "agents")); err != nil {
 		t.Fatalf("受管平台资产应被还原: %v", err)
 	}
-	if _, err := os.Stat(trellis.HashesPath(root)); err != nil {
+	if _, err := os.Stat(specrune.HashesPath(root)); err != nil {
 		t.Fatalf("清单应被还原: %v", err)
 	}
 	// 事务必须已被清理。
@@ -339,7 +339,7 @@ func TestHomedirGuard(t *testing.T) {
 	if err := app.cmdUninstall([]string{"--yes"}); err == nil {
 		t.Fatal("在家目录里卸载必须被拒绝")
 	}
-	t.Setenv("TRELLIS_ALLOW_HOMEDIR", "1")
+	t.Setenv(envAllowHomedir, "1")
 	// 加了旁路之后应当走正常出口（可能是「不是项目」，也可能是渲染计划），
 	// 但绝不能再是闸门本身。这里不断言具体出口，因为家目录里到底有没有
 	// .specrune/ 取决于机器，而这个测试只关心闸门。
@@ -360,21 +360,21 @@ func TestCodexUpdateDoesNotClaimSkippedHooks(t *testing.T) {
 			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := trellis.InitProject(root, trellis.InitParams{Developer: "alice", Platforms: []string{"codex"}}); err != nil {
+			if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice", Platforms: []string{"codex"}}); err != nil {
 				t.Fatal(err)
 			}
-			app := &App{Version: trellis.ScaffoldVersion, Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
+			app := &App{Version: specrune.ScaffoldVersion, Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
 			if err := app.cmdUpdate([]string{"--yes"}); err != nil {
 				t.Fatal(err)
 			}
-			if trellis.LoadHashes(root)[".codex/hooks.json"] != "" {
+			if specrune.LoadHashes(root)[".codex/hooks.json"] != "" {
 				t.Fatal("update 认领了跳过的用户配置")
 			}
 			raw, err := os.ReadFile(path)
 			if err != nil || string(raw) != content {
 				t.Fatalf("用户配置改变: %s %v", raw, err)
 			}
-			if _, err := trellis.BuildManagedRemovalPlan(root, trellis.LoadHashes(root), trellis.BuildManagedRemovalPlanOptions{StrictPaths: true}); err != nil {
+			if _, err := specrune.BuildManagedRemovalPlan(root, specrune.LoadHashes(root), specrune.BuildManagedRemovalPlanOptions{StrictPaths: true}); err != nil {
 				t.Fatal(err)
 			}
 		})

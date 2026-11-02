@@ -1,6 +1,6 @@
 // Package cli 实现 specrune 命令行入口。
 //
-// 分层约定：命令**只走进程内直调**（`trellis.*` 或本包内的实现），
+// 分层约定：命令**只走进程内直调**（`specrune.*` 或本包内的实现），
 // 不经任何跨进程间接层。曾经的「远程优先 / 本地兜底」两跳已随守护进程
 // 删除塌陷为一跳——「一个起不来的常驻进程不该让用户的 Agent 停在原地」
 // 这条硬约束仍然成立，只是现在的形态变成了**结构上根本没有第二个进程**
@@ -19,7 +19,7 @@ import (
 	"strings"
 	"sync"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 	"specrune/internal/ui"
 )
 
@@ -237,7 +237,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                           校验规格内引用 / 自愈引用类腐化
   workflow [--list] [--template ID]
                            列出/切换 .specrune/workflow.md 模板（native / tdd）
-  import [<路径>]          迁移存量 Trellis 项目：备份后结构化搬迁（.trellis
+  import [<路径>]          迁移存量上游项目：备份后结构化搬迁（旧根
                             → .specrune）或幂等补缺，随迁改写规则/平台/指针
   import --restore         从迁移备份（.backup-*）回拷，撤销改动
 
@@ -546,32 +546,32 @@ func (a *App) repoRootFrom(explicit string) string {
 	if v := strings.TrimSpace(explicit); v != "" {
 		abs, err := filepath.Abs(v)
 		if err == nil {
-			return trellis.NormalizeRepoRoot(abs)
+			return specrune.NormalizeRepoRoot(abs)
 		}
-		return trellis.NormalizeRepoRoot(v)
+		return specrune.NormalizeRepoRoot(v)
 	}
 	if v := strings.TrimSpace(os.Getenv("SPECRUNE_REPO")); v != "" {
 		if abs, err := filepath.Abs(v); err == nil {
-			return trellis.NormalizeRepoRoot(abs)
+			return specrune.NormalizeRepoRoot(abs)
 		}
-		return trellis.NormalizeRepoRoot(v)
+		return specrune.NormalizeRepoRoot(v)
 	}
-	return trellis.NormalizeRepoRoot(trellis.FindRepoRoot(a.Cwd))
+	return specrune.NormalizeRepoRoot(specrune.FindRepoRoot(a.Cwd))
 }
 
 // requireRepo 在需要 `.specrune/` 存在的命令里做前置校验。
 func (a *App) requireRepo(flags *argSet) (string, error) {
 	root := a.repoRoot(flags)
-	if info, err := os.Stat(trellis.WorkflowDir(root)); err != nil || !info.IsDir() {
+	if info, err := os.Stat(specrune.WorkflowDir(root)); err != nil || !info.IsDir() {
 		return root, fmt.Errorf("当前目录不是一个 SpecRune 项目：%s 不存在。\n  在仓库根目录运行 specrune init 初始化。",
-			trellis.WorkflowDir(root))
+			specrune.WorkflowDir(root))
 	}
 	return root, nil
 }
 
 func (a *App) session(flags *argSet) (platform, contextKey string, err error) {
 	// 不留 --contextKey 别名（req:cli-commands#option-registration-cleanup）：与正名 --context-key 二选一登记，不留隐藏面。
-	return trellis.ResolveSession(flags.flag("context-key"))
+	return specrune.ResolveSession(flags.flag("context-key"))
 }
 
 // sessionWithTicket 解析会话身份，并把「本轮将要执行的会话敏感命令」告诉解析器。
@@ -585,7 +585,7 @@ func (a *App) session(flags *argSet) (platform, contextKey string, err error) {
 // 命令名不是 task 专属：`session record` 同样要认票据（记录头的 session /
 // platform / task 全靠会话身份），只是它没有任务引用。
 func (a *App) sessionWithTicket(command, taskRef string, flags *argSet) (platform, contextKey string, err error) {
-	return trellis.ResolveSessionFor(trellis.ResolveOptions{
+	return specrune.ResolveSessionFor(specrune.ResolveOptions{
 		ContextKeyOverride: flags.flag("context-key"), // 不留 --contextKey 别名（req:cli-commands#option-registration-cleanup）
 		TicketCommand:      command,
 		TicketTaskRef:      taskRef,
@@ -609,11 +609,11 @@ func (a *App) printJSON(v any) error {
 
 func statusLabel(status string) string {
 	switch status {
-	case trellis.StatusPlanning:
+	case specrune.StatusPlanning:
 		return "planning"
-	case trellis.StatusInProgress:
+	case specrune.StatusInProgress:
 		return "in_progress"
-	case trellis.StatusCompleted, trellis.StatusDone:
+	case specrune.StatusCompleted, specrune.StatusDone:
 		return "completed"
 	case "active":
 		return "active"

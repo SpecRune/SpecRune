@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // newDecomposeTask 造一个只建不绑的任务，返回 app / root / ref。
@@ -22,18 +22,18 @@ import (
 // 刻意**不**预写 decompose_reason：本文件测的正是闸门，夹具不能先把闸门解开。
 func newDecomposeTask(t *testing.T, slug string) (*App, string, string) {
 	t.Helper()
-	t.Setenv("TRELLIS_CONTEXT_ID", "")
+	t.Setenv(specrune.EnvContextID, "")
 	app, root, _ := newGapTestApp(t)
 	if err := app.cmdTask([]string{"create", "拆分", "--slug", slug, "--description", "d", "--no-start"}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	return app, root, trellis.DatePrefix() + "-" + slug
+	return app, root, specrune.DatePrefix() + "-" + slug
 }
 
 // writePRDFor 覆盖任务的 prd.md。
 func writePRDFor(t *testing.T, root, ref, body string) {
 	t.Helper()
-	dir, err := trellis.ResolveTaskDir(ref, root)
+	dir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func writePRDFor(t *testing.T, root, ref, body string) {
 // writePRDFile 把正文写进任务目录的 prd.md。
 func writePRDFile(t *testing.T, taskDir, body string) {
 	t.Helper()
-	if err := trellis.WriteTextHostNewline(filepath.Join(taskDir, trellis.FilePRD), body, 0o644); err != nil {
+	if err := specrune.WriteTextHostNewline(filepath.Join(taskDir, specrune.FilePRD), body, 0o644); err != nil {
 		t.Fatalf("写 prd.md: %v", err)
 	}
 }
@@ -132,11 +132,11 @@ func TestTaskStartDecompositionGateLeavesNoSideEffects(t *testing.T) {
 	if code := app.Run([]string{"task", "start", ref, "--context-key", "ws-side", "--allow-empty-context"}); code == 0 {
 		t.Fatal("应被拒绝")
 	}
-	dir, err := trellis.ResolveTaskDir(ref, root)
+	dir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := readTaskJSON(t, dir)["status"]; got != trellis.StatusPlanning {
+	if got := readTaskJSON(t, dir)["status"]; got != specrune.StatusPlanning {
 		t.Errorf("被拒后 status = %v, want planning", got)
 	}
 	if got := sessionFiles(t, root); len(got) != 0 {
@@ -159,7 +159,7 @@ func TestTaskSetDecomposeWritesReason(t *testing.T) {
 	if err := app.cmdTask([]string{"set-decompose", ref, reason}); err != nil {
 		t.Fatalf("set-decompose: %v", err)
 	}
-	dir, err := trellis.ResolveTaskDir(ref, root)
+	dir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestTaskSetDecomposeRejectsEmptyReason(t *testing.T) {
 			t.Errorf("%v 应返回 UsageError，得到 %T", args, err)
 		}
 	}
-	dir, err := trellis.ResolveTaskDir(ref, root)
+	dir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,13 +218,13 @@ func TestTaskNextListsOnlyReady(t *testing.T) {
 	_ = root
 
 	// b 依赖 a
-	dirB, err := trellis.ResolveTaskDir(b, app.Cwd)
+	dirB, err := specrune.ResolveTaskDir(b, app.Cwd)
 	if err != nil {
 		t.Fatal(err)
 	}
 	data := readTaskJSON(t, dirB)
 	data["depends_on"] = []any{a}
-	if err := trellis.WriteTaskJSON(dirB+"/task.json", data); err != nil {
+	if err := specrune.WriteTaskJSON(dirB+"/task.json", data); err != nil {
 		t.Fatal(err)
 	}
 
@@ -278,13 +278,13 @@ func TestTaskNextListsOnlyReady(t *testing.T) {
 func TestTaskNextWarnsOnDanglingDependency(t *testing.T) {
 	app, _, parent := newDecomposeTask(t, "nextdirty")
 	child := createChildFor(t, app, parent, "dirtychild")
-	dir, err := trellis.ResolveTaskDir(child, app.Cwd)
+	dir, err := specrune.ResolveTaskDir(child, app.Cwd)
 	if err != nil {
 		t.Fatal(err)
 	}
 	data := readTaskJSON(t, dir)
 	data["depends_on"] = []any{"09-01-ghost"}
-	if err := trellis.WriteTaskJSON(dir+"/task.json", data); err != nil {
+	if err := specrune.WriteTaskJSON(dir+"/task.json", data); err != nil {
 		t.Fatal(err)
 	}
 
@@ -335,13 +335,13 @@ func TestTaskFinishParentGate(t *testing.T) {
 		child := createChildFor(t, app, parent, "finallchild")
 		startForSession(t, app, parent, "ws-fin2")
 		// 子任务置为 completed
-		cdir, err := trellis.ResolveTaskDir(child, root)
+		cdir, err := specrune.ResolveTaskDir(child, root)
 		if err != nil {
 			t.Fatal(err)
 		}
 		cdata := readTaskJSON(t, cdir)
-		cdata["status"] = trellis.StatusCompleted
-		if err := trellis.WriteTaskJSON(cdir+"/task.json", cdata); err != nil {
+		cdata["status"] = specrune.StatusCompleted
+		if err := specrune.WriteTaskJSON(cdir+"/task.json", cdata); err != nil {
 			t.Fatal(err)
 		}
 
@@ -470,8 +470,8 @@ func TestTaskCreateDependsOnFlag(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create --depends-on: %v", err)
 	}
-	ref := trellis.DatePrefix() + "-depflagc"
-	dir, err := trellis.ResolveTaskDir(ref, root)
+	ref := specrune.DatePrefix() + "-depflagc"
+	dir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,7 +487,7 @@ func TestTaskCreateDependsOnFlag(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create --depends-on a,b: %v", err)
 	}
-	dirD, err := trellis.ResolveTaskDir(trellis.DatePrefix()+"-depflagd", root)
+	dirD, err := specrune.ResolveTaskDir(specrune.DatePrefix()+"-depflagd", root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +499,7 @@ func TestTaskCreateDependsOnFlag(t *testing.T) {
 // TestOldTaskWithoutNewFieldsBehavesAsBefore：老任务目录（无新字段）行为不变。
 func TestOldTaskWithoutNewFieldsBehavesAsBefore(t *testing.T) {
 	app, root, ref := newDecomposeTask(t, "legacycli")
-	dir, err := trellis.ResolveTaskDir(ref, root)
+	dir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +507,7 @@ func TestOldTaskWithoutNewFieldsBehavesAsBefore(t *testing.T) {
 	data := readTaskJSON(t, dir)
 	delete(data, "depends_on")
 	delete(data, "decompose_reason")
-	if err := trellis.WriteTaskJSON(dir+"/task.json", data); err != nil {
+	if err := specrune.WriteTaskJSON(dir+"/task.json", data); err != nil {
 		t.Fatal(err)
 	}
 
@@ -533,7 +533,7 @@ func TestOldTaskWithoutNewFieldsBehavesAsBefore(t *testing.T) {
 func createChildFor(t *testing.T, app *App, parentRef, slug string) string {
 	t.Helper()
 	// 父任务可能还没建（跨父用例里第二个父）：先建出它
-	if _, err := trellis.ResolveTaskDir(parentRef, app.Cwd); err != nil {
+	if _, err := specrune.ResolveTaskDir(parentRef, app.Cwd); err != nil {
 		if cerr := app.cmdTask([]string{"create", parentRef, "--slug", parentRef, "--description", "d", "--no-start"}); cerr != nil {
 			t.Fatalf("建父任务 %s: %v", parentRef, cerr)
 		}
@@ -541,7 +541,7 @@ func createChildFor(t *testing.T, app *App, parentRef, slug string) string {
 	if err := app.cmdTask([]string{"create", "子任务", "--slug", slug, "--description", "d", "--parent", parentRef, "--no-start"}); err != nil {
 		t.Fatalf("create child %s: %v", slug, err)
 	}
-	return trellis.DatePrefix() + "-" + slug
+	return specrune.DatePrefix() + "-" + slug
 }
 
 // writeDependsOn 直接把依赖表写进子任务的 task.json。
@@ -550,7 +550,7 @@ func createChildFor(t *testing.T, app *App, parentRef, slug string) string {
 // 已存在的同父兄弟），构造脏数据的用例只能手写盘面。
 func writeDependsOn(t *testing.T, root, ref string, deps ...string) {
 	t.Helper()
-	dir, err := trellis.ResolveTaskDir(ref, root)
+	dir, err := specrune.ResolveTaskDir(ref, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -560,7 +560,7 @@ func writeDependsOn(t *testing.T, root, ref string, deps ...string) {
 		any = append(any, d)
 	}
 	data["depends_on"] = any
-	if err := trellis.WriteTaskJSON(dir+"/task.json", data); err != nil {
+	if err := specrune.WriteTaskJSON(dir+"/task.json", data); err != nil {
 		t.Fatal(err)
 	}
 }

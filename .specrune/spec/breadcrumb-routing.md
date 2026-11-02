@@ -221,7 +221,7 @@ skill / step 指路；完整流程和步骤正文由项目自己的 `.specrune/w
 
 
 
-`core/internal/trellis/scaffold.go` 的 `DefaultWorkflowMD()` 与
+`core/internal/specrune/scaffold.go` 的 `DefaultWorkflowMD()` 与
 
 `.specrune/workflow.md` 安装副本**必须逐字一致**——新装走模板、存量走文件，
 
@@ -270,7 +270,7 @@ skill / step 指路；完整流程和步骤正文由项目自己的 `.specrune/w
 
 
 
-- `internal/trellis/workflow_test.go`：逐块断言 skill 名 / step id 存在，
+- `internal/specrune/workflow_test.go`：逐块断言 skill 名 / step id 存在，
 
   `completed` 块含两条判断规则，`in_progress` 块含 `task finish`，
 

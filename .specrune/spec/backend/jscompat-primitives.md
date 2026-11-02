@@ -7,7 +7,7 @@
 
 ## 为什么这个包不做顺手优化 {#why-code-spec}
 
-本仓有**两个上游**：`mem` 对译 Node，`trellis` 对译 Python（req:architecture#disk-key-background）。
+本仓有**两个上游**：`mem` 对译 Node，`specrune` 对译 Python（req:architecture#disk-key-background）。
 两边都要求磁盘格式、比较规则、时间格式互相认得出对方写下的东西。
 
 这些规则里有一小撮是**语言语义**而不是业务逻辑：无法从「看起来对」推出来（只有跑分歧用例
@@ -149,7 +149,7 @@
 | 包 | 处数 | 性质 |
 |---|---|---|
 | `mem` | **17 处引用** | 15 处一层转发 + 2 处直接调用（`core/internal/mem/phase.go`、`core/internal/mem/search.go`）；另有 1 行注释（`core/internal/mem/sessions.go`）不算 |
-| `trellis` | **5 处调用** | `core/internal/trellis/platform.go`、`:60`、`core/internal/trellis/timeline.go`、`:348`、`:375`；另有 2 行注释（`core/internal/trellis/platform.go`、`core/internal/trellis/timeline.go`）不算 |
+| `specrune` | **5 处调用** | `core/internal/specrune/platform.go`、`:60`、`core/internal/specrune/timeline.go`、`:348`、`:375`；另有 2 行注释（`core/internal/specrune/platform.go`、`core/internal/specrune/timeline.go`）不算 |
 
 > **计数纪律**：`rg "jscompat\." core/internal/<pkg>` 会把**注释里提到**的行也算进去。
 > 把注释算成调用点，会让「还有没有第二份实现」这个问题彻底查不清。
@@ -222,8 +222,8 @@ k := jscompat.LowerCase(os.Getenv("SPECRUNE_PLATFORM"))
 
 | 测试 | 断言点 | 现状 |
 |---|---|---|
-| 完整大小写映射 | U+0130（`İstanbul`）→ i + U+0307，**不是** `istanbul` | `core/internal/jscompat/jscompat_test.go` `TestLowerCaseTurkishI`；间接：`mem/casefold_test.go`、`core/internal/trellis/platform_test.go` |
-| slug 折叠的 U+0130 子用例 | 同上，slug 路径 | `core/internal/trellis/initbootstrap_test.go` `TestSlugifyDeveloperName`（**函数名不是 `TestSlugify`**） |
+| 完整大小写映射 | U+0130（`İstanbul`）→ i + U+0307，**不是** `istanbul` | `core/internal/jscompat/jscompat_test.go` `TestLowerCaseTurkishI`；间接：`mem/casefold_test.go`、`core/internal/specrune/platform_test.go` |
+| slug 折叠的 U+0130 子用例 | 同上，slug 路径 | `core/internal/specrune/initbootstrap_test.go` `TestSlugifyDeveloperName`（**函数名不是 `TestSlugify`**） |
 | UTF-16 长度 | emoji 算 **2**、中文算 **1** | `core/internal/jscompat/jscompat_test.go` |
 | 单元/字节互转 | 偏移落在多字节字符内部时向前取整 | `core/internal/jscompat/jscompat_test.go` |
 | `UnitSlice` 代理对边界 | 已声明偏差**被锁死**（不修，因为 Go 无法表示） | `core/internal/jscompat/jscompat_test.go` |

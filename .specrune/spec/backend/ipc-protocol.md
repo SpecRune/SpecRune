@@ -3,7 +3,7 @@
 > 覆盖 stdio 帧协议（`ipc/frame.go`）、跨层 JSON DTO（`ipc/methods.go`）与 `cli/hookserve.go`
 > 的帧循环、预算分档与 method 表。
 > 不覆盖：注入块的内容构成与字节预算（req:backend/injection-chain）、TS 侧适配器逻辑
-> （两份镜像在 `core/internal/trellis/` 下，随宿主分发）、CLI 退出码（req:backend/cli-command-surface）。
+> （两份镜像在 `core/internal/specrune/` 下，随宿主分发）、CLI 退出码（req:backend/cli-command-surface）。
 
 ---
 
@@ -45,11 +45,11 @@ func ReadMessage(r *bufio.Reader) ([]byte, error)      // :39
 // ipc/methods.go —— 全部是数据形状，无行为
 type SessionContextResult  struct{ ... }               // :14
 type SessionRecordParams   struct{ ... }               // :32
-func (p SessionRecordParams) Options() trellis.SessionRecordOptions // :55
-type SessionRecordResult = trellis.SessionRecordResult  // :76  类型别名
+func (p SessionRecordParams) Options() specrune.SessionRecordOptions // :55
+type SessionRecordResult = specrune.SessionRecordResult  // :76  类型别名
 type (
-    SnapshotEntry = trellis.SnapshotEntry              // :83  类型别名
-    DroppedEntry  = trellis.DroppedEntry               // :84  类型别名
+    SnapshotEntry = specrune.SnapshotEntry              // :83  类型别名
+    DroppedEntry  = specrune.DroppedEntry               // :84  类型别名
 )
 type CompileResult     struct{ ... }                    // :88
 type TaskSummary       struct{ ... }                    // :106
@@ -191,17 +191,18 @@ Content-Length: <n>\r\n\r\n<payload>
 
 ### DTO 是类型别名，不是复制
 
-`SnapshotEntry` / `DroppedEntry` / `SessionRecordResult` 是**指向 `trellis` 的类型别名**
+`SnapshotEntry` / `DroppedEntry` / `SessionRecordResult` 是**指向 `specrune` 的类型别名**
 （`core/internal/ipc/methods.go` 的 `SessionRecordResult`、`:82-85`），不是字段相同的两份 struct。两份定义漂移会让「看板显示的」与
-「落盘的」对不上。**加字段只改 `trellis` 一处。**
+「落盘的」对不上。**加字段只改 `specrune` 一处。**
 
-`SessionRecordParams` 是**反向的一例**：它是入参 DTO（`trellis` 侧是 `SessionRecordOptions`），
+`SessionRecordParams` 是**反向的一例**：它是入参 DTO（`specrune` 侧是 `SessionRecordOptions`），
 因此不能是别名，两侧字段名靠 `Options()` 的逐行转写保持一致。`Platform` 是这条转写链的活标本：
 
 - **它的值必须来自 CLI 边界的解析结果**（`ResolveSessionFor` 内建 contextKey 前缀兜底），数据层
   **不得**无条件 `DetectPlatform()` 覆盖；
-- `DetectPlatform()` 只认 `SPECRUNE_PLATFORM` / `TRELLIS_PLATFORM` / `*_PROJECT_DIR` / 可执行文件
-  路径，OpenCode 的 bash 里四者皆无 → 无条件重算会让逐条记录的 `platform` 恒空且**零报错**。
+- `DetectPlatform()` 只认 `SPECRUNE_PLATFORM` / `*_PROJECT_DIR` / 可执行文件路径，
+  OpenCode 的 bash 里三者皆无 →
+  无条件重算会让逐条记录的 `platform` 恒空且**零报错**。
 
 **判据**：入参 DTO 里凡是调用方已经算出来的值，就只做搬运。数据层的重算不是「兜底」，是
 「丢弃」——它丢的是一个已经确定的答案。
@@ -213,8 +214,8 @@ Content-Length: <n>\r\n\r\n<payload>
 **Go 侧没有任何缓存。** per-call 之后进程内没有跨调用状态，进程内缓存恒为空，也就没有任何东西
 会陈旧（req:architecture#bridge-no-cache）。`hookDispatch` 直调进程内实现。
 
-数字全在 TS 侧，两份镜像：`core/internal/trellis/piplatform/extension.ts` ↔
-`.pi/extensions/specrune/index.ts`；`core/internal/trellis/ocplatform/plugin.ts` ↔
+数字全在 TS 侧，两份镜像：`core/internal/specrune/piplatform/extension.ts` ↔
+`.pi/extensions/specrune/index.ts`；`core/internal/specrune/ocplatform/plugin.ts` ↔
 `.opencode/plugins/specrune.ts`。
 
 | 数字 | 值 | pi | OpenCode |
@@ -331,7 +332,7 @@ if !derr.served {
 | 未知 method | 响应帧带 `error` 字段，**且进程仍能答下一帧** | `cli/hookserve_test.go` |
 | 载荷畸形 | 进程存活并继续读下一帧 | `cli/hookserve_test.go` |
 | 两侧行为对齐 | 同一批场景、同一套断言跑 pi 与 OpenCode | `cli/bridge_parity_e2e_test.go` |
-| `ContextCompileOut` | 四个键**恒在**（消费方不需判缺） | `internal/trellis` 侧测试 |
+| `ContextCompileOut` | 四个键**恒在**（消费方不需判缺） | `internal/specrune` 侧测试 |
 
 > `ContextCompileOut` 的四个键恒在是**显式契约**（`core/internal/ipc/methods.go` 的 `CurrentTaskResult` 原文：「结构固定，扩展时
 > 新增键……**消费方不需要判缺**」）。加字段时不要给这四个键加 `omitempty`。
@@ -349,8 +350,8 @@ type SnapshotEntry struct {
 
 // 对：类型别名，两侧消费者拿到同一个类型
 type (
-    SnapshotEntry = trellis.SnapshotEntry   // methods.go:83
-    DroppedEntry  = trellis.DroppedEntry    // methods.go:84
+    SnapshotEntry = specrune.SnapshotEntry   // methods.go:83
+    DroppedEntry  = specrune.DroppedEntry    // methods.go:84
 )
 ```
 
