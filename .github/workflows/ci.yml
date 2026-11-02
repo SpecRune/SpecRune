@@ -59,9 +59,9 @@ jobs:
       - name: npm 打包与发布脚本测试
         run: node --test npm/stage.test.mjs npm/publish.test.mjs
 
-      # DSH 插件脚本测试：CLI 定位档序、面板跟随写盘、`/` 命令错误分支文案、
-      # 会话键归一、派发角色通道。都是纯函数或假 ctx，跑完不到一秒——
-      # 不进门禁就等于只在本地手动跑。
+      # DSH 插件脚本测试：`/` 命令错误分支文案、会话键归一、派发角色通道。
+      # 都是纯函数或假 ctx，跑完不到一秒——不进门禁就等于只在本地手动跑。
+      # 通配形式，新增的测试文件自动带上。
       - name: DSH 插件脚本测试
         run: node --test core/internal/specrune/dshplatform/*.test.mjs
 

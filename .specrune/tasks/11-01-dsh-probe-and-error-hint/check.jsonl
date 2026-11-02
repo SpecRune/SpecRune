@@ -1,2 +1,2 @@
-{"file":".specrune/spec/backend/panel-contract.md","reason":"DSH 装配面契约：探测与装配同基准、市场实装形态"}
-{"file":".specrune/spec/cli-contract.md","reason":"DSH_PROFILE 契约条目（含非法名回退）"}
+{"file":"../.specrune/spec/backend/panel-contract.md","reason":"核对探测基准与装配一致、提示文案不指向错的地方"}
+{"file":"../.specrune/spec/backend/testing-guidelines.md","reason":"核对两条错误分支各有断言、退化能被抓到"}
