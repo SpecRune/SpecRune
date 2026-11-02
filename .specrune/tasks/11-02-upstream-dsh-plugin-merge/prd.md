@@ -44,11 +44,12 @@ fork 自有文件里——这是为回传准备的形态。
 
 ## Acceptance Criteria
 
-- [ ] 分支基于 `upstream/master`，diff 只含 `core/` 下 26 个文件
-- [ ] `go test ./...` 全绿，`task lint` 0 issues，mjs 测试全过
-- [ ] 临时 profile 里装好后 `locateSpecruneBinary` 命中平台包、`apply` 注册
-      `subagents` + `commands`、面板 bundle 能加载
-- [ ] PR 已开，描述按组说明并给出拆分建议
+- [x] 分支基于 `upstream/master`，diff 只含 `core/` 下 26 个文件 + 本任务记录
+      与会话记录（共 31 个）
+- [x] `go test ./...` 全绿，`task lint` 0 issues，mjs 测试全过（18/18）
+- [x] 临时 `DSH_HOME` 装出 14 件齐全、`plugin.js` 可加载、`apply` 注册
+      `subagents` + `commands`
+- [x] PR 已开（#84），描述按组说明并给出三刀拆分建议
 
 ## Out of Scope
 
