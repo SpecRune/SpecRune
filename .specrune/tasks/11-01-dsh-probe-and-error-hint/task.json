@@ -15,13 +15,13 @@
   "branch": "pr/dsh-probe-and-error-hint",
   "base_branch": "master",
   "worktree_path": null,
-  "commit": null,
+  "commit": "faf4a026",
   "pr_url": "https://github.com/jsfaint/SpecRune/pull/83",
   "subtasks": [],
   "children": [],
   "parent": null,
   "decompose_reason": "两处独立小修，各一处改动，不拆",
   "relatedFiles": [],
-  "notes": "",
+  "notes": "上游 review 后收口：文案跟 dshBaseDir、抽 sessionCwd 去重、补错误分支测试。",
   "meta": {}
 }

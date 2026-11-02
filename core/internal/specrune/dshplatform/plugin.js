@@ -359,10 +359,13 @@ export function apply(ctx, config) {
   const explicitRoot = config?.cwd ? resolveRepoRoot(config.cwd) : undefined;
   const rootCache = new Map();
 
+  /** 会话的当前目录：header 优先，回退顶层字段（宿主按版本填不同位置）。 */
+  const sessionCwd = (session) => session?.header?.cwd || session?.cwd;
+
   /** 按会话 cwd 解析仓库根；解析不出 .specrune 时返回 undefined（不注入）。 */
   const repoRootFor = (session) => {
     if (explicitRoot && existsSync(join(explicitRoot, ".specrune"))) return explicitRoot;
-    const cwd = session?.header?.cwd || session?.cwd;
+    const cwd = sessionCwd(session);
     if (!cwd) return undefined;
     const cached = rootCache.get(cwd);
     if (cached !== undefined) return cached || undefined;
@@ -789,7 +792,7 @@ export function apply(ctx, config) {
             if (body === null) {
               // 两种失败分开说：没项目要查目录，有项目缺文件要查文件。
               // 合成一句「需要 SpecRune 项目」会让第二种情况去查错方向。
-              const cwd = session?.header?.cwd || session?.cwd;
+              const cwd = sessionCwd(session);
               return {
                 kind: "error",
                 text:
