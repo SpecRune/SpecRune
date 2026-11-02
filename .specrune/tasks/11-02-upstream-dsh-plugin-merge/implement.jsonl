@@ -1,0 +1,3 @@
+{"file":"../.specrune/spec/backend/platform-registry.md","reason":"DSH 平台在 registry 中的注册、装配点与帮助派生；插件装配扩展挂在平台实现上"}
+{"file":"../.specrune/spec/backend/package-symmetry.md","reason":"平台资产包与平台安装器的分层：资产包只读出口，安装逻辑在同包外层"}
+{"file":"../.specrune/spec/backend/testing-guidelines.md","reason":"断言要抓退化：新行为要有用例，改回旧写法必须红"}

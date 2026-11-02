@@ -1,0 +1,2 @@
+{"file":"../.specrune/spec/backend/platform-registry.md","reason":"核对 DSH 装配面只走平台接口、上游面文件只留调用行"}
+{"file":"../.specrune/spec/backend/testing-guidelines.md","reason":"核对五个测试文件覆盖面板模板、动效、装配清单与 splice 分支"}
