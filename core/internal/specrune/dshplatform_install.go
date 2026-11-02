@@ -268,10 +268,13 @@ func removeManifestKeys(repoRoot string, keys []string) error {
 func InstallDshPlatform(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
 	res := &PlatformInstallResult{}
 
-	// D3：~/.dsh 缺失只提示不闸门——必须在创建中立目录之前探测，否则探测
+	// D3：DSH 领地缺失只提示不闸门——必须在创建中立目录之前探测，否则探测
 	// 到的是自己刚建的目录。块照写，装好 DSH 即生效。
-	if _, err := os.Stat(filepath.Join(dshHomeDir(), ".dsh")); os.IsNotExist(err) {
-		res.Notes = append(res.Notes, "未检测到 ~/.dsh（DSH 可能未安装）：配置照写，装好 DSH 后即生效")
+	// 探测基准必须与装配基准同源（dshBaseDir）：只拼 dshHomeDir 的话，DSH_HOME
+	// 指向别处而 HOME/.dsh 不存在时会误报未安装。
+	if _, err := os.Stat(dshBaseDir()); os.IsNotExist(err) {
+		// 文案跟着 dshBaseDir 走：写死 ~/.dsh 时，DSH_HOME 指错地方的用户会去查家目录。
+		res.Notes = append(res.Notes, "未检测到 "+dshHomeDisplay(dshBaseDir())+"（DSH 可能未安装）：配置照写，装好 DSH 后即生效")
 	}
 
 	// ---- 中立目录落盘 ----

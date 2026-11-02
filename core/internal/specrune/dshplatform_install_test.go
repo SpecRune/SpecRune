@@ -272,6 +272,30 @@ func TestDshInstallLegacyMigrationMatching(t *testing.T) {
 	}
 }
 
+// TestDshMissingHintFollowsDshHome：提示文案跟着 dshBaseDir 走——DSH_HOME 指到
+// 不存在的路径时，文案带出的是那个路径，不是写死的 ~/.dsh。
+func TestDshMissingHintFollowsDshHome(t *testing.T) {
+	repoRoot, _ := newDshTestEnv(t)
+	typo := filepath.Join(t.TempDir(), "typo-home") // 不存在
+	t.Setenv("DSH_HOME", typo)
+	res, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder())
+	if err != nil {
+		t.Fatalf("InstallDshPlatform: %v", err)
+	}
+	hinted := false
+	for _, n := range res.Notes {
+		if strings.Contains(n, "未检测到 "+typo) {
+			hinted = true
+		}
+		if strings.Contains(n, "未检测到 ~/.dsh") {
+			t.Fatalf("DSH_HOME 场景不该点名 ~/.dsh：%v", res.Notes)
+		}
+	}
+	if !hinted {
+		t.Fatalf("应点名 DSH_HOME 路径，Notes=%v", res.Notes)
+	}
+}
+
 // TestDshInstallLegacyMigrationModified：存量被改——保留文件 + 告警 + 重指；
 // 清单键同样摘除（文件不再归我们管）。
 func TestDshInstallLegacyMigrationModified(t *testing.T) {
@@ -562,8 +586,16 @@ func TestDshHomeEnvOverride(t *testing.T) {
 	if want := filepath.Join(root, "profiles", "desktop", "cordis.patch.yml"); DshProfilePath() != want {
 		t.Fatalf("DshProfilePath() = %s, want %s", DshProfilePath(), want)
 	}
-	if _, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder()); err != nil {
+	res, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder())
+	if err != nil {
 		t.Fatalf("InstallDshPlatform: %v", err)
+	}
+	// 存在性探测必须跟 dshBaseDir 走：DSH_HOME 存在而 HOME/.dsh 不存在时，
+	// 探 HOME/.dsh 会误报「未检测到 DSH」。
+	for _, note := range res.Notes {
+		if strings.Contains(note, "未检测到") {
+			t.Fatalf("DSH_HOME 已存在时不该报未检测到 DSH：%v", res.Notes)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(root, "specrune", "plugin.js")); err != nil {
 		t.Fatalf("plugin.js 应落 DSH_HOME/specrune：%v", err)

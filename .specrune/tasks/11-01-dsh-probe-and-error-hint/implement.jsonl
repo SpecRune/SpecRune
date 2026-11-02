@@ -1,0 +1,3 @@
+{"file":"../.specrune/spec/backend/panel-contract.md","reason":"DSH 装配面契约：探测与装配同基准、市场实装形态与 link 互斥"}
+{"file":"../.specrune/spec/cli-contract.md","reason":"DSH_PROFILE 契约条目（含非法名回退默认）"}
+{"file":"../.specrune/spec/backend/testing-guidelines.md","reason":"断言该抓退化：新行为要有用例，改回旧写法必须红"}
