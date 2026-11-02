@@ -1,6 +1,6 @@
 package ipc
 
-import "specrune/internal/trellis"
+import "specrune/internal/specrune"
 
 // 本文件曾集中定义跨进程 JSON-RPC 方法名与入参/返回结构。守护进程删除后
 // （req:architecture#injection-bridge-process-shape）方法表失去唯一消费者，全部退役；控制台删除后
@@ -52,8 +52,8 @@ type SessionRecordParams struct {
 }
 
 // Options 把入参转成数据层的记录选项。
-func (p SessionRecordParams) Options() trellis.SessionRecordOptions {
-	return trellis.SessionRecordOptions{
+func (p SessionRecordParams) Options() specrune.SessionRecordOptions {
+	return specrune.SessionRecordOptions{
 		Title:          p.Title,
 		Commit:         p.Commit,
 		Summary:        p.Summary,
@@ -73,15 +73,15 @@ func (p SessionRecordParams) Options() trellis.SessionRecordOptions {
 
 // SessionRecordResult 直接别名到数据层：它既是接口契约也是落盘行为的描述，
 // 两份定义漂移会让看板显示的与磁盘上的对不上。
-type SessionRecordResult = trellis.SessionRecordResult
+type SessionRecordResult = specrune.SessionRecordResult
 
 // 快照相关类型直接别名到数据层。
 //
 // 别名而不是复制：这些结构既是接口契约也是磁盘格式，两份定义一旦漂移
 // 就会让「看板显示的」和「落盘的」对不上，而那种不一致极难察觉。
 type (
-	SnapshotEntry = trellis.SnapshotEntry
-	DroppedEntry  = trellis.DroppedEntry
+	SnapshotEntry = specrune.SnapshotEntry
+	DroppedEntry  = specrune.DroppedEntry
 )
 
 // CompileResult 是 context.compile 的返回。

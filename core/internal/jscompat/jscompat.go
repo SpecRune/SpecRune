@@ -1,6 +1,6 @@
 // Package jscompat 收拢「与 JavaScript 运行时逐位等价」的那几个原语。
 //
-// 存在理由：本仓有两个上游——mem 对译上游的 Node 实现，trellis 对译上游的 Python 实现
+// 存在理由：本仓有两个上游——mem 对译上游的 Node 实现，specrune 对译上游的 Python 实现
 // （req:architecture#disk-key-background）。两边都要求磁盘格式、比较规则、时间格式与上游
 // 互相认得出对方写下的东西。这些规则里有一小撮是语言语义而不是业务逻辑——大小写折叠用
 // 完整映射还是简单映射、字符串长度按 UTF-16 码元还是按字节、仅日期的时间戳按 UTC 还是按
@@ -9,7 +9,7 @@
 //
 // 两个上游在这些点上的结论一致，所以一份实现同时服务两边：toLowerCase() 与 str.lower()
 // 都走完整大小写映射（req:architecture#disk-key-case-forks），UTF-16 偏移与仅日期时间戳的
-// 判定则是 JS 侧语义，trellis 不经手那两条。
+// 判定则是 JS 侧语义，specrune 不经手那两条。
 //
 // 因此这里的函数不做「顺手优化」：每一条偏离上游的可疑之处都写在注释里，并附判定依据。
 package jscompat

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // altProblemText 与生产文案逐字一致。
@@ -29,7 +29,7 @@ const altProblemText = "design.md 缺少备选方案章节（## 备选方案 / #
 func newAlternativesCLITask(t *testing.T, slug, design string) (*App, string, string) {
 	t.Helper()
 	app, root, _, _ := newStatusTestTask(t, slug)
-	dir := filepath.Join(trellis.TasksDir(root), time.Now().Format("01-02")+"-"+slug)
+	dir := filepath.Join(specrune.TasksDir(root), time.Now().Format("01-02")+"-"+slug)
 	if err := os.WriteFile(filepath.Join(dir, "design.md"), []byte(design), 0o644); err != nil {
 		t.Fatalf("写 design.md: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestTaskStartRejectsMissingAlternativesWithoutSideEffects(t *testing.T) {
 	}
 
 	data := readTaskJSON(t, dir)
-	if data["status"] != trellis.StatusPlanning {
+	if data["status"] != specrune.StatusPlanning {
 		t.Errorf("被拒后 status = %v, want planning", data["status"])
 	}
 	if v, ok := data["branch"]; ok && v != nil && v != "" {
@@ -92,7 +92,7 @@ func TestTaskStartAcceptsAlternativesSection(t *testing.T) {
 // TestTaskStartRejectsNonAliasParenHeading：双语双锚没被放宽过头。
 //
 // 放宽只到「尾部注记**本身**是另一个别名」为止。这三种写法任意一种被放行，
-// 就等于滑回 2026-10-05 刻意堵掉的模糊匹配——trellis 层单测已经守着，这里在
+// 就等于滑回 2026-10-05 刻意堵掉的模糊匹配——specrune 层单测已经守着，这里在
 // 命令边界再证一次：闸门真的拦在 start 上，而不只是包级函数返回 false。
 func TestTaskStartRejectsNonAliasParenHeading(t *testing.T) {
 	cases := []struct{ name, heading string }{
@@ -157,7 +157,7 @@ func TestTaskValidateAgreesWithStart(t *testing.T) {
 	}
 
 	// 补上章节后两侧都放行。
-	dir := filepath.Join(trellis.TasksDir(root), ref)
+	dir := filepath.Join(specrune.TasksDir(root), ref)
 	if err := os.WriteFile(filepath.Join(dir, "design.md"),
 		[]byte("# design\n\n## 备选方案\n\n否决了 B。\n"), 0o644); err != nil {
 		t.Fatalf("改写 design.md: %v", err)

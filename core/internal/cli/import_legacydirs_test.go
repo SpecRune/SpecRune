@@ -6,10 +6,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"specrune/internal/specrune"
 )
 
 // import 对上游遗留 `.specrune/scripts` 与 `.specrune/workspace` 的清理面
-// （10-26-import-drop-legacy-scripts-workspace）。trellis 包内的清理函数语义由
+// （10-26-import-drop-legacy-scripts-workspace）。specrune 包内的清理函数语义由
 // legacyroot_test.go 覆盖；这里只测 CLI 编排：接线顺序（转换之后、补缺/装配
 // 之内）、日志逐条报告、坏块保护、幂等、--dry-run 预览与 restore 回拷。
 
@@ -79,13 +81,13 @@ func TestImportDropsLegacyScriptsAndWorkspace(t *testing.T) {
 	}
 }
 
-// TestImportLegacyDropsLegacyScriptsAndWorkspace 覆盖旧根迁移路径：`.trellis/scripts`
-// 与 `.trellis/workspace` 随搬迁落到 `.specrune/` 之后同样被清掉。
+// TestImportLegacyDropsLegacyScriptsAndWorkspace 覆盖旧根迁移路径：旧根下的
+// scripts 与 workspace 随搬迁落到 `.specrune/` 之后同样被清掉。
 func TestImportLegacyDropsLegacyScriptsAndWorkspace(t *testing.T) {
 	a := newImportTestApp(t)
 	root := makeLegacyProject(t)
-	writeImportFile(t, root, ".trellis/scripts/task.py", "print('upstream runtime')\n")
-	writeImportFile(t, root, ".trellis/workspace/index.md", "# Workspace\n")
+	writeImportFile(t, root, specrune.LegacyDirWorkflow+"/scripts/task.py", "print('upstream runtime')\n")
+	writeImportFile(t, root, specrune.LegacyDirWorkflow+"/workspace/index.md", "# Workspace\n")
 
 	if err := runImport(t, a, "--yes", "--developer", "alice", root); err != nil {
 		t.Fatal(err)
@@ -223,7 +225,7 @@ func TestImportDryRunPreviewsLegacyDirs(t *testing.T) {
 	t.Run("legacy", func(t *testing.T) {
 		a := newImportTestApp(t)
 		root := makeLegacyProject(t)
-		writeImportFile(t, root, ".trellis/scripts/task.py", "x\n")
+		writeImportFile(t, root, specrune.LegacyDirWorkflow+"/scripts/task.py", "x\n")
 		if err := runImport(t, a, "--dry-run", root); err != nil {
 			t.Fatal(err)
 		}
@@ -231,7 +233,7 @@ func TestImportDryRunPreviewsLegacyDirs(t *testing.T) {
 			!strings.Contains(out, ".specrune/workspace/（journal 转换后删除") {
 			t.Fatalf("旧根 dry-run 应按迁移后落点预览两处:\n%s", out)
 		}
-		if _, err := os.Stat(filepath.Join(root, ".trellis/scripts/task.py")); err != nil {
+		if _, err := os.Stat(filepath.Join(root, specrune.LegacyDirWorkflow, "scripts/task.py")); err != nil {
 			t.Fatal("dry-run 不得动旧根")
 		}
 	})

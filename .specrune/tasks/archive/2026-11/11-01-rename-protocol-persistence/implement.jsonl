@@ -1,0 +1,5 @@
+{"file":".specrune/spec/cli-contract.md","reason":"环境变量契约表：新名权威、旧名兼容读的权威出处"}
+{"file":".specrune/spec/backend/injection-chain-impl.md","reason":"注入哨兵与 no-trellis 跳过关键词的契约"}
+{"file":".specrune/spec/backend/storage-guidelines.md","reason":"消融记录与持久化字段的读取状态契约"}
+{"file":".specrune/spec/backend/disk-format.md","reason":"session/ablation 磁盘字段格式"}
+{"file":".specrune/spec/engineering.md","reason":"metadata-rename-contract 与协议名保留的边界"}

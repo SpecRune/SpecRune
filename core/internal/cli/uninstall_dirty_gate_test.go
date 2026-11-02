@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // 2026-10-11 审计第四处：uninstall --yes 的脏数据闸门漏了 `.specrune/sessions`
@@ -21,7 +21,7 @@ import (
 func dirtySessionsProject(t *testing.T) (string, *App) {
 	t.Helper()
 	app, root, _ := newGapTestApp(t)
-	sessionsDir := filepath.Join(root, trellis.DirWorkflow, trellis.DirSessions)
+	sessionsDir := filepath.Join(root, specrune.DirWorkflow, specrune.DirSessions)
 	if err := os.MkdirAll(sessionsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestUninstallYesRefusesDirtySessions(t *testing.T) {
 	root, app := dirtySessionsProject(t)
 	var out strings.Builder
 	app.Stdout = &out
-	t.Setenv("TRELLIS_ALLOW_DIRTY_UNINSTALL", "")
+	t.Setenv(envAllowDirtyUninstall, "")
 
 	err := app.cmdUninstall([]string{"--yes"})
 	if err == nil {
@@ -47,16 +47,16 @@ func TestUninstallYesRefusesDirtySessions(t *testing.T) {
 	if !strings.Contains(err.Error(), "sessions") {
 		t.Errorf("闸门错误必须点明 sessions（否则用户不知道该提交什么），实际: %v", err)
 	}
-	if _, statErr := os.Stat(filepath.Join(root, trellis.DirWorkflow)); statErr != nil {
+	if _, statErr := os.Stat(filepath.Join(root, specrune.DirWorkflow)); statErr != nil {
 		t.Fatal(".specrune/ 在被闸门拒绝后必须完好")
 	}
 
 	// 覆盖开关仍然有效：与判据无关，只关掉失败关闭。
-	t.Setenv("TRELLIS_ALLOW_DIRTY_UNINSTALL", "1")
+	t.Setenv(envAllowDirtyUninstall, "1")
 	if err := app.cmdUninstall([]string{"--yes"}); err != nil {
-		t.Fatalf("TRELLIS_ALLOW_DIRTY_UNINSTALL=1 必须能覆盖: %v", err)
+		t.Fatalf("SPECRUNE_ALLOW_DIRTY_UNINSTALL=1 必须能覆盖: %v", err)
 	}
-	if _, statErr := os.Stat(filepath.Join(root, trellis.DirWorkflow)); !os.IsNotExist(statErr) {
+	if _, statErr := os.Stat(filepath.Join(root, specrune.DirWorkflow)); !os.IsNotExist(statErr) {
 		t.Fatal("覆盖后 .specrune/ 应被移除")
 	}
 }
@@ -65,7 +65,7 @@ func TestUninstallYesRefusesDirtySessions(t *testing.T) {
 // .specrune 用户数据都已提交，--yes 必须照常执行。
 func TestUninstallYesAllowsCleanRepo(t *testing.T) {
 	app, root, _ := newGapTestApp(t)
-	t.Setenv("TRELLIS_ALLOW_DIRTY_UNINSTALL", "")
+	t.Setenv(envAllowDirtyUninstall, "")
 	runGitCLI(t, root, "config", "user.email", "t@example.com")
 	runGitCLI(t, root, "config", "user.name", "t")
 	runGitCLI(t, root, "-c", "commit.gpgsign=false", "add", "-A")
@@ -74,7 +74,7 @@ func TestUninstallYesAllowsCleanRepo(t *testing.T) {
 	if err := app.cmdUninstall([]string{"--yes"}); err != nil {
 		t.Fatalf("无脏数据时 uninstall --yes 不应被闸门拦下: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, trellis.DirWorkflow)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, specrune.DirWorkflow)); !os.IsNotExist(err) {
 		t.Fatal("无脏数据时 .specrune/ 应被移除")
 	}
 }

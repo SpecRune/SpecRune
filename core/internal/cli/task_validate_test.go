@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // 锁住 `task validate` 的退出码契约（req:cli-contract#task-validate-contract）。
@@ -150,19 +150,19 @@ func TestTaskValidateUsageBeatsEnvironmentError(t *testing.T) {
 func setupValidateTask(t *testing.T, root string, withProblems bool) string {
 	t.Helper()
 	ref := "10-05-validate-exit-code"
-	taskDir := filepath.Join(trellis.TasksDir(root), ref)
+	taskDir := filepath.Join(specrune.TasksDir(root), ref)
 	if err := os.MkdirAll(taskDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	body := `{"title":"校验退出码","description":"d","status":"planning"}`
-	if err := os.WriteFile(filepath.Join(taskDir, trellis.FileTaskJSON), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(taskDir, specrune.FileTaskJSON), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	design := "# design\n\n## 1. 边界\n\n做了 A，也做了 B。\n\n## 2. 实现\n\n细节。\n"
 	if !withProblems {
 		design = "# design\n\n## 1. 边界\n\n做了 A，也做了 B。\n\n## 备选方案\n\n否决 A，用 B。\n"
 	}
-	if err := os.WriteFile(filepath.Join(taskDir, trellis.FileDesign), []byte(design), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(taskDir, specrune.FileDesign), []byte(design), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return ref

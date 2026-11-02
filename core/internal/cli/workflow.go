@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 	"specrune/internal/ui"
 )
 
@@ -14,7 +14,7 @@ import (
 //
 // 必须恒为 POSIX 相对路径，且与 InitProject 写清单时用的一致——否则 switch 后
 // update 会把用户选定的变体静默覆盖回 native。
-const workflowHashKey = trellis.DirWorkflow + "/" + trellis.FileWorkflowMD
+const workflowHashKey = specrune.DirWorkflow + "/" + specrune.FileWorkflowMD
 
 // cmdWorkflow 实现 `specrune workflow`：列出或切换当前项目的 `.specrune/workflow.md` 模板。
 //
@@ -68,19 +68,19 @@ func (a *App) cmdWorkflow(args []string) error {
 		return fmt.Errorf("需要 --template <id>（或 --list 查看可用模板）")
 	}
 
-	tmpl, ok := trellis.ResolveWorkflowTemplate(tmplID)
+	tmpl, ok := specrune.ResolveWorkflowTemplate(tmplID)
 	if !ok {
 		fmt.Fprintln(a.Stderr, "未知的 workflow 模板："+tmplID)
 		a.printWorkflowListing()
 		return fmt.Errorf("未知模板: %s", tmplID)
 	}
 
-	path := filepath.Join(root, trellis.DirWorkflow, trellis.FileWorkflowMD)
+	path := filepath.Join(root, specrune.DirWorkflow, specrune.FileWorkflowMD)
 
 	// --create-new：写一份 .new，不动哈希，也不碰当前文件。
 	if *createNew {
 		newPath := path + ".new"
-		if err := trellis.WriteFileAtomic(newPath, []byte(tmpl.Content), 0o644); err != nil {
+		if err := specrune.WriteFileAtomic(newPath, []byte(tmpl.Content), 0o644); err != nil {
 			return err
 		}
 		fmt.Fprintf(a.Stdout, "已写入 %s（未替换当前 workflow.md，哈希清单未改动）。\n", newPath)
@@ -100,7 +100,7 @@ func (a *App) cmdWorkflow(args []string) error {
 				return nil
 			case "create-new":
 				newPath := path + ".new"
-				if err := trellis.WriteFileAtomic(newPath, []byte(tmpl.Content), 0o644); err != nil {
+				if err := specrune.WriteFileAtomic(newPath, []byte(tmpl.Content), 0o644); err != nil {
 					return err
 				}
 				fmt.Fprintf(a.Stdout, "已写入 %s（未替换当前 workflow.md，哈希清单未改动）。\n", newPath)
@@ -115,17 +115,17 @@ func (a *App) cmdWorkflow(args []string) error {
 		}
 	}
 
-	if err := trellis.WriteFileAtomic(path, []byte(tmpl.Content), 0o644); err != nil {
+	if err := specrune.WriteFileAtomic(path, []byte(tmpl.Content), 0o644); err != nil {
 		return err
 	}
 
 	// 哈希边界契约。
-	if tmpl.ID == trellis.NativeWorkflowID {
-		if err := trellis.UpdateHashFromFile(root, workflowHashKey); err != nil {
+	if tmpl.ID == specrune.NativeWorkflowID {
+		if err := specrune.UpdateHashFromFile(root, workflowHashKey); err != nil {
 			return err
 		}
 	} else {
-		if err := trellis.RemoveHash(root, workflowHashKey); err != nil {
+		if err := specrune.RemoveHash(root, workflowHashKey); err != nil {
 			return err
 		}
 	}
@@ -144,12 +144,12 @@ func workflowModified(cwd, path, targetContent string) (bool, string) {
 		return false, ""
 	}
 	content := string(raw)
-	hashes := trellis.LoadHashes(cwd)
+	hashes := specrune.LoadHashes(cwd)
 	stored := hashes[workflowHashKey]
 	if stored == "" {
 		return false, ""
 	}
-	if trellis.ComputeHash(content) == stored {
+	if specrune.ComputeHash(content) == stored {
 		return false, ""
 	}
 	if content == targetContent {
@@ -159,7 +159,7 @@ func workflowModified(cwd, path, targetContent string) (bool, string) {
 }
 
 func (a *App) printWorkflowListing() {
-	templates := trellis.ListWorkflowTemplates()
+	templates := specrune.ListWorkflowTemplates()
 	fmt.Fprintln(a.Stdout, "可用 workflow 模板：")
 	for _, t := range templates {
 		fmt.Fprintf(a.Stdout, "  %-38s %s\n", t.ID, t.DisplayName)
@@ -174,7 +174,7 @@ func (a *App) printWorkflowListing() {
 
 // chooseWorkflowTemplate 交互式选择 workflow 模板。native 永远在首位，也是默认项。
 func (a *App) chooseWorkflowTemplate() string {
-	templates := trellis.WorkflowTemplates()
+	templates := specrune.WorkflowTemplates()
 	items := make([]ui.Option, 0, len(templates))
 	for _, t := range templates {
 		items = append(items, ui.Option{

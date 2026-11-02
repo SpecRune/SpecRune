@@ -24,7 +24,7 @@ breadcrumb. Change it deliberately — the blocks below are load-bearing.
 not per project. In a linked git worktree the file is read from the main
 checkout, so `git worktree add` does not lose it.
 
-Override with the `TRELLIS_DEVELOPER` environment variable. Tasks record both a
+Override with the `SPECRUNE_DEVELOPER` environment variable. Tasks record both a
 `creator` and an `assignee`; assignee defaults to you.
 
 ### Spec System

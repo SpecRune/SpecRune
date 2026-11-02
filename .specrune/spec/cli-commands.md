@@ -5,7 +5,7 @@
 `internal/console`（`/api/*`）、`web/` 前端与用户级仓库登记（`repos.json`、`specrune repo *`）
 整体删除，本仓库回归零网络服务面，故详情视图、全量可点击与截断可见化、视觉系统与板块导航
 三段失去对象。现行 CLI 面见 req:cli-commands#upgrade-command 等其余契约；磁盘格式以
-req:backend/disk-format 为锚点。`trellis.ResolveTaskRef` 的路径安全仍由该函数自身承载
+req:backend/disk-format 为锚点。`specrune.ResolveTaskRef` 的路径安全仍由该函数自身承载
 （req:injection-chain#injection-core-mechanisms）。
 
 **保留的教训**（对新增名单的普遍约束，现行适用）：只增不减的名单必然沉淀死条目（删掉的目录、
@@ -100,8 +100,8 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 直到 8 天后的 `fde9055` 才首次被 git 跟踪，于是把孤儿提交进了仓库。
 
 **它为什么至今没被自愈机制清掉**：机制其实**存在且完整接线**——
-`MigrationSafeFileDelete`（枚举与语义见 `core/internal/trellis/manifestprune.go` 的 `PruneOrphanManifestKeys`）、
-分类（`core/internal/trellis/updater.go` 的 `fileSafeToReplace`）、展示（`core/internal/cli/lifecycle.go` 的 `App.printSafeFileDeleteSummary`）、
+`MigrationSafeFileDelete`（枚举与语义见 `core/internal/specrune/manifestprune.go` 的 `PruneOrphanManifestKeys`）、
+分类（`core/internal/specrune/updater.go` 的 `fileSafeToReplace`）、展示（`core/internal/cli/lifecycle.go` 的 `App.printSafeFileDeleteSummary`）、
 执行（`core/internal/cli/lifecycle.go` 的 `App.cmdUpdate`，连带 `RemoveHash` 摘清单键与 `CleanupEmptyDirs` 清空目录），
 外加 `PruneOrphanManifestKeys` 会自动剪掉无人认领的清单键。
 缺的只是**一条迁移条目**：`AllMigrations()` 里从未有过 `safe-file-delete`。
@@ -140,7 +140,7 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 
 **存量交代补账**
 
-- 文首 v0.1.2 修订记录的「存量交代」只提了 `.trellis/workflow/agents/`，
+- 文首 v0.1.2 修订记录的「存量交代」只提了旧根的 workflow/agents/，
   **漏了 skills 目录**。就地补上 `.agents/skills/` 与 `.pi/skills/` 的说明：
   跑一次 `specrune update` 即自愈。
 
@@ -149,7 +149,7 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 **条目来源只有一个：嵌入资产里没有这个技能。** 某技能是否该被清理，判据是
 `assets.Skills()`（`assets/embed.go`）里有没有同名技能——盘上一个目录「是退役残留
 还是用户自己装的同名技能」在内容上无法区分，只有资产表能回答。因此在
-`internal/trellis/retiredskills.go` 的登记簿里加一条，等于「这个技能退役」；
+`internal/specrune/retiredskills.go` 的登记簿里加一条，等于「这个技能退役」；
 把技能目录加回 `assets/skills/`，等于撤回，条目自动失效。
 
 - **登记簿存正文，不存哈希。** `AllowedHashes` 由 `ComputeHash` 对登记簿里的正文
@@ -193,7 +193,7 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 
 ### 守护机制 {#delete-guard}
 
-- `internal/trellis/manifestprune_test.go`（或就近新建）：12 条条目存在、
+- `internal/specrune/manifestprune_test.go`（或就近新建）：12 条条目存在、
   `Version` 为 `0.1.2`、`ScaffoldVersion` 未被本节改动。
 - **反向断言（最关键）**：把某个 channel 文件改一个字后，
   `ClassifySafeFileDeletes` 必须给出 `skip-modified` 而非 `delete`，
@@ -278,7 +278,7 @@ req:task-decomposition#task-decomposition-gate 落地的命令形态，规格与
 |---|---|---|
 | `task next [<父任务>] [--json]` | `taskNext`（`internal/cli/task.go`） | 列可开工子任务；无参数时取活跃任务的父任务（活跃任务本身是父任务则取自己），都推不出就 UsageError（2）。纯读 |
 | `task set-decompose <任务> "<理由>"` | `taskSetDecompose` | 写 `decompose_reason`；空理由 = UsageError，且在 `requireRepo` 之前判 |
-| `task create --depends-on <T>` | `taskCreate` → `trellis.CreateParams.DependsOn` | 可重复或逗号分隔；只能指向同一 `--parent` 下已存在的兄弟任务，无 `--parent` 时拒绝。解析全部在任何写入之前 |
+| `task create --depends-on <T>` | `taskCreate` → `specrune.CreateParams.DependsOn` | 可重复或逗号分隔；只能指向同一 `--parent` 下已存在的兄弟任务，无 `--parent` 时拒绝。解析全部在任何写入之前 |
 | `task finish --force` | `taskFinish` | 越过「子任务未全部完成」的父任务闸门；`Bypassed` 在文本与 `--json` 两条路径都输出 |
 
 `task next` 与 `set-decompose` 已登记进 `taskSubcommands` 与两级帮助，子命令清单

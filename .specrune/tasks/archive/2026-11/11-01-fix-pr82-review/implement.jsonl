@@ -1,0 +1,6 @@
+{"file":".specrune/spec/architecture.md","reason":"包目录与包名表述的权威出处（本次要改的 parenthetical）"}
+{"file":".specrune/spec/backend/directory-structure.md","reason":"internal 包职责边界与目录约定"}
+{"file":".specrune/spec/engineering.md","reason":"metadata-rename-contract 与「不动的协议名」清单"}
+{"file":".specrune/spec/naming-review.md","reason":"命名核查里「沿用旧名」的表述"}
+{"file":".specrune/spec/backend/storage-guidelines.md","reason":"清单/哈希的所有权与读取状态契约"}
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"技能资产改动后的安装副本与哈希刷新要求"}

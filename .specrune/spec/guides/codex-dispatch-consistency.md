@@ -16,13 +16,13 @@
 | `(*App).cmdDispatch(args []string) error` | `core/internal/cli/dispatch.go` |
 | `codexDispatchTask(root, platform, contextKey, target string) (string, error)` | `core/internal/cli/dispatch.go` |
 | `dispatchTaskDirectory(root, ref string) (string, os.FileInfo, error)` | `core/internal/cli/dispatch.go` |
-| `trellis.Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (DispatchRecord, error)` | `core/internal/trellis/dispatch.go` |
+| `specrune.Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (DispatchRecord, error)` | `core/internal/specrune/dispatch.go` |
 
 命令：`dispatch <slug> [--codex] [--task <ref>] [--package <pkg,...>]`。
 
 ## 契约 {#contracts}
 
-- 沿 `ResolveSession` 的显式 `--context-key`、`TRELLIS_CONTEXT_ID`、原生身份的优先级；**成功识别
+- 沿 `ResolveSession` 的显式 `--context-key`、`SPECRUNE_CONTEXT_ID`、原生身份的优先级；**成功识别
   Codex 或显式 `--codex`** 时（`strict`）要求有效 Codex key。冲突返回空 platform/key，不能因此
   放行涉及 `CODEX_THREAD_ID` 的冲突。
 - 非 Codex 显式任务及无宿主 shell 的显式任务保留旧行为；显式非 Codex 身份覆盖外层 Codex 环境沿
@@ -75,12 +75,12 @@ Codex 绑定规则；自定义状态仍可读取。
 
 ```go
 // 错：显式 --task 绕过当前 Codex 绑定，直接编译并写记录
-rec, err := trellis.Dispatch(root, target, slug, priority)
+rec, err := specrune.Dispatch(root, target, slug, priority)
 
 // 对：先完成身份和目录一致性检查，再进入共享写入入口
 confirmed, err := codexDispatchTask(root, platform, contextKey, target)
 if err != nil { return err }
-rec, err := trellis.Dispatch(root, confirmed, slug, splitPackageFlag(flags.flag("package")))
+rec, err := specrune.Dispatch(root, confirmed, slug, splitPackageFlag(flags.flag("package")))
 ```
 
 **判据**：严格路径的全部失败分支都在首次编译/写入之前；显式任务路径不能覆盖不同的 Hook 任务。

@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // 本文件是项目生命周期的四个命令：update / uninstall / ablate / restore。
@@ -167,8 +167,17 @@ func samePath(a, b string) bool {
 	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 }
 
+const (
+	envAllowHomedir        = "SPECRUNE_ALLOW_HOMEDIR"
+	envAllowDirtyUninstall = "SPECRUNE_ALLOW_DIRTY_UNINSTALL"
+)
+
 func homedirBypassEnabled() bool {
-	return strings.TrimSpace(os.Getenv("TRELLIS_ALLOW_HOMEDIR")) == "1"
+	return strings.TrimSpace(os.Getenv(envAllowHomedir)) == "1"
+}
+
+func dirtyUninstallBypassEnabled() bool {
+	return strings.TrimSpace(os.Getenv(envAllowDirtyUninstall)) == "1"
 }
 
 func homedirGuardMessage(command string) string {
@@ -176,7 +185,7 @@ func homedirGuardMessage(command string) string {
 		"本工具管理 .pi/ 这类平台配置目录，而它们在你的家目录里同时存放着\n"+
 		"那个平台自己的运行时数据（聊天记录、会话 JSONL、缓存）。在这里执行\n"+
 		"可能删掉那些数据。\n\n"+
-		"请在项目目录里运行。确实要在 $HOME 下运行请设置 TRELLIS_ALLOW_HOMEDIR=1。",
+		"请在项目目录里运行。确实要在 $HOME 下运行请设置 SPECRUNE_ALLOW_HOMEDIR=1。",
 		command)
 }
 
@@ -199,17 +208,17 @@ func (a *App) cmdUpdate(args []string) error {
 	migrate := flags.boolFlag("migrate")
 
 	root := a.repoRoot(flags)
-	workflowDir := trellis.WorkflowDir(root)
+	workflowDir := specrune.WorkflowDir(root)
 	if info, err := os.Stat(workflowDir); err != nil || !info.IsDir() {
 		return fmt.Errorf("当前目录不是一个 SpecRune 项目：%s 不存在。\n  先运行 specrune init。", workflowDir)
 	}
 
-	projectVersion := trellis.ReadInstalledVersion(root)
+	projectVersion := specrune.ReadInstalledVersion(root)
 	cliVersion := a.Version
 	// 占位符版本（无 ldflags 的 go build、无 tag 环境的 task build）不可信：
 	// 不能参与降级判定，也不能写进版本戳，见 IsPlaceholderVersion。
-	devBuild := trellis.IsPlaceholderVersion(cliVersion)
-	cmp := trellis.CompareVersions(cliVersion, projectVersion)
+	devBuild := specrune.IsPlaceholderVersion(cliVersion)
+	cmp := specrune.CompareVersions(cliVersion, projectVersion)
 
 	fmt.Fprintln(a.Stdout, "\nSpecRune Update")
 	fmt.Fprintln(a.Stdout, "════════════════")
@@ -229,10 +238,10 @@ func (a *App) cmdUpdate(args []string) error {
 	// 三态读清单：损坏必须与「空」分开（req:backend/storage-guidelines#manifest-read-states）。
 	// 损坏时既不产生「被你删除」，也不剪枝——剪枝要按模板表认领，而模板表本身
 	// 就依赖清单判定装配状态，拿一份读不懂的清单当地基只会把错误放大。
-	hashes, manifestState := trellis.LoadManifest(root)
-	manifestTrusted := manifestState == trellis.ManifestOK
+	hashes, manifestState := specrune.LoadManifest(root)
+	manifestTrusted := manifestState == specrune.ManifestOK
 	isFirstHashTracking := len(hashes) == 0
-	if !manifestTrusted && manifestState == trellis.ManifestCorrupt {
+	if !manifestTrusted && manifestState == specrune.ManifestCorrupt {
 		fmt.Fprintln(a.Stdout, "清单不可用：.specrune/.template-hashes.json 存在但已损坏（非法 JSON 或非 v2 schema）。")
 		fmt.Fprintln(a.Stdout, "  本次按「没有基线」处理：缺失的受管文件会被补齐，内容对不上的会进冲突队列，")
 		fmt.Fprintln(a.Stdout, "  但不会有任何文件被判成「被你删除」。清单将在本次更新后按磁盘实际内容重建。")
@@ -240,10 +249,10 @@ func (a *App) cmdUpdate(args []string) error {
 	}
 
 	// 清单自愈：剪掉当前平台模板表不认领的条目。
-	prune := trellis.PruneResult{Hashes: hashes}
+	prune := specrune.PruneResult{Hashes: hashes}
 	if manifestTrusted {
 		var perr error
-		prune, perr = trellis.PruneOrphanManifestKeys(root, hashes, trellis.PruneOptions{Persist: new(!dryRun)})
+		prune, perr = specrune.PruneOrphanManifestKeys(root, hashes, specrune.PruneOptions{Persist: new(!dryRun)})
 		if perr != nil {
 			return perr
 		}
@@ -265,16 +274,16 @@ func (a *App) cmdUpdate(args []string) error {
 			"  即本工具现在不认领它们——可能是你自己的文件，也可能是本工具早已停分发的东西。）")
 	}
 
-	templates := trellis.UpdateTemplateSet(root)
-	skipPaths := trellis.LoadUpdateSkipPaths(root)
-	templates = trellis.ApplyUpdateSkip(templates, skipPaths)
+	templates := specrune.UpdateTemplateSet(root)
+	skipPaths := specrune.LoadUpdateSkipPaths(root)
+	templates = specrune.ApplyUpdateSkip(templates, skipPaths)
 
 	// safe-file-delete 不需要 --migrate：它的安全性由哈希白名单保证。
 	currentPaths := map[string]bool{}
 	for p := range templates {
 		currentPaths[p] = true
 	}
-	safeDeletes := trellis.ClassifySafeFileDeletes(trellis.AllMigrations(), root, skipPaths, currentPaths, false)
+	safeDeletes := specrune.ClassifySafeFileDeletes(specrune.AllMigrations(), root, skipPaths, currentPaths, false)
 	hasSafeDeletes := false
 	for _, c := range safeDeletes {
 		if c.Action == "delete" {
@@ -285,18 +294,18 @@ func (a *App) cmdUpdate(args []string) error {
 
 	// 迁移：只在 --migrate 下执行，但**分类与展示**总是做——「有未执行的迁移」
 	// 本身是用户该知道的信息；重命名/删除不可逆，执行要显式 --migrate。
-	var classified *trellis.ClassifiedMigrations
-	pending := trellis.MigrationsForVersion(projectVersion, cliVersion)
+	var classified *specrune.ClassifiedMigrations
+	pending := specrune.MigrationsForVersion(projectVersion, cliVersion)
 	if projectVersion != "unknown" {
-		pending = append(pending, trellis.CollectOrphanedMigrations(root, pending)...)
+		pending = append(pending, specrune.CollectOrphanedMigrations(root, pending)...)
 	}
 	if len(pending) > 0 {
 		fmt.Fprintln(a.Stdout, "\n分析迁移...")
-		classified = trellis.ClassifyMigrations(pending, root, hashes, templates)
+		classified = specrune.ClassifyMigrations(pending, root, hashes, templates)
 		a.printMigrationSummary(classified)
 
 		pendingCount := len(classified.Auto) + len(classified.Confirm) + len(classified.Conflict)
-		metadata := trellis.MigrationMetadataFor(projectVersion, cliVersion)
+		metadata := specrune.MigrationMetadataFor(projectVersion, cliVersion)
 		// 硬闸门：破坏性升级里还有未执行的重命名/删除，就必须明确 --migrate。
 		// 否则这些条目会被跳过，而后面的版本戳照常推进——旧路径就这么和新
 		// 模板永远并存在项目里。
@@ -317,14 +326,14 @@ func (a *App) cmdUpdate(args []string) error {
 		}
 	}
 
-	changes, cerr := trellis.AnalyzeChanges(root, hashes, templates, skipPaths)
+	changes, cerr := specrune.AnalyzeChanges(root, hashes, templates, skipPaths)
 	if !manifestTrusted {
-		changes, cerr = trellis.AnalyzeChangesUnverified(root, hashes, templates, skipPaths)
+		changes, cerr = specrune.AnalyzeChangesUnverified(root, hashes, templates, skipPaths)
 	}
 	if cerr != nil {
 		return cerr
 	}
-	repairs := trellis.CollectUnchangedFileHashRepairs(changes, hashes)
+	repairs := specrune.CollectUnchangedFileHashRepairs(changes, hashes)
 	a.printChangeSummary(changes, root)
 
 	if isFirstHashTracking && len(changes.Conflict) > 0 {
@@ -334,7 +343,7 @@ func (a *App) cmdUpdate(args []string) error {
 	// 撤除已废弃的 journal 归并规则，必须在「无事可做」的提前返回之前跑，
 	// 否则老仓库不会在 update 时清掉那条指向已消失文件的规则。
 	if !dryRun {
-		if _, gerr := trellis.RemoveJournalMergeRule(root); gerr != nil {
+		if _, gerr := specrune.RemoveJournalMergeRule(root); gerr != nil {
 			return gerr
 		}
 	}
@@ -348,7 +357,7 @@ func (a *App) cmdUpdate(args []string) error {
 		// 「已经最新」的出口也要修清单：所有文件都落在 unchanged 桶里的那次运行，
 		// 正是唯一会让错条目再次被跳过的运行。
 		if !dryRun && len(repairs) > 0 {
-			if err := trellis.UpdateHashes(root, repairs); err != nil {
+			if err := specrune.UpdateHashes(root, repairs); err != nil {
 				return err
 			}
 		}
@@ -357,7 +366,7 @@ func (a *App) cmdUpdate(args []string) error {
 			return nil
 		}
 		if !dryRun && !devBuild {
-			if err := trellis.WriteInstalledVersion(root, cliVersion); err != nil {
+			if err := specrune.WriteInstalledVersion(root, cliVersion); err != nil {
 				return err
 			}
 		}
@@ -385,7 +394,7 @@ func (a *App) cmdUpdate(args []string) error {
 		}
 	}
 
-	backupDir, berr := trellis.CreateBackup(root)
+	backupDir, berr := specrune.CreateBackup(root)
 	if berr != nil {
 		return berr
 	}
@@ -398,12 +407,12 @@ func (a *App) cmdUpdate(args []string) error {
 	if migrate && classified != nil {
 		// 迁移放在备份之后、模板写入之前：模板写入会把新路径建出来，
 		// 那时重命名迁移的「目标已存在」分支就会误判成冲突。
-		result, merr := trellis.ExecuteMigrations(classified, root, templates, func(item trellis.MigrationItem) trellis.MigrationAction {
+		result, merr := specrune.ExecuteMigrations(classified, root, templates, func(item specrune.MigrationItem) specrune.MigrationAction {
 			if force {
-				return trellis.MigrationActionProceed
+				return specrune.MigrationActionProceed
 			}
 			if skipAll {
-				return trellis.MigrationActionSkip
+				return specrune.MigrationActionSkip
 			}
 			// 交互环境逐条三选一（备份执行 / 直接执行 / 跳过），与上游一致；
 			// 拿不到交互（管道 / CI）落回最安全的「先备份再执行」——它在
@@ -414,7 +423,7 @@ func (a *App) cmdUpdate(args []string) error {
 					return act
 				}
 			}
-			return trellis.MigrationActionBackupRename
+			return specrune.MigrationActionBackupRename
 		})
 		if merr != nil {
 			return merr
@@ -424,7 +433,7 @@ func (a *App) cmdUpdate(args []string) error {
 
 	safeDeleted := 0
 	if hasSafeDeletes {
-		safeDeleted = trellis.ExecuteSafeFileDeletes(safeDeletes, root)
+		safeDeleted = specrune.ExecuteSafeFileDeletes(safeDeletes, root)
 		if safeDeleted > 0 {
 			fmt.Fprintf(a.Stdout, "\n清理了 %d 个已废弃文件。\n", safeDeleted)
 		}
@@ -481,7 +490,7 @@ func (a *App) cmdUpdate(args []string) error {
 				continue
 			}
 			if action == "create-new" {
-				if err := trellis.WriteFileAtomic(file.AbsPath+".new", []byte(file.NewContent), 0o644); err != nil {
+				if err := specrune.WriteFileAtomic(file.AbsPath+".new", []byte(file.NewContent), 0o644); err != nil {
 					return err
 				}
 				// 列表行保持两空格缩进（与上下行的 ○ 跳过同级）；
@@ -507,12 +516,12 @@ func (a *App) cmdUpdate(args []string) error {
 	// 版本戳只能记录真实发布版本（唯一来源是 git tag）。开发构建同步完模板后
 	// 保留原戳，等真正的发布版跑 update 时再推进。
 	if !devBuild {
-		if err := trellis.WriteInstalledVersion(root, cliVersion); err != nil {
+		if err := specrune.WriteInstalledVersion(root, cliVersion); err != nil {
 			return err
 		}
 	}
 	if len(filesToHash) > 0 {
-		if err := trellis.UpdateHashes(root, filesToHash); err != nil {
+		if err := specrune.UpdateHashes(root, filesToHash); err != nil {
 			return err
 		}
 	}
@@ -559,16 +568,16 @@ func resolveConflictAction(force, skipAll, createNew bool) string {
 }
 
 // writeTemplateFile 写出一份模板文件。
-func writeTemplateFile(file trellis.FileChange) error {
+func writeTemplateFile(file specrune.FileChange) error {
 	perm := os.FileMode(0o644)
 	if strings.HasSuffix(file.RelativePath, ".sh") || strings.HasSuffix(file.RelativePath, ".py") {
 		perm = 0o755
 	}
-	return trellis.WriteFileAtomic(file.AbsPath, []byte(file.NewContent), perm)
+	return specrune.WriteFileAtomic(file.AbsPath, []byte(file.NewContent), perm)
 }
 
-func (a *App) printSafeFileDeleteSummary(classified []trellis.SafeFileDelete) {
-	var toDelete, modified, updateSkip []trellis.SafeFileDelete
+func (a *App) printSafeFileDeleteSummary(classified []specrune.SafeFileDelete) {
+	var toDelete, modified, updateSkip []specrune.SafeFileDelete
 	for _, c := range classified {
 		switch c.Action {
 		case "delete":
@@ -629,7 +638,7 @@ func (a *App) printPrunedManifestKeys(pruned []string, header string, notes ...s
 func pruneNotes(pruned []string, workflowConsequence string) []string {
 	underWorkflow, outside := 0, 0
 	for _, p := range pruned {
-		if isTrellisPath(p) {
+		if isWorkflowPath(p) {
 			underWorkflow++
 		} else {
 			outside++
@@ -639,11 +648,11 @@ func pruneNotes(pruned []string, workflowConsequence string) []string {
 	notes := []string{"（清单不再认领这些路径——本工具现在不写入，也不生成它们。"}
 	if outside > 0 {
 		notes = append(notes, fmt.Sprintf("  %s/ 之外的 %d 条：磁盘上的副本原地保留，剪掉的只是清单里那条删除授权。",
-			trellis.DirWorkflow, outside))
+			specrune.DirWorkflow, outside))
 	}
 	if underWorkflow > 0 {
 		notes = append(notes,
-			fmt.Sprintf("  ⚠ %s/ 里的 %d 条不是本工具当前分发的资产（可能是你自己的文件，", trellis.DirWorkflow, underWorkflow),
+			fmt.Sprintf("  ⚠ %s/ 里的 %d 条不是本工具当前分发的资产（可能是你自己的文件，", specrune.DirWorkflow, underWorkflow),
 			"    也可能是本工具早已停分发的东西），剪掉的只是「这是本工具生成的」这句声明。"+workflowConsequence)
 	}
 	// 右括号挂在最后一句上：注记按行打印，uninstall / ablate 拿到的是本函数的返回值，
@@ -652,7 +661,7 @@ func pruneNotes(pruned []string, workflowConsequence string) []string {
 	return notes
 }
 
-func (a *App) printChangeSummary(changes *trellis.ChangeAnalysis, root string) {
+func (a *App) printChangeSummary(changes *specrune.ChangeAnalysis, root string) {
 	fmt.Fprintln(a.Stdout, "\n扫描改动...")
 
 	if len(changes.New) > 0 {
@@ -748,13 +757,13 @@ func (a *App) cmdUninstall(args []string) error {
 		return fmt.Errorf("%s", homedirGuardMessage("uninstall"))
 	}
 
-	workflowDir := trellis.WorkflowDir(root)
+	workflowDir := specrune.WorkflowDir(root)
 	if info, err := os.Stat(workflowDir); err != nil || !info.IsDir() {
 		fmt.Fprintln(a.Stdout, "本项目没有安装 SpecRune（未找到 .specrune/ 目录）。")
 		return nil
 	}
 
-	hashes := trellis.LoadHashes(root)
+	hashes := specrune.LoadHashes(root)
 	if len(hashes) == 0 {
 		return fmt.Errorf("找到了 .specrune/ 但没有清单文件，无法判断哪些平台文件是本工具写入的。\n" +
 			"  若确认不再需要，可手工删除 .specrune/。")
@@ -762,7 +771,7 @@ func (a *App) cmdUninstall(args []string) error {
 
 	// 清单自愈必须在建计划之前跑：被污染的条目一旦进了删除列表，
 	// 用户的平台运行时数据就会被 unlink。
-	prune, perr := trellis.PruneOrphanManifestKeys(root, hashes, trellis.PruneOptions{Persist: new(!dryRun)})
+	prune, perr := specrune.PruneOrphanManifestKeys(root, hashes, specrune.PruneOptions{Persist: new(!dryRun)})
 	if perr != nil {
 		return perr
 	}
@@ -775,11 +784,11 @@ func (a *App) cmdUninstall(args []string) error {
 		}
 		a.printPrunedManifestKeys(prune.Pruned, header,
 			pruneNotes(prune.Pruned,
-				"但它们仍会随整个 "+trellis.DirWorkflow+"/ 被整树删除——想保留请先移走。")...)
+				"但它们仍会随整个 "+specrune.DirWorkflow+"/ 被整树删除——想保留请先移走。")...)
 	}
 	hashes = prune.Hashes
 
-	plan, berr := trellis.BuildManagedRemovalPlan(root, hashes, trellis.BuildManagedRemovalPlanOptions{})
+	plan, berr := specrune.BuildManagedRemovalPlan(root, hashes, specrune.BuildManagedRemovalPlanOptions{})
 	if berr != nil {
 		return berr
 	}
@@ -787,13 +796,13 @@ func (a *App) cmdUninstall(args []string) error {
 
 	// 家目录受管文件（能力接口申报，当前仅 DSH profile）：仓库清理之外
 	// 的另一半卸载面。dry-run 只列不做。
-	for _, f := range trellis.HomeManagedFiles() {
+	for _, f := range specrune.HomeManagedFiles() {
 		fmt.Fprintf(a.Stdout, "  将擦除家目录受管文件（若存在）：%s（%s）\n", f.Path, f.Reason)
 	}
 
 	// `.specrune/` 里存着没有备份的用户数据（规范、任务 PRD、会话记录）。
 	// uninstall 整棵树删掉且不备份，所以先列出来。
-	uncommitted := collectUncommittedTrellisData(root)
+	uncommitted := collectUncommittedData(root)
 	if len(uncommitted) > 0 {
 		a.ui().Warn("\n⚠ .specrune/ 下有 %d 个未提交文件（spec/tasks/workspace/sessions）将被永久删除且无备份：", len(uncommitted))
 		shown := uncommitted
@@ -815,10 +824,10 @@ func (a *App) cmdUninstall(args []string) error {
 	}
 
 	// 脚本化的 --yes 运行时没人会读到上面的警告，所以在脏数据上失败关闭。
-	if len(uncommitted) > 0 && yes && strings.TrimSpace(os.Getenv("TRELLIS_ALLOW_DIRTY_UNINSTALL")) != "1" {
+	if len(uncommitted) > 0 && yes && !dirtyUninstallBypassEnabled() {
 		return fmt.Errorf("拒绝在 .specrune/ 存在未提交用户数据时用 --yes 卸载"+
 			"（spec/tasks/workspace/sessions 下共 %d 个文件）。\n"+
-			"  先提交或 stash；或去掉 --yes 以交互式确认；或设置 TRELLIS_ALLOW_DIRTY_UNINSTALL=1 覆盖。", len(uncommitted))
+			"  先提交或 stash；或去掉 --yes 以交互式确认；或设置 SPECRUNE_ALLOW_DIRTY_UNINSTALL=1 覆盖。", len(uncommitted))
 	}
 
 	if !yes {
@@ -827,13 +836,13 @@ func (a *App) cmdUninstall(args []string) error {
 		}
 	}
 
-	summary := trellis.ExecuteManagedRemovalPlan(root, plan)
+	summary := specrune.ExecuteManagedRemovalPlan(root, plan)
 	fmt.Fprintf(a.Stdout, "\n已卸载：删除 %d 个文件，修改 %d 个文件，移除 %d 个目录。\n",
 		summary.DeletedFiles, summary.ModifiedFiles, summary.DeletedDirs)
 
 	// 家目录受管块在仓库清理**之后**擦除：仓库是主 uninstall 面，家目录是宿主
 	// 挂载面——主面失败时不该动用户的 cordis.patch.yml。best-effort，失败不回滚。
-	done, failed := trellis.ScrubHomeManagedFiles()
+	done, failed := specrune.ScrubHomeManagedFiles()
 	for _, mod := range done {
 		fmt.Fprintf(a.Stdout, "已擦除家目录受管块：%s（%s）\n", mod.PosixPath, mod.Reason)
 	}
@@ -844,25 +853,25 @@ func (a *App) cmdUninstall(args []string) error {
 	return nil
 }
 
-// collectUncommittedTrellisData 列出 `.specrune/` 用户数据子目录下未提交的文件。
+// collectUncommittedData 列出 `.specrune/` 用户数据子目录下未提交的文件。
 //
 // 非 git 仓库或 git 不可用时返回空——那时我们无从判断，宁可少警告一次，
 // 也不要给出一个看起来权威的空列表。
-func collectUncommittedTrellisData(root string) []string {
-	if !trellis.IsGitWorktree(root) {
+func collectUncommittedData(root string) []string {
+	if !specrune.IsGitWorktree(root) {
 		return nil
 	}
 	targets := []string{
-		trellis.DirWorkflow + "/" + trellis.DirSpec,
-		trellis.DirWorkflow + "/" + trellis.DirTasks,
-		trellis.DirWorkflow + "/" + trellis.DirWorkspace,
+		specrune.DirWorkflow + "/" + specrune.DirSpec,
+		specrune.DirWorkflow + "/" + specrune.DirTasks,
+		specrune.DirWorkflow + "/" + specrune.DirWorkspace,
 		// 会话记录（req:sessions-memory#session-record-authoritative）是用户数据，
 		// 与 spec/tasks/workspace 同等——漏掉它等于给「有未提交记忆」的仓库
 		// 开了后门：uninstall 会无备份地删掉它。
-		trellis.DirWorkflow + "/" + trellis.DirSessions,
+		specrune.DirWorkflow + "/" + specrune.DirSessions,
 	}
 	// status 可能很慢（大仓库 / 网络文件系统），所以要放宽超时而不是沿用 2 秒。
-	code, out, _, _ := trellis.RunGitFull(append([]string{"status", "--porcelain", "--"}, targets...), root, trellis.ProbeTimeout)
+	code, out, _, _ := specrune.RunGitFull(append([]string{"status", "--porcelain", "--"}, targets...), root, specrune.ProbeTimeout)
 	if code != 0 {
 		return nil
 	}
@@ -883,10 +892,10 @@ func collectUncommittedTrellisData(root string) []string {
 	return files
 }
 
-func (a *App) printUninstallPlan(root string, plan *trellis.ManagedRemovalPlan) {
+func (a *App) printUninstallPlan(root string, plan *specrune.ManagedRemovalPlan) {
 	fmt.Fprintln(a.Stdout, "\nSpecRune 卸载计划")
 
-	var present []trellis.PlannedDeletion
+	var present []specrune.PlannedDeletion
 	for _, d := range plan.Deletions {
 		if !d.Missing {
 			present = append(present, d)
@@ -903,7 +912,7 @@ func (a *App) printUninstallPlan(root string, plan *trellis.ManagedRemovalPlan) 
 	// 整目录那一行必须把「不是本工具生成的也在内」写出来。用户读 dry-run 正是为了
 	// 判断风险，而只说「含你的规范、任务 PRD、journal 与记忆」会让人以为除那几类
 	// 之外的就都是本工具的——于是自己丢进去的笔记被删掉时毫无预警。
-	fmt.Fprintf(a.Stdout, "  - %s/  （整个目录：本工具生成的受管文件在上面逐条列出，\n", trellis.DirWorkflow)
+	fmt.Fprintf(a.Stdout, "  - %s/  （整个目录：本工具生成的受管文件在上面逐条列出，\n", specrune.DirWorkflow)
 	fmt.Fprintf(a.Stdout, "       但目录里任何文件都会被删——包括你的规范、任务 PRD、journal、记忆，\n")
 	fmt.Fprintf(a.Stdout, "       以及任何你自己放进去、本工具从没生成过的东西。）\n")
 
@@ -940,39 +949,39 @@ func (a *App) cmdAblate(args []string) error {
 		return fmt.Errorf("%s", homedirGuardMessage("ablate"))
 	}
 
-	projectRoot := trellis.CanonicalProjectRoot(root)
-	stateRoot := trellis.GetAblationStateRoot()
-	if err := trellis.AssertExternalStateRoot(projectRoot, stateRoot); err != nil {
+	projectRoot := specrune.CanonicalProjectRoot(root)
+	stateRoot := specrune.GetAblationStateRoot()
+	if err := specrune.AssertExternalStateRoot(projectRoot, stateRoot); err != nil {
 		return err
 	}
-	paths, perr := trellis.GetTransactionPaths(projectRoot, stateRoot)
+	paths, perr := specrune.GetTransactionPaths(projectRoot, stateRoot)
 	if perr != nil {
 		return perr
 	}
-	if info, err := trellis.LstatIfPresent(paths.TransactionDir); err != nil {
+	if info, err := specrune.LstatIfPresent(paths.TransactionDir); err != nil {
 		return err
 	} else if info != nil {
 		return fmt.Errorf("该项目已经处于消融状态，或上一次消融被中断。先运行 `specrune restore`。")
 	}
 
-	workflowDir := filepath.Join(projectRoot, trellis.DirWorkflow)
-	if info, err := trellis.LstatIfPresent(workflowDir); err != nil {
+	workflowDir := filepath.Join(projectRoot, specrune.DirWorkflow)
+	if info, err := specrune.LstatIfPresent(workflowDir); err != nil {
 		return err
 	} else if info == nil {
 		fmt.Fprintln(a.Stdout, "本项目没有安装 SpecRune。")
 		return nil
 	}
 
-	hashes := trellis.LoadHashes(projectRoot)
+	hashes := specrune.LoadHashes(projectRoot)
 	if len(hashes) == 0 {
 		return fmt.Errorf("清单缺失或不是 v2 schema。消融前请先运行当前的 `specrune update`。")
 	}
 
 	var configured []string
-	for p := range trellis.ConfiguredPlatforms(projectRoot) {
+	for p := range specrune.ConfiguredPlatforms(projectRoot) {
 		configured = append(configured, p)
 	}
-	prune, prerr := trellis.PruneOrphanManifestKeys(projectRoot, hashes, trellis.PruneOptions{Persist: new(false)})
+	prune, prerr := specrune.PruneOrphanManifestKeys(projectRoot, hashes, specrune.PruneOptions{Persist: new(false)})
 	if prerr != nil {
 		return prerr
 	}
@@ -983,14 +992,14 @@ func (a *App) cmdAblate(args []string) error {
 		// 所以放在调用点而不是 pruneNotes 里。
 		notes := append(
 			pruneNotes(prune.Pruned,
-				"但它们仍会随整棵 "+trellis.DirWorkflow+"/ 被搬进恢复事务，restore 能搬回来。"),
+				"但它们仍会随整棵 "+specrune.DirWorkflow+"/ 被搬进恢复事务，restore 能搬回来。"),
 			"  清单文件本身也不改——剪枝只在内存里发生。")
 		a.printPrunedManifestKeys(prune.Pruned,
 			fmt.Sprintf("  已在内存里剪掉 %d 条不可追溯清单条目：", len(prune.Pruned)), notes...)
 	}
 	hashes = prune.Hashes
 
-	plan, berr := trellis.BuildManagedRemovalPlan(projectRoot, hashes, trellis.BuildManagedRemovalPlanOptions{StrictPaths: true})
+	plan, berr := specrune.BuildManagedRemovalPlan(projectRoot, hashes, specrune.BuildManagedRemovalPlanOptions{StrictPaths: true})
 	if berr != nil {
 		return fmt.Errorf("%v\n  把受管文件恢复成本工具生成的样子，或删掉它那条过期清单条目，然后重试。", berr)
 	}
@@ -1013,12 +1022,12 @@ func (a *App) cmdAblate(args []string) error {
 		return eerr
 	}
 
-	tx, serr := trellis.StageAblationTransaction(trellis.StageAblationInput{
+	tx, serr := specrune.StageAblationTransaction(specrune.StageAblationInput{
 		ProjectRoot:         projectRoot,
 		ConfiguredPlatforms: configured,
 		Manifest:            hashes,
 		Entries:             entries,
-	}, trellis.StageAblationOptions{Version: a.Version})
+	}, specrune.StageAblationOptions{Version: a.Version})
 	if serr != nil {
 		return serr
 	}
@@ -1026,9 +1035,9 @@ func (a *App) cmdAblate(args []string) error {
 	failed := func(err error) error {
 		// 自动回滚：一次失败的消融如果不回滚，用户得到的就是一个半删除的
 		// 项目，而不是「什么都没发生」。
-		if rerr := trellis.RollbackAblationTransaction(tx, false); rerr != nil {
-			if tx.State.Status != trellis.AblationPreparing && tx.State.Status != trellis.AblationRestoring {
-				_ = trellis.TransitionAblationState(tx, trellis.AblationStatusConflict)
+		if rerr := specrune.RollbackAblationTransaction(tx, false); rerr != nil {
+			if tx.State.Status != specrune.AblationPreparing && tx.State.Status != specrune.AblationRestoring {
+				_ = specrune.TransitionAblationState(tx, specrune.AblationStatusConflict)
 			}
 			return fmt.Errorf("消融失败且自动回滚未完成，恢复状态仍留在 %s。\n  原始错误：%v\n  回滚错误：%v",
 				tx.Paths.TransactionDir, err, rerr)
@@ -1039,10 +1048,10 @@ func (a *App) cmdAblate(args []string) error {
 	if err := applyAblationPlan(projectRoot, plan, prunable, tx); err != nil {
 		return failed(err)
 	}
-	if err := trellis.VerifyAblatedState(tx); err != nil {
+	if err := specrune.VerifyAblatedState(tx); err != nil {
 		return failed(err)
 	}
-	if err := trellis.TransitionAblationState(tx, trellis.AblationApplied); err != nil {
+	if err := specrune.TransitionAblationState(tx, specrune.AblationApplied); err != nil {
 		return failed(err)
 	}
 
@@ -1052,10 +1061,10 @@ func (a *App) cmdAblate(args []string) error {
 	return nil
 }
 
-func (a *App) printAblatePlan(plan *trellis.ManagedRemovalPlan, prunable []string, transactionDir string) {
-	var deletions []trellis.PlannedDeletion
+func (a *App) printAblatePlan(plan *specrune.ManagedRemovalPlan, prunable []string, transactionDir string) {
+	var deletions []specrune.PlannedDeletion
 	for _, d := range plan.Deletions {
-		if !d.Missing && !isTrellisPath(d.PosixPath) {
+		if !d.Missing && !isWorkflowPath(d.PosixPath) {
 			deletions = append(deletions, d)
 		}
 	}
@@ -1067,7 +1076,7 @@ func (a *App) printAblatePlan(plan *trellis.ManagedRemovalPlan, prunable []strin
 	// 与 uninstall 侧同一处诚实性要求，但措辞必须区分**搬**与**删**：ablate 的
 	// 整棵 .specrune/ 进恢复事务、restore 能搬回来，所以把「不是本工具生成的也在
 	// 内」说清楚之后还要告诉用户它们是可恢复的——否则一个可逆的操作会被读成不可逆。
-	fmt.Fprintf(a.Stdout, "  - %s/\n", trellis.DirWorkflow)
+	fmt.Fprintf(a.Stdout, "  - %s/\n", specrune.DirWorkflow)
 	fmt.Fprintf(a.Stdout, "       （整棵目录都被搬进恢复事务：本工具生成的受管文件在上面逐条列出，\n")
 	fmt.Fprintf(a.Stdout, "         但目录里任何文件都会一起走——包括你的规范、任务 PRD、journal、记忆，\n")
 	fmt.Fprintf(a.Stdout, "         以及任何你自己放进去、本工具从没生成过的东西。它们会被搬走而不是删掉。）\n")
@@ -1084,15 +1093,15 @@ func (a *App) printAblatePlan(plan *trellis.ManagedRemovalPlan, prunable []strin
 	fmt.Fprintln(a.Stdout, "恢复副本包含 .specrune 里任务/规范/工作区的精确字节，可能含你写的敏感文本。该事务保留到还原校验通过为止。")
 }
 
-func isTrellisPath(relativePath string) bool {
-	return relativePath == trellis.DirWorkflow || strings.HasPrefix(relativePath, trellis.DirWorkflow+"/")
+func isWorkflowPath(relativePath string) bool {
+	return relativePath == specrune.DirWorkflow || strings.HasPrefix(relativePath, specrune.DirWorkflow+"/")
 }
 
 // collectPrunableDirectories 预测哪些受管目录在删除之后会变空。
-func collectPrunableDirectories(projectRoot string, plan *trellis.ManagedRemovalPlan) []string {
+func collectPrunableDirectories(projectRoot string, plan *specrune.ManagedRemovalPlan) []string {
 	deleted := map[string]bool{}
 	for _, d := range plan.Deletions {
-		if d.Missing || isTrellisPath(d.PosixPath) {
+		if d.Missing || isWorkflowPath(d.PosixPath) {
 			continue
 		}
 		abs, err := filepath.Abs(d.AbsPath)
@@ -1124,7 +1133,7 @@ func collectPrunableDirectories(projectRoot string, plan *trellis.ManagedRemoval
 		if cached, ok := memo[dir]; ok {
 			return cached
 		}
-		info, err := trellis.LstatIfPresent(dir)
+		info, err := specrune.LstatIfPresent(dir)
 		if err != nil || info == nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			memo[dir] = false
 			return false
@@ -1141,7 +1150,7 @@ func collectPrunableDirectories(projectRoot string, plan *trellis.ManagedRemoval
 			if aerr == nil && deleted[absChild] {
 				continue
 			}
-			childInfo, lerr := trellis.LstatIfPresent(child)
+			childInfo, lerr := specrune.LstatIfPresent(child)
 			if lerr != nil || childInfo == nil {
 				empty = false
 				break
@@ -1174,8 +1183,8 @@ func collectPrunableDirectories(projectRoot string, plan *trellis.ManagedRemoval
 //
 // 排除 `.specrune` 自身：它是整体删除的目标，不是要清理的空目录候选。
 func isManagedDirTerritory(relativeDir string) bool {
-	for _, managed := range trellis.AllManagedDirs() {
-		if managed == trellis.DirWorkflow {
+	for _, managed := range specrune.AllManagedDirs() {
+		if managed == specrune.DirWorkflow {
 			continue
 		}
 		if relativeDir == managed ||
@@ -1196,82 +1205,82 @@ func sortByDepthDesc(paths []string) {
 }
 
 // buildAblationEntries 为每条计划项建立「前 / 期望后」指纹对。
-func buildAblationEntries(projectRoot string, plan *trellis.ManagedRemovalPlan, prunable []string) ([]trellis.AblationEntry, error) {
-	var entries []trellis.AblationEntry
+func buildAblationEntries(projectRoot string, plan *specrune.ManagedRemovalPlan, prunable []string) ([]specrune.AblationEntry, error) {
+	var entries []specrune.AblationEntry
 	seen := map[string]bool{}
-	add := func(relativePath string, pre, expected trellis.PathFingerprint) {
+	add := func(relativePath string, pre, expected specrune.PathFingerprint) {
 		if seen[relativePath] {
 			return
 		}
 		seen[relativePath] = true
-		entry := trellis.AblationEntry{RelativePath: relativePath, Pre: pre, ExpectedAblated: expected}
-		if pre.Kind != trellis.PathAbsent {
+		entry := specrune.AblationEntry{RelativePath: relativePath, Pre: pre, ExpectedAblated: expected}
+		if pre.Kind != specrune.PathAbsent {
 			entry.BackupPath = "backup/" + relativePath
 		}
 		entries = append(entries, entry)
 	}
 
 	for _, d := range plan.Deletions {
-		if isTrellisPath(d.PosixPath) {
+		if isWorkflowPath(d.PosixPath) {
 			continue
 		}
-		pre, err := trellis.FingerprintPath(d.AbsPath)
+		pre, err := specrune.FingerprintPath(d.AbsPath)
 		if err != nil {
 			return nil, err
 		}
-		if pre.Kind == trellis.PathDirectory {
+		if pre.Kind == specrune.PathDirectory {
 			return nil, fmt.Errorf("清单条目是目录而不是受管叶子文件: %s", d.PosixPath)
 		}
-		add(d.PosixPath, pre, trellis.PathFingerprint{Kind: trellis.PathAbsent})
+		add(d.PosixPath, pre, specrune.PathFingerprint{Kind: specrune.PathAbsent})
 	}
 
 	for _, m := range plan.Modifications {
-		pre, err := trellis.FingerprintPath(m.AbsPath)
+		pre, err := specrune.FingerprintPath(m.AbsPath)
 		if err != nil {
 			return nil, err
 		}
-		if pre.Kind != trellis.PathFile {
+		if pre.Kind != specrune.PathFile {
 			return nil, fmt.Errorf("混合所有权路径不是普通文件: %s", m.PosixPath)
 		}
-		add(m.PosixPath, pre, trellis.ExpectedFileFingerprint(m.Result.Content, pre.Mode))
+		add(m.PosixPath, pre, specrune.ExpectedFileFingerprint(m.Result.Content, pre.Mode))
 	}
 
 	for _, dir := range prunable {
 		abs := filepath.Join(projectRoot, filepath.FromSlash(dir))
-		pre, err := trellis.FingerprintPath(abs)
+		pre, err := specrune.FingerprintPath(abs)
 		if err != nil {
 			return nil, err
 		}
-		add(dir, pre, trellis.PathFingerprint{Kind: trellis.PathAbsent})
+		add(dir, pre, specrune.PathFingerprint{Kind: specrune.PathAbsent})
 	}
 
-	trellisAbs := filepath.Join(projectRoot, trellis.DirWorkflow)
-	pre, err := trellis.FingerprintPath(trellisAbs)
+	workflowAbs := filepath.Join(projectRoot, specrune.DirWorkflow)
+	pre, err := specrune.FingerprintPath(workflowAbs)
 	if err != nil {
 		return nil, err
 	}
-	add(trellis.DirWorkflow, pre, trellis.PathFingerprint{Kind: trellis.PathAbsent})
+	add(specrune.DirWorkflow, pre, specrune.PathFingerprint{Kind: specrune.PathAbsent})
 	return entries, nil
 }
 
 // applyAblationPlan 执行消融：先擦除混合文件，再删叶子，最后整体删 `.specrune/`。
-func applyAblationPlan(projectRoot string, plan *trellis.ManagedRemovalPlan, prunable []string, tx *trellis.LoadedAblationTransaction) error {
-	preByPath := map[string]trellis.PathFingerprint{}
+func applyAblationPlan(projectRoot string, plan *specrune.ManagedRemovalPlan, prunable []string, tx *specrune.LoadedAblationTransaction) error {
+	preByPath := map[string]specrune.PathFingerprint{}
 	for _, e := range tx.State.Entries {
 		preByPath[e.RelativePath] = e.Pre
 	}
 
 	for _, m := range plan.Modifications {
-		if err := trellis.WriteFileAtomic(m.AbsPath, []byte(m.Result.Content), 0o644); err != nil {
+		if err := specrune.WriteFileAtomic(m.AbsPath, []byte(m.Result.Content), 0o644); err != nil {
 			return err
 		}
-		if pre := preByPath[m.PosixPath]; !trellis.IsWindows() && pre.Kind == trellis.PathFile {
+		if pre := preByPath[m.PosixPath]; !specrune.IsWindows() && pre.Kind == specrune.PathFile {
 			_ = os.Chmod(m.AbsPath, os.FileMode(pre.Mode))
 		}
 	}
 
 	for _, d := range plan.Deletions {
-		if d.Missing || isTrellisPath(d.PosixPath) {
+		if d.Missing || isWorkflowPath(d.PosixPath) {
 			continue
 		}
 		info, err := os.Lstat(d.AbsPath)
@@ -1286,17 +1295,17 @@ func applyAblationPlan(projectRoot string, plan *trellis.ManagedRemovalPlan, pru
 		}
 	}
 
-	trellisAbs := filepath.Join(projectRoot, trellis.DirWorkflow)
-	info, err := trellis.LstatIfPresent(trellisAbs)
+	workflowAbs := filepath.Join(projectRoot, specrune.DirWorkflow)
+	info, err := specrune.LstatIfPresent(workflowAbs)
 	if err != nil {
 		return err
 	}
 	if info != nil {
 		if info.Mode()&os.ModeSymlink != 0 {
-			if err := os.Remove(trellisAbs); err != nil {
+			if err := os.Remove(workflowAbs); err != nil {
 				return err
 			}
-		} else if err := os.RemoveAll(trellisAbs); err != nil {
+		} else if err := os.RemoveAll(workflowAbs); err != nil {
 			return err
 		}
 	}
@@ -1330,7 +1339,7 @@ func (a *App) cmdRestore(args []string) error {
 		return fmt.Errorf("%s", homedirGuardMessage("restore"))
 	}
 
-	tx, lerr := trellis.LoadAblationTransaction(root)
+	tx, lerr := specrune.LoadAblationTransaction(root)
 	if lerr != nil {
 		return lerr
 	}
@@ -1341,7 +1350,7 @@ func (a *App) cmdRestore(args []string) error {
 
 	fmt.Fprintln(a.Stdout, "\nSpecRune 还原计划")
 	fmt.Fprintf(a.Stdout, "将从 %s 还原 %d 个受管路径。\n", tx.Paths.TransactionDir, len(tx.State.Entries))
-	fmt.Fprintf(a.Stdout, "事务建立于 %s，工具版本 %s。\n\n", tx.State.CreatedAt, tx.State.TrellisVersion)
+	fmt.Fprintf(a.Stdout, "事务建立于 %s，工具版本 %s。\n\n", tx.State.CreatedAt, tx.State.SpecruneVersion)
 
 	if !dryRun && !yes {
 		if !a.confirmPrompt("还原到消融前的精确状态？") {
@@ -1349,7 +1358,7 @@ func (a *App) cmdRestore(args []string) error {
 		}
 	}
 
-	if err := trellis.RestoreAblationTransaction(tx, trellis.RestoreAblationOptions{
+	if err := specrune.RestoreAblationTransaction(tx, specrune.RestoreAblationOptions{
 		DryRun:             dryRun,
 		DeleteAfterRestore: !dryRun,
 	}); err != nil {
@@ -1365,7 +1374,7 @@ func (a *App) cmdRestore(args []string) error {
 	return nil
 }
 
-func (a *App) printMigrationSummary(c *trellis.ClassifiedMigrations) {
+func (a *App) printMigrationSummary(c *specrune.ClassifiedMigrations) {
 	total := len(c.Auto) + len(c.Confirm) + len(c.Conflict) + len(c.Skip)
 	if total == 0 {
 		fmt.Fprintln(a.Stdout, "  没有需要应用的迁移。")
@@ -1398,18 +1407,18 @@ func (a *App) printMigrationSummary(c *trellis.ClassifiedMigrations) {
 	}
 }
 
-func (a *App) printMigrationItem(indent string, item trellis.MigrationItem) {
+func (a *App) printMigrationItem(indent string, item specrune.MigrationItem) {
 	switch item.Type {
-	case trellis.MigrationRename:
+	case specrune.MigrationRename:
 		fmt.Fprintf(a.Stdout, "%s%s → %s\n", indent, item.From, item.To)
-	case trellis.MigrationRenameDir:
+	case specrune.MigrationRenameDir:
 		fmt.Fprintf(a.Stdout, "%s[目录] %s/ → %s/\n", indent, item.From, item.To)
 	default:
 		fmt.Fprintf(a.Stdout, "%s✕ %s\n", indent, item.From)
 	}
 }
 
-func (a *App) printMigrationResult(r trellis.MigrationResult) {
+func (a *App) printMigrationResult(r specrune.MigrationResult) {
 	var parts []string
 	if r.Renamed > 0 {
 		parts = append(parts, fmt.Sprintf("重命名 %d", r.Renamed))

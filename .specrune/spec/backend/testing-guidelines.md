@@ -60,7 +60,7 @@ cd core && go test ./... -count=1
   那条唯一的漏法：残留发生在被测代码里，夹具看不出来。
 
 正解是一行：`t.Setenv("HOME", home)` 与 `t.Setenv("USERPROFILE", home)` 成对出现。先例：
-`mem/api_test.go` 的 `isolateHome`、`cli` 的 `isolateMemHome`、`trellis` 的 `newDshTestEnv`。
+`mem/api_test.go` 的 `isolateHome`、`cli` 的 `isolateMemHome`、`specrune` 的 `newDshTestEnv`。
 
 **判据**：出现 `t.Setenv("HOME", ...)` 而相邻没有 `USERPROFILE`，就查被测代码是否经
 `os.UserHomeDir`；经了就是缺陷。**反过来不要改产品代码去适配测试**——真机上 `UserHomeDir` 的
@@ -128,8 +128,8 @@ styled 档的降级档位由 lipgloss 在**出口处读进程环境**推导，�
 
 ### 跨语言/跨进程的宿主代码：起子进程真跑
 
-Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓三处：`trellis/piplatform/extension_e2e_test.go`、
-`trellis/ocplatform/plugin_e2e_test.go`、`cli/bridge_parity_e2e_test.go`（后者对**两侧跑同一批
+Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓三处：`specrune/piplatform/extension_e2e_test.go`、
+`specrune/ocplatform/plugin_e2e_test.go`、`cli/bridge_parity_e2e_test.go`（后者对**两侧跑同一批
 场景、同一套断言**，这是「一侧有、一侧无时红」的达成方式）。
 
 - **跨平台写法**：假桥写成**无扩展名 CommonJS 文件** `hook-serve`，再用 `SPECRUNE_BIN=<node>` 让
@@ -145,8 +145,8 @@ Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓三处：`trel
 
 会启动真实 Go/Node/宿主进程，或必须等待超时、孤儿进程与 `WaitDelay` 边界的测试，可以在顶层测试入口
 用标准 `testing.Short()` 从快速路径隔离；跳过信息必须说明所需的进程或等待条件。当前约定的重型入口包括
-`cli.TestInjectionBridgeParityE2E`、`trellis/piplatform.TestSubagentE2E`、
-`trellis/ocplatform.TestPluginE2E` 与 `trellis.TestRunGitFullWaitDelayBoundsOrphanedPipe`。
+`cli.TestInjectionBridgeParityE2E`、`specrune/piplatform.TestSubagentE2E`、
+`specrune/ocplatform.TestPluginE2E` 与 `specrune.TestRunGitFullWaitDelayBoundsOrphanedPipe`。
 
 - `go test ./... -short -count=1` 是日常快速反馈路径，允许跳过上述重型回归。
 - 不带 `-short` 的 `go test ./... -count=1` 必须实际运行这些测试；不能通过删除断言、减少场景或改变超时预算来加速。
@@ -170,7 +170,7 @@ Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓三处：`trel
 **改流程表面的措辞要同改 4 处，其中 1 处没有措辞守卫。** `canceled` 块的真值分三份
 （`DefaultWorkflowMD()` / `tddWorkflowMD()` + 安装副本 `.specrune/workflow.md`，
 `TestInstalledCanceledBlockMatchesTemplates` 逐字比对），但**共享命令的路由表是第四处独立副本**
-——`core/internal/trellis/assets/commands/` 下的**三个**命令模板文件（start / next /
+——`core/internal/specrune/assets/commands/` 下的**三个**命令模板文件（start / next /
 finish-work），它会被装进用户的仓库。
 
 **这四处只有前三处有措辞断言**：`TestTerminalStatusesHaveRoutingBranches`
@@ -198,14 +198,14 @@ req:backend/workflow-templates#placeholders。
 ## 闸门新鲜性 {#gate-freshness}
 
 `go test` 结果缓存只看编译输入与 testlog 里**模块内**文件的 `open`/`stat`（Go 工具链
-`computeTestInputsID` 对模块外条目直接 `break`）：闸门类测试（如 `trellis/speccheck_gate_test.go`
+`computeTestInputsID` 对模块外条目直接 `break`）：闸门类测试（如 `specrune/speccheck_gate_test.go`
 读真实 `.specrune/spec/`）改了被读文件而没改 Go 代码，缓存照样吐旧绿——本地与 CI 同样中招
 （setup-go 缓存 GOCACHE，含测试结果）。
 
 - `t.Setenv` **不是**解药：文档只有并行限制，无「结果不可缓存」机制；探针值恒为「未设置」，对缓存
   键零影响。
 - **契约**：闸门测试名统一 `TestSpecCheckGate` 前缀 + `Taskfile.yml` 的 `test` 任务**首行前置**
-  `go test -run '^TestSpecCheckGate' -count=1 ./internal/trellis/`（恒真跑，红灯早现），全量
+  `go test -run '^TestSpecCheckGate' -count=1 ./internal/specrune/`（恒真跑，红灯早现），全量
   `go test ./...` 照旧吃缓存；同文件配守护测试 `TestSpecCheckGateNamesMatchRunnerRegex` 锁「正则与
   测试名不脱钩」，脱钩即闸门无声熄灭。
 - **残余洞（接受）**：绕过 `task test` 裸跑 `go test ./...`，纯规格改动仍可能陈旧绿——根因是
@@ -223,7 +223,7 @@ Windows 路径写进 YAML 双引号标量（`%q`）反斜杠变 `\\`，写进 JS
 `filepath.Join` 的原始形态去 `strings.Contains` **在任何平台都匹配不上**，且症状与「代码压根没写
 路径」完全同形。
 
-- YAML：给路径加引号并把 `\` 转成 `\\`（范本 `trellis/dshplatform_install_test.go` 的
+- YAML：给路径加引号并把 `\` 转成 `\\`（范本 `specrune/dshplatform_install_test.go` 的
   `yamlQuotedPath`）。
 - JSON：`json.Marshal` 后再拼（范本 `mem/platform_dsh_test.go` 的 `mustJSONString`）。
 - 夹具手拼 JSON 行时同样要编码：未转义的 Windows 路径会让**整行** unmarshal 失败被当坏行丢掉，

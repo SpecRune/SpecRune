@@ -1,0 +1,6 @@
+{"file":".specrune/spec/cli-contract.md","reason":"环境变量契约表：新名权威、旧名兼容读"}
+{"file":".specrune/spec/backend/injection-chain-impl.md","reason":"哨兵与跳过关键词的契约"}
+{"file":".specrune/spec/engineering.md","reason":"metadata-rename-contract 与上游遗留边界"}
+{"file":".specrune/spec/naming-review.md","reason":"命名核查里沿用旧名的表述"}
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"技能资产改动后的安装副本与哈希刷新要求"}
+{"file":".specrune/spec/backend/storage-guidelines.md","reason":"清单哈希与读取状态契约"}

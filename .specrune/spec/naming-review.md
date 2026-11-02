@@ -8,8 +8,12 @@
 **结论：采用 `SpecRune`。** 三个平台均无冲突——Go 不经过中心化注册表（`go get` 直取 VCS，
 proxy 只做缓存），npm 与 crates.io 的 `specrune` 均空闲，GitHub 仅 2 个无关仓库（最高 1★）。
 需同步的命名面：Go module 路径与可执行文件名 `specrune`、运行时目录 `.specrune/.state/`、
-npm 扩展包名。沿用旧名的两处：`internal/trellis` 包名与协议名不随目录改名
-（req:engineering#metadata-rename-contract）；`hook-serve` 是唯一常驻进程入口
+npm 扩展包名。上游遗留名只保留在 import 的识别面（旧根目录、journal 标记、上游文件/
+二进制前缀等），字面量集中在 `internal/specrune/legacyupstream.go`，其余位置不点名。
+本工具的协议名与内部命名已全部
+specrune、**无兼容层**：`SPECRUNE_*` 环境变量与 `<!-- specrune-hook-injected -->`
+哨兵只认新名，读取点不做旧名回退（req:engineering#metadata-rename-contract）；
+`hook-serve` 是唯一常驻进程入口
 （req:architecture#injection-bridge-process-shape）。
 
 **为何弃用曾用名 `SpecForge`**：GitHub 检索命中 354 个仓库，其中至少 7 个与「AI / 规范驱动

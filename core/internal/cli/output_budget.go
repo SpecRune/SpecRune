@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"specrune/internal/trellis"
+	"specrune/internal/specrune"
 )
 
 // outputBudgetBytes 是文本输出的落盘阈值。
@@ -70,10 +70,10 @@ func (a *App) boundedTextOutput(root, command, summary string, bypass bool, fn f
 // 时间戳用 UTC（与快照 id / 会话记录同一时间坐标），同秒重名时追加序号——
 // 报告是排障证据，后一次覆盖前一次会让「刚才那份长输出」无声消失。
 func writeOutputReport(root, command, text string) (string, error) {
-	if info, err := os.Stat(trellis.WorkflowDir(root)); err != nil || !info.IsDir() {
+	if info, err := os.Stat(specrune.WorkflowDir(root)); err != nil || !info.IsDir() {
 		return "", errNoReports
 	}
-	dir := trellis.ReportsDir(root)
+	dir := specrune.ReportsDir(root)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -90,7 +90,7 @@ func writeOutputReport(root, command, text string) (string, error) {
 		} else if !os.IsNotExist(err) {
 			return "", err
 		}
-		if err := trellis.WriteFileAtomic(path, []byte(text), 0o644); err != nil {
+		if err := specrune.WriteFileAtomic(path, []byte(text), 0o644); err != nil {
 			return "", err
 		}
 		return path, nil

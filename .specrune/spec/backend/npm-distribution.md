@@ -79,7 +79,7 @@
 
 ## 安装形态识别 {#install-awareness}
 
-- 判定在 `core/internal/trellis/installchannel.go`：启动器注入的
+- 判定在 `core/internal/specrune/installchannel.go`：启动器注入的
   `SPECRUNE_LAUNCHER=npm` 优先；否则看可执行文件路径是否含 node_modules 段；
   都不是则 standalone。
 - `upgrade` 在任何网络请求之前拒绝 npm 安装，`--check` 同样拒绝；错误提示

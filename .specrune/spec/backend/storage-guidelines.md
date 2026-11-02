@@ -15,7 +15,7 @@
   `hashExcludePatterns` 排除。不存在「跨仓库自写数据」这一类
   （req:engineering#runtime-directory-retired / req:architecture#injection-bridge-process-shape）。
 - **「自写不进 `.specrune/spec/`」有例外**：`specrune init` 本就往 `.specrune/spec/` 写工具
-  生成的 index 与指南模板。依据：① `ProtectedPaths`（`core/internal/trellis/manifestprune.go` 的同名变量）已把
+  生成的 index 与指南模板。依据：① `ProtectedPaths`（`core/internal/specrune/manifestprune.go` 的同名变量）已把
   `.specrune/spec` 列为**用户数据**，模板更新与迁移都不得触碰；② `.specrune/spec/` 正是
   `specs` / `add-context` 的发现范围。**判据**：写进去的是「可重建的派生物」（缓存、快照 →
   `.state/`）还是「用户资产、且必须被检索到」（规范树 → 可写）。
@@ -26,7 +26,7 @@
 
 ## 原子写：替换语义，失败不销毁目标 {#atomic-write}
 
-`WriteFileAtomic`（`core/internal/trellis/io.go`）是全仓写入热点：init / update / uninstall / ablate /
+`WriteFileAtomic`（`core/internal/specrune/io.go`）是全仓写入热点：init / update / uninstall / ablate /
 快照 / 任务工件都经它落盘。它用「临时文件 + `os.Rename`」实现——`os.Rename` 在两个平台上都是
 替换语义（Unix 的 `rename(2)`；Windows 的 `syscall.Rename` 就是
 `MoveFileEx(..., MOVEFILE_REPLACE_EXISTING)`），覆盖已存在目标即成功。
@@ -43,7 +43,7 @@
 
 ## 快照索引的跨进程互斥 {#snapshot-index-lock}
 
-快照索引的更新是 read-modify-write：`snapshotMu`（`trellis/snapshot.go`）只在**进程内**互斥，
+快照索引的更新是 read-modify-write：`snapshotMu`（`specrune/snapshot.go`）只在**进程内**互斥，
 两个 specrune 进程并发编译同一仓库时，后写者会覆盖前写者整份索引，丢掉 `Items` / `Latest`
 条目——`Latest` 残留键的后果是「稳定性比较悄悄从头开始」的静默误判。
 
@@ -58,7 +58,7 @@
 - **持锁范围仅限「读 → 改 → 写」**：快照正文文件名唯一，不进锁。
 - **锚点**：`TestSnapshotIndexConcurrentWriters`（真起两个实例并发写，断言不丢条目）。
 
-## 消融项目锁（`trellis/ablationstore.go`） {#ablation-lock}
+## 消融项目锁（`specrune/ablationstore.go`） {#ablation-lock}
 
 消融是本工具唯一会**批量移动/删除用户文件**的操作，所以这把锁的失败方向是不对称的：
 **误放并发**（两消融同时进入、后者覆盖前者的暂存区）远比**误挡**（用户多等一会儿）贵。
@@ -104,7 +104,7 @@
 
 ## 清单剪枝与迁移 {#manifest-prune-migration}
 
-**归属判据只有一个来源**：`core/internal/trellis/manifestprune.go` 的 `manifestWriteSources` = **分发资产登记表
+**归属判据只有一个来源**：`core/internal/specrune/manifestprune.go` 的 `manifestWriteSources` = **分发资产登记表
 `UpdateTemplateSet(cwd)` ∪ 尚未执行的迁移的源路径**。剪枝保留、对外措辞、守护测试三方都读它——
 一个机制两处各写一遍，症状就是对同一个键给出相反结论。
 
@@ -115,7 +115,7 @@
   不在，与 `CollectOrphanedMigrations` 同源）。豁免 `To` 会在 `.agents/skills`（`rename-dir` 的
   目标）整棵树上开永久盲区，而那正是孤儿第一次发作的目录；迁移完成后 `To` 就是受管文件的当前
   落位，不在模板集合里就说明**确实停分发**，该被报出来、也该被剪掉。
-- **剪枝的路径判据是「归属」，不是目录前缀。** `PruneOrphanManifestKeys`（`core/internal/trellis/manifestprune.go`）
+- **剪枝的路径判据是「归属」，不是目录前缀。** `PruneOrphanManifestKeys`（`core/internal/specrune/manifestprune.go`）
   对每个键只问 `sources.traces(key)`：是就留，不是就剪——`.specrune/` 下的键同样适用。
   三向合并的基线（`config.yaml` / `workflow.md`）由「在模板集合里」这条正面判据保住；
   剪掉一条 `.specrune/` 下的键撤掉的只是「这是本工具生成的」这句声明，**文件照样会被整树处置**，
@@ -142,12 +142,12 @@ unlink 才第一次被碰到。
   （清单是所有权记录，删条目等于撤销 uninstall 的删除授权，req:scope#manifest-diff-report-only）。
 - **差集 ≠ 孤儿。** 三类键必须排除，理由见 req:scope#manifest-diff-exclusions：`update.skip`
   覆盖、**待执行**迁移的 `From` 覆盖（不豁免 `To`）、受保护 / `hashExcludePatterns` 路径。
-- **`update` 的模板集合只有一处组装**：`trellis.UpdateTemplateSet(cwd)`（`core/internal/trellis/managedpaths.go`）。
+- **`update` 的模板集合只有一处组装**：`specrune.UpdateTemplateSet(cwd)`（`core/internal/specrune/managedpaths.go`）。
   守护测试读真实清单 × **这个函数**，不另拼一份——两份模板集合漂移的后果恰好就是本缺陷本身。
 
 ### 清单归属：谁写的 {#manifest-ownership}
 
-**`InitializeHashes`**（`core/internal/trellis/templatehash.go` 的 `InitializeHashesOptions`）对整个 `.specrune/` 走 `collectHashableFiles`
+**`InitializeHashes`**（`core/internal/specrune/templatehash.go` 的 `InitializeHashesOptions`）对整个 `.specrune/` 走 `collectHashableFiles`
 无差别递归扫描，从不问「谁写的」。于是用户自己放进 `.specrune/` 的文件会被登记成受管条目，而
 清单本身无法回答「这个文件是我们写的吗」。实测一次 init 就能扫进多条：`hashExcludePatterns`
 现含 `.state/` 与 `.runtime/`（注入快照、宿主会话票据）。
@@ -158,7 +158,7 @@ unlink 才第一次被碰到。
 - **`BuildStructuredFileSpecs` 不是资产清单**：它按平台注册表逐项登记「混合所有权文件的擦除器
   规范」（当前三项：Pi 设置、Claude 设置、Codex hooks），照它判会把其余全部资产判成不可追溯。
 
-`UpdateTemplateSet`（`core/internal/trellis/managedpaths.go`）对混合所有权路径的目标内容不是出厂模板，而是
+`UpdateTemplateSet`（`core/internal/specrune/managedpaths.go`）对混合所有权路径的目标内容不是出厂模板，而是
 「当前磁盘内容」过一遍键级合并（`mixedOwnershipMerge`，`:152`）。
 
 #### 递归扫描保留，判据补在别处
@@ -219,7 +219,7 @@ unlink 才第一次被碰到。
 
 ### 认领门禁：写不出来就不登记 {#claim-gate-on-write}
 
-`WriteRecorder.Record`（`core/internal/trellis/templatehash.go` 的 `collectHashableFiles`）只登记两种情形：
+`WriteRecorder.Record`（`core/internal/specrune/templatehash.go` 的 `collectHashableFiles`）只登记两种情形：
 
 1. **真正写出**（`created` / `updated`）；
 2. **跳过，但磁盘内容与本次目标逐字节相同**——纯模板文件即等于模板本身，混合所有权文件则是
@@ -234,8 +234,8 @@ update 判成模板升级、静默覆盖——这是本组缺陷里最贵的一�
 
 ### rename-dir 迁移删源前的第二道闸
 
-`applyRenameDir`（`core/internal/trellis/updater.go`）执行「目标已持有当前模板内容 ⇒ 删源保目标」之前，还要判
-**源能不能删**：清单里有源条目时要求 `dirSafeToReplace`（`core/internal/trellis/updater.go` 的 `fileSafeToReplace`，源内每个文件都记过
+`applyRenameDir`（`core/internal/specrune/updater.go`）执行「目标已持有当前模板内容 ⇒ 删源保目标」之前，还要判
+**源能不能删**：清单里有源条目时要求 `dirSafeToReplace`（`core/internal/specrune/updater.go` 的 `fileSafeToReplace`，源内每个文件都记过
 且未被用户改动）；判据缺失时退回保守路径——把源搬进目标，保住用户改动，目标的内容本来就能由
 模板重建。只判目标不判源，会在「目标恰好是当前模板、源被用户改过」时删掉用户的改动。
 
@@ -244,17 +244,17 @@ update 判成模板升级、静默覆盖——这是本组缺陷里最贵的一�
 `ccplatform_install_test.go`、`piplatform_install_test.go`、`ocplatform_test.go`、
 `assets_install_test.go` 锁认领门禁；`TestClaudeSettingsUpdateTemplateToleratesNonObjectArrayElements`
 锁畸形数组元素下的不 panic（合并内核接进 `UpdateTemplateSet` 后，只读命令也会走它）；
-`core/internal/trellis/lifecycle_test.go` 的 `TestExecuteMigrationsRenameDirReplacesStaleTarget` `TestExecuteMigrationsRenameDirPreservesModifiedSource` 锁 rename-dir 的
+`core/internal/specrune/lifecycle_test.go` 的 `TestExecuteMigrationsRenameDirReplacesStaleTarget` `TestExecuteMigrationsRenameDirPreservesModifiedSource` 锁 rename-dir 的
 保守路径。
 
 ## YAML：自写子集解析器 {#yaml-parser}
 
-`ParseYAMLSubset`（`core/internal/trellis/yaml.go`）。config.yaml 与 frontmatter 只用到注释、`key: value`
+`ParseYAMLSubset`（`core/internal/specrune/yaml.go`）。config.yaml 与 frontmatter 只用到注释、`key: value`
 标量、缩进嵌套、块序列（`- item`）、内联序列（`[a, b]`）、单双引号字符串、布尔整数。
 
 **不支持的形态明确报错而非静默出错**：多行标量（`|` / `>`）、锚点别名（`&` / `*`）、标签（`!!`）。
 
-> **例外，别照注释写死**：`LoadUpdateSkipPaths`（`core/internal/trellis/updater.go` 的 `configLineIter`）只解析 `update.skip` 一节，
+> **例外，别照注释写死**：`LoadUpdateSkipPaths`（`core/internal/specrune/updater.go` 的 `configLineIter`）只解析 `update.skip` 一节，
 > 走的是通用解析器，而通用解析器**对标量锚点别名不报错**——它把 `&x 1` 与 `*x` 当字面量读进
 > 结果。所以在 `update.skip` 里写这两个形态不会得到「明确报错」，会得到一条看起来像路径的字面量。
 
@@ -262,7 +262,7 @@ update 判成模板升级、静默覆盖——这是本组缺陷里最贵的一�
 
 ## 模板与清单的落盘格式 {#template-manifest-format}
 
-- 模板内容有 hash 登记（`trellis/templatehash.go`，文件 `.template-hashes.json`，
+- 模板内容有 hash 登记（`specrune/templatehash.go`，文件 `.template-hashes.json`，
   `hashesSchemaVersion = 2`），update 靠它做三向合并——改模板落盘格式先动这里。
 - 新增落盘文件必须登记进清单（manifest），否则 uninstall / ablate 留孤儿。
 
