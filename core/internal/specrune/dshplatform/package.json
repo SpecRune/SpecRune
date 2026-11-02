@@ -1,0 +1,8 @@
+{
+  "name": "specrune-dsh-host",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SpecRune 宿主桥：逐轮上下文注入 + specrune 子代理 provider（implement/check/research）",
+  "type": "module",
+  "main": "plugin.js"
+}

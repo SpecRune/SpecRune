@@ -9,15 +9,6 @@ import (
 	"specrune/internal/specrune/dshplatform"
 )
 
-// yamlQuotedPath 返回路径在 DSH managed 块里的字面形态。
-//
-// DshManagedBlock 用 %q 写路径，Windows 反斜杠会变成 `\\`。测试若直接拿
-// filepath.Join 的原始形态去 Contains，永远匹配不上——那是断言写错，不是
-// 平台差异。
-func yamlQuotedPath(p string) string {
-	return `"` + strings.ReplaceAll(p, `\`, `\\`) + `"`
-}
-
 // newDshTestEnv 建一个临时仓库根 + 临时 HOME，返回两者。
 //
 // HOME 必须换掉：中立目录与 profile patch 都写在家目录，测试往真实
@@ -50,6 +41,12 @@ func dshNeutralRels(t *testing.T, home string) map[string]string {
 	if raw, err := os.ReadFile(filepath.Join(root, "plugin.js")); err == nil {
 		out["plugin.js"] = string(raw)
 	}
+	// plugin.js 的 fork 自有模块：与 plugin.js 同目录，缺了 import 就断。
+	for _, name := range []string{"locate.js", "panel_follow.js"} {
+		if raw, rerr := os.ReadFile(filepath.Join(root, name)); rerr == nil {
+			out[name] = string(raw)
+		}
+	}
 	entries, err := os.ReadDir(filepath.Join(root, "agents"))
 	if err == nil {
 		for _, e := range entries {
@@ -58,6 +55,29 @@ func dshNeutralRels(t *testing.T, home string) map[string]string {
 			}
 		}
 	}
+	// 根 package.json：plugin manager 的插件名/描述来源（与 plugin.js 同级）。
+	if raw, err := os.ReadFile(filepath.Join(root, "package.json")); err == nil {
+		out["package.json"] = string(raw)
+	}
+	// 宿主桥 locale 词条：插件列表的本地化标题/描述来源。
+	if entries, err := os.ReadDir(filepath.Join(root, "locale")); err == nil {
+		for _, e := range entries {
+			if raw, rerr := os.ReadFile(filepath.Join(root, "locale", e.Name())); rerr == nil {
+				out["locale/"+e.Name()] = string(raw)
+			}
+		}
+	}
+	// 面板是嵌套包（package.json + lib/），递归收进相对路径表。
+	_ = filepath.WalkDir(filepath.Join(root, "panel"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		if raw, rerr := os.ReadFile(p); rerr == nil {
+			rel, _ := filepath.Rel(root, p)
+			out[filepath.ToSlash(rel)] = string(raw)
+		}
+		return nil
+	})
 	return out
 }
 
@@ -97,7 +117,7 @@ func TestDshInstallCleanDir(t *testing.T) {
 		t.Fatalf("InstallDshPlatform: %v", err)
 	}
 	files := dshNeutralRels(t, home)
-	want := []string{"plugin.js", "agents/specrune-check.md", "agents/specrune-implement.md", "agents/specrune-research.md"}
+	want := []string{"plugin.js", "locate.js", "panel_follow.js", "agents/specrune-check.md", "agents/specrune-implement.md", "agents/specrune-research.md", "package.json", "locale/en.json", "locale/zh.json", "panel/lib/client.js", "panel/lib/index.js", "panel/locale/en.json", "panel/locale/zh.json", "panel/package.json"}
 	for _, w := range want {
 		if _, ok := files[w]; !ok {
 			t.Fatalf("中立目录缺少 %s（实际 %v）", w, dshRelKeys(files))
@@ -124,7 +144,7 @@ func TestDshInstallCleanDir(t *testing.T) {
 	if !strings.Contains(string(raw), dshBlockStart) || !strings.Contains(string(raw), dshBlockEnd) {
 		t.Fatal("profile patch 缺 managed 块标记")
 	}
-	if !strings.Contains(string(raw), yamlQuotedPath(filepath.Join(home, ".dsh", "specrune", "plugin.js"))) {
+	if !strings.Contains(string(raw), `name: "specrune-dsh-host"`) {
 		t.Fatal("profile patch 未挂中立目录绝对路径")
 	}
 	if strings.Contains(string(raw), repoRoot) {
@@ -145,7 +165,7 @@ func TestDshInstallIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("重跑: %v", err)
 	}
-	if len(res.Created) != 0 || len(res.Updated) != 0 || len(res.Skipped) != 4 {
+	if len(res.Created) != 0 || len(res.Updated) != 0 || len(res.Skipped) != 14 {
 		t.Fatalf("重跑结果 Created=%v Updated=%v Skipped=%v，想要全 Skipped", res.Created, res.Updated, res.Skipped)
 	}
 	after, _ := os.ReadFile(profile)
@@ -206,7 +226,7 @@ func TestDshInstallRecognizesExistingBlock(t *testing.T) {
 	if strings.Contains(s, "/old/path") || strings.Contains(s, "旧版手工块注释") {
 		t.Fatal("旧块未被整体替换")
 	}
-	if !strings.Contains(s, yamlQuotedPath(filepath.Join(home, ".dsh", "specrune", "plugin.js"))) {
+	if !strings.Contains(s, `name: "specrune-dsh-host"`) {
 		t.Fatal("新块未挂中立路径")
 	}
 	// 块外用户条目保留。
@@ -263,12 +283,12 @@ func TestDshInstallLegacyMigrationMatching(t *testing.T) {
 	}
 	// profile 指中立路径。
 	raw, _ := os.ReadFile(dshProfilePathFor(home))
-	if !strings.Contains(string(raw), yamlQuotedPath(filepath.Join(home, ".dsh", "specrune", "plugin.js"))) {
+	if !strings.Contains(string(raw), `name: "specrune-dsh-host"`) {
 		t.Fatal("profile 未重指中立路径")
 	}
 	// 中立目录就位。
-	if files := dshNeutralRels(t, home); len(files) != 4 {
-		t.Fatalf("中立目录应四件，实际 %v", dshRelKeys(files))
+	if files := dshNeutralRels(t, home); len(files) != 14 {
+		t.Fatalf("中立目录应十四件，实际 %v", dshRelKeys(files))
 	}
 }
 
@@ -327,7 +347,7 @@ func TestDshInstallLegacyMigrationModified(t *testing.T) {
 		t.Fatalf("被改存量的清单键也应摘除，实际 %v", after)
 	}
 	profile, _ := os.ReadFile(dshProfilePathFor(home))
-	if !strings.Contains(string(profile), yamlQuotedPath(filepath.Join(home, ".dsh", "specrune", "plugin.js"))) {
+	if !strings.Contains(string(profile), `name: "specrune-dsh-host"`) {
 		t.Fatal("profile 未重指中立路径")
 	}
 }
@@ -350,8 +370,8 @@ func TestDshInstallMissingDshHomeHint(t *testing.T) {
 	if !hinted {
 		t.Fatalf("缺 ~/.dsh 时应有一行提示，Notes=%v", res.Notes)
 	}
-	if files := dshNeutralRels(t, home); len(files) != 4 {
-		t.Fatalf("提示不闸门：中立目录应照写四件，实际 %v", dshRelKeys(files))
+	if files := dshNeutralRels(t, home); len(files) != 14 {
+		t.Fatalf("提示不闸门：中立目录应照写十四件，实际 %v", dshRelKeys(files))
 	}
 	if _, err := os.Stat(dshProfilePathFor(home)); err != nil {
 		t.Fatal("profile patch 应照写")

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "SpecRune Host Bridge",
+    "description": "Per-turn context injection and the specrune subagent providers (implement/check/research)."
+  }
+}

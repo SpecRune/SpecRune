@@ -2,6 +2,7 @@ package specrune
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,11 +66,8 @@ func dshNeutralDir() string {
 
 // DshProfilePath 返回当前 profile 的 patch 文件路径（家目录，仓库外）。
 func DshProfilePath() string {
-	profile := strings.TrimSpace(os.Getenv("DSH_PROFILE"))
-	if profile == "" {
-		profile = dshDefaultProfile
-	}
-	return filepath.Join(dshBaseDir(), "profiles", profile, "cordis.patch.yml")
+	name, _ := dshProfileName(os.Getenv("DSH_PROFILE"))
+	return filepath.Join(dshBaseDir(), "profiles", name, "cordis.patch.yml")
 }
 
 // dshDefaultProfileHeader 是新建 patch 文件时的头注释（与 DSH 自建文件同文），
@@ -93,8 +91,8 @@ func DshManagedBlock() string {
 	b.WriteString("# 包含在真实桌面宿主里静默失效（loader 只挂内置 cordis:include，该包作为普通\n")
 	b.WriteString("# 条目不激活、日志无痕迹），故直挂。换机器后重跑 specrune init --dsh 刷新此行。\n")
 	b.WriteString("- insert:\n")
-	fmt.Fprintf(&b, "    - id: specrune\n      name: %q\n      config: {}\n",
-		filepath.Join(dshNeutralDir(), "plugin.js"))
+	// 裸包名（而非绝对路径）：理由见 dshplatform_extra.go 的 dshPluginName。
+	fmt.Fprintf(&b, "    - id: specrune\n      name: %q\n      config: {}\n", dshPluginName())
 	b.WriteString("    # 三个角色各挂一个 subagent 工具实例。DSH 把「选哪个 provider」放在配置里\n")
 	b.WriteString("    # （Config.provider 是必填字符串），工具参数里没有角色位——所以一个 provider\n")
 	b.WriteString("    # 只能是一个角色，三个角色就是三个实例，toolName 各异以便模型区分。\n")
@@ -106,6 +104,8 @@ func DshManagedBlock() string {
 		fmt.Fprintf(&b, "      config:\n        provider: specrune-%s\n        toolName: specrune_%s\n        maxDepth: provider-managed\n",
 			role, role)
 	}
+	// 面板挂载（fork 追加，内容见 dshExtraManagedLines）。
+	b.WriteString(dshExtraManagedLines())
 	b.WriteString(dshBlockEnd + "\n")
 	return b.String()
 }
@@ -227,6 +227,8 @@ func dshNeutralFiles() map[string]string {
 	for _, agent := range dshplatform.Agents() {
 		files["agents/"+agent.Name] = agent.Content
 	}
+	// fork 追加项，见 dshplatform_extra.go
+	maps.Copy(files, dshExtraNeutralFiles())
 	return files
 }
 
@@ -367,6 +369,7 @@ func InstallDshPlatform(repoRoot string, force bool, recorder *WriteRecorder) (*
 	case "updated":
 		res.Notes = append(res.Notes, "已更新 DSH profile patch: "+DshProfilePath())
 	}
+	dshLinkAndHealth(res) // 本地 link 编排 + 装后体检，见 dshplatform_link.go
 	return res, nil
 }
 

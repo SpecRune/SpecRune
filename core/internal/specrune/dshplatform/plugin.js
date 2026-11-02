@@ -26,14 +26,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// 二进制定位 + 熔断
+import { locateSpecruneBinary } from "./locate.js";
+import { createActiveRepoRecorder } from "./panel_follow.js";
 
-// SPECRUNE_BIN 供本地开发期指向 go build 产物，其余交给 PATH。不做目录扫描。
-function locateSpecruneBinary() {
-  const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
-  if (fromEnv) return fromEnv;
-  return process.platform === "win32" ? "specrune.exe" : "specrune";
-}
+// 二进制定位（locate.js）+ 熔断
 
 // 拉起失败几乎总是环境性的（二进制不在 PATH、权限不足），重试不会变好，而每次重试
 // 都在 Agent 的关键路径上。连续 3 次失败冷却 30 秒。
@@ -290,6 +286,9 @@ function resolveRepoRoot(baseDir) {
 // ESM 没有 __dirname。代理定义与插件同目录，用 import.meta.url 还原。
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 
+// 面板跟随信号（实现见 panel_follow.js）。
+const recordActiveRepo = createActiveRepoRecorder(MODULE_DIR, debug);
+
 function readAgentBody(role) {
   try {
     const raw = readFileSync(join(MODULE_DIR, "agents", `specrune-${role}.md`), "utf8");
@@ -484,6 +483,10 @@ export function apply(ctx, config) {
       if (root === undefined) {
         debug(`会话 ${sessionId || "(无 id)"} 的 cwd 不是 SpecRune 项目，跳过注入`);
         return result;
+      }
+      // 面板跟随信号（last-write-wins）；子代理不记，它跟父会话的 cwd。
+      if (session?.header?.origin !== "subagent") {
+        recordActiveRepo(root);
       }
 
       // 子代理判定（对齐 opencode 的 parentID 判定，req:injection-runtime#workflow-state-decision）：

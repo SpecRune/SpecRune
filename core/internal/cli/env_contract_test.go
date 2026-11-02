@@ -59,6 +59,8 @@ var envContract = map[string]string{
 	"DSH_PROFILE": "host-native",
 	// DSH 桌面宿主导出的数据根（dshplatform 安装器读，整体替换 ~/.dsh）。
 	"DSH_HOME": "host-native",
+	// Harness 壳注入（壳形态用；纯插件形态不消费，链上仍是最高档）
+	"SPECRUNE_BIN_APP": "host-native",
 	// ts-side：平台扩展 / 插件读取，req:cli-contract#env-extension-side-notes
 	"SPECRUNE_BIN":          "ts-side",
 	"SPECRUNE_PLUGIN_DEBUG": "ts-side",
