@@ -1,0 +1,4 @@
+{"file":"core/internal/specrune/dshplatform_install.go","reason":"探测基准从 dshHomeDir 拼接改为 dshBaseDir，提示文案跟同一基准"}
+{"file":"core/internal/specrune/dshplatform/plugin.js","reason":"/命令错误提示按 root 是否解析到拆两态；cwd 取法抽 sessionCwd 与 repoRootFor 共用"}
+{"file":"core/internal/specrune/dshplatform_install_test.go","reason":"DSH_HOME 场景断言：不报未检测、文案点名 DSH_HOME 路径"}
+{"file":"core/internal/specrune/dshplatform/error_hint.test.mjs","reason":"错误分支两条文案的功能测试（假 ctx 抓 handler 直接调）"}

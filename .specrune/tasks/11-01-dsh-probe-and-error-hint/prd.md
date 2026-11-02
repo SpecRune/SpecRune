@@ -49,10 +49,10 @@ specrune: /<cmd> 需要 SpecRune 项目——当前会话目录下找不到 .age
 
 ## Acceptance Criteria
 
-- [ ] `DSH_HOME` 指向存在目录时，`InstallDshPlatform` 的 Notes 不含「未检测到」
-- [ ] 新断言在改动前红、改动后绿
-- [ ] `root === undefined` 与 `root` 有值两条错误分支文案不同，各含自己的排查线索
-- [ ] `task lint` 0 issues；`go test ./internal/specrune/ ./internal/cli/` 全绿
+- [x] `DSH_HOME` 指向存在目录时，`InstallDshPlatform` 的 Notes 不含「未检测到」
+- [x] 新断言在改动前红、改动后绿
+- [x] `root === undefined` 与 `root` 有值两条错误分支文案不同，各含自己的排查线索
+- [x] `task lint` 0 issues；`go test ./internal/specrune/ ./internal/cli/` 全绿
 
 ## Out of Scope
 
