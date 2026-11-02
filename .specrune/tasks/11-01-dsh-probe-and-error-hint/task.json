@@ -15,7 +15,7 @@
   "branch": "pr/dsh-probe-and-error-hint",
   "base_branch": "master",
   "worktree_path": null,
-  "commit": "faf4a026",
+  "commit": "7e9812b6",
   "pr_url": "https://github.com/jsfaint/SpecRune/pull/83",
   "subtasks": [],
   "children": [],
