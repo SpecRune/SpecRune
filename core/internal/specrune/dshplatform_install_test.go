@@ -562,8 +562,16 @@ func TestDshHomeEnvOverride(t *testing.T) {
 	if want := filepath.Join(root, "profiles", "desktop", "cordis.patch.yml"); DshProfilePath() != want {
 		t.Fatalf("DshProfilePath() = %s, want %s", DshProfilePath(), want)
 	}
-	if _, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder()); err != nil {
+	res, err := InstallDshPlatform(repoRoot, false, NewWriteRecorder())
+	if err != nil {
 		t.Fatalf("InstallDshPlatform: %v", err)
+	}
+	// 存在性探测必须跟 dshBaseDir 走：DSH_HOME 存在而 HOME/.dsh 不存在时，
+	// 探 HOME/.dsh 会误报「未检测到 DSH」。
+	for _, note := range res.Notes {
+		if strings.Contains(note, "未检测到") {
+			t.Fatalf("DSH_HOME 已存在时不该报未检测到 DSH：%v", res.Notes)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(root, "specrune", "plugin.js")); err != nil {
 		t.Fatalf("plugin.js 应落 DSH_HOME/specrune：%v", err)
