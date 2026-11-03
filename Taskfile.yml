@@ -60,6 +60,13 @@ tasks:
     cmds:
       - node --test npm/stage.test.mjs npm/publish.test.mjs
 
+  plugins:test:
+    desc: OpenCode 插件包测试（安装器 e2e、状态文件与项目级旧文件迁移）
+    # 显式列文件而不是用 shell 通配：task 在 Windows 上的默认 shell 不保证
+    # 展开 glob，漏跑的测试与通过的测试在输出里长得一样。
+    cmds:
+      - node --test plugins/opencode/test/package.test.mjs plugins/opencode/test/install.test.mjs plugins/opencode/test/doctor.test.mjs
+
   lint:
     desc: 静态检查：go fix 现代化 + golangci-lint（退出码即门禁）
     dir: core

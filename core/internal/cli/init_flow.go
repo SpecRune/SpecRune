@@ -135,6 +135,11 @@ func (a *App) reinitAddDeveloper(root string) error {
 	var platforms []string
 	configured := specrune.ConfiguredPlatforms(root)
 	for _, p := range specrune.PlatformIDs() {
+		// 旧项目里可能还留着 opencode 清单条目；重设身份不该顺手把已迁移的
+		// 项目级插件再写回来。
+		if p == "opencode" {
+			continue
+		}
 		if configured[p] {
 			platforms = append(platforms, p)
 		}

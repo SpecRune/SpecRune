@@ -3,7 +3,7 @@
   "name": "p1-opencode-plugin",
   "title": "P1 specrune-opencode 全局插件与安装器",
   "description": "把 OpenCode 插件迁成独立 npm 包，提供全局安装与卸载，并检测项目级旧文件避免重复加载。",
-  "status": "planning",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,8 +11,8 @@
   "creator": "Jia Sui",
   "assignee": "Jia Sui",
   "createdAt": "2026-11-03",
-  "completedAt": null,
-  "branch": null,
+  "completedAt": "2026-11-03",
+  "branch": "feature/platform-plugin-split",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
@@ -23,6 +23,7 @@
   "depends_on": [
     "11-03-p0-freeze-contract"
   ],
+  "decompose_reason": "P1 是一个包的完整落地：插件资产、安装器、迁移检测与 CLI 弃用必须同批交付才能验证；再拆会留下半套安装路径。",
   "relatedFiles": [],
   "notes": "",
   "meta": {}

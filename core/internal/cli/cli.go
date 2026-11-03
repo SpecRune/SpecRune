@@ -218,6 +218,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                             --type: backend | frontend | fullstack，
                             留空按磁盘线索探测（探测不出按 fullstack）
                             --pi / --opencode / --claude / --codex / --dsh 选宿主平台（可同给）；
+                            --opencode 已弃用：改用 npx specrune-opencode install；
                             不给且在终端里会弹勾选框，非交互必须显式指定；
                             对已初始化项目重跑时会弹菜单（补平台 /
                             重设开发者身份 / 完整重初始化）

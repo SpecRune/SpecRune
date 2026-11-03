@@ -226,12 +226,23 @@ func TestInitPlatformsMultiSelect(t *testing.T) {
 }
 
 func TestInitPlatformsValidation(t *testing.T) {
-	// 空列表是调用方的编程错误：静默变成「什么都不装」会把错误藏到
-	// 用户发现仓库没被宿主加载的那天。
-	t.Run("空列表报错", func(t *testing.T) {
-		_, err := InitProject(t.TempDir(), InitParams{Developer: "alice", Platforms: []string{}})
-		if err == nil || !strings.Contains(err.Error(), "平台列表为空") {
-			t.Fatalf("err = %v，期望「平台列表为空」", err)
+	// 显式空列表是合法输入：只建核心（`.specrune/` 与 `.agents/skills`），
+	// 不装任何平台适配。nil 仍保留旧的单选默认（pi），两条路径不能合并。
+	t.Run("空列表只建核心", func(t *testing.T) {
+		root := t.TempDir()
+		if _, err := InitProject(root, InitParams{Developer: "alice", Platforms: []string{}}); err != nil {
+			t.Fatalf("显式空平台列表应合法: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(root, DirWorkflow)); err != nil {
+			t.Fatalf(".specrune/ 未创建: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(SharedSkillDir))); err != nil {
+			t.Fatalf(".agents/skills 未创建: %v", err)
+		}
+		for _, p := range Platforms() {
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(p.ConfigDir()))); !os.IsNotExist(err) {
+				t.Fatalf("显式空平台列表不应落 %s/", p.ConfigDir())
+			}
 		}
 	})
 	t.Run("none 混排报错", func(t *testing.T) {

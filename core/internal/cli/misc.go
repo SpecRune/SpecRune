@@ -37,6 +37,11 @@ func (a *App) pickPlatforms() ([]string, error) {
 	// 手写在标题里会和真实键位漂移。
 	items := make([]ui.CheckItem, 0)
 	for _, p := range specrune.Platforms() {
+		// OpenCode 已迁到独立 npm 包，不再由 init 落项目文件；列在勾选框里
+		// 等于给用户一个必然失败的选项。
+		if p.ID() == "opencode" {
+			continue
+		}
 		items = append(items, ui.CheckItem{Label: p.ID(), Desc: p.Desc(), On: p.DefaultOn()})
 	}
 	picked, err := a.ui().Checkbox(f, "选择要初始化的平台", items)
@@ -72,9 +77,16 @@ func platformChoiceList() string {
 
 // platformInstallList 报 "--pi 装 Pi Agent；--opencode 装 OpenCode v2"
 // 形态的安装提示（文案用；描述从平台 registry 派生）。
+//
+// OpenCode 已迁到独立 npm 包：在「请显式选平台」的报错里继续写
+// `--opencode 装 OpenCode v2`，等于把用户引向一条只会打印弃用指引的路。
 func platformInstallList() string {
 	parts := make([]string, 0)
 	for _, p := range specrune.Platforms() {
+		if p.ID() == "opencode" {
+			parts = append(parts, "--opencode 已弃用（改用 npx specrune-opencode install）")
+			continue
+		}
 		parts = append(parts, "--"+p.ID()+" 装 "+p.DisplayName())
 	}
 	return strings.Join(parts, "；")
@@ -172,6 +184,15 @@ func (a *App) cmdInit(args []string) error {
 	if platformFlag != "" && len(wantPlatforms) > 0 {
 		return usagef("%s 与 --platform 不能同时给（用多选旗标，或 --platform %s|none 单选）",
 			platformFlagList(), platformChoiceList())
+	}
+	// OpenCode 已迁到独立 npm 包：CLI 不再写 `.opencode/`。保留旗标只为给出
+	// 可行动的安装指引（弃用窗口一个 minor），而不是静默回到旧行为。
+	// 退出码 2 是用法错误：脚本里把 `init --opencode` 当成功继续跑会更糟。
+	// 放在互斥校验之后：`--pi --platform opencode` 的「意图不明确」比弃用
+	// 提示更具体，先报前者。
+	if wantPlatforms["opencode"] || platformFlag == "opencode" {
+		fmt.Fprint(a.Stdout, opencodeInstallGuide())
+		return &silentExit{code: 2}
 	}
 	forceFlag := flags.boolFlag("force")
 	// 不留 --dev/--assignee 别名（req:cli-commands#option-registration-cleanup）：未文档别名是隐藏面，帮助与规格都不
@@ -286,6 +307,21 @@ func (a *App) cmdInit(args []string) error {
 	}, flags.boolFlag("json"))
 }
 
+// opencodeInstallGuide 是 `init --opencode` 的唯一输出。
+//
+// 弃用窗口内保留旗标识别，但绝不回写项目文件：全局插件与项目级同名插件
+// 同时存在会重复挂 hook，而迁移只能由项目内的 doctor 完成。
+func opencodeInstallGuide() string {
+	return `OpenCode 插件已改为独立 npm 包，` + "`specrune init --opencode`" + ` 不再写项目文件。
+
+安装（默认全局，装到 ~/.config/opencode/）:
+  npx specrune-opencode install
+
+已装过旧版的项目请清理项目级文件（避免重复加载）:
+  specrune doctor --fix
+`
+}
+
 // initHelp 打印 init 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 func (a *App) initHelp() {
 	var platformFlags []string
@@ -305,7 +341,11 @@ func (a *App) initHelp() {
   --package <名=路径>      monorepo 包声明（可重复），决定规范目录的铺法
 `, strings.Join(platformFlags, " "), platformChoiceList())
 	for _, platform := range specrune.Platforms() {
-		fmt.Fprintf(a.Stdout, "  --%-21s %s\n", platform.ID(), platform.Desc())
+		suffix := ""
+		if platform.ID() == "opencode" {
+			suffix = "（已弃用：改用 npx specrune-opencode install）"
+		}
+		fmt.Fprintf(a.Stdout, "  --%-21s %s%s\n", platform.ID(), platform.Desc(), suffix)
 	}
 	fmt.Fprintf(a.Stdout, `  --platform <p>          存量单选：%s / none；与平台多选旗标互斥
   --dir <路径>            目标目录（缺省当前目录）
@@ -313,6 +353,9 @@ func (a *App) initHelp() {
                           初始化用）
   --force                 覆盖已有文件；对已初始化项目重跑时不弹菜单
   -h, --help              显示本帮助
+
+  --opencode / --platform opencode 已弃用：只打印安装指引并退出 2，不再写
+  .opencode/。OpenCode 改为全局 npm 包：npx specrune-opencode install。
 
 目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .specrune/——否则在
 未初始化的子目录里执行会把脚手架写进祖先仓库。

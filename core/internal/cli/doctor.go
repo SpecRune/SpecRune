@@ -30,7 +30,7 @@ func (a *App) cmdDoctor(args []string) error {
 		code = 1
 	}
 	if flags.boolFlag("json") {
-		if err := a.printJSON(map[string]any{"ok": res.OK(), "installChannel": res.InstallChannel, "protocol": specrune.ProtocolVersion, "version": a.Version, "errors": res.Errors, "warnings": res.Warnings, "fixed": res.Fixed}); err != nil {
+		if err := a.printJSON(map[string]any{"ok": res.OK(), "installChannel": res.InstallChannel, "protocol": specrune.ProtocolVersion, "version": a.Version, "errors": res.Errors, "warnings": res.Warnings, "fixed": res.Fixed, "legacyPlugins": res.LegacyPlugins}); err != nil {
 			return err
 		}
 		if code != 0 {
@@ -57,7 +57,9 @@ func (a *App) cmdDoctor(args []string) error {
 		}
 	}
 	if len(res.Fixed) > 0 {
-		u.OKf("已自动补卡 %d 份:", len(res.Fixed))
+		// Fixed 现在同时收「补的证据卡」与「删的旧宿主文件」；写死成「补卡」
+		// 会让删了 7 个旧插件文件的 doctor 谎报补了 7 张卡。
+		u.OKf("已自动修复 %d 项:", len(res.Fixed))
 		for _, f := range res.Fixed {
 			fmt.Fprintln(a.Stdout, "  - "+f)
 		}
@@ -82,6 +84,9 @@ description 非空、未加引号 ': ' 冒号陷阱）与共享资产包漂移�
 挑剔 frontmatter 的宿主解析器会静默丢弃坏技能，doctor 一跑即知。
 已安装 Codex 时，静态检查 .codex/hooks.json 的注册、matcher 模板漂移与
 当前 PATH 的 specrune；无 tasks 目录也检查。--fix 不修改 Codex 安装物。
+项目级旧 OpenCode 插件（.opencode/plugins/specrune.ts 及本工具写的
+agents / commands）也会报告；--fix 只删除与当前 Go embed 模板哈希一致的
+文件，改过的保留并告警（P5 后基准改为插件包自带的 legacy 清单）。
 不执行 Hook，不验证版本兼容或宿主 PATH、信任/启用状态；请在 Codex /hooks
 审阅并信任当前定义。
 退出码：errors>0 为 1，仅 warnings 为 0。

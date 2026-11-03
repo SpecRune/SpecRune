@@ -161,6 +161,11 @@ func TestInitHelpCoversPlatformRegistry(t *testing.T) {
 	if !strings.Contains(choices, strings.Join(specrune.PlatformIDs(), " / ")+" / none") {
 		t.Fatal("option choices do not match the platform registry")
 	}
+	// OpenCode 已迁到独立 npm 包：帮助必须给出可行动的安装指引，而不是
+	// 继续暗示 `init --opencode` 会写项目文件。
+	if !strings.Contains(out, "npx specrune-opencode install") {
+		t.Error("init help 未说明 OpenCode 已迁到 npm 包（缺 npx specrune-opencode install）")
+	}
 }
 
 func TestHelpSemanticContracts(t *testing.T) {

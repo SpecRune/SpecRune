@@ -1,0 +1,39 @@
+{
+  "name": "specrune-opencode",
+  "version": "0.0.0",
+  "description": "SpecRune 的 OpenCode 宿主插件与安装器：全局装配插件、代理、命令，并清理项目级旧文件",
+  "type": "module",
+  "bin": {
+    "specrune-opencode": "bin/specrune-opencode.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "agents",
+    "commands",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jsfaint/SpecRune.git",
+    "directory": "plugins/opencode"
+  },
+  "homepage": "https://github.com/jsfaint/SpecRune#readme",
+  "bugs": {
+    "url": "https://github.com/jsfaint/SpecRune/issues"
+  },
+  "license": "MIT",
+  "keywords": [
+    "specrune",
+    "opencode",
+    "plugin",
+    "spec-driven",
+    "workflow"
+  ]
+}
