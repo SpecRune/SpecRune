@@ -1,0 +1,30 @@
+{
+  "id": "p3-dsh-plugin",
+  "name": "p3-dsh-plugin",
+  "title": "P3 specrune-dsh 宿主桥与面板迁出",
+  "description": "把 DSH 宿主桥与面板移出 Go 资产，插件自管 profile 与中立目录，删除 embed 与 link 与 health。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-03",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-03-platform-plugin-split",
+  "depends_on": [
+    "11-03-p0-freeze-contract",
+    "11-03-p1-opencode-plugin"
+  ],
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

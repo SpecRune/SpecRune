@@ -30,7 +30,7 @@ func (a *App) cmdDoctor(args []string) error {
 		code = 1
 	}
 	if flags.boolFlag("json") {
-		if err := a.printJSON(map[string]any{"ok": res.OK(), "installChannel": res.InstallChannel, "errors": res.Errors, "warnings": res.Warnings, "fixed": res.Fixed}); err != nil {
+		if err := a.printJSON(map[string]any{"ok": res.OK(), "installChannel": res.InstallChannel, "protocol": specrune.ProtocolVersion, "version": a.Version, "errors": res.Errors, "warnings": res.Warnings, "fixed": res.Fixed}); err != nil {
 			return err
 		}
 		if code != 0 {

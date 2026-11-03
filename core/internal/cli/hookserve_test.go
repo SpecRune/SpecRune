@@ -96,6 +96,31 @@ func TestHookServeRoundTrip(t *testing.T) {
 	}
 }
 
+// TestHookServeFramesCarryProtocol 锁住每一帧（成功与错误）都带协议版本。
+//
+// 只测成功帧时，错误路径少字段照样全绿；而插件在错误分支里最需要知道后端
+// 协议是否还兼容——它的降级文案要按版本分流。
+func TestHookServeFramesCarryProtocol(t *testing.T) {
+	root, _ := initProject(t)
+	resps := serveHook(t, root, []map[string]any{
+		{"id": 1, "method": "workflow.state", "params": map[string]any{"repoRoot": root, "contextKey": "protocol"}},
+		{"id": 2, "method": "nope", "params": map[string]any{}},
+	})
+
+	for i, resp := range resps {
+		got, ok := resp["protocol"].(float64)
+		if !ok {
+			t.Fatalf("第 %d 帧缺少 protocol: %+v", i+1, resp)
+		}
+		if int(got) != specrune.ProtocolVersion {
+			t.Fatalf("第 %d 帧 protocol = %v, want %d", i+1, got, specrune.ProtocolVersion)
+		}
+	}
+	if resps[1]["error"] == nil || resps[1]["error"] == "" {
+		t.Fatalf("错误帧应同时带 error 与 protocol: %+v", resps[1])
+	}
+}
+
 func TestHookServeUnknownMethodReportsError(t *testing.T) {
 	root, _ := initProject(t)
 	var in bytes.Buffer

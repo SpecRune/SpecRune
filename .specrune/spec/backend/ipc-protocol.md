@@ -180,8 +180,10 @@ Content-Length: <n>\r\n\r\n<payload>
 | `workflow.state` | `repoRoot` / `contextKey` / `prompt` / `role`（可选，req:injection-runtime#workflow-state-decision） | `Block` `Skipped` `Status` | `platform=""` | `:211` / `:223` |
 | 其它 | — | — | `fmt.Errorf("未知的 hook 方法 %q")`，**带内返回、进程存活** | `:229` |
 
-`hookResponse`（`:174`）字段**全部带 `omitempty`**，按 method 互斥使用。`ID` 是唯一恒在字段——
-它是宿主配对的依据。
+所有响应的公共字段是 `ID` 与 `Protocol`（含错误帧）：`ID` 是宿主配对的依据，
+`Protocol` 是契约版本（`specrune.ProtocolVersion`，当前 `1`），插件的兼容判定只读它，
+不读产品版本（req:backend/agent-plugin-contract#protocol-version-policy）。下表的「返回字段」
+只列方法专属字段；`hookResponse` 其余字段**都带 `omitempty`**，按 method 互斥使用。
 
 ### 刻意不走 JSON-RPC
 
@@ -282,8 +284,8 @@ case "new.method":
     // ...填 resp.Xxx
 ```
 
-同时加：`hookResponse` 的字段（带 `omitempty`）、预算档位决策（进不进 `hookServeBudgets`）、两侧
-TS 的 method 分支。
+同时加：方法专属的 `hookResponse` 字段（带 `omitempty`；`ID` / `Protocol` 是公共字段）、
+预算档位决策（进不进 `hookServeBudgets`）、两侧 TS 的 method 分支。
 
 **基例**——纯 JSON 无法解出的载荷**丢帧而不是回错帧**：
 
@@ -330,6 +332,7 @@ if !derr.served {
 | 半帧断流 | 已读到长度再断流 → 返回真实 err，**不返回 `io.EOF`** | `cli/hookserve_test.go` |
 | 超预算 | 桥**不写任何响应帧**就退出（断言 stdout 为空） | `cli/hookserve_test.go` |
 | 未知 method | 响应帧带 `error` 字段，**且进程仍能答下一帧** | `cli/hookserve_test.go` |
+| 协议版本 | 成功帧与错误帧都带 `protocol`，值等于 `specrune.ProtocolVersion` | `cli/hookserve_test.go` |
 | 载荷畸形 | 进程存活并继续读下一帧 | `cli/hookserve_test.go` |
 | 两侧行为对齐 | 同一批场景、同一套断言跑 pi 与 OpenCode | `cli/bridge_parity_e2e_test.go` |
 | `ContextCompileOut` | 四个键**恒在**（消费方不需判缺） | `internal/specrune` 侧测试 |
