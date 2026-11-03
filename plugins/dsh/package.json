@@ -1,0 +1,43 @@
+{
+  "name": "specrune-dsh-host",
+  "version": "0.1.0",
+  "description": "SpecRune 宿主桥：逐轮上下文注入 + specrune 子代理 provider（implement/check/research）",
+  "type": "module",
+  "main": "plugin.js",
+  "bin": {
+    "specrune-dsh": "bin/specrune-dsh.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "agents",
+    "plugin.js",
+    "locate.js",
+    "panel_follow.js",
+    "locale"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jsfaint/SpecRune.git",
+    "directory": "plugins/dsh"
+  },
+  "homepage": "https://github.com/jsfaint/SpecRune#readme",
+  "bugs": {
+    "url": "https://github.com/jsfaint/SpecRune/issues"
+  },
+  "license": "MIT",
+  "keywords": [
+    "specrune",
+    "dsh",
+    "deepseek-harness",
+    "plugin",
+    "spec-driven",
+    "workflow"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "SpecRune 宿主桥",
+    "description": "逐轮上下文注入与 specrune 子代理（implement/check/research）。"
+  }
+}
