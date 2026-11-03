@@ -1,0 +1,39 @@
+{
+  "name": "specrune-pi",
+  "version": "0.0.0",
+  "description": "SpecRune 的 Pi Agent 宿主扩展与安装器：全局装配扩展、代理、prompts，并合并 settings.json",
+  "type": "module",
+  "bin": {
+    "specrune-pi": "bin/specrune-pi.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "agents",
+    "prompts",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jsfaint/SpecRune.git",
+    "directory": "plugins/pi"
+  },
+  "homepage": "https://github.com/jsfaint/SpecRune#readme",
+  "bugs": {
+    "url": "https://github.com/jsfaint/SpecRune/issues"
+  },
+  "license": "MIT",
+  "keywords": [
+    "specrune",
+    "pi",
+    "plugin",
+    "spec-driven",
+    "workflow"
+  ]
+}

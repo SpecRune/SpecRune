@@ -40,6 +40,7 @@
 
 import { execFile, spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -1105,10 +1106,23 @@ function roleOf(agent: string): string | null {
   return AGENT_ROLES[agent] || null;
 }
 
-/** 只有 `.pi/agents/<name>.md` 存在的名字才是工作流代理。 */
+/** Pi 的全局 agent 目录：项目级未装代理时，全局插件靠它找到定义。 */
+function globalAgentDir(): string {
+  return (process.env.PI_CODING_AGENT_DIR || "").trim() || join(homedir(), ".pi", "agent");
+}
+
+/**
+ * 工作流代理的定义位置：项目内 `.pi/agents` 优先，全局安装回退到
+ * `~/.pi/agent/agents`（或 `PI_CODING_AGENT_DIR` 覆盖的目录）。
+ *
+ * 默认安装是全局的：只查项目目录会让 `specrune_subagent` 在干净项目里
+ * 直接报「No agent definition found」。
+ */
 function hasDefinition(root: string, agent: string): boolean {
   try {
-    return existsSync(join(root, ".pi", "agents", `${agent}.md`));
+    return [join(root, ".pi", "agents"), join(globalAgentDir(), "agents")].some((dir) =>
+      existsSync(join(dir, `${agent}.md`)),
+    );
   } catch {
     return false;
   }
@@ -1589,7 +1603,8 @@ export default function specruneExtension(pi: PiApi): void {
         return textResult(
           `No agent definition found for ${agent}.\n` +
             `Expected: ${join(root, ".pi", "agents", `${agent}.md`)}\n` +
-            "Run `specrune init --platform pi` to restore the standard agents.",
+            `      or: ${join(globalAgentDir(), "agents", `${agent}.md`)}\n` +
+            "Run `npx specrune-pi install` to restore the standard agents.",
         );
       }
 

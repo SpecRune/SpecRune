@@ -22,7 +22,7 @@ type DoctorResult struct {
 	Errors         []string
 	Warnings       []string
 	Fixed          []string
-	// LegacyPlugins 是项目级旧宿主装配物的诊断（当前仅 OpenCode）。
+	// LegacyPlugins 是项目级旧宿主装配物的诊断（OpenCode 与 Pi）。
 	// 非 nil 空切片保证 --json 恒输出 [] 而不是 null。
 	LegacyPlugins []LegacyPluginFile
 }
@@ -40,6 +40,7 @@ func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 	// 旧宿主文件检查放在 tasks 读取之前：没有 tasks/ 的项目同样可能残留
 	// 项目级插件，而重复加载与是否有任务无关。
 	doctorLegacyOpencode(repoRoot, fix, &res)
+	doctorLegacyPi(repoRoot, fix, &res)
 	entries, err := os.ReadDir(TasksDir(repoRoot))
 	if err != nil {
 		if os.IsNotExist(err) {

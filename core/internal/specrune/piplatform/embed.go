@@ -24,6 +24,13 @@ import (
 //go:embed extension.ts settings.json agents/*.md
 var assets embed.FS
 
+// legacyExtension 是 P2 之前 CLI 写入项目级 `.pi/extensions/specrune/index.ts`
+// 的冻结副本。它只服务迁移判据：新 CLI 不再写这个文件，项目里出现的只可能是
+// 旧模板；当前扩展已经变了（全局 agent 目录回退），不能再用它当旧哈希基准。
+//
+//go:embed legacy/extension-v1.ts
+var legacyExtension string
+
 const (
 	// AgentDir 是代理定义的落盘目录（仓库内 POSIX 相对路径）。
 	AgentDir = ".pi/agents"
@@ -49,6 +56,10 @@ const (
 func ExtensionSource() string {
 	return readAsset("extension.ts")
 }
+
+// LegacyExtensionSource 返回 P2 之前的扩展源码，只用于项目级旧文件的迁移判据。
+// 当前扩展已加入全局 agent 目录回退，不能再用它当旧模板的哈希基准。
+func LegacyExtensionSource() string { return legacyExtension }
 
 // SettingsJSON 返回默认的 settings.json 内容。
 func SettingsJSON() string {

@@ -32,12 +32,28 @@ type LegacyPluginFile struct {
 // legacy 清单，判据本身不变：一致才删，改过就留。
 func doctorLegacyOpencode(repoRoot string, fix bool, res *DoctorResult) {
 	templates := legacyOpencodeTemplates()
+	_, removed := doctorLegacyGeneratedFiles(repoRoot, "OpenCode", templates, fix, res)
+	if removed {
+		pruneLegacyOpencodeDirs(repoRoot)
+	}
+}
+
+// doctorLegacyGeneratedFiles 把一批「本工具写过的项目级自有文件」对照旧模板检查。
+//
+// 判据与 OpenCode / Pi 共用：内容与旧模板一致才删（--fix），改过或本来就不是
+// 我们的文件一律保留并告警。host 只用于告警文案，不参与判定。
+//
+// 返回检查开始前就存在的相对路径集合（Pi 的 settings.json 判据要据此判断
+// 「prompts 挂载」是不是本工具留下的，见 doctorLegacyPiSettings），以及本次是否
+// 真的删过文件（调用方据此决定要不要清空目录）。
+func doctorLegacyGeneratedFiles(repoRoot, host string, templates map[string]string, fix bool, res *DoctorResult) (map[string]bool, bool) {
 	paths := make([]string, 0, len(templates))
 	for rel := range templates {
 		paths = append(paths, rel)
 	}
 	sort.Strings(paths)
 
+	existing := make(map[string]bool, len(paths))
 	removed := false
 	for _, rel := range paths {
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
@@ -48,20 +64,21 @@ func doctorLegacyOpencode(repoRoot string, fix bool, res *DoctorResult) {
 			}
 			continue
 		}
+		existing[rel] = true
 		if ComputeHash(string(raw)) == ComputeHash(templates[rel]) {
 			if !fix {
 				res.LegacyPlugins = append(res.LegacyPlugins, LegacyPluginFile{Path: rel, Status: "found"})
 				res.Warnings = append(res.Warnings,
-					rel+": 项目级旧 OpenCode 文件会与全局插件重复加载（`specrune doctor --fix` 可删除）")
+					rel+": 项目级旧 "+host+" 文件会与全局插件重复加载（`specrune doctor --fix` 可删除）")
 				continue
 			}
 			if rerr := os.Remove(abs); rerr != nil {
 				res.Warnings = append(res.Warnings, rel+": 删除失败: "+rerr.Error())
 				continue
 			}
-			removed = true
 			res.Fixed = append(res.Fixed, rel)
 			res.LegacyPlugins = append(res.LegacyPlugins, LegacyPluginFile{Path: rel, Status: "removed"})
+			removed = true
 			continue
 		}
 		// 哈希不一致说明用户改过它，或者这本来就是用户自己的同名文件。
@@ -70,9 +87,7 @@ func doctorLegacyOpencode(repoRoot string, fix bool, res *DoctorResult) {
 		res.Warnings = append(res.Warnings,
 			rel+": 内容与旧模板不同，保留原文件（确认不再需要后手动删除）")
 	}
-	if removed {
-		pruneLegacyOpencodeDirs(repoRoot)
-	}
+	return existing, removed
 }
 
 // legacyOpencodeTemplates 是「本工具写过的项目级 OpenCode 文件」清单。

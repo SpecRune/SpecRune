@@ -37,9 +37,9 @@ func (a *App) pickPlatforms() ([]string, error) {
 	// 手写在标题里会和真实键位漂移。
 	items := make([]ui.CheckItem, 0)
 	for _, p := range specrune.Platforms() {
-		// OpenCode 已迁到独立 npm 包，不再由 init 落项目文件；列在勾选框里
+		// OpenCode 与 Pi 已迁到独立 npm 包，不再由 init 落项目文件；列在勾选框里
 		// 等于给用户一个必然失败的选项。
-		if p.ID() == "opencode" {
+		if p.ID() == "opencode" || p.ID() == "pi" {
 			continue
 		}
 		items = append(items, ui.CheckItem{Label: p.ID(), Desc: p.Desc(), On: p.DefaultOn()})
@@ -73,23 +73,6 @@ func platformFlagList() string {
 // platformChoiceList 报 "pi|opencode|claude" 形态的取值清单（文案用）。
 func platformChoiceList() string {
 	return strings.Join(specrune.PlatformIDs(), "|")
-}
-
-// platformInstallList 报 "--pi 装 Pi Agent；--opencode 装 OpenCode v2"
-// 形态的安装提示（文案用；描述从平台 registry 派生）。
-//
-// OpenCode 已迁到独立 npm 包：在「请显式选平台」的报错里继续写
-// `--opencode 装 OpenCode v2`，等于把用户引向一条只会打印弃用指引的路。
-func platformInstallList() string {
-	parts := make([]string, 0)
-	for _, p := range specrune.Platforms() {
-		if p.ID() == "opencode" {
-			parts = append(parts, "--opencode 已弃用（改用 npx specrune-opencode install）")
-			continue
-		}
-		parts = append(parts, "--"+p.ID()+" 装 "+p.DisplayName())
-	}
-	return strings.Join(parts, "；")
 }
 
 // cmdInit 建立 `.specrune/` 结构。
@@ -185,13 +168,17 @@ func (a *App) cmdInit(args []string) error {
 		return usagef("%s 与 --platform 不能同时给（用多选旗标，或 --platform %s|none 单选）",
 			platformFlagList(), platformChoiceList())
 	}
-	// OpenCode 已迁到独立 npm 包：CLI 不再写 `.opencode/`。保留旗标只为给出
-	// 可行动的安装指引（弃用窗口一个 minor），而不是静默回到旧行为。
-	// 退出码 2 是用法错误：脚本里把 `init --opencode` 当成功继续跑会更糟。
+	// OpenCode / Pi 已迁到独立 npm 包：CLI 不再写 `.opencode/` 与 `.pi/`。
+	// 保留旗标只为给出可行动的安装指引（弃用窗口一个 minor），而不是静默回到
+	// 旧行为。退出码 2 是用法错误：脚本里把 `init --pi` 当成功继续跑会更糟。
 	// 放在互斥校验之后：`--pi --platform opencode` 的「意图不明确」比弃用
 	// 提示更具体，先报前者。
 	if wantPlatforms["opencode"] || platformFlag == "opencode" {
 		fmt.Fprint(a.Stdout, opencodeInstallGuide())
+		return &silentExit{code: 2}
+	}
+	if wantPlatforms["pi"] || platformFlag == "pi" {
+		fmt.Fprint(a.Stdout, piInstallGuide())
 		return &silentExit{code: 2}
 	}
 	forceFlag := flags.boolFlag("force")
@@ -280,22 +267,22 @@ func (a *App) cmdInit(args []string) error {
 		platforms = []string{platformFlag} // 取值合法性由 scaffold 校验并报错
 	} else {
 		// 一个平台都没指定：交互终端弹勾选框；非交互环境（CI、管道、测试）
-		// 报错要求显式指定——静默挑个默认平台会让脚本产出的仓库和终端里
-		// 跑出来的不一致，而这种不一致只会在很久以后被发现。
+		// 只建核心。平台已迁到独立 npm 包后，「不选平台」不再是缺失输入，
+		// 而是默认形态——脚本产出的仓库本来就不该被悄悄装上一个宿主适配。
 		if !isTerminal(a.Stdin) || !isTerminalWriter(a.Stdout) {
-			return fmt.Errorf("非交互环境下必须显式选择平台：\n"+
-				"  %s（可同给）。\n"+
-				"  或沿用 --platform %s|none。交互式终端里裸跑会弹勾选框。",
-				platformInstallList(), platformChoiceList())
+			platforms = []string{}
+		} else {
+			picked, perr := a.pickPlatforms()
+			if perr != nil {
+				return perr
+			}
+			// 全不勾也是合法选择：core-only（`.specrune/` + `.agents/skills`）。
+			// 不再折叠成 "none"——那会跳过共享技能，与「只建核心」的语义不符。
+			platforms = picked
+			if platforms == nil {
+				platforms = []string{}
+			}
 		}
-		picked, perr := a.pickPlatforms()
-		if perr != nil {
-			return perr
-		}
-		if len(picked) == 0 {
-			picked = []string{"none"} // 全不勾 = 显式跳过，scaffold 会打警告
-		}
-		platforms = picked
 	}
 
 	return a.runInit(root, specrune.InitParams{
@@ -322,6 +309,21 @@ func opencodeInstallGuide() string {
 `
 }
 
+// piInstallGuide 是 `init --pi` 的唯一输出。
+//
+// 与 opencodeInstallGuide 同一理由：弃用窗口内保留旗标识别，但绝不回写项目
+// 文件——Pi 会同时加载全局与项目级扩展，两处都在就是每轮注入两次。
+func piInstallGuide() string {
+	return `Pi 扩展已改为独立 npm 包，` + "`specrune init --pi`" + ` 不再写项目文件。
+
+安装（默认全局，装到 ~/.pi/agent/）:
+  npx specrune-pi install
+
+已装过旧版的项目请清理项目级文件（避免重复加载）:
+  specrune doctor --fix
+`
+}
+
 // initHelp 打印 init 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 func (a *App) initHelp() {
 	var platformFlags []string
@@ -342,8 +344,11 @@ func (a *App) initHelp() {
 `, strings.Join(platformFlags, " "), platformChoiceList())
 	for _, platform := range specrune.Platforms() {
 		suffix := ""
-		if platform.ID() == "opencode" {
+		switch platform.ID() {
+		case "opencode":
 			suffix = "（已弃用：改用 npx specrune-opencode install）"
+		case "pi":
+			suffix = "（已弃用：改用 npx specrune-pi install）"
 		}
 		fmt.Fprintf(a.Stdout, "  --%-21s %s%s\n", platform.ID(), platform.Desc(), suffix)
 	}
@@ -356,10 +361,12 @@ func (a *App) initHelp() {
 
   --opencode / --platform opencode 已弃用：只打印安装指引并退出 2，不再写
   .opencode/。OpenCode 改为全局 npm 包：npx specrune-opencode install。
+  --pi / --platform pi 同样已弃用：改由 npx specrune-pi install 装全局扩展。
 
 目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .specrune/——否则在
 未初始化的子目录里执行会把脚手架写进祖先仓库。
-平台一个都没给时：交互终端弹勾选框；非交互环境必须显式指定，否则报错。
+平台一个都没给时：交互终端弹勾选框（已迁移的 opencode / pi 不再列出）；非交互
+环境只建核心（.specrune/ 与 .agents/skills），不装任何宿主适配。
 `, strings.Join(specrune.PlatformIDs(), " / "))
 }
 

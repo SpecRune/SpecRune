@@ -77,8 +77,9 @@ func TestWorkflowRepoFlagPointsElsewhere(t *testing.T) {
 // （cwd 故意给一个非项目目录）。
 func TestPlatformsRepoFlagResolvesRoot(t *testing.T) {
 	app, root := newInitApp(t)
-	if err := app.cmdInit([]string{"--pi"}); err != nil {
-		t.Fatalf("cmdInit --pi: %v", err)
+	// Pi 已弃用，改用仍由 init 落盘的 codex 造一个「已配置平台」的项目。
+	if err := app.cmdInit([]string{"--codex"}); err != nil {
+		t.Fatalf("cmdInit --codex: %v", err)
 	}
 	elsewhere := t.TempDir() // 非项目目录
 	app.Cwd = elsewhere

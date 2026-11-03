@@ -84,9 +84,11 @@ description 非空、未加引号 ': ' 冒号陷阱）与共享资产包漂移�
 挑剔 frontmatter 的宿主解析器会静默丢弃坏技能，doctor 一跑即知。
 已安装 Codex 时，静态检查 .codex/hooks.json 的注册、matcher 模板漂移与
 当前 PATH 的 specrune；无 tasks 目录也检查。--fix 不修改 Codex 安装物。
-项目级旧 OpenCode 插件（.opencode/plugins/specrune.ts 及本工具写的
-agents / commands）也会报告；--fix 只删除与当前 Go embed 模板哈希一致的
-文件，改过的保留并告警（P5 后基准改为插件包自带的 legacy 清单）。
+项目级旧宿主插件（OpenCode 的 .opencode/plugins/specrune.ts 与 Pi 的
+.pi/extensions/specrune/index.ts、agents / prompts）也会报告；--fix 只删除
+与当前 Go embed 模板哈希一致的文件，改过的保留并告警。Pi 的 .pi/settings.json
+走键级擦除，只摘本工具挂载、保留用户其它配置；非法 JSON 不动文件。
+P5 后哈希基准改为插件包自带的 legacy 清单。
 不执行 Hook，不验证版本兼容或宿主 PATH、信任/启用状态；请在 Codex /hooks
 审阅并信任当前定义。
 退出码：errors>0 为 1，仅 warnings 为 0。

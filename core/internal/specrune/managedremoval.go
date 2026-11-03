@@ -142,6 +142,15 @@ const (
 // packages 里 npm:pi-subagents 的隔离覆盖。数组空了就整个键删掉；对象空了返回 FullyEmpty。
 // 用户的其它键一律保留。
 func ScrubPiSettings(content string) ScrubResult {
+	return scrubPiSettings(content, true)
+}
+
+// scrubPiSettings 是 ScrubPiSettings 的实现体。
+//
+// removePrompts 为 false 时保留 prompts 键：`./prompts` 是 Pi 的约定俗成名，
+// 用户手工挂自己的 prompts 目录完全可能写成同一个值。调用方只有在找到本工具
+// 的 `specrune-*.md` 证据时才该认领这条挂载（doctor 的 promptEvidence）。
+func scrubPiSettings(content string, removePrompts bool) ScrubResult {
 	var root map[string]any
 	if json.Unmarshal([]byte(content), &root) != nil || root == nil {
 		// 解析不了就原样返回、不标空：不知道里面有什么时，写任何东西都可能丢配置。
@@ -155,13 +164,19 @@ func ScrubPiSettings(content string) ScrubResult {
 		"skills":     piSpecruneSkills,
 		"prompts":    piSpecrunePrompts,
 	} {
+		if key == "prompts" && !removePrompts {
+			continue
+		}
 		arr, ok := root[key].([]any)
 		if !ok {
 			continue
 		}
 		filtered := make([]any, 0, len(arr))
 		for _, v := range arr {
-			if s, isStr := v.(string); isStr && s == target {
+			// 用归一化比较：`extensions/specrune/index.ts` 与
+			// `./extensions/specrune/index.ts` 指向同一个文件，字面比较会
+			// 让「检测到了却擦不掉」，最后报成结构不可控。
+			if s, isStr := v.(string); isStr && sameExtensionMount(s, target) {
 				continue
 			}
 			filtered = append(filtered, v)
