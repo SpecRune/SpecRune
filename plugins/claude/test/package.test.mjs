@@ -15,6 +15,7 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   assert.equal(pkg.bin["specrune-claude"], "bin/specrune-claude.mjs");
   assert.equal(pkg.engines.node, ">=20");
   assert.equal(pkg.scripts.test, "node --test");
+  assert.deepEqual(pkg.dependencies, { specrune: "^0.8.3" }, "插件必须自带 specrune 依赖");
   for (const entry of ["agents", "commands", "skills", "settings.json"]) {
     assert.ok(pkg.files.includes(entry), `files 缺 ${entry}`);
   }

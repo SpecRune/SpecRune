@@ -260,8 +260,8 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
     // files 白名单里的条目要原样保留，发布计划与安装器都依赖它们。
     assert.ok(Array.isArray(pkg.files), `${plugin.name} 的 files 丢失`);
     assert.equal(pkg.repository.directory, `plugins/${plugin.source}`);
-    // OpenCode / Pi / DSH 已自带 CLI：依赖范围必须跟 tag 走，其余插件包不引入依赖。
-    if (["specrune-opencode", "specrune-pi", "specrune-dsh-host"].includes(plugin.name)) {
+    // OpenCode / Pi / DSH / Claude 已自带 CLI：依赖范围必须跟 tag 走，其余插件包不引入依赖。
+    if (["specrune-opencode", "specrune-pi", "specrune-dsh-host", "specrune-claude"].includes(plugin.name)) {
       assert.deepEqual(
         pkg.dependencies,
         { specrune: "^1.2.3" },
@@ -288,6 +288,12 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
   // CLI 与插件代际不一致。
   assert.deepEqual(
     readJson(path.join(outDir, "specrune-dsh-host", "package.json")).dependencies,
+    { specrune: "^1.2.3" },
+  );
+
+  // Claude 安装器把依赖里的二进制复制进宿主目录，同样必须带依赖。
+  assert.deepEqual(
+    readJson(path.join(outDir, "specrune-claude", "package.json")).dependencies,
     { specrune: "^1.2.3" },
   );
 

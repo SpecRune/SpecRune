@@ -150,7 +150,8 @@ func TestInitHelpHasNoPlatformRegistry(t *testing.T) {
 		"specrune-pi install",
 		"npm i -g specrune-dsh-host",
 		"specrune-dsh install",
-		"npx specrune-claude install",
+		"npm i -g specrune-claude",
+		"specrune-claude install",
 		"npx specrune-codex install",
 	} {
 		if !strings.Contains(out, want) {

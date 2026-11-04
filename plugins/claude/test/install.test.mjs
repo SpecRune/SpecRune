@@ -2,25 +2,30 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
   ENV_KEY,
   HOOK_COMMAND,
   SESSION_MATCHERS,
+  bundledRel,
   contentHash,
   defaultSettings,
+  isOurHookCommand,
   mergeSettings,
   scrubSettings,
   settingsHasOurHook,
@@ -28,20 +33,36 @@ import {
 } from "../src/install.mjs";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const BIN = join(PKG_ROOT, "bin", "specrune-claude.mjs");
 
 function tempDir(prefix) {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
+// copyPackage 把插件包复制到目标目录，排除 test/ 与 node_modules/。安装器在
+// 仓库源码里跑会解析到本机 `npm i` 的依赖：那样「缺 specrune 依赖」的用例会
+// 变成永远绿的空壳，基线用例也会因多出一个二进制而失败。所有 e2e 都从隔离
+// 副本启动，仓库里有没有装依赖都不影响断言。
+function copyPackage(dir) {
+  cpSync(PKG_ROOT, dir, {
+    recursive: true,
+    filter: (src) => !/^(?:node_modules|test)(?:[\\/]|$)/.test(relative(PKG_ROOT, src)),
+  });
+  return dir;
+}
+
+const INSTALLER_ROOT = copyPackage(join(tempDir("specrune-claude-pkg-"), "pkg"));
+const BIN = join(INSTALLER_ROOT, "bin", "specrune-claude.mjs");
+
 // 每次跑安装器都给一个空的“项目根”和家目录：避免测试机器上真实的
 // ~/.claude 与仓库自己的 .claude 触发重复加载告警，污染断言。
+// SPECRUNE_BIN 默认清空：继承的开发者环境变量会让「依赖缺失」用例失真。
 function run(args, opts = {}) {
-  return spawnSync(process.execPath, [BIN, ...args], {
+  return spawnSync(process.execPath, [opts.bin ?? BIN, ...args], {
     encoding: "utf8",
     cwd: opts.cwd ?? tempDir("specrune-claude-cwd-"),
     env: {
       ...process.env,
+      SPECRUNE_BIN: "",
       HOME: opts.home ?? tempDir("specrune-claude-home-"),
       USERPROFILE: opts.home ?? tempDir("specrune-claude-home-"),
       ...opts.env,
@@ -83,7 +104,9 @@ function expectedRels() {
 function assertInstalled(root) {
   const rels = expectedRels();
   assert.deepEqual(
-    templateFiles().map((f) => f.rel).sort(),
+    // 显式传空：隔离副本没有依赖树，模板里不该出现二进制，避免开发者本机
+    // `npm i` 的结果影响这条断言。
+    templateFiles("").map((f) => f.rel).sort(),
     rels,
     "templateFiles() 与包内资产目录不一致",
   );
@@ -104,7 +127,7 @@ function assertInstalled(root) {
   return state;
 }
 
-function ourHookCount(hooks) {
+function ourHookCount(hooks, root = "") {
   let count = 0;
   const walk = (value) => {
     if (Array.isArray(value)) {
@@ -112,12 +135,26 @@ function ourHookCount(hooks) {
       return;
     }
     if (value && typeof value === "object") {
-      if (value.command === HOOK_COMMAND) count += 1;
+      if (isOurHookCommand(value.command, root)) count += 1;
       for (const item of Object.values(value)) walk(item);
     }
   };
   walk(hooks);
   return count;
+}
+
+function bundledName() {
+  return process.platform === "win32" ? "specrune.exe" : "specrune";
+}
+
+// 假二进制用非 UTF-8 字节：按文本读写会被替换字符破坏，能区分「原样复制」
+// 与「当成文本处理」两种口径。
+function fakeBinary() {
+  const dir = tempDir("specrune-claude-bin-");
+  const path = join(dir, bundledName());
+  const bytes = Buffer.from([0x00, 0xff, 0x0d, 0x0a, 0x53, 0x52, 0x01]);
+  writeFileSync(path, bytes);
+  return { path, bytes };
 }
 
 test("contentHash 对 CRLF 与 LF 给出同一哈希", () => {
@@ -476,6 +513,218 @@ test("project 安装后检测到全局安装会提示改用 global", () => {
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stderr, /重复加载/);
   assert.match(res.stderr, /--scope global/);
+});
+
+function expectedHookCommand(root) {
+  return `${JSON.stringify(join(resolve(root), ...bundledRel().split("/")))} hook-claude`;
+}
+
+test("SPECRUNE_BIN 指向的平台二进制复制到宿主根并按原始字节记账", () => {
+  const root = tempDir("specrune-claude-bundled-");
+  const { path: source, bytes } = fakeBinary();
+  const res = installGlobal(["--dir", root], { env: { SPECRUNE_BIN: source } });
+  assert.equal(res.status, 0, res.stderr);
+
+  const target = join(root, ...bundledRel().split("/"));
+  assert.ok(existsSync(target), `缺 ${target}`);
+  assert.deepEqual(readFileSync(target), bytes, "二进制必须逐字节原样复制");
+  if (process.platform !== "win32") {
+    assert.notEqual(statSync(target).mode & 0o111, 0, "POSIX 上二进制必须有可执行位");
+  }
+
+  const state = readJson(join(root, "specrune-install.json"));
+  const entry = state.files.find((file) => file.path === bundledRel());
+  assert.ok(entry, "状态文件必须登记二进制");
+  assert.equal(entry.sha256, createHash("sha256").update(bytes).digest("hex"));
+
+  const settings = readJson(join(root, "settings.json"));
+  assert.equal(ourHookCount(settings.hooks, root), 4);
+  assert.equal(
+    settings.hooks.SessionStart[0].hooks[0].command,
+    expectedHookCommand(root),
+    "hook 命令必须改写为带引号的绝对路径",
+  );
+
+  const status = JSON.parse(run(["status", "--json", "--dir", root]).stdout);
+  assert.equal(status.binary.state, "ok");
+  assert.equal(status.settings.command, expectedHookCommand(root));
+
+  // 同一份字节重装必须判未变；被改过则 status 报 modified。
+  const again = installGlobal(["--dir", root], { env: { SPECRUNE_BIN: source } });
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /未变 /);
+  writeFileSync(target, Buffer.concat([bytes, Buffer.from([0x00])]));
+  const tainted = JSON.parse(run(["status", "--json", "--dir", root]).stdout);
+  assert.equal(tainted.binary.state, "modified");
+});
+
+test("宿主根含空格时 hook 命令仍可执行，重装判定未变", () => {
+  const root = join(tempDir("specrune-claude-space-"), "John Doe", ".claude");
+  const { path: source } = fakeBinary();
+  const first = installGlobal(["--dir", root], { env: { SPECRUNE_BIN: source } });
+  assert.equal(first.status, 0, first.stderr);
+
+  const command = readJson(join(root, "settings.json")).hooks.SessionStart[0].hooks[0].command;
+  assert.equal(command, expectedHookCommand(root), "带空格路径必须整体加引号");
+
+  const second = installGlobal(["--dir", root], { env: { SPECRUNE_BIN: source } });
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(second.stdout, /未变 /, "同一路径重装不得判成改动");
+  assert.equal(ourHookCount(readJson(join(root, "settings.json")).hooks, root), 4);
+});
+
+test("从 npm 全局布局解析平台二进制（specrune 锚 + 提升的同级平台包）", () => {
+  const root = tempDir("specrune-claude-npmlayout-");
+  const pkgDir = copyPackage(join(root, "node_modules", "specrune-claude"));
+  const platformPkg = `specrune-${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`;
+  const binName = bundledName();
+  const bin = join(root, "node_modules", platformPkg, "bin", binName);
+  mkdirSync(dirname(bin), { recursive: true });
+  const bytes = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x00, 0xff]);
+  writeFileSync(bin, bytes);
+  writeFileSync(
+    join(root, "node_modules", platformPkg, "package.json"),
+    JSON.stringify({ name: platformPkg, version: "0.0.0" }),
+    "utf8",
+  );
+  mkdirSync(join(root, "node_modules", "specrune"), { recursive: true });
+  writeFileSync(
+    join(root, "node_modules", "specrune", "package.json"),
+    JSON.stringify({ name: "specrune", version: "0.0.0" }),
+    "utf8",
+  );
+
+  const cfg = join(root, "host");
+  const res = run(["install", "--dir", cfg], {
+    bin: join(pkgDir, "bin", "specrune-claude.mjs"),
+    env: { SPECRUNE_BIN: "" },
+  });
+  assert.equal(res.status, 0, res.stderr);
+
+  // 解析链必须与 OpenCode/Pi/DSH 同款：依赖锚 → 提升的平台包 → fs 兜底。
+  assert.deepEqual(readFileSync(join(cfg, ...bundledRel().split("/"))), bytes);
+  const settings = readJson(join(cfg, "settings.json"));
+  assert.equal(settings.hooks.SessionStart[0].hooks[0].command, expectedHookCommand(cfg));
+});
+
+test("hook 命令换成绝对路径时保留用户 hooks 与 env", () => {
+  const root = tempDir("specrune-claude-merge-user-");
+  mkdirSync(root, { recursive: true });
+  const settingsPath = join(root, "settings.json");
+  writeFileSync(
+    settingsPath,
+    JSON.stringify(
+      {
+        model: "opus",
+        env: { MY_KEY: "x" },
+        hooks: {
+          Stop: [{ hooks: [{ type: "command", command: "echo stop" }] }],
+          SessionStart: [
+            { matcher: "startup", hooks: [{ type: "command", command: "echo hi" }] },
+          ],
+        },
+      },
+      null,
+      2,
+    ) + "\n",
+    "utf8",
+  );
+  const { path: source } = fakeBinary();
+  const res = installGlobal(["--dir", root], { env: { SPECRUNE_BIN: source } });
+  assert.equal(res.status, 0, res.stderr);
+
+  const doc = readJson(settingsPath);
+  assert.equal(doc.model, "opus");
+  assert.equal(doc.env.MY_KEY, "x");
+  assert.equal(doc.env[ENV_KEY], "1");
+  assert.equal(ourHookCount(doc.hooks, root), 4);
+  const startup = doc.hooks.SessionStart.find((g) => g.matcher === "startup");
+  assert.equal(startup.hooks.length, 2, "用户条目与我们的条目应并存");
+  assert.equal(startup.hooks[0].command, "echo hi");
+  assert.ok(doc.hooks.Stop, "用户的 Stop hooks 必须保留");
+});
+
+test("升级替换旧的裸命令与旧绝对路径，不重复追加", () => {
+  const root = tempDir("specrune-claude-upgrade-");
+  const settingsPath = join(root, "settings.json");
+  mkdirSync(root, { recursive: true });
+  writeFileSync(settingsPath, defaultSettings(), "utf8");
+  const { path: source } = fakeBinary();
+
+  const first = installGlobal(["--dir", root], { env: { SPECRUNE_BIN: source } });
+  assert.equal(first.status, 0, first.stderr);
+  let doc = readJson(settingsPath);
+  assert.equal(ourHookCount(doc.hooks, root), 4);
+  assert.equal(ourHookCount(doc.hooks), 0, "裸命令必须已被替换");
+  assert.equal(doc.hooks.SessionStart[0].hooks.length, 1, "不得追加第二条");
+
+  // 模拟上一版安装：把命令改成同根 specrune/bin/ 下的旧文件名。
+  const oldCommand = `${JSON.stringify(join(root, "specrune", "bin", "specrune-old"))} hook-claude`;
+  const mutate = (value) => {
+    if (Array.isArray(value)) return value.map(mutate);
+    if (value && typeof value === "object") {
+      const next = {};
+      for (const [key, item] of Object.entries(value)) next[key] = mutate(item);
+      if (isOurHookCommand(next.command, root)) next.command = oldCommand;
+      return next;
+    }
+    return value;
+  };
+  doc = mutate(doc);
+  writeFileSync(settingsPath, JSON.stringify(doc, null, 2) + "\n", "utf8");
+
+  const second = installGlobal(["--dir", root], { env: { SPECRUNE_BIN: source } });
+  assert.equal(second.status, 0, second.stderr);
+  doc = readJson(settingsPath);
+  assert.equal(ourHookCount(doc.hooks, root), 4);
+  assert.equal(ourHookCount(doc.hooks), 0, "旧路径必须已被替换");
+  assert.equal(doc.hooks.SessionStart[0].hooks.length, 1, "不得追加第二条");
+  assert.doesNotMatch(JSON.stringify(doc), /specrune-old/);
+});
+
+test("卸载删除自带二进制并擦除本工具命令，用户 hooks 保留", () => {
+  const root = tempDir("specrune-claude-uninstall-bundled-");
+  const { path: source } = fakeBinary();
+  assert.equal(installGlobal(["--dir", root], { env: { SPECRUNE_BIN: source } }).status, 0);
+  const settingsPath = join(root, "settings.json");
+  const doc = readJson(settingsPath);
+  doc.env.MY_KEY = "x";
+  doc.hooks.Stop = [{ hooks: [{ type: "command", command: "echo stop" }] }];
+  writeFileSync(settingsPath, JSON.stringify(doc, null, 2) + "\n", "utf8");
+  assert.ok(existsSync(join(root, ...bundledRel().split("/"))));
+
+  const res = run(["uninstall", "--dir", root], { env: { SPECRUNE_BIN: source } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(join(root, "specrune")), "二进制目录应被删除");
+  assert.ok(!existsSync(join(root, "specrune-install.json")), "状态文件应删除");
+
+  const kept = readJson(settingsPath);
+  assert.equal(ourHookCount(kept.hooks, root), 0);
+  assert.ok(kept.hooks.Stop, "用户的 Stop hooks 必须保留");
+  assert.equal(kept.env.MY_KEY, "x");
+});
+
+test("缺 specrune 依赖：保留裸命令并告警", () => {
+  const root = tempDir("specrune-claude-missing-");
+  const res = installGlobal(["--dir", root], { env: { SPECRUNE_BIN: "" } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /缺少 specrune 依赖/);
+  assert.match(res.stderr, /保留裸/);
+  const doc = readJson(join(root, "settings.json"));
+  assert.equal(ourHookCount(doc.hooks, root), 4);
+  assert.equal(doc.hooks.SessionStart[0].hooks[0].command, HOOK_COMMAND);
+  assert.ok(!existsSync(join(root, "specrune")), "依赖缺失时不应写二进制目录");
+});
+
+test("--dry-run 打印二进制与最终 hook 命令，不写盘", () => {
+  const root = tempDir("specrune-claude-dry-bundled-");
+  const { path: source } = fakeBinary();
+  const res = run(["install", "--dry-run", "--dir", root], { env: { SPECRUNE_BIN: source } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(res.stdout.includes(source), "应打印解析到的二进制路径");
+  assert.ok(res.stdout.includes(expectedHookCommand(root)), "应打印最终 hook 命令");
+  assert.ok(!existsSync(join(root, "specrune")), "dry-run 不应创建二进制目录");
+  assert.ok(!existsSync(join(root, "settings.json")), "dry-run 不应创建 settings.json");
 });
 
 test("用法错误退出码为 2", () => {
