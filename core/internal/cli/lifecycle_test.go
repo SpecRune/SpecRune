@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -354,9 +355,7 @@ func TestUpdateLeavesLegacyPlatformFilesAlone(t *testing.T) {
 	}
 	// 模拟旧 CLI 装过项目级插件的项目：清单里有平台条目。
 	hashes := specrune.LoadHashes(root)
-	for rel, h := range legacy {
-		hashes[rel] = h
-	}
+	maps.Copy(hashes, legacy)
 	if err := specrune.SaveHashes(root, hashes); err != nil {
 		t.Fatal(err)
 	}

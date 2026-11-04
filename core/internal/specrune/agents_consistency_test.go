@@ -44,7 +44,6 @@ func skillReference(t *testing.T, skill, rel string) string {
 }
 
 func TestResearchAgentEvidenceCardConsistency(t *testing.T) {
-	const name = "specrune-research.md"
 	type source struct {
 		id, dir, name, body string
 	}
