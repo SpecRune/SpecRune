@@ -69,15 +69,23 @@ specrune task start do-something
 # 3. 之后在 Pi / OpenCode / Claude Code / Codex / DSH 里正常对话，注入自动发生
 ```
 
-宿主 flag 有 `--pi` / `--opencode` / `--claude` / `--codex` / `--dsh`；不写且在终端里会弹勾选框。
+宿主适配不再由 CLI 安装：`specrune init` 只建 `.specrune/` 与 `.agents/skills`。五个插件包都自带 CLI 与平台二进制，用全局安装：
+
+- `npm i -g specrune-opencode && specrune-opencode install`
+- `npm i -g specrune-pi && specrune-pi install`
+- `npm i -g specrune-claude && specrune-claude install`
+- `npm i -g specrune-codex && specrune-codex install`
+- `npm i -g specrune-dsh-host && specrune-dsh install`
+
+`npx` 的临时目录会被清理，不要用它常驻。
 
 看一眼注入与上下文：
 
 ```bash
 specrune context              # 当前会话上下文
 specrune snapshot list        # 注入快照
-specrune platforms            # 已装配的平台
-specrune doctor               # 安装物与技能健康检查
+specrune platforms            # 运行时探测到的宿主
+specrune doctor               # 研究与技能健康检查
 ```
 
 ## 宿主内入口
@@ -92,7 +100,7 @@ specrune doctor               # 安装物与技能健康检查
 | `specrune-spec-bootstrap` / `specrune-spec-health` / `specrune-update-spec` | 规范建立 / 规范体检 / 经验沉淀 |
 | `specrune-board` / `specrune-break-loop` / `specrune-meta` | 离线看板 / 复发复盘 / 机制说明 |
 
-Pi、OpenCode、Claude Code 还会装上斜杠命令：`/specrune-start`、`/specrune-next`、`/specrune-finish-work`（OpenCode 的落位是 `/specrune/start`、`/specrune/next`、`/specrune/finish-work`）。命令只是用户手势，路由判据在技能里；模型也会按 description 自动加载技能。
+Pi、OpenCode、Claude Code 的斜杠命令由各插件包安装：`/specrune-start`、`/specrune-next`、`/specrune-finish-work`（OpenCode 的落位是 `/specrune/start`、`/specrune/next`、`/specrune/finish-work`）。命令只是用户手势，路由判据在技能里；模型也会按 description 自动加载技能。
 
 ## 常用命令
 
@@ -100,7 +108,7 @@ Pi、OpenCode、Claude Code 还会装上斜杠命令：`/specrune-start`、`/spe
 
 | 命令 | 作用 |
 | --- | --- |
-| `specrune init` | 建立 `.specrune/` 结构并装配宿主平台 |
+| `specrune init` | 建立 `.specrune/` 与 `.agents/skills`（宿主适配由插件包安装） |
 | `specrune task <create\|start\|current\|finish\|archive>` | 任务全生命周期（另有 `list` / `show` / `next`） |
 | `specrune context [--mode]` | 输出会话上下文（default / stable / volatile / phase …） |
 | `specrune context compile --role <implement\|check\|research>` | 编译子代理上下文 |
@@ -108,7 +116,7 @@ Pi、OpenCode、Claude Code 还会装上斜杠命令：`/specrune-start`、`/spe
 | `specrune workflow [--template <native\|tdd>]` | 查看 / 切换工作流模板 |
 | `specrune snapshot <list\|show\|diff>` | 注入快照回放 |
 | `specrune session record` / `session log` / `mem search` | 记录、回看与检索会话 |
-| `specrune doctor` | 安装物与技能健康检查 |
+| `specrune doctor` | 研究与技能健康检查 |
 | `specrune update` / `upgrade` / `uninstall` | 模板更新 / 自更新 / 卸载 |
 
 ## 目录结构

@@ -10,10 +10,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"specrune/internal/specrune/dshplatform"
-	"specrune/internal/specrune/ocplatform"
-	"specrune/internal/specrune/piplatform"
 )
 
 // sentinelDeclRe 抓宿主资产里的哨兵字面量**声明**。行首锚定 + 只认 const/export const，
@@ -35,9 +31,9 @@ func TestInjectionSentinelIsIdenticalAcrossHosts(t *testing.T) {
 		name string
 		src  string
 	}{
-		{"opencode/plugin.ts", ocplatform.PluginSource()},
-		{"pi/extension.ts", piplatform.ExtensionSource()},
-		{"dsh/plugin.js", dshplatform.PluginSource()},
+		{"opencode/src/plugin.ts", readPluginFile(t, "opencode/src/plugin.ts")},
+		{"pi/src/extension.ts", readPluginFile(t, "pi/src/extension.ts")},
+		{"dsh/plugin.js", readPluginFile(t, "dsh/plugin.js")},
 	} {
 		m := sentinelDeclRe.FindStringSubmatch(host.src)
 		if m == nil {
@@ -65,7 +61,7 @@ func TestInjectionSentinelIsIdenticalAcrossHosts(t *testing.T) {
 // 「注入时灵时不灵且零报错」——恰好是熔断当初要消灭的那个。超时路径不调
 // noteFailure 的话，这条预算就只是个装饰。
 func TestPluginCountsBridgeTimeoutAsFailure(t *testing.T) {
-	src := ocplatform.PluginSource()
+	src := readPluginFile(t, "opencode/src/plugin.ts")
 
 	// 超时回调里必须先 noteFailure 再 finish，且这一路的 reason 必须是 timeout。
 	re := regexp.MustCompile(`(?s)setTimeout\(\(\) => \{.{0,240}?noteFailure\(\).{0,240}?reason: "timeout"`)
@@ -104,8 +100,8 @@ func TestPluginCountsBridgeTimeoutAsFailure(t *testing.T) {
 // （表在、比较在、push 被门控），没人问「不投递时这一轮还剩什么」。断言的方向对了，
 // 问题问错了。同样的直觉（两宿主要对齐）必须在这里被明确挡住。
 func TestHostDedupFollowsPersistenceNotSymmetry(t *testing.T) {
-	oc := ocplatform.PluginSource()
-	pi := piplatform.ExtensionSource()
+	oc := readPluginFile(t, "opencode/src/plugin.ts")
+	pi := readPluginFile(t, "pi/src/extension.ts")
 
 	// Pi 侧**必须**保留 lastTurn：它的消息进历史，不去重才有意义。
 	if !strings.Contains(pi, "lastTurn.get(") {

@@ -33,9 +33,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"specrune/internal/specrune/ocplatform"
-	"specrune/internal/specrune/piplatform"
 )
 
 // parityHarnessRel 是 harness 相对本包目录的路径（go test 的工作目录就是包目录）。
@@ -72,11 +69,11 @@ func TestInjectionBridgeParityE2E(t *testing.T) {
 	}
 	node := bridgeParityNode(t)
 
-	// 两侧资产都从 embed 落盘：测的必须是**随二进制分发的那份**，而不是仓库里
-	// 某个可能已经过期的副本（与两个既有 e2e 的 assertSameExtension 同款考量）。
+	// 两侧资产从插件包读取：平台适配迁出 CLI 后，plugins/ 是宿主源码的权威
+	// 副本；测的必须是宿主实际分发的那份。
 	src := t.TempDir()
-	writeParityAsset(t, filepath.Join(src, "extension.ts"), piplatform.ExtensionSource())
-	writeParityAsset(t, filepath.Join(src, "plugin.ts"), ocplatform.PluginSource())
+	writeParityAsset(t, filepath.Join(src, "extension.ts"), readPluginFile(t, "pi/src/extension.ts"))
+	writeParityAsset(t, filepath.Join(src, "plugin.ts"), readPluginFile(t, "opencode/src/plugin.ts"))
 
 	// 真二进制只给 e2e 场景用：skip_keyword 的判定在 Go 侧，假桥证明不了
 	// 「关键字命中就不注入」。构建约 1s，代价可接受。

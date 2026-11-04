@@ -1,0 +1,31 @@
+{
+  "id": "p2-pi-plugin",
+  "name": "p2-pi-plugin",
+  "title": "P2 specrune-pi 全局插件与 settings 合并",
+  "description": "把 Pi 扩展迁成独立 npm 包，全局安装并合并 settings.json，处理旧扩展重复加载。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-03",
+  "completedAt": "2026-11-03",
+  "branch": "feature/platform-plugin-split",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-03-platform-plugin-split",
+  "depends_on": [
+    "11-03-p0-freeze-contract",
+    "11-03-p1-opencode-plugin"
+  ],
+  "decompose_reason": "P2 是一个包的完整落地：扩展資產、安装器、settings 合并与 CLI 默认切换必须同批交付才能验证；再拆会留下半套安装路径。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

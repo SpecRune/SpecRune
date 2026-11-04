@@ -1,0 +1,31 @@
+{
+  "id": "p3c-dsh-cleanup",
+  "name": "p3c-dsh-cleanup",
+  "title": "P3c DSH Go 资产下线与 init 弃用",
+  "description": "删除 DSH 的 Go 安装资产与 profile 写入，init --dsh 改为弃用提示，保留一个窗口的旧卸载清理。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-04",
+  "completedAt": "2026-11-04",
+  "branch": "feature/platform-plugin-split",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-03-p3-dsh-plugin",
+  "depends_on": [
+    "11-04-p3a-dsh-host",
+    "11-04-p3b-dsh-panel"
+  ],
+  "decompose_reason": "P3c 是一次集中下线：旗标、安装函数、测试与规范必须同批改完；再拆会留下半套 DSH 安装路径。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

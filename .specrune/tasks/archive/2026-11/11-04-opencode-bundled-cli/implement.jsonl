@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/agent-plugin-contract.md","reason":"插件依赖的后端协议与命令面"}
+{"file":".specrune/spec/backend/npm-distribution.md","reason":"npm 包布局与平台二进制分发"}

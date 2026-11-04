@@ -1,0 +1,45 @@
+{
+  "name": "specrune-claude",
+  "version": "0.1.0",
+  "description": "SpecRune 的 Claude Code 宿主适配与安装器：全局装配 agents、commands、skills，并合并 settings.json 的事件 hook 与 env",
+  "type": "module",
+  "bin": {
+    "specrune-claude": "bin/specrune-claude.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "agents",
+    "commands",
+    "skills",
+    "settings.json",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "specrune": "^0.8.3"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jsfaint/SpecRune.git",
+    "directory": "plugins/claude"
+  },
+  "homepage": "https://github.com/jsfaint/SpecRune#readme",
+  "bugs": {
+    "url": "https://github.com/jsfaint/SpecRune/issues"
+  },
+  "license": "MIT",
+  "keywords": [
+    "specrune",
+    "claude",
+    "claude-code",
+    "plugin",
+    "spec-driven",
+    "workflow"
+  ]
+}

@@ -9,13 +9,12 @@ import (
 	"specrune/internal/specrune"
 )
 
-// 本文件覆盖 init 的平台选择入口：--pi/--opencode 多选、--platform 存量
-// 单选、两者冲突、非交互裸跑报错。交互勾选框本身需要真终端，不在这里测
-// （pickPlatforms 只在 isTerminal 通过后才会被调用）。
+// init 在 P5 之后只建核心：`.specrune/` 与 `.agents/skills`。平台适配已迁到
+// plugins/，init 不再识别任何平台旗标，也不弹平台勾选。
 
 func newInitApp(t *testing.T) (*App, string) {
 	t.Helper()
-	t.Setenv(specrune.EnvDeveloper, "alice") // 开发者身份与平台选择正交，固定住
+	t.Setenv(specrune.EnvDeveloper, "alice")
 	root := t.TempDir()
 	return &App{
 		Version: "0.1.0",
@@ -26,71 +25,98 @@ func newInitApp(t *testing.T) (*App, string) {
 	}, root
 }
 
-func TestInitPlatformSelection(t *testing.T) {
-	piExt := filepath.Join(".pi", "settings.json")
-	ocPlugin := filepath.Join(".opencode", "plugins", "specrune.ts")
-
-	cases := []struct {
-		name      string
-		args      []string
-		wantErr   string // 空 = 期望成功
-		wantPi    bool
-		wantOC    bool
-		wantCodex bool
-	}{
-		{name: "--opencode 只装 opencode", args: []string{"--opencode"}, wantOC: true},
-		{name: "--pi 只装 pi", args: []string{"--pi"}, wantPi: true},
-		{name: "--pi --opencode 都装", args: []string{"--pi", "--opencode"}, wantPi: true, wantOC: true},
-		{name: "--platform opencode 存量单选", args: []string{"--platform", "opencode"}, wantOC: true},
-		{name: "--codex 只装 codex", args: []string{"--codex"}, wantCodex: true},
-		{name: "--platform codex 单选", args: []string{"--platform", "codex"}, wantCodex: true},
-		{name: "三个平台一起装", args: []string{"--pi", "--opencode", "--codex"}, wantPi: true, wantOC: true, wantCodex: true},
-		{name: "--platform none 跳过", args: []string{"--platform", "none"}},
-		{
-			name:    "旗标与 --platform 冲突",
-			args:    []string{"--pi", "--platform", "opencode"},
-			wantErr: "不能同时给",
-		},
-		{
-			name:    "非交互裸跑报错",
-			args:    nil,
-			wantErr: "非交互环境下必须显式选择平台",
-		},
+func TestInitCreatesCoreOnly(t *testing.T) {
+	app, root := newInitApp(t)
+	if code := app.Run([]string{"init"}); code != 0 {
+		t.Fatalf("退出码 = %d：\nstdout=%s\nstderr=%s", code,
+			app.Stdout.(*strings.Builder).String(), app.Stderr.(*strings.Builder).String())
 	}
+	for _, rel := range []string{".specrune/workflow.md", ".agents/skills"} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+			t.Fatalf("init 应建立 %s: %v", rel, err)
+		}
+	}
+	for _, dir := range []string{".pi", ".opencode", ".claude", ".codex", ".dsh"} {
+		if _, err := os.Stat(filepath.Join(root, dir)); !os.IsNotExist(err) {
+			t.Errorf("init 不应再写平台目录 %s", dir)
+		}
+	}
+}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+func TestInitHelpHasNoPlatformFlags(t *testing.T) {
+	app, _ := newInitApp(t)
+	if code := app.Run([]string{"init", "--help"}); code != 0 {
+		t.Fatal(code)
+	}
+	out := app.Stdout.(*strings.Builder).String()
+	for _, banned := range []string{"--platform", "--pi", "--opencode", "--claude", "--codex", "--dsh"} {
+		if strings.Contains(out, banned) {
+			t.Errorf("init 帮助仍提到已删除的平台旗标 %s:\n%s", banned, out)
+		}
+	}
+	for _, want := range []string{"npm i -g specrune-opencode", "specrune-opencode install", "npm i -g specrune-pi", "specrune-pi install"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("init 帮助应给出插件全局安装指引（缺 %s）", want)
+		}
+	}
+}
+
+// TestInitRejectsRemovedPlatformFlags：平台旗标已删除，但 parseArgs 会静默吞
+// 未知旗标。若不再单独拒绝，`init --opencode` 会退出 0 并建出 core-only 项目，
+// 脚本以为宿主集成装好了。这里钉住「退出码 2 + 安装指引 + 不写盘」。
+func TestInitRejectsRemovedPlatformFlags(t *testing.T) {
+	cases := [][]string{
+		{"--pi"},
+		{"--opencode"},
+		{"--claude"},
+		{"--codex"},
+		{"--dsh"},
+		{"--platform", "opencode"},
+		{"--platform=pi"},
+	}
+	for _, args := range cases {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			app, root := newInitApp(t)
-			err := app.cmdInit(tc.args)
-
-			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("err = %v，期望包含 %q", err, tc.wantErr)
-				}
-				// 报错必须发生在写盘之前：非交互裸跑失败后不该留下半成品。
-				if _, statErr := filepath.Glob(filepath.Join(root, ".specrune")); statErr == nil {
-					if _, e := statPath(filepath.Join(root, ".specrune")); e == nil {
-						t.Fatal("选择失败时不应写入 .specrune/")
-					}
-				}
-				return
+			full := append([]string{"init"}, args...)
+			if code := app.Run(full); code != 2 {
+				t.Fatalf("退出码 = %d，期望 2（用法错误）：\nstdout=%s\nstderr=%s", code,
+					app.Stdout.(*strings.Builder).String(), app.Stderr.(*strings.Builder).String())
 			}
-			if err != nil {
-				t.Fatalf("cmdInit 失败: %v", err)
+			out := app.Stdout.(*strings.Builder).String() + app.Stderr.(*strings.Builder).String()
+			if !strings.Contains(out, "npx specrune-<host> install") {
+				t.Errorf("报错应给出插件安装指引：\n%s", out)
 			}
-			// 用 os.Stat 而不是 statPath：后者返回 IsDir()，对文件恒为 false。
-			_, piErr := os.Stat(filepath.Join(root, piExt))
-			if got := piErr == nil; got != tc.wantPi {
-				t.Errorf(".pi 安装状态 = %v，期望 %v", got, tc.wantPi)
-			}
-			_, ocErr := os.Stat(filepath.Join(root, ocPlugin))
-			if got := ocErr == nil; got != tc.wantOC {
-				t.Errorf(".opencode 插件安装状态 = %v，期望 %v", got, tc.wantOC)
-			}
-			_, codexErr := os.Stat(filepath.Join(root, ".codex", "hooks.json"))
-			if got := codexErr == nil; got != tc.wantCodex {
-				t.Errorf(".codex hooks 安装状态 = %v，期望 %v", got, tc.wantCodex)
+			if _, err := os.Stat(filepath.Join(root, ".specrune")); !os.IsNotExist(err) {
+				t.Error("被拒绝的 init 不得写盘")
 			}
 		})
+	}
+}
+
+// TestReinitDeveloperKeepsLegacyManifestKeys：旧项目清单里残留的平台键在
+// 「重设身份」时保持原样，也不重新写平台文件。
+func TestReinitDeveloperKeepsLegacyManifestKeys(t *testing.T) {
+	app, root := newInitApp(t)
+	app.Stdin = strings.NewReader("bob\n")
+	hashes := specrune.LoadHashes(root)
+	hashes[".dsh/plugin.js"] = "stale"
+	hashes[".claude/settings.json"] = "stale"
+	hashes[".codex/hooks.json"] = "stale"
+	if err := specrune.SaveHashes(root, hashes); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.reinitAddDeveloper(root); err != nil {
+		t.Fatalf("旧项目重设开发者身份不应失败：%v", err)
+	}
+	got := specrune.LoadHashes(root)
+	for _, key := range []string{".dsh/plugin.js", ".claude/settings.json", ".codex/hooks.json"} {
+		if got[key] != "stale" {
+			t.Errorf("重设身份不应摘掉旧清单键 %s", key)
+		}
+	}
+	for _, dir := range []string{".dsh", ".claude", ".codex"} {
+		if _, err := os.Stat(filepath.Join(root, dir)); !os.IsNotExist(err) {
+			t.Errorf("重设身份不得写项目 %s/", dir)
+		}
 	}
 }

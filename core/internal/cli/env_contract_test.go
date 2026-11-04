@@ -54,10 +54,10 @@ var envContract = map[string]string{
 	"DEVIN_DB_PATH":               "host-native",
 	"PI_CODING_AGENT_DIR":         "host-native",
 	"PI_CODING_AGENT_SESSION_DIR": "host-native",
-	// DSH 桌面宿主自己导出的 profile 名（dshplatform 安装器读），
+	// DSH 桌面宿主自己导出的 profile 名（旧安装清理定位 profile 时读），
 	// host-native：与 PI_* 同类，宿主环境的原生输入。
 	"DSH_PROFILE": "host-native",
-	// DSH 桌面宿主导出的数据根（dshplatform 安装器读，整体替换 ~/.dsh）。
+	// DSH 桌面宿主导出的数据根（旧安装清理读，整体替换 ~/.dsh）。
 	"DSH_HOME": "host-native",
 	// ts-side：平台扩展 / 插件读取，req:cli-contract#env-extension-side-notes
 	"SPECRUNE_BIN":          "ts-side",
@@ -147,8 +147,8 @@ func TestEnvReadsAreContracted(t *testing.T) {
 func TestTsEnvReadsAreContracted(t *testing.T) {
 	root := repoRootFromTest(t)
 	files := []string{
-		"core/internal/specrune/piplatform/extension.ts",
-		"core/internal/specrune/ocplatform/plugin.ts",
+		"plugins/pi/src/extension.ts",
+		"plugins/opencode/src/plugin.ts",
 	}
 	found := 0
 	for _, rel := range files {

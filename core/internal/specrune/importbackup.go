@@ -8,8 +8,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"specrune/internal/specrune/ccplatform"
 )
 
 // import 备份/恢复（10-02 旧根接管）：接管前全量快照与文件级回拷。
@@ -47,6 +45,12 @@ var KnownUnmanagedPlatformDirs = []string{
 	".codebuddy", ".trae", ".zcode", ".factory", ".grok", ".kimi-code",
 }
 
+// knownHostConfigDirs 是五个宿主插件的项目级配置目录。
+//
+// 平台适配已迁出 CLI，它们不再属于 uninstall 的受管面；但 import 的接管前
+// 全量快照仍必须包含它们——「回到导入前」的语义与谁负责卸载无关。
+var knownHostConfigDirs = []string{".claude", ".pi", ".opencode", ".codex", ".dsh"}
+
 // shouldExcludeFromFullBackup 判断路径是否不进 import 全量备份。
 // 与 ShouldExcludeFromBackup 同法：`\` → `/` 归一，Windows 反斜杠
 // 相对路径才能命中模式。
@@ -64,6 +68,7 @@ func shouldExcludeFromFullBackup(relativePath string) bool {
 // 平台装配），返回备份目录（无内容时返回空串）。
 func CreateFullBackup(cwd string) (string, error) {
 	dirs := append([]string{}, AllManagedDirs()...)
+	dirs = append(dirs, knownHostConfigDirs...)
 	dirs = append(dirs, KnownUnmanagedPlatformDirs...)
 	return createFullBackup(cwd, DirWorkflow, dirs, []string{".gitattributes"})
 }
@@ -79,6 +84,7 @@ func CreateFullBackup(cwd string) (string, error) {
 //     / `.gitignore`（随迁改写过的规则文件需能回滚）。
 func CreateLegacyFullBackup(cwd string) (string, error) {
 	dirs := append([]string{LegacyDirWorkflow}, AllManagedDirs()...)
+	dirs = append(dirs, knownHostConfigDirs...)
 	dirs = append(dirs, KnownUnmanagedPlatformDirs...)
 	return createFullBackup(cwd, LegacyDirWorkflow, dirs, []string{".gitattributes", ".gitignore"})
 }
@@ -282,22 +288,12 @@ func RestoreBackup(root, backupName string, dryRun bool) (*RestoreResult, error)
 		if _, err := os.Lstat(abs); err != nil {
 			continue // 现场也没有（从未补缺/已移除）
 		}
-		// settings.json 是混合所有权：装配清单只记「我们动过它」，整删会
-		// 把用户导入后自己加的键一并带走。改走条目级擦除——只剥本工具
-		// 写的 hook 条目与 env，剥到全空才删文件。
-		if rel == ccplatform.SettingsPath {
-			if dryRun {
-				res.Removed = append(res.Removed, rel+"（条目擦除，其余键保留）")
-				continue
-			}
-			scrubbed, serr := scrubClaudeSettingsFile(abs)
-			if serr != nil {
-				res.Failed = append(res.Failed, filepath.ToSlash(rel)+": "+serr.Error())
-				continue
-			}
-			if scrubbed {
-				res.Removed = append(res.Removed, filepath.ToSlash(rel))
-			}
+		// `.claude/settings.json` 是混合所有权文件：装配清单只记「我们动过它」，
+		// 整删会把用户导入后自己加的键一并带走。平台擦除已随安装层下线，
+		// CLI 不再认这份文件里哪条是本工具的 hook——保留原文件并留下手工
+		// 清理指引，比替用户猜要安全。
+		if rel == ".claude/settings.json" {
+			res.Removed = append(res.Removed, rel+"（混合所有权文件，保留原文件；请手工移除 specrune hook 条目）")
 			continue
 		}
 		if dryRun {
@@ -338,24 +334,4 @@ func legacyMigratedUndo(root string) []string {
 		out = append(out, DirWorkflow+"/"+name)
 	}
 	return out
-}
-
-// 擦除：只剥本工具写的 hook 条目与 env（ScrubClaudeSettings），剥到全空
-// 才删文件；没有本工具痕迹时一字不动。返回「文件是否被改动/删除」。
-func scrubClaudeSettingsFile(abs string) (bool, error) {
-	raw, err := os.ReadFile(abs)
-	if err != nil {
-		return false, err
-	}
-	res := ScrubClaudeSettings(string(raw))
-	if res.FullyEmpty {
-		return true, os.Remove(abs)
-	}
-	if res.Content == string(raw) {
-		return false, nil
-	}
-	if err := WriteFileAtomic(abs, []byte(res.Content), 0o644); err != nil {
-		return false, err
-	}
-	return true, nil
 }

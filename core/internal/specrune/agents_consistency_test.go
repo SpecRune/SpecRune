@@ -14,11 +14,6 @@ import (
 	"testing"
 
 	"specrune/internal/specrune/assets"
-	"specrune/internal/specrune/ccplatform"
-	"specrune/internal/specrune/codexplatform"
-	"specrune/internal/specrune/dshplatform"
-	"specrune/internal/specrune/ocplatform"
-	"specrune/internal/specrune/piplatform"
 )
 
 // evidenceCardSection 抽 `## Evidence card` 节正文（到下一个二级标题）。
@@ -49,37 +44,19 @@ func skillReference(t *testing.T, skill, rel string) string {
 }
 
 func TestResearchAgentEvidenceCardConsistency(t *testing.T) {
-	const name = "specrune-research.md"
 	type source struct {
 		id, dir, name, body string
 	}
 	sources := []source{}
-	for _, a := range ccplatform.Agents() {
-		if a.Name == name {
-			sources = append(sources, source{"cc", ccplatform.AgentDir, a.Name, a.Content})
-		}
+	for _, host := range []struct{ id, rel string }{
+		{"cc", "claude/agents/specrune-research.md"},
+		{"oc", "opencode/agents/specrune-research.md"},
+		{"pi", "pi/agents/specrune-research.md"},
+		{"dsh", "dsh/agents/specrune-research.md"},
+	} {
+		sources = append(sources, source{host.id, "", filepath.Base(host.rel), readPluginFile(t, host.rel)})
 	}
-	for _, a := range ocplatform.Agents() {
-		if a.Name == name {
-			sources = append(sources, source{"oc", ocplatform.AgentDir, a.Name, a.Content})
-		}
-	}
-	for _, a := range piplatform.Agents() {
-		if a.Name == name {
-			sources = append(sources, source{"pi", piplatform.AgentDir, a.Name, a.Content})
-		}
-	}
-	for _, a := range dshplatform.Agents() {
-		if a.Name == name {
-			// DSH 的安装位置在机器级目录，不从本仓测试读取安装副本。
-			sources = append(sources, source{"dsh", "", a.Name, a.Content})
-		}
-	}
-	for _, a := range codexplatform.Agents() {
-		if a.Name == "specrune_research.toml" {
-			sources = append(sources, source{"codex", codexplatform.AgentDir, a.Name, a.Content})
-		}
-	}
+	sources = append(sources, source{"codex", "", "specrune-research.toml", readPluginFile(t, "codex/agents/specrune-research.toml")})
 	if len(sources) != 5 {
 		t.Fatalf("五平台应各有 research 模板，实得 %d 份", len(sources))
 	}
@@ -144,12 +121,7 @@ func TestResearchAgentEvidenceCardConsistency(t *testing.T) {
 }
 
 func TestCodexResearchTaskReportContract(t *testing.T) {
-	var body string
-	for _, a := range codexplatform.Agents() {
-		if a.Name == "specrune_research.toml" {
-			body = a.Content
-		}
-	}
+	body := readPluginFile(t, "codex/agents/specrune-research.toml")
 	if body == "" {
 		t.Fatal("Codex research 模板缺失")
 	}
@@ -170,12 +142,7 @@ func TestCodexResearchTaskReportContract(t *testing.T) {
 }
 
 func TestCodexResearchStrictDispatchContract(t *testing.T) {
-	var body string
-	for _, a := range codexplatform.Agents() {
-		if a.Name == "specrune_research.toml" {
-			body = a.Content
-		}
-	}
+	body := readPluginFile(t, "codex/agents/specrune-research.toml")
 	for _, required := range []string{
 		"expected task path for a strict Codex dispatch",
 		"compare its resolved task directory with the Hook's Active task",

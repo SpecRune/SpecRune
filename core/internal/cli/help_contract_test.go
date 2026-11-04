@@ -131,35 +131,33 @@ func TestHelpTokensRemainArguments(t *testing.T) {
 	}
 }
 
-func TestInitHelpCoversPlatformRegistry(t *testing.T) {
+func TestInitHelpHasNoPlatformRegistry(t *testing.T) {
 	app := newHelpApp(t)
 	if code := app.Run([]string{"init", "--help"}); code != 0 {
 		t.Fatal(code)
 	}
 	out := app.Stdout.(*bytes.Buffer).String()
-	if !strings.Contains(out, "[--platform "+strings.Join(specrune.PlatformIDs(), "|")+"|none]") {
-		t.Fatal("synopsis choices do not match the platform registry")
-	}
-	choices := ""
-	for line := range strings.SplitSeq(out, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "--platform ") {
-			choices = line
+	for _, banned := range []string{"--platform", "--pi", "--opencode", "--claude", "--codex", "--dsh"} {
+		if strings.Contains(out, banned) {
+			t.Errorf("init 帮助仍提到已删除的平台旗标 %s:\n%s", banned, out)
 		}
 	}
-	for _, platform := range specrune.Platforms() {
-		found := false
-		for line := range strings.SplitSeq(out, "\n") {
-			fields := strings.Fields(line)
-			if len(fields) > 1 && fields[0] == "--"+platform.ID() && strings.Contains(line, platform.Desc()) {
-				found = true
-			}
+	// 帮助必须给出可行动的插件安装指引。
+	for _, want := range []string{
+		"npm i -g specrune-opencode",
+		"specrune-opencode install",
+		"npm i -g specrune-pi",
+		"specrune-pi install",
+		"npm i -g specrune-dsh-host",
+		"specrune-dsh install",
+		"npm i -g specrune-claude",
+		"specrune-claude install",
+		"npm i -g specrune-codex",
+		"specrune-codex install",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("init help 未说明对应插件安装方式（缺 %s）", want)
 		}
-		if !found {
-			t.Errorf("missing registry platform %s entry or --platform choice", platform.ID())
-		}
-	}
-	if !strings.Contains(choices, strings.Join(specrune.PlatformIDs(), " / ")+" / none") {
-		t.Fatal("option choices do not match the platform registry")
 	}
 }
 

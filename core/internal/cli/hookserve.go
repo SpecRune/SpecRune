@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"specrune/internal/ipc"
+	"specrune/internal/specrune"
 )
 
 // cmdHookServe 是两个宿主（Pi 扩展 / OpenCode 插件）共用的注入桥。
@@ -51,7 +52,7 @@ func (a *App) cmdHookServe(args []string) error {
 			// 没有可回的 id，只能丢弃这一帧、继续等下一帧。
 			continue
 		}
-		resp := hookResponse{ID: req.ID}
+		resp := hookResponse{ID: req.ID, Protocol: specrune.ProtocolVersion}
 		var stages hookStageDurations
 		derr := a.serveHookRequest(&req, &resp, func(method string, params json.RawMessage, out *hookResponse) error {
 			return hookDispatchObserved(method, params, out, func(value hookStageDurations) { stages = value })
@@ -97,7 +98,7 @@ func (a *App) hookServeHelp() {
 
 协议（LSP 式分帧，与 ipc 套接字同一分帧）:
   请求  Content-Length: <字节数>\r\n\r\n{"id":<n>,"method":"<方法>","params":{...}}
-  响应  Content-Length: <字节数>\r\n\r\n{"id":<n>, ...该方法自己的字段...}
+  响应  Content-Length: <字节数>\r\n\r\n{"id":<n>,"protocol":1, ...该方法自己的字段...}
 
 方法:
   session.context   编译会话上下文，返回 text / stable / volatile / status
@@ -218,8 +219,12 @@ type hookRequest struct {
 
 // hookResponse 是逐轮注入桥的统一响应形状。字段按方法互斥使用：
 // session.context 用 Text/Stable/Volatile/Status，workflow.state 用 Block/Skipped/Status。
+//
+// Protocol 是每一帧都带的契约版本（含错误帧）：插件据此判断后端是否还在自己
+// 认识的协议内，而不是去比对产品版本——产品命令可以独立演进。
 type hookResponse struct {
 	ID       int    `json:"id"`
+	Protocol int    `json:"protocol"`
 	Text     string `json:"text,omitempty"`
 	Stable   string `json:"stable,omitempty"`
 	Volatile string `json:"volatile,omitempty"`

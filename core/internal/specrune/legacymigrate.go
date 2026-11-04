@@ -189,25 +189,6 @@ func RewriteLegacyRules(root string) ([]string, error) {
 	return changed, nil
 }
 
-// RewriteLegacyPlatformFiles 对已存在的受管平台文件（settings / agents /
-// commands / skills / extension）就地改写旧根 → `.specrune`。
-//
-// 只遍历 PlatformTemplates 登记的落位，因此不触碰用户自有文件与不受管平台目录。
-func RewriteLegacyPlatformFiles(root string) ([]string, error) {
-	var changed []string
-	for rel := range PlatformTemplates() {
-		ok, err := rewriteFileToken(filepath.Join(root, filepath.FromSlash(rel)), LegacyDirWorkflow, DirWorkflow)
-		if err != nil {
-			return changed, err
-		}
-		if ok {
-			changed = append(changed, filepath.ToSlash(rel))
-		}
-	}
-	sort.Strings(changed)
-	return changed, nil
-}
-
 // RewriteLegacyRuntimeRefs 改写 `.specrune/.runtime/` 下的会话 JSON 与
 // `.specrune/.current-task` 里的旧根前缀为 `.specrune/`。
 //

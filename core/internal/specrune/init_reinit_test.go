@@ -86,7 +86,7 @@ func assertNoSpecTracked(t *testing.T, res *InitResult) {
 func TestInitSkipsExistingSpecDir(t *testing.T) {
 	root := t.TempDir()
 	// 首次 init：spec 照常铺设，这是后续对照的基线（验收项「首次 init」）。
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	specRoot := filepath.Join(root, DirWorkflow, DirSpec)
@@ -94,7 +94,7 @@ func TestInitSkipsExistingSpecDir(t *testing.T) {
 	beforeManifest := LoadHashes(root)
 
 	// 重跑（非 Force，等同补平台/重设身份走的路径）。
-	res, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"})
+	res, err := InitProject(root, InitParams{Developer: "alice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestInitSkipsExistingSpecDir(t *testing.T) {
 	}
 
 	// Force 也不例外：覆写脚手架的语义不延伸到用户规范。
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none", Force: true}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice", Force: true}); err != nil {
 		t.Fatal(err)
 	}
 	assertSpecUntouched(t, before, snapshotSpecFiles(t, specRoot))
@@ -131,13 +131,13 @@ func TestInitSkipsExistingSpecDir(t *testing.T) {
 func TestInitSkipsExistingSpecDirMonorepo(t *testing.T) {
 	root := t.TempDir()
 	pkgs := map[string]string{"api": "services/api", "web": "apps/web"}
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none", Packages: pkgs}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice", Packages: pkgs}); err != nil {
 		t.Fatal(err)
 	}
 	specRoot := filepath.Join(root, DirWorkflow, DirSpec)
 	before := snapshotSpecFiles(t, specRoot)
 
-	res, err := InitProject(root, InitParams{Developer: "alice", Platform: "none", Packages: pkgs})
+	res, err := InitProject(root, InitParams{Developer: "alice", Packages: pkgs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestInitSkipsExistingSpecDirMonorepo(t *testing.T) {
 // 上次中断）但 .specrune 已存在的项目重跑 init，spec 被重新铺设，不报跳过。
 func TestInitRecreatesMissingSpecDir(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	specRoot := filepath.Join(root, DirWorkflow, DirSpec)
@@ -157,7 +157,7 @@ func TestInitRecreatesMissingSpecDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"})
+	res, err := InitProject(root, InitParams{Developer: "alice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,12 +182,12 @@ func TestInitRecreatesMissingSpecDir(t *testing.T) {
 
 func TestInitOverwriteDeveloperReplacesIdentity(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 
 	// 无豁免的重跑：身份不变，.developer 记入 Skipped。
-	res, err := InitProject(root, InitParams{Developer: "bob", Platform: "none"})
+	res, err := InitProject(root, InitParams{Developer: "bob"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestInitOverwriteDeveloperReplacesIdentity(t *testing.T) {
 	}
 
 	// 带豁免的重跑：身份覆写，记入 Updated。
-	res, err = InitProject(root, InitParams{Developer: "bob", Platform: "none", OverwriteDeveloper: true})
+	res, err = InitProject(root, InitParams{Developer: "bob", OverwriteDeveloper: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,6 @@ func TestInitFallsBackToConfigPackages(t *testing.T) {
 	root := t.TempDir()
 	if _, err := InitProject(root, InitParams{
 		Developer: "alice",
-		Platform:  "none",
 		Packages:  map[string]string{"api": "services/api"},
 	}); err != nil {
 		t.Fatal(err)
@@ -257,7 +256,7 @@ func TestInitFallsBackToConfigPackages(t *testing.T) {
 
 	// 裸跑重 init：不传 Packages。config.yaml 里声明了 api → 各包规范目录
 	// 保留；仓库根不得铺出单仓的层目录（那是幂等破坏）。
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(root, DirWorkflow, DirSpec, "api", "backend", "index.md")); err != nil {

@@ -65,6 +65,12 @@ jobs:
       - name: DSH 插件脚本测试
         run: node --test core/internal/specrune/dshplatform/*.test.mjs
 
+      # OpenCode 插件包：安装器 e2e（全局/项目、状态文件、dry-run）与项目级
+      # 旧文件迁移（doctor --fix）。doctor 用例优先走 `go run`（源码最新），
+      # 没有 Go 才回退仓库内二进制——上面已装好 Go，门禁里不会静默跳过。
+      - name: OpenCode 插件包测试
+        run: task plugins:test
+
       # 官方安装脚本钉死版本：门禁跑 `task lint`，与本地同命令同配置，
       # 结果可直接对照（不用 golangci-lint-action，它要额外的 checks: write 才有注解）。
       - name: 安装 golangci-lint

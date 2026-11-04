@@ -1,0 +1,30 @@
+{
+  "id": "p3b-dsh-panel",
+  "name": "p3b-dsh-panel",
+  "title": "P3b specrune-panel 面板包与评审修复",
+  "description": "把 DSH 面板迁成独立包，挂进 profile，并修掉评审发现的路径与参数校验问题。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-04",
+  "completedAt": "2026-11-04",
+  "branch": "feature/platform-plugin-split",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-03-p3-dsh-plugin",
+  "depends_on": [
+    "11-04-p3a-dsh-host"
+  ],
+  "decompose_reason": "P3b 是面板包的完整落地：资产迁移、profile 挂载、评审修复与测试必须同批交付；再拆会留下半套面板挂载。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

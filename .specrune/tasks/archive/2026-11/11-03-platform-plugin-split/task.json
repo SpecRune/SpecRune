@@ -1,0 +1,33 @@
+{
+  "id": "platform-plugin-split",
+  "name": "platform-plugin-split",
+  "title": "platform 拆分：宿主插件独立分发，CLI 收敛为后端",
+  "description": "把五个宿主适配从 CLI 拆成各自独立分发的插件包，CLI 只保留平台无关的后端与核心脚手架；先定契约，再按宿主分批迁移。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-03",
+  "completedAt": "2026-11-04",
+  "branch": "feature/platform-plugin-split",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-03-p0-freeze-contract",
+    "11-03-p1-opencode-plugin",
+    "11-03-p2-pi-plugin",
+    "11-03-p3-dsh-plugin",
+    "11-03-p4-claude-codex",
+    "11-03-p5-cli-convergence"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

@@ -8,15 +8,16 @@ import (
 )
 
 // 本文件守护 req:cli-commands#spec-side-options-registered 的「--repo 影响全部命令」：
-// workflow / platforms 是 stdlib flag 命令，此前直接用 a.Cwd，从子目录运行或传
-// --repo 会定位到错误项目。两条命令现经 repoRootFrom 复用统一解析链。
-// 断言的正是「目标仓库被改 / cwd 不被动」这一对，而不是命令的打印文案。
+// workflow 是 stdlib flag 命令，此前直接用 a.Cwd，从子目录运行或传 --repo
+// 会定位到错误项目；它现经 repoRootFrom 复用统一解析链。断言的正是「目标仓库
+// 被改 / cwd 不被动」这一对，而不是命令的打印文案。platforms 在 P5 后只报
+// 运行时宿主，不再读仓库根，见文件尾的 TestPlatformsReportsDetectedHost。
 
 // TestWorkflowResolvesRepoRootFromSubdir：从子目录运行 workflow 改的是仓库根，
 // 而不是当前位置——旧写法会在子目录下另建一份 .specrune/workflow.md。
 func TestWorkflowResolvesRepoRootFromSubdir(t *testing.T) {
 	app, root := newInitApp(t)
-	if err := app.cmdInit([]string{"--platform", "none"}); err != nil {
+	if err := app.cmdInit(nil); err != nil {
 		t.Fatalf("cmdInit: %v", err)
 	}
 	sub := filepath.Join(root, "pkg", "sub")
@@ -45,11 +46,11 @@ func TestWorkflowResolvesRepoRootFromSubdir(t *testing.T) {
 // 项目不受影响。
 func TestWorkflowRepoFlagPointsElsewhere(t *testing.T) {
 	appA, rootA := newInitApp(t)
-	if err := appA.cmdInit([]string{"--platform", "none"}); err != nil {
+	if err := appA.cmdInit(nil); err != nil {
 		t.Fatalf("cmdInit A: %v", err)
 	}
 	appB, rootB := newInitApp(t)
-	if err := appB.cmdInit([]string{"--platform", "none"}); err != nil {
+	if err := appB.cmdInit(nil); err != nil {
 		t.Fatalf("cmdInit B: %v", err)
 	}
 
@@ -73,22 +74,17 @@ func TestWorkflowRepoFlagPointsElsewhere(t *testing.T) {
 	}
 }
 
-// TestPlatformsRepoFlagResolvesRoot：platforms 读 --repo 指向的仓库，而不是 cwd
-// （cwd 故意给一个非项目目录）。
-func TestPlatformsRepoFlagResolvesRoot(t *testing.T) {
-	app, root := newInitApp(t)
-	if err := app.cmdInit([]string{"--pi"}); err != nil {
-		t.Fatalf("cmdInit --pi: %v", err)
-	}
-	elsewhere := t.TempDir() // 非项目目录
-	app.Cwd = elsewhere
+// TestPlatformsReportsDetectedHost：platforms 只报运行时探测到的宿主，
+// 不再需要仓库根，也不再列安装器。
+func TestPlatformsReportsDetectedHost(t *testing.T) {
+	app, _ := newInitApp(t)
+	t.Setenv("SPECRUNE_PLATFORM", "opencode")
 	app.Stdout = &strings.Builder{}
-
-	if err := app.cmdPlatforms([]string{"--repo", root}); err != nil {
-		t.Fatalf("platforms --repo: %v", err)
+	if err := app.cmdPlatforms(nil); err != nil {
+		t.Fatalf("platforms: %v", err)
 	}
 	out := app.Stdout.(*strings.Builder).String()
-	if !strings.Contains(out, "已配置平台") {
-		t.Errorf("platforms --repo 应报告目标仓库的已装配平台，实际:\n%s", out)
+	if !strings.Contains(out, "检测到的宿主: opencode") {
+		t.Errorf("platforms 应报告探测到的宿主，实际:\n%s", out)
 	}
 }

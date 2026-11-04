@@ -9,7 +9,6 @@ package cli
 // 测试上：引用不存在的子命令直接红。
 
 import (
-	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -21,8 +20,6 @@ import (
 
 	"specrune/internal/specrune"
 	"specrune/internal/specrune/assets"
-	"specrune/internal/specrune/ocplatform"
-	"specrune/internal/specrune/piplatform"
 )
 
 // assetDocs 收集所有可能引用命令行的嵌入文本，键为来源标识（报错时定位用）。
@@ -32,14 +29,19 @@ func assetDocs(t *testing.T) map[string]string {
 	for _, tpl := range specrune.WorkflowTemplates() {
 		docs["workflow/"+tpl.ID] = tpl.Content
 	}
-	for _, c := range assets.Commands() {
-		docs["command/"+c.Name] = c.Content
+	for rel, content := range readPluginCommandDocs(t) {
+		docs["command/"+rel] = content
 	}
 	for _, s := range assets.Skills() {
 		docs["skill/"+s.Name+"/"+s.Rel] = s.Content
 	}
-	docs["pi/extension.ts"] = piplatform.ExtensionSource()
-	docs["oc/plugin.ts"] = ocplatform.PluginSource()
+	for _, rel := range []string{
+		"pi/src/extension.ts",
+		"opencode/src/plugin.ts",
+		"dsh/plugin.js",
+	} {
+		docs["plugin/"+rel] = readPluginFile(t, rel)
+	}
 	if len(docs) < 20 {
 		t.Fatalf("嵌入资产收集异常：只拿到 %d 份文档，embed 指令可能出了问题", len(docs))
 	}
@@ -223,19 +225,19 @@ func TestEmbeddedAssetsOnlyReferenceExistingSubcommands(t *testing.T) {
 	}
 }
 
-// TestPlatformInfoJSONFieldNames 锁定 `platforms --json` 的输出字段名。
-// 上游输出 id / displayName / configDir；字段名一变，切平台
-// 的脚本就得跟着改。struct 没有 tag 时 encoding/json 会用 Go 字段名
-// （ID/DisplayName/ConfigDir），这个坑已经踩过一次。
-func TestPlatformInfoJSONFieldNames(t *testing.T) {
-	data, err := json.Marshal(specrune.PlatformInfo{ID: "pi", DisplayName: "Pi Agent", ConfigDir: ".pi/"})
-	if err != nil {
+// TestPlatformsJSONReportsDetectedHost 锁定 `platforms --json` 的输出形状：
+// 平台安装层下线后，它只报运行时探测到的宿主，不再列安装器或「已装配平台」。
+func TestPlatformsJSONReportsDetectedHost(t *testing.T) {
+	t.Setenv("SPECRUNE_PLATFORM", "opencode")
+	var out strings.Builder
+	app := &App{Stdout: &out, Stderr: &strings.Builder{}}
+	if err := app.cmdPlatforms([]string{"--json"}); err != nil {
 		t.Fatal(err)
 	}
-	got := string(data)
-	for _, want := range []string{`"id":`, `"displayName":`, `"configDir":`} {
+	got := out.String()
+	for _, want := range []string{`"platform": "opencode"`, `"detected": true`} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("JSON 输出缺字段 %s: %s", want, got)
+			t.Fatalf("JSON 输出缺 %s: %s", want, got)
 		}
 	}
 }

@@ -129,10 +129,9 @@ api.npmjs.org）：`pi-subagents`（nicobailon，下称 NB）185,674、`@gotgene
   接缝字面量集中在常量区（每个字面量全源恰一次，其余引用常量）、探测顺序（GG 先于
   NB）、`steered` 在终态集合、两条安装命令与 Lite 点名在场、GG 探测无缓存。
 - agent 定义交集由文本断言守护：frontmatter 字段 ∈ 交集集合、无块标量写法。
-- 派发编排的 e2e 模拟入库为可复现回归资产：
-  `core/internal/specrune/piplatform/extension_e2e_test.go` 驱动
-  `testdata/e2e/harness.mjs`（假宿主/假事件总线/假 CLI/假 NB，23 条断言），经 Node
-  type-stripping 直接加载扩展源码。覆盖事件路径、纯轮询收敛、超时保留部分产出、
+- 派发编排的 e2e 模拟入库为可复现回归资产：`plugins/pi/test/` 的 Node 测试与
+  `core/internal/cli/bridge_parity_e2e_test.go` 读取 `plugins/pi/src/extension.ts`，
+  经 Node type-stripping 直接加载扩展源码。覆盖事件路径、纯轮询收敛、超时保留部分产出、
   三态降级、NB rpc 全链路、CLI 会话键传递。逐例清服务符号 + `session_shutdown`
   隔离防串味（缺 `SPECRUNE_BIN` 等前提即前置失败，不允许退回真 `specrune` 造成假象）。
   node 缺失或 <22.6 时跳过（版本闸门有表测防放宽）；假 CLI 是 POSIX sh，Windows 上跳过。
@@ -159,17 +158,25 @@ api.npmjs.org）：`pi-subagents`（nicobailon，下称 NB）185,674、`@gotgene
 
 ### 范围与资产 {#codex-scope-assets}
 
-`specrune init --codex`（也接受 `--platform codex`，可与 Pi / OpenCode 多选）安装
-项目级 `.codex/hooks.json` 与 `.codex/agents/specrune_{implement,check,research}.toml`。
+Codex 适配由独立 npm 包 `plugins/codex` 安装：先 `npm i -g specrune-codex`，再在项目里
+执行 `specrune-codex install`，它写项目级 `.codex/hooks.json`、
+`.codex/agents/specrune-{implement,check,research}.toml` 与
+`.codex/specrune/bin/specrune[.exe]`（依赖里的平台二进制；解析不到时不复制该文件，
+hook 回退 PATH）。npx 只适合一次性试装。
+CLI 已不再识别 `init --codex` / `--platform codex`；旧 CLI 写下的 `specrune_*.toml`
+需用户按 `plugins/codex/README.md` 的手工删除指引清理（CLI 不再提供平台 legacy 检测）。
 技能继续只落共享根 `.agents/skills/`；Codex 原生发现该目录，不复制副本。
 Codex 子代理继承当前模型与权限，不在模板里锁定模型或放宽沙箱。
 
 `hooks.json` 只注册 `SessionStart`、`UserPromptSubmit`、`SubagentStart`，调用同一
 `specrune codex-hook` 原生事件适配入口。它直接调用共享 Go 业务，不经
-Pi/OpenCode 的 `HookBridge → hook-serve` 帧协议，不另起业务子进程。Hook 命令从 PATH 寻找当前单二进制；安装结果须
+Pi/OpenCode 的 `HookBridge → hook-serve` 帧协议，不另起业务子进程。Hook 命令写成
+`"<项目>/.codex/specrune/bin/specrune[.exe]" codex-hook`（带引号，路径含空格仍可执行）；
+解析不到二进制时保留裸 `specrune codex-hook`，运行时从 PATH 寻找当前单二进制。安装结果须
 明确提示用户在 Codex `/hooks` 审阅并信任项目 Hook。Codex 的信任门禁由宿主
 执行，SpecRune 不代替用户修改信任状态。已有的 `hooks.json` 只增补自有 Hook，
-更新只替换自有 Hook、保留用户 Hook；卸载按命令粒度只擦除 `specrune codex-hook`，保留
+更新只替换自有 Hook、保留用户 Hook；卸载按命令粒度只擦除裸命令与
+`<项目>/.codex/specrune/bin/` 下的绝对命令，并删除 `.codex/specrune/`，保留
 同组用户 Hook 及其组属性；更新将自有命令移至当前模板组，避免重复注册。已有自有 Hook 即使安装时无需改写，也须记入清单；无法解析且未装入
 自有 Hook 的用户配置不认领，也不得通过 update 的哈希修复间接认领。安装幂等性按事件和模板 matcher 判定；缺少预期 matcher 时迁移自有命令，保留同组用户命令及属性，避免重复触发。
 已有 agent 文件跳过写入时，仅对已有清单记录或内容与当前模板一致的文件恢复登记；同名用户文件不认领。
@@ -325,16 +332,16 @@ research 的仓库可见面收敛为任务 `research/` 下的**平铺报告 `.md
 
 ### 范围与资产 {#dsh-scope-assets}
 
-`specrune init --dsh` 把 Cordis 插件与 `specrune-{implement,check,research}.md`
-三份代理定义装到**机器级中立目录** `~/.dsh/specrune/`（2026-10-16 中立化：
-DSH 是唯一「宿主从机器级 profile 读配置」的平台，项目内副本没有功能，
-指针跟项目走会在删项目后悬空）；技能只落共享根 `.agents/skills/`，项目内
-**不写** `.dsh/`——存量项目检出旧 `.dsh/` 时按内容迁移（一致→清理，被改→
-保留+告警），profile 一律重指。宿主侧接线是 `~/.dsh/profiles/<DSH_PROFILE 或
-desktop>/cordis.patch.yml` 的标记包围受管块，指向中立目录绝对路径
-（**唯一写仓库外的平台**——块的幂等/认领/擦除契约见 req 后端
-`platform-registry.md` §3.6；include 间接包含在真实桌面宿主静默失效，已否决
-留档）。卸载时中立目录经 HomeManagedFiles 整目录清理。
+DSH 集成由独立 npm 包 `specrune-dsh-host` 安装：先 `npm i -g specrune-dsh-host`，再
+`specrune-dsh install` 把 Cordis 宿主桥与 `specrune-{implement,check,research}.md` 三份代理定义装到
+**机器级中立目录** `~/.dsh/specrune/`（DSH 是唯一「宿主从机器级 profile 读
+配置」的平台，项目内副本没有功能，指针跟项目走会在删项目后悬空）；技能只落
+共享根 `.agents/skills/`，项目内**不写** `.dsh/`。宿主侧接线是
+`~/.dsh/profiles/<DSH_PROFILE 或 desktop>/cordis.patch.yml` 的标记包围受管块，
+指向中立目录绝对路径（块的幂等/认领/擦除契约由 `plugins/dsh` 的安装器维护；
+include 间接包含在真实桌面宿主静默失效，已否决留档）。
+CLI 已不再识别 `init --dsh`；旧安装的 profile 块与中立目录需按
+`plugins/dsh/README.md` 的手工删除指引清理（CLI 不再提供平台 legacy 检测）。
 
 ### 会话与注入 {#dsh-session-injection}
 

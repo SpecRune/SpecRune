@@ -1,0 +1,186 @@
+# Agent 插件后端契约（protocol 1）
+
+> 覆盖插件（OpenCode / Pi，后续 DSH / Claude Code / Codex 同源）依赖的后端
+> 命令面、`hook-serve` 帧格式、`--json` 稳定字段、错误语义与协议演进规则。
+> 不覆盖：各命令内部实现（见
+> [cli-command-surface.md](./cli-command-surface.md)、
+> [injection-chain-impl.md](./injection-chain-impl.md)）；插件如何安装
+> （见 req:subagents#subagent-transport-compat、[npm-distribution.md](./npm-distribution.md)）。
+
+---
+
+## 为什么是协议版本，不是产品版本 {#protocol-version-policy}
+
+插件只检查 `protocol`，**不检查 `specrune` 产品版本**：产品命令可以独立演进
+（新增子命令、改人读文案、加字段），而插件依赖的只是命令面与帧里的稳定子集。
+产品版本每发一版都变，拿它做门槛等于每次发版都要求插件同步升级；协议版本只在
+「删字段或改语义」时升 major。
+
+**协议版本：`1`**（`core/internal/specrune/protocol.go` 的
+`specrune.ProtocolVersion`，唯一来源）。
+
+| 变更 | protocol | 理由 |
+|---|---|---|
+| 加命令、加字段、加可选参数 | **不变** | 旧插件不会读新字段，也永远不会调用新命令 |
+| 删字段、改字段语义、改错误语义 | **+1 major** | 旧插件的解析会静默拿到错误值或误判成功 |
+| 修文案、改内部实现、改性能 | 不变 | 不在插件依赖面内 |
+
+**跨 major 冻结**：插件可以只认自己声明支持的 major。同一 major 内，下面列出的
+命令、字段与错误语义不得删除或改变含义；只允许追加。
+
+---
+
+## 命令面 {#command-surface}
+
+插件依赖以下命令。表里的「稳定 JSON」是插件可解析的最小面；未列出的字段可以
+增删，插件不得依赖。
+
+| 命令 | 插件用途 | 输入 | 输出 | 错误 |
+|---|---|---|---|---|
+| `specrune hook-serve` | 逐轮注入桥 | stdin 帧，见下节 | stdout 帧 | 帧内 `error`；超预算不写响应 |
+| `specrune inject` | 逐轮面包屑（CLI 钩子） | `--prompt` `--json` `--quiet` | 面包屑正文或 JSON | 退出码 1（非项目）；`--quiet` 静默为 0 |
+| `specrune context` | 会话上下文 | `--mode` `--step` `--json` | 文本或 JSON | 未知 mode → 2；非项目 → 1 |
+| `specrune context compile` | 子代理上下文 | `--role` `--task` `--package` `--context-key` `--budget` | 单行 JSON | 缺/错 role → 2；`implement`/`check` 无任务 → 1（`research` 无任务走规范树概览，退出码 0） |
+| `specrune dispatch` | research 派发底单 | `<slug>` `--task` `--package` `--codex` | 文本 + 底单 JSON 文件 | 无/错 slug → 2；无活跃任务 → 2 |
+| `specrune task` | 任务全生命周期 | 子命令 + 任务引用 | 文本或 JSON | 未知子命令 → 2；任务不存在 → 1 |
+| `specrune session` | 会话记录读写 | `record` / `log` | 文本或 JSON | 缺 `--title` → 2；记录不存在 → 1 |
+| `specrune mem` | 宿主原始对话检索 | `list` / `search` / `context` / `extract` / `projects` | 文本或 JSON | 参数错 → 2；会话不存在 → 1 |
+| `specrune specs` | 规范清单与校验 | `--package` `--check` `--fix` `--json` | 文本或 JSON | `--check` 真错误 → 1 |
+| `specrune doctor --json` | 安装/契约自检 | `--json` `--fix` | JSON | errors>0 → 1 |
+
+退出码语义见 req:backend/cli-command-surface#exit-code-table：`0` 成功、`1`
+执行/环境错误、`2` 用法错误。**退出码与 `--json` 无关**——两侧必须相同。
+
+### `context` 与 `context compile` {#context-fields}
+
+`specrune context --json` 输出**会话快照对象**（不是渲染结果）；稳定字段：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `developer` | string | 开发者身份 |
+| `git` | object | 根仓库 git 信息 |
+| `tasks` | object | 活跃任务聚合（`active` / `directory`） |
+| `source` | string | 活跃任务来源，如 `session:<key>` / `none` |
+| `status` | string | 面包屑状态标识 |
+| `repoRoot` | string | 仓库根绝对路径 |
+| `currentTask` / `myTasks` / `timeline` / `packageGit` | 可选 | 有数据时才出现 |
+
+文本路径才按 `--mode` 渲染；`--json` 恒为同一份快照，`split` 的
+`stable` / `volatile` 只在帧协议与文本路径出现。
+
+`specrune context compile` 的 stdout 恒为**单行 JSON**：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `role` | string | `implement` / `check` / `research` |
+| `task` | string | 任务引用；无任务时为空 |
+| `context` | string | 编译出的注入块 |
+| `snapshotId` | string | 本次快照 ID |
+| `warnings` | string[]? | 编译期告警（如包名拼错）；无告警时缺省 |
+
+预算触顶只写 stderr 告警，不改 stdout 契约与退出码。
+
+### `task` / `session` / `mem` / `specs` 的稳定字段 {#group-fields}
+
+`task` 插件用到的子命令与 JSON 主键：
+
+| 子命令 | 稳定 JSON |
+|---|---|
+| `create` | `taskRef` `dirName` `taskDir` `activated` `createdJl` `warnings` |
+| `start` | `taskRef` `degraded` `statusFlip` `revived` `branch` `worktree?` `warnings` |
+| `current` | `CurrentTaskResult`：`taskRef?` `taskName?` `title?` `status?` `source` `contextKey?` `stale?` `taskPath?`；无活跃任务时退出码 1 |
+| `finish` | `previousRef` `completed` `bypassed` `warnings` |
+| `list` | `{tasks, archive}` |
+| `show` | 任务对象（`TaskSummary`） |
+| `add-context` | `added` `already` `file` `reason` `count`；批量时 `{added, already, entries}` |
+| `list-context` | `{<manifest>: {entries, count}}`；读失败时为 `{<manifest>: {error}}` |
+| `validate` | `{ok, problems}` |
+| `set-decompose` | `{ok, decomposeReason}` |
+| `archive` | `dirName` `archivedRef` `month` `committed` `warnings` |
+
+`session record --json`：`session` `record` `state` `commit?` `resumed?` `branch?`
+`package?` `commits?` `log?`。
+`session log --json`：列表为条目数组；`--grep` 为 `{matches}`；`--session` 为
+`{num, body}`。
+
+`mem` 的 `--json` 顶层：`list` / `projects` 为对象数组；`search` 为
+`{session, score, hit_count, user_count, asst_count, total_turns, descendants_merged, excerpts}`；
+`context` 为 `{session, query?, total_turns, total_hit_turns, merged_children, turns}`；
+`extract` 为 `{session, phase, windows, total_turns, groups, turns}`。
+
+`specs --json`：列表为 `{entries, packages?, defaultPackage?, layers?}`；`--check`
+为 `{problems, assertionCount, tree}`。
+
+`doctor --json` 的稳定字段：`ok` `protocol` `version` `installChannel` `errors` `warnings`
+`fixed`。`protocol` 与 `version` 是新增字段，旧消费方忽略即可。
+
+> P5 移除了 `legacyPlugins`：CLI 不再检测项目级旧宿主文件（平台安装层已迁到
+> `plugins/`，宿主安装状态归各自安装器的 `status`）。旧消费方读该字段会得到
+> `undefined`，按「没有诊断」处理即可；手工清理指引见各插件 README。
+
+---
+
+## `hook-serve` 帧协议 {#hook-serve-frames}
+
+进程形态是「每次调用 spawn 一个子进程，发一帧、读一帧、随即终止」；不做逐轮
+复用，无监听端口、无鉴权面（req:architecture#injection-bridge-process-shape）。
+
+**分帧**（LSP 式，与 ipc 套接字同一分帧）：`Content-Length: <字节数>\r\n\r\n`
+后跟 JSON 体。请求体：
+
+```json
+{"id": 1, "method": "session.context", "params": {"repoRoot": "...", "mode": "split", "contextKey": "..."}}
+```
+
+| 方法 | params | 响应字段 |
+|---|---|---|
+| `session.context` | `repoRoot` `mode` `contextKey` | `text` / `stable` / `volatile` / `status` |
+| `workflow.state` | `repoRoot` `contextKey` `prompt` `role?` | `block` / `skipped` / `status` |
+
+**响应字段**（每一帧，成功与错误都带）：
+
+| 字段 | 类型 | 出现条件 | 含义 |
+|---|---|---|---|
+| `id` | int | 恒有 | 回显请求 `id` |
+| `protocol` | int | 恒有 | 契约版本，当前 `1` |
+| `text` | string | `session.context` | 单段渲染正文 |
+| `stable` / `volatile` | string | `session.context` 的 `split` | 两段分列产物 |
+| `block` | string | `workflow.state` | 面包屑块 |
+| `skipped` | bool | 命中跳过关键字 | `true` 表示本轮不注入 |
+| `status` | string | 两个方法 | 状态标识 |
+| `error` | string | 失败 | 人类可读错误；没有 `id` 可回时整帧丢弃 |
+
+**错误语义**：
+
+- 未知方法 → 正常回一帧，带 `error`，进程退出码 0（桥不把宿主请求变成进程失败）。
+- 请求 JSON 解不开 → 没有可回的 `id`，丢弃该帧后继续读；EOF 或半截帧 → 结束服务，零输出。
+- 方法超预算 → **不写响应**，进程退出；迟到答案与「本轮没拿到」等价
+  （req:injection-chain#injection-pipeline-hard-constraints）。
+
+---
+
+## 兼容规则 {#compatibility}
+
+1. **只加不改**：加字段、加方法、加命令不升 major；旧插件忽略未知字段。
+2. **缺省即可用**：可选字段缺省时，插件必须按零值处理；后端不得用「字段缺失」
+   表达与零值不同的语义（`skipped` 缺省 = 未跳过）。
+3. **删除或改义才升 major**：删字段、改字段含义、改错误形态、改退出码归属，
+   都必须让 `ProtocolVersion` +1，并同步本文。
+4. **`--json` 与文本同源**：同一命令两种输出形态的退出码与数据语义必须一致。
+5. **不把内部字段当契约**：`context compile` 的 `entries` / `dropped` 等诊断字段
+   不在稳定面内；插件需要它们时应显式登记到本文。
+
+---
+
+## 契约测试锚点 {#contract-test-anchors}
+
+| 断言 | 测试 |
+|---|---|
+| `doctor --json` 带 `protocol == 1` | `core/internal/cli/` 的 `TestDoctorJSONReportsProtocol` |
+| 成功帧与错误帧都带 `protocol` | `core/internal/cli/` 的 `TestHookServeFramesCarryProtocol` |
+| 本文包含当前协议版本与关键命令名 | `core/internal/specrune/` 的 `TestProtocolContractDocument` |
+| 常量被误改时文档守卫变红 | 同上：版本号从 `ProtocolVersion` 派生，不写死在测试里 |
+| 帧字段被删时桥测试变红 | 同上桥测试按 JSON 键断言，不按 Go 字段断言 |
+
+**变异验证**：删掉 `hookResponse` 的 `Protocol` 字段或本文的一条命令行，对应测试
+必须变红；恢复后全绿。只在文档改数字、不改常量同样会红——两者共用一个来源。

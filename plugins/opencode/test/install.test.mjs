@@ -1,0 +1,430 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { contentHash, templateFiles, PLUGIN_REL } from "../src/install.mjs";
+
+const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const BIN = join(PKG_ROOT, "bin", "specrune-opencode.mjs");
+
+function tempDir(prefix) {
+  return mkdtempSync(join(tmpdir(), prefix));
+}
+
+function run(args, opts = {}) {
+  return spawnSync(process.execPath, [BIN, ...args], {
+    encoding: "utf8",
+    cwd: opts.cwd ?? PKG_ROOT,
+    env: { ...process.env, ...opts.env },
+  });
+}
+
+function installGlobal(args, opts = {}) {
+  return run(["install", "--scope", "global", ...args], opts);
+}
+
+function readJson(path) {
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
+// 安装器会先把本机二进制路径注入插件再落盘，所以「模板」必须取注入后的内容，
+// 不能直接读 src/plugin.ts。
+function pluginTemplate() {
+  return templateFiles().find((f) => f.rel === PLUGIN_REL).content;
+}
+
+// copyPackage 把插件包复制到 test 目录，排除 test/ 与 node_modules/：
+// 安装器在仓库源码里跑会受本机 `npm i` 结果影响，测试必须自己造依赖布局。
+function copyPackage(dir) {
+  cpSync(PKG_ROOT, dir, {
+    recursive: true,
+    filter: (src) => !/^(?:node_modules|test)(?:[\\/]|$)/.test(relative(PKG_ROOT, src)),
+  });
+}
+
+function installFrom(pkgDir, args, opts = {}) {
+  return spawnSync(process.execPath, [join(pkgDir, "bin", "specrune-opencode.mjs"), "install", ...args], {
+    encoding: "utf8",
+    cwd: opts.cwd ?? pkgDir,
+    env: { ...process.env, ...opts.env },
+  });
+}
+
+// 安装器自己的「已知文件」清单直接来自包内资产，测试再枚举一次目录，
+// 避免把清单抄成两份后测试只验证自己抄的那份。
+function expectedRels() {
+  const agents = readdirSync(join(PKG_ROOT, "agents"))
+    .filter((n) => n.endsWith(".md"))
+    .map((n) => `agents/${n}`);
+  const commands = readdirSync(join(PKG_ROOT, "commands"))
+    .filter((n) => n.endsWith(".md"))
+    .map((n) => `commands/specrune/${n}`);
+  return [PLUGIN_REL, ...agents, ...commands].sort();
+}
+
+function assertInstalled(root) {
+  const rels = expectedRels();
+  assert.deepEqual(
+    templateFiles().map((f) => f.rel).sort(),
+    rels,
+    "templateFiles() 与包内资产目录不一致",
+  );
+  for (const rel of rels) {
+    assert.ok(existsSync(join(root, ...rel.split("/"))), `缺文件 ${rel}`);
+  }
+  const state = readJson(join(root, "specrune-install.json"));
+  assert.equal(state.protocol, 1);
+  assert.equal(typeof state.version, "string");
+  assert.deepEqual(
+    state.files.map((f) => f.path).sort(),
+    rels,
+    "状态文件没有登记全部安装文件",
+  );
+  for (const file of state.files) {
+    assert.match(file.sha256, /^[0-9a-f]{64}$/);
+  }
+  return state;
+}
+
+test("contentHash 对 CRLF 与 LF 给出同一哈希", () => {
+  assert.equal(contentHash("a\nb\n"), contentHash("a\r\nb\r\n"));
+});
+
+test("全新 global 安装：落插件、代理、命令与状态文件", () => {
+  const cfg = tempDir("specrune-oc-global-");
+  const result = installGlobal(["--dir", cfg]);
+  assert.equal(result.status, 0, result.stderr);
+  assertInstalled(cfg);
+  const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
+  assert.equal(plugin, pluginTemplate());
+});
+
+test("status --json 报告已安装文件为 ok", () => {
+  const cfg = tempDir("specrune-oc-status-");
+  assert.equal(installGlobal(["--dir", cfg]).status, 0);
+  const res = run(["status", "--json", "--dir", cfg]);
+  assert.equal(res.status, 0, res.stderr);
+  const payload = JSON.parse(res.stdout);
+  assert.equal(payload.scope, "global");
+  assert.equal(payload.installed, true);
+  assert.equal(payload.protocol, 1);
+  assert.deepEqual(payload.files.map((f) => f.path).sort(), expectedRels());
+  assert.ok(payload.files.every((f) => f.state === "ok"), JSON.stringify(payload.files));
+});
+
+test("project 安装与 uninstall 清空", () => {
+  const project = tempDir("specrune-oc-project-");
+  const install = run(["install", "--scope", "project", "--dir", project], { cwd: project });
+  assert.equal(install.status, 0, install.stderr);
+
+  for (const rel of expectedRels()) {
+    assert.ok(existsSync(join(project, ".opencode", ...rel.split("/"))), `缺项目文件 ${rel}`);
+  }
+  const statePath = join(project, ".specrune", ".state", "plugins", "opencode.json");
+  assert.ok(existsSync(statePath), "缺项目状态文件");
+
+  const uninstall = run(["uninstall", "--scope", "project", "--dir", project], { cwd: project });
+  assert.equal(uninstall.status, 0, uninstall.stderr);
+  for (const rel of expectedRels()) {
+    assert.ok(!existsSync(join(project, ".opencode", ...rel.split("/"))), `未删除 ${rel}`);
+  }
+  assert.ok(!existsSync(statePath), "状态文件未删除");
+  assert.ok(!existsSync(join(project, ".opencode")), ".opencode/ 空目录应被清理");
+  assert.ok(!existsSync(join(project, ".specrune", ".state")), ".specrune/.state 空目录应被清理");
+
+  const status = run(["status", "--json", "--scope", "project", "--dir", project], { cwd: project });
+  assert.equal(status.status, 0, status.stderr);
+  assert.equal(JSON.parse(status.stdout).installed, false);
+});
+
+test("--dry-run 只打印计划，不写盘", () => {
+  const cfg = tempDir("specrune-oc-dry-");
+  const res = run(["install", "--dry-run", "--dir", cfg]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /\[dry-run\]/);
+  assert.ok(!existsSync(join(cfg, "plugins")), "dry-run 不应创建 plugins/");
+  assert.ok(!existsSync(join(cfg, "specrune-install.json")), "dry-run 不应写状态文件");
+});
+
+function fakeBinary() {
+  const dir = tempDir("specrune-oc-bin-");
+  const bin = join(dir, process.platform === "win32" ? "specrune.exe" : "specrune");
+  writeFileSync(bin, "", "utf8");
+  return bin;
+}
+
+test("安装器把 SPECRUNE_BIN 指向的平台二进制注入插件", () => {
+  const cfg = tempDir("specrune-oc-inject-");
+  const bin = fakeBinary();
+  const res = installGlobal(["--dir", cfg], { env: { SPECRUNE_BIN: bin } });
+  assert.equal(res.status, 0, res.stderr);
+
+  const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
+  assert.ok(
+    plugin.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(bin)};`),
+    "插件里的占位符应被替换成解析到的绝对路径",
+  );
+  assert.ok(!plugin.includes("__SPECRUNE_BUNDLED_BIN__"), "注入后不应残留占位符");
+
+  // 状态文件记录的是注入后内容的哈希：二次安装必须判为「未变」而不是被当成用户改动。
+  const again = installGlobal(["--dir", cfg], { env: { SPECRUNE_BIN: bin } });
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, new RegExp(`未变 ${expectedRels().length}`));
+});
+
+test("找不到平台二进制时注入空串并告警", () => {
+  const root = tempDir("specrune-oc-nobin-");
+  // 复制到临时目录再跑：仓库源码若被本机 `npm i` 过，直接跑会解析到平台包，
+  // 这条「依赖缺失」用例就变成永远绿的空壳。
+  const pkgDir = join(root, "node_modules", "specrune-opencode");
+  copyPackage(pkgDir);
+  const cfg = join(root, "config");
+  const res = installFrom(pkgDir, ["--dir", cfg], { env: { SPECRUNE_BIN: "" } });
+  assert.equal(res.status, 0, res.stderr);
+
+  const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
+  assert.ok(plugin.includes('const BUNDLED_SPECRUNE = "";'), "未找到时应注入空串");
+  assert.ok(!plugin.includes("__SPECRUNE_BUNDLED_BIN__"), "占位符不应残留");
+  assert.match(res.stderr, /未找到本机平台的 specrune 二进制/);
+  assert.match(res.stderr, /npm i -g specrune-opencode/);
+  assert.match(res.stderr, /SPECRUNE_BIN/);
+});
+
+test("从依赖树解析平台包并注入二进制路径（npm 全局安装形态）", () => {
+  const root = tempDir("specrune-oc-npmlayout-");
+  // 复制出一个假的 npm 全局布局：node_modules/specrune-opencode + 同层平台包。
+  const pkgDir = join(root, "node_modules", "specrune-opencode");
+  copyPackage(pkgDir);
+
+  const platformPkg = `specrune-${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`;
+  const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
+  const bin = join(root, "node_modules", platformPkg, "bin", binName);
+  mkdirSync(dirname(bin), { recursive: true });
+  writeFileSync(bin, "", "utf8");
+  writeFileSync(
+    join(root, "node_modules", platformPkg, "package.json"),
+    JSON.stringify({ name: platformPkg, version: "0.0.0" }),
+    "utf8",
+  );
+
+  const cfg = join(root, "config");
+  const res = installFrom(pkgDir, ["--dir", cfg], { env: { SPECRUNE_BIN: "" } });
+  assert.equal(res.status, 0, res.stderr);
+
+  const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
+  assert.ok(
+    plugin.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(bin)};`),
+    `应从 node_modules/${platformPkg} 解析并注入路径`,
+  );
+});
+
+test("从 specrune 的嵌套依赖解析平台包（npm 版本冲突布局）", () => {
+  const root = tempDir("specrune-oc-nested-");
+  const pkgDir = join(root, "node_modules", "specrune-opencode");
+  copyPackage(pkgDir);
+
+  const platformPkg = `specrune-${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`;
+  const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
+  const specruneRoot = join(root, "node_modules", "specrune");
+  mkdirSync(specruneRoot, { recursive: true });
+  writeFileSync(
+    join(specruneRoot, "package.json"),
+    JSON.stringify({ name: "specrune", version: "0.8.3" }),
+    "utf8",
+  );
+  // npm 在同名平台包已占顶层时（版本不同）会把本次的平台包放在 specrune 自己的
+  // node_modules 下；只从 specrune-opencode 出发解析会漏掉这一档。
+  const bin = join(specruneRoot, "node_modules", platformPkg, "bin", binName);
+  mkdirSync(dirname(bin), { recursive: true });
+  writeFileSync(bin, "", "utf8");
+  writeFileSync(
+    join(specruneRoot, "node_modules", platformPkg, "package.json"),
+    JSON.stringify({ name: platformPkg, version: "0.8.3" }),
+    "utf8",
+  );
+
+  const cfg = join(root, "config");
+  const res = installFrom(pkgDir, ["--dir", cfg], { env: { SPECRUNE_BIN: "" } });
+  assert.equal(res.status, 0, res.stderr);
+
+  const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
+  assert.ok(
+    plugin.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(bin)};`),
+    `应从 specrune/node_modules/${platformPkg} 解析并注入路径`,
+  );
+});
+
+test("注入路径变化时按更新覆盖，不判成用户改动", () => {
+  const cfg = tempDir("specrune-oc-reinject-");
+  const first = fakeBinary();
+  const second = fakeBinary();
+
+  assert.equal(installGlobal(["--dir", cfg], { env: { SPECRUNE_BIN: first } }).status, 0);
+  const res = installGlobal(["--dir", cfg], { env: { SPECRUNE_BIN: second } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.doesNotMatch(res.stderr, /--force/, "注入路径变化是升级，不是用户改动");
+  assert.match(res.stdout, /更新 1 /);
+  assert.match(res.stdout, /未变 6 /);
+
+  const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
+  assert.ok(plugin.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(second)};`));
+});
+
+test("--dry-run 打印解析到的二进制路径但不写盘", () => {
+  const cfg = tempDir("specrune-oc-dry-bin-");
+  const bin = fakeBinary();
+  const res = run(["install", "--dry-run", "--dir", cfg], { env: { SPECRUNE_BIN: bin } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(res.stdout.includes(`[dry-run] specrune 二进制: ${bin}`), res.stdout);
+  assert.ok(!existsSync(join(cfg, "plugins")), "dry-run 不应创建 plugins/");
+  assert.ok(!existsSync(join(cfg, "specrune-install.json")), "dry-run 不应写状态文件");
+});
+
+test("plugin.ts 的定位链包含占位注入与 npm 平台包回退", () => {
+  const source = readFileSync(join(PKG_ROOT, "src", "plugin.ts"), "utf8");
+  assert.match(source, /const BUNDLED_SPECRUNE = "__SPECRUNE_BUNDLED_BIN__";/);
+  assert.match(source, /"specrune-windows-x64"/);
+  assert.match(source, /"specrune-linux-x64"/);
+
+  // 只在 locateSpecruneBinary 的函数体里断言顺序：文件顶部的注释与 findOnPath
+  // 定义会干扰全文 indexOf。
+  const body = source.slice(
+    source.indexOf("function locateSpecruneBinary"),
+    source.indexOf("function spawnSpecrune"),
+  );
+  const envAt = body.indexOf('process.env["SPECRUNE_BIN"]');
+  const bundledAt = body.indexOf("BUNDLED_SPECRUNE");
+  const npmAt = body.indexOf("findPlatformPackageBinary()");
+  const pathAt = body.indexOf("findOnPath(");
+  assert.ok(envAt >= 0 && bundledAt > envAt, "注入档必须排在 SPECRUNE_BIN 之后");
+  assert.ok(npmAt > bundledAt, "npm 平台包档必须排在注入档之后");
+  assert.ok(pathAt > npmAt, "PATH 回退必须排在最后");
+
+  // 占位符未被安装器替换时必须落到下一档，而不是把 "__SPECRUNE_..." 当路径 spawn。
+  assert.ok(
+    body.includes('BUNDLED_SPECRUNE.startsWith("__")'),
+    "未替换的占位符必须被显式忽略",
+  );
+  // .cmd / .bat 只能经 cmd.exe 拉起：SPECRUNE_BIN 与注入档都要按扩展名判定，
+  // 只给 PATH 档判 viaCmd 会让 Windows 上的 shim 直接 ENOENT/EINVAL。
+  assert.match(source, /function isCmdShim\(command: string\): boolean/, "缺少 shim 判定 helper");
+  assert.match(source, /\\\.\(\?:cmd\|bat\)\$\/i\.test\(command\)/, "shim 判定必须覆盖 .cmd 与 .bat");
+  assert.match(body, /viaCmd: isCmdShim\(fromEnv\)/, "SPECRUNE_BIN 指向 .cmd 时必须走 cmd.exe");
+  assert.match(body, /viaCmd: isCmdShim\(BUNDLED_SPECRUNE\)/, "注入路径为 shim 时也必须走 cmd.exe");
+});
+
+test("重复安装是幂等的：不重写、不漂移状态", () => {
+  const cfg = tempDir("specrune-oc-idem-");
+  assert.equal(installGlobal(["--dir", cfg]).status, 0);
+  const before = readJson(join(cfg, "specrune-install.json"));
+  const again = installGlobal(["--dir", cfg]);
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, new RegExp(`未变 ${expectedRels().length}`));
+  assert.deepEqual(readJson(join(cfg, "specrune-install.json")), before);
+});
+
+test("uninstall 保留用户改过的文件并告警；--force 才删", () => {
+  const cfg = tempDir("specrune-oc-keep-");
+  assert.equal(installGlobal(["--dir", cfg]).status, 0);
+  const plugin = join(cfg, "plugins", "specrune.ts");
+  writeFileSync(plugin, "// 用户改动\n", "utf8");
+
+  const keep = run(["uninstall", "--dir", cfg]);
+  assert.equal(keep.status, 0, keep.stderr);
+  assert.ok(existsSync(plugin), "改过的文件应保留");
+  assert.match(keep.stderr, /未删除/);
+  assert.ok(!existsSync(join(cfg, "specrune-install.json")), "状态文件应删除");
+
+  const forced = run(["uninstall", "--force", "--dir", cfg]);
+  assert.equal(forced.status, 0, forced.stderr);
+  assert.ok(!existsSync(plugin), "--force 应删除改过的文件");
+});
+
+test("install 默认保留改过的文件，--force 才覆盖", () => {
+  const cfg = tempDir("specrune-oc-force-");
+  assert.equal(installGlobal(["--dir", cfg]).status, 0);
+  const plugin = join(cfg, "plugins", "specrune.ts");
+  writeFileSync(plugin, "// 用户改动\n", "utf8");
+
+  const keep = installGlobal(["--dir", cfg]);
+  assert.equal(keep.status, 0, keep.stderr);
+  assert.equal(readFileSync(plugin, "utf8"), "// 用户改动\n", "未加 --force 不应覆盖");
+  assert.match(keep.stderr, /--force/);
+
+  const forced = installGlobal(["--dir", cfg, "--force"]);
+  assert.equal(forced.status, 0, forced.stderr);
+  assert.equal(
+    readFileSync(plugin, "utf8"),
+    pluginTemplate(),
+    "--force 应覆盖为用户改动前的模板",
+  );
+});
+
+test("uninstall 无状态时只删与当前模板一致的文件", () => {
+  const cfg = tempDir("specrune-oc-nostate-");
+  assert.equal(installGlobal(["--dir", cfg]).status, 0);
+  const plugin = join(cfg, "plugins", "specrune.ts");
+  writeFileSync(plugin, "// 用户改动\n", "utf8");
+  unlinkSync(join(cfg, "specrune-install.json"));
+
+  const res = run(["uninstall", "--dir", cfg]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(existsSync(plugin), "无状态时改过的文件应保留");
+  assert.match(res.stderr, /未删除/);
+  assert.ok(
+    !existsSync(join(cfg, "agents", "specrune-check.md")),
+    "无状态时与模板一致的文件应删除",
+  );
+});
+
+test("uninstall 清理损坏的状态文件", () => {
+  const cfg = tempDir("specrune-oc-badstate-");
+  assert.equal(installGlobal(["--dir", cfg]).status, 0);
+  const statePath = join(cfg, "specrune-install.json");
+  writeFileSync(statePath, "{ not json", "utf8");
+
+  const res = run(["uninstall", "--dir", cfg]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /按无状态处理/);
+  assert.ok(!existsSync(statePath), "损坏的状态文件应被删除");
+});
+
+test("global 安装后检测到项目级同名插件会提示手工删除", () => {
+  const project = tempDir("specrune-oc-dup-");
+  const cfg = tempDir("specrune-oc-dup-cfg-");
+  mkdirSync(join(project, ".specrune"), { recursive: true });
+  mkdirSync(join(project, ".opencode", "plugins"), { recursive: true });
+  writeFileSync(join(project, ".opencode", "plugins", "specrune.ts"), "// legacy\n", "utf8");
+
+  const res = installGlobal(["--dir", cfg], { cwd: project });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /手工删除/);
+});
+
+test("用法错误退出码为 2", () => {
+  assert.equal(run(["bogus"]).status, 2);
+  assert.equal(run(["install", "--scope", "nope"]).status, 2);
+});
+
+test("status 无状态时 installed=false", () => {
+  const cfg = tempDir("specrune-oc-empty-");
+  const res = run(["status", "--json", "--dir", cfg]);
+  assert.equal(res.status, 0, res.stderr);
+  const payload = JSON.parse(res.stdout);
+  assert.equal(payload.installed, false);
+  assert.deepEqual(payload.files, []);
+});

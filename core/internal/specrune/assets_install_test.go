@@ -1,14 +1,11 @@
 package specrune
 
 import (
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"specrune/internal/specrune/assets"
-	"specrune/internal/specrune/piplatform"
 )
 
 // =============================================================================
@@ -17,12 +14,9 @@ import (
 
 // TestAssetsAreNonEmpty 防「内容没落盘但安装器默默成功」。
 //
-// assets 包的读取失败会 panic，但 Skills()/Commands() 返回空切片是完全
+// assets 包的读取失败会 panic，但 Skills() 返回空切片是完全
 // 静默的：embed 指令与目录结构对不上时，init 会愉快地什么都不装。
 func TestAssetsAreNonEmpty(t *testing.T) {
-	if len(assets.Commands()) == 0 {
-		t.Fatal("assets.Commands() 为空")
-	}
 	if len(assets.Skills()) == 0 {
 		t.Fatal("assets.Skills() 为空")
 	}
@@ -106,155 +100,11 @@ func TestSkillFrontmatterIsHostLoadable(t *testing.T) {
 	}
 }
 
-// TestInstallPiLandsSharedAssets 校验 Pi 侧三类新落位。
-func TestInstallPiLandsSharedAssets(t *testing.T) {
-	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "pi"}); err != nil {
-		t.Fatalf("初始化失败: %v", err)
-	}
-
-	// skills 落共享根，不落 .pi/skills。
-	for _, s := range assets.Skills() {
-		rel := SharedSkillDir + "/" + s.Name + "/" + s.Rel
-		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
-		if err != nil {
-			t.Fatalf("技能文件未落盘 %s: %v", rel, err)
-		}
-		if string(raw) != s.Content {
-			t.Fatalf("%s 内容应与内嵌资产一致", rel)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(root, ".pi/skills")); !os.IsNotExist(err) {
-		t.Fatal(".pi/skills 不应再被创建")
-	}
-
-	// commands 落 .pi/prompts/ 且带 specrune- 前缀。
-	for _, c := range assets.Commands() {
-		rel := piplatform.CommandDir + "/specrune-" + c.Name + ".md"
-		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
-			t.Fatalf("命令未落盘 %s: %v", rel, err)
-		}
-	}
-
-	// settings.json 挂 prompts。
-	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(piplatform.SettingsPath)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("settings.json 不是合法 JSON: %v", err)
-	}
-	arr, _ := doc["prompts"].([]any)
-	found := false
-	for _, v := range arr {
-		if s, ok := v.(string); ok && s == "./prompts" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("settings.json 应挂载 ./prompts，实际 %v", doc["prompts"])
-	}
-}
-
-// TestMergePiSettingsPromptsIdempotent 覆盖 prompts 挂载的三种缺口。
-func TestMergePiSettingsPromptsIdempotent(t *testing.T) {
-	writeSettings := func(content string) string {
-		t.Helper()
-		root := t.TempDir()
-		abs := filepath.Join(root, filepath.FromSlash(piplatform.SettingsPath))
-		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return root
-	}
-	promptsOf := func(t *testing.T, root string) ([]any, map[string]any) {
-		t.Helper()
-		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(piplatform.SettingsPath)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var doc map[string]any
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			t.Fatal(err)
-		}
-		arr, _ := doc["prompts"].([]any)
-		return arr, doc
-	}
-
-	t.Run("两个挂载都齐时跳过", func(t *testing.T) {
-		root := writeSettings(`{"extensions":["./extensions/specrune/index.ts"],"prompts":["./prompts"],"mine":1}`)
-		_, action, _, err := mergePiSettings(root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if action != "skipped" {
-			t.Fatalf("action = %s, want skipped", action)
-		}
-	})
-
-	t.Run("缺 prompts 时补挂并保留用户键", func(t *testing.T) {
-		root := writeSettings(`{"extensions":["./extensions/specrune/index.ts"],"mine":1}`)
-		_, action, _, err := mergePiSettings(root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if action != "updated" {
-			t.Fatalf("action = %s, want updated", action)
-		}
-		prompts, doc := promptsOf(t, root)
-		if len(prompts) != 1 || prompts[0] != "./prompts" {
-			t.Fatalf("prompts = %v", prompts)
-		}
-		if doc["mine"].(float64) != 1 {
-			t.Fatal("用户键丢失")
-		}
-		// 再跑一次必须幂等。
-		_, action, _, err = mergePiSettings(root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if action != "skipped" {
-			t.Fatalf("二次合并 action = %s, want skipped", action)
-		}
-	})
-
-	t.Run("prompts 不是数组时不动文件", func(t *testing.T) {
-		root := writeSettings(`{"extensions":["./extensions/specrune/index.ts"],"prompts":"mine"}`)
-		_, action, note, err := mergePiSettings(root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if action != "skipped" || note == "" {
-			t.Fatalf("action/note = %q/%q，期望 skipped 且带指引", action, note)
-		}
-		raw, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(piplatform.SettingsPath)))
-		if !strings.Contains(string(raw), `"prompts":"mine"`) && !strings.Contains(string(raw), `"prompts": "mine"`) {
-			t.Fatalf("文件被改动: %s", raw)
-		}
-	})
-}
-
 // =============================================================================
 // 受管路径归属
 // =============================================================================
 
-func TestPlatformOfTemplateSharedAndNewPaths(t *testing.T) {
-	cases := map[string]string{
-		".agents/skills/specrune-review/SKILL.md":  PlatformShared,
-		".pi/prompts/specrune-start.md":            "pi",
-		".opencode/skills/specrune-check/SKILL.md": "opencode",
-		".opencode/commands/specrune/start.md":     "opencode",
-		".opencode/agents/specrune-check.md":       "opencode",
-	}
-	for p, want := range cases {
-		if got := PlatformOfTemplate(p); got != want {
-			t.Errorf("PlatformOfTemplate(%q) = %q, want %q", p, got, want)
-		}
-	}
+func TestCoreManagedPaths(t *testing.T) {
 	// 共享技能根必须整体受管：否则 CleanupEmptyDirs 会把 `.agents` 从
 	// 用户的编辑器里删掉。
 	if !IsManagedPath(".agents/skills/x/SKILL.md") {
@@ -263,34 +113,29 @@ func TestPlatformOfTemplateSharedAndNewPaths(t *testing.T) {
 	if !IsManagedRootDir(".agents") {
 		t.Error(".agents 是受管根，不可删")
 	}
+	// 平台配置目录已不归 CLI 管：它们是插件安装器的领地。
+	for _, p := range []string{".pi/agents/x.md", ".opencode/plugins/x.ts", ".claude/settings.json", ".codex/hooks.json", ".dsh/plugin.js"} {
+		if IsManagedPath(p) {
+			t.Errorf("%s 不再属于 CLI 受管面", p)
+		}
+	}
 }
 
-// TestPlatformTemplatesCoverInstallOutputs 是「模板表 = 安装产物」的双向核对：
-// 漂移会让 uninstall 漏删（模板里没有）或 update 误判（清单里有但没人认领）。
-func TestPlatformTemplatesCoverInstallOutputs(t *testing.T) {
-	tpl := PlatformTemplates()
-
-	// 共享技能：只登记共享根一处落位。
+// TestUpdateTemplateSetCoversCoreAssets 是「模板集合 = 核心安装产物」的核对：
+// 共享技能必须全部在集合里，且集合不得再含任何平台安装落位。
+func TestUpdateTemplateSetCoversCoreAssets(t *testing.T) {
+	set := UpdateTemplateSet(t.TempDir())
 	for _, s := range assets.Skills() {
 		p := SharedSkillDir + "/" + s.Name + "/" + s.Rel
-		if tpl[p] != s.Content {
-			t.Errorf("模板表缺少或内容不符 %s", p)
+		if set[p] != s.Content {
+			t.Errorf("模板集合缺少或内容不符 %s", p)
 		}
 	}
-	for _, c := range assets.Commands() {
-		p := piplatform.CommandDir + "/specrune-" + c.Name + ".md"
-		if tpl[p] != c.Content {
-			t.Errorf("模板表缺少或内容不符 %s", p)
-		}
-	}
-	// 模板表里不该再有旧落位；`.opencode/skills` 尤其危险——它优先级高于共享
-	// 根，残留模板会让 update 继续往那边写副本、压过共享根的新内容。
-	for p := range tpl {
-		if strings.HasPrefix(p, ".pi/skills/") {
-			t.Errorf("模板表残留旧落位 %s", p)
-		}
-		if strings.HasPrefix(p, ".opencode/skills/") {
-			t.Errorf("模板表不应再登记 .opencode/skills 落位 %s", p)
+	for p := range set {
+		for _, dir := range []string{".pi/", ".opencode/", ".claude/", ".codex/", ".dsh/"} {
+			if strings.HasPrefix(p, dir) {
+				t.Errorf("模板集合残留平台落位 %s", p)
+			}
 		}
 	}
 }
@@ -402,7 +247,7 @@ func TestPruneKeepsMigrationDirKeys(t *testing.T) {
 		t.Fatal("未被认领的运行时数据仍应剪掉")
 	}
 	// 迁移分类依据同一个清单：保留下来的键必须让目录迁移被 Auto 而非 Skip。
-	templates := PlatformTemplates()
+	templates := UpdateTemplateSet(dir)
 	classified := ClassifyMigrations(AllMigrations(), dir, hashes, templates)
 	for _, m := range classified.Skip {
 		if m.From == ".pi/skills" {

@@ -16,7 +16,9 @@ import (
 
 func TestCodexHookSessionAndTurn(t *testing.T) {
 	app, root := newInitApp(t)
-	if err := app.cmdInit([]string{"--codex"}); err != nil {
+	// CLI 的 --codex 已弃用；测试要的是「已配置 Codex 的项目」，直接走
+	// InitProject 的显式平台列表（旧行为保留到 P5）。
+	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	key := specrune.ResolveContextKeyFull(specrune.ResolveOptions{
@@ -236,7 +238,7 @@ func TestCodexHookDeliveryMetadata(t *testing.T) {
 
 func TestCodexHookStaleTaskLabel(t *testing.T) {
 	app, root := newInitApp(t)
-	if err := app.cmdInit([]string{"--codex"}); err != nil {
+	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.cmdTask([]string{"start", specrune.BootstrapTaskName, "--allow-empty-context", "--context-key", "codex_parent"}); err != nil {
@@ -268,7 +270,7 @@ func TestCodexHookStaleTaskLabel(t *testing.T) {
 
 func TestCodexHookSessionIsolationAndLightweightEvents(t *testing.T) {
 	app, root := newInitApp(t)
-	if err := app.cmdInit([]string{"--codex"}); err != nil {
+	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(specrune.EnvContextID, "unrelated-session")

@@ -31,15 +31,15 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 
 | 变量 | 读取点 | 分类 | 继承语义与备注 |
 |---|---|---|---|
-| `SPECRUNE_REPO` | `internal/cli/cli.go`、`.opencode/plugins/specrune.ts` | strip-in-test | 仓库根覆盖，优先级高于向上查找。097f3ef 事故源；`main_test.go` TestMain 剥离 + 哨兵测试 |
+| `SPECRUNE_REPO` | `internal/cli/cli.go`、`plugins/opencode/src/plugin.ts` | strip-in-test | 仓库根覆盖，优先级高于向上查找。097f3ef 事故源；`main_test.go` TestMain 剥离 + 哨兵测试 |
 | `SPECRUNE_ALLOW_HOMEDIR` | `internal/cli/lifecycle.go` | strip-in-test | 解锁家目录写入的旁路开关，泄漏进测试会放大破坏半径 |
 | `SPECRUNE_ALLOW_DIRTY_UNINSTALL` | `internal/cli/lifecycle.go` | strip-in-test | 解锁 `--yes` 脏卸载的旁路开关 |
 | `SPECRUNE_DEVELOPER` | `internal/specrune/paths.go` 常量，`internal/cli/misc.go` 读取 | propagate | 开发者身份覆盖（优先于 `.developer` 文件；常量间接读取，定向守护） |
 | `SPECRUNE_CONTEXT_ID` | `internal/specrune/paths.go` 常量，`internal/cli/session.go` 读取 | propagate | 显式会话覆盖；扩展逐命令注入（req:cli-contract#env-extension-side-notes），Claude 事件桥经 CLAUDE_ENV_FILE 导出；优先于原生变量（req:subagents#codex-session-injection），子代理继承后供 parentSession 检测 |
 | `SPECRUNE_PLATFORM` | `internal/specrune/platform.go` | propagate | 平台检测覆盖（优先于 `*_PROJECT_DIR` 探测）；会话身份一致性依赖它跨进程透传 |
 | `SPECRUNE_LAUNCHER` | `internal/specrune/installchannel.go` | propagate | npm 启动器注入的安装渠道信号（`npm/cli/lib/launcher.js`，req:backend/npm-distribution#launcher-contract）：`upgrade` / `init` / `doctor` 据此识别 npm 安装；显式信号优先，`/node_modules/` 路径兜底 |
-| `SPECRUNE_BIN` | `.pi/extensions/specrune/index.ts`、`.opencode/plugins/specrune.ts` | ts-side | 两个平台的扩展/插件定位 CLI 二进制（开发期覆盖）；两个宿主都用它拉起 `hook-serve` 子进程（每次调用现开进程，req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache）——唯一的二进制定位入口 |
-| `SPECRUNE_PLUGIN_DEBUG` | `.opencode/plugins/specrune.ts` | ts-side | `=1` 时把桥的启动/注入关键节点打到宿主 stderr——插件唯一的观测口 |
+| `SPECRUNE_BIN` | `plugins/pi/src/extension.ts`、`plugins/opencode/src/plugin.ts` | ts-side | 两个平台的扩展/插件定位 CLI 二进制（开发期覆盖）；两个宿主都用它拉起 `hook-serve` 子进程（每次调用现开进程，req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache）——唯一的二进制定位入口 |
+| `SPECRUNE_PLUGIN_DEBUG` | `plugins/opencode/src/plugin.ts` | ts-side | `=1` 时把桥的启动/注入关键节点打到宿主 stderr——插件唯一的观测口 |
 
 #### 宿主原生与测试专用
 
@@ -52,7 +52,6 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 | `MEM_UTF8_CORPUS` | `internal/mem/utf8lossy_test.go` | test-only | UTF-8 对拍语料路径，未设置则跳过 |
 | `GITHUB_TOKEN` / `GH_TOKEN` | `internal/cli/upgrade.go` | propagate | `upgrade` 的可选 GitHub 令牌（req:cli-commands#upgrade-behavior-contract）：`GITHUB_TOKEN` 优先，`GH_TOKEN` 兼容 gh CLI 约定；私有仓阶段必需（req:cli-commands#upgrade-known-limits），泄漏进测试无副作用（upgrade 测试直接注入 deps，不读真环境） |
 | `*_PROJECT_DIR`（`PI_`/`ZCODE_`/`CURSOR_`/`CODEBUDDY_`/`FACTORY_`/`GEMINI_`/`QODER_`/`KIRO_`/`COPILOT_`/`TRAE_`/`OPENCODE_`/`GROK_`/`KIMI_CODE_`/`CLAUDE_`） | `internal/specrune/platform.go` `platformProjectEnv` | host-native | 各宿主声明项目根的原生变量，常量间接读取（定向守护钉住 `PI_PROJECT_DIR` / `CLAUDE_PROJECT_DIR`）；表序敏感：`CLAUDE_PROJECT_DIR` 被多家宿主当兼容别名，必须最后检查 |
-| `DSH_PROFILE` | `internal/specrune/dshplatform_install.go` | host-native | DSH 桌面宿主自己导出的 profile 名（`specrune init --dsh` 定位 `~/.dsh/profiles/<profile>/cordis.patch.yml`），未设默认 `desktop` |
 | `HOME` / `APPDATA` / `XDG_DATA_HOME` | `internal/mem` | host-native | 平台数据目录定位 |
 | `OPENCODE_DB` / `DEVIN_DB_PATH` / `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` | `internal/mem` | host-native | 第三方会话库定位 |
 
@@ -88,7 +87,7 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
    出现契约表之外的变量名即失败，报错指引先补表再新增读取；
 2. 定向内容检查常量间接读取点（`SPECRUNE_DEVELOPER` / `SPECRUNE_CONTEXT_ID` 等），
    防止常量改名后静默逃出契约；
-3. 扫描两份内嵌 TS 资产（`piplatform/extension.ts` / `ocplatform/plugin.ts`）的
+3. 扫描两份插件 TS 资产（`plugins/pi/src/extension.ts` / `plugins/opencode/src/plugin.ts`）的
    `process.env` 读取，项目自有前缀（`SPECRUNE_` / `SPEC_RUNE_`，后者是防错名写法）
    必须登记在 req:cli-contract#env-contract-table；宿主 OS 变量不在此列。
 

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,31 +72,6 @@ func TestUpdateIsIdempotent(t *testing.T) {
 	_ = root
 }
 
-func TestCodexUpdateKeepsExistingUserHooks(t *testing.T) {
-	root := t.TempDir()
-	hooks := filepath.Join(root, ".codex", "hooks.json")
-	if err := os.MkdirAll(filepath.Dir(hooks), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(hooks, []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"my-hook"}]}]}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice", Platforms: []string{"codex"}}); err != nil {
-		t.Fatal(err)
-	}
-	app := &App{Version: specrune.ScaffoldVersion, Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
-	if err := app.cmdUpdate([]string{"--yes"}); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(hooks)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), "my-hook") || !strings.Contains(string(raw), "specrune codex-hook") {
-		t.Fatalf("update 删除了用户 Hook 或 SpecRune Hook: %s", raw)
-	}
-}
-
 func TestUpdateDetectsUserModification(t *testing.T) {
 	root, app := initProject(t)
 	wf := filepath.Join(root, ".specrune", "workflow.md")
@@ -123,7 +99,8 @@ func TestUpdateDetectsUserModification(t *testing.T) {
 
 func TestUpdateRespectsUserDeletion(t *testing.T) {
 	root, app := initProject(t)
-	if err := os.Remove(filepath.Join(root, ".pi", "agents", "specrune-check.md")); err != nil {
+	rel := filepath.Join(".agents", "skills", "specrune-review", "SKILL.md")
+	if err := os.Remove(filepath.Join(root, rel)); err != nil {
 		t.Fatal(err)
 	}
 	var out strings.Builder
@@ -134,7 +111,7 @@ func TestUpdateRespectsUserDeletion(t *testing.T) {
 	if !strings.Contains(out.String(), "被你删除") {
 		t.Fatalf("用户删除的文件应被识别为删除:\n%s", out.String())
 	}
-	if _, err := os.Stat(filepath.Join(root, ".pi", "agents", "specrune-check.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, rel)); !os.IsNotExist(err) {
 		t.Fatal("用户删掉的文件不该被重建")
 	}
 }
@@ -194,14 +171,17 @@ func TestUninstallRemovesEverythingManaged(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".specrune")); !os.IsNotExist(err) {
 		t.Fatal(".specrune/ 必须被移除")
 	}
-	if _, err := os.Stat(filepath.Join(root, ".pi")); !os.IsNotExist(err) {
-		t.Fatal(".pi/ 里的受管文件删完之后目录也应被清理")
+	if _, err := os.Stat(filepath.Join(root, ".agents", "skills")); !os.IsNotExist(err) {
+		t.Fatal(".agents/skills 里的受管文件删完之后目录也应被清理")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".agents")); err != nil {
+		t.Fatal(".agents 是受管根，即使为空也不能删")
 	}
 }
 
-func TestUninstallRemovesOpencodePlugin(t *testing.T) {
+func TestUninstallRemovesSharedSkills(t *testing.T) {
 	root := t.TempDir()
-	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice", Platform: "opencode"}); err != nil {
+	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
 		t.Fatalf("初始化失败: %v", err)
 	}
 	app := &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
@@ -209,11 +189,11 @@ func TestUninstallRemovesOpencodePlugin(t *testing.T) {
 	if err := app.cmdUninstall([]string{"--yes"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".opencode")); !os.IsNotExist(err) {
-		t.Fatal(".opencode/ 里的插件删完之后目录也应被清理")
+	if _, err := os.Stat(filepath.Join(root, ".agents", "skills")); !os.IsNotExist(err) {
+		t.Fatal(".agents/skills 里的共享技能删完之后目录也应被清理")
 	}
-	if _, err := os.Stat(filepath.Join(root, ".agents")); !os.IsNotExist(err) {
-		t.Fatal(".agents/ 里的共享技能删完之后目录也应被清理")
+	if _, err := os.Stat(filepath.Join(root, ".agents")); err != nil {
+		t.Fatal(".agents 是受管根，即使为空也不能删")
 	}
 }
 
@@ -249,8 +229,8 @@ func TestAblateRestoreRoundTrip(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ".specrune")); !os.IsNotExist(err) {
 		t.Fatal("ablate 之后 .specrune/ 应不存在")
 	}
-	if _, err := os.Stat(filepath.Join(root, ".pi")); !os.IsNotExist(err) {
-		t.Fatal("ablate 之后 .pi/ 应不存在")
+	if _, err := os.Stat(filepath.Join(root, ".agents", "skills")); !os.IsNotExist(err) {
+		t.Fatal("ablate 之后 .agents/skills 应不存在")
 	}
 
 	// restore
@@ -264,8 +244,8 @@ func TestAblateRestoreRoundTrip(t *testing.T) {
 	if string(got) != secret {
 		t.Fatalf("用户数据未精确还原: %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".pi", "agents")); err != nil {
-		t.Fatalf("受管平台资产应被还原: %v", err)
+	if _, err := os.Stat(filepath.Join(root, ".agents", "skills")); err != nil {
+		t.Fatalf("受管共享技能应被还原: %v", err)
 	}
 	if _, err := os.Stat(specrune.HashesPath(root)); err != nil {
 		t.Fatalf("清单应被还原: %v", err)
@@ -349,34 +329,55 @@ func TestHomedirGuard(t *testing.T) {
 	}
 }
 
-func TestCodexUpdateDoesNotClaimSkippedHooks(t *testing.T) {
-	for _, content := range []string{`{broken`, `{"hooks":"wrong"}`, `{"hooks":{"SessionStart":"wrong"}}`} {
-		t.Run(content, func(t *testing.T) {
-			root := t.TempDir()
-			path := filepath.Join(root, ".codex", "hooks.json")
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice", Platforms: []string{"codex"}}); err != nil {
-				t.Fatal(err)
-			}
-			app := &App{Version: specrune.ScaffoldVersion, Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
-			if err := app.cmdUpdate([]string{"--yes"}); err != nil {
-				t.Fatal(err)
-			}
-			if specrune.LoadHashes(root)[".codex/hooks.json"] != "" {
-				t.Fatal("update 认领了跳过的用户配置")
-			}
-			raw, err := os.ReadFile(path)
-			if err != nil || string(raw) != content {
-				t.Fatalf("用户配置改变: %s %v", raw, err)
-			}
-			if _, err := specrune.BuildManagedRemovalPlan(root, specrune.LoadHashes(root), specrune.BuildManagedRemovalPlanOptions{StrictPaths: true}); err != nil {
-				t.Fatal(err)
-			}
-		})
+// TestUpdateLeavesLegacyPlatformFilesAlone：旧项目清单里残留平台键时，update
+// 只把「追不到当前分发来源」的键当孤儿剪掉，磁盘文件一字不动。平台安装层已迁
+// 到 plugins/，CLI 不再认领、改写或删除这些路径——把它们带走才是回归。
+func TestUpdateLeavesLegacyPlatformFilesAlone(t *testing.T) {
+	files := map[string]string{
+		".codex/hooks.json":             `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"my-hook"}]}]}}`,
+		".pi/settings.json":             `{"extensions":["./extensions/mine.ts"],"model":"opus"}`,
+		".opencode/plugins/specrune.ts": "old plugin copy\n",
+	}
+	root := t.TempDir()
+	legacy := specrune.TemplateHashes{}
+	for rel, content := range files {
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		legacy[rel] = specrune.ComputeHash(content)
+	}
+	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟旧 CLI 装过项目级插件的项目：清单里有平台条目。
+	hashes := specrune.LoadHashes(root)
+	maps.Copy(hashes, legacy)
+	if err := specrune.SaveHashes(root, hashes); err != nil {
+		t.Fatal(err)
+	}
+
+	app := &App{Version: specrune.ScaffoldVersion, Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
+	if err := app.cmdUpdate([]string{"--yes"}); err != nil {
+		t.Fatalf("update 不应因旧平台键失败: %v", err)
+	}
+
+	for rel, want := range files {
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil || string(raw) != want {
+			t.Fatalf("update 改动了旧平台文件 %s: %q %v", rel, raw, err)
+		}
+	}
+	after := specrune.LoadHashes(root)
+	for rel := range files {
+		if after[rel] != "" {
+			t.Errorf("update 仍把旧平台路径 %s 当受管资产（它会变成 uninstall 的 unlink 授权）", rel)
+		}
+	}
+	if _, err := specrune.BuildManagedRemovalPlan(root, after, specrune.BuildManagedRemovalPlanOptions{StrictPaths: true}); err != nil {
+		t.Fatalf("清理后的清单应能生成严格删除计划: %v", err)
 	}
 }

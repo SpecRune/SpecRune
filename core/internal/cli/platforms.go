@@ -8,25 +8,24 @@ import (
 	"specrune/internal/specrune"
 )
 
-// cmdPlatforms 实现 `specrune platforms`：列出当前项目已配置（已装配）的平台。
+// cmdPlatforms 实现 `specrune platforms`：报告运行时探测到的宿主身份。
 //
-// 判据与 `update` / `uninstall` 完全一致——「清单里有该平台模板条目」才算
-// 配置过，而不是「.pi/ 目录存在」。否则用户自己的 Pi 配置会被误判成本工具
-// 装的，进而被 update 铺模板、被 uninstall 删掉。
+// 平台安装层已迁到 plugins/，CLI 只认运行时身份（`DetectPlatform`：环境变量
+// 与可执行路径）。它不列安装器、也不预测「装了哪些平台」——那是插件安装器
+// 的职责。
 func (a *App) cmdPlatforms(args []string) error {
 	fs := flag.NewFlagSet("platforms", flag.ContinueOnError)
 	jsonFlag := fs.Bool("json", false, "以机器可读的 JSON 输出")
-	repo := fs.String("repo", "", "指定仓库根（默认从当前目录向上寻找）")
 	if err := a.parseFlagSet(fs, args); err != nil {
 		return err
 	}
 
-	// 走统一仓库根解析，而非 a.Cwd：从子目录运行或传 --repo 时旧写法会读错项目。
-	infos := specrune.ConfiguredPlatformInfos(a.repoRootFrom(*repo))
+	host := specrune.DetectPlatform()
 	if *jsonFlag {
 		out := struct {
-			Platforms []specrune.PlatformInfo `json:"platforms"`
-		}{Platforms: infos}
+			Platform string `json:"platform"`
+			Detected bool   `json:"detected"`
+		}{Platform: host, Detected: host != ""}
 		data, err := json.MarshalIndent(out, "", "  ")
 		if err != nil {
 			return err
@@ -35,13 +34,10 @@ func (a *App) cmdPlatforms(args []string) error {
 		return nil
 	}
 
-	if len(infos) == 0 {
-		fmt.Fprintln(a.Stdout, "当前项目未配置任何平台。")
+	if host == "" {
+		fmt.Fprintln(a.Stdout, "检测到的宿主: 未知（SPECRUNE_PLATFORM 与各 *_PROJECT_DIR 均未命中）")
 		return nil
 	}
-	fmt.Fprintln(a.Stdout, "已配置平台：")
-	for _, p := range infos {
-		fmt.Fprintf(a.Stdout, "  %s (%s) — %s\n", p.DisplayName, p.ID, p.ConfigDir)
-	}
+	fmt.Fprintf(a.Stdout, "检测到的宿主: %s\n", host)
 	return nil
 }

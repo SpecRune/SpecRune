@@ -1,7 +1,6 @@
 package specrune
 
 import (
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -13,14 +12,12 @@ import (
 
 // managedremoval.go 是 uninstall / ablate 共用的「所有权感知删除规划器」。
 //
-// 清单（`.template-hashes.json`）是唯一的删除依据：清单外的文件一律不碰。清单内的文件分两类：
+// 平台安装层已迁到 `plugins/`，CLI 只剩核心资产：清单（`.template-hashes.json`）
+// 里的每一条都是一个纯自有文件（`.specrune/` 脚手架或 `.agents/skills`
+// 技能），删除即 unlink。清单外的文件一律不碰。
 //
-//	A. 不透明内容文件（.md / .ts / .py …）→ 直接 unlink。
-//	B. 结构化配置文件（`.pi/settings.json`、`.claude/settings.json`、`.codex/hooks.json`）→ 交给擦除器，
-//	   只剥掉本工具写进去的字段，用户自己加的邻居字段留着。擦完整个对象空了才降级成删除。
-//
-// 用户是否改过不影响删除决定：`.specrune/` 整体会被移除，留下一堆半删除的平台文件只会让项目
-// 处于一种既装了又没装的中间态。
+// 用户是否改过不影响删除决定：`.specrune/` 整体会被移除，留下半删除的受管
+// 文件只会让项目处于一种既装了又没装的中间态。
 
 // ValidateManagedRelativePath 校验一个清单键。
 //
@@ -115,155 +112,8 @@ func withinPath(candidate, root string) bool {
 }
 
 // =============================================================================
-// 擦除器
-// =============================================================================
-
-// ScrubResult 是一次擦除的结果。
-type ScrubResult struct {
-	// Content 是应当写回的正文。
-	Content string
-	// FullyEmpty 为真表示剥掉本工具的内容后什么都不剩，调用方应删掉文件。
-	FullyEmpty bool
-}
-
-// 本工具写进 `.pi/settings.json` 的值。与 piplatform.ExtensionMount / SettingsJSON 保持一致；
-// 这里重复声明而不是引用，是因为擦除器必须认历史上可能写出去过的字面量——常量改了之后，
-// 老项目里那条旧值仍然要能被擦掉。
-const (
-	piSpecruneExtension = "./extensions/specrune/index.ts"
-	piSpecruneSkills    = "./skills"
-	piSpecrunePrompts   = "./prompts"
-	piSubagentsPackage  = "npm:pi-subagents"
-)
-
-// ScrubPiSettings 擦除 `.pi/settings.json`。
-//
-// 剥掉 enableSkillCommands、extensions / skills / prompts 三个数组里属于我们的那一条、以及
-// packages 里 npm:pi-subagents 的隔离覆盖。数组空了就整个键删掉；对象空了返回 FullyEmpty。
-// 用户的其它键一律保留。
-func ScrubPiSettings(content string) ScrubResult {
-	var root map[string]any
-	if json.Unmarshal([]byte(content), &root) != nil || root == nil {
-		// 解析不了就原样返回、不标空：不知道里面有什么时，写任何东西都可能丢配置。
-		return ScrubResult{Content: content, FullyEmpty: false}
-	}
-
-	delete(root, "enableSkillCommands")
-
-	for key, target := range map[string]string{
-		"extensions": piSpecruneExtension,
-		"skills":     piSpecruneSkills,
-		"prompts":    piSpecrunePrompts,
-	} {
-		arr, ok := root[key].([]any)
-		if !ok {
-			continue
-		}
-		filtered := make([]any, 0, len(arr))
-		for _, v := range arr {
-			if s, isStr := v.(string); isStr && s == target {
-				continue
-			}
-			filtered = append(filtered, v)
-		}
-		if len(filtered) == 0 {
-			delete(root, key)
-		} else {
-			root[key] = filtered
-		}
-	}
-
-	if arr, ok := root["packages"].([]any); ok {
-		filtered := make([]any, 0, len(arr))
-		for _, entry := range arr {
-			if obj, isObj := entry.(map[string]any); isObj {
-				if src, _ := obj["source"].(string); src == piSubagentsPackage {
-					continue
-				}
-			} else if s, isStr := entry.(string); isStr && s == piSubagentsPackage {
-				continue
-			}
-			filtered = append(filtered, entry)
-		}
-		if len(filtered) == 0 {
-			delete(root, "packages")
-		} else {
-			root["packages"] = filtered
-		}
-	}
-
-	return finishScrub(root)
-}
-
-// ScrubCodexHooks removes only SpecRune commands from a shared hooks file.
-func ScrubCodexHooks(content string) ScrubResult {
-	var root map[string]any
-	if json.Unmarshal([]byte(content), &root) != nil || root == nil {
-		return ScrubResult{Content: content}
-	}
-	if hooks, ok := root["hooks"].(map[string]any); ok {
-		for event, value := range hooks {
-			groups, ok := value.([]any)
-			if !ok {
-				continue
-			}
-			kept := make([]any, 0, len(groups))
-			for _, group := range groups {
-				if remaining := withoutSpecRuneCodexCommands(group); remaining != nil || !isSpecRuneCodexHook(group) {
-					kept = append(kept, remaining)
-				}
-			}
-			if len(kept) == 0 {
-				delete(hooks, event)
-			} else {
-				hooks[event] = kept
-			}
-		}
-		if len(hooks) == 0 {
-			delete(root, "hooks")
-		}
-	}
-	if root["description"] == "SpecRune session context and task workflow for Codex" {
-		delete(root, "description")
-	}
-	return finishScrub(root)
-}
-
-// finishScrub 序列化并判断对象是否已空。
-func finishScrub(root map[string]any) ScrubResult {
-	data, err := json.MarshalIndent(root, "", "  ")
-	if err != nil {
-		return ScrubResult{Content: "", FullyEmpty: false}
-	}
-	out := string(data) + "\n"
-	return ScrubResult{Content: out, FullyEmpty: len(root) == 0}
-}
-
-// =============================================================================
 // 规划
 // =============================================================================
-
-// StructuredFileSpec 描述一个混合所有权的结构化文件。
-type StructuredFileSpec struct {
-	// PosixPath 是清单路径。
-	PosixPath string
-	// Reason 是给人看的改动理由。
-	Reason string
-	// Scrub 是纯擦除函数。
-	Scrub func(content string) ScrubResult
-}
-
-// BuildStructuredFileSpecs 建立结构化文件注册表。条目由各平台在 registry 里申报；没有混合
-// 所有权文件的平台申报 nil（如 OpenCode：纯自有文件整删即可）。
-func BuildStructuredFileSpecs() map[string]StructuredFileSpec {
-	out := map[string]StructuredFileSpec{}
-	for _, p := range platformRegistry {
-		if spec := p.StructuredFileSpec(); spec != nil {
-			out[spec.PosixPath] = *spec
-		}
-	}
-	return out
-}
 
 // PlannedDeletion 是一项待删除。
 type PlannedDeletion struct {
@@ -273,33 +123,21 @@ type PlannedDeletion struct {
 	Missing bool
 }
 
-// PlannedModification 是一项待擦除。
-type PlannedModification struct {
-	PosixPath string
-	AbsPath   string
-	Reason    string
-	Result    ScrubResult
-}
-
-// ManagedRemovalPlan 是一份完整的删除/擦除计划。
+// ManagedRemovalPlan 是一份完整的删除计划。
 type ManagedRemovalPlan struct {
 	Deletions      []PlannedDeletion
-	Modifications  []PlannedModification
 	RemoveWorkflow bool
 	AllPosixPaths  []string
 }
 
 // BuildManagedRemovalPlanOptions 是规划选项。
 type BuildManagedRemovalPlanOptions struct {
-	// StrictPaths 为 ablate 所需：严格校验路径与符号链接，并且要求结构化文件擦除之后确实
-	// 发生了变化（证明我们写的东西被移除了）。
+	// StrictPaths 为 ablate 所需：严格校验路径与符号链接。
 	StrictPaths bool
 }
 
 // BuildManagedRemovalPlan 从清单构造删除计划。
 func BuildManagedRemovalPlan(cwd string, hashes TemplateHashes, options BuildManagedRemovalPlanOptions) (*ManagedRemovalPlan, error) {
-	specs := BuildStructuredFileSpecs()
-
 	// 顺序稳定：清单是 map，直接遍历会让每次渲染的计划顺序不同，而用户要拿两份 --dry-run
 	// 输出做 diff。
 	allPaths := make([]string, 0, len(hashes))
@@ -314,7 +152,7 @@ func BuildManagedRemovalPlan(cwd string, hashes TemplateHashes, options BuildMan
 	}
 
 	for _, posixPath := range allPaths {
-		absPath := ""
+		var absPath string
 		if options.StrictPaths {
 			resolved, err := AssertSafeManagedPath(cwd, posixPath)
 			if err != nil {
@@ -329,57 +167,10 @@ func BuildManagedRemovalPlan(cwd string, hashes TemplateHashes, options BuildMan
 		if err != nil {
 			return nil, err
 		}
-		spec, isStructured := specs[posixPath]
-
-		if !isStructured {
-			plan.Deletions = append(plan.Deletions, PlannedDeletion{
-				PosixPath: posixPath,
-				AbsPath:   absPath,
-				Missing:   info == nil,
-			})
-			continue
-		}
-
-		if options.StrictPaths {
-			// 叶子符号链接是不透明的：不去解引用它，直接当普通条目删除。
-			if info == nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-				plan.Deletions = append(plan.Deletions, PlannedDeletion{
-					PosixPath: posixPath,
-					AbsPath:   absPath,
-					Missing:   info == nil,
-				})
-				continue
-			}
-		} else if info == nil {
-			plan.Deletions = append(plan.Deletions, PlannedDeletion{
-				PosixPath: posixPath, AbsPath: absPath, Missing: true,
-			})
-			continue
-		}
-
-		raw, err := os.ReadFile(absPath)
-		if err != nil {
-			return nil, fmt.Errorf("读取 %s 失败: %w", posixPath, err)
-		}
-		result := spec.Scrub(string(raw))
-
-		// ablate 必须能证明「我们的内容确实被移除了」。擦完一字不变意味着这个文件里没有我们的
-		// 痕迹（或被改成了认不出的形态），此时继续走删除会把用户的文件删掉——直接失败更安全。
-		if options.StrictPaths && !result.FullyEmpty && result.Content == string(raw) {
-			return nil, fmt.Errorf("无法证明已从结构化文件中移除本工具的内容: %s", posixPath)
-		}
-
-		if result.FullyEmpty {
-			plan.Deletions = append(plan.Deletions, PlannedDeletion{
-				PosixPath: posixPath, AbsPath: absPath, Missing: false,
-			})
-			continue
-		}
-		plan.Modifications = append(plan.Modifications, PlannedModification{
+		plan.Deletions = append(plan.Deletions, PlannedDeletion{
 			PosixPath: posixPath,
 			AbsPath:   absPath,
-			Reason:    spec.Reason,
-			Result:    result,
+			Missing:   info == nil,
 		})
 	}
 
@@ -388,9 +179,8 @@ func BuildManagedRemovalPlan(cwd string, hashes TemplateHashes, options BuildMan
 
 // RemovalSummary 是一次执行的计数。
 type RemovalSummary struct {
-	DeletedFiles  int
-	ModifiedFiles int
-	DeletedDirs   int
+	DeletedFiles int
+	DeletedDirs  int
 }
 
 // ExecuteManagedRemovalPlan 执行删除计划。
@@ -399,13 +189,6 @@ type RemovalSummary struct {
 // 占用。让一个删不掉的文件拦住整个 uninstall，用户得到的就是「卸载失败但已经删了一半」。
 func ExecuteManagedRemovalPlan(cwd string, plan *ManagedRemovalPlan) RemovalSummary {
 	var summary RemovalSummary
-
-	for _, mod := range plan.Modifications {
-		if err := WriteFileAtomic(mod.AbsPath, []byte(mod.Result.Content), 0o644); err != nil {
-			continue
-		}
-		summary.ModifiedFiles++
-	}
 
 	dirCandidates := map[string]bool{}
 	for _, del := range plan.Deletions {
@@ -436,7 +219,9 @@ func ExecuteManagedRemovalPlan(cwd string, plan *ManagedRemovalPlan) RemovalSumm
 	}
 
 	for _, managedDir := range SortManagedDirsByDepth(AllManagedDirs()) {
-		if managedDir == DirWorkflow {
+		// `.specrune` 整树删除单独处理；`.agents` 是受管根，清了也不能删
+		//（它可能早于本工具存在，用户自己的技能也住在那儿）。
+		if managedDir == DirWorkflow || managedDir == agentsSharedDir {
 			continue
 		}
 		abs := filepath.Join(cwd, filepath.FromSlash(managedDir))
@@ -473,68 +258,6 @@ func ExecuteManagedRemovalPlan(cwd string, plan *ManagedRemovalPlan) RemovalSumm
 	}
 
 	return summary
-}
-
-// ScrubHomeManagedFiles 擦除全部平台申报的家目录受管文件（仓库清理后调用），返回实际落盘 /
-// 删除的条目供 uninstall 汇报，以及读/写/删失败（含原因）的条目供降级告警。
-//
-// best-effort：单个文件读不了/写不了跳过不中断——家目录文件拦住整个 uninstall，用户得到的
-// 就是「仓库已删一半而宿主还挂着插件」。没有完整受管块（Scrub 原样返回）时无事可做，也不算
-// 失败。但跳过必须可观测：dry-run 承诺了「将擦除」而执行无声跳过，用户无从发现宿主还挂着
-// 插件；所以失败条目要与「文件不存在」（os.IsNotExist，无事可做）区分开。
-func ScrubHomeManagedFiles() (done []PlannedModification, failed []string) {
-	for _, f := range HomeManagedFiles() {
-		// 整目录条目：本工具自己的领地，卸载即整目录清场。不存在→无事可做；删除失败→点名进
-		// failed，与文件条目同一条可观测纪律。
-		if f.WholeDir {
-			info, serr := os.Stat(f.AbsPath)
-			if serr != nil {
-				if !os.IsNotExist(serr) {
-					failed = append(failed, fmt.Sprintf("%s：探测失败：%v", f.Path, serr))
-				}
-				continue
-			}
-			if !info.IsDir() {
-				failed = append(failed, fmt.Sprintf("%s：不是目录，跳过整目录删除", f.Path))
-				continue
-			}
-			if rerr := os.RemoveAll(f.AbsPath); rerr != nil {
-				failed = append(failed, fmt.Sprintf("%s：删除失败：%v", f.Path, rerr))
-				continue
-			}
-			done = append(done, PlannedModification{
-				PosixPath: f.Path, AbsPath: f.AbsPath, Reason: f.Reason,
-				Result: ScrubResult{FullyEmpty: true},
-			})
-			continue
-		}
-		raw, err := os.ReadFile(f.AbsPath)
-		if err != nil {
-			if !os.IsNotExist(err) {
-				failed = append(failed, fmt.Sprintf("%s：读取失败：%v", f.Path, err))
-			}
-			continue
-		}
-		res := f.Scrub(string(raw))
-		if !res.FullyEmpty && res.Content == string(raw) {
-			continue
-		}
-		if res.FullyEmpty {
-			// 剩下的全是注释与空行：等价于空配置，整个删掉不丢用户数据
-			//（ScrubResult.FullyEmpty 的文档语义）。
-			if err := os.Remove(f.AbsPath); err != nil {
-				failed = append(failed, fmt.Sprintf("%s：删除失败：%v", f.Path, err))
-				continue
-			}
-		} else if err := WriteFileAtomic(f.AbsPath, []byte(res.Content), 0o644); err != nil {
-			failed = append(failed, fmt.Sprintf("%s：写入失败：%v", f.Path, err))
-			continue
-		}
-		done = append(done, PlannedModification{
-			PosixPath: f.Path, AbsPath: f.AbsPath, Reason: f.Reason, Result: res,
-		})
-	}
-	return done, failed
 }
 
 func sortPosixPaths(paths []string) {

@@ -86,7 +86,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error::缺少 NPM_TOKEN。在仓库 Settings → Secrets and variables → Actions 配置 granular token，并授予 specrune 与 6 个平台包的写权限。"
+            echo "::error::缺少 NPM_TOKEN。在仓库 Settings → Secrets and variables → Actions 配置 granular token，并授予 specrune、6 个平台包与 5 个插件包（specrune-opencode / specrune-pi / specrune-dsh-host / specrune-claude / specrune-codex）的写权限。"
             exit 1
           fi
 

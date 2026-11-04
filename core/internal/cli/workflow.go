@@ -211,17 +211,3 @@ func isTerminal(r interface{ Read([]byte) (int, error) }) bool {
 	}
 	return (fi.Mode() & os.ModeCharDevice) != 0
 }
-
-// isTerminalWriter 是 isTerminal 的 Writer 版本：输出被重定向到文件时，
-// 交互界面的 ANSI 重绘会变成一堆转义垃圾落进文件——那种场景同样算非交互。
-func isTerminalWriter(w any) bool {
-	f, ok := w.(*os.File)
-	if !ok {
-		return false
-	}
-	fi, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return (fi.Mode() & os.ModeCharDevice) != 0
-}

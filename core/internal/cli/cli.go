@@ -208,19 +208,18 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   编译子代理上下文         context compile --role implement|check|research [--package <pkg,...>]
   看注入快照               snapshot list
   看当前工作流阶段          context --mode phase
-  列已装配平台             platforms
+  看运行时识别的宿主        platforms
   切工作流模板             workflow --template <id>
 
 项目:
   init [--developer N] [--type T] [--package NAME=PATH]
-                           [--pi] [--opencode] [--claude] [--codex] [--dsh]
-                           在当前目录建立 .specrune/ 结构
+                           在当前目录建立 .specrune/ 与 .agents/skills
                             --type: backend | frontend | fullstack，
                             留空按磁盘线索探测（探测不出按 fullstack）
-                            --pi / --opencode / --claude / --codex / --dsh 选宿主平台（可同给）；
-                            不给且在终端里会弹勾选框，非交互必须显式指定；
-                            对已初始化项目重跑时会弹菜单（补平台 /
-                            重设开发者身份 / 完整重初始化）
+                            平台适配已迁到独立 npm 包，init 不再装宿主文件；
+                            需要时运行 npx specrune-<host> install
+                            对已初始化项目重跑时会弹菜单（重设开发者身份 /
+                            完整重初始化）
   context [--mode MODE]    输出会话上下文（default / current / stable / volatile / split /
                              record / packages / phase；default 缺省）
                              stable/volatile/split 是逐轮注入真正使用的三个
@@ -302,7 +301,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   doctor [--json] [--fix]  校验 research 证据卡、manifest 引用与安装物（.agents/skills frontmatter/冒号陷阱）；--fix 补 INCONCLUSIVE 卡
   dispatch <slug> [--codex] research 派发前落底单（.dispatch/，记录塞给调查员什么）
                            [--package <pkg,...>] 主题优先装配（req:injection-chain#research-package-priority，吞吐×2）
-  platforms [--json]       列出当前项目已装配的平台
+  platforms [--json]       报告运行时探测到的宿主（未知时明确说未知）
 
 通用:
   --json                   以 JSON 输出（在支持的子命令上）

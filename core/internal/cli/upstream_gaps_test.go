@@ -20,7 +20,7 @@ import (
 func newGapTestApp(t *testing.T) (*App, string, *strings.Builder) {
 	t.Helper()
 	app, root := newInitApp(t)
-	if err := app.cmdInit([]string{"--platform", "none"}); err != nil {
+	if err := app.cmdInit(nil); err != nil {
 		t.Fatalf("cmdInit: %v", err)
 	}
 	if out, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {

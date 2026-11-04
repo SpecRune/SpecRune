@@ -794,12 +794,6 @@ func (a *App) cmdUninstall(args []string) error {
 	}
 	a.printUninstallPlan(root, plan)
 
-	// 家目录受管文件（能力接口申报，当前仅 DSH profile）：仓库清理之外
-	// 的另一半卸载面。dry-run 只列不做。
-	for _, f := range specrune.HomeManagedFiles() {
-		fmt.Fprintf(a.Stdout, "  将擦除家目录受管文件（若存在）：%s（%s）\n", f.Path, f.Reason)
-	}
-
 	// `.specrune/` 里存着没有备份的用户数据（规范、任务 PRD、会话记录）。
 	// uninstall 整棵树删掉且不备份，所以先列出来。
 	uncommitted := collectUncommittedData(root)
@@ -837,19 +831,9 @@ func (a *App) cmdUninstall(args []string) error {
 	}
 
 	summary := specrune.ExecuteManagedRemovalPlan(root, plan)
-	fmt.Fprintf(a.Stdout, "\n已卸载：删除 %d 个文件，修改 %d 个文件，移除 %d 个目录。\n",
-		summary.DeletedFiles, summary.ModifiedFiles, summary.DeletedDirs)
-
-	// 家目录受管块在仓库清理**之后**擦除：仓库是主 uninstall 面，家目录是宿主
-	// 挂载面——主面失败时不该动用户的 cordis.patch.yml。best-effort，失败不回滚。
-	done, failed := specrune.ScrubHomeManagedFiles()
-	for _, mod := range done {
-		fmt.Fprintf(a.Stdout, "已擦除家目录受管块：%s（%s）\n", mod.PosixPath, mod.Reason)
-	}
-	// dry-run 承诺过「将擦除」的条目执行时无声跳过 = 假成功——失败必须点名。
-	for _, f := range failed {
-		fmt.Fprintf(a.Stderr, "警告：家目录受管块擦除失败——%s（宿主可能仍挂载 SpecRune 插件，请手查）\n", f)
-	}
+	fmt.Fprintf(a.Stdout, "\n已卸载：删除 %d 个文件，移除 %d 个目录。\n",
+		summary.DeletedFiles, summary.DeletedDirs)
+	fmt.Fprintln(a.Stdout, "宿主插件（全局安装）不在 CLI 的卸载范围；需要时运行对应插件的 `uninstall`。")
 	return nil
 }
 
@@ -916,12 +900,6 @@ func (a *App) printUninstallPlan(root string, plan *specrune.ManagedRemovalPlan)
 	fmt.Fprintf(a.Stdout, "       但目录里任何文件都会被删——包括你的规范、任务 PRD、journal、记忆，\n")
 	fmt.Fprintf(a.Stdout, "       以及任何你自己放进去、本工具从没生成过的东西。）\n")
 
-	if len(plan.Modifications) > 0 {
-		fmt.Fprintf(a.Stdout, "\n将修改（%d 个文件）：\n", len(plan.Modifications))
-		for _, m := range plan.Modifications {
-			fmt.Fprintf(a.Stdout, "  ~ %s  （%s）\n", m.PosixPath, m.Reason)
-		}
-	}
 	missing := 0
 	for _, d := range plan.Deletions {
 		if d.Missing {
@@ -977,10 +955,6 @@ func (a *App) cmdAblate(args []string) error {
 		return fmt.Errorf("清单缺失或不是 v2 schema。消融前请先运行当前的 `specrune update`。")
 	}
 
-	var configured []string
-	for p := range specrune.ConfiguredPlatforms(projectRoot) {
-		configured = append(configured, p)
-	}
 	prune, prerr := specrune.PruneOrphanManifestKeys(projectRoot, hashes, specrune.PruneOptions{Persist: new(false)})
 	if prerr != nil {
 		return prerr
@@ -1023,10 +997,9 @@ func (a *App) cmdAblate(args []string) error {
 	}
 
 	tx, serr := specrune.StageAblationTransaction(specrune.StageAblationInput{
-		ProjectRoot:         projectRoot,
-		ConfiguredPlatforms: configured,
-		Manifest:            hashes,
-		Entries:             entries,
+		ProjectRoot: projectRoot,
+		Manifest:    hashes,
+		Entries:     entries,
 	}, specrune.StageAblationOptions{Version: a.Version})
 	if serr != nil {
 		return serr
@@ -1080,12 +1053,6 @@ func (a *App) printAblatePlan(plan *specrune.ManagedRemovalPlan, prunable []stri
 	fmt.Fprintf(a.Stdout, "       （整棵目录都被搬进恢复事务：本工具生成的受管文件在上面逐条列出，\n")
 	fmt.Fprintf(a.Stdout, "         但目录里任何文件都会一起走——包括你的规范、任务 PRD、journal、记忆，\n")
 	fmt.Fprintf(a.Stdout, "         以及任何你自己放进去、本工具从没生成过的东西。它们会被搬走而不是删掉。）\n")
-	if len(plan.Modifications) > 0 {
-		fmt.Fprintf(a.Stdout, "\n将被擦除（%d 个混合所有权文件）：\n", len(plan.Modifications))
-		for _, m := range plan.Modifications {
-			fmt.Fprintf(a.Stdout, "  ~ %s\n", m.PosixPath)
-		}
-	}
 	if len(prunable) > 0 {
 		fmt.Fprintf(a.Stdout, "\n将清理 %d 个变空的受管目录。\n", len(prunable))
 	}
@@ -1234,17 +1201,6 @@ func buildAblationEntries(projectRoot string, plan *specrune.ManagedRemovalPlan,
 		add(d.PosixPath, pre, specrune.PathFingerprint{Kind: specrune.PathAbsent})
 	}
 
-	for _, m := range plan.Modifications {
-		pre, err := specrune.FingerprintPath(m.AbsPath)
-		if err != nil {
-			return nil, err
-		}
-		if pre.Kind != specrune.PathFile {
-			return nil, fmt.Errorf("混合所有权路径不是普通文件: %s", m.PosixPath)
-		}
-		add(m.PosixPath, pre, specrune.ExpectedFileFingerprint(m.Result.Content, pre.Mode))
-	}
-
 	for _, dir := range prunable {
 		abs := filepath.Join(projectRoot, filepath.FromSlash(dir))
 		pre, err := specrune.FingerprintPath(abs)
@@ -1263,22 +1219,8 @@ func buildAblationEntries(projectRoot string, plan *specrune.ManagedRemovalPlan,
 	return entries, nil
 }
 
-// applyAblationPlan 执行消融：先擦除混合文件，再删叶子，最后整体删 `.specrune/`。
+// applyAblationPlan 执行消融：逐个删叶子，最后整体删 `.specrune/`。
 func applyAblationPlan(projectRoot string, plan *specrune.ManagedRemovalPlan, prunable []string, tx *specrune.LoadedAblationTransaction) error {
-	preByPath := map[string]specrune.PathFingerprint{}
-	for _, e := range tx.State.Entries {
-		preByPath[e.RelativePath] = e.Pre
-	}
-
-	for _, m := range plan.Modifications {
-		if err := specrune.WriteFileAtomic(m.AbsPath, []byte(m.Result.Content), 0o644); err != nil {
-			return err
-		}
-		if pre := preByPath[m.PosixPath]; !specrune.IsWindows() && pre.Kind == specrune.PathFile {
-			_ = os.Chmod(m.AbsPath, os.FileMode(pre.Mode))
-		}
-	}
-
 	for _, d := range plan.Deletions {
 		if d.Missing || isWorkflowPath(d.PosixPath) {
 			continue

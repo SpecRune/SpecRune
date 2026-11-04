@@ -290,3 +290,13 @@ func TestIsLegacyHookCommandIgnoresUpstreamNamedDirs(t *testing.T) {
 		}
 	}
 }
+
+func containsAllLiterals(t *testing.T, text string, literals []string) bool {
+	t.Helper()
+	for _, l := range literals {
+		if !strings.Contains(text, l) {
+			return false
+		}
+	}
+	return true
+}

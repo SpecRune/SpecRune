@@ -155,11 +155,10 @@ unlink 才第一次被碰到。
 - **不用 `WriteRecorder.TrackedPaths`**：它是进程内的写入记录，init 一返回就不存在，而清单是
   跨进程、跨版本的数据文件。拿一个活不过一次调用的来源判定长期记录的归属，判据会在最需要它的
   那一刻是空的。
-- **`BuildStructuredFileSpecs` 不是资产清单**：它按平台注册表逐项登记「混合所有权文件的擦除器
-  规范」（当前三项：Pi 设置、Claude 设置、Codex hooks），照它判会把其余全部资产判成不可追溯。
-
-`UpdateTemplateSet`（`core/internal/specrune/managedpaths.go`）对混合所有权路径的目标内容不是出厂模板，而是
-「当前磁盘内容」过一遍键级合并（`mixedOwnershipMerge`，`:152`）。
+- **平台安装面已删除（P5）。** `BuildStructuredFileSpecs` / `mixedOwnershipMerge` 随平台
+  注册表一起下线；`UpdateTemplateSet` 现在只含 `.specrune/` 与 `.agents/skills` 的纯模板
+  文件，没有「目标 = merge(当前磁盘)」这一档。宿主 settings / hooks 的键级合并归
+  `plugins/<host>` 的安装器，见 req:backend/platform-registry#removed-install-layer。
 
 #### 递归扫描保留，判据补在别处
 
@@ -198,24 +197,18 @@ unlink 才第一次被碰到。
 三条静默数据丢失路径的共同形态：`update` 把「出厂模板」当目标内容、把「用户改过的文件」当
 模板升级。三处各修一半责任，任一处单独看都自洽。
 
-### 混合所有权路径：目标 = merge(当前磁盘) {#mixed-ownership-target}
+### 已退役：混合所有权路径（目标 = merge(当前磁盘)） {#mixed-ownership-target}
 
-三个宿主设置面（Claude / Pi 的 settings 与 Codex hooks）是用户与本工具**共写一份**的文件。
+P5 把平台安装层整体迁到 `plugins/`。Claude / Pi 的 settings.json 与 Codex hooks.json
+不再由 CLI 写、也不由 `update` 纳管：CLI 的模板集合里没有任何
+混合所有权路径，`BuildStructuredFileSpecs` / `mixedOwnershipMerge` /
+`*UpdateTemplate` 已删除。键级合并与非数组容错的契约由各插件安装器维护，
+见 `plugins/<host>/README.md` 与 req:backend/platform-registry#removed-install-layer。
 
-| 路径 | 合并函数 | 归属方 |
-|---|---|---|
-| `codexplatform.HooksPath` | `CodexHooksUpdateTemplate` | codex hooks |
-| `ccplatform.SettingsPath` | `ClaudeSettingsUpdateTemplate` | cc hooks / env |
-| `piplatform.SettingsPath` | `PiSettingsUpdateTemplate` | pi extensions / prompts |
-
-- **合并不了 → 该路径不进模板集。** 非法 JSON，或 `hooks` / `env` / `extensions` / `prompts` 的
-  结构不是我们能安全改写的形态时返回 `ok=false`，`UpdateTemplateSet` 直接 `continue`：本次
-  update 对它**不写、不删**，磁盘原样保留。宁可少写，不可错删。
-- **合并内核与 init 写盘同源。** 两个 `*UpdateTemplate*` 与 init 的 `mergeClaudeSettingsDoc` /
-  `mergePiSettingsDoc` 共用同一个 `doc` 级内核，只有「读盘 + 是否落盘」的壳不同。各写一遍的症状
-  就是 init 写出的字节和 update 期望的目标不一致，于是每次 update 都判出一次假升级。
-- **序列化形态必须逐字节一致**：`json.MarshalIndent(doc, "", "  ")` + 末尾 `"\n"`，与 init 写盘
-  完全相同。否则「用户什么都没改」也会因空白差异被判成 `AutoUpdate` 而白写一次。
+**留下的教训**（对新增混合所有权文件的普遍约束）：目标内容必须从**当前磁盘
+内容**出发做键级合并，不能拿出厂模板整份覆盖；合并不了（非法 JSON / 结构
+不可控）时该路径不进模板集，本次不写不删；序列化形态必须与安装器逐字节
+一致，否则「用户什么都没改」会被判成一次假升级。
 
 ### 认领门禁：写不出来就不登记 {#claim-gate-on-write}
 
@@ -241,11 +234,11 @@ update 判成模板升级、静默覆盖——这是本组缺陷里最贵的一�
 
 ### 测试锚点
 
-`ccplatform_install_test.go`、`piplatform_install_test.go`、`ocplatform_test.go`、
-`assets_install_test.go` 锁认领门禁；`TestClaudeSettingsUpdateTemplateToleratesNonObjectArrayElements`
-锁畸形数组元素下的不 panic（合并内核接进 `UpdateTemplateSet` 后，只读命令也会走它）；
-`core/internal/specrune/lifecycle_test.go` 的 `TestExecuteMigrationsRenameDirReplacesStaleTarget` `TestExecuteMigrationsRenameDirPreservesModifiedSource` 锁 rename-dir 的
-保守路径。
+`assets_install_test.go` 的 `TestUpdateTemplateSetCoversCoreAssets` 锁「模板集合 =
+核心安装产物」（技能全在、且不含任何平台落位）；`TestCoreManagedPaths` 锁受管面只剩
+`.specrune/` 与 `.agents/skills`。`core/internal/specrune/lifecycle_test.go` 的
+`TestExecuteMigrationsRenameDirReplacesStaleTarget` /
+`TestExecuteMigrationsRenameDirPreservesModifiedSource` 锁 rename-dir 的保守路径。
 
 ## YAML：自写子集解析器 {#yaml-parser}
 
@@ -290,45 +283,14 @@ unlink 授权），**对 update / 装配判定是危险信号**（会被读成�
 4. `update` 在 `Corrupt` 下重建清单前必须留下备份，并在输出中点明这件事；不给出提示的
    重建等于让用户无法解释随后出现的冲突队列。
 
-## 平台装配判定的双依据 {#platform-detection}
+## 已退役：平台装配判定的双依据 {#platform-detection}
 
-「哪些平台已装配」的判据原先只有一条：清单里有该平台的模板键。这让**清单本身成为
-装配状态的唯一存储**，于是清单缺条目就等于「平台没装」，连带的后果是 `UpdateTemplateSet`
-把该平台的模板（含共享技能）整批排除，缺失文件永远补不回来。
+P5 之后 CLI 不再判定「哪些平台已装配」——平台安装层整体迁到 `plugins/`，`update` 的
+模板集合无条件包含 `.specrune/` 与 `.agents/skills`，不再按平台收窄或补齐。
+`ConfiguredPlatforms` / `InstalledMarker` / `PlatformShared` 与各 adapter 的标记实现
+一并删除（req:backend/platform-registry#removed-install-layer）。
 
-契约：
-
-1. 判据是**析取**：清单登记过该平台 **或** 该平台自己申报的**我方痕迹**存在
-   （`InstalledMarker.InstalledByMarker`，各 adapter 在注册点实现）。
-   - **为什么放弃裸目录判据**：`<project>/.claude/`、`<project>/.opencode/`、`<project>/.pi/`、
-     `<project>/.codex/` 都是宿主自己
-     与其它工具都会创建的目录。拿「目录存在」当装配证据，等于把别人的目录判成本工具的
-     领地；而 `WriteFileAtomic` 会先 `MkdirAll` 目录，于是「判成已装」的净效果就是**在
-     别人仓库里凭空建目录、铺配置**，不可逆。
-   - 痕迹只用本工具独占的东西：命令文件的 `specrune-` 命名空间前缀（`--pi` / `--claude` 把
-     前缀加在文件名上，`--opencode` 改用一个 `<project>/.opencode/commands/specrune/` 子目录
-     作命名空间）、本工具写死的插件/扩展落位、用户 settings / hooks 里本工具专属的命令
-     字符串（`HookCommand`、`specrune codex-hook`）、按 `Agents()` 登记名逐个查的 agent 落位。
-   - **挂载配置本身不算痕迹**：`<project>/.pi/settings.json` 里的 `prompts` / `extensions`
-     数组值是宿主约定俗成的路径写法，用户手工挂自己的目录可能写出同一个值。它们只在
-     我方文件真的落在目标目录时才可能成立，而那时落位判据已命中，不必单列。把挂载当
-     证据等于把误装重新引进来，只是概率更低。
-2. **误判的失效方向是不对称的**：判成「已装」→ 污染别人的目录（不可逆）；判成「未装」→
-   只是不自动补齐，显式 `init --<platform>` 即可恢复。所以痕迹判定一律容错为 false：
-   目录不存在、文件读不到、JSON 非法都返回 false，不返回 error、不 panic、不写盘——
-   装配判定不该因为一个坏文件让整个 update 失败。
-3. **代价**：用户若把该平台的我方文件**全部**删光（命令、插件/扩展、hook 条目都清掉），
-   痕迹消失，update 不再自动补回。这是有意接受的取舍——「他确实不想要了」比「他误删了
-   想找回」更可能，且显式 `init --<platform>` 立即恢复。清单里仍登记过该平台的旧项目不受
-   影响：清单判据优先于痕迹判据。
-4. 共享技能根 `.agents/skills/` 归属 `PlatformShared`，只在「任一真实平台已装配」时纳入
-   ——保持 req:backend/platform-registry 第 4 条不变。四个平台都没痕迹时它也不被认领，
-   否则空仓库的 update 会往 `.agents/skills/` 铺技能。
-5. **删除面不受影响**：`BuildManagedRemovalPlan` 仍只删清单里登记过的路径。装配判定
-   只影响 update 会纳管哪些模板，不放宽 uninstall / ablate 的 unlink 授权。
-6. 该判据必须只读磁盘与注册表，**不得读清单内容以外的进程内状态**——`UpdateTemplateSet`
-   与剪枝守卫共用它，两处漂移的后果就是本缺陷本身。
-
-锚点：`platform_marker_test.go`（空仓库不认领、只有他人内容不认领、每种痕迹单独认领、
-清单有键无痕迹仍认领、空仓库模板集合无平台路径），各 adapter 的 `*InstalledByMarker`
-测试（坏 JSON / 畸形数组元素容错）。
+**留下的教训**（对任何「目录内混有他人文件」的判定仍适用）：不要把「目录存在」当
+所有权证据——`<project>/.claude/`、`.opencode/`、`.pi/`、`.codex/` 都是宿主自己会
+创建的目录，判错方向是不对称的（判成「已装」会污染别人的目录）。删除面始终只认
+清单登记过的具体路径。

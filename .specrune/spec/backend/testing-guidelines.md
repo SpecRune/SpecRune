@@ -128,8 +128,8 @@ styled 档的降级档位由 lipgloss 在**出口处读进程环境**推导，�
 
 ### 跨语言/跨进程的宿主代码：起子进程真跑
 
-Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓三处：`specrune/piplatform/extension_e2e_test.go`、
-`specrune/ocplatform/plugin_e2e_test.go`、`cli/bridge_parity_e2e_test.go`（后者对**两侧跑同一批
+Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓当前入口：`cli/bridge_parity_e2e_test.go`
+（读 `plugins/pi/src/extension.ts` 与 `plugins/opencode/src/plugin.ts`，对**两侧跑同一批
 场景、同一套断言**，这是「一侧有、一侧无时红」的达成方式）。
 
 - **跨平台写法**：假桥写成**无扩展名 CommonJS 文件** `hook-serve`，再用 `SPECRUNE_BIN=<node>` 让
@@ -145,8 +145,8 @@ Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓三处：`spec
 
 会启动真实 Go/Node/宿主进程，或必须等待超时、孤儿进程与 `WaitDelay` 边界的测试，可以在顶层测试入口
 用标准 `testing.Short()` 从快速路径隔离；跳过信息必须说明所需的进程或等待条件。当前约定的重型入口包括
-`cli.TestInjectionBridgeParityE2E`、`specrune/piplatform.TestSubagentE2E`、
-`specrune/ocplatform.TestPluginE2E` 与 `specrune.TestRunGitFullWaitDelayBoundsOrphanedPipe`。
+`cli.TestInjectionBridgeParityE2E` 与 `specrune.TestRunGitFullWaitDelayBoundsOrphanedPipe`
+（宿主侧 e2e 已随平台资产迁到 `plugins/*/test/`，由 `task plugins:test` 承担）。
 
 - `go test ./... -short -count=1` 是日常快速反馈路径，允许跳过上述重型回归。
 - 不带 `-short` 的 `go test ./... -count=1` 必须实际运行这些测试；不能通过删除断言、减少场景或改变超时预算来加速。
@@ -170,8 +170,8 @@ Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓三处：`spec
 **改流程表面的措辞要同改 4 处，其中 1 处没有措辞守卫。** `canceled` 块的真值分三份
 （`DefaultWorkflowMD()` / `tddWorkflowMD()` + 安装副本 `.specrune/workflow.md`，
 `TestInstalledCanceledBlockMatchesTemplates` 逐字比对），但**共享命令的路由表是第四处独立副本**
-——`core/internal/specrune/assets/commands/` 下的**三个**命令模板文件（start / next /
-finish-work），它会被装进用户的仓库。
+——宿主插件包里的**三个**命令模板文件（`plugins/opencode/commands/` 与
+`plugins/pi/prompts/` 的 start / next / finish-work），它会被装进用户的宿主目录。
 
 **这四处只有前三处有措辞断言**：`TestTerminalStatusesHaveRoutingBranches`
 （`workflow_consistency_test.go`）只查 `canceled`/`done`/`completed` 三个词**是否出现**，不查它
@@ -223,7 +223,7 @@ Windows 路径写进 YAML 双引号标量（`%q`）反斜杠变 `\\`，写进 JS
 `filepath.Join` 的原始形态去 `strings.Contains` **在任何平台都匹配不上**，且症状与「代码压根没写
 路径」完全同形。
 
-- YAML：给路径加引号并把 `\` 转成 `\\`（范本 `specrune/dshplatform_install_test.go` 的
+- YAML：给路径加引号并把 `\` 转成 `\\`（范本 `plugins/dsh/test/install.test.mjs` 的
   `yamlQuotedPath`）。
 - JSON：`json.Marshal` 后再拼（范本 `mem/platform_dsh_test.go` 的 `mustJSONString`）。
 - 夹具手拼 JSON 行时同样要编码：未转义的 Windows 路径会让**整行** unmarshal 失败被当坏行丢掉，

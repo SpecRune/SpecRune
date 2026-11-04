@@ -1,16 +1,10 @@
 # CLI 命令面与运维
 
-### 已退役：控制台与 repo prune（v0.4.0 / 2026-09-27） {#console-detail-view} {#console-full-clickable-truncation} {#console-visual-system} {#stale-repo-prune} {#repo-prune-contract-retired}
+### 已退役：控制台与 repo prune（v0.4.0） {#console-detail-view} {#console-full-clickable-truncation} {#console-visual-system} {#stale-repo-prune} {#repo-prune-contract-retired}
 
-`internal/console`（`/api/*`）、`web/` 前端与用户级仓库登记（`repos.json`、`specrune repo *`）
-整体删除，本仓库回归零网络服务面，故详情视图、全量可点击与截断可见化、视觉系统与板块导航
-三段失去对象。现行 CLI 面见 req:cli-commands#upgrade-command 等其余契约；磁盘格式以
-req:backend/disk-format 为锚点。`specrune.ResolveTaskRef` 的路径安全仍由该函数自身承载
-（req:injection-chain#injection-core-mechanisms）。
-
-**保留的教训**（对新增名单的普遍约束，现行适用）：只增不减的名单必然沉淀死条目（删掉的目录、
-未挂载的盘符、测试套件残留），而移除路径只有手工逐条一条。凡「内存副本 + 磁盘文件」的
-双真相结构，先问清理路径是否对称。
+`internal/console`、`web/` 与用户级仓库登记已整体删除，本仓库回归零网络服务面。
+现行 CLI 面见 req:cli-commands#upgrade-command；磁盘格式以 req:backend/disk-format 为锚点。
+保留的教训：只增不减的名单必然沉淀死条目；凡「内存副本 + 磁盘文件」的双真相结构，先问清理路径是否对称。
 
 ---
 
@@ -146,30 +140,14 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 
 ### 退役技能自动登记 {#retired-skill-sweep}
 
-**条目来源只有一个：嵌入资产里没有这个技能。** 某技能是否该被清理，判据是
-`assets.Skills()`（`assets/embed.go`）里有没有同名技能——盘上一个目录「是退役残留
-还是用户自己装的同名技能」在内容上无法区分，只有资产表能回答。因此在
-`internal/specrune/retiredskills.go` 的登记簿里加一条，等于「这个技能退役」；
-把技能目录加回 `assets/skills/`，等于撤回，条目自动失效。
+判据只有一个：`assets.Skills()` 里没有同名技能即视为退役残留（磁盘内容无法区分
+「退役残留」与「用户自装的同名技能」，只有资产表能回答）。
 
-- **登记簿存正文，不存哈希。** `AllowedHashes` 由 `ComputeHash` 对登记簿里的正文
-  现算。存哈希要求每删一个技能手工抄一串十六进制，抄错的后果是白名单失配、文件
-  永远不被清理（静默失效，不报错）——这正是本机制要消灭的失败模式。
-- **`Version` 必须是人写字面量**，等于「第一个不再分发它的版本」。绝不能取
-  `git describe`：两次 tag 之间它输出 `v0.6.6-26-g<sha>`，进了登记簿无法回改。
-  该值不参与 safe-file-delete 的生效判定（仍全量），只用于诊断与未来的区间判定。
-- **同批退役的技能，其更名条目必须剔除。** 判据是 `From` 精确等于
-  `<技能根>/<技能名>`，**不做前缀匹配**——`.pi/agents/specrune-start.md` 这类
-  子代理文件与技能同名，前缀匹配会误删。理由：改名会把旧目录搬到新名，而删除条目
-  只认新名，用户手改过（`dirSafeToReplace` 判冲突后保留）的旧目录因此永远漏删。
-- **守护测试双向**：登记簿里的技能若仍在资产中 → 红；资产里消失但登记簿没写 → 红。
-  两方向都指名技能名。另有真实条目的 `delete` / `skip-modified` 双向断言——
-  合成用例证明不了登记簿算出的白名单等于退役正文。
-
-**演练陷阱（写进这里因为会重复踩）：** 复现演练时用
-`git cat-file blob <rev>:<path> > <目标>` 落字节，不要用 PowerShell
-`Set-Content -Encoding utf8`——PS 5.1 会加 BOM 并把逐行对象用空格拼接，落出的文件
-与退役源不逐字节相同，白名单必然失配，演练得到的是假阴性（文件全被判成「已改动」）。
+- 登记簿存正文不存哈希：`AllowedHashes` 由 `ComputeHash` 现算，避免手抄错。
+- `Version` 必须是人写字面量（不用 `git describe`），只用于诊断。
+- 同批退役的技能，其更名条目必须按 `From` 精确匹配剔除，不做前缀匹配。
+- 守护测试双向：登记簿有而资产无 → 红；资产消失但登记簿没写 → 红。演练落字节用
+  `git cat-file blob`，不要用会加 BOM 的 PowerShell `Set-Content`。
 
 ### 已知边界 {#delete-known-limits}
 
@@ -212,24 +190,19 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 契约的盲区：agent 敲 help 查不到的选项等于不存在，而平台侧提示语还在教用户跑它；
 规格不记 = 现状漂移。本节逐条裁决「写进帮助 / 写进规格 / 删除」并落登记。
 
-### 登记一：init 三个选项写进帮助 {#init-options-documented}
+### 登记一：init 选项写进帮助 {#init-options-documented}
+
+P5 后 init 只建 `.specrune/` 与 `.agents/skills`，平台旗标与 `--platform` 已删除。
 
 | 选项 | 读点 | 语义 | 裁决 |
 |---|---|---|---|
 | `init --dir <路径>` | `cmdInit`（`internal/cli/misc.go`） | 目标目录显式覆盖；缺省当前目录，不向上寻找 | **写进帮助** |
-| `init --platform <平台ID>\|none` | `cmdInit`（`internal/cli/misc.go`） | 单选；ID 清单来自平台注册表（含 DSH），与平台多选旗标互斥（同时给报错）；帮助的用法、取值及平台条目同源于注册表 | **写进帮助** |
 | `init --json` | `cmdInit`（`internal/cli/misc.go`） | InitResult 以 JSON 输出；给了它**不弹重初始化菜单**（脚本化重初始化的前提） | **写进帮助** |
 
-写进帮助而不是删：三个都有真实语义与消费方；`--dir` 的帮助尾注原本就暗示了它
-（「目标目录是当前目录」是默认值表述）。尾注据此改为「目标目录默认当前目录
-（`--dir` 可显式指定），不向上寻找祖先的 `.specrune/`」。
-
-守护：`help_test.go` 的 `TestInitHelpListsImplementedFlags` 断言 initHelp 必须为三
-选项各给出**条目行**，且关键语义落在条目行上（`--dir`↔缺省当前目录、`--platform`↔
-互斥、`--json`↔菜单抑制）。断言按条目行锚定而非全文 Contains：旗标名还会出现在
-用法梗概（`[--json]`）、语义词还会出现在别的选项行（「不弹菜单」也在 `--force` 行），
-只查 Contains 删掉条目行照样全绿——首轮变异验证实测过这个假绿，断言已收紧；
-三个选项的条目行逐一删除均红（变异验证：删行 → 红，还原 → 绿）。
+`--dir` 的帮助尾注为「目标目录默认当前目录（`--dir` 可显式指定），不向上寻找祖先的
+`.specrune/`」。守护：`help_test.go` 的 `TestInitHelpListsImplementedFlags` 断言
+initHelp 必须为两项各给出**条目行**，且关键语义落在条目行上（`--dir`↔缺省当前目录、
+`--json`↔菜单抑制）。断言按条目行锚定而非全文 Contains，删掉条目行即红。
 
 ### 登记二：规格侧原缺登记的已实现选项 {#spec-side-options-registered}
 

@@ -45,7 +45,7 @@ func newHookClaudeRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	if _, err := specrune.InitProject(root, specrune.InitParams{
-		Developer: "alice", Platforms: []string{"claude"},
+		Developer: "alice",
 	}); err != nil {
 		t.Fatalf("init 失败: %v", err)
 	}

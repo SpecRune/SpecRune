@@ -1,0 +1,54 @@
+# specrune-panel
+
+SpecRune 的 DSH 工作区面板：任务看板、任务详情（产物/上下文/调研）、项目接入
+（初始化/导入/克隆/新建/登记）与 worktree 管理。
+
+面板是 DSH 客户端插件包，由 `specrune-dsh` 安装器装配到 DSH 的机器级中立目录，
+不由项目自己的 `specrune init` 写入。
+
+## 安装
+
+插件包自带 specrune CLI，不需要另装：
+
+```bash
+npm i -g specrune-dsh-host
+specrune-dsh install            # 默认 profile：desktop
+specrune-dsh install --profile work
+```
+
+不要用 `npx specrune-dsh install`：npx 在临时目录里运行，装出来的中立目录
+会随缓存清理而失效。
+
+安装器会：
+
+1. 把宿主桥与面板源码落到 `<DSH_HOME>/specrune/`（默认 `~/.dsh/specrune/`）；
+2. 把插件依赖里的平台二进制复制到 `<DSH_HOME>/specrune/bin/specrune[.exe]`；
+3. 在 profile 的 `cordis.patch.yml` 受管块里写入 `- id: specrune-panel`；
+4. 在 profile 目录执行 `pnpm add specrune-dsh-host@link:<中立目录> specrune-panel@link:<中立目录>/panel`。
+
+卸载走同一个入口：
+
+```bash
+specrune-dsh uninstall
+specrune-dsh status --json   # links.host / links.panel 分别报告
+```
+
+## 双半侧
+
+| 文件 | 运行位置 | 职责 |
+|---|---|---|
+| `lib/client.js` | 浏览器（DSH 客户端） | 工作区页面 bundle；`window.__ModuleLoader__` 入口 |
+| `lib/index.js` | 宿主（DSH Electron main） | `/specrune/*` HTTP 路由，经 `ctx.subprocess` 调 `specrune` CLI 与 `git` |
+
+`package.json` 的 `dsh.client` 是 DSH 加载浏览器半侧的契约入口；`exports["./client"]`
+指向同一个 bundle。`lib/index.js` 由 DSH 按包名加载（profile 受管块的 `name` 是裸包名）。
+
+## 迁移说明
+
+- 面板源码原先内嵌在 Go 资产（`core/internal/specrune/dshplatform/panel/`）里，
+  由 CLI 的 `init --dsh` 铺进项目/机器目录。现在唯一源码是 `plugins/dsh/panel/`，
+  Go 侧不再持有这份代码（P3c 下线旧资产）。
+- 已安装的旧版本可继续用 `specrune-dsh uninstall` 清掉中立目录与 profile 受管块；
+  在此之前按本文重新安装即可切到新布局。
+- 面板本身的产品行为与路由集合未变；本包相对 PR #84 只修了参数校验与 base 记录
+  清理的 bug。

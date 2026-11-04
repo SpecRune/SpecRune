@@ -139,8 +139,9 @@ req:engineering#go-engineering-constraints 与 req:architecture#daemon-process-r
 
 - `.gitignore` / `.gitattributes`：根文件内的旧根规则改写为 `.specrune/...`；
   内部 `.gitignore` 的旧内部目录规则改写为 `.state/`。
-- host 侧平台装配：复用 `importAssemble` 重装；已存在的受管平台文件（settings / agents /
-  commands / skills / extension）内的旧根引用就地改写。
+- host 侧平台装配：**不再重写**。P5 把平台适配整体迁到 `plugins/`，`import` 只按宿主
+  目录是否存在补 `.agents/skills`（见 req:engineering#import-assemble-presence-gated）；
+  项目内的旧平台文件由各插件 README 的手工清理指引处理。
 - 运行时状态指针：`.specrune/.runtime/` 下的会话 JSON 与 `.current-task` 内的旧根
   前缀改写。
 - 任务清单：`tasks/**/*.jsonl`（含归档）内旧根 token 整体替换（注入按清单找 spec，
@@ -170,16 +171,19 @@ req:engineering#go-engineering-constraints 与 req:architecture#daemon-process-r
 等位替换。恒装会在没用过 Claude Code 的项目上凭空造出 `.claude/` 与 `.agents/`。
 **import 是接管既有装配，不是平台分发渠道。**
 
+P5 之后 CLI 不再装配任何平台文件（平台适配整体迁到 `plugins/`），本契约只剩共享技能根。
+
 **契约**
 
-- claude 面（agents / commands / skills 副本 / settings 键级合并）：项目根已有 `.claude/` 才装配。
-- pi / opencode：维持既有 `isDir` 门控不变。
-- `.agents/` 共享技能根：`.pi/`、`.opencode/` 任一存在才装（消费方只有这两个）。claude 不消费
-  共享根——Claude Code 不扫 `.agents/skills/`，只有 `.claude/` 时不得造共享根。
+- 平台面（agents / commands / settings / hooks / extension）：**一律不写**。旧项目里的
+  项目级平台文件按弃用窗口结束处理，由各插件 README 的手工清理指引清理。
+- `.agents/` 共享技能根：项目根存在任一宿主配置目录（`.pi/` / `.opencode/` / `.codex/` /
+  `.claude/` / `.dsh/`）才补。这是「接管既有装配」的等位替换——老 CLI 装过任一平台时
+  本来就会落共享技能。
 - 存在性判断时点在 legacy 清理之后：`LegacyCleanup` 只删上游前缀痕迹不删平台目录本身。
 - 跳过不报错不询问；头部探测报告只列已存在的目录。
 - 装配清单照实记录实际写入面；`import --restore` 语义不变（清单驱动）。
-- init / update 的平台装配不在本契约内：init 勾选框 DefaultOn 语义不变。
+- init / update 同样不装平台：init 只建核心，update 只更新核心资产。
 
 ---
 

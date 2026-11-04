@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,68 +20,10 @@ func statPath(path string) (bool, error) {
 	return info.IsDir(), nil
 }
 
-// pickPlatforms 弹一个勾选框选择要初始化的平台，返回勾选项（顺序固定）。
-//
-// 交互实现是 internal/ui 的 huh 表单（req:cli-contract#cli-style-contract）；这里只管 init 的语义：
-// 全不勾 = 不安装，取消 = 未写入任何文件。
-//
-// 非终端的判定放在这里（而不是 ui 层），因为「弹不出勾选框」对 init 意味着
-// 必须改用显式旗标——这句提示是 init 专有的。
-func (a *App) pickPlatforms() ([]string, error) {
-	f, ok := a.Stdin.(*os.File)
-	if !ok || !a.stdinInteractive() {
-		return nil, fmt.Errorf("stdin 不是终端，无法弹出平台勾选框")
-	}
-	// 标题只写「选什么」，按键提示由 huh 自己渲染帮助行（空格/回车/Esc），
-	// 手写在标题里会和真实键位漂移。
-	items := make([]ui.CheckItem, 0)
-	for _, p := range specrune.Platforms() {
-		items = append(items, ui.CheckItem{Label: p.ID(), Desc: p.Desc(), On: p.DefaultOn()})
-	}
-	picked, err := a.ui().Checkbox(f, "选择要初始化的平台", items)
-	if errors.Is(err, ui.ErrCanceled) {
-		return nil, fmt.Errorf("已取消 init（未写入任何文件）")
-	}
-	if err != nil {
-		return nil, err
-	}
-	labels := strings.Join(picked, ", ")
-	if labels == "" {
-		labels = "不安装"
-	}
-	a.ui().Printf("已选平台: %s\n", labels)
-	return picked, nil
-}
-
-// platformInitFlagNames 是 cmdInit 的 bool 旗标清单：固定项 + 各平台
-// `--<ID>` 多选旗标（平台从 specrune registry 派生，加平台自动获得旗标）。
-func platformInitFlagNames() []string {
-	return append([]string{"force", "json", "help", "h"}, specrune.PlatformIDs()...)
-}
-
-// platformFlagList 报 "--pi/--opencode/--claude" 形态的旗标清单（文案用）。
-func platformFlagList() string {
-	return "--" + strings.Join(specrune.PlatformIDs(), "/--")
-}
-
-// platformChoiceList 报 "pi|opencode|claude" 形态的取值清单（文案用）。
-func platformChoiceList() string {
-	return strings.Join(specrune.PlatformIDs(), "|")
-}
-
-// platformInstallList 报 "--pi 装 Pi Agent；--opencode 装 OpenCode v2"
-// 形态的安装提示（文案用；描述从平台 registry 派生）。
-func platformInstallList() string {
-	parts := make([]string, 0)
-	for _, p := range specrune.Platforms() {
-		parts = append(parts, "--"+p.ID()+" 装 "+p.DisplayName())
-	}
-	return strings.Join(parts, "；")
-}
-
-// cmdInit 建立 `.specrune/` 结构。
+// cmdInit 建立 `.specrune/` 与 `.agents/skills`。平台适配已迁到 plugins/，
+// init 不再识别任何平台旗标或弹出平台勾选。
 func (a *App) cmdInit(args []string) error {
-	flags := parseArgs(args, platformInitFlagNames()...)
+	flags := parseArgs(args, "force", "json", "help", "h")
 
 	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」：init 会写整棵脚手架，短路必须在解析任何
 	// 目标目录之前。非交互环境下没给 --pi/--opencode 时原本会报「非交互环境
@@ -90,6 +31,16 @@ func (a *App) cmdInit(args []string) error {
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
 		a.initHelp()
 		return nil
+	}
+
+	// 平台旗标在 P5 已删除（宿主适配随 plugins/ 走）。parseArgs 对未知旗标一律
+	// 静默吞掉，那会让 `init --opencode` 建出 core-only 项目却退出 0——脚本以为
+	// 宿主集成装好了，实际什么也没发生。弃用窗口内它们是退出码 2 + 安装指引，
+	// 现在改为明确报错，保住同一份可观测性。
+	if removed := removedPlatformInitFlags(flags); len(removed) > 0 {
+		return usagef("init 不再安装宿主适配（收到 %s）。平台适配已迁到独立 npm 包："+
+			"用 `specrune init` 建核心，再运行 `npx specrune-<host> install`（host 取 "+
+			"opencode / pi / dsh / claude / codex）。", strings.Join(removed, " "))
 	}
 
 	// npx 把包解到临时的 _npx 目录，退出即清。此时 init 写下的宿主钩子会指向
@@ -159,20 +110,6 @@ func (a *App) cmdInit(args []string) error {
 			flags.flag("type"))
 	}
 
-	// 平台选择。独立旗标是显式多选（可同给 = 都装）；--platform 是
-	// 存量单选（pi|opencode|claude|codex|none，extension.ts 的提示语在用它）。两者同时
-	// 出现意味着意图不明确，报错而不是替用户挑一个。
-	wantPlatforms := make(map[string]bool)
-	for _, id := range specrune.PlatformIDs() {
-		if flags.boolFlag(id) {
-			wantPlatforms[id] = true
-		}
-	}
-	platformFlag := strings.TrimSpace(flags.flag("platform"))
-	if platformFlag != "" && len(wantPlatforms) > 0 {
-		return usagef("%s 与 --platform 不能同时给（用多选旗标，或 --platform %s|none 单选）",
-			platformFlagList(), platformChoiceList())
-	}
 	forceFlag := flags.boolFlag("force")
 	// 不留 --dev/--assignee 别名（req:cli-commands#option-registration-cleanup）：未文档别名是隐藏面，帮助与规格都不
 	// 登记，误用只会被 parseArgs 静默吞掉；单一正名让报错与帮助指向同一形态。
@@ -183,16 +120,14 @@ func (a *App) cmdInit(args []string) error {
 	// 「中断补建引导任务」的语义——引导任务只在首次 init 创建）、交互终端、
 	// 没给任何显式旗标——给了旗标就是明确意图，不该被菜单拦一道。
 	if a.initializedWithTasks(root) && a.stdinInteractive() &&
-		!forceFlag && len(wantPlatforms) == 0 && platformFlag == "" &&
+		!forceFlag &&
 		developerFlag == "" && len(packages) == 0 &&
 		flags.flag("type") == "" && !flags.boolFlag("json") {
-		switch a.chooseOption("该项目已初始化。要做什么？", []ui.Option{
-			{Label: "补装平台适配（" + strings.Join(specrune.PlatformIDs(), " / ") + "）", Value: "add-platform"},
+		menu := []ui.Option{
 			{Label: "重设本机开发者身份", Value: "add-developer"},
 			{Label: "完整重初始化（补齐缺失文件，不改已有内容）", Value: "full"},
-		}, 2) {
-		case "add-platform":
-			return a.reinitAddPlatforms(root)
+		}
+		switch a.chooseOption("该项目已初始化。要做什么？", menu, len(menu)-1) {
 		case "add-developer":
 			return a.reinitAddDeveloper(root)
 		case "full":
@@ -247,77 +182,68 @@ func (a *App) cmdInit(args []string) error {
 		}
 	}
 
-	var platforms []string
-	if len(wantPlatforms) > 0 {
-		// 注册序保证旗标组合的落盘顺序稳定（与勾选框一致）。
-		for _, id := range specrune.PlatformIDs() {
-			if wantPlatforms[id] {
-				platforms = append(platforms, id)
-			}
-		}
-	} else if platformFlag != "" {
-		platforms = []string{platformFlag} // 取值合法性由 scaffold 校验并报错
-	} else {
-		// 一个平台都没指定：交互终端弹勾选框；非交互环境（CI、管道、测试）
-		// 报错要求显式指定——静默挑个默认平台会让脚本产出的仓库和终端里
-		// 跑出来的不一致，而这种不一致只会在很久以后被发现。
-		if !isTerminal(a.Stdin) || !isTerminalWriter(a.Stdout) {
-			return fmt.Errorf("非交互环境下必须显式选择平台：\n"+
-				"  %s（可同给）。\n"+
-				"  或沿用 --platform %s|none。交互式终端里裸跑会弹勾选框。",
-				platformInstallList(), platformChoiceList())
-		}
-		picked, perr := a.pickPlatforms()
-		if perr != nil {
-			return perr
-		}
-		if len(picked) == 0 {
-			picked = []string{"none"} // 全不勾 = 显式跳过，scaffold 会打警告
-		}
-		platforms = picked
-	}
-
 	return a.runInit(root, specrune.InitParams{
 		Developer:   developer,
 		Packages:    packages,
 		ProjectType: projectType,
-		Platforms:   platforms,
 		Force:       forceFlag,
 	}, flags.boolFlag("json"))
 }
 
+// removedPlatformInitFlags 返回命令行里出现的已删除平台选项（`--pi` 等五个
+// 宿主旗标与 `--platform`）。
+//
+// parseArgs 不校验未知旗标——这是全 CLI 一致的宽容行为，但平台旗标曾在弃用
+// 窗口里带真实语义（打印安装指引并退出 2）。窗口结束后若继续静默吞掉，
+// `init --opencode` 会成功建出没有任何宿主集成的项目，且脚本无法从退出码
+// 察觉。这里只针对这六个名字收紧，不改变 parseArgs 的全局策略。
+func removedPlatformInitFlags(flags *argSet) []string {
+	var out []string
+	for _, name := range []string{"platform", "opencode", "pi", "dsh", "claude", "codex"} {
+		_, hasValue := flags.raw(name)
+		if hasValue || flags.bools[name] {
+			out = append(out, "--"+name)
+		}
+	}
+	return out
+}
+
 // initHelp 打印 init 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 func (a *App) initHelp() {
-	var platformFlags []string
-	for _, id := range specrune.PlatformIDs() {
-		platformFlags = append(platformFlags, "[--"+id+"]")
-	}
-	fmt.Fprintf(a.Stdout, `specrune init — 在当前目录建立 .specrune/ 结构
+	fmt.Fprint(a.Stdout, `specrune init — 在当前目录建立 .specrune/ 与 .agents/skills
 
 用法:
   specrune init [--developer N] [--type T] [--package NAME=PATH]
-                %s
-                [--platform %s|none] [--dir <路径>] [--json] [--force]
+                [--dir <路径>] [--json] [--force]
 
 选项:
   --developer <姓名>       本机开发者身份（写进 .developer 与 workspace 目录）
   --type <类型>           backend / frontend / fullstack；留空按磁盘线索探测
   --package <名=路径>      monorepo 包声明（可重复），决定规范目录的铺法
-`, strings.Join(platformFlags, " "), platformChoiceList())
-	for _, platform := range specrune.Platforms() {
-		fmt.Fprintf(a.Stdout, "  --%-21s %s\n", platform.ID(), platform.Desc())
-	}
-	fmt.Fprintf(a.Stdout, `  --platform <p>          存量单选：%s / none；与平台多选旗标互斥
   --dir <路径>            目标目录（缺省当前目录）
   --json                  结果以 JSON 输出；给出时不弹重初始化菜单（脚本化重
                           初始化用）
   --force                 覆盖已有文件；对已初始化项目重跑时不弹菜单
   -h, --help              显示本帮助
 
+平台适配（OpenCode / Pi / DSH / Claude Code / Codex）已迁到独立 npm 包，
+init 只建平台无关的核心，不再识别平台旗标。需要宿主集成时运行对应插件：
+  npm i -g specrune-opencode && specrune-opencode install
+    （插件自带 CLI；npx 的临时目录会被清理，别用 npx 常驻）
+  npm i -g specrune-pi && specrune-pi install
+    （插件自带 CLI；npx 的临时目录会被清理，别用 npx 常驻）
+  npm i -g specrune-dsh-host && specrune-dsh install
+    （插件自带 CLI；npx 的临时目录会被清理，别用 npx 常驻）
+  npm i -g specrune-claude
+  specrune-claude install
+    （插件自带 CLI 与平台二进制；npx 的临时目录会被清理，别用 npx 常驻）
+  npm i -g specrune-codex
+  specrune-codex install
+    （插件自带 CLI 与平台二进制；npx 的临时目录会被清理，别用 npx 常驻）
+
 目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .specrune/——否则在
 未初始化的子目录里执行会把脚手架写进祖先仓库。
-平台一个都没给时：交互终端弹勾选框；非交互环境必须显式指定，否则报错。
-`, strings.Join(specrune.PlatformIDs(), " / "))
+`)
 }
 
 // runInit 调 InitProject 并打印结果，是 cmdInit 与重初始化菜单动作共用的

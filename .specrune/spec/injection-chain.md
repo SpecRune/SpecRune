@@ -146,7 +146,7 @@ specrune_subagent（扩展）
 ### 守护机制 {#budget-tier-guard}
 
 - `TestHookServeRoundTrip` 及 per-call 用例必须覆盖：每次调用独立、子进程退出后下一次调用可用；不再保留已退役的 TTL、哨兵或进程内缓存断言。
-- ~~`ocplatform` 文本断言：两个预算常量存在、`session.context` 调用点显式传高档预算、旧单档常量名 `COMPILE_BUDGET_MS` 已消失。~~ **已改写（2026-09-27）**：预算移到桥侧后，**TS 侧不应再存在预算常数**——断言方向反转：插件源码中不得再出现 `BUDGET_MS` 一类常数，档位表只存在于 Go 侧（req:architecture#bridge-budget-tiers）。`plugin_contract_test.go` 相应调整。
+- ~~`ocplatform` 文本断言：两个预算常量存在、`session.context` 调用点显式传高档预算、旧单档常量名 `COMPILE_BUDGET_MS` 已消失。~~ **已改写（2026-09-27）**：预算移到桥侧后，**TS 侧不应再存在预算常数**——断言方向反转：插件源码中不得再出现 `BUDGET_MS` 一类常数，档位表只存在于 Go 侧（req:architecture#bridge-budget-tiers）。断言现读 `plugins/opencode/src/plugin.ts`（原 `plugin_contract_test.go` 随平台包删除）。
 - 端到端：`SPECRUNE_PLUGIN_DEBUG=1 opencode run --standalone --print-logs` 必须出现「注入 STABLE N 字节」与「注入易变段 N 字节」两行，而不再只有面包屑。
 
 本节按 §N 只追加规则新增。

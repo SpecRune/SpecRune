@@ -2,9 +2,24 @@
 
 > 覆盖 npm 包的物理布局、平台映射、启动器契约、打包与发布脚本、安装形态识别。
 
+> 本文的「平台」是 OS/arch（`specrune-<os>-<arch>`）。宿主插件是另一组独立包：
+> `specrune-opencode` / `specrune-pi` / `specrune-dsh-host` / `specrune-claude` /
+> `specrune-codex`，各自带运行时 glue 与安装器；CLI 不装、不更新它们，只通过
+> `protocol` 与后端命令面协作。面板 `specrune-panel` 是 `specrune-dsh-host` 内的
+> 嵌套目录，不是独立发布的包。
+
 ## 包模型 {#package-model}
 
 - 父包 `specrune` 只含 JS 启动器；6 个平台包 `specrune-<os>-<arch>` 各含一个 Go 二进制。
+- 5 个插件安装器包（`specrune-opencode` / `specrune-pi` / `specrune-dsh-host` /
+  `specrune-claude` / `specrune-codex`）也由 stage/publish 统一打包发布，注入同一 tag 版本。
+  `specrune-dsh-host` 的 `files` 携带嵌套 `panel` 目录，不单独发布 `specrune-panel`。
+  插件包可声明 `dependencies.specrune`（当前 `specrune-opencode` / `specrune-pi` /
+  `specrune-dsh-host` / `specrune-claude` / `specrune-codex`）：
+  stage 会把它重写为 `^<tag>`。OpenCode / Pi 的安装器把平台包二进制**绝对路径注入**插件；DSH、
+  Claude 与 Codex 则把二进制**复制进宿主目录**（DSH `<neutral>/bin`、
+  Claude `<claude-root>/specrune/bin`、Codex `<项目>/.codex/specrune/bin`），
+  运行时或 hook 命令优先命中该档。用户无需另装 CLI。
 - 平台包声明 `os` / `cpu` / `preferUnplugged`，不写 `exports`。
 - 平台包的 `bin` 键是 `specrune-native`。它只用于让 npm 安装时恢复可执行位；
   键不能叫 `specrune`，否则会与父包的全局 shim 抢链接，启动器可能被覆盖。
@@ -45,8 +60,12 @@
 ## 打包 {#stage-contract}
 
 - `node npm/stage.mjs --tag v0.8.0` 从
-  `bin/specrune_<tag>_<goos>_<goarch>[.exe]` 生成 `dist/npm/` 七个包。
-- 6 个产物缺一即失败，且不写任何包。
+  `bin/specrune_<tag>_<goos>_<goarch>[.exe]` 与 `plugins/` 生成 `dist/npm/` 十二个包。
+- 插件包按各自 `plugins/<source>/package.json` 的 `name` 建目录、按 `files` 白名单复制并注入 tag 版本；
+  `files` 缺失时整包复制（排除 `node_modules` / `test` / `tests`），并复制根 `LICENSE`。
+- 6 个平台产物缺一即失败，且不写任何包。
+- `.specrune-npm-stage` 标记同时记录 `version` 与 `packages` 清单（父包 + 6 平台包 +
+  5 插件包）。publish 只认这份清单，不回读仓库源码。
 - 输出目录非空且没有 `.specrune-npm-stage` 标记时拒绝清空；`--out` 不能是仓库根、
   仓库根的上级、`npm/` 源码目录，也不能与 `--artifacts` 互相包含。
 - `task npm:stage` 要求 HEAD 正好在 tag 上；本地试打包直接跑
@@ -56,7 +75,9 @@
 ## 发布 {#publish-contract}
 
 - `node npm/publish.mjs [--dir dist/npm] [--tag latest] [--dry-run]` 发布 stage 产物。
-- 顺序：平台包按包名排序，父包最后。平台包任一失败即中止，不碰父包。
+- 发布计划只读 `--dir` 下各包的清单文件与 `.specrune-npm-stage` 清单，不回读
+  `plugins/` 源码；清单缺项、版本漂移或包目录缺失时给可操作报错。
+- 顺序：平台包与插件包按包名排序，父包最后。任一包失败即中止，不碰父包。
 - 幂等：发布前查 `npm view <pkg>@<version> version --json`。同版本跳过；只有 `E404`
   视为未发布；网络或认证错误中止，不盲目重试。
 - `--dry-run` 只打印计划，不查 registry、不发布。
@@ -86,8 +107,12 @@
   `npm i -g specrune@latest`。
 - `init` 在 npm 的 `_npx` 临时目录拒绝，提示先全局安装。
 - `doctor` 人读输出「安装渠道」，`--json` 增加 `installChannel`。
-- Windows 插件按 `SPECRUNE_BIN` → exe → cmd shim 的顺序定位；cmd shim 经
-  `cmd /d /s /c` 拉起；超时用 `taskkill` 杀进程树。
+- Windows 插件定位顺序：`SPECRUNE_BIN` → 安装器注入的平台二进制 → 向上查找 npm
+  平台包 → PATH。`SPECRUNE_BIN` 与注入档按扩展名识别 shim；PATH 档依次找
+  `specrune.exe` / `specrune.cmd`。cmd shim 经 `cmd /d /s /c` 拉起；超时用
+  `taskkill` 杀进程树。
+- 插件安装器找不到平台二进制时注入空串并告警，运行期自然回退下一档；不写死
+  一个不存在的路径。
 
 ## 反模式 {#anti-patterns}
 
