@@ -14,7 +14,8 @@
     "plugin.js",
     "locate.js",
     "panel_follow.js",
-    "locale"
+    "locale",
+    "panel"
   ],
   "engines": {
     "node": ">=20"

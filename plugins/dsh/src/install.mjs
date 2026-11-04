@@ -37,6 +37,10 @@ const PKG = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
 
 // 包名在 profile 块、link spec 与 node_modules 探测三处出现，只能有一个来源。
 const PLUGIN_NAME = PKG.name;
+// 面板是宿主包里的独立子包：profile 里以裸包名挂载，源码住中立目录的
+// panel/ 下，pnpm link 指向该子目录。包名在这里是唯一来源。
+const PANEL_NAME = "specrune-panel";
+const PANEL_DIR = "panel";
 
 // protocol 是后端钩子帧协议的版本，不是产品版本。安装器只检查它，产品命令
 // 可以自由演进而不打断已装插件（.specrune/spec/backend/agent-plugin-contract.md）。
@@ -245,6 +249,21 @@ function neutralManifest() {
 // templateFiles 是本次安装要落盘的全部中立文件。plugin.js 用相对导入引
 // locate.js 与 panel_follow.js，三者必须同目录；locale 是插件列表标题/描述
 // 的唯一来源；agents 是子代理角色的正文，plugin.js 从 MODULE_DIR/agents 读。
+//
+// panel 是完整的独立 npm 包（manifest + lib 双半侧 + locale）：client-modules
+// 从挂载路径向上找最近的 package.json 认包，缺一个文件包就不成立，所以整套
+// 落进中性目录的 panel/。只搬这三处，test/ 与 README 不进行使能目录。
+function panelTemplateFiles(read) {
+  const files = [{ rel: `${PANEL_DIR}/package.json`, content: read(`${PANEL_DIR}/package.json`) }];
+  for (const sub of ["lib", "locale"]) {
+    const names = readdirSync(join(PKG_ROOT, PANEL_DIR, sub)).sort();
+    for (const name of names) {
+      files.push({ rel: `${PANEL_DIR}/${sub}/${name}`, content: read(`${PANEL_DIR}/${sub}/${name}`) });
+    }
+  }
+  return files;
+}
+
 export function templateFiles() {
   const read = (rel) => readFileSync(join(PKG_ROOT, ...rel.split("/")), "utf8");
   const agents = readdirSync(join(PKG_ROOT, "agents"))
@@ -259,6 +278,7 @@ export function templateFiles() {
     { rel: "locale/en.json", content: read("locale/en.json") },
     { rel: "locale/zh.json", content: read("locale/zh.json") },
     ...agents,
+    ...panelTemplateFiles(read),
   ].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 }
 
@@ -298,12 +318,10 @@ function loadState(path) {
 
 // ---- profile 受管块 ----
 
-// 面板挂载行（P3b 扩展点）。
-//
-// P3a 只交付宿主桥，返回空串让受管块保持宿主桥形态；P3b 在这里追加
-// `- id: specrune-panel` 的 insert 条目即可，块内其余内容不需要改动。
+// 面板挂载行：与 PR #84 的 dshExtraManagedLines 逐字一致。面板作为独立插件
+// 条目挂在宿主桥之后，DSH 据 panel/package.json 的 dsh.client 加载浏览器半侧。
 function panelMountLines() {
-  return "";
+  return `    - id: ${PANEL_NAME}\n      name: "${PANEL_NAME}"\n      config: {}\n`;
 }
 
 // managedBlock 逐字移植 PR #84 的 DshManagedBlock：插件条目 + 三个
@@ -448,7 +466,7 @@ function tail(text, limit = 500) {
   return chars.length > limit ? chars.slice(-limit).join("") : chars.join("");
 }
 
-// profileLinkState 区分四种形态：
+// packageLinkState 区分四种形态：
 //   linked  —— 我们（或 pnpm）装的 symlink/junction，且指向的目录还在；
 //   broken  —— 链接还在、目标没了（中立目录被删/没建），只靠目录探测会当成负载；
 //   market  —— npm/pnpm 实装出来的真实目录，不能被 link 覆盖；
@@ -458,8 +476,8 @@ function tail(text, limit = 500) {
 // 对照基准是**父目录的 realpath**，不是 resolve(target)：后者在父路径本身是
 // 符号链接时（macOS 的 /var → /private/var、Linux 的 /home 链接）会把一个
 // 正常的实体目录误判成 link，市场实装互斥就会失效。
-export function profileLinkState(profileDir) {
-  const target = join(profileDir, "node_modules", PLUGIN_NAME);
+export function packageLinkState(profileDir, name) {
+  const target = join(profileDir, "node_modules", name);
   let st;
   try {
     st = lstatSync(target);
@@ -486,32 +504,58 @@ export function profileLinkState(profileDir) {
   return st.isDirectory() ? "market" : "missing";
 }
 
-function marketWarning() {
+// profileLinkState 一次报告两个包的形态：profile 里宿主桥与面板是两条独立
+// 的 node_modules 条目，任一被市场实装占用都不能整体 link（pnpm add 会失败
+// 或覆盖）。键名 host/panel 是 status 的稳定字段。
+export function profileLinkState(profileDir) {
+  return {
+    host: packageLinkState(profileDir, PLUGIN_NAME),
+    panel: packageLinkState(profileDir, PANEL_NAME),
+  };
+}
+
+function marketPackages(profileDir) {
+  const states = profileLinkState(profileDir);
+  return [["host", PLUGIN_NAME], ["panel", PANEL_NAME]]
+    .filter(([key]) => states[key] === "market")
+    .map(([, name]) => name);
+}
+
+function marketWarning(names) {
   return (
-    `检测到市场实装（npm 安装的 ${PLUGIN_NAME}）：跳过 link 编排以免覆盖；` +
-    `要切回开发态，先在 profile 目录 pnpm remove ${PLUGIN_NAME}`
+    `检测到市场实装（npm 安装的 ${names.join("、")}）：跳过 link 编排以免覆盖；` +
+    `要切回开发态，先在 profile 目录 pnpm remove ${names.join(" ")}`
   );
 }
 
+// linkSpecs 的两个 link 源：宿主包在中立目录根，面板是其中的面板子包。
+function linkSpecs(targets) {
+  return [
+    `${PLUGIN_NAME}@link:${targets.neutralDir}`,
+    `${PANEL_NAME}@link:${join(targets.neutralDir, PANEL_DIR)}`,
+  ];
+}
+
 function linkProfile(targets, warnings, dryRun) {
-  if (profileLinkState(targets.profileDir) === "market") {
-    warnings.push(marketWarning());
+  const market = marketPackages(targets.profileDir);
+  if (market.length) {
+    warnings.push(marketWarning(market));
     return "skipped-market";
   }
-  const spec = `${PLUGIN_NAME}@link:${targets.neutralDir}`;
+  const specs = linkSpecs(targets);
   if (dryRun) {
-    process.stdout.write(`[dry-run] pnpm add ${spec}（cwd ${targets.profileDir}）\n`);
+    process.stdout.write(`[dry-run] pnpm add ${specs.join(" ")}（cwd ${targets.profileDir}）\n`);
     return "dry-run";
   }
   const pnpm = findOnPath("pnpm");
   if (!pnpm) {
     throw new Error(
       `pnpm 不在 PATH：无法把中立目录链进 profile。请安装 pnpm 后重跑，或手动执行: ` +
-        `cd ${targets.profileDir} && pnpm add ${spec}`,
+        `cd ${targets.profileDir} && pnpm add ${specs.join(" ")}`,
     );
   }
   mkdirSync(targets.profileDir, { recursive: true });
-  const res = runPnpm(pnpm, ["add", spec], targets.profileDir);
+  const res = runPnpm(pnpm, ["add", ...specs], targets.profileDir);
   if (res.error) throw new Error(`pnpm add 失败: ${res.error.message}`);
   if (res.status !== 0) {
     throw new Error(
@@ -522,26 +566,30 @@ function linkProfile(targets, warnings, dryRun) {
 }
 
 function unlinkProfile(targets, warnings, dryRun) {
-  if (profileLinkState(targets.profileDir) === "market") {
-    warnings.push(marketWarning());
+  const market = marketPackages(targets.profileDir);
+  if (market.length) {
+    warnings.push(marketWarning(market));
     return "skipped-market";
   }
   if (dryRun) {
-    process.stdout.write(`[dry-run] pnpm remove ${PLUGIN_NAME}（cwd ${targets.profileDir}）\n`);
+    process.stdout.write(
+      `[dry-run] pnpm remove ${PLUGIN_NAME} ${PANEL_NAME}（cwd ${targets.profileDir}）\n`,
+    );
     return "dry-run";
   }
   const pnpm = findOnPath("pnpm");
   if (!pnpm) {
     warnings.push(
       `pnpm 不在 PATH：跳过 pnpm remove。profile 里的 link 需要手动清掉：` +
-        `cd ${targets.profileDir} && pnpm remove ${PLUGIN_NAME}`,
+        `cd ${targets.profileDir} && pnpm remove ${PLUGIN_NAME} ${PANEL_NAME}`,
     );
     return "skipped-no-pnpm";
   }
-  const res = runPnpm(pnpm, ["remove", PLUGIN_NAME], targets.profileDir);
+  const res = runPnpm(pnpm, ["remove", PLUGIN_NAME, PANEL_NAME], targets.profileDir);
   if (res.error || res.status !== 0) {
     warnings.push(
-      `pnpm remove 未完成（可手动执行: cd ${targets.profileDir} && pnpm remove ${PLUGIN_NAME}）` +
+      `pnpm remove 未完成（可手动执行: cd ${targets.profileDir} && ` +
+        `pnpm remove ${PLUGIN_NAME} ${PANEL_NAME}）` +
         (res.error ? `: ${res.error.message}` : `:\n${tail(res.stderr || res.stdout)}`),
     );
     return "failed";
@@ -730,7 +778,7 @@ function status(opts) {
   const existingProfile = readIfExists(targets.profilePath);
   const managedBlockState =
     existingProfile === null ? "absent" : blockState(existingProfile);
-  const link = profileLinkState(targets.profileDir);
+  const links = profileLinkState(targets.profileDir);
   const installed = state !== null && files.some((f) => f.state !== "missing");
 
   const payload = {
@@ -744,7 +792,7 @@ function status(opts) {
     version: state?.version ?? null,
     files,
     managedBlock: managedBlockState,
-    link,
+    links,
   };
 
   if (opts.json) {
@@ -759,7 +807,7 @@ function status(opts) {
       `  patch: ${targets.profilePath}\n` +
       `  受管块: ${managedBlockState}\n` +
       `  中立目录: ${targets.neutralDir}\n` +
-      `  link: ${link}\n` +
+      `  link: host=${links.host} panel=${links.panel}\n` +
       `状态文件: ${targets.statePath}\n`,
   );
   if (!installed) {

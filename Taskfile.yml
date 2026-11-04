@@ -68,6 +68,7 @@ tasks:
       - node --test plugins/opencode/test/package.test.mjs plugins/opencode/test/install.test.mjs plugins/opencode/test/doctor.test.mjs
       - node --test plugins/pi/test/package.test.mjs plugins/pi/test/install.test.mjs plugins/pi/test/doctor.test.mjs
       - node --test plugins/dsh/test/package.test.mjs plugins/dsh/test/install.test.mjs
+      - node --test plugins/dsh/panel/test/package.test.mjs plugins/dsh/panel/test/source.test.mjs
 
   lint:
     desc: 静态检查：go fix 现代化 + golangci-lint（退出码即门禁）

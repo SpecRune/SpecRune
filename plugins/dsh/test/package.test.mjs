@@ -19,7 +19,16 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   assert.equal(pkg.scripts.test, "node --test");
   // 安装器从包根读 agents/ 与 locale/，files 白名单漏掉它们时，
   // npm pack / 全局安装出来的包会在装到一半时报 ENOENT。
-  for (const rel of ["bin", "src", "agents", "plugin.js", "locate.js", "panel_follow.js", "locale"]) {
+  for (const rel of [
+    "bin",
+    "src",
+    "agents",
+    "plugin.js",
+    "locate.js",
+    "panel_follow.js",
+    "locale",
+    "panel",
+  ]) {
     assert.ok(pkg.files.includes(rel), `files 清单缺 ${rel}`);
   }
 });
@@ -34,6 +43,11 @@ test("宿主桥资产与 locale 都在包里", () => {
     "agents/specrune-check.md",
     "agents/specrune-implement.md",
     "agents/specrune-research.md",
+    "panel/package.json",
+    "panel/lib/client.js",
+    "panel/lib/index.js",
+    "panel/locale/en.json",
+    "panel/locale/zh.json",
   ]) {
     assert.ok(existsSync(join(PKG_ROOT, ...rel.split("/"))), `缺资产 ${rel}`);
   }

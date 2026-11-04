@@ -117,6 +117,11 @@ const NEUTRAL_RELS = [
   "agents/specrune-check.md",
   "agents/specrune-implement.md",
   "agents/specrune-research.md",
+  "panel/package.json",
+  "panel/lib/client.js",
+  "panel/lib/index.js",
+  "panel/locale/en.json",
+  "panel/locale/zh.json",
 ];
 
 test("全新安装：中立六文件、profile 受管块、状态文件与 pnpm link", () => {
@@ -144,6 +149,16 @@ test("全新安装：中立六文件、profile 受管块、状态文件与 pnpm 
     readFileSync(join(neutral, "panel_follow.js"), "utf8"),
     readFileSync(join(PKG_ROOT, "panel_follow.js"), "utf8"),
   );
+  for (const rel of ["panel/package.json", "panel/lib/client.js", "panel/lib/index.js"]) {
+    assert.equal(
+      readFileSync(join(neutral, ...rel.split("/")), "utf8"),
+      readFileSync(join(PKG_ROOT, ...rel.split("/")), "utf8"),
+      `${rel} 必须原样搬迁`,
+    );
+  }
+  const panelManifest = readJson(join(neutral, "panel", "package.json"));
+  assert.equal(panelManifest.name, "specrune-panel");
+  assert.equal(panelManifest.dsh.client.platform, "web");
 
   const manifest = readJson(join(neutral, "package.json"));
   assert.equal(manifest.name, "specrune-dsh-host");
@@ -161,6 +176,7 @@ test("全新安装：中立六文件、profile 受管块、状态文件与 pnpm 
     assert.match(patch, new RegExp(`toolName: specrune_${role}`));
   }
   assert.match(patch, /maxDepth: provider-managed/);
+  assert.match(patch, /- id: specrune-panel\n      name: "specrune-panel"\n      config: \{\}/);
 
   const state = readJson(join(neutral, "specrune-install.json"));
   assert.equal(state.protocol, 1);
@@ -177,6 +193,8 @@ test("全新安装：中立六文件、profile 受管块、状态文件与 pnpm 
   assert.ok(log.includes("add"), "应调用 pnpm add");
   assert.ok(log.includes("specrune-dsh-host@link:"));
   assert.ok(log.includes(join(s.home, "specrune")));
+  assert.ok(log.includes("specrune-panel@link:"));
+  assert.ok(log.includes(join(s.home, "specrune", "panel")));
 });
 
 test("重复安装幂等，块外用户内容一字不动", () => {
@@ -257,6 +275,7 @@ test("uninstall 擦块、清中立目录，保留块外内容", () => {
   const log = readFileSync(s.log, "utf8");
   assert.ok(log.includes("remove"), "应调用 pnpm remove");
   assert.ok(log.includes("specrune-dsh-host"));
+  assert.ok(log.includes("specrune-panel"), "uninstall 应同时移除面板包");
 });
 
 test("uninstall 遇残块报错且不写盘", () => {
@@ -287,6 +306,7 @@ test("pnpm 不在 PATH：给出可执行修复命令并非零退出", () => {
   assert.equal(res.status, 1);
   assert.match(res.stderr, /pnpm 不在 PATH/);
   assert.match(res.stderr, /pnpm add specrune-dsh-host@link:/);
+  assert.match(res.stderr, /specrune-panel@link:/);
 
   // 中立目录与 profile 已就位，只是 link 没完成：状态文件仍应可诊断。
   assert.ok(existsSync(join(s.home, "specrune", "plugin.js")));
@@ -329,6 +349,22 @@ test("市场实装（实体目录）跳过 link 并告警", () => {
   assert.ok(!existsSync(s.log), "市场实装时不应调用 pnpm add");
 });
 
+test("市场实装互斥对面板包同样成立", () => {
+  const s = setup();
+  const installed = join(s.home, "profiles", "work", "node_modules", "specrune-panel");
+  mkdirSync(installed, { recursive: true });
+  writeFileSync(join(installed, "package.json"), '{"name":"specrune-panel"}\n', "utf8");
+
+  const res = install(s.home, "work", {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /市场实装/);
+  assert.match(res.stderr, /specrune-panel/);
+  assert.ok(!existsSync(s.log), "面板市场实装时不应调用 pnpm add");
+});
+
 test("--dry-run 只打印计划，不写盘", () => {
   const s = setup();
   const res = install(s.home, "work", {
@@ -339,6 +375,7 @@ test("--dry-run 只打印计划，不写盘", () => {
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /\[dry-run\]/);
   assert.match(res.stdout, /pnpm add specrune-dsh-host@link:/);
+  assert.match(res.stdout, /specrune-panel@link:/);
   assert.ok(!existsSync(join(s.home, "specrune")), "dry-run 不应创建中立目录");
   assert.ok(!existsSync(patchPath(s.home, "work")), "dry-run 不应写 profile");
   assert.ok(!existsSync(s.log), "dry-run 不应调用 pnpm");
@@ -358,7 +395,7 @@ test("status --json 报告 home/profile/中立文件/link", () => {
   assert.equal(payload.installed, true);
   assert.equal(payload.protocol, 1);
   assert.equal(payload.managedBlock, "complete");
-  assert.equal(payload.link, "missing");
+  assert.deepEqual(payload.links, { host: "missing", panel: "missing" });
   assert.deepEqual(payload.files.map((f) => f.path).sort(), [...NEUTRAL_RELS].sort());
   assert.ok(payload.files.every((f) => f.state === "ok"), JSON.stringify(payload.files));
 });
@@ -368,26 +405,33 @@ test("status 区分 linked / broken / market", () => {
   const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };
   assert.equal(install(s.home, "work", opts).status, 0);
 
-  const linkPath = join(s.home, "profiles", "work", "node_modules", "specrune-dsh-host");
-  mkdirSync(dirname(linkPath), { recursive: true });
+  const nm = join(s.home, "profiles", "work", "node_modules");
+  const hostLink = join(nm, "specrune-dsh-host");
+  const panelLink = join(nm, "specrune-panel");
+  mkdirSync(nm, { recursive: true });
   symlinkSync(
     join(s.home, "specrune"),
-    linkPath,
+    hostLink,
+    process.platform === "win32" ? "junction" : "dir",
+  );
+  symlinkSync(
+    join(s.home, "specrune", "panel"),
+    panelLink,
     process.platform === "win32" ? "junction" : "dir",
   );
   const statusJson = () =>
     JSON.parse(run(["status", "--json", "--home", s.home, "--profile", "work"], opts).stdout);
 
-  assert.equal(statusJson().link, "linked");
+  assert.deepEqual(statusJson().links, { host: "linked", panel: "linked" });
 
   // 中立目录被删，链接还在：必须报 broken，而不是把断链当健康。
   rmSync(join(s.home, "specrune"), { recursive: true, force: true });
-  assert.equal(statusJson().link, "broken");
+  assert.deepEqual(statusJson().links, { host: "broken", panel: "broken" });
 
   // 实体目录（市场实装形态）：不能报 linked，否则 install 会拿 link 覆盖它。
-  rmSync(linkPath, { recursive: true, force: true });
-  mkdirSync(linkPath, { recursive: true });
-  assert.equal(statusJson().link, "market");
+  rmSync(hostLink, { recursive: true, force: true });
+  mkdirSync(hostLink, { recursive: true });
+  assert.deepEqual(statusJson().links, { host: "market", panel: "broken" });
 });
 
 test("中立文件被改：默认保留并在 status 中可见，--force 才覆盖", () => {
@@ -494,6 +538,11 @@ test("templateFiles 与中立文件清单一致", () => {
     "agents/specrune-check.md",
     "agents/specrune-implement.md",
     "agents/specrune-research.md",
+    "panel/package.json",
+    "panel/lib/client.js",
+    "panel/lib/index.js",
+    "panel/locale/en.json",
+    "panel/locale/zh.json",
   ]) {
     const file = files.find((f) => f.rel === rel);
     assert.equal(file.content, readFileSync(join(PKG_ROOT, ...rel.split("/")), "utf8"));
