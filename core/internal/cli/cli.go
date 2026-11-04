@@ -222,6 +222,8 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                             --opencode 已弃用：改用 npx specrune-opencode install；
                             --claude 已弃用：改用 npx specrune-claude install
                             （旧项目清理用 specrune doctor --fix）；
+                            --codex 已弃用：改用 npx specrune-codex install
+                            （只装项目级 .codex/；不写全局 config.toml）；
                             --dsh 已弃用：改用 npx specrune-dsh install（旧安装清理用
                             specrune uninstall）；
                             不给时非交互环境只建核心（.specrune/ 与 .agents/skills），

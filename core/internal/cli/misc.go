@@ -37,10 +37,10 @@ func (a *App) pickPlatforms() ([]string, error) {
 	// 手写在标题里会和真实键位漂移。
 	items := make([]ui.CheckItem, 0)
 	for _, p := range specrune.Platforms() {
-		// OpenCode / Pi / DSH / Claude Code 已迁到独立 npm 包，不再由 init 落盘；
-		// 列在勾选框里等于给用户一个必然失败的选项。DSH 与 Claude 的弃用单独
-		// 提示一句，避免用户以为它只是被漏掉。
-		if p.ID() == "opencode" || p.ID() == "pi" || p.ID() == "dsh" || p.ID() == "claude" {
+		// OpenCode / Pi / DSH / Claude Code / Codex 已迁到独立 npm 包，不再由 init
+		// 落盘；列在勾选框里等于给用户一个必然失败的选项。已迁移宿主的弃用
+		// 单独提示一句，避免用户以为它只是被漏掉。
+		if p.ID() == "opencode" || p.ID() == "pi" || p.ID() == "dsh" || p.ID() == "claude" || p.ID() == "codex" {
 			continue
 		}
 		items = append(items, ui.CheckItem{Label: p.ID(), Desc: p.Desc(), On: p.DefaultOn()})
@@ -50,6 +50,9 @@ func (a *App) pickPlatforms() ([]string, error) {
 	}
 	if slices.Contains(specrune.PlatformIDs(), "claude") {
 		fmt.Fprintln(a.Stdout, "Claude Code 集成已改用 npx specrune-claude install，不在勾选列表。")
+	}
+	if slices.Contains(specrune.PlatformIDs(), "codex") {
+		fmt.Fprintln(a.Stdout, "Codex 集成已改用 npx specrune-codex install（项目级），不在勾选列表。")
 	}
 	picked, err := a.ui().Checkbox(f, "选择要初始化的平台", items)
 	if errors.Is(err, ui.ErrCanceled) {
@@ -88,7 +91,7 @@ func platformInstallList() []string {
 	out := make([]string, 0, len(specrune.PlatformIDs()))
 	for _, id := range specrune.PlatformIDs() {
 		switch id {
-		case "opencode", "pi", "dsh", "claude":
+		case "opencode", "pi", "dsh", "claude", "codex":
 			continue
 		}
 		out = append(out, id)
@@ -210,6 +213,10 @@ func (a *App) cmdInit(args []string) error {
 		fmt.Fprint(a.Stdout, dshInstallGuide())
 		return &silentExit{code: 2}
 	}
+	if wantPlatforms["codex"] || platformFlag == "codex" {
+		fmt.Fprint(a.Stdout, codexInstallGuide())
+		return &silentExit{code: 2}
+	}
 	forceFlag := flags.boolFlag("force")
 	// 不留 --dev/--assignee 别名（req:cli-commands#option-registration-cleanup）：未文档别名是隐藏面，帮助与规格都不
 	// 登记，误用只会被 parseArgs 静默吞掉；单一正名让报错与帮助指向同一形态。
@@ -223,11 +230,20 @@ func (a *App) cmdInit(args []string) error {
 		!forceFlag && len(wantPlatforms) == 0 && platformFlag == "" &&
 		developerFlag == "" && len(packages) == 0 &&
 		flags.flag("type") == "" && !flags.boolFlag("json") {
-		switch a.chooseOption("该项目已初始化。要做什么？", []ui.Option{
-			{Label: "补装平台适配（" + strings.Join(platformInstallList(), " / ") + "）", Value: "add-platform"},
-			{Label: "重设本机开发者身份", Value: "add-developer"},
-			{Label: "完整重初始化（补齐缺失文件，不改已有内容）", Value: "full"},
-		}, 2) {
+		// 所有宿主平台都迁到独立 npm 包后，platformInstallList 可能为空；
+		// 留一个「补装平台适配（）」的死选项只会让人以为这里有东西可装。
+		menu := make([]ui.Option, 0, 3)
+		if installable := platformInstallList(); len(installable) > 0 {
+			menu = append(menu, ui.Option{
+				Label: "补装平台适配（" + strings.Join(installable, " / ") + "）",
+				Value: "add-platform",
+			})
+		}
+		menu = append(menu,
+			ui.Option{Label: "重设本机开发者身份", Value: "add-developer"},
+			ui.Option{Label: "完整重初始化（补齐缺失文件，不改已有内容）", Value: "full"},
+		)
+		switch a.chooseOption("该项目已初始化。要做什么？", menu, len(menu)-1) {
 		case "add-platform":
 			return a.reinitAddPlatforms(root)
 		case "add-developer":
@@ -387,6 +403,24 @@ func dshInstallGuide() string {
 `
 }
 
+// codexInstallGuide 是 `init --codex` 的唯一输出。
+//
+// Codex 只支持项目级：安装器写 `<项目>/.codex/`，不写全局 `~/.codex/config.toml`，
+// 也不推断 hooks 的信任状态。识别旗标只为给出可行动的安装指引并退出 2。
+func codexInstallGuide() string {
+	return `Codex 适配已改为独立 npm 包，` + "`specrune init --codex`" + ` 不再写项目文件。
+
+安装（在项目根执行，只写 .codex/）:
+  npx specrune-codex install
+
+安装器只合并 .codex/hooks.json 里本工具的 hook 组，用户配置保留；
+不写 ~/.codex/config.toml，首次运行请在 Codex 的 /hooks 中审阅并信任。
+
+已装过旧版的项目请先清理旧项目级文件（避免重复定义子代理）:
+  specrune doctor --fix
+`
+}
+
 // initHelp 打印 init 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 func (a *App) initHelp() {
 	var platformFlags []string
@@ -416,6 +450,8 @@ func (a *App) initHelp() {
 			suffix = "：改用 npx specrune-dsh install"
 		case "claude":
 			suffix = "（已弃用：改用 npx specrune-claude install）"
+		case "codex":
+			suffix = "（已弃用：改用 npx specrune-codex install，只装项目级）"
 		}
 		fmt.Fprintf(a.Stdout, "  --%-21s %s%s\n", platform.ID(), platform.Desc(), suffix)
 	}
@@ -435,12 +471,16 @@ func (a *App) initHelp() {
   --dsh / --platform dsh 也已弃用：只打印指引并退出 2，不再写 ~/.dsh 或项目
   文件。DSH 改为独立 npm 包：npx specrune-dsh install；旧安装清理用
   specrune uninstall（或按 profile 里的 "specrune managed" 标记手工删除）。
+  --codex / --platform codex 也已弃用：只打印指引并退出 2，不再写 .codex/。
+  Codex 改为项目级 npm 包：npx specrune-codex install；它只合并
+  .codex/hooks.json 的本工具 hook 组，不写全局 ~/.codex/config.toml；旧项目
+  清理用 specrune doctor --fix。
 
 目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .specrune/——否则在
 未初始化的子目录里执行会把脚手架写进祖先仓库。
-平台一个都没给时：交互终端弹勾选框（已迁移的 opencode / pi / dsh / claude
-不再列出）；非交互环境只建核心（.specrune/ 与 .agents/skills），不装任何宿主
-适配。
+平台一个都没给时：交互终端弹勾选框（已迁移的 opencode / pi / dsh / claude /
+codex 不再列出）；非交互环境只建核心（.specrune/ 与 .agents/skills），不装任何
+宿主适配。
 `, strings.Join(specrune.PlatformIDs(), " / "))
 }
 

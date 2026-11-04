@@ -13,6 +13,20 @@ import (
 	"specrune/internal/specrune/codexplatform"
 )
 
+// markCodexPluginManaged 声明「这个项目的 Codex 适配归新插件管」。
+// 这些用例测的是当前安装的静态预检；没有状态文件时 doctor 会按旧 CLI
+// 落位报告 legacy，额外告警会污染 install-check 的断言。
+func markCodexPluginManaged(t *testing.T, root string) {
+	t.Helper()
+	path := filepath.Join(root, DirWorkflow, ".state", "plugins", "codex.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"protocol":1,"version":"test","files":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func writeDoctorCodexFile(t *testing.T, root, rel, content string) {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(rel))
@@ -154,6 +168,7 @@ func TestDoctorCodexInstallationErrors(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
+			markCodexPluginManaged(t, root)
 			if err := SaveHashes(root, TemplateHashes{codexplatform.HooksPath: "installed"}); err != nil {
 				t.Fatal(err)
 			}
@@ -222,6 +237,7 @@ func TestDoctorCodexWarningsAndUserOwnership(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
+			markCodexPluginManaged(t, root)
 			writeDoctorCodexFile(t, root, codexplatform.HooksPath, doctorCodexJSON(t, tc.edit))
 			res, err := Doctor(root, false)
 			wantWarnings := 1
@@ -240,6 +256,7 @@ func TestDoctorCodexDetection(t *testing.T) {
 	for _, manifest := range []string{"missing", "invalid", "legacy", "hook-key", "agent-key"} {
 		t.Run(manifest, func(t *testing.T) {
 			root := t.TempDir()
+			markCodexPluginManaged(t, root)
 			writeDoctorCodexFile(t, root, codexplatform.HooksPath, codexplatform.HooksJSON())
 			switch manifest {
 			case "invalid":
@@ -266,14 +283,18 @@ func TestDoctorCodexDetection(t *testing.T) {
 	}
 	// 本例考察的是 doctor 的静态检查，不是装配判定：用户手里的 hooks.json 可能整份是
 	// 他自己的内容，当前一例甚至不是合法 JSON，判不出我方痕迹。所以要进「已安装」分支，
-	// 装配证据必须由别处提供——落一份我们登记名的 agent TOML（req:backend/storage-guidelines#platform-detection
-	// 的痕迹判据），否则 ConfiguredPlatforms 认不出 Codex，doctor 会按
+	// 装配证据必须由别处提供——清单里登记 codex 键（与
+	// TestDoctorCodexMissingHooksWithoutTasks 同一入口），否则 ConfiguredPlatforms 认不出 Codex，doctor 会按
 	// req:subagents#codex-install-preflight 静默跳过，什么也测不到。
-	marker := codexplatform.AgentDir + "/" + codexplatform.Agents()[0].Name
 	for _, raw := range []string{"", "{", `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo user"}]}]}}`, `{"hooks":{"SessionStart":[{"hooks":[{"command":"/bin/specrune codex-hook"}]}]}}`} {
 		t.Run("user-only/"+raw, func(t *testing.T) {
 			root := t.TempDir()
-			writeDoctorCodexFile(t, root, marker, codexplatform.Agents()[0].Content)
+			markCodexPluginManaged(t, root)
+			// 用清单登记 codex 键提供「已安装」证据：旧的下划线 agent 落位
+			// 文件本身会被新的 legacy 检查命中，那是另一条断言，不该混进来。
+			if err := SaveHashes(root, TemplateHashes{codexplatform.HooksPath: "installed"}); err != nil {
+				t.Fatal(err)
+			}
 			writeDoctorCodexFile(t, root, codexplatform.HooksPath, raw)
 			t.Setenv("PATH", t.TempDir())
 			res, err := Doctor(root, false)
@@ -290,6 +311,7 @@ func TestDoctorCodexDetection(t *testing.T) {
 func TestDoctorCodexPATHAndReadOnly(t *testing.T) {
 	marker := doctorCodexPATH(t)
 	root := t.TempDir()
+	markCodexPluginManaged(t, root)
 	writeDoctorCodexFile(t, root, codexplatform.HooksPath, codexplatform.HooksJSON())
 	if err := SaveHashes(root, TemplateHashes{codexplatform.HooksPath: "installed"}); err != nil {
 		t.Fatal(err)
@@ -340,6 +362,7 @@ func TestDoctorCodexPATHAndReadOnly(t *testing.T) {
 func TestDoctorCodexDiagnosticsStableOrder(t *testing.T) {
 	doctorCodexPATH(t)
 	root := t.TempDir()
+	markCodexPluginManaged(t, root)
 	writeDoctorCodexFile(t, root, codexplatform.HooksPath, doctorCodexJSON(t, func(h map[string]any) {
 		h["Zulu"] = h["SessionStart"]
 		h["Alpha"] = h["SessionStart"]

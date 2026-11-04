@@ -159,9 +159,11 @@ api.npmjs.org）：`pi-subagents`（nicobailon，下称 NB）185,674、`@gotgene
 
 ### 范围与资产 {#codex-scope-assets}
 
-`specrune init --codex`（也接受 `--platform codex`，可与 Pi / OpenCode 多选）安装
-项目级 `.codex/hooks.json` 与 `.codex/agents/specrune_{implement,check,research}.toml`。
-技能继续只落共享根 `.agents/skills/`；Codex 原生发现该目录，不复制副本。
+Codex 适配由独立 npm 包 `plugins/codex` 安装：`npx specrune-codex install` 只写项目级
+`.codex/hooks.json` 与 `.codex/agents/specrune-{implement,check,research}.toml`。
+`init --codex` / `--platform codex` 只打印指引并退出 2；旧 CLI 写下的
+`specrune_*.toml` 由 `specrune doctor --fix` 按哈希清理（req:backend/platform-registry 的
+Codex 节）。技能继续只落共享根 `.agents/skills/`；Codex 原生发现该目录，不复制副本。
 Codex 子代理继承当前模型与权限，不在模板里锁定模型或放宽沙箱。
 
 `hooks.json` 只注册 `SessionStart`、`UserPromptSubmit`、`SubagentStart`，调用同一

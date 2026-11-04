@@ -12,6 +12,17 @@ import (
 	"specrune/internal/specrune/codexplatform"
 )
 
+func markCLICodexPluginManaged(t *testing.T, root string) {
+	t.Helper()
+	path := filepath.Join(root, specrune.DirWorkflow, ".state", "plugins", "codex.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"protocol":1,"version":"test","files":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDoctorCodexCLIExitCodeAndReadOnly(t *testing.T) {
 	for _, tc := range []struct {
 		name, raw, want string
@@ -27,6 +38,9 @@ func TestDoctorCodexCLIExitCodeAndReadOnly(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, bin := t.TempDir(), t.TempDir()
+			// 这些用例测当前安装的静态预检；标记为插件管理，避免 doctor 把
+			// 同一份 hooks 当成旧 CLI 落位再报一条 legacy。
+			markCLICodexPluginManaged(t, root)
 			// No tasks directory: CLI must still expose installation diagnostics.
 			if err := specrune.SaveHashes(root, specrune.TemplateHashes{codexplatform.HooksPath: "installed"}); err != nil {
 				t.Fatal(err)

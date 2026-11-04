@@ -1,0 +1,40 @@
+{
+  "name": "specrune-codex",
+  "version": "0.1.0",
+  "description": "SpecRune 的 Codex 宿主适配与项目级安装器：装配 .codex/agents 子代理，并合并 .codex/hooks.json 的事件 hook",
+  "type": "module",
+  "bin": {
+    "specrune-codex": "bin/specrune-codex.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "agents",
+    "hooks.json",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jsfaint/SpecRune.git",
+    "directory": "plugins/codex"
+  },
+  "homepage": "https://github.com/jsfaint/SpecRune#readme",
+  "bugs": {
+    "url": "https://github.com/jsfaint/SpecRune/issues"
+  },
+  "license": "MIT",
+  "keywords": [
+    "specrune",
+    "codex",
+    "codex-cli",
+    "plugin",
+    "spec-driven",
+    "workflow"
+  ]
+}

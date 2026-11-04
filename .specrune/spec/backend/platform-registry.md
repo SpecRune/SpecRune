@@ -95,6 +95,22 @@ func platformByID(id string) (Platform, bool)   // :107
      擦除；settings 配置仍走键级擦除，只摘本工具 hook 与 `"1"` env，P5 随注册表删除；
    - 安装器不删 Go embed：迁移期的 legacy 哈希基准仍是 Go 模板，P5 改为插件包自带清单。
 
+8. **Codex 安装已迁出 CLI，注册表只保留一个窗口的存量清理**（2026-11-04）：
+
+   - 新安装归 `plugins/codex`：`npx specrune-codex install` 只写项目内 `.codex/agents/*.toml`
+     并合并 `.codex/hooks.json`；不写全局 `~/.codex/config.toml`，也不判断 hooks 信任状态。
+     `init --codex` / `--platform codex` 只打印指引并退出 2，不写任何文件；
+   - Codex 的 hooks 文件是混合所有权文件：安装只替换 `command` 为 `specrune codex-hook` 的组，
+     用户组与其它事件保留；卸载只摘本工具组，空组/空事件删键；非法 JSON 或结构不可控时
+     不动并告警（与 Go 的 `mergeCodexHooks` / `CodexHooksUpdateTemplate` /
+     `ScrubCodexHooks` 同语义）；
+   - `codexPlatform.Templates()` 与 `StructuredFileSpec()` 继续服务旧项目
+     `.codex/agents/specrune_*.toml` 与 hooks 的清单认领和擦除；插件写连字符文件名
+     （`specrune-implement.toml`），旧 CLI 写下划线，doctor 的 legacy 判据只认后者，
+     不会误删当前插件安装。项目已有插件状态文件或连字符 agents 时，doctor 不擦 hooks
+     （同一个路径由插件所有），但仍按哈希清理残留的旧下划线 agents；
+   - 一个弃用窗口后（P5）随平台注册表一并删除。
+
 ---
 
 ## 校验与错误矩阵 {#validation-error-matrix}
@@ -111,7 +127,7 @@ func platformByID(id string) (Platform, bool)   // :107
 
 ## 正例 / 基例 / 反例 {#examples}
 
-- **正例**（加 codex 平台）：新建 adapter 尾部 struct + 接口方法 + `init()` 注册，`init --codex`
+- **正例**（加宿主平台）：新建 adapter 尾部 struct + 接口方法 + `init()` 注册，`init --<id>`
   旗标、勾选框、报错清单、模板表、擦除表、受管目录全部自动获得。分发点零改动。
 - **基例**（OpenCode 无 settings 擦除）：`StructuredFileSpec()` 返回 **nil**，不是空结构体——
   nil 走「纯自有文件整删」，空结构体会被当成「有擦除规则但 Scrub 为空」的残废条目。
@@ -135,6 +151,7 @@ func platformByID(id string) (Platform, bool)   // :107
 | `cli.TestInitHelpCoversPlatformRegistry` | 注册表每个平台都有独立帮助条目、描述和 `--platform` 单选取值（另含 `none`）；DSH 条目带弃用指引 |
 | `cli.TestInitPlatformSelection` | `--dsh` / `--platform dsh`、`--claude` / `--platform claude` 只打印指引、退出 2、不写项目或家目录文件 |
 | `TestDoctorLegacyClaude` | 项目级旧 Claude 文件/挂载：哈希一致才删，改过保留，settings 只擦本工具条目 |
+| `TestDoctorLegacyCodex` | 项目级旧 Codex agents/hooks：哈希一致才删，改过保留，hooks 只擦本工具组；插件管理的项目不被误擦 |
 
 **纪律**：改 registry 后做一次变异验证（注释掉任一 `init` 注册，确认测试红）。
 

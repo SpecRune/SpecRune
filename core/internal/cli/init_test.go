@@ -9,8 +9,8 @@ import (
 	"specrune/internal/specrune"
 )
 
-// 本文件覆盖 init 的平台选择入口：--codex 多选、--platform 存量单选、
-// 两者冲突、无平台旗标只建核心，以及 OpenCode / Pi / DSH 迁移后的弃用指引。
+// 本文件覆盖 init 的平台选择入口：--platform 存量单选、旗标冲突、无平台旗标
+// 只建核心，以及 OpenCode / Pi / DSH / Claude / Codex 迁移后的弃用指引。
 // 交互勾选框本身需要真终端，不在这里测（pickPlatforms 只在 isTerminal 通过后才会被调用）。
 
 func newInitApp(t *testing.T) (*App, string) {
@@ -55,8 +55,18 @@ func TestInitPlatformSelection(t *testing.T) {
 			wantCode:  2,
 			wantGuide: "npx specrune-pi install",
 		},
-		{name: "--codex 只装 codex", args: []string{"--codex"}, wantCodex: true},
-		{name: "--platform codex 单选", args: []string{"--platform", "codex"}, wantCodex: true},
+		{
+			name:      "--codex 只打印安装指引",
+			args:      []string{"--codex"},
+			wantCode:  2,
+			wantGuide: "npx specrune-codex install",
+		},
+		{
+			name:      "--platform codex 也只打印指引",
+			args:      []string{"--platform", "codex"},
+			wantCode:  2,
+			wantGuide: "npx specrune-codex install",
+		},
 		{name: "--platform none 跳过", args: []string{"--platform", "none"}, noSkills: true},
 		{
 			name:      "--opencode 只打印安装指引",
@@ -154,6 +164,9 @@ func TestInitPlatformSelection(t *testing.T) {
 				if _, e := os.Stat(filepath.Join(root, ".claude")); !os.IsNotExist(e) {
 					t.Fatal("弃用路径不得写 .claude/")
 				}
+				if _, e := os.Stat(filepath.Join(root, ".codex")); !os.IsNotExist(e) {
+					t.Fatal("弃用路径不得写 .codex/")
+				}
 				if _, e := os.Stat(filepath.Join(root, ".specrune")); !os.IsNotExist(e) {
 					t.Fatal("弃用路径不得写 .specrune/")
 				}
@@ -235,5 +248,26 @@ func TestReinitDeveloperSkipsClaude(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, ".claude")); !os.IsNotExist(err) {
 		t.Error("重设身份不得写项目 .claude/")
+	}
+}
+
+// TestReinitDeveloperSkipsCodex：旧项目的清单里仍留着 codex 键时，重设开发者
+// 身份不能把已迁移的项目级 Codex 文件再写回来——那会与项目插件重复定义子代理。
+func TestReinitDeveloperSkipsCodex(t *testing.T) {
+	app, root := newInitApp(t)
+	app.Stdin = strings.NewReader("bob\n")
+	hashes := specrune.LoadHashes(root)
+	hashes[".codex/hooks.json"] = "stale"
+	if err := specrune.SaveHashes(root, hashes); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.reinitAddDeveloper(root); err != nil {
+		t.Fatalf("旧 codex 项目重设开发者身份不应失败：%v", err)
+	}
+	if !specrune.ConfiguredPlatforms(root)["codex"] {
+		t.Error("重设身份不应摘掉旧 codex 清单键")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".codex")); !os.IsNotExist(err) {
+		t.Error("重设身份不得写项目 .codex/")
 	}
 }

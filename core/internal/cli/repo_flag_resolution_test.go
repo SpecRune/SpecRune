@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"specrune/internal/specrune"
 )
 
 // 本文件守护 req:cli-commands#spec-side-options-registered 的「--repo 影响全部命令」：
@@ -77,9 +79,10 @@ func TestWorkflowRepoFlagPointsElsewhere(t *testing.T) {
 // （cwd 故意给一个非项目目录）。
 func TestPlatformsRepoFlagResolvesRoot(t *testing.T) {
 	app, root := newInitApp(t)
-	// Pi 已弃用，改用仍由 init 落盘的 codex 造一个「已配置平台」的项目。
-	if err := app.cmdInit([]string{"--codex"}); err != nil {
-		t.Fatalf("cmdInit --codex: %v", err)
+	// CLI 的 --codex 已弃用；直接走 InitProject 的显式平台列表造一个
+	// 「已配置平台」的项目（旧行为保留到 P5）。
+	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice", Platforms: []string{"codex"}}); err != nil {
+		t.Fatalf("InitProject codex: %v", err)
 	}
 	elsewhere := t.TempDir() // 非项目目录
 	app.Cwd = elsewhere
