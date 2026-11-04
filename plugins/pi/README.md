@@ -35,7 +35,7 @@ npx specrune-pi install --scope project --dir <项目根>
 ```
 
 用户的其它键与其它挂载原样保留；非法 JSON 不改并告警；卸载后空数组对应的键
-会被删除（与 Go 的 `ScrubPiSettings` 同语义）。
+会被删除（擦除语义沿自旧 CLI 的 `ScrubPiSettings`；Go 侧实现已随平台安装层删除）。
 
 状态写在 `<宿主根>/specrune-install.json`（项目级为
 `.specrune/.state/plugins/pi.json`），记录 `{ protocol, version, files }`。
@@ -57,16 +57,12 @@ specrune-pi status    [--scope global|project] [--dir <路径>] [--json]
 ## 从项目级旧装配迁移
 
 旧版 `specrune init --pi` 会写 `<项目>/.pi/`。Pi 同时加载全局与项目级扩展，
-两处都在会重复挂 hook、每轮注入两次。在项目里运行：
+两处都在会重复挂 hook、每轮注入两次。
 
-```bash
-specrune doctor --json   # 报告项目级旧文件与 settings 挂载
-specrune doctor --fix    # 删除与旧模板哈希一致的文件；改过的保留并告警
-```
-
-`doctor --fix` 对 `.pi/settings.json` 用键级擦除，保留用户其它配置；非法 JSON
-不动文件。迁移期哈希基准是 CLI 的 Go embed 模板；P5 删除 embed 后改为插件包
-自带的 legacy 清单，判据不变。
+CLI 已不再提供平台旧文件检测（`specrune doctor` 只校验研究与技能）。请在项目里
+手工删除旧版写入的 `.pi/extensions/specrune/index.ts`、`.pi/agents/specrune-*.md`
+与 `.pi/prompts/specrune-*.md`；`.pi/settings.json` 只移除本工具的扩展与 prompts
+挂载，其余用户配置保留。内容已改过的文件先备份再删。
 
 ## 开发
 
@@ -74,5 +70,5 @@ specrune doctor --fix    # 删除与旧模板哈希一致的文件；改过的�
 npm test
 ```
 
-扩展本体是 `src/extension.ts`，由 Pi 直接加载，无编译步骤。迁移期它与
-`core/internal/specrune/piplatform/extension.ts` 逐字节一致，由 Go 测试守住。
+扩展本体是 `src/extension.ts`，由 Pi 直接加载，无编译步骤；它是 Pi 适配的权威
+副本，CLI 不再 embed 平台资产。

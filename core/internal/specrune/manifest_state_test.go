@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"specrune/internal/specrune/assets"
-	"specrune/internal/specrune/ocplatform"
 )
 
 // 本文件的守护对象：清单失效不得被读成「本工具什么都没装」。
@@ -70,18 +69,13 @@ func TestUnverifiedAnalysisNeverReportsUserDeleted(t *testing.T) {
 
 // TestCorruptManifestStillYieldsFullTemplateSet：清单损坏时模板集合不得坍缩。
 //
-// 缺陷形态：ConfiguredPlatforms 只读清单 → 清单损坏 → 全平台失配 → 模板集合
-// 只剩 config.yaml / workflow.md，update 认不出几乎任何受管文件。
-//
-// 清单判据失效后，平台改由「我方痕迹」认领：init 落的插件本体就是那个痕迹，
-// 所以这里用「清单损坏 + 痕迹存在」的形态守住同一句断言。
+// 缺陷形态：模板集合曾按清单里「装了哪些平台」裁剪 → 清单损坏 → 全平台失配，
+// update 认不出几乎任何受管文件。平台安装层下线后模板集合只剩核心资产，
+// 生成逻辑不再读清单，本测试守住「共享技能始终在集合里」。
 func TestCorruptManifestStillYieldsFullTemplateSet(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "opencode"}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
-	}
-	if !fileExists(filepath.Join(root, filepath.FromSlash(ocplatform.PluginRelPath))) {
-		t.Fatal("前置条件失败：init 应落下 opencode 插件痕迹")
 	}
 	writeFile(t, filepath.Join(root, DirWorkflow, FileHashes), "corrupted")
 	if _, state := LoadManifest(root); state != ManifestCorrupt {
@@ -103,7 +97,7 @@ func TestCorruptManifestStillYieldsFullTemplateSet(t *testing.T) {
 // update 看不见它、更不会补它。
 func TestUpdateSetCoversSkillMissingFromManifest(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "opencode"}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	skills := assets.Skills()

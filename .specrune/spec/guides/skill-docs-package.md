@@ -12,7 +12,7 @@
 改动 `core/internal/specrune/assets/skills/` 下任何技能正文之前读本节。新加技能、
 拆 references、改 description、合并技能职责都触发。
 
-**不覆盖**：`core/internal/specrune/assets/commands/`（斜杠命令正文，不是技能）与
+**不覆盖**：宿主插件包里的斜杠命令正文（`plugins/{opencode/commands,pi/prompts,claude/commands}/`，不是技能）与
 `core/internal/specrune/assets/skills/specrune-board/assets/specrune-board.html`
 （资产不是指令）。
 

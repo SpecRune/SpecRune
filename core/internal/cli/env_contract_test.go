@@ -147,8 +147,8 @@ func TestEnvReadsAreContracted(t *testing.T) {
 func TestTsEnvReadsAreContracted(t *testing.T) {
 	root := repoRootFromTest(t)
 	files := []string{
-		"core/internal/specrune/piplatform/extension.ts",
-		"core/internal/specrune/ocplatform/plugin.ts",
+		"plugins/pi/src/extension.ts",
+		"plugins/opencode/src/plugin.ts",
 	}
 	found := 0
 	for _, rel := range files {

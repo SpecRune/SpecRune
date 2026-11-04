@@ -47,8 +47,8 @@ npx specrune-codex install
 matcher 与模板一致时不重复追加；结构不可控或非法 JSON 时不动文件并告警。
 卸载只摘本工具的组，组里只剩我们的条目时删分组，事件数组空了删事件键，
 `hooks` 空了删 `hooks` 键；顶层 `description` 只在仍是模板原文时删除
-（与 Go 的 `mergeCodexHooks` / `CodexHooksUpdateTemplate` /
-`ScrubCodexHooks` 同语义）。
+（合并/擦除语义沿自旧 CLI 的实现；Go 侧的 `mergeCodexHooks` /
+`CodexHooksUpdateTemplate` / `ScrubCodexHooks` 已随平台安装层删除）。
 
 状态写在 `<项目>/.specrune/.state/plugins/codex.json`，记录
 `{ protocol, version, files: [{ path, sha256 }] }`。`hooks.json` 不进
@@ -75,20 +75,11 @@ specrune-codex status    [--scope project] [--dir <项目根>] [--json]
 （`agents/specrune-implement.toml`），两者靠 TOML 内的 `name` 字段区分身份，
 两套同时存在会让 Codex 看到重复的子代理定义。
 
-在项目里先清理旧文件：
-
-```bash
-specrune doctor --json   # 报告项目级旧 agents 与 hooks
-specrune doctor --fix    # 只删与旧模板哈希一致的 agents；只擦本工具 hook 组
-```
-
-`doctor --fix` 对 `.codex/hooks.json` 只摘 `specrune codex-hook` 条目，保留
-用户其它配置；非法 JSON 不动文件，改过的 agents 保留并告警。已经装了新插件
-的项目（存在状态文件或连字符 agents）不会被 hooks 擦除误伤——但如果还残留
-旧的同名下划线 agents，`doctor --fix` 仍会按哈希清理它们。
-
-迁移期哈希基准是 CLI 的 Go embed 模板；P5 删除 embed 后改为插件包自带的
-legacy 清单，判据不变。
+CLI 已不再提供平台旧文件检测（`specrune doctor` 只校验研究与技能）。请在项目里
+手工删除旧版写入的 `.codex/agents/specrune_*.toml`（下划线形态），并从
+`.codex/hooks.json` 移除 `command` 为 `specrune codex-hook` 的分组；用户自己的
+hooks 与其它事件保留。已装新插件的项目（连字符 agents 或状态文件）不要动 hooks
+里的新分组。内容已改过的文件先备份再删。
 
 ## 开发
 
@@ -96,5 +87,4 @@ legacy 清单，判据不变。
 npm test
 ```
 
-迁移期包内 agents 与 `hooks.json` 与 Go embed 逐字节一致，由
-`core/internal/specrune/codexplatform` 的同步测试守住。
+包内 agents 与 `hooks.json` 是 Codex 适配的权威副本；CLI 不再 embed 平台资产。

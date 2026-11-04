@@ -35,12 +35,12 @@ func allTemplates(t *testing.T) []WorkflowTemplate {
 
 // commandAsset 读一条命令模板。
 //
-// 走真实文件而不是 `assets.Commands()`：那些是编译期嵌进来的副本，读它等于
-// 验证「嵌入的和文件里的是同一份」——而这里要守护的恰恰是**文件内容本身**
-// （它会被装到用户的仓库里）。测试工作目录是包目录，assets/commands 在其下。
+// 读真实文件而不是编译期副本：要守护的恰恰是**文件内容本身**（它会被装到
+// 用户的宿主目录里）。平台适配迁到 plugins/ 后，权威副本在
+// `plugins/opencode/commands/` 与 `plugins/pi/prompts/`（两份逐字节相同）。
 func commandAsset(t *testing.T, name string) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("assets", "commands", name+".md"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "plugins", "opencode", "commands", name+".md"))
 	if err != nil {
 		t.Fatalf("读命令模板 %s 失败: %v", name, err)
 	}
@@ -558,17 +558,9 @@ func TestLiveSurfacesDropContinueName(t *testing.T) {
 	dirs := []string{
 		filepath.Join(root, "core", "internal", "specrune", "assets"),
 		filepath.Join(root, ".agents", "skills"),
-		filepath.Join(root, ".claude", "skills"),
-		filepath.Join(root, ".claude", "commands"),
-		filepath.Join(root, ".pi", "prompts"),
-		filepath.Join(root, ".pi", "extensions"),
-		filepath.Join(root, ".opencode", "commands", "specrune"),
-		filepath.Join(root, ".opencode", "plugins"),
+		filepath.Join(root, "plugins"),
 	}
-	files := []string{
-		filepath.Join(root, "core", "internal", "specrune", "dshplatform", "plugin.js"),
-		filepath.Join(root, "core", "internal", "specrune", "ccplatform", "embed.go"),
-	}
+	var files []string
 
 	checked := 0
 	seen := map[string]bool{}

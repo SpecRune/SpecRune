@@ -218,7 +218,7 @@ func TestConfirmAnswerEOFIsNoButEnterIsYes(t *testing.T) {
 // 而不是静默把脚手架写进 cwd。
 func TestInitDirWithoutValueIsUsageError(t *testing.T) {
 	cases := map[string][]string{
-		"裸 --dir":   {"--dir", "--platform", "none"},
+		"裸 --dir":   {"--dir", "--force"},
 		"末尾的 --dir": {"--dir"},
 		"--dir= 空值": {"--dir="},
 		"--dir 空串":  {"--dir", ""},
@@ -228,7 +228,7 @@ func TestInitDirWithoutValueIsUsageError(t *testing.T) {
 			// app.Cwd 就是「用户以为在操作、实际会被回退到」的那一处：
 			// 静默回退正是要在这里写出脚手架，所以它是本用例的反证点。
 			app, cwd := newInitApp(t)
-			full := append([]string{"--platform", "none"}, args...)
+			full := append([]string{"--force"}, args...)
 			err := app.cmdInit(full)
 			if _, ok := errors.AsType[*UsageError](err); !ok {
 				t.Fatalf("应返回 UsageError，实际: %v", err)

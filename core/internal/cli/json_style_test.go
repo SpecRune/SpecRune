@@ -254,13 +254,13 @@ var jsonCheckpoints = []jsonCheckpointCase{
 		note: "读法不是出口：取反守卫——给了 --json 就不弹重初始化菜单",
 		run: func(t *testing.T) jsonRun {
 			app, _ := jsonFreshApp(t)
-			return jsonCLI(app, "init", "--platform", "none", "--json")
+			return jsonCLI(app, "init", "--json")
 		}},
 	{anchor: "misc.go:cmdInit#2", kind: jsonRead,
 		note: "读法不是出口：把 json 传给 runInit，真正打 JSON 的是 misc.go:runInit",
 		run: func(t *testing.T) jsonRun {
 			app, _ := jsonFreshApp(t)
-			return jsonCLI(app, "init", "--platform", "none", "--json")
+			return jsonCLI(app, "init", "--json")
 		}},
 	{anchor: "misc.go:cmdSnapshot#1", kind: jsonGate, note: "列注入快照",
 		run: func(t *testing.T) jsonRun {

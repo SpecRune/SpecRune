@@ -367,8 +367,8 @@ ResolveActiveTask(root, contextKey)            // cli/context.go:467
 
 | 宿主 | prompt 来源 | 注入发生在 | 形态 |
 |---|---|---|---|
-| OpenCode | `session` 的 `prompt` 钩子 → `stashPrompt` 存进 `lastPrompt` Map（`core/internal/specrune/ocplatform/plugin.ts` 的 `stashPrompt`），注入时按 `sessionID` 取（同文件的 `lastPrompt.get`） | `session` 的 `context` 钩子 | **与 prompt 事件不同源**，所以必须缓存；Map 上限 64（`LAST_PROMPT_LIMIT`） |
-| Pi | `before_agent_start` 事件载荷自带的 `prompt` 字段，当场取当场用（`piplatform` 的 `currentPrompt`） | 同一个 `before_agent_start` 事件 | **与 prompt 事件同源**，不需要缓存 |
+| OpenCode | `session` 的 `prompt` 钩子 → `stashPrompt` 存进 `lastPrompt` Map（`plugins/opencode/src/plugin.ts` 的 `stashPrompt`），注入时按 `sessionID` 取（同文件的 `lastPrompt.get`） | `session` 的 `context` 钩子 | **与 prompt 事件不同源**，所以必须缓存；Map 上限 64（`LAST_PROMPT_LIMIT`） |
+| Pi | `before_agent_start` 事件载荷自带的 `prompt` 字段，当场取当场用（`plugins/pi/src/extension.ts` 的 `currentPrompt`） | 同一个 `before_agent_start` 事件 | **与 prompt 事件同源**，不需要缓存 |
 
 **三条纪律**：
 

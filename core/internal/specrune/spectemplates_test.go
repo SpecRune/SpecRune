@@ -109,9 +109,6 @@ func initInto(t *testing.T, files map[string]string, p InitParams) (*InitResult,
 	if p.Developer == "" {
 		p.Developer = "alice"
 	}
-	if p.Platform == "" {
-		p.Platform = "none"
-	}
 	res, err := InitProject(root, p)
 	if err != nil {
 		t.Fatalf("InitProject 失败: %v", err)
@@ -301,7 +298,7 @@ func TestSpecDocsContainNoSpliceJunk(t *testing.T) {
 // 逐文件跳过，所以也不会再往 Skipped/Created 里塞 spec 条目。
 func TestSpecDocsNeverOverwriteUserEdits(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	target := filepath.Join(root, DirWorkflow, DirSpec, "backend", "index.md")
@@ -310,7 +307,7 @@ func TestSpecDocsNeverOverwriteUserEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"})
+	res, err := InitProject(root, InitParams{Developer: "alice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +359,6 @@ func TestMonorepoPerPackageSpecType(t *testing.T) {
 
 	if _, err := InitProject(root, InitParams{
 		Developer: "alice",
-		Platform:  "none",
 		Packages: map[string]string{
 			"api":          "packages/api",
 			"web":          "packages/web",
@@ -455,7 +451,7 @@ func TestSanitizePkgName(t *testing.T) {
 //     拼路径去找规范目录。
 func TestMonorepoConfigIsAppendedNotRewritten(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	cfgPath := filepath.Join(root, DirWorkflow, FileConfig)

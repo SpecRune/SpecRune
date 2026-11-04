@@ -73,7 +73,7 @@ function failUsage(msg) {
 }
 
 // contentHash 与 Go 侧 ComputeHash 同口径：先把 CRLF 归一成 LF 再哈希。
-// 安装器与 `specrune doctor --fix` 靠这个哈希判断「这份文件是不是旧模板」，
+// 安装器用这个哈希判断「这份文件是不是旧模板」，
 // 两边不归一化的话，Windows 上同一份逻辑内容会被判成「用户改过」。
 export function contentHash(text) {
   return createHash("sha256").update(text.replace(/\r\n/g, "\n"), "utf8").digest("hex");
@@ -378,7 +378,7 @@ function printWarnings(warnings) {
 
 // warnDuplicateLoad 是「重复加载」的安装器侧兜底。
 //
-// 项目级旧文件只能由项目内的 doctor 清理：安装器不知道用户当前在哪个项目里，
+// 项目级旧文件只能由用户手工清理：安装器不知道用户当前在哪个项目里，
 // 也不该跨仓库删文件。project 范围的反向检查同理——全局那一份照样会加载。
 function warnDuplicateLoad(opts, warnings) {
   if (opts.scope === "global") {
@@ -386,8 +386,8 @@ function warnDuplicateLoad(opts, warnings) {
     if (existsSync(projectExtensionPath(projectRoot))) {
       warnings.push(
         `检测到项目级旧 Pi 扩展（${projectRoot}/.pi/extensions/specrune/index.ts）：` +
-          `它会与全局插件重复加载、每轮注入两次。请在该项目运行 \`specrune doctor --fix\` 清理` +
-          `（只删除与旧模板哈希一致的文件）。`,
+          `它会与全局插件重复加载、每轮注入两次。请在该项目手工删除这些文件（保留内容已改过的）` +
+          `。`,
       );
     }
     return;

@@ -216,8 +216,8 @@ Content-Length: <n>\r\n\r\n<payload>
 **Go 侧没有任何缓存。** per-call 之后进程内没有跨调用状态，进程内缓存恒为空，也就没有任何东西
 会陈旧（req:architecture#bridge-no-cache）。`hookDispatch` 直调进程内实现。
 
-数字全在 TS 侧，两份镜像：`core/internal/specrune/piplatform/extension.ts` ↔
-`.pi/extensions/specrune/index.ts`；`core/internal/specrune/ocplatform/plugin.ts` ↔
+数字全在 TS 侧，两份镜像：`plugins/pi/src/extension.ts` ↔
+`.pi/extensions/specrune/index.ts`；`plugins/opencode/src/plugin.ts` ↔
 `.opencode/plugins/specrune.ts`。
 
 | 数字 | 值 | pi | OpenCode |

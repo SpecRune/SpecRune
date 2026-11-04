@@ -268,45 +268,6 @@ func TestCreateFullBackupFailsLoudlyOnCopyError(t *testing.T) {
 	}
 }
 
-// TestScrubClaudeSettingsFileEntryLevel 校验 restore 移除面对 settings.json
-// 的条目级擦除：只剥本工具写的 hook 条目，用户键保留；无痕迹时一字不动。
-func TestScrubClaudeSettingsFileEntryLevel(t *testing.T) {
-	dir := t.TempDir()
-	abs := filepath.Join(dir, ".claude", "settings.json")
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(abs, []byte(`{
-  "hooks": {"SessionStart": [{"hooks": [{"command": "specrune hook-claude"}]}]},
-  "userKey": "mine"
-}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	changed, err := scrubClaudeSettingsFile(abs)
-	if err != nil || !changed {
-		t.Fatalf("应改动: changed=%v err=%v", changed, err)
-	}
-	raw, _ := os.ReadFile(abs)
-	if strings.Contains(string(raw), "hook-claude") {
-		t.Fatalf("本工具条目应剥掉:\n%s", string(raw))
-	}
-	if !strings.Contains(string(raw), "userKey") {
-		t.Fatalf("用户键必须保留:\n%s", string(raw))
-	}
-
-	// 再跑一次：无本工具痕迹 → 一字不动、不报改动。
-	before, _ := os.ReadFile(abs)
-	changed2, err := scrubClaudeSettingsFile(abs)
-	if err != nil || changed2 {
-		t.Fatalf("无痕迹时不应改动: changed=%v err=%v", changed2, err)
-	}
-	after, _ := os.ReadFile(abs)
-	if string(before) != string(after) {
-		t.Fatal("无痕迹时应一字不动")
-	}
-}
-
 // ---------------------------------------------------------------- 旧根迁移
 
 // TestCreateLegacyFullBackupIncludesLegacyTree 钉旧根备份：落在旧根内部、
@@ -465,33 +426,5 @@ func TestRewriteLegacyRulesAndRuntime(t *testing.T) {
 	ct, _ := os.ReadFile(filepath.Join(dir, DirWorkflow, FileCurrentTask))
 	if !strings.Contains(string(ct), ".specrune/tasks/01-01-x") {
 		t.Fatalf(".current-task 应改写:\n%s", ct)
-	}
-}
-
-// TestRewriteLegacyPlatformFilesOnlyManaged 钉平台改写只碰受管落位，不碰
-// 用户自有文件。
-func TestRewriteLegacyPlatformFilesOnlyManaged(t *testing.T) {
-	dir := t.TempDir()
-	// 受管落位（ccplatform.SettingsPath）。
-	settings := filepath.Join(dir, ".claude", "settings.json")
-	writeFile(t, settings, `{"env":{"NOTE":"see `+LegacyDirWorkflow+`/workflow.md"}}`)
-	// 用户自有文件，含旧根引用但不应被改。
-	user := filepath.Join(dir, ".claude", "user-own.json")
-	writeFile(t, user, `{"mine":"`+LegacyDirWorkflow+`/custom"}`)
-
-	changed, err := RewriteLegacyPlatformFiles(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(changed) != 1 || changed[0] != ".claude/settings.json" {
-		t.Fatalf("只应改写受管 settings，得到 %v", changed)
-	}
-	raw, _ := os.ReadFile(settings)
-	if !strings.Contains(string(raw), ".specrune/workflow.md") {
-		t.Fatalf("受管 settings 应改写:\n%s", raw)
-	}
-	rawUser, _ := os.ReadFile(user)
-	if !strings.Contains(string(rawUser), LegacyDirWorkflow+"/custom") {
-		t.Fatalf("用户自有文件不应被改:\n%s", rawUser)
 	}
 }

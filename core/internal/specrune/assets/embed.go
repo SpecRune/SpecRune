@@ -1,12 +1,9 @@
-// Package assets 存放两个平台共享的 AI 资产内容（skills 与 commands）。
+// Package assets 存放 CLI 唯一拥有的跨宿主资产：技能正文。
 //
-// 这两类正文对 Pi 与 OpenCode 是同一份：宿主读的是 SKILL.md / prompt 模板
-// 本身，路径与命名规则由各平台的安装器决定。内容因此只嵌在这里一处——
-// 按平台各存一份副本随时间漂移是必然的，而漂移的症状是「一个平台行为悄悄
-// 变了、另一个没有」，极难发现。
-//
-// 平台专属的资产不进来：agents 的 frontmatter 两平台 schema 不同、
-// settings.json / 插件只有单边使用，它们留在 piplatform / ocplatform。
+// 技能平台无关，`init` 只落共享根 `.agents/skills/` 一份；Pi / OpenCode /
+// Codex 按各自发现路径读它。命令模板与各宿主 agent 定义随插件包走
+// （`plugins/<host>/`），不再嵌进二进制——CLI 没有东西可安装它们，留一份
+// 副本只会成为第三个真相。
 package assets
 
 import (
@@ -17,43 +14,8 @@ import (
 	"strings"
 )
 
-//go:embed commands/*.md skills/**
+//go:embed skills/**
 var assets embed.FS
-
-// CommandFile 是一条命令模板。
-type CommandFile struct {
-	// Name 是命令基名（不含 .md），例如 `start`。
-	//
-	// 最终文件名由各平台拼装：Pi 落 `.pi/prompts/specrune-<name>.md`
-	// （命令名 `/specrune-<name>`），OpenCode 落
-	// `.opencode/commands/specrune/<name>.md`（命令名 `/specrune/<name>`）。
-	Name string
-	// Content 是模板正文。
-	Content string
-}
-
-// Commands 返回全部命令模板，按名排序。
-//
-// 排序让 init / update 的输出稳定：一个每次跑都给出不同顺序的清单，
-// 会让「这次到底改了什么」没法用 diff 看。
-func Commands() []CommandFile {
-	entries, err := fs.ReadDir(assets, "commands")
-	if err != nil {
-		return nil
-	}
-	out := make([]CommandFile, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
-			continue
-		}
-		out = append(out, CommandFile{
-			Name:    strings.TrimSuffix(e.Name(), ".md"),
-			Content: readAsset("commands/" + e.Name()),
-		})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
-}
 
 // SkillFile 是一个技能内的单个文件，路径相对技能根目录。
 type SkillFile struct {

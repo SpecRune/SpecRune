@@ -112,10 +112,11 @@
 为 `{problems, assertionCount, tree}`。
 
 `doctor --json` 的稳定字段：`ok` `protocol` `version` `installChannel` `errors` `warnings`
-`fixed` `legacyPlugins`。`protocol`、`version` 与 `legacyPlugins` 都是新增字段，旧消费方忽略即可。
-`legacyPlugins` 是项目级旧宿主文件的诊断数组，元素为 `{path, status}`：`status` 取
-`found`（存在但未清理）、`removed`（`--fix` 已删除）、`modified`（内容被用户改过，
-保留）；没有旧文件时为空数组 `[]`，不是 `null`。
+`fixed`。`protocol` 与 `version` 是新增字段，旧消费方忽略即可。
+
+> P5 移除了 `legacyPlugins`：CLI 不再检测项目级旧宿主文件（平台安装层已迁到
+> `plugins/`，宿主安装状态归各自安装器的 `status`）。旧消费方读该字段会得到
+> `undefined`，按「没有诊断」处理即可；手工清理指引见各插件 README。
 
 ---
 

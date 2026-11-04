@@ -6,7 +6,7 @@
 // 宿主不提供「配置一条命令、读它 stdout」的声明式通道（那是 Claude Code 的模型），
 // 注入点是一个进程内的对象引用，Go 二进制够不着，所以必须有 JS 中间层去 spawn
 // `specrune hook-serve` 把结构化结果取回来。桥接层（分帧、超时、熔断）与
-// ocplatform/plugin.ts 逐字同源。
+// plugins/opencode/src/plugin.ts 逐字同源。
 //
 // 与两个宿主的差别在**注入面的形状**：OpenCode 给的是 `ev.system` 与 `ev.messages`
 // 两个数组；DSH 给的是两个语义不同的注册点——

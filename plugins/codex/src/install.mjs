@@ -35,7 +35,7 @@ export const PROTOCOL = 1;
 export const AGENTS_REL = "agents";
 export const HOOKS_REL = "hooks.json";
 
-// 与 Go 的 codexplatform 逐字一致：它是合并幂等判据，也是卸载摘除判据——
+// 与 CLI 的 codex-hook 命令逐字一致：它是合并幂等判据，也是卸载摘除判据——
 // hooks.json 里认领本工具条目的唯一标识。
 export const HOOK_COMMAND = "specrune codex-hook";
 export const HOOK_DESCRIPTION = "SpecRune session context and task workflow for Codex";
@@ -78,7 +78,7 @@ function failUsage(msg) {
 }
 
 // contentHash 与 Go 侧 ComputeHash 同口径：先把 CRLF 归一成 LF 再哈希。
-// 安装器与 `specrune doctor --fix` 靠这个哈希判断「这份文件是不是旧模板」，
+// 安装器用这个哈希判断「这份文件是不是旧模板」，
 // 两边不归一化的话，Windows 上同一份逻辑内容会被判成「用户改过」。
 export function contentHash(text) {
   return createHash("sha256").update(text.replace(/\r\n/g, "\n"), "utf8").digest("hex");
@@ -98,7 +98,7 @@ function readIfExists(path) {
 // 没法用 diff 看。
 //
 // 文件名用连字符（specrune-implement.toml），与旧 CLI 写的下划线
-// （specrune_implement.toml）区分开：doctor 的 legacy 判据只认旧下划线文件，
+// （specrune_implement.toml）区分开：旧 CLI 只写下划线文件，
 // 不会把插件当前安装误判成旧装配再删掉。Codex 以 TOML 内的 name 字段为身份，
 // 文件名只影响磁盘可读性。
 export function templateAgents() {
@@ -443,7 +443,7 @@ function warnLegacyAgents(targets, warnings) {
   if (found.length > 0) {
     warnings.push(
       `检测到旧 CLI 写过的 Codex 子代理（${found.join(", ")}）；它们会与本次安装重复定义同名子代理。` +
-        `请运行 \`specrune doctor --fix\` 清理（只删除哈希一致的旧文件）。`,
+        `请手工删除这些旧文件（保留内容已改过的）。`,
     );
   }
 }

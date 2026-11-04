@@ -786,17 +786,7 @@ type InitParams struct {
 	// ProjectType 决定规范目录里落哪套模板。空值表示按磁盘线索探测；探测不出结果时按
 	// fullstack 处理。
 	ProjectType SpecProjectType
-	// Platform 指定要落盘的宿主平台适配。空值等同 "pi"；"none" 表示只建 `.specrune/`，
-	// 不碰宿主的配置目录。多选走 Platforms，本字段只服务单选。
-	Platform string
-	// Platforms 是多选入口：元素取值 pi / opencode / claude / codex / none（none 只允许单独
-	// 出现）。nil 表示沿用 Platform 的单选语义；非 nil 时 Platform 被忽略。
-	//
-	// 非 nil 的空切片是合法输入：只建 `.specrune/` 与 `.agents/skills`，不装任何
-	// 平台适配。这是 init 从「必须选平台」收敛到「平台无关核心」的过渡形态；
-	// nil 仍保留旧默认（pi），直到平台安装整体移出 CLI。
-	Platforms []string
-	Force     bool
+	Force       bool
 	// OverwriteDeveloper 只豁免 `.developer` 一个文件的「已存在即跳过」，服务「重设本机
 	// 开发者身份」。其余文件不受影响；默认 false 维持幂等。
 	OverwriteDeveloper bool
@@ -1033,69 +1023,16 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		}
 	}
 
-	// 平台适配决定了 `.specrune/` 里的东西是被真正使用的，还是一堆没人读的文件：缺了它，
-	// 用户在编辑器里打开项目后没有会话上下文、没有逐轮状态、也没有可派发的子代理。
-	platforms := p.Platforms
-	// 显式空列表（非 nil 空切片）只建核心：这是平台安装移出 CLI 的过渡形态。
-	// nil 仍走旧的单选默认（pi），两者不能合并——否则今天所有裸跑 InitProject
-	// 的调用方会静默失去平台适配。
-	coreOnly := platforms != nil && len(platforms) == 0
-	if platforms == nil {
-		one := strings.TrimSpace(p.Platform)
-		if one == "" {
-			one = "pi"
-		}
-		platforms = []string{one}
+	// 平台适配已整体迁到 plugins/：init 只建平台无关的核心，`.specrune/` 与
+	// `.agents/skills`。技能不依赖任何宿主适配，下一次装插件立刻可用。
+	sharedRes, serr := InstallSharedSkills(repoRoot, p.Force, recorder)
+	if serr != nil {
+		return nil, serr
 	}
-	// 共享技能平台无关，core-only 也要落：它们不依赖任何宿主适配，
-	// 而下一次装插件（如 specrune-opencode install）立刻可用。
-	sharedNeeded := coreOnly
-	for _, platform := range platforms {
-		if platform == "none" && len(platforms) > 1 {
-			return nil, fmt.Errorf("none 只能单独出现（收到了 %v）", platforms)
-		}
-		switch platform {
-		case "none":
-			res.Notes = append(res.Notes,
-				"已跳过平台适配。`.specrune/` 不会被宿主自动加载，"+
-					"需要时重跑 `specrune init` 补上。")
-		default:
-			// 平台安装从 registry 派生（platform_registry.go）：加平台不再改
-			// 这里，实现接口并自注册即可。
-			plat, ok := platformByID(platform)
-			if !ok {
-				return nil, fmt.Errorf("未知平台 %q（当前支持 %s / none）", platform, supportedPlatformList())
-			}
-			sharedNeeded = true
-			pres, perr := plat.Install(repoRoot, p.Force, recorder)
-			if perr != nil {
-				return nil, perr
-			}
-			res.Created = append(res.Created, pres.Created...)
-			res.Updated = append(res.Updated, pres.Updated...)
-			res.Skipped = append(res.Skipped, pres.Skipped...)
-			res.Notes = append(res.Notes, pres.Notes...)
-		}
-	}
-	if coreOnly {
-		res.Notes = append(res.Notes,
-			"未选择平台：只建了 `.specrune/` 与 `.agents/skills`。"+
-				"需要宿主适配时安装对应插件（OpenCode：`npx specrune-opencode install`；"+
-				"DSH：`npx specrune-dsh install`）。")
-	}
-
-	// 共享技能只落一份 `.agents/skills/`：正文平台无关，各平台读的是同一份，按平台各拷
-	// 一份副本只会随时间漂移。`none` 是显式跳过，没有宿主会加载它们。
-	if sharedNeeded {
-		sharedRes, serr := InstallSharedSkills(repoRoot, p.Force, recorder)
-		if serr != nil {
-			return nil, serr
-		}
-		res.Created = append(res.Created, sharedRes.Created...)
-		res.Updated = append(res.Updated, sharedRes.Updated...)
-		res.Skipped = append(res.Skipped, sharedRes.Skipped...)
-		res.Notes = append(res.Notes, sharedRes.Notes...)
-	}
+	res.Created = append(res.Created, sharedRes.Created...)
+	res.Updated = append(res.Updated, sharedRes.Updated...)
+	res.Skipped = append(res.Skipped, sharedRes.Skipped...)
+	res.Notes = append(res.Notes, sharedRes.Notes...)
 
 	// 一次性迁移（req:sessions-memory#record-no-index-file）：旧 `workspace/<dev>/index.md` 解除跟踪。
 	// 失败不阻塞 init——记录写入不依赖它。

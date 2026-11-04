@@ -212,7 +212,7 @@ test("uninstall 清理损坏的状态文件", () => {
   assert.ok(!existsSync(statePath), "损坏的状态文件应被删除");
 });
 
-test("global 安装后检测到项目级同名插件会提示 doctor --fix", () => {
+test("global 安装后检测到项目级同名插件会提示手工删除", () => {
   const project = tempDir("specrune-oc-dup-");
   const cfg = tempDir("specrune-oc-dup-cfg-");
   mkdirSync(join(project, ".specrune"), { recursive: true });
@@ -221,7 +221,7 @@ test("global 安装后检测到项目级同名插件会提示 doctor --fix", () 
 
   const res = installGlobal(["--dir", cfg], { cwd: project });
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /doctor --fix/);
+  assert.match(res.stderr, /手工删除/);
 });
 
 test("用法错误退出码为 2", () => {

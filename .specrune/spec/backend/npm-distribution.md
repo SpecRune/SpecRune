@@ -2,6 +2,11 @@
 
 > 覆盖 npm 包的物理布局、平台映射、启动器契约、打包与发布脚本、安装形态识别。
 
+> 本文的「平台」是 OS/arch（`specrune-<os>-<arch>`）。宿主插件是另一组独立包：
+> `specrune-opencode` / `specrune-pi` / `specrune-dsh` / `specrune-claude` /
+> `specrune-codex`（加 `specrune-panel`），各自带运行时 glue 与安装器；CLI 不装、
+> 不更新它们，只通过 `protocol` 与后端命令面协作。
+
 ## 包模型 {#package-model}
 
 - 父包 `specrune` 只含 JS 启动器；6 个平台包 `specrune-<os>-<arch>` 各含一个 Go 二进制。

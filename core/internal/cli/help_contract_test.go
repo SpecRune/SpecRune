@@ -131,56 +131,28 @@ func TestHelpTokensRemainArguments(t *testing.T) {
 	}
 }
 
-func TestInitHelpCoversPlatformRegistry(t *testing.T) {
+func TestInitHelpHasNoPlatformRegistry(t *testing.T) {
 	app := newHelpApp(t)
 	if code := app.Run([]string{"init", "--help"}); code != 0 {
 		t.Fatal(code)
 	}
 	out := app.Stdout.(*bytes.Buffer).String()
-	if !strings.Contains(out, "[--platform "+strings.Join(specrune.PlatformIDs(), "|")+"|none]") {
-		t.Fatal("synopsis choices do not match the platform registry")
-	}
-	choices := ""
-	for line := range strings.SplitSeq(out, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "--platform ") {
-			choices = line
+	for _, banned := range []string{"--platform", "--pi", "--opencode", "--claude", "--codex", "--dsh"} {
+		if strings.Contains(out, banned) {
+			t.Errorf("init 帮助仍提到已删除的平台旗标 %s:\n%s", banned, out)
 		}
 	}
-	for _, platform := range specrune.Platforms() {
-		found := false
-		for line := range strings.SplitSeq(out, "\n") {
-			fields := strings.Fields(line)
-			if len(fields) > 1 && fields[0] == "--"+platform.ID() && strings.Contains(line, platform.Desc()) {
-				found = true
-			}
+	// 帮助必须给出可行动的插件安装指引。
+	for _, want := range []string{
+		"npx specrune-opencode install",
+		"npx specrune-pi install",
+		"npx specrune-dsh install",
+		"npx specrune-claude install",
+		"npx specrune-codex install",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("init help 未说明对应插件安装方式（缺 %s）", want)
 		}
-		if !found {
-			t.Errorf("missing registry platform %s entry or --platform choice", platform.ID())
-		}
-	}
-	if !strings.Contains(choices, strings.Join(specrune.PlatformIDs(), " / ")+" / none") {
-		t.Fatal("option choices do not match the platform registry")
-	}
-	// OpenCode / Pi 已迁到独立 npm 包：帮助必须给出可行动的安装指引，而不是
-	// 继续暗示 `init --opencode` / `init --pi` 会写项目文件。
-	if !strings.Contains(out, "npx specrune-opencode install") {
-		t.Error("init help 未说明 OpenCode 已迁到 npm 包（缺 npx specrune-opencode install）")
-	}
-	if !strings.Contains(out, "npx specrune-pi install") {
-		t.Error("init help 未说明 Pi 已迁到 npm 包（缺 npx specrune-pi install）")
-	}
-	// DSH 安装已迁到独立插件包：帮助必须给出安装指引与旧安装清理入口。
-	if !strings.Contains(out, "npx specrune-dsh install") {
-		t.Error("init help 未说明 DSH 已迁到 npm 包（缺 npx specrune-dsh install）")
-	}
-	if !strings.Contains(out, "npx specrune-claude install") {
-		t.Error("init help 未说明 Claude Code 已迁到 npm 包（缺 npx specrune-claude install）")
-	}
-	if !strings.Contains(out, "npx specrune-codex install") {
-		t.Error("init help 未说明 Codex 已迁到 npm 包（缺 npx specrune-codex install）")
-	}
-	if !strings.Contains(out, "specrune uninstall") {
-		t.Error("init help 未说明旧 DSH 安装的清理入口（缺 specrune uninstall）")
 	}
 }
 

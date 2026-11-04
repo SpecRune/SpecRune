@@ -44,9 +44,9 @@ func TestUntracedManifestKeysIdentifiesForeignFile(t *testing.T) {
 	// 本工具真实写入的模板：全部可追溯，回归不得误判成不可追溯。
 	write(".specrune/workflow.md", "wf")
 	write(".specrune/config.yaml", "cfg")
-	// 平台侧：装过 pi / opencode 的项目里，这些由登记表认领。
-	write(".pi/agents/specrune-check.md", "agent")
+	// 核心共享资产：由登记表认领。
 	write(".agents/skills/specrune-meta/SKILL.md", "skill")
+	write(".agents/skills/specrune-review/SKILL.md", "skill")
 
 	// 用户自建、只是碰巧躺在 `.specrune/` 下：必须被判为不可追溯。
 	write(".specrune/notes.md", "我的笔记")
@@ -55,7 +55,7 @@ func TestUntracedManifestKeysIdentifiesForeignFile(t *testing.T) {
 	hashes := TemplateHashes{}
 	for _, rel := range []string{
 		".specrune/workflow.md", ".specrune/config.yaml",
-		".pi/agents/specrune-check.md", ".agents/skills/specrune-meta/SKILL.md",
+		".agents/skills/specrune-meta/SKILL.md", ".agents/skills/specrune-review/SKILL.md",
 		".specrune/notes.md", ".specrune/agents/architect.md",
 	} {
 		hashes[rel] = ComputeHash("whatever")

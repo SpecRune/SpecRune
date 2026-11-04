@@ -87,7 +87,7 @@ const NB_INSTALL_CMD = "pi install npm:pi-subagents";
 const INJECTION_SENTINEL = "<!-- specrune-hook-injected -->";
 
 // SPECRUNE_PLUGIN_DEBUG 打开后，注入的关键节点各打一行到 stderr，格式与
-// `ocplatform/plugin.ts` 逐字对齐。
+// `plugins/opencode/src/plugin.ts` 逐字对齐。
 //
 // 插件跑在宿主进程里，出问题时唯一的观测口就是宿主日志——没有它，「没注入」与
 // 「注入了但内容为空」在外部看来是同一件事。
@@ -314,7 +314,7 @@ class HookBridge {
         }
         // 一次成功往返清零连续失败计数（req:architecture#bridge-degradation-contract）。缺了它，偶发超时会在长会话里
         // 攒满三次、把一条基本健康的桥打进 30 秒冷却，而告警写的是「连续 3 次」
-        // ——与事实相反（对齐 ocplatform/plugin.ts 的同名调用）。
+        // ——与事实相反（对齐 plugins/opencode/src/plugin.ts 的同名调用）。
         this.noteSuccess();
         finish({ ok: true, value: frame as unknown as T });
       });
@@ -347,7 +347,7 @@ class HookBridge {
   // 「规范好像没生效」，没人知道原因。
   //
   // 告警措辞必须覆盖两类失败：spawn 失败（桥起不来）与超时（桥起来了但不回话）。只写
-  // 「无法启动」的话，超时熔断会打出一条与真实故障相反的日志（同 ocplatform/plugin.ts）。
+  // 「无法启动」的话，超时熔断会打出一条与真实故障相反的日志（同 plugins/opencode/src/plugin.ts）。
   private noteFailure(): void {
     this.failures += 1;
     if (this.failures < MAX_SPAWN_FAILURES) return;
@@ -1166,7 +1166,7 @@ async function fetchContext(root: string, key: string, mode: string): Promise<st
  * 取本轮用户 prompt —— `prompt_injection.skip_keyword` 逃生口的数据来源。
  *
  * 取值来源是 `before_agent_start` 事件载荷自带的 `prompt` 字段，与 OpenCode 侧
- * 另开 `session/prompt` 钩子缓存 `lastPrompt`（`ocplatform/plugin.ts` 的
+ * 另开 `session/prompt` 钩子缓存 `lastPrompt`（`plugins/opencode/src/plugin.ts` 的
  * `stashPrompt`）不同：那边注入发生在 `session/context` 钩子里、而 prompt 由另一个
  * 事件送达，两处不同源才需要缓存；Pi 的逐轮注入就发生在带 prompt 的这个事件内，
  * 当场取当场用，少一份状态也少一份上限。

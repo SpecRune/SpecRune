@@ -70,16 +70,13 @@ specrune-claude status    [--scope global|project] [--dir <路径>] [--json]
 ## 从项目级旧装配迁移
 
 旧版 `specrune init --claude` 会写 `<项目>/.claude/`。Claude Code 同时加载
-全局与项目级配置，两处都在会重复挂 hook、每轮注入两次。在项目里运行：
+全局与项目级配置，两处都在会重复挂 hook、每轮注入两次。
 
-```bash
-specrune doctor --json   # 报告项目级旧文件与 settings 挂载
-specrune doctor --fix    # 删除与旧模板哈希一致的文件；改过的保留并告警
-```
-
-`doctor --fix` 对 `.claude/settings.json` 只擦本工具的 hook 条目与 env 键，
-保留用户其它配置；非法 JSON 不动文件。迁移期哈希基准是 CLI 的 Go embed 模板；
-P5 删除 embed 后改为插件包自带的 legacy 清单，判据不变。
+CLI 已不再提供平台旧文件检测（`specrune doctor` 只校验研究与技能）。请在项目里
+手工删除旧版写入的 `.claude/agents/specrune-*.md`、`.claude/commands/specrune-*.md`
+与 `.claude/skills/specrune-*`；`.claude/settings.json` 只移除 `specrune hook-claude`
+条目与 `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR`，其余用户配置保留。内容已改过的
+文件先备份再删。
 
 ## 开发
 
@@ -87,5 +84,5 @@ P5 删除 embed 后改为插件包自带的 legacy 清单，判据不变。
 npm test
 ```
 
-迁移期包内 agents、commands、skills、settings 与 Go embed 逐字节一致，由
-`core/internal/specrune/ccplatform` 的同步测试守住。
+包内 agents、commands、skills、settings 是 Claude Code 适配的权威副本；CLI 不再
+embed 平台资产。

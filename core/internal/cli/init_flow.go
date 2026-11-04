@@ -103,55 +103,18 @@ func sortedDetectedPackages(m map[string]string) []detectedPackage {
 	return out
 }
 
-// reinitAddPlatforms 是重初始化菜单的「补装平台」动作：弹既有平台勾选框，
-// 用选中的平台重跑 InitProject（幂等——已有文件跳过，只补新平台的落盘）。
-func (a *App) reinitAddPlatforms(root string) error {
-	picked, err := a.pickPlatforms()
-	if err != nil {
-		return err
-	}
-	if len(picked) == 0 {
-		picked = []string{"none"} // 全不勾 = 显式跳过，scaffold 会打警告
-	}
-	dev := specrune.Developer(root)
-	if dev == "" {
-		if dev, err = a.askDeveloperName(); err != nil {
-			return err
-		}
-	}
-	return a.runInit(root, specrune.InitParams{Developer: dev, Platforms: picked}, false)
-}
-
 // reinitAddDeveloper 是重初始化菜单的「重设本机开发者身份」动作。
 //
 // 上游对应 init_developer.py：无条件覆写本 checkout 的身份。这里通过
-// OverwriteDeveloper 只豁免 `.developer` 一个文件的跳过规则；平台布局沿用
-// 已配置的（重设身份不该顺手改平台），没有已配置平台时显式 none。
+// OverwriteDeveloper 只豁免 `.developer` 一个文件的跳过规则；平台适配已迁出
+// CLI，重设身份不会再写任何宿主文件。
 func (a *App) reinitAddDeveloper(root string) error {
 	dev, err := a.askDeveloperName()
 	if err != nil {
 		return err
 	}
-	var platforms []string
-	configured := specrune.ConfiguredPlatforms(root)
-	for _, p := range specrune.PlatformIDs() {
-		// 旧项目里可能还留着 opencode / pi / dsh / claude / codex 清单条目；重设身份
-		// 不该顺手把已迁移的项目级插件再写回来——dsh 的 Install 现在只会返回弃用错误，
-		// 带上去会让整个重设身份失败；claude 与 codex 的 Install 虽保留旧行为到 P5，
-		// 但 CLI 入口已弃用，重设身份不该成为一条隐式回写通道。
-		if p == "opencode" || p == "pi" || p == "dsh" || p == "claude" || p == "codex" {
-			continue
-		}
-		if configured[p] {
-			platforms = append(platforms, p)
-		}
-	}
-	if len(platforms) == 0 {
-		platforms = []string{"none"}
-	}
 	return a.runInit(root, specrune.InitParams{
 		Developer:          dev,
-		Platforms:          platforms,
 		OverwriteDeveloper: true,
 	}, false)
 }

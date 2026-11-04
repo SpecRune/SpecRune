@@ -8,6 +8,14 @@ import (
 	"specrune/internal/specrune/assets"
 )
 
+// InstallResult 记录核心资产的落盘情况。
+type InstallResult struct {
+	Created []string `json:"created,omitempty"`
+	Updated []string `json:"updated,omitempty"`
+	Skipped []string `json:"skipped,omitempty"`
+	Notes   []string `json:"notes,omitempty"`
+}
+
 // InstallSharedSkills 把平台无关的技能资产落到共享根 `.agents/skills/`。
 //
 // 技能正文两个平台读的是同一份：Pi 直接读共享根，OpenCode v2 的发现路径也
@@ -22,8 +30,8 @@ import (
 // 幂等：文件已存在且非 force 时跳过；只有磁盘内容与本次模板逐字节一致才认领
 // 所有权（内容不同说明用户改过它，重记哈希会把改动刷成基线，后续 update 会判成
 // auto-update 静默覆盖）。已有的旧基线条目由 InitializeHashes 的 Merge 保留。
-func InstallSharedSkills(repoRoot string, force bool, recorder *WriteRecorder) (*PlatformInstallResult, error) {
-	res := &PlatformInstallResult{}
+func InstallSharedSkills(repoRoot string, force bool, recorder *WriteRecorder) (*InstallResult, error) {
+	res := &InstallResult{}
 
 	for _, s := range assets.Skills() {
 		rel := SharedSkillDir + "/" + s.Name + "/" + s.Rel

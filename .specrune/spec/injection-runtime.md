@@ -113,7 +113,7 @@ Windows 票据故障的调查留在任务/会话；现行匹配边界只见下�
 
 ### 守护机制 {#shell-ticket-guard}
 
-`ocplatform` 包文本断言：正则含 `(?:[^\s;&|]*[\\/])?specrune(?:\.exe)?`，且旧形态 `\bspecrune\s+task` 已不存在；另含 `session\s+(record)`（`TestPluginTicketBridgesSessionRecord`，2026-10-13 追加）。
+`plugins/opencode/src/plugin.ts` 文本断言：正则含 `(?:[^\s;&|]*[\\/])?specrune(?:\.exe)?`，且旧形态 `\bspecrune\s+task` 已不存在；另含 `session\s+(record)`（平台资产迁到插件包后，该断言直接读插件源码，原 `TestPluginTicketBridgesSessionRecord` 已随之删除）。
 
 Go 侧行为断言在 `internal/cli`：`session record` 在存在有效票据时必须解析出 contextKey
 （`TestCLISessionRecordReadsShellTicket`）。**只有文本断言是不够的**：写端正则认了
@@ -161,7 +161,7 @@ TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所�
 
 ### 非目标 {#round-snapshot-non-goals}
 
-- 不改宿主 TS（`ocplatform/plugin.ts` / `piplatform/extension.ts`）。
+- 不改宿主 TS（`plugins/opencode/src/plugin.ts` / `plugins/pi/src/extension.ts`）。
 - 不给 OpenCode 补子代理派发（req:injection-runtime#rpc-injection-non-goals 维持）。
 - 不记录 volatile 段；不引入分类保留额度或跨进程文件锁。
 
@@ -217,7 +217,7 @@ TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所�
 ### 适用面 {#workflow-state-applicability}
 
 OpenCode 插件确认受累，按 req:injection-runtime#workflow-state-decision 修复。pi 侧**不同病**：pi 子会话的逐轮注入整体关闭
-（`piplatform/extension.ts` 子会话 `before_agent_start` 返回 undefined），任务上下文
+（`plugins/pi/src/extension.ts` 子会话 `before_agent_start` 返回 undefined），任务上下文
 唯一来源是 curated prompt（req:injection-chain#subagent-dispatch）——没有矛盾块，只有静默，无需修复。残留风险
 （运输层不触发 session_start 时递归闸门失效）登记为观察项，随 req:subagents#transport-adapter-seam 真机验证跟踪，
 不在本节展开。

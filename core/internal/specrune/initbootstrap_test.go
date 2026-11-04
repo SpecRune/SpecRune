@@ -57,7 +57,7 @@ func TestSlugifyDeveloperName(t *testing.T) {
 // TestInitCreatesBootstrapTaskOnFirstRun 锁定首次 init 的引导任务。
 func TestInitCreatesBootstrapTaskOnFirstRun(t *testing.T) {
 	root := t.TempDir()
-	res, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"})
+	res, err := InitProject(root, InitParams{Developer: "alice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestInitCreatesBootstrapTaskOnFirstRun(t *testing.T) {
 // TestInitTaskCreationIsIdempotent 锁定「重复 init 不再造任务」。
 func TestInitTaskCreationIsIdempotent(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	taskDir := filepath.Join(root, DirWorkflow, DirTasks, BootstrapTaskName)
@@ -143,7 +143,7 @@ func TestInitTaskCreationIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"})
+	res, err := InitProject(root, InitParams{Developer: "alice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestInitTaskCreationIsIdempotent(t *testing.T) {
 // TestInitCreatesJoinerTaskWhenDeveloperFileMissing 锁定「新同事 clone 后 init」。
 func TestInitCreatesJoinerTaskWhenDeveloperFileMissing(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	// 模拟另一个人 clone：`.specrune/` 在，本机身份文件不在。
@@ -180,7 +180,7 @@ func TestInitCreatesJoinerTaskWhenDeveloperFileMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := InitProject(root, InitParams{Developer: "Bob Lee", Platform: "none"})
+	res, err := InitProject(root, InitParams{Developer: "Bob Lee"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestInitCreatesJoinerTaskWhenDeveloperFileMissing(t *testing.T) {
 // 「已归档」，已随 req:scope#what-is-in-scope 的行为修订移除。
 func TestInitNoBootstrapWhenTasksDirExists(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	// 模拟归档后的状态：删掉引导任务，只留 .gitkeep 与 archive/（都不是任务）。
@@ -224,7 +224,7 @@ func TestInitNoBootstrapWhenTasksDirExists(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"})
+	res, err := InitProject(root, InitParams{Developer: "alice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestInitNoBootstrapWhenTasksDirExists(t *testing.T) {
 // tasks 目录存在且为空 + 本机无 .developer → 加入任务照常创建。
 func TestInitJoinerTaskWhenTasksDirEmpty(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	// 模拟「引导任务已归档 + 另一位同事 clone」：tasks 只剩 .gitkeep/archive，
@@ -256,7 +256,7 @@ func TestInitJoinerTaskWhenTasksDirEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := InitProject(root, InitParams{Developer: "Bob Lee", Platform: "none"})
+	res, err := InitProject(root, InitParams{Developer: "Bob Lee"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +347,7 @@ func TestBootstrapTaskScopesToProjectType(t *testing.T) {
 // 还是占位（todo #4 的原始症状）。
 func TestBootstrapPRDNamesSkillEntry(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	prd, err := os.ReadFile(filepath.Join(root, DirWorkflow, DirTasks, BootstrapTaskName, FilePRD))
@@ -366,7 +366,7 @@ func TestBootstrapPRDNamesSkillEntry(t *testing.T) {
 // 会被子代理当成项目事实（req:injection-runtime#bootstrap-instruction-contract）。
 func TestBootstrapPRDInstructsTemplateRemoval(t *testing.T) {
 	root := t.TempDir()
-	if _, err := InitProject(root, InitParams{Developer: "alice", Platform: "none"}); err != nil {
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	prd, err := os.ReadFile(filepath.Join(root, DirWorkflow, DirTasks, BootstrapTaskName, FilePRD))
@@ -403,7 +403,6 @@ func TestBootstrapPRDMatchesScaffoldedSpecFiles(t *testing.T) {
 		root := t.TempDir()
 		if _, err := InitProject(root, InitParams{
 			Developer:   "alice",
-			Platform:    "none",
 			ProjectType: tc.projectType,
 		}); err != nil {
 			t.Fatal(err)

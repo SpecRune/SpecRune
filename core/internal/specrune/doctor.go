@@ -22,27 +22,16 @@ type DoctorResult struct {
 	Errors         []string
 	Warnings       []string
 	Fixed          []string
-	// LegacyPlugins 是项目级旧宿主装配物的诊断（OpenCode、Pi、Claude Code 与 Codex）。
-	// 非 nil 空切片保证 --json 恒输出 [] 而不是 null。
-	LegacyPlugins []LegacyPluginFile
 }
 
 // OK 仅看 errors：无卡是 fail-soft 的 warning（req:cli-commands#init-options-documented 旧格式合法），
 // 不拦退出码。
 func (r *DoctorResult) OK() bool { return len(r.Errors) == 0 }
 
-// Doctor 检查 Codex 安装并扫描全部活跃任务的 manifest 与 research 报告。
-// archive/ 豁免——历史档案不改写、不追责（req:subagents#codex-scope-assets）；没有 tasks/ 的
-// 项目仍做 Codex 安装预检（req:subagents#codex-install-preflight）。
+// Doctor 扫描全部活跃任务的 manifest 与 research 报告。
+// archive/ 豁免——历史档案不改写、不追责（req:subagents#codex-scope-assets）。
 func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
-	res := DoctorResult{InstallChannel: InstallChannel(), LegacyPlugins: []LegacyPluginFile{}}
-	doctorCodexInstallation(repoRoot, &res)
-	// 旧宿主文件检查放在 tasks 读取之前：没有 tasks/ 的项目同样可能残留
-	// 项目级插件，而重复加载与是否有任务无关。
-	doctorLegacyOpencode(repoRoot, fix, &res)
-	doctorLegacyPi(repoRoot, fix, &res)
-	doctorLegacyClaude(repoRoot, fix, &res)
-	doctorLegacyCodex(repoRoot, fix, &res)
+	res := DoctorResult{InstallChannel: InstallChannel()}
 	entries, err := os.ReadDir(TasksDir(repoRoot))
 	if err != nil {
 		if os.IsNotExist(err) {

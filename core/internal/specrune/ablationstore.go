@@ -209,16 +209,15 @@ type AblationEntry struct {
 
 // AblationState 是事务状态文件。
 type AblationState struct {
-	SchemaVersion      int               `json:"schemaVersion"`
-	Status             AblationStatus    `json:"status"`
-	ProjectRoot        string            `json:"projectRoot"`
-	ProjectKey         string            `json:"projectKey"`
-	SpecruneVersion    string            `json:"specruneVersion"`
-	Capabilities       []string          `json:"capabilities"`
-	CreatedAt          string            `json:"createdAt"`
-	ConfiguredPlatform []string          `json:"configuredPlatforms"`
-	Manifest           map[string]string `json:"manifest"`
-	Entries            []AblationEntry   `json:"entries"`
+	SchemaVersion   int               `json:"schemaVersion"`
+	Status          AblationStatus    `json:"status"`
+	ProjectRoot     string            `json:"projectRoot"`
+	ProjectKey      string            `json:"projectKey"`
+	SpecruneVersion string            `json:"specruneVersion"`
+	Capabilities    []string          `json:"capabilities"`
+	CreatedAt       string            `json:"createdAt"`
+	Manifest        map[string]string `json:"manifest"`
+	Entries         []AblationEntry   `json:"entries"`
 }
 
 // TransactionPaths 是一个事务在磁盘上的位置。
@@ -440,10 +439,9 @@ func ParseAblationState(raw []byte) (AblationState, error) {
 
 // StageAblationInput 是暂存输入。
 type StageAblationInput struct {
-	ProjectRoot         string
-	ConfiguredPlatforms []string
-	Manifest            TemplateHashes
-	Entries             []AblationEntry
+	ProjectRoot string
+	Manifest    TemplateHashes
+	Entries     []AblationEntry
 }
 
 // StageAblationOptions 是暂存选项。
@@ -465,10 +463,6 @@ func StageAblationTransaction(input StageAblationInput, options StageAblationOpt
 	if err != nil {
 		return nil, err
 	}
-	configPlatforms := append([]string(nil), input.ConfiguredPlatforms...)
-	if configPlatforms == nil {
-		configPlatforms = []string{}
-	}
 	manifest := map[string]string{}
 	maps.Copy(manifest, input.Manifest)
 
@@ -479,16 +473,15 @@ func StageAblationTransaction(input StageAblationInput, options StageAblationOpt
 	})
 
 	state := AblationState{
-		SchemaVersion:      AblationSchemaVersion,
-		Status:             AblationPreparing,
-		ProjectRoot:        projectRoot,
-		ProjectKey:         ProjectKey(projectRoot),
-		SpecruneVersion:    options.Version,
-		Capabilities:       []string{FullAblationCapability},
-		CreatedAt:          time.Now().UTC().Format(time.RFC3339Nano),
-		ConfiguredPlatform: configPlatforms,
-		Manifest:           manifest,
-		Entries:            entries,
+		SchemaVersion:   AblationSchemaVersion,
+		Status:          AblationPreparing,
+		ProjectRoot:     projectRoot,
+		ProjectKey:      ProjectKey(projectRoot),
+		SpecruneVersion: options.Version,
+		Capabilities:    []string{FullAblationCapability},
+		CreatedAt:       time.Now().UTC().Format(time.RFC3339Nano),
+		Manifest:        manifest,
+		Entries:         entries,
 	}
 	if err := validateAblationState(state); err != nil {
 		return nil, err

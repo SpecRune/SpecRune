@@ -223,7 +223,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   分支**上。没跑就先补跑，再建 PR。
   - **为什么不能等 PR 合入后再收尾**：archive 与 session record 是本次会话的收尾产物。跑在
     `master` 上就是直推，另开分支则只为装这两笔提交；落在功能分支上，它们才随 PR 一起进基线。
-  - **顺序**（`core/internal/specrune/assets/commands/finish-work.md`）：工作提交 →
+  - **顺序**（`plugins/opencode/commands/finish-work.md` / `plugins/pi/prompts/finish-work.md`）：工作提交 →
     `chore: record session` → `chore(task): archive …`。记录头的 `task:` 靠活跃任务指针解析，归档会
     清掉指向该任务的会话指针，归档在前则 `task:` 恒为空且命令仍退出码 0；收尾命令自身又会在脏工作区
     上停下，所以功能提交必须先于它。

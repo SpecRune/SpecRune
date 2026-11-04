@@ -394,7 +394,7 @@ test("install 对旧 CLI 的下划线 agents 给出迁移提示", () => {
   write(join(project, ".codex", "agents", "specrune_implement.toml"), "name = \"specrune_implement\"\n");
   const res = run(["install", "--dir", project]);
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /doctor --fix/);
+  assert.match(res.stderr, /手工删除/);
   assert.match(res.stderr, /specrune_implement\.toml/);
 });
 

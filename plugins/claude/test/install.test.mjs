@@ -450,7 +450,7 @@ test("uninstall 清理损坏的状态文件", () => {
   assert.ok(!existsSync(statePath), "损坏的状态文件应被删除");
 });
 
-test("global 安装后检测到项目级旧文件会提示 doctor --fix", () => {
+test("global 安装后检测到项目级旧文件会提示手工删除", () => {
   const project = tempDir("specrune-claude-dup-");
   const root = tempDir("specrune-claude-dup-cfg-");
   mkdirSync(join(project, ".specrune"), { recursive: true });
@@ -459,7 +459,7 @@ test("global 安装后检测到项目级旧文件会提示 doctor --fix", () => 
 
   const res = installGlobal(["--dir", root], { cwd: project });
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /doctor --fix/);
+  assert.match(res.stderr, /手工删除/);
   assert.match(res.stderr, /重复/);
 });
 

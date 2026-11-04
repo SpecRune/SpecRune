@@ -32,9 +32,9 @@
 `SPECRUNE_PLUGIN_DEBUG=1` 时，桥把关键节点打到宿主 stderr，**这是注入链唯一的观测口**
 （req:cli-contract#env-contract-table）：
 
-- `specrune/piplatform/extension.ts` 的顶层 `DEBUG` 常量 — `const DEBUG = process.env["SPECRUNE_PLUGIN_DEBUG"] === "1"`，
+- `plugins/pi/src/extension.ts` 的顶层 `DEBUG` 常量 — `const DEBUG = process.env["SPECRUNE_PLUGIN_DEBUG"] === "1"`，
   同文件的 `debug(msg)` 内统一判断开关；
-- `specrune/ocplatform/plugin.ts` 的顶层 `DEBUG` 常量 — 同一开关，`debug()` 同文件。两个宿主各持一份。
+- `plugins/opencode/src/plugin.ts` 的顶层 `DEBUG` 常量 — 同一开关，`debug()` 同文件。两个宿主各持一份。
 
 Go 侧**刻意不打日志**：桥是每轮对话都被拉起的短命进程，写日志文件既没有进程级的稳定路径（写路径
 只有仓库内两个命名空间，见 req:backend/directory-structure#runtime-paths），也会在用户没开开关时

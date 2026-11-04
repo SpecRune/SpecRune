@@ -469,13 +469,6 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 			lg.log("改写 → %s", rel)
 		}
 	}
-	if rels, err := specrune.RewriteLegacyPlatformFiles(root); err != nil {
-		lg.log("失败 → 平台装配改写: %v", err)
-	} else {
-		for _, rel := range rels {
-			lg.log("改写 → %s", rel)
-		}
-	}
 	if rels, err := specrune.RewriteLegacyRuntimeRefs(root); err != nil {
 		lg.log("失败 → 运行时指针改写: %v", err)
 	} else {
@@ -540,17 +533,18 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	return nil
 }
 
-// importAssemble 装配 SpecRune 指令面：一律存在才装——import 是接管既有装配而非
-// 平台分发渠道，不给没用过的项目引入新平台目录（req:engineering#import-assemble-presence-gated；
-// 判定时点在老上游装配清理之后，清理不删平台目录本身）。共享技能根只随
-// pi/opencode 装：其消费方只有这两个平台，claude 的技能副本在 .claude/skills/
-// 不读共享根（Claude Code 不扫 .agents/skills/，与 ccplatform/embed.go 同一事实）。
+// importAssemble 只装配 CLI 仍拥有的核心资产：`.agents/skills`。平台适配器
+// （agents / commands / hooks / settings）已迁到 plugins/，import 不再替宿主
+// 写项目文件——旧项目里的平台装配按弃用窗口结束处理，需要时由用户运行对应
+// 插件安装器。共享技能根只在项目原本就存在宿主配置目录时才补，避免给从没用
+// 过宿主的仓库凭空引入 `.agents/`（req:engineering#import-assemble-presence-gated）。
+//
 // force=false——既存 specrune 文件跳过认领，用户手改不被覆盖。写入清单累积
 // 进 import-assembled，restore 据此撤净。
 func (a *App) importAssemble(lg *importLog, root string) {
 	recorder := specrune.NewWriteRecorder()
 	var installed []string
-	run := func(name string, fn func() (*specrune.PlatformInstallResult, error)) {
+	run := func(name string, fn func() (*specrune.InstallResult, error)) {
 		res, err := fn()
 		if err != nil {
 			lg.log("失败/锁定 → %s 装配: %v", name, err)
@@ -566,23 +560,8 @@ func (a *App) importAssemble(lg *importLog, root string) {
 		info, err := os.Stat(filepath.Join(root, d))
 		return err == nil && info.IsDir()
 	}
-	if isDir(".claude") {
-		run("claude", func() (*specrune.PlatformInstallResult, error) {
-			return specrune.InstallClaudePlatform(root, false, recorder)
-		})
-	}
-	if isDir(".pi") {
-		run("pi", func() (*specrune.PlatformInstallResult, error) {
-			return specrune.InstallPiPlatform(root, false, recorder)
-		})
-	}
-	if isDir(".opencode") {
-		run("opencode", func() (*specrune.PlatformInstallResult, error) {
-			return specrune.InstallOpencodePlatform(root, false, recorder)
-		})
-	}
-	if isDir(".pi") || isDir(".opencode") {
-		run("shared-skills", func() (*specrune.PlatformInstallResult, error) {
+	if isDir(".claude") || isDir(".pi") || isDir(".opencode") || isDir(".codex") || isDir(".dsh") {
+		run("shared-skills", func() (*specrune.InstallResult, error) {
 			return specrune.InstallSharedSkills(root, false, recorder)
 		})
 	}

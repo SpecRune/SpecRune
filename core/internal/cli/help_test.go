@@ -93,7 +93,7 @@ var rootIntents = []struct{ intent, command string }{
 	{"编译子代理上下文", "context compile"},
 	{"看注入快照", "snapshot list"},
 	{"看当前工作流阶段", "context --mode phase"},
-	{"列已装配平台", "platforms"},
+	{"看运行时识别的宿主", "platforms"},
 	{"切工作流模板", "workflow --template"},
 }
 
@@ -308,7 +308,7 @@ var helpShortCircuit = []helpShortCircuitCase{
 	{name: "session", sub: "record", tail: []string{"--title", "收口 help 短路"},
 		want: []string{"specrune session record", "--title"}},
 	// 单命令：令牌在参数位。
-	{name: "init", want: []string{"specrune init", "--developer", "--opencode"}},
+	{name: "init", want: []string{"specrune init", "--developer", "--dir"}},
 	{name: "context", want: []string{"specrune context", "--mode", "compile"}},
 	{name: "inject", want: []string{"specrune inject", "--prompt", "--quiet"}},
 	{name: "codex-hook", want: []string{"specrune codex-hook", "stdin", "session_id"}},
@@ -434,7 +434,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 		}
 	})
 
-	// init：目标目录是当前目录，所以给一个空目录——少了短路，--pi 会把整棵
+	// init：目标目录是当前目录，所以给一个空目录——少了短路，init 会把整棵
 	// 脚手架写进去。
 	t.Run("init", func(t *testing.T) {
 		dir := t.TempDir()
@@ -443,7 +443,7 @@ func TestHelpTokensHaveNoSideEffects(t *testing.T) {
 			Stdin: strings.NewReader(""), Cwd: dir,
 		}
 		before := treeFingerprint(t, dir)
-		args := []string{"init", "--help", "--pi", "--force", "--developer", "bob"}
+		args := []string{"init", "--help", "--force", "--developer", "bob"}
 		if code := app.Run(args); code != 0 {
 			t.Fatalf("specrune %v 应退出码 0，实际 %d", args, code)
 		}
@@ -567,10 +567,9 @@ func TestTaskHelpStatusVocabulary(t *testing.T) {
 // 这四个字母的其他词。
 var taskHelpDoneRe = regexp.MustCompile(`\bdone\b`)
 
-// TestInitHelpListsImplementedFlags：initHelp 必须列出已实现的三个选项
-// --dir / --platform / --json（req:cli-commands#option-registration-cleanup）。帮助不列 = req:cli-contract#cli-self-discovery-contract 自发现契约的盲区：
-// agent 敲 help 查不到的选项等于不存在，而它们都有真读点（--platform 还有
-// 平台侧提示语在引用）。帮助加回选项时这里绿；把选项从 initHelp 删掉则红。
+// TestInitHelpListsImplementedFlags：initHelp 必须列出已实现的选项
+// --dir / --json（req:cli-commands#option-registration-cleanup）。帮助不列 = req:cli-contract#cli-self-discovery-contract 自发现契约的盲区：
+// agent 敲 help 查不到的选项等于不存在，而它们都有真读点。
 //
 // 断言按**选项条目行**锚定，不做全文 Contains：全文层面旗标名还会出现在
 // 用法梗概（`[--json]`）、语义词还会出现在别的选项行（「不弹菜单」也在
@@ -586,7 +585,6 @@ func TestInitHelpListsImplementedFlags(t *testing.T) {
 
 	for _, tc := range []struct{ flag, semantic string }{
 		{"--dir", "缺省当前目录"},
-		{"--platform", "互斥"},
 		{"--json", "菜单"},
 	} {
 		entry := -1

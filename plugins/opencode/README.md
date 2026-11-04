@@ -43,15 +43,12 @@ specrune-opencode status    [--scope global|project] [--dir <路径>] [--json]
 ## 从项目级旧插件迁移
 
 旧版 `specrune init --opencode` 会写 `<项目>/.opencode/`。全局安装后，项目级
-同名插件会与全局插件重复加载。在项目里运行：
+同名插件会与全局插件重复加载。
 
-```bash
-specrune doctor --json   # 报告项目级旧文件
-specrune doctor --fix    # 删除与旧模板哈希一致的文件；改过的保留并告警
-```
-
-迁移期 `doctor` 的哈希基准是 CLI 的 Go embed 模板；P5 删除 embed 后改为
-插件包自带的 legacy 清单，判据不变。
+CLI 已不再提供平台旧文件检测（`specrune doctor` 只校验研究与技能）。请在项目里
+手工删除旧版写入的 `.opencode/plugins/specrune.ts`、`.opencode/agents/specrune-*.md`
+与 `.opencode/commands/specrune/*.md`；用户自己的插件、代理与命令不要动。内容已改过
+的文件先备份再删。
 
 ## 开发
 
@@ -59,5 +56,5 @@ specrune doctor --fix    # 删除与旧模板哈希一致的文件；改过的�
 npm test
 ```
 
-插件本体是 `src/plugin.ts`，由 OpenCode 以 Bun 加载，无编译步骤。迁移期它与
-`core/internal/specrune/ocplatform/plugin.ts` 逐字节一致，由 Go 测试守住。
+插件本体是 `src/plugin.ts`，由 OpenCode 以 Bun 加载，无编译步骤；它是 OpenCode
+适配的权威副本，CLI 不再 embed 平台资产。

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"specrune/internal/specrune/ccplatform"
+	"specrune/internal/specrune/assets"
 )
 
 // 本文件的测试集中在「所有权」上。
@@ -168,24 +168,24 @@ func TestShouldExcludeFromHash(t *testing.T) {
 func TestInitializeHashesUsesTrackedPathsOnly(t *testing.T) {
 	dir := t.TempDir()
 	// 我们写出的文件。
-	writeFile(t, filepath.Join(dir, ".pi/agents/a.md"), "ours")
-	// 用户自己的运行时数据，躺在同一个平台目录里但**没有**被我们写出。
-	writeFile(t, filepath.Join(dir, ".pi/sessions/2026.jsonl"), "user chat history")
+	writeFile(t, filepath.Join(dir, ".agents/skills/x/SKILL.md"), "ours")
+	// 用户自己的技能，躺在同一个受管根里但**没有**被我们写出。
+	writeFile(t, filepath.Join(dir, ".agents/skills/mine/SKILL.md"), "user skill")
 	// .specrune/ 走递归扫描。
 	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
 
 	n, err := InitializeHashes(dir, InitializeHashesOptions{
-		TrackedPaths: map[string]bool{".pi/agents/a.md": true},
+		TrackedPaths: map[string]bool{".agents/skills/x/SKILL.md": true},
 	})
 	if err != nil {
 		t.Fatalf("InitializeHashes 失败: %v", err)
 	}
 	hashes := LoadHashes(dir)
-	if _, ok := hashes[".pi/sessions/2026.jsonl"]; ok {
-		t.Fatal("未被写出的用户运行时数据绝不能进清单——uninstall 会逐条 unlink 它")
+	if _, ok := hashes[".agents/skills/mine/SKILL.md"]; ok {
+		t.Fatal("未被写出的用户文件绝不能进清单——uninstall 会逐条 unlink 它")
 	}
-	if _, ok := hashes[".pi/agents/a.md"]; !ok {
-		t.Fatal("本次写出的平台文件必须进清单")
+	if _, ok := hashes[".agents/skills/x/SKILL.md"]; !ok {
+		t.Fatal("本次写出的受管文件必须进清单")
 	}
 	if _, ok := hashes[".specrune/workflow.md"]; !ok {
 		t.Fatal(".specrune/ 下的文件必须进清单（update 的三向合并靠它）")
@@ -197,25 +197,25 @@ func TestInitializeHashesUsesTrackedPathsOnly(t *testing.T) {
 
 func TestInitializeHashesMergeKeepsHistory(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, ".pi/agents/a.md"), "ours")
+	writeFile(t, filepath.Join(dir, ".agents/skills/a/SKILL.md"), "ours")
 	if _, err := InitializeHashes(dir, InitializeHashesOptions{
-		TrackedPaths: map[string]bool{".pi/agents/a.md": true},
+		TrackedPaths: map[string]bool{".agents/skills/a/SKILL.md": true},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// 补装平台：只记录新写入，merge 必须保留历史条目。
-	writeFile(t, filepath.Join(dir, ".pi/extensions/x/index.ts"), "ext")
+	// 升级补装技能：只记录新写入，merge 必须保留历史条目。
+	writeFile(t, filepath.Join(dir, ".agents/skills/b/SKILL.md"), "ext")
 	if _, err := InitializeHashes(dir, InitializeHashesOptions{
-		TrackedPaths: map[string]bool{".pi/extensions/x/index.ts": true},
+		TrackedPaths: map[string]bool{".agents/skills/b/SKILL.md": true},
 		Merge:        true,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	hashes := LoadHashes(dir)
-	if _, ok := hashes[".pi/agents/a.md"]; !ok {
+	if _, ok := hashes[".agents/skills/a/SKILL.md"]; !ok {
 		t.Fatal("merge 模式必须保留历史条目")
 	}
-	if _, ok := hashes[".pi/extensions/x/index.ts"]; !ok {
+	if _, ok := hashes[".agents/skills/b/SKILL.md"]; !ok {
 		t.Fatal("merge 模式必须纳入本次写入")
 	}
 }
@@ -226,11 +226,12 @@ func TestInitializeHashesMergeKeepsHistory(t *testing.T) {
 // auto-update 静默覆盖。认领必须只在磁盘内容与本次模板一致时发生。
 func TestReinitDoesNotPolluteBaselineForEditedFile(t *testing.T) {
 	root := t.TempDir()
-	params := InitParams{Developer: "alice", Platforms: []string{"claude"}}
+	params := InitParams{Developer: "alice"}
 	if _, err := InitProject(root, params); err != nil {
 		t.Fatal(err)
 	}
-	rel := ccplatform.AgentDir + "/" + ccplatform.Agents()[0].Name
+	skill := assets.Skills()[0]
+	rel := SharedSkillDir + "/" + skill.Name + "/" + skill.Rel
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 	baseline := LoadHashes(root)[rel]
 	if baseline == "" {
@@ -284,7 +285,7 @@ func TestReinitDoesNotPolluteBaselineForEditedFile(t *testing.T) {
 // Merge 模式的递归扫描只刷新被认领的条目。
 func TestReinitDoesNotPolluteBaselineForEditedWorkflow(t *testing.T) {
 	root := t.TempDir()
-	params := InitParams{Developer: "alice", Platform: "none"}
+	params := InitParams{Developer: "alice"}
 	if _, err := InitProject(root, params); err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +340,7 @@ func TestReinitDoesNotPolluteBaselineForEditedWorkflow(t *testing.T) {
 // 不得复活它；分类必须落 Conflict 交给用户。
 func TestReinitDoesNotRefillRemovedWorkflowHash(t *testing.T) {
 	root := t.TempDir()
-	params := InitParams{Developer: "alice", Platform: "none"}
+	params := InitParams{Developer: "alice"}
 	if _, err := InitProject(root, params); err != nil {
 		t.Fatal(err)
 	}
@@ -381,10 +382,10 @@ func TestReinitDoesNotRefillRemovedWorkflowHash(t *testing.T) {
 
 func TestWriteRecorder(t *testing.T) {
 	r := NewWriteRecorder()
-	r.Record(".pi/settings.json")
+	r.Record(".agents/skills/x/SKILL.md")
 	r.RecordAll([]string{"a.md", "b.md"})
 	tracked := r.Tracked()
-	for _, k := range []string{".pi/settings.json", "a.md", "b.md"} {
+	for _, k := range []string{".agents/skills/x/SKILL.md", "a.md", "b.md"} {
 		if !tracked[k] {
 			t.Fatalf("%s 未被记录", k)
 		}
@@ -410,7 +411,7 @@ func TestValidateManagedRelativePath(t *testing.T) {
 			t.Errorf("%q 应当被拒绝", p)
 		}
 	}
-	good := []string{"a.md", ".pi/settings.json", ".specrune/workflow.md"}
+	good := []string{"a.md", ".agents/skills/x/SKILL.md", ".specrune/workflow.md"}
 	for _, p := range good {
 		if err := ValidateManagedRelativePath(p); err != nil {
 			t.Errorf("%q 应当被接受: %v", p, err)
@@ -427,144 +428,20 @@ func TestAssertSafeManagedPathRejectsSymlinkEscape(t *testing.T) {
 	if _, err := AssertSafeManagedPath(dir, "escape/x.md"); err == nil {
 		t.Fatal("父级是符号链接且指向仓库外时必须拒绝")
 	}
-	abs, err := AssertSafeManagedPath(dir, ".pi/settings.json")
+	abs, err := AssertSafeManagedPath(dir, ".agents/skills/x/SKILL.md")
 	if err != nil {
 		t.Fatalf("正常路径不应报错: %v", err)
 	}
-	if !strings.HasSuffix(filepath.ToSlash(abs), ".pi/settings.json") {
+	if !strings.HasSuffix(filepath.ToSlash(abs), ".agents/skills/x/SKILL.md") {
 		t.Fatalf("解析结果不对: %s", abs)
-	}
-}
-
-func TestScrubPiSettingsKeepsUserKeys(t *testing.T) {
-	content := `{
-  "enableSkillCommands": true,
-  "extensions": ["./extensions/specrune/index.ts", "./extensions/mine.ts"],
-  "model": "opus"
-}`
-	got := ScrubPiSettings(content)
-	if got.FullyEmpty {
-		t.Fatal("还有用户键时不该判成全空")
-	}
-	// 我们写进去的开关与挂载必须消失。
-	for _, needle := range []string{"enableSkillCommands", "./extensions/specrune/index.ts"} {
-		if strings.Contains(got.Content, needle) {
-			t.Errorf("%s 应当被擦掉，实际内容:\n%s", needle, got.Content)
-		}
-	}
-	// 用户的键必须留下。
-	for _, needle := range []string{"./extensions/mine.ts", `"model": "opus"`} {
-		if !strings.Contains(got.Content, needle) {
-			t.Errorf("%s 必须保留，实际内容:\n%s", needle, got.Content)
-		}
-	}
-}
-
-func TestScrubPiSettingsFullyEmpty(t *testing.T) {
-	got := ScrubPiSettings(`{"enableSkillCommands": true, "extensions": ["./extensions/specrune/index.ts"]}`)
-	if !got.FullyEmpty {
-		t.Fatalf("剥掉本工具内容后什么都不剩时应判为全空，实际:\n%s", got.Content)
-	}
-}
-
-func TestScrubPiSettingsMalformedIsUntouched(t *testing.T) {
-	got := ScrubPiSettings("{ not json")
-	if got.FullyEmpty || got.Content != "{ not json" {
-		t.Fatalf("非法 JSON 必须原样返回: %#v", got)
-	}
-}
-
-// TestScrubPiSettingsToleratesMalformedArrayElements 锁 pi 侧擦除器对畸形数组
-// 元素的容忍：挂载数组里混入 null / 数字 / 对象时不得 panic，我方那条挂载
-// 照摘、其余元素原样保留。这条路径在 uninstall 里跑，输入是用户手写的
-// .pi/settings.json。
-func TestScrubPiSettingsToleratesMalformedArrayElements(t *testing.T) {
-	in := `{"extensions":[null,42,{"a":1},"./extensions/specrune/index.ts","mine"],` +
-		`"packages":[null,"npm:pi-subagents",42],"model":"opus"}`
-	got := ScrubPiSettings(in)
-
-	if got.FullyEmpty {
-		t.Fatalf("还有用户键时不该判成全空:\n%s", got.Content)
-	}
-	if strings.Contains(got.Content, "specrune/index.ts") {
-		t.Errorf("我方挂载应当被摘掉:\n%s", got.Content)
-	}
-	if strings.Contains(got.Content, "npm:pi-subagents") {
-		t.Errorf("packages 里我方那条应当被摘掉:\n%s", got.Content)
-	}
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(got.Content), &doc); err != nil {
-		t.Fatalf("擦除结果不是合法 JSON: %v", err)
-	}
-	// 非字符串元素按「不是我们的挂载」原样保留：null/42/{a:1}/mine 四条留下。
-	if ext := doc["extensions"].([]any); len(ext) != 4 {
-		t.Errorf("extensions 应剩 4 个元素（null/42/{a:1}/mine），got %v", ext)
-	}
-	if !containsAllLiterals(t, got.Content, []string{"null", "42", `"mine"`, `"opus"`}) {
-		t.Errorf("用户元素未逐个保留:\n%s", got.Content)
-	}
-}
-
-// =============================================================================
-// 删除计划
-// =============================================================================
-
-func TestBuildManagedRemovalPlanSplitsStructuredFiles(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, ".pi/agents/a.md"), "opaque")
-	writeFile(t, filepath.Join(dir, ".pi/settings.json"),
-		`{"extensions":["./extensions/specrune/index.ts"],"model":"opus"}`)
-	hashes := TemplateHashes{
-		".pi/agents/a.md":   ComputeHash("opaque"),
-		".pi/settings.json": ComputeHash("x"),
-	}
-
-	plan, err := BuildManagedRemovalPlan(dir, hashes, BuildManagedRemovalPlanOptions{})
-	if err != nil {
-		t.Fatalf("建计划失败: %v", err)
-	}
-	if len(plan.Modifications) != 1 || plan.Modifications[0].PosixPath != ".pi/settings.json" {
-		t.Fatalf(".pi/settings.json 应走擦除，实际: %#v", plan.Modifications)
-	}
-	if len(plan.Deletions) != 1 || plan.Deletions[0].PosixPath != ".pi/agents/a.md" {
-		t.Fatalf("不透明文件应走删除，实际: %#v", plan.Deletions)
-	}
-}
-
-func TestBuildManagedRemovalPlanDeletesWhenScrubEmpties(t *testing.T) {
-	dir := t.TempDir()
-	content := `{"extensions":["./extensions/specrune/index.ts"]}`
-	writeFile(t, filepath.Join(dir, ".pi/settings.json"), content)
-	hashes := TemplateHashes{".pi/settings.json": ComputeHash(content)}
-
-	plan, err := BuildManagedRemovalPlan(dir, hashes, BuildManagedRemovalPlanOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(plan.Deletions) != 1 || len(plan.Modifications) != 0 {
-		t.Fatalf("擦完之后为空就应降级成删除: %#v / %#v", plan.Deletions, plan.Modifications)
-	}
-}
-
-func TestBuildManagedRemovalPlanStrictProvesRemoval(t *testing.T) {
-	dir := t.TempDir()
-	// 结构化文件里完全没有我们的痕迹，且擦除器原样吐回 → ablate 无法证明
-	// 「我们写的东西被移除了」，必须失败而不是继续删除。
-	// 恰好是擦除器会原样吐回的形态（两空格缩进 + 结尾换行）。
-	content := "{\n  \"model\": \"opus\"\n}\n"
-	writeFile(t, filepath.Join(dir, ".pi/settings.json"), content)
-	hashes := TemplateHashes{".pi/settings.json": ComputeHash(content)}
-
-	if _, err := BuildManagedRemovalPlan(dir, hashes, BuildManagedRemovalPlanOptions{StrictPaths: true}); err == nil {
-		t.Fatal("严格模式下「擦除后一字未变」必须失败，否则会删掉用户的文件")
 	}
 }
 
 func TestExecuteManagedRemovalPlanRemovesWorkflowDir(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, ".pi/agents/a.md"), "x")
+	writeFile(t, filepath.Join(dir, ".agents/skills/a/SKILL.md"), "x")
 	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
-	hashes := TemplateHashes{".pi/agents/a.md": ComputeHash("x")}
+	hashes := TemplateHashes{".agents/skills/a/SKILL.md": ComputeHash("x")}
 
 	plan, err := BuildManagedRemovalPlan(dir, hashes, BuildManagedRemovalPlanOptions{})
 	if err != nil {
@@ -577,19 +454,22 @@ func TestExecuteManagedRemovalPlanRemovesWorkflowDir(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, DirWorkflow)); !os.IsNotExist(err) {
 		t.Fatal(".specrune/ 必须被整体移除")
 	}
-	// .pi/ 空了也应当被清理掉。
-	if _, err := os.Stat(filepath.Join(dir, ".pi")); !os.IsNotExist(err) {
-		t.Fatal(".pi/ 变空后应被清理")
+	// 空的受管父目录被清理，但受管根 `.agents` 必须保留。
+	if _, err := os.Stat(filepath.Join(dir, ".agents/skills")); !os.IsNotExist(err) {
+		t.Fatal(".agents/skills 变空后应被清理")
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".agents")); err != nil {
+		t.Fatal(".agents 是受管根，即使为空也不能删")
 	}
 }
 
 func TestCleanupEmptyDirsRefusesManagedRoot(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".pi"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".agents"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	CleanupEmptyDirs(dir, ".pi")
-	if _, err := os.Stat(filepath.Join(dir, ".pi")); err != nil {
+	CleanupEmptyDirs(dir, ".agents")
+	if _, err := os.Stat(filepath.Join(dir, ".agents")); err != nil {
 		t.Fatal("受管根目录即使为空也不能删")
 	}
 }
@@ -621,17 +501,16 @@ func TestCleanupEmptyDirsRefusesEscape(t *testing.T) {
 // 所以规则改成按**归属**判：能追溯到一次真实写入的留下，其余剪掉。
 func TestPruneOrphanManifestKeys(t *testing.T) {
 	dir := t.TempDir()
-	// 用注册表里真实存在的模板路径，否则 pi 不会被判为「已配置平台」。
-	writeFile(t, filepath.Join(dir, ".pi/agents/specrune-check.md"), "x")
+	// 用真实的核心资产路径：共享技能属于当前分发集合。
+	writeFile(t, filepath.Join(dir, ".agents/skills/specrune-meta/SKILL.md"), "x")
 	hashes := TemplateHashes{
-		".pi/agents/specrune-check.md": ComputeHash("x"),
-		".pi/sessions/user.jsonl":      "poisoned",
-		".specrune/workflow.md":        "keep",
-		".specrune/config.yaml":        "keep",
-		".specrune/spec/x/index.md":    "poisoned",
-		".some-other-tool/config.md":   "poisoned",
+		".agents/skills/specrune-meta/SKILL.md": ComputeHash("x"),
+		".agents/skills/mine/SKILL.md":          "poisoned",
+		".specrune/workflow.md":                 "keep",
+		".specrune/config.yaml":                 "keep",
+		".specrune/spec/x/index.md":             "poisoned",
+		".some-other-tool/config.md":            "poisoned",
 	}
-	// ConfiguredPlatforms 从磁盘上的清单判定「装了哪些平台」，所以必须先落盘。
 	if err := SaveHashes(dir, hashes); err != nil {
 		t.Fatal(err)
 	}
@@ -640,11 +519,11 @@ func TestPruneOrphanManifestKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := got.Hashes[".pi/sessions/user.jsonl"]; ok {
-		t.Fatal("平台目录下未被认领的用户运行时数据必须被剪掉")
+	if _, ok := got.Hashes[".agents/skills/mine/SKILL.md"]; ok {
+		t.Fatal("未被认领的用户技能文件必须被剪掉")
 	}
 	if _, ok := got.Hashes[".some-other-tool/config.md"]; ok {
-		t.Fatal("不属于任何平台的条目必须被剪掉")
+		t.Fatal("不属于受管面的条目必须被剪掉")
 	}
 	// 这两条是 update 三向合并的基线（模板集合在 .specrune/ 侧的全部 key）。
 	for _, keep := range []string{".specrune/workflow.md", ".specrune/config.yaml"} {
@@ -877,7 +756,7 @@ func TestShouldExcludeFromBackup(t *testing.T) {
 
 func TestCreateBackupSkipsUserData(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, ".pi/agents/a.md"), "managed")
+	writeFile(t, filepath.Join(dir, ".agents/skills/a/SKILL.md"), "managed")
 	writeFile(t, filepath.Join(dir, DirWorkflow, "workflow.md"), "wf")
 	writeFile(t, filepath.Join(dir, DirWorkflow, "workspace/alice/journal-1.md"), "private")
 
@@ -888,7 +767,7 @@ func TestCreateBackupSkipsUserData(t *testing.T) {
 	if backup == "" {
 		t.Fatal("有受管文件时必须建立备份")
 	}
-	if _, err := os.Stat(filepath.Join(backup, ".pi/agents/a.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(backup, ".agents/skills/a/SKILL.md")); err != nil {
 		t.Fatal("受管文件应进备份")
 	}
 	if _, err := os.Stat(filepath.Join(backup, DirWorkflow, "workspace/alice/journal-1.md")); !os.IsNotExist(err) {
@@ -1302,12 +1181,10 @@ func TestAblationRoundTrip(t *testing.T) {
 
 	secret := "# my private spec\n"
 	writeFile(t, filepath.Join(project, DirWorkflow, "spec/backend/index.md"), secret)
-	writeFile(t, filepath.Join(project, ".pi/agents/a.md"), "agent")
-	writeFile(t, filepath.Join(project, ".pi/settings.json"), `{"extensions":["./extensions/specrune/index.ts"]}`)
+	writeFile(t, filepath.Join(project, ".agents/skills/a/SKILL.md"), "agent")
 
 	hashes := TemplateHashes{
-		".pi/agents/a.md":   ComputeHash("agent"),
-		".pi/settings.json": ComputeHash(`{"extensions":["./extensions/specrune/index.ts"]}`),
+		".agents/skills/a/SKILL.md": ComputeHash("agent"),
 	}
 	if err := SaveHashes(project, hashes); err != nil {
 		t.Fatal(err)
@@ -1323,10 +1200,9 @@ func TestAblationRoundTrip(t *testing.T) {
 	}
 
 	tx, err := StageAblationTransaction(StageAblationInput{
-		ProjectRoot:         project,
-		ConfiguredPlatforms: []string{"pi"},
-		Manifest:            hashes,
-		Entries:             entries,
+		ProjectRoot: project,
+		Manifest:    hashes,
+		Entries:     entries,
 	}, StageAblationOptions{Version: "0.1.0"})
 	if err != nil {
 		t.Fatalf("暂存失败: %v", err)
@@ -1371,7 +1247,7 @@ func TestAblationRoundTrip(t *testing.T) {
 	if got := readFile(t, filepath.Join(project, DirWorkflow, "spec/backend/index.md")); got != secret {
 		t.Fatalf("用户数据未精确还原: %q", got)
 	}
-	if got := readFile(t, filepath.Join(project, ".pi/agents/a.md")); got != "agent" {
+	if got := readFile(t, filepath.Join(project, ".agents/skills/a/SKILL.md")); got != "agent" {
 		t.Fatalf("受管文件未还原: %q", got)
 	}
 	if _, err := os.Stat(reloaded.Paths.TransactionDir); !os.IsNotExist(err) {
@@ -1384,8 +1260,8 @@ func TestRestoreDetectsConflict(t *testing.T) {
 	stateRoot := t.TempDir()
 	t.Setenv(AblationStateRootEnv, stateRoot)
 
-	writeFile(t, filepath.Join(project, ".pi/agents/a.md"), "agent")
-	hashes := TemplateHashes{".pi/agents/a.md": ComputeHash("agent")}
+	writeFile(t, filepath.Join(project, ".agents/skills/a/SKILL.md"), "agent")
+	hashes := TemplateHashes{".agents/skills/a/SKILL.md": ComputeHash("agent")}
 
 	plan, err := BuildManagedRemovalPlan(project, hashes, BuildManagedRemovalPlanOptions{StrictPaths: true})
 	if err != nil {
@@ -1403,13 +1279,13 @@ func TestRestoreDetectsConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = os.Remove(filepath.Join(project, ".pi/agents/a.md"))
+	_ = os.Remove(filepath.Join(project, ".agents/skills/a/SKILL.md"))
 	if err := TransitionAblationState(tx, AblationApplied); err != nil {
 		t.Fatal(err)
 	}
 
 	// 消融期间用户又建了同名文件 → 还原必须被拒绝且零写入。
-	writeFile(t, filepath.Join(project, ".pi/agents/a.md"), "user recreated it")
+	writeFile(t, filepath.Join(project, ".agents/skills/a/SKILL.md"), "user recreated it")
 
 	reloaded, err := LoadAblationTransaction(project)
 	if err != nil || reloaded == nil {
@@ -1419,7 +1295,7 @@ func TestRestoreDetectsConflict(t *testing.T) {
 	if err == nil {
 		t.Fatal("存在冲突时还原必须失败")
 	}
-	if got := readFile(t, filepath.Join(project, ".pi/agents/a.md")); got != "user recreated it" {
+	if got := readFile(t, filepath.Join(project, ".agents/skills/a/SKILL.md")); got != "user recreated it" {
 		t.Fatalf("冲突时不得写入任何东西，实际内容: %q", got)
 	}
 }
@@ -1438,15 +1314,14 @@ func TestAssertExternalStateRoot(t *testing.T) {
 func TestValidateAblationStateRejectsBadShape(t *testing.T) {
 	base := func() AblationState {
 		return AblationState{
-			SchemaVersion:      AblationSchemaVersion,
-			Status:             AblationPreparing,
-			ProjectRoot:        "/p",
-			ProjectKey:         "k",
-			SpecruneVersion:    "0.1.0",
-			Capabilities:       []string{FullAblationCapability},
-			CreatedAt:          "2026-01-01T00:00:00Z",
-			ConfiguredPlatform: []string{},
-			Manifest:           map[string]string{},
+			SchemaVersion:   AblationSchemaVersion,
+			Status:          AblationPreparing,
+			ProjectRoot:     "/p",
+			ProjectKey:      "k",
+			SpecruneVersion: "0.1.0",
+			Capabilities:    []string{FullAblationCapability},
+			CreatedAt:       "2026-01-01T00:00:00Z",
+			Manifest:        map[string]string{},
 			Entries: []AblationEntry{{
 				RelativePath: ".specrune",
 				Pre:          PathFingerprint{Kind: PathDirectory, SHA256: "a"},
@@ -1510,13 +1385,6 @@ func buildEntriesForTest(projectRoot string, plan *ManagedRemovalPlan) ([]Ablati
 			return nil, err
 		}
 		add(d.PosixPath, pre, PathFingerprint{Kind: PathAbsent})
-	}
-	for _, m := range plan.Modifications {
-		pre, err := FingerprintPath(m.AbsPath)
-		if err != nil {
-			return nil, err
-		}
-		add(m.PosixPath, pre, ExpectedFileFingerprint(m.Result.Content, pre.Mode))
 	}
 	pre, err := FingerprintPath(filepath.Join(projectRoot, DirWorkflow))
 	if err != nil {

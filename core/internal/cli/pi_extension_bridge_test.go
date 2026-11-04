@@ -17,12 +17,10 @@ package cli
 import (
 	"strings"
 	"testing"
-
-	"specrune/internal/specrune/piplatform"
 )
 
 func TestPiExtensionSessionBridge(t *testing.T) {
-	src := piplatform.ExtensionSource()
+	src := readPluginFile(t, "pi/src/extension.ts")
 	if src == "" {
 		t.Fatal("扩展源码为空——embed 资产缺失")
 	}
@@ -68,7 +66,7 @@ func TestPiExtensionSessionBridge(t *testing.T) {
 // 把 bridge.call 换回 execFile，用户的每一轮推理关键路径上就又多了一次进程创建，
 // 而且那还是「无分帧、无降级」的那种。
 func TestPiExtensionUsesPerCallBridge(t *testing.T) {
-	src := piplatform.ExtensionSource()
+	src := readPluginFile(t, "pi/src/extension.ts")
 	for _, want := range []string{
 		`"hook-serve"`,
 		"class HookBridge",
@@ -99,7 +97,7 @@ func TestPiExtensionUsesPerCallBridge(t *testing.T) {
 // 留着它们不是冗余而是负债：每一件都带来「长命进程里的状态需要保持新鲜」的
 // 义务（读 deadline 杀死桥、失效管道漏写），而新进程没有状态，也就不需要新鲜。
 func TestPiExtensionHasNoResidentBridgeState(t *testing.T) {
-	src := piplatform.ExtensionSource()
+	src := readPluginFile(t, "pi/src/extension.ts")
 	for _, banned := range []string{
 		"private child",
 		"private pending",
@@ -146,7 +144,7 @@ func TestPiExtensionHasNoResidentBridgeState(t *testing.T) {
 // 两个宿主现在共用同一座 stdio 桥，预算表在 `cli/hookserve.go` 按方法查；TS 侧
 // 再带一份常数不只是冗余，它会让「预算有几个来源」这个问题重新出现。
 func TestPiExtensionHasNoBudgetConstant(t *testing.T) {
-	src := piplatform.ExtensionSource()
+	src := readPluginFile(t, "pi/src/extension.ts")
 	for _, banned := range []string{"BUDGET_MS", "CONTEXT_DEADLINE_MS", "COMPILE_BUDGET_MS"} {
 		if strings.Contains(src, banned) {
 			t.Errorf("pi 扩展出现 TS 侧预算常数 %s——预算档位表只存在于 Go 侧（req:architecture#bridge-budget-tiers）", banned)
@@ -170,7 +168,7 @@ func TestPiExtensionHasNoBudgetConstant(t *testing.T) {
 // unpublish 共享服务且无再发布，接缝可在会话中途消失）；steered 必须在 GG
 // 终态集合里（它不走失败事件，事件丢失退化为纯轮询时漏掉它会悬挂到超时）。
 func TestPiExtensionSubagentTransportContract(t *testing.T) {
-	src := piplatform.ExtensionSource()
+	src := readPluginFile(t, "pi/src/extension.ts")
 
 	// 接口存在：运输层可插拔是 req:subagents#subagent-transport-compat 的裁决本体，不是内部重构细节。
 	for _, want := range []string{
@@ -255,14 +253,14 @@ func TestPiExtensionSubagentTransportContract(t *testing.T) {
 // GG 的解析器是真 YAML，Lite 是朴素解析器；`|` 块标量之类的 YAML 专有写法
 // 在 Lite 侧会解析失败。定义层不排它（Lite 虽不进本期运输，文件要能被读）。
 func TestPiAgentDefinitionsIntersectionFrontmatter(t *testing.T) {
-	agents := piplatform.Agents()
+	agents := readPluginAgentFiles(t, "pi")
 	if len(agents) < 3 {
 		t.Fatalf("embed 代理定义只有 %d 份，embed 资产可能缺失", len(agents))
 	}
-	for _, a := range agents {
-		lines := strings.Split(a.Content, "\n")
+	for name, content := range agents {
+		lines := strings.Split(content, "\n")
 		if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
-			t.Fatalf("%s 缺少 frontmatter", a.Name)
+			t.Fatalf("%s 缺少 frontmatter", name)
 		}
 		end := -1
 		for i := 1; i < len(lines); i++ {
@@ -272,7 +270,7 @@ func TestPiAgentDefinitionsIntersectionFrontmatter(t *testing.T) {
 			}
 		}
 		if end < 0 {
-			t.Fatalf("%s frontmatter 未闭合", a.Name)
+			t.Fatalf("%s frontmatter 未闭合", name)
 		}
 		for _, line := range lines[1:end] {
 			trimmed := strings.TrimSpace(line)
@@ -281,7 +279,7 @@ func TestPiAgentDefinitionsIntersectionFrontmatter(t *testing.T) {
 			}
 			before, after, ok := strings.Cut(trimmed, ":")
 			if !ok {
-				t.Errorf("%s frontmatter 行不是扁平键值: %q（req:subagents#transport-agent-definition）", a.Name, line)
+				t.Errorf("%s frontmatter 行不是扁平键值: %q（req:subagents#transport-agent-definition）", name, line)
 				continue
 			}
 			key := strings.TrimSpace(before)
@@ -290,10 +288,10 @@ func TestPiAgentDefinitionsIntersectionFrontmatter(t *testing.T) {
 			case "name", "description", "tools", "model", "thinking", "max_turns":
 				// 三家交集字段（req:subagents#transport-agent-definition）。
 			default:
-				t.Errorf("%s frontmatter 字段 %q 不在三家交集内（req:subagents#transport-agent-definition）", a.Name, key)
+				t.Errorf("%s frontmatter 字段 %q 不在三家交集内（req:subagents#transport-agent-definition）", name, key)
 			}
 			if strings.HasPrefix(value, "|") || strings.HasPrefix(value, ">") {
-				t.Errorf("%s frontmatter 字段 %q 用了块标量——Lite 朴素解析器会解析失败（req:subagents#transport-agent-definition）", a.Name, key)
+				t.Errorf("%s frontmatter 字段 %q 用了块标量——Lite 朴素解析器会解析失败（req:subagents#transport-agent-definition）", name, key)
 			}
 		}
 	}

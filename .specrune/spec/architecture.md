@@ -5,6 +5,9 @@
 ### 组件 {#components}
 
 ```
+plugins/            五个宿主插件包（opencode / pi / dsh / claude / codex）：运行时 glue、
+                    安装/卸载脚本、agent 定义、commands；CLI 不再 embed 平台资产
+
 core/               Go module 根（独立 module 的理由见下方说明）
   go.mod              module specrune，`toolchain go1.27.3`
   cmd/
@@ -18,13 +21,7 @@ core/               Go module 根（独立 module 的理由见下方说明）
     specrune/          规范索引、任务状态机、上下文编译、快照存储、会话记录、workflow
                       （原规划的 `internal/core`；目录与包名均已改为 `specrune`，沿用旧名的只有协议名，
                       见 req:engineering#metadata-rename-contract。纯逻辑部分不碰全局状态，可独立 `go test`）
-      piplatform/     Pi 平台资产：`extension.ts` + `settings.json` + agents（`go:embed`，
-                      init 落 `.pi/extensions/specrune/index.ts`——扩展是薄壳，
-                      只解析项目根、按钩子转发、调 CLI，编译/快照逻辑全在 Go 侧
-                      （req:injection-chain#injection-pipeline-hard-constraints），子代理运输层可插拔：GG/NB 双适配器，req:injection-chain#subagent-dispatch / req:subagents#subagent-transport-compat）
-      ocplatform/     OpenCode v2 平台资产：`plugin.ts` + agents（`go:embed`，
-                      init 落 `.opencode/plugins/specrune.ts`——走 `specrune hook-serve`
-                      子进程的 stdio 帧管道，每次调用现开进程，req:architecture#injection-bridge-percall / req:architecture#bridge-no-cache）
+      assets/skills/  平台无关技能正文（`go:embed`，init 落 `.agents/skills`）
     cli/              各子命令实现
     mem/              跨平台历史会话检索：各宿主 JSONL / SQLite 的读取、清洗、
                       下钻与关键词检索（req:scope#what-is-in-scope）
