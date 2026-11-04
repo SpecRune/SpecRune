@@ -26,6 +26,78 @@ const EXPECTED = [
   { dir: "specrune-windows-arm64", os: "win32", cpu: "arm64", artifact: "specrune_<tag>_windows_arm64.exe", binary: "bin/specrune.exe" },
 ];
 
+// 插件包与平台包一样独立抄一遍设计表：包名、入口与关键资产都不能从被测代码里取，
+// 否则 files 白名单漏项时测试照样绿。
+const PLUGINS = [
+  {
+    source: "opencode",
+    name: "specrune-opencode",
+    binKey: "specrune-opencode",
+    binFile: "bin/specrune-opencode.mjs",
+    assets: [
+      "src/plugin.ts",
+      "src/install.mjs",
+      "agents/specrune-implement.md",
+      "commands/next.md",
+      "README.md",
+    ],
+  },
+  {
+    source: "pi",
+    name: "specrune-pi",
+    binKey: "specrune-pi",
+    binFile: "bin/specrune-pi.mjs",
+    assets: [
+      "src/extension.ts",
+      "src/install.mjs",
+      "agents/specrune-check.md",
+      "prompts/next.md",
+      "README.md",
+    ],
+  },
+  {
+    source: "dsh",
+    name: "specrune-dsh-host",
+    binKey: "specrune-dsh",
+    binFile: "bin/specrune-dsh.mjs",
+    assets: [
+      "plugin.js",
+      "locate.js",
+      "panel_follow.js",
+      "locale/en.json",
+      "agents/specrune-implement.md",
+      "panel/package.json",
+      "panel/lib/index.js",
+      "panel/locale/en.json",
+    ],
+  },
+  {
+    source: "claude",
+    name: "specrune-claude",
+    binKey: "specrune-claude",
+    binFile: "bin/specrune-claude.mjs",
+    assets: [
+      "settings.json",
+      "agents/specrune-check.md",
+      "commands/specrune-next.md",
+      "skills/specrune-next/SKILL.md",
+      "README.md",
+    ],
+  },
+  {
+    source: "codex",
+    name: "specrune-codex",
+    binKey: "specrune-codex",
+    binFile: "bin/specrune-codex.mjs",
+    assets: [
+      "hooks.json",
+      "agents/specrune-check.toml",
+      "src/install.mjs",
+      "README.md",
+    ],
+  },
+];
+
 function artifactName(entry, tag) {
   return entry.artifact.replace("<tag>", tag);
 }
@@ -70,7 +142,7 @@ test("平台包名避开 npm 的 win32 垃圾名拦截", () => {
   }
 });
 
-test("stage 生成 7 个包：版本、os、cpu、optionalDependencies", (t) => {
+test("stage 生成现有父包与 6 个平台包：版本、os、cpu、optionalDependencies", (t) => {
   const root = tempRoot(t);
   const tag = "v1.2.3";
   const artifactsDir = path.join(root, "bin");
@@ -128,6 +200,62 @@ test("stage 生成 7 个包：版本、os、cpu、optionalDependencies", (t) => 
     assert.ok(fs.existsSync(binFile), `${entry.dir} 缺少 ${entry.binary}`);
     assert.equal(fs.readFileSync(binFile, "utf8"), fakeArtifactContent(name));
   }
+});
+
+test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入版本", (t) => {
+  const root = tempRoot(t);
+  const tag = "v1.2.3";
+  const artifactsDir = path.join(root, "bin");
+  const outDir = path.join(root, "dist", "npm");
+  writeArtifacts(artifactsDir, tag);
+
+  const result = runStage(["--tag", tag, "--artifacts", artifactsDir, "--out", outDir]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /已生成 12 个包/);
+
+  const packages = fs
+    .readdirSync(outDir)
+    .filter((entry) => entry !== ".specrune-npm-stage");
+  const expected = ["specrune", ...EXPECTED.map((entry) => entry.dir), ...PLUGINS.map((entry) => entry.name)];
+  assert.deepEqual(packages.sort(), expected.sort());
+
+  // 标记文件是 publish 的唯一清单来源：包名与版本都写在这里，publish 不回读仓库源码。
+  const marker = readJson(path.join(outDir, ".specrune-npm-stage"));
+  assert.equal(marker.version, "1.2.3");
+  assert.deepEqual([...marker.packages].sort(), [...expected].sort());
+
+  const licenseText = fs.readFileSync(path.join(path.dirname(npmDir), "LICENSE"), "utf8");
+  for (const plugin of PLUGINS) {
+    const dir = path.join(outDir, plugin.name);
+    const pkg = readJson(path.join(dir, "package.json"));
+
+    assert.equal(pkg.name, plugin.name);
+    assert.equal(pkg.version, "1.2.3", `${plugin.name} 必须注入 tag 版本`);
+    assert.equal(pkg.private, undefined, `${plugin.name} 不能带 private`);
+    assert.equal(pkg.bin[plugin.binKey], plugin.binFile);
+    // files 白名单里的条目要原样保留，发布计划与安装器都依赖它们。
+    assert.ok(Array.isArray(pkg.files), `${plugin.name} 的 files 丢失`);
+    assert.equal(pkg.repository.directory, `plugins/${plugin.source}`);
+    assert.equal(fs.readFileSync(path.join(dir, "LICENSE"), "utf8"), licenseText, `${plugin.name} 缺少 LICENSE`);
+    assert.equal(fs.existsSync(path.join(dir, "test")), false, `${plugin.name} 不应带 test/`);
+
+    for (const rel of plugin.assets) {
+      assert.ok(fs.existsSync(path.join(dir, rel)), `${plugin.name} 缺资产 ${rel}`);
+    }
+
+    const binPath = path.join(dir, plugin.binFile);
+    assert.ok(fs.existsSync(binPath), `${plugin.name} 缺少入口 ${plugin.binFile}`);
+    if (!isWindows) {
+      assert.notEqual(fs.statSync(binPath).mode & 0o111, 0, `${plugin.name} 的 bin 缺少执行位`);
+    }
+  }
+
+  // DSH 面板随宿主包携带，不能变成第 13 个包。
+  const panel = readJson(path.join(outDir, "specrune-dsh-host", "panel", "package.json"));
+  assert.equal(panel.name, "specrune-panel");
+  assert.equal(panel.dsh.client.platform, "web", "面板的 dsh.client 元数据必须保留");
+  assert.ok(panel.exports["./client"], "面板的 exports 必须保留");
+  assert.equal(fs.existsSync(path.join(outDir, "specrune-panel")), false, "不能单独生成 specrune-panel 包");
 });
 
 test("预发布 tag：包版本去掉 v，产物名保留 v", (t) => {
