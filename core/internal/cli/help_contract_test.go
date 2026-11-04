@@ -146,7 +146,8 @@ func TestInitHelpHasNoPlatformRegistry(t *testing.T) {
 	for _, want := range []string{
 		"npm i -g specrune-opencode",
 		"specrune-opencode install",
-		"npx specrune-pi install",
+		"npm i -g specrune-pi",
+		"specrune-pi install",
 		"npx specrune-dsh install",
 		"npx specrune-claude install",
 		"npx specrune-codex install",

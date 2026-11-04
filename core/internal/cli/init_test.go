@@ -54,8 +54,10 @@ func TestInitHelpHasNoPlatformFlags(t *testing.T) {
 			t.Errorf("init 帮助仍提到已删除的平台旗标 %s:\n%s", banned, out)
 		}
 	}
-	if !strings.Contains(out, "npm i -g specrune-opencode") || !strings.Contains(out, "specrune-opencode install") {
-		t.Error("init 帮助应给出插件全局安装指引")
+	for _, want := range []string{"npm i -g specrune-opencode", "specrune-opencode install", "npm i -g specrune-pi", "specrune-pi install"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("init 帮助应给出插件全局安装指引（缺 %s）", want)
+		}
 	}
 }
 

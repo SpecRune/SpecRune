@@ -4,16 +4,24 @@ SpecRune 的 Pi Agent 宿主扩展与安装器。
 
 ## 安装
 
+插件包依赖 `specrune`，npm 会按平台装上对应的 `specrune-<os>-<arch>` 平台包；
+安装器把解析到的二进制绝对路径写进扩展，运行时不再依赖手动安装的 CLI。
+
 默认装到宿主全局目录（`~/.pi/agent/`），装一次所有项目共用：
 
 ```bash
-npx specrune-pi install
+npm i -g specrune-pi
+specrune-pi install
 ```
+
+`npx specrune-pi install` 只适合临时试装：npx 的临时目录会被清理，运行期
+找不到随包安装的 CLI，仍需另外全局安装 `specrune` 并依赖 PATH。要让插件自带
+CLI，请用上面的全局安装。
 
 项目级安装只作为例外与回退路径（例如全局目录不可写）：
 
 ```bash
-npx specrune-pi install --scope project --dir <项目根>
+specrune-pi install --scope project --dir <项目根>
 ```
 
 安装器写入四类内容：

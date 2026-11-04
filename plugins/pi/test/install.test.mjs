@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -21,6 +22,7 @@ import {
   scrubSettings,
   templateFiles,
   EXTENSION_MOUNT,
+  EXTENSION_REL,
   PROMPTS_MOUNT,
 } from "../src/install.mjs";
 
@@ -45,6 +47,36 @@ function installGlobal(args, opts = {}) {
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
+}
+
+// 安装器会先把本机二进制路径注入扩展再落盘，所以「模板」必须取注入后的内容，
+// 不能直接读 src/extension.ts。
+function extensionTemplate() {
+  return templateFiles().find((f) => f.rel === EXTENSION_REL).content;
+}
+
+// copyPackage 把插件包复制到 test 目录，排除 test/ 与 node_modules/：
+// 安装器在仓库源码里跑会受本机 `npm i` 结果影响，测试必须自己造依赖布局。
+function copyPackage(dir) {
+  cpSync(PKG_ROOT, dir, {
+    recursive: true,
+    filter: (src) => !/^(?:node_modules|test)(?:[\\/]|$)/.test(relative(PKG_ROOT, src)),
+  });
+}
+
+function installFrom(pkgDir, args, opts = {}) {
+  return spawnSync(process.execPath, [join(pkgDir, "bin", "specrune-pi.mjs"), "install", ...args], {
+    encoding: "utf8",
+    cwd: opts.cwd ?? pkgDir,
+    env: { ...process.env, ...opts.env },
+  });
+}
+
+function fakeBinary() {
+  const dir = tempDir("specrune-pi-bin-");
+  const bin = join(dir, process.platform === "win32" ? "specrune.exe" : "specrune");
+  writeFileSync(bin, "", "utf8");
+  return bin;
 }
 
 // 安装器的「已知文件」清单直接来自包内资产，测试再枚举一次目录，
@@ -126,7 +158,7 @@ test("全新 global 安装：落扩展、代理、prompts、settings 与状态",
   assertInstalled(root);
 
   const extension = readFileSync(join(root, "extensions", "specrune", "index.ts"), "utf8");
-  assert.equal(extension, readFileSync(join(PKG_ROOT, "src", "extension.ts"), "utf8"));
+  assert.equal(extension, extensionTemplate());
 
   const settings = readJson(join(root, "settings.json"));
   assert.deepEqual(settings.extensions, [EXTENSION_MOUNT]);
@@ -261,7 +293,7 @@ test("install 默认保留改过的文件，--force 才覆盖", () => {
   assert.equal(forced.status, 0, forced.stderr);
   assert.equal(
     readFileSync(extension, "utf8"),
-    readFileSync(join(PKG_ROOT, "src", "extension.ts"), "utf8"),
+    extensionTemplate(),
     "--force 应覆盖为用户改动前的模板",
   );
 });
@@ -369,6 +401,166 @@ test("project 安装后检测到全局扩展会提示改用 global", () => {
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stderr, /重复加载/);
   assert.match(res.stderr, /--scope global/);
+});
+
+test("安装器把 SPECRUNE_BIN 指向的平台二进制注入扩展", () => {
+  const root = tempDir("specrune-pi-inject-");
+  const bin = fakeBinary();
+  const res = installGlobal(["--dir", root], { env: { SPECRUNE_BIN: bin } });
+  assert.equal(res.status, 0, res.stderr);
+
+  const extension = readFileSync(join(root, "extensions", "specrune", "index.ts"), "utf8");
+  assert.ok(
+    extension.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(bin)};`),
+    "扩展里的占位符应被替换成解析到的绝对路径",
+  );
+  assert.ok(!extension.includes("__SPECRUNE_BUNDLED_BIN__"), "注入后不应残留占位符");
+
+  // 状态文件记录的是注入后内容的哈希：二次安装必须判为「未变」而不是被当成用户改动。
+  const again = installGlobal(["--dir", root], { env: { SPECRUNE_BIN: bin } });
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, new RegExp(`未变 ${expectedRels().length}`));
+});
+
+test("找不到平台二进制时注入空串并告警", () => {
+  const root = tempDir("specrune-pi-nobin-");
+  // 复制到临时目录再跑：仓库源码若被本机 `npm i` 过，直接跑会解析到平台包，
+  // 这条「依赖缺失」用例就变成永远绿的空壳。
+  const pkgDir = join(root, "node_modules", "specrune-pi");
+  copyPackage(pkgDir);
+  const cfg = join(root, "config");
+  const res = installFrom(pkgDir, ["--dir", cfg], { env: { SPECRUNE_BIN: "" } });
+  assert.equal(res.status, 0, res.stderr);
+
+  const extension = readFileSync(join(cfg, "extensions", "specrune", "index.ts"), "utf8");
+  assert.ok(extension.includes('const BUNDLED_SPECRUNE = "";'), "未找到时应注入空串");
+  assert.ok(!extension.includes("__SPECRUNE_BUNDLED_BIN__"), "占位符不应残留");
+  assert.match(res.stderr, /未找到本机平台的 specrune 二进制/);
+  assert.match(res.stderr, /npm i -g specrune-pi/);
+  assert.match(res.stderr, /SPECRUNE_BIN/);
+});
+
+test("从依赖树解析平台包并注入二进制路径（npm 全局安装形态）", () => {
+  const root = tempDir("specrune-pi-npmlayout-");
+  // 复制出一个假的 npm 全局布局：node_modules/specrune-pi + 同层平台包。
+  const pkgDir = join(root, "node_modules", "specrune-pi");
+  copyPackage(pkgDir);
+
+  const platformPkg = `specrune-${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`;
+  const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
+  const bin = join(root, "node_modules", platformPkg, "bin", binName);
+  mkdirSync(dirname(bin), { recursive: true });
+  writeFileSync(bin, "", "utf8");
+  writeFileSync(
+    join(root, "node_modules", platformPkg, "package.json"),
+    JSON.stringify({ name: platformPkg, version: "0.0.0" }),
+    "utf8",
+  );
+
+  const cfg = join(root, "config");
+  const res = installFrom(pkgDir, ["--dir", cfg], { env: { SPECRUNE_BIN: "" } });
+  assert.equal(res.status, 0, res.stderr);
+
+  const extension = readFileSync(join(cfg, "extensions", "specrune", "index.ts"), "utf8");
+  assert.ok(
+    extension.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(bin)};`),
+    `应从 node_modules/${platformPkg} 解析并注入路径`,
+  );
+});
+
+test("从 specrune 的嵌套依赖解析平台包（npm 版本冲突布局）", () => {
+  const root = tempDir("specrune-pi-nested-");
+  const pkgDir = join(root, "node_modules", "specrune-pi");
+  copyPackage(pkgDir);
+
+  const platformPkg = `specrune-${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`;
+  const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
+  const specruneRoot = join(root, "node_modules", "specrune");
+  mkdirSync(specruneRoot, { recursive: true });
+  writeFileSync(
+    join(specruneRoot, "package.json"),
+    JSON.stringify({ name: "specrune", version: "0.8.3" }),
+    "utf8",
+  );
+  // npm 在同名平台包已占顶层时（版本不同）会把本次的平台包放在 specrune 自己的
+  // node_modules 下；只从 specrune-pi 出发解析会漏掉这一档。
+  const bin = join(specruneRoot, "node_modules", platformPkg, "bin", binName);
+  mkdirSync(dirname(bin), { recursive: true });
+  writeFileSync(bin, "", "utf8");
+  writeFileSync(
+    join(specruneRoot, "node_modules", platformPkg, "package.json"),
+    JSON.stringify({ name: platformPkg, version: "0.8.3" }),
+    "utf8",
+  );
+
+  const cfg = join(root, "config");
+  const res = installFrom(pkgDir, ["--dir", cfg], { env: { SPECRUNE_BIN: "" } });
+  assert.equal(res.status, 0, res.stderr);
+
+  const extension = readFileSync(join(cfg, "extensions", "specrune", "index.ts"), "utf8");
+  assert.ok(
+    extension.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(bin)};`),
+    `应从 specrune/node_modules/${platformPkg} 解析并注入路径`,
+  );
+});
+
+test("--dry-run 打印解析到的二进制路径但不写盘", () => {
+  const root = tempDir("specrune-pi-dry-bin-");
+  const bin = fakeBinary();
+  const res = run(["install", "--dry-run", "--dir", root], { env: { SPECRUNE_BIN: bin } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(res.stdout.includes(`[dry-run] specrune 二进制: ${bin}`), res.stdout);
+  assert.ok(!existsSync(join(root, "extensions")), "dry-run 不应创建 extensions/");
+  assert.ok(!existsSync(join(root, "settings.json")), "dry-run 不应创建 settings.json");
+  assert.ok(!existsSync(join(root, "specrune-install.json")), "dry-run 不应写状态文件");
+});
+
+test("注入路径变化时按更新覆盖，不判成用户改动", () => {
+  const root = tempDir("specrune-pi-reinject-");
+  const first = fakeBinary();
+  const second = fakeBinary();
+
+  assert.equal(installGlobal(["--dir", root], { env: { SPECRUNE_BIN: first } }).status, 0);
+  const res = installGlobal(["--dir", root], { env: { SPECRUNE_BIN: second } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.doesNotMatch(res.stderr, /--force/, "注入路径变化是升级，不是用户改动");
+  assert.match(res.stdout, /更新 1 /);
+  assert.match(res.stdout, new RegExp(`未变 ${expectedRels().length - 1} `));
+
+  const extension = readFileSync(join(root, "extensions", "specrune", "index.ts"), "utf8");
+  assert.ok(extension.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(second)};`));
+});
+
+test("extension.ts 的定位链包含占位注入与 npm 平台包回退", () => {
+  const source = readFileSync(join(PKG_ROOT, "src", "extension.ts"), "utf8");
+  assert.match(source, /const BUNDLED_SPECRUNE = "__SPECRUNE_BUNDLED_BIN__";/);
+  assert.match(source, /"specrune-windows-x64"/);
+  assert.match(source, /"specrune-linux-x64"/);
+
+  // 只在 locateSpecruneBinary 的函数体里断言顺序：文件顶部的注释与 findOnPath
+  // 定义会干扰全文 indexOf。
+  const body = source.slice(
+    source.indexOf("function locateSpecruneBinary"),
+    source.indexOf("function cmdCommandLine"),
+  );
+  const envAt = body.indexOf('process.env["SPECRUNE_BIN"]');
+  const bundledAt = body.indexOf("BUNDLED_SPECRUNE");
+  const npmAt = body.indexOf("findPlatformPackageBinary()");
+  const pathAt = body.indexOf("findOnPath(");
+  assert.ok(envAt >= 0 && bundledAt > envAt, "注入档必须排在 SPECRUNE_BIN 之后");
+  assert.ok(npmAt > bundledAt, "npm 平台包档必须排在注入档之后");
+  assert.ok(pathAt > npmAt, "PATH 回退必须排在最后");
+
+  // 占位符未被安装器替换时必须落到下一档，而不是把 "__SPECRUNE_..." 当路径 spawn。
+  assert.ok(
+    body.includes('BUNDLED_SPECRUNE.startsWith("__")'),
+    "未替换的占位符必须被显式忽略",
+  );
+  // .cmd / .bat 只能经 cmd.exe 拉起：SPECRUNE_BIN 与注入档都要按扩展名判定。
+  assert.match(source, /function isCmdShim\(command: string\): boolean/, "缺少 shim 判定 helper");
+  assert.match(source, /\\\.\(\?:cmd\|bat\)\$\/i\.test\(command\)/, "shim 判定必须覆盖 .cmd 与 .bat");
+  assert.match(body, /viaCmd: isCmdShim\(fromEnv\)/, "SPECRUNE_BIN 指向 .cmd 时必须走 cmd.exe");
+  assert.match(body, /viaCmd: isCmdShim\(BUNDLED_SPECRUNE\)/, "注入路径为 shim 时也必须走 cmd.exe");
 });
 
 test("用法错误退出码为 2", () => {
