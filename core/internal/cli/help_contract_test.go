@@ -144,7 +144,8 @@ func TestInitHelpHasNoPlatformRegistry(t *testing.T) {
 	}
 	// 帮助必须给出可行动的插件安装指引。
 	for _, want := range []string{
-		"npx specrune-opencode install",
+		"npm i -g specrune-opencode",
+		"specrune-opencode install",
 		"npx specrune-pi install",
 		"npx specrune-dsh install",
 		"npx specrune-claude install",

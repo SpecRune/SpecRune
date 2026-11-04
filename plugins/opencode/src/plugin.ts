@@ -25,6 +25,7 @@
 import path from "node:path";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 // 二进制定位 + 熔断
 
@@ -50,13 +51,71 @@ function findOnPath(name: string): string | undefined {
   return undefined;
 }
 
-// 定位 specrune 可执行文件。SPECRUNE_BIN 供本地开发期指向 go build 产物
-// （与 pi 扩展同名，见 req:cli-contract#env-contract-table），最优先；
-// win32 下 fallback 依次找 specrune.exe、specrune.cmd，都没有时回退
+// npm 平台包映射表是 npm/cli/lib/launcher.js 的 TARGETS 的镜像，那边是唯一出处。
+// 插件落盘在宿主配置目录、包里不带 npm/cli 模板，运行时只能抄一份；漂移由
+// npm/stage.test.mjs 的平台包名断言与安装器同表兜住。
+const NPM_PLATFORM_PACKAGES: Record<string, string> = {
+  "linux-x64": "specrune-linux-x64",
+  "linux-arm64": "specrune-linux-arm64",
+  "darwin-x64": "specrune-darwin-x64",
+  "darwin-arm64": "specrune-darwin-arm64",
+  "win32-x64": "specrune-windows-x64",
+  "win32-arm64": "specrune-windows-arm64",
+};
+
+// 安装器在落盘前把带引号的占位符替换成本机平台二进制的绝对路径。未被替换时
+// （仍以 __ 开头）说明是从源码直接加载、没经过安装器，继续走下一档。
+const BUNDLED_SPECRUNE = "__SPECRUNE_BUNDLED_BIN__";
+
+// .cmd / .bat 在 Windows 上不能直接 spawn，必须经 cmd.exe 拉起。安装器通常注入
+// 原生平台二进制，但 SPECRUNE_BIN 也可能被覆盖成 npm 的 shim，所以按扩展名判定，
+// 不能假设某个来源一定是原生可执行文件。
+function isCmdShim(command: string): boolean {
+  return /\.(?:cmd|bat)$/i.test(command);
+}
+
+// findPlatformPackageBinary 沿自身目录向上找 node_modules 里的平台包。
+// 用纯 fs 查找而不是 createRequire：插件可能被 Bun 以任意路径加载，纯 fs
+// 的向上查找对 npm / pnpm / Bun 的 node_modules 布局都成立。
+//
+// 每层查两处：npm 提升后的 <dir>/node_modules/<pkg>，以及 npm 因版本冲突
+// 塞进 <dir>/node_modules/specrune/node_modules/<pkg> 的嵌套副本。
+function findPlatformPackageBinary(): string | undefined {
+  const pkg = NPM_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
+  if (!pkg) return undefined;
+  const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
+  for (let dir = path.dirname(fileURLToPath(import.meta.url)); ; dir = path.dirname(dir)) {
+    for (const base of [dir, path.join(dir, "node_modules", "specrune")]) {
+      const bin = path.join(base, "node_modules", pkg, "bin", binName);
+      try {
+        if (existsSync(bin) && statSync(bin).isFile()) return bin;
+      } catch {
+        // 单个坏目录项不该让整条查找失败。
+      }
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return undefined;
+  }
+}
+
+// 定位 specrune 可执行文件。顺序：SPECRUNE_BIN（本地开发期覆盖，与 pi 扩展同名，
+// 见 req:cli-contract#env-contract-table）→ 安装器注入的随包平台二进制 →
+// npm 平台包向上查找 → PATH。
+//
+// viaCmd 只由扩展名决定：注入档与 npm 档通常是原生平台二进制，但 SPECRUNE_BIN
+// 或安装时的覆盖可能指向 .cmd shim，漏判会让 Windows 上的 spawn 直接 EINVAL。
+// win32 的 PATH 回退才需要依次找 specrune.exe、specrune.cmd，都没有时回退
 // specrune.exe 让 spawn 报 ENOENT（保留旧失败形态）。
 function locateSpecruneBinary(): BinarySpec {
   const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
-  if (fromEnv) return { command: fromEnv, viaCmd: /\.(?:cmd|bat)$/i.test(fromEnv) };
+  if (fromEnv) return { command: fromEnv, viaCmd: isCmdShim(fromEnv) };
+  // 注入路径可能因用户后来删掉依赖而失效；存在性检查让这种情况自然落到下一档，
+  // 而不是每轮 spawn 一个不存在的文件。
+  if (BUNDLED_SPECRUNE && !BUNDLED_SPECRUNE.startsWith("__") && existsSync(BUNDLED_SPECRUNE)) {
+    return { command: BUNDLED_SPECRUNE, viaCmd: isCmdShim(BUNDLED_SPECRUNE) };
+  }
+  const viaNpm = findPlatformPackageBinary();
+  if (viaNpm) return { command: viaNpm, viaCmd: false };
   if (process.platform !== "win32") return { command: "specrune", viaCmd: false };
   const exe = findOnPath("specrune.exe");
   if (exe) return { command: exe, viaCmd: false };

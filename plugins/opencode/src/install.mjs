@@ -22,6 +22,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -31,6 +32,89 @@ const PKG = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
 // protocol 是后端钩子帧协议的版本，不是产品版本。插件只检查它，产品命令可以
 // 自由演进而不打断已装插件（.specrune/spec/backend/agent-plugin-contract.md）。
 const PROTOCOL = 1;
+
+// 平台映射表是 npm/cli/lib/launcher.js 的 TARGETS 的镜像，那边是唯一出处。
+// 安装器运行时不携带 npm/cli 模板，只能抄一份包名与二进制名；漂移由 stage 测试
+// 的平台包名断言兜住。
+const NPM_PLATFORM_PACKAGES = {
+  "linux-x64": "specrune-linux-x64",
+  "linux-arm64": "specrune-linux-arm64",
+  "darwin-x64": "specrune-darwin-x64",
+  "darwin-arm64": "specrune-darwin-arm64",
+  "win32-x64": "specrune-windows-x64",
+  "win32-arm64": "specrune-windows-arm64",
+};
+
+// plugin.ts 里的带引号占位符。带引号替换才能整体换成 JSON 字面量，同时借
+// JSON.stringify 处理 Windows 路径的反斜杠转义。
+const BUNDLED_PLACEHOLDER = '"__SPECRUNE_BUNDLED_BIN__"';
+
+// findUpPlatformBinary 是 pnpm 兜底：createRequire 在符号链接布局或非常规
+// node_modules 下可能解析不到，此时沿包目录向上按真实目录找。
+function findUpPlatformBinary(pkg, binName) {
+  for (let dir = HERE; ; dir = dirname(dir)) {
+    const bin = join(dir, "node_modules", pkg, "bin", binName);
+    try {
+      if (existsSync(bin)) return bin;
+    } catch {
+      // 单个坏目录项继续向上，不让整条查找失败。
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return "";
+  }
+}
+
+// binaryFromPackageJson 把「平台包 package.json 的解析结果」换算成二进制路径。
+// 解析不到或二进制不存在都返回空串，交给下一档。
+function binaryFromPackageJson(manifest, binName) {
+  const bin = join(dirname(manifest), "bin", binName);
+  try {
+    return existsSync(bin) ? bin : "";
+  } catch {
+    return "";
+  }
+}
+
+// locateBundledBinary 解析本机平台的 specrune 二进制：
+//   ① SPECRUNE_BIN —— 开发/测试覆盖；
+//   ② 以 specrune 依赖为锚解析平台包（npm 在版本冲突时会把平台包塞进
+//      node_modules/specrune/node_modules/，只从本包目录出发会漏掉）；
+//   ③ 直接从自身依赖树解析（平台包被提升到与本包同级）；
+//   ④ 沿 node_modules 向上 fs 查找（pnpm / 非标准安装布局）。
+// 找不到返回空串：安装器仍会落盘插件，但注入空路径，运行时回退 PATH。
+export function locateBundledBinary() {
+  const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
+  if (fromEnv) return fromEnv;
+  const pkg = NPM_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
+  if (!pkg) return "";
+  const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
+  const req = createRequire(import.meta.url);
+
+  try {
+    const specruneRoot = dirname(req.resolve("specrune/package.json"));
+    // paths 指向 specrune 包根：先查 specrune/node_modules，再沿祖先查提升后的平台包。
+    const manifest = req.resolve(`${pkg}/package.json`, { paths: [specruneRoot] });
+    const bin = binaryFromPackageJson(manifest, binName);
+    if (bin) return bin;
+  } catch {
+    // specrune 依赖解析不到（或平台包没装），继续下一档。
+  }
+
+  try {
+    const manifest = req.resolve(`${pkg}/package.json`);
+    const bin = binaryFromPackageJson(manifest, binName);
+    if (bin) return bin;
+  } catch {
+    // 解析不到就交给下面的 fs 兜底。
+  }
+  return findUpPlatformBinary(pkg, binName);
+}
+
+// injectBundledBinary 把插件源里的占位符换成解析到的绝对路径。未找到时注入
+// 空串：运行时把空串视为「未注入」，继续走 npm 平台包与 PATH 档。
+export function injectBundledBinary(source, binPath) {
+  return source.replace(BUNDLED_PLACEHOLDER, JSON.stringify(binPath || ""));
+}
 
 export const PLUGIN_REL = "plugins/specrune.ts";
 const AGENTS_REL = "agents";
@@ -98,9 +182,13 @@ function listMarkdown(srcDir, targetDir) {
 // templateFiles 是本次安装要落盘的全部自有文件。插件本体在 src/ 下，代理与
 // 命令按宿主发现规则分目录；命令的文件名不加 specrune- 前缀，子目录名
 // `specrune/` 已经是命令组前缀。
-export function templateFiles() {
+//
+// 插件内容按解析到的本机二进制注入后再返回：状态哈希也随即按注入后的内容计算，
+// 否则升级时会把「注入路径变了」误判成用户改动。
+export function templateFiles(bundledBinary = locateBundledBinary()) {
+  const pluginSource = readFileSync(join(PKG_ROOT, "src", "plugin.ts"), "utf8");
   return [
-    { rel: PLUGIN_REL, content: readFileSync(join(PKG_ROOT, "src", "plugin.ts"), "utf8") },
+    { rel: PLUGIN_REL, content: injectBundledBinary(pluginSource, bundledBinary) },
     ...listMarkdown(AGENTS_REL, "agents"),
     ...listMarkdown(COMMANDS_SRC, COMMANDS_REL),
   ];
@@ -280,10 +368,17 @@ function warnDuplicateProjectPlugin(opts, warnings) {
 
 function install(opts) {
   const targets = resolveTargets(opts);
-  const templates = templateFiles();
+  const bundledBinary = locateBundledBinary();
+  const templates = templateFiles(bundledBinary);
   const { state, error } = loadState(targets.statePath);
   const warnings = [];
   if (error) warnings.push(`${error}；按无状态处理，已修改的文件不会被覆盖。`);
+  if (!bundledBinary) {
+    warnings.push(
+      "未找到本机平台的 specrune 二进制（缺少 specrune 依赖）。插件已写入，但运行时会回退 PATH 上的 specrune；" +
+        "请用 `npm i -g specrune-opencode` 安装（npx 的临时目录会被清理），或设置 SPECRUNE_BIN 指向二进制。",
+    );
+  }
 
   const owned = new Map((state?.files ?? []).map((f) => [f.path, f.sha256]));
   const nextFiles = [];
@@ -345,6 +440,9 @@ function install(opts) {
   const nextState = { protocol: PROTOCOL, version: PKG.version, files: nextFiles };
 
   if (opts.dryRun) {
+    process.stdout.write(
+      `[dry-run] specrune 二进制: ${bundledBinary || "（未找到，运行时回退 PATH）"}\n`,
+    );
     for (const rel of created) process.stdout.write(`[dry-run] 写入 ${join(targets.root, ...rel.split("/"))}\n`);
     for (const rel of updated) process.stdout.write(`[dry-run] 更新 ${join(targets.root, ...rel.split("/"))}\n`);
     for (const rel of unchanged) process.stdout.write(`[dry-run] 未变 ${join(targets.root, ...rel.split("/"))}\n`);
@@ -363,6 +461,7 @@ function install(opts) {
     `${prefix}specrune-opencode ${PKG.version}（scope=${targets.scope}）\n` +
       `  配置根: ${targets.root}\n` +
       `  状态文件: ${targets.statePath}\n` +
+      `  二进制: ${bundledBinary || "（未找到，运行时回退 PATH）"}\n` +
       `  新增 ${created.length} / 更新 ${updated.length} / 未变 ${unchanged.length} / 保留 ${skipped.length}` +
       (stale.length > 0 ? ` / 清理 ${stale.length}` : "") +
       `\n`,

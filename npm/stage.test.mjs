@@ -142,6 +142,28 @@ test("平台包名避开 npm 的 win32 垃圾名拦截", () => {
   }
 });
 
+// 插件运行时与安装器各自抄了一份平台映射（落盘后拿不到 npm/cli 模板），
+// TARGETS 是唯一出处：这里逐项对账，任何一边改了包名而另一边没跟上都会红。
+test("插件与安装器的平台映射不漂移", () => {
+  const repoRoot = path.dirname(npmDir);
+  const sources = {
+    "src/plugin.ts": fs.readFileSync(path.join(repoRoot, "plugins", "opencode", "src", "plugin.ts"), "utf8"),
+    "src/install.mjs": fs.readFileSync(path.join(repoRoot, "plugins", "opencode", "src", "install.mjs"), "utf8"),
+  };
+  const targetCount = Object.keys(launcher.TARGETS).length;
+  for (const [label, text] of Object.entries(sources)) {
+    for (const [key, target] of Object.entries(launcher.TARGETS)) {
+      assert.match(
+        text,
+        new RegExp(`"${key}":\\s*"${target.package}"`),
+        `${label} 的平台映射缺少 ${key} → ${target.package}`,
+      );
+    }
+    const found = new Set([...text.matchAll(/"specrune-(?:linux|darwin|windows)-(?:x64|arm64)"/g)].map((m) => m[0]));
+    assert.equal(found.size, targetCount, `${label} 的平台映射项数与 TARGETS 不一致（有陈旧或多余的包名）`);
+  }
+});
+
 test("stage 生成现有父包与 6 个平台包：版本、os、cpu、optionalDependencies", (t) => {
   const root = tempRoot(t);
   const tag = "v1.2.3";
@@ -236,6 +258,12 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
     // files 白名单里的条目要原样保留，发布计划与安装器都依赖它们。
     assert.ok(Array.isArray(pkg.files), `${plugin.name} 的 files 丢失`);
     assert.equal(pkg.repository.directory, `plugins/${plugin.source}`);
+    // 只有 OpenCode 试点自带 CLI：依赖范围必须跟 tag 走，其余插件包不引入依赖。
+    if (plugin.name === "specrune-opencode") {
+      assert.deepEqual(pkg.dependencies, { specrune: "^1.2.3" }, "specrune-opencode 的依赖范围必须重写为 ^<tag>");
+    } else {
+      assert.equal(pkg.dependencies?.specrune, undefined, `${plugin.name} 不应声明 specrune 依赖`);
+    }
     assert.equal(fs.readFileSync(path.join(dir, "LICENSE"), "utf8"), licenseText, `${plugin.name} 缺少 LICENSE`);
     assert.equal(fs.existsSync(path.join(dir, "test")), false, `${plugin.name} 不应带 test/`);
 

@@ -228,7 +228,8 @@ func (a *App) initHelp() {
 
 平台适配（OpenCode / Pi / DSH / Claude Code / Codex）已迁到独立 npm 包，
 init 只建平台无关的核心，不再识别平台旗标。需要宿主集成时运行对应插件：
-  npx specrune-opencode install
+  npm i -g specrune-opencode && specrune-opencode install
+    （插件自带 CLI；npx 的临时目录会被清理，别用 npx 常驻）
   npx specrune-pi install
   npx specrune-dsh install
   npx specrune-claude install

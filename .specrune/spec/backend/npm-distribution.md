@@ -14,6 +14,8 @@
 - 5 个插件安装器包（`specrune-opencode` / `specrune-pi` / `specrune-dsh-host` /
   `specrune-claude` / `specrune-codex`）也由 stage/publish 统一打包发布，注入同一 tag 版本。
   `specrune-dsh-host` 的 `files` 携带嵌套 `panel` 目录，不单独发布 `specrune-panel`。
+  插件包可声明 `dependencies.specrune`（当前仅 `specrune-opencode`）：stage 会把它重写为
+  `^<tag>`，安装器再把平台包二进制路径注入插件，用户无需另装 CLI。
 - 平台包声明 `os` / `cpu` / `preferUnplugged`，不写 `exports`。
 - 平台包的 `bin` 键是 `specrune-native`。它只用于让 npm 安装时恢复可执行位；
   键不能叫 `specrune`，否则会与父包的全局 shim 抢链接，启动器可能被覆盖。
@@ -101,8 +103,12 @@
   `npm i -g specrune@latest`。
 - `init` 在 npm 的 `_npx` 临时目录拒绝，提示先全局安装。
 - `doctor` 人读输出「安装渠道」，`--json` 增加 `installChannel`。
-- Windows 插件按 `SPECRUNE_BIN` → exe → cmd shim 的顺序定位；cmd shim 经
-  `cmd /d /s /c` 拉起；超时用 `taskkill` 杀进程树。
+- Windows 插件定位顺序：`SPECRUNE_BIN` → 安装器注入的平台二进制 → 向上查找 npm
+  平台包 → PATH。`SPECRUNE_BIN` 与注入档按扩展名识别 shim；PATH 档依次找
+  `specrune.exe` / `specrune.cmd`。cmd shim 经 `cmd /d /s /c` 拉起；超时用
+  `taskkill` 杀进程树。
+- 插件安装器找不到平台二进制时注入空串并告警，运行期自然回退下一档；不写死
+  一个不存在的路径。
 
 ## 反模式 {#anti-patterns}
 

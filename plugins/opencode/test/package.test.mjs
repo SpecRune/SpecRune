@@ -14,6 +14,8 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   assert.equal(pkg.bin["specrune-opencode"], "bin/specrune-opencode.mjs");
   assert.equal(pkg.engines.node, ">=20");
   assert.equal(pkg.scripts.test, "node --test");
+  // 插件自带 CLI 的前提：包声明 specrune 依赖。stage 会把它重写成 ^<tag>。
+  assert.match(pkg.dependencies?.specrune ?? "", /^\^\d+\.\d+\.\d+$/);
 });
 
 test("插件源与宿主资产都在包里", () => {

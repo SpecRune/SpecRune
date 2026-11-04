@@ -54,8 +54,8 @@ func TestInitHelpHasNoPlatformFlags(t *testing.T) {
 			t.Errorf("init 帮助仍提到已删除的平台旗标 %s:\n%s", banned, out)
 		}
 	}
-	if !strings.Contains(out, "npx specrune-opencode install") {
-		t.Error("init 帮助应给出插件安装指引")
+	if !strings.Contains(out, "npm i -g specrune-opencode") || !strings.Contains(out, "specrune-opencode install") {
+		t.Error("init 帮助应给出插件全局安装指引")
 	}
 }
 

@@ -171,6 +171,11 @@ function stagePlugin({ sourceDir, manifest, version, outDir }) {
   for (const entry of entries) copyEntry(sourceDir, dir, entry);
 
   const pkg = { ...manifest, version };
+  // 插件包声明的 specrune 依赖跟随 tag：源码里写的是上一个 tag 的兼容范围，
+  // 发布产物必须锁到本次 stage 的版本，否则装到的 CLI 与插件代际不一致。
+  if (pkg.dependencies && Object.prototype.hasOwnProperty.call(pkg.dependencies, "specrune")) {
+    pkg.dependencies = { ...pkg.dependencies, specrune: `^${version}` };
+  }
   // 源包若被标了 private，产物也要能发布；这里和父包一样防御性摘掉。
   delete pkg.private;
   writeJson(path.join(dir, "package.json"), pkg);
