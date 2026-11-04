@@ -135,10 +135,11 @@ func (a *App) reinitAddDeveloper(root string) error {
 	var platforms []string
 	configured := specrune.ConfiguredPlatforms(root)
 	for _, p := range specrune.PlatformIDs() {
-		// 旧项目里可能还留着 opencode / pi / dsh 清单条目；重设身份不该顺手把已迁移
-		// 的项目级插件再写回来——dsh 的 Install 现在只会返回弃用错误，带上去会让整个
-		// 重设身份失败。
-		if p == "opencode" || p == "pi" || p == "dsh" {
+		// 旧项目里可能还留着 opencode / pi / dsh / claude 清单条目；重设身份不该顺手
+		// 把已迁移的项目级插件再写回来——dsh 的 Install 现在只会返回弃用错误，带上去
+		// 会让整个重设身份失败；claude 的 Install 虽保留旧行为到 P5，但 CLI 入口已弃用，
+		// 重设身份不该成为一条隐式回写通道。
+		if p == "opencode" || p == "pi" || p == "dsh" || p == "claude" {
 			continue
 		}
 		if configured[p] {

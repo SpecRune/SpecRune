@@ -83,6 +83,18 @@ func TestInitPlatformSelection(t *testing.T) {
 			wantGuide: "npx specrune-dsh install",
 		},
 		{
+			name:      "--claude 只打印安装指引",
+			args:      []string{"--claude"},
+			wantCode:  2,
+			wantGuide: "npx specrune-claude install",
+		},
+		{
+			name:      "--platform claude 也只打印指引",
+			args:      []string{"--platform", "claude"},
+			wantCode:  2,
+			wantGuide: "npx specrune-claude install",
+		},
+		{
 			name:      "--pi --opencode 不写盘，先提示 OpenCode 迁移",
 			args:      []string{"--pi", "--opencode"},
 			wantCode:  2,
@@ -139,6 +151,9 @@ func TestInitPlatformSelection(t *testing.T) {
 				if _, e := os.Stat(filepath.Join(root, ".dsh")); !os.IsNotExist(e) {
 					t.Fatal("弃用路径不得写 .dsh/")
 				}
+				if _, e := os.Stat(filepath.Join(root, ".claude")); !os.IsNotExist(e) {
+					t.Fatal("弃用路径不得写 .claude/")
+				}
 				if _, e := os.Stat(filepath.Join(root, ".specrune")); !os.IsNotExist(e) {
 					t.Fatal("弃用路径不得写 .specrune/")
 				}
@@ -171,6 +186,9 @@ func TestInitPlatformSelection(t *testing.T) {
 				if _, e := os.Stat(filepath.Join(root, ".codex")); !os.IsNotExist(e) {
 					t.Error("core-only 不得写 .codex/")
 				}
+				if _, e := os.Stat(filepath.Join(root, ".claude")); !os.IsNotExist(e) {
+					t.Error("core-only 不得写 .claude/")
+				}
 			}
 		})
 	}
@@ -196,5 +214,26 @@ func TestReinitDeveloperSkipsDsh(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, ".dsh")); !os.IsNotExist(err) {
 		t.Error("重设身份不得写项目 .dsh/")
+	}
+}
+
+// TestReinitDeveloperSkipsClaude：旧项目的清单里仍留着 claude 键时，重设开发者
+// 身份不能把已迁移的项目级 Claude 文件再写回来——那会与全局安装重复挂 hook。
+func TestReinitDeveloperSkipsClaude(t *testing.T) {
+	app, root := newInitApp(t)
+	app.Stdin = strings.NewReader("bob\n")
+	hashes := specrune.LoadHashes(root)
+	hashes[".claude/settings.json"] = "stale"
+	if err := specrune.SaveHashes(root, hashes); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.reinitAddDeveloper(root); err != nil {
+		t.Fatalf("旧 claude 项目重设开发者身份不应失败：%v", err)
+	}
+	if !specrune.ConfiguredPlatforms(root)["claude"] {
+		t.Error("重设身份不应摘掉旧 claude 清单键")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".claude")); !os.IsNotExist(err) {
+		t.Error("重设身份不得写项目 .claude/")
 	}
 }

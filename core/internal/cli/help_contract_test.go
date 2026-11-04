@@ -173,6 +173,9 @@ func TestInitHelpCoversPlatformRegistry(t *testing.T) {
 	if !strings.Contains(out, "npx specrune-dsh install") {
 		t.Error("init help 未说明 DSH 已迁到 npm 包（缺 npx specrune-dsh install）")
 	}
+	if !strings.Contains(out, "npx specrune-claude install") {
+		t.Error("init help 未说明 Claude Code 已迁到 npm 包（缺 npx specrune-claude install）")
+	}
 	if !strings.Contains(out, "specrune uninstall") {
 		t.Error("init help 未说明旧 DSH 安装的清理入口（缺 specrune uninstall）")
 	}

@@ -18,7 +18,10 @@
   "commit": null,
   "pr_url": null,
   "subtasks": [],
-  "children": [],
+  "children": [
+    "11-04-p4a-claude",
+    "11-04-p4b-codex"
+  ],
   "parent": "11-03-platform-plugin-split",
   "depends_on": [
     "11-03-p0-freeze-contract"

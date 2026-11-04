@@ -1,7 +1,7 @@
 # 平台注册表（Platform Registry）
 
 > 覆盖 `core/internal/specrune/platform_registry.go` 的接口签名、注册机制、加平台怎么写、
-> 测试怎么锁，以及 DSH 的弃用与旧安装清理。
+> 测试怎么锁，以及 DSH / Claude 的弃用与旧安装清理。
 > 行为契约（清单字典序、唯一来源原则）见 req:scope 的清单节；本文讲**实现契约**。
 
 ---
@@ -86,6 +86,15 @@ func platformByID(id string) (Platform, bool)   // :107
      的无事可做），dry-run 列计划；
    - 一个弃用窗口后（P5）随平台注册表一并删除；窗口期内 `platforms` 展示与旧清单认领保持可用。
 
+7. **Claude 安装已迁出 CLI，注册表只保留一个窗口的存量清理**（2026-11-04）：
+
+   - 新安装归 `plugins/claude`：`npx specrune-claude install` 负责 agents / commands / skills 与
+     Claude settings 配置的 hook 合并；默认写用户级 Claude 配置目录，`--scope project` 回退项目内配置目录；
+     `init --claude` / `--platform claude` 只打印指引并退出 2，不写任何文件；
+   - `ccPlatform.Templates()` 与 `StructuredFileSpec()` 继续服务旧项目 Claude 配置目录下的文件清单认领与
+     擦除；settings 配置仍走键级擦除，只摘本工具 hook 与 `"1"` env，P5 随注册表删除；
+   - 安装器不删 Go embed：迁移期的 legacy 哈希基准仍是 Go 模板，P5 改为插件包自带清单。
+
 ---
 
 ## 校验与错误矩阵 {#validation-error-matrix}
@@ -124,7 +133,8 @@ func platformByID(id string) (Platform, bool)   // :107
 | `TestDshPlatformInstallDeprecated` | `dshPlatform.Install` 返回含 `npx specrune-dsh install` 的弃用错误，磁盘零改动 |
 | `TestHomeManagedFilesOnlyDsh` / `TestScrubHomeManagedFiles*` | 只有 dsh 申报家目录受管文件；旧 profile 块与中立目录仍能擦除 |
 | `cli.TestInitHelpCoversPlatformRegistry` | 注册表每个平台都有独立帮助条目、描述和 `--platform` 单选取值（另含 `none`）；DSH 条目带弃用指引 |
-| `cli.TestInitPlatformSelection` | `--dsh` / `--platform dsh` 只打印指引、退出 2、不写项目或家目录文件 |
+| `cli.TestInitPlatformSelection` | `--dsh` / `--platform dsh`、`--claude` / `--platform claude` 只打印指引、退出 2、不写项目或家目录文件 |
+| `TestDoctorLegacyClaude` | 项目级旧 Claude 文件/挂载：哈希一致才删，改过保留，settings 只擦本工具条目 |
 
 **纪律**：改 registry 后做一次变异验证（注释掉任一 `init` 注册，确认测试红）。
 

@@ -37,16 +37,19 @@ func (a *App) pickPlatforms() ([]string, error) {
 	// 手写在标题里会和真实键位漂移。
 	items := make([]ui.CheckItem, 0)
 	for _, p := range specrune.Platforms() {
-		// OpenCode / Pi / DSH 已迁到独立 npm 包，不再由 init 落盘；列在勾选框里
-		// 等于给用户一个必然失败的选项。DSH 的弃用单独提示一句，避免用户以为
-		// 它只是被漏掉。
-		if p.ID() == "opencode" || p.ID() == "pi" || p.ID() == "dsh" {
+		// OpenCode / Pi / DSH / Claude Code 已迁到独立 npm 包，不再由 init 落盘；
+		// 列在勾选框里等于给用户一个必然失败的选项。DSH 与 Claude 的弃用单独
+		// 提示一句，避免用户以为它只是被漏掉。
+		if p.ID() == "opencode" || p.ID() == "pi" || p.ID() == "dsh" || p.ID() == "claude" {
 			continue
 		}
 		items = append(items, ui.CheckItem{Label: p.ID(), Desc: p.Desc(), On: p.DefaultOn()})
 	}
 	if slices.Contains(specrune.PlatformIDs(), "dsh") {
 		fmt.Fprintln(a.Stdout, "DSH 集成已弃用（改用 npx specrune-dsh install），不在勾选列表。")
+	}
+	if slices.Contains(specrune.PlatformIDs(), "claude") {
+		fmt.Fprintln(a.Stdout, "Claude Code 集成已改用 npx specrune-claude install，不在勾选列表。")
 	}
 	picked, err := a.ui().Checkbox(f, "选择要初始化的平台", items)
 	if errors.Is(err, ui.ErrCanceled) {
@@ -77,6 +80,20 @@ func platformFlagList() string {
 // platformChoiceList 报 "pi|opencode|claude" 形态的取值清单（文案用）。
 func platformChoiceList() string {
 	return strings.Join(specrune.PlatformIDs(), "|")
+}
+
+// platformInstallList 是 init 仍能落盘的平台清单：已迁到独立 npm 包的宿主
+// 只保留旗标识别（打印指引并退出 2），不再出现在「补装平台」这类安装动作里。
+func platformInstallList() []string {
+	out := make([]string, 0, len(specrune.PlatformIDs()))
+	for _, id := range specrune.PlatformIDs() {
+		switch id {
+		case "opencode", "pi", "dsh", "claude":
+			continue
+		}
+		out = append(out, id)
+	}
+	return out
 }
 
 // cmdInit 建立 `.specrune/` 结构。
@@ -185,6 +202,10 @@ func (a *App) cmdInit(args []string) error {
 		fmt.Fprint(a.Stdout, piInstallGuide())
 		return &silentExit{code: 2}
 	}
+	if wantPlatforms["claude"] || platformFlag == "claude" {
+		fmt.Fprint(a.Stdout, claudeInstallGuide())
+		return &silentExit{code: 2}
+	}
 	if wantPlatforms["dsh"] || platformFlag == "dsh" {
 		fmt.Fprint(a.Stdout, dshInstallGuide())
 		return &silentExit{code: 2}
@@ -203,7 +224,7 @@ func (a *App) cmdInit(args []string) error {
 		developerFlag == "" && len(packages) == 0 &&
 		flags.flag("type") == "" && !flags.boolFlag("json") {
 		switch a.chooseOption("该项目已初始化。要做什么？", []ui.Option{
-			{Label: "补装平台适配（" + strings.Join(specrune.PlatformIDs(), " / ") + "）", Value: "add-platform"},
+			{Label: "补装平台适配（" + strings.Join(platformInstallList(), " / ") + "）", Value: "add-platform"},
 			{Label: "重设本机开发者身份", Value: "add-developer"},
 			{Label: "完整重初始化（补齐缺失文件，不改已有内容）", Value: "full"},
 		}, 2) {
@@ -332,6 +353,21 @@ func piInstallGuide() string {
 `
 }
 
+// claudeInstallGuide 是 `init --claude` 的唯一输出。
+//
+// 与 opencodeInstallGuide 同一理由：弃用窗口内保留旗标识别，但绝不回写项目
+// 文件——Claude Code 同时加载全局与项目级配置，两处都在会重复挂 hook。
+func claudeInstallGuide() string {
+	return `Claude Code 适配已改为独立 npm 包，` + "`specrune init --claude`" + ` 不再写项目文件。
+
+安装（默认全局，装到 ~/.claude/）:
+  npx specrune-claude install
+
+已装过旧版的项目请清理项目级文件（避免重复加载）:
+  specrune doctor --fix
+`
+}
+
 // dshInstallGuide 是 `init --dsh` 的唯一输出。
 //
 // 同 opencode / pi 的弃用模式：识别旗标只为给出可行动的安装指引并退出 2，
@@ -378,6 +414,8 @@ func (a *App) initHelp() {
 			suffix = "（已弃用：改用 npx specrune-pi install）"
 		case "dsh":
 			suffix = "：改用 npx specrune-dsh install"
+		case "claude":
+			suffix = "（已弃用：改用 npx specrune-claude install）"
 		}
 		fmt.Fprintf(a.Stdout, "  --%-21s %s%s\n", platform.ID(), platform.Desc(), suffix)
 	}
@@ -391,14 +429,18 @@ func (a *App) initHelp() {
   --opencode / --platform opencode 已弃用：只打印安装指引并退出 2，不再写
   .opencode/。OpenCode 改为全局 npm 包：npx specrune-opencode install。
   --pi / --platform pi 同样已弃用：改由 npx specrune-pi install 装全局扩展。
+  --claude / --platform claude 也已弃用：只打印指引并退出 2，不再写
+  .claude/。Claude Code 改为全局 npm 包：npx specrune-claude install；旧项目
+  清理用 specrune doctor --fix。
   --dsh / --platform dsh 也已弃用：只打印指引并退出 2，不再写 ~/.dsh 或项目
   文件。DSH 改为独立 npm 包：npx specrune-dsh install；旧安装清理用
   specrune uninstall（或按 profile 里的 "specrune managed" 标记手工删除）。
 
 目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .specrune/——否则在
 未初始化的子目录里执行会把脚手架写进祖先仓库。
-平台一个都没给时：交互终端弹勾选框（已迁移的 opencode / pi / dsh 不再列出）；
-非交互环境只建核心（.specrune/ 与 .agents/skills），不装任何宿主适配。
+平台一个都没给时：交互终端弹勾选框（已迁移的 opencode / pi / dsh / claude
+不再列出）；非交互环境只建核心（.specrune/ 与 .agents/skills），不装任何宿主
+适配。
 `, strings.Join(specrune.PlatformIDs(), " / "))
 }
 
