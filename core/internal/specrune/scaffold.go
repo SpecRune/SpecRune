@@ -1080,7 +1080,8 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	if coreOnly {
 		res.Notes = append(res.Notes,
 			"未选择平台：只建了 `.specrune/` 与 `.agents/skills`。"+
-				"需要宿主适配时安装对应插件（OpenCode：`npx specrune-opencode install`）。")
+				"需要宿主适配时安装对应插件（OpenCode：`npx specrune-opencode install`；"+
+				"DSH：`npx specrune-dsh install`）。")
 	}
 
 	// 共享技能只落一份 `.agents/skills/`：正文平台无关，各平台读的是同一份，按平台各拷

@@ -10,7 +10,7 @@ import (
 )
 
 // 本文件覆盖 init 的平台选择入口：--codex 多选、--platform 存量单选、
-// 两者冲突、无平台旗标只建核心，以及 OpenCode / Pi 迁移后的弃用指引。
+// 两者冲突、无平台旗标只建核心，以及 OpenCode / Pi / DSH 迁移后的弃用指引。
 // 交互勾选框本身需要真终端，不在这里测（pickPlatforms 只在 isTerminal 通过后才会被调用）。
 
 func newInitApp(t *testing.T) (*App, string) {
@@ -71,6 +71,18 @@ func TestInitPlatformSelection(t *testing.T) {
 			wantGuide: "npx specrune-opencode install",
 		},
 		{
+			name:      "--dsh 只打印安装指引",
+			args:      []string{"--dsh"},
+			wantCode:  2,
+			wantGuide: "npx specrune-dsh install",
+		},
+		{
+			name:      "--platform dsh 也只打印指引",
+			args:      []string{"--platform", "dsh"},
+			wantCode:  2,
+			wantGuide: "npx specrune-dsh install",
+		},
+		{
 			name:      "--pi --opencode 不写盘，先提示 OpenCode 迁移",
 			args:      []string{"--pi", "--opencode"},
 			wantCode:  2,
@@ -124,6 +136,12 @@ func TestInitPlatformSelection(t *testing.T) {
 				if _, e := os.Stat(filepath.Join(root, ".opencode")); !os.IsNotExist(e) {
 					t.Fatal("弃用路径不得写 .opencode/")
 				}
+				if _, e := os.Stat(filepath.Join(root, ".dsh")); !os.IsNotExist(e) {
+					t.Fatal("弃用路径不得写 .dsh/")
+				}
+				if _, e := os.Stat(filepath.Join(root, ".specrune")); !os.IsNotExist(e) {
+					t.Fatal("弃用路径不得写 .specrune/")
+				}
 				return
 			}
 			if _, e := os.Stat(filepath.Join(root, ".specrune")); e != nil {
@@ -155,5 +173,28 @@ func TestInitPlatformSelection(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestReinitDeveloperSkipsDsh：旧项目的清单里仍留着 dsh 键时，重设开发者身份
+// 不能把 dsh 带回 registry Install——那条路径现在只返回弃用错误，会让整个重设
+// 失败（P3c 前的行为是重装成功）。
+func TestReinitDeveloperSkipsDsh(t *testing.T) {
+	app, root := newInitApp(t)
+	app.Stdin = strings.NewReader("bob\n") // reinitAddDeveloper 无条件询问名字
+	hashes := specrune.LoadHashes(root)
+	hashes[".dsh/plugin.js"] = "stale"
+	if err := specrune.SaveHashes(root, hashes); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.reinitAddDeveloper(root); err != nil {
+		t.Fatalf("旧 dsh 项目重设开发者身份不应失败：%v", err)
+	}
+	// 旧清单键保持原样（不被重设身份顺手删掉），也不重新铺项目文件。
+	if !specrune.ConfiguredPlatforms(root)["dsh"] {
+		t.Error("重设身份不应摘掉旧 dsh 清单键")
+	}
+	if _, err := os.Stat(filepath.Join(root, ".dsh")); !os.IsNotExist(err) {
+		t.Error("重设身份不得写项目 .dsh/")
 	}
 }

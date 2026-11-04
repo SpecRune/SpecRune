@@ -169,6 +169,13 @@ func TestInitHelpCoversPlatformRegistry(t *testing.T) {
 	if !strings.Contains(out, "npx specrune-pi install") {
 		t.Error("init help 未说明 Pi 已迁到 npm 包（缺 npx specrune-pi install）")
 	}
+	// DSH 安装已迁到独立插件包：帮助必须给出安装指引与旧安装清理入口。
+	if !strings.Contains(out, "npx specrune-dsh install") {
+		t.Error("init help 未说明 DSH 已迁到 npm 包（缺 npx specrune-dsh install）")
+	}
+	if !strings.Contains(out, "specrune uninstall") {
+		t.Error("init help 未说明旧 DSH 安装的清理入口（缺 specrune uninstall）")
+	}
 }
 
 func TestHelpSemanticContracts(t *testing.T) {

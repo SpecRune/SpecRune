@@ -37,12 +37,16 @@ func (a *App) pickPlatforms() ([]string, error) {
 	// 手写在标题里会和真实键位漂移。
 	items := make([]ui.CheckItem, 0)
 	for _, p := range specrune.Platforms() {
-		// OpenCode 与 Pi 已迁到独立 npm 包，不再由 init 落项目文件；列在勾选框里
-		// 等于给用户一个必然失败的选项。
-		if p.ID() == "opencode" || p.ID() == "pi" {
+		// OpenCode / Pi / DSH 已迁到独立 npm 包，不再由 init 落盘；列在勾选框里
+		// 等于给用户一个必然失败的选项。DSH 的弃用单独提示一句，避免用户以为
+		// 它只是被漏掉。
+		if p.ID() == "opencode" || p.ID() == "pi" || p.ID() == "dsh" {
 			continue
 		}
 		items = append(items, ui.CheckItem{Label: p.ID(), Desc: p.Desc(), On: p.DefaultOn()})
+	}
+	if slices.Contains(specrune.PlatformIDs(), "dsh") {
+		fmt.Fprintln(a.Stdout, "DSH 集成已弃用（改用 npx specrune-dsh install），不在勾选列表。")
 	}
 	picked, err := a.ui().Checkbox(f, "选择要初始化的平台", items)
 	if errors.Is(err, ui.ErrCanceled) {
@@ -179,6 +183,10 @@ func (a *App) cmdInit(args []string) error {
 	}
 	if wantPlatforms["pi"] || platformFlag == "pi" {
 		fmt.Fprint(a.Stdout, piInstallGuide())
+		return &silentExit{code: 2}
+	}
+	if wantPlatforms["dsh"] || platformFlag == "dsh" {
+		fmt.Fprint(a.Stdout, dshInstallGuide())
 		return &silentExit{code: 2}
 	}
 	forceFlag := flags.boolFlag("force")
@@ -324,6 +332,25 @@ func piInstallGuide() string {
 `
 }
 
+// dshInstallGuide 是 `init --dsh` 的唯一输出。
+//
+// 同 opencode / pi 的弃用模式：识别旗标只为给出可行动的安装指引并退出 2，
+// 绝不回写 `~/.dsh` 或项目文件。旧安装的 profile 块与中立目录仍由 uninstall
+// 清理一个窗口；跨 profile 的情况只能按块标记手工删。
+func dshInstallGuide() string {
+	return `DSH 集成已改为独立 npm 包，` + "`specrune init --dsh`" + ` 不再写任何文件。
+
+安装（机器级 profile + 中立目录，由安装器负责）:
+  npx specrune-dsh install
+
+清理旧版安装（profile 受管块、中立目录、项目内 .dsh 清单）:
+  specrune uninstall
+
+若卸载环境与安装时不是同一个 profile，请按 profile patch 里的
+"specrune managed" 标记行手工删除该块。
+`
+}
+
 // initHelp 打印 init 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 func (a *App) initHelp() {
 	var platformFlags []string
@@ -349,6 +376,8 @@ func (a *App) initHelp() {
 			suffix = "（已弃用：改用 npx specrune-opencode install）"
 		case "pi":
 			suffix = "（已弃用：改用 npx specrune-pi install）"
+		case "dsh":
+			suffix = "：改用 npx specrune-dsh install"
 		}
 		fmt.Fprintf(a.Stdout, "  --%-21s %s%s\n", platform.ID(), platform.Desc(), suffix)
 	}
@@ -362,11 +391,14 @@ func (a *App) initHelp() {
   --opencode / --platform opencode 已弃用：只打印安装指引并退出 2，不再写
   .opencode/。OpenCode 改为全局 npm 包：npx specrune-opencode install。
   --pi / --platform pi 同样已弃用：改由 npx specrune-pi install 装全局扩展。
+  --dsh / --platform dsh 也已弃用：只打印指引并退出 2，不再写 ~/.dsh 或项目
+  文件。DSH 改为独立 npm 包：npx specrune-dsh install；旧安装清理用
+  specrune uninstall（或按 profile 里的 "specrune managed" 标记手工删除）。
 
 目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .specrune/——否则在
 未初始化的子目录里执行会把脚手架写进祖先仓库。
-平台一个都没给时：交互终端弹勾选框（已迁移的 opencode / pi 不再列出）；非交互
-环境只建核心（.specrune/ 与 .agents/skills），不装任何宿主适配。
+平台一个都没给时：交互终端弹勾选框（已迁移的 opencode / pi / dsh 不再列出）；
+非交互环境只建核心（.specrune/ 与 .agents/skills），不装任何宿主适配。
 `, strings.Join(specrune.PlatformIDs(), " / "))
 }
 

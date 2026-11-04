@@ -325,16 +325,16 @@ research 的仓库可见面收敛为任务 `research/` 下的**平铺报告 `.md
 
 ### 范围与资产 {#dsh-scope-assets}
 
-`specrune init --dsh` 把 Cordis 插件与 `specrune-{implement,check,research}.md`
-三份代理定义装到**机器级中立目录** `~/.dsh/specrune/`（2026-10-16 中立化：
-DSH 是唯一「宿主从机器级 profile 读配置」的平台，项目内副本没有功能，
-指针跟项目走会在删项目后悬空）；技能只落共享根 `.agents/skills/`，项目内
-**不写** `.dsh/`——存量项目检出旧 `.dsh/` 时按内容迁移（一致→清理，被改→
-保留+告警），profile 一律重指。宿主侧接线是 `~/.dsh/profiles/<DSH_PROFILE 或
-desktop>/cordis.patch.yml` 的标记包围受管块，指向中立目录绝对路径
-（**唯一写仓库外的平台**——块的幂等/认领/擦除契约见 req 后端
-`platform-registry.md` §3.6；include 间接包含在真实桌面宿主静默失效，已否决
-留档）。卸载时中立目录经 HomeManagedFiles 整目录清理。
+DSH 集成由独立 npm 包 `plugins/dsh` 安装：`npx specrune-dsh install` 把
+Cordis 宿主桥与 `specrune-{implement,check,research}.md` 三份代理定义装到
+**机器级中立目录** `~/.dsh/specrune/`（DSH 是唯一「宿主从机器级 profile 读
+配置」的平台，项目内副本没有功能，指针跟项目走会在删项目后悬空）；技能只落
+共享根 `.agents/skills/`，项目内**不写** `.dsh/`。宿主侧接线是
+`~/.dsh/profiles/<DSH_PROFILE 或 desktop>/cordis.patch.yml` 的标记包围受管块，
+指向中立目录绝对路径（块的幂等/认领/擦除契约见 req 后端
+`platform-registry.md`；include 间接包含在真实桌面宿主静默失效，已否决留档）。
+`specrune init --dsh` 已弃用：只打印安装指引并退出 2；旧安装的 profile 块与
+中立目录仍由 `specrune uninstall` 清理一个窗口。
 
 ### 会话与注入 {#dsh-session-injection}
 

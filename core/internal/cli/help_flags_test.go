@@ -59,6 +59,7 @@ var domainExemptions = map[string]map[string][2]string{
 		"opencode": {"死声明", "同上"},
 		"claude":   {"死声明", "同上"},
 		"codex":    {"死声明", "同上"},
+		"dsh":      {"死声明", "同上"},
 	},
 	// dispatch.go：帮助里的 --role 是「context compile --role」示例引用
 	//（dispatch 与 compile 同 flag 同语义，req 引用），非本域注册。

@@ -1,7 +1,7 @@
 # 平台注册表（Platform Registry）
 
 > 覆盖 `core/internal/specrune/platform_registry.go` 的接口签名、注册机制、加平台怎么写、
-> 测试怎么锁，以及 DSH 这个唯一写仓库外的平台。
+> 测试怎么锁，以及 DSH 的弃用与旧安装清理。
 > 行为契约（清单字典序、唯一来源原则）见 req:scope 的清单节；本文讲**实现契约**。
 
 ---
@@ -34,7 +34,7 @@ type Platform interface {                       // :13
     StructuredFileSpec() *StructuredFileSpec    // nil = 无混合所有权文件
 }
 
-// 可选能力：只有写仓库外的平台需要（当前仅 dsh）
+// 可选能力：只有申报家目录受管文件的平台需要（当前仅 dsh 的旧安装清理）
 type HomeManagedFile struct{ Path, AbsPath, Reason string; Scrub func(string) ScrubResult; WholeDir bool } // :39
 type HomeManagedFileProvider interface{ HomeManagedFiles() []HomeManagedFile }  // :57
 func HomeManagedFiles() []HomeManagedFile       // :62  按 ID 字典序收集
@@ -68,23 +68,23 @@ func platformByID(id string) (Platform, bool)   // :107
    Skills 规范攒（req:backend/skill-docs-package）——改技能正文等于改宿主行为。
 5. **init help 与旗标注册同源**：多选旗标、逐平台条目和 `--platform` 的合法值从注册表
    派生（单选另加 `none`），不得维护一份静态平台名单。条目描述取 adapter 的
-   `Desc()`；DSH 的机器级安装位置也由其描述说明。测试逐个平台验证帮助条目与单选取值，
+   `Desc()`（DSH 的描述标注「已弃用」，不再说明安装位置；init 帮助另补安装指引）。测试逐个平台验证帮助条目与单选取值，
    新增注册平台无需再手动补帮助。
-6. **DSH 是唯一写仓库外的平台，且仓库内足迹为零**：
+6. **DSH 安装已迁出 CLI，注册表只保留一个窗口的存量清理**：
 
-   - 插件与 agents 住机器级中立目录（`dshNeutralDir`，与 profile 同域）；
-   - profile 受管块落在 `~/.dsh/profiles/<DSH_PROFILE 或 desktop>/cordis.patch.yml`（标记注释
-     包围、幂等整体替换、块外内容一字不动），并指向中立目录绝对路径——指针不随项目变，删项目
-     不影响挂载；
-   - 新装不写项目内的旧 `.dsh` 目录；存量检出时按内容迁移（一致→清理，被改→保留 + 告警），且一律
-     把项目内 dsh 清单键摘除（留着 update 会把已迁走的文件铺回来）；
-   - 家目录资产走不了仓库相对路径的 `StructuredFileSpec` 通道——`dshPlatform.StructuredFileSpec()`
-     返回 nil；profile 块与中立目录经**可选能力接口** `HomeManagedFileProvider` 接入 uninstall：
-     仓库清理后由 `ScrubHomeManagedFiles` 擦块 / 整目录（中立目录条目 `WholeDir: true`），失败
-     条目点名告警（区分 `os.IsNotExist` 的无事可做），dry-run 列计划；
-   - `dshPlatform.Templates()` 仍登记项目内四件——那是**历史落位**，只服务存量清单的认领与卸载，
-     新装不再产生这些键；
-   - `~/.dsh` 缺失时 init 只出一行提示不闸门（先 init 后装 DSH 是合法顺序）。
+   - 新安装归 `plugins/dsh`：`npx specrune-dsh install` 负责中立目录、profile 受管块与
+     pnpm link；`init --dsh` / `--platform dsh` 只打印指引并退出 2，不写任何文件，
+     `dshPlatform.Install` 返回明确的弃用错误——CLI 不再产生 DSH 文件；
+   - `dshPlatform.Templates()` 仍登记项目内四件——那是**历史落位**，只服务存量清单的认领与
+     卸载；新装不再产生这些键。留着它，未迁移项目的 prune 才不会把旧键当孤儿剪掉、
+     uninstall 才不会漏删；
+   - `dshPlatform.HomeManagedFiles()` 继续申报旧 profile 受管块与机器级中立目录（`dshNeutralDir`，
+     定位按 `DSH_HOME` / `DSH_PROFILE`）。家目录资产走不了仓库相对路径的
+     `StructuredFileSpec` 通道——`dshPlatform.StructuredFileSpec()` 返回 nil，清理经可选能力
+     接口 `HomeManagedFileProvider` 接入 uninstall：仓库清理后由 `ScrubHomeManagedFiles`
+     擦块 / 整目录（中立目录条目 `WholeDir: true`），失败条目点名告警（区分 `os.IsNotExist`
+     的无事可做），dry-run 列计划；
+   - 一个弃用窗口后（P5）随平台注册表一并删除；窗口期内 `platforms` 展示与旧清单认领保持可用。
 
 ---
 
@@ -121,7 +121,10 @@ func platformByID(id string) (Platform, bool)   // :107
 | `TestPlatformOfTemplateDerivesFromRegistry` | 各平台模板归自己 / 共享根归 shared / 陌生路径归空串 |
 | `TestAllManagedDirsOrder` | `.specrune` 首位、`.agents` 收尾、平台目录全在表 |
 | `TestStructuredFileSpecsFromRegistry` | 恰好 pi+claude+codex 三条（OpenCode nil 不出现），Scrub / Reason 完整 |
-| `cli.TestInitHelpCoversPlatformRegistry` | 注册表每个平台都有独立帮助条目、描述和 `--platform` 单选取值（另含 `none`） |
+| `TestDshPlatformInstallDeprecated` | `dshPlatform.Install` 返回含 `npx specrune-dsh install` 的弃用错误，磁盘零改动 |
+| `TestHomeManagedFilesOnlyDsh` / `TestScrubHomeManagedFiles*` | 只有 dsh 申报家目录受管文件；旧 profile 块与中立目录仍能擦除 |
+| `cli.TestInitHelpCoversPlatformRegistry` | 注册表每个平台都有独立帮助条目、描述和 `--platform` 单选取值（另含 `none`）；DSH 条目带弃用指引 |
+| `cli.TestInitPlatformSelection` | `--dsh` / `--platform dsh` 只打印指引、退出 2、不写项目或家目录文件 |
 
 **纪律**：改 registry 后做一次变异验证（注释掉任一 `init` 注册，确认测试红）。
 

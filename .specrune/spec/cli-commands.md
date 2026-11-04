@@ -217,7 +217,7 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 | 选项 | 读点 | 语义 | 裁决 |
 |---|---|---|---|
 | `init --dir <路径>` | `cmdInit`（`internal/cli/misc.go`） | 目标目录显式覆盖；缺省当前目录，不向上寻找 | **写进帮助** |
-| `init --platform <平台ID>\|none` | `cmdInit`（`internal/cli/misc.go`） | 单选；ID 清单来自平台注册表（含 DSH），与平台多选旗标互斥（同时给报错）；帮助的用法、取值及平台条目同源于注册表 | **写进帮助** |
+| `init --platform <平台ID>\|none` | `cmdInit`（`internal/cli/misc.go`） | 单选；ID 清单来自平台注册表（含 DSH；DSH 已弃用，只打印安装指引并退出 2），与平台多选旗标互斥（同时给报错）；帮助的用法、取值及平台条目同源于注册表 | **写进帮助** |
 | `init --json` | `cmdInit`（`internal/cli/misc.go`） | InitResult 以 JSON 输出；给了它**不弹重初始化菜单**（脚本化重初始化的前提） | **写进帮助** |
 
 写进帮助而不是删：三个都有真实语义与消费方；`--dir` 的帮助尾注原本就暗示了它
