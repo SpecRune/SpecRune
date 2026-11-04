@@ -12,6 +12,7 @@
 //   <home>/profiles/<profile>/cordis.patch.yml  profile 受管块（只指中立目录）
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   closeSync,
   existsSync,
   fsyncSync,
@@ -27,6 +28,7 @@ import {
   writeSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,6 +48,18 @@ const PANEL_DIR = "panel";
 // 可以自由演进而不打断已装插件（.specrune/spec/backend/agent-plugin-contract.md）。
 export const PROTOCOL = 1;
 
+// 平台映射表是 npm/cli/lib/launcher.js 的 TARGETS 的镜像，那边是唯一出处。
+// 安装器运行时不携带 npm/cli 模板，只能抄一份包名与二进制名；漂移由 npm 的
+// stage 测试对账。
+const NPM_PLATFORM_PACKAGES = {
+  "linux-x64": "specrune-linux-x64",
+  "linux-arm64": "specrune-linux-arm64",
+  "darwin-x64": "specrune-darwin-x64",
+  "darwin-arm64": "specrune-darwin-arm64",
+  "win32-x64": "specrune-windows-x64",
+  "win32-arm64": "specrune-windows-arm64",
+};
+
 export const DEFAULT_PROFILE = "desktop";
 
 export const BLOCK_START = "# --- specrune managed（删除下面这条 insert 即可卸载）---";
@@ -59,6 +73,12 @@ const DEFAULT_PROFILE_HEADER =
   "# overrides, disables, and insert lists; `!!js` expressions allowed).\n";
 
 const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
+
+安装（插件包自带 specrune CLI，不需要另装）:
+  npm i -g specrune-dsh-host
+  specrune-dsh install
+
+不要用 npx：它在临时目录里运行，装出来的中立目录会随缓存清理失效。
 
 用法:
   specrune-dsh install   [--home <DSH_HOME>] [--profile <名>] [--dry-run] [--force]
@@ -89,6 +109,27 @@ export function contentHash(text) {
   return createHash("sha256").update(text.replace(/\r\n/g, "\n"), "utf8").digest("hex");
 }
 
+// rawHash 用于二进制：可执行文件没有「CRLF 归一」的语义，按原始字节记哈希，
+// 复制前后逐字节相等才算未变。文本文件仍走 contentHash。
+export function rawHash(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+// bundledRel 是自带 CLI 在中立目录里的相对路径。DSH 从 <neutral> 运行（或经
+// profile symlink），把二进制放在插件旁边比依赖宿主能否看见 profile 的
+// node_modules 更稳。
+export function bundledRel() {
+  return process.platform === "win32" ? "bin/specrune.exe" : "bin/specrune";
+}
+
+function isBinaryRel(rel) {
+  return rel === bundledRel();
+}
+
+function hashContent(content) {
+  return Buffer.isBuffer(content) ? rawHash(content) : contentHash(content);
+}
+
 function readIfExists(path) {
   try {
     return readFileSync(path, "utf8");
@@ -98,9 +139,22 @@ function readIfExists(path) {
   }
 }
 
+function readTemplateExisting(path, binary) {
+  try {
+    return binary ? readFileSync(path) : readFileSync(path, "utf8");
+  } catch (err) {
+    if (err && err.code === "ENOENT") return null;
+    throw err;
+  }
+}
+
 // atomicWriteFile 先写同目录临时文件、fsync，再 rename 覆盖目标。
 // 同目录保证 rename 不跨卷；崩溃最多留下一个临时文件，不会留下半截正文。
+//
+// Buffer 按字节写入并补可执行位：二进制不能走 utf8 编码参数（fd 写入的第三/四
+// 个参数是 offset/length，不是编码），否则写出的不是原字节。
 function atomicWriteFile(path, content) {
+  const binary = Buffer.isBuffer(content);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = join(
     dirname(path),
@@ -108,12 +162,22 @@ function atomicWriteFile(path, content) {
   );
   let fd;
   try {
-    fd = openSync(tmp, "w", 0o644);
-    writeSync(fd, content, null, "utf8");
+    fd = openSync(tmp, "w", binary ? 0o755 : 0o644);
+    if (binary) writeSync(fd, content);
+    else writeSync(fd, content, null, "utf8");
     fsyncSync(fd);
     closeSync(fd);
     fd = undefined;
     renameSync(tmp, path);
+    if (binary && process.platform !== "win32") {
+      // umask 可能剥掉执行位；rename 之后显式补一次（Windows 没有执行位语义）。
+      // 失败不阻断安装：不支持的卷上文件仍可被 CLI 以解释器方式拉起。
+      try {
+        chmodSync(path, 0o755);
+      } catch {
+        /* 文件系统不支持执行位 */
+      }
+    }
   } catch (err) {
     if (fd !== undefined) {
       try {
@@ -224,6 +288,93 @@ function resolveTargets(opts, warnings) {
   };
 }
 
+// ---- 自带二进制 ----
+
+// findUpPlatformBinary 是 pnpm 兜底：createRequire 在符号链接布局或非常规
+// node_modules 下可能解析不到，此时沿包目录向上按真实目录找。
+function findUpPlatformBinary(pkg, binName) {
+  for (let dir = HERE; ; dir = dirname(dir)) {
+    const bin = join(dir, "node_modules", pkg, "bin", binName);
+    try {
+      if (existsSync(bin)) return bin;
+    } catch {
+      // 单个坏目录项继续向上，不让整条查找失败。
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return "";
+  }
+}
+
+// binaryFromPackageJson 把「平台包 package.json 的解析结果」换算成二进制路径。
+// 解析不到或二进制不存在都返回空串，交给下一档。
+function binaryFromPackageJson(manifest, binName) {
+  const bin = join(dirname(manifest), "bin", binName);
+  try {
+    return existsSync(bin) ? bin : "";
+  } catch {
+    return "";
+  }
+}
+
+// locateBundledBinary 解析本机平台的 specrune 二进制（与 OpenCode/Pi 同款逻辑）：
+//   ① SPECRUNE_BIN —— 开发/测试覆盖；
+//   ② 以 specrune 依赖为锚解析平台包（npm 在版本冲突时会把平台包塞进
+//      node_modules/specrune/node_modules/，只从本包目录出发会漏掉）；
+//   ③ 直接从自身依赖树解析（平台包被提升到与本包同级）；
+//   ④ 沿 node_modules 向上 fs 查找（pnpm / 非标准安装布局）。
+// 找不到返回空串：安装器仍会落盘插件，只是不产出 bin/，运行期回退下一档。
+export function locateBundledBinary() {
+  const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
+  if (fromEnv) return fromEnv;
+  const pkg = NPM_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
+  if (!pkg) return "";
+  const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
+  const req = createRequire(import.meta.url);
+
+  try {
+    const specruneRoot = dirname(req.resolve("specrune/package.json"));
+    // paths 指向 specrune 包根：先查 specrune/node_modules，再沿祖先查提升后的平台包。
+    const manifest = req.resolve(`${pkg}/package.json`, { paths: [specruneRoot] });
+    const bin = binaryFromPackageJson(manifest, binName);
+    if (bin) return bin;
+  } catch {
+    // specrune 依赖解析不到（或平台包没装），继续下一档。
+  }
+
+  try {
+    const manifest = req.resolve(`${pkg}/package.json`);
+    const bin = binaryFromPackageJson(manifest, binName);
+    if (bin) return bin;
+  } catch {
+    // 解析不到就交给下面的 fs 兜底。
+  }
+  return findUpPlatformBinary(pkg, binName);
+}
+
+// missingBinaryWarning 在没产出 bin/ 时给出可行动的告警。解析到的路径存在但
+// 读不到，与「压根没解析到」是两种故障：前者多半是 SPECRUNE_BIN 指错，必须把
+// 用户填的路径回显出来，否则他会去重装依赖。
+function missingBinaryWarning(bundledBinary) {
+  const tail =
+    "插件已写入；运行时会使用中立目录里已有的 bin/（没有则回退 PATH 上的 specrune）。" +
+    "请用 `npm i -g specrune-dsh-host` 安装（npx 的临时目录会被清理），或设置 SPECRUNE_BIN 指向二进制。";
+  if (bundledBinary) return `解析到的 specrune 二进制读不到（${bundledBinary}）。${tail}`;
+  return `未找到本机平台的 specrune 二进制（缺少 specrune 依赖）。${tail}`;
+}
+
+// bundledBinaryEntry 读成 Buffer 模板项；读不到（缺依赖、SPECRUNE_BIN 指错）
+// 返回 null，调用方就不把 bin/ 放进落盘清单。
+function bundledBinaryEntry(bundledBinary) {
+  if (!bundledBinary) return null;
+  let content;
+  try {
+    content = readFileSync(bundledBinary);
+  } catch {
+    return null;
+  }
+  return { rel: bundledRel(), content };
+}
+
 // ---- 中立目录内容 ----
 
 // 中立目录的 package.json 是精简清单：DSH 的 readPluginMeta 只读
@@ -264,13 +415,18 @@ function panelTemplateFiles(read) {
   return files;
 }
 
-export function templateFiles() {
+// bin/specrune[.exe] 是插件自带的 CLI：解析不到（缺 specrune 依赖、SPECRUNE_BIN
+// 指向的文件不存在）就不产出这一项，其余文件照常；运行期 locate 自然回退
+// npm 平台包与 PATH。解析结果可以作为参数传入，测试与 status 复用同一次解析。
+export function templateFiles(bundledBinary = locateBundledBinary()) {
   const read = (rel) => readFileSync(join(PKG_ROOT, ...rel.split("/")), "utf8");
   const agents = readdirSync(join(PKG_ROOT, "agents"))
     .filter((name) => name.endsWith(".md"))
     .sort()
     .map((name) => ({ rel: `agents/${name}`, content: read(`agents/${name}`) }));
+  const bundled = bundledBinaryEntry(bundledBinary);
   return [
+    ...(bundled ? [bundled] : []),
     { rel: "package.json", content: neutralManifest() },
     { rel: "plugin.js", content: read("plugin.js") },
     { rel: "locate.js", content: read("locate.js") },
@@ -613,9 +769,14 @@ function install(opts) {
     throw new Error(`${targets.profilePath}: ${incompleteBlockError()}`);
   }
 
-  const templates = templateFiles();
+  const bundledBinary = locateBundledBinary();
+  const templates = templateFiles(bundledBinary);
+  const bundledTemplate = templates.find((file) => isBinaryRel(file.rel));
   const { state, error } = loadState(targets.statePath);
   if (error) warnings.push(`${error}；按无状态处理，已修改的文件不会被覆盖。`);
+  if (!bundledTemplate) {
+    warnings.push(missingBinaryWarning(bundledBinary));
+  }
 
   const owned = new Map((state?.files ?? []).map((f) => [f.path, f.sha256]));
   const nextFiles = [];
@@ -625,9 +786,10 @@ function install(opts) {
   const skipped = [];
 
   for (const file of templates) {
+    const binary = isBinaryRel(file.rel);
     const abs = resolveWithin(targets.neutralDir, file.rel);
-    const existing = readIfExists(abs);
-    const wanted = contentHash(file.content);
+    const existing = readTemplateExisting(abs, binary);
+    const wanted = hashContent(file.content);
 
     if (existing === null) {
       if (!opts.dryRun) atomicWriteFile(abs, file.content);
@@ -636,7 +798,7 @@ function install(opts) {
       continue;
     }
 
-    const current = contentHash(existing);
+    const current = hashContent(existing);
     if (current === wanted) {
       unchanged.push(file.rel);
       nextFiles.push({ path: file.rel, sha256: wanted });
@@ -693,12 +855,18 @@ function install(opts) {
     exitCode = 1;
   }
 
+  const bundledLabel = bundledTemplate ? bundledBinary : "（未找到，运行时按定位链回退）";
+  if (opts.dryRun) {
+    process.stdout.write(`[dry-run] specrune 二进制: ${bundledLabel}\n`);
+  }
+
   const prefix = opts.dryRun ? "[dry-run] " : "";
   process.stdout.write(
     `${prefix}specrune-dsh-host ${PKG.version} 安装\n` +
       `  home: ${targets.home}\n` +
       `  profile: ${targets.profile}（${targets.profilePath}）\n` +
       `  中立目录: ${targets.neutralDir}\n` +
+      `  二进制: ${bundledLabel}\n` +
       `  新增 ${created.length} / 更新 ${updated.length} / 未变 ${unchanged.length} / 保留 ${skipped.length}\n` +
       `  profile 块: ${profileAction} / link: ${linkAction}\n`,
   );
@@ -750,7 +918,7 @@ function status(opts) {
   const { state, error } = loadState(targets.statePath);
   if (error) warnings.push(error);
 
-  const templates = new Map(templateFiles().map((f) => [f.rel, contentHash(f.content)]));
+  const templates = new Map(templateFiles().map((f) => [f.rel, hashContent(f.content)]));
   // 状态文件 + 当前模板的并集：install 跳过的用户改动文件不在状态里，只按
   // 状态列会把它从 status 里静默漏掉——文件明明在盘上，报告却像没这回事。
   const known = new Map((state?.files ?? []).map((entry) => [entry.path, entry]));
@@ -766,10 +934,10 @@ function status(opts) {
       warnings.push(`${targets.statePath}: 忽略越界条目 ${entry.path}（${err.message}）`);
       continue;
     }
-    const existing = readIfExists(abs);
+    const existing = readTemplateExisting(abs, isBinaryRel(entry.path));
     let stateName = "missing";
     if (existing !== null) {
-      const current = contentHash(existing);
+      const current = hashContent(existing);
       stateName = current === (entry.sha256 ?? templates.get(entry.path)) ? "ok" : "modified";
     }
     files.push({ path: entry.path, sha256: entry.sha256, state: stateName });

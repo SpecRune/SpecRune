@@ -23,14 +23,15 @@ import { relative, isAbsolute, resolve, dirname, join, basename } from "node:pat
 
 const SPAWN_TIMEOUT_MS = 15_000;
 
-// CLI 定位五级顺序（与宿主桥 plugin.js 同一契约）。双分发形态并存：壳注入的
+// CLI 定位顺序（与宿主桥 locate.js 同一契约）。双分发形态并存：壳注入的
 // SPECRUNE_BIN_APP 只在 Harness 壳里存在，纯插件形态从 SPECRUNE_BIN 起。
-// npm 档（10-30 market-pkg-npm）：市场安装把 specrune 平台包随插件拉进
-// profile node_modules（hoisted 平铺，与本包同级），require.resolve 定位
-// ——映射表是 npm/cli/lib/launcher.js TARGETS 的镜像，plugin.js 同款。
-// 官方 DSH 无壳注入时这是唯一可靠的同代来源；PATH 会漂到用户自装的
-// 旧代 CLI（v0.8.0-1085 实录：徽标/注入器跨代）。放模块顶层：warm 回调
-// 可能在 apply 体内的定义点之前执行，const 不 hoist（TDZ）。
+// 中立目录档：安装器把插件依赖里的平台二进制复制到 <neutral>/bin，本包在
+// <neutral>/panel/lib 下，向上两级就是 <neutral>/bin；profile 里是 symlink，
+// 解析后的真实位置同样命中。npm 档（10-30 market-pkg-npm）：市场安装把
+// specrune 平台包随插件拉进 profile node_modules（hoisted 平铺，与本包同级），
+// fs 向上查找——映射表是 npm/cli/lib/launcher.js TARGETS 的镜像，locate.js
+// 同款。PATH 会漂到用户自装的旧代 CLI（v0.8.0-1085 实录：徽标/注入器跨代）。
+// 放模块顶层：warm 回调可能在 apply 体内的定义点之前执行，const 不 hoist（TDZ）。
 const NPM_PLATFORM_PACKAGES = {
   "linux-x64": "specrune-linux-x64",
   "linux-arm64": "specrune-linux-arm64",
@@ -38,6 +39,23 @@ const NPM_PLATFORM_PACKAGES = {
   "darwin-arm64": "specrune-darwin-arm64",
   "win32-x64": "specrune-windows-x64",
   "win32-arm64": "specrune-windows-arm64",
+};
+// 中立目录自带的二进制：<neutral>/bin/specrune[.exe]。本文件在
+// <neutral>/panel/lib 下，向上两级即 <neutral>；profile 里的 symlink 解析后
+// 同样指向这里。市场实装（真实复制到 profile node_modules）时这条自然落空。
+const locateViaBundledBinary = () => {
+  const bin = join(
+    dirname(fileURLToPath(import.meta.url)),
+    "..",
+    "..",
+    "bin",
+    process.platform === "win32" ? "specrune.exe" : "specrune",
+  );
+  try {
+    return existsSync(bin) ? bin : "";
+  } catch {
+    return "";
+  }
 };
 const locateViaNpmPackage = () => {
   const pkg = NPM_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
@@ -60,6 +78,8 @@ const specruneExe = () => {
   if (fromApp) return fromApp;
   const fromEnv = process.env.SPECRUNE_BIN?.trim();
   if (fromEnv) return fromEnv;
+  const viaBundled = locateViaBundledBinary();
+  if (viaBundled) return viaBundled;
   const viaNpm = locateViaNpmPackage();
   if (viaNpm) return viaNpm;
   const home = (process.env.DSH_HOME || "").trim();

@@ -148,7 +148,8 @@ func TestInitHelpHasNoPlatformRegistry(t *testing.T) {
 		"specrune-opencode install",
 		"npm i -g specrune-pi",
 		"specrune-pi install",
-		"npx specrune-dsh install",
+		"npm i -g specrune-dsh-host",
+		"specrune-dsh install",
 		"npx specrune-claude install",
 		"npx specrune-codex install",
 	} {

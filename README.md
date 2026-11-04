@@ -69,7 +69,7 @@ specrune task start do-something
 # 3. 之后在 Pi / OpenCode / Claude Code / Codex / DSH 里正常对话，注入自动发生
 ```
 
-宿主适配不再由 CLI 安装：`specrune init` 只建 `.specrune/` 与 `.agents/skills`，需要宿主集成时运行对应插件包 `npx specrune-<host> install`（`opencode` / `pi` / `dsh` / `claude` / `codex`）。
+宿主适配不再由 CLI 安装：`specrune init` 只建 `.specrune/` 与 `.agents/skills`，需要宿主集成时运行对应插件包 `npx specrune-<host> install`（`opencode` / `pi` / `claude` / `codex`）。DSH 改用 `npm i -g specrune-dsh-host && specrune-dsh install`：插件自带 CLI，npx 的临时目录会被清理，装出来的 `~/.dsh/specrune/` 会随缓存失效。
 
 看一眼注入与上下文：
 

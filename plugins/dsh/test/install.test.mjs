@@ -1,28 +1,57 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { BLOCK_START, BLOCK_END, contentHash, templateFiles } from "../src/install.mjs";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const BIN = join(PKG_ROOT, "bin", "specrune-dsh.mjs");
 
 function tempDir(prefix) {
   return mkdtempSync(join(tmpdir(), prefix));
+}
+
+// copyPackage 把插件包复制到目标目录，排除 test/ 与 node_modules/。安装器在
+// 仓库源码里跑会解析到本机 `npm i` 的依赖，测试必须自己造依赖布局，否则
+// 「缺 specrune 依赖」的用例会变成永远绿的空壳。
+function copyPackage(dir) {
+  cpSync(PKG_ROOT, dir, {
+    recursive: true,
+    filter: (src) => !/^(?:node_modules|test)(?:[\\/]|$)/.test(relative(PKG_ROOT, src)),
+  });
+  return dir;
+}
+
+// 所有 e2e 都从隔离副本启动：仓库里有没有装依赖都不影响基线用例。
+const INSTALLER_ROOT = copyPackage(join(tempDir("specrune-dsh-pkg-"), "pkg"));
+const BIN = join(INSTALLER_ROOT, "bin", "specrune-dsh.mjs");
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function bundledName() {
+  return process.platform === "win32" ? "specrune.exe" : "specrune";
+}
+
+function bundledRel() {
+  return `bin/${bundledName()}`;
 }
 
 // 假 pnpm：把调用参数追加到日志后成功退出。测试不碰真实 profile 的
@@ -81,6 +110,8 @@ function run(args, opts = {}) {
   const env = { ...process.env };
   delete env.DSH_HOME;
   delete env.DSH_PROFILE;
+  delete env.SPECRUNE_BIN;
+  delete env.SPECRUNE_BIN_APP;
   delete env.SPECRUNE_FAKE_PNPM_LOG;
   Object.assign(env, opts.env ?? {});
   if (opts.pathEnv !== undefined) env.PATH = opts.pathEnv;
@@ -255,8 +286,14 @@ test("残块报错且不写盘", () => {
 
 test("uninstall 擦块、清中立目录，保留块外内容", () => {
   const s = setup();
-  const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };
+  const { bin } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
   assert.equal(install(s.home, "work", opts).status, 0);
+  const bundledAbs = join(s.home, "specrune", ...bundledRel().split("/"));
+  assert.ok(existsSync(bundledAbs), "卸载前应已落盘自带二进制");
 
   const patch = patchPath(s.home, "work");
   const tail = "# 用户自己的条目\n- insert:\n    - id: user\n      name: \"user\"\n      config: {}\n";
@@ -270,6 +307,7 @@ test("uninstall 擦块、清中立目录，保留块外内容", () => {
   assert.ok(!after.includes(BLOCK_END));
   assert.ok(after.includes(tail), "块外用户内容应保留");
   assert.ok(!existsSync(join(s.home, "specrune")), "中立目录应被清掉");
+  assert.ok(!existsSync(bundledAbs), "自带二进制应随中立目录一起清掉");
   assert.ok(!existsSync(join(s.home, "specrune", "specrune-install.json")));
 
   const log = readFileSync(s.log, "utf8");
@@ -363,6 +401,174 @@ test("市场实装互斥对面板包同样成立", () => {
   assert.match(res.stderr, /市场实装/);
   assert.match(res.stderr, /specrune-panel/);
   assert.ok(!existsSync(s.log), "面板市场实装时不应调用 pnpm add");
+});
+
+// 带非文本字节与 CRLF 的假二进制：文本哈希会做 CRLF 归一，原始字节哈希不会，
+// 这份内容能把两种口径区分开。
+function fakeBinary() {
+  const dir = tempDir("specrune-dsh-bin-");
+  const bin = join(dir, bundledName());
+  const bytes = Buffer.from([0x00, 0xff, 0x0d, 0x0a, 0x53, 0x52, 0x01]);
+  writeFileSync(bin, bytes);
+  return { bin, bytes };
+}
+
+test("SPECRUNE_BIN 指向的二进制按原始字节复制到中立目录 bin/", () => {
+  const s = setup();
+  const { bin, bytes } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
+
+  const res = install(s.home, "work", opts);
+  assert.equal(res.status, 0, res.stderr);
+  const target = join(s.home, "specrune", ...bundledRel().split("/"));
+  assert.ok(existsSync(target), "缺中立目录里的自带二进制");
+  assert.deepEqual(readFileSync(target), bytes, "二进制必须逐字节原样复制");
+  if (process.platform !== "win32") {
+    assert.notEqual(statSync(target).mode & 0o111, 0, "POSIX 上二进制必须有可执行位");
+  }
+
+  // 状态文件登记的是原始字节哈希，不是 CRLF 归一后的文本哈希。
+  const state = readJson(join(s.home, "specrune", "specrune-install.json"));
+  const entry = state.files.find((file) => file.path === bundledRel());
+  assert.ok(entry, "状态文件必须登记自带二进制");
+  assert.equal(entry.sha256, createHash("sha256").update(bytes).digest("hex"));
+
+  // 重复安装必须按同一口径判为「未变」：文件数 = 文本文件 + 1 个二进制。
+  const again = install(s.home, "work", opts);
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, new RegExp(`未变 ${NEUTRAL_RELS.length + 1}`));
+  assert.deepEqual(readFileSync(target), bytes, "未变时不应重写二进制");
+
+  const status = JSON.parse(
+    run(["status", "--json", "--home", s.home, "--profile", "work"], opts).stdout,
+  );
+  const reported = status.files.find((file) => file.path === bundledRel());
+  assert.equal(reported?.state, "ok", "status 必须用同一字节口径判定二进制");
+
+  // 反向证明：字节变了必须报 modified——否则「恒 ok」也能骗过上面的断言。
+  writeFileSync(target, Buffer.concat([bytes, Buffer.from([0x00])]));
+  const tainted = JSON.parse(
+    run(["status", "--json", "--home", s.home, "--profile", "work"], opts).stdout,
+  );
+  assert.equal(tainted.files.find((file) => file.path === bundledRel())?.state, "modified");
+});
+
+test("状态文件损坏：按无状态处理，自带二进制仍按模板判未变", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
+  assert.equal(install(s.home, "work", opts).status, 0);
+  writeFileSync(join(s.home, "specrune", "specrune-install.json"), "{ not json", "utf8");
+
+  const res = install(s.home, "work", opts);
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /不是合法 JSON/);
+  // 丢状态不等于「文件被用户改过」：二进制与文本都按模板重新对齐，状态文件重建。
+  assert.match(res.stdout, new RegExp(`未变 ${NEUTRAL_RELS.length + 1}`));
+  const state = readJson(join(s.home, "specrune", "specrune-install.json"));
+  assert.ok(state.files.some((file) => file.path === bundledRel()), "重跑应重建状态文件");
+});
+
+test("缺 specrune 依赖：不写 bin、告警，其余文件照常", () => {
+  const s = setup();
+  const res = install(s.home, "work", {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: "" },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /未找到本机平台的 specrune 二进制/);
+  assert.match(res.stderr, /npm i -g specrune-dsh-host/);
+  assert.match(res.stderr, /SPECRUNE_BIN/);
+
+  for (const rel of NEUTRAL_RELS) {
+    assert.ok(existsSync(join(s.home, "specrune", ...rel.split("/"))), `缺中立文件 ${rel}`);
+  }
+  assert.ok(
+    !existsSync(join(s.home, "specrune", ...bundledRel().split("/"))),
+    "依赖缺失时不应写 bin/",
+  );
+  const state = readJson(join(s.home, "specrune", "specrune-install.json"));
+  assert.ok(!state.files.some((file) => file.path === bundledRel()));
+});
+
+test("SPECRUNE_BIN 指向读不到的文件：不写 bin 并回显该路径", () => {
+  const s = setup();
+  const missing = join(s.root, "no-such-dir", "specrune");
+  const res = install(s.home, "work", {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: missing },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /解析到的 specrune 二进制读不到/);
+  assert.ok(res.stderr.includes(missing), "告警必须回显用户填的路径");
+  assert.ok(!existsSync(join(s.home, "specrune", ...bundledRel().split("/"))));
+});
+
+test("从 specrune 依赖树解析平台包，再把二进制落到 bin/", () => {
+  const root = tempDir("specrune-dsh-npm-");
+  const pkgDir = join(root, "node_modules", "specrune-dsh-host");
+  copyPackage(pkgDir);
+
+  // 假 npm 布局：父包 specrune 与平台包都是 dsh 包的兄弟依赖。
+  mkdirSync(join(root, "node_modules", "specrune"), { recursive: true });
+  writeFileSync(
+    join(root, "node_modules", "specrune", "package.json"),
+    '{"name":"specrune","version":"0.0.0"}\n',
+    "utf8",
+  );
+  const platformPkg = `specrune-${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`;
+  const platformBin = join(root, "node_modules", platformPkg, "bin", bundledName());
+  const bytes = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x00, 0x01]);
+  mkdirSync(dirname(platformBin), { recursive: true });
+  writeFileSync(platformBin, bytes);
+  writeFileSync(
+    join(root, "node_modules", platformPkg, "package.json"),
+    JSON.stringify({ name: platformPkg, version: "0.0.0" }),
+    "utf8",
+  );
+
+  const home = join(root, "dsh-home");
+  const res = spawnSync(
+    process.execPath,
+    [join(pkgDir, "bin", "specrune-dsh.mjs"), "install", "--home", home, "--profile", "work"],
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: setupBin(root) + delimiter + (process.env.PATH || ""),
+        SPECRUNE_FAKE_PNPM_LOG: join(root, "pnpm.log"),
+        SPECRUNE_BIN: "",
+      },
+    },
+  );
+  assert.equal(res.status, 0, res.stderr);
+  assert.deepEqual(readFileSync(join(home, "specrune", ...bundledRel().split("/"))), bytes);
+});
+
+// setupBin 给上面的 npm 布局用例造一个假 pnpm（避免依赖真实 npm/pnpm 编排）。
+function setupBin(root) {
+  const binDir = join(root, "fake-bin");
+  makeFakePnpm(binDir);
+  return binDir;
+}
+
+test("--dry-run 打印解析到的二进制路径且不写盘", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const res = install(s.home, "work", {
+    args: ["--dry-run"],
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, new RegExp(`\\[dry-run\\] specrune 二进制: ${escapeRegExp(bin)}`));
+  assert.ok(!existsSync(join(s.home, "specrune")), "dry-run 不应创建中立目录");
 });
 
 test("--dry-run 只打印计划，不写盘", () => {
@@ -524,7 +730,8 @@ test("用法错误退出码为 2", () => {
 });
 
 test("templateFiles 与中立文件清单一致", () => {
-  const files = templateFiles();
+  // 显式传空：本用例钉的是「无自带二进制」时的完整清单，不随本机依赖布局漂移。
+  const files = templateFiles("");
   assert.deepEqual(
     files.map((f) => f.rel),
     [...NEUTRAL_RELS].sort(),

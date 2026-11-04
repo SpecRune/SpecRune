@@ -14,8 +14,9 @@
 - 5 个插件安装器包（`specrune-opencode` / `specrune-pi` / `specrune-dsh-host` /
   `specrune-claude` / `specrune-codex`）也由 stage/publish 统一打包发布，注入同一 tag 版本。
   `specrune-dsh-host` 的 `files` 携带嵌套 `panel` 目录，不单独发布 `specrune-panel`。
-  插件包可声明 `dependencies.specrune`（当前 `specrune-opencode` 与 `specrune-pi`）：stage 会把它重写为
-  `^<tag>`，安装器再把平台包二进制路径注入插件，用户无需另装 CLI。
+  插件包可声明 `dependencies.specrune`（当前 `specrune-opencode` / `specrune-pi` / `specrune-dsh-host`）：
+  stage 会把它重写为 `^<tag>`。OpenCode / Pi 的安装器把平台包二进制**绝对路径注入**插件；DSH 则把二进制
+  **复制进中立目录** `<neutral>/bin`，`locate.js` 与面板优先命中该档。用户无需另装 CLI。
 - 平台包声明 `os` / `cpu` / `preferUnplugged`，不写 `exports`。
 - 平台包的 `bin` 键是 `specrune-native`。它只用于让 npm 安装时恢复可执行位；
   键不能叫 `specrune`，否则会与父包的全局 shim 抢链接，启动器可能被覆盖。

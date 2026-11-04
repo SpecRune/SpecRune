@@ -260,8 +260,8 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
     // files 白名单里的条目要原样保留，发布计划与安装器都依赖它们。
     assert.ok(Array.isArray(pkg.files), `${plugin.name} 的 files 丢失`);
     assert.equal(pkg.repository.directory, `plugins/${plugin.source}`);
-    // OpenCode 与 Pi 已自带 CLI：依赖范围必须跟 tag 走，其余插件包不引入依赖。
-    if (plugin.name === "specrune-opencode" || plugin.name === "specrune-pi") {
+    // OpenCode / Pi / DSH 已自带 CLI：依赖范围必须跟 tag 走，其余插件包不引入依赖。
+    if (["specrune-opencode", "specrune-pi", "specrune-dsh-host"].includes(plugin.name)) {
       assert.deepEqual(
         pkg.dependencies,
         { specrune: "^1.2.3" },
@@ -283,6 +283,13 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
       assert.notEqual(fs.statSync(binPath).mode & 0o111, 0, `${plugin.name} 的 bin 缺少执行位`);
     }
   }
+
+  // DSH 自带 CLI 是本次交付的核心：依赖范围必须重写为 ^<tag>，否则装到的
+  // CLI 与插件代际不一致。
+  assert.deepEqual(
+    readJson(path.join(outDir, "specrune-dsh-host", "package.json")).dependencies,
+    { specrune: "^1.2.3" },
+  );
 
   // DSH 面板随宿主包携带，不能变成第 13 个包。
   const panel = readJson(path.join(outDir, "specrune-dsh-host", "panel", "package.json"));

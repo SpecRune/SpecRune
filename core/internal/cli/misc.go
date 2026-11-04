@@ -232,7 +232,8 @@ init 只建平台无关的核心，不再识别平台旗标。需要宿主集成
     （插件自带 CLI；npx 的临时目录会被清理，别用 npx 常驻）
   npm i -g specrune-pi && specrune-pi install
     （插件自带 CLI；npx 的临时目录会被清理，别用 npx 常驻）
-  npx specrune-dsh install
+  npm i -g specrune-dsh-host && specrune-dsh install
+    （插件自带 CLI；npx 的临时目录会被清理，别用 npx 常驻）
   npx specrune-claude install
   npx specrune-codex install
 

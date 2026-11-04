@@ -16,6 +16,8 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   assert.equal(pkg.type, "module");
   assert.equal(pkg.bin["specrune-dsh"], "bin/specrune-dsh.mjs");
   assert.equal(pkg.engines.node, ">=20");
+  // 插件自带 CLI：source 里写当前 tag 的兼容范围，stage 会重写为 ^<tag>。
+  assert.equal(pkg.dependencies.specrune, "^0.8.3");
   assert.equal(pkg.scripts.test, "node --test");
   // 安装器从包根读 agents/ 与 locale/，files 白名单漏掉它们时，
   // npm pack / 全局安装出来的包会在装到一半时报 ENOENT。
@@ -59,4 +61,31 @@ test("宿主桥资产与 locale 都在包里", () => {
   const zh = JSON.parse(readFileSync(join(PKG_ROOT, "locale", "zh.json"), "utf8"));
   assert.equal(en.meta.title, "SpecRune Host Bridge");
   assert.equal(zh.meta.title, "SpecRune 宿主桥");
+});
+
+// 定位链的档位顺序是安全属性：中立目录自带 CLI 必须排在 SPECRUNE_BIN 之后、
+// npm 平台包之前。顺序被回退时运行期只会静默用到另一代 CLI，不会有异常可抓。
+test("locate.js 的定位链含同目录 bin 档且顺序正确", () => {
+  const src = readFileSync(join(PKG_ROOT, "locate.js"), "utf8");
+  const body = src.slice(src.indexOf("export function locateSpecruneBinary()"));
+  const envAt = body.indexOf('process.env["SPECRUNE_BIN"]');
+  const bundledAt = body.indexOf("locateViaBundledBinary()");
+  const npmAt = body.indexOf("locateViaNpmPackage()");
+  assert.ok(envAt >= 0, "locate 链缺 SPECRUNE_BIN 档");
+  assert.ok(bundledAt > envAt, "同目录 bin 档必须排在 SPECRUNE_BIN 之后");
+  assert.ok(npmAt > bundledAt, "npm 平台包档必须排在同目录 bin 档之后");
+  assert.match(src, /join\(dirname\(fileURLToPath\(import\.meta\.url\)\), "bin", binName\)/);
+});
+
+test("面板 specruneExe 含中立目录 bin 档且顺序正确", () => {
+  const src = readFileSync(join(PKG_ROOT, "panel", "lib", "index.js"), "utf8");
+  const body = src.slice(src.indexOf("const specruneExe = () => {"));
+  const envAt = body.indexOf("process.env.SPECRUNE_BIN");
+  const bundledAt = body.indexOf("locateViaBundledBinary()");
+  const npmAt = body.indexOf("locateViaNpmPackage()");
+  assert.ok(envAt >= 0, "面板定位链缺 SPECRUNE_BIN 档");
+  assert.ok(bundledAt > envAt, "面板的同目录 bin 档必须排在 SPECRUNE_BIN 之后");
+  assert.ok(npmAt > bundledAt, "面板的 npm 平台包档必须排在同目录 bin 档之后");
+  // panel/lib → 中立目录：向上两级 + bin。
+  assert.match(src, /"\.\.",\s*"\.\.",\s*"bin"/);
 });

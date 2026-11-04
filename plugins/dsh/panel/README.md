@@ -8,16 +8,23 @@ SpecRune 的 DSH 工作区面板：任务看板、任务详情（产物/上下�
 
 ## 安装
 
+插件包自带 specrune CLI，不需要另装：
+
 ```bash
+npm i -g specrune-dsh-host
 specrune-dsh install            # 默认 profile：desktop
 specrune-dsh install --profile work
 ```
 
+不要用 `npx specrune-dsh install`：npx 在临时目录里运行，装出来的中立目录
+会随缓存清理而失效。
+
 安装器会：
 
 1. 把宿主桥与面板源码落到 `<DSH_HOME>/specrune/`（默认 `~/.dsh/specrune/`）；
-2. 在 profile 的 `cordis.patch.yml` 受管块里写入 `- id: specrune-panel`；
-3. 在 profile 目录执行 `pnpm add specrune-dsh-host@link:<中立目录> specrune-panel@link:<中立目录>/panel`。
+2. 把插件依赖里的平台二进制复制到 `<DSH_HOME>/specrune/bin/specrune[.exe]`；
+3. 在 profile 的 `cordis.patch.yml` 受管块里写入 `- id: specrune-panel`；
+4. 在 profile 目录执行 `pnpm add specrune-dsh-host@link:<中立目录> specrune-panel@link:<中立目录>/panel`。
 
 卸载走同一个入口：
 
