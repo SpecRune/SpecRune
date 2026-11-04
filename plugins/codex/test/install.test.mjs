@@ -3,23 +3,29 @@ import assert from "node:assert/strict";
 
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
   HOOK_COMMAND,
+  bundledRel,
   contentHash,
   defaultHooks,
+  hookCommandFor,
   hooksHaveOurHook,
+  isOurHookCommand,
   mergeHooks,
   scrubHooks,
   templateAgents,
@@ -27,14 +33,29 @@ import {
 } from "../src/install.mjs";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const BIN = join(PKG_ROOT, "bin", "specrune-codex.mjs");
 
 function tempDir(prefix) {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
+// copyPackage 把插件包复制到目标目录，排除 test/ 与 node_modules/。安装器在
+// 仓库源码里跑会解析到本机 `npm i` 的依赖：那样「缺 specrune 依赖」的用例会
+// 变成永远绿的空壳，基线用例也会因多出一个二进制而失败。所有 e2e 都从隔离
+// 副本启动，仓库里有没有装依赖都不影响断言。
+function copyPackage(dir) {
+  cpSync(PKG_ROOT, dir, {
+    recursive: true,
+    filter: (src) => !/^(?:node_modules|test)(?:[\\/]|$)/.test(relative(PKG_ROOT, src)),
+  });
+  return dir;
+}
+
+const INSTALLER_ROOT = copyPackage(join(tempDir("specrune-codex-pkg-"), "pkg"));
+const BIN = join(INSTALLER_ROOT, "bin", "specrune-codex.mjs");
+
 // 每次跑安装器都给一个空的假家目录：避免测试机器上真实的 ~/.codex 干扰
-// 「不写全局配置」的断言。
+// 「不写全局配置」的断言。SPECRUNE_BIN 默认清空：继承的开发者环境变量会让
+// 「依赖缺失」用例失真。
 function run(args, opts = {}) {
   const cwd = opts.cwd ?? tempDir("specrune-codex-cwd-");
   const home = opts.home ?? tempDir("specrune-codex-home-");
@@ -43,6 +64,7 @@ function run(args, opts = {}) {
     cwd,
     env: {
       ...process.env,
+      SPECRUNE_BIN: "",
       HOME: home,
       USERPROFILE: home,
       ...opts.env,
@@ -63,7 +85,7 @@ function write(path, content) {
   writeFileSync(path, content, "utf8");
 }
 
-function ourCommandCount(hooks) {
+function ourCommandCount(hooks, root = "") {
   let count = 0;
   const walk = (value) => {
     if (Array.isArray(value)) {
@@ -71,12 +93,30 @@ function ourCommandCount(hooks) {
       return;
     }
     if (value && typeof value === "object") {
-      if (typeof value.command === "string" && value.command.trim() === HOOK_COMMAND) count += 1;
+      if (typeof value.command === "string" && isOurHookCommand(value.command, root)) count += 1;
       for (const item of Object.values(value)) walk(item);
     }
   };
   walk(hooks);
   return count;
+}
+
+function bundledName() {
+  return process.platform === "win32" ? "specrune.exe" : "specrune";
+}
+
+// 假二进制用非 UTF-8 字节：按文本读写会被替换字符破坏，能区分「原样复制」
+// 与「当成文本处理」两种口径。
+function fakeBinary() {
+  const dir = tempDir("specrune-codex-bin-");
+  const path = join(dir, bundledName());
+  const bytes = Buffer.from([0x00, 0xff, 0x0d, 0x0a, 0x53, 0x52, 0x01]);
+  writeFileSync(path, bytes);
+  return { path, bytes };
+}
+
+function expectedHookCommand(root) {
+  return `${JSON.stringify(join(resolve(root), ...bundledRel().split("/")))} codex-hook`;
 }
 
 test("contentHash 对 CRLF 与 LF 给出同一哈希", () => {
@@ -443,4 +483,276 @@ test("未知子命令、未知参数与冲突选项是用法错误", () => {
   assert.equal(run(["status", "--force"]).status, 2);
   assert.equal(run(["install", "--json"]).status, 2);
   assert.equal(run(["uninstall", "--dry-run", "--json"]).status, 2);
+});
+
+test("SPECRUNE_BIN 指向的平台二进制复制到 .codex/specrune/bin 并按原始字节记账", () => {
+  const project = tempDir("specrune-codex-bundled-");
+  const { path: source, bytes } = fakeBinary();
+  const res = run(["install", "--dir", project], { env: { SPECRUNE_BIN: source } });
+  assert.equal(res.status, 0, res.stderr);
+
+  const target = join(project, ".codex", ...bundledRel().split("/"));
+  assert.ok(existsSync(target), `缺 ${target}`);
+  assert.deepEqual(readFileSync(target), bytes, "二进制必须逐字节原样复制");
+  if (process.platform !== "win32") {
+    assert.notEqual(statSync(target).mode & 0o111, 0, "POSIX 上二进制必须有可执行位");
+  }
+
+  const state = readJson(join(project, ".specrune", ".state", "plugins", "codex.json"));
+  const entry = state.files.find((file) => file.path === bundledRel());
+  assert.ok(entry, "状态文件必须登记二进制");
+  assert.equal(entry.sha256, createHash("sha256").update(bytes).digest("hex"));
+
+  const doc = readJson(join(project, ".codex", "hooks.json"));
+  assert.equal(ourCommandCount(doc.hooks, join(project, ".codex")), 3);
+  assert.equal(
+    doc.hooks.SessionStart[0].hooks[0].command,
+    expectedHookCommand(join(project, ".codex")),
+    "hook 命令必须改写为带引号的绝对路径",
+  );
+  assert.equal(ourCommandCount(doc.hooks), 0, "裸命令必须已被替换");
+
+  const status = JSON.parse(run(["status", "--json", "--dir", project]).stdout);
+  assert.equal(status.binary.state, "ok");
+  assert.equal(status.hooks.command, expectedHookCommand(join(project, ".codex")));
+
+  // 同一份字节重装必须判未变；被改过则 status 报 modified。
+  const again = run(["install", "--dir", project], { env: { SPECRUNE_BIN: source } });
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /未变 /);
+  writeFileSync(target, Buffer.concat([bytes, Buffer.from([0x00])]));
+  const tainted = JSON.parse(run(["status", "--json", "--dir", project]).stdout);
+  assert.equal(tainted.binary.state, "modified");
+});
+
+test("项目路径含空格时 hook 命令整体加引号，重装判定未变", () => {
+  const project = join(tempDir("specrune-codex-space-"), "John Doe", "project");
+  const { path: source } = fakeBinary();
+  const first = run(["install", "--dir", project], { env: { SPECRUNE_BIN: source } });
+  assert.equal(first.status, 0, first.stderr);
+
+  const root = join(project, ".codex");
+  const command = readJson(join(root, "hooks.json")).hooks.SessionStart[0].hooks[0].command;
+  assert.equal(command, expectedHookCommand(root), "带空格路径必须整体加引号");
+
+  const second = run(["install", "--dir", project], { env: { SPECRUNE_BIN: source } });
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(second.stdout, /未变 /, "同一路径重装不得判成改动");
+  assert.equal(ourCommandCount(readJson(join(root, "hooks.json")).hooks, root), 3);
+});
+
+test("hook 命令换成绝对路径时保留用户分组与其它事件", () => {
+  const project = tempDir("specrune-codex-merge-bundled-");
+  const hooksPath = join(project, ".codex", "hooks.json");
+  write(
+    hooksPath,
+    JSON.stringify(
+      {
+        description: "mine",
+        custom: true,
+        hooks: {
+          SessionStart: [{ hooks: [{ type: "command", command: "echo start" }] }],
+          Stop: [{ hooks: [{ type: "command", command: "echo stop" }] }],
+        },
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  const { path: source } = fakeBinary();
+  const res = run(["install", "--dir", project], { env: { SPECRUNE_BIN: source } });
+  assert.equal(res.status, 0, res.stderr);
+
+  const doc = readJson(hooksPath);
+  assert.equal(doc.description, "mine");
+  assert.equal(doc.custom, true);
+  assert.equal(doc.hooks.SessionStart[0].hooks[0].command, "echo start");
+  assert.ok(doc.hooks.Stop, "用户的 Stop hooks 必须保留");
+  assert.equal(ourCommandCount(doc.hooks, join(project, ".codex")), 3);
+});
+
+test("升级替换旧的裸命令与旧绝对路径，不重复追加", () => {
+  const project = tempDir("specrune-codex-upgrade-");
+  const hooksPath = join(project, ".codex", "hooks.json");
+  write(hooksPath, defaultHooks());
+  const { path: source } = fakeBinary();
+
+  const first = run(["install", "--dir", project], { env: { SPECRUNE_BIN: source } });
+  assert.equal(first.status, 0, first.stderr);
+  let doc = readJson(hooksPath);
+  assert.equal(ourCommandCount(doc.hooks, join(project, ".codex")), 3);
+  assert.equal(ourCommandCount(doc.hooks), 0, "裸命令必须已被替换");
+  assert.equal(doc.hooks.SessionStart[0].hooks.length, 1, "不得追加第二条");
+
+  // 模拟上一版安装：把命令改成同根 specrune/bin/ 下的旧文件名。
+  const root = join(project, ".codex");
+  const oldCommand = `${JSON.stringify(join(root, "specrune", "bin", "specrune-old"))} codex-hook`;
+  const mutate = (value) => {
+    if (Array.isArray(value)) return value.map(mutate);
+    if (value && typeof value === "object") {
+      const next = {};
+      for (const [key, item] of Object.entries(value)) next[key] = mutate(item);
+      if (isOurHookCommand(next.command, root)) next.command = oldCommand;
+      return next;
+    }
+    return value;
+  };
+  doc = mutate(doc);
+  writeFileSync(hooksPath, JSON.stringify(doc, null, 2) + "\n", "utf8");
+
+  const second = run(["install", "--dir", project], { env: { SPECRUNE_BIN: source } });
+  assert.equal(second.status, 0, second.stderr);
+  doc = readJson(hooksPath);
+  assert.equal(ourCommandCount(doc.hooks, root), 3);
+  assert.equal(ourCommandCount(doc.hooks), 0, "旧路径必须已被替换");
+  assert.equal(doc.hooks.SessionStart[0].hooks.length, 1, "不得追加第二条");
+  assert.doesNotMatch(JSON.stringify(doc), /specrune-old/);
+});
+
+test("卸载删除自带二进制并擦除本工具组，用户组保留", () => {
+  const project = tempDir("specrune-codex-uninstall-bundled-");
+  const hooksPath = join(project, ".codex", "hooks.json");
+  const { path: source } = fakeBinary();
+  assert.equal(run(["install", "--dir", project], { env: { SPECRUNE_BIN: source } }).status, 0);
+
+  const doc = readJson(hooksPath);
+  doc.description = "mine";
+  doc.custom = true;
+  doc.hooks.SessionStart.push({ hooks: [{ type: "command", command: "echo start" }] });
+  doc.hooks.Stop = [{ hooks: [{ type: "command", command: "echo stop" }] }];
+  writeFileSync(hooksPath, JSON.stringify(doc, null, 2) + "\n", "utf8");
+  assert.ok(existsSync(join(project, ".codex", ...bundledRel().split("/"))));
+
+  // 卸载不依赖依赖解析：二进制与状态都由上一步留下。
+  const res = run(["uninstall", "--dir", project], { env: { SPECRUNE_BIN: "" } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(join(project, ".codex", "specrune")), "二进制目录应被删除");
+  assert.ok(
+    !existsSync(join(project, ".specrune", ".state", "plugins", "codex.json")),
+    "状态文件应删除",
+  );
+
+  const kept = readJson(hooksPath);
+  assert.equal(ourCommandCount(kept.hooks, join(project, ".codex")), 0);
+  assert.equal(kept.description, "mine");
+  assert.equal(kept.custom, true);
+  assert.ok(kept.hooks.Stop, "用户的 Stop hooks 必须保留");
+  assert.equal(kept.hooks.SessionStart[0].hooks[0].command, "echo start");
+});
+
+test("缺 specrune 依赖：保留裸命令并告警", () => {
+  const project = tempDir("specrune-codex-missing-");
+  const res = run(["install", "--dir", project], { env: { SPECRUNE_BIN: "" } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /缺少 specrune 依赖/);
+  assert.match(res.stderr, /保留裸/);
+
+  const doc = readJson(join(project, ".codex", "hooks.json"));
+  assert.equal(doc.hooks.SessionStart[0].hooks[0].command, HOOK_COMMAND);
+  assert.equal(ourCommandCount(doc.hooks), 3);
+  assert.ok(!existsSync(join(project, ".codex", "specrune")), "依赖缺失时不应写二进制目录");
+});
+
+test("SPECRUNE_BIN 指向不存在的文件：不写二进制、回显路径并回退裸命令", () => {
+  const project = tempDir("specrune-codex-badbin-");
+  const missing = join(tempDir("specrune-codex-badbin-src-"), "nope");
+  const res = run(["install", "--dir", project], { env: { SPECRUNE_BIN: missing } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(res.stderr.includes(missing), "告警必须回显用户给的路径");
+  assert.match(res.stderr, /读不到/);
+  assert.ok(!existsSync(join(project, ".codex", "specrune")), "读不到时不应写二进制目录");
+  assert.equal(
+    readJson(join(project, ".codex", "hooks.json")).hooks.SessionStart[0].hooks[0].command,
+    HOOK_COMMAND,
+  );
+});
+
+test("重装时依赖缺失：旧绝对命令退回裸命令，旧二进制按状态清掉", () => {
+  const project = tempDir("specrune-codex-downgrade-");
+  const { path: source } = fakeBinary();
+  assert.equal(run(["install", "--dir", project], { env: { SPECRUNE_BIN: source } }).status, 0);
+  const root = join(project, ".codex");
+  const hooksPath = join(root, "hooks.json");
+  assert.equal(ourCommandCount(readJson(hooksPath).hooks, root), 3);
+
+  const res = run(["install", "--dir", project], { env: { SPECRUNE_BIN: "" } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /保留裸/);
+
+  const doc = readJson(hooksPath);
+  const commands = [];
+  for (const groups of Object.values(doc.hooks)) {
+    for (const group of groups) {
+      for (const entry of group.hooks) commands.push(entry.command);
+    }
+  }
+  assert.deepEqual(commands, [HOOK_COMMAND, HOOK_COMMAND, HOOK_COMMAND], "hook 命令应全部退回裸命令");
+  assert.ok(!existsSync(join(root, "specrune")), "状态里登记过的旧二进制应清掉");
+  const state = readJson(join(project, ".specrune", ".state", "plugins", "codex.json"));
+  assert.equal(state.files.some((file) => file.path === bundledRel()), false);
+});
+
+test("uninstall 遇非法 hooks JSON：不覆盖文件，仍清二进制与状态", () => {
+  const project = tempDir("specrune-codex-uninstall-badjson-");
+  const { path: source } = fakeBinary();
+  assert.equal(run(["install", "--dir", project], { env: { SPECRUNE_BIN: source } }).status, 0);
+  const hooksPath = join(project, ".codex", "hooks.json");
+  const broken = '{"hooks": {"SessionStart": [';
+  writeFileSync(hooksPath, broken);
+
+  const res = run(["uninstall", "--dir", project], { env: { SPECRUNE_BIN: "" } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /未改动/);
+  assert.equal(readFileSync(hooksPath, "utf8"), broken, "非法 JSON 必须原样保留");
+  assert.ok(!existsSync(join(project, ".codex", "specrune")), "二进制目录仍应删除");
+  assert.ok(
+    !existsSync(join(project, ".specrune", ".state", "plugins", "codex.json")),
+    "状态文件仍应删除",
+  );
+});
+
+test("--dry-run 打印二进制与最终 hook 命令，不写盘", () => {
+  const project = tempDir("specrune-codex-dry-bundled-");
+  const { path: source } = fakeBinary();
+  const res = run(["install", "--dry-run", "--dir", project], { env: { SPECRUNE_BIN: source } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(res.stdout.includes(source), "应打印解析到的二进制路径");
+  assert.ok(
+    res.stdout.includes(expectedHookCommand(join(project, ".codex"))),
+    "应打印最终 hook 命令",
+  );
+  assert.ok(!existsSync(join(project, ".codex")), "dry-run 不应创建 .codex/");
+  assert.ok(!existsSync(join(project, ".specrune")), "dry-run 不应写状态文件");
+});
+
+test("mergeHooks / scrubHooks 识别 .codex/specrune/bin 下的绝对命令", () => {
+  const root = join(tempDir("specrune-codex-own-"), ".codex");
+  const ours = `${JSON.stringify(join(root, "specrune", "bin", "specrune-old"))} codex-hook`;
+  const raw =
+    JSON.stringify(
+      {
+        hooks: {
+          SessionStart: [{ hooks: [{ type: "command", command: ours, timeout: 3 }] }],
+          Stop: [{ hooks: [{ type: "command", command: "echo stop" }] }],
+        },
+      },
+      null,
+      2,
+    ) + "\n";
+
+  assert.equal(isOurHookCommand(ours, root), true);
+  assert.equal(isOurHookCommand(ours, join(root, "..", "other")), false);
+
+  const merged = mergeHooks(raw, root);
+  assert.equal(merged.changed, true, merged.error);
+  const doc = JSON.parse(merged.content);
+  assert.equal(doc.hooks.SessionStart[0].hooks.length, 1, "同 matcher 的自有组不得重复追加");
+  assert.equal(doc.hooks.SessionStart[0].hooks[0].command, expectedHookCommand(root));
+  assert.equal(doc.hooks.SessionStart[0].hooks[0].timeout, 3, "timeout 等字段必须保留");
+
+  const scrubbed = scrubHooks(merged.content, root);
+  assert.equal(scrubbed.changed, true, scrubbed.error);
+  const after = JSON.parse(scrubbed.content);
+  assert.equal("SessionStart" in after.hooks, false, "只剩我们的条目时事件键应删除");
+  assert.ok(after.hooks.Stop, "用户的 Stop hooks 必须保留");
 });

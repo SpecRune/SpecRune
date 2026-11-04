@@ -9,6 +9,7 @@
 // Codex 的 hooks 信任状态——那只能由用户在 `/hooks` 里审阅。
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   closeSync,
   existsSync,
   fsyncSync,
@@ -18,10 +19,12 @@ import {
   readdirSync,
   renameSync,
   rmdirSync,
+  rmSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { createRequire } from "node:module";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -38,7 +41,20 @@ export const HOOKS_REL = "hooks.json";
 // 与 CLI 的 codex-hook 命令逐字一致：它是合并幂等判据，也是卸载摘除判据——
 // hooks.json 里认领本工具条目的唯一标识。
 export const HOOK_COMMAND = "specrune codex-hook";
+export const HOOK_SUBCOMMAND = "codex-hook";
 export const HOOK_DESCRIPTION = "SpecRune session context and task workflow for Codex";
+
+// 平台映射表是 npm/cli/lib/launcher.js 的 TARGETS 的镜像，那边是唯一出处。
+// 安装器运行时不携带 npm/cli 模板，只能抄一份包名与二进制名；漂移由 npm 的
+// stage 测试对账。
+const NPM_PLATFORM_PACKAGES = {
+  "linux-x64": "specrune-linux-x64",
+  "linux-arm64": "specrune-linux-arm64",
+  "darwin-x64": "specrune-darwin-x64",
+  "darwin-arm64": "specrune-darwin-arm64",
+  "win32-x64": "specrune-windows-x64",
+  "win32-arm64": "specrune-windows-arm64",
+};
 
 export const STATE_REL = ".specrune/.state/plugins/codex.json";
 
@@ -60,10 +76,13 @@ const USAGE = `specrune-codex — 把 SpecRune 的 Codex 适配装进项目
 安装内容:
   <项目根>/.codex/agents/specrune-*.toml   implement / check / research 子代理
   <项目根>/.codex/hooks.json               只增删本工具的 hook 组
+  <项目根>/.codex/specrune/bin/specrune    插件自带的平台二进制（有依赖时）
 
 hooks.json 是混合所有权文件：用户自己的分组、事件与顶层键原样保留；只替换
-command 为 "specrune codex-hook" 的条目。非法 JSON 或结构不可控时不动并告警。
-状态写在 <项目根>/.specrune/.state/plugins/codex.json。
+本工具的条目（裸命令，或 .codex/specrune/bin/ 下的绝对路径 + codex-hook）。
+有自带二进制时命令写为 "<项目根>/.codex/specrune/bin/specrune" codex-hook；
+找不到二进制时保留裸 "specrune codex-hook" 并回退 PATH。非法 JSON 或结构不可控
+时不动并告警。状态写在 <项目根>/.specrune/.state/plugins/codex.json。
 
 安装器不写 ~/.codex/config.toml，也不判断 hooks 是否已被信任；首次运行请在
 Codex 的 /hooks 中审阅并信任。
@@ -84,9 +103,113 @@ export function contentHash(text) {
   return createHash("sha256").update(text.replace(/\r\n/g, "\n"), "utf8").digest("hex");
 }
 
+// rawHash 用于二进制：可执行文件没有「CRLF 归一」的语义，按原始字节记哈希，
+// 复制前后逐字节相等才算未变。文本文件仍走 contentHash。
+export function rawHash(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function hashContent(content) {
+  return Buffer.isBuffer(content) ? rawHash(content) : contentHash(content);
+}
+
+// bundledRel 是自带 CLI 在宿主根（`.codex/`）下的相对路径。放进
+// `<项目根>/.codex/specrune/bin/`：这个目录只归本工具，卸载时整目录清掉，
+// 不会碰到用户自己的文件。
+export function bundledRel() {
+  return process.platform === "win32" ? "specrune/bin/specrune.exe" : "specrune/bin/specrune";
+}
+
+function isBinaryRel(rel) {
+  return rel === bundledRel();
+}
+
+// findUpPlatformBinary 是 pnpm 兜底：createRequire 在符号链接布局或非常规
+// node_modules 下可能解析不到，此时沿包目录向上按真实目录找。
+function findUpPlatformBinary(pkg, binName) {
+  for (let dir = HERE; ; dir = dirname(dir)) {
+    const bin = join(dir, "node_modules", pkg, "bin", binName);
+    try {
+      if (existsSync(bin)) return bin;
+    } catch {
+      // 单个坏目录项继续向上，不让整条查找失败。
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return "";
+  }
+}
+
+// binaryFromPackageJson 把「平台包 package.json 的解析结果」换算成二进制路径。
+// 解析不到或二进制不存在都返回空串，交给下一档。
+function binaryFromPackageJson(manifest, binName) {
+  const bin = join(dirname(manifest), "bin", binName);
+  try {
+    return existsSync(bin) ? bin : "";
+  } catch {
+    return "";
+  }
+}
+
+// locateBundledBinary 解析本机平台的 specrune 二进制（与 OpenCode/Pi/DSH/Claude
+// 同款逻辑）：
+//   ① SPECRUNE_BIN —— 开发/测试覆盖；
+//   ② 以 specrune 依赖为锚解析平台包（npm 在版本冲突时会把平台包塞进
+//      node_modules/specrune/node_modules/，只从本包目录出发会漏掉）；
+//   ③ 直接从自身依赖树解析（平台包被提升到与本包同级）；
+//   ④ 沿 node_modules 向上 fs 查找（pnpm / 非标准安装布局）。
+// 找不到返回空串：安装器仍会落盘 agents，但不产出二进制，hook 回退 PATH。
+export function locateBundledBinary() {
+  const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
+  if (fromEnv) return fromEnv;
+  const pkg = NPM_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
+  if (!pkg) return "";
+  const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
+  const req = createRequire(import.meta.url);
+
+  try {
+    const specruneRoot = dirname(req.resolve("specrune/package.json"));
+    // paths 指向 specrune 包根：先查 specrune/node_modules，再沿祖先查提升后的平台包。
+    const manifest = req.resolve(`${pkg}/package.json`, { paths: [specruneRoot] });
+    const bin = binaryFromPackageJson(manifest, binName);
+    if (bin) return bin;
+  } catch {
+    // specrune 依赖解析不到（或平台包没装），继续下一档。
+  }
+
+  try {
+    const manifest = req.resolve(`${pkg}/package.json`);
+    const bin = binaryFromPackageJson(manifest, binName);
+    if (bin) return bin;
+  } catch {
+    // 解析不到就交给下面的 fs 兜底。
+  }
+  return findUpPlatformBinary(pkg, binName);
+}
+
+// missingBinaryWarning 在没产出二进制时给出可行动的告警。解析到的路径存在但
+// 读不到，与「压根没解析到」是两种故障：前者多半是 SPECRUNE_BIN 指错，必须把
+// 用户填的路径回显出来，否则他会去重装依赖。
+function missingBinaryWarning(bundledBinary) {
+  const tail =
+    "hook 命令保留裸 `specrune codex-hook`，运行时回退 PATH 上的 specrune。" +
+    "请用 `npm i -g specrune-codex` 安装（npx 的临时目录会被清理），或设置 SPECRUNE_BIN 指向二进制。";
+  if (bundledBinary) return `解析到的 specrune 二进制读不到（${bundledBinary}）。${tail}`;
+  return `未找到本机平台的 specrune 二进制（缺少 specrune 依赖）。${tail}`;
+}
+
 function readIfExists(path) {
   try {
     return readFileSync(path, "utf8");
+  } catch (err) {
+    if (err && err.code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+// 二进制要按字节读，不能走 utf8——否则落盘的是替换字符而不是原可执行文件。
+function readTemplateExisting(path, binary) {
+  try {
+    return binary ? readFileSync(path) : readFileSync(path, "utf8");
   } catch (err) {
     if (err && err.code === "ENOENT") return null;
     throw err;
@@ -112,10 +235,58 @@ export function templateAgents() {
     }));
 }
 
-// defaultHooks 直接取包内 hooks.json：全新安装后磁盘上的样子必须与 Go embed
-// 的出厂模板逐字节一致（迁移期由同步测试守住）。
-export function defaultHooks() {
-  return readFileSync(join(PKG_ROOT, HOOKS_REL), "utf8");
+// templateFiles 是本次安装要落盘的全部自有文件。hooks.json 不在其中：
+// 它是混合所有权文件，走键级合并与擦除，不能按「整文件哈希」删除。
+//
+// specrune/bin/specrune[.exe] 是插件自带的 CLI：解析不到（缺 specrune 依赖、
+// SPECRUNE_BIN 指向的文件不存在）就不产出这一项，其余文件照常；hook 命令同时
+// 回退裸命令。
+export function templateFiles(bundledBinary = locateBundledBinary()) {
+  const bundled = bundledBinaryEntry(bundledBinary);
+  return [...(bundled ? [bundled] : []), ...templateAgents()];
+}
+
+// bundledBinaryEntry 读成 Buffer 模板项；读不到（缺依赖、SPECRUNE_BIN 指错）
+// 返回 null，调用方就不把二进制放进落盘清单。
+function bundledBinaryEntry(bundledBinary) {
+  if (!bundledBinary) return null;
+  let content;
+  try {
+    content = readFileSync(bundledBinary);
+  } catch {
+    return null;
+  }
+  return { rel: bundledRel(), content };
+}
+
+// hookCommandFor 是 hooks.json 里本工具的完整命令。路径加引号：项目目录可以
+// 在含空格的路径下（Windows 的 `C:\Users\John Doe`），裸路径会被 shell 拆成
+// 两个参数；引号不影响不含空格的路径。
+export function hookCommandFor(root) {
+  if (!root) return HOOK_COMMAND;
+  const abs = join(resolve(root), ...bundledRel().split("/"));
+  return `${JSON.stringify(abs)} ${HOOK_SUBCOMMAND}`;
+}
+
+// defaultHooks 直接取包内 hooks.json：命令等于裸命令时逐字节返回，保持全新
+// 安装（以及迁移期同步测试）与包内模板一致；有自带二进制时把模板里的裸命令
+// 换成绝对路径，返回结构与 merge 产物同形。
+export function defaultHooks(command = HOOK_COMMAND) {
+  const raw = readFileSync(join(PKG_ROOT, HOOKS_REL), "utf8");
+  if (command === HOOK_COMMAND) return raw;
+  const doc = JSON.parse(raw);
+  for (const groups of Object.values(doc.hooks ?? {})) {
+    if (!Array.isArray(groups)) continue;
+    for (const group of groups) {
+      if (!Array.isArray(group?.hooks)) continue;
+      for (const entry of group.hooks) {
+        if (entry && typeof entry === "object" && entry.command === HOOK_COMMAND) {
+          entry.command = command;
+        }
+      }
+    }
+  }
+  return JSON.stringify(doc, null, 2) + "\n";
 }
 
 function parseHooksDoc(raw) {
@@ -132,28 +303,87 @@ function parseHooksDoc(raw) {
   return { doc };
 }
 
-function isOursCommand(value) {
+function normalizePathForCompare(path) {
+  const abs = resolve(path);
+  return process.platform === "win32" ? abs.replace(/\//g, "\\").toLowerCase() : abs;
+}
+
+// commandExecutable 拆出「命令首段」：带引号路径与裸命令都可能出现。
+// 返回 null 表示这条命令不是 `... codex-hook` 的形状。
+function commandExecutable(command) {
+  const text = String(command).trim();
+  if (!text.endsWith(` ${HOOK_SUBCOMMAND}`)) return null;
+  let head = text.slice(0, -HOOK_SUBCOMMAND.length).trim();
+  if (head.length >= 2 && head.startsWith('"') && head.endsWith('"')) {
+    head = head.slice(1, -1);
+  }
+  return head;
+}
+
+// isOurHookCommand 认两类命令：
+//   - 裸 `specrune codex-hook`（旧安装，或没有依赖时的 PATH 回退）；
+//   - `<root>/specrune/bin/` 下的绝对路径 + codex-hook（当前安装，或同根下
+//     的上一版安装）。
+// 只认 `<root>/specrune/bin/` 是为了不误伤用户自己指向别处 specrune 的 hook。
+export function isOurHookCommand(command, root = "") {
+  if (typeof command !== "string") return false;
+  if (command.trim() === HOOK_COMMAND) return true;
+  if (!root) return false;
+  const executable = commandExecutable(command);
+  if (!executable || !isAbsolute(executable)) return false;
+  const expectedDir = normalizePathForCompare(join(resolve(root), "specrune", "bin"));
+  return normalizePathForCompare(dirname(executable)) === expectedDir;
+}
+
+function isOursCommand(value, root = "") {
   return (
     value !== null &&
     typeof value === "object" &&
     !Array.isArray(value) &&
     typeof value.command === "string" &&
-    value.command.trim() === HOOK_COMMAND
+    isOurHookCommand(value.command, root)
   );
 }
 
-function isOursGroup(group) {
+function isOursGroup(group, root = "") {
   if (!group || typeof group !== "object" || Array.isArray(group)) return false;
-  return Array.isArray(group.hooks) && group.hooks.some(isOursCommand);
+  return Array.isArray(group.hooks) && group.hooks.some((entry) => isOursCommand(entry, root));
 }
 
 // withoutOurs 保留分组元数据与相邻的用户命令，只摘掉本工具的命令。
 // 分组里只剩我们的命令时返回 null（调用方据此丢弃整个分组）。
-function withoutOurs(group) {
-  if (!isOursGroup(group)) return group;
-  const kept = group.hooks.filter((entry) => !isOursCommand(entry));
+function withoutOurs(group, root = "") {
+  if (!isOursGroup(group, root)) return group;
+  const kept = group.hooks.filter((entry) => !isOursCommand(entry, root));
   if (kept.length === 0) return null;
   return { ...group, hooks: kept };
+}
+
+// upsertOursCommand 把分组内的本工具条目收敛成一条当前命令：命中旧命令
+// （裸命令或旧路径）时原地替换，保留 timeout 等其它字段；重复命中的后续条目
+// 删除。这样升级只改命令字符串，不会越追加越多。
+function upsertOursCommand(group, command, root) {
+  const kept = [];
+  let found = false;
+  let changed = false;
+  for (const entry of group.hooks) {
+    if (isOursCommand(entry, root)) {
+      if (found) {
+        changed = true;
+        continue;
+      }
+      found = true;
+      if (entry.command !== command) {
+        entry.command = command;
+        changed = true;
+      }
+      kept.push(entry);
+      continue;
+    }
+    kept.push(entry);
+  }
+  group.hooks = kept;
+  return changed;
 }
 
 // sameMatcher 对齐 Go 的 reflect.DeepEqual：模板里 SessionStart /
@@ -162,16 +392,17 @@ function sameMatcher(a, b) {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
-// mergeHooks 是 Go 侧 mergeCodexHooks 的移植。
+// mergeHooks 是 Go 侧 mergeCodexHooks 的移植，并补上自带二进制后的命令改写。
 //
 // 只替换本工具的 hook 组：用户分组与其它事件原样保留；同一事件里已有本工具
-// 组且 matcher 与模板一致时不改动，避免重复安装叠加。结构不可控（hooks 或
+// 组且 matcher 与模板一致时只更新命令，避免重复安装叠加。结构不可控（hooks 或
 // 事件不是预期形态）时拒绝整个文件，由调用方给出可执行指引。
-export function mergeHooks(raw) {
+export function mergeHooks(raw, root = "", command = "") {
   const parsed = parseHooksDoc(raw);
   if (parsed.error) return { error: parsed.error };
   const doc = parsed.doc;
-  const generated = JSON.parse(defaultHooks());
+  const wanted = command || (root ? hookCommandFor(root) : HOOK_COMMAND);
+  const generated = JSON.parse(defaultHooks(wanted));
   const ours = generated.hooks;
 
   let hooks = doc.hooks;
@@ -191,15 +422,33 @@ export function mergeHooks(raw) {
     }
     const groups = Array.isArray(value) ? value : [];
     const expected = ours[event];
-    const found = groups.some(
-      (group) => isOursGroup(group) && sameMatcher(group.matcher, expected[0].matcher),
+    const match = groups.find(
+      (group) => isOursGroup(group, root) && sameMatcher(group.matcher, expected[0].matcher),
     );
-    if (found) continue;
+
+    if (match) {
+      // 同 matcher 的自有组：只改命令，保留分组内用户条目与 timeout。
+      if (upsertOursCommand(match, wanted, root)) changed = true;
+      // 其它分组里若还有本工具条目（旧 matcher、重复安装），一并摘掉。
+      const kept = [];
+      for (const group of groups) {
+        if (group === match) {
+          kept.push(group);
+          continue;
+        }
+        const remaining = withoutOurs(group, root);
+        if (remaining === null && isOursGroup(group, root)) changed = true;
+        else if (remaining !== group) changed = true;
+        if (remaining !== null || !isOursGroup(group, root)) kept.push(remaining);
+      }
+      if (changed) hooks[event] = kept;
+      continue;
+    }
 
     const kept = [];
     for (const group of groups) {
-      const remaining = withoutOurs(group);
-      if (remaining !== null || !isOursGroup(group)) kept.push(remaining);
+      const remaining = withoutOurs(group, root);
+      if (remaining !== null || !isOursGroup(group, root)) kept.push(remaining);
     }
     hooks[event] = [...kept, ...expected];
     changed = true;
@@ -214,11 +463,12 @@ export function mergeHooks(raw) {
 // updateHooksTemplate 是 Go 侧 CodexHooksUpdateTemplate 的移植：升级时把本工具
 // 的组整体替换为当前模板（不比较 matcher），用户组与其它事件保留。无法安全
 // 合并时返回 ok=false，调用方不得写回。
-export function updateHooksTemplate(raw) {
+export function updateHooksTemplate(raw, root = "", command = "") {
   const parsed = parseHooksDoc(raw);
   if (parsed.error) return { content: raw, ok: false };
   const doc = parsed.doc;
-  const generated = JSON.parse(defaultHooks());
+  const wanted = command || (root ? hookCommandFor(root) : HOOK_COMMAND);
+  const generated = JSON.parse(defaultHooks(wanted));
   const ours = generated.hooks;
   const hooks = doc.hooks;
   if (!hooks || typeof hooks !== "object" || Array.isArray(hooks)) {
@@ -237,8 +487,8 @@ export function updateHooksTemplate(raw) {
     const expected = ours[event];
     const kept = [];
     for (const group of groups) {
-      const remaining = withoutOurs(group);
-      if (remaining !== null || !isOursGroup(group)) kept.push(remaining);
+      const remaining = withoutOurs(group, root);
+      if (remaining !== null || !isOursGroup(group, root)) kept.push(remaining);
     }
     const next = [...kept, ...expected];
     if (JSON.stringify(groups) === JSON.stringify(next)) continue;
@@ -252,10 +502,11 @@ export function updateHooksTemplate(raw) {
   return { content: JSON.stringify(doc, null, 2) + "\n", ok: true };
 }
 
-// scrubHooks 是 Go 侧 ScrubCodexHooks 的移植：只摘 command 为
-// "specrune codex-hook" 的条目。分组里只剩我们的条目时删分组、事件数组空了
-// 删事件键、hooks 对象空了删 hooks 键；顶层 description 只在仍是模板原文时删。
-export function scrubHooks(raw) {
+// scrubHooks 是 Go 侧 ScrubCodexHooks 的移植：只摘本工具的命令（裸命令或
+// `<root>/specrune/bin/` 下的绝对路径）。分组里只剩我们的条目时删分组、事件
+// 数组空了删事件键、hooks 对象空了删 hooks 键；顶层 description 只在仍是模板
+// 原文时删。
+export function scrubHooks(raw, root = "") {
   const parsed = parseHooksDoc(raw);
   if (parsed.error) return { error: parsed.error };
   const doc = parsed.doc;
@@ -268,9 +519,9 @@ export function scrubHooks(raw) {
       if (!Array.isArray(groups)) continue;
       const kept = [];
       for (const group of groups) {
-        if (isOursGroup(group)) changed = true;
-        const remaining = withoutOurs(group);
-        if (remaining !== null || !isOursGroup(group)) kept.push(remaining);
+        if (isOursGroup(group, root)) changed = true;
+        const remaining = withoutOurs(group, root);
+        if (remaining !== null || !isOursGroup(group, root)) kept.push(remaining);
       }
       if (kept.length === 0) {
         delete hooks[event];
@@ -300,13 +551,13 @@ export function scrubHooks(raw) {
 }
 
 // hooksHaveOurHook 判断 hooks.json 里有没有本工具的 hook 条目。
-export function hooksHaveOurHook(raw) {
+export function hooksHaveOurHook(raw, root = "") {
   const parsed = parseHooksDoc(raw);
   if (parsed.error) return false;
   const hooks = parsed.doc.hooks;
   if (!hooks || typeof hooks !== "object" || Array.isArray(hooks)) return false;
   for (const value of Object.values(hooks)) {
-    if (Array.isArray(value) && value.some(isOursGroup)) return true;
+    if (Array.isArray(value) && value.some((group) => isOursGroup(group, root))) return true;
   }
   return false;
 }
@@ -337,7 +588,11 @@ function resolveWithin(root, rel) {
 // atomicWriteFile 先写同目录临时文件、fsync，再 rename 覆盖目标。
 // 同目录保证 rename 不跨卷；rename 的替换语义在 POSIX 与 Windows 上都成立，
 // 崩溃最多留下一个临时文件，不会留下半截正文。
+//
+// Buffer 按字节写入并补可执行位：二进制不能走 utf8 编码参数（fd 写入的第三/四
+// 个参数是 offset/length，不是编码），否则写出的不是原字节。
 function atomicWriteFile(path, content) {
+  const binary = Buffer.isBuffer(content);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = join(
     dirname(path),
@@ -345,12 +600,21 @@ function atomicWriteFile(path, content) {
   );
   let fd;
   try {
-    fd = openSync(tmp, "w", 0o644);
-    writeSync(fd, content, null, "utf8");
+    fd = openSync(tmp, "w", binary ? 0o755 : 0o644);
+    if (binary) writeSync(fd, content);
+    else writeSync(fd, content, null, "utf8");
     fsyncSync(fd);
     closeSync(fd);
     fd = undefined;
     renameSync(tmp, path);
+    if (binary && process.platform !== "win32") {
+      // umask 可能剥掉执行位；rename 之后显式补一次（Windows 没有执行位语义）。
+      try {
+        chmodSync(path, 0o755);
+      } catch {
+        /* 文件系统不支持执行位 */
+      }
+    }
   } catch (err) {
     if (fd !== undefined) {
       try {
@@ -450,10 +714,15 @@ function warnLegacyAgents(targets, warnings) {
 
 function install(opts) {
   const targets = resolveTargets(opts);
-  const templates = templateAgents();
+  const bundledBinary = locateBundledBinary();
+  const templates = templateFiles(bundledBinary);
+  const hasBinary = templates.some((file) => isBinaryRel(file.rel));
+  // 没有二进制可落盘时保留裸命令：绝对路径指向不存在的文件比 PATH 回退更糟。
+  const hookCommand = hasBinary ? hookCommandFor(targets.root) : HOOK_COMMAND;
   const { state, error } = loadState(targets.statePath);
   const warnings = [];
   if (error) warnings.push(`${error}；按无状态处理，已修改的文件不会被覆盖。`);
+  if (!hasBinary) warnings.push(missingBinaryWarning(bundledBinary));
 
   const owned = new Map((state?.files ?? []).map((f) => [f.path, f.sha256]));
   const nextFiles = [];
@@ -464,9 +733,10 @@ function install(opts) {
   const templateRels = new Set(templates.map((f) => f.rel));
 
   for (const file of templates) {
+    const binary = isBinaryRel(file.rel);
     const abs = resolveWithin(targets.root, file.rel);
-    const existing = readIfExists(abs);
-    const wanted = contentHash(file.content);
+    const existing = readTemplateExisting(abs, binary);
+    const wanted = hashContent(file.content);
 
     if (existing === null) {
       if (!opts.dryRun) atomicWriteFile(abs, file.content);
@@ -475,7 +745,7 @@ function install(opts) {
       continue;
     }
 
-    const current = contentHash(existing);
+    const current = hashContent(existing);
     if (current === wanted) {
       unchanged.push(file.rel);
       nextFiles.push({ path: file.rel, sha256: wanted });
@@ -497,14 +767,15 @@ function install(opts) {
   }
 
   // 状态里登记过、但当前模板已不再产出的文件：只删「我们写的且没被改过」的，
-  // 改过的留在原地并告警。这一步让升级能清掉被删除的 agent，又不会误删用户改动。
+  // 改过的留在原地并告警。这一步让升级能清掉被删除的 agent（或不再解析到的
+  // 二进制），又不会误删用户改动。
   const stale = [];
   for (const entry of state?.files ?? []) {
     if (templateRels.has(entry.path)) continue;
     const abs = resolveWithin(targets.root, entry.path);
-    const existing = readIfExists(abs);
+    const existing = readTemplateExisting(abs, isBinaryRel(entry.path));
     if (existing === null) continue;
-    if (contentHash(existing) === entry.sha256 || opts.force) {
+    if (hashContent(existing) === entry.sha256 || opts.force) {
       if (!opts.dryRun) unlinkSync(abs);
       stale.push(entry.path);
       continue;
@@ -519,13 +790,13 @@ function install(opts) {
   let hooksContent = null;
   if (hooksRaw === null || hooksRaw.trim() === "") {
     hooksAction = "created";
-    hooksContent = defaultHooks();
+    hooksContent = defaultHooks(hookCommand);
   } else {
-    const merged = mergeHooks(hooksRaw);
+    const merged = mergeHooks(hooksRaw, targets.root, hookCommand);
     if (merged.error) {
       warnings.push(
         `${HOOKS_REL}: ${merged.error}，已保留原文件未改动；请手工把 ` +
-          `"${HOOK_COMMAND}" 加进对应事件。`,
+          `"${hookCommand}" 加进对应事件。`,
       );
       hooksAction = "skipped";
     } else if (merged.changed) {
@@ -540,6 +811,15 @@ function install(opts) {
   const nextState = { protocol: PROTOCOL, version: PKG.version, files: nextFiles };
 
   if (opts.dryRun) {
+    process.stdout.write(
+      `[dry-run] specrune 二进制: ${bundledBinary || "（未找到，hook 回退 PATH）"}\n`,
+    );
+    if (hasBinary) {
+      process.stdout.write(
+        `[dry-run] 二进制目标: ${join(targets.root, ...bundledRel().split("/"))}\n`,
+      );
+    }
+    process.stdout.write(`[dry-run] hook 命令: ${hookCommand}\n`);
     for (const rel of created) process.stdout.write(`[dry-run] 写入 ${join(targets.root, ...rel.split("/"))}\n`);
     for (const rel of updated) process.stdout.write(`[dry-run] 更新 ${join(targets.root, ...rel.split("/"))}\n`);
     for (const rel of unchanged) process.stdout.write(`[dry-run] 未变 ${join(targets.root, ...rel.split("/"))}\n`);
@@ -561,6 +841,8 @@ function install(opts) {
     `${prefix}specrune-codex ${PKG.version}（scope=project）\n` +
       `  项目根: ${targets.projectRoot}\n` +
       `  状态文件: ${targets.statePath}\n` +
+      `  二进制: ${hasBinary ? join(targets.root, ...bundledRel().split("/")) : "（未找到，hook 回退 PATH）"}\n` +
+      `  hook 命令: ${hookCommand}\n` +
       `  新增 ${created.length} / 更新 ${updated.length} / 未变 ${unchanged.length} / 保留 ${skipped.length}` +
       (stale.length > 0 ? ` / 清理 ${stale.length}` : "") +
       `\n  hooks: ${hooksAction}\n`,
@@ -571,7 +853,7 @@ function install(opts) {
 
 function uninstall(opts) {
   const targets = resolveTargets(opts);
-  const templates = new Map(templateAgents().map((f) => [f.rel, contentHash(f.content)]));
+  const templates = new Map(templateFiles().map((f) => [f.rel, hashContent(f.content)]));
   const { state, error } = loadState(targets.statePath);
   // 状态文件损坏时 loadState 返回 state=null，但文件本身仍是本安装器写的。
   // 只按 state 判断会让一份坏状态在 uninstall 之后永远留在磁盘上。
@@ -585,9 +867,9 @@ function uninstall(opts) {
 
   for (const entry of known) {
     const abs = resolveWithin(targets.root, entry.path);
-    const existing = readIfExists(abs);
+    const existing = readTemplateExisting(abs, isBinaryRel(entry.path));
     if (existing === null) continue;
-    const current = contentHash(existing);
+    const current = hashContent(existing);
     const safe =
       opts.force ||
       current === entry.sha256 ||
@@ -607,7 +889,7 @@ function uninstall(opts) {
   const hooksRaw = readIfExists(hooksAbs);
   let hooksAction = "absent";
   if (hooksRaw !== null) {
-    const scrubbed = scrubHooks(hooksRaw);
+    const scrubbed = scrubHooks(hooksRaw, targets.root);
     if (scrubbed.error) {
       hooksAction = "skipped";
       warnings.push(`${HOOKS_REL}: ${scrubbed.error}，未改动；请手工移除本工具的 hook 条目。`);
@@ -630,7 +912,12 @@ function uninstall(opts) {
     }
   }
 
+  // `<root>/specrune/` 整个目录归本工具：即便状态文件丢了、二进制被改过，
+  // 卸载语义也是清场。只删这一个目录，不碰宿主根下其它内容。
+  const binDir = join(targets.root, "specrune");
+  const binDirExists = existsSync(binDir);
   if (!opts.dryRun) {
+    if (binDirExists) rmSync(binDir, { recursive: true, force: true });
     const pruned = [...removed];
     if (hooksAction === "removed") pruned.push(HOOKS_REL);
     pruneEmptyDirs(targets.root, pruned);
@@ -644,6 +931,7 @@ function uninstall(opts) {
       `  删除 ${removed.length} / 保留 ${kept.length}\n` +
       `  hooks: ${hooksAction}\n`,
   );
+  if (opts.dryRun && binDirExists) process.stdout.write(`  [dry-run] 删除 ${binDir}\n`);
   for (const rel of removed) process.stdout.write(`  - ${rel}\n`);
   printWarnings(warnings);
   return 0;
@@ -657,20 +945,54 @@ function status(opts) {
 
   const files = (state?.files ?? []).map((entry) => {
     const abs = resolveWithin(targets.root, entry.path);
-    const existing = readIfExists(abs);
+    const existing = readTemplateExisting(abs, isBinaryRel(entry.path));
     let stateName = "missing";
     if (existing !== null) {
-      stateName = contentHash(existing) === entry.sha256 ? "ok" : "modified";
+      stateName = hashContent(existing) === entry.sha256 ? "ok" : "modified";
     }
     return { path: entry.path, sha256: entry.sha256, state: stateName };
   });
 
+  // 二进制即使不在状态里（旧版状态、手工删过状态）也要单独报告：它决定 hook
+  // 绝对路径是否还指向一个真实可执行文件。
+  const binaryAbs = join(targets.root, ...bundledRel().split("/"));
+  const binaryExisting = readTemplateExisting(binaryAbs, true);
+  const binaryEntry = (state?.files ?? []).find((entry) => isBinaryRel(entry.path));
+  let binaryState = "missing";
+  if (binaryExisting !== null) {
+    binaryState = !binaryEntry
+      ? "present"
+      : hashContent(binaryExisting) === binaryEntry.sha256
+        ? "ok"
+        : "modified";
+  }
+  const binary = { path: binaryAbs, present: binaryExisting !== null, state: binaryState };
+
   const hooksAbs = join(targets.root, HOOKS_REL);
   const hooksRaw = readIfExists(hooksAbs);
+  let hooksCommand = null;
+  if (hooksRaw !== null) {
+    const parsed = parseHooksDoc(hooksRaw);
+    if (!parsed.error) {
+      outer: for (const groups of Object.values(parsed.doc.hooks ?? {})) {
+        if (!Array.isArray(groups)) continue;
+        for (const group of groups) {
+          if (!Array.isArray(group?.hooks)) continue;
+          for (const entry of group.hooks) {
+            if (isOursCommand(entry, targets.root)) {
+              hooksCommand = entry.command;
+              break outer;
+            }
+          }
+        }
+      }
+    }
+  }
   const hooks = {
     path: hooksAbs,
     present: hooksRaw !== null,
-    hook: hooksRaw !== null && hooksHaveOurHook(hooksRaw),
+    hook: hooksRaw !== null && hooksHaveOurHook(hooksRaw, targets.root),
+    command: hooksCommand,
   };
 
   const installed =
@@ -684,6 +1006,7 @@ function status(opts) {
     protocol: state?.protocol ?? null,
     version: state?.version ?? null,
     files,
+    binary,
     hooks,
   };
 
@@ -696,6 +1019,10 @@ function status(opts) {
   process.stdout.write(
     `scope: project\n项目根: ${targets.projectRoot}\n宿主根: ${targets.root}\n状态文件: ${targets.statePath}\n`,
   );
+  process.stdout.write(
+    `二进制: ${binary.present ? `${binary.path}（${binary.state}）` : "缺失（hook 回退 PATH）"}\n`,
+  );
+  process.stdout.write(`hook 命令: ${hooks.command ?? "未挂载"}\n`);
   if (!installed) {
     process.stdout.write(`状态: 未安装${state === null && error === null ? "（无状态文件）" : ""}\n`);
     printWarnings(warnings);

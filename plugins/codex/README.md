@@ -8,11 +8,20 @@ Codex 的 hooks 与 agents 都从项目内 `.codex/` 发现，所以本包**只�
 
 ## 安装
 
-在项目根执行：
-
 ```bash
-npx specrune-codex install
+npm i -g specrune-codex
+specrune-codex install
 ```
+
+插件自带平台二进制（`dependencies.specrune`），安装器会把它复制到
+`<项目>/.codex/specrune/bin/specrune[.exe]` 并把 `hooks.json` 里的本工具命令
+改写为该绝对路径（带引号）。用户不需要另外安装 CLI。
+
+不要用 `npx specrune-codex install` 常驻：npx 把包解到临时的 `_npx` 目录，
+退出即清；已落盘的 agents 与二进制不受影响，但 `status`、升级与再次安装都得
+重新下载。依赖缺失（例如全局安装时用了 `--omit=optional`）时安装器仍会落盘
+agents，但不复制二进制，hook 保留裸 `specrune codex-hook` 并回退 PATH，同时在
+stderr 告警。
 
 安装器写入：
 
@@ -20,9 +29,10 @@ npx specrune-codex install
 |---|---|---|
 | `agents/specrune-*.toml` | `<项目>/.codex/agents/` | implement / check / research 子代理 |
 | `hooks.json` | `<项目>/.codex/hooks.json` | 只合并本工具的 hook 组 |
+| `specrune/bin/specrune[.exe]` | `<项目>/.codex/specrune/bin/` | 插件自带的平台二进制（有依赖时） |
 
-`hooks.json` 是混合所有权文件，安装器只增删 `command` 为
-`specrune codex-hook` 的条目：
+`hooks.json` 是混合所有权文件，安装器只增删本工具的条目（裸命令，或
+`.codex/specrune/bin/` 下的绝对路径 + `codex-hook`）：
 
 ```json
 {
@@ -44,11 +54,10 @@ npx specrune-codex install
 ```
 
 用户自己的其它事件、分组与顶层键原样保留。同一事件里已经有本工具组且
-matcher 与模板一致时不重复追加；结构不可控或非法 JSON 时不动文件并告警。
-卸载只摘本工具的组，组里只剩我们的条目时删分组，事件数组空了删事件键，
-`hooks` 空了删 `hooks` 键；顶层 `description` 只在仍是模板原文时删除
-（合并/擦除语义沿自旧 CLI 的实现；Go 侧的 `mergeCodexHooks` /
-`CodexHooksUpdateTemplate` / `ScrubCodexHooks` 已随平台安装层删除）。
+matcher 与模板一致时只更新命令，不重复追加；升级（路径变化）也只会替换旧
+命令。结构不可控或非法 JSON 时不动文件并告警。卸载只摘本工具的条目，组里只剩
+我们的条目时删分组，事件数组空了删事件键，`hooks` 空了删 `hooks` 键，并删除
+`.codex/specrune/`；顶层 `description` 只在仍是模板原文时删除。
 
 状态写在 `<项目>/.specrune/.state/plugins/codex.json`，记录
 `{ protocol, version, files: [{ path, sha256 }] }`。`hooks.json` 不进

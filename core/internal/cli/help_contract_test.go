@@ -152,7 +152,8 @@ func TestInitHelpHasNoPlatformRegistry(t *testing.T) {
 		"specrune-dsh install",
 		"npm i -g specrune-claude",
 		"specrune-claude install",
-		"npx specrune-codex install",
+		"npm i -g specrune-codex",
+		"specrune-codex install",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("init help 未说明对应插件安装方式（缺 %s）", want)

@@ -158,8 +158,11 @@ api.npmjs.org）：`pi-subagents`（nicobailon，下称 NB）185,674、`@gotgene
 
 ### 范围与资产 {#codex-scope-assets}
 
-Codex 适配由独立 npm 包 `plugins/codex` 安装：`npx specrune-codex install` 只写项目级
-`.codex/hooks.json` 与 `.codex/agents/specrune-{implement,check,research}.toml`。
+Codex 适配由独立 npm 包 `plugins/codex` 安装：先 `npm i -g specrune-codex`，再在项目里
+执行 `specrune-codex install`，它写项目级 `.codex/hooks.json`、
+`.codex/agents/specrune-{implement,check,research}.toml` 与
+`.codex/specrune/bin/specrune[.exe]`（依赖里的平台二进制；解析不到时不复制该文件，
+hook 回退 PATH）。npx 只适合一次性试装。
 CLI 已不再识别 `init --codex` / `--platform codex`；旧 CLI 写下的 `specrune_*.toml`
 需用户按 `plugins/codex/README.md` 的手工删除指引清理（CLI 不再提供平台 legacy 检测）。
 技能继续只落共享根 `.agents/skills/`；Codex 原生发现该目录，不复制副本。
@@ -167,10 +170,13 @@ Codex 子代理继承当前模型与权限，不在模板里锁定模型或放�
 
 `hooks.json` 只注册 `SessionStart`、`UserPromptSubmit`、`SubagentStart`，调用同一
 `specrune codex-hook` 原生事件适配入口。它直接调用共享 Go 业务，不经
-Pi/OpenCode 的 `HookBridge → hook-serve` 帧协议，不另起业务子进程。Hook 命令从 PATH 寻找当前单二进制；安装结果须
+Pi/OpenCode 的 `HookBridge → hook-serve` 帧协议，不另起业务子进程。Hook 命令写成
+`"<项目>/.codex/specrune/bin/specrune[.exe]" codex-hook`（带引号，路径含空格仍可执行）；
+解析不到二进制时保留裸 `specrune codex-hook`，运行时从 PATH 寻找当前单二进制。安装结果须
 明确提示用户在 Codex `/hooks` 审阅并信任项目 Hook。Codex 的信任门禁由宿主
 执行，SpecRune 不代替用户修改信任状态。已有的 `hooks.json` 只增补自有 Hook，
-更新只替换自有 Hook、保留用户 Hook；卸载按命令粒度只擦除 `specrune codex-hook`，保留
+更新只替换自有 Hook、保留用户 Hook；卸载按命令粒度只擦除裸命令与
+`<项目>/.codex/specrune/bin/` 下的绝对命令，并删除 `.codex/specrune/`，保留
 同组用户 Hook 及其组属性；更新将自有命令移至当前模板组，避免重复注册。已有自有 Hook 即使安装时无需改写，也须记入清单；无法解析且未装入
 自有 Hook 的用户配置不认领，也不得通过 update 的哈希修复间接认领。安装幂等性按事件和模板 matcher 判定；缺少预期 matcher 时迁移自有命令，保留同组用户命令及属性，避免重复触发。
 已有 agent 文件跳过写入时，仅对已有清单记录或内容与当前模板一致的文件恢复登记；同名用户文件不认领。

@@ -237,7 +237,9 @@ init 只建平台无关的核心，不再识别平台旗标。需要宿主集成
   npm i -g specrune-claude
   specrune-claude install
     （插件自带 CLI 与平台二进制；npx 的临时目录会被清理，别用 npx 常驻）
-  npx specrune-codex install
+  npm i -g specrune-codex
+  specrune-codex install
+    （插件自带 CLI 与平台二进制；npx 的临时目录会被清理，别用 npx 常驻）
 
 目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .specrune/——否则在
 未初始化的子目录里执行会把脚手架写进祖先仓库。
