@@ -5,6 +5,8 @@ description: Understand and customize SpecRune — .specrune/ structure, workflo
 
 # specrune-meta
 
+> **项目门禁**：当前仓库根缺少 `.specrune/` 或存在 `.specrune-disabled` 时停止，不执行本技能的任何步骤。
+
 For projects where `specrune init` has been run: understand the local SpecRune
 architecture and its customization entry points well enough to modify generated
 files on request. The installed files are the extension surface; the SpecRune

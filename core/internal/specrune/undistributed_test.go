@@ -145,6 +145,12 @@ func TestPruneDoesNotKeepAppliedMigrationTargetKeys(t *testing.T) {
 	// 那样这条用例就测不到迁移豁免这一条了。
 	writeFile(t, filepath.Join(dir, ".agents/skills/specrune-meta/SKILL.md"), "skill")
 	writeFile(t, filepath.Join(dir, ".agents/skills/zzz/SKILL.md"), "orphan")
+	if err := SaveSkillsManifest(ProjectSkillsManifestPath(dir), &SkillsManifest{
+		Version: SkillsManifestVersion,
+		Scope:   SkillsScopeProject,
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	hashes := TemplateHashes{
 		".agents/skills/specrune-meta/SKILL.md": ComputeHash("skill"),
@@ -215,6 +221,7 @@ func TestRepoManifestHasNoUndistributedEntries(t *testing.T) {
 	}
 
 	got := collectUndistributed(repoRoot, hashes, UpdateTemplateSet(repoRoot), LoadUpdateSkipPaths(repoRoot))
+	got = withoutLegacySkillChanges(repoRoot, got)
 	if len(got) == 0 {
 		return
 	}

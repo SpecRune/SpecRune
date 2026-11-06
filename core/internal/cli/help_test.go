@@ -36,6 +36,7 @@ var helpGroups = []struct {
 	{"task", taskSubcommands, (*App).cmdTask},
 	{"mem", memSubcommands, (*App).cmdMem},
 	{"snapshot", snapshotSubcommands, (*App).cmdSnapshot},
+	{"skills", skillsSubcommands, (*App).cmdSkills},
 }
 
 // rootCommands 是根帮助必须覆盖的全部根命令名，人工对齐 cli.go Run 的分发
@@ -48,7 +49,7 @@ var rootCommands = []string{
 	"init", "context", "inject", "hook-serve", "hook-claude", "codex-hook", "packages", "specs",
 	"task", "session", "mem", "snapshot", "import",
 	"update", "uninstall", "ablate", "restore", "upgrade",
-	"platforms", "doctor", "dispatch", "workflow", "version", "help",
+	"platforms", "skills", "doctor", "dispatch", "workflow", "version", "help",
 }
 
 // rootSubcommandGroups 是根帮助必须以**前缀精确形态**（"session log" 而不是
@@ -71,6 +72,7 @@ var rootSubcommandGroups = []struct {
 	{"session", sessionSubcommandNames()},
 	{"mem", memSubcommands},
 	{"snapshot", snapshotSubcommands},
+	{"skills", skillsSubcommands},
 }
 
 // rootAliases 是根级别名 → 实际命令（req:cli-contract#root-help-contract）：别名未文档化，agent 就永远
@@ -298,6 +300,7 @@ var helpShortCircuit = []helpShortCircuitCase{
 	{name: "task", want: []string{"specrune task", "--slug", "--no-start"}},
 	{name: "mem", want: []string{"specrune mem", "--platform", "--include-children"}},
 	{name: "snapshot", want: []string{"specrune snapshot", "--repo", "--full"}},
+	{name: "skills", want: []string{"specrune skills", "--adapter", "--scope"}},
 	{name: "session", want: []string{"specrune session", "session record", "session log"}},
 	// 子命令级：令牌在子命令之后。前两条打各自的组帮助（taskHelp /
 	// sessionHelp），故 want 里断言的是组帮助的锚点而非子命令专有文案。

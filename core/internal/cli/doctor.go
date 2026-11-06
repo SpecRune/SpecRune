@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	"specrune/internal/specrune"
 )
@@ -15,10 +16,9 @@ func (a *App) cmdDoctor(args []string) error {
 		a.doctorHelp()
 		return nil
 	}
-	root, err := a.requireRepo(flags)
-	if err != nil {
-		return err
-	}
+	// doctor 本身是显式命令：即使 .specrune/ 不存在也要能回答「为什么这个
+	// 目录没有自动激活」，所以不走 requireRepo。
+	root := a.repoRoot(flags)
 	res, derr := specrune.Doctor(root, flags.boolFlag("fix"))
 	if derr != nil {
 		return derr
@@ -30,7 +30,7 @@ func (a *App) cmdDoctor(args []string) error {
 		code = 1
 	}
 	if flags.boolFlag("json") {
-		if err := a.printJSON(map[string]any{"ok": res.OK(), "installChannel": res.InstallChannel, "protocol": specrune.ProtocolVersion, "version": a.Version, "errors": res.Errors, "warnings": res.Warnings, "fixed": res.Fixed}); err != nil {
+		if err := a.printJSON(map[string]any{"ok": res.OK(), "disabled": res.Disabled, "disabledReason": res.DisabledReason, "installChannel": res.InstallChannel, "skillsScopes": res.SkillsScopes, "protocol": specrune.ProtocolVersion, "version": a.Version, "errors": res.Errors, "warnings": res.Warnings, "fixed": res.Fixed}); err != nil {
 			return err
 		}
 		if code != 0 {
@@ -40,6 +40,16 @@ func (a *App) cmdDoctor(args []string) error {
 	}
 	u := a.ui()
 	u.Printf("安装渠道: %s\n", res.InstallChannel)
+	if res.Disabled {
+		u.Println(u.WarnText("项目未激活: " + res.DisabledReason + "。"))
+		u.Println("  自动注入与宿主插件已禁用；显式 CLI 命令（task / context / session）不受影响。")
+		return nil
+	}
+	if len(res.SkillsScopes) > 0 {
+		u.Printf("技能 scope: %s\n", strings.Join(res.SkillsScopes, ", "))
+	} else {
+		u.Println("技能 scope: 未安装")
+	}
 	if code == 0 && len(res.Warnings) == 0 && len(res.Fixed) == 0 {
 		u.OK("", "校验通过")
 		return nil
@@ -79,9 +89,13 @@ func (a *App) doctorHelp() {
 校验全部活跃任务：implement/check 清单引用悬空、research 报告证据卡
 （状态三值/revision/来源悬空）。--fix 只往保守方向补：无卡报告自动加
 INCONCLUSIVE 卡（来源恒空，机器不编造）。archive/ 豁免。
+项目未激活时（缺 .specrune/ 或根目录存在 .specrune-disabled）只报告
+禁用状态与原因，不做任务/技能检查。
 另校验安装物：.agents/skills/*/SKILL.md frontmatter（name 正则、
 description 非空、未加引号 ': ' 冒号陷阱）与共享资产包漂移——
 挑剔 frontmatter 的宿主解析器会静默丢弃坏技能，doctor 一跑即知。
+报告受管技能 scope（global / project）与清单缺失/漂移；项目 .claude/skills
+或 .pi/skills 里残留的 specrune-spec-bootstrap 旧副本只告警，不自动删除。
 已安装 Codex 时，静态检查 .codex/hooks.json 的注册、matcher 模板漂移与
 当前 PATH 的 specrune；无 tasks 目录也检查。--fix 不修改 Codex 安装物。
 项目级旧宿主插件（OpenCode 的 .opencode/plugins/specrune.ts、Pi 的

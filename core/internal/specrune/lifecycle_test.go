@@ -230,12 +230,23 @@ func TestReinitDoesNotPolluteBaselineForEditedFile(t *testing.T) {
 	if _, err := InitProject(root, params); err != nil {
 		t.Fatal(err)
 	}
+	// init 不再装技能；这里显式模拟一次项目 scope 安装，建立技能模板基线。
+	rec := NewWriteRecorder()
+	if _, err := InstallSharedSkills(root, false, rec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InitializeHashes(root, InitializeHashesOptions{TrackedPaths: rec.Tracked()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeProject, Dir: root}); err != nil {
+		t.Fatal(err)
+	}
 	skill := assets.Skills()[0]
 	rel := SharedSkillDir + "/" + skill.Name + "/" + skill.Rel
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 	baseline := LoadHashes(root)[rel]
 	if baseline == "" {
-		t.Fatalf("首次 init 应记下 %s 的基线", rel)
+		t.Fatalf("显式安装技能后应记下 %s 的基线", rel)
 	}
 
 	const edited = "user edited agent"
@@ -256,7 +267,7 @@ func TestReinitDoesNotPolluteBaselineForEditedFile(t *testing.T) {
 	}
 
 	// update 侧分类必须落 Conflict（需要用户决定），而不是 auto-update。
-	changes, err := AnalyzeChanges(root, LoadHashes(root), UpdateTemplateSet(root), nil)
+	changes, err := AnalyzeChanges(root, MergeProjectSkillHashes(root, LoadHashes(root)), UpdateTemplateSet(root), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -503,6 +514,13 @@ func TestPruneOrphanManifestKeys(t *testing.T) {
 	dir := t.TempDir()
 	// 用真实的核心资产路径：共享技能属于当前分发集合。
 	writeFile(t, filepath.Join(dir, ".agents/skills/specrune-meta/SKILL.md"), "x")
+	// 技能只在项目 scope 清单存在时才算当前分发集合（init 不再装技能）。
+	if err := SaveSkillsManifest(ProjectSkillsManifestPath(dir), &SkillsManifest{
+		Version: SkillsManifestVersion,
+		Scope:   SkillsScopeProject,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	hashes := TemplateHashes{
 		".agents/skills/specrune-meta/SKILL.md": ComputeHash("x"),
 		".agents/skills/mine/SKILL.md":          "poisoned",

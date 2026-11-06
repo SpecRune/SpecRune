@@ -62,6 +62,10 @@ const (
 	FileWorkflowMD  = "workflow.md"
 	FileRepoIndex   = "index.md"
 
+	// FileProjectDisabled 是项目根目录下的本地禁用标记：存在即关闭本项目的
+	// 自动注入与宿主插件，删除即恢复。空文件即可。
+	FileProjectDisabled = ".specrune-disabled"
+
 	DirRuntime   = ".runtime"
 	DirSessions  = "sessions"
 	DirReports   = "reports"

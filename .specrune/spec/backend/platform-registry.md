@@ -12,10 +12,15 @@
 |---|---|
 | CLI（`core/`） | `.specrune/` 骨架、`.agents/skills`、workflow、任务/会话/记忆/规范、注入桥、`doctor`、`update`/`uninstall`/`prune`（仅核心资产） |
 | 运行时身份（仍在 CLI） | `DetectPlatform` / `ResolveSession` / `platformProjectEnv` / `platformFromContextKey`：从环境变量、shell 票据与可执行路径推断「当前运行在哪个宿主里」 |
-| 插件（`plugins/`） | 各宿主的运行时 glue、安装/卸载脚本、agent 定义、commands、设置合并；默认写宿主用户级目录，Codex 写项目级 `.codex/` |
+| 插件（`plugins/`） | 各宿主的运行时 glue、安装/卸载脚本、agent 定义、commands、设置合并；按 `--scope global|project` 写宿主全局目录或项目目录。Codex 插件只支持 project，DSH 插件只支持 global，纠正后必须打印实际 scope（技能 scope 独立于插件：Codex 技能可用 global） |
 
 **判据**：CLI 里出现具体平台名用于「安装/卸载/模板落位」就是越界；运行时身份表里的
 平台名（`PI_PROJECT_DIR` 等）不是安装逻辑，保留。
+
+插件的 `install` / `uninstall` / `status` 统一调用自带 CLI 的
+`specrune skills install|remove|status --adapter <adapter> --scope <实际 scope>`；
+技能正文与落点细节不归插件。project scope 前置要求目标目录已有 `.specrune/`；
+同一宿主的 global / project 互斥，重复安装默认拒绝并提示先卸载另一 scope。
 
 ---
 

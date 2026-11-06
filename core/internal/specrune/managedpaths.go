@@ -56,10 +56,17 @@ func UpdateTemplateSet(cwd string) map[string]string {
 	// 半新半旧文件，而那种文件解析出来的结果是错的。
 	out[DirWorkflow+"/"+FileWorkflowMD] = DefaultWorkflowMD()
 
-	// 核心共享资产：技能只落 `.agents/skills` 一处，与平台无关。update 无条件
-	// 纳管它们，不再依赖「哪个平台被装配」——平台安装层已迁到 plugins/。
-	for _, s := range assets.Skills() {
-		out[SharedSkillDir+"/"+s.Name+"/"+s.Rel] = s.Content
+	// 核心共享资产：技能只在项目 scope 的清单存在时才纳入 update。
+	//
+	// 新安装模型里技能由 `specrune skills install` 管理，init 不再落技能；
+	// 没有项目清单就说明这个项目没选择 project scope（可能用 global，或
+	// 仍是旧版 init 的遗留副本）。这时 update 不更新技能，也不凭空创建它们。
+	// scope=global 的技能由 skills install / 插件升级更新，update 永远不碰。
+	if manifest, exists, err := LoadSkillsManifest(ProjectSkillsManifestPath(cwd)); err == nil &&
+		exists && manifest.Scope == SkillsScopeProject {
+		for _, s := range assets.Skills() {
+			out[SharedSkillDir+"/"+s.Name+"/"+s.Rel] = s.Content
+		}
 	}
 	return out
 }

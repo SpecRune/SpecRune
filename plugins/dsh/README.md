@@ -18,6 +18,36 @@ specrune-dsh install
 
 `DSH_HOME` / `DSH_PROFILE` 可覆盖落位；`--home` / `--profile` / `--dry-run` / `--force` 见 `specrune-dsh install --help`。
 
+### 安装模式与五宿主矩阵
+
+同一宿主在同一台机器上只能选一种模式：两处同时启用会每轮重复注入，技能也会在两处同名出现。`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**；技能 `--scope` 由 `specrune skills` 单独决定（Codex 的技能可用 global，只有插件必须 project；DSH 技能与插件都只有 global）。
+
+| 适配器 | npm 包 | global | project |
+|---|---|---|---|
+| `opencode` | `specrune-opencode` | ✓ | ✓ |
+| `pi` | `specrune-pi` | ✓ | ✓ |
+| `claude` | `specrune-claude` | ✓ | ✓ |
+| `codex` | `specrune-codex` | —（自动纠正为 project） | ✓ |
+| `dsh` | `specrune-dsh-host` | ✓ | —（自动纠正为 global） |
+
+本适配器是 `dsh`，**只支持 global**：集成装在机器级 `~/.dsh/`，传
+`--scope project` 会被纠正为 global 并打印提示。global 模式下项目里只有
+`.specrune/`；技能落 `~/.agents/skills/` 并链接到 `<DSH_HOME>/skills/`。
+
+Windows 完整示例（PowerShell）：
+
+```powershell
+npm i -g specrune
+npm i -g specrune-dsh-host
+specrune init --developer "你的名字"
+specrune-dsh install   # 只能 global；等价于 --scope global
+```
+
+技能由 CLI 统一安装：`specrune skills install --adapter dsh --scope global`；
+`specrune skills migrate --scope global` 可把项目技能收拢到全局。项目根放
+`.specrune-disabled` 可禁用该项目的自动注入；DSH 没有 explicit-only 等价机制，
+`specrune-setup` 靠正文首行规则约束（技能仍可能出现在列表里，已知边界）。
+
 ## 卸载
 
 ```bash

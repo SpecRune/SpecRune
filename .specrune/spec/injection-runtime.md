@@ -21,7 +21,7 @@
 
 ### 非目标 {#bootstrap-instruction-non-goals}
 
-不改 init 的 spec 铺设集合与 req:scope#what-is-in-scope 的用户领地判据；不改 `specrune-spec-bootstrap`
+不改 init 的 spec 铺设集合与 req:scope#what-is-in-scope 的用户领地判据；不改 `specrune-setup`
 技能内容（其规则已覆盖，prd 的 Step 0 仍指向它）；join 任务 prd 不涉及填规范，
 不加此指令。
 

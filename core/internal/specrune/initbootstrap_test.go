@@ -342,9 +342,12 @@ func TestBootstrapTaskScopesToProjectType(t *testing.T) {
 }
 
 // TestBootstrapPRDNamesSkillEntry 锁住「明确给出填写入口」的链路要求：
-// 引导任务的 prd 必须指向 specrune-spec-bootstrap 技能这个程序化入口，
+// 引导任务的 prd 必须指向 specrune-setup 技能这个程序化入口，
 // 否则执行任务的 AI 只能靠对话式逐文件问答，容易跑完就归档而规范
 // 还是占位（todo #4 的原始症状）。
+//
+// setup 是 explicit-only 技能：prd 只能请开发者自己显式运行，不能写成
+// 执行任务的 AI 直接调用——Claude / Codex 会拒绝自动调用，模型只能干等。
 func TestBootstrapPRDNamesSkillEntry(t *testing.T) {
 	root := t.TempDir()
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
@@ -354,8 +357,15 @@ func TestBootstrapPRDNamesSkillEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(prd), "specrune-spec-bootstrap") {
-		t.Fatal("引导任务 prd 未指明 specrune-spec-bootstrap 技能入口")
+	text := string(prd)
+	if !strings.Contains(text, "specrune-setup") {
+		t.Fatal("引导任务 prd 未指明 specrune-setup 技能入口")
+	}
+	if !strings.Contains(text, "run it explicitly") {
+		t.Error("引导任务 prd 必须请开发者显式运行 specrune-setup（explicit-only 技能不能由 AI 自动调用）")
+	}
+	if strings.Contains(text, "invoke it and let it drive") {
+		t.Error("引导任务 prd 仍在指示 AI 自动调用 specrune-setup")
 	}
 }
 

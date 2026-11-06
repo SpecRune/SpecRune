@@ -24,6 +24,23 @@ test("扩展、代理与 prompts 都在包里", () => {
   assert.match(extension, /SpecRune — Pi Agent 扩展/);
   assert.match(extension, /specrune_subagent/);
 
+  // 项目级禁用：扩展入口必须先判断、再注册任何 hook。静态断言防接线回退；
+  // 会话内的 session_start / before_agent_start 仍按各自 cwd 复查标记。
+  assert.match(extension, /\.specrune-disabled/);
+  const guardAt = extension.indexOf("if (projectDisabled(resolveRoot())) return;");
+  const firstHookAt = extension.indexOf('pi.on?.("session_start"');
+  assert.ok(guardAt > 0, "扩展入口缺项目级禁用短路");
+  assert.ok(firstHookAt > guardAt, "禁用判断必须早于任何 hook 注册");
+
+  // 会话中途放上标记也必须停注：before_agent_start 每轮复查，且必须早于
+  // 第一次 spawn 注入桥（fetchContext）。
+  const beforeAt = extension.indexOf('pi.on?.("before_agent_start"');
+  const beforeCheckAt = extension.indexOf("if (projectDisabled(root)) return undefined;", beforeAt);
+  const fetchAt = extension.indexOf('fetchContext(root, key, "stable")', beforeAt);
+  assert.ok(beforeAt > 0, "找不到 before_agent_start");
+  assert.ok(beforeCheckAt > beforeAt, "before_agent_start 缺每轮禁用复查");
+  assert.ok(fetchAt > beforeCheckAt, "每轮禁用复查必须早于 spawn 注入桥");
+
   const agents = readdirSync(join(PKG_ROOT, "agents")).filter((n) => n.endsWith(".md"));
   assert.deepEqual(agents.sort(), [
     "specrune-check.md",

@@ -5,6 +5,8 @@ description: Open the offline dashboard for `.specrune/` — contract blocks and
 
 # specrune-board
 
+> **项目门禁**：当前仓库根缺少 `.specrune/` 或存在 `.specrune-disabled` 时停止，不执行本技能的任何步骤。
+
 A single static HTML file that renders what SpecRune has already written to
 disk. No server, no build step, no external scripts: open the file and hand it
 a repository. It is strictly **read-only** — it never writes to the repository,

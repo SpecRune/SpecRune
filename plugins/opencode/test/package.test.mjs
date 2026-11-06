@@ -24,6 +24,35 @@ test("插件源与宿主资产都在包里", () => {
   assert.match(plugin, /export default \{/);
   assert.match(plugin, /id: "specrune"/);
 
+  // 项目级禁用：setup 必须在注册任何 hook 之前短路，且判据同时覆盖
+  // 「没有 .specrune/」与「存在 .specrune-disabled」。静态断言防的是接线回退——
+  // 行为验证在 Go 侧 hook 与各宿主手工/集成测试里。
+  assert.match(plugin, /\.specrune-disabled/);
+  const guardAt = plugin.indexOf("if (projectDisabled(resolveRepoRoot(baseDir))) return;");
+  const firstHookAt = plugin.indexOf('ctx.session.hook("prompt"');
+  assert.ok(guardAt > 0, "setup 缺项目级禁用短路");
+  assert.ok(firstHookAt > guardAt, "禁用判断必须早于任何 hook 注册");
+
+  // 会话中途放上标记也必须停注：setup 短路之外，逐轮注入入口要再查一次，
+  // 且必须早于 spawn 注入桥。
+  const injectAt = plugin.indexOf("async function injectContext(");
+  const injectCheckAt = plugin.indexOf("if (projectDisabled(repoRoot))", injectAt);
+  const bridgeAt = plugin.indexOf('client.call<SessionCtxResult>("session.context"', injectAt);
+  assert.ok(injectAt > 0, "找不到 injectContext");
+  assert.ok(injectCheckAt > injectAt, "injectContext 缺每轮禁用复查");
+  assert.ok(bridgeAt > injectCheckAt, "每轮禁用复查必须早于 spawn 注入桥");
+
+  // 工具钩子：中途禁用后不能再写 stderr 审计；但票据必须继续写，
+  // 否则显式 task / session 命令会失去会话身份。
+  const toolHookAt = plugin.indexOf('ctx.tool.hook("execute.before"');
+  assert.ok(toolHookAt > 0, "找不到 execute.before 钩子");
+  const auditGuardAt = plugin.indexOf("if (!projectDisabled(root)) auditToolCall(ev);", toolHookAt);
+  assert.ok(auditGuardAt > toolHookAt, "execute.before 的审计缺禁用复查");
+  assert.ok(
+    plugin.indexOf("writeShellTicket(ev, root);", toolHookAt) > auditGuardAt,
+    "禁用时仍必须写 shell 票据，显式 CLI 命令不能失去会话身份",
+  );
+
   const agents = readdirSync(join(PKG_ROOT, "agents")).filter((n) => n.endsWith(".md"));
   assert.deepEqual(agents.sort(), [
     "specrune-check.md",

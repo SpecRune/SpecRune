@@ -76,6 +76,48 @@ func TestCodexHookRejectsMissingIdentityAndOtherAgents(t *testing.T) {
 	}
 }
 
+// TestCodexHookProjectDisabled 覆盖项目级禁用：没有 .specrune/ 或存在
+// .specrune-disabled 时完全静默，删除标记后恢复注入。
+func TestCodexHookProjectDisabled(t *testing.T) {
+	app, root := newInitApp(t)
+	invoke := func() string {
+		t.Helper()
+		var out, errOut strings.Builder
+		app.Stdout, app.Stderr = &out, &errOut
+		app.Stdin = strings.NewReader(`{"hook_event_name":"SessionStart","session_id":"session-a"}`)
+		if err := app.cmdCodexHook(nil); err != nil {
+			t.Fatalf("hook 必须恒静默成功: %v", err)
+		}
+		if errOut.Len() != 0 {
+			t.Fatalf("禁用/非项目时 stderr 必须为空，got %q", errOut.String())
+		}
+		return out.String()
+	}
+
+	// 未初始化：没有 .specrune/。
+	if got := invoke(); got != "" {
+		t.Fatalf("非项目必须静默，got %q", got)
+	}
+
+	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(root, specrune.FileProjectDisabled)
+	if err := os.WriteFile(marker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := invoke(); got != "" {
+		t.Fatalf("禁用项目必须静默，got %q", got)
+	}
+
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if got := invoke(); got == "" {
+		t.Fatal("删除标记后 SessionStart 应恢复注入")
+	}
+}
+
 func TestCodexHookReportsCompileFailureWithoutBlocking(t *testing.T) {
 	for _, role := range []string{"implement", "check", "research"} {
 		t.Run(role, func(t *testing.T) {

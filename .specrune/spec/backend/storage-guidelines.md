@@ -156,9 +156,10 @@ unlink 才第一次被碰到。
   跨进程、跨版本的数据文件。拿一个活不过一次调用的来源判定长期记录的归属，判据会在最需要它的
   那一刻是空的。
 - **平台安装面已删除（P5）。** `BuildStructuredFileSpecs` / `mixedOwnershipMerge` 随平台
-  注册表一起下线；`UpdateTemplateSet` 现在只含 `.specrune/` 与 `.agents/skills` 的纯模板
-  文件，没有「目标 = merge(当前磁盘)」这一档。宿主 settings / hooks 的键级合并归
-  `plugins/<host>` 的安装器，见 req:backend/platform-registry#removed-install-layer。
+  注册表一起下线；`UpdateTemplateSet` 现在只含 `.specrune/` 与（项目技能清单存在且
+  `scope=project` 时的）`.agents/skills` 纯模板文件，没有「目标 = merge(当前磁盘)」这一档。
+  宿主 settings / hooks 的键级合并归 `plugins/<host>` 的安装器，见
+  req:backend/platform-registry#removed-install-layer。
 
 #### 递归扫描保留，判据补在别处
 
@@ -286,7 +287,8 @@ unlink 授权），**对 update / 装配判定是危险信号**（会被读成�
 ## 已退役：平台装配判定的双依据 {#platform-detection}
 
 P5 之后 CLI 不再判定「哪些平台已装配」——平台安装层整体迁到 `plugins/`，`update` 的
-模板集合无条件包含 `.specrune/` 与 `.agents/skills`，不再按平台收窄或补齐。
+模板集合包含 `.specrune/` 与项目技能清单存在且 `scope=project` 时的 `.agents/skills`，
+不再按平台收窄或补齐。
 `ConfiguredPlatforms` / `InstalledMarker` / `PlatformShared` 与各 adapter 的标记实现
 一并删除（req:backend/platform-registry#removed-install-layer）。
 

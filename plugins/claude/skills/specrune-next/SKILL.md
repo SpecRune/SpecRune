@@ -4,6 +4,8 @@ description: Bootstrap or resume a SpecRune session — load context, route the 
 ---
 # Next Step
 
+No `.specrune/` at the repository root? Tell the user to run `specrune-setup` explicitly; do not run this skill without a project, and do not invoke setup yourself.
+
 Bootstrap a session (no task bound) or pick up the bound task at the right step
 of `.specrune/workflow.md` instead of re-deriving the flow.
 

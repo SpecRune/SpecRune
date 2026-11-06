@@ -564,6 +564,20 @@ function resolveRepoRoot(baseDir: string): string {
   }
 }
 
+// projectDisabled 判定项目是否应完全跳过自动注入。
+//
+// 判据与 Go 侧 specrune.ProjectDisabled 一致：没有 `.specrune/`（非项目）或
+// 根目录存在 `.specrune-disabled`（显式禁用）。标记只影响自动注入与宿主插件；
+// 显式 CLI 命令（task / context / session）由用户主动调用，不受影响。
+function projectDisabled(root: string): boolean {
+  try {
+    if (!statSync(path.join(root, ".specrune")).isDirectory()) return true;
+  } catch {
+    return true;
+  }
+  return existsSync(path.join(root, ".specrune-disabled"));
+}
+
 // warnOnceBridgeDown 一轮会话里只告警一次，不刷屏。
 //
 // 降级必须留日志（req:architecture#daemon-lifecycle-retired / req:architecture#bridge-degradation-contract）：
@@ -591,6 +605,11 @@ async function injectContext(
   repoRoot: string,
   sessionApi?: HostSessionApi,
 ): Promise<void> {
+  // 会话中途才放上禁用标记时也要停下；setup 时已禁用的项目根本不会注册到这里。
+  if (projectDisabled(repoRoot)) {
+    debug("项目已禁用（缺少 .specrune/ 或存在 .specrune-disabled），跳过注入");
+    return;
+  }
   try {
     const params = { repoRoot, contextKey: `opencode_${ev.sessionID}`, platform: "opencode" };
     // 一次 session.context(mode=split) 拿两段，不分两次调：BuildSessionContext 每次都要跑
@@ -717,7 +736,10 @@ function writeShellTicket(ev: ToolEvent, repoRoot: string): void {
     if (!input?.command) return;
     const subs = parseTicketCommands(input.command);
     if (subs.length === 0) return; // 没有会话敏感的命令就不需要桥接
-    // 非 SpecRune 仓库不落任何文件：不能因为装了 OpenCode 就在每个项目里制造 .specrune/。
+    // 只看 `.specrune/` 是否存在：票据服务于显式 CLI 命令（task / session），
+    // 项目被禁用时这些命令仍然可用，因此不能因为 `.specrune-disabled` 就
+    // 掐断它们的会话身份。也不能因为没有 `.specrune/` 就在每个项目里凭空
+    // 制造一个（禁用项目本身已有 `.specrune/`，不受影响）。
     if (!existsSync(path.join(repoRoot, ".specrune"))) return;
     const dir = path.join(repoRoot, ".specrune", ".runtime", "shell-tickets");
     mkdirSync(dir, { recursive: true });
@@ -768,6 +790,10 @@ const setup = async (ctx: {
   tool: { hook: (name: string, handler: (ev: any) => Promise<void>) => void };
 }) => {
   const baseDir = ctx.location?.directory || process.cwd();
+  // 项目级禁用：没有 .specrune/ 或根目录存在 .specrune-disabled 时完全不注册
+  // SpecRune hook。必须在任何 hook 注册之前返回——否则「不激活」只是不注入，
+  // 宿主里仍留着 prompt/工具审计钩子。
+  if (projectDisabled(resolveRepoRoot(baseDir))) return;
   const repoRoot = () => resolveRepoRoot(baseDir);
 
   // 只剩 prompt 暂存：注入桥无常驻实例、协议只有一种形状，没有握手要协商的余地。
@@ -780,8 +806,12 @@ const setup = async (ctx: {
   });
 
   ctx.tool.hook("execute.before", async (ev: ToolEvent) => {
-    auditToolCall(ev);
-    writeShellTicket(ev, repoRoot());
+    const root = repoRoot();
+    // 会话中途放上标记时 hook 无法注销，但审计（stderr）必须停下。票据仍要写：
+    // task / session 这类显式 CLI 命令不因禁用而失效，OpenCode 的会话身份
+    // 只靠这张票据传递。
+    if (!projectDisabled(root)) auditToolCall(ev);
+    writeShellTicket(ev, root);
   });
 };
 

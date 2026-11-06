@@ -117,15 +117,50 @@ func TestHookClaudeEmptySessionID(t *testing.T) {
 	}
 }
 
-// TestHookClaudeNotARepo 校验非 SpecRune 目录：静默降级不注入。
+// TestHookClaudeNotARepo 校验非 SpecRune 目录：静默返回，连 stderr 都不写。
+//
+// 非项目不是「降级」：它是「这个项目不用 SpecRune」的正常状态，往 stderr 写
+// 告警会让每个非项目目录都刷一条噪音。
 func TestHookClaudeNotARepo(t *testing.T) {
-	app, out, _ := newHookClaudeApp(t,
-		`{"session_id":"abc","cwd":"`+t.TempDir()+`","hook_event_name":"SessionStart"}`, nil)
+	app, out, errOut := newHookClaudeApp(t,
+		hookEvent(t, map[string]any{"session_id": "abc", "cwd": t.TempDir(), "hook_event_name": "SessionStart"}), nil)
 	if err := app.cmdHookClaude(nil); err != nil {
 		t.Fatal(err)
 	}
 	if out.Len() != 0 {
 		t.Errorf("非 SpecRune 目录 stdout 必须为空，got: %q", out.String())
+	}
+	if errOut.Len() != 0 {
+		t.Errorf("非 SpecRune 目录 stderr 必须为空，got: %q", errOut.String())
+	}
+}
+
+// TestHookClaudeProjectDisabled 覆盖 .specrune-disabled 标记与删除恢复：
+// 标记存在时完全静默；删除后同一路径恢复注入。
+func TestHookClaudeProjectDisabled(t *testing.T) {
+	root := newHookClaudeRepo(t)
+	event := hookEvent(t, map[string]any{"session_id": "abc-123", "cwd": root, "hook_event_name": "SessionStart"})
+	marker := filepath.Join(root, specrune.FileProjectDisabled)
+	if err := os.WriteFile(marker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app, out, errOut := newHookClaudeApp(t, event, nil)
+	if err := app.cmdHookClaude(nil); err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() != 0 || errOut.Len() != 0 {
+		t.Fatalf("禁用项目必须完全静默，stdout=%q stderr=%q", out.String(), errOut.String())
+	}
+
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	app2, out2, _ := newHookClaudeApp(t, event, nil)
+	if err := app2.cmdHookClaude(nil); err != nil {
+		t.Fatal(err)
+	}
+	if out2.Len() == 0 {
+		t.Fatal("删除标记后 SessionStart 应恢复稳定上下文注入")
 	}
 }
 

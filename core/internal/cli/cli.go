@@ -152,6 +152,8 @@ func (a *App) Run(args []string) int {
 		err = a.cmdRestore(rest)
 	case "platforms":
 		err = a.cmdPlatforms(rest)
+	case "skills":
+		err = a.cmdSkills(rest)
 	case "doctor":
 		err = a.cmdDoctor(rest)
 	case "dispatch":
@@ -213,13 +215,33 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
 
 项目:
   init [--developer N] [--type T] [--package NAME=PATH]
-                           在当前目录建立 .specrune/ 与 .agents/skills
-                            --type: backend | frontend | fullstack，
-                            留空按磁盘线索探测（探测不出按 fullstack）
-                            平台适配已迁到独立 npm 包，init 不再装宿主文件；
-                            需要时运行 npx specrune-<host> install
-                            对已初始化项目重跑时会弹菜单（重设开发者身份 /
-                            完整重初始化）
+                           在当前目录建立 .specrune/
+                           --type: backend | frontend | fullstack，
+                           留空按磁盘线索探测（探测不出按 fullstack）
+                           平台适配已迁到独立 npm 包，init 不再装宿主文件；
+                           用 npm i -g specrune-opencode && specrune-opencode install
+                           （pi / claude / codex / dsh-host 同理）
+                           对已初始化项目重跑时会弹菜单（重设开发者身份 /
+                           完整重初始化）
+  安装模式（同一宿主二选一，避免每轮重复注入）:
+    global（默认）  技能落 ~/.agents/skills；项目里只有 .specrune/
+    project         技能落 <项目>/.agents/skills；插件与技能都在项目内
+    插件安装: opencode/pi/claude 支持两种；codex 仅 project；dsh 仅 global
+    （技能 scope 另算：除 dsh 仅 global 外都支持两种，codex 技能可全局共享）
+    <adapter> 是宿主适配器（opencode/pi/claude/codex/dsh），不是 OS
+    Windows: npm i --global specrune-opencode 后跑 specrune-opencode install --scope project
+    （specrune-windows-* 是平台二进制包，不是安装器）
+  skills install --adapter <adapter> [--scope global|project]
+                 [--dir <路径>] [--dry-run] [--force] [--json]
+                           安装跨宿主共享技能（全局默认 ~/.agents/skills）
+  skills remove --adapter <adapter> [--scope global|project] [--json]
+                           移除该 adapter 的受管技能
+  skills status --adapter <adapter> [--scope global|project] [--json]
+                           报告技能清单、额外落点与漂移
+  skills migrate --scope global|project [--dir <路径>] [--dry-run] [--force] [--json]
+                           把技能整份清单从一个 scope 搬到另一个（先写后删）
+                           .specrune-disabled 存在时宿主不自动激活该项目；
+                           specrune-setup 只能由用户显式调用
   context [--mode MODE]    输出会话上下文（default / current / stable / volatile / split /
                              record / packages / phase；default 缺省）
                              stable/volatile/split 是逐轮注入真正使用的三个

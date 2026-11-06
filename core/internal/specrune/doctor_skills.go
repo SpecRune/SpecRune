@@ -79,51 +79,250 @@ func unquotedColonTrap(description string) bool {
 	return !strings.HasPrefix(description, `"`) && !strings.HasPrefix(description, `'`)
 }
 
-// doctorInstalledSkills 校验项目内 `.agents/skills/*/SKILL.md`。目录不存在时
-// 静默跳过：`.agents` 可能早于本工具存在，也可能是 `none` 平台初始化的
-// 合法空缺——非 SpecRune 管辖面不制造噪音。
+// doctorInstalledSkills 校验技能安装物：项目 / 全局两个 scope 的共享根
+// frontmatter、清单文件完整性、额外落点的链接/副本状态，以及同一技能多处安装。
+//
+// 没有清单、也没有项目 .agents/skills 时静默跳过：非 SpecRune 管辖面不制造噪音。
 func doctorInstalledSkills(repoRoot string, res *DoctorResult) {
-	skillsDir := filepath.Join(repoRoot, filepath.FromSlash(SharedSkillDir))
+	projectSkillsDir := filepath.Join(repoRoot, filepath.FromSlash(SharedSkillDir))
+	doctorSkillFrontmatters(projectSkillsDir, SharedSkillDir, res)
+
+	projectManifestPath := ProjectSkillsManifestPath(repoRoot)
+	projectManifest, projectOK, projectErr := LoadSkillsManifest(projectManifestPath)
+	if projectErr != nil {
+		res.Errors = append(res.Errors, fmt.Sprintf("%s: 读取失败: %v", manifestDisplayPath(repoRoot, projectManifestPath), projectErr))
+	} else if projectOK {
+		if len(projectManifest.Files) > 0 {
+			res.SkillsScopes = append(res.SkillsScopes, SkillsScopeProject)
+		}
+		doctorSkillsManifest(repoRoot, projectManifest, SharedSkillDir, res)
+	}
+
+	globalRoot, gerr := skillsGlobalRoot()
+	var globalManifest *SkillsManifest
+	if gerr == nil {
+		globalManifestPath := filepath.Join(globalRoot, GlobalSkillsManifestName)
+		manifest, ok, merr := LoadSkillsManifest(globalManifestPath)
+		if merr != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: 读取失败: %v", manifestDisplayPath(repoRoot, globalManifestPath), merr))
+		} else if ok {
+			globalManifest = manifest
+			if len(manifest.Files) > 0 {
+				res.SkillsScopes = append(res.SkillsScopes, SkillsScopeGlobal)
+			}
+			doctorSkillsManifest(globalRoot, manifest, "", res)
+			// 全局共享根的 frontmatter 同样决定宿主能否发现技能；只校验清单认领的
+			// 技能名，避免把用户放在 ~/.agents/skills 里的自有技能也算进来。
+			// 用绝对路径作前缀，doctor 输出能直接区分全局与项目文件。
+			auth := skillFrontmatterAuthorities()
+			globalPrefix := skillRelPrefix(globalRoot)
+			for _, name := range manifestSkillNames(manifest, "") {
+				doctorSkillFrontmatter(globalRoot, globalPrefix, name, auth, res)
+			}
+		}
+	}
+
+	res.Warnings = append(res.Warnings, duplicateSkillsWarning(repoRoot)...)
+	doctorPrivateSkillRoots(projectManifest, globalManifest, res)
+	doctorLegacyBootstrapCopies(repoRoot, res)
+}
+
+// doctorLegacyBootstrapCopies 报告旧技能副本 specrune-spec-bootstrap。
+//
+// 旧版 init 会把它写进项目 `.claude/skills` 与 `.pi/skills`；技能已更名为
+// specrune-setup。这些目录不归当前清单管理，只能告警，不能自动删——同名目录
+// 可能是用户自己保留的定制副本。
+func doctorLegacyBootstrapCopies(repoRoot string, res *DoctorResult) {
+	roots := []string{
+		filepath.Join(repoRoot, ".claude", "skills"),
+		filepath.Join(repoRoot, ".pi", "skills"),
+	}
+	for _, root := range roots {
+		target := filepath.Join(root, "specrune-spec-bootstrap")
+		info, err := lstatIfPresent(target)
+		if err != nil || info == nil {
+			continue
+		}
+		res.Warnings = append(res.Warnings,
+			fmt.Sprintf("%s: 旧技能副本（已更名为 specrune-setup；不自动删除，确认不再需要后手工清理）",
+				filepath.ToSlash(target)))
+	}
+}
+
+// doctorSkillFrontmatters 校验 skillsDir/*/SKILL.md 的宿主发现契约面。
+func doctorSkillFrontmatters(skillsDir, relPrefix string, res *DoctorResult) {
 	entries, err := os.ReadDir(skillsDir)
 	if err != nil {
 		return
 	}
-	// 权威源：内嵌共享资产。漂移只比 name/description 两行（宿主发现契约面，
-	// 进目录 catalog）；正文差异是合法本地定制，不报。
+	auth := skillFrontmatterAuthorities()
+	prefix := skillRelPrefix(relPrefix)
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		doctorSkillFrontmatter(skillsDir, prefix, e.Name(), auth, res)
+	}
+}
+
+// doctorSkillFrontmatter 校验单个技能目录的 SKILL.md。
+func doctorSkillFrontmatter(skillsDir, prefix, name string, auth map[string]skillFrontmatter, res *DoctorResult) {
+	rel := prefix + name + "/SKILL.md"
+	raw, rerr := os.ReadFile(filepath.Join(skillsDir, name, "SKILL.md"))
+	if rerr != nil {
+		res.Errors = append(res.Errors, rel+": 缺失或不可读（宿主按目录发现技能，无 SKILL.md 即整技能不可见）")
+		return
+	}
+	fm := parseSkillFrontmatter(string(raw))
+	if !fm.has {
+		res.Errors = append(res.Errors, rel+": 缺 frontmatter（需要 `---` 包裹且含 name/description）")
+		return
+	}
+	if !skillNamePattern.MatchString(fm.name) {
+		res.Errors = append(res.Errors, fmt.Sprintf("%s: name %q 不匹配 ^[a-z0-9]+(?:-[a-z0-9]+)*$", rel, fm.name))
+	}
+	if strings.TrimSpace(fm.description) == "" {
+		res.Errors = append(res.Errors, rel+": description 缺失或为空")
+	}
+	if unquotedColonTrap(fm.description) {
+		res.Errors = append(res.Errors, rel+": description 含未加引号的 \": \"——宿主极简解析会静默丢弃整个技能；改写措辞避开冒号，或给整个值加引号（description: \"…: …\"）")
+	}
+	if a, ok := auth[name]; ok {
+		if a.name != fm.name || a.description != fm.description {
+			res.Warnings = append(res.Warnings, rel+": name/description 与共享资产权威源漂移（正文可本地定制，两键属宿主发现契约面；如非有意定制可从 "+filepath.ToSlash(filepath.Join(prefix, name))+"/ 对照 core/internal/specrune/assets/skills/"+name+"/SKILL.md 校正）")
+		}
+	}
+}
+
+func skillRelPrefix(relPrefix string) string {
+	prefix := strings.TrimSuffix(filepath.ToSlash(relPrefix), "/")
+	if prefix != "" {
+		prefix += "/"
+	}
+	return prefix
+}
+
+func skillFrontmatterAuthorities() map[string]skillFrontmatter {
 	auth := map[string]skillFrontmatter{}
 	for _, s := range assets.Skills() {
 		if s.Rel == "SKILL.md" {
 			auth[s.Name] = parseSkillFrontmatter(s.Content)
 		}
 	}
-	for _, e := range entries {
-		if !e.IsDir() {
+	return auth
+}
+
+// doctorSkillsManifest 校验一份技能清单的文件与额外落点。
+//
+// baseDir 是清单相对路径的基准：项目清单相对项目根，全局清单相对共享根。
+// relPrefix 用来从清单键里取技能名（项目键带 .agents/skills 前缀）。
+func doctorSkillsManifest(baseDir string, manifest *SkillsManifest, relPrefix string, res *DoctorResult) {
+	for _, f := range manifest.Files {
+		if err := ValidateManagedRelativePath(f.Path); err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", f.Path, err))
 			continue
 		}
-		rel := SharedSkillDir + "/" + e.Name() + "/SKILL.md"
-		raw, rerr := os.ReadFile(filepath.Join(skillsDir, e.Name(), "SKILL.md"))
+		if relPrefix != "" && !strings.HasPrefix(f.Path, SharedSkillDir+"/") {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: 技能清单键不在 %s/ 下", f.Path, SharedSkillDir))
+			continue
+		}
+		abs := filepath.Join(baseDir, filepath.FromSlash(f.Path))
+		info, err := lstatIfPresent(abs)
+		if err != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: 读取失败: %v", f.Path, err))
+			continue
+		}
+		if info == nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: 技能清单里的文件缺失", f.Path))
+			continue
+		}
+		if info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: 不是普通技能文件（目录或链接）", f.Path))
+			continue
+		}
+		raw, rerr := os.ReadFile(abs)
 		if rerr != nil {
-			res.Errors = append(res.Errors, rel+": 缺失或不可读（宿主按目录发现技能，无 SKILL.md 即整技能不可见）")
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: 读取失败: %v", f.Path, rerr))
 			continue
 		}
-		fm := parseSkillFrontmatter(string(raw))
-		if !fm.has {
-			res.Errors = append(res.Errors, rel+": 缺 frontmatter（需要 `---` 包裹且含 name/description）")
-			continue
+		if ComputeHash(string(raw)) != f.SHA256 {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("%s: 副本哈希漂移（用户改动或版本不一致）", f.Path))
 		}
-		if !skillNamePattern.MatchString(fm.name) {
-			res.Errors = append(res.Errors, fmt.Sprintf("%s: name %q 不匹配 ^[a-z0-9]+(?:-[a-z0-9]+)*$", rel, fm.name))
-		}
-		if strings.TrimSpace(fm.description) == "" {
-			res.Errors = append(res.Errors, rel+": description 缺失或为空")
-		}
-		if unquotedColonTrap(fm.description) {
-			res.Errors = append(res.Errors, rel+": description 含未加引号的 \": \"——宿主极简解析会静默丢弃整个技能；改写措辞避开冒号，或给整个值加引号（description: \"…: …\"）")
-		}
-		if a, ok := auth[e.Name()]; ok {
-			if a.name != fm.name || a.description != fm.description {
-				res.Warnings = append(res.Warnings, rel+": name/description 与共享资产权威源漂移（正文可本地定制，两键属宿主发现契约面；如非有意定制可从 "+SharedSkillDir+"/"+e.Name()+"/ 对照 core/internal/specrune/assets/skills/"+e.Name()+"/SKILL.md 校正）")
+	}
+
+	names := manifestSkillNames(manifest, relPrefix)
+	for _, extra := range manifest.Extras {
+		for _, name := range names {
+			shared := filepath.Join(baseDir, filepath.FromSlash(relPrefix), name)
+			target := filepath.Join(extra.Root, name)
+			mode, valid, detail := InspectSkillInstall(shared, target)
+			if valid {
+				continue
+			}
+			msg := fmt.Sprintf("%s: 额外落点 %s（adapter %s）不可用: %s", target, extra.Root, extra.Adapter, detail)
+			switch {
+			case mode == SkillsModeCopy:
+				res.Warnings = append(res.Warnings, msg)
+			case mode == SkillsModeSymlink && strings.Contains(detail, "指向其它"):
+				res.Warnings = append(res.Warnings, msg)
+			default:
+				res.Errors = append(res.Errors, msg)
 			}
 		}
 	}
+}
+
+// doctorPrivateSkillRoots 报告宿主私有技能目录里的同名旧副本。
+//
+// 这些目录不归 CLI 管，只告警、绝不自动删；清单里的额外落点不算私有目录。
+func doctorPrivateSkillRoots(projectManifest, globalManifest *SkillsManifest, res *DoctorResult) {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return
+	}
+	managed := map[string]bool{}
+	for _, m := range []*SkillsManifest{projectManifest, globalManifest} {
+		if m == nil {
+			continue
+		}
+		for _, ex := range m.Extras {
+			managed[filepath.Clean(ex.Root)] = true
+		}
+	}
+	roots := []string{
+		filepath.Join(home, ".codex", "skills"),
+		filepath.Join(home, ".pi", "agent", "skills"),
+		filepath.Join(home, ".config", "opencode", "skills"),
+		filepath.Join(home, ".dsh", "skills"),
+	}
+	// DSH 的实际数据根可由 DSH_HOME 覆盖；doctor 与 skills 子命令用同一来源。
+	if dshHome := strings.TrimSpace(os.Getenv("DSH_HOME")); dshHome != "" {
+		roots = append(roots, filepath.Join(dshHome, "skills"))
+	}
+	for _, root := range roots {
+		if managed[filepath.Clean(root)] {
+			continue
+		}
+		entries, rerr := os.ReadDir(root)
+		if rerr != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() || !strings.HasPrefix(e.Name(), "specrune-") {
+				continue
+			}
+			res.Warnings = append(res.Warnings,
+				fmt.Sprintf("%s: 宿主私有技能目录里存在 %s 旧副本（不自动删除；确认不再需要后手工清理）",
+					filepath.ToSlash(filepath.Join(root, e.Name())), e.Name()))
+		}
+	}
+}
+
+// manifestDisplayPath 把清单路径缩成项目相对路径（项目内）或原样（全局）。
+func manifestDisplayPath(repoRoot, manifestPath string) string {
+	if rel, err := filepath.Rel(repoRoot, manifestPath); err == nil &&
+		rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+		return filepath.ToSlash(rel)
+	}
+	return filepath.ToSlash(manifestPath)
 }

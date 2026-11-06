@@ -23,6 +23,37 @@ specrune-codex install
 agents，但不复制二进制，hook 保留裸 `specrune codex-hook` 并回退 PATH，同时在
 stderr 告警。
 
+### 安装模式与五宿主矩阵
+
+同一宿主在同一台机器上只能选一种模式：两处同时启用会每轮重复注入，技能也会在两处同名出现。`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**；技能 `--scope` 由 `specrune skills` 单独决定（Codex 的技能可用 global，只有插件必须 project；DSH 技能与插件都只有 global）。
+
+| 适配器 | npm 包 | global | project |
+|---|---|---|---|
+| `opencode` | `specrune-opencode` | ✓ | ✓ |
+| `pi` | `specrune-pi` | ✓ | ✓ |
+| `claude` | `specrune-claude` | ✓ | ✓ |
+| `codex` | `specrune-codex` | —（自动纠正为 project） | ✓ |
+| `dsh` | `specrune-dsh-host` | ✓ | —（自动纠正为 global） |
+
+本适配器的**插件安装**只支持 project：Codex 的 hooks 与 agents 都从项目内
+`.codex/` 发现，传 `--scope global` 会被纠正为 project 并打印提示。技能与插件
+都在项目内：`.specrune/`、`.agents/skills/`、`.codex/`。
+
+Windows 完整示例（PowerShell）：
+
+```powershell
+npm i -g specrune-codex
+cd C:\path\to\project
+specrune init --developer "你的名字"
+specrune-codex install   # 只能 project；等价于 --scope project
+```
+
+技能由 CLI 统一安装：`specrune skills install --adapter codex --scope project`；
+`specrune skills migrate --scope project` 可把全局技能收拢到当前项目。Codex
+插件只有 project 安装，但技能本身仍可用 `--scope global` 共享（插件留在项目内）。
+项目根放 `.specrune-disabled` 可禁用该项目的自动注入；`specrune-setup` 只能由
+用户显式调用（`agents/openai.yaml` 的 `policy.allow_implicit_invocation: false`）。
+
 安装器写入：
 
 | 内容 | 位置 | 说明 |
@@ -66,12 +97,12 @@ matcher 与模板一致时只更新命令，不重复追加；升级（路径变
 ## 命令
 
 ```bash
-specrune-codex install   [--scope project] [--dir <项目根>] [--dry-run] [--force]
-specrune-codex uninstall [--scope project] [--dir <项目根>] [--dry-run] [--force]
-specrune-codex status    [--scope project] [--dir <项目根>] [--json]
+specrune-codex install   [--scope project|global] [--dir <项目根>] [--dry-run] [--force]
+specrune-codex uninstall [--scope project|global] [--dir <项目根>] [--dry-run] [--force]
+specrune-codex status    [--scope project|global] [--dir <项目根>] [--json]
 ```
 
-- `--scope` 只接受 `project`（默认即项目级）；传 `global` 是用法错误。
+- `--scope` 默认 `project`；传 `global` 会纠正为 `project` 并打印提示（Codex 只有项目级 hooks / agents）。
 - `--dir` 指定项目根，缺省当前目录。
 - `--dry-run` 只打印计划，不写盘。
 - `--force` 覆盖（install）或删除（uninstall）已被用户改过的 agents。

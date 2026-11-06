@@ -1023,16 +1023,41 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		}
 	}
 
-	// 平台适配已整体迁到 plugins/：init 只建平台无关的核心，`.specrune/` 与
-	// `.agents/skills`。技能不依赖任何宿主适配，下一次装插件立刻可用。
-	sharedRes, serr := InstallSharedSkills(repoRoot, p.Force, recorder)
-	if serr != nil {
-		return nil, serr
+	// 技能安装已从 init 移出：安装模式只有一个决策点（`skills --scope`），
+	// init 只建平台无关的核心 `.specrune/`。旧项目里已有的项目级
+	// `.agents/skills` 继续有效，但要切换全局需要显式迁移。
+	projectSkills, hasProjectSkills, skillsManifestErr := LoadSkillsManifest(ProjectSkillsManifestPath(repoRoot))
+	projectManaged, globalManaged := ManagedSkillsScopes(repoRoot)
+	if skillsManifestErr != nil {
+		// 清单存在但读不懂时不能当「没有清单」处理：所有权未知，提示用户先修。
+		res.Notes = append(res.Notes,
+			"项目技能清单无法读取，未确认技能所有权："+skillsManifestErr.Error()+
+				"；先运行 `specrune doctor` 检查，再决定是否迁移。")
+	} else if hasProjectSkills && projectSkills.Scope == SkillsScopeProject {
+		if globalManaged {
+			res.Notes = append(res.Notes,
+				"检测到项目与全局两处都有受管技能；init 不会自动搬移。"+
+					"用 `specrune skills migrate --scope global` 切到全局，或 `--scope project` 收拢到当前项目。")
+		} else {
+			res.Notes = append(res.Notes,
+				"检测到项目级受管技能（.agents/skills）：项目级安装仍有效。"+
+					"要切换到全局，运行 `specrune skills migrate --scope global`。")
+		}
+	} else if hasLegacyProjectSkills(repoRoot) {
+		note := "检测到旧版 init 安装的项目共享技能 .agents/skills：项目级安装仍有效。" +
+			"把它们纳入受管清单请运行 `specrune skills install --adapter <adapter> --scope project`；" +
+			"纳入后再用 `specrune skills migrate --scope global` 切换到全局。"
+		if globalManaged {
+			note = "检测到项目旧版共享技能与全局受管技能并存；init 不会自动搬移。" +
+				"先运行 `specrune skills install --adapter <adapter> --scope project` 纳入项目清单，" +
+				"再用 `specrune skills migrate --scope global` 或 `--scope project` 统一切换。"
+		}
+		res.Notes = append(res.Notes, note)
+	} else if globalManaged && !projectManaged {
+		res.Notes = append(res.Notes,
+			"当前使用 global 技能模式：技能在 ~/.agents/skills，项目里只有 .specrune/。"+
+				"要改为项目级，运行 `specrune skills migrate --scope project`。")
 	}
-	res.Created = append(res.Created, sharedRes.Created...)
-	res.Updated = append(res.Updated, sharedRes.Updated...)
-	res.Skipped = append(res.Skipped, sharedRes.Skipped...)
-	res.Notes = append(res.Notes, sharedRes.Notes...)
 
 	// 一次性迁移（req:sessions-memory#record-no-index-file）：旧 `workspace/<dev>/index.md` 解除跟踪。
 	// 失败不阻塞 init——记录写入不依赖它。

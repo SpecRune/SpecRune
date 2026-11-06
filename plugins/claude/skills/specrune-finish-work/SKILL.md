@@ -4,6 +4,8 @@ description: Record the session, then archive the finished task. Use only AFTER 
 ---
 # Finish Work
 
+> **项目门禁**：当前仓库根缺少 `.specrune/` 或存在 `.specrune-disabled` 时停止，不执行本技能的任何步骤。
+
 Wrap up the session: verify the tree, record the session, archive the finished
 task(s). Spec updates are not done here — load `specrune-update-spec` for those.
 Code commits are NOT done here — they belong to the workflow's commit

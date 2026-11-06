@@ -18,11 +18,39 @@ specrune-pi install
 找不到随包安装的 CLI，仍需另外全局安装 `specrune` 并依赖 PATH。要让插件自带
 CLI，请用上面的全局安装。
 
-项目级安装只作为例外与回退路径（例如全局目录不可写）：
+project scope 用于需要随仓库锁版本或全局目录不可写的场景（同样是一等安装模式）：
 
 ```bash
 specrune-pi install --scope project --dir <项目根>
 ```
+
+### 安装模式与五宿主矩阵
+
+同一宿主在同一台机器上只能选一种模式：两处同时启用会每轮重复注入，技能也会在两处同名出现。`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**；技能 `--scope` 由 `specrune skills` 单独决定（Codex 的技能可用 global，只有插件必须 project；DSH 技能与插件都只有 global）。
+
+| 适配器 | npm 包 | global | project |
+|---|---|---|---|
+| `opencode` | `specrune-opencode` | ✓ | ✓ |
+| `pi` | `specrune-pi` | ✓ | ✓ |
+| `claude` | `specrune-claude` | ✓ | ✓ |
+| `codex` | `specrune-codex` | —（自动纠正为 project） | ✓ |
+| `dsh` | `specrune-dsh-host` | ✓ | —（自动纠正为 global） |
+
+本适配器是 `pi`，两种 scope 都支持：
+
+- **global**（默认）：项目里只有 `.specrune/`，技能在 `~/.agents/skills/`。
+- **project**：`.specrune/`、`.agents/skills/` 与 `.pi/` 都在项目内。
+
+Windows 完整示例（PowerShell）：
+
+```powershell
+npm i -g specrune-pi
+cd C:\path\to\project
+specrune init --developer "你的名字"
+specrune-pi install --scope project
+```
+
+技能由 CLI 统一安装：`specrune skills install --adapter pi --scope global|project`；切换用 `specrune skills migrate --scope global|project`（整机切换，先写目标再删源，用户改过的文件保留）。项目根放 `.specrune-disabled` 可禁用该项目的自动注入；`specrune-setup` 只能由用户显式调用（`disable-model-invocation`）。
 
 安装器写入四类内容：
 

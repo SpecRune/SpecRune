@@ -1,0 +1,31 @@
+{
+  "id": "install-modes-migration-docs",
+  "name": "install-modes-migration-docs",
+  "title": "迁移、文档与端到端验证",
+  "description": "实现 specrune skills migrate --scope 的受管技能搬移；README/help 给出五宿主支持矩阵与两种模式的命令示例；端到端覆盖 global/project 安装、scope 切换、卸载、doctor 与链接失效回退。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-06",
+  "completedAt": "2026-11-07",
+  "branch": "master",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-06-install-modes",
+  "depends_on": [
+    "11-06-skills-scope-cli",
+    "11-06-plugin-installer-scope"
+  ],
+  "decompose_reason": "migrate、文档与 E2E 共用同一套 scope 状态与命令契约，拆开会让文档先于实现漂移",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

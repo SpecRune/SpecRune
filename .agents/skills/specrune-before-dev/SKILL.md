@@ -5,6 +5,8 @@ description: Load task requirements, specs and conventions before coding. Use wh
 
 # specrune-before-dev
 
+> **项目门禁**：当前仓库根缺少 `.specrune/` 或存在 `.specrune-disabled` 时停止，不执行本技能的任何步骤。
+
 Read the specs before coding so the implementation follows them, not the
 model's habits.
 

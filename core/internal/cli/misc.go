@@ -20,8 +20,8 @@ func statPath(path string) (bool, error) {
 	return info.IsDir(), nil
 }
 
-// cmdInit 建立 `.specrune/` 与 `.agents/skills`。平台适配已迁到 plugins/，
-// init 不再识别任何平台旗标或弹出平台勾选。
+// cmdInit 建立 `.specrune/`。平台适配已迁到 plugins/，技能安装由
+// `specrune skills` 管理；init 不再识别任何平台旗标或弹平台勾选。
 func (a *App) cmdInit(args []string) error {
 	flags := parseArgs(args, "force", "json", "help", "h")
 
@@ -210,7 +210,7 @@ func removedPlatformInitFlags(flags *argSet) []string {
 
 // initHelp 打印 init 的完整用法（req:cli-contract#cli-self-discovery-contract：帮助路径不得触发执行）。
 func (a *App) initHelp() {
-	fmt.Fprint(a.Stdout, `specrune init — 在当前目录建立 .specrune/ 与 .agents/skills
+	fmt.Fprint(a.Stdout, `specrune init — 在当前目录建立 .specrune/
 
 用法:
   specrune init [--developer N] [--type T] [--package NAME=PATH]
@@ -229,20 +229,26 @@ func (a *App) initHelp() {
 平台适配（OpenCode / Pi / DSH / Claude Code / Codex）已迁到独立 npm 包，
 init 只建平台无关的核心，不再识别平台旗标。需要宿主集成时运行对应插件：
   npm i -g specrune-opencode && specrune-opencode install
-    （插件自带 CLI；npx 的临时目录会被清理，别用 npx 常驻）
   npm i -g specrune-pi && specrune-pi install
-    （插件自带 CLI；npx 的临时目录会被清理，别用 npx 常驻）
+  npm i -g specrune-claude && specrune-claude install
+  npm i -g specrune-codex && specrune-codex install
   npm i -g specrune-dsh-host && specrune-dsh install
     （插件自带 CLI；npx 的临时目录会被清理，别用 npx 常驻）
-  npm i -g specrune-claude
-  specrune-claude install
-    （插件自带 CLI 与平台二进制；npx 的临时目录会被清理，别用 npx 常驻）
-  npm i -g specrune-codex
-  specrune-codex install
-    （插件自带 CLI 与平台二进制；npx 的临时目录会被清理，别用 npx 常驻）
+
+两种安装模式（同一宿主二选一，避免每轮重复注入）：
+  global（默认）  技能落 ~/.agents/skills；项目里只有 .specrune/
+  project         技能落 <项目>/.agents/skills；插件与技能都在项目内
+    用 specrune-opencode install --scope project（适配器取 opencode / pi /
+    claude / codex / dsh）或 specrune skills install --scope project 切换。
+  插件安装能力：opencode / pi / claude 支持两种；codex 仅 project；dsh 仅 global。
+  技能 scope 能力：除 dsh 只有 global（project 纠正为 global）外都支持两种，
+  包括 codex（它的插件只能 project，但技能可全局共享）。
 
 目标目录默认当前目录（--dir 可显式指定），不向上寻找祖先的 .specrune/——否则在
 未初始化的子目录里执行会把脚手架写进祖先仓库。
+
+技能安装不在 init 里：用 specrune skills install --adapter <adapter>
+[--scope global|project] 安装；init 只建平台无关的核心。
 `)
 }
 
@@ -252,6 +258,12 @@ func (a *App) runInit(root string, params specrune.InitParams, jsonOut bool) err
 	res, err := specrune.InitProject(root, params)
 	if err != nil {
 		return err
+	}
+	// init 不会替用户删除禁用标记：放开项目是用户的决定。但必须明确告诉
+	// 用户「初始化完成 ≠ 已激活」，否则症状是「明明 init 了，宿主还是不理我」。
+	if _, serr := os.Lstat(filepath.Join(root, specrune.FileProjectDisabled)); serr == nil {
+		res.Notes = append(res.Notes, "初始化完成，但项目仍处于禁用状态：根目录存在 "+
+			specrune.FileProjectDisabled+"。删除该文件后宿主才会自动激活。")
 	}
 	if jsonOut {
 		return a.printJSON(res)

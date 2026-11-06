@@ -81,17 +81,21 @@ const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
 不要用 npx：它在临时目录里运行，装出来的中立目录会随缓存清理失效。
 
 用法:
-  specrune-dsh install   [--home <DSH_HOME>] [--profile <名>] [--dry-run] [--force]
-  specrune-dsh uninstall [--home <DSH_HOME>] [--profile <名>] [--dry-run] [--force]
-  specrune-dsh status    [--home <DSH_HOME>] [--profile <名>] [--json]
+  specrune-dsh install   [--scope global|project] [--home <DSH_HOME>] [--profile <名>] [--dry-run] [--force]
+  specrune-dsh uninstall [--scope global|project] [--home <DSH_HOME>] [--profile <名>] [--dry-run] [--force]
+  specrune-dsh status    [--scope global|project] [--home <DSH_HOME>] [--profile <名>] [--json]
 
 选项:
+  --scope global|project  DSH 只有机器级安装；显式传 project 会纠正为 global 并提示
   --home <路径>      DSH 数据根，默认取环境变量 DSH_HOME，再回退 ~/.dsh
   --profile <名>     DSH profile，默认取环境变量 DSH_PROFILE，再回退 desktop
   --dry-run          只打印计划，不写盘、不改状态文件、不跑 pnpm
   --force            install 覆盖被改过的中立文件（uninstall 总是清场）
   --json             status 以机器可读 JSON 输出
   -h, --help         显示本帮助
+
+安装同时调用自带 CLI 的 'specrune skills install --adapter dsh --scope global
+--skills-dir <home>/skills'；技能安装失败只告警，插件安装仍然成功。
 
 退出码: 0 成功，1 运行失败，2 用法错误。
 `;
@@ -279,6 +283,7 @@ function resolveTargets(opts, warnings) {
   const profileDir = join(home, "profiles", profile);
   const neutralDir = join(home, "specrune");
   return {
+    scope: "global",
     home,
     profile,
     profileDir,
@@ -759,8 +764,185 @@ function printWarnings(warnings) {
   for (const w of warnings) process.stderr.write(`! ${w}\n`);
 }
 
+const SKILLS_ADAPTER = "dsh";
+
+// runSkillsCli 调安装器自带的 CLI。未解析到平台二进制时回退 PATH 的
+// `specrune`；Windows 上裸命令与 .cmd/.bat 只能经 cmd.exe 拉起。
+function runSkillsCli(bundledBinary, args) {
+  const options = { encoding: "utf8", windowsHide: true, env: process.env };
+  const command = bundledBinary || "specrune";
+  if (process.platform === "win32" && (!bundledBinary || /\.(cmd|bat)$/i.test(command))) {
+    const line = [command, ...args].map(quoteCmdArg).join(" ");
+    return spawnSync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], {
+      ...options,
+      windowsVerbatimArguments: true,
+    });
+  }
+  return spawnSync(command, args, options);
+}
+
+// DSH 只有机器级安装：---scope project 会纠正为 global，并输出实际 scope。
+function actualScope(requested) {
+  return { scope: "global", correctedFrom: requested === "project" ? "project" : "" };
+}
+
+function skillsArgs(sub, targets, opts) {
+  const args = [
+    "skills",
+    sub,
+    "--adapter",
+    SKILLS_ADAPTER,
+    "--scope",
+    "global",
+    "--skills-dir",
+    join(targets.home, "skills"),
+  ];
+  if (opts.dryRun) args.push("--dry-run");
+  if (opts.force) args.push("--force");
+  args.push("--json");
+  return args;
+}
+
+// rerunCommand 把失败后的补跑命令写成可直接粘贴的形式：含空格的路径必须
+// 加引号，否则用户目录（Windows 的 `C:\Users\John Doe`）会把命令拆成两个参数。
+function shellArg(arg) {
+  const text = String(arg);
+  return /\s/.test(text) ? `"${text}"` : text;
+}
+
+function rerunCommand(args) {
+  return `specrune ${args.map(shellArg).join(" ")}`;
+}
+
+function normalizeSkillsState(raw) {
+  if (!raw || typeof raw !== "object") {
+    return { scope: "unknown", sharedRoot: null, extraRoots: [], version: null };
+  }
+  return {
+    scope: typeof raw.scope === "string" && raw.scope !== "" ? raw.scope : "unknown",
+    sharedRoot:
+      typeof raw.sharedRoot === "string" && raw.sharedRoot !== "" ? raw.sharedRoot : null,
+    extraRoots: Array.isArray(raw.extraRoots) ? raw.extraRoots : [],
+    version: typeof raw.version === "string" && raw.version !== "" ? raw.version : null,
+  };
+}
+
+function skillsRecord(parsed, targets) {
+  if (!parsed || typeof parsed !== "object") return null;
+  return {
+    scope: typeof parsed.scope === "string" && parsed.scope !== "" ? parsed.scope : targets.scope,
+    sharedRoot: typeof parsed.sharedRoot === "string" ? parsed.sharedRoot : "",
+    extraRoots: Array.isArray(parsed.extraRoots) ? parsed.extraRoots : [],
+    // CLI 的 skills --json 不带版本；记录安装器版本，至少能判断由哪一版写入。
+    version:
+      typeof parsed.version === "string" && parsed.version !== ""
+        ? parsed.version
+        : PKG.version,
+  };
+}
+
+// runSkills 执行 install / remove。技能失败不回滚插件安装，只给出告警与重跑命令。
+function runSkills(sub, targets, bundledBinary, opts) {
+  const args = skillsArgs(sub, targets, opts);
+  const label = sub === "install" ? "安装" : "移除";
+  let result;
+  try {
+    result = runSkillsCli(bundledBinary, args);
+  } catch (err) {
+    return {
+      record: null,
+      warnings: [`技能${label}失败（${err.message}）；插件不受影响。重跑: ${rerunCommand(args)}`],
+    };
+  }
+  if (result.error) {
+    return {
+      record: null,
+      warnings: [
+        `技能${label}失败（${result.error.message}）；插件不受影响。重跑: ${rerunCommand(args)}`,
+      ],
+    };
+  }
+  if (result.status !== 0) {
+    const detail = String(result.stderr || result.stdout || "").trim();
+    return {
+      record: null,
+      warnings: [
+        `技能${label}失败（退出码 ${result.status}${detail ? `：${detail}` : ""}）；` +
+          `插件不受影响。重跑: ${rerunCommand(args)}`,
+      ],
+    };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(String(result.stdout || ""));
+  } catch (err) {
+    return {
+      record: null,
+      warnings: [
+        `技能${label}返回的 JSON 解析失败（${err.message}）；插件不受影响。重跑: ${rerunCommand(args)}`,
+      ],
+    };
+  }
+  return {
+    record: skillsRecord(parsed, targets),
+    warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
+  };
+}
+
+// querySkillsStatus 合并 CLI 实时状态与状态文件里的落点记录；旧状态没有
+// skills 字段时显示 unknown，不报错。
+function querySkillsStatus(targets, bundledBinary, state) {
+  const recorded = normalizeSkillsState(state?.skills);
+  const fallback = {
+    ...recorded,
+    source: recorded.scope === "unknown" ? "unknown" : "state",
+    managed: null,
+    files: null,
+    missing: [],
+    drifted: [],
+  };
+  // 旧状态没有 skills 字段：按 unknown 处理，不再用实时 CLI 覆盖这份未知。
+  if (
+    state !== null &&
+    (state.skills === undefined ||
+      state.skills === null ||
+      typeof state.skills !== "object")
+  ) {
+    return fallback;
+  }
+  let result;
+  try {
+    result = runSkillsCli(bundledBinary, skillsArgs("status", targets, {}));
+  } catch {
+    return fallback;
+  }
+  if (result.error || result.status !== 0) return fallback;
+  let parsed;
+  try {
+    parsed = JSON.parse(String(result.stdout || ""));
+  } catch {
+    return fallback;
+  }
+  return {
+    scope: typeof parsed.scope === "string" ? parsed.scope : "global",
+    sharedRoot:
+      typeof parsed.sharedRoot === "string" ? parsed.sharedRoot : recorded.sharedRoot,
+    extraRoots: Array.isArray(parsed.extraRoots) ? parsed.extraRoots : recorded.extraRoots,
+    version: recorded.version ?? (typeof parsed.version === "string" ? parsed.version : null),
+    managed: Boolean(parsed.managed),
+    files: typeof parsed.files === "number" ? parsed.files : 0,
+    missing: Array.isArray(parsed.missing) ? parsed.missing : [],
+    drifted: Array.isArray(parsed.drifted) ? parsed.drifted : [],
+    source: "cli",
+  };
+}
+
 function install(opts) {
   const warnings = [];
+  const actual = actualScope(opts.scope);
+  if (actual.correctedFrom) {
+    warnings.push(`已按 ${actual.scope} 安装（DSH 只有机器级安装，不支持 project scope）`);
+  }
   const targets = resolveTargets(opts, warnings);
 
   // 残块必须在任何写盘之前报错：中立目录、profile、状态文件一个都不动。
@@ -835,13 +1017,21 @@ function install(opts) {
     }
   }
 
+  const skill = runSkills("install", targets, bundledBinary, opts);
+  warnings.push(...skill.warnings);
+  const previousSkills = normalizeSkillsState(state?.skills);
+  const skills =
+    skill.record ?? (previousSkills.scope === "unknown" ? undefined : previousSkills);
   const nextState = {
     protocol: PROTOCOL,
     version: PKG.version,
     home: targets.home,
     profile: targets.profile,
+    cli: bundledTemplate ? "bundled" : "path",
+    cliPath: bundledTemplate ? join(targets.neutralDir, ...bundledRel().split("/")) : "",
     files: nextFiles,
   };
+  if (skills) nextState.skills = skills;
   if (!opts.dryRun) {
     atomicWriteFile(targets.statePath, `${JSON.stringify(nextState, null, 2)}\n`);
   }
@@ -862,11 +1052,12 @@ function install(opts) {
 
   const prefix = opts.dryRun ? "[dry-run] " : "";
   process.stdout.write(
-    `${prefix}specrune-dsh-host ${PKG.version} 安装\n` +
+    `${prefix}specrune-dsh-host ${PKG.version} 安装（scope=global）\n` +
       `  home: ${targets.home}\n` +
       `  profile: ${targets.profile}（${targets.profilePath}）\n` +
       `  中立目录: ${targets.neutralDir}\n` +
       `  二进制: ${bundledLabel}\n` +
+      `  技能: ${skills ? `${skills.scope} ${skills.sharedRoot}` : "未安装（CLI 不可用或失败）"}\n` +
       `  新增 ${created.length} / 更新 ${updated.length} / 未变 ${unchanged.length} / 保留 ${skipped.length}\n` +
       `  profile 块: ${profileAction} / link: ${linkAction}\n`,
   );
@@ -888,6 +1079,10 @@ function uninstall(opts) {
   const stateExists = existsSync(targets.statePath);
   const prefix = opts.dryRun ? "[dry-run] " : "";
 
+  // 先摘技能再清中立目录：共享技能只在该 adapter 是最后一个使用者时被 CLI 删除。
+  const skill = runSkills("remove", targets, locateBundledBinary(), opts);
+  warnings.push(...skill.warnings);
+
   if (!opts.dryRun) {
     if (scrub && scrub.action === "removed") {
       atomicWriteFile(targets.profilePath, scrub.content);
@@ -901,10 +1096,11 @@ function uninstall(opts) {
   }
 
   process.stdout.write(
-    `${prefix}specrune-dsh-host 卸载\n` +
+    `${prefix}specrune-dsh-host 卸载（scope=global）\n` +
       `  home: ${targets.home}\n` +
       `  profile: ${targets.profile}（${targets.profilePath}）\n` +
       `  中立目录: ${targets.neutralDir}\n` +
+      `  技能: ${skill.record ? `${skill.record.scope} ${skill.record.sharedRoot}` : "未变更（CLI 不可用或失败）"}\n` +
       `  profile 块: ${scrub ? scrub.action : "absent"}\n` +
       `  状态文件: ${stateExists ? "删除" : "不存在"}\n`,
   );
@@ -948,8 +1144,10 @@ function status(opts) {
     existingProfile === null ? "absent" : blockState(existingProfile);
   const links = profileLinkState(targets.profileDir);
   const installed = state !== null && files.some((f) => f.state !== "missing");
+  const skills = querySkillsStatus(targets, locateBundledBinary(), state);
 
   const payload = {
+    scope: "global",
     home: targets.home,
     profile: targets.profile,
     profilePath: targets.profilePath,
@@ -958,9 +1156,14 @@ function status(opts) {
     installed,
     protocol: state?.protocol ?? null,
     version: state?.version ?? null,
+    cli: state?.cli ?? "unknown",
+    cliPath: state?.cliPath ?? null,
     files,
     managedBlock: managedBlockState,
     links,
+    skills,
+    // DSH 没有项目级安装目录，另一 scope 恒为不支持。
+    otherScope: { scope: "project", supported: false, root: null, installed: false, found: [] },
   };
 
   if (opts.json) {
@@ -970,14 +1173,27 @@ function status(opts) {
   }
 
   process.stdout.write(
-    `home: ${targets.home}\n` +
+    `scope: global\n` +
+      `home: ${targets.home}\n` +
       `profile: ${targets.profile}\n` +
       `  patch: ${targets.profilePath}\n` +
       `  受管块: ${managedBlockState}\n` +
       `  中立目录: ${targets.neutralDir}\n` +
       `  link: host=${links.host} panel=${links.panel}\n` +
+      `CLI: ${state?.cli ?? "unknown"}${state?.cliPath ? `（${state.cliPath}）` : ""}\n` +
       `状态文件: ${targets.statePath}\n`,
   );
+  const skillsLabel =
+    skills.source === "unknown"
+      ? "未知（状态文件缺少 skills 字段）"
+      : `${skills.scope} ${skills.sharedRoot ?? "?"}` +
+        (skills.managed === true
+          ? `（受管 ${skills.files} 个文件）`
+          : skills.managed === false
+            ? "（未受管）"
+            : "");
+  process.stdout.write(`技能: ${skillsLabel}\n`);
+  process.stdout.write(`其它 scope: project — 不支持（DSH 只有机器级安装）\n`);
   if (!installed) {
     process.stdout.write(`状态: 未安装${state === null && error === null ? "（无状态文件）" : ""}\n`);
     printWarnings(warnings);
@@ -997,6 +1213,7 @@ function status(opts) {
 function parse(argv) {
   const opts = {
     command: "",
+    scope: "global",
     home: undefined,
     profile: undefined,
     dryRun: false,
@@ -1028,14 +1245,26 @@ function parse(argv) {
       opts.json = true;
     } else if (arg === "-h" || arg === "--help") {
       opts.help = true;
-    } else if (arg === "--home" || arg === "--profile") {
+    } else if (arg === "--home" || arg === "--profile" || arg === "--scope") {
       const value = rest[i + 1];
       if (value === undefined || value === "" || value.startsWith("-")) {
         failUsage(`${arg} 需要一个值`);
       }
       i += 1;
       if (arg === "--home") opts.home = value;
-      else opts.profile = value;
+      else if (arg === "--profile") opts.profile = value;
+      else {
+        if (value !== "global" && value !== "project") {
+          failUsage(`--scope 取值无效：${value}（可选 global / project；DSH 只有机器级，project 会纠正为 global）`);
+        }
+        opts.scope = value;
+      }
+    } else if (arg.startsWith("--scope=")) {
+      const value = arg.slice("--scope=".length);
+      if (value !== "global" && value !== "project") {
+        failUsage(`--scope 取值无效：${value}（可选 global / project；DSH 只有机器级，project 会纠正为 global）`);
+      }
+      opts.scope = value;
     } else if (arg.startsWith("--home=")) {
       const value = arg.slice("--home=".length);
       if (value === "") failUsage("--home 需要一个值");

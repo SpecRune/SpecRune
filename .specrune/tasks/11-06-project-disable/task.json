@@ -1,0 +1,30 @@
+{
+  "id": "project-disable",
+  "name": "project-disable",
+  "title": "项目级禁用：自动检测与 .specrune-disabled 标记",
+  "description": "没有 .specrune 的项目自动完全不激活（不注册 hook、不 spawn 注入桥、不写 stderr）；已初始化项目在根目录放 .specrune-disabled 空文件即禁用全部自动注入与宿主插件，删除即恢复；五宿主与 Claude/Codex hook 统一语义；doctor 报告禁用状态；显式 CLI 命令不受影响。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-06",
+  "completedAt": "2026-11-06",
+  "branch": "master",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-06-install-modes",
+  "depends_on": [
+    "11-06-plugin-installer-scope"
+  ],
+  "decompose_reason": "禁用判据、五宿主入口与技能正文停止规则共用同一项目检查语义，拆开会导致某些入口仍自动注入",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

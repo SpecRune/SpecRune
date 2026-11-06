@@ -7,6 +7,7 @@
 // 安装位置默认全局：OpenCode 会同时发现全局与项目级插件，同一个插件两处都在
 // 会重复挂 hook。项目级安装只作为例外与回退路径保留。
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -17,6 +18,7 @@ import {
   readdirSync,
   renameSync,
   rmdirSync,
+  statSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
@@ -136,9 +138,14 @@ const USAGE = `specrune-opencode — 把 SpecRune 的 OpenCode 插件装进宿�
                           project 写 <项目根>/.opencode/
   --dir <路径>            global 下是配置根；project 下是项目根（默认当前目录）
   --dry-run               只打印计划，不写盘、不改状态文件
-  --force                 install 覆盖已修改的目标文件；uninstall 连改过的文件一起删
+  --force                 install 覆盖已修改的目标文件，并在检测到另一 scope 的安装时继续；
+                          uninstall 连改过的文件一起删
   --json                  status 以机器可读 JSON 输出
   -h, --help              显示本帮助
+
+安装同时调用自带 CLI 的 'specrune skills install --adapter opencode --scope <scope>'；
+project 模式要求目标目录已有 .specrune/（先运行 specrune init）。技能安装失败只告警，
+插件安装仍然成功。
 
 退出码: 0 成功，1 运行失败，2 用法错误。
 `;
@@ -284,18 +291,6 @@ function findProjectRoot(start) {
   }
 }
 
-function legacyProjectFiles(projectRoot) {
-  const known = [
-    PLUGIN_REL,
-    ...listMarkdown(AGENTS_REL, "agents").map((f) => f.rel),
-    ...listMarkdown(COMMANDS_SRC, COMMANDS_REL).map((f) => f.rel),
-  ];
-  const base = join(projectRoot, ".opencode");
-  return known
-    .map((rel) => join(base, ...rel.split("/")))
-    .filter((path) => existsSync(path));
-}
-
 function defaultGlobalRoot() {
   return join(homedir(), ".config", "opencode");
 }
@@ -341,33 +336,225 @@ function printWarnings(warnings) {
   for (const w of warnings) process.stderr.write(`! ${w}\n`);
 }
 
-// warnDuplicateProjectPlugin 是「重复加载」的安装器侧兜底。项目级旧文件
-// 只能由用户手工清理：安装器不知道用户当前在哪个项目里，也不该
-// 跨仓库删文件。
-function warnDuplicateProjectPlugin(opts, warnings) {
-  if (opts.scope === "global") {
-    const projectRoot = findProjectRoot(process.cwd());
-    const found = legacyProjectFiles(projectRoot);
-    if (found.length > 0) {
-      warnings.push(
-        `检测到项目级旧 OpenCode 文件（${found.length} 个，位于 ${projectRoot}）：` +
-          `它们会与全局插件重复加载。请在该项目手工删除这些文件（保留内容已改过的）` +
-          `。`,
-      );
+const SKILLS_ADAPTER = "opencode";
+
+function quoteCmdArg(arg) {
+  return `"${String(arg).replace(/"/g, '""')}"`;
+}
+
+// runSkillsCli 调安装器自带的 CLI。未解析到平台二进制时回退 PATH 的
+// `specrune`；Windows 上裸命令与 .cmd/.bat 只能经 cmd.exe 拉起。
+function runSkillsCli(bundledBinary, args) {
+  const options = { encoding: "utf8", windowsHide: true, env: process.env };
+  const command = bundledBinary || "specrune";
+  if (process.platform === "win32" && (!bundledBinary || /\.(cmd|bat)$/i.test(command))) {
+    const line = [command, ...args].map(quoteCmdArg).join(" ");
+    return spawnSync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], {
+      ...options,
+      windowsVerbatimArguments: true,
+    });
+  }
+  return spawnSync(command, args, options);
+}
+
+function skillsArgs(sub, targets, opts) {
+  const args = ["skills", sub, "--adapter", SKILLS_ADAPTER, "--scope", targets.scope];
+  if (targets.scope === "project") args.push("--dir", targets.projectRoot);
+  if (opts.dryRun) args.push("--dry-run");
+  if (opts.force) args.push("--force");
+  args.push("--json");
+  return args;
+}
+
+// rerunCommand 把失败后的补跑命令写成可直接粘贴的形式：含空格的路径必须
+// 加引号，否则用户目录（Windows 的 `C:\Users\John Doe`）会把命令拆成两个参数。
+function shellArg(arg) {
+  const text = String(arg);
+  return /\s/.test(text) ? `"${text}"` : text;
+}
+
+function rerunCommand(args) {
+  return `specrune ${args.map(shellArg).join(" ")}`;
+}
+
+function normalizeSkillsState(raw) {
+  if (!raw || typeof raw !== "object") {
+    return { scope: "unknown", sharedRoot: null, extraRoots: [], version: null };
+  }
+  return {
+    scope: typeof raw.scope === "string" && raw.scope !== "" ? raw.scope : "unknown",
+    sharedRoot:
+      typeof raw.sharedRoot === "string" && raw.sharedRoot !== "" ? raw.sharedRoot : null,
+    extraRoots: Array.isArray(raw.extraRoots) ? raw.extraRoots : [],
+    version: typeof raw.version === "string" && raw.version !== "" ? raw.version : null,
+  };
+}
+
+function skillsRecord(parsed, targets) {
+  if (!parsed || typeof parsed !== "object") return null;
+  return {
+    scope: typeof parsed.scope === "string" && parsed.scope !== "" ? parsed.scope : targets.scope,
+    sharedRoot: typeof parsed.sharedRoot === "string" ? parsed.sharedRoot : "",
+    extraRoots: Array.isArray(parsed.extraRoots) ? parsed.extraRoots : [],
+    // CLI 的 skills --json 不带版本；记录安装器版本，至少能判断由哪一版写入。
+    version:
+      typeof parsed.version === "string" && parsed.version !== ""
+        ? parsed.version
+        : PKG.version,
+  };
+}
+
+// runSkills 执行 install / remove。技能失败不回滚插件安装，只给出告警与重跑命令。
+function runSkills(sub, targets, bundledBinary, opts) {
+  const args = skillsArgs(sub, targets, opts);
+  const label = sub === "install" ? "安装" : "移除";
+  let result;
+  try {
+    result = runSkillsCli(bundledBinary, args);
+  } catch (err) {
+    return {
+      record: null,
+      warnings: [`技能${label}失败（${err.message}）；插件不受影响。重跑: ${rerunCommand(args)}`],
+    };
+  }
+  if (result.error) {
+    return {
+      record: null,
+      warnings: [
+        `技能${label}失败（${result.error.message}）；插件不受影响。重跑: ${rerunCommand(args)}`,
+      ],
+    };
+  }
+  if (result.status !== 0) {
+    const detail = String(result.stderr || result.stdout || "").trim();
+    return {
+      record: null,
+      warnings: [
+        `技能${label}失败（退出码 ${result.status}${detail ? `：${detail}` : ""}）；` +
+          `插件不受影响。重跑: ${rerunCommand(args)}`,
+      ],
+    };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(String(result.stdout || ""));
+  } catch (err) {
+    return {
+      record: null,
+      warnings: [
+        `技能${label}返回的 JSON 解析失败（${err.message}）；插件不受影响。重跑: ${rerunCommand(args)}`,
+      ],
+    };
+  }
+  return {
+    record: skillsRecord(parsed, targets),
+    warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
+  };
+}
+
+// querySkillsStatus 合并 CLI 的实时状态与状态文件里的落点记录。CLI 不可用时
+// 退回状态文件；旧状态没有 skills 字段时显示 unknown，而不是报错。
+function querySkillsStatus(targets, bundledBinary, state) {
+  const recorded = normalizeSkillsState(state?.skills);
+  const fallback = {
+    ...recorded,
+    source: recorded.scope === "unknown" ? "unknown" : "state",
+    managed: null,
+    files: null,
+    missing: [],
+    drifted: [],
+  };
+  // 旧状态没有 skills 字段：按 unknown 处理，不再用实时 CLI 覆盖这份未知。
+  if (
+    state !== null &&
+    (state.skills === undefined ||
+      state.skills === null ||
+      typeof state.skills !== "object")
+  ) {
+    return fallback;
+  }
+  let result;
+  try {
+    result = runSkillsCli(bundledBinary, skillsArgs("status", targets, {}));
+  } catch {
+    return fallback;
+  }
+  if (result.error || result.status !== 0) return fallback;
+  let parsed;
+  try {
+    parsed = JSON.parse(String(result.stdout || ""));
+  } catch {
+    return fallback;
+  }
+  return {
+    scope: typeof parsed.scope === "string" ? parsed.scope : targets.scope,
+    sharedRoot:
+      typeof parsed.sharedRoot === "string" ? parsed.sharedRoot : recorded.sharedRoot,
+    extraRoots: Array.isArray(parsed.extraRoots) ? parsed.extraRoots : recorded.extraRoots,
+    version: recorded.version ?? (typeof parsed.version === "string" ? parsed.version : null),
+    managed: Boolean(parsed.managed),
+    files: typeof parsed.files === "number" ? parsed.files : 0,
+    missing: Array.isArray(parsed.missing) ? parsed.missing : [],
+    drifted: Array.isArray(parsed.drifted) ? parsed.drifted : [],
+    source: "cli",
+  };
+}
+
+// installedAt 是互斥检测的探针：插件入口、agents、commands 都算安装痕迹。
+function installedAt(root) {
+  const found = [];
+  for (const file of templateFiles("")) {
+    try {
+      if (existsSync(resolveWithin(root, file.rel))) found.push(file.rel);
+    } catch {
+      /* 越界或坏根目录，跳过 */
     }
-    return;
   }
-  // project 范围的反向检查：全局已装时，项目级这一份同样会重复挂 hook。
-  if (existsSync(join(defaultGlobalRoot(), ...PLUGIN_REL.split("/")))) {
-    warnings.push(
-      `全局插件已存在于 ${defaultGlobalRoot()}，项目级安装会与它重复加载。` +
-        `通常应改用 \`specrune-opencode install --scope global\`，并删除本项目的 .opencode/。`,
-    );
+  return found;
+}
+
+function otherScopeTarget(targets) {
+  if (targets.scope === "project") {
+    return { scope: "global", root: defaultGlobalRoot() };
   }
+  const projectRoot = findProjectRoot(process.cwd());
+  return { scope: "project", root: join(projectRoot, ".opencode") };
+}
+
+function detectOtherScope(targets) {
+  const other = otherScopeTarget(targets);
+  const found = installedAt(other.root);
+  return { ...other, found, installed: found.length > 0 };
+}
+
+function requireProject(targets) {
+  if (targets.scope !== "project") return null;
+  const dir = join(targets.projectRoot, ".specrune");
+  try {
+    if (statSync(dir).isDirectory()) return null;
+  } catch {
+    /* 缺目录 */
+  }
+  return `项目未初始化：${dir} 不存在。请先运行 \`specrune init\`，本次未写入任何文件。`;
 }
 
 function install(opts) {
   const targets = resolveTargets(opts);
+  const initError = requireProject(targets);
+  if (initError) {
+    process.stderr.write(`specrune-opencode: ${initError}\n`);
+    return 1;
+  }
+  const other = detectOtherScope(targets);
+  if (other.installed && !opts.force) {
+    process.stderr.write(
+      `specrune-opencode: 检测到 ${other.scope} scope 已有 OpenCode 安装` +
+        `（${other.found.length} 个文件，位于 ${other.root}）；继续安装会重复加载 hook。` +
+        `请先卸载: specrune-opencode uninstall --scope ${other.scope}；` +
+        `确认要并存时加 --force。\n`,
+    );
+    return 1;
+  }
   const bundledBinary = locateBundledBinary();
   const templates = templateFiles(bundledBinary);
   const { state, error } = loadState(targets.statePath);
@@ -377,6 +564,11 @@ function install(opts) {
     warnings.push(
       "未找到本机平台的 specrune 二进制（缺少 specrune 依赖）。插件已写入，但运行时会回退 PATH 上的 specrune；" +
         "请用 `npm i -g specrune-opencode` 安装（npx 的临时目录会被清理），或设置 SPECRUNE_BIN 指向二进制。",
+    );
+  }
+  if (other.installed && opts.force) {
+    warnings.push(
+      `已按 --force 忽略 ${other.scope} scope 的既有安装（${other.root}）；两处并存会重复加载，请尽快清理。`,
     );
   }
 
@@ -437,12 +629,26 @@ function install(opts) {
     warnings.push(`${entry.path}: 旧版本文件已被修改，保留原文件（--force 才删除）。`);
   }
 
-  const nextState = { protocol: PROTOCOL, version: PKG.version, files: nextFiles };
+  const skill = runSkills("install", targets, bundledBinary, opts);
+  warnings.push(...skill.warnings);
+  const previousSkills = normalizeSkillsState(state?.skills);
+  const skills =
+    skill.record ?? (previousSkills.scope === "unknown" ? undefined : previousSkills);
+  const nextState = {
+    protocol: PROTOCOL,
+    version: PKG.version,
+    cli: bundledBinary ? "global" : "path",
+    files: nextFiles,
+  };
+  if (skills) nextState.skills = skills;
 
   if (opts.dryRun) {
     process.stdout.write(
       `[dry-run] specrune 二进制: ${bundledBinary || "（未找到，运行时回退 PATH）"}\n`,
     );
+    if (skills) {
+      process.stdout.write(`[dry-run] 技能: ${skills.scope} ${skills.sharedRoot}\n`);
+    }
     for (const rel of created) process.stdout.write(`[dry-run] 写入 ${join(targets.root, ...rel.split("/"))}\n`);
     for (const rel of updated) process.stdout.write(`[dry-run] 更新 ${join(targets.root, ...rel.split("/"))}\n`);
     for (const rel of unchanged) process.stdout.write(`[dry-run] 未变 ${join(targets.root, ...rel.split("/"))}\n`);
@@ -454,14 +660,13 @@ function install(opts) {
     if (stale.length > 0) pruneEmptyDirs(targets.root, stale);
   }
 
-  warnDuplicateProjectPlugin(opts, warnings);
-
   const prefix = opts.dryRun ? "[dry-run] " : "";
   process.stdout.write(
     `${prefix}specrune-opencode ${PKG.version}（scope=${targets.scope}）\n` +
       `  配置根: ${targets.root}\n` +
       `  状态文件: ${targets.statePath}\n` +
       `  二进制: ${bundledBinary || "（未找到，运行时回退 PATH）"}\n` +
+      `  技能: ${skills ? `${skills.scope} ${skills.sharedRoot}` : "未安装（CLI 不可用或失败）"}\n` +
       `  新增 ${created.length} / 更新 ${updated.length} / 未变 ${unchanged.length} / 保留 ${skipped.length}` +
       (stale.length > 0 ? ` / 清理 ${stale.length}` : "") +
       `\n`,
@@ -480,6 +685,10 @@ function uninstall(opts) {
   const stateFileExists = existsSync(targets.statePath);
   const warnings = [];
   if (error) warnings.push(`${error}；按无状态处理，只删与当前模板一致的文件。`);
+
+  // 先摘技能再删插件文件：共享技能只在该 adapter 是最后一个使用者时被 CLI 删除。
+  const skill = runSkills("remove", targets, locateBundledBinary(), opts);
+  warnings.push(...skill.warnings);
 
   const known = state?.files ?? [...templates.keys()].map((path) => ({ path, sha256: null }));
   const removed = [];
@@ -522,6 +731,7 @@ function uninstall(opts) {
   process.stdout.write(
     `${prefix}specrune-opencode 卸载（scope=${targets.scope}）\n` +
       `  配置根: ${targets.root}\n` +
+      `  技能: ${skill.record ? `${skill.record.scope} ${skill.record.sharedRoot}` : "未变更（CLI 不可用或失败）"}\n` +
       `  删除 ${removed.length} / 保留 ${kept.length}\n`,
   );
   for (const rel of removed) process.stdout.write(`  - ${rel}\n`);
@@ -546,6 +756,8 @@ function status(opts) {
   });
 
   const installed = state !== null && files.some((f) => f.state !== "missing");
+  const skills = querySkillsStatus(targets, locateBundledBinary(), state);
+  const other = detectOtherScope(targets);
   const payload = {
     scope: targets.scope,
     root: targets.root,
@@ -553,7 +765,10 @@ function status(opts) {
     installed,
     protocol: state?.protocol ?? null,
     version: state?.version ?? null,
+    cli: state?.cli ?? "unknown",
     files,
+    skills,
+    otherScope: other,
   };
 
   if (opts.json) {
@@ -563,6 +778,21 @@ function status(opts) {
   }
 
   process.stdout.write(`scope: ${targets.scope}\n配置根: ${targets.root}\n状态文件: ${targets.statePath}\n`);
+  const skillsLabel =
+    skills.source === "unknown"
+      ? "未知（状态文件缺少 skills 字段）"
+      : `${skills.scope} ${skills.sharedRoot ?? "?"}` +
+        (skills.managed === true
+          ? `（受管 ${skills.files} 个文件）`
+          : skills.managed === false
+            ? "（未受管）"
+            : "");
+  process.stdout.write(`技能: ${skillsLabel}\n`);
+  process.stdout.write(
+    `其它 scope: ${other.scope} ${other.root} — ${
+      other.installed ? `已安装（${other.found.length} 个文件）` : "未安装"
+    }\n`,
+  );
   if (!installed) {
     process.stdout.write(`状态: 未安装${state === null && error === null ? "（无状态文件）" : ""}\n`);
     printWarnings(warnings);

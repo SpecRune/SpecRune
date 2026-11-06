@@ -77,6 +77,13 @@ func TestCorruptManifestStillYieldsFullTemplateSet(t *testing.T) {
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
 		t.Fatal(err)
 	}
+	// 技能模板只在项目 scope 清单存在时纳入；清单损坏的是模板哈希，不是技能清单。
+	if err := SaveSkillsManifest(ProjectSkillsManifestPath(root), &SkillsManifest{
+		Version: SkillsManifestVersion,
+		Scope:   SkillsScopeProject,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	writeFile(t, filepath.Join(root, DirWorkflow, FileHashes), "corrupted")
 	if _, state := LoadManifest(root); state != ManifestCorrupt {
 		t.Fatalf("前置条件失败：清单应为 ManifestCorrupt，得到 %v", state)
@@ -98,6 +105,12 @@ func TestCorruptManifestStillYieldsFullTemplateSet(t *testing.T) {
 func TestUpdateSetCoversSkillMissingFromManifest(t *testing.T) {
 	root := t.TempDir()
 	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveSkillsManifest(ProjectSkillsManifestPath(root), &SkillsManifest{
+		Version: SkillsManifestVersion,
+		Scope:   SkillsScopeProject,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	skills := assets.Skills()
