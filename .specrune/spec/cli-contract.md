@@ -200,8 +200,8 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
   `disable-model-invocation`，Codex 用 `agents/openai.yaml` 的
   `policy.allow_implicit_invocation: false`，DSH 以正文首行规则兜底。
 - CLI 二进制全局唯一：`project` 安装不把 CLI 复制进项目；插件 hook 指向全局 CLI
-  （npm 解析路径或 PATH 回退）。`doctor` 报告全局 CLI、插件注入二进制与项目
-  `.specrune/.version` 的版本差。
+  （npm 解析路径或 PATH 回退）。`doctor` 报告当前 CLI 与项目 `.specrune/.version`
+  的版本差；插件注入二进制的版本由各安装器 `status` 报告（`doctor` 不执行外部二进制）。
 - `doctor` 检测宿主私有全局技能目录（`~/.codex/skills` / `~/.pi/agent/skills` /
   `~/.config/opencode/skills` / `$DSH_HOME/skills`）中的同名 `specrune-*` 副本；
   只告警，不自动删除用户文件。

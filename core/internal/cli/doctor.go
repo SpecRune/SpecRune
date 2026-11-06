@@ -23,6 +23,16 @@ func (a *App) cmdDoctor(args []string) error {
 	if derr != nil {
 		return derr
 	}
+	// doctor 是显式命令，可以在非项目目录运行；项目版本只在 .version 存在时比较。
+	// 插件二进制由各安装器管理，doctor 不执行外部二进制，版本差由安装器 status 报告。
+	projectVersion := specrune.ReadProjectVersion(root)
+	if projectVersion != "" && a.Version != "" &&
+		!specrune.IsPlaceholderVersion(a.Version) && !specrune.IsPlaceholderVersion(projectVersion) &&
+		projectVersion != a.Version {
+		res.Warnings = append(res.Warnings, fmt.Sprintf(
+			"项目 .specrune/.version=%s 与当前 CLI=%s 不一致；运行 specrune update 对齐",
+			projectVersion, a.Version))
+	}
 	// 退出码与输出形态无关（req:cli-contract#house-rule-exit-code，与 task validate 同款）：errors>0=1，
 	// 仅 warnings=0——无卡旧格式合法（req:subagents#codex-scope-assets）。
 	code := 0
@@ -30,7 +40,7 @@ func (a *App) cmdDoctor(args []string) error {
 		code = 1
 	}
 	if flags.boolFlag("json") {
-		if err := a.printJSON(map[string]any{"ok": res.OK(), "disabled": res.Disabled, "disabledReason": res.DisabledReason, "installChannel": res.InstallChannel, "skillsScopes": res.SkillsScopes, "protocol": specrune.ProtocolVersion, "version": a.Version, "errors": res.Errors, "warnings": res.Warnings, "fixed": res.Fixed}); err != nil {
+		if err := a.printJSON(map[string]any{"ok": res.OK(), "disabled": res.Disabled, "disabledReason": res.DisabledReason, "installChannel": res.InstallChannel, "skillsScopes": res.SkillsScopes, "protocol": specrune.ProtocolVersion, "version": a.Version, "projectVersion": projectVersion, "errors": res.Errors, "warnings": res.Warnings, "fixed": res.Fixed}); err != nil {
 			return err
 		}
 		if code != 0 {
@@ -40,6 +50,9 @@ func (a *App) cmdDoctor(args []string) error {
 	}
 	u := a.ui()
 	u.Printf("安装渠道: %s\n", res.InstallChannel)
+	if projectVersion != "" {
+		u.Printf("项目版本: %s\n", projectVersion)
+	}
 	if res.Disabled {
 		u.Println(u.WarnText("项目未激活: " + res.DisabledReason + "。"))
 		u.Println("  自动注入与宿主插件已禁用；显式 CLI 命令（task / context / session）不受影响。")

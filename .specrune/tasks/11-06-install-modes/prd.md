@@ -58,7 +58,7 @@
 - [ ] 已有 `.specrune/` 时 `specrune-setup` 只做规范刷新；`.specrune-disabled` 存在时提示禁用且不删除标记。
 - [ ] 旧技能目录 `specrune-spec-bootstrap` 经 `update` 迁移为 `specrune-setup`，三处副本与引用一致，`doctor` 不报孤儿。
 - [ ] `specrune-setup` 在 Claude / Pi / OpenCode 不出现在模型可选列表；Codex 通过 `agents/openai.yaml` 禁止隐式调用；显式调用可正常运行；DSH 降级为正文 explicit-only 规则。
-- [ ] project 安装后项目内没有 CLI 二进制副本；hook 命令指向全局 CLI；`doctor` 报告全局 CLI、插件二进制与 `.specrune/.version` 的版本差。
+- [ ] project 安装后项目内没有 CLI 二进制副本；hook 命令指向全局 CLI；`doctor` 报告当前 CLI 与 `.specrune/.version` 的版本差；插件二进制版本由各安装器 `status` 报告。
 - [ ] global/project 互斥检测覆盖 settings/hooks、agents、commands，不只插件入口文件。
 - [ ] `doctor` 检测宿主私有全局技能目录（`~/.codex/skills`、`~/.pi/agent/skills`、`~/.config/opencode/skills`、`~/.dsh/skills`）中的同名 `specrune-*` 副本并告警。
 
