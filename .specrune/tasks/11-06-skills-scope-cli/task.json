@@ -19,7 +19,7 @@
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": "11-06-install-modes",
+  "parent": null,
   "decompose_reason": "skills 子命令、scope 落点、受管清单与生命周期改动共用同一套落盘/所有权实现，拆开会留下无法独立验收的中间态",
   "relatedFiles": [],
   "notes": "",

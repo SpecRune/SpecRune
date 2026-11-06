@@ -19,7 +19,7 @@
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": "11-06-install-modes",
+  "parent": null,
   "depends_on": [
     "11-06-plugin-installer-scope"
   ],
