@@ -58,7 +58,29 @@ function copyPackage(dir) {
   return dir;
 }
 
+// 安装器从 specrune 依赖导入共享核心；隔离副本必须带上这份依赖，否则
+// 安装器在临时目录里解析不到 specrune/lib/installer-core.mjs。
+const REPO_NPM_CLI = resolve(PKG_ROOT, "..", "..", "npm", "cli");
+
+function ensureSpecruneDependency(pkgDir) {
+  const specruneDir = join(pkgDir, "node_modules", "specrune");
+  mkdirSync(join(specruneDir, "lib"), { recursive: true });
+  cpSync(
+    join(REPO_NPM_CLI, "lib", "installer-core.mjs"),
+    join(specruneDir, "lib", "installer-core.mjs"),
+  );
+  const manifest = join(specruneDir, "package.json");
+  if (!existsSync(manifest)) {
+    writeFileSync(
+      manifest,
+      JSON.stringify({ name: "specrune", version: "0.0.0", type: "module" }),
+      "utf8",
+    );
+  }
+}
+
 const INSTALLER_ROOT = copyPackage(join(tempDir("specrune-codex-pkg-"), "pkg"));
+ensureSpecruneDependency(INSTALLER_ROOT);
 const BIN = join(INSTALLER_ROOT, "bin", "specrune-codex.mjs");
 
 // 每次跑安装器都给一个空的假家目录：避免测试机器上真实的 ~/.codex 干扰
@@ -160,6 +182,7 @@ process.exit(Number(process.env.SPECRUNE_FAKE_CLI_EXIT || 0));
   }
   const shim = join(dir, "specrune");
   writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, "utf8");
+  chmodSync(shim, 0o755);
   return shim;
 }
 
@@ -518,6 +541,11 @@ test("status 无状态时 installed=false", () => {
   const payload = JSON.parse(res.stdout);
   assert.equal(payload.installed, false);
   assert.deepEqual(payload.files, []);
+
+  // 人读输出的「无状态文件」后缀依赖 statusSummary 拿到 ctx，不能静默丢掉。
+  const human = run(["status", "--dir", project]);
+  assert.equal(human.status, 0, human.stderr);
+  assert.match(human.stdout, /状态: 未安装（无状态文件）/);
 });
 
 test("--scope global 自动纠正为 project 并输出实际 scope", () => {
@@ -937,4 +965,25 @@ test("mergeHooks / scrubHooks 识别 .codex/specrune/bin 下的绝对命令", ()
   const after = JSON.parse(scrubbed.content);
   assert.equal("SessionStart" in after.hooks, false, "只剩我们的条目时事件键应删除");
   assert.ok(after.hooks.Stop, "用户的 Stop hooks 必须保留");
+});
+
+test("旧版 specrune 缺 installer-core 时提示升级，而不是抛裸模块错误", () => {
+  const root = tempDir("specrune-codex-old-core-");
+  const pkgDir = copyPackage(join(root, "node_modules", "specrune-codex"));
+  // 只造依赖清单，不放 lib/installer-core.mjs：模拟没有共享核心的旧版 specrune。
+  const specruneDir = join(root, "node_modules", "specrune");
+  mkdirSync(specruneDir, { recursive: true });
+  writeFileSync(
+    join(specruneDir, "package.json"),
+    JSON.stringify({ name: "specrune", version: "0.0.1", type: "module" }),
+    "utf8",
+  );
+  const res = spawnSync(process.execPath, [join(pkgDir, "bin", "specrune-codex.mjs"), "status"], {
+    encoding: "utf8",
+    cwd: root,
+    env: { ...process.env, HOME: root, USERPROFILE: root },
+  });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /当前 specrune 版本不含 installer-core/);
+  assert.match(res.stderr, /请升级 specrune/);
 });

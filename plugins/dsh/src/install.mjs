@@ -1,37 +1,60 @@
-// specrune-dsh 安装器：把宿主桥装进 DSH 的机器级中立目录，并把 profile
-// 受管块挂到当前 profile 上。
+// specrune-dsh 安装器 adapter：把宿主桥装进 DSH 的机器级中立目录，并把
+// profile 受管块挂到当前 profile 上。
 //
-// 为什么安装器在插件包里、不在 Go CLI 里：宿主装配是插件的版本轴。CLI 一旦
-// 保留 DSH 的 profile 格式与 pnpm 编排，就要为每个宿主维护一套模板与擦除
-// 分支，版本也会被绑死在 CLI 的发布节奏上。Go 侧只保留一个弃用窗口的
-// `init --dsh` 提示（P3c）。
+// 通用编排（参数解析、CLI 定位、状态/哈希/原子写、scope 校验、互斥检测、
+// skills 调用、install/uninstall/status 流程）在 specrune/lib/installer-core.mjs；
+// 这里只保留 DSH 的落点、中立文件清单、Cordis profile 受管块与 pnpm link。
 //
 // 与 OpenCode/Pi 的差别：DSH 只有机器级 profile，项目内没有配置目录。所以
 // 这里写两处仓库外资产：
 //   <home>/specrune/                         中立目录（插件源码，唯一真源）
 //   <home>/profiles/<profile>/cordis.patch.yml  profile 受管块（只指中立目录）
-import { createHash } from "node:crypto";
 import {
-  chmodSync,
-  closeSync,
   existsSync,
-  fsyncSync,
   lstatSync,
   mkdirSync,
-  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
-  unlinkSync,
-  writeSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+// 发布后从 specrune 依赖导入；源码仓库未执行 npm install，回退到仓库内的父包。
+// 旧版 specrune 没有 lib/installer-core.mjs：两档都解析不到时给可操作错误，
+// 不让裸 ERR_MODULE_NOT_FOUND 堆栈直接抛给用户。
+async function loadInstallerCore() {
+  try {
+    return await import("specrune/lib/installer-core.mjs");
+  } catch (err) {
+    if (!err || err.code !== "ERR_MODULE_NOT_FOUND") throw err;
+    try {
+      return await import("../../../npm/cli/lib/installer-core.mjs");
+    } catch (fallbackErr) {
+      if (!fallbackErr || fallbackErr.code !== "ERR_MODULE_NOT_FOUND") throw fallbackErr;
+      throw new Error(
+        "无法加载共享安装核心 specrune/lib/installer-core.mjs：当前 specrune 版本不含 installer-core。" +
+          "请升级 specrune 后重试（npm i -g specrune@latest）；" +
+          "若 specrune 尚未安装，请重新安装本插件。" +
+          `\n原始错误: ${err.message}`,
+      );
+    }
+  }
+}
+
+const core = await loadInstallerCore();
+const {
+  createInstaller,
+  contentHash,
+  hashContent,
+  rawHash,
+  readIfExists,
+  readTemplateExisting,
+  resolveWithin,
+} = core;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = resolve(HERE, "..");
@@ -48,17 +71,9 @@ const PANEL_DIR = "panel";
 // 可以自由演进而不打断已装插件（.specrune/spec/backend/agent-plugin-contract.md）。
 export const PROTOCOL = 1;
 
-// 平台映射表是 npm/cli/lib/launcher.js 的 TARGETS 的镜像，那边是唯一出处。
-// 安装器运行时不携带 npm/cli 模板，只能抄一份包名与二进制名；漂移由 npm 的
-// stage 测试对账。
-const NPM_PLATFORM_PACKAGES = {
-  "linux-x64": "specrune-linux-x64",
-  "linux-arm64": "specrune-linux-arm64",
-  "darwin-x64": "specrune-darwin-x64",
-  "darwin-arm64": "specrune-darwin-arm64",
-  "win32-x64": "specrune-windows-x64",
-  "win32-arm64": "specrune-windows-arm64",
-};
+// 插件声明编写时依赖的 installer-core API 版本。必须写字面量：从核心导入
+// 会让声明永远等于当前核心，旧插件在新核心上就无法被拦下。
+const REQUIRED_CORE_VERSION = 1;
 
 export const DEFAULT_PROFILE = "desktop";
 
@@ -100,24 +115,13 @@ const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
 退出码: 0 成功，1 运行失败，2 用法错误。
 `;
 
-class UsageError extends Error {}
-
-function failUsage(message) {
-  throw new UsageError(message);
+// locateBundledBinary 以本模块为锚解析平台二进制：适配器自己的依赖树决定
+// 查找起点，不能换成共享核心的位置。
+export function locateBundledBinary() {
+  return core.locateBundledBinary({ anchor: import.meta.url });
 }
 
-// contentHash 与 Go 侧 ComputeHash 同口径：先把 CRLF 归一成 LF 再哈希。
-// 安装器靠它判断中立文件是不是本安装器上一版写的，两边不归一化的话，
-// Windows 上同一份逻辑内容会被判成用户改过。
-export function contentHash(text) {
-  return createHash("sha256").update(text.replace(/\r\n/g, "\n"), "utf8").digest("hex");
-}
-
-// rawHash 用于二进制：可执行文件没有「CRLF 归一」的语义，按原始字节记哈希，
-// 复制前后逐字节相等才算未变。文本文件仍走 contentHash。
-export function rawHash(bytes) {
-  return createHash("sha256").update(bytes).digest("hex");
-}
+export { contentHash, rawHash };
 
 // bundledRel 是自带 CLI 在中立目录里的相对路径。DSH 从 <neutral> 运行（或经
 // profile symlink），把二进制放在插件旁边比依赖宿主能否看见 profile 的
@@ -128,84 +132,6 @@ export function bundledRel() {
 
 function isBinaryRel(rel) {
   return rel === bundledRel();
-}
-
-function hashContent(content) {
-  return Buffer.isBuffer(content) ? rawHash(content) : contentHash(content);
-}
-
-function readIfExists(path) {
-  try {
-    return readFileSync(path, "utf8");
-  } catch (err) {
-    if (err && err.code === "ENOENT") return null;
-    throw err;
-  }
-}
-
-function readTemplateExisting(path, binary) {
-  try {
-    return binary ? readFileSync(path) : readFileSync(path, "utf8");
-  } catch (err) {
-    if (err && err.code === "ENOENT") return null;
-    throw err;
-  }
-}
-
-// atomicWriteFile 先写同目录临时文件、fsync，再 rename 覆盖目标。
-// 同目录保证 rename 不跨卷；崩溃最多留下一个临时文件，不会留下半截正文。
-//
-// Buffer 按字节写入并补可执行位：二进制不能走 utf8 编码参数（fd 写入的第三/四
-// 个参数是 offset/length，不是编码），否则写出的不是原字节。
-function atomicWriteFile(path, content) {
-  const binary = Buffer.isBuffer(content);
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = join(
-    dirname(path),
-    `.${basename(path)}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`,
-  );
-  let fd;
-  try {
-    fd = openSync(tmp, "w", binary ? 0o755 : 0o644);
-    if (binary) writeSync(fd, content);
-    else writeSync(fd, content, null, "utf8");
-    fsyncSync(fd);
-    closeSync(fd);
-    fd = undefined;
-    renameSync(tmp, path);
-    if (binary && process.platform !== "win32") {
-      // umask 可能剥掉执行位；rename 之后显式补一次（Windows 没有执行位语义）。
-      // 失败不阻断安装：不支持的卷上文件仍可被 CLI 以解释器方式拉起。
-      try {
-        chmodSync(path, 0o755);
-      } catch {
-        /* 文件系统不支持执行位 */
-      }
-    }
-  } catch (err) {
-    if (fd !== undefined) {
-      try {
-        closeSync(fd);
-      } catch {
-        /* 已关闭 */
-      }
-    }
-    try {
-      unlinkSync(tmp);
-    } catch {
-      /* 临时文件可能没建出来 */
-    }
-    throw err;
-  }
-}
-
-function resolveWithin(root, rel) {
-  const rootAbs = resolve(root);
-  const abs = resolve(rootAbs, rel);
-  if (abs !== rootAbs && !abs.startsWith(rootAbs + sep)) {
-    throw new Error(`状态文件里的路径越界：${rel}`);
-  }
-  return abs;
 }
 
 // ---- profile 名 ----
@@ -270,91 +196,47 @@ function resolveHome(opts) {
   return join(homedir(), ".dsh");
 }
 
-function resolveTargets(opts, warnings) {
+function resolveTargets(opts, ctx) {
   const home = resolveHome(opts);
   const rawProfile = opts.profile !== undefined ? opts.profile : process.env.DSH_PROFILE;
   const { name: profile, valid } = normalizeProfile(rawProfile);
-  if (!valid) {
-    warnings.push(
+  if (!valid && ctx) {
+    ctx.warn(
       `profile 名 ${JSON.stringify(String(rawProfile).trim())} 非法（1–64 个字母数字/下划线/连字符，` +
         `首字符字母或数字，且不是 Windows 保留名），已回退 ${DEFAULT_PROFILE}。`,
     );
   }
   const profileDir = join(home, "profiles", profile);
   const neutralDir = join(home, "specrune");
+  const profilePath = join(profileDir, "cordis.patch.yml");
+  const statePath = join(neutralDir, "specrune-install.json");
+
+  if (ctx) {
+    ctx.command = opts.command;
+    // 残块必须在任何写盘/调用之前报错：install 与 uninstall 一个文件都不动。
+    // status 例外——它只报告块状态，不写盘。
+    if (opts.command !== "status") {
+      const existing = readIfExists(profilePath);
+      if (existing !== null && blockState(existing) === "incomplete") {
+        throw new Error(`${profilePath}: ${incompleteBlockError()}`);
+      }
+    }
+    if (opts.command === "uninstall") ctx.stateFileExisted = existsSync(statePath);
+  }
+
   return {
     scope: "global",
+    root: neutralDir,
     home,
     profile,
     profileDir,
-    profilePath: join(profileDir, "cordis.patch.yml"),
+    profilePath,
     neutralDir,
-    statePath: join(neutralDir, "specrune-install.json"),
+    statePath,
   };
 }
 
 // ---- 自带二进制 ----
-
-// findUpPlatformBinary 是 pnpm 兜底：createRequire 在符号链接布局或非常规
-// node_modules 下可能解析不到，此时沿包目录向上按真实目录找。
-function findUpPlatformBinary(pkg, binName) {
-  for (let dir = HERE; ; dir = dirname(dir)) {
-    const bin = join(dir, "node_modules", pkg, "bin", binName);
-    try {
-      if (existsSync(bin)) return bin;
-    } catch {
-      // 单个坏目录项继续向上，不让整条查找失败。
-    }
-    const parent = dirname(dir);
-    if (parent === dir) return "";
-  }
-}
-
-// binaryFromPackageJson 把「平台包 package.json 的解析结果」换算成二进制路径。
-// 解析不到或二进制不存在都返回空串，交给下一档。
-function binaryFromPackageJson(manifest, binName) {
-  const bin = join(dirname(manifest), "bin", binName);
-  try {
-    return existsSync(bin) ? bin : "";
-  } catch {
-    return "";
-  }
-}
-
-// locateBundledBinary 解析本机平台的 specrune 二进制（与 OpenCode/Pi 同款逻辑）：
-//   ① SPECRUNE_BIN —— 开发/测试覆盖；
-//   ② 以 specrune 依赖为锚解析平台包（npm 在版本冲突时会把平台包塞进
-//      node_modules/specrune/node_modules/，只从本包目录出发会漏掉）；
-//   ③ 直接从自身依赖树解析（平台包被提升到与本包同级）；
-//   ④ 沿 node_modules 向上 fs 查找（pnpm / 非标准安装布局）。
-// 找不到返回空串：安装器仍会落盘插件，只是不产出 bin/，运行期回退下一档。
-export function locateBundledBinary() {
-  const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
-  if (fromEnv) return fromEnv;
-  const pkg = NPM_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
-  if (!pkg) return "";
-  const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
-  const req = createRequire(import.meta.url);
-
-  try {
-    const specruneRoot = dirname(req.resolve("specrune/package.json"));
-    // paths 指向 specrune 包根：先查 specrune/node_modules，再沿祖先查提升后的平台包。
-    const manifest = req.resolve(`${pkg}/package.json`, { paths: [specruneRoot] });
-    const bin = binaryFromPackageJson(manifest, binName);
-    if (bin) return bin;
-  } catch {
-    // specrune 依赖解析不到（或平台包没装），继续下一档。
-  }
-
-  try {
-    const manifest = req.resolve(`${pkg}/package.json`);
-    const bin = binaryFromPackageJson(manifest, binName);
-    if (bin) return bin;
-  } catch {
-    // 解析不到就交给下面的 fs 兜底。
-  }
-  return findUpPlatformBinary(pkg, binName);
-}
 
 // missingBinaryWarning 在没产出 bin/ 时给出可行动的告警。解析到的路径存在但
 // 读不到，与「压根没解析到」是两种故障：前者多半是 SPECRUNE_BIN 指错，必须把
@@ -423,7 +305,8 @@ function panelTemplateFiles(read) {
 // bin/specrune[.exe] 是插件自带的 CLI：解析不到（缺 specrune 依赖、SPECRUNE_BIN
 // 指向的文件不存在）就不产出这一项，其余文件照常；运行期 locate 自然回退
 // npm 平台包与 PATH。解析结果可以作为参数传入，测试与 status 复用同一次解析。
-export function templateFiles(bundledBinary = locateBundledBinary()) {
+export function templateFiles(bundledBinary = locateBundledBinary(), ctx) {
+  if (ctx) ctx.bundledBinary = bundledBinary;
   const read = (rel) => readFileSync(join(PKG_ROOT, ...rel.split("/")), "utf8");
   const agents = readdirSync(join(PKG_ROOT, "agents"))
     .filter((name) => name.endsWith(".md"))
@@ -758,32 +641,223 @@ function unlinkProfile(targets, warnings, dryRun) {
   return "removed";
 }
 
-// ---- 命令实现 ----
+// ---- 混合所有权配置 / 附加编排 ----
 
-function printWarnings(warnings) {
-  for (const w of warnings) process.stderr.write(`! ${w}\n`);
-}
-
-const SKILLS_ADAPTER = "dsh";
-
-// runSkillsCli 调安装器自带的 CLI。未解析到平台二进制时回退 PATH 的
-// `specrune`；Windows 上裸命令与 .cmd/.bat 只能经 cmd.exe 拉起。
-function runSkillsCli(bundledBinary, args) {
-  const options = { encoding: "utf8", windowsHide: true, env: process.env };
-  const command = bundledBinary || "specrune";
-  if (process.platform === "win32" && (!bundledBinary || /\.(cmd|bat)$/i.test(command))) {
-    const line = [command, ...args].map(quoteCmdArg).join(" ");
-    return spawnSync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], {
-      ...options,
-      windowsVerbatimArguments: true,
-    });
+// profile patch 是混合所有权文件：只替换受管块，块外内容原样保留。
+function mergeOwnedConfig(targets, templates, opts, ctx) {
+  const existing = ctx.readIfExists(targets.profilePath);
+  let action;
+  let content = null;
+  if (existing === null) {
+    action = "created";
+    content = DEFAULT_PROFILE_HEADER + "\n" + managedBlock();
+  } else {
+    const spliced = spliceManagedBlock(existing);
+    action = spliced.action;
+    if (spliced.action !== "unchanged") content = spliced.content;
   }
-  return spawnSync(command, args, options);
+  if (content !== null && !opts.dryRun) {
+    ctx.atomicWriteFile(targets.profilePath, content);
+  }
+  return { label: "profile", action, path: targets.profilePath };
 }
 
-// DSH 只有机器级安装：---scope project 会纠正为 global，并输出实际 scope。
+function scrubOwnedConfig(targets, state, opts, ctx) {
+  // 核心在删除文件之后才调用本钩子；DSH 的卸载语义是整目录清场，所以核心
+  // 对「被改过的文件」保留、越界条目跳过、状态文件损坏的告警在这里都不成立
+  // ——先摘掉这些告警，再由 uninstallExtra 统一清掉中立目录。
+  const ignores = [
+    "内容已被修改，未删除",
+    "状态文件里的路径越界",
+    "按无状态处理，只删与当前模板一致的文件",
+  ];
+  for (let i = ctx.warnings.length - 1; i >= 0; i -= 1) {
+    if (ignores.some((text) => ctx.warnings[i].includes(text))) ctx.warnings.splice(i, 1);
+  }
+
+  const existing = ctx.readIfExists(targets.profilePath);
+  if (existing === null) {
+    return { label: "profile", action: "absent", path: targets.profilePath };
+  }
+  const scrubbed = scrubManagedBlock(existing);
+  if (scrubbed.action === "removed" && !opts.dryRun) {
+    ctx.atomicWriteFile(targets.profilePath, scrubbed.content);
+  }
+  return { label: "profile", action: scrubbed.action, path: targets.profilePath };
+}
+
+// 状态写入之后跑 pnpm link；失败只影响退出码，不回滚已落盘文件。
+function installExtra(targets, opts, ctx) {
+  let linkAction;
+  let exitCode = 0;
+  try {
+    linkAction = linkProfile(targets, ctx.warnings, opts.dryRun);
+  } catch (err) {
+    ctx.warnings.push(err.message);
+    exitCode = 1;
+  }
+  // 迁移前的 dry-run 顺序是「pnpm 计划 → 二进制路径 → 摘要」：link 计划由
+  // linkProfile 打印，这里补上紧随其后的二进制行。非 dry-run 不打印。
+  if (opts.dryRun) {
+    const bundledTemplate = (ctx.templates ?? []).some((file) => isBinaryRel(file.rel));
+    const bundledLabel = bundledTemplate
+      ? ctx.bundledBinary
+      : "（未找到，运行时按定位链回退）";
+    process.stdout.write(`[dry-run] specrune 二进制: ${bundledLabel}\n`);
+  }
+  return { linkAction, exitCode };
+}
+
+// 卸载时 pnpm remove 与中立目录清场。dry-run 只打印计划，不跑 pnpm、不删盘。
+function uninstallExtra(targets, state, opts, ctx) {
+  if (!opts.dryRun) {
+    unlinkProfile(targets, ctx.warnings, false);
+    // 中立目录整目录归本工具（名字就是我们起的）。里面的文件被用户改过
+    // 也不保护——卸载语义就是清场。
+    rmSync(targets.neutralDir, { recursive: true, force: true });
+  } else {
+    unlinkProfile(targets, ctx.warnings, true);
+  }
+  return {};
+}
+
+function legacyWarnings(targets, warnings, ctx) {
+  const bundledBinary = ctx.bundledBinary ?? (ctx.locateBinary ? ctx.locateBinary() : "");
+  const templates = ctx.templates ?? [];
+  if (bundledBinary && !templates.some((file) => isBinaryRel(file.rel))) {
+    warnings.push(missingBinaryWarning(bundledBinary));
+  }
+}
+
+// ---- 输出：保持迁移前逐字一致 ----
+
+function installPlanLines() {
+  // DSH 的 dry-run 输出顺序由 installExtra 控制（pnpm 计划在前、二进制行在后）。
+  return "";
+}
+
+function installSummary(result) {
+  const { targets, bundledBinary, skills, stats, merge, opts } = result;
+  const bundledTemplate = result.templates.find((file) => isBinaryRel(file.rel));
+  const bundledLabel = bundledTemplate ? bundledBinary : "（未找到，运行时按定位链回退）";
+  const prefix = opts.dryRun ? "[dry-run] " : "";
+  return (
+    `${prefix}specrune-dsh-host ${PKG.version} 安装（scope=global）\n` +
+    `  home: ${targets.home}\n` +
+    `  profile: ${targets.profile}（${targets.profilePath}）\n` +
+    `  中立目录: ${targets.neutralDir}\n` +
+    `  二进制: ${bundledLabel}\n` +
+    `  技能: ${skills ? `${skills.scope} ${skills.sharedRoot}` : "未安装（CLI 不可用或失败）"}\n` +
+    `  新增 ${stats.created.length} / 更新 ${stats.updated.length} / 未变 ${stats.unchanged.length} / 保留 ${stats.skipped.length}\n` +
+    `  profile 块: ${merge ? merge.action : "unchanged"} / link: ${result.extra?.linkAction}\n`
+  );
+}
+
+function uninstallSummary(result, ctx) {
+  const { targets, skill, scrub, opts } = result;
+  const prefix = opts.dryRun ? "[dry-run] " : "";
+  return (
+    `${prefix}specrune-dsh-host 卸载（scope=global）\n` +
+    `  home: ${targets.home}\n` +
+    `  profile: ${targets.profile}（${targets.profilePath}）\n` +
+    `  中立目录: ${targets.neutralDir}\n` +
+    `  技能: ${skill.record ? `${skill.record.scope} ${skill.record.sharedRoot}` : "未变更（CLI 不可用或失败）"}\n` +
+    `  profile 块: ${scrub ? scrub.action : "absent"}\n` +
+    `  状态文件: ${ctx.stateFileExisted ? "删除" : "不存在"}\n`
+  );
+}
+
+// statusFiles 用「状态文件 + 当前模板」的并集：install 跳过的用户改动文件
+// 不在状态里，只按状态列会把它从 status 里静默漏掉——文件明明在盘上，
+// 报告却像没这回事。越界条目只告警并跳过，不读中立目录之外。
+function statusFiles(targets, state, ctx) {
+  const bundledBinary = ctx.locateBinary ? ctx.locateBinary() : locateBundledBinary();
+  const templates = new Map(templateFiles(bundledBinary).map((f) => [f.rel, hashContent(f.content)]));
+  const known = new Map((state?.files ?? []).map((entry) => [entry.path, entry]));
+  for (const path of templates.keys()) {
+    if (!known.has(path)) known.set(path, { path, sha256: null });
+  }
+  const files = [];
+  for (const entry of known.values()) {
+    let abs;
+    try {
+      abs = resolveWithin(targets.neutralDir, entry.path);
+    } catch (err) {
+      ctx.warn(`${targets.statePath}: 忽略越界条目 ${entry.path}（${err.message}）`);
+      continue;
+    }
+    const existing = readTemplateExisting(abs, isBinaryRel(entry.path));
+    let stateName = "missing";
+    if (existing !== null) {
+      const current = hashContent(existing);
+      stateName = current === (entry.sha256 ?? templates.get(entry.path)) ? "ok" : "modified";
+    }
+    files.push({ path: entry.path, sha256: entry.sha256, state: stateName });
+  }
+  return files;
+}
+
+// 返回完整 payload：DSH 的 home/profile/链接字段在旧输出里有固定顺序。
+function statusPayload(targets, state, ctx, payload) {
+  const existingProfile = ctx.readIfExists(targets.profilePath);
+  const managedBlockState = existingProfile === null ? "absent" : blockState(existingProfile);
+  const links = profileLinkState(targets.profileDir);
+  return {
+    scope: "global",
+    home: targets.home,
+    profile: targets.profile,
+    profilePath: targets.profilePath,
+    neutralDir: targets.neutralDir,
+    statePath: targets.statePath,
+    installed: Boolean(payload.installed),
+    protocol: payload.protocol,
+    version: payload.version,
+    cli: payload.cli,
+    cliPath: state?.cliPath ?? null,
+    files: payload.files,
+    managedBlock: managedBlockState,
+    links,
+    skills: payload.skills,
+    // DSH 没有项目级安装目录，另一 scope 恒为不支持。
+    otherScope: { scope: "project", supported: false, root: null, installed: false, found: [] },
+  };
+}
+
+function statusSummary(payload, targets, ctx) {
+  const links = payload.links;
+  const lines = [
+    `scope: global`,
+    `home: ${payload.home}`,
+    `profile: ${payload.profile}`,
+    `  patch: ${payload.profilePath}`,
+    `  受管块: ${payload.managedBlock}`,
+    `  中立目录: ${payload.neutralDir}`,
+    `  link: host=${links.host} panel=${links.panel}`,
+    `CLI: ${payload.cli ?? "unknown"}${payload.cliPath ? `（${payload.cliPath}）` : ""}`,
+    `状态文件: ${payload.statePath}`,
+    `技能: ${core.skillsLabel(payload.skills)}`,
+    `其它 scope: project — 不支持（DSH 只有机器级安装）`,
+  ];
+  if (!payload.installed) {
+    const suffix = ctx.state === null && !ctx.stateError ? "（无状态文件）" : "";
+    lines.push(`状态: 未安装${suffix}`);
+    return lines.join("\n") + "\n";
+  }
+  lines.push(`状态: 已安装（${PLUGIN_NAME} ${payload.version}，protocol ${payload.protocol}）`);
+  for (const file of payload.files) {
+    const label = { ok: "正常", modified: "已修改", missing: "缺失" }[file.state] || file.state;
+    lines.push(`  ${file.path}: ${label}`);
+  }
+  return lines.join("\n") + "\n";
+}
+
+// DSH 只有机器级安装：显式传 project 会纠正为 global，并输出实际 scope。
 function actualScope(requested) {
   return { scope: "global", correctedFrom: requested === "project" ? "project" : "" };
+}
+
+function scopeCorrectionWarning() {
+  return "已按 global 安装（DSH 只有机器级安装，不支持 project scope）";
 }
 
 function skillsArgs(sub, targets, opts) {
@@ -791,7 +865,7 @@ function skillsArgs(sub, targets, opts) {
     "skills",
     sub,
     "--adapter",
-    SKILLS_ADAPTER,
+    "dsh",
     "--scope",
     "global",
     "--skills-dir",
@@ -803,525 +877,54 @@ function skillsArgs(sub, targets, opts) {
   return args;
 }
 
-// rerunCommand 把失败后的补跑命令写成可直接粘贴的形式：含空格的路径必须
-// 加引号，否则用户目录（Windows 的 `C:\Users\John Doe`）会把命令拆成两个参数。
-function shellArg(arg) {
-  const text = String(arg);
-  return /\s/.test(text) ? `"${text}"` : text;
-}
-
-function rerunCommand(args) {
-  return `specrune ${args.map(shellArg).join(" ")}`;
-}
-
-function normalizeSkillsState(raw) {
-  if (!raw || typeof raw !== "object") {
-    return { scope: "unknown", sharedRoot: null, extraRoots: [], version: null };
-  }
-  return {
-    scope: typeof raw.scope === "string" && raw.scope !== "" ? raw.scope : "unknown",
-    sharedRoot:
-      typeof raw.sharedRoot === "string" && raw.sharedRoot !== "" ? raw.sharedRoot : null,
-    extraRoots: Array.isArray(raw.extraRoots) ? raw.extraRoots : [],
-    version: typeof raw.version === "string" && raw.version !== "" ? raw.version : null,
-  };
-}
-
-function skillsRecord(parsed, targets) {
-  if (!parsed || typeof parsed !== "object") return null;
-  return {
-    scope: typeof parsed.scope === "string" && parsed.scope !== "" ? parsed.scope : targets.scope,
-    sharedRoot: typeof parsed.sharedRoot === "string" ? parsed.sharedRoot : "",
-    extraRoots: Array.isArray(parsed.extraRoots) ? parsed.extraRoots : [],
-    // CLI 的 skills --json 不带版本；记录安装器版本，至少能判断由哪一版写入。
-    version:
-      typeof parsed.version === "string" && parsed.version !== ""
-        ? parsed.version
-        : PKG.version,
-  };
-}
-
-// runSkills 执行 install / remove。技能失败不回滚插件安装，只给出告警与重跑命令。
-function runSkills(sub, targets, bundledBinary, opts) {
-  const args = skillsArgs(sub, targets, opts);
-  const label = sub === "install" ? "安装" : "移除";
-  let result;
-  try {
-    result = runSkillsCli(bundledBinary, args);
-  } catch (err) {
+const adapter = {
+  name: "dsh",
+  displayName: "specrune-dsh-host",
+  command: "specrune-dsh",
+  packageName: "specrune-dsh-host",
+  version: PKG.version,
+  protocol: PROTOCOL,
+  coreVersion: REQUIRED_CORE_VERSION,
+  moduleUrl: import.meta.url,
+  usage: USAGE,
+  rootLabel: "中立目录",
+  defaultScope: "global",
+  scopeHint: "DSH 只有机器级，project 会纠正为 global",
+  allowDir: false,
+  options: [
+    { name: "--home", key: "home" },
+    { name: "--profile", key: "profile" },
+  ],
+  resolveTargets,
+  templateFiles,
+  actualScope,
+  scopeCorrectionWarning,
+  missingBinaryWarning,
+  loadState,
+  isBinaryRel,
+  skillsArgs,
+  mergeOwnedConfig,
+  scrubOwnedConfig,
+  installExtra,
+  uninstallExtra,
+  stateFields(result) {
+    const targets = result.targets;
+    const bundledTemplate = result.templates.some((file) => isBinaryRel(file.rel));
     return {
-      record: null,
-      warnings: [`技能${label}失败（${err.message}）；插件不受影响。重跑: ${rerunCommand(args)}`],
+      home: targets.home,
+      profile: targets.profile,
+      cli: bundledTemplate ? "bundled" : "path",
+      cliPath: bundledTemplate ? join(targets.neutralDir, ...bundledRel().split("/")) : "",
     };
-  }
-  if (result.error) {
-    return {
-      record: null,
-      warnings: [
-        `技能${label}失败（${result.error.message}）；插件不受影响。重跑: ${rerunCommand(args)}`,
-      ],
-    };
-  }
-  if (result.status !== 0) {
-    const detail = String(result.stderr || result.stdout || "").trim();
-    return {
-      record: null,
-      warnings: [
-        `技能${label}失败（退出码 ${result.status}${detail ? `：${detail}` : ""}）；` +
-          `插件不受影响。重跑: ${rerunCommand(args)}`,
-      ],
-    };
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(String(result.stdout || ""));
-  } catch (err) {
-    return {
-      record: null,
-      warnings: [
-        `技能${label}返回的 JSON 解析失败（${err.message}）；插件不受影响。重跑: ${rerunCommand(args)}`,
-      ],
-    };
-  }
-  return {
-    record: skillsRecord(parsed, targets),
-    warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
-  };
-}
+  },
+  installPlanLines,
+  installSummary,
+  uninstallSummary,
+  statusFiles,
+  statusPayload,
+  statusSummary,
+  legacyWarnings,
+};
 
-// querySkillsStatus 合并 CLI 实时状态与状态文件里的落点记录；旧状态没有
-// skills 字段时显示 unknown，不报错。
-function querySkillsStatus(targets, bundledBinary, state) {
-  const recorded = normalizeSkillsState(state?.skills);
-  const fallback = {
-    ...recorded,
-    source: recorded.scope === "unknown" ? "unknown" : "state",
-    managed: null,
-    files: null,
-    missing: [],
-    drifted: [],
-  };
-  // 旧状态没有 skills 字段：按 unknown 处理，不再用实时 CLI 覆盖这份未知。
-  if (
-    state !== null &&
-    (state.skills === undefined ||
-      state.skills === null ||
-      typeof state.skills !== "object")
-  ) {
-    return fallback;
-  }
-  let result;
-  try {
-    result = runSkillsCli(bundledBinary, skillsArgs("status", targets, {}));
-  } catch {
-    return fallback;
-  }
-  if (result.error || result.status !== 0) return fallback;
-  let parsed;
-  try {
-    parsed = JSON.parse(String(result.stdout || ""));
-  } catch {
-    return fallback;
-  }
-  return {
-    scope: typeof parsed.scope === "string" ? parsed.scope : "global",
-    sharedRoot:
-      typeof parsed.sharedRoot === "string" ? parsed.sharedRoot : recorded.sharedRoot,
-    extraRoots: Array.isArray(parsed.extraRoots) ? parsed.extraRoots : recorded.extraRoots,
-    version: recorded.version ?? (typeof parsed.version === "string" ? parsed.version : null),
-    managed: Boolean(parsed.managed),
-    files: typeof parsed.files === "number" ? parsed.files : 0,
-    missing: Array.isArray(parsed.missing) ? parsed.missing : [],
-    drifted: Array.isArray(parsed.drifted) ? parsed.drifted : [],
-    source: "cli",
-  };
-}
-
-function install(opts) {
-  const warnings = [];
-  const actual = actualScope(opts.scope);
-  if (actual.correctedFrom) {
-    warnings.push(`已按 ${actual.scope} 安装（DSH 只有机器级安装，不支持 project scope）`);
-  }
-  const targets = resolveTargets(opts, warnings);
-
-  // 残块必须在任何写盘之前报错：中立目录、profile、状态文件一个都不动。
-  const existingProfile = readIfExists(targets.profilePath);
-  if (existingProfile !== null && blockState(existingProfile) === "incomplete") {
-    throw new Error(`${targets.profilePath}: ${incompleteBlockError()}`);
-  }
-
-  const bundledBinary = locateBundledBinary();
-  const templates = templateFiles(bundledBinary);
-  const bundledTemplate = templates.find((file) => isBinaryRel(file.rel));
-  const { state, error } = loadState(targets.statePath);
-  if (error) warnings.push(`${error}；按无状态处理，已修改的文件不会被覆盖。`);
-  if (!bundledTemplate) {
-    warnings.push(missingBinaryWarning(bundledBinary));
-  }
-
-  const owned = new Map((state?.files ?? []).map((f) => [f.path, f.sha256]));
-  const nextFiles = [];
-  const created = [];
-  const updated = [];
-  const unchanged = [];
-  const skipped = [];
-
-  for (const file of templates) {
-    const binary = isBinaryRel(file.rel);
-    const abs = resolveWithin(targets.neutralDir, file.rel);
-    const existing = readTemplateExisting(abs, binary);
-    const wanted = hashContent(file.content);
-
-    if (existing === null) {
-      if (!opts.dryRun) atomicWriteFile(abs, file.content);
-      created.push(file.rel);
-      nextFiles.push({ path: file.rel, sha256: wanted });
-      continue;
-    }
-
-    const current = hashContent(existing);
-    if (current === wanted) {
-      unchanged.push(file.rel);
-      nextFiles.push({ path: file.rel, sha256: wanted });
-      continue;
-    }
-
-    // 状态里记录的哈希与磁盘一致，说明这是我们上一版写的、用户没动过：
-    // 升级直接覆盖。哈希对不上则是用户改过，默认保留（--force 才覆盖）。
-    const oursUnmodified = owned.get(file.rel) === current;
-    if (oursUnmodified || opts.force) {
-      if (!opts.dryRun) atomicWriteFile(abs, file.content);
-      updated.push(file.rel);
-      nextFiles.push({ path: file.rel, sha256: wanted });
-      continue;
-    }
-
-    skipped.push(file.rel);
-    warnings.push(`${file.rel}: 已存在且内容与当前模板不同，保留原文件（--force 才覆盖）。`);
-  }
-
-  // profile 块。
-  let profileAction;
-  if (existingProfile === null) {
-    profileAction = "created";
-    if (!opts.dryRun) {
-      mkdirSync(targets.profileDir, { recursive: true });
-      atomicWriteFile(targets.profilePath, DEFAULT_PROFILE_HEADER + "\n" + managedBlock());
-    }
-  } else {
-    const { content: next, action } = spliceManagedBlock(existingProfile);
-    profileAction = action;
-    if (action !== "unchanged" && !opts.dryRun) {
-      atomicWriteFile(targets.profilePath, next);
-    }
-  }
-
-  const skill = runSkills("install", targets, bundledBinary, opts);
-  warnings.push(...skill.warnings);
-  const previousSkills = normalizeSkillsState(state?.skills);
-  const skills =
-    skill.record ?? (previousSkills.scope === "unknown" ? undefined : previousSkills);
-  const nextState = {
-    protocol: PROTOCOL,
-    version: PKG.version,
-    home: targets.home,
-    profile: targets.profile,
-    cli: bundledTemplate ? "bundled" : "path",
-    cliPath: bundledTemplate ? join(targets.neutralDir, ...bundledRel().split("/")) : "",
-    files: nextFiles,
-  };
-  if (skills) nextState.skills = skills;
-  if (!opts.dryRun) {
-    atomicWriteFile(targets.statePath, `${JSON.stringify(nextState, null, 2)}\n`);
-  }
-
-  let exitCode = 0;
-  let linkAction;
-  try {
-    linkAction = linkProfile(targets, warnings, opts.dryRun);
-  } catch (err) {
-    warnings.push(err.message);
-    exitCode = 1;
-  }
-
-  const bundledLabel = bundledTemplate ? bundledBinary : "（未找到，运行时按定位链回退）";
-  if (opts.dryRun) {
-    process.stdout.write(`[dry-run] specrune 二进制: ${bundledLabel}\n`);
-  }
-
-  const prefix = opts.dryRun ? "[dry-run] " : "";
-  process.stdout.write(
-    `${prefix}specrune-dsh-host ${PKG.version} 安装（scope=global）\n` +
-      `  home: ${targets.home}\n` +
-      `  profile: ${targets.profile}（${targets.profilePath}）\n` +
-      `  中立目录: ${targets.neutralDir}\n` +
-      `  二进制: ${bundledLabel}\n` +
-      `  技能: ${skills ? `${skills.scope} ${skills.sharedRoot}` : "未安装（CLI 不可用或失败）"}\n` +
-      `  新增 ${created.length} / 更新 ${updated.length} / 未变 ${unchanged.length} / 保留 ${skipped.length}\n` +
-      `  profile 块: ${profileAction} / link: ${linkAction}\n`,
-  );
-  printWarnings(warnings);
-  return exitCode;
-}
-
-function uninstall(opts) {
-  const warnings = [];
-  const targets = resolveTargets(opts, warnings);
-
-  // 残块报错且不写盘：连中立目录与状态文件都不碰，先把人工处理留给人。
-  const existingProfile = readIfExists(targets.profilePath);
-  let scrub = null;
-  if (existingProfile !== null) {
-    scrub = scrubManagedBlock(existingProfile);
-  }
-
-  const stateExists = existsSync(targets.statePath);
-  const prefix = opts.dryRun ? "[dry-run] " : "";
-
-  // 先摘技能再清中立目录：共享技能只在该 adapter 是最后一个使用者时被 CLI 删除。
-  const skill = runSkills("remove", targets, locateBundledBinary(), opts);
-  warnings.push(...skill.warnings);
-
-  if (!opts.dryRun) {
-    if (scrub && scrub.action === "removed") {
-      atomicWriteFile(targets.profilePath, scrub.content);
-    }
-    unlinkProfile(targets, warnings, false);
-    // 中立目录整目录归本工具（名字就是我们起的）。里面的文件被用户改过
-    // 也不保护——卸载语义就是清场。
-    rmSync(targets.neutralDir, { recursive: true, force: true });
-  } else {
-    unlinkProfile(targets, warnings, true);
-  }
-
-  process.stdout.write(
-    `${prefix}specrune-dsh-host 卸载（scope=global）\n` +
-      `  home: ${targets.home}\n` +
-      `  profile: ${targets.profile}（${targets.profilePath}）\n` +
-      `  中立目录: ${targets.neutralDir}\n` +
-      `  技能: ${skill.record ? `${skill.record.scope} ${skill.record.sharedRoot}` : "未变更（CLI 不可用或失败）"}\n` +
-      `  profile 块: ${scrub ? scrub.action : "absent"}\n` +
-      `  状态文件: ${stateExists ? "删除" : "不存在"}\n`,
-  );
-  printWarnings(warnings);
-  return 0;
-}
-
-function status(opts) {
-  const warnings = [];
-  const targets = resolveTargets(opts, warnings);
-  const { state, error } = loadState(targets.statePath);
-  if (error) warnings.push(error);
-
-  const templates = new Map(templateFiles().map((f) => [f.rel, hashContent(f.content)]));
-  // 状态文件 + 当前模板的并集：install 跳过的用户改动文件不在状态里，只按
-  // 状态列会把它从 status 里静默漏掉——文件明明在盘上，报告却像没这回事。
-  const known = new Map((state?.files ?? []).map((entry) => [entry.path, entry]));
-  for (const path of templates.keys()) {
-    if (!known.has(path)) known.set(path, { path, sha256: null });
-  }
-  const files = [];
-  for (const entry of known.values()) {
-    let abs;
-    try {
-      abs = resolveWithin(targets.neutralDir, entry.path);
-    } catch (err) {
-      warnings.push(`${targets.statePath}: 忽略越界条目 ${entry.path}（${err.message}）`);
-      continue;
-    }
-    const existing = readTemplateExisting(abs, isBinaryRel(entry.path));
-    let stateName = "missing";
-    if (existing !== null) {
-      const current = hashContent(existing);
-      stateName = current === (entry.sha256 ?? templates.get(entry.path)) ? "ok" : "modified";
-    }
-    files.push({ path: entry.path, sha256: entry.sha256, state: stateName });
-  }
-
-  const existingProfile = readIfExists(targets.profilePath);
-  const managedBlockState =
-    existingProfile === null ? "absent" : blockState(existingProfile);
-  const links = profileLinkState(targets.profileDir);
-  const installed = state !== null && files.some((f) => f.state !== "missing");
-  const skills = querySkillsStatus(targets, locateBundledBinary(), state);
-
-  const payload = {
-    scope: "global",
-    home: targets.home,
-    profile: targets.profile,
-    profilePath: targets.profilePath,
-    neutralDir: targets.neutralDir,
-    statePath: targets.statePath,
-    installed,
-    protocol: state?.protocol ?? null,
-    version: state?.version ?? null,
-    cli: state?.cli ?? "unknown",
-    cliPath: state?.cliPath ?? null,
-    files,
-    managedBlock: managedBlockState,
-    links,
-    skills,
-    // DSH 没有项目级安装目录，另一 scope 恒为不支持。
-    otherScope: { scope: "project", supported: false, root: null, installed: false, found: [] },
-  };
-
-  if (opts.json) {
-    process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
-    printWarnings(warnings);
-    return 0;
-  }
-
-  process.stdout.write(
-    `scope: global\n` +
-      `home: ${targets.home}\n` +
-      `profile: ${targets.profile}\n` +
-      `  patch: ${targets.profilePath}\n` +
-      `  受管块: ${managedBlockState}\n` +
-      `  中立目录: ${targets.neutralDir}\n` +
-      `  link: host=${links.host} panel=${links.panel}\n` +
-      `CLI: ${state?.cli ?? "unknown"}${state?.cliPath ? `（${state.cliPath}）` : ""}\n` +
-      `状态文件: ${targets.statePath}\n`,
-  );
-  const skillsLabel =
-    skills.source === "unknown"
-      ? "未知（状态文件缺少 skills 字段）"
-      : `${skills.scope} ${skills.sharedRoot ?? "?"}` +
-        (skills.managed === true
-          ? `（受管 ${skills.files} 个文件）`
-          : skills.managed === false
-            ? "（未受管）"
-            : "");
-  process.stdout.write(`技能: ${skillsLabel}\n`);
-  process.stdout.write(`其它 scope: project — 不支持（DSH 只有机器级安装）\n`);
-  if (!installed) {
-    process.stdout.write(`状态: 未安装${state === null && error === null ? "（无状态文件）" : ""}\n`);
-    printWarnings(warnings);
-    return 0;
-  }
-  process.stdout.write(`状态: 已安装（${PLUGIN_NAME} ${state.version}，protocol ${state.protocol}）\n`);
-  for (const file of files) {
-    const label = { ok: "正常", modified: "已修改", missing: "缺失" }[file.state];
-    process.stdout.write(`  ${file.path}: ${label}\n`);
-  }
-  printWarnings(warnings);
-  return 0;
-}
-
-// ---- 参数解析 ----
-
-function parse(argv) {
-  const opts = {
-    command: "",
-    scope: "global",
-    home: undefined,
-    profile: undefined,
-    dryRun: false,
-    force: false,
-    json: false,
-    help: false,
-  };
-  if (argv.length === 0) {
-    opts.help = true;
-    return opts;
-  }
-  const [command, ...rest] = argv;
-  if (command === "help" || command === "-h" || command === "--help") {
-    opts.help = true;
-    return opts;
-  }
-  if (!["install", "uninstall", "status"].includes(command)) {
-    failUsage(`未知子命令：${command}`);
-  }
-  opts.command = command;
-
-  for (let i = 0; i < rest.length; i += 1) {
-    const arg = rest[i];
-    if (arg === "--dry-run") {
-      opts.dryRun = true;
-    } else if (arg === "--force") {
-      opts.force = true;
-    } else if (arg === "--json") {
-      opts.json = true;
-    } else if (arg === "-h" || arg === "--help") {
-      opts.help = true;
-    } else if (arg === "--home" || arg === "--profile" || arg === "--scope") {
-      const value = rest[i + 1];
-      if (value === undefined || value === "" || value.startsWith("-")) {
-        failUsage(`${arg} 需要一个值`);
-      }
-      i += 1;
-      if (arg === "--home") opts.home = value;
-      else if (arg === "--profile") opts.profile = value;
-      else {
-        if (value !== "global" && value !== "project") {
-          failUsage(`--scope 取值无效：${value}（可选 global / project；DSH 只有机器级，project 会纠正为 global）`);
-        }
-        opts.scope = value;
-      }
-    } else if (arg.startsWith("--scope=")) {
-      const value = arg.slice("--scope=".length);
-      if (value !== "global" && value !== "project") {
-        failUsage(`--scope 取值无效：${value}（可选 global / project；DSH 只有机器级，project 会纠正为 global）`);
-      }
-      opts.scope = value;
-    } else if (arg.startsWith("--home=")) {
-      const value = arg.slice("--home=".length);
-      if (value === "") failUsage("--home 需要一个值");
-      opts.home = value;
-    } else if (arg.startsWith("--profile=")) {
-      const value = arg.slice("--profile=".length);
-      if (value === "") failUsage("--profile 需要一个值");
-      opts.profile = value;
-    } else {
-      failUsage(`未知参数：${arg}`);
-    }
-  }
-
-  if (opts.help) return opts;
-
-  if (opts.command === "status") {
-    if (opts.dryRun) failUsage("status 不支持 --dry-run");
-    if (opts.force) failUsage("status 不支持 --force");
-  } else if (opts.json) {
-    failUsage(`${opts.command} 不支持 --json`);
-  }
-  return opts;
-}
-
-export async function main(argv = process.argv.slice(2)) {
-  let opts;
-  try {
-    opts = parse(argv);
-  } catch (err) {
-    if (err instanceof UsageError) {
-      process.stderr.write(`specrune-dsh: ${err.message}\n\n${USAGE}`);
-      return 2;
-    }
-    process.stderr.write(`specrune-dsh: ${err.message}\n`);
-    return 1;
-  }
-
-  if (opts.help) {
-    process.stdout.write(USAGE);
-    return 0;
-  }
-
-  try {
-    switch (opts.command) {
-      case "install":
-        return install(opts);
-      case "uninstall":
-        return uninstall(opts);
-      case "status":
-        return status(opts);
-      default:
-        // parse 已经挡掉未知子命令；这里留一道结构性兜底。
-        process.stderr.write(`specrune-dsh: 内部错误：未知子命令 ${opts.command}\n`);
-        return 1;
-    }
-  } catch (err) {
-    process.stderr.write(`specrune-dsh: ${err.message}\n`);
-    return 1;
-  }
-}
+export const { install, uninstall, status, parse, main } = createInstaller(adapter);
+export { adapter };

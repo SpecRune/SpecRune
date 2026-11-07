@@ -38,8 +38,30 @@ function copyPackage(dir) {
   return dir;
 }
 
+// 安装器从 specrune 依赖导入共享核心；隔离副本必须带上这份依赖，否则
+// 安装器在临时目录里解析不到 specrune/lib/installer-core.mjs。
+const REPO_NPM_CLI = resolve(PKG_ROOT, "..", "..", "npm", "cli");
+
+function ensureSpecruneDependency(pkgDir) {
+  const specruneDir = join(pkgDir, "node_modules", "specrune");
+  mkdirSync(join(specruneDir, "lib"), { recursive: true });
+  cpSync(
+    join(REPO_NPM_CLI, "lib", "installer-core.mjs"),
+    join(specruneDir, "lib", "installer-core.mjs"),
+  );
+  const manifest = join(specruneDir, "package.json");
+  if (!existsSync(manifest)) {
+    writeFileSync(
+      manifest,
+      JSON.stringify({ name: "specrune", version: "0.0.0", type: "module" }),
+      "utf8",
+    );
+  }
+}
+
 // 所有 e2e 都从隔离副本启动：仓库里有没有装依赖都不影响基线用例。
 const INSTALLER_ROOT = copyPackage(join(tempDir("specrune-dsh-pkg-"), "pkg"));
+ensureSpecruneDependency(INSTALLER_ROOT);
 const BIN = join(INSTALLER_ROOT, "bin", "specrune-dsh.mjs");
 // 技能 CLI 写 ~/.agents/skills：每个测试文件固定一个假家目录，避免碰真实 HOME。
 const DEFAULT_HOME = tempDir("specrune-dsh-home-");
@@ -563,6 +585,7 @@ test("从 specrune 依赖树解析平台包，再把二进制落到 bin/", () =>
   const root = tempDir("specrune-dsh-npm-");
   const pkgDir = join(root, "node_modules", "specrune-dsh-host");
   copyPackage(pkgDir);
+  ensureSpecruneDependency(pkgDir);
 
   // 假 npm 布局：父包 specrune 与平台包都是 dsh 包的兄弟依赖。
   mkdirSync(join(root, "node_modules", "specrune"), { recursive: true });
@@ -730,6 +753,34 @@ test("状态文件里的越界路径被忽略，status 不读中立目录之外"
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stderr, /越界条目/);
   assert.ok(!JSON.parse(res.stdout).files.some((f) => f.path.includes("..")));
+});
+
+test("uninstall 不受状态文件越界条目或损坏影响：整目录照常清场", () => {
+  // 状态文件在仓库外、可被手工改。DSH 的卸载语义是清场，不能因为一条越界
+  // 条目或坏 JSON 留下半截安装；旧安装器根本不读这份状态。
+  const s = setup();
+  const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };
+  assert.equal(install(s.home, "work", opts).status, 0);
+
+  const statePath = join(s.home, "specrune", "specrune-install.json");
+  const state = readJson(statePath);
+  state.files.push({ path: "../../escape.txt", sha256: "x" });
+  writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+
+  const res = run(["uninstall", "--home", s.home, "--profile", "work"], opts);
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(!existsSync(join(s.home, "specrune")), "中立目录应被清掉");
+
+  const s2 = setup();
+  assert.equal(install(s2.home, "work", { pathEnv: s2.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s2.log } }).status, 0);
+  writeFileSync(join(s2.home, "specrune", "specrune-install.json"), "{ broken", "utf8");
+  const res2 = run(["uninstall", "--home", s2.home, "--profile", "work"], {
+    pathEnv: s2.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s2.log },
+  });
+  assert.equal(res2.status, 0, res2.stderr);
+  assert.ok(!existsSync(join(s2.home, "specrune")), "坏状态也不能阻断清场");
+  assert.doesNotMatch(res2.stderr, /不是合法 JSON|按无状态处理/, "整目录清场时状态告警没有意义");
 });
 
 test("环境变量提供 home/profile，非法 profile 回退 desktop 并告警", () => {
@@ -946,4 +997,25 @@ test("templateFiles 与中立文件清单一致", () => {
   }
   const manifest = JSON.parse(files.find((f) => f.rel === "package.json").content);
   assert.equal(manifest.name, "specrune-dsh-host");
+});
+
+test("旧版 specrune 缺 installer-core 时提示升级，而不是抛裸模块错误", () => {
+  const root = tempDir("specrune-dsh-old-core-");
+  const pkgDir = copyPackage(join(root, "node_modules", "specrune-dsh-host"));
+  // 只造依赖清单，不放 lib/installer-core.mjs：模拟没有共享核心的旧版 specrune。
+  const specruneDir = join(root, "node_modules", "specrune");
+  mkdirSync(specruneDir, { recursive: true });
+  writeFileSync(
+    join(specruneDir, "package.json"),
+    JSON.stringify({ name: "specrune", version: "0.0.1", type: "module" }),
+    "utf8",
+  );
+  const res = spawnSync(process.execPath, [join(pkgDir, "bin", "specrune-dsh.mjs"), "status"], {
+    encoding: "utf8",
+    cwd: root,
+    env: { ...process.env, HOME: root, USERPROFILE: root },
+  });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /当前 specrune 版本不含 installer-core/);
+  assert.match(res.stderr, /请升级 specrune/);
 });

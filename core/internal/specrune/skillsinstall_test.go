@@ -223,7 +223,7 @@ func TestRemoveSkillsOnlyDeletesHashMatched(t *testing.T) {
 		t.Fatal("保留了文件时清单应继续存在，以便后续 --force 清理")
 	}
 
-	res, err = RemoveSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeProject, Dir: root, Force: true})
+	_, err = RemoveSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeProject, Dir: root, Force: true})
 	if err != nil {
 		t.Fatal(err)
 	}

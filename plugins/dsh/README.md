@@ -16,6 +16,11 @@ specrune-dsh install
 
 `npx specrune-dsh-host install` 只适合一次性试装：npx 的临时目录会被清理，依赖里的 CLI 不会持久化。
 
+安装器的通用编排在 `specrune` 包内的 `specrune/lib/installer-core.mjs`（共享核心）；
+本包只保留 DSH 的中立目录落点、profile 受管块与 pnpm link。入口命令不变：
+`specrune-dsh install` 仍是用户入口。共享核心随 `specrune` 发布，旧版 `specrune`
+缺少它时安装器会提示升级。
+
 `DSH_HOME` / `DSH_PROFILE` 可覆盖落位；`--home` / `--profile` / `--dry-run` / `--force` 见 `specrune-dsh install --help`。
 
 ### 安装模式与五宿主矩阵

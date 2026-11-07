@@ -72,7 +72,29 @@ function copyPackage(dir) {
   });
 }
 
+// 安装器从 specrune 依赖导入共享核心；fake npm 布局必须把这份依赖也放进去，
+// 否则安装器在临时 node_modules 里解析不到 specrune/lib/installer-core.mjs。
+const REPO_NPM_CLI = resolve(PKG_ROOT, "..", "..", "npm", "cli");
+
+function ensureSpecruneDependency(pkgDir) {
+  const specruneDir = join(dirname(pkgDir), "specrune");
+  mkdirSync(join(specruneDir, "lib"), { recursive: true });
+  cpSync(
+    join(REPO_NPM_CLI, "lib", "installer-core.mjs"),
+    join(specruneDir, "lib", "installer-core.mjs"),
+  );
+  const manifest = join(specruneDir, "package.json");
+  if (!existsSync(manifest)) {
+    writeFileSync(
+      manifest,
+      JSON.stringify({ name: "specrune", version: "0.0.0", type: "module" }),
+      "utf8",
+    );
+  }
+}
+
 function installFrom(pkgDir, args, opts = {}) {
+  ensureSpecruneDependency(pkgDir);
   const home = opts.home ?? tempDir("specrune-oc-home-");
   return spawnSync(process.execPath, [join(pkgDir, "bin", "specrune-opencode.mjs"), "install", ...args], {
     encoding: "utf8",
@@ -668,4 +690,26 @@ test("status 无状态时 installed=false", () => {
   const payload = JSON.parse(res.stdout);
   assert.equal(payload.installed, false);
   assert.deepEqual(payload.files, []);
+});
+
+test("旧版 specrune 缺 installer-core 时提示升级，而不是抛裸模块错误", () => {
+  const root = tempDir("specrune-oc-old-core-");
+  const pkgDir = join(root, "node_modules", "specrune-opencode");
+  copyPackage(pkgDir);
+  // 只造依赖清单，不放 lib/installer-core.mjs：模拟没有共享核心的旧版 specrune。
+  const specruneDir = join(root, "node_modules", "specrune");
+  mkdirSync(specruneDir, { recursive: true });
+  writeFileSync(
+    join(specruneDir, "package.json"),
+    JSON.stringify({ name: "specrune", version: "0.0.1", type: "module" }),
+    "utf8",
+  );
+  const res = spawnSync(process.execPath, [join(pkgDir, "bin", "specrune-opencode.mjs"), "status"], {
+    encoding: "utf8",
+    cwd: root,
+    env: { ...process.env, HOME: root, USERPROFILE: root },
+  });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /当前 specrune 版本不含 installer-core/);
+  assert.match(res.stderr, /请升级 specrune/);
 });

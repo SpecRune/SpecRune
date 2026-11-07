@@ -17,6 +17,11 @@ specrune-codex install
 `<项目>/.codex/specrune/bin/specrune[.exe]` 并把 `hooks.json` 里的本工具命令
 改写为该绝对路径（带引号）。用户不需要另外安装 CLI。
 
+安装器的通用编排在 `specrune` 包内的 `specrune/lib/installer-core.mjs`（共享核心）；
+本包只保留 Codex 的落点、模板与 `hooks.json` 键级合并。入口命令不变：
+`specrune-codex install` 仍是用户入口。共享核心随 `specrune` 发布，旧版
+`specrune` 缺少它时安装器会提示升级。
+
 不要用 `npx specrune-codex install` 常驻：npx 把包解到临时的 `_npx` 目录，
 退出即清；已落盘的 agents 与二进制不受影响，但 `status`、升级与再次安装都得
 重新下载。依赖缺失（例如全局安装时用了 `--omit=optional`）时安装器仍会落盘

@@ -950,8 +950,8 @@ func manifestSkillNames(m *SkillsManifest, projectPrefix string) []string {
 				continue
 			}
 			key = strings.TrimPrefix(key, prefix)
-		} else if strings.HasPrefix(key, SharedSkillDir+"/") {
-			key = strings.TrimPrefix(key, SharedSkillDir+"/")
+		} else if after, ok := strings.CutPrefix(key, SharedSkillDir+"/"); ok {
+			key = after
 		}
 		name, _, ok := strings.Cut(key, "/")
 		if !ok || name == "" || seen[name] {

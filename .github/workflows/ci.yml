@@ -51,13 +51,14 @@ jobs:
 
       # npm 打包与发布脚本单测。npm-smoke 只验证「装得上」，覆盖不到发布顺序、
       # 幂等判定与 dist-tag 校验；这些只有单测能拦。Node 版本与 release.yml 一致。
+      # 安装器共享核心的 fake adapter 单测也在这里：它是五个插件安装器的唯一编排。
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           package-manager-cache: false
 
-      - name: npm 打包与发布脚本测试
-        run: node --test npm/stage.test.mjs npm/publish.test.mjs
+      - name: npm 打包、发布脚本与安装器核心测试
+        run: node --test npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs
 
       # DSH 插件脚本测试：`/` 命令错误分支文案、会话键归一、派发角色通道。
       # 都是纯函数或假 ctx，跑完不到一秒——不进门禁就等于只在本地手动跑。

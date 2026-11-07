@@ -5,7 +5,11 @@ SpecRune 的 Claude Code 宿主适配与安装器。
 ## 安装
 
 包自带 `specrune` CLI：安装器把平台二进制复制到宿主根下，并把 `settings.json`
-的 hook 命令改写为该绝对路径，不需要另装 CLI。默认装到宿主全局目录
+的 hook 命令改写为该绝对路径，不需要另装 CLI。安装器的通用编排在 `specrune`
+包内的 `specrune/lib/installer-core.mjs`（共享核心）；本包只保留 Claude Code 的
+落点、模板与 hooks/env 键级合并。入口命令不变：`specrune-claude install` 仍是
+用户入口。共享核心随 `specrune` 发布，旧版 `specrune` 缺少它时安装器会提示升级。
+默认装到宿主全局目录
 （`~/.claude/`），装一次所有项目共用：
 
 ```bash

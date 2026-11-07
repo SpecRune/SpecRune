@@ -10,16 +10,23 @@
 
 ## 包模型 {#package-model}
 
-- 父包 `specrune` 只含 JS 启动器；6 个平台包 `specrune-<os>-<arch>` 各含一个 Go 二进制。
+- 父包 `specrune` 含 JS 启动器与安装器共享核心 `npm/cli/lib/installer-core.mjs`；6 个平台包
+  `specrune-<os>-<arch>` 各含一个 Go 二进制。
 - 5 个插件安装器包（`specrune-opencode` / `specrune-pi` / `specrune-dsh-host` /
   `specrune-claude` / `specrune-codex`）也由 stage/publish 统一打包发布，注入同一 tag 版本。
   `specrune-dsh-host` 的 `files` 携带嵌套 `panel` 目录，不单独发布 `specrune-panel`。
   插件包可声明 `dependencies.specrune`（当前 `specrune-opencode` / `specrune-pi` /
   `specrune-dsh-host` / `specrune-claude` / `specrune-codex`）：
-  stage 会把它重写为 `^<tag>`。OpenCode / Pi 的安装器把平台包二进制**绝对路径注入**插件；DSH、
-  Claude 与 Codex 则把二进制**复制进宿主目录**（DSH `<neutral>/bin`、
-  Claude `<claude-root>/specrune/bin`、Codex `<项目>/.codex/specrune/bin`），
-  运行时或 hook 命令优先命中该档。用户无需另装 CLI。
+  stage 会把它重写为 `^<tag>`。五个插件的安装器（如 `plugins/opencode/src/install.mjs`）
+  只保留 adapter 差异（落点、模板、settings/hooks 合并），通用编排从
+  `npm/cli/lib/installer-core.mjs` 导入；入口仍是 `specrune-<adapter> install`，
+  stage 不新增包、不改包数量与发布顺序。
+  旧版 `specrune` 缺少该文件时，安装器提示升级 `specrune`。
+  OpenCode / Pi 的安装器把平台包二进制**绝对路径注入**插件；DSH 把二进制复制进
+  中立目录的 `bin/`；Claude 全局安装复制到 `<claude-root>/specrune/bin`（project
+  模式不复制，hook 指向全局 CLI）；Codex 不复制，hook 指向全局 CLI（旧版复制进
+  项目 `.codex` 的二进制在卸载时整目录清场）。运行时或 hook 命令优先命中自带
+  二进制，用户无需另装 CLI。
 - 平台包声明 `os` / `cpu` / `preferUnplugged`，不写 `exports`。
 - 平台包的 `bin` 键是 `specrune-native`。它只用于让 npm 安装时恢复可执行位；
   键不能叫 `specrune`，否则会与父包的全局 shim 抢链接，启动器可能被覆盖。
@@ -63,6 +70,8 @@
   `bin/specrune_<tag>_<goos>_<goarch>[.exe]` 与 `plugins/` 生成 `dist/npm/` 十二个包。
 - 插件包按各自 `plugins/<source>/package.json` 的 `name` 建目录、按 `files` 白名单复制并注入 tag 版本；
   `files` 缺失时整包复制（排除 `node_modules` / `test` / `tests`），并复制根 `LICENSE`。
+- 父包 `files` 必须保留 `npm/cli/lib/`：`npm/cli/lib/installer-core.mjs` 是五个插件安装器的共享核心，
+  漏掉会让发布后的插件在 import 阶段失败；`npm/stage.test.mjs` 断言产物中存在该文件。
 - 6 个平台产物缺一即失败，且不写任何包。
 - `.specrune-npm-stage` 标记同时记录 `version` 与 `packages` 清单（父包 + 6 平台包 +
   5 插件包）。publish 只认这份清单，不回读仓库源码。

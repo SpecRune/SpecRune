@@ -90,7 +90,7 @@ func MigrateSkills(opts SkillsOptions) (*SkillsResult, error) {
 		}
 		if targetOK && len(targetManifest.Files) > 0 &&
 			(targetManifest.Scope == "" || targetManifest.Scope == targetScope) {
-			sharedRoot := projectRoot
+			var sharedRoot string
 			if targetScope == SkillsScopeGlobal {
 				root, rerr := skillsGlobalRoot()
 				if rerr != nil {

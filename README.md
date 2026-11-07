@@ -134,6 +134,8 @@ specrune task start do-something
 - `npm i -g specrune-codex && specrune-codex install`
 - `npm i -g specrune-dsh-host && specrune-dsh install`
 
+五个安装器共用 `specrune` 父包里的 `specrune/lib/installer-core.mjs`：参数解析、CLI 定位、状态/哈希/原子写、scope 纠正、互斥检测与 `specrune skills` 调用只维护一份；插件包只带各自宿主的落点、模板与 settings/hooks 合并差异。`specrune-<adapter> install` 仍是唯一用户入口，安装布局与状态格式不变。共享核心随 `specrune` 发布；旧版 `specrune` 缺少它时，安装器会提示先升级 `specrune`。
+
 `npx` 的临时目录会被清理，不要用它常驻。
 
 看一眼注入与上下文：

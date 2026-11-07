@@ -824,9 +824,7 @@ func (a *App) cmdUninstall(args []string) error {
 	for _, w := range skillRemoval.Warnings {
 		a.uiErr().Warn("! %s", w)
 	}
-	for rel, hash := range skillRemoval.Files {
-		hashes[rel] = hash
-	}
+	maps.Copy(hashes, skillRemoval.Files)
 
 	plan, berr := specrune.BuildManagedRemovalPlan(root, hashes, specrune.BuildManagedRemovalPlanOptions{})
 	if berr != nil {
@@ -1024,9 +1022,7 @@ func (a *App) cmdAblate(args []string) error {
 	for _, w := range skillRemoval.Warnings {
 		a.uiErr().Warn("! %s", w)
 	}
-	for rel, hash := range skillRemoval.Files {
-		hashes[rel] = hash
-	}
+	maps.Copy(hashes, skillRemoval.Files)
 
 	plan, berr := specrune.BuildManagedRemovalPlan(projectRoot, hashes, specrune.BuildManagedRemovalPlanOptions{StrictPaths: true})
 	if berr != nil {

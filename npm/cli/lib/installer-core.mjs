@@ -1,0 +1,1327 @@
+// 安装器共享核心：五个宿主安装器只保留 adapter 差异，通用编排集中在这里。
+//
+// 本文件随 specrune 父包发布（npm/cli/package.json 的 files 含 lib），插件通过
+// specrune/lib/installer-core.mjs 导入。只依赖 Node 标准库。
+//
+// adapter 契约（只有 name/version/protocol/resolveTargets/templateFiles 必填）：
+//   name                  适配器短名（也用作 skills --adapter 的默认值）
+//   version               宿主安装器包版本，写进状态文件与输出
+//   protocol              后端钩子帧协议版本，写进状态文件
+//   resolveTargets(opts, ctx)           → { scope?, projectRoot?, root, statePath, ... }
+//   templateFiles(binary, ctx)          → [{ rel, content, binary? }]（content 可为 Buffer）
+//   actualScope(requested)              → "global" | "project" | { scope, correctedFrom }
+//   requireProject(targets, ctx)        → 错误文案（null 表示通过）
+//   detectOtherScope(targets, ctx)      → { scope, root, found, installed }
+//   mergeOwnedConfig(targets, templates, opts, ctx)    混合所有权配置（settings/hooks/profile）
+//   scrubOwnedConfig(targets, state, opts, ctx)        卸载时擦除混合配置；可返回 { removedRel }
+//                                                      ctx.existedBeforeRemove 是文件删除前的路径集合
+//   installExtra(targets, opts, ctx)    状态写入后的附加编排（如 DSH pnpm link）
+//   uninstallExtra(targets, state, opts, ctx)
+//   legacyWarnings(targets, warnings, ctx)
+//   stateFields(result, ctx)            追加/覆盖状态字段（cliPath/home/profile）
+//   statusExtra(targets, state, ctx, payload)    追加/覆盖 status payload 字段
+//   statusPayload(targets, state, ctx, payload)  返回完整 status payload（控制字段顺序）
+//   statusFiles(targets, state, ctx)            覆盖状态文件条目的读盘/越界处理
+//   installPlanLines/installSummary/uninstallSummary/statusSummary  逐字控制输出
+//   skillsArgs(sub, targets, opts)      覆盖 skills 子命令参数（如 DSH --skills-dir）
+//   isBinaryRel(rel)                    状态里某个相对路径是否二进制（读盘按字节哈希）
+//   loadState(path)                     覆盖状态文件解析（如 DSH 的条目形状校验）
+//   missingBinaryWarning/forceWarning/otherScopeError/scopeCorrectionWarning  覆盖默认告警
+//   moduleUrl                           适配器模块 URL，locateBundledBinary 的查找起点
+//   options                            额外 CLI 选项定义，如 [{ name: "--home", key: "home" }]
+//
+// 编排顺序与现有安装器一致：落盘文件 → 合并混合配置 → skills（fail-open）→
+// 写状态 → installExtra（DSH 的 pnpm link 在状态写入之后）。
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  statSync,
+  unlinkSync,
+  writeSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// 共享核心的 API 版本。适配器可声明 coreVersion；不匹配时直接报错，避免旧
+// 插件在新核心上静默降级。
+export const INSTALLER_CORE_VERSION = 1;
+
+// 平台映射表是 npm/cli/lib/launcher.js 的 TARGETS 的镜像，那边是唯一出处。
+// 安装器运行时不携带 npm/cli 模板，只能抄一份包名与二进制名；漂移由 stage
+// 测试的平台包名断言兜住。
+const NPM_PLATFORM_PACKAGES = {
+  "linux-x64": "specrune-linux-x64",
+  "linux-arm64": "specrune-linux-arm64",
+  "darwin-x64": "specrune-darwin-x64",
+  "darwin-arm64": "specrune-darwin-arm64",
+  "win32-x64": "specrune-windows-x64",
+  "win32-arm64": "specrune-windows-arm64",
+};
+
+const CORE_HERE = dirname(fileURLToPath(import.meta.url));
+
+// contentHash 与 Go 侧 ComputeHash 同口径：先把 CRLF 归一成 LF 再哈希。
+// 安装器用这个哈希判断「这份文件是不是旧模板」，
+// 两边不归一化的话，Windows 上同一份逻辑内容会被判成「用户改过」。
+export function contentHash(text) {
+  return createHash("sha256").update(text.replace(/\r\n/g, "\n"), "utf8").digest("hex");
+}
+
+// rawHash 用于二进制：可执行文件没有「CRLF 归一」的语义，按原始字节记哈希，
+// 复制前后逐字节相等才算未变。文本文件仍走 contentHash。
+export function rawHash(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+export function hashContent(content) {
+  return Buffer.isBuffer(content) ? rawHash(content) : contentHash(content);
+}
+
+export function readIfExists(path) {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (err) {
+    if (err && err.code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+export function readTemplateExisting(path, binary) {
+  try {
+    return binary ? readFileSync(path) : readFileSync(path, "utf8");
+  } catch (err) {
+    if (err && err.code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+export function resolveWithin(root, rel) {
+  const rootAbs = resolve(root);
+  const abs = resolve(rootAbs, rel);
+  if (abs !== rootAbs && !abs.startsWith(rootAbs + sep)) {
+    throw new Error(`状态文件里的路径越界：${rel}`);
+  }
+  return abs;
+}
+
+// atomicWriteFile 先写同目录临时文件、fsync，再 rename 覆盖目标。
+// 同目录保证 rename 不跨卷；rename 的替换语义在 POSIX 与 Windows 上都成立，
+// 崩溃最多留下一个临时文件，不会留下半截正文。
+//
+// Buffer 按字节写入并补可执行位：二进制不能走 utf8 编码参数（fd 写入的第三/四
+// 个参数是 offset/length，不是编码），否则写出的不是原字节。
+export function atomicWriteFile(path, content) {
+  const binary = Buffer.isBuffer(content);
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = join(
+    dirname(path),
+    `.${basename(path)}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`,
+  );
+  let fd;
+  try {
+    fd = openSync(tmp, "w", binary ? 0o755 : 0o644);
+    if (binary) writeSync(fd, content);
+    else writeSync(fd, content, null, "utf8");
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = undefined;
+    renameSync(tmp, path);
+    if (binary && process.platform !== "win32") {
+      // umask 可能剥掉执行位；rename 之后显式补一次（Windows 没有执行位语义）。
+      try {
+        chmodSync(path, 0o755);
+      } catch {
+        /* 文件系统不支持执行位 */
+      }
+    }
+  } catch (err) {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch {
+        /* 已关闭 */
+      }
+    }
+    try {
+      unlinkSync(tmp);
+    } catch {
+      /* 临时文件可能没建出来 */
+    }
+    throw err;
+  }
+}
+
+// pruneEmptyDirs 从最深的目录往上删空目录，只到 root 为止（含 root）。
+// 非空目录 rmdir 会失败，忽略即可——那说明那里还有用户自己的东西。
+export function pruneEmptyDirs(root, rels) {
+  const rootAbs = resolve(root);
+  const dirs = new Set();
+  for (const rel of rels) {
+    let dir = dirname(resolveWithin(rootAbs, rel));
+    while (dir === rootAbs || dir.startsWith(rootAbs + sep)) {
+      dirs.add(dir);
+      if (dir === rootAbs) break;
+      dir = dirname(dir);
+    }
+  }
+  for (const dir of [...dirs].sort((a, b) => b.length - a.length)) {
+    try {
+      rmdirSync(dir);
+    } catch {
+      /* 非空或已不存在 */
+    }
+  }
+}
+
+function findUpPlatformBinary(pkg, binName, startDir) {
+  for (let dir = startDir; ; dir = dirname(dir)) {
+    const bin = join(dir, "node_modules", pkg, "bin", binName);
+    try {
+      if (existsSync(bin)) return bin;
+    } catch {
+      /* 单个坏目录项继续向上，不让整条查找失败。 */
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return "";
+  }
+}
+
+function binaryFromPackageJson(manifest, binName) {
+  const bin = join(dirname(manifest), "bin", binName);
+  try {
+    return existsSync(bin) ? bin : "";
+  } catch {
+    return "";
+  }
+}
+
+function anchorDirectory(anchor) {
+  if (!anchor) return CORE_HERE;
+  if (anchor instanceof URL) return dirname(fileURLToPath(anchor));
+  const text = String(anchor);
+  if (text.startsWith("file:")) return dirname(fileURLToPath(text));
+  return dirname(resolve(text));
+}
+
+// locateBundledBinary 解析本机平台的 specrune 二进制：
+//   ① SPECRUNE_BIN —— 开发/测试覆盖；
+//   ② 以 specrune 依赖为锚解析平台包（npm 在版本冲突时会把平台包塞进
+//      node_modules/specrune/node_modules/，只从本包目录出发会漏掉）；
+//   ③ 直接从自身依赖树解析（平台包被提升到与本包同级）；
+//   ④ 沿 node_modules 向上 fs 查找（pnpm / 非标准安装布局）。
+// 找不到返回空串：安装器仍会落盘插件，但注入空路径，运行时回退 PATH。
+//
+// anchor 默认是核心自身位置；适配器传入自己的 moduleUrl 可保持原查找起点。
+export function locateBundledBinary(options = {}) {
+  const anchor = options.anchor || import.meta.url;
+  const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
+  if (fromEnv) return fromEnv;
+  const pkg = NPM_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
+  if (!pkg) return "";
+  const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
+  const req = createRequire(anchor);
+
+  try {
+    const specruneRoot = dirname(req.resolve("specrune/package.json"));
+    // paths 指向 specrune 包根：先查 specrune/node_modules，再沿祖先查提升后的平台包。
+    const manifest = req.resolve(`${pkg}/package.json`, { paths: [specruneRoot] });
+    const bin = binaryFromPackageJson(manifest, binName);
+    if (bin) return bin;
+  } catch {
+    // specrune 依赖解析不到（或平台包没装），继续下一档。
+  }
+
+  try {
+    const manifest = req.resolve(`${pkg}/package.json`);
+    const bin = binaryFromPackageJson(manifest, binName);
+    if (bin) return bin;
+  } catch {
+    // 解析不到就交给下面的 fs 兜底。
+  }
+  return findUpPlatformBinary(pkg, binName, anchorDirectory(anchor));
+}
+
+export class UsageError extends Error {}
+
+function failUsage(message) {
+  throw new UsageError(message);
+}
+
+function commandName(adapter) {
+  return adapter.command || `specrune-${adapter.name}`;
+}
+
+function displayName(adapter) {
+  return adapter.displayName || commandName(adapter);
+}
+
+function rootLabel(adapter) {
+  return adapter.rootLabel || "配置根";
+}
+
+function adapterOptions(adapter) {
+  return Array.isArray(adapter.options) ? adapter.options : [];
+}
+
+function commandUsage(adapter) {
+  if (adapter.usage) return adapter.usage;
+  const name = commandName(adapter);
+  const extra = adapterOptions(adapter)
+    .map((def) => (def.takesValue === false ? ` [${def.name}]` : ` [${def.name} <值>]`))
+    .join("");
+  return `${name} — SpecRune ${adapter.name} 安装器
+
+用法:
+  ${name} install   [--scope global|project] [--dir <路径>]${extra} [--dry-run] [--force]
+  ${name} uninstall [--scope global|project] [--dir <路径>]${extra} [--dry-run] [--force]
+  ${name} status    [--scope global|project] [--dir <路径>]${extra} [--json]
+
+选项:
+  --scope global|project  安装范围，默认 ${adapter.defaultScope || "global"}
+  --dir <路径>            项目根或宿主根（默认当前目录 / 宿主默认位置）
+  --dry-run               只打印计划，不写盘、不改状态文件
+  --force                 覆盖已修改的目标文件，并忽略另一 scope 的安装检测
+  --json                  status 以机器可读 JSON 输出
+  -h, --help              显示本帮助
+
+退出码: 0 成功，1 运行失败，2 用法错误。
+`;
+}
+
+function scopeError(adapter, value) {
+  const hint = adapter.scopeHint ? `；${adapter.scopeHint}` : "";
+  return `--scope 取值无效：${value}（可选 global / project${hint}）`;
+}
+
+function parseArgs(adapter, argv) {
+  const opts = {
+    command: "",
+    scope: adapter.defaultScope || "global",
+    dir: "",
+    dryRun: false,
+    force: false,
+    json: false,
+    help: false,
+  };
+  const extras = new Map();
+  for (const def of adapterOptions(adapter)) {
+    if (
+      !def ||
+      typeof def.name !== "string" ||
+      !def.name.startsWith("--") ||
+      typeof def.key !== "string" ||
+      def.key === ""
+    ) {
+      throw new Error(`adapter.options 配置无效：${JSON.stringify(def)}`);
+    }
+    extras.set(def.name, def);
+    opts[def.key] = def.default;
+  }
+
+  if (argv.length === 0) {
+    opts.help = true;
+    return opts;
+  }
+  const [command, ...rest] = argv;
+  if (command === "help" || command === "-h" || command === "--help") {
+    opts.help = true;
+    return opts;
+  }
+  if (!["install", "uninstall", "status"].includes(command)) {
+    failUsage(`未知子命令：${command}`);
+  }
+  opts.command = command;
+
+  for (let i = 0; i < rest.length; i += 1) {
+    const arg = rest[i];
+    if (arg === "--dry-run") {
+      opts.dryRun = true;
+    } else if (arg === "--force") {
+      opts.force = true;
+    } else if (arg === "--json") {
+      opts.json = true;
+    } else if (arg === "-h" || arg === "--help") {
+      opts.help = true;
+    } else if (arg === "--scope" || arg === "--dir") {
+      if (arg === "--dir" && adapter.allowDir === false) failUsage(`未知参数：${arg}`);
+      const value = rest[i + 1];
+      if (value === undefined || value.startsWith("-")) {
+        failUsage(`${arg} 需要一个值`);
+      }
+      i += 1;
+      if (arg === "--scope") {
+        if (value !== "global" && value !== "project") {
+          failUsage(scopeError(adapter, value));
+        }
+        opts.scope = value;
+      } else {
+        opts.dir = value;
+      }
+    } else if (arg.startsWith("--scope=")) {
+      const value = arg.slice("--scope=".length);
+      if (value !== "global" && value !== "project") {
+        failUsage(scopeError(adapter, value));
+      }
+      opts.scope = value;
+    } else if (arg.startsWith("--dir=")) {
+      if (adapter.allowDir === false) failUsage(`未知参数：--dir`);
+      const value = arg.slice("--dir=".length);
+      if (value === "") failUsage("--dir 需要一个值");
+      opts.dir = value;
+    } else if (extras.has(arg)) {
+      const def = extras.get(arg);
+      if (def.takesValue === false) {
+        opts[def.key] = true;
+      } else {
+        const value = rest[i + 1];
+        if (value === undefined || value === "" || value.startsWith("-")) {
+          failUsage(`${arg} 需要一个值`);
+        }
+        i += 1;
+        opts[def.key] = value;
+      }
+    } else if (arg.startsWith("--") && extras.has(arg.split("=")[0])) {
+      const def = extras.get(arg.split("=")[0]);
+      const value = arg.slice(def.name.length + 1);
+      if (value === "") failUsage(`${def.name} 需要一个值`);
+      opts[def.key] = value;
+    } else {
+      failUsage(`未知参数：${arg}`);
+    }
+  }
+
+  if (opts.help) return opts;
+
+  if (opts.command === "status") {
+    if (opts.dryRun) failUsage("status 不支持 --dry-run");
+    if (opts.force) failUsage("status 不支持 --force");
+  } else if (opts.json) {
+    failUsage(`${opts.command} 不支持 --json`);
+  }
+  return opts;
+}
+
+export function loadState(path) {
+  const raw = readIfExists(path);
+  if (raw === null) return { state: null, error: null };
+  try {
+    const state = JSON.parse(raw);
+    if (!state || typeof state !== "object" || !Array.isArray(state.files)) {
+      return { state: null, error: `${path} 不是有效的安装状态（缺 files 数组）` };
+    }
+    return { state, error: null };
+  } catch (err) {
+    return { state: null, error: `${path} 不是合法 JSON: ${err.message}` };
+  }
+}
+
+function loadStateFor(adapter, path) {
+  if (typeof adapter.loadState === "function") return adapter.loadState(path);
+  return loadState(path);
+}
+
+function pushOptionalWarning(ctx, message) {
+  if (typeof message === "string" && message !== "") ctx.warnings.push(message);
+}
+
+function pruneStateDirs(targets) {
+  if (targets.scope !== "project" || !targets.projectRoot) return;
+  const stateDir = join(targets.projectRoot, ".specrune", ".state");
+  try {
+    rmdirSync(join(stateDir, "plugins"));
+  } catch {
+    /* 非空或已不存在 */
+  }
+  try {
+    rmdirSync(stateDir);
+  } catch {
+    /* 非空或已不存在 */
+  }
+}
+
+// findProjectRoot 从 start 向上找到最近的 .specrune/ 目录。项目级安装必须由
+// 用户显式所在的项目决定，这里只用于互斥检测的「另一 scope」落点推断。
+export function findProjectRoot(start) {
+  const origin = resolve(start);
+  let dir = origin;
+  for (;;) {
+    if (existsSync(join(dir, ".specrune"))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return origin;
+    dir = parent;
+  }
+}
+
+function defaultRequireProject(targets) {
+  if (targets.scope !== "project") return null;
+  if (!targets.projectRoot) {
+    return "项目级安装缺少 projectRoot（adapter.resolveTargets 配置错误），本次未写入任何文件。";
+  }
+  const dir = join(targets.projectRoot, ".specrune");
+  try {
+    if (statSync(dir).isDirectory()) return null;
+  } catch {
+    /* 缺目录 */
+  }
+  return `项目未初始化：${dir} 不存在。请先运行 \`specrune init\`，本次未写入任何文件。`;
+}
+
+function defaultDetectOtherScope(targets) {
+  return {
+    scope: targets.scope === "project" ? "global" : "project",
+    root: null,
+    found: [],
+    installed: false,
+    supported: false,
+  };
+}
+
+function resolveActualScope(adapter, requested) {
+  if (typeof adapter.actualScope !== "function") {
+    return { scope: requested, correctedFrom: "" };
+  }
+  const value = adapter.actualScope(requested);
+  if (typeof value === "string") {
+    return { scope: value, correctedFrom: value === requested ? "" : requested };
+  }
+  const scope = value && value.scope;
+  if (scope !== "global" && scope !== "project") {
+    throw new Error(`adapter.actualScope 返回了无效 scope：${JSON.stringify(scope)}`);
+  }
+  return {
+    scope,
+    correctedFrom: value.correctedFrom ?? (scope === requested ? "" : requested),
+  };
+}
+
+function quoteCmdArg(arg) {
+  return `"${String(arg).replace(/"/g, '""')}"`;
+}
+
+function shellArg(arg) {
+  const text = String(arg);
+  return /\s/.test(text) ? `"${text}"` : text;
+}
+
+function rerunCommand(args) {
+  return `specrune ${args.map(shellArg).join(" ")}`;
+}
+
+function normalizeSkillsState(raw) {
+  if (!raw || typeof raw !== "object") {
+    return { scope: "unknown", sharedRoot: null, extraRoots: [], version: null };
+  }
+  return {
+    scope: typeof raw.scope === "string" && raw.scope !== "" ? raw.scope : "unknown",
+    sharedRoot:
+      typeof raw.sharedRoot === "string" && raw.sharedRoot !== "" ? raw.sharedRoot : null,
+    extraRoots: Array.isArray(raw.extraRoots) ? raw.extraRoots : [],
+    version: typeof raw.version === "string" && raw.version !== "" ? raw.version : null,
+  };
+}
+
+function skillsRecord(adapter, parsed, targets) {
+  if (!parsed || typeof parsed !== "object") return null;
+  return {
+    scope: typeof parsed.scope === "string" && parsed.scope !== "" ? parsed.scope : targets.scope,
+    sharedRoot: typeof parsed.sharedRoot === "string" ? parsed.sharedRoot : "",
+    extraRoots: Array.isArray(parsed.extraRoots) ? parsed.extraRoots : [],
+    // CLI 的 skills --json 不带版本；记录安装器版本，至少能判断由哪一版写入。
+    version:
+      typeof parsed.version === "string" && parsed.version !== ""
+        ? parsed.version
+        : adapter.version,
+  };
+}
+
+function skillsArgs(adapter, sub, targets, opts) {
+  if (typeof adapter.skillsArgs === "function") {
+    return adapter.skillsArgs(sub, targets, opts);
+  }
+  const args = ["skills", sub, "--adapter", adapter.skillsAdapter || adapter.name, "--scope", targets.scope];
+  if (targets.scope === "project") args.push("--dir", targets.projectRoot);
+  if (opts.dryRun) args.push("--dry-run");
+  if (opts.force) args.push("--force");
+  args.push("--json");
+  return args;
+}
+
+function runSkillsCli(ctx, bundledBinary, args) {
+  if (typeof ctx.spawnSkills === "function") {
+    return ctx.spawnSkills(bundledBinary, args);
+  }
+  const options = { encoding: "utf8", windowsHide: true, env: ctx.env };
+  const command = bundledBinary || "specrune";
+  if (ctx.platform === "win32" && (!bundledBinary || /\.(cmd|bat)$/i.test(command))) {
+    const line = [command, ...args].map(quoteCmdArg).join(" ");
+    return spawnSync(ctx.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], {
+      ...options,
+      windowsVerbatimArguments: true,
+    });
+  }
+  return spawnSync(command, args, options);
+}
+
+// runSkills 执行 install / remove。技能失败不回滚插件安装，只给出告警与重跑命令。
+function runSkills(ctx, sub, targets, bundledBinary, opts) {
+  const adapter = ctx.adapter;
+  const args = skillsArgs(adapter, sub, targets, opts);
+  const label = sub === "install" ? "安装" : "移除";
+  let result;
+  try {
+    result = runSkillsCli(ctx, bundledBinary, args);
+  } catch (err) {
+    return {
+      record: null,
+      warnings: [`技能${label}失败（${err.message}）；插件不受影响。重跑: ${rerunCommand(args)}`],
+    };
+  }
+  if (result.error) {
+    return {
+      record: null,
+      warnings: [
+        `技能${label}失败（${result.error.message}）；插件不受影响。重跑: ${rerunCommand(args)}`,
+      ],
+    };
+  }
+  if (result.status !== 0) {
+    const detail = String(result.stderr || result.stdout || "").trim();
+    return {
+      record: null,
+      warnings: [
+        `技能${label}失败（退出码 ${result.status}${detail ? `：${detail}` : ""}）；` +
+          `插件不受影响。重跑: ${rerunCommand(args)}`,
+      ],
+    };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(String(result.stdout || ""));
+  } catch (err) {
+    return {
+      record: null,
+      warnings: [
+        `技能${label}返回的 JSON 解析失败（${err.message}）；插件不受影响。重跑: ${rerunCommand(args)}`,
+      ],
+    };
+  }
+  return {
+    record: skillsRecord(adapter, parsed, targets),
+    warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
+  };
+}
+
+// querySkillsStatus 合并 CLI 的实时状态与状态文件里的落点记录。CLI 不可用时
+// 退回状态文件；旧状态没有 skills 字段时显示 unknown，而不是报错。
+function querySkillsStatus(ctx, targets, bundledBinary, state) {
+  const adapter = ctx.adapter;
+  const recorded = normalizeSkillsState(state?.skills);
+  const fallback = {
+    ...recorded,
+    source: recorded.scope === "unknown" ? "unknown" : "state",
+    managed: null,
+    files: null,
+    missing: [],
+    drifted: [],
+  };
+  // 旧状态没有 skills 字段：按 unknown 处理，不再用实时 CLI 覆盖这份未知。
+  if (
+    state !== null &&
+    (state.skills === undefined ||
+      state.skills === null ||
+      typeof state.skills !== "object")
+  ) {
+    return fallback;
+  }
+  let result;
+  try {
+    result = runSkillsCli(ctx, bundledBinary, skillsArgs(adapter, "status", targets, {}));
+  } catch {
+    return fallback;
+  }
+  if (result.error || result.status !== 0) return fallback;
+  let parsed;
+  try {
+    parsed = JSON.parse(String(result.stdout || ""));
+  } catch {
+    return fallback;
+  }
+  return {
+    scope: typeof parsed.scope === "string" ? parsed.scope : targets.scope,
+    sharedRoot:
+      typeof parsed.sharedRoot === "string" ? parsed.sharedRoot : recorded.sharedRoot,
+    extraRoots: Array.isArray(parsed.extraRoots) ? parsed.extraRoots : recorded.extraRoots,
+    version: recorded.version ?? (typeof parsed.version === "string" ? parsed.version : null),
+    managed: Boolean(parsed.managed),
+    files: typeof parsed.files === "number" ? parsed.files : 0,
+    missing: Array.isArray(parsed.missing) ? parsed.missing : [],
+    drifted: Array.isArray(parsed.drifted) ? parsed.drifted : [],
+    source: "cli",
+  };
+}
+
+function isBinaryRel(adapter, rel) {
+  return typeof adapter.isBinaryRel === "function" ? Boolean(adapter.isBinaryRel(rel)) : false;
+}
+
+function reconcileFiles(adapter, targets, templates, state, opts) {
+  const owned = new Map((state?.files ?? []).map((f) => [f.path, f.sha256]));
+  const nextFiles = [];
+  const created = [];
+  const updated = [];
+  const unchanged = [];
+  const skipped = [];
+  const templateRels = new Set(templates.map((f) => f.rel));
+  const warnings = [];
+
+  for (const file of templates) {
+    if (!file || typeof file.rel !== "string" || file.rel === "") {
+      throw new Error("adapter.templateFiles 返回了缺少 rel 的条目");
+    }
+    const binary = file.binary ?? Buffer.isBuffer(file.content);
+    const abs = resolveWithin(targets.root, file.rel);
+    const existing = readTemplateExisting(abs, binary);
+    const wanted = hashContent(file.content);
+
+    if (existing === null) {
+      if (!opts.dryRun) atomicWriteFile(abs, file.content);
+      created.push(file.rel);
+      nextFiles.push({ path: file.rel, sha256: wanted });
+      continue;
+    }
+
+    const current = hashContent(existing);
+    if (current === wanted) {
+      unchanged.push(file.rel);
+      nextFiles.push({ path: file.rel, sha256: wanted });
+      continue;
+    }
+
+    // 状态里记录的哈希与磁盘一致，说明这是我们上一版写的、用户没动过：
+    // 升级直接覆盖。哈希对不上则是用户改过，默认保留（--force 才覆盖）。
+    const oursUnmodified = owned.get(file.rel) === current;
+    if (oursUnmodified || opts.force) {
+      if (!opts.dryRun) atomicWriteFile(abs, file.content);
+      updated.push(file.rel);
+      nextFiles.push({ path: file.rel, sha256: wanted });
+      continue;
+    }
+
+    skipped.push(file.rel);
+    warnings.push(`${file.rel}: 已存在且内容与当前模板不同，保留原文件（--force 才覆盖）。`);
+  }
+
+  // 状态里登记过、但当前模板已不再产出的文件：只删「我们写的且没被改过」的，
+  // 改过的留在原地并告警。这一步让升级能清掉被删除的命令，又不会误删用户改动。
+  const stale = [];
+  for (const entry of state?.files ?? []) {
+    if (templateRels.has(entry.path)) continue;
+    const abs = resolveWithin(targets.root, entry.path);
+    const existing = readTemplateExisting(abs, isBinaryRel(adapter, entry.path));
+    if (existing === null) continue;
+    if (hashContent(existing) === entry.sha256 || opts.force) {
+      if (!opts.dryRun) unlinkSync(abs);
+      stale.push(entry.path);
+      continue;
+    }
+    warnings.push(`${entry.path}: 旧版本文件已被修改，保留原文件（--force 才删除）。`);
+  }
+
+  return { nextFiles, created, updated, unchanged, skipped, stale, warnings };
+}
+
+function makeContext(adapter, overrides, opts) {
+  const stdout = overrides.stdout || process.stdout;
+  const stderr = overrides.stderr || process.stderr;
+  const env = overrides.env || process.env;
+  const cwd = overrides.cwd || process.cwd();
+  const platform = overrides.platform || process.platform;
+  const ctx = {
+    adapter,
+    coreVersion: INSTALLER_CORE_VERSION,
+    stdout,
+    stderr,
+    env,
+    cwd,
+    platform,
+    runSkillsCli: (bundledBinary, args) => runSkillsCli(ctx, bundledBinary, args),
+    dryRun: Boolean(opts && opts.dryRun),
+    warnings: [],
+    state: null,
+    previousState: null,
+    warn(message) {
+      ctx.warnings.push(message);
+    },
+    readIfExists,
+    readFile: (path) => readFileSync(path, "utf8"),
+    exists: (path) => existsSync(path),
+    resolveWithin,
+    atomicWriteFile,
+    contentHash,
+    rawHash,
+    hashContent,
+    locateBinary: () =>
+      overrides.locateBinary
+        ? overrides.locateBinary()
+        : locateBundledBinary({ anchor: adapter.moduleUrl }),
+  };
+  if (typeof overrides.spawnSkills === "function") ctx.spawnSkills = overrides.spawnSkills;
+  return ctx;
+}
+
+function printWarnings(ctx) {
+  for (const warning of ctx.warnings) ctx.stderr.write(`! ${warning}\n`);
+}
+
+function defaultMissingBinaryWarning(adapter) {
+  return (
+    "未找到本机平台的 specrune 二进制（缺少 specrune 依赖）。插件已写入，但运行时会回退 PATH 上的 specrune；" +
+    `请用 \`npm i -g ${adapter.packageName || adapter.name}\` 安装（npx 的临时目录会被清理），或设置 SPECRUNE_BIN 指向二进制。`
+  );
+}
+
+function defaultOtherScopeError(adapter, other) {
+  return (
+    `${commandName(adapter)}: 检测到 ${other.scope} scope 已有 ${adapter.name} 安装` +
+    `（${other.found.length} 个文件，位于 ${other.root}）；继续安装会重复加载 hook。` +
+    `请先卸载: ${commandName(adapter)} uninstall --scope ${other.scope}；` +
+    `确认要并存时加 --force。\n`
+  );
+}
+
+function defaultForceWarning(other) {
+  return `已按 --force 忽略 ${other.scope} scope 的既有安装（${other.root}）；两处并存会重复加载，请尽快清理。`;
+}
+
+function defaultScopeCorrectionWarning(adapter, actual) {
+  return `已按 ${actual.scope} 安装（${adapter.name} 不支持 ${actual.correctedFrom} scope）`;
+}
+
+function defaultInstallPlan(adapter, result) {
+  const { targets, bundledBinary, skills, stats } = result;
+  const lines = [];
+  lines.push(`[dry-run] specrune 二进制: ${bundledBinary || "（未找到，运行时回退 PATH）"}`);
+  if (skills) lines.push(`[dry-run] 技能: ${skills.scope} ${skills.sharedRoot}`);
+  for (const rel of stats.created) {
+    lines.push(`[dry-run] 写入 ${join(targets.root, ...rel.split("/"))}`);
+  }
+  for (const rel of stats.updated) {
+    lines.push(`[dry-run] 更新 ${join(targets.root, ...rel.split("/"))}`);
+  }
+  for (const rel of stats.unchanged) {
+    lines.push(`[dry-run] 未变 ${join(targets.root, ...rel.split("/"))}`);
+  }
+  for (const rel of stats.skipped) {
+    lines.push(`[dry-run] 保留 ${join(targets.root, ...rel.split("/"))}`);
+  }
+  for (const rel of stats.stale) {
+    lines.push(`[dry-run] 删除 ${join(targets.root, ...rel.split("/"))}`);
+  }
+  lines.push(`[dry-run] 写状态 ${targets.statePath}`);
+  return lines.join("\n") + "\n";
+}
+
+function defaultInstallSummary(adapter, result) {
+  const { targets, bundledBinary, skills, stats, opts } = result;
+  const prefix = opts.dryRun ? "[dry-run] " : "";
+  const stale = stats.stale.length > 0 ? ` / 清理 ${stats.stale.length}` : "";
+  return (
+    `${prefix}${displayName(adapter)} ${adapter.version}（scope=${targets.scope}）\n` +
+    `  ${rootLabel(adapter)}: ${targets.root}\n` +
+    `  状态文件: ${targets.statePath}\n` +
+    `  二进制: ${bundledBinary || "（未找到，运行时回退 PATH）"}\n` +
+    `  技能: ${skills ? `${skills.scope} ${skills.sharedRoot}` : "未安装（CLI 不可用或失败）"}\n` +
+    `  新增 ${stats.created.length} / 更新 ${stats.updated.length} / 未变 ${stats.unchanged.length} / 保留 ${stats.skipped.length}${stale}\n`
+  );
+}
+
+function defaultUninstallSummary(adapter, result) {
+  const { targets, skill, removed, kept, opts } = result;
+  const prefix = opts.dryRun ? "[dry-run] " : "";
+  const lines = [
+    `${prefix}${displayName(adapter)} 卸载（scope=${targets.scope}）`,
+    `  ${rootLabel(adapter)}: ${targets.root}`,
+    `  技能: ${skill.record ? `${skill.record.scope} ${skill.record.sharedRoot}` : "未变更（CLI 不可用或失败）"}`,
+    `  删除 ${removed.length} / 保留 ${kept.length}`,
+  ];
+  for (const rel of removed) lines.push(`  - ${rel}`);
+  return lines.join("\n") + "\n";
+}
+
+export function skillsLabel(skills) {
+  if (skills.source === "unknown") return "未知（状态文件缺少 skills 字段）";
+  return (
+    `${skills.scope} ${skills.sharedRoot ?? "?"}` +
+    (skills.managed === true
+      ? `（受管 ${skills.files} 个文件）`
+      : skills.managed === false
+        ? "（未受管）"
+        : "")
+  );
+}
+
+function defaultStatusSummary(adapter, payload, meta = {}) {
+  const other = payload.otherScope || { scope: "unknown", root: null, installed: false, found: [] };
+  const where = other.root ? ` ${other.root}` : "";
+  const otherState =
+    other.supported === false
+      ? "不支持"
+      : other.installed
+        ? `已安装（${other.found.length} 个文件）`
+        : "未安装";
+  const lines = [
+    `scope: ${payload.scope}`,
+    `${rootLabel(adapter)}: ${payload.root}`,
+    `状态文件: ${payload.statePath}`,
+    `技能: ${skillsLabel(payload.skills)}`,
+    `其它 scope: ${other.scope}${where} — ${otherState}`,
+  ];
+  if (!payload.installed) {
+    const suffix = meta.state === null && !meta.error ? "（无状态文件）" : "";
+    lines.push(`状态: 未安装${suffix}`);
+    return lines.join("\n") + "\n";
+  }
+  lines.push(
+    `状态: 已安装（${displayName(adapter)} ${payload.version ?? "-"}，protocol ${payload.protocol ?? "-"}）`,
+  );
+  for (const file of payload.files) {
+    const label = { ok: "正常", modified: "已修改", missing: "缺失" }[file.state] || file.state;
+    lines.push(`  ${file.path}: ${label}`);
+  }
+  return lines.join("\n") + "\n";
+}
+
+function assertAdapter(adapter) {
+  if (!adapter || typeof adapter !== "object") {
+    throw new TypeError("createInstaller(adapter)：缺少 adapter");
+  }
+  for (const key of ["name", "version", "protocol"]) {
+    if (adapter[key] === undefined || adapter[key] === null || adapter[key] === "") {
+      throw new TypeError(`createInstaller(adapter)：adapter.${key} 是必填字段`);
+    }
+  }
+  for (const key of ["resolveTargets", "templateFiles"]) {
+    if (typeof adapter[key] !== "function") {
+      throw new TypeError(`createInstaller(adapter)：adapter.${key} 必须是函数`);
+    }
+  }
+  if (
+    adapter.coreVersion !== undefined &&
+    adapter.coreVersion !== INSTALLER_CORE_VERSION
+  ) {
+    // 两个方向的可操作动作不同：插件比核心新要换 CLI，插件比核心旧要换插件。
+    // 只写「升级 CLI」在反向场景里会把用户引到更糟的组合。
+    const hint =
+      adapter.coreVersion > INSTALLER_CORE_VERSION
+        ? "请升级 specrune CLI（npm i -g specrune@latest）后重试。"
+        : `请升级 ${adapter.packageName || adapter.name} 插件后重试。`;
+    throw new Error(
+      `安装器 adapter 需要 installer-core 版本 ${adapter.coreVersion}，当前是 ${INSTALLER_CORE_VERSION}；${hint}`,
+    );
+  }
+}
+
+// createInstaller 返回一个安装器的完整命令面。overrides 只用于测试与宿主集成，
+// 生产入口不需要传。
+export function createInstaller(adapter, overrides = {}) {
+  assertAdapter(adapter);
+
+  function install(opts) {
+    const ctx = makeContext(adapter, overrides, opts);
+    const actual = resolveActualScope(adapter, opts.scope);
+    opts = { ...opts, scope: actual.scope };
+    ctx.dryRun = Boolean(opts.dryRun);
+
+    const targets = adapter.resolveTargets(opts, ctx);
+    if (!targets || typeof targets !== "object" || !targets.root || !targets.statePath) {
+      throw new Error("adapter.resolveTargets 必须返回包含 root 与 statePath 的对象");
+    }
+    if (!targets.scope) targets.scope = actual.scope;
+    if (actual.correctedFrom) {
+      pushOptionalWarning(
+        ctx,
+        typeof adapter.scopeCorrectionWarning === "function"
+          ? adapter.scopeCorrectionWarning(actual, ctx)
+          : defaultScopeCorrectionWarning(adapter, actual),
+      );
+    }
+
+    const initError = (
+      typeof adapter.requireProject === "function" ? adapter.requireProject : defaultRequireProject
+    )(targets, ctx);
+    if (initError) {
+      ctx.stderr.write(`${commandName(adapter)}: ${initError}\n`);
+      return 1;
+    }
+
+    const other = (
+      typeof adapter.detectOtherScope === "function" ? adapter.detectOtherScope : defaultDetectOtherScope
+    )(targets, ctx) || defaultDetectOtherScope(targets);
+    if (other.installed && !opts.force) {
+      const message =
+        typeof adapter.otherScopeError === "function"
+          ? adapter.otherScopeError(other, opts, ctx)
+          : null;
+      ctx.stderr.write(
+        typeof message === "string" && message !== ""
+          ? message
+          : defaultOtherScopeError(adapter, other),
+      );
+      return 1;
+    }
+
+    const bundledBinary = ctx.locateBinary();
+    const templates = adapter.templateFiles(bundledBinary, ctx);
+    if (!Array.isArray(templates)) {
+      throw new Error("adapter.templateFiles 必须返回数组");
+    }
+    ctx.templates = templates;
+    const { state, error } = loadStateFor(adapter, targets.statePath);
+    ctx.state = state;
+    if (error) {
+      ctx.warnings.push(`${error}；按无状态处理，已修改的文件不会被覆盖。`);
+    }
+    if (!bundledBinary) {
+      pushOptionalWarning(
+        ctx,
+        typeof adapter.missingBinaryWarning === "function"
+          ? adapter.missingBinaryWarning(bundledBinary, ctx)
+          : defaultMissingBinaryWarning(adapter),
+      );
+    }
+    if (other.installed && opts.force) {
+      pushOptionalWarning(
+        ctx,
+        typeof adapter.forceWarning === "function"
+          ? adapter.forceWarning(other, ctx)
+          : defaultForceWarning(other),
+      );
+    }
+
+    const stats = reconcileFiles(adapter, targets, templates, state, opts);
+    ctx.warnings.push(...stats.warnings);
+
+    const merge =
+      typeof adapter.mergeOwnedConfig === "function"
+        ? adapter.mergeOwnedConfig(targets, templates, opts, ctx)
+        : null;
+
+    const skill = runSkills(ctx, "install", targets, bundledBinary, opts);
+    ctx.warnings.push(...skill.warnings);
+    const previousSkills = normalizeSkillsState(state?.skills);
+    const skills =
+      skill.record ?? (previousSkills.scope === "unknown" ? undefined : previousSkills);
+
+    const result = {
+      targets,
+      templates,
+      bundledBinary,
+      state,
+      stats,
+      merge,
+      other,
+      skill,
+      skills,
+      opts,
+    };
+
+    let nextState = {
+      protocol: adapter.protocol,
+      version: adapter.version,
+    };
+    if (typeof adapter.stateFields === "function") {
+      const fields = adapter.stateFields(result, ctx);
+      if (fields && typeof fields === "object") nextState = { ...nextState, ...fields };
+    }
+    // cli 由核心兜底，且放在 adapter 字段之后：没有 stateFields 的适配器仍是
+    // protocol/version/cli/files 的旧键序；DSH 把 home/profile 放在 cli 前，
+    // 也与迁移前的状态文件逐键一致。
+    if (!("cli" in nextState)) nextState.cli = bundledBinary ? "global" : "path";
+    // files 永远以本次落盘清单为准，adapter 只能追加其它字段。
+    nextState.files = stats.nextFiles;
+    if (skills) nextState.skills = skills;
+    result.stateNext = nextState;
+
+    if (opts.dryRun) {
+      let plan =
+        typeof adapter.installPlanLines === "function"
+          ? adapter.installPlanLines(result, ctx)
+          : null;
+      if (typeof plan !== "string") plan = defaultInstallPlan(adapter, result);
+      if (plan !== "") ctx.stdout.write(plan);
+    } else {
+      atomicWriteFile(targets.statePath, `${JSON.stringify(nextState, null, 2)}\n`);
+      if (stats.stale.length > 0) pruneEmptyDirs(targets.root, stats.stale);
+    }
+
+    ctx.previousState = state;
+    ctx.state = nextState;
+    let exitCode = 0;
+    if (typeof adapter.installExtra === "function") {
+      const extra = adapter.installExtra(targets, opts, ctx);
+      result.extra = extra;
+      if (extra && typeof extra.exitCode === "number") exitCode = extra.exitCode;
+    }
+
+    if (typeof adapter.legacyWarnings === "function") {
+      adapter.legacyWarnings(targets, ctx.warnings, ctx);
+    }
+
+    let summary =
+      typeof adapter.installSummary === "function"
+        ? adapter.installSummary(result, ctx)
+        : null;
+    if (typeof summary !== "string") summary = defaultInstallSummary(adapter, result);
+    if (summary !== "") ctx.stdout.write(summary);
+    printWarnings(ctx);
+    return exitCode;
+  }
+
+  function uninstall(opts) {
+    const ctx = makeContext(adapter, overrides, opts);
+    const actual = resolveActualScope(adapter, opts.scope);
+    opts = { ...opts, scope: actual.scope };
+    ctx.dryRun = Boolean(opts.dryRun);
+
+    const targets = adapter.resolveTargets(opts, ctx);
+    if (!targets || typeof targets !== "object" || !targets.root || !targets.statePath) {
+      throw new Error("adapter.resolveTargets 必须返回包含 root 与 statePath 的对象");
+    }
+    if (!targets.scope) targets.scope = actual.scope;
+
+    const bundledBinary = ctx.locateBinary();
+    const templates = adapter.templateFiles(bundledBinary, ctx);
+    if (!Array.isArray(templates)) {
+      throw new Error("adapter.templateFiles 必须返回数组");
+    }
+    ctx.templates = templates;
+    const { state, error } = loadStateFor(adapter, targets.statePath);
+    ctx.state = state;
+    // 状态文件损坏时 loadState 返回 state=null，但文件本身仍是本安装器写的。
+    // 只按 state 判断会让一份坏状态在 uninstall 之后永远留在磁盘上，之后每次
+    // install/status 都继续告警——卸载必须能清掉自己的状态。
+    const stateFileExists = existsSync(targets.statePath);
+    if (error) {
+      ctx.warnings.push(`${error}；按无状态处理，只删与当前模板一致的文件。`);
+    }
+
+    // 先摘技能再删插件文件：共享技能只在该 adapter 是最后一个使用者时被 CLI 删除。
+    const skill = runSkills(ctx, "remove", targets, bundledBinary, opts);
+    ctx.warnings.push(...skill.warnings);
+
+    const templateHashes = new Map(templates.map((f) => [f.rel, hashContent(f.content)]));
+    const known = state?.files ?? templates.map((f) => ({ path: f.rel, sha256: null }));
+    const removed = [];
+    const kept = [];
+
+    // 删除前的存在性快照：adapter 的 scrubOwnedConfig 在文件删完后才运行，
+    // 而混合配置的擦除证据（例如 Pi 的 `./prompts` 是否由本工具挂载）可能
+    // 依赖「磁盘上曾经有这个文件」。没有状态文件时这是唯一证据。
+    const existedBeforeRemove = new Set();
+
+    for (const entry of known) {
+      let abs;
+      try {
+        abs = resolveWithin(targets.root, entry && entry.path);
+      } catch (err) {
+        // 状态文件在仓库外、可被手工改：越界条目不能阻断卸载。跳过并保留
+        // 告警，让用户知道有一项没有处理，而不是留下半截安装。
+        kept.push(entry && entry.path);
+        ctx.warnings.push(`${entry && entry.path}: ${err.message}；未处理。`);
+        continue;
+      }
+      const existing = readTemplateExisting(abs, isBinaryRel(adapter, entry.path));
+      if (existing === null) continue;
+      existedBeforeRemove.add(entry.path);
+      const current = hashContent(existing);
+      const safe =
+        opts.force ||
+        current === entry.sha256 ||
+        (entry.sha256 === null && current === templateHashes.get(entry.path));
+      if (safe) {
+        if (!opts.dryRun) unlinkSync(abs);
+        removed.push(entry.path);
+        continue;
+      }
+      kept.push(entry.path);
+      ctx.warnings.push(
+        `${entry.path}: 内容已被修改，未删除（确认不再需要后手动删除，或用 --force）。`,
+      );
+    }
+
+    ctx.existedBeforeRemove = existedBeforeRemove;
+    const scrub =
+      typeof adapter.scrubOwnedConfig === "function"
+        ? adapter.scrubOwnedConfig(targets, state, opts, ctx)
+        : null;
+
+    if (stateFileExists && !opts.dryRun) {
+      try {
+        unlinkSync(targets.statePath);
+      } catch (err) {
+        if (!err || err.code !== "ENOENT") throw err;
+      }
+    }
+
+    if (!opts.dryRun) {
+      const pruned = [...removed];
+      if (scrub && typeof scrub.removedRel === "string") pruned.push(scrub.removedRel);
+      if (pruned.length > 0) pruneEmptyDirs(targets.root, pruned);
+      pruneStateDirs(targets);
+    }
+
+    const result = {
+      targets,
+      state,
+      templates,
+      bundledBinary,
+      skill,
+      scrub,
+      removed,
+      kept,
+      opts,
+    };
+
+    if (typeof adapter.uninstallExtra === "function") {
+      const extra = adapter.uninstallExtra(targets, state, opts, ctx);
+      result.extra = extra;
+      if (extra && typeof extra.exitCode === "number") {
+        // 卸载结果先记录，输出照常，最后再采用退出码。
+        result.exitCode = extra.exitCode;
+      }
+    }
+
+    let summary =
+      typeof adapter.uninstallSummary === "function"
+        ? adapter.uninstallSummary(result, ctx)
+        : null;
+    if (typeof summary !== "string") summary = defaultUninstallSummary(adapter, result);
+    if (summary !== "") ctx.stdout.write(summary);
+    printWarnings(ctx);
+    return typeof result.exitCode === "number" ? result.exitCode : 0;
+  }
+
+  function status(opts) {
+    const ctx = makeContext(adapter, overrides, opts);
+    const actual = resolveActualScope(adapter, opts.scope);
+    opts = { ...opts, scope: actual.scope };
+    ctx.dryRun = false;
+
+    const targets = adapter.resolveTargets(opts, ctx);
+    if (!targets || typeof targets !== "object" || !targets.root || !targets.statePath) {
+      throw new Error("adapter.resolveTargets 必须返回包含 root 与 statePath 的对象");
+    }
+    if (!targets.scope) targets.scope = actual.scope;
+
+    const { state, error } = loadStateFor(adapter, targets.statePath);
+    ctx.state = state;
+    ctx.stateError = error;
+    if (error) ctx.warnings.push(error);
+
+    const files =
+      typeof adapter.statusFiles === "function"
+        ? adapter.statusFiles(targets, state, ctx)
+        : (state?.files ?? []).map((entry) => {
+            const abs = resolveWithin(targets.root, entry.path);
+            const existing = readTemplateExisting(abs, isBinaryRel(adapter, entry.path));
+            let stateName = "missing";
+            if (existing !== null) {
+              stateName = hashContent(existing) === entry.sha256 ? "ok" : "modified";
+            }
+            return { path: entry.path, sha256: entry.sha256, state: stateName };
+          });
+
+    const bundledBinary = ctx.locateBinary();
+    const skills = querySkillsStatus(ctx, targets, bundledBinary, state);
+    const other = (
+      typeof adapter.detectOtherScope === "function" ? adapter.detectOtherScope : defaultDetectOtherScope
+    )(targets, ctx) || defaultDetectOtherScope(targets);
+
+    let payload = {
+      scope: targets.scope,
+      root: targets.root,
+      statePath: targets.statePath,
+      installed: state !== null && files.some((f) => f.state !== "missing"),
+      protocol: state?.protocol ?? null,
+      version: state?.version ?? null,
+      cli: state?.cli ?? "unknown",
+      files,
+      skills,
+      otherScope: other,
+    };
+    if (typeof adapter.statusPayload === "function") {
+      const replaced = adapter.statusPayload(targets, state, ctx, payload);
+      if (replaced && typeof replaced === "object") payload = replaced;
+    } else if (typeof adapter.statusExtra === "function") {
+      const extra = adapter.statusExtra(targets, state, ctx, payload);
+      if (extra && typeof extra === "object") payload = { ...payload, ...extra };
+    }
+
+    if (opts.json) {
+      ctx.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+      printWarnings(ctx);
+      return 0;
+    }
+
+    let summary =
+      typeof adapter.statusSummary === "function"
+        ? adapter.statusSummary(payload, targets, ctx)
+        : null;
+    if (typeof summary !== "string") {
+      summary = defaultStatusSummary(adapter, payload, { state, error });
+    }
+    if (summary !== "") ctx.stdout.write(summary);
+    printWarnings(ctx);
+    return 0;
+  }
+
+  async function main(argv = process.argv.slice(2)) {
+    const ctx = makeContext(adapter, overrides, null);
+    let opts;
+    try {
+      opts = parseArgs(adapter, argv);
+    } catch (err) {
+      if (err instanceof UsageError) {
+        ctx.stderr.write(`${commandName(adapter)}: ${err.message}\n\n${commandUsage(adapter)}`);
+        return 2;
+      }
+      ctx.stderr.write(`${commandName(adapter)}: ${err.message}\n`);
+      return 1;
+    }
+
+    if (opts.help) {
+      ctx.stdout.write(commandUsage(adapter));
+      return 0;
+    }
+
+    try {
+      switch (opts.command) {
+        case "install":
+          return install(opts);
+        case "uninstall":
+          return uninstall(opts);
+        case "status":
+          return status(opts);
+        default:
+          // parse 已经挡掉未知子命令；这里留一道结构性兜底。
+          ctx.stderr.write(`${commandName(adapter)}: 内部错误：未知子命令 ${opts.command}\n`);
+          return 1;
+      }
+    } catch (err) {
+      ctx.stderr.write(`${commandName(adapter)}: ${err.message}\n`);
+      return 1;
+    }
+  }
+
+  return { install, uninstall, status, parse: (argv) => parseArgs(adapter, argv), main, adapter };
+}

@@ -7,6 +7,11 @@ SpecRune 的 Pi Agent 宿主扩展与安装器。
 插件包依赖 `specrune`，npm 会按平台装上对应的 `specrune-<os>-<arch>` 平台包；
 安装器把解析到的二进制绝对路径写进扩展，运行时不再依赖手动安装的 CLI。
 
+安装器的通用编排在 `specrune` 包内的 `specrune/lib/installer-core.mjs`（共享核心）；
+本包只保留 Pi 的落点、模板与 `settings.json` 挂载合并。入口命令不变：
+`specrune-pi install` 仍是用户入口。共享核心随 `specrune` 发布，旧版 `specrune`
+缺少它时安装器会提示升级。
+
 默认装到宿主全局目录（`~/.pi/agent/`），装一次所有项目共用：
 
 ```bash
