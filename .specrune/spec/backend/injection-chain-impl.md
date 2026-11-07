@@ -59,16 +59,16 @@ func markSnapshotStable(repoRoot, id string) (*SnapshotMeta, error) // :456
 
 // specrune/workflow.go
 const ( StatusNoTask = "no_task"; StatusTaskError = "task_error"
-        StatusDelegated = "delegated" )                             // :295-302
-const RoleSubagent   = "subagent"                                   // :309
-const StaleStatusPrefix = "stale_"                                  // :312
-func DeriveWorkflowStatus(active ActiveTask) string                  // :323
-func DeriveWorkflowStatusForRole(active ActiveTask, role string) string // :345
-func ResolveBreadcrumbKey(status, platform string, cfg *Config) string    // :359
-func DelegatedFallbackBreadcrumb() string                            // :382
-func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool) // :409
-func ShouldSkipBreadcrumb(prompt, keyword string) bool              // :463
-func ValidateWorkflow(w *Workflow) []string                         // :526
+        StatusDelegated = "delegated" )                             // :327-337
+const RoleSubagent   = "subagent"                                   // :343
+const StaleStatusPrefix = "stale_"                                  // :346
+func DeriveWorkflowStatus(active ActiveTask) string                  // :357
+func DeriveWorkflowStatusForRole(active ActiveTask, role string) string // :379
+func ResolveBreadcrumbKey(status string, cfg *Config) string         // :394
+func DelegatedFallbackBreadcrumb() string                            // :429
+func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool) // :456
+func ShouldSkipBreadcrumb(prompt, keyword string) bool              // :510
+func ValidateWorkflow(w *Workflow) []string                         // :573
 ```
 
 ---
@@ -307,11 +307,11 @@ git，采了也是白采。
 
 ```
 ResolveActiveTask(root, contextKey)            // cli/context.go:467
-  → DeriveWorkflowStatusForRole(active, role)  // :468  workflow.go:345
+  → DeriveWorkflowStatusForRole(active, role)  // :468  workflow.go:379
   → 跳过逃生口 ShouldSkipBreadcrumb(prompt, keyword)  // :470
   → LoadWorkflow(root)                         // :477
       失败 → StatusDelegated ? DelegatedFallbackBreadcrumb() : "[workflow-state:<status>]"
-  → BuildBreadcrumb(w, {TaskID, Status, Source, Platform}, cfg) // :492
+  → BuildBreadcrumb(w, {TaskID, Status, Source, Platform}, cfg) // :456
 ```
 
 ### 状态推导（`core/internal/specrune/workflow.go`）
@@ -333,8 +333,10 @@ ResolveActiveTask(root, contextKey)            // cli/context.go:467
 按顺序：
 
 1. `w == nil` → `("", false)`
-2. `ResolveBreadcrumbKey(status, platform, cfg)`——**只有 Codex** 在 `dispatch_mode: inline` 时才落
-   `<status>-inline`
+2. `ResolveBreadcrumbKey(status, cfg)`——按阶段派发方式选块，与宿主无关：
+   planning 跟随 `dispatch.research`；in_progress 由 `dispatch.implement` /
+   `dispatch.check` 两轴决定基础块、`<status>-inline`、`<status>-implement-inline`
+   或 `<status>-check-inline`
 3. 该 key 对应的块为空**且** key ≠ status → 退回基础状态块
 4. 仍为空 → `StatusDelegated` 用 `delegatedBreadcrumbBody`，其余用 `genericBreadcrumbBody`
 5. `ResolveEffectivePlatform` 非空 → `FilterPlatform`。**平台分支在渲染期被删掉，模型看不到

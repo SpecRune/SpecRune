@@ -4,7 +4,7 @@ package specrune
 // 真实的活跃任务引用。
 //
 // 为什么「渲染后不含 `{task}`」这条断言要**逐状态逐块**跑而不能只跑一个：
-// 六个块（native）与四个块（tdd）是同族形态，只测其中一条时，其余五条
+// 八个块（native）与四个块（tdd）是同族形态，只测其中一条时，其余几条
 // 漏改必然绿——只测一个正是本仓台账 N15 记的成因（test-thinking §3b）。
 // 故本文件的每条用例都逐块列举，没有一行只覆盖「流程状态」这一个成员。
 
@@ -33,39 +33,67 @@ import (
 // `<task>` 行也列进 `want`，是为了让它们跟 `{task}` 行一样被逐字钉住：
 // 真要动它们是另一个裁决，不该被顺手改掉时只留下痕迹。
 type taskSlotBlock struct {
+	// name 是块在模板里的名字。
+	name string
+	// status 是传给 BuildBreadcrumb 的基础状态（路由前的 task status）。
 	status string
+	// config 是选中该块所需的 dispatch 配置；nil 表示默认 auto。
+	config *Config
 	want   []string
 }
 
-// nativeSlotBlocks 是 native 模板（DefaultWorkflowMD）含槽位的 6 个块。
+// dispatchBlock 造一份只设置 dispatch 子键的配置。
+func dispatchBlock(kv map[string]any) *Config {
+	return &Config{Raw: map[string]any{"dispatch": kv}}
+}
+
+// nativeSlotBlocks 是 native 模板（DefaultWorkflowMD）含槽位的 8 个块。
 func nativeSlotBlocks() []taskSlotBlock {
 	return []taskSlotBlock{
-		{"planning", []string{"Phase 1 — Plan. Active task: {task}"}},
-		{"planning-inline", []string{"Phase 1 — Plan (inline mode). Active task: {task}"}},
-		{"in_progress", []string{"Phase 2 — Execute. Active task: {task}"}},
-		{"in_progress-inline", []string{"Phase 2 — Execute (inline mode). Active task: {task}"}},
-		{"completed", []string{"Phase 3 — Finish. Active task: {task}",
-			"specrune task archive <task>"}},
-		{"canceled", []string{"Task {task} was canceled", "specrune task show <task>",
-			"specrune task archive <task>", "specrune task start <task>",
-			"specrune task set-status <task>"}},
+		{name: "planning", status: StatusPlanning,
+			want: []string{"Phase 1 — Plan. Active task: {task}"}},
+		{name: "planning-inline", status: StatusPlanning,
+			config: dispatchBlock(map[string]any{"research": "inline"}),
+			want:   []string{"Phase 1 — Plan (inline mode). Active task: {task}"}},
+		{name: "in_progress", status: StatusInProgress,
+			want: []string{"Phase 2 — Execute. Active task: {task}"}},
+		{name: "in_progress-inline", status: StatusInProgress,
+			config: dispatchBlock(map[string]any{"mode": "inline"}),
+			want:   []string{"Phase 2 — Execute (inline mode). Active task: {task}"}},
+		{name: "in_progress-implement-inline", status: StatusInProgress,
+			config: dispatchBlock(map[string]any{"implement": "inline"}),
+			want:   []string{"Phase 2 — Execute (implement inline). Active task: {task}"}},
+		{name: "in_progress-check-inline", status: StatusInProgress,
+			config: dispatchBlock(map[string]any{"check": "inline"}),
+			want:   []string{"Phase 2 — Execute (check inline). Active task: {task}"}},
+		{name: "completed", status: StatusCompleted,
+			want: []string{"Phase 3 — Finish. Active task: {task}",
+				"specrune task archive <task>"}},
+		{name: "canceled", status: StatusCanceled,
+			want: []string{"Task {task} was canceled", "specrune task show <task>",
+				"specrune task archive <task>", "specrune task start <task>",
+				"specrune task set-status <task>"}},
 	}
 }
 
 // tddSlotBlocks 是 tdd 模板含槽位的 4 个块。
 //
-// tdd 没有 `*-inline` 变体：那是 codex inline 模式的产物，只 native 有它
-// （见 workflow_consistency_test.go 的同类说明）。少列两个不是漏测，是那两块
+// tdd 没有 `*-inline` 变体：那是 dispatch 配置的产物，只 native 有它
+// （见 workflow_consistency_test.go 的同类说明）。少列几个不是漏测，是那些块
 // 在 tdd 里根本不存在。
 func tddSlotBlocks() []taskSlotBlock {
 	return []taskSlotBlock{
-		{"planning", []string{"Phase 1 — Plan. Active task: {task}"}},
-		{"in_progress", []string{"Phase 2 — Execute (TDD). Active task: {task}"}},
-		{"completed", []string{"Phase 3 — Finish. Active task: {task}",
-			"specrune task archive <task>"}},
-		{"canceled", []string{"Task {task} was canceled", "specrune task show <task>",
-			"specrune task archive <task>", "specrune task start <task>",
-			"specrune task set-status <task>"}},
+		{name: "planning", status: StatusPlanning,
+			want: []string{"Phase 1 — Plan. Active task: {task}"}},
+		{name: "in_progress", status: StatusInProgress,
+			want: []string{"Phase 2 — Execute (TDD). Active task: {task}"}},
+		{name: "completed", status: StatusCompleted,
+			want: []string{"Phase 3 — Finish. Active task: {task}",
+				"specrune task archive <task>"}},
+		{name: "canceled", status: StatusCanceled,
+			want: []string{"Task {task} was canceled", "specrune task show <task>",
+				"specrune task archive <task>", "specrune task start <task>",
+				"specrune task set-status <task>"}},
 	}
 }
 
@@ -91,19 +119,8 @@ func writeSlotWorkflowMD(t *testing.T, content string) (string, *Workflow) {
 	return root, w
 }
 
-// inlineCodexConfig 造一份 codex.dispatch_mode=inline 的配置。
-//
-// 用指针字面量而非 Raw map：`lookup` 逐级断言 `map[string]any`，写成
-// `map[string]any{"codex": ...}` 也行，但直接把整棵树摊开在这里更难一眼看出
-// 键名对应的是配置文件的哪一层。
-func inlineCodexConfig() *Config {
-	return &Config{Raw: map[string]any{
-		"codex": map[string]any{"dispatch_mode": "inline"},
-	}}
-}
-
 // TestTemplatesKeepTaskSlotLiteralsVerbatim 是 R2 的回归断言：
-// 三处副本共 16 处字面量**逐字未变**。
+// 三处副本共 20 处字面量**逐字未变**。
 //
 // 钉的是「模板里槽位还在」而不是「渲染后没有槽位」——后者由
 // TestBreadcrumbFillsTaskSlot 负责。这条钉住的是**另一条**可能的修法：
@@ -117,9 +134,9 @@ func TestTemplatesKeepTaskSlotLiteralsVerbatim(t *testing.T) {
 		blocks  []taskSlotBlock
 		want    int
 	}{
-		{"native", DefaultWorkflowMD(), nativeSlotBlocks(), 6},
+		{"native", DefaultWorkflowMD(), nativeSlotBlocks(), 8},
 		{"tdd", tddWorkflowMD(), tddSlotBlocks(), 4},
-		{"安装副本", installedWorkflowMD(t), nativeSlotBlocks(), 6},
+		{"安装副本", installedWorkflowMD(t), nativeSlotBlocks(), 8},
 	}
 	for _, c := range copies {
 		t.Run(c.name, func(t *testing.T) {
@@ -128,14 +145,14 @@ func TestTemplatesKeepTaskSlotLiteralsVerbatim(t *testing.T) {
 			// 逐块钉住槽位行原文。少一块就是漏测——只测一个成员正是本任务
 			// 要防的失效方式。
 			for _, b := range c.blocks {
-				body, ok := blocks[b.status]
+				body, ok := blocks[b.name]
 				if !ok {
-					t.Errorf("缺 %s 块", b.status)
+					t.Errorf("缺 %s 块", b.name)
 					continue
 				}
 				for _, line := range b.want {
 					if !strings.Contains(body, line) {
-						t.Errorf("%s 块的槽位行被改了（应为逐字 %q）：\n%s", b.status, line, body)
+						t.Errorf("%s 块的槽位行被改了（应为逐字 %q）：\n%s", b.name, line, body)
 					}
 				}
 			}
@@ -153,8 +170,8 @@ func TestTemplatesKeepTaskSlotLiteralsVerbatim(t *testing.T) {
 // TestBreadcrumbFillsTaskSlot 钉 R1 + R6 的正面：逐块断言渲染产物里
 // **不含** `{task}`，且正文里的任务引用就是传入的那个值。
 //
-// 两个模板各跑一遍：native 有 6 个含槽位的块，tdd 有 4 个。逐块列举而不是
-// 只跑一个状态——六个块是同族形态，只测一条时其余五条漏改必然绿。
+// 两个模板各跑一遍：native 有 8 个含槽位的块，tdd 有 4 个。逐块列举而不是
+// 只跑一个状态——同族形态只测一条时，其余几条漏改必然绿。
 func TestBreadcrumbFillsTaskSlot(t *testing.T) {
 	const taskID = "10-05-slot-demo"
 
@@ -170,18 +187,13 @@ func TestBreadcrumbFillsTaskSlot(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			_, w := writeSlotWorkflowMD(t, c.content)
 			for _, b := range c.blocks {
-				// inline 变体只有 codex + dispatch_mode=inline 才路由得到，
-				// 所以这一行的 platform / cfg 不是可有可无的装饰。
-				platform, cfg := "", (*Config)(nil)
-				if strings.HasSuffix(b.status, "-inline") {
-					platform, cfg = "codex", inlineCodexConfig()
-				}
-				t.Run(b.status, func(t *testing.T) {
+				// 变体块靠 dispatch 配置路由得到，所以这一行的 cfg 不是
+				// 可有可无的装饰。platform 留空：块选择已与宿主无关。
+				t.Run(b.name, func(t *testing.T) {
 					crumb, ok := BuildBreadcrumb(w, BreadcrumbInput{
-						TaskID:   taskID,
-						Status:   strings.TrimSuffix(b.status, "-inline"),
-						Platform: platform,
-					}, cfg)
+						TaskID: taskID,
+						Status: b.status,
+					}, b.config)
 					if !ok {
 						t.Fatal("BuildBreadcrumb 未产出")
 					}

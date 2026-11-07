@@ -34,9 +34,9 @@ builder 之前：`strings.ReplaceAll(body, "{task}", in.TaskID)`，仅在
 改它反而会让存量与模板不一致。
 
 ```assert
-has-count core/internal/specrune/scaffold.go {task} 6
+has-count core/internal/specrune/scaffold.go {task} 8
 has-count core/internal/specrune/workflowtemplates.go {task} 4
-has-count .specrune/workflow.md {task} 6
+has-count .specrune/workflow.md {task} 8
 ```
 
 **R3 空 `TaskID` 时保留槽位。** 不替换、不填空串，原样输出 `{task}`（裁决 3）。
@@ -66,7 +66,7 @@ has-count .specrune/workflow.md {task} 6
 ### 守护机制 {#task-placeholder-guard}
 
 - **逐块而非逐状态**：`planning` / `in_progress` / `completed` / `canceled`
-  与两个 inline 变体各自一条用例，断言渲染产物里不含 `{task}` 且带出了真实的
+  与四个 inline / 混合变体各自一条用例，断言渲染产物里不含 `{task}` 且带出了真实的
   任务引用。只测一个状态正是台账 N15 记的成因（test-thinking §3b）。
 - **模板未变的回归断言**：三处副本各自的 `{task}` 字面量**逐字未变**（逐处处数
   由本块的规格断言判定，见 R2），且槽位行原文被钉住。这条守的是**另一种修法**——

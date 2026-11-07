@@ -32,7 +32,7 @@
     ".agents/skills/specrune-update-spec/references/targets.md": "927ee5bd099bc5b2fd1067e84bb5ed4c4f6935c3cac06af5ff60437886ee6072",
     ".agents/skills/specrune-update-spec/references/typescript.md": "f20a8a46fdb1460636504ef2d3d003c9e317809ab6cbed53ad2770d58d3bb784",
     ".specrune/.gitignore": "10d86f9f2d96cb9a1ae88814d700de8b3c88a554541bbfcdfae2aed6bc997daf",
-    ".specrune/config.yaml": "9038836ac85765d1880b09a92cb3162ff380b0acad1668f35853fc7de0c634de",
-    ".specrune/workflow.md": "198cd5ebc24159b2cf0eab39a3930f300cfc96ade353694b7afc349c6fd7a245"
+    ".specrune/config.yaml": "0ace37d66e80ece91bab165fef2ff174dbc2355b4ccc967eb3402700c23999e2",
+    ".specrune/workflow.md": "7f507f67cb0518d871d1f9898a0aa8cfc6dd5536fab1080685306cb429ba58a3"
   }
 }

@@ -111,13 +111,39 @@ Phase 3。`in_progress` 块只说「before moving to Phase 3」，不说什么�
 
 | `planning` / `planning-inline` | `specrune-brainstorm` |
 
-| `in_progress` | `specrune-before-dev`（回灌 spec 的那一环） |
+| `in_progress` / `in_progress-inline` / `in_progress-implement-inline` / `in_progress-check-inline` | `specrune-before-dev`（回灌 spec 的那一环） |
 
 | `completed` | `specrune-update-spec` |
 
 | `canceled` | 无 workflow skill——它不对应任何 step |
 
 | `delegated` | 不变（纯禁令） |
+
+
+
+**R1b 派发变体由 `dispatch` 配置选择，与宿主无关**
+
+
+
+| 阶段 | 条件 | 块 |
+
+|---|---|---|
+
+| planning | research subagent / inline | `planning` / `planning-inline` |
+
+| in_progress | implement 与 check 都 subagent | `in_progress` |
+
+| in_progress | 两者都 inline | `in_progress-inline` |
+
+| in_progress | 仅 implement inline | `in_progress-implement-inline` |
+
+| in_progress | 仅 check inline | `in_progress-check-inline` |
+
+
+
+`completed` / `canceled` 不涉及派发，保持原块。变体块缺失时 `BuildBreadcrumb` 退回
+
+基础状态块，旧 `workflow.md` 不会拿到空面包屑。
 
 
 
@@ -226,6 +252,24 @@ skill / step 指路；完整流程和步骤正文由项目自己的 `.specrune/w
 `.specrune/workflow.md` 安装副本**必须逐字一致**——新装走模板、存量走文件，
 
 两条路不同步会分裂成两种行为。
+
+
+
+**R8 `workflow sync` 只追加缺失块**
+
+
+
+`specrune workflow sync` 按当前文件匹配的内置模板（native / tdd）补齐缺失的
+
+`[workflow-state:*]` 块。已有块一个字不动，重复运行不重复追加。
+
+`--check` 缺块时退出码 1，`--dry-run` 只打印不写盘。
+
+
+
+`update` 自动调用同一函数；`--skip-all` / `--create-new` / `update.skip` / `--force`
+
+命中时不落盘。tdd 项目只补 tdd 自己的块，不注入 native 的 inline / mixed 块。
 
 
 

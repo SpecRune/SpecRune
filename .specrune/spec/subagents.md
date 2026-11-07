@@ -238,7 +238,8 @@ Claude 的 `CLAUDE_ENV_FILE` 桥同时导出 `CLAUDE_CODE_SESSION_ID` 与事件�
 - `SessionStart`：仅交付角色中立的项目入口、规范/技能路径与按需查询命令。
   startup/resume/clear/compact 同路，不扫描 git/journal，不写会话快照，
   不指示已经派出的子代理再次派发。
-- `UserPromptSubmit`：仅查询本会话 workflow-state，使用现有 auto/inline 文案。
+- `UserPromptSubmit`：仅查询本会话 workflow-state，按 `dispatch.mode`（及按阶段覆盖）
+  选择基础 / inline 文案。
   跳过关键字抑制本轮面包屑；不再自动附完整易变上下文，按需通过 CLI 查询。
 - `SubagentStart`：仅三种自有角色调用共享 Go `CompileContext`。
   implement/check 使用当前会话任务与对应 manifest；research 可无任务，输出精简规范导航，按问题读取正文。
