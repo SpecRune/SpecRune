@@ -182,6 +182,7 @@ process.exit(Number(process.env.SPECRUNE_FAKE_CLI_EXIT || 0));
   }
   const shim = join(dir, "specrune");
   writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, "utf8");
+  chmodSync(shim, 0o755);
   return shim;
 }
 
