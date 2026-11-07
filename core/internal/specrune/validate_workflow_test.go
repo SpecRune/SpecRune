@@ -356,8 +356,13 @@ func TestValidateWorkflow_RequiredStepReachability(t *testing.T) {
 		{
 			// 区间端点必须展开：tdd 写 `Steps 2.1-2.3`，把上界收到 2.2 后
 			// 2.2 仍被覆盖。
+			//
+			// tdd 的三个 in_progress 变体都引用 2.1-2.3；只改基础块会留下
+			// 其余变体的引用，2.2 于是仍然「有人提到」，用例失去判别力。
 			name: "区间上界覆盖 2.2",
-			text: replaceBlockBody(t, tdd, "in_progress",
+			text: replaceBlockBody(t,
+				stripRefs(t, stripRefs(t, tdd, "in_progress-inline"), "in_progress-check-inline"),
+				"in_progress",
 				strings.Replace(blockBodyOf(t, tdd, "in_progress"), "Steps 2.1-2.3", "Steps 2.1-2.2", 1)),
 			wantSilent: []string{"2.1", "2.2"},
 			wantRefs:   []string{"2.1-2.2", "2.4"},
@@ -369,7 +374,9 @@ func TestValidateWorkflow_RequiredStepReachability(t *testing.T) {
 			// wantRefs 是这条用例的另一半证据：块里实际只剩 2.1 / 2.4，
 			// 于是「报了 2.2」不可能来自「2.2 其实还被别处提到」。
 			name: "区间跳过 2.2",
-			text: replaceBlockBody(t, tdd, "in_progress",
+			text: replaceBlockBody(t,
+				stripRefs(t, stripRefs(t, tdd, "in_progress-inline"), "in_progress-check-inline"),
+				"in_progress",
 				strings.Replace(blockBodyOf(t, tdd, "in_progress"), "Steps 2.1-2.3", "Steps 2.1-2.1", 1)),
 			wantReported: []string{"2.2"},
 			wantSilent:   []string{"2.1"},

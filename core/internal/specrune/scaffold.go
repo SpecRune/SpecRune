@@ -145,6 +145,10 @@ max_journal_lines: 2000
 # Per-phase keys override the global mode with inline or subagent. Omit them,
 # or set auto, to follow dispatch.mode.
 #
+# Phase 3 (finish / commit / archive) has no dispatch behavior: there is no
+# sub-agent to hand it to, so no finish key exists. Unknown keys here are
+# ignored and reported by specrune doctor as warnings.
+#
 # dispatch:
 #   mode: auto          # auto | inline
 #   research: auto      # auto | inline | subagent

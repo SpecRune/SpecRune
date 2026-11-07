@@ -4,7 +4,7 @@ package specrune
 // 真实的活跃任务引用。
 //
 // 为什么「渲染后不含 `{task}`」这条断言要**逐状态逐块**跑而不能只跑一个：
-// 八个块（native）与四个块（tdd）是同族形态，只测其中一条时，其余几条
+// 八个块（native）与六个块（tdd）是同族形态，只测其中一条时，其余几条
 // 漏改必然绿——只测一个正是本仓台账 N15 记的成因（test-thinking §3b）。
 // 故本文件的每条用例都逐块列举，没有一行只覆盖「流程状态」这一个成员。
 
@@ -28,7 +28,7 @@ import (
 // 而 `completed` / `canceled` 块里另有 `<task>` 形态的命令示例引用
 // （各 1 处与 4 处，三处副本同形）——那是上游写给人看的读法，不是渲染槽位，
 // 本任务一个字不动。所以每块 `{task}` 恰好 1 处，`{task}` 的总处数
-// （6 / 4 / 6）**不含** `<task>`。
+// （8 / 6 / 8）**不含** `<task>`。
 //
 // `<task>` 行也列进 `want`，是为了让它们跟 `{task}` 行一样被逐字钉住：
 // 真要动它们是另一个裁决，不该被顺手改掉时只留下痕迹。
@@ -76,17 +76,23 @@ func nativeSlotBlocks() []taskSlotBlock {
 	}
 }
 
-// tddSlotBlocks 是 tdd 模板含槽位的 4 个块。
+// tddSlotBlocks 是 tdd 模板含槽位的 6 个块。
 //
-// tdd 没有 `*-inline` 变体：那是 dispatch 配置的产物，只 native 有它
-// （见 workflow_consistency_test.go 的同类说明）。少列几个不是漏测，是那些块
-// 在 tdd 里根本不存在。
+// tdd 只有 check 侧的两个 inline 变体（`in_progress-inline` /
+// `in_progress-check-inline`）：2.1-2.3 本来由主会话执行，Phase 1 没有
+// research 派发，所以没有 implement / planning 的 inline 块。
 func tddSlotBlocks() []taskSlotBlock {
 	return []taskSlotBlock{
 		{name: "planning", status: StatusPlanning,
 			want: []string{"Phase 1 — Plan. Active task: {task}"}},
 		{name: "in_progress", status: StatusInProgress,
 			want: []string{"Phase 2 — Execute (TDD). Active task: {task}"}},
+		{name: "in_progress-inline", status: StatusInProgress,
+			config: dispatchBlock(map[string]any{"mode": "inline"}),
+			want:   []string{"Phase 2 — Execute (TDD, inline mode). Active task: {task}"}},
+		{name: "in_progress-check-inline", status: StatusInProgress,
+			config: dispatchBlock(map[string]any{"check": "inline"}),
+			want:   []string{"Phase 2 — Execute (TDD, check inline). Active task: {task}"}},
 		{name: "completed", status: StatusCompleted,
 			want: []string{"Phase 3 — Finish. Active task: {task}",
 				"specrune task archive <task>"}},
@@ -120,7 +126,7 @@ func writeSlotWorkflowMD(t *testing.T, content string) (string, *Workflow) {
 }
 
 // TestTemplatesKeepTaskSlotLiteralsVerbatim 是 R2 的回归断言：
-// 三处副本共 20 处字面量**逐字未变**。
+// 三处副本共 22 处字面量**逐字未变**。
 //
 // 钉的是「模板里槽位还在」而不是「渲染后没有槽位」——后者由
 // TestBreadcrumbFillsTaskSlot 负责。这条钉住的是**另一条**可能的修法：
@@ -135,7 +141,7 @@ func TestTemplatesKeepTaskSlotLiteralsVerbatim(t *testing.T) {
 		want    int
 	}{
 		{"native", DefaultWorkflowMD(), nativeSlotBlocks(), 8},
-		{"tdd", tddWorkflowMD(), tddSlotBlocks(), 4},
+		{"tdd", tddWorkflowMD(), tddSlotBlocks(), 6},
 		{"安装副本", installedWorkflowMD(t), nativeSlotBlocks(), 8},
 	}
 	for _, c := range copies {
@@ -157,7 +163,7 @@ func TestTemplatesKeepTaskSlotLiteralsVerbatim(t *testing.T) {
 				}
 			}
 
-			// 总处数：三处副本加起来是 16。少一处说明有人删了行或多处被并掉。
+			// 总处数：三处副本加起来是 22。少一处说明有人删了行或多处被并掉。
 			if n := strings.Count(c.content, "{task}"); n != c.want {
 				t.Errorf("`{task}` 字面量 %d 处，want %d。\n"+
 					"少了一处说明有人删了模板里的槽位行（R2：模板一个字都不动）；\n"+
@@ -170,7 +176,7 @@ func TestTemplatesKeepTaskSlotLiteralsVerbatim(t *testing.T) {
 // TestBreadcrumbFillsTaskSlot 钉 R1 + R6 的正面：逐块断言渲染产物里
 // **不含** `{task}`，且正文里的任务引用就是传入的那个值。
 //
-// 两个模板各跑一遍：native 有 8 个含槽位的块，tdd 有 4 个。逐块列举而不是
+// 两个模板各跑一遍：native 有 8 个含槽位的块，tdd 有 6 个。逐块列举而不是
 // 只跑一个状态——同族形态只测一条时，其余几条漏改必然绿。
 func TestBreadcrumbFillsTaskSlot(t *testing.T) {
 	const taskID = "10-05-slot-demo"

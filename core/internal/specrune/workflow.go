@@ -624,7 +624,7 @@ func (w *Workflow) requiredStepReachability() []string {
 // stepReferencedInPhase 判断有没有状态在 allowed 里的块提到了它。
 //
 // allowed 只当**块名过滤器**用：遍历的是 workflow.md 里实际存在的块，
-// 所以模板没有的变体（tdd 无 `*-inline`）自然不进比对——req:task-workflow#validate-workflow-contract R3 要的
+// 所以模板没有的变体（如 tdd 无 `planning-inline` / `in_progress-implement-inline`）自然不进比对——req:task-workflow#validate-workflow-contract R3 要的
 // 「与模板实际存在的块取交集」就落在这里，不必由 phaseStatuses 过滤。
 func (w *Workflow) stepReferencedInPhase(stepID string, allowed []string) bool {
 	for _, blk := range findStateBlocks(w.Text) {

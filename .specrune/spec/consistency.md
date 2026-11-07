@@ -224,8 +224,9 @@ req:consistency#breadcrumb-routing 给 native 模板的 8 个面包屑块补上�
 
 **R1 tdd 模板的块对齐 req:consistency#breadcrumb-routing 标准**
 
-tdd 的 **6** 个块（`no_task` / `delegated` / `planning` / `in_progress` / `completed` /
-`canceled`；`completed` 内含 `Step 3.1/3.2/3.3`）补上与 native 同等的 skill 名 / step id /
+tdd 的 **8** 个块（`no_task` / `delegated` / `planning` / `in_progress` /
+`in_progress-inline` / `in_progress-check-inline` / `completed` / `canceled`；
+`completed` 内含 `Step 3.1/3.2/3.3`）补上与 native 同等的 skill 名 / step id /
 `task finish` 入口 / 判断规则，编号用 **tdd 自己的**（`3.1` spec update / `3.2` commit / `3.3` wrap-up）。
 tdd 的 `delegated` 块同样豁免（req:consistency#breadcrumb-routing 判据 5）。三处副本的权威块数见
 req:backend/workflow-templates#workflow-block-counts。

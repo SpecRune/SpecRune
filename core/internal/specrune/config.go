@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -141,6 +142,36 @@ func dispatchPhaseFromMode(mode string) string {
 		return "inline"
 	}
 	return "subagent"
+}
+
+// UnknownDispatchPhases 返回 `dispatch` 下不在允许集中的键，按字典序排序。
+//
+// 允许集只有 mode / research / implement / check。Phase 3（收尾 / commit /
+// archive）没有派发行为，`dispatch.finish` 之类不会被任何取值函数读取；
+// doctor 用它把这类无效开关报成 warning。`dispatch` 不是映射时返回 nil——
+// 非映射形态由各取值函数静默忽略，判定未知键没有意义。
+func (c *Config) UnknownDispatchPhases() []string {
+	if c == nil {
+		return nil
+	}
+	raw, ok := c.lookup("dispatch")
+	if !ok {
+		return nil
+	}
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return nil
+	}
+	var unknown []string
+	for key := range m {
+		switch key {
+		case "mode", "research", "implement", "check":
+		default:
+			unknown = append(unknown, key)
+		}
+	}
+	slices.Sort(unknown)
+	return unknown
 }
 
 // ContextInjectionLimits 返回子代理上下文注入的字节上限。
