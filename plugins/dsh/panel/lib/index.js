@@ -814,23 +814,35 @@ export function apply(ctx) {
             } catch {
               body.ok = r.exitCode === 0;
             }
-            // 其他宿主的项目级装配（11-05 二修：首修砍掉了勾选，实测各平台
-            // 安装器都有 --scope project 才恢复）。核心已成功，这里单项失败
-            // 只记录不抛——前端逐行展示 ✓/✗。
+            // 其他宿主的项目级装配（11-05 三修：弃 npx）。上游主形态是全局
+            // 安装（README：npm i -g specrune-<host> && … install），npx 不受
+            // 支持——安装器会把解析到的 CLI 绝对路径写进扩展文件，npx 的
+            // 临时路径退出即清，项目里留死路径（install.mjs 的注入逻辑）。
+            // 面板只调**已全局安装**的安装器（specrune-<host> 命令，路径稳定）；
+            // 未装就如实提示安装命令，不代跑 npx。核心已成功，单项失败只
+            // 记录不抛——前端逐行展示 ✓/✗。
             if (wanted.length) {
-              let npx = "npx";
-              try { npx = await subprocess.resolveExecutable("npx"); } catch { /* 落 PATH 名 */ }
               body.hosts = [];
               for (const host of wanted) {
-                const ir = await runExe(dir, npx,
-                  ["-y", `specrune-${host}`, "install", "--scope", "project", "--dir", dir],
-                  180_000);
-                body.hosts.push({
-                  host,
-                  exitCode: ir.exitCode,
-                  out: ir.out.slice(-1500),
-                  err: ir.err.slice(-500),
-                });
+                try {
+                  const exe = await subprocess.resolveExecutable(`specrune-${host}`);
+                  const ir = await runExe(dir, exe,
+                    ["install", "--scope", "project", "--dir", dir],
+                    120_000);
+                  body.hosts.push({
+                    host,
+                    exitCode: ir.exitCode,
+                    out: ir.out.slice(-1500),
+                    err: ir.err.slice(-500),
+                  });
+                } catch (e) {
+                  body.hosts.push({
+                    host,
+                    exitCode: -1,
+                    out: "",
+                    err: `安装器不可用（${String(e?.message || e).slice(0, 120)}）——先全局安装：npm i -g specrune-${host}`,
+                  });
+                }
               }
             }
             return reply(res, 200, body);
