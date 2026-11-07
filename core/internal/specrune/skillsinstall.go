@@ -1304,13 +1304,22 @@ func ProjectSkillDuplicates(projectRoot string) []MigrationItem {
 	if err != nil {
 		return nil
 	}
+	// 退役技能：全局也不会装，判据不能只看全局有没有同名。
+	retired := map[string]retiredSkillSource{}
+	for _, r := range retiredSkills {
+		retired[r.Skill] = r
+	}
 	var out []MigrationItem
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
 		}
-		if info, ierr := os.Stat(filepath.Join(globalRoot, e.Name())); ierr != nil || !info.IsDir() {
-			continue // 全局没有同名技能：项目独有，保留
+		_, isRetired := retired[e.Name()]
+		if !isRetired {
+			// 非退役技能：全局必须有同名才算残留；全局没有的是项目独有，保留。
+			if info, ierr := os.Stat(filepath.Join(globalRoot, e.Name())); ierr != nil || !info.IsDir() {
+				continue
+			}
 		}
 		dir := filepath.Join(projectSkills, e.Name())
 		files := collectFilesWith(dir, projectRoot, func(string) bool { return false })
@@ -1324,15 +1333,20 @@ func ProjectSkillDuplicates(projectRoot string) []MigrationItem {
 		}
 		sortPosixPaths(rels)
 		for _, rel := range rels {
-			out = append(out, MigrationItem{
-				Type:    MigrationSafeFileDelete,
-				From:    rel,
-				Version: "0.8.4",
-				Description: "移除项目内与全局重名的技能副本：" + rel,
-				Reason: "技能已改为机器级资产（skills install --scope global），" +
-					"项目里这份是旧版残留，两份并存会重复注入；全局同名技能仍在",
+			item := MigrationItem{
+				Type:         MigrationSafeFileDelete,
+				From:         rel,
+				Version:      "0.8.4",
+				Description:  "移除项目内与全局重名的技能副本：" + rel,
+				Reason:       "技能已改为机器级资产（skills install --scope global），项目里这份是旧版残留，两份并存会重复注入；全局同名技能仍在",
 				DeleteAnyway: true,
-			})
+			}
+			if isRetired {
+				item.Version = retired[e.Name()].Version
+				item.Description = "移除项目内已退役的技能：" + rel
+				item.Reason = retired[e.Name()].Reason
+			}
+			out = append(out, item)
 		}
 	}
 	return out

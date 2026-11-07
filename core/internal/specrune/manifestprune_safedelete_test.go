@@ -608,9 +608,18 @@ func TestProjectSkillDuplicates(t *testing.T) {
 		writeFileForTest(t, filepath.Join(d, "SKILL.md"), "x")
 	}
 
+	// 退役技能即使全局没有也必须删：全局也不会装它们，只看同名会永远漏掉。
+	if len(retiredSkills) > 0 {
+		rd := filepath.Join(root, ".agents", "skills", retiredSkills[0].Skill)
+		if err := os.MkdirAll(rd, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFileForTest(t, filepath.Join(rd, "SKILL.md"), "x")
+	}
+
 	got := ProjectSkillDuplicates(root)
-	if len(got) != 1 {
-		t.Fatalf("应只产出重名技能的文件，实际 %d 条: %#v", len(got), got)
+	if len(got) != 2 {
+		t.Fatalf("应产出重名技能与退役技能的文件，实际 %d 条: %#v", len(got), got)
 	}
 	if got[0].From != ".agents/skills/specrune-review/SKILL.md" {
 		t.Fatalf("From = %q", got[0].From)
