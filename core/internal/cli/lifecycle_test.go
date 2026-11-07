@@ -337,13 +337,13 @@ func TestHomedirGuard(t *testing.T) {
 const legacyContinueSkill = "# legacy continue skill\n"
 
 // setupPendingMigration 造一个「项目版本落后、磁盘上还留着旧技能路径」的项目：
-// v0.7.4 → v0.7.5 之间有一条 .pi/skills/specrune-continue → specrune-next 的重命名迁移。
+// v0.7.4 → v0.7.5 之间有一条 .agents/skills/specrune-continue → specrune-next 的重命名迁移。
 //
 // recordHash 决定迁移进入 Auto（清单记过、未改动）还是 Confirm（无从证明未改动）。
 // 两种分类分别覆盖默认自动执行与非交互回落「先备份再执行」。
 func setupPendingMigration(t *testing.T, recordHash bool) (root string, app *App) {
 	t.Helper()
-	return setupPendingMigrationAt(t, ".pi/skills/specrune-continue/SKILL.md", recordHash)
+	return setupPendingMigrationAt(t, ".agents/skills/specrune-continue/SKILL.md", recordHash)
 }
 
 // setupPendingMigrationAt 在指定旧路径上装迁移夹具。非交互回落需要文件级迁移：
@@ -375,10 +375,10 @@ func setupPendingMigrationAt(t *testing.T, oldRel string, recordHash bool) (root
 // TestUpdateAppliesPendingMigrationsWithoutFlag 钉住核心变更：项目版本落后、
 // 存在待处理迁移时，不传 --migrate 也会执行迁移并推进版本戳。
 func TestUpdateAppliesPendingMigrationsWithoutFlag(t *testing.T) {
-	// 验收标准 2 的夹具前提：v0.7.4 → 0.7.5 必须是「破坏性迁移区间」，
-	// 否则这条用例只证明普通升级能跑，证明不了硬闸门已被移除。
-	if md := specrune.MigrationMetadataFor("v0.7.4", "0.7.5"); !md.Breaking || !md.RecommendMigrate {
-		t.Fatalf("夹具前提失效：v0.7.4 → 0.7.5 应被判定为破坏性迁移区间，实际 %+v", md)
+	// 夹具前提：v0.7.4 → 0.7.5 区间内必须真有迁移项，否则这条用例只证明普通
+	// 升级能跑，证明不了「待处理迁移默认执行」。
+	if pending := specrune.MigrationsForVersion("v0.7.4", "0.7.5"); len(pending) == 0 {
+		t.Fatal("夹具前提失效：v0.7.4 → 0.7.5 之间应存在迁移项")
 	}
 
 	root, app := setupPendingMigration(t, true)
@@ -386,12 +386,12 @@ func TestUpdateAppliesPendingMigrationsWithoutFlag(t *testing.T) {
 		t.Fatalf("update 不应再要求 --migrate: %v", err)
 	}
 
-	newRel := ".pi/skills/specrune-next/SKILL.md"
+	newRel := ".agents/skills/specrune-next/SKILL.md"
 	newAbs := filepath.Join(root, filepath.FromSlash(newRel))
 	if _, err := os.Stat(newAbs); err != nil {
 		t.Fatalf("待处理迁移应默认执行，目标 %s 应存在: %v", newRel, err)
 	}
-	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(".pi/skills/specrune-continue"))); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(".agents/skills/specrune-continue"))); !os.IsNotExist(err) {
 		t.Fatalf("迁移源应被搬走，实际仍存在（err=%v）", err)
 	}
 	out := app.Stdout.(*strings.Builder).String()
@@ -403,6 +403,63 @@ func TestUpdateAppliesPendingMigrationsWithoutFlag(t *testing.T) {
 	}
 }
 
+// TestUpdateRenameDirThenRenameKeepsUpdateAlive 锁住真实存量现场：同一批里既有
+// v0.1.1 的 `.pi/skills → .agents/skills` 目录迁移，又有 v0.7.5 的
+// `.pi/skills/specrune-continue → .pi/skills/specrune-next` 改名。目录先搬走后，
+// 改名项必须按新根执行——仍按旧路径 os.Rename 会 ENOENT 中断整条 update。
+func TestUpdateRenameDirThenRenameKeepsUpdateAlive(t *testing.T) {
+	root, app := setupPendingMigrationAt(t, ".pi/skills/specrune-continue/SKILL.md", true)
+	if err := app.cmdUpdate([]string{"--yes"}); err != nil {
+		t.Fatalf("目录迁移 + 改名迁移同批时 update 必须成功: %v", err)
+	}
+
+	newRel := ".agents/skills/specrune-next/SKILL.md"
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(newRel))); err != nil {
+		t.Fatalf("改名应落在目录迁移后的新根 %s: %v", newRel, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(".pi/skills"))); !os.IsNotExist(err) {
+		t.Fatalf("旧技能根应消失（err=%v）", err)
+	}
+	if got := specrune.ReadInstalledVersion(root); got != "0.7.5" {
+		t.Fatalf("版本戳应推进到 0.7.5，实际 %q", got)
+	}
+}
+
+// TestUpdateReportsMigrationConflictAtNoopExit 锁住「无事可做」出口的冲突提示：
+// 迁移冲突没有可执行内容，不计入 hasPendingMigrations，update 会走到提前返回；
+// 但新旧路径都在意味着需要人工处置，出口文案必须说出来，不能被读成「全部处理完毕」。
+func TestUpdateReportsMigrationConflictAtNoopExit(t *testing.T) {
+	const newRel = ".pi/prompts/specrune-next.md"
+	root, app := setupPendingMigrationAt(t, ".pi/prompts/specrune-continue.md", false)
+	// 目标已存在且内容不是模板 → 冲突。旧路径刻意不记哈希，确保它不会落进 Auto。
+	newAbs := filepath.Join(root, filepath.FromSlash(newRel))
+	if err := os.WriteFile(newAbs, []byte("# 用户已有的 next\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := app.cmdUpdate([]string{"--yes"}); err != nil {
+		t.Fatalf("仅有冲突迁移时 update 不应失败: %v", err)
+	}
+	if out := app.Stdout.(*strings.Builder).String(); !strings.Contains(out, "仍有迁移冲突需手工处理") {
+		t.Fatalf("退出输出必须提示手工处理迁移冲突:\n%s", out)
+	}
+	// 提示不改变版本戳语义：冲突场景仍推进（req:prd 的 Out of Scope）。
+	if got := specrune.ReadInstalledVersion(root); got != "0.7.5" {
+		t.Fatalf("仅有冲突迁移时版本戳仍应推进到 0.7.5，实际 %q", got)
+	}
+	// 冲突两侧都留给用户：update 不替用户二选一。
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(".pi/prompts/specrune-continue.md"))); err != nil {
+		t.Fatalf("冲突迁移的源不得被搬走: %v", err)
+	}
+	raw, err := os.ReadFile(newAbs)
+	if err != nil {
+		t.Fatalf("冲突迁移的目标不得被删除: %v", err)
+	}
+	if string(raw) != "# 用户已有的 next\n" {
+		t.Fatalf("冲突迁移的目标内容不得被改写: %q", raw)
+	}
+}
+
 // TestUpdateDryRunShowsPendingMigrationsWithoutWriting 钉住 dry-run 语义：
 // 迁移计划照常展示，但不搬文件、不建备份、不推进版本戳。
 func TestUpdateDryRunShowsPendingMigrationsWithoutWriting(t *testing.T) {
@@ -411,11 +468,11 @@ func TestUpdateDryRunShowsPendingMigrationsWithoutWriting(t *testing.T) {
 		t.Fatalf("update --dry-run 失败: %v", err)
 	}
 
-	oldRel := ".pi/skills/specrune-continue/SKILL.md"
+	oldRel := ".agents/skills/specrune-continue/SKILL.md"
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(oldRel))); err != nil {
 		t.Fatalf("dry-run 不得搬走迁移源: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(".pi/skills/specrune-next/SKILL.md"))); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(".agents/skills/specrune-next/SKILL.md"))); !os.IsNotExist(err) {
 		t.Fatalf("dry-run 不得写出迁移目标（err=%v）", err)
 	}
 	if got := specrune.ReadInstalledVersion(root); got != "v0.7.4" {
@@ -464,7 +521,7 @@ func TestUpdateAcceptsDeprecatedMigrateFlag(t *testing.T) {
 	if err := app.cmdUpdate([]string{"--yes", "--migrate"}); err != nil {
 		t.Fatalf("废弃的 --migrate 不应报错: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(".pi/skills/specrune-next/SKILL.md"))); err != nil {
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(".agents/skills/specrune-next/SKILL.md"))); err != nil {
 		t.Fatalf("传入 --migrate 时迁移仍应执行: %v", err)
 	}
 }

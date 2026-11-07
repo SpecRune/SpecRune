@@ -345,6 +345,12 @@ func (a *App) cmdUpdate(args []string) error {
 		(len(classified.Auto) > 0 || len(classified.Confirm) > 0)
 
 	if len(changes.New) == 0 && len(changes.AutoUpdate) == 0 && len(changes.Conflict) == 0 && !hasPendingMigrations && !hasSafeDeletes {
+		// 冲突迁移不计入 hasPendingMigrations（没有可执行内容），但它也不是「没事」：
+		// 新旧路径都在，update 不会替用户决定，必须在这里明确说一句，否则出口文案
+		// 会被读成「全部处理完毕」。
+		if classified != nil && len(classified.Conflict) > 0 {
+			fmt.Fprintln(a.Stdout, "仍有迁移冲突需手工处理：新旧路径都在，请手工合并或删掉其中一个，然后重跑 update。")
+		}
 		// 「已经最新」的出口也要修清单：所有文件都落在 unchanged 桶里的那次运行，
 		// 正是唯一会让错条目再次被跳过的运行。
 		if !dryRun {

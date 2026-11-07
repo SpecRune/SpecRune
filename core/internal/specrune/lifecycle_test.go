@@ -1005,7 +1005,7 @@ func TestExecuteMigrationsRenameDirReplacesStaleTarget(t *testing.T) {
 
 	templates := map[string]string{targetRel: "current template"}
 	item := MigrationItem{Type: MigrationRenameDir, From: "old", To: ".agents/skills/specrune-x"}
-	if err := applyRenameDir(dir, item, templates); err != nil {
+	if _, err := applyRenameDir(dir, item, templates); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFile(t, filepath.Join(dir, filepath.FromSlash(targetRel))); got != "fresh source copy" {
@@ -1036,7 +1036,7 @@ func TestExecuteMigrationsRenameDirPreservesModifiedSource(t *testing.T) {
 
 	templates := map[string]string{targetRel: "current template"}
 	item := MigrationItem{Type: MigrationRenameDir, From: "old", To: ".agents/skills/specrune-x"}
-	if err := applyRenameDir(dir, item, templates); err != nil {
+	if _, err := applyRenameDir(dir, item, templates); err != nil {
 		t.Fatal(err)
 	}
 	// 用户改动必须保住：走保守路径后它随源搬入目标，而不是被删源丢掉。
@@ -1058,7 +1058,7 @@ func TestExecuteMigrationsRenameDirPreservesSourceWithoutManifestJudgement(t *te
 
 	templates := map[string]string{targetRel: "current template"}
 	item := MigrationItem{Type: MigrationRenameDir, From: "old", To: ".agents/skills/specrune-x"}
-	if err := applyRenameDir(dir, item, templates); err != nil {
+	if _, err := applyRenameDir(dir, item, templates); err != nil {
 		t.Fatal(err)
 	}
 	// 源内容（可能是用户改动）必须保住：随源搬入目标，而不是被删源丢掉。
@@ -1067,6 +1067,94 @@ func TestExecuteMigrationsRenameDirPreservesSourceWithoutManifestJudgement(t *te
 	}
 	if _, err := os.Stat(filepath.Join(dir, "old")); !os.IsNotExist(err) {
 		t.Error("源应已搬入目标（旧路径不再存在）")
+	}
+}
+
+// TestExecuteMigrationsRemapsPathsAfterRenameDir 锁住 rename-dir 之后的路径重映射：
+// 同一批里祖先目录先搬走，后代 rename 仍按旧路径执行会 ENOENT 中断整条 update。
+// 重写必须按执行顺序依次生效，最终落点在新根下。
+func TestExecuteMigrationsRemapsPathsAfterRenameDir(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "oldroot/child/SKILL.md"), "skill body")
+
+	classified := &ClassifiedMigrations{Auto: []MigrationItem{
+		{Type: MigrationRename, From: "oldroot/child", To: "oldroot/child-next"},
+		{Type: MigrationRenameDir, From: "oldroot", To: "newroot"},
+	}}
+	result, err := ExecuteMigrations(classified, dir, map[string]string{}, nil)
+	if err != nil {
+		t.Fatalf("同一批的 rename-dir + 后代 rename 不得中断 update: %v", err)
+	}
+	if result.Renamed != 2 {
+		t.Fatalf("两个迁移都应执行，实际 %#v", result)
+	}
+	if got := readFile(t, filepath.Join(dir, "newroot/child-next/SKILL.md")); got != "skill body" {
+		t.Fatalf("最终落点内容不对: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "oldroot")); !os.IsNotExist(err) {
+		t.Fatalf("旧根必须消失（err=%v）", err)
+	}
+}
+
+// TestExecuteMigrationsRemapsChainedRenameDirs 锁住链式重写：A→B→C 同批执行时，
+// 重写必须按执行顺序累积。只应用第一条命中会把后代项指向已经被搬走的中间根。
+func TestExecuteMigrationsRemapsChainedRenameDirs(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "root-a/child/SKILL.md"), "skill body")
+
+	classified := &ClassifiedMigrations{Auto: []MigrationItem{
+		{Type: MigrationRenameDir, From: "root-a", To: "root-b"},
+		{Type: MigrationRenameDir, From: "root-b", To: "root-c"},
+		{Type: MigrationRename, From: "root-a/child", To: "root-a/child-next"},
+	}}
+	result, err := ExecuteMigrations(classified, dir, map[string]string{}, nil)
+	if err != nil {
+		t.Fatalf("链式目录搬迁 + 后代 rename 不得中断 update: %v", err)
+	}
+	if result.Renamed != 3 {
+		t.Fatalf("三个迁移都应执行，实际 %#v", result)
+	}
+	if got := readFile(t, filepath.Join(dir, "root-c/child-next/SKILL.md")); got != "skill body" {
+		t.Fatalf("链式重写后落点应为最终根 root-c，实际内容 %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "root-b")); !os.IsNotExist(err) {
+		t.Fatalf("中间根必须消失（err=%v）", err)
+	}
+}
+
+// TestExecuteMigrationsDoesNotRewriteAfterSourceDeletion 锁住「删源保目标」分支：
+// 该分支没有把源搬到新根（源已删除），不得记录重写。否则后续项会被指向新根下
+// 的同名路径，把目标目录里的当前模板文件当成迁移源搬走。
+func TestExecuteMigrationsDoesNotRewriteAfterSourceDeletion(t *testing.T) {
+	dir := t.TempDir()
+	const targetRel = "newroot/keep.md"
+	writeFile(t, filepath.Join(dir, "old", "keep.md"), "current template")
+	writeFile(t, filepath.Join(dir, filepath.FromSlash(targetRel)), "current template")
+	hashes := TemplateHashes{
+		"old/keep.md": ComputeHash("current template"),
+		targetRel:     ComputeHash("current template"),
+	}
+	if err := SaveHashes(dir, hashes); err != nil {
+		t.Fatal(err)
+	}
+
+	templates := map[string]string{targetRel: "current template"}
+	classified := &ClassifiedMigrations{Auto: []MigrationItem{
+		{Type: MigrationRenameDir, From: "old", To: "newroot"},
+		{Type: MigrationRename, From: "old/keep.md", To: "old/keep-next.md"},
+	}}
+	result, err := ExecuteMigrations(classified, dir, templates, nil)
+	if err != nil {
+		t.Fatalf("删源保目标后的后代项应跳过而非中断 update: %v", err)
+	}
+	if result.Renamed != 1 || result.Skipped != 1 {
+		t.Fatalf("目录迁移应执行、后代项应跳过，实际 %#v", result)
+	}
+	if got := readFile(t, filepath.Join(dir, filepath.FromSlash(targetRel))); got != "current template" {
+		t.Fatalf("新根下的当前模板文件被错误搬走: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash("newroot/keep-next.md"))); !os.IsNotExist(err) {
+		t.Fatalf("删源分支不得产生重写（err=%v）", err)
 	}
 }
 

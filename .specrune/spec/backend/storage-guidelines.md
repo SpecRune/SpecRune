@@ -233,13 +233,32 @@ update 判成模板升级、静默覆盖——这是本组缺陷里最贵的一�
 且未被用户改动）；判据缺失时退回保守路径——把源搬进目标，保住用户改动，目标的内容本来就能由
 模板重建。只判目标不判源，会在「目标恰好是当前模板、源被用户改过」时删掉用户的改动。
 
+### rename-dir 之后同批项的路径重写 {#rename-dir-batch-remap}
+
+`ExecuteMigrations`（`core/internal/specrune/updater.go`）按 `SortMigrationsForExecution` 执行同一批迁移：
+rename-dir 成功后，必须把**后续** Auto / Confirm 项的 `From` / `To` 按「旧前缀 → 新前缀」重写。
+分类发生在执行前，看不见祖先目录已被搬走；不重写时后代项仍按旧路径 `os.Rename`，ENOENT 会中断整条
+update（`.pi/skills → .agents/skills` 与 `.pi/skills/specrune-continue → …-next` 同批执行即此现场）。
+
+- **按执行顺序累积，不取第一条命中。** A→B→C 链式搬迁里，A 下的项先改写成 B/…、再改写成 C/…；
+  只应用一条会把它指向已经搬走的中间根。
+- **「删源保目标」分支不产生重写。** 该分支没有把源搬到新根（源已删除），记录重写会把后续项错误地
+  指向新根下的同名路径，把当前模板文件当成迁移源搬走。后续项源缺失按跳过处理，不中断 update。
+- **执行前的源存在性检查只吞「不存在」。** `lstatIfPresent` 返回的其它错误（权限等）必须向上抛出，
+  不能吞成跳过。
+
 ### 测试锚点
 
 `assets_install_test.go` 的 `TestUpdateTemplateSetCoversCoreAssets` 锁「模板集合 =
 核心安装产物」（技能全在、且不含任何平台落位）；`TestCoreManagedPaths` 锁受管面只剩
 `.specrune/` 与 `.agents/skills`。`core/internal/specrune/lifecycle_test.go` 的
 `TestExecuteMigrationsRenameDirReplacesStaleTarget` /
-`TestExecuteMigrationsRenameDirPreservesModifiedSource` 锁 rename-dir 的保守路径。
+`TestExecuteMigrationsRenameDirPreservesModifiedSource` 锁 rename-dir 的保守路径；
+`TestExecuteMigrationsRemapsPathsAfterRenameDir` /
+`TestExecuteMigrationsRemapsChainedRenameDirs` /
+`TestExecuteMigrationsDoesNotRewriteAfterSourceDeletion` 锁同批路径重写与删源分支不重写。
+`core/internal/cli/lifecycle_test.go` 的 `TestUpdateRenameDirThenRenameKeepsUpdateAlive`
+锁真实存量现场（目录迁移 + 后代改名同批）。
 
 ## YAML：自写子集解析器 {#yaml-parser}
 

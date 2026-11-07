@@ -505,14 +505,18 @@ func TestChannelSkillHashesMatchGolden(t *testing.T) {
 // TestSafeFileDeleteExcludedFromVersionRange 钉 req:cli-commands#delete-contract 的版本区间排除。
 //
 // safe-file-delete 由 ClassifySafeFileDeletes 读全量清单判定，不按版本生效。
-// 若混进 MigrationsForVersion，会连带两个后果：空升级打印「分析迁移…」噪声；
-// MigrationMetadataFor 据此把普通升级误判成破坏性——后者违反 req:cli-commands#delete-decision-record 判据 3。
-// update 的破坏性硬闸门已移除，误判不再有任何兜底，所以这条排除必须守住。
+// 若混进 MigrationsForVersion，空升级会打印「分析迁移…」噪声，还会把纯清理升级
+// 误读成需要迁移的升级。这条排除必须守住。
 func TestSafeFileDeleteExcludedFromVersionRange(t *testing.T) {
 	for _, item := range MigrationsForVersion("0.1.1", "0.1.2") {
 		if item.Type == MigrationSafeFileDelete {
 			t.Errorf("safe-file-delete 不该出现在版本区间结果里: %s", item.From)
 		}
+	}
+	// 该区间里只有 safe-file-delete 条目，排除后必须为空——这正是被删掉的
+	// MigrationMetadataFor 用例原本锁的「纯清理升级不算迁移」。
+	if got := len(MigrationsForVersion("0.1.1", "0.1.2")); got != 0 {
+		t.Errorf("仅有 safe-file-delete 的区间不应产生迁移项，实际 %d 条", got)
 	}
 	// 反向：全量清单里必须仍然有它们（否则机制被整体关掉了）。
 	var total int
@@ -523,15 +527,6 @@ func TestSafeFileDeleteExcludedFromVersionRange(t *testing.T) {
 	}
 	if total == 0 {
 		t.Error("AllMigrations() 里不该没有 safe-file-delete 条目")
-	}
-}
-
-// TestMigrationMetadataNotBreakingForSafeDeleteOnly 钉 req:cli-commands#delete-decision-record 判据 3：
-// 只有 safe-file-delete 的版本区间不得被判为破坏性升级。
-func TestMigrationMetadataNotBreakingForSafeDeleteOnly(t *testing.T) {
-	md := MigrationMetadataFor("0.1.1", "0.1.2")
-	if md.Breaking || md.RecommendMigrate {
-		t.Errorf("仅含 safe-file-delete 的区间被判为破坏性升级：%+v", md)
 	}
 }
 
