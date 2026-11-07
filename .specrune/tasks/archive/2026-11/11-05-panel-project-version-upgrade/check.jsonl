@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"判据「把被测改坏必须红在断言」：源码级回归断言须逐条对应守卫与解析分支，红在编译/导入不算"}
+{"file":".specrune/spec/backend/error-handling.md","reason":"检查降级路径完备：unknown 态、超时、退出码非零三类失败的用户可见行为"}

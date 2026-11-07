@@ -23,6 +23,18 @@ import { relative, isAbsolute, resolve, dirname, join, basename } from "node:pat
 
 const SPAWN_TIMEOUT_MS = 15_000;
 
+// 终端能力查询的应答，预置进子进程 stdin（见 runExe 的 stdio 注释）。
+// 三段依次对应 bubbletea 启动时会发的探测：DECRQM 2026（同步输出）、
+// DECRQM 2027（括号粘贴）、kitty 键盘协议查询。格式与真终端一致；多喂
+// 无害——CLI 读不到就继续等，所以宁可多给。
+const TTY_REPLIES = "\x1b[?2026;1$y\x1b[?2027;1$y\x1b[?1;1u";
+
+// 升级运行台账：runId → { logFile, exitCode, startedAt }。升级改为异步执行 +
+// 轮询日志（见 update 路由），进程结束前 exitCode 为 null。只留最近 20 条，
+// 面板重开旧 run 也就没人问了。
+const updateRuns = new Map();
+const UPDATE_RUN_KEEP = 20;
+
 // CLI 定位顺序（与宿主桥 locate.js 同一契约）。双分发形态并存：壳注入的
 // SPECRUNE_BIN_APP 只在 Harness 壳里存在，纯插件形态从 SPECRUNE_BIN 起。
 // 中立目录档：安装器把插件依赖里的平台二进制复制到 <neutral>/bin，本包在
@@ -92,24 +104,26 @@ const specruneExe = () => {
   return "specrune";
 };
 
-// 平台装配旗标：面板勾选项 → `specrune init` 的多选旗标。
-// dsh 是当前宿主，恒装；其余四个是可选目标平台（与 CLI 的 --pi/--opencode/
-// --claude/--codex 一一对应）。平台目录名同时用于 inspect 的已装检测。
-const PLATFORM_FLAGS = {
-  pi: "--pi",
-  opencode: "--opencode",
-  claude: "--claude",
-  codex: "--codex",
-  dsh: "--dsh",
-};
+// 平台目录名（旧契约时代 init 装的项目级平台文件）：服务 inspect 的已装
+// 检测（存量项目与安装器新装的 .pi/.opencode/... 都算）。宿主适配新契约
+// 走各平台安装器的项目级形态（见 init 路由），不由 init 旗标安装。
 const PLATFORM_DIRS = {
   pi: ".pi",
   opencode: ".opencode",
   claude: ".claude",
   codex: ".codex",
   // --dsh 落的是 .specrune/ 与 .agents/skills/（DSH 从 .agents 读技能），
-  // 没有 .dsh 目录——实测 `init --dsh` 的落地清单。
   dsh: ".agents",
+};
+
+// 可在项目级装配的宿主安装器（init 路由按勾选拉起）：四平台安装器都支持
+// `--scope project --dir <根>`（codex 只有项目级形态）。DSH 不在其中——
+// 它的适配是机器级中立目录，与项目无关。
+const PROJECT_HOST_INSTALLERS = {
+  pi: true,
+  opencode: true,
+  claude: true,
+  codex: true,
 };
 
 // 分支命名规范（10-20 用户裁决）：派生新分支必须是 `<type>/<slug>`。
@@ -384,35 +398,109 @@ export function apply(ctx) {
     };
 
     // runExe 执行一次给定可执行文件，收集 stdout/stderr 文本。
-    const runExe = async (cwd, exe, args) => {
+    // timeoutMs 可选：长命令（update 写备份 + 多文件合并）需要超出默认查询
+    // 预算，不传走 SPAWN_TIMEOUT_MS，现有调用点全部无感。
+    //
+    // logFile 可选，是**修死锁**的关键。DSH 的 stdio 只认对象形态（数组会炸在
+    // `stdio.stdout.maxBytes`，11-07 实录），收集器又只在结束后 readFrom——
+    // 运行期没人抽干管道，unix socket 缓冲只有 4KB 级，update 光扫描摘要就
+    // 3-6KB，写满即阻塞（wallpaper 两次实录）。给 logFile 时起一个泵，按偏移
+    // 增量 readFrom 并追加进文件：既抽干了管道，又让文件可被轮询出实时进度。
+    const runExe = async (cwd, exe, args, timeoutMs = SPAWN_TIMEOUT_MS, logFile) => {
       const handle = subprocess.spawn({
         argv: [exe, ...args],
         cwd,
         stdio: {
-          stdin: "ignore",
+          // stdin 预置终端能力查询的应答（见下方 TTY_REPLIES）：/dev/null 是
+          // 字符设备，CLI 的 TTY 判据据此认为「有终端」，bubbletea 于是发
+          // DECRQM / kitty 键盘协议探测并等回复，而 /dev/null 永不回应——
+          // 它就在那里空转刷 ESC[J（18001 个 / 10 分钟不结束，wallpaper 实录）。
+          // 把应答直接喂进 stdin 后同一命令 3.4KB、零清屏、秒级完成。
+          // -y 已免交互，这里的内容不会被当成用户输入。
+          stdin: { data: TTY_REPLIES },
           stdout: { maxBytes: 4 * 1024 * 1024 },
           stderr: { maxBytes: 64 * 1024 },
         },
+        // NO_COLOR 只是附加：关掉颜色转义，日志在弹层里更好读（真解是上面的
+        // stdin 应答）。显式铺满 process.env 再叠：env 若整体替换会丢 PATH，
+        // CLI 自己 spawn git 就找不到了。
+        env: { ...process.env, NO_COLOR: "1" },
         graceMs: 10_000,
       });
-      // 兜底超时：graceMs 只在终止时生效，done 本身可能永挂。
-      const done = await Promise.race([
-        handle.done,
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error(`命令超时(${SPAWN_TIMEOUT_MS / 1000}s)`)), SPAWN_TIMEOUT_MS)),
-      ]);
-      return {
-        exitCode: done.exitCode,
-        out: handle.collected.stdout?.readFrom(0)?.text ?? "",
-        err: handle.collected.stderr?.readFrom(0)?.text ?? "",
+      // 泵：只在有 logFile 时启用。offset 分别推进，读到的增量写盘。
+      let pump = null;
+      const offsets = { out: 0, err: 0 };
+      const pumpOnce = () => {
+        for (const [key, stream] of [["out", handle.collected.stdout], ["err", handle.collected.stderr]]) {
+          try {
+            const r = stream?.readFrom(offsets[key]);
+            if (r && r.text) {
+              offsets[key] += r.text.length;
+              appendFileSync(logFile, r.text);
+            }
+          } catch { /* 单个流读失败不影响另一个 */ }
+        }
       };
+      if (logFile) pump = setInterval(pumpOnce, 150);
+      const stop = () => { if (pump) clearInterval(pump); pump = null; };
+      // 兜底超时：graceMs 只在终止时生效，done 本身可能永挂。
+      //
+      // 超时必须**终止进程**，不能只放弃等待：update 在写盘，放弃后它还在改
+      // 文件，用户再点一次就是两个 update 并发（CreateBackup 用秒级时间戳做
+      // 目录名，同一秒内的两次会落进同一个备份目录）。handle.terminate() 是
+      // SIGTERM → graceMs → SIGKILL，终止后再取一次全量输出（CLI 至少走到
+      // 备份/写盘中途，输出对判断卡在哪一步有用）。
+      let timer = null;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          handle.terminate();
+          reject(new Error(`命令超时(${timeoutMs / 1000}s)，已终止`));
+        }, timeoutMs);
+      });
+      try {
+        let done;
+        try {
+          done = await Promise.race([handle.done, timeout]);
+        } catch (e) {
+          // 等它真死再收尾：管道没关就 readFrom 会读到半截。terminate 自己
+          // 有 graceMs 兜底，这里只是尽量等到退出事件。
+          await handle.waitForExit().catch(() => {});
+          if (logFile) {
+            pumpOnce();
+            let text = "";
+            try { text = readFileSync(logFile, "utf8"); } catch { /* 读不到留空 */ }
+            throw Object.assign(e, { out: text });
+          }
+          throw Object.assign(e, {
+            out: handle.collected.stdout?.readFrom(0)?.text ?? "",
+            err: handle.collected.stderr?.readFrom(0)?.text ?? "",
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+        if (logFile) {
+          pumpOnce();
+          let text = "";
+          try { text = readFileSync(logFile, "utf8"); } catch { /* 读不到留空 */ }
+          // stderr 不并进日志文件：文件是「进度」通道，前端轮询按字节偏移
+          // 取增量，混进另一条流会把偏移算错。错误由调用方单独取。
+          return { exitCode: done.exitCode, out: text, err: handle.collected.stderr?.readFrom(0)?.text ?? "" };
+        }
+        return {
+          exitCode: done.exitCode,
+          out: handle.collected.stdout?.readFrom(0)?.text ?? "",
+          err: handle.collected.stderr?.readFrom(0)?.text ?? "",
+        };
+      } finally {
+        stop();
+      }
     };
 
     // run 执行一次 specrune CLI。二进制定位用模块顶层的 specruneExe()
     // （五级顺序含 npm 平台包档，与宿主桥 plugin.js 同一契约，见顶层注释）。
-    const run = async (cwd, args) => {
+    const run = async (cwd, args, timeoutMs, logFile) => {
       const exe = specruneExe();
-      return runExe(cwd, exe, args);
+      return runExe(cwd, exe, args, timeoutMs, logFile);
     };
     // runGit 执行一次 git。
     const runGit = async (cwd, ...args) => {
@@ -634,17 +722,28 @@ export function apply(ctx) {
           }
           if (route === "GET /specrune/projects") {
             // 项目列表 = DSH 工作区注册表（与侧栏同一本账）+ 活跃信号。
-            // hasSpecrune 让面板只列真正装了 SpecRune 的项目。
+            // hasSpecrune 让面板只列真正装了 SpecRune 的项目；version 顺手
+            // 静态读 .specrune/.version（零 spawn），给卡头徽标用——注意它只是
+            // updater 的标记戳，可能落后于文件真实内容（强同步场景），「可升级」
+            // 的权威判定走 update-check 的 dry-run，别拿它做字符串比对。
             const rows = [];
             if (registry?.list) {
               for (const w of registry.list()) {
                 try {
                   const dir = w?.path;
                   if (!dir) continue;
+                  const abs = resolve(dir);
+                  let version = null;
+                  try {
+                    version = (readFileSync(join(abs, ".specrune", ".version"), "utf8") || "").trim() || null;
+                  } catch {
+                    /* 无版本戳：非项目或老版本装的，留 null */
+                  }
                   rows.push({
                     title: w?.title || basename(dir),
-                    dir: resolve(dir),
-                    hasSpecrune: existsSync(join(dir, ".specrune", "workflow.md")),
+                    dir: abs,
+                    hasSpecrune: existsSync(join(abs, ".specrune", "workflow.md")),
+                    version,
                   });
                 } catch {
                   /* 单个工作区投影失败不拖垮整张列表 */
@@ -660,6 +759,166 @@ export function apply(ctx) {
             const activeDir = activeRaw ? resolve(activeRaw) : "";
             const active = activeDir ? (worktreeRootOf(activeDir, roots) || activeDir) : "";
             return reply(res, 200, { projects, active: active || null });
+          }
+          // ── 版本升级（11-05-panel-project-version-upgrade）──
+          // 守卫纪律与 project 系路由同源：repo 先判空再 resolve（防 resolve("")
+          // 落宿主 cwd），再按「存在 workflow.md → 命中工作区注册表」两道查。
+          // 存在性只证明「像项目」，注册表才是面板认的项目本账；update 会写盘，
+          // 不能让任意能连到面板端口的进程对任意目录跑（面板是 localhost HTTP）。
+          const resolveSpecRepo = async (u) => {
+            const rawRepo = (u.searchParams.get("repo") || "").trim();
+            if (!rawRepo) return { error: "缺少 repo 参数" };
+            const repo = resolve(rawRepo);
+            if (!existsSync(join(repo, ".specrune", "workflow.md"))) {
+              return { error: "不是 SpecRune 项目", repo };
+            }
+            if (!registry?.resolveByPath) return { error: "工作区注册表不可用", repo };
+            const w = await registry.resolveByPath(repo).catch(() => null);
+            if (!w) return { error: "该项目不在工作区清单中", repo };
+            return { repo };
+          };
+          // 真检与执行必须用同一组旗标，否则预览会承诺执行不做的事：
+          // - `--migrate` 决定 hasPendingMigrations（lifecycle.go:353），不带它时
+          //   模板全一致就提前返回「无需改动任何文件」，而执行带 --migrate 会
+          //   真去改名；
+          // - `--allow-downgrade` 决定降级方向能不能继续扫文件（230-236 在扫描
+          //   前就 return），不带它预览只剩一句「低于项目版本」，没有清单。
+          // --dry-run 在 lifecycle.go:384 提前返回，两者都不会真执行迁移。
+          const DRY_RUN_ARGS = ["update", "--dry-run", "-y", "--migrate", "--allow-downgrade"];
+          if (route === "GET /specrune/project/update-check") {
+            const g = await resolveSpecRepo(url);
+            if (g.error) return reply(res, 400, { error: g.error, repo: g.repo });
+            // 真检：dry-run 比文件内容与当前 CLI 内嵌模板，不经过 .version
+            // 标记（标记会滞后，见 projects 路由注释）。解析失败降级 unknown
+            // 而非回退字符串比对——后者会复活幽灵提示（标记旧但内容已新时，
+            // 常驻「可升级」且点了也洗不掉的假提示）。
+            try {
+              const r = await run(g.repo, DRY_RUN_ARGS, 60_000);
+              const out = r.out || "";
+              // 降级方向必须是可执行的升级（只是方向朝下），不是判定失败——
+              // 排在退出码判定之前认出来。「低于项目版本」那句是不带
+              // --allow-downgrade 时的出口（exit 1，停在扫描前），带上旗标后
+              // 走「这将降级」且带完整清单，所以按后者优先、前者兜底。
+              const down = out.match(/工具版本（(\S+)）低于项目版本（(\S+)/);
+              if (down) {
+                return reply(res, 200, {
+                  status: "downgrade",
+                  summary: `${down[2]} → ${down[1]}`,
+                  detail: out,
+                });
+              }
+              if (r.exitCode !== 0) {
+                return reply(res, 200, { status: "unknown", error: `specrune 退出码 ${r.exitCode}`, stderr: r.err.slice(0, 500) });
+              }
+              // 方向文案先于一切：devBuild 时 CLI 跳过降级判定（228-232），方向
+              // 只能从这两行认。误报方向比漏报更糟——用户会照着点。
+              const up = out.match(/这将升级：\s*(\S+)\s*→\s*(\S+)/);
+              const dl = out.match(/这将降级：\s*(\S+)\s*→\s*(\S+)/);
+              // 版本戳没动（devBuild 恒真：CLI 在 368 / 471 都跳过写入）。这种
+              // 形态点完重查还是同一结果，标出来让前端照实说「点完状态不变」，
+              // 而不是让徽标永远挂着不给解释。
+              const stampPinned = /版本戳保持 \S+ 不变/.test(out);
+              const common = { detail: out, ...(stampPinned ? { stampPinned: true } : {}) };
+              if (up) return reply(res, 200, { status: "upgradable", summary: `${up[1]} → ${up[2]}`, ...common });
+              if (dl) return reply(res, 200, { status: "downgrade", summary: `${dl[1]} → ${dl[2]}`, ...common });
+              // 「已经是最新的」只在所有桶为空时打印（356-366）。版本相等但文件
+              // 有改动时 CLI 两句方向文案都不打，直接进分桶清单。
+              if (out.includes("已经是最新的")) {
+                return reply(res, 200, { status: "latest" });
+              }
+              // 没有方向文案 = 工具与项目版本相等（CompareVersions 遇 - 截断，
+              // 同 tag 不同 commit 也算相等）。还有分桶标题就说明文件确有差异，
+              // 正是 -n 冲突另存设计的场景，照样可执行。
+              const buckets = out.match(/新文件（将新增）|模板已升级（将自动更新）|被你改过（需要决定）/);
+              if (buckets) {
+                return reply(res, 200, {
+                  status: "upgradable",
+                  summary: "有文件差异",
+                  ...common,
+                  // 「无需改动任何文件」只在版本不等时打印，那次只有版本戳会动
+                  // （CLI 的 WriteInstalledVersion），备份还没建——前端文案据此
+                  // 不提备份。
+                  stampOnly: /无需改动任何文件/.test(out),
+                });
+              }
+              // 一句方向文案都没有的「无需改动任何文件」：版本戳已到 CLI 却不落盘
+              // （devBuild 的收尾分支，368 的写入被跳过）。执行不会有任何变化，
+              // 归 latest 徽标才会消停。
+              if (/无需改动任何文件/.test(out)) {
+                const noop = out.match(/(\S+) → (\S+) 无需改动任何文件/);
+                return reply(res, 200, {
+                  status: stampPinned ? "latest" : "upgradable",
+                  summary: noop ? `${noop[1]} → ${noop[2]}` : "",
+                  ...common,
+                  stampOnly: true,
+                });
+              }
+              return reply(res, 200, { status: "unknown", error: "无法解析 dry-run 输出", ...common });
+            } catch (e) {
+              // 超时会带上已跑出来的输出：detail 让卡片悬停就能看到卡在哪一步。
+              return reply(res, 200, { status: "unknown", error: String(e?.message || e), detail: e?.out || "" });
+            }
+          }
+          if (route === "POST /specrune/project/update") {
+            const g = await resolveSpecRepo(url);
+            if (g.error) return reply(res, 400, { error: g.error, repo: g.repo });
+            // -y 跳过「继续？」；-n 冲突文件另存 .new，不覆盖用户改动
+            // （信息无损——新版在旁边，用户可自行 diff）；--migrate 应用改名
+            // 迁移（如 specrune-check→review）——破坏性版本的迁移不执行时
+            // update 直接退出 1（lifecycle 硬闸门），非交互下逐条确认自动落
+            // 「先备份再执行」，同样不丢内容；--allow-downgrade 让「项目戳比
+            // 宿主 CLI 新」的项目也能执行（否则 exit 1），预览已展示方向。
+            // 升级改为**异步 + 日志落盘**（死锁修法见 runExe 的 logFile 注释）：
+            // 立即回 runId，前端轮询 update-status 增量显示。超时不再等于白跑
+            // ——进程还在，日志还在长，用户能继续看、也能判断卡在哪一步。
+            const runId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+            const runtimeDir = join(g.repo, ".specrune", ".runtime");
+            const logFile = join(runtimeDir, `update-${runId}.log`);
+            try {
+              mkdirSync(runtimeDir, { recursive: true });
+              writeFileSync(logFile, "");
+            } catch (e) {
+              return reply(res, 500, { error: `建日志失败：${String(e?.message || e)}` });
+            }
+            updateRuns.set(runId, { logFile, exitCode: null, startedAt: Date.now() });
+            while (updateRuns.size > UPDATE_RUN_KEEP) {
+              updateRuns.delete(updateRuns.keys().next().value);
+            }
+            // 不 await：路由立刻返回，前端马上开始轮询。
+            run(g.repo, ["update", "-y", "-n", "--migrate", "--allow-downgrade"], 300_000, logFile)
+              .then((r) => {
+                const e = updateRuns.get(runId);
+                if (e) e.exitCode = r.exitCode;
+              })
+              .catch((err) => {
+                const e = updateRuns.get(runId);
+                if (!e) return;
+                e.exitCode = -1;
+                try {
+                  appendFileSync(e.logFile, `\n[面板] ${String(err?.message || err)}\n`);
+                } catch { /* 日志写不进就算了 */ }
+              });
+            return reply(res, 200, { runId });
+          }
+          if (route === "GET /specrune/project/update-status") {
+            // 增量轮询：offset 是前端已收到的字节数，只回新内容。
+            const runId = (url.searchParams.get("runId") || "").trim();
+            const from = Number(url.searchParams.get("offset") || 0) || 0;
+            const entry = updateRuns.get(runId);
+            if (!entry) return reply(res, 404, { error: "运行记录已过期" });
+            let text = "";
+            let size = from;
+            try {
+              const raw = readFileSync(entry.logFile, "utf8");
+              size = Buffer.byteLength(raw, "utf8");
+              if (from < size) text = raw.slice(from);
+            } catch { /* 读不到就空 */ }
+            return reply(res, 200, {
+              offset: size,
+              text,
+              done: entry.exitCode !== null,
+              exitCode: entry.exitCode,
+            });
           }
           if (route === "GET /specrune/project/inspect") {
             const rawDir = (url.searchParams.get("dir") || "").trim();
@@ -686,16 +945,22 @@ export function apply(ctx) {
             const developer = (url.searchParams.get("developer") || "").trim();
             if (!rawDir || !developer) return reply(res, 400, { error: "缺 dir 或 developer" });
             const dir = resolve(rawDir);
-            // platforms 逗号分隔（pi,opencode,claude,codex,dsh）；缺省只装当前宿主。
-            // 未知平台名直接 400：静默忽略会让用户以为装上了。
-            const wanted = (url.searchParams.get("platforms") || "dsh")
-              .split(",").map((s) => s.trim()).filter(Boolean);
-            const unknown = wanted.filter((p) => !PLATFORM_FLAGS[p]);
-            if (unknown.length) return reply(res, 400, { error: `未知平台：${unknown.join(", ")}` });
-            const flags = [...new Set([...wanted, "dsh"])].map((p) => PLATFORM_FLAGS[p]);
+            // 平台旗标时代结束（PR #85 拆分）：init 收到 --dsh/--pi 等任何平台
+            // 旗标都直接报错。项目级核心由 init 建；勾选的其他宿主走各平台
+            // 安装器的**项目级**形态（`specrune-<host> install --scope project
+            // --dir <根>`，四平台全支持，codex 只有项目级）。npx 拉包有网络
+            // 成本，逐个装、单项失败不拖垮其余；DSH 不在其中——DSH 的适配
+            // 是机器级（中立目录，本面板即证明已装）。
+            //
+            // `dsh` 单列剔除而不是报未知平台：改动前的客户端默认勾 dsh 且恒传
+            // platforms=dsh，宿主侧热更新而页面还挂着旧副本时会直接 400。
+            const wanted = (url.searchParams.get("platforms") || "")
+              .split(",").map((s) => s.trim()).filter((p) => p && p !== "dsh");
+            const bad = wanted.filter((p) => !PROJECT_HOST_INSTALLERS[p]);
+            if (bad.length) return reply(res, 400, { error: `未知平台：${bad.join(", ")}` });
             // --json：脚本化重初始化不弹交互菜单（非交互环境下弹菜单会卡住）；
             // 输出也是结构化的，面板能拿到「建了什么/跳过了什么」而不是一段文本。
-            const r = await run(dir, ["init", ...flags, "--developer", developer, "--json"]);
+            const r = await run(dir, ["init", "--developer", developer, "--json"]);
             const body = { exitCode: r.exitCode, out: r.out.slice(-4000), err: r.err.slice(-2000) };
             // 已初始化目录重跑时 CLI 会「保留已有内容」并以非零码收尾——那不是失败，
             // 而是「没覆盖用户文件」。把 skipped 挑出来，面板据此显示中性提示。
@@ -703,9 +968,44 @@ export function apply(ctx) {
               const j = JSON.parse(r.out);
               body.created = j.Created ?? [];
               body.skipped = j.Skipped ?? j.Preserved ?? [];
+              body.initTask = typeof j.InitTask === "string" && j.InitTask ? j.InitTask : null;
               body.ok = true;
             } catch {
               body.ok = r.exitCode === 0;
+            }
+            // 其他宿主的项目级装配（11-05 三修：弃 npx）。上游主形态是全局
+            // 安装（README：npm i -g specrune-<host> && … install），npx 不受
+            // 支持——安装器会把解析到的 CLI 绝对路径写进扩展文件，npx 的
+            // 临时路径退出即清，项目里留死路径（install.mjs 的注入逻辑）。
+            // 面板只调**已全局安装**的安装器（specrune-<host> 命令，路径稳定）；
+            // 未装就如实提示安装命令，不代跑 npx。核心已成功，单项失败只
+            // 记录不抛——前端逐行展示 ✓/✗。
+            if (wanted.length) {
+              body.hosts = [];
+              for (const host of wanted) {
+                try {
+                  // Windows 上安装器是 .cmd shim，resolveExecutable 走 PATHEXT
+                  // 未必命中，显式带后缀更稳；非 Windows 给裸名。
+                  const cmd = process.platform === "win32" ? `specrune-${host}.cmd` : `specrune-${host}`;
+                  const exe = await subprocess.resolveExecutable(cmd);
+                  const ir = await runExe(dir, exe,
+                    ["install", "--scope", "project", "--dir", dir],
+                    120_000);
+                  body.hosts.push({
+                    host,
+                    exitCode: ir.exitCode,
+                    out: ir.out.slice(-1500),
+                    err: ir.err.slice(-500),
+                  });
+                } catch (e) {
+                  body.hosts.push({
+                    host,
+                    exitCode: -1,
+                    out: "",
+                    err: `安装器不可用（${String(e?.message || e).slice(0, 120)}）——先全局安装：npm i -g specrune-${host}`,
+                  });
+                }
+              }
             }
             return reply(res, 200, body);
           }
