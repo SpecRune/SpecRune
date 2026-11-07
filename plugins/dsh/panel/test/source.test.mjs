@@ -285,6 +285,41 @@ test("客户端升级链路：真检缓存、失效重查与二段式预览", ()
   assert.match(CLIENT, /if \(updater\.phase !== "running"\) setUpdater\(null\)/);
 });
 
+test("init 建核心 + 勾选平台走安装器项目级形态（PR #85 拆分后的契约）", () => {
+  // 上游 c4913471 起平台旗标已删，init 收到 --dsh/--pi 等直接 usagef 报错
+  // （misc.go：防脚本静默装出残缺项目）。面板旧形态恒拼 --dsh，向导初始化
+  // 必失败——回退到旗标拼接必须红。
+  assert.match(SRC, /\["init", "--developer", developer, "--json"\]/);
+  assert.doesNotMatch(SRC, /PLATFORM_FLAGS/);
+  assert.doesNotMatch(SRC, /\["init", \.\.\.flags/);
+  // 勾选的其他宿主走各安装器的项目级形态（四平台全支持 --scope project，
+  // codex 只有项目级）。首修曾误砍勾选，二修恢复——砍掉必须红。
+  assert.match(SRC, /PROJECT_HOST_INSTALLERS = \{/);
+  // 三修：弃 npx（安装器把 CLI 绝对路径写进扩展文件，npx 临时路径退出即清，
+  // 项目里留死路径）——只调已全局安装的 specrune-<host> 命令，未装给指引。
+  assert.doesNotMatch(SRC, /"-y", `specrune-/);
+  // Windows 的安装器是 .cmd shim，必须显式带后缀（见 cmd 变量的注释）。
+  assert.match(SRC, /process\.platform === "win32" \? `specrune-\$\{host\}\.cmd` : `specrune-\$\{host\}`/);
+  assert.match(SRC, /resolveExecutable\(cmd\)/);
+  assert.match(SRC, /\["install", "--scope", "project", "--dir", dir\],\s*\n\s*120_000/);
+  assert.match(SRC, /npm i -g specrune-\$\{host\}/);
+  assert.match(CLIENT, /setPlatforms/);
+  assert.match(CLIENT, /p\.fixed \|\| platforms\.includes\(p\.key\)/);
+  // 装配结果逐行展示（✓/✗），单项失败不中断链。
+  assert.match(CLIENT, /Array\.isArray\(r\.hosts\)/);
+  // init 结果展示人话摘要（created/skipped/initTask），不把 JSON 原文尾巴
+  // 塞给用户（11-05 实录：日志出现 "Updated": null 碎片）。
+  assert.match(CLIENT, /Array\.isArray\(r\.created\)/);
+  assert.match(SRC, /body\.initTask = typeof j\.InitTask/);
+  // inspect 的已装检测（PLATFORM_DIRS）对存量项目仍工作，不得顺手删。
+  assert.match(SRC, /const PLATFORM_DIRS = \{/);
+  // 旧客户端传 platforms=dsh 必须静默忽略：PROJECT_HOST_INSTALLERS 不含 dsh，
+  // 改动前的客户端默认勾 dsh 且恒传该参数，宿主热更新而页面还是旧副本时
+  // 初始化会直接 400。dsh 要在判未知平台之前就被剔掉。
+  assert.match(SRC, /filter\(\(p\) => p && p !== "dsh"\)/);
+  assert.ok(SRC.indexOf('p !== "dsh"') < SRC.indexOf('`未知平台：'));
+});
+
 test("升级输出落盘 + 轮询，不再阻塞在管道缓冲上", () => {
   // 死锁实录（wallpaper 项目两次）：stdio 的 { maxBytes } 收集器只在结束后
   // readFrom(0)，运行期不抽干管道；unix socket 缓冲 4KB 级，update 光扫描摘要
