@@ -149,7 +149,7 @@ func analyzeChanges(cwd string, hashes TemplateHashes, trustManifest bool, templ
 //
 //  1. update.skip 覆盖的路径：「被 skip」与「不再分发」在此长得一模一样。
 //  2. 尚未执行的迁移的源路径（与剪枝保留规则读同一份来源）：源本来就不在当前模板集里，
-//     报它等于叫用户删除一次 --migrate 马上要搬走的文件。迁移的 `To` 绝不排除——搬完之后
+//     报它等于叫用户删除一次 update 马上要搬走的文件。迁移的 `To` 绝不排除——搬完之后
 //     它就是受管文件的当前落位，不在模板集里就说明确实已停分发，必须报出来。
 //  3. 受保护路径与刻意不进清单的路径：它们按定义不是本工具分发的资产。
 //
@@ -626,8 +626,8 @@ type SafeFileDelete struct {
 // ClassifySafeFileDeletes 给 safe-file-delete 分类。
 //
 // 安全性完全由哈希白名单保证：内容必须逐字节命中某个已知的历史模板值，才允许
-// 删除。用户改过的文件哈希必然不同，于是自动留下。这也是它不需要 `--migrate`
-// 开关的原因——靠「记得加开关」来保证安全，等于没有保证。
+// 删除。用户改过的文件哈希必然不同，于是自动留下。它的安全也因此不依赖任何
+// 开关——靠「记得加开关」来保证安全，等于没有保证。
 func ClassifySafeFileDeletes(migrations []MigrationItem, cwd string, skipPaths []string, currentTemplatePaths map[string]bool, bypassUpdateSkip bool) []SafeFileDelete {
 	var out []SafeFileDelete
 	for _, item := range migrations {
@@ -693,14 +693,79 @@ func ExecuteSafeFileDeletes(classified []SafeFileDelete, cwd string) int {
 	return deleted
 }
 
+// renameDirRewrite 记录一次已执行的 rename-dir 搬迁，供后续迁移项重写路径。
+// from / to 都是带结尾 `/` 的目录前缀。
+type renameDirRewrite struct {
+	from string
+	to   string
+}
+
+// dirPrefix 把目录路径规整成带结尾 `/` 的前缀。
+func dirPrefix(relativeDir string) string {
+	return strings.TrimSuffix(relativeDir, "/") + "/"
+}
+
+// rewriteMigrationPath 按已执行的 rename-dir 依次重写路径前缀。
+//
+// 必须**依次**应用而不是取第一条命中：A→B→C 的链式搬迁里，原本位于 A 下的项先被
+// 改写成 B/...，再被改写成 C/...；只应用一条会把它指向一个已经被搬走的中间路径。
+func rewriteMigrationPath(p string, rewrites []renameDirRewrite) string {
+	for _, rw := range rewrites {
+		if after, ok := strings.CutPrefix(p, rw.from); ok {
+			p = rw.to + after
+		}
+	}
+	return p
+}
+
+// remapMigrationItem 对迁移项的 From / To 应用已执行的 rename-dir 前缀重写。
+// 重写只对后续项生效，已执行项保持原样。
+func remapMigrationItem(item MigrationItem, rewrites []renameDirRewrite) MigrationItem {
+	if len(rewrites) == 0 {
+		return item
+	}
+	item.From = rewriteMigrationPath(item.From, rewrites)
+	if item.To != "" {
+		item.To = rewriteMigrationPath(item.To, rewrites)
+	}
+	return item
+}
+
+// migrationSourceExists 判断迁移项的源是否还在。
+//
+// 执行前的存在性检查不是可有可无的防御：同一批里祖先 rename-dir 先把源目录搬走，
+// 后代项再按旧路径执行就会 ENOENT 并中断整条 update；「删源保目标」分支也会让
+// 后代项失效。两种情况都必须按跳过处理。
+func migrationSourceExists(cwd, relativePath string) (bool, error) {
+	info, err := lstatIfPresent(filepath.Join(cwd, filepath.FromSlash(relativePath)))
+	if err != nil {
+		return false, err
+	}
+	return info != nil, nil
+}
+
 // ExecuteMigrations 执行已分类的迁移。confirm 项由 resolve 决定；resolve 为 nil 时一律
 // 跳过（引擎本身不做交互）。
+//
+// rename-dir 成功后把「旧前缀 → 新前缀」记进重写列表：同一批里祖先目录先搬走，
+// 后代项仍按旧路径执行会 ENOENT 中断 update，按执行顺序重写后指向新根。
 func ExecuteMigrations(classified *ClassifiedMigrations, cwd string, templates map[string]string,
 	resolve func(MigrationItem) MigrationAction) (MigrationResult, error) {
 
 	result := MigrationResult{Conflicts: len(classified.Conflict)}
 
+	var rewrites []renameDirRewrite
+
 	for _, item := range SortMigrationsForExecution(classified.Auto) {
+		item = remapMigrationItem(item, rewrites)
+		exists, err := migrationSourceExists(cwd, item.From)
+		if err != nil {
+			return result, err
+		}
+		if !exists {
+			result.Skipped++
+			continue
+		}
 		switch item.Type {
 		case MigrationRename:
 			if err := applyRename(cwd, item, MigrationActionProceed); err != nil {
@@ -708,8 +773,15 @@ func ExecuteMigrations(classified *ClassifiedMigrations, cwd string, templates m
 			}
 			result.Renamed++
 		case MigrationRenameDir:
-			if err := applyRenameDir(cwd, item, templates); err != nil {
+			moved, err := applyRenameDir(cwd, item, templates)
+			if err != nil {
 				return result, err
+			}
+			if moved {
+				rewrites = append(rewrites, renameDirRewrite{
+					from: dirPrefix(item.From),
+					to:   dirPrefix(item.To),
+				})
 			}
 			result.Renamed++
 		case MigrationDelete:
@@ -721,6 +793,15 @@ func ExecuteMigrations(classified *ClassifiedMigrations, cwd string, templates m
 	}
 
 	for _, item := range classified.Confirm {
+		item = remapMigrationItem(item, rewrites)
+		exists, err := migrationSourceExists(cwd, item.From)
+		if err != nil {
+			return result, err
+		}
+		if !exists {
+			result.Skipped++
+			continue
+		}
 		action := MigrationActionSkip
 		if resolve != nil {
 			action = resolve(item)
@@ -776,11 +857,15 @@ func applyRename(cwd string, item MigrationItem, action MigrationAction) error {
 	return nil
 }
 
-func applyRenameDir(cwd string, item MigrationItem, templates map[string]string) error {
+// applyRenameDir 搬整个目录，返回 moved 表示源是否真的被搬到了目标。
+//
+// 「目标已持有当前模板 → 删源保目标」分支返回 false：源已删除，没有新的根可供
+// 后续项重映射；走搬目录分支返回 true，调用方据此追加前缀重写。
+func applyRenameDir(cwd string, item MigrationItem, templates map[string]string) (bool, error) {
 	oldPath := filepath.Join(cwd, filepath.FromSlash(item.From))
 	newPath := filepath.Join(cwd, filepath.FromSlash(item.To))
-	oldPrefix := strings.TrimSuffix(item.From, "/") + "/"
-	newPrefix := strings.TrimSuffix(item.To, "/") + "/"
+	oldPrefix := dirPrefix(item.From)
+	newPrefix := dirPrefix(item.To)
 
 	if info, _ := lstatIfPresent(newPath); info != nil {
 		// 目标已持有当前版本的规范内容时，把源搬进去是覆盖好内容。删源必须再加一道闸：
@@ -794,24 +879,24 @@ func applyRenameDir(cwd string, item MigrationItem, templates map[string]string)
 		if dirMatchesCurrentTemplates(cwd, item.To, templates) &&
 			dirSafeToReplace(cwd, item.From, hashes, templates) {
 			if err := os.RemoveAll(oldPath); err != nil {
-				return err
+				return false, err
 			}
 			for k := range hashes {
 				if strings.HasPrefix(k, oldPrefix) {
 					delete(hashes, k)
 				}
 			}
-			return SaveHashes(cwd, hashes)
+			return false, SaveHashes(cwd, hashes)
 		}
 		if err := os.RemoveAll(newPath); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err != nil {
-		return err
+		return false, err
 	}
 	if err := os.Rename(oldPath, newPath); err != nil {
-		return err
+		return false, err
 	}
 
 	hashes := LoadHashes(cwd)
@@ -827,7 +912,7 @@ func applyRenameDir(cwd string, item MigrationItem, templates map[string]string)
 			updated[k] = v
 		}
 	}
-	return SaveHashes(cwd, updated)
+	return true, SaveHashes(cwd, updated)
 }
 
 // dirMatchesCurrentTemplates 判断目录下每个文件是否逐字节等于当前模板。
@@ -1032,25 +1117,6 @@ func topLevelKeys(content string) map[string]bool {
 	return out
 }
 
-// MigrationGuide 是一份「本次升级需要人工处理」的说明。
-type MigrationGuide struct {
-	Version        string
-	Guide          string
-	AIInstructions string
-}
-
-// MigrationMetadata 描述两个版本之间的迁移性质。
-type MigrationMetadata struct {
-	// Breaking 表示这次升级含破坏性变更。
-	Breaking bool
-	// RecommendMigrate 表示建议（或要求）使用 --migrate。
-	RecommendMigrate bool
-	// Changelog 是要展示给用户的变更说明。
-	Changelog []string
-	// MigrationGuides 是需要落到任务里的人工处理指南。
-	MigrationGuides []MigrationGuide
-}
-
 // MigrationsForVersion 取出「从 from 升到 to」之间引入的迁移。
 //
 // 判据是迁移自身的 Version 落在 (from, to] 区间内：一条已执行过的迁移再次执行会失败
@@ -1062,12 +1128,11 @@ func MigrationsForVersion(from, to string) []MigrationItem {
 	var out []MigrationItem
 	for _, item := range AllMigrations() {
 		// safe-file-delete 刻意排除在版本区间之外（req:cli-commands#delete-contract）：它由
-		// ClassifySafeFileDeletes 直接读 AllMigrations() 全量判定——幂等、哈希受控、不需要
-		// --migrate，「升到哪个版本才生效」对它没有意义，ClassifyMigrations 也不处理它。
+		// ClassifySafeFileDeletes 直接读 AllMigrations() 全量判定——幂等、哈希受控、不参与
+		// 版本区间迁移，「升到哪个版本才生效」对它没有意义，ClassifyMigrations 也不处理它。
 		//
-		// 混进来有两个后果：空升级会因此打印「分析迁移」的噪声；MigrationMetadataFor 靠
-		// 本函数非空就判 Breaking，会把普通升级误标成破坏性升级（req:cli-commands#delete-decision-record
-		// 判据 3）。后者只靠 pendingCount > 0 的硬闸门兜着，不该赌。
+		// 混进来会让空升级打印「分析迁移」的噪声，也会让「这个区间有没有迁移」的判断
+		// 把纯清理升级误读成需要迁移的升级。
 		if item.Type == MigrationSafeFileDelete {
 			continue
 		}
@@ -1114,16 +1179,4 @@ func CollectOrphanedMigrations(cwd string, pending []MigrationItem) []MigrationI
 		out = append(out, item)
 	}
 	return out
-}
-
-// MigrationMetadataFor 返回两个版本之间的迁移性质；区间内没有迁移时返回零值。
-// 这里刻意不编造 changelog：一份假的「破坏性变更」警告会让用户对真正的警告脱敏。
-func MigrationMetadataFor(from, to string) MigrationMetadata {
-	if from == "unknown" || CompareVersions(to, from) <= 0 {
-		return MigrationMetadata{}
-	}
-	if len(MigrationsForVersion(from, to)) == 0 {
-		return MigrationMetadata{}
-	}
-	return MigrationMetadata{Breaking: true, RecommendMigrate: true}
 }

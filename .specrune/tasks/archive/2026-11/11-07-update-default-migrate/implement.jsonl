@@ -1,0 +1,4 @@
+{"file":".specrune/spec/scope.md","reason":"update 生命周期与迁移语义"}
+{"file":".specrune/spec/cli-commands.md","reason":"迁移契约与安全文件删除"}
+{"file":".specrune/spec/cli-contract.md","reason":"帮助与交互契约"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"根帮助与命令面"}

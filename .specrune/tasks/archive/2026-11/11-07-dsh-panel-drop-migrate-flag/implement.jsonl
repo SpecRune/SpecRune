@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"parseArgs 对未知长选项的行为与 update 旗标契约"}
+{"file":".specrune/spec/scope.md","reason":"update 默认执行迁移的对外语义"}

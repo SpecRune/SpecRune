@@ -778,13 +778,11 @@ export function apply(ctx) {
             return { repo };
           };
           // 真检与执行必须用同一组旗标，否则预览会承诺执行不做的事：
-          // - `--migrate` 决定 hasPendingMigrations（lifecycle.go:353），不带它时
-          //   模板全一致就提前返回「无需改动任何文件」，而执行带 --migrate 会
-          //   真去改名；
-          // - `--allow-downgrade` 决定降级方向能不能继续扫文件（230-236 在扫描
-          //   前就 return），不带它预览只剩一句「低于项目版本」，没有清单。
-          // --dry-run 在 lifecycle.go:384 提前返回，两者都不会真执行迁移。
-          const DRY_RUN_ARGS = ["update", "--dry-run", "-y", "--migrate", "--allow-downgrade"];
+          // - update 默认执行迁移，面板不再传旧代兼容旗标（已放弃旧 CLI 兼容）。
+          // - `--allow-downgrade` 决定降级方向能不能继续扫文件：不带它时 CLI
+          //   在扫描前就 return，预览只剩一句「低于项目版本」，没有清单。
+          // --dry-run 在写盘前提前返回，两者都不会真执行迁移。
+          const DRY_RUN_ARGS = ["update", "--dry-run", "-y", "--allow-downgrade"];
           if (route === "GET /specrune/project/update-check") {
             const g = await resolveSpecRepo(url);
             if (g.error) return reply(res, 400, { error: g.error, repo: g.repo });
@@ -863,11 +861,11 @@ export function apply(ctx) {
             const g = await resolveSpecRepo(url);
             if (g.error) return reply(res, 400, { error: g.error, repo: g.repo });
             // -y 跳过「继续？」；-n 冲突文件另存 .new，不覆盖用户改动
-            // （信息无损——新版在旁边，用户可自行 diff）；--migrate 应用改名
-            // 迁移（如 specrune-check→review）——破坏性版本的迁移不执行时
-            // update 直接退出 1（lifecycle 硬闸门），非交互下逐条确认自动落
-            // 「先备份再执行」，同样不丢内容；--allow-downgrade 让「项目戳比
-            // 宿主 CLI 新」的项目也能执行（否则 exit 1），预览已展示方向。
+            // （信息无损——新版在旁边，用户可自行 diff）；迁移由新版 update
+            // 默认执行（破坏性版本也照常纳入计划），面板不再传旧代兼容旗标；
+            // 非交互下逐条确认自动落「先备份再执行」，同样不丢内容；
+            // --allow-downgrade 让「项目戳比宿主 CLI 新」的项目也能执行
+            // （否则 exit 1），预览已展示方向。
             // 升级改为**异步 + 日志落盘**（死锁修法见 runExe 的 logFile 注释）：
             // 立即回 runId，前端轮询 update-status 增量显示。超时不再等于白跑
             // ——进程还在，日志还在长，用户能继续看、也能判断卡在哪一步。
@@ -885,7 +883,7 @@ export function apply(ctx) {
               updateRuns.delete(updateRuns.keys().next().value);
             }
             // 不 await：路由立刻返回，前端马上开始轮询。
-            run(g.repo, ["update", "-y", "-n", "--migrate", "--allow-downgrade"], 300_000, logFile)
+            run(g.repo, ["update", "-y", "-n", "--allow-downgrade"], 300_000, logFile)
               .then((r) => {
                 const e = updateRuns.get(runId);
                 if (e) e.exitCode = r.exitCode;

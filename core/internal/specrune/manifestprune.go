@@ -398,7 +398,7 @@ var channelSkillFiles = []struct {
 }
 
 // channelSkillRoots 是该 skill 可能落位过的两个根。停得更早的用户（0.1.1 之前、
-// 从未跑过 rename-dir 迁移——那需要 --migrate）文件仍在 .pi/skills 下，
+// 从未跑过 rename-dir 迁移）文件仍在 .pi/skills 下，
 // 只覆盖 .agents 会漏掉他们（req:cli-commands#delete-decision-record 判据 2）。
 var channelSkillRoots = []string{".agents/skills", ".pi/skills"}
 
