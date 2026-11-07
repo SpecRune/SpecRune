@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/error-handling.md","reason":"逐条看宿主失败的可见行为与不中断"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"确认断言对应守卫与分支，能红在断言"}
