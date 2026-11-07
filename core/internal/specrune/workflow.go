@@ -274,20 +274,54 @@ var platformMarkerLabels = map[string]string{"claude": "Claude Code",
 }
 
 // ResolveEffectivePlatform 把平台 id 映射成 workflow.md 标记里使用的名字。
-// codex 需按 dispatch_mode 区分子代理与内联两种形态——两者的工作流步骤完全不同。
-func ResolveEffectivePlatform(platform string, cfg *Config) string {
+//
+// 只对 inline 形态加 `-inline` 后缀：subagent 形态保持原标签，避免破坏
+// 现有 `[Claude Code]` 这类平台块的匹配。Codex 的两种形态各有固定标签
+// （`codex-sub-agent` / `codex-inline`）——两者的工作流步骤完全不同。
+//
+// 形态按当前 status 对应的阶段判定：planning 看 research，in_progress 只有
+// implement 与 check 都内联才算 inline。混合阶段保留基础标签，因为块正文
+// 本身已经说明了哪一步内联。
+func ResolveEffectivePlatform(platform, status string, cfg *Config) string {
 	key := strings.ToLower(strings.TrimSpace(platform))
-	if label, ok := platformMarkerLabels[key]; ok {
-		return label
+	if key == "" {
+		return ""
+	}
+	label := platform
+	if mapped, ok := platformMarkerLabels[key]; ok {
+		label = mapped
+	}
+	if phaseInlineForStatus(status, cfg) {
+		if key == "codex" {
+			return "codex-inline"
+		}
+		return label + "-inline"
 	}
 	if key == "codex" {
-		if cfg.CodexDispatchMode() == "auto" {
-			return "codex-sub-agent"
-		}
-		return "codex-inline"
+		return "codex-sub-agent"
 	}
-	return platform
+	return label
 }
+
+// phaseInlineForStatus 报告该状态对应的阶段是否整体内联。
+func phaseInlineForStatus(status string, cfg *Config) bool {
+	switch status {
+	case StatusPlanning:
+		return cfg.DispatchPhase("research") == "inline"
+	case StatusInProgress:
+		return cfg.DispatchPhase("implement") == "inline" && cfg.DispatchPhase("check") == "inline"
+	}
+	return false
+}
+
+// 派发模式产生的面包屑块名。基础块由 task status 直接命名；带后缀的变体
+// 只在对应阶段内联时才会被 ResolveBreadcrumbKey 选中。
+const (
+	StatusPlanningInline            = StatusPlanning + "-inline"
+	StatusInProgressInline          = StatusInProgress + "-inline"
+	StatusInProgressImplementInline = StatusInProgress + "-implement-inline"
+	StatusInProgressCheckInline     = StatusInProgress + "-check-inline"
+)
 
 // DerivedStatuses 是推导出来（而非 task.json 声明）的面包屑状态。
 const (
@@ -350,16 +384,29 @@ func DeriveWorkflowStatusForRole(active ActiveTask, role string) string {
 	return status
 }
 
-// ResolveBreadcrumbKey 按平台与配置决定实际查哪个状态块。
+// ResolveBreadcrumbKey 按阶段派发方式决定实际查哪个状态块。
 //
-// 只有 Codex 需要分叉：它的 `dispatch_mode: inline` 意味着主会话自己动手
-// 改代码、不派子代理，因而流程步骤完全不同。分叉后落到 `<status>-inline`
-// 块上；该块缺失时调用方会退回 `<status>`，所以用户没写 inline 变体
-// 也不会拿到空面包屑。
-func ResolveBreadcrumbKey(status, platform string, cfg *Config) string {
-	if strings.EqualFold(strings.TrimSpace(platform), "codex") {
-		if cfg != nil && cfg.CodexDispatchMode() == "inline" {
-			return status + "-inline"
+// planning 跟随 research；in_progress 由 implement / check 两轴决定：
+// 两者都 subagent → 基础块，都 inline → `<status>-inline`，只有一侧 inline →
+// `<status>-implement-inline` / `<status>-check-inline`。completed / canceled
+// 不涉及派发，保持原块。分叉后的块缺失时调用方会退回 `<status>`，所以旧
+// workflow.md 不会拿到空面包屑。
+func ResolveBreadcrumbKey(status string, cfg *Config) string {
+	switch status {
+	case StatusPlanning:
+		if cfg.DispatchPhase("research") == "inline" {
+			return StatusPlanningInline
+		}
+	case StatusInProgress:
+		implementInline := cfg.DispatchPhase("implement") == "inline"
+		checkInline := cfg.DispatchPhase("check") == "inline"
+		switch {
+		case implementInline && checkInline:
+			return StatusInProgressInline
+		case implementInline:
+			return StatusInProgressImplementInline
+		case checkInline:
+			return StatusInProgressCheckInline
 		}
 	}
 	return status
@@ -410,7 +457,7 @@ func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool
 	if w == nil {
 		return "", false
 	}
-	key := ResolveBreadcrumbKey(in.Status, in.Platform, cfg)
+	key := ResolveBreadcrumbKey(in.Status, cfg)
 	body := w.StateBlockText(key)
 	if strings.TrimSpace(body) == "" && key != in.Status {
 		// 没写 inline 变体时退回基础状态块。
@@ -428,7 +475,7 @@ func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool
 	}
 
 	// 平台标记块（`[Claude Code, Cursor]`）在面包屑里也要切分：同一件事对不同平台写法不同。
-	if effective := ResolveEffectivePlatform(in.Platform, cfg); effective != "" {
+	if effective := ResolveEffectivePlatform(in.Platform, in.Status, cfg); effective != "" {
 		if filtered := strings.TrimSpace(FilterPlatform(body, effective)); filtered != "" {
 			body = filtered
 		}
@@ -593,14 +640,15 @@ func (w *Workflow) stepReferencedInPhase(stepID string, allowed []string) bool {
 
 // phaseStatuses 列出某阶段的面包屑状态。返回空切片表示这个阶段没有已知映射，调用方据此跳过。
 //
-// `*-inline` 是 codex inline 模式的产物（req:consistency#breadcrumb-routing）：块不存在时
+// `*-inline` 是 dispatch 配置的产物（req:consistency#breadcrumb-routing）：块不存在时
 // BuildBreadcrumb 会退回基础块，所以缺它不算缺陷——缺基础块才是。
 func phaseStatuses(phase string) []string {
 	switch phase {
 	case "1":
-		return []string{StatusPlanning, StatusPlanning + "-inline"}
+		return []string{StatusPlanning, StatusPlanningInline}
 	case "2":
-		return []string{StatusInProgress, StatusInProgress + "-inline"}
+		return []string{StatusInProgress, StatusInProgressInline,
+			StatusInProgressImplementInline, StatusInProgressCheckInline}
 	case "3":
 		return []string{StatusCompleted}
 	default:

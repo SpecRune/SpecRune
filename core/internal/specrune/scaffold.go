@@ -135,14 +135,21 @@ max_journal_lines: 2000
 #   after_archive: []
 
 #-------------------------------------------------------------------------------
-# Codex
+# Dispatch
 #-------------------------------------------------------------------------------
-
-# How Codex consumes spec context.
+#
+# How each workflow phase runs. dispatch.mode is the global default:
 #   auto   (default): dispatch a sub-agent that reads the jsonl manifests
-#   inline:           load specs through skills in the main session
-# codex:
-#   dispatch_mode: auto
+#   inline:           run the phase in the main session, reading specs directly
+#
+# Per-phase keys override the global mode with inline or subagent. Omit them,
+# or set auto, to follow dispatch.mode.
+#
+# dispatch:
+#   mode: auto          # auto | inline
+#   research: auto      # auto | inline | subagent
+#   implement: auto
+#   check: auto
 `
 }
 
@@ -307,7 +314,7 @@ No implementation code in this phase.
 [/workflow-state:planning]
 ` + "```" + `
 
-<!-- Per-turn breadcrumb: Phase 1 with codex.dispatch_mode=inline -->
+<!-- Per-turn breadcrumb: Phase 1 with dispatch.mode=inline -->
 ` + "```" + `
 [workflow-state:planning-inline]
 Phase 1 — Plan (inline mode). Active task: {task}
@@ -335,7 +342,7 @@ Full text: specrune context --mode phase --step N.N
 [/workflow-state:in_progress]
 ` + "```" + `
 
-<!-- Per-turn breadcrumb: Phase 2/3 with codex.dispatch_mode=inline -->
+<!-- Per-turn breadcrumb: Phase 2/3 with dispatch.mode=inline -->
 ` + "```" + `
 [workflow-state:in_progress-inline]
 Phase 2 — Execute (inline mode). Active task: {task}
@@ -345,6 +352,30 @@ implement.jsonl / check.jsonl; run the project's lint and tests as the check pas
 When it passes, run specrune task finish to enter Phase 3.
 Full text of any step: specrune context --mode phase --step N.N
 [/workflow-state:in_progress-inline]
+` + "```" + `
+
+<!-- Per-turn breadcrumb: Phase 2/3 with dispatch.implement=inline -->
+` + "```" + `
+[workflow-state:in_progress-implement-inline]
+Phase 2 — Execute (implement inline). Active task: {task}
+Step 2.1 — load specrune-before-dev and implement in this session, reading spec
+files directly; keep implement.jsonl curated for the check sub-agent.
+Step 2.2 dispatch specrune-check and fix what it finds.
+When the check passes: specrune task finish (Phase 3).
+Full text: specrune context --mode phase --step N.N
+[/workflow-state:in_progress-implement-inline]
+` + "```" + `
+
+<!-- Per-turn breadcrumb: Phase 2/3 with dispatch.check=inline -->
+` + "```" + `
+[workflow-state:in_progress-check-inline]
+Phase 2 — Execute (check inline). Active task: {task}
+Step 2.1 load specrune-before-dev, dispatch specrune-implement; add missing
+context to implement.jsonl and re-dispatch.
+Step 2.2 — run the check pass yourself against check.jsonl: project lint and
+tests replace the specrune-check sub-agent. Then: specrune task finish (Phase 3).
+Full text: specrune context --mode phase --step N.N
+[/workflow-state:in_progress-check-inline]
 ` + "```" + `
 
 ### Phase 3: Finish

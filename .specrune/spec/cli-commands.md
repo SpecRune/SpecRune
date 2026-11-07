@@ -8,6 +8,62 @@
 
 ---
 
+## `workflow` 子命令：模板切换与块补齐 {#workflow-command-contract}
+
+`core/internal/cli/workflow.go` 的 `App.cmdWorkflow` 同时承担模板切换与 `sync` 两种职责。
+`sync` 是 `workflow.md` 块补齐的唯一入口。
+
+### 命令面
+
+```text
+specrune workflow [--list] [--template <id>] [--force] [--create-new] [--repo <路径>]
+specrune workflow sync [--check] [--dry-run] [--repo <路径>]
+```
+
+- 第一个参数恰为 `sync` 时进入 `sync` 子命令；其余位置参数静默忽略。
+- `--template` 的 id 由 `specrune.ResolveWorkflowTemplate` 决定；未知 id 报错并列出可用模板。
+- `--create-new` 写 `<原名>.new`，不碰当前文件和哈希清单。
+
+### sync 契约 {#workflow-sync-contract}
+
+- 输入：`.specrune/workflow.md` 与内置模板（native / tdd）。
+- 模板选择：按块正文逐字命中数投票，标题作平票兜底；都改过才回到 native。
+- 输出：只把所选模板中缺失的 `[workflow-state:*]` 块追加到文件末尾。
+- 已有块（含用户改过的正文）一个字不动；追加段以
+  `<!-- Added by specrune workflow sync -->` 标记。
+- 幂等：第二次运行读到块已齐，计划为空，不写盘。
+- 行尾：追加段跟随原文件（CRLF / LF），不产生混合行尾。
+- `--check`：只报告缺失块，缺块时退出码 `1`；`--dry-run`：打印将追加内容，不写盘。
+- `update` 自动调用同一函数；`--skip-all` / `--create-new` / `update.skip` 命中时
+  不落盘；`--force` 或模板整份覆盖时不追加。
+- tdd 项目只补 tdd 自己的块，不注入 native 的 inline / mixed 块。
+
+### 错误矩阵
+
+| 条件 | 行为 | 退出码 |
+|---|---|---|
+| `workflow.md` 不存在 | 提示先 `init` 或 `workflow --template native` | 1 |
+| `--check` 有缺失块 | 列出块名，不写盘 | 1 |
+| `--check` 无缺失块 | 报「已包含全部内置状态块」 | 0 |
+| `--dry-run` | 打印追加内容，不写盘 | 0 |
+| 正常 sync 有缺失 | 追加并报告块名 | 0 |
+| 正常 sync 无缺失 | 报「已包含全部内置状态块」 | 0 |
+
+### 测试断言点
+
+- `TestWorkflowSyncAppendsAndIsIdempotent`：追加后块齐全，第二次运行不写盘。
+- `TestWorkflowSyncCheckReportsWithoutWriting`：`--check` 缺块退出码 1 且不写盘。
+- `TestWorkflowSyncDryRunPrintsWithoutWriting`：`--dry-run` 只打印。
+- `TestApplyWorkflowSyncHandlesMissingTrailingNewline`：无尾换行时追加段与旧内容隔开。
+- `TestWorkflowSyncRefreshesCleanHash`：未改动文件在 sync 后刷新哈希。
+- `TestUpdateRunsWorkflowSync`：`update` 自动补齐。
+- `TestUpdateRespectsUpdateSkipForWorkflowSync`：`update.skip` 不落盘。
+- `TestUpdateDoesNotInjectNativeBlocksIntoTDDWorkflow` / `TestPlanWorkflowSyncFillsMissingTDDBlocksFromTDDTemplate`：
+  tdd 只补自己的块。
+- `TestWorkflowSyncTemplateUsesTitleWhenBodiesAreEdited`：正文全改时标题兜底。
+
+---
+
 ## 技能安装模式与 `skills` 子命令 {#skills-install-modes}
 
 ### 两种模式 {#skills-two-modes}

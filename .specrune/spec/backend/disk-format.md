@@ -149,7 +149,7 @@ title: 会话记录存储改造
 
 | 占位符 | 语义 | 处理 | 计数 |
 |---|---|---|---|
-| `{task}` | 待填槽位 | 逐轮渲染填成 `in.TaskID`（`core/internal/specrune/workflow.go`，req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。**`TaskID` 为空时保留槽位原文** | native **6**、tdd **4**、安装副本 **6**，共 16 处。**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` 不含槽位（`TestSlotlessBlocksRenderUnchanged` 钉住） |
+| `{task}` | 待填槽位 | 逐轮渲染填成 `in.TaskID`（`core/internal/specrune/workflow.go`，req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。**`TaskID` 为空时保留槽位原文** | native **8**、tdd **4**、安装副本 **8**，共 20 处。**8 个含槽位的块各 1 处**——`no_task` 与 `delegated` 不含槽位（`TestSlotlessBlocksRenderUnchanged` 钉住） |
 | `<task>` | 命令示例里的读法 | **不填** | 安装副本 6 行共 7 处。模板侧另有 `scaffold.go` 与 `workflowtemplates.go` 各 6 处 |
 
 **`<task>` 不填的理由**：填了就是改写**交付给模型的命令原文**，与「输出格式逐字一致」

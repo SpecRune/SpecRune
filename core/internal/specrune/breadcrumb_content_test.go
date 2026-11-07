@@ -75,11 +75,14 @@ func TestBreadcrumbBlocksNameSkillsAndSteps(t *testing.T) {
 
 	// R1：该点名的 skill 必须出现。
 	wantSkill := map[string]string{
-		"no_task":         "specrune-brainstorm",
-		"planning":        "specrune-brainstorm",
-		"planning-inline": "specrune-brainstorm",
-		"in_progress":     "specrune-before-dev",
-		"completed":       "specrune-update-spec",
+		"no_task":                      "specrune-brainstorm",
+		"planning":                     "specrune-brainstorm",
+		"planning-inline":              "specrune-brainstorm",
+		"in_progress":                  "specrune-before-dev",
+		"in_progress-inline":           "specrune-before-dev",
+		"in_progress-implement-inline": "specrune-before-dev",
+		"in_progress-check-inline":     "specrune-before-dev",
+		"completed":                    "specrune-update-spec",
 	}
 	for name, skill := range wantSkill {
 		body, ok := blocks[name]
@@ -263,8 +266,8 @@ func TestTemplateAndInstalledCopiesMatch(t *testing.T) {
 	tpl := templateBlocks(t)
 	inst := installedBlocks(t)
 
-	if len(tpl) != 8 {
-		t.Errorf("模板块数 = %d, want 8", len(tpl))
+	if len(tpl) != 10 {
+		t.Errorf("模板块数 = %d, want 10", len(tpl))
 	}
 	if len(inst) != len(tpl) {
 		t.Errorf("安装副本块数 = %d, 模板 = %d", len(inst), len(tpl))

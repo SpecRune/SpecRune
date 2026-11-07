@@ -103,11 +103,11 @@ Windows 票据故障的调查留在任务/会话；现行匹配边界只见下�
 
 ### 顺带发现、未修（留给后续任务） {#shell-ticket-incidental-findings}
 
-`workflow.md` 的六个 `[workflow-state:*]` 块（native 模板）与四个（tdd 模板）都含字面量 `Active task: {task}`，而**渲染侧没有任何 `{task}` 替换逻辑**（`core/internal/specrune/scaffold.go` 的 `DefaultWorkflowMD`、`core/internal/specrune/workflowtemplates.go` 的 `tddWorkflowMD`，安装副本 `.specrune/workflow.md` 的 `planning` / `planning-inline` / `in_progress` / `in_progress-inline` / `completed` / `canceled` 六个块，三处副本共 16 处）。于是逐轮面包屑给模型的是 `Active task: {task}`——一个没被填的模板槽位。两个宿主都受影响（同一 `workflow.state`）。
+`workflow.md` 的八个 `[workflow-state:*]` 块（native 模板）与四个（tdd 模板）都含字面量 `Active task: {task}`，而**渲染侧没有任何 `{task}` 替换逻辑**（`core/internal/specrune/scaffold.go` 的 `DefaultWorkflowMD`、`core/internal/specrune/workflowtemplates.go` 的 `tddWorkflowMD`，安装副本 `.specrune/workflow.md` 的 `planning` / `planning-inline` / `in_progress` / `in_progress-inline` / `in_progress-implement-inline` / `in_progress-check-inline` / `completed` / `canceled` 八个块，三处副本共 20 处）。于是逐轮面包屑给模型的是 `Active task: {task}`——一个没被填的模板槽位。两个宿主都受影响（同一 `workflow.state`）。
 
 > **2026-10-05 更正（事实性锚点，编号与结论方向未动）**：本节原写「五个块」与 `core/internal/specrune/scaffold.go` 的 `DefaultWorkflowMD`、`core/internal/specrune/workflowtemplates.go` 的 `tddWorkflowMD`。块数与行号两处都错：native 是 **6 块**（`planning` / `planning-inline` / `in_progress` / `in_progress-inline` / `completed` / `canceled`，多了两个 codex inline 变体），tdd 是 **4 块**（无 inline 变体）；行号全部位移，按 §N 只追加规则**不改编号**——更正事实不是重排。修法与裁决见 req:breadcrumb-task-placeholder#breadcrumb-task-placeholder。
 >
-> **2026-10-21 再更正**：上段块数已随模板演进变为 native **8** 块（多出 `no_task` / `delegated`）、tdd **6 块**（同样多出这两块）。上段保留为当时的事实。**现行权威数字与计数命令见 req:backend/workflow-templates#workflow-block-counts**——数块必须用行首锚点，不带锚点的 `rg -c` 数的是「含前缀的行数」，不是块数。
+> **2026-10-21 再更正**：上段块数已随模板演进变为 native **10** 块（多出 `no_task` / `delegated` 与两个 dispatch 混合变体）、tdd **6 块**（同样多出前两块）。上段保留为当时的事实。**现行权威数字与计数命令见 req:backend/workflow-templates#workflow-block-counts**——数块必须用行首锚点，不带锚点的 `rg -c` 数的是「含前缀的行数」，不是块数。
 
 不在本任务修的理由：它改的是两个宿主共用的面包屑渲染与三处模板，混进「OpenCode 注入接线」这个 diff 会让变更边界失焦。修法很直接（渲染时用活跃任务引用替换 `{task}`），但应单独走一次任务。
 

@@ -1,0 +1,7 @@
+{"file": ".specrune/spec/consistency.md", "reason": "模板副本与路由行为的一致性检查项"}
+{"file": ".specrune/spec/breadcrumb-task-placeholder.md", "reason": "inline 块的 {task} 槽位与逐块测试要求"}
+{"file": ".specrune/spec/subagents.md", "reason": "auto/inline 派发语义与宿主差异"}
+{"file": ".specrune/spec/breadcrumb-routing.md", "reason": "派发变体路由矩阵与 workflow sync 的块补齐契约"}
+{"file": ".specrune/spec/backend/workflow-templates.md", "reason": "native 块数、槽位计数与模板副本一致性"}
+{"file": ".specrune/spec/backend/injection-chain-impl.md", "reason": "ResolveBreadcrumbKey / BuildBreadcrumb 的实现契约与签名"}
+{"file": ".specrune/spec/task-workflow.md", "reason": "Phase 2 允许块集合与 validateWorkflow 不变量"}

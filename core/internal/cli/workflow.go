@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"specrune/internal/specrune"
 	"specrune/internal/ui"
@@ -25,6 +26,10 @@ const workflowHashKey = specrune.DirWorkflow + "/" + specrune.FileWorkflowMD
 // marketplace 模板源有意不做（req:scope#explicitly-not-in-scope / req:scope#what-is-in-scope「不在范围内」），故本命令
 // 无 --marketplace / -m flag：误用会被 stdlib flag 当未定义 flag 拒绝（退出码 1）。
 func (a *App) cmdWorkflow(args []string) error {
+	if len(args) > 0 && args[0] == "sync" {
+		return a.cmdWorkflowSync(args[1:])
+	}
+
 	fs := flag.NewFlagSet("workflow", flag.ContinueOnError)
 	listFlag := fs.Bool("list", false, "列出可用模板并退出")
 	template := fs.String("template", "", "要切换到的模板 id（native / tdd）")
@@ -134,6 +139,85 @@ func (a *App) cmdWorkflow(args []string) error {
 	return nil
 }
 
+// cmdWorkflowSync 实现 `specrune workflow sync`：把项目 workflow.md 所属内置
+// 模板里缺失的 `[workflow-state:*]` 块追加到现有文件。
+//
+// --check 只报告缺失块，--dry-run 打印将追加的内容；两者都不写盘。
+func (a *App) cmdWorkflowSync(args []string) error {
+	fs := flag.NewFlagSet("workflow sync", flag.ContinueOnError)
+	check := fs.Bool("check", false, "只报告缺失的状态块，不写文件")
+	dryRun := fs.Bool("dry-run", false, "打印将要追加的内容，不写文件")
+	repo := fs.String("repo", "", "指定仓库根（默认从当前目录向上寻找）")
+
+	if err := a.parseFlagSet(fs, args); err != nil {
+		return err
+	}
+	root := a.repoRootFrom(*repo)
+
+	plan, err := specrune.PlanWorkflowSync(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("%s 不存在。先运行 specrune init 或 specrune workflow --template native。",
+				filepath.Join(root, specrune.DirWorkflow, specrune.FileWorkflowMD))
+		}
+		return err
+	}
+	if !plan.HasMissing() {
+		fmt.Fprintln(a.Stdout, "workflow.md 已包含全部内置状态块。")
+		return nil
+	}
+	if *check {
+		fmt.Fprintf(a.Stdout, "workflow.md 缺少 %d 个状态块：%s\n",
+			len(plan.Missing), strings.Join(plan.Missing, ", "))
+		// 缺块是闸门失败：与 specs --check 同口径，脚本可直接据此拦截。
+		return &silentExit{code: 1}
+	}
+	if *dryRun {
+		fmt.Fprint(a.Stdout, plan.Append)
+		return nil
+	}
+
+	applied, err := applyWorkflowSync(root)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(a.Stdout, "已向 workflow.md 追加 %d 个状态块：%s\n",
+		len(applied.Missing), strings.Join(applied.Missing, ", "))
+	return nil
+}
+
+// applyWorkflowSync 追加缺失块，并在文件原本与清单哈希一致时刷新该哈希。
+//
+// 只在「原本未改动」时刷新：用户改过的 workflow.md 必须继续留在冲突队列，
+// 把它登记成模板内容会让下一次 update 静默覆盖用户正文。
+func applyWorkflowSync(root string) (*specrune.WorkflowSyncPlan, error) {
+	clean := workflowHashClean(root)
+	applied, err := specrune.ApplyWorkflowSync(root)
+	if err != nil {
+		return nil, err
+	}
+	if applied.HasMissing() && clean {
+		if err := specrune.UpdateHashFromFile(root, workflowHashKey); err != nil {
+			return nil, err
+		}
+	}
+	return applied, nil
+}
+
+// workflowHashClean 判断 workflow.md 当前内容是否与清单登记一致。
+//
+// 哈希缺失不算 clean：非 native 变体会刻意移除哈希，重建条目会把用户选定的
+// 变体重新标记成 native 模板。
+func workflowHashClean(root string) bool {
+	path := filepath.Join(root, specrune.DirWorkflow, specrune.FileWorkflowMD)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	stored := specrune.LoadHashes(root)[workflowHashKey]
+	return stored != "" && specrune.ComputeHash(string(raw)) == stored
+}
+
 // workflowModified 判断磁盘上的 workflow.md 是否被用户改动过。
 //
 // 判据与上游一致：哈希缺失一律视为「不是本工具装的」，不拦截；哈希存在但不匹配、
@@ -170,6 +254,9 @@ func (a *App) printWorkflowListing() {
 	fmt.Fprintln(a.Stdout, "  specrune workflow --template tdd             切换到 tdd")
 	fmt.Fprintln(a.Stdout, "  specrune workflow --template tdd --force     覆盖被改动的文件")
 	fmt.Fprintln(a.Stdout, "  specrune workflow --template tdd --create-new 写入 workflow.md.new")
+	fmt.Fprintln(a.Stdout, "  specrune workflow sync                      补齐缺失的状态块")
+	fmt.Fprintln(a.Stdout, "  specrune workflow sync --check              只报告缺失块")
+	fmt.Fprintln(a.Stdout, "  specrune workflow sync --dry-run            打印将追加的内容")
 }
 
 // chooseWorkflowTemplate 交互式选择 workflow 模板。native 永远在首位，也是默认项。

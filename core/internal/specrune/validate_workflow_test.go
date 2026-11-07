@@ -91,6 +91,18 @@ func stepBodyRange(t *testing.T, lines []string, stepID string) (int, int) {
 	return start + 1, len(lines)
 }
 
+// blankStateBlocks 把若干状态块的正文换成一句无关文本。
+//
+// 可达性用例需要「这几个块都不再提任何 step」；逐个手写 replaceBlockBody 会让
+// 新增变体（如 dispatch 混合块）漏抹，测试就退化成恒绿。
+func blankStateBlocks(t *testing.T, content string, names ...string) string {
+	t.Helper()
+	for _, name := range names {
+		content = replaceBlockBody(t, content, name, "Nothing here yet.")
+	}
+	return content
+}
+
 // dropLinesInStep 只删某步骤正文里含 substr 的行。
 func dropLinesInStep(t *testing.T, content, stepID, substr string) string {
 	t.Helper()
@@ -129,16 +141,11 @@ func TestValidateProject_SurfacesReachabilityEndToEnd(t *testing.T) {
 		},
 		{
 			name: "Phase 2 引用被删光——必做步在逐轮通道里无人引用",
-			// 三块的内容一起换掉：base 与 inline 两个 Phase 2 块都要处理，
-			// 否则 inline 块的引用仍然兜住（正是 C5 修过的那处偶然耦合）。
-			workflow: strings.NewReplacer(
-				"Step 2.1 load specrune-before-dev, dispatch specrune-implement; if its context",
-				"Do the work yourself.",
-				"Step 2.2 dispatch specrune-check and fix what it finds.",
-				"Then check it yourself.",
-				"do steps 2.1 and 2.2 yourself",
-				"do the work yourself",
-			).Replace(DefaultWorkflowMD()),
+			// 四个 Phase 2 块的内容一起换掉：base、全 inline 与两个混合变体
+			// 都要处理，否则任意一块的引用仍然兜住（正是 C5 修过的那处偶然耦合）。
+			workflow: blankStateBlocks(t, DefaultWorkflowMD(),
+				"in_progress", "in_progress-inline",
+				"in_progress-implement-inline", "in_progress-check-inline"),
 			wantSilent: false,
 		},
 	}
@@ -321,8 +328,10 @@ func TestValidateWorkflow_RequiredStepReachability(t *testing.T) {
 			wantSilent:   []string{"1.0"},
 		},
 		{
-			name:         "Phase 2 引用被删光",
-			text:         stripRefs(t, stripRefs(t, native, "in_progress"), "in_progress-inline"),
+			name: "Phase 2 引用被删光",
+			text: blankStateBlocks(t, native,
+				"in_progress", "in_progress-inline",
+				"in_progress-implement-inline", "in_progress-check-inline"),
 			wantReported: []string{"2.1", "2.2"},
 		},
 		{
@@ -509,13 +518,11 @@ func TestCitesStepRecognizesEveryCitationForm(t *testing.T) {
 // 不变量不会把 2.2 报成「无人引用」。这正是旧实现的失败形态：base 块那句
 // `Step 2.2` 一旦没了，并列写法立刻变成假缺陷。
 func TestCitationFormsSurviveWithoutTheRescuingBlock(t *testing.T) {
-	text := strings.Replace(
-		DefaultWorkflowMD(),
-		"Step 2.2 dispatch specrune-check and fix what it finds.",
-		"Do the check pass yourself; no sub-agent.",
-		1)
-	if strings.Contains(text, "Step 2.2") {
-		t.Fatal("前置条件不成立：base in_progress 块里的 Step 2.2 引用没被替换掉")
+	// 其余三个 Phase 2 变体都换成无关正文，只留 in_progress-inline 的并列写法。
+	text := blankStateBlocks(t, DefaultWorkflowMD(),
+		"in_progress", "in_progress-implement-inline", "in_progress-check-inline")
+	if citesStep(blockBodyOf(t, text, "in_progress"), "2.2") {
+		t.Fatal("前置条件不成立：base in_progress 块仍引用 2.2")
 	}
 	// 前置条件自证：inline 块确实只剩并列写法这一处 Phase 2 引用。
 	if !citesStep(blockBodyOf(t, text, "in_progress-inline"), "2.2") {

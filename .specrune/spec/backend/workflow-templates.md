@@ -11,8 +11,8 @@
 | | native | tdd |
 |---|---|---|
 | 构造函数 | `DefaultWorkflowMD()`（`core/internal/specrune/scaffold.go`） | `tddWorkflowMD()`（`core/internal/specrune/workflowtemplates.go`） |
-| 来源文件 | `core/internal/specrune/scaffold.go` **8**、安装副本 `.specrune/workflow.md` **8** | `core/internal/specrune/workflowtemplates.go` **6** |
-| 状态块数 | **8**（含 2 个 `*-inline`） | **6**（无 `*-inline`） |
+| 来源文件 | `core/internal/specrune/scaffold.go` **10**、安装副本 `.specrune/workflow.md` **10** | `core/internal/specrune/workflowtemplates.go` **6** |
+| 状态块数 | **10**（含 4 个 `*-inline`） | **6**（无 `*-inline`） |
 | 字符串字面量 | 需要拼接转义 | 全文件 `~~~`，不含反引号字符，是干净的 Go 原始字符串 |
 
 三处副本的权威块数、计数命令与 `has-count` 断言见
@@ -24,8 +24,8 @@ req:backend/workflow-templates#workflow-block-counts。
 
 | 副本 | 块数 | 含 `*-inline` |
 |---|---|---|
-| `scaffold.go` 的 `DefaultWorkflowMD()`（native） | **8** | 是（`planning-inline` / `in_progress-inline`） |
-| 安装副本 `.specrune/workflow.md`（native 生成物） | **8** | 是 |
+| `scaffold.go` 的 `DefaultWorkflowMD()`（native） | **10** | 是（`planning-inline` / `in_progress-inline` / `in_progress-implement-inline` / `in_progress-check-inline`） |
+| 安装副本 `.specrune/workflow.md`（native 生成物） | **10** | 是 |
 | `workflowtemplates.go` 的 `tddWorkflowMD()`（tdd） | **6** | 否 |
 
 **数块不能数行。** 字面量 `[workflow-state:*]` 在模板里以三种形态出现，**只有行首开块行算一个块**：
@@ -46,7 +46,7 @@ cd core && rg -n '^\[workflow-state:[a-z_-]+' internal/specrune/scaffold.go \
   ../.specrune/workflow.md internal/specrune/workflowtemplates.go
 ```
 
-三个文件的命中数按上表顺序（scaffold.go / 安装副本 / tdd 模板）依次为 **8 / 8 / 6**。
+三个文件的命中数按上表顺序（scaffold.go / 安装副本 / tdd 模板）依次为 **10 / 10 / 6**。
 
 **为什么单列成契约**：这份表被 `ValidateWorkflow`、`.specrune/spec/backend/disk-format.md` 的
 占位符契约与 req:consistency#breadcrumb-routing 的块级断言同时引用。三处数字不一致时，读取方
@@ -55,7 +55,7 @@ cd core && rg -n '^\[workflow-state:[a-z_-]+' internal/specrune/scaffold.go \
 **守护是三条 `has-count` 断言**（判据见 req:spec-assertion#spec-assertion）：每个文件里
 `[workflow-state:no_task]` 的**非重叠出现次数**必须恰为 1。三条断言一起钉住三处副本都恰好
 含一个 `no_task` 开块——**只断言上表的「块数」没有意义**：本节正文自己就写着 `no_task` 与
-「8 / 8 / 6」，任何拿块数当字面量的断言都会数到规格文本自己，永远为真。
+「10 / 10 / 6」，任何拿块数当字面量的断言都会数到规格文本自己，永远为真。
 
 ```assert
 has-count core/internal/specrune/scaffold.go [workflow-state:no_task] 1
@@ -78,8 +78,8 @@ has-count .specrune/workflow.md [workflow-state:no_task] 1
 
 | 占位符 | 语义 | 处理 | 计数 |
 |---|---|---|---|
-| `{task}` | **待填的模板槽位** | 逐轮渲染填成 `TaskID`（`core/internal/specrune/workflow.go`，req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。**`TaskID` 为空时保留槽位原文** | 三处副本共 **16 处**：native **6**、tdd **4**、安装副本 **6**。**6 个含槽位的块各 1 处**——`no_task` 与 `delegated` **不含**槽位（`TestSlotlessBlocksRenderUnchanged` 钉住） |
-| `<task>` | **命令示例里的读法** | **不填** | 安装副本 **命中 6 行、共 7 处**。**5 处在含槽位的块内**（completed 1 + canceled 4），**另 2 处在步骤体里** |
+| `{task}` | **待填的模板槽位** | 逐轮渲染填成 `TaskID`（`core/internal/specrune/workflow.go`，req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。**`TaskID` 为空时保留槽位原文** | 三处副本共 **20 处**：native **8**、tdd **4**、安装副本 **8**。**8 个含槽位的块各 1 处**——`no_task` 与 `delegated` **不含**槽位（`TestSlotlessBlocksRenderUnchanged` 钉住） |
+| `<task>` | **命令示例里的读法** | **不填** | 安装副本 **命中 7 行、共 8 处**。**5 处在含槽位的块内**（completed 1 + canceled 4），**另 3 处在步骤体里**（含 `no_task` 块 1 处） |
 
 **`<task>` 不填的理由**：填了就是改写**交付给模型的命令原文**，与「输出格式逐字一致」冲突；
 模型能从首行 `Task: <id> (<status>)` 推出该代入什么。真实计数与块归属见
