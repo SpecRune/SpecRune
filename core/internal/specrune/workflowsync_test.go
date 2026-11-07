@@ -218,7 +218,8 @@ func TestApplyWorkflowSyncHandlesMissingTrailingNewline(t *testing.T) {
 // 全部改掉时，块正文投票会平票；标题仍在，必须仍按 tdd 自己的模板补齐。
 func TestWorkflowSyncTemplateUsesTitleWhenBodiesAreEdited(t *testing.T) {
 	edited := tddWorkflowMD()
-	for _, name := range []string{"no_task", "delegated", "planning", "in_progress", "completed", "canceled"} {
+	for _, name := range []string{"no_task", "delegated", "planning", "in_progress",
+		"in_progress-inline", "in_progress-check-inline", "completed", "canceled"} {
 		edited = replaceBlockBody(t, edited, name, "custom "+name)
 	}
 	root := writeWorkflowForSync(t, edited)

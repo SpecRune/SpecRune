@@ -8,6 +8,7 @@ package specrune
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -67,6 +68,32 @@ func TestDispatchPhaseOverridesAndFallbacks(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			if got := c.cfg.DispatchPhase(c.phase); got != c.want {
 				t.Errorf("DispatchPhase(%q) = %q, want %q", c.phase, got, c.want)
+			}
+		})
+	}
+}
+
+func TestUnknownDispatchPhases(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  *Config
+		want []string
+	}{
+		{"nil config", nil, nil},
+		{"missing dispatch", &Config{}, nil},
+		{"allowed keys only", dispatchConfig(map[string]any{
+			"mode": "auto", "research": "auto", "implement": "inline", "check": "subagent",
+		}), nil},
+		{"empty dispatch", dispatchConfig(map[string]any{}), nil},
+		{"unknown keys sorted", dispatchConfig(map[string]any{
+			"finish": "inline", "plan": "auto", "mode": "auto",
+		}), []string{"finish", "plan"}},
+		{"non-map dispatch", &Config{Raw: map[string]any{"dispatch": "inline"}}, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.cfg.UnknownDispatchPhases(); !slices.Equal(got, c.want) {
+				t.Errorf("UnknownDispatchPhases() = %v, want %v", got, c.want)
 			}
 		})
 	}

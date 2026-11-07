@@ -165,6 +165,26 @@ Full text: specrune context --mode phase --step N.N
 [/workflow-state:in_progress]
 ~~~
 
+~~~ Per-turn breadcrumb: Phase 2 (status='in_progress', dispatch.mode=inline)
+[workflow-state:in_progress-inline]
+Phase 2 — Execute (TDD, inline mode). Active task: {task}
+Load specrune-before-dev; steps 2.1-2.3 run in this session: red, green, refactor.
+Step 2.4 — run the full check pass yourself against check.jsonl; no specrune-check
+sub-agent. When it passes: specrune task finish (Phase 3).
+Full text: specrune context --mode phase --step N.N
+[/workflow-state:in_progress-inline]
+~~~
+
+~~~ Per-turn breadcrumb: Phase 2 (status='in_progress', dispatch.check=inline)
+[workflow-state:in_progress-check-inline]
+Phase 2 — Execute (TDD, check inline). Active task: {task}
+Load specrune-before-dev; steps 2.1-2.3 run in this session: red, green, refactor.
+Step 2.4 — run the full check pass yourself against check.jsonl; no specrune-check
+sub-agent. When it passes: specrune task finish (Phase 3).
+Full text: specrune context --mode phase --step N.N
+[/workflow-state:in_progress-check-inline]
+~~~
+
 ### Phase 3: Finish
 
 Verify every acceptance criterion, update stale specs, commit, archive.

@@ -35,7 +35,7 @@ builder 之前：`strings.ReplaceAll(body, "{task}", in.TaskID)`，仅在
 
 ```assert
 has-count core/internal/specrune/scaffold.go {task} 8
-has-count core/internal/specrune/workflowtemplates.go {task} 4
+has-count core/internal/specrune/workflowtemplates.go {task} 6
 has-count .specrune/workflow.md {task} 8
 ```
 

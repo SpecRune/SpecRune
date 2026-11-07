@@ -145,6 +145,16 @@ Phase 3。`in_progress` 块只说「before moving to Phase 3」，不说什么�
 
 基础状态块，旧 `workflow.md` 不会拿到空面包屑。
 
+**tdd 只有 check 侧的两个变体**（`in_progress-inline` / `in_progress-check-inline`）：
+
+check inline 时命中 `in_progress-check-inline`，全 inline 命中 `in_progress-inline`。
+
+仅 implement `inline` 或仅 research `inline` 时，因 tdd 没有 `in_progress-implement-inline` /
+
+`planning-inline` 而回退基础块——tdd 的 2.1-2.3 本来由主会话执行，Phase 1 没有
+
+research 派发。两个新块的 2.4 明确不派 `specrune-check` 子代理，主会话自己跑完整 check。
+
 
 
 **R2 给出 step id 与取全文命令**

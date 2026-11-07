@@ -63,8 +63,9 @@ func skillAsset(t *testing.T, name string) string {
 
 // TestEveryTemplateMeetsBreadcrumbStandard：req:consistency#workflow-surface-guard 的双向断言。
 //
-// 判据来自 req:consistency#breadcrumb-routing R1/R2，逐模板施加。注意 native 独有的 `*-inline` 块不在
-// 必查集合里——那是 codex inline 模式的产物，tdd 没有它也不该有。
+// 判据来自 req:consistency#breadcrumb-routing R1/R2，逐模板施加。`*-inline` 变体
+// 不在必查集合里：它们随 dispatch 配置生成，块内容由 dispatch 路由测试与
+// breadcrumb 内容测试覆盖；本测试只钉每个模板都必然存在的基础块。
 func TestEveryTemplateMeetsBreadcrumbStandard(t *testing.T) {
 	// 每块该点名的 skill。
 	wantSkill := map[string]string{

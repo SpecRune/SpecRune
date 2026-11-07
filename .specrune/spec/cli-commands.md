@@ -62,6 +62,13 @@ specrune workflow sync [--check] [--dry-run] [--repo <路径>]
   tdd 只补自己的块。
 - `TestWorkflowSyncTemplateUsesTitleWhenBodiesAreEdited`：正文全改时标题兜底。
 
+### `dispatch` 配置与 Phase 3 边界 {#dispatch-config-boundaries}
+
+`dispatch` 下只读 `mode` / `research` / `implement` / `check` 四个键。Phase 3
+（收尾 / commit / archive）没有派发行为，不存在 `finish` 键；未知键被忽略，
+`specrune doctor` 逐条告警且仅 warnings 不拦退出码（0）。tdd 模板只有 check
+侧的两个 inline 变体，见 req:consistency#breadcrumb-routing R1b。
+
 ---
 
 ## 技能安装模式与 `skills` 子命令 {#skills-install-modes}

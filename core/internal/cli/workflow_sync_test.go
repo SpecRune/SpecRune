@@ -288,12 +288,20 @@ func TestUpdateDoesNotInjectNativeBlocksIntoTDDWorkflow(t *testing.T) {
 	}
 	for _, banned := range []string{
 		"[workflow-state:planning-inline]",
-		"[workflow-state:in_progress-inline]",
 		"[workflow-state:in_progress-implement-inline]",
-		"[workflow-state:in_progress-check-inline]",
 	} {
 		if strings.Contains(got, banned) {
 			t.Errorf("tdd workflow.md 被追加了 native 块 %s", banned)
+		}
+	}
+	// `in_progress-inline` / `in_progress-check-inline` 两块 tdd 自己也有；
+	// 只按块名判断分不出「追了 native 块」，必须看正文是不是 TDD 版本。
+	for _, want := range []string{
+		"Phase 2 — Execute (TDD, inline mode)",
+		"Phase 2 — Execute (TDD, check inline)",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("tdd workflow.md 缺自己的 TDD inline 块正文 %q", want)
 		}
 	}
 }
