@@ -83,6 +83,11 @@ window.__ModuleLoader__.load({
       wtMerge: (repo, path) => api.post(`/specrune/worktrees/merge?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}`),
       wtDelete: (repo, path) => api.post(`/specrune/worktrees/delete?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}`),
       wtSetBase: (repo, branch, base) => api.post(`/specrune/worktrees/base?repo=${encodeURIComponent(repo)}&branch=${encodeURIComponent(branch)}&base=${encodeURIComponent(base)}`),
+      // 版本升级（11-05）：真检走 dry-run（文件内容 vs 当前 CLI 模板，不经
+      // .version 标记——标记滞后会产生幽灵提示）；执行用 -y -n（非交互 +
+      // 冲突另存 .new，不覆盖用户改动）。
+      updateCheck: (repo) => api.get(`/specrune/project/update-check?repo=${encodeURIComponent(repo)}`),
+      runUpdate: (repo) => api.post(`/specrune/project/update?repo=${encodeURIComponent(repo)}`),
     };
 
     // 路径等值判定（任务 worktreePath ↔ worktree 行 path）：仅剥尾斜杠——
@@ -105,7 +110,7 @@ window.__ModuleLoader__.load({
     // 将来真出缓存问题时 rev 变化就不再能证明样式真的变了（10-22 实录：
     // ad90d929 只改了一行注释、d9c11f79 的 client.js 改动就是 rev 本身，
     // 两次都是空 bump）。提交前用 `git diff` 看一眼 STYLE 段有没有变。
-    const STYLE_REV = "2026-10-23.6";
+    const STYLE_REV = "2026-11-05.1";
     const STYLE_ID = "specrune-panel-style";
     if (typeof document !== "undefined" && !document.getElementById(STYLE_ID)) {
       const st = document.createElement("style");
@@ -236,6 +241,27 @@ window.__ModuleLoader__.load({
    className（那个 span）上；Menu 会把 anchor 包进自己的 span，故按钮
    不是直接子元素，必须用后代选择器或专用类。 */
 .sp-wtcModal{width:min(640px,90vw)!important;max-width:min(640px,90vw)!important}
+/* 升级弹层（11-05）：宽度对齐 worktree 弹层；输出区等宽滚动，长输出不撑破。 */
+.sp-updModal{width:min(640px,90vw)!important;max-width:min(640px,90vw)!important}
+.sp-updBody{display:flex;flex-direction:column;gap:10px}
+.sp-updState{margin:0;font-size:13px;color:var(--dsw-alias-label-secondary,#a0a0a6)}
+.sp-updState.ok{color:var(--dsw-alias-state-success-primary,#30d158)}
+.sp-updState.err{color:var(--dsw-alias-state-error-secondary,#c05050)}
+.sp-updOut{margin:0;max-height:min(46vh,380px);overflow:auto;box-sizing:border-box;
+  padding:10px 12px;border-radius:var(--dsw-radius-sm,7px);
+  background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.06));
+  font-family:var(--dsw-alias-font-mono,ui-monospace,Menlo,monospace);
+  font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-word;
+  scrollbar-gutter:stable}
+.sp-updFoot{display:flex;justify-content:flex-end;gap:8px}
+/* 版本徽标（11-05）：卡头小徽标，字号对齐 sp-rmeta 一档；可升级态用业务蓝
+   提示「有动作可做」，latest/unknown 保持次级灰不抢注意力。 */
+.sp-verpill{flex:none;font-size:11px;letter-spacing:.01em}
+.sp-verpill.up{color:var(--dsw-alias-state-business-primary,#0a84ff);border-color:currentColor}
+/* 卡头升级按钮：与其它 sp-cardact 同规格，但颜色跟版本徽标强调色一致，
+   让「蓝色徽标 + 蓝色按钮」读成一组动作。 */
+.sp-cardact.sp-upact{color:var(--dsw-alias-state-business-primary,#0a84ff)}
+.sp-cardact.sp-upact:disabled{opacity:.45;cursor:default}
 .sp-wtcName{display:flex;align-items:center;gap:8px}
 .sp-wtcName>span:first-child{flex:none}
 .sp-wtcName>span:last-child{flex:1;min-width:0;height:36px!important;
@@ -824,6 +850,14 @@ body[data-ds-dark-theme] .sp-cards{
       h("svg", { width: (props && props.size) || 13, height: (props && props.size) || 13,
         viewBox: "0 0 16 16", fill: "none", "aria-hidden": "true" },
         h("circle", { cx: 8, cy: 8, r: 5.2, fill: "currentColor" }));
+    // 卡头「↑」升级：官方图库没有托盘上传，按 IconMinus 的同款几何
+    // （16 视窗、1px 描边、currentColor）画向上箭头 + 底座——语义是
+    // 「把项目文件抬到 CLI 当前版本」，只挂在可升级的卡头上。
+    const IconUpgradeOutlineRegular = (props) =>
+      h("svg", { width: (props && props.size) || 13, height: (props && props.size) || 13,
+        viewBox: "0 0 16 16", fill: "none", "aria-hidden": "true", strokeWidth: 1 },
+        h("path", { d: "M8 11V3.5M4.8 6.5 8 3.3l3.2 3.2", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round" }),
+        h("path", { d: "M3 13h10", stroke: "currentColor", strokeLinecap: "round" }));
 
     const STATUS_LABEL = { planning: "规划", in_progress: "进行中", completed: "已完成", canceled: "已取消" };
 
@@ -2574,6 +2608,15 @@ body[data-ds-dark-theme] .sp-cards{
       // 排序方向（10-19）：默认从晚到早；会话级，所有卡共用。
       const [sortDesc, setSortDesc] = useState(true);
       const [pendScroll, setPendScroll] = useState("");    // 待滚动定位的项目 dir
+      // 版本升级（11-05）：真检缓存 dir -> {status, summary}（latest/upgradable/
+      // unknown）；in-flight 用 ref 不进渲染。终态写入后 effect 不重查——
+      // 重查只发生在升级成功后的显式失效，避免每次 meta 变化重复 spawn。
+      const [upgradableBy, setUpgradableBy] = useState({});
+      const checkInFlight = useRef(new Set());
+      // 升级弹层（二段式）：{repo, title, summary, detail, phase: "preview"|
+      // "running"|"done", exitCode, out, err}。preview 展示 dry-run 全文，
+      // 确认后才执行写盘。
+      const [updater, setUpdater] = useState(null);
       // 列表滚动容器/偏移（10-22 焦点丢失修复，二修）：进详情前存列表滚动
       // 位置，退回列表后恢复。不假定 .sp-pageScroll 就是真滚动容器——布局
       // 层可能在更高处滚；保存时从面板根向上找第一个真正在滚动的祖先
@@ -2710,8 +2753,57 @@ body[data-ds-dark-theme] .sp-cards{
         (meta.projects || []).filter((p) => p.hasSpecrune).forEach((p) => {
           loadTasks(p.dir);
           expandProject(p.dir, false);
+          checkUpgrade(p.dir);
         });
       }, [meta, expandProject]);
+      // 升级弹层（11-05 二段式）：先预览后执行——预览段展示 dry-run 全文
+      // （哪些文件将升级/被改过/新增，来自真检缓存的 detail），用户确认才
+      // 写盘。预览期可随时关闭（未动盘）；执行期同项目按钮 disabled、弹层
+      // 不可关。成功后先失效真检缓存再重拉列表，徽标与提示同帧更新。
+      const openUpdater = (p) => {
+        if (updater?.phase === "running") return; // 执行中不开第二个预览
+        const u = upgradableBy[p.dir];
+        setUpdater({
+          repo: p.dir, title: p.title,
+          summary: u?.summary || "", detail: u?.detail || "",
+          phase: "preview",
+        });
+      };
+      const confirmUpdate = (dir) => {
+        setUpdater((s) => (s && s.repo === dir) ? { ...s, phase: "running" } : s);
+        api.runUpdate(dir)
+          .then((r) => {
+            setUpdater((s) => (s && s.repo === dir)
+              ? { ...s, phase: "done", exitCode: r.exitCode ?? -1, out: r.out || "", err: r.err || "" }
+              : s);
+            if (r && r.exitCode === 0) {
+              setUpgradableBy((m) => {
+                const n = { ...m };
+                delete n[dir];
+                return n;
+              });
+              refreshProjects();
+            }
+          })
+          .catch((e) => setUpdater((s) => (s && s.repo === dir)
+            ? { ...s, phase: "done", exitCode: -1, out: "", err: String(e?.message || e) }
+            : s));
+      };
+      // 版本真检（11-05）：fire-and-forget，与 loadTasks 同批；终态缓存命中
+      // 或在飞就跳过——meta 每次 refresh 都会重跑本 effect，没有这两道闸
+      // 就变成「每次面板刷新逐项目 spawn dry-run」。失败静默归 unknown，
+      // Pill 显示「…」并 Tooltip 说明，不打扰列表首屏。
+      const checkUpgrade = (dir) => {
+        const known = upgradableBy[dir];
+        if (known && known.status && known.status !== "checking") return;
+        if (checkInFlight.current.has(dir)) return;
+        checkInFlight.current.add(dir);
+        setUpgradableBy((m) => ({ ...m, [dir]: { status: "checking" } }));
+        api.updateCheck(dir)
+          .then((d) => setUpgradableBy((m) => ({ ...m, [dir]: d && d.status ? d : { status: "unknown", error: d && d.error } })))
+          .catch(() => setUpgradableBy((m) => ({ ...m, [dir]: { status: "unknown" } })))
+          .finally(() => checkInFlight.current.delete(dir));
+      };
 
       const projects = meta.projects || [];
       const specProjects = projects.filter((p) => p.hasSpecrune);
@@ -2763,6 +2855,16 @@ body[data-ds-dark-theme] .sp-cards{
           const wts = wtBy[p.dir]?.wts?.data;
           const nBr = wts?.worktrees?.length || 0;
           const nTask = ts?.tasks?.length || 0;
+          // 版本徽标（11-05）：短版显示（v0.9.1-rc.1-1-g832a → v0.9.1），
+          // 全量与判定语义进 Tooltip。status 来自 dry-run 真检，不是标记比对。
+          const ustat = upgradableBy[p.dir];
+          const vshort = p.version ? p.version.replace(/^v?/, "v").split("-")[0] : null;
+          const verTip = !p.version ? "项目无版本戳（旧版安装）"
+            : ustat?.status === "checking" ? `版本 ${p.version}\n正在比对项目文件与 CLI 模板…`
+            : ustat?.status === "upgradable" ? `可升级：${ustat.summary}\n当前标记 ${p.version}\n以 dry-run 文件比对为准`
+            : ustat?.status === "latest" ? `已是最新（${p.version}）`
+            : ustat?.status === "unknown" ? `版本 ${p.version}\n差异判定不可用：${ustat?.error || "dry-run 输出无法解析"}`
+            : `版本 ${p.version}`;
           return h("div", { key: p.dir, className: "sp-card", "data-sp-proj": p.dir },
             h("div", {
               className: "sp-cardhead", role: "button", tabIndex: 0,
@@ -2778,6 +2880,10 @@ body[data-ds-dark-theme] .sp-cards{
                 h("span", { className: "sp-rtitle" }, p.title)),
               h("span", { className: "sp-rmeta" },
                 tasksBy[p.dir]?.loading ? "…" : `${nBr} 分支 · ${nTask} 任务`),
+              // 版本徽标（11-05）：常显；可升级态换强调色提示用户有动作可做。
+              (vshort || ustat?.status === "checking") && h(Tooltip, { portal: true, label: verTip, side: "bottom" },
+                h("span", { className: "sp-badge sp-verpill" + (ustat?.status === "upgradable" ? " up" : "") },
+                  ustat?.status === "checking" ? "…" : vshort)),
               // 项目级动作：作用于整个项目，卡头收起时也够得着。
               h("span", { className: "sp-cardacts" },
                 h(Tooltip, { portal: true, label: "新建分支 / worktree", side: "bottom" },
@@ -2801,7 +2907,16 @@ body[data-ds-dark-theme] .sp-cards{
                   h("button", { type: "button", className: "sp-cardact",
                     "aria-label": "在 Finder 中打开",
                     onClick: (e) => { e.stopPropagation(); api.open(p.dir, p.dir).catch(() => {}); } },
-                    h(IconFolderOpenOutlineRegular, { size: 13 }))))),
+                    h(IconFolderOpenOutlineRegular, { size: 13 }))),
+                // 升级入口（11-05 二段式）：仅真检判定可升级时出现；点击先
+                // 开预览弹层（dry-run 全文），确认后才执行。
+                ustat?.status === "upgradable" && h(Tooltip, { portal: true, side: "bottom",
+                  label: `预览升级 ${ustat.summary || ""}（先看变更清单，确认后执行）` },
+                  h("button", { type: "button", className: "sp-cardact sp-upact",
+                    "aria-label": "预览并升级项目文件",
+                    disabled: updater?.phase === "running" && updater.repo === p.dir,
+                    onClick: (e) => { e.stopPropagation(); openUpdater(p); } },
+                    h(IconUpgradeOutlineRegular, { size: 13 }))))),
             h("div", { className: "sp-cardbody", id: "sp-cardbody-" + p.dir, ...(open ? {} : { "data-closed": "" }) },
               h("div", { className: "sp-cardclip" },
                 h(ProjectExpand, {
@@ -2872,7 +2987,42 @@ body[data-ds-dark-theme] .sp-cards{
           onOutcome: (r) => {
             if (!r.error) reloadWt(composer.repo);
           },
-        }));
+        }),
+        // 升级弹层（11-05）：执行期不可关（CLI 在写盘，误关丢结果态；命令
+        // 本身有备份兜底，等它落定）。preview 展示 dry-run 变更清单，确认后才
+        // 写盘；done 后展示状态 + CLI 输出全文。
+        updater && h(Modal, {
+          open: true,
+          onClose: () => { if (updater.phase !== "running") setUpdater(null); },
+          title: updater.phase === "preview"
+            ? `预览升级「${updater.title}」`
+            : `升级「${updater.title}」`,
+          className: "sp-updModal",
+        },
+          h("div", { className: "sp-updBody" },
+            updater.phase === "preview"
+              ? h("p", { className: "sp-updState" },
+                  "以下为 dry-run 预览（未做任何改动）——确认后执行升级",
+                  updater.summary ? `：${updater.summary}` : "")
+              : updater.phase === "running"
+                ? h("p", { className: "sp-updState" }, "正在执行 specrune update…（含备份与逐文件三向合并，完成后自动显示结果）")
+                : updater.exitCode === 0
+                  ? h("p", { className: "sp-updState ok" },
+                      "升级完成", updater.summary ? `（${updater.summary}）` : "", " · 备份目录见输出")
+                  : h("p", { className: "sp-updState err" },
+                      `升级失败（退出码 ${updater.exitCode}）——输出末尾通常有原因`),
+            h("pre", { className: "sp-updOut" },
+              updater.phase === "preview"
+                ? (updater.detail || "(无预览输出——列表加载时的真检已被清理，关闭后重试)")
+                : updater.phase === "running" ? "$ specrune update -y -n --migrate …" : (updater.out || updater.err || "(无输出)")),
+            updater.phase === "preview" && h("div", { className: "sp-updFoot" },
+              h(Button, { variant: "outline", size: "sm",
+                onClick: () => setUpdater(null) }, "取消"),
+              h(Button, { variant: "primary", size: "sm",
+                onClick: () => confirmUpdate(updater.repo) }, "确认升级")),
+            updater.phase === "done" && h("div", { className: "sp-updFoot" },
+              h(Button, { variant: "primary", size: "sm",
+                onClick: () => setUpdater(null) }, "完成")))));
     }
 
     function apply(ctx) {

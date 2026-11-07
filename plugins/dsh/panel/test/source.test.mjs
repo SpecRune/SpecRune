@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 // 原始形态，比启动一个假 Cordis 宿主去撞每条分支更直接。
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = readFileSync(join(PKG_ROOT, "lib", "index.js"), "utf8");
+const CLIENT = readFileSync(join(PKG_ROOT, "lib", "client.js"), "utf8");
 
 test("worktrees/delete 清理 base 用命中的分支名", () => {
   assert.match(SRC, /await removeBase\(repo, hit\.branch\)/);
@@ -93,6 +94,7 @@ test("路由集合保持不变", () => {
   assert.deepEqual(routes, [
     "GET /specrune/open",
     "GET /specrune/project/inspect",
+    "GET /specrune/project/update-check",
     "GET /specrune/projects",
     "GET /specrune/refs",
     "GET /specrune/session-task",
@@ -108,6 +110,7 @@ test("路由集合保持不变", () => {
     "POST /specrune/project/init",
     "POST /specrune/project/register",
     "POST /specrune/project/remove",
+    "POST /specrune/project/update",
     "POST /specrune/worktrees",
     "POST /specrune/worktrees/base",
     "POST /specrune/worktrees/checkout",
@@ -115,3 +118,41 @@ test("路由集合保持不变", () => {
     "POST /specrune/worktrees/merge",
   ]);
 });
+
+// ── 版本升级（11-05-panel-project-version-upgrade）──
+// update 会写盘，守卫与旗标坏了不会在运行期立刻报错，只会重演
+// 「空 repo 落宿主 cwd 对错误目录升级 / -f 覆盖用户改动 / 标记比对幽灵提示」。
+
+test("update 系路由先判空再 resolve，且必须是 SpecRune 项目", () => {
+  // resolve("") 落宿主 cwd：先 trim 判空的守卫必须先于 resolve 出现。守卫提取
+  // 成共享函数 resolveSpecRepo，两条路由共用一处（改守卫只改一份）。
+  const guard = 'const rawRepo = (u.searchParams.get("repo") || "").trim();';
+  const gi = SRC.indexOf(guard);
+  assert.ok(gi >= 0, "update 路由必须有 repo 判空守卫");
+  assert.ok(SRC.indexOf("const repo = resolve(rawRepo);", gi) > gi, "resolve 必须在判空之后");
+  assert.ok(
+    SRC.indexOf('existsSync(join(repo, ".specrune", "workflow.md"))', gi) > gi,
+    "workflow.md 存在性校验必须在同一守卫内",
+  );
+  // 两条升级路由都必须经过守卫，不能有一条绕开（update 写盘）。
+  const uses = SRC.match(/const g = resolveSpecRepo\(url\);/g) ?? [];
+  assert.equal(uses.length, 2, "update-check 与 update 两条路由都要过守卫");
+});
+
+test("init 建核心 + 勾选平台走安装器项目级形态（PR #85 拆分后的契约）", () => {
+  // 上游 c4913471 起平台旗标已删，init 收到 --dsh/--pi 等直接 usagef 报错
+  // （misc.go：防脚本静默装出残缺项目）。面板旧形态恒拼 --dsh，向导初始化
+  // 必失败——回退到旗标拼接必须红。
+  assert.match(SRC, /\["init", "--developer", developer, "--json"\]/);
+  assert.doesNotMatch(SRC, /PLATFORM_FLAGS/);
+  assert.doesNotMatch(SRC, /\["init", \.\.\.flags/);
+  // 勾选的其他宿主走各安装器的项目级形态（四平台全支持 --scope project，
+  // codex 只有项目级）。首修曾误砍勾选，二修恢复——砍掉必须红。
+  assert.match(SRC, /PROJECT_HOST_INSTALLERS = \{/);
+  assert.match(CLIENT, /setPlatforms/);
+  assert.match(CLIENT, /platforms\.includes\(p\.key\)/);
+  // inspect 的已装检测（PLATFORM_DIRS）对存量项目仍工作，不得顺手删。
+  assert.match(SRC, /const PLATFORM_DIRS = \{/);
+});
+
+
