@@ -264,7 +264,8 @@ window.__ModuleLoader__.load({
 /* 折叠时不留空档（min-height 会被 display:none 抵消，无需额外规则） */
 /* 版本徽标（11-05）：卡头小徽标，字号对齐 sp-rmeta 一档；可升级态用业务蓝
    提示「有动作可做」，latest/unknown 保持次级灰不抢注意力。 */
-.sp-verpill{flex:none;font-size:11px;letter-spacing:.01em}
+.sp-verpill{flex:none;font-size:11px;letter-spacing:.01em;max-width:14ch;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}
 .sp-verpill.up{color:var(--dsw-alias-state-business-primary,#0a84ff);border-color:currentColor}
 /* 卡头升级按钮：与其它 sp-cardact 同规格，但颜色跟版本徽标强调色一致，
    让「蓝色徽标 + 蓝色按钮」读成一组动作。 */
@@ -2954,6 +2955,8 @@ body[data-ds-dark-theme] .sp-cards{
           // 方向明说成「强制」：版本戳会朝下走，不靠用户从版本号自己猜。
           const actionable = ustat?.status === "upgradable" || ustat?.status === "downgrade";
           const forced = ustat?.status === "downgrade";
+          // 徽标保留完整串（截到第一个 - 会抹平同 tag 不同 commit 的差异），
+          // 太长由 CSS 省略号收口，悬停给全量。
           const vshort = p.version ? p.version.replace(/^v?/, "v") : null;
           // 版本戳被钉住（devBuild）时点完状态不变：悬停说明白，别让用户
           // 反复点着找原因。

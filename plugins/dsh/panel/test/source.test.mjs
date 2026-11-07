@@ -454,3 +454,10 @@ test("结束后只给摘要，完整日志折叠", () => {
   assert.match(CLIENT, /updater\.phase !== "preview" && h\("button"/);
   assert.match(CLIENT, /updater\.phase !== "preview" && !updater\.showLog \? \{ "data-hidden": "" \}/);
 });
+
+test("版本徽标限宽省略，不挤坏卡头", () => {
+  // 保留完整串（截到第一个 - 会抹平同 tag 不同 commit 的差异），靠 CSS
+  // 省略号收口；悬停给全量。
+  assert.match(CLIENT, /sp-verpill\{[^}]*text-overflow:ellipsis/);
+  assert.match(CLIENT, /sp-verpill\{[^}]*max-width:14ch/);
+});
