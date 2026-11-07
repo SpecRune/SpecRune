@@ -654,6 +654,10 @@ func ClassifySafeFileDeletes(migrations []MigrationItem, cwd string, skipPaths [
 			out = append(out, SafeFileDelete{Item: item, Action: "skip-update-skip"})
 			continue
 		}
+		if item.DeleteAnyway {
+			out = append(out, SafeFileDelete{Item: item, Action: "delete"})
+			continue
+		}
 		if len(item.AllowedHashes) == 0 {
 			out = append(out, SafeFileDelete{Item: item, Action: "skip-modified"})
 			continue

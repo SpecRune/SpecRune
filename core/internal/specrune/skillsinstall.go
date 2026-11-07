@@ -1285,3 +1285,55 @@ func sameSkillsPath(a, b string) bool {
 	}
 	return aa == bb
 }
+
+// ProjectSkillDuplicates 列出项目里与全局重名的技能文件，供 update 清理。
+//
+// 背景：技能已改为机器级资产（`skills install --scope global` 落 ~/.agents/skills），
+// 而旧版 init 会把技能写进项目 `.agents/skills`。那些残留既不在技能清单里、
+// 也不全在哈希清单里，`update` 原本对它们完全隐形，两份并存还会重复注入。
+//
+// 只删「全局已有同名技能」的目录，项目独有的技能原样保留——判据是全局目录里
+// 是否存在同名技能根，而不是项目清单，因为残留恰恰不在清单里。
+func ProjectSkillDuplicates(projectRoot string) []MigrationItem {
+	globalRoot, err := skillsGlobalRoot()
+	if err != nil {
+		return nil
+	}
+	projectSkills := filepath.Join(projectRoot, filepath.FromSlash(SharedSkillDir))
+	entries, err := os.ReadDir(projectSkills)
+	if err != nil {
+		return nil
+	}
+	var out []MigrationItem
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if info, ierr := os.Stat(filepath.Join(globalRoot, e.Name())); ierr != nil || !info.IsDir() {
+			continue // 全局没有同名技能：项目独有，保留
+		}
+		dir := filepath.Join(projectSkills, e.Name())
+		files := collectFilesWith(dir, projectRoot, func(string) bool { return false })
+		rels := make([]string, 0, len(files))
+		for _, abs := range files {
+			rel, rerr := filepath.Rel(projectRoot, abs)
+			if rerr != nil {
+				continue
+			}
+			rels = append(rels, filepath.ToSlash(rel))
+		}
+		sortPosixPaths(rels)
+		for _, rel := range rels {
+			out = append(out, MigrationItem{
+				Type:    MigrationSafeFileDelete,
+				From:    rel,
+				Version: "0.8.4",
+				Description: "移除项目内与全局重名的技能副本：" + rel,
+				Reason: "技能已改为机器级资产（skills install --scope global），" +
+					"项目里这份是旧版残留，两份并存会重复注入；全局同名技能仍在",
+				DeleteAnyway: true,
+			})
+		}
+	}
+	return out
+}

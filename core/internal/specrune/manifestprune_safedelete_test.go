@@ -586,3 +586,36 @@ func TestSafeFileDeleteRespectsProtections(t *testing.T) {
 		}
 	})
 }
+
+// TestProjectSkillDuplicates 钉住「项目内与全局重名的技能副本」清理：
+// 技能已是机器级资产，项目里那份是旧版残留。判据是全局存在同名技能根，
+// 项目独有技能必须留下。
+func TestProjectSkillDuplicates(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	globalSkill := filepath.Join(home, ".agents", "skills", "specrune-review")
+	if err := os.MkdirAll(globalSkill, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	root := t.TempDir()
+	dup := filepath.Join(root, ".agents", "skills", "specrune-review")
+	own := filepath.Join(root, ".agents", "skills", "my-local-skill")
+	for _, d := range []string{dup, own} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFileForTest(t, filepath.Join(d, "SKILL.md"), "x")
+	}
+
+	got := ProjectSkillDuplicates(root)
+	if len(got) != 1 {
+		t.Fatalf("应只产出重名技能的文件，实际 %d 条: %#v", len(got), got)
+	}
+	if got[0].From != ".agents/skills/specrune-review/SKILL.md" {
+		t.Fatalf("From = %q", got[0].From)
+	}
+	if !got[0].DeleteAnyway {
+		t.Error("残留副本必须 DeleteAnyway，否则哈希对不上永远删不掉")
+	}
+}
