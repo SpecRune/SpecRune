@@ -238,7 +238,7 @@ func TestUpdateRespectsUpdateSkipForWorkflowSync(t *testing.T) {
 // 里也有一句以行内代码提到 `[workflow-state:in_progress]`，按子串数会多数一次。
 func countStateBlockOpenings(content, name string) int {
 	n := 0
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		if strings.TrimSpace(line) == "[workflow-state:"+name+"]" {
 			n++
 		}
