@@ -12,7 +12,8 @@
 |---|---|
 | CLI（`core/`） | `.specrune/` 骨架、`.agents/skills`、workflow、任务/会话/记忆/规范、注入桥、`doctor`、`update`/`uninstall`/`prune`（仅核心资产） |
 | 运行时身份（仍在 CLI） | `DetectPlatform` / `ResolveSession` / `platformProjectEnv` / `platformFromContextKey`：从环境变量、shell 票据与可执行路径推断「当前运行在哪个宿主里」 |
-| 插件（`plugins/`） | 各宿主的运行时 glue、安装/卸载脚本、agent 定义、commands、设置合并；按 `--scope global|project` 写宿主全局目录或项目目录。Codex 插件只支持 project，DSH 插件只支持 global，纠正后必须打印实际 scope（技能 scope 独立于插件：Codex 技能可用 global） |
+| 安装器共享核心（`npm/cli/lib/installer-core.mjs`，随 `specrune` 包发布） | 五宿主共用的参数解析、CLI 定位、状态/哈希/原子写、scope 纠正、互斥检测、`skills` 调用与 install/uninstall/status 编排 |
+| 插件（`plugins/`） | 各宿主的运行时 glue、adapter 定义（落点、模板、settings/hooks 合并、scope 能力）、agent 定义、commands；按 `--scope global|project` 写宿主全局目录或项目目录。Codex 插件只支持 project，DSH 插件只支持 global，纠正后必须打印实际 scope（技能 scope 独立于插件：Codex 技能可用 global） |
 
 **判据**：CLI 里出现具体平台名用于「安装/卸载/模板落位」就是越界；运行时身份表里的
 平台名（`PI_PROJECT_DIR` 等）不是安装逻辑，保留。
@@ -21,6 +22,13 @@
 `specrune skills install|remove|status --adapter <adapter> --scope <实际 scope>`；
 技能正文与落点细节不归插件。project scope 前置要求目标目录已有 `.specrune/`；
 同一宿主的 global / project 互斥，重复安装默认拒绝并提示先卸载另一 scope。
+
+五个插件的安装器（如 `plugins/opencode/src/install.mjs`）是 adapter 定义 +
+`createInstaller(adapter).main()` 的薄壳：通用编排只在 `npm/cli/lib/installer-core.mjs`
+维护，宿主差异（落点、模板、settings/hooks 合并、scope 能力）留在 adapter。入口命令
+仍是 `specrune-<adapter> install`，参数、输出、退出码与状态格式不变。共享核心随
+`specrune` 包发布，不新增 npm 包、不改 stage/publish 的包数与顺序；旧版 `specrune`
+缺少该文件时安装器提示升级。
 
 ---
 

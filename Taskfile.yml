@@ -56,9 +56,9 @@ tasks:
       - node npm/stage.mjs --tag {{.VERSION}}
 
   npm:test:
-    desc: npm 打包、发布脚本与启动器测试（node --test）
+    desc: npm 打包、发布脚本与安装器核心测试（node --test）
     cmds:
-      - node --test npm/stage.test.mjs npm/publish.test.mjs
+      - node --test npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs
 
   plugins:test:
     desc: 插件包测试（OpenCode / Pi / DSH / Claude / Codex 安装器 e2e 与状态文件）

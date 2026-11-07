@@ -142,15 +142,14 @@ test("平台包名避开 npm 的 win32 垃圾名拦截", () => {
   }
 });
 
-// 插件运行时与安装器各自抄了一份平台映射（落盘后拿不到 npm/cli 模板），
+// 插件运行时与安装器共享核心各自抄了一份平台映射（落盘后拿不到 npm/cli 模板），
 // TARGETS 是唯一出处：这里逐项对账，任何一边改了包名而另一边没跟上都会红。
 test("插件与安装器的平台映射不漂移", () => {
   const repoRoot = path.dirname(npmDir);
   const sources = {
     "plugins/opencode/src/plugin.ts": fs.readFileSync(path.join(repoRoot, "plugins", "opencode", "src", "plugin.ts"), "utf8"),
-    "plugins/opencode/src/install.mjs": fs.readFileSync(path.join(repoRoot, "plugins", "opencode", "src", "install.mjs"), "utf8"),
     "plugins/pi/src/extension.ts": fs.readFileSync(path.join(repoRoot, "plugins", "pi", "src", "extension.ts"), "utf8"),
-    "plugins/pi/src/install.mjs": fs.readFileSync(path.join(repoRoot, "plugins", "pi", "src", "install.mjs"), "utf8"),
+    "npm/cli/lib/installer-core.mjs": fs.readFileSync(path.join(npmDir, "cli", "lib", "installer-core.mjs"), "utf8"),
   };
   const targetCount = Object.keys(launcher.TARGETS).length;
   for (const [label, text] of Object.entries(sources)) {
@@ -200,6 +199,12 @@ test("stage 生成现有父包与 6 个平台包：版本、os、cpu、optionalD
 
   assert.ok(fs.existsSync(path.join(outDir, "specrune", "bin", "specrune.js")));
   assert.ok(fs.existsSync(path.join(outDir, "specrune", "lib", "launcher.js")));
+  // 插件安装器从 specrune 依赖导入共享核心；父包 files 漏了 lib 的这条文件，
+  // 发布出去的插件会在 import 阶段直接失败。
+  assert.ok(
+    fs.existsSync(path.join(outDir, "specrune", "lib", "installer-core.mjs")),
+    "父包必须带 lib/installer-core.mjs",
+  );
   assert.ok(fs.existsSync(path.join(outDir, "specrune", "README.md")));
   assert.equal(fs.existsSync(path.join(outDir, "specrune-stale")), false, "旧包目录必须清理");
 
