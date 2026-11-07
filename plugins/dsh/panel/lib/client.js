@@ -46,14 +46,15 @@ window.__ModuleLoader__.load({
     // 无默认仓库：跟随信号 / 分组首项自动采用（prd Q1）。
     const join = (a, b) => (a ? a.replace(/\/$/, "") + "/" + b : b);
 
-    // 向导里可勾选的接入平台，与 CLI 的 --pi/--opencode/--claude/--codex/--dsh
-    // 一一对应。dsh 是当前宿主，恒装且不可取消（fixed）。
+    // 接入平台（11-05 二修恢复勾选）：DSH 适配是机器级（中立目录已装），
+    // 纯展示不可取消；其余四平台可勾选，勾了在 init 后由宿主半侧跑各安装器
+    // 的项目级形态（specrune-<host> install --scope project）。
     const PLATFORMS = [
-      { key: "dsh", label: "DSH", fixed: true, hint: "当前宿主，必装" },
-      { key: "pi", label: "Pi", hint: "装 .pi/ 扩展与代理资产" },
-      { key: "opencode", label: "OpenCode", hint: "装 .opencode/plugins/specrune.ts" },
-      { key: "claude", label: "Claude Code", hint: "装 .claude/ hooks" },
-      { key: "codex", label: "Codex", hint: "装 .codex/ hooks 与子代理" },
+      { key: "dsh", label: "DSH", fixed: true, hint: "当前宿主，适配为机器级安装（已就绪）" },
+      { key: "pi", label: "Pi", hint: "项目级装配 .pi/ 扩展与代理" },
+      { key: "opencode", label: "OpenCode", hint: "项目级装配 .opencode/ 插件" },
+      { key: "claude", label: "Claude Code", hint: "项目级装配 .claude/ hooks" },
+      { key: "codex", label: "Codex", hint: "项目级装配 .codex/ hooks 与子代理" },
     ];
 
     // ── 数据面（全部同源路由，宿主半侧调 specrune CLI / git）──
@@ -84,8 +85,9 @@ window.__ModuleLoader__.load({
       wtDelete: (repo, path) => api.post(`/specrune/worktrees/delete?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}`),
       wtSetBase: (repo, branch, base) => api.post(`/specrune/worktrees/base?repo=${encodeURIComponent(repo)}&branch=${encodeURIComponent(branch)}&base=${encodeURIComponent(base)}`),
       // 版本升级（11-05）：真检走 dry-run（文件内容 vs 当前 CLI 模板，不经
-      // .version 标记——标记滞后会产生幽灵提示）；执行用 -y -n（非交互 +
-      // 冲突另存 .new，不覆盖用户改动）。
+      // .version 标记——标记滞后会产生幽灵提示）；执行用 -y -n --migrate
+      // （非交互 + 冲突另存 .new + 应用改名迁移——破坏性版本缺 --migrate
+      // 时 update 直接退出 1）。
       updateCheck: (repo) => api.get(`/specrune/project/update-check?repo=${encodeURIComponent(repo)}`),
       runUpdate: (repo) => api.post(`/specrune/project/update?repo=${encodeURIComponent(repo)}`),
     };
@@ -110,7 +112,7 @@ window.__ModuleLoader__.load({
     // 将来真出缓存问题时 rev 变化就不再能证明样式真的变了（10-22 实录：
     // ad90d929 只改了一行注释、d9c11f79 的 client.js 改动就是 rev 本身，
     // 两次都是空 bump）。提交前用 `git diff` 看一眼 STYLE 段有没有变。
-    const STYLE_REV = "2026-11-05.1";
+    const STYLE_REV = "2026-11-07.1";
     const STYLE_ID = "specrune-panel-style";
     if (typeof document !== "undefined" && !document.getElementById(STYLE_ID)) {
       const st = document.createElement("style");
@@ -247,13 +249,20 @@ window.__ModuleLoader__.load({
 .sp-updState{margin:0;font-size:13px;color:var(--dsw-alias-label-secondary,#a0a0a6)}
 .sp-updState.ok{color:var(--dsw-alias-state-success-primary,#30d158)}
 .sp-updState.err{color:var(--dsw-alias-state-error-secondary,#c05050)}
-.sp-updOut{margin:0;max-height:min(46vh,380px);overflow:auto;box-sizing:border-box;
+.sp-updOut{margin:0;min-height:min(30vh,240px);max-height:min(46vh,380px);overflow:auto;box-sizing:border-box;
   padding:10px 12px;border-radius:var(--dsw-radius-sm,7px);
   background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.06));
   font-family:var(--dsw-alias-font-mono,ui-monospace,Menlo,monospace);
   font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-word;
   scrollbar-gutter:stable}
 .sp-updFoot{display:flex;justify-content:flex-end;gap:8px}
+/* 执行中的折叠开关：短任务秒完，正文默认收起，别让逐条滚动白闪。 */
+.sp-updToggle{align-self:flex-start;margin:0;padding:0;border:0;background:none;
+  color:var(--dsw-alias-label-tertiary,#78787f);font-size:11.5px;cursor:pointer;
+  text-decoration:underline;text-underline-offset:2px}
+.sp-updToggle:hover{color:var(--dsw-alias-label-secondary,#a0a0a6)}
+.sp-updOut[data-hidden]{display:none}
+/* 折叠时不留空档（min-height 会被 display:none 抵消，无需额外规则） */
 /* 版本徽标（11-05）：卡头小徽标，字号对齐 sp-rmeta 一档；可升级态用业务蓝
    提示「有动作可做」，latest/unknown 保持次级灰不抢注意力。 */
 .sp-verpill{flex:none;font-size:11px;letter-spacing:.01em}
@@ -1971,9 +1980,9 @@ body[data-ds-dark-theme] .sp-cards{
       const [projName, setProjName] = useState("");
       const [origin, setOrigin] = useState("");
       const [developer, setDeveloper] = useState("dae");
-      // 平台装配：dsh 是当前宿主恒装，其余四个是可选的接入目标。
-      // 默认只勾 dsh——多装平台会在项目里落一堆用不上的目录。
-      const [platforms, setPlatforms] = useState(["dsh"]);
+      // 平台勾选（11-05 二修恢复）：默认只 DSH——DSH 是 fixed 展示不进这数组
+      // 的语义判断（on = fixed || includes）；勾其他平台走安装器项目级装配。
+      const [platforms, setPlatforms] = useState([]);
       const [inspect, setInspect] = useState(null);
       const [busy, setBusy] = useState(false);
       const [log, setLog] = useState("");
@@ -2002,7 +2011,27 @@ body[data-ds-dark-theme] .sp-cards{
             }
             setLog((cur) => `${cur}${cur ? "\n" : ""}${step.aux ? "· " : "✓ "}${step.name}`);
             if (typeof r.dir === "string" && r.dir) d = r.dir;
-            if (r.out) setLog((cur) => `${cur}\n${String(r.out).trim().split("\n").slice(-6).join("\n")}`);
+            // init 路由已把 CLI 的 JSON 解析成结构化字段：优先展示人话摘要，
+            // 别把 out 里的 JSON 原文尾巴塞给用户（11-05 实录：日志里出现
+            // "Updated": null 之类的碎片）。其他响应维持 out 尾部兜底。
+            if (Array.isArray(r.created)) {
+              const parts = [`+ 新建 ${r.created.length} 个文件`];
+              if (Array.isArray(r.skipped) && r.skipped.length) parts.push(`· 保留 ${r.skipped.length} 个已有文件`);
+              if (r.initTask) parts.push(`· 引导任务：${r.initTask}`);
+              // 勾选平台的项目级装配结果：逐行 ✓/✗，单项失败不中断链；
+              // 失败带 err 尾部一行（npx 404 = 安装器包未发布——上游尚未
+              // 正式发包时段的预期失败形态，用户需要看到原因而不是裸退出码）。
+              for (const hst of (Array.isArray(r.hosts) ? r.hosts : [])) {
+                if (hst.exitCode === 0) parts.push(`✓ ${hst.host} 项目级适配`);
+                else {
+                  const why = String(hst.err || "").trim().split("\n").filter(Boolean).slice(-1)[0] || `退出码 ${hst.exitCode}`;
+                  parts.push(`✗ ${hst.host} 项目级适配：${why.slice(0, 120)}`);
+                }
+              }
+              setLog((cur) => `${cur}\n${parts.join("\n")}`);
+            } else if (r.out) {
+              setLog((cur) => `${cur}\n${String(r.out).trim().split("\n").slice(-6).join("\n")}`);
+            }
           }
           // 全 aux 的链（如「git 未初始化，点击初始化」）是辅助动作：不进
           // 完成态（主按钮不该变成「进入项目」），改为重跑检测——git 按钮
@@ -2099,11 +2128,14 @@ body[data-ds-dark-theme] .sp-cards{
         h("div", { className: "sp-frow" },
           h(Input, { value: developer, spellCheck: false,
             onChange: (e) => setDeveloper(e.target.value) })));
+      // 平台区（11-05 二修恢复勾选）：DSH 纯展示（机器级已装），其余四平台
+      // 可勾选——勾了由 init 路由跑项目级安装器（npx 有网络成本，逐个装）。
+      // 已装检测照旧标注，避免重复装配。
       const platformRow = h("div", { className: "sp-field" },
         h("div", { className: "sp-flabel" }, "接入平台"),
         h("div", { className: "sp-plats" },
           PLATFORMS.map((p) => {
-            const on = platforms.includes(p.key);
+            const on = p.fixed || platforms.includes(p.key);
             const has = installed[p.key];
             return h(Tooltip, { portal: true, key: p.key, label: has ? "该项目里已装配" : p.hint, side: "bottom" },
               h(Pill, {
@@ -2608,15 +2640,22 @@ body[data-ds-dark-theme] .sp-cards{
       // 排序方向（10-19）：默认从晚到早；会话级，所有卡共用。
       const [sortDesc, setSortDesc] = useState(true);
       const [pendScroll, setPendScroll] = useState("");    // 待滚动定位的项目 dir
-      // 版本升级（11-05）：真检缓存 dir -> {status, summary}（latest/upgradable/
-      // unknown）；in-flight 用 ref 不进渲染。终态写入后 effect 不重查——
-      // 重查只发生在升级成功后的显式失效，避免每次 meta 变化重复 spawn。
+      // 版本升级（11-05）：真检缓存 dir -> {status, summary, detail}（detail
+      // 是 dry-run 全文，预览弹层直接用）；in-flight 用 ref 不进渲染。终态
+      // 写入后 effect 不重查——重查只发生在升级成功后的显式失效，避免每次
+      // meta 变化重复 spawn。
       const [upgradableBy, setUpgradableBy] = useState({});
       const checkInFlight = useRef(new Set());
       // 升级弹层（二段式）：{repo, title, summary, detail, phase: "preview"|
       // "running"|"done", exitCode, out, err}。preview 展示 dry-run 全文，
       // 确认后才执行写盘。
       const [updater, setUpdater] = useState(null);
+      // 实时输出区：每次追加新内容都贴到底，用户不用手滚。
+      const scrollOutRef = useRef(null);
+      useEffect(() => {
+        const el = scrollOutRef.current;
+        if (el && updater?.phase === "running") el.scrollTop = el.scrollHeight;
+      }, [updater?.out, updater?.phase]);
       // 列表滚动容器/偏移（10-22 焦点丢失修复，二修）：进详情前存列表滚动
       // 位置，退回列表后恢复。不假定 .sp-pageScroll 就是真滚动容器——布局
       // 层可能在更高处滚；保存时从面板根向上找第一个真正在滚动的祖先
@@ -2766,28 +2805,81 @@ body[data-ds-dark-theme] .sp-cards{
         setUpdater({
           repo: p.dir, title: p.title,
           summary: u?.summary || "", detail: u?.detail || "",
+          downgrade: u?.status === "downgrade",
+          stampOnly: !!u?.stampOnly,
+          stampPinned: !!u?.stampPinned,
           phase: "preview",
         });
       };
+      // 从 CLI 的「--- 汇总 ---」段解析人话摘要。失败只给退出码，别拿整段
+      // 原始日志糊用户（其中大半是「未变化（将跳过）」）。
+      const summarizeOut = (text) => {
+        const tail = String(text || "").split("--- 汇总 ---")[1] || "";
+        const picked = [];
+        for (const line of tail.split("\n")) {
+          const m = line.match(/^\s+(新增|自动更新|覆盖|跳过|生成 \.new 副本|清理废弃文件): (\d+) 个文件/);
+          if (m && m[2] !== "0") picked.push(`${m[1]} ${m[2]}`);
+        }
+        return picked;
+      };
+
+      // 确认执行：POST 拿 runId 后开始轮询日志，边跑边把新行追加进弹层。
+      // 超时不再是终局——面板拿到的是"还在跑 + 最新输出"，用户可以看着它
+      // 卡在哪一步（wallpaper 项目卡在备份阶段的实录）。
       const confirmUpdate = (dir) => {
-        setUpdater((s) => (s && s.repo === dir) ? { ...s, phase: "running" } : s);
+        setUpdater((s) => (s && s.repo === dir) ? { ...s, phase: "running", out: "", exitCode: null, secs: 0 } : s);
+        // 秒表：状态行只靠它表达“还在动”，短任务基本看不见（秒级即完）。
+        const tickStart = Date.now();
+        const secTimer = setInterval(() => {
+          const secs = Math.floor((Date.now() - tickStart) / 1000);
+          setUpdater((s) => (s && s.repo === dir && s.phase === "running") ? { ...s, secs } : s);
+        }, 1000);
+        // 统一的收尾：停表 + 落终态。三处结束路径都走它，秒表不会漏停。
+        const finish = (patch) => {
+          clearInterval(secTimer);
+          setUpdater((s) => (s && s.repo === dir)
+            ? { ...s, phase: "done", exitCode: patch.exitCode, err: patch.err || s.err, out: patch.out ?? s.out }
+            : s);
+        };
         api.runUpdate(dir)
           .then((r) => {
-            setUpdater((s) => (s && s.repo === dir)
-              ? { ...s, phase: "done", exitCode: r.exitCode ?? -1, out: r.out || "", err: r.err || "" }
-              : s);
-            if (r && r.exitCode === 0) {
-              setUpgradableBy((m) => {
-                const n = { ...m };
-                delete n[dir];
-                return n;
-              });
-              refreshProjects();
+            if (r.error || !r.runId) {
+              // 路由守卫的 400 只带 { error }：原样交给弹层，别让它显示成
+              // 「退出码 -1 / (无输出)」把原因（如「不是 SpecRune 项目」）丢掉。
+              finish({ exitCode: -1, out: "", err: r.error || "启动失败" });
+              return;
             }
+            let offset = 0;
+            const tick = () => {
+              api.get(`/specrune/project/update-status?runId=${encodeURIComponent(r.runId)}&offset=${offset}`)
+                .then((d) => {
+                  if (!d || d.error) throw new Error(d?.error || "轮询失败");
+                  if (d.text) {
+                    offset = d.offset;
+                    // 归一换行：Windows 的 CLI 写 CRLF，而 <pre> 已经按换行
+                    // 断行，多余的 \r 会渲染成行尾空行。offset 用服务端的字节
+                    // 数，所以这里只动展示串、不动游标。
+                    setUpdater((s) => (s && s.repo === dir) ? { ...s, out: (s.out || "") + String(d.text).replace(/\r\n?/g, "\n") } : s);
+                  }
+                  if (d.done) {
+                    finish({ exitCode: d.exitCode ?? -1 });
+                    if (d.exitCode === 0) {
+                      setUpgradableBy((m) => {
+                        const n = { ...m };
+                        delete n[dir];
+                        return n;
+                      });
+                      refreshProjects();
+                    }
+                    return;
+                  }
+                  setTimeout(tick, 400);
+                })
+                .catch((e) => finish({ exitCode: -1, err: String(e?.message || e) }));
+            };
+            setTimeout(tick, 200);
           })
-          .catch((e) => setUpdater((s) => (s && s.repo === dir)
-            ? { ...s, phase: "done", exitCode: -1, out: "", err: String(e?.message || e) }
-            : s));
+          .catch((e) => finish({ exitCode: -1, out: "", err: String(e?.message || e) }));
       };
       // 版本真检（11-05）：fire-and-forget，与 loadTasks 同批；终态缓存命中
       // 或在飞就跳过——meta 每次 refresh 都会重跑本 effect，没有这两道闸
@@ -2858,10 +2950,21 @@ body[data-ds-dark-theme] .sp-cards{
           // 版本徽标（11-05）：短版显示（v0.9.1-rc.1-1-g832a → v0.9.1），
           // 全量与判定语义进 Tooltip。status 来自 dry-run 真检，不是标记比对。
           const ustat = upgradableBy[p.dir];
-          const vshort = p.version ? p.version.replace(/^v?/, "v").split("-")[0] : null;
+          // 可执行 = upgradable（向前升，含纯刷戳）或 downgrade（宿主 CLI 比
+          // 项目旧的真降级）——两者都要能点，只是提示方向不同。downgrade
+          // 方向明说成「强制」：版本戳会朝下走，不靠用户从版本号自己猜。
+          const actionable = ustat?.status === "upgradable" || ustat?.status === "downgrade";
+          const forced = ustat?.status === "downgrade";
+          const vshort = p.version ? p.version.replace(/^v?/, "v") : null;
+          // 版本戳被钉住（devBuild）时点完状态不变：悬停说明白，别让用户
+          // 反复点着找原因。
+          const pinnedTip = ustat?.stampPinned ? "\nCLI 是开发构建，版本戳不会推进——点完状态仍是这里" : "";
           const verTip = !p.version ? "项目无版本戳（旧版安装）"
             : ustat?.status === "checking" ? `版本 ${p.version}\n正在比对项目文件与 CLI 模板…`
-            : ustat?.status === "upgradable" ? `可升级：${ustat.summary}\n当前标记 ${p.version}\n以 dry-run 文件比对为准`
+            : ustat?.status === "upgradable" ? (ustat.stampOnly
+                ? `可更新版本标记：${ustat.summary}\n文件已与模板一致，仅版本戳落后，不会改动任何文件`
+                : `可升级：${ustat.summary}\n当前标记 ${p.version}\n以 dry-run 文件比对为准`) + pinnedTip
+            : ustat?.status === "downgrade" ? `可强制对齐到当前 CLI：${ustat.summary}\n当前标记 ${p.version}\nCLI 比项目记录旧，强制后版本戳朝下走（另有备份）${pinnedTip}`
             : ustat?.status === "latest" ? `已是最新（${p.version}）`
             : ustat?.status === "unknown" ? `版本 ${p.version}\n差异判定不可用：${ustat?.error || "dry-run 输出无法解析"}`
             : `版本 ${p.version}`;
@@ -2882,7 +2985,7 @@ body[data-ds-dark-theme] .sp-cards{
                 tasksBy[p.dir]?.loading ? "…" : `${nBr} 分支 · ${nTask} 任务`),
               // 版本徽标（11-05）：常显；可升级态换强调色提示用户有动作可做。
               (vshort || ustat?.status === "checking") && h(Tooltip, { portal: true, label: verTip, side: "bottom" },
-                h("span", { className: "sp-badge sp-verpill" + (ustat?.status === "upgradable" ? " up" : "") },
+                h("span", { className: "sp-badge sp-verpill" + (actionable ? " up" : "") },
                   ustat?.status === "checking" ? "…" : vshort)),
               // 项目级动作：作用于整个项目，卡头收起时也够得着。
               h("span", { className: "sp-cardacts" },
@@ -2908,12 +3011,13 @@ body[data-ds-dark-theme] .sp-cards{
                     "aria-label": "在 Finder 中打开",
                     onClick: (e) => { e.stopPropagation(); api.open(p.dir, p.dir).catch(() => {}); } },
                     h(IconFolderOpenOutlineRegular, { size: 13 }))),
-                // 升级入口（11-05 二段式）：仅真检判定可升级时出现；点击先
-                // 开预览弹层（dry-run 全文），确认后才执行。
-                ustat?.status === "upgradable" && h(Tooltip, { portal: true, side: "bottom",
-                  label: `预览升级 ${ustat.summary || ""}（先看变更清单，确认后执行）` },
+                // 升级入口（11-05 二段式）：真检判定可执行时出现（向前升与
+                // 降级对齐都算）；点击先开预览弹层，确认后才执行。降级方向
+                // 按钮文案标「强制」，让“会退回旧版本”在点击前就可见。
+                actionable && h(Tooltip, { portal: true, side: "bottom",
+                  label: `${forced ? "强制对齐到 CLI" : "预览升级"} ${ustat.summary || ""}（先看变更清单，确认后执行）` },
                   h("button", { type: "button", className: "sp-cardact sp-upact",
-                    "aria-label": "预览并升级项目文件",
+                    "aria-label": forced ? "强制对齐到 CLI 版本" : "预览并升级项目文件",
                     disabled: updater?.phase === "running" && updater.repo === p.dir,
                     onClick: (e) => { e.stopPropagation(); openUpdater(p); } },
                     h(IconUpgradeOutlineRegular, { size: 13 }))))),
@@ -2995,31 +3099,68 @@ body[data-ds-dark-theme] .sp-cards{
           open: true,
           onClose: () => { if (updater.phase !== "running") setUpdater(null); },
           title: updater.phase === "preview"
-            ? `预览升级「${updater.title}」`
-            : `升级「${updater.title}」`,
+            ? `预览${updater.downgrade ? "强制对齐" : "升级"}「${updater.title}」`
+            : `${updater.downgrade ? "强制对齐" : "升级"}「${updater.title}」`,
           className: "sp-updModal",
         },
           h("div", { className: "sp-updBody" },
             updater.phase === "preview"
               ? h("p", { className: "sp-updState" },
-                  "以下为 dry-run 预览（未做任何改动）——确认后执行升级",
-                  updater.summary ? `：${updater.summary}` : "")
+                  updater.downgrade
+                    ? "当前 CLI 比项目记录旧，本次会把项目强制对齐到 CLI 版本（版本戳朝下走，执行前自动备份）。以下为 dry-run 预览，未做任何改动——确认后执行"
+                    : updater.stampOnly
+                      ? "项目文件已与模板完全一致，本次仅把版本标记更新到 CLI 版本，不会改动任何文件。确认后执行"
+                      : "以下为 dry-run 预览（未做任何改动）——确认后执行升级",
+                  updater.summary ? `：${updater.summary}` : "",
+                  updater.stampPinned ? "。CLI 是开发构建，版本标记不会推进，执行后徽标仍在" : "")
               : updater.phase === "running"
-                ? h("p", { className: "sp-updState" }, "正在执行 specrune update…（含备份与逐文件三向合并，完成后自动显示结果）")
+                // 短任务秒级就完，逐条滚动等于白闪；这里只留一行状态 + 秒数，
+                // 正文默认收起。真卡住时点开「查看输出」能看出停在哪一步。
+                ? h("p", { className: "sp-updState" },
+                    `正在执行 specrune update…（${updater.secs || 0}s）`)
                 : updater.exitCode === 0
-                  ? h("p", { className: "sp-updState ok" },
-                      "升级完成", updater.summary ? `（${updater.summary}）` : "", " · 备份目录见输出")
-                  : h("p", { className: "sp-updState err" },
-                      `升级失败（退出码 ${updater.exitCode}）——输出末尾通常有原因`),
-            h("pre", { className: "sp-updOut" },
+                  ? h(Fragment, null,
+                      h("p", { className: "sp-updState ok" },
+                        updater.downgrade ? "已对齐到 CLI 版本" : "升级完成",
+                        updater.summary ? `（${updater.summary}）` : ""),
+                      h("p", { className: "sp-updState" },
+                        (summarizeOut(updater.out).join(" · ") || "无文件变动"),
+                        // 纯刷版本戳走 CLI 的提前返回（lifecycle.go:356），还没
+                        // 到 CreateBackup，说「备份已建立」是谎报。
+                        updater.stampOnly ? " · 完整日志见「查看输出」" : " · 备份已建立，完整日志见「查看输出」"))
+                  : h(Fragment, null,
+                      h("p", { className: "sp-updState err" },
+                        `${updater.downgrade ? "对齐" : "升级"}失败（退出码 ${updater.exitCode}）`),
+                      h("p", { className: "sp-updState" },
+                        (summarizeOut(updater.out).join(" · ") || ""),
+                        " 原因见「查看输出」末尾")),
+            // 执行中：折叠开关 + 折叠态隐藏正文；结束/预览：始终展开。
+            updater.phase !== "preview" && h("button", {
+              type: "button", className: "sp-updToggle",
+              onClick: () => setUpdater((s) => (s ? { ...s, showLog: !s.showLog } : s)),
+            }, updater.showLog ? "收起输出" : "查看输出"),
+            // 稳定 key + 固定高度：pre 跨 phase 复用同一 DOM 节点，避免
+            // 每次渲染整块重排导致闪屏；高度写死也让滚动条不再反复出现。
+            h("pre", {
+              key: "sp-upd-out",
+              className: "sp-updOut",
+              ref: scrollOutRef,
+              ...(updater.phase !== "preview" && !updater.showLog ? { "data-hidden": "" } : {}),
+            },
               updater.phase === "preview"
                 ? (updater.detail || "(无预览输出——列表加载时的真检已被清理，关闭后重试)")
-                : updater.phase === "running" ? "$ specrune update -y -n --migrate …" : (updater.out || updater.err || "(无输出)")),
+                : updater.phase === "running"
+                  ? ("$ specrune update -y -n --migrate --allow-downgrade\n" + (updater.out || "(等待输出…)"))
+                  // 失败态 stderr 必须在前：CLI 的进度走 stdout、错误走 stderr，
+                  // 先放 stdout 会把真正的原因挤到几千行之后。
+                  : updater.exitCode === 0
+                    ? (updater.out || "(无输出)")
+                    : ([updater.err, updater.out].filter(Boolean).join("\n--- stdout ---\n") || "(无输出)")),
             updater.phase === "preview" && h("div", { className: "sp-updFoot" },
               h(Button, { variant: "outline", size: "sm",
                 onClick: () => setUpdater(null) }, "取消"),
               h(Button, { variant: "primary", size: "sm",
-                onClick: () => confirmUpdate(updater.repo) }, "确认升级")),
+                onClick: () => confirmUpdate(updater.repo) }, updater.downgrade ? "确认对齐" : "确认升级")),
             updater.phase === "done" && h("div", { className: "sp-updFoot" },
               h(Button, { variant: "primary", size: "sm",
                 onClick: () => setUpdater(null) }, "完成")))));
