@@ -33,7 +33,10 @@ func e2eCountSkills(t *testing.T, root string) int {
 	}
 	n := 0
 	for _, e := range entries {
-		if !e.IsDir() {
+		// Claude 额外落点优先用符号链接；Linux 上 e.IsDir() 对链接返回 false，
+		// 必须 Stat 跟随链接后再判断目标是否为目录。
+		info, ierr := os.Stat(filepath.Join(root, e.Name()))
+		if ierr != nil || !info.IsDir() {
 			continue
 		}
 		if _, serr := os.Stat(filepath.Join(root, e.Name(), "SKILL.md")); serr == nil {
