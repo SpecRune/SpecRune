@@ -243,9 +243,9 @@ const roleByChild = new Map();
  * 的 systemPrompt 通道提供（子代理会话继承 profile 组合）。 */
 export const prefixPromptWithRole = (request, role) => {
   const prompt = String(request?.prompt ?? "");
-  const body = readAgentBody(role);
-  if (!body || !request) return request;
-  return { ...request, prompt: `${INJECTION_SENTINEL}\n${body}\n\n---\n\n${prompt}` };
+  const prelude = [roleSkillInstruction(role), readAgentBody(role)].filter(Boolean).join("\n\n");
+  if (!prelude || !request) return request;
+  return { ...request, prompt: `${INJECTION_SENTINEL}\n${prelude}\n\n---\n\n${prompt}` };
 };
 
 export const recordRoleForChild = (childId, role) => {
@@ -347,6 +347,14 @@ function readAgentBody(role) {
   } catch {
     return null;
   }
+}
+
+/** 派发时兜底的角色技能加载指令（req:subagents#subagent-skill-loading）。
+ * research 没有角色技能，返回空串。 */
+function roleSkillInstruction(role) {
+  const skill = role === "implement" ? "specrune-before-dev" : role === "check" ? "specrune-review" : "";
+  if (!skill) return "";
+  return `Before acting, load the \`${skill}\` skill, plus any other skills named in your dispatch prompt. Use your host's skill tool when it has one; otherwise read \`.agents/skills/<name>/SKILL.md\` (project) or \`~/.agents/skills/<name>/SKILL.md\` (global) for each. If any is unavailable, report \`<name> skill unavailable\` and stop.`;
 }
 
 
@@ -538,8 +546,8 @@ export function apply(ctx, config) {
       if (isSubagent) {
         const role = roleByChild.get(String(sessionId || ""));
         if (role) {
-          const body = readAgentBody(role);
-          if (body) rolePrelude = `${INJECTION_SENTINEL}\n${body}\n\n---\n\n`;
+          const prelude = [roleSkillInstruction(role), readAgentBody(role)].filter(Boolean).join("\n\n");
+          if (prelude) rolePrelude = `${INJECTION_SENTINEL}\n${prelude}\n\n---\n\n`;
         }
       }
 

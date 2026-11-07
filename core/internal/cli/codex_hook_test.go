@@ -278,6 +278,34 @@ func TestCodexHookDeliveryMetadata(t *testing.T) {
 	}
 }
 
+func TestCodexSubagentContextCarriesRoleSkill(t *testing.T) {
+	for _, tc := range []struct {
+		role  string
+		skill string
+	}{
+		{"implement", "specrune-before-dev"},
+		{"check", "specrune-review"},
+	} {
+		text := renderCodexCompiledContext(&specrune.CompileResult{Agent: tc.role})
+		if !strings.Contains(text, tc.skill) {
+			t.Errorf("%s 子代理上下文缺技能 %s: %.200s", tc.role, tc.skill, text)
+		}
+		if !strings.Contains(text, "skill unavailable") {
+			t.Errorf("%s 子代理上下文缺技能不可用兜底", tc.role)
+		}
+		if !strings.Contains(text, "named in your dispatch prompt") {
+			t.Errorf("%s 子代理上下文缺主会话技能交接", tc.role)
+		}
+		if !strings.Contains(text, ".agents/skills/") {
+			t.Errorf("%s 子代理上下文缺技能文件兜底路径", tc.role)
+		}
+	}
+	research := renderCodexCompiledContext(&specrune.CompileResult{Agent: "research"})
+	if strings.Contains(research, "specrune-before-dev") || strings.Contains(research, "specrune-review") {
+		t.Errorf("research 不应注入 implement/check 角色技能: %.200s", research)
+	}
+}
+
 func TestCodexHookStaleTaskLabel(t *testing.T) {
 	app, root := newInitApp(t)
 	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {

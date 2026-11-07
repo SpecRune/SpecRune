@@ -1,6 +1,6 @@
 ---
 name: specrune-before-dev
-description: Load task requirements, specs and conventions before coding. Use when implementing or touching code outside a brainstorm.
+description: Load task requirements, specs and conventions before coding. Use in the main session before dispatch, or as the dispatched specrune-implement sub-agent.
 ---
 
 # specrune-before-dev
@@ -10,9 +10,32 @@ description: Load task requirements, specs and conventions before coding. Use wh
 Read the specs before coding so the implementation follows them, not the
 model's habits.
 
+## Who this skill is for
+
+- **Main session** — read the task and specs, state the boundary, then dispatch `specrune-implement`.
+- **Dispatched `specrune-implement` sub-agent** — run the steps below on the task path the parent supplied.
+
+## Sub-agent boundaries
+
+If you are the dispatched `specrune-implement` sub-agent:
+
+- Use the task path from the parent's prompt or curated context. Do not run `task current` to discover the parent task.
+- Do not create, start, finish, or archive tasks; do not commit.
+- Load any additional skills named in your dispatch prompt, not only this role skill.
+- If the curated context is missing or incomplete, report it before editing.
+
+## Dispatch note
+
+The main session may have loaded other skills. They are not inherited
+automatically: name the ones the sub-agent needs in the dispatch prompt (or
+pass `skills` to `specrune_subagent`). The sub-agent loads its role skill and
+those named skills.
+
 ## Steps
 
-1. **Read the task's planning artifacts** (if a task is bound):
+1. **Read the task's planning artifacts** (if a task is bound; a dispatched sub-agent uses the task path from its parent, never `task current`):
+
+   Main session:
 
    ```bash
    specrune task current

@@ -195,3 +195,211 @@ func TestCodexResearchStrictDispatchContract(t *testing.T) {
 		t.Fatalf("brainstorm 安装副本与嵌入源不一致: %v", err)
 	}
 }
+
+// TestSubagentTemplatesLoadRoleSkill 守护五平台 implement / check 模板在行动前
+// 点名加载各自角色技能（req:subagents#subagent-skill-loading）。模板里的
+// "Your context has copies" 只在 curated context 完整时成立；技能必须由子代理
+// 主动加载，不能靠父会话继承。
+func TestSubagentTemplatesLoadRoleSkill(t *testing.T) {
+	roles := []struct {
+		name  string
+		skill string
+		paths []string
+	}{
+		{
+			name:  "implement",
+			skill: "specrune-before-dev",
+			paths: []string{
+				"pi/agents/specrune-implement.md",
+				"opencode/agents/specrune-implement.md",
+				"claude/agents/specrune-implement.md",
+				"dsh/agents/specrune-implement.md",
+				"codex/agents/specrune-implement.toml",
+			},
+		},
+		{
+			name:  "check",
+			skill: "specrune-review",
+			paths: []string{
+				"pi/agents/specrune-check.md",
+				"opencode/agents/specrune-check.md",
+				"claude/agents/specrune-check.md",
+				"dsh/agents/specrune-check.md",
+				"codex/agents/specrune-check.toml",
+			},
+		},
+	}
+	for _, role := range roles {
+		for _, path := range role.paths {
+			body := readPluginFile(t, path)
+			for _, want := range []string{role.skill, ".agents/skills/", "skill unavailable", "named in your dispatch prompt"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("%s 缺 %q——%s 子代理没有主动加载 %s", path, want, role.name, role.skill)
+				}
+			}
+		}
+	}
+}
+
+// TestReviewSkillSupportsCheckSubagent 锁 review 技能的 description 与 check
+// 子代理边界（req:subagents#subagent-skill-loading）。旧描述 "main session only"
+// 会让 check 子代理回避加载。
+func TestReviewSkillSupportsCheckSubagent(t *testing.T) {
+	body := readPluginFile(t, "claude/skills/specrune-review/SKILL.md")
+	desc := ""
+	for line := range strings.SplitSeq(body, "\n") {
+		if strings.HasPrefix(line, "description:") {
+			desc = line
+			break
+		}
+	}
+	if desc == "" {
+		t.Fatal("specrune-review 缺 description——宿主无法发现技能")
+	}
+	if strings.Contains(desc, "main session only") {
+		t.Errorf("specrune-review description 仍排除 check 子代理: %q", desc)
+	}
+	for _, want := range []string{"specrune-check", "sub-agent"} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("specrune-review description 缺 %q，check 子代理不会主动加载: %q", want, desc)
+		}
+	}
+	for _, want := range []string{
+		"## Sub-agent boundaries",
+		"If you are the dispatched `specrune-check` sub-agent",
+		"Do not create, start, finish, or archive tasks; do not commit.",
+		"For design or judgment calls, report the evidence and stop.",
+		"## Dispatch note",
+		"pass `skills` to `specrune_subagent`",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("specrune-review 缺 check 子代理边界 %q", want)
+		}
+	}
+}
+
+// TestBeforeDevSkillSupportsImplementSubagent 锁 before-dev 的 implement
+// 子代理边界，避免子代理用 task current 猜父任务。
+func TestBeforeDevSkillSupportsImplementSubagent(t *testing.T) {
+	body := readPluginFile(t, "claude/skills/specrune-before-dev/SKILL.md")
+	for _, want := range []string{
+		"## Sub-agent boundaries",
+		"If you are the dispatched `specrune-implement` sub-agent",
+		"Do not run `task current` to discover the parent task",
+		"do not commit",
+		"## Dispatch note",
+		"named in your dispatch prompt",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("specrune-before-dev 缺 implement 子代理边界 %q", want)
+		}
+	}
+}
+
+// TestSkillCopiesMatchClaudePlugin 锁嵌入源与 Claude 插件副本逐字节一致；
+// 现有 TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource 只锁 .agents。
+func TestSkillCopiesMatchClaudePlugin(t *testing.T) {
+	for _, name := range []string{"specrune-review", "specrune-before-dev"} {
+		var embedded string
+		for _, s := range assets.Skills() {
+			if s.Name == name && s.Rel == "SKILL.md" {
+				embedded = s.Content
+				break
+			}
+		}
+		if embedded == "" {
+			t.Fatalf("嵌入源缺 %s/SKILL.md", name)
+		}
+		if got := readPluginFile(t, "claude/skills/"+name+"/SKILL.md"); got != embedded {
+			t.Errorf("%s 的 Claude 插件副本与嵌入源不一致", name)
+		}
+	}
+}
+
+// TestSubagentDispatchInjectsRoleSkill 锁派发路径的兜底注入：即使安装模板
+// 落后或被用户改过，Pi/OpenCode/DSH 的派发侧仍带角色技能名与不可用兜底。
+// 断言必须落在调用点——只查指令文案是否存在的话，删掉整行注入仍然全绿
+// （req:backend/testing-guidelines#assertion-choice）。
+// Codex 的对应行为由 TestCodexSubagentContextCarriesRoleSkill 覆盖。
+func TestSubagentDispatchInjectsRoleSkill(t *testing.T) {
+	for _, tc := range []struct {
+		path     string
+		callSite []string
+	}{
+		{
+			path: "pi/src/extension.ts",
+			callSite: []string{
+				"const skillInstruction = roleSkillInstruction(role, normalizeSkillNames(input?.skills));",
+				"`${SKILL_SENTINEL}\\n${skillInstruction}",
+				"dispatchPrompt,\n        description,",
+			},
+		},
+		{
+			path: "opencode/src/plugin.ts",
+			callSite: []string{
+				"ev.system.push({ type: \"text\", text: `${INJECTION_SENTINEL}\\n${SUBAGENT_SKILL_INSTRUCTION}` });",
+			},
+		},
+		{
+			path: "dsh/plugin.js",
+			callSite: []string{
+				"request = prefixPromptWithRole(request, role);",
+				"const prelude = [roleSkillInstruction(role), readAgentBody(role)].filter(Boolean).join(\"\\n\\n\");",
+			},
+		},
+	} {
+		body := readPluginFile(t, tc.path)
+		for _, want := range []string{"specrune-before-dev", "specrune-review", ".agents/skills/", "skill unavailable", "named in your dispatch prompt"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s 缺派发时技能兜底 %q", tc.path, want)
+			}
+		}
+		for _, want := range tc.callSite {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s 缺技能兜底的调用点 %q——指令文案在、注入没接上", tc.path, want)
+			}
+		}
+	}
+}
+
+// TestPiSubagentAcceptsExtraSkills 锁 Pi 派发工具把主会话技能显式交接给子代理
+// （req:injection-chain#subagent-skill-loading）：参数声明、名字校验与进 prompt
+// 的调用点三层都要在，缺任何一层都只是「文档里写了」。
+func TestPiSubagentAcceptsExtraSkills(t *testing.T) {
+	body := readPluginFile(t, "pi/src/extension.ts")
+	for _, want := range []string{
+		"skills?: string[]",
+		"/^[A-Za-z0-9][A-Za-z0-9._-]*$/",
+		"Optional skill names the sub-agent should load",
+		"named in your dispatch prompt",
+		"Pass skills for any main-session skill",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("Pi specrune_subagent 缺额外技能交接 %q", want)
+		}
+	}
+}
+
+// TestAgentInstallCopiesMatchPluginSources 锁仓库内安装副本与插件源一致。
+func TestAgentInstallCopiesMatchPluginSources(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	pairs := [][2]string{
+		{".pi/agents/specrune-implement.md", "pi/agents/specrune-implement.md"},
+		{".pi/agents/specrune-check.md", "pi/agents/specrune-check.md"},
+		{".pi/extensions/specrune/index.ts", "pi/src/extension.ts"},
+		{".opencode/agents/specrune-implement.md", "opencode/agents/specrune-implement.md"},
+		{".opencode/agents/specrune-check.md", "opencode/agents/specrune-check.md"},
+		{".opencode/plugins/specrune.ts", "opencode/src/plugin.ts"},
+		{".codex/agents/specrune_implement.toml", "codex/agents/specrune-implement.toml"},
+		{".codex/agents/specrune_check.toml", "codex/agents/specrune-check.toml"},
+	}
+	for _, pair := range pairs {
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(pair[0])))
+		if err != nil {
+			t.Fatalf("读安装副本 %s 失败: %v", pair[0], err)
+		}
+		if string(raw) != readPluginFile(t, pair[1]) {
+			t.Errorf("%s 与插件源 %s 不一致", pair[0], pair[1])
+		}
+	}
+}

@@ -40,7 +40,9 @@
 
 import { execFile, spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
@@ -85,8 +87,12 @@ const NB_INSTALL_CMD = "pi install npm:pi-subagents";
 // 保持「上下文块可被识别去重」的约定（req:injection-chain#injection-pipeline-hard-constraints）。
 const INJECTION_SENTINEL = "<!-- specrune-hook-injected -->";
 
+// SKILL_SENTINEL 标记派发时注入的角色技能指令（req:subagents#subagent-skill-loading）。
+// 与模板里的技能加载段互补：旧模板或用户自定义模板没有加载指令时，这里兜底。
+const SKILL_SENTINEL = "<!-- specrune-skill-instruction -->";
+
 // SPECRUNE_PLUGIN_DEBUG 打开后，注入的关键节点各打一行到 stderr，格式与
-// `ocplatform/plugin.ts` 逐字对齐。
+// `plugins/opencode/src/plugin.ts` 逐字对齐。
 //
 // 插件跑在宿主进程里，出问题时唯一的观测口就是宿主日志——没有它，「没注入」与
 // 「注入了但内容为空」在外部看来是同一件事。
@@ -110,9 +116,25 @@ const RETRY_COOLDOWN_MS = 30_000;
 const HEADER_END = "\r\n\r\n";
 
 // npm 全局安装的 Windows bin 只有 specrune.cmd，没有 .exe；spawn 不能直接执行
-// .cmd（req:backend/npm-distribution#launcher-contract）。win32 下按
-// SPECRUNE_BIN → specrune.exe → specrune.cmd 解析，.cmd 经 cmd.exe 拉起。
+// .cmd（req:backend/npm-distribution#launcher-contract）。定位顺序见
+// locateSpecruneBinary；任何一档命中 .cmd / .bat 都经 cmd.exe 拉起。
 type BinarySpec = { command: string; viaCmd: boolean };
+
+// npm 平台包映射表是 npm/cli/lib/launcher.js 的 TARGETS 的镜像，那边是唯一出处。
+// 扩展落盘在宿主配置目录、包里不带 npm/cli 模板，运行时只能抄一份；漂移由
+// npm/stage.test.mjs 的平台包名断言与安装器同表兜住。
+const NPM_PLATFORM_PACKAGES: Record<string, string> = {
+  "linux-x64": "specrune-linux-x64",
+  "linux-arm64": "specrune-linux-arm64",
+  "darwin-x64": "specrune-darwin-x64",
+  "darwin-arm64": "specrune-darwin-arm64",
+  "win32-x64": "specrune-windows-x64",
+  "win32-arm64": "specrune-windows-arm64",
+};
+
+// 安装器在落盘前把带引号的占位符替换成本机平台二进制的绝对路径。未被替换时
+// （仍以 __ 开头）说明是从源码直接加载、没经过安装器，继续走下一档。
+const BUNDLED_SPECRUNE = "__SPECRUNE_BUNDLED_BIN__";
 
 // findOnPath 在 PATH 里找一个存在的文件；名字自带扩展名，不做 PATHEXT 展开。
 function findOnPath(name: string): string | undefined {
@@ -129,9 +151,54 @@ function findOnPath(name: string): string | undefined {
   return undefined;
 }
 
+// .cmd / .bat 在 Windows 上不能直接 spawn，必须经 cmd.exe 拉起。安装器通常注入
+// 原生平台二进制，但 SPECRUNE_BIN 也可能被覆盖成 npm 的 shim，所以按扩展名判定，
+// 不能假设某个来源一定是原生可执行文件。
+function isCmdShim(command: string): boolean {
+  return /\.(?:cmd|bat)$/i.test(command);
+}
+
+// findPlatformPackageBinary 沿自身目录向上找 node_modules 里的平台包。
+// 用纯 fs 查找而不是 createRequire：扩展可能被 Pi 以任意路径加载，纯 fs
+// 的向上查找对 npm / pnpm 的 node_modules 布局都成立。
+//
+// 每层查两处：npm 提升后的 <dir>/node_modules/<pkg>，以及 npm 因版本冲突
+// 塞进 <dir>/node_modules/specrune/node_modules/<pkg> 的嵌套副本。
+function findPlatformPackageBinary(): string | undefined {
+  const pkg = NPM_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
+  if (!pkg) return undefined;
+  const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
+  for (let dir = dirname(fileURLToPath(import.meta.url)); ; dir = dirname(dir)) {
+    for (const base of [dir, join(dir, "node_modules", "specrune")]) {
+      const bin = join(base, "node_modules", pkg, "bin", binName);
+      try {
+        if (existsSync(bin) && statSync(bin).isFile()) return bin;
+      } catch {
+        // 单个坏目录项不该让整条查找失败。
+      }
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+  }
+}
+
+// 定位 specrune 可执行文件。顺序：SPECRUNE_BIN（开发期覆盖）→ 安装器注入的随包
+// 平台二进制 → npm 平台包向上查找 → PATH。
+//
+// viaCmd 只由扩展名决定：注入档与 npm 档通常是原生平台二进制，但 SPECRUNE_BIN
+// 或安装时的覆盖可能指向 .cmd shim，漏判会让 Windows 上的 spawn 直接 EINVAL。
+// win32 的 PATH 回退才需要依次找 specrune.exe、specrune.cmd，都没有时回退
+// specrune.exe 让 spawn 报 ENOENT（保留旧失败形态）。
 function locateSpecruneBinary(): BinarySpec {
   const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
-  if (fromEnv) return { command: fromEnv, viaCmd: /\.(?:cmd|bat)$/i.test(fromEnv) };
+  if (fromEnv) return { command: fromEnv, viaCmd: isCmdShim(fromEnv) };
+  // 注入路径可能因用户后来删掉依赖而失效；存在性检查让这种情况自然落到下一档，
+  // 而不是每轮 spawn 一个不存在的文件。
+  if (BUNDLED_SPECRUNE && !BUNDLED_SPECRUNE.startsWith("__") && existsSync(BUNDLED_SPECRUNE)) {
+    return { command: BUNDLED_SPECRUNE, viaCmd: isCmdShim(BUNDLED_SPECRUNE) };
+  }
+  const viaNpm = findPlatformPackageBinary();
+  if (viaNpm) return { command: viaNpm, viaCmd: false };
   if (process.platform !== "win32") return { command: "specrune", viaCmd: false };
   const exe = findOnPath("specrune.exe");
   if (exe) return { command: exe, viaCmd: false };
@@ -313,7 +380,7 @@ class HookBridge {
         }
         // 一次成功往返清零连续失败计数（req:architecture#bridge-degradation-contract）。缺了它，偶发超时会在长会话里
         // 攒满三次、把一条基本健康的桥打进 30 秒冷却，而告警写的是「连续 3 次」
-        // ——与事实相反（对齐 ocplatform/plugin.ts 的同名调用）。
+        // ——与事实相反（对齐 plugins/opencode/src/plugin.ts 的同名调用）。
         this.noteSuccess();
         finish({ ok: true, value: frame as unknown as T });
       });
@@ -346,7 +413,7 @@ class HookBridge {
   // 「规范好像没生效」，没人知道原因。
   //
   // 告警措辞必须覆盖两类失败：spawn 失败（桥起不来）与超时（桥起来了但不回话）。只写
-  // 「无法启动」的话，超时熔断会打出一条与真实故障相反的日志（同 ocplatform/plugin.ts）。
+  // 「无法启动」的话，超时熔断会打出一条与真实故障相反的日志（同 plugins/opencode/src/plugin.ts）。
   private noteFailure(): void {
     this.failures += 1;
     if (this.failures < MAX_SPAWN_FAILURES) return;
@@ -911,6 +978,7 @@ interface SubagentInput {
   prompt?: string;
   task?: string;
   timeout?: number;
+  skills?: string[];
 }
 
 interface PiApi {
@@ -971,6 +1039,17 @@ function isSpecruneProject(root: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * 项目级禁用判定，与 Go 侧 specrune.ProjectDisabled 同判据：
+ * 没有 `.specrune/`（非项目）或根目录存在 `.specrune-disabled`（显式禁用）。
+ *
+ * 标记只关闭自动注入与扩展 hook；显式 CLI 命令不受影响。
+ */
+function projectDisabled(root: string): boolean {
+  if (!isSpecruneProject(root)) return true;
+  return existsSync(join(root, ".specrune-disabled"));
 }
 
 // ── 会话标识 ──────────────────────────────────────────────────────────
@@ -1105,10 +1184,48 @@ function roleOf(agent: string): string | null {
   return AGENT_ROLES[agent] || null;
 }
 
-/** 只有 `.pi/agents/<name>.md` 存在的名字才是工作流代理。 */
+// normalizeSkillNames 只收技能名，不接受路径；去重并封顶，防止把任意文本
+// 拼进派发指令。技能名与 Agent Skills 的 name 字段同字符集。
+function normalizeSkillNames(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const v of raw) {
+    const s = String(v ?? "").trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s) || out.includes(s)) continue;
+    out.push(s);
+  }
+  return out.slice(0, 20);
+}
+
+// roleSkillInstruction 返回派发时兜底注入的角色技能指令
+// （req:injection-chain#subagent-skill-loading）。额外技能来自父代理显式交接，
+// 不能从宿主读取「主会话已加载技能列表」。research 没有角色技能，但仍可带额外技能。
+function roleSkillInstruction(role: string | null, extraSkills: string[] = []): string {
+  const roleSkill =
+    role === "implement" ? "specrune-before-dev" : role === "check" ? "specrune-review" : "";
+  const skills = [roleSkill, ...extraSkills].filter(Boolean);
+  if (skills.length === 0) return "";
+  const list = skills.map((s) => `\`${s}\``).join(", ");
+  return `Before acting, load these skills: ${list}. Also load any other skills named in your dispatch prompt. Use your host's skill tool when it has one; otherwise read \`.agents/skills/<name>/SKILL.md\` (project) or \`~/.agents/skills/<name>/SKILL.md\` (global) for each. If any is unavailable, report \`<name> skill unavailable\` and stop.`;
+}
+
+/** Pi 的全局 agent 目录：项目级未装代理时，全局插件靠它找到定义。 */
+function globalAgentDir(): string {
+  return (process.env.PI_CODING_AGENT_DIR || "").trim() || join(homedir(), ".pi", "agent");
+}
+
+/**
+ * 工作流代理的定义位置：项目内 `.pi/agents` 优先，全局安装回退到
+ * `~/.pi/agent/agents`（或 `PI_CODING_AGENT_DIR` 覆盖的目录）。
+ *
+ * 默认安装是全局的：只查项目目录会让 `specrune_subagent` 在干净项目里
+ * 直接报「No agent definition found」。
+ */
 function hasDefinition(root: string, agent: string): boolean {
   try {
-    return existsSync(join(root, ".pi", "agents", `${agent}.md`));
+    return [join(root, ".pi", "agents"), join(globalAgentDir(), "agents")].some((dir) =>
+      existsSync(join(dir, `${agent}.md`)),
+    );
   } catch {
     return false;
   }
@@ -1152,7 +1269,7 @@ async function fetchContext(root: string, key: string, mode: string): Promise<st
  * 取本轮用户 prompt —— `prompt_injection.skip_keyword` 逃生口的数据来源。
  *
  * 取值来源是 `before_agent_start` 事件载荷自带的 `prompt` 字段，与 OpenCode 侧
- * 另开 `session/prompt` 钩子缓存 `lastPrompt`（`ocplatform/plugin.ts` 的
+ * 另开 `session/prompt` 钩子缓存 `lastPrompt`（`plugins/opencode/src/plugin.ts` 的
  * `stashPrompt`）不同：那边注入发生在 `session/context` 钩子里、而 prompt 由另一个
  * 事件送达，两处不同源才需要缓存；Pi 的逐轮注入就发生在带 prompt 的这个事件内，
  * 当场取当场用，少一份状态也少一份上限。
@@ -1344,6 +1461,11 @@ async function dispatchSubagent(
 // ── 扩展主体 ──────────────────────────────────────────────────────────
 
 export default function specruneExtension(pi: PiApi): void {
+  // 项目级禁用：没有 .specrune/ 或根目录存在 .specrune-disabled 时完全不注册
+  // 任何 SpecRune hook/工具。入口阶段拿不到会话 ctx，按进程启动目录解析根；
+  // 会话内的 hook 仍会按自己的 cwd 复查，覆盖会话中途新增标记的情况。
+  if (projectDisabled(resolveRoot())) return;
+
   // 递归闸门的运行时标记：工厂注册发生在拿到会话身份之前（Pi 的扩展
   // API 在工厂阶段不给 ctx），所以工具先注册、session_start 判定后撤销。
   // 缺省 false＝闸门开：session_start 不触发（极少数宿主）时按主会话
@@ -1370,7 +1492,7 @@ export default function specruneExtension(pi: PiApi): void {
       return undefined;
     }
     const root = resolveRoot(ctx);
-    if (!isSpecruneProject(root)) return undefined;
+    if (projectDisabled(root)) return undefined;
     ctx?.ui?.notify?.(
       "SpecRune project context is available. Use specrune_subagent to dispatch implement / check / research agents.",
       "info",
@@ -1399,7 +1521,7 @@ export default function specruneExtension(pi: PiApi): void {
   pi.on?.("before_agent_start", async (event, ctx) => {
     if (childSession) return undefined;
     const root = resolveRoot(ctx);
-    if (!isSpecruneProject(root)) return undefined;
+    if (projectDisabled(root)) return undefined;
 
     const key = getKey(event, ctx);
     const scoped = scopedKey(key, root);
@@ -1541,6 +1663,7 @@ export default function specruneExtension(pi: PiApi): void {
       "Split an oversized investigation into smaller questions, one specrune-research dispatch each; they may run in parallel.",
       "Before each specrune-research dispatch, run specrune dispatch <slug> to record the handed-in inputs as a dispatch slip (.dispatch/<slug>.json) — the ledger the report's evidence card answers to.",
       "The sub-agent already receives the task's curated spec and research context; do not paste file contents into the prompt.",
+      "Pass skills for any main-session skill the sub-agent needs; the role skill is injected automatically.",
     ],
     parameters: {
       type: "object",
@@ -1563,6 +1686,12 @@ export default function specruneExtension(pi: PiApi): void {
           type: "number",
           description:
             "Optional timeout in milliseconds. On expiry the sub-agent is aborted and the result is marked as a timeout.",
+        },
+        skills: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Optional skill names the sub-agent should load in addition to its role skill (for example, a skill the main session loaded).",
         },
       },
       required: ["agent", "prompt"],
@@ -1589,7 +1718,8 @@ export default function specruneExtension(pi: PiApi): void {
         return textResult(
           `No agent definition found for ${agent}.\n` +
             `Expected: ${join(root, ".pi", "agents", `${agent}.md`)}\n` +
-            "Run `specrune init --platform pi` to restore the standard agents.",
+            `      or: ${join(globalAgentDir(), "agents", `${agent}.md`)}\n` +
+            "Run `npm i -g specrune-pi && specrune-pi install` to restore the standard agents.",
         );
       }
 
@@ -1662,11 +1792,15 @@ export default function specruneExtension(pi: PiApi): void {
         content: [{ type: "text", text: `Dispatching ${agent}…` }],
       });
       const timeoutMs = Number(input?.timeout || 0);
+      const skillInstruction = roleSkillInstruction(role, normalizeSkillNames(input?.skills));
+      const dispatchPrompt = skillInstruction
+        ? `${SKILL_SENTINEL}\n${skillInstruction}\n\n${INJECTION_SENTINEL}\n${context}\n\n---\n\n${prompt}`
+        : `${INJECTION_SENTINEL}\n${context}\n\n---\n\n${prompt}`;
       const outcome = await dispatchSubagent(
         pi,
         resolution.transport,
         agent,
-        `${INJECTION_SENTINEL}\n${context}\n\n---\n\n${prompt}`,
+        dispatchPrompt,
         description,
         timeoutMs,
         signal,

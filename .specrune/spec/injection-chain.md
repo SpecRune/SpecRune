@@ -102,7 +102,57 @@ specrune_subagent（扩展）
 - **research 触发契约**：research 角色满足任一量化触发线即应派发——① 调查预计要读 ≥5 个文件，或需要重建一个大子系统/历史模块的脉络；② 答案在仓库外（依赖行为、外部 API、协议文档）且结论会影响需求；③ 调查的阅读量本身会挤占主会话上下文，即结论写下来之后细节不再需要的那类阅读。本条款是三处消费文案的权威依据：workflow 模板 req:scope#why-rewrite-not-fork（`DefaultWorkflowMD()`）、brainstorm skill 的 planning flow、扩展 `specrune_subagent` 的 promptGuidelines——措辞可因载体不同，语义必须一致。research 只描述现状、不做建议；产物是**平铺的报告 `.md`**（每个主题一个 `<slug>.md`）落任务 `research/` 目录，不建子目录、不把引用到的源码复制进任务目录——参考一律用证据卡 `sources[].path`（`file:line`）+ `revision` 经 `git show <rev>:<path>` 重放，报告再经 manifest 引用进入后续阶段。
 - **派发参数做类型化校验**，非工作流角色直接拒绝并给出可操作提示；工具约束与角色定义经 `.pi/agents/specrune-*.md` frontmatter 声明（字段收敛为三家交集的扁平标量，req:subagents#transport-agent-definition），由所探测运输层的扩展按 type 名原生加载，本仓库不重复维护一份角色定义。
 - **不用 `inheritContext`**：子代理的上下文由 curated context 显式给定，继承父对话会引入噪音且绕过清单机制；也不用 GG 服务独占席位性质的 `registerWorkspaceProvider`（全局唯一席位，不应被工作流占用）。
+- **技能加载兜底**：子代理不继承父上下文，模板可能落后于工具版本；派发路径在 curated context 前注入角色技能加载指令（req:subagents#subagent-skill-loading）。模板负责常规路径，派发侧负责旧模板/自定义模板的兜底。
 - **运输层多扩展兼容（2026-09-30 裁决，req:subagents#subagent-transport-compat）**：pi 生态存在多种互不兼容的 subagent 扩展，运输层不再绑定单一包——`SubagentTransport` 接口 + GG/NB 双完整适配器，探测顺序 GG 服务符号 → NB ping/ready，Lite 与裸装报错引导，不做内建兜底运输。接缝字面量契约（服务符号、RPC 通道名、事件名单复数前缀、终态词表）钉在 req:subagents#subagent-transport-compat。
+
+## 子代理技能加载 {#subagent-skill-loading}
+
+### 背景与裁决 {#subagent-skill-background}
+
+子代理不继承主会话对话历史，任务上下文由 curated context 显式给定
+（req:injection-chain#subagent-dispatch）。模板里的 "Your context has copies"
+只在清单完整时成立；`specrune-before-dev` / `specrune-review` 含模板没有完整
+复制的约束。`specrune-review` 旧 description 的 "main session only" 会让
+check 子代理回避加载。裁决：implement / check 子代理在行动前主动加载各自角色
+技能；技能正文同时服务主会话与子代理，子代理边界写进技能。
+
+### 契约 {#subagent-skill-load-contract}
+
+- implement 模板必须点名 `specrune-before-dev`；check 模板必须点名
+  `specrune-review`。加载发生在读代码/审查之前。
+- 宿主有 skill 工具时优先使用；没有时直接读 `<skills-root>/<name>/SKILL.md`
+  （项目 `.agents/skills/`，全局 `~/.agents/skills/`）。两者都不可用 →
+  报告 `<name> skill unavailable` 并停止，不得凭记忆继续。
+- 主会话加载的其它技能，如需在子代理侧生效，由主会话在派发 prompt 中点名
+  （Pi 也可用 `specrune_subagent` 的 `skills` 参数显式传递）；子代理加载角色
+  技能后继续加载这些点名技能，任一不可用即报告并停止。宿主不暴露「主会话
+  已加载技能列表」是已知边界，父代理必须显式交接。
+- `specrune-review` 的 description 不得排除 check 子代理。正文必须有 check
+  子代理边界：任务路径来自父代理或 curated context；不建/不切/不结任务、
+  不 commit、不改 spec（报 drift）；机械/局部问题在角色允许编辑时就地修，
+  design/judgment 停下报告；上下文缺失先报告。
+- `specrune-before-dev` 正文必须有 implement 子代理边界：任务路径来自父代理
+  或 curated context，不靠 `task current` 推断；不建/不切/不结任务、
+  不 commit；上下文缺失先报告。
+- 五平台（Pi / OpenCode / Claude Code / Codex / DSH）同义；文案可因载体不同，
+  角色名与技能名必须一致。
+- 派发路径另有兜底：Pi `specrune_subagent`、Codex `SubagentStart`、DSH 角色
+  prompt / system prelude、OpenCode 子代理 system 段在派发或首轮注入同一技能名
+  与不可用停止指令。旧模板或用户自定义模板不会让约束静默消失。Claude Code
+  没有 SubagentStart hook，模板是它的唯一落点。
+
+### 守护机制 {#subagent-skill-guard}
+
+- `agents_consistency_test.go` 锁五平台 implement / check 模板都含技能名、
+  `.agents/skills/` 文件兜底与 `skill unavailable` 停止指令；任一平台漏掉即红。
+- `agents_consistency_test.go` 与 `codex_hook_test.go` 锁派发路径的兜底注入
+  （Pi / OpenCode / DSH 源码、Codex 渲染结果），并锁 `skills` 参数/点名技能
+  的交接文案。
+- 技能三处副本（embedded / `.agents` / Claude plugin）逐字节一致；
+  `specrune-review` description 不含 `main session only`。
+- 现有 `TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource` 继续锁
+  embedded 与 `.agents`；新增断言覆盖 Claude plugin 副本与 agent 模板
+  源/安装副本。
 
 ---
 

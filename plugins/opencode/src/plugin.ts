@@ -455,6 +455,13 @@ function stashPrompt(sessionID: string, text: string | undefined): void {
 // 存在性判定互相干扰（同 workflow.go）。
 const INJECTION_SENTINEL = "<!-- specrune-hook-injected -->";
 
+// SUBAGENT_SKILL_INSTRUCTION 是子代理会话的兜底技能加载指令
+// （req:subagents#subagent-skill-loading）。OpenCode 没有派发钩子，子代理由宿主
+// Task 工具创建；这里在子代理的 system 段补一条，旧模板或用户自定义模板也能生效。
+// 主会话不会看到它（parentID 判定为子代理才注入）。
+const SUBAGENT_SKILL_INSTRUCTION =
+  "Before acting, load your SpecRune role skill: `specrune-before-dev` for the implement role, `specrune-review` for the check role. Also load any skills named in your dispatch prompt. Use your host's skill tool when it has one; otherwise read `.agents/skills/<name>/SKILL.md` (project) or `~/.agents/skills/<name>/SKILL.md` (global) for each. If any is unavailable, report `<name> skill unavailable` and stop. Research may ignore the role-skill sentence.";
+
 // 易变段**不做**逐轮去重，且这是刻意的——不要照抄 pi 侧的 `lastTurn`。
 //
 // 两个宿主的持久化语义相反，所以同一段代码在一侧是优化、在另一侧是信息丢失：
@@ -612,6 +619,12 @@ async function injectContext(
   }
   try {
     const params = { repoRoot, contextKey: `opencode_${ev.sessionID}`, platform: "opencode" };
+    // 子代理判定提前：parentID 是权威事实，稳定段和 workflow.state 都要用。
+    // ev.agent 只作 debug 观测，不参与判定（名单会漂移）。
+    const isSub = await resolveSubagent(sessionApi, ev.sessionID);
+    if (isSub) {
+      debug(`子代理判定成立（parentID 非空）session=${ev.sessionID} agent=${ev.agent ?? "-"}`);
+    }
     // 一次 session.context(mode=split) 拿两段，不分两次调：BuildSessionContext 每次都要跑
     // git（status / for-each-ref / log），两次调用等于把 git 成本翻倍，而 per-call 之后没有
     // 进程内缓存可省（req:architecture#bridge-no-cache）。
@@ -641,18 +654,17 @@ async function injectContext(
         // 「没打这行日志」与「注入了但内容为空」在外部看来是同一件事。
         debug(`跳过 STABLE：${split.reason}${split.reason === "error" ? `（${split.message ?? ""}）` : ""}`);
       }
+      if (isSub) {
+        ev.system.push({ type: "text", text: `${INJECTION_SENTINEL}\n${SUBAGENT_SKILL_INSTRUCTION}` });
+        debug(`注入子代理技能兜底 ${Buffer.byteLength(SUBAGENT_SKILL_INSTRUCTION, "utf8")} 字节`);
+      }
     }
 
     // ② 易变段 + workflow-state 面包屑 → messages。易变内容禁入 system
     //    （req:injection-chain#injection-pipeline-hard-constraints）；messages 的改动只影响当次模型调用，不进持久历史。
     //    无活跃任务时 workflow.state 仍会回 no_task 引导块（req:injection-runtime#opencode-rpc-injection）。
     if (Array.isArray(ev.messages)) {
-      // 子代理判定（req:injection-runtime#workflow-state-decision）：parentID 非空 ⇒ 子代理，只服务
-      // workflow.state 的 role 传参。ev.agent 只作 debug 观测不参与判定（名单会漂移）。
-      const isSub = await resolveSubagent(sessionApi, ev.sessionID);
-      if (isSub) {
-        debug(`子代理判定成立（parentID 非空）session=${ev.sessionID} agent=${ev.agent ?? "-"}`);
-      }
+      // 子代理判定已在稳定段前完成；这里只消费 isSub 传 workflow.state 的 role。
       const wf = await client.call<WorkflowStateResult>("workflow.state", {
         ...params,
         // role 只在判定成立时出现：缺省（主会话 / 判定失败降级）= 逐字节现行为。
