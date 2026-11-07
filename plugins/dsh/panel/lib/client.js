@@ -86,8 +86,8 @@ window.__ModuleLoader__.load({
       wtSetBase: (repo, branch, base) => api.post(`/specrune/worktrees/base?repo=${encodeURIComponent(repo)}&branch=${encodeURIComponent(branch)}&base=${encodeURIComponent(base)}`),
       // 版本升级（11-05）：真检走 dry-run（文件内容 vs 当前 CLI 模板，不经
       // .version 标记——标记滞后会产生幽灵提示）；执行用 -y -n --migrate
-      // （非交互 + 冲突另存 .new + 应用改名迁移——破坏性版本缺 --migrate
-      // 时 update 直接退出 1）。
+      // （非交互 + 冲突另存 .new + 旧版 CLI 兼容旗标——新版默认执行迁移，
+      // 旧版缺 --migrate 时 update 直接退出 1）。
       updateCheck: (repo) => api.get(`/specrune/project/update-check?repo=${encodeURIComponent(repo)}`),
       runUpdate: (repo) => api.post(`/specrune/project/update?repo=${encodeURIComponent(repo)}`),
     };
