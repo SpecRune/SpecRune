@@ -9,8 +9,8 @@ import (
 	"specrune/internal/specrune"
 )
 
-// init 在 P5 之后只建核心：`.specrune/` 与 `.agents/skills`。平台适配已迁到
-// plugins/，init 不再识别任何平台旗标，也不弹平台勾选。
+// init 在 P5 之后只建核心 `.specrune/`；技能安装已移到 `specrune skills`，
+// 平台适配已迁到 plugins/。
 
 func newInitApp(t *testing.T) (*App, string) {
 	t.Helper()
@@ -31,15 +31,83 @@ func TestInitCreatesCoreOnly(t *testing.T) {
 		t.Fatalf("退出码 = %d：\nstdout=%s\nstderr=%s", code,
 			app.Stdout.(*strings.Builder).String(), app.Stderr.(*strings.Builder).String())
 	}
-	for _, rel := range []string{".specrune/workflow.md", ".agents/skills"} {
-		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
-			t.Fatalf("init 应建立 %s: %v", rel, err)
-		}
+	if _, err := os.Stat(filepath.Join(root, ".specrune", "workflow.md")); err != nil {
+		t.Fatalf("init 应建立 .specrune/workflow.md: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".agents")); !os.IsNotExist(err) {
+		t.Errorf("init 不应再安装技能（.agents 应不存在）")
 	}
 	for _, dir := range []string{".pi", ".opencode", ".claude", ".codex", ".dsh"} {
 		if _, err := os.Stat(filepath.Join(root, dir)); !os.IsNotExist(err) {
 			t.Errorf("init 不应再写平台目录 %s", dir)
 		}
+	}
+}
+
+// TestInitNotesLegacyProjectSkills：旧版 init 装过项目技能时，init 不删除它们，
+// 但必须提示迁移入口（新模型里技能安装只有一个决策点）。
+func TestInitNotesLegacyProjectSkills(t *testing.T) {
+	app, root := newInitApp(t)
+	legacy := filepath.Join(root, ".agents", "skills", "specrune-next")
+	if err := os.MkdirAll(legacy, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacy, "SKILL.md"), []byte("legacy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := app.Run([]string{"init"}); code != 0 {
+		t.Fatalf("退出码 = %d：\nstdout=%s\nstderr=%s", code,
+			app.Stdout.(*strings.Builder).String(), app.Stderr.(*strings.Builder).String())
+	}
+	errOut := app.Stderr.(*strings.Builder).String()
+	if !strings.Contains(errOut, "skills migrate") {
+		t.Fatalf("旧项目技能应提示迁移命令，stderr:\n%s", errOut)
+	}
+	if _, err := os.Stat(filepath.Join(legacy, "SKILL.md")); err != nil {
+		t.Fatal("init 不得删除旧项目技能")
+	}
+}
+
+// TestInitSurvivesCorruptSkillsManifest：清单存在但读不懂时不能把 nil 当清单
+// 解引用；init 仍应成功，并给出可行动的提示。
+func TestInitSurvivesCorruptSkillsManifest(t *testing.T) {
+	app, root := newInitApp(t)
+	path := specrune.ProjectSkillsManifestPath(root)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := app.Run([]string{"init"}); code != 0 {
+		t.Fatalf("退出码 = %d：\nstdout=%s\nstderr=%s", code,
+			app.Stdout.(*strings.Builder).String(), app.Stderr.(*strings.Builder).String())
+	}
+	if !strings.Contains(app.Stderr.(*strings.Builder).String(), "项目技能清单无法读取") {
+		t.Fatalf("应提示技能清单无法读取，stderr:\n%s", app.Stderr.(*strings.Builder).String())
+	}
+}
+
+// TestInitWarnsWhenProjectDisabledMarkerExists：init 初始化后项目仍处于禁用
+// 状态时必须明确提示「删除标记才激活」，且不擅自删除用户的标记文件。
+func TestInitWarnsWhenProjectDisabledMarkerExists(t *testing.T) {
+	app, root := newInitApp(t)
+	marker := filepath.Join(root, specrune.FileProjectDisabled)
+	if err := os.WriteFile(marker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := app.Run([]string{"init"}); code != 0 {
+		t.Fatalf("退出码 = %d：\nstdout=%s\nstderr=%s", code,
+			app.Stdout.(*strings.Builder).String(), app.Stderr.(*strings.Builder).String())
+	}
+	errOut := app.Stderr.(*strings.Builder).String()
+	for _, want := range []string{"仍处于禁用状态", specrune.FileProjectDisabled, "删除"} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("init 提示应含 %q，stderr:\n%s", want, errOut)
+		}
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("init 不得擅自删除禁用标记")
 	}
 }
 

@@ -1036,6 +1036,17 @@ function isSpecruneProject(root: string): boolean {
   }
 }
 
+/**
+ * 项目级禁用判定，与 Go 侧 specrune.ProjectDisabled 同判据：
+ * 没有 `.specrune/`（非项目）或根目录存在 `.specrune-disabled`（显式禁用）。
+ *
+ * 标记只关闭自动注入与扩展 hook；显式 CLI 命令不受影响。
+ */
+function projectDisabled(root: string): boolean {
+  if (!isSpecruneProject(root)) return true;
+  return existsSync(join(root, ".specrune-disabled"));
+}
+
 // ── 会话标识 ──────────────────────────────────────────────────────────
 
 const KEY_FIELDS = [
@@ -1420,6 +1431,11 @@ async function dispatchSubagent(
 // ── 扩展主体 ──────────────────────────────────────────────────────────
 
 export default function specruneExtension(pi: PiApi): void {
+  // 项目级禁用：没有 .specrune/ 或根目录存在 .specrune-disabled 时完全不注册
+  // 任何 SpecRune hook/工具。入口阶段拿不到会话 ctx，按进程启动目录解析根；
+  // 会话内的 hook 仍会按自己的 cwd 复查，覆盖会话中途新增标记的情况。
+  if (projectDisabled(resolveRoot())) return;
+
   // 递归闸门的运行时标记：工厂注册发生在拿到会话身份之前（Pi 的扩展
   // API 在工厂阶段不给 ctx），所以工具先注册、session_start 判定后撤销。
   // 缺省 false＝闸门开：session_start 不触发（极少数宿主）时按主会话
@@ -1446,7 +1462,7 @@ export default function specruneExtension(pi: PiApi): void {
       return undefined;
     }
     const root = resolveRoot(ctx);
-    if (!isSpecruneProject(root)) return undefined;
+    if (projectDisabled(root)) return undefined;
     ctx?.ui?.notify?.(
       "SpecRune project context is available. Use specrune_subagent to dispatch implement / check / research agents.",
       "info",
@@ -1475,7 +1491,7 @@ export default function specruneExtension(pi: PiApi): void {
   pi.on?.("before_agent_start", async (event, ctx) => {
     if (childSession) return undefined;
     const root = resolveRoot(ctx);
-    if (!isSpecruneProject(root)) return undefined;
+    if (projectDisabled(root)) return undefined;
 
     const key = getKey(event, ctx);
     const scoped = scopedKey(key, root);

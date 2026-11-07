@@ -12,6 +12,7 @@ import (
 
 func newDoctorRepo(t *testing.T) string {
 	t.Helper()
+	isolateDoctorHome(t)
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, DirWorkflow, DirTasks, "t-doc"), 0o700); err != nil {
 		t.Fatalf("建任务目录失败: %v", err)
@@ -292,5 +293,46 @@ func TestParseEvidenceCard(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestDoctorReportsProjectDisabled 覆盖项目级禁用的 doctor 输出：
+// 缺 .specrune/ 与标记文件都报告 disabled 状态与原因，且不算错误。
+func TestDoctorReportsProjectDisabled(t *testing.T) {
+	root := t.TempDir()
+	res, err := Doctor(root, false)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if !res.Disabled || !strings.Contains(res.DisabledReason, DirWorkflow) {
+		t.Fatalf("缺 .specrune/ 应报告禁用与原因，got disabled=%v reason=%q", res.Disabled, res.DisabledReason)
+	}
+	if !res.OK() {
+		t.Fatalf("禁用不是错误，errors=%v", res.Errors)
+	}
+
+	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, err = Doctor(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Disabled {
+		t.Fatalf("已初始化且无标记时不应禁用: %q", res.DisabledReason)
+	}
+
+	if err := os.WriteFile(filepath.Join(root, FileProjectDisabled), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err = Doctor(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Disabled || !strings.Contains(res.DisabledReason, FileProjectDisabled) {
+		t.Fatalf("标记文件应报告禁用与原因，got disabled=%v reason=%q", res.Disabled, res.DisabledReason)
+	}
+	if !res.OK() {
+		t.Fatalf("禁用不是错误，errors=%v", res.Errors)
 	}
 }

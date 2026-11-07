@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -80,8 +78,9 @@ func (a *App) cmdCodexHook(args []string) error {
 		return nil
 	}
 	root := specrune.FindRepoRoot(a.Cwd)
-	info, err := os.Stat(filepath.Join(root, specrune.DirWorkflow))
-	if err != nil || !info.IsDir() {
+	// 非项目与 .specrune-disabled 显式禁用都静默返回：hook 不该在
+	// 「这个项目不用 SpecRune」时向宿主写任何诊断。
+	if specrune.ProjectDisabled(root) {
 		return nil
 	}
 	key := specrune.ResolveContextKeyFull(specrune.ResolveOptions{

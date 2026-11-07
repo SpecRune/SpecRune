@@ -8,6 +8,7 @@
 // 明确不写全局 `~/.codex/config.toml`。因此没有 `--scope global`，也不推断
 // Codex 的 hooks 信任状态——那只能由用户在 `/hooks` 里审阅。
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -20,10 +21,12 @@ import {
   renameSync,
   rmdirSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -61,28 +64,31 @@ export const STATE_REL = ".specrune/.state/plugins/codex.json";
 const USAGE = `specrune-codex — 把 SpecRune 的 Codex 适配装进项目
 
 用法:
-  specrune-codex install   [--scope project] [--dir <项目根>] [--dry-run] [--force]
-  specrune-codex uninstall [--scope project] [--dir <项目根>] [--dry-run] [--force]
-  specrune-codex status    [--scope project] [--dir <项目根>] [--json]
+  specrune-codex install   [--scope project|global] [--dir <项目根>] [--dry-run] [--force]
+  specrune-codex uninstall [--scope project|global] [--dir <项目根>] [--dry-run] [--force]
+  specrune-codex status    [--scope project|global] [--dir <项目根>] [--json]
 
 选项:
-  --scope project         只支持项目级（默认即 project）；不写全局 Codex 配置
+  --scope project|global  只支持项目级：显式传 global 会纠正为 project 并提示
   --dir <路径>            项目根（默认当前目录）
   --dry-run               只打印计划，不写盘、不改状态文件
-  --force                 install 覆盖已修改的 agents；uninstall 连改过的文件一起删
+  --force                 install 覆盖已修改的 agents，并在检测到全局 ~/.codex 痕迹时继续；
+                          uninstall 连改过的文件一起删
   --json                  status 以机器可读 JSON 输出
   -h, --help              显示本帮助
 
 安装内容:
   <项目根>/.codex/agents/specrune-*.toml   implement / check / research 子代理
   <项目根>/.codex/hooks.json               只增删本工具的 hook 组
-  <项目根>/.codex/specrune/bin/specrune    插件自带的平台二进制（有依赖时）
 
 hooks.json 是混合所有权文件：用户自己的分组、事件与顶层键原样保留；只替换
-本工具的条目（裸命令，或 .codex/specrune/bin/ 下的绝对路径 + codex-hook）。
-有自带二进制时命令写为 "<项目根>/.codex/specrune/bin/specrune" codex-hook；
-找不到二进制时保留裸 "specrune codex-hook" 并回退 PATH。非法 JSON 或结构不可控
-时不动并告警。状态写在 <项目根>/.specrune/.state/plugins/codex.json。
+本工具的条目（裸命令，或旧版 .codex/specrune/bin/ 下的绝对路径 + codex-hook）。
+project 模式不复制 CLI 二进制（CLI 全局唯一），命令写为解析到的全局 CLI 绝对
+路径 + codex-hook；找不到时保留裸 "specrune codex-hook" 并回退 PATH。非法 JSON
+或结构不可控时不动并告警。状态写在 <项目根>/.specrune/.state/plugins/codex.json。
+技能由 'specrune skills install --adapter codex --scope project --dir <项目根>'
+统一落位；project 模式要求目标目录已有 .specrune/（先运行 specrune init）。
+技能失败只告警，插件安装仍成功。
 
 安装器不写 ~/.codex/config.toml，也不判断 hooks 是否已被信任；首次运行请在
 Codex 的 /hooks 中审阅并信任。
@@ -238,25 +244,11 @@ export function templateAgents() {
 // templateFiles 是本次安装要落盘的全部自有文件。hooks.json 不在其中：
 // 它是混合所有权文件，走键级合并与擦除，不能按「整文件哈希」删除。
 //
-// specrune/bin/specrune[.exe] 是插件自带的 CLI：解析不到（缺 specrune 依赖、
-// SPECRUNE_BIN 指向的文件不存在）就不产出这一项，其余文件照常；hook 命令同时
-// 回退裸命令。
-export function templateFiles(bundledBinary = locateBundledBinary()) {
-  const bundled = bundledBinaryEntry(bundledBinary);
-  return [...(bundled ? [bundled] : []), ...templateAgents()];
-}
-
-// bundledBinaryEntry 读成 Buffer 模板项；读不到（缺依赖、SPECRUNE_BIN 指错）
-// 返回 null，调用方就不把二进制放进落盘清单。
-function bundledBinaryEntry(bundledBinary) {
-  if (!bundledBinary) return null;
-  let content;
-  try {
-    content = readFileSync(bundledBinary);
-  } catch {
-    return null;
-  }
-  return { rel: bundledRel(), content };
+// CLI 全局唯一：Codex 没有全局安装，project 模式也不复制二进制；hook 指向
+// 解析到的全局 CLI（或裸 specrune 回退 PATH）。<root>/specrune/ 仍按旧版
+// 安装痕迹处理，卸载时整目录清掉。
+export function templateFiles() {
+  return templateAgents();
 }
 
 // hookCommandFor 是 hooks.json 里本工具的完整命令。路径加引号：项目目录可以
@@ -264,8 +256,14 @@ function bundledBinaryEntry(bundledBinary) {
 // 两个参数；引号不影响不含空格的路径。
 export function hookCommandFor(root) {
   if (!root) return HOOK_COMMAND;
-  const abs = join(resolve(root), ...bundledRel().split("/"));
-  return `${JSON.stringify(abs)} ${HOOK_SUBCOMMAND}`;
+  return hookCommandForBinary(join(resolve(root), ...bundledRel().split("/")));
+}
+
+// hookCommandForBinary 把「要执行的 CLI 路径」写成 hook 命令。空路径表示
+// 解析不到 CLI，保留裸命令回退 PATH。
+export function hookCommandForBinary(binary) {
+  if (!binary) return HOOK_COMMAND;
+  return `${JSON.stringify(resolve(binary))} ${HOOK_SUBCOMMAND}`;
 }
 
 // defaultHooks 直接取包内 hooks.json：命令等于裸命令时逐字节返回，保持全新
@@ -320,41 +318,52 @@ function commandExecutable(command) {
   return head;
 }
 
-// isOurHookCommand 认两类命令：
+// isOurHookCommand 认三类命令：
 //   - 裸 `specrune codex-hook`（旧安装，或没有依赖时的 PATH 回退）；
-//   - `<root>/specrune/bin/` 下的绝对路径 + codex-hook（当前安装，或同根下
-//     的上一版安装）。
-// 只认 `<root>/specrune/bin/` 是为了不误伤用户自己指向别处 specrune 的 hook。
-export function isOurHookCommand(command, root = "") {
+//   - `<root>/specrune/bin/` 下的绝对路径 + codex-hook（旧版把二进制复制
+//     进项目时的安装）；
+//   - 当前解析到的全局 CLI 或状态文件里记录的 cliPath（新版 project 模式
+//     不复制二进制，hook 直接指向全局 CLI）。
+// 第三类必须显式传入，避免把用户自己指向别处 specrune 的 hook 当成我们的。
+export function isOurHookCommand(command, root = "", ownedExecutables = []) {
   if (typeof command !== "string") return false;
   if (command.trim() === HOOK_COMMAND) return true;
-  if (!root) return false;
   const executable = commandExecutable(command);
   if (!executable || !isAbsolute(executable)) return false;
+  const candidate = normalizePathForCompare(executable);
+  for (const owned of ownedExecutables) {
+    if (owned && normalizePathForCompare(owned) === candidate) return true;
+  }
+  if (!root) return false;
   const expectedDir = normalizePathForCompare(join(resolve(root), "specrune", "bin"));
   return normalizePathForCompare(dirname(executable)) === expectedDir;
 }
 
-function isOursCommand(value, root = "") {
+function isOursCommand(value, root = "", ownedExecutables = []) {
   return (
     value !== null &&
     typeof value === "object" &&
     !Array.isArray(value) &&
     typeof value.command === "string" &&
-    isOurHookCommand(value.command, root)
+    isOurHookCommand(value.command, root, ownedExecutables)
   );
 }
 
-function isOursGroup(group, root = "") {
+function isOursGroup(group, root = "", ownedExecutables = []) {
   if (!group || typeof group !== "object" || Array.isArray(group)) return false;
-  return Array.isArray(group.hooks) && group.hooks.some((entry) => isOursCommand(entry, root));
+  return (
+    Array.isArray(group.hooks) &&
+    group.hooks.some((entry) => isOursCommand(entry, root, ownedExecutables))
+  );
 }
 
 // withoutOurs 保留分组元数据与相邻的用户命令，只摘掉本工具的命令。
 // 分组里只剩我们的命令时返回 null（调用方据此丢弃整个分组）。
-function withoutOurs(group, root = "") {
-  if (!isOursGroup(group, root)) return group;
-  const kept = group.hooks.filter((entry) => !isOursCommand(entry, root));
+function withoutOurs(group, root = "", ownedExecutables = []) {
+  if (!isOursGroup(group, root, ownedExecutables)) return group;
+  const kept = group.hooks.filter(
+    (entry) => !isOursCommand(entry, root, ownedExecutables),
+  );
   if (kept.length === 0) return null;
   return { ...group, hooks: kept };
 }
@@ -362,12 +371,12 @@ function withoutOurs(group, root = "") {
 // upsertOursCommand 把分组内的本工具条目收敛成一条当前命令：命中旧命令
 // （裸命令或旧路径）时原地替换，保留 timeout 等其它字段；重复命中的后续条目
 // 删除。这样升级只改命令字符串，不会越追加越多。
-function upsertOursCommand(group, command, root) {
+function upsertOursCommand(group, command, root, ownedExecutables = []) {
   const kept = [];
   let found = false;
   let changed = false;
   for (const entry of group.hooks) {
-    if (isOursCommand(entry, root)) {
+    if (isOursCommand(entry, root, ownedExecutables)) {
       if (found) {
         changed = true;
         continue;
@@ -397,7 +406,7 @@ function sameMatcher(a, b) {
 // 只替换本工具的 hook 组：用户分组与其它事件原样保留；同一事件里已有本工具
 // 组且 matcher 与模板一致时只更新命令，避免重复安装叠加。结构不可控（hooks 或
 // 事件不是预期形态）时拒绝整个文件，由调用方给出可执行指引。
-export function mergeHooks(raw, root = "", command = "") {
+export function mergeHooks(raw, root = "", command = "", ownedExecutables = []) {
   const parsed = parseHooksDoc(raw);
   if (parsed.error) return { error: parsed.error };
   const doc = parsed.doc;
@@ -423,12 +432,14 @@ export function mergeHooks(raw, root = "", command = "") {
     const groups = Array.isArray(value) ? value : [];
     const expected = ours[event];
     const match = groups.find(
-      (group) => isOursGroup(group, root) && sameMatcher(group.matcher, expected[0].matcher),
+      (group) =>
+        isOursGroup(group, root, ownedExecutables) &&
+        sameMatcher(group.matcher, expected[0].matcher),
     );
 
     if (match) {
       // 同 matcher 的自有组：只改命令，保留分组内用户条目与 timeout。
-      if (upsertOursCommand(match, wanted, root)) changed = true;
+      if (upsertOursCommand(match, wanted, root, ownedExecutables)) changed = true;
       // 其它分组里若还有本工具条目（旧 matcher、重复安装），一并摘掉。
       const kept = [];
       for (const group of groups) {
@@ -436,10 +447,12 @@ export function mergeHooks(raw, root = "", command = "") {
           kept.push(group);
           continue;
         }
-        const remaining = withoutOurs(group, root);
-        if (remaining === null && isOursGroup(group, root)) changed = true;
+        const remaining = withoutOurs(group, root, ownedExecutables);
+        if (remaining === null && isOursGroup(group, root, ownedExecutables)) changed = true;
         else if (remaining !== group) changed = true;
-        if (remaining !== null || !isOursGroup(group, root)) kept.push(remaining);
+        if (remaining !== null || !isOursGroup(group, root, ownedExecutables)) {
+          kept.push(remaining);
+        }
       }
       if (changed) hooks[event] = kept;
       continue;
@@ -447,8 +460,8 @@ export function mergeHooks(raw, root = "", command = "") {
 
     const kept = [];
     for (const group of groups) {
-      const remaining = withoutOurs(group, root);
-      if (remaining !== null || !isOursGroup(group, root)) kept.push(remaining);
+      const remaining = withoutOurs(group, root, ownedExecutables);
+      if (remaining !== null || !isOursGroup(group, root, ownedExecutables)) kept.push(remaining);
     }
     hooks[event] = [...kept, ...expected];
     changed = true;
@@ -463,7 +476,7 @@ export function mergeHooks(raw, root = "", command = "") {
 // updateHooksTemplate 是 Go 侧 CodexHooksUpdateTemplate 的移植：升级时把本工具
 // 的组整体替换为当前模板（不比较 matcher），用户组与其它事件保留。无法安全
 // 合并时返回 ok=false，调用方不得写回。
-export function updateHooksTemplate(raw, root = "", command = "") {
+export function updateHooksTemplate(raw, root = "", command = "", ownedExecutables = []) {
   const parsed = parseHooksDoc(raw);
   if (parsed.error) return { content: raw, ok: false };
   const doc = parsed.doc;
@@ -487,8 +500,10 @@ export function updateHooksTemplate(raw, root = "", command = "") {
     const expected = ours[event];
     const kept = [];
     for (const group of groups) {
-      const remaining = withoutOurs(group, root);
-      if (remaining !== null || !isOursGroup(group, root)) kept.push(remaining);
+      const remaining = withoutOurs(group, root, ownedExecutables);
+      if (remaining !== null || !isOursGroup(group, root, ownedExecutables)) {
+        kept.push(remaining);
+      }
     }
     const next = [...kept, ...expected];
     if (JSON.stringify(groups) === JSON.stringify(next)) continue;
@@ -506,7 +521,7 @@ export function updateHooksTemplate(raw, root = "", command = "") {
 // `<root>/specrune/bin/` 下的绝对路径）。分组里只剩我们的条目时删分组、事件
 // 数组空了删事件键、hooks 对象空了删 hooks 键；顶层 description 只在仍是模板
 // 原文时删。
-export function scrubHooks(raw, root = "") {
+export function scrubHooks(raw, root = "", ownedExecutables = []) {
   const parsed = parseHooksDoc(raw);
   if (parsed.error) return { error: parsed.error };
   const doc = parsed.doc;
@@ -519,9 +534,11 @@ export function scrubHooks(raw, root = "") {
       if (!Array.isArray(groups)) continue;
       const kept = [];
       for (const group of groups) {
-        if (isOursGroup(group, root)) changed = true;
-        const remaining = withoutOurs(group, root);
-        if (remaining !== null || !isOursGroup(group, root)) kept.push(remaining);
+        if (isOursGroup(group, root, ownedExecutables)) changed = true;
+        const remaining = withoutOurs(group, root, ownedExecutables);
+        if (remaining !== null || !isOursGroup(group, root, ownedExecutables)) {
+          kept.push(remaining);
+        }
       }
       if (kept.length === 0) {
         delete hooks[event];
@@ -551,13 +568,18 @@ export function scrubHooks(raw, root = "") {
 }
 
 // hooksHaveOurHook 判断 hooks.json 里有没有本工具的 hook 条目。
-export function hooksHaveOurHook(raw, root = "") {
+export function hooksHaveOurHook(raw, root = "", ownedExecutables = []) {
   const parsed = parseHooksDoc(raw);
   if (parsed.error) return false;
   const hooks = parsed.doc.hooks;
   if (!hooks || typeof hooks !== "object" || Array.isArray(hooks)) return false;
   for (const value of Object.values(hooks)) {
-    if (Array.isArray(value) && value.some((group) => isOursGroup(group, root))) return true;
+    if (
+      Array.isArray(value) &&
+      value.some((group) => isOursGroup(group, root, ownedExecutables))
+    ) {
+      return true;
+    }
   }
   return false;
 }
@@ -685,6 +707,219 @@ function printWarnings(warnings) {
   for (const w of warnings) process.stderr.write(`! ${w}\n`);
 }
 
+const SKILLS_ADAPTER = "codex";
+
+function quoteCmdArg(arg) {
+  return `"${String(arg).replace(/"/g, '""')}"`;
+}
+
+// runSkillsCli 调安装器自带的 CLI。未解析到平台二进制时回退 PATH 的
+// `specrune`；Windows 上裸命令与 .cmd/.bat 只能经 cmd.exe 拉起。
+function runSkillsCli(bundledBinary, args) {
+  const options = { encoding: "utf8", windowsHide: true, env: process.env };
+  const command = bundledBinary || "specrune";
+  if (process.platform === "win32" && (!bundledBinary || /\.(cmd|bat)$/i.test(command))) {
+    const line = [command, ...args].map(quoteCmdArg).join(" ");
+    return spawnSync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], {
+      ...options,
+      windowsVerbatimArguments: true,
+    });
+  }
+  return spawnSync(command, args, options);
+}
+
+function skillsArgs(sub, targets, opts) {
+  const args = ["skills", sub, "--adapter", SKILLS_ADAPTER, "--scope", "project"];
+  args.push("--dir", targets.projectRoot);
+  if (opts.dryRun) args.push("--dry-run");
+  if (opts.force) args.push("--force");
+  args.push("--json");
+  return args;
+}
+
+// rerunCommand 把失败后的补跑命令写成可直接粘贴的形式：含空格的路径必须
+// 加引号，否则用户目录（Windows 的 `C:\Users\John Doe`）会把命令拆成两个参数。
+function shellArg(arg) {
+  const text = String(arg);
+  return /\s/.test(text) ? `"${text}"` : text;
+}
+
+function rerunCommand(args) {
+  return `specrune ${args.map(shellArg).join(" ")}`;
+}
+
+function normalizeSkillsState(raw) {
+  if (!raw || typeof raw !== "object") {
+    return { scope: "unknown", sharedRoot: null, extraRoots: [], version: null };
+  }
+  return {
+    scope: typeof raw.scope === "string" && raw.scope !== "" ? raw.scope : "unknown",
+    sharedRoot:
+      typeof raw.sharedRoot === "string" && raw.sharedRoot !== "" ? raw.sharedRoot : null,
+    extraRoots: Array.isArray(raw.extraRoots) ? raw.extraRoots : [],
+    version: typeof raw.version === "string" && raw.version !== "" ? raw.version : null,
+  };
+}
+
+function skillsRecord(parsed, targets) {
+  if (!parsed || typeof parsed !== "object") return null;
+  return {
+    scope: typeof parsed.scope === "string" && parsed.scope !== "" ? parsed.scope : targets.scope,
+    sharedRoot: typeof parsed.sharedRoot === "string" ? parsed.sharedRoot : "",
+    extraRoots: Array.isArray(parsed.extraRoots) ? parsed.extraRoots : [],
+    // CLI 的 skills --json 不带版本；记录安装器版本，至少能判断由哪一版写入。
+    version:
+      typeof parsed.version === "string" && parsed.version !== ""
+        ? parsed.version
+        : PKG.version,
+  };
+}
+
+// runSkills 执行 install / remove。技能失败不回滚插件安装，只给出告警与重跑命令。
+function runSkills(sub, targets, bundledBinary, opts) {
+  const args = skillsArgs(sub, targets, opts);
+  const label = sub === "install" ? "安装" : "移除";
+  let result;
+  try {
+    result = runSkillsCli(bundledBinary, args);
+  } catch (err) {
+    return {
+      record: null,
+      warnings: [`技能${label}失败（${err.message}）；插件不受影响。重跑: ${rerunCommand(args)}`],
+    };
+  }
+  if (result.error) {
+    return {
+      record: null,
+      warnings: [
+        `技能${label}失败（${result.error.message}）；插件不受影响。重跑: ${rerunCommand(args)}`,
+      ],
+    };
+  }
+  if (result.status !== 0) {
+    const detail = String(result.stderr || result.stdout || "").trim();
+    return {
+      record: null,
+      warnings: [
+        `技能${label}失败（退出码 ${result.status}${detail ? `：${detail}` : ""}）；` +
+          `插件不受影响。重跑: ${rerunCommand(args)}`,
+      ],
+    };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(String(result.stdout || ""));
+  } catch (err) {
+    return {
+      record: null,
+      warnings: [
+        `技能${label}返回的 JSON 解析失败（${err.message}）；插件不受影响。重跑: ${rerunCommand(args)}`,
+      ],
+    };
+  }
+  return {
+    record: skillsRecord(parsed, targets),
+    warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
+  };
+}
+
+// querySkillsStatus 合并 CLI 实时状态与状态文件里的落点记录；旧状态没有
+// skills 字段时显示 unknown，不报错。
+function querySkillsStatus(targets, bundledBinary, state) {
+  const recorded = normalizeSkillsState(state?.skills);
+  const fallback = {
+    ...recorded,
+    source: recorded.scope === "unknown" ? "unknown" : "state",
+    managed: null,
+    files: null,
+    missing: [],
+    drifted: [],
+  };
+  // 旧状态没有 skills 字段：按 unknown 处理，不再用实时 CLI 覆盖这份未知。
+  if (
+    state !== null &&
+    (state.skills === undefined ||
+      state.skills === null ||
+      typeof state.skills !== "object")
+  ) {
+    return fallback;
+  }
+  let result;
+  try {
+    result = runSkillsCli(bundledBinary, skillsArgs("status", targets, {}));
+  } catch {
+    return fallback;
+  }
+  if (result.error || result.status !== 0) return fallback;
+  let parsed;
+  try {
+    parsed = JSON.parse(String(result.stdout || ""));
+  } catch {
+    return fallback;
+  }
+  return {
+    scope: typeof parsed.scope === "string" ? parsed.scope : targets.scope,
+    sharedRoot:
+      typeof parsed.sharedRoot === "string" ? parsed.sharedRoot : recorded.sharedRoot,
+    extraRoots: Array.isArray(parsed.extraRoots) ? parsed.extraRoots : recorded.extraRoots,
+    version: recorded.version ?? (typeof parsed.version === "string" ? parsed.version : null),
+    managed: Boolean(parsed.managed),
+    files: typeof parsed.files === "number" ? parsed.files : 0,
+    missing: Array.isArray(parsed.missing) ? parsed.missing : [],
+    drifted: Array.isArray(parsed.drifted) ? parsed.drifted : [],
+    source: "cli",
+  };
+}
+
+function binaryUsable(path) {
+  if (!path) return false;
+  try {
+    readFileSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function ownedCliPaths(bundledBinary, state) {
+  return [bundledBinary, state?.cliPath].filter(
+    (path) => typeof path === "string" && path !== "",
+  );
+}
+
+// Codex 只能项目级：显式传 global 时纠正为 project，并让调用方输出实际 scope。
+function actualScope(requested) {
+  return { scope: "project", correctedFrom: requested === "global" ? "global" : "" };
+}
+
+function requireProject(targets) {
+  const dir = join(targets.projectRoot, ".specrune");
+  try {
+    if (statSync(dir).isDirectory()) return null;
+  } catch {
+    /* 缺目录 */
+  }
+  return `项目未初始化：${dir} 不存在。请先运行 \`specrune init\`，本次未写入任何文件。`;
+}
+
+// 互斥检测的另一 scope：Codex 没有全局安装，但用户可能手工留过 ~/.codex
+// 的 agents/hooks；两处都在会让 Codex 看到重复子代理与 hook。
+function detectOtherScope(ownedExecutables) {
+  const root = join(homedir(), ".codex");
+  const found = [];
+  for (const file of templateAgents()) {
+    try {
+      if (existsSync(resolveWithin(root, file.rel))) found.push(file.rel);
+    } catch {
+      /* 越界，跳过 */
+    }
+  }
+  const raw = readIfExists(join(root, HOOKS_REL));
+  if (raw !== null && hooksHaveOurHook(raw, root, ownedExecutables)) found.push(HOOKS_REL);
+  if (existsSync(join(root, ...bundledRel().split("/")))) found.push(bundledRel());
+  return { scope: "global", root, found, installed: found.length > 0 };
+}
+
 // legacyAgentRels 报旧 CLI 写的下划线文件落位。它们与插件当前安装的连字符
 // 文件同名（TOML 的 name 字段相同），两套都在会让 Codex 看到重复子代理定义。
 //
@@ -714,15 +949,40 @@ function warnLegacyAgents(targets, warnings) {
 
 function install(opts) {
   const targets = resolveTargets(opts);
+  const actual = actualScope(opts.scope);
+  const initError = requireProject(targets);
+  if (initError) {
+    process.stderr.write(`specrune-codex: ${initError}\n`);
+    return 1;
+  }
   const bundledBinary = locateBundledBinary();
-  const templates = templateFiles(bundledBinary);
-  const hasBinary = templates.some((file) => isBinaryRel(file.rel));
-  // 没有二进制可落盘时保留裸命令：绝对路径指向不存在的文件比 PATH 回退更糟。
-  const hookCommand = hasBinary ? hookCommandFor(targets.root) : HOOK_COMMAND;
   const { state, error } = loadState(targets.statePath);
+  const ownedPaths = ownedCliPaths(bundledBinary, state);
+  const other = detectOtherScope(ownedPaths);
+  if (other.installed && !opts.force) {
+    process.stderr.write(
+      `specrune-codex: 检测到全局 ~/.codex 已有 Codex 安装痕迹` +
+        `（${other.found.length} 个，位于 ${other.root}）；继续安装会重复定义子代理/hook。` +
+        `请先清理这些全局文件；确认要并存时加 --force。\n`,
+    );
+    return 1;
+  }
+
+  // CLI 全局唯一：project 模式不复制二进制，hook 指向解析到的全局 CLI。
+  const cliUsable = binaryUsable(bundledBinary);
+  const templates = templateFiles();
+  const hookCommand = hookCommandForBinary(cliUsable ? resolve(bundledBinary) : "");
   const warnings = [];
+  if (actual.correctedFrom) {
+    warnings.push(`已按 ${actual.scope} 安装（Codex 适配只支持项目级，不写全局配置）`);
+  }
   if (error) warnings.push(`${error}；按无状态处理，已修改的文件不会被覆盖。`);
-  if (!hasBinary) warnings.push(missingBinaryWarning(bundledBinary));
+  if (!cliUsable) warnings.push(missingBinaryWarning(bundledBinary));
+  if (other.installed && opts.force) {
+    warnings.push(
+      `已按 --force 忽略全局 ~/.codex 的既有安装痕迹（${other.root}）；两处并存会重复加载，请尽快清理。`,
+    );
+  }
 
   const owned = new Map((state?.files ?? []).map((f) => [f.path, f.sha256]));
   const nextFiles = [];
@@ -792,7 +1052,7 @@ function install(opts) {
     hooksAction = "created";
     hooksContent = defaultHooks(hookCommand);
   } else {
-    const merged = mergeHooks(hooksRaw, targets.root, hookCommand);
+    const merged = mergeHooks(hooksRaw, targets.root, hookCommand, ownedPaths);
     if (merged.error) {
       warnings.push(
         `${HOOKS_REL}: ${merged.error}，已保留原文件未改动；请手工把 ` +
@@ -808,16 +1068,26 @@ function install(opts) {
     atomicWriteFile(hooksAbs, hooksContent);
   }
 
-  const nextState = { protocol: PROTOCOL, version: PKG.version, files: nextFiles };
+  const skill = runSkills("install", targets, bundledBinary, opts);
+  warnings.push(...skill.warnings);
+  const previousSkills = normalizeSkillsState(state?.skills);
+  const skills =
+    skill.record ?? (previousSkills.scope === "unknown" ? undefined : previousSkills);
+  const nextState = {
+    protocol: PROTOCOL,
+    version: PKG.version,
+    cli: "global",
+    cliPath: cliUsable ? resolve(bundledBinary) : "",
+    files: nextFiles,
+  };
+  if (skills) nextState.skills = skills;
 
   if (opts.dryRun) {
     process.stdout.write(
       `[dry-run] specrune 二进制: ${bundledBinary || "（未找到，hook 回退 PATH）"}\n`,
     );
-    if (hasBinary) {
-      process.stdout.write(
-        `[dry-run] 二进制目标: ${join(targets.root, ...bundledRel().split("/"))}\n`,
-      );
+    if (skills) {
+      process.stdout.write(`[dry-run] 技能: ${skills.scope} ${skills.sharedRoot}\n`);
     }
     process.stdout.write(`[dry-run] hook 命令: ${hookCommand}\n`);
     for (const rel of created) process.stdout.write(`[dry-run] 写入 ${join(targets.root, ...rel.split("/"))}\n`);
@@ -841,7 +1111,8 @@ function install(opts) {
     `${prefix}specrune-codex ${PKG.version}（scope=project）\n` +
       `  项目根: ${targets.projectRoot}\n` +
       `  状态文件: ${targets.statePath}\n` +
-      `  二进制: ${hasBinary ? join(targets.root, ...bundledRel().split("/")) : "（未找到，hook 回退 PATH）"}\n` +
+      `  CLI: global（${cliUsable ? resolve(bundledBinary) : "PATH 回退"}）\n` +
+      `  技能: ${skills ? `${skills.scope} ${skills.sharedRoot}` : "未安装（CLI 不可用或失败）"}\n` +
       `  hook 命令: ${hookCommand}\n` +
       `  新增 ${created.length} / 更新 ${updated.length} / 未变 ${unchanged.length} / 保留 ${skipped.length}` +
       (stale.length > 0 ? ` / 清理 ${stale.length}` : "") +
@@ -860,6 +1131,11 @@ function uninstall(opts) {
   const stateFileExists = existsSync(targets.statePath);
   const warnings = [];
   if (error) warnings.push(`${error}；按无状态处理，只删与当前模板一致的文件。`);
+
+  // 先摘技能再删插件文件：共享技能只在该 adapter 是最后一个使用者时被 CLI 删除。
+  const skill = runSkills("remove", targets, locateBundledBinary(), opts);
+  warnings.push(...skill.warnings);
+  const ownedPaths = ownedCliPaths(locateBundledBinary(), state);
 
   const known = state?.files ?? [...templates.keys()].map((path) => ({ path, sha256: null }));
   const removed = [];
@@ -889,7 +1165,7 @@ function uninstall(opts) {
   const hooksRaw = readIfExists(hooksAbs);
   let hooksAction = "absent";
   if (hooksRaw !== null) {
-    const scrubbed = scrubHooks(hooksRaw, targets.root);
+    const scrubbed = scrubHooks(hooksRaw, targets.root, ownedPaths);
     if (scrubbed.error) {
       hooksAction = "skipped";
       warnings.push(`${HOOKS_REL}: ${scrubbed.error}，未改动；请手工移除本工具的 hook 条目。`);
@@ -928,6 +1204,7 @@ function uninstall(opts) {
   process.stdout.write(
     `${prefix}specrune-codex 卸载（scope=project）\n` +
       `  项目根: ${targets.projectRoot}\n` +
+      `  技能: ${skill.record ? `${skill.record.scope} ${skill.record.sharedRoot}` : "未变更（CLI 不可用或失败）"}\n` +
       `  删除 ${removed.length} / 保留 ${kept.length}\n` +
       `  hooks: ${hooksAction}\n`,
   );
@@ -968,6 +1245,10 @@ function status(opts) {
   }
   const binary = { path: binaryAbs, present: binaryExisting !== null, state: binaryState };
 
+  const ownedPaths = ownedCliPaths(locateBundledBinary(), state);
+  const skills = querySkillsStatus(targets, locateBundledBinary(), state);
+  const other = detectOtherScope(ownedPaths);
+
   const hooksAbs = join(targets.root, HOOKS_REL);
   const hooksRaw = readIfExists(hooksAbs);
   let hooksCommand = null;
@@ -979,7 +1260,7 @@ function status(opts) {
         for (const group of groups) {
           if (!Array.isArray(group?.hooks)) continue;
           for (const entry of group.hooks) {
-            if (isOursCommand(entry, targets.root)) {
+            if (isOursCommand(entry, targets.root, ownedPaths)) {
               hooksCommand = entry.command;
               break outer;
             }
@@ -991,7 +1272,7 @@ function status(opts) {
   const hooks = {
     path: hooksAbs,
     present: hooksRaw !== null,
-    hook: hooksRaw !== null && hooksHaveOurHook(hooksRaw, targets.root),
+    hook: hooksRaw !== null && hooksHaveOurHook(hooksRaw, targets.root, ownedPaths),
     command: hooksCommand,
   };
 
@@ -1005,9 +1286,13 @@ function status(opts) {
     installed,
     protocol: state?.protocol ?? null,
     version: state?.version ?? null,
+    cli: state?.cli ?? "unknown",
+    cliPath: state?.cliPath ?? null,
     files,
     binary,
     hooks,
+    skills,
+    otherScope: other,
   };
 
   if (opts.json) {
@@ -1020,7 +1305,25 @@ function status(opts) {
     `scope: project\n项目根: ${targets.projectRoot}\n宿主根: ${targets.root}\n状态文件: ${targets.statePath}\n`,
   );
   process.stdout.write(
-    `二进制: ${binary.present ? `${binary.path}（${binary.state}）` : "缺失（hook 回退 PATH）"}\n`,
+    `CLI: ${state?.cli ?? "unknown"}${state?.cliPath ? `（${state.cliPath}）` : ""}\n`,
+  );
+  const skillsLabel =
+    skills.source === "unknown"
+      ? "未知（状态文件缺少 skills 字段）"
+      : `${skills.scope} ${skills.sharedRoot ?? "?"}` +
+        (skills.managed === true
+          ? `（受管 ${skills.files} 个文件）`
+          : skills.managed === false
+            ? "（未受管）"
+            : "");
+  process.stdout.write(`技能: ${skillsLabel}\n`);
+  process.stdout.write(
+    `其它 scope: ${other.scope} ${other.root} — ${
+      other.installed ? `已安装（${other.found.length} 个文件）` : "未安装"
+    }\n`,
+  );
+  process.stdout.write(
+    `旧版宿主目录二进制: ${binary.present ? `${binary.path}（${binary.state}）` : "缺失（新版不复制，hook 指向全局 CLI）"}\n`,
   );
   process.stdout.write(`hook 命令: ${hooks.command ?? "未挂载"}\n`);
   if (!installed) {
@@ -1079,8 +1382,8 @@ function parse(argv) {
       }
       i += 1;
       if (arg === "--scope") {
-        if (value !== "project") {
-          failUsage(`--scope 只支持 project：Codex 适配只装项目内 .codex/，不写全局配置`);
+        if (value !== "global" && value !== "project") {
+          failUsage(`--scope 取值无效：${value}（可选 global / project；Codex 只装项目级，global 会纠正为 project）`);
         }
         opts.scope = value;
       } else {
@@ -1088,8 +1391,8 @@ function parse(argv) {
       }
     } else if (arg.startsWith("--scope=")) {
       const value = arg.slice("--scope=".length);
-      if (value !== "project") {
-        failUsage(`--scope 只支持 project：Codex 适配只装项目内 .codex/，不写全局配置`);
+      if (value !== "global" && value !== "project") {
+        failUsage(`--scope 取值无效：${value}（可选 global / project；Codex 只装项目级，global 会纠正为 project）`);
       }
       opts.scope = value;
     } else if (arg.startsWith("--dir=")) {

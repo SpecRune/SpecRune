@@ -283,6 +283,16 @@ func AllMigrations() []MigrationItem {
 			Version:     "0.7.5",
 			Description: "continue 命令更名 next（Claude Code 命令）",
 		},
+		// 0.8.4：spec-bootstrap 扩展为 setup（项目初始化 + 规范 bootstrap/refresh）。
+		// 旧名只在共享根留下过安装副本，改名后不保留别名；其他落位由宿主安装器
+		// 升级时清理（见 req:scope 的安装模式设计）。
+		{
+			Type:        MigrationRename,
+			From:        ".agents/skills/specrune-spec-bootstrap",
+			To:          ".agents/skills/specrune-setup",
+			Version:     "0.8.4",
+			Description: "spec-bootstrap 技能更名 specrune-setup（扩展为项目初始化 + 规范 bootstrap）",
+		},
 	}
 	sweeps := retiredSkillSweeps(retiredSkills, liveSkillNames())
 	base = dropRenamesOfRetiredSkills(base, sweeps)

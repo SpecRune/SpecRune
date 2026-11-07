@@ -99,6 +99,7 @@ func TestUpdateDetectsUserModification(t *testing.T) {
 
 func TestUpdateRespectsUserDeletion(t *testing.T) {
 	root, app := initProject(t)
+	seedProjectSkills(t, root)
 	rel := filepath.Join(".agents", "skills", "specrune-review", "SKILL.md")
 	if err := os.Remove(filepath.Join(root, rel)); err != nil {
 		t.Fatal(err)
@@ -160,6 +161,7 @@ func TestUninstallDryRunDoesNothing(t *testing.T) {
 
 func TestUninstallRemovesEverythingManaged(t *testing.T) {
 	root, app := initProject(t)
+	seedProjectSkills(t, root)
 	var out strings.Builder
 	app.Stdout = &out
 	// 绕过「未提交用户数据」闸门：这个临时目录不是 git 仓库时不会触发，
@@ -184,6 +186,7 @@ func TestUninstallRemovesSharedSkills(t *testing.T) {
 	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
 		t.Fatalf("初始化失败: %v", err)
 	}
+	seedProjectSkills(t, root)
 	app := &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader(""), Cwd: root}
 	t.Setenv(envAllowDirtyUninstall, "1")
 	if err := app.cmdUninstall([]string{"--yes"}); err != nil {
@@ -210,6 +213,7 @@ func TestUninstallRefusesWithoutManifest(t *testing.T) {
 
 func TestAblateRestoreRoundTrip(t *testing.T) {
 	root, app := initProject(t)
+	seedProjectSkills(t, root)
 	stateRoot := t.TempDir()
 	t.Setenv("SPECRUNE_ABLATION_STATE_ROOT", stateRoot)
 

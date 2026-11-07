@@ -1,6 +1,7 @@
 package specrune
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,17 @@ import (
 // doctor_skills_test.go 覆盖 doctor 安装物校验组（任务 10-16-doctor-installed-artifacts）：
 // 正常 / 缺 name / 缺 description / 冒号陷阱（error）/ 漂移（warning）五形态，
 // 外加目录缺席静默跳过与目录在场缺 SKILL.md。
+
+// isolateDoctorHome 把全局技能根与宿主私有技能目录隔离到临时 HOME。
+//
+// doctorInstalledSkills 现在会读 ~/.agents/skills 的全局清单和 ~/.codex 等私有
+// 目录；不隔离时，开发机上真实装过技能就会让这些单测因环境而红。
+func isolateDoctorHome(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+}
 
 // assetSkillMD 取权威源里一个真实技能的 SKILL.md 正文：正常形态不手造，
 // 直接用会被安装的那一份，权威源改了测试跟着走。
@@ -38,6 +50,7 @@ func writeSkillMD(t *testing.T, root, skillDir, content string) {
 }
 
 func TestDoctorInstalledSkillsFiveForms(t *testing.T) {
+	isolateDoctorHome(t)
 	authName, authMD := assetSkillMD(t)
 	cases := []struct {
 		name        string
@@ -114,6 +127,7 @@ func containsIn(list []string, sub string) bool {
 // 权威源自身必须全过：12 技能零 error 零 warning——安装物的合法基线
 // 就是这批内嵌资产，它们自己踩陷阱等于 doctor 一上线就红。
 func TestDoctorInstalledSkillsAuthorityIsClean(t *testing.T) {
+	isolateDoctorHome(t)
 	root := t.TempDir()
 	for _, s := range assets.Skills() {
 		if s.Rel == "SKILL.md" {
@@ -129,6 +143,7 @@ func TestDoctorInstalledSkillsAuthorityIsClean(t *testing.T) {
 
 // 无 .agents/skills/ 的项目静默跳过：`none` 平台初始化是合法空缺。
 func TestDoctorInstalledSkillsSkipsAbsentDir(t *testing.T) {
+	isolateDoctorHome(t)
 	var res DoctorResult
 	doctorInstalledSkills(t.TempDir(), &res)
 	if len(res.Errors) > 0 || len(res.Warnings) > 0 {
@@ -138,6 +153,7 @@ func TestDoctorInstalledSkillsSkipsAbsentDir(t *testing.T) {
 
 // 目录在场但缺 SKILL.md：宿主按目录发现技能，缺文件即整技能不可见。
 func TestDoctorInstalledSkillsMissingFile(t *testing.T) {
+	isolateDoctorHome(t)
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(SharedSkillDir), "hollow"), 0o700); err != nil {
 		t.Fatalf("建目录失败: %v", err)
@@ -146,6 +162,39 @@ func TestDoctorInstalledSkillsMissingFile(t *testing.T) {
 	doctorInstalledSkills(root, &res)
 	if !hasPrefixIn(res.Errors, SharedSkillDir+"/hollow/SKILL.md") {
 		t.Fatalf("缺 SKILL.md 应报 error，实际: %v", res.Errors)
+	}
+}
+
+// TestDoctorWarnsLegacyBootstrapCopies：旧 .claude/skills / .pi/skills 里的
+// specrune-spec-bootstrap 副本只告警，不自动删除。
+func TestDoctorWarnsLegacyBootstrapCopies(t *testing.T) {
+	isolateDoctorHome(t)
+	root := t.TempDir()
+	for _, dir := range []string{
+		filepath.Join(root, ".claude", "skills", "specrune-spec-bootstrap"),
+		filepath.Join(root, ".pi", "skills", "specrune-spec-bootstrap"),
+	} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("legacy"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var res DoctorResult
+	doctorInstalledSkills(root, &res)
+	count := 0
+	for _, warning := range res.Warnings {
+		if strings.Contains(warning, "旧技能副本") && strings.Contains(warning, "specrune-spec-bootstrap") {
+			count++
+		}
+	}
+	if count != 2 {
+		t.Fatalf("应报告两条旧副本告警，实际 %d：%v", count, res.Warnings)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".claude", "skills", "specrune-spec-bootstrap")); err != nil {
+		t.Fatal("doctor 不得自动删除旧副本")
 	}
 }
 
@@ -159,5 +208,70 @@ func TestUnquotedColonTrap(t *testing.T) {
 	}
 	if unquotedColonTrap("没有冒号") {
 		t.Fatal("无冒号不应判陷阱")
+	}
+}
+
+// TestDoctorInstalledSkillsGlobalScopeAndDuplicate 锁住 doctor 的两 scope 检查：
+// 全局清单里的缺失文件必须报 error，哈希漂移报 warning，两 scope 同名技能告警。
+func TestDoctorInstalledSkillsGlobalScopeAndDuplicate(t *testing.T) {
+	home := skillsTestHome(t)
+	root := skillsTestProject(t)
+	if _, err := InstallSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeGlobal}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeProject, Dir: root}); err != nil {
+		t.Fatal(err)
+	}
+	globalRoot := filepath.Join(home, ".agents", "skills")
+	if err := os.Remove(filepath.Join(globalRoot, "specrune-next", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(globalRoot, "specrune-review", "SKILL.md"), []byte("drifted"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var res DoctorResult
+	doctorInstalledSkills(root, &res)
+	if !containsIn(res.Errors, "specrune-next/SKILL.md: 技能清单里的文件缺失") {
+		t.Fatalf("全局清单缺失文件应报 error，实际 errors=%v", res.Errors)
+	}
+	if !containsIn(res.Warnings, "specrune-review/SKILL.md: 副本哈希漂移") {
+		t.Fatalf("全局清单哈希漂移应报 warning，实际 warnings=%v", res.Warnings)
+	}
+	if !containsIn(res.Warnings, "同时装在 global 与 project") {
+		t.Fatalf("两 scope 同名技能应告警，实际 warnings=%v", res.Warnings)
+	}
+}
+
+// TestDoctorInstalledSkillsCopyDriftAndDanglingLink 锁住额外落点的两种失效：
+// 副本漂移是 warning（可能是用户定制），链接目标失效是 error（宿主看不到技能）。
+func TestDoctorInstalledSkillsCopyDriftAndDanglingLink(t *testing.T) {
+	skillsTestHome(t)
+	root := skillsTestProject(t)
+
+	old := skillSymlink
+	t.Cleanup(func() { skillSymlink = old })
+	skillSymlink = func(oldname, newname string) error { return errors.New("no symlink privilege") }
+	if _, err := InstallSkills(SkillsOptions{Adapter: "claude", Scope: SkillsScopeProject, Dir: root}); err != nil {
+		t.Fatal(err)
+	}
+
+	extraRoot := filepath.Join(root, ".claude", "skills")
+	if err := os.WriteFile(filepath.Join(extraRoot, "specrune-next", "SKILL.md"), []byte("custom"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	linkTarget := filepath.Join(extraRoot, "specrune-board")
+	if err := os.RemoveAll(linkTarget); err != nil {
+		t.Fatal(err)
+	}
+	linkCreated := os.Symlink(filepath.Join(root, "missing-location"), linkTarget) == nil
+
+	var res DoctorResult
+	doctorInstalledSkills(root, &res)
+	if !containsIn(res.Warnings, "副本漂移") {
+		t.Fatalf("副本漂移应报 warning，实际 warnings=%v", res.Warnings)
+	}
+	if linkCreated && !containsIn(res.Errors, "链接目标已失效") {
+		t.Fatalf("失效链接应报 error，实际 errors=%v", res.Errors)
 	}
 }

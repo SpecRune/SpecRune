@@ -81,8 +81,8 @@ type jsonCheckpointCase struct {
 // read 行同样断言：那处读法所在命令的 --json 输出本就该是一个 JSON 值
 // （载荷由同一命令里的 gate 分支或它喂给的那个函数产出）。
 
-// jsonCheckpoints 覆盖生产代码里全部 37 处 `boolFlag("json")`：
-// 34 处 gate（task 16 / context 5 / doctor 1 / mem 5 / snapshot 3 / session 4）
+// jsonCheckpoints 覆盖生产代码里全部 38 处 `boolFlag("json")`：
+// 35 处 gate（task 16 / context 5 / doctor 1 / skills 1 / mem 5 / snapshot 3 / session 4）
 // 加 3 处 read（context 1 / init 2）。总数由
 // TestJSONCheckpointTableMatchesSource 与源码双向比对锁死。
 var jsonCheckpoints = []jsonCheckpointCase{
@@ -210,6 +210,12 @@ var jsonCheckpoints = []jsonCheckpointCase{
 		run: func(t *testing.T) jsonRun {
 			app, _ := jsonProject(t)
 			return jsonCLI(app, "doctor", "--json")
+		}},
+	{anchor: "skills.go:cmdSkills#1", kind: jsonGate, note: "技能安装状态（项目 scope）",
+		run: func(t *testing.T) jsonRun {
+			app, root := jsonProject(t)
+			isolateSkillsHome(t)
+			return jsonCLI(app, "skills", "status", "--adapter", "opencode", "--scope", "project", "--dir", root, "--json")
 		}},
 	{anchor: "context.go:cmdInject#1", kind: jsonGate, note: "逐轮状态面包屑",
 		run: func(t *testing.T) jsonRun {
@@ -539,7 +545,7 @@ func TestJSONCheckpointTableMatchesSource(t *testing.T) {
 
 	if len(jsonCheckpoints) != len(found) {
 		t.Errorf("检查点总数：表 %d / 源码 %d，两者不等即有一处漏登记。"+
-			"spec §3 记的是 33 处，改动它必须同时改 spec", len(jsonCheckpoints), len(found))
+			"spec §3 的计数，改动它必须同时改 spec", len(jsonCheckpoints), len(found))
 	}
 }
 
@@ -579,7 +585,7 @@ func scanJSONCheckpoints(t *testing.T) map[string]jsonSite {
 // 检查点登记只会把问题藏进表里。
 func scanJSONFile(t *testing.T, fset *token.FileSet, file *ast.File, name string) []jsonSite {
 	// 绕过 boolFlag 直读 bools 的形态不是「另一种检查点」，是错误：记进表里
-	// 等于在 spec §3 的 33 处之外承认它合法，而它漏掉 `--json=true`。
+	// 等于在 spec §3 的 38 处之外承认它合法，而它漏掉 `--json=true`。
 	checkRawJSONBoolReads(t, fset, file, name)
 
 	// 先收集函数与 if，后面靠「谁最小且包含它」判断归属。
@@ -683,7 +689,7 @@ func isBoolFlagJSON(call *ast.CallExpr) bool {
 // 只认前者。直读会让 `--json=true` 被**静默**忽略、命令退回文本输出路径，
 // 而 `--json` 的消费方是 agent 与 CI——它们不报错，只解析失败。所以这种
 // 写法必须当场报错，而不是当成「另一种检查点」收进表里：进了表就等于在
-// spec §3 记的 33 处之外承认一种合法形态，而它不是。
+// spec §3 记的 38 处之外承认一种合法形态，而它不是。
 //
 // 读法与写进去（`bools["json"] = true`）都报，但**两条文案必须分开**：赋值左侧
 // 在 AST 里同样是 IndexExpr，两者的后果是**相反**的——读法是带值形态被静默忽略、

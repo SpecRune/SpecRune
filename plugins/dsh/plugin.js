@@ -22,7 +22,7 @@
 // 覆写掉。
 
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -281,6 +281,54 @@ function resolveRepoRoot(baseDir) {
   }
 }
 
+/** 项目级禁用判定：与 Go 侧 specrune.ProjectDisabled 同判据。
+ *
+ * 没有 `.specrune/`（必须是目录）或根目录存在 `.specrune-disabled` 时返回 true。
+ * 标记只关闭自动注入与插件能力；显式 CLI 命令不受影响。导出供禁用接线回归测试直接调用。 */
+export const projectDisabled = (root) => {
+  try {
+    if (!statSync(join(root, ".specrune")).isDirectory()) return true;
+  } catch {
+    return true;
+  }
+  return existsSync(join(root, ".specrune-disabled"));
+};
+
+/**
+ * 造一个按会话 cwd 解析仓库根的解析器。
+ *
+ * 正结果缓存的是「从 cwd 找到的根」，不能把「项目是否启用」一起缓存：会话中途
+ * 放上 `.specrune-disabled` 必须立刻停注，删除标记后也必须立刻恢复，两者都不
+ * 需要重启宿主。导出供禁用接线回归测试直接调用。
+ */
+export const createRepoRootResolver = ({ explicitRoot, sessionCwd }) => {
+  const rootCache = new Map();
+  return (session) => {
+    if (explicitRoot && !projectDisabled(explicitRoot)) return explicitRoot;
+    const cwd = sessionCwd(session);
+    if (!cwd) return undefined;
+    const cached = rootCache.get(cwd);
+    if (cached !== undefined) {
+      if (cached && !projectDisabled(cached)) return cached;
+      // 标记可能在会话中途出现：缓存的是根，不是启用状态。
+      rootCache.delete(cwd);
+      return undefined;
+    }
+    const found = resolveRepoRoot(cwd);
+    // 判据对齐 CLI 侧（context.go）：只看 .specrune 目录会把无 workflow.md 的
+    // 配置目录残留误判成项目，家目录会话被灌无关上下文。禁用标记同理——
+    // 每轮都查，删除标记后无需重启宿主即可恢复。
+    const ok =
+      existsSync(join(found, ".specrune", "workflow.md")) && !projectDisabled(found)
+        ? found
+        : "";
+    // 负结果不缓存：会话先于 init 启动时「不是项目」会被记死，init 之后
+    // 插件对本会话永远沉默。正结果照旧缓存；负结果每轮多一次 stat，可忽略。
+    if (ok) rootCache.set(cwd, ok);
+    return ok || undefined;
+  };
+};
+
 // 插件主体
 
 // ESM 没有 __dirname。代理定义与插件同目录，用 import.meta.url 还原。
@@ -356,27 +404,12 @@ export function apply(ctx, config) {
   // 正确来源是**会话自己的 cwd**：`agent.session.header.cwd`。所以仓库根推迟到 assemble
   // 时按会话解析并缓存——同一会话每轮都解析一遍是白付 stat 成本。
   const explicitRoot = config?.cwd ? resolveRepoRoot(config.cwd) : undefined;
-  const rootCache = new Map();
 
   /** 会话的当前目录：header 优先，回退顶层字段（宿主按版本填不同位置）。 */
   const sessionCwd = (session) => session?.header?.cwd || session?.cwd;
 
-  /** 按会话 cwd 解析仓库根；解析不出 .specrune 时返回 undefined（不注入）。 */
-  const repoRootFor = (session) => {
-    if (explicitRoot && existsSync(join(explicitRoot, ".specrune"))) return explicitRoot;
-    const cwd = sessionCwd(session);
-    if (!cwd) return undefined;
-    const cached = rootCache.get(cwd);
-    if (cached !== undefined) return cached || undefined;
-    const found = resolveRepoRoot(cwd);
-    // 判据对齐 CLI 侧（context.go）：只看 .specrune 目录会把无 workflow.md 的
-    // 配置目录残留误判成项目，家目录会话被灌无关上下文。
-    const ok = existsSync(join(found, ".specrune", "workflow.md")) ? found : "";
-    // 负结果不缓存：会话先于 init 启动时「不是项目」会被记死，init 之后
-    // 插件对本会话永远沉默。正结果照旧缓存；负结果每轮多一次 stat，可忽略。
-    if (ok) rootCache.set(cwd, ok);
-    return ok || undefined;
-  };
+  // 解析不出 .specrune 或项目已禁用时返回 undefined（不注入）。
+  const repoRootFor = createRepoRootResolver({ explicitRoot, sessionCwd });
 
   // 会话键。真实身份来自 assemble 上下文的 `context.agent.session.id`（DSH 的 session id
   // 形如 `session-<uuid>`，即 ~/.dsh/sessions/<cwd>/ 下的目录名）。

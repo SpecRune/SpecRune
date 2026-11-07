@@ -4,7 +4,7 @@
 
 AI 写代码很快，但没人管它「该做什么、做到了哪、是不是真的做对了」。SpecRune 把这件事变成一条轨道：需求先落成规格，实现对照清单，每轮会话自动注入该注入的上下文，注入过程全程可回放。
 
-单静态二进制（Go，`CGO_ENABLED=0`），二进制本身不依赖 Node / Python；npm 安装渠道需要 Node.js >= 18 运行启动器。支持 Pi、OpenCode、Claude Code、Codex、DSH 五种宿主接入（DSH 的集成装在机器级 `~/.dsh/`，不写进项目目录）。
+单静态二进制（Go，`CGO_ENABLED=0`），二进制本身不依赖 Node / Python；npm 安装渠道需要 Node.js >= 18 运行启动器。支持 Pi、OpenCode、Claude Code、Codex、DSH 五种宿主接入（DSH 的集成装在机器级 `~/.dsh/`，不写进项目目录）。技能与宿主插件分 **global / project** 两种安装模式，同一宿主在同一台机器上二选一。
 
 ## 核心特性
 
@@ -56,20 +56,77 @@ task build            # 产物在 bin/specrune
 cd core && CGO_ENABLED=0 go build -trimpath -o ../bin/specrune ./cmd/specrune
 ```
 
+## 安装模式：global 与 project
+
+技能与宿主插件支持两种安装范围。**同一宿主在同一台机器上只能选一种**：两处同时启用会让宿主每轮注入两次，技能也会在两处同名出现。
+
+| 模式 | 适用场景 | 技能落点 | 项目里有什么 |
+|---|---|---|---|
+| **global**（默认） | 一台机器多个项目共用 | `~/.agents/skills/`；Claude 另链 `~/.claude/skills/`，DSH 另链 `<DSH_HOME>/skills/` | 只有 `.specrune/` |
+| **project** | 项目锁版本 / 全局目录不可写 | `<项目>/.agents/skills/`；Claude 另链 `<项目>/.claude/skills/` | `.specrune/`、`.agents/skills/`、宿主目录（如 `.opencode/`） |
+
+五宿主能力矩阵（`<adapter>` 是**宿主适配器**标识，不是操作系统，也不是机器名）：
+
+| 适配器 | npm 包 | 插件安装 | 技能 `--scope` | 说明 |
+|---|---|---|---|---|
+| `opencode` | `specrune-opencode` | global / project | global / project | |
+| `pi` | `specrune-pi` | global / project | global / project | |
+| `claude` | `specrune-claude` | global / project | global / project | 通过 `.claude/skills` 链接/副本发现技能 |
+| `codex` | `specrune-codex` | 仅 project | global / project | 插件传 global 会纠正为 project；技能本身可全局共享 |
+| `dsh` | `specrune-dsh-host` | 仅 global | 仅 global | 插件与技能传 project 都会纠正为 global 并提示 |
+
+`specrune-windows` / `specrune-windows-amd64` 之类是 npm 按平台装的**二进制包**，不是安装器；安装器永远是 `specrune-<adapter>`（例如 `specrune-opencode`）。
+
+### global 模式（默认）
+
+```bash
+npm i -g specrune
+specrune init --developer 你的名字
+npm i -g specrune-opencode
+specrune-opencode install          # 默认 --scope global
+```
+
+其他宿主同理：`specrune-pi install`、`specrune-claude install`、`specrune-dsh-host` 安装后跑 `specrune-dsh install`。项目里只有 `.specrune/`；技能与插件在宿主全局目录，所有项目共用。
+
+### project 模式
+
+```bash
+cd <项目>
+specrune init --developer 你的名字
+npm i -g specrune-opencode
+specrune-opencode install --scope project
+```
+
+项目里会有 `.specrune/`、`.agents/skills/` 与宿主目录（OpenCode 为 `.opencode/`，Claude 为 `.claude/`，Pi 为 `.pi/`，Codex 为 `.codex/`）。project scope 要求项目已 `specrune init`，否则安装器直接失败并提示，不会留下「插件装好了、技能没装」的半装状态。
+
+### Windows 完整示例（PowerShell）
+
+```powershell
+npm i -g specrune
+npm i -g specrune-opencode
+cd C:\path\to\project
+specrune init --developer "你的名字"
+specrune-opencode install --scope project
+```
+
+不要写成 `npm i -g specrune-windows` 或 `specrune-windows install`：`specrune-windows-*` 是平台二进制包，安装器是 `specrune-<adapter>`。
+
 ## 快速开始
 
 ```bash
-# 1. 在项目根初始化（可同时指定多个宿主平台）
-specrune init --developer 你的名字 --pi --opencode
+# 1. 在项目根初始化（只建 .specrune/；宿主插件单独安装）
+specrune init --developer 你的名字
 
-# 2. 建任务并绑定到当前会话
+# 2. 选一种模式安装宿主插件（global 省略 --scope）
+npm i -g specrune-opencode
+specrune-opencode install --scope project
+
+# 3. 建任务并绑定到当前会话
 specrune task create "做某件事" --slug do-something --description "背景与目标"
 specrune task start do-something
-
-# 3. 之后在 Pi / OpenCode / Claude Code / Codex / DSH 里正常对话，注入自动发生
 ```
 
-宿主适配不再由 CLI 安装：`specrune init` 只建 `.specrune/` 与 `.agents/skills`。五个插件包都自带 CLI 与平台二进制，用全局安装：
+之后在 Pi / OpenCode / Claude Code / Codex / DSH 里正常对话，注入自动发生。五个插件包都自带 CLI 与平台二进制：
 
 - `npm i -g specrune-opencode && specrune-opencode install`
 - `npm i -g specrune-pi && specrune-pi install`
@@ -90,17 +147,61 @@ specrune doctor               # 研究与技能健康检查
 
 ## 宿主内入口
 
-`init` 会把 11 个 `specrune-*` 技能装到共享根 `.agents/skills/`。常用的几个：
+11 个 `specrune-*` 技能由 `specrune skills install` 或宿主安装器装到共享根：global 模式为 `~/.agents/skills/`，project 模式为 `<项目>/.agents/skills/`。`init` 只建 `.specrune/`，不装技能。常用的几个：
 
 | 技能 | 作用 |
 | --- | --- |
 | `specrune-next` | 开始/续接会话：加载上下文、看活跃任务、路由到工作流下一步 |
 | `specrune-brainstorm` | 把模糊需求收敛成 prd / 任务拆分 |
 | `specrune-before-dev` / `specrune-review` / `specrune-finish-work` | 实现前加载约束 / 质量检查 / 收尾归档 |
-| `specrune-spec-bootstrap` / `specrune-spec-health` / `specrune-update-spec` | 规范建立 / 规范体检 / 经验沉淀 |
+| `specrune-setup` / `specrune-spec-health` / `specrune-update-spec` | 项目初始化与规范建立 / 规范体检 / 经验沉淀 |
 | `specrune-board` / `specrune-break-loop` / `specrune-meta` | 离线看板 / 复发复盘 / 机制说明 |
 
-Pi、OpenCode、Claude Code 的斜杠命令由各插件包安装：`/specrune-start`、`/specrune-next`、`/specrune-finish-work`（OpenCode 的落位是 `/specrune/start`、`/specrune/next`、`/specrune/finish-work`）。命令只是用户手势，路由判据在技能里；模型也会按 description 自动加载技能。
+Pi、OpenCode、Claude Code 的斜杠命令由各插件包安装：`/specrune-start`、`/specrune-next`、`/specrune-finish-work`（OpenCode 的落位是 `/specrune/start`、`/specrune/next`、`/specrune/finish-work`）。命令只是用户手势，路由判据在技能里；模型也会按 description 自动加载技能，但 `specrune-setup` 只能由用户显式调用（`disable-model-invocation` / Codex `agents/openai.yaml`）。
+
+## 技能、禁用与模式切换
+
+技能由 CLI 统一分发，宿主安装器只调用 `specrune skills`：
+
+```bash
+specrune skills install --adapter <adapter> [--scope global|project] [--dir <项目>]
+specrune skills remove  --adapter <adapter> [--scope global|project] [--dir <项目>]
+specrune skills status  --adapter <adapter> [--scope global|project] [--dir <项目>] [--json]
+specrune skills migrate --scope global|project [--dir <项目>] [--dry-run] [--force] [--json]
+```
+
+- `--adapter` 取 `opencode` / `pi` / `claude` / `codex` / `dsh`，是宿主适配器，不是 OS。
+- `migrate` 搬的是整份清单：先写目标 scope，再删源清单里哈希匹配的文件。用户改过的文件留在源并告警，`--force` 才删；源 scope 没有清单且目标也未受管时明确报「没有可迁移的受管技能」，不写盘（同方向重跑时目标已受管，按成功报告无需迁移）。源清单含 DSH 时不能迁到 project（DSH 只有 global），会直接拒绝；先用 `skills remove --adapter dsh --scope global` 摘掉它。
+- 项目与全局两处同时存在时，`init` / `update` 只提示迁移，不自动搬。用 `specrune skills migrate --scope global` 或 `--scope project` 统一切换。
+
+global ↔ project 切换流程（以 OpenCode 为例）：
+
+```bash
+specrune-opencode uninstall --scope global
+specrune skills remove --adapter opencode --scope global
+cd <项目> && specrune init --developer <name>
+specrune-opencode install --scope project
+```
+
+只在新项目里开始用 global 模式：`cd <项目> && specrune init` 即可，不需要再装插件。
+
+### 按项目禁用
+
+项目根放一个空文件 `.specrune-disabled` 即可关闭该项目的自动注入与宿主插件，删除即恢复；缺少 `.specrune/` 也视为禁用。禁用只影响自动注入与宿主插件，`specrune task` / `context` / `session` 等显式命令照常可用。`doctor` 会报告 `disabled` 状态与原因。
+
+### 旧技能副本清理
+
+旧版 init 可能在项目里留下 `.claude/skills/specrune-spec-bootstrap` 与 `.pi/skills/specrune-spec-bootstrap`（现名 `specrune-setup`）。CLI 只校验、不自动删；确认不再需要后手工清理：
+
+```bash
+rm -rf .claude/skills/specrune-spec-bootstrap .pi/skills/specrune-spec-bootstrap
+```
+
+```powershell
+Remove-Item -Recurse -Force .claude\skills\specrune-spec-bootstrap, .pi\skills\specrune-spec-bootstrap
+```
+
+`specrune doctor` 会对同名旧副本告警；改过的文件先备份再删。
 
 ## 常用命令
 
@@ -108,7 +209,8 @@ Pi、OpenCode、Claude Code 的斜杠命令由各插件包安装：`/specrune-st
 
 | 命令 | 作用 |
 | --- | --- |
-| `specrune init` | 建立 `.specrune/` 与 `.agents/skills`（宿主适配由插件包安装） |
+| `specrune init` | 只建立 `.specrune/`（宿主插件与技能由 `skills` / 插件安装器管理） |
+| `specrune skills <install\|remove\|status\|migrate>` | 安装 / 移除 / 检查 / 切换技能 scope |
 | `specrune task <create\|start\|current\|finish\|archive>` | 任务全生命周期（另有 `list` / `show` / `next`） |
 | `specrune context [--mode]` | 输出会话上下文（default / stable / volatile / phase …） |
 | `specrune context compile --role <implement\|check\|research>` | 编译子代理上下文 |
@@ -128,7 +230,7 @@ docs/                      对外文档
 .specrune/spec/            规格层：requirements/（行为契约）+ backend/（Go 实现约定）
 .specrune/tasks/           任务目录
 .specrune/sessions/        逐会话记录
-.agents/ .pi/ .opencode/ .claude/ .codex/   init 装配的宿主资产（DSH 装在 ~/.dsh/）
+.agents/ .pi/ .opencode/ .claude/ .codex/   project 模式的宿主资产；global 模式只有 ~/.agents/skills（DSH 装在 ~/.dsh/）
 ```
 
 ## 与上游的关系

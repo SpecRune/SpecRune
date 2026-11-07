@@ -124,13 +124,14 @@ func frontendSpecSection() string {
 func bootstrapHowToSection() string {
 	var b strings.Builder
 	b.WriteString("## How to fill the spec\n\n")
-	// Step 0 是程序化入口：装了技能的平台用它端到端驱动，比对话式逐文件
-	// 问答快且稳定。没装就落到 Step 1-3 的手工路径——两条路的交付物相同：
-	// 被真实代码佐证撑起来的规范文件。不写死「运行某条命令」：技能的触发
-	// 方式因平台而异（pi/claude 自动加载，其它平台看各自约定）。
-	b.WriteString("### Step 0: Use the spec-bootstrap skill if available (fastest path)\n\n")
-	b.WriteString("If a skill named " + bq("specrune-spec-bootstrap") + " is installed in this ")
-	b.WriteString("environment, invoke it and let it drive the whole population flow end to end — ")
+	// Step 0 是程序化入口：装了技能的平台由用户显式启动它端到端驱动，比
+	// 对话式逐文件问答快且稳定。没装就落到 Step 1-3 的手工路径——两条路的
+	// 交付物相同：被真实代码佐证撑起来的规范文件。不写死「运行某条命令」：
+	// setup 是 explicit-only 技能，执行本任务的 AI 不能自动调用它，只能请
+	// 开发者自己运行。
+	b.WriteString("### Step 0: Ask the developer to run the setup skill (fastest path)\n\n")
+	b.WriteString("If a skill named " + bq("specrune-setup") + " is installed in this ")
+	b.WriteString("environment, ask the developer to run it explicitly and let it drive the whole population flow end to end — ")
 	b.WriteString("it owns repository analysis, spec boundary choices, doc writing, and ")
 	b.WriteString("verification against the real codebase. The steps below remain useful as the ")
 	b.WriteString("manual fallback and explain the principles either way.\n\n")

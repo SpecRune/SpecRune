@@ -21,7 +21,8 @@ core/               Go module 根（独立 module 的理由见下方说明）
     specrune/          规范索引、任务状态机、上下文编译、快照存储、会话记录、workflow
                       （原规划的 `internal/core`；目录与包名均已改为 `specrune`，沿用旧名的只有协议名，
                       见 req:engineering#metadata-rename-contract。纯逻辑部分不碰全局状态，可独立 `go test`）
-      assets/skills/  平台无关技能正文（`go:embed`，init 落 `.agents/skills`）
+      assets/skills/  平台无关技能正文（`go:embed`；由 `specrune skills` 安装到
+                      全局 `~/.agents/skills` 或项目 `.agents/skills`）
     cli/              各子命令实现
     mem/              跨平台历史会话检索：各宿主 JSONL / SQLite 的读取、清洗、
                       下钻与关键词检索（req:scope#what-is-in-scope）

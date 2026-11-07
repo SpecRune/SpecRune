@@ -17,11 +17,39 @@ specrune-claude install
 缓存随时会被清理，后续 `status` / 升级都得重新下载。常驻安装请用
 `npm i -g specrune-claude`。
 
-项目级安装只作为例外与回退路径（例如全局目录不可写，或想随仓库锁版本）：
+project scope 用于需要随仓库锁版本或全局目录不可写的场景（同样是一等安装模式）：
 
 ```bash
 specrune-claude install --scope project --dir <项目根>
 ```
+
+### 安装模式与五宿主矩阵
+
+同一宿主在同一台机器上只能选一种模式：两处同时启用会每轮重复注入，技能也会在两处同名出现。`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**；技能 `--scope` 由 `specrune skills` 单独决定（Codex 的技能可用 global，只有插件必须 project；DSH 技能与插件都只有 global）。
+
+| 适配器 | npm 包 | global | project |
+|---|---|---|---|
+| `opencode` | `specrune-opencode` | ✓ | ✓ |
+| `pi` | `specrune-pi` | ✓ | ✓ |
+| `claude` | `specrune-claude` | ✓ | ✓ |
+| `codex` | `specrune-codex` | —（自动纠正为 project） | ✓ |
+| `dsh` | `specrune-dsh-host` | ✓ | —（自动纠正为 global） |
+
+本适配器是 `claude`，两种 scope 都支持：
+
+- **global**（默认）：项目里只有 `.specrune/`，技能在 `~/.agents/skills/`，并链接到 `~/.claude/skills/`（无权限时回退真实副本）。
+- **project**：`.specrune/`、`.agents/skills/`、`.claude/` 都在项目内。
+
+Windows 完整示例（PowerShell）：
+
+```powershell
+npm i -g specrune-claude
+cd C:\path\to\project
+specrune init --developer "你的名字"
+specrune-claude install --scope project
+```
+
+技能由 CLI 统一安装：`specrune skills install --adapter claude --scope global|project`；切换用 `specrune skills migrate --scope global|project`（整机切换，先写目标再删源，用户改过的文件保留）。项目根放 `.specrune-disabled` 可禁用该项目的自动注入；`specrune-setup` 只能由用户显式调用（`disable-model-invocation`）。
 
 安装器写入五类内容：
 
@@ -30,7 +58,7 @@ specrune-claude install --scope project --dir <项目根>
 | `specrune/bin/specrune[.exe]` | `~/.claude/specrune/bin/` | 依赖里的平台二进制，供 hook 直接调用 |
 | `agents/specrune-*.md` | `~/.claude/agents/` | implement / check / research 子代理 |
 | `commands/specrune-*.md` | `~/.claude/commands/` | `/specrune-start` 等斜杠命令 |
-| `skills/<name>/**` | `~/.claude/skills/` | 技能树（Claude 只扫 `.claude/skills/`） |
+| `skills/<name>/**` | `~/.claude/skills/` | 由 `specrune skills install --adapter claude` 创建（链接优先，复制回退；Claude 只扫 `.claude/skills/`） |
 | `settings.json` | `~/.claude/settings.json` | 只合并事件 hook 与 env 键 |
 
 `hook` 命令写成 `"<宿主根>/specrune/bin/specrune" hook-claude`（路径带引号，
@@ -97,5 +125,5 @@ CLI 已不再提供平台旧文件检测（`specrune doctor` 只校验研究与�
 npm test
 ```
 
-包内 agents、commands、skills、settings 是 Claude Code 适配的权威副本；CLI 不再
-embed 平台资产。
+包内 agents、commands、settings 是 Claude Code 适配的权威副本；`skills/` 是旧版
+安装器的兼容副本，新版技能正文由 CLI 的 `specrune skills install` 链接/复制。

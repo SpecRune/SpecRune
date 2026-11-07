@@ -19,9 +19,17 @@ import (
 type DoctorResult struct {
 	// InstallChannel 是当前 CLI 的安装渠道：npm / standalone（req:backend/npm-distribution#launcher-contract）。
 	InstallChannel string
-	Errors         []string
-	Warnings       []string
-	Fixed          []string
+	// Disabled 表示项目未激活：缺少 .specrune/ 或存在 .specrune-disabled。
+	// 禁用不是错误，DoctorResult.OK 仍为 true。
+	Disabled bool
+	// DisabledReason 是禁用的原因（人读）；未禁用时为空。
+	DisabledReason string
+	// SkillsScopes 是检测到受管技能清单的 scope（global / project），
+	// 按 global、project 顺序排列。没有清单时为空。
+	SkillsScopes []string
+	Errors       []string
+	Warnings     []string
+	Fixed        []string
 }
 
 // OK 仅看 errors：无卡是 fail-soft 的 warning（req:cli-commands#init-options-documented 旧格式合法），
@@ -32,6 +40,14 @@ func (r *DoctorResult) OK() bool { return len(r.Errors) == 0 }
 // archive/ 豁免——历史档案不改写、不追责（req:subagents#codex-scope-assets）。
 func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 	res := DoctorResult{InstallChannel: InstallChannel()}
+	// 禁用项目没有任何自动激活面可查：先报告状态与原因，不再制造任务/技能
+	// 安装物的噪音。缺 .specrune/ 也走这条路径——doctor 本身是显式命令，
+	// 用户可以借此确认「这个目录为什么没被激活」。
+	if reason := ProjectDisabledReason(repoRoot); reason != "" {
+		res.Disabled = true
+		res.DisabledReason = reason
+		return res, nil
+	}
 	entries, err := os.ReadDir(TasksDir(repoRoot))
 	if err != nil {
 		if os.IsNotExist(err) {

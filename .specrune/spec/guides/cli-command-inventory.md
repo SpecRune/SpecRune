@@ -86,6 +86,7 @@ popen 的那个子进程（见 [ipc-protocol.md](../backend/ipc-protocol.md)）�
 | `ablate` | — | `cmdAblate` |
 | `restore` | — | `cmdRestore` |
 | `platforms` | — | `cmdPlatforms` |
+| `skills` | — | `cmdSkills`（`install` / `remove` / `status` / `migrate`） |
 | `doctor` | — | `cmdDoctor` |
 | `dispatch` | — | `cmdDispatch` |
 | `workflow` | — | `cmdWorkflow` |
@@ -105,13 +106,14 @@ return 0**，不进命令表。
 前者取活（纯读），后者写不拆理由。`create` 新增 `--depends-on`、`finish` 新增
 `--force`，两者都是需求规格登记的形态，不是新子命令。
 
-### 其余三组
+### 其余四组
 
 | 组 | 清单来源 | 内容 |
 |---|---|---|
 | `session` | `sessionSubcommands`（`core/internal/cli/session.go`） | `record` / `log` |
 | `mem` | `memSubcommands`（`core/internal/cli/mem.go`） | `list` / `search` / `context` / `extract` / `projects` |
 | `snapshot` | `snapshotSubcommands`（`core/internal/cli/misc.go`） | `list` / `show` / `diff` |
+| `skills` | `skillsSubcommands`（`core/internal/cli/skills.go`） | `install` / `remove` / `status` / `migrate` |
 
 ---
 

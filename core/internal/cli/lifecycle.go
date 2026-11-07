@@ -212,6 +212,11 @@ func (a *App) cmdUpdate(args []string) error {
 	if info, err := os.Stat(workflowDir); err != nil || !info.IsDir() {
 		return fmt.Errorf("当前目录不是一个 SpecRune 项目：%s 不存在。\n  先运行 specrune init。", workflowDir)
 	}
+	// 两处同时受管是重复注入的风险，但搬哪一边是用户的选择；update 只提示。
+	if projectManaged, globalManaged := specrune.ManagedSkillsScopes(root); projectManaged && globalManaged {
+		a.uiErr().Warn("! 检测到项目与全局两处都有受管技能；update 不会自动搬移。" +
+			"用 `specrune skills migrate --scope global` 或 `--scope project` 统一切换。")
+	}
 
 	projectVersion := specrune.ReadInstalledVersion(root)
 	cliVersion := a.Version
@@ -239,6 +244,14 @@ func (a *App) cmdUpdate(args []string) error {
 	// 损坏时既不产生「被你删除」，也不剪枝——剪枝要按模板表认领，而模板表本身
 	// 就依赖清单判定装配状态，拿一份读不懂的清单当地基只会把错误放大。
 	hashes, manifestState := specrune.LoadManifest(root)
+	// 技能清单是三向合并基线与删除授权的一部分；存在但读不懂时不能降级成
+	// 「没有技能」——那会让下面的剪枝把技能条目当孤儿写掉。与 .template-hashes
+	// 的 Corrupt 处理不同，这里没有安全的降级路径，直接失败并给出修复入口。
+	if _, _, skErr := specrune.LoadSkillsManifest(specrune.ProjectSkillsManifestPath(root)); skErr != nil {
+		return fmt.Errorf("项目技能清单损坏，无法判断技能所有权：%v\n  修复或删除 %s 后重试；可先运行 `specrune doctor` 查看详情。",
+			skErr, specrune.ProjectSkillsManifestPath(root))
+	}
+	hashes = specrune.MergeProjectSkillHashes(root, hashes)
 	manifestTrusted := manifestState == specrune.ManifestOK
 	isFirstHashTracking := len(hashes) == 0
 	if !manifestTrusted && manifestState == specrune.ManifestCorrupt {
@@ -356,8 +369,15 @@ func (a *App) cmdUpdate(args []string) error {
 	if len(changes.New) == 0 && len(changes.AutoUpdate) == 0 && len(changes.Conflict) == 0 && !hasPendingMigrations && !hasSafeDeletes {
 		// 「已经最新」的出口也要修清单：所有文件都落在 unchanged 桶里的那次运行，
 		// 正是唯一会让错条目再次被跳过的运行。
-		if !dryRun && len(repairs) > 0 {
-			if err := specrune.UpdateHashes(root, repairs); err != nil {
+		if !dryRun {
+			if len(repairs) > 0 {
+				if err := specrune.UpdateHashes(root, repairs); err != nil {
+					return err
+				}
+			}
+			// 技能清单与 .template-hashes.json 必须同步刷新，否则下一轮会把
+			// 刚写出的技能内容误判成用户改动（见 SyncProjectSkillManifestHashes）。
+			if err := specrune.SyncProjectSkillManifestHashes(root, repairs); err != nil {
 				return err
 			}
 		}
@@ -524,6 +544,10 @@ func (a *App) cmdUpdate(args []string) error {
 		if err := specrune.UpdateHashes(root, filesToHash); err != nil {
 			return err
 		}
+	}
+	// 技能由独立清单管理；update 写出技能文件后必须同步刷新它的哈希。
+	if err := specrune.SyncProjectSkillManifestHashes(root, filesToHash); err != nil {
+		return err
 	}
 
 	fmt.Fprintln(a.Stdout, "\n--- 汇总 ---")
@@ -769,6 +793,14 @@ func (a *App) cmdUninstall(args []string) error {
 			"  若确认不再需要，可手工删除 .specrune/。")
 	}
 
+	// 项目技能由独立清单管理（`.specrune/.state/skills.json`）。先读它再剪枝：
+	// 清单损坏时必须在任何写盘（剪枝的 Persist）之前失败，否则技能条目会先被
+	// 当成孤儿剪掉，用户失去后续 --force 清理的授权。
+	skillRemoval, serr := specrune.BuildProjectSkillsRemoval(root)
+	if serr != nil {
+		return serr
+	}
+
 	// 清单自愈必须在建计划之前跑：被污染的条目一旦进了删除列表，
 	// 用户的平台运行时数据就会被 unlink。
 	prune, perr := specrune.PruneOrphanManifestKeys(root, hashes, specrune.PruneOptions{Persist: new(!dryRun)})
@@ -787,6 +819,14 @@ func (a *App) cmdUninstall(args []string) error {
 				"但它们仍会随整个 "+specrune.DirWorkflow+"/ 被整树删除——想保留请先移走。")...)
 	}
 	hashes = prune.Hashes
+
+	// 只收项目内、清单内且哈希匹配的路径；全局清单与本函数无关。
+	for _, w := range skillRemoval.Warnings {
+		a.uiErr().Warn("! %s", w)
+	}
+	for rel, hash := range skillRemoval.Files {
+		hashes[rel] = hash
+	}
 
 	plan, berr := specrune.BuildManagedRemovalPlan(root, hashes, specrune.BuildManagedRemovalPlanOptions{})
 	if berr != nil {
@@ -831,6 +871,7 @@ func (a *App) cmdUninstall(args []string) error {
 	}
 
 	summary := specrune.ExecuteManagedRemovalPlan(root, plan)
+	specrune.CleanupEmptyProjectDirs(root, skillRemoval.Dirs)
 	fmt.Fprintf(a.Stdout, "\n已卸载：删除 %d 个文件，移除 %d 个目录。\n",
 		summary.DeletedFiles, summary.DeletedDirs)
 	fmt.Fprintln(a.Stdout, "宿主插件（全局安装）不在 CLI 的卸载范围；需要时运行对应插件的 `uninstall`。")
@@ -955,6 +996,12 @@ func (a *App) cmdAblate(args []string) error {
 		return fmt.Errorf("清单缺失或不是 v2 schema。消融前请先运行当前的 `specrune update`。")
 	}
 
+	// 与 uninstall 同源：先读项目技能清单，损坏时在剪枝（即使只在内存里）之前失败。
+	skillRemoval, serr := specrune.BuildProjectSkillsRemoval(projectRoot)
+	if serr != nil {
+		return serr
+	}
+
 	prune, prerr := specrune.PruneOrphanManifestKeys(projectRoot, hashes, specrune.PruneOptions{Persist: new(false)})
 	if prerr != nil {
 		return prerr
@@ -973,12 +1020,22 @@ func (a *App) cmdAblate(args []string) error {
 	}
 	hashes = prune.Hashes
 
+	// 项目技能清单里的路径并入消融计划，全局不参与。
+	for _, w := range skillRemoval.Warnings {
+		a.uiErr().Warn("! %s", w)
+	}
+	for rel, hash := range skillRemoval.Files {
+		hashes[rel] = hash
+	}
+
 	plan, berr := specrune.BuildManagedRemovalPlan(projectRoot, hashes, specrune.BuildManagedRemovalPlanOptions{StrictPaths: true})
 	if berr != nil {
 		return fmt.Errorf("%v\n  把受管文件恢复成本工具生成的样子，或删掉它那条过期清单条目，然后重试。", berr)
 	}
 
 	prunable := collectPrunableDirectories(projectRoot, plan)
+	prunable = append(prunable, collectPrunableSkillDirs(projectRoot, plan, skillRemoval.Dirs)...)
+	prunable = uniqueSortedDepthDesc(prunable)
 	a.printAblatePlan(plan, prunable, paths.TransactionDir)
 
 	if dryRun {
@@ -1169,6 +1226,77 @@ func sortByDepthDesc(paths []string) {
 			paths[j], paths[j-1] = paths[j-1], paths[j]
 		}
 	}
+}
+
+// collectPrunableSkillDirs 预测技能额外落点里哪些目录在删除后会变空。
+//
+// `.claude/skills` 这类目录不在受管目录领地里，collectPrunableDirectories 的
+// 领地判断会直接跳过它们；这里只按「删除计划是否覆盖其全部子项」判断，绝不
+// 越过项目根。
+func collectPrunableSkillDirs(projectRoot string, plan *specrune.ManagedRemovalPlan, dirs []string) []string {
+	deleted := map[string]bool{}
+	for _, d := range plan.Deletions {
+		if d.Missing {
+			continue
+		}
+		abs, err := filepath.Abs(d.AbsPath)
+		if err == nil {
+			deleted[abs] = true
+		}
+	}
+
+	sorted := append([]string(nil), dirs...)
+	sortByDepthDesc(sorted)
+	willEmpty := map[string]bool{}
+	var out []string
+	for _, rel := range sorted {
+		rel = filepath.ToSlash(strings.TrimSpace(rel))
+		if rel == "" || rel == "." || strings.HasPrefix(rel, "../") || filepath.IsAbs(rel) {
+			continue
+		}
+		abs, err := filepath.Abs(filepath.Join(projectRoot, filepath.FromSlash(rel)))
+		if err != nil || !strings.HasPrefix(abs, projectRoot+string(filepath.Separator)) {
+			continue
+		}
+		entries, rerr := os.ReadDir(abs)
+		if rerr != nil {
+			continue
+		}
+		empty := true
+		for _, e := range entries {
+			child, cerr := filepath.Abs(filepath.Join(abs, e.Name()))
+			if cerr != nil {
+				empty = false
+				break
+			}
+			if deleted[child] || willEmpty[child] {
+				continue
+			}
+			empty = false
+			break
+		}
+		if empty {
+			willEmpty[abs] = true
+			out = append(out, rel)
+		}
+	}
+	sortByDepthDesc(out)
+	return out
+}
+
+func uniqueSortedDepthDesc(paths []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		p = filepath.ToSlash(p)
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	sortByDepthDesc(out)
+	return out
 }
 
 // buildAblationEntries 为每条计划项建立「前 / 期望后」指纹对。

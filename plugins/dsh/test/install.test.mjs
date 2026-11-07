@@ -41,6 +41,8 @@ function copyPackage(dir) {
 // 所有 e2e 都从隔离副本启动：仓库里有没有装依赖都不影响基线用例。
 const INSTALLER_ROOT = copyPackage(join(tempDir("specrune-dsh-pkg-"), "pkg"));
 const BIN = join(INSTALLER_ROOT, "bin", "specrune-dsh.mjs");
+// 技能 CLI 写 ~/.agents/skills：每个测试文件固定一个假家目录，避免碰真实 HOME。
+const DEFAULT_HOME = tempDir("specrune-dsh-home-");
 
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -107,7 +109,7 @@ function setup() {
 }
 
 function run(args, opts = {}) {
-  const env = { ...process.env };
+  const env = { ...process.env, HOME: DEFAULT_HOME, USERPROFILE: DEFAULT_HOME };
   delete env.DSH_HOME;
   delete env.DSH_PROFILE;
   delete env.SPECRUNE_BIN;
@@ -117,7 +119,7 @@ function run(args, opts = {}) {
   if (opts.pathEnv !== undefined) env.PATH = opts.pathEnv;
   return spawnSync(process.execPath, [BIN, ...args], {
     encoding: "utf8",
-    cwd: opts.cwd ?? PKG_ROOT,
+    cwd: opts.cwd ?? tempDir("specrune-dsh-cwd-"),
     env,
   });
 }
@@ -132,6 +134,53 @@ function patchPath(home, profile) {
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
+}
+
+// fakeSkillsCli 是可执行的假 specrune：记录 skills 参数并输出稳定 JSON。
+function fakeSkillsCli(root) {
+  const dir = join(root, "fake-cli");
+  mkdirSync(dir, { recursive: true });
+  const script = join(dir, "fake-skills-cli.mjs");
+  writeFileSync(
+    script,
+    `import { appendFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const log = process.env.SPECRUNE_FAKE_CLI_LOG;
+if (log) appendFileSync(log, JSON.stringify(args) + "\\n");
+const pick = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : ""; };
+process.stdout.write(JSON.stringify({
+  adapter: pick("--adapter"),
+  scope: pick("--scope") || "global",
+  sharedRoot: "/fake/global/agents/skills",
+  extraRoots: [{ adapter: "dsh", root: pick("--skills-dir"), mode: "copy" }],
+  created: [], updated: [], skipped: [], removed: [], warnings: [],
+  managed: true, files: 1, missing: [], drifted: [],
+}));
+process.exit(Number(process.env.SPECRUNE_FAKE_CLI_EXIT || 0));
+`,
+    "utf8",
+  );
+  if (process.platform === "win32") {
+    const cmd = join(dir, "specrune.cmd");
+    writeFileSync(
+      cmd,
+      `@echo off\r\n"${process.execPath}" "${script}" %*\r\nexit /b %errorlevel%\r\n`,
+      "utf8",
+    );
+    return cmd;
+  }
+  const shim = join(dir, "specrune");
+  writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, "utf8");
+  chmodSync(shim, 0o755);
+  return shim;
+}
+
+function cliCalls(logPath) {
+  if (!existsSync(logPath)) return [];
+  return readFileSync(logPath, "utf8")
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line));
 }
 
 function count(haystack, needle) {
@@ -595,6 +644,7 @@ test("status --json 报告 home/profile/中立文件/link", () => {
   const res = run(["status", "--json", "--home", s.home, "--profile", "work"], opts);
   assert.equal(res.status, 0, res.stderr);
   const payload = JSON.parse(res.stdout);
+  assert.equal(payload.scope, "global");
   assert.equal(payload.home, resolve(s.home));
   assert.equal(payload.profile, "work");
   assert.equal(payload.neutralDir, join(s.home, "specrune"));
@@ -720,6 +770,146 @@ test("profile 名校验对齐 Go：首字符与保留名", () => {
   });
   assert.equal(ok.status, 0, ok.stderr);
   assert.doesNotMatch(ok.stderr, /已回退/);
+});
+
+test("--scope project 自动纠正为 global，skills 调用带 --skills-dir", () => {
+  const s = setup();
+  const log = join(s.root, "cli.log");
+  const cli = fakeSkillsCli(s.root);
+  const res = install(s.home, "work", {
+    args: ["--scope", "project"],
+    pathEnv: s.pathEnv,
+    env: {
+      SPECRUNE_FAKE_PNPM_LOG: s.log,
+      SPECRUNE_BIN: cli,
+      SPECRUNE_FAKE_CLI_LOG: log,
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /已按 global 安装/);
+
+  const call = cliCalls(log).find((args) => args[0] === "skills" && args[1] === "install");
+  assert.deepEqual(call, [
+    "skills",
+    "install",
+    "--adapter",
+    "dsh",
+    "--scope",
+    "global",
+    "--skills-dir",
+    join(resolve(s.home), "skills"),
+    "--json",
+  ]);
+
+  const state = readJson(join(s.home, "specrune", "specrune-install.json"));
+  assert.equal(state.skills.scope, "global");
+  assert.equal(state.skills.extraRoots[0].root, join(resolve(s.home), "skills"));
+  assert.equal(state.cli, "bundled");
+
+  const status = JSON.parse(
+    run(["status", "--json", "--home", s.home, "--profile", "work"], {
+      pathEnv: s.pathEnv,
+      env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_LOG: log },
+    }).stdout,
+  );
+  assert.equal(status.skills.source, "cli");
+  assert.equal(status.skills.scope, "global");
+  assert.equal(status.otherScope.supported, false);
+  assert.equal(status.cli, "bundled");
+});
+
+test("旧状态缺 skills 字段时 status 显示 unknown", () => {
+  const s = setup();
+  const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };
+  assert.equal(install(s.home, "work", opts).status, 0);
+
+  const statePath = join(s.home, "specrune", "specrune-install.json");
+  const state = readJson(statePath);
+  delete state.skills;
+  delete state.cli;
+  writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+
+  const res = run(["status", "--json", "--home", s.home, "--profile", "work"], {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: join(s.root, "no-such-cli") },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  const payload = JSON.parse(res.stdout);
+  assert.equal(payload.skills.source, "unknown");
+  assert.equal(payload.skills.scope, "unknown");
+  assert.equal(payload.cli, "unknown");
+});
+
+test("skills 失败时安装仍成功并给出重跑命令", () => {
+  const s = setup();
+  const log = join(s.root, "cli.log");
+  const cli = fakeSkillsCli(s.root);
+  const res = install(s.home, "work", {
+    pathEnv: s.pathEnv,
+    env: {
+      SPECRUNE_FAKE_PNPM_LOG: s.log,
+      SPECRUNE_BIN: cli,
+      SPECRUNE_FAKE_CLI_LOG: log,
+      SPECRUNE_FAKE_CLI_EXIT: "1",
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /技能安装失败/);
+  assert.match(res.stderr, /重跑: specrune skills install/);
+  assert.ok(existsSync(join(s.home, "specrune", "plugin.js")));
+  const state = readJson(join(s.home, "specrune", "specrune-install.json"));
+  assert.equal("skills" in state, false);
+});
+
+test("skills 失败的重跑命令给含空格的路径加引号", () => {
+  const s = setup();
+  const spacedHome = join(s.root, "my dsh home");
+  const log = join(s.root, "cli.log");
+  const cli = fakeSkillsCli(s.root);
+  const res = install(spacedHome, "work", {
+    pathEnv: s.pathEnv,
+    env: {
+      SPECRUNE_FAKE_PNPM_LOG: s.log,
+      SPECRUNE_BIN: cli,
+      SPECRUNE_FAKE_CLI_LOG: log,
+      SPECRUNE_FAKE_CLI_EXIT: "1",
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(
+    res.stderr.includes(`--skills-dir "${join(resolve(spacedHome), "skills")}"`),
+    `重跑命令必须给含空格的路径加引号：${res.stderr}`,
+  );
+});
+
+test("uninstall 调 skills remove，带 --skills-dir", () => {
+  const s = setup();
+  const log = join(s.root, "cli.log");
+  const cli = fakeSkillsCli(s.root);
+  const env = {
+    SPECRUNE_FAKE_PNPM_LOG: s.log,
+    SPECRUNE_BIN: cli,
+    SPECRUNE_FAKE_CLI_LOG: log,
+  };
+  assert.equal(install(s.home, "work", { pathEnv: s.pathEnv, env }).status, 0);
+
+  const un = run(["uninstall", "--home", s.home, "--profile", "work"], {
+    pathEnv: s.pathEnv,
+    env,
+  });
+  assert.equal(un.status, 0, un.stderr);
+  const removeCall = cliCalls(log).find((args) => args[0] === "skills" && args[1] === "remove");
+  assert.deepEqual(removeCall, [
+    "skills",
+    "remove",
+    "--adapter",
+    "dsh",
+    "--scope",
+    "global",
+    "--skills-dir",
+    join(resolve(s.home), "skills"),
+    "--json",
+  ]);
 });
 
 test("用法错误退出码为 2", () => {

@@ -5,6 +5,8 @@ description: Turn a request into requirements and planning artifacts. Use when r
 
 # specrune-brainstorm
 
+> **项目门禁**：当前仓库根缺少 `.specrune/` 或存在 `.specrune-disabled` 时停止，不执行本技能的任何步骤。
+
 ## Planning contract (non-negotiable)
 
 - Build, implement, fix, refactor, or "go ahead" is not approval to leave

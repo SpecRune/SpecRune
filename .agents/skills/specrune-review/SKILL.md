@@ -5,6 +5,8 @@ description: Quality check changes against task requirements and specs. Use to r
 
 # specrune-review
 
+> **项目门禁**：当前仓库根缺少 `.specrune/` 或存在 `.specrune-disabled` 时停止，不执行本技能的任何步骤。
+
 Verify recently written code: spec compliance, cross-layer safety, pre-commit
 checks.
 

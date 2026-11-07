@@ -8,6 +8,75 @@
 
 ---
 
+## 技能安装模式与 `skills` 子命令 {#skills-install-modes}
+
+### 两种模式 {#skills-two-modes}
+
+`specrune init` 只建 `.specrune/`，不安装技能。技能由 CLI 统一分发，宿主安装器调用
+`specrune skills`；安装模式只有一个决策点（`--scope`）：
+
+| 模式 | 技能落点 | 项目内资产 |
+|---|---|---|
+| `global`（默认） | `~/.agents/skills/`；Claude 额外 `~/.claude/skills/`，DSH 额外 `$DSH_HOME/skills/` 或 `--skills-dir` | 只有 `.specrune/` |
+| `project` | `<项目>/.agents/skills/`；Claude 额外 `<项目>/.claude/skills/` | `.specrune/`、`.agents/skills/`、宿主目录 |
+
+- `--adapter` 取 `opencode` / `pi` / `claude` / `codex` / `dsh`，是**宿主适配器标识**，
+  不是 OS / 机器名。技能 scope 能力：OpenCode / Pi / Claude / Codex 双 scope；
+  DSH 只 global（project 自动纠正）。插件安装器的能力另算：Codex 插件只有 project、
+  DSH 插件只有 global；技能 scope 不受插件 scope 限制（Codex 技能可全局共享）。
+  纠正发生在插件安装器层，必须输出实际 scope。
+- project scope 要求目标目录已有 `.specrune/`；缺失时 fail-closed 并提示
+  `specrune init`，不落任何技能文件。
+- 同一宿主 global / project 互斥：两处同时启用会重复注入；`init` / `update` 检测到
+  两处都有受管技能时只提示迁移，不自动搬。
+
+### 命令契约 {#skills-command-contract}
+
+```text
+specrune skills install --adapter <adapter> [--scope global|project] [--dir <路径>] [--skills-dir <路径>] [--dry-run] [--force] [--json]
+specrune skills remove  --adapter <adapter> [--scope global|project] [--dir <路径>] [--skills-dir <路径>] [--dry-run] [--force] [--json]
+specrune skills status  --adapter <adapter> [--scope global|project] [--dir <路径>] [--skills-dir <路径>] [--json]
+specrune skills migrate --scope <global|project> [--dir <路径>] [--skills-dir <路径>] [--dry-run] [--force] [--json]
+```
+
+- `--scope` 默认 `global`；project 时 `--dir` 缺省当前目录。migrate 的 `--scope` 是
+  **目标** scope，源是另一侧；migrate 不接受 `--adapter`，搬的是整份清单。
+- 退出码沿用全局契约：`0` 成功、`1` 执行/环境错误、`2` 用法错误。
+- `--json` 稳定字段：`adapter` `scope` `sharedRoot` `extraRoots[]` `created[]`
+  `updated[]` `skipped[]` `removed[]` `warnings[]`；migrate 另有 `moved[]` `kept[]`
+  （源侧绝对路径），`adapter` 为 `all`。
+- 清单是所有权记录：项目 `.specrune/.state/skills.json`，全局
+  `~/.agents/skills/.specrune-managed.json`。删除/覆盖只认清单内且哈希匹配的文件；
+  用户改过的保留并告警，`--force` 才删/覆盖。清单外文件永不碰。
+- 额外落点优先目录链接，失败回退真实副本并记录 `mode=symlink|copy`；DSH 路径由
+  安装器传入，CLI 不猜。
+
+### `migrate` 的先写后删 {#skills-migrate-contract}
+
+1. 读源 scope 清单；源不存在或不含技能且目标也未受管 → 明确报「没有可迁移的受管技能」，
+   不写盘；目标已受管时按成功报告无需迁移（同方向重跑幂等）。
+2. 按源清单的 adapter 解析目标落点；任一 adapter 不支持目标 scope（如 DSH → project）
+   → 拒绝迁移，避免留下悬空全局链接。
+3. 先写目标共享根与额外落点，更新目标清单。
+4. 再删源清单内哈希匹配的文件与额外落点；用户改过的文件保留并告警。
+5. 更新源清单：已搬条目移除，保留条目留下以便后续 `--force` 收敛。
+
+`--dry-run` 只输出计划。迁移不做自动备份：「先写后删」保证失败时源仍在，重跑收敛。
+切换模式不要求删除项目 `.specrune/`。
+
+### 禁用、旧副本与 setup {#skills-disabled-legacy-setup}
+
+- 判据：`not isDir(root/.specrune) or exists(root/.specrune-disabled)`。标记只影响自动
+  注入与宿主插件，`task` / `context` / `session` 等显式命令照常可用；`doctor` 报告
+  `disabled` 状态与原因。
+- 旧版项目 `.claude/skills/specrune-spec-bootstrap` 与 `.pi/skills/specrune-spec-bootstrap`
+  不自动删除；README 给出手工清理命令，`doctor` 对同名旧副本告警。
+- `specrune-setup` 是 explicit-only 初始化入口：Claude / Pi / OpenCode 用
+  `disable-model-invocation`，Codex 用 `agents/openai.yaml` 的
+  `policy.allow_implicit_invocation: false`，DSH 以正文首行规则兜底（已知边界）。
+
+---
+
 ## `upgrade` 命令：从 GitHub Release 自更新二进制 {#upgrade-command}
 
 ### 背景与裁决 {#upgrade-background-decision}
@@ -192,7 +261,7 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 
 ### 登记一：init 选项写进帮助 {#init-options-documented}
 
-P5 后 init 只建 `.specrune/` 与 `.agents/skills`，平台旗标与 `--platform` 已删除。
+P5 后 init 只建 `.specrune/`；共享技能由 `specrune skills install` 管理，平台旗标与 `--platform` 已删除。
 
 | 选项 | 读点 | 语义 | 裁决 |
 |---|---|---|---|

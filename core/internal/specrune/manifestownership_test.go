@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"specrune/internal/specrune/assets"
 )
 
 // 本文件锁住 R1：**清单条目必须能追溯到本工具的写入来源**。
@@ -47,6 +49,12 @@ func TestUntracedManifestKeysIdentifiesForeignFile(t *testing.T) {
 	// 核心共享资产：由登记表认领。
 	write(".agents/skills/specrune-meta/SKILL.md", "skill")
 	write(".agents/skills/specrune-review/SKILL.md", "skill")
+	if err := SaveSkillsManifest(ProjectSkillsManifestPath(dir), &SkillsManifest{
+		Version: SkillsManifestVersion,
+		Scope:   SkillsScopeProject,
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	// 用户自建、只是碰巧躺在 `.specrune/` 下：必须被判为不可追溯。
 	write(".specrune/notes.md", "我的笔记")
@@ -181,6 +189,71 @@ func TestRuntimeDirsStayOutOfManifest(t *testing.T) {
 	}
 }
 
+// withoutLegacySkillsOutsideProjectScope 在项目没有 skills 清单时，把当前
+// 技能资产对应的 `.agents/skills/**` 键从「不可追溯」结果里排除。
+//
+// init 已不再安装技能；没有项目 scope 清单的 `.agents/skills` 是旧版安装副本，
+// 其归属已改由 skills 清单记录，不再是 update 的模板登记表责任。**只排除当前
+// 资产清单里的精确路径**：`.agents/skills/zzz/SKILL.md` 这类孤儿仍必须被守护
+// 测试抓到，否则等于在孤儿第一次发作的目录上又开了一个盲区。
+func withoutLegacySkillsOutsideProjectScope(repoRoot string, keys []string) []string {
+	if manifest, ok, err := LoadSkillsManifest(ProjectSkillsManifestPath(repoRoot)); err == nil && ok && manifest.Scope == SkillsScopeProject {
+		return keys
+	}
+	var out []string
+	for _, k := range keys {
+		if !isCurrentSkillAssetPath(k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func withoutLegacySkillChanges(repoRoot string, changes []FileChange) []FileChange {
+	if manifest, ok, err := LoadSkillsManifest(ProjectSkillsManifestPath(repoRoot)); err == nil && ok && manifest.Scope == SkillsScopeProject {
+		return changes
+	}
+	var out []FileChange
+	for _, c := range changes {
+		if !isCurrentSkillAssetPath(c.RelativePath) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// isCurrentSkillAssetPath 判断清单键是否是当前嵌入资产的精确路径。
+//
+// 只放行当前仍在分发的技能文件；历史改名/删除留下的旧技能键、以及用户自己
+// 放进 `.agents/skills` 的路径都不在白名单里，必须继续被差集/归属守护抓到。
+func isCurrentSkillAssetPath(rel string) bool {
+	rel = toPosixPath(rel)
+	for _, s := range assets.Skills() {
+		if rel == SharedSkillDir+"/"+s.Name+"/"+s.Rel {
+			return true
+		}
+	}
+	return false
+}
+
+// TestLegacySkillFilterKeepsForeignPaths 锁住「旧技能白名单只放当前资产」：
+// 过滤只要放宽成整个 `.agents/skills/` 前缀，孤儿第一次发作的目录又会变成
+// 永久盲区。
+func TestLegacySkillFilterKeepsForeignPaths(t *testing.T) {
+	if !isCurrentSkillAssetPath(SharedSkillDir + "/specrune-meta/SKILL.md") {
+		t.Fatal("当前资产应命中白名单")
+	}
+	for _, p := range []string{
+		SharedSkillDir + "/zzz/SKILL.md",
+		SharedSkillDir + "/specrune-channel/SKILL.md",
+		SharedSkillDir + "/specrune-meta/notes.md",
+	} {
+		if isCurrentSkillAssetPath(p) {
+			t.Fatalf("%s 不是当前资产，不得被旧技能白名单放过", p)
+		}
+	}
+}
+
 // TestRepoManifestHasNoUntraceableEntries 是 R1 的守护测试：真实清单里的每一条
 // 都必须能追溯到本工具的写入来源。
 //
@@ -204,6 +277,7 @@ func TestRepoManifestHasNoUntraceableEntries(t *testing.T) {
 	}
 
 	got := UntracedManifestKeys(repoRoot, hashes)
+	got = withoutLegacySkillsOutsideProjectScope(repoRoot, got)
 	if len(got) == 0 {
 		return
 	}

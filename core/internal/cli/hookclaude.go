@@ -57,10 +57,14 @@ func (a *App) cmdHookClaude(args []string) error {
 	}
 	// 从事件 cwd 向上找 .specrune：hook 进程的工作目录不保证是项目根，
 	// 子目录里提交的 prompt 也该拿到注入。FindRepoRoot 找不到时返回起点
-	// 而不是空串，所以要再验一次 .specrune 确实存在。
+	// 而不是空串，所以要再验一次项目状态。
+	//
+	// 非项目与显式禁用（.specrune-disabled）都静默返回：这不是降级，而是
+	// 「这个项目不用 SpecRune」的正常选择；往 stderr 写告警会让每个非项目
+	// 目录都刷一条噪音。宿主仍按恒 exit 0 语义运行。
 	root = specrune.FindRepoRoot(root)
-	if info, err := statDir(specrune.WorkflowDir(root)); err != nil || !info {
-		return a.hookClaudeBail(flags, "事件 cwd %q 附近没有 SpecRune 项目", event.Cwd)
+	if specrune.ProjectDisabled(root) {
+		return nil
 	}
 
 	// 事件身份是权威来源；与原生 CLI 身份使用相同的规范化和哈希规则。

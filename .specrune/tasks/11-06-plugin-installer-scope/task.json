@@ -1,0 +1,30 @@
+{
+  "id": "plugin-installer-scope",
+  "name": "plugin-installer-scope",
+  "title": "插件安装器接线与 scope 纠正",
+  "description": "五个宿主安装器在 install/uninstall/status 时调用自带 CLI 的 skills 子命令，让一次安装同时落插件与 skills；按宿主能力自动纠正 scope（Codex global→project，DSH project→global）并输出实际 scope；状态文件记录 skills 落点。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-06",
+  "completedAt": "2026-11-06",
+  "branch": "master",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "depends_on": [
+    "11-06-skills-scope-cli"
+  ],
+  "decompose_reason": "五个安装器共用同一套 skills 调用、scope 纠正与状态合并模式，拆开只会重复同一改动",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

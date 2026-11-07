@@ -1,0 +1,31 @@
+{
+  "id": "specrune-setup",
+  "name": "specrune-setup",
+  "title": "specrune-setup：项目初始化与规范 bootstrap",
+  "description": "把 specrune-spec-bootstrap 重命名为 specrune-setup，职责扩展为项目初始化 + 规范 bootstrap/refresh。幂等可多次调用：无 .specrune 时确认后执行 specrune init；已有 .specrune 时只刷新规范；.specrune-disabled 只提示不擅自删；不覆盖用户已写内容。同步三处副本、引用与旧目录迁移。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-06",
+  "completedAt": "2026-11-06",
+  "branch": "master",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "depends_on": [
+    "11-06-skills-scope-cli",
+    "11-06-project-disable"
+  ],
+  "decompose_reason": "改名、初始化流程、规范 bootstrap 与 explicit-only 元数据共用同一技能正文与三处副本，拆开会导致改名与内容漂移",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

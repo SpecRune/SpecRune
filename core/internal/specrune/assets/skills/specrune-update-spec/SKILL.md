@@ -5,6 +5,8 @@ description: Capture a learned contract, convention or gotcha into .specrune/spe
 
 # specrune-update-spec
 
+> **项目门禁**：当前仓库根缺少 `.specrune/` 或存在 `.specrune-disabled` 时停止，不执行本技能的任何步骤。
+
 Promote what you learned — from debugging, implementing or discussion — into
 the project's specs. Do it when the insight is fresh; the workflow's scheduled
 spec-update step is only a checkpoint for what was already learned.

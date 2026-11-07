@@ -121,10 +121,18 @@ func TestCoreManagedPaths(t *testing.T) {
 	}
 }
 
-// TestUpdateTemplateSetCoversCoreAssets 是「模板集合 = 核心安装产物」的核对：
-// 共享技能必须全部在集合里，且集合不得再含任何平台安装落位。
+// TestUpdateTemplateSetCoversCoreAssets 是「模板集合 = 项目 scope 安装产物」的核对：
+// 项目技能清单存在且 scope=project 时，共享技能必须全部在集合里；集合不得再含
+// 任何平台安装落位。
 func TestUpdateTemplateSetCoversCoreAssets(t *testing.T) {
-	set := UpdateTemplateSet(t.TempDir())
+	dir := t.TempDir()
+	if err := SaveSkillsManifest(ProjectSkillsManifestPath(dir), &SkillsManifest{
+		Version: SkillsManifestVersion,
+		Scope:   SkillsScopeProject,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	set := UpdateTemplateSet(dir)
 	for _, s := range assets.Skills() {
 		p := SharedSkillDir + "/" + s.Name + "/" + s.Rel
 		if set[p] != s.Content {
@@ -136,6 +144,32 @@ func TestUpdateTemplateSetCoversCoreAssets(t *testing.T) {
 			if strings.HasPrefix(p, dir) {
 				t.Errorf("模板集合残留平台落位 %s", p)
 			}
+		}
+	}
+}
+
+// TestUpdateTemplateSetSkipsSkillsWithoutProjectManifest 锁住新安装模型：
+// init 不再装技能，没有项目 scope 清单时 update 不纳入技能、也不凭空创建它们。
+func TestUpdateTemplateSetSkipsSkillsWithoutProjectManifest(t *testing.T) {
+	dir := t.TempDir()
+	set := UpdateTemplateSet(dir)
+	for _, s := range assets.Skills() {
+		p := SharedSkillDir + "/" + s.Name + "/" + s.Rel
+		if _, ok := set[p]; ok {
+			t.Fatalf("没有项目技能清单时 %s 不应进模板集合", p)
+		}
+	}
+	// 全局 scope 清单也不该让项目 update 纳管技能。
+	if err := SaveSkillsManifest(filepath.Join(dir, "global-skills", GlobalSkillsManifestName), &SkillsManifest{
+		Version: SkillsManifestVersion,
+		Scope:   SkillsScopeGlobal,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	set = UpdateTemplateSet(dir)
+	for _, s := range assets.Skills() {
+		if _, ok := set[SharedSkillDir+"/"+s.Name+"/"+s.Rel]; ok {
+			t.Fatalf("global scope 清单不应影响项目 update 的技能模板")
 		}
 	}
 }

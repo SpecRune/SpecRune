@@ -1,0 +1,32 @@
+{
+  "id": "install-modes",
+  "name": "install-modes",
+  "title": "安装模式：global 与 project 双轨",
+  "description": "让 SpecRune 支持 global / project 两种安装模式：global 时宿主插件与 skills 都落在机器级目录，项目内只有 .specrune；project 时插件、skills、.specrune 全部落在项目内。需要统一安装入口、skills 落点、update/doctor/uninstall 的 scope 感知，并明确各宿主能力差异。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-06",
+  "completedAt": "2026-11-07",
+  "branch": "master",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-06-skills-scope-cli",
+    "11-06-plugin-installer-scope",
+    "11-06-install-modes-migration-docs",
+    "11-06-project-disable",
+    "11-06-specrune-setup"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -38,6 +39,13 @@ function tempDir(prefix) {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
+// projectDir 建一个已初始化的项目：project scope 安装要求 .specrune/ 存在。
+function projectDir(prefix) {
+  const dir = tempDir(prefix);
+  mkdirSync(join(dir, ".specrune"), { recursive: true });
+  return dir;
+}
+
 // copyPackage 把插件包复制到目标目录，排除 test/ 与 node_modules/。安装器在
 // 仓库源码里跑会解析到本机 `npm i` 的依赖：那样「缺 specrune 依赖」的用例会
 // 变成永远绿的空壳，基线用例也会因多出一个二进制而失败。所有 e2e 都从隔离
@@ -52,19 +60,22 @@ function copyPackage(dir) {
 
 const INSTALLER_ROOT = copyPackage(join(tempDir("specrune-claude-pkg-"), "pkg"));
 const BIN = join(INSTALLER_ROOT, "bin", "specrune-claude.mjs");
+const DEFAULT_HOME = tempDir("specrune-claude-home-");
+const DEFAULT_CWD = tempDir("specrune-claude-cwd-");
 
-// 每次跑安装器都给一个空的“项目根”和家目录：避免测试机器上真实的
+// 每次跑安装器都给一个隔离的“项目根”和家目录：避免测试机器上真实的
 // ~/.claude 与仓库自己的 .claude 触发重复加载告警，污染断言。
 // SPECRUNE_BIN 默认清空：继承的开发者环境变量会让「依赖缺失」用例失真。
 function run(args, opts = {}) {
+  const home = opts.home ?? DEFAULT_HOME;
   return spawnSync(process.execPath, [opts.bin ?? BIN, ...args], {
     encoding: "utf8",
-    cwd: opts.cwd ?? tempDir("specrune-claude-cwd-"),
+    cwd: opts.cwd ?? DEFAULT_CWD,
     env: {
       ...process.env,
       SPECRUNE_BIN: "",
-      HOME: opts.home ?? tempDir("specrune-claude-home-"),
-      USERPROFILE: opts.home ?? tempDir("specrune-claude-home-"),
+      HOME: home,
+      USERPROFILE: home,
       ...opts.env,
     },
   });
@@ -85,20 +96,7 @@ function expectedRels() {
   const commands = readdirSync(join(PKG_ROOT, "commands"))
     .filter((n) => n.endsWith(".md"))
     .map((n) => `commands/${n}`);
-  const skills = [];
-  const walk = (dir, prefix) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-    )) {
-      const rel = `${prefix}/${entry.name}`;
-      if (entry.isDirectory()) walk(join(dir, entry.name), rel);
-      else skills.push(rel);
-    }
-  };
-  for (const name of readdirSync(join(PKG_ROOT, "skills")).sort()) {
-    walk(join(PKG_ROOT, "skills", name), `skills/${name}`);
-  }
-  return [...agents, ...commands, ...skills].sort();
+  return [...agents, ...commands].sort();
 }
 
 function assertInstalled(root) {
@@ -268,7 +266,7 @@ test("scrubSettings 保留用户改过的 env 值与非法 JSON", () => {
   assert.ok(bad.error);
 });
 
-test("全新 global 安装：落 agents、commands、skills、settings 与状态", () => {
+test("全新 global 安装：落 agents、commands、settings 与状态", () => {
   const root = tempDir("specrune-claude-global-");
   const result = installGlobal(["--dir", root]);
   assert.equal(result.status, 0, result.stderr);
@@ -308,7 +306,7 @@ test("status --json 报告已安装文件为 ok 与 settings 挂载", () => {
 });
 
 test("project 安装与 uninstall：settings 擦除后用户键保留", () => {
-  const project = tempDir("specrune-claude-project-");
+  const project = projectDir("specrune-claude-project-");
   const settingsPath = join(project, ".claude", "settings.json");
   mkdirSync(join(project, ".claude"), { recursive: true });
   writeFileSync(
@@ -487,32 +485,194 @@ test("uninstall 清理损坏的状态文件", () => {
   assert.ok(!existsSync(statePath), "损坏的状态文件应被删除");
 });
 
-test("global 安装后检测到项目级旧文件会提示手工删除", () => {
+test("global 安装检测到项目级旧文件时默认拒绝，--force 才继续", () => {
   const project = tempDir("specrune-claude-dup-");
   const root = tempDir("specrune-claude-dup-cfg-");
   mkdirSync(join(project, ".specrune"), { recursive: true });
   mkdirSync(join(project, ".claude", "agents"), { recursive: true });
   writeFileSync(join(project, ".claude", "agents", "specrune-implement.md"), "<!-- legacy -->\n", "utf8");
 
-  const res = installGlobal(["--dir", root], { cwd: project });
-  assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /手工删除/);
-  assert.match(res.stderr, /重复/);
+  const blocked = installGlobal(["--dir", root], { cwd: project });
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /先卸载/);
+  assert.ok(!existsSync(join(root, "agents")), "拒绝时不得写入全局 agents");
+
+  const forced = installGlobal(["--dir", root, "--force"], { cwd: project });
+  assert.equal(forced.status, 0, forced.stderr);
+  assert.match(forced.stderr, /重复加载/);
 });
 
-test("project 安装后检测到全局安装会提示改用 global", () => {
-  const project = tempDir("specrune-claude-dup-project-");
+test("global 安装检测到项目 settings 的 hook 也算已安装", () => {
+  const project = tempDir("specrune-claude-dup-settings-");
+  const root = tempDir("specrune-claude-dup-settings-cfg-");
+  mkdirSync(join(project, ".specrune"), { recursive: true });
+  mkdirSync(join(project, ".claude"), { recursive: true });
+  writeFileSync(
+    join(project, ".claude", "settings.json"),
+    JSON.stringify(
+      { hooks: { SessionStart: [{ hooks: [{ type: "command", command: HOOK_COMMAND }] }] } },
+      null,
+      2,
+    ),
+    "utf8",
+  );
+
+  const blocked = installGlobal(["--dir", root], { cwd: project });
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /先卸载/);
+  assert.ok(!existsSync(join(root, "agents")), "拒绝时不得写入全局 agents");
+});
+
+test("project 安装检测到全局安装时默认拒绝，--force 才继续", () => {
+  const project = projectDir("specrune-claude-dup-project-");
   const home = tempDir("specrune-claude-fake-home-");
   mkdirSync(join(home, ".claude", "agents"), { recursive: true });
   writeFileSync(join(home, ".claude", "agents", "specrune-implement.md"), "<!-- global -->\n", "utf8");
 
-  const res = run(["install", "--scope", "project", "--dir", project], {
+  const blocked = run(["install", "--scope", "project", "--dir", project], {
     cwd: project,
     home,
   });
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /先卸载/);
+  assert.match(blocked.stderr, /--scope global/);
+
+  const forced = run(["install", "--scope", "project", "--dir", project, "--force"], {
+    cwd: project,
+    home,
+  });
+  assert.equal(forced.status, 0, forced.stderr);
+  assert.match(forced.stderr, /重复加载/);
+});
+
+test("project 安装缺 .specrune 时 fail-closed，不落任何文件", () => {
+  const project = tempDir("specrune-claude-noinit-");
+  const res = run(["install", "--scope", "project", "--dir", project], { cwd: project });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /specrune init/);
+  assert.ok(!existsSync(join(project, ".claude")), "不得写入插件文件");
+  assert.ok(!existsSync(join(project, ".specrune")), "不得创建状态目录");
+});
+
+// fakeSkillsCli 是可执行的假 specrune：记录 skills 参数并输出稳定 JSON。
+function fakeSkillsCli(root) {
+  const dir = join(root, "fake-cli");
+  mkdirSync(dir, { recursive: true });
+  const script = join(dir, "fake-skills-cli.mjs");
+  writeFileSync(
+    script,
+    `import { appendFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const log = process.env.SPECRUNE_FAKE_CLI_LOG;
+if (log) appendFileSync(log, JSON.stringify(args) + "\\n");
+const pick = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : ""; };
+const scope = pick("--scope") || "global";
+process.stdout.write(JSON.stringify({
+  adapter: pick("--adapter"),
+  scope,
+  sharedRoot: "/fake/" + scope + "/agents/skills",
+  extraRoots: [{ adapter: "claude", root: "/fake/" + scope + "/claude/skills", mode: "symlink" }],
+  created: [], updated: [], skipped: [], removed: [], warnings: [],
+  managed: true, files: 1, missing: [], drifted: [],
+}));
+process.exit(Number(process.env.SPECRUNE_FAKE_CLI_EXIT || 0));
+`,
+    "utf8",
+  );
+  if (process.platform === "win32") {
+    const cmd = join(dir, "specrune.cmd");
+    writeFileSync(
+      cmd,
+      `@echo off\r\n"${process.execPath}" "${script}" %*\r\nexit /b %errorlevel%\r\n`,
+      "utf8",
+    );
+    return cmd;
+  }
+  const shim = join(dir, "specrune");
+  writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, "utf8");
+  chmodSync(shim, 0o755);
+  return shim;
+}
+
+function cliCalls(logPath) {
+  if (!existsSync(logPath)) return [];
+  return readFileSync(logPath, "utf8")
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line));
+}
+
+test("install 调 skills install；uninstall 调 skills remove；status 合并状态", () => {
+  const root = tempDir("specrune-claude-skills-");
+  const log = join(root, "cli.log");
+  const cli = fakeSkillsCli(root);
+  const env = { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_LOG: log };
+
+  const res = installGlobal(["--dir", root], { env });
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /重复加载/);
-  assert.match(res.stderr, /--scope global/);
+  const installCall = cliCalls(log).find((args) => args[0] === "skills" && args[1] === "install");
+  assert.deepEqual(installCall, [
+    "skills",
+    "install",
+    "--adapter",
+    "claude",
+    "--scope",
+    "global",
+    "--json",
+  ]);
+  const state = readJson(join(root, "specrune-install.json"));
+  assert.equal(state.skills.scope, "global");
+  assert.equal(state.skills.extraRoots[0].root, "/fake/global/claude/skills");
+  assert.equal(state.cli, "bundled");
+
+  const status = run(["status", "--json", "--dir", root], { env });
+  assert.equal(status.status, 0, status.stderr);
+  const payload = JSON.parse(status.stdout);
+  assert.equal(payload.skills.source, "cli");
+  assert.equal(payload.skills.scope, "global");
+  assert.equal(payload.otherScope.scope, "project");
+
+  const un = run(["uninstall", "--dir", root], { env });
+  assert.equal(un.status, 0, un.stderr);
+  const removeCall = cliCalls(log).find((args) => args[0] === "skills" && args[1] === "remove");
+  assert.deepEqual(removeCall, [
+    "skills",
+    "remove",
+    "--adapter",
+    "claude",
+    "--scope",
+    "global",
+    "--json",
+  ]);
+});
+
+test("skills 失败时安装仍成功并给出重跑命令", () => {
+  const root = tempDir("specrune-claude-skills-fail-");
+  const log = join(root, "cli.log");
+  const cli = fakeSkillsCli(root);
+  const res = installGlobal(["--dir", root], {
+    env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_LOG: log, SPECRUNE_FAKE_CLI_EXIT: "1" },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /技能安装失败/);
+  assert.match(res.stderr, /重跑: specrune skills install/);
+  assert.ok(existsSync(join(root, "agents", "specrune-implement.md")));
+});
+
+test("skills 失败的重跑命令给含空格的路径加引号", () => {
+  const root = tempDir("specrune-claude-rerun-");
+  const project = join(root, "my project");
+  mkdirSync(join(project, ".specrune"), { recursive: true });
+  const cli = fakeSkillsCli(join(root, "cli"));
+  const res = run(["install", "--scope", "project", "--dir", project], {
+    cwd: project,
+    env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_EXIT: "1" },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(
+    res.stderr.includes(`--dir "${resolve(project)}"`),
+    `重跑命令必须给含空格的路径加引号：${res.stderr}`,
+  );
 });
 
 function expectedHookCommand(root) {
@@ -556,6 +716,64 @@ test("SPECRUNE_BIN 指向的平台二进制复制到宿主根并按原始字节�
   writeFileSync(target, Buffer.concat([bytes, Buffer.from([0x00])]));
   const tainted = JSON.parse(run(["status", "--json", "--dir", root]).stdout);
   assert.equal(tainted.binary.state, "modified");
+});
+
+function expectedGlobalHookCommand(source) {
+  return `${JSON.stringify(resolve(source))} hook-claude`;
+}
+
+test("project 安装不复制 CLI 二进制，hook 指向全局 CLI，状态记录 cli=global", () => {
+  const project = projectDir("specrune-claude-project-cli-");
+  const { path: source } = fakeBinary();
+  const home = tempDir("specrune-claude-project-cli-home-");
+  const env = { SPECRUNE_BIN: source };
+
+  const res = run(["install", "--scope", "project", "--dir", project], {
+    cwd: project,
+    home,
+    env,
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(
+    !existsSync(join(project, ".claude", ...bundledRel().split("/"))),
+    "project 模式不得把 CLI 复制进项目",
+  );
+
+  const root = join(project, ".claude");
+  const settingsPath = join(root, "settings.json");
+  const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
+  assert.equal(
+    settings.hooks.SessionStart[0].hooks[0].command,
+    expectedGlobalHookCommand(source),
+    "hook 必须指向解析到的全局 CLI",
+  );
+  // 留一个用户键，确保卸载后 settings.json 不会被整体删掉，便于验证擦除。
+  settings.userKey = "keep";
+  writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n", "utf8");
+
+  const statePath = join(project, ".specrune", ".state", "plugins", "claude.json");
+  const state = readJson(statePath);
+  assert.equal(state.cli, "global");
+  assert.equal(state.cliPath, resolve(source));
+  assert.equal(state.files.some((file) => file.path === bundledRel()), false);
+
+  const status = JSON.parse(
+    run(["status", "--json", "--scope", "project", "--dir", project], { cwd: project, home, env })
+      .stdout,
+  );
+  assert.equal(status.cli, "global");
+  assert.equal(status.settings.command, expectedGlobalHookCommand(source));
+
+  // 卸载时不依赖当前解析：状态里的 cliPath 足以认出全局 CLI 命令。
+  const un = run(["uninstall", "--scope", "project", "--dir", project], {
+    cwd: project,
+    home,
+    env: { SPECRUNE_BIN: "" },
+  });
+  assert.equal(un.status, 0, un.stderr);
+  const keptRaw = readFileSync(settingsPath, "utf8");
+  assert.equal(settingsHasOurHook(keptRaw, root, [source]), false, "全局 CLI hook 应被摘掉");
+  assert.equal(JSON.parse(keptRaw).userKey, "keep", "用户键必须保留");
 });
 
 test("宿主根含空格时 hook 命令仍可执行，重装判定未变", () => {
