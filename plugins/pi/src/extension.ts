@@ -87,6 +87,10 @@ const NB_INSTALL_CMD = "pi install npm:pi-subagents";
 // 保持「上下文块可被识别去重」的约定（req:injection-chain#injection-pipeline-hard-constraints）。
 const INJECTION_SENTINEL = "<!-- specrune-hook-injected -->";
 
+// SKILL_SENTINEL 标记派发时注入的角色技能指令（req:subagents#subagent-skill-loading）。
+// 与模板里的技能加载段互补：旧模板或用户自定义模板没有加载指令时，这里兜底。
+const SKILL_SENTINEL = "<!-- specrune-skill-instruction -->";
+
 // SPECRUNE_PLUGIN_DEBUG 打开后，注入的关键节点各打一行到 stderr，格式与
 // `plugins/opencode/src/plugin.ts` 逐字对齐。
 //
@@ -974,6 +978,7 @@ interface SubagentInput {
   prompt?: string;
   task?: string;
   timeout?: number;
+  skills?: string[];
 }
 
 interface PiApi {
@@ -1177,6 +1182,31 @@ function normalizeAgent(name: string): string {
 
 function roleOf(agent: string): string | null {
   return AGENT_ROLES[agent] || null;
+}
+
+// normalizeSkillNames 只收技能名，不接受路径；去重并封顶，防止把任意文本
+// 拼进派发指令。技能名与 Agent Skills 的 name 字段同字符集。
+function normalizeSkillNames(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const v of raw) {
+    const s = String(v ?? "").trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s) || out.includes(s)) continue;
+    out.push(s);
+  }
+  return out.slice(0, 20);
+}
+
+// roleSkillInstruction 返回派发时兜底注入的角色技能指令
+// （req:injection-chain#subagent-skill-loading）。额外技能来自父代理显式交接，
+// 不能从宿主读取「主会话已加载技能列表」。research 没有角色技能，但仍可带额外技能。
+function roleSkillInstruction(role: string | null, extraSkills: string[] = []): string {
+  const roleSkill =
+    role === "implement" ? "specrune-before-dev" : role === "check" ? "specrune-review" : "";
+  const skills = [roleSkill, ...extraSkills].filter(Boolean);
+  if (skills.length === 0) return "";
+  const list = skills.map((s) => `\`${s}\``).join(", ");
+  return `Before acting, load these skills: ${list}. Also load any other skills named in your dispatch prompt. Use your host's skill tool when it has one; otherwise read \`.agents/skills/<name>/SKILL.md\` (project) or \`~/.agents/skills/<name>/SKILL.md\` (global) for each. If any is unavailable, report \`<name> skill unavailable\` and stop.`;
 }
 
 /** Pi 的全局 agent 目录：项目级未装代理时，全局插件靠它找到定义。 */
@@ -1633,6 +1663,7 @@ export default function specruneExtension(pi: PiApi): void {
       "Split an oversized investigation into smaller questions, one specrune-research dispatch each; they may run in parallel.",
       "Before each specrune-research dispatch, run specrune dispatch <slug> to record the handed-in inputs as a dispatch slip (.dispatch/<slug>.json) — the ledger the report's evidence card answers to.",
       "The sub-agent already receives the task's curated spec and research context; do not paste file contents into the prompt.",
+      "Pass skills for any main-session skill the sub-agent needs; the role skill is injected automatically.",
     ],
     parameters: {
       type: "object",
@@ -1655,6 +1686,12 @@ export default function specruneExtension(pi: PiApi): void {
           type: "number",
           description:
             "Optional timeout in milliseconds. On expiry the sub-agent is aborted and the result is marked as a timeout.",
+        },
+        skills: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Optional skill names the sub-agent should load in addition to its role skill (for example, a skill the main session loaded).",
         },
       },
       required: ["agent", "prompt"],
@@ -1755,11 +1792,15 @@ export default function specruneExtension(pi: PiApi): void {
         content: [{ type: "text", text: `Dispatching ${agent}…` }],
       });
       const timeoutMs = Number(input?.timeout || 0);
+      const skillInstruction = roleSkillInstruction(role, normalizeSkillNames(input?.skills));
+      const dispatchPrompt = skillInstruction
+        ? `${SKILL_SENTINEL}\n${skillInstruction}\n\n${INJECTION_SENTINEL}\n${context}\n\n---\n\n${prompt}`
+        : `${INJECTION_SENTINEL}\n${context}\n\n---\n\n${prompt}`;
       const outcome = await dispatchSubagent(
         pi,
         resolution.transport,
         agent,
-        `${INJECTION_SENTINEL}\n${context}\n\n---\n\n${prompt}`,
+        dispatchPrompt,
         description,
         timeoutMs,
         signal,

@@ -1,0 +1,3 @@
+{"file":".specrune/spec/subagents.md","reason":"五平台技能加载契约与边界"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"回归断言强度"}
+{"file":".specrune/spec/injection-chain.md","reason":"子代理技能加载完整契约：角色技能、主会话点名技能、派发兜底"}

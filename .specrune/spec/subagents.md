@@ -151,6 +151,10 @@ api.npmjs.org）：`pi-subagents`（nicobailon，下称 NB）185,674、`@gotgene
 - 不动 Go core、hook-serve 桥、OpenCode 插件、ChildSessionGate 判据、ContextCompiler
   契约、`specrune context compile` CLI 契约（req:architecture#injection-bridge-process-shape 的逐轮路径与预算表不受影响）。
 
+## 子代理主动加载角色技能 {#subagent-skill-loading}
+
+implement / check 子代理在行动前加载各自角色技能；完整契约、主会话点名技能的
+交接与守护见 req:injection-chain#subagent-skill-loading。
 
 ---
 

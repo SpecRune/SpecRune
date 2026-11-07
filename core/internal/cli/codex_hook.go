@@ -124,6 +124,25 @@ func isCodexTaskAgent(name string) bool {
 	return name == "specrune_implement" || name == "specrune_check" || name == "specrune_research"
 }
 
+// codexRoleSkillInstruction 是 Codex SubagentStart 的兜底技能加载指令
+// （req:subagents#subagent-skill-loading）。模板被用户改过或安装副本落后时，
+// 子代理仍能从派发上下文里拿到加载指令。返回空串表示该角色没有角色技能。
+func codexRoleSkillInstruction(role string) string {
+	skill := ""
+	switch role {
+	case "implement":
+		skill = "specrune-before-dev"
+	case "check":
+		skill = "specrune-review"
+	default:
+		return ""
+	}
+	return fmt.Sprintf(
+		"Before acting, load the `%s` skill, plus any other skills named in your dispatch prompt. Use the host skill tool when available; otherwise read `.agents/skills/<name>/SKILL.md` (project) or `~/.agents/skills/<name>/SKILL.md` (global) for each. If any is unavailable, report `<name> skill unavailable` and stop.",
+		skill,
+	)
+}
+
 func readCodexHookInput(reader io.Reader) (codexHookInput, error) {
 	// Decode one complete object without requiring EOF: some hosts keep stdin open.
 	// The worker owns its result; a late decode cannot race with the caller.
@@ -165,6 +184,9 @@ func renderCodexCompiledContext(result *specrune.CompileResult) string {
 	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "<!-- specrune-codex-context -->\nRole: specrune_%s\nActive task: %s\nContext status: compiled; included=%d truncated=%d dropped=%d warnings=%d\n", result.Agent, task, len(result.Entries), truncated, len(result.Dropped), len(result.Warnings))
+	if skill := codexRoleSkillInstruction(result.Agent); skill != "" {
+		out.WriteString(skill + "\n\n")
+	}
 	out.WriteString("This marker confirms delivery, not completeness. Read all truncation/drop notices and required source files before acting. If Codex reports a saved full hook output, read that file first. Main-session dispatch instructions do not apply to this already-dispatched role.\n")
 	if result.Agent == "research" {
 		fmt.Fprintf(&out, "Navigation entries: %d. These are paths/titles, not specification bodies already read. Select relevant originals on demand; intentional non-preloading is not truncation or failure.\n", len(result.Entries))

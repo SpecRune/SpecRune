@@ -1,7 +1,7 @@
 {
   "__version": 2,
   "hashes": {
-    ".agents/skills/specrune-before-dev/SKILL.md": "e9e0aa5b3c79485b44f2e571e8b1fc1f6942cecf12dc5e7361706001f19b507d",
+    ".agents/skills/specrune-before-dev/SKILL.md": "17b97c6d8919551c118f760c1843b6d039acafec26d9ab9c2e3bc2e06cb8691a",
     ".agents/skills/specrune-board/SKILL.md": "fa025c08e623dd7b6345a74014ebaccbae6efcbf1480de02afc8791528fb0bd3",
     ".agents/skills/specrune-board/assets/specrune-board.html": "94282ac6a9c5c35c365b8bf24a0236b7014b289c394ccb1002aebc05d988270c",
     ".agents/skills/specrune-board/references/limits.md": "07f149f3c68fac47bca2a49e769a0c6be2e7dc2b5d7e9ff438cff7320c5fa79e",
@@ -18,7 +18,7 @@
     ".agents/skills/specrune-meta/references/customization.md": "64876c13683d7850c592eada48d68249be56babbf8d62c7f7d7da3c57902141b",
     ".agents/skills/specrune-meta/references/platform-files.md": "4ce849df0fdba14fd1e45a0cabcea915a34c196494ca6e2aceec5bfb0a90c499",
     ".agents/skills/specrune-next/SKILL.md": "1b161f3a4a7a6861b902a2caa2e058157cee02176ec201a12adbe7356d23bff5",
-    ".agents/skills/specrune-review/SKILL.md": "2789d06064f1f4b61cb1d82324fdc094b30a7252035f3315579991d40da67f6c",
+    ".agents/skills/specrune-review/SKILL.md": "67fce0e8bfce68e2ea5bec216d24f1292e4c165a53fa411cd379ca6e0cc54ab5",
     ".agents/skills/specrune-setup/SKILL.md": "e5454dbf6867ea71c9b337d692ae046ddd9d5c9dcf37753de8fce9c018d91ff4",
     ".agents/skills/specrune-setup/agents/openai.yaml": "a1499d95abd8447558c535fe5554adcc3c9b988a0a39264a6283d430effe1e94",
     ".agents/skills/specrune-setup/references/repository-analysis.md": "844b8685e48ee24ae558838609698eafa030641ac8ccbac068578eef6e4a4b30",

@@ -1,0 +1,4 @@
+{"file":".specrune/spec/subagents.md","reason":"子代理派发、上下文边界与五平台模板契约"}
+{"file":".specrune/spec/injection-chain.md","reason":"子代理不继承父对话、curated context 的设计依据"}
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"技能 description 与正文的打包规则"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"一致性守护必须能在回退时变红"}
