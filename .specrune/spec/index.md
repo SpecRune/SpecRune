@@ -40,7 +40,7 @@
 
 | 文件 | 覆盖范围 |
 |------|----------|
-| [scope.md](./scope.md) | 背景与目标、已确认的关键决策、v0.1 功能范围、里程碑、清单与模板差集（req:scope#background-and-goals req:scope#confirmed-decisions req:scope#v01-feature-scope req:scope#milestones req:scope#manifest-template-diff） |
+| [scope.md](./scope.md) | 背景与目标、已确认的关键决策、改动取向（外部项目优先）、v0.1 功能范围、里程碑、清单与模板差集（req:scope#background-and-goals req:scope#confirmed-decisions req:scope#external-project-first req:scope#v01-feature-scope req:scope#milestones req:scope#manifest-template-diff） |
 | [architecture.md](./architecture.md) | 系统架构与组件树、数据契约、注入链终态进程形态、落盘键大小写映射（req:architecture#architecture req:architecture#data-contract req:architecture#injection-bridge-percall req:architecture#disk-key-case-mapping） |
 | [injection-chain.md](./injection-chain.md) | 核心机制设计、逐轮注入预算分档、主题优先装配（req:injection-chain#injection-core-mechanisms req:injection-chain#injection-budget-tiers req:injection-chain#research-package-priority） |
 | [injection-runtime.md](./injection-runtime.md) | 去模板指令、OpenCode RPC 接线、shell 票据、逐轮会话快照、workflow-state 口径、注入链缺陷修复（req:injection-runtime#bootstrap-instruction-removal req:injection-runtime#opencode-rpc-injection req:injection-runtime#windows-shell-ticket req:injection-runtime#per-round-session-snapshot req:injection-runtime#workflow-state-consistency req:injection-runtime#injection-defect-fixes） |

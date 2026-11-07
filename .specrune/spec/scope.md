@@ -42,7 +42,7 @@ npm `latest` 仍是 0.6.17、`beta` 仍是 0.7.0-beta.4、`rc` 仍是 0.6.0-rc.0
 | 维度 | 决定 | 理由 |
 |---|---|---|
 | 复刻路线 | Clean-room 重写 | 需闭源；不承接上游代码与演化约束 |
-| 目标场景 | 自己或小团队提效 | 不追求对外交付质量，可容忍粗糙 |
+| 目标场景 | **以辅助其他项目开发为主；本仓库只是 dog food**（req:scope#external-project-first） | SpecRune 的价值发生在别的项目的日常开发里；本仓的安装副本与历史状态只能复现问题，不能当需求来源。仍不追求商业级对外交付质量，但「可容忍粗糙」不适用于外部项目上的真实故障 |
 | 宿主平台 | CLI 核心平台无关（会话识别、agent 定义、命令模板对齐多宿主），Pi 经扩展、OpenCode v2 经插件 + `hook-serve` 子进程桥做深度集成（每次调用现开进程，req:architecture#bridge-no-cache） | 原定「单平台做透」；实现为直接接管存量旧项目（import 迁移），把上游的多宿主识别能力一并带了进来，v0.1.1 转正为正式范围（req:scope#what-is-in-scope）；2026-09-27 起两个宿主共用同一座 stdio 桥（req:architecture#injection-bridge-percall） |
 | 产品形态 | **CLI（v0.4.0，2026-10-01）** | 零网络服务面；社区 fork（github.com/52mzd/SpecRune）的独立客户端改 Rust 直读 `.specrune/` 文件，磁盘格式契约以 `.specrune/spec/backend/disk-format.md` 为锚点 |
 | 数据目录 | 兼容 `.specrune` 目录格式 | 可直接吃现有项目与社区模板 |
@@ -51,6 +51,40 @@ npm `latest` 仍是 0.6.17、`beta` 仍是 0.7.0-beta.4、`rc` 仍是 0.6.0-rc.0
 | 进程形态 | **无常驻进程** | 注入链是宿主各自持有的 `specrune hook-serve` 子进程，**每次调用现开一个、父子同生共死**（req:architecture#injection-bridge-percall、req:architecture#bridge-no-cache） |
 | 子代理 | **运输层可插拔（`SubagentTransport` 接口）：GG（`@gotgenes/pi-subagents`，进程内服务接缝）与 NB（`pi-subagents`，nicobailon，版本化事件 RPC 接缝）双完整适配器，每次派发现场探测、探测到哪个用哪个**（req:subagents#subagent-transport-compat） | 自研 spawn 子进程链路的病灶（阻塞主进程事件循环、子进程冷启动、Windows 专有补丁）已随删除消失。pi 生态的 subagent 扩展互不兼容且基数悬殊（周下载 NB 约 18.6 万、GG 约 0.28 万、Lite 约 0.05 万，2026-09-30 取证），单一接缝会把头部用户挡在门外；Lite 无程序化接缝，明确报错引导换装，不做内建兜底运输。**明确放弃的能力**：主会话崩溃后子代理继续存活——进程内子会话随主进程消亡 |
 | 项目命名 | **SpecRune** | 三平台均无同域撞名（req:naming-review#naming-review）；「规范如符文，刻录即持久」贴合「写进 git、跨会话不丢」的本质 |
+
+### 改动取向：以辅助其他项目开发为主，本仓库只是 dog food {#external-project-first}
+
+**判据：对 SpecRune 的任何改动（功能、修复、模板、技能、CLI 行为、迁移）都要能回答
+「它让哪个外部项目的哪个使用场景变好」。只在本仓库成立的需求，不驱动产品面变化。**
+
+本仓库用 SpecRune 开发 SpecRune，是 dog food，不是需求来源。两种现场的证据地位不同：
+
+| 现场 | 能证明 | 不能证明 |
+|---|---|---|
+| 本仓库（dog food） | 问题真的会发生；修复在本仓的安装副本上有效 | 「全新 `init` 或旧项目 `update` / `upgrade` 后也对」——本仓带着外部项目没有的历史状态：自定模板、已执行的迁移、历史任务与安装副本 |
+| 外部项目 | 契约在真实生命周期里成立 | 不能替代本仓复现；没有现场的问题描述无法定位 |
+
+四条可执行边界：
+
+1. **只对本仓成立的捷径不写成通用契约。** 本仓 `.specrune/` 里的手工状态（改过的模板、
+   历史清单、安装副本）是复现材料，不是规格依据；处置是修数据或修通用逻辑，不是加一条
+   「路径等于本仓某文件」的分支。
+2. **只服务本仓工作流的功能不进产品面。** 一个命令 / 模板 / 技能是否值得存在，看外部项目
+   是否也需要；只有本仓需要的一次性动作留在任务记录里，不扩成 CLI 表面。
+3. **本仓复现是起点，不是验收。** 涉及 `init`、`update` / `upgrade`、模板、技能或迁移的
+   改动，至少再走一次外部形态：全新 `init` 的项目，以及从旧版本升级的既有项目。只跑
+   dog food 不算通过——本仓常年是「已经迁移过的状态」，缺文件与迁移落位这类缺陷恰恰只在
+   干净项目或旧项目上出现。
+4. **模板与技能正文按「任意项目」写。** 不写死本仓的路径、包名、任务历史与阶段编号；
+   两个既有实例：`guides/skill-docs-package.md` 的 K8（项目状态路由不复制进技能）、
+   req:backend/disk-format#spec-template-guards（模板断言不得写死本仓字面量）。
+
+**反例 / 正例**
+
+- 反例：本仓升级后 `.agents/skills` 残留旧文件，于是加一条只清这个路径的补丁——其他项目的
+  同类残留继续存在。
+- 正例：把残留当成「清单差集 / 迁移未覆盖」的证据，修通用差集报告与迁移注册，让每个项目
+  都能看见并处置（req:scope#manifest-diff-contract）。
 
 ---
 
