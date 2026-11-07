@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"specrune/internal/specrune"
@@ -281,10 +282,5 @@ Windows 完整示例（PowerShell；适配器不是 OS）:
 }
 
 func stringsContained(list []string, value string) bool {
-	for _, item := range list {
-		if item == value {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, value)
 }
