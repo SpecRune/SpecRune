@@ -120,7 +120,7 @@ func workflowSyncTemplate(content string) WorkflowTemplate {
 
 // workflowFirstLine 返回文本的第一个非空行（去掉首尾空白）。
 func workflowFirstLine(content string) string {
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
 			return line
 		}
