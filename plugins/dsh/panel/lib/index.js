@@ -883,7 +883,9 @@ export function apply(ctx) {
               updateRuns.delete(updateRuns.keys().next().value);
             }
             // 不 await：路由立刻返回，前端马上开始轮询。
-            run(g.repo, ["update", "-y", "-n", "--allow-downgrade"], 300_000, logFile)
+            // 冲突一律 -f 覆盖：每次升级都有全量备份（.backup-<ts>/），旧内容
+            // 可回捞；-n 每轮都重生成 .new、冲突永不消、提示反复，已实测。
+            run(g.repo, ["update", "-y", "-f", "--allow-downgrade"], 300_000, logFile)
               .then((r) => {
                 const e = updateRuns.get(runId);
                 if (e) e.exitCode = r.exitCode;

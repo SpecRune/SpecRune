@@ -143,7 +143,7 @@ test("update 系路由先判空再 resolve，且必须是 SpecRune 项目", () =
   assert.match(SRC, /if \(!w\) return \{ error: "该项目不在工作区清单中", repo \};/);
 });
 
-test("真检与执行用同一组旗标，绝无 -f", () => {
+test("真检与执行用同一组旗标，冲突一律 -f 覆盖", () => {
   // 真检旗标必须与执行同构，否则预览承诺执行不做的事（11-07 审查）。
   // 面板放弃旧代 CLI 兼容：新版 update 默认执行迁移，不再传兼容旗标。
   // 不带 --allow-downgrade 时 CLI 在扫描前就 return，降级预览没有清单。
@@ -153,11 +153,11 @@ test("真检与执行用同一组旗标，绝无 -f", () => {
   // 执行旗标：非交互 + 冲突另存 .new + 允许降级。-f 会覆盖用户改动，永不
   // 出现；缺 --allow-downgrade 时项目戳比宿主 CLI 新会退出 1（本仓真机实录）。
   // 执行走异步 + 日志落盘：最后两参是 300s 预算与 logFile（见死锁用例）。
-  assert.match(SRC, /\["update", "-y", "-n", "--allow-downgrade"\], 300_000, logFile\)/);
+  assert.match(SRC, /\["update", "-y", "-f", "--allow-downgrade"\], 300_000, logFile\)/);
   // 回显命令必须与执行参数同形（只差 `specrune ` 前缀）：用户照着日志手敲
   // 不能得到另一组旗标。
   assert.match(CLIENT, /\$ specrune update -y -n --allow-downgrade\\n/);
-  assert.doesNotMatch(SRC, /\["update", "[^\]]*"-f"/);
+  assert.doesNotMatch(SRC, /\["update", "[^\]]*"-n"/);
   // 放弃旧代 CLI 兼容后不得重新引入迁移兼容旗标：源码与客户端都不得含。
   assert.doesNotMatch(SRC, /--migrate/);
   assert.doesNotMatch(CLIENT, /--migrate/);
@@ -460,4 +460,11 @@ test("版本徽标限宽省略，不挤坏卡头", () => {
   // 省略号收口；悬停给全量。
   assert.match(CLIENT, /sp-verpill\{[^}]*text-overflow:ellipsis/);
   assert.match(CLIENT, /sp-verpill\{[^}]*max-width:14ch/);
+});
+
+test("有冲突就算有事可做，不因残留 .new 判 latest", () => {
+  // -f 会覆盖冲突文件，所以只要还有「被你改过」就确实有事做；残留的 .new
+  // 只是历史痕迹，不能据此说已最新（否则点了也没人清它）。
+  assert.match(SRC, /const buckets = out\.match\(/);
+  assert.match(SRC, /if \(buckets\) \{/);
 });

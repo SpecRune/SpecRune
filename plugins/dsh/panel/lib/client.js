@@ -111,7 +111,7 @@ window.__ModuleLoader__.load({
     // 将来真出缓存问题时 rev 变化就不再能证明样式真的变了（10-22 实录：
     // ad90d929 只改了一行注释、d9c11f79 的 client.js 改动就是 rev 本身，
     // 两次都是空 bump）。提交前用 `git diff` 看一眼 STYLE 段有没有变。
-    const STYLE_REV = "2026-11-07.1";
+    const STYLE_REV = "2026-11-08.1";
     const STYLE_ID = "specrune-panel-style";
     if (typeof document !== "undefined" && !document.getElementById(STYLE_ID)) {
       const st = document.createElement("style");
