@@ -12,7 +12,7 @@
   "assignee": "Jia Sui",
   "createdAt": "2026-11-07",
   "completedAt": "2026-11-07",
-  "branch": "master",
+  "branch": "feature/installer-core-shared",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
