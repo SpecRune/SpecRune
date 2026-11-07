@@ -79,7 +79,7 @@ func (a *App) lifecycleHelp(command string) {
 
 用法:
   specrune update [--dry-run] [-f|--force] [-s|--skip-all] [-n|--create-new]
-                  [--allow-downgrade] [--migrate] [-y|--yes]
+                  [--allow-downgrade] [-y|--yes]
 
 选项:
   --dry-run              只列出将要发生的改动，不写任何盘（备份与版本戳也不写）
@@ -87,10 +87,10 @@ func (a *App) lifecycleHelp(command string) {
   -s, --skip-all         全部跳过
   -n, --create-new       全部另存为 <原名>.new
   --allow-downgrade      允许降级（工具版本低于项目版本时默认拒绝）
-  --migrate              应用待处理的路径迁移；破坏性升级里必须显式给
   -y, --yes              明确同意，跳过「继续？」确认（非交互 shell 里必给）
 
 所有写盘路径都遵守「先备份再写」：备份落在 .specrune/.backup-<时间戳>/。
+待处理的路径迁移会一并纳入计划并执行；被改动过的迁移项逐个询问。
 `)
 	case "uninstall":
 		fmt.Fprint(a.Stdout, `specrune uninstall — 移除本工具写入的全部文件与 .specrune/
@@ -190,7 +190,7 @@ func homedirGuardMessage(command string) string {
 }
 
 func (a *App) cmdUpdate(args []string) error {
-	flags := parseArgs(args, "dry-run", "force", "skip-all", "create-new", "allow-downgrade", "migrate", "yes", "help", "h")
+	flags := parseArgs(args, "dry-run", "force", "skip-all", "create-new", "allow-downgrade", "yes", "help", "h")
 	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」：短路必须落在**任何**副作用之前。update 会
 	// 剪写清单、建备份、改模板、写版本戳与 .gitattributes——「敲了 --help 却把
 	// 项目改了」是这里最坏的一种失控，所以位置紧跟 parseArgs，在 repoRoot、
@@ -205,7 +205,6 @@ func (a *App) cmdUpdate(args []string) error {
 	skipAll := flags.boolFlag("skip-all", "s")
 	createNew := flags.boolFlag("create-new", "n")
 	allowDowngrade := flags.boolFlag("allow-downgrade")
-	migrate := flags.boolFlag("migrate")
 
 	root := a.repoRoot(flags)
 	workflowDir := specrune.WorkflowDir(root)
@@ -291,7 +290,7 @@ func (a *App) cmdUpdate(args []string) error {
 	skipPaths := specrune.LoadUpdateSkipPaths(root)
 	templates = specrune.ApplyUpdateSkip(templates, skipPaths)
 
-	// safe-file-delete 不需要 --migrate：它的安全性由哈希白名单保证。
+	// safe-file-delete 与下面的路径迁移分开分类：它的安全性由哈希白名单保证。
 	currentPaths := map[string]bool{}
 	for p := range templates {
 		currentPaths[p] = true
@@ -305,8 +304,8 @@ func (a *App) cmdUpdate(args []string) error {
 	}
 	a.printSafeFileDeleteSummary(safeDeletes)
 
-	// 迁移：只在 --migrate 下执行，但**分类与展示**总是做——「有未执行的迁移」
-	// 本身是用户该知道的信息；重命名/删除不可逆，执行要显式 --migrate。
+	// 迁移：分类与展示总是做，并默认纳入本次更新——「有未执行的迁移」
+	// 本身是用户该知道的信息；重命名/删除不可逆，执行仍走总确认与逐项选择。
 	var classified *specrune.ClassifiedMigrations
 	pending := specrune.MigrationsForVersion(projectVersion, cliVersion)
 	if projectVersion != "unknown" {
@@ -316,27 +315,6 @@ func (a *App) cmdUpdate(args []string) error {
 		fmt.Fprintln(a.Stdout, "\n分析迁移...")
 		classified = specrune.ClassifyMigrations(pending, root, hashes, templates)
 		a.printMigrationSummary(classified)
-
-		pendingCount := len(classified.Auto) + len(classified.Confirm) + len(classified.Conflict)
-		metadata := specrune.MigrationMetadataFor(projectVersion, cliVersion)
-		// 硬闸门：破坏性升级里还有未执行的重命名/删除，就必须明确 --migrate。
-		// 否则这些条目会被跳过，而后面的版本戳照常推进——旧路径就这么和新
-		// 模板永远并存在项目里。
-		if pendingCount > 0 && !migrate && !dryRun && cmp > 0 &&
-			projectVersion != "unknown" && metadata.Breaking && metadata.RecommendMigrate {
-			return fmt.Errorf("✖ 需要迁移：%s → %s 含破坏性变更，必须加 --migrate。\n\n"+
-				"  运行：specrune update --migrate\n\n"+
-				"  不加 --migrate 时，破坏性版本里的重命名/搬迁不会执行，项目会同时\n"+
-				"  留下旧路径和新模板。用 --dry-run 可以先看 --migrate 会做什么。",
-				projectVersion, cliVersion)
-		}
-		if !migrate && (len(classified.Auto) > 0 || len(classified.Confirm) > 0) {
-			fmt.Fprintln(a.Stdout, "提示：加 --migrate 可应用迁移（被改动的文件会逐个询问）。")
-			if len(classified.Confirm) > 0 {
-				fmt.Fprintln(a.Stdout, "     加 --migrate -f 全部执行，--migrate -s 全部跳过。")
-			}
-			fmt.Fprintln(a.Stdout)
-		}
 	}
 
 	changes, cerr := specrune.AnalyzeChanges(root, hashes, templates, skipPaths)
@@ -361,9 +339,9 @@ func (a *App) cmdUpdate(args []string) error {
 		}
 	}
 
-	// 只有「确实有可执行的迁移项」时，--migrate 才算有事可做——否则一个空的
-	// --migrate 也会走到确认并建一份备份，而用户什么也没得到。
-	hasPendingMigrations := migrate && classified != nil &&
+	// 只有「确实有可执行的迁移项」时，本次更新才算有事可做——否则一个空的
+	// 分类也会走到确认并建一份备份，而用户什么也没得到。
+	hasPendingMigrations := classified != nil &&
 		(len(classified.Auto) > 0 || len(classified.Confirm) > 0)
 
 	if len(changes.New) == 0 && len(changes.AutoUpdate) == 0 && len(changes.Conflict) == 0 && !hasPendingMigrations && !hasSafeDeletes {
@@ -424,7 +402,7 @@ func (a *App) cmdUpdate(args []string) error {
 		a.ui().OK(filepath.ToSlash(rel)+"/", "备份已建立")
 	}
 
-	if migrate && classified != nil {
+	if classified != nil {
 		// 迁移放在备份之后、模板写入之前：模板写入会把新路径建出来，
 		// 那时重命名迁移的「目标已存在」分支就会误判成冲突。
 		result, merr := specrune.ExecuteMigrations(classified, root, templates, func(item specrune.MigrationItem) specrune.MigrationAction {

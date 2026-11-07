@@ -149,7 +149,7 @@ func analyzeChanges(cwd string, hashes TemplateHashes, trustManifest bool, templ
 //
 //  1. update.skip 覆盖的路径：「被 skip」与「不再分发」在此长得一模一样。
 //  2. 尚未执行的迁移的源路径（与剪枝保留规则读同一份来源）：源本来就不在当前模板集里，
-//     报它等于叫用户删除一次 --migrate 马上要搬走的文件。迁移的 `To` 绝不排除——搬完之后
+//     报它等于叫用户删除一次 update 马上要搬走的文件。迁移的 `To` 绝不排除——搬完之后
 //     它就是受管文件的当前落位，不在模板集里就说明确实已停分发，必须报出来。
 //  3. 受保护路径与刻意不进清单的路径：它们按定义不是本工具分发的资产。
 //
@@ -626,8 +626,8 @@ type SafeFileDelete struct {
 // ClassifySafeFileDeletes 给 safe-file-delete 分类。
 //
 // 安全性完全由哈希白名单保证：内容必须逐字节命中某个已知的历史模板值，才允许
-// 删除。用户改过的文件哈希必然不同，于是自动留下。这也是它不需要 `--migrate`
-// 开关的原因——靠「记得加开关」来保证安全，等于没有保证。
+// 删除。用户改过的文件哈希必然不同，于是自动留下。它的安全也因此不依赖任何
+// 开关——靠「记得加开关」来保证安全，等于没有保证。
 func ClassifySafeFileDeletes(migrations []MigrationItem, cwd string, skipPaths []string, currentTemplatePaths map[string]bool, bypassUpdateSkip bool) []SafeFileDelete {
 	var out []SafeFileDelete
 	for _, item := range migrations {
@@ -1043,7 +1043,7 @@ type MigrationGuide struct {
 type MigrationMetadata struct {
 	// Breaking 表示这次升级含破坏性变更。
 	Breaking bool
-	// RecommendMigrate 表示建议（或要求）使用 --migrate。
+	// RecommendMigrate 表示该区间含需要执行的迁移项。
 	RecommendMigrate bool
 	// Changelog 是要展示给用户的变更说明。
 	Changelog []string
@@ -1062,12 +1062,12 @@ func MigrationsForVersion(from, to string) []MigrationItem {
 	var out []MigrationItem
 	for _, item := range AllMigrations() {
 		// safe-file-delete 刻意排除在版本区间之外（req:cli-commands#delete-contract）：它由
-		// ClassifySafeFileDeletes 直接读 AllMigrations() 全量判定——幂等、哈希受控、不需要
-		// --migrate，「升到哪个版本才生效」对它没有意义，ClassifyMigrations 也不处理它。
+		// ClassifySafeFileDeletes 直接读 AllMigrations() 全量判定——幂等、哈希受控、不参与
+		// 版本区间迁移，「升到哪个版本才生效」对它没有意义，ClassifyMigrations 也不处理它。
 		//
 		// 混进来有两个后果：空升级会因此打印「分析迁移」的噪声；MigrationMetadataFor 靠
 		// 本函数非空就判 Breaking，会把普通升级误标成破坏性升级（req:cli-commands#delete-decision-record
-		// 判据 3）。后者只靠 pendingCount > 0 的硬闸门兜着，不该赌。
+		// 判据 3）。硬闸门已移除，误判不再有任何兜底，只能靠这条排除守住。
 		if item.Type == MigrationSafeFileDelete {
 			continue
 		}

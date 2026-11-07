@@ -68,7 +68,7 @@ npm `latest` 仍是 0.6.17、`beta` 仍是 0.7.0-beta.4、`rc` 仍是 0.6.0-rc.0
 8. **多平台宿主适配（v0.1.1 转正；P5 迁到插件）**——CLI 核心平台无关，只保留会话身份识别（平台环境变量审计表 / 钩子载荷 / shell 票据三通道）与 `platforms` 查询命令；Pi / OpenCode / DSH / Claude Code / Codex 的运行时 glue、agent 定义、命令与安装器都在 `plugins/`，由各插件的 `install` 默认写宿主用户级目录（Codex 项目级）。`session/prompt` 握手已删（`session.handshake` 随守护进程一起消失，协议版本协商失去对象，req:architecture#daemon-rpc-retired）；两个宿主改由**同一座 `hook-serve` stdio 桥**承载逐轮注入（req:architecture#injection-bridge-process-shape）
 9. **`mem` 跨平台历史会话检索（v0.1.1 转正）**——读取各宿主本地会话记录（JSONL / SQLite，七家平台适配器），提供 `list` / `search`（加权讨论广度优先、同广度密度破平，见 req:mem-search-scoring#mem-search-scoring）/ `context`（命中轮下钻）/ `extract`（含 `--phase` / `--grep` 过滤的导出）/ `projects`；SQLite 走纯 Go 驱动，`CGO_ENABLED=0` 静态构建不受影响
 10. ~~多 Agent channel 运行时~~ ——**已移除（v0.1.2，编号保留以免条目漂移）**：`specrune channel` 子命令组与 `internal/channel/` 整包整体删除；spawn 场景由 pi-subagents 进程内派发（第 6 项）承接。
-11. **生命周期管理（v0.1.1 转正）**——`update`（模板更新，三向合并：用户改过的文件逐个询问，交互选项为覆盖 / 跳过 / 生成 .new 副本并可对剩余冲突「全部生效」，批处理走 dry-run / force / skip-all / create-new；`--migrate` 的重命名/删除类迁移项逐条询问，选项为先备份再执行（默认）/ 直接执行 / 跳过）、`uninstall`（移除本工具写入的全部文件）、`ablate` / `restore`（临时抹掉全部痕迹并可精确还原，用于对照实验）。四者共享三条纪律：交互式确认、先备份再写、dry-run 真的不写
+11. **生命周期管理（v0.1.1 转正）**——`update`（模板更新，三向合并：用户改过的文件逐个询问，交互选项为覆盖 / 跳过 / 生成 .new 副本并可对剩余冲突「全部生效」，批处理走 dry-run / force / skip-all / create-new；待处理的路径迁移默认纳入计划，需要确认的重命名/删除类迁移项逐项询问，选项为先备份再执行（默认）/ 直接执行 / 跳过）、`uninstall`（移除本工具写入的全部文件）、`ablate` / `restore`（临时抹掉全部痕迹并可精确还原，用于对照实验）。四者共享三条纪律：交互式确认、先备份再写、dry-run 真的不写
 12. **`workflow` 模板切换（v0.1.1）**——列出 / 切换 `.specrune/workflow.md` 模板（native / tdd）；交互终端下无 `--template` 时弹模板选择列表；目标文件被改动时三选一（覆盖 / 写 `.new` 副本 / 跳过），非交互要求显式 `--force` 或 `--create-new`。外部 marketplace 模板源不在范围内（req:scope#explicitly-not-in-scope）
 
 ### 明确不做 {#explicitly-not-in-scope}
@@ -135,7 +135,7 @@ npm `latest` 仍是 0.6.17、`beta` 仍是 0.7.0-beta.4、`rc` 仍是 0.6.0-rc.0
 | 排除项 | 判据 | 不排除的后果 |
 |---|---|---|
 | `update.skip` 覆盖 | `pathSkipped` | 调用方已用 skip 过滤过 `templates`，「被 skip」与「不再分发」在 map 里完全同形 → 用户每加一条 skip 就凭空多一批假警报 |
-| **尚未执行**的迁移，其 `From` 覆盖 | `pathUnderAnyRoot(键, pendingMigrationManifestRoots(cwd))` | 一条**还没执行**的迁移，其源本来就不在当前模板集里 → 报它是孤儿 = 叫用户去删掉 `--migrate` 马上要搬走的文件 |
+| **尚未执行**的迁移，其 `From` 覆盖 | `pathUnderAnyRoot(键, pendingMigrationManifestRoots(cwd))` | 一条**还没执行**的迁移，其源本来就不在当前模板集里 → 报它是孤儿 = 叫用户去删掉 update 马上要搬走的文件 |
 | 受保护路径 / 刻意不进清单的路径 | `IsProtectedPath` / `ShouldExcludeFromHash` | 按定义不是「本工具分发的资产」→ 把用户数据搅进清单差集 |
 
 **迁移的 `To` 绝不排除。** `To` 是迁移**完成后**受管文件的当前落位，它理应在模板集合里；

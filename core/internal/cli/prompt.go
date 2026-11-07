@@ -74,7 +74,7 @@ func applyConflictChoice(choice string, applyAll *string) string {
 }
 
 // =============================================================================
-// update --migrate：逐条三选一
+// update 迁移项：逐条三选一
 // =============================================================================
 
 // migrationOptions 是单条迁移项的选项表，与上游一致：备份执行是默认——
@@ -87,7 +87,7 @@ func migrationOptions(item specrune.MigrationItem) []ui.Option {
 	return []ui.Option{
 		{Label: fmt.Sprintf("先备份再执行（%s，原内容留 .backup）", label), Value: "backup-rename"},
 		{Label: "直接执行（不留备份）", Value: "proceed"},
-		{Label: "跳过（保留旧路径，稍后可重跑 --migrate）", Value: "skip"},
+		{Label: "跳过（保留旧路径，下次 update 再处理）", Value: "skip"},
 	}
 }
 

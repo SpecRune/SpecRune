@@ -310,7 +310,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
              [-s|--skip-all]   全部跳过
              [-n|--create-new] 全部另存为 .new
              [--allow-downgrade] 允许降级
-             [--migrate]       应用待处理的路径迁移
+                             待处理的路径迁移默认一并执行
              [-y|--yes]        非交互 shell 里明确同意，跳过「继续？」确认
   uninstall [-y] [--dry-run]  移除本工具写入的全部文件与 .specrune/
   ablate [-y] [--dry-run]     临时抹掉全部痕迹（可精确还原，用于对照实验）

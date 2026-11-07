@@ -175,7 +175,7 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 | # | 决策点 | 选定 | 否决项与代价 |
 |---|---|---|---|
 | 1 | 怎么清 | **加 safe-file-delete 迁移条目** | 手删文件 + 手改清单：只修好本仓库，所有存量仓库继续带毒 |
-| 2 | 覆盖几个路径根 | **两个**：`.agents/skills/` 与 `.pi/skills/` | 只做 `.agents/`：停在 0.1.1 之前、没跑过 rename-dir 迁移（该迁移需要 `--migrate`）的用户文件仍在 `.pi/skills/` |
+| 2 | 覆盖几个路径根 | **两个**：`.agents/skills/` 与 `.pi/skills/` | 只做 `.agents/`：停在 0.1.1 之前、没跑过 rename-dir 迁移的用户文件仍在 `.pi/skills/` |
 | 3 | 要不要提升 `ScaffoldVersion` | **不提升** | 抬高会让新 init 的项目版本高于二进制，触发「安装版本高于工具」的降级闸门。safe-file-delete 的安全性由哈希保证，不属破坏性变更 |
 | 4 | 反向验证 | **必须**：改过内容的文件不被删 | 只测「能删」：哈希白名单一旦失效也不报错，留着比没有测试更坏 |
 
@@ -196,7 +196,7 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 
 - 内容逐字节命中 `AllowedHashes` 才删（`Action = "delete"`）。
 - 用户改动过的文件哈希必然不同 → `skip-modified`，**自动留下**。安全不靠
-  「用户记得加 `--migrate`」，靠内容本身。
+  「用户记得加开关」，靠内容本身。
 - `ProtectedPaths`（`.specrune/{workspace,tasks,spec}` 等）内的路径一律不删。
 - 当前模板仍然拥有的路径不删——某个后续版本可能有意恢复这条路径。
 - 命中 `update.skip` 的路径不删。
@@ -222,7 +222,7 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 
 **`.pi/skills/` 那 6 条在多数仓库上会命中 `skip-missing`。** 这是正常且正确的：
 文件已被 rename-dir 迁移搬到 `.agents/skills/`，原地没有东西。保留这 6 条是为了
-覆盖「从未跑过 `--migrate`」的存量仓库，而不是为了删两次。
+覆盖「从未跑过 rename-dir 迁移」的存量仓库，而不是为了删两次。
 
 **本节无法验证「别的仓库」是否真的被覆盖。** 单元测试只能证明分类逻辑对
 （哈希命中→delete、改过→skip-modified、缺失→skip-missing）。真实存量仓库的

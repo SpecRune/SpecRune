@@ -506,8 +506,8 @@ func TestChannelSkillHashesMatchGolden(t *testing.T) {
 //
 // safe-file-delete 由 ClassifySafeFileDeletes 读全量清单判定，不按版本生效。
 // 若混进 MigrationsForVersion，会连带两个后果：空升级打印「分析迁移…」噪声；
-// MigrationMetadataFor 据此把普通升级误判成破坏性——后者违反 req:cli-commands#delete-decision-record 判据 3，
-// 且今天的无害只是因为硬闸门恰好还要求 pendingCount > 0，属偶然耦合。
+// MigrationMetadataFor 据此把普通升级误判成破坏性——后者违反 req:cli-commands#delete-decision-record 判据 3。
+// update 的破坏性硬闸门已移除，误判不再有任何兜底，所以这条排除必须守住。
 func TestSafeFileDeleteExcludedFromVersionRange(t *testing.T) {
 	for _, item := range MigrationsForVersion("0.1.1", "0.1.2") {
 		if item.Type == MigrationSafeFileDelete {

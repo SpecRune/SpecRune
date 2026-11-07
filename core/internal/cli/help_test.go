@@ -318,7 +318,7 @@ var helpShortCircuit = []helpShortCircuitCase{
 	{name: "hook-serve", want: []string{"specrune hook-serve", "stdin", "session.context"}},
 	{name: "packages", want: []string{"specrune packages", "--json"}},
 	{name: "specs", tail: []string{"--check"}, want: []string{"specrune specs", "--check", "--package"}},
-	{name: "update", tail: []string{"--dry-run"}, want: []string{"specrune update", "--dry-run", "--migrate"}},
+	{name: "update", tail: []string{"--dry-run"}, want: []string{"specrune update", "--dry-run", "--allow-downgrade"}},
 	{name: "uninstall", tail: []string{"--dry-run"}, want: []string{"specrune uninstall", "--dry-run"}},
 	{name: "ablate", tail: []string{"--dry-run"}, want: []string{"specrune ablate", "specrune restore"}},
 	{name: "restore", tail: []string{"--dry-run"}, want: []string{"specrune restore", "--dry-run"}},
@@ -362,6 +362,30 @@ func TestEveryCommandShortCircuitsHelp(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestHelpOmitsMigrateFlag：`--migrate` 已废弃，迁移默认执行。
+//
+// 帮助里再出现它会让 agent 以为迁移仍需显式开启；而 `--migrate` 本身按
+// parseArgs 的未知长选项落成布尔 no-op，不报错也不改变行为。
+func TestHelpOmitsMigrateFlag(t *testing.T) {
+	app := newHelpApp(t)
+	if code := app.Run([]string{"update", "--help"}); code != 0 {
+		t.Fatalf("update --help 应退出码 0，实际 %d", code)
+	}
+	updateHelp := stripANSI(app.Stdout.(*bytes.Buffer).String())
+	if strings.Contains(updateHelp, "--migrate") {
+		t.Fatalf("update 帮助不应再出现 --migrate（迁移已默认执行）:\n%s", updateHelp)
+	}
+
+	rootApp := newHelpApp(t)
+	if code := rootApp.Run(nil); code != 0 {
+		t.Fatalf("根帮助应退出码 0，实际 %d", code)
+	}
+	rootHelp := stripANSI(rootApp.Stdout.(*bytes.Buffer).String())
+	if strings.Contains(rootHelp, "--migrate") {
+		t.Fatalf("根帮助不应再出现 --migrate（迁移已默认执行）:\n%s", rootHelp)
 	}
 }
 
