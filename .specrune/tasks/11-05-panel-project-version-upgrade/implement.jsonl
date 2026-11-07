@@ -1,2 +1,0 @@
-{"file":".specrune/spec/backend/error-handling.md","reason":"路由失败必须降级且可观测：update-check 解析失败降级 unknown、update 失败展示 stderr+退出码，对齐「故障转化为降级、降级可观测」原则"}
-{"file":".specrune/spec/backend/npm-distribution.md","reason":"panel 是 specrune-dsh-host 嵌套包不单独发布；改动仅限 panel 目录内文件，不得引入独立发布假设"}

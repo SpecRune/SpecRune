@@ -1,1 +1,0 @@
-{"file":".specrune/spec/backend/error-handling.md","reason":"init 路由对 CLI 新契约的失败必须可观测：不静默吞 platforms 参数，向导如实提示其他宿主用 npx 安装"}

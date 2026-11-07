@@ -1,3 +1,0 @@
-{"file":".specrune/spec/backend/error-handling.md","reason":"失败态必须可观测：路由 400 原因要进弹层、stderr 不能藏、超时要终止子进程，对齐「故障转化为降级、降级可观测」"}
-{"file":".specrune/spec/backend/testing-guidelines.md","reason":"每条修法都要红在断言：dry-run 与执行同旗标、unknown 边界、dsh 静默忽略、400 原因映射逐条钉死"}
-{"file":".specrune/spec/backend/cli-command-surface.md","reason":"update 的 dry-run 在 lifecycle.go 提前返回、子进程超时须终止，改 spawn 包装前先读该契约"}

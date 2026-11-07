@@ -1,2 +1,0 @@
-{"file":".specrune/spec/backend/error-handling.md","reason":"检查每条失败路径的用户可见行为：400 原因、stderr、超时终止"}
-{"file":".specrune/spec/backend/testing-guidelines.md","reason":"逐条对应审查意见，确认断言能因回退而红"}
