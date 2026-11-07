@@ -711,8 +711,8 @@ func dirPrefix(relativeDir string) string {
 // 改写成 B/...，再被改写成 C/...；只应用一条会把它指向一个已经被搬走的中间路径。
 func rewriteMigrationPath(p string, rewrites []renameDirRewrite) string {
 	for _, rw := range rewrites {
-		if strings.HasPrefix(p, rw.from) {
-			p = rw.to + strings.TrimPrefix(p, rw.from)
+		if after, ok := strings.CutPrefix(p, rw.from); ok {
+			p = rw.to + after
 		}
 	}
 	return p
