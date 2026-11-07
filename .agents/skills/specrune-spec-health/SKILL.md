@@ -5,7 +5,7 @@ description: On-demand semantic health review of .specrune/spec — contradictio
 
 # specrune-spec-health
 
-> **项目门禁**：当前仓库根缺少 `.specrune/` 或存在 `.specrune-disabled` 时停止，不执行本技能的任何步骤。
+> **Project gate**: stop if the repository root lacks `.specrune/` or contains `.specrune-disabled`; do not run any step of this skill.
 
 An on-demand read of the spec tree for semantic problems the mechanical gate
 (`specrune specs --check`) cannot see. The gate proves references point at

@@ -17,7 +17,7 @@ import (
 
 // projectGateRule 是除 specrune-setup 外全部执行型技能的统一起始门禁。
 // 改动措辞必须同批改 9 个技能与三处副本。
-const projectGateRule = "> **项目门禁**：当前仓库根缺少 `.specrune/` 或存在 `.specrune-disabled` 时停止，不执行本技能的任何步骤。"
+const projectGateRule = "> **Project gate**: stop if the repository root lacks `.specrune/` or contains `.specrune-disabled`; do not run any step of this skill."
 
 func TestProjectDisableSkillGate(t *testing.T) {
 	executionSkills := []string{
