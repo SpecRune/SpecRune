@@ -145,19 +145,22 @@ test("update 系路由先判空再 resolve，且必须是 SpecRune 项目", () =
 
 test("真检与执行用同一组旗标，绝无 -f", () => {
   // 真检旗标必须与执行同构，否则预览承诺执行不做的事（11-07 审查）。
-  // --migrate 是旧版 CLI 的兼容旗标：新版 update 默认执行迁移，旗标落成
-  // no-op；面板可能落到 $DSH_HOME / PATH 上的旧代 CLI，旧版执行破坏性迁移
-  // 时缺它会直接退出 1。不带 --allow-downgrade 时 CLI 在扫描前就 return，
-  // 降级预览没有清单。--dry-run 在写盘前提前返回，两者都不会真跑迁移。
-  assert.match(SRC, /DRY_RUN_ARGS = \["update", "--dry-run", "-y", "--migrate", "--allow-downgrade"\]/);
+  // 面板放弃旧代 CLI 兼容：新版 update 默认执行迁移，不再传兼容旗标。
+  // 不带 --allow-downgrade 时 CLI 在扫描前就 return，降级预览没有清单。
+  // --dry-run 在写盘前提前返回，两者都不会真跑迁移。
+  assert.match(SRC, /DRY_RUN_ARGS = \["update", "--dry-run", "-y", "--allow-downgrade"\]/);
   assert.match(SRC, /await run\(g\.repo, DRY_RUN_ARGS, 60_000\)/);
-  // 执行旗标：非交互 + 冲突另存 .new + 旧版 CLI 兼容旗标 + 允许降级。-f 会
-  // 覆盖用户改动，永不出现；旧版缺 --migrate 时破坏性迁移会让 update 直接
-  // 退出 1（lifecycle 硬闸门，Agents-Anywhere 真机实录）；缺 --allow-downgrade
-  // 时项目戳比宿主 CLI 新会同样退出 1（本仓真机实录）。
+  // 执行旗标：非交互 + 冲突另存 .new + 允许降级。-f 会覆盖用户改动，永不
+  // 出现；缺 --allow-downgrade 时项目戳比宿主 CLI 新会退出 1（本仓真机实录）。
   // 执行走异步 + 日志落盘：最后两参是 300s 预算与 logFile（见死锁用例）。
-  assert.match(SRC, /\["update", "-y", "-n", "--migrate", "--allow-downgrade"\], 300_000, logFile\)/);
+  assert.match(SRC, /\["update", "-y", "-n", "--allow-downgrade"\], 300_000, logFile\)/);
+  // 回显命令必须与执行参数同形（只差 `specrune ` 前缀）：用户照着日志手敲
+  // 不能得到另一组旗标。
+  assert.match(CLIENT, /\$ specrune update -y -n --allow-downgrade\\n/);
   assert.doesNotMatch(SRC, /\["update", "[^\]]*"-f"/);
+  // 放弃旧代 CLI 兼容后不得重新引入迁移兼容旗标：源码与客户端都不得含。
+  assert.doesNotMatch(SRC, /--migrate/);
+  assert.doesNotMatch(CLIENT, /--migrate/);
   // 超时预算独立于默认值：update 写备份 + 多文件合并，15s 默认会误杀。
   assert.match(SRC, /runExe = async \(cwd, exe, args, timeoutMs = SPAWN_TIMEOUT_MS, logFile\)/);
   // 超时只放弃等待不终止进程，会让同一仓库并发跑两个 update（11-07 审查）。

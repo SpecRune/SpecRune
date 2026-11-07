@@ -85,9 +85,8 @@ window.__ModuleLoader__.load({
       wtDelete: (repo, path) => api.post(`/specrune/worktrees/delete?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}`),
       wtSetBase: (repo, branch, base) => api.post(`/specrune/worktrees/base?repo=${encodeURIComponent(repo)}&branch=${encodeURIComponent(branch)}&base=${encodeURIComponent(base)}`),
       // 版本升级（11-05）：真检走 dry-run（文件内容 vs 当前 CLI 模板，不经
-      // .version 标记——标记滞后会产生幽灵提示）；执行用 -y -n --migrate
-      // （非交互 + 冲突另存 .new + 旧版 CLI 兼容旗标——新版默认执行迁移，
-      // 旧版缺 --migrate 时 update 直接退出 1）。
+      // .version 标记——标记滞后会产生幽灵提示）；执行用 -y -n（非交互 + 冲突
+      // 另存 .new）；迁移由新版 update 默认执行，面板不再传旧代兼容旗标。
       updateCheck: (repo) => api.get(`/specrune/project/update-check?repo=${encodeURIComponent(repo)}`),
       runUpdate: (repo) => api.post(`/specrune/project/update?repo=${encodeURIComponent(repo)}`),
     };
@@ -3150,7 +3149,7 @@ body[data-ds-dark-theme] .sp-cards{
               updater.phase === "preview"
                 ? (updater.detail || "(无预览输出——列表加载时的真检已被清理，关闭后重试)")
                 : updater.phase === "running"
-                  ? ("$ specrune update -y -n --migrate --allow-downgrade\n" + (updater.out || "(等待输出…)"))
+                  ? ("$ specrune update -y -n --allow-downgrade\n" + (updater.out || "(等待输出…)"))
                   // 失败态 stderr 必须在前：CLI 的进度走 stdout、错误走 stderr，
                   // 先放 stdout 会把真正的原因挤到几千行之后。
                   : updater.exitCode === 0
