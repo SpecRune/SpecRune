@@ -53,9 +53,10 @@ window.__ModuleLoader__.load({
     // 的项目级形态（specrune-<host> install --scope project）。
     const PLATFORMS = [
       { key: "dsh", label: "DSH", fixed: true, hint: "当前宿主，适配为机器级安装（已就绪）" },
-      { key: "pi", label: "Pi", hint: "全局装配于「宿主适配」区；此处勾选仅记录偏好" },
-      { key: "opencode", label: "OpenCode", hint: "全局装配于「宿主适配」区；此处勾选仅记录偏好" },
-      { key: "claude", label: "Claude Code", hint: "全局装配于「宿主适配」区；此处勾选仅记录偏好" },
+      // 平台区与上游对齐（11-09）：init 已无平台概念（上游删了全部平台
+      // 旗标，全局宿主走各自安装器）。向导只留两行——dsh 机器级展示、
+      // codex 项目级真装。pi/opencode/claude 的"偏好勾选"是旧契约残留，
+      // 勾了什么都不做，删。
       { key: "codex", label: "Codex", hint: "仅项目级：勾选后向导会在 init 完成后安装 .codex/ 适配" },
     ];
 

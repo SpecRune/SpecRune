@@ -810,3 +810,16 @@ test("升级收尾收拢项目技能副本，只在零风险形态动真格", ()
   assert.match(updateBody, /"skills", "migrate", "--scope", "global"\], 120_000, logFile/);
   assert.match(updateBody, /if \(r\.exitCode === 0\) worst = \(await dedupeSkills\(g\.repo\)\) \|\| 0;/);
 });
+
+test("向导平台区与上游对齐：无宿主概念，只留 dsh 展示与 codex 真装", () => {
+  // 上游 init 删光了平台旗标（init_test 禁止帮助出现 --platform/--pi 等），
+  // 全局宿主走各自安装器。向导的 pi/opencode/claude"偏好勾选"不装任何
+  // 东西，是旧契约残留（11-09 清理）。
+  const plats = CLIENT.slice(CLIENT.indexOf("const PLATFORMS = ["));
+  const body = plats.slice(0, plats.indexOf("];"));
+  assert.doesNotMatch(body, /"pi"/);
+  assert.doesNotMatch(body, /"opencode"/);
+  assert.doesNotMatch(body, /"claude"/);
+  assert.match(body, /"codex"/);
+  assert.match(body, /fixed: true/);
+});
