@@ -156,7 +156,7 @@ test("真检与执行用同一组旗标，冲突一律 -f 覆盖", () => {
   assert.match(SRC, /\["update", "-y", "-f", "--allow-downgrade"\], 300_000, logFile\)/);
   // 回显命令必须与执行参数同形（只差 `specrune ` 前缀）：用户照着日志手敲
   // 不能得到另一组旗标。
-  assert.match(CLIENT, /\$ specrune update -y -n --allow-downgrade\\n/);
+  assert.match(CLIENT, /\$ specrune update -y -f --allow-downgrade\\n/);
   assert.doesNotMatch(SRC, /\["update", "[^\]]*"-n"/);
   // 放弃旧代 CLI 兼容后不得重新引入迁移兼容旗标：源码与客户端都不得含。
   assert.doesNotMatch(SRC, /--migrate/);
@@ -467,4 +467,58 @@ test("有冲突就算有事可做，不因残留 .new 判 latest", () => {
   // 只是历史痕迹，不能据此说已最新（否则点了也没人清它）。
   assert.match(SRC, /const buckets = out\.match\(/);
   assert.match(SRC, /if \(buckets\) \{/);
+});
+
+test("升级一并重装已装宿主：update 成功后才跑，一律 --force", () => {
+  // update 只管 .specrune/ 与技能，各宿主目录是安装器的地盘，它一个都不碰；
+  // 不在这里补，旧副本就一直留着（doctor 只告警不删）。
+  // 顺序：update 失败就不碰宿主，半升级比不升更难收拾。
+  assert.match(SRC, /if \(r\.exitCode !== 0\) \{ e\.exitCode = r\.exitCode; return; \}/);
+  assert.match(SRC, /e\.exitCode = await upgradeHosts\(g\.repo, logFile\);/);
+  // 宿主动作一律 install ... --force：与 update -f 同语义，覆盖用户改动。
+  assert.match(SRC, /\["install", \.\.\.UPGRADE_HOSTS\[host\]\.args\(repo\), "--force"\]/);
+  // 单项失败不中断：失败只计数，循环继续；有失败整体非零。
+  assert.match(SRC, /if \(r\.exitCode !== 0\) failed \+= 1;/);
+  assert.match(SRC, /return failed \? 1 : 0;/);
+});
+
+test("宿主按各自能力传参：dsh 不带 --dir，其余传 project + --dir", () => {
+  // dsh 只有 global 且 allowDir=false（传 --dir 直接 usagef）；codex 只有
+  // project。按能力写死，不靠安装器纠正（纠正会多一条告警噪音）。
+  assert.match(SRC, /dsh: \{ dirs: \["\.agents"\], probeScope: "global", args: \(\) => \["--scope", "global"\] \}/);
+  for (const h of ["pi", "opencode", "claude", "codex"]) {
+    const scope = h === "codex" ? "project" : "global";
+    assert.match(SRC, new RegExp(`${h}: \\{ dirs: \\["\\.${h}"\\], probeScope: "${scope}", args: \\(dir\\) => \\["--scope", "project", "--dir", dir\\] \\}`));
+  }
+  // probeScope 按能力：codex 查 project（它没有 global），dsh 查 global。
+  assert.match(SRC, /codex: \{ dirs: \["\.codex"\], probeScope: "project"/);
+  assert.match(SRC, /dsh: \{ dirs: \["\.agents"\], probeScope: "global"/);
+  // dsh 的 args 不接受 dir 参数，钉死「没带 --dir」。
+  assert.doesNotMatch(SRC, /dsh: \{[^}]*"--dir"/);
+});
+
+test("宿主探测覆盖项目目录与全局两侧，无命中时行为不变", () => {
+  // 全局装的宿主项目里没有目录，只看目录会整片漏掉——目录不在要再查
+  // status --json 的 installed。探测失败按未装处理（宁缺勿错装）。
+  assert.match(SRC, /spec\.dirs\.some\(\(d\) => existsSync\(join\(repo, d\)\)\)/);
+  assert.match(SRC, /spec\.probeScope === "project"/);
+  assert.match(SRC, /\["status", "--scope", "project", "--dir", repo, "--json"\]/);
+  assert.match(SRC, /\["status", "--scope", "global", "--json"\]/);
+  assert.match(SRC, /JSON\.parse\(st\.out\)\.installed/);
+  // 一个都没探测到就只跑 update：直接返回 0，不写任何宿主行。
+  assert.match(SRC, /if \(!installed\.length\) return 0;/);
+  // 不补 init、不补项目状态判断：.specrune/ 由 init 一次性建立，与宿主无关，
+  // 安装器自己也会拦未初始化目录。
+  assert.doesNotMatch(SRC, /upgradeHosts[\s\S]{0,900}?\["init"/);
+});
+
+test("预览提前说明会重装哪些宿主", () => {
+  // 用户确认前就该知道这一下会动哪些宿主的文件，不能点完才发现。
+  // 数量来自真检响应（update-check 里探测），不另发请求。
+  assert.match(SRC, /const hosts = await detectHosts\(g\.repo\)\.catch\(\(\) => \[\]\);/);
+  assert.match(SRC, /const common = \{ detail: out, hosts,/);
+  assert.match(CLIENT, /hosts: u\?\.hosts \|\| \[\]/);
+  assert.match(CLIENT, /还会强制重装 \$\{updater\.hosts\.length\} 个已装宿主/);
+  // 探测失败不算错：空数组即「只升核心」，预览不出现宿主句。
+  assert.match(CLIENT, /updater\.hosts\?\.length \?/);
 });

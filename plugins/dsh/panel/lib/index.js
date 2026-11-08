@@ -126,6 +126,25 @@ const PROJECT_HOST_INSTALLERS = {
   codex: true,
 };
 
+// 升级时要一起重装的宿主（11-08）。与上面的 init 表刻意分开：
+//   - dsh 进这张表——它的适配是机器级，但同样会随版本老化；
+//   - 每个宿主的 scope 能力不同，写死在表里而不是让安装器自己纠正：
+//     dsh 只有 global 且 allowDir=false（传 --dir 直接 usagef），codex 只有
+//     project。按能力传参，少一条「已按 global 安装」的纠正噪音。
+// dirs 是该项目内出现即视为已装的目录；args 只拼本次动作特有的部分，
+// `install --force` 由调用方统一加；probeScope 是探测「另一侧是否已装」时该
+// 查的 scope——codex 没有 global，对它传 global 会被纠正成 project 而永远查
+// 不到；dsh 反过来只有 global。
+const UPGRADE_HOSTS = {
+  pi: { dirs: [".pi"], probeScope: "global", args: (dir) => ["--scope", "project", "--dir", dir] },
+  opencode: { dirs: [".opencode"], probeScope: "global", args: (dir) => ["--scope", "project", "--dir", dir] },
+  claude: { dirs: [".claude"], probeScope: "global", args: (dir) => ["--scope", "project", "--dir", dir] },
+  codex: { dirs: [".codex"], probeScope: "project", args: (dir) => ["--scope", "project", "--dir", dir] },
+  // .agents 是项目级技能根，也可能被非 dsh 宿主用；这里按 dsh 处理即可——
+  // 重装 dsh 适配顺带刷新它，重复执行幂等。
+  dsh: { dirs: [".agents"], probeScope: "global", args: () => ["--scope", "global"] },
+};
+
 // 分支命名规范（10-20 用户裁决）：派生新分支必须是 `<type>/<slug>`。
 // 为什么管在这里而不是只在前端：前端归一只是引导，直接调 HTTP 能绕过；
 // 闸门必须落在真正执行 `worktree add -b` 的这个 handler 里。
@@ -502,6 +521,57 @@ export function apply(ctx) {
       const exe = specruneExe();
       return runExe(cwd, exe, args, timeoutMs, logFile);
     };
+
+    // 升级后的宿主重装（11-08）：探测该项目装过哪些宿主，逐个强制重装到当前
+    // 版本。update 只管 .specrune/ 与技能，各宿主目录是安装器的地盘，它一个
+    // 都不碰——不在这里补，旧副本就会一直留着（`doctor` 只告警不删）。
+    //
+    // 探测分两段：项目里有对应目录即已装；目录不在再查 global 侧——全局装的
+    // 宿主项目里本来就没有目录，只看目录会整片漏掉。status --json 的 installed
+    // 是权威值，失败当未装（宁缺勿错装）。
+    //
+    // 返回整体退出码：有任一宿主失败即非零，宿主阶段的行全写进升级日志，
+    // 用户能看见是哪个、为什么。单项失败不中断，其余照常跑完。
+    // detectHosts 探测该项目装过哪些宿主。单独抽出来给 update-check 复用：
+    // 预览要提前说清会重装几个。
+    const detectHosts = async (repo) => {
+      const installed = [];
+      for (const [host, spec] of Object.entries(UPGRADE_HOSTS)) {
+        if (spec.dirs.some((d) => existsSync(join(repo, d)))) { installed.push(host); continue; }
+        try {
+          const exe = await subprocess.resolveExecutable(`specrune-${host}`);
+          // --dir 只对 project scope 有意义；dsh 的 probeScope 恒为 global 且
+          // allowDir=false，带了直接 usagef。
+          const probeArgs = spec.probeScope === "project"
+            ? ["status", "--scope", "project", "--dir", repo, "--json"]
+            : ["status", "--scope", "global", "--json"];
+          const st = await runExe(repo, exe, probeArgs, 15_000);
+          if (st.exitCode === 0 && JSON.parse(st.out).installed) installed.push(host);
+        } catch {
+          /* 安装器没装或状态读不出：按未装处理 */
+        }
+      }
+      return installed;
+    };
+
+    const upgradeHosts = async (repo, logFile) => {
+      const installed = await detectHosts(repo);
+      if (!installed.length) return 0;
+      appendFileSync(logFile, `\n[面板] 重装 ${installed.length} 个已装宿主的适配：${installed.join(", ")}\n`);
+      let failed = 0;
+      for (const host of installed) {
+        try {
+          const exe = await subprocess.resolveExecutable(`specrune-${host}`);
+          const r = await runExe(repo, exe, ["install", ...UPGRADE_HOSTS[host].args(repo), "--force"], 180_000, logFile);
+          appendFileSync(logFile, `${r.exitCode === 0 ? "✓" : "✗"} ${host}\n`);
+          if (r.exitCode !== 0) failed += 1;
+        } catch (e) {
+          appendFileSync(logFile, `✗ ${host}：${String(e?.message || e).slice(0, 200)}\n`);
+          failed += 1;
+        }
+      }
+      return failed ? 1 : 0;
+    };
     // runGit 执行一次 git。
     const runGit = async (cwd, ...args) => {
       const exe = await subprocess.resolveExecutable("git");
@@ -816,7 +886,10 @@ export function apply(ctx) {
               // 形态点完重查还是同一结果，标出来让前端照实说「点完状态不变」，
               // 而不是让徽标永远挂着不给解释。
               const stampPinned = /版本戳保持 \S+ 不变/.test(out);
-              const common = { detail: out, ...(stampPinned ? { stampPinned: true } : {}) };
+              // 会一起重装的宿主数量，进预览：用户在确认前就该知道这一下会动
+              // 哪些宿主的文件。探测失败不算错，空数组即「只升核心」。
+              const hosts = await detectHosts(g.repo).catch(() => []);
+              const common = { detail: out, hosts, ...(stampPinned ? { stampPinned: true } : {}) };
               if (up) return reply(res, 200, { status: "upgradable", summary: `${up[1]} → ${up[2]}`, ...common });
               if (dl) return reply(res, 200, { status: "downgrade", summary: `${dl[1]} → ${dl[2]}`, ...common });
               // 「已经是最新的」只在所有桶为空时打印（356-366）。版本相等但文件
@@ -886,9 +959,12 @@ export function apply(ctx) {
             // 冲突一律 -f 覆盖：每次升级都有全量备份（.backup-<ts>/），旧内容
             // 可回捞；-n 每轮都重生成 .new、冲突永不消、提示反复，已实测。
             run(g.repo, ["update", "-y", "-f", "--allow-downgrade"], 300_000, logFile)
-              .then((r) => {
+              .then(async (r) => {
                 const e = updateRuns.get(runId);
-                if (e) e.exitCode = r.exitCode;
+                if (!e) return;
+                // update 失败就不碰宿主：半升级比不升更难收拾。
+                if (r.exitCode !== 0) { e.exitCode = r.exitCode; return; }
+                e.exitCode = await upgradeHosts(g.repo, logFile);
               })
               .catch((err) => {
                 const e = updateRuns.get(runId);

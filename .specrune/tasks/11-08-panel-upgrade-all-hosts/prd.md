@@ -33,6 +33,9 @@
 | 11 | `status --json` 返回 `installed` 与 `otherScope`，但需先指定 scope | installer-core.mjs:1252-1273 |
 | 12 | `update` 每次建全量备份 `.backup-<ts>/` | lifecycle.go `CreateBackup` |
 | 13 | 上游已把迁移设为默认，面板**不再传** `--migrate`；传了反而错 | index.js:785、888 |
+| 14 | `init` 是项目级一次性动作，建 `.specrune/`；宿主与它无关，无需按宿主重复 init | scaffold.go `InitProject` |
+| 15 | 反过来宿主 project scope **依赖** `.specrune/` 已存在：安装器前置检查直接打回（`defaultRequireProject`），CLI 侧同样 fail-closed | installer-core.mjs:467-476、skillsinstall.go:432-437 |
+| 16 | 升级按钮只在 `hasSpecrune` 的项目上出现，未初始化项目到不了这里——面板无需补判项目状态，也无需补 init | client.js 项目卡过滤 |
 
 ## Requirements
 
@@ -52,6 +55,8 @@
 - **R6 可观测**：宿主阶段的行实时进升级日志（已有流式通道），预览弹层在执行前说明
   「本次还会重装 N 个已检测到的宿主」。
 - **R7 无检测命中**：只跑 `update`，行为与现在完全一致。
+- **R8 不补 init、不补项目状态判断**：`.specrune/` 由 init 一次性建立，与宿主无关；
+  升级入口只在已初始化项目上出现，安装器自己也会拦未初始化目录（事实 14-16）。
 
 ## Acceptance Criteria
 

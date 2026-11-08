@@ -2808,6 +2808,7 @@ body[data-ds-dark-theme] .sp-cards{
           downgrade: u?.status === "downgrade",
           stampOnly: !!u?.stampOnly,
           stampPinned: !!u?.stampPinned,
+          hosts: u?.hosts || [],
           phase: "preview",
         });
       };
@@ -3114,7 +3115,9 @@ body[data-ds-dark-theme] .sp-cards{
                       ? "项目文件已与模板完全一致，本次仅把版本标记更新到 CLI 版本，不会改动任何文件。确认后执行"
                       : "以下为 dry-run 预览（未做任何改动）——确认后执行升级",
                   updater.summary ? `：${updater.summary}` : "",
-                  updater.stampPinned ? "。CLI 是开发构建，版本标记不会推进，执行后徽标仍在" : "")
+                  updater.stampPinned ? "。CLI 是开发构建，版本标记不会推进，执行后徽标仍在" : "",
+                  // 会一起重装的宿主在确认前就说清：这一下不止动核心文件。
+                  updater.hosts?.length ? `。还会强制重装 ${updater.hosts.length} 个已装宿主的适配（${updater.hosts.join("、")}）` : "")
               : updater.phase === "running"
                 // 短任务秒级就完，逐条滚动等于白闪；这里只留一行状态 + 秒数，
                 // 正文默认收起。真卡住时点开「查看输出」能看出停在哪一步。
@@ -3152,7 +3155,7 @@ body[data-ds-dark-theme] .sp-cards{
               updater.phase === "preview"
                 ? (updater.detail || "(无预览输出——列表加载时的真检已被清理，关闭后重试)")
                 : updater.phase === "running"
-                  ? ("$ specrune update -y -n --allow-downgrade\n" + (updater.out || "(等待输出…)"))
+                  ? ("$ specrune update -y -f --allow-downgrade\n" + (updater.out || "(等待输出…)"))
                   // 失败态 stderr 必须在前：CLI 的进度走 stdout、错误走 stderr，
                   // 先放 stdout 会把真正的原因挤到几千行之后。
                   : updater.exitCode === 0
