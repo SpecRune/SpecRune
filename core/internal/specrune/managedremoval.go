@@ -104,11 +104,39 @@ func withinPath(candidate, root string) bool {
 	if err != nil {
 		return false
 	}
+	// 两侧都解析符号链接再比。macOS 的 /var 是指向 /private/var 的链接，
+	// 调用方常常一侧来自 os.TempDir（未解析）、一侧来自已解析的真实路径，
+	// 不解析就会把「在根下面」误判成越界，删除面整片变空。
+	rootAbs = resolveExistingPrefix(rootAbs)
+	candAbs = resolveExistingPrefix(candAbs)
 	rel, err := filepath.Rel(rootAbs, candAbs)
 	if err != nil {
 		return false
 	}
 	return rel == "." || (!strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel))
+}
+
+// resolveExistingPrefix 解析路径里**存在的那一段**的符号链接，保留尚不存在的尾段。
+//
+// 与 EvalSymlinks 的区别：后者遇到不存在的尾段直接报错，而删除面里「已不存在」
+// 恰恰是常态（Missing 条目）。这里从最长的存在前缀开始解析，再把尾段接回去。
+// 解析失败时原样返回——证明不了就退回未解析的路径，比误判越界安全。
+func resolveExistingPrefix(p string) string {
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		return resolved
+	}
+	rest := []string{}
+	for cur := p; ; {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return p
+		}
+		rest = append([]string{filepath.Base(cur)}, rest...)
+		if resolved, err := filepath.EvalSymlinks(parent); err == nil {
+			return filepath.Join(append([]string{resolved}, rest...)...)
+		}
+		cur = parent
+	}
 }
 
 // =============================================================================
