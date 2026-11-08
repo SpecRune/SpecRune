@@ -1,8 +1,8 @@
 {
   "id": "panel-upgrade-all-hosts",
   "name": "panel-upgrade-all-hosts",
-  "title": "面板升级一次覆盖项目内所有宿主",
-  "description": "升级只跑 specrune update，项目里 .pi/.opencode/.claude/.codex 的插件文件一个都不碰，旧副本靠用户自己敲 doctor 看告警。改为先 update、再对检测到的宿主批量执行项目级 install --force，一次点击升完",
+  "title": "面板拆分宿主管理与项目升级",
+  "description": "宿主装/卸独立成面板宿主管理区（缺安装器自动 npm 拉包、卸载连包卸、dry-run 预览）；项目升级只跑 specrune update -y -f --allow-downgrade（11-09 用户裁决：宿主目录清理等上游专门功能），分代迁移自动续跑至多 3 轮、收尾在零风险形态（全局已齐纯删项目副本）自动收拢技能；面板 UI 状态（收起集合/滚动位置/宿主卡折叠）服务端持久化",
   "status": "in_progress",
   "dev_type": null,
   "scope": null,

@@ -327,7 +327,10 @@ window.__ModuleLoader__.load({
 .sp-badge.warn{color:var(--dsw-alias-state-warn-primary,#ffd60a)}
 .sp-wizModal{width:min(620px,88vw)!important;max-width:min(620px,88vw)!important}
 .sp-modalbody{width:100%;max-height:min(600px,80vh);overflow-y:auto;padding:2px 16px 10px;box-sizing:border-box}
-.sp-modalfoot{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding:0 28px 16px;width:100%}
+/* width:100% 必须配 border-box：否则左右各 28px 的内边距会加到 100% 之外，
+   整条 footer 比弹层宽，靠右的主按钮正好被切掉（11-08 实测「确认卸载」显示不全）。
+   flex-wrap 保留给极窄弹层，按钮宁可换行也不被裁。 */
+.sp-modalfoot{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding:0 28px 16px;width:100%;box-sizing:border-box}
 .sp-done{display:flex;align-items:center;gap:9px;margin:2px 0 16px;padding:10px 13px;border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-state-success-primary,#30d158) 10%,transparent);font-size:12.5px;word-break:break-all}
 .sp-doneDot{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:99px;color:var(--dsw-alias-state-success-primary,#30d158);background:color-mix(in srgb,var(--dsw-alias-state-success-primary,#30d158) 16%,transparent);font-size:11px;font-weight:700}
 .sp-browselist{max-height:320px;overflow-y:auto;border-radius:10px;border:.5px solid var(--dsw-alias-border-l4,rgba(255,255,255,.18))}
@@ -449,7 +452,8 @@ window.__ModuleLoader__.load({
   --sp-frost-hair:rgba(0,0,0,.09);
   --sp-frost-shadow:0 10px 30px -12px rgba(0,0,0,.16);
   --sp-frost-top:rgba(255,255,255,.95);
-  --sp-frost-blur:blur(22px) saturate(150%);
+  --sp-frost-blur:none; /* 11-09：backdrop-filter 在滚动时逐帧重合成，GPU 负载陡增导致
+                          整窗偶发闪烁（用户实录）；玻璃质感靠填充/描边/高光保留 */
   --sp-frost-grain:.035;
   --sp-frost-head:rgba(255,255,255,.55);
   --sp-frost-head-hover:rgba(255,255,255,.92);
@@ -460,7 +464,7 @@ body[data-ds-dark-theme] .sp-cards{
   --sp-frost-hair:rgba(255,255,255,.1);
   --sp-frost-shadow:0 12px 34px -14px rgba(0,0,0,.6);
   --sp-frost-top:rgba(255,255,255,.24);
-  --sp-frost-blur:blur(26px) saturate(140%);
+  --sp-frost-blur:none;
   --sp-frost-grain:.05;
   --sp-frost-head:rgba(255,255,255,.05);
   --sp-frost-head-hover:rgba(255,255,255,.13);
@@ -528,6 +532,30 @@ body[data-ds-dark-theme] .sp-cards{
 .sp-cardbody{display:grid;grid-template-rows:1fr;transition:grid-template-rows .26s cubic-bezier(.25,.1,.25,1)}
 .sp-cardbody[data-closed]{grid-template-rows:0fr}
 .sp-cardclip{overflow:hidden;min-height:0}
+/* 宿主小卡：自适应列宽，窄了自动换行。每张是完整一块 .sp-card 玻璃，
+   只是小一号——排版照项目卡头走（同字号、同留白比例），缩放后仍然同族。
+   字号/行高与卡头 13.5px / 11.5px 对齐，不另起一套。 */
+/* 列宽自适应：auto-fit + minmax 让卡片按可用宽度自己决定一行放几张，
+   最后一行不会被 auto-fill 留出空洞；卡片本身高度跟内容走（不设固定高）。 */
+.sp-hostgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:10px;padding:12px}
+.sp-hostcard{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+/* 卡头：内容居中。不可点（里面没有可收的内容），所以去掉 cursor 与 hover 提亮。 */
+.sp-hostcardtop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  padding:14px 12px 10px;min-width:0;text-align:center;
+  background-color:var(--sp-frost-head);box-shadow:inset 0 -1px 0 var(--sp-frost-hair)}
+.sp-hostname{max-width:100%;font-size:13.5px;font-weight:600;letter-spacing:-.005em;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 状态点：纯装饰（真状态在下面那行文字里），只是让人扫一眼就知道哪张卡有问题。 */
+.sp-hostdot{flex:none;width:6px;height:6px;border-radius:50%;
+  background:var(--dsw-alias-label-tertiary,#78787f)}
+.sp-hostdot.ok{background:var(--dsw-alias-state-business-primary,#0a84ff)}
+.sp-hostdot.err{background:var(--dsw-alias-state-error-primary,#ff453a)}
+/* 卡体：状态 + 按钮，同样居中；按钮自适应卡宽（满宽减去内边距），
+   小卡里塞一枚固定窄按钮会显得零碎。 */
+.sp-hostbody{display:flex;flex-direction:column;align-items:center;gap:9px;padding:10px 12px 12px;text-align:center}
+.sp-hostbody button{width:100%}
+.sp-hoststate{max-width:100%;font-size:11.5px;font-weight:500;letter-spacing:.01em;
+  color:var(--dsw-alias-label-secondary,#a0a0a6);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* 上下两段：工作树在上、工作流在下；段之间是一条两端淡出的 1px 线，
    段头左侧一枚 accent 短竖条标记当前段。 */
 .sp-secs{display:flex;flex-direction:column;min-width:0}
@@ -2319,6 +2347,29 @@ body[data-ds-dark-theme] .sp-cards{
     }
 
     /**
+     * 复制一段文本并给出反馈。剪贴板 API 在非安全上下文里可能缺席，
+     * 兜底用 execCommand。
+     * @param {string} text - 要复制的命令。
+     */
+    function copyText(text) {
+      const fallback = () => {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.cssText = "position:fixed;opacity:0";
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand("copy"); } catch { /* 老浏览器拒绝 */ }
+        ta.remove();
+        return ok;
+      };
+      const done = (ok) => showPanelToast(ok ? `已复制：${text}` : `复制失败，手动执行：${text}`);
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(text).then(() => done(true), () => done(fallback()));
+      } else done(fallback());
+    }
+
+    /**
      * 面板内底部居中的轻量提示（10-21 用户裁决：所有操作反馈统一到这一个位置）。
      *
      * 为什么不用 left:50% 的 fixed：那相对整个窗口居中，而 SpecRune 只是右侧
@@ -2467,6 +2518,20 @@ body[data-ds-dark-theme] .sp-cards{
      * 技术约束见样式块注释：只用基线 Web 能力，全平台（含 WebKit）一致。
      */
     const INTRO_KEY = "specrune-intro-v1";
+
+    /**
+     * 界面状态的持久化（展开集合、滚动位置）。localStorage 在无痕/受限环境
+     * 里会抛，所以每个入口都吞异常——记不住只是退化回默认，不能因此白屏。
+     *
+     * 键一律带项目根：不同项目的关注点不同，共用一份会让滚动位置张冠李戴
+     * （20 条任务的项目滚到一半，切到 3 条的任务就落到空白处）。
+     * 用路径本身做键的一部分，目录移走旧记录自然作废，退化成默认值。
+     */
+    const storeKey = (scope, root) => `specrune-ui:${scope}:${root || ""}`;
+    // 写一个 UI 状态键。fire-and-forget：失败只是记不住，不值得弹提示。
+    const writeUi = (key, value) => {
+      api.post(`/specrune/ui-state?key=${encodeURIComponent(key)}&value=${encodeURIComponent(JSON.stringify(value))}`).catch(() => {});
+    };
     function AppWelcome() {
       // epoch 是重播计数器：根元素的 key 跟着它走，重置时换 key 让整棵树
       // 重挂载——CSS 动画（stroke-dashoffset 刻划 + 光晕脉冲）因此从头跑，
@@ -2630,12 +2695,42 @@ body[data-ds-dark-theme] .sp-cards{
       // 宿主管理（11-08 拆分）：host -> {installed, files, error}。装宿主是独立
       // 操作，不跟着 init 走；dsh 只显示，codex 走项目卡（dir 是活跃项目）。
       const [hosts, setHosts] = useState(null);           // null = 还没取
-      const [hostBusy, setHostBusy] = useState("");       // 正在动作的 host
+      // 正在动作的宿主 → 动词（install / uninstall）。存动词是为了让按钮在
+      // 进行中能写「安装中」「卸载中」，而不是一律一个「…」。
+      const [hostBusy, setHostBusy] = useState(null);     // {host, verb} | null
       const [uninstallTarget, setUninstallTarget] = useState(null); // {host, dir, files}
+      // 宿主卡默认展开（进来就是要看它），收起只是让列表长时能折掉。
+      // 宿主卡不随项目变，展开态走全局一份。
+      const [hostsOpen, setHostsOpen] = useState(true);
+      // 服务端 UI 状态表：null = 还没取到（此时滚动还原必须按住不动，见下）。
+      const [uiState, setUiState] = useState(null);
+      // 水合完成旗：apply 把存档套用并提交后才置位。写 effect 只认它——
+      // 不能认 uiState：水合那一拍 uiState 先到、apply 的值下一拍才进
+      // state，写 effect 在同拍跑时拿到的还是初始值，会把存档覆盖掉
+      // （11-08 日志实录：每次挂载紧跟一次 hostsOpen=true 的多余写入）。
+      const [hydrated, setHydrated] = useState(false);
       const [tasksBy, setTasksBy] = useState({});          // dir -> {loading|data|error}
       // 卡片化（10-19）：默认全部展开，所以记的是「被收起的卡片」集合——
       // 空集合 = 全展开，与「展开集合 + 默认空 = 全收起」的旧语义相反。
+      // 持久化：键就是项目目录，收起过谁就记谁，展开即删除。跨项目共用一张
+      // 表没问题——表里的键本身就是目录，各项目互不相干。
       const [collapsedCards, setCollapsedCards] = useState(() => new Set());
+      // 取回后应用一次：收起集合、宿主卡折叠。取失败落 {}，等价「没存过」。
+      useEffect(() => {
+        // no-store 双保险：服务端已带头，这里再显式声明，内存缓存别回放旧值。
+        fetch("/specrune/ui-state", { cache: "no-store" }).then((r) => r.json())
+          .then((d) => setUiState(d && typeof d === "object" && !d.error ? d : {}))
+          .catch(() => setUiState({}));
+      }, []);
+      useEffect(() => {
+        if (!uiState) return;
+        const c = uiState[storeKey("collapsed", "")];
+        if (Array.isArray(c)) setCollapsedCards(new Set(c));
+        setHostsOpen(uiState[storeKey("hostsOpen", "")] !== false);
+        // 套用值下一拍进 state，与 hydrated=true 同拍提交——那一拍写
+        // effect 看到的已是存档值，写回同值无害；真正的用户操作在其后。
+        setHydrated(true);
+      }, [uiState]);
       // 新建分支弹层：提到页面级，由卡头 ＋ 打开；卡体里的行菜单「＋子分支」
       // 也往这里塞（base 预填），同一个弹层实例，不再随卡卸载而丢。
       const [composer, setComposer] = useState(null); // {repo, base} | null
@@ -2673,6 +2768,83 @@ body[data-ds-dark-theme] .sp-cards{
       // 层可能在更高处滚；保存时从面板根向上找第一个真正在滚动的祖先
       //（scrollHeight > clientHeight），存「元素 + 偏移」对。
       const listScrollRef = useRef(null);
+
+      // 折叠集合写回本地。放进 effect 而不是塞进每个 setter：收起/展开的
+      // 入口有四五处，散着写迟早漏一个。值没变时 React 不重渲染，这里不会
+      // 空转。
+      useEffect(() => {
+        if (!hydrated) return;
+        writeUi(storeKey("collapsed", ""), [...collapsedCards]);
+      }, [collapsedCards, hydrated]);
+      // 宿主卡展开态写回，同一把 hydrated 闸。
+      useEffect(() => {
+        if (!hydrated) return;
+        writeUi(storeKey("hostsOpen", ""), hostsOpen);
+      }, [hostsOpen, hydrated]);
+
+
+      // 列表滚动位置：离开时记、回来时还原。存的是像素偏移，靠防抖收集，
+      // 不是每次 scroll 都写盘（滚动事件很密）。
+      //
+      // 按项目根分开存：滚动位置离开具体内容就没意义——20 条任务的项目滚到
+      // 一半，切到 3 条的任务会落到空白处。依赖 meta.active，切项目时先存旧
+      // 的再读新的。
+      useEffect(() => {
+        const el = listScrollRef.current;
+        // uiState 没到不动：现在还原会被 0 高度夹回顶，还触发 scroll 把 0
+        // 写回去毁掉存档。
+        if (!el || !uiState) return;
+        const root = meta.active || "";
+        const saved = uiState[storeKey("scroll", root)];
+        // 还原窗口：内容长够（能容纳存档偏移）才落位——铺开中的列表高度
+        // 不足，设了也会被夹回，夹回的 scroll 事件再把 0 写回存档。窗口内
+        // 的滚动事件一律不写；90 帧（约 1.5s）后放弃，落在当前高度上限。
+        let settling = typeof saved === "number" && saved > 0;
+        let raf = 0, tries = 0;
+        const settle = () => {
+          const room = el.scrollHeight - el.clientHeight;
+          if (room >= saved || ++tries > 90) {
+            el.scrollTop = Math.min(saved, Math.max(room, 0));
+            settling = false;
+            lastGood = el.scrollTop;
+            writeUi(storeKey("scroll", root), el.scrollTop);
+            return;
+          }
+          raf = requestAnimationFrame(settle);
+        };
+        // 写盘策略（11-09 终版）：滚动事件的来源无法可靠区分（用户滚轮/
+        // 布局钳位/scrollIntoView 都长一样），所以滚动**不直接写盘**，只更
+        // 新内存里的「最后有效位置」，且必须同时满足：1.5s 内有真实输入
+        //（滚轮/触摸/按键——程序定位没有）；高度没收缩（钳位只发生在变矮
+        // 时）。存档只在离开面板（cleanup）写最后有效位置。
+        let lastInput = 0;
+        let lastH = el.scrollHeight;
+        let lastGood = settling ? 0 : el.scrollTop;
+        const markInput = () => { lastInput = Date.now(); };
+        const onScroll = () => {
+          if (settling) return;
+          const h = el.scrollHeight;
+          const shrank = h < lastH;
+          lastH = h;
+          if (Date.now() - lastInput > 1500 || shrank) return;
+          lastGood = el.scrollTop;
+        };
+        el.addEventListener("wheel", markInput, { passive: true });
+        el.addEventListener("touchmove", markInput, { passive: true });
+        el.addEventListener("keydown", markInput);
+        el.addEventListener("scroll", onScroll, { passive: true });
+        if (settling) raf = requestAnimationFrame(settle);
+        return () => {
+          if (raf) cancelAnimationFrame(raf);
+          // 离开面板才落盘：写最后有效位置，不写当前（可能已被钳到顶）。
+          writeUi(storeKey("scroll", root), lastGood);
+          el.removeEventListener("scroll", onScroll);
+          el.removeEventListener("wheel", markInput);
+          el.removeEventListener("touchmove", markInput);
+          el.removeEventListener("keydown", markInput);
+        };
+      }, [meta.active, uiState]);
+
       const savedEntry = useRef(null);    // 进详情时打开的条目 ref（行锚点）
       const [viewStack, setViewStack] = useState(() =>
         viewStore.value?.taskRef ? [viewStore.value] : []);   // 任务详情导航栈
@@ -2711,6 +2883,27 @@ body[data-ds-dark-theme] .sp-cards{
       // 已拉取目录的会话内标记（ref 而非 state：防重入用，不驱动渲染）——
       // fetch 副作用不放 setState updater（StrictMode 双调 updater 会重复请求）。
       const wtLoadedRef = useRef(new Set());
+      // 纯取数：拉 worktree/refs/任务，不动收起集合。给「进面板预热」用——
+      // 预热的本意是数据就绪，不是把用户收起的卡展开（11-09 实录：预热逐个
+      // expandProject，把水合回来的收起集合清空还写回存档，「记不住」的
+      // 真凶）。
+      const ensureWtLoaded = useCallback((dir) => {
+        if (!wtLoadedRef.current.has(dir)) {
+          wtLoadedRef.current.add(dir);
+          setWtBy((m) => ({ ...m, [dir]: { loading: true, wts: null, refs: [] } }));
+          api.wtList(dir)
+            .then((d) => {
+              setWtBy((mm) => ({ ...mm, [dir]: { ...mm[dir], loading: false, wts: d.error ? { error: d.error } : { data: d } } }));
+              if (!d.error) for (const w of d.worktrees || []) {
+                if (!w.main && !w.detached && w.path) loadTasks(w.path);
+              }
+            })
+            .catch((e) => setWtBy((mm) => ({ ...mm, [dir]: { ...mm[dir], loading: false, wts: { error: String(e?.message || e) } } })));
+          api.wtRefs(dir)
+            .then((d) => setWtBy((mm) => ({ ...mm, [dir]: { ...mm[dir], refs: d.refs || [] } })))
+            .catch(() => {});
+        }
+      }, []);
       // 展开某项目（幂等）+ 懒拉数据 + 记一条待滚动定位。
       const expandProject = useCallback((dir, scroll) => {
         setCollapsedCards((s) => { if (!s.has(dir)) return s; const n = new Set(s); n.delete(dir); return n; });
@@ -2801,7 +2994,7 @@ body[data-ds-dark-theme] .sp-cards{
       // 装/卸一个宿主。成功后用宿主半侧回的新状态就地更新，并重查一次整块
       // （卸载 codex 会影响项目卡，装完也可能连带技能变化）。
       const actOnHost = (host, verb, opts) => {
-        setHostBusy(host);
+        setHostBusy({ host, verb });
         api.host(host, verb, opts)
           .then((r) => {
             if (r.error) showPanelToast(r.error);
@@ -2809,15 +3002,17 @@ body[data-ds-dark-theme] .sp-cards{
             return refreshHosts(meta.active);
           })
           .catch((e) => showPanelToast(String(e?.message || e)))
-          .finally(() => setHostBusy(""));
+          .finally(() => setHostBusy(null));
       };
       // 卸载先拿 --dry-run 计划再弹确认：默认不强制，改过的文件保留并列出。
       const askUninstall = (host, dir) => {
-        setHostBusy(host);
+        // dry 也是卸载流程的一步：标 uninstall，按钮才显示「卸载中」而不是
+        // 落进默认分支的「安装中」。
+        setHostBusy({ host, verb: "uninstall" });
         api.host(host, "uninstall", { dir, dry: true })
           .then((r) => setUninstallTarget({ host, dir, out: r.out || "", err: r.err || "", force: false }))
           .catch((e) => showPanelToast(String(e?.message || e)))
-          .finally(() => setHostBusy(""));
+          .finally(() => setHostBusy(null));
       };
 
       const loadTasks = (dir) => {
@@ -2834,10 +3029,11 @@ body[data-ds-dark-theme] .sp-cards{
         if (meta.loading || meta.error) return;
         (meta.projects || []).filter((p) => p.hasSpecrune).forEach((p) => {
           loadTasks(p.dir);
-          expandProject(p.dir, false);
+          // 只预热数据，不 expand：收起状态由持久化水合决定。
+          ensureWtLoaded(p.dir);
           checkUpgrade(p.dir);
         });
-      }, [meta, expandProject]);
+      }, [meta, ensureWtLoaded]);
       // 升级弹层（11-05 二段式）：先预览后执行——预览段展示 dry-run 全文
       // （哪些文件将升级/被改过/新增，来自真检缓存的 detail），用户确认才
       // 写盘。预览期可随时关闭（未动盘）；执行期同项目按钮 disabled、弹层
@@ -2869,8 +3065,16 @@ body[data-ds-dark-theme] .sp-cards{
       // 确认执行：POST 拿 runId 后开始轮询日志，边跑边把新行追加进弹层。
       // 超时不再是终局——面板拿到的是"还在跑 + 最新输出"，用户可以看着它
       // 卡在哪一步（wallpaper 项目卡在备份阶段的实录）。
-      const confirmUpdate = (dir) => {
-        setUpdater((s) => (s && s.repo === dir) ? { ...s, phase: "running", out: "", exitCode: null, secs: 0 } : s);
+      // pass：第几轮。技能迁移分代（11→setup→清空）每次 update 走一代，
+      // 一轮跑完真检仍有活就自动续下一轮，用户只点一次「确认」（11-09 用户
+      // 裁决：引导继续，不要让徽标反复出现逼人再找按钮）。上限 3 轮——
+      // 版本偏差（dev CLI vs npm 包）会造出永远有活的假象，不能无限跑。
+      const confirmUpdate = (dir, pass = 1) => {
+        setUpdater((s) => (s && s.repo === dir)
+          // 续跑不清输出：分代迁移是同一次升级的连续两段，第 1 段的日志
+          // 得留在弹层里，用户才看得见完整过程。
+          ? { ...s, phase: "running", out: pass > 1 ? (s.out || "") : "", exitCode: null, secs: 0, pass }
+          : s);
         // 秒表：状态行只靠它表达“还在动”，短任务基本看不见（秒级即完）。
         const tickStart = Date.now();
         const secTimer = setInterval(() => {
@@ -2905,6 +3109,27 @@ body[data-ds-dark-theme] .sp-cards{
                     setUpdater((s) => (s && s.repo === dir) ? { ...s, out: (s.out || "") + String(d.text).replace(/\r\n?/g, "\n") } : s);
                   }
                   if (d.done) {
+                    if (d.exitCode === 0 && pass < 3) {
+                      // 立即真检：仍有活（下一分代）就续跑，弹层保持 running，
+                      // 输出区隔一行说明，用户看到的是一次连续的升级。
+                      api.updateCheck(dir)
+                        .then((chk) => {
+                          const more = chk && (chk.status === "upgradable" || chk.status === "downgrade");
+                          if (!more) {
+                            finish({ exitCode: d.exitCode ?? -1 });
+                            setUpgradableBy((m) => { const n = { ...m }; delete n[dir]; return n; });
+                            refreshProjects();
+                            return;
+                          }
+                          setUpdater((s) => (s && s.repo === dir)
+                            ? { ...s, out: (s.out || "") + `\n[面板] 检测到仍有待处理项（技能迁移分代），自动继续第 ${pass + 1} 轮…\n` }
+                            : s);
+                          clearInterval(secTimer); // 旧秒表让位给新一轮的
+                          confirmUpdate(dir, pass + 1);
+                        })
+                        .catch(() => finish({ exitCode: d.exitCode ?? -1 }));
+                      return;
+                    }
                     finish({ exitCode: d.exitCode ?? -1 });
                     if (d.exitCode === 0) {
                       setUpgradableBy((m) => {
@@ -3060,18 +3285,20 @@ body[data-ds-dark-theme] .sp-cards{
                 // 它天然绑定某个项目，混进全局区用户不知道装哪。
                 (() => {
                   const cx = hosts?.find((x) => x.host === "codex" && x.dir === p.dir);
-                  const busy = hostBusy === "codex";
-                  if (!cx || busy) return null;
+                  const busy = hostBusy?.host === "codex";
+                  if (!cx) return null;
+                  // 图标按钮塞不下「安装中」，进行中改显示文字并置灰。
+                  const verb = busy ? hostBusy.verb : "";
                   return h(Tooltip, { portal: true, side: "bottom",
-                    label: `Codex 适配（仅项目级）${cx.installed ? "，点击卸载" : "，点击安装到本项目"}` },
-                    h("button", { type: "button", className: "sp-cardact",
+                    label: `Codex 适配（仅项目级）${cx.installed ? "，点击卸载" : cx.missing ? "，点击安装（会先装安装器）" : "，点击安装到本项目"}` },
+                    h("button", { type: "button", className: "sp-cardact", disabled: busy,
                       "aria-label": cx.installed ? "卸载 Codex 适配" : "安装 Codex 适配",
                       onClick: (e) => {
                         e.stopPropagation();
                         if (cx.installed) askUninstall("codex", p.dir);
                         else actOnHost("codex", "install", { dir: p.dir });
                       } },
-                      h(IconCodeOutlineRegular, { size: 13 })));
+                      busy ? (verb === "uninstall" ? "卸载中" : "安装中") : h(IconCodeOutlineRegular, { size: 13 })));
                 })(),
                 // 升级入口（11-05 二段式）：真检判定可执行时出现（向前升与
                 // 降级对齐都算）；点击先开预览弹层，确认后才执行。降级方向
@@ -3117,20 +3344,53 @@ body[data-ds-dark-theme] .sp-cards{
                 h("span", { className: "sp-rtitle" }, p.title)),
               h("span", { className: "sp-rmeta" }, "初始化"))))),
         // 宿主管理区（11-08 拆分）：装宿主与升项目是两件事，装完对所有项目生效。
-        // 只列其他平台；dsh 是面板自己的宿主，卸了面板跟着坏，只显示状态。
-        hosts && h("div", { className: "sp-group", style: { marginTop: 8 } },
-          h("div", { className: "sp-ghead" }, h("span", { className: "sp-gtitle" }, "宿主适配（全局）")),
-          h("div", { className: "sp-rows" },
-            [...hosts.filter((x) => x.manageable), hosts.find((x) => x.host === "dsh")].filter(Boolean).map((row) => {
-              const busy = hostBusy === row.host;
-              return h("div", { key: row.host, className: "sp-row" },
-                h("span", { className: "sp-rtitle" }, row.host),
-                h("span", { className: "sp-rmeta" },
-                  busy ? "…" : row.error ? "安装器不可用" : row.installed ? "已装" : "未装"),
-                row.manageable && !busy && (row.installed
-                  ? h(Button, { variant: "outline", size: "sm", onClick: () => askUninstall(row.host) }, "卸载")
-                  : h(Button, { variant: "outline", size: "sm", onClick: () => actOnHost(row.host, "install") }, "安装")));
-            }))));
+        // 形态跟项目卡一致——外层一张卡、可展开可收起，里面每个宿主一张小卡。
+        // dsh 不再列：能打开面板本身就证明它在，列出来只是噪声。
+        hosts && (() => {
+          const rows = hosts.filter((x) => x.manageable);
+          if (!rows.length) return null;
+          const nInstalled = rows.filter((r) => r.installed).length;
+          return h("div", { className: "sp-cards", style: { marginTop: 10 } },
+            h("div", { className: "sp-card" },
+            h("div", {
+              className: "sp-cardhead", role: "button", tabIndex: 0,
+              "aria-expanded": hostsOpen ? "true" : "false",
+              "aria-controls": "sp-hosts-body",
+              ...(hostsOpen ? { "data-open": "" } : {}),
+              onClick: () => setHostsOpen((v) => !v),
+              onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setHostsOpen((v) => !v); } } },
+              h("span", { className: "sp-pchev" }, h(IconChevronRightOutlineRegular, { size: 11 })),
+              h("span", { className: "sp-rtitle" }, "宿主适配"),
+              h("span", { className: "sp-rmeta" }, `${nInstalled} / ${rows.length} 已装`)),
+            h("div", { className: "sp-cardbody", id: "sp-hosts-body", ...(hostsOpen ? {} : { "data-closed": "" }) },
+              h("div", { className: "sp-cardclip" },
+                h("div", { className: "sp-hostgrid" }, rows.map((row) => {
+                  const busy = hostBusy?.host === row.host;
+                  const verb = busy ? hostBusy.verb : "";
+                  // 缺安装器不再是死路：后端会先 npm i -g 再跑 install，一次点完。
+                  // 进行中按钮换成「安装中 / 卸载中」并置灰——连点会并发跑两个 npm。
+                  const action = row.installed || verb === "uninstall"
+                    ? h(Button, { variant: "outline", size: "sm", disabled: busy,
+                      onClick: () => askUninstall(row.host) },
+                      verb === "uninstall" ? "卸载中" : "卸载")
+                    : h(Button, { variant: "outline", size: "sm", disabled: busy,
+                      onClick: () => actOnHost(row.host, "install") },
+                      verb === "install" ? "安装中" : row.error ? "重试" : "安装");
+                  // 状态点是给「一眼扫过」用的：绿=已装，红=出错，灰=未装。
+                  const tone = busy || row.installed ? "ok" : row.error ? "err" : "";
+                  return h("div", { key: row.host, className: "sp-card sp-hostcard" },
+                    h("div", { className: "sp-hostcardtop" },
+                      h("span", { className: "sp-hostname" }, row.host),
+                      h("span", { className: "sp-hostdot" + (tone ? " " + tone : ""), "aria-hidden": "true" })),
+                    h("div", { className: "sp-hostbody" },
+                      h("span", { className: "sp-hoststate", title: row.error || row.install || "" },
+                        busy ? (verb === "uninstall" ? "卸载中" : "安装中")
+                          : row.installed ? "已装"
+                            : row.missing ? "未装 · 含装安装器"
+                              : row.error ? "状态未知" : "未装"),
+                      action));
+                }))))));  // map / hostgrid / cardclip / cardbody / card / cards
+        })());
 
       return h("div", { className: "sp-page" },
         h("div", { className: "sp-pageScroll", ref: listScrollRef },
@@ -3204,14 +3464,16 @@ body[data-ds-dark-theme] .sp-cards{
         },
           h("div", { className: "sp-updBody" },
             updater.phase === "preview"
-              ? h("p", { className: "sp-updState" },
+              ? h(Fragment, null,
+                h("p", { className: "sp-updState" },
                   updater.downgrade
                     ? "当前 CLI 比项目记录旧，本次会把项目强制对齐到 CLI 版本（版本戳朝下走，执行前自动备份）。以下为 dry-run 预览，未做任何改动——确认后执行"
                     : updater.stampOnly
                       ? "项目文件已与模板完全一致，本次仅把版本标记更新到 CLI 版本，不会改动任何文件。确认后执行"
                       : "以下为 dry-run 预览（未做任何改动）——确认后执行升级",
                   updater.summary ? `：${updater.summary}` : "",
-                  updater.stampPinned ? "。CLI 是开发构建，版本标记不会推进，执行后徽标仍在" : "")
+                  updater.stampPinned ? "。CLI 是开发构建，版本标记不会推进，执行后徽标仍在" : ""),
+                )
               : updater.phase === "running"
                 // 短任务秒级就完，逐条滚动等于白闪；这里只留一行状态 + 秒数，
                 // 正文默认收起。真卡住时点开「查看输出」能看出停在哪一步。
