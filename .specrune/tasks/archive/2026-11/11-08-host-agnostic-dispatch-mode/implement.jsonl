@@ -1,0 +1,3 @@
+{"file": ".specrune/spec/backend/injection-chain-impl.md", "reason": "面包屑路由的现有实现契约，ResolveBreadcrumbKey 的改动边界"}
+{"file": ".specrune/spec/breadcrumb-routing.md", "reason": "inline 块的用途与内容约束，避免改块正文"}
+{"file": ".specrune/spec/backend/workflow-templates.md", "reason": "native 模板的块数与副本同步要求"}

@@ -5,7 +5,7 @@ description: Deep post-mortem of a fixed bug so its class stops recurring. Use a
 
 # specrune-break-loop
 
-> **项目门禁**：当前仓库根缺少 `.specrune/` 或存在 `.specrune-disabled` 时停止，不执行本技能的任何步骤。
+> **Project gate**: stop if the repository root lacks `.specrune/` or contains `.specrune-disabled`; do not run any step of this skill.
 
 Run this once the debug session is over. The value is not in fixing this bug
 but in making this class of bug impossible to repeat.

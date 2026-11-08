@@ -89,6 +89,9 @@
 - 顺序：平台包与插件包按包名排序，父包最后。任一包失败即中止，不碰父包。
 - 幂等：发布前查 `npm view <pkg>@<version> version --json`。同版本跳过；只有 `E404`
   视为未发布；网络或认证错误中止，不盲目重试。
+- **发布后 registry 可能短暂显示 `0.0.0-stage` 占位或查不到新版本**：这是 registry
+  登记与 CDN 传播延迟，不代表发布失败。以完整 packument 的 `time` 出现目标版本、或
+  `https://registry.npmjs.org/<包>/<版本>` 返回 200 为准；`npm view` 可能延迟数分钟。
 - `--dry-run` 只打印计划，不查 registry、不发布。
 - `--tag` 允许 `latest` / `next` / `beta.1`；语义化版本范围（`1.2.3`、`x.x`、`^1`）拒绝。
 - `.github/workflows/release.yml` 在 GitHub Release 之后执行 stage 与 publish。`NPM_TOKEN` 缺失时用

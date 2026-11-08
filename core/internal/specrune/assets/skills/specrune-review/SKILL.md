@@ -5,7 +5,7 @@ description: Quality check changes against task requirements and specs. Use in t
 
 # specrune-review
 
-> **项目门禁**：当前仓库根缺少 `.specrune/` 或存在 `.specrune-disabled` 时停止，不执行本技能的任何步骤。
+> **Project gate**: stop if the repository root lacks `.specrune/` or contains `.specrune-disabled`; do not run any step of this skill.
 
 Verify recently written code: spec compliance, cross-layer safety, pre-commit
 checks.
@@ -43,13 +43,17 @@ git status
 ## Step 2: Read requirements and specs
 
 Read the current task's artifacts (`prd.md`, then `design.md` /
-`implement.md` when present), then for each changed package/layer read its
-spec index and follow the quality checklist it points at:
+`implement.md` when present), then find the specs that apply. List every spec
+first so a relevant one outside the changed files is not missed; for each
+changed package/layer read its spec index and follow the quality checklist it
+points at, including the cross-cutting guides:
 
 ```bash
 specrune task show <task>
+specrune specs
 specrune packages
 cat .specrune/spec/<package>/<layer>/index.md
+cat .specrune/spec/guides/index.md
 ```
 
 A dispatched check sub-agent uses the task path from its dispatch prompt or

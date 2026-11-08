@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/consistency.md", "reason": "模板副本与路由行为的一致性检查项"}
+{"file": ".specrune/spec/breadcrumb-routing.md", "reason": "R1b 路由矩阵与 tdd 变体"}
+{"file": ".specrune/spec/backend/workflow-templates.md", "reason": "tdd 块数与副本计数"}
+{"file": ".specrune/spec/cli-commands.md", "reason": "doctor 的 dispatch 警告命令面"}

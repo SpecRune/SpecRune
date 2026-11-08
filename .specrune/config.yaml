@@ -109,11 +109,22 @@ max_journal_lines: 2000
 #   after_archive: []
 
 #-------------------------------------------------------------------------------
-# Codex
+# Dispatch
 #-------------------------------------------------------------------------------
-
-# How Codex consumes spec context.
+#
+# How each workflow phase runs. dispatch.mode is the global default:
 #   auto   (default): dispatch a sub-agent that reads the jsonl manifests
-#   inline:           load specs through skills in the main session
-# codex:
-#   dispatch_mode: auto
+#   inline:           run the phase in the main session, reading specs directly
+#
+# Per-phase keys override the global mode with inline or subagent. Omit them,
+# or set auto, to follow dispatch.mode.
+#
+# Phase 3 (finish / commit / archive) has no dispatch behavior: there is no
+# sub-agent to hand it to, so no finish key exists. Unknown keys here are
+# ignored and reported by specrune doctor as warnings.
+#
+# dispatch:
+#   mode: auto          # auto | inline
+#   research: auto      # auto | inline | subagent
+#   implement: auto
+#   check: auto

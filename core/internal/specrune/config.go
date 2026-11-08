@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -12,7 +13,7 @@ import (
 const (
 	DefaultSessionCommitMessage = "chore: record session"
 	DefaultSessionAutoCommit    = true
-	DefaultCodexDispatchMode    = "auto"
+	DefaultDispatchMode         = "auto"
 
 	DefaultContextInjectionMaxFileBytes     = 32768
 	DefaultContextInjectionMaxArtifactBytes = 65536
@@ -88,22 +89,89 @@ func (c *Config) SessionAutoCommit() bool {
 	return DefaultSessionAutoCommit
 }
 
-// CodexDispatchMode 返回 codex 的分发模式（auto / inline）。
-func (c *Config) CodexDispatchMode() string {
-	v, ok := c.lookup("codex", "dispatch_mode")
-	if !ok {
-		return DefaultCodexDispatchMode
+// DispatchMode 返回全局派发模式（auto / inline）。
+//
+// 只读 `dispatch.mode`；旧键 `codex.dispatch_mode` 不再读取。非法显式值安全
+// 退化为 inline（对齐既有行为）。
+func (c *Config) DispatchMode() string {
+	if c == nil {
+		return DefaultDispatchMode
 	}
-	mode := strings.ToLower(strings.TrimSpace(fmt.Sprint(v)))
-	switch mode {
+	v, ok := c.lookup("dispatch", "mode")
+	if !ok {
+		return DefaultDispatchMode
+	}
+	switch strings.ToLower(strings.TrimSpace(fmt.Sprint(v))) {
 	case "inline":
 		return "inline"
-	case "auto", "sub-agent":
+	case "auto":
 		return "auto"
 	default:
-		// 非法显式值安全退化为 inline（对齐上游）
 		return "inline"
 	}
+}
+
+// DispatchPhase 返回某阶段的派发方式（inline / subagent）。
+//
+// phase 取 research / implement / check。阶段缺省、auto 或非法值都跟随全局
+// `dispatch.mode`；显式 inline / subagent 覆盖全局。
+func (c *Config) DispatchPhase(phase string) string {
+	global := dispatchPhaseFromMode(c.DispatchMode())
+	if c == nil {
+		return global
+	}
+	v, ok := c.lookup("dispatch", phase)
+	if !ok {
+		return global
+	}
+	switch strings.ToLower(strings.TrimSpace(fmt.Sprint(v))) {
+	case "inline":
+		return "inline"
+	case "subagent", "sub-agent":
+		return "subagent"
+	case "auto":
+		return global
+	default:
+		// 阶段非法值回退全局：比全局的 inline 退化更安全。
+		return global
+	}
+}
+
+func dispatchPhaseFromMode(mode string) string {
+	if mode == "inline" {
+		return "inline"
+	}
+	return "subagent"
+}
+
+// UnknownDispatchPhases 返回 `dispatch` 下不在允许集中的键，按字典序排序。
+//
+// 允许集只有 mode / research / implement / check。Phase 3（收尾 / commit /
+// archive）没有派发行为，`dispatch.finish` 之类不会被任何取值函数读取；
+// doctor 用它把这类无效开关报成 warning。`dispatch` 不是映射时返回 nil——
+// 非映射形态由各取值函数静默忽略，判定未知键没有意义。
+func (c *Config) UnknownDispatchPhases() []string {
+	if c == nil {
+		return nil
+	}
+	raw, ok := c.lookup("dispatch")
+	if !ok {
+		return nil
+	}
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return nil
+	}
+	var unknown []string
+	for key := range m {
+		switch key {
+		case "mode", "research", "implement", "check":
+		default:
+			unknown = append(unknown, key)
+		}
+	}
+	slices.Sort(unknown)
+	return unknown
 }
 
 // ContextInjectionLimits 返回子代理上下文注入的字节上限。

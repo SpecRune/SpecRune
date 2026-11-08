@@ -140,10 +140,13 @@ func WriteTaskJSON(path string, data map[string]any) error {
 // =============================================================================
 
 // SubagentConfigDirs 是「会消费 jsonl 清单」的平台配置目录。不在此列的平台
-// （Kilo / Antigravity / Devin）通过 skill 加载规范；Codex 单独判断，因其 inline
-// 模式同样不读 jsonl。
+// （Kilo / Antigravity / Devin）通过 skill 加载规范。
+//
+// 判据只看目录存在，不看 dispatch 配置：`.codex` 在 inline 模式下仍由主会话
+// 按 manifest 规划上下文，任务创建时照常生成 implement.jsonl / check.jsonl。
 var SubagentConfigDirs = []string{
 	".claude",
+	".codex", // Codex
 	".cursor",
 	".kiro",
 	".gemini",
@@ -161,18 +164,13 @@ var SubagentConfigDirs = []string{
 }
 
 // HasSubagentPlatform 判断仓库是否配置了子代理平台。
-func HasSubagentPlatform(repoRoot string, cfg *Config) bool {
+//
+// dispatch.mode 不影响本判定：inline 只是不派子代理，jsonl 清单仍是规划与
+// 交接的载体。
+func HasSubagentPlatform(repoRoot string) bool {
 	for _, d := range SubagentConfigDirs {
 		if info, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(d))); err == nil && info.IsDir() {
 			return true
-		}
-	}
-	if info, err := os.Stat(filepath.Join(repoRoot, ".codex")); err == nil && info.IsDir() {
-		if cfg == nil {
-			cfg, _ = LoadConfig(repoRoot)
-		}
-		if cfg != nil {
-			return cfg.CodexDispatchMode() == "auto"
 		}
 	}
 	return false
@@ -582,7 +580,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	}
 
 	createdJL := false
-	if HasSubagentPlatform(repoRoot, cfg) {
+	if HasSubagentPlatform(repoRoot) {
 		for _, name := range []string{FileImplementJL, FileCheckJL} {
 			jl := filepath.Join(taskDir, name)
 			if !fileExists(jl) {

@@ -1,0 +1,3 @@
+{"file": ".specrune/spec/breadcrumb-routing.md", "reason": "R1b 派发变体路由矩阵，tdd 的 check 侧要加进同一张表"}
+{"file": ".specrune/spec/backend/workflow-templates.md", "reason": "tdd 块数与模板副本一致性"}
+{"file": ".specrune/spec/backend/injection-chain-impl.md", "reason": "ResolveBreadcrumbKey 的按阶段路由契约"}

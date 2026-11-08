@@ -336,3 +336,57 @@ func TestDoctorReportsProjectDisabled(t *testing.T) {
 		t.Fatalf("禁用不是错误，errors=%v", res.Errors)
 	}
 }
+
+// TestDoctorWarnsUnknownDispatchPhases 钉住 Phase 3 边界：dispatch 下只认
+// mode / research / implement / check，未知键（如 finish）是 warning 而非 error。
+func TestDoctorWarnsUnknownDispatchPhases(t *testing.T) {
+	root := newDoctorRepo(t)
+	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o700); err != nil {
+		t.Fatalf("建 .specrune 失败: %v", err)
+	}
+	cfg := "dispatch:\n  finish: inline\n  plan: auto\n"
+	if err := os.WriteFile(filepath.Join(root, DirWorkflow, FileConfig), []byte(cfg), 0o600); err != nil {
+		t.Fatalf("写 config.yaml 失败: %v", err)
+	}
+
+	res, err := Doctor(root, false)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if !res.OK() {
+		t.Fatalf("未知 dispatch 键只是 warning，不应进 errors: %v", res.Errors)
+	}
+	for _, key := range []string{"dispatch.finish", "dispatch.plan"} {
+		if !hasPrefixIn(res.Warnings, key) {
+			t.Errorf("缺 %s 的警告: %v", key, res.Warnings)
+		}
+	}
+	for _, w := range res.Warnings {
+		if strings.HasPrefix(w, "dispatch.") && !hasNorm(w, "Phase 3") {
+			t.Errorf("dispatch 警告未提示 Phase 3 没有派发行为: %q", w)
+		}
+	}
+}
+
+// TestDoctorConfigParseErrorIsError 钉住解析失败的去向：配置读不出来时
+// 用户必须看到 error（退出码 1），不能静默按默认配置继续。
+func TestDoctorConfigParseErrorIsError(t *testing.T) {
+	root := newDoctorRepo(t)
+	if err := os.MkdirAll(filepath.Join(root, DirWorkflow), 0o700); err != nil {
+		t.Fatalf("建 .specrune 失败: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, DirWorkflow, FileConfig), []byte("not a mapping\n"), 0o600); err != nil {
+		t.Fatalf("写 config.yaml 失败: %v", err)
+	}
+
+	res, err := Doctor(root, false)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if res.OK() {
+		t.Fatal("config 解析失败应进 errors")
+	}
+	if !hasPrefixIn(res.Errors, "解析 ") {
+		t.Errorf("errors 未带解析失败原因: %v", res.Errors)
+	}
+}

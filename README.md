@@ -39,7 +39,7 @@ specrune version
 
 ```bash
 # Linux amd64 示例（版本号换成要下的那个）
-VERSION=v0.7.4
+VERSION=v0.9.0
 curl -fsSLO https://github.com/jsfaint/SpecRune/releases/download/${VERSION}/specrune_${VERSION}_linux_amd64
 curl -fsSLO https://github.com/jsfaint/SpecRune/releases/download/${VERSION}/checksums.txt
 sha256sum -c --ignore-missing checksums.txt   # 可选：核对产物完整性
@@ -217,7 +217,7 @@ Remove-Item -Recurse -Force .claude\skills\specrune-spec-bootstrap, .pi\skills\s
 | `specrune context [--mode]` | 输出会话上下文（default / stable / volatile / phase …） |
 | `specrune context compile --role <implement\|check\|research>` | 编译子代理上下文 |
 | `specrune specs --check` | 校验规格内引用（可接 CI） |
-| `specrune workflow [--template <native\|tdd>]` | 查看 / 切换工作流模板 |
+| `specrune workflow [--template <native\|tdd>]` / `workflow sync` | 查看 / 切换工作流模板；补齐旧 workflow.md 的缺失状态块 |
 | `specrune snapshot <list\|show\|diff>` | 注入快照回放 |
 | `specrune session record` / `session log` / `mem search` | 记录、回看与检索会话 |
 | `specrune doctor` | 研究与技能健康检查 |

@@ -185,7 +185,7 @@
 |---|---|---|---|
 | `upgrade` | `core/internal/cli/upgrade.go` | **显式拒绝**：`fs.NArg() > 0` → `usagef`（`:86`） | `parseFlagSet` |
 | `platforms` | `core/internal/cli/platforms.go` | **不检查**，位置参数静默忽略 | `parseFlagSet` |
-| `workflow` | `core/internal/cli/workflow.go` | **不检查**，位置参数静默忽略 | `parseFlagSet` |
+| `workflow` | `core/internal/cli/workflow.go` | 第一个参数 `sync` 进入 `sync` 子命令；其余位置参数静默忽略 | `parseFlagSet` |
 
 `upgrade` 另有一道**安装渠道守卫**：启动器注入 `SPECRUNE_LAUNCHER=npm`，或可执行路径落在
 `node_modules` 下时，在任何网络请求之前退出 1（`--check` 同样拒绝），提示改用

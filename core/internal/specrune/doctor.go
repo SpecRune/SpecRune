@@ -48,6 +48,17 @@ func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 		res.DisabledReason = reason
 		return res, nil
 	}
+	// dispatch 配置只认 mode / research / implement / check。Phase 3 没有派发行为，
+	// 未知键（如 finish）是无效开关：不拦退出码，但必须让用户看到。
+	cfg, cerr := LoadConfig(repoRoot)
+	if cerr != nil {
+		res.Errors = append(res.Errors, cerr.Error())
+	} else if unknown := cfg.UnknownDispatchPhases(); len(unknown) > 0 {
+		for _, phase := range unknown {
+			res.Warnings = append(res.Warnings, fmt.Sprintf(
+				"dispatch.%s: 未知派发阶段（允许 mode / research / implement / check）；Phase 3 没有派发行为，该键被忽略", phase))
+		}
+	}
 	entries, err := os.ReadDir(TasksDir(repoRoot))
 	if err != nil {
 		if os.IsNotExist(err) {

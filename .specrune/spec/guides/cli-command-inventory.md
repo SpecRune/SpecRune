@@ -89,7 +89,7 @@ popen 的那个子进程（见 [ipc-protocol.md](../backend/ipc-protocol.md)）�
 | `skills` | — | `cmdSkills`（`install` / `remove` / `status` / `migrate`） |
 | `doctor` | — | `cmdDoctor` |
 | `dispatch` | — | `cmdDispatch` |
-| `workflow` | — | `cmdWorkflow` |
+| `workflow` | — | `cmdWorkflow`（`sync`） |
 
 **23 条根命令 + 3 条别名**（`spec` / `tasks` / `snapshots`）。
 `help` / `-h` / `--help` / `version` / `-v` / `--version` 在 switch 里**提前

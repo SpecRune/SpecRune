@@ -334,6 +334,43 @@ func (a *App) cmdUpdate(args []string) error {
 	repairs := specrune.CollectUnchangedFileHashRepairs(changes, hashes)
 	a.printChangeSummary(changes, root)
 
+	// workflow.md 可能整页由用户改动过（冲突时会被跳过），模板升级之外还欠一笔
+	// 纯追加的块迁移。先只读规划，把缺失块计入「本次有事可做」；确认与备份之后
+	// 才真正写盘。
+	syncPlan, syncErr := specrune.PlanWorkflowSync(root)
+	if syncErr != nil && !os.IsNotExist(syncErr) {
+		return syncErr
+	}
+	syncWanted := syncErr == nil && syncPlan.HasMissing()
+	// 追加块虽然只做加法，但它改的正是用户改过的 workflow.md，不能绕过
+	// 「不改动现有文件」的开关：--skip-all / --create-new 与 update.skip 同义。
+	// --force 或模板自动更新会用完整模板整份覆盖 workflow.md，块已经齐了。
+	syncBlockedBy := ""
+	_, workflowManaged := templates[workflowHashKey]
+	switch {
+	case !workflowManaged:
+		syncBlockedBy = "update.skip"
+	case workflowFileWillBeOverwritten(changes.AutoUpdate):
+		// update 会用新模板整份覆盖，sync 无事可做；--force 同理。
+		syncWanted = false
+	case force:
+		syncWanted = false
+	case skipAll:
+		syncBlockedBy = "--skip-all"
+	case createNew:
+		syncBlockedBy = "--create-new"
+	}
+	if syncWanted {
+		if syncBlockedBy != "" {
+			fmt.Fprintf(a.Stdout, "\nworkflow.md 缺少 %d 个状态块；%s 不改动现有文件，本次不追加（需要时单独运行 specrune workflow sync）：%s\n",
+				len(syncPlan.Missing), syncBlockedBy, strings.Join(syncPlan.Missing, ", "))
+		} else {
+			fmt.Fprintf(a.Stdout, "\nworkflow.md 缺少 %d 个状态块（将追加）：%s\n",
+				len(syncPlan.Missing), strings.Join(syncPlan.Missing, ", "))
+		}
+	}
+	hasWorkflowSync := syncWanted && syncBlockedBy == ""
+
 	if isFirstHashTracking && len(changes.Conflict) > 0 {
 		fmt.Fprintln(a.Stdout, "首次启用哈希追踪。上面列出的改动未必都是用户改动；本次之后追踪才会准确。")
 	}
@@ -351,7 +388,7 @@ func (a *App) cmdUpdate(args []string) error {
 	hasPendingMigrations := classified != nil &&
 		(len(classified.Auto) > 0 || len(classified.Confirm) > 0)
 
-	if len(changes.New) == 0 && len(changes.AutoUpdate) == 0 && len(changes.Conflict) == 0 && !hasPendingMigrations && !hasSafeDeletes {
+	if len(changes.New) == 0 && len(changes.AutoUpdate) == 0 && len(changes.Conflict) == 0 && !hasPendingMigrations && !hasSafeDeletes && !hasWorkflowSync {
 		// 冲突迁移不计入 hasPendingMigrations（没有可执行内容），但它也不是「没事」：
 		// 新旧路径都在，update 不会替用户决定，必须在这里明确说一句，否则出口文案
 		// 会被读成「全部处理完毕」。
@@ -478,6 +515,7 @@ func (a *App) cmdUpdate(args []string) error {
 		}
 	}
 
+	workflowSyncSuppressed := false
 	if len(changes.Conflict) > 0 {
 		fmt.Fprintln(a.Stdout, "\n--- 处理冲突 ---")
 		// applyAll 记住 a/s/n 的「对本批生效」选择，后续冲突不再重复问。
@@ -496,11 +534,19 @@ func (a *App) cmdUpdate(args []string) error {
 				}
 			}
 			if action == "" || action == "skip" {
+				// 显式跳过才抑制 sync；action=="" 是非交互拿不到选择，
+				// 不能因此把「只做加法」的补块也一起停掉。
+				if action == "skip" && file.RelativePath == workflowHashKey {
+					workflowSyncSuppressed = true
+				}
 				fmt.Fprintf(a.Stdout, "  ○ 跳过: %s\n", file.RelativePath)
 				skipped++
 				continue
 			}
 			if action == "create-new" {
+				if file.RelativePath == workflowHashKey {
+					workflowSyncSuppressed = true
+				}
 				if err := specrune.WriteFileAtomic(file.AbsPath+".new", []byte(file.NewContent), 0o644); err != nil {
 					return err
 				}
@@ -522,6 +568,16 @@ func (a *App) cmdUpdate(args []string) error {
 		if nonInteractiveSkipped {
 			a.uiErr().Warn("! 有冲突文件被跳过（非交互环境拿不到选择）。" +
 				"用 --force / --skip-all / --create-new 显式处理，或在交互终端重跑。")
+		}
+	}
+	if hasWorkflowSync && !workflowSyncSuppressed {
+		applied, err := applyWorkflowSync(root)
+		if err != nil {
+			return err
+		}
+		if applied.HasMissing() {
+			fmt.Fprintf(a.Stdout, "\n已向 .specrune/workflow.md 追加 %d 个状态块：%s\n",
+				len(applied.Missing), strings.Join(applied.Missing, ", "))
 		}
 	}
 	// 版本戳只能记录真实发布版本（唯一来源是 git tag）。开发构建同步完模板后
@@ -589,6 +645,17 @@ func writeTemplateFile(file specrune.FileChange) error {
 		perm = 0o755
 	}
 	return specrune.WriteFileAtomic(file.AbsPath, []byte(file.NewContent), perm)
+}
+
+// workflowFileWillBeOverwritten 判断本次 update 是否会用完整模板覆盖
+// workflow.md。覆盖后模板里的状态块已经齐全，sync 无事可做。
+func workflowFileWillBeOverwritten(files []specrune.FileChange) bool {
+	for _, file := range files {
+		if file.RelativePath == workflowHashKey {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) printSafeFileDeleteSummary(classified []specrune.SafeFileDelete) {

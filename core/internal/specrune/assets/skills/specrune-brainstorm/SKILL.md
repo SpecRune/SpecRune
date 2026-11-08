@@ -5,7 +5,7 @@ description: Turn a request into requirements and planning artifacts. Use when r
 
 # specrune-brainstorm
 
-> **项目门禁**：当前仓库根缺少 `.specrune/` 或存在 `.specrune-disabled` 时停止，不执行本技能的任何步骤。
+> **Project gate**: stop if the repository root lacks `.specrune/` or contains `.specrune-disabled`; do not run any step of this skill.
 
 ## Planning contract (non-negotiable)
 

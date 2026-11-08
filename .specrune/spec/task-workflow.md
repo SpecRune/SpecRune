@@ -50,8 +50,9 @@ Phase 3 编号，按编号豁免等于给同一种错误再开一个口子。
 **R3 阶段↔状态映射按阶段数字取，不写死全表**
 
 `Step 1.4` 的阶段是 1，允许块 = 模板里存在的块 ∩ `{planning, planning-inline}`；
-`Step 2.x` → `{in_progress, in_progress-inline}`；`Step 3.x` → `{completed}`。
-模板没有的变体（如 tdd 无 `*-inline`）不进集合，因此不会误报。
+`Step 2.x` → `{in_progress, in_progress-inline, in_progress-implement-inline, in_progress-check-inline}`；
+`Step 3.x` → `{completed}`。
+模板没有的变体（如 tdd 无 `planning-inline` / `in_progress-implement-inline`）不进集合，因此不会误报。
 
 **R4 纠正两处注释**
 
