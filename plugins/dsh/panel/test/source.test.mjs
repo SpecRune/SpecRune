@@ -825,3 +825,10 @@ test("向导平台区：四平台项目级真装，全局互斥由后端闸", ()
   assert.match(SRC, /\["update", "-y", "-f", "--allow-downgrade"\], 120_000/);
   assert.match(SRC, /body\.versionAligned = u\.exitCode === 0/);
 });
+
+test("向导可见 init 内嵌版本对齐的失败", () => {
+  // versionAligned=false 前端必须显示一句话：徽标要等列表刷新才出现，
+  // 用户不该靠猜（复审发现，specrune-check 建议）。
+  assert.match(CLIENT, /versionAligned === false/);
+  assert.match(CLIENT, /版本对齐未完成/);
+});

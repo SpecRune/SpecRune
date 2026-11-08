@@ -2057,16 +2057,9 @@ body[data-ds-dark-theme] .sp-cards{
               const parts = [`+ 新建 ${r.created.length} 个文件`];
               if (Array.isArray(r.skipped) && r.skipped.length) parts.push(`· 保留 ${r.skipped.length} 个已有文件`);
               if (r.initTask) parts.push(`· 引导任务：${r.initTask}`);
-              // 勾选平台的项目级装配结果：逐行 ✓/✗，单项失败不中断链；
-              // 失败带 err 尾部一行（npx 404 = 安装器包未发布——上游尚未
-              // 正式发包时段的预期失败形态，用户需要看到原因而不是裸退出码）。
-              for (const hst of (Array.isArray(r.hosts) ? r.hosts : [])) {
-                if (hst.exitCode === 0) parts.push(`✓ ${hst.host} 项目级适配`);
-                else {
-                  const why = String(hst.err || "").trim().split("\n").filter(Boolean).slice(-1)[0] || `退出码 ${hst.exitCode}`;
-                  parts.push(`✗ ${hst.host} 项目级适配：${why.slice(0, 120)}`);
-                }
-              }
+              // init 内嵌的版本对齐失败必须可见：徽标要等刷新列表才出现，
+              // 这里一句话说清，用户不用猜为什么还挂「可升级」。
+              if (r.versionAligned === false) parts.push("· 版本对齐未完成（可稍后在卡头再点一次升级）");
               setLog((cur) => `${cur}\n${parts.join("\n")}`);
             } else if (r.out) {
               setLog((cur) => `${cur}\n${String(r.out).trim().split("\n").slice(-6).join("\n")}`);
