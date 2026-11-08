@@ -312,6 +312,6 @@ P5 之后 CLI 不再判定「哪些平台已装配」——平台安装层整体
 一并删除（req:backend/platform-registry#removed-install-layer）。
 
 **留下的教训**（对任何「目录内混有他人文件」的判定仍适用）：不要把「目录存在」当
-所有权证据——`<project>/.claude/`、`.opencode/`、`.pi/`、`.codex/` 都是宿主自己会
+所有权证据——claude、opencode、pi、codex 各宿主目录都是宿主自己会
 创建的目录，判错方向是不对称的（判成「已装」会污染别人的目录）。删除面始终只认
 清单登记过的具体路径。
