@@ -53,10 +53,13 @@ window.__ModuleLoader__.load({
     // 的项目级形态（specrune-<host> install --scope project）。
     const PLATFORMS = [
       { key: "dsh", label: "DSH", fixed: true, hint: "当前宿主，适配为机器级安装（已就绪）" },
-      // 平台区与上游对齐（11-09）：init 已无平台概念（上游删了全部平台
-      // 旗标，全局宿主走各自安装器）。向导只留两行——dsh 机器级展示、
-      // codex 项目级真装。pi/opencode/claude 的"偏好勾选"是旧契约残留，
-      // 勾了什么都不做，删。
+      // 平台区（11-09 二版）：上游 init 无平台旗标，但 pi/opencode/claude
+      // 支持项目模式（安装器 --scope project）——向导勾选即项目级装配；
+      // 全局已装的会被后端互斥闸拒绝（两处并存重复加载）。全局装配的入口
+      // 在宿主适配区，不在这里。
+      { key: "pi", label: "Pi", hint: "项目级装配 .pi/（全局装配请去「宿主适配」区）" },
+      { key: "opencode", label: "OpenCode", hint: "项目级装配 .opencode/（全局装配请去「宿主适配」区）" },
+      { key: "claude", label: "Claude Code", hint: "项目级装配 .claude/（全局装配请去「宿主适配」区）" },
       { key: "codex", label: "Codex", hint: "仅项目级：勾选后向导会在 init 完成后安装 .codex/ 适配" },
     ];
 
@@ -83,7 +86,7 @@ window.__ModuleLoader__.load({
       // 动作后宿主半侧会回新状态，前端不自己猜。
       hosts: (dir) => api.get(`/specrune/hosts${dir ? `?dir=${encodeURIComponent(dir)}` : ""}`),
       host: (host, verb, opts) => api.post(`/specrune/host?host=${encodeURIComponent(host)}&verb=${verb}`
-        + `${opts?.dir ? `&dir=${encodeURIComponent(opts.dir)}` : ""}${opts?.dry ? "&dry=1" : ""}${opts?.force ? "&force=1" : ""}`),
+        + `${opts?.dir ? `&dir=${encodeURIComponent(opts.dir)}` : ""}${opts?.dry ? "&dry=1" : ""}${opts?.force ? "&force=1" : ""}${opts?.pscope ? "&pscope=1" : ""}`),
       // worktree 管理（10-18）：列表/分支名/双形态创建/合并/删除，全部同源。
       wtList: (repo) => api.get(`/specrune/worktrees?repo=${encodeURIComponent(repo)}`),
       wtRefs: (repo) => api.get(`/specrune/refs?repo=${encodeURIComponent(repo)}`),
@@ -2140,18 +2143,18 @@ body[data-ds-dark-theme] .sp-cards{
       };
       const reg = () => ({ name: "登记到工作区清单", fn: (d) => api.register(d) });
       const localInit = () => ({ name: "初始化 SpecRune", fn: (d) => api.initProject(d, developer, platforms.join(",")) });
-      // codex 是唯一只有项目级的宿主，它的装卸入口就在向导（11-09 用户
-      // 裁决，取代项目卡图标）：勾了 codex，init 之后真装——安装器缺失由
-      // 宿主路由自动 npm 拉包，与宿主管理区点「安装」同一链路。
-      // 失败不中断链：项目已 init 成功，登记不该被 codex 单项失败拖死，
-      // 原因走 out 提示（与 init 步骤的展示口径一致）。
-      const codexStep = () => platforms.includes("codex")
-        ? { name: "安装 Codex 适配", fn: (d) => api.host("codex", "install", { dir: d })
-            .then((h) => h.ok
-              ? { ok: true, out: "Codex 项目级适配已装" }
-              : { ok: true, out: `[面板] Codex 适配安装失败：${String(h.err || h.error || `退出码 ${h.exitCode}`).trim().split("\n").filter(Boolean).slice(-1)[0] || ""}` }) }
-        : null;
-      const steps = (init, extra = []) => [init, codexStep(), ...extra].filter(Boolean);
+      // 勾选平台的项目级装配步骤（11-09 用户裁决：项目初始化的宿主选择
+      // 在向导）：逐平台一步，安装器缺失由宿主路由自动 npm 拉包；失败不
+      // 中断链——项目已 init 成功，登记不该被单项失败拖死，原因走 out 提示
+      // （全局互斥被拒也走这里，用户能看到"先去宿主适配区卸载全局"的出路）。
+      const hostStep = (key, label) => ({ name: `安装 ${label} 项目级适配`, fn: (d) => api.host(key, "install", { dir: d, pscope: true })
+        .then((h) => h.ok
+          ? { ok: true, out: `${label} 项目级适配已装` }
+          : { ok: true, out: `[面板] ${label} 项目级适配未装：${String(h.err || h.error || `退出码 ${h.exitCode}`).trim().split("\n").filter(Boolean).slice(-1)[0] || ""}` }) });
+      const hostSteps = () => PLATFORMS
+        .filter((p) => !p.fixed && platforms.includes(p.key))
+        .map((p) => hostStep(p.key, p.label));
+      const steps = (init, extra = []) => [init, ...hostSteps(), ...extra].filter(Boolean);
       const cloneDirOf = () => join(parent, (cloneUrl.replace(/\/$/, "").split("/").pop() || "repo").replace(/\.git$/, ""));
 
       const field = (label, value, setter, placeholder, opts) =>

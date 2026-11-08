@@ -593,8 +593,8 @@ test("卸载默认不强制，勾选才带 --force", () => {
   // 光读 dry 参数不够：runHost 必须真把它拼成 --dry-run，否则「预览」就是
   // 真卸载（11-08 实录：第一次点卸载就把文件删了，再点看到删除 0）。
   assert.match(SRC, /if \(dry\) args\.push\("--dry-run"\);/);
-  assert.match(SRC, /const r = await runHost\(host, verb, dir, false, true\)/);
-  assert.match(SRC, /runHost\(host, verb, dir, url\.searchParams\.get\("force"\) === "1", false\)/);
+  assert.match(SRC, /const r = await runHost\(host, verb, dir, false, true, pscope\)/);
+  assert.match(SRC, /runHost\(host, verb, dir, url\.searchParams\.get\("force"\) === "1", false, pscope\)/);
   assert.match(CLIENT, /askUninstall/);
   assert.match(CLIENT, /dry: true/);
   assert.match(CLIENT, /连改过的文件一起删/);
@@ -641,8 +641,8 @@ test("宿主区 UI：卡片形态，codex 入口在向导，卸载先确认", ()
   // 不得再有 codex 图标按钮。
   assert.doesNotMatch(CLIENT, /askUninstall\("codex", p\.dir\)/);
   assert.doesNotMatch(CLIENT, /actOnHost\("codex", "install", \{ dir: p\.dir \}\)/);
-  assert.match(CLIENT, /const codexStep = \(\) => platforms\.includes\("codex"\)/);
-  assert.match(CLIENT, /api\.host\("codex", "install", \{ dir: d \}\)/);
+  assert.match(CLIENT, /const hostStep = \(key, label\) =>/);
+  assert.match(CLIENT, /api\.host\(key, "install", \{ dir: d, pscope: true \}\)/);
   // 卸载必须先拿 dry-run 计划再弹确认，确认框里才有执行。
   const ask = CLIENT.indexOf("const askUninstall");
   const confirm = CLIENT.indexOf('actOnHost(t.host, "uninstall"');
@@ -811,15 +811,17 @@ test("升级收尾收拢项目技能副本，只在零风险形态动真格", ()
   assert.match(updateBody, /if \(r\.exitCode === 0\) worst = \(await dedupeSkills\(g\.repo\)\) \|\| 0;/);
 });
 
-test("向导平台区与上游对齐：无宿主概念，只留 dsh 展示与 codex 真装", () => {
-  // 上游 init 删光了平台旗标（init_test 禁止帮助出现 --platform/--pi 等），
-  // 全局宿主走各自安装器。向导的 pi/opencode/claude"偏好勾选"不装任何
-  // 东西，是旧契约残留（11-09 清理）。
+test("向导平台区：四平台项目级真装，全局互斥由后端闸", () => {
+  // 上游 init 无平台旗标，但 pi/opencode/claude 支持项目模式——向导勾选
+  // 即项目级装配；全局已装会被后端拒（两处并存重复加载）。
   const plats = CLIENT.slice(CLIENT.indexOf("const PLATFORMS = ["));
   const body = plats.slice(0, plats.indexOf("];"));
-  assert.doesNotMatch(body, /"pi"/);
-  assert.doesNotMatch(body, /"opencode"/);
-  assert.doesNotMatch(body, /"claude"/);
-  assert.match(body, /"codex"/);
+  for (const k of ["pi", "opencode", "claude", "codex"]) assert.match(body, new RegExp(`"${k}"`));
   assert.match(body, /fixed: true/);
+  assert.match(CLIENT, /pscope: true/);
+  // 后端互斥闸：项目级安装前查全局态，已装全局拒绝并给出路。
+  assert.match(SRC, /项目级会重复加载；要项目级请先在「宿主适配」区卸载全局/);
+  // init 后自动对齐版本戳（ScaffoldVersion=0.1.0 是上游有意的初值）。
+  assert.match(SRC, /\["update", "-y", "-f", "--allow-downgrade"\], 120_000/);
+  assert.match(SRC, /body\.versionAligned = u\.exitCode === 0/);
 });

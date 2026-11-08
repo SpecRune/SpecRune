@@ -612,9 +612,11 @@ export function apply(ctx) {
     //
     // dry 必须在这里拼上 --dry-run，且 dry 时**不碰 npm**：确认弹窗写着
     // 「未做任何改动」，卸包会破坏这句话（11-08 实录：预览就把文件删了）。
-    const runHost = async (host, verb, dir, force, dry) => {
+    // projectScope：向导的项目级装配用（pi/opencode/claude 默认全局，但上游
+    // 支持项目模式）；与全局安装二选一，调用方负责先查全局态。
+    const runHost = async (host, verb, dir, force, dry, projectScope) => {
       const spec = HOSTS[host];
-      const args = [verb, ...(spec.scope === "project" ? ["--scope", "project", "--dir", dir] : ["--scope", "global"])];
+      const args = [verb, ...((projectScope || spec.scope === "project") ? ["--scope", "project", "--dir", dir] : ["--scope", "global"])];
       if (force) args.push("--force");
       if (dry) args.push("--dry-run");
       const cwd = dir || process.cwd();
@@ -1163,6 +1165,19 @@ export function apply(ctx) {
             // 输出也是结构化的，面板能拿到「建了什么/跳过了什么」而不是一段文本。
             const r = await run(dir, ["init", "--developer", developer, "--json"]);
             const body = { exitCode: r.exitCode, out: r.out.slice(-4000), err: r.err.slice(-2000) };
+            // init 的 ScaffoldVersion 恒为 0.1.0（上游有意：不伪装实现版本），
+            // 卡头徽标会立刻挂「可升级」。模板是本 CLI 刚落的，这里紧接着跑
+            // 一次 update 对齐版本戳——零文件改动、秒级，用户不必再手点。
+            if (r.exitCode === 0) {
+              try {
+                const u = await run(dir, ["update", "-y", "-f", "--allow-downgrade"], 120_000);
+                body.versionAligned = u.exitCode === 0;
+                if (u.exitCode !== 0) body.err = `${body.err}
+版本对齐失败：${u.err.slice(-300)}`.trim();
+              } catch (e) {
+                body.versionAligned = false;
+              }
+            }
             // 已初始化目录重跑时 CLI 会「保留已有内容」并以非零码收尾——那不是失败，
             // 而是「没覆盖用户文件」。把 skipped 挑出来，面板据此显示中性提示。
             try {
@@ -1314,11 +1329,23 @@ export function apply(ctx) {
             if (spec.scope === "project" && !existsSync(join(dir, ".specrune"))) {
               return reply(res, 400, { error: "不是 SpecRune 项目" });
             }
+            const pscope = url.searchParams.get("pscope") === "1";
+            if (pscope && !rawDir) return reply(res, 400, { error: "项目级安装需要 dir 参数" });
+            // 全局/项目二选一（上游铁律：两处并存会重复加载）：项目级安装前
+            // 查全局态，已装全局直接拒绝并给出路。codex 无全局模式，跳过此查。
+            if (pscope && verb === "install" && host !== "codex") {
+              try {
+                const g = await runExe(dir, await hostExe(host), ["status", "--scope", "global", "--json"], 15_000);
+                let globalOn = false;
+                try { globalOn = !!JSON.parse(g.out).installed; } catch { /* 读不懂按未装 */ }
+                if (globalOn) return reply(res, 400, { error: `${host} 本机已是全局安装，项目级会重复加载；要项目级请先在「宿主适配」区卸载全局` });
+              } catch { /* 安装器缺失走正常拉包链路 */ }
+            }
             if (url.searchParams.get("dry") === "1") {
-              const r = await runHost(host, verb, dir, false, true);
+              const r = await runHost(host, verb, dir, false, true, pscope);
               return reply(res, 200, { dry: true, ...r });
             }
-            const r = await runHost(host, verb, dir, url.searchParams.get("force") === "1", false);
+            const r = await runHost(host, verb, dir, url.searchParams.get("force") === "1", false, pscope);
             // 动作后立刻重查，前端拿到的是新状态而不是自己猜的。
             const fresh = await hostStatus(host, dir);
             return reply(res, r.ok ? 200 : 500, { ...r, status: fresh });
