@@ -332,7 +332,7 @@ func TestValidateWorkflow_RequiredStepReachability(t *testing.T) {
 			text: blankStateBlocks(t, native,
 				"in_progress", "in_progress-inline",
 				"in_progress-implement-inline", "in_progress-check-inline"),
-			wantReported: []string{"2.1", "2.2"},
+			wantReported: []string{"2.1", "2.2", "2.3"},
 		},
 		{
 			name:         "Phase 3 引用被删光",
@@ -365,7 +365,7 @@ func TestValidateWorkflow_RequiredStepReachability(t *testing.T) {
 				"in_progress",
 				strings.Replace(blockBodyOf(t, tdd, "in_progress"), "Steps 2.1-2.3", "Steps 2.1-2.2", 1)),
 			wantSilent: []string{"2.1", "2.2"},
-			wantRefs:   []string{"2.1-2.2", "2.4"},
+			wantRefs:   []string{"2.1-2.2", "2.4", "2.5"},
 		},
 		{
 			// 同一处改动的反面：区间不覆盖 2.2 就必须报。两条合起来才证明
@@ -380,7 +380,7 @@ func TestValidateWorkflow_RequiredStepReachability(t *testing.T) {
 				strings.Replace(blockBodyOf(t, tdd, "in_progress"), "Steps 2.1-2.3", "Steps 2.1-2.1", 1)),
 			wantReported: []string{"2.2"},
 			wantSilent:   []string{"2.1"},
-			wantRefs:     []string{"2.1-2.1", "2.4"},
+			wantRefs:     []string{"2.1-2.1", "2.4", "2.5"},
 		},
 		{
 			// R2 的判据是**内容**不是编号：把建任务命令从 1.0 正文里拿掉，

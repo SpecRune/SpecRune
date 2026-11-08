@@ -271,9 +271,96 @@ func TestReviewSkillSupportsCheckSubagent(t *testing.T) {
 		"For design or judgment calls, report the evidence and stop.",
 		"## Dispatch note",
 		"pass `skills` to `specrune_subagent`",
+		"## Review rounds and the ledger",
+		"review.md",
+		"fresh check",
+		"no new blocker/major",
+		"permitted write is `review.md`",
+		"Candidate: green|red",
+		"final `Verdict`",
+		"specrune task finish",
+		"never declares the task green or finished",
+		"3 review rounds",
+		"does not close findings",
+		"open",
+		"fixed",
+		"verified",
+		"rejected",
+		"deferred",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("specrune-review 缺 check 子代理边界 %q", want)
+		}
+	}
+	for _, stale := range []string{"never declare green after editing files", "The round edited no files"} {
+		if strings.Contains(body, stale) {
+			t.Errorf("specrune-review 仍保留旧的无豁免文案 %q", stale)
+		}
+	}
+}
+
+// TestCheckAgentsCarryReviewLoopContract 锁五宿主 check agent 的账本/轮次边界
+// （req:subagents#check-review-round-boundary）。
+//
+// 技能是权威，agent 模板只加角色边界；但模板若只说「fix what it finds」，
+// 子代理仍会返回一份没有账本的报告，主会话无从判断旧 finding 是否真的被验证。
+func TestCheckAgentsCarryReviewLoopContract(t *testing.T) {
+	sources := []string{
+		"pi/agents/specrune-check.md",
+		"opencode/agents/specrune-check.md",
+		"claude/agents/specrune-check.md",
+		"dsh/agents/specrune-check.md",
+		"codex/agents/specrune-check.toml",
+	}
+	want := []string{
+		"review.md", "fresh check", "open", "fixed",
+		"green", "cannot be a green candidate", "do not dispatch another agent",
+		"only permitted write", "candidate: green|red",
+		"never record the final verdict", "never declare the task green or finished",
+		"never run specrune task finish", "main session owns that call",
+	}
+	check := func(label, body string) {
+		t.Helper()
+		normalize := func(s string) string {
+			return strings.ReplaceAll(normWS(strings.ToLower(s)), "`", "")
+		}
+		for _, needle := range want {
+			if !strings.Contains(normalize(body), normalize(needle)) {
+				t.Errorf("%s 缺 review 轮次契约 %q", label, needle)
+			}
+		}
+		for _, stale := range []string{"do not declare green after editing", "edited files cannot be green"} {
+			if strings.Contains(normalize(body), normalize(stale)) {
+				t.Errorf("%s 仍保留旧的无豁免/弱判绿文案 %q", label, stale)
+			}
+		}
+	}
+	for _, path := range sources {
+		check(path, readPluginFile(t, path))
+	}
+	// 安装副本也锁：只改源不重装时，用户拿到的还是旧的单轮边界。
+	// 与源的逐字节一致由 TestAgentInstallCopiesMatchPluginSources 覆盖。
+	root := filepath.Join("..", "..", "..")
+	for _, path := range []string{
+		".opencode/agents/specrune-check.md",
+		".pi/agents/specrune-check.md",
+		".codex/agents/specrune_check.toml",
+	} {
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+		if err != nil {
+			t.Fatalf("读安装副本 %s 失败: %v", path, err)
+		}
+		check(path, string(raw))
+	}
+	// Codex 默认只报告，不得因新增账本段落就默认放开设编辑门。
+	codex := readPluginFile(t, "codex/agents/specrune-check.toml")
+	for _, must := range []string{
+		"reports by default",
+		"return the ledger content to the parent",
+		"edit no files unless the parent explicitly asks",
+	} {
+		if !strings.Contains(codex, must) {
+			t.Errorf("Codex check 模板缺只报告默认边界 %q", must)
 		}
 	}
 }

@@ -153,7 +153,9 @@ check inline 时命中 `in_progress-check-inline`，全 inline 命中 `in_progre
 
 `planning-inline` 而回退基础块——tdd 的 2.1-2.3 本来由主会话执行，Phase 1 没有
 
-research 派发。两个新块的 2.4 明确不派 `specrune-check` 子代理，主会话自己跑完整 check。
+research 派发。两个 inline 块的 2.4 明确不派 `specrune-check` 子代理，主会话自己跑完整 check；
+
+2.5 的 fix 轮按 `dispatch.implement` 决定，全 inline 时同样由主会话执行。
 
 
 

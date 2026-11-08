@@ -338,10 +338,10 @@ Implement against the specs and the plan, then check the result against both.
 ` + "```" + `
 [workflow-state:in_progress]
 Phase 2 — Execute. Active task: {task}
-Step 2.1 load specrune-before-dev, dispatch specrune-implement; if its context
-lacks something, add it to implement.jsonl and re-dispatch — never paste spec by hand.
-Step 2.2 dispatch specrune-check and fix what it finds.
-When the check passes: specrune task finish (Phase 3).
+Step 2.1 load specrune-before-dev, dispatch specrune-implement; add missing context to implement.jsonl.
+Step 2.2 dispatch a fresh specrune-check; findings go to review.md.
+Step 2.3 dispatch specrune-implement to fix open findings, then repeat 2.2-2.3.
+Green: no new blocker/major, every old finding closed; then specrune task finish (Phase 3).
 Full text: specrune context --mode phase --step N.N
 [/workflow-state:in_progress]
 ` + "```" + `
@@ -350,11 +350,11 @@ Full text: specrune context --mode phase --step N.N
 ` + "```" + `
 [workflow-state:in_progress-inline]
 Phase 2 — Execute (inline mode). Active task: {task}
-Load the specrune-before-dev skill, then do steps 2.1 and 2.2 yourself in this
-session — no sub-agents. Inline mode reads spec files directly rather than from
-implement.jsonl / check.jsonl; run the project's lint and tests as the check pass.
-When it passes, run specrune task finish to enter Phase 3.
-Full text of any step: specrune context --mode phase --step N.N
+Load specrune-before-dev; do steps 2.1-2.3 yourself in this session — no sub-agents.
+2.1 implement. 2.2 review fresh against check.jsonl; write review.md. 2.3 fix open
+findings yourself, then repeat 2.2-2.3. Inline reads spec files directly; lint and
+tests are the check pass. Green: no new blocker/major, every old finding closed;
+then: specrune task finish. Full text: specrune context --mode phase --step N.N
 [/workflow-state:in_progress-inline]
 ` + "```" + `
 
@@ -362,10 +362,10 @@ Full text of any step: specrune context --mode phase --step N.N
 ` + "```" + `
 [workflow-state:in_progress-implement-inline]
 Phase 2 — Execute (implement inline). Active task: {task}
-Step 2.1 — load specrune-before-dev and implement in this session, reading spec
-files directly; keep implement.jsonl curated for the check sub-agent.
-Step 2.2 dispatch specrune-check and fix what it finds.
-When the check passes: specrune task finish (Phase 3).
+Step 2.1 — load specrune-before-dev and implement in this session; keep implement.jsonl curated.
+Step 2.2 dispatch a fresh specrune-check; findings go to review.md.
+Step 2.3 fix open findings yourself, then repeat 2.2-2.3.
+Green: no new blocker/major, every old finding closed; then specrune task finish.
 Full text: specrune context --mode phase --step N.N
 [/workflow-state:in_progress-implement-inline]
 ` + "```" + `
@@ -374,10 +374,10 @@ Full text: specrune context --mode phase --step N.N
 ` + "```" + `
 [workflow-state:in_progress-check-inline]
 Phase 2 — Execute (check inline). Active task: {task}
-Step 2.1 load specrune-before-dev, dispatch specrune-implement; add missing
-context to implement.jsonl and re-dispatch.
-Step 2.2 — run the check pass yourself against check.jsonl: project lint and
-tests replace the specrune-check sub-agent. Then: specrune task finish (Phase 3).
+Step 2.1 load specrune-before-dev, dispatch specrune-implement; add missing context to implement.jsonl.
+Step 2.2 — run a fresh check pass yourself against check.jsonl; write review.md.
+No specrune-check sub-agent. Step 2.3 dispatch specrune-implement to fix, then repeat 2.2-2.3.
+Green: no new blocker/major, every old finding closed; then: specrune task finish.
 Full text: specrune context --mode phase --step N.N
 [/workflow-state:in_progress-check-inline]
 ` + "```" + `
@@ -559,16 +559,50 @@ missing something it needs, add it to ` + "`implement.jsonl`" + ` and re-dispatc
 paste the spec into the prompt by hand, because the next dispatch will not have
 it.
 
-#### 2.2 Quality check ` + "`[required · repeatable]`" + `
+#### 2.2 Review — fresh check ` + "`[required · repeatable]`" + `
 
-Dispatch the check sub-agent. It compares the working tree against the specs and
-fixes what it finds rather than only reporting it.
+Dispatch a **fresh** check sub-agent for every round. Each round reads the task
+artifacts, ` + "`check.jsonl`" + `, and ` + "`review.md`" + ` when it exists — never rely on the
+previous round's memory.
 
-The check pass reads ` + "`check.jsonl`" + `, which is a different list from
-` + "`implement.jsonl`" + ` on purpose: implementation needs conventions, verification needs
-the contracts those conventions are supposed to satisfy.
+Findings go to ` + "`review.md`" + ` in the task directory: the check agent creates it, or
+returns the ledger content when its role cannot write. Record each finding with
+an id, severity (` + "`blocker`" + ` / ` + "`major`" + ` / ` + "`minor`" + ` / ` + "`nit`" + `), ` + "`file:line`" + `,
+evidence and status (` + "`open`" + ` / ` + "`fixed`" + ` / ` + "`verified`" + ` / ` + "`rejected`" + ` / ` + "`deferred`" + `).
+The ledger is append-only; a finding's current status is its last event.
 
-#### 2.3 Rollback ` + "`[on demand]`" + `
+Each round verifies every open or fixed finding from earlier rounds before it
+looks for new ones. A finding must trace to an acceptance criterion, a spec in
+` + "`check.jsonl`" + `, or the review checklist; otherwise it is at most a nit. Do not
+invent new standards between rounds.
+
+A round that edited code, specs, task artifacts, or templates cannot be green:
+if it fixed a mechanical or local issue, its verdict stays red and the next
+fresh round verifies the fix. Writing ` + "`review.md`" + ` is the only permitted
+write and does not make the round red. Green requires **no new blocker/major**
+and every finding terminal (` + "`verified`" + ` / ` + "`rejected`" + ` / ` + "`deferred`" + `); ` + "`open`" + ` and
+` + "`fixed`" + ` are still unfinished. Minor/nit may be deferred with a reason;
+rejecting or deferring a blocker/major needs the user's agreement.
+
+The check agent records ` + "`Candidate: green|red`" + ` for the round; the main session
+confirms it and records the final ` + "`Verdict: green|red`" + ` in ` + "`review.md`" + `.
+
+The main session stops at 3 review rounds by default. If round 3 is still red,
+it hands the ledger to the user instead of opening another round.
+
+#### 2.3 Fix findings and re-review ` + "`[required · repeatable]`" + `
+
+Dispatch the implement sub-agent to fix the open findings; when
+` + "`dispatch.implement`" + ` is ` + "`inline`" + `, fix them in this session instead. The fixer
+reads ` + "`review.md`" + `, fixes each open finding, and appends a fix record under it.
+It does not close findings — only the next fresh check can mark them ` + "`verified`" + `.
+
+Then return to 2.2 with a new check dispatch. Default cap: **3 review rounds**.
+If round 3 is still red, stop and hand the ledger to the user: extend the budget
+explicitly, accept or defer the remainder, or split a follow-up task. The cap is
+a circuit breaker, not a permanent ban.
+
+#### 2.4 Rollback ` + "`[on demand]`" + `
 
 If an approach turns out to be wrong, discard the changes and re-plan. Do not
 layer a correction on top of a wrong shape — the result reads as intentional.
