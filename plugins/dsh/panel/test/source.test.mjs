@@ -636,7 +636,7 @@ test("宿主区 UI：卡片形态，codex 在项目卡，卸载先确认", () =>
   // 小卡复用 .sp-card 本体，不自造一套底与描边。
   assert.match(CLIENT, /className: "sp-card sp-hostcard"/);
   // dsh 不进列表，只列可管理的。
-  assert.match(CLIENT, /const rows = hosts\.filter\(\(x\) => x\.manageable\)/);
+  assert.match(CLIENT, /const rows = hosts\.filter\(\(x\) => x\.manageable && !x\.dir\)/);
   // codex 入口在卡头，标注仅项目级。
   assert.match(CLIENT, /x\.host === "codex" && x\.dir === p\.dir/);
   assert.match(CLIENT, /Codex 适配（仅项目级）/);

@@ -3347,7 +3347,9 @@ body[data-ds-dark-theme] .sp-cards{
         // 形态跟项目卡一致——外层一张卡、可展开可收起，里面每个宿主一张小卡。
         // dsh 不再列：能打开面板本身就证明它在，列出来只是噪声。
         hosts && (() => {
-          const rows = hosts.filter((x) => x.manageable);
+          // 只列全局宿主：codex 是项目级（行带 dir），入口在项目卡——混进
+          // 格子的话安装按钮不带 dir，后端直接 400「需要 dir 参数」。
+          const rows = hosts.filter((x) => x.manageable && !x.dir);
           if (!rows.length) return null;
           const nInstalled = rows.filter((r) => r.installed).length;
           return h("div", { className: "sp-cards", style: { marginTop: 10 } },
