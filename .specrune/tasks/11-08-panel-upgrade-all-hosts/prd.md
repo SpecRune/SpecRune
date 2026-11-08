@@ -1,18 +1,27 @@
-# 面板升级覆盖项目内所有宿主
+# 面板拆开「宿主管理」与「项目升级」两件事
 
 ## Goal
 
-面板的升级动作目前只跑 `specrune update`，它管 `.specrune/` 与 `.agents/skills/`；
-项目里若同时装着 `.pi/` / `.opencode/` / `.claude/` / `.codex/` 的插件文件，升级
-**一个都不碰**，那些宿主的旧副本原样留着，只能靠用户自己去敲 `doctor` 看告警。
+面板现在把两件独立的事混在一起：
 
-本任务让升级一次覆盖全部：先跑 `update`，再对检测到的每个宿主批量执行项目级
-`install --force`，一次点击把整个项目的宿主适配升到当前 CLI 版本。
+- **装宿主**：藏在「添加项目」向导里，勾选平台后由 init 顺带跑安装器；已初始化的
+  项目再也看不到平台区，无从安装或卸载。
+- **升级项目**：只跑 `update`，但项目里 `.pi/` `.opencode/` `.claude/` `.codex/`
+  的旧副本一个都不碰。
+
+本任务把它们拆开：
+
+1. **宿主管理**（新增）：面板上显示其他平台宿主的全局安装状态，可逐个安装/卸载。
+   dsh 是面板自己的宿主，只显示状态、不给操作。
+2. **项目升级**（收窄）：只升项目自己的文件，不再探测、不再重装宿主。
+3. **添加/新建项目**：只做 init 初始化，平台勾选仍可自由选，但勾选不再触发安装。
 
 ## Decompose verdict
 
-单任务。改动集中在 update 路由与升级弹层，链路是同一条，拆开会让「先 update
-后宿主」的顺序失去意义。
+单任务，`decompose_reason`：验收 8 条超阈值，但两块功能共享同一套宿主表与探测函数
+（11-08 已写的 `UPGRADE_HOSTS` / `detectHosts` 直接改造成宿主管理区的地基，升级侧
+只是删掉调用），拆成子任务会让同一份表被两处各改一遍、还要跨任务对齐。三块改动
+（宿主管理区、init 收窄、升级收窄）在同一组文件里，一次改完才自洽。
 
 ## Confirmed Facts
 
@@ -20,66 +29,78 @@
 
 | # | 事实 | 位置 |
 |---|---|---|
-| 1 | 升级只跑 `update -y -f --allow-downgrade`，不含任何宿主安装器 | index.js:888 |
-| 2 | 五个宿主目录都有已装检测 `PLATFORM_DIRS`（pi/opencode/claude/codex/dsh） | index.js:110-117 |
-| 3 | 但平台区是 `!inspect.hasSpecrune && platformRow`——项目一已初始化就整块不渲染 | client.js:2219 |
-| 4 | 所以已初始化项目的宿主状态**完全看不见**，检测白做 | 同上 |
-| 5 | 安装器有 `--force`：覆盖已修改文件 + 忽略另一 scope 的检测 | installer-core.mjs:293 |
-| 6 | pi/opencode/claude 两者 scope 都支持，`--dir` 指定项目根 | 各 install.mjs 用法行 |
-| 7 | codex 只有 project（`actualScope` 恒纠正为 project） | codex install.mjs:533-535 |
-| 8 | dsh 只有 global，且 `allowDir: false`（不认 `--dir`） | dsh install.mjs:891-893 |
-| 9 | init 路由已有批量安装范式：`PROJECT_HOST_INSTALLERS` + `resolveExecutable` + 逐行 ✓/✗，单项失败不中断 | index.js:980-1010 |
-| 10 | `--force` 只忽略另一 scope 的**检测**，不卸载它——两处会并存，安装器给 forceWarning | installer-core.mjs:1002-1008 |
-| 11 | `status --json` 返回 `installed` 与 `otherScope`，但需先指定 scope | installer-core.mjs:1252-1273 |
-| 12 | `update` 每次建全量备份 `.backup-<ts>/` | lifecycle.go `CreateBackup` |
-| 13 | 上游已把迁移设为默认，面板**不再传** `--migrate`；传了反而错 | index.js:785、888 |
-| 14 | `init` 是项目级一次性动作，建 `.specrune/`；宿主与它无关，无需按宿主重复 init | scaffold.go `InitProject` |
-| 15 | 反过来宿主 project scope **依赖** `.specrune/` 已存在：安装器前置检查直接打回（`defaultRequireProject`），CLI 侧同样 fail-closed | installer-core.mjs:467-476、skillsinstall.go:432-437 |
-| 16 | 升级按钮只在 `hasSpecrune` 的项目上出现，未初始化项目到不了这里——面板无需补判项目状态，也无需补 init | client.js 项目卡过滤 |
+| 1 | 五个安装器都支持 `--scope global`，pi/opencode/claude 默认就是 global | 各 install.mjs 用法行 |
+| 2 | codex 没有全局安装，`actualScope` 恒纠正为 project | codex install.mjs:533-535 |
+| 3 | dsh 只有 global，且 `allowDir: false` | dsh install.mjs:891-893 |
+| 4 | global 装落在用户主目录（`~/.claude/` 等），项目目录里什么都不留 | 各 install.mjs `--scope` 说明 |
+| 5 | 安装器有 `status --json`，返回 `installed`/`scope`/`files`，两种 scope 都能查 | installer-core.mjs:1252-1273 |
+| 6 | 卸载默认保守：内容被改过的文件保留，`--force` 才删；技能随之 `skills remove` | installer-core.mjs:1148-1160、`runSkills` |
+| 7 | init 路由现在按 `platforms` 参数顺带跑安装器（项目级） | index.js:1056-1085 |
+| 8 | 向导三个 tab 都把 `platforms.join(",")` 拼进 initProject | client.js:2106、2164、2171 |
+| 9 | 平台区只在 `!inspect.hasSpecrune` 时渲染，已初始化项目完全看不到 | client.js:2219 |
+| 10 | `update` 必然更新技能（`MergeProjectSkillHashes`），没有跳过旗标 | lifecycle.go:253、540 |
+| 11 | 项目卡按 `hasSpecrune` 过滤，只有已初始化项目才出现 | client.js specProjects |
+| 12 | 页面头部只有「跟随 / 添加项目」，全局区没有现成挂点 | client.js:3066-3075 |
+| 13 | `init` 是项目级一次性动作，建 `.specrune/`；与装哪个宿主无关 | scaffold.go `InitProject` |
+| 14 | 全局 `status --json` 在没有项目目录时照常返回（实测），`files` 列已装文件、未装为空——宿主状态与卸载清单都不依赖项目上下文 | 2026-11-08 实测 |
 
 ## Requirements
 
-- **R1 检测面**：升级前探测每个宿主**任一 scope** 是否已装。项目目录存在即已装；
-  目录不在时再查 `status --json` 的 global 侧（事实 11），命中则一并升级。不能只看
-  项目目录——global 装的宿主项目里本来就没有目录（事实 10）。
-  实测（2026-11-08）：`status --json` 两种 scope 都能跑，`installed` 如实反映状态，
-  项目目录不存在时也照常返回 `false` 而不是报错。
-- **R2 顺序**：先 `update`，成功后再逐个宿主。`update` 失败则不跑宿主。
-- **R3 强制覆盖**：宿主一律带 `--force`（事实 5），与 `update -f` 同语义。
-- **R4 scope 按宿主能力选**：codex 传 `--scope project --dir <项目根>`（它只认 project）；
-  dsh 传 `--scope global` 且**不带** `--dir`（`allowDir: false`，带了直接 usagef）；
-  其余三个传 `--scope project --dir <项目根>`。不靠安装器自己纠正——dsh 纠正时虽然
-  能跑，但白多一条告警噪音（事实 7、8）。
-- **R5 单项失败不中断**：沿用 init 的逐行 ✓/✗，全部跑完再汇总；有失败时整体状态是
-  失败，日志里能看到是哪个宿主、什么原因（事实 9）。
-- **R6 可观测**：宿主阶段的行实时进升级日志（已有流式通道），预览弹层在执行前说明
-  「本次还会重装 N 个已检测到的宿主」。
-- **R7 无检测命中**：只跑 `update`，行为与现在完全一致。
-- **R8 不补 init、不补项目状态判断**：`.specrune/` 由 init 一次性建立，与宿主无关；
-  升级入口只在已初始化项目上出现，安装器自己也会拦未初始化目录（事实 14-16）。
+- **R1 宿主管理区**：面板新增一块，列出 pi / opencode / claude 三个宿主的全局安装
+  状态（已装 / 未装），各自可安装、可卸载。状态走 `status --scope global --json`。
+- **R2 codex 单列**：codex 只能项目级，入口放项目卡上并注明「仅项目级」，不混进
+  全局区。装/卸针对该项目目录。
+- **R3 dsh 只显示**：dsh 的状态可以显示，但不给安装/卸载按钮。
+- **R4 卸载确认**：卸载前先用 `uninstall --dry-run` 出计划，弹层列出会删哪些、
+  保留哪些，用户看过再确认。
+- **R5 卸载默认不强制**：默认 `uninstall`（改过的文件保留并告警），弹层给
+  「连改过的文件一起删」勾选，勾了才带 `--force`。与升级的 `-f` 语义不同：
+  卸载是删除且没有备份，升级是覆盖但有 `.backup-<ts>/` 兜底——所以升级一律
+  `-f` 不提供选项，卸载默认保守。
+- **R6 安装/卸载单项失败不中断**：逐行 ✓/✗，失败原因可见。
+- **R7 添加/新建项目只做 init**：`platforms` 参数保留但不再触发安装；向导里的平台
+  勾选保留，仅作为记录。
+- **R8 项目升级收窄**：只跑 `update`，删掉 11-08 刚加的宿主探测与批量重装。
+  执行旗标保持 `-y -f --allow-downgrade`，不提供选项——每次 update 都有
+  `.backup-<ts>/` 全量备份，`-n` 会让冲突文件每轮重生成 `.new`、提示反复（11-07 实测）。
+- **R9 升级范围说明**：升级仍是 `update` 的既定范围（`.specrune/` + `.agents/skills/`），
+  技能跟着项目走，不另拆。
 
 ## Acceptance Criteria
 
-- [ ] 已初始化项目升级时，检测到的宿主全部被执行，各带 `--force`
-- [ ] codex 传 `--scope project`，dsh 传 `--scope global` 且不带 `--dir`
-- [ ] `update` 失败时一个宿主都不跑
-- [ ] 无宿主命中时命令序列与改动前逐字一致
-- [ ] 某宿主安装器未装（`resolveExecutable` 抛）只记该行 ✗，其余宿主照常跑完
-- [ ] 宿主阶段每行进日志，弹层可看到 ✓/✗ 与原因
-- [ ] 断言钉住：`--force` 必带、dsh 不带 `--dir`、宿主阶段在 `update` 之后
+- [ ] 面板上有宿主管理区，显示 pi/opencode/claude 的全局状态，可安装、可卸载
+- [ ] codex 入口在项目卡上并标注「仅项目级」，针对该项目目录
+- [ ] dsh 显示状态但无操作按钮
+- [ ] 卸载先 `--dry-run` 出计划再确认；默认不带 `--force`，勾选后才带
+- [ ] 升级执行仍是 `-y -f --allow-downgrade`，不提供选项
+- [ ] 向导勾选平台后，init 不再触发安装器（命令只剩 `init --developer N --json`）
+- [ ] 升级只跑 `update`，不再探测或重装宿主
+- [ ] 安装器缺失时该行显示 ✗ 与原因，其余宿主照常
+- [ ] 断言钉住：init 不含安装器调用、升级不含宿主阶段、dsh 无按钮
 
 ## Deliverables
 
-- `plugins/dsh/panel/lib/index.js`：宿主探测 + 批量升级段，接在 update 成功之后
-- `plugins/dsh/panel/lib/client.js`：预览弹层的宿主数量说明
+- `plugins/dsh/panel/lib/index.js`：宿主状态/安装/卸载路由；init 去掉安装器段；升级去掉宿主段
+- `plugins/dsh/panel/lib/client.js`：宿主管理区、codex 项目卡入口、卸载确认
 - `plugins/dsh/panel/test/source.test.mjs`：上述断言
 
 ## Out of Scope
 
-- 全局 scope 的 dsh 重装是否要 `--home`/`--profile` 透传（先用默认值）
-- 两处并存后的自动清理（事实 10，只提示不删）
-- 安装器本身任何改动
+- 技能的 scope 切换（`specrune skills migrate`），面板暂不提供
+- 旧代 CLI 兼容
+- 全局安装的机器级路径覆盖（`--home` / `--profile`），走安装器默认值
+
+## 反目标
+
+以下任一成立即算这次交付失败，哪怕功能能跑：
+
+- 向导勾选平台后 init 仍然顺带装宿主——两件事还是黏在一起
+- 升级里残留宿主探测或重装——用户以为「升级只升项目」，结果宿主的文件被重写
+- 卸载不给确认、或默认就带 `--force`——改过的文件被静默删掉
+- dsh 出现安装/卸载按钮——它是面板自己的宿主，卸了面板跟着坏
+- codex 被塞进全局区——它的入口指向某个项目，混进去用户不知道装哪
+- 宿主状态是缓存的旧值——装完/卸完必须重查，不能靠一次加载
 
 ## Open Questions
 
-（无——用户已定：一次点击批量、一律 `-f` 强制覆盖）
+（无）
