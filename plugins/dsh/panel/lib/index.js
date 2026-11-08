@@ -126,24 +126,21 @@ const PROJECT_HOST_INSTALLERS = {
   codex: true,
 };
 
-// 升级时要一起重装的宿主（11-08）。与上面的 init 表刻意分开：
-//   - dsh 进这张表——它的适配是机器级，但同样会随版本老化；
-//   - 每个宿主的 scope 能力不同，写死在表里而不是让安装器自己纠正：
-//     dsh 只有 global 且 allowDir=false（传 --dir 直接 usagef），codex 只有
-//     project。按能力传参，少一条「已按 global 安装」的纠正噪音。
-// dirs 是该项目内出现即视为已装的目录；args 只拼本次动作特有的部分，
-// `install --force` 由调用方统一加；probeScope 是探测「另一侧是否已装」时该
-// 查的 scope——codex 没有 global，对它传 global 会被纠正成 project 而永远查
-// 不到；dsh 反过来只有 global。
-const UPGRADE_HOSTS = {
-  pi: { dirs: [".pi"], probeScope: "global", args: (dir) => ["--scope", "project", "--dir", dir] },
-  opencode: { dirs: [".opencode"], probeScope: "global", args: (dir) => ["--scope", "project", "--dir", dir] },
-  claude: { dirs: [".claude"], probeScope: "global", args: (dir) => ["--scope", "project", "--dir", dir] },
-  codex: { dirs: [".codex"], probeScope: "project", args: (dir) => ["--scope", "project", "--dir", dir] },
-  // .agents 是项目级技能根，也可能被非 dsh 宿主用；这里按 dsh 处理即可——
-  // 重装 dsh 适配顺带刷新它，重复执行幂等。
-  dsh: { dirs: [".agents"], probeScope: "global", args: () => ["--scope", "global"] },
+// 面板上可管理的宿主（11-08）。与上面的 init 表刻意分开——init 只建核心，
+// 不再按勾选装宿主。
+//   - scope 写死而不是让安装器纠正：codex 只有 project（纠正会白多一条告警），
+//     dsh 只有 global 且 allowDir=false（传 --dir 直接 usagef）；
+//   - manageable=false 的只显示状态：dsh 是面板自己的宿主，卸了面板跟着坏；
+//   - scope=project 的宿主（codex）入口挂项目卡，其余挂全局区。
+const HOSTS = {
+  pi: { scope: "global", manageable: true },
+  opencode: { scope: "global", manageable: true },
+  claude: { scope: "global", manageable: true },
+  codex: { scope: "project", manageable: true },
+  dsh: { scope: "global", manageable: false },
 };
+// 全局区列这三个；codex 走项目卡，dsh 只显示。
+const GLOBAL_HOSTS = ["pi", "opencode", "claude"];
 
 // 分支命名规范（10-20 用户裁决）：派生新分支必须是 `<type>/<slug>`。
 // 为什么管在这里而不是只在前端：前端归一只是引导，直接调 HTTP 能绕过；
@@ -522,55 +519,45 @@ export function apply(ctx) {
       return runExe(cwd, exe, args, timeoutMs, logFile);
     };
 
-    // 升级后的宿主重装（11-08）：探测该项目装过哪些宿主，逐个强制重装到当前
-    // 版本。update 只管 .specrune/ 与技能，各宿主目录是安装器的地盘，它一个
-    // 都不碰——不在这里补，旧副本就会一直留着（`doctor` 只告警不删）。
+    // ── 宿主管理（11-08 拆分）──
+    // 装宿主与升项目是两件事：宿主是机器级的（codex 除外），装完对所有项目
+    // 生效；项目升级只升项目自己的文件。此前装宿主被塞在 init 里，已初始化
+    // 的项目再也碰不到，所以单独做一块。
     //
-    // 探测分两段：项目里有对应目录即已装；目录不在再查 global 侧——全局装的
-    // 宿主项目里本来就没有目录，只看目录会整片漏掉。status --json 的 installed
-    // 是权威值，失败当未装（宁缺勿错装）。
-    //
-    // 返回整体退出码：有任一宿主失败即非零，宿主阶段的行全写进升级日志，
-    // 用户能看见是哪个、为什么。单项失败不中断，其余照常跑完。
-    // detectHosts 探测该项目装过哪些宿主。单独抽出来给 update-check 复用：
-    // 预览要提前说清会重装几个。
-    const detectHosts = async (repo) => {
-      const installed = [];
-      for (const [host, spec] of Object.entries(UPGRADE_HOSTS)) {
-        if (spec.dirs.some((d) => existsSync(join(repo, d)))) { installed.push(host); continue; }
-        try {
-          const exe = await subprocess.resolveExecutable(`specrune-${host}`);
-          // --dir 只对 project scope 有意义；dsh 的 probeScope 恒为 global 且
-          // allowDir=false，带了直接 usagef。
-          const probeArgs = spec.probeScope === "project"
-            ? ["status", "--scope", "project", "--dir", repo, "--json"]
-            : ["status", "--scope", "global", "--json"];
-          const st = await runExe(repo, exe, probeArgs, 15_000);
-          if (st.exitCode === 0 && JSON.parse(st.out).installed) installed.push(host);
-        } catch {
-          /* 安装器没装或状态读不出：按未装处理 */
-        }
+    // 解析安装器：Windows 上是 .cmd shim，resolveExecutable 走 PATHEXT 未必
+    // 命中，显式带后缀更稳；非 Windows 给裸名。
+    const hostExe = (host) =>
+      subprocess.resolveExecutable(process.platform === "win32" ? `specrune-${host}.cmd` : `specrune-${host}`);
+
+    // 查一个宿主的安装状态。dir 只在 codex（project scope）时有意义。
+    // 安装器没装或输出读不懂都算未装——面板上显示「未装」比显示错误更有用。
+    const hostStatus = async (host, dir) => {
+      const spec = HOSTS[host];
+      const scopeArgs = spec.scope === "project" ? ["--scope", "project", "--dir", dir] : ["--scope", "global"];
+      try {
+        const exe = await hostExe(host);
+        const r = await runExe(dir || process.cwd(), exe, ["status", ...scopeArgs, "--json"], 15_000);
+        if (r.exitCode !== 0) return { host, installed: false };
+        const j = JSON.parse(r.out);
+        return { host, installed: !!j.installed, files: j.files || [] };
+      } catch (e) {
+        return { host, installed: false, error: String(e?.message || e).slice(0, 200) };
       }
-      return installed;
     };
 
-    const upgradeHosts = async (repo, logFile) => {
-      const installed = await detectHosts(repo);
-      if (!installed.length) return 0;
-      appendFileSync(logFile, `\n[面板] 重装 ${installed.length} 个已装宿主的适配：${installed.join(", ")}\n`);
-      let failed = 0;
-      for (const host of installed) {
-        try {
-          const exe = await subprocess.resolveExecutable(`specrune-${host}`);
-          const r = await runExe(repo, exe, ["install", ...UPGRADE_HOSTS[host].args(repo), "--force"], 180_000, logFile);
-          appendFileSync(logFile, `${r.exitCode === 0 ? "✓" : "✗"} ${host}\n`);
-          if (r.exitCode !== 0) failed += 1;
-        } catch (e) {
-          appendFileSync(logFile, `✗ ${host}：${String(e?.message || e).slice(0, 200)}\n`);
-          failed += 1;
-        }
+    // 跑一次宿主动作（install / uninstall），返回 {host, ok, exitCode, out, err}。
+    // 单项失败由调用方记录，不抛。
+    const runHost = async (host, verb, dir, force) => {
+      const spec = HOSTS[host];
+      const args = [verb, ...(spec.scope === "project" ? ["--scope", "project", "--dir", dir] : ["--scope", "global"])];
+      if (force) args.push("--force");
+      try {
+        const exe = await hostExe(host);
+        const r = await runExe(dir || process.cwd(), exe, args, 180_000);
+        return { host, ok: r.exitCode === 0, exitCode: r.exitCode, out: r.out.slice(-2000), err: r.err.slice(-500) };
+      } catch (e) {
+        return { host, ok: false, exitCode: -1, out: "", err: String(e?.message || e).slice(0, 200) };
       }
-      return failed ? 1 : 0;
     };
     // runGit 执行一次 git。
     const runGit = async (cwd, ...args) => {
@@ -752,6 +739,11 @@ export function apply(ctx) {
         }
         const route = `${req.method} ${url.pathname}`;
         try {
+          // 其余路由都依赖 repo；缺 repo 统一 400（面板负责引导填写）。
+          // 宿主管理两条除外：全局宿主与当前项目无关，没项目也得能查能装。
+          const isHostRoute = url.pathname === "/specrune/hosts" || url.pathname === "/specrune/host";
+          const repo = isHostRoute ? "" : repoOf(url);
+          if (!isHostRoute && !repo) return reply(res, 400, { error: "缺 repo：在面板顶部填写仓库路径" });
           if (route === "GET /specrune/version") {
             // 版本面：CLI 构建戳 + 面板包版本。CLI 不可用时 cli 留 null，前端
             // 降级显示面板版本——标题徽标永远不空白（版本是「我在跑哪一版」的
@@ -886,10 +878,7 @@ export function apply(ctx) {
               // 形态点完重查还是同一结果，标出来让前端照实说「点完状态不变」，
               // 而不是让徽标永远挂着不给解释。
               const stampPinned = /版本戳保持 \S+ 不变/.test(out);
-              // 会一起重装的宿主数量，进预览：用户在确认前就该知道这一下会动
-              // 哪些宿主的文件。探测失败不算错，空数组即「只升核心」。
-              const hosts = await detectHosts(g.repo).catch(() => []);
-              const common = { detail: out, hosts, ...(stampPinned ? { stampPinned: true } : {}) };
+              const common = { detail: out, ...(stampPinned ? { stampPinned: true } : {}) };
               if (up) return reply(res, 200, { status: "upgradable", summary: `${up[1]} → ${up[2]}`, ...common });
               if (dl) return reply(res, 200, { status: "downgrade", summary: `${dl[1]} → ${dl[2]}`, ...common });
               // 「已经是最新的」只在所有桶为空时打印（356-366）。版本相等但文件
@@ -959,12 +948,9 @@ export function apply(ctx) {
             // 冲突一律 -f 覆盖：每次升级都有全量备份（.backup-<ts>/），旧内容
             // 可回捞；-n 每轮都重生成 .new、冲突永不消、提示反复，已实测。
             run(g.repo, ["update", "-y", "-f", "--allow-downgrade"], 300_000, logFile)
-              .then(async (r) => {
+              .then((r) => {
                 const e = updateRuns.get(runId);
-                if (!e) return;
-                // update 失败就不碰宿主：半升级比不升更难收拾。
-                if (r.exitCode !== 0) { e.exitCode = r.exitCode; return; }
-                e.exitCode = await upgradeHosts(g.repo, logFile);
+                if (e) e.exitCode = r.exitCode;
               })
               .catch((err) => {
                 const e = updateRuns.get(runId);
@@ -1021,14 +1007,10 @@ export function apply(ctx) {
             const developer = (url.searchParams.get("developer") || "").trim();
             if (!rawDir || !developer) return reply(res, 400, { error: "缺 dir 或 developer" });
             const dir = resolve(rawDir);
-            // 平台旗标时代结束（PR #85 拆分）：init 收到 --dsh/--pi 等任何平台
-            // 旗标都直接报错。项目级核心由 init 建；勾选的其他宿主走各平台
-            // 安装器的**项目级**形态（`specrune-<host> install --scope project
-            // --dir <根>`，四平台全支持，codex 只有项目级）。npx 拉包有网络
-            // 成本，逐个装、单项失败不拖垮其余；DSH 不在其中——DSH 的适配
-            // 是机器级（中立目录，本面板即证明已装）。
-            //
-            // `dsh` 单列剔除而不是报未知平台：改动前的客户端默认勾 dsh 且恒传
+            // init 只建核心，不装任何宿主（11-08 拆分）：装宿主是独立操作，
+            // 在面板的宿主管理区做，init 只管 `.specrune/`。`platforms` 参数
+            // 保留下来只为校验拼错的平台名——勾选本身不再触发安装器。
+            // `dsh` 单列剔除而不是报未知平台：旧客户端默认勾 dsh 且恒传
             // platforms=dsh，宿主侧热更新而页面还挂着旧副本时会直接 400。
             const wanted = (url.searchParams.get("platforms") || "")
               .split(",").map((s) => s.trim()).filter((p) => p && p !== "dsh");
@@ -1048,40 +1030,6 @@ export function apply(ctx) {
               body.ok = true;
             } catch {
               body.ok = r.exitCode === 0;
-            }
-            // 其他宿主的项目级装配（11-05 三修：弃 npx）。上游主形态是全局
-            // 安装（README：npm i -g specrune-<host> && … install），npx 不受
-            // 支持——安装器会把解析到的 CLI 绝对路径写进扩展文件，npx 的
-            // 临时路径退出即清，项目里留死路径（install.mjs 的注入逻辑）。
-            // 面板只调**已全局安装**的安装器（specrune-<host> 命令，路径稳定）；
-            // 未装就如实提示安装命令，不代跑 npx。核心已成功，单项失败只
-            // 记录不抛——前端逐行展示 ✓/✗。
-            if (wanted.length) {
-              body.hosts = [];
-              for (const host of wanted) {
-                try {
-                  // Windows 上安装器是 .cmd shim，resolveExecutable 走 PATHEXT
-                  // 未必命中，显式带后缀更稳；非 Windows 给裸名。
-                  const cmd = process.platform === "win32" ? `specrune-${host}.cmd` : `specrune-${host}`;
-                  const exe = await subprocess.resolveExecutable(cmd);
-                  const ir = await runExe(dir, exe,
-                    ["install", "--scope", "project", "--dir", dir],
-                    120_000);
-                  body.hosts.push({
-                    host,
-                    exitCode: ir.exitCode,
-                    out: ir.out.slice(-1500),
-                    err: ir.err.slice(-500),
-                  });
-                } catch (e) {
-                  body.hosts.push({
-                    host,
-                    exitCode: -1,
-                    out: "",
-                    err: `安装器不可用（${String(e?.message || e).slice(0, 120)}）——先全局安装：npm i -g specrune-${host}`,
-                  });
-                }
-              }
             }
             return reply(res, 200, body);
           }
@@ -1174,9 +1122,45 @@ export function apply(ctx) {
               return reply(res, 500, { error: `移除失败：${e?.message || e}` });
             }
           }
-          // 三条路由都依赖 repo；缺 repo 统一 400（面板负责引导填写）。
-          const repo = repoOf(url);
-          if (!repo) return reply(res, 400, { error: "缺 repo：在面板顶部填写仓库路径" });
+          // ── 宿主管理（11-08 拆分）──
+          // 排在 repo 守卫之前：全局宿主的安装状态与当前项目无关，没有项目时
+          // 也得能查、能装。codex 自带 dir 参数，不用 repo。
+          // 状态路由：全局三个 + dsh（只显示）+ 指定项目的 codex。
+          // 一次返回全部，前端不必逐个请求；安装器缺失的项带 error，照样列出。
+          if (route === "GET /specrune/hosts") {
+            const rawDir = (url.searchParams.get("dir") || "").trim();
+            const dir = rawDir ? resolve(rawDir) : "";
+            const rows = await Promise.all([
+              ...GLOBAL_HOSTS.map((h) => hostStatus(h, "")),
+              hostStatus("dsh", ""),
+              ...(dir ? [hostStatus("codex", dir)] : []),
+            ]);
+            return reply(res, 200, { hosts: rows.map((r) => ({ ...r, scope: HOSTS[r.host].scope, manageable: HOSTS[r.host].manageable, dir: HOSTS[r.host].scope === "project" ? dir : "" })) });
+          }
+          // 动作路由：verb=install|uninstall，host 必须可管理。
+          // dry=1 走 --dry-run 出计划（卸载确认弹层用），force=1 才带 --force。
+          // 卸载默认不强制：改过的文件保留并告警；升级的 -f 不同——那是覆盖且有备份。
+          if (route === "POST /specrune/host") {
+            const host = (url.searchParams.get("host") || "").trim();
+            const verb = url.searchParams.get("verb") === "uninstall" ? "uninstall" : "install";
+            const rawDir = (url.searchParams.get("dir") || "").trim();
+            const spec = HOSTS[host];
+            if (!spec) return reply(res, 400, { error: `未知宿主：${host || "(空)"}` });
+            if (!spec.manageable) return reply(res, 400, { error: `${host} 不支持面板管理` });
+            if (spec.scope === "project" && !rawDir) return reply(res, 400, { error: `${host} 需要 dir 参数` });
+            const dir = rawDir ? resolve(rawDir) : "";
+            if (spec.scope === "project" && !existsSync(join(dir, ".specrune"))) {
+              return reply(res, 400, { error: "不是 SpecRune 项目" });
+            }
+            if (url.searchParams.get("dry") === "1") {
+              const r = await runHost(host, verb, dir, false);
+              return reply(res, 200, { dry: true, ...r });
+            }
+            const r = await runHost(host, verb, dir, url.searchParams.get("force") === "1");
+            // 动作后立刻重查，前端拿到的是新状态而不是自己猜的。
+            const fresh = await hostStatus(host, dir);
+            return reply(res, r.ok ? 200 : 500, { ...r, status: fresh });
+          }
           if (route === "GET /specrune/session-task") {
             const sessionId = url.searchParams.get("session") || "";
             if (!sessionId) return reply(res, 400, { error: "缺 session" });

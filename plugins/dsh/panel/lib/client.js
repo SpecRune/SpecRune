@@ -27,6 +27,8 @@ window.__ModuleLoader__.load({
       IconBranchOutlineRegular, IconArchiveOutlineRegular,
       IconFolderOpenOutlineRegular, IconWorkspaceTreeOutlineRegular,
       IconChecklistOutlineRegular,
+      // 11-08：codex 卡片入口。
+      IconCodeOutlineRegular,
       // 悬停提示用官方 Tooltip（原生 title 是系统气泡，不是 app 里那种小黑框，
       // 和旁边归档/置顶按钮不一致）。
       Tooltip,
@@ -76,6 +78,11 @@ window.__ModuleLoader__.load({
       createProject: (parent, name, origin) => api.post(`/specrune/project/create?parent=${encodeURIComponent(parent)}&name=${encodeURIComponent(name)}${origin ? `&origin=${encodeURIComponent(origin)}` : ""}`),
       register: (dir) => api.post(`/specrune/project/register?dir=${encodeURIComponent(dir)}`),
       remove: (dir) => api.post(`/specrune/project/remove?dir=${encodeURIComponent(dir)}`),
+      // 宿主管理（11-08 拆分）：装宿主与升项目是两件事。状态一次取全，
+      // 动作后宿主半侧会回新状态，前端不自己猜。
+      hosts: (dir) => api.get(`/specrune/hosts${dir ? `?dir=${encodeURIComponent(dir)}` : ""}`),
+      host: (host, verb, opts) => api.post(`/specrune/host?host=${encodeURIComponent(host)}&verb=${verb}`
+        + `${opts?.dir ? `&dir=${encodeURIComponent(opts.dir)}` : ""}${opts?.dry ? "&dry=1" : ""}${opts?.force ? "&force=1" : ""}`),
       // worktree 管理（10-18）：列表/分支名/双形态创建/合并/删除，全部同源。
       wtList: (repo) => api.get(`/specrune/worktrees?repo=${encodeURIComponent(repo)}`),
       wtRefs: (repo) => api.get(`/specrune/refs?repo=${encodeURIComponent(repo)}`),
@@ -2620,6 +2627,11 @@ body[data-ds-dark-theme] .sp-cards{
 
     function SpecRunePage() {
       const [meta, setMeta] = useState({ loading: true }); // {projects, active}
+      // 宿主管理（11-08 拆分）：host -> {installed, files, error}。装宿主是独立
+      // 操作，不跟着 init 走；dsh 只显示，codex 走项目卡（dir 是活跃项目）。
+      const [hosts, setHosts] = useState(null);           // null = 还没取
+      const [hostBusy, setHostBusy] = useState("");       // 正在动作的 host
+      const [uninstallTarget, setUninstallTarget] = useState(null); // {host, dir, files}
       const [tasksBy, setTasksBy] = useState({});          // dir -> {loading|data|error}
       // 卡片化（10-19）：默认全部展开，所以记的是「被收起的卡片」集合——
       // 空集合 = 全展开，与「展开集合 + 默认空 = 全收起」的旧语义相反。
@@ -2777,6 +2789,37 @@ body[data-ds-dark-theme] .sp-cards{
       }, []);
       useEffect(refreshProjects, [refreshProjects]);
 
+      // 宿主状态：跟着活跃项目走（codex 的探测需要项目目录）。取不到就把
+      // 整块降级成一句说明，不挡项目列表。
+      const refreshHosts = useCallback((dir) => {
+        api.hosts(dir || "")
+          .then((d) => setHosts(d && Array.isArray(d.hosts) ? d.hosts : []))
+          .catch(() => setHosts([]));
+      }, []);
+      useEffect(() => { refreshHosts(meta.active); }, [meta.active, refreshHosts]);
+
+      // 装/卸一个宿主。成功后用宿主半侧回的新状态就地更新，并重查一次整块
+      // （卸载 codex 会影响项目卡，装完也可能连带技能变化）。
+      const actOnHost = (host, verb, opts) => {
+        setHostBusy(host);
+        api.host(host, verb, opts)
+          .then((r) => {
+            if (r.error) showPanelToast(r.error);
+            else if (!r.ok) showPanelToast(`${verb === "install" ? "安装" : "卸载"} ${host} 失败：${String(r.err || "").trim().split("\n").filter(Boolean).slice(-1)[0] || `退出码 ${r.exitCode}`}`);
+            return refreshHosts(meta.active);
+          })
+          .catch((e) => showPanelToast(String(e?.message || e)))
+          .finally(() => setHostBusy(""));
+      };
+      // 卸载先拿 --dry-run 计划再弹确认：默认不强制，改过的文件保留并列出。
+      const askUninstall = (host, dir) => {
+        setHostBusy(host);
+        api.host(host, "uninstall", { dir, dry: true })
+          .then((r) => setUninstallTarget({ host, dir, out: r.out || "", err: r.err || "", force: false }))
+          .catch((e) => showPanelToast(String(e?.message || e)))
+          .finally(() => setHostBusy(""));
+      };
+
       const loadTasks = (dir) => {
         if (tasksBy[dir]?.data || tasksBy[dir]?.loading) return;
         setTasksBy((m) => ({ ...m, [dir]: { loading: true } }));
@@ -2808,7 +2851,6 @@ body[data-ds-dark-theme] .sp-cards{
           downgrade: u?.status === "downgrade",
           stampOnly: !!u?.stampOnly,
           stampPinned: !!u?.stampPinned,
-          hosts: u?.hosts || [],
           phase: "preview",
         });
       };
@@ -3014,6 +3056,23 @@ body[data-ds-dark-theme] .sp-cards{
                     "aria-label": "在 Finder 中打开",
                     onClick: (e) => { e.stopPropagation(); api.open(p.dir, p.dir).catch(() => {}); } },
                     h(IconFolderOpenOutlineRegular, { size: 13 }))),
+                // codex 只有项目级（没有全局安装），入口挂在这里而不是全局区：
+                // 它天然绑定某个项目，混进全局区用户不知道装哪。
+                (() => {
+                  const cx = hosts?.find((x) => x.host === "codex" && x.dir === p.dir);
+                  const busy = hostBusy === "codex";
+                  if (!cx || busy) return null;
+                  return h(Tooltip, { portal: true, side: "bottom",
+                    label: `Codex 适配（仅项目级）${cx.installed ? "，点击卸载" : "，点击安装到本项目"}` },
+                    h("button", { type: "button", className: "sp-cardact",
+                      "aria-label": cx.installed ? "卸载 Codex 适配" : "安装 Codex 适配",
+                      onClick: (e) => {
+                        e.stopPropagation();
+                        if (cx.installed) askUninstall("codex", p.dir);
+                        else actOnHost("codex", "install", { dir: p.dir });
+                      } },
+                      h(IconCodeOutlineRegular, { size: 13 })));
+                })(),
                 // 升级入口（11-05 二段式）：真检判定可执行时出现（向前升与
                 // 降级对齐都算）；点击先开预览弹层，确认后才执行。降级方向
                 // 按钮文案标「强制」，让“会退回旧版本”在点击前就可见。
@@ -3056,7 +3115,22 @@ body[data-ds-dark-theme] .sp-cards{
               h(IconPlusOutlineRegular, { size: 11 }),
               h(Tooltip, { portal: true, label: p.dir, side: "bottom" },
                 h("span", { className: "sp-rtitle" }, p.title)),
-              h("span", { className: "sp-rmeta" }, "初始化"))))));
+              h("span", { className: "sp-rmeta" }, "初始化"))))),
+        // 宿主管理区（11-08 拆分）：装宿主与升项目是两件事，装完对所有项目生效。
+        // 只列其他平台；dsh 是面板自己的宿主，卸了面板跟着坏，只显示状态。
+        hosts && h("div", { className: "sp-group", style: { marginTop: 8 } },
+          h("div", { className: "sp-ghead" }, h("span", { className: "sp-gtitle" }, "宿主适配（全局）")),
+          h("div", { className: "sp-rows" },
+            [...hosts.filter((x) => x.manageable), hosts.find((x) => x.host === "dsh")].filter(Boolean).map((row) => {
+              const busy = hostBusy === row.host;
+              return h("div", { key: row.host, className: "sp-row" },
+                h("span", { className: "sp-rtitle" }, row.host),
+                h("span", { className: "sp-rmeta" },
+                  busy ? "…" : row.error ? "安装器不可用" : row.installed ? "已装" : "未装"),
+                row.manageable && !busy && (row.installed
+                  ? h(Button, { variant: "outline", size: "sm", onClick: () => askUninstall(row.host) }, "卸载")
+                  : h(Button, { variant: "outline", size: "sm", onClick: () => actOnHost(row.host, "install") }, "安装")));
+            }))));
 
       return h("div", { className: "sp-page" },
         h("div", { className: "sp-pageScroll", ref: listScrollRef },
@@ -3076,6 +3150,28 @@ body[data-ds-dark-theme] .sp-cards{
                   icon: h(IconPlusOutlineRegular, { size: 13 }),
                   onClick: () => openWizard("") }, "添加项目"))),
             body)),
+        // 卸载确认：先看 --dry-run 计划。默认不强制——改过的文件保留；勾了
+        // 才带 --force 连它们一起删。与升级的 -f 不同：那是覆盖且有备份。
+        uninstallTarget && h(Modal, {
+          open: true,
+          onClose: () => setUninstallTarget(null),
+          title: `卸载 ${uninstallTarget.host} 适配`,
+          className: "sp-updModal",
+        },
+          h("div", { className: "sp-updBody" },
+            h("p", { className: "sp-updState" }, "以下为 dry-run 计划，未做任何改动。确认后执行"),
+            h("pre", { className: "sp-updOut" }, uninstallTarget.out || uninstallTarget.err || "(无输出)"),
+            h("label", { className: "sp-updState", style: { display: "flex", gap: 6, alignItems: "center" } },
+              h("input", { type: "checkbox", checked: uninstallTarget.force,
+                onChange: (e) => setUninstallTarget((t) => (t ? { ...t, force: e.target.checked } : t)) }),
+              "连改过的文件一起删（--force）")),
+          h("div", { className: "sp-modalfoot" },
+            h(Button, { variant: "ghost", size: "sm", onClick: () => setUninstallTarget(null) }, "取消"),
+            h(Button, { variant: "primary", size: "sm", onClick: () => {
+              const t = uninstallTarget;
+              setUninstallTarget(null);
+              actOnHost(t.host, "uninstall", { dir: t.dir, force: t.force });
+            } }, "确认卸载"))),
         adding && h(AddProjectWizard, { initialDir: wizardDir,
           // 关闭也要刷新：完成态下用户可能走「关闭」而非「进入项目」，列表不能漏掉新项目。
           onClose: () => { setAdding(false); setWizardDir(""); refreshProjects(); },
@@ -3115,9 +3211,7 @@ body[data-ds-dark-theme] .sp-cards{
                       ? "项目文件已与模板完全一致，本次仅把版本标记更新到 CLI 版本，不会改动任何文件。确认后执行"
                       : "以下为 dry-run 预览（未做任何改动）——确认后执行升级",
                   updater.summary ? `：${updater.summary}` : "",
-                  updater.stampPinned ? "。CLI 是开发构建，版本标记不会推进，执行后徽标仍在" : "",
-                  // 会一起重装的宿主在确认前就说清：这一下不止动核心文件。
-                  updater.hosts?.length ? `。还会强制重装 ${updater.hosts.length} 个已装宿主的适配（${updater.hosts.join("、")}）` : "")
+                  updater.stampPinned ? "。CLI 是开发构建，版本标记不会推进，执行后徽标仍在" : "")
               : updater.phase === "running"
                 // 短任务秒级就完，逐条滚动等于白闪；这里只留一行状态 + 秒数，
                 // 正文默认收起。真卡住时点开「查看输出」能看出停在哪一步。
