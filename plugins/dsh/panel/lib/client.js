@@ -53,10 +53,10 @@ window.__ModuleLoader__.load({
     // 的项目级形态（specrune-<host> install --scope project）。
     const PLATFORMS = [
       { key: "dsh", label: "DSH", fixed: true, hint: "当前宿主，适配为机器级安装（已就绪）" },
-      { key: "pi", label: "Pi", hint: "项目级装配 .pi/ 扩展与代理" },
-      { key: "opencode", label: "OpenCode", hint: "项目级装配 .opencode/ 插件" },
-      { key: "claude", label: "Claude Code", hint: "项目级装配 .claude/ hooks" },
-      { key: "codex", label: "Codex", hint: "项目级装配 .codex/ hooks 与子代理" },
+      { key: "pi", label: "Pi", hint: "全局装配于「宿主适配」区；此处勾选仅记录偏好" },
+      { key: "opencode", label: "OpenCode", hint: "全局装配于「宿主适配」区；此处勾选仅记录偏好" },
+      { key: "claude", label: "Claude Code", hint: "全局装配于「宿主适配」区；此处勾选仅记录偏好" },
+      { key: "codex", label: "Codex", hint: "仅项目级：勾选后向导会在 init 完成后安装 .codex/ 适配" },
     ];
 
     // ── 数据面（全部同源路由，宿主半侧调 specrune CLI / git）──
@@ -2139,6 +2139,18 @@ body[data-ds-dark-theme] .sp-cards{
       };
       const reg = () => ({ name: "登记到工作区清单", fn: (d) => api.register(d) });
       const localInit = () => ({ name: "初始化 SpecRune", fn: (d) => api.initProject(d, developer, platforms.join(",")) });
+      // codex 是唯一只有项目级的宿主，它的装卸入口就在向导（11-09 用户
+      // 裁决，取代项目卡图标）：勾了 codex，init 之后真装——安装器缺失由
+      // 宿主路由自动 npm 拉包，与宿主管理区点「安装」同一链路。
+      // 失败不中断链：项目已 init 成功，登记不该被 codex 单项失败拖死，
+      // 原因走 out 提示（与 init 步骤的展示口径一致）。
+      const codexStep = () => platforms.includes("codex")
+        ? { name: "安装 Codex 适配", fn: (d) => api.host("codex", "install", { dir: d })
+            .then((h) => h.ok
+              ? { ok: true, out: "Codex 项目级适配已装" }
+              : { ok: true, out: `[面板] Codex 适配安装失败：${String(h.err || h.error || `退出码 ${h.exitCode}`).trim().split("\n").filter(Boolean).slice(-1)[0] || ""}` }) }
+        : null;
+      const steps = (init, extra = []) => [init, codexStep(), ...extra].filter(Boolean);
       const cloneDirOf = () => join(parent, (cloneUrl.replace(/\/$/, "").split("/").pop() || "repo").replace(/\.git$/, ""));
 
       const field = (label, value, setter, placeholder, opts) =>
@@ -2190,22 +2202,20 @@ body[data-ds-dark-theme] .sp-cards{
         else if (inspect.hasTrellis)
           primary = h(Button, { variant: "primary", size: "sm", className: "sp-keep", onClick: () => chain([{ name: "导入 Trellis 项目", fn: (d) => api.importCommit(d) }, reg()]) }, "导入并加入");
         else
-          primary = h(Button, { variant: "primary", size: "sm", className: "sp-keep", onClick: () => chain([localInit(), reg()]) }, "初始化并加入");
+          primary = h(Button, { variant: "primary", size: "sm", className: "sp-keep", onClick: () => chain(steps(localInit(), [reg()])) }, "初始化并加入");
       }
       if (!busy && mode === "clone")
         primary = h(Button, { variant: "primary", size: "sm", className: "sp-keep", disabled: !cloneUrl || !parent,
-          onClick: () => chain([
+          onClick: () => chain(steps([
             { name: "Clone 仓库", fn: () => api.cloneProject(cloneUrl, parent), nextDir: () => cloneDirOf() },
             { name: "初始化 SpecRune", fn: (d) => api.initProject(d, developer, platforms.join(",")) },
-            reg(),
-          ]) }, "Clone 并初始化");
+          ], [reg()])) }, "Clone 并初始化");
       if (!busy && mode === "create")
         primary = h(Button, { variant: "primary", size: "sm", className: "sp-keep", disabled: !parent || !projName,
-          onClick: () => chain([
+          onClick: () => chain(steps([
             { name: "创建项目目录", fn: () => api.createProject(parent, projName, origin) },
             { name: "初始化 SpecRune", fn: (d) => api.initProject(d, developer, platforms.join(",")) },
-            reg(),
-          ]) }, "创建并初始化");
+          ], [reg()])) }, "创建并初始化");
 
 
       return h(Modal, {
@@ -3281,25 +3291,6 @@ body[data-ds-dark-theme] .sp-cards{
                     "aria-label": "在 Finder 中打开",
                     onClick: (e) => { e.stopPropagation(); api.open(p.dir, p.dir).catch(() => {}); } },
                     h(IconFolderOpenOutlineRegular, { size: 13 }))),
-                // codex 只有项目级（没有全局安装），入口挂在这里而不是全局区：
-                // 它天然绑定某个项目，混进全局区用户不知道装哪。
-                (() => {
-                  const cx = hosts?.find((x) => x.host === "codex" && x.dir === p.dir);
-                  const busy = hostBusy?.host === "codex";
-                  if (!cx) return null;
-                  // 图标按钮塞不下「安装中」，进行中改显示文字并置灰。
-                  const verb = busy ? hostBusy.verb : "";
-                  return h(Tooltip, { portal: true, side: "bottom",
-                    label: `Codex 适配（仅项目级）${cx.installed ? "，点击卸载" : cx.missing ? "，点击安装（会先装安装器）" : "，点击安装到本项目"}` },
-                    h("button", { type: "button", className: "sp-cardact", disabled: busy,
-                      "aria-label": cx.installed ? "卸载 Codex 适配" : "安装 Codex 适配",
-                      onClick: (e) => {
-                        e.stopPropagation();
-                        if (cx.installed) askUninstall("codex", p.dir);
-                        else actOnHost("codex", "install", { dir: p.dir });
-                      } },
-                      busy ? (verb === "uninstall" ? "卸载中" : "安装中") : h(IconCodeOutlineRegular, { size: 13 })));
-                })(),
                 // 升级入口（11-05 二段式）：真检判定可执行时出现（向前升与
                 // 降级对齐都算）；点击先开预览弹层，确认后才执行。降级方向
                 // 按钮文案标「强制」，让“会退回旧版本”在点击前就可见。

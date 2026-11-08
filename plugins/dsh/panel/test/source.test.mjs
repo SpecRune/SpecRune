@@ -626,7 +626,7 @@ test("宿主状态与动作：global 不带 dir，project 必带且校验项目"
 });
 
 
-test("宿主区 UI：卡片形态，codex 在项目卡，卸载先确认", () => {
+test("宿主区 UI：卡片形态，codex 入口在向导，卸载先确认", () => {
   // 宿主区是一张可折叠卡（与项目卡同构），里面每宿主一张小卡。
   // 外层必须包在 .sp-cards 里：磨砂变量 --sp-frost-* 只在那上面赋值，
   // 掉一层就全塌成透明（11-08 截图实录：卡片样式整个没出来）。
@@ -637,12 +637,12 @@ test("宿主区 UI：卡片形态，codex 在项目卡，卸载先确认", () =>
   assert.match(CLIENT, /className: "sp-card sp-hostcard"/);
   // dsh 不进列表，只列可管理的。
   assert.match(CLIENT, /const rows = hosts\.filter\(\(x\) => x\.manageable && !x\.dir\)/);
-  // codex 入口在卡头，标注仅项目级。
-  assert.match(CLIENT, /x\.host === "codex" && x\.dir === p\.dir/);
-  assert.match(CLIENT, /Codex 适配（仅项目级）/);
-  // 已装点卸载，其余点安装（缺安装器由后端先 npm 拉包，前端不分叉）。
-  assert.match(CLIENT, /if \(cx\.installed\) askUninstall\("codex", p\.dir\);/);
-  assert.match(CLIENT, /else actOnHost\("codex", "install", \{ dir: p\.dir \}\);/);
+  // codex 入口在添加项目向导（11-09 裁决，取代项目卡图标）：项目卡上
+  // 不得再有 codex 图标按钮。
+  assert.doesNotMatch(CLIENT, /askUninstall\("codex", p\.dir\)/);
+  assert.doesNotMatch(CLIENT, /actOnHost\("codex", "install", \{ dir: p\.dir \}\)/);
+  assert.match(CLIENT, /const codexStep = \(\) => platforms\.includes\("codex"\)/);
+  assert.match(CLIENT, /api\.host\("codex", "install", \{ dir: d \}\)/);
   // 卸载必须先拿 dry-run 计划再弹确认，确认框里才有执行。
   const ask = CLIENT.indexOf("const askUninstall");
   const confirm = CLIENT.indexOf('actOnHost(t.host, "uninstall"');
