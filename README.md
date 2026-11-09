@@ -91,6 +91,10 @@ specrune-opencode install --developer 你的名字
 Claude 为 `.claude/`，Pi 为 `.pi/`，Codex 为 `.codex/`）。不带 `--dir` 时项目根按
 最近的 `.specrune/` 祖先 → git worktree 根 → 当前目录识别。
 
+升级时安装器只覆盖「上次由本工具写入且没被改过」的文件；内容对不上的文件默认
+保留，并在结果里列出来。确认不需要这些内容后加 `--force`，覆盖前会把原文件
+备份为 `<文件名>.bak`。
+
 ### global 模式（`-g`）
 
 ```bash

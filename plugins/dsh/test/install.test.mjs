@@ -725,7 +725,8 @@ test("中立文件被改：默认保留并在 status 中可见，--force 才覆�
 
   const kept = install(s.home, "work", opts);
   assert.equal(kept.status, 0, kept.stderr);
-  assert.match(kept.stderr, /保留原文件/);
+  assert.match(kept.stdout, /个文件未更新/);
+  assert.match(kept.stdout, /加 --force 更新/);
   assert.equal(readFileSync(plugin, "utf8"), userEdit);
 
   const payload = JSON.parse(

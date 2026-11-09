@@ -93,8 +93,8 @@ const USAGE = `specrune-opencode — 把 SpecRune 的 OpenCode 插件装进宿�
   --dir <路径>             global 下是配置根；project 下是项目根（默认自动识别）
   --developer <名字>       自动初始化 .specrune/ 时传给 specrune init
   --dry-run                只打印计划，不写盘、不改状态文件、不自动 init
-  --force                  install 覆盖已修改的目标文件，并在检测到另一 scope 的安装时继续；
-                           uninstall 连改过的文件一起删
+  --force                  install 覆盖已修改的目标文件（覆盖前备份为 .bak），并在检测到
+                           另一 scope 的安装时继续；uninstall 连改过的文件一起删
   --json                   status 以机器可读 JSON 输出
   -h, --help               显示本帮助
 
@@ -206,6 +206,7 @@ const adapter = {
   moduleUrl: import.meta.url,
   usage: USAGE,
   rootLabel: "配置根",
+  installDoneHint: "重启 OpenCode 后生效；在会话里用 /specrune/next 开始任务。",
   defaultScope: "project",
   resolveTargets,
   templateFiles,

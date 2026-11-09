@@ -238,7 +238,7 @@ test("scope 纠正：requested → actual，输出实际 scope", async (t) => {
   const code = await h.installer.main(["install", "--scope", "global", "--dir", root]);
   assert.equal(code, 0);
   assert.ok(existsSync(join(root, ".fake", "plugin.txt")));
-  assert.match(h.stdout(), /scope=project/);
+  assert.match(h.stdout(), /项目级安装/);
   assert.match(h.stderr(), /已按 project 安装/);
   assert.ok(
     existsSync(join(root, ".specrune", ".state", "plugins", "fake.json")),
@@ -362,16 +362,50 @@ test("state：写读、哈希与所有权；改过的文件默认保留，--forc
   assert.equal(await h.installer.main(["install", "--dir", root]), 0);
   assert.equal(readFileSync(join(root, "plugin.txt"), "utf8"), "plugin-v2\n");
 
-  // 用户改过：默认保留，并在下次安装时仍然跳过。
+  // 用户改过：默认保留，结果里列出文件与覆盖方式。
   writeFileSync(join(root, "plugin.txt"), "user edit\n");
   h.adapterState.version = 3;
   assert.equal(await h.installer.main(["install", "--dir", root]), 0);
   assert.equal(readFileSync(join(root, "plugin.txt"), "utf8"), "user edit\n");
-  assert.match(h.stderr(), /plugin\.txt: 已存在且内容与当前模板不同/);
+  assert.match(h.stdout(), /个文件未更新/);
+  assert.match(h.stdout(), /plugin\.txt/);
+  assert.match(h.stdout(), /与新版模板不同/);
+  assert.match(h.stdout(), /加 --force 更新/);
 
-  // --force 覆盖用户改动。
+  // --force 覆盖用户改动，先备份再报告覆盖了哪个文件。
+  h.clear();
   assert.equal(await h.installer.main(["install", "--dir", root, "--force"]), 0);
   assert.equal(readFileSync(join(root, "plugin.txt"), "utf8"), "plugin-v3\n");
+  assert.equal(readFileSync(join(root, "plugin.txt.bak"), "utf8"), "user edit\n");
+  assert.match(h.stdout(), /按 --force 覆盖了 1 个原有文件/);
+  assert.match(h.stdout(), /plugin\.txt（备份 plugin\.txt\.bak）/);
+});
+
+test("legacy：项目清单记录的旧模板未改过时自动更新，不要求 --force", async (t) => {
+  const root = tempDir(t);
+  initProject(root);
+  // 模拟 v0.9 之前的安装：宿主文件由 init/update 管理，没有安装器状态文件，
+  // 所有权只记在 .specrune/.template-hashes.json 里。
+  mkdirSync(join(root, ".fake", "agents"), { recursive: true });
+  writeFileSync(join(root, ".fake", "plugin.txt"), "plugin-v0\n");
+  writeFileSync(join(root, ".fake", "agents", "a.txt"), "agent-v0\n");
+  writeFileSync(
+    join(root, ".specrune", ".template-hashes.json"),
+    JSON.stringify({
+      __version: 2,
+      hashes: {
+        ".fake/plugin.txt": contentHash("plugin-v0\n"),
+        ".fake/agents/a.txt": contentHash("agent-v0\n"),
+      },
+    }),
+  );
+  const h = harness();
+
+  const code = await h.installer.main(["install", "--scope", "project", "--dir", root]);
+  assert.equal(code, 0, h.stderr());
+  assert.equal(readFileSync(join(root, ".fake", "plugin.txt"), "utf8"), "plugin-v1\n");
+  assert.equal(readFileSync(join(root, ".fake", "agents", "a.txt"), "utf8"), "agent-v1\n");
+  assert.doesNotMatch(h.stderr(), /--force/);
 });
 
 test("stateFields：cli 兜底放在 adapter 字段之后，保持旧状态键序", async (t) => {
@@ -429,7 +463,7 @@ test("skills 失败：状态仍写入，但 install 退出非 0 并给出重跑�
   h.clear();
   const retry = await h.installer.main(["install", "--dir", root]);
   assert.equal(retry, 0, h.stderr());
-  assert.doesNotMatch(h.stderr(), /已存在且内容与当前模板不同/);
+  assert.doesNotMatch(h.stdout(), /个文件未更新/);
   const retried = JSON.parse(readFileSync(join(root, "specrune-install.json"), "utf8"));
   assert.equal(retried.skills.sharedRoot, "/skills");
 });
@@ -852,7 +886,7 @@ test("模式识别：已有 project 安装时裸跑 install 沿用 project", asy
   h.clear();
   const code = await h.installer.main(["install", "--dir", root]);
   assert.equal(code, 0, h.stderr());
-  assert.match(h.stdout(), /scope=project/);
+  assert.match(h.stdout(), /项目级安装/);
   assert.ok(existsSync(join(root, ".fake", "plugin.txt")));
 });
 

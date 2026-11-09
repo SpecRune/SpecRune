@@ -25,6 +25,7 @@
 //   statusPayload(targets, state, ctx, payload)  返回完整 status payload（控制字段顺序）
 //   statusFiles(targets, state, ctx)            覆盖状态文件条目的读盘/越界处理
 //   installPlanLines/installSummary/uninstallSummary/statusSummary  逐字控制输出
+//   installDoneHint                     安装成功后「下一步」提示（如重启宿主）
 //   skillsArgs(sub, targets, opts)      覆盖 skills 子命令参数（如 DSH --skills-dir）
 //   isBinaryRel(rel)                    状态里某个相对路径是否二进制（读盘按字节哈希）
 //   loadState(path)                     覆盖状态文件解析（如 DSH 的条目形状校验）
@@ -51,7 +52,7 @@ import {
   writeSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // 共享核心的 API 版本。适配器可声明 coreVersion；不匹配时直接报错，避免旧
@@ -294,7 +295,7 @@ function commandUsage(adapter) {
   --dir <路径>            项目根或宿主根（project 默认自动识别项目根）
   --developer <名字>      project 自动初始化 .specrune/ 时传给 specrune init
   --dry-run               只打印计划，不写盘、不改状态文件、不自动 init
-  --force                 覆盖已修改的目标文件，并忽略另一 scope 的安装检测
+  --force                 覆盖已修改的目标文件（覆盖前备份为 .bak），并忽略另一 scope 的安装检测
   --json                  status 以机器可读 JSON 输出
   -h, --help              显示本帮助
 
@@ -848,6 +849,20 @@ function runSkillsCli(ctx, bundledBinary, args) {
   return spawnSync(command, args, options);
 }
 
+function listLength(value) {
+  return Array.isArray(value) ? value.length : 0;
+}
+
+function skillsCounts(parsed) {
+  return {
+    created: listLength(parsed.created),
+    updated: listLength(parsed.updated),
+    skipped: listLength(parsed.skipped),
+    kept: listLength(parsed.kept),
+    removed: listLength(parsed.removed),
+  };
+}
+
 // runSkills 执行 install / remove。技能失败不回滚已写入的插件文件，但返回
 // ok=false：install 据此以非 0 退出，避免“插件装好、技能没装”被当成成功。
 function runSkills(ctx, sub, targets, bundledBinary, opts) {
@@ -861,6 +876,7 @@ function runSkills(ctx, sub, targets, bundledBinary, opts) {
     return {
       ok: false,
       record: null,
+      counts: null,
       warnings: [`技能${label}失败（${err.message}）；重跑: ${rerunCommand(args)}`],
     };
   }
@@ -868,6 +884,7 @@ function runSkills(ctx, sub, targets, bundledBinary, opts) {
     return {
       ok: false,
       record: null,
+      counts: null,
       warnings: [
         `技能${label}失败（${result.error.message}）；重跑: ${rerunCommand(args)}`,
       ],
@@ -878,6 +895,7 @@ function runSkills(ctx, sub, targets, bundledBinary, opts) {
     return {
       ok: false,
       record: null,
+      counts: null,
       warnings: [
         `技能${label}失败（退出码 ${result.status}${detail ? `：${detail}` : ""}）；` +
           `重跑: ${rerunCommand(args)}`,
@@ -891,6 +909,7 @@ function runSkills(ctx, sub, targets, bundledBinary, opts) {
     return {
       ok: false,
       record: null,
+      counts: null,
       warnings: [
         `技能${label}返回的 JSON 解析失败（${err.message}）；重跑: ${rerunCommand(args)}`,
       ],
@@ -899,6 +918,7 @@ function runSkills(ctx, sub, targets, bundledBinary, opts) {
   return {
     ok: true,
     record: skillsRecord(adapter, parsed, targets),
+    counts: skillsCounts(parsed),
     warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
   };
 }
@@ -956,13 +976,67 @@ function isBinaryRel(adapter, rel) {
   return typeof adapter.isBinaryRel === "function" ? Boolean(adapter.isBinaryRel(rel)) : false;
 }
 
-function reconcileFiles(adapter, targets, templates, state, opts) {
+// loadLegacyTemplateHashes 读取项目根的 .specrune/.template-hashes.json。
+//
+// v0.9 之前宿主文件由 init/update 直接管理，所有权记在这份清单里；插件安装器
+// 自己的状态文件是后来才有的。没有自家状态时，这份清单是「这是旧版模板、
+// 用户没改过」的唯一证据。没有它，升级会把每个模板内容变过的旧文件都判成
+// 用户改动，逼用户对整个宿主目录用 --force——覆盖的却是用户没碰过的文件。
+function loadLegacyTemplateHashes(targets) {
+  if (targets.scope !== "project" || !targets.projectRoot) return new Map();
+  const path = join(targets.projectRoot, ".specrune", ".template-hashes.json");
+  const raw = readIfExists(path);
+  if (raw === null) return new Map();
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return new Map();
+  }
+  // schema v2 是当前契约；其它版本宁可当作没有基线，也不能误认所有权。
+  if (!parsed || typeof parsed !== "object" || Number(parsed.__version) !== 2) {
+    return new Map();
+  }
+  const hashes = parsed.hashes;
+  if (!hashes || typeof hashes !== "object" || Array.isArray(hashes)) {
+    return new Map();
+  }
+  const out = new Map();
+  for (const [rel, hash] of Object.entries(hashes)) {
+    if (typeof hash === "string" && hash !== "") {
+      out.set(String(rel).replace(/\\/g, "/"), hash);
+    }
+  }
+  return out;
+}
+
+// 安装器状态里的路径相对宿主根（如 .opencode/），旧版清单的键相对项目根
+// （如 .opencode/plugins/specrune.ts）；比较前先补上宿主根前缀。
+function legacyTemplateKey(targets, rel) {
+  if (!targets.projectRoot) return rel;
+  const rootRel = relative(targets.projectRoot, targets.root).split(sep).join("/");
+  return rootRel ? `${rootRel}/${rel}` : rel;
+}
+
+// backupPathFor 为即将被 --force 覆盖的文件找一个不冲突的 .bak 路径。
+// 就地备份而不是另建目录：用户要拿自己的改动和新模板对照时，文件就在旁边。
+function backupPathFor(path) {
+  let candidate = `${path}.bak`;
+  for (let i = 1; existsSync(candidate); i += 1) {
+    candidate = `${path}.bak.${i}`;
+  }
+  return candidate;
+}
+
+function reconcileFiles(adapter, targets, templates, state, opts, legacyHashes = new Map()) {
   const owned = new Map((state?.files ?? []).map((f) => [f.path, f.sha256]));
   const nextFiles = [];
   const created = [];
   const updated = [];
   const unchanged = [];
   const skipped = [];
+  const forced = [];
+  const backups = new Map();
   const templateRels = new Set(templates.map((f) => f.rel));
   const warnings = [];
 
@@ -990,9 +1064,21 @@ function reconcileFiles(adapter, targets, templates, state, opts) {
     }
 
     // 状态里记录的哈希与磁盘一致，说明这是我们上一版写的、用户没动过：
-    // 升级直接覆盖。哈希对不上则是用户改过，默认保留（--force 才覆盖）。
-    const oursUnmodified = owned.get(file.rel) === current;
+    // 升级直接覆盖。没有自家状态时，旧版 init/update 留在项目清单里的哈希
+    // 提供同一份基线。两处都对不上才是用户改过，默认保留（--force 才覆盖）。
+    const basis = owned.has(file.rel)
+      ? owned.get(file.rel)
+      : legacyHashes.get(legacyTemplateKey(targets, file.rel));
+    const oursUnmodified = basis !== undefined && basis === current;
     if (oursUnmodified || opts.force) {
+      if (opts.force && !oursUnmodified) {
+        forced.push(file.rel);
+        if (!opts.dryRun) {
+          const backup = backupPathFor(abs);
+          atomicWriteFile(backup, existing);
+          backups.set(file.rel, backup);
+        }
+      }
       if (!opts.dryRun) atomicWriteFile(abs, file.content);
       updated.push(file.rel);
       nextFiles.push({ path: file.rel, sha256: wanted });
@@ -1000,7 +1086,6 @@ function reconcileFiles(adapter, targets, templates, state, opts) {
     }
 
     skipped.push(file.rel);
-    warnings.push(`${file.rel}: 已存在且内容与当前模板不同，保留原文件（--force 才覆盖）。`);
   }
 
   // 状态里登记过、但当前模板已不再产出的文件：只删「我们写的且没被改过」的，
@@ -1019,7 +1104,7 @@ function reconcileFiles(adapter, targets, templates, state, opts) {
     warnings.push(`${entry.path}: 旧版本文件已被修改，保留原文件（--force 才删除）。`);
   }
 
-  return { nextFiles, created, updated, unchanged, skipped, stale, warnings };
+  return { nextFiles, created, updated, unchanged, skipped, forced, backups, stale, warnings };
 }
 
 function makeContext(adapter, overrides, opts) {
@@ -1102,6 +1187,32 @@ function printWarnings(ctx) {
   for (const warning of ctx.warnings) ctx.stderr.write(`! ${warning}\n`);
 }
 
+// printModifiedFiles 把「哪些文件因为与新版模板不同被跳过 / 被 --force 覆盖」
+// 放在安装结果附近。只留在 warnings 里时，用户看到的是散落的路径，
+// 既不知道能不能继续用，也不知道 --force 会动哪些文件。
+function printModifiedFiles(ctx, targets, stats) {
+  if (stats.forced.length > 0) {
+    ctx.stdout.write(`\n按 --force 覆盖了 ${stats.forced.length} 个原有文件，原内容已备份：\n`);
+    for (const rel of stats.forced) {
+      const backup = stats.backups.get(rel);
+      const shown = backup
+        ? relative(targets.root, backup).split(sep).join("/")
+        : `${rel}.bak`;
+      ctx.stdout.write(`  - ${rel}（备份 ${shown}）\n`);
+    }
+  }
+  if (stats.skipped.length > 0) {
+    ctx.stdout.write(
+      `\n${stats.skipped.length} 个文件未更新` +
+        "（与新版模板不同，可能是你的修改或旧版安装遗留）：\n",
+    );
+    for (const rel of stats.skipped) ctx.stdout.write(`  - ${rel}\n`);
+    ctx.stdout.write(
+      "如果你没改过这些文件（常见于旧版升级），可以直接加 --force 更新；覆盖前会备份原文件。\n",
+    );
+  }
+}
+
 function defaultMissingBinaryWarning(adapter) {
   return (
     "未找到本机平台的 specrune 二进制（缺少 specrune 依赖）。插件已写入，但运行时会回退 PATH 上的 specrune；" +
@@ -1126,22 +1237,28 @@ function defaultScopeCorrectionWarning(adapter, actual) {
   return `已按 ${actual.scope} 安装（${adapter.name} 不支持 ${actual.correctedFrom} scope）`;
 }
 
+function scopeLabel(scope) {
+  return scope === "project" ? "项目级" : "全局";
+}
+
 function defaultInstallPlan(adapter, result) {
   const { targets, bundledBinary, skills, stats } = result;
   const lines = [];
   lines.push(`[dry-run] specrune 二进制: ${bundledBinary || "（未找到，运行时回退 PATH）"}`);
   if (skills) lines.push(`[dry-run] 技能: ${skills.scope} ${skills.sharedRoot}`);
+  const forced = new Set(stats.forced);
   for (const rel of stats.created) {
-    lines.push(`[dry-run] 写入 ${join(targets.root, ...rel.split("/"))}`);
+    lines.push(`[dry-run] 新增 ${join(targets.root, ...rel.split("/"))}`);
   }
   for (const rel of stats.updated) {
-    lines.push(`[dry-run] 更新 ${join(targets.root, ...rel.split("/"))}`);
+    const abs = join(targets.root, ...rel.split("/"));
+    lines.push(`[dry-run] ${forced.has(rel) ? "覆盖（已有内容）" : "更新"} ${abs}`);
   }
   for (const rel of stats.unchanged) {
     lines.push(`[dry-run] 未变 ${join(targets.root, ...rel.split("/"))}`);
   }
   for (const rel of stats.skipped) {
-    lines.push(`[dry-run] 保留 ${join(targets.root, ...rel.split("/"))}`);
+    lines.push(`[dry-run] 保留（与新版不同） ${join(targets.root, ...rel.split("/"))}`);
   }
   for (const rel of stats.stale) {
     lines.push(`[dry-run] 删除 ${join(targets.root, ...rel.split("/"))}`);
@@ -1150,18 +1267,51 @@ function defaultInstallPlan(adapter, result) {
   return lines.join("\n") + "\n";
 }
 
+// defaultInstallSummary 先回答「装好了没有」，再给计数和下一步。
+// 路径与状态文件属于排障细节，留在 specrune-<host> status 里，不占安装结果。
 function defaultInstallSummary(adapter, result) {
-  const { targets, bundledBinary, skills, stats, opts } = result;
+  const { targets, skills, stats, skill, opts } = result;
   const prefix = opts.dryRun ? "[dry-run] " : "";
-  const stale = stats.stale.length > 0 ? ` / 清理 ${stats.stale.length}` : "";
-  return (
-    `${prefix}${displayName(adapter)} ${adapter.version}（scope=${targets.scope}）\n` +
-    `  ${rootLabel(adapter)}: ${targets.root}\n` +
-    `  状态文件: ${targets.statePath}\n` +
-    `  二进制: ${bundledBinary || "（未找到，运行时回退 PATH）"}\n` +
-    `  技能: ${skills ? `${skills.scope} ${skills.sharedRoot}` : "未安装（CLI 不可用或失败）"}\n` +
-    `  新增 ${stats.created.length} / 更新 ${stats.updated.length} / 未变 ${stats.unchanged.length} / 保留 ${stats.skipped.length}${stale}\n`
+  const skillKept = skill?.counts?.kept ?? 0;
+  const kept = stats.skipped.length + skillKept;
+  const changed =
+    stats.created.length +
+    stats.updated.length +
+    (skill?.counts?.created ?? 0) +
+    (skill?.counts?.updated ?? 0);
+  const headline =
+    kept > 0 ? `已完成，${kept} 个文件未更新` : changed > 0 ? "已完成" : "已是最新";
+  const title = opts.dryRun
+    ? `${prefix}${displayName(adapter)} ${adapter.version} · 安装计划`
+    : `${prefix}${displayName(adapter)} ${adapter.version} · ${scopeLabel(targets.scope)}安装 ${headline}`;
+  const lines = [title, `  安装位置: ${targets.root}`];
+  if (skills) lines.push(`  技能位置: ${skills.sharedRoot}`);
+
+  const parts = [];
+  if (stats.created.length) parts.push(`新增 ${stats.created.length}`);
+  if (stats.updated.length) parts.push(`更新 ${stats.updated.length}`);
+  if (stats.unchanged.length) parts.push(`未变 ${stats.unchanged.length}`);
+  if (stats.skipped.length) parts.push(`未更新 ${stats.skipped.length}`);
+  if (stats.stale.length) parts.push(`清理 ${stats.stale.length}`);
+  lines.push(`  文件: ${parts.length > 0 ? parts.join(" / ") : "无变化"}`);
+
+  if (!skill || !skill.ok) {
+    lines.push("  技能: 未安装");
+  } else if (skill.counts) {
+    const skillParts = [];
+    if (skill.counts.created) skillParts.push(`新增 ${skill.counts.created}`);
+    if (skill.counts.updated) skillParts.push(`更新 ${skill.counts.updated}`);
+    if (skill.counts.kept) skillParts.push(`未更新 ${skill.counts.kept}`);
+    lines.push(`  技能: ${skillParts.length > 0 ? skillParts.join(" / ") : "已是最新"}`);
+  }
+  lines.push(
+    `  下一步: ${
+      opts.dryRun
+        ? "确认无误后去掉 --dry-run 执行。"
+        : adapter.installDoneHint || "重启宿主后生效。"
+    }`,
   );
+  return `${lines.join("\n")}\n`;
 }
 
 function defaultUninstallSummary(adapter, result) {
@@ -1363,7 +1513,14 @@ export function createInstaller(adapter, overrides = {}) {
       );
     }
 
-    const stats = reconcileFiles(adapter, targets, templates, state, opts);
+    const stats = reconcileFiles(
+      adapter,
+      targets,
+      templates,
+      state,
+      opts,
+      loadLegacyTemplateHashes(targets),
+    );
     ctx.warnings.push(...stats.warnings);
 
     const merge =
@@ -1438,6 +1595,7 @@ export function createInstaller(adapter, overrides = {}) {
         : null;
     if (typeof summary !== "string") summary = defaultInstallSummary(adapter, result);
     if (summary !== "") ctx.stdout.write(summary);
+    if (!opts.dryRun) printModifiedFiles(ctx, targets, stats);
     printWarnings(ctx);
     // 状态文件已写入：重跑时宿主文件仍被视为本安装器产物，不会误判为用户改动。
     if (!opts.dryRun && !skill.ok) {
@@ -1490,6 +1648,7 @@ export function createInstaller(adapter, overrides = {}) {
     ctx.warnings.push(...skill.warnings);
 
     const templateHashes = new Map(templates.map((f) => [f.rel, hashContent(f.content)]));
+    const legacyHashes = loadLegacyTemplateHashes(targets);
     const known = state?.files ?? templates.map((f) => ({ path: f.rel, sha256: null }));
     const removed = [];
     const kept = [];
@@ -1517,7 +1676,9 @@ export function createInstaller(adapter, overrides = {}) {
       const safe =
         opts.force ||
         current === entry.sha256 ||
-        (entry.sha256 === null && current === templateHashes.get(entry.path));
+        (entry.sha256 === null && current === templateHashes.get(entry.path)) ||
+        // 旧版 init/update 管理的文件：项目清单能证明它没被用户改过。
+        current === legacyHashes.get(legacyTemplateKey(targets, entry.path));
       if (safe) {
         if (!opts.dryRun) unlinkSync(abs);
         removed.push(entry.path);

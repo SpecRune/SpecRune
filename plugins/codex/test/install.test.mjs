@@ -430,7 +430,8 @@ test("install 默认保留改过的 agents，--force 才覆盖", () => {
   const keep = run(["install", "--dir", project]);
   assert.equal(keep.status, 0, keep.stderr);
   assert.equal(readFileSync(agent, "utf8"), "# 用户改动\n", "未加 --force 不应覆盖");
-  assert.match(keep.stderr, /--force/);
+  assert.match(keep.stdout, /个文件未更新/);
+  assert.match(keep.stdout, /加 --force 更新/);
 
   const forced = run(["install", "--dir", project, "--force"]);
   assert.equal(forced.status, 0, forced.stderr);

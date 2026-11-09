@@ -212,6 +212,10 @@ test("全新 global 安装：落插件、代理、命令与状态文件", () => 
   assertInstalled(cfg);
   const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
   assert.equal(plugin, pluginTemplate());
+  // 结果先回答「装好了没有」，排障字段留给 status。
+  assert.match(result.stdout, /全局安装/);
+  assert.match(result.stdout, /下一步: 重启 OpenCode/);
+  assert.doesNotMatch(result.stdout, /状态文件|二进制:/);
 });
 
 test("status --json 报告已安装文件为 ok", () => {
@@ -397,7 +401,7 @@ test("注入路径变化时按更新覆盖，不判成用户改动", () => {
   assert.equal(res.status, 0, res.stderr);
   assert.doesNotMatch(res.stderr, /--force/, "注入路径变化是升级，不是用户改动");
   assert.match(res.stdout, /更新 1 /);
-  assert.match(res.stdout, /未变 6 /);
+  assert.match(res.stdout, /未变 6/);
 
   const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
   assert.ok(plugin.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(second)};`));
@@ -482,7 +486,8 @@ test("install 默认保留改过的文件，--force 才覆盖", () => {
   const keep = installGlobal(["--dir", cfg]);
   assert.equal(keep.status, 0, keep.stderr);
   assert.equal(readFileSync(plugin, "utf8"), "// 用户改动\n", "未加 --force 不应覆盖");
-  assert.match(keep.stderr, /--force/);
+  assert.match(keep.stdout, /个文件未更新/);
+  assert.match(keep.stdout, /加 --force 更新/);
 
   const forced = installGlobal(["--dir", cfg, "--force"]);
   assert.equal(forced.status, 0, forced.stderr);
@@ -491,6 +496,8 @@ test("install 默认保留改过的文件，--force 才覆盖", () => {
     pluginTemplate(),
     "--force 应覆盖为用户改动前的模板",
   );
+  assert.equal(readFileSync(`${plugin}.bak`, "utf8"), "// 用户改动\n");
+  assert.match(forced.stdout, /按 --force 覆盖了 1 个原有文件/);
 });
 
 test("uninstall 无状态时只删与当前模板一致的文件", () => {

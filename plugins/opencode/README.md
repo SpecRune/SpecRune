@@ -34,6 +34,10 @@ specrune-opencode install -g
 `--dir` 可显式指定项目根；不传时按最近的 `.specrune/` 祖先 → git worktree 根 →
 当前目录识别。
 
+升级时只覆盖「上次由本工具写入且没被改过」的文件；内容对不上的文件默认保留，
+并在结果里列出来。确认不需要这些内容后加 `--force`，覆盖前会把原文件备份为
+`<文件名>.bak`。
+
 ### 安装模式与五宿主矩阵
 
 同一宿主在同一台机器上只能选一种模式：两处同时启用会每轮重复注入，技能也会在两处同名出现。`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**；技能 `--scope` 由 `specrune skills` 单独决定（Codex 的技能可用 global，只有插件必须 project；DSH 技能与插件都只有 global）。

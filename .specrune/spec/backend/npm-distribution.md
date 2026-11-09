@@ -28,6 +28,10 @@
   先调用自带二进制执行 `specrune init --dir <项目根> [--developer <名字>]`，失败
   则不写宿主文件；`--dry-run` 只打印计划，不 init、不写盘。
   旧版 `specrune` 缺少该文件时，安装器提示升级 `specrune`。
+  升级覆盖的判据是「安装器状态或项目 `.specrune/.template-hashes.json` 记录的
+  内容与磁盘一致」——旧版 init/update 管理过的宿主文件没有安装器状态，但项目
+  清单仍能证明用户没改过；两处都对不上则保留并列出，`--force` 覆盖前把原文件
+  备份为 `<文件名>.bak`。
   OpenCode / Pi 的安装器把平台包二进制**绝对路径注入**插件；DSH 把二进制复制进
   中立目录的 `bin/`；Claude 全局安装复制到 `<claude-root>/specrune/bin`（project
   模式不复制，hook 指向全局 CLI）；Codex 不复制，hook 指向全局 CLI（旧版复制进

@@ -162,6 +162,135 @@ func TestInstallSkillsProjectIsIdempotentAndUpdateVisible(t *testing.T) {
 	}
 }
 
+// 旧版模板（用户没改过）在安装时应当自动更新，而不是被当成用户改动、逼
+// 用户对整个技能根 --force。基线来自技能清单本身，或旧版 init/update 留在
+// 项目根的 .template-hashes.json。
+func TestInstallSkillsUpdatesUnmodifiedOutdatedFile(t *testing.T) {
+	skillsTestHome(t)
+	skill := assets.Skills()[0]
+	key := SharedSkillDir + "/" + skill.Name + "/" + skill.Rel
+
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, root string)
+	}{
+		{
+			name: "技能清单基线",
+			setup: func(t *testing.T, root string) {
+				t.Helper()
+				manifest := &SkillsManifest{
+					Version:  SkillsManifestVersion,
+					Scope:    SkillsScopeProject,
+					Adapters: []string{"opencode"},
+					Files:    []SkillsManifestFile{{Path: key, SHA256: ComputeHash("old template\n")}},
+				}
+				if err := SaveSkillsManifest(ProjectSkillsManifestPath(root), manifest); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "旧版项目模板清单",
+			setup: func(t *testing.T, root string) {
+				t.Helper()
+				if err := SaveHashes(root, TemplateHashes{key: ComputeHash("old template\n")}); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := skillsTestProject(t)
+			abs := filepath.Join(root, filepath.FromSlash(key))
+			if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(abs, []byte("old template\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			tc.setup(t, root)
+
+			res, err := InstallSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeProject, Dir: root})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(res.Updated, abs) {
+				t.Fatalf("未改过的旧版技能应更新，实际 updated=%v skipped=%v", res.Updated, res.Skipped)
+			}
+			raw, err := os.ReadFile(abs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(raw) != skill.Content {
+				t.Fatalf("技能应更新到当前模板，实际内容 %q", string(raw))
+			}
+		})
+	}
+}
+
+func TestInstallSkillsKeepsUserModifiedFile(t *testing.T) {
+	skillsTestHome(t)
+	root := skillsTestProject(t)
+	skill := assets.Skills()[0]
+	key := SharedSkillDir + "/" + skill.Name + "/" + skill.Rel
+	abs := filepath.Join(root, filepath.FromSlash(key))
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(abs, []byte("user edit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 基线是旧模板，磁盘是用户改动：两者对不上，必须保留。
+	manifest := &SkillsManifest{
+		Version:  SkillsManifestVersion,
+		Scope:    SkillsScopeProject,
+		Adapters: []string{"opencode"},
+		Files:    []SkillsManifestFile{{Path: key, SHA256: ComputeHash("old template\n")}},
+	}
+	if err := SaveSkillsManifest(ProjectSkillsManifestPath(root), manifest); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := InstallSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeProject, Dir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(res.Skipped, abs) || !slices.Contains(res.Kept, abs) {
+		t.Fatalf("用户改过的技能应保留并列入 kept，实际 updated=%v kept=%v", res.Updated, res.Kept)
+	}
+	raw, err := os.ReadFile(abs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != "user edit\n" {
+		t.Fatalf("用户改动不得被覆盖，实际内容 %q", string(raw))
+	}
+	if len(res.Warnings) == 0 {
+		t.Fatal("保留用户改动必须告警")
+	}
+
+	// --force 覆盖前先备份，用户仍能找回自己的版本。
+	forced, err := InstallSkills(SkillsOptions{Adapter: "opencode", Scope: SkillsScopeProject, Dir: root, Force: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(forced.Updated, abs) {
+		t.Fatalf("--force 应更新用户改过的文件，实际 updated=%v", forced.Updated)
+	}
+	backup, err := os.ReadFile(abs + ".bak")
+	if err != nil {
+		t.Fatalf("--force 覆盖前应备份原内容: %v", err)
+	}
+	if string(backup) != "user edit\n" {
+		t.Fatalf("备份内容应为用户改动，实际 %q", string(backup))
+	}
+	if len(forced.Warnings) == 0 || !strings.Contains(strings.Join(forced.Warnings, "\n"), "备份") {
+		t.Fatalf("覆盖用户改动应报告备份，实际 %v", forced.Warnings)
+	}
+}
+
 func TestInstallSkillsDryRunWritesNothing(t *testing.T) {
 	home := skillsTestHome(t)
 	root := skillsTestProject(t)
