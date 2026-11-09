@@ -1,0 +1,5 @@
+{"file":".specrune/spec/cli-commands.md","reason":"safe-file-delete 契约、退役技能清理根与删除安全边界"}
+{"file":".specrune/spec/scope.md","reason":"清单与模板差集、报告与剪枝的执行顺序"}
+{"file":".specrune/spec/backend/storage-guidelines.md","reason":"清单三态、迁移与哈希基线的存储契约"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"回归测试与反向验证纪律"}
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"K9 技能/命令改名必须覆盖每个安装落位"}

@@ -166,7 +166,7 @@ func TestDoctorInstalledSkillsMissingFile(t *testing.T) {
 }
 
 // TestDoctorWarnsLegacyBootstrapCopies：旧 .claude/skills / .pi/skills 里的
-// specrune-spec-bootstrap 副本只告警，不自动删除。
+// specrune-spec-bootstrap 副本由 doctor 告警（未改动的副本由 update 的迁移清理）。
 func TestDoctorWarnsLegacyBootstrapCopies(t *testing.T) {
 	isolateDoctorHome(t)
 	root := t.TempDir()
