@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"跨适配器与 E2E 测试要求"}
+{"file":".specrune/spec/backend/error-handling.md","reason":"退出码与错误分层"}

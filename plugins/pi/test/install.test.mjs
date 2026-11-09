@@ -34,10 +34,11 @@ function tempDir(prefix) {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
-// projectDir 建一个已初始化的项目：project scope 安装要求 .specrune/ 存在。
+// projectDir 建一个已初始化的项目：workflow.md 存在时安装器不会触发自动 init。
 function projectDir(prefix) {
   const dir = tempDir(prefix);
   mkdirSync(join(dir, ".specrune"), { recursive: true });
+  writeFileSync(join(dir, ".specrune", "workflow.md"), "# workflow\n", "utf8");
   return dir;
 }
 
@@ -114,11 +115,21 @@ function fakeSkillsCli(root) {
   const script = join(dir, "fake-skills-cli.mjs");
   writeFileSync(
     script,
-    `import { appendFileSync } from "node:fs";
+    `import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 const args = process.argv.slice(2);
 const log = process.env.SPECRUNE_FAKE_CLI_LOG;
 if (log) appendFileSync(log, JSON.stringify(args) + "\\n");
 const pick = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : ""; };
+if (args[0] === "init") {
+  const code = Number(process.env.SPECRUNE_FAKE_INIT_EXIT || 0);
+  const dir = pick("--dir");
+  if (code === 0 && dir) {
+    mkdirSync(join(dir, ".specrune"), { recursive: true });
+    writeFileSync(join(dir, ".specrune", "workflow.md"), "# workflow\\n");
+  }
+  process.exit(code);
+}
 const scope = pick("--scope") || "global";
 process.stdout.write(JSON.stringify({
   adapter: pick("--adapter"),
@@ -155,11 +166,25 @@ function cliCalls(logPath) {
     .map((line) => JSON.parse(line));
 }
 
+// fakeBinary 必须可执行：安装结束时会用它跑 skills，空文件在 Windows 上
+// 会以 EFTYPE 失败，把“注入路径”用例变成技能失败用例。
 function fakeBinary() {
-  const dir = tempDir("specrune-pi-bin-");
-  const bin = join(dir, process.platform === "win32" ? "specrune.exe" : "specrune");
-  writeFileSync(bin, "", "utf8");
-  return bin;
+  return fakeSkillsCli(tempDir("specrune-pi-bin-"));
+}
+
+// 平台包布局用例需要 bin/specrune[.exe] 本身可执行。POSIX 用脚本；Windows
+// 复制 node.exe，并在安装器 cwd 放一个 skills 入口让 node 执行它。
+function writePlatformBin(pkgDir, bin) {
+  mkdirSync(dirname(bin), { recursive: true });
+  const json =
+    '{"scope":"global","sharedRoot":"/fake/platform","extraRoots":[],"warnings":[],"managed":true,"files":1}';
+  if (process.platform === "win32") {
+    cpSync(process.execPath, bin);
+    writeFileSync(join(pkgDir, "skills"), `process.stdout.write(${JSON.stringify(json)});\n`, "utf8");
+    return;
+  }
+  writeFileSync(bin, `#!/bin/sh\nprintf '%s\\n' '${json}'\n`, "utf8");
+  chmodSync(bin, 0o755);
 }
 
 // 安装器的「已知文件」清单直接来自包内资产，测试再枚举一次目录，
@@ -341,7 +366,7 @@ test("非法 JSON 不被覆盖，安装仍继续并告警", () => {
 
 test("--dry-run 只打印计划，不写盘", () => {
   const root = tempDir("specrune-pi-dry-");
-  const res = run(["install", "--dry-run", "--dir", root]);
+  const res = installGlobal(["--dry-run", "--dir", root]);
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /\[dry-run\]/);
   assert.ok(!existsSync(join(root, "extensions")), "dry-run 不应创建 extensions/");
@@ -393,7 +418,7 @@ test("uninstall 保留用户改过的文件并告警；--force 才删", () => {
   assert.match(keep.stderr, /未删除/);
   assert.ok(!existsSync(join(root, "specrune-install.json")), "状态文件应删除");
 
-  const forced = run(["uninstall", "--force", "--dir", root]);
+  const forced = run(["uninstall", "--scope", "global", "--force", "--dir", root]);
   assert.equal(forced.status, 0, forced.stderr);
   assert.ok(!existsSync(extension), "--force 应删除改过的文件");
 });
@@ -405,7 +430,7 @@ test("uninstall 无状态时只删与当前模板一致的文件", () => {
   writeFileSync(extension, "// 用户改动\n", "utf8");
   unlinkSync(join(root, "specrune-install.json"));
 
-  const res = run(["uninstall", "--dir", root]);
+  const res = run(["uninstall", "--scope", "global", "--dir", root]);
   assert.equal(res.status, 0, res.stderr);
   assert.ok(existsSync(extension), "无状态时改过的文件应保留");
   assert.match(res.stderr, /未删除/);
@@ -424,7 +449,7 @@ test("uninstall 无状态时也能识别本工具的 prompts 挂载", () => {
   assert.ok(existsSync(settingsPath));
   unlinkSync(join(root, "specrune-install.json"));
 
-  const res = run(["uninstall", "--dir", root]);
+  const res = run(["uninstall", "--scope", "global", "--dir", root]);
   assert.equal(res.status, 0, res.stderr);
   assert.ok(
     !existsSync(settingsPath),
@@ -532,13 +557,46 @@ test("project 安装检测到全局扩展时默认拒绝，--force 才继续", (
   assert.match(forced.stderr, /重复加载/);
 });
 
-test("project 安装缺 .specrune 时 fail-closed，不落任何文件", () => {
-  const project = tempDir("specrune-pi-noinit-");
-  const res = run(["install", "--scope", "project", "--dir", project], { cwd: project });
+test("不带 scope 默认 project：自动 init 并落项目文件，--developer 透传", () => {
+  const project = tempDir("specrune-pi-default-project-");
+  const log = join(project, "cli.log");
+  const cli = fakeSkillsCli(project);
+  const res = run(["install", "--developer", "Ada"], {
+    cwd: project,
+    env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_LOG: log },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(existsSync(join(project, ".pi", "extensions", "specrune", "index.ts")));
+  assert.ok(existsSync(join(project, ".specrune", "workflow.md")), "应自动 init");
+  const initCall = cliCalls(log).find((args) => args[0] === "init");
+  assert.deepEqual(initCall, ["init", "--dir", resolve(project), "--developer", "Ada"]);
+});
+
+test("自动 init 失败：退出 1、不写宿主文件，提示 --developer", () => {
+  const project = tempDir("specrune-pi-init-fail-");
+  const cli = fakeSkillsCli(project);
+  const res = run(["install"], {
+    cwd: project,
+    env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_INIT_EXIT: "1" },
+  });
   assert.equal(res.status, 1);
-  assert.match(res.stderr, /specrune init/);
+  assert.match(res.stderr, /自动初始化项目失败/);
+  assert.match(res.stderr, /--developer/);
   assert.ok(!existsSync(join(project, ".pi")), "不得写入扩展文件");
-  assert.ok(!existsSync(join(project, ".specrune")), "不得创建状态目录");
+});
+
+test("-g 等价 --scope global：只写全局目录，不创建 .specrune", () => {
+  const root = tempDir("specrune-pi-short-g-");
+  const project = tempDir("specrune-pi-short-g-cwd-");
+  const res = run(["install", "-g", "--dir", root], { cwd: project });
+  assert.equal(res.status, 0, res.stderr);
+  assertInstalled(root);
+  assert.ok(!existsSync(join(project, ".specrune")), "global 安装不得创建项目核心");
+});
+
+test("-g 与 --scope 同时出现是用法错误", () => {
+  assert.equal(run(["install", "-g", "--scope", "global"]).status, 2);
+  assert.equal(run(["install", "--scope", "project", "-g"]).status, 2);
 });
 
 test("install 调 skills install 并记录落点；uninstall 调 skills remove", () => {
@@ -610,16 +668,17 @@ test("project install 调 skills 时带 --dir；status 合并 CLI 与状态", ()
   assert.equal(payload.otherScope.scope, "global");
 });
 
-test("skills 失败时安装仍成功并给出重跑命令", () => {
+test("skills 失败时安装退出非 0 并给出重跑命令", () => {
   const root = tempDir("specrune-pi-skills-fail-");
   const log = join(root, "cli.log");
   const cli = fakeSkillsCli(root);
   const res = installGlobal(["--dir", root], {
     env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_LOG: log, SPECRUNE_FAKE_CLI_EXIT: "1" },
   });
-  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.status, 1);
   assert.match(res.stderr, /技能安装失败/);
   assert.match(res.stderr, /重跑: specrune skills install/);
+  assert.match(res.stderr, /安装未完成/);
   assert.ok(existsSync(join(root, "extensions", "specrune", "index.ts")));
 });
 
@@ -632,7 +691,7 @@ test("skills 失败的重跑命令给含空格的路径加引号", () => {
     cwd: project,
     env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_EXIT: "1" },
   });
-  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.status, 1);
   assert.ok(
     res.stderr.includes(`--dir "${resolve(project)}"`),
     `重跑命令必须给含空格的路径加引号：${res.stderr}`,
@@ -683,7 +742,9 @@ test("找不到平台二进制时注入空串并告警", () => {
   const pkgDir = join(root, "node_modules", "specrune-pi");
   copyPackage(pkgDir);
   const cfg = join(root, "config");
-  const res = installFrom(pkgDir, ["--dir", cfg], { env: { SPECRUNE_BIN: "" } });
+  const res = installFrom(pkgDir, ["--scope", "global", "--dir", cfg], {
+    env: { SPECRUNE_BIN: "" },
+  });
   assert.equal(res.status, 0, res.stderr);
 
   const extension = readFileSync(join(cfg, "extensions", "specrune", "index.ts"), "utf8");
@@ -703,8 +764,7 @@ test("从依赖树解析平台包并注入二进制路径（npm 全局安装形�
   const platformPkg = `specrune-${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`;
   const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
   const bin = join(root, "node_modules", platformPkg, "bin", binName);
-  mkdirSync(dirname(bin), { recursive: true });
-  writeFileSync(bin, "", "utf8");
+  writePlatformBin(pkgDir, bin);
   writeFileSync(
     join(root, "node_modules", platformPkg, "package.json"),
     JSON.stringify({ name: platformPkg, version: "0.0.0" }),
@@ -712,7 +772,9 @@ test("从依赖树解析平台包并注入二进制路径（npm 全局安装形�
   );
 
   const cfg = join(root, "config");
-  const res = installFrom(pkgDir, ["--dir", cfg], { env: { SPECRUNE_BIN: "" } });
+  const res = installFrom(pkgDir, ["--scope", "global", "--dir", cfg], {
+    env: { SPECRUNE_BIN: "" },
+  });
   assert.equal(res.status, 0, res.stderr);
 
   const extension = readFileSync(join(cfg, "extensions", "specrune", "index.ts"), "utf8");
@@ -739,8 +801,7 @@ test("从 specrune 的嵌套依赖解析平台包（npm 版本冲突布局）", 
   // npm 在同名平台包已占顶层时（版本不同）会把本次的平台包放在 specrune 自己的
   // node_modules 下；只从 specrune-pi 出发解析会漏掉这一档。
   const bin = join(specruneRoot, "node_modules", platformPkg, "bin", binName);
-  mkdirSync(dirname(bin), { recursive: true });
-  writeFileSync(bin, "", "utf8");
+  writePlatformBin(pkgDir, bin);
   writeFileSync(
     join(specruneRoot, "node_modules", platformPkg, "package.json"),
     JSON.stringify({ name: platformPkg, version: "0.8.3" }),
@@ -748,7 +809,9 @@ test("从 specrune 的嵌套依赖解析平台包（npm 版本冲突布局）", 
   );
 
   const cfg = join(root, "config");
-  const res = installFrom(pkgDir, ["--dir", cfg], { env: { SPECRUNE_BIN: "" } });
+  const res = installFrom(pkgDir, ["--scope", "global", "--dir", cfg], {
+    env: { SPECRUNE_BIN: "" },
+  });
   assert.equal(res.status, 0, res.stderr);
 
   const extension = readFileSync(join(cfg, "extensions", "specrune", "index.ts"), "utf8");

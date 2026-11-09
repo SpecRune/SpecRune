@@ -474,14 +474,11 @@ test("市场实装互斥对面板包同样成立", () => {
   assert.ok(!existsSync(s.log), "面板市场实装时不应调用 pnpm add");
 });
 
-// 带非文本字节与 CRLF 的假二进制：文本哈希会做 CRLF 归一，原始字节哈希不会，
-// 这份内容能把两种口径区分开。
+// fakeBinary 必须可执行：安装结束时会用它跑 skills。bytes 仍用于校验
+// “按原始字节复制”，只是内容换成一个能输出 skills JSON 的假 CLI。
 function fakeBinary() {
-  const dir = tempDir("specrune-dsh-bin-");
-  const bin = join(dir, bundledName());
-  const bytes = Buffer.from([0x00, 0xff, 0x0d, 0x0a, 0x53, 0x52, 0x01]);
-  writeFileSync(bin, bytes);
-  return { bin, bytes };
+  const bin = fakeSkillsCli(tempDir("specrune-dsh-bin-"));
+  return { bin, bytes: readFileSync(bin) };
 }
 
 test("SPECRUNE_BIN 指向的二进制按原始字节复制到中立目录 bin/", () => {
@@ -575,7 +572,8 @@ test("SPECRUNE_BIN 指向读不到的文件：不写 bin 并回显该路径", ()
     pathEnv: s.pathEnv,
     env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: missing },
   });
-  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, /安装未完成/);
   assert.match(res.stderr, /解析到的 specrune 二进制读不到/);
   assert.ok(res.stderr.includes(missing), "告警必须回显用户填的路径");
   assert.ok(!existsSync(join(s.home, "specrune", ...bundledRel().split("/"))));
@@ -619,7 +617,10 @@ test("从 specrune 依赖树解析平台包，再把二进制落到 bin/", () =>
       },
     },
   );
-  assert.equal(res.status, 0, res.stderr);
+  // 平台二进制是故意不可执行的字节，用于验证解析与复制；技能调用会按新语义
+  // 失败并让 install 退出 1，但复制在技能之前已完成。
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, /安装未完成/);
   assert.deepEqual(readFileSync(join(home, "specrune", ...bundledRel().split("/"))), bytes);
 });
 
@@ -891,7 +892,7 @@ test("旧状态缺 skills 字段时 status 显示 unknown", () => {
   assert.equal(payload.cli, "unknown");
 });
 
-test("skills 失败时安装仍成功并给出重跑命令", () => {
+test("skills 失败时安装退出非 0 并给出重跑命令", () => {
   const s = setup();
   const log = join(s.root, "cli.log");
   const cli = fakeSkillsCli(s.root);
@@ -904,9 +905,10 @@ test("skills 失败时安装仍成功并给出重跑命令", () => {
       SPECRUNE_FAKE_CLI_EXIT: "1",
     },
   });
-  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.status, 1, res.stderr);
   assert.match(res.stderr, /技能安装失败/);
   assert.match(res.stderr, /重跑: specrune skills install/);
+  assert.match(res.stderr, /安装未完成/);
   assert.ok(existsSync(join(s.home, "specrune", "plugin.js")));
   const state = readJson(join(s.home, "specrune", "specrune-install.json"));
   assert.equal("skills" in state, false);
@@ -926,7 +928,7 @@ test("skills 失败的重跑命令给含空格的路径加引号", () => {
       SPECRUNE_FAKE_CLI_EXIT: "1",
     },
   });
-  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.status, 1, res.stderr);
   assert.ok(
     res.stderr.includes(`--skills-dir "${join(resolve(spacedHome), "skills")}"`),
     `重跑命令必须给含空格的路径加引号：${res.stderr}`,
@@ -968,6 +970,19 @@ test("用法错误退出码为 2", () => {
   assert.equal(run(["install", "--home"]).status, 2);
   assert.equal(run(["status", "--dry-run"]).status, 2);
   assert.equal(run(["uninstall", "--json"]).status, 2);
+  assert.equal(run(["install", "-g", "--scope", "global"]).status, 2);
+});
+
+test("-g 等价 --scope global，且 --developer 不参与 DSH 安装", () => {
+  const s = setup();
+  const res = run(["install", "-g", "--developer", "Ada", "--home", s.home, "--profile", "work"], {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  const state = readJson(join(s.home, "specrune", "specrune-install.json"));
+  assert.equal(state.scope, undefined);
+  assert.equal(state.profile, "work");
 });
 
 test("templateFiles 与中立文件清单一致", () => {

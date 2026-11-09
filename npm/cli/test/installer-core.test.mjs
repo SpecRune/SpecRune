@@ -2,6 +2,7 @@
 // 不触碰真实宿主目录；所有安装落点都在系统临时目录里。
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -26,6 +27,14 @@ function tempDir(t) {
   return dir;
 }
 
+// initProject 造一个已初始化项目：project scope 自动 init 以 workflow.md 缺失
+// 为触发条件，已有 workflow.md 时安装器不会再调外部 CLI。
+function initProject(root) {
+  mkdirSync(join(root, ".specrune"), { recursive: true });
+  writeFileSync(join(root, ".specrune", "workflow.md"), "# workflow\n");
+  return root;
+}
+
 function makeAdapter(overrides = {}) {
   const adapter = {
     name: "fake",
@@ -45,7 +54,7 @@ function makeAdapter(overrides = {}) {
           statePath: join(projectRoot, ".specrune", ".state", "plugins", "fake.json"),
         };
       }
-      const root = resolve(opts.dir || join(tmpdir(), "specrune-fake-global"));
+      const root = resolve(opts.dir || adapterState.globalRoot);
       return {
         scope: "global",
         projectRoot: null,
@@ -61,7 +70,10 @@ function makeAdapter(overrides = {}) {
     },
     ...overrides,
   };
-  const adapterState = { version: 1 };
+  const adapterState = {
+    version: 1,
+    globalRoot: join(tmpdir(), `specrune-fake-global-${process.pid}-${Math.random().toString(16).slice(2)}`),
+  };
   return { adapter, adapterState };
 }
 
@@ -83,15 +95,30 @@ function harness(adapterOverrides = {}, coreOverrides = {}) {
   const stdout = [];
   const stderr = [];
   const calls = [];
-  const { skills = defaultSkills } = coreOverrides;
+  const initCalls = [];
+  const {
+    skills = defaultSkills,
+    locateBinary = () => "",
+    spawnInit,
+    env,
+    cwd,
+  } = coreOverrides;
 
   const installer = createInstaller(adapter, {
-    locateBinary: () => "",
+    locateBinary,
     spawnSkills: (binary, args) => {
       const result = skills(args, binary);
       calls.push({ binary, args, result });
       return result;
     },
+    spawnInit:
+      spawnInit &&
+      ((binary, args) => {
+        initCalls.push({ binary, args });
+        return spawnInit(binary, args);
+      }),
+    env,
+    cwd,
     stdout: { write: (text) => (stdout.push(text), true) },
     stderr: { write: (text) => (stderr.push(text), true) },
   });
@@ -200,7 +227,7 @@ test("adapter.coreVersion 不匹配时报错并给出对应升级方向", () => 
 
 test("scope 纠正：requested → actual，输出实际 scope", async (t) => {
   const root = tempDir(t);
-  mkdirSync(join(root, ".specrune"), { recursive: true });
+  initProject(root);
   const h = harness({
     actualScope: (requested) => ({
       scope: "project",
@@ -208,7 +235,7 @@ test("scope 纠正：requested → actual，输出实际 scope", async (t) => {
     }),
   });
 
-  const code = await h.installer.main(["install", "--dir", root]);
+  const code = await h.installer.main(["install", "--scope", "global", "--dir", root]);
   assert.equal(code, 0);
   assert.ok(existsSync(join(root, ".fake", "plugin.txt")));
   assert.match(h.stdout(), /scope=project/);
@@ -218,20 +245,27 @@ test("scope 纠正：requested → actual，输出实际 scope", async (t) => {
   );
 });
 
-test("project 前置：缺 .specrune 拒绝安装", async (t) => {
+test("project 前置：自动 init 失败时拒绝安装", async (t) => {
   const root = tempDir(t);
-  const h = harness();
+  const h = harness(
+    {},
+    {
+      locateBinary: () => "/fake/specrune",
+      spawnInit: () => ({ status: 1 }),
+    },
+  );
 
   const code = await h.installer.main(["install", "--scope", "project", "--dir", root]);
   assert.equal(code, 1);
-  assert.match(h.stderr(), /项目未初始化/);
+  assert.match(h.stderr(), /自动初始化项目失败/);
+  assert.match(h.stderr(), /--developer/);
   assert.equal(existsSync(join(root, ".fake")), false);
   assert.equal(skillInstallCalls(h.calls).length, 0);
 });
 
 test("互斥：另一 scope 存在时默认拒绝", async (t) => {
   const root = tempDir(t);
-  mkdirSync(join(root, ".specrune"), { recursive: true });
+  initProject(root);
   const h = harness({
     detectOtherScope: () => ({
       scope: "global",
@@ -248,9 +282,41 @@ test("互斥：另一 scope 存在时默认拒绝", async (t) => {
   assert.equal(skillInstallCalls(h.calls).length, 0);
 });
 
+test("互斥先于自动 init：显式 project + global 已装时不初始化项目", async (t) => {
+  const root = tempDir(t);
+  let initCalled = 0;
+  const h = harness(
+    {
+      defaultScope: "project",
+      detectOtherScope: () => ({
+        scope: "global",
+        root: join(root, "global-fake"),
+        found: ["plugin.txt"],
+        installed: true,
+      }),
+    },
+    {
+      locateBinary: () => "/fake/specrune",
+      spawnInit: () => {
+        initCalled += 1;
+        mkdirSync(join(root, ".specrune"), { recursive: true });
+        writeFileSync(join(root, ".specrune", "workflow.md"), "# workflow\n");
+        return { status: 0 };
+      },
+    },
+  );
+
+  const code = await h.installer.main(["install", "--scope", "project", "--dir", root]);
+  assert.equal(code, 1);
+  assert.match(h.stderr(), /已有 fake 安装/);
+  assert.equal(initCalled, 0, "互斥失败必须发生在自动 init 之前");
+  assert.equal(existsSync(join(root, ".specrune")), false, "不得留下项目核心副作用");
+  assert.equal(existsSync(join(root, ".fake")), false);
+});
+
 test("互斥：--force 继续并警告", async (t) => {
   const root = tempDir(t);
-  mkdirSync(join(root, ".specrune"), { recursive: true });
+  initProject(root);
   const h = harness({
     detectOtherScope: () => ({
       scope: "global",
@@ -335,27 +401,40 @@ test("stateFields：cli 兜底放在 adapter 字段之后，保持旧状态键�
   assert.equal(state.cliPath, "/bin/specrune");
 });
 
-test("skills fail-open：失败时插件仍安装成功并给出重跑命令", async (t) => {
+test("skills 失败：状态仍写入，但 install 退出非 0 并给出重跑命令", async (t) => {
   const root = tempDir(t);
+  let fail = true;
   const h = harness(
     {},
     {
-      skills: () => ({ status: 1, stdout: "", stderr: "boom" }),
+      skills: (args) =>
+        fail ? { status: 1, stdout: "", stderr: "boom" } : defaultSkills(args),
     },
   );
 
   const code = await h.installer.main(["install", "--dir", root]);
-  assert.equal(code, 0);
+  assert.equal(code, 1);
   assert.ok(existsSync(join(root, "plugin.txt")));
   assert.ok(existsSync(join(root, "specrune-install.json")));
   const state = JSON.parse(readFileSync(join(root, "specrune-install.json"), "utf8"));
   assert.equal(state.skills, undefined);
   assert.match(h.stderr(), /技能安装失败/);
   assert.match(h.stderr(), /重跑: specrune skills install --adapter fake/);
+  assert.match(h.stderr(), /安装未完成/);
+  assert.match(h.stderr(), /重跑：specrune-fake install/);
   assert.match(h.stderr(), /boom/);
+
+  // 状态已写入：技能恢复后重跑必须成功，且不能把我们写过的宿主文件当成用户改动。
+  fail = false;
+  h.clear();
+  const retry = await h.installer.main(["install", "--dir", root]);
+  assert.equal(retry, 0, h.stderr());
+  assert.doesNotMatch(h.stderr(), /已存在且内容与当前模板不同/);
+  const retried = JSON.parse(readFileSync(join(root, "specrune-install.json"), "utf8"));
+  assert.equal(retried.skills.sharedRoot, "/skills");
 });
 
-test("skills fail-open：spawn 抛错也不阻断插件安装", async (t) => {
+test("skills 失败：spawn 抛错也退出非 0，插件与状态仍写入", async (t) => {
   const root = tempDir(t);
   const h = harness(
     {},
@@ -367,10 +446,11 @@ test("skills fail-open：spawn 抛错也不阻断插件安装", async (t) => {
   );
 
   const code = await h.installer.main(["install", "--dir", root]);
-  assert.equal(code, 0);
+  assert.equal(code, 1);
   assert.ok(existsSync(join(root, "plugin.txt")));
+  assert.ok(existsSync(join(root, "specrune-install.json")));
   assert.match(h.stderr(), /spawn failed/);
-  assert.match(h.stderr(), /重跑:/);
+  assert.match(h.stderr(), /安装未完成/);
 });
 
 test("uninstall：先 skills remove，再删文件，再清空目录", async (t) => {
@@ -576,4 +656,260 @@ test("未安装时 status 人读输出仍包含其它 scope", async (t) => {
   assert.match(h.stdout(), /scope: global/);
   assert.match(h.stdout(), /状态: 未安装/);
   assert.match(h.stdout(), /其它 scope: project/);
+});
+
+test("parse：-g 等价 --scope global，且与 --scope 互斥", () => {
+  const h = harness();
+
+  const short = h.installer.parse(["install", "-g"]);
+  assert.equal(short.scope, "global");
+  assert.equal(short.scopeExplicit, true);
+
+  assert.equal(h.installer.parse(["uninstall", "-g"]).scope, "global");
+  assert.equal(h.installer.parse(["status", "-g"]).scope, "global");
+  assert.equal(h.installer.parse(["uninstall", "-g"]).scopeExplicit, true);
+
+  assert.throws(
+    () => h.installer.parse(["install", "-g", "--scope", "project"]),
+    /-g 与 --scope 不能同时使用/,
+  );
+  assert.throws(
+    () => h.installer.parse(["install", "--scope", "project", "-g"]),
+    /-g 与 --scope 不能同时使用/,
+  );
+  assert.throws(
+    () => h.installer.parse(["install", "--scope=project", "-g"]),
+    /-g 与 --scope 不能同时使用/,
+  );
+
+  const explicit = h.installer.parse(["install", "--scope", "project"]);
+  assert.equal(explicit.scopeExplicit, true);
+  assert.equal(h.installer.parse(["install"]).scopeExplicit, false);
+});
+
+test("parse：未配置 defaultScope 时默认 project；--developer 透传", () => {
+  const h = harness({ defaultScope: undefined });
+  assert.equal(h.installer.parse(["install"]).scope, "project");
+
+  assert.equal(h.installer.parse(["install", "--developer", "Ada"]).developer, "Ada");
+  assert.equal(h.installer.parse(["install", "--developer=Ada"]).developer, "Ada");
+  assert.throws(
+    () => h.installer.parse(["install", "--developer"]),
+    /--developer 需要一个值/,
+  );
+});
+
+test("-g 与 --scope 冲突退出 2，且不写任何文件", async (t) => {
+  const root = tempDir(t);
+  const h = harness();
+
+  const code = await h.installer.main(["install", "-g", "--scope", "project", "--dir", root]);
+  assert.equal(code, 2);
+  assert.match(h.stderr(), /-g 与 --scope 不能同时使用/);
+  assert.equal(existsSync(join(root, ".fake")), false);
+});
+
+test("-g 只装 global，不创建项目核心", async (t) => {
+  const cfg = tempDir(t);
+  const project = tempDir(t);
+  const h = harness({ defaultScope: "project" }, { cwd: project });
+
+  const code = await h.installer.main(["install", "-g", "--dir", cfg]);
+  assert.equal(code, 0, h.stderr());
+  assert.ok(existsSync(join(cfg, "plugin.txt")));
+  assert.equal(existsSync(join(project, ".specrune")), false);
+});
+
+test("默认 project：新项目自动 init 并写宿主文件", async (t) => {
+  const root = tempDir(t);
+  const initCalls = [];
+  const h = harness(
+    { defaultScope: "project" },
+    {
+      locateBinary: () => "/fake/specrune",
+      spawnInit: (binary, args) => {
+        initCalls.push({ binary, args });
+        mkdirSync(join(root, ".specrune"), { recursive: true });
+        writeFileSync(join(root, ".specrune", "workflow.md"), "# workflow\n");
+        return { status: 0 };
+      },
+    },
+  );
+
+  const code = await h.installer.main(["install", "--dir", root, "--developer", "Ada"]);
+  assert.equal(code, 0, h.stderr());
+  assert.deepEqual(initCalls, [
+    { binary: "/fake/specrune", args: ["init", "--dir", root, "--developer", "Ada"] },
+  ]);
+  assert.ok(existsSync(join(root, ".specrune", "workflow.md")));
+  assert.ok(existsSync(join(root, ".fake", "plugin.txt")));
+  assert.match(h.stdout(), /已初始化项目核心/);
+});
+
+test("自动 init 失败：退出 1，不写宿主文件，提示 --developer", async (t) => {
+  const root = tempDir(t);
+  const h = harness(
+    { defaultScope: "project" },
+    {
+      locateBinary: () => "/fake/specrune",
+      spawnInit: () => ({ status: 1, stderr: "no developer" }),
+    },
+  );
+
+  const code = await h.installer.main(["install", "--dir", root]);
+  assert.equal(code, 1);
+  assert.equal(existsSync(join(root, ".fake")), false);
+  assert.equal(existsSync(join(root, ".specrune")), false);
+  assert.match(h.stderr(), /自动初始化项目失败/);
+  assert.match(h.stderr(), /--developer/);
+  assert.equal(skillInstallCalls(h.calls).length, 0);
+});
+
+test("--dry-run：新项目只打印 init 计划，不 init、不写盘", async (t) => {
+  const root = tempDir(t);
+  let initCalled = 0;
+  const h = harness(
+    { defaultScope: "project" },
+    {
+      locateBinary: () => "/fake/specrune",
+      spawnInit: () => {
+        initCalled += 1;
+        return { status: 0 };
+      },
+    },
+  );
+
+  const code = await h.installer.main(["install", "--dir", root, "--dry-run"]);
+  assert.equal(code, 0, h.stderr());
+  assert.equal(initCalled, 0);
+  assert.match(h.stdout(), /\[dry-run\] 初始化项目核心/);
+  assert.equal(existsSync(join(root, ".specrune")), false);
+  assert.equal(existsSync(join(root, ".fake")), false);
+});
+
+test("项目根识别：最近的 .specrune 祖先优先于子目录 cwd", async (t) => {
+  const root = tempDir(t);
+  initProject(root);
+  const nested = join(root, "a", "b");
+  mkdirSync(nested, { recursive: true });
+  const h = harness({ defaultScope: "project" }, { cwd: nested });
+
+  const code = await h.installer.main(["install", "--scope", "project"]);
+  assert.equal(code, 0, h.stderr());
+  assert.ok(existsSync(join(root, ".fake", "plugin.txt")));
+  assert.equal(existsSync(join(nested, ".fake")), false);
+});
+
+test("项目根识别：显式 --dir 优先于祖先", async (t) => {
+  const root = tempDir(t);
+  initProject(root);
+  const explicit = tempDir(t);
+  initProject(explicit);
+  const nested = join(root, "sub");
+  mkdirSync(nested, { recursive: true });
+  const h = harness({ defaultScope: "project" }, { cwd: nested });
+
+  const code = await h.installer.main(["install", "--scope", "project", "--dir", explicit]);
+  assert.equal(code, 0, h.stderr());
+  assert.ok(existsSync(join(explicit, ".fake", "plugin.txt")));
+  assert.equal(existsSync(join(root, ".fake")), false);
+});
+
+test("项目根识别：无 .specrune 时用 git worktree 根", async (t) => {
+  const root = tempDir(t);
+  const git = spawnSync("git", ["init", root], { encoding: "utf8", windowsHide: true });
+  if (git.error || git.status !== 0) {
+    t.skip("git 不可用");
+    return;
+  }
+  const nested = join(root, "sub");
+  mkdirSync(nested, { recursive: true });
+  const h = harness(
+    { defaultScope: "project" },
+    {
+      cwd: nested,
+      locateBinary: () => "/fake/specrune",
+      spawnInit: () => {
+        mkdirSync(join(root, ".specrune"), { recursive: true });
+        writeFileSync(join(root, ".specrune", "workflow.md"), "# workflow\n");
+        return { status: 0 };
+      },
+    },
+  );
+
+  const code = await h.installer.main(["install", "--scope", "project"]);
+  assert.equal(code, 0, h.stderr());
+  assert.ok(existsSync(join(root, ".fake", "plugin.txt")));
+  assert.equal(existsSync(join(nested, ".fake")), false);
+});
+
+test("模式识别：已有 project 安装时裸跑 install 沿用 project", async (t) => {
+  const root = tempDir(t);
+  initProject(root);
+  const h = harness({ defaultScope: "project" });
+
+  assert.equal(await h.installer.main(["install", "--dir", root]), 0);
+  h.clear();
+  const code = await h.installer.main(["install", "--dir", root]);
+  assert.equal(code, 0, h.stderr());
+  assert.match(h.stdout(), /scope=project/);
+  assert.ok(existsSync(join(root, ".fake", "plugin.txt")));
+});
+
+test("模式识别：已有 global 安装时裸跑 install 沿用 global 并只补项目 core", async (t) => {
+  const globalRoot = mkdtempSync(join(tmpdir(), "specrune-fake-global-"));
+  t.after(() => rmSync(globalRoot, { recursive: true, force: true }));
+  const project = tempDir(t);
+  const h = harness(
+    { defaultScope: "project" },
+    {
+      cwd: project,
+      locateBinary: () => "/fake/specrune",
+      spawnInit: () => {
+        mkdirSync(join(project, ".specrune"), { recursive: true });
+        writeFileSync(join(project, ".specrune", "workflow.md"), "# workflow\n");
+        return { status: 0 };
+      },
+    },
+  );
+  h.adapterState.globalRoot = globalRoot;
+
+  assert.equal(
+    await h.installer.main(["install", "--scope", "global", "--dir", globalRoot]),
+    0,
+  );
+  h.clear();
+  h.calls.length = 0;
+  const code = await h.installer.main(["install"]);
+  assert.equal(code, 0, h.stderr());
+  assert.match(h.stdout(), /沿用 global/);
+  assert.ok(existsSync(join(project, ".specrune", "workflow.md")));
+  assert.equal(existsSync(join(project, ".fake")), false, "不得写项目宿主文件");
+  assert.ok(existsSync(join(globalRoot, "plugin.txt")));
+  assert.equal(skillInstallCalls(h.calls).length, 1);
+  assert.ok(skillInstallCalls(h.calls)[0].args.includes("global"));
+});
+
+test("模式识别：两处都装时 status/uninstall 报冲突并给两条清理命令", async (t) => {
+  const globalRoot = tempDir(t);
+  const project = tempDir(t);
+  initProject(project);
+  const h = harness({ defaultScope: "project" }, { cwd: project });
+  h.adapterState.globalRoot = globalRoot;
+
+  assert.equal(await h.installer.main(["install", "--scope", "project", "--dir", project]), 0);
+  assert.equal(await h.installer.main(["install", "--scope", "global", "--dir", globalRoot]), 0);
+
+  h.clear();
+  let code = await h.installer.main(["status"]);
+  assert.equal(code, 1);
+  assert.match(h.stderr(), /--scope project/);
+  assert.match(h.stderr(), /--scope global/);
+
+  h.clear();
+  code = await h.installer.main(["uninstall"]);
+  assert.equal(code, 1);
+  assert.match(h.stderr(), /--scope project/);
+  assert.ok(existsSync(join(project, ".fake", "plugin.txt")), "冲突时不得删除 project 安装");
+  assert.ok(existsSync(join(globalRoot, "plugin.txt")), "冲突时不得删除 global 安装");
 });

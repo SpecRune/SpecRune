@@ -62,8 +62,8 @@ cd core && CGO_ENABLED=0 go build -trimpath -o ../bin/specrune ./cmd/specrune
 
 | 模式 | 适用场景 | 技能落点 | 项目里有什么 |
 |---|---|---|---|
-| **global**（默认） | 一台机器多个项目共用 | `~/.agents/skills/`；Claude 另链 `~/.claude/skills/`，DSH 另链 `<DSH_HOME>/skills/` | 只有 `.specrune/` |
-| **project** | 项目锁版本 / 全局目录不可写 | `<项目>/.agents/skills/`；Claude 另链 `<项目>/.claude/skills/` | `.specrune/`、`.agents/skills/`、宿主目录（如 `.opencode/`） |
+| **global**（`-g`；dsh 默认） | 一台机器多个项目共用 | `~/.agents/skills/`；Claude 另链 `~/.claude/skills/`，DSH 另链 `<DSH_HOME>/skills/` | 只有 `.specrune/` |
+| **project**（安装器默认） | 项目锁版本 / 全局目录不可写 | `<项目>/.agents/skills/`；Claude 另链 `<项目>/.claude/skills/` | `.specrune/`、`.agents/skills/`、宿主目录（如 `.opencode/`） |
 
 五宿主能力矩阵（`<adapter>` 是**宿主适配器**标识，不是操作系统，也不是机器名）：
 
@@ -77,36 +77,41 @@ cd core && CGO_ENABLED=0 go build -trimpath -o ../bin/specrune ./cmd/specrune
 
 `specrune-windows` / `specrune-windows-amd64` 之类是 npm 按平台装的**二进制包**，不是安装器；安装器永远是 `specrune-<adapter>`（例如 `specrune-opencode`）。
 
-### global 模式（默认）
-
-```bash
-npm i -g specrune
-specrune init --developer 你的名字
-npm i -g specrune-opencode
-specrune-opencode install          # 默认 --scope global
-```
-
-其他宿主同理：`specrune-pi install`、`specrune-claude install`、`specrune-dsh-host` 安装后跑 `specrune-dsh install`。项目里只有 `.specrune/`；技能与插件在宿主全局目录，所有项目共用。
-
-### project 模式
+### project 模式（默认）
 
 ```bash
 cd <项目>
-specrune init --developer 你的名字
 npm i -g specrune-opencode
-specrune-opencode install --scope project
+specrune-opencode install --developer 你的名字
 ```
 
-项目里会有 `.specrune/`、`.agents/skills/` 与宿主目录（OpenCode 为 `.opencode/`，Claude 为 `.claude/`，Pi 为 `.pi/`，Codex 为 `.codex/`）。project scope 要求项目已 `specrune init`，否则安装器直接失败并提示，不会留下「插件装好了、技能没装」的半装状态。
+安装器默认按 project 安装；缺 `.specrune/workflow.md` 时会先自动调用
+`specrune init --dir <项目根> --developer <名字>`，不需要手动初始化。安装后项目里
+会有 `.specrune/`、`.agents/skills/` 与宿主目录（OpenCode 为 `.opencode/`，
+Claude 为 `.claude/`，Pi 为 `.pi/`，Codex 为 `.codex/`）。不带 `--dir` 时项目根按
+最近的 `.specrune/` 祖先 → git worktree 根 → 当前目录识别。
+
+### global 模式（`-g`）
+
+```bash
+npm i -g specrune
+specrune init --developer 你的名字   # global 安装不创建项目核心，按项目手动 init
+npm i -g specrune-opencode
+specrune-opencode install -g         # 等价 --scope global
+```
+
+`-g` 只装全局插件与全局技能，不创建 `.specrune/`。其他宿主同理：
+`specrune-pi install -g`、`specrune-claude install -g`、`specrune-dsh-host` 安装后跑
+`specrune-dsh install`（DSH 只有 global）。已有 global 安装时，在项目里裸跑
+`specrune-opencode install` 会自动沿用 global 并只补当前项目的 `.specrune/`，不会
+重复装项目宿主文件。
 
 ### Windows 完整示例（PowerShell）
 
 ```powershell
-npm i -g specrune
 npm i -g specrune-opencode
 cd C:\path\to\project
-specrune init --developer "你的名字"
-specrune-opencode install --scope project
+specrune-opencode install --developer "你的名字"
 ```
 
 不要写成 `npm i -g specrune-windows` 或 `specrune-windows install`：`specrune-windows-*` 是平台二进制包，安装器是 `specrune-<adapter>`。
@@ -114,17 +119,17 @@ specrune-opencode install --scope project
 ## 快速开始
 
 ```bash
-# 1. 在项目根初始化（只建 .specrune/；宿主插件单独安装）
-specrune init --developer 你的名字
-
-# 2. 选一种模式安装宿主插件（global 省略 --scope）
+# 1. 一条命令安装宿主插件（默认 project；缺 .specrune/ 会自动 init）
 npm i -g specrune-opencode
-specrune-opencode install --scope project
+specrune-opencode install --developer 你的名字
 
-# 3. 建任务并绑定到当前会话
+# 2. 建任务并绑定到当前会话
 specrune task create "做某件事" --slug do-something --description "背景与目标"
 specrune task start do-something
 ```
+
+只想建核心、不装宿主插件（CI / core-only）时，单独运行
+`specrune init --developer 你的名字`。
 
 之后在 Pi / OpenCode / Claude Code / Codex / DSH 里正常对话，注入自动发生。五个插件包都自带 CLI 与平台二进制：
 
@@ -181,11 +186,11 @@ global ↔ project 切换流程（以 OpenCode 为例）：
 ```bash
 specrune-opencode uninstall --scope global
 specrune skills remove --adapter opencode --scope global
-cd <项目> && specrune init --developer <name>
-specrune-opencode install --scope project
+cd <项目>
+specrune-opencode install --scope project   # 缺 .specrune/ 会自动 init
 ```
 
-只在新项目里开始用 global 模式：`cd <项目> && specrune init` 即可，不需要再装插件。
+只在新项目里开始用 global 模式：`cd <项目> && specrune init`（已装 global 的机器上也可以直接裸跑 `specrune-opencode install`，它会自动补当前项目 `.specrune/`，不重复装全局插件）。
 
 ### 按项目禁用
 

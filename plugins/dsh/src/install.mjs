@@ -96,21 +96,24 @@ const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
 不要用 npx：它在临时目录里运行，装出来的中立目录会随缓存清理失效。
 
 用法:
-  specrune-dsh install   [--scope global|project] [--home <DSH_HOME>] [--profile <名>] [--dry-run] [--force]
-  specrune-dsh uninstall [--scope global|project] [--home <DSH_HOME>] [--profile <名>] [--dry-run] [--force]
-  specrune-dsh status    [--scope global|project] [--home <DSH_HOME>] [--profile <名>] [--json]
+  specrune-dsh install   [-g | --scope global|project] [--home <DSH_HOME>] [--profile <名>] [--dry-run] [--force]
+  specrune-dsh uninstall [-g | --scope global|project] [--home <DSH_HOME>] [--profile <名>] [--dry-run] [--force]
+  specrune-dsh status    [-g | --scope global|project] [--home <DSH_HOME>] [--profile <名>] [--json]
 
 选项:
-  --scope global|project  DSH 只有机器级安装；显式传 project 会纠正为 global 并提示
+  -g                等价 --scope global；DSH 默认 global，不能与 --scope 同时出现
+  --scope global|project  DSH 只有机器级安装；默认 global，显式传 project 会纠正为 global 并提示
   --home <路径>      DSH 数据根，默认取环境变量 DSH_HOME，再回退 ~/.dsh
   --profile <名>     DSH profile，默认取环境变量 DSH_PROFILE，再回退 desktop
+  --developer <名字> 兼容共享安装器选项；DSH 不初始化项目，不使用该值
   --dry-run          只打印计划，不写盘、不改状态文件、不跑 pnpm
   --force            install 覆盖被改过的中立文件（uninstall 总是清场）
   --json             status 以机器可读 JSON 输出
   -h, --help         显示本帮助
 
 安装同时调用自带 CLI 的 'specrune skills install --adapter dsh --scope global
---skills-dir <home>/skills'；技能安装失败只告警，插件安装仍然成功。
+--skills-dir <home>/skills'。技能安装失败时状态仍写入，但 install 退出非 0 并给出
+重跑命令。
 
 退出码: 0 成功，1 运行失败，2 用法错误。
 `;
