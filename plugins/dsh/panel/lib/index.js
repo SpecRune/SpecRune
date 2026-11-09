@@ -126,6 +126,29 @@ const PROJECT_HOST_INSTALLERS = {
   codex: true,
 };
 
+// 面板上可管理的宿主（11-08）。与上面的 init 表刻意分开——init 只建核心，
+// 不再按勾选装宿主。
+//   - scope 写死而不是让安装器纠正：codex 只有 project（纠正会白多一条告警），
+//     dsh 只有 global 且 allowDir=false（传 --dir 直接 usagef）；
+//   - manageable=false 的只显示状态：dsh 是面板自己的宿主，卸了面板跟着坏；
+//   - scope=project 的宿主（codex）入口挂项目卡，其余挂全局区。
+const HOSTS = {
+  pi: { scope: "global", manageable: true },
+  opencode: { scope: "global", manageable: true },
+  claude: { scope: "global", manageable: true },
+  codex: { scope: "project", manageable: true },
+};
+// 全局区列这三个；codex 走项目卡。dsh 不列——能打开面板就证明它在。
+const GLOBAL_HOSTS = ["pi", "opencode", "claude"];
+// 缺安装器时给用户复制的命令用。宿主包与适配器名不同名（dsh → -host），
+// 拼错就是一条跑不通的命令，所以列成表而不是现拼。
+const HOST_PKG = {
+  pi: "specrune-pi",
+  opencode: "specrune-opencode",
+  claude: "specrune-claude",
+  codex: "specrune-codex",
+  dsh: "specrune-dsh-host",
+};
 // 分支命名规范（10-20 用户裁决）：派生新分支必须是 `<type>/<slug>`。
 // 为什么管在这里而不是只在前端：前端归一只是引导，直接调 HTTP 能绕过；
 // 闸门必须落在真正执行 `worktree add -b` 的这个 handler 里。
@@ -266,7 +289,7 @@ const readTaskDocs = (dir) => {
 // 中立目录 = panel/lib 的上两级（plugin.js 与本包同住 <neutral>/）。
 // active-repo 由注入插件每轮写（last-write-wins），是「面板自动跟随当前
 // 工作项目」的信号源——见 plugin.js 的 recordActiveRepo。
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 const NEUTRAL_DIR = resolve(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
 // 会话 → 任务指针（10-19）：**直接用 SpecRune CLI 自己的会话文件**，
@@ -300,6 +323,31 @@ const readActiveRepo = () => {
   }
 };
 
+// ── 面板 UI 状态持久化（11-08）──
+// 展开/收起集合、滚动位置存服务端文件而非 localStorage：DSH 的 webview
+// 存储在会话切换时不保证落盘（实录：切对话回来状态全丢），中立目录的
+// state/ 与 active-repo 同处，一直活着。结构就是一张 key→value 表，
+// key 由客户端拼（含项目根时也只是一段字符串，不当路径用）。
+const UI_STATE_FILE = join(NEUTRAL_DIR, "state", "ui-state.json");
+const readUiState = () => {
+  try {
+    const j = JSON.parse(readFileSync(UI_STATE_FILE, "utf8"));
+    return j && typeof j === "object" ? j : {};
+  } catch {
+    return {};
+  }
+};
+const writeUiState = (next) => {
+  try {
+    // 原子写：先 tmp 再 rename，读的一方永远不会看到半截 JSON。
+    mkdirSync(dirname(UI_STATE_FILE), { recursive: true });
+    const tmp = `${UI_STATE_FILE}.tmp`;
+    writeFileSync(tmp, JSON.stringify(next));
+    renameSync(tmp, UI_STATE_FILE);
+  } catch {
+    /* 状态记不住只是退化回默认，不值得打扰路由 */
+  }
+};
 // worktree 的 .git 是文件（`gitdir: <root>/.git/worktrees/<name>`），主仓
 // 的 .git 是目录。返回该目录所属的主仓根——仅当主仓也在工作区列表里时
 // 才算「某项目的分支工作树」（10-19 用户反馈：开对话把 bug-fix 注册成
@@ -335,8 +383,14 @@ export function apply(ctx) {
       // fire-and-forget。
       if (projectsWarmed || !registry?.list) return;
       projectsWarmed = true;
-      ctx.inject(["subprocess"], (subSvc) => {
+      ctx.inject(["subprocess"], async (subSvc) => {
         const exe = specruneExe();
+        // exe 来自 specruneExe()（绝对路径或裸名 "specrune" 兜底）：裸名不能
+        // 直接塞 argv[0]，原因见 runExe。解析失败就让预热整体跳过。
+        let bin = exe;
+        try {
+          if (!isAbsolute(exe)) bin = await subSvc.subprocess.resolveExecutable(exe);
+        } catch { return; }
         const roots = new Set();
         for (const w of registry.list()) {
           try {
@@ -351,7 +405,7 @@ export function apply(ctx) {
           for (const args of [["task", "list", "--json"]]) {
             try {
               subSvc.subprocess.spawn({
-                argv: [exe, ...args],
+                argv: [bin, ...args],
                 cwd: main,
                 stdio: {
                   stdin: "ignore",
@@ -376,9 +430,13 @@ export function apply(ctx) {
     // 仅 40ms）——宿主退出要等在飞请求收尾，用户看到「退 app 卡几秒」。
     // 插件装配时发一个最小命令把二进制与运行时页进内存，用户点开面板时
     // 全走 warm 路径。fire-and-forget：失败不影响路由面。
-    try {
-      subprocess.spawn({
-        argv: [specruneExe(), "version"],
+    //
+    // apply 是同步的，解析要 await，所以整段挪进 promise 链；resolveExecutable
+    // 的拒绝也一并进 catch。
+    const warmExe = specruneExe();
+    (isAbsolute(warmExe) ? Promise.resolve(warmExe) : subprocess.resolveExecutable(warmExe))
+      .then((bin) => subprocess.spawn({
+        argv: [bin, "version"],
         cwd: process.cwd(),
         // stdio 形态照抄 runExe 的已知可用写法，避免运行时才炸的 API 猜测。
         stdio: {
@@ -387,13 +445,14 @@ export function apply(ctx) {
           stderr: { maxBytes: 4 * 1024 },
         },
         graceMs: 5_000,
-      });
-    } catch {
-      /* 预热是纯优化，任何失败都静默 */
-    }
+      }))
+      .catch(() => { /* 预热是纯优化，任何失败都静默 */ });
 
     const reply = (res, code, payload) => {
-      res.writeHead(code, { "content-type": "application/json; charset=utf-8" });
+      // no-store：面板路由全是动态数据，浏览器/内存缓存会在面板重挂载时
+      // 回放旧响应——ui-state 水合到旧值，表现就是「状态记不住」（11-08
+      // 实录：文件一直在写新值，界面永远是旧的）。
+      res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
       res.end(JSON.stringify(payload));
     };
 
@@ -408,7 +467,12 @@ export function apply(ctx) {
     // 增量 readFrom 并追加进文件：既抽干了管道，又让文件可被轮询出实时进度。
     const runExe = async (cwd, exe, args, timeoutMs = SPAWN_TIMEOUT_MS, logFile) => {
       const handle = subprocess.spawn({
-        argv: [exe, ...args],
+        // subprocess.spawn 不再自动解析 argv[0]：裸名要求宿主进程的 PATH 里
+        // 找得到，找不到在真 spawn 时才抛。宿主进程 PATH 常与登录 shell 不同
+        // （GUI 启动、npm 全局 bin 不在 PATH），裸名一抛，所有状态查询就塌成
+        // 「安装器不可用」。这里统一兜一层：裸名先解析，解析不了交给调用方
+        // 的 catch 拿可读消息。
+        argv: [isAbsolute(exe) ? exe : await subprocess.resolveExecutable(exe), ...args],
         cwd,
         stdio: {
           // stdin 预置终端能力查询的应答（见下方 TTY_REPLIES）：/dev/null 是
@@ -502,6 +566,91 @@ export function apply(ctx) {
       const exe = specruneExe();
       return runExe(cwd, exe, args, timeoutMs, logFile);
     };
+
+    // ── 宿主管理（11-08 拆分）──
+    // 装宿主与升项目是两件事：宿主是机器级的（codex 除外），装完对所有项目
+    // 生效；项目升级只升项目自己的文件。此前装宿主被塞在 init 里，已初始化
+    // 的项目再也碰不到，所以单独做一块。
+    //
+    // 解析安装器：Windows 上是 .cmd shim，resolveExecutable 走 PATHEXT 未必
+    // 命中，显式带后缀更稳；非 Windows 给裸名。
+    const hostExe = (host) =>
+      subprocess.resolveExecutable(process.platform === "win32" ? `specrune-${host}.cmd` : `specrune-${host}`);
+
+    // 查一个宿主的安装状态。dir 只在 codex（project scope）时有意义。
+    //
+    // 两种失败要分开，前端给的下一步完全不同：
+    // - missing：PATH 上没有 specrune-<host>，这台机器还没装安装器，给安装命令；
+    // - error：安装器在但跑挂了，给「重试」。
+    // 混成一句话的话，用户会去重装一个本来就装着的包。
+    const hostStatus = async (host, dir) => {
+      const spec = HOSTS[host];
+      const scopeArgs = spec.scope === "project" ? ["--scope", "project", "--dir", dir] : ["--scope", "global"];
+      let exe;
+      try {
+        exe = await hostExe(host);
+      } catch {
+        return { host, installed: false, missing: true, install: `npm i -g ${HOST_PKG[host]}` };
+      }
+      try {
+        const r = await runExe(dir || process.cwd(), exe, ["status", ...scopeArgs, "--json"], 15_000);
+        if (r.exitCode !== 0) return { host, installed: false };
+        const j = JSON.parse(r.out);
+        return { host, installed: !!j.installed, files: j.files || [] };
+      } catch (e) {
+        return { host, installed: false, error: String(e?.message || e).slice(0, 200) };
+      }
+    };
+
+    // 跑一次宿主动作（install / uninstall），返回 {host, ok, exitCode, out, err}。
+    // 单项失败由调用方记录，不抛。
+    //
+    // 装和卸都是两步，npm 包跟着一起走：
+    // - install：缺安装器先 npm i -g 拉包，再 install；
+    // - uninstall：先 uninstall 落文件，再 npm rm -g 卸包。
+    // 上游本来是让用户手敲这两步，面板替用户连起来跑。npm 装包常超 15s，单独给长超时。
+    //
+    // dry 必须在这里拼上 --dry-run，且 dry 时**不碰 npm**：确认弹窗写着
+    // 「未做任何改动」，卸包会破坏这句话（11-08 实录：预览就把文件删了）。
+    // projectScope：向导的项目级装配用（pi/opencode/claude 默认全局，但上游
+    // 支持项目模式）；与全局安装二选一，调用方负责先查全局态。
+    const runHost = async (host, verb, dir, force, dry, projectScope) => {
+      const spec = HOSTS[host];
+      const args = [verb, ...((projectScope || spec.scope === "project") ? ["--scope", "project", "--dir", dir] : ["--scope", "global"])];
+      if (force) args.push("--force");
+      if (dry) args.push("--dry-run");
+      const cwd = dir || process.cwd();
+      const pkg = HOST_PKG[host];
+      const steps = [];
+      const npmRun = async (...npmArgs) => {
+        const npm = await subprocess.resolveExecutable(process.platform === "win32" ? "npm.cmd" : "npm");
+        const r = await runExe(cwd, npm, npmArgs, 300_000);
+        steps.push({ step: `npm ${npmArgs.join(" ")}`, ok: r.exitCode === 0, out: r.out.slice(-800), err: r.err.slice(-400) });
+        return r;
+      };
+      try {
+        let exe;
+        try {
+          exe = await hostExe(host);
+        } catch (e) {
+          // 卸载时缺安装器就是没装过，没包可卸，直接报跳过。
+          if (verb !== "install") return { host, ok: false, skipped: true, exitCode: -1, out: "", err: `specrune-${host} 未安装，无包可卸`, steps };
+          const g = await npmRun("i", "-g", pkg);
+          // npm 退出码 0 也可能没挂上命令（缓存损坏、prefix 不可写等），
+          // 所以还是重新解析一次，解析不到就直接失败，不去撞第二条命令。
+          if (g.exitCode !== 0) return { host, ok: false, exitCode: g.exitCode, out: "", err: g.err.slice(-500), steps };
+          exe = await hostExe(host);
+        }
+        const r = await runExe(cwd, exe, args, 180_000);
+        steps.push({ step: `${pkg} ${args.join(" ")}`, ok: r.exitCode === 0, out: r.out.slice(-800), err: r.err.slice(-400) });
+        // 落文件成功才卸包；dry 时一律不卸。卸包失败不改整体结论——适配已经
+        // 摘干净了，留个命令在 PATH 上只是碍眼，steps 里标红即可。
+        if (verb === "uninstall" && r.exitCode === 0 && !dry) await npmRun("rm", "-g", pkg);
+        return { host, ok: r.exitCode === 0, exitCode: r.exitCode, out: r.out.slice(-2000), err: r.err.slice(-500), steps };
+      } catch (e) {
+        return { host, ok: false, exitCode: -1, out: "", err: String(e?.message || e).slice(0, 200), steps };
+      }
+    };
     // runGit 执行一次 git。
     const runGit = async (cwd, ...args) => {
       const exe = await subprocess.resolveExecutable("git");
@@ -521,6 +670,30 @@ export function apply(ctx) {
     };
 
     const repoOf = (url) => url.searchParams.get("repo") || "";
+    // 不需要 repo 的路由：项目列表是「填 repo 之前」的首屏数据源，宿主管理
+    // 只看全局。必须带 method 前缀，避免同名路径的其它方法被一并放行。
+    const REPO_FREE_ROUTES = new Set([
+      "GET /specrune/projects",
+      "GET /specrune/version",
+      "GET /specrune/hosts",
+      "POST /specrune/host",
+      // 项目还没进注册表时就得能跑：初始化整条链（探测、建目录、git init、
+      // 落 init、登记、导入）。它们各自校验 dir / parent，不吃 repo 参数。
+      "GET /specrune/project/inspect",
+      "POST /specrune/project/init",
+      "POST /specrune/project/import",
+      "POST /specrune/project/clone",
+      "POST /specrune/project/create",
+      "POST /specrune/project/gitinit",
+      "POST /specrune/project/register",
+      "POST /specrune/project/remove",
+      // 升级进度轮询只带 runId（服务端自己的运行表 + 日志文件），不涉及
+      // 任意路径；漏豁免会把轮询全部 400，升级明明在跑却报「缺 repo」退出
+      // （11-08 实录：升级失败退出码 -1）。
+      "GET /specrune/project/update-status",
+      "GET /specrune/ui-state",
+      "POST /specrune/ui-state",
+    ]);
 
     // ── worktree 编排（10-18-panel-project-worktree）──
     // 契约对齐旧壳 worktrees.rs（语义原样搬，D2）：安全纪律三条——删除
@@ -682,6 +855,11 @@ export function apply(ctx) {
         }
         const route = `${req.method} ${url.pathname}`;
         try {
+          // 其余路由都依赖 repo；缺 repo 统一 400（面板负责引导填写）。
+          // 两条豁免：项目列表是「填 repo 之前」的首屏数据源，宿主管理只看全局。
+          const isRepoFree = REPO_FREE_ROUTES.has(`${req.method} ${url.pathname}`);
+          const repo = isRepoFree ? "" : repoOf(url);
+          if (!isRepoFree && !repo) return reply(res, 400, { error: "缺 repo：在面板顶部填写仓库路径" });
           if (route === "GET /specrune/version") {
             // 版本面：CLI 构建戳 + 面板包版本。CLI 不可用时 cli 留 null，前端
             // 降级显示面板版本——标题徽标永远不空白（版本是「我在跑哪一版」的
@@ -827,7 +1005,11 @@ export function apply(ctx) {
               // 没有方向文案 = 工具与项目版本相等（CompareVersions 遇 - 截断，
               // 同 tag 不同 commit 也算相等）。还有分桶标题就说明文件确有差异，
               // 正是 -n 冲突另存设计的场景，照样可执行。
-              const buckets = out.match(/新文件（将新增）|模板已升级（将自动更新）|被你改过（需要决定）/);
+              // 除了文件内容差异，还有两类活：废弃文件清理（× 删除）与自动
+              // 迁移（+ 改名）。版本相等时它们才是唯一信号——漏认就落到
+              // unknown，卡片只显示「差异判定不可用」，明明有活可干。
+              const buckets = out.match(
+                /新文件（将新增）|模板已升级（将自动更新）|被你改过（需要决定）|废弃文件清理|将自动迁移/);
               if (buckets) {
                 return reply(res, 200, {
                   status: "upgradable",
@@ -883,12 +1065,39 @@ export function apply(ctx) {
               updateRuns.delete(updateRuns.keys().next().value);
             }
             // 不 await：路由立刻返回，前端马上开始轮询。
-            run(g.repo, ["update", "-y", "-n", "--allow-downgrade"], 300_000, logFile)
-              .then((r) => {
+            // 冲突一律 -f 覆盖：每次升级都有全量备份（.backup-<ts>/），旧内容
+            // 可回捞；-n 每轮都重生成 .new、冲突永不消、提示反复，已实测。
+            //
+            // 升级只跑 update：宿主目录的清理/重装不在面板职责里——上游会出
+            // 专门的清理功能（11-08 用户裁决），宿主管理区只管装/卸。
+            //
+            // 技能收拢是收尾的最后一步：项目级技能副本与全局重复时（0.6 代
+            // 项目装的遗留），update 有意不搬。只在「全局已齐 + 纯删项目副本」
+            // 这个零风险形态自动执行——dry-run 报「目标已一致」且「从源删除
+            // N>0」才动真格；全局缺东西（项目模式用户）只提示不搬。
+            const dedupeSkills = async (repo) => {
+              const dr = await run(repo, ["skills", "migrate", "--scope", "global", "--dry-run"], 60_000);
+              if (dr.exitCode !== 0) return 0;
+              // 没东西可搬（清单不存在/无需迁移）就是干净状态，别当不一致提示。
+              if (/没有可迁移|无需迁移/.test(dr.out)) return 0;
+              if (!/目标已一致/.test(dr.out)) {
+                try { appendFileSync(logFile, `\n[面板] 项目技能与全局未完全一致，未自动收拢（可用 specrune skills migrate 手动切换）\n`); } catch { /* 同上 */ }
+                return 0;
+              }
+              const n = Number((dr.out.match(/从源删除:\s*(\d+)/) || [0, 0])[1]);
+              if (!n) return 0;
+              try { appendFileSync(logFile, `\n\n—— 技能收拢（项目 ${n} 项与全局重复，删除项目副本）——\n`); } catch { /* 同上 */ }
+              const mr = await run(repo, ["skills", "migrate", "--scope", "global"], 120_000, logFile);
+              return mr.exitCode;
+            };
+            run(g.repo, ["update", "-y", "-f", "--allow-downgrade"], 300_000, logFile)
+              .then(async (r) => {
+                let worst = r.exitCode;
+                if (r.exitCode === 0) worst = (await dedupeSkills(g.repo)) || 0;
                 const e = updateRuns.get(runId);
-                if (e) e.exitCode = r.exitCode;
+                if (e) e.exitCode = worst;
               })
-              .catch((err) => {
+              .catch(async (err) => {
                 const e = updateRuns.get(runId);
                 if (!e) return;
                 e.exitCode = -1;
@@ -943,14 +1152,10 @@ export function apply(ctx) {
             const developer = (url.searchParams.get("developer") || "").trim();
             if (!rawDir || !developer) return reply(res, 400, { error: "缺 dir 或 developer" });
             const dir = resolve(rawDir);
-            // 平台旗标时代结束（PR #85 拆分）：init 收到 --dsh/--pi 等任何平台
-            // 旗标都直接报错。项目级核心由 init 建；勾选的其他宿主走各平台
-            // 安装器的**项目级**形态（`specrune-<host> install --scope project
-            // --dir <根>`，四平台全支持，codex 只有项目级）。npx 拉包有网络
-            // 成本，逐个装、单项失败不拖垮其余；DSH 不在其中——DSH 的适配
-            // 是机器级（中立目录，本面板即证明已装）。
-            //
-            // `dsh` 单列剔除而不是报未知平台：改动前的客户端默认勾 dsh 且恒传
+            // init 只建核心，不装任何宿主（11-08 拆分）：装宿主是独立操作，
+            // 在面板的宿主管理区做，init 只管 `.specrune/`。`platforms` 参数
+            // 保留下来只为校验拼错的平台名——勾选本身不再触发安装器。
+            // `dsh` 单列剔除而不是报未知平台：旧客户端默认勾 dsh 且恒传
             // platforms=dsh，宿主侧热更新而页面还挂着旧副本时会直接 400。
             const wanted = (url.searchParams.get("platforms") || "")
               .split(",").map((s) => s.trim()).filter((p) => p && p !== "dsh");
@@ -960,6 +1165,19 @@ export function apply(ctx) {
             // 输出也是结构化的，面板能拿到「建了什么/跳过了什么」而不是一段文本。
             const r = await run(dir, ["init", "--developer", developer, "--json"]);
             const body = { exitCode: r.exitCode, out: r.out.slice(-4000), err: r.err.slice(-2000) };
+            // init 的 ScaffoldVersion 恒为 0.1.0（上游有意：不伪装实现版本），
+            // 卡头徽标会立刻挂「可升级」。模板是本 CLI 刚落的，这里紧接着跑
+            // 一次 update 对齐版本戳——零文件改动、秒级，用户不必再手点。
+            if (r.exitCode === 0) {
+              try {
+                const u = await run(dir, ["update", "-y", "-f", "--allow-downgrade"], 120_000);
+                body.versionAligned = u.exitCode === 0;
+                if (u.exitCode !== 0) body.err = `${body.err}
+版本对齐失败：${u.err.slice(-300)}`.trim();
+              } catch (e) {
+                body.versionAligned = false;
+              }
+            }
             // 已初始化目录重跑时 CLI 会「保留已有内容」并以非零码收尾——那不是失败，
             // 而是「没覆盖用户文件」。把 skipped 挑出来，面板据此显示中性提示。
             try {
@@ -970,40 +1188,6 @@ export function apply(ctx) {
               body.ok = true;
             } catch {
               body.ok = r.exitCode === 0;
-            }
-            // 其他宿主的项目级装配（11-05 三修：弃 npx）。上游主形态是全局
-            // 安装（README：npm i -g specrune-<host> && … install），npx 不受
-            // 支持——安装器会把解析到的 CLI 绝对路径写进扩展文件，npx 的
-            // 临时路径退出即清，项目里留死路径（install.mjs 的注入逻辑）。
-            // 面板只调**已全局安装**的安装器（specrune-<host> 命令，路径稳定）；
-            // 未装就如实提示安装命令，不代跑 npx。核心已成功，单项失败只
-            // 记录不抛——前端逐行展示 ✓/✗。
-            if (wanted.length) {
-              body.hosts = [];
-              for (const host of wanted) {
-                try {
-                  // Windows 上安装器是 .cmd shim，resolveExecutable 走 PATHEXT
-                  // 未必命中，显式带后缀更稳；非 Windows 给裸名。
-                  const cmd = process.platform === "win32" ? `specrune-${host}.cmd` : `specrune-${host}`;
-                  const exe = await subprocess.resolveExecutable(cmd);
-                  const ir = await runExe(dir, exe,
-                    ["install", "--scope", "project", "--dir", dir],
-                    120_000);
-                  body.hosts.push({
-                    host,
-                    exitCode: ir.exitCode,
-                    out: ir.out.slice(-1500),
-                    err: ir.err.slice(-500),
-                  });
-                } catch (e) {
-                  body.hosts.push({
-                    host,
-                    exitCode: -1,
-                    out: "",
-                    err: `安装器不可用（${String(e?.message || e).slice(0, 120)}）——先全局安装：npm i -g specrune-${host}`,
-                  });
-                }
-              }
             }
             return reply(res, 200, body);
           }
@@ -1096,9 +1280,76 @@ export function apply(ctx) {
               return reply(res, 500, { error: `移除失败：${e?.message || e}` });
             }
           }
-          // 三条路由都依赖 repo；缺 repo 统一 400（面板负责引导填写）。
-          const repo = repoOf(url);
-          if (!repo) return reply(res, 400, { error: "缺 repo：在面板顶部填写仓库路径" });
+          // ── 面板 UI 状态（11-08）：展开集合 / 滚动位置 / 宿主卡折叠 ──
+          // GET 回整张表（很小），POST 合并一个键。值走 query 而不是 body：
+          // 值都是几十字节的数字/短字符串数组，省掉前端一套 body 编码。
+          if (route === "GET /specrune/ui-state") {
+            return reply(res, 200, readUiState());
+          }
+          if (route === "POST /specrune/ui-state") {
+            const key = (url.searchParams.get("key") || "").slice(0, 512);
+            if (!key) return reply(res, 400, { error: "缺 key" });
+            let value = null;
+            try {
+              value = JSON.parse(url.searchParams.get("value") ?? "null");
+            } catch {
+              return reply(res, 400, { error: "value 不是合法 JSON" });
+            }
+            const next = readUiState();
+            next[key] = value;
+            writeUiState(next);
+            return reply(res, 200, { ok: true });
+          }
+          // ── 宿主管理（11-08 拆分）──
+          // 排在 repo 守卫之前：全局宿主的安装状态与当前项目无关，没有项目时
+          // 也得能查、能装。codex 自带 dir 参数，不用 repo。
+          // 状态路由：全局三个 + dsh（只显示）+ 指定项目的 codex。
+          // 一次返回全部，前端不必逐个请求；安装器缺失的项带 error，照样列出。
+          if (route === "GET /specrune/hosts") {
+            const rawDir = (url.searchParams.get("dir") || "").trim();
+            const dir = rawDir ? resolve(rawDir) : "";
+            const rows = await Promise.all([
+              ...GLOBAL_HOSTS.map((h) => hostStatus(h, "")),
+              ...(dir ? [hostStatus("codex", dir)] : []),
+            ]);
+            return reply(res, 200, { hosts: rows.map((r) => ({ ...r, scope: HOSTS[r.host].scope, manageable: HOSTS[r.host].manageable, dir: HOSTS[r.host].scope === "project" ? dir : "" })) });
+          }
+          // 动作路由：verb=install|uninstall，host 必须可管理。
+          // dry=1 走 --dry-run 出计划（卸载确认弹层用），force=1 才带 --force。
+          // 卸载默认不强制：改过的文件保留并告警；升级的 -f 不同——那是覆盖且有备份。
+          if (route === "POST /specrune/host") {
+            const host = (url.searchParams.get("host") || "").trim();
+            const verb = url.searchParams.get("verb") === "uninstall" ? "uninstall" : "install";
+            const rawDir = (url.searchParams.get("dir") || "").trim();
+            const spec = HOSTS[host];
+            if (!spec) return reply(res, 400, { error: `未知宿主：${host || "(空)"}` });
+            if (!spec.manageable) return reply(res, 400, { error: `${host} 不支持面板管理` });
+            if (spec.scope === "project" && !rawDir) return reply(res, 400, { error: `${host} 需要 dir 参数` });
+            const dir = rawDir ? resolve(rawDir) : "";
+            if (spec.scope === "project" && !existsSync(join(dir, ".specrune"))) {
+              return reply(res, 400, { error: "不是 SpecRune 项目" });
+            }
+            const pscope = url.searchParams.get("pscope") === "1";
+            if (pscope && !rawDir) return reply(res, 400, { error: "项目级安装需要 dir 参数" });
+            // 全局/项目二选一（上游铁律：两处并存会重复加载）：项目级安装前
+            // 查全局态，已装全局直接拒绝并给出路。codex 无全局模式，跳过此查。
+            if (pscope && verb === "install" && host !== "codex") {
+              try {
+                const g = await runExe(dir, await hostExe(host), ["status", "--scope", "global", "--json"], 15_000);
+                let globalOn = false;
+                try { globalOn = !!JSON.parse(g.out).installed; } catch { /* 读不懂按未装 */ }
+                if (globalOn) return reply(res, 400, { error: `${host} 本机已是全局安装，项目级会重复加载；要项目级请先在「宿主适配」区卸载全局` });
+              } catch { /* 安装器缺失走正常拉包链路 */ }
+            }
+            if (url.searchParams.get("dry") === "1") {
+              const r = await runHost(host, verb, dir, false, true, pscope);
+              return reply(res, 200, { dry: true, ...r });
+            }
+            const r = await runHost(host, verb, dir, url.searchParams.get("force") === "1", false, pscope);
+            // 动作后立刻重查，前端拿到的是新状态而不是自己猜的。
+            const fresh = await hostStatus(host, dir);
+            return reply(res, r.ok ? 200 : 500, { ...r, status: fresh });
+          }
           if (route === "GET /specrune/session-task") {
             const sessionId = url.searchParams.get("session") || "";
             if (!sessionId) return reply(res, 400, { error: "缺 session" });

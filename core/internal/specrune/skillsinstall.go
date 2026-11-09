@@ -1280,8 +1280,12 @@ func sameSkillsPath(a, b string) bool {
 		bb = b
 	}
 	aa, bb = filepath.Clean(aa), filepath.Clean(bb)
+	// 与 withinPath 同理：macOS 的 /var 指向 /private/var，不解析会把同一个
+	// 目录判成两个。
+	aa, bb = resolveExistingPrefix(aa), resolveExistingPrefix(bb)
 	if IsWindows() {
 		return strings.EqualFold(aa, bb)
 	}
 	return aa == bb
 }
+

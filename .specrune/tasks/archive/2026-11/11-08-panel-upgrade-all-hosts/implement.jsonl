@@ -1,0 +1,3 @@
+{"file":".specrune/spec/backend/error-handling.md","reason":"宿主阶段单项失败不中断、失败原因进日志，对齐「故障转化为降级且可观测」"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"每条断言必须能因回退而红：--force 必带、dsh 不带 --dir、宿主阶段在 update 之后"}
+{"file":".specrune/spec/backend/platform-registry.md","reason":"各宿主的 scope 能力与 allowDir 差异（codex 只 project、dsh 只 global 且不认 --dir）"}

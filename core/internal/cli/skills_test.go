@@ -557,11 +557,27 @@ func TestSkillsMigrateUsageErrors(t *testing.T) {
 	}
 }
 
+// evalTestPath 解析路径里存在的那一段的符号链接，保留尚不存在的尾段——
+// 断言常在文件被删之后才比，EvalSymlinks 对不存在的路径直接报错。
+func evalTestPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	dir, base := filepath.Split(p)
+	if dir == "" {
+		return p
+	}
+	return filepath.Join(evalTestPath(filepath.Clean(dir)), base)
+}
+
 func samePathForTest(a, b string) bool {
 	aa, aerr := filepath.Abs(a)
 	bb, berr := filepath.Abs(b)
 	if aerr != nil || berr != nil {
 		return a == b
 	}
+	// 解析符号链接再比：macOS 的 /var 指向 /private/var，生产侧返回的是解析后
+	// 的路径，测试拼的是 os.TempDir 的原样路径，不解析就永远对不上。
+	aa, bb = evalTestPath(aa), evalTestPath(bb)
 	return strings.EqualFold(filepath.Clean(aa), filepath.Clean(bb))
 }

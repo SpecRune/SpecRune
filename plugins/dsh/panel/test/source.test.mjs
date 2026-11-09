@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,6 +12,31 @@ import { fileURLToPath } from "node:url";
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = readFileSync(join(PKG_ROOT, "lib", "index.js"), "utf8");
 const CLIENT = readFileSync(join(PKG_ROOT, "lib", "client.js"), "utf8");
+
+test("宿主半侧语法可解析（语法错会让插件整体不加载）", () => {
+  // 源码级测试全是正则匹配，对语法错天然免疫。11-08 实录：在同步的 apply
+  // 里写 await，测试 45/45 全绿，重启后面板整块消失——宿主加载失败不弹提示。
+  execFileSync(process.execPath, ["--check", join(PKG_ROOT, "lib", "index.js")], { stdio: "pipe" });
+  execFileSync(process.execPath, ["--check", join(PKG_ROOT, "lib", "client.js")], { stdio: "pipe" });
+});
+
+
+test("spawn 的 argv[0] 一律是绝对路径", () => {
+  // subprocess.spawn 不再自动解析 argv[0]：裸名要求宿主进程 PATH 里找得到，
+  // 找不到在真 spawn 时才抛。宿主进程 PATH 常与登录 shell 不同（GUI 启动、
+  // npm 全局 bin 不在 PATH），裸名一抛，宿主状态查询全塌成「安装器不可用」。
+  const calls = [...SRC.matchAll(/subprocess\.spawn\(\{[\s\S]*?argv: \[([^\]\n]+)\]/g)].map((m) => m[1]);
+  assert.ok(calls.length >= 2, "spawn 调用点应当被扫到");
+  // bin / exe / warm 是上游已解析好的变量（解析点各有一处 assert 兜住）。
+  for (const argv of calls) {
+    // 括号必须排字符类首位：写成 [\s,)] 时 JS 会把 "(" 连同前面的 \s 一起吞掉。
+    assert.match(argv, /^(isAbsolute|await subprocess\.resolveExecutable|bin|exe|warm)[(\s,]/, `裸名 argv[0]：${argv}`);
+  }
+  // 兜底必须落在共享的 runExe 上，不能只在某个调用方解析。
+  assert.match(SRC, /argv: \[isAbsolute\(exe\) \? exe : await subprocess\.resolveExecutable\(exe\), \.\.\.args\]/);
+  assert.match(SRC, /argv: \[bin, "version"\]/);
+  assert.match(SRC, /if \(!isAbsolute\(exe\)\) bin = await subSvc\.subprocess\.resolveExecutable\(exe\)/);
+});
 
 test("worktrees/delete 清理 base 用命中的分支名", () => {
   assert.match(SRC, /await removeBase\(repo, hit\.branch\)/);
@@ -27,9 +53,9 @@ test("project 路由先校验原始参数非空，再 resolve", () => {
   assert.doesNotMatch(SRC, /resolve\(url\.searchParams\.get\("(?:dir|parent)"\) \|\| ""\)/);
 
   const rawDirs = SRC.match(/const rawDir = \(url\.searchParams\.get\("dir"\) \|\| ""\)\.trim\(\);/g) ?? [];
-  // init / import / gitinit / register / inspect / remove 六处；
-  // clone 与 create 用 parent。
-  assert.equal(rawDirs.length, 6, "dir 参数守卫应覆盖全部 project 路由");
+  // init / import / gitinit / register / inspect / remove 六处，加 11-08 的
+  // host 动作路由；clone 与 create 用 parent。
+  assert.equal(rawDirs.length, 8, "dir 参数守卫应覆盖全部 project 路由");
 
   const rawParents = SRC.match(/const rawParent = \(url\.searchParams\.get\("parent"\) \|\| ""\)\.trim\(\);/g) ?? [];
   assert.equal(rawParents.length, 2, "parent 参数守卫应覆盖 clone/create");
@@ -92,6 +118,7 @@ test("项目预热只跑 task list，不 spawn 不存在的 worktrees 命令", (
 test("路由集合保持不变", () => {
   const routes = [...SRC.matchAll(/route === "([^"]+)"/g)].map((m) => m[1]).sort();
   assert.deepEqual(routes, [
+    "GET /specrune/hosts",
     "GET /specrune/open",
     "GET /specrune/project/inspect",
     "GET /specrune/project/update-check",
@@ -102,8 +129,10 @@ test("路由集合保持不变", () => {
     "GET /specrune/spec",
     "GET /specrune/task",
     "GET /specrune/tasks",
+    "GET /specrune/ui-state",
     "GET /specrune/version",
     "GET /specrune/worktrees",
+    "POST /specrune/host",
     "POST /specrune/project/clone",
     "POST /specrune/project/create",
     "POST /specrune/project/gitinit",
@@ -112,12 +141,43 @@ test("路由集合保持不变", () => {
     "POST /specrune/project/register",
     "POST /specrune/project/remove",
     "POST /specrune/project/update",
+    "POST /specrune/ui-state",
     "POST /specrune/worktrees",
     "POST /specrune/worktrees/base",
     "POST /specrune/worktrees/checkout",
     "POST /specrune/worktrees/delete",
     "POST /specrune/worktrees/merge",
   ]);
+});
+
+test("首屏、宿主与初始化链豁免 repo 守卫", () => {
+  // 项目列表是「填 repo 之前」唯一的首屏数据源，被守卫拦下就整页只剩
+  // 「缺 repo」一句；全局宿主同理与当前项目无关。初始化链更甚——项目还没
+  // 进注册表，正是要在这时候建出来（11-08 实录：点初始化先报缺 repo）。
+  // 必须按 method 精确豁免，否则任意能连端口的人都能对任意目录动作。
+  const block = SRC.slice(SRC.indexOf("const REPO_FREE_ROUTES = new Set(["));
+  const listed = block.slice(0, block.indexOf("])")).match(/"([A-Z]+ \/specrune\/[^"]+)"/g) || [];
+  assert.deepEqual(listed.map((s) => s.slice(1, -1)), [
+    "GET /specrune/projects",
+    "GET /specrune/version",
+    "GET /specrune/hosts",
+    "POST /specrune/host",
+    "GET /specrune/project/inspect",
+    "POST /specrune/project/init",
+    "POST /specrune/project/import",
+    "POST /specrune/project/clone",
+    "POST /specrune/project/create",
+    "POST /specrune/project/gitinit",
+    "POST /specrune/project/register",
+    "POST /specrune/project/remove",
+    "GET /specrune/project/update-status",
+    "GET /specrune/ui-state",
+    "POST /specrune/ui-state",
+  ]);
+  assert.match(SRC, /if \(!isRepoFree && !repo\) return reply\(res, 400/);
+  // 上面两条只证明「表对了、守卫写法在」，还得证明守卫真读那个变量：
+  // 改成恒 false 时表本身不变，只有这行能拦住。
+  assert.match(SRC, /const isRepoFree = REPO_FREE_ROUTES\.has\(`\$\{req\.method\} \$\{url\.pathname\}`\)/);
 });
 
 // ── 版本升级（11-05-panel-project-version-upgrade）──
@@ -143,7 +203,7 @@ test("update 系路由先判空再 resolve，且必须是 SpecRune 项目", () =
   assert.match(SRC, /if \(!w\) return \{ error: "该项目不在工作区清单中", repo \};/);
 });
 
-test("真检与执行用同一组旗标，绝无 -f", () => {
+test("真检与执行用同一组旗标，冲突一律 -f 覆盖", () => {
   // 真检旗标必须与执行同构，否则预览承诺执行不做的事（11-07 审查）。
   // 面板放弃旧代 CLI 兼容：新版 update 默认执行迁移，不再传兼容旗标。
   // 不带 --allow-downgrade 时 CLI 在扫描前就 return，降级预览没有清单。
@@ -153,11 +213,11 @@ test("真检与执行用同一组旗标，绝无 -f", () => {
   // 执行旗标：非交互 + 冲突另存 .new + 允许降级。-f 会覆盖用户改动，永不
   // 出现；缺 --allow-downgrade 时项目戳比宿主 CLI 新会退出 1（本仓真机实录）。
   // 执行走异步 + 日志落盘：最后两参是 300s 预算与 logFile（见死锁用例）。
-  assert.match(SRC, /\["update", "-y", "-n", "--allow-downgrade"\], 300_000, logFile\)/);
+  assert.match(SRC, /\["update", "-y", "-f", "--allow-downgrade"\], 300_000, logFile\)/);
   // 回显命令必须与执行参数同形（只差 `specrune ` 前缀）：用户照着日志手敲
   // 不能得到另一组旗标。
-  assert.match(CLIENT, /\$ specrune update -y -n --allow-downgrade\\n/);
-  assert.doesNotMatch(SRC, /\["update", "[^\]]*"-f"/);
+  assert.match(CLIENT, /\$ specrune update -y -f --allow-downgrade\\n/);
+  assert.doesNotMatch(SRC, /\["update", "[^\]]*"-n"/);
   // 放弃旧代 CLI 兼容后不得重新引入迁移兼容旗标：源码与客户端都不得含。
   assert.doesNotMatch(SRC, /--migrate/);
   assert.doesNotMatch(CLIENT, /--migrate/);
@@ -288,105 +348,54 @@ test("客户端升级链路：真检缓存、失效重查与二段式预览", ()
   assert.match(CLIENT, /if \(updater\.phase !== "running"\) setUpdater\(null\)/);
 });
 
-test("init 建核心 + 勾选平台走安装器项目级形态（PR #85 拆分后的契约）", () => {
-  // 上游 c4913471 起平台旗标已删，init 收到 --dsh/--pi 等直接 usagef 报错
-  // （misc.go：防脚本静默装出残缺项目）。面板旧形态恒拼 --dsh，向导初始化
-  // 必失败——回退到旗标拼接必须红。
+test("init 只建核心，不装任何宿主", () => {
+  // 平台旗标时代结束（PR #85 拆分）：init 收到 --dsh/--pi 等直接 usagef 报错。
   assert.match(SRC, /\["init", "--developer", developer, "--json"\]/);
   assert.doesNotMatch(SRC, /PLATFORM_FLAGS/);
   assert.doesNotMatch(SRC, /\["init", \.\.\.flags/);
-  // 勾选的其他宿主走各安装器的项目级形态（四平台全支持 --scope project，
-  // codex 只有项目级）。首修曾误砍勾选，二修恢复——砍掉必须红。
-  assert.match(SRC, /PROJECT_HOST_INSTALLERS = \{/);
-  // 三修：弃 npx（安装器把 CLI 绝对路径写进扩展文件，npx 临时路径退出即清，
-  // 项目里留死路径）——只调已全局安装的 specrune-<host> 命令，未装给指引。
-  assert.doesNotMatch(SRC, /"-y", `specrune-/);
-  // Windows 的安装器是 .cmd shim，必须显式带后缀（见 cmd 变量的注释）。
-  assert.match(SRC, /process\.platform === "win32" \? `specrune-\$\{host\}\.cmd` : `specrune-\$\{host\}`/);
-  assert.match(SRC, /resolveExecutable\(cmd\)/);
-  assert.match(SRC, /\["install", "--scope", "project", "--dir", dir\],\s*\n\s*120_000/);
-  assert.match(SRC, /npm i -g specrune-\$\{host\}/);
-  assert.match(CLIENT, /setPlatforms/);
-  assert.match(CLIENT, /p\.fixed \|\| platforms\.includes\(p\.key\)/);
-  // 装配结果逐行展示（✓/✗），单项失败不中断链。
-  assert.match(CLIENT, /Array\.isArray\(r\.hosts\)/);
+  // 11-08 拆分：装宿主归宿主管理区，init 不再调安装器（回退必须红）。
+  const initBody = SRC.slice(SRC.indexOf('if (route === "POST /specrune/project/init")'),
+    SRC.indexOf('if (route === "POST /specrune/project/import")'));
+  assert.doesNotMatch(initBody, /resolveExecutable/);
+  assert.doesNotMatch(initBody, /\["install"/);
+  assert.doesNotMatch(initBody, /body\.hosts/);
+  // 平台名仍校验，拼错照样 400。
+  assert.match(initBody, /未知平台/);
   // init 结果展示人话摘要（created/skipped/initTask），不把 JSON 原文尾巴
   // 塞给用户（11-05 实录：日志出现 "Updated": null 碎片）。
   assert.match(CLIENT, /Array\.isArray\(r\.created\)/);
   assert.match(SRC, /body\.initTask = typeof j\.InitTask/);
+  // 向导勾选仍在（只作记录，不触发安装）。
+  assert.match(CLIENT, /setPlatforms/);
+  assert.match(CLIENT, /platforms\.includes\(p\.key\)/);
   // inspect 的已装检测（PLATFORM_DIRS）对存量项目仍工作，不得顺手删。
   assert.match(SRC, /const PLATFORM_DIRS = \{/);
-  // 旧客户端传 platforms=dsh 必须静默忽略：PROJECT_HOST_INSTALLERS 不含 dsh，
-  // 改动前的客户端默认勾 dsh 且恒传该参数，宿主热更新而页面还是旧副本时
-  // 初始化会直接 400。dsh 要在判未知平台之前就被剔掉。
+  // 旧客户端传 platforms=dsh 必须静默忽略：dsh 不在可装集合里，改动前的
+  // 客户端默认勾 dsh 且恒传该参数，直接 400 会让旧页面初始化失败。
   assert.match(SRC, /filter\(\(p\) => p && p !== "dsh"\)/);
   assert.ok(SRC.indexOf('p !== "dsh"') < SRC.indexOf('`未知平台：'));
 });
 
-test("升级输出落盘 + 轮询，不再阻塞在管道缓冲上", () => {
-  // 死锁实录（wallpaper 项目两次）：stdio 的 { maxBytes } 收集器只在结束后
-  // readFrom(0)，运行期不抽干管道；unix socket 缓冲 4KB 级，update 光扫描摘要
-  // 就 3-6KB，写满即阻塞 → 面板 120s 超时、CLI 却在后台活着。
-  // 修法：给 runExe 传 logFile，起泵按偏移增量 readFrom 并追加进文件。
-  // DSH 的 stdio 只认对象形态（数组会炸在 stdio.stdout.maxBytes，11-07 实录），
-  // 所以泵是唯一可行的抽干手段，别改回 fd。
-  assert.match(SRC, /const pumpOnce = \(\) =>/);
-  assert.match(SRC, /stream\?\.readFrom\(offsets\[key\]\)/);
-  assert.match(SRC, /appendFileSync\(logFile, r\.text\)/);
-  assert.match(SRC, /pump = setInterval\(pumpOnce, 150\)/);
-  assert.doesNotMatch(SRC, /stdio = \["ignore", fd, fd\]/);
-  // 路由异步：立刻回 runId，不 await。
-  assert.match(SRC, /return reply\(res, 200, \{ runId \}\)/);
-  assert.match(SRC, /run\(g\.repo, \["update"[^\]]*\], 300_000, logFile\)\s*\n\s*\.then/);
-  // 轮询接口回增量（offset）与结束态。
-  assert.match(SRC, /url\.searchParams\.get\("offset"\)/);
-  assert.match(SRC, /done: entry\.exitCode !== null/);
-  // 前端按 runId 轮询并把增量追加进弹层；追加前归一 CRLF（Windows 的 CLI
-  // 写 CRLF，<pre> 已按换行断行，多余 \r 会渲染成空行）。
-  assert.match(CLIENT, /update-status\?runId=/);
-  assert.match(CLIENT, /String\(d\.text\)\.replace\(\/\\r\\n\?\/g, "\\n"\)/);
-});
-
-test("spawn 带 NO_COLOR，避免混合 TTY 态触发 TUI 空转", () => {
-  // 面板 stdout 是管道、stdin 是 /dev/null（字符设备 → isTerminalFile 判 true）。
-  // 这个混合态让 CLI 走 TUI 渲染：ESC[J 刷 18000 个、进程空转不结束
-  // （11-07 wallpaper 实录）。NO_COLOR 一票否决 ANSI，同一命令变 4KB 纯文本秒完。
-  assert.match(SRC, /env: \{ \.\.\.process\.env, NO_COLOR: "1" \}/);
-  // env 必须铺满 process.env：整体替换会丢 PATH。
-  assert.doesNotMatch(SRC, /env: \{ NO_COLOR: "1" \}/);
-});
-
-test("stdin 预置终端查询应答，避免 bubbletea 空转", () => {
-  // /dev/null 是字符设备 → CLI 判成「有终端」→ bubbletea 发 DECRQM/kitty
-  // 探测等回复，而 /dev/null 永不回：ESC[J 刷 18001 个、10 分钟不结束
-  // （11-07 wallpaper 实录）。喂应答后 3.4KB、零清屏、秒级完成。
-  assert.match(SRC, /const TTY_REPLIES = "\\x1b\[\?2026;1\$y/);
-  assert.match(SRC, /stdin: \{ data: TTY_REPLIES \}/);
-  // NO_COLOR 只是让日志更好读，不能替代 stdin 应答。
-  assert.match(SRC, /env: \{ \.\.\.process\.env, NO_COLOR: "1" \}/);
-});
-
-test("执行中默认折叠正文，只留状态行与秒表", () => {
-  // 喂了终端应答后 update 是秒级，逐条滚动等于白闪——正文默认收起，
-  // 卡住时才点开看。折叠与秒表都不能丢。
-  assert.match(CLIENT, /data-hidden/);
-  assert.match(CLIENT, /sp-updToggle/);
-  assert.match(CLIENT, /showLog \? "收起输出" : "查看输出"/);
-  assert.match(CLIENT, /`正在执行 specrune update…（\$\{updater\.secs \|\| 0\}s）`/);
-  // 秒表必须在每条结束路径上停掉，否则弹层关了还在 setInterval。
-  assert.match(CLIENT, /const finish = \(patch\) => \{\s*\n\s*clearInterval\(secTimer\);/);
-});
-
-test("结束后只给摘要，完整日志折叠", () => {
-  // 用户不要逐条：成功给「新增/更新/N 个文件」这类汇总，失败给退出码 +
-  // 「原因见查看输出末尾」，整段原始日志（大半是未变化行）默认收起。
-  assert.match(CLIENT, /const summarizeOut = \(text\) =>/);
-  assert.match(CLIENT, /--- 汇总 ---/);
-  assert.match(CLIENT, /无文件变动/);
-  assert.match(CLIENT, /原因见「查看输出」末尾/);
-  // 折叠开关覆盖执行中与结束态（预览不需要）。
-  assert.match(CLIENT, /updater\.phase !== "preview" && h\("button"/);
-  assert.match(CLIENT, /updater\.phase !== "preview" && !updater\.showLog \? \{ "data-hidden": "" \}/);
+test("客户端升级链路：真检缓存、失效重查与二段式预览", () => {
+  assert.match(CLIENT, /updateCheck: \(repo\) => api\.get\(`\/specrune\/project\/update-check/);
+  assert.match(CLIENT, /runUpdate: \(repo\) => api\.post\(`\/specrune\/project\/update\?/);
+  // 终态缓存闸：没有它，refreshProjects 每次都逐项目 spawn dry-run。
+  assert.match(CLIENT, /known\.status && known\.status !== "checking"/);
+  assert.match(CLIENT, /checkInFlight\.current\.has\(dir\)/);
+  // 升级成功：先失效该项目真检缓存再重拉列表（refreshProjects 触发 effect 重查）。
+  assert.match(CLIENT, /delete n\[dir\]/);
+  // 二段式：升级按钮只开预览（openUpdater → phase preview），写盘必须经
+  // 预览的「确认升级」按钮（confirmUpdate）——两个函数分离是契约：直写盘
+  // 的一键形态就是被「先预览后确认」需求撤掉的，回退即红。
+  assert.match(CLIENT, /openUpdater = \(p\) =>/);
+  assert.match(CLIENT, /phase: "preview"/);
+  assert.match(CLIENT, /onClick: \(\) => confirmUpdate\(updater\.repo\)/);
+  // 真检响应的 detail（dry-run 全文）必须进预览弹层，不为预览二次请求。
+  assert.match(SRC, /detail: out/);
+  assert.match(CLIENT, /detail: u\?\.detail \|\| ""/);
+  // 弹层输出区：等宽滚动，执行期不可关闭（写盘中途误关丢结果态）。
+  assert.match(CLIENT, /sp-updOut/);
+  assert.match(CLIENT, /if \(updater\.phase !== "running"\) setUpdater\(null\)/);
 });
 
 test("升级输出落盘 + 轮询，不再阻塞在管道缓冲上", () => {
@@ -453,4 +462,373 @@ test("结束后只给摘要，完整日志折叠", () => {
   // 折叠开关覆盖执行中与结束态（预览不需要）。
   assert.match(CLIENT, /updater\.phase !== "preview" && h\("button"/);
   assert.match(CLIENT, /updater\.phase !== "preview" && !updater\.showLog \? \{ "data-hidden": "" \}/);
+});
+
+test("升级输出落盘 + 轮询，不再阻塞在管道缓冲上", () => {
+  // 死锁实录（wallpaper 项目两次）：stdio 的 { maxBytes } 收集器只在结束后
+  // readFrom(0)，运行期不抽干管道；unix socket 缓冲 4KB 级，update 光扫描摘要
+  // 就 3-6KB，写满即阻塞 → 面板 120s 超时、CLI 却在后台活着。
+  // 修法：给 runExe 传 logFile，起泵按偏移增量 readFrom 并追加进文件。
+  // DSH 的 stdio 只认对象形态（数组会炸在 stdio.stdout.maxBytes，11-07 实录），
+  // 所以泵是唯一可行的抽干手段，别改回 fd。
+  assert.match(SRC, /const pumpOnce = \(\) =>/);
+  assert.match(SRC, /stream\?\.readFrom\(offsets\[key\]\)/);
+  assert.match(SRC, /appendFileSync\(logFile, r\.text\)/);
+  assert.match(SRC, /pump = setInterval\(pumpOnce, 150\)/);
+  assert.doesNotMatch(SRC, /stdio = \["ignore", fd, fd\]/);
+  // 路由异步：立刻回 runId，不 await。
+  assert.match(SRC, /return reply\(res, 200, \{ runId \}\)/);
+  assert.match(SRC, /run\(g\.repo, \["update"[^\]]*\], 300_000, logFile\)\s*\n\s*\.then/);
+  // 轮询接口回增量（offset）与结束态。
+  assert.match(SRC, /url\.searchParams\.get\("offset"\)/);
+  assert.match(SRC, /done: entry\.exitCode !== null/);
+  // 前端按 runId 轮询并把增量追加进弹层；追加前归一 CRLF（Windows 的 CLI
+  // 写 CRLF，<pre> 已按换行断行，多余 \r 会渲染成空行）。
+  assert.match(CLIENT, /update-status\?runId=/);
+  assert.match(CLIENT, /String\(d\.text\)\.replace\(\/\\r\\n\?\/g, "\\n"\)/);
+});
+
+test("spawn 带 NO_COLOR，避免混合 TTY 态触发 TUI 空转", () => {
+  // 面板 stdout 是管道、stdin 是 /dev/null（字符设备 → isTerminalFile 判 true）。
+  // 这个混合态让 CLI 走 TUI 渲染：ESC[J 刷 18000 个、进程空转不结束
+  // （11-07 wallpaper 实录）。NO_COLOR 一票否决 ANSI，同一命令变 4KB 纯文本秒完。
+  assert.match(SRC, /env: \{ \.\.\.process\.env, NO_COLOR: "1" \}/);
+  // env 必须铺满 process.env：整体替换会丢 PATH。
+  assert.doesNotMatch(SRC, /env: \{ NO_COLOR: "1" \}/);
+});
+
+test("stdin 预置终端查询应答，避免 bubbletea 空转", () => {
+  // /dev/null 是字符设备 → CLI 判成「有终端」→ bubbletea 发 DECRQM/kitty
+  // 探测等回复，而 /dev/null 永不回：ESC[J 刷 18001 个、10 分钟不结束
+  // （11-07 wallpaper 实录）。喂应答后 3.4KB、零清屏、秒级完成。
+  assert.match(SRC, /const TTY_REPLIES = "\\x1b\[\?2026;1\$y/);
+  assert.match(SRC, /stdin: \{ data: TTY_REPLIES \}/);
+  // NO_COLOR 只是让日志更好读，不能替代 stdin 应答。
+  assert.match(SRC, /env: \{ \.\.\.process\.env, NO_COLOR: "1" \}/);
+});
+
+test("执行中默认折叠正文，只留状态行与秒表", () => {
+  // 喂了终端应答后 update 是秒级，逐条滚动等于白闪——正文默认收起，
+  // 卡住时才点开看。折叠与秒表都不能丢。
+  assert.match(CLIENT, /data-hidden/);
+  assert.match(CLIENT, /sp-updToggle/);
+  assert.match(CLIENT, /showLog \? "收起输出" : "查看输出"/);
+  assert.match(CLIENT, /`正在执行 specrune update…（\$\{updater\.secs \|\| 0\}s）`/);
+  // 秒表必须在每条结束路径上停掉，否则弹层关了还在 setInterval。
+  assert.match(CLIENT, /const finish = \(patch\) => \{\s*\n\s*clearInterval\(secTimer\);/);
+});
+
+test("结束后只给摘要，完整日志折叠", () => {
+  // 用户不要逐条：成功给「新增/更新/N 个文件」这类汇总，失败给退出码 +
+  // 「原因见查看输出末尾」，整段原始日志（大半是未变化行）默认收起。
+  assert.match(CLIENT, /const summarizeOut = \(text\) =>/);
+  assert.match(CLIENT, /--- 汇总 ---/);
+  assert.match(CLIENT, /无文件变动/);
+  assert.match(CLIENT, /原因见「查看输出」末尾/);
+  // 折叠开关覆盖执行中与结束态（预览不需要）。
+  assert.match(CLIENT, /updater\.phase !== "preview" && h\("button"/);
+  assert.match(CLIENT, /updater\.phase !== "preview" && !updater\.showLog \? \{ "data-hidden": "" \}/);
+});
+
+test("版本徽标限宽省略，不挤坏卡头", () => {
+  // 保留完整串（截到第一个 - 会抹平同 tag 不同 commit 的差异），靠 CSS
+  // 省略号收口；悬停给全量。
+  assert.match(CLIENT, /sp-verpill\{[^}]*text-overflow:ellipsis/);
+  assert.match(CLIENT, /sp-verpill\{[^}]*max-width:14ch/);
+});
+
+test("有冲突就算有事可做，不因残留 .new 判 latest", () => {
+  // -f 会覆盖冲突文件，所以只要还有「被你改过」就确实有事做；残留的 .new
+  // 只是历史痕迹，不能据此说已最新（否则点了也没人清它）。
+  assert.match(SRC, /const buckets = out\.match\(/);
+  assert.match(SRC, /if \(buckets\) \{/);
+});
+
+test("升级只跑 update，不碰宿主目录", () => {
+  // 11-08 终版裁决：宿主目录的清理/重装等上游专门的清理功能，面板升级
+  // 只管 .specrune/ 与技能。钉住升级路由里不得出现宿主安装调用。
+  const updateBody = SRC.slice(SRC.indexOf('if (route === "POST /specrune/project/update")'),
+    SRC.indexOf('if (route === "GET /specrune/project/update-status")'));
+  assert.doesNotMatch(updateBody, /runHost\(/);
+  assert.doesNotMatch(updateBody, /reinstallHosts|snapshotHosts|findLegacy/);
+  // update 本体旗标不变：一律 -f（有备份兜底）。
+  assert.match(updateBody, /\["update", "-y", "-f", "--allow-downgrade"\], 300_000, logFile\)/);
+  assert.doesNotMatch(updateBody, /\["update", "[^\]]*"-n"/);
+});
+test("宿主表按能力声明 scope，dsh 不列入状态", () => {
+  // codex 只有 project。按能力写死，不靠安装器纠正（纠正会多一条告警噪音）。
+  assert.match(SRC, /codex: \{ scope: "project", manageable: true \}/);
+  for (const h of ["pi", "opencode", "claude"]) {
+    assert.match(SRC, new RegExp(`${h}: \\{ scope: "global", manageable: true \\}`));
+  }
+  // 全局区只列三个；codex 走项目卡。dsh 不进 HOSTS——能打开面板就证明它在，
+  // 再列出来只是噪声（11-08 用户裁定）。
+  assert.match(SRC, /GLOBAL_HOSTS = \["pi", "opencode", "claude"\]/);
+  assert.doesNotMatch(SRC, /^\s*dsh: \{ scope:/m);
+  // 但包名映射留着：文案里仍要能拼出 specrune-dsh-host。
+  assert.match(SRC, /dsh: "specrune-dsh-host"/);
+});
+
+test("宿主状态与动作：global 不带 dir，project 必带且校验项目", () => {
+  // 状态查询与动作都按 scope 拼参数，同一处判断。
+  assert.match(SRC, /spec\.scope === "project" \? \["--scope", "project", "--dir", dir\] : \["--scope", "global"\]/);
+  // codex 缺 dir 或目录不是项目都 400，不落到宿主 cwd 上乱装。
+  assert.match(SRC, /\{ error: `\$\{host\} 需要 dir 参数` \}/);
+  assert.match(SRC, /不是 SpecRune 项目/);
+  // 状态读不出/安装器缺失一律算未装：面板显示「未装」比显示错误有用。
+  assert.match(SRC, /catch \(e\) \{\s*\n\s*return \{ host, installed: false, error:/);
+  // dsh 不可管理：动作路由直接拒。
+  assert.match(SRC, /不支持面板管理/);
+});
+
+test("卸载默认不强制，勾选才带 --force", () => {
+  // 卸载是删除且没有备份，所以默认保守（改过的文件保留）；升级是覆盖且有
+  // .backup-<ts>/ 兜底，才敢一律 -f。两者语义不同，别抄。
+  assert.match(SRC, /url\.searchParams\.get\("force"\) === "1"/);
+  // 确认前先 dry-run 出计划。
+  assert.match(SRC, /url\.searchParams\.get\("dry"\) === "1"/);
+  // 动词来自参数，只在 force=1 时追加 --force。
+  assert.match(SRC, /const args = \[verb, \.\.\./);
+  assert.match(SRC, /if \(force\) args\.push\("--force"\);/);
+  // 光读 dry 参数不够：runHost 必须真把它拼成 --dry-run，否则「预览」就是
+  // 真卸载（11-08 实录：第一次点卸载就把文件删了，再点看到删除 0）。
+  assert.match(SRC, /if \(dry\) args\.push\("--dry-run"\);/);
+  assert.match(SRC, /const r = await runHost\(host, verb, dir, false, true, pscope\)/);
+  assert.match(SRC, /runHost\(host, verb, dir, url\.searchParams\.get\("force"\) === "1", false, pscope\)/);
+  assert.match(CLIENT, /askUninstall/);
+  assert.match(CLIENT, /dry: true/);
+  assert.match(CLIENT, /连改过的文件一起删/);
+  // 动作后回新状态，前端不自己猜。
+  assert.match(SRC, /const fresh = await hostStatus\(host, dir\)/);
+});
+
+test("有冲突就算有事可做，不因残留 .new 判 latest", () => {
+  // -f 会覆盖冲突文件，所以只要还有「被你改过」就确实有事做；残留的 .new
+  // 只是历史痕迹，不能据此说已最新（否则点了也没人清它）。
+  assert.match(SRC, /const buckets = out\.match\(/);
+  assert.match(SRC, /if \(buckets\) \{/);
+});
+
+
+
+
+
+test("宿主状态与动作：global 不带 dir，project 必带且校验项目", () => {
+  // 状态查询与动作都按 scope 拼参数，同一处判断。
+  assert.match(SRC, /spec\.scope === "project" \? \["--scope", "project", "--dir", dir\] : \["--scope", "global"\]/);
+  // codex 缺 dir 或目录不是项目都 400，不落到宿主 cwd 上乱装。
+  assert.match(SRC, /\{ error: `\$\{host\} 需要 dir 参数` \}/);
+  assert.match(SRC, /不是 SpecRune 项目/);
+  // 状态读不出/安装器缺失一律算未装：面板显示「未装」比显示错误有用。
+  assert.match(SRC, /catch \(e\) \{\s*\n\s*return \{ host, installed: false, error:/);
+  // dsh 不可管理：动作路由直接拒。
+  assert.match(SRC, /不支持面板管理/);
+});
+
+
+test("宿主区 UI：卡片形态，codex 入口在向导，卸载先确认", () => {
+  // 宿主区是一张可折叠卡（与项目卡同构），里面每宿主一张小卡。
+  // 外层必须包在 .sp-cards 里：磨砂变量 --sp-frost-* 只在那上面赋值，
+  // 掉一层就全塌成透明（11-08 截图实录：卡片样式整个没出来）。
+  assert.match(CLIENT, /className: "sp-cards", style: \{ marginTop: 10 \}/);
+  assert.match(CLIENT, /setHostsOpen\(\(v\) => !v\)/);
+  assert.match(CLIENT, /className: "sp-hostgrid"/);
+  // 小卡复用 .sp-card 本体，不自造一套底与描边。
+  assert.match(CLIENT, /className: "sp-card sp-hostcard"/);
+  // dsh 不进列表，只列可管理的。
+  assert.match(CLIENT, /const rows = hosts\.filter\(\(x\) => x\.manageable && !x\.dir\)/);
+  // codex 入口在添加项目向导（11-09 裁决，取代项目卡图标）：项目卡上
+  // 不得再有 codex 图标按钮。
+  assert.doesNotMatch(CLIENT, /askUninstall\("codex", p\.dir\)/);
+  assert.doesNotMatch(CLIENT, /actOnHost\("codex", "install", \{ dir: p\.dir \}\)/);
+  assert.match(CLIENT, /const hostStep = \(key, label\) =>/);
+  assert.match(CLIENT, /api\.host\(key, "install", \{ dir: d, pscope: true \}\)/);
+  // 卸载必须先拿 dry-run 计划再弹确认，确认框里才有执行。
+  const ask = CLIENT.indexOf("const askUninstall");
+  const confirm = CLIENT.indexOf('actOnHost(t.host, "uninstall"');
+  assert.ok(ask >= 0 && confirm > ask, "卸载必须先出计划再确认");
+  assert.match(CLIENT, /api\.host\(host, "uninstall", \{ dir, dry: true \}\)/);
+});
+
+test("缺安装器时后端代跑 npm i -g，一次点完两步", () => {
+  // 上游本来就是「npm i -g」+「install」两步；面板替用户连起来跑。
+  assert.match(SRC, /const npm = await subprocess\.resolveExecutable\(process\.platform === "win32" \? "npm\.cmd" : "npm"\)/);
+  assert.match(SRC, /const g = await npmRun\("i", "-g", pkg\)/);
+  // npm 退出码 0 也可能没挂上命令：必须重新解析，解析不到就失败。
+  assert.match(SRC, /if \(g\.exitCode !== 0\) return \{ host, ok: false/);
+  assert.match(SRC, /exe = await hostExe\(host\);/);
+  // 包名由后端表给（dsh → -host），前端一个字符都不拼。
+  assert.match(SRC, /const HOST_PKG = \{/);
+  assert.match(SRC, /const pkg = HOST_PKG\[host\]/);
+  assert.doesNotMatch(CLIENT, /`npm i -g \$\{/);
+  // 两步都要回给前端，失败时看得出卡在哪一步。
+  assert.match(SRC, /steps\.push\(/);
+});
+
+test("宿主动作进行中按钮置灰并显示「安装中 / 卸载中」", () => {
+  // 置灰是为了挡住连点：两个 npm 并发跑同一个包会互相踩。
+  assert.match(CLIENT, /const \[hostBusy, setHostBusy\] = useState\(null\)/);
+  // 两处宿主按钮（卸载 / 安装）都必须带 disabled，且绑的是 busy。
+  const acts = [...CLIENT.matchAll(/h\(Button, \{[\s\S]{0,200}?onClick: \(\) => (?:askUninstall|actOnHost)\(row\.host[\s\S]{0,40}?\)/g)].map((m) => m[0]);
+  const hostActs = acts.filter((a) => /askUninstall\(row\.host\)|actOnHost\(row\.host/.test(a));
+  assert.equal(hostActs.length, 2, `应当恰好两个宿主按钮，实际 ${hostActs.length}`);
+  for (const a of hostActs) assert.match(a, /disabled: busy/);
+  assert.match(CLIENT, /verb === "install" \? "安装中"/);
+  assert.match(CLIENT, /verb === "uninstall" \? "卸载中"/);
+  // 进行中不再隐藏按钮（旧实现 return null，格子会跳）。
+  assert.doesNotMatch(CLIENT, /if \(!cx \|\| busy\) return null/);
+});
+
+test("弹层 footer 带 border-box，主按钮不被 100% + 内边距挤出", () => {
+  // width:100% 不配 border-box 时，左右 28px 内边距会加到 100% 之外，
+  // 靠右的「确认卸载」正好被裁掉（11-08 用户实测）。
+  const rule = CLIENT.match(/\.sp-modalfoot\{[^}]*\}/);
+  assert.ok(rule, "必须存在 .sp-modalfoot 规则");
+  assert.match(rule[0], /box-sizing:border-box/);
+  assert.match(rule[0], /justify-content:flex-end/);
+});
+
+test("宿主小卡内容居中、宽度自适应", () => {
+  // auto-fit 而不是 auto-fill：后者在最后一行不满时会留出空洞。
+  const grid = CLIENT.match(/\.sp-hostgrid\{[^}]*\}/)[0];
+  assert.match(grid, /repeat\(auto-fit,minmax\(/);
+  // 卡头和卡体都居中，按钮撑满卡宽；文字不能被固定宽度卡住。
+  for (const sel of [".sp-hostcardtop", ".sp-hostbody"]) {
+    const rule = CLIENT.match(new RegExp(`\\${sel.slice(0, 1)}${sel.slice(1)}\\{[^}]*\\}`))[0];
+    assert.match(rule, /align-items:center/, `${sel} 必须居中`);
+  }
+  assert.match(CLIENT, /\.sp-hostbody button\{width:100%\}/);
+  // 卡片高度跟内容走：不能给 .sp-hostcard 设固定高。
+  const card = CLIENT.match(/\.sp-hostcard\{[^}]*\}/)[0];
+  assert.doesNotMatch(card, /(^|;)\s*height:/);
+});
+
+test("dry-run 的废弃清理与自动迁移也算「有活可干」", () => {
+  // 版本相等时 CLI 不打方向文案，只列分桶。废弃清理（×）和自动迁移（+）
+  // 是这时候唯一的信号，漏认就落 unknown——卡片显示「差异判定不可用」，
+  // 明明有活却点不了（11-08 实录）。
+  const m = SRC.match(/const buckets = out\.match\(([\s\S]*?)\);/);
+  assert.ok(m, "分桶识别必须存在");
+  assert.match(m[1], /废弃文件清理/);
+  assert.match(m[1], /将自动迁移/);
+  // 原有的三种桶不能丢。
+  for (const k of ["新文件（将新增）", "模板已升级（将自动更新）", "被你改过（需要决定）"]) {
+    assert.ok(m[1].includes(k), `丢了原有分桶：${k}`);
+  }
+});
+
+test("UI 状态持久化走服务端，滚动按项目根分开", () => {
+  // localStorage 在 DSH webview 里切会话不保证落盘（11-08 实录：切对话回来
+  // 状态全丢），改存服务端中立目录的 state/ui-state.json。
+  // 后端两条路由 + 豁免 repo 守卫。
+  assert.match(SRC, /GET \/specrune\/ui-state/);
+  assert.match(SRC, /POST \/specrune\/ui-state/);
+  // 原子写：tmp + rename，读方永远看不到半截 JSON。
+  assert.match(SRC, /writeFileSync\(tmp, JSON\.stringify\(next\)\)/);
+  assert.match(SRC, /renameSync\(tmp, UI_STATE_FILE\)/);
+  // 客户端不再碰 localStorage 存 UI 状态。
+  assert.doesNotMatch(CLIENT, /localStorage\.setItem\(storeKey/);
+  // 键按项目根分开，写是 fire-and-forget。
+  assert.match(CLIENT, /const storeKey = \(scope, root\) => `specrune-ui:\$\{scope\}:\$\{root \|\| ""\}`/);
+  assert.match(CLIENT, /api\.post\(`\/specrune\/ui-state\?key=/);
+  // 取回后应用一次；滚动还原要等 uiState 到位（0 高度夹回顶会把存好的
+  // 位置写成 0 毁掉）。
+  // 水合闸必须是状态旗而不是 ref 标记：ref 的 consume-once 依赖 effect 声明
+  // 顺序（hostsOpen 写 effect 声明在 apply 之前时，同拍先跑、闸还没加上，
+  // 初始值就写出去了——11-08 日志实录）。状态旗的提交时序由 React 保证。
+  assert.match(CLIENT, /const \[hydrated, setHydrated\] = useState\(false\)/);
+  assert.match(CLIENT, /setHydrated\(true\);/);
+  assert.match(CLIENT, /if \(!hydrated\) return;\n\s*writeUi\(storeKey\("collapsed"/);
+  assert.match(CLIENT, /if \(!hydrated\) return;\n\s*writeUi\(storeKey\("hostsOpen"/);
+  assert.doesNotMatch(CLIENT, /hydrating/);
+  // 拉取必须禁缓存（服务端 no-store 头 + 客户端 no-store 双保险），
+  // 否则重挂载水合到内存缓存的旧值。
+  assert.match(CLIENT, /fetch\("\/specrune\/ui-state", \{ cache: "no-store" \}\)/);
+  assert.match(SRC, /"cache-control": "no-store"/);
+  assert.match(CLIENT, /if \(!el \|\| !uiState\) return;/);
+  // 滚动读写都带项目根，effect 依赖 meta.active + uiState。
+  assert.match(CLIENT, /uiState\[storeKey\("scroll", root\)\]/);
+  assert.match(CLIENT, /writeUi\(storeKey\("scroll", root\), el\.scrollTop\)/);
+  assert.match(CLIENT, /\}, \[meta\.active, uiState\]\);/);
+  // 还原要等内容长够：铺开中设 scrollTop 会被夹回 0，夹回的 scroll 事件
+  // 再把 0 写回存档——恢复窗口（settling）内的滚动事件一律不写。
+  assert.match(CLIENT, /if \(room >= saved \|\| \+\+tries > 90\)/);
+  // 写盘只在离开面板（cleanup）发生：滚动事件来源无法区分（滚轮/钳位/
+  // scrollIntoView 同貌），直接写盘必被伪事件污染（11-09 三轮实录）。滚动
+  // 只更新内存里的最后有效位置，须同时满足 1.5s 内有真实输入 + 高度未收缩。
+  assert.match(CLIENT, /let lastInput = 0;/);
+  assert.match(CLIENT, /let lastH = el\.scrollHeight;/);
+  assert.match(CLIENT, /const shrank = h < lastH;/);
+  assert.match(CLIENT, /Date\.now\(\) - lastInput > 1500 \|\| shrank/);
+  assert.match(CLIENT, /lastGood = el\.scrollTop;/);
+  // 没有防抖写盘：滚动期间不落盘。
+  assert.doesNotMatch(CLIENT, /setTimeout\(\(\) => writeUi\(storeKey\("scroll", root\), el\.scrollTop\), 300\)/);
+  // cleanup 写最后有效位置，不写当前（可能已被钳到顶）。
+  assert.match(CLIENT, /writeUi\(storeKey\("scroll", root\), lastGood\);/);
+  assert.match(CLIENT, /let settling = typeof saved === "number" && saved > 0;/);
+
+  // 续跑不清输出：分代迁移两段日志要连在一起。
+  assert.match(CLIENT, /out: pass > 1 \? \(s\.out \|\| ""\) : ""/);
+  // 升级进度轮询只带 runId，必须豁免 repo 守卫（11-08 实录：升级报缺 repo）。
+  assert.match(SRC, /"GET \/specrune\/project\/update-status"/);
+});
+
+test("升级自动续跑分代迁移，上限三轮", () => {
+  // 技能迁移分代一次 update 只走一代；一轮跑完真检仍有活就自动续跑，
+  // 用户只点一次确认（11-09 用户裁决：引导继续，不要逼人再找徽标按钮）。
+  assert.match(CLIENT, /const confirmUpdate = \(dir, pass = 1\) =>/);
+  assert.match(CLIENT, /if \(d\.exitCode === 0 && pass < 3\)/);
+  assert.match(CLIENT, /chk\.status === "upgradable" \|\| chk\.status === "downgrade"/);
+  assert.match(CLIENT, /confirmUpdate\(dir, pass \+ 1\)/);
+  // 续跑前清旧秒表，别让两个 interval 并行。
+  assert.match(CLIENT, /clearInterval\(secTimer\); \/\/ 旧秒表让位给新一轮的/);
+  // 续跑说明要进输出区，用户看得见发生了什么。
+  assert.match(CLIENT, /自动继续第 \$\{pass \+ 1\} 轮/);
+});
+
+test("进面板预热只取数不展开，收起状态不被抹掉", () => {
+  // 11-09 日志实录：预热对每个项目 expandProject，水合回来的收起集合在
+  // 30ms 内被清空并写回存档——「记不住」的真凶。预热改用 ensureWtLoaded，
+  // 收起状态只由持久化水合与用户点击决定。
+  assert.match(CLIENT, /const ensureWtLoaded = useCallback\(\(dir\) =>/);
+  const warm = CLIENT.slice(CLIENT.indexOf("// 只预热数据，不 expand"));
+  assert.ok(warm.slice(0, 300).includes("ensureWtLoaded(p.dir)"), "预热用取数而不是展开");
+  const eff = CLIENT.slice(0, CLIENT.indexOf("}, [meta, ensureWtLoaded]);"));
+  assert.ok(!eff.slice(eff.lastIndexOf("useEffect(() => {")).includes("expandProject(p.dir"), "预热不得调 expandProject");
+});
+
+test("升级收尾收拢项目技能副本，只在零风险形态动真格", () => {
+  // 0.6 代项目装的技能副本与全局重复，update 有意不搬；面板在升级收尾
+  // 自动收拢，但必须 dry-run 验过「目标已一致」（全局是超集，删项目副本
+  // 零损失）才执行——项目模式用户（全局缺东西）只提示不搬。
+  const updateBody = SRC.slice(SRC.indexOf('if (route === "POST /specrune/project/update")'),
+    SRC.indexOf('if (route === "GET /specrune/project/update-status")'));
+  assert.match(updateBody, /const dedupeSkills = async \(repo\) =>/);
+  assert.match(updateBody, /"skills", "migrate", "--scope", "global", "--dry-run"/);
+  assert.match(updateBody, /if \(!\/目标已一致\/\.test\(dr\.out\)\)/);
+  assert.match(updateBody, /从源删除:\\s\*\(\\d\+\)/);
+  assert.match(updateBody, /"skills", "migrate", "--scope", "global"\], 120_000, logFile/);
+  assert.match(updateBody, /if \(r\.exitCode === 0\) worst = \(await dedupeSkills\(g\.repo\)\) \|\| 0;/);
+});
+
+test("向导平台区：四平台项目级真装，全局互斥由后端闸", () => {
+  // 上游 init 无平台旗标，但 pi/opencode/claude 支持项目模式——向导勾选
+  // 即项目级装配；全局已装会被后端拒（两处并存重复加载）。
+  const plats = CLIENT.slice(CLIENT.indexOf("const PLATFORMS = ["));
+  const body = plats.slice(0, plats.indexOf("];"));
+  for (const k of ["pi", "opencode", "claude", "codex"]) assert.match(body, new RegExp(`"${k}"`));
+  assert.match(body, /fixed: true/);
+  assert.match(CLIENT, /pscope: true/);
+  // 后端互斥闸：项目级安装前查全局态，已装全局拒绝并给出路。
+  assert.match(SRC, /项目级会重复加载；要项目级请先在「宿主适配」区卸载全局/);
+  // init 后自动对齐版本戳（ScaffoldVersion=0.1.0 是上游有意的初值）。
+  assert.match(SRC, /\["update", "-y", "-f", "--allow-downgrade"\], 120_000/);
+  assert.match(SRC, /body\.versionAligned = u\.exitCode === 0/);
+});
+
+test("向导可见 init 内嵌版本对齐的失败", () => {
+  // versionAligned=false 前端必须显示一句话：徽标要等列表刷新才出现，
+  // 用户不该靠猜（复审发现，specrune-check 建议）。
+  assert.match(CLIENT, /versionAligned === false/);
+  assert.match(CLIENT, /版本对齐未完成/);
 });
