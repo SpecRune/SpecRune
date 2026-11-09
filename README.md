@@ -254,7 +254,23 @@ task release   # 交叉编译 6 平台产物
 日常开发可使用短测试路径；发布或提交前使用不带 `-short` 的完整命令，确保
 跨进程 E2E、Git 孤儿管道和超时回归仍然执行。
 
-CI（`task test` + npm 打包/发布单测 + `task lint` + `task build`）跑在每个 PR 上；推 `v*` tag 触发发布流水线。
+GitHub Actions 只保留发布流水线：推 `v*` tag 后跑完整门禁（`task test` → npm/插件测试 → `task lint` → `task release`）、创建 GitHub Release 并发布 npm。PR 不再有自动 CI，提交前在本机跑 `task lint` 与 `task test`。
+
+## 本地发布
+
+Actions 额度耗尽或不可用时，可在本机按同一套步骤发版。**tag 仍由人手工创建并推送**，Taskfile 只消费它：
+
+```bash
+task release:check                                # 门禁：Go / npm / 插件测试 + lint
+task release:build                                # 干净构建 6 平台产物 + bin/LICENSE + bin/checksums.txt
+task release:github TAG=v0.9.0 CONFIRM=yes        # 创建 GitHub Release 并上传 bin/
+task release:npm:stage TAG=v0.9.0                 # 生成 dist/npm/ 并打印发布计划
+task release:npm:publish TAG=v0.9.0 CONFIRM=yes   # 发布到 npm
+```
+
+也可以 `task release:local TAG=v0.9.0 CONFIRM=yes` 一次串联全部步骤。预发布同时传 `PRERELEASE=1`（GitHub 预发布）和 `DIST_TAG=next`（npm 走 next，不移动 latest）；`DRAFT=1` 只建草稿 Release。
+
+推 tag 会触发 `.github/workflows/release.yml`；要完全走本地发布，先 `gh workflow disable release`，发完再 `gh workflow enable release`。
 
 ## 许可证
 

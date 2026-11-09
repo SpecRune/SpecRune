@@ -391,5 +391,5 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 - 不改 `silentExit` 的语义（`core/internal/cli` 退出码映射第 7 条不变）；
 - 不给 `task validate` 加新参数、新载荷字段（`ok` / `problems` 两个键维持原样）；
 - 不动其他命令的退出码；
-- **不加 CI 步骤**——CI 只在 pull_request 触发、master 直推不被门禁拦是**另一件事**
-  （已记在 `quality-guidelines.md` 的疑似缺陷表），不在本节范围。
+- **不加 CI 步骤**——GitHub Actions 只保留发布流水线，PR 与 master 直推都不再触发门禁
+  （已记在 `quality-guidelines.md` 的发布流水线一节），不在本节范围。
