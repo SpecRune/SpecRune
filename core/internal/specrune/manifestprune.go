@@ -162,10 +162,6 @@ type MigrationItem struct {
 	Reason      string // 为什么它会被单独提示（通常是「文件被改过」）
 	// AllowedHashes 是 safe-file-delete 的哈希白名单。为空表示永不自动删。
 	AllowedHashes []string
-	// DeleteAnyway 让 safe-file-delete 不看内容、命中路径就删。给「项目内与全局
-	// 重名的技能残留」用：残留是旧版资产，内容早已过时、哈希对不上，靠白名单
-	// 永远删不掉；全局同名技能还在，删掉不会丢能力。升级有全量备份兜底。
-	DeleteAnyway bool
 }
 
 // AllMigrations 返回全部历史迁移。

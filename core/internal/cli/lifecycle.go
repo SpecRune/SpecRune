@@ -295,14 +295,7 @@ func (a *App) cmdUpdate(args []string) error {
 	for p := range templates {
 		currentPaths[p] = true
 	}
-	// 项目内与全局重名的技能残留一并纳入清理：技能已是机器级资产，项目里
-	// 这份是旧版 init 的遗留，不在技能清单也不全在哈希清单里，update 原本
-	// 对它完全隐形。只在全局已受管时做，否则删掉就真的没技能了。
-	migrations := specrune.AllMigrations()
-	if _, globalManaged := specrune.ManagedSkillsScopes(root); globalManaged {
-		migrations = append(migrations, specrune.ProjectSkillDuplicates(root)...)
-	}
-	safeDeletes := specrune.ClassifySafeFileDeletes(migrations, root, skipPaths, currentPaths, false)
+	safeDeletes := specrune.ClassifySafeFileDeletes(specrune.AllMigrations(), root, skipPaths, currentPaths, false)
 	hasSafeDeletes := false
 	for _, c := range safeDeletes {
 		if c.Action == "delete" {
