@@ -9,9 +9,13 @@ Codex 的 hooks 与 agents 都从项目内 `.codex/` 发现，所以本包**只�
 ## 安装
 
 ```bash
+cd <项目>
 npm i -g specrune-codex
-specrune-codex install
+specrune-codex install --developer 你的名字
 ```
+
+Codex 只支持项目级；缺 `.specrune/workflow.md` 时安装器会先自动调用
+`specrune init --dir <项目根> --developer <名字>`，不需要手动初始化。
 
 插件自带平台二进制（`dependencies.specrune`），安装器会把它复制到
 `<项目>/.codex/specrune/bin/specrune[.exe]` 并把 `hooks.json` 里的本工具命令
@@ -49,8 +53,7 @@ Windows 完整示例（PowerShell）：
 ```powershell
 npm i -g specrune-codex
 cd C:\path\to\project
-specrune init --developer "你的名字"
-specrune-codex install   # 只能 project；等价于 --scope project
+specrune-codex install --developer "你的名字"   # 只能 project；缺 .specrune/ 会自动 init
 ```
 
 技能由 CLI 统一安装：`specrune skills install --adapter codex --scope project`；
@@ -102,14 +105,14 @@ matcher 与模板一致时只更新命令，不重复追加；升级（路径变
 ## 命令
 
 ```bash
-specrune-codex install   [--scope project|global] [--dir <项目根>] [--dry-run] [--force]
-specrune-codex uninstall [--scope project|global] [--dir <项目根>] [--dry-run] [--force]
-specrune-codex status    [--scope project|global] [--dir <项目根>] [--json]
+specrune-codex install   [-g | --scope project|global] [--dir <项目根>] [--developer <名字>] [--dry-run] [--force]
+specrune-codex uninstall [-g | --scope project|global] [--dir <项目根>] [--dry-run] [--force]
+specrune-codex status    [-g | --scope project|global] [--dir <项目根>] [--json]
 ```
 
-- `--scope` 默认 `project`；传 `global` 会纠正为 `project` 并打印提示（Codex 只有项目级 hooks / agents）。
-- `--dir` 指定项目根，缺省当前目录。
-- `--dry-run` 只打印计划，不写盘。
+- `--scope` 默认 `project`；`-g` / `--scope global` 会纠正为 `project` 并打印提示（Codex 只有项目级 hooks / agents）。
+- `--dir` 指定项目根；缺省按最近的 `.specrune/` 祖先 → git worktree 根 → 当前目录识别。
+- `--dry-run` 只打印计划，不写盘、不自动 init。
 - `--force` 覆盖（install）或删除（uninstall）已被用户改过的 agents。
 - 退出码：`0` 成功，`1` 运行失败，`2` 用法错误。
 

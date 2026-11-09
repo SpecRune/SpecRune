@@ -39,10 +39,11 @@ function tempDir(prefix) {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
-// projectDir 建一个已初始化的项目：project scope 安装要求 .specrune/ 存在。
+// projectDir 建一个已初始化的项目：workflow.md 存在时安装器不会触发自动 init。
 function projectDir(prefix) {
   const dir = tempDir(prefix);
   mkdirSync(join(dir, ".specrune"), { recursive: true });
+  writeFileSync(join(dir, ".specrune", "workflow.md"), "# workflow\n", "utf8");
   return dir;
 }
 
@@ -168,14 +169,11 @@ function bundledName() {
   return process.platform === "win32" ? "specrune.exe" : "specrune";
 }
 
-// 假二进制用非 UTF-8 字节：按文本读写会被替换字符破坏，能区分「原样复制」
-// 与「当成文本处理」两种口径。
+// fakeBinary 必须可执行：安装结束时会用它跑 skills。返回的 bytes 仍然用于
+// 校验“原样复制”，只是内容换成一个能输出 skills JSON 的假 CLI。
 function fakeBinary() {
-  const dir = tempDir("specrune-claude-bin-");
-  const path = join(dir, bundledName());
-  const bytes = Buffer.from([0x00, 0xff, 0x0d, 0x0a, 0x53, 0x52, 0x01]);
-  writeFileSync(path, bytes);
-  return { path, bytes };
+  const path = fakeSkillsCli(tempDir("specrune-claude-bin-"));
+  return { path, bytes: readFileSync(path) };
 }
 
 test("contentHash 对 CRLF 与 LF 给出同一哈希", () => {
@@ -305,13 +303,13 @@ test("全新 global 安装：落 agents、commands、settings 与状态", () => 
   assert.ok(settingsHasOurHook(readFileSync(join(root, "settings.json"), "utf8")));
 });
 
-test("install 不带 --dir 时默认写 $HOME/.claude", () => {
+test("install -g 不带 --dir 时写 $HOME/.claude", () => {
   const home = tempDir("specrune-claude-home-default-");
-  const res = run(["install"], { home });
+  const res = run(["install", "-g"], { home });
   assert.equal(res.status, 0, res.stderr);
   const host = join(home, ".claude");
   assertInstalled(host);
-  assert.ok(existsSync(join(host, "settings.json")), "默认全局安装应写 settings.json");
+  assert.ok(existsSync(join(host, "settings.json")), "global 安装应写 settings.json");
 });
 
 test("status --json 报告已安装文件为 ok 与 settings 挂载", () => {
@@ -412,7 +410,7 @@ test("非法 JSON 不被覆盖，安装仍继续并告警", () => {
 
 test("--dry-run 只打印计划，不写盘", () => {
   const root = tempDir("specrune-claude-dry-");
-  const res = run(["install", "--dry-run", "--dir", root]);
+  const res = installGlobal(["--dry-run", "--dir", root]);
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /\[dry-run\]/);
   assert.ok(!existsSync(join(root, "agents")), "dry-run 不应创建 agents/");
@@ -464,7 +462,7 @@ test("uninstall 保留用户改过的文件并告警；--force 才删", () => {
   assert.match(keep.stderr, /未删除/);
   assert.ok(!existsSync(join(root, "specrune-install.json")), "状态文件应删除");
 
-  const forced = run(["uninstall", "--force", "--dir", root]);
+  const forced = run(["uninstall", "--scope", "global", "--force", "--dir", root]);
   assert.equal(forced.status, 0, forced.stderr);
   assert.ok(!existsSync(agent), "--force 应删除改过的文件");
 });
@@ -486,7 +484,7 @@ test("uninstall 无状态时只删与当前模板一致的文件", () => {
   writeFileSync(agent, "<!-- 用户改动 -->\n", "utf8");
   unlinkSync(join(root, "specrune-install.json"));
 
-  const res = run(["uninstall", "--dir", root]);
+  const res = run(["uninstall", "--scope", "global", "--dir", root]);
   assert.equal(res.status, 0, res.stderr);
   assert.ok(existsSync(agent), "无状态时改过的文件应保留");
   assert.match(res.stderr, /未删除/);
@@ -568,13 +566,47 @@ test("project 安装检测到全局安装时默认拒绝，--force 才继续", (
   assert.match(forced.stderr, /重复加载/);
 });
 
-test("project 安装缺 .specrune 时 fail-closed，不落任何文件", () => {
-  const project = tempDir("specrune-claude-noinit-");
-  const res = run(["install", "--scope", "project", "--dir", project], { cwd: project });
+test("不带 scope 默认 project：自动 init 并落项目文件，--developer 透传", () => {
+  const project = tempDir("specrune-claude-default-project-");
+  const log = join(project, "cli.log");
+  const cli = fakeSkillsCli(project);
+  const res = run(["install", "--developer", "Ada"], {
+    cwd: project,
+    env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_LOG: log },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(existsSync(join(project, ".claude", "agents", "specrune-check.md")));
+  assert.ok(existsSync(join(project, ".specrune", "workflow.md")), "应自动 init");
+  const initCall = cliCalls(log).find((args) => args[0] === "init");
+  assert.deepEqual(initCall, ["init", "--dir", resolve(project), "--developer", "Ada"]);
+});
+
+test("自动 init 失败：退出 1、不写宿主文件，提示 --developer", () => {
+  const project = tempDir("specrune-claude-init-fail-");
+  const cli = fakeSkillsCli(project);
+  const res = run(["install"], {
+    cwd: project,
+    env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_INIT_EXIT: "1" },
+  });
   assert.equal(res.status, 1);
-  assert.match(res.stderr, /specrune init/);
+  assert.match(res.stderr, /自动初始化项目失败/);
+  assert.match(res.stderr, /--developer/);
   assert.ok(!existsSync(join(project, ".claude")), "不得写入插件文件");
-  assert.ok(!existsSync(join(project, ".specrune")), "不得创建状态目录");
+});
+
+test("-g 等价 --scope global：只写全局目录，不创建 .specrune", () => {
+  const root = tempDir("specrune-claude-short-g-");
+  const project = tempDir("specrune-claude-short-g-cwd-");
+  const res = run(["install", "-g", "--dir", root], { cwd: project });
+  assert.equal(res.status, 0, res.stderr);
+  const state = readJson(join(root, "specrune-install.json"));
+  assert.equal(state.protocol, 1);
+  assert.ok(!existsSync(join(project, ".specrune")), "global 安装不得创建项目核心");
+});
+
+test("-g 与 --scope 同时出现是用法错误", () => {
+  assert.equal(run(["install", "-g", "--scope", "global"]).status, 2);
+  assert.equal(run(["install", "--scope", "project", "-g"]).status, 2);
 });
 
 // fakeSkillsCli 是可执行的假 specrune：记录 skills 参数并输出稳定 JSON。
@@ -584,11 +616,21 @@ function fakeSkillsCli(root) {
   const script = join(dir, "fake-skills-cli.mjs");
   writeFileSync(
     script,
-    `import { appendFileSync } from "node:fs";
+    `import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 const args = process.argv.slice(2);
 const log = process.env.SPECRUNE_FAKE_CLI_LOG;
 if (log) appendFileSync(log, JSON.stringify(args) + "\\n");
 const pick = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : ""; };
+if (args[0] === "init") {
+  const code = Number(process.env.SPECRUNE_FAKE_INIT_EXIT || 0);
+  const dir = pick("--dir");
+  if (code === 0 && dir) {
+    mkdirSync(join(dir, ".specrune"), { recursive: true });
+    writeFileSync(join(dir, ".specrune", "workflow.md"), "# workflow\\n");
+  }
+  process.exit(code);
+}
 const scope = pick("--scope") || "global";
 process.stdout.write(JSON.stringify({
   adapter: pick("--adapter"),
@@ -669,16 +711,17 @@ test("install 调 skills install；uninstall 调 skills remove；status 合并�
   ]);
 });
 
-test("skills 失败时安装仍成功并给出重跑命令", () => {
+test("skills 失败时安装退出非 0 并给出重跑命令", () => {
   const root = tempDir("specrune-claude-skills-fail-");
   const log = join(root, "cli.log");
   const cli = fakeSkillsCli(root);
   const res = installGlobal(["--dir", root], {
     env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_LOG: log, SPECRUNE_FAKE_CLI_EXIT: "1" },
   });
-  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.status, 1);
   assert.match(res.stderr, /技能安装失败/);
   assert.match(res.stderr, /重跑: specrune skills install/);
+  assert.match(res.stderr, /安装未完成/);
   assert.ok(existsSync(join(root, "agents", "specrune-implement.md")));
 });
 
@@ -691,7 +734,7 @@ test("skills 失败的重跑命令给含空格的路径加引号", () => {
     cwd: project,
     env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_EXIT: "1" },
   });
-  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.status, 1);
   assert.ok(
     res.stderr.includes(`--dir "${resolve(project)}"`),
     `重跑命令必须给含空格的路径加引号：${res.stderr}`,
@@ -836,11 +879,14 @@ test("从 npm 全局布局解析平台二进制（specrune 锚 + 提升的同级
   );
 
   const cfg = join(root, "host");
-  const res = run(["install", "--dir", cfg], {
+  const res = run(["install", "--scope", "global", "--dir", cfg], {
     bin: join(pkgDir, "bin", "specrune-claude.mjs"),
     env: { SPECRUNE_BIN: "" },
   });
-  assert.equal(res.status, 0, res.stderr);
+  // 这里的“平台二进制”是故意不可执行的字节，用于验证原样复制；技能调用会
+  // 按新语义失败并让 install 退出 1，但复制与 settings 合并在失败前已完成。
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, /安装未完成/);
 
   // 解析链必须与 OpenCode/Pi/DSH 同款：依赖锚 → 提升的平台包 → fs 兜底。
   assert.deepEqual(readFileSync(join(cfg, ...bundledRel().split("/"))), bytes);
@@ -960,7 +1006,7 @@ test("缺 specrune 依赖：保留裸命令并告警", () => {
 test("--dry-run 打印二进制与最终 hook 命令，不写盘", () => {
   const root = tempDir("specrune-claude-dry-bundled-");
   const { path: source } = fakeBinary();
-  const res = run(["install", "--dry-run", "--dir", root], { env: { SPECRUNE_BIN: source } });
+  const res = installGlobal(["--dry-run", "--dir", root], { env: { SPECRUNE_BIN: source } });
   assert.equal(res.status, 0, res.stderr);
   assert.ok(res.stdout.includes(source), "应打印解析到的二进制路径");
   assert.ok(res.stdout.includes(expectedHookCommand(root)), "应打印最终 hook 命令");

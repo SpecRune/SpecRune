@@ -11,22 +11,28 @@ SpecRune 的 OpenCode 宿主插件与安装器。
 本包只保留 OpenCode 的落点、模板与互斥探针。入口命令不变：`specrune-opencode install`
 仍是用户入口。共享核心随 `specrune` 发布，旧版 `specrune` 缺少它时安装器会提示升级。
 
-安装一次、所有项目共用：
+默认按项目安装（`<项目>/.opencode/`）；缺 `.specrune/workflow.md` 时安装器会先
+自动调用 `specrune init --dir <项目根> --developer <名字>`：
+
+```bash
+cd <项目>
+npm i -g specrune-opencode
+specrune-opencode install --developer 你的名字
+```
+
+global 模式用 `-g`，装一次所有项目共用（技能在 `~/.agents/skills/`）：
 
 ```bash
 npm i -g specrune-opencode
-specrune-opencode install
+specrune-opencode install -g
 ```
 
 `npx specrune-opencode install` 只适合临时试装：npx 的临时目录会被清理，运行期
 找不到随包安装的 CLI，仍需另外全局安装 `specrune` 并依赖 PATH。要让插件自带 CLI，
 请用上面的全局安装。
 
-project scope 用于需要随仓库锁版本或全局目录不可写的场景（同样是一等安装模式）：
-
-```bash
-specrune-opencode install --scope project --dir <项目根>
-```
+`--dir` 可显式指定项目根；不传时按最近的 `.specrune/` 祖先 → git worktree 根 →
+当前目录识别。
 
 ### 安装模式与五宿主矩阵
 
@@ -42,16 +48,15 @@ specrune-opencode install --scope project --dir <项目根>
 
 本适配器是 `opencode`，两种 scope 都支持：
 
-- **global**（默认）：项目里只有 `.specrune/`，技能在 `~/.agents/skills/`。
-- **project**：`.specrune/`、`.agents/skills/` 与 `.opencode/` 都在项目内。
+- **project**（默认）：`.specrune/`、`.agents/skills/` 与 `.opencode/` 都在项目内。
+- **global**（`-g`）：项目里只有 `.specrune/`，技能在 `~/.agents/skills/`。
 
 Windows 完整示例（PowerShell）：
 
 ```powershell
 npm i -g specrune-opencode
 cd C:\path\to\project
-specrune init --developer "你的名字"
-specrune-opencode install --scope project
+specrune-opencode install --developer "你的名字"
 ```
 
 技能由 CLI 统一安装：`specrune skills install --adapter opencode --scope global|project`；切换用 `specrune skills migrate --scope global|project`（整机切换，先写目标再删源，用户改过的文件保留）。项目根放 `.specrune-disabled` 可禁用该项目的自动注入；`specrune-setup` 只能由用户显式调用（`disable-model-invocation`）。
@@ -71,12 +76,13 @@ CLI 不读它；它只服务安装器的升级与卸载。
 ## 命令
 
 ```bash
-specrune-opencode install   [--scope global|project] [--dir <路径>] [--dry-run] [--force]
-specrune-opencode uninstall [--scope global|project] [--dir <路径>] [--dry-run] [--force]
-specrune-opencode status    [--scope global|project] [--dir <路径>] [--json]
+specrune-opencode install   [-g | --scope global|project] [--dir <路径>] [--developer <名字>] [--dry-run] [--force]
+specrune-opencode uninstall [-g | --scope global|project] [--dir <路径>] [--dry-run] [--force]
+specrune-opencode status    [-g | --scope global|project] [--dir <路径>] [--json]
 ```
 
-- `--dry-run` 只打印计划，不写盘。
+- `-g` 等价 `--scope global`，不能与 `--scope` 同时出现。
+- `--dry-run` 只打印计划，不写盘、不自动 init。
 - `--force` 覆盖（install）或删除（uninstall）已被用户改过的文件。
 - 退出码：`0` 成功，`1` 运行失败，`2` 用法错误。
 

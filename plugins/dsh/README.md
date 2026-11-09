@@ -21,7 +21,10 @@ specrune-dsh install
 `specrune-dsh install` 仍是用户入口。共享核心随 `specrune` 发布，旧版 `specrune`
 缺少它时安装器会提示升级。
 
-`DSH_HOME` / `DSH_PROFILE` 可覆盖落位；`--home` / `--profile` / `--dry-run` / `--force` 见 `specrune-dsh install --help`。
+`DSH_HOME` / `DSH_PROFILE` 可覆盖落位；`-g`（等价 `--scope global`，DSH 默认就是
+global）/ `--home` / `--profile` / `--dry-run` / `--force` 见
+`specrune-dsh install --help`。共享安装器也接受 `--developer`，但 DSH 不初始化项目，
+该值不参与 DSH 安装。
 
 ### 安装模式与五宿主矩阵
 

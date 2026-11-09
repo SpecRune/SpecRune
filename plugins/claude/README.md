@@ -9,23 +9,28 @@ SpecRune 的 Claude Code 宿主适配与安装器。
 包内的 `specrune/lib/installer-core.mjs`（共享核心）；本包只保留 Claude Code 的
 落点、模板与 hooks/env 键级合并。入口命令不变：`specrune-claude install` 仍是
 用户入口。共享核心随 `specrune` 发布，旧版 `specrune` 缺少它时安装器会提示升级。
-默认装到宿主全局目录
-（`~/.claude/`），装一次所有项目共用：
+默认按项目安装（`<项目>/.claude/`）；缺 `.specrune/workflow.md` 时安装器会先
+自动调用 `specrune init --dir <项目根> --developer <名字>`：
+
+```bash
+cd <项目>
+npm i -g specrune-claude
+specrune-claude install --developer 你的名字
+```
+
+global 模式用 `-g`，装一次所有项目共用：
 
 ```bash
 npm i -g specrune-claude
-specrune-claude install
+specrune-claude install -g
 ```
 
 `npx specrune-claude install` 只适合一次性试装：包本身住在 npx 的临时缓存里，
 缓存随时会被清理，后续 `status` / 升级都得重新下载。常驻安装请用
 `npm i -g specrune-claude`。
 
-project scope 用于需要随仓库锁版本或全局目录不可写的场景（同样是一等安装模式）：
-
-```bash
-specrune-claude install --scope project --dir <项目根>
-```
+`--dir` 可显式指定项目根；不传时按最近的 `.specrune/` 祖先 → git worktree 根 →
+当前目录识别。
 
 ### 安装模式与五宿主矩阵
 
@@ -41,16 +46,15 @@ specrune-claude install --scope project --dir <项目根>
 
 本适配器是 `claude`，两种 scope 都支持：
 
-- **global**（默认）：项目里只有 `.specrune/`，技能在 `~/.agents/skills/`，并链接到 `~/.claude/skills/`（无权限时回退真实副本）。
-- **project**：`.specrune/`、`.agents/skills/`、`.claude/` 都在项目内。
+- **project**（默认）：`.specrune/`、`.agents/skills/`、`.claude/` 都在项目内。
+- **global**（`-g`）：项目里只有 `.specrune/`，技能在 `~/.agents/skills/`，并链接到 `~/.claude/skills/`（无权限时回退真实副本）。
 
 Windows 完整示例（PowerShell）：
 
 ```powershell
 npm i -g specrune-claude
 cd C:\path\to\project
-specrune init --developer "你的名字"
-specrune-claude install --scope project
+specrune-claude install --developer "你的名字"
 ```
 
 技能由 CLI 统一安装：`specrune skills install --adapter claude --scope global|project`；切换用 `specrune skills migrate --scope global|project`（整机切换，先写目标再删源，用户改过的文件保留）。项目根放 `.specrune-disabled` 可禁用该项目的自动注入；`specrune-setup` 只能由用户显式调用（`disable-model-invocation`）。
@@ -103,12 +107,13 @@ CLI 不读它；它只服务安装器的升级与卸载。`settings.json` 不进
 ## 命令
 
 ```bash
-specrune-claude install   [--scope global|project] [--dir <路径>] [--dry-run] [--force]
-specrune-claude uninstall [--scope global|project] [--dir <路径>] [--dry-run] [--force]
-specrune-claude status    [--scope global|project] [--dir <路径>] [--json]
+specrune-claude install   [-g | --scope global|project] [--dir <路径>] [--developer <名字>] [--dry-run] [--force]
+specrune-claude uninstall [-g | --scope global|project] [--dir <路径>] [--dry-run] [--force]
+specrune-claude status    [-g | --scope global|project] [--dir <路径>] [--json]
 ```
 
-- `--dry-run` 只打印计划，不写盘。
+- `-g` 等价 `--scope global`，不能与 `--scope` 同时出现。
+- `--dry-run` 只打印计划，不写盘、不自动 init。
 - `--force` 覆盖（install）或删除（uninstall）已被用户改过的文件。
 - 退出码：`0` 成功，`1` 运行失败，`2` 用法错误。
 

@@ -4,8 +4,8 @@
 // skills 调用、install/uninstall/status 流程）在 specrune/lib/installer-core.mjs；
 // 这里只保留 Pi 的落点、模板、settings.json 混合所有权与输出差异。
 //
-// 默认装全局：Pi 同时加载全局与项目级扩展，同一个扩展两处都在会重复挂 hook、
-// 每轮注入两次。项目级安装只作为例外与回退路径保留。
+// 默认按项目安装：Pi 同时加载全局与项目级扩展，同一个扩展两处都在会重复挂
+// hook、每轮注入两次。global 用 -g / --scope global，供跨项目共用时显式选择。
 import { existsSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -83,24 +83,26 @@ const PROJECT_STATE_REL = ".specrune/.state/plugins/pi.json";
 const USAGE = `specrune-pi — 把 SpecRune 的 Pi 扩展装进宿主目录
 
 用法:
-  specrune-pi install   [--scope global|project] [--dir <路径>] [--dry-run] [--force]
-  specrune-pi uninstall [--scope global|project] [--dir <路径>] [--dry-run] [--force]
-  specrune-pi status    [--scope global|project] [--dir <路径>] [--json]
+  specrune-pi install   [-g | --scope global|project] [--dir <路径>] [--developer <名字>] [--dry-run] [--force]
+  specrune-pi uninstall [-g | --scope global|project] [--dir <路径>] [--dry-run] [--force]
+  specrune-pi status    [-g | --scope global|project] [--dir <路径>] [--json]
 
 选项:
-  --scope global|project  安装范围，默认 global
-                          global 写 ~/.pi/agent/（--dir 可覆盖宿主根，便于测试）
-                          project 写 <项目根>/.pi/
-  --dir <路径>            global 下是宿主根；project 下是项目根（默认当前目录）
-  --dry-run               只打印计划，不写盘、不改状态文件
-  --force                 install 覆盖已修改的目标文件，并在检测到另一 scope 的安装时继续；
-                          uninstall 连改过的文件一起删
-  --json                  status 以机器可读 JSON 输出
-  -h, --help              显示本帮助
+  -g                       等价 --scope global；不能与 --scope 同时出现
+  --scope global|project   安装范围，默认 project
+                           project 写 <项目根>/.pi/
+                           global 写 ~/.pi/agent/（--dir 可覆盖宿主根，便于测试）
+  --dir <路径>             global 下是宿主根；project 下是项目根（默认自动识别）
+  --developer <名字>       自动初始化 .specrune/ 时传给 specrune init
+  --dry-run                只打印计划，不写盘、不改状态文件、不自动 init
+  --force                  install 覆盖已修改的目标文件，并在检测到另一 scope 的安装时继续；
+                           uninstall 连改过的文件一起删
+  --json                   status 以机器可读 JSON 输出
+  -h, --help               显示本帮助
 
-安装同时调用自带 CLI 的 'specrune skills install --adapter pi --scope <scope>'；
-project 模式要求目标目录已有 .specrune/（先运行 specrune init）。技能安装失败只告警，
-插件安装仍然成功。
+安装同时调用自带 CLI 的 'specrune skills install --adapter pi --scope <scope>'。
+project 模式缺 .specrune/workflow.md 时先自动运行 specrune init --dir <项目根>；
+初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install 退出非 0 并给出重跑命令。
 
 settings.json 合并只动本工具的两条挂载：
   extensions: "${EXTENSION_MOUNT}"
@@ -538,6 +540,7 @@ const adapter = {
   moduleUrl: import.meta.url,
   usage: USAGE,
   rootLabel: "宿主根",
+  defaultScope: "project",
   resolveTargets,
   templateFiles,
   detectOtherScope,
