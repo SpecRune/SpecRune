@@ -195,6 +195,7 @@ func TestSkillsMigrationRegistered(t *testing.T) {
 // 漏一条不会报错：旧安装里的 specrune-continue 技能目录或 continue.md 会与新的
 // next 并存，旧 description 仍会响应 /continue——这正是本次改名要消除的冲突。
 // 其中 `.claude/skills` 与 `.pi/skills` 在本仓没有安装副本，只能靠这张表钉住。
+// 技能目录走 rename-dir（目录迁移），命令文件仍走 rename。
 func TestContinueRenameMigrationsRegistered(t *testing.T) {
 	want := map[string]string{
 		".agents/skills/specrune-continue":        ".agents/skills/specrune-next",
@@ -206,11 +207,18 @@ func TestContinueRenameMigrationsRegistered(t *testing.T) {
 	}
 	got := map[string]string{}
 	for _, m := range AllMigrations() {
-		if m.Type != MigrationRename {
+		if m.Type != MigrationRename && m.Type != MigrationRenameDir {
 			continue
 		}
 		if _, ok := want[m.From]; !ok {
 			continue
+		}
+		wantType := MigrationRename
+		if strings.Contains(m.From, "/skills/") {
+			wantType = MigrationRenameDir
+		}
+		if m.Type != wantType {
+			t.Errorf("%s 的迁移类型 = %q, want %q（技能目录必须走 rename-dir）", m.From, m.Type, wantType)
 		}
 		got[m.From] = m.To
 		if m.Version != "0.7.5" {
@@ -222,6 +230,69 @@ func TestContinueRenameMigrationsRegistered(t *testing.T) {
 			t.Errorf("缺迁移 %s → %s（实际目标 %q）", from, to, got[from])
 		}
 	}
+}
+
+// TestSkillRenameCoversAllInstallRoots 直接钉 K9：每个技能改名必须在 .agents、
+// .claude、.pi 三个安装落位各有一条迁移。漏一条不会让现有测试变红，只会让
+// 用户侧旧名残留——bootstrap 的 .pi/.claude 遗漏正是这样活下来的。
+//
+// 类型同样是契约的一部分：技能目录必须用 rename-dir。登记成文件级 rename 时，
+// 迁移会把整个目录当文件处理（目标已存在时甚至只认「普通文件」而永远 Conflict），
+// 三根齐全也救不回来。
+func TestSkillRenameCoversAllInstallRoots(t *testing.T) {
+	roots := []string{".agents/skills", ".claude/skills", ".pi/skills"}
+	// 新技能名 → 已登记的源根集合。
+	renames := map[string]map[string]bool{}
+	for _, m := range AllMigrations() {
+		if m.Type != MigrationRename && m.Type != MigrationRenameDir {
+			continue
+		}
+		fromRoot, fromSkill, ok := cutSkillMigrationPath(m.From)
+		if !ok {
+			continue
+		}
+		toRoot, toSkill, ok := cutSkillMigrationPath(m.To)
+		if !ok || fromRoot != toRoot {
+			continue
+		}
+		if fromSkill == toSkill {
+			continue
+		}
+		if m.Type != MigrationRenameDir {
+			t.Errorf("%s 的迁移类型 = %q, want %q（技能目录必须走 rename-dir）", m.From, m.Type, MigrationRenameDir)
+			continue
+		}
+		if !liveSkillNames()[toSkill] {
+			continue
+		}
+		if renames[toSkill] == nil {
+			renames[toSkill] = map[string]bool{}
+		}
+		renames[toSkill][fromRoot] = true
+	}
+	if len(renames) == 0 {
+		t.Fatal("没有任何技能改名迁移：本守护会空转")
+	}
+	for skill, covered := range renames {
+		for _, root := range roots {
+			if !covered[root] {
+				t.Errorf("技能 %s 的改名缺 %s 落位（K9：技能/命令改名必须覆盖每个安装落位）", skill, root)
+			}
+		}
+	}
+}
+
+// cutSkillMigrationPath 把 `<root>/<skill>[/...]` 拆成技能根与技能名。
+func cutSkillMigrationPath(posixPath string) (root, skill string, ok bool) {
+	for _, root := range []string{".agents/skills", ".claude/skills", ".pi/skills"} {
+		rest, found := strings.CutPrefix(posixPath, root+"/")
+		if !found {
+			continue
+		}
+		skill, _, _ = strings.Cut(rest, "/")
+		return root, skill, skill != ""
+	}
+	return "", "", false
 }
 
 // TestSharedSkillSkipOnlyClaimsExactTemplate 锁定共享技能安装的认领门禁：

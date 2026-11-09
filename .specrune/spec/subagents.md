@@ -394,3 +394,19 @@ CLI 已不再识别 `init --dsh`；旧安装的 profile 块与中立目录需按
   隔离测试用 `t.Setenv("HOME", tmp)` 是对的；**测试外的人工冒烟同样必须
   `HOME=$tmp` 前缀**，跑完核对真 profile 的受管块仍在（failure-mode §4c：
   「测试过了」是弱验证，真产出被改了才是事实）。
+
+## check 子代理的 review 轮次与账本边界 {#check-review-round-boundary}
+
+check 子代理只做**一轮** fresh 复审，循环由主会话驱动；账本格式、状态机、green 条件与
+3 轮预算见 req:task-workflow#phase2-review-loop。
+
+- 先逐条验证 `open` / `fixed` 旧 finding，再找新问题；同一问题沿用原 id，旧 finding
+  由 fresh check 关闭。
+- 新 finding 写入 `review.md`；角色不能写时（如 Codex 默认只报告）返回主会话落账。
+- 只修 mechanical/local 并标 `fixed`（待验证）；设计/判断 finding 交主会话 fix 轮。
+- 改过代码/规范/任务工件的一轮不能判绿（写 `review.md` 不算），确认修好的标
+  `verified`，修不完整的标 `reopened`。
+- 只报 `Candidate: green|red`：不写最终 `Verdict`、不宣布任务 green/finished、
+  不运行 `specrune task finish`；主会话确认候选并负责收尾。
+
+五宿主模板与安装副本都必须带这段边界；`specrune-review` 技能是账本格式与 green 判定的权威。

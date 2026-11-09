@@ -67,7 +67,7 @@ tasks:
     cmds:
       - node --test plugins/opencode/test/package.test.mjs plugins/opencode/test/install.test.mjs
       - node --test plugins/pi/test/package.test.mjs plugins/pi/test/install.test.mjs
-      - node --test plugins/dsh/test/package.test.mjs plugins/dsh/test/install.test.mjs
+      - node --test plugins/dsh/test/package.test.mjs plugins/dsh/test/install.test.mjs plugins/dsh/test/disable.test.mjs
       - node --test plugins/dsh/panel/test/package.test.mjs plugins/dsh/panel/test/source.test.mjs
       - node --test plugins/claude/test/package.test.mjs plugins/claude/test/install.test.mjs
       - node --test plugins/codex/test/package.test.mjs plugins/codex/test/install.test.mjs
@@ -104,3 +104,115 @@ tasks:
     # 语义相同但与其余 Go 任务的 dir 约定保持一致。
     cmds:
       - rm -rf {{.OUT}}
+
+  # ---- 本地发布 ----
+  # GitHub Actions 额度耗尽时按 release.yml 的同一顺序在本机发版。
+  # 这里只消费人已经创建并推送的 tag：不执行 git tag / git push。
+
+  release:check:
+    desc: 发布前门禁（与 release.yml 一致，不产生发布动作）
+    cmds:
+      - task: test
+      - node --test npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs
+      - task: plugins:test
+      - task: lint
+
+  release:build:
+    desc: 干净构建 6 平台产物并生成 bin/LICENSE 与 bin/checksums.txt（HEAD 必须在 tag 上）
+    # VERSION 取自 git describe：HEAD 不在 tag 上会带 -<n>-g<sha> 后缀，
+    # 产物名与 GitHub Release / npm 版本对不上，所以构建前先钉死「HEAD 正好是 tag」。
+    preconditions:
+      - sh: git describe --tags --exact-match >/dev/null 2>&1
+        msg: 'HEAD 不是 tag：先给发布提交打 tag；本任务不会创建 tag。'
+    cmds:
+      - task: clean
+      - task: release
+      # MIT 要求分发二进制时随附许可声明；checksums 让用户能核对下载到的产物。
+      - cp LICENSE bin/LICENSE
+      - node npm/release-local.mjs checksums
+
+  release:github:
+    desc: 创建 GitHub Release 并上传 bin 产物（不可逆；需 TAG，预发布传 PRERELEASE=1，草稿传 DRAFT=1）
+    vars:
+      PRERELEASE: '{{.PRERELEASE | default "0"}}'
+      DRAFT: '{{.DRAFT | default "0"}}'
+    preconditions:
+      - sh: test -n "{{.TAG}}"
+        msg: '缺少 TAG：用法 task release:github TAG=vX.Y.Z'
+      - sh: test "$(git describe --tags --exact-match 2>/dev/null)" = "{{.TAG}}"
+        msg: 'TAG 必须指向 HEAD：先检出要发布的提交，再打同名 tag。'
+      - sh: test -n "$(git ls-remote --tags origin "refs/tags/{{.TAG}}")"
+        msg: '远端没有该 tag：先 git push origin {{.TAG}}（这会触发 release.yml）。'
+      - sh: gh auth status >/dev/null 2>&1
+        msg: 'gh 未登录：先执行 gh auth login。'
+      - sh: test "{{.CONFIRM}}" = "yes"
+        msg: '创建 Release 不可逆：确认发布请显式传 CONFIRM=yes。'
+    cmds:
+      # 产物校验、checksums 与 gh 文件列表都交给 Node：shell 没有 sha256sum，
+      # 也不会展开 bin/*。
+      - node npm/release-local.mjs github --tag {{.TAG}} {{if eq .PRERELEASE "1"}}--prerelease{{end}} {{if eq .DRAFT "1"}}--draft{{end}}
+
+  release:npm:stage:
+    desc: 生成 npm stage 产物并打印发布计划（不发布；需 TAG）
+    preconditions:
+      - sh: test -n "{{.TAG}}"
+        msg: '缺少 TAG：用法 task release:npm:stage TAG=vX.Y.Z'
+      - sh: test "$(git describe --tags --exact-match 2>/dev/null)" = "{{.TAG}}"
+        msg: 'TAG 必须指向 HEAD：npm 包版本只能取自 HEAD 上的 tag。'
+    cmds:
+      - node npm/stage.mjs --tag {{.TAG}}
+      - node npm/publish.mjs --tag {{.DIST_TAG | default "latest"}} --dry-run
+
+  release:npm:publish:
+    desc: 把 stage 产物发布到 npm（不可逆；需 TAG，预发布传 DIST_TAG=next）
+    vars:
+      DIST_TAG: '{{.DIST_TAG | default "latest"}}'
+    preconditions:
+      - sh: test -n "{{.TAG}}"
+        msg: '缺少 TAG：用法 task release:npm:publish TAG=vX.Y.Z CONFIRM=yes'
+      - sh: test "$(git describe --tags --exact-match 2>/dev/null)" = "{{.TAG}}"
+        msg: 'TAG 必须指向 HEAD：发布版本必须与 stage 使用的 tag 一致。'
+      - sh: npm whoami >/dev/null 2>&1
+        msg: 'npm 未登录：先执行 npm login。'
+      - sh: node npm/release-local.mjs verify-stage --tag {{.TAG}}
+        msg: 'dist/npm 没有与 TAG 匹配的 stage 产物：先跑 task release:npm:stage TAG={{.TAG}}。'
+      - sh: test "{{.CONFIRM}}" = "yes"
+        msg: 'npm 发布不可逆：确认发布请显式传 CONFIRM=yes。'
+    cmds:
+      - node npm/publish.mjs --tag {{.DIST_TAG}}
+
+  release:local:
+    desc: 本地完整发布：check → build → GitHub Release → npm（不创建/不推送 tag）
+    vars:
+      PRERELEASE: '{{.PRERELEASE | default "0"}}'
+      DRAFT: '{{.DRAFT | default "0"}}'
+      DIST_TAG: '{{.DIST_TAG | default "latest"}}'
+    prompt: '将发布 {{.TAG}}：GitHub Release + npm。tag 必须已推送到远端，继续？'
+    preconditions:
+      - sh: test -n "{{.TAG}}"
+        msg: '缺少 TAG：用法 task release:local TAG=vX.Y.Z CONFIRM=yes'
+      - sh: test "$(git describe --tags --exact-match 2>/dev/null)" = "{{.TAG}}"
+        msg: 'TAG 必须指向 HEAD：先检出要发布的提交。'
+      - sh: test -n "$(git ls-remote --tags origin "refs/tags/{{.TAG}}")"
+        msg: '远端没有该 tag：先 git push origin {{.TAG}}（这会触发 release.yml）。'
+      - sh: test "{{.CONFIRM}}" = "yes"
+        msg: '本地发布包含不可逆步骤：确认发布请显式传 CONFIRM=yes。'
+    cmds:
+      - task: release:check
+      - task: release:build
+      # 子任务不会继承调用方的任务级变量，必须逐个显式传。
+      - task: release:github
+        vars:
+          TAG: '{{.TAG}}'
+          PRERELEASE: '{{.PRERELEASE}}'
+          DRAFT: '{{.DRAFT}}'
+          CONFIRM: 'yes'
+      - task: release:npm:stage
+        vars:
+          TAG: '{{.TAG}}'
+          DIST_TAG: '{{.DIST_TAG}}'
+      - task: release:npm:publish
+        vars:
+          TAG: '{{.TAG}}'
+          DIST_TAG: '{{.DIST_TAG}}'
+          CONFIRM: 'yes'

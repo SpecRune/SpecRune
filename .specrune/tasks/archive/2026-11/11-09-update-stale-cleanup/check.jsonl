@@ -1,0 +1,5 @@
+{"file":".specrune/spec/cli-commands.md","reason":"验收 safe-file-delete 覆盖与输出契约"}
+{"file":".specrune/spec/scope.md","reason":"验收差集报告与迁移源的可见性"}
+{"file":".specrune/spec/backend/storage-guidelines.md","reason":"验收清单与迁移状态的一致性"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"验收回归测试与用户改动保护"}
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"验收改名迁移覆盖 .agents/.pi/.claude 每个落位"}

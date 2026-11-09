@@ -211,6 +211,106 @@ func TestEveryTemplatePhase3NumberingHasNoHoles(t *testing.T) {
 	}
 }
 
+// stepBodyText 返回某步骤的正文（不含标题行）。
+func stepBodyText(t *testing.T, content, id string) string {
+	t.Helper()
+	lines := strings.Split(content, "\n")
+	from, to := stepBodyRange(t, lines, id)
+	return strings.Join(lines[from:to], "\n")
+}
+
+// containsFold 是大小写与折行都不敏感的子串断言：模板与技能对同一概念的大小写
+// 写法可以不同，块正文又是硬折行的散文，断言不该因为这两点误报。
+func containsFold(body, needle string) bool {
+	return strings.Contains(normWS(strings.ToLower(body)), normWS(strings.ToLower(needle)))
+}
+
+// TestPhase2ReviewLoopContract 守护 review 闭环的文案契约（req:task-workflow#phase2-review-loop）。
+//
+// 这个闭环只靠模板与技能文案落地：任一模板丢掉账本、fresh、green 或 3 轮上限，
+// 模型就会退回「check 一次就 task finish」的旧行为，而代码里没有任何硬闸门会报错。
+func TestPhase2ReviewLoopContract(t *testing.T) {
+	steps := map[string]struct{ review, fix string }{
+		NativeWorkflowID: {review: "2.2", fix: "2.3"},
+		"tdd":            {review: "2.4", fix: "2.5"},
+	}
+	for _, tpl := range allTemplates(t) {
+		t.Run(tpl.ID, func(t *testing.T) {
+			spec, ok := steps[tpl.ID]
+			if !ok {
+				t.Fatalf("模板 %s 没有登记 review/fix 步骤；新增模板时同步本测试", tpl.ID)
+			}
+			review := stepBodyText(t, tpl.Content, spec.review)
+			for _, must := range []string{
+				"review.md",
+				"fresh",
+				"green",
+				"only permitted write",
+				"does not make the round red",
+				"no new blocker/major",
+				"3 review rounds",
+				"Candidate:",
+				"Verdict:",
+				"append-only",
+				"earlier rounds",
+				"open",
+				"fixed",
+				"verified",
+				"rejected",
+				"deferred",
+			} {
+				if !containsFold(review, must) {
+					t.Errorf("步骤 %s 正文缺 %q（review 闭环失守）：\n%s", spec.review, must, review)
+				}
+			}
+			if containsFold(review, "The round edited no files") {
+				t.Errorf("步骤 %s 正文退回「edited no files」而无账本豁免：\n%s", spec.review, review)
+			}
+			fix := stepBodyText(t, tpl.Content, spec.fix)
+			for _, must := range []string{"review.md", "implement", "dispatch.implement", "inline", "does not close"} {
+				if !containsFold(fix, must) {
+					t.Errorf("步骤 %s 正文缺 %q（fix 轮契约失守）：\n%s", spec.fix, must, fix)
+				}
+			}
+		})
+	}
+}
+
+// TestPhase2BreadcrumbsCarryReviewLoop 钉住 native 四个、tdd 三个 Phase 2 变体的
+// 逐轮文案：fresh check → fix → repeat，green 条件与 task finish。
+//
+// 只改正文不改面包屑时，逐轮通道仍然把模型送回旧行为——正文要靠 --step 才会被读，
+// 而模型可能根本不觉得自己需要读。
+func TestPhase2BreadcrumbsCarryReviewLoop(t *testing.T) {
+	for _, tpl := range allTemplates(t) {
+		t.Run(tpl.ID, func(t *testing.T) {
+			blocks := blocksFrom(t, tpl.Content)
+			names := []string{"in_progress", "in_progress-inline", "in_progress-check-inline"}
+			if tpl.ID == NativeWorkflowID {
+				names = append(names, "in_progress-implement-inline")
+			}
+			for _, name := range names {
+				body, ok := blocks[name]
+				if !ok {
+					t.Errorf("缺 %s 块", name)
+					continue
+				}
+				if n := len(strings.Split(body, "\n")); n > 6 {
+					t.Errorf("%s 块 %d 行，超过 6 行上限：\n%s", name, n, body)
+				}
+				for _, must := range []string{
+					"review.md", "fresh", "green", "no new blocker/major",
+					"closed", "specrune task finish",
+				} {
+					if !containsFold(body, must) {
+						t.Errorf("%s 块缺 %q（review 闭环在逐轮通道里丢了）：\n%s", name, must, body)
+					}
+				}
+			}
+		})
+	}
+}
+
 // citedStepRe 抓面包屑块里对 Phase 3 步骤的引用：`Step 3.2 spec update ...`。
 var citedStepRe = regexp.MustCompile(`Step (\d)\.(\d+)`)
 

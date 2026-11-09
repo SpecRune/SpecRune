@@ -443,6 +443,8 @@ type ClassifiedMigrations struct {
 	Auto []MigrationItem
 	// Confirm 需要用户确认（文件被改过）。
 	Confirm []MigrationItem
+	// DropSource 目标已存在且源是可安全丢弃的旧副本：只删源，不碰目标。
+	DropSource []MigrationItem
 	// Conflict 源与目标都存在且目标含用户内容。
 	Conflict []MigrationItem
 	// Skip 找不到、受保护、或不是本工具创建的。
@@ -465,6 +467,7 @@ const (
 type MigrationResult struct {
 	Renamed   int
 	Deleted   int
+	Dropped   int
 	Skipped   int
 	Conflicts int
 }
@@ -490,7 +493,8 @@ func ClassifyMigrations(migrations []MigrationItem, cwd string, hashes TemplateH
 		}
 
 		oldAbs := filepath.Join(cwd, filepath.FromSlash(item.From))
-		if info, err := lstatIfPresent(oldAbs); err != nil || info == nil {
+		oldInfo, err := lstatIfPresent(oldAbs)
+		if err != nil || oldInfo == nil {
 			result.Skip = append(result.Skip, item)
 			continue
 		}
@@ -499,8 +503,22 @@ func ClassifyMigrations(migrations []MigrationItem, cwd string, hashes TemplateH
 		case MigrationRename:
 			newInfo, _ := lstatIfPresent(filepath.Join(cwd, filepath.FromSlash(item.To)))
 			if newInfo != nil {
-				if fileSafeToReplace(cwd, item.To, templates) {
-					result.Auto = append(result.Auto, item)
+				// 文件级迁移的源必须是普通文件。目录会让 IsTemplateModified 的
+				// ReadFile 失败并被当成「未改动」，随后 DropSource 的 RemoveAll
+				// 会连目录里的用户内容一起删掉。特殊文件同样没有可验证的内容。
+				if !oldInfo.Mode().IsRegular() {
+					result.Conflict = append(result.Conflict, item)
+					continue
+				}
+				// 目标存在时不再搬源覆盖目标：源是未改动的旧副本就只清掉源。
+				// 受管目标（.agents / .specrune）要求内容等于当前模板，防止把
+				// 用户改过的目标当成模板升级；历史宿主根（.opencode / .pi /
+				// .claude）的命令与 agent 文件已不由 CLI 分发，模板集合里没有
+				// 它们，无法判定「改没改」——DropSource 本来就不碰目标，按外部
+				// 文件保留即可。
+				targetSafe := !IsManagedPath(item.To) || fileSafeToReplace(cwd, item.To, templates)
+				if targetSafe && fileSourceSafeToDrop(cwd, item.From, hashes) {
+					result.DropSource = append(result.DropSource, item)
 				} else {
 					result.Conflict = append(result.Conflict, item)
 				}
@@ -515,8 +533,15 @@ func ClassifyMigrations(migrations []MigrationItem, cwd string, hashes TemplateH
 		case MigrationRenameDir:
 			newInfo, _ := lstatIfPresent(filepath.Join(cwd, filepath.FromSlash(item.To)))
 			if newInfo != nil {
-				if dirSafeToReplace(cwd, item.To, hashes, templates) {
-					result.Auto = append(result.Auto, item)
+				// DropSource 只删源、不碰目标，所以源必须证明可安全丢弃；目标侧
+				// 只要不是受管路径（.pi / .claude 等历史宿主根），本工具本就无权
+				// 判定其内容，保留即可。受管目标（.agents/skills）要求内容等于
+				// 当前模板或清单记过且未改动，否则留给用户合并。
+				targetSafe := !IsManagedPath(item.To) ||
+					dirMatchesCurrentTemplates(cwd, item.To, templates) ||
+					dirSafeToReplace(cwd, item.To, hashes, templates)
+				if targetSafe && dirSafeToReplace(cwd, item.From, hashes, templates) {
+					result.DropSource = append(result.DropSource, item)
 				} else {
 					result.Conflict = append(result.Conflict, item)
 				}
@@ -552,6 +577,24 @@ func dirHasManifestEntries(dirRelativePath string, hashes TemplateHashes) bool {
 	return false
 }
 
+// fileSourceSafeToDrop 判断文件级迁移的源是否可安全丢弃：内容必须读得到，且清单
+// 记过同一份内容。不能直接用 IsTemplateModified：它在 ReadFile 失败时返回 false
+// （不是「已改动」），而这里的结论会被 os.RemoveAll 消费——一个读不到内容的
+// 用户文件（权限、占用）会被当成未改动的旧副本删掉。
+func fileSourceSafeToDrop(cwd, relativePath string, hashes TemplateHashes) bool {
+	abs := filepath.Join(cwd, filepath.FromSlash(relativePath))
+	raw, err := os.ReadFile(abs)
+	if err != nil {
+		return false
+	}
+	posixKey := toPosixPath(relativePath)
+	stored := hashes[posixKey]
+	if stored == "" {
+		stored = hashes[relativePath]
+	}
+	return stored != "" && ComputeHash(string(raw)) == stored
+}
+
 func fileSafeToReplace(cwd, relativePath string, templates map[string]string) bool {
 	abs := filepath.Join(cwd, filepath.FromSlash(relativePath))
 	if info, err := lstatIfPresent(abs); err != nil || info == nil {
@@ -569,10 +612,18 @@ func fileSafeToReplace(cwd, relativePath string, templates map[string]string) bo
 }
 
 // dirSafeToReplace 判断一个目录里是否只有未改动的模板文件。
+//
+// 这个结论会被 os.RemoveAll 直接消费，所以判据不能套用备份排除清单：备份可以跳过
+// `.backup-` / node_modules 这类目录与符号链接，删除不会——跳过审计的条目同样会被
+// 一并删掉。有这类条目时一律按「不安全」处理。
 func dirSafeToReplace(cwd, dirRelativePath string, hashes TemplateHashes, templates map[string]string) bool {
 	abs := filepath.Join(cwd, filepath.FromSlash(dirRelativePath))
-	if info, err := lstatIfPresent(abs); err != nil || info == nil {
+	info, err := lstatIfPresent(abs)
+	if err != nil || info == nil {
 		return true
+	}
+	if info.IsDir() && dirHasUnscannedEntries(abs, cwd) {
+		return false
 	}
 	for _, full := range collectBackupFiles(abs, cwd) {
 		rel, err := filepath.Rel(cwd, full)
@@ -586,12 +637,38 @@ func dirSafeToReplace(cwd, dirRelativePath string, hashes TemplateHashes, templa
 				continue
 			}
 		}
-		if hashes[posix] != "" && !IsTemplateModified(cwd, posix, hashes) {
+		if fileSourceSafeToDrop(cwd, posix, hashes) {
 			continue
 		}
 		return false
 	}
 	return true
+}
+
+// dirHasUnscannedEntries 报告目录里是否存在备份扫描会静默跳过、而 RemoveAll 会一并
+// 带走的条目：符号链接 / 特殊文件，以及命中 BackupExcludePatterns 的子目录。
+func dirHasUnscannedEntries(root, cwd string) bool {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return true
+	}
+	for _, e := range entries {
+		full := filepath.Join(root, e.Name())
+		if e.IsDir() {
+			rel, rerr := filepath.Rel(cwd, full)
+			if rerr != nil || ShouldExcludeFromBackup(rel) {
+				return true
+			}
+			if dirHasUnscannedEntries(full, cwd) {
+				return true
+			}
+			continue
+		}
+		if !e.Type().IsRegular() {
+			return true
+		}
+	}
+	return false
 }
 
 // SortMigrationsForExecution 排执行顺序：rename-dir 深的先，且整体先于文件级。
@@ -755,6 +832,23 @@ func ExecuteMigrations(classified *ClassifiedMigrations, cwd string, templates m
 	result := MigrationResult{Conflicts: len(classified.Conflict)}
 
 	var rewrites []renameDirRewrite
+
+	// DropSource 先处理：只删源（文件或目录）与源前缀下的清单键，目标内容一个字不动。
+	// 放在 rename-dir 之前，源仍在原路径上，不需要参与后续的前缀重写。
+	for _, item := range classified.DropSource {
+		exists, err := migrationSourceExists(cwd, item.From)
+		if err != nil {
+			return result, err
+		}
+		if !exists {
+			result.Skipped++
+			continue
+		}
+		if err := dropMigrationSource(cwd, item); err != nil {
+			return result, err
+		}
+		result.Dropped++
+	}
 
 	for _, item := range SortMigrationsForExecution(classified.Auto) {
 		item = remapMigrationItem(item, rewrites)
@@ -969,6 +1063,39 @@ func applyDelete(cwd string, item MigrationItem, action MigrationAction) error {
 	return nil
 }
 
+// dropMigrationSource 清理「目标已存在」时留下的旧副本：源文件或目录连同清单里
+// 源前缀下的键一起移除，目标内容不碰。安全前提已由分类阶段证明——只有源未改动
+// 才会进入 DropSource。
+func dropMigrationSource(cwd string, item MigrationItem) error {
+	abs := filepath.Join(cwd, filepath.FromSlash(item.From))
+	if err := os.RemoveAll(abs); err != nil {
+		return err
+	}
+	if err := removeManifestKeysUnder(cwd, item.From); err != nil {
+		return err
+	}
+	CleanupEmptyDirs(cwd, path.Dir(item.From))
+	return nil
+}
+
+// removeManifestKeysUnder 删除清单里与某个文件/目录源对应的键。
+// 目录按前缀匹配（与 pendingMigrationManifestRoots 同一放宽尺度），文件走精确匹配。
+func removeManifestKeysUnder(cwd, relativePath string) error {
+	hashes := LoadHashes(cwd)
+	prefix := dirPrefix(relativePath)
+	changed := false
+	for key := range hashes {
+		if key == relativePath || strings.HasPrefix(key, prefix) {
+			delete(hashes, key)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return SaveHashes(cwd, hashes)
+}
+
 // =============================================================================
 // 版本
 // =============================================================================
@@ -1147,23 +1274,31 @@ func MigrationsForVersion(from, to string) []MigrationItem {
 	return out
 }
 
-// CollectOrphanedMigrations 找出「源还在、目标不在」的历史迁移：版本号已更新但迁移没跑完的
-// 项目，按版本算已不需要这条迁移，可磁盘上还留着旧路径。漏掉它项目会永远新旧路径并存。
+// CollectOrphanedMigrations 找出「源还在」的历史迁移：版本号已更新（或版本未知）而迁移
+// 没跑完的项目，按版本算已不需要这条迁移，可磁盘上还留着旧路径。漏掉它项目会永远新旧
+// 路径并存。
+//
+// 刻意不再要求「目标不存在」：目标可能已被模板或插件写出，源却仍是上一轮被跳过/冲突留下
+// 的副本。分类阶段会把它判成 DropSource（源可安全丢弃）或 Conflict（用户改过），而不是
+// 永久跳过。
 func CollectOrphanedMigrations(cwd string, pending []MigrationItem) []MigrationItem {
 	var out []MigrationItem
 	for _, item := range AllMigrations() {
-		if item.Type != MigrationRename && item.Type != MigrationRenameDir {
-			continue
-		}
-		if item.From == "" || item.To == "" {
+		switch item.Type {
+		case MigrationRename, MigrationRenameDir:
+			if item.From == "" || item.To == "" {
+				continue
+			}
+		case MigrationDelete:
+			if item.From == "" {
+				continue
+			}
+		default:
+			// safe-file-delete 由 ClassifySafeFileDeletes 每次全量判定，不进版本区间。
 			continue
 		}
 		oldInfo, err := lstatIfPresent(filepath.Join(cwd, filepath.FromSlash(item.From)))
 		if err != nil || oldInfo == nil {
-			continue
-		}
-		newInfo, err := lstatIfPresent(filepath.Join(cwd, filepath.FromSlash(item.To)))
-		if err != nil || newInfo != nil {
 			continue
 		}
 		already := false

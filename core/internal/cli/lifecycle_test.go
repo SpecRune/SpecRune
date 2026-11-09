@@ -458,6 +458,16 @@ func TestUpdateReportsMigrationConflictAtNoopExit(t *testing.T) {
 	if string(raw) != "# 用户已有的 next\n" {
 		t.Fatalf("冲突迁移的目标内容不得被改写: %q", raw)
 	}
+
+	// 冲突不再只报告一次：源一直在，下一轮 update 仍必须重新发现并报告，
+	// 否则用户会以为「已经是最新的」之后旧路径就可以不管了。
+	app.Stdout.(*strings.Builder).Reset()
+	if err := app.cmdUpdate([]string{"--yes"}); err != nil {
+		t.Fatalf("第二次 update 不应失败: %v", err)
+	}
+	if out := app.Stdout.(*strings.Builder).String(); !strings.Contains(out, "仍有迁移冲突需手工处理") {
+		t.Fatalf("冲突必须在下一轮 update 继续报告:\n%s", out)
+	}
 }
 
 // TestUpdateDryRunShowsPendingMigrationsWithoutWriting 钉住 dry-run 语义：
@@ -622,5 +632,88 @@ func TestUpdateLeavesLegacyPlatformFilesAlone(t *testing.T) {
 	}
 	if _, err := specrune.BuildManagedRemovalPlan(root, after, specrune.BuildManagedRemovalPlanOptions{StrictPaths: true}); err != nil {
 		t.Fatalf("清理后的清单应能生成严格删除计划: %v", err)
+	}
+}
+
+// TestUpdateCleansBootstrapAfterRename：端到端锁住 bootstrap 改名迁移的三个安装落位。
+// 旧 bootstrap 目录与新的 setup 目录同时存在时，只删旧目录，目标内容不动。
+func TestUpdateCleansBootstrapAfterRename(t *testing.T) {
+	root, app := initProject(t)
+	seedProjectSkills(t, root)
+	if err := specrune.WriteInstalledVersion(root, "0.8.3"); err != nil {
+		t.Fatal(err)
+	}
+	app.Version = "0.8.4"
+
+	setupSkill := filepath.Join(root, ".agents", "skills", "specrune-setup", "SKILL.md")
+	setupBody, err := os.ReadFile(setupSkill)
+	if err != nil {
+		t.Fatalf("读当前 setup 技能失败: %v", err)
+	}
+
+	const legacyBody = "# legacy spec-bootstrap skill\n"
+	roots := []string{".agents/skills", ".claude/skills", ".pi/skills"}
+	for _, skillsRoot := range roots {
+		oldRel := skillsRoot + "/specrune-spec-bootstrap/SKILL.md"
+		oldAbs := filepath.Join(root, filepath.FromSlash(oldRel))
+		if err := os.MkdirAll(filepath.Dir(oldAbs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(oldAbs, []byte(legacyBody), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := specrune.UpdateHashes(root, map[string]string{oldRel: legacyBody}); err != nil {
+			t.Fatal(err)
+		}
+		if skillsRoot != ".agents/skills" {
+			newAbs := filepath.Join(root, filepath.FromSlash(skillsRoot+"/specrune-setup/SKILL.md"))
+			if err := os.MkdirAll(filepath.Dir(newAbs), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(newAbs, setupBody, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	if err := app.cmdUpdate([]string{"--yes"}); err != nil {
+		t.Fatalf("update 失败: %v", err)
+	}
+
+	for _, skillsRoot := range roots {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(skillsRoot+"/specrune-spec-bootstrap"))); !os.IsNotExist(err) {
+			t.Errorf("%s 下的旧 bootstrap 目录应被清理（err=%v）", skillsRoot, err)
+		}
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(skillsRoot+"/specrune-setup/SKILL.md")))
+		if err != nil {
+			t.Errorf("%s 下的新 setup 目录应保留: %v", skillsRoot, err)
+			continue
+		}
+		if string(raw) != string(setupBody) {
+			t.Errorf("%s 下的 setup 内容被改动", skillsRoot)
+		}
+	}
+}
+
+// TestUpdateUnknownVersionChecksOrphanedMigrations：`.version` 缺失时版本区间迁移为空，
+// 但历史迁移源检查仍必须执行——否则旧路径在 unknown 项目上永久残留。
+func TestUpdateUnknownVersionChecksOrphanedMigrations(t *testing.T) {
+	root, app := setupPendingMigration(t, true)
+	if err := os.Remove(filepath.Join(root, ".specrune", ".version")); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.cmdUpdate([]string{"--yes"}); err != nil {
+		t.Fatalf("unknown 版本下 update 不应失败: %v", err)
+	}
+
+	out := app.Stdout.(*strings.Builder).String()
+	if !strings.Contains(out, "项目版本未知") {
+		t.Fatalf("unknown 版本必须给出提示:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(".agents/skills/specrune-next/SKILL.md"))); err != nil {
+		t.Fatalf("unknown 版本下仍应执行历史迁移: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(".agents/skills/specrune-continue"))); !os.IsNotExist(err) {
+		t.Fatalf("旧源应已被迁移（err=%v）", err)
 	}
 }

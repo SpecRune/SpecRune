@@ -130,8 +130,8 @@ func doctorInstalledSkills(repoRoot string, res *DoctorResult) {
 // doctorLegacyBootstrapCopies 报告旧技能副本 specrune-spec-bootstrap。
 //
 // 旧版 init 会把它写进项目 `.claude/skills` 与 `.pi/skills`；技能已更名为
-// specrune-setup。这些目录不归当前清单管理，只能告警，不能自动删——同名目录
-// 可能是用户自己保留的定制副本。
+// specrune-setup。update 的 rename-dir 迁移会清理未改动的副本（目标已存在时只删
+// 源），改过的保留并报告；同名目录可能是用户自己保留的定制副本，doctor 只告警。
 func doctorLegacyBootstrapCopies(repoRoot string, res *DoctorResult) {
 	roots := []string{
 		filepath.Join(repoRoot, ".claude", "skills"),
@@ -144,7 +144,7 @@ func doctorLegacyBootstrapCopies(repoRoot string, res *DoctorResult) {
 			continue
 		}
 		res.Warnings = append(res.Warnings,
-			fmt.Sprintf("%s: 旧技能副本（已更名为 specrune-setup；不自动删除，确认不再需要后手工清理）",
+			fmt.Sprintf("%s: 旧技能副本（已更名为 specrune-setup；update 只清理未改动的副本，改过的需确认后手工清理）",
 				filepath.ToSlash(target)))
 	}
 }

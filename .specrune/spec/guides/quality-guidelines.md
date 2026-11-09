@@ -1,6 +1,6 @@
 # 质量规范
 
-> 覆盖构建与工具链、CI 版本来源、静态检查（`go fix` / `golangci-lint`）、依赖纪律、
+> 覆盖构建与工具链、发布流水线与工具链版本来源、静态检查（`go fix` / `golangci-lint`）、依赖纪律、
 > jscompat 铁律、注释约定、分支纪律、提交前自查。
 > 不覆盖：测试纪律（req:backend/testing-guidelines）。
 
@@ -30,31 +30,51 @@
 
 ---
 
-## CI 与工具链版本来源 {#ci-version-source}
+## 发布流水线与工具链版本来源 {#ci-version-source}
+
+> **GitHub Actions 只保留发布流水线。** PR 与 master 直推不再触发自动检查：
+> 2026-11 Actions 额度耗尽后，原 PR 门禁工作流已删除，`.github/workflows/` 下只剩
+> `.github/workflows/release.yml`。提交前门禁全部在本机执行
+> （req:guides/quality-guidelines#pre-commit-checklist），不能把「等 PR 上的 CI」当成检查手段。
 
 | 事实 | 锚点 |
 |---|---|
-| `.github/workflows/ci.yml` 在 **`pull_request` 与 `push: branches: [master]`** 两个事件上触发 | `.github/workflows/ci.yml` 的 `on` 段 |
 | `.github/workflows/release.yml` 只在 `push` 到 `v*` tag 触发 | `.github/workflows/release.yml` 的 `on` 段 |
-| Go 工具链**单一来源是 `core/go.mod`**，两个工作流都用 `go-version-file` | `core/go.mod`；两处 `setup-go` 步 |
-| `golangci-lint` 在 CI **钉死 v2.14.0**（官方安装脚本，不走 `golangci-lint-action`） | `.github/workflows/ci.yml` 的「安装 golangci-lint」步 |
+| Go 工具链**单一来源是 `core/go.mod`**，工作流用 `go-version-file` | `core/go.mod`；`setup-go` 步 |
+| `golangci-lint` 在发布流水线**钉死 v2.14.0**（官方安装脚本，不走 `golangci-lint-action`） | `.github/workflows/release.yml` 的「安装 golangci-lint」步 |
 | 发布工作流**必须 `fetch-depth: 0`**（`git describe --tags` 要完整 tag 历史） | 该工作流的 checkout 步 |
-| CI 四步：`task test` → npm 单测 → `task lint` → `task build`（装 lint 是前置 step） | `.github/workflows/ci.yml` 的「测试」/「npm 打包与发布脚本测试」/「静态检查」/「构建本机平台二进制」四个 step |
-| npm 单测跑在 **Node 24**（`setup-node@v7`，关掉包管理器缓存），与 release 工作流同大版本 | `.github/workflows/ci.yml` 的 setup-node step |
+| 发布流水线顺序：`task test` → npm / 插件测试 → `task lint` → `task release` → GitHub Release → npm 发布 | `.github/workflows/release.yml` 的 step |
+| npm 单测跑在 **Node 24**（`setup-node@v7`，关掉包管理器缓存） | 该工作流的 setup-node 步 |
 
-**`push: branches: [master]` 只让红测试「看得见」，不是「拦得住」。** 两点必须一并记住：
+**PR 上没有自动检查，也没有 required checks 能兜底。** 门禁结论只能来自本机对**要推的那份
+提交**跑出的结果；`quality-guidelines#pre-commit-checklist` 是唯一入口。发布流水线只在打 tag
+后运行，跑红时已经进入发版流程，修完必须重新打 tag。
 
-- **触发范围只圈 master**：开分支时每个 push 都排同一批步骤是白烧配额，分支上的门禁本来就由
-  `pull_request` 覆盖。
-- **门禁步骤逐字共用同一个 job**（零个 step 级与 job 级 `if`），所以 push 路径不可能「少跑一步」
-  ——这是结构保证，不靠约定维持。
-- **`concurrency` 表达式在 push 下仍正确分组**：`github.event.pull_request` 为空时退化为
-  `github.ref`，与 PR 的 `ci-<number>` 组不撞名。
+**本地 lint 版本可能与发布流水线不同**：本地装到的未必是 v2.14.0。本地红而发布绿（或反之）时，
+**先比对 `golangci-lint version`**，不要先去调规则。
 
-拦不拦得住取决于 branch protection / required checks——那是 GitHub 仓库设置，不是本仓代码能改的。
+### 本地发布 {#local-release}
 
-**本地 lint 版本可能与 CI 不同**：本地装到的未必是 v2.14.0。本地红而 CI 绿（或反之）时，**先比对
-`golangci-lint version`**，不要先去调规则。
+Actions 额度耗尽或不可用时，用 Taskfile 在同一台机器按发布流水线的顺序手工发版。
+**tag 的创建与推送仍由人完成**，Taskfile 不执行 `git tag` / `git push`。
+
+| 任务 | 作用 | 是否不可逆 |
+|---|---|---|
+| `task release:check` | 与 `.github/workflows/release.yml` 相同的门禁：`task test` → npm / 插件测试 → `task lint` | 否 |
+| `task release:build` | `task clean` → `task release` → 复制 `LICENSE` → 生成 `bin/checksums.txt` | 否（覆盖 `bin/`） |
+| `task release:github` | `gh release create` 上传 6 个产物、`LICENSE`、`checksums.txt` | **是**，需 `CONFIRM=yes` |
+| `task release:npm:stage` | 生成 `dist/npm/` 并打印 publish dry-run 计划 | 否（覆盖 `dist/npm/`） |
+| `task release:npm:publish` | 把 stage 产物发布到 npm | **是**，需 `CONFIRM=yes` |
+| `task release:local` | 按 check → build → GitHub Release → npm 顺序串联以上步骤 | **是**，需 `CONFIRM=yes`，另有交互确认 |
+
+- `TAG` 必须正好指向 HEAD（`git describe --tags --exact-match`）且已推到远端；
+  `release:github` 的 `--verify-tag` 与 `release:local` 的前置检查都依赖它。
+- 预发布同时传 `PRERELEASE=1`（GitHub 预发布）与 `DIST_TAG=next`（npm 不移动 `latest`）；
+  只建草稿 Release 传 `DRAFT=1`。
+- npm 的 stage 与 publish 分离：stage 可反复重跑；publish 只认 stage 标记，并按 registry
+  幂等跳过已发布版本，中断后重跑同一条命令即可补发。
+- 推 tag 会触发 `.github/workflows/release.yml`。要完全走本地发布，先 `gh workflow disable release`，
+  发布完成后 `gh workflow enable release`。
 
 ---
 
@@ -217,7 +237,8 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 **经 Pull Request 合入 `master`，不做本地合并后推送**（`git switch master` → `git merge <branch>`
 → `git push` 一律禁止）。
 
-- **建 PR**：`gh pr create --base master --head <branch>`。评审与 CI 都挂在 PR 上。
+- **建 PR**：`gh pr create --base master --head <branch>`。评审挂在 PR 上；PR 本身不再触发
+  自动门禁（req:guides/quality-guidelines#ci-version-source），所以建 PR 前必须在本机跑完全部检查。
 - **建 PR 前先跑收尾（`finish-work`）**：本分支必须已经跑过 `task finish`、`session record`、
   `task archive <task>`，两笔自动提交（`chore: record session`、`chore(task): archive …`）落在**这个
   分支**上。没跑就先补跑，再建 PR。
@@ -228,17 +249,28 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
     清掉指向该任务的会话指针，归档在前则 `task:` 恒为空且命令仍退出码 0；收尾命令自身又会在脏工作区
     上停下，所以功能提交必须先于它。
   - **自查**：`git log --oneline master..HEAD | rg 'chore\(task\): archive|chore: record session'`。
-- **建 PR 前 `task lint` 必须绿，且必须是对着「要推的那份提交」绿**：`go fix -diff` 读的是**工作区**
-  而不是提交。本地跑过 `go fix ./...` 却没提交时，`task lint` 本机绿、推上去的提交在 PR 的静态检查
-  上照样红——「PR 建完才发现 lint 失败」多半就是这么来的。所以建 PR 前先 `git status --short` 确认
-  工作区干净（或改动都已提交），再跑 `task lint`；已经建了才发现红，把 `go fix` 的改写单独提一个
-  `chore:` 提交推上去（req:guides/quality-guidelines#go-fix），别让 CI 红挂在 PR 上等评审。
-- **本地合并没有挂载点**：review 与 CI 前置都发生在 PR 上；先本地 merge 再 push，等于删掉「复核
-  后才进基线」这一步。
-- **平台侧没有强制门禁**：本仓是 GitHub Free 上的私有库，rulesets 与 branch protection 均不可用
-  （相关 API 返回 403）。「禁直推」当前是**约定 + CI 可见性**：绕过 PR 直推 `master` 仍会成功，
-  只是 CI 会变红留痕，**不会被拦**。要变成平台强制只有两条路：升级到 GitHub Pro，或把仓库转为
-  公开——两者都动了账户或可见性，需单独裁决。
+- **建 PR 前必须通过全部静态检查，任何一项红都不许建**。全集就是「提交前自查」里的静态检查部分：
+
+  ```bash
+  task lint                                   # 仓库根：go fix -diff ./... + golangci-lint run ./...
+  cd core && gofmt -l . && go vet ./...       # 格式与 vet
+  ```
+
+  `gofmt -l` **有文件名输出就是红**（它本身退出码仍为 0），必须输出为空；其余命令以退出码为准。
+  **发布流水线的「静态检查」step 只跑 `task lint`**，`gofmt` / `go vet` 不在其中——不能拿
+  「tag 发布会跑 lint」替代本地全量检查，也不能以「发布时会跑」为由先建 PR 后补。
+- **静态检查必须对着「要推的那份提交」绿**：`go fix -diff` 读的是**工作区**而不是提交。本地跑过
+  `go fix ./...` 却没提交时，`task lint` 本机绿、推上去的提交在发布流水线里照样红——「打 tag 后
+  才发现 lint 失败」多半就是这么来的。所以建 PR 前先 `git status --short` 确认工作区干净（或改动
+  都已提交），再跑上面的检查；已经建了才发现红，把 `go fix` 的改写单独提一个 `chore:` 提交推上去
+  （req:guides/quality-guidelines#go-fix），别把红留到发版。
+- **本地合并没有挂载点**：review 发生在 PR 上；先本地 merge 再 push，等于删掉「复核后才进基线」
+  这一步。
+- **平台侧没有强制门禁，CI 也不再兜底**：本仓是 GitHub Free 上的私有库，rulesets 与 branch
+  protection 均不可用（相关 API 返回 403）；GitHub Actions 现在只跑发布流水线，PR 与直推都不再
+  产生自动红绿记录。绕过 PR 直推 `master` 仍会成功，且**不会留下任何自动检查痕迹**——「禁直推」
+  完全靠约定与本机门禁。要变成平台强制只有两条路：升级到 GitHub Pro，或把仓库转为公开——两者
+  都动了账户或可见性，需单独裁决。
 
 ---
 
@@ -252,4 +284,5 @@ task lint && cd core && gofmt -l . && go vet ./... && go test ./... -count=1
 ```
 
 `task lint` 的两步（`go fix -diff` + `golangci-lint`）都硬卡退出码，**没有豁免**；命中处置见上文
-两节。
+两节。**这份清单同时是建 PR 的前置门禁**：静态检查部分（`task lint` + `gofmt -l` + `go vet`）必须
+全绿，且必须对着要推的那份提交——见 req:guides/quality-guidelines#merge-via-pr。

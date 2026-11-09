@@ -875,6 +875,189 @@ func TestClassifyMigrationsRenameDirRequiresManifest(t *testing.T) {
 	}
 }
 
+// TestCollectOrphanedMigrationsIncludesSourceWhenTargetExists 钉住「目标已写出后
+// 旧路径仍然可见」：上一轮被跳过或冲突留下的源，不能因为目标存在就永久隐身。
+func TestCollectOrphanedMigrationsIncludesSourceWhenTargetExists(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".agents/skills/specrune-continue/SKILL.md"), "legacy")
+	writeFile(t, filepath.Join(dir, ".agents/skills/specrune-next/SKILL.md"), "current")
+
+	for _, item := range CollectOrphanedMigrations(dir, nil) {
+		if item.From == ".agents/skills/specrune-continue" &&
+			item.To == ".agents/skills/specrune-next" {
+			return
+		}
+	}
+	t.Fatal("目标已存在时旧源仍应被重新发现，否则旧路径永久残留")
+}
+
+// TestClassifyMigrationsRenameTargetExistsDropsUnmodifiedSource 钉住目标已存在时
+// 最安全的一类：目标等于当前模板、源未被改动 → 只删源，目标内容不动。
+func TestClassifyMigrationsRenameTargetExistsDropsUnmodifiedSource(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "old.md"), "old copy")
+	writeFile(t, filepath.Join(dir, "new.md"), "current template")
+	hashes := TemplateHashes{
+		"old.md": ComputeHash("old copy"),
+		"new.md": ComputeHash("current template"),
+	}
+	templates := map[string]string{"new.md": "current template"}
+	item := MigrationItem{Type: MigrationRename, From: "old.md", To: "new.md"}
+	if err := SaveHashes(dir, hashes); err != nil {
+		t.Fatal(err)
+	}
+
+	classified := ClassifyMigrations([]MigrationItem{item}, dir, hashes, templates)
+	if len(classified.DropSource) != 1 {
+		t.Fatalf("目标等于当前模板且源未改动时应进 DropSource: %#v", classified)
+	}
+	result, err := ExecuteMigrations(classified, dir, templates, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Dropped != 1 {
+		t.Fatalf("应清理 1 个旧副本，实际 %#v", result)
+	}
+	if got := readFile(t, filepath.Join(dir, "new.md")); got != "current template" {
+		t.Fatalf("目标内容不得被改动: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "old.md")); !os.IsNotExist(err) {
+		t.Fatalf("旧副本应被清理（err=%v）", err)
+	}
+	after := LoadHashes(dir)
+	if _, ok := after["old.md"]; ok {
+		t.Error("源清单键应被清理")
+	}
+	if _, ok := after["new.md"]; !ok {
+		t.Error("目标清单条目应保留")
+	}
+}
+
+// TestClassifyMigrationsRenameTargetExistsKeepsModifiedSource：源被用户改过时必须
+// 保留并持续报告冲突，不能因为目标已存在就静默删除。
+func TestClassifyMigrationsRenameTargetExistsKeepsModifiedSource(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "old.md"), "user edited old copy")
+	writeFile(t, filepath.Join(dir, "new.md"), "current template")
+	hashes := TemplateHashes{
+		"old.md": ComputeHash("old copy"),
+		"new.md": ComputeHash("current template"),
+	}
+	templates := map[string]string{"new.md": "current template"}
+	item := MigrationItem{Type: MigrationRename, From: "old.md", To: "new.md"}
+
+	classified := ClassifyMigrations([]MigrationItem{item}, dir, hashes, templates)
+	if len(classified.DropSource) != 0 {
+		t.Fatalf("源被改动过时不得进 DropSource: %#v", classified)
+	}
+	if len(classified.Conflict) != 1 {
+		t.Fatalf("源被改动过时应报告冲突: %#v", classified)
+	}
+	if got := readFile(t, filepath.Join(dir, "old.md")); got != "user edited old copy" {
+		t.Fatalf("用户改动不得被删除: %q", got)
+	}
+}
+
+// TestClassifyMigrationsRenameDirTargetExistsKeepsModifiedSource：目标已存在时，
+// 源目录里被用户改过的文件同样必须让整条迁移进 Conflict，不能因为目标可替换就删源。
+func TestClassifyMigrationsRenameDirTargetExistsKeepsModifiedSource(t *testing.T) {
+	dir := t.TempDir()
+	const targetRel = ".agents/skills/specrune-x/SKILL.md"
+	writeFile(t, filepath.Join(dir, "old", "SKILL.md"), "USER EDITED OLD")
+	writeFile(t, filepath.Join(dir, filepath.FromSlash(targetRel)), "current template")
+	hashes := TemplateHashes{
+		"old/SKILL.md": ComputeHash("previous template"),
+		targetRel:      ComputeHash("current template"),
+	}
+	templates := map[string]string{targetRel: "current template"}
+
+	classified := ClassifyMigrations([]MigrationItem{
+		{Type: MigrationRenameDir, From: "old", To: ".agents/skills/specrune-x"},
+	}, dir, hashes, templates)
+	if len(classified.DropSource) != 0 || len(classified.Conflict) != 1 {
+		t.Fatalf("源被改动时必须 Conflict: %#v", classified)
+	}
+	if got := readFile(t, filepath.Join(dir, "old", "SKILL.md")); got != "USER EDITED OLD" {
+		t.Fatalf("用户改动被删除: %q", got)
+	}
+}
+
+// TestFileSourceSafeToDropRequiresReadableManifestMatch：删源判据必须证明「内容读得到
+// 且与清单一致」。IsTemplateModified 把 ReadFile 失败当成「未改动」，直接复用会删掉
+// 读不到内容的用户文件。
+func TestFileSourceSafeToDropRequiresReadableManifestMatch(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "old.md"), "old copy")
+	if !fileSourceSafeToDrop(dir, "old.md", TemplateHashes{"old.md": ComputeHash("old copy")}) {
+		t.Fatal("内容与清单一致时应可安全丢弃")
+	}
+	if fileSourceSafeToDrop(dir, "old.md", TemplateHashes{}) {
+		t.Fatal("清单没记过内容时不得判为可安全丢弃")
+	}
+	if fileSourceSafeToDrop(dir, "old.md", TemplateHashes{"old.md": ComputeHash("other")}) {
+		t.Fatal("内容与清单不一致时不得判为可安全丢弃")
+	}
+	// 目录没有可读的文件内容：ReadFile 失败必须判否，不能当成「未改动」。
+	if err := os.MkdirAll(filepath.Join(dir, "unreadable.md"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if fileSourceSafeToDrop(dir, "unreadable.md", TemplateHashes{"unreadable.md": ComputeHash("")}) {
+		t.Fatal("读不到内容的源不得判为可安全丢弃")
+	}
+}
+
+// TestClassifyMigrationsRenameTargetExistsKeepsDirectorySource：文件级改名迁移的源
+// 若不是普通文件（用户在同名路径建了目录），IsTemplateModified 读不了内容会返回
+// 「未改动」，DropSource 的 RemoveAll 于是会删掉整棵目录。源类型不符必须进 Conflict。
+func TestClassifyMigrationsRenameTargetExistsKeepsDirectorySource(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "old.md", "notes.md"), "user data")
+	writeFile(t, filepath.Join(dir, "new.md"), "current template")
+	hashes := TemplateHashes{"new.md": ComputeHash("current template")}
+	templates := map[string]string{"new.md": "current template"}
+	item := MigrationItem{Type: MigrationRename, From: "old.md", To: "new.md"}
+
+	classified := ClassifyMigrations([]MigrationItem{item}, dir, hashes, templates)
+	if len(classified.DropSource) != 0 || len(classified.Conflict) != 1 {
+		t.Fatalf("源是目录时不得进 DropSource: %#v", classified)
+	}
+	if _, err := ExecuteMigrations(classified, dir, templates, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(dir, "old.md", "notes.md")); got != "user data" {
+		t.Fatalf("用户目录内容被删除: %q", got)
+	}
+}
+
+// TestClassifyMigrationsRenameDirTargetExistsKeepsUnscannedSubdir：备份扫描会跳过
+// `.backup-` / node_modules 这类子目录与符号链接，但 DropSource 的 RemoveAll 不会。
+// 删除判据必须把扫描器看不见的内容当作未知而拒绝，不能当成「不存在」。
+func TestClassifyMigrationsRenameDirTargetExistsKeepsUnscannedSubdir(t *testing.T) {
+	dir := t.TempDir()
+	const targetRel = ".agents/skills/specrune-x/SKILL.md"
+	writeFile(t, filepath.Join(dir, "old", "SKILL.md"), "old template")
+	writeFile(t, filepath.Join(dir, "old", ".backup-2024", "notes.md"), "user notes")
+	writeFile(t, filepath.Join(dir, filepath.FromSlash(targetRel)), "current template")
+	hashes := TemplateHashes{
+		"old/SKILL.md": ComputeHash("old template"),
+		targetRel:      ComputeHash("current template"),
+	}
+	templates := map[string]string{targetRel: "current template"}
+
+	classified := ClassifyMigrations([]MigrationItem{
+		{Type: MigrationRenameDir, From: "old", To: ".agents/skills/specrune-x"},
+	}, dir, hashes, templates)
+	if len(classified.DropSource) != 0 || len(classified.Conflict) != 1 {
+		t.Fatalf("源含扫描器跳过的用户内容时不得进 DropSource: %#v", classified)
+	}
+	if _, err := ExecuteMigrations(classified, dir, templates, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(dir, "old", ".backup-2024", "notes.md")); got != "user notes" {
+		t.Fatalf("被备份排除清单遮住的用户内容被删除: %q", got)
+	}
+}
+
 func TestClassifySafeFileDeletesHashGate(t *testing.T) {
 	dir := t.TempDir()
 	pristine := "old template bytes"
@@ -948,11 +1131,9 @@ func TestExecuteMigrationsRenameAndDelete(t *testing.T) {
 	}
 }
 
-// TestExecuteMigrationsRenameDirKeepsCurrentTarget 锁住 rename-dir 的
-// 「目标已是当前模板 → 删源保目标」分支：ExecuteMigrations 必须把真实模板集
-// 透传给 applyRenameDir，否则 dirMatchesCurrentTemplates 恒假，迁移方向做反
-// （删目标、把旧内容搬进去）。
-func TestExecuteMigrationsRenameDirKeepsCurrentTarget(t *testing.T) {
+// TestClassifyMigrationsRenameDirKeepsCurrentTarget 锁住 rename-dir 的「目标已存在、
+// 源可安全丢弃」分支：分类为 DropSource，执行时只删源，目标内容一个字不动。
+func TestClassifyMigrationsRenameDirKeepsCurrentTarget(t *testing.T) {
 	dir := t.TempDir()
 	const targetRel = ".agents/skills/specrune-x/SKILL.md"
 	writeFile(t, filepath.Join(dir, "old", "SKILL.md"), "old platform copy")
@@ -968,14 +1149,14 @@ func TestExecuteMigrationsRenameDirKeepsCurrentTarget(t *testing.T) {
 	classified := ClassifyMigrations([]MigrationItem{
 		{Type: MigrationRenameDir, From: "old", To: ".agents/skills/specrune-x"},
 	}, dir, hashes, templates)
-	if len(classified.Auto) != 1 {
-		t.Fatalf("目标内容等于当前模板时应自动执行: %#v", classified)
+	if len(classified.DropSource) != 1 {
+		t.Fatalf("目标已存在且源未改动时应清理源: %#v", classified)
 	}
 	result, err := ExecuteMigrations(classified, dir, templates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Renamed != 1 {
+	if result.Dropped != 1 {
 		t.Fatalf("计数不对: %#v", result)
 	}
 	// 目标保住了当前模板内容，源目录已被收掉。

@@ -1,0 +1,2 @@
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"发布流水线、门禁与本地发布的约束"}
+{"file":".specrune/spec/backend/npm-distribution.md","reason":"npm stage/publish 契约与产物检查"}

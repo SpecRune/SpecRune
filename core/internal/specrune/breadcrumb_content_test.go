@@ -212,6 +212,50 @@ func TestInProgressInlineKeepsCheckManifest(t *testing.T) {
 	}
 }
 
+// TestInProgressBlocksCarryReviewLoop：Phase 2 的四个 native 变体都必须表达
+// fresh check → fix → repeat。只写「dispatch check and fix」会让模型停在单轮，
+// 而 review 闭环没有硬闸门，文案丢了就静默退回旧行为。
+func TestInProgressBlocksCarryReviewLoop(t *testing.T) {
+	blocks := templateBlocks(t)
+	for _, name := range []string{
+		"in_progress", "in_progress-inline",
+		"in_progress-implement-inline", "in_progress-check-inline",
+	} {
+		body, ok := blocks[name]
+		if !ok {
+			t.Errorf("缺 %s 块", name)
+			continue
+		}
+		for _, must := range []string{
+			"review.md", "fresh", "green", "no new blocker/major",
+			"closed", "specrune task finish",
+		} {
+			if !containsFold(body, must) {
+				t.Errorf("%s 块缺 %q（review 闭环在逐轮通道里丢了）：\n%s", name, must, body)
+			}
+		}
+	}
+}
+
+// TestImplementInlineBlockFixesInSession：dispatch.implement=inline 时 2.3 的
+// fix 轮必须由主会话执行——该变体存在的意义就是不派发 implement 子代理。
+// 只锁 review.md/fresh/green 关键词的守护看不出执行者矛盾（F2）。
+func TestImplementInlineBlockFixesInSession(t *testing.T) {
+	body, ok := templateBlocks(t)["in_progress-implement-inline"]
+	if !ok {
+		t.Fatal("缺 in_progress-implement-inline 块")
+	}
+	if !hasNorm(body, "implement in this session") {
+		t.Errorf("implement-inline 块未声明 2.1 由本会话执行：\n%s", body)
+	}
+	if !hasNorm(body, "Step 2.3 fix open findings yourself") {
+		t.Errorf("implement-inline 块的 2.3 未把 fix 交给主会话：\n%s", body)
+	}
+	if hasNorm(body, "dispatch specrune-implement") {
+		t.Errorf("implement-inline 块仍要求派发 implement 子代理（与 2.1 自相矛盾）：\n%s", body)
+	}
+}
+
 // TestBreadcrumbBlocksStayShort：R6。
 //
 // 块是逐轮注入的，每块每轮都付成本。塞满等于把 start.md 的整张路由表搬进上下文。

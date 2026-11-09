@@ -97,18 +97,25 @@
 - `.github/workflows/release.yml` 在 GitHub Release 之后执行 stage 与 publish。`NPM_TOKEN` 缺失时用
   `::error::` 退出 1；npm 失败只让 job 变红，不回收已建的 Release。
 - 预发布 tag（含 `-`）发 `next`，稳定 tag 发 `latest`。
+- Actions 不可用时的本地入口：`task release:npm:stage TAG=vX.Y.Z` 生成 `dist/npm/` 并打印
+  dry-run 计划，`task release:npm:publish TAG=vX.Y.Z CONFIRM=yes` 才真正发布。stage 与
+  publish 刻意分离，publish 只认 stage 标记，重复执行按 registry 幂等跳过已发布版本。
 - 私有仓不生成 provenance。仓库转公开后再改用 Trusted Publishing。
 
-## CI 覆盖 {#ci-coverage}
+## 自动测试覆盖 {#ci-coverage}
 
-- `.github/workflows/ci.yml` 的 `gate` job 跑
-  `node --test npm/stage.test.mjs npm/publish.test.mjs`（Node 24，`setup-node@v7`，
-  与 release 工作流同大版本；本地等价入口是 `task npm:test`）。
+- GitHub Actions 只保留发布流水线：PR 与 master 直推不再触发自动检查。
+  `.github/workflows/release.yml` 在推 `v*` tag 后、构建前跑
+  `node --test npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs`
+  （Node 24，`setup-node@v7`）。本地等价入口是 `task npm:test`。
 - 单测覆盖 stage 的产物结构、标记与输出路径守卫，以及 publish 的发布顺序、幂等判定与
   dist-tag 校验。这些断言不进 `task test`：Go 门禁不该依赖 Node。
-- `npm-smoke` job 在三平台跑「stage → npm pack → 隔离 prefix 全局安装 → `specrune version`」，
-  验证包结构与启动器能拉起二进制。它不访问 registry，也不覆盖发布计划。
-- gate 不跑 `npm pack` 与真实安装：那需要 6 个平台产物和三平台矩阵，成本由 `npm-smoke` 承担。
+- 原 `npm-smoke` 三平台安装冒烟随 PR 门禁工作流一并移除：它要起三平台矩阵，是额度消耗最大的
+  部分。发布流水线不再覆盖「stage → pack → 隔离 prefix 安装」这一层；需要时在本地执行
+  `task release VERSION=v0.0.0-test` → `node npm/stage.mjs --tag v0.0.0-test` → `npm pack` →
+  隔离 prefix 安装，再跑 `specrune version`。
+- 发布流水线不跑 `npm pack` 与真实安装：那需要 6 个平台产物和三平台矩阵，成本不再由
+  GitHub Actions 承担。
 
 ## 安装形态识别 {#install-awareness}
 

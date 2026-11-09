@@ -39,7 +39,7 @@ type SkillFile struct { Name, Rel, Content string }
 | K6 | 技能正文 < 500 行；超出才拆 | 官方 |
 | K7 | 技能里不硬编码 workflow 的 step 编号（`Phase 2 step 2.2` 之类） | req:consistency#workflow-surface-consistency；编号由模板决定，`--step` 对不存在的编号返回空且退出 0 |
 | K8 | **项目状态路由的唯一权威在项目 `.specrune/workflow.md`**；`specrune-next` 技能与同名命令只提供通用加载指引，不复制状态表、步骤编号或项目流程正文 | SpecRune 资产会被复制到外部项目；项目可自定义状态、阶段和步骤，入口副本不得形成第二份真值 |
-| K9 | 技能/命令改名必须为**每个安装落位**登记 `MigrationRename`：技能 `<project>/.agents/skills`、`<project>/.claude/skills`、历史 `<project>/.pi/skills`；命令 `<project>/.opencode/commands/specrune`、`<project>/.pi/prompts`、`<project>/.claude/commands`。漏一条不会让现有测试变红，只会让用户侧旧名残留 | 本仓加：10-28-rename-continue-to-next；守护 `TestContinueRenameMigrationsRegistered` |
+| K9 | 改名必须为**每个安装落位**登记迁移：技能目录用 `MigrationRenameDir`，覆盖 `<project>/.agents/skills`、`<project>/.claude/skills`、历史 `<project>/.pi/skills`；命令文件用 `MigrationRename`，覆盖 `<project>/.opencode/commands/specrune`、`<project>/.pi/prompts`、`<project>/.claude/commands`。漏一条不会让现有测试变红，只会让用户侧旧名残留 | 本仓加：10-28-rename-continue-to-next；守护 `TestContinueRenameMigrationsRegistered`（命令文件六个落位）与 `TestSkillRenameCoversAllInstallRoots`（技能目录三个根） |
 | K10 | 子代理角色技能的 description 不得排除该子代理；agent 模板必须点名加载技能，并给出宿主 skill 工具优先、直接读 `<skills-root>/<name>/SKILL.md` 兜底、不可用即停的路径 | req:injection-chain#subagent-skill-loading；守护 `TestSubagentTemplatesLoadRoleSkill` |
 
 **K7 的边界**：说的是**引用 workflow 步号**，不是技能自己的 Steps 1..N。技能内部
@@ -80,7 +80,8 @@ type SkillFile struct { Name, Rel, Content string }
 | `TestBrainstormSkillDeclaresCoverageTaxonomy` | 覆盖清单在 SKILL.md **或其引用的 reference** 中（读取面拼接） |
 | `TestFinishWorkRecordsBeforeArchive` | 命令正文里 record 早于 archive（finish-work 模板 + `.pi` / `.opencode` 副本） |
 | `TestRecapOrderAcrossSurfaces` | 同一顺序在其余受管文本里一致：next 技能（assets + `.agents`）、`quality-guidelines.md` 的「顺序」条、joiner PRD 的 Completion 块；check 技能只断言交回 `specrune-finish-work`。**必读样本（assets 与 spec）缺失即红，安装副本缺失才跳过**——整体跳过会让守护静默变绿，看起来还在、实际从未跑过 |
-| `TestContinueRenameMigrationsRegistered` | 技能/命令改名的六个安装落位都有 `MigrationRename`，`From → To` 精确匹配且 `Version` 为 `0.7.5`；漏一条即红 |
+| `TestContinueRenameMigrationsRegistered` | 0.7.5 六个安装落位的 `From → To` 精确匹配且 `Version` 为 `0.7.5`：三个技能根用 `MigrationRenameDir`、三个命令落位用 `MigrationRename`；类型错或漏一条即红 |
+| `TestSkillRenameCoversAllInstallRoots` | 每个 live 技能改名都在 `.agents` / `.claude` / `.pi` 三个技能根各有一条目录迁移；漏一个根即红（K9） |
 | `TestSubagentTemplatesLoadRoleSkill` | 五平台 implement / check 模板都点名加载 `specrune-before-dev` / `specrune-review`，含 `.agents/skills/` 兜底与 `skill unavailable` 停止指令；漏一条即红 |
 
 **故意不做的**：真模型 eval（触发是否命中只能靠宿主行为观察）。结构断言只保证

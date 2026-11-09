@@ -108,7 +108,8 @@ INCONCLUSIVE 卡（来源恒空，机器不编造）。archive/ 豁免。
 description 非空、未加引号 ': ' 冒号陷阱）与共享资产包漂移——
 挑剔 frontmatter 的宿主解析器会静默丢弃坏技能，doctor 一跑即知。
 报告受管技能 scope（global / project）与清单缺失/漂移；项目 .claude/skills
-或 .pi/skills 里残留的 specrune-spec-bootstrap 旧副本只告警，不自动删除。
+或 .pi/skills 里残留的 specrune-spec-bootstrap 旧副本只告警——update 会清理
+未改动的副本，改过的保留。
 已安装 Codex 时，静态检查 .codex/hooks.json 的注册、matcher 模板漂移与
 当前 PATH 的 specrune；无 tasks 目录也检查。--fix 不修改 Codex 安装物。
 项目级旧宿主插件（OpenCode 的 .opencode/plugins/specrune.ts、Pi 的

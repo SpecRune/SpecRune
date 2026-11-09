@@ -132,8 +132,10 @@ specrune skills migrate --scope <global|project> [--dir <路径>] [--skills-dir 
 - 判据：`not isDir(root/.specrune) or exists(root/.specrune-disabled)`。标记只影响自动
   注入与宿主插件，`task` / `context` / `session` 等显式命令照常可用；`doctor` 报告
   `disabled` 状态与原因。
-- 旧版项目 `.claude/skills/specrune-spec-bootstrap` 与 `.pi/skills/specrune-spec-bootstrap`
-  不自动删除；README 给出手工清理命令，`doctor` 对同名旧副本告警。
+- 旧版项目在 `.agents/skills` / `.claude/skills` / `.pi/skills` 留下的
+  `specrune-spec-bootstrap` 旧副本由 `update` 的 rename-dir 迁移自动清理：源未改动才删，
+  目标已存在时只删源、不改目标；用户改过的副本保留并报告（Conflict），直到用户处理。
+  `doctor` 对 `.claude/skills` / `.pi/skills` 里的残留副本另行告警。
 - `specrune-setup` 是 explicit-only 初始化入口：Claude / Pi / OpenCode 用
   `disable-model-invocation`，Codex 用 `agents/openai.yaml` 的
   `policy.allow_implicit_invocation: false`，DSH 以正文首行规则兜底（已知边界）。
@@ -238,17 +240,20 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 | # | 决策点 | 选定 | 否决项与代价 |
 |---|---|---|---|
 | 1 | 怎么清 | **加 safe-file-delete 迁移条目** | 手删文件 + 手改清单：只修好本仓库，所有存量仓库继续带毒 |
-| 2 | 覆盖几个路径根 | **两个**：`.agents/skills/` 与 `.pi/skills/` | 只做 `.agents/`：停在 0.1.1 之前、没跑过 rename-dir 迁移的用户文件仍在 `.pi/skills/` |
+| 2 | 覆盖几个路径根 | **三个**：`.agents/skills/`、`.claude/skills/` 与 `.pi/skills/` | 只做 `.agents/` + `.pi/`：旧版 Claude 安装层真实写过 `.claude/skills/`，该根下未改动的副本会永久残留；`.pi/` 则服务 0.1.1 之前没跑过 rename-dir 迁移的用户 |
 | 3 | 要不要提升 `ScaffoldVersion` | **不提升** | 抬高会让新 init 的项目版本高于二进制，触发「安装版本高于工具」的降级闸门。safe-file-delete 的安全性由哈希保证，不属破坏性变更 |
 | 4 | 反向验证 | **必须**：改过内容的文件不被删 | 只测「能删」：哈希白名单一旦失效也不报错，留着比没有测试更坏 |
 
 ### 契约 {#delete-contract}
 
-**新增 12 条 `MigrationSafeFileDelete` 条目**
+**当前共 27 条 `MigrationSafeFileDelete` 条目：channel 18 条 + 退役技能 9 条**
 
-- `.agents/skills/specrune-channel/` 下 6 个文件 + `.pi/skills/specrune-channel/`
-  下同样 6 个（同一批 `AllowedHashes`）。
-- `Version` 记 `0.1.2`（该特性的移除版本）。`ClassifySafeFileDeletes` 用的是
+- `specrune-channel`：`.agents/skills/`、`.claude/skills/`、`.pi/skills/` 三个根下各
+  6 个文件，共 18 条（同一批 `AllowedHashes`）。
+- 退役技能：`specrune-start` 1 个文件 + `specrune-session-insight` 2 个文件，
+  三个根下共 9 条；由退役登记簿与当前资产表现算，技能回到资产即自动失效。
+- `specrune-channel` 条目 `Version` 记 `0.1.2`（该特性的移除版本），退役技能条目记
+  登记簿里的 `0.6.7`。`ClassifySafeFileDeletes` 用的是
   `AllMigrations()` 全量而非按版本过滤——safe-file-delete 是幂等且哈希受控的，
   每次 update 都重新判定一遍才对。
 - `AllowedHashes` 取 6 个文件的 `ComputeHash`。该值**必须**由 Go 的 `ComputeHash`
@@ -267,8 +272,8 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 **存量交代补账**
 
 - 文首 v0.1.2 修订记录的「存量交代」只提了旧根的 workflow/agents/，
-  **漏了 skills 目录**。就地补上 `.agents/skills/` 与 `.pi/skills/` 的说明：
-  跑一次 `specrune update` 即自愈。
+  **漏了 skills 目录**。就地补上 `.agents/skills/`、`.claude/skills/` 与 `.pi/skills/`
+  的说明：跑一次 `specrune update` 即自愈。
 
 ### 退役技能自动登记 {#retired-skill-sweep}
 
@@ -287,6 +292,10 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 文件已被 rename-dir 迁移搬到 `.agents/skills/`，原地没有东西。保留这 6 条是为了
 覆盖「从未跑过 rename-dir 迁移」的存量仓库，而不是为了删两次。
 
+**channel 的 `.claude/skills/` 6 条同样经常 `skip-missing`。** 新安装模型把该根作为 Claude
+额外落点，链接优先、复制回退：链接或未安装时原地没有真实副本；旧版 Claude 安装层
+写过的真实副本若字节匹配则删除，改过的 `skip-modified`。
+
 **本节无法验证「别的仓库」是否真的被覆盖。** 单元测试只能证明分类逻辑对
 （哈希命中→delete、改过→skip-modified、缺失→skip-missing）。真实存量仓库的
 自愈需要外部样本才能验证，本节不声称已验证。
@@ -303,8 +312,11 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 
 ### 守护机制 {#delete-guard}
 
-- `internal/specrune/manifestprune_test.go`（或就近新建）：12 条条目存在、
-  `Version` 为 `0.1.2`、`ScaffoldVersion` 未被本节改动。
+- `internal/specrune/manifestprune_safedelete_test.go`：
+  `TestChannelSkillDeleteEntriesAreWellFormed` 断言 channel 18 条（6 文件 × 3 根）且
+  三个根齐全、`Version` 为 `0.1.2`；`TestRetiredSkillDeletesKeepPublishedShape` 断言
+  退役 9 条及字面量版本；`TestRetiredSkillDeletesCoverClaudeRoot` 钉 `.claude/skills`
+  根；`ScaffoldVersion` 未被本节改动。
 - **反向断言（最关键）**：把某个 channel 文件改一个字后，
   `ClassifySafeFileDeletes` 必须给出 `skip-modified` 而非 `delete`，
   且 `ExecuteSafeFileDeletes` 执行后该文件仍在。只测「能删」的白名单是废的。

@@ -139,12 +139,12 @@ func TestSetupSkillStateMachineAndIdempotency(t *testing.T) {
 	}
 }
 
-// TestSetupSkillRenameMigration 锁住旧目录的 rename 迁移：登记存在、
+// TestSetupSkillRenameMigration 锁住旧目录的 rename-dir 迁移：登记存在（三个技能根）、
 // 分类为 Auto、执行后旧目录不残留，下一轮剪枝清掉旧清单键。
 func TestSetupSkillRenameMigration(t *testing.T) {
 	var item MigrationItem
 	for _, m := range AllMigrations() {
-		if m.Type == MigrationRename &&
+		if m.Type == MigrationRenameDir &&
 			m.From == ".agents/skills/specrune-spec-bootstrap" &&
 			m.To == ".agents/skills/specrune-setup" {
 			item = m
@@ -152,7 +152,7 @@ func TestSetupSkillRenameMigration(t *testing.T) {
 		}
 	}
 	if item.From == "" {
-		t.Fatal("缺旧技能目录的 rename 迁移（.agents/skills/specrune-spec-bootstrap → .agents/skills/specrune-setup）")
+		t.Fatal("缺旧技能目录的 rename-dir 迁移（.agents/skills/specrune-spec-bootstrap → .agents/skills/specrune-setup）")
 	}
 
 	// 旧技能目录不得再作为资产分发；否则迁移会与当前分发打架。

@@ -1,0 +1,2 @@
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"核对发布门禁与本地发布边界"}
+{"file":".specrune/spec/backend/npm-distribution.md","reason":"核对 npm 发布契约与幂等要求"}

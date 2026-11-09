@@ -102,7 +102,8 @@ func TestTDDTemplateHasOnlyCheckSideInlineBlocks(t *testing.T) {
 }
 
 // TestTDDInlineBlocksKeepCheckInTheMainSession 钉住两个新块的正文契约：
-// 2.1-2.3 由本会话执行，2.4 由本会话跑完整 check，不派 specrune-check 子代理。
+// 2.1-2.3 由本会话执行，2.4 由本会话跑完整 check，不派 specrune-check 子代理；
+// 全 inline 时 2.5 的 fix 也由本会话执行。
 func TestTDDInlineBlocksKeepCheckInTheMainSession(t *testing.T) {
 	blocks := blocksFrom(t, tddWorkflowMD())
 	for _, name := range []string{StatusInProgressInline, StatusInProgressCheckInline} {
@@ -116,10 +117,32 @@ func TestTDDInlineBlocksKeepCheckInTheMainSession(t *testing.T) {
 		}
 		for _, must := range []string{
 			"specrune-before-dev", "2.1-2.3", "2.4", "no specrune-check sub-agent",
+			"review.md", "fresh", "green", "no new blocker/major", "closed",
 			"specrune task finish", "specrune context --mode phase --step N.N",
 		} {
-			if !hasNorm(body, must) {
+			if !containsFold(body, must) {
 				t.Errorf("%s 块缺 %q：\n%s", name, must, body)
+			}
+		}
+	}
+}
+
+// TestTDDPhase2BreadcrumbsCarryReviewLoop 把 native 的 review 闭环断言施加到 tdd：
+// 只测一份正是 D1 漏掉的成因（req:consistency#workflow-surface-guard）。
+func TestTDDPhase2BreadcrumbsCarryReviewLoop(t *testing.T) {
+	blocks := blocksFrom(t, tddWorkflowMD())
+	for _, name := range []string{StatusInProgress, StatusInProgressInline, StatusInProgressCheckInline} {
+		body, ok := blocks[name]
+		if !ok {
+			t.Errorf("缺 %s 块", name)
+			continue
+		}
+		for _, must := range []string{
+			"review.md", "fresh", "green", "no new blocker/major",
+			"closed", "specrune task finish",
+		} {
+			if !containsFold(body, must) {
+				t.Errorf("%s 块缺 %q（review 闭环在逐轮通道里丢了）：\n%s", name, must, body)
 			}
 		}
 	}
