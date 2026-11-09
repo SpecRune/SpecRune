@@ -68,7 +68,7 @@
 | 目录 | 覆盖范围 |
 |------|----------|
 | [backend/](./backend/) | `core/` 的 Go 实现约定：命令面、磁盘格式、IPC、存储、内存、平台注册 |
-| [backend/npm-distribution.md](./backend/npm-distribution.md) | npm 包模型、平台映射、启动器、打包/发布契约与 CI 覆盖（req:backend/npm-distribution#package-model req:backend/npm-distribution#launcher-contract req:backend/npm-distribution#stage-contract req:backend/npm-distribution#publish-contract req:backend/npm-distribution#ci-coverage req:backend/npm-distribution#install-awareness） |
+| [backend/npm-distribution.md](./backend/npm-distribution.md) | npm 包模型、平台映射、启动器、打包/发布契约与自动测试覆盖（req:backend/npm-distribution#package-model req:backend/npm-distribution#launcher-contract req:backend/npm-distribution#stage-contract req:backend/npm-distribution#publish-contract req:backend/npm-distribution#ci-coverage req:backend/npm-distribution#install-awareness） |
 | [guides/](./guides/) | 写作与思考指南：测试、故障模式、复用、跨层、命名 |
 
 ## 何时读

@@ -1,7 +1,11 @@
-# 发布流水线：推 v* tag → 门禁 → 构建 → 创建 GitHub Release。
+# 发布流水线：推 v* tag → 完整门禁 → 构建 → 创建 GitHub Release → 发布 npm。
+#
+# 这是仓库唯一的 GitHub Actions 工作流：PR 与 master 直推不再触发自动检查
+# （2026-11 GitHub Actions 额度耗尽，ci.yml 已删除）。原 ci.yml 里的 npm /
+# 插件测试因此并入本流程，发布前一次跑完，避免门禁随 ci.yml 一起消失。
 #
 # 构建逻辑一律复用根 Taskfile（test / lint / release），
-# 不在这份文件里重写 go build：CI 与本机 `task release` 走同一条命令，
+# 不在这份文件里重写 go build：发布与本机 `task release` 走同一条命令，
 # 产物命名、ldflags 版本注入逐字一致，避免两份构建配置漂移（见 Taskfile.yml 头注）。
 #
 # 必须 fetch-depth: 0：Taskfile 的 VERSION 取自 `git describe --tags`，
@@ -34,8 +38,23 @@ jobs:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          # 仓库没有 lockfile；开 package-manager 缓存会直接失败，测试与发布也不需要缓存。
+          package-manager-cache: false
+
       - name: 测试
         run: task test
+
+      # 以下两步从已删除的 ci.yml 迁移而来：发布流水线是唯一自动门禁，
+      # 发布物（npm 包与五个插件包）相关的测试必须在打 tag 后、构建前跑完。
+      - name: npm 打包、发布脚本与安装器核心测试
+        run: node --test npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs
+
+      - name: 插件包测试
+        run: task plugins:test
 
       # 官方安装脚本钉死与本机一致的版本：门禁跑 `task lint`，与本地同命令同配置，
       # 结果可直接对照（不用 golangci-lint-action，它要额外的 checks: write 才有注解）。
@@ -72,13 +91,6 @@ jobs:
       # ---- npm 发布 ----
       # 刻意排在 GitHub Release 之后：npm 侧失败只让 job 变红，不回收已经建好的 Release。
       # 重跑时 publish.mjs 先查 registry，已发布的包直接跳过，可以安全补发。
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-          # 仓库没有 lockfile；开 package-manager 缓存会直接失败，发布也不需要缓存。
-          package-manager-cache: false
 
       # 显式检查，别让 E401 埋在 npm 的长日志里。
       - name: 检查 NPM_TOKEN
