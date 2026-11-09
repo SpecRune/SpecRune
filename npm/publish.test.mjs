@@ -82,7 +82,13 @@ function runPublish(args) {
 
 function noop() {}
 
-function makeFakeNpm({ published = [], failPublishOn = null, viewError = null } = {}) {
+function makeFakeNpm({
+  published = [],
+  failPublishOn = null,
+  stagedConflictOn = null,
+  invisible = [],
+  viewError = null,
+} = {}) {
   const calls = [];
   const exec = (args) => {
     calls.push(args);
@@ -108,9 +114,22 @@ function makeFakeNpm({ published = [], failPublishOn = null, viewError = null } 
     }
 
     if (command === "publish") {
-      if (failPublishOn && path.basename(spec) === failPublishOn) {
+      const name = path.basename(spec);
+      if (failPublishOn && name === failPublishOn) {
         return { status: 1, stdout: "", stderr: "npm error code E403\nnpm error 403 Forbidden" };
       }
+      if (stagedConflictOn && name === stagedConflictOn) {
+        return {
+          status: 1,
+          stdout: "",
+          stderr: [
+            `npm error code E409`,
+            `npm error 409 Conflict - PUT https://registry.npmjs.org/${name} - Cannot publish over previously staged version "${VERSION}".`,
+          ].join("\n"),
+        };
+      }
+      // 发布成功后 registry 应能查到；invisible 模拟上传被接受但版本永远不可见。
+      if (!invisible.includes(name)) published.push(`${name}@${VERSION}`);
       return { status: 0, stdout: "", stderr: "" };
     }
 
@@ -308,6 +327,42 @@ test("平台包发布失败立即中止，不碰父包", (t) => {
     fake.calls.some((args) => args[0] === "view" && args[1] === `${PARENT}@${VERSION}`),
     false,
     "平台包失败后不应再查询或发布父包",
+  );
+});
+
+test("发布成功但 registry 始终查不到版本时报错，不把坏版本留在线上", (t) => {
+  const { dir } = makeStagedTree(t);
+  const hidden = "specrune-darwin-arm64";
+  const fake = makeFakeNpm({ invisible: [hidden] });
+
+  assert.throws(
+    () =>
+      publish({
+        dir,
+        tag: "latest",
+        exec: fake.exec,
+        log: noop,
+        verify: { attempts: 2, intervalMs: 0, sleep: noop },
+      }),
+    (error) =>
+      new RegExp(`${hidden}@${VERSION}`).test(error.message) &&
+      /registry 未出现该版本/.test(error.message) &&
+      /npm\/cli#9889/.test(error.message),
+  );
+
+  assert.equal(fake.publishedNames().includes(PARENT), false, "校验失败后不应继续发父包");
+});
+
+test("registry 报幽灵 staged 冲突时提示推进版本号", (t) => {
+  const { dir } = makeStagedTree(t);
+  const fake = makeFakeNpm({ stagedConflictOn: "specrune-darwin-arm64" });
+
+  assert.throws(
+    () => publish({ dir, tag: "latest", exec: fake.exec, log: noop }),
+    (error) =>
+      /幽灵 staged/.test(error.message) &&
+      /npm\/cli#9889/.test(error.message) &&
+      /下一个补丁号/.test(error.message),
   );
 });
 

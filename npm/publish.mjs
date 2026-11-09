@@ -304,7 +304,8 @@ function defaultExec(args) {
 
 function isPublished(item, exec) {
   const spec = `${item.name}@${item.version}`;
-  const result = exec(["view", spec, "version", "--json"]);
+  // prefer-online：刚发布完本地缓存可能还是旧 packument，会误判 404。
+  const result = exec(["view", spec, "version", "--json", "--prefer-online"]);
 
   if (result.status !== 0) {
     const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
@@ -334,8 +335,40 @@ function isPublished(item, exec) {
   return versions.includes(item.version);
 }
 
+// npm CLI 退出码 0 只代表上传请求被接受。registry 可能异步处理（HTTP 202），
+// 也可能因 registry 的幽灵 staged bug 把版本卡住：版本永远不出现，重发得到
+// 409 Cannot publish over previously staged version（npm/cli#9889）。
+// 发布后回查 registry，把这类失败暴露在本机，而不是让坏版本留在线上。
+// registry 异步处理官方提示是 “may take a few minutes”，按 2 分钟出头留余量。
+const VISIBILITY_ATTEMPTS = 60;
+const VISIBILITY_INTERVAL_MS = 2000;
+
+function sleepSync(ms) {
+  if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function waitUntilVisible(item, exec, verify) {
+  const attempts = verify.attempts ?? VISIBILITY_ATTEMPTS;
+  const intervalMs = verify.intervalMs ?? VISIBILITY_INTERVAL_MS;
+  const sleep = verify.sleep ?? sleepSync;
+  for (let i = 0; i < attempts; i += 1) {
+    if (isPublished(item, exec)) return true;
+    if (i < attempts - 1) sleep(intervalMs);
+  }
+  return false;
+}
+
 function describeFailure(item, result, tag) {
   const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
+  if (/previously staged version/i.test(output)) {
+    return [
+      `发布 ${item.name}@${item.version} 失败：registry 上有同版本的幽灵 staged 记录（npm/cli#9889）。`,
+      output,
+      "该版本号无法再发布：把版本推进到下一个补丁号（例如 0.9.1 → 0.9.2）后重发。",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
   return [
     `发布 ${item.name}@${item.version} 失败（dist-tag ${tag}，退出码 ${result.status}）。`,
     output,
@@ -352,6 +385,7 @@ export function publish({
   tag = "latest",
   dryRun = false,
   exec = defaultExec,
+  verify = {},
   log = (line) => process.stdout.write(`${line}\n`),
 } = {}) {
   const distTag = normalizeDistTag(tag);
@@ -382,6 +416,20 @@ export function publish({
       "--ignore-scripts",
     ]);
     if (result.status !== 0) throw new Error(describeFailure(item, result, distTag));
+
+    if (!waitUntilVisible(item, exec, verify)) {
+      const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
+      throw new Error(
+        [
+          `发布 ${item.name}@${item.version} 后 registry 未出现该版本。`,
+          output,
+          "常见原因是 registry 异步处理失败，版本被卡成幽灵 staged（npm/cli#9889）。",
+          "该版本号已无法再发布：把版本推进到下一个补丁号后重发。",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
+    }
 
     published.push(item);
     log(`已发布 ${item.name}@${item.version}`);
