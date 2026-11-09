@@ -229,6 +229,11 @@ func (a *App) cmdUpdate(args []string) error {
 	fmt.Fprintf(a.Stdout, "项目版本: %s\n", projectVersion)
 	fmt.Fprintf(a.Stdout, "工具版本: %s\n\n", cliVersion)
 
+	if projectVersion == "unknown" {
+		a.ui().Warn("! 项目版本未知（缺少 .specrune/.version）：跳过版本区间迁移，但仍检查历史迁移源。")
+		fmt.Fprintln(a.Stdout)
+	}
+
 	if devBuild {
 		fmt.Fprintf(a.Stdout, "工具版本是开发构建（未注入 git tag 版本），跳过降级判定；版本戳保持 %s 不变。\n\n", projectVersion)
 	} else if cmp < 0 {
@@ -306,11 +311,11 @@ func (a *App) cmdUpdate(args []string) error {
 
 	// 迁移：分类与展示总是做，并默认纳入本次更新——「有未执行的迁移」
 	// 本身是用户该知道的信息；重命名/删除不可逆，执行仍走总确认与逐项选择。
+	// 历史迁移源检查不依赖版本区间：unknown 版本拿不到区间，但磁盘上的旧路径
+	// 仍然可见，必须继续清理或报告（req:prd R7）。
 	var classified *specrune.ClassifiedMigrations
 	pending := specrune.MigrationsForVersion(projectVersion, cliVersion)
-	if projectVersion != "unknown" {
-		pending = append(pending, specrune.CollectOrphanedMigrations(root, pending)...)
-	}
+	pending = append(pending, specrune.CollectOrphanedMigrations(root, pending)...)
 	if len(pending) > 0 {
 		fmt.Fprintln(a.Stdout, "\n分析迁移...")
 		classified = specrune.ClassifyMigrations(pending, root, hashes, templates)
@@ -377,9 +382,10 @@ func (a *App) cmdUpdate(args []string) error {
 	}
 
 	// 只有「确实有可执行的迁移项」时，本次更新才算有事可做——否则一个空的
-	// 分类也会走到确认并建一份备份，而用户什么也没得到。
+	// 分类也会走到确认并建一份备份，而用户什么也没得到。DropSource 也是可执行
+	// 内容：目标已存在时清理旧副本是本次更新真实要做的动作。
 	hasPendingMigrations := classified != nil &&
-		(len(classified.Auto) > 0 || len(classified.Confirm) > 0)
+		(len(classified.Auto) > 0 || len(classified.Confirm) > 0 || len(classified.DropSource) > 0)
 
 	if len(changes.New) == 0 && len(changes.AutoUpdate) == 0 && len(changes.Conflict) == 0 && !hasPendingMigrations && !hasSafeDeletes && !hasWorkflowSync {
 		// 冲突迁移不计入 hasPendingMigrations（没有可执行内容），但它也不是「没事」：
@@ -1492,7 +1498,7 @@ func (a *App) cmdRestore(args []string) error {
 }
 
 func (a *App) printMigrationSummary(c *specrune.ClassifiedMigrations) {
-	total := len(c.Auto) + len(c.Confirm) + len(c.Conflict) + len(c.Skip)
+	total := len(c.Auto) + len(c.Confirm) + len(c.DropSource) + len(c.Conflict) + len(c.Skip)
 	if total == 0 {
 		fmt.Fprintln(a.Stdout, "  没有需要应用的迁移。")
 		return
@@ -1507,6 +1513,13 @@ func (a *App) printMigrationSummary(c *specrune.ClassifiedMigrations) {
 	if len(c.Confirm) > 0 {
 		a.ui().Warn("  ⚠ 需要确认（被你改动过）：")
 		for _, item := range c.Confirm {
+			a.printMigrationItem("    ", item)
+		}
+		fmt.Fprintln(a.Stdout)
+	}
+	if len(c.DropSource) > 0 {
+		a.ui().OKf("  %s 将清理旧副本（目标已存在）：", a.ui().OkMark())
+		for _, item := range c.DropSource {
 			a.printMigrationItem("    ", item)
 		}
 		fmt.Fprintln(a.Stdout)
@@ -1542,6 +1555,9 @@ func (a *App) printMigrationResult(r specrune.MigrationResult) {
 	}
 	if r.Deleted > 0 {
 		parts = append(parts, fmt.Sprintf("删除 %d", r.Deleted))
+	}
+	if r.Dropped > 0 {
+		parts = append(parts, fmt.Sprintf("清理旧副本 %d", r.Dropped))
 	}
 	if r.Skipped > 0 {
 		parts = append(parts, fmt.Sprintf("跳过 %d", r.Skipped))

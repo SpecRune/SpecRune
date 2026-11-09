@@ -122,7 +122,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 - `skills migrate --scope global|project` 是整机切换：读源 scope 清单，先写目标共享根与额外落点、更新目标清单，再删源清单内哈希匹配的文件；用户改过的保留并告警。源清单与目标都为空时明确报「没有可迁移的受管技能」，不写盘；同方向重跑时目标已受管，按成功报告无需迁移（幂等）。项目与全局两处同时受管时 `init` / `update` 只提示，不自动搬。
   **波及面是所有仓库**：在任何一个项目里跑，其他仓库的项目级副本同时被删（11-09 实录：在 wallpaper 收拢后，开发仓自己的项目副本与 .codex 适配一并消失，删除差点混进无关提交）。先 `--dry-run` 看「从源删除」清单，跑完后涉及多仓工作区时逐仓核对 `git status`，不要整仓 `git add -A`。
 - 项目根 `.specrune-disabled` 是本地禁用标记：存在（或缺少 `.specrune/`）即关闭自动注入与宿主插件，删除即恢复；它不属于技能清单，也永不由技能清理流程删除。
-- 旧版项目在 Claude / Pi 技能目录里留下的 specrune-spec-bootstrap 副本是历史遗留，不归当前清单管理；`doctor` 只告警，README 给出手工删除命令。
+- 旧版项目在 <项目>/.agents/skills、<项目>/.claude/skills、<项目>/.pi/skills 留下的 specrune-spec-bootstrap 副本由 `update` 的 rename-dir 迁移清理：未改动的删除（目标已存在时只删源、不改目标），改过的保留并报告；<项目>/.claude/skills、<项目>/.pi/skills 的残留副本由 `doctor` 告警。
 - CLI 二进制全局唯一：`project` 安装不把 CLI 复制进项目，插件 hook 指向全局 CLI；`doctor` 报告当前 CLI 与项目 `.specrune/.version` 的版本差；插件注入二进制的版本由各安装器 `status` 报告（`doctor` 不执行外部二进制）。
 - 宿主私有全局技能目录（`~/.codex/skills` / `~/.pi/agent/skills` / `~/.config/opencode/skills` / `$DSH_HOME/skills`）中的同名副本由 `doctor` 告警，不自动删除。
 

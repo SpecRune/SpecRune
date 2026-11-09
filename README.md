@@ -193,7 +193,7 @@ specrune-opencode install --scope project
 
 ### 旧技能副本清理
 
-旧版 init 可能在项目里留下 `.claude/skills/specrune-spec-bootstrap` 与 `.pi/skills/specrune-spec-bootstrap`（现名 `specrune-setup`）。CLI 只校验、不自动删；确认不再需要后手工清理：
+旧版 init 可能在项目里留下 `.claude/skills/specrune-spec-bootstrap` 与 `.pi/skills/specrune-spec-bootstrap`（现名 `specrune-setup`）。运行 `specrune update` 会自动清理未改动的旧副本（目标已存在时只删源、不改新目录）；被改动过的副本会保留并在 update / doctor 里报告，确认不再需要后手工清理：
 
 ```bash
 rm -rf .claude/skills/specrune-spec-bootstrap .pi/skills/specrune-spec-bootstrap

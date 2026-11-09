@@ -194,8 +194,9 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
   提示迁移，不自动搬。
 - 禁用判据：`not isDir(root/.specrune) or exists(root/.specrune-disabled)`；只影响
   自动注入与宿主插件，显式 CLI 命令照常可用；`doctor` 报告 `disabled` 与原因。
-- 旧 `.claude/skills` / `.pi/skills` 的 `specrune-spec-bootstrap` 副本不自动删；
-  `doctor` 告警，README 给出手工清理指引。
+- `update` 的 rename-dir 迁移自动清理 `.agents/skills` / `.claude/skills` / `.pi/skills`
+  下未改动的 `specrune-spec-bootstrap` 旧副本（目标已存在时只删源、不改目标）；
+  用户改过的副本保留并报告，`doctor` 对 `.claude/skills` / `.pi/skills` 的残留副本告警。
 - `specrune-setup` 仅显式调用：Claude / Pi / OpenCode 用
   `disable-model-invocation`，Codex 用 `agents/openai.yaml` 的
   `policy.allow_implicit_invocation: false`，DSH 以正文首行规则兜底。
