@@ -31,6 +31,23 @@ The current diff, then the task's `prd.md`, `design.md` / `implement.md` when pr
 4. Assumptions about paths, shells, encodings, or line endings that only hold locally.
 5. Research conclusions used against their card: `INCONCLUSIVE` as established, `NOT_FOUND` papered over, or a stale `revision` without re-verification.
 
+## Review rounds and the ledger
+
+Read the task's `review.md` first when it exists. This round is a fresh check of
+the current diff: verify every `open` / `fixed` finding against that diff before
+looking for new ones, then record new findings with id, severity, `file:line`,
+evidence and status. If your role cannot write files, return the ledger content
+to the parent instead.
+
+Only fix mechanical and local issues, and mark each one `fixed` with "needs a
+fresh round". A round that edited code, specs, task artifacts, or templates
+cannot be a green candidate; writing this task's `review.md` is the only
+permitted write and does not make the round red. The next fresh round verifies
+the fixes. Design or judgment findings go to the parent's fix pass. Record
+`Candidate: green|red` for this round. Never record the final `Verdict`, never
+declare the task green or finished, and never run `specrune task finish` — the
+main session owns that call. Do not dispatch another agent.
+
 ## What to do
 
 Fix mechanical and local issues in scope; for design or judgment calls, report the evidence and stop. Re-run the focused lint, typecheck, and tests.
