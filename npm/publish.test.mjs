@@ -346,8 +346,8 @@ test("发布成功但 registry 始终查不到版本时报错，不把坏版本�
       }),
     (error) =>
       new RegExp(`${hidden}@${VERSION}`).test(error.message) &&
-      /registry 未出现该版本/.test(error.message) &&
-      /npm\/cli#9889/.test(error.message),
+      /等待窗口内未出现该版本/.test(error.message) &&
+      /稍后用 npm view 复查/.test(error.message),
   );
 
   assert.equal(fake.publishedNames().includes(PARENT), false, "校验失败后不应继续发父包");
@@ -360,7 +360,7 @@ test("registry 报幽灵 staged 冲突时提示推进版本号", (t) => {
   assert.throws(
     () => publish({ dir, tag: "latest", exec: fake.exec, log: noop }),
     (error) =>
-      /幽灵 staged/.test(error.message) &&
+      /同版本的 staged 记录/.test(error.message) &&
       /npm\/cli#9889/.test(error.message) &&
       /下一个补丁号/.test(error.message),
   );
