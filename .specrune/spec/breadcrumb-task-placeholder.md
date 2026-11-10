@@ -56,7 +56,7 @@ has-count .specrune/workflow.md {task} 8
 
 **`<task>` 是另一种形态，不在 R1 的替换范围内。** `completed` / `canceled` 块的
 命令示例里另有 `<task>` 形态的引用（三处副本同形，逐处口径见
-[workflow-templates.md](../../backend/workflow-templates.md) 的表），R1 只替换
+[workflow-templates.md](backend/workflow-templates.md) 的表），R1 只替换
 `{task}`，所以这些 `<task>` 填值后仍是原样交给模型。两点记录：其一，**R2 的
 断言只数 `{task}`、不含 `<task>`**，`{task}` 每块恰好一处；其二，`<task>` 与
 `{task}` 不是同一个东西——前者是上游命令示例里写给人看的读法（模型能从前一句的
