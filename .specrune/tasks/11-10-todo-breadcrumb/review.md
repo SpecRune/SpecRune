@@ -101,6 +101,21 @@ Notes:
 - F1-F5 状态复核：F1 deferred / F2 rejected / F3 rejected / F4 verified / F5 deferred，diff 无相关变动，状态不变，terminal。
 - 本轮未编辑任何代码/规格/任务工件（仅写 review.md），无新 blocker/major；F9 为 deferred nit。Candidate: green。
 
+### Round 5 — 2026-11-10（合并交互对抗性复审：e2ccf7e2 = bd8bd598 + c7fdeaa5）
+Diff: merge commit e2ccf7e2 vs 两父（本地 0773214d/bd8bd598 vs 上游 6 提交）
+Reviewer: specrune-check
+Candidate: green
+New: none
+Verified: F1-F9 状态复核无变动（均 terminal，本轮 diff 不触及）
+Notes:
+- 检查点 1（install-one-command vs DSH 承诺）：dsh adapter 的 actualScope 纠正保留（plugins/dsh/src/install.mjs:857-863，显式 project 仍纠正为 global 并告警）；installer-core 的自动 init 双分支均不可达 DSH——project 分支要求 targets.scope==="project"（dsh 恒 global），global 继承分支带 `scopeSupported(adapter,"project")` 守卫（npm/cli/lib/installer-core.mjs:1466），dsh 的 actualScope 使其为 false 并有注释「只支持 global 的适配器（dsh）没有项目级安装，不补 .specrune/」。`--developer` 选项 DSH 显式忽略（README 与 usage 均注明）。skills 子命令的 dsh project→global 纠正在 core/internal/cli/skills.go，上游未触碰。
+- 检查点 2（--force 备份 vs workflow.md）：c7fdeaa5 的 core 侧改动全部在 skillsinstall.go（技能文件路径，backupSkillFile 仅技能 install 覆盖时调用）；.specrune/workflow.md 的更新走 updater.go，上游 6 提交未触碰。installer-core 侧 .bak 只作用于宿主中立目录文件（~/.dsh/specrune/ 下），不在项目 .specrune/ 内。legacy .template-hashes.json 兜底仅 project scope 读取（skillsinstall.go: `t.Scope == SkillsScopeProject`），DSH global 安装不读项目文件。无共用路径交叉。
+- 检查点 3（todo 7 块 vs 上游模板改动）：`git diff bd8bd598..e2ccf7e2 -- core/` 仅 misc.go（帮助文本）、skillsinstall.go、skillsinstall_test.go 三文件，全部上游侧；上游 6 提交未触碰 scaffold.go/workflowtemplates.go/validate_workflow*。合并树中 scaffold.go/workflowtemplates.go 相对上游侧的差异恰为本地 todo 改动（15 行），无冲突无覆盖。
+- 检查点 4（版本/定位链）：plugins/dsh/locate.js 五档定位未动，npm/cli/lib/launcher.js（TARGETS 唯一处）不在上游 diff 中，镜像仍同步；publish.mjs 改动（78fbff58/f053d042）仅发布流程，不经本地安装链路。installer-core API 版本闸门：dsh REQUIRED_CORE_VERSION=1，上游大改后 INSTALLER_CORE_VERSION 仍为 1，未 bump——兼容性由测试背书：plugins/dsh 全部 41 个 node 测试通过，npm/cli installer-core 36 个测试通过。
+- 验证：合并 commit 干净 worktree（临时 git worktree）上 `go test ./internal/specrune/` 仅 TestInstallSkillsUpdatesUnmodifiedOutdatedFile 与 TestInstallSkillsKeepsUserModifiedFile 失败，两者均为 /private/var symlink 路径模式（kept/skipped 列表记 /private/var 前缀、断言用 /var 前缀 abs），上游纯净树 c7fdeaa5 同样失败，环境固有非合并引入（后者不在主会话给的已知清单，但同类模式，建议并入已知清单）。`go test ./internal/cli/` 全绿（110s）。
+- ⚠ 工作区状态知会（非 finding，不属合并交互）：主工作区有大量未 staged 删除（git status ` D` 的 .agents/skills/specrune-*），导致主树跑 specrune 包会多失败 6 个（TestSkillCopiesMatchEmbeddedSourceEverywhere、TestBrainstormSkillEmbeddedSourceMatchesInstalledCopy、TestSetupSkillHasCodexPolicy、TestCodexResearchStrictDispatchContract、TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource 等）；干净树全部通过。主会话在本工作区跑测试前需先处置这批删除。
+- 本轮只读（仅写 review.md），无新 blocker/major → Candidate: green。
+
 ### Verdict — 2026-11-10 (main session)
 Verdict: green
 Round 2 为 green 候选，主会话确认：全部发现 terminal（F1 deferred / F2-F3 rejected / F4 verified / F5 deferred 预存 gofmt 另行处理），验收标准满足，测试全绿。F5 不随本任务处理——修复会触发新一轮检查，收益不值当，留待仓库整体 gofmt 清理时一并解决。
