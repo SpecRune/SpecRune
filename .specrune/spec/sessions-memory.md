@@ -436,5 +436,5 @@ req:sessions-memory#conversion-contract 的触发条件（仅在旧根 `cmdImpor
 **不引入存储侧「首行前缀契约」**：记录首行是 frontmatter 定界 `---`（req:sessions-memory#record-contract），
 前缀与它冲突、且会造出平行的第二格式。可 grep 的稳定形态落在**视图**上（`#N` 同为投影，
 req:sessions-memory#session-record-authoritative），磁盘格式零改动。裁决与备选见
-`.specrune/tasks/10-10-session-log-timeline/design.md`。
+`.specrune/tasks/archive/2026-10/10-10-session-log-timeline/design.md`（任务已归档）。
 
