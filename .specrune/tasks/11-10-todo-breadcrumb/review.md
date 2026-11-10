@@ -23,6 +23,18 @@ Evidence: HEAD 版本文件尾多一个空行（`gofmt -l` 在 HEAD 即报），
 Evidence: `gofmt -l core/` 报这两个文件未格式化；git stash 验证 HEAD 版本同样报出，属仓库预存问题，不在本任务 diff（git status 两文件无改动）。
 - R2 deferred: 与本任务无关，且本轮职责禁止修代码；留给主会话决定是否另开顺手修复（修复轮会再次触发 fresh-check 要求）。
 
+### F6 · minor · .specrune/spec/task-workflow.md:31（引用形态表例句失真）
+Evidence: R1 不变量引用形态表的「单点」行,实例列写 `Step 2.2 dispatch a fresh specrune-check; findings go to review.md`,出处列写「两份模板的 base 块」。0773214d 后该例句在两份 base 块中均不存在——native base 块改为区间写法 `Steps 2.2-2.3 dispatch a fresh specrune-check (findings go to review.md), …`(分号也改成了括号),tdd base 块的单点写法编号是 2.4 不是 2.2。单点写法本身仍在(两份 base 块的 `Step 2.1` / tdd 的 `Step 2.4`),citesStep 行为不受影响,纯文档失真;但「实际出处」列成了假话,照例句 grep 模板找不到。同文件 404 行已用新写法 `Steps 2.2-2.3`,仅 31 行漏同步。
+- R3 open: spec 属任务工件外文件,check 子代理按职责不修,报主会话走 specrune-update-spec 同步例句。
+
+### F7 · minor · core/internal/specrune/tdd_dispatch_test.go:107-128（tdd base 块行数断言缺口）
+Evidence: 本次改动的 7 块中,tdd `in_progress` base 块(workflowtemplates.go:158-165,本次加了 todo 行并合并 green/full-text)没有任何行数断言——TestTDDInlineBlocksKeepCheckInTheMainSession 的 6 行断言只覆盖 `in_progress-inline` / `in_progress-check-inline` 两个 inline 块,TestTDDPhase2BreadcrumbsCarryReviewLoop 只查关键词不查行数。native 侧 TestBreadcrumbBlocksStayShort 遍历全部 10 块,守护不对称。当前该块 6 行恰好合规;若后续有人给它加一行,无测试会红。
+- R3 open: 补一行把 StatusInProgress 加进 tdd 行数断言循环即可;本轮只读不修。
+
+### F8 · minor · 新增 todo 指令行无测试守护（全仓 *_test.go 0 命中）
+Evidence: grep `todo_write|TodoWrite|Track these steps` 在 core/internal 全部测试文件中 0 命中。7 个 in_progress 块新增的 todo 跟踪指令行(R1-R4 的核心交付)删除后不会有任何测试失败——TestBreadcrumbBlocksStayShort 只数行数,TestInProgressBlocksCarryReviewLoop/TestTDDPhase2BreadcrumbsCarryReviewLoop 只查 review 闭环关键词。与既有守护先例(后者注释明言「文案丢了就静默退回旧行为」)同类缺口:逐轮注入的文案同样会静默丢。
+- R3 open: 建议在 TestInProgressBlocksCarryReviewLoop 与 tdd 对应断言中加 `Track these steps` / `todo_write` 关键词;本轮只读不修。
+
 ## Rounds
 
 ### Round 1 — 2026-11-10
@@ -52,6 +64,42 @@ Notes:
 - 验证：`go vet ./...` 通过；`go test ./... -count=1` 全部 ok（cli 117s、specrune 45s 等，exit 0）。
 - `gofmt -l core/` 非 空：报 core/internal/cli/help_test.go 与 prompt.go —— git stash 验证为 HEAD 预存，不在本任务 diff，记 F5（nit, deferred），不阻塞 green。
 - 本轮未编辑任何代码/规格/任务工件（仅写 review.md），无新 blocker/major，全部发现 terminal → Candidate: green。
+
+### Round 3 — 2026-11-10（对抗性复审,立足前两轮遗漏）
+Diff: commit 0773214d（已提交）vs 0773214d^
+Reviewer: specrune-check
+Candidate: red
+New: F6, F7, F8
+Verified: F1/F2/F3/F4/F5 状态复核无变动(F4 verified、F1/F5 deferred、F2/F3 rejected,均 terminal)
+Notes:
+- 检查点 1（隐性语义损失/全仓引用）:grep `Inline reads spec files directly`、`lint and tests are the check pass`、`repeat 2.2-2.3`、`Step 2.2 dispatch a fresh`、`Full text: specrune context`、`Green: no new blocker`——被删原句在文档/CLI 帮助/其他模板中除 spec:31(见 F6)外无引用。validate_workflow_test.go:486 的例句 "Step 2.2 dispatch the check agent" 是手工构造用例非模板转抄,无漂移。合并行 "Steps 2.2-2.3 dispatch a fresh specrune-check (findings go to review.md)" 语义无损(fresh/review.md/specrune-check/fix 均在)。
+- 检查点 2（双语/翻译）:README.md、docs/ 不引用这些块内容,无中文翻译文件需同步。
+- 检查点 3（step id 对齐）:"Steps 2.2-2.3" 与 workflow.md `#### 2.2 Review` / `#### 2.3 Fix findings` 对齐;citesStep 生产校验器区间展开使 2.2/2.3 可达性成立(测试全绿佐证);"repeat until green" 替代 "repeat 2.2-2.3" 闭环语义不变;`--step N.N` 为占位符,`specrune context` 解析的是 workflow.md 标题(本次未改)。
+- 检查点 4（块数覆盖）:native 模板 10 块 = 安装副本 10 块,`len(tpl)!=10` 硬断言 + 全量逐字循环吻合;TestBreadcrumbBlocksStayShort 遍历全部 10 块无覆盖外块。缺口在 tdd 侧:tdd base in_progress 块无行数断言(F7);tdd 9 块不参与安装副本比较属设计(tdd 变体不装到 .specrune/workflow.md)。
+- 验证:`go test ./internal/specrune/ ./internal/cli/ -count=1` 全绿(45s/113s,exit 0)。
+- Candidate: red 因 F6(spec 漂移,需主会话决定是否 specrune-update-spec)与 F7/F8(测试守护缺口)——均为 minor 不阻塞行为正确性,但本轮为只读轮,交主会话裁决后需 fresh round 验证。
+
+### F9 · nit · core/internal/specrune/sessionctx_budget_test.go:61（G1 改动遗留的陈旧注释）
+Evidence: 常量已 350→400 且常量处注释同步更新（22-24 行），但 `TestActiveTaskInjectionStaysUnderBudget` 的函数注释仍写「钉住有当前任务时的每轮体量 ≤350 tok」，同文件自相矛盾。纯注释失真，断言本身用常量，行为无影响。
+- R4 deferred: 本轮只许写 review.md 无法修；一词之差，留主会话顺手把 350 改 400（或随下轮提交带上）。
+
+## Rounds（续）
+
+### Round 4 — 2026-11-10（最终 fresh check，验证 F7/F8/G1/G2 修复轮）
+Diff: working tree vs HEAD（F6 spec 例句、F7/F8 测试、G1 预算 350→400、G2 括号补 todowrite——scaffold.go 4 块 + workflowtemplates.go 3 块 + .specrune/workflow.md 4 安装副本 + spec/task-workflow.md）
+Reviewer: specrune-check
+Candidate: green
+New: F9
+Verified: F6, F7, F8
+Notes:
+- F6 verified：spec/task-workflow.md:31 例句改为 `Step 2.1 load specrune-before-dev, dispatch specrune-implement`，出处列同步改写；grep 模板确认该句在 native base 块逐字存在，失真消除。
+- F7 verified：TestTDDInlineBlocksKeepCheckInTheMainSession 拆成两层循环——外层行数断言遍历 in_progress / in_progress-inline / in_progress-check-inline 三个块（补上 base 块），内层 must 列表仍只查两个 inline 块，语义正确（base 块派发 specrune-check，不满足 inline must 列表）。
+- F8 verified：新增 TestInProgressBlocksTrackWithHostTodoTool——native 4 块 + tdd 3 块正向断言 `todo tool when it has one`，6 个非 in_progress 块负向断言不得含 `todo tool`（防泄漏到 planning/终态/delegated）。断言不含括号内容，G2 改名后仍绿（实测通过）。todo 指令行删除即红，守护缺口补上。
+- **G1 性质核实（本轮重点）**：grep 全仓 `activeTaskInjectionTokens` 仅 4 处命中，全部在 sessionctx_budget_test.go（定义 + budgetBytes 换算 + 断言 + 报错文案）——**纯测试闸门，不是产品代码里的真实预算**。产品注入链（RenderSessionVolatile/BuildBreadcrumb）无任何逐轮 token/字节预算或截断逻辑，面包屑多长送多长；仓库唯一的运行时截断是 TruncateUTF8，仅用于 context.go 的文件读取路径，与逐轮注入无关。15KB 上限（maxInjectedBytes）同样在 injection_invariants_test.go 测试层，管 stable+volatile（不含面包屑）。因此 350→400 只放宽「该多小」的目标断言，不会掩盖任何产品层截断行为——不存在可被掩盖的行为。单位语义：400 是 token，经 charsPerToken=3.6 换算 1440 字节，与常量注释一致，仍远低于 15KB 防事故线。遗留 F9（测试函数注释仍写 ≤350）。
+- G2 verified：7 块括号全部为三名字版 `(todo_write / TodoWrite / todowrite)`——scaffold.go 4 native 块、workflowtemplates.go 3 tdd 块、.specrune/workflow.md 4 安装副本逐字一致（TestTemplateAndInstalledCopiesMatch 通过）；块正文仍 6 行（TestBreadcrumbBlocksStayShort + F7 的 tdd 行数断言通过）；research 卡风险点 2（opencode 名字差一字符）落地解决。
+- 全量验证：`go test ./... -count=1` 全绿（cli 112s、specrune 45s，exit 0）；`go vet ./...` 通过；`gofmt -l core/` 仅报 cli/help_test.go 与 prompt.go（F5 预存，deferred，非本轮发现）。
+- F1-F5 状态复核：F1 deferred / F2 rejected / F3 rejected / F4 verified / F5 deferred，diff 无相关变动，状态不变，terminal。
+- 本轮未编辑任何代码/规格/任务工件（仅写 review.md），无新 blocker/major；F9 为 deferred nit。Candidate: green。
 
 ### Verdict — 2026-11-10 (main session)
 Verdict: green

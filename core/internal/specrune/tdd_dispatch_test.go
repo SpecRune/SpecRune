@@ -104,9 +104,13 @@ func TestTDDTemplateHasOnlyCheckSideInlineBlocks(t *testing.T) {
 // TestTDDInlineBlocksKeepCheckInTheMainSession 钉住两个新块的正文契约：
 // 2.1-2.3 由本会话执行，2.4 由本会话跑完整 check，不派 specrune-check 子代理；
 // 全 inline 时 2.5 的 fix 也由本会话执行。
+//
+// 行数上限与 native 侧 TestBreadcrumbBlocksStayShort 对称，遍历 tdd 全部三个
+// in_progress 块（含 base——它派发 specrune-check，不满足 inline 块的 must 列表，
+// 故拆成两层循环；缺 base 的行数断言曾是守护缺口）。
 func TestTDDInlineBlocksKeepCheckInTheMainSession(t *testing.T) {
 	blocks := blocksFrom(t, tddWorkflowMD())
-	for _, name := range []string{StatusInProgressInline, StatusInProgressCheckInline} {
+	for _, name := range []string{StatusInProgress, StatusInProgressInline, StatusInProgressCheckInline} {
 		body, ok := blocks[name]
 		if !ok {
 			t.Errorf("缺 %s 块", name)
@@ -114,6 +118,13 @@ func TestTDDInlineBlocksKeepCheckInTheMainSession(t *testing.T) {
 		}
 		if n := len(strings.Split(body, "\n")); n > 6 {
 			t.Errorf("%s 块 %d 行，超过 6 行上限（逐轮注入，每轮都付成本）：\n%s", name, n, body)
+		}
+	}
+	for _, name := range []string{StatusInProgressInline, StatusInProgressCheckInline} {
+		body, ok := blocks[name]
+		if !ok {
+			t.Errorf("缺 %s 块", name)
+			continue
 		}
 		for _, must := range []string{
 			"specrune-before-dev", "2.1-2.3", "2.4", "no specrune-check sub-agent",

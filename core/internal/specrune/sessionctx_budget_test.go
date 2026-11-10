@@ -19,7 +19,10 @@ const (
 	// noTaskInjectionTokens 是无任务状态下 volatile + 面包屑的每轮预算。
 	noTaskInjectionTokens = 200
 	// activeTaskInjectionTokens 是有当前任务时的每轮预算。
-	activeTaskInjectionTokens = 350
+	// 400（而非 350）：11-10 加的 todo 指令句（~176 字节）把 350 tok 的余量吃到
+	// 只剩 13 字节，任何后续面包屑演进都会红掉断言；400 留出头部空间，仍远低于
+	// injection_invariants_test.go 的 15KB 防事故上限。
+	activeTaskInjectionTokens = 400
 )
 
 func budgetBytes(tokens int) int {
@@ -55,7 +58,7 @@ func TestNoTaskInjectionStaysUnderBudget(t *testing.T) {
 	}
 }
 
-// TestActiveTaskInjectionStaysUnderBudget 钉住有当前任务时的每轮体量 ≤350 tok。
+// TestActiveTaskInjectionStaysUnderBudget 钉住有当前任务时的每轮体量 ≤400 tok。
 //
 // fixture 刻意带上真实的 CURRENT TASK 字段、一条本人任务与脏工作区的 3 条改动：
 // 空 fixture 会让这条断言变成永远绿的摆设。

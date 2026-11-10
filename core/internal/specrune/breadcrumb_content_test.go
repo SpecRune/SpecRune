@@ -237,6 +237,58 @@ func TestInProgressBlocksCarryReviewLoop(t *testing.T) {
 	}
 }
 
+// TestInProgressBlocksTrackWithHostTodoTool：逐轮注入的 todo 跟踪指令行
+// 与 review 闭环文案同类——没有硬断言就会静默丢。in_progress 是唯一该出现
+// 它的状态：planning / 终态 / delegated（子代理态）出现即是泄漏。
+//
+// 两份模板源各自断言：native 4 个 in_progress 变体、tdd 3 个（tdd 没有
+// implement-inline 变体）。安装副本由 TestTemplateAndInstalledCopiesMatch
+// 逐字钉住，此处不重复。
+func TestInProgressBlocksTrackWithHostTodoTool(t *testing.T) {
+	sources := []struct {
+		name     string
+		text     string
+		withTodo []string
+	}{
+		{"DefaultWorkflowMD", DefaultWorkflowMD(), []string{
+			StatusInProgress, StatusInProgressInline,
+			StatusInProgressImplementInline, StatusInProgressCheckInline,
+		}},
+		{"tddWorkflowMD", tddWorkflowMD(), []string{
+			StatusInProgress, StatusInProgressInline, StatusInProgressCheckInline,
+		}},
+	}
+	// 非 in_progress 块一律不该有 todo 指令；tdd 缺的块（planning-inline 等）
+	// 跳过——它缺哪些块由 tdd_dispatch_test.go 的模板形状断言钉住。
+	banned := []string{
+		StatusNoTask, StatusPlanning, StatusPlanningInline,
+		StatusCompleted, StatusCanceled, StatusDelegated,
+	}
+
+	for _, src := range sources {
+		blocks := blocksFrom(t, src.text)
+		for _, name := range src.withTodo {
+			body, ok := blocks[name]
+			if !ok {
+				t.Errorf("%s: 缺 %s 块", src.name, name)
+				continue
+			}
+			if !hasNorm(body, "todo tool when it has one") {
+				t.Errorf("%s: %s 块丢了 todo 跟踪指令（逐轮通道里静默退回旧行为）：\n%s", src.name, name, body)
+			}
+		}
+		for _, name := range banned {
+			body, ok := blocks[name]
+			if !ok {
+				continue
+			}
+			if strings.Contains(body, "todo tool") {
+				t.Errorf("%s: %s 块不该出现 todo 指令（todo 跟踪只属于 in_progress）：\n%s", src.name, name, body)
+			}
+		}
+	}
+}
+
 // TestImplementInlineBlockFixesInSession：dispatch.implement=inline 时 2.3 的
 // fix 轮必须由主会话执行——该变体存在的意义就是不派发 implement 子代理。
 // 只锁 review.md/fresh/green 关键词的守护看不出执行者矛盾（F2）。

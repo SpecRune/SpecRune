@@ -161,7 +161,7 @@ Load specrune-before-dev. Steps 2.1-2.3 per requirement: red, green, refactor.
 Step 2.4 dispatch specrune-check — a fresh round; findings go to review.md.
 Step 2.5 fix open findings (dispatch implement, or yourself when implement=inline), then repeat 2.4-2.5.
 Green: no new blocker/major, every old finding closed; then specrune task finish. Full text: specrune context --mode phase --step N.N
-Track these steps with the host's todo tool when it has one (todo_write / TodoWrite); replace the whole list at each dispatch and each completion so the UI shows live progress.
+Track these steps with the host's todo tool when it has one (todo_write / TodoWrite / todowrite); replace the whole list at each dispatch and each completion so the UI shows live progress.
 [/workflow-state:in_progress]
 ~~~
 
@@ -172,7 +172,7 @@ Load specrune-before-dev; steps 2.1-2.3 run in this session: red, green, refacto
 Step 2.4 — run a fresh check pass yourself against check.jsonl; write review.md; no
 specrune-check sub-agent. Step 2.5 fix open findings yourself, then repeat 2.4-2.5.
 Green: no new blocker/major, every old finding closed; then specrune task finish. Full text: specrune context --mode phase --step N.N
-Track these steps with the host's todo tool when it has one (todo_write / TodoWrite); replace the whole list at each dispatch and each completion so the UI shows live progress.
+Track these steps with the host's todo tool when it has one (todo_write / TodoWrite / todowrite); replace the whole list at each dispatch and each completion so the UI shows live progress.
 [/workflow-state:in_progress-inline]
 ~~~
 
@@ -183,7 +183,7 @@ Load specrune-before-dev; steps 2.1-2.3 run in this session: red, green, refacto
 Step 2.4 — run a fresh check pass yourself against check.jsonl; write review.md; no
 specrune-check sub-agent. Step 2.5 dispatch specrune-implement to fix, then repeat 2.4-2.5.
 Green: no new blocker/major, every old finding closed; then specrune task finish. Full text: specrune context --mode phase --step N.N
-Track these steps with the host's todo tool when it has one (todo_write / TodoWrite); replace the whole list at each dispatch and each completion so the UI shows live progress.
+Track these steps with the host's todo tool when it has one (todo_write / TodoWrite / todowrite); replace the whole list at each dispatch and each completion so the UI shows live progress.
 [/workflow-state:in_progress-check-inline]
 ~~~
 

@@ -28,7 +28,7 @@
 
 | 写法 | 实例 | 实际出处 |
 |---|---|---|
-| 单点 `Step 2.1` | `Step 2.2 dispatch a fresh specrune-check; findings go to review.md` | 两份模板的 base 块 |
+| 单点 `Step 2.1` | `Step 2.1 load specrune-before-dev, dispatch specrune-implement` | native base 块（tdd 的单点实例是 `Step 2.4 dispatch specrune-check`） |
 | **并列 `steps 2.1 and 2.2`** | `do steps 2.1 and 2.2 yourself`（小写） | native 的 `in_progress-inline` 块 |
 | 区间 `Steps 2.1-2.3` | `Steps 2.1-2.3 per requirement` | tdd 的 `in_progress` 块 |
 
