@@ -48,3 +48,29 @@ specrune context --mode phase --step <X.X>
 ```
 
 Follow the loaded instructions, then move to the next step.
+
+## Step 4: Drive the task with the host's goal mechanism (conditional)
+
+Right after a task flips to `in_progress` (`specrune task start` succeeded),
+check whether this session's host has a goal/continuation mechanism
+(`/goal` command, `create_goal`-style tool). It has one → create exactly one
+goal for this task. It does not → skip this step silently.
+
+Objective template — replace `<task-dir>` with the task directory, keep the
+gate wording:
+
+> Execute SpecRune task <task-dir>: follow `.specrune/workflow.md` Phase 2
+> (dispatch specrune-implement → specrune-check → fix loop), mirroring steps
+> into the host's todo tool. Completion gate: every acceptance criterion met
+> AND `specrune task finish` succeeded before marking complete; when a check
+> cannot pass, block with the failing finding instead of retrying blindly.
+
+Rules:
+
+- SpecRune task status is the single source of truth; the goal is only the
+  unattended driver. Never flip task status to match a goal change.
+- One active task = one goal. Switching tasks: edit the objective or clear
+  the goal first.
+- Marking the goal complete is allowed only after the gate passes — inside
+  the turn that verified it or the goal round that follows. Never
+  pre-complete, and never complete on a blocked or red check round.
