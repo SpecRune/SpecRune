@@ -1,0 +1,3 @@
+{"file":".specrune/spec/breadcrumb-routing.md","reason":"native 模板源是 core/internal/specrune/scaffold.go DefaultWorkflowMD()（51KB 超注入预算，不直接入清单）；本 spec 钉了块内容契约与每块 6 行上限"}
+{"file":"core/internal/specrune/workflowtemplates.go","reason":"tdd 模板源，R2 改这里"}
+{"file":".specrune/spec/engineering.md","reason":"工程规范"}

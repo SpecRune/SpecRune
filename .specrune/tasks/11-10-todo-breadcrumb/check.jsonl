@@ -1,0 +1,3 @@
+{"file":".specrune/spec/breadcrumb-routing.md","reason":"验证 native 面包屑改动（模板源 core/internal/specrune/scaffold.go 超预算不入清单；对照本 spec 的块契约与 6 行上限）"}
+{"file":"core/internal/specrune/workflowtemplates.go","reason":"验证 tdd 面包屑改动"}
+{"file":".specrune/spec/engineering.md","reason":"对照工程规范"}

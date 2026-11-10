@@ -168,10 +168,10 @@ Implement against the specs and the plan, then check the result against both.
 [workflow-state:in_progress]
 Phase 2 — Execute. Active task: {task}
 Step 2.1 load specrune-before-dev, dispatch specrune-implement; add missing context to implement.jsonl.
-Step 2.2 dispatch a fresh specrune-check; findings go to review.md.
-Step 2.3 dispatch specrune-implement to fix open findings, then repeat 2.2-2.3.
+Steps 2.2-2.3 dispatch a fresh specrune-check (findings go to review.md), then specrune-implement to fix open findings; repeat until green.
 Green: no new blocker/major, every old finding closed; then specrune task finish (Phase 3).
 Full text: specrune context --mode phase --step N.N
+Track these steps with the host's todo tool when it has one (todo_write / TodoWrite); replace the whole list at each dispatch and each completion so the UI shows live progress.
 [/workflow-state:in_progress]
 ```
 
@@ -180,10 +180,10 @@ Full text: specrune context --mode phase --step N.N
 [workflow-state:in_progress-inline]
 Phase 2 — Execute (inline mode). Active task: {task}
 Load specrune-before-dev; do steps 2.1-2.3 yourself in this session — no sub-agents.
-2.1 implement. 2.2 review fresh against check.jsonl; write review.md. 2.3 fix open
-findings yourself, then repeat 2.2-2.3. Inline reads spec files directly; lint and
-tests are the check pass. Green: no new blocker/major, every old finding closed;
+2.1 implement. 2.2 review fresh against check.jsonl; write review.md. 2.3 fix open findings
+yourself, then repeat 2.2-2.3. Green: no new blocker/major, every old finding closed;
 then: specrune task finish. Full text: specrune context --mode phase --step N.N
+Track these steps with the host's todo tool when it has one (todo_write / TodoWrite); replace the whole list at each dispatch and each completion so the UI shows live progress.
 [/workflow-state:in_progress-inline]
 ```
 
@@ -194,8 +194,8 @@ Phase 2 — Execute (implement inline). Active task: {task}
 Step 2.1 — load specrune-before-dev and implement in this session; keep implement.jsonl curated.
 Step 2.2 dispatch a fresh specrune-check; findings go to review.md.
 Step 2.3 fix open findings yourself, then repeat 2.2-2.3.
-Green: no new blocker/major, every old finding closed; then specrune task finish.
-Full text: specrune context --mode phase --step N.N
+Green: no new blocker/major, every old finding closed; then specrune task finish. Full text: specrune context --mode phase --step N.N
+Track these steps with the host's todo tool when it has one (todo_write / TodoWrite); replace the whole list at each dispatch and each completion so the UI shows live progress.
 [/workflow-state:in_progress-implement-inline]
 ```
 
@@ -206,8 +206,8 @@ Phase 2 — Execute (check inline). Active task: {task}
 Step 2.1 load specrune-before-dev, dispatch specrune-implement; add missing context to implement.jsonl.
 Step 2.2 — run a fresh check pass yourself against check.jsonl; write review.md.
 No specrune-check sub-agent. Step 2.3 dispatch specrune-implement to fix, then repeat 2.2-2.3.
-Green: no new blocker/major, every old finding closed; then: specrune task finish.
-Full text: specrune context --mode phase --step N.N
+Green: no new blocker/major, every old finding closed; then: specrune task finish. Full text: specrune context --mode phase --step N.N
+Track these steps with the host's todo tool when it has one (todo_write / TodoWrite); replace the whole list at each dispatch and each completion so the UI shows live progress.
 [/workflow-state:in_progress-check-inline]
 ```
 

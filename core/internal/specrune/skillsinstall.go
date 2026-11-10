@@ -1288,4 +1288,3 @@ func sameSkillsPath(a, b string) bool {
 	}
 	return aa == bb
 }
-
