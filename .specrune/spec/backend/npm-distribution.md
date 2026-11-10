@@ -20,8 +20,18 @@
   stage 会把它重写为 `^<tag>`。五个插件的安装器（如 `plugins/opencode/src/install.mjs`）
   只保留 adapter 差异（落点、模板、settings/hooks 合并），通用编排从
   `npm/cli/lib/installer-core.mjs` 导入；入口仍是 `specrune-<adapter> install`，
-  stage 不新增包、不改包数量与发布顺序。
+  stage 不新增包、不改包数量与发布顺序。adapter 契约中的 `defaultScope` 决定
+  裸跑 `install` / `status` / `uninstall` 的默认 scope：opencode / pi / claude /
+  codex 为 project，dsh 为 global；`-g` 等价 `--scope global` 且与 `--scope`
+  互斥，不带 scope 的 install 会沿用已安装的 project / global，其它命令优先
+  project、两处都装时报冲突。project 安装缺 `.specrune/workflow.md` 时，共享核心
+  先调用自带二进制执行 `specrune init --dir <项目根> [--developer <名字>]`，失败
+  则不写宿主文件；`--dry-run` 只打印计划，不 init、不写盘。
   旧版 `specrune` 缺少该文件时，安装器提示升级 `specrune`。
+  升级覆盖的判据是「安装器状态或项目 `.specrune/.template-hashes.json` 记录的
+  内容与磁盘一致」——旧版 init/update 管理过的宿主文件没有安装器状态，但项目
+  清单仍能证明用户没改过；两处都对不上则保留并列出，`--force` 覆盖前把原文件
+  备份为 `<文件名>.bak`。
   OpenCode / Pi 的安装器把平台包二进制**绝对路径注入**插件；DSH 把二进制复制进
   中立目录的 `bin/`；Claude 全局安装复制到 `<claude-root>/specrune/bin`（project
   模式不复制，hook 指向全局 CLI）；Codex 不复制，hook 指向全局 CLI（旧版复制进

@@ -235,11 +235,16 @@ init 只建平台无关的核心，不再识别平台旗标。需要宿主集成
   npm i -g specrune-dsh-host && specrune-dsh install
     （插件自带 CLI；npx 的临时目录会被清理，别用 npx 常驻）
 
+宿主安装器默认按 project 安装（dsh 仍 global），缺 .specrune/ 时会自动调用本命令，
+因此通常不需要先手动 init；单独运行 init 用于 core-only 项目、CI 或其它不经安装器
+的场景。
+
 两种安装模式（同一宿主二选一，避免每轮重复注入）：
-  global（默认）  技能落 ~/.agents/skills；项目里只有 .specrune/
-  project         技能落 <项目>/.agents/skills；插件与技能都在项目内
-    用 specrune-opencode install --scope project（适配器取 opencode / pi /
-    claude / codex / dsh）或 specrune skills install --scope project 切换。
+  project（插件安装器默认） 技能落 <项目>/.agents/skills；插件与技能都在项目内
+  global（用 -g；skills 子命令仍默认 global） 技能落 ~/.agents/skills；项目里只有 .specrune/
+    切换用 specrune-opencode install -g 切到 global，或用 install --scope project
+    切到 project（适配器取 opencode / pi / claude / codex / dsh）；技能也可用
+    specrune skills install --scope global|project 单独切换。
   插件安装能力：opencode / pi / claude 支持两种；codex 仅 project；dsh 仅 global。
   技能 scope 能力：除 dsh 只有 global（project 纠正为 global）外都支持两种，
   包括 codex（它的插件只能 project，但技能可全局共享）。

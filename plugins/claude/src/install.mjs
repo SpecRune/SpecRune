@@ -6,9 +6,9 @@
 // 旧 hook 路径识别。安装器放在插件包而不是 Go CLI 的原因见 README：
 // 宿主装配是插件的版本轴。
 //
-// 默认装全局：Claude Code 同时发现 `~/.claude/` 与 `<项目>/.claude/`，同一个
-// 适配两处都在会重复挂 hook、每轮注入两次。项目级安装只作为例外与回退路径
-// 保留（例如全局目录不可写，或想随仓库锁版本）。
+// 默认按项目安装：Claude Code 同时发现 `~/.claude/` 与 `<项目>/.claude/`，
+// 同一个适配两处都在会重复挂 hook、每轮注入两次。global 用 -g / --scope global，
+// 供全局目录不可写或想跨项目共用时显式选择。
 import { existsSync, readFileSync, readdirSync, rmSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -82,20 +82,22 @@ const PROJECT_STATE_REL = ".specrune/.state/plugins/claude.json";
 const USAGE = `specrune-claude — 把 SpecRune 的 Claude Code 适配装进宿主目录
 
 用法:
-  specrune-claude install   [--scope global|project] [--dir <路径>] [--dry-run] [--force]
-  specrune-claude uninstall [--scope global|project] [--dir <路径>] [--dry-run] [--force]
-  specrune-claude status    [--scope global|project] [--dir <路径>] [--json]
+  specrune-claude install   [-g | --scope global|project] [--dir <路径>] [--developer <名字>] [--dry-run] [--force]
+  specrune-claude uninstall [-g | --scope global|project] [--dir <路径>] [--dry-run] [--force]
+  specrune-claude status    [-g | --scope global|project] [--dir <路径>] [--json]
 
 选项:
-  --scope global|project  安装范围，默认 global
-                          global 写 ~/.claude/（--dir 可覆盖宿主根，便于测试）
-                          project 写 <项目根>/.claude/
-  --dir <路径>            global 下是宿主根；project 下是项目根（默认当前目录）
-  --dry-run               只打印计划，不写盘、不改状态文件
-  --force                 install 覆盖已修改的目标文件，并在检测到另一 scope 的安装时继续；
-                          uninstall 连改过的文件一起删
-  --json                  status 以机器可读 JSON 输出
-  -h, --help              显示本帮助
+  -g                       等价 --scope global；不能与 --scope 同时出现
+  --scope global|project   安装范围，默认 project
+                           project 写 <项目根>/.claude/
+                           global 写 ~/.claude/（--dir 可覆盖宿主根，便于测试）
+  --dir <路径>             global 下是宿主根；project 下是项目根（默认自动识别）
+  --developer <名字>       自动初始化 .specrune/ 时传给 specrune init
+  --dry-run                只打印计划，不写盘、不改状态文件、不自动 init
+  --force                  install 覆盖已修改的目标文件，并在检测到另一 scope 的安装时继续；
+                           uninstall 连改过的文件一起删
+  --json                   status 以机器可读 JSON 输出
+  -h, --help               显示本帮助
 
 settings.json 合并只动本工具的事件 hook 与 env 键：
   hooks.SessionStart      startup / clear / compact 各一条 <CLI 绝对路径> hook-claude
@@ -103,8 +105,10 @@ settings.json 合并只动本工具的事件 hook 与 env 键：
   env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR = "1"（用户已设则不覆盖）
 全局安装会把插件包自带的 specrune 二进制复制到 <宿主根>/specrune/bin/；project
 安装不复制（CLI 全局唯一），hook 指向解析到的全局 CLI，找不到时保留裸命令回退 PATH。
-技能由 'specrune skills install --adapter claude --scope <scope>' 统一落位；project
-模式要求目标目录已有 .specrune/（先运行 specrune init）。技能失败只告警，插件安装仍成功。
+技能由 'specrune skills install --adapter claude --scope <scope>' 统一落位。
+project 模式缺 .specrune/workflow.md 时先自动运行 specrune init --dir <项目根>；
+初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install 退出非 0 并给出
+重跑命令。
 
 退出码: 0 成功，1 运行失败，2 用法错误。
 `;
@@ -897,6 +901,7 @@ const adapter = {
   moduleUrl: import.meta.url,
   usage: USAGE,
   rootLabel: "宿主根",
+  defaultScope: "project",
   resolveTargets,
   templateFiles,
   detectOtherScope,

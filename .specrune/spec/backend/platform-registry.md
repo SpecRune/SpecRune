@@ -20,13 +20,18 @@
 
 插件的 `install` / `uninstall` / `status` 统一调用自带 CLI 的
 `specrune skills install|remove|status --adapter <adapter> --scope <实际 scope>`；
-技能正文与落点细节不归插件。project scope 前置要求目标目录已有 `.specrune/`；
-同一宿主的 global / project 互斥，重复安装默认拒绝并提示先卸载另一 scope。
+技能正文与落点细节不归插件。`specrune skills` 子命令在 project scope 仍要求目标
+目录已有 `.specrune/`；插件安装器在 project scope 缺 `.specrune/workflow.md` 时
+先调用自带二进制执行 `specrune init --dir <项目根> [--developer <名字>]`，失败则
+不写宿主文件。裸跑默认 scope 为 project（dsh 仍 global）；`-g` 等价
+`--scope global`，与 `--scope` 同时出现是用法错误。同一宿主的 global / project
+互斥，重复安装默认拒绝并提示先卸载另一 scope；不带 scope 时优先沿用已安装的
+project，其次沿用已安装的 global。
 
 五个插件的安装器（如 `plugins/opencode/src/install.mjs`）是 adapter 定义 +
 `createInstaller(adapter).main()` 的薄壳：通用编排只在 `npm/cli/lib/installer-core.mjs`
 维护，宿主差异（落点、模板、settings/hooks 合并、scope 能力）留在 adapter。入口命令
-仍是 `specrune-<adapter> install`，参数、输出、退出码与状态格式不变。共享核心随
+仍是 `specrune-<adapter> install`；默认 project、支持 `-g` 与 `--developer`，project 缺核心时自动 `specrune init`，技能安装失败时 install 退出非 0 但状态仍写入可重跑。共享核心随
 `specrune` 包发布，不新增 npm 包、不改 stage/publish 的包数与顺序；旧版 `specrune`
 缺少该文件时安装器提示升级。
 

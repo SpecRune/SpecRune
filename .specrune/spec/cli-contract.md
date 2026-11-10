@@ -186,7 +186,9 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 - 退出码沿用全局契约：`0` 成功、`1` 执行/环境错误、`2` 用法错误。
 - 清单是所有权记录：项目 `.specrune/.state/skills.json`，全局
   `~/.agents/skills/.specrune-managed.json`；只删/覆盖清单内且哈希匹配的文件，
-  用户改过的保留并告警，`--force` 才删/覆盖。
+  用户改过的保留并告警，`--force` 才删/覆盖。旧项目没有技能清单时，项目
+  `.specrune/.template-hashes.json` 里的同名条目是兼容基线；覆盖用户改动前
+  把原文件备份为 `<文件名>.bak`。
 - `migrate` 先写目标 scope、后删源清单内哈希匹配的文件；源清单与目标都为空时明确报
   「没有可迁移的受管技能」，不写盘；同方向重跑时目标已受管，按成功报告无需迁移。
   反向迁移与重跑收敛。

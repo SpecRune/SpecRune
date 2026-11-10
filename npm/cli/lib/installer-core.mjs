@@ -7,6 +7,8 @@
 //   name                  适配器短名（也用作 skills --adapter 的默认值）
 //   version               宿主安装器包版本，写进状态文件与输出
 //   protocol              后端钩子帧协议版本，写进状态文件
+//   defaultScope          默认安装 scope，缺省 project；只支持单 scope 的适配器
+//                         用 actualScope 纠正（codex → project，dsh → global）
 //   resolveTargets(opts, ctx)           → { scope?, projectRoot?, root, statePath, ... }
 //   templateFiles(binary, ctx)          → [{ rel, content, binary? }]（content 可为 Buffer）
 //   actualScope(requested)              → "global" | "project" | { scope, correctedFrom }
@@ -23,6 +25,7 @@
 //   statusPayload(targets, state, ctx, payload)  返回完整 status payload（控制字段顺序）
 //   statusFiles(targets, state, ctx)            覆盖状态文件条目的读盘/越界处理
 //   installPlanLines/installSummary/uninstallSummary/statusSummary  逐字控制输出
+//   installDoneHint                     安装成功后「下一步」提示（如重启宿主）
 //   skillsArgs(sub, targets, opts)      覆盖 skills 子命令参数（如 DSH --skills-dir）
 //   isBinaryRel(rel)                    状态里某个相对路径是否二进制（读盘按字节哈希）
 //   loadState(path)                     覆盖状态文件解析（如 DSH 的条目形状校验）
@@ -30,7 +33,7 @@
 //   moduleUrl                           适配器模块 URL，locateBundledBinary 的查找起点
 //   options                            额外 CLI 选项定义，如 [{ name: "--home", key: "home" }]
 //
-// 编排顺序与现有安装器一致：落盘文件 → 合并混合配置 → skills（fail-open）→
+// 编排顺序：落盘文件 → 合并混合配置 → skills（install 失败退非 0；uninstall 仅告警）→
 // 写状态 → installExtra（DSH 的 pnpm link 在状态写入之后）。
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -49,7 +52,7 @@ import {
   writeSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // 共享核心的 API 版本。适配器可声明 coreVersion；不匹配时直接报错，避免旧
@@ -282,17 +285,23 @@ function commandUsage(adapter) {
   return `${name} — SpecRune ${adapter.name} 安装器
 
 用法:
-  ${name} install   [--scope global|project] [--dir <路径>]${extra} [--dry-run] [--force]
-  ${name} uninstall [--scope global|project] [--dir <路径>]${extra} [--dry-run] [--force]
-  ${name} status    [--scope global|project] [--dir <路径>]${extra} [--json]
+  ${name} install   [-g | --scope global|project] [--dir <路径>] [--developer <名字>]${extra} [--dry-run] [--force]
+  ${name} uninstall [-g | --scope global|project] [--dir <路径>]${extra} [--dry-run] [--force]
+  ${name} status    [-g | --scope global|project] [--dir <路径>]${extra} [--json]
 
 选项:
-  --scope global|project  安装范围，默认 ${adapter.defaultScope || "global"}
-  --dir <路径>            项目根或宿主根（默认当前目录 / 宿主默认位置）
-  --dry-run               只打印计划，不写盘、不改状态文件
-  --force                 覆盖已修改的目标文件，并忽略另一 scope 的安装检测
+  -g                      等价 --scope global；不能与 --scope 同时出现
+  --scope global|project  安装范围，默认 ${adapter.defaultScope || "project"}
+  --dir <路径>            项目根或宿主根（project 默认自动识别项目根）
+  --developer <名字>      project 自动初始化 .specrune/ 时传给 specrune init
+  --dry-run               只打印计划，不写盘、不改状态文件、不自动 init
+  --force                 覆盖已修改的目标文件（覆盖前备份为 .bak），并忽略另一 scope 的安装检测
   --json                  status 以机器可读 JSON 输出
   -h, --help              显示本帮助
+
+project 安装缺 .specrune/workflow.md 时，安装器先运行 specrune init --dir <项目根>；
+初始化失败则不写宿主文件。不带 scope 时沿用已安装的 project，否则沿用已安装的
+global，两处都没有才按 project 新建。
 
 退出码: 0 成功，1 运行失败，2 用法错误。
 `;
@@ -306,8 +315,11 @@ function scopeError(adapter, value) {
 function parseArgs(adapter, argv) {
   const opts = {
     command: "",
-    scope: adapter.defaultScope || "global",
+    scope: adapter.defaultScope || "project",
+    scopeExplicit: false,
     dir: "",
+    dirExplicit: false,
+    developer: "",
     dryRun: false,
     force: false,
     json: false,
@@ -342,6 +354,8 @@ function parseArgs(adapter, argv) {
   }
   opts.command = command;
 
+  let sawShortGlobal = false;
+  let sawScopeFlag = false;
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
     if (arg === "--dry-run") {
@@ -352,8 +366,14 @@ function parseArgs(adapter, argv) {
       opts.json = true;
     } else if (arg === "-h" || arg === "--help") {
       opts.help = true;
-    } else if (arg === "--scope" || arg === "--dir") {
+    } else if (arg === "-g") {
+      if (sawScopeFlag) failUsage("-g 与 --scope 不能同时使用");
+      sawShortGlobal = true;
+      opts.scope = "global";
+      opts.scopeExplicit = true;
+    } else if (arg === "--scope" || arg === "--dir" || arg === "--developer") {
       if (arg === "--dir" && adapter.allowDir === false) failUsage(`未知参数：${arg}`);
+      if (arg === "--scope" && sawShortGlobal) failUsage("-g 与 --scope 不能同时使用");
       const value = rest[i + 1];
       if (value === undefined || value.startsWith("-")) {
         failUsage(`${arg} 需要一个值`);
@@ -363,21 +383,34 @@ function parseArgs(adapter, argv) {
         if (value !== "global" && value !== "project") {
           failUsage(scopeError(adapter, value));
         }
+        sawScopeFlag = true;
         opts.scope = value;
-      } else {
+        opts.scopeExplicit = true;
+      } else if (arg === "--dir") {
         opts.dir = value;
+        opts.dirExplicit = true;
+      } else {
+        opts.developer = value;
       }
     } else if (arg.startsWith("--scope=")) {
+      if (sawShortGlobal) failUsage("-g 与 --scope 不能同时使用");
       const value = arg.slice("--scope=".length);
       if (value !== "global" && value !== "project") {
         failUsage(scopeError(adapter, value));
       }
+      sawScopeFlag = true;
       opts.scope = value;
+      opts.scopeExplicit = true;
     } else if (arg.startsWith("--dir=")) {
       if (adapter.allowDir === false) failUsage(`未知参数：--dir`);
       const value = arg.slice("--dir=".length);
       if (value === "") failUsage("--dir 需要一个值");
       opts.dir = value;
+      opts.dirExplicit = true;
+    } else if (arg.startsWith("--developer=")) {
+      const value = arg.slice("--developer=".length);
+      if (value === "") failUsage("--developer 需要一个值");
+      opts.developer = value;
     } else if (extras.has(arg)) {
       const def = extras.get(arg);
       if (def.takesValue === false) {
@@ -449,8 +482,8 @@ function pruneStateDirs(targets) {
   }
 }
 
-// findProjectRoot 从 start 向上找到最近的 .specrune/ 目录。项目级安装必须由
-// 用户显式所在的项目决定，这里只用于互斥检测的「另一 scope」落点推断。
+// findProjectRoot 从 start 向上找到最近的 .specrune/ 目录。detectProjectRoot
+// 用它决定 project scope 的落点；互斥检测也会用它推断「另一 scope」的位置。
 export function findProjectRoot(start) {
   const origin = resolve(start);
   let dir = origin;
@@ -460,6 +493,250 @@ export function findProjectRoot(start) {
     if (parent === dir) return origin;
     dir = parent;
   }
+}
+
+function gitToplevel(start, ctx) {
+  let result;
+  try {
+    result = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd: start,
+      encoding: "utf8",
+      windowsHide: true,
+      env: ctx.env || process.env,
+    });
+  } catch {
+    return "";
+  }
+  if (!result || result.error || result.status !== 0) return "";
+  const text = String(result.stdout || "").trim();
+  if (!text) return "";
+  try {
+    return statSync(text).isDirectory() ? resolve(text) : "";
+  } catch {
+    return "";
+  }
+}
+
+// detectProjectRoot 决定 project scope 的落点，顺序固定：
+// 显式 --dir → 最近的 .specrune/ 祖先 → git worktree 根 → 起始目录。
+// 不使用 SPECRUNE_REPO，避免“在 A 执行、写到 B 项目”的隐式行为。
+export function detectProjectRoot(start, opts = {}, ctx = {}) {
+  if (opts.dirExplicit && opts.dir) return resolve(opts.dir);
+  const origin = resolve(start || process.cwd());
+  const found = findProjectRoot(origin);
+  if (existsSync(join(found, ".specrune"))) return found;
+  const gitRoot = gitToplevel(origin, ctx);
+  if (gitRoot) return gitRoot;
+  return origin;
+}
+
+function scopeSupported(adapter, scope) {
+  try {
+    return resolveActualScope(adapter, scope).scope === scope;
+  } catch {
+    return true;
+  }
+}
+
+function probeInstall(adapter, scope, probeOpts, ctx) {
+  if (!scopeSupported(adapter, scope)) {
+    return { scope, supported: false, installed: false, root: null, statePath: null };
+  }
+  const probeCtx = {
+    ...ctx,
+    command: "status",
+    dryRun: false,
+    state: null,
+    warnings: [],
+    warn() {},
+  };
+  let targets;
+  try {
+    targets = adapter.resolveTargets(
+      { ...probeOpts, command: "status", scope },
+      probeCtx,
+    );
+  } catch {
+    return { scope, supported: true, installed: false, root: null, statePath: null };
+  }
+  if (!targets || !targets.root || !targets.statePath) {
+    return { scope, supported: true, installed: false, root: null, statePath: null };
+  }
+  return {
+    scope,
+    supported: true,
+    installed: existsSync(targets.statePath),
+    root: targets.root,
+    statePath: targets.statePath,
+    dir: probeOpts.dir || "",
+  };
+}
+
+// global 落点探测：--dir 在 global 下是宿主根覆盖（测试与隔离安装都靠它），
+// 没有显式 --dir 时用适配器的默认全局位置。两者都查，避免“装了 global 但
+// 因为当前目录没有状态文件而误判成全新 project 安装”。
+function probeGlobalInstall(adapter, opts, ctx) {
+  const candidates = [];
+  if (opts.dirExplicit && opts.dir && adapter.allowDir !== false) {
+    candidates.push(resolve(opts.dir));
+  }
+  candidates.push("");
+  const seen = new Set();
+  for (const dir of candidates) {
+    const key = dir === "" ? "<default>" : dir;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const result = probeInstall(adapter, "global", { ...opts, dir, dirExplicit: dir !== "" }, ctx);
+    if (result.installed) return result;
+    if (dir === "" && result.supported) return result;
+  }
+  return { scope: "global", supported: scopeSupported(adapter, "global"), installed: false, root: null };
+}
+
+// resolveAutoMode 只在用户没给 -g / --scope 时运行：
+//   install: project 已装 → project；否则 global 已装 → global；否则 project。
+//   status/uninstall: 两处都装 → 冲突；否则优先 project，其次 global。
+function resolveAutoMode(adapter, opts, ctx, command) {
+  const projectRoot = detectProjectRoot(ctx.cwd || process.cwd(), opts, ctx);
+  const project = probeInstall(
+    adapter,
+    "project",
+    { ...opts, dir: projectRoot, dirExplicit: true },
+    ctx,
+  );
+  const global = probeGlobalInstall(adapter, opts, ctx);
+  const preferred = adapter.defaultScope || "project";
+  const fallback = scopeSupported(adapter, preferred)
+    ? preferred
+    : project.supported
+      ? "project"
+      : "global";
+
+  if (command === "install") {
+    if (project.installed) return { scope: "project", projectRoot, inherited: "" };
+    if (global.installed) return { scope: "global", projectRoot, inherited: "global", global };
+    return { scope: fallback, projectRoot, inherited: "" };
+  }
+  if (project.installed && global.installed) {
+    return { conflict: true, project, global, projectRoot };
+  }
+  if (project.installed) return { scope: "project", projectRoot, inherited: "" };
+  if (global.installed) return { scope: "global", projectRoot, inherited: "global", global };
+  return { scope: fallback, projectRoot, inherited: "" };
+}
+
+function autoConflictError(adapter, mode) {
+  const name = commandName(adapter);
+  const globalDir =
+    adapter.allowDir === false || !mode.global.root ? "" : ` --dir ${shellArg(mode.global.root)}`;
+  return (
+    `${name}: 检测到 project 与 global 两处都有安装，本次不会自动删除任何一处。\n` +
+    `请先清理其中一处后重试：\n` +
+    `  ${name} uninstall --scope project --dir ${shellArg(mode.projectRoot)}\n` +
+    `  ${name} uninstall --scope global${globalDir}\n` +
+    `或显式指定 --scope global|project。\n`
+  );
+}
+
+function findCommandOnPath(name, ctx) {
+  const env = ctx.env || process.env;
+  const pathEnv = env.PATH || "";
+  const exts =
+    (ctx.platform || process.platform) === "win32"
+      ? (env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
+      : [""];
+  for (const dir of pathEnv.split(delimiter)) {
+    if (!dir) continue;
+    for (const ext of exts) {
+      const candidate = join(dir, name + ext);
+      if (!existsSync(candidate)) continue;
+      try {
+        if (!statSync(candidate).isDirectory()) return candidate;
+      } catch {
+        /* 权限/竞态，继续找 */
+      }
+    }
+  }
+  return "";
+}
+
+function initBinary(ctx) {
+  const fromLocate = ctx.locateBinary();
+  if (fromLocate) return fromLocate;
+  const fromEnv = String((ctx.env || process.env).SPECRUNE_BIN || "").trim();
+  if (fromEnv) return fromEnv;
+  return findCommandOnPath("specrune", ctx) || "specrune";
+}
+
+function runInitCli(ctx, command, args) {
+  if (typeof ctx.spawnInit === "function") return ctx.spawnInit(command, args);
+  const options = { stdio: "inherit", windowsHide: true, env: ctx.env };
+  if ((ctx.platform || process.platform) === "win32" && /\.(cmd|bat)$/i.test(command)) {
+    const line = [command, ...args].map(quoteCmdArg).join(" ");
+    return spawnSync(ctx.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], {
+      ...options,
+      windowsVerbatimArguments: true,
+    });
+  }
+  return spawnSync(command, args, options);
+}
+
+function initHint(root, developer) {
+  const developerFlag = developer ? `--developer ${shellArg(developer)}` : "--developer <名字>";
+  return (
+    `可先手动运行 specrune init --dir ${shellArg(root)} ${developerFlag}，` +
+    `或给安装器加 ${developerFlag} 后重试`
+  );
+}
+
+// ensureProjectCore 在写任何宿主文件之前补齐 .specrune/：
+//   workflow.md 存在 → 跳过；--dry-run → 只打印计划；否则调用自带 CLI 的 init。
+// init 是唯一实现开发者身份解析的地方，安装器只透传 --developer。
+function ensureProjectCore(root, opts, ctx) {
+  const specruneDir = join(root, ".specrune");
+  if (existsSync(join(specruneDir, "workflow.md"))) {
+    return { ok: true, needed: false, root };
+  }
+  const developer = opts.developer || "";
+  const args = ["init", "--dir", root];
+  if (developer) args.push("--developer", developer);
+
+  if (opts.dryRun) {
+    ctx.stdout.write(`[dry-run] 初始化项目核心: ${specruneDir}（${rerunCommand(args)}）\n`);
+    return { ok: true, needed: true, planned: true, root, args };
+  }
+
+  const command = initBinary(ctx);
+  let result;
+  try {
+    result = runInitCli(ctx, command, args);
+  } catch (err) {
+    return {
+      ok: false,
+      needed: true,
+      root,
+      error: `自动初始化项目失败（${err.message}）；${initHint(root, developer)}；本次未写入任何宿主文件。`,
+    };
+  }
+  if (result && result.error) {
+    return {
+      ok: false,
+      needed: true,
+      root,
+      error: `自动初始化项目失败（${result.error.message}）；${initHint(root, developer)}；本次未写入任何宿主文件。`,
+    };
+  }
+  if (!result || result.status !== 0) {
+    const code = result && typeof result.status === "number" ? `，退出码 ${result.status}` : "";
+    return {
+      ok: false,
+      needed: true,
+      root,
+      error: `自动初始化项目失败（${command}${code}）；${initHint(root, developer)}；本次未写入任何宿主文件。`,
+    };
+  }
+  ctx.stdout.write(`已初始化项目核心: ${specruneDir}\n`);
+  return { ok: true, needed: true, root, args };
 }
 
 function defaultRequireProject(targets) {
@@ -473,7 +750,7 @@ function defaultRequireProject(targets) {
   } catch {
     /* 缺目录 */
   }
-  return `项目未初始化：${dir} 不存在。请先运行 \`specrune init\`，本次未写入任何文件。`;
+  return `项目未初始化：${dir} 不存在。自动初始化未创建该目录，请手动运行 \`specrune init\`，本次未写入任何文件。`;
 }
 
 function defaultDetectOtherScope(targets) {
@@ -572,7 +849,22 @@ function runSkillsCli(ctx, bundledBinary, args) {
   return spawnSync(command, args, options);
 }
 
-// runSkills 执行 install / remove。技能失败不回滚插件安装，只给出告警与重跑命令。
+function listLength(value) {
+  return Array.isArray(value) ? value.length : 0;
+}
+
+function skillsCounts(parsed) {
+  return {
+    created: listLength(parsed.created),
+    updated: listLength(parsed.updated),
+    skipped: listLength(parsed.skipped),
+    kept: listLength(parsed.kept),
+    removed: listLength(parsed.removed),
+  };
+}
+
+// runSkills 执行 install / remove。技能失败不回滚已写入的插件文件，但返回
+// ok=false：install 据此以非 0 退出，避免“插件装好、技能没装”被当成成功。
 function runSkills(ctx, sub, targets, bundledBinary, opts) {
   const adapter = ctx.adapter;
   const args = skillsArgs(adapter, sub, targets, opts);
@@ -582,25 +874,31 @@ function runSkills(ctx, sub, targets, bundledBinary, opts) {
     result = runSkillsCli(ctx, bundledBinary, args);
   } catch (err) {
     return {
+      ok: false,
       record: null,
-      warnings: [`技能${label}失败（${err.message}）；插件不受影响。重跑: ${rerunCommand(args)}`],
+      counts: null,
+      warnings: [`技能${label}失败（${err.message}）；重跑: ${rerunCommand(args)}`],
     };
   }
   if (result.error) {
     return {
+      ok: false,
       record: null,
+      counts: null,
       warnings: [
-        `技能${label}失败（${result.error.message}）；插件不受影响。重跑: ${rerunCommand(args)}`,
+        `技能${label}失败（${result.error.message}）；重跑: ${rerunCommand(args)}`,
       ],
     };
   }
   if (result.status !== 0) {
     const detail = String(result.stderr || result.stdout || "").trim();
     return {
+      ok: false,
       record: null,
+      counts: null,
       warnings: [
         `技能${label}失败（退出码 ${result.status}${detail ? `：${detail}` : ""}）；` +
-          `插件不受影响。重跑: ${rerunCommand(args)}`,
+          `重跑: ${rerunCommand(args)}`,
       ],
     };
   }
@@ -609,14 +907,18 @@ function runSkills(ctx, sub, targets, bundledBinary, opts) {
     parsed = JSON.parse(String(result.stdout || ""));
   } catch (err) {
     return {
+      ok: false,
       record: null,
+      counts: null,
       warnings: [
-        `技能${label}返回的 JSON 解析失败（${err.message}）；插件不受影响。重跑: ${rerunCommand(args)}`,
+        `技能${label}返回的 JSON 解析失败（${err.message}）；重跑: ${rerunCommand(args)}`,
       ],
     };
   }
   return {
+    ok: true,
     record: skillsRecord(adapter, parsed, targets),
+    counts: skillsCounts(parsed),
     warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
   };
 }
@@ -674,13 +976,67 @@ function isBinaryRel(adapter, rel) {
   return typeof adapter.isBinaryRel === "function" ? Boolean(adapter.isBinaryRel(rel)) : false;
 }
 
-function reconcileFiles(adapter, targets, templates, state, opts) {
+// loadLegacyTemplateHashes 读取项目根的 .specrune/.template-hashes.json。
+//
+// v0.9 之前宿主文件由 init/update 直接管理，所有权记在这份清单里；插件安装器
+// 自己的状态文件是后来才有的。没有自家状态时，这份清单是「这是旧版模板、
+// 用户没改过」的唯一证据。没有它，升级会把每个模板内容变过的旧文件都判成
+// 用户改动，逼用户对整个宿主目录用 --force——覆盖的却是用户没碰过的文件。
+function loadLegacyTemplateHashes(targets) {
+  if (targets.scope !== "project" || !targets.projectRoot) return new Map();
+  const path = join(targets.projectRoot, ".specrune", ".template-hashes.json");
+  const raw = readIfExists(path);
+  if (raw === null) return new Map();
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return new Map();
+  }
+  // schema v2 是当前契约；其它版本宁可当作没有基线，也不能误认所有权。
+  if (!parsed || typeof parsed !== "object" || Number(parsed.__version) !== 2) {
+    return new Map();
+  }
+  const hashes = parsed.hashes;
+  if (!hashes || typeof hashes !== "object" || Array.isArray(hashes)) {
+    return new Map();
+  }
+  const out = new Map();
+  for (const [rel, hash] of Object.entries(hashes)) {
+    if (typeof hash === "string" && hash !== "") {
+      out.set(String(rel).replace(/\\/g, "/"), hash);
+    }
+  }
+  return out;
+}
+
+// 安装器状态里的路径相对宿主根（如 .opencode/），旧版清单的键相对项目根
+// （如 .opencode/plugins/specrune.ts）；比较前先补上宿主根前缀。
+function legacyTemplateKey(targets, rel) {
+  if (!targets.projectRoot) return rel;
+  const rootRel = relative(targets.projectRoot, targets.root).split(sep).join("/");
+  return rootRel ? `${rootRel}/${rel}` : rel;
+}
+
+// backupPathFor 为即将被 --force 覆盖的文件找一个不冲突的 .bak 路径。
+// 就地备份而不是另建目录：用户要拿自己的改动和新模板对照时，文件就在旁边。
+function backupPathFor(path) {
+  let candidate = `${path}.bak`;
+  for (let i = 1; existsSync(candidate); i += 1) {
+    candidate = `${path}.bak.${i}`;
+  }
+  return candidate;
+}
+
+function reconcileFiles(adapter, targets, templates, state, opts, legacyHashes = new Map()) {
   const owned = new Map((state?.files ?? []).map((f) => [f.path, f.sha256]));
   const nextFiles = [];
   const created = [];
   const updated = [];
   const unchanged = [];
   const skipped = [];
+  const forced = [];
+  const backups = new Map();
   const templateRels = new Set(templates.map((f) => f.rel));
   const warnings = [];
 
@@ -708,9 +1064,21 @@ function reconcileFiles(adapter, targets, templates, state, opts) {
     }
 
     // 状态里记录的哈希与磁盘一致，说明这是我们上一版写的、用户没动过：
-    // 升级直接覆盖。哈希对不上则是用户改过，默认保留（--force 才覆盖）。
-    const oursUnmodified = owned.get(file.rel) === current;
+    // 升级直接覆盖。没有自家状态时，旧版 init/update 留在项目清单里的哈希
+    // 提供同一份基线。两处都对不上才是用户改过，默认保留（--force 才覆盖）。
+    const basis = owned.has(file.rel)
+      ? owned.get(file.rel)
+      : legacyHashes.get(legacyTemplateKey(targets, file.rel));
+    const oursUnmodified = basis !== undefined && basis === current;
     if (oursUnmodified || opts.force) {
+      if (opts.force && !oursUnmodified) {
+        forced.push(file.rel);
+        if (!opts.dryRun) {
+          const backup = backupPathFor(abs);
+          atomicWriteFile(backup, existing);
+          backups.set(file.rel, backup);
+        }
+      }
       if (!opts.dryRun) atomicWriteFile(abs, file.content);
       updated.push(file.rel);
       nextFiles.push({ path: file.rel, sha256: wanted });
@@ -718,7 +1086,6 @@ function reconcileFiles(adapter, targets, templates, state, opts) {
     }
 
     skipped.push(file.rel);
-    warnings.push(`${file.rel}: 已存在且内容与当前模板不同，保留原文件（--force 才覆盖）。`);
   }
 
   // 状态里登记过、但当前模板已不再产出的文件：只删「我们写的且没被改过」的，
@@ -737,7 +1104,7 @@ function reconcileFiles(adapter, targets, templates, state, opts) {
     warnings.push(`${entry.path}: 旧版本文件已被修改，保留原文件（--force 才删除）。`);
   }
 
-  return { nextFiles, created, updated, unchanged, skipped, stale, warnings };
+  return { nextFiles, created, updated, unchanged, skipped, forced, backups, stale, warnings };
 }
 
 function makeContext(adapter, overrides, opts) {
@@ -776,11 +1143,74 @@ function makeContext(adapter, overrides, opts) {
         : locateBundledBinary({ anchor: adapter.moduleUrl }),
   };
   if (typeof overrides.spawnSkills === "function") ctx.spawnSkills = overrides.spawnSkills;
+  if (typeof overrides.spawnInit === "function") ctx.spawnInit = overrides.spawnInit;
   return ctx;
+}
+
+// applyProjectDir 把自动识别出的项目根写回 opts，后续 adapter.resolveTargets
+// 与 skills --dir 都用同一个落点。
+function applyProjectDir(opts, scope, mode, ctx) {
+  if (scope !== "project") return opts;
+  if (opts.dirExplicit && opts.dir) return { ...opts, dir: resolve(opts.dir) };
+  const root = mode?.projectRoot || detectProjectRoot(ctx.cwd || process.cwd(), opts, ctx);
+  return { ...opts, dir: root };
+}
+
+// 自动识别到 global 时，--dir 只有在它就是命中的全局根时才保留；否则它多半
+// 是用户给的项目路径，不能被当成 global 宿主根覆盖。
+function applyAutoDir(opts, scope, mode) {
+  if (!mode || mode.inherited !== "global" || scope !== "global") return opts;
+  const matched = mode.global?.dir || "";
+  return { ...opts, dir: matched, dirExplicit: matched !== "" };
+}
+
+function rerunInstallCommand(adapter, targets, opts) {
+  const parts = [commandName(adapter), "install", "--scope", targets.scope];
+  if (targets.scope === "project" && targets.projectRoot) {
+    parts.push("--dir", targets.projectRoot);
+  } else if (opts.dirExplicit && opts.dir) {
+    parts.push("--dir", opts.dir);
+  }
+  for (const def of adapterOptions(adapter)) {
+    const value = opts[def.key];
+    if (def.takesValue === false) {
+      if (value) parts.push(def.name);
+    } else if (value !== undefined && value !== null && value !== "") {
+      parts.push(def.name, String(value));
+    }
+  }
+  if (opts.developer) parts.push("--developer", opts.developer);
+  return parts.map(shellArg).join(" ");
 }
 
 function printWarnings(ctx) {
   for (const warning of ctx.warnings) ctx.stderr.write(`! ${warning}\n`);
+}
+
+// printModifiedFiles 把「哪些文件因为与新版模板不同被跳过 / 被 --force 覆盖」
+// 放在安装结果附近。只留在 warnings 里时，用户看到的是散落的路径，
+// 既不知道能不能继续用，也不知道 --force 会动哪些文件。
+function printModifiedFiles(ctx, targets, stats) {
+  if (stats.forced.length > 0) {
+    ctx.stdout.write(`\n按 --force 覆盖了 ${stats.forced.length} 个原有文件，原内容已备份：\n`);
+    for (const rel of stats.forced) {
+      const backup = stats.backups.get(rel);
+      const shown = backup
+        ? relative(targets.root, backup).split(sep).join("/")
+        : `${rel}.bak`;
+      ctx.stdout.write(`  - ${rel}（备份 ${shown}）\n`);
+    }
+  }
+  if (stats.skipped.length > 0) {
+    ctx.stdout.write(
+      `\n${stats.skipped.length} 个文件未更新` +
+        "（与新版模板不同，可能是你的修改或旧版安装遗留）：\n",
+    );
+    for (const rel of stats.skipped) ctx.stdout.write(`  - ${rel}\n`);
+    ctx.stdout.write(
+      "如果你没改过这些文件（常见于旧版升级），可以直接加 --force 更新；覆盖前会备份原文件。\n",
+    );
+  }
 }
 
 function defaultMissingBinaryWarning(adapter) {
@@ -807,22 +1237,28 @@ function defaultScopeCorrectionWarning(adapter, actual) {
   return `已按 ${actual.scope} 安装（${adapter.name} 不支持 ${actual.correctedFrom} scope）`;
 }
 
+function scopeLabel(scope) {
+  return scope === "project" ? "项目级" : "全局";
+}
+
 function defaultInstallPlan(adapter, result) {
   const { targets, bundledBinary, skills, stats } = result;
   const lines = [];
   lines.push(`[dry-run] specrune 二进制: ${bundledBinary || "（未找到，运行时回退 PATH）"}`);
   if (skills) lines.push(`[dry-run] 技能: ${skills.scope} ${skills.sharedRoot}`);
+  const forced = new Set(stats.forced);
   for (const rel of stats.created) {
-    lines.push(`[dry-run] 写入 ${join(targets.root, ...rel.split("/"))}`);
+    lines.push(`[dry-run] 新增 ${join(targets.root, ...rel.split("/"))}`);
   }
   for (const rel of stats.updated) {
-    lines.push(`[dry-run] 更新 ${join(targets.root, ...rel.split("/"))}`);
+    const abs = join(targets.root, ...rel.split("/"));
+    lines.push(`[dry-run] ${forced.has(rel) ? "覆盖（已有内容）" : "更新"} ${abs}`);
   }
   for (const rel of stats.unchanged) {
     lines.push(`[dry-run] 未变 ${join(targets.root, ...rel.split("/"))}`);
   }
   for (const rel of stats.skipped) {
-    lines.push(`[dry-run] 保留 ${join(targets.root, ...rel.split("/"))}`);
+    lines.push(`[dry-run] 保留（与新版不同） ${join(targets.root, ...rel.split("/"))}`);
   }
   for (const rel of stats.stale) {
     lines.push(`[dry-run] 删除 ${join(targets.root, ...rel.split("/"))}`);
@@ -831,18 +1267,51 @@ function defaultInstallPlan(adapter, result) {
   return lines.join("\n") + "\n";
 }
 
+// defaultInstallSummary 先回答「装好了没有」，再给计数和下一步。
+// 路径与状态文件属于排障细节，留在 specrune-<host> status 里，不占安装结果。
 function defaultInstallSummary(adapter, result) {
-  const { targets, bundledBinary, skills, stats, opts } = result;
+  const { targets, skills, stats, skill, opts } = result;
   const prefix = opts.dryRun ? "[dry-run] " : "";
-  const stale = stats.stale.length > 0 ? ` / 清理 ${stats.stale.length}` : "";
-  return (
-    `${prefix}${displayName(adapter)} ${adapter.version}（scope=${targets.scope}）\n` +
-    `  ${rootLabel(adapter)}: ${targets.root}\n` +
-    `  状态文件: ${targets.statePath}\n` +
-    `  二进制: ${bundledBinary || "（未找到，运行时回退 PATH）"}\n` +
-    `  技能: ${skills ? `${skills.scope} ${skills.sharedRoot}` : "未安装（CLI 不可用或失败）"}\n` +
-    `  新增 ${stats.created.length} / 更新 ${stats.updated.length} / 未变 ${stats.unchanged.length} / 保留 ${stats.skipped.length}${stale}\n`
+  const skillKept = skill?.counts?.kept ?? 0;
+  const kept = stats.skipped.length + skillKept;
+  const changed =
+    stats.created.length +
+    stats.updated.length +
+    (skill?.counts?.created ?? 0) +
+    (skill?.counts?.updated ?? 0);
+  const headline =
+    kept > 0 ? `已完成，${kept} 个文件未更新` : changed > 0 ? "已完成" : "已是最新";
+  const title = opts.dryRun
+    ? `${prefix}${displayName(adapter)} ${adapter.version} · 安装计划`
+    : `${prefix}${displayName(adapter)} ${adapter.version} · ${scopeLabel(targets.scope)}安装 ${headline}`;
+  const lines = [title, `  安装位置: ${targets.root}`];
+  if (skills) lines.push(`  技能位置: ${skills.sharedRoot}`);
+
+  const parts = [];
+  if (stats.created.length) parts.push(`新增 ${stats.created.length}`);
+  if (stats.updated.length) parts.push(`更新 ${stats.updated.length}`);
+  if (stats.unchanged.length) parts.push(`未变 ${stats.unchanged.length}`);
+  if (stats.skipped.length) parts.push(`未更新 ${stats.skipped.length}`);
+  if (stats.stale.length) parts.push(`清理 ${stats.stale.length}`);
+  lines.push(`  文件: ${parts.length > 0 ? parts.join(" / ") : "无变化"}`);
+
+  if (!skill || !skill.ok) {
+    lines.push("  技能: 未安装");
+  } else if (skill.counts) {
+    const skillParts = [];
+    if (skill.counts.created) skillParts.push(`新增 ${skill.counts.created}`);
+    if (skill.counts.updated) skillParts.push(`更新 ${skill.counts.updated}`);
+    if (skill.counts.kept) skillParts.push(`未更新 ${skill.counts.kept}`);
+    lines.push(`  技能: ${skillParts.length > 0 ? skillParts.join(" / ") : "已是最新"}`);
+  }
+  lines.push(
+    `  下一步: ${
+      opts.dryRun
+        ? "确认无误后去掉 --dry-run 执行。"
+        : adapter.installDoneHint || "重启宿主后生效。"
+    }`,
   );
+  return `${lines.join("\n")}\n`;
 }
 
 function defaultUninstallSummary(adapter, result) {
@@ -938,9 +1407,22 @@ export function createInstaller(adapter, overrides = {}) {
 
   function install(opts) {
     const ctx = makeContext(adapter, overrides, opts);
+    const mode = opts.scopeExplicit ? null : resolveAutoMode(adapter, opts, ctx, "install");
+    opts = { ...opts, scope: mode ? mode.scope : opts.scope };
+
     const actual = resolveActualScope(adapter, opts.scope);
     opts = { ...opts, scope: actual.scope };
     ctx.dryRun = Boolean(opts.dryRun);
+    opts = applyProjectDir(opts, actual.scope, mode, ctx);
+    opts = applyAutoDir(opts, actual.scope, mode);
+
+    if (mode && mode.inherited === "global") {
+      ctx.stdout.write(
+        `${commandName(adapter)}: 检测到已有 global 安装，本次沿用 global，` +
+          `不写项目宿主文件与项目技能。\n` +
+          `  要改为项目级安装：先 ${commandName(adapter)} uninstall -g，再 ${commandName(adapter)} install。\n`,
+      );
+    }
 
     const targets = adapter.resolveTargets(opts, ctx);
     if (!targets || typeof targets !== "object" || !targets.root || !targets.statePath) {
@@ -956,14 +1438,9 @@ export function createInstaller(adapter, overrides = {}) {
       );
     }
 
-    const initError = (
-      typeof adapter.requireProject === "function" ? adapter.requireProject : defaultRequireProject
-    )(targets, ctx);
-    if (initError) {
-      ctx.stderr.write(`${commandName(adapter)}: ${initError}\n`);
-      return 1;
-    }
-
+    // 互斥检测必须先于自动 init：显式 --scope project 且 global 已装时，
+    // 不能留下“项目被 init 了但安装失败”的副作用。allowDir=false 的适配器
+    // （dsh）不支持 project，另一 scope 的探测本来就不会命中，不受顺序影响。
     const other = (
       typeof adapter.detectOtherScope === "function" ? adapter.detectOtherScope : defaultDetectOtherScope
     )(targets, ctx) || defaultDetectOtherScope(targets);
@@ -977,6 +1454,34 @@ export function createInstaller(adapter, overrides = {}) {
           ? message
           : defaultOtherScopeError(adapter, other),
       );
+      return 1;
+    }
+
+    // project 安装先补齐 .specrune/；global 自动识别分支也在当前项目补 core，
+    // 但不写 project 宿主文件、不重复装技能。
+    let coreInit = null;
+    if (targets.scope === "project" && targets.projectRoot) {
+      coreInit = ensureProjectCore(targets.projectRoot, opts, ctx);
+    } else if (mode && mode.inherited === "global" && scopeSupported(adapter, "project")) {
+      // --dir 命中 global 时它是宿主根，不是项目根；此时按 cwd 识别当前项目。
+      // 只支持 global 的适配器（dsh）没有项目级安装，不补 .specrune/。
+      const coreRoot = mode.global?.dir
+        ? detectProjectRoot(ctx.cwd || process.cwd(), { ...opts, dirExplicit: false }, ctx)
+        : mode.projectRoot;
+      coreInit = ensureProjectCore(coreRoot, opts, ctx);
+    }
+    if (coreInit && !coreInit.ok) {
+      ctx.stderr.write(`${commandName(adapter)}: ${coreInit.error}\n`);
+      return 1;
+    }
+
+    let initError = (
+      typeof adapter.requireProject === "function" ? adapter.requireProject : defaultRequireProject
+    )(targets, ctx);
+    // dry-run 不 init 也不写盘：缺 .specrune 只代表“计划会初始化”，不是失败。
+    if (initError && opts.dryRun && coreInit && coreInit.needed) initError = null;
+    if (initError) {
+      ctx.stderr.write(`${commandName(adapter)}: ${initError}\n`);
       return 1;
     }
 
@@ -1008,7 +1513,14 @@ export function createInstaller(adapter, overrides = {}) {
       );
     }
 
-    const stats = reconcileFiles(adapter, targets, templates, state, opts);
+    const stats = reconcileFiles(
+      adapter,
+      targets,
+      templates,
+      state,
+      opts,
+      loadLegacyTemplateHashes(targets),
+    );
     ctx.warnings.push(...stats.warnings);
 
     const merge =
@@ -1083,15 +1595,31 @@ export function createInstaller(adapter, overrides = {}) {
         : null;
     if (typeof summary !== "string") summary = defaultInstallSummary(adapter, result);
     if (summary !== "") ctx.stdout.write(summary);
+    if (!opts.dryRun) printModifiedFiles(ctx, targets, stats);
     printWarnings(ctx);
+    // 状态文件已写入：重跑时宿主文件仍被视为本安装器产物，不会误判为用户改动。
+    if (!opts.dryRun && !skill.ok) {
+      ctx.stderr.write(
+        `安装未完成：技能未安装。重跑：${rerunInstallCommand(adapter, targets, opts)}\n`,
+      );
+      if (exitCode === 0) exitCode = 1;
+    }
     return exitCode;
   }
 
   function uninstall(opts) {
     const ctx = makeContext(adapter, overrides, opts);
+    const mode = opts.scopeExplicit ? null : resolveAutoMode(adapter, opts, ctx, "uninstall");
+    if (mode && mode.conflict) {
+      ctx.stderr.write(autoConflictError(adapter, mode));
+      return 1;
+    }
+    opts = { ...opts, scope: mode ? mode.scope : opts.scope };
     const actual = resolveActualScope(adapter, opts.scope);
     opts = { ...opts, scope: actual.scope };
     ctx.dryRun = Boolean(opts.dryRun);
+    opts = applyProjectDir(opts, actual.scope, mode, ctx);
+    opts = applyAutoDir(opts, actual.scope, mode);
 
     const targets = adapter.resolveTargets(opts, ctx);
     if (!targets || typeof targets !== "object" || !targets.root || !targets.statePath) {
@@ -1120,6 +1648,7 @@ export function createInstaller(adapter, overrides = {}) {
     ctx.warnings.push(...skill.warnings);
 
     const templateHashes = new Map(templates.map((f) => [f.rel, hashContent(f.content)]));
+    const legacyHashes = loadLegacyTemplateHashes(targets);
     const known = state?.files ?? templates.map((f) => ({ path: f.rel, sha256: null }));
     const removed = [];
     const kept = [];
@@ -1147,7 +1676,9 @@ export function createInstaller(adapter, overrides = {}) {
       const safe =
         opts.force ||
         current === entry.sha256 ||
-        (entry.sha256 === null && current === templateHashes.get(entry.path));
+        (entry.sha256 === null && current === templateHashes.get(entry.path)) ||
+        // 旧版 init/update 管理的文件：项目清单能证明它没被用户改过。
+        current === legacyHashes.get(legacyTemplateKey(targets, entry.path));
       if (safe) {
         if (!opts.dryRun) unlinkSync(abs);
         removed.push(entry.path);
@@ -1213,9 +1744,17 @@ export function createInstaller(adapter, overrides = {}) {
 
   function status(opts) {
     const ctx = makeContext(adapter, overrides, opts);
+    const mode = opts.scopeExplicit ? null : resolveAutoMode(adapter, opts, ctx, "status");
+    if (mode && mode.conflict) {
+      ctx.stderr.write(autoConflictError(adapter, mode));
+      return 1;
+    }
+    opts = { ...opts, scope: mode ? mode.scope : opts.scope };
     const actual = resolveActualScope(adapter, opts.scope);
     opts = { ...opts, scope: actual.scope };
     ctx.dryRun = false;
+    opts = applyProjectDir(opts, actual.scope, mode, ctx);
+    opts = applyAutoDir(opts, actual.scope, mode);
 
     const targets = adapter.resolveTargets(opts, ctx);
     if (!targets || typeof targets !== "object" || !targets.root || !targets.statePath) {

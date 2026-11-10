@@ -304,7 +304,8 @@ function defaultExec(args) {
 
 function isPublished(item, exec) {
   const spec = `${item.name}@${item.version}`;
-  const result = exec(["view", spec, "version", "--json"]);
+  // prefer-online：刚发布完本地缓存可能还是旧 packument，会误判 404。
+  const result = exec(["view", spec, "version", "--json", "--prefer-online"]);
 
   if (result.status !== 0) {
     const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
@@ -334,8 +335,42 @@ function isPublished(item, exec) {
   return versions.includes(item.version);
 }
 
+// npm CLI 退出码 0 只代表上传请求被接受。registry 可能异步处理（HTTP 202），
+// 也可能因 registry 的幽灵 staged bug 把版本卡住：版本永远不出现，重发得到
+// 409 Cannot publish over previously staged version（npm/cli#9889）。
+// 发布后回查 registry，把这类失败暴露在本机，而不是让坏版本留在线上。
+// registry 异步处理官方只说 “may take a few minutes”，2026-11 实测单个包可达 10 分钟，
+// 按 15 分钟留余量；等待期间不重发，避免撞上同版本的 staged 冲突。
+const VISIBILITY_ATTEMPTS = 60;
+const VISIBILITY_INTERVAL_MS = 15000;
+
+function sleepSync(ms) {
+  if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function waitUntilVisible(item, exec, verify) {
+  const attempts = verify.attempts ?? VISIBILITY_ATTEMPTS;
+  const intervalMs = verify.intervalMs ?? VISIBILITY_INTERVAL_MS;
+  const sleep = verify.sleep ?? sleepSync;
+  for (let i = 0; i < attempts; i += 1) {
+    if (isPublished(item, exec)) return true;
+    if (i < attempts - 1) sleep(intervalMs);
+  }
+  return false;
+}
+
 function describeFailure(item, result, tag) {
   const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
+  if (/previously staged version/i.test(output)) {
+    return [
+      `发布 ${item.name}@${item.version} 失败：registry 上已有同版本的 staged 记录。`,
+      output,
+      "可能只是上一个 202 还在异步处理（npm/cli#9889）：先 npm view 确认版本是否已出现。",
+      "确认长时间不存在后，再把版本推进到下一个补丁号重发。",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
   return [
     `发布 ${item.name}@${item.version} 失败（dist-tag ${tag}，退出码 ${result.status}）。`,
     output,
@@ -352,6 +387,7 @@ export function publish({
   tag = "latest",
   dryRun = false,
   exec = defaultExec,
+  verify = {},
   log = (line) => process.stdout.write(`${line}\n`),
 } = {}) {
   const distTag = normalizeDistTag(tag);
@@ -382,6 +418,20 @@ export function publish({
       "--ignore-scripts",
     ]);
     if (result.status !== 0) throw new Error(describeFailure(item, result, distTag));
+
+    if (!waitUntilVisible(item, exec, verify)) {
+      const output = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
+      throw new Error(
+        [
+          `发布 ${item.name}@${item.version} 后 registry 在等待窗口内未出现该版本。`,
+          output,
+          "可能仍在异步处理：稍后用 npm view 复查，不要立即重发（会撞上 staged 冲突）。",
+          "确认长时间不存在后，再把版本推进到下一个补丁号重发。",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
+    }
 
     published.push(item);
     log(`已发布 ${item.name}@${item.version}`);

@@ -39,10 +39,11 @@ function tempDir(prefix) {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
-// projectDir 建一个已初始化的项目：Codex 只装项目级，安装前要求 .specrune/。
+// projectDir 建一个已初始化的项目：workflow.md 存在时安装器不会触发自动 init。
 function projectDir(prefix) {
   const dir = tempDir(prefix);
   mkdirSync(join(dir, ".specrune"), { recursive: true });
+  writeFileSync(join(dir, ".specrune", "workflow.md"), "# workflow\n", "utf8");
   return dir;
 }
 
@@ -137,14 +138,11 @@ function bundledName() {
   return process.platform === "win32" ? "specrune.exe" : "specrune";
 }
 
-// 假二进制用非 UTF-8 字节：按文本读写会被替换字符破坏，能区分「原样复制」
-// 与「当成文本处理」两种口径。
+// fakeBinary 必须可执行：安装结束时会用它跑 skills。bytes 仍留作“未被复制”
+// 对照，内容换成一个能输出 skills JSON 的假 CLI。
 function fakeBinary() {
-  const dir = tempDir("specrune-codex-bin-");
-  const path = join(dir, bundledName());
-  const bytes = Buffer.from([0x00, 0xff, 0x0d, 0x0a, 0x53, 0x52, 0x01]);
-  writeFileSync(path, bytes);
-  return { path, bytes };
+  const path = fakeSkillsCli(tempDir("specrune-codex-bin-"));
+  return { path, bytes: readFileSync(path) };
 }
 
 // fakeSkillsCli 是可执行的假 specrune：记录 skills 参数并输出稳定 JSON。
@@ -154,11 +152,21 @@ function fakeSkillsCli(root) {
   const script = join(dir, "fake-skills-cli.mjs");
   writeFileSync(
     script,
-    `import { appendFileSync } from "node:fs";
+    `import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 const args = process.argv.slice(2);
 const log = process.env.SPECRUNE_FAKE_CLI_LOG;
 if (log) appendFileSync(log, JSON.stringify(args) + "\\n");
 const pick = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : ""; };
+if (args[0] === "init") {
+  const code = Number(process.env.SPECRUNE_FAKE_INIT_EXIT || 0);
+  const dir = pick("--dir");
+  if (code === 0 && dir) {
+    mkdirSync(join(dir, ".specrune"), { recursive: true });
+    writeFileSync(join(dir, ".specrune", "workflow.md"), "# workflow\\n");
+  }
+  process.exit(code);
+}
 process.stdout.write(JSON.stringify({
   adapter: pick("--adapter"),
   scope: pick("--scope") || "project",
@@ -422,7 +430,8 @@ test("install 默认保留改过的 agents，--force 才覆盖", () => {
   const keep = run(["install", "--dir", project]);
   assert.equal(keep.status, 0, keep.stderr);
   assert.equal(readFileSync(agent, "utf8"), "# 用户改动\n", "未加 --force 不应覆盖");
-  assert.match(keep.stderr, /--force/);
+  assert.match(keep.stdout, /个文件未更新/);
+  assert.match(keep.stdout, /加 --force 更新/);
 
   const forced = run(["install", "--dir", project, "--force"]);
   assert.equal(forced.status, 0, forced.stderr);
@@ -563,13 +572,45 @@ test("--scope global 自动纠正为 project 并输出实际 scope", () => {
   assert.ok(!existsSync(join(project, ".codex", "hooks.json")));
 });
 
-test("project 安装缺 .specrune 时 fail-closed，不落任何文件", () => {
-  const project = tempDir("specrune-codex-noinit-");
-  const res = run(["install", "--dir", project], { cwd: project });
+test("不带 scope 默认 project：自动 init 并落项目文件，--developer 透传", () => {
+  const project = tempDir("specrune-codex-default-project-");
+  const log = join(project, "cli.log");
+  const cli = fakeSkillsCli(project);
+  const res = run(["install", "--developer", "Ada"], {
+    cwd: project,
+    env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_LOG: log },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(existsSync(join(project, ".codex", "agents", "specrune-implement.toml")));
+  assert.ok(existsSync(join(project, ".specrune", "workflow.md")), "应自动 init");
+  const initCall = cliCalls(log).find((args) => args[0] === "init");
+  assert.deepEqual(initCall, ["init", "--dir", resolve(project), "--developer", "Ada"]);
+});
+
+test("自动 init 失败：退出 1、不写宿主文件，提示 --developer", () => {
+  const project = tempDir("specrune-codex-init-fail-");
+  const cli = fakeSkillsCli(project);
+  const res = run(["install"], {
+    cwd: project,
+    env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_INIT_EXIT: "1" },
+  });
   assert.equal(res.status, 1);
-  assert.match(res.stderr, /specrune init/);
+  assert.match(res.stderr, /自动初始化项目失败/);
+  assert.match(res.stderr, /--developer/);
   assert.ok(!existsSync(join(project, ".codex")), "不得写入插件文件");
-  assert.ok(!existsSync(join(project, ".specrune")), "不得创建状态目录");
+});
+
+test("-g 被纠正为 project 并提示，--scope 用例保持可用", () => {
+  const project = projectDir("specrune-codex-short-g-");
+  const res = run(["install", "-g", "--dir", project], { cwd: project });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /已按 project 安装/);
+  assert.ok(existsSync(join(project, ".codex", "hooks.json")));
+});
+
+test("-g 与 --scope 同时出现是用法错误", () => {
+  assert.equal(run(["install", "-g", "--scope", "global"]).status, 2);
+  assert.equal(run(["install", "--scope", "project", "-g"]).status, 2);
 });
 
 test("install 调 skills install 并记录落点；uninstall 调 skills remove", () => {
@@ -620,16 +661,17 @@ test("install 调 skills install 并记录落点；uninstall 调 skills remove",
   ]);
 });
 
-test("skills 失败时安装仍成功并给出重跑命令", () => {
+test("skills 失败时安装退出非 0 并给出重跑命令", () => {
   const project = projectDir("specrune-codex-skills-fail-");
   const log = join(project, "cli.log");
   const cli = fakeSkillsCli(project);
   const res = run(["install", "--dir", project], {
     env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_LOG: log, SPECRUNE_FAKE_CLI_EXIT: "1" },
   });
-  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.status, 1);
   assert.match(res.stderr, /技能安装失败/);
   assert.match(res.stderr, /重跑: specrune skills install/);
+  assert.match(res.stderr, /安装未完成/);
   assert.ok(existsSync(join(project, ".codex", "agents", "specrune-implement.toml")));
 });
 
@@ -642,7 +684,7 @@ test("skills 失败的重跑命令给含空格的路径加引号", () => {
     cwd: project,
     env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_EXIT: "1" },
   });
-  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.status, 1);
   assert.ok(
     res.stderr.includes(`--dir "${resolve(project)}"`),
     `重跑命令必须给含空格的路径加引号：${res.stderr}`,
@@ -862,7 +904,8 @@ test("SPECRUNE_BIN 指向不存在的文件：不写二进制、回显路径并�
   const project = projectDir("specrune-codex-badbin-");
   const missing = join(tempDir("specrune-codex-badbin-src-"), "nope");
   const res = run(["install", "--dir", project], { env: { SPECRUNE_BIN: missing } });
-  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, /安装未完成/);
   assert.ok(res.stderr.includes(missing), "告警必须回显用户给的路径");
   assert.match(res.stderr, /读不到/);
   assert.ok(!existsSync(join(project, ".codex", "specrune")), "读不到时不应写二进制目录");

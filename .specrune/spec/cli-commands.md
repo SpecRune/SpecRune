@@ -76,7 +76,11 @@ specrune workflow sync [--check] [--dry-run] [--repo <路径>]
 ### 两种模式 {#skills-two-modes}
 
 `specrune init` 只建 `.specrune/`，不安装技能。技能由 CLI 统一分发，宿主安装器调用
-`specrune skills`；安装模式只有一个决策点（`--scope`）：
+`specrune skills`；安装模式只有一个决策点（`--scope`）。宿主安装器裸跑时默认
+project（dsh 仍 global），缺 `.specrune/workflow.md` 会先自动调用
+`specrune init --dir <项目根> [--developer <名字>]`；`-g` 等价 `--scope global`
+且与 `--scope` 互斥。`specrune skills` 子命令的 `--scope` 默认值仍是 global，
+project 仍要求目标目录已初始化。
 
 | 模式 | 技能落点 | 项目内资产 |
 |---|---|---|

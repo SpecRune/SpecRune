@@ -74,18 +74,20 @@ export const STATE_REL = ".specrune/.state/plugins/codex.json";
 const USAGE = `specrune-codex — 把 SpecRune 的 Codex 适配装进项目
 
 用法:
-  specrune-codex install   [--scope project|global] [--dir <项目根>] [--dry-run] [--force]
-  specrune-codex uninstall [--scope project|global] [--dir <项目根>] [--dry-run] [--force]
-  specrune-codex status    [--scope project|global] [--dir <项目根>] [--json]
+  specrune-codex install   [-g | --scope project|global] [--dir <项目根>] [--developer <名字>] [--dry-run] [--force]
+  specrune-codex uninstall [-g | --scope project|global] [--dir <项目根>] [--dry-run] [--force]
+  specrune-codex status    [-g | --scope project|global] [--dir <项目根>] [--json]
 
 选项:
-  --scope project|global  只支持项目级：显式传 global 会纠正为 project 并提示
-  --dir <路径>            项目根（默认当前目录）
-  --dry-run               只打印计划，不写盘、不改状态文件
-  --force                 install 覆盖已修改的 agents，并在检测到全局 ~/.codex 痕迹时继续；
-                          uninstall 连改过的文件一起删
-  --json                  status 以机器可读 JSON 输出
-  -h, --help              显示本帮助
+  -g                       等价 --scope global；Codex 只支持项目级，会纠正为 project 并提示
+  --scope project|global   只支持项目级：显式传 global 会纠正为 project 并提示
+  --dir <路径>             项目根（默认自动识别）
+  --developer <名字>       自动初始化 .specrune/ 时传给 specrune init
+  --dry-run                只打印计划，不写盘、不改状态文件、不自动 init
+  --force                  install 覆盖已修改的 agents，并在检测到全局 ~/.codex 痕迹时继续；
+                           uninstall 连改过的文件一起删
+  --json                   status 以机器可读 JSON 输出
+  -h, --help               显示本帮助
 
 安装内容:
   <项目根>/.codex/agents/specrune-*.toml   implement / check / research 子代理
@@ -97,8 +99,9 @@ project 模式不复制 CLI 二进制（CLI 全局唯一），命令写为解析
 路径 + codex-hook；找不到时保留裸 "specrune codex-hook" 并回退 PATH。非法 JSON
 或结构不可控时不动并告警。状态写在 <项目根>/.specrune/.state/plugins/codex.json。
 技能由 'specrune skills install --adapter codex --scope project --dir <项目根>'
-统一落位；project 模式要求目标目录已有 .specrune/（先运行 specrune init）。
-技能失败只告警，插件安装仍成功。
+统一落位。project 模式缺 .specrune/workflow.md 时先自动运行 specrune init
+--dir <项目根>；初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install
+退出非 0 并给出重跑命令。
 
 安装器不写 ~/.codex/config.toml，也不判断 hooks 是否已被信任；首次运行请在
 Codex 的 /hooks 中审阅并信任。

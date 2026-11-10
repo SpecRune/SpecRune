@@ -99,8 +99,9 @@ type SkillsResult struct {
 	Updated    []string      `json:"updated"`
 	Skipped    []string      `json:"skipped"`
 	Removed    []string      `json:"removed"`
-	// Moved / Kept 只在 migrate 时使用：moved 是源 scope 已删除（dry-run 下
-	// 计划删除）的路径；kept 是因用户改动或非普通文件而留在源 scope 的路径。
+	// Moved / Kept：moved 是 migrate 时源 scope 已删除（dry-run 下计划删除）
+	// 的路径；kept 是 install 时因用户改动或非普通文件而未覆盖、migrate 时留在
+	// 源 scope 的路径。
 	Moved    []string `json:"moved"`
 	Kept     []string `json:"kept"`
 	Warnings []string `json:"warnings"`
@@ -398,6 +399,42 @@ func skillFilePath(target *SkillsTargets, skill, rel string) string {
 	return filepath.Join(target.SharedRoot, filepath.FromSlash(skillFileKey(target.Scope, skill, rel)))
 }
 
+// skillDisplayPath 把告警里的绝对路径缩成项目根（项目 scope）或共享根
+// （全局 scope）下的相对路径。created / updated 等结果数组仍保留绝对路径，
+// 只有给人看的告警用短路径。
+func skillDisplayPath(t *SkillsTargets, abs string) string {
+	base := t.ProjectRoot
+	if t.Scope == SkillsScopeGlobal {
+		base = t.SharedRoot
+	}
+	rel, err := filepath.Rel(base, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return abs
+	}
+	return filepath.ToSlash(rel)
+}
+
+// backupSkillFile 在 --force 覆盖用户改动前留一份副本。就地 .bak 而不是
+// 另建备份目录：用户要拿自己的改动和新模板对照时，文件就在旁边。已有 .bak
+// 时追加序号，不覆盖上一次备份。
+func backupSkillFile(abs string, raw []byte) (string, error) {
+	backup := abs + ".bak"
+	for i := 1; ; i++ {
+		_, err := os.Lstat(backup)
+		if os.IsNotExist(err) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		backup = fmt.Sprintf("%s.bak.%d", abs, i)
+	}
+	if err := WriteFileAtomic(backup, raw, 0o644); err != nil {
+		return "", err
+	}
+	return backup, nil
+}
+
 // SkillsManifestBase 返回清单里相对路径的基准目录。
 func SkillsManifestBase(scope, projectRoot string) (string, error) {
 	if scope == SkillsScopeProject {
@@ -477,6 +514,16 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 	for _, f := range manifest.Files {
 		fileIndex[f.Path] = f
 	}
+	// v0.9 之前 init/update 直接管理技能，所有权记在项目的
+	// .template-hashes.json 里；那时还没有 .state/skills.json。没有技能清单
+	// 的旧项目升级时，项目清单是「旧版模板、用户没改过」的唯一基线。
+	// 没有它，所有模板内容变过的技能都会被当成用户改动，逼用户 --force。
+	legacyHashes := TemplateHashes{}
+	if t.Scope == SkillsScopeProject {
+		if hashes, state := LoadManifest(t.ProjectRoot); state == ManifestOK {
+			legacyHashes = hashes
+		}
+	}
 
 	if !opts.DryRun {
 		if err := os.MkdirAll(t.SharedRoot, 0o755); err != nil {
@@ -507,8 +554,9 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 		if info.Mode()&os.ModeSymlink != 0 || info.IsDir() {
 			if !opts.Force {
 				res.Skipped = append(res.Skipped, abs)
+				res.Kept = append(res.Kept, abs)
 				res.Warnings = append(res.Warnings,
-					fmt.Sprintf("%s 已存在且不是普通文件（可能是用户自己的技能或链接），保留；--force 才覆盖", abs))
+					fmt.Sprintf("%s 已存在且不是普通文件（可能是用户自己的技能或链接），保留；--force 才覆盖", skillDisplayPath(t, abs)))
 				continue
 			}
 			if !opts.DryRun {
@@ -528,12 +576,29 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 		if rerr != nil {
 			return nil, rerr
 		}
-		if ComputeHash(string(raw)) == expectedHash {
+		currentHash := ComputeHash(string(raw))
+		if currentHash == expectedHash {
 			res.Skipped = append(res.Skipped, abs)
 			fileIndex[key] = SkillsManifestFile{Path: key, SHA256: expectedHash}
 			continue
 		}
-		if opts.Force {
+		// 清单里的哈希是「我们上次写的内容」；磁盘与它一致说明用户没改过，
+		// 只是模板升级了，直接覆盖。清单缺失时项目级 .template-hashes.json
+		// 兜底。两处都对不上才是用户改动，默认保留。
+		baseline := fileIndex[key].SHA256
+		if baseline == "" {
+			baseline = legacyHashes[key]
+		}
+		oursUnmodified := baseline != "" && baseline == currentHash
+		if opts.Force || oursUnmodified {
+			if opts.Force && !oursUnmodified && !opts.DryRun {
+				backup, berr := backupSkillFile(abs, raw)
+				if berr != nil {
+					return nil, fmt.Errorf("覆盖 %s 前备份失败: %w", abs, berr)
+				}
+				res.Warnings = append(res.Warnings,
+					fmt.Sprintf("%s 已按 --force 覆盖，原内容备份为 %s", skillDisplayPath(t, abs), skillDisplayPath(t, backup)))
+			}
 			if !opts.DryRun {
 				if werr := WriteFileAtomic(abs, []byte(skill.Content), 0o644); werr != nil {
 					return nil, fmt.Errorf("写入 %s 失败: %w", abs, werr)
@@ -544,8 +609,9 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 			continue
 		}
 		res.Skipped = append(res.Skipped, abs)
+		res.Kept = append(res.Kept, abs)
 		res.Warnings = append(res.Warnings,
-			fmt.Sprintf("%s 内容与当前版本不同，保留你的改动；--force 才覆盖", abs))
+			fmt.Sprintf("%s 与新版模板不同，本次保留（可能是你的修改或旧版安装）；加 --force 覆盖", skillDisplayPath(t, abs)))
 	}
 
 	manifest.Files = make([]SkillsManifestFile, 0, len(fileIndex))
