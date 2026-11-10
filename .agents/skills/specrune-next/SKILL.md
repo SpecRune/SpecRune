@@ -71,6 +71,12 @@ Rules:
   unattended driver. Never flip task status to match a goal change.
 - One active task = one goal. Switching tasks: edit the objective or clear
   the goal first.
+- A stale goal blocks creation (hosts keep one current goal). Before
+  creating: a `complete`d goal is replaced by plain create; a `paused` or
+  foreign `active` goal cannot be cleared or resumed by the model on most
+  hosts — tell the user to run the host's clear command (e.g. `/goal
+  clear`) and continue without a goal until they do; do not stall the task
+  on it.
 - Marking the goal complete is allowed only after the gate passes — inside
   the turn that verified it or the goal round that follows. Never
   pre-complete, and never complete on a blocked or red check round.
