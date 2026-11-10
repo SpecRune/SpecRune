@@ -150,6 +150,9 @@ var (
 	backtickRe = regexp.MustCompile("`([^`\n]+)`")
 	// 行内 markdown 链接目标（不含空格的括号目标；空格目标是标题式链接，不查）
 	inlineLinkRe = regexp.MustCompile(`\]\(([^)\s]+)\)`)
+	// 散文文件的 markdown 链接（含可选标题）。散文豁免反引号 token 的 path-ref 检查，
+	// 但 `[text](rel-path)` 是明确引用意图，不在豁免之列（req:consistency#spec-ref-check）。
+	proseLinkRe = regexp.MustCompile(`\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
 	// 域名风格的首段（golang.org/x/sys 是模块路径不是文件）。
 	//
 	// 要求后面必有 `/`：写成 `(/|$)` 会让 `prd.md` / `index.md` / `task.json` 被当成裸域名跳过
@@ -298,6 +301,24 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 					})
 				}
 			}
+			// 散文文件的 markdown 链接照查：豁免只针对反引号 token（描述性引用与故意
+			// 不存在的示例太多），`[text](rel-path)` 是明确引用意图，目标不存在就是真悬空。
+			// 解析基准只有链接所在文件目录——散文住在 spec/ 根，作者写链接时天然以本文件为基准。
+			if proseLayer {
+				for _, m := range proseLinkRe.FindAllStringSubmatch(line, -1) {
+					target := m[1]
+					if proseLinkSkippable(target) {
+						continue
+					}
+					if pathExists(filepath.Join(specDir, filepath.FromSlash(target))) {
+						continue
+					}
+					problems = append(problems, RefProblem{
+						SpecPath: sf.Path, Line: lineNo, Kind: RefKindPath, Ref: target,
+						Message: "markdown 链接目标不存在",
+					})
+				}
+			}
 			for _, m := range reqMarkerRe.FindAllStringSubmatch(line, -1) {
 				if anchorTargetExists(repoRoot, m[1]+"#"+m[2]) {
 					continue
@@ -351,6 +372,24 @@ func isRootProse(relPath string) bool {
 		return false
 	}
 	return !strings.Contains(strings.TrimPrefix(rel, prefix), "/")
+}
+
+// proseLinkSkippable 报告散文文件里的 markdown 链接目标是否可跳过存在性检查。
+//
+// 跳过的四类都不是「指到仓库内某文件」的引用意图：
+//   - 外链（http://、https://、mailto: 及任意 scheme://）；
+//   - 纯锚点（#slug）：指向本文档内标题，存在性由 anchor 检查的口径管，与文件系统无关；
+//   - 含 `<` `>` 的占位目标（`archive/<YYYY-MM>/`）：模板不是引用；
+//   - `req:` 锚点引用：req:<file>#<slug> 由 reqMarkerRe 全量校验，这里查会重复报。
+func proseLinkSkippable(target string) bool {
+	lower := strings.ToLower(target)
+	if strings.Contains(lower, "://") || strings.HasPrefix(lower, "mailto:") {
+		return true
+	}
+	if strings.HasPrefix(target, "#") || strings.HasPrefix(target, "req:") {
+		return true
+	}
+	return strings.ContainsAny(target, "<>")
 }
 
 // anchorTargetExists 报告 <file>#<slug> 目标是否存在。

@@ -109,6 +109,64 @@ func TestCheckSpecRefsFindsDangling(t *testing.T) {
 // 所以「一个活跃任务都没有」的时段里那条 glob 恒为空——而这恰恰是任务进行中的常态：
 // 本任务自己的工件此刻也只在归档里。这个用例把那个时段单独钉住，否则回归只会被
 // 夹具里那个活跃任务意外兜住。
+// 散文文件的 markdown 链接照查、反引号 token 仍豁免（req:consistency#check-scope-classes）。
+//
+// 散文豁免的裁决依据是「反引号 token 误报太多」，不能顺带把 `[text](rel-path)` 这种
+// 明确引用意图放走——否则 `[workflow-templates.md](../../backend/workflow-templates.md)`
+// 这类真实悬空会静默存活。链接按所在文件目录解析，四类跳过（外链 / 纯锚点 / `<>` 占位 /
+// req: 锚点）各自不报。
+func TestProseMarkdownLinkChecked(t *testing.T) {
+	root := writeCheckFixture(t)
+	// 给散文补链接命中点：好链接（本层 + ../ 相对）、坏链接、三类跳过形态、反引号豁免锁。
+	prose := filepath.Join(root, ".specrune/spec/architecture.md")
+	body, err := os.ReadFile(prose)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := "\n[工程约束](engineering.md) 与 [指南](guides/index.md) 与 [回退](../spec/engineering.md)。\n" +
+		"[模板](workflow-templates.md) 不存在。\n" +
+		"[外链](https://example.com/a.md) [邮箱](mailto:a@b.c) [锚点](#architecture) " +
+		"[归档](archive/<YYYY-MM>/x.md) [需求](req:engineering#go-engineering-constraints) 都不报。\n" +
+		"反引号 `ipc/frame.go` 与示例 `archive/2099-99/` 在散文里仍豁免。\n"
+	if err := os.WriteFile(prose, append(body, []byte(extra)...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 子目录相对目标（guides/）不在夹具默认结构里，好链接需要一个真实落点
+	guides := filepath.Join(root, ".specrune/spec/guides/index.md")
+	if err := os.MkdirAll(filepath.Dir(guides), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(guides, []byte("# 指南\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindPath, "workflow-templates.md"); len(got) != 1 {
+		t.Fatalf("散文坏链接应报 path-ref，实际: %+v", problems)
+	}
+	if got := findProblems(problems, RefKindPath, "workflow-templates.md"); len(got) == 1 && got[0].Line == 0 {
+		t.Fatalf("坏链接应带行号: %+v", got[0])
+	}
+	// 好链接与三类跳过形态一条都不报
+	for _, ref := range []string{"engineering.md", "guides/index.md", "../spec/engineering.md",
+		"https://example.com/a.md", "mailto:a@b.c", "#architecture",
+		"archive/<YYYY-MM>/x.md", "req:engineering#go-engineering-constraints"} {
+		if got := findProblems(problems, RefKindPath, ref); len(got) != 0 {
+			t.Fatalf("可跳过或可解析的链接 %q 不应报: %+v", ref, got)
+		}
+	}
+	// 锁豁免不回退：散文里的反引号 token（含故意不存在的示例）不进任何 path 检查
+	for _, p := range problems {
+		if p.SpecPath == ".specrune/spec/architecture.md" &&
+			(p.Ref == "ipc/frame.go" || p.Ref == "archive/2099-99/") {
+			t.Fatalf("散文反引号 token 应保持豁免: %+v", p)
+		}
+	}
+	// 非散文（层目录）文件的反引号 + 链接全查不变，由 TestCheckSpecRefsFindsDangling 覆盖。
+}
+
 func TestTaskArtifactsResolveWithNoActiveTask(t *testing.T) {
 	root := writeCheckFixture(t)
 	active := filepath.Join(root, filepath.FromSlash(".specrune/tasks/09-26-demo"))
