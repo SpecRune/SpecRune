@@ -53,30 +53,38 @@ Follow the loaded instructions, then move to the next step.
 
 Right after a task flips to `in_progress` (`specrune task start` succeeded),
 check whether this session's host has a goal/continuation mechanism
-(`/goal` command, `create_goal`-style tool). It has one → create exactly one
-goal for this task. It does not → skip this step silently.
+(`/goal` command, `create_goal`-style tool). It has one → drive the task
+with exactly one goal. It does not → skip this step silently; do not
+improvise with todo or reminder tools as a substitute.
 
-Objective template — replace `<task-dir>` with the task directory, keep the
-gate wording:
+Objective template — replace `<task-dir>`:
 
 > Execute SpecRune task <task-dir>: follow `.specrune/workflow.md` Phase 2
-> (dispatch specrune-implement → specrune-check → fix loop), mirroring steps
-> into the host's todo tool. Completion gate: every acceptance criterion met
-> AND `specrune task finish` succeeded before marking complete; when a check
-> cannot pass, block with the failing finding instead of retrying blindly.
+> as its current breadcrumb routes it (subagent dispatch or inline), and
+> mirror the steps into the host's todo tool. Completion gate: every
+> acceptance criterion met AND `specrune task finish` succeeded before
+> marking complete.
 
 Rules:
 
 - SpecRune task status is the single source of truth; the goal is only the
   unattended driver. Never flip task status to match a goal change.
-- One active task = one goal. Switching tasks: edit the objective or clear
-  the goal first.
-- A stale goal blocks creation (hosts keep one current goal). Before
-  creating: a `complete`d goal is replaced by plain create; a `paused` or
-  foreign `active` goal cannot be cleared or resumed by the model on most
-  hosts — tell the user to run the host's clear command (e.g. `/goal
-  clear`) and continue without a goal until they do; do not stall the task
-  on it.
+- Before creating, read the current goal state. A goal already active for
+  this same task → reuse it; after a session resume it may sit disarmed —
+  ask the user to rearm it (most hosts: `/goal resume`) instead of creating
+  a duplicate, because creating over an existing goal errors. A completed
+  goal is replaced by a plain create. A paused goal → the user decides:
+  resume it when the same task should keep driving, clear it when it is
+  stale — on most hosts both stay user commands. A foreign active goal →
+  tell the user which host command clears it and keep working without a
+  goal.
+- Switching tasks: once the new task starts, edit the objective (read the
+  current revision first); never let one goal drive two tasks.
+- Block only on a circuit breaker, never on an ordinary red round: a
+  failed check with fix budget left keeps the loop running. Block when the
+  review round cap is hit, a hard blocker (credentials, permissions,
+  genuine ambiguity) appears, or the user must decide — and include the
+  failing finding.
 - Marking the goal complete is allowed only after the gate passes — inside
   the turn that verified it or the goal round that follows. Never
   pre-complete, and never complete on a blocked or red check round.
