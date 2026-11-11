@@ -56,10 +56,13 @@ always: false             # 是否无条件注入（可选，仅展示）
      `hook-serve` 帧管道，分档 deadline 与熔断复用同一套（与 Pi 侧逐字同源的
      HookBridge）。硬约束 1 的 DSH 实现形状：稳定段注册同步占位
      `systemPrompt.section`、由 `system-prompt/assemble` waterfall 按名覆写
-     text（宿主保证段级稳定）；易变段走 `systemPrompt.context`——宿主的
-     context 快照逐轮整体替换，因此**不需要** OpenCode 侧「messages 不进持久
-     历史、必须无条件投递」的论证。会话身份/事件顺序/子代理闸门/派发契约
-     全集见 req:subagents#dsh-host-integration。
+     text（宿主保证段级稳定）；易变段走 `systemPrompt.context` 且**必须注册
+     `text` 回调 + 进程内 per-session 缓存**（2026-11-10 修正：DSH 的
+     `refreshContext` 在每次请求准入前对已注册 provider 的 context **重读
+     provider 文本**，只有 waterfall 新增的 context 保留覆写值——静态 text
+     加 waterfall 覆写的姿势会被空串刷掉，面包屑因此从未到达模型；回归测试
+     `plugins/dsh/test/volatile-context.test.mjs` 锁两种姿势的差别）。会话身份/
+     事件顺序/子代理闸门/派发契约全集见 req:subagents#dsh-host-integration。
 4. **不污染用户可见输入**：禁止通过改写 bash 命令传递上下文标识（上游做法），改用扩展侧内存键与核心侧会话表。
 5. **单实现**：上下文编译逻辑只存在于 Go 一处，TS 侧不含任何业务逻辑，从结构上消除双实现不一致。
 
