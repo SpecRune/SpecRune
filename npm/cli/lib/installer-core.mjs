@@ -11,6 +11,8 @@
 //                         用 actualScope 纠正（codex → project，dsh → global）
 //   resolveTargets(opts, ctx)           → { scope?, projectRoot?, root, statePath, ... }
 //   templateFiles(binary, ctx)          → [{ rel, content, binary? }]（content 可为 Buffer）
+//                                        调用前 ctx.targets 已解析；project scope 的文件
+//                                        通常随仓库提交，adapter 不应写入本机绝对路径
 //   actualScope(requested)              → "global" | "project" | { scope, correctedFrom }
 //   requireProject(targets, ctx)        → 错误文案（null 表示通过）
 //   detectOtherScope(targets, ctx)      → { scope, root, found, installed }
@@ -1486,6 +1488,7 @@ export function createInstaller(adapter, overrides = {}) {
     }
 
     const bundledBinary = ctx.locateBinary();
+    ctx.targets = targets;
     const templates = adapter.templateFiles(bundledBinary, ctx);
     if (!Array.isArray(templates)) {
       throw new Error("adapter.templateFiles 必须返回数组");
@@ -1628,6 +1631,7 @@ export function createInstaller(adapter, overrides = {}) {
     if (!targets.scope) targets.scope = actual.scope;
 
     const bundledBinary = ctx.locateBinary();
+    ctx.targets = targets;
     const templates = adapter.templateFiles(bundledBinary, ctx);
     if (!Array.isArray(templates)) {
       throw new Error("adapter.templateFiles 必须返回数组");

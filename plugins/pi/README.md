@@ -4,8 +4,12 @@ SpecRune 的 Pi Agent 宿主扩展与安装器。
 
 ## 安装
 
-插件包依赖 `specrune`，npm 会按平台装上对应的 `specrune-<os>-<arch>` 平台包；
-安装器把解析到的二进制绝对路径写进扩展，运行时不再依赖手动安装的 CLI。
+插件包依赖 `specrune`，npm 会按平台装上对应的 `specrune-<os>-<arch>` 平台包。
+global 安装把解析到的二进制绝对路径写进扩展，运行时不再依赖手动安装的 CLI；
+project 安装保留占位符（项目文件随仓库提交，绝对路径换台机器即失效），本机路径
+记在 `.specrune/.state/plugins/pi.json` 的 `cliPath`。运行时从扩展目录向上找最近
+的 `.specrune` 读该路径，取不到再找项目 `node_modules` 里的平台包，最后回退
+PATH。
 
 安装器的通用编排在 `specrune` 包内的 `specrune/lib/installer-core.mjs`（共享核心）；
 本包只保留 Pi 的落点、模板与 `settings.json` 挂载合并。入口命令不变：
@@ -84,8 +88,9 @@ specrune-pi install --developer "你的名字"
 会被删除（擦除语义沿自旧 CLI 的 `ScrubPiSettings`；Go 侧实现已随平台安装层删除）。
 
 状态写在 `<宿主根>/specrune-install.json`（项目级为
-`.specrune/.state/plugins/pi.json`），记录 `{ protocol, version, files }`。
-CLI 不读它；它只服务安装器的升级与卸载。`settings.json` 不进 `files`：它走
+`.specrune/.state/plugins/pi.json`），记录 `{ protocol, version, cli, cliPath, files }`。
+运行时扩展读项目级的 `cliPath` 定位本机二进制；CLI 本身不读它，它只服务安装器的
+升级、卸载与运行期定位。`settings.json` 不进 `files`：它走
 键级擦除，不能按整文件哈希删除。
 
 ## 命令

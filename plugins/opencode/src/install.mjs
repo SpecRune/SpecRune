@@ -123,12 +123,18 @@ function listMarkdown(srcDir, targetDir) {
 // 命令按宿主发现规则分目录；命令的文件名不加 specrune- 前缀，子目录名
 // `specrune/` 已经是命令组前缀。
 //
-// 插件内容按解析到的本机二进制注入后再返回：状态哈希也随即按注入后的内容计算，
-// 否则升级时会把「注入路径变了」误判成用户改动。
-export function templateFiles(bundledBinary = locateBundledBinary()) {
+// 只有 global 安装把解析到的本机二进制注入插件：project 的插件文件通常随仓库
+// 提交，写入绝对路径会在其他机器/开发者上失效，也会让每次安装产生无意义的
+// diff。project 保留占位符，本机路径记进状态文件，运行时按 cliPath、项目依赖树
+// 与 PATH 定位。
+export function templateFiles(bundledBinary = locateBundledBinary(), ctx = {}) {
   const pluginSource = readFileSync(join(PKG_ROOT, "src", "plugin.ts"), "utf8");
+  const content =
+    ctx.targets?.scope === "global"
+      ? injectBundledBinary(pluginSource, bundledBinary)
+      : pluginSource;
   return [
-    { rel: PLUGIN_REL, content: injectBundledBinary(pluginSource, bundledBinary) },
+    { rel: PLUGIN_REL, content },
     ...listMarkdown(AGENTS_REL, "agents"),
     ...listMarkdown(COMMANDS_SRC, COMMANDS_REL),
   ];
@@ -210,6 +216,11 @@ const adapter = {
   defaultScope: "project",
   resolveTargets,
   templateFiles,
+  // project 插件不写绝对路径；运行时从状态文件读 cliPath。global 也一并记录，
+  // 便于排障，且状态本来就是机器本地文件。
+  stateFields(result) {
+    return { cliPath: result.bundledBinary ? resolve(result.bundledBinary) : "" };
+  },
   detectOtherScope,
   otherScopeError,
 };
