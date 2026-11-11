@@ -58,10 +58,12 @@ function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
-// 安装器会先把本机二进制路径注入插件再落盘，所以「模板」必须取注入后的内容，
+// 安装器只对 global 安装注入本机二进制路径，所以「模板」必须显式给出 scope，
 // 不能直接读 src/plugin.ts。
-function pluginTemplate() {
-  return templateFiles().find((f) => f.rel === PLUGIN_REL).content;
+function pluginTemplate(scope = "global") {
+  return templateFiles(undefined, { targets: { scope } }).find(
+    (f) => f.rel === PLUGIN_REL,
+  ).content;
 }
 
 // copyPackage 把插件包复制到 test 目录，排除 test/ 与 node_modules/：
@@ -305,6 +307,37 @@ test("安装器把 SPECRUNE_BIN 指向的平台二进制注入插件", () => {
   assert.match(again.stdout, new RegExp(`未变 ${expectedRels().length}`));
 });
 
+test("project 安装保留占位符，不写入本机绝对路径", () => {
+  const project = projectDir("specrune-oc-project-bin-");
+  const bin = fakeBinary();
+  const res = run(["install", "--scope", "project", "--dir", project], {
+    cwd: project,
+    env: { SPECRUNE_BIN: bin },
+  });
+  assert.equal(res.status, 0, res.stderr);
+
+  const plugin = readFileSync(
+    join(project, ".opencode", "plugins", "specrune.ts"),
+    "utf8",
+  );
+  assert.ok(
+    plugin.includes('const BUNDLED_SPECRUNE = "__SPECRUNE_BUNDLED_BIN__";'),
+    "项目级插件必须保留占位符，运行时按状态 cliPath、项目依赖与 PATH 定位",
+  );
+  assert.ok(!plugin.includes(bin), "项目级插件不得写入安装机上的绝对路径");
+  // 项目插件随仓库提交：任何机器、任何安装来源都必须生成逐字相同的内容。
+  assert.equal(plugin, readFileSync(join(PKG_ROOT, "src", "plugin.ts"), "utf8"));
+
+  const state = readJson(
+    join(project, ".specrune", ".state", "plugins", "opencode.json"),
+  );
+  assert.equal(
+    state.cliPath,
+    bin,
+    "机器本地路径应记在 .specrune/.state，运行时由插件读取",
+  );
+});
+
 test("找不到平台二进制时注入空串并告警", () => {
   const root = tempDir("specrune-oc-nobin-");
   // 复制到临时目录再跑：仓库源码若被本机 `npm i` 过，直接跑会解析到平台包，
@@ -431,10 +464,12 @@ test("plugin.ts 的定位链包含占位注入与 npm 平台包回退", () => {
   );
   const envAt = body.indexOf('process.env["SPECRUNE_BIN"]');
   const bundledAt = body.indexOf("BUNDLED_SPECRUNE");
+  const stateAt = body.indexOf("findProjectStateBinary()");
   const npmAt = body.indexOf("findPlatformPackageBinary()");
   const pathAt = body.indexOf("findOnPath(");
   assert.ok(envAt >= 0 && bundledAt > envAt, "注入档必须排在 SPECRUNE_BIN 之后");
-  assert.ok(npmAt > bundledAt, "npm 平台包档必须排在注入档之后");
+  assert.ok(stateAt > bundledAt, "项目状态档必须排在注入档之后");
+  assert.ok(npmAt > stateAt, "npm 平台包档必须排在项目状态档之后");
   assert.ok(pathAt > npmAt, "PATH 回退必须排在最后");
 
   // 占位符未被安装器替换时必须落到下一档，而不是把 "__SPECRUNE_..." 当路径 spawn。
