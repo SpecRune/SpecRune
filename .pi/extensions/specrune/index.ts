@@ -39,7 +39,7 @@
  */
 
 import { execFile, spawn } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -132,9 +132,14 @@ const NPM_PLATFORM_PACKAGES: Record<string, string> = {
   "win32-arm64": "specrune-windows-arm64",
 };
 
-// 安装器在落盘前把带引号的占位符替换成本机平台二进制的绝对路径。未被替换时
-// （仍以 __ 开头）说明是从源码直接加载、没经过安装器，继续走下一档。
+// 安装器在落盘前把带引号的占位符替换成本机平台二进制的绝对路径，但只对 global
+// 安装这样做：project 的扩展文件通常随仓库提交，绝对路径换台机器就失效。project
+// 安装把路径记在机器本地状态里，见 findProjectStateBinary。
 const BUNDLED_SPECRUNE = "__SPECRUNE_BUNDLED_BIN__";
+
+// project 安装的状态文件相对项目根。.specrune/.state/ 已在 .specrune/.gitignore
+// 内，不会随项目提交，正好放机器本地路径。
+const PROJECT_STATE_REL = [".specrune", ".state", "plugins", "pi.json"];
 
 // findOnPath 在 PATH 里找一个存在的文件；名字自带扩展名，不做 PATHEXT 展开。
 function findOnPath(name: string): string | undefined {
@@ -182,8 +187,35 @@ function findPlatformPackageBinary(): string | undefined {
   }
 }
 
-// 定位 specrune 可执行文件。顺序：SPECRUNE_BIN（开发期覆盖）→ 安装器注入的随包
-// 平台二进制 → npm 平台包向上查找 → PATH。
+// findProjectStateBinary 读 project 安装写入的机器本地状态。扩展文件本身是
+// 可提交的（保留占位符），cliPath 只存在于 .specrune/.state/ 下；从扩展位置
+// 向上找最近的 .specrune，命中即读，不再越过项目边界去用父项目的状态。
+function findProjectStateBinary(): string | undefined {
+  for (let dir = dirname(fileURLToPath(import.meta.url)); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".specrune"))) {
+      let cliPath = "";
+      try {
+        const parsed = JSON.parse(readFileSync(join(dir, ...PROJECT_STATE_REL), "utf8")) as {
+          cliPath?: unknown;
+        };
+        if (typeof parsed.cliPath === "string") cliPath = parsed.cliPath;
+      } catch {
+        return undefined;
+      }
+      if (cliPath === "" || !existsSync(cliPath)) return undefined;
+      try {
+        return statSync(cliPath).isFile() ? cliPath : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+  }
+}
+
+// 定位 specrune 可执行文件。顺序：SPECRUNE_BIN（开发期覆盖）→ global 安装器注入
+// 的随包平台二进制 → project 安装状态里的 cliPath → npm 平台包向上查找 → PATH。
 //
 // viaCmd 只由扩展名决定：注入档与 npm 档通常是原生平台二进制，但 SPECRUNE_BIN
 // 或安装时的覆盖可能指向 .cmd shim，漏判会让 Windows 上的 spawn 直接 EINVAL。
@@ -197,6 +229,8 @@ function locateSpecruneBinary(): BinarySpec {
   if (BUNDLED_SPECRUNE && !BUNDLED_SPECRUNE.startsWith("__") && existsSync(BUNDLED_SPECRUNE)) {
     return { command: BUNDLED_SPECRUNE, viaCmd: isCmdShim(BUNDLED_SPECRUNE) };
   }
+  const fromState = findProjectStateBinary();
+  if (fromState) return { command: fromState, viaCmd: isCmdShim(fromState) };
   const viaNpm = findPlatformPackageBinary();
   if (viaNpm) return { command: viaNpm, viaCmd: false };
   if (process.platform !== "win32") return { command: "specrune", viaCmd: false };
