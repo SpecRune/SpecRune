@@ -142,9 +142,10 @@ lookalike stood in for the real thing:
 - [ ] Does each relative link in `.specrune/spec/` resolve to a file that exists?
 - [ ] For a package you documented, does the package list match the filesystem?
 
-→ Read the [spec index](../index.md) — the sole index since the 2026-10-24
-  single-layer merge deleted the old backend layer index — for the mandatory
-  code-spec shape (four required sections, three optional) and the repo-wide
+→ Read the [code-spec shape](../../../core/internal/specrune/assets/skills/specrune-update-spec/references/code-spec-shape.md)
+  for the mandatory code-spec shape (four required sections, three optional),
+  and the [spec index](../index.md) — the sole index since the 2026-10-24
+  single-layer merge deleted the old backend layer index — for the repo-wide
   hard constraints.
 
 ---

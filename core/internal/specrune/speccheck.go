@@ -117,6 +117,10 @@ type RefProblem struct {
 	Kind     string `json:"kind"`
 	Ref      string `json:"ref"`
 	Message  string `json:"message"`
+	// Prose 标记该条来自 markdown 链接检查（`[text](target)`，非反引号 token）。
+	// 这类 Ref 按链接所在文件目录解析，而 specfix 的改写基准是仓库根——基准错位
+	// 会让「已修」写进报告、复检仍红，故 specfix 对 Prose 条目只报告不修。
+	Prose bool `json:"prose,omitempty"`
 }
 
 // CheckOutput 是 `specs --check --json` 的输出契约（req:consistency#check-command-surface）。
@@ -274,8 +278,29 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 		// **文件形态**：散文是单层根目录下的 `spec/<file>.md`，实现规范带一层子目录
 		// （`spec/<layer>/<file>.md`）。目录结构变了判据不该跟着失效。
 		proseLayer := isRootProse(sf.Path)
+		// 围栏状态跟踪供 markdown 链接检查用：围栏里是引用的原文示例，不是活引用
+		//（与锚点检查 fileHasAnchor 跳过围栏伪标题同口径）。围栏只能由**同种**定界符
+		// 关闭（CommonMark）——共用一个布尔会让 `~~~` 开、``` 关的混写把正文误判进
+		// 围栏，真悬空链接被漏报。
+		fenceMarker := ""
 		for i, line := range strings.Split(sf.Content, "\n") {
 			lineNo := i + 1
+			trimmed := strings.TrimSpace(line)
+			var marker string
+			switch {
+			case strings.HasPrefix(trimmed, "```"):
+				marker = "```"
+			case strings.HasPrefix(trimmed, "~~~"):
+				marker = "~~~"
+			}
+			if marker != "" {
+				switch fenceMarker {
+				case "":
+					fenceMarker = marker
+				case marker:
+					fenceMarker = ""
+				}
+			}
 			if !proseLayer {
 				for _, tok := range pathTokensInLine(line) {
 					// index 表里已报告过的断链，正文扫描不重复报
@@ -301,20 +326,45 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 					})
 				}
 			}
-			// 散文文件的 markdown 链接照查：豁免只针对反引号 token（描述性引用与故意
+			// markdown 链接照查：豁免只针对反引号 token（描述性引用与故意
 			// 不存在的示例太多），`[text](rel-path)` 是明确引用意图，目标不存在就是真悬空。
-			// 解析基准只有链接所在文件目录——散文住在 spec/ 根，作者写链接时天然以本文件为基准。
-			if proseLayer {
-				for _, m := range proseLinkRe.FindAllStringSubmatch(line, -1) {
+			// 覆盖面与口径（req:consistency#check-scope-classes）：
+			//   - 跳过围栏代码块内的行与行内反引号 `...` 段里的链接——前者是引用的
+			//     原文示例，后者是写法示例，都不是活引用；
+			//   - 目标先剥 `#fragment` 再查存在性——`[章节](a.md#sec)` 的存在性只看文件；
+			//   - index 表已报过的断链不重复报（missingIndex，同一去重约定）；
+			//   - 解析基准只有链接所在文件目录——散文住在 spec/ 根，作者写链接时
+			//     天然以本文件为基准，不走反引号 token 的五段基准链；
+			//   - 子目录非 index 文件只查含 `..` 的相对链接：不含 `..` 的链接目标已被
+			//     pathTokensInLine 的行内链接 token 检查覆盖（此处再查会双报），
+			//     而 `..` 被 pathLikeToken 显式排除，正是子目录相对链接的守护缺口。
+			if fenceMarker == "" && (proseLayer || !sf.IsIndex) {
+				// 剥行内反引号段：换成空反引号对 `` 占位，避免两侧文本粘连拼出新链接形态。
+				stripped := backtickRe.ReplaceAllString(line, "``")
+				for _, m := range proseLinkRe.FindAllStringSubmatch(stripped, -1) {
 					target := m[1]
 					if proseLinkSkippable(target) {
 						continue
 					}
-					if pathExists(filepath.Join(specDir, filepath.FromSlash(target))) {
+					if idx := strings.IndexByte(target, '#'); idx >= 0 {
+						target = target[:idx]
+						if target == "" {
+							continue
+						}
+					}
+					if !proseLayer && !strings.Contains(target, "..") {
+						continue
+					}
+					abs := filepath.Clean(filepath.Join(specDir, filepath.FromSlash(target)))
+					if missingIndex[abs] {
+						continue
+					}
+					if pathExists(abs) {
 						continue
 					}
 					problems = append(problems, RefProblem{
 						SpecPath: sf.Path, Line: lineNo, Kind: RefKindPath, Ref: target,
+						Prose:   true,
 						Message: "markdown 链接目标不存在",
 					})
 				}

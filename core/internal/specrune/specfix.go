@@ -175,6 +175,13 @@ func CollectSpecFixes(repoRoot string) ([]specFixAction, []RefProblem, error) {
 
 	var fixable, skipped []RefProblem
 	for _, p := range problems {
+		if p.Kind == RefKindPath && p.Prose {
+			// 散文 markdown 链接不进自动修复：链接 Ref 按所在文件目录解析，而本文件的
+			// 改名前身查找（gitRenameTarget）与 findLineContaining 都按仓库根解释它——
+			// 基准错位会把「已修」写进报告、复检仍然红，还会改错行。只报告，手工修。
+			skipped = append(skipped, p)
+			continue
+		}
 		switch p.Kind {
 		case RefKindIndex, RefKindPath, RefKindIndexOrphan:
 			fixable = append(fixable, p)
@@ -348,10 +355,15 @@ func runSpecFix(repoRoot string, fcfg *specFixConfig, stdout *strings.Builder) (
 
 	// 跳过的（不在自愈范围的问题）逐条进报告，让「没修」也有可见性。
 	for _, p := range skipped {
+		basis := "不在自愈范围：" + p.Kind + " 只报告不修（" + p.Message + "）"
+		if p.Prose {
+			basis = "散文链接需手工修：markdown 链接按所在文件目录解析，自动改写的基准是仓库根，" +
+				"二者错位会改错行（" + p.Message + "）"
+		}
 		report.Actions = append(report.Actions, FixAction{
 			SpecPath: p.SpecPath, Line: p.Line, Kind: p.Kind,
 			Old: p.Ref, Applied: false,
-			Basis: "不在自愈范围：" + p.Kind + " 只报告不修（" + p.Message + "）",
+			Basis: basis,
 		})
 	}
 

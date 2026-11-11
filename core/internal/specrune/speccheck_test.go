@@ -105,10 +105,6 @@ func TestCheckSpecRefsFindsDangling(t *testing.T) {
 	}
 }
 
-// 活跃任务为 0 时任务工件仍必须解析。旧 glob 只扫 `tasks/*/`（深度 1），而归档在深度 3，
-// 所以「一个活跃任务都没有」的时段里那条 glob 恒为空——而这恰恰是任务进行中的常态：
-// 本任务自己的工件此刻也只在归档里。这个用例把那个时段单独钉住，否则回归只会被
-// 夹具里那个活跃任务意外兜住。
 // 散文文件的 markdown 链接照查、反引号 token 仍豁免（req:consistency#check-scope-classes）。
 //
 // 散文豁免的裁决依据是「反引号 token 误报太多」，不能顺带把 `[text](rel-path)` 这种
@@ -117,7 +113,7 @@ func TestCheckSpecRefsFindsDangling(t *testing.T) {
 // req: 锚点）各自不报。
 func TestProseMarkdownLinkChecked(t *testing.T) {
 	root := writeCheckFixture(t)
-	// 给散文补链接命中点：好链接（本层 + ../ 相对）、坏链接、三类跳过形态、反引号豁免锁。
+	// 给散文补链接命中点：好链接（本层 + ../ 相对）、坏链接、四类跳过形态、反引号豁免锁。
 	prose := filepath.Join(root, ".specrune/spec/architecture.md")
 	body, err := os.ReadFile(prose)
 	if err != nil {
@@ -143,13 +139,19 @@ func TestProseMarkdownLinkChecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := findProblems(problems, RefKindPath, "workflow-templates.md"); len(got) != 1 {
+	// 坏链接带精确行号：extra 追加在夹具 3 行正文之后，第 4 行空行、第 5 行好链接，
+	// [模板](workflow-templates.md) 在第 6 行。
+	got := findProblems(problems, RefKindPath, "workflow-templates.md")
+	if len(got) != 1 {
 		t.Fatalf("散文坏链接应报 path-ref，实际: %+v", problems)
 	}
-	if got := findProblems(problems, RefKindPath, "workflow-templates.md"); len(got) == 1 && got[0].Line == 0 {
-		t.Fatalf("坏链接应带行号: %+v", got[0])
+	if got[0].Line != 6 {
+		t.Fatalf("坏链接应报精确行号 6，实际 %d", got[0].Line)
 	}
-	// 好链接与三类跳过形态一条都不报
+	if !got[0].Prose {
+		t.Fatalf("markdown 链接来源的问题应带 Prose 标记（specfix 据此跳过）: %+v", got[0])
+	}
+	// 好链接与四类跳过形态一条都不报
 	for _, ref := range []string{"engineering.md", "guides/index.md", "../spec/engineering.md",
 		"https://example.com/a.md", "mailto:a@b.c", "#architecture",
 		"archive/<YYYY-MM>/x.md", "req:engineering#go-engineering-constraints"} {
@@ -167,6 +169,132 @@ func TestProseMarkdownLinkChecked(t *testing.T) {
 	// 非散文（层目录）文件的反引号 + 链接全查不变，由 TestCheckSpecRefsFindsDangling 覆盖。
 }
 
+// markdown 链接检查必须跳过围栏代码块与行内反引号段：前者是引用的原文示例，
+// 后者是写法示例，都不是活引用。旧实现在原始行上匹配链接正则——反引号内的
+// 示例链接被当活引用报 path-ref，围栏内的示例同样误报。
+func TestProseLinkSkipsCodeFencesAndInlineCode(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/fence-prose.md",
+		"# 围栏与反引号\n\n"+
+			"写法 `[示例](.specrune/spec/old.md)` 是示例，不是活引用。\n"+
+			"```markdown\n"+ // 围栏开
+			"[围栏示例](fenced-ghost.md) 也不算。\n"+
+			"```\n"+ // 围栏闭
+			"但正文里的 [真悬空](real-ghost.md) 必须报。\n"+
+			// 混写围栏：``` 开的围栏按 CommonMark 只能由 ``` 关——~~~ 在其中只是
+			// 内容。共用翻转布尔会让 ~~~ 假关闭围栏：其后围栏内的示例被当活引用误报，
+			// 围栏后的正文反被漏报。
+			"```go\n[围栏内容](inside-tilde-ghost.md)。\n~~~ 假关闭\n```\n"+
+			"混写围栏后的正文 [真悬空2](post-tilde-ghost.md) 必须报。\n"+
+			"```text\n未闭合围栏后的 [链接](unclosed-ghost.md) 仍在围栏内。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{".specrune/spec/old.md", "fenced-ghost.md", "unclosed-ghost.md",
+		"inside-tilde-ghost.md"} {
+		if got := findProblems(problems, RefKindPath, ref); len(got) != 0 {
+			t.Errorf("示例链接 %q 在围栏/反引号内，不该报: %+v", ref, got)
+		}
+	}
+	for _, ref := range []string{"real-ghost.md", "post-tilde-ghost.md"} {
+		if got := findProblems(problems, RefKindPath, ref); len(got) != 1 {
+			t.Errorf("正文真悬空链接 %q 应报 1 条 path-ref，实际: %+v", ref, problems)
+		}
+	}
+}
+
+// 带行内锚点的合法链接不报：`[章节](a.md#section)` 的存在性只看文件，
+// 目标先剥 `#fragment` 再查。旧实现拿整串 join 路径，必然解析不出。
+func TestProseLinkStripsFragment(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/fragment-prose.md",
+		"# 锚点链接\n\n"+
+			"[存在章节](engineering.md#go-engineering-constraints) 不报。\n"+
+			"[锚点错文件对](architecture.md#no-such) 也不报——锚点正确性归 anchor 检查口径管。\n"+
+			"[真悬空](ghost.md#section) 要报，且报的 Ref 剥掉 fragment。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{"engineering.md#go-engineering-constraints",
+		"architecture.md#no-such", "ghost.md#section"} {
+		if got := findProblems(problems, RefKindPath, ref); len(got) != 0 {
+			t.Errorf("带 fragment 的链接 %q 不应按整串报: %+v", ref, got)
+		}
+	}
+	if got := findProblems(problems, RefKindPath, "ghost.md"); len(got) != 1 {
+		t.Errorf("悬空链接应报剥掉 fragment 后的路径，实际: %+v", problems)
+	}
+}
+
+// 根 spec/index.md 同时是散文与 index：清单表的断链先报 index-ref，
+// markdown 链接检查不得对同一目标再报 path-ref（consistency.md 的既有去重约定）。
+func TestProseLinkDedupesIndexRef(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/index.md",
+		"# 需求规格\n\n## Guidelines Index\n\n"+
+			"| 文件 | 覆盖 |\n|------|------|\n"+
+			"| [architecture](./architecture.md) | 架构 |\n"+
+			"| [ghost](./ghost.md) | 不存在 |\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindIndex, ".specrune/spec/ghost.md"); len(got) != 1 {
+		t.Fatalf("清单表断链应报 1 条 index-ref，实际: %+v", got)
+	}
+	if got := findProblems(problems, RefKindPath, "ghost.md"); len(got) != 0 {
+		t.Fatalf("index 表已报告的断链不应再报 path-ref，实际: %+v", got)
+	}
+	if got := findProblems(problems, RefKindPath, "./ghost.md"); len(got) != 0 {
+		t.Fatalf("./ghost.md 形态也不应重复报，实际: %+v", got)
+	}
+}
+
+// 子目录散文形态文件（非 index 的 .md）的 `..` 相对链接必须受守护：
+// pathLikeToken 显式排除含 `..` 的 token，反引号 token 检查对它恒不命中，
+// 这里是唯一的守护层。不含 `..` 的链接由既有 token 检查覆盖，不得双报。
+func TestSubdirProseDottedLinkChecked(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/guides/review.md",
+		"# 审查指南\n\n"+
+			"[好链接](../engineering.md) 不报；[幽灵](../ghost.md) 必须报。\n"+
+			"不带 .. 的 [普通坏链](plain-ghost.md) 走 token 检查，只报一条。\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/dots.md",
+		"# 层目录同理\n\n[幽灵](../ghost.md) 报。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dotted int
+	for _, p := range problems {
+		if p.Ref == "../ghost.md" {
+			dotted++
+			if !p.Prose {
+				t.Errorf("`..` 链接问题应带 Prose 标记: %+v", p)
+			}
+		}
+	}
+	if dotted != 2 {
+		t.Errorf("guides 与 backend 各应报 1 条 ../ghost.md（共 2），实际 %d: %+v", dotted, problems)
+	}
+	if got := findProblems(problems, RefKindPath, "../engineering.md"); len(got) != 0 {
+		t.Errorf("可解析的 .. 链接不应报: %+v", got)
+	}
+	if got := findProblems(problems, RefKindPath, "plain-ghost.md"); len(got) != 1 {
+		t.Errorf("不含 .. 的坏链应由 token 检查恰好报 1 条，实际: %+v", got)
+	}
+}
+
+// 活跃任务为 0 时任务工件仍必须解析。旧 glob 只扫 `tasks/*/`（深度 1），而归档在深度 3，
+// 所以「一个活跃任务都没有」的时段里那条 glob 恒为空——而这恰恰是任务进行中的常态：
+// 本任务自己的工件此刻也只在归档里。这个用例把那个时段单独钉住，否则回归只会被
+// 夹具里那个活跃任务意外兜住。
 func TestTaskArtifactsResolveWithNoActiveTask(t *testing.T) {
 	root := writeCheckFixture(t)
 	active := filepath.Join(root, filepath.FromSlash(".specrune/tasks/09-26-demo"))

@@ -423,6 +423,61 @@ func TestSpecFixAppendHonestReporting(t *testing.T) {
 	}
 }
 
+// 散文 markdown 链接的 path-ref 不进自动修复（F8）：链接 Ref 按所在文件目录解析，
+// 而 fix 的改名前身查找与行定位都按仓库根解释——基准错位会把「已修 root-new.md」
+// 写进报告、复检仍红。本用例按审查台账的复现步骤构造：根 old.md 改名 root-new.md，
+// 散文写 `[坏](old.md)`；fix 必须跳过、不改文件、不 commit、说明需手工修。
+func TestSpecFixSkipsProseLinks(t *testing.T) {
+	root, git := specFixFixture(t)
+	must := func(rel, body string) {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must("old.md", "# 旧\n")
+	must(".specrune/spec/architecture.md", "# 行为权威\n\n[坏](old.md) 链接悬空。\n")
+	git.run("add", "-A")
+	git.run("commit", "-q", "-m", "add prose link to old.md")
+	// 改名（git 认得出 R 记录），随后 touch spec 避开「只有代码动过」分支。
+	git.run("mv", "old.md", "root-new.md")
+	git.run("commit", "-q", "-m", "rename old.md")
+	must(".specrune/spec/architecture.md", "# 行为权威\n\n[坏](old.md) 链接悬空。改后。\n")
+	git.run("add", "-A")
+	git.run("commit", "-q", "-m", "touch spec after rename")
+
+	var out strings.Builder
+	rep, err := runSpecFix(root, loadSpecFixConfig(root), &out)
+	if err != nil {
+		t.Fatalf("runSpecFix: %v", err)
+	}
+	text := out.String()
+	if !strings.Contains(text, "散文链接需手工修") {
+		t.Fatalf("报告必须说明散文链接需手工修: %s", text)
+	}
+	if strings.Contains(text, "已修 old.md") {
+		t.Fatalf("散文链接不得被报告为已修: %s", text)
+	}
+	raw, _ := os.ReadFile(filepath.Join(root, ".specrune", "spec", "architecture.md"))
+	if body := string(raw); !strings.Contains(body, "[坏](old.md)") || strings.Contains(body, "root-new.md") {
+		t.Fatalf("散文文件不得被改写: %s", body)
+	}
+	if rep.Committed {
+		t.Fatal("无可修点时不应 commit")
+	}
+	// 复检：真错误仍在（这正是「不修」的诚实性——不假装修好）。
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindPath, "old.md"); len(got) != 1 {
+		t.Fatalf("复检应仍报 1 条 path-ref（未修就是未修），实际: %+v", problems)
+	}
+}
+
 // 无 git 目录：降级为只报告，不改文件、不崩溃。
 func TestSpecFixNoGitDegradesToReportOnly(t *testing.T) {
 	root, _ := specFixFixture(t)

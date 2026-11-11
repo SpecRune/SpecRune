@@ -15,10 +15,15 @@
 - 退出码：发现**真错误**（`index-ref` / `path-ref` / `anchor-ref` / `index-orphan` / `assertion`）= 1；干净 = 0；用法错误 = 2（既有约定）。`path-example` 是归类的文档示例，**不计入退出码**（req:consistency#example-classification-exit-code）——「分类」而不是「隐藏」。默认只报计数，`--verbose` 逐条输出；`--json` 始终包含全部条目。
 - `--json`：单行 JSON `{"problems": [...]}`，每项含
   `specPath / line / kind / ref / message`；无问题时 `problems` 为空数组。
+  来自 markdown 链接检查的条目另带可选 `prose: true` 标记——这类 Ref 的
+  解析基准是链接所在文件目录，`--fix` 据此跳过（见下）。
 - `--fix` 是检查的**修复侧**（`specrune/specfix.go` 的 `RunSpecFix`），只修机械可判的三类：
   index-ref（清单行移除）、path-ref（git 改名记录可判定前身时改写为新路径）、
   index-orphan（孤儿收录）。悬空锚点判不出正确目标、assertion 判假是代码错了、
   line-anchor / path-example / retired-budget 是警告级——全部只报告不修。
+  **散文 markdown 链接的 path-ref 同样只报告不修**：链接按所在文件目录解析，
+  而自愈器的改名前身查找与行定位都按仓库根解释——基准错位会改错行、报「已修」
+  而复检仍红；报告逐条标「散文链接需手工修」。
 - **自愈受 git 时序判据约束**：spec 最后改动**晚于**目标才修（spec 有机会跟上却没跟上）；
   目标更晚一律报「疑似代码 bug」不改，附两侧 commit 与时间——把 bug 写成规格比腐化更糟。
   孤儿收录同受此判据：代码新增文件而 spec 未动时不自动收录，等人确认。
@@ -33,7 +38,7 @@
 | 类型 | 来源 | 判定 |
 |---|---|---|
 | `index-ref` | index.md「Guidelines Index」表内链接（既有 IndexRefs 解析） | 目标文件必须存在 |
-| `path-ref` | 正文反引号 token 与行内 markdown 链接中形如仓库路径者 | 按「规格所在目录 → 仓库根 → `core/` → `core/internal/` → `.specrune/`」顺序解析，全部未命中**且不满足 req:consistency#example-classification-exit-code 分类判据**才记悬空；任务标准工件名（`prd.md`、`design.md`、`implement.md`、`implement.jsonl`、`check.jsonl`、`task.json`）按「任意任务中存在」解析，**活跃任务与归档任务都算**（归档在 `tasks/archive/<YYYY-MM>/<任务>/`，比活跃任务深两级） |
+| `path-ref` | 正文反引号 token 与行内 markdown 链接中形如仓库路径者 | 反引号 token 按「规格所在目录 → 仓库根 → `core/` → `core/internal/` → `.specrune/`」顺序解析，全部未命中**且不满足 req:consistency#example-classification-exit-code 分类判据**才记悬空；任务标准工件名（`prd.md`、`design.md`、`implement.md`、`implement.jsonl`、`check.jsonl`、`task.json`）按「任意任务中存在」解析，**活跃任务与归档任务都算**（归档在 `tasks/archive/<YYYY-MM>/<任务>/`，比活跃任务深两级）。markdown 链接 `[text](target)` 另有口径：**跳过围栏代码块与行内反引号段内的链接**（示例不是活引用）、目标**先剥 `#fragment`** 再查、**只按链接所在文件目录解析**（不走上述基准链）；覆盖面为散文文件全查、子目录**非 index** 文件只查含 `..` 的相对链接（不含 `..` 的目标已被 token 检查覆盖，再查会双报） |
 | `path-example` | 同上，但**解析不出是应该的**（占位模式、机器本地路径、Go 包路径、行号锚点、运行期产物目录） | 分类判据见 req:consistency#example-classification-exit-code；默认只报计数，`--verbose` 逐条输出（`--json` 始终包含），**不计入退出码** |
 | `anchor-ref` | 正文与 Go 注释里的显式标记 `req:<file>#<slug>`；历史写法 `req:<layer>/<file>#<slug>` | 不带层前缀的命中 `spec/<file>.md`（散文在根目录）；带层前缀的先找 `spec/<layer>/<file>.md`，再找同层 `<stem>-*.md`，最后回退 `spec/<file>.md` |
 | `index-orphan` | 某层 `index.md` 的文件清单（Guidelines Index / `文件清单` 表）未收录的**本层直接子 `.md`** | 文件存在但无人收录（孤儿）；只判直接子文件、只判**已有清单**的层（req:consistency#index-orphan） |
@@ -42,7 +47,13 @@
 
 扫描面是 `.specrune/spec/**/*.md` 与各**源码根**下的 `*.go`（含 `_test.go`——测试里的引用同属活引用面，但只认**注释**：整行 `//`、行尾 `//` 与块 `/* … */` 一视同仁（req:consistency#ref-coverage-rulings 裁决 1）；字符串字面量里的 `req:` 是夹具数据，不是活引用）。源码根列表由 `.specrune/config.yaml` 的 `spec_check.source_roots` 声明，未配置时默认 `core`（本仓库行为不变）；非 Go 项目没有该目录时**静默跳过**——扫描面缺失不是规格腐化，不是错误；配置为**空列表**是显式关闭扫描面。后者是 **R5 漂移根因**的修复：此前只扫 `.specrune/spec/**`，Go 注释里的 `req:injection-chain#research-package-priority` / `req:mem-search-scoring#mem-search-scoring` 长期无人校验，静默漂移了数个任务周期。`.specrune/tasks/**`、`.specrune/sessions/**`、`.specrune/.state/**`、`.git/**` 是**显式排除**的历史/运行期树（R8 历史冻结）。
 
-行为权威层 `requirements/**` 只查 index-ref 与 anchor-ref，**不查 path-ref**：该层是散文，反引号 token 多为描述性引用与 req:consistency#example-classification-exit-code 的反例（`archive/2099-99/`、`core/generated/` 之类**故意不存在**的示例），path-ref 在此只制造误报；该内容在旧单体规格文档时代本就不在扫描面内。
+行为权威层 `requirements/**`（今 `spec/` 根散文）的反引号 token 不查 path-ref，只查 index-ref
+与 anchor-ref：反引号 token 多为描述性引用与 req:consistency#example-classification-exit-code
+的反例（`archive/2099-99/`、`core/generated/` 之类**故意不存在**的示例），path-ref 在此只制造误报；
+该内容在旧单体规格文档时代本就不在扫描面内。但 markdown 链接 `[text](rel-path)` 是**明确引用
+意图**，照查：跳过围栏与行内反引号内的链接、目标剥 `#fragment` 后按**链接所在文件目录**解析
+（散文住在 spec 根，作者写链接天然以本文件为基准）。散文链接的 path-ref **不进自动修复**
+（见上文 `--fix` 条目）。
 
 **裁决（2026-10-10 实测，req:consistency#ref-coverage-rulings 裁决 2）**：临时打开该层的 `path-ref` 校验，当前干净仓立即退 1、报出约 150 条，逐类核对**真错误 0 条**——退役/历史路径（旧根家族、`internal/console`、`web/`、`daemon/*.go`）、以**其它基准**书写的裸文件名（`start.md`、`continue.md`）、外部标识（`@scoped/pkg`、`/api/...` 路由）与「上游曾是什么」的事实陈述。整体豁免**正确且必须**；**不**引入分类规则：这些 token 形态完全合法、只是不属于仓库路径引用，给不出既窄又能证伪的判据，放宽只会把真悬空一起放过。
 
@@ -53,7 +64,7 @@ path-ref 的 token 过滤规则**宁漏报不误报**：排除 URL、**首段是
 **含 `:` 且冒号后不是行号锚**（`^\d+([/-]\d+)*$`）者——CSS 的 `position:absolute/z-index`
 类文本不是路径；**以 `+` 开头者**——diff 装饰前缀（`-` 开头既有）；
 不带 `/` 的裸文件名只认文档与配置后缀（`.md`/`.yaml`/`.yml`/`.json`/`.jsonl`），带 `/` 的才检查
-全部已知后缀。同一目标已被 index-ref 报告过时不重复报。
+全部已知后缀。同一目标已被 index-ref 报告过时不重复报——markdown 链接检查同守此约。
 
 域名判据**要求后面有斜杠**，这条是承重的：写成「首段是域名即可」会把 `prd.md` /
 `index.md` / `config.yaml` / `task.json` 全部当裸域名跳过（`prd` 匹配首段、`md` 匹配
