@@ -15,11 +15,16 @@
 //                           语义本来就是逐轮替换）
 // 于是 SpecRune 的 stable/volatile 二分在 DSH 上是天然的。
 //
-// **异步注入走 `system-prompt/assemble` waterfall，不走 text 回调。**
-// `section.text` / `context.text` 是同步接口（源码里直接调用，不 await），而注入桥
-// 是异步的。DSH 自己的 working-directory 与 session-reference 两个官方插件都是这个
-// 套路：注册一个同步占位，再在 assemble waterfall 里 await 完把 `contribution.text`
-// 覆写掉。
+// **异步注入的两种姿势，按贡献点类型分。** `section.text` / `context.text` 是同步
+// 接口（源码里直接调用，不 await），而注入桥是异步的，所以内容都在 assemble
+// waterfall 里 await 完再落：
+//   - 稳定段（section）：覆写 `entry.text` 即可。sections 没有 refresh 重读，
+//     覆写值在整轮存活。
+//   - 易变段（context）：**必须走 `text` 回调 + 缓存**。DSH 的
+//     `systemPrompt.refreshContext()` 在每步请求准入前对已注册 context provider
+//     重读 text（`resolveContext`），waterfall 对 `entry.text` 的覆写活不过这次
+//     重读——静态串（含空串占位）会把覆写值刷掉（历史 bug：逐轮面包屑从未到达
+//     模型）。回调纯同步只读缓存，waterfall 算好后写缓存。
 
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -404,6 +409,40 @@ export const normalizeDshSessionId = (id) =>
     .replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._-]+|[._-]+$/g, "");
 export const inject = ["systemPrompt"];
 
+/** 易变段缓存上限：对齐 lastPrompt 的规模惯例（LAST_PROMPT_LIMIT=64）。 */
+export const VOLATILE_CACHE_LIMIT = 64;
+
+/**
+ * 易变段文本缓存（contextKey → 最新文本），导出供 volatile-context.test.mjs 回归。
+ *
+ * 为什么需要它：refreshContext 每步重读已注册 provider 的 text，waterfall 的
+ * entry.text 覆写存活不了；provider 注册 `text: (ctx) => cache.get(key) ?? ""`，
+ * waterfall（异步、唯一写者）把算好的文本写进这里，refresh 重读时才取得回。
+ * 键是 contextKeyFor 的会话键——refresh 回调收到的 context 与 assemble waterfall
+ * 收到的是同一个 `assembleContextFor(agent)` 产物（`{ agent, scope, signal }`），
+ * 两侧 `agent.session.id` 一致，不会串台。空文本删键：桥本轮没返回内容时 refresh
+ * 渲染为空，而不是复用上一轮的旧面包屑。
+ *
+ * @param {number} limit 缓存键数上限，FIFO 淘汰。
+ */
+export const createVolatileCache = (limit = VOLATILE_CACHE_LIMIT) => {
+  const map = new Map();
+  return {
+    get: (key) => map.get(key),
+    /** @param {string} key 会话键；@param {string} text 最新易变段文本，空串删键。 */
+    set(key, text) {
+      if (!text) {
+        map.delete(key);
+        return;
+      }
+      if (!map.has(key) && map.size >= limit) {
+        map.delete(map.keys().next().value);
+      }
+      map.set(key, text);
+    },
+  };
+};
+
 export function apply(ctx, config) {
   // **仓库根不能在这里定死。** apply 在宿主启动时跑一次，那时的 process.cwd() 是宿主
   // 进程自己的目录，不是会话的工作目录——resolveRepoRoot 会一路向上找不到 .specrune，
@@ -483,19 +522,24 @@ export function apply(ctx, config) {
     );
   };
 
-  // 同步占位：真正的内容由下面的 assemble waterfall 覆写。注册它是为了让两个贡献点
-  // **有名字、有顺序、有稳定的位置**——waterfall 里按 name 找到再改 text。
+  // 稳定段仍是同步占位 + waterfall 覆写（sections 无 refresh 重读，覆写存活）。
   const disposeStable = ctx.systemPrompt.section({
     name: STABLE_SECTION,
     order: ctx.systemPrompt.getSectionOrder("FILE_REFERENCE"),
     interpolate: false,
     text: "",
   });
+  // 易变段必须走 text 回调：refreshContext 每步重读已注册 provider 的 text，静态串
+  // 占位会把 waterfall 覆写刷掉。回调纯同步只读 volatileCache（无 IO、无缓存时返回
+  // 空串——首次 assemble 前 DSH 就会调它）；真正的内容由下面的 assemble waterfall
+  // 算好写入缓存。回调收到的 context 即 assembleContextFor(agent) 产物，取
+  // agent.session.id 推导的键与 waterfall 侧逐字一致。
+  const volatileCache = createVolatileCache();
   const disposeVolatile = ctx.systemPrompt.context({
     name: VOLATILE_CONTEXT,
     order: ctx.systemPrompt.getContextOrder("SUBAGENT_DELEGATION"),
     interpolate: false,
-    text: "",
+    text: (c) => volatileCache.get(contextKeyFor(c?.agent?.session?.id)) ?? "",
   });
 
   // 逐轮注入。prepend: true 让本监听器先于下游跑，拿到 `next()` 之后的最终 assembly
@@ -619,9 +663,13 @@ export function apply(ctx, config) {
       const crumb = wfRes.ok ? wfRes.value?.block : undefined;
       if (crumb && !wfRes.value?.skipped && crumb.trim().length > 0) parts.push(crumb);
       const volatile = parts.join("\n\n");
-      if (volatile) {
+      const volatileText = volatile ? `${INJECTION_SENTINEL}\n${volatile}` : "";
+      // 写缓存（空段删键）——refreshContext 重读 provider 时靠它取回最新文本；
+      // entry.text 覆写保留，waterfall 路径（assemble 当轮）仍以它为准。
+      volatileCache.set(contextKey, volatileText);
+      if (volatileText) {
         const entry = result.contexts.find((c) => c.name === VOLATILE_CONTEXT);
-        if (entry) entry.text = `${INJECTION_SENTINEL}\n${volatile}`;
+        if (entry) entry.text = volatileText;
         debug(
           `注入 VOLATILE ${Buffer.byteLength(volatile, "utf8")} 字节` +
             `（面包屑 ${crumb ? "有" : "无"}）`,

@@ -273,62 +273,23 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
 // TestSpecCheckGateActiveManifestsFitBudget 检查活跃任务（.specrune/tasks/*/）的
 // implement.jsonl / check.jsonl 每个条目指向的文件不超过
 // DefaultContextInjectionMaxFileBytes（32768）。
-// 只扫活跃任务，不扫 archive/——归档清单不再参与注入（design.md §5）。
+//
+// 「活跃」用 IsActiveTask 判定：completed / done / canceled 的任务在等归档，
+// 不会再被派发，清单不再参与注入——不跳过会让「任务忘了归档」把 CI 长期打红，
+// 且红的原因与代码无关（issue #100）。task.json 缺失或读不出时按活跃处理：
+// 宁多查，不因坏文件静默放行。archive/ 不扫——归档清单不再参与注入（design.md §5）。
 //
 // 两侧断言：
 //   - 绿侧：所有活跃任务清单条目的目标文件都在限内
 //   - 红侧（TestSpecCheckGateActiveManifestsFitBudget_Fixture）：故意超限条目被检测到
+//   - terminal 侧（..._SkipsTerminalTasks）：completed / canceled / done 被跳过，
+//     缺失或损坏 task.json 的任务仍被检查
 func TestSpecCheckGateActiveManifestsFitBudget(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	tasksDir := filepath.Join(root, ".specrune", "tasks")
-
-	tasksEntries, err := os.ReadDir(tasksDir)
+	offenders, err := activeManifestOversizeOffenders(root, DefaultContextInjectionMaxFileBytes)
 	if err != nil {
-		t.Fatalf("读 .specrune/tasks/ 失败: %v", err)
+		t.Fatal(err)
 	}
-
-	cap := DefaultContextInjectionMaxFileBytes
-	var offenders []string
-
-	for _, entry := range tasksEntries {
-		if !entry.IsDir() {
-			continue
-		}
-		if entry.Name() == "archive" {
-			continue
-		}
-
-		for _, manifestName := range []string{"implement.jsonl", "check.jsonl"} {
-			manifestPath := filepath.Join(tasksDir, entry.Name(), manifestName)
-			data, err := os.ReadFile(manifestPath)
-			if err != nil {
-				if os.IsNotExist(err) {
-					continue
-				}
-				t.Fatalf("读 %s 失败: %v", manifestPath, err)
-			}
-
-			for line := range strings.SplitSeq(string(data), "\n") {
-				line = strings.TrimSpace(line)
-				if line == "" {
-					continue
-				}
-				fileField := extractJSONLFile(line)
-				if fileField == "" {
-					continue
-				}
-				targetPath := filepath.Join(root, fileField)
-				if fi, err := os.Stat(targetPath); err == nil {
-					if fi.Size() > int64(cap) {
-						offenders = append(offenders,
-							fmt.Sprintf("%s (via %s/%s)  %d B  (触顶 %d B)",
-								fileField, entry.Name(), manifestName, fi.Size(), cap))
-					}
-				}
-			}
-		}
-	}
-
 	if len(offenders) > 0 {
 		var b strings.Builder
 		for _, o := range offenders {
@@ -342,49 +303,39 @@ func TestSpecCheckGateActiveManifestsFitBudget(t *testing.T) {
 	}
 }
 
-// TestSpecCheckGateActiveManifestsFitBudget_Fixture 验证闸门在清单指向超限文件时确实为红。
-func TestSpecCheckGateActiveManifestsFitBudget_Fixture(t *testing.T) {
-	root := t.TempDir()
-	cap := DefaultContextInjectionMaxFileBytes
-
-	targetDir := filepath.Join(root, ".specrune", "spec")
-	if err := os.MkdirAll(targetDir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	targetFile := filepath.Join(targetDir, "oversized.md")
-	content := make([]byte, cap+1)
-	if err := os.WriteFile(targetFile, content, 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	taskDir := filepath.Join(root, ".specrune", "tasks", "fixture-task")
-	if err := os.MkdirAll(taskDir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	manifestPath := filepath.Join(taskDir, "implement.jsonl")
-	relTarget := filepath.Join(".specrune", "spec", "oversized.md")
-	manifestLine := fmt.Sprintf(`{"file":%q,"reason":"fixture"}`, relTarget)
-	if err := os.WriteFile(manifestPath, []byte(manifestLine+"\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	tasksDir := filepath.Join(root, ".specrune", "tasks")
+// activeManifestOversizeOffenders 扫描 .specrune/tasks/*/ 中仍会被派发的任务，
+// 返回 implement.jsonl / check.jsonl 里指向超过 cap 字节文件的条目。
+//
+// 跳过判据用 IsActiveTask：完成与取消的任务都不会再被派发，其清单不再参与
+// 注入，字节预算对它们没有意义（issue #100）。task.json 缺失/读不出时按活跃
+// 处理——坏元数据不是放行超限清单的理由。
+func activeManifestOversizeOffenders(root string, cap int) ([]string, error) {
+	tasksDir := filepath.Join(root, DirWorkflow, "tasks")
 	tasksEntries, err := os.ReadDir(tasksDir)
 	if err != nil {
-		t.Fatal(err)
+		return nil, fmt.Errorf("读 %s 失败: %w", tasksDir, err)
 	}
 
-	var found bool
+	var offenders []string
 	for _, entry := range tasksEntries {
-		if !entry.IsDir() || entry.Name() == "archive" {
+		if !entry.IsDir() || entry.Name() == DirArchive {
 			continue
 		}
+		taskDir := filepath.Join(tasksDir, entry.Name())
+		if task, err := LoadTask(taskDir); err == nil && task != nil && !IsActiveTask(task.Status) {
+			continue
+		}
+
 		for _, manifestName := range []string{"implement.jsonl", "check.jsonl"} {
-			mp := filepath.Join(tasksDir, entry.Name(), manifestName)
-			data, err := os.ReadFile(mp)
+			manifestPath := filepath.Join(taskDir, manifestName)
+			data, err := os.ReadFile(manifestPath)
 			if err != nil {
-				continue
+				if os.IsNotExist(err) {
+					continue
+				}
+				return nil, fmt.Errorf("读 %s 失败: %w", manifestPath, err)
 			}
+
 			for line := range strings.SplitSeq(string(data), "\n") {
 				line = strings.TrimSpace(line)
 				if line == "" {
@@ -394,15 +345,103 @@ func TestSpecCheckGateActiveManifestsFitBudget_Fixture(t *testing.T) {
 				if fileField == "" {
 					continue
 				}
-				target := filepath.Join(root, fileField)
-				if fi, err := os.Stat(target); err == nil && fi.Size() > int64(cap) {
-					found = true
+				targetPath := filepath.Join(root, fileField)
+				if fi, err := os.Stat(targetPath); err == nil && fi.Size() > int64(cap) {
+					offenders = append(offenders,
+						fmt.Sprintf("%s (via %s/%s)  %d B  (触顶 %d B)",
+							fileField, entry.Name(), manifestName, fi.Size(), cap))
 				}
 			}
 		}
 	}
-	if !found {
-		t.Fatal("夹具失败：清单条目指向超限文件但未被检测到（判据写反或遍历遗漏）")
+	return offenders, nil
+}
+
+// writeOversizedTaskFixture 创建一份超限目标文件与任务清单，返回目标文件的
+// 仓库相对路径。status 为空时不写 task.json；"malformed" 写坏 JSON；其余按
+// 给定状态写 task.json。
+func writeOversizedTaskFixture(t *testing.T, root, taskName, status, targetName string, cap int) string {
+	t.Helper()
+	target := filepath.Join(root, DirWorkflow, DirSpec, targetName)
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, make([]byte, cap+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	taskDir := filepath.Join(root, DirWorkflow, "tasks", taskName)
+	if err := os.MkdirAll(taskDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	switch status {
+	case "":
+		// 不写 task.json：模拟半创建/坏元数据，闸门按活跃处理
+	case "malformed":
+		if err := os.WriteFile(filepath.Join(taskDir, FileTaskJSON), []byte("{"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	default:
+		body := fmt.Sprintf("{\"name\":%q,\"status\":%q}\n", taskName, status)
+		if err := os.WriteFile(filepath.Join(taskDir, FileTaskJSON), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rel, err := filepath.Rel(root, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel = filepath.ToSlash(rel)
+	manifest := fmt.Sprintf("{\"file\":%q,\"reason\":\"fixture\"}\n", rel)
+	if err := os.WriteFile(filepath.Join(taskDir, "implement.jsonl"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return rel
+}
+
+// TestSpecCheckGateActiveManifestsFitBudget_Fixture 验证闸门在清单指向超限文件时确实为红。
+func TestSpecCheckGateActiveManifestsFitBudget_Fixture(t *testing.T) {
+	root := t.TempDir()
+	cap := DefaultContextInjectionMaxFileBytes
+	rel := writeOversizedTaskFixture(t, root, "fixture-task", StatusPlanning, "oversized.md", cap)
+
+	offenders, err := activeManifestOversizeOffenders(root, cap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(offenders) != 1 || !strings.Contains(offenders[0], rel) {
+		t.Fatalf("夹具失败：清单条目指向超限文件但未被检测到，实际: %+v", offenders)
+	}
+}
+
+// TestSpecCheckGateActiveManifestsFitBudget_SkipsTerminalTasks 锁住 issue #100：
+// 完成/取消的任务在等归档，清单不再参与注入，不该继续卡字节预算；缺失或损坏
+// task.json 的任务仍按活跃检查，不能借坏元数据静默放行超限条目。
+func TestSpecCheckGateActiveManifestsFitBudget_SkipsTerminalTasks(t *testing.T) {
+	root := t.TempDir()
+	cap := DefaultContextInjectionMaxFileBytes
+	active := writeOversizedTaskFixture(t, root, "active", StatusInProgress, "active.md", cap)
+	completed := writeOversizedTaskFixture(t, root, "completed", StatusCompleted, "completed.md", cap)
+	canceled := writeOversizedTaskFixture(t, root, "canceled", StatusCanceled, "canceled.md", cap)
+	done := writeOversizedTaskFixture(t, root, "done", StatusDone, "done.md", cap)
+	missing := writeOversizedTaskFixture(t, root, "missing-meta", "", "missing.md", cap)
+	malformed := writeOversizedTaskFixture(t, root, "malformed-meta", "malformed", "malformed.md", cap)
+
+	offenders, err := activeManifestOversizeOffenders(root, cap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(offenders, "\n")
+	for _, rel := range []string{active, missing, malformed} {
+		if !strings.Contains(joined, rel) {
+			t.Errorf("非 terminal 任务 %q 的超限清单应被检查，实际: %+v", rel, offenders)
+		}
+	}
+	for _, rel := range []string{completed, canceled, done} {
+		if strings.Contains(joined, rel) {
+			t.Errorf("terminal 任务 %q 的清单不该再卡预算，实际: %+v", rel, offenders)
+		}
 	}
 }
 

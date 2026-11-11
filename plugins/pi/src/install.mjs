@@ -132,12 +132,18 @@ function listMarkdown(srcDir, targetDir, prefix = "") {
 // templateFiles 是本次安装要落盘的全部自有文件。settings.json 不在其中：
 // 它是混合所有权文件，走键级合并与擦除，不能按「整文件哈希」删除。
 //
-// 扩展内容按解析到的本机二进制注入后再返回：状态哈希也随即按注入后的内容计算，
-// 否则升级时会把「注入路径变了」误判成用户改动。
-export function templateFiles(bundledBinary = locateBundledBinary()) {
+// 只有 global 安装把解析到的本机二进制注入扩展：project 的扩展文件通常随仓库
+// 提交，写入绝对路径会在其他机器/开发者上失效，也会让每次安装产生无意义的
+// diff。project 保留占位符，本机路径记进状态文件，运行时按 cliPath、项目依赖树
+// 与 PATH 定位。
+export function templateFiles(bundledBinary = locateBundledBinary(), ctx = {}) {
   const extensionSource = readFileSync(join(PKG_ROOT, "src", "extension.ts"), "utf8");
+  const content =
+    ctx.targets?.scope === "global"
+      ? injectBundledBinary(extensionSource, bundledBinary)
+      : extensionSource;
   return [
-    { rel: EXTENSION_REL, content: injectBundledBinary(extensionSource, bundledBinary) },
+    { rel: EXTENSION_REL, content },
     ...listMarkdown(AGENTS_REL, AGENTS_REL),
     ...listMarkdown(PROMPTS_REL, PROMPTS_REL, "specrune-"),
   ];
@@ -543,6 +549,11 @@ const adapter = {
   defaultScope: "project",
   resolveTargets,
   templateFiles,
+  // project 扩展不写绝对路径；运行时从状态文件读 cliPath。global 也一并记录，
+  // 便于排障，且状态本来就是机器本地文件。
+  stateFields(result) {
+    return { cliPath: result.bundledBinary ? resolve(result.bundledBinary) : "" };
+  },
   detectOtherScope,
   otherScopeError,
   missingBinaryWarning,

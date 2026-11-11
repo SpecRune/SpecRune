@@ -32,7 +32,11 @@
   内容与磁盘一致」——旧版 init/update 管理过的宿主文件没有安装器状态，但项目
   清单仍能证明用户没改过；两处都对不上则保留并列出，`--force` 覆盖前把原文件
   备份为 `<文件名>.bak`。
-  OpenCode / Pi 的安装器把平台包二进制**绝对路径注入**插件；DSH 把二进制复制进
+  OpenCode / Pi 的 **global** 安装把平台包二进制**绝对路径注入**插件；project 安装
+  保留占位符（项目宿主文件随仓库提交，本机绝对路径换台机器即失效），本机路径写进
+  项目状态文件 `.specrune/.state/plugins/<adapter>.json` 的 `cliPath`（`.state/`
+  在 gitignore 内）。运行时从插件所在目录向上找最近的 `.specrune` 读 `cliPath`，
+  取不到再找项目 `node_modules` 平台包，最后回退 PATH。DSH 把二进制复制进
   中立目录的 `bin/`；Claude 全局安装复制到 `<claude-root>/specrune/bin`（project
   模式不复制，hook 指向全局 CLI）；Codex 不复制，hook 指向全局 CLI（旧版复制进
   项目 `.codex` 的二进制在卸载时整目录清场）。运行时或 hook 命令优先命中自带
@@ -136,10 +140,10 @@
   `npm i -g specrune@latest`。
 - `init` 在 npm 的 `_npx` 临时目录拒绝，提示先全局安装。
 - `doctor` 人读输出「安装渠道」，`--json` 增加 `installChannel`。
-- Windows 插件定位顺序：`SPECRUNE_BIN` → 安装器注入的平台二进制 → 向上查找 npm
-  平台包 → PATH。`SPECRUNE_BIN` 与注入档按扩展名识别 shim；PATH 档依次找
-  `specrune.exe` / `specrune.cmd`。cmd shim 经 `cmd /d /s /c` 拉起；超时用
-  `taskkill` 杀进程树。
+- Windows 插件定位顺序：`SPECRUNE_BIN` → 安装器注入的平台二进制 → 项目状态
+  `cliPath` → 向上查找 npm 平台包 → PATH。`SPECRUNE_BIN` 与注入档按扩展名识别 shim；
+  PATH 档依次找 `specrune.exe` / `specrune.cmd`。cmd shim 经 `cmd /d /s /c` 拉起；
+  超时用 `taskkill` 杀进程树。
 - 插件安装器找不到平台二进制时注入空串并告警，运行期自然回退下一档；不写死
   一个不存在的路径。
 
