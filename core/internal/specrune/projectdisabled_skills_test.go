@@ -47,6 +47,12 @@ func TestProjectDisableSkillGate(t *testing.T) {
 		t.Error("specrune-next 只加一行指路，不应复制完整停止规则")
 	}
 
+	// goal 驱动段的存在性闸门（req:task-workflow#in-progress-goal-driver）：
+	// 删掉整段不会有别的测试变红，技能与契约就悄悄脱节。
+	if !strings.Contains(next, "req:task-workflow#in-progress-goal-driver") {
+		t.Error("specrune-next/SKILL.md 缺 goal 驱动契约指引（req:task-workflow#in-progress-goal-driver）")
+	}
+
 	// setup 是初始化入口：它必须在没有 .specrune/ 时也能运行。
 	setup := skillBody(t, assets.Skills(), "specrune-setup")
 	if strings.Contains(setup, projectGateRule) {
@@ -54,6 +60,9 @@ func TestProjectDisableSkillGate(t *testing.T) {
 	}
 }
 
+// 2026-11-10 事故：新会话在收尾路由时把 session log 里的「推送+开 PR」历史模式
+// 当成流程外推，未经授权开了上游 PR。护栏必须同时覆盖 specrune-next（无任务路由）
+// 与 specrune-finish-work（收尾技能）两条路径——只护一边，模型走另一边就绕过。
 // TestSkillCopiesMatchEmbeddedSourceEverywhere 覆盖三处副本的逐字节一致性。
 //
 // TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource 已锁 `.agents/skills`；

@@ -596,6 +596,30 @@ func TestNextExplainsWhyNumbersAreAbsent(t *testing.T) {
 	}
 }
 
+// TestGoalStepDefersPhaseNumbers：goal 步骤（Step 2）与去编号说明是同一个坑。
+//
+// 完成门槛跨阶段成立，行文里极容易顺手写成「before Phase 2 is done」或
+// 「after Phase 3」——共享入口对每个模板都成立，模板改了阶段含义，编号就悄悄指错，
+// 而 `--step` 对不存在的编号返回空串、退出码 0。所以这段只许用阶段名，不许出现步号。
+// 安装副本同样扫：只改 git 副本、全局副本不同步时，用户读到的是旧的带号版本。
+func TestGoalStepDefersPhaseNumbers(t *testing.T) {
+	stepNumberRe := regexp.MustCompile(`\b[123]\.\d\b`)
+	for label, body := range map[string]string{
+		"assets":  skillAsset(t, "specrune-next"),
+		".agents": optionalSample(t, ".agents", "skills", "specrune-next", "SKILL.md"),
+	} {
+		start := strings.Index(body, "## Step 2:")
+		end := strings.Index(body, "## Step 3:")
+		if start < 0 || end <= start {
+			t.Fatalf("%s 的 specrune-next 找不到 goal 步骤段（Step 2 → Step 3）", label)
+		}
+		if m := stepNumberRe.FindString(body[start:end]); m != "" {
+			t.Errorf("%s 的 goal 步骤硬编码了步号 %q：完成门槛跨阶段成立，"+
+				"编号由各模板决定，改写成阶段名（Phase 2 / Phase 3）", label, m)
+		}
+	}
+}
+
 // TestSharedEntriesAreWorkflowOnly：入口只负责加载项目 workflow，不携带本仓库的路由表。
 //
 // 入口资产会被复制到外部项目；如果这里重新出现 native/tdd 的状态表，用户修改

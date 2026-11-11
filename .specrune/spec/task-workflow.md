@@ -453,3 +453,38 @@ inline 模式的 fresh 新鲜度较弱：账本标注 `inline: weaker freshness`
 拿到新 Phase 2。本仓库的 `.specrune/workflow.md` 是安装副本，同批刷新并更新
 `.template-hashes.json` 的 workflow 哈希（不手改哈希）。未跑过 check 的旧任务没有
 `review.md`；第一轮 check 创建它，trivial 任务不受影响。
+
+## in_progress 的 goal 驱动契约 {#in-progress-goal-driver}
+
+入口技能 `specrune-next` 在任务转 `in_progress` 时，可用宿主的 goal 机制做无人值守驱动。
+以下是契约，措辞可因载体不同，语义不变。宿主无 goal 工具即静默回落面包屑，不拿
+todo / reminder / plan 工具顶替。
+
+**时点与豁免**：`task start` 成功、加载具体步骤之前。默认立——请求已经过 Request Triage
+才成为任务，存疑即立；仅当整件事是一个文件的纯文案（立 goal 纯属仪式）时豁免。豁免只对
+「还没有 goal」生效，已绑定本任务的 goal 一律复用。
+
+**复用与替换**：先读 goal 状态再决定要不要新建。以下分支以**本任务**的 goal 为主语；属于
+另一任务的 goal 不论状态一律改指（见下条）。本任务：active → 复用；disarmed → 请用户 rearm；
+completed → 新建；paused → 用户 resume 或 clear（多数宿主两者都是用户命令），无论选哪个都回读
+状态、按本表走到落定（复用或新建）——resume 落在复用、clear 落在新建。本任务分支内的新建在已有 goal 存在时
+会报错，所以复用判定必须在新建立之前。
+
+**切换任务**：唯一路径是改指——先改 objective 里的任务路径，再用读工具核对旧路径已消失
+（改需要当前 revision）。改指即完成归位，旧任务照常各自收尾；旧任务未归档不阻碍改指。不 clear
+后裸跑（会丢掉驱动能力），也不复用（一个 goal 不驱动两个任务）。
+
+**状态不翻**：任务状态是唯一真源，goal 只是驱动者；goal 状态变化不得回写任务状态。
+
+**block 与 pause 的边界**：普通红轮不 block，还有修复预算就继续。撞 review 轮次上限由模型
+自己调 blocked（宿主没有自动触发）；硬阻塞（凭证、权限、真歧义）或只能由用户做的决定同理，
+reason 带失败项。能 pause 就 pause，不能才 block；用户喊停即 pause，不 clear。blocked 只是
+goal 的状态，任务仍是 `in_progress`，两者都要用户 resume 才能动。
+
+**完成门槛**：验收标准全满足、`specrune task finish` 成功、任务已归档，三者同时成立才可
+complete，落在核验它的那一轮或其后的 goal 轮。Phase 3 的 spec 更新、commit、会话记录、归档
+任一步未完成都算早。blocked 轮与红轮不得 complete。push / PR 不在门槛内——对外操作仍归用户裁决，goal 的完成
+不等于已推送。
+
+**守护机制**：`projectdisabled_skills_test.go` 的 `TestProjectDisableSkillGate` 断言
+`specrune-next` 正文含 `req:task-workflow#in-progress-goal-driver`，删掉整段 goal 步骤即红。
