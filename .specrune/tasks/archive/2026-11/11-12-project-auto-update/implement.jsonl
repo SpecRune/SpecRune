@@ -1,0 +1,3 @@
+{"file":".specrune/spec/backend/npm-distribution.md","reason":"插件包模板、安装状态与 CLI 分发边界"}
+{"file":".specrune/spec/backend/injection-chain-impl.md","reason":"hook 预算、易变段与注入链约束"}
+{"file":".specrune/spec/backend/agent-plugin-contract.md","reason":"宿主插件模板与协议契约"}
