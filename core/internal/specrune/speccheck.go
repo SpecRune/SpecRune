@@ -117,6 +117,10 @@ type RefProblem struct {
 	Kind     string `json:"kind"`
 	Ref      string `json:"ref"`
 	Message  string `json:"message"`
+	// Prose 标记该条来自 markdown 链接检查（`[text](target)`，非反引号 token）。
+	// 这类 Ref 按链接所在文件目录解析，而 specfix 的改写基准是仓库根——基准错位
+	// 会让「已修」写进报告、复检仍红，故 specfix 对 Prose 条目只报告不修。
+	Prose bool `json:"prose,omitempty"`
 }
 
 // CheckOutput 是 `specs --check --json` 的输出契约（req:consistency#check-command-surface）。
@@ -148,8 +152,12 @@ var (
 	reqMarkerRe = regexp.MustCompile(`req:([A-Za-z0-9._/-]+)#([a-z0-9-]+)`)
 	// 反引号包裹的行内代码 token
 	backtickRe = regexp.MustCompile("`([^`\n]+)`")
-	// 行内 markdown 链接目标（不含空格的括号目标；空格目标是标题式链接，不查）
-	inlineLinkRe = regexp.MustCompile(`\]\(([^)\s]+)\)`)
+	// 行内 markdown 链接目标（不含空格的括号目标）。含空格的目标只认尖括号形态 `<my file.md>`，
+	// 无尖括号的仍按空格截断；标题式链接的标题由捕获组整体排除。
+	inlineLinkRe = regexp.MustCompile(`\]\((<[^)>]+>|[^)\s]+)(?:\s+"[^"]*")?\)`)
+	// 散文文件的 markdown 链接（含可选标题）。散文豁免反引号 token 的 path-ref 检查，
+	// 但 `[text](rel-path)` 是明确引用意图，不在豁免之列（req:consistency#spec-ref-check）。
+	proseLinkRe = regexp.MustCompile(`\[[^\]]*\]\((<[^)>]+>|[^)\s]+)(?:\s+"[^"]*")?\)`)
 	// 域名风格的首段（golang.org/x/sys 是模块路径不是文件）。
 	//
 	// 要求后面必有 `/`：写成 `(/|$)` 会让 `prd.md` / `index.md` / `task.json` 被当成裸域名跳过
@@ -271,8 +279,10 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 		// **文件形态**：散文是单层根目录下的 `spec/<file>.md`，实现规范带一层子目录
 		// （`spec/<layer>/<file>.md`）。目录结构变了判据不该跟着失效。
 		proseLayer := isRootProse(sf.Path)
-		for i, line := range strings.Split(sf.Content, "\n") {
-			lineNo := i + 1
+		// 围栏里是引用的原文示例，不是活引用：围栏行与围栏内的行**整行跳过**——不做
+		// 反引号剥离、不查 token、不查链接、不查 req 锚点。三个检查面同用一个状态机
+		//（req:consistency#check-scope-classes）；先剥反引号再判围栏会把围栏行自己剥坏。
+		fencedLines(sf.Content, func(lineNo int, line string) {
 			if !proseLayer {
 				for _, tok := range pathTokensInLine(line) {
 					// index 表里已报告过的断链，正文扫描不重复报
@@ -298,6 +308,58 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 					})
 				}
 			}
+			// markdown 链接照查：豁免只针对反引号 token（描述性引用与故意
+			// 不存在的示例太多），`[text](rel-path)` 是明确引用意图，目标不存在就是真悬空。
+			// 覆盖面与口径（req:consistency#check-scope-classes）：
+			//   - 围栏外的行才查，且剥掉行内反引号 `...` 段里的链接——两者都是写法示例；
+			//   - 目标先剥 `?query` 再剥 `#fragment`，剥完为空才跳过——`?raw=1` 剥完是空串，
+			//     `a.md?raw=1#frag` 剥完是 `a.md`；`?` 在前时整个 query（含其中的 `#`）
+			//     由第一个 Cut("?") 一并丢弃，第二个 Cut 在这条分支不起作用；
+			//   - index 表已报过的断链不重复报（missingIndex，同一去重约定）；
+			//   - 先按链接所在文件目录解析——散文住在 spec/ 根，作者写链接时天然以
+			//     本文件为基准；未命中才回退反引号 token 的五段基准链（见下方 F8）；
+			//   - 散文全查；子目录文件只查含 `..` 的链接，不含 `..` 的目标已被
+			//     pathTokensInLine 的行内链接 token 检查覆盖（此处再查会双报），
+			//     而 `..` 被 pathLikeToken 显式排除——index 也不例外：它的 token 检查
+			//     同样跳过 `..`，按 `!IsIndex` 排除会让子目录 index 的 `..` 链接整条无守护，
+			//     所以这里不再按 IsIndex 排除，覆盖面交给内层的 `..` 过滤。
+			{
+				// 剥行内反引号段：换成空反引号对 `` 占位，避免两侧文本粘连拼出新链接形态。
+				stripped := backtickRe.ReplaceAllString(line, "``")
+				for _, m := range proseLinkRe.FindAllStringSubmatch(stripped, -1) {
+					// 尖括号只是允许空格的定界符，剥掉后照查；剥完仍含 `<` `>` 的是占位目标。
+					target := strings.TrimSuffix(strings.TrimPrefix(m[1], "<"), ">")
+					if proseLinkSkippable(target) {
+						continue
+					}
+					target, _, _ = strings.Cut(target, "?")
+					target, _, _ = strings.Cut(target, "#")
+					if target == "" {
+						continue
+					}
+					if !proseLayer && !strings.Contains(target, "..") {
+						continue
+					}
+					abs := filepath.Clean(filepath.Join(specDir, filepath.FromSlash(target)))
+					if missingIndex[abs] {
+						continue
+					}
+					if pathExists(abs) {
+						continue
+					}
+					// 链接所在目录未命中时回退反引号 token 的基准链（review F8）：散文里
+					// `[x](start.md)` 这类按惯例写的裸文件名，目标概念上在别处，单靠文件
+					// 目录会误报；同一张 path-ref 契约下两种写法不该一个能解析一个不能。
+					if resolveSpecRef(repoRoot, specDir, target) {
+						continue
+					}
+					problems = append(problems, RefProblem{
+						SpecPath: sf.Path, Line: lineNo, Kind: RefKindPath, Ref: target,
+						Prose:   true,
+						Message: "markdown 链接目标不存在",
+					})
+				}
+			}
 			for _, m := range reqMarkerRe.FindAllStringSubmatch(line, -1) {
 				if anchorTargetExists(repoRoot, m[1]+"#"+m[2]) {
 					continue
@@ -307,7 +369,7 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 					Message: "req: 标记指向的锚点不存在",
 				})
 			}
-		}
+		})
 	}
 
 	// Go 源码注释扫描：活引用面不止 .specrune/spec/**。
@@ -351,6 +413,26 @@ func isRootProse(relPath string) bool {
 		return false
 	}
 	return !strings.Contains(strings.TrimPrefix(rel, prefix), "/")
+}
+
+// proseLinkSkippable 报告 markdown 链接目标是否可跳过存在性检查。
+//
+// 跳过的都不是「指到仓库内某文件」的引用意图：
+//   - 外链（http://、https://、mailto: 及任意 scheme://）；
+//   - 协议相对（`//host/a.md`）与绝对路径（`/etc/hosts`）：不相对本文件目录；
+//   - 纯锚点（#slug）与纯查询串（?raw=1）：指向本文档自身，由调用方剥掉后判空；
+//   - 含 `<` `>` 的占位目标（`archive/<YYYY-MM>/`）：模板不是引用；
+//   - `req:` 锚点引用：req:<file>#<slug> 由 reqMarkerRe 全量校验，这里查会重复报。
+func proseLinkSkippable(target string) bool {
+	lower := strings.ToLower(target)
+	if strings.Contains(lower, "://") || strings.HasPrefix(lower, "mailto:") {
+		return true
+	}
+	if strings.HasPrefix(target, "/") || strings.HasPrefix(target, "#") ||
+		strings.HasPrefix(target, "?") || strings.HasPrefix(target, "req:") {
+		return true
+	}
+	return strings.ContainsAny(target, "<>")
 }
 
 // anchorTargetExists 报告 <file>#<slug> 目标是否存在。
@@ -403,26 +485,22 @@ func anchorTargetExists(repoRoot, val string) bool {
 // 引用会因目标文件正文提到过这个字面量而被误判为可解析。
 // 代码围栏内的伪标题同理不算（那是待复制的模板，不是本文的契约节）。
 func fileHasAnchor(raw []byte, slug string) bool {
-	inFence := false
-	for line := range strings.SplitSeq(string(raw), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
-			inFence = !inFence
-			continue
+	found := false
+	fencedLines(string(raw), func(_ int, rawLine string) {
+		if found {
+			return
 		}
-		if inFence {
-			continue
-		}
+		line := strings.TrimSpace(rawLine)
 		if !strings.HasPrefix(line, "## ") && !strings.HasPrefix(line, "### ") && !strings.HasPrefix(line, "#### ") {
-			continue
+			return
 		}
 		// 标题行可并列多个锚点（`### 已退役：X {#a} {#b}`），供墓碑块把多个退役 slug
 		// 收进同一行——一个 slug 一个标题时，墓碑会把「删掉正文」省下的行又还回去。
 		if hasAnchorMarker(line, slug) {
-			return true
+			found = true
 		}
-	}
-	return false
+	})
+	return found
 }
 
 // anchorMarkerExists 报告 line 上是否挂着 slug 这个锚点标记 `{#slug}`。
@@ -596,32 +674,24 @@ func checkDuplicateAnchors(specs []SpecFile) []RefProblem {
 			continue
 		}
 		seen := map[string]int{} // slug → 首次出现的行号
-		inFence := false
-		for i, raw := range strings.Split(sf.Content, "\n") {
+		fencedLines(sf.Content, func(i int, raw string) {
 			line := strings.TrimSpace(strings.ReplaceAll(raw, "\r", ""))
-			if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
-				inFence = !inFence
-				continue
-			}
-			if inFence {
-				continue
-			}
 			if !strings.HasPrefix(line, "## ") && !strings.HasPrefix(line, "### ") && !strings.HasPrefix(line, "#### ") {
-				continue
+				return
 			}
 			for _, m := range headingAnchorRe.FindAllStringSubmatch(line, -1) {
 				slug := m[1]
 				if first, ok := seen[slug]; ok {
 					problems = append(problems, RefProblem{
-						SpecPath: sf.Path, Line: i + 1, Kind: RefKindAnchorDuplicate,
+						SpecPath: sf.Path, Line: i, Kind: RefKindAnchorDuplicate,
 						Ref:     "{#" + slug + "}",
 						Message: fmt.Sprintf("锚点重复声明：本文件第 %d 行已声明过同一个 slug", first),
 					})
 					continue
 				}
-				seen[slug] = i + 1
+				seen[slug] = i
 			}
-		}
+		})
 	}
 	return problems
 }
@@ -672,20 +742,11 @@ func checkRetiredBudget(specs []SpecFile) []RefProblem {
 func retiredBlockLines(lines []string) (retiredLines, blockCount int) {
 	type heading struct{ idx, level int }
 	var heads []heading
-	inFence := false
-	for i, raw := range lines {
-		line := strings.TrimSpace(raw)
-		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
-			inFence = !inFence
-			continue
+	fencedLines(strings.Join(lines, "\n"), func(i int, raw string) {
+		if level := headingLevel(strings.TrimSpace(raw)); level > 0 {
+			heads = append(heads, heading{idx: i - 1, level: level})
 		}
-		if inFence {
-			continue
-		}
-		if level := headingLevel(line); level > 0 {
-			heads = append(heads, heading{idx: i, level: level})
-		}
-	}
+	})
 	for k, h := range heads {
 		end := len(lines) - 1
 		for j := k + 1; j < len(heads); j++ {
@@ -739,6 +800,73 @@ func isRetiredBlock(block []string) bool {
 	return false
 }
 
+// fenceState 是围栏代码块的开合状态机，供检查器与各锚点判定**共用**。
+//
+// 旧实现每个消费者各写一份「行首是 ``` 或 ~~~ 就翻转」的布尔，四个同根 bug 随之各留一份：
+// 带信息串的开栏形态在围栏内被当关闭、短于开栏的标记被当关闭、`~~~` 围栏里的 ``` 行假关闭、
+// 缩进 4 格的缩进代码块被当成围栏。这里只有一份判定（req:consistency#check-scope-classes）：
+//   - 定界符是 ``` 或 ~~~，前导缩进至多 3 空格（4 格是缩进代码块）；
+//   - 开栏可带信息串；关闭必须同种字符、长度不短于开栏、标记后仅余空白（CommonMark）；
+//   - 其余行一律是围栏内容。
+//
+// **已知缺口**：缩进 4 空格起的缩进代码块不在跳过范围，其中的链接会被当正文报
+// （req:consistency#spec-ref-check 的已知限制已写明；本仓零实例，暂不加判定）。
+//
+// 调用方必须先判围栏行再判内容：围栏行整行跳过，围栏外的行才做反引号剥离之类的加工。
+// 反过来做（先剥反引号）会把围栏行自己剥坏：行内代码 `x` 被剥成两个空反引号后行首不再是 ```。
+type fenceState struct {
+	char   byte
+	length int
+}
+
+// fenceLine 报告 line 是否是一行围栏标记，并翻转状态。开栏与关闭都返回 true：
+// 两者都是「这一行本身不算内容」。
+func (f *fenceState) fenceLine(line string) bool {
+	indent := 0
+	for indent < len(line) && line[indent] == ' ' {
+		indent++
+	}
+	rest := line[indent:]
+	if indent > 3 || rest == "" || (rest[0] != '`' && rest[0] != '~') {
+		return false
+	}
+	ch := rest[0]
+	n := 0
+	for n < len(rest) && rest[n] == ch {
+		n++
+	}
+	if f.length > 0 {
+		// 围栏内：只有同字符且不短于开栏、后随仅空白的标记才是关闭。后者是 CommonMark 口径
+		// ——关闭标记后不得有内容，所以 ```` ``` 尾注释 ```` 在围栏里仍是内容，不是关闭。
+		if ch != f.char || n < f.length || strings.TrimSpace(rest[n:]) != "" {
+			return false
+		}
+		*f = fenceState{}
+		return true
+	}
+	// 反引号信息串不能含反引号（`` ```a`b `` 不是围栏，是行内代码）。波浪线没有信息串限制，
+	// 改由长度下限挡：`~~删字~~` 这类散文段落以 ~~ 起头，只有 ``` ~~~ ``` 及以上才是围栏。
+	if n < 3 || (ch == '`' && strings.Contains(rest[n:], "`")) {
+		return false
+	}
+	*f = fenceState{char: ch, length: n}
+	return true
+}
+
+// fencedLines 按围栏状态逐行回调：围栏行与围栏内的行都跳过，只把围栏外的行交给 fn。
+func fencedLines(content string, fn func(lineNo int, line string)) {
+	var f fenceState
+	for i, line := range strings.Split(content, "\n") {
+		if f.fenceLine(line) {
+			continue
+		}
+		if f.length > 0 {
+			continue
+		}
+		fn(i+1, line)
+	}
+}
+
 // headingLevel 返回 markdown 标题层级（`## `..`#### `），非标题返回 0。
 func headingLevel(line string) int {
 	for n := 2; n <= 4; n++ {
@@ -775,16 +903,8 @@ func checkLineAnchors(specs []SpecFile) []RefProblem {
 		if isGateExcluded(sf.Path) {
 			continue
 		}
-		inFence := false
-		for i, raw := range strings.Split(sf.Content, "\n") {
+		fencedLines(sf.Content, func(i int, raw string) {
 			line := strings.TrimSpace(raw)
-			if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
-				inFence = !inFence
-				continue
-			}
-			if inFence {
-				continue
-			}
 			for _, m := range backtickRe.FindAllStringSubmatch(line, -1) {
 				tok := strings.TrimSpace(m[1])
 				// 先过 path 形态判据再报：正则放开成「任意 token + 数字」后，
@@ -797,12 +917,12 @@ func checkLineAnchors(specs []SpecFile) []RefProblem {
 					continue
 				}
 				problems = append(problems, RefProblem{
-					SpecPath: sf.Path, Line: i + 1, Kind: RefKindLineAnchor, Ref: tok,
+					SpecPath: sf.Path, Line: i, Kind: RefKindLineAnchor, Ref: tok,
 					Message: "裸行号引用：行号不是稳定的定位手段（改一行代码就会指错且没有任何输出），" +
 						"请改为「文件 + 符号」——正文写符号名，需要机器判定时用 `has-symbol` 断言",
 				})
 			}
-		}
+		})
 	}
 	return problems
 }
@@ -824,7 +944,7 @@ func pathTokensInLine(line string) []string {
 		add(m[1])
 	}
 	for _, m := range inlineLinkRe.FindAllStringSubmatch(line, -1) {
-		add(m[1])
+		add(strings.TrimSuffix(strings.TrimPrefix(m[1], "<"), ">"))
 	}
 	return out
 }

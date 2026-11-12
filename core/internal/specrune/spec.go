@@ -49,7 +49,7 @@ type SpecFile struct {
 }
 
 var (
-	mdLinkRe    = regexp.MustCompile(`\]\(\.?/?([^)]+\.md)\)`)
+	mdLinkRe    = regexp.MustCompile(`\]\(([^)]+\.md)\)`)
 	skipTableRe = regexp.MustCompile(`^\|\s*\[`)
 )
 

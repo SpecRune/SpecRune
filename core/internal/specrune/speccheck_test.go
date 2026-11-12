@@ -105,6 +105,192 @@ func TestCheckSpecRefsFindsDangling(t *testing.T) {
 	}
 }
 
+// 散文文件的 markdown 链接照查、反引号 token 仍豁免（req:consistency#check-scope-classes）。
+//
+// 散文豁免的裁决依据是「反引号 token 误报太多」，不能顺带把 `[text](rel-path)` 这种
+// 明确引用意图放走——否则 `[workflow-templates.md](../../backend/workflow-templates.md)`
+// 这类真实悬空会静默存活。链接按所在文件目录解析，四类跳过（外链 / 纯锚点 / `<>` 占位 /
+// req: 锚点）各自不报。
+func TestProseMarkdownLinkChecked(t *testing.T) {
+	root := writeCheckFixture(t)
+	// 给散文补链接命中点：好链接（本层 + ../ 相对）、坏链接、四类跳过形态、反引号豁免锁。
+	prose := filepath.Join(root, ".specrune/spec/architecture.md")
+	body, err := os.ReadFile(prose)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := "\n[工程约束](engineering.md) 与 [指南](guides/index.md) 与 [回退](../spec/engineering.md)。\n" +
+		"[模板](workflow-templates.md) 不存在。\n" +
+		"[外链](https://example.com/a.md) [邮箱](mailto:a@b.c) [锚点](#architecture) " +
+		"[归档](archive/<YYYY-MM>/x.md) [需求](req:engineering#go-engineering-constraints) 都不报。\n" +
+		"反引号 `ipc/frame.go` 与示例 `archive/2099-99/` 在散文里仍豁免。\n"
+	if err := os.WriteFile(prose, append(body, []byte(extra)...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 子目录相对目标（guides/）不在夹具默认结构里，好链接需要一个真实落点
+	guides := filepath.Join(root, ".specrune/spec/guides/index.md")
+	if err := os.MkdirAll(filepath.Dir(guides), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(guides, []byte("# 指南\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 坏链接带精确行号：extra 追加在夹具 3 行正文之后，第 4 行空行、第 5 行好链接，
+	// [模板](workflow-templates.md) 在第 6 行。
+	got := findProblems(problems, RefKindPath, "workflow-templates.md")
+	if len(got) != 1 {
+		t.Fatalf("散文坏链接应报 path-ref，实际: %+v", problems)
+	}
+	if got[0].Line != 6 {
+		t.Fatalf("坏链接应报精确行号 6，实际 %d", got[0].Line)
+	}
+	if !got[0].Prose {
+		t.Fatalf("markdown 链接来源的问题应带 Prose 标记（specfix 据此跳过）: %+v", got[0])
+	}
+	// 好链接与四类跳过形态一条都不报
+	for _, ref := range []string{"engineering.md", "guides/index.md", "../spec/engineering.md",
+		"https://example.com/a.md", "mailto:a@b.c", "#architecture",
+		"archive/<YYYY-MM>/x.md", "req:engineering#go-engineering-constraints"} {
+		if got := findProblems(problems, RefKindPath, ref); len(got) != 0 {
+			t.Fatalf("可跳过或可解析的链接 %q 不应报: %+v", ref, got)
+		}
+	}
+	// 锁豁免不回退：散文里的反引号 token（含故意不存在的示例）不进任何 path 检查
+	for _, p := range problems {
+		if p.SpecPath == ".specrune/spec/architecture.md" &&
+			(p.Ref == "ipc/frame.go" || p.Ref == "archive/2099-99/") {
+			t.Fatalf("散文反引号 token 应保持豁免: %+v", p)
+		}
+	}
+	// 非散文（层目录）文件的反引号 + 链接全查不变，由 TestCheckSpecRefsFindsDangling 覆盖。
+}
+
+// markdown 链接检查必须跳过围栏代码块与行内反引号段：前者是引用的原文示例，
+// 后者是写法示例，都不是活引用。旧实现在原始行上匹配链接正则——反引号内的
+// 示例链接被当活引用报 path-ref，围栏内的示例同样误报。
+func TestProseLinkSkipsCodeFencesAndInlineCode(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/fence-prose.md",
+		"# 围栏与反引号\n\n"+
+			"写法 `[示例](.specrune/spec/old.md)` 是示例，不是活引用。\n"+
+			"```markdown\n"+ // 围栏开
+			"[围栏示例](fenced-ghost.md) 也不算。\n"+
+			"```\n"+ // 围栏闭
+			"但正文里的 [真悬空](real-ghost.md) 必须报。\n"+
+			// 混写围栏：``` 开的围栏按 CommonMark 只能由 ``` 关——~~~ 在其中只是
+			// 内容。共用翻转布尔会让 ~~~ 假关闭围栏：其后围栏内的示例被当活引用误报，
+			// 围栏后的正文反被漏报。
+			"```go\n[围栏内容](inside-tilde-ghost.md)。\n~~~ 假关闭\n```\n"+
+			"混写围栏后的正文 [真悬空2](post-tilde-ghost.md) 必须报。\n"+
+			"```text\n未闭合围栏后的 [链接](unclosed-ghost.md) 仍在围栏内。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{".specrune/spec/old.md", "fenced-ghost.md", "unclosed-ghost.md",
+		"inside-tilde-ghost.md"} {
+		if got := findProblems(problems, RefKindPath, ref); len(got) != 0 {
+			t.Errorf("示例链接 %q 在围栏/反引号内，不该报: %+v", ref, got)
+		}
+	}
+	for _, ref := range []string{"real-ghost.md", "post-tilde-ghost.md"} {
+		if got := findProblems(problems, RefKindPath, ref); len(got) != 1 {
+			t.Errorf("正文真悬空链接 %q 应报 1 条 path-ref，实际: %+v", ref, problems)
+		}
+	}
+}
+
+// 带行内锚点的合法链接不报：`[章节](a.md#section)` 的存在性只看文件，
+// 目标先剥 `#fragment` 再查。旧实现拿整串 join 路径，必然解析不出。
+func TestProseLinkStripsFragment(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/fragment-prose.md",
+		"# 锚点链接\n\n"+
+			"[存在章节](engineering.md#go-engineering-constraints) 不报。\n"+
+			"[锚点错文件对](architecture.md#no-such) 也不报——锚点正确性归 anchor 检查口径管。\n"+
+			"[真悬空](ghost.md#section) 要报，且报的 Ref 剥掉 fragment。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{"engineering.md#go-engineering-constraints",
+		"architecture.md#no-such", "ghost.md#section"} {
+		if got := findProblems(problems, RefKindPath, ref); len(got) != 0 {
+			t.Errorf("带 fragment 的链接 %q 不应按整串报: %+v", ref, got)
+		}
+	}
+	if got := findProblems(problems, RefKindPath, "ghost.md"); len(got) != 1 {
+		t.Errorf("悬空链接应报剥掉 fragment 后的路径，实际: %+v", problems)
+	}
+}
+
+// 根 spec/index.md 同时是散文与 index：清单表的断链先报 index-ref，
+// markdown 链接检查不得对同一目标再报 path-ref（consistency.md 的既有去重约定）。
+func TestProseLinkDedupesIndexRef(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/index.md",
+		"# 需求规格\n\n## Guidelines Index\n\n"+
+			"| 文件 | 覆盖 |\n|------|------|\n"+
+			"| [architecture](./architecture.md) | 架构 |\n"+
+			"| [ghost](./ghost.md) | 不存在 |\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindIndex, ".specrune/spec/ghost.md"); len(got) != 1 {
+		t.Fatalf("清单表断链应报 1 条 index-ref，实际: %+v", got)
+	}
+	if got := findProblems(problems, RefKindPath, "ghost.md"); len(got) != 0 {
+		t.Fatalf("index 表已报告的断链不应再报 path-ref，实际: %+v", got)
+	}
+	if got := findProblems(problems, RefKindPath, "./ghost.md"); len(got) != 0 {
+		t.Fatalf("./ghost.md 形态也不应重复报，实际: %+v", got)
+	}
+}
+
+// 子目录散文形态文件（非 index 的 .md）的 `..` 相对链接必须受守护：
+// pathLikeToken 显式排除含 `..` 的 token，反引号 token 检查对它恒不命中，
+// 这里是唯一的守护层。不含 `..` 的链接由既有 token 检查覆盖，不得双报。
+func TestSubdirProseDottedLinkChecked(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/guides/review.md",
+		"# 审查指南\n\n"+
+			"[好链接](../engineering.md) 不报；[幽灵](../ghost.md) 必须报。\n"+
+			"不带 .. 的 [普通坏链](plain-ghost.md) 走 token 检查，只报一条。\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/dots.md",
+		"# 层目录同理\n\n[幽灵](../ghost.md) 报。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dotted int
+	for _, p := range problems {
+		if p.Ref == "../ghost.md" {
+			dotted++
+			if !p.Prose {
+				t.Errorf("`..` 链接问题应带 Prose 标记: %+v", p)
+			}
+		}
+	}
+	if dotted != 2 {
+		t.Errorf("guides 与 backend 各应报 1 条 ../ghost.md（共 2），实际 %d: %+v", dotted, problems)
+	}
+	if got := findProblems(problems, RefKindPath, "../engineering.md"); len(got) != 0 {
+		t.Errorf("可解析的 .. 链接不应报: %+v", got)
+	}
+	if got := findProblems(problems, RefKindPath, "plain-ghost.md"); len(got) != 1 {
+		t.Errorf("不含 .. 的坏链应由 token 检查恰好报 1 条，实际: %+v", got)
+	}
+}
+
 // 活跃任务为 0 时任务工件仍必须解析。旧 glob 只扫 `tasks/*/`（深度 1），而归档在深度 3，
 // 所以「一个活跃任务都没有」的时段里那条 glob 恒为空——而这恰恰是任务进行中的常态：
 // 本任务自己的工件此刻也只在归档里。这个用例把那个时段单独钉住，否则回归只会被
@@ -1118,4 +1304,313 @@ func TestSpecCheckSourceRootsConfig(t *testing.T) {
 	if c := (&Config{Root: root, Raw: map[string]any{}}); len(c.SpecCheckSourceRoots()) != 1 || c.SpecCheckSourceRoots()[0] != GoSourceRootRel {
 		t.Errorf("未配置时 SpecCheckSourceRoots 应回退默认 [%s]，实际 %v", GoSourceRootRel, c.SpecCheckSourceRoots())
 	}
+}
+
+// ── 围栏状态机（req:consistency#check-scope-classes；review F1/F17/F18/F20/F11/F14/F12）──
+//
+// 围栏的开合是**状态机**，不是「行首是 ``` 就翻转」的布尔：关闭必须同种定界符、长度
+// 不短于开栏、标记后仅余空白（CommonMark）。缩进 4 格是缩进代码块不是围栏。
+// 围栏内的行整行跳过——不做反引号剥离、不查链接、不查 req 锚点、不查层目录 token。
+//
+// 每条形态一个用例：旧实现在每一条上都给错误答案，用例同时钉住两个方向（该报的报、
+// 该静的静），只钉一个方向会让「全部不报」也通过。
+
+// ownPathRefs 取某个用例文件自己的 path-ref（夹具 error-handling.md 自带一条悬空，不属于本用例）。
+// 按文件名比：SpecPath 带 `./` 前缀。
+func ownPathRefs(problems []RefProblem, spec string) []RefProblem {
+	var out []RefProblem
+	for _, p := range problems {
+		if p.Kind == RefKindPath && filepath.Base(p.SpecPath) == filepath.Base(spec) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// mustRefs 要求用例文件恰好报出 want 这些 path-ref：既钉「该报的报」也钉「该静的静」。
+func mustRefs(t *testing.T, problems []RefProblem, want []string, spec string) {
+	t.Helper()
+	got := ownPathRefs(problems, spec)
+	if len(got) != len(want) {
+		t.Fatalf("应恰好报 %d 条 path-ref %v，实际 %d 条（全部问题: %+v）", len(want), want, len(got), problems)
+	}
+	for _, ref := range want {
+		if len(findProblems(got, RefKindPath, ref)) != 1 {
+			t.Fatalf("应报 %q，实际 %+v", ref, got)
+		}
+	}
+}
+
+// F17 形态一：带信息串开栏（```go）+ 围栏内一行带信息串的 ```go 是内容。旧实现只按前缀
+// 判开合，围栏内的 ```go 被当关闭——围栏内的示例链接误报，紧随其后的真悬空反而落进
+// 「围栏」被漏报，exit 0。
+func TestFenceContentCloseFormDoesNotClose(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/fence-info.md",
+		"# 信息串开栏\n\n"+
+			"```go\nx\n```go\n"+
+			"[围栏内](ghost-info-in.md)\n"+
+			"```\n"+
+			"[真悬空](ghost-info.md)\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustRefs(t, problems, []string{"ghost-info.md"}, "fence-info.md")
+}
+
+// F17 形态二：四反引号开、三反引号是内容。旧实现按前缀提前关闭——围栏内的示例链接被
+// 当活引用误报，其后正文链接漏报，两头都错。
+func TestFenceShorterMarkerIsContent(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/fence-long.md",
+		"# 长定界符\n\n"+
+			"````md\n示例\n```\n围栏内 [内](ghost-in.md)\n````\n"+
+			"正文 [外](ghost-out.md)\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustRefs(t, problems, []string{"ghost-out.md"}, "fence-long.md")
+}
+
+// F18：`~~~` 围栏里的 ``` 行是内容（Go 源码围栏里很常见）。旧实现两份各自翻转，
+// 围栏被假关闭。这里顺带钉住 `~~~` 围栏内的锚点重复伪标题不算重复声明。
+func TestTildeFenceSwallowsBacktickLines(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/fence-tilde.md",
+		"# 波浪围栏\n\n"+
+			"## 第一份 {#twin}\n\n"+
+			"~~~\n```\n## 伪标题 {#twin}\n```\n围栏内 [内](ghost-tilde.md)\n~~~\n"+
+			"## 第二份 {#twin}\n\n正文 [外](ghost-tilde-out.md)\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustRefs(t, problems, []string{"ghost-tilde-out.md"}, "fence-tilde.md")
+	var dups int
+	for _, p := range problems {
+		if p.Kind == RefKindAnchorDuplicate && strings.Contains(p.SpecPath, "fence-tilde.md") {
+			dups++
+			if p.Line != 11 {
+				t.Errorf("重复声明应报在围栏外的第二次声明（L11），实际 L%d", p.Line)
+			}
+		}
+	}
+	if dups != 1 {
+		t.Fatalf("围栏内的伪标题不算重复声明，应只报 1 条，实际 %d 条: %+v", dups, problems)
+	}
+}
+
+// F20：围栏行先判、不剥反引号。围栏内的行 `x` 被剥成 “ 后行首不再是 ```；
+// 单行围栏 ``` 被行内正则吃掉整行。旧实现在这两种形态下都让围栏状态错乱。
+func TestFenceLinesSurviveBacktickStripping(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/fence-strip.md",
+		"# 反引号剥离\n\n"+
+			"```md\n`x`\n```\n"+
+			"[围栏后](ghost-strip.md)\n\n"+
+			"```\n[单行围栏内](ghost-single.md)\n```\n"+
+			"[单行围栏后](ghost-single-out.md)\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustRefs(t, problems, []string{"ghost-strip.md", "ghost-single-out.md"}, "fence-strip.md")
+}
+
+// F11：缩进 4 格的 ``` 是缩进代码块，不是围栏——成对出现时不翻转，中间的正文照查。
+func TestIndentedFenceIsCodeBlock(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/indented.md",
+		"# 缩进代码块\n\n"+
+			"    ```\n[仍在正文](ghost-indented.md)\n    ```\n"+
+			"[其后正文](ghost-indented-out.md)\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustRefs(t, problems, []string{"ghost-indented.md", "ghost-indented-out.md"}, "indented.md")
+}
+
+// F14：围栏内的 req: 锚点是示例原文，不报 anchor-ref。
+func TestFencedReqMarkerNotReported(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/fence-req.md",
+		"# 围栏锚点\n\n"+
+			"```md\n依据 req:engineering#no-such-anchor。\n```\n"+
+			"正文依据 req:engineering#no-such-outside。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindAnchor, "req:engineering#no-such-anchor"); len(got) != 0 {
+		t.Errorf("围栏内的 req: 不应报: %+v", got)
+	}
+	if got := findProblems(problems, RefKindAnchor, "req:engineering#no-such-outside"); len(got) != 1 {
+		t.Fatalf("正文的 req: 照报 1 条，实际: %+v", problems)
+	}
+}
+
+// F12：围栏跳过同样作用于层目录文件的反引号 token 检查——同一份围栏内容在散文层
+// 不报、在层目录也不报，两个检查面行为一致。
+func TestFenceSkippedInLayerDirTokens(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/backend/fence-token.md",
+		"# 层目录围栏\n\n"+
+			"```text\n[围栏内](ghost-layer.md)\n`ghost-token.md`\n```\n"+
+			"正文 `ghost-token-live.md`\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{"ghost-layer.md", "ghost-token.md"} {
+		if got := findProblems(problems, RefKindPath, ref); len(got) != 0 {
+			t.Errorf("围栏内的 %q 不应报: %+v", ref, got)
+		}
+	}
+	if got := findProblems(problems, RefKindPath, "ghost-token-live.md"); len(got) != 1 {
+		t.Fatalf("正文反引号 token 照报 1 条，实际: %+v", problems)
+	}
+}
+
+// `~~删字~~` 这类以波浪线起头的散文段落不是围栏（~~ 长度不足 3）：围栏若在这里误开，
+// 之后整段正文都被吞掉，anchor-ref 与链接全线漏报（真实事故：injection-chain.md L82）。
+func TestTildeStrikethroughIsNotFence(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/strike.md",
+		"# 删字\n\n"+
+			"~~旧写法~~ 改成新写法，依据 req:engineering#no-such-strike。\n"+
+			"[正文](ghost-strike.md)\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustRefs(t, problems, []string{"ghost-strike.md"}, "strike.md")
+	if got := findProblems(problems, RefKindAnchor, "req:engineering#no-such-strike"); len(got) != 1 {
+		t.Fatalf("删字行之后的正文仍在围栏外，req: 照报 1 条，实际: %+v", problems)
+	}
+}
+
+// fileHasAnchor 与检查器共用同一判定：`~~~` 围栏里的 ``` 行不能假关闭，
+// 围栏内的伪标题 `### 伪 {#slug}` 不是可解析的锚点。
+func TestFileHasAnchorSharesFenceState(t *testing.T) {
+	raw := []byte("# t\n\n~~~\n```\n### 伪 {#inside}\n```\n~~~\n\n### 真 {#outside}\n")
+	if !fileHasAnchor(raw, "outside") {
+		t.Error("围栏外的标题锚点应命中")
+	}
+	if fileHasAnchor(raw, "inside") {
+		t.Error("~~~ 围栏内的伪标题不应命中")
+	}
+	if !fileHasAnchor([]byte("    ```\n### 缩进块内 {#indented}\n    ```\n"), "indented") {
+		t.Error("缩进 4 格的 ``` 不构成围栏，中间标题应命中")
+	}
+	// 对照：同样内容的真围栏，内部标题必须被吞掉。
+	if fileHasAnchor([]byte("```\n### 被吞 {#swallowed}\n```\n"), "swallowed") {
+		t.Error("真围栏内的标题不应命中")
+	}
+}
+
+// ── 跳过规则与顺序（review F2/F19）──
+
+// 非仓库路径形态的链接一律跳过：协议相对、绝对路径、纯查询串。带 query / fragment 的
+// 目标剥完能解析就不报；剥完仍悬空的照报。旧实现只剥 `#`，`a.md?raw=1#frag` 剥完仍带
+// query、`?raw=1` 剥完是空串、`x.md#a?b` 剥成 `x.md#a`，三条各误报一条。
+func TestProseLinkSkipsNonRepoTargets(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/skip-forms.md",
+		"# 跳过形态\n\n"+
+			"[协议相对](//host/a.md) [绝对](/etc/hosts) [查询](ghost-missing.md?raw=1)\n"+
+			"[纯查询](?raw=1) [混序一](engineering.md?raw=1#frag) [混序二](architecture.md#a?b)\n"+
+			"[剥完仍悬空](ghost-q.md)\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustRefs(t, problems, []string{"ghost-missing.md", "ghost-q.md"}, "skip-forms.md")
+}
+
+// ── 含空格目标（review F10）──
+
+// 尖括号目标允许空格：剥尖括号后按整个目标查，存在的 `<my file.md>` 不报、不存在的照报。
+// 旧实现既不剥尖括号、又按空格截断，两条都漏（`my` 与 `ghost` 都不存在却被 `<` `>` 跳过）。
+func TestProseLinkAngleBracketTarget(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/angle.md",
+		"# 含空格目标\n\n"+
+			"[好](<my file.md>) [坏](<ghost file.md>)\n")
+	writeSpecFile(t, root, ".specrune/spec/my file.md", "# 空格文件\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustRefs(t, problems, []string{"ghost file.md"}, "angle.md")
+}
+
+// ── 子目录 index 的 .. 链接（review F13）──
+
+// 子目录 index 里含 `..` 的链接同样查：index 的 token 检查显式排除 `..`，
+// 若再按 `!IsIndex` 排除链接检查，这类链接整条无守护。不含 `..` 的仍由 token 检查覆盖。
+func TestSubdirIndexDottedLinkChecked(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/guides/index.md",
+		"# 指南\n\n## Guidelines Index\n\n"+
+			"| 文件 | 覆盖 |\n|------|------|\n"+
+			"| [审查](./review.md) | 审查 |\n| [幽灵](../ghost.md) | 不存在 |\n")
+	writeSpecFile(t, root, ".specrune/spec/guides/review.md", "# 审查\n")
+	writeSpecFile(t, root, ".specrune/spec/guides/plain.md",
+		"# 指南\n\n[好](review.md) [幽灵](plain-ghost.md) [上跳](../ghost.md)\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dotted int
+	for _, p := range problems {
+		if p.Ref == "../ghost.md" {
+			dotted++
+		}
+	}
+	// 清单表那行先报 index-ref，链接检查对同一目标去重不报；plain.md 那条照报。
+	if dotted != 1 {
+		t.Fatalf("应只报 plain.md 的 1 条 ../ghost.md（清单表那条已由 index-ref 报），实际 %d: %+v", dotted, problems)
+	}
+	if got := findProblems(problems, RefKindPath, "plain-ghost.md"); len(got) != 1 {
+		t.Fatalf("不含 .. 的坏链应由 token 检查报 1 条，实际: %+v", problems)
+	}
+	// `../ghost.md` 经 Join+Clean 归一为 `.specrune/spec/ghost.md`（review F25 修掉前缀被剥的旧行为）。
+	if got := findProblems(problems, RefKindIndex, ".specrune/spec/ghost.md"); len(got) != 1 {
+		t.Fatalf("清单表断链应报 1 条 index-ref，实际: %+v", problems)
+	}
+}
+
+// ── 链接目标走基准链回退（review F8）──
+
+// 链接所在目录未命中时回退反引号 token 的五段基准链：同一张 path-ref 契约下，
+// 散文里按惯例写的仓库内目标不该因写法不同而误报。回退只加命中、不减命中，
+// 所以三个方向一起钉：仓库内目标静、真悬空照报、spec 树外的裸文件名仍报（consistency.md 已知限制）。
+func TestProseLinkFallsBackToBaseChain(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, "core/internal/specrune/spec.go", "package specrune\n")
+	writeSpecFile(t, root, ".specrune/spec/base-chain.md",
+		"# 基准链回退\n\n"+
+			"[仓库内](core/internal/specrune/spec.go) 不报。\n"+
+			"[真悬空](ghost-f8.md) 要报。\n"+
+			"[树外裸名](start.md) 仍报。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustRefs(t, problems, []string{"ghost-f8.md", "start.md"}, "base-chain.md")
 }
