@@ -1,0 +1,2 @@
+{"file":".specrune/spec/consistency.md","reason":"核对 spec_check 默认值与扫描面契约"}
+{"file":".specrune/spec/cli-contract.md","reason":"核对 CLI 帮助与输出契约"}

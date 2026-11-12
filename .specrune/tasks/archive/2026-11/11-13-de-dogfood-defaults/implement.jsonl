@@ -1,0 +1,3 @@
+{"file":".specrune/spec/consistency.md","reason":"spec_check 扫描面与默认值契约"}
+{"file":".specrune/spec/cli-contract.md","reason":"CLI 帮助与输出契约"}
+{"file":".specrune/spec/subagents.md","reason":"技能资产安装与一致性契约"}
