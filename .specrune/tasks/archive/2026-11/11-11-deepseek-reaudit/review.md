@@ -348,3 +348,22 @@ Notes: 观察（不立项）——回退链同时接受任务工件名，`[x](pr
 Verdict: green
 R3 验 13 条、R4 验 F6/F8/F26/F27/F28 并补 F8 回退用例、R5 验 F29 并全量回归——本分支 findings 全部 `verified`，F24 维持 deferred（已写入 consistency.md 已知限制）。R5 备选的契约字面 nit 由主会话补入同段。
 feat 侧 F3/F4/F5/F7/F15/F16/F22/F23 仍 open，不在本 PR 范围，合流前另处置。
+
+## 收尾处置 — 2026-11-13（归档前）
+
+载体核查：feat 侧 finding 的两条载体 PR #99（`feat/goal-skill-autotrigger`）与 #106（`feat/goal-step-upstream`）均已 CLOSED 未合并，作者批注均为「误开」；远端分支已删除（`git ls-remote --heads origin` 只剩 `master`，本地与远端均无 feat 分支）。master 上不含 `external-ops-explicit-consent`、engineering.md 的 update 段、specrune-next 的 Step 4，R4-R6 的目标文本不存在。
+
+- F3 rejected：对象文本随 #99 关闭未进入 master；当前 task-lifecycle.md 已按 `IsActiveTask` 口径描述，无过时断言。
+- F4 rejected：engineering.md 无「对外写操作」段，错位句不存在。
+- F5 rejected：specrune-next 只有 Step 1-3，无 Step 4 可移动或重编号。
+- F7 rejected：同上，无两份护栏措辞可统一。
+- F15 rejected：分支已关闭删除，不存在待收敛的平行实现。
+- F16 rejected：feat 侧测试载体消失，合流守护问题不再发生。
+- F22 rejected：重复测试随两条分支消失而消失。
+- F23 rejected：同行冲突的两侧之一已不存在，冲突不再发生。
+- F24 deferred：维持，consistency.md 已知限制段已记录（缩进代码块不在跳过范围）。
+- F6 verified：PR #104 已合并，后续验证直接使用仓库源码/CI 构建，不再依赖旧的本地 bin。
+
+feat 侧的 goal 驱动与 spec 修订若日后重启，应另立新任务，不复用本任务结论。
+
+Verdict: green（final）
