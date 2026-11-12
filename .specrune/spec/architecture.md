@@ -67,10 +67,13 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
   在每次请求时 `spawn` 一个子进程，经 stdin/stdout 帧管道发一帧、读一帧，随即终止它。
   **不做逐轮复用**——复用原本只为省掉重复的上下文构建，而实测证明那个节省从不发生
   （req:architecture#bridge-no-cache 的推翻过程）。
-- **父子同生共死，不做 detached**：子进程绑宿主生命周期，宿主退出即随之退出。
+- **注入桥父子同生共死，不做 detached**：桥子进程绑宿主生命周期，宿主退出即随之退出。
   这是本次改造的结构性收益——2026-09-25 递归拉起事故（spawn 一个 detached 全局进程，
   两分钟倍增出上百进程）整类成因在结构上消失，`SPECRUNE_NO_DAEMON_SPAWN` 闸门随之退休
   （req:cli-contract#env-contract-table 已删该变量）。
+  **唯一例外是自动升级子进程**（req:cli-commands#auto-update-contract）：它由
+  `hook-serve` detached spawn（Unix `Setsid`），并自带 `SPECRUNE_AUTO_UPDATE=0`
+  递归闸门；它的生命周期独立于注入桥，不受本条收窄。
 - **无常驻进程、无监听端口、无鉴权面**：桥只与自己的父进程通信，不接受任何外部连接。
   套接字路径长度（`UNIX_PATH_MAX`）、用户级运行时目录、访问令牌、peer credentials
   四类问题一并消失（req:engineering#transport-af-unix-retired / req:engineering#runtime-directory-retired / req:architecture#daemon-lifecycle-retired 墓碑）。

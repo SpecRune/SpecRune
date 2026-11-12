@@ -1,0 +1,2 @@
+{"file":".specrune/spec/cli-commands.md","reason":"update 命令契约与自动升级的边界改写"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"跨适配器测试与失败路径要求"}

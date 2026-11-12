@@ -33,6 +33,10 @@ var envContract = map[string]string{
 	"SPECRUNE_DEVELOPER":             "propagate",
 	"SPECRUNE_CONTEXT_ID":            "propagate",
 	"SPECRUNE_PLATFORM":              "propagate",
+	// propagate：自动跟随升级的全局关闭与递归闸门。Go 触发点与两个宿主
+	// 插件都读；升级子进程由触发点固定写入 0，安装器再调 CLI 时不会递归
+	// （req:cli-commands#auto-update-contract）。
+	"SPECRUNE_AUTO_UPDATE": "propagate",
 	// test-only：仅测试注入
 	"MEM_CASE_CORPUS":  "test-only",
 	"MEM_TIME_CORPUS":  "test-only",

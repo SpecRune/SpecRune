@@ -45,7 +45,7 @@ always: false             # 是否无条件注入（可选，仅展示）
 
 ### 注入管线与硬约束 {#injection-pipeline-hard-constraints}
 
-1. **前缀逐字节稳定**：注入到 systemPrompt 的内容必须逐字节稳定，否则 provider 的 prefix cache 会从 byte 0 失效。稳定内容（身份/包/路径）写进宿主的结构化 prompt 段——Pi 侧即 `before_agent_start` 事件的 `systemPromptOptions.sections`，由宿主按段名 diff 后只向 transcript 追补 delta，逐字节稳定由宿主保证；返回 `systemPrompt` 是「整体替换该 run 的 prompt」的重手段，只在宿主无 sections 时退化使用。易变状态（git/任务进度/计数/时间戳）一律走 append-only 消息，禁止进入 systemPrompt。会话上下文按此拆成两半：`session.context --mode stable` 供稳定段，`--mode volatile` 供逐轮增量。
+1. **前缀逐字节稳定**：注入到 systemPrompt 的内容必须逐字节稳定，否则 provider 的 prefix cache 会从 byte 0 失效。稳定内容（身份/包/路径）写进宿主的结构化 prompt 段——Pi 侧即 `before_agent_start` 事件的 `systemPromptOptions.sections`，由宿主按段名 diff 后只向 transcript 追补 delta，逐字节稳定由宿主保证；返回 `systemPrompt` 是「整体替换该 run 的 prompt」的重手段，只在宿主无 sections 时退化使用。易变状态（git/任务进度/计数/时间戳）一律走 append-only 消息，禁止进入 systemPrompt。自动升级提示同理属于易变状态，只能走 append-only 消息（req:cli-commands#auto-update-contract）。会话上下文按此拆成两半：`session.context --mode stable` 供稳定段，`--mode volatile` 供逐轮增量。
 2. **注入幂等**：注入块用哨兵标记包裹，重复注入可被识别去重，且需在 compaction 后依然存活。主会话的两条注入（稳定段与逐轮消息）同样以哨兵起头，不只子代理 prompt。
 3. ~~**每轮禁止创建进程**：上下文获取必须走**已建立的**常驻子进程（stdio 帧管道一次往返），**逐轮不得 spawn**~~ **已废弃（2026-09-28，req:architecture#bridge-no-cache）**：常驻的前提被实测推翻（缓存 TTL 1s 而轮次间隔秒到分钟，永远命中不了），**进程形态以 req:architecture#bridge-no-cache 为准——每次调用现开进程**，不再是「已建立的」子进程。（上游用 Python 逐轮 spawn 并靠 1500ms 缓存打补丁）。单次往返需设硬超时，超时即降级，不得阻塞推理循环。传输层由「本地套接字一次往返」改为**宿主与~~常驻~~ `specrune hook-serve` 子进程之间的 stdio 帧管道**（req:architecture#injection-bridge-process-shape）。
     - **超时必须真正终止本次调用，不能只靠 `context` + 协程竞速。** per-call 桥超时后结束当前 `hook-serve` 子进程；宿主侧也必须杀掉未响应的子进程并降级，不能在坏流上继续读。预算按方法分档（req:injection-chain#budget-tier-contract / req:architecture#bridge-budget-tiers），下一次调用自然创建新进程。

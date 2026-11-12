@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"specrune/internal/ipc"
@@ -51,6 +52,12 @@ func (a *App) cmdHookServe(args []string) error {
 		if jerr := json.Unmarshal(payload, &req); jerr != nil {
 			// 没有可回的 id，只能丢弃这一帧、继续等下一帧。
 			continue
+		}
+		if req.Method == "session.context" {
+			// 自动跟随升级是纯旁路：检测/加锁/spawn 的任何失败都在
+			// maybeTriggerAutoUpdate 内部吞掉，本帧响应与预算不受影响
+			// （req:cli-commands#auto-update-contract）。
+			maybeTriggerAutoUpdate(hookSessionRepoRoot(req.Params), a.Version)
 		}
 		resp := hookResponse{ID: req.ID, Protocol: specrune.ProtocolVersion}
 		var stages hookStageDurations
@@ -278,6 +285,20 @@ func hookDispatchObserved(method string, params json.RawMessage, resp *hookRespo
 		return fmt.Errorf("未知的 hook 方法 %q", method)
 	}
 	return nil
+}
+
+// hookSessionRepoRoot 只从 session.context 参数里取 repoRoot。
+//
+// 自动升级触发点在派发之前，不能复用 hookDispatchObserved 里的结构体；这里
+// 解不开就返回空串，让 maybeTriggerAutoUpdate 直接跳过，不改变派发路径的错误语义。
+func hookSessionRepoRoot(raw json.RawMessage) string {
+	var params struct {
+		RepoRoot string `json:"repoRoot"`
+	}
+	if err := json.Unmarshal(blankJSON(raw), &params); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(params.RepoRoot)
 }
 
 // blankJSON 把空参数补成空对象，避免 json.Unmarshal(nil) 报错。

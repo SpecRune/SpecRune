@@ -146,6 +146,12 @@
   超时用 `taskkill` 杀进程树。
 - 插件安装器找不到平台二进制时注入空串并告警，运行期自然回退下一档；不写死
   一个不存在的路径。
+- **项目安装自动跟随**：`.specrune/.state/plugins/<adapter>.json` 的 `version` 与
+  `cliPath` 是机器本地基准。`hook-serve` 检测到插件版本落后时，只 spawn
+  `specrune-<adapter> install --scope project --dir <项目根>`（PATH → 当前 exe
+  同级 → 同级 `bin/` 定位），安装器仍按状态哈希判定覆盖，不加 `--force`；
+  找不到安装器时只写状态与手工命令。插件文件更新后必须重启宿主才加载
+  （req:cli-commands#auto-update-contract）。
 
 ## 反模式 {#anti-patterns}
 

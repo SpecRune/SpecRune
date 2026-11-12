@@ -43,20 +43,27 @@ var paritySummaryRe = regexp.MustCompile(`(?m)^(\d+)/(\d+) passed$`)
 // parityCase 是一次「某侧某场景」的实跑。minChecks 是断言条数下限，防「删用例让
 // 测试变绿」——和既有两个 e2e 同一个道理：删掉失败的那条也算一种「让它好跑」。
 var parityCases = []struct {
-	side       string
-	scenario   string
-	minChecks  int
-	whatItPins string
+	side        string
+	scenario    string
+	minChecks   int
+	windowsOnly bool
+	whatItPins  string
 }{
-	{"pi", "cooldown", 3, "超时计入熔断 + 达阈值冷却 + 告警文案覆盖超时"},
-	{"pi", "reset", 2, "成功一次往返后熔断计数归零（不误入冷却）"},
-	{"pi", "prompt", 2, "workflow.state 带上本轮 prompt（skip_keyword 的数据链）"},
-	{"pi", "promptshape", 3, "三种宿主形态（字符串 / {text} / 缺失）都取对，缺失时不传空串充数"},
-	{"oc", "cooldown", 3, "同上，作为对照侧"},
-	{"oc", "reset", 2, "同上，作为对照侧"},
-	{"oc", "prompt", 2, "同上，作为对照侧"},
-	{"pi", "e2e", 2, "skip_keyword 真桥实测：含关键字不注入、否则照常注入"},
-	{"oc", "e2e", 2, "同上，作为对照侧"},
+	{"pi", "cooldown", 3, false, "超时计入熔断 + 达阈值冷却 + 告警文案覆盖超时"},
+	{"pi", "reset", 2, false, "成功一次往返后熔断计数归零（不误入冷却）"},
+	{"pi", "prompt", 2, false, "workflow.state 带上本轮 prompt（skip_keyword 的数据链）"},
+	{"pi", "promptshape", 3, false, "三种宿主形态（字符串 / {text} / 缺失）都取对，缺失时不传空串充数"},
+	{"oc", "cooldown", 3, false, "同上，作为对照侧"},
+	{"oc", "reset", 2, false, "同上，作为对照侧"},
+	{"oc", "prompt", 2, false, "同上，作为对照侧"},
+	{"pi", "autoupdate", 18, false, "真跑提示分支：started（含混合/全跳过）/completed 重启提醒、failed、skipped、disabled、env 关闭、子代理、坏 JSON、桥不可用不标记 seen"},
+	{"oc", "autoupdate", 18, false, "同上，作为对照侧"},
+	{"pi", "autoupdate-kill", 2, true, "Windows 成功收尾不杀进程树：升级进程仍存活并完成"},
+	{"oc", "autoupdate-kill", 2, true, "同上，作为对照侧"},
+	{"pi", "autoupdate-error", 2, true, "Windows error 收尾不杀进程树：升级进程仍存活并完成"},
+	{"oc", "autoupdate-error", 2, true, "同上，作为对照侧"},
+	{"pi", "e2e", 2, false, "skip_keyword 真桥实测：含关键字不注入、否则照常注入"},
+	{"oc", "e2e", 2, false, "同上，作为对照侧"},
 }
 
 // TestInjectionBridgeParityE2E 是本文件的主体。
@@ -80,6 +87,9 @@ func TestInjectionBridgeParityE2E(t *testing.T) {
 	realBin := buildRealSpecrune(t)
 
 	for _, tc := range parityCases {
+		if tc.windowsOnly && runtime.GOOS != "windows" {
+			continue
+		}
 		t.Run(tc.side+"/"+tc.scenario, func(t *testing.T) {
 			t.Parallel() // 见上：每个子用例自带多次超时等待，串行白等
 			runParityCase(t, node, src, realBin, tc.side, tc.scenario, tc.minChecks)
