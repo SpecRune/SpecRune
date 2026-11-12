@@ -1,0 +1,603 @@
+package cli
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"specrune/internal/specrune"
+)
+
+// 本文件锁住自动跟随升级的判定与副作用边界（req:cli-commands#auto-update-contract）：
+// 只比较版本、只写 .state/、只 spawn 现有命令，任何失败都不能影响 hook 响应。
+
+// writeAutoUpdatePluginState 造一份 project 安装状态，字段形状与安装器一致。
+func writeAutoUpdatePluginState(t *testing.T, root, adapter, version string) {
+	t.Helper()
+	dir := filepath.Join(specrune.SpecruneDir(root), "plugins")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]any{"protocol": 1, "version": version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, adapter+".json"), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// autoUpdateRecorder 替换真实的 spawn 与安装器定位：测试只断言「打算执行什么」，
+// 不拉起任何进程（detached 进程会跨测试存活，污染临时目录）。
+type autoUpdateRecorder struct {
+	commands   []autoUpdateCommand
+	failWith   error
+	installers map[string]error
+}
+
+func withAutoUpdateRecorder(t *testing.T) *autoUpdateRecorder {
+	t.Helper()
+	rec := &autoUpdateRecorder{installers: map[string]error{}}
+	oldStart, oldResolve := startAutoUpdateProcess, resolveAutoUpdateInstaller
+	startAutoUpdateProcess = func(root, logPath string, command autoUpdateCommand) error {
+		if rec.failWith != nil {
+			return rec.failWith
+		}
+		rec.commands = append(rec.commands, command)
+		return nil
+	}
+	resolveAutoUpdateInstaller = func(adapter string) (autoUpdateInstaller, error) {
+		if err := rec.installers[adapter]; err != nil {
+			return autoUpdateInstaller{}, err
+		}
+		return autoUpdateInstaller{path: "specrune-" + adapter}, nil
+	}
+	t.Cleanup(func() {
+		startAutoUpdateProcess = oldStart
+		resolveAutoUpdateInstaller = oldResolve
+	})
+	return rec
+}
+
+func readAutoUpdateStateForTest(t *testing.T, root string) autoUpdateState {
+	t.Helper()
+	raw, err := os.ReadFile(autoUpdateStatePath(root))
+	if err != nil {
+		t.Fatalf("读取自动升级状态失败: %v", err)
+	}
+	var state autoUpdateState
+	if err := json.Unmarshal(raw, &state); err != nil {
+		t.Fatalf("自动升级状态不是合法 JSON: %v\n%s", err, raw)
+	}
+	return state
+}
+
+// TestAutoUpdateNeededVersionRules 钉住「开发构建、降级、unknown 都不触发」。
+func TestAutoUpdateNeededVersionRules(t *testing.T) {
+	t.Setenv(envAutoUpdate, "")
+	for _, tc := range []struct {
+		name      string
+		cli       string
+		installed string
+		want      bool
+	}{
+		{"项目落后", "0.9.4", "0.9.3", true},
+		{"v 前缀仍按数值比较", "v0.9.4", "0.9.3", true},
+		{"同版本", "0.9.4", "0.9.4", false},
+		{"降级", "0.9.3", "0.9.4", false},
+		{"开发构建", "0.9.4-dev", "0.9.3", false},
+		{"项目是开发占位符", "0.9.4", "0.9.3-dev", false},
+		{"项目版本缺失", "0.9.4", "unknown", false},
+		{"空版本", "0.9.4", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := autoUpdateNeeded(tc.cli, tc.installed); got != tc.want {
+				t.Fatalf("autoUpdateNeeded(%q, %q) = %v, want %v", tc.cli, tc.installed, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestAutoUpdateSpawnsProjectAndOutdatedPlugins 覆盖项目骨架与插件两条升级路径。
+func TestAutoUpdateSpawnsProjectAndOutdatedPlugins(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	writeAutoUpdatePluginState(t, root, "opencode", "0.9.2")
+	writeAutoUpdatePluginState(t, root, "pi", "0.9.4") // 已对齐，不触发
+	t.Setenv(envAutoUpdate, "")
+
+	rec := withAutoUpdateRecorder(t)
+	maybeTriggerAutoUpdate(root, "0.9.4")
+
+	if len(rec.commands) != 2 {
+		t.Fatalf("应 spawn 项目 update 与 opencode 安装器两条命令，实际 %d: %+v", len(rec.commands), rec.commands)
+	}
+	var project, plugin *autoUpdateCommand
+	for i := range rec.commands {
+		switch rec.commands[i].adapter {
+		case "":
+			project = &rec.commands[i]
+		case "opencode":
+			plugin = &rec.commands[i]
+		}
+	}
+	if project == nil || len(project.args) != 2 || project.args[0] != "update" || project.args[1] != "--yes" {
+		t.Fatalf("项目骨架必须执行当前二进制的 update --yes: %+v", project)
+	}
+	if plugin == nil {
+		t.Fatalf("opencode 落后必须 spawn 安装器: %+v", rec.commands)
+	}
+	wantArgs := []string{"install", "--scope", "project", "--dir", root}
+	if strings.Join(plugin.args, "\x00") != strings.Join(wantArgs, "\x00") {
+		t.Fatalf("安装器参数 = %v, want %v", plugin.args, wantArgs)
+	}
+
+	state := readAutoUpdateStateForTest(t, root)
+	if state.Schema != 1 || state.LastCheckedVersion != "0.9.4" {
+		t.Fatalf("状态去重字段不对: %+v", state)
+	}
+	if state.Result != "started" || state.ProjectBefore != "0.9.3" {
+		t.Fatalf("状态结果不对: %+v", state)
+	}
+	if len(state.Plugins) != 1 || state.Plugins[0].Adapter != "opencode" || state.Plugins[0].From != "0.9.2" {
+		t.Fatalf("状态插件清单不对: %+v", state.Plugins)
+	}
+
+	logRaw, err := os.ReadFile(autoUpdateLogPath(root))
+	if err != nil {
+		t.Fatalf("自动升级日志未落盘: %v", err)
+	}
+	logText := string(logRaw)
+	if !strings.Contains(logText, "update --yes") || !strings.Contains(logText, "specrune-opencode") {
+		t.Fatalf("日志应记录将执行的命令:\n%s", logText)
+	}
+}
+
+// TestAutoUpdateRunsOncePerCLIVersion 钉住同版本去重：第二次调用不再扫描/spawn。
+func TestAutoUpdateRunsOncePerCLIVersion(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	first := len(rec.commands)
+	if first == 0 {
+		t.Fatal("首次检测应触发升级")
+	}
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != first {
+		t.Fatalf("同一 CLI 版本不得重复 spawn：首次 %d，第二次后 %d", first, len(rec.commands))
+	}
+}
+
+// TestAutoUpdateLiveLockBlocksAndExpiredLockIsTakenOver 覆盖锁的两种归属。
+func TestAutoUpdateLiveLockBlocksAndExpiredLockIsTakenOver(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+
+	lockPath := autoUpdateLockPath(root)
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	live, _ := json.Marshal(autoUpdateLockFile{PID: 42, Version: "0.9.4", CreatedAt: time.Now().UTC().Format(time.RFC3339)})
+	if err := os.WriteFile(lockPath, live, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != 0 {
+		t.Fatalf("活锁期间不得 spawn: %+v", rec.commands)
+	}
+
+	expired, _ := json.Marshal(autoUpdateLockFile{PID: 43, Version: "0.9.4", CreatedAt: time.Now().Add(-autoUpdateLockTTL - time.Minute).UTC().Format(time.RFC3339)})
+	if err := os.WriteFile(lockPath, expired, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) == 0 {
+		t.Fatal("过期锁必须被接管并继续升级")
+	}
+	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
+		t.Fatalf("检测结束后应释放锁，stat err=%v", err)
+	}
+}
+
+// TestAutoUpdateConfigDisabledOnlyChecks 钉住开关：关闭时不 spawn，但状态可见；
+// 重新打开后同一 CLI 版本仍可触发（disabled 状态不参与同版本去重）。
+func TestAutoUpdateConfigDisabledOnlyChecks(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(specrune.WorkflowDir(root), specrune.FileConfig)
+	if err := os.WriteFile(configPath, []byte("auto_update:\n  enabled: false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != 0 {
+		t.Fatalf("auto_update.enabled=false 不得 spawn: %+v", rec.commands)
+	}
+	state := readAutoUpdateStateForTest(t, root)
+	if state.Result != "disabled" || state.LastCheckedVersion != "0.9.4" {
+		t.Fatalf("关闭时应记录检测状态: %+v", state)
+	}
+
+	if err := os.WriteFile(configPath, []byte("auto_update:\n  enabled: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) == 0 {
+		t.Fatal("重新启用后同一 CLI 版本应可触发")
+	}
+}
+
+// TestAutoUpdateMissingInstallerRecordsManualCommand 钉住「找不到安装器只记录命令」。
+func TestAutoUpdateMissingInstallerRecordsManualCommand(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.4"); err != nil {
+		t.Fatal(err)
+	}
+	writeAutoUpdatePluginState(t, root, "opencode", "0.9.3")
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+	rec.installers["opencode"] = errors.New("not found")
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != 0 {
+		t.Fatalf("安装器不存在时不应 spawn: %+v", rec.commands)
+	}
+	state := readAutoUpdateStateForTest(t, root)
+	if state.Result != "skipped" {
+		t.Fatalf("结果应为 skipped: %+v", state)
+	}
+	if len(state.Skipped) != 1 {
+		t.Fatalf("应记录一条跳过项: %+v", state.Skipped)
+	}
+	cmd := state.Skipped[0].Command
+	if !strings.Contains(cmd, "specrune-opencode install --scope project") || !strings.Contains(cmd, root) {
+		t.Fatalf("跳过项必须带可手工执行的命令: %q", cmd)
+	}
+	if state.Plugins[0].Status != "skipped" {
+		t.Fatalf("插件状态应为 skipped: %+v", state.Plugins)
+	}
+}
+
+// TestAutoUpdateEnvKillSwitch 钉住 SPECRUNE_AUTO_UPDATE=0：安装器递归调用不被自动升级。
+func TestAutoUpdateEnvKillSwitch(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAutoUpdate, "0")
+	rec := withAutoUpdateRecorder(t)
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != 0 {
+		t.Fatalf("SPECRUNE_AUTO_UPDATE=0 不得 spawn: %+v", rec.commands)
+	}
+	if _, err := os.Stat(autoUpdateStatePath(root)); !os.IsNotExist(err) {
+		t.Fatalf("kill switch 下不应写状态，stat err=%v", err)
+	}
+}
+
+// TestHookServeAutoUpdateSpawnFailureDoesNotAffectResponse 是「失败不影响响应」的硬断言。
+func TestHookServeAutoUpdateSpawnFailureDoesNotAffectResponse(t *testing.T) {
+	root, _ := initProject(t)
+	seedSpec(t, root)
+	if err := specrune.WriteInstalledVersion(root, "0.9.0"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+	rec.failWith = errors.New("spawn denied")
+
+	var in bytes.Buffer
+	writeHookFrame(t, &in, map[string]any{
+		"id": 1, "method": "session.context",
+		"params": map[string]any{"repoRoot": root, "mode": "split", "contextKey": "au-fail"},
+	})
+	var out bytes.Buffer
+	app := &App{Version: "0.9.1", Stdout: &out, Stderr: &bytes.Buffer{}, Stdin: &in, Cwd: root}
+	if err := app.cmdHookServe(nil); err != nil {
+		t.Fatalf("自动升级 spawn 失败不得让 hook-serve 报错: %v", err)
+	}
+	resp := readHookResponse(t, bufio.NewReader(&out))
+	if got, _ := resp["protocol"].(float64); int(got) != specrune.ProtocolVersion {
+		t.Fatalf("失败路径仍须回协议帧: %+v", resp)
+	}
+	if !strings.Contains(stableOf(t, resp), "## PATHS") {
+		t.Fatalf("自动升级失败后稳定段仍须完整返回:\n%s", stableOf(t, resp))
+	}
+
+	state := readAutoUpdateStateForTest(t, root)
+	if state.Result != "failed" {
+		t.Fatalf("spawn 失败应记录 failed: %+v", state)
+	}
+}
+
+// TestAutoUpdateMarksCompletedWhenVersionsAlign 钉住 lastRunVersion 的写入时机：
+// 只在版本真正对齐后的下一次检测写入，不在点火时乐观写。
+func TestAutoUpdateMarksCompletedWhenVersionsAlign(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.4"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAutoUpdateState(root, autoUpdateState{
+		Schema:             autoUpdateSchema,
+		LastCheckedVersion: "0.9.4",
+		Result:             autoUpdateResultStarted,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != 0 {
+		t.Fatalf("对齐后不得再 spawn: %+v", rec.commands)
+	}
+	state := readAutoUpdateStateForTest(t, root)
+	if state.Result != autoUpdateResultCompleted || state.LastRunVersion != "0.9.4" {
+		t.Fatalf("版本对齐后应补成 completed: %+v", state)
+	}
+}
+
+// TestAutoUpdateDoesNotSpawnWhenStateCannotBeWritten 钉住「先落盘再 spawn」：
+// 状态目录不可写时必须放弃点火，否则每一轮 hook 都会重复 spawn。
+func TestAutoUpdateDoesNotSpawnWhenStateCannotBeWritten(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	// 用同名目录占住状态文件路径：锁能拿到，但 WriteFileAtomic 无法覆盖目录。
+	statePath := autoUpdateStatePath(root)
+	if err := os.MkdirAll(statePath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != 0 {
+		t.Fatalf("状态写不进去时不得 spawn: %+v", rec.commands)
+	}
+	if _, err := os.Stat(autoUpdateLockPath(root)); !os.IsNotExist(err) {
+		t.Fatalf("放弃 spawn 后仍应释放锁，stat err=%v", err)
+	}
+}
+
+// TestFindAutoUpdateInstallerPrefersPath 验证真实定位链能命中 PATH 上的安装器。
+func TestFindAutoUpdateInstallerPrefersPath(t *testing.T) {
+	dir := t.TempDir()
+	name := "specrune-testadapter"
+	var file string
+	if runtime.GOOS == "windows" {
+		file = filepath.Join(dir, name+".cmd")
+		if err := os.WriteFile(file, []byte("@echo off\r\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		file = filepath.Join(dir, name)
+		if err := os.WriteFile(file, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+
+	got, err := findAutoUpdateInstaller("testadapter")
+	if err != nil {
+		t.Fatalf("应命中 PATH 上的安装器: %v", err)
+	}
+	if filepath.Base(got.path) != filepath.Base(file) {
+		t.Fatalf("定位结果 = %q, want %q", got.path, file)
+	}
+	if got.viaCmd != (runtime.GOOS == "windows") {
+		t.Fatalf("viaCmd = %v, want %v（Windows 的 .cmd 必须经 cmd.exe）", got.viaCmd, runtime.GOOS == "windows")
+	}
+}
+
+// TestAutoUpdateCommandLineQuotesWindowsArguments 锁住 .cmd 的 cmd.exe 命令行拼装。
+func TestAutoUpdateCommandLineQuotesWindowsArguments(t *testing.T) {
+	cmd := autoUpdateCommand{
+		path:   `C:\Program Files\specrune-opencode.cmd`,
+		viaCmd: true,
+		args:   []string{"install", "--scope", "project", "--dir", `C:\My Repo`},
+	}
+	line := cmd.windowsCommandLine()
+	for _, want := range []string{`"C:\Program Files\specrune-opencode.cmd"`, `"C:\My Repo"`, "install", "--scope"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("命令行缺少 %q:\n%s", want, line)
+		}
+	}
+}
+
+// TestAutoUpdateEarlyReturnSkipsScan 钉住同版本终态的早退成本：不扫插件目录、
+// 不读配置。`disabled` 仍需读开关，但开关仍关闭时同样不扫。
+func TestAutoUpdateEarlyReturnSkipsScan(t *testing.T) {
+	root, _ := initProject(t)
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+	scanned := false
+	oldScan := scanOutdatedAutoUpdatePlugins
+	scanOutdatedAutoUpdatePlugins = func(string, string) []autoUpdatePluginCandidate {
+		scanned = true
+		return nil
+	}
+	t.Cleanup(func() { scanOutdatedAutoUpdatePlugins = oldScan })
+
+	configPath := filepath.Join(specrune.WorkflowDir(root), specrune.FileConfig)
+	if err := os.WriteFile(configPath, []byte("auto_update:\n  enabled: false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAutoUpdateState(root, autoUpdateState{
+		Schema:             autoUpdateSchema,
+		LastCheckedVersion: "0.9.4",
+		Result:             autoUpdateResultCompleted,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if scanned {
+		t.Fatal("同版本 completed 必须早退，不得扫描插件目录")
+	}
+	if state := readAutoUpdateStateForTest(t, root); state.Result != autoUpdateResultCompleted {
+		t.Fatalf("终态早退不得改写状态: %+v", state)
+	}
+
+	writeAutoUpdateStateForTest(t, root, autoUpdateState{
+		Schema:             autoUpdateSchema,
+		LastCheckedVersion: "0.9.4",
+		Result:             autoUpdateResultDisabled,
+	})
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if scanned {
+		t.Fatal("开关仍关闭时不得扫描插件目录")
+	}
+	if len(rec.commands) != 0 {
+		t.Fatalf("开关仍关闭时不得 spawn: %+v", rec.commands)
+	}
+
+	// 重新打开后必须重新扫描并触发：disabled 不参与同版本早退。
+	if err := os.WriteFile(configPath, []byte("auto_update:\n  enabled: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if !scanned {
+		t.Fatal("重新打开开关后必须重新检测")
+	}
+	if len(rec.commands) == 0 {
+		t.Fatal("重新打开开关后应触发升级")
+	}
+}
+
+func writeAutoUpdateStateForTest(t *testing.T, root string, state autoUpdateState) {
+	t.Helper()
+	if err := writeAutoUpdateState(root, state); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAutoUpdateSpawnFailureIsLogged 钉住 spawn 失败必须补写日志（命令 + 原因），
+// 不能只停在状态里。
+func TestAutoUpdateSpawnFailureIsLogged(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	writeAutoUpdatePluginState(t, root, "opencode", "0.9.2")
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+	rec.failWith = errors.New("spawn denied")
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	logRaw, err := os.ReadFile(autoUpdateLogPath(root))
+	if err != nil {
+		t.Fatalf("自动升级日志未落盘: %v", err)
+	}
+	logText := string(logRaw)
+	for _, want := range []string{"specrune update --yes", "spawn denied", "specrune-opencode install"} {
+		if !strings.Contains(logText, want) {
+			t.Fatalf("日志缺少 %q（spawn 失败项必须在循环结束后补写）:\n%s", want, logText)
+		}
+	}
+}
+
+// TestAutoUpdateReleaseOnlyRemovesOwnLock 钉住 release 的内容校验：不能删别的进程
+// 接管后留下的锁。
+func TestAutoUpdateReleaseOnlyRemovesOwnLock(t *testing.T) {
+	root, _ := initProject(t)
+	path := autoUpdateLockPath(root)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(autoUpdateLockFile{
+		PID:       1,
+		Version:   "0.9.4",
+		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		Token:     "owner",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	(&autoUpdateLock{path: path, token: "other"}).release()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("release 不得删除 token 不匹配的锁: %v", err)
+	}
+	(&autoUpdateLock{path: path, token: "owner"}).release()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("release 应删除 token 匹配的锁，stat err=%v", err)
+	}
+}
+
+// TestAutoUpdateConcurrentTakeoverOnlyOneWins 钉住过期锁接管的原子性：并发进程
+// 只能有一个拿到锁，不能互删新锁后同时触发。
+func TestAutoUpdateConcurrentTakeoverOnlyOneWins(t *testing.T) {
+	root, _ := initProject(t)
+	path := autoUpdateLockPath(root)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(autoUpdateLockFile{
+		PID:       7,
+		Version:   "0.9.3",
+		CreatedAt: time.Now().Add(-autoUpdateLockTTL - time.Minute).UTC().Format(time.RFC3339),
+		Token:     "stale",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	const workers = 8
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var acquired []*autoUpdateLock
+	for range workers {
+		wg.Go(func() {
+			if lock, ok := acquireAutoUpdateLock(root, "0.9.4"); ok {
+				mu.Lock()
+				acquired = append(acquired, lock)
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+
+	if len(acquired) != 1 {
+		t.Fatalf("过期锁只能被一个进程接管，实际 %d 个", len(acquired))
+	}
+	for _, lock := range acquired {
+		lock.release()
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("释放后锁应消失，stat err=%v", err)
+	}
+}

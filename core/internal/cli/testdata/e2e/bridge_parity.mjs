@@ -13,7 +13,7 @@
 // 两侧跑的是**同一批场景、同一套断言**——这正是 R5 要的：任一侧少了「超时计入
 // 熔断」或「成功清零」，本文件对应断言立刻红，且红在该侧的断言上。
 
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -73,7 +73,12 @@ const idx = Number(readFileSync(idxFile, "utf8") || "0");
 writeFileSync(idxFile, String(idx + 1));
 const plan = JSON.parse(readFileSync(planFile, "utf8"));
 // plan 用尽后默认成功：多出来的一次往返不该把「没到冷却」误判成「到了冷却」。
-const mode = plan[idx] === undefined ? "ok" : plan[idx];
+// 条目可以是字符串（"ok" / "hang" / "dead"），也可以是
+// { mode: "ok", text: "VOLATILE-R2" }：逐轮换易变段文本，用来区分 append-only
+// 去重与「提示已读」两条不同的抑制路径。
+const entry = plan[idx] === undefined ? "ok" : plan[idx];
+const mode = typeof entry === "string" ? entry : entry.mode;
+const volatileText = typeof entry === "object" && typeof entry.text === "string" ? entry.text : "VOLATILE";
 
 let buf = Buffer.alloc(0);
 process.stdin.on("data", (c) => {
@@ -88,8 +93,13 @@ process.stdin.on("data", (c) => {
   const req = JSON.parse(buf.subarray(start, start + len).toString());
   appendFileSync(logFile, JSON.stringify({ mode: mode, req: req }) + "\\n");
   if (mode === "hang") return;
+  // dead 模拟「桥没给出任何帧就退出」：宿主立刻判本轮失败，不白等超时预算。
+  if (mode === "dead") process.exit(1);
+  // \`text\` 是 Pi 侧 session.context 的字段（按 mode 取单段），stable/volatile 是
+  // OpenCode split 的字段；两个宿主共用同一座桥，假桥把两套都给全。
+  const text = req.params && req.params.mode === "stable" ? "STABLE" : volatileText;
   const payload = Buffer.from(
-    JSON.stringify({ id: req.id, block: "CRUMB", stable: "STABLE", volatile: "VOLATILE" }),
+    JSON.stringify({ id: req.id, block: "CRUMB", stable: "STABLE", volatile: volatileText, text: text }),
     "utf8",
   );
   process.stdout.write(
@@ -109,6 +119,94 @@ function newProject(plan) {
   return root;
 }
 
+// FAKE_BRIDGE_SELF_EXIT 在回帧后**等 stdin 关闭才退出**，并先派生一个「升级进程」。
+//
+// 这是 F1 的回归载体：旧插件事后无条件 taskkill /T，会把升级进程随桥一起杀掉；
+// 修复后成功路径只等桥自行退出。升级进程写 marker 是外部可观测的存活证据。
+const FAKE_BRIDGE_SELF_EXIT = `
+const { spawn } = require("node:child_process");
+const { join } = require("node:path");
+
+let buf = Buffer.alloc(0);
+let handled = false;
+process.stdin.on("data", (c) => {
+  buf = Buffer.concat([buf, c]);
+  const he = buf.indexOf("\\r\\n\\r\\n");
+  if (he < 0) return;
+  const m = /Content-Length:\\s*(\\d+)/i.exec(buf.subarray(0, he).toString());
+  if (!m) return;
+  const len = parseInt(m[1], 10);
+  const start = he + 4;
+  if (buf.length < start + len) return;
+  if (handled) return;
+  handled = true;
+  const req = JSON.parse(buf.subarray(start, start + len).toString());
+  spawn(process.execPath, [join(__dirname, "upgrade-marker.js")], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+  }).unref();
+  const payload = Buffer.from(
+    JSON.stringify({ id: req.id, block: "CRUMB", stable: "STABLE", volatile: "VOLATILE", text: "VOLATILE" }),
+    "utf8",
+  );
+  process.stdout.write(
+    Buffer.concat([Buffer.from("Content-Length: " + payload.length + "\\r\\n\\r\\n"), payload]),
+  );
+});
+// 宿主关 stdin 后延迟退出，模拟桥的正常收尾；给旧代码的 taskkill 留出可命中的窗口。
+process.stdin.on("end", () => setTimeout(() => process.exit(0), 300));
+process.stdin.resume();
+`;
+
+// FAKE_BRIDGE_ERROR_EXIT 是 F1 error 路径的回归载体：桥返回 error 帧后同样
+// **等 stdin 关闭才退出**，并先派生升级进程。旧代码把 error 也当异常收尾，
+// `.cmd` 分支的 taskkill /T /F 会连带杀掉升级进程。
+const FAKE_BRIDGE_ERROR_EXIT = `
+const { spawn } = require("node:child_process");
+const { join } = require("node:path");
+
+let buf = Buffer.alloc(0);
+let handled = false;
+process.stdin.on("data", (c) => {
+  buf = Buffer.concat([buf, c]);
+  const he = buf.indexOf("\\r\\n\\r\\n");
+  if (he < 0) return;
+  const m = /Content-Length:\\s*(\\d+)/i.exec(buf.subarray(0, he).toString());
+  if (!m) return;
+  const len = parseInt(m[1], 10);
+  const start = he + 4;
+  if (buf.length < start + len) return;
+  if (handled) return;
+  handled = true;
+  const req = JSON.parse(buf.subarray(start, start + len).toString());
+  spawn(process.execPath, [join(__dirname, "upgrade-marker.js")], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+  }).unref();
+  // 与真实 hook-serve 的 error 帧同形：裸字符串，没有 text/volatile。
+  const payload = Buffer.from(JSON.stringify({ id: req.id, error: "boom" }), "utf8");
+  process.stdout.write(
+    Buffer.concat([Buffer.from("Content-Length: " + payload.length + "\\r\\n\\r\\n"), payload]),
+  );
+});
+process.stdin.on("end", () => setTimeout(() => process.exit(0), 300));
+process.stdin.resume();
+`;
+
+const UPGRADE_MARKER = `
+const { writeFileSync } = require("node:fs");
+const { join } = require("node:path");
+setTimeout(() => writeFileSync(join(__dirname, "upgrade-marker.txt"), "alive"), 1200);
+`;
+
+function writeAutoUpdateState(project, state) {
+  const dir = join(project, ".specrune", ".state");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "auto-update.json"), JSON.stringify(state), "utf8");
+}
+
 function spawns(root) {
   const raw = readFileSync(join(root, "bridge-log.jsonl"), "utf8");
   return raw.split("\n").filter(Boolean).map((l) => JSON.parse(l));
@@ -126,7 +224,7 @@ async function loadSide() {
   return mod.default;
 }
 
-function piHost(project) {
+function piHost(project, options = {}) {
   const handlers = {};
   const host = {
     on(ev, h) {
@@ -141,12 +239,12 @@ function piHost(project) {
     cwd: project,
     sessionId: "s1",
     ui: { notify() {} },
-    sessionManager: { getHeader: () => ({}) },
+    sessionManager: { getHeader: () => options.header ?? {} },
   };
   return { handlers, ctx, install: (fn) => fn(host) };
 }
 
-function ocHost(project) {
+function ocHost(project, options = {}) {
   const handlers = { session: {}, tool: {} };
   const ctx = {
     location: { directory: project },
@@ -155,7 +253,7 @@ function ocHost(project) {
         handlers.session[name] = h;
       },
       async get() {
-        return {};
+        return options.sessionInfo ?? {};
       },
     },
     tool: {
@@ -177,7 +275,7 @@ const entry = await loadSide();
 process.env["SPECRUNE_BIN"] = (process.env["PARITY_BIN"] || "").trim() || process.execPath;
 
 // rounds 驱动 n 轮注入，返回最后一轮实际注入的文本。
-async function rounds(project, handlers, ctx, n, prompt) {
+async function rounds(project, handlers, ctx, n, prompt, sessionID = "s1") {
   let injected = "";
   for (let i = 0; i < n; i++) {
     if (SIDE === "pi") {
@@ -186,8 +284,8 @@ async function rounds(project, handlers, ctx, n, prompt) {
     } else {
       // oc 的 prompt 由 session/prompt 钩子送达（stashPrompt），注入发生在
       // session/context——两个不同源的事件，所以必须先送 prompt 再驱动注入。
-      await handlers.session["prompt"]({ sessionID: "s1", prompt: { text: prompt } });
-      const ev = { sessionID: "s1", system: [], messages: [] };
+      await handlers.session["prompt"]({ sessionID, prompt: { text: prompt } });
+      const ev = { sessionID, system: [], messages: [] };
       await handlers.session["context"](ev);
       injected = [
         ...(ev.system ?? []).map((b) => b.text),
@@ -313,6 +411,281 @@ if (SCENARIO === "cooldown") {
   const missText = await rounds(miss, h2.handlers, h2.ctx, 1, NORMAL_PROMPT);
   check("skip_keyword 实测：prompt 不含关键字时照常注入面包屑", missText.includes("[workflow-state:"),
     `注入文本=${JSON.stringify(missText.slice(0, 200))}`);
+} else if (SCENARIO === "autoupdate") {
+  // F2：真正执行两边插件里的 autoUpdateNotice / 易变段投递，而不是读源码文本。
+  delete process.env["SPECRUNE_AUTO_UPDATE"];
+  const inject = async (project, options = {}) => {
+    const h = side(project, options);
+    h.install(entry);
+    if (options.childSession && SIDE === "pi") {
+      await h.handlers["session_start"]({}, h.ctx);
+    }
+    return rounds(project, h.handlers, h.ctx, 1, "hello", options.sessionID ?? "s1");
+  };
+
+  {
+    const project = newProject(new Array(6).fill("ok"));
+    writeAutoUpdateState(project, {
+      lastCheckedVersion: "9.9.9",
+      result: "started",
+      plugins: [{ adapter: "opencode", status: "started" }],
+    });
+    const text = await inject(project);
+    check("started 提示已启动并提醒重启宿主",
+      text.includes("自动升级已启动") && text.includes("宿主插件将在后台更新") && text.includes("重启宿主"),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+  }
+
+  {
+    // F11：安装器缺失的插件也在 plugins 数组里，但 status=skipped。
+    // 旧文案只看 plugins.length，会宣称「宿主插件将在后台更新」。
+    const project = newProject(new Array(6).fill("ok"));
+    writeAutoUpdateState(project, {
+      lastCheckedVersion: "9.9.9",
+      result: "started",
+      plugins: [
+        { adapter: "opencode", status: "started" },
+        { adapter: "pi", status: "skipped" },
+      ],
+      skipped: [{ adapter: "pi", command: "specrune-pi install --scope project --dir C:\\repo" }],
+    });
+    const text = await inject(project);
+    check("started 混合状态只宣称部分宿主插件更新",
+      text.includes("部分宿主插件将在后台更新") && text.includes("重启宿主"),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+    check("started 混合状态保留跳过项的手工命令", text.includes("specrune-pi install --scope project"),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+  }
+
+  {
+    // F11：项目命令启动、插件安装器全部缺失时 Result 仍是 started；此时只能宣称
+    // 项目骨架更新，不能把 skipped 的插件说成「将在后台更新」。
+    const project = newProject(new Array(6).fill("ok"));
+    writeAutoUpdateState(project, {
+      lastCheckedVersion: "9.9.9",
+      result: "started",
+      plugins: [{ adapter: "opencode", status: "skipped" }],
+      skipped: [{ adapter: "opencode", command: "specrune-opencode install --scope project --dir C:\\repo" }],
+    });
+    const text = await inject(project);
+    check("started 且插件全部跳过时不宣称宿主插件会更新",
+      text.includes("项目骨架将在后台更新") && !text.includes("宿主插件将在后台更新"),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+    check("started 且插件全部跳过时保留手工命令", text.includes("specrune-opencode install --scope project"),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+  }
+
+  {
+    // F10：completed 必须保留「本次启动过插件」这个事实，否则插件更新后的
+    // 重启提醒在 started → completed 的 reconcile 之后就丢了。
+    const project = newProject(new Array(6).fill("ok"));
+    writeAutoUpdateState(project, {
+      lastCheckedVersion: "9.9.9",
+      result: "completed",
+      plugins: [{ adapter: "opencode", status: "started" }],
+    });
+    const text = await inject(project);
+    check("completed 且有插件更新时提醒重启宿主",
+      text.includes("自动升级已完成") && text.includes("重启宿主"),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+  }
+
+  {
+    // 反向：没有插件更新时不能无中生有地要求重启宿主。
+    const project = newProject(new Array(6).fill("ok"));
+    writeAutoUpdateState(project, { lastCheckedVersion: "9.9.9", result: "completed" });
+    const text = await inject(project);
+    check("completed 且无插件更新时不提示重启宿主",
+      text.includes("自动升级已完成") && !text.includes("重启宿主"),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+  }
+
+  {
+    const project = newProject(new Array(6).fill("ok"));
+    writeAutoUpdateState(project, { lastCheckedVersion: "9.9.9", result: "failed" });
+    const text = await inject(project);
+    check("failed 提示失败并指向日志", text.includes("自动升级失败") && text.includes("auto-update.log"),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+  }
+
+  {
+    const project = newProject(new Array(6).fill("ok"));
+    writeAutoUpdateState(project, {
+      lastCheckedVersion: "9.9.9",
+      result: "skipped",
+      skipped: [
+        { adapter: "opencode", command: "specrune-opencode install --scope project --dir C:\\repo" },
+        { adapter: "evil", command: "rm -rf /" },
+        { adapter: "long", command: "specrune-opencode " + "x".repeat(400) },
+      ],
+    });
+    const text = await inject(project);
+    check("skipped 使用中性文案，不再误报缺少安装器",
+      text.includes("自动升级未执行") && !text.includes("未找到可用的安装器"),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+    check("skipped 渲染白名单手工命令", text.includes("specrune-opencode install --scope project"),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+    check("skipped 过滤非白名单与超长命令", !text.includes("rm -rf") && !text.includes("x".repeat(400)),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+  }
+
+  {
+    const project = newProject(new Array(6).fill("ok"));
+    writeAutoUpdateState(project, { lastCheckedVersion: "9.9.9", result: "disabled" });
+    const text = await inject(project);
+    check("disabled 不提示", !text.includes("自动升级") && text.includes("VOLATILE"),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+  }
+
+  {
+    process.env["SPECRUNE_AUTO_UPDATE"] = "0";
+    const project = newProject(new Array(6).fill("ok"));
+    writeAutoUpdateState(project, { lastCheckedVersion: "9.9.9", result: "started" });
+    const text = await inject(project);
+    delete process.env["SPECRUNE_AUTO_UPDATE"];
+    check("SPECRUNE_AUTO_UPDATE=0 关闭提示", !text.includes("自动升级") && text.includes("VOLATILE"),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+  }
+
+  {
+    const project = newProject(new Array(6).fill("ok"));
+    const options = SIDE === "pi"
+      ? { header: { parentSession: "parent-1" }, childSession: true, sessionID: "sub-1" }
+      : { sessionInfo: { parentID: "parent-1" }, sessionID: "sub-1" };
+    writeAutoUpdateState(project, { lastCheckedVersion: "9.9.9", result: "started" });
+    const text = await inject(project, options);
+    check("子代理不提示自动升级", !text.includes("自动升级"),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+  }
+
+  {
+    const project = newProject(new Array(6).fill("ok"));
+    mkdirSync(join(project, ".specrune", ".state"), { recursive: true });
+    writeFileSync(join(project, ".specrune", ".state", "auto-update.json"), "{not json", "utf8");
+    const text = await inject(project);
+    check("坏 JSON 静默跳过且不阻断注入", !text.includes("自动升级") && text.includes("VOLATILE"),
+      `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+  }
+
+  {
+    // F13：桥不可用的轮次不得把提示标记成「已读」。
+    //
+    // Pi 的投递面是桥返回的易变段/面包屑：两次都失败（volatile/breadcrumb 均 null）
+    // 时没有消息可追加，提示必须留到下一轮。OpenCode 的投递面是 ev.messages，
+    // 桥失败时提示仍可能单独投递；它的 F5 退化形态是「没有 messages 也先标记」，
+    // 所以这里用「第一轮没有 messages」表达同一件事。
+    //
+    // 后两轮的易变段文本故意不同：若只靠 lastTurn 的 append-only 去重，第三轮
+    // 换文本后仍会重新投递提示——只有 seen 真的生效才会安静。
+    const plan = SIDE === "pi"
+      ? [
+          "dead", "dead", "dead",
+          { mode: "ok", text: "VOLATILE-R2" },
+          { mode: "ok", text: "VOLATILE-R2" },
+          { mode: "ok", text: "VOLATILE-R2" },
+          { mode: "ok", text: "VOLATILE-R3" },
+          { mode: "ok", text: "VOLATILE-R3" },
+        ]
+      : [
+          "dead",
+          { mode: "ok", text: "VOLATILE-R2" },
+          { mode: "ok", text: "VOLATILE-R2" },
+          { mode: "ok", text: "VOLATILE-R3" },
+          { mode: "ok", text: "VOLATILE-R3" },
+        ];
+    const project = newProject(plan);
+    writeAutoUpdateState(project, {
+      lastCheckedVersion: "9.9.9",
+      result: "started",
+      plugins: [{ adapter: "opencode", status: "started" }],
+    });
+    const h = side(project);
+    h.install(entry);
+
+    let r1 = "";
+    let r2 = "";
+    let r3 = "";
+    if (SIDE === "pi") {
+      r1 = await rounds(project, h.handlers, h.ctx, 1, "hello");
+      r2 = await rounds(project, h.handlers, h.ctx, 1, "hello");
+      r3 = await rounds(project, h.handlers, h.ctx, 1, "hello");
+    } else {
+      const drive = async (withMessages) => {
+        const ev = { sessionID: "s1", system: [] };
+        if (withMessages) ev.messages = [];
+        await h.handlers.session["context"](ev);
+        return [
+          ...(ev.system ?? []).map((b) => b.text),
+          ...(ev.messages ?? []).map((m) => (m.content ?? []).map((c) => c.text).join("\n")),
+        ].join("\n");
+      };
+      r1 = await drive(false);
+      r2 = await drive(true);
+      r3 = await drive(true);
+    }
+
+    check("桥不可用/无投递面轮次不送达升级提示", !r1.includes("自动升级"),
+      `第一轮=${JSON.stringify(r1.slice(0, 200))}`);
+    check("投递恢复后升级提示送达", r2.includes("自动升级"),
+      `第二轮=${JSON.stringify(r2.slice(0, 200))}`);
+    check("升级提示送达后不重复", !r3.includes("自动升级"),
+      `第三轮=${JSON.stringify(r3.slice(0, 200))}`);
+  }
+} else if (SCENARIO === "autoupdate-kill") {
+  // F1 的 Windows 回归：桥经 .cmd shim 拉起（viaCmd 分支），响应后自行退出；
+  // 成功收尾不得 taskkill /T，否则桥派生的升级进程会被一起杀掉。
+  const project = newProject([]);
+  writeFileSync(join(project, "hook-serve.js"), FAKE_BRIDGE_SELF_EXIT, "utf8");
+  writeFileSync(join(project, "upgrade-marker.js"), UPGRADE_MARKER, "utf8");
+  const shim = join(project, "fake-specrune.cmd");
+  writeFileSync(
+    shim,
+    `@echo off\r\n"${process.execPath}" "%~dp0hook-serve.js" %*\r\n`,
+    "utf8",
+  );
+  process.env["SPECRUNE_BIN"] = shim;
+
+  const h = side(project);
+  h.install(entry);
+  const text = await rounds(project, h.handlers, h.ctx, 1, "hello");
+  check("桥成功返回响应", text.includes("VOLATILE"),
+    `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+
+  const marker = join(project, "upgrade-marker.txt");
+  const deadline = Date.now() + 8_000;
+  while (!existsSync(marker) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  check("成功收尾不杀进程树：升级进程仍存活并完成", existsSync(marker),
+    `marker=${marker} 未出现（升级进程被 taskkill /T 杀掉了）`);
+} else if (SCENARIO === "autoupdate-error") {
+  // F1 error 路径的 Windows 回归：桥经 .cmd shim 拉起并回 error 帧后自行退出；
+  // error 也是「桥已应答」，收尾不得 taskkill /T，否则同一轮 spawn 的升级进程
+  // 会被一起杀掉，状态停在 started 且同版本不再重试。
+  const project = newProject([]);
+  writeFileSync(join(project, "hook-serve.js"), FAKE_BRIDGE_ERROR_EXIT, "utf8");
+  writeFileSync(join(project, "upgrade-marker.js"), UPGRADE_MARKER, "utf8");
+  const shim = join(project, "fake-specrune.cmd");
+  writeFileSync(
+    shim,
+    `@echo off\r\n"${process.execPath}" "%~dp0hook-serve.js" %*\r\n`,
+    "utf8",
+  );
+  process.env["SPECRUNE_BIN"] = shim;
+
+  const h = side(project);
+  h.install(entry);
+  const text = await rounds(project, h.handlers, h.ctx, 1, "hello");
+  check("error 帧使本轮降级而非成功注入", !text.includes("VOLATILE"),
+    `注入文本=${JSON.stringify(text.slice(0, 300))}`);
+
+  const marker = join(project, "upgrade-marker.txt");
+  const deadline = Date.now() + 8_000;
+  while (!existsSync(marker) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  check("error 收尾不杀进程树：升级进程仍存活并完成", existsSync(marker),
+    `marker=${marker} 未出现（升级进程被 taskkill /T 杀掉了）`);
 } else {
   console.error(`FAIL 未知场景 ${SCENARIO}`);
   results.push({ name: `scenario:${SCENARIO}`, ok: false });

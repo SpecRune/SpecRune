@@ -160,6 +160,10 @@ SESSION CONTEXT (VOLATILE)
 缓存从 byte 0 失效**——症状表现为「成本上升」，与「内容陈旧」毫无关联
 （`core/internal/specrune/injection_invariants_test.go` 记录）。
 
+自动升级提示遵守同一条分界：宿主插件读 `.specrune/.state/auto-update.json`，把
+「升级已启动 / 需重启宿主 / 手工命令」追加到易变段的 append-only 消息；它不参与
+Go 的 volatile 渲染，也不得进入稳定段（req:cli-commands#auto-update-contract）。
+
 `split` 是渲染 `stable` + `volatile` 的**唯一实现**（`core/internal/cli/context.go` 的 `sessionModes`）：一次
 `BuildSessionContext` 后分两路渲染。**不要**为 stable 单独跑一次构建再调
 `BuildSessionContext`——每次都要跑 git（status / for-each-ref / log），两次调用等于把 git 成本

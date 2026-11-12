@@ -72,6 +72,18 @@ const BUNDLED_SPECRUNE = "__SPECRUNE_BUNDLED_BIN__";
 // 内，不会随项目提交，正好放机器本地路径。
 const PROJECT_STATE_REL = [".specrune", ".state", "plugins", "opencode.json"];
 
+// hook-serve 写入的自动升级状态；插件只读，路径与 Go 侧 autoUpdateStatePath 一致。
+// 提示只允许进易变段（messages），不得进入 system 稳定段
+// （req:cli-commands#auto-update-contract / req:injection-chain#injection-pipeline-hard-constraints）。
+const AUTO_UPDATE_STATE_REL = [".specrune", ".state", "auto-update.json"];
+const AUTO_UPDATE_NOTICE_LIMIT = 16;
+// 状态文件在项目目录内，内容不可信：手工命令只接受 Go 侧生成的两条精确形状
+// （`specrune update --yes` / `specrune-<adapter> install --scope project --dir <root>`），
+// 并限制长度与字符。任意追加文本、超长行都不会进入易变段。
+const AUTO_UPDATE_COMMAND = /^(?:specrune update --yes|specrune-[a-z0-9-]+ install --scope project --dir .+)$/;
+const AUTO_UPDATE_COMMAND_MAX = 300;
+const AUTO_UPDATE_COMMAND_LIMIT = 4;
+
 // .cmd / .bat 在 Windows 上不能直接 spawn，必须经 cmd.exe 拉起。安装器通常注入
 // 原生平台二进制，但 SPECRUNE_BIN 也可能被覆盖成 npm 的 shim，所以按扩展名判定，
 // 不能假设某个来源一定是原生可执行文件。
@@ -175,6 +187,10 @@ function spawnSpecrune(
 
 // killSpecrune 终止一次调用的进程树。.cmd 分支的 child.pid 是 cmd.exe，
 // 只 kill 它会把真正的 specrune 子进程留下；taskkill /pid <pid> /T /F 才是整棵树。
+//
+// 只允许在超时 / 管道异常路径调用：成功或 error 应答的收尾必须走
+// settleBridgeProcess，否则升级进程会作为 hook-serve 的后代被一起杀掉
+// （req:cli-commands#auto-update-contract）。
 function killSpecrune(child: ReturnType<typeof spawn>, viaCmd: boolean): void {
   if (!viaCmd) {
     try {
@@ -202,6 +218,23 @@ function killSpecrune(child: ReturnType<typeof spawn>, viaCmd: boolean): void {
   } catch {
     fallback();
   }
+}
+
+// BRIDGE_EXIT_GRACE_MS 是成功收尾后等桥自行退出的窗口。
+//
+// 不能一拿到响应就 taskkill /T /F：升级进程是 hook-serve 的后代，杀树会把它一起
+// 杀光，状态停在 started 且同版本不再重试（req:cli-commands#auto-update-contract）。
+// 关 stdin 后桥按协议读到 EOF 退出；超过这个窗口仍活着才按异常处理。
+const BRIDGE_EXIT_GRACE_MS = 1_000;
+
+// settleBridgeProcess 关 stdin 后给桥一个短窗口自行退出；超时才兜底杀树。
+function settleBridgeProcess(child: ReturnType<typeof spawn>, viaCmd: boolean): void {
+  if (child.exitCode !== null) return;
+  const timer = setTimeout(() => {
+    if (child.exitCode === null) killSpecrune(child, viaCmd);
+  }, BRIDGE_EXIT_GRACE_MS);
+  timer.unref?.();
+  child.once("exit", () => clearTimeout(timer));
 }
 
 // 拉起失败几乎总是环境性的（二进制不在 PATH、目录不可写、权限不足），重试不会
@@ -321,14 +354,17 @@ class HookBridge {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        // 读完即毁：关 stdin 让 Go 侧读到 EOF 正常退出，再终止兜底。不留活进程是
-        // per-call 的硬要求（req:architecture#injection-bridge-process-shape）。
+        // 读完即毁：关 stdin 让 Go 侧读到 EOF 正常退出。成功与 error 帧都是桥
+        // **已经应答**的收尾：给桥一个短窗口自行退出，**不杀进程树**——升级进程
+        // 是桥的后代，taskkill /T 会连它一起杀掉（req:cli-commands#auto-update-contract）。
+        // 只有超时 / 管道异常才立即杀树。
         try {
           child.stdin?.end();
         } catch {
           /* 已关闭 */
         }
-        killSpecrune(child, viaCmd);
+        if (!result.ok && result.reason !== "error") killSpecrune(child, viaCmd);
+        else settleBridgeProcess(child, viaCmd);
         resolve(result);
       };
       // 超时**必须**计入熔断（req:architecture#bridge-degradation-contract）：这段预算防的是「桥还在但不回话」——卡死、
@@ -629,6 +665,112 @@ function warnOnceBridgeDown(): void {
   process.stderr.write("[specrune] 注入桥不可用，本轮注入降级（不影响 Agent 运行）\n");
 }
 
+// autoUpdateNotice 读 `.specrune/.state/auto-update.json`，返回给易变段的一行提示。
+//
+// hook-serve 已经完成检测与 spawn；插件只负责把结果说给用户，不执行升级。
+// 同一 root + 同一状态只提示一次，避免长会话每轮重复；读不到/读坏了静默跳过。
+// `SPECRUNE_AUTO_UPDATE=0` 是全局关闭开关，提示也一并停掉（与 Go 侧触发点一致）。
+//
+// 计算阶段不写 seen：调用方只有在消息真正追加后才 markAutoUpdateNoticeSeen，
+// 否则桥不可用、提示未送达时这一条会永久丢失。
+interface AutoUpdateFile {
+  lastCheckedVersion?: unknown;
+  result?: unknown;
+  plugins?: unknown;
+  skipped?: unknown;
+}
+
+interface AutoUpdateNotice {
+  fingerprint: string;
+  text: string;
+}
+
+const autoUpdateNoticeSeen = new Map<string, string>();
+
+function autoUpdateManualCommands(state: AutoUpdateFile): string[] {
+  const out: string[] = [];
+  for (const item of Array.isArray(state.skipped) ? state.skipped : []) {
+    const command = (item as { command?: unknown } | undefined)?.command;
+    if (typeof command !== "string") continue;
+    if (command.length > AUTO_UPDATE_COMMAND_MAX || !AUTO_UPDATE_COMMAND.test(command)) continue;
+    if (/[\u0000-\u001f\u007f]/.test(command)) continue;
+    out.push(command);
+    if (out.length >= AUTO_UPDATE_COMMAND_LIMIT) break;
+  }
+  return [...new Set(out)];
+}
+
+// autoUpdatePluginProgress 统计本次真正启动的插件安装器。
+//
+// `started` 不能只看「有 plugins」：安装器缺失 / spawn 失败的条目也在数组里，
+// 但状态是 skipped/failed，宣称「宿主插件将在后台更新」是在说反话。`completed`
+// 则相反——它必须保留「本次启动过插件」这个事实，否则插件更新后的重启提醒会丢
+// （req:cli-commands#auto-update-contract）。
+function autoUpdatePluginProgress(state: AutoUpdateFile): { started: number; pending: number } {
+  const entries = Array.isArray(state.plugins) ? state.plugins : [];
+  let started = 0;
+  for (const item of entries) {
+    if ((item as { status?: unknown } | undefined)?.status === "started") started += 1;
+  }
+  return { started, pending: entries.length - started };
+}
+
+function buildAutoUpdateNotice(state: AutoUpdateFile): AutoUpdateNotice | undefined {
+  const version = typeof state.lastCheckedVersion === "string" ? state.lastCheckedVersion : "";
+  const result = typeof state.result === "string" ? state.result : "";
+  if (!version || result === "disabled") return undefined;
+
+  const plugins = autoUpdatePluginProgress(state);
+  let line = "";
+  if (result === "started") {
+    if (plugins.started > 0) {
+      const scope =
+        plugins.pending > 0
+          ? "项目骨架与部分宿主插件将在后台更新；其余宿主插件需手动处理。"
+          : "项目骨架与宿主插件将在后台更新。";
+      line = `自动升级已启动（CLI ${version}）：${scope}宿主插件更新后需重启宿主生效。`;
+    } else {
+      line = `自动升级已启动（CLI ${version}）：项目骨架将在后台更新，不会覆盖你改过的文件。`;
+    }
+  } else if (result === "completed") {
+    line =
+      plugins.started > 0
+        ? `自动升级已完成（CLI ${version}）。宿主插件更新后需重启宿主生效。`
+        : `自动升级已完成（CLI ${version}）。`;
+  } else if (result === "failed") {
+    line = `自动升级失败（CLI ${version}），本轮不受影响；详见 .specrune/.state/auto-update.log。`;
+  } else if (result === "skipped") {
+    // skipped 覆盖安装器缺失、exe 获取失败与 spawn 失败，不能只说「未找到安装器」。
+    line = `自动升级未执行（CLI ${version}），原因与命令详见 .specrune/.state/auto-update.log。`;
+  } else {
+    return undefined;
+  }
+
+  const manual = autoUpdateManualCommands(state);
+  if (manual.length > 0) line += ` 手动执行: ${manual.join("；")}`;
+  return { fingerprint: `${version}|${result}`, text: `SpecRune ${line}` };
+}
+
+function autoUpdateNotice(root: string): AutoUpdateNotice | undefined {
+  if (process.env["SPECRUNE_AUTO_UPDATE"] === "0") return undefined;
+  try {
+    const state = JSON.parse(readFileSync(path.join(root, ...AUTO_UPDATE_STATE_REL), "utf8")) as AutoUpdateFile;
+    const notice = buildAutoUpdateNotice(state);
+    if (!notice) return undefined;
+    return autoUpdateNoticeSeen.get(root) === notice.fingerprint ? undefined : notice;
+  } catch {
+    return undefined;
+  }
+}
+
+function markAutoUpdateNoticeSeen(root: string, fingerprint: string): void {
+  if (autoUpdateNoticeSeen.size >= AUTO_UPDATE_NOTICE_LIMIT) {
+    const oldest = autoUpdateNoticeSeen.keys().next();
+    if (!oldest.done) autoUpdateNoticeSeen.delete(oldest.value);
+  }
+  autoUpdateNoticeSeen.set(root, fingerprint);
+}
+
 // injectContext 在每轮上下文组装时注入会话上下文。
 //
 // 与 Pi 侧同构：稳定段进 system，易变段与 workflow-state 面包屑进 messages
@@ -713,6 +855,10 @@ async function injectContext(
       const crumb =
         wf.ok && wf.value?.block && !wf.value.skipped ? wf.value.block : undefined;
       if (crumb) parts.push(crumb);
+      // 自动升级提示是易变内容：与 volatile / 面包屑同走 messages，绝不进 system。
+      // 子代理只接收工作流上下文，不重复主会话的升级提示。
+      const autoUpdate = isSub ? undefined : autoUpdateNotice(repoRoot);
+      if (autoUpdate) parts.push(autoUpdate.text);
       const hasBreadcrumb = crumb !== undefined;
       if (parts.length > 0) {
         const text = parts.join("\n\n");
@@ -725,6 +871,8 @@ async function injectContext(
           metadata: { specrune: true },
         });
         debug(`注入易变段 ${Buffer.byteLength(text, "utf8")} 字节（面包屑 ${hasBreadcrumb ? "有" : "无"}）`);
+        // 只有真正并入消息后才标记已读：没投递出去的提示下一轮还要再试。
+        if (autoUpdate) markAutoUpdateNoticeSeen(repoRoot, autoUpdate.fingerprint);
       } else {
         debug(`跳过易变段：volatile=${split.ok ? "空段" : split.reason} 面包屑=${hasBreadcrumb ? "有" : "无"}`);
       }

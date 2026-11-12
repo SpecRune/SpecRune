@@ -201,10 +201,58 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 - **本仓当前为私有（2026-09-30 实测）**：GitHub 对匿名访问私有仓一律 404（与
   「不存在」不可区分），故私有阶段升级必须配置 `GITHUB_TOKEN` / `GH_TOKEN`，报错
   形态是「HTTP 404」；仓库转公开后无令牌即可匿名工作，命令行为不变。
-- 不做：自动/后台检查更新、prerelease 与 beta 通道、增量更新、回滚命令（回滚靠
-  手工把 `.old` 改回原名）。
+- 不做：`upgrade` 命令自身仍不做自动/后台检查更新；项目骨架与宿主插件的自动跟随见 req:cli-commands#auto-update-contract。prerelease 与 beta 通道、增量更新、回滚命令（回滚靠
+  手工把 `.old` 改回原名）仍不做。
 - 实现仅用 stdlib（`net/http` / `crypto/sha256` / `encoding/json`），不引入
   go-selfupdate 类第三方库，与 req:engineering#go-engineering-constraints 依赖最小化取向一致。
+
+---
+
+## 项目安装自动跟随升级 {#auto-update-contract}
+
+> **边界改写（2026-11-12）**：本节只覆盖**项目骨架与宿主插件**的自动跟随；`upgrade`
+> 命令本身仍不做自动/后台检查更新，npm 全局包仍由 `npm i -g specrune@latest` 负责
+> （req:cli-commands#upgrade-known-limits）。不新增 CLI 命令，不改 `update` / `doctor`
+> 主流程。
+
+触发点只有一个：`hook-serve` 处理 `session.context` 前调用 `maybeTriggerAutoUpdate`
+（`core/internal/cli/autoupdate.go`）。它只读 `.specrune/.version` 与
+`.specrune/.state/plugins/*.json`，比较版本后 detached spawn 现有命令，**不执行升级
+逻辑本身**；检测、加锁或 spawn 的任何失败都在内部吞掉，不影响本帧响应与预算。
+
+### 触发判据 {#auto-update-trigger}
+
+- 项目骨架落后：`CompareVersions(当前 CLI, .specrune/.version) > 0`。
+- 宿主插件落后：某 `.specrune/.state/plugins/<adapter>.json` 的 `version` 低于当前 CLI。
+- 以下一律不触发：开发占位符（`*-dev` / `unknown` / 空版本）、降级（CLI ≤ 项目或插件
+  版本）、项目根存在 `.specrune-disabled`、环境变量 `SPECRUNE_AUTO_UPDATE=0`。
+- 配置 `auto_update.enabled: false` 时只写 `disabled` 状态、不 spawn；重新打开后同一
+  CLI 版本仍可再次触发。
+
+### 动作与幂等 {#auto-update-actions}
+
+- 项目骨架：spawn **当前可执行文件**的 `update --yes`（非交互下冲突跳过、迁移按备份
+  执行，保持「安全自动」）。
+- 宿主插件：定位 `specrune-<adapter>`（PATH → 当前 exe 同级 → 同级 `bin/`），spawn
+  `install --scope project --dir <项目根>`；不加 `--force`，覆盖仍由安装器的状态哈希
+  判定。找不到安装器时只写状态与手工命令，不假装成功。
+- 每项目每 CLI 版本最多触发一次：`.specrune/.state/auto-update.json` 原子写
+  `lastCheckedVersion`；`.specrune/.state/auto-update.lock`（记录 pid/版本/时间）
+  防并发，30 分钟过期。失败不重试同一版本。
+- 子进程 env 固定 `SPECRUNE_AUTO_UPDATE=0`，安装器再调 CLI 时不会递归触发；Windows
+  隐藏控制台窗口，`.cmd` 经 `cmd /d /s /c` 拉起。
+- 日志追加到 `.specrune/.state/auto-update.log`，含本次命令与跳过原因。
+
+### 可见性与存量 {#auto-update-visibility}
+
+- OpenCode / Pi 插件读取状态文件，在 `session.context` 的**易变段**追加一行：升级已
+  启动 / 跳过 / 失败、宿主插件更新后需重启宿主、以及缺失安装器的手工命令。提示不得
+  进入 systemPrompt 稳定段（req:injection-chain#injection-pipeline-hard-constraints）。
+- 不新增 `doctor` 输出；排障看状态文件与日志。
+- 存量 0.9.3 插件写死的二进制路径被 npm 全局升级替换后，下一次 `hook-serve` 即运行
+  新触发点；路径指向 npx 缓存或项目本地 `node_modules` 时无法自动，状态与日志明确
+  提示手动重装一次。
+- 不负责：npm 全局包自升级、降级、prerelease / beta 通道、跨大版本破坏性迁移自动执行。
 
 ---
 
