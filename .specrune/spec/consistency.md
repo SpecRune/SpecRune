@@ -40,12 +40,12 @@
 | `index-ref` | index.md「Guidelines Index」表内链接（既有 IndexRefs 解析） | 目标文件必须存在 |
 | `path-ref` | 正文反引号 token 与行内 markdown 链接中形如仓库路径者 | 反引号 token 按「规格所在目录 → 仓库根 → `core/` → `core/internal/` → `.specrune/`」顺序解析，全部未命中**且不满足 req:consistency#example-classification-exit-code 分类判据**才记悬空；任务标准工件名（`prd.md`、`design.md`、`implement.md`、`implement.jsonl`、`check.jsonl`、`task.json`）按「任意任务中存在」解析，**活跃任务与归档任务都算**（归档在 `tasks/archive/<YYYY-MM>/<任务>/`，比活跃任务深两级）。markdown 链接 `[text](target)` 另有口径：**跳过围栏代码块（CommonMark 口径：定界符 ``` 或 ~~~、缩进至多 3 空格、关闭须同字符且不短于开栏）与行内反引号段内的链接**（示例不是活引用）、跳过外链与协议相对与绝对路径、目标**先剥 `?query` 再剥 `#fragment`**、剥完为空则跳过、**先按链接所在文件目录解析，未命中才回退上述基准链**（回退链同样接受任务工件名的「任意任务中存在」口径）；覆盖面为散文文件全查、非散文文件（含子目录 index）只查含 `..` 的相对链接（不含 `..` 的目标已被 token 检查覆盖，再查会双报）。**已知限制**：缩进 4 空格的缩进代码块内容不在跳过范围，其中的链接会被报；未命中时的回退见上句，但目标若在 spec 树之外（如技能名 `start.md` 指 `.agents/skills/` 下的文件）仍报——散文里的裸文件名链接请写清相对路径 |
 | `path-example` | 同上，但**解析不出是应该的**（占位模式、机器本地路径、Go 包路径、行号锚点、运行期产物目录） | 分类判据见 req:consistency#example-classification-exit-code；默认只报计数，`--verbose` 逐条输出（`--json` 始终包含），**不计入退出码** |
-| `anchor-ref` | 正文与 Go 注释里的显式标记 `req:<file>#<slug>`；历史写法 `req:<layer>/<file>#<slug>` | 不带层前缀的命中 `spec/<file>.md`（散文在根目录）；带层前缀的先找 `spec/<layer>/<file>.md`，再找同层 `<stem>-*.md`，最后回退 `spec/<file>.md` |
+| `anchor-ref` | 规范正文里的显式标记 `req:<file>#<slug>`；历史写法 `req:<layer>/<file>#<slug>` | 不带层前缀的命中 `spec/<file>.md`（散文在根目录）；带层前缀的先找 `spec/<layer>/<file>.md`，再找同层 `<stem>-*.md`，最后回退 `spec/<file>.md` |
 | `index-orphan` | 某层 `index.md` 的文件清单（Guidelines Index / `文件清单` 表）未收录的**本层直接子 `.md`** | 文件存在但无人收录（孤儿）；只判直接子文件、只判**已有清单**的层（req:consistency#index-orphan） |
 | `anchor-duplicate` | 同一文件里同一 `{#slug}` 在**标题行**上被声明两次以上 | 真错误；报第二次及以后的位置，`message` 给首次声明行号（req:consistency#anchor-duplicate） |
 | `retired-budget` | 单文件退役块行数占非空行比例 ≥ 10% | **警告级，不计退出码**；判据只认「标题含关键词」与「`> 已被` / `> 墓碑` 开头的行」，不认「行内包含」（req:spec-health#retired-budget） |
 
-扫描面是 `.specrune/spec/**/*.md` 与各**源码根**下的 `*.go`（含 `_test.go`——测试里的引用同属活引用面，但只认**注释**：整行 `//`、行尾 `//` 与块 `/* … */` 一视同仁（req:consistency#ref-coverage-rulings 裁决 1）；字符串字面量里的 `req:` 是夹具数据，不是活引用）。源码根列表由 `.specrune/config.yaml` 的 `spec_check.source_roots` 声明，未配置时默认 `core`（本仓库行为不变）；非 Go 项目没有该目录时**静默跳过**——扫描面缺失不是规格腐化，不是错误；配置为**空列表**是显式关闭扫描面。后者是 **R5 漂移根因**的修复：此前只扫 `.specrune/spec/**`，Go 注释里的 `req:injection-chain#research-package-priority` / `req:mem-search-scoring#mem-search-scoring` 长期无人校验，静默漂移了数个任务周期。`.specrune/tasks/**`、`.specrune/sessions/**`、`.specrune/.state/**`、`.git/**` 是**显式排除**的历史/运行期树（R8 历史冻结）。
+扫描面是 `.specrune/spec/**/*.md`。Go 源码注释里的 `req:` 标记**不属于产品扫描面**——SpecRune 作为通用工具不假设下游使用 Go，也不假设注释里写 `req:`；本仓库自己的 Go 注释校验由 `TestSpecCheckGateRepoGoCommentsAreGreen` 等测试守护。`.specrune/tasks/**`、`.specrune/sessions/**`、`.specrune/.state/**`、`.git/**` 是**显式排除**的历史/运行期树（R8 历史冻结）。
 
 行为权威层 `requirements/**`（今 `spec/` 根散文）的反引号 token 不查 path-ref，只查 index-ref
 与 anchor-ref：反引号 token 多为描述性引用与 req:consistency#example-classification-exit-code
@@ -128,10 +128,10 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 
 | # | 缺口 | 裁决 | 说明 |
 |---|---|---|---|
-| 1 | Go 注释只扫整行 `//` | **做** | 扫描面扩到整行、行尾与块注释三形态；字符串字面量里的 `req:` 仍不是活引用（req:consistency#check-scope-classes 扫描面） |
+| 1 | Go 注释只扫整行 `//` | **已退役** | Go 注释扫描整体移出产品 `specs --check`（通用工具不假设下游是 Go 项目）；本仓库由测试守护，见 req:consistency#check-scope-classes 扫描面 |
 | 2 | `requirements/` 层豁免 `path-ref` | **不做（保持豁免）** | 实测打开后报约 150 条、真错误 0 条；见 req:consistency#check-scope-classes 的裁决段 |
 | 3 | 子节内编号无独立锚点 | **不做** | 编号列表项不提升为标题，精度只到节（req:consistency#check-scope-classes） |
-| 4 | Go 侧「文档限定」的裸 `§N` | **做（限定 Go 侧）** | 注释里明确命名 backend 规范的裸 `§N` 收敛为 `req:backend/<file>#<slug>`；spec 正文一侧与任务工件 / research 引用不动（无稳定锚点或属另一侧） |
+| 4 | Go 侧「文档限定」的裸 `§N` | **本仓库书写约定** | 注释里明确命名 backend 规范的裸 `§N` 收敛为 `req:backend/<file>#<slug>`；仅由本仓库测试守护，不进产品 `specs --check` 扫描面；spec 正文一侧与任务工件 / research 引用不动 |
 
 ### 非目标 {#check-non-goals}
 

@@ -1,6 +1,8 @@
 package specrune
 
 import (
+	"go/scanner"
+	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -985,8 +987,26 @@ func TestParallelAnchorsOnHeading(t *testing.T) {
 	}
 }
 
-// 决策一：Go 注释扫描覆盖**整行 `//`、行尾 `//` 与块 `/* … */`** 三种形态，
+// TestCheckSpecRefsDoesNotScanGoComments 锁住产品扫描面：Go 注释里的 req:
+// 标记不是 specs --check 的活引用面。把 checkGoSourceAnchors 重新接回
+// CheckSpecRefs 会让本测试变红。
+func TestCheckSpecRefsDoesNotScanGoComments(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, "core/internal/foo/foo.go",
+		"package foo\n\n// 悬空：req:scope#go-comment-ghost\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindAnchor, "req:scope#go-comment-ghost"); len(got) != 0 {
+		t.Fatalf("产品 specs --check 不得扫描 Go 注释，实际报: %+v", got)
+	}
+}
+
+// 本仓库测试专用：Go 注释扫描覆盖**整行 `//`、行尾 `//` 与块 `/* … */`** 三种形态，
 // 而**字符串 / 原始字符串字面量里的 `req:` 不是活引用**（夹具数据）。
+// 它不属于产品 specs --check：下游项目不假设使用 Go，也不假设注释里写 req:。
 //
 // 负例优先：字符串字面量里的悬空引用与正例形似，规则一旦退回「扫全行」就会
 // 把它们一起当活引用——后端测试消息、帮助文本 raw string 里大量存在这类字面量。
@@ -1006,10 +1026,7 @@ func TestGoCommentScanningCoversBlockAndTrailing(t *testing.T) {
 		"var C = `req:scope#ghost-raw`\n"
 	writeSpecFile(t, root, "core/internal/foo/foo.go", src)
 
-	problems, err := CheckSpecRefs(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	problems := checkGoSourceAnchorsInRoot(root, "core")
 	// 整行、行尾、块注释里的悬空引用都必须在闸门内。
 	for _, ref := range []string{
 		"req:scope#ghost-line",
@@ -1217,92 +1234,6 @@ func TestLineAnchorPortTokensNotReported(t *testing.T) {
 		if p.Kind == RefKindLineAnchor {
 			t.Errorf("端口冒号对不是行号引用，不得报 line-anchor: %+v", p)
 		}
-	}
-}
-
-// 非 Go 项目（无 core/ 目录）不配置 source_roots 时：specs --check 正常完成、不报错，
-// 其余语言无关检查照常工作。扫描面缺失是「检查不适用」，不是错误。
-func TestCheckWithoutCoreDirAndNoConfig(t *testing.T) {
-	root := writeCheckFixture(t)
-	// 夹具自带 core/：删掉它，模拟完全没有 Go 源码根的项目。
-	if err := os.RemoveAll(filepath.Join(root, "core")); err != nil {
-		t.Fatal(err)
-	}
-	writeSpecFile(t, root, ".specrune/spec/no-core.md",
-		"# 无源码根\n\n见 req:architecture#architecture 与 `ghost-file.md:12`。\n")
-
-	problems, err := CheckSpecRefs(root)
-	if err != nil {
-		t.Fatalf("无 core/ 目录时 CheckSpecRefs 不得报错: %v", err)
-	}
-	// 其余检查不受影响：行号警告仍在。
-	found := false
-	for _, p := range problems {
-		if p.Kind == RefKindLineAnchor && p.Ref == "ghost-file.md:12" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("语言无关检查应照常工作（ghost-file.md:12 仍报 line-anchor）: %+v", problems)
-	}
-}
-
-// source_roots 可配置：指向新根后该目录下 Go 注释里的 req: 被纳入校验；
-// 默认值不变——未配置时回退 core，本仓库行为不变。
-func TestSpecCheckSourceRootsConfig(t *testing.T) {
-	root := writeCheckFixture(t)
-	// 新根 lib/ 下放一个指向不存在锚点的注释；core/ 下的夹具保持原样。
-	mustWriteSource := func(rel, body string) {
-		p := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	mustWriteSource("lib/util.go", "package lib\n\n// 见 req:ghost#no-such-anchor。\n")
-	mustWriteSource(".specrune/config.yaml", "session_auto_commit: false\nspec_check:\n  source_roots:\n    - lib\n")
-
-	problems, err := CheckSpecRefs(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := findProblems(problems, RefKindAnchor, "req:ghost#no-such-anchor"); len(got) != 1 {
-		t.Fatalf("配置 source_roots 后 lib/ 下的 req: 应纳入校验（报 1 条 anchor-ref），实际: %+v", problems)
-	}
-
-	// 显式空列表 = 关闭扫描面：连 core/ 都不扫。这与「未配置回退默认」是两条不同路径，
-	// 关闭必须是显式的（req:consistency#check-scope-classes）。
-	mustWriteSource(".specrune/config.yaml", "session_auto_commit: false\nspec_check:\n  source_roots: []\n")
-	problems, err = CheckSpecRefs(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range problems {
-		// 只看 Go 注释扫描面的产出：夹具 spec 文件本身就带悬空 req:（error-handling.md），
-		// 那是锚点检查的既有行为，与扫描面开关无关。
-		if p.Kind == RefKindAnchor && strings.HasSuffix(p.SpecPath, ".go") {
-			t.Errorf("显式空列表应关闭全部注释扫描面（core/ 与 lib/ 都不扫）: %+v", p)
-		}
-	}
-	if roots := (&Config{Root: root, Raw: map[string]any{"spec_check": map[string]any{"source_roots": []any{}}}}).SpecCheckSourceRoots(); len(roots) != 0 {
-		t.Errorf("显式空列表应返回空切片而非回退默认，实际 %v", roots)
-	}
-
-	// 未配置时回退默认 core：去掉配置键，lib/ 里的注释退出扫描面，core/ 下的保持被扫。
-	mustWriteSource(".specrune/config.yaml", "session_auto_commit: false\n")
-	problems, err = CheckSpecRefs(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range problems {
-		if p.Kind == RefKindAnchor && strings.Contains(p.SpecPath, "lib/") {
-			t.Errorf("未配置时不应扫 lib/: %+v", p)
-		}
-	}
-	if c := (&Config{Root: root, Raw: map[string]any{}}); len(c.SpecCheckSourceRoots()) != 1 || c.SpecCheckSourceRoots()[0] != GoSourceRootRel {
-		t.Errorf("未配置时 SpecCheckSourceRoots 应回退默认 [%s]，实际 %v", GoSourceRootRel, c.SpecCheckSourceRoots())
 	}
 }
 
@@ -1613,4 +1544,80 @@ func TestProseLinkFallsBackToBaseChain(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustRefs(t, problems, []string{"ghost-f8.md", "start.md"}, "base-chain.md")
+}
+
+// checkGoSourceAnchorsInRoot 是 SpecRune 仓库自己的 dogfood 测试实现，不属于
+// 产品 `specs --check`：下游项目不假设使用 Go，也不假设注释里写 `req:`。
+// 用 go/scanner 抽取注释，而不是逐行嗅探 `//`——字符串 / 字符 / 原始字符串
+// 字面量里的 `req:` 是夹具数据，不是活引用。
+func checkGoSourceAnchorsInRoot(repoRoot, sourceRoot string) []RefProblem {
+	var problems []RefProblem
+	_ = filepath.WalkDir(filepath.Join(repoRoot, filepath.FromSlash(sourceRoot)), func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(repoRoot, path)
+		if d.IsDir() {
+			if isGateExcluded(rel) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(d.Name(), ".go") {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		raw, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return nil
+		}
+		for _, c := range goCommentsInFile(raw) {
+			for _, m := range reqMarkerRe.FindAllStringSubmatchIndex(c.Text, -1) {
+				file, slug := c.Text[m[2]:m[3]], c.Text[m[4]:m[5]]
+				if anchorTargetExists(repoRoot, file+"#"+slug) {
+					continue
+				}
+				problems = append(problems, RefProblem{
+					SpecPath: rel,
+					// 块注释可跨行：命中处相对注释起点的换行数换成绝对行号。
+					Line:    c.Line + strings.Count(c.Text[:m[0]], "\n"),
+					Kind:    RefKindAnchor,
+					Ref:     "req:" + file + "#" + slug,
+					Message: "req: 标记指向的锚点不存在",
+				})
+			}
+		}
+		return nil
+	})
+	return problems
+}
+
+// goComment 是一段注释：起始行（1 基）与正文（含 `//` 或 `/* */` 定界符）。
+type goComment struct {
+	Line int
+	Text string
+}
+
+// goCommentsInFile 返回 raw 里全部注释。
+//
+// 用 go/scanner（ScanComments 模式）而不是正则匹配 `//`：扫描器按 Go 词法区分注释与
+// 字符串字面量，字符串里的 `req:` 因此不会混进活引用面。
+// 错误处理器传 nil——坏文件不该让整轮检查失败。
+func goCommentsInFile(raw []byte) []goComment {
+	fset := token.NewFileSet()
+	file := fset.AddFile("", fset.Base(), len(raw))
+	var s scanner.Scanner
+	s.Init(file, raw, nil, scanner.ScanComments)
+	var out []goComment
+	for {
+		pos, tok, lit := s.Scan()
+		if tok == token.EOF {
+			break
+		}
+		if tok != token.COMMENT {
+			continue
+		}
+		out = append(out, goComment{Line: fset.Position(pos).Line, Text: lit})
+	}
+	return out
 }

@@ -118,7 +118,7 @@ description 非空、未加引号 ': ' 冒号陷阱）与共享资产包漂移�
 哈希一致的文件，改过的保留并告警。Pi 的 .pi/settings.json 与 Claude 的
 .claude/settings.json 走键级擦除，只摘本工具条目、保留用户其它配置；非法
 JSON 不动文件。
-P5 后哈希基准改为插件包自带的 legacy 清单。
+哈希基准改为插件包自带的 legacy 清单。
 不执行 Hook，不验证版本兼容或宿主 PATH、信任/启用状态；请在 Codex /hooks
 审阅并信任当前定义。
 退出码：errors>0 为 1，仅 warnings 为 0。
