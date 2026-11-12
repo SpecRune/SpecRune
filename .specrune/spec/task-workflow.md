@@ -208,9 +208,9 @@ Non-Goal「不改 C4 的任何文件」的撞车理由此时已消失（C4 已�
 基础部分被括号切开的 `## 备选方案 (X) (Alternatives considered)` 仍判红。拆尾部括号由
 `splitTrailingParen`（`internal/specrune/ops.go`）实现，判据仍只有 `headingIsAlternatives` 一份。
 
-**不做代码围栏状态机。** `speccheck.go` 里有现成一份（子任务 A 的产物），复制一份
-等于制造「两份实现都没有明显错误」的那类分歧。方向上安全：围栏内的标题只会让门
-**放过**一节，不会拦下一次合法启动。
+**不做代码围栏状态机。** `speccheck.go` 的 `fenceState` / `fencedLines` 是唯一实现
+（req:consistency#fence-state-single-source），复制一份等于制造「两份实现都没有明显
+错误」的那类分歧。方向上安全：围栏内的标题只会让门**放过**一节，不会拦下一次合法启动。
 
 ### 只查活跃任务 {#design-active-tasks-only}
 

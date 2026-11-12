@@ -84,6 +84,15 @@ the questions that get skipped under time pressure.
 ### Reviewing a Change
 
 - [ ] Is the finding verified against the code, or inferred from the diff?
+- [ ] **Does the finding's subject exist in *this* branch?** A finding observed on
+      another branch has no carrier here; "fixing" it creates a parallel
+      implementation, and a test added on both sides becomes a redeclaration at
+      merge. Check `git cat-file -e HEAD:<path>` (or compare against the
+      merge-base) before editing. Real case (2026-11-11): findings against the
+      `goal-skill-autotrigger` feature branch were nearly fixed on the checker
+      branch where those files did not exist; the simulated merge failed with
+      `redeclared in this block` because both branches carried
+      `TestWrapUpSkillsCarryExternalOpsConsent`.
 - [ ] **Is a rationale in the diff load-bearing?** A "because" in a comment, a spec line or
       a commit body stops being your opinion once written and becomes the next reader's
       fact — nothing marks it as unverified. If the change would be *wrong* when the premise
