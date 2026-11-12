@@ -75,6 +75,17 @@ path-ref 的 token 过滤规则**宁漏报不误报**：排除 URL、**首段是
 
 frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chain#spec-layering-and-injection 维持人工清单决策。
 
+### 围栏判定只有一份实现 {#fence-state-single-source}
+
+`core/internal/specrune/speccheck.go` 的 `fenceState` / `fencedLines` 是围栏代码块的**唯一**状态机，链接扫描、`fileHasAnchor`、`checkDuplicateAnchors`、`checkLineAnchors`、`retiredBlockLines` 五处共用。重审前的实现是每个消费者各写一份「行首是三个反引号或三个波浪线就翻转」的布尔——带信息串的开栏、短于开栏的标记、`~~~` 围栏里的反引号行、缩进 4 格的缩进代码块，四类同根 bug 随五份复制各留一份（缩进代码块现在不再被当围栏，但其中的链接仍不跳过，见上表已知限制）。
+
+两条调用约束：
+
+- **先判围栏，再加工行内容**：围栏行整行跳过，围栏外的行才做反引号剥离等处理。反过来先剥反引号会把围栏行自己剥坏——行内 `` `x` `` 被剥成两个空反引号后，行首不再是围栏标记。
+- **新增围栏感知检查必须复用 `fencedLines`**，回调拿到的是 1 基行号；不要另写状态机，两份实现必然在边界形态上分叉。
+
+守护：`TestFenceContentCloseFormDoesNotClose`、`TestFenceShorterMarkerIsContent`、`TestTildeFenceSwallowsBacktickLines`、`TestFenceLinesSurviveBacktickStripping`、`TestIndentedFenceIsCodeBlock`、`TestFencedReqMarkerNotReported`、`TestFileHasAnchorSharesFenceState`（`core/internal/specrune/speccheck_test.go`）。
+
 ### 孤儿检测（`index-orphan`） {#index-orphan}
 
 某层目录里有 `index.md`、且它的「Guidelines Index / 文件清单」表解析出了子文件清单时，
