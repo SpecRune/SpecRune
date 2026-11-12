@@ -200,7 +200,7 @@ func latestDispatchPriority(repoRoot, taskDir string) ([]string, string) {
 }
 
 // slugPriorityPkgs 把 slug 的分隔段（-_. 切开）恰为规范包名的提升为
-// 优先包（req:injection-chain#research-package-priority）：desktop-remote-terminal → desktop。slug 是调查主题的
+// 优先包（req:injection-chain#research-package-priority）：api-remote-terminal → api。slug 是调查主题的
 // 自由命名，段名撞上包名即为最强主题信号。
 func slugPriorityPkgs(repoRoot, slug string) []string {
 	known := specPackageNames(repoRoot)

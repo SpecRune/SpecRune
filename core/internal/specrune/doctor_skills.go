@@ -189,7 +189,7 @@ func doctorSkillFrontmatter(skillsDir, prefix, name string, auth map[string]skil
 	}
 	if a, ok := auth[name]; ok {
 		if a.name != fm.name || a.description != fm.description {
-			res.Warnings = append(res.Warnings, rel+": name/description 与共享资产权威源漂移（正文可本地定制，两键属宿主发现契约面；如非有意定制可从 "+filepath.ToSlash(filepath.Join(prefix, name))+"/ 对照 core/internal/specrune/assets/skills/"+name+"/SKILL.md 校正）")
+			res.Warnings = append(res.Warnings, rel+": name/description 与内置权威源漂移（正文可本地定制，两键属宿主发现契约面；如非有意定制，可用 `specrune update` 恢复内置版本，或检查 "+filepath.ToSlash(filepath.Join(prefix, name))+"/SKILL.md 的 name/description）")
 		}
 	}
 }

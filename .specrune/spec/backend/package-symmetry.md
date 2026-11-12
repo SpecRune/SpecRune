@@ -35,7 +35,7 @@ func interleaveGroups(groups []pkgGroup) []candidate                      // spe
 |---|---|---|
 | 解析 | 逗号分隔、逐段 trim；空串 = 无声明（`nil`） | `splitPackageFlag` |
 | 生效范围 | 仅 `research` 角色生效；其他角色静默忽略（不报错） | `core/internal/specrune/context.go` |
-| slug 自动提升 | 仅 dispatch：slug 按 `-_.` 切段（`dispatchSegRe`），段名恰为规范包名即提升（`desktop-remote-terminal` → `desktop`），与显式声明合并去重 | `slugPriorityPkgs` / `mergePriorityPkgs` |
+| slug 自动提升 | 仅 dispatch：slug 按 `-_.` 切段（`dispatchSegRe`），段名恰为规范包名即提升（`api-remote-terminal` → `api`），与显式声明合并去重 | `slugPriorityPkgs` / `mergePriorityPkgs` |
 | 兜底回填 | 仅 compile：`--package` 未声明（nil）且任务有**带信号**的最近底单时采用之；坏底单 JSON 跳过不报错 | `core/internal/specrune/context.go` / `latestDispatchPriority` |
 | dispatch 内部编译 | 传**空切片**而非 nil——派发语境的「无信号」是显式结论，不许继承上一张底单的主题（加权了却不落账 = 反向断裂） | `Dispatch` 的 `priority` 初始化 |
 | 装配语义 | 根目录公共规范在前；主题组的导航优先包每轮取 1 个、普通包每 2 轮取 1 个（吞吐×2）；无优先时组间退化为纯轮转；不预加载普通规范正文 | `interleaveGroups` |

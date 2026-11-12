@@ -212,6 +212,6 @@ func (a *App) dispatchHelp() {
 --package 声明主题优先包（req:injection-chain#research-package-priority）：这些包在装配轮转中吞吐×2，与
 specrune context compile --role research --package 同 flag 同语义
 （两本账对称传参）。slug 的分隔段恰为包名时自动提升（如
-desktop-remote-terminal → desktop）。拼错的包名 stderr 告警并忽略。
+api-remote-terminal → api）。拼错的包名 stderr 告警并忽略。
 `)
 }

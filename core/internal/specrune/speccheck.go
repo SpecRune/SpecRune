@@ -2,8 +2,6 @@ package specrune
 
 import (
 	"fmt"
-	"go/scanner"
-	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,7 +17,8 @@ import (
 // （req:consistency#check-scope-classes）。锚点以 {#slug} 标记在契约块标题上，引用写作
 // req:<file>#<slug>；带层前缀的历史写法 req:<layer>/<file>#<slug>（如
 // req:backend/<file>#<slug>）在层目录里找不到文件时回退到根目录找同名文件。
-// 扫描面覆盖 core/**/*.go 注释——那里也有活引用，同样会漂移（req:injection-chain#research-package-priority / req:mem-search-scoring#mem-search-scoring 曾长期无人校验而静默漂移，故须纳入扫描面）。
+// Go 注释里的 req: 标记不属于产品扫描面——下游不假设使用 Go，也不假设注释里
+// 写 req:。本仓库自己的 Go 注释校验由 speccheck 的测试单独守护。
 const (
 	// RequirementsDirRel 是行为权威（散文）的仓库相对路径。单层化后散文文件住在 spec/ 根，
 	// 但 spec/ 同时装着 backend/、guides/ 子目录，故权威落点仍是 spec/ 本身。
@@ -27,10 +26,6 @@ const (
 	// DirRequirements 是无层前缀 token 的默认层。单层化后散文就在 spec/ 根，
 	// 故默认层为空（直接命中 spec/<stem>.md），不再落到任何子目录名上。
 	DirRequirements = ""
-	// GoSourceRootRel 是 Go 注释扫描面的默认源码根（core/**/*.go，含 _test.go）。
-	// 可被 .specrune/config.yaml 的 spec_check.source_roots 覆盖（req:consistency#check-scope-classes）；
-	// 保留默认值是因为本仓库自己就是这个布局，未配置时行为不变。
-	GoSourceRootRel = "core"
 )
 
 // gateExcludedTrees 是闸门显式排除的历史 / 运行期树（req:consistency#check-scope-classes）：
@@ -372,9 +367,6 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 		})
 	}
 
-	// Go 源码注释扫描：活引用面不止 .specrune/spec/**。
-	problems = append(problems, checkGoSourceAnchors(repoRoot, cfg)...)
-
 	// 孤儿规范文件：本层 index.md 的文件清单没收录的本层 .md（req:consistency#index-orphan）。
 	problems = append(problems, checkIndexOrphans(specs)...)
 
@@ -525,96 +517,6 @@ func hasAnchorMarker(line, slug string) bool {
 		idx += 1 + next
 	}
 	return false
-}
-
-// checkGoSourceAnchors 扫各源码根下 *.go（含 _test.go）注释里的 req: 前缀标记。
-//
-// 用 go/scanner 抽取注释，而不是逐行嗅探 `//`：整行注释、行尾注释与块注释一视同仁；
-// 字符串 / 字符 / 原始字符串字面量里的 `req:` 是夹具数据，不是活引用——扫描器按 Go 词法
-// 天然跳过它们。逐行切 `//` 做不到：它会把 `http://` 当注释，也无法区分注释与字符串。
-//
-// 扫描面来自 config 的 spec_check.source_roots（默认 core）：非 Go 项目可能没有 core/，
-// 目录不存在时静默跳过——该检查对这个项目不适用，不是错误。
-func checkGoSourceAnchors(repoRoot string, cfg *Config) []RefProblem {
-	var problems []RefProblem
-	for _, root := range cfg.SpecCheckSourceRoots() {
-		problems = append(problems, checkGoSourceAnchorsInRoot(repoRoot, root)...)
-	}
-	return problems
-}
-
-// checkGoSourceAnchorsInRoot 扫单个源码根（仓库相对路径）下的 Go 注释。
-// 根不存在或读不了时返回空——扫描面缺失不是规格腐化。
-func checkGoSourceAnchorsInRoot(repoRoot, sourceRoot string) []RefProblem {
-	var problems []RefProblem
-	_ = filepath.WalkDir(filepath.Join(repoRoot, filepath.FromSlash(sourceRoot)), func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		rel, _ := filepath.Rel(repoRoot, path)
-		if d.IsDir() {
-			if isGateExcluded(rel) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(d.Name(), ".go") {
-			return nil
-		}
-		rel = filepath.ToSlash(rel)
-		raw, rerr := os.ReadFile(path)
-		if rerr != nil {
-			return nil
-		}
-		for _, c := range goCommentsInFile(raw) {
-			for _, m := range reqMarkerRe.FindAllStringSubmatchIndex(c.Text, -1) {
-				file, slug := c.Text[m[2]:m[3]], c.Text[m[4]:m[5]]
-				if anchorTargetExists(repoRoot, file+"#"+slug) {
-					continue
-				}
-				problems = append(problems, RefProblem{
-					SpecPath: rel,
-					// 块注释可跨行：命中处相对注释起点的换行数换成绝对行号。
-					Line:    c.Line + strings.Count(c.Text[:m[0]], "\n"),
-					Kind:    RefKindAnchor,
-					Ref:     "req:" + file + "#" + slug,
-					Message: "req: 标记指向的锚点不存在",
-				})
-			}
-		}
-		return nil
-	})
-	return problems
-}
-
-// goComment 是一段注释：起始行（1 基）与正文（含 `//` 或 `/* */` 定界符）。
-type goComment struct {
-	Line int
-	Text string
-}
-
-// goCommentsInFile 返回 raw 里全部注释。
-//
-// 用 go/scanner（ScanComments 模式）而不是正则匹配 `//`：扫描器按 Go 词法区分注释与
-// 字符串字面量，字符串里的 `req:` 因此不会混进活引用面。
-// 错误处理器传 nil——坏文件不该让整轮检查失败。
-func goCommentsInFile(raw []byte) []goComment {
-	fset := token.NewFileSet()
-	file := fset.AddFile("", fset.Base(), len(raw))
-	var s scanner.Scanner
-	s.Init(file, raw, nil, scanner.ScanComments)
-	var out []goComment
-	for {
-		pos, tok, lit := s.Scan()
-		if tok == token.EOF {
-			break
-		}
-		if tok != token.COMMENT {
-			continue
-		}
-		out = append(out, goComment{Line: fset.Position(pos).Line, Text: lit})
-	}
-	return out
 }
 
 // checkIndexOrphans 报告「本层 index.md 的文件清单未收录的本层规范文件」。

@@ -2,7 +2,9 @@
 
 A reference in a spec survives only if a machine can still judge it after the
 code moves. This file lists the shapes that hold for Go code, and the shapes
-that rot silently. `specrune specs --check` evaluates every one of them.
+that rot silently. `specs --check` evaluates the references written in spec
+files; `req:` markers in Go comments are a SpecRune-repo convention and are
+not part of the product scan.
 
 ## Never locate with a line number
 
@@ -15,8 +17,8 @@ numbers are the only reference form with **no correctness mechanism at all**.
 Wrong → Correct:
 
 ```text
-Wrong:   `core/internal/specrune/store.go:951`
-Correct: `core/internal/specrune/store.go` and the `Slugify` function
+Wrong:   `internal/service/store.go:951`
+Correct: `internal/service/store.go` and the `Slugify` function
 ```
 
 Write the symbol in prose; if the fact needs mechanical guarding, add an
@@ -35,7 +37,7 @@ renamed or moved.
 | You write | Check that judges it |
 |---|---|
 | `req:<file>#<slug>` | anchor-ref — fails when the anchor is gone |
-| backtick repo path, e.g. `` `core/internal/cli/xxx.go` `` | path-ref — fails when the file is gone |
+| backtick repo path, e.g. `` `internal/cli/xxx.go` `` | path-ref — fails when the file is gone |
 | `assert` fence with `has-symbol <path> <symbol> <n>` | assertion — exits 1 when false |
 | `assert` fence with `has-count <path> <literal> <n>` | assertion — exits 1 when false |
 | `` `path.go:951` `` | line-anchor — warning only; never rely on it |
@@ -47,8 +49,8 @@ this language. The third field is a symbol name — a Go identifier or a
 receiver-qualified `Recv.Method` — not a free-text literal:
 
 ```text
-has-symbol core/internal/specrune/store.go Slugify 1
-has-symbol core/internal/specrune/store.go Store.CreateTask 1
+has-symbol internal/service/store.go Slugify 1
+has-symbol internal/service/store.go Store.CreateTask 1
 ```
 
 It counts named top-level declarations: `func Foo`, `func (r *Recv) Foo`

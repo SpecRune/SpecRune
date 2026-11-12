@@ -1260,8 +1260,8 @@
   // 引用目标解析：`backend/disk-format` 是「目录 + 文件名」，`task-lifecycle`
   // 只有文件名——后者指向别层的同名文件，按 basename 匹配。
   //
-  // 同名文件跨层共存时（本仓 backend/ 与 requirements/ 各有一份
-  // injection-chain.md）只按字典序取第一个会把每一处引用都误报成悬空，
+  // 同名文件跨层共存时（不同层各有一份 injection-chain.md）只按字典序
+  // 取第一个会把每一处引用都误报成悬空，
   // 所以先按「谁真的有这个锚点」消歧。消歧不能仅在候选全都不含锚点时
   // 才承认失败——那种情况必须如实报告候选集，而不是随便挑一个当答案。
   function resolveSpecTarget(target, fromSpec, slug) {

@@ -40,7 +40,8 @@ const gateTestPrefix = "TestSpecCheckGate"
 
 // TestSpecCheckGateIsGreen 是 req:consistency#spec-ref-check 的 CI 闸门：拿**本仓真实**的
 // `.specrune/spec/`（单层：根目录是行为权威）跑 CheckSpecRefs，随 `task test`
-// 自动执行。
+// 自动执行。Go 注释里的 req: 标记由 TestSpecCheckGateRepoGoCommentsAreGreen
+// 单独守护，不属于产品 specs --check 的扫描面。
 //
 // 病根与单一机制（design.md D1）：此前 CheckSpecRefs 只有 speccheck_test.go
 // 里的夹具覆盖，真实树全靠人记得跑 `specs --check`。本测试让闸门在
@@ -445,9 +446,9 @@ func TestSpecCheckGateActiveManifestsFitBudget_SkipsTerminalTasks(t *testing.T) 
 	}
 }
 
-// TestSpecCheckGateGoReqMarkerIsRed 锁住 R5 的第二半：core/**/*.go 注释里的显式
-// 标记 req:<file>#<slug> 必须被校验——目标不存在即为红。这是原漂移的根因面：
-// 此前 Go 注释完全不进检查管线，req:injection-chain#research-package-priority / req:mem-search-scoring#mem-search-scoring 的悬空引用长期无人发现。
+// TestSpecCheckGateGoReqMarkerIsRed 是**本仓库测试专用**的负例：Go 注释里的
+// req:<file>#<slug> 标记能解析/悬空。它不属于产品 specs --check——下游项目
+// 不假设使用 Go，也不假设注释里写 req:。
 func TestSpecCheckGateGoReqMarkerIsRed(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, body string) {
@@ -459,19 +460,35 @@ func TestSpecCheckGateGoReqMarkerIsRed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(".specrune/config.yaml", "session_auto_commit: false\n")
 	write(".specrune/spec/scope.md", "# 权威\n\n## 目标 {#goals}\n")
 	write("core/internal/foo/foo.go", "package foo\n\n// 见 req:scope#goals 与 req:scope#nope。\n")
 
-	problems, err := CheckSpecRefs(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	problems := checkGoSourceAnchorsInRoot(root, "core")
 	if got := findProblems(problems, RefKindAnchor, "req:scope#nope"); len(got) != 1 {
 		t.Fatalf("Go 注释里悬空的 req: 标记应报 1 条 anchor-ref，实际: %+v", problems)
 	}
 	if got := findProblems(problems, RefKindAnchor, "req:scope#goals"); len(got) != 0 {
 		t.Fatalf("可解析的 req: 标记不应报: %+v", got)
+	}
+}
+
+// TestSpecCheckGateRepoGoCommentsAreGreen 是本仓库 dogfood 测试：真实
+// core/**/*.go 注释里的 req: 标记必须全部可解析。它只在仓库测试里跑，
+// 不属于产品 specs --check 的扫描面。
+func TestSpecCheckGateRepoGoCommentsAreGreen(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	if info, err := os.Stat(filepath.Join(root, "core", "go.mod")); err != nil || info.IsDir() {
+		t.Fatalf("仓库根锚点缺失: core/go.mod 不存在（%v）", err)
+	}
+	problems := checkGoSourceAnchorsInRoot(root, "core")
+	var real []RefProblem
+	for _, p := range problems {
+		if !IsExampleRef(p) {
+			real = append(real, p)
+		}
+	}
+	if len(real) > 0 {
+		t.Fatalf("真实 core/**/*.go 里有 %d 条悬空的 req: 标记: %+v", len(real), real)
 	}
 }
 
