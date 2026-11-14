@@ -10,7 +10,7 @@ const pkg = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
 
 test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   assert.equal(pkg.name, "specrune-dsh-host");
-  assert.equal(pkg.version, "0.1.0");
+  assert.equal(pkg.version, "0.2.0");
   // 插件包走独立分发；private 会让 npm publish 直接拒绝。
   assert.ok(!pkg.private, "安装器包不能声明 private");
   assert.equal(pkg.type, "module");
@@ -28,11 +28,50 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
     "plugin.js",
     "locate.js",
     "panel_follow.js",
+    "cordis.patch.yml",
     "locale",
     "panel",
   ]) {
     assert.ok(pkg.files.includes(rel), `files 清单缺 ${rel}`);
   }
+  // 组合包声明：DSH 的 listBundles 只认 dsh.bundle.patch，缺了它本包会被当成
+  // 普通依赖，5 条组件在面板里退回没有归属的散条。
+  assert.deepEqual(pkg.dsh, { bundle: { patch: "./cordis.patch.yml" } });
+});
+
+test("组合包 patch 恰好声明 5 条组件，id 与 config 是面板分组的唯一依据", () => {
+  const file = join(PKG_ROOT, "cordis.patch.yml");
+  assert.ok(existsSync(file), "缺 cordis.patch.yml：dsh.bundle.patch 指向的文件必须随包发布");
+  const yaml = readFileSync(file, "utf8");
+
+  const ids = [...yaml.matchAll(/- id: (\S+)/g)].map((m) => m[1]);
+  assert.deepEqual(ids, [
+    "specrune",
+    "specrune-subagent-implement",
+    "specrune-subagent-check",
+    "specrune-subagent-research",
+    "specrune-panel",
+  ]);
+  // 一条 insert 承载 5 行：面板「包含的组件」按 rows 计数，拆成 5 条 insert 也
+  // 能跑，但和旧受管块逐字对不上，迁移时就无法证明「搬的是同一份」。
+  assert.equal((yaml.match(/^- insert:/gm) ?? []).length, 1);
+
+  assert.match(yaml, /- id: specrune\n      name: "specrune-dsh-host"\n      config: \{\}/);
+  for (const role of ["implement", "check", "research"]) {
+    assert.match(
+      yaml,
+      new RegExp(
+        `- id: specrune-subagent-${role}\\n` +
+          `      name: "@deepseek-ai/dsh-tool-subagent"\\n` +
+          "      config:\\n" +
+          `        provider: specrune-${role}\\n` +
+          `        toolName: specrune_${role}\\n` +
+          "        maxDepth: provider-managed",
+      ),
+      `${role} 的 provider/toolName/maxDepth 必须与旧受管块逐字一致`,
+    );
+  }
+  assert.match(yaml, /- id: specrune-panel\n      name: "specrune-panel"\n      config: \{\}/);
 });
 
 test("宿主桥资产与 locale 都在包里", () => {

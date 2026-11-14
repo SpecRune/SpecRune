@@ -78,16 +78,22 @@ function bundledRel() {
   return `bin/${bundledName()}`;
 }
 
-// 假 pnpm：把调用参数追加到日志后成功退出。测试不碰真实 profile 的
-// node_modules，也不访问 registry；Windows 用 .cmd（安装器按 PATHEXT 解析），
-// POSIX 用带 shebang 的可执行脚本。
+// 假 pnpm：把调用参数追加到日志后成功退出。`remove` 时按真实 pnpm 的效果删掉
+// profile 里的 node_modules 条目——否则「卸载后链接不见」只能断言到参数，断不到
+// 结果。Windows 用 .cmd（安装器按 PATHEXT 解析），POSIX 用带 shebang 的可执行脚本。
 function makeFakePnpm(binDir) {
   mkdirSync(binDir, { recursive: true });
   if (process.platform === "win32") {
     const file = join(binDir, "pnpm.cmd");
     writeFileSync(
       file,
-      '@echo off\r\necho %*>>"%SPECRUNE_FAKE_PNPM_LOG%"\r\nexit /b 0\r\n',
+      "@echo off\r\n" +
+        'echo %*>>"%SPECRUNE_FAKE_PNPM_LOG%"\r\n' +
+        'if /I "%1"=="remove" (\r\n' +
+        '  rmdir /s /q "node_modules\\specrune-dsh-host" 2>nul\r\n' +
+        '  rmdir /s /q "node_modules\\specrune-panel" 2>nul\r\n' +
+        ")\r\n" +
+        "exit /b 0\r\n",
       "utf8",
     );
     return file;
@@ -95,7 +101,16 @@ function makeFakePnpm(binDir) {
   const file = join(binDir, "pnpm");
   writeFileSync(
     file,
-    '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$SPECRUNE_FAKE_PNPM_LOG"\nexit 0\n',
+    "#!/bin/sh\n" +
+      'printf \'%s\\n\' "$*" >> "$SPECRUNE_FAKE_PNPM_LOG"\n' +
+      'if [ "$1" = "remove" ]; then\n' +
+      "  shift\n" +
+      '  for p in "$@"; do\n' +
+      '    case "$p" in -*) continue;; esac\n' +
+      '    rm -rf "node_modules/$p"\n' +
+      "  done\n" +
+      "fi\n" +
+      "exit 0\n",
     "utf8",
   );
   chmodSync(file, 0o755);
@@ -154,6 +169,24 @@ function patchPath(home, profile) {
   return join(home, "profiles", profile, "cordis.patch.yml");
 }
 
+function manifestPath(home, profile) {
+  return join(home, "profiles", profile, "package.json");
+}
+
+function readManifest(home, profile) {
+  return readJson(manifestPath(home, profile));
+}
+
+function bundlesOf(home, profile) {
+  return readManifest(home, profile).dsh?.profile?.bundles ?? [];
+}
+
+// legacyBlock 造一份「旧装配」的受管块。迁移前安装器写进 profile patch 的
+// 就是这 5 条 insert，内容与包内 cordis.patch.yml 逐字一致，外面套起止标记。
+function legacyBlock() {
+  return `${BLOCK_START}\n${readFileSync(join(PKG_ROOT, "cordis.patch.yml"), "utf8")}${BLOCK_END}\n`;
+}
+
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
@@ -209,8 +242,20 @@ function count(haystack, needle) {
   return haystack.split(needle).length - 1;
 }
 
+// pathExists 用 lstat 探存在性：existsSync 会跟随符号链接，中立目录删掉后
+// 残留的悬空链接会被它判成「不存在」，断言就形同虚设。
+function pathExists(path) {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const NEUTRAL_RELS = [
   "package.json",
+  "cordis.patch.yml",
   "plugin.js",
   "locate.js",
   "panel_follow.js",
@@ -226,7 +271,7 @@ const NEUTRAL_RELS = [
   "panel/locale/zh.json",
 ];
 
-test("全新安装：中立六文件、profile 受管块、状态文件与 pnpm link", () => {
+test("全新安装：中立文件、组合包登记、状态文件与 pnpm link", () => {
   const s = setup();
   const res = install(s.home, "work", {
     pathEnv: s.pathEnv,
@@ -264,25 +309,33 @@ test("全新安装：中立六文件、profile 受管块、状态文件与 pnpm 
 
   const manifest = readJson(join(neutral, "package.json"));
   assert.equal(manifest.name, "specrune-dsh-host");
-  assert.equal(manifest.version, "0.1.0");
+  assert.equal(manifest.version, "0.2.0");
   assert.equal(manifest.type, "module");
   assert.equal(manifest.main, "plugin.js");
+  // DSH 经 profile 的 node_modules 链接解析到的就是这份精简清单：缺 dsh.bundle
+  // 时 listBundles 认不出本包是组合包，5 条组件会退回「没有归属的散条」。
+  assert.deepEqual(manifest.dsh, { bundle: { patch: "./cordis.patch.yml" } });
+  assert.equal(
+    readFileSync(join(neutral, "cordis.patch.yml"), "utf8"),
+    readFileSync(join(PKG_ROOT, "cordis.patch.yml"), "utf8"),
+    "组合包 patch 必须原样落盘，DSH 按包内相对路径读它",
+  );
 
-  const patch = readFileSync(patchPath(s.home, "work"), "utf8");
-  assert.equal(count(patch, BLOCK_START), 1);
-  assert.equal(count(patch, BLOCK_END), 1);
-  assert.match(patch, /name: "specrune-dsh-host"/);
-  for (const role of ["implement", "check", "research"]) {
-    assert.match(patch, new RegExp(`id: specrune-subagent-${role}`));
-    assert.match(patch, new RegExp(`provider: specrune-${role}`));
-    assert.match(patch, new RegExp(`toolName: specrune_${role}`));
-  }
-  assert.match(patch, /maxDepth: provider-managed/);
-  assert.match(patch, /- id: specrune-panel\n      name: "specrune-panel"\n      config: \{\}/);
+  // profile 侧：只登记组合包，patch 一个字节都不写（patch 归 DSH 与用户）。
+  const profileManifest = readManifest(s.home, "work");
+  assert.equal(profileManifest.name, "dsh-profile-work", "新建 manifest 与 DSH initProfile 同形");
+  assert.equal(profileManifest.private, true);
+  assert.deepEqual(profileManifest.dsh.profile.bundles, ["specrune-dsh-host"]);
+  assert.equal(
+    existsSync(patchPath(s.home, "work")),
+    false,
+    "全新 profile 的 cordis.patch.yml 归 DSH 建，安装器不再代劳",
+  );
+  assert.match(res.stdout, /组合包: 已登记/);
 
   const state = readJson(join(neutral, "specrune-install.json"));
   assert.equal(state.protocol, 1);
-  assert.equal(state.version, "0.1.0");
+  assert.equal(state.version, "0.2.0");
   assert.equal(state.home, resolve(s.home));
   assert.equal(state.profile, "work");
   assert.deepEqual(
@@ -299,26 +352,126 @@ test("全新安装：中立六文件、profile 受管块、状态文件与 pnpm 
   assert.ok(log.includes(join(s.home, "specrune", "panel")));
 });
 
-test("重复安装幂等，块外用户内容一字不动", () => {
+test("重复安装幂等：组合包只登记一次，用户 patch 一字不动", () => {
   const s = setup();
   const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };
   assert.equal(install(s.home, "work", opts).status, 0);
 
+  // 安装后用户自己写了 patch：安装器只读它、只摘旧受管块，别的一字不动。
   const patch = patchPath(s.home, "work");
-  const userHead = "# 用户自己的条目\n- insert:\n    - id: user-head\n      name: \"user\"\n      config: {}\n";
-  const userTail = "\n# 用户尾巴\n- insert:\n    - id: user-tail\n      name: \"user\"\n      config: {}\n";
-  writeFileSync(patch, userHead + readFileSync(patch, "utf8") + userTail, "utf8");
+  const userBody = "# 用户自己的条目\n- insert:\n    - id: user-head\n      name: \"user\"\n      config: {}\n";
+  writeFileSync(patch, userBody, "utf8");
   const beforeState = readJson(join(s.home, "specrune", "specrune-install.json"));
+  const beforeManifest = readFileSync(manifestPath(s.home, "work"), "utf8");
 
   const again = install(s.home, "work", opts);
   assert.equal(again.status, 0, again.stderr);
   assert.match(again.stdout, new RegExp(`未变 ${NEUTRAL_RELS.length}`));
 
-  const after = readFileSync(patch, "utf8");
-  assert.ok(after.startsWith(userHead), "块前用户内容应原样保留");
-  assert.ok(after.endsWith(userTail), "块后用户内容应原样保留");
-  assert.equal(count(after, BLOCK_START), 1, "重复安装不应产生第二个块");
+  assert.equal(readFileSync(patch, "utf8"), userBody, "用户 patch 应逐字保留");
+  assert.equal(
+    readFileSync(manifestPath(s.home, "work"), "utf8"),
+    beforeManifest,
+    "重复安装不应重写 profile manifest",
+  );
+  assert.deepEqual(bundlesOf(s.home, "work"), ["specrune-dsh-host"], "组合包不应重复登记");
   assert.deepEqual(readJson(join(s.home, "specrune", "specrune-install.json")), beforeState);
+});
+
+test("旧装配迁移：先摘受管块再登记组合包，无重复 id、用户条目逐字保留", () => {
+  const s = setup();
+  // 旧装配的 profile：依赖已指向中立目录，patch 里有受管块与块外用户条目，
+  // manifest 里还没有 dsh.profile.bundles 的登记。
+  const profileDir = join(s.home, "profiles", "work");
+  mkdirSync(profileDir, { recursive: true });
+  const seeded = {
+    name: "dsh-profile-work",
+    private: true,
+    dependencies: { "specrune-dsh-host": "link:/old/neutral" },
+    dsh: { profile: { bundles: ["@deepseek-ai/dsh-base"] }, desktopNextPlugins: 1 },
+  };
+  writeFileSync(manifestPath(s.home, "work"), `${JSON.stringify(seeded, null, 2)}\n`, "utf8");
+
+  const userHead = "# 用户自己的条目\n- insert:\n    - id: user-head\n      name: \"user\"\n      config: {}\n";
+  const userTail = "\n# 用户尾巴\n- id: user-tail\n  config: {}\n";
+  writeFileSync(patchPath(s.home, "work"), userHead + "\n" + legacyBlock() + userTail, "utf8");
+
+  const res = install(s.home, "work", {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log },
+  });
+  assert.equal(res.status, 0, res.stderr);
+
+  const patch = readFileSync(patchPath(s.home, "work"), "utf8");
+  assert.ok(!patch.includes(BLOCK_START), "受管块首标记应被摘掉");
+  assert.ok(!patch.includes(BLOCK_END), "受管块尾标记应被摘掉");
+  assert.doesNotMatch(patch, /specrune/, `块内 specrune 行应全部消失：${patch}`);
+  assert.ok(patch.startsWith(userHead), "块前用户内容应逐字保留");
+  assert.ok(patch.endsWith(userTail), "块后用户内容应逐字保留");
+
+  const manifest = readManifest(s.home, "work");
+  assert.deepEqual(
+    manifest.dsh.profile.bundles,
+    ["@deepseek-ai/dsh-base", "specrune-dsh-host"],
+    "组合包追加在末尾，既有层顺序不动",
+  );
+  assert.equal(manifest.dependencies["specrune-dsh-host"], "link:/old/neutral", "依赖项保留");
+  assert.equal(manifest.dsh.desktopNextPlugins, 1, "dsh 下的其它字段保留");
+  assert.equal(
+    readFileSync(manifestPath(s.home, "work"), "utf8"),
+    `${JSON.stringify(manifest, null, 2)}\n`,
+    "写回格式固定为 2 空格 + 尾换行",
+  );
+  assert.match(res.stdout, /旧受管块: removed/);
+
+  // 迁移后再跑一次：块已经没了，组合包不重复登记。
+  const again = install(s.home, "work", {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log },
+  });
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(bundlesOf(s.home, "work"), ["@deepseek-ai/dsh-base", "specrune-dsh-host"]);
+  assert.equal(readFileSync(patchPath(s.home, "work"), "utf8"), patch, "无块时 patch 不应被改写");
+});
+
+test("迁移顺序：登记失败时受管块也必须已经摘掉（先摘块、后写 manifest）", () => {
+  const s = setup();
+  // 把 profile manifest 造成目录：读/写它必然失败。于是本用例只观察一件事——
+  // 失败之前块有没有被摘掉。顺序反了（先登记后摘块）块会留在原地。
+  const profileDir = join(s.home, "profiles", "work");
+  mkdirSync(join(profileDir, "package.json"), { recursive: true });
+  writeFileSync(patchPath(s.home, "work"), legacyBlock(), "utf8");
+
+  const res = install(s.home, "work", {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log },
+  });
+  assert.equal(res.status, 1, "manifest 不可写时安装应失败");
+  assert.doesNotMatch(
+    readFileSync(patchPath(s.home, "work"), "utf8"),
+    /specrune/,
+    "登记失败时块应已摘掉：反序实现会在这里留下块",
+  );
+});
+
+test("profile manifest 坏 JSON：安装报错并保留原文件，status 降级不崩", () => {
+  const s = setup();
+  const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };
+  const path = manifestPath(s.home, "work");
+  mkdirSync(dirname(path), { recursive: true });
+  const broken = '{ "name": "dsh-profile-work", ';
+  writeFileSync(path, broken, "utf8");
+
+  const res = install(s.home, "work", opts);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /不是合法 JSON/);
+  assert.equal(readFileSync(path, "utf8"), broken, "坏 manifest 不应被覆盖");
+
+  // status 是诊断入口：manifest 坏了也要能出结果，只在告警里说明。
+  const status = run(["status", "--json", "--home", s.home, "--profile", "work"], opts);
+  assert.equal(status.status, 0, status.stderr);
+  assert.equal(JSON.parse(status.stdout).bundle.selected, false);
+  assert.match(status.stderr, /不是合法 JSON/);
 });
 
 test("CRLF 与 LF 同哈希：Windows 检出的中立文件不会被判成用户改动", () => {
@@ -353,9 +506,10 @@ test("残块报错且不写盘", () => {
   assert.match(res.stderr, /标记不完整/);
   assert.equal(readFileSync(patch, "utf8"), broken, "残块文件不应被改写");
   assert.ok(!existsSync(join(s.home, "specrune")), "残块时不应写中立目录");
+  assert.ok(!existsSync(manifestPath(s.home, "work")), "残块时不应登记组合包");
 });
 
-test("uninstall 擦块、清中立目录，保留块外内容", () => {
+test("uninstall 取消组合包登记、擦块、摘链接并清中立目录", () => {
   const s = setup();
   const { bin } = fakeBinary();
   const opts = {
@@ -366,20 +520,36 @@ test("uninstall 擦块、清中立目录，保留块外内容", () => {
   const bundledAbs = join(s.home, "specrune", ...bundledRel().split("/"));
   assert.ok(existsSync(bundledAbs), "卸载前应已落盘自带二进制");
 
+  // pnpm add 的真实效果：profile 的 node_modules 里两条链接指向中立目录。
+  const nm = join(s.home, "profiles", "work", "node_modules");
+  mkdirSync(nm, { recursive: true });
+  const hostLink = join(nm, "specrune-dsh-host");
+  const panelLink = join(nm, "specrune-panel");
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  symlinkSync(join(s.home, "specrune"), hostLink, linkType);
+  symlinkSync(join(s.home, "specrune", "panel"), panelLink, linkType);
+
+  // 旧装配残留的受管块 + 用户自己的条目：一起摘干净，块外内容逐字保留。
   const patch = patchPath(s.home, "work");
   const tail = "# 用户自己的条目\n- insert:\n    - id: user\n      name: \"user\"\n      config: {}\n";
-  writeFileSync(patch, readFileSync(patch, "utf8") + "\n" + tail, "utf8");
+  writeFileSync(patch, legacyBlock() + "\n" + tail, "utf8");
 
   const res = run(["uninstall", "--home", s.home, "--profile", "work"], opts);
   assert.equal(res.status, 0, res.stderr);
 
+  assert.deepEqual(bundlesOf(s.home, "work"), [], "组合包登记应被取消");
+  assert.equal(readManifest(s.home, "work").name, "dsh-profile-work", "manifest 其余字段保留");
   const after = readFileSync(patch, "utf8");
   assert.ok(!after.includes(BLOCK_START));
   assert.ok(!after.includes(BLOCK_END));
+  assert.doesNotMatch(after, /specrune/);
   assert.ok(after.includes(tail), "块外用户内容应保留");
+  assert.equal(pathExists(hostLink), false, "node_modules 里的宿主链接应移除");
+  assert.equal(pathExists(panelLink), false, "node_modules 里的面板链接应移除");
   assert.ok(!existsSync(join(s.home, "specrune")), "中立目录应被清掉");
   assert.ok(!existsSync(bundledAbs), "自带二进制应随中立目录一起清掉");
   assert.ok(!existsSync(join(s.home, "specrune", "specrune-install.json")));
+  assert.match(res.stdout, /组合包: 已取消登记/);
 
   const log = readFileSync(s.log, "utf8");
   assert.ok(log.includes("remove"), "应调用 pnpm remove");
@@ -419,7 +589,7 @@ test("pnpm 不在 PATH：给出可执行修复命令并非零退出", () => {
 
   // 中立目录与 profile 已就位，只是 link 没完成：状态文件仍应可诊断。
   assert.ok(existsSync(join(s.home, "specrune", "plugin.js")));
-  assert.ok(existsSync(patchPath(s.home, "work")));
+  assert.deepEqual(bundlesOf(s.home, "work"), ["specrune-dsh-host"], "组合包登记不依赖 pnpm");
   assert.ok(existsSync(join(s.home, "specrune", "specrune-install.json")));
 });
 
@@ -435,7 +605,7 @@ test("pnpm 失败：报退出码与输出，半装状态重跑收敛", () => {
 
   // 中立目录、profile 与状态文件已经落盘：重跑（pnpm 可用）即收敛。
   assert.ok(existsSync(join(s.home, "specrune", "plugin.js")));
-  assert.ok(existsSync(patchPath(s.home, "work")));
+  assert.deepEqual(bundlesOf(s.home, "work"), ["specrune-dsh-host"]);
   const again = install(s.home, "work", {
     pathEnv: s.pathEnv,
     env: { SPECRUNE_FAKE_PNPM_LOG: s.log },
@@ -653,14 +823,16 @@ test("--dry-run 只打印计划，不写盘", () => {
   });
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /\[dry-run\]/);
+  assert.match(res.stdout, /\[dry-run\] 组合包: 登记到 .*package\.json/);
   assert.match(res.stdout, /pnpm add specrune-dsh-host@link:/);
   assert.match(res.stdout, /specrune-panel@link:/);
   assert.ok(!existsSync(join(s.home, "specrune")), "dry-run 不应创建中立目录");
+  assert.ok(!existsSync(manifestPath(s.home, "work")), "dry-run 不应写 profile manifest");
   assert.ok(!existsSync(patchPath(s.home, "work")), "dry-run 不应写 profile");
   assert.ok(!existsSync(s.log), "dry-run 不应调用 pnpm");
 });
 
-test("status --json 报告 home/profile/中立文件/link", () => {
+test("status --json 报告 home/profile/中立文件/link 与组合包", () => {
   const s = setup();
   const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };
   assert.equal(install(s.home, "work", opts).status, 0);
@@ -672,12 +844,55 @@ test("status --json 报告 home/profile/中立文件/link", () => {
   assert.equal(payload.home, resolve(s.home));
   assert.equal(payload.profile, "work");
   assert.equal(payload.neutralDir, join(s.home, "specrune"));
+  assert.equal(payload.profileManifestPath, manifestPath(s.home, "work"));
   assert.equal(payload.installed, true);
   assert.equal(payload.protocol, 1);
-  assert.equal(payload.managedBlock, "complete");
+  assert.equal(payload.managedBlock, "absent");
+  assert.deepEqual(payload.bundle, { selected: true, staleBlock: false });
   assert.deepEqual(payload.links, { host: "missing", panel: "missing" });
   assert.deepEqual(payload.files.map((f) => f.path).sort(), [...NEUTRAL_RELS].sort());
   assert.ok(payload.files.every((f) => f.state === "ok"), JSON.stringify(payload.files));
+
+  // 人类可读输出点明组合包形态。
+  const human = run(["status", "--home", s.home, "--profile", "work"], opts);
+  assert.equal(human.status, 0, human.stderr);
+  assert.match(human.stdout, /组合包: 已登记/);
+});
+
+test("status 报告旧装配残留：selected 仍为真，但 staleBlock 为真", () => {
+  const s = setup();
+  const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };
+  assert.equal(install(s.home, "work", opts).status, 0);
+
+  // 手工把旧受管块写回 profile patch：bundle 已登记、块还在——正是迁移前的
+  // 中间态，status 必须能分辨（否则面板显示 10 条也没人知道为什么）。
+  writeFileSync(patchPath(s.home, "work"), legacyBlock(), "utf8");
+  const payload = JSON.parse(
+    run(["status", "--json", "--home", s.home, "--profile", "work"], opts).stdout,
+  );
+  assert.equal(payload.managedBlock, "complete");
+  assert.deepEqual(payload.bundle, { selected: true, staleBlock: true });
+
+  const human = run(["status", "--home", s.home, "--profile", "work"], opts);
+  assert.match(human.stdout, /组合包: 已登记（profile patch 仍残留受管块/);
+});
+
+test("status 在未登记组合包时给出迁移提示", () => {
+  const s = setup();
+  // 只装中立目录、不登记：模拟旧版安装器装出来的 profile。
+  const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };
+  assert.equal(install(s.home, "work", opts).status, 0);
+  const manifest = readManifest(s.home, "work");
+  delete manifest.dsh;
+  writeFileSync(manifestPath(s.home, "work"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+
+  const human = run(["status", "--home", s.home, "--profile", "work"], opts);
+  assert.equal(human.status, 0, human.stderr);
+  assert.match(human.stdout, /组合包: 未登记（重跑 specrune-dsh install 迁移为组合包）/);
+  const payload = JSON.parse(
+    run(["status", "--json", "--home", s.home, "--profile", "work"], opts).stdout,
+  );
+  assert.equal(payload.bundle.selected, false);
 });
 
 test("status 区分 linked / broken / market", () => {
@@ -783,6 +998,28 @@ test("uninstall 不受状态文件越界条目或损坏影响：整目录照常�
   assert.equal(res2.status, 0, res2.stderr);
   assert.ok(!existsSync(join(s2.home, "specrune")), "坏状态也不能阻断清场");
   assert.doesNotMatch(res2.stderr, /不是合法 JSON|按无状态处理/, "整目录清场时状态告警没有意义");
+});
+
+test("uninstall 遇坏 profile manifest：告警后照常摘块、清中立目录", () => {
+  // profile manifest 是混合所有权文件，可能被手工改坏。卸载不该因为读不了
+  // 它就半途而废：取消登记失败只告警，遗留块与中立目录照常清理，否则用户
+  // 得先修好 manifest 才能卸载。
+  const s = setup();
+  const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };
+  assert.equal(install(s.home, "work", opts).status, 0);
+
+  const manifest = manifestPath(s.home, "work");
+  const broken = '{ "name": "dsh-profile-work", ';
+  writeFileSync(manifest, broken, "utf8");
+  writeFileSync(patchPath(s.home, "work"), legacyBlock(), "utf8");
+
+  const res = run(["uninstall", "--home", s.home, "--profile", "work"], opts);
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stderr, /不是合法 JSON/);
+  assert.match(res.stdout, /组合包: 未取消（manifest 读写失败）/);
+  assert.equal(readFileSync(manifest, "utf8"), broken, "坏 manifest 应原样保留");
+  assert.doesNotMatch(readFileSync(patchPath(s.home, "work"), "utf8"), /specrune/);
+  assert.ok(!existsSync(join(s.home, "specrune")), "中立目录仍应被清掉");
 });
 
 test("环境变量提供 home/profile，非法 profile 回退 desktop 并告警", () => {
@@ -994,6 +1231,7 @@ test("templateFiles 与中立文件清单一致", () => {
     [...NEUTRAL_RELS].sort(),
   );
   for (const rel of [
+    "cordis.patch.yml",
     "plugin.js",
     "locate.js",
     "panel_follow.js",
@@ -1013,6 +1251,7 @@ test("templateFiles 与中立文件清单一致", () => {
   }
   const manifest = JSON.parse(files.find((f) => f.rel === "package.json").content);
   assert.equal(manifest.name, "specrune-dsh-host");
+  assert.deepEqual(manifest.dsh, { bundle: { patch: "./cordis.patch.yml" } });
 });
 
 test("旧版 specrune 缺 installer-core 时提示升级，而不是抛裸模块错误", () => {
