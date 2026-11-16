@@ -1,0 +1,46 @@
+# 工具链设置：Go、go-task、Node、golangci-lint。
+#
+# 为什么是复合 action：ci.yml 与 release.yml 都要装同一套工具，复制两份就会漂移。
+# golangci-lint 的版本**只在这里钉一次**（v2.14.0），本地/流水线结论不一致时
+# 先比对 `golangci-lint version`（req:guides/quality-guidelines#golangci-lint）。
+#
+# 不用 golangci-lint-action：它要额外的 checks: write 才有注解，而门禁只需要退出码。
+name: setup
+description: 安装 Go（版本取自 core/go.mod）、go-task、Node 24 与固定版本的 golangci-lint
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v7
+      with:
+        # 工具链单一事实来源是 core/go.mod，不在 YAML 里写版本号。
+        go-version-file: core/go.mod
+        cache-dependency-path: core/go.sum
+
+    - uses: arduino/setup-task@v3
+      with:
+        version: 3.x
+        repo-token: ${{ github.token }}
+
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        # registry-url 是 npm 发布唯一的鉴权来源：setup-node 据此写 .npmrc 里的
+        # `//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}`。仓库没有 .npmrc，
+        # 去掉这一行后 NODE_AUTH_TOKEN 环境变量不会被任何配置引用，`npm publish`
+        # 直接 ENEEDAUTH。ci.yml 不发布，多写这份 .npmrc 无副作用。
+        registry-url: https://registry.npmjs.org
+        # 仓库没有 lockfile；开 package-manager 缓存会直接失败，测试也不需要缓存。
+        package-manager-cache: false
+
+    - name: 安装 golangci-lint
+      shell: bash
+      env:
+        GOLANGCI_LINT_VERSION: v2.14.0
+      # GitHub 默认 shell 是 `bash -e`（无 pipefail）：curl 失败会让下游 sh 吃空输入
+      # 静默通过。虽然 `task lint` 的 precondition 会兜底，但不让假绿有机会出现。
+      run: |
+        set -o pipefail
+        curl -sSfL "https://raw.githubusercontent.com/golangci/golangci-lint/${GOLANGCI_LINT_VERSION}/install.sh" |
+          sh -s -- -b "$(go env GOPATH)/bin" "$GOLANGCI_LINT_VERSION"
+        echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"

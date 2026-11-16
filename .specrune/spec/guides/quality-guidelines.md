@@ -32,23 +32,32 @@
 
 ## 发布流水线与工具链版本来源 {#ci-version-source}
 
-> **GitHub Actions 只保留发布流水线。** PR 与 master 直推不再触发自动检查：
-> 2026-11 Actions 额度耗尽后，原 PR 门禁工作流已删除，`.github/workflows/` 下只剩
-> `.github/workflows/release.yml`。提交前门禁全部在本机执行
-> （req:guides/quality-guidelines#pre-commit-checklist），不能把「等 PR 上的 CI」当成检查手段。
+> **门禁只有一条命令：`task pr`。** `.github/workflows/ci.yml`（PR 与 master 直推）与
+> `.github/workflows/release.yml`（`v*` tag）都调它，`task release:check` 也是它。
+> 命令清单只在 `Taskfile.yml` 的 `pr` 任务里出现一次——复制清单正是「本机跑过、
+> CI 漏跑一步」的成因（#76 的 modernize 就是这么漏的）。
 
 | 事实 | 锚点 |
 |---|---|
+| `.github/workflows/ci.yml` 在 `pull_request` 与 `push: branches: [master]` 触发 | `.github/workflows/ci.yml` 的 `on` 段 |
 | `.github/workflows/release.yml` 只在 `push` 到 `v*` tag 触发 | `.github/workflows/release.yml` 的 `on` 段 |
-| Go 工具链**单一来源是 `core/go.mod`**，工作流用 `go-version-file` | `core/go.mod`；`setup-go` 步 |
-| `golangci-lint` 在发布流水线**钉死 v2.14.0**（官方安装脚本，不走 `golangci-lint-action`） | `.github/workflows/release.yml` 的「安装 golangci-lint」步 |
-| 发布工作流**必须 `fetch-depth: 0`**（`git describe --tags` 要完整 tag 历史） | 该工作流的 checkout 步 |
-| 发布流水线顺序：`task test` → npm / 插件测试 → `task lint` → `task release` → GitHub Release → npm 发布 | `.github/workflows/release.yml` 的 step |
-| npm 单测跑在 **Node 24**（`setup-node@v7`，关掉包管理器缓存） | 该工作流的 setup-node 步 |
+| 门禁顺序：`lint` → `test` → `npm:test` → `plugins:test` → `build` | `Taskfile.yml` 的 `pr` 任务 |
+| Go 工具链**单一来源是 `core/go.mod`**，工作流用 `go-version-file` | `.github/actions/setup/action.yml` 的 `setup-go` 步 |
+| `golangci-lint` **钉死 v2.14.0**（官方安装脚本，不走 `golangci-lint-action`），且**只钉在这一个文件** | `.github/actions/setup/action.yml` 的「安装 golangci-lint」步 |
+| npm 单测跑在 **Node 24**（`setup-node@v7`，关掉包管理器缓存） | 同上的 `setup-node` 步 |
+| 发布工作流**必须 `fetch-depth: 0`**（`git describe --tags` 要完整 tag 历史） | `.github/workflows/release.yml` 的 checkout 步 |
+| 发布流水线顺序：`task pr` → `task release` → GitHub Release → npm 发布 | `.github/workflows/release.yml` 的 step |
 
-**PR 上没有自动检查，也没有 required checks 能兜底。** 门禁结论只能来自本机对**要推的那份
-提交**跑出的结果；`quality-guidelines#pre-commit-checklist` 是唯一入口。发布流水线只在打 tag
-后运行，跑红时已经进入发版流程，修完必须重新打 tag。
+**required checks 仍然没有。** 本仓是 GitHub Free 私有库，rulesets 与 branch protection 不可用，
+所以 CI 只负责**在 PR 上留红绿痕迹**，不能阻止合并。门禁结论以本机对**要推的那份提交**跑出的
+`task pr` 为准（req:guides/quality-guidelines#pre-commit-checklist）。
+
+**fork PR 默认不跑。** 仓库 Settings → Actions → Fork pull request workflows 要求维护者 approve
+后才执行；没 approve 就没有 checks。这是 #76 的原始形状——**不能把「等 PR 上的 CI」当成检查手段**。
+
+**npm 三平台安装冒烟不在门禁里**：旧 `.github/workflows/ci.yml` 的 `npm-smoke`（3 OS × 六平台交叉编译 + `npm pack`
++ 全局安装）是全流程最贵的一步，与 `plugins:test` 的包测试高度重叠。额度紧张时先保住单作业门禁；
+要恢复就单独立任务，别顺手加回去。
 
 **本地 lint 版本可能与发布流水线不同**：本地装到的未必是 v2.14.0。本地红而发布绿（或反之）时，
 **先比对 `golangci-lint version`**，不要先去调规则。
@@ -60,7 +69,7 @@ Actions 额度耗尽或不可用时，用 Taskfile 在同一台机器按发布�
 
 | 任务 | 作用 | 是否不可逆 |
 |---|---|---|
-| `task release:check` | 与 `.github/workflows/release.yml` 相同的门禁：`task test` → npm / 插件测试 → `task lint` | 否 |
+| `task release:check` | 发布前门禁（= `task pr`）：`lint` → `test` → `npm:test` → `plugins:test` → `build` | 否 |
 | `task release:build` | `task clean` → `task release` → 复制 `LICENSE` → 生成 `bin/checksums.txt` | 否（覆盖 `bin/`） |
 | `task release:github` | `gh release create` 上传 6 个产物、`LICENSE`、`checksums.txt` | **是**，需 `CONFIRM=yes` |
 | `task release:npm:stage` | 生成 `dist/npm/` 并打印 publish dry-run 计划 | 否（覆盖 `dist/npm/`） |
@@ -237,8 +246,9 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 **经 Pull Request 合入 `master`，不做本地合并后推送**（`git switch master` → `git merge <branch>`
 → `git push` 一律禁止）。
 
-- **建 PR**：`gh pr create --base master --head <branch>`。评审挂在 PR 上；PR 本身不再触发
-  自动门禁（req:guides/quality-guidelines#ci-version-source），所以建 PR 前必须在本机跑完全部检查。
+- **建 PR**：`gh pr create --base master --head <branch>`。评审挂在 PR 上；`.github/workflows/ci.yml`
+  会在 PR 上跑 `task pr`（req:guides/quality-guidelines#ci-version-source），但 fork PR 需维护者
+  approve 才执行，且没有 required checks，所以建 PR 前必须在本机跑完全部检查。
 - **建 PR 前先跑收尾（`finish-work`）**：本分支必须已经跑过 `task finish`、`session record`、
   `task archive <task>`，两笔自动提交（`chore: record session`、`chore(task): archive …`）落在**这个
   分支**上。没跑就先补跑，再建 PR。
@@ -257,7 +267,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   ```
 
   `gofmt -l` **有文件名输出就是红**（它本身退出码仍为 0），必须输出为空；其余命令以退出码为准。
-  **发布流水线的「静态检查」step 只跑 `task lint`**，`gofmt` / `go vet` 不在其中——不能拿
+  **CI 门禁跑的是 `task pr`，其中静态检查只有 `task lint`**，`gofmt` / `go vet` 不在里面——不能拿
   「tag 发布会跑 lint」替代本地全量检查，也不能以「发布时会跑」为由先建 PR 后补。
 - **静态检查必须对着「要推的那份提交」绿**：`go fix -diff` 读的是**工作区**而不是提交。本地跑过
   `go fix ./...` 却没提交时，`task lint` 本机绿、推上去的提交在发布流水线里照样红——「打 tag 后
@@ -266,10 +276,10 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   （req:guides/quality-guidelines#go-fix），别把红留到发版。
 - **本地合并没有挂载点**：review 发生在 PR 上；先本地 merge 再 push，等于删掉「复核后才进基线」
   这一步。
-- **平台侧没有强制门禁，CI 也不再兜底**：本仓是 GitHub Free 上的私有库，rulesets 与 branch
-  protection 均不可用（相关 API 返回 403）；GitHub Actions 现在只跑发布流水线，PR 与直推都不再
-  产生自动红绿记录。绕过 PR 直推 `master` 仍会成功，且**不会留下任何自动检查痕迹**——「禁直推」
-  完全靠约定与本机门禁。要变成平台强制只有两条路：升级到 GitHub Pro，或把仓库转为公开——两者
+- **平台侧没有强制门禁，CI 只留痕迹**：本仓是 GitHub Free 上的私有库，rulesets 与 branch
+  protection 均不可用（相关 API 返回 403）；`.github/workflows/ci.yml` 会在 PR 上跑 `task pr`，
+  但 fork PR 需维护者 approve，且没有 required checks——红绿记录不阻止合并。绕过 PR 直推
+  `master` 仍会成功。要变成平台强制只有两条路：升级到 GitHub Pro，或把仓库转为公开——两者
   都动了账户或可见性，需单独裁决。
 
 ---
@@ -279,10 +289,12 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 ```bash
 # 0. 分支闸门：站在 master 上就拒绝自查（见「分支纪律」）
 [ "$(git branch --show-current)" != "master" ] || { echo "在 master 上：先 git switch -c <branch> 再动手"; exit 1; }
-# task lint 从仓库根跑（go-task 从 cwd 向上找 Taskfile.yml），其余命令在 core/
-task lint && cd core && gofmt -l . && go vet ./... && go test ./... -count=1
+# task pr 从仓库根跑（go-task 从 cwd 向上找 Taskfile.yml）：
+#   lint → Go 全量 → npm 单测 → 插件测试 → 本机构建
+task pr
+# 格式与 vet 的明细（task lint 只跑 go fix 与 golangci-lint，不单独列出这两项）
+cd core && gofmt -l . && go vet ./...
 ```
 
-`task lint` 的两步（`go fix -diff` + `golangci-lint`）都硬卡退出码，**没有豁免**；命中处置见上文
-两节。**这份清单同时是建 PR 的前置门禁**：静态检查部分（`task lint` + `gofmt -l` + `go vet`）必须
-全绿，且必须对着要推的那份提交——见 req:guides/quality-guidelines#merge-via-pr。
+`task pr` 串起的五步都硬卡退出码，**没有豁免**；`task lint` 命中处置见上文两节。
+**这份清单同时是建 PR 的前置门禁**，且必须对着要推的那份提交——见 req:guides/quality-guidelines#merge-via-pr。

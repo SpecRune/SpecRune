@@ -394,5 +394,5 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 - 不改 `silentExit` 的语义（`core/internal/cli` 退出码映射第 7 条不变）；
 - 不给 `task validate` 加新参数、新载荷字段（`ok` / `problems` 两个键维持原样）；
 - 不动其他命令的退出码；
-- **不加 CI 步骤**——GitHub Actions 只保留发布流水线，PR 与 master 直推都不再触发门禁
-  （已记在 `quality-guidelines.md` 的发布流水线一节），不在本节范围。
+- **不改 CI 门禁范围**——PR 门禁跑的是 `task pr`（`lint` / Go 全量 / npm / 插件 / 构建），
+  `task validate` 的退出码改动不需要为它新增步骤，不在本节范围。
