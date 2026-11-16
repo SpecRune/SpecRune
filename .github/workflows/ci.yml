@@ -11,6 +11,11 @@
 # fork PR 的 Actions 默认要维护者 approve 才运行（仓库 Settings → Actions →
 # Fork pull request workflows）。没 approve 就没有 checks，所以**本机的
 # `task pr` 仍然是建 PR 前的唯一必做项**，CI 只是第二道确认。
+#
+# **红叉不一定是代码问题。** 账户欠费或 spending limit 用完时，job 会在几秒内
+# 失败、steps 为空，annotation 写 "recent account payments have failed or your
+# spending limit needs to be increased"。这时的结论是「没跑」，不是「没过」：
+# 去 Billing & plans 处理，以本机 `task pr` 的结果为准，不要去改代码追这个红叉。
 name: ci
 
 on:

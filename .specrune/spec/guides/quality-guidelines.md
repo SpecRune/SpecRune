@@ -55,6 +55,13 @@
 **fork PR 默认不跑。** 仓库 Settings → Actions → Fork pull request workflows 要求维护者 approve
 后才执行；没 approve 就没有 checks。这是 #76 的原始形状——**不能把「等 PR 上的 CI」当成检查手段**。
 
+**红叉不一定是代码问题。** 账户欠费或 spending limit 用完时，`.github/workflows/ci.yml` 的 job
+会在几秒内失败、steps 全空，annotation 原文是「The job was not started because recent account
+payments have failed or your spending limit needs to be increased」。判断方法：看耗时与 steps——
+3 秒内失败且一个 step 都没跑，就是没跑，不是没过。处置：去仓库 Billing & plans 处理额度，以本机
+`task pr` 的结果为准；**不要为了这个红叉去改代码**。反过来说，在额度恢复之前，PR 上的绿叉也证明不了
+任何事——它同样可能根本没执行。
+
 **npm 三平台安装冒烟不在门禁里**：旧 `.github/workflows/ci.yml` 的 `npm-smoke`（3 OS × 六平台交叉编译 + `npm pack`
 + 全局安装）是全流程最贵的一步，与 `plugins:test` 的包测试高度重叠。额度紧张时先保住单作业门禁；
 要恢复就单独立任务，别顺手加回去。
