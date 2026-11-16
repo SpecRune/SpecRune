@@ -1,0 +1,37 @@
+# specrune-dsh-host 组合包自带的 loader 层：package.json 的 dsh.bundle.patch
+# 指向本文件。profile 只要在 dsh.profile.bundles 里选中本包，这一层就会在
+# profile 自己的 cordis.patch.yml 之前应用，面板据此把这 5 条显示成「包含的组件」。
+#
+# 插件住在机器级中立目录 ~/.dsh/specrune/，这里按包名挂载，与任何项目的生死
+# 解耦。cordis-plugin-include 间接包含在真实桌面宿主里静默失效（loader 只挂内置
+# cordis:include，该包作为普通条目不激活、日志无痕迹），故直挂。
+- insert:
+    - id: specrune
+      name: "specrune-dsh-host"
+      config: {}
+    # 三个角色各挂一个 subagent 工具实例。DSH 把「选哪个 provider」放在配置里
+    # （Config.provider 是必填字符串），工具参数里没有角色位——所以一个 provider
+    # 只能是一个角色，三个角色就是三个实例，toolName 各异以便模型区分。
+    # maxDepth 用 provider-managed：递归预算交给本地 provider 背后的 DSH 运行时，
+    # 而不是由这一层再设一道（设了会要求 provider 声明 depthLimit 能力）。
+    - id: specrune-subagent-implement
+      name: "@deepseek-ai/dsh-tool-subagent"
+      config:
+        provider: specrune-implement
+        toolName: specrune_implement
+        maxDepth: provider-managed
+    - id: specrune-subagent-check
+      name: "@deepseek-ai/dsh-tool-subagent"
+      config:
+        provider: specrune-check
+        toolName: specrune_check
+        maxDepth: provider-managed
+    - id: specrune-subagent-research
+      name: "@deepseek-ai/dsh-tool-subagent"
+      config:
+        provider: specrune-research
+        toolName: specrune_research
+        maxDepth: provider-managed
+    - id: specrune-panel
+      name: "specrune-panel"
+      config: {}

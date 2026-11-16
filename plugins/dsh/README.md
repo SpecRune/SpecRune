@@ -2,8 +2,11 @@
 
 SpecRune 的 DSH 宿主桥与任务面板安装器。安装器负责：
 
-- 机器级中立目录 `<DSH_HOME>/specrune/`（默认 `~/.dsh/specrune/`）：宿主桥、定位链、面板跟随、locale、agents 与面板；
-- profile 受管块 `<DSH_HOME>/profiles/<DSH_PROFILE 或 desktop>/cordis.patch.yml`；
+- 机器级中立目录 `<DSH_HOME>/specrune/`（默认 `~/.dsh/specrune/`）：宿主桥、定位链、面板跟随、locale、agents、DSH 专属技能（`skills/`）与面板；
+- profile 组合包登记：`<DSH_HOME>/profiles/<DSH_PROFILE 或 desktop>/package.json` 的
+  `dsh.profile.bundles` 追加 `specrune-dsh-host`（幂等、追加到末尾）。5 条插件行住在包自己的
+  `cordis.patch.yml`（`package.json` 的 `dsh.bundle.patch` 指向它），安装器不再往 profile 的
+  `cordis.patch.yml` 写任何条目——面板因此把这 5 条显示成该包「包含的组件」；
 - 依赖里的平台二进制复制到 `<中立目录>/bin/specrune[.exe]`，`locate.js` 与面板优先命中它；
 - pnpm 把 `specrune-dsh-host` 与 `specrune-panel` 链进 profile 的 `node_modules`。
 
@@ -17,7 +20,7 @@ specrune-dsh install
 `npx specrune-dsh-host install` 只适合一次性试装：npx 的临时目录会被清理，依赖里的 CLI 不会持久化。
 
 安装器的通用编排在 `specrune` 包内的 `specrune/lib/installer-core.mjs`（共享核心）；
-本包只保留 DSH 的中立目录落点、profile 受管块与 pnpm link。入口命令不变：
+本包只保留 DSH 的中立目录落点、组合包登记与 pnpm link。入口命令不变：
 `specrune-dsh install` 仍是用户入口。共享核心随 `specrune` 发布，旧版 `specrune`
 缺少它时安装器会提示升级。
 
@@ -62,9 +65,12 @@ specrune-dsh install   # 只能 global；等价于 --scope global
 specrune-dsh uninstall
 ```
 
-擦除 profile 受管块并删除中立目录。旧版 CLI 装的 profile 块/中立目录按 `cordis.patch.yml` 里的
-`specrune managed` 标记行手工删除；CLI 已不再提供平台 legacy 检测。
+取消组合包登记、摘掉发现链接、擦除旧装配残留的 profile 受管块并删除中立目录。
+旧装配（profile patch 里有 `# --- specrune managed` 块）在**重装时自动迁移**：先摘块、
+再登记组合包——反序会让同 id 在组合包层与 profile 层各插一次。`specrune-dsh status`
+会报告 `bundle.selected` / `bundle.staleBlock`，残留块与未登记都能一眼看出。
 
 ## 面板
 
-面板是 `specrune-panel` 子包，随本包的 `panel/` 目录落盘，并由 profile 块挂载；不单独安装。
+面板是 `specrune-panel` 子包，随本包的 `panel/` 目录落盘，并由组合包 patch 里的
+`specrune-panel` 行挂载；不单独安装。

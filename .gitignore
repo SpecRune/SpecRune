@@ -12,6 +12,9 @@
 # ---- npm 分发包（node npm/stage.mjs 从 bin/ 产物重建）-------------------
 /dist/
 
+# ---- npm pack 出的插件 tarball（本地安装验证用，随时可重建）--------------
+/plugins/dsh/*.tgz
+
 .pi-smoke/
 .smoke/
 

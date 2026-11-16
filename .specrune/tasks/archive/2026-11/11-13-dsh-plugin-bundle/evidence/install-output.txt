@@ -1,0 +1,11 @@
+specrune-dsh: 检测到已有 global 安装，本次沿用 global，不写项目宿主文件与项目技能。
+  要改为项目级安装：先 specrune-dsh uninstall -g，再 specrune-dsh install。
+specrune-dsh-host 0.1.0 安装（scope=global）
+  home: /Users/Dae/.dsh
+  profile: desktop（/Users/Dae/.dsh/profiles/desktop/package.json）
+  中立目录: /Users/Dae/.dsh/specrune
+  二进制: /Users/Dae/Downloads/codes/SpecRune/bin/specrune
+  技能: global /Users/Dae/.agents/skills
+  新增 0 / 更新 0 / 未变 17 / 保留 0
+  组合包: 已登记（/Users/Dae/.dsh/profiles/desktop/package.json）
+  旧受管块: absent / link: linked

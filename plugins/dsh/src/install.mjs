@@ -1,14 +1,19 @@
 // specrune-dsh 安装器 adapter：把宿主桥装进 DSH 的机器级中立目录，并把
-// profile 受管块挂到当前 profile 上。
+// 它登记成当前 profile 的组合包（dsh.profile.bundles）。
 //
 // 通用编排（参数解析、CLI 定位、状态/哈希/原子写、scope 校验、互斥检测、
 // skills 调用、install/uninstall/status 流程）在 specrune/lib/installer-core.mjs；
-// 这里只保留 DSH 的落点、中立文件清单、Cordis profile 受管块与 pnpm link。
+// 这里只保留 DSH 的落点、中立文件清单、组合包登记与 pnpm link。
 //
 // 与 OpenCode/Pi 的差别：DSH 只有机器级 profile，项目内没有配置目录。所以
 // 这里写两处仓库外资产：
-//   <home>/specrune/                         中立目录（插件源码，唯一真源）
-//   <home>/profiles/<profile>/cordis.patch.yml  profile 受管块（只指中立目录）
+//   <home>/specrune/                            中立目录（插件源码，唯一真源）
+//   <home>/profiles/<profile>/package.json      profile manifest：dsh.profile.bundles
+//
+// 插件行不再写进 profile 的 cordis.patch.yml：5 条 insert 是包自己的
+// cordis.patch.yml（package.json 的 dsh.bundle.patch 指向它），profile 只声明
+// 「选中这个包」。DSH 把组合包行显示成该包「包含的组件」，而不是 5 个散条。
+// 旧装配的受管块仍会被摘除（迁移），见 mergeOwnedConfig。
 import {
   existsSync,
   lstatSync,
@@ -60,7 +65,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = resolve(HERE, "..");
 const PKG = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
 
-// 包名在 profile 块、link spec 与 node_modules 探测三处出现，只能有一个来源。
+// 包名在组合包登记、link spec 与 node_modules 探测三处出现，只能有一个来源。
 const PLUGIN_NAME = PKG.name;
 // 面板是宿主包里的独立子包：profile 里以裸包名挂载，源码住中立目录的
 // panel/ 下，pnpm link 指向该子目录。包名在这里是唯一来源。
@@ -79,13 +84,6 @@ export const DEFAULT_PROFILE = "desktop";
 
 export const BLOCK_START = "# --- specrune managed（删除下面这条 insert 即可卸载）---";
 export const BLOCK_END = "# --- end specrune managed ---";
-
-// 新建 profile patch 时的头注释，与 DSH 自建文件同文——保证文件形态与宿主
-// 产物一致、最小可解析。
-const DEFAULT_PROFILE_HEADER =
-  "# Your patch layer for this dsh profile, applied after every bundle layer:\n" +
-  "# a top-level YAML array of loader patch entries (id-targeted config\n" +
-  "# overrides, disables, and insert lists; `!!js` expressions allowed).\n";
 
 const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
 
@@ -114,6 +112,10 @@ const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
 安装同时调用自带 CLI 的 'specrune skills install --adapter dsh --scope global
 --skills-dir <home>/skills'。技能安装失败时状态仍写入，但 install 退出非 0 并给出
 重跑命令。
+
+install 把本包登记进 profile 的 dsh.profile.bundles（组合包），5 条插件行由包内的
+cordis.patch.yml 提供，不再写进 profile 的 cordis.patch.yml；旧装配残留的受管块
+在重装时自动摘除。
 
 退出码: 0 成功，1 运行失败，2 用法错误。
 `;
@@ -270,26 +272,30 @@ function bundledBinaryEntry(bundledBinary) {
 // 中立目录的 package.json 是精简清单：DSH 的 readPluginMeta 只读
 // name/description 与同目录 locale 文案，bin/scripts 属于安装器包自身，
 // 不该出现在 profile 的 node_modules 里。
+//
+// dsh.bundle 必须原样跟着走：DSH 从 profile 的 node_modules 链接解析到的就是
+// 这份清单（resolveBundleDir），缺了它 listBundles 认不出本包是组合包，5 条
+// 组件会退回「没有归属的散条」——正是本任务要修的现象。
 function neutralManifest() {
-  return (
-    JSON.stringify(
-      {
-        name: PKG.name,
-        version: PKG.version,
-        private: true,
-        description: PKG.description,
-        type: "module",
-        main: "plugin.js",
-      },
-      null,
-      2,
-    ) + "\n"
-  );
+  const manifest = {
+    name: PKG.name,
+    version: PKG.version,
+    private: true,
+    description: PKG.description,
+    type: "module",
+    main: "plugin.js",
+  };
+  if (PKG.dsh) manifest.dsh = PKG.dsh;
+  return JSON.stringify(manifest, null, 2) + "\n";
 }
 
 // templateFiles 是本次安装要落盘的全部中立文件。plugin.js 用相对导入引
 // locate.js 与 panel_follow.js，三者必须同目录；locale 是插件列表标题/描述
 // 的唯一来源；agents 是子代理角色的正文，plugin.js 从 MODULE_DIR/agents 读。
+//
+// cordis.patch.yml 是组合包声明的那一层（dsh.bundle.patch 指它）：DSH 解析
+// 组合包目录时按包内相对路径读，中立目录就是被 link 进 profile 的那个目录，
+// 所以它必须和中立 package.json 一起落盘。
 //
 // panel 是完整的独立 npm 包（manifest + lib 双半侧 + locale）：client-modules
 // 从挂载路径向上找最近的 package.json 认包，缺一个文件包就不成立，所以整套
@@ -319,6 +325,7 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx) {
   return [
     ...(bundled ? [bundled] : []),
     { rel: "package.json", content: neutralManifest() },
+    { rel: "cordis.patch.yml", content: read("cordis.patch.yml") },
     { rel: "plugin.js", content: read("plugin.js") },
     { rel: "locate.js", content: read("locate.js") },
     { rel: "panel_follow.js", content: read("panel_follow.js") },
@@ -363,46 +370,98 @@ function loadState(path) {
   }
 }
 
-// ---- profile 受管块 ----
+// ---- profile 组合包 ----
 
-// 面板挂载行：与 PR #84 的 dshExtraManagedLines 逐字一致。面板作为独立插件
-// 条目挂在宿主桥之后，DSH 据 panel/package.json 的 dsh.client 加载浏览器半侧。
-function panelMountLines() {
-  return `    - id: ${PANEL_NAME}\n      name: "${PANEL_NAME}"\n      config: {}\n`;
+// 组合包选择住在 profile 的 package.json：dsh.profile.bundles 是一个有序
+// 数组，DSH 按它依次应用各包自带的 cordis.patch.yml，再应用 profile 自己的
+// patch。所以安装器只维护数组里的一个包名，不写任何插件行。
+function profileManifestPath(targets) {
+  return join(targets.profileDir, "package.json");
 }
 
-// managedBlock 逐字移植 PR #84 的 DshManagedBlock：插件条目 + 三个
-// dsh-tool-subagent 实例。三个角色各挂一个实例，是因为 DSH 把「选哪个
-// provider」放在配置里（Config.provider 是必填字符串），工具参数里没有角色位。
-export function managedBlock() {
-  const lines = [];
-  lines.push(BLOCK_START);
-  lines.push("# 由 specrune init --dsh 写入。插件住在机器级中立目录 ~/.dsh/specrune/，");
-  lines.push("# profile 块只指这一处，与任何项目的生死解耦。cordis-plugin-include 间接");
-  lines.push("# 包含在真实桌面宿主里静默失效（loader 只挂内置 cordis:include，该包作为普通");
-  lines.push("# 条目不激活、日志无痕迹），故直挂。换机器后重跑 specrune init --dsh 刷新此行。");
-  lines.push("- insert:");
-  lines.push("    - id: specrune");
-  lines.push(`      name: "${PKG.name}"`);
-  lines.push("      config: {}");
-  lines.push("    # 三个角色各挂一个 subagent 工具实例。DSH 把「选哪个 provider」放在配置里");
-  lines.push("    # （Config.provider 是必填字符串），工具参数里没有角色位——所以一个 provider");
-  lines.push("    # 只能是一个角色，三个角色就是三个实例，toolName 各异以便模型区分。");
-  lines.push("    # maxDepth 用 provider-managed：递归预算交给本地 provider 背后的 DSH 运行时，");
-  lines.push("    # 而不是由这一层再设一道（设了会要求 provider 声明 depthLimit 能力）。");
-  for (const role of ["implement", "check", "research"]) {
-    lines.push(`    - id: specrune-subagent-${role}`);
-    lines.push('      name: "@deepseek-ai/dsh-tool-subagent"');
-    lines.push("      config:");
-    lines.push(`        provider: specrune-${role}`);
-    lines.push(`        toolName: specrune_${role}`);
-    lines.push("        maxDepth: provider-managed");
+// 与 DSH initProfile 写出的形态逐键一致：profile 目录还不存在时由安装器自己
+// 造一份，否则 DSH 会把它当成未初始化 profile（模板名不一定存在）。
+function freshProfileManifest(targets) {
+  return {
+    name: `dsh-profile-${targets.profile}`,
+    private: true,
+    dependencies: {},
+    dsh: { profile: { bundles: [] } },
+  };
+}
+
+// readProfileManifest 读 profile manifest。文件是混合所有权（DSH 自己也写：
+// dsh.desktopNext*、dependencies），所以只做读-改-写，不重建；坏 JSON 直接报错
+// 并保留原文件——覆盖它等于替用户丢掉整份 profile 配置。
+function readProfileManifest(targets) {
+  const path = profileManifestPath(targets);
+  const raw = readIfExists(path);
+  if (raw === null) return { manifest: freshProfileManifest(targets), exists: false, path };
+  let manifest;
+  try {
+    manifest = JSON.parse(raw);
+  } catch (err) {
+    throw new Error(`${path} 不是合法 JSON（${err.message}），已保留原文件；修好后再重跑`);
   }
-  const extra = panelMountLines();
-  if (extra) lines.push(extra.replace(/\n$/, ""));
-  lines.push(BLOCK_END);
-  return lines.join("\n") + "\n";
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
+    throw new Error(`${path} 顶层不是对象，已保留原文件；修好后再重跑`);
+  }
+  return { manifest, exists: true, path };
 }
+
+function bundleNames(manifest) {
+  const bundles = manifest?.dsh?.profile?.bundles;
+  return Array.isArray(bundles) ? bundles : [];
+}
+
+function bundleSelected(manifest) {
+  return bundleNames(manifest).includes(PLUGIN_NAME);
+}
+
+// withBundles 只改 dsh.profile.bundles，其余键（含 dsh 下的桌面态字段与
+// profile 的 dependencies）原样带过。
+function withBundles(manifest, bundles) {
+  const dsh = manifest.dsh && typeof manifest.dsh === "object" ? manifest.dsh : {};
+  const profile = dsh.profile && typeof dsh.profile === "object" ? dsh.profile : {};
+  return { ...manifest, dsh: { ...dsh, profile: { ...profile, bundles } } };
+}
+
+// 2 空格 + 尾换行：与 DSH saveManifest 逐字同格式，避免一次安装把整份
+// profile manifest 重排成另一种风格。
+function writeProfileManifest(targets, manifest, ctx) {
+  const path = profileManifestPath(targets);
+  ctx.atomicWriteFile(path, `${JSON.stringify(manifest, null, 2)}\n`);
+  return path;
+}
+
+// selectBundle 追加到数组末尾（幂等）：DSH 的层顺序就是数组顺序，追加等价于
+// 「最后应用」，与手动在面板里启用一个组合包一致。
+function selectBundle(targets, opts, ctx) {
+  const { manifest, path } = readProfileManifest(targets);
+  const bundles = bundleNames(manifest);
+  if (bundles.includes(PLUGIN_NAME)) return { action: "present", path };
+  if (opts.dryRun) return { action: "planned", path };
+  writeProfileManifest(targets, withBundles(manifest, [...bundles, PLUGIN_NAME]), ctx);
+  return { action: "selected", path };
+}
+
+// deselectBundle 只摘本包名，其它组合包顺序不动。manifest 不存在或没登记时
+// 不写盘——卸载不该凭空造一份 profile manifest。
+function deselectBundle(targets, opts, ctx) {
+  const { manifest, path } = readProfileManifest(targets);
+  const bundles = bundleNames(manifest);
+  if (!bundles.includes(PLUGIN_NAME)) return { action: "absent", path };
+  if (opts.dryRun) return { action: "planned-removal", path };
+  const next = bundles.filter((name) => name !== PLUGIN_NAME);
+  writeProfileManifest(targets, withBundles(manifest, next), ctx);
+  return { action: "removed", path };
+}
+
+// ---- profile 受管块（迁移用）----
+
+// 5 条插件行已经搬进包内的 cordis.patch.yml（组合包层）。受管块只剩迁移职责：
+// 旧装配把同样的 5 条写进 profile patch，与组合包层并存会让同 id 被插两次
+// （insert 是追加、不覆盖），所以安装时必须先把块摘掉再登记组合包。
 
 function findBlock(lines) {
   let start = -1;
@@ -414,8 +473,8 @@ function findBlock(lines) {
   return { start, end };
 }
 
-// blockState 只用于安装前的校验：残块（只有首/尾标记，或顺序颠倒）必须
-// 在写任何文件之前报错——盲写会把用户条目卷进去。
+// blockState 用于安装前的校验：残块（只有首/尾标记，或顺序颠倒）必须在写
+// 任何文件之前报错——盲摘会把用户条目卷进去。
 export function blockState(content) {
   const { start, end } = findBlock(content.split("\n"));
   if (start >= 0 && end >= start) return "complete";
@@ -425,26 +484,6 @@ export function blockState(content) {
 
 export function incompleteBlockError() {
   return "managed 块标记不完整（只有首标记或尾标记），已保留原文件，请手工处理";
-}
-
-// spliceManagedBlock 替换或追加受管块。返回值 action 供安装结果汇报；
-// 块外内容逐行原样保留（含行尾 \r），只有块本身按模板重写。
-export function spliceManagedBlock(current, block = managedBlock()) {
-  const lines = current.split("\n");
-  const { start, end } = findBlock(lines);
-  if (start >= 0 && end >= start) {
-    const replacement = block.endsWith("\n") ? block.slice(0, -1) : block;
-    const next = [
-      ...lines.slice(0, start),
-      ...replacement.split("\n"),
-      ...lines.slice(end + 1),
-    ].join("\n");
-    return { content: next, action: next === current ? "unchanged" : "updated" };
-  }
-  if (start >= 0 || end >= 0) throw new Error(incompleteBlockError());
-  // 无块：追加到末尾，前面补一个空行与既有条目隔开。
-  const sep = current !== "" && !current.endsWith("\n") ? "\n" : "";
-  return { content: current + sep + "\n" + block, action: "updated" };
 }
 
 // scrubManagedBlock 删掉受管块，块外内容保留。残块报错——与安装同一条
@@ -646,23 +685,41 @@ function unlinkProfile(targets, warnings, dryRun) {
 
 // ---- 混合所有权配置 / 附加编排 ----
 
-// profile patch 是混合所有权文件：只替换受管块，块外内容原样保留。
+// profile 现在是两层混合所有权：
+//   cordis.patch.yml       全归用户（我们只摘旧受管块，不再写入任何条目）
+//   package.json           我们只维护 dsh.profile.bundles 里的一个包名
+//
+// 迁移顺序是硬约束：**先摘块、再登记组合包**。反序会让同 id 在组合包层与
+// profile 层各插一次（insert 是追加、不覆盖），loader 直接重复挂载；两条路径
+// 之间任何一步失败，块也已经先摘掉了（「迁移顺序」用例把 manifest 造成目录来
+// 观察这一点）。
 function mergeOwnedConfig(targets, templates, opts, ctx) {
+  const block = scrubProfileBlock(targets, opts, ctx);
+  const bundle = selectBundle(targets, opts, ctx);
+  if (opts.dryRun) {
+    const bundlePlan =
+      bundle.action === "planned" ? `登记到 ${bundle.path}` : "已登记，无需改动";
+    const blockPlan = block.action === "planned" ? "；旧受管块将摘除" : "";
+    process.stdout.write(`[dry-run] 组合包: ${bundlePlan}${blockPlan}\n`);
+  }
+  return {
+    label: "profile",
+    action: block.action,
+    path: targets.profilePath,
+    bundle: bundle.action,
+    manifestPath: bundle.path,
+  };
+}
+
+// scrubProfileBlock 摘掉旧装配写进 profile patch 的受管块。全新 profile 没有
+// patch 文件时什么都不做——patch 归 DSH 建，安装器不再代劳。
+function scrubProfileBlock(targets, opts, ctx) {
   const existing = ctx.readIfExists(targets.profilePath);
-  let action;
-  let content = null;
-  if (existing === null) {
-    action = "created";
-    content = DEFAULT_PROFILE_HEADER + "\n" + managedBlock();
-  } else {
-    const spliced = spliceManagedBlock(existing);
-    action = spliced.action;
-    if (spliced.action !== "unchanged") content = spliced.content;
-  }
-  if (content !== null && !opts.dryRun) {
-    ctx.atomicWriteFile(targets.profilePath, content);
-  }
-  return { label: "profile", action, path: targets.profilePath };
+  if (existing === null) return { action: "absent", path: targets.profilePath };
+  const scrubbed = scrubManagedBlock(existing);
+  if (scrubbed.action !== "removed") return { action: "absent", path: targets.profilePath };
+  if (!opts.dryRun) ctx.atomicWriteFile(targets.profilePath, scrubbed.content);
+  return { action: opts.dryRun ? "planned" : "removed", path: targets.profilePath };
 }
 
 function scrubOwnedConfig(targets, state, opts, ctx) {
@@ -678,15 +735,25 @@ function scrubOwnedConfig(targets, state, opts, ctx) {
     if (ignores.some((text) => ctx.warnings[i].includes(text))) ctx.warnings.splice(i, 1);
   }
 
-  const existing = ctx.readIfExists(targets.profilePath);
-  if (existing === null) {
-    return { label: "profile", action: "absent", path: targets.profilePath };
+  // 卸载是反向操作：先取消组合包登记，再摘遗留受管块（老装配可能还在），
+  // 最后交给 uninstallExtra 摘链接、删中立目录。profile manifest 坏掉时取消
+  // 登记只告警：整场卸载不能因为一份读不了的 profile 配置半途而废，否则
+  // 用户得先修好 manifest 才能清掉中立目录。
+  let bundle;
+  try {
+    bundle = deselectBundle(targets, opts, ctx);
+  } catch (err) {
+    ctx.warn(`${err.message}；本次卸载跳过组合包取消登记`);
+    bundle = { action: "unreadable", path: profileManifestPath(targets) };
   }
-  const scrubbed = scrubManagedBlock(existing);
-  if (scrubbed.action === "removed" && !opts.dryRun) {
-    ctx.atomicWriteFile(targets.profilePath, scrubbed.content);
-  }
-  return { label: "profile", action: scrubbed.action, path: targets.profilePath };
+  const block = scrubProfileBlock(targets, opts, ctx);
+  return {
+    label: "profile",
+    action: block.action,
+    path: targets.profilePath,
+    bundle: bundle.action,
+    manifestPath: bundle.path,
+  };
 }
 
 // 状态写入之后跑 pnpm link；失败只影响退出码，不回滚已落盘文件。
@@ -739,6 +806,21 @@ function installPlanLines() {
   return "";
 }
 
+// 组合包动作的文案：install 与 uninstall 摘要共用，避免两处各写一套状态词。
+const BUNDLE_ACTIONS = {
+  selected: "已登记",
+  present: "已登记",
+  planned: "将登记",
+  "planned-removal": "将取消登记",
+  removed: "已取消登记",
+  absent: "未登记",
+  unreadable: "未取消（manifest 读写失败）",
+};
+
+function bundleActionLabel(action) {
+  return BUNDLE_ACTIONS[action] ?? "未登记";
+}
+
 function installSummary(result) {
   const { targets, bundledBinary, skills, stats, merge, opts } = result;
   const bundledTemplate = result.templates.find((file) => isBinaryRel(file.rel));
@@ -747,12 +829,13 @@ function installSummary(result) {
   return (
     `${prefix}specrune-dsh-host ${PKG.version} 安装（scope=global）\n` +
     `  home: ${targets.home}\n` +
-    `  profile: ${targets.profile}（${targets.profilePath}）\n` +
+    `  profile: ${targets.profile}（${profileManifestPath(targets)}）\n` +
     `  中立目录: ${targets.neutralDir}\n` +
     `  二进制: ${bundledLabel}\n` +
     `  技能: ${skills ? `${skills.scope} ${skills.sharedRoot}` : "未安装（CLI 不可用或失败）"}\n` +
     `  新增 ${stats.created.length} / 更新 ${stats.updated.length} / 未变 ${stats.unchanged.length} / 保留 ${stats.skipped.length}\n` +
-    `  profile 块: ${merge ? merge.action : "unchanged"} / link: ${result.extra?.linkAction}\n`
+    `  组合包: ${bundleActionLabel(merge?.bundle)}（${merge?.manifestPath ?? "-"}）\n` +
+    `  旧受管块: ${merge ? merge.action : "absent"} / link: ${result.extra?.linkAction}\n`
   );
 }
 
@@ -762,10 +845,10 @@ function uninstallSummary(result, ctx) {
   return (
     `${prefix}specrune-dsh-host 卸载（scope=global）\n` +
     `  home: ${targets.home}\n` +
-    `  profile: ${targets.profile}（${targets.profilePath}）\n` +
+    `  profile: ${targets.profile}（${profileManifestPath(targets)}）\n` +
     `  中立目录: ${targets.neutralDir}\n` +
     `  技能: ${skill.record ? `${skill.record.scope} ${skill.record.sharedRoot}` : "未变更（CLI 不可用或失败）"}\n` +
-    `  profile 块: ${scrub ? scrub.action : "absent"}\n` +
+    `  组合包: ${bundleActionLabel(scrub?.bundle)} / 旧受管块: ${scrub ? scrub.action : "absent"}\n` +
     `  状态文件: ${ctx.stateFileExisted ? "删除" : "不存在"}\n`
   );
 }
@@ -800,6 +883,21 @@ function statusFiles(targets, state, ctx) {
   return files;
 }
 
+// bundleStatus 只读：manifest 坏了也要能出 status，所以降级成告警而不是抛错。
+function bundleStatus(targets, ctx, managedBlockState) {
+  let selected = false;
+  try {
+    selected = bundleSelected(readProfileManifest(targets).manifest);
+  } catch (err) {
+    ctx.warn(err.message);
+  }
+  return {
+    selected,
+    // 任何残留都算 stale：完整块会与组合包层双插，残块连边界都不确定。
+    staleBlock: managedBlockState === "complete" || managedBlockState === "incomplete",
+  };
+}
+
 // 返回完整 payload：DSH 的 home/profile/链接字段在旧输出里有固定顺序。
 function statusPayload(targets, state, ctx, payload) {
   const existingProfile = ctx.readIfExists(targets.profilePath);
@@ -810,6 +908,7 @@ function statusPayload(targets, state, ctx, payload) {
     home: targets.home,
     profile: targets.profile,
     profilePath: targets.profilePath,
+    profileManifestPath: profileManifestPath(targets),
     neutralDir: targets.neutralDir,
     statePath: targets.statePath,
     installed: Boolean(payload.installed),
@@ -819,11 +918,18 @@ function statusPayload(targets, state, ctx, payload) {
     cliPath: state?.cliPath ?? null,
     files: payload.files,
     managedBlock: managedBlockState,
+    bundle: bundleStatus(targets, ctx, managedBlockState),
     links,
     skills: payload.skills,
     // DSH 没有项目级安装目录，另一 scope 恒为不支持。
     otherScope: { scope: "project", supported: false, root: null, installed: false, found: [] },
   };
+}
+
+function bundleSummaryLine(bundle) {
+  if (!bundle?.selected) return "未登记（重跑 specrune-dsh install 迁移为组合包）";
+  if (bundle.staleBlock) return "已登记（profile patch 仍残留受管块，重跑 install 摘除）";
+  return "已登记";
 }
 
 function statusSummary(payload, targets, ctx) {
@@ -834,6 +940,7 @@ function statusSummary(payload, targets, ctx) {
     `profile: ${payload.profile}`,
     `  patch: ${payload.profilePath}`,
     `  受管块: ${payload.managedBlock}`,
+    `  组合包: ${bundleSummaryLine(payload.bundle)}`,
     `  中立目录: ${payload.neutralDir}`,
     `  link: host=${links.host} panel=${links.panel}`,
     `CLI: ${payload.cli ?? "unknown"}${payload.cliPath ? `（${payload.cliPath}）` : ""}`,

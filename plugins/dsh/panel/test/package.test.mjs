@@ -10,8 +10,8 @@ const pkg = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
 
 test("package.json 暴露 specrune-panel 的两个半侧入口", () => {
   assert.equal(pkg.name, "specrune-panel");
-  // 0.1.1：ModuleLoader 的 rev 与缓存可能挂在版本上，内容变了要跟着走。
-  assert.equal(pkg.version, "0.1.1");
+  // 0.2.0：ModuleLoader 的 rev 与缓存可能挂在版本上，内容变了要跟着走。
+  assert.equal(pkg.version, "0.2.0");
   // 发布留到后续，但 private 会让 npm publish 直接拒绝；与其他插件包保持一致。
   assert.ok(!pkg.private, "面板包不能声明 private");
   assert.equal(pkg.type, "module");

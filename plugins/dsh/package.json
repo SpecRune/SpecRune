@@ -1,6 +1,6 @@
 {
   "name": "specrune-dsh-host",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "SpecRune 宿主桥：逐轮上下文注入 + specrune 子代理 provider（implement/check/research）",
   "type": "module",
   "main": "plugin.js",
@@ -14,9 +14,15 @@
     "plugin.js",
     "locate.js",
     "panel_follow.js",
+    "cordis.patch.yml",
     "locale",
     "panel"
   ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
   "engines": {
     "node": ">=20"
   },
