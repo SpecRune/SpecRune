@@ -451,7 +451,7 @@ function deselectBundle(targets, opts, ctx) {
   const { manifest, path } = readProfileManifest(targets);
   const bundles = bundleNames(manifest);
   if (!bundles.includes(PLUGIN_NAME)) return { action: "absent", path };
-  if (opts.dryRun) return { action: "planned", path };
+  if (opts.dryRun) return { action: "planned-removal", path };
   const next = bundles.filter((name) => name !== PLUGIN_NAME);
   writeProfileManifest(targets, withBundles(manifest, next), ctx);
   return { action: "removed", path };
@@ -811,6 +811,7 @@ const BUNDLE_ACTIONS = {
   selected: "已登记",
   present: "已登记",
   planned: "将登记",
+  "planned-removal": "将取消登记",
   removed: "已取消登记",
   absent: "未登记",
   unreadable: "未取消（manifest 读写失败）",
@@ -844,7 +845,7 @@ function uninstallSummary(result, ctx) {
   return (
     `${prefix}specrune-dsh-host 卸载（scope=global）\n` +
     `  home: ${targets.home}\n` +
-    `  profile: ${targets.profile}（${targets.profilePath}）\n` +
+    `  profile: ${targets.profile}（${profileManifestPath(targets)}）\n` +
     `  中立目录: ${targets.neutralDir}\n` +
     `  技能: ${skill.record ? `${skill.record.scope} ${skill.record.sharedRoot}` : "未变更（CLI 不可用或失败）"}\n` +
     `  组合包: ${bundleActionLabel(scrub?.bundle)} / 旧受管块: ${scrub ? scrub.action : "absent"}\n` +

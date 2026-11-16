@@ -1,1 +1,1 @@
-{"file":".specrune/spec/dsh-host.md","reason":"评审要按这条规范核对：受管块语义、技能发现链接、以及新增组合包登记后是否破坏既有断言"}
+{"file":".specrune/spec/subagents.md","reason":"评审要按这条规范核对（#dsh-host-integration 锚点）：受管块只剩迁移职责、宿主侧接线是组合包登记（先摘旧块再登记）、三类子代理定义，以及新增登记后是否破坏既有断言"}

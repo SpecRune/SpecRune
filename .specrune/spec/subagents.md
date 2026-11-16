@@ -341,12 +341,14 @@ DSH 集成由独立 npm 包 `specrune-dsh-host` 安装：先 `npm i -g specrune-
 `specrune-dsh install` 把 Cordis 宿主桥与 `specrune-{implement,check,research}.md` 三份代理定义装到
 **机器级中立目录** `~/.dsh/specrune/`（DSH 是唯一「宿主从机器级 profile 读
 配置」的平台，项目内副本没有功能，指针跟项目走会在删项目后悬空）；技能只落
-共享根 `.agents/skills/`，项目内**不写** `.dsh/`。宿主侧接线是
-`~/.dsh/profiles/<DSH_PROFILE 或 desktop>/cordis.patch.yml` 的标记包围受管块，
-指向中立目录绝对路径（块的幂等/认领/擦除契约由 `plugins/dsh` 的安装器维护；
-include 间接包含在真实桌面宿主静默失效，已否决留档）。
-CLI 已不再识别 `init --dsh`；旧安装的 profile 块与中立目录需按
-`plugins/dsh/README.md` 的手工删除指引清理（CLI 不再提供平台 legacy 检测）。
+共享根 `.agents/skills/`，项目内**不写** `.dsh/`。宿主侧接线是**组合包登记**：把
+`specrune-dsh-host` 追加进 `~/.dsh/profiles/<DSH_PROFILE 或 desktop>/package.json`
+的 `dsh.profile.bundles`，5 条插件行住在包自带的 `cordis.patch.yml`（manifest 的
+`dsh.bundle.patch` 指向它），安装器不再往 profile 的 patch 写条目（include 间接包含
+在真实桌面宿主静默失效，已否决留档）。profile 的 `cordis.patch.yml` 里标记包围的
+受管块只剩**迁移职责**：旧装配在重装时自动迁移——先摘旧块、再登记组合包
+（反序会让同 id 在组合包层与 profile 层各插一次），不再需要手工删除。
+CLI 已不再识别 `init --dsh`，也不再提供平台 legacy 检测。
 
 ### 会话与注入 {#dsh-session-injection}
 
@@ -388,12 +390,12 @@ CLI 已不再识别 `init --dsh`；旧安装的 profile 块与中立目录需按
 - 前端技能 frontmatter 的未加引号 `: ` 会被宿主极简 YAML 解析静默丢弃
   （无日志无报错）——description 避免 `: ` 或整体加引号；安装物校验属
   req 任务 `10-16-doctor-installed-artifacts`。
-- **uninstall 冒烟必须沙箱 HOME**（2026-10-16 事故留档）：卸载会擦
-  `~/.dsh/profiles/.../cordis.patch.yml` 的受管块——真 HOME 下手肉冒烟
-  会把在用集成静默拆掉（运行中的宿主不重启无感，下次重启插件消失）。
-  隔离测试用 `t.Setenv("HOME", tmp)` 是对的；**测试外的人工冒烟同样必须
-  `HOME=$tmp` 前缀**，跑完核对真 profile 的受管块仍在（failure-mode §4c：
-  「测试过了」是弱验证，真产出被改了才是事实）。
+- **uninstall 冒烟必须沙箱 HOME**（2026-10-16 事故留档）：卸载会取消组合包登记、
+  摘遗留受管块并清中立目录——真 HOME 下手肉冒烟会把在用集成静默拆掉
+  （运行中的宿主不重启无感，下次重启插件消失）。隔离测试用
+  `t.Setenv("HOME", tmp)` 是对的；**测试外的人工冒烟同样必须 `HOME=$tmp`
+  前缀**，跑完核对真 profile 的 `dsh.profile.bundles` 仍含 `specrune-dsh-host`
+  （failure-mode §4c：「测试过了」是弱验证，真产出被改了才是事实）。
 
 ## check 子代理的 review 轮次与账本边界 {#check-review-round-boundary}
 

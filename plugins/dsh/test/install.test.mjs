@@ -832,6 +832,39 @@ test("--dry-run 只打印计划，不写盘", () => {
   assert.ok(!existsSync(s.log), "dry-run 不应调用 pnpm");
 });
 
+test("uninstall --dry-run 只打印取消登记计划，不写盘", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
+  assert.equal(install(s.home, "work", opts).status, 0);
+
+  const manifestBefore = readFileSync(manifestPath(s.home, "work"), "utf8");
+  const stateBefore = readFileSync(join(s.home, "specrune", "specrune-install.json"), "utf8");
+  const logBefore = readFileSync(s.log, "utf8");
+
+  const res = run(["uninstall", "--home", s.home, "--profile", "work", "--dry-run"], opts);
+  assert.equal(res.status, 0, res.stderr);
+
+  // 方向必须与 install 的「将登记」相反：两条断言一正一反，把 deselectBundle 的
+  // dry-run 返回值锁在 "planned-removal" 上——改回 "planned" 或删映射键都会红。
+  assert.match(res.stdout, /组合包: 将取消登记/);
+  assert.doesNotMatch(res.stdout, /组合包: 将登记/);
+  assert.match(res.stdout, /\[dry-run\] pnpm remove specrune-dsh-host specrune-panel/);
+
+  // dry-run 不写盘：manifest 逐字未变、登记仍在，中立目录与状态文件都还在。
+  assert.equal(readFileSync(manifestPath(s.home, "work"), "utf8"), manifestBefore);
+  assert.deepEqual(bundlesOf(s.home, "work"), ["specrune-dsh-host"], "dry-run 不应取消登记");
+  assert.equal(
+    readFileSync(join(s.home, "specrune", "specrune-install.json"), "utf8"),
+    stateBefore,
+  );
+  assert.ok(existsSync(join(s.home, "specrune")), "dry-run 不应删中立目录");
+  assert.equal(readFileSync(s.log, "utf8"), logBefore, "dry-run 不应跑 pnpm remove");
+});
+
 test("status --json 报告 home/profile/中立文件/link 与组合包", () => {
   const s = setup();
   const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };

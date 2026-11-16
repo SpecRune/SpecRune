@@ -1,1 +1,1 @@
-{"file":".specrune/spec/dsh-host.md","reason":"DSH 宿主接入现状：受管块与插件自带技能链接的既有契约，改动安装通道必须不破它们"}
+{"file":".specrune/spec/subagents.md","reason":"DSH 宿主接入现状（#dsh-host-integration 锚点）：受管块语义、组合包登记与三类子代理定义，改动安装通道必须不破它们"}
