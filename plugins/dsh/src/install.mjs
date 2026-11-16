@@ -15,12 +15,14 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
+  symlinkSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
-import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { basename, delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // 发布后从 specrune 依赖导入；源码仓库未执行 npm install，回退到仓库内的父包。
@@ -289,7 +291,9 @@ function neutralManifest() {
 
 // templateFiles 是本次安装要落盘的全部中立文件。plugin.js 用相对导入引
 // locate.js 与 panel_follow.js，三者必须同目录；locale 是插件列表标题/描述
-// 的唯一来源；agents 是子代理角色的正文，plugin.js 从 MODULE_DIR/agents 读。
+// 的唯一来源；agents 是子代理角色的正文，plugin.js 从 MODULE_DIR/agents 读；
+// skills 是 DSH 专属技能的正文，装到中立目录后由发现链接接进宿主（没有斜杠命令，
+// plugin.js 不读它）。
 //
 // panel 是完整的独立 npm 包（manifest + lib 双半侧 + locale）：client-modules
 // 从挂载路径向上找最近的 package.json 认包，缺一个文件包就不成立，所以整套
@@ -302,6 +306,25 @@ function panelTemplateFiles(read) {
       files.push({ rel: `${PANEL_DIR}/${sub}/${name}`, content: read(`${PANEL_DIR}/${sub}/${name}`) });
     }
   }
+  return files;
+}
+
+// skills 是插件自带的 DSH 专属技能：共享技能根是五宿主共读的资产，这类技能
+// 只住这里。技能目录可带 references/ 之类的子目录，所以要递归；只收 .md——
+// 技能资产就是正文与引用，别的文件落进中立目录只会白占状态清单。
+function skillTemplateFiles(read) {
+  const files = [];
+  const walk = (dir, rel) => {
+    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+    );
+    for (const entry of entries) {
+      const childRel = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) walk(join(dir, entry.name), childRel);
+      else if (entry.name.endsWith(".md")) files.push({ rel: childRel, content: read(childRel) });
+    }
+  };
+  walk(join(PKG_ROOT, "skills"), "skills");
   return files;
 }
 
@@ -325,6 +348,7 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx) {
     { rel: "locale/en.json", content: read("locale/en.json") },
     { rel: "locale/zh.json", content: read("locale/zh.json") },
     ...agents,
+    ...skillTemplateFiles(read),
     ...panelTemplateFiles(read),
   ].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 }
@@ -699,22 +723,239 @@ function installExtra(targets, opts, ctx) {
     ctx.warnings.push(err.message);
     exitCode = 1;
   }
+  // 技能落盘之后才建发现链接：链接指向的目录必须已经在盘上。
+  const skillLinks = linkPluginSkills(targets, ctx.warnings, opts.dryRun);
+  pruneStaleSkillLinks(targets, ctx.warnings, opts.dryRun);
   // 迁移前的 dry-run 顺序是「pnpm 计划 → 二进制路径 → 摘要」：link 计划由
   // linkProfile 打印，这里补上紧随其后的二进制行。非 dry-run 不打印。
   if (opts.dryRun) {
+    if (skillLinks.length > 0) {
+      const plan = pluginSkillLinks(targets).map(
+        (link) => `${link.dest} -> ${link.relative}`,
+      );
+      process.stdout.write(`[dry-run] 技能发现链接: ${plan.join("、")}\n`);
+    }
     const bundledTemplate = (ctx.templates ?? []).some((file) => isBinaryRel(file.rel));
     const bundledLabel = bundledTemplate
       ? ctx.bundledBinary
       : "（未找到，运行时按定位链回退）";
     process.stdout.write(`[dry-run] specrune 二进制: ${bundledLabel}\n`);
   }
-  return { linkAction, exitCode };
+  return { linkAction, skillLinks, exitCode };
+}
+
+// ---- 插件技能的发现链接 ----
+
+// 插件自带的 DSH 专属技能落在中立目录 skills/，但宿主只扫自己的发现根
+// （dsh-skill-filesystem 的 roots()：项目 .dsh/skills、项目 .agents/skills、
+// customSkillDirs、<home>/skills、<home>/../.agents/skills、bundled）——中立目录
+// 不在其中。没有这条链接，插件自带的技能**完全不可达**：它没有斜杠命令兜底，
+// 模型也看不到 description。建链失败只告警、不让安装失败，所以它是功能的一部分。
+//
+// 用相对链接指向中立目录：真源仍是中立目录，链接只是发现入口。已存在且不是
+// 本安装器建的条目一律不动——那可能是用户自己的同名技能。
+function pluginSkillLinks(targets) {
+  // 从包源枚举，不从落盘后的中立目录：dry-run 不写盘，按落盘目录枚举会
+  // 一条都看不到，计划就印不出来。只收带 .md 的目录——与 skillTemplateFiles
+  // 的收集口径一致，否则 dry-run 会列出真实安装根本不落盘的空目录。
+  const packageRoot = join(PKG_ROOT, "skills");
+  if (!existsSync(packageRoot)) return [];
+  const sourceRoot = join(targets.neutralDir, "skills");
+  const destRoot = join(targets.home, "skills");
+  return readdirSync(packageRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && hasMarkdown(join(packageRoot, entry.name)))
+    .map((entry) => entry.name)
+    .sort()
+    .map((name) => {
+      const source = join(sourceRoot, name);
+      const dest = join(destRoot, name);
+      return { name, source, dest, relative: relative(dirname(dest), source) };
+    });
+}
+
+/** 目录里（含子目录）是否至少有一个 .md——与 skillTemplateFiles 的收集口径对齐。 */
+function hasMarkdown(dir) {
+  let entries = [];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  return entries.some((entry) =>
+    entry.isDirectory() ? hasMarkdown(join(dir, entry.name)) : entry.name.endsWith(".md"),
+  );
+}
+
+// 判定一条已有条目的链接目标是否落在本安装器自己的技能目录里。
+//
+// 不能拿相对字符串比：Windows 上 junction 的 readlink 返回**绝对路径**且分隔符
+// 是反斜杠，`relative()` 产出的也是反斜杠——直接 startsWith 或 === 会恒不相等，
+// 症状是卸载漏摘（留悬空 junction）、重装误报「不是本安装器的链接」。两侧都收敛
+// 成绝对路径再比，分隔符与绝对/相对写法的差异一并消失。
+// 比较形态：分隔符一律 `/`（Windows 的 `relative()` 给反斜杠、junction 的
+// readlink 给绝对路径），win32 再忽略大小写。导出给回归测试直接喂 Windows 形态。
+export const normalizeLinkPath = (p) =>
+  (process.platform === "win32" ? p.toLowerCase() : p).replace(/\\/g, "/");
+
+function linkTargetsOurSkills(dest, expectedRoot) {
+  let target = null;
+  try {
+    target = readlinkSync(dest);
+  } catch {
+    return false;
+  }
+  const resolvedTarget = resolve(dirname(dest), target);
+  const resolvedRoot = resolve(expectedRoot);
+  // 每个链接指向 <root>/<name>，所以比父目录即可，不必拼分隔符。
+  return normalizeLinkPath(dirname(resolvedTarget)) === normalizeLinkPath(resolvedRoot);
+}
+
+// 建一条发现链接。普通 Windows 用户没有建符号链接的权限（EPERM），而目录
+// junction 不需要——Go 侧的 skillslink 同样为此留了回退。两级都失败就告警
+// 跳过：技能不可发现比安装失败轻，且告警点明了要手动做什么。
+function linkSkillOrWarn(link, warnings) {
+  try {
+    mkdirSync(dirname(link.dest), { recursive: true });
+    symlinkSync(link.relative, link.dest);
+    return true;
+  } catch (err) {
+    if (process.platform === "win32") {
+      try {
+        mkdirSync(dirname(link.dest), { recursive: true });
+        symlinkSync(link.source, link.dest, "junction");
+        return true;
+      } catch {
+        /* 落到下面统一告警 */
+      }
+    }
+    warnings.push(
+      `${link.dest} 建发现链接失败（${err.code ?? err.message}）；插件自带的 ${link.name} ` +
+        `因此不会被宿主发现，可手动建一条指向 ${link.source} 的链接`,
+    );
+    return false;
+  }
+}
+
+function linkPluginSkills(targets, warnings, dryRun) {
+  const linked = [];
+  const sourceRoot = join(targets.neutralDir, "skills");
+  for (const link of pluginSkillLinks(targets)) {
+    let existing = null;
+    try {
+      existing = lstatSync(link.dest);
+    } catch {
+      /* 不存在即要建 */
+    }
+    if (existing !== null) {
+      if (linkTargetsOurSkills(link.dest, sourceRoot)) {
+        linked.push(link.dest);
+        continue;
+      }
+      warnings.push(
+        `${link.dest} 已存在且不是本安装器的链接，保留；插件自带的 ${link.name} ` +
+          `因此不会被宿主发现，要启用请先手动移除该路径`,
+      );
+      continue;
+    }
+    if (!dryRun) {
+      // 包源有、落盘却没有（比如目录里没有 .md，skillTemplateFiles 会跳过）：
+      // 建链就是悬空链接，跳过。
+      if (!existsSync(link.source)) continue;
+      // 建父目录也在兜底范围内：`<home>/skills` 被占成普通文件时 mkdir 会抛
+      // EEXIST，那属于「建不了链接」，不该让整个安装失败。
+      if (!linkSkillOrWarn(link, warnings)) continue;
+    }
+    linked.push(link.dest);
+  }
+  return linked;
+}
+
+// 包源升级后删掉的技能：链接还在，指向的目录已经没了——留着就是悬空链接。
+// 只清本安装器建的那些（目标落在本中立目录），且只清目标已不存在的。
+function pruneStaleSkillLinks(targets, warnings, dryRun) {
+  const destRoot = join(targets.home, "skills");
+  if (!existsSync(destRoot)) return [];
+  let entries;
+  try {
+    entries = readdirSync(destRoot, { withFileTypes: true });
+  } catch (err) {
+    // ENOTDIR 是「这个路径根本不是目录」（被占成普通文件），没有可清理的面；
+    // 其余（EACCES 等）说明有目录但读不了——那会留下悬空链接，必须出声。
+    if (err.code !== "ENOTDIR") {
+      warnings.push(`读不了 ${destRoot}（${err.code ?? err.message}），跳过悬空链接清理`);
+    }
+    return [];
+  }
+  const sourceRoot = join(targets.neutralDir, "skills");
+  // 包源仍带的技能一律跳过：本轮 install 会把目标目录补回来，此刻目标不存在
+  // 只说明「还没落盘」（dry-run 尤其如此），不是「技能已删」。
+  const shipped = new Set(pluginSkillLinks(targets).map((link) => link.name));
+  const pruned = [];
+  for (const entry of entries) {
+    if (!entry.isSymbolicLink()) continue;
+    if (shipped.has(entry.name)) continue;
+    const dest = join(destRoot, entry.name);
+    if (!linkTargetsOurSkills(dest, sourceRoot)) continue;
+    if (existsSync(dest)) continue;
+    if (!dryRun) {
+      try {
+        rmSync(dest, { force: true });
+      } catch (err) {
+        warnings.push(`清理悬空链接失败 ${dest}（${err.code ?? err.message}）`);
+        continue;
+      }
+    }
+    pruned.push(dest);
+  }
+  if (pruned.length > 0) {
+    warnings.push(
+      `${dryRun ? "将清理" : "已清理"}指向已删技能的悬空链接: ${pruned.join("、")}`,
+    );
+  }
+  return pruned;
+}
+
+// 摘掉本安装器建的链接：目标落在本中立目录的技能目录里才删。用户自己的同名
+// 技能、指向别处的链接都不动。升级后包源删掉的技能也走这条——否则会留下
+// 指向已删目录的悬空链接，且没有任何告警。
+function unlinkPluginSkills(targets, warnings = []) {
+  const destRoot = join(targets.home, "skills");
+  if (!existsSync(destRoot)) return [];
+  const sourceRoot = join(targets.neutralDir, "skills");
+  const removed = [];
+  let entries;
+  try {
+    entries = readdirSync(destRoot, { withFileTypes: true });
+  } catch (err) {
+    // 同 pruneStaleSkillLinks：ENOTDIR 无面可摘，其余读不了会让中立目录被删后
+    // 留悬空链接——必须出声。
+    if (err.code !== "ENOTDIR") {
+      warnings.push(`读不了 ${destRoot}（${err.code ?? err.message}），跳过发现链接摘除`);
+    }
+    return [];
+  }
+  for (const entry of entries) {
+    if (!entry.isSymbolicLink()) continue;
+    const dest = join(destRoot, entry.name);
+    if (!linkTargetsOurSkills(dest, sourceRoot)) continue;
+    try {
+      rmSync(dest, { force: true });
+    } catch (err) {
+      // 只读发现根等：摘不掉就告警，卸载其余照常。
+      warnings.push(`摘链接失败 ${dest}（${err.code ?? err.message}）`);
+      continue;
+    }
+    removed.push(dest);
+  }
+  return removed;
 }
 
 // 卸载时 pnpm remove 与中立目录清场。dry-run 只打印计划，不跑 pnpm、不删盘。
 function uninstallExtra(targets, state, opts, ctx) {
   if (!opts.dryRun) {
     unlinkProfile(targets, ctx.warnings, false);
+    // 先摘发现链接再删中立目录：链接是中立目录的入口，反序会留悬空链接。
+    unlinkPluginSkills(targets, ctx.warnings);
     // 中立目录整目录归本工具（名字就是我们起的）。里面的文件被用户改过
     // 也不保护——卸载语义就是清场。
     rmSync(targets.neutralDir, { recursive: true, force: true });

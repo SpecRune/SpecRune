@@ -1,0 +1,2 @@
+{"file":"plugins/dsh/src/install.mjs","reason":"核对 install/uninstall/status 三路径的 skills 链路是否都通"}
+{"file":"plugins/dsh/package.json","reason":"核对 files 含 skills 且产物真带 SKILL.md"}

@@ -11,6 +11,7 @@
     "bin",
     "src",
     "agents",
+    "skills",
     "plugin.js",
     "locate.js",
     "panel_follow.js",

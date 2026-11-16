@@ -28,8 +28,8 @@ specrune specs --check
 ## 收尾（Phase 3）
 
 - [x] 四件套齐全（本文件即补的 implement.md）
-- [ ] `specrune-dsh install` 同步运行时副本 + diff（AC7）
-- [ ] `session record` → `task finish` → `task archive` → `update_goal complete`
+- [x] `specrune-dsh install` 同步运行时副本 + diff（AC7）
+- [x] `session record` → `task finish` → `task archive` → `update_goal complete`
 
 ## 风险 / 回滚
 

@@ -5,6 +5,8 @@
 > 任务：`11-15-goal-flow-probe`；goal id `goal-9c08619b-40d1-46fc-a3da-deb400660a09`
 > **结果：全部走完 → 归档 + goal complete，无人值守正常结束**
 
+> 路径说明：文中 `/tmp/goal-e2e`、`~/.dsh/sessions/...` 等是本机路径，不可复现，不作为验收证据。
+
 ## 一、结论：4 个观测点全部验证通过
 
 | # | 观测点 | 旧技能（调研基线） | 新技能 e2e 实测 | 判定 |
@@ -49,7 +51,7 @@
 
 | 复审轮 | Candidate | 说明 |
 |---|---|---|
-| Round 1 | green（但报出 major F5） | 首轮即发现问题 |
+| Round 1 | red（报出 major F5） | 首轮即发现问题，新 major 不得判 green |
 | Round 2 | red | F5 仍 open |
 | Round 3 | **red（熔断轮）** | F5/F8 仍阻断；check 自己引用规则「不得自行开第 4 轮」 |
 | Round 4 | red | **用户授权延长预算后**才开（合规：延长预算是用户的决定） |

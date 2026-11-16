@@ -4,6 +4,8 @@
 > 触发：`specrune-review` 第 3 轮（fresh 复核）报 F3 major。
 > 时间：2026-11-15。相关任务：`11-15-goal-skill-gaps`（归档）。
 
+> 路径说明：文中引用的本机路径（如 `/tmp/goal-e2e`、`~/.dsh/sessions/...`）不可复现，不作为验收证据。
+
 ## 1. 根因分类
 
 **类别：E. Implicit Assumption（隐含假设）—— 具体形态是「判定自指」。**

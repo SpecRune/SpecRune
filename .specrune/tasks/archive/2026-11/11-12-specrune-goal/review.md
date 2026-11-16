@@ -657,3 +657,16 @@ Notes:
 2. **prd R8 改写** → 「命令面可发现」，自然语言触发不在本任务范围。
 
 追认后本任务无 open 的 blocker/major：F1-F11、F13-F18 全部 verified 或 fixed，F12 deferred 且有用户同意。可 finish。
+
+### 后续修正（2026-11-16，PR#112 评审修复）
+
+本台账 append-only，历史行不动，只在这里记后续口径：
+
+- **F15 的「命令面唯一入口」已被取代**：`SKILL.md` 的「deliberately no slash command」保持不变；
+  技能改由安装器建 `<home>/skills/<name>` → 中立目录的发现链接进入宿主发现根，`description`
+  的触发词自然语言触发可达。F15 当时的收窄（「`/specrune-goal` 是今天唯一入口」）作废。
+- **R8 再改回「自然语言可发现」**：`prd.md` 的 R8 现写「技能可被宿主发现根收录……不提供斜杠命令」，
+  R1a 改为「不注册 `SPECRUNE_COMMANDS`」，D1/D2 同步，验收项已按事实勾选。
+- **F12 的跟进物不在本 PR 范围**：`11-12-dsh-plugin-skill-discovery` 任务目录与
+  `.specrune/spec/dsh-host.md` 都不在 PR#112 的分支上；本 PR 直接实现了发现链接（方案 A），
+  该跟进物不再是缺口关闭的前提。

@@ -7,27 +7,29 @@
 | 件 | 位置 | 职责 |
 |---|---|---|
 | 技能正文 | `plugins/dsh/skills/specrune-goal/SKILL.md` | 教模型怎么把 SpecRune 任务交给 DSH 的 goal |
-| 命令注册 | `plugins/dsh/plugin.js` 的 `SPECRUNE_COMMANDS` 加一项 | 让 `/specrune-goal` 可用 |
-| 安装落盘 | `plugins/dsh/src/install.mjs` 的 `templateFiles()` 加技能目录 | 把正文送到中立目录 `<home>/skills/specrune-goal/SKILL.md` |
+| 发现链接 | `plugins/dsh/src/install.mjs` 在 `<DSH_HOME>/skills/<name>` 建相对 symlink | 让宿主发现根扫到技能，支持自然语言触发（**无 slash command**） |
+| 安装落盘 | `plugins/dsh/src/install.mjs` 的 `templateFiles()` 加技能目录 | 把正文送到中立目录 `<home>/specrune/skills/specrune-goal/SKILL.md`（`<home>/skills` 只是发现链接） |
 
 不进共享技能根 `.agents/skills/`：那是五宿主共读的资产，DSH 专属内容放进去会让 Claude/Codex/OpenCode/Pi 读到无法执行的指令。
 
 ## 数据流
 
 ```
-用户 /specrune-goal
-  → plugin.js 命令 handler
-  → readSkillBody(root, "specrune-goal")
-     ① <中立目录>/skills/specrune-goal/SKILL.md   ← 新增查找
-     ② <项目>/.agents/skills/specrune-goal/SKILL.md ← 兜底（插件没有该技能时才用）
-  → 以 skill-invocation 注入正文
+用户一句自然语言（「我睡了，按 specrune-goal 跑完这个任务」）
+  → 宿主 skill-filesystem 扫 <DSH_HOME>/skills
+  → 经发现链接读到 <中立目录>/skills/specrune-goal/SKILL.md
+  → 以技能正文注入（skill 工具的 <skill_content>）
   → 模型按正文：读 task current、生成 objective、调 create_goal
   → DSH round-driver 无人值守推进
 ```
 
+> 命令路径（`/specrune-goal` + `SPECRUNE_COMMANDS`）在最终实现里被放弃：命令注入的
+> source 是 `skill-invocation`，而 `create_goal` 需要人类轮，同 turn 内必被拒。改用发现链接
+> 后，用户那句自然语言本身就是人类轮，授权问题自然解决。
+
 ## 工作流整合（技能正文的动作序列）
 
-用户敲 `/specrune-goal` 后，模型按以下顺序执行；每一步都点名调用的 SpecRune 原语：
+用户说一句自然语言（或历史上敲 `/specrune-goal` 命令）后，模型按以下顺序执行；每一步都点名调用的 SpecRune 原语：
 
 | # | 动作 | 调什么 | 失败时 |
 |---|---|---|---|
@@ -35,8 +37,8 @@
 | 2 | 确认任务在 `in_progress` | `specrune task current` 的状态 | `planning` → 提示先 `specrune task start`；`completed` → 提示先归档 |
 | 3 | 读本轮面包屑 | 已在上下文（逐轮注入），不需命令 | 面包屑缺失 → 读 `.specrune/workflow.md` 的 Phase Index |
 | 4 | 检查已有 goal | 宿主的 `get_goal`（或 `/goal`） | 按 D4 的分支处置（复用/改指/请用户 rearm） |
-| 5 | **输出 objective 并等用户一句"开始"** | 纯文本，不调工具 | 用户改主意 → 停止 |
-| 6 | 立 goal | 宿主 `create_goal`，objective 用模板 | 宿主无 goal 工具 → 明说不可用，不替代 |
+| 5 | 立 goal | 宿主 `create_goal`，objective 用模板；把 objective 打进回复让用户看到（透明度，不是授权闸门） | 宿主无 goal 工具 → 明说不可用，不替代 |
+| 6 | 被拒时等确认 | 仅当 `create_goal` 被拒（非人类轮）才要用户把 objective 粘贴到 `/goal ` 后 | 用户改主意 → 停止 |
 | 7 | 之后每轮 | **只跟随面包屑**：面包屑说派发就派发（`specrune_implement`/`specrune_check` 或 inline 自己做），说收尾就收尾 | 面包屑与任务状态冲突 → 以任务状态为准并报告 |
 
 ### 全流程覆盖（Phase 1 / 2 / 3）
@@ -57,7 +59,7 @@ goal 可能在任何阶段被立起来，技能必须说明每个阶段做什么
 
 ### 为什么必须有一次人类确认（F1，宿主硬约束）
 
-DSH 的 `create_goal` 要求当前 turn 内存在 `source.kind === "user"` 的用户消息（`requireDirectHuman` → `hasDirectHumanInput`，宿主源码注释：「non-human producers must supply their own source rather than inheriting this authority」）。`/specrune-goal` 是**命令**，命令 handler 注入的正文 source 是 `skill-invocation`，只写 `command/run`/`command/done`，不产生用户消息——所以同一 turn 内调 `create_goal` 必然被拒。
+DSH 的 `create_goal` 要求当前 turn 内存在 `source.kind === "user"` 的用户消息（`requireDirectHuman` → `hasDirectHumanInput`，宿主源码注释：「non-human producers must supply their own source rather than inheriting this authority」）。**若走命令路径**（`/specrune-goal`），命令 handler 注入的正文 source 是 `skill-invocation`，只写 `command/run`/`command/done`，不产生用户消息——所以同一 turn 内调 `create_goal` 必然被拒。这正是最终放弃命令、改走发现链接 + 自然语言触发的原因。
 
 三条路只有一条对：
 
@@ -65,9 +67,14 @@ DSH 的 `create_goal` 要求当前 turn 内存在 `source.kind === "user"` 的�
 |---|---|
 | 把注入 source 改成 `user` | ❌ 语义撒谎，且会让所有命令（start/next/finish-work）都获得人类授权，扩大越权面 |
 | handler 内部直接建 goal | ❌ 跨包边界，handler 不在 agent 执行上下文里 |
-| **技能要求一次确认轮** | ✅ 用户敲命令 → 模型打印 objective → 用户回一句 → 下一 turn `create_goal`。这次确认本身就是授权，也是纠正任务路径的最后机会 |
+| **技能要求一次确认轮** | ✅（**仅命令路径下**）用户敲命令 → 模型打印 objective → 用户回一句 → 下一 turn `create_goal`。改用自然语言触发后这一轮不再需要（见下） |
 
 **副产品**：确认轮让"无人值守"变成一次显式承诺，而不是模型自作主张——正好补上回退前那套自动判断缺的东西。
+
+**最终实现的简化（无命令后）**：既然放弃命令路径、改走发现链接 + 自然语言触发，用户那句
+「我睡了，按 specrune-goal 跑完这个任务」本身就是 `source.kind === "user"` 的人类轮，
+`create_goal` 可在同一 turn 直接调，**不再需要独立的命令确认轮**。`SKILL.md` 仍要求把
+objective 打在回复里让用户看到，但那是透明度，不是授权闸门。
 
 **门槛与 Phase 3 的关系**：objective 的完成门槛是「验收全满足 + `task finish` 成功 + **已归档**」。3.1/3.2/3.3 都在归档之前，所以门槛天然逼着它们完成——但技能正文要**点名**这三步，否则模型只看到"归档"会跳过前置。
 
@@ -119,7 +126,7 @@ DSH 的 `todo_write` 是会话级临时清单（turn 边界清空、UI 卡片、
 
 关键设计：
 
-- **第 6 步不写死"自己干"还是"派子代理"**——那由 `dispatch.mode` 与面包屑决定。技能只负责"把控制权交给面包屑"。
+- **第 7 步不写死"自己干"还是"派子代理"**——那由 `dispatch.mode` 与面包屑决定。技能只负责"把控制权交给面包屑"。
 - **goal 不接管流程**：goal 只保证"agent 空闲时再给一轮"，每一轮做什么由面包屑说。这是回退前那套自动判断最缺的一条。
 - **完成门槛**由 objective 承载，不靠模型每轮记得——objective 跨轮持久，是唯一可靠的载体。
 
@@ -136,7 +143,9 @@ DSH 的 `todo_write` 是会话级临时清单（turn 边界清空、UI 卡片、
 
 ## 兼容与迁移
 
-- `readSkillBody` 增加第一个查找位置，**插件目录优先**：项目内同名文件不会覆盖自带版本（否则官方升级会被本地改动静默挡住，症状是技能内容回退却无报错）；项目想改就换个名字。
+- ~~`readSkillBody` 增加第一个查找位置，**插件目录优先**~~：**最终未实现**——命令路径已放弃，
+  `plugin.js` 不读插件技能（`install.mjs` 注释明说「plugin.js 不读它」），技能改由发现链接
+  被宿主发现根收录。
 - 中立目录新增 `skills/` 子目录：`templateFiles()` 加一项，卸载时随清单清理。
 - 不影响其他宿主：它们不装这个插件包。
 

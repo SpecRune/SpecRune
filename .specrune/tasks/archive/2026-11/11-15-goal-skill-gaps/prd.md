@@ -50,7 +50,7 @@
 - [x] Phase 2 execute 说明里有「先读现有实现再动手」。（Execute 段）
 - [x] 只改 `plugins/dsh/skills/specrune-goal/SKILL.md`（+ 本任务工件），`git diff` 不触及 core / plugin / install。
 - [x] 既有测试 `goal-host-contract.test.mjs` 仍 38/38（已跑） 通过（新增段不得破坏 J/K 组断言）。
-- [x] 改完跑 `specrune-dsh install` 同步运行时副本，`diff` 确认一致。（429 行逐字节一致）
+- [x] 改完跑 `specrune-dsh install` 同步运行时副本，`diff` 确认一致。（440 行逐字节一致）
 
 ## Out of Scope
 

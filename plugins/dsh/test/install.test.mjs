@@ -7,9 +7,12 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -19,7 +22,13 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { BLOCK_START, BLOCK_END, contentHash, templateFiles } from "../src/install.mjs";
+import {
+  BLOCK_START,
+  BLOCK_END,
+  contentHash,
+  normalizeLinkPath,
+  templateFiles,
+} from "../src/install.mjs";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -219,6 +228,7 @@ const NEUTRAL_RELS = [
   "agents/specrune-check.md",
   "agents/specrune-implement.md",
   "agents/specrune-research.md",
+  "skills/specrune-goal/SKILL.md",
   "panel/package.json",
   "panel/lib/client.js",
   "panel/lib/index.js",
@@ -1002,6 +1012,7 @@ test("templateFiles 与中立文件清单一致", () => {
     "agents/specrune-check.md",
     "agents/specrune-implement.md",
     "agents/specrune-research.md",
+    "skills/specrune-goal/SKILL.md",
     "panel/package.json",
     "panel/lib/client.js",
     "panel/lib/index.js",
@@ -1034,4 +1045,365 @@ test("旧版 specrune 缺 installer-core 时提示升级，而不是抛裸模块
   assert.equal(res.status, 1);
   assert.match(res.stderr, /当前 specrune 版本不含 installer-core/);
   assert.match(res.stderr, /请升级 specrune/);
+});
+
+// ---------------------------------------------------------------------------
+// 插件技能的发现链接
+//
+// 宿主只扫自己的发现根（<home>/skills 等），中立目录不在其中。没有这条链接，
+// 插件自带的技能完全不可达：它没有斜杠命令兜底，模型也看不到 description。
+// ---------------------------------------------------------------------------
+
+/** 本安装器为插件技能建的发现链接应指向中立目录（相对路径，跨机器可搬）。 */
+const pluginSkillLink = (home, name = "specrune-goal") => join(home, "skills", name);
+
+test("install 为插件技能建发现链接，指向中立目录", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const res = install(s.home, "work", {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  });
+  assert.equal(res.status, 0, res.stderr);
+
+  const link = pluginSkillLink(s.home);
+  assert.ok(lstatSync(link).isSymbolicLink(), "应为符号链接而不是副本");
+  assert.equal(
+    readlinkSync(link),
+    "../specrune/skills/specrune-goal",
+    "相对链接指向中立目录：真源仍在中立目录",
+  );
+  assert.ok(existsSync(join(link, "SKILL.md")), "通过链接应能读到正文");
+});
+
+test("重复 install 不改链接", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
+  assert.equal(install(s.home, "work", opts).status, 0);
+  const link = pluginSkillLink(s.home);
+  const first = readlinkSync(link);
+
+  const again = install(s.home, "work", opts);
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(readlinkSync(link), first);
+});
+
+test("用户自己的同名条目不被覆盖：真目录与外来链接都保留并告警", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
+  // 预置冲突：<home>/skills/specrune-goal 是用户自己的真目录。
+  // 必须赶在 install 之前建，否则 linkPluginSkills 建完链接就走不到冲突分支。
+  const link = pluginSkillLink(s.home);
+  mkdirSync(link, { recursive: true });
+  const userBody = "---\nname: my-own\ndescription: user's own\n---\n# mine\n";
+  writeFileSync(join(link, "SKILL.md"), userBody, "utf8");
+
+  const res = install(s.home, "work", opts);
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(lstatSync(link).isDirectory(), "用户目录应保留");
+  assert.ok(!lstatSync(link).isSymbolicLink(), "不得替换成链接");
+  assert.equal(readFileSync(join(link, "SKILL.md"), "utf8"), userBody, "用户内容不得改写");
+  assert.ok(
+    (res.stdout + res.stderr).includes(link),
+    "应告警点明该路径被保留、插件版不会被发现",
+  );
+
+  // 外来符号链接（指向别处）同样不动
+  rmSync(link, { recursive: true, force: true });
+  const elsewhere = join(s.root, "elsewhere");
+  mkdirSync(elsewhere, { recursive: true });
+  symlinkSync(elsewhere, link);
+  const res2 = install(s.home, "work", opts);
+  assert.equal(res2.status, 0, res2.stderr);
+  assert.equal(readlinkSync(link), elsewhere, "外来链接应保留原目标");
+});
+
+test("uninstall 摘掉发现链接，不留悬空链接", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
+  assert.equal(install(s.home, "work", opts).status, 0);
+  const link = pluginSkillLink(s.home);
+  assert.ok(existsSync(join(link, "SKILL.md")));
+
+  const res = run(["uninstall", "--home", s.home, "--profile", "work"], opts);
+  assert.equal(res.status, 0, res.stderr);
+
+  // 链接本身不能留：中立目录已被清掉，留下的就是悬空链接。
+  let still = true;
+  try {
+    lstatSync(link);
+  } catch {
+    still = false;
+  }
+  assert.equal(still, false, "发现链接应随卸载摘掉");
+});
+
+test("绝对目标的链接（Windows junction 形态）认作本安装器的链接", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
+  assert.equal(install(s.home, "work", opts).status, 0);
+
+  // 普通 Windows 用户建符号链接会 EPERM，安装器回退成 junction，readlink 给的
+  // 是绝对路径。归属判定必须认这种形态，否则重装误报「不是本安装器的链接」、
+  // 卸载漏摘——删完中立目录就留悬空 junction。POSIX 上绝对目标同形，可测。
+  const link = pluginSkillLink(s.home);
+  const source = join(s.home, "specrune", "skills", "specrune-goal");
+  rmSync(link, { force: true });
+  symlinkSync(source, link);
+
+  const again = install(s.home, "work", opts);
+  assert.equal(again.status, 0, again.stderr);
+  assert.ok(
+    !(again.stdout + again.stderr).includes("不是本安装器的链接"),
+    "绝对目标应认作本安装器的链接",
+  );
+  assert.equal(readlinkSync(link), source, "重装不该改写已有链接");
+
+  const res = run(["uninstall", "--home", s.home, "--profile", "work"], opts);
+  assert.equal(res.status, 0, res.stderr);
+  let still = true;
+  try {
+    lstatSync(link);
+  } catch {
+    still = false;
+  }
+  assert.equal(still, false, "卸载应摘掉绝对目标的链接");
+});
+
+test("链接判定忽略分隔符差异（Windows 的 relative/junction 给反斜杠）", () => {
+  // win32 的 relative() 产出 `..\specrune\skills`，junction 的 readlink 给绝对
+  // 路径。判定若拿相对字符串直比会恒不相等——卸载漏摘、重装误报都从这来。
+  assert.equal(normalizeLinkPath("..\\specrune\\skills"), "../specrune/skills");
+  assert.equal(normalizeLinkPath("C:\\u\\.dsh\\specrune\\skills"), "C:/u/.dsh/specrune/skills");
+  assert.equal(normalizeLinkPath("../specrune/skills"), "../specrune/skills");
+});
+
+test("建链失败：告警点名路径与源，安装仍退 0", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
+  // 预建只读的 <home>/skills：非 root 下建链会 EACCES。root 下权限不生效，
+  // 跳过——这个用例只在能真正拒绝写盘的账户上有意义。
+  const skillsDir = join(s.home, "skills");
+  mkdirSync(skillsDir, { recursive: true });
+  chmodSync(skillsDir, 0o555);
+  const canRefuse = (() => {
+    try {
+      symlinkSync("x", join(skillsDir, "probe"));
+      rmSync(join(skillsDir, "probe"), { force: true });
+      return false;
+    } catch {
+      return true;
+    }
+  })();
+  if (!canRefuse) {
+    chmodSync(skillsDir, 0o755);
+    return;
+  }
+
+  const res = install(s.home, "work", opts);
+  chmodSync(skillsDir, 0o755);
+  assert.equal(res.status, 0, "建链失败不应让安装失败");
+  const out = res.stdout + res.stderr;
+  assert.ok(out.includes("建发现链接失败"), "应告警说明建链失败");
+  assert.ok(out.includes(pluginSkillLink(s.home)), "告警应点名目标路径");
+  assert.ok(out.includes("specrune/skills/specrune-goal"), "告警应给出可手动指向的源");
+});
+
+test("升级删掉技能：悬空链接被清掉并告警", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
+  assert.equal(install(s.home, "work", opts).status, 0);
+
+  // 模拟「上一版装过、这一版包源里没了」：链接仍在，目标目录已不存在。
+  // 不能靠删真技能目录——install 会把落盘文件补回来。
+  const gone = join(s.home, "skills", "specrune-gone");
+  mkdirSync(dirname(gone), { recursive: true });
+  symlinkSync("../specrune/skills/specrune-gone", gone);
+
+  const res = install(s.home, "work", opts);
+  assert.equal(res.status, 0, res.stderr);
+
+  let still = true;
+  try {
+    lstatSync(gone);
+  } catch {
+    still = false;
+  }
+  assert.equal(still, false, "指向已删技能的链接应被清掉");
+  assert.ok((res.stdout + res.stderr).includes("悬空链接"), "清理应有告警");
+});
+
+test("清理悬空链接只碰本安装器的：CLI 与用户的悬空链接保留", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
+  assert.equal(install(s.home, "work", opts).status, 0);
+
+  // 三条悬空链接：本安装器的（应清）、CLI 形态的（指向 .agents/skills）、用户的
+  // （指向别处）。清理只按「目标落在本中立目录」认领，另外两条不能动——删用户
+  // 的东西比留一条悬空链接重得多。
+  const skills = join(s.home, "skills");
+  const ours = join(skills, "specrune-gone");
+  const cli = join(skills, "cli-gone");
+  const user = join(skills, "user-gone");
+  symlinkSync("../specrune/skills/specrune-gone", ours);
+  symlinkSync(join(s.home, ".agents", "skills", "cli-gone"), cli);
+  symlinkSync(join(s.root, "user-elsewhere"), user);
+
+  const res = install(s.home, "work", opts);
+  assert.equal(res.status, 0, res.stderr);
+  const stillThere = (path) => {
+    try {
+      lstatSync(path);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  assert.equal(stillThere(ours), false, "本安装器的悬空链接应清掉");
+  assert.equal(stillThere(cli), true, "CLI 技能的悬空链接不归本安装器管");
+  assert.equal(stillThere(user), true, "用户的悬空链接不得删除");
+
+  const out = res.stdout + res.stderr;
+  assert.ok(out.includes(ours), "告警应点名被清的链接");
+  assert.ok(!out.includes(cli) && !out.includes(user), "告警不应列出没清的链接");
+});
+
+test("dry-run 不把「包源仍带、只是还没落盘」的技能报成待清理", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
+  assert.equal(install(s.home, "work", opts).status, 0);
+
+  // 删掉整个中立目录：链接立刻悬空，但包源仍带这个技能——真实 install 会把
+  // 目标补回来，所以这不是「技能已删」，dry-run 不该报待清理。
+  rmSync(join(s.home, "specrune"), { recursive: true, force: true });
+  const res = run(["install", "--home", s.home, "--profile", "work", "--dry-run"], opts);
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(
+    !(res.stdout + res.stderr).includes("悬空链接"),
+    "包源仍带的技能不应报成悬空待清理",
+  );
+});
+
+test("uninstall 只摘本安装器的链接，CLI 与用户的链接保留", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
+  assert.equal(install(s.home, "work", opts).status, 0);
+
+  // 两种「不是本安装器的」链接：CLI 技能（指向 .agents/skills）与用户自建。
+  // 没有归属判定的话，卸载会把它们一起删掉——那是删用户的东西。
+  const skillsDir = join(s.home, "skills");
+  const cliLink = join(skillsDir, "specrune-next");
+  const userLink = join(skillsDir, "user-own");
+  symlinkSync("../../.agents/skills/specrune-next", cliLink);
+  symlinkSync(join(s.root, "elsewhere"), userLink);
+
+  const res = run(["uninstall", "--home", s.home, "--profile", "work"], opts);
+  assert.equal(res.status, 0, res.stderr);
+
+  assert.equal(readlinkSync(cliLink), "../../.agents/skills/specrune-next", "CLI 链接应保留");
+  assert.equal(readlinkSync(userLink), join(s.root, "elsewhere"), "用户链接应保留");
+});
+
+test("dry-run 打印链接计划（目标与相对指向），且不写盘", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const res = run(["install", "--home", s.home, "--profile", "work", "--dry-run"], {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  const out = res.stdout + res.stderr;
+  assert.ok(out.includes("技能发现链接"), "dry-run 应打印链接计划");
+  assert.ok(
+    out.includes(`${pluginSkillLink(s.home)} -> ../specrune/skills/specrune-goal`),
+    "计划应同时给出落点与相对指向",
+  );
+  assert.equal(existsSync(join(s.home, "skills")), false, "dry-run 不得写盘");
+});
+
+test("<home>/skills 是普通文件时：安装不崩，且不刷「读不了」告警", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
+  // ENOTDIR：路径根本不是目录，里面不可能有链接条目——清理面为空不是异常。
+  mkdirSync(s.home, { recursive: true });
+  writeFileSync(join(s.home, "skills"), "not a directory\n", "utf8");
+
+  const res = install(s.home, "work", opts);
+  const out = res.stdout + res.stderr;
+  assert.ok(!out.includes("读不了"), "ENOTDIR 不应刷告警");
+  assert.ok(out.includes("建发现链接失败"), "技能确实没建上，要说出来");
+});
+
+test("<home>/skills 读不了时：卸载告警，不静默跳过", () => {
+  const s = setup();
+  const { bin } = fakeBinary();
+  const opts = {
+    pathEnv: s.pathEnv,
+    env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
+  };
+  assert.equal(install(s.home, "work", opts).status, 0);
+
+  const skillsDir = join(s.home, "skills");
+  chmodSync(skillsDir, 0o000);
+  const probe = (() => {
+    try {
+      readdirSync(skillsDir);
+      return false;
+    } catch {
+      return true;
+    }
+  })();
+  if (!probe) {
+    chmodSync(skillsDir, 0o755);
+    return; // root：权限不生效，这个用例没有意义
+  }
+
+  const res = run(["uninstall", "--home", s.home, "--profile", "work"], opts);
+  chmodSync(skillsDir, 0o755);
+  assert.equal(res.status, 0, res.stderr);
+  // 读不了 = 摘不掉 = 中立目录删后留悬空链接，必须出声。
+  assert.ok(
+    (res.stdout + res.stderr).includes("读不了"),
+    "EACCES 应告警，不能静默跳过摘链",
+  );
 });
