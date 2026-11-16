@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -84,22 +84,44 @@ const INSTALLER_ROOT = copyPackage(join(tempDir("specrune-codex-pkg-"), "pkg"));
 ensureSpecruneDependency(INSTALLER_ROOT);
 const BIN = join(INSTALLER_ROOT, "bin", "specrune-codex.mjs");
 
+// 安装器解析不到包内二进制时会**回退到 PATH 上的 `specrune`** 去跑 skills。
+// 不注入的话，干净的 CI runner 上这些用例全红，而开发机上全绿——同一个文件两种
+// 结果，门禁结论不可信。默认把假 CLI 所在目录放进 PATH；需要自己那份 PATH 的
+// 用例显式传 `PATH`。
+const DEFAULT_CLI_DIR = dirname(fakeSkillsCli(tempDir("specrune-codex-path-")));
+
+function pathKey(env) {
+  return Object.keys(env).find((name) => name.toUpperCase() === "PATH");
+}
+
+function withDefaultPath(env) {
+  const key = pathKey(env);
+  if (key) {
+    env[key] = env[key] ? `${DEFAULT_CLI_DIR}${delimiter}${env[key]}` : DEFAULT_CLI_DIR;
+  } else {
+    env.PATH = DEFAULT_CLI_DIR;
+  }
+  return env;
+}
+
 // 每次跑安装器都给一个空的假家目录：避免测试机器上真实的 ~/.codex 干扰
 // 「不写全局配置」的断言。SPECRUNE_BIN 默认清空：继承的开发者环境变量会让
 // 「依赖缺失」用例失真。
 function run(args, opts = {}) {
   const cwd = opts.cwd ?? tempDir("specrune-codex-cwd-");
   const home = opts.home ?? tempDir("specrune-codex-home-");
+  const env = {
+    ...process.env,
+    SPECRUNE_BIN: "",
+    HOME: home,
+    USERPROFILE: home,
+    ...opts.env,
+  };
+  if (!(opts.env && pathKey(opts.env))) withDefaultPath(env);
   return spawnSync(process.execPath, [BIN, ...args], {
     encoding: "utf8",
     cwd,
-    env: {
-      ...process.env,
-      SPECRUNE_BIN: "",
-      HOME: home,
-      USERPROFILE: home,
-      ...opts.env,
-    },
+    env,
   });
 }
 

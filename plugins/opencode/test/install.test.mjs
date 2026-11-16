@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { contentHash, templateFiles, PLUGIN_REL } from "../src/install.mjs";
@@ -39,14 +39,36 @@ function projectDir(prefix) {
   return dir;
 }
 
+// 安装器解析不到随包二进制时会**回退到 PATH 上的 `specrune`** 去跑 skills。
+// 用例必须与「本机恰好装过 specrune」无关：不注入的话，干净的 CI 上这些
+// 用例全红，而开发机上全绿——同一个文件两种结果，门禁结论不可信。
+// 默认把假 CLI 所在目录放进 PATH；需要自己那份 PATH 的用例显式传 `PATH`。
+const DEFAULT_CLI_DIR = dirname(fakeSkillsCli(tempDir("specrune-oc-path-")));
+
+function pathKey(env) {
+  return Object.keys(env).find((name) => name.toUpperCase() === "PATH");
+}
+
+function withDefaultPath(env) {
+  const key = pathKey(env);
+  if (key) {
+    env[key] = env[key] ? `${DEFAULT_CLI_DIR}${delimiter}${env[key]}` : DEFAULT_CLI_DIR;
+  } else {
+    env.PATH = DEFAULT_CLI_DIR;
+  }
+  return env;
+}
+
 // 每次跑安装器都给一个空的假家目录：避免测试机器上真实的全局 OpenCode
 // 安装触发互斥拒绝，也避免技能 CLI 写到真实 ~/.agents。
 function run(args, opts = {}) {
   const home = opts.home ?? DEFAULT_HOME;
+  const env = { ...process.env, HOME: home, USERPROFILE: home, ...opts.env };
+  if (!(opts.env && pathKey(opts.env))) withDefaultPath(env);
   return spawnSync(process.execPath, [BIN, ...args], {
     encoding: "utf8",
     cwd: opts.cwd ?? DEFAULT_CWD,
-    env: { ...process.env, HOME: home, USERPROFILE: home, ...opts.env },
+    env,
   });
 }
 
@@ -99,10 +121,12 @@ function ensureSpecruneDependency(pkgDir) {
 function installFrom(pkgDir, args, opts = {}) {
   ensureSpecruneDependency(pkgDir);
   const home = opts.home ?? tempDir("specrune-oc-home-");
+  const env = { ...process.env, HOME: home, USERPROFILE: home, ...opts.env };
+  if (!(opts.env && pathKey(opts.env))) withDefaultPath(env);
   return spawnSync(process.execPath, [join(pkgDir, "bin", "specrune-opencode.mjs"), "install", ...args], {
     encoding: "utf8",
     cwd: opts.cwd ?? pkgDir,
-    env: { ...process.env, HOME: home, USERPROFILE: home, ...opts.env },
+    env,
   });
 }
 

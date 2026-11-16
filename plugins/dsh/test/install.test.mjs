@@ -66,6 +66,16 @@ const BIN = join(INSTALLER_ROOT, "bin", "specrune-dsh.mjs");
 // 技能 CLI 写 ~/.agents/skills：每个测试文件固定一个假家目录，避免碰真实 HOME。
 const DEFAULT_HOME = tempDir("specrune-dsh-home-");
 
+// 安装器解析不到包内二进制时会**回退到 PATH 上的 `specrune`** 去跑 skills。
+// 不注入的话，干净的 CI runner 上这些用例全红，而开发机上全绿——同一个文件两种
+// 结果，门禁结论不可信。默认把假 CLI 所在目录放进 PATH；需要自己那份 PATH 的
+// 用例显式传 `pathEnv`。
+const DEFAULT_CLI_DIR = dirname(fakeSkillsCli(tempDir("specrune-dsh-path-")));
+
+function withDefaultPath(pathEnv) {
+  return pathEnv ? `${DEFAULT_CLI_DIR}${delimiter}${pathEnv}` : DEFAULT_CLI_DIR;
+}
+
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -141,7 +151,7 @@ function setup() {
     root,
     home,
     log,
-    pathEnv: binDir + delimiter + (process.env.PATH || ""),
+    pathEnv: withDefaultPath(binDir + delimiter + (process.env.PATH || "")),
   };
 }
 
@@ -154,6 +164,7 @@ function run(args, opts = {}) {
   delete env.SPECRUNE_FAKE_PNPM_LOG;
   Object.assign(env, opts.env ?? {});
   if (opts.pathEnv !== undefined) env.PATH = opts.pathEnv;
+  else env.PATH = withDefaultPath(env.PATH);
   return spawnSync(process.execPath, [BIN, ...args], {
     encoding: "utf8",
     cwd: opts.cwd ?? tempDir("specrune-dsh-cwd-"),

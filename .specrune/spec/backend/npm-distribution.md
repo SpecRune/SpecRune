@@ -118,17 +118,18 @@
 
 ## 自动测试覆盖 {#ci-coverage}
 
-- GitHub Actions 只保留发布流水线：PR 与 master 直推不再触发自动检查。
-  `.github/workflows/release.yml` 在推 `v*` tag 后、构建前跑
+- npm 相关测试跑在两条流水线上，命令都来自 `task pr`：
+  `.github/workflows/ci.yml`（PR 与直推 `master`）与 `.github/workflows/release.yml`
+  （推 `v*` tag，构建前）。两者都在 Node 24（`setup-node@v7`）下执行
   `node --test npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs`
-  （Node 24，`setup-node@v7`）。本地等价入口是 `task npm:test`。
+  （`task pr` 的 `npm:test` 一步）。本地等价入口是 `task npm:test`。
 - 单测覆盖 stage 的产物结构、标记与输出路径守卫，以及 publish 的发布顺序、幂等判定与
   dist-tag 校验。这些断言不进 `task test`：Go 门禁不该依赖 Node。
-- 原 `npm-smoke` 三平台安装冒烟随 PR 门禁工作流一并移除：它要起三平台矩阵，是额度消耗最大的
-  部分。发布流水线不再覆盖「stage → pack → 隔离 prefix 安装」这一层；需要时在本地执行
+- 原 `npm-smoke` 三平台安装冒烟不再恢复：它要起三平台矩阵，是额度消耗最大的部分。现有门禁
+  不覆盖「stage → pack → 隔离 prefix 安装」这一层；需要时在本地执行
   `task release VERSION=v0.0.0-test` → `node npm/stage.mjs --tag v0.0.0-test` → `npm pack` →
   隔离 prefix 安装，再跑 `specrune version`。
-- 发布流水线不跑 `npm pack` 与真实安装：那需要 6 个平台产物和三平台矩阵，成本不再由
+- 两条流水线都不跑 `npm pack` 与真实安装：那需要 6 个平台产物和三平台矩阵，成本不再由
   GitHub Actions 承担。
 
 ## 安装形态识别 {#install-awareness}

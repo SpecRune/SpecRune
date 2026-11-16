@@ -257,20 +257,21 @@ docs/                      对外文档
 (cd core && go test ./... -count=1)        # 完整验证，包含 E2E、进程级与超时回归
 task test      # core/ 全量测试（含规格引用闸门）
 task lint      # go fix + golangci-lint
+task pr        # 建 PR 前的完整预检：lint / Go / npm / 插件 / 构建（与 CI 同命令）
 task release   # 交叉编译 6 平台产物
 ```
 
 日常开发可使用短测试路径；发布或提交前使用不带 `-short` 的完整命令，确保
 跨进程 E2E、Git 孤儿管道和超时回归仍然执行。
 
-GitHub Actions 只保留发布流水线：推 `v*` tag 后跑完整门禁（`task test` → npm/插件测试 → `task lint` → `task release`）、创建 GitHub Release 并发布 npm。PR 不再有自动 CI，提交前在本机跑 `task lint` 与 `task test`。
+GitHub Actions 跑两条流水线：PR（含直推 `master`）触发 `.github/workflows/ci.yml` 跑 `task pr`；推 `v*` tag 触发 `.github/workflows/release.yml`，跑同一条门禁后再构建、创建 GitHub Release 并发布 npm。**建 PR 前在本机跑 `task pr`**——它与 CI 同命令同配置，结论可以互相对照。fork 的 PR 需要维护者点一次 approve 才会执行，本机预检仍是唯一必做项。
 
 ## 本地发布
 
 Actions 额度耗尽或不可用时，可在本机按同一套步骤发版。**tag 仍由人手工创建并推送**，Taskfile 只消费它：
 
 ```bash
-task release:check                                # 门禁：Go / npm / 插件测试 + lint
+task release:check                                # = task pr：lint → Go 全量 → npm 单测 → 插件测试 → 构建
 task release:build                                # 干净构建 6 平台产物 + bin/LICENSE + bin/checksums.txt
 task release:github TAG=v0.9.0 CONFIRM=yes        # 创建 GitHub Release 并上传 bin/
 task release:npm:stage TAG=v0.9.0                 # 生成 dist/npm/ 并打印发布计划

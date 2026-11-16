@@ -1,0 +1,51 @@
+# PR 门禁：开 PR / 同步 PR / 直推 master → `task pr`。
+#
+# 为什么恢复这条流水线：2026-11 曾因 Actions 额度只留 release.yml，结果失败一律
+# 推迟到「合并之后」才暴露——#76 的 `go fix` modernize、#101 的 CRLF、#6 的编译失败
+# 都是合并后 master 才红。门禁跑的命令与本地 `task pr` 逐字相同，
+# PR 绿与本机绿可以互相对照（req:guides/quality-guidelines#ci-version-source）。
+#
+# 成本控制：单作业、无矩阵、只跑一次全套。npm 三平台安装冒烟（旧 ci.yml 的
+# npm-smoke）不在这里——它要 3 台 runner 全量交叉编译，额度紧张时先保住单作业门禁。
+#
+# fork PR 的 Actions 默认要维护者 approve 才运行（仓库 Settings → Actions →
+# Fork pull request workflows）。没 approve 就没有 checks，所以**本机的
+# `task pr` 仍然是建 PR 前的唯一必做项**，CI 只是第二道确认。
+#
+# **红叉不一定是代码问题。** 账户欠费或 spending limit 用完时，job 会在几秒内
+# 失败、steps 为空，annotation 写 "recent account payments have failed or your
+# spending limit needs to be increased"。这时的结论是「没跑」，不是「没过」：
+# 去 Billing & plans 处理，以本机 `task pr` 的结果为准，不要去改代码追这个红叉。
+name: ci
+
+on:
+  pull_request:
+  # 直推 master 也过门禁：分支纪律禁直推，但约定拦不住人，机制得看得见。
+  # 只圈 master——分支上每次 push 都触发一轮同一批步骤是白烧额度，
+  # 分支上的门禁由 pull_request 触发覆盖。
+  push:
+    branches: [master]
+
+# 同一 PR 的新 push 取消还在跑的上一个：不排队等一个已知过期的结果。
+# push 事件下 github.event.pull_request 为空，表达式退化成 refs/heads/master，
+# 与 PR 的 ci-<number> 组不会撞名。
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read # 只读代码，不给 GITHUB_TOKEN 任何写权限
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # 工具链的版本只钉在复合 action 里，本文件不重复写。
+      - uses: ./.github/actions/setup
+
+      # 与本地同一条命令：lint → Go 全量 → npm 单测 → 插件测试 → 本机构建。
+      # 命令清单只在 Taskfile 的 pr 任务里出现一次，改门禁范围只改那里。
+      - name: 门禁（task pr）
+        run: task pr

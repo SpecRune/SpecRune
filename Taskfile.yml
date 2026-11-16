@@ -97,6 +97,19 @@ tasks:
       - go test -run '^TestSpecCheckGate' -count=1 ./internal/specrune/
       - go test ./...
 
+  pr:
+    desc: 建 PR 前的完整预检（唯一对外入口）：lint → Go 全量 → npm 单测 → 插件测试 → 本机构建
+    # 顺序有意如此：静态检查最快失败、`go fix -diff` 命中时连编译都不必等；构建放最后，
+    # 它是唯一走 ldflags 注入与链接路径的一步（test 只编译包）。
+    # 命令清单只在这一处出现：.github/workflows/ci.yml、release.yml 与 release:check
+    # 都调本任务，复制清单正是 #76 漏跑 modernize 的成因。
+    cmds:
+      - task: lint
+      - task: test
+      - task: npm:test
+      - task: plugins:test
+      - task: build
+
   clean:
     desc: 删除仓库根 bin/ 构建产物
     dir: core
@@ -110,12 +123,10 @@ tasks:
   # 这里只消费人已经创建并推送的 tag：不执行 git tag / git push。
 
   release:check:
-    desc: 发布前门禁（与 release.yml 一致，不产生发布动作）
+    desc: 发布前门禁（= task pr，不产生发布动作）
     cmds:
-      - task: test
-      - node --test npm/stage.test.mjs npm/publish.test.mjs npm/cli/test/installer-core.test.mjs
-      - task: plugins:test
-      - task: lint
+      # 与 PR 门禁同一条链：发版前跑的命令不许比建 PR 时少，否则「PR 绿、发版红」。
+      - task: pr
 
   release:build:
     desc: 干净构建 6 平台产物并生成 bin/LICENSE 与 bin/checksums.txt（HEAD 必须在 tag 上）

@@ -1,0 +1,2 @@
+{"file":"Taskfile.yml","reason":"验收要确认 pr 任务只在一处定义、release:check 复用它"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"验收要确认 spec 与实现的门禁描述一致"}

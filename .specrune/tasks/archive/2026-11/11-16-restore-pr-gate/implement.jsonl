@@ -1,0 +1,4 @@
+{"file":"Taskfile.yml","reason":"门禁命令清单的唯一来源，pr 任务在此新增"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"CI 与提交前门禁的现行契约，改动后必须同步"}
+{"file":".specrune/spec/cli-contract.md","reason":"task-validate-not-done 块写着「PR 无自动门禁」，与本任务结论冲突"}
+{"file":".github/workflows/release.yml","reason":"门禁 step 与 golangci-lint 版本钉死的现址"}
