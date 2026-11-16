@@ -1232,7 +1232,16 @@ export function apply(ctx) {
             const before = new Set(listDirNames(parent));
             const r = await runGitLong(parent, "clone", url_);
             if (r.exitCode !== 0) {
-              return reply(res, 500, { exitCode: r.exitCode, out: r.out.slice(-4000), err: r.err.slice(-2000) });
+              // 失败必须带 ok:false + error：前端 chain 的判定是
+              // `r.ok === false || r.error`，而 api.post 不看 HTTP 状态码。
+              // 只回 { exitCode, out, err } 会被当成成功——clone 失败照样记
+              // 「✓ Clone 仓库」，落点保持 cloneDirOf() 的猜测值，init 可能
+              // 铺进已有目录（2026-11-16 评审阻断1）。
+              return reply(res, 500, {
+                ok: false,
+                error: `clone 失败（git 退出码 ${r.exitCode}）：${(r.err || r.out).trim().split("\n").slice(-3).join(" ")}`,
+                exitCode: r.exitCode, out: r.out.slice(-4000), err: r.err.slice(-2000),
+              });
             }
             // 真实落点必须来自事实，不能按 URL 尾段猜（仓库名可与 URL 尾段不同）。
             // ① 优先：readdir 差集里唯一的新增目录（clone 直接落在 parent 下时最准）。
@@ -1258,7 +1267,9 @@ export function apply(ctx) {
             if (!dir) {
               return reply(res, 500, {
                 ok: false,
-                error: "clone 完成但无法从磁盘判定落点目录，请手动选择项目目录",
+                // clone 进已存在的空目录时 parent 下不会有新增目录——落点判定
+                // 失败不代表 clone 没成功，文案要点明这一可能，别让用户重跑。
+                error: "clone 完成但无法从磁盘判定落点目录（目录可能已 clone），请手动选择项目目录",
                 exitCode: r.exitCode, out: r.out.slice(-4000), err: r.err.slice(-2000),
               });
             }

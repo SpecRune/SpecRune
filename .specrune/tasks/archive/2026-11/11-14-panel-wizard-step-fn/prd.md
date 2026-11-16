@@ -32,10 +32,10 @@
 
 ## 验收标准
 
-- [x] Clone URL tab 点「Clone 并初始化」不再抛 `step.fn is not a function`；正常 URL 能依次跑完 clone → init → 登记，并落到真实 clone 出来的目录。 — 证据：clone 调用点改单对象 `steps({Clone 仓库}, [初始化, reg()])`（client.js）；`buildSteps` 对数组 throw；真 git E2E（clone 到 my-alias-dir → rev-parse 得真实根）见 review Round 1/2。
+- [x] Clone URL tab 点「Clone 并初始化」不再抛 `step.fn is not a function`；正常 URL 能依次跑完 clone → init → 登记，并落到真实 clone 出来的目录。 — 证据：clone 调用点改单对象 `steps({Clone 仓库}, [初始化, reg()])`（client.js）；`buildSteps` 对数组 throw；真 git E2E（clone 到 my-alias-dir → rev-parse 得真实根）见会话记录/本地实测（review Round 1/2 无 E2E 记录）。
 - [x] 新建项目 tab 点「创建并初始化」同样不崩，create → init → 登记 全链通过。 — 证据：create 调用点改单对象 `steps({创建项目目录}, [初始化, reg()])`（client.js）；create 路由返回 `{ok:true, dir}`（index.js）。
 - [x] 步骤落点契约只剩一种（`chain` 与步骤定义两侧一致），`nextDir` 要么被真正消费、要么删除；仓库内 `grep nextDir` 不再有「写了没人读」的残留。 — 证据：`nextDir` 已删，`advanceDir` 统一推进；`grep -rn nextDir plugins/dsh/panel/lib` 无命中（exit 1）。
-- [x] clone 落点取自实际磁盘结果（路由返回 dir 或前端校验），URL 尾段与仓库名不一致时不会 init 到错目录；不可判定时给出可读错误。 — 证据：clone 路由 readdir 前后差集 + `git rev-parse --show-toplevel`；多/零新增 → 500 可读错误（index.js）；review Round 1 真 git E2E（别名目录落点正确）。
+- [x] clone 落点取自实际磁盘结果（路由返回 dir 或前端校验），URL 尾段与仓库名不一致时不会 init 到错目录；不可判定时给出可读错误。 — 证据：clone 路由 readdir 前后差集 + `git rev-parse --show-toplevel`；多/零新增 → 500 可读错误（index.js）；真 git E2E（别名目录落点正确）见会话记录/本地实测（review Round 1 无 E2E 记录）。
 - [x] 新增测试覆盖 `steps`/`chain` 的装配与落点传递（含数组误传场景），且在改坏 `steps` 调用形态时会失败。 — 证据：`plugins/dsh/test/wizard-chain.test.mjs` 12 条全绿；Round 1 变异测试（改回数组形态 → 源码守卫转红）。
 - [x] local tab 的「初始化并加入」「加入清单」「导入并加入」行为不变（有测试或手工核对记录）。 — 证据：diff 未触碰 local 三按钮，`steps(localInit(), [reg()])` 单对象形态保留；`npm --prefix plugins/dsh test` 180 全绿。
 
