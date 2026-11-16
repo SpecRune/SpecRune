@@ -1,8 +1,11 @@
 {
   "__version": 2,
   "hashes": {
+    ".agents/skills/specrune-board/assets/specrune-board.html": "75441b326f02679e14864f72d4d352324f5f8567a2c3a3502747f873a81c0216",
+    ".agents/skills/specrune-review/SKILL.md": "d395bdf069b00f4fab007436a1ee8a3ad150e356ec0d13723172768cf06f1f56",
+    ".agents/skills/specrune-update-spec/references/go.md": "248e0f97b2ae55f01d46f42cf05cb30a4ccdff74d9c512556e564895f5fd73ae",
     ".specrune/.gitignore": "10d86f9f2d96cb9a1ae88814d700de8b3c88a554541bbfcdfae2aed6bc997daf",
-    ".specrune/config.yaml": "a7eb6e41e1df0fc4192520218f3549ada88a0819cc209ad70a7d52b5146f2afd",
+    ".specrune/config.yaml": "1cbe19fa2bea94c43d82ac5446f09baf6448225fb8c14ad7bdc1477f0fd7a5e8",
     ".specrune/workflow.md": "4683c3a5d6b6dda8f60d984099c2a681d7cac0772f698cd5f81c4064043b344c"
   }
 }
