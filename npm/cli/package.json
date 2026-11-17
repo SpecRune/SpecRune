@@ -15,12 +15,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jsfaint/SpecRune.git",
+    "url": "git+https://github.com/SpecRune/SpecRune.git",
     "directory": "npm/cli"
   },
-  "homepage": "https://github.com/jsfaint/SpecRune#readme",
+  "homepage": "https://github.com/SpecRune/SpecRune#readme",
   "bugs": {
-    "url": "https://github.com/jsfaint/SpecRune/issues"
+    "url": "https://github.com/SpecRune/SpecRune/issues"
   },
   "license": "MIT",
   "private": true,

@@ -35,13 +35,13 @@ specrune version
 
 ### 方式二：独立二进制（GitHub Releases）
 
-从 [Releases](https://github.com/jsfaint/SpecRune/releases) 下载对应平台的单文件二进制（windows / linux / darwin × amd64 / arm64，附 `checksums.txt`）。产物名带版本号，格式为 `specrune_<版本>_<os>_<arch>`：
+从 [Releases](https://github.com/SpecRune/SpecRune/releases) 下载对应平台的单文件二进制（windows / linux / darwin × amd64 / arm64，附 `checksums.txt`）。产物名带版本号，格式为 `specrune_<版本>_<os>_<arch>`：
 
 ```bash
 # Linux amd64 示例（版本号换成要下的那个）
 VERSION=v0.9.0
-curl -fsSLO https://github.com/jsfaint/SpecRune/releases/download/${VERSION}/specrune_${VERSION}_linux_amd64
-curl -fsSLO https://github.com/jsfaint/SpecRune/releases/download/${VERSION}/checksums.txt
+curl -fsSLO https://github.com/SpecRune/SpecRune/releases/download/${VERSION}/specrune_${VERSION}_linux_amd64
+curl -fsSLO https://github.com/SpecRune/SpecRune/releases/download/${VERSION}/checksums.txt
 sha256sum -c --ignore-missing checksums.txt   # 可选：核对产物完整性
 chmod +x specrune_${VERSION}_linux_amd64 && mv specrune_${VERSION}_linux_amd64 /usr/local/bin/specrune
 ```

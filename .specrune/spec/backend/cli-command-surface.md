@@ -224,7 +224,7 @@
 
 | 项 | 值 |
 |---|---|
-| 端点 | `https://api.github.com/repos/jsfaint/SpecRune/releases/latest` |
+| 端点 | `https://api.github.com/repos/SpecRune/SpecRune/releases/latest` |
 | `http.Client.Timeout` | **120s**，**无 context、无取消** |
 | 令牌 | `GITHUB_TOKEN` → `GH_TOKEN` |
 | 临时文件 | 落 exe **同目录** |
