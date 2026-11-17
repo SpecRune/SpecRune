@@ -45,17 +45,27 @@
 
 ## Acceptance Criteria
 
-- [ ] `node --test plugins/dsh/test/install.test.mjs` 在本机 Windows 输出 `# fail 0`，
+- [x] `node --test plugins/dsh/test/install.test.mjs` 在本机 Windows 输出 `# fail 0`，
       且 `# tests` ≥ 54（不允许靠减少用例达标）。
-- [ ] `task pr` 在本机走通到 `build` 并退出 0（lint / go test / npm:test / plugins:test 全过）。
-- [ ] 建链失败用例在 Windows 与 POSIX 上都真的走到告警分支：断言输出含
+      实测 `tests 54 / pass 54 / fail 0 / skipped 0`，用例数未减少。
+- [x] `task pr` 在本机走通到 `build` 并退出 0（lint / go test / npm:test / plugins:test 全过）。
+      实测 `EXIT=0`，走到 `[build] go build ... -o ../bin/specrune.exe`。
+- [x] 建链失败用例在 Windows 与 POSIX 上都真的走到告警分支：断言输出含
       「建发现链接失败」与目标路径、安装退出码仍为 0。
-- [ ] 发现链接用例在 POSIX 仍断言 readlink 为 `../specrune/skills/<name>`；在 Windows
+      注入用「`<home>/skills` 占成普通文件 → `mkdirSync` 抛 EEXIST」，与权限无关，两平台同一条
+      路径；Windows 侧实跑通过，变异为撤掉注入后该用例翻红。POSIX 侧只做了代码路径核对——本机
+      无 WSL（Hyper-V/内核不可用）也无 docker，无法实跑。
+- [x] 发现链接用例在 POSIX 仍断言 readlink 为 `../specrune/skills/<name>`；在 Windows
       断言链接可解析到中立目录且 `lstat` 认作链接。
-- [ ] `normalizeLinkPath` 用例断言行为（大小写/分隔符不敏感）而不是字面量大小写。
-- [ ] 假 pnpm 的 remove 分支在 Windows 上真的删掉 `node_modules` 里的两条链接
+      `install.test.mjs:1361-1383`：共同契约走 `linkTarget`，win32 追加「readlink 为绝对路径」，
+      其余平台追加相对写法断言。
+- [x] `normalizeLinkPath` 用例断言行为（大小写/分隔符不敏感）而不是字面量大小写。
+      `install.test.mjs:1499-1530`：两种分隔符写法归一相等；win32 加大小写相等，POSIX 加大小写
+      不相等（避免把两个不同目录混成一个）。
+- [x] 假 pnpm 的 remove 分支在 Windows 上真的删掉 `node_modules` 里的两条链接
       （用例 533 的断言是这一点的观测点）。
-- [ ] 新增/修改的注释说清「为什么这样写才能跨平台」，不留「Windows 就这样」的空话。
+      `%~1`→`%1` 变异后该用例翻红（`node_modules 里的宿主链接应移除`）。
+- [x] 新增/修改的注释说清「为什么这样写才能跨平台」，不留「Windows 就这样」的空话。
 
 ## Out of Scope
 
