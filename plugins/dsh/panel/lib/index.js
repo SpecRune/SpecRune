@@ -656,6 +656,24 @@ export function apply(ctx) {
       const exe = await subprocess.resolveExecutable("git");
       return runExe(cwd, exe, args);
     };
+    // runGitLong 用于网络型长命令（clone/fetch/push）：默认 15s 查询超时会把
+    // 大仓库/慢网络 clone 掐断（症状：命令超时(15s)，已终止），这里放宽到 300s。
+    const GIT_NET_TIMEOUT_MS = 300_000;
+    const runGitLong = async (cwd, ...args) => {
+      const exe = await subprocess.resolveExecutable("git");
+      return runExe(cwd, exe, args, GIT_NET_TIMEOUT_MS);
+    };
+    // listDirNames(dir)：列 dir 下的子目录名（只读、纯查询）。clone 路由用它做
+    // 前后差集判定真实落点；列不出（目录不存在/无权限）按空集处理。
+    const listDirNames = (dir) => {
+      try {
+        return readdirSync(dir, { withFileTypes: true })
+          .filter((e) => e.isDirectory() || e.isSymbolicLink())
+          .map((e) => e.name);
+      } catch {
+        return [];
+      }
+    };
     // runJson 跑 CLI 并把 stdout 解析为 JSON；非零退出或坏 JSON 都归一成错误对象。
     const runJson = async (repo, args) => {
       const r = await run(repo, args);
@@ -1209,10 +1227,53 @@ export function apply(ctx) {
             // url 是 git clone 的位置参数：`-` 开头会被 git 当成选项（参数注入）。
             if (url_.startsWith("-")) return reply(res, 400, { error: "url 不能以 - 开头" });
             const parent = resolve(rawParent);
-            const r = await runGit(parent, "clone", url_);
-            return reply(res, r.exitCode === 0 ? 200 : 500, {
-              exitCode: r.exitCode, out: r.out.slice(-4000), err: r.err.slice(-2000),
-            });
+            // clone 前后对 parent 做一次 readdir 差集，作为「真实落点」的兜底：
+            // clone 成功但 rev-parse 不可用（bare/特殊情况）时，用新增目录名判定。
+            const before = new Set(listDirNames(parent));
+            const r = await runGitLong(parent, "clone", url_);
+            if (r.exitCode !== 0) {
+              // 失败必须带 ok:false + error：前端 chain 的判定是
+              // `r.ok === false || r.error`，而 api.post 不看 HTTP 状态码。
+              // 只回 { exitCode, out, err } 会被当成成功——clone 失败照样记
+              // 「✓ Clone 仓库」，落点保持 cloneDirOf() 的猜测值，init 可能
+              // 铺进已有目录（2026-11-16 评审阻断1）。
+              return reply(res, 500, {
+                ok: false,
+                error: `clone 失败（git 退出码 ${r.exitCode}）：${(r.err || r.out).trim().split("\n").slice(-3).join(" ")}`,
+                exitCode: r.exitCode, out: r.out.slice(-4000), err: r.err.slice(-2000),
+              });
+            }
+            // 真实落点必须来自事实，不能按 URL 尾段猜（仓库名可与 URL 尾段不同）。
+            // ① 优先：readdir 差集里唯一的新增目录（clone 直接落在 parent 下时最准）。
+            const added = listDirNames(parent).filter((n) => !before.has(n));
+            // ② 兜底：对新增目录跑 `git rev-parse --show-toplevel` 拿到 worktree 根
+            //    （clone 落在已有子目录 / 仓库根不等于目录名时修正）。
+            let dir;
+            if (added.length === 1) {
+              dir = resolve(parent, added[0]);
+            } else if (added.length > 1) {
+              // 多个新增无法确定唯一落点——宁可报错也不 init 到错目录。
+              return reply(res, 500, {
+                ok: false,
+                error: `clone 完成但无法确定落点（parent 下新增多个目录：${added.join(", ")}），请手动选择项目目录`,
+                exitCode: r.exitCode, out: r.out.slice(-4000), err: r.err.slice(-2000),
+              });
+            }
+            if (dir) {
+              const rp = await runGit(dir, "rev-parse", "--show-toplevel");
+              const top = (rp.exitCode === 0 ? rp.out : "").trim().split("\n")[0];
+              if (top) dir = resolve(top);
+            }
+            if (!dir) {
+              return reply(res, 500, {
+                ok: false,
+                // clone 进已存在的空目录时 parent 下不会有新增目录——落点判定
+                // 失败不代表 clone 没成功，文案要点明这一可能，别让用户重跑。
+                error: "clone 完成但无法从磁盘判定落点目录（目录可能已 clone），请手动选择项目目录",
+                exitCode: r.exitCode, out: r.out.slice(-4000), err: r.err.slice(-2000),
+              });
+            }
+            return reply(res, 200, { ok: true, dir, exitCode: r.exitCode, out: r.out.slice(-4000), err: r.err.slice(-2000) });
           }
           if (route === "POST /specrune/project/create") {
             const rawParent = (url.searchParams.get("parent") || "").trim();

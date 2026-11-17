@@ -2010,6 +2010,33 @@ body[data-ds-dark-theme] .sp-cards{
                 h("span", { className: "sp-rtitle" }, name)))))));
     }
 
+    // ── 向导装配纯函数（可测单元，无 DOM 依赖）──
+    // 从 AddProjectWizard 的闭包里抽出，测试用 test/wizard-chain.test.mjs 直接
+    // 从本文件按标记区间提取求值（client.js 是浏览器 bundle，无法被 ESM 直接
+    // import；见 PRD/design 的 R4）。故这两个函数只依赖入参、不碰闭包。
+    // #region wizard-chain-pure
+    // buildSteps(init, hostSteps, extra)：拼步骤数组。首参必须是**单个步骤
+    // 对象**；传数组是历史 bug（clone/create 传了数组，展开后首元素是数组，
+    // chain 里 `step.fn` 报 "step.fn is not a function"）。这里显式 throw，
+    // 不再静默展平——把误用暴露在开发期。
+    function buildSteps(init, hostSteps, extra) {
+      if (Array.isArray(init)) {
+        throw new Error("steps() 首参必须是单个步骤对象，不能是数组");
+      }
+      return [init, ...(hostSteps || []), ...(extra || [])].filter(Boolean);
+    }
+    // advanceDir(step, r, d)：算下一步落点。优先级：步骤自报的 step.dir()
+    // （如 create 的 join(parent,name)、clone 的真实落点）> 路由返回的 r.dir
+    // （如 clone 路由 rev-parse 出来的真实目录）> 保持上一步的 d。任一函数/字段
+    // 返回空串视为「未给出」，回退下一优先级。
+    function advanceDir(step, r, d) {
+      let next;
+      if (step && typeof step.dir === "function") next = step.dir();
+      if (typeof next !== "string" || !next) next = r && typeof r.dir === "string" && r.dir ? r.dir : undefined;
+      return typeof next === "string" && next ? next : d;
+    }
+    // #endregion wizard-chain-pure
+
     // ── 添加项目向导（官方 Modal：本地 / Clone / 新建；Trellis 自动转导入）──
     function AddProjectWizard({ onClose, onDone, initialDir }) {
       const [mode, setMode] = useState("local");
@@ -2049,7 +2076,8 @@ body[data-ds-dark-theme] .sp-cards{
               throw new Error(`${step.name}失败：${r.error || r.stderr || r.err || "未知错误"}`);
             }
             setLog((cur) => `${cur}${cur ? "\n" : ""}${step.aux ? "· " : "✓ "}${step.name}`);
-            if (typeof r.dir === "string" && r.dir) d = r.dir;
+            // 落点推进统一走 advanceDir：step.dir() > r.dir > 保持 d。
+            d = advanceDir(step, r, d);
             // init 路由已把 CLI 的 JSON 解析成结构化字段：优先展示人话摘要，
             // 别把 out 里的 JSON 原文尾巴塞给用户（11-05 实录：日志里出现
             // "Updated": null 之类的碎片）。其他响应维持 out 尾部兜底。
@@ -2147,7 +2175,10 @@ body[data-ds-dark-theme] .sp-cards{
       const hostSteps = () => PLATFORMS
         .filter((p) => !p.fixed && platforms.includes(p.key))
         .map((p) => hostStep(p.key, p.label));
-      const steps = (init, extra = []) => [init, ...hostSteps(), ...extra].filter(Boolean);
+      // 步骤数组装配（纯函数，见 buildSteps）：首参必须是单个步骤对象。
+      // 2026-11-14：clone/create 两处曾传数组，展开后首元素是数组，
+      // chain 里 `step.fn` 抛 "step.fn is not a function"，两 tab 点执行必崩。
+      const steps = (init, extra = []) => buildSteps(init, hostSteps(), extra);
       const cloneDirOf = () => join(parent, (cloneUrl.replace(/\/$/, "").split("/").pop() || "repo").replace(/\.git$/, ""));
 
       const field = (label, value, setter, placeholder, opts) =>
@@ -2203,16 +2234,20 @@ body[data-ds-dark-theme] .sp-cards{
       }
       if (!busy && mode === "clone")
         primary = h(Button, { variant: "primary", size: "sm", className: "sp-keep", disabled: !cloneUrl || !parent,
-          onClick: () => chain(steps([
-            { name: "Clone 仓库", fn: () => api.cloneProject(cloneUrl, parent), nextDir: () => cloneDirOf() },
-            { name: "初始化 SpecRune", fn: (d) => api.initProject(d, developer, platforms.join(",")) },
-          ], [reg()])) }, "Clone 并初始化");
+          onClick: () => chain(steps(
+            { name: "Clone 仓库", fn: () => api.cloneProject(cloneUrl, parent) },
+            [
+              { name: "初始化 SpecRune", fn: (d) => api.initProject(d, developer, platforms.join(",")) },
+              reg(),
+            ])) }, "Clone 并初始化");
       if (!busy && mode === "create")
         primary = h(Button, { variant: "primary", size: "sm", className: "sp-keep", disabled: !parent || !projName,
-          onClick: () => chain(steps([
+          onClick: () => chain(steps(
             { name: "创建项目目录", fn: () => api.createProject(parent, projName, origin) },
-            { name: "初始化 SpecRune", fn: (d) => api.initProject(d, developer, platforms.join(",")) },
-          ], [reg()])) }, "创建并初始化");
+            [
+              { name: "初始化 SpecRune", fn: (d) => api.initProject(d, developer, platforms.join(",")) },
+              reg(),
+            ])) }, "创建并初始化");
 
 
       return h(Modal, {

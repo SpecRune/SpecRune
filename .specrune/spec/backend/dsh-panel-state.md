@@ -66,3 +66,79 @@ scrollTop）、`scrollIntoView` 三者事件同貌。因此：
 排查纪律：**同一个 bug 第二次修不死时，停止第三个假设，先上插桩**
 （请求级日志 / 写入标记）拿证据。本次破案靠的就是 GET/POST 逐请求日志，
 两轮无效假设的成本远高于插桩的十行代码。
+
+## 向导步骤链：装配形状与落点契约 {#wizard-chain}
+
+「添加项目」向导（`plugins/dsh/panel/lib/client.js` 的 `AddProjectWizard`）用
+`steps(...)` 拼步骤数组、`chain(...)` 顺序执行。两处契约曾不一致，导致 clone /
+新建项目两个 tab 点执行必崩（`step.fn is not a function`）：
+
+- **`steps()` 首参必须是单个步骤对象**，不是数组。签名是
+  `steps(init, extra)`——`init` 单个对象 + 勾选平台产生的 `hostSteps()` + `extra`。
+  历史 bug：clone/create 两处传成 `steps([{...},{...}], [reg()])`，展开后首元素是
+  数组，`chain` 里 `step.fn(d)` 抛错。装配逻辑抽成纯函数 `buildSteps(init,
+  hostSteps, extra)`，首参 `Array.isArray(init)` 时**显式 throw，不静默展平**
+  （静默展平会把误用藏起来，下次换成别的错形状还会崩）。local tab 一直是单对象
+  形态 `steps(localInit(), [reg()])`，所以只有 clone/create 坏——不是全局回归。
+- **落点推进优先级固定为 `step.dir() > r.dir > 保持上一步 d`**，由纯函数
+  `advanceDir(step, r, d)` 统一实现（空串视为「未给出」回退下一优先级）。不要
+  只读 `r.dir`：步骤自报的 `dir()`（如 create 的 `join(parent,name)`）优先于
+  路由返回的 `r.dir`。
+- **clone 落点必须来自磁盘事实，不按 URL 尾段猜**：clone 路由对 parent 做前后
+  `readdir` 差集，唯一新增目录再跑 `git rev-parse --show-toplevel` 修正 worktree
+  根；新增多个或零个可判定时返回 500 错误让用户手动选，绝不静默 init 到错目录。
+  create 路由直接返回 `{ok:true, dir}`，与 clone 同形状。
+
+测试形态沿用 req:backend/dsh-panel-state#real-assembly-tests「真装配优先」：`plugins/dsh/test/wizard-chain.test.mjs` 从
+`client.js` 的 `#region wizard-chain-pure` 区间提取真实纯函数求值（client.js 是
+浏览器 bundle，无法 ESM import），并配源码守卫防「数组误传 / nextDir 死契约」回退。
+
+## 面板修复必须部署到运行时副本才生效 {#panel-deploy-to-runtime}
+
+**改了 `plugins/dsh/panel/` 的源不等于 DSH 会跑新代码。** DSH 面板是 client 插件，
+运行时从**中立目录** `~/.dsh/specrune/panel/lib/`（`<DSH_HOME>/specrune/`）加载
+`<DSH_HOME>/specrune/panel/lib/client.js` 与 `<DSH_HOME>/specrune/panel/lib/index.js`，
+那是安装器写的**副本**，不是本仓库软链。只改仓库、
+不重装，重启 DSH 加载的仍是旧副本——症状是「测试全绿、代码明明改了，真实 GUI 行为
+不变」（2026-11-14 clone/create 崩溃就这样白等了一次重启）。
+
+部署链路（三条独立副本，别漏中间层）：
+
+| 层 | 路径 | 是什么 |
+|---|---|---|
+| 开发源 | `plugins/dsh/panel/lib/` | 本仓库，改这里 |
+| 全局 npm 包 | `$(npm root -g)/specrune-dsh-host/panel/lib/` | `specrune-dsh install` 的**输入源**；本机是独立 npm 安装，非仓库软链 |
+| 运行时副本 | `~/.dsh/specrune/panel/lib/` | **DSH 实际加载**，安装器的输出 |
+
+**正确部署顺序**：把修复后的 `client.js` / `index.js` 同步进**全局包**
+（`$(npm root -g)/specrune-dsh-host/panel/lib/`）→ 跑 `specrune-dsh install --force`
+（它会读全局包、写中立目录并更新 `<DSH_HOME>/specrune/specrune-install.json` 的哈希、重建 profile 链接）
+→ 重启 DSH。改完用 `diff` 确认运行时副本与修复源逐字节一致再收工。
+
+**注意不要手工 cp 到中立目录**：那会绕过 manifest——默认 `install` 会跳过它
+（`--force` 才覆盖并留 `.bak`），且 manifest 条目会丢失（`status` 报「已修改」）。本节的手工同步是 cp 到**全局包源**（安装器的输入），再由安装器写中立目录——manifest 正常
+更新。本机全局包是 npm 独立安装（非仓库软链），所以必须先手工把源同步进包，否则
+`specrune-dsh install` 只是把包里的旧代码重装一遍。
+
+**断链点在哪（根因，2026-11-14 break-loop）**：三层链里，安装器只保证「全局包 →
+运行时副本」一段（`plugins/dsh/test/install.test.mjs` 断言中立文件与包源逐字节一致），
+而「开发源 → 全局包」这一段是**手工同步、无任何保护**。所以最容易漏的恰是这一段：
+改了仓库源、测试（跑的是仓库源）全绿、评审也在源码层 green，但草稿从未进全局包 →
+安装器把旧代码重装一遍 → 重启 DSH 仍是坏的。**这不是「忘了跑命令」，是链路本身缺一道
+闸**。应补的闸（本分支尚未加）：一个部署漂移守卫测试——在本机存在运行时副本时比对
+上表三层，漂移即红并打印部署命令，把「改了忘部署」提前到测试期暴露。开发者侧自查：改完手工
+`diff` 一次开发源与运行时副本，逐字节一致才算收工。
+
+## 面板 git 长命令要显式放宽超时 {#panel-git-timeout}
+
+`index.js` 的子进程统一走 `runExe`，默认超时 `SPAWN_TIMEOUT_MS`（15s）——对
+`status` / `rev-parse` / `worktree` 这类秒回查询足够，但**网络型长命令会被 15s
+掐断**（当前如 `clone`；将来若加 `fetch` / `push` 同理），clone 大仓库或慢网络时
+报「命令超时(15s)，已终止」（2026-11-14 修完装配 bug 后暴露的第二层问题）。
+
+契约：网络型 git 命令（当前仅 clone；将来引入的 fetch / push 同样）必须走 `runGitLong`（`runExe(..., GIT_NET_TIMEOUT_MS)`，
+**300s**，与同文件 npm 安装用 300_000 同量级），不要复用默认超时的 `runGit`。
+当前 `POST /specrune/project/clone` 路由的 `git clone` 已走 `runGitLong`；其余快速
+查询仍用 `runGit`。300s 也救不了的是**交互式凭证等待**（私有仓库要认证会一直等
+stdin）——那需要另加 `GIT_TERMINAL_PROMPT=0` 之类让它快速失败并明示「需要认证」，
+不是调大超时能解决的。
