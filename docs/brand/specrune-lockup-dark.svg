@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" width="1200" height="400" role="img" aria-label="SpecRune">
+  <title>SpecRune</title>
+  <g transform="translate(40,60) scale(0.55)">
+    <g fill="#F3ECDD">
+      <path d="M144 158 H292 L306 173 L292 188 H144 Z"/>
+      <path d="M144 226 H268 L282 241 L268 256 H144 Z"/>
+      <path d="M144 294 H244 L258 309 L244 324 H144 Z"/>
+    </g>
+    <path d="M256 309 L324 382 L400 266" fill="none" stroke="#56C596" stroke-width="36" stroke-linecap="butt" stroke-linejoin="miter"/>
+  </g>
+  <text x="370" y="200" dominant-baseline="middle" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="138" font-weight="700" letter-spacing="-4" fill="#F3ECDD">Spec<tspan fill="#6BA1FF">Rune</tspan></text>
+</svg>
