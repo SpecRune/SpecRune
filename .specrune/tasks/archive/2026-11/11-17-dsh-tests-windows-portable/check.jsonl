@@ -1,0 +1,1 @@
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"验收要按这份约定核对：跨平台用例不得依赖 POSIX-only 手段，失败信息要能定位"}

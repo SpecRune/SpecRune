@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"测试夹具的可移植性约定：跨平台用例不能依赖 POSIX-only 手段（/bin/sh 脚本、无权限建符号链接），这些规则直接决定假 pnpm 与建链辅助的写法"}
+{"file":".specrune/spec/backend/agent-plugin-contract.md","reason":"DSH 插件安装器的契约：发现链接、junction 回退、卸载摘链的语义，测试必须锁住的行为面"}

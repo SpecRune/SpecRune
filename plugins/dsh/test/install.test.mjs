@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, relative, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -108,7 +108,7 @@ function makeFakePnpm(binDir) {
       file,
       "@echo off\r\n" +
         'echo %*>>"%SPECRUNE_FAKE_PNPM_LOG%"\r\n' +
-        'if /I "%1"=="remove" (\r\n' +
+        'if /I "%~1"=="remove" (\r\n' +
         '  rmdir /s /q "node_modules\\specrune-dsh-host" 2>nul\r\n' +
         '  rmdir /s /q "node_modules\\specrune-panel" 2>nul\r\n' +
         ")\r\n" +
@@ -271,6 +271,26 @@ function pathExists(path) {
   } catch {
     return false;
   }
+}
+
+// makeDirLink 造一条指向目录的链接。Windows 普通账户建符号链接会 EPERM，而
+// junction 不需要特权；两者在这里只是「等价链接」，用例不该为了造夹具去要权限。
+// junction 的目标必须是绝对路径，所以相对写法要先按**落点所在目录**解析：这样
+// 目标与 POSIX 上相对链接的语义完全一致，用例才能两边共用同一份断言。
+function makeDirLink(target, dest) {
+  if (process.platform !== "win32") {
+    symlinkSync(target, dest);
+    return dest;
+  }
+  const absolute = isAbsolute(target) ? target : resolve(dirname(dest), target);
+  symlinkSync(absolute, dest, "junction");
+  return dest;
+}
+
+// linkTarget 把链接还原成绝对目标。Windows 上 junction 的 readlink 本来就是绝对
+// 路径，POSIX 上则是相对写法——统一 resolve 一次，断言才能只关心「指向哪里」。
+function linkTarget(dest) {
+  return resolve(dirname(dest), readlinkSync(dest));
 }
 
 const NEUTRAL_RELS = [
@@ -546,9 +566,8 @@ test("uninstall 取消组合包登记、擦块、摘链接并清中立目录", (
   mkdirSync(nm, { recursive: true });
   const hostLink = join(nm, "specrune-dsh-host");
   const panelLink = join(nm, "specrune-panel");
-  const linkType = process.platform === "win32" ? "junction" : "dir";
-  symlinkSync(join(s.home, "specrune"), hostLink, linkType);
-  symlinkSync(join(s.home, "specrune", "panel"), panelLink, linkType);
+  makeDirLink(join(s.home, "specrune"), hostLink);
+  makeDirLink(join(s.home, "specrune", "panel"), panelLink);
 
   // 旧装配残留的受管块 + 用户自己的条目：一起摘干净，块外内容逐字保留。
   const patch = patchPath(s.home, "work");
@@ -958,16 +977,8 @@ test("status 区分 linked / broken / market", () => {
   const hostLink = join(nm, "specrune-dsh-host");
   const panelLink = join(nm, "specrune-panel");
   mkdirSync(nm, { recursive: true });
-  symlinkSync(
-    join(s.home, "specrune"),
-    hostLink,
-    process.platform === "win32" ? "junction" : "dir",
-  );
-  symlinkSync(
-    join(s.home, "specrune", "panel"),
-    panelLink,
-    process.platform === "win32" ? "junction" : "dir",
-  );
+  makeDirLink(join(s.home, "specrune"), hostLink);
+  makeDirLink(join(s.home, "specrune", "panel"), panelLink);
   const statusJson = () =>
     JSON.parse(run(["status", "--json", "--home", s.home, "--profile", "work"], opts).stdout);
 
@@ -1337,7 +1348,7 @@ test("旧版 specrune 缺 installer-core 时提示升级，而不是抛裸模块
 // 插件自带的技能完全不可达：它没有斜杠命令兜底，模型也看不到 description。
 // ---------------------------------------------------------------------------
 
-/** 本安装器为插件技能建的发现链接应指向中立目录（相对路径，跨机器可搬）。 */
+/** 本安装器为插件技能建的发现链接应指向中立目录。 */
 const pluginSkillLink = (home, name = "specrune-goal") => join(home, "skills", name);
 
 test("install 为插件技能建发现链接，指向中立目录", () => {
@@ -1350,12 +1361,24 @@ test("install 为插件技能建发现链接，指向中立目录", () => {
   assert.equal(res.status, 0, res.stderr);
 
   const link = pluginSkillLink(s.home);
-  assert.ok(lstatSync(link).isSymbolicLink(), "应为符号链接而不是副本");
+  assert.ok(lstatSync(link).isSymbolicLink(), "应为链接而不是副本");
+  // 跨平台的共同契约是「指到哪里」。写法本身随平台变：POSIX 建的是相对符号链接
+  // （真源可随中立目录整体搬迁），Windows 上普通账户只能建 junction，而 junction
+  // 的目标必须是绝对路径——所以 readlink 的字面量不能当契约。
   assert.equal(
-    readlinkSync(link),
-    "../specrune/skills/specrune-goal",
-    "相对链接指向中立目录：真源仍在中立目录",
+    linkTarget(link),
+    join(s.home, "specrune", "skills", "specrune-goal"),
+    "链接应指到中立目录",
   );
+  if (process.platform === "win32") {
+    assert.ok(isAbsolute(readlinkSync(link)), "junction 的目标必须是绝对路径");
+  } else {
+    assert.equal(
+      readlinkSync(link),
+      "../specrune/skills/specrune-goal",
+      "POSIX 用相对写法：真源仍在中立目录",
+    );
+  }
   assert.ok(existsSync(join(link, "SKILL.md")), "通过链接应能读到正文");
 });
 
@@ -1403,10 +1426,10 @@ test("用户自己的同名条目不被覆盖：真目录与外来链接都保�
   rmSync(link, { recursive: true, force: true });
   const elsewhere = join(s.root, "elsewhere");
   mkdirSync(elsewhere, { recursive: true });
-  symlinkSync(elsewhere, link);
+  makeDirLink(elsewhere, link);
   const res2 = install(s.home, "work", opts);
   assert.equal(res2.status, 0, res2.stderr);
-  assert.equal(readlinkSync(link), elsewhere, "外来链接应保留原目标");
+  assert.equal(linkTarget(link), elsewhere, "外来链接应保留原目标");
 });
 
 test("uninstall 摘掉发现链接，不留悬空链接", () => {
@@ -1448,7 +1471,12 @@ test("绝对目标的链接（Windows junction 形态）认作本安装器的链
   const link = pluginSkillLink(s.home);
   const source = join(s.home, "specrune", "skills", "specrune-goal");
   rmSync(link, { force: true });
-  symlinkSync(source, link);
+  makeDirLink(source, link);
+  // 用绝对目标重建：Windows 上 junction 只接受绝对目标，POSIX 上绝对目标同形，
+  // 同一个夹具两个平台都能表达「目标写成绝对路径」这一形态。
+  const absoluteLink = lstatSync(link).isSymbolicLink();
+  assert.ok(absoluteLink, "夹具应为链接");
+  assert.ok(isAbsolute(readlinkSync(link)), "夹具目标必须是绝对路径");
 
   const again = install(s.home, "work", opts);
   assert.equal(again.status, 0, again.stderr);
@@ -1456,7 +1484,7 @@ test("绝对目标的链接（Windows junction 形态）认作本安装器的链
     !(again.stdout + again.stderr).includes("不是本安装器的链接"),
     "绝对目标应认作本安装器的链接",
   );
-  assert.equal(readlinkSync(link), source, "重装不该改写已有链接");
+  assert.equal(linkTarget(link), source, "重装不该改写已有链接");
 
   const res = run(["uninstall", "--home", s.home, "--profile", "work"], opts);
   assert.equal(res.status, 0, res.stderr);
@@ -1469,12 +1497,37 @@ test("绝对目标的链接（Windows junction 形态）认作本安装器的链
   assert.equal(still, false, "卸载应摘掉绝对目标的链接");
 });
 
-test("链接判定忽略分隔符差异（Windows 的 relative/junction 给反斜杠）", () => {
+test("链接判定忽略分隔符与大小写差异（平台的路径归一语义）", () => {
   // win32 的 relative() 产出 `..\specrune\skills`，junction 的 readlink 给绝对
   // 路径。判定若拿相对字符串直比会恒不相等——卸载漏摘、重装误报都从这来。
-  assert.equal(normalizeLinkPath("..\\specrune\\skills"), "../specrune/skills");
-  assert.equal(normalizeLinkPath("C:\\u\\.dsh\\specrune\\skills"), "C:/u/.dsh/specrune/skills");
-  assert.equal(normalizeLinkPath("../specrune/skills"), "../specrune/skills");
+  // 这里断言归一的不变量而非字面量：函数在 win32 上还会整串小写，写死输出
+  // 必然只有一个平台过得去。
+  assert.equal(
+    normalizeLinkPath("..\\specrune\\skills"),
+    normalizeLinkPath("../specrune/skills"),
+    "两种分隔符写法应归一到同一个结果",
+  );
+  assert.equal(
+    normalizeLinkPath("C:\\u\\.dsh\\specrune\\skills"),
+    normalizeLinkPath("C:/u/.dsh/specrune/skills"),
+    "绝对路径同样只看分隔符差异",
+  );
+  // 大小写是平台语义的一部分：win32 的文件名不区分大小写，归一后必须相等，
+  // 否则同一目录的两种写法会互相认不出来；POSIX 上相等反而会把两个不同目录
+  // 混成一个，宁可漏摘也不能误删。
+  if (process.platform === "win32") {
+    assert.equal(
+      normalizeLinkPath("C:\\Users\\U\\Skills"),
+      normalizeLinkPath("c:\\users\\u\\skills"),
+      "win32 上大小写不同的同一个路径应归一相等",
+    );
+  } else {
+    assert.notEqual(
+      normalizeLinkPath("/home/U/Skills"),
+      normalizeLinkPath("/home/u/skills"),
+      "POSIX 路径区分大小写，归一不得抹平",
+    );
+  }
 });
 
 test("建链失败：告警点名路径与源，安装仍退 0", () => {
@@ -1484,32 +1537,18 @@ test("建链失败：告警点名路径与源，安装仍退 0", () => {
     pathEnv: s.pathEnv,
     env: { SPECRUNE_FAKE_PNPM_LOG: s.log, SPECRUNE_BIN: bin },
   };
-  // 预建只读的 <home>/skills：非 root 下建链会 EACCES。root 下权限不生效，
-  // 跳过——这个用例只在能真正拒绝写盘的账户上有意义。
-  const skillsDir = join(s.home, "skills");
-  mkdirSync(skillsDir, { recursive: true });
-  chmodSync(skillsDir, 0o555);
-  const canRefuse = (() => {
-    try {
-      symlinkSync("x", join(skillsDir, "probe"));
-      rmSync(join(skillsDir, "probe"), { force: true });
-      return false;
-    } catch {
-      return true;
-    }
-  })();
-  if (!canRefuse) {
-    chmodSync(skillsDir, 0o755);
-    return;
-  }
+  // 把 <home>/skills 占成普通文件：安装器建链前要 mkdir 这个父目录，必抛 EEXIST，
+  // 两级建链都失败。用 chmod 制造 EACCES 在 Windows 上不可行——chmod 不改 ACL，
+  // junction 照样建得出来，用例会变成假绿；文件占位与权限无关，两平台同一条路径。
+  mkdirSync(s.home, { recursive: true });
+  writeFileSync(join(s.home, "skills"), "占位：不是目录\n", "utf8");
 
   const res = install(s.home, "work", opts);
-  chmodSync(skillsDir, 0o755);
   assert.equal(res.status, 0, "建链失败不应让安装失败");
   const out = res.stdout + res.stderr;
   assert.ok(out.includes("建发现链接失败"), "应告警说明建链失败");
   assert.ok(out.includes(pluginSkillLink(s.home)), "告警应点名目标路径");
-  assert.ok(out.includes("specrune/skills/specrune-goal"), "告警应给出可手动指向的源");
+  assert.ok(out.includes(join("specrune", "skills", "specrune-goal")), "告警应给出可手动指向的源");
 });
 
 test("升级删掉技能：悬空链接被清掉并告警", () => {
@@ -1525,7 +1564,7 @@ test("升级删掉技能：悬空链接被清掉并告警", () => {
   // 不能靠删真技能目录——install 会把落盘文件补回来。
   const gone = join(s.home, "skills", "specrune-gone");
   mkdirSync(dirname(gone), { recursive: true });
-  symlinkSync("../specrune/skills/specrune-gone", gone);
+  makeDirLink(join("..", "specrune", "skills", "specrune-gone"), gone);
 
   const res = install(s.home, "work", opts);
   assert.equal(res.status, 0, res.stderr);
@@ -1556,9 +1595,9 @@ test("清理悬空链接只碰本安装器的：CLI 与用户的悬空链接保�
   const ours = join(skills, "specrune-gone");
   const cli = join(skills, "cli-gone");
   const user = join(skills, "user-gone");
-  symlinkSync("../specrune/skills/specrune-gone", ours);
-  symlinkSync(join(s.home, ".agents", "skills", "cli-gone"), cli);
-  symlinkSync(join(s.root, "user-elsewhere"), user);
+  makeDirLink(join("..", "specrune", "skills", "specrune-gone"), ours);
+  makeDirLink(join(s.home, ".agents", "skills", "cli-gone"), cli);
+  makeDirLink(join(s.root, "user-elsewhere"), user);
 
   const res = install(s.home, "work", opts);
   assert.equal(res.status, 0, res.stderr);
@@ -1613,14 +1652,18 @@ test("uninstall 只摘本安装器的链接，CLI 与用户的链接保留", () 
   const skillsDir = join(s.home, "skills");
   const cliLink = join(skillsDir, "specrune-next");
   const userLink = join(skillsDir, "user-own");
-  symlinkSync("../../.agents/skills/specrune-next", cliLink);
-  symlinkSync(join(s.root, "elsewhere"), userLink);
+  makeDirLink(join("..", "..", ".agents", "skills", "specrune-next"), cliLink);
+  makeDirLink(join(s.root, "elsewhere"), userLink);
 
   const res = run(["uninstall", "--home", s.home, "--profile", "work"], opts);
   assert.equal(res.status, 0, res.stderr);
 
-  assert.equal(readlinkSync(cliLink), "../../.agents/skills/specrune-next", "CLI 链接应保留");
-  assert.equal(readlinkSync(userLink), join(s.root, "elsewhere"), "用户链接应保留");
+  assert.equal(
+    linkTarget(cliLink),
+    join(s.root, ".agents", "skills", "specrune-next"),
+    "CLI 链接应保留",
+  );
+  assert.equal(linkTarget(userLink), join(s.root, "elsewhere"), "用户链接应保留");
 });
 
 test("dry-run 打印链接计划（目标与相对指向），且不写盘", () => {
@@ -1633,8 +1676,12 @@ test("dry-run 打印链接计划（目标与相对指向），且不写盘", () 
   assert.equal(res.status, 0, res.stderr);
   const out = res.stdout + res.stderr;
   assert.ok(out.includes("技能发现链接"), "dry-run 应打印链接计划");
+  // 相对指向由 relative() 产出，分隔符跟本机走；期望值必须同样用 join 拼，
+  // 否则写死正斜杠就只在 POSIX 上成立。
   assert.ok(
-    out.includes(`${pluginSkillLink(s.home)} -> ../specrune/skills/specrune-goal`),
+    out.includes(
+      `${pluginSkillLink(s.home)} -> ${join("..", "specrune", "skills", "specrune-goal")}`,
+    ),
     "计划应同时给出落点与相对指向",
   );
   assert.equal(existsSync(join(s.home, "skills")), false, "dry-run 不得写盘");

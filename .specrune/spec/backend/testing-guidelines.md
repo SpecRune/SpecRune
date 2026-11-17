@@ -235,6 +235,33 @@ Windows 路径写进 YAML 双引号标量（`%q`）反斜杠变 `\\`，写进 JS
 `TrimPrefix(safe, "\")`，造出代码永远不会去读的目录；只在 Windows 盘符路径下暴露，Linux 上恰好
 等价而全绿。
 
+### Windows 夹具：权限、链接与假命令 {#windows-fixture-forms}
+
+`chmodSync` 在 Windows 上**不改 ACL**：`0o555` 的目录照样建得出 junction，`0o000` 的目录照样
+`readdirSync` 成功。凡靠改权限让某一步失败的夹具，在 Windows 上都空转——用例仍 pass，只是什么
+都没验。要「建不了」就换成与权限无关的机制：把父路径占成普通文件，`mkdirSync(dirname(dest))`
+必抛 `EEXIST`，两级建链同时失败，两平台走同一条路径（范本
+`plugins/dsh/test/install.test.mjs` 的「建链失败」用例）。要「读不了」则没有可移植等价物——只能
+改 ACL，而改跑测账户的权限会污染环境、异常时不还原更难查；这类用例应重新设计判定点，或显式跳过
+并写明原因。
+
+造目录链接别指望 `symlinkSync(target, dest)` 通用：无开发者模式的 Windows 对它抛 `EPERM`，必须
+`symlinkSync(<绝对目标>, dest, "junction")`。junction 的 `readlinkSync` **恒返回绝对路径**（传相对
+目标也会被系统按落点所在目录归一）。两个后果：
+
+- 「链接写成相对写法」不可能是 Windows 的契约，断 `readlink` 字面量的用例必须按平台分叉；
+- 夹具里传相对目标时要自己 `resolve(dirname(dest), target)`，否则相对基准落在进程 cwd。
+
+跨平台写法是「共同契约 + 平台追加」：共同断言链接解析后是否落在预期目录、`lstat` 是否认作链接；
+POSIX 追断言相对写法（可整体搬迁），Windows 追断言绝对路径。整段 `platform === "win32" && return`
+等于把该平台的行为交给运气，不算覆盖。
+
+假外部命令（`pnpm`、`specrune` 这类被安装器 spawn 的 CLI）在 Windows 上是 `.cmd`，读第一个参数用
+`%~1` 而不是 `%1`：调用方用 `cmd /d /s /c "\"x.cmd\" \"arg\""`
+（`windowsVerbatimArguments`）启动，`/s` 剥掉外层引号后 `%1` 展开成空串，只有 `%~1` 拿到去引号
+后的值。`%1` 的症状是「假命令的分支从不执行」，而它照样退 0——日志里参数齐全、副作用却没发生，
+只看日志断言抓不住，必须断言副作用本身。
+
 ---
 
 ## 校验与错误矩阵 {#validation-error-matrix}
