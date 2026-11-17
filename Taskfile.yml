@@ -67,7 +67,9 @@ tasks:
     cmds:
       - node --test plugins/opencode/test/package.test.mjs plugins/opencode/test/install.test.mjs
       - node --test plugins/pi/test/package.test.mjs plugins/pi/test/install.test.mjs
-      - node --test plugins/dsh/test/package.test.mjs plugins/dsh/test/install.test.mjs plugins/dsh/test/disable.test.mjs
+      # goal-host-contract 直接加载 DSH 运行版的 goal 包；没有 DSH 的机器上它自己
+      # skip 掉宿主那一段，E–H 组照跑，所以这里可以无条件列上。
+      - node --test plugins/dsh/test/package.test.mjs plugins/dsh/test/install.test.mjs plugins/dsh/test/disable.test.mjs plugins/dsh/test/volatile-context.test.mjs plugins/dsh/test/goal-host-contract.test.mjs
       - node --test plugins/dsh/panel/test/package.test.mjs plugins/dsh/panel/test/source.test.mjs
       - node --test plugins/claude/test/package.test.mjs plugins/claude/test/install.test.mjs
       - node --test plugins/codex/test/package.test.mjs plugins/codex/test/install.test.mjs

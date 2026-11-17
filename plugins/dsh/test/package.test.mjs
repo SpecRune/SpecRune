@@ -19,12 +19,13 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   // 插件自带 CLI：source 里写当前 tag 的兼容范围，stage 会重写为 ^<tag>。
   assert.equal(pkg.dependencies.specrune, "^0.8.3");
   assert.equal(pkg.scripts.test, "node --test");
-  // 安装器从包根读 agents/ 与 locale/，files 白名单漏掉它们时，
+  // 安装器从包根读 agents/、skills/ 与 locale/，files 白名单漏掉它们时，
   // npm pack / 全局安装出来的包会在装到一半时报 ENOENT。
   for (const rel of [
     "bin",
     "src",
     "agents",
+    "skills",
     "plugin.js",
     "locate.js",
     "panel_follow.js",
@@ -84,6 +85,7 @@ test("宿主桥资产与 locale 都在包里", () => {
     "agents/specrune-check.md",
     "agents/specrune-implement.md",
     "agents/specrune-research.md",
+    "skills/specrune-goal/SKILL.md",
     "panel/package.json",
     "panel/lib/client.js",
     "panel/lib/index.js",
@@ -127,4 +129,35 @@ test("面板 specruneExe 含中立目录 bin 档且顺序正确", () => {
   assert.ok(npmAt > bundledAt, "面板的 npm 平台包档必须排在同目录 bin 档之后");
   // panel/lib → 中立目录：向上两级 + bin。
   assert.match(src, /"\.\.",\s*"\.\.",\s*"bin"/);
+});
+
+test("goal 技能正文：先建 goal、被拒才等确认，且不教用户敲命令", () => {
+  const skill = readFileSync(join(PKG_ROOT, "skills", "specrune-goal", "SKILL.md"), "utf8");
+  const desc = skill.split("---")[1] ?? "";
+  // 命令已删；description 里留 /specrune-goal 会教用户敲一个不存在的东西。
+  assert.ok(!desc.includes("/specrune-goal"), "description 不应再提斜杠命令");
+  assert.ok(
+    desc.includes("无人值守") && desc.includes("leaving"),
+    "description 应保留中英触发词——没有命令时它是唯一的发现入口",
+  );
+  // 宿主用极简 YAML 解析 frontmatter：值里出现未加引号的 ": " 会让它静默丢弃整条
+  // description（无日志无报错），技能就再也匹配不上。插件技能不在 embedded 的
+  // 描述预算闸门里，只能在这里守。
+  const descValue = (desc.match(/^description:\s*(.+)$/m) ?? [])[1] ?? "";
+  // 整体加引号是规范允许的写法（引号内出现 `: ` 不再有歧义），不能误报。
+  const quoted = descValue.startsWith('"') || descValue.startsWith("'");
+  assert.ok(
+    quoted || !descValue.includes(": "),
+    "description 含未加引号的 `: `，宿主会静默丢弃它；要么去掉冒号，要么整体加引号",
+  );
+  // 自然语言路径上用户那句就是授权，所以先 create_goal；等确认只是兜底。
+  // 顺序反过来会让人睡着的用户卡在确认上。
+  assert.ok(
+    skill.includes("Only if `create_goal` is refused"),
+    "步骤应是「先建 goal，被拒才等确认」",
+  );
+  assert.ok(
+    !skill.includes("Print the objective and wait"),
+    "不该回到「固定先等确认」——那正是命令时代留下的补丁",
+  );
 });
