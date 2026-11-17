@@ -26,7 +26,7 @@ import (
 
 const (
 	// upgradeAPIURL 查询最新稳定版；该端点天然排除 prerelease（req:cli-commands#upgrade-behavior-contract）。
-	upgradeAPIURL = "https://api.github.com/repos/jsfaint/SpecRune/releases/latest"
+	upgradeAPIURL = "https://api.github.com/repos/SpecRune/SpecRune/releases/latest"
 	// upgradeOldSuffix 旧二进制的改名后缀；不做回滚命令（req:cli-commands#upgrade-known-limits），回滚靠
 	// 手工把 .old 改回原名。
 	upgradeOldSuffix = ".old"

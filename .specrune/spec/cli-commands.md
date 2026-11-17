@@ -167,7 +167,7 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
 - **安装渠道守卫**：启动器注入 `SPECRUNE_LAUNCHER=npm`（或可执行路径含 `node_modules` 段）时，
   本命令在任何网络请求之前拒绝，退出 1，提示改跑 `npm i -g specrune@latest`；`--check` 同样
   拒绝——npm 用户不该看到「可升级」却装不上（req:backend/npm-distribution#install-awareness）。
-- **查询**：`GET https://api.github.com/repos/jsfaint/SpecRune/releases/latest`
+- **查询**：`GET https://api.github.com/repos/SpecRune/SpecRune/releases/latest`
   （限速对人工触发频率足够；该端点天然排除 prerelease）。**鉴权**：环境变量
   `GITHUB_TOKEN`（优先）或 `GH_TOKEN` 存在时对所有请求挂 `Authorization: Bearer`，
   覆盖 API 与资产下载；无令牌则匿名。变量名对齐 gh CLI 约定，不新设配置项。

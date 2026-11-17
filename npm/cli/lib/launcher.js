@@ -94,7 +94,7 @@ function describeMissingPackage(target, version) {
     `  1. 安装时省略了可选依赖（--omit=optional / --ignore-optional / pnpm 的 --no-optional）：`,
     `     npm i -g specrune@${version}`,
     "  2. 包管理器或镜像跳过了可选依赖：换回官方 registry 后重新安装",
-    "  3. 该平台暂无预编译包：从 https://github.com/jsfaint/SpecRune/releases 下载独立二进制",
+    "  3. 该平台暂无预编译包：从 https://github.com/SpecRune/SpecRune/releases 下载独立二进制",
   ].join("\n");
 }
 
@@ -176,7 +176,7 @@ function main(argv = process.argv.slice(2)) {
       [
         `不支持当前平台 ${process.platform}-${process.arch}。`,
         `支持的平台：${supportedTargets()}`,
-        "独立二进制见 https://github.com/jsfaint/SpecRune/releases",
+        "独立二进制见 https://github.com/SpecRune/SpecRune/releases",
       ].join("\n"),
     );
     return;

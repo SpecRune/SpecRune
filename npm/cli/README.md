@@ -33,7 +33,7 @@ npm i -g specrune@latest
 - pnpm 的 `--no-optional` 或镜像跳过了可选依赖
 
 处置：`npm i -g specrune@latest` 重装。若该平台没有预编译包，改用
-[Releases](https://github.com/jsfaint/SpecRune/releases) 里的独立二进制。
+[Releases](https://github.com/SpecRune/SpecRune/releases) 里的独立二进制。
 
 ## 安装渠道
 
