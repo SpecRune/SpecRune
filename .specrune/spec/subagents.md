@@ -382,11 +382,11 @@ CLI 已不再识别 `init --dsh`，也不再提供平台 legacy 检测。
   `time` 必须是 epoch-毫秒**数字**；`user/message` 的 `data` 就是消息本身
   （不包 message 层）且必须带 `surfaceOp:"append"`；`session/end-seed`
   不得带 surfaceOp。
-- 工作流命令三路径读同一 `.agents/skills/<name>/SKILL.md`：`/` 菜单命令
-  （handler 经 `invocation.agent.followup()` 注入正文——宿主内部 API，升级
-  若变则回退手势路径）、`/name` 手势兜底（dsh-tool-skill 的 pre-step 注入）、
-  模型经 skill 工具自动触发。DSH 的 dsh-commands 返回值只进 UI 事件
-  （设计上不产生模型消息），不要试图用命令返回值驱动模型。
+- **`/` 菜单命令**按 `skillPaths()` 的顺序读正文：先项目 `.agents/skills/<name>/SKILL.md`，
+  再全局 `~/.agents/skills/<name>/SKILL.md`（项目优先；DSH 只支持 global scope，
+  `specrune init` 出来的项目没有 `.agents/`，故全局档不可省）。`/name` 手势与
+  skill 工具自动触发由宿主注册表解析，不读插件目录。DSH 的 dsh-commands 返回值只进
+  UI 事件（设计上不产生模型消息），不要试图用命令返回值驱动模型。
 - 前端技能 frontmatter 的未加引号 `: ` 会被宿主极简 YAML 解析静默丢弃
   （无日志无报错）——description 避免 `: ` 或整体加引号；安装物校验属
   req 任务 `10-16-doctor-installed-artifacts`。
