@@ -27,6 +27,7 @@
 //     模型）。回调纯同步只读缓存，waterfall 算好后写缓存。
 
 import { spawn } from "node:child_process";
+import { homedir } from "node:os";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -238,6 +239,21 @@ const INJECTION_SENTINEL = "<!-- specrune-hook-injected -->";
 // 替代自造种子（种子格式与宿主 v4 会话校验/渲染器不兼容，见 compileSeed
 // 注释）；500 条上限淘汰防长宿主无界增长（旧映射属已结束的子代理）。
 const roleByChild = new Map();
+
+// 命令 handler 找技能正文的两处落点：项目共享根，然后全局根。
+// 全局根不能省。DSH 只支持 global scope（安装器写死 --scope global，CLI 落在
+// `~/.agents/skills`），而 `specrune init` 出来的项目没有 `.agents/`——少了这档，
+// /specrune-next 这类共享技能在 DSH 唯一的安装形态下找不到正文。
+// 插件自带的 DSH 专属技能（`plugins/<host>/skills/`）不在这里：它们没有斜杠命令，
+// 由宿主技能注册表经发现链接加载。
+// 导出给回归测试直接断言顺序。
+export const skillPaths = (root, skill) => {
+  const paths = [join(root, ".agents", "skills", skill, "SKILL.md")];
+  const home = homedir();
+  if (home) paths.push(join(home, ".agents", "skills", skill, "SKILL.md"));
+  return paths;
+};
+
 
 /** 记录 childId→role（导出供 dispatch_role.test.mjs 回归）：派发路径
  * （start 的 run.id 与 prepareContinuable 的 request.sessionId）都经此
@@ -839,8 +855,8 @@ export function apply(ctx, config) {
   // 投为 user message，让命令执行与「正文即 prompt」的原版语义一致：菜单选中或直接输入
   // /specrune-next → 正文注入 → 模型按路由表行动。
   //
-  // 与技能手势不冲突：命令先拦截该行，手势只在未命中命令时兜底。正文读的就是
-  // .agents/skills/<name>/SKILL.md——同一份文件，三条路径看到的内容一致。
+  // 与技能手势不冲突：命令先拦截该行，手势只在未命中命令时兜底。正文的查找顺序见
+  // readSkillBody——项目 .agents/skills 优先，全局 ~/.agents/skills 兜底。
   //
   // 已知代价：followup 是宿主内部 API，绕过附件准入链——本命令只投纯文本正文，无可准入
   // 内容；宿主升级若改此 API，症状是命令返回成功但模型无反应。
@@ -862,10 +878,10 @@ export function apply(ctx, config) {
     },
   ];
 
-  /** 读技能正文（去 frontmatter）；找不到返回 null。 */
+  /** 读技能正文（去 frontmatter）；按 skillPaths 的顺序找，两处都没有返回 null。 */
   const readSkillBody = (root, skill) => {
-    const file = join(root, ".agents", "skills", skill, "SKILL.md");
-    if (!existsSync(file)) return null;
+    const file = skillPaths(root, skill).find((path) => existsSync(path));
+    if (file === undefined) return null;
     const parts = readFileSync(file, "utf8").split(/^---\s*$/m);
     return parts.length >= 3 ? parts.slice(2).join("---").trim() : null;
   };
@@ -891,8 +907,8 @@ export function apply(ctx, config) {
                   root === undefined
                     ? `specrune: /${cmd.name} 需要 SpecRune 项目——` +
                       `会话目录 ${cwd ?? "(未知)"} 向上找不到 .specrune/workflow.md。`
-                    : `specrune: /${cmd.name} 找不到技能正文——` +
-                      `${root}/.agents/skills/${cmd.skill || cmd.name}/SKILL.md 不存在或缺 frontmatter。`,
+                    : `specrune: /${cmd.name} 找不到技能正文——两处都不存在或缺 frontmatter：` +
+                      skillPaths(root, cmd.skill || cmd.name).join("、"),
               };
             }
             agent.followup({

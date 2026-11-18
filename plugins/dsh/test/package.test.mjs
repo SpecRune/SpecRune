@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { skillPaths } from "../plugin.js";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
@@ -160,4 +163,63 @@ test("goal 技能正文：先建 goal、被拒才等确认，且不教用户敲�
     !skill.includes("Print the objective and wait"),
     "不该回到「固定先等确认」——那正是命令时代留下的补丁",
   );
+});
+
+// ── 技能正文查找：项目 → 全局两档（回归 2026-11-17 的 global-only bug）──
+// DSH 只支持 global scope（`specrune init` 不建项目 .agents/，CLI 把共享技能写到
+// ~/.agents/skills）。旧 readSkillBody 只查项目根，三个命令在真实项目里全报「找不到正文」。
+// 这些用例用假 HOME，不依赖真实 ~/.agents，干净 CI runner 上也能跑。
+test("skillPaths：项目在前、全局在后，顺序固定", () => {
+  const project = resolve("/tmp/some-project");
+  const paths = skillPaths(project, "specrune-next");
+  assert.equal(paths.length, 2);
+  assert.ok(paths[0].endsWith(join(".agents", "skills", "specrune-next", "SKILL.md")));
+  assert.ok(paths[0].includes("some-project"), "第一档应是项目根");
+  assert.ok(paths[1].includes(".agents"), "第二档应是全局 ~/.agents/skills");
+  assert.notEqual(paths[0], paths[1], "两档不能是同一条路径");
+});
+
+test("skillPaths 命中：项目无 .agents 时，全局档仍能命中（假 HOME）", () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), "specrune-skill-home-"));
+  const project = mkdtempSync(join(tmpdir(), "specrune-skill-proj-"));
+  const globalSkill = join(fakeHome, ".agents", "skills", "specrune-next", "SKILL.md");
+  mkdirSync(dirname(globalSkill), { recursive: true });
+  writeFileSync(globalSkill, "---\nname: specrune-next\n---\n--- body ---\n正文\n");
+
+  const prevHome = process.env.HOME;
+  const prevProfile = process.env.USERPROFILE;
+  process.env.HOME = fakeHome;
+  process.env.USERPROFILE = fakeHome;
+  try {
+    // 项目里没有 .agents/，第一档不存在；第二档（假 HOME 的全局根）必须命中。
+    assert.ok(!existsSync(join(project, ".agents", "skills", "specrune-next", "SKILL.md")));
+    const hit = skillPaths(project, "specrune-next").find((p) => existsSync(p));
+    assert.equal(hit, globalSkill, "项目无 .agents 时必须命中全局档");
+  } finally {
+    process.env.HOME = prevHome;
+    process.env.USERPROFILE = prevProfile;
+  }
+});
+
+test("skillPaths 命中：项目与全局都有时，项目版胜（项目优先）", () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), "specrune-skill-home2-"));
+  const project = mkdtempSync(join(tmpdir(), "specrune-skill-proj2-"));
+  const globalSkill = join(fakeHome, ".agents", "skills", "specrune-next", "SKILL.md");
+  const projectSkill = join(project, ".agents", "skills", "specrune-next", "SKILL.md");
+  mkdirSync(dirname(globalSkill), { recursive: true });
+  mkdirSync(dirname(projectSkill), { recursive: true });
+  writeFileSync(globalSkill, "---\nname: global\n---\n全局\n");
+  writeFileSync(projectSkill, "---\nname: project\n---\n项目\n");
+
+  const prevHome = process.env.HOME;
+  const prevProfile = process.env.USERPROFILE;
+  process.env.HOME = fakeHome;
+  process.env.USERPROFILE = fakeHome;
+  try {
+    const hit = skillPaths(project, "specrune-next").find((p) => existsSync(p));
+    assert.equal(hit, projectSkill, "两处都有时项目版应胜出");
+  } finally {
+    process.env.HOME = prevHome;
+    process.env.USERPROFILE = prevProfile;
+  }
 });
