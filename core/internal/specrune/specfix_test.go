@@ -1,9 +1,11 @@
 package specrune
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -420,6 +422,573 @@ func TestSpecFixAppendHonestReporting(t *testing.T) {
 	}
 	if _, changed := applySpecEdits("## Guidelines Index\n\n暂无清单。\n", []lineEdit{{appendRef: ".specrune/spec/backend/extra.md"}}); changed {
 		t.Fatal("无表结构时不得改内容")
+	}
+}
+
+// F10：`fix-remove` 不得丢内容——一行里除断链外还有活链接时，删整行会连活引用和
+// 人写的说明一起删掉（`spec_check.auto_commit` 默认开会直接进 commit）。
+//
+// 对照：单链接的断链行照常删除，所以「不删」不是一刀切地降级。
+func TestSpecFixRemoveKeepsRowWithOtherLinks(t *testing.T) {
+	root, _ := specFixFixture(t)
+	indexPath := filepath.Join(root, ".specrune", "spec", "backend", "index.md")
+	mixed := "| 注入链 | [norm](./norm.md)、[gone](./gone.md) |"
+	body := "# Backend\n\n## 何时读\n\n| 场景 | 先读 |\n|---|---|\n" + mixed + "\n\n" +
+		"## 文件清单\n\n| 文件 | 说明 |\n|---|---|\n" +
+		"| [norm](./norm.md) | 规范 |\n" +
+		"| [stale](./stale.md) | 已删 |\n"
+	if err := os.WriteFile(indexPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out strings.Builder
+	rep, err := runSpecFix(root, loadSpecFixConfig(root), &out)
+	if err != nil {
+		t.Fatalf("runSpecFix: %v", err)
+	}
+	raw, _ := os.ReadFile(indexPath)
+	got := string(raw)
+
+	// 含活链接的行必须原样保留（逐字，包括人写的说明）。
+	if !strings.Contains(got, mixed) {
+		t.Fatalf("含活链接的行不得被删除：\n期望含: %s\n实际:\n%s", mixed, got)
+	}
+	// 报告必须如实标未修并说明理由。
+	text := out.String()
+	if !strings.Contains(text, "[未修]") || !strings.Contains(text, "该行还引用其它文件") {
+		t.Fatalf("报告须标未修并说明理由: %s", text)
+	}
+	// 对照：单链接断链行照常删除。
+	if strings.Contains(got, "./stale.md") {
+		t.Fatalf("单链接断链行应被正常删除: %s", got)
+	}
+	if rep.FixedCount() < 1 {
+		t.Fatalf("单链接断链行应记一处已修: %s", text)
+	}
+}
+
+// F15：同一条断链在两行出现——前一行还引用别的文件（会被守卫拒删），后一行是独链行。
+// 删除必须命中那条能安全删的独链行，不能因为首条命中被拒就整条漏修。
+func TestSpecFixRemovesSingleLinkRowDegradedByMixedTwin(t *testing.T) {
+	root, git := specFixFixture(t)
+	indexPath := filepath.Join(root, ".specrune", "spec", "backend", "index.md")
+	mixed := "| 注入链 | [norm](./norm.md)、[gone](./gone.md) |"
+	solo := "| [gone](./gone.md) | 已删 |"
+	body := "# Backend\n\n## 何时读\n\n| 场景 | 先读 |\n|---|---|\n" + mixed + "\n\n" +
+		"## 文件清单\n\n| 文件 | 说明 |\n|---|---|\n" +
+		"| [norm](./norm.md) | 规范 |\n" + solo + "\n"
+	if err := os.WriteFile(indexPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// gone.md 先入库再删：这样 index 里那两行都是 fix-remove（有 git 证据），
+	// 走的正是「混合行被拒 → 独链行仍要删」这条路径。
+	gonePath := filepath.Join(root, ".specrune", "spec", "backend", "gone.md")
+	if err := os.WriteFile(gonePath, []byte("# Gone\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git.run("add", "-A")
+	git.run("commit", "-q", "-m", "index with gone")
+	if err := os.Remove(gonePath); err != nil {
+		t.Fatal(err)
+	}
+
+	var out strings.Builder
+	if _, err := runSpecFix(root, loadSpecFixConfig(root), &out); err != nil {
+		t.Fatalf("runSpecFix: %v", err)
+	}
+	got, _ := os.ReadFile(indexPath)
+	text := string(got)
+	if !strings.Contains(text, mixed) {
+		t.Fatalf("混合行必须原样保留：\n%s", text)
+	}
+	if strings.Contains(text, solo) {
+		t.Fatalf("独链断链行应被删除，实际仍在：\n%s\n报告:\n%s", text, out.String())
+	}
+	if !strings.Contains(out.String(), "[已修]") {
+		t.Fatalf("独链行应报已修: %s", out.String())
+	}
+}
+
+// F13：判「还有别的链接」必须覆盖所有链接形态，不能只数 `.md`。下面三种行都含有
+// 一条断链 + 一条活引用，删整行会把活引用和说明一起 commit。
+func TestSpecFixRemoveKeepsRowWithNonMarkdownLinks(t *testing.T) {
+	cases := []struct {
+		name  string
+		right string
+	}{
+		{"同行非 md 链接", "[schema](./schema.json)"},
+		{"同行外链", "[upstream](https://example.com/spec)"},
+		{"同行上层 proto", "[p](../proto/x.proto)"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root, git := specFixFixture(t)
+			indexPath := filepath.Join(root, ".specrune", "spec", "backend", "index.md")
+			row := "| 关联 | " + c.right + "、[gone](./gone.md) |"
+			body := "# Backend\n\n## 文件清单\n\n| 文件 | 说明 |\n|---|---|\n" +
+				"| [norm](./norm.md) | 规范 |\n" + row + "\n"
+			if err := os.WriteFile(indexPath, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			// gone.md 先入库再删，让这条断链真的走 fix-remove 分支（守卫是这条分支的闸门）。
+			gonePath := filepath.Join(root, ".specrune", "spec", "backend", "gone.md")
+			if err := os.WriteFile(gonePath, []byte("# Gone\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			git.run("add", "-A")
+			git.run("commit", "-q", "-m", "index with gone")
+			if err := os.Remove(gonePath); err != nil {
+				t.Fatal(err)
+			}
+
+			var out strings.Builder
+			if _, err := runSpecFix(root, loadSpecFixConfig(root), &out); err != nil {
+				t.Fatalf("runSpecFix: %v", err)
+			}
+			got, _ := os.ReadFile(indexPath)
+			if !strings.Contains(string(got), row) {
+				t.Fatalf("含活引用的行必须逐字保留：\n期望含: %s\n实际:\n%s", row, got)
+			}
+			if !strings.Contains(out.String(), "该行还引用其它文件") {
+				t.Fatalf("报告须标未修并说明理由: %s", out.String())
+			}
+		})
+	}
+}
+
+// F16-1：一行里断链 + 反引号写法示例时，`--fix` 不得删整行。
+//
+// 抽取与守卫共用同一份链接枚举（`lineLinkTargets`），示例在两侧都不算活引用；正因为
+// 不算，删整行在「链接」口径上看似安全——被丢掉的却是人写的示例。旧实现正是这么删的：
+// 抽取把示例当真链接（替它背书），守卫把示例剥掉（只剩断链）→ 删行 → 复检报出新孤儿。
+// 所以示例不参与枚举，但**含行内代码的行一律不自动删**（review F16）。
+func TestSpecFixBacktickExampleIsNotAnExcuseToDelete(t *testing.T) {
+	root, git := specFixFixture(t)
+	indexPath := filepath.Join(root, ".specrune", "spec", "backend", "index.md")
+	row := "| 示例 | `[s](./sample.md)`、[gone](./gone.md) |"
+	body := "# Backend\n\n## 文件清单\n\n| 文件 | 说明 |\n|---|---|\n" +
+		"| [norm](./norm.md) | 规范 |\n" + row + "\n"
+	if err := os.WriteFile(indexPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// gone.md 先入库再删：这条断链才走 fix-remove（有 git 证据），守卫是它的闸门。
+	gonePath := filepath.Join(root, ".specrune", "spec", "backend", "gone.md")
+	if err := os.WriteFile(gonePath, []byte("# Gone\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git.run("add", "-A")
+	git.run("commit", "-q", "-m", "index with gone")
+	if err := os.Remove(gonePath); err != nil {
+		t.Fatal(err)
+	}
+
+	var out strings.Builder
+	rep, err := runSpecFix(root, loadSpecFixConfig(root), &out)
+	if err != nil {
+		t.Fatalf("runSpecFix: %v", err)
+	}
+	raw, _ := os.ReadFile(indexPath)
+	if got := string(raw); got != body {
+		t.Fatalf("含行内代码的行必须逐字保留。\n期望:\n%s\n实际:\n%s", body, got)
+	}
+	text := out.String()
+	if !strings.Contains(text, "[未修]") || !strings.Contains(text, "行内代码") {
+		t.Fatalf("报告须标未修并说明是行内代码挡住了删行: %s", text)
+	}
+	if rep.FixedCount() != 0 {
+		t.Fatalf("拒删即不该记已修，fixed=%d\n%s", rep.FixedCount(), text)
+	}
+
+	// 收敛：没有任何写盘，第二次运行同样无改动。
+	var out2 strings.Builder
+	rep2, err := runSpecFix(root, loadSpecFixConfig(root), &out2)
+	if err != nil {
+		t.Fatalf("第二次 runSpecFix: %v", err)
+	}
+	raw2, _ := os.ReadFile(indexPath)
+	if string(raw2) != body || rep2.FixedCount() != 0 {
+		t.Fatalf("第二次运行不得产生改动（收敛），fixed=%d\n%s\n%s",
+			rep2.FixedCount(), raw2, out2.String())
+	}
+}
+
+// F16 抽取侧：反引号里的写法示例不是收录。只被示例提到的文件仍是孤儿——
+// 旧抽取侧不剥反引号，于是「示例里提过」被当成「已收录」，与守卫侧口径打架。
+func TestIndexBacktickExampleDoesNotCountAsListing(t *testing.T) {
+	root := t.TempDir()
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md",
+		"# Backend\n\n## 文件清单\n\n| 文件 | 说明 |\n|---|---|\n"+
+			"| 示例 | `[s](./sample.md)`、[norm](./norm.md) |\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/norm.md", "# 规范\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/sample.md", "# 示例\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindIndexOrphan, ".specrune/spec/backend/sample.md"); len(got) != 1 {
+		t.Fatalf("只出现在反引号示例里的文件应报 1 条 index-orphan，实际: %+v", problems)
+	}
+	if got := findProblems(problems, RefKindIndexOrphan, ".specrune/spec/backend/norm.md"); len(got) != 0 {
+		t.Fatalf("真链接收录的文件不得报孤儿，实际: %+v", got)
+	}
+}
+
+// F16-2：孤儿文件名带空格时，`--fix` 追加的行必须能被抽取侧认回来，否则每跑一次
+// 追加一行、复检仍报孤儿——不收敛。旧的两套枚举正是这么打架的：抽取认 `](./a b.md)`、
+// 守卫的 `[^)\s]+` 认不出，两边对同一行给出不同答案。
+func TestSpecFixConvergesOnOrphanWithSpaceInName(t *testing.T) {
+	root, _ := specFixFixture(t)
+	indexPath := filepath.Join(root, ".specrune", "spec", "backend", "index.md")
+	writeSpecFile(t, root, ".specrune/spec/backend/a b.md", "# A B\n")
+
+	var out strings.Builder
+	rep, err := runSpecFix(root, loadSpecFixConfig(root), &out)
+	if err != nil {
+		t.Fatalf("runSpecFix: %v", err)
+	}
+	if rep.FixedCount() != 1 {
+		t.Fatalf("带空格的孤儿应被收录一处，fixed=%d\n%s", rep.FixedCount(), out.String())
+	}
+	raw, _ := os.ReadFile(indexPath)
+	after := string(raw)
+	if !strings.Contains(after, "| [a b](./a b.md) | To fill |") {
+		t.Fatalf("新行应写进候选表且格数跟表头（2 列）:\n%s", after)
+	}
+	if refs := parseIndexList(".specrune/spec/backend/index.md", after); !slices.Contains(refs, ".specrune/spec/backend/a b.md") {
+		t.Fatalf("追加行必须被抽取侧认回，实际: %v\n%s", refs, after)
+	}
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindIndexOrphan, ".specrune/spec/backend/a b.md"); len(got) != 0 {
+		t.Fatalf("收录后不得再报该孤儿，实际: %+v", got)
+	}
+
+	// 收敛：第二次运行没有任何改动（文件逐字不变、无已修条目）。
+	var out2 strings.Builder
+	rep2, err := runSpecFix(root, loadSpecFixConfig(root), &out2)
+	if err != nil {
+		t.Fatalf("第二次 runSpecFix: %v", err)
+	}
+	raw2, _ := os.ReadFile(indexPath)
+	if string(raw2) != after || rep2.FixedCount() != 0 {
+		t.Fatalf("第二次运行不得产生改动（收敛），fixed=%d\n期望:\n%s\n实际:\n%s\n%s",
+			rep2.FixedCount(), after, raw2, out2.String())
+	}
+}
+
+// F16-3：三种目标写法归一后必须被同一份枚举认出——标题式与尖括号式都是收录，
+// 图片不是 `.md` 收录但仍是「别的链接」（含图片的行不自动删）。
+func TestIndexRowLinkTargetForms(t *testing.T) {
+	body := "# Backend\n\n## 文件清单\n\n| 文件 | 说明 |\n|---|---|\n" +
+		"| [a](./a.md \"标题\") | 甲 |\n" +
+		"| [b](<./b.md>) | 乙 |\n" +
+		"| [c](./a b.md) | 丙 |\n"
+	// parseIndexList 返回排序后的清单（空格 < `.`，所以 `a b.md` 排在 `a.md` 前）。
+	want := []string{
+		".specrune/spec/backend/a b.md",
+		".specrune/spec/backend/a.md",
+		".specrune/spec/backend/b.md",
+	}
+	if refs := parseIndexList(".specrune/spec/backend/index.md", body); !slices.Equal(refs, want) {
+		t.Fatalf("标题式、尖括号式与带空格目标都应算收录，期望 %v，实际: %v", want, refs)
+	}
+
+	root := t.TempDir()
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md", body)
+	for _, rel := range []string{"a.md", "b.md", "a b.md"} {
+		writeSpecFile(t, root, ".specrune/spec/backend/"+rel, "# "+rel+"\n")
+	}
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range want {
+		if got := findProblems(problems, RefKindIndexOrphan, rel); len(got) != 0 {
+			t.Errorf("%q 已被收录，不得报孤儿: %+v", rel, got)
+		}
+	}
+}
+
+// F20：`<目标> "标题"` 是 CommonMark 合法写法（带空格的目标必须这么写），归一顺序
+// 错了就会把 `> "标题"` 留在目标里、认不出这是收录，于是已收录的文件被误报孤儿。
+// 归一顺序必须是「先截标题、再剥 `<>`」——反过来的话 `CutSuffix(">")` 在标题上落空。
+func TestIndexRowLinkTargetAngleBracketWithTitle(t *testing.T) {
+	body := "# Backend\n\n## 文件清单\n\n| 文件 | 说明 |\n|---|---|\n" +
+		"| [a](<./a.md> \"tt\") | 甲 |\n"
+	want := []string{".specrune/spec/backend/a.md"}
+	if got := parseIndexList(".specrune/spec/backend/index.md", body); !slices.Equal(got, want) {
+		t.Fatalf("`<目标> \"标题\"` 是收录，期望 %v，实际: %v", want, got)
+	}
+
+	root := t.TempDir()
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md", body)
+	writeSpecFile(t, root, ".specrune/spec/backend/a.md", "# a\n")
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindIndexOrphan, ".specrune/spec/backend/a.md"); len(got) != 0 {
+		t.Fatalf("已被收录的文件不得报孤儿: %+v", got)
+	}
+}
+
+// F20（守卫侧）：`<目标> "标题"` 里的断链必须被认出来并交给守卫，而同一行里的另一个
+// 活链接要挡住删行——两者都依赖同一份归一。
+//
+// 这条在修好归一之前是**红**的，但原因不同于上一条：那时 `<./gone.md> "tt"` 整个认
+// 不出来，连 index-ref 都不报，于是没有任何 `[未修]` 依据。修好后 gone.md 被认出，
+// 行里还有 `[ok](./ok.md)`（文件存在、被收录）→ 守卫拒删、逐字保留。它防的是「归一
+// 顺序」与「删行守卫」两条链上的联合退步，不只是防回归。
+func TestIndexRowLinkTargetAngleBracketWithTitleKeepsRowWithOtherLinks(t *testing.T) {
+	root, git := specFixFixture(t)
+	indexPath := filepath.Join(root, ".specrune", "spec", "backend", "index.md")
+	row := "| 关联 | [x](<./gone.md> \"tt\") 与 [ok](./ok.md) |"
+	body := "# Backend\n\n## 文件清单\n\n| 文件 | 说明 |\n|---|---|\n" +
+		"| [norm](./norm.md) | 规范 |\n" + row + "\n"
+	if err := os.WriteFile(indexPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"gone.md", "ok.md"} {
+		p := filepath.Join(root, ".specrune", "spec", "backend", rel)
+		if err := os.WriteFile(p, []byte("# "+rel+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git.run("add", "-A")
+	git.run("commit", "-q", "-m", "index with angle bracket row")
+	gonePath := filepath.Join(root, ".specrune", "spec", "backend", "gone.md")
+	if err := os.Remove(gonePath); err != nil {
+		t.Fatal(err)
+	}
+
+	var out strings.Builder
+	if _, err := runSpecFix(root, loadSpecFixConfig(root), &out); err != nil {
+		t.Fatalf("runSpecFix: %v", err)
+	}
+	got, _ := os.ReadFile(indexPath)
+	if !strings.Contains(string(got), row) {
+		t.Fatalf("含活链接的行必须逐字保留：\n期望含: %s\n实际:\n%s", row, got)
+	}
+	if text := out.String(); !strings.Contains(text, "[未修]") ||
+		!strings.Contains(text, "该行还引用其它文件") {
+		t.Fatalf("报告须标未修并说明理由: %s", text)
+	}
+}
+
+// F16-3（守卫侧）：图片链接不是 `.md` 收录，但它是人维护的活引用——删整行会连它
+// 一起丢掉，所以守卫必须算作「别的链接」而拒删。
+func TestSpecFixRemoveKeepsRowWithImageLink(t *testing.T) {
+	root, git := specFixFixture(t)
+	indexPath := filepath.Join(root, ".specrune", "spec", "backend", "index.md")
+	row := "| 关联 | ![i](./i.png)、[gone](./gone.md) |"
+	body := "# Backend\n\n## 文件清单\n\n| 文件 | 说明 |\n|---|---|\n" +
+		"| [norm](./norm.md) | 规范 |\n" + row + "\n"
+	if err := os.WriteFile(indexPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gonePath := filepath.Join(root, ".specrune", "spec", "backend", "gone.md")
+	if err := os.WriteFile(gonePath, []byte("# Gone\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git.run("add", "-A")
+	git.run("commit", "-q", "-m", "index with gone")
+	if err := os.Remove(gonePath); err != nil {
+		t.Fatal(err)
+	}
+
+	var out strings.Builder
+	if _, err := runSpecFix(root, loadSpecFixConfig(root), &out); err != nil {
+		t.Fatalf("runSpecFix: %v", err)
+	}
+	got, _ := os.ReadFile(indexPath)
+	if !strings.Contains(string(got), row) {
+		t.Fatalf("含图片链接的行必须逐字保留：\n期望含: %s\n实际:\n%s", row, got)
+	}
+	if !strings.Contains(out.String(), "该行还引用其它文件") {
+		t.Fatalf("报告须标未修并说明理由: %s", out.String())
+	}
+}
+
+// F17：追加行的格数跟着候选表表头派生，不写死三格——写死会往两列的清单表里插三格。
+func TestAppendIndexRowCellCountFollowsHeader(t *testing.T) {
+	cases := []struct {
+		name  string
+		table string
+		want  string
+	}{
+		{
+			name:  "两列候选表",
+			table: "| 文件 | 说明 |\n|---|---|\n| [norm](./norm.md) | 规范 |\n",
+			want:  "| [extra](./extra.md) | To fill |",
+		},
+		{
+			name:  "三列候选表",
+			table: "| 文件 | 覆盖 | 备注 |\n|---|---|---|\n| [norm](./norm.md) | 规范 | 备注 |\n",
+			want:  "| [extra](./extra.md) | To fill | To fill |",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			body := "# I\n\n## 文件清单\n\n" + c.table
+			got, ok := appendIndexRow(body, ".specrune/spec/backend/extra.md")
+			if !ok {
+				t.Fatalf("唯一候选表应能追加:\n%s", body)
+			}
+			lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
+			if last := lines[len(lines)-1]; last != c.want {
+				t.Fatalf("新行应为 %q，实际 %q\n%s", c.want, last, got)
+			}
+			header, row := strings.Split(c.table, "\n")[0], c.want
+			if strings.Count(header, "|") != strings.Count(row, "|") {
+				t.Fatalf("新行格数必须与表头一致：表头 %q / 新行 %q", header, row)
+			}
+		})
+	}
+}
+
+// 三份产品模板的 index 各只有一张候选表：下游项目开箱即可自动收录，不需要人先选表。
+// 候选唯一性判错会让 `specs --fix` 在所有新项目里退化成「只报告」。
+func TestTemplateIndexHasSingleAppendCandidate(t *testing.T) {
+	cases := []struct {
+		dir   string
+		docFn func() string
+	}{
+		{".specrune/spec/backend", backendIndexDoc},
+		{".specrune/spec/frontend", frontendIndexDoc},
+		{".specrune/spec/guides", guidesIndexDoc},
+	}
+	for _, c := range cases {
+		t.Run(filepath.Base(c.dir), func(t *testing.T) {
+			doc := c.docFn()
+			anchor, cands := indexAppendAnchor(c.dir, doc)
+			if len(cands) != 1 || anchor == 0 {
+				t.Fatalf("模板 index 应恰好 1 张候选表并给出落点，实际 anchor=%d cands=%d", anchor, len(cands))
+			}
+			// 格数跟表头：三份模板都是 3 列表，新行 = 链接 + 2 个占位格（review F17）。
+			newRow := "| [extra](./extra.md) | To fill | To fill |"
+			got, ok := appendIndexRow(doc, c.dir+"/extra.md")
+			if !ok {
+				t.Fatalf("模板 index 应能自动追加")
+			}
+			lines, anchorLine := strings.Split(got, "\n"), strings.Split(doc, "\n")[anchor-1]
+			at := slices.Index(lines, anchorLine)
+			if at < 0 || at+1 >= len(lines) || lines[at+1] != newRow {
+				t.Fatalf("新行应紧跟在候选表末条数据行之后，实际:\n%s", got)
+			}
+		})
+	}
+}
+
+// 端到端：index 只有一张候选表（清单表；导航表不链接同层 md，不算候选）时，
+// `specs --fix` 的新行落进那张表的末条数据行之后，导航表逐字未变。
+// 只看 anchor 数字不够——落点错位的后果是内容长在错的表里。
+func TestSpecFixAppendsIntoLastCandidateTable(t *testing.T) {
+	root, _ := specFixFixture(t)
+	indexPath := filepath.Join(root, ".specrune", "spec", "backend", "index.md")
+	// 导航表只写场景与描述，不链接同层文件 → 不是候选表。
+	nav := "| 场景 | 先读 |\n|---|---|\n" +
+		"| 写规范 | 见文件清单 |\n" +
+		"| 读规范 | 见文件清单 |\n" +
+		"| 双读 | 见文件清单 |\n" +
+		"| 再读 | 见文件清单 |\n"
+	listHdr := "| 文件 | 说明 |\n|---|---|\n"
+	body := "# Backend\n\n## 何时读\n\n" + nav + "\n## 文件清单\n\n" + listHdr +
+		"| [norm](./norm.md) | 规范 |\n"
+	if err := os.WriteFile(indexPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".specrune", "spec", "backend", "extra.md"),
+		[]byte("# Extra\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out strings.Builder
+	rep, err := runSpecFix(root, loadSpecFixConfig(root), &out)
+	if err != nil {
+		t.Fatalf("runSpecFix: %v", err)
+	}
+	raw, _ := os.ReadFile(indexPath)
+	got := string(raw)
+
+	if !strings.Contains(got, nav) {
+		t.Fatalf("导航表必须逐字未变：\n期望含:\n%s\n实际:\n%s", nav, got)
+	}
+	newRow := "| [extra](./extra.md) | To fill |"
+	found := strings.Contains(got, newRow)
+	if !found || !strings.Contains(got, listHdr+"| [norm](./norm.md) | 规范 |\n"+newRow) {
+		t.Fatalf("新行应追加在清单表末条数据行之后，实际:\n%s\n报告:\n%s", got, out.String())
+	}
+	if !rep.Committed || rep.FixedCount() != 1 {
+		t.Fatalf("应修一处并独立 commit: fixed=%d committed=%v", rep.FixedCount(), rep.Committed)
+	}
+}
+
+// F14（端到端）：本仓 `.specrune/spec/index.md` 的真实形态——文件清单 22 条同层链接、
+// 另有 `## 何时读` 导航表 7 条同层链接（共 2 张候选表）。`--fix` 必须报未修并列出候选，
+// **文件逐字未变**。
+//
+// 旧实现取「文档顺序最后一张候选表」，落点会选中 `## 何时读`，再把三格新行插进那张两列
+// 的表——既写坏表格，也把孤儿收录到导航表。「哪张是清单表」结构上判不出来，所以答案
+// 是不猜：报未修让人一次选对。
+func TestSpecFixIndexAppendRefusesMultipleCandidateTables(t *testing.T) {
+	root, _ := specFixFixture(t)
+	indexPath := filepath.Join(root, ".specrune", "spec", "backend", "index.md")
+	mustWrite := func(rel, body string) {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var b strings.Builder
+	b.WriteString("# Backend\n\n## 文件清单（Guidelines Index）\n\n### 行为契约（本目录）\n\n| 文件 | 覆盖 |\n|---|---|\n")
+	for i := range 22 {
+		name := fmt.Sprintf("s%02d", i)
+		fmt.Fprintf(&b, "| [%s](./%s.md) | 条目 |\n", name, name)
+		mustWrite(".specrune/spec/backend/"+name+".md", "# 条目\n")
+	}
+	b.WriteString("\n### 实现约定与写作指南（子目录）\n\n| 主题 | 链接 |\n|---|---|\n" +
+		"| 规范 | [systems](./sub/systems.md) |\n")
+	mustWrite(".specrune/spec/backend/sub/systems.md", "# 子目录\n")
+	b.WriteString("\n## 何时读\n\n| 场景 | 先读 |\n|---|---|\n")
+	for i := range 5 {
+		fmt.Fprintf(&b, "| 场景 %d | [s%02d](./s%02d.md) |\n", i, i, i)
+	}
+	b.WriteString("| 双读 | [s05](./s05.md)、[s06](./s06.md) |\n" +
+		"| 三读 | [s00](./s00.md)、[s01](./s01.md)、[s02](./s02.md) |\n")
+	body := b.String()
+	if err := os.WriteFile(indexPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(".specrune/spec/backend/extra.md", "# Extra\n")
+
+	// 单元层先确认：2 张候选、无落点。
+	if anchor, cands := indexAppendAnchor(".specrune/spec/backend", body); anchor != 0 || len(cands) != 2 {
+		t.Fatalf("真实 index 形态应报 2 张候选且无落点，实际 anchor=%d cands=%d", anchor, len(cands))
+	}
+
+	var out strings.Builder
+	rep, err := runSpecFix(root, loadSpecFixConfig(root), &out)
+	if err != nil {
+		t.Fatalf("runSpecFix: %v", err)
+	}
+	raw, _ := os.ReadFile(indexPath)
+	if string(raw) != body {
+		t.Fatalf("多候选时文件必须逐字未变。\n期望:\n%s\n实际:\n%s", body, raw)
+	}
+	text := out.String()
+	if !strings.Contains(text, "[未修]") || !strings.Contains(text, "2 张候选表") ||
+		!strings.Contains(text, "L7") || !strings.Contains(text, "L40") {
+		t.Fatalf("报告须标未修并列出候选表位置（表头行号 + 原文）: %s", text)
+	}
+	if rep.FixedCount() != 0 {
+		t.Fatalf("多候选时不该有已修条目: fixed=%d\n%s", rep.FixedCount(), text)
 	}
 }
 

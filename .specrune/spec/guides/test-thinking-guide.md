@@ -54,9 +54,9 @@ what.
 
 ### 3a. When It Stays Green
 
-Break the implementation on purpose and the test *still* passes. Three causes, three
-different responses. Check them in order — the first two are cheap and certain, the
-third is the one you are tempted to assume.
+Break the implementation on purpose and the test *still* passes. Four causes, four
+different responses. Check them in order — the first three are mechanical, the last is
+the one you are tempted to assume.
 
 1. **The mutation never took effect.** Does it still build, and is the line you broke
    the line you meant to break? A change that orphans an import does not fail a test —
@@ -71,16 +71,26 @@ third is the one you are tempted to assume.
    it did. The precondition-expressibility rule and how to write a defensible skip
    live in [`../backend/testing-guidelines.md`](../backend/testing-guidelines.md); a test that skips
    for a stated reason is honest, one that passes for an unstated reason is not.
-3. **The assertion is too weak.** Conclude this only after (1) and (2) are ruled out.
+3. **The mutation and the old implementation are accidentally equivalent on this input.**
+   The probe did change the code; it just changes nothing *here*. Reverting a refactor
+   to the old version often leaves the same verdict, because the old version is wrong
+   for the same reason yet fails to show it — it truncates `./a b.md` to `./a`, which is
+   still "not the broken target", so the verdict never moves. Ask what the probe changed
+   on *this* input, not what it changed in the source. If no input can separate the two
+   versions, that is the finding: the case that made you refactor is not covered at all.
+4. **The assertion is too weak.** Conclude this only after (1)–(3) are ruled out.
    Two tasks, two opposite misdiagnoses of the same symptom: a mutation stayed green
    and got blamed on a weak assertion when the real cause was an unrepresentable
    scenario, and a mutation was written off as "a platform thing" when the real cause
    was that it had never compiled. Same symptom, unrelated root causes, opposite fixes
    — which is exactly why the order matters.
 
+If all four are ruled out and it stays green, the test is vacuous — delete it rather
+than keep it as decoration.
+
 ### 3b. Did You Enumerate the Family, or One Member?
 
-The three causes above all assume you broke something and the test failed to notice.
+The four causes above all assume you broke something and the test failed to notice.
 This is the opposite: **the change was incomplete, and the tests were correct about
 what they asserted.**
 
@@ -189,7 +199,8 @@ func TestRegister_MakesEntryRetrievable(t *testing.T) {
 - [ ] If it skips, the skip states *why* and that reason is a real property of the
       platform — not a stand-in for a scenario the test could have expressed
       ("When It Stays Green" above)
-- [ ] If breaking the implementation leaves it green, its three causes were checked
-      in order before blaming the assertion
+- [ ] If breaking the implementation leaves it green, its four causes were checked
+      in order before blaming the assertion — including "the probe changed nothing
+      on this input" ("When It Stays Green" above)
 - [ ] If the change touched a family of sibling paths, each sibling has its own case —
       one row per member, not one row for the family ("3b" above)

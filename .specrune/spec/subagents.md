@@ -136,9 +136,7 @@ api.npmjs.org）：`pi-subagents`（nicobailon，下称 NB）185,674、`@gotgene
   隔离防串味（缺 `SPECRUNE_BIN` 等前提即前置失败，不允许退回真 `specrune` 造成假象）。
   node 缺失或 <22.6 时跳过（版本闸门有表测防放宽）；假 CLI 是 POSIX sh，Windows 上跳过。
   历史实证：它抓出了超时丢部分产出与 `steered` 守卫假通过两个真实缺陷。
-  2026-09-30 补充：假 NB 对端的夹具已按实机形状对齐（spawn 回信 run id 只在
-  `data.details.runId`、`async-complete` 用 `state`+`results[].output`、status DTO 用
-  `details.lifecycleStatus`/`asyncSnapshot.runs[]`、ping 广告 `capabilities.status`）。
+  2026-09-30 补充：假 NB 对端的夹具已按实机形状对齐（四处形状见上文「接缝形状」）。
   夹具与现实脱节等于让全绿的回归资产为错误形状背书——比没覆盖更坏。两条新断言钉住
   本次错位：19 号（run id 只在 `details` 时仍派发成功）、20 号（只有 `state` 即收敛，
   产出取 `results[].output` 而非带前缀的 `summary`）。

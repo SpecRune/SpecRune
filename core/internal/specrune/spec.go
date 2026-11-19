@@ -4,7 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -32,7 +32,8 @@ type SpecFile struct {
 	Tags     []string `json:"tags,omitempty"`
 	Priority int      `json:"priority,omitempty"`
 	Always   bool     `json:"always,omitempty"`
-	// IndexRefs 是 index.md 的 Guidelines Index 表里指向的子文件（仓库相对路径）
+	// IndexRefs 是 index.md 表行（结构判据，见 parseIndexRefs）里指向的仓库内 `.md`
+	// （仓库相对路径），含指向子目录与上层的——它们的存在性同样要查。
 	IndexRefs []string `json:"indexRefs,omitempty"`
 
 	// BodyLines / Headings 是「这份文件有多厚」的两个分量，供 specs 输出提示
@@ -49,8 +50,15 @@ type SpecFile struct {
 }
 
 var (
-	mdLinkRe    = regexp.MustCompile(`\]\(([^)]+\.md)\)`)
-	skipTableRe = regexp.MustCompile(`^\|\s*\[`)
+	// linkTargetRe 取 `](...)` 之间的全部内容，直到右括号：允许空格、`<...>` 定界与
+	// `"标题"` 尾巴，具体形态由 lineLinkTargets 归一。链接文字段不参与匹配，含嵌套
+	// 方括号的链接文字（`[a [b]](./a.md)`）照样命中。
+	//
+	// 已知限制：目标本身含未用 `<...>` 包裹的 `)`（`](./a(1).md)`）时会在第一个 `)`
+	// 处截断成 `./a(1`，该链接既不进 refs 也不进 listed，于是已收录的文件被报成孤儿、
+	// `--fix` 每轮重复追加同一行而不收敛。不修：平衡括号要一套扫描器，而 CommonMark
+	// 本就要求含括号的目标用 `<>` 包裹。真实 spec 树 37 条表行 0 条命中（review F20）。
+	linkTargetRe = regexp.MustCompile(`\]\(([^)]*)\)`)
 )
 
 // LoadSpecFile 读取并解析一个规范文件。
@@ -167,48 +175,262 @@ func firstHeading(body string) string {
 	return ""
 }
 
-// parseIndexRefs 从 index.md 的表格里抽出被引用的规范文件路径。
-//
-// 上游的约定是 index.md 用 markdown 链接指向同层的其它规范文件
-// （见 `## Guidelines Index` 表）。这些引用就是「这个层有哪些规范」的
-// 权威清单，比目录扫描更能反映作者意图。
-func parseIndexRefs(indexRel, body string) []string {
-	dir := filepath.Dir(indexRel)
-	seen := map[string]struct{}{}
-	var out []string
+// indexRow 是 index 表格里的一行（表头、分隔行与数据行一视同仁）。
+type indexRow struct {
+	lineNo int
+	raw    string
+	refs   []string // 该行里全部仓库内 `.md` 链接（仓库相对）
+	listed []string // 其中指向本 index.md **同目录**文件的那些——本层收录
+}
 
-	inSection := false
-	for line := range strings.SplitSeq(body, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "## ") {
-			lower := strings.ToLower(trimmed)
-			// `文件清单` 是中文层（backend/index.md 的 `## 文件清单 {#file-inventory}`）里
-			// 指南表的标题；漏认它会让该层的 IndexRefs 恒为空——index-ref 检查与孤儿
-			// 检测双双静默失效（见 req:backend/cli-command-surface 之外的本任务 design.md）。
-			inSection = strings.Contains(lower, "index") || strings.Contains(lower, "指南") ||
-				strings.Contains(lower, "guidelines") || strings.Contains(trimmed, "文件清单")
-			continue
-		}
-		if !inSection {
-			continue
-		}
-		if !skipTableRe.MatchString(trimmed) {
-			continue
-		}
-		for _, m := range mdLinkRe.FindAllStringSubmatch(trimmed, -1) {
-			target := strings.TrimSpace(m[1])
-			if strings.HasPrefix(target, "http") {
-				continue
-			}
-			p := filepath.ToSlash(filepath.Join(dir, target))
-			if _, ok := seen[p]; ok {
-				continue
-			}
-			seen[p] = struct{}{}
-			out = append(out, p)
+// eachIndexTable 按「表」回调，一张表一次。
+//
+// 判据只有结构：围栏外**连续以 `|` 开头的行**构成一张表，非 `|` 行（空行、散文、任何层级的
+// 标题）结束当前表。标题层级与标题文字完全不参与——关键词白名单让 `## 文件清单` 与
+// `## Available Guides` 先后各静默失效一次，按 `## ` 切段又让扁平 index 与 `###` 分段的
+// index 整层失效（req:consistency#index-orphan）。
+//
+// 围栏代码块里的伪表格整段剔除，复用唯一一份围栏状态机
+// （req:consistency#fence-state-single-source）。
+func eachIndexTable(indexRel, body string, fn func(rows []indexRow)) {
+	dir := filepath.Dir(indexRel)
+	var cur []indexRow
+	flushTable := func() {
+		if len(cur) > 0 {
+			fn(cur)
+			cur = nil
 		}
 	}
-	sort.Strings(out)
+	fencedLines(body, func(lineNo int, line string) {
+		if !strings.HasPrefix(strings.TrimSpace(line), "|") {
+			flushTable()
+			return
+		}
+		refs, listed := indexRowLinks(dir, line)
+		cur = append(cur, indexRow{lineNo: lineNo, raw: line, refs: refs, listed: listed})
+	})
+	flushTable()
+}
+
+// isSeparatorLine 报一行是不是表的分隔行：整行只由 `|`、`-`、`:` 与空白组成且含 `-`。
+//
+// 不能用「含 `---` 子串」：数据行里写 `| x | 用 --- 分隔 |` 会被误认成表壳，新行插进去
+// 就把原表切断了。
+func isSeparatorLine(raw string) bool {
+	hasDash := false
+	for _, r := range raw {
+		switch r {
+		case '-':
+			hasDash = true
+		case '|', ':', ' ', '\t', '\r':
+		default:
+			return false
+		}
+	}
+	return hasDash
+}
+
+// tableColumns 数表头行的列数：按 `|` 分段，忽略首尾空段。
+//
+// 追加行的格数只能从表头读——写死格数插进列数不同的表会写坏结构，而「几列」正是
+// 唯一能从表头读出来的结构事实（review F17）。
+func tableColumns(header string) int {
+	parts := strings.Split(strings.TrimSpace(header), "|")
+	// 行首尾的 `|` 各产生一个空段；数据行也可能不写收尾 `|`，所以只削两侧的空段。
+	if len(parts) > 0 && strings.TrimSpace(parts[0]) == "" {
+		parts = parts[1:]
+	}
+	if len(parts) > 0 && strings.TrimSpace(parts[len(parts)-1]) == "" {
+		parts = parts[:len(parts)-1]
+	}
+	return len(parts)
+}
+
+// tableDataRows 切出表的表头与分隔行之后的数据行。
+func tableDataRows(rows []indexRow) []indexRow {
+	if len(rows) == 0 {
+		return nil
+	}
+	start := 1 // 首行是表头
+	if len(rows) > 1 && isSeparatorLine(rows[1].raw) {
+		start = 2
+	}
+	if start >= len(rows) {
+		return nil
+	}
+	return rows[start:]
+}
+
+// lineLinkTargets 枚举一行里的全部 markdown 链接目标（原始写法，未解析）。
+//
+// 这是**唯一一份**链接枚举：抽取（indexRowLinks）与删行守卫（rowLinksBesides）都只走
+// 这里。两份枚举必然在边界上打架，而打架的方向是 `--fix` 删掉含活引用的整行、或把
+// 「抽取认为有、守卫认为没有」的行反复删/追加而不收敛（review F16）。
+//
+// 口径：
+//   - 行内反引号段先按 `backtickRe` 换成空反引号对（示例不是活引用，与 path-ref 同口径）；
+//   - 取 `](...)` 之间的全部内容，直到右括号——允许空格、`<...>` 定界与 `"标题"` 尾巴；
+//   - 逐条归一：去首尾空白 → 带标题时在第一个 `"` 之前截断 → 剥 `<` `>` 一对定界。
+//
+// 截标题必须排在剥定界之前：`](<./a.md> "tt")` 的 `>` 后面还有标题，先剥定界会把
+// `> "tt"` 一起留下，目标认不出来，已收录的文件被误报成孤儿（review F20）。
+//
+// 只返回原始目标串，不判扩展名、不拼路径：`.md` 过滤与同目录判定是调用方的语义。
+func lineLinkTargets(line string) []string {
+	stripped := backtickRe.ReplaceAllString(line, "``")
+	var out []string
+	for _, m := range linkTargetRe.FindAllStringSubmatch(stripped, -1) {
+		target := strings.TrimSpace(m[1])
+		// 裸目标 + 标题：`./a.md "title"` 与 `<./a b.md> "title"` 两种都要截。只认
+		// 「引号前有空格」的形态，否则文件名里带引号的目标会被拦腰截断。
+		if i := strings.Index(target, `"`); i > 0 {
+			if head := target[:i]; strings.HasSuffix(head, " ") {
+				target = strings.TrimSpace(head)
+			}
+		}
+		target = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(target, "<"), ">"))
+		if target == "" {
+			continue
+		}
+		out = append(out, target)
+	}
+	return out
+}
+
+// indexRowLinks 抽出表行里的 markdown 链接，并分出哪些构成「本层收录」。
+//
+// 链接枚举走 lineLinkTargets（唯一一份，与删行守卫共用）。收录只认同目录目标：
+// `x.md` 与 `./x.md` 算；`./sub/x.md`、`../x.md`、绝对路径与外链不算。
+// 前两种链接仍留在 refs 里——「清单里写了个指向别处的链接」不改变它是一条清单引用，
+// index-ref 的存在性检查要继续守着它。
+func indexRowLinks(dir, line string) (refs, listed []string) {
+	for _, raw := range lineLinkTargets(line) {
+		// 先剥 `?query` 再剥 `#fragment`：表里写 `./a.md#sec` 仍然是在收录 a.md，
+		// 认不出来会把已收录的文件报成孤儿（与 prose 链接检查同一口径）。
+		target, _, _ := strings.Cut(raw, "?")
+		target, _, _ = strings.Cut(target, "#")
+		if target == "" || !strings.HasSuffix(target, ".md") {
+			continue
+		}
+		if strings.Contains(target, "://") || strings.HasPrefix(target, "/") {
+			continue
+		}
+		refs = append(refs, filepath.ToSlash(filepath.Join(dir, target)))
+		name, ok := strings.CutPrefix(target, "./")
+		if !ok {
+			name = target
+		}
+		if name == "" {
+			continue
+		}
+		// 先清理再判「是否同目录」：`././a.md` 与 `sub/../a.md` 都指向本层的 a.md，
+		// 按字面判会让已收录的文件被误报成孤儿（refs 走 Join 已清理，两处口径必须一致）。
+		name = filepath.ToSlash(filepath.Clean(filepath.FromSlash(name)))
+		if name == "." || strings.ContainsAny(name, `/\`) {
+			continue
+		}
+		listed = append(listed, filepath.ToSlash(filepath.Join(dir, name)))
+	}
+	return refs, listed
+}
+
+// indexListRows 抽出 index 正文里全部表行（围栏外连续的 `|` 行，表头与分隔行一视同仁）。
+//
+// 不做任何行级门槛：行的首格是不是链接、表在哪个标题下都不参与判定，链接落在第二格
+// （`| 层 | 索引 |`）同样是收录。空集语义见 parseIndexList。
+func indexListRows(indexRel, body string) []indexRow {
+	var out []indexRow
+	eachIndexTable(indexRel, body, func(rows []indexRow) {
+		out = append(out, rows...)
+	})
+	return out
+}
+
+// indexCandidate 是一张可能接收追加行的表。
+type indexCandidate struct {
+	headerLine int    // 表头行号（1 基）
+	header     string // 表头行原文，供「未修」报告定位
+	anchor     int    // 该表内的落点：末条数据行；空表壳取分隔行
+}
+
+// indexAppendAnchor 给出追加行的落点（1 基行号，0 表示没有唯一落点）与全部候选表。
+//
+// 候选表 = 有数据行且其中至少一行链接了同层 `.md`，或只有表头 + 分隔行的空表壳。
+// **候选表恰好一张**才给落点：它的最后一条数据行（空表壳取分隔行）。候选表为零或
+// 多于一张都返回 0，由调用方如实报未修。
+//
+// 为什么不在多张候选之间猜：`--fix` 是便利，不是权威。按链接条数选会让逐条列文件的
+// 导航表系统性抢走落点；按「文档顺序最后一张」选则在导航表排在清单表之后时把三格新行
+// 塞进两列的导航表（本仓 `.specrune/spec/index.md` 实测：文件清单 22 条 → 目录表 →
+// `## 何时读` 7 条，落点会选中导航表）。标题词表、`## ` 段切、「任意表格都算」三次猜
+// 「作者把哪张表当清单」各静默失效一次。所以这里只数候选个数：判不出来就报未修，
+// 让人一次选对；猜错表会把行插进列数不同的表，是写坏文件。
+func indexAppendAnchor(indexRel, body string) (int, []indexCandidate) {
+	var candidates []indexCandidate
+	eachIndexTable(indexRel, body, func(rows []indexRow) {
+		data := tableDataRows(rows)
+		if len(data) == 0 {
+			if len(rows) > 1 && isSeparatorLine(rows[1].raw) {
+				candidates = append(candidates, indexCandidate{
+					headerLine: rows[0].lineNo, header: rows[0].raw, anchor: rows[1].lineNo,
+				})
+			}
+			return
+		}
+		for _, r := range data {
+			if len(r.listed) > 0 {
+				candidates = append(candidates, indexCandidate{
+					headerLine: rows[0].lineNo, header: rows[0].raw, anchor: data[len(data)-1].lineNo,
+				})
+				return
+			}
+		}
+	})
+	if len(candidates) != 1 {
+		return 0, candidates
+	}
+	return candidates[0].anchor, candidates
+}
+
+// parseIndexRefs 从 index.md 的清单表里抽出被引用的规范文件路径。
+//
+// 清单表由 eachIndexTable 按结构认出来（标题文字不参与），这里收全部仓库内 `.md`
+// 链接——包括指向子目录与上层的，它们的断链同样该报。
+func parseIndexRefs(indexRel, body string) []string {
+	seen := map[string]struct{}{}
+	var out []string
+	for _, row := range indexListRows(indexRel, body) {
+		for _, ref := range row.refs {
+			if _, ok := seen[ref]; ok {
+				continue
+			}
+			seen[ref] = struct{}{}
+			out = append(out, ref)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// parseIndexList 抽出 index.md 的**本层收录**：清单表里指向同目录 `.md` 的目标。
+//
+// 它与 parseIndexRefs 的分工是两种问题：「这条引用还成立吗」要覆盖全部仓库内链接，
+// 而「这一层有哪些文件被收录」只认同目录——子目录、上层、绝对路径与外链都不算本层收录
+// （req:consistency#index-orphan 的承重墙：孤儿只判直接子文件）。
+// 两者共用同一份结构判据，所以修词表那类静默失效不会只坏一半。
+func parseIndexList(indexRel, body string) []string {
+	seen := map[string]struct{}{}
+	var out []string
+	for _, row := range indexListRows(indexRel, body) {
+		for _, ref := range row.listed {
+			if _, ok := seen[ref]; ok {
+				continue
+			}
+			seen[ref] = struct{}{}
+			out = append(out, ref)
+		}
+	}
+	slices.Sort(out)
 	return out
 }
 
