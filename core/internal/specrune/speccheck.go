@@ -248,7 +248,8 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 		if isGateExcluded(sf.Path) {
 			continue
 		}
-		// index-ref：指南表是「这个层有哪些规范」的权威清单，断链直接让清单失真。
+		// index-ref：index 表行里的链接（结构判据，见 req:consistency#index-orphan）是「这个层有哪些
+		// 规范」的导航证据，断链直接让读者走不到。
 		missingIndex := map[string]bool{}
 		for _, ref := range sf.IndexRefs {
 			// 键与正文扫描（下方 missingIndex 查表）统一到绝对路径量纲，否则键永不相等、
@@ -519,28 +520,37 @@ func hasAnchorMarker(line, slug string) bool {
 	return false
 }
 
-// checkIndexOrphans 报告「本层 index.md 的文件清单未收录的本层规范文件」。
+// checkIndexOrphans 报告「本层 index.md 走不到的本层规范文件」（可达性口径）。
 //
-// 判据只认**直接子 `.md`** 与**已解析出清单**的 index，两条都是防误报的承重墙：
-//   - 直接子文件：子目录里的文件不属于本层清单的收录范围，递归扫会把它们全部误报成孤儿；
-//   - 有清单才判：`IndexRefs` 为空说明这份 index 没有可对的权威清单（如
-//     `guides/index.md` 的标题不在识别表），跳过而不是乱猜。
+// 判据只认**直接子 `.md`** 与**至少一条表行链接了同层 `.md`** 的 index，两条都是防误报的承重墙：
+//   - 直接子文件：子目录里的文件不属于本层收录范围，递归扫会把它们全部误报成孤儿；
+//   - 有表行链接才判：parseIndexList 为空说明这份 index 根本没有指向同层 `.md` 的表行
+//     （纯散文 / 只有外链），跳过而不是把整个目录当孤儿报。
+//
+// 判据由结构事实给出（parseIndexList，与 index-ref 共用同一份实现），与标题文字无关——关键词
+// 白名单曾让 `## 文件清单` 与 `## Available Guides` 先后各静默失效一次
+// （req:consistency#index-orphan）。收录取**全部表行的并集**，不区分「清单表」与「导航表」：
+// 检查回答的是可达性，不是作者把哪张表当权威。
 func checkIndexOrphans(specs []SpecFile) []RefProblem {
 	problems := []RefProblem{}
-	// IndexRefs 与候选文件都归一成「POSIX 清理形态」再比，跨平台一致。
+	// 清单与候选文件都归一成「POSIX 清理形态」再比，跨平台一致。
 	norm := func(p string) string {
 		return filepath.ToSlash(filepath.Clean(filepath.FromSlash(p)))
 	}
 	for _, sf := range specs {
-		if !sf.IsIndex || len(sf.IndexRefs) == 0 {
+		if !sf.IsIndex {
+			continue
+		}
+		refs := parseIndexList(sf.Path, sf.Content)
+		if len(refs) == 0 {
 			continue
 		}
 		entries, err := os.ReadDir(filepath.Dir(sf.AbsPath))
 		if err != nil {
 			continue
 		}
-		listed := make(map[string]bool, len(sf.IndexRefs))
-		for _, ref := range sf.IndexRefs {
+		listed := make(map[string]bool, len(refs))
+		for _, ref := range refs {
 			listed[norm(ref)] = true
 		}
 		indexDir := filepath.Dir(sf.Path)

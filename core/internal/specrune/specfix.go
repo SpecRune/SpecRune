@@ -303,6 +303,31 @@ func runSpecFix(repoRoot string, fcfg *specFixConfig, stdout *strings.Builder) (
 				})
 				continue
 			}
+			// 删行会带走整行内容：只有该行**除这条断链外没有任何别的 markdown 链接**时
+			// 才删。一行里还有别的链接（`[a](./a.md)`、`[s](./schema.json)`、外链、
+			// `[p](../proto/x.proto)`）时，删整行等于把活引用和人写的说明一起丢掉——
+			// 宁可漏修，不可丢内容。链接枚举与抽取侧同一份（`lineLinkTargets`），
+			// 否则「抽取认为有、守卫认为没有」会删掉含活引用的整行（review F16）。
+			if strings.Contains(old, "`") {
+				// 行内代码段在枚举器里按「不是活引用」剥掉；但删整行会连它一起丢。
+				// 这条不参与链接枚举，只作内容闸门（review F16）：宁可漏修，不可丢内容。
+				// 判据不细分代码段里是不是链接写法示例——那段可能是人写的正文说明
+				// （`slog`、`config.yaml`），窄化判据会把它们连着说明一起删掉（F21）。
+				report.Actions = append(report.Actions, FixAction{
+					SpecPath: specRel, Line: line, Kind: act.problem.Kind,
+					Old: ref, Applied: false,
+					Basis: "该行含行内代码，删整行会丢内容（可能是写法示例或正文说明），请手工处理",
+				})
+				continue
+			}
+			if hasOtherLinksBesides(old, filepath.Dir(act.spec.Path), ref) {
+				report.Actions = append(report.Actions, FixAction{
+					SpecPath: specRel, Line: line, Kind: act.problem.Kind,
+					Old: ref, Applied: false,
+					Basis: "该行还引用其它文件（不止这一个链接），删整行会丢引用，请手工处理",
+				})
+				continue
+			}
 			edits[specRel] = append(edits[specRel], lineEdit{lineNo: line, remove: true, old: old})
 			report.Actions = append(report.Actions, FixAction{
 				SpecPath: specRel, Line: line, Kind: act.problem.Kind,
@@ -344,11 +369,32 @@ func runSpecFix(repoRoot string, fcfg *specFixConfig, stdout *strings.Builder) (
 				})
 				continue
 			}
+			// 候选表恰好一张才自动追加：多张时「哪张是清单表」结构上判不出来，
+			// 猜错会把行插进列数不同的表。--fix 是便利，不是权威——明说未修，
+			// 把候选表的位置摆出来，让人一次选对。
+			anchor, candidates := indexAppendAnchor(filepath.Dir(ref), act.spec.Content)
+			if anchor == 0 || len(candidates) != 1 {
+				basis := "index 里没有可追加的候选表，未收录；请人工确认 index 表结构"
+				if len(candidates) > 0 {
+					where := make([]string, 0, len(candidates))
+					for _, c := range candidates {
+						where = append(where, fmt.Sprintf("L%d %s", c.headerLine, strings.TrimSpace(c.header)))
+					}
+					basis = fmt.Sprintf("index 里有 %d 张候选表（%s），无法判断该追加到哪张，未收录；请人工选表后补行",
+						len(candidates), strings.Join(where, "；"))
+				}
+				report.Actions = append(report.Actions, FixAction{
+					SpecPath: specRel, Kind: act.problem.Kind,
+					Old: "", New: ref, Applied: false,
+					Basis: basis,
+				})
+				continue
+			}
 			edits[specRel] = append(edits[specRel], lineEdit{appendRef: ref})
 			report.Actions = append(report.Actions, FixAction{
 				SpecPath: specRel, Kind: act.problem.Kind,
 				Old: "", New: ref, Applied: true,
-				Basis: "本层规范文件未被 index 收录，无条件追加进清单表（" + evidence + "）",
+				Basis: "本层规范文件在 index 里走不到，追加进唯一候选表（" + evidence + "）",
 			})
 		}
 	}
@@ -401,7 +447,7 @@ func runSpecFix(repoRoot string, fcfg *specFixConfig, stdout *strings.Builder) (
 					a := &report.Actions[j]
 					if a.SpecPath == rel && a.Kind == RefKindIndexOrphan && a.Applied && a.New == list[i].appendRef {
 						a.Applied = false
-						a.Basis = "落盘时找不到清单表落点，未收录；请人工核对 index 清单结构"
+						a.Basis = "落盘时找不到候选表落点，未收录；请人工核对 index 表结构"
 					}
 				}
 				continue
@@ -473,7 +519,7 @@ type lineEdit struct {
 	remove    bool   // true = 删除该行
 	old       string // 该行原文（含前导空白），用于一致性校验
 	new       string // 改写后的行（fix-rewrite）
-	appendRef string // 非 "" = 向 Guidelines Index 表追加一行（fix-append）
+	appendRef string // 非 "" = 向 index 清单表追加一行（fix-append）
 }
 
 // findLineContaining 找 spec 里第一条包含 ref 的非围栏行，返回 1 基行号与行原文。
@@ -498,43 +544,97 @@ func findLineContaining(sf SpecFile, ref string) (int, string, bool) {
 
 // findIndexRowToRemove 定位 index 清单里指向 ref 的表行，返回 1 基行号与行原文。
 //
-// 只在清单表行（`| [` 开头，与 parseIndexRefs / appendIndexRow 同一口径）里找，
-// 不扫正文：正文里可能出现同名文件的其它引用（`src/norm.md`、子目录里的
-// `./sub/norm.md`），按文件名全文找会删错行。
-// 匹配分两轮：先精确——Join(index 目录, 链接目标) == Ref（表里写 `./norm.md`、
-// `norm.md`、`sub/x.md` 都归一到仓库相对路径比对）；精确命中不存在才退回按
-// base 匹配（容忍解析口径差异），且 base 匹配发生在同目录表格内、误删面已收窄。
+// 只在表行里找（判据与 parseIndexRefs / appendIndexRow 同一份实现，见 indexListRows：
+// 围栏外连续的 `|` 行），不扫正文：正文里可能出现同名文件的其它引用
+// （`src/norm.md`、子目录里的 `./sub/norm.md`），按文件名全文找会删错行。
+// 匹配分两轮：先精确——链接目标按 index 目录归一后与 Ref 比对（表里写 `./norm.md`、
+// `norm.md`、`sub/x.md` 都能精确命中）；精确命中不存在才退回按 base 匹配
+// （容忍解析口径差异），且 base 匹配发生在表格内、误删面已收窄。
 func findIndexRowToRemove(sf SpecFile, ref string) (int, string, bool) {
+	want := filepath.ToSlash(filepath.Clean(filepath.FromSlash(ref)))
 	base := filepath.Base(ref)
-	specDir := filepath.Dir(sf.Path)
-	inSection := false
-	fallback := 0
-	var fallbackRaw string
-	for i, raw := range strings.Split(sf.Content, "\n") {
-		line := strings.TrimSpace(raw)
-		if strings.HasPrefix(line, "## ") {
-			lower := strings.ToLower(line)
-			inSection = strings.Contains(lower, "index") || strings.Contains(lower, "指南") ||
-				strings.Contains(lower, "guidelines") || strings.Contains(line, "文件清单")
-			continue
+	indexDir := filepath.Dir(sf.Path)
+	// 四个优先级槽：精确且唯一链接的干净行最优先——同一断链出现在两行、前一行还引用
+	// 别的文件时，守卫会拒绝删前者，不能让后面那条可安全删除的独链行跟着漏删
+	// （review F15）。只有不存在干净行时才退回首个命中行，让它走「未修」分支。
+	type hit struct {
+		line int
+		raw  string
+	}
+	var exactClean, exactAny, baseClean, baseAny hit
+	save := func(slot *hit, row indexRow) {
+		if slot.line == 0 {
+			*slot = hit{line: row.lineNo, raw: row.raw}
 		}
-		if !inSection || !strings.HasPrefix(line, "| [") {
-			continue
-		}
-		for _, m := range mdLinkRe.FindAllStringSubmatch(line, -1) {
-			target := strings.TrimSpace(m[1])
-			if filepath.ToSlash(filepath.Join(specDir, target)) == filepath.ToSlash(ref) {
-				return i + 1, raw, true
+	}
+	for _, row := range indexListRows(sf.Path, sf.Content) {
+		exact, baseHit := false, false
+		for _, target := range row.refs {
+			if target == want {
+				exact = true
+			} else if filepath.Base(target) == base {
+				baseHit = true
 			}
-			if fallback == 0 && filepath.Base(target) == base {
-				fallback, fallbackRaw = i+1, raw
+		}
+		if exact {
+			save(&exactAny, row)
+			if !rowLinksBesides(row.raw, indexDir, func(p string) bool { return p == want }) {
+				save(&exactClean, row)
+			}
+		}
+		if baseHit {
+			save(&baseAny, row)
+			if !rowLinksBesides(row.raw, indexDir, func(p string) bool { return filepath.Base(p) == base }) {
+				save(&baseClean, row)
 			}
 		}
 	}
-	if fallback > 0 {
-		return fallback, fallbackRaw, true
+	for _, h := range []hit{exactClean, exactAny, baseClean, baseAny} {
+		if h.line > 0 {
+			return h.line, h.raw, true
+		}
 	}
 	return 0, "", false
+}
+
+// hasOtherLinksBesides 报 old 行里除了指向 ref 的那条链接之外，是否还有任何 markdown 链接。
+//
+// indexDir 是 index 文件所在目录（仓库相对），表里的 `./x.md` 按它解析成仓库相对路径，
+// 与 Ref 同一基准。
+//
+// 不能只数 `.md` 链接：`[schema](./schema.json)`、外链、`[p](../proto/x.proto)` 都是有人
+// 维护的活引用，按 `.md` 计数会把它们当成「没别的链接」，整行连活引用与说明一起删掉，
+// 而自愈默认 commit（review F13）。
+func hasOtherLinksBesides(old, indexDir, ref string) bool {
+	want := filepath.ToSlash(filepath.Clean(filepath.FromSlash(ref)))
+	return rowLinksBesides(old, indexDir, func(p string) bool { return p == want })
+}
+
+// rowLinksBesides 报 old 行里是否存在匹配 match 之外的 markdown 链接。
+//
+// 链接枚举走 lineLinkTargets（与抽取侧唯一一份）：两侧口径必须同源，否则「抽取认为这行
+// 有链接、守卫认为没有」会让 `--fix` 删掉含活引用的整行，删完复检又报出新孤儿，来回震荡
+// 不收敛（review F16）。行内反引号段由枚举器先剥掉，这里不再自己剥。
+//
+// 三种目标写法（`./gone.md`、`gone.md`、带 `#frag` / `?query`、`<./a b.md>`）归一后
+// 都能被 match 认出。外链、绝对路径解析不出仓库内目标，一律算「别的链接」。
+func rowLinksBesides(old, indexDir string, match func(repoPath string) bool) bool {
+	for _, target := range lineLinkTargets(old) {
+		target, _, _ = strings.Cut(target, "?")
+		target, _, _ = strings.Cut(target, "#")
+		if target == "" || strings.Contains(target, "://") || strings.HasPrefix(target, "/") {
+			return true
+		}
+		name, ok := strings.CutPrefix(target, "./")
+		if !ok {
+			name = target
+		}
+		name = filepath.ToSlash(filepath.Clean(filepath.FromSlash(name)))
+		if name == "." || !match(filepath.ToSlash(filepath.Join(indexDir, name))) {
+			return true
+		}
+	}
+	return false
 }
 
 // applySpecEdits 把一组行编辑应用到一个 spec 文件的内容上。
@@ -573,7 +673,7 @@ func applySpecEdits(content string, edits []lineEdit) (string, bool) {
 	}
 	content = strings.Join(lines, "\n")
 
-	// index 表追加：插进 Guidelines Index / 文件清单 表的最后一条数据行之后。
+	// index 表追加：插进 index 清单表（结构判据，标题文字不参与）的最后一条数据行之后。
 	// 没找到表就不动——有清单才判（req:consistency#index-orphan），能走到
 	// fix-append 说明解析出过清单，这里找不到只可能是收集与执行之间文件变了。
 	for _, e := range appends {
@@ -587,45 +687,36 @@ func applySpecEdits(content string, edits []lineEdit) (string, bool) {
 	return content, changed
 }
 
-// appendIndexRow 向 index 正文清单表的末尾数据行后追加一行。
-// 表行以 `| [` 开头（与 parseIndexRefs 的 skipTableRe 同一口径）。
+// appendIndexRow 向 index 正文里唯一的候选表的末尾数据行后追加一行。
 //
-// 兜底认表分隔行（`|---|`）：index-ref 先把清单里唯一的数据行删掉后，
-// 表只剩表头与分隔行——孤儿追加仍要有落点，否则「修完断链再收孤儿」这个
-// 组合场景会静默丢一条修复。
+// 落点由 indexAppendAnchor 给（与 parseIndexRefs / findIndexRowToRemove 同一份结构判据，
+// 标题层级与文字都不参与）：候选表 = 有数据行且至少一行链接了同层 `.md`，或只有表头 + 分隔行
+// 的空表壳。候选表恰好一张才追加；零张或多张都返回 false——多张时「哪张是清单表」结构上
+// 判不出来，猜错会把列数不同的行写进表里，宁可报未修（候选唯一性只在 indexAppendAnchor 里判）。
+//
+// 新行的格数**跟着表头派生**：写死三格插进两列表会把表格结构写坏（review F17），而「几列」
+// 是唯一能从表头读出来的结构事实。
+//
+// 调用方只会追加**同层**孤儿（Ref 形如 `<index 目录>/<file>.md`），所以索引目录就是 ref
+// 的目录，无需再传 index 路径。
 func appendIndexRow(content, ref string) (string, bool) {
 	lines := strings.Split(content, "\n")
-	inSection := false
-	lastRow := -1
-	for i, raw := range lines {
-		line := strings.TrimSpace(raw)
-		if strings.HasPrefix(line, "## ") {
-			lower := strings.ToLower(line)
-			inSection = strings.Contains(lower, "index") || strings.Contains(lower, "指南") ||
-				strings.Contains(lower, "guidelines") || strings.Contains(line, "文件清单")
-			continue
-		}
-		if !inSection {
-			continue
-		}
-		if strings.HasPrefix(line, "| [") {
-			lastRow = i
-			continue
-		}
-		// 分隔行：只在还没见到数据行时当锚点（有数据行时数据行更靠后）。
-		if lastRow < 0 && strings.HasPrefix(line, "|") && strings.Contains(line, "---") {
-			lastRow = i
-		}
-	}
-	if lastRow < 0 {
+	// 候选唯一性只在 indexAppendAnchor 里判（它只在恰好一张候选时给非 0 落点）；
+	// 这里取回 cands 只为读表头列数，不再另立判据。
+	anchor, cands := indexAppendAnchor(filepath.Dir(ref), content)
+	if anchor == 0 || len(cands) != 1 {
 		return content, false
 	}
 	name := strings.TrimSuffix(filepath.Base(ref), ".md")
-	row := fmt.Sprintf("| [%s](./%s) | (由 specs --fix 自动收录) | To fill |", name, filepath.Base(ref))
-	// 插在 lastRow 之后；若紧随其后的是表尾分隔行（不会）或空行，仍插在数据行后。
+	cols := max(tableColumns(cands[0].header), 2)
+	cells := make([]string, cols-1) // 第一格放链接，其余填占位
+	for i := range cells {
+		cells[i] = "To fill"
+	}
+	row := fmt.Sprintf("| [%s](./%s) | %s |", name, filepath.Base(ref), strings.Join(cells, " | "))
 	out := make([]string, 0, len(lines)+1)
-	out = append(out, lines[:lastRow+1]...)
+	out = append(out, lines[:anchor]...)
 	out = append(out, row)
-	out = append(out, lines[lastRow+1:]...)
+	out = append(out, lines[anchor:]...)
 	return strings.Join(out, "\n"), true
 }

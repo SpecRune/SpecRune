@@ -26,7 +26,9 @@
   而复检仍红；报告逐条标「散文链接需手工修」。
 - **自愈受 git 时序判据约束**：spec 最后改动**晚于**目标才修（spec 有机会跟上却没跟上）；
   目标更晚一律报「疑似代码 bug」不改，附两侧 commit 与时间——把 bug 写成规格比腐化更糟。
-  孤儿收录同受此判据：代码新增文件而 spec 未动时不自动收录，等人确认。
+  **孤儿收录是例外**：索引漏收是索引过期，与文件新旧无关，因此无条件收录、不查证据。
+- **移除清单行不丢内容**：`index-ref` 只在**该行除目标外没有其它 markdown 链接、也不含行内
+  代码**时删整行，否则降级为「未修」（req:consistency#index-orphan）。
 - **自愈不触碰 `assert` 围栏**：断言是人声明的意图，改它等于让「代码与 spec 一起改错」
   合法化（req:spec-assertion#spec-assertion）——这是挡两边一起错的唯一机制。
 - 自愈默认产生独立 commit（`chore(spec): 自愈 N 处腐化`，只 add 本次改动的 spec 文件）；
@@ -37,11 +39,11 @@
 
 | 类型 | 来源 | 判定 |
 |---|---|---|
-| `index-ref` | index.md「Guidelines Index」表内链接（既有 IndexRefs 解析） | 目标文件必须存在 |
+| `index-ref` | index.md 表行内的 `.md` 链接（结构判据，标题文字不参与；req:consistency#index-orphan） | 目标文件必须存在；指向子目录与上层的链接同样检查 |
 | `path-ref` | 正文反引号 token 与行内 markdown 链接中形如仓库路径者 | 反引号 token 按「规格所在目录 → 仓库根 → `core/` → `core/internal/` → `.specrune/`」顺序解析，全部未命中**且不满足 req:consistency#example-classification-exit-code 分类判据**才记悬空；任务标准工件名（`prd.md`、`design.md`、`implement.md`、`implement.jsonl`、`check.jsonl`、`task.json`）按「任意任务中存在」解析，**活跃任务与归档任务都算**（归档在 `tasks/archive/<YYYY-MM>/<任务>/`，比活跃任务深两级）。markdown 链接 `[text](target)` 另有口径：**跳过围栏代码块（CommonMark 口径：定界符 ``` 或 ~~~、缩进至多 3 空格、关闭须同字符且不短于开栏）与行内反引号段内的链接**（示例不是活引用）、跳过外链与协议相对与绝对路径、目标**先剥 `?query` 再剥 `#fragment`**、剥完为空则跳过、**先按链接所在文件目录解析，未命中才回退上述基准链**（回退链同样接受任务工件名的「任意任务中存在」口径）；覆盖面为散文文件全查、非散文文件（含子目录 index）只查含 `..` 的相对链接（不含 `..` 的目标已被 token 检查覆盖，再查会双报）。**已知限制**：缩进 4 空格的缩进代码块内容不在跳过范围，其中的链接会被报；未命中时的回退见上句，但目标若在 spec 树之外（如技能名 `start.md` 指 `.agents/skills/` 下的文件）仍报——散文里的裸文件名链接请写清相对路径 |
 | `path-example` | 同上，但**解析不出是应该的**（占位模式、机器本地路径、Go 包路径、行号锚点、运行期产物目录） | 分类判据见 req:consistency#example-classification-exit-code；默认只报计数，`--verbose` 逐条输出（`--json` 始终包含），**不计入退出码** |
 | `anchor-ref` | 规范正文里的显式标记 `req:<file>#<slug>`；历史写法 `req:<layer>/<file>#<slug>` | 不带层前缀的命中 `spec/<file>.md`（散文在根目录）；带层前缀的先找 `spec/<layer>/<file>.md`，再找同层 `<stem>-*.md`，最后回退 `spec/<file>.md` |
-| `index-orphan` | 某层 `index.md` 的文件清单（Guidelines Index / `文件清单` 表）未收录的**本层直接子 `.md`** | 文件存在但无人收录（孤儿）；只判直接子文件、只判**已有清单**的层（req:consistency#index-orphan） |
+| `index-orphan` | 某层 `index.md` 的**表行**（围栏外连续的 `|` 行里指向同层 `.md` 的链接；结构判据，标题层级与文字都不参与）未收录的**本层直接子 `.md`** | 文件存在但该层任何表行都没链接到它（孤儿）；收录取**全部表行链接的并集**，不区分清单表与导航表；只判直接子文件、且整份 index 无任何表行链接同层 `.md` 时跳过（req:consistency#index-orphan） |
 | `anchor-duplicate` | 同一文件里同一 `{#slug}` 在**标题行**上被声明两次以上 | 真错误；报第二次及以后的位置，`message` 给首次声明行号（req:consistency#anchor-duplicate） |
 | `retired-budget` | 单文件退役块行数占非空行比例 ≥ 10% | **警告级，不计退出码**；判据只认「标题含关键词」与「`> 已被` / `> 墓碑` 开头的行」，不认「行内包含」（req:spec-health#retired-budget） |
 
@@ -88,19 +90,38 @@ frontmatter `globs` 不校验：无权威文件清单可对，req:injection-chai
 
 ### 孤儿检测（`index-orphan`） {#index-orphan}
 
-某层目录里有 `index.md`、且它的「Guidelines Index / 文件清单」表解析出了子文件清单时，
-**该目录下的直接子 `.md`**（不含 `index.md` 自身）必须都在清单里；缺一项即报
-`index-orphan`。它是**真错误**（计退出码），与引用存在性无关——报的是「文件存在但无人收录」。
+某层有 `index.md` 且它**至少有一张表行链接了同层 `.md`** 时，该目录下**直接子 `.md`**（不含
+`index.md`）必须**至少被任一表行链接一次**，否则报 `index-orphan`（真错误）——报的是「文件
+存在但从 index 走不到」。
 
-两条防误报的承重墙：
+**表 = 围栏外连续以 `|` 开头的行**（非 `|` 行结束当前表）；表行**任意位置**指向**与本 `index.md`
+同目录**的 `.md` 即收录，标题文字与层级不参与判定。判据只有一份实现（`core/internal/specrune/spec.go`
+的 `eachIndexTable` / `indexListRows`），`parseIndexRefs`、`parseIndexList`、`indexAppendAnchor`、
+`findIndexRowToRemove` 共用，否则「查得出、修不动」；围栏内伪表格由唯一围栏状态机剔除
+（req:consistency#fence-state-single-source）。缩进 4 空格的代码块不在围栏口径内，其中示例表格按
+现状被当表。
 
-- **只判直接子文件**：子目录里的文件不属于本层清单的收录范围，递归扫会把它们全部误报成孤儿；
-- **有清单才判**：`IndexRefs` 为空说明这份 index 没有可对的权威清单（如 `guides/index.md` 的标题不在识别表），跳过而不是乱猜。
+**收录 = 全部表行 `listed` 的并集，不区分「清单表」与「导航表」**：`## 何时读` 那类导航表与
+文件清单表一起算——检查回答的是**可达性**（读者能否从 index 找到该文件），不是作者把哪张表
+当权威。**代价**：只在导航表出现的文件不会被催进清单表；但比按「哪张表权威」分类便宜得多。
 
-清单标题的识别面包含 `index` / `指南` / `guidelines` / **`文件清单`**。中文层
-（`backend/index.md` 的 `## 文件清单 {#file-inventory}`）曾因漏认「文件清单」导致该层
-`IndexRefs` 恒空——`index-ref` 与孤儿检测双双静默失效；补认后 backend 的 index 断链
-才重新纳入 `index-ref`。
+抽取口径两份别合并：`parseIndexRefs` 取表内**全部仓库内 `.md`**（含子目录与上层）；
+`parseIndexList` 只认同目录目标。两条承重墙：**只判直接子文件**（递归会把子目录文件全误报）；
+**有表行链接才判**（空集 = 整份 index 无任何表行链接同层 `.md` 即跳过；纯散文 index 合法，
+空集只可能是真没有）。
+
+追加落点（`specs --fix`）：候选表 = 有数据行且至少一行链接同层 `.md`，或只有表头 + 分隔行的
+空表壳。**候选恰好一张**才落它的末条数据行（空表壳取分隔行）；零张或多张都报未修，多张时列出
+每张候选的表头行号与原文让人选。不猜「哪张是清单表」——本仓 `index.md` 的 `## 何时读` 导航表
+有 7 条同层链接、排在 22 条的文件清单之后，按位置/条数/标题猜都会把新行插进两列的导航表。
+`--fix` 是便利不是权威：清单表被删空后只是个**空表壳候选**，候选不唯一时仍报未修。
+
+**移除行不丢内容**：`--fix` 修 `index-ref` 只在**该行除这条断链外没有任何别的链接、且不含行内
+代码**时删整行；否则标「未修」——删整行会连活引用、说明或写法示例一起丢，而自愈默认 commit。
+链接枚举与抽取侧同一份（`lineLinkTargets`）：行内反引号里的示例不算引用，含它的行却不自动删。
+
+**历史教训**：判「哪张表才是清单表」换过三种（标题词表 → 任意 `|` 行 → `## ` 切段），每种都在
+另一方向静默失效一次；结论是删掉问题，按可达性取并集。
 
 ### 锚点重复声明（`anchor-duplicate`） {#anchor-duplicate}
 

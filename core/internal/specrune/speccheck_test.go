@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -1103,7 +1104,7 @@ func TestIndexOrphanCleanWhenListed(t *testing.T) {
 	}
 }
 
-// index 没有可对清单（IndexRefs 为空）时不判孤儿——避免「没清单 = 全孤儿」的误报。
+// index 没有同层清单表（本层收录为空）时不判孤儿——避免「没清单 = 全孤儿」的误报。
 func TestIndexOrphanSkippedWithoutList(t *testing.T) {
 	root := t.TempDir()
 	writeSpecFile(t, root, ".specrune/config.yaml", "session_auto_commit: false\n")
@@ -1132,6 +1133,363 @@ func TestParseIndexRefsRecognizesFileInventory(t *testing.T) {
 	if len(refs) != 2 ||
 		refs[0] != ".specrune/spec/backend/a.md" || refs[1] != ".specrune/spec/backend/b.md" {
 		t.Fatalf("`文件清单` 标题下的两个链接都应被解析，实际: %v", refs)
+	}
+}
+
+// req:consistency#index-orphan：清单表靠**结构**识别，标题文字不参与判定。
+//
+// `## Available Guides` 是 guides/index.md 的真实标题，却不在旧的关键词白名单里，
+// 整层孤儿检测因此静默失效。本用例是该事故的回归锚：标题换了也必须解析出清单。
+func TestParseIndexRefsStructuralCriterion(t *testing.T) {
+	refs := parseIndexRefs(".specrune/spec/guides/index.md",
+		"# Thinking Guides\n\n## Available Guides\n\n"+
+			"| Guide | Purpose |\n|-------|---------|\n"+
+			"| [Reuse](./reuse.md) | 复用 |\n| [Cross](cross.md) | 跨层 |\n")
+	want := []string{".specrune/spec/guides/cross.md", ".specrune/spec/guides/reuse.md"}
+	if !slices.Equal(refs, want) {
+		t.Fatalf("`## Available Guides` 下的同层表应解析出 %v，实际: %v", want, refs)
+	}
+}
+
+// 任意中性标题都成立——判据是结构，不是词表。标题换个与清单无关的说法，
+// 行为必须一模一样；否则下次再来一个 `## 参考` 就是第三次静默失效。
+func TestParseIndexRefsNeutralHeading(t *testing.T) {
+	refs := parseIndexRefs(".specrune/spec/backend/index.md",
+		"# Backend\n\n## 参考\n\n| 文件 | 说明 |\n|---|---|\n| [a](./a.md) | 甲 |\n")
+	if !slices.Equal(refs, []string{".specrune/spec/backend/a.md"}) {
+		t.Fatalf("中性标题下同层表应解析出 a.md，实际: %v", refs)
+	}
+}
+
+// 本层收录只认同目录目标：子目录、上层、绝对路径、外链都不是「本层收录」。
+// 同时钉住两件事：收录面必须窄（否则会把子目录文件误报成孤儿），
+// index-ref 的引用面必须宽（清单里指向别处的断链仍要报）。
+func TestIndexListOnlySameDirTargets(t *testing.T) {
+	body := "# Backend\n\n## Guidelines Index\n\n| 文件 | 说明 |\n|---|---|\n" +
+		"| [同层](./a.md) | 收 |\n" +
+		"| [裸名](b.md) | 收 |\n" +
+		"| [子目录](./sub/c.md) | 不收 |\n" +
+		"| [上层](../d.md) | 不收 |\n" +
+		"| [绝对](/e.md) | 不收 |\n" +
+		"| [外链](https://example.com/f.md) | 不收 |\n"
+	want := []string{".specrune/spec/backend/a.md", ".specrune/spec/backend/b.md"}
+	if refs := parseIndexList(".specrune/spec/backend/index.md", body); !slices.Equal(refs, want) {
+		t.Fatalf("本层收录应只有 %v，实际: %v", want, refs)
+	}
+	refs := parseIndexRefs(".specrune/spec/backend/index.md", body)
+	for _, ref := range []string{".specrune/spec/backend/sub/c.md", ".specrune/spec/d.md"} {
+		if !slices.Contains(refs, ref) {
+			t.Errorf("index-ref 仍应覆盖 %q（断链要报），实际: %v", ref, refs)
+		}
+	}
+	for _, ref := range []string{"/e.md", "https://example.com/f.md"} {
+		if slices.Contains(refs, ref) {
+			t.Errorf("绝对路径与外链不该进 index-ref，实际: %v", refs)
+		}
+	}
+}
+
+// 清单行里的链接写法变体不得改变「是否已收录」：`./a.md#sec`（带锚点）、
+// `././a.md`、`sub/../a.md` 指向的都是本层的 a.md。按字面判会把已收录的文件
+// 报成 index-orphan——对用户是纯噪音，且会把表里的锚点写法一并判失效。
+func TestIndexListToleratesLinkVariants(t *testing.T) {
+	body := "# Backend\n\n## 文件清单\n\n| 文件 | 说明 |\n|---|---|\n" +
+		"| [带锚点](./with-anchor.md#sec) | 甲 |\n" +
+		"| [冗余点](././redundant.md) | 乙 |\n" +
+		"| [回环](sub/../looped.md) | 丙 |\n"
+	want := []string{
+		".specrune/spec/backend/looped.md",
+		".specrune/spec/backend/redundant.md",
+		".specrune/spec/backend/with-anchor.md",
+	}
+	if got := parseIndexList(".specrune/spec/backend/index.md", body); !slices.Equal(got, want) {
+		t.Fatalf("三种写法都应算本层收录 %v，实际: %v", want, got)
+	}
+	if got := parseIndexRefs(".specrune/spec/backend/index.md", body); !slices.Equal(got, want) {
+		t.Fatalf("index-ref 侧的引用 %v，实际: %v", want, got)
+	}
+}
+
+// 围栏代码块里的伪表格不参与识别（req:consistency#fence-state-single-source）：
+// 复用的 fenceState 必须真的被这条判据调用，否则围栏里的示例会被当清单。
+func TestParseIndexRefsSkipsFencedTable(t *testing.T) {
+	refs := parseIndexRefs(".specrune/spec/backend/index.md",
+		"# Backend\n\n## Guidelines Index\n\n```\n| [伪](./fake.md) | 围栏内 |\n```\n")
+	if len(refs) != 0 {
+		t.Fatalf("围栏内的伪表格不得被解析，实际: %v", refs)
+	}
+}
+
+// 端到端：guides 风格的 index（`## Available Guides`）+ 未收录的兄弟 md 必须报
+// `index-orphan`。旧实现在这里退出 0——孤儿检测整层被跳过。
+func TestIndexOrphanGuidesStyleIndex(t *testing.T) {
+	root := t.TempDir()
+	writeSpecFile(t, root, ".specrune/config.yaml", "session_auto_commit: false\n")
+	writeSpecFile(t, root, ".specrune/spec/guides/index.md",
+		"# Thinking Guides\n\n## Available Guides\n\n"+
+			"| Guide | Purpose |\n|-------|---------|\n"+
+			"| [Reuse](./code-reuse.md) | 复用 |\n")
+	writeSpecFile(t, root, ".specrune/spec/guides/code-reuse.md", "# 复用\n")
+	writeSpecFile(t, root, ".specrune/spec/guides/orphan.md", "# 孤儿\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := findProblems(problems, RefKindIndexOrphan, ".specrune/spec/guides/orphan.md")
+	if len(got) != 1 {
+		t.Fatalf("guides 风格 index 下未收录的 orphan.md 应报 1 条 index-orphan，实际: %+v", problems)
+	}
+	if got[0].SpecPath != ".specrune/spec/guides/index.md" {
+		t.Errorf("SpecPath 应指向 guides/index.md，实际 %q", got[0].SpecPath)
+	}
+	for _, ref := range []string{".specrune/spec/guides/code-reuse.md", ".specrune/spec/guides/index.md"} {
+		if g := findProblems(problems, RefKindIndexOrphan, ref); len(g) != 0 {
+			t.Errorf("%q 不该被报为孤儿: %+v", ref, g)
+		}
+	}
+}
+
+// F1：完全扁平的 index（只有 `# 标题` + 表格、没有 `## `）也必须被识别。
+//
+// 中间版本按 `## ` 切段，扁平 index 里「是否在段内」恒 false，`parseIndexList` 为空，
+// 孤儿检测整层静默跳过——与被修的 bug 是同一类失效。判据只认「围栏外连续的 `|` 行」。
+func TestIndexOrphanFlatHeadingIndex(t *testing.T) {
+	root := t.TempDir()
+	writeSpecFile(t, root, ".specrune/config.yaml", "session_auto_commit: false\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md",
+		"# Backend\n\n| 文件 | 覆盖 |\n|------|------|\n| [a](./a.md) | 甲 |\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/a.md", "# A\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/orphan.md", "# 孤儿\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindIndexOrphan, ".specrune/spec/backend/orphan.md"); len(got) != 1 {
+		t.Fatalf("扁平 index 下未收录的 orphan.md 应报 1 条 index-orphan，实际: %+v", problems)
+	}
+}
+
+// F1：只用 `### 文件清单` 分段同样成立——标题层级不参与判定。
+func TestIndexOrphanDeepHeadingIndex(t *testing.T) {
+	root := t.TempDir()
+	writeSpecFile(t, root, ".specrune/config.yaml", "session_auto_commit: false\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md",
+		"# Backend\n\n### 文件清单\n\n| 文件 | 说明 |\n|---|---|\n| [a](./a.md) | 甲 |\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/a.md", "# A\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/orphan.md", "# 孤儿\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindIndexOrphan, ".specrune/spec/backend/orphan.md"); len(got) != 1 {
+		t.Fatalf("`###` 分段的 index 下未收录的 orphan.md 应报 1 条 index-orphan，实际: %+v", problems)
+	}
+}
+
+// F2-1：链接落在第二格（`| 层 | 索引 |` 风格）同样是收录。
+//
+// 旧实现的行级门只认 `| [`，第二格的链接被滤掉，已收录的文件被报成孤儿。
+func TestIndexListSecondCellLink(t *testing.T) {
+	root := t.TempDir()
+	writeSpecFile(t, root, ".specrune/config.yaml", "session_auto_commit: false\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md",
+		"# Backend\n\n## Guidelines Index\n\n| 层 | 索引 |\n|---|---|\n| 实现 | [a](./a.md) |\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/a.md", "# A\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/orphan.md", "# 孤儿\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findProblems(problems, RefKindIndexOrphan, ".specrune/spec/backend/a.md"); len(got) != 0 {
+		t.Errorf("第二格的链接同样是收录，a.md 不该被报孤儿: %+v", got)
+	}
+	if got := findProblems(problems, RefKindIndexOrphan, ".specrune/spec/backend/orphan.md"); len(got) != 1 {
+		t.Errorf("未收录的 orphan.md 仍应报 1 条 index-orphan，实际: %+v", problems)
+	}
+}
+
+// F2-2：整张表只指向子目录时 `parseIndexRefs` 仍非空。
+//
+// 旧实现的段级门要求段内有「本层收录」，只含子目录链接的表整段被丢，index-ref 覆盖面
+// 比白名单版本更窄。引用面与收录面是同一次解析的两种投影，不能各用一套门槛。
+func TestParseIndexRefsSubdirOnlyTable(t *testing.T) {
+	body := "# Backend\n\n## Guidelines Index\n\n| 层 | 索引 |\n|---|---|\n" +
+		"| 后端 | [backend](./backend/index.md) |\n"
+	want := []string{".specrune/spec/backend/backend/index.md"}
+	if got := parseIndexRefs(".specrune/spec/backend/index.md", body); !slices.Equal(got, want) {
+		t.Fatalf("只含子目录链接的表仍应进 index-ref，期望 %v，实际: %v", want, got)
+	}
+	if got := parseIndexList(".specrune/spec/backend/index.md", body); len(got) != 0 {
+		t.Fatalf("子目录目标不是本层收录，实际: %v", got)
+	}
+}
+
+// 孤儿的语义是**可达性**，不是「哪张表是清单表」：某层只要有任何一张表行链接了同层
+// `.md`，该层每个直接子文件都必须至少被任一表行链接一次。
+//
+// 所以「场景导航表列了 nav.md、文件清单表列了 a.md」时，两张表都是「读者能从 index
+// 找到这个文件」的证据，nav.md 与 a.md 都不算孤儿；只有两边都没提到的 silent.md 报。
+// 这是预期行为（代价：只出现在导航表里的文件不会被催进清单表）。按「哪张表才是权威
+// 清单」分类会让这条从「漏报」变成「误报」，两个方向都错过——结构上判不出来。
+func TestIndexOrphanReachabilityAcrossTables(t *testing.T) {
+	root := t.TempDir()
+	writeSpecFile(t, root, ".specrune/config.yaml", "session_auto_commit: false\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md",
+		"# Backend\n\n## 何时读\n\n| 场景 | 先读 |\n|---|---|\n"+
+			"| 导航 | [nav](./nav.md) |\n\n"+
+			"## 文件清单\n\n| 文件 | 说明 |\n|---|---|\n"+
+			"| [a](./a.md) | 甲 |\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/nav.md", "# 导航目标\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/a.md", "# A\n")
+	writeSpecFile(t, root, ".specrune/spec/backend/silent.md", "# 两边都没提\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	orphans := findProblems(problems, RefKindIndexOrphan, ".specrune/spec/backend/silent.md")
+	if len(orphans) != 1 {
+		t.Fatalf("只有两边都没提到的 silent.md 该报孤儿，实际: %+v", problems)
+	}
+	for _, ref := range []string{".specrune/spec/backend/nav.md", ".specrune/spec/backend/a.md"} {
+		if got := findProblems(problems, RefKindIndexOrphan, ref); len(got) != 0 {
+			t.Errorf("%q 已被某张表行链接（可达），不该报孤儿: %+v", ref, got)
+		}
+	}
+}
+
+// F11（记录现状，不加判据）：缩进代码块在本仓围栏口径里**不是**围栏
+// （req:consistency#fence-state-single-source 只管 ``` / ~~~），所以 4 空格缩进块里的
+// 示例表格会被当成表。这是已知边界，以围栏口径为准——不为它加第二套缩进状态机，
+// 否则「表 = 围栏外连续 | 行」这条判据就多出第二份入口。
+func TestIndexListIndentedBlockIsTable(t *testing.T) {
+	body := "# Backend\n\n示例：\n\n    | 文件 | 说明 |\n    |---|---|\n    | [x](./x.md) | 示例 |\n"
+	if got := parseIndexList(".specrune/spec/backend/index.md", body); !slices.Equal(got, []string{".specrune/spec/backend/x.md"}) {
+		t.Fatalf("缩进代码块不在围栏口径内，其表格按现状会被当表：期望 [x.md]，实际: %v", got)
+	}
+	if got, cands := indexAppendAnchor(".specrune/spec/backend/index.md", body); got != 7 || len(cands) != 1 {
+		t.Fatalf("同理落点落在该表末条数据行（7，唯一候选），实际 %d 张候选 %d", got, len(cands))
+	}
+}
+
+// 落点规则：**候选表恰好一张**才给落点（该表末条数据行；空表壳取分隔行）。
+//
+// 候选表 = 有数据行且至少一行链接了同层 `.md`，或只有表头 + 分隔行。多张候选时返回 0 并
+// 交出全部候选——「哪张表才是权威清单」在结构上不可判定（F14：本仓 `.specrune/spec/index.md`
+// 的导航表 `## 何时读` 排在文件清单表之后，按「取靠后那张」会把三格新行插进两列的导航表）。
+// `--fix` 是便利不是权威：判不出来就报未修，让人一次选对。
+func TestIndexAppendAnchorRequiresUniqueCandidate(t *testing.T) {
+	cases := []struct {
+		name     string
+		body     string
+		want     int
+		wantCand int
+	}{
+		{
+			// 唯一候选：导航表没有同层链接（不是候选），清单表是唯一落点。
+			name: "单候选导航表不算",
+			body: "# I\n\n| 场景 | 先读 |\n|---|---|\n| 甲 | 见文档 |\n\n" +
+				"| 文件 | 说明 |\n|---|---|\n| [a](./a.md) | 甲 |\n| [b](./b.md) | 乙 |\n",
+			want: 10, wantCand: 1,
+		},
+		{
+			// F14 的复现体：导航表 + 清单表都链接同层 md，候选 2 张 → 不猜。
+			name: "两表都链接同层则不猜",
+			body: "# I\n\n| 场景 | 先读 |\n|---|---|\n| 甲 | [a](./a.md) |\n| 乙 | [b](./b.md) |\n\n" +
+				"| 文件 | 说明 |\n|---|---|\n| [a](./a.md) | 甲 |\n",
+			want: 0, wantCand: 2,
+		},
+		{
+			// 两张同形清单表同样判不出来——链接条数、列数、位置都不参与选表。
+			name: "两张同形表不猜",
+			body: "# I\n\n| A | B |\n|---|---|\n| [a](./a.md) | 甲 |\n| [b](./b.md) | 乙 |\n\n" +
+				"| C | D |\n|---|---|\n| [c](./c.md) | 丙 |\n| [d](./d.md) | 丁 |\n",
+			want: 0, wantCand: 2,
+		},
+		{
+			// 一张同层链接都没有的表不是候选：没有候选就不猜落点。
+			name: "无候选表返回 0",
+			body: "# I\n\n| 场景 | 先读 |\n|---|---|\n| 甲 | 见文档 |\n",
+			want: 0, wantCand: 0,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, cands := indexAppendAnchor(".specrune/spec/backend/index.md", c.body)
+			if got != c.want || len(cands) != c.wantCand {
+				t.Fatalf("落点应为第 %d 行、候选 %d 张，实际 %d / %d\n%s",
+					c.want, c.wantCand, got, len(cands), c.body)
+			}
+		})
+	}
+}
+
+// 多候选时报告要能定位到人眼：每张候选的表头行号与表头原文都进 Basis。
+func TestIndexAppendAnchorReportsCandidateLocations(t *testing.T) {
+	body := "# I\n\n## 文件清单\n\n| 文件 | 说明 |\n|---|---|\n| [a](./a.md) | 甲 |\n\n" +
+		"## 何时读\n\n| 场景 | 先读 |\n|---|---|\n| 乙 | [b](./b.md) |\n"
+	anchor, cands := indexAppendAnchor(".specrune/spec/backend/index.md", body)
+	if anchor != 0 {
+		t.Fatalf("两表都是候选时不该给落点，实际 %d", anchor)
+	}
+	if len(cands) != 2 {
+		t.Fatalf("应报 2 张候选表，实际 %d: %+v", len(cands), cands)
+	}
+	if cands[0].headerLine != 5 || !strings.Contains(cands[0].header, "文件") {
+		t.Errorf("首张候选应带表头行号 5 与原文，实际 %+v", cands[0])
+	}
+	if cands[1].headerLine != 11 || !strings.Contains(cands[1].header, "场景") {
+		t.Errorf("第二张候选应带表头行号 11 与原文，实际 %+v", cands[1])
+	}
+}
+
+// F3-1：清单表被同轮删空（只剩表头 + 分隔行）时，新行落进那张表的分隔行之后。
+//
+// 旧实现的表壳兜底跨段扫第一张含 `---` 的行，会把新行插进前面 `## 何时读` 之类的无关表。
+func TestIndexAppendAnchorFallsBackToEmptiedTable(t *testing.T) {
+	body := "# I\n\n## 何时读\n\n| 场景 | 先读 |\n|---|---|\n| 改代码 | 本目录 |\n\n" +
+		"## 文件清单\n\n| 文件 | 说明 |\n|---|---|\n"
+	// 格数跟着表头派生（这张表 2 列 → 新行 2 格，review F17）。
+	want := body + "| [extra](./extra.md) | To fill |\n"
+	got, ok := appendIndexRow(body, ".specrune/spec/backend/extra.md")
+	if !ok {
+		t.Fatalf("被删空的清单表仍应给出落点，实际未追加")
+	}
+	if got != want {
+		t.Fatalf("新行应落进被删空那张表的分隔行之后。\n期望:\n%s\n实际:\n%s", want, got)
+	}
+}
+
+// F3-2：数据行里含 `---` 不是分隔行，不得当表壳落点。
+func TestIndexAppendAnchorSeparatorNotSubstring(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want int
+	}{
+		{
+			// 前面表的 `---` 数据行不是分隔行；真正的空表壳是后面那张。
+			name: "数据行含 --- 不算表壳",
+			body: "# I\n\n| 场景 | 先读 |\n|---|---|\n| 说明 | 用 --- 分隔 |\n\n" +
+				"| 文件 | 说明 |\n|---|---|\n",
+			want: 8,
+		},
+		{
+			name: "没有空表壳时返回 0",
+			body: "# I\n\n| 场景 | 先读 |\n|---|---|\n| 说明 | 用 --- 分隔 |\n",
+			want: 0,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got, cands := indexAppendAnchor(".specrune/spec/backend/index.md", c.body); got != c.want || len(cands) > 1 {
+				t.Fatalf("落点应为 %d，实际 %d（候选 %d 张）\n%s", c.want, got, len(cands), c.body)
+			}
+		})
 	}
 }
 

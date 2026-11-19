@@ -21,6 +21,12 @@ the questions that get skipped under time pressure.
 | [Cross-Layer Thinking Guide](./cross-layer-thinking-guide.md) | Trace data across layer boundaries | When a change touches three or more layers |
 | [Failure-Mode Thinking Guide](./failure-mode-thinking-guide.md) | Decide the failure path before the happy path | Any I/O, parsing, batching, fallback, or timeout |
 | [Test Thinking Guide](./test-thinking-guide.md) | Know what each test proves | Writing, trusting, or reviewing any test |
+| [Subagent Dispatch Thinking Guide](./subagent-dispatch-thinking-guide.md) | Read the run's artifacts before believing an "ended without a report"; the report is the product, the exit status is not | Dispatching a subagent, or about to re-run one that looked failed |
+| [CLI Command Inventory](./cli-command-inventory.md) | The `internal/cli` command surface: `App` signature, root dispatch table, `--help` coverage, alias discipline | Adding, renaming, or wiring a CLI command |
+| [Codex Dispatch Consistency](./codex-dispatch-consistency.md) | Codex research dispatch: identity resolution, strict validation before `Dispatch`, launch verification | Changing `dispatch`, its flags, or the Codex coordination template |
+| [Logging Guidelines](./logging-guidelines.md) | What must be logged (degradations, subprocess lifecycle) and what stays silent (success path, `--json`) | Adding an error path, a fallback, or a debug observation point |
+| [Quality Guidelines](./quality-guidelines.md) | Build and release toolchain, lint gates, dependency and jscompat discipline, branch and pre-commit rules | Touching Taskfile, the release matrix, linters, or about to commit |
+| [Skill Docs Package](./skill-docs-package.md) | Skill package contract under the Agent Skills spec: frontmatter keys, references, install paths | Creating or editing anything under `core/internal/specrune/assets/skills/` |
 
 ---
 
