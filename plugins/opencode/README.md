@@ -4,16 +4,19 @@ SpecRune 的 OpenCode 宿主插件与安装器。
 
 ## 安装
 
-插件包依赖 `specrune`，npm 会按平台装上对应的 `specrune-<os>-<arch>` 平台包。
-global 安装把解析到的二进制绝对路径写进插件，运行时不再依赖手动安装的 CLI；
-project 安装保留占位符（项目文件随仓库提交，绝对路径换台机器即失效），本机路径
-记在 `.specrune/.state/plugins/opencode.json` 的 `cliPath`。运行时从插件目录向上
-找最近的 `.specrune` 读该路径，取不到再找项目 `node_modules` 里的平台包，最后
-回退 PATH。
+插件包**不带** CLI（不再声明 `dependencies.specrune`）：整机共用一份全局 `specrune`，
+安装器把它的绝对路径注入到生成的插件里，运行时不再依赖 PATH；机器上没有时安装器
+当场 `npm i -g specrune@<本包版本>` 补上（非交互环境不装，打印安装命令并以非 0
+退出）。global 安装直接注入该绝对路径；project 安装保留占位符（项目文件随仓库
+提交，绝对路径换台机器即失效），本机路径记在
+`.specrune/.state/plugins/opencode.json` 的 `cliPath`。运行时从插件目录向上找最近的
+`.specrune` 读该路径，取不到再找项目 `node_modules` 里的平台包（迁移期兜底，下个
+大版本删除），最后回退 PATH。
 
-安装器的通用编排在 `specrune` 包内的 `specrune/lib/installer-core.mjs`（共享核心）；
-本包只保留 OpenCode 的落点、模板与互斥探针。入口命令不变：`specrune-opencode install`
-仍是用户入口。共享核心随 `specrune` 发布，旧版 `specrune` 缺少它时安装器会提示升级。
+安装器的通用编排是随本包发布的 `lib/installer-core.mjs`（共享核心的副本，源在仓库
+`npm/cli/lib/installer-core.mjs`）；本包只保留 OpenCode 的落点、模板与互斥探针。
+入口命令不变：`specrune-opencode install` 仍是用户入口。共享核心与平台表
+（`lib/platforms.cjs`）都由 `npm/stage.mjs` 复制进本包，仓库内是源头。
 
 默认按项目安装（`<项目>/.opencode/`）；缺 `.specrune/workflow.md` 时安装器会先
 自动调用 `specrune init --dir <项目根> --developer <名字>`：
@@ -31,9 +34,10 @@ npm i -g specrune-opencode
 specrune-opencode install -g
 ```
 
-`npx specrune-opencode install` 只适合临时试装：npx 的临时目录会被清理，运行期
-找不到随包安装的 CLI，仍需另外全局安装 `specrune` 并依赖 PATH。要让插件自带 CLI，
-请用上面的全局安装。
+`npx specrune-opencode install` 只适合临时试装：npx 的临时目录会被清理。
+插件本身不带 CLI——整机共用一份全局 `specrune`，安装器把它的绝对路径注入到生成的
+插件里；机器上没有时安装器当场 `npm i -g specrune@<本包版本>` 补上（非交互
+环境不装，打印安装命令并非 0 退出）。所以上面这条全局安装同时解决了 CLI 与插件。
 
 `--dir` 可显式指定项目根；不传时按最近的 `.specrune/` 祖先 → git worktree 根 →
 当前目录识别。
@@ -79,7 +83,7 @@ specrune-opencode install --developer "你的名字"
 
 状态写在 `<配置根>/specrune-install.json`（项目级为
 `.specrune/.state/plugins/opencode.json`），记录 `{ protocol, version, cli, cliPath, files }`。
-运行时插件读项目级的 `cliPath` 定位本机二进制；CLI 本身不读它，它只服务安装器的
+运行时插件读项目级的 `cliPath` 定位本机那份 CLI；CLI 本身不读它，它只服务安装器的
 升级、卸载与运行期定位。
 
 ## 命令

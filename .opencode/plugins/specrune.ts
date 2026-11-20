@@ -51,9 +51,10 @@ function findOnPath(name: string): string | undefined {
   return undefined;
 }
 
-// npm 平台包映射表是 npm/cli/lib/launcher.js 的 TARGETS 的镜像，那边是唯一出处。
-// 插件落盘在宿主配置目录、包里不带 npm/cli 模板，运行时只能抄一份；漂移由
-// npm/stage.test.mjs 的平台包名断言与安装器同表兜住。
+// npm 平台包映射表：唯一出处是 npm/cli/lib/platforms.cjs（installer-core 直接 import 它）。
+// 运行时不能直接 import：`lib/` 只在 stage 出来的插件包里才存在，仓库内 link 形态的
+// 插件是从源码目录加载的，硬 import 会让开发态直接加载失败。所以这里留一张极小的
+// 镜像，漂移由 npm/stage.test.mjs 对着 launcher.TARGETS 逐项对账兜住。
 const NPM_PLATFORM_PACKAGES: Record<string, string> = {
   "linux-x64": "specrune-linux-x64",
   "linux-arm64": "specrune-linux-arm64",
@@ -63,7 +64,7 @@ const NPM_PLATFORM_PACKAGES: Record<string, string> = {
   "win32-arm64": "specrune-windows-arm64",
 };
 
-// 安装器在落盘前把带引号的占位符替换成本机平台二进制的绝对路径，但只对 global
+// 安装器在落盘前把带引号的占位符替换成整机共享 CLI 的绝对路径，但只对 global
 // 安装这样做：project 的插件文件通常随仓库提交，绝对路径换台机器就失效。project
 // 安装把路径记在机器本地状态里，见 findProjectStateBinary。
 const BUNDLED_SPECRUNE = "__SPECRUNE_BUNDLED_BIN__";
@@ -97,6 +98,9 @@ function isCmdShim(command: string): boolean {
 //
 // 每层查两处：npm 提升后的 <dir>/node_modules/<pkg>，以及 npm 因版本冲突
 // 塞进 <dir>/node_modules/specrune/node_modules/<pkg> 的嵌套副本。
+// 迁移期保留，下个大版本删：插件包不再带 specrune 依赖，正常机器上命中前面几档
+// （注入的整机共享 CLI / 状态里的 cliPath）就够；留这一档是因为老项目里仍可能
+// 躺着按旧契约装的 node_modules/specrune-<os>-<arch>。
 function findPlatformPackageBinary(): string | undefined {
   const pkg = NPM_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
   if (!pkg) return undefined;

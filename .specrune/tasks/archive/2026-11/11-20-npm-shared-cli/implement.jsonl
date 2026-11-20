@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/npm-distribution.md","reason":"包模型、落点矩阵、反模式是本次改动的直接依据"}
+{"file":".specrune/spec/backend/agent-plugin-contract.md","reason":"代际解绑后 protocol 是唯一兼容兜底"}

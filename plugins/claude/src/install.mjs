@@ -1,7 +1,8 @@
 // specrune-claude 安装器 adapter。
 //
 // 通用编排（参数解析、CLI 定位、状态/哈希/原子写、scope 校验、互斥检测、
-// skills 调用、install/uninstall/status 流程）在 specrune/lib/installer-core.mjs；
+// skills 调用、install/uninstall/status 流程）在包内 lib/installer-core.mjs（随包发布，
+// 源码唯一出处是仓库的 npm/cli/lib/installer-core.mjs）；
 // 这里只保留 Claude Code 的落点、模板、settings.json hooks/env 键级合并与擦除、
 // 旧 hook 路径识别。安装器放在插件包而不是 Go CLI 的原因见 README：
 // 宿主装配是插件的版本轴。
@@ -14,12 +15,15 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// 发布后从 specrune 依赖导入；源码仓库未执行 npm install，回退到仓库内的父包。
-// 旧版 specrune 没有 lib/installer-core.mjs：两档都解析不到时给可操作错误，
-// 不让裸 ERR_MODULE_NOT_FOUND 堆栈直接抛给用户。
+// 共享安装核心随插件包发布：stage 把仓库里的 npm/cli/lib/installer-core.mjs 复制成
+// 包内 lib/installer-core.mjs。插件不再依赖 specrune 包——CLI 是机器上的全局共享
+// 二进制，不由每个插件各带一份。源码仓库里没有这份副本，回退到仓库内父包；
+// 两档都解析不到说明插件包缺文件，给可操作错误而不是裸 ERR_MODULE_NOT_FOUND 堆栈。
+const BUNDLED_CORE = new URL("../lib/installer-core.mjs", import.meta.url);
+
 async function loadInstallerCore() {
   try {
-    return await import("specrune/lib/installer-core.mjs");
+    return await import(BUNDLED_CORE.href);
   } catch (err) {
     if (!err || err.code !== "ERR_MODULE_NOT_FOUND") throw err;
     try {
@@ -27,9 +31,8 @@ async function loadInstallerCore() {
     } catch (fallbackErr) {
       if (!fallbackErr || fallbackErr.code !== "ERR_MODULE_NOT_FOUND") throw fallbackErr;
       throw new Error(
-        "无法加载共享安装核心 specrune/lib/installer-core.mjs：当前 specrune 版本不含 installer-core。" +
-          "请升级 specrune 后重试（npm i -g specrune@latest）；" +
-          "若 specrune 尚未安装，请重新安装本插件。" +
+        "无法加载共享安装核心：插件包不完整（缺少 lib/installer-core.mjs 或 lib/platforms.cjs）。" +
+          "请重新安装本插件（npm i -g specrune-claude）。" +
           `\n原始错误: ${err.message}`,
       );
     }
@@ -103,8 +106,9 @@ settings.json 合并只动本工具的事件 hook 与 env 键：
   hooks.SessionStart      startup / clear / compact 各一条 <CLI 绝对路径> hook-claude
   hooks.UserPromptSubmit  一条同上的 hook 命令
   env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR = "1"（用户已设则不覆盖）
-全局安装会把插件包自带的 specrune 二进制复制到 <宿主根>/specrune/bin/；project
-安装不复制（CLI 全局唯一），hook 指向解析到的全局 CLI，找不到时保留裸命令回退 PATH。
+本工具不再在宿主目录里放二进制副本：两台以上宿主共用机器上那一份全局 specrune
+CLI，安装时找不到或版本落后就补装（非交互环境改为提示手动安装并失败），hook 一律
+写成该 CLI 的绝对路径。卸载时会清掉旧版本残留的 <宿主根>/specrune/ 目录。
 技能由 'specrune skills install --adapter claude --scope <scope>' 统一落位。
 project 模式缺 .specrune/workflow.md 时先自动运行 specrune init --dir <项目根>；
 初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install 退出非 0 并给出
@@ -121,8 +125,9 @@ export function locateBundledBinary() {
 
 export { contentHash, rawHash };
 
-// bundledRel 是自带 CLI 在宿主根下的相对路径。放进 `<root>/specrune/bin/`：
-// 这个目录只归本工具，卸载时整目录清掉，不会碰到用户自己的文件。
+// bundledRel 是旧版自带 CLI 的落点（`<root>/specrune/bin/`）。现在不再往里写
+// 任何东西，这个路径只剩两个用处：识别/擦除旧安装留下的 hook 命令，以及卸载时
+// 整目录清场（该目录只归本工具，不会碰到用户自己的文件）。
 export function bundledRel() {
   return process.platform === "win32" ? "specrune/bin/specrune.exe" : "specrune/bin/specrune";
 }
@@ -141,9 +146,9 @@ function bundledDir(targets) {
 function missingBinaryWarning(bundledBinary) {
   const tail =
     "hook 命令保留裸 `specrune hook-claude`，运行时回退 PATH 上的 specrune。" +
-    "请用 `npm i -g specrune-claude` 安装（npx 的临时目录会被清理），或设置 SPECRUNE_BIN 指向二进制。";
-  if (bundledBinary) return `解析到的 specrune 二进制读不到（${bundledBinary}）。${tail}`;
-  return `未找到本机平台的 specrune 二进制（缺少 specrune 依赖）。${tail}`;
+    "请用 `npm i -g specrune` 装上共享 CLI，或设置 SPECRUNE_BIN 指向它的绝对路径。";
+  if (bundledBinary) return `解析到的 specrune CLI 读不到（${bundledBinary}）。${tail}`;
+  return `未找到本机上的 specrune CLI。${tail}`;
 }
 
 function binaryUsable(path) {
@@ -155,8 +160,6 @@ function binaryUsable(path) {
     return false;
   }
 }
-
-// 二进制要按字节读，不能走 utf8——否则落盘的是替换字符而不是原可执行文件。
 
 // listMarkdown 读包内一个目录的 .md，返回安装后的 POSIX 相对路径与正文。
 // 排序让安装计划与状态文件稳定：每次 install 给出不同顺序会让「这次改了什么」
@@ -179,36 +182,22 @@ function listMarkdown(srcDir, targetDir) {
 // 额外落点（链接优先、复制回退）。包内 skills/ 仍保留一个版本周期，只作旧版
 // 安装器与离线参考，本安装器不读取。
 //
-// bin/specrune[.exe] 只在全局安装时作为宿主目录副本产出；project 模式不复制
-// CLI（全局唯一），hook 指向解析到的全局 CLI 或 PATH。卸载仍沿用旧语义，
-// 把解析到的二进制列入模板哈希，用于无状态时判断文件是否原样。
+// 二进制不在落盘清单里：CLI 全机器一份，由安装器保证它存在（缺了就补装），
+// 不再往宿主目录塞副本。旧版本写下的 <宿主根>/specrune/bin/ 仍由
+// hookInfo / statusPayload / uninstallExtra 认领，保证升级与卸载都收得干净。
 export function templateFiles(bundledBinary = locateBundledBinary(), ctx) {
   if (ctx) ctx.bundledBinary = bundledBinary;
-  const projectInstall = ctx?.command === "install" && ctx?.isProject === true;
-  const bundled = projectInstall ? null : bundledBinaryEntry(bundledBinary);
   return [
-    ...(bundled ? [bundled] : []),
     ...listMarkdown(AGENTS_REL, "agents"),
     ...listMarkdown(COMMANDS_REL, "commands"),
   ];
 }
 
-// bundledBinaryEntry 读成 Buffer 模板项；读不到（缺依赖、SPECRUNE_BIN 指错）
-// 返回 null，调用方就不把二进制放进落盘清单。
-function bundledBinaryEntry(bundledBinary) {
-  if (!bundledBinary) return null;
-  let content;
-  try {
-    content = readFileSync(bundledBinary);
-  } catch {
-    return null;
-  }
-  return { rel: bundledRel(), content };
-}
-
-// hookCommandFor 是 settings 里本工具的完整命令。路径加引号：宿主配置目录
-// 可以在含空格的用户目录下（Windows 的 `C:\Users\John Doe`），裸路径会被
-// shell 拆成两个参数；引号不影响不含空格的路径。
+// hookCommandFor 拼出「宿主目录里那份副本」的完整命令。旧版全局安装把二进制
+// 写进 `<root>/specrune/bin/`，现在安装不再复制，这个函数只服务重建/擦除旧命令
+// （isOurHookCommand、legacy 的 wanted 列表）。路径加引号：宿主配置目录可以在
+// 含空格的用户目录下（Windows 的 `C:\Users\John Doe`），裸路径会被 shell
+// 拆成两个参数；引号不影响不含空格的路径。
 export function hookCommandFor(root) {
   if (!root) return HOOK_COMMAND;
   return hookCommandForBinary(join(resolve(root), ...bundledRel().split("/")));
@@ -274,10 +263,10 @@ function commandExecutable(command) {
 
 // isOurHookCommand 认三类命令：
 //   - 裸 `specrune hook-claude`（旧安装，或没有依赖时的 PATH 回退）；
-//   - `<root>/specrune/bin/` 下的绝对路径 + hook-claude（全局安装写进宿主
-//     目录的副本，或同根下的上一版安装）；
-//   - 当前解析到的全局 CLI 或状态文件里记录的 cliPath（project 模式不复制
-//     二进制，hook 直接指向全局 CLI）。
+//   - `<root>/specrune/bin/` 下的绝对路径 + hook-claude（旧版全局安装把副本
+//     写进宿主目录，现在只剩清场用途）；
+//   - 当前解析到的共享 CLI 或状态文件里记录的 cliPath（任何模式都不复制
+//     二进制，hook 直接指向它）。
 // 第三类必须显式传入，避免把用户自己指向别处 specrune 的 hook 当成我们的。
 export function isOurHookCommand(command, root = "", ownedExecutables = []) {
   if (typeof command !== "string") return false;
@@ -611,16 +600,10 @@ function otherScopeError(other) {
 function hookInfo(targets, templates, bundledBinary) {
   const isProject = targets.scope === "project";
   const cliUsable = binaryUsable(bundledBinary);
-  const hasBinary = templates.some((file) => isBinaryRel(file.rel));
-  // project 模式 CLI 全局唯一：不复制二进制，hook 指向解析到的全局 CLI。
-  const hookBinary = isProject
-    ? cliUsable
-      ? resolve(bundledBinary)
-      : ""
-    : hasBinary
-      ? join(targets.root, ...bundledRel().split("/"))
-      : "";
-  return { isProject, cliUsable, hasBinary, hookBinary, command: hookCommandForBinary(hookBinary) };
+  // 两个 scope 同一个答案：机器上那份共享 CLI 的绝对路径。读不到才留空，由
+  // hookCommandForBinary 退回裸命令走 PATH（这是降级，安装器会给告警）。
+  const hookBinary = cliUsable ? resolve(bundledBinary) : "";
+  return { isProject, cliUsable, hookBinary, command: hookCommandForBinary(hookBinary) };
 }
 
 function mergeOwnedConfig(targets, templates, opts, ctx) {
@@ -694,10 +677,7 @@ function installPlanLines(result) {
   const { targets, bundledBinary, skills, stats, merge } = result;
   const info = hookInfo(targets, result.templates, bundledBinary);
   const lines = [];
-  lines.push(`[dry-run] specrune 二进制: ${bundledBinary || "（未找到，hook 回退 PATH）"}`);
-  if (info.hasBinary) {
-    lines.push(`[dry-run] 二进制目标: ${join(targets.root, ...bundledRel().split("/"))}`);
-  }
+  lines.push(`[dry-run] specrune CLI: ${bundledBinary || "（未找到，运行时回退 PATH）"}`);
   if (skills) lines.push(`[dry-run] 技能: ${skills.scope} ${skills.sharedRoot}`);
   lines.push(`[dry-run] hook 命令: ${info.command}`);
   for (const rel of stats.created) {
@@ -732,11 +712,7 @@ function installSummary(result) {
     `  宿主根: ${targets.root}\n` +
     `  状态文件: ${targets.statePath}\n` +
     `  CLI: ${
-      info.isProject
-        ? `global（${info.hookBinary || "PATH 回退"}）`
-        : info.hasBinary
-          ? join(targets.root, ...bundledRel().split("/"))
-          : "（未找到，hook 回退 PATH）"
+      info.hookBinary ? `global（${info.hookBinary}）` : "（未找到，运行时回退 PATH）"
     }\n` +
     `  技能: ${skills ? `${skills.scope} ${skills.sharedRoot}` : "未安装（CLI 不可用或失败）"}\n` +
     `  hook 命令: ${info.command}\n` +
@@ -844,10 +820,10 @@ function statusSummary(payload, targets, ctx) {
     `其它 scope: ${other.scope} ${other.root} — ${
       other.installed ? `已安装（${other.found.length} 个文件）` : "未安装"
     }`,
-    `宿主目录二进制: ${
+    `宿主目录二进制（旧版副本）: ${
       payload.binary.present
         ? `${payload.binary.path}（${payload.binary.state}）`
-        : "缺失（project 模式属预期，hook 指向全局 CLI）"
+        : "无（CLI 由整机共享一份，hook 指向它）"
     }`,
     `hook 命令: ${settingsLabel.command ?? "未挂载"}`,
   ];
@@ -870,13 +846,13 @@ function statusSummary(payload, targets, ctx) {
 // 解析到的路径存在但读不到时，核心不会替你告警（它只按「解析结果为空」判断），
 // 这里补上同一条可行动提示。
 function legacyWarnings(targets, warnings, ctx) {
+  // 空串这一档只在 overrides.locateBinary 被显式接管时出现：正常安装拿不到 CLI
+  // 会在更早的 ensureSharedCli() 里直接失败退出。
   const bundledBinary = ctx.bundledBinary ?? (ctx.locateBinary ? ctx.locateBinary() : "");
   if (!bundledBinary) return;
   const templates = ctx.templates ?? [];
   const info = hookInfo(targets, templates, bundledBinary);
-  if (info.isProject ? !info.cliUsable : !info.hasBinary) {
-    warnings.push(missingBinaryWarning(bundledBinary));
-  }
+  if (!info.cliUsable) warnings.push(missingBinaryWarning(bundledBinary));
 }
 
 // 卸载时 `<root>/specrune/` 整个目录归本工具：即便状态文件丢了、二进制被改过，
@@ -912,7 +888,8 @@ const adapter = {
   stateFields(result) {
     const info = hookInfo(result.targets, result.templates, result.bundledBinary);
     return {
-      cli: info.isProject ? "global" : info.hasBinary ? "bundled" : "path",
+      // hook 指向机器上那份共享 CLI 时记 "global"；解析不到、退回裸命令才记 "path"。
+      cli: info.hookBinary ? "global" : "path",
       cliPath: info.hookBinary,
     };
   },

@@ -1,0 +1,32 @@
+{
+  "id": "npm-shared-cli",
+  "name": "npm-shared-cli",
+  "title": "插件包不再自带 CLI：全局共享单一 specrune 二进制",
+  "description": "五个宿主插件包去掉 specrune 依赖与自带二进制，改为要求/自动安装一份全局 specrune CLI；stage 时把 installer-core 副本随插件发布",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-20",
+  "completedAt": "2026-11-21",
+  "branch": "feature/shared-global-cli",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-20-npm-cli-bundled-core",
+    "11-20-npm-cli-ensure",
+    "11-20-npm-cli-host-placement",
+    "11-20-npm-cli-host-runtime",
+    "11-20-npm-cli-docs"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

@@ -1,12 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { skillPaths } from "../plugin.js";
+import { specruneSpawnPlan } from "../locate.js";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
@@ -19,14 +21,15 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   assert.equal(pkg.type, "module");
   assert.equal(pkg.bin["specrune-dsh"], "bin/specrune-dsh.mjs");
   assert.equal(pkg.engines.node, ">=20");
-  // 插件自带 CLI：source 里写当前 tag 的兼容范围，stage 会重写为 ^<tag>。
-  assert.equal(pkg.dependencies.specrune, "^0.8.3");
+  // 插件不自带 CLI：共享二进制由机器上的全局 specrune 提供，由安装器补齐。
+  assert.equal(pkg.dependencies?.specrune, undefined, "插件包不应声明 specrune 依赖");
   assert.equal(pkg.scripts.test, "node --test");
   // 安装器从包根读 agents/、skills/ 与 locale/，files 白名单漏掉它们时，
   // npm pack / 全局安装出来的包会在装到一半时报 ENOENT。
   for (const rel of [
     "bin",
     "src",
+    "lib",
     "agents",
     "skills",
     "plugin.js",
@@ -107,31 +110,111 @@ test("宿主桥资产与 locale 都在包里", () => {
   assert.equal(zh.meta.title, "SpecRune 宿主桥");
 });
 
-// 定位链的档位顺序是安全属性：中立目录自带 CLI 必须排在 SPECRUNE_BIN 之后、
-// npm 平台包之前。顺序被回退时运行期只会静默用到另一代 CLI，不会有异常可抓。
-test("locate.js 的定位链含同目录 bin 档且顺序正确", () => {
+// 定位链的档位顺序是安全属性：安装期写入的状态（整机共享 CLI）必须排在 SPECRUNE_BIN
+// 之后、旧中立目录 bin 档之前；旧档位又必须排在 npm 平台包之前。顺序被回退时运行期
+// 只会静默用到另一代 CLI，不会有异常可抓。
+test("locate.js 的定位链含状态档与同目录 bin 档且顺序正确", () => {
   const src = readFileSync(join(PKG_ROOT, "locate.js"), "utf8");
   const body = src.slice(src.indexOf("export function locateSpecruneBinary()"));
   const envAt = body.indexOf('process.env["SPECRUNE_BIN"]');
+  const stateAt = body.indexOf("locateViaState()");
   const bundledAt = body.indexOf("locateViaBundledBinary()");
   const npmAt = body.indexOf("locateViaNpmPackage()");
   assert.ok(envAt >= 0, "locate 链缺 SPECRUNE_BIN 档");
-  assert.ok(bundledAt > envAt, "同目录 bin 档必须排在 SPECRUNE_BIN 之后");
+  assert.ok(stateAt > envAt, "状态里的 cliPath 必须排在 SPECRUNE_BIN 之后");
+  assert.ok(bundledAt > stateAt, "旧中立目录 bin 档必须排在状态档之后（迁移期兜底）");
   assert.ok(npmAt > bundledAt, "npm 平台包档必须排在同目录 bin 档之后");
-  assert.match(src, /join\(dirname\(fileURLToPath\(import\.meta\.url\)\), "bin", binName\)/);
+  assert.match(src, /join\(neutralDir\(\), "bin", BIN_NAME\)/);
+  // 运行时不做 npm 探测：状态档只读安装期写下的绝对路径。
+  assert.ok(!src.includes("npm root"), "locate.js 不应在运行时 spawn npm");
 });
 
-test("面板 specruneExe 含中立目录 bin 档且顺序正确", () => {
+test("面板 specruneExe 含状态档与中立目录 bin 档且顺序正确", () => {
   const src = readFileSync(join(PKG_ROOT, "panel", "lib", "index.js"), "utf8");
   const body = src.slice(src.indexOf("const specruneExe = () => {"));
-  const envAt = body.indexOf("process.env.SPECRUNE_BIN");
+  // 锚可选链：面板第二档是 `process.env.SPECRUNE_BIN?.trim()`。锚裸名会先命中
+  // 上面的 SPECRUNE_BIN_APP，于是这条顺序断言实际只证明「状态档在 APP 档之后」。
+  const envAt = body.indexOf("process.env.SPECRUNE_BIN?.");
+  const stateAt = body.indexOf("locateViaState()");
   const bundledAt = body.indexOf("locateViaBundledBinary()");
   const npmAt = body.indexOf("locateViaNpmPackage()");
   assert.ok(envAt >= 0, "面板定位链缺 SPECRUNE_BIN 档");
-  assert.ok(bundledAt > envAt, "面板的同目录 bin 档必须排在 SPECRUNE_BIN 之后");
+  assert.ok(stateAt > envAt, "面板的状态档必须排在 SPECRUNE_BIN 之后");
+  assert.ok(bundledAt > stateAt, "面板的旧中立目录 bin 档必须排在状态档之后");
   assert.ok(npmAt > bundledAt, "面板的 npm 平台包档必须排在同目录 bin 档之后");
   // panel/lib → 中立目录：向上两级 + bin。
   assert.match(src, /"\.\.",\s*"\.\.",\s*"bin"/);
+  assert.ok(!src.includes("npm root"), "面板不应在运行时 spawn npm");
+});
+
+test("locate.js 的状态档：只认存在的文件，其余落下一档", () => {
+  const neutral = mkdtempSync(join(tmpdir(), "specrune-locate-state-"));
+  copyFileSync(join(PKG_ROOT, "locate.js"), join(neutral, "locate.js"));
+  const shared = join(neutral, "shared-cli");
+  writeFileSync(shared, "#!/bin/sh\n");
+  const legacyBin = join(neutral, "bin", "specrune" + (process.platform === "win32" ? ".exe" : ""));
+  mkdirSync(dirname(legacyBin), { recursive: true });
+  writeFileSync(legacyBin, "#!/bin/sh\n");
+  const statePath = join(neutral, "specrune-install.json");
+  const locate = (state, { cwd = process.cwd() } = {}) => {
+    if (state === null) rmSync(statePath, { force: true });
+    else writeFileSync(statePath, typeof state === "string" ? state : JSON.stringify(state));
+    const probe = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `const m = await import(${JSON.stringify(join(neutral, "locate.js"))});` +
+          "process.stdout.write(m.locateSpecruneBinary());",
+      ],
+      { env: { PATH: "", PATH_ORIG: "" }, cwd, encoding: "utf8" },
+    );
+    assert.equal(probe.status, 0, probe.stderr);
+    return probe.stdout;
+  };
+
+  // ① 状态里的共享 CLI 命中即用，比旧 <neutral>/bin 更优先。
+  assert.equal(locate({ cliPath: shared }), shared);
+  // ② 记录指向已删文件：落回旧 <neutral>/bin（迁移期兜底不能断）。
+  assert.equal(locate({ cliPath: join(neutral, "gone") }), legacyBin);
+  // ③ 指向目录：existsSync 能过，但 spawn 它只会 EISDIR——同样落下一档。
+  assert.equal(locate({ cliPath: neutral }), legacyBin);
+  // ④ 状态坏 JSON / 无 cliPath / 无状态文件：都不得抛，均落下一档。
+  assert.equal(locate("{坏 JSON"), legacyBin);
+  assert.equal(locate({ version: "0.2.0" }), legacyBin);
+  assert.equal(locate(null), legacyBin);
+  // ⑤ 相对路径不可信：解析基准是 DSH 进程的 cwd（可能是任意目录），一律落档。
+  // 故意在 cwd 下放一个同名文件——不校验 isAbsolute 的实现会把它当命中。
+  assert.equal(locate({ cliPath: "shared-cli" }, { cwd: neutral }), legacyBin);
+  // ⑥ 被写坏的巨型文件：先卡体积，不进 JSON.parse。
+  assert.equal(locate({ cliPath: shared, padding: "x".repeat(80 * 1024) }), legacyBin);
+});
+
+test("locate.js 的 PATH 兜底在 win32 上自己找 .exe 再 .cmd", () => {
+  // CreateProcess 对裸名只补 .exe，不会按 PATHEXT 找 npm 的 specrune.cmd；这条分支
+  // 被 process.platform 挡着，Linux 上跑不到行为，只能钉形态与顺序。
+  const src = readFileSync(join(PKG_ROOT, "locate.js"), "utf8");
+  const exeAt = src.indexOf('findOnPath("specrune.exe")');
+  const cmdAt = src.indexOf('findOnPath("specrune.cmd")');
+  assert.ok(exeAt > 0, "win32 的 PATH 兜底要先找 specrune.exe");
+  assert.ok(cmdAt > exeAt, "再找 specrune.cmd（顺序与 pi/opencode 一致）");
+});
+
+test("locate.js 的 spawn 计划：.cmd 必须经 cmd.exe /d /s /c", () => {
+  const native = specruneSpawnPlan("/opt/specrune", ["hook-serve"]);
+  assert.deepEqual(native, { command: "/opt/specrune", args: ["hook-serve"], options: {} });
+
+  const shim = specruneSpawnPlan(join("C:\\npm", "specrune.cmd"), ["hook-serve", "--flag"]);
+  assert.equal(shim.command, process.env.ComSpec || "cmd.exe");
+  assert.deepEqual(shim.args.slice(0, 3), ["/d", "/s", "/c"]);
+  // 路径含空格、参数含引号都要能被 cmd 还原：每个参数单独加引号并转义内部引号。
+  assert.equal(shim.args[3], `"\"${join("C:\\npm", "specrune.cmd")}\" \"hook-serve\" \"--flag\""`);
+  assert.equal(shim.options.windowsVerbatimArguments, true);
+
+  // plugin.js 的两处 spawn 都必须走这份计划，直接 spawn 定位结果会在 Windows 上 EINVAL。
+  const source = readFileSync(join(PKG_ROOT, "plugin.js"), "utf8");
+  assert.equal((source.match(/specruneSpawnPlan\(/g) ?? []).length, 2, "bridge 与 runCliJson 都要走 specruneSpawnPlan");
+  assert.doesNotMatch(source, /spawn\(locateSpecruneBinary\(\)/, "不得把定位结果直接塞给 spawn");
 });
 
 test("goal 技能正文：先建 goal、被拒才等确认，且不教用户敲命令", () => {

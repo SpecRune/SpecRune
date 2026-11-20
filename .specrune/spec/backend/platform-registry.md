@@ -12,18 +12,21 @@
 |---|---|
 | CLI（`core/`） | `.specrune/` 骨架、`.agents/skills`、workflow、任务/会话/记忆/规范、注入桥、`doctor`、`update`/`uninstall`/`prune`（仅核心资产） |
 | 运行时身份（仍在 CLI） | `DetectPlatform` / `ResolveSession` / `platformProjectEnv` / `platformFromContextKey`：从环境变量、shell 票据与可执行路径推断「当前运行在哪个宿主里」 |
-| 安装器共享核心（`npm/cli/lib/installer-core.mjs`，随 `specrune` 包发布） | 五宿主共用的参数解析、CLI 定位、状态/哈希/原子写、scope 纠正、互斥检测、`skills` 调用与 install/uninstall/status 编排 |
+| 安装器共享核心（源在 `npm/cli/lib/installer-core.mjs` + `platforms.cjs`，stage 时复制进每个插件包的 `lib` 目录） | 五宿主共用的参数解析、CLI 定位（含"整机那份找不到就补装"）、状态/哈希/原子写、scope 纠正、互斥检测、`skills` 调用与 install/uninstall/status 编排 |
 | 插件（`plugins/`） | 各宿主的运行时 glue、adapter 定义（落点、模板、settings/hooks 合并、scope 能力）、agent 定义、commands；按 `--scope global|project` 写宿主全局目录或项目目录。Codex 插件只支持 project，DSH 插件只支持 global，纠正后必须打印实际 scope（技能 scope 独立于插件：Codex 技能可用 global） |
 
 **判据**：CLI 里出现具体平台名用于「安装/卸载/模板落位」就是越界；运行时身份表里的
 平台名（`PI_PROJECT_DIR` 等）不是安装逻辑，保留。
 
-插件的 `install` / `uninstall` / `status` 统一调用自带 CLI 的
+插件的 `install` / `uninstall` / `status` 统一调用整机那份 CLI 的
 `specrune skills install|remove|status --adapter <adapter> --scope <实际 scope>`；
 技能正文与落点细节不归插件。`specrune skills` 子命令在 project scope 仍要求目标
 目录已有 `.specrune/`；插件安装器在 project scope 缺 `.specrune/workflow.md` 时
-先调用自带二进制执行 `specrune init --dir <项目根> [--developer <名字>]`，失败则
-不写宿主文件。裸跑默认 scope 为 project（dsh 仍 global）；`-g` 等价
+先调用同一个 CLI 执行 `specrune init --dir <项目根> [--developer <名字>]`，失败则
+不写宿主文件。**CLI 不在插件包内**：安装期按 `SPECRUNE_BIN` → PATH →
+`npm root -g` 的平台包 → 旧 DSH 中立目录找，找不到时交互终端当场
+`npm i -g <同版本>`，非交互（CI / `--dry-run` / 无 TTY）打印安装命令并非 0 退出、
+一个宿主文件都不写。裸跑默认 scope 为 project（dsh 仍 global）；`-g` 等价
 `--scope global`，与 `--scope` 同时出现是用法错误。同一宿主的 global / project
 互斥，重复安装默认拒绝并提示先卸载另一 scope；不带 scope 时优先沿用已安装的
 project，其次沿用已安装的 global。
@@ -31,9 +34,9 @@ project，其次沿用已安装的 global。
 五个插件的安装器（如 `plugins/opencode/src/install.mjs`）是 adapter 定义 +
 `createInstaller(adapter).main()` 的薄壳：通用编排只在 `npm/cli/lib/installer-core.mjs`
 维护，宿主差异（落点、模板、settings/hooks 合并、scope 能力）留在 adapter。入口命令
-仍是 `specrune-<adapter> install`；默认 project、支持 `-g` 与 `--developer`，project 缺核心时自动 `specrune init`，技能安装失败时 install 退出非 0 但状态仍写入可重跑。共享核心随
-`specrune` 包发布，不新增 npm 包、不改 stage/publish 的包数与顺序；旧版 `specrune`
-缺少该文件时安装器提示升级。
+仍是 `specrune-<adapter> install`；默认 project、支持 `-g` 与 `--developer`，project 缺核心时自动 `specrune init`，技能安装失败时 install 退出非 0 但状态仍写入可重跑。共享核心由
+stage 复制进每个插件包的 `lib` 目录（仓库里只有一份源），不新增 npm 包、不改
+stage/publish 的包数与顺序；插件包不再声明 `dependencies.specrune`。
 
 ---
 

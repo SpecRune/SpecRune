@@ -1,0 +1,30 @@
+{
+  "id": "npm-cli-host-runtime",
+  "name": "npm-cli-host-runtime",
+  "title": "宿主运行时定位链改造",
+  "description": "pi extension.ts / opencode plugin.ts / dsh locate.js 与 panel 的运行时探测顺序去掉平台包优先，改为全局 CLI 优先并保留平台包兜底",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-20",
+  "completedAt": "2026-11-20",
+  "branch": "feature/shared-global-cli",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-20-npm-shared-cli",
+  "depends_on": [
+    "11-20-npm-cli-host-placement"
+  ],
+  "decompose_reason": "四份探测实现必须同契约一次改完，改一半会造成安装器与运行时指向不同二进制",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

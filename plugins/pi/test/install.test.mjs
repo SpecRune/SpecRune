@@ -28,6 +28,9 @@ import {
 } from "../src/install.mjs";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// 假 CLI 要回答 --version：安装器用它判断共享 CLI 是否落后，答不上来会
+// 按占位符处理（不比较），新语义就测不出来了。
+const PKG_VERSION = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8")).version;
 const BIN = join(PKG_ROOT, "bin", "specrune-pi.mjs");
 
 function tempDir(prefix) {
@@ -50,6 +53,10 @@ const DEFAULT_CWD = tempDir("specrune-pi-cwd-");
 // 结果，门禁结论不可信。默认把假 CLI 所在目录放进 PATH；需要自己那份 PATH 的
 // 用例显式传 `PATH`。
 const DEFAULT_CLI_DIR = dirname(fakeSkillsCli(tempDir("specrune-pi-path-")));
+const DEFAULT_CLI = join(
+  DEFAULT_CLI_DIR,
+  process.platform === "win32" ? "specrune.cmd" : "specrune",
+);
 
 function pathKey(env) {
   return Object.keys(env).find((name) => name.toUpperCase() === "PATH");
@@ -86,8 +93,8 @@ function readJson(path) {
 
 // 安装器只对 global 安装注入本机二进制路径，所以「模板」必须显式给出 scope，
 // 不能直接读 src/extension.ts。
-function extensionTemplate(scope = "global") {
-  return templateFiles(undefined, { targets: { scope } }).find(
+function extensionTemplate(scope = "global", cli = "") {
+  return templateFiles(cli, { targets: { scope } }).find(
     (f) => f.rel === EXTENSION_REL,
   ).content;
 }
@@ -100,30 +107,23 @@ function copyPackage(dir) {
     filter: (src) => !/^(?:node_modules|test)(?:[\\/]|$)/.test(relative(PKG_ROOT, src)),
   });
 }
-
-// 安装器从 specrune 依赖导入共享核心；fake npm 布局必须把这份依赖也放进去，
-// 否则安装器在临时 node_modules 里解析不到 specrune/lib/installer-core.mjs。
+// 共享安装核心的仓库内唯一出处。插件包发布时 stage 把它复制成包内
+// lib/installer-core.mjs；仓库源码里没有这份副本，隔离副本必须自己补上，
+// 否则安装器会正确地报「插件包不完整」。
 const REPO_NPM_CLI = resolve(PKG_ROOT, "..", "..", "npm", "cli");
 
-function ensureSpecruneDependency(pkgDir) {
-  const specruneDir = join(dirname(pkgDir), "specrune");
-  mkdirSync(join(specruneDir, "lib"), { recursive: true });
-  cpSync(
-    join(REPO_NPM_CLI, "lib", "installer-core.mjs"),
-    join(specruneDir, "lib", "installer-core.mjs"),
-  );
-  const manifest = join(specruneDir, "package.json");
-  if (!existsSync(manifest)) {
-    writeFileSync(
-      manifest,
-      JSON.stringify({ name: "specrune", version: "0.0.0", type: "module" }),
-      "utf8",
-    );
+function provideInstallerCore(pkgDir) {
+  const dir = join(pkgDir, "lib");
+  mkdirSync(dir, { recursive: true });
+  // 共享核心自己 import ./platforms.cjs（平台包名与 CLI 文件名的唯一出处），
+  // 只补 installer-core.mjs 会让隔离副本在加载期直接抛 ERR_MODULE_NOT_FOUND。
+  for (const rel of ["installer-core.mjs", "platforms.cjs"]) {
+    cpSync(join(REPO_NPM_CLI, "lib", rel), join(dir, rel));
   }
 }
 
 function installFrom(pkgDir, args, opts = {}) {
-  ensureSpecruneDependency(pkgDir);
+  provideInstallerCore(pkgDir);
   const home = opts.home ?? DEFAULT_HOME;
   const env = { ...process.env, HOME: home, USERPROFILE: home, ...opts.env };
   if (!(opts.env && pathKey(opts.env))) withDefaultPath(env);
@@ -147,6 +147,10 @@ const args = process.argv.slice(2);
 const log = process.env.SPECRUNE_FAKE_CLI_LOG;
 if (log) appendFileSync(log, JSON.stringify(args) + "\\n");
 const pick = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : ""; };
+if (args[0] === "--version") {
+  process.stdout.write((process.env.SPECRUNE_FAKE_CLI_VERSION || "${PKG_VERSION}") + "\\n");
+  process.exit(0);
+}
 if (args[0] === "init") {
   const code = Number(process.env.SPECRUNE_FAKE_INIT_EXIT || 0);
   const dir = pick("--dir");
@@ -292,7 +296,7 @@ test("全新 global 安装：落扩展、代理、prompts、settings 与状态",
   assertInstalled(root);
 
   const extension = readFileSync(join(root, "extensions", "specrune", "index.ts"), "utf8");
-  assert.equal(extension, extensionTemplate());
+  assert.equal(extension, extensionTemplate("global", DEFAULT_CLI));
 
   const settings = readJson(join(root, "settings.json"));
   assert.deepEqual(settings.extensions, [EXTENSION_MOUNT]);
@@ -428,7 +432,7 @@ test("install 默认保留改过的文件，--force 才覆盖", () => {
   assert.equal(forced.status, 0, forced.stderr);
   assert.equal(
     readFileSync(extension, "utf8"),
-    extensionTemplate(),
+    extensionTemplate("global", DEFAULT_CLI),
     "--force 应覆盖为用户改动前的模板",
   );
 });
@@ -743,7 +747,7 @@ test("旧状态缺 skills 字段时 status 显示 unknown", () => {
   assert.equal(payload.cli, "unknown");
 });
 
-test("安装器把 SPECRUNE_BIN 指向的平台二进制注入扩展", () => {
+test("安装器把 SPECRUNE_BIN 指向的共享 CLI 注入扩展", () => {
   const root = tempDir("specrune-pi-inject-");
   const bin = fakeBinary();
   const res = installGlobal(["--dir", root], { env: { SPECRUNE_BIN: bin } });
@@ -791,27 +795,45 @@ test("project 安装保留占位符，不写入本机绝对路径", () => {
   );
 });
 
-test("找不到平台二进制时注入空串并告警", () => {
-  const root = tempDir("specrune-pi-nobin-");
-  // 复制到临时目录再跑：仓库源码若被本机 `npm i` 过，直接跑会解析到平台包，
-  // 这条「依赖缺失」用例就变成永远绿的空壳。
+test("SPECRUNE_BIN 指向读不到的文件：安装继续，但告警回显该路径", () => {
+  const root = tempDir("specrune-pi-broken-");
   const pkgDir = join(root, "node_modules", "specrune-pi");
   copyPackage(pkgDir);
   const cfg = join(root, "config");
+  // 目录存在但不是可读文件：定位只验存在性，读版本会失败。这时不能假装没事
+  // ——回显用户填的路径，他才看得出是 SPECRUNE_BIN 指错了。
+  const broken = tempDir("specrune-pi-broken-bin-");
   const res = installFrom(pkgDir, ["--scope", "global", "--dir", cfg], {
-    env: { SPECRUNE_BIN: "" },
+    env: { SPECRUNE_BIN: broken },
   });
-  assert.equal(res.status, 0, res.stderr);
-
-  const extension = readFileSync(join(cfg, "extensions", "specrune", "index.ts"), "utf8");
-  assert.ok(extension.includes('const BUNDLED_SPECRUNE = "";'), "未找到时应注入空串");
-  assert.ok(!extension.includes("__SPECRUNE_BUNDLED_BIN__"), "占位符不应残留");
-  assert.match(res.stderr, /未找到本机平台的 specrune 二进制/);
-  assert.match(res.stderr, /npm i -g specrune-pi/);
-  assert.match(res.stderr, /SPECRUNE_BIN/);
+  // 读不到 CLI 时技能那一步必然 spawn 失败，所以退出码非 0；这里要钉的是
+  // 「CLI 告警回显了用户填的路径」，别让技能失败掩盖它。
+  const out = res.stdout + res.stderr;
+  assert.ok(out.includes(`解析到的 specrune CLI 读不到（${broken}`), out);
+  assert.match(out, /安装未完成：技能未安装/);
 });
 
-test("从依赖树解析平台包并注入二进制路径（npm 全局安装形态）", () => {
+test("机器上没有任何 CLI 且非交互：安装失败并给出安装命令，不落盘", () => {
+  const root = tempDir("specrune-pi-nobin-");
+  // 复制到临时目录再跑：仓库源码若被本机 `npm i` 过，直接跑会有依赖可解析。
+  const pkgDir = join(root, "node_modules", "specrune-pi");
+  copyPackage(pkgDir);
+  const cfg = join(root, "config");
+  const emptyBin = tempDir("specrune-pi-empty-bin-");
+  const res = installFrom(pkgDir, ["--scope", "global", "--dir", cfg], {
+    env: { SPECRUNE_BIN: "", PATH: emptyBin },
+  });
+  assert.equal(res.status, 1, `缺 CLI 必须非零退出：${res.stdout}`);
+  assert.match(res.stderr, /未找到可用的共享 CLI/);
+  assert.match(res.stderr, /npm i -g specrune/);
+  assert.ok(
+    !existsSync(join(cfg, "extensions", "specrune", "index.ts")),
+    "失败时不得写扩展文件",
+  );
+  assert.ok(!existsSync(join(cfg, "specrune-install.json")), "失败时不得写状态文件");
+});
+
+test("依赖树里的平台包不再被采用：注入机器上的共享 CLI", () => {
   const root = tempDir("specrune-pi-npmlayout-");
   // 复制出一个假的 npm 全局布局：node_modules/specrune-pi + 同层平台包。
   const pkgDir = join(root, "node_modules", "specrune-pi");
@@ -833,14 +855,17 @@ test("从依赖树解析平台包并注入二进制路径（npm 全局安装形�
   });
   assert.equal(res.status, 0, res.stderr);
 
+  // 插件包不再声明 specrune 依赖：依赖树里的平台包是历史布局，安装器不读它。
   const extension = readFileSync(join(cfg, "extensions", "specrune", "index.ts"), "utf8");
   assert.ok(
-    extension.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(bin)};`),
-    `应从 node_modules/${platformPkg} 解析并注入路径`,
+    extension.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(DEFAULT_CLI)};`),
+    "应注入机器上的共享 CLI，而不是依赖树里的平台包",
   );
+  assert.ok(!extension.includes(JSON.stringify(bin)), "依赖树里的平台包不得被注入");
+  assert.ok(existsSync(bin), "依赖树里的文件必须原样不动");
 });
 
-test("从 specrune 的嵌套依赖解析平台包（npm 版本冲突布局）", () => {
+test("嵌套依赖里的平台包同样不被采用：注入机器上的共享 CLI", () => {
   const root = tempDir("specrune-pi-nested-");
   const pkgDir = join(root, "node_modules", "specrune-pi");
   copyPackage(pkgDir);
@@ -872,17 +897,18 @@ test("从 specrune 的嵌套依赖解析平台包（npm 版本冲突布局）", 
 
   const extension = readFileSync(join(cfg, "extensions", "specrune", "index.ts"), "utf8");
   assert.ok(
-    extension.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(bin)};`),
-    `应从 specrune/node_modules/${platformPkg} 解析并注入路径`,
+    extension.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(DEFAULT_CLI)};`),
+    "嵌套布局同样不再被采用：一律注入机器上的共享 CLI",
   );
+  assert.ok(!extension.includes(JSON.stringify(bin)), "嵌套的平台包不得被注入");
 });
 
-test("--dry-run 打印解析到的二进制路径但不写盘", () => {
+test("--dry-run 打印解析到的 CLI 路径但不写盘", () => {
   const root = tempDir("specrune-pi-dry-bin-");
   const bin = fakeBinary();
   const res = run(["install", "--dry-run", "--dir", root], { env: { SPECRUNE_BIN: bin } });
   assert.equal(res.status, 0, res.stderr);
-  assert.ok(res.stdout.includes(`[dry-run] specrune 二进制: ${bin}`), res.stdout);
+  assert.ok(res.stdout.includes(`[dry-run] specrune CLI: ${bin}`), res.stdout);
   assert.ok(!existsSync(join(root, "extensions")), "dry-run 不应创建 extensions/");
   assert.ok(!existsSync(join(root, "settings.json")), "dry-run 不应创建 settings.json");
   assert.ok(!existsSync(join(root, "specrune-install.json")), "dry-run 不应写状态文件");
@@ -952,24 +978,24 @@ test("status 无状态时 installed=false", () => {
   assert.deepEqual(payload.files, []);
 });
 
-test("旧版 specrune 缺 installer-core 时提示升级，而不是抛裸模块错误", () => {
-  const root = tempDir("specrune-pi-old-core-");
+test("包内缺 installer-core 时提示重装插件，而不是抛裸模块错误", () => {
+  const root = tempDir("specrune-pi-broken-pkg-");
+  // 不补 lib/installer-core.mjs：模拟被裁掉文件的破损插件包。
   const pkgDir = join(root, "node_modules", "specrune-pi");
   copyPackage(pkgDir);
-  // 只造依赖清单，不放 lib/installer-core.mjs：模拟没有共享核心的旧版 specrune。
-  const specruneDir = join(root, "node_modules", "specrune");
-  mkdirSync(specruneDir, { recursive: true });
-  writeFileSync(
-    join(specruneDir, "package.json"),
-    JSON.stringify({ name: "specrune", version: "0.0.1", type: "module" }),
-    "utf8",
-  );
   const res = spawnSync(process.execPath, [join(pkgDir, "bin", "specrune-pi.mjs"), "status"], {
     encoding: "utf8",
     cwd: root,
-    env: { ...process.env, HOME: root, USERPROFILE: root },
+    env: { ...process.env, HOME: root, USERPROFILE: root, SPECRUNE_BIN: "" },
   });
   assert.equal(res.status, 1);
-  assert.match(res.stderr, /当前 specrune 版本不含 installer-core/);
-  assert.match(res.stderr, /请升级 specrune/);
+  assert.match(res.stderr, /插件包不完整/);
+  assert.match(res.stderr, /请重新安装本插件/);
+  // 包名必须钉在指南那句话里。只断言「stderr 含包名」是空转：`\n原始错误: Cannot find
+  // module '<tmp>/node_modules/specrune-pi/lib/...'` 自带包名，指南写错也照样绿。
+  assert.match(
+    res.stderr,
+    /请重新安装本插件（npm i -g specrune-pi）/,
+    "重装指引里的包名必须是本插件",
+  );
 });

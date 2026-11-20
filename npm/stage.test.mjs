@@ -7,6 +7,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import launcher from "./cli/lib/launcher.js";
+import { cliBinaryName, platformPackageName } from "./cli/lib/installer-core.mjs";
+import { assertNoBundledCoreDependency, stage } from "./stage.mjs";
 
 const npmDir = path.dirname(fileURLToPath(import.meta.url));
 const stageScript = path.join(npmDir, "stage.mjs");
@@ -134,6 +136,14 @@ function runStage(args) {
   return spawnSync(process.execPath, [stageScript, ...args], { encoding: "utf8" });
 }
 
+// 直接调 stage() 时自己造输入：六个占位产物在 bin/，输出目录在 dist/。
+function fakeStageInputs(t) {
+  const root = tempRoot(t);
+  const artifactsDir = path.join(root, "bin");
+  writeArtifacts(artifactsDir, `v${LAUNCHER_VERSION}`);
+  return { artifactsDir, outDir: path.join(root, "dist") };
+}
+
 // npm 会把带 win32 的新包名判成垃圾名（403 spam detection），包名只走 windows；
 // 这个约束没法在运行时发现，只能靠测试焊住，防止有人「统一命名」时改回去。
 test("平台包名避开 npm 的 win32 垃圾名拦截", () => {
@@ -142,14 +152,16 @@ test("平台包名避开 npm 的 win32 垃圾名拦截", () => {
   }
 });
 
-// 插件运行时与安装器共享核心各自抄了一份平台映射（落盘后拿不到 npm/cli 模板），
-// TARGETS 是唯一出处：这里逐项对账，任何一边改了包名而另一边没跟上都会红。
+// 插件运行时各自抄了一份极小的平台映射：运行时可能从源码目录（link 开发形态）加载，
+// 那时插件包里的 lib/ 还不存在，硬 import 会直接加载失败。所以运行时不 import，
+// 靠这里逐项对账：TARGETS 与 lib/platforms.cjs 是出处，四份镜像必须与它们同源。
 test("插件与安装器的平台映射不漂移", () => {
   const repoRoot = path.dirname(npmDir);
   const sources = {
     "plugins/opencode/src/plugin.ts": fs.readFileSync(path.join(repoRoot, "plugins", "opencode", "src", "plugin.ts"), "utf8"),
     "plugins/pi/src/extension.ts": fs.readFileSync(path.join(repoRoot, "plugins", "pi", "src", "extension.ts"), "utf8"),
-    "npm/cli/lib/installer-core.mjs": fs.readFileSync(path.join(npmDir, "cli", "lib", "installer-core.mjs"), "utf8"),
+    "plugins/dsh/locate.js": fs.readFileSync(path.join(repoRoot, "plugins", "dsh", "locate.js"), "utf8"),
+    "plugins/dsh/panel/lib/index.js": fs.readFileSync(path.join(repoRoot, "plugins", "dsh", "panel", "lib", "index.js"), "utf8"),
   };
   const targetCount = Object.keys(launcher.TARGETS).length;
   for (const [label, text] of Object.entries(sources)) {
@@ -160,9 +172,80 @@ test("插件与安装器的平台映射不漂移", () => {
         `${label} 的平台映射缺少 ${key} → ${target.package}`,
       );
     }
-    const found = new Set([...text.matchAll(/"specrune-(?:linux|darwin|windows)-(?:x64|arm64)"/g)].map((m) => m[0]));
-    assert.equal(found.size, targetCount, `${label} 的平台映射项数与 TARGETS 不一致（有陈旧或多余的包名）`);
+    // 逐项 match 只证明「该有都有」，证明不了「没多抄一项」：镜像对象里多出一行
+    // （例如 "win32-ia32"）不会被上面发现。这里把镜像的键集合与 TARGETS 做集合相等，
+    // 缺项、多项一起红。
+    const keys = new Set([...text.matchAll(/"([a-z0-9]+-[a-z0-9]+)":\s*"specrune-/g)].map((m) => m[1]));
+    assert.deepEqual(
+      [...keys].sort(),
+      Object.keys(launcher.TARGETS).sort(),
+      `${label} 的平台映射键集合与 TARGETS 不一致（有陈旧或多余的条目）`,
+    );
   }
+
+  // 共享核心的包名由 lib/platforms.cjs 的 platformPackageName 现算，这里钉住它和 TARGETS 同源。
+  for (const [key, target] of Object.entries(launcher.TARGETS)) {
+    const cut = key.lastIndexOf("-");
+    assert.equal(
+      platformPackageName(key.slice(0, cut), key.slice(cut + 1)),
+      target.package,
+      `installer-core.mjs 现算的平台包名与 TARGETS 不一致：${key}`,
+    );
+  }
+  assert.equal(
+    platformPackageName("win32", "x64"),
+    "specrune-windows-x64",
+    "win32 必须映射成 windows，否则 npm 会按垃圾名 403",
+  );
+
+  // 包名对了、二进制文件名不对，全局探测照样静默失效：两段都要对账。
+  for (const [key, target] of Object.entries(launcher.TARGETS)) {
+    const os = key.slice(0, key.lastIndexOf("-"));
+    assert.equal(
+      path.posix.join("bin", cliBinaryName(os === "windows" ? "win32" : os)),
+      target.binary,
+      `installer-core.mjs 现算的二进制名与 TARGETS 不一致：${key}`,
+    );
+  }
+
+  // 镜像里各写一份二进制文件名（`process.platform === "win32" ? "specrune.exe" : "specrune"`
+  // 三元），同样要钉住：包名对了、文件名不对，全局探测照样静默失效。
+  // 两条一起：① 三元字面必须与 cliBinaryName 的取值一致；② 不许出现 "specrunex"
+  // 这类拼错的变体（合法写法里 "specrune" 后面只会跟 `.` 或 `-` 或引号）。
+  assert.equal(cliBinaryName("win32"), "specrune.exe");
+  assert.equal(cliBinaryName("linux"), "specrune");
+  for (const [label, text] of Object.entries(sources)) {
+    // 只断言「存在一条正确三元」不够：同一份镜像里另有三元写反（`? "specrune" : "specrune.exe"`）
+    // 两边都是合法字面量，负面正则也抓不到。所以逐个三元段核对取值。
+    const ternaries = [
+      ...text.matchAll(
+        // 只收 specrune 相关的三元：同一份文件里还有 `? "npm.cmd" : "npm"` 这类。
+        /process\.platform === "win32"\s*\?\s*"(specrune[^"]*)"\s*:\s*"(specrune[^"]*)"/g,
+      ),
+    ];
+    assert.ok(ternaries.length > 0, `${label} 里找不到 platform 三元：镜像被改写了？`);
+    for (const [, win, posix] of ternaries) {
+      assert.equal(`"${win}"`, `"${cliBinaryName("win32")}"`, `${label} 的 win32 二进制名与 cliBinaryName 不一致`);
+      assert.equal(`"${posix}"`, `"${cliBinaryName("linux")}"`, `${label} 的 posix 二进制名与 cliBinaryName 不一致`);
+    }
+    assert.doesNotMatch(text, /"specrune[a-z]/, `${label} 里出现了拼错的二进制文件名`);
+    // 写反（`? "specrune" : "specrune.exe"`）两边都是合法字面量，只有这条能抓：
+    // 变体里 win32 取到 posix 名，Windows 上会去找没有 .exe 的文件。
+    assert.doesNotMatch(
+      text,
+      /\?\s*"specrune"\s*:\s*"specrune\.exe"/,
+      `${label} 的 win32/posix 二进制名写反了`,
+    );
+  }
+
+  // 现算替代了抄表，就得有一条负面断言：谁再往共享核心里抄一张包名表，立刻红。
+  const coreText = fs.readFileSync(path.join(repoRoot, "npm", "cli", "lib", "installer-core.mjs"), "utf8");
+  assert.doesNotMatch(
+    coreText,
+    // 引号种类一并覆盖：单引号、模板串抄一份表同样是回归。
+    /['"`]specrune-(?:linux|darwin|windows)-(?:x64|arm64)['"`]/,
+    "installer-core.mjs 不该再抄平台包名表：包名按 TARGETS 规则现算",
+  );
 });
 
 test("stage 生成现有父包与 6 个平台包：版本、os、cpu、optionalDependencies", (t) => {
@@ -199,8 +282,8 @@ test("stage 生成现有父包与 6 个平台包：版本、os、cpu、optionalD
 
   assert.ok(fs.existsSync(path.join(outDir, "specrune", "bin", "specrune.js")));
   assert.ok(fs.existsSync(path.join(outDir, "specrune", "lib", "launcher.js")));
-  // 插件安装器从 specrune 依赖导入共享核心；父包 files 漏了 lib 的这条文件，
-  // 发布出去的插件会在 import 阶段直接失败。
+  // 插件安装器改为从包内 lib/installer-core.mjs 导入共享核心，但父包自己也要带
+  // 这一份：CLI 是唯一二进制来源，它的 lib 不能只靠插件包里的副本顶着。
   assert.ok(
     fs.existsSync(path.join(outDir, "specrune", "lib", "installer-core.mjs")),
     "父包必须带 lib/installer-core.mjs",
@@ -265,24 +348,27 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
     // files 白名单里的条目要原样保留，发布计划与安装器都依赖它们。
     assert.ok(Array.isArray(pkg.files), `${plugin.name} 的 files 丢失`);
     assert.equal(pkg.repository.directory, `plugins/${plugin.source}`);
-    // OpenCode / Pi / DSH / Claude / Codex 已自带 CLI：依赖范围必须跟 tag 走，其余插件包不引入依赖。
-    if (
-      [
-        "specrune-opencode",
-        "specrune-pi",
-        "specrune-dsh-host",
-        "specrune-claude",
-        "specrune-codex",
-      ].includes(plugin.name)
-    ) {
-      assert.deepEqual(
-        pkg.dependencies,
-        { specrune: "^1.2.3" },
-        `${plugin.name} 的依赖范围必须重写为 ^<tag>`,
-      );
-    } else {
-      assert.equal(pkg.dependencies?.specrune, undefined, `${plugin.name} 不应声明 specrune 依赖`);
-    }
+    // 插件包不再声明 specrune 依赖：CLI 是全局共享二进制，不由插件各带一份。
+    // 安装器要与插件一起发布，本体必须在产物里，而且是源文件的逐字节副本——
+    // 换个空文件或旧版本也能让 build 绿，但发出去的安装器就跑了另一个版本的核心。
+    assert.equal(
+      pkg.dependencies?.specrune,
+      undefined,
+      `${plugin.name} 不应再声明 specrune 依赖`,
+    );
+    assert.ok(pkg.files.includes("lib"), `${plugin.name} 的 files 白名单缺 lib`);
+    assert.equal(
+      fs.readFileSync(path.join(dir, "lib", "installer-core.mjs"), "utf8"),
+      fs.readFileSync(path.join(npmDir, "cli", "lib", "installer-core.mjs"), "utf8"),
+      `${plugin.name} 的 lib/installer-core.mjs 与仓库源不一致`,
+    );
+    // 共享核心自己 import ./platforms.cjs：只复制核心不复制平台表，装上去的
+    // 安装器会在加载期直接抛 ERR_MODULE_NOT_FOUND。
+    assert.equal(
+      fs.readFileSync(path.join(dir, "lib", "platforms.cjs"), "utf8"),
+      fs.readFileSync(path.join(npmDir, "cli", "lib", "platforms.cjs"), "utf8"),
+      `${plugin.name} 的 lib/platforms.cjs 与仓库源不一致`,
+    );
     assert.equal(fs.readFileSync(path.join(dir, "LICENSE"), "utf8"), licenseText, `${plugin.name} 缺少 LICENSE`);
     assert.equal(fs.existsSync(path.join(dir, "test")), false, `${plugin.name} 不应带 test/`);
 
@@ -296,25 +382,6 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
       assert.notEqual(fs.statSync(binPath).mode & 0o111, 0, `${plugin.name} 的 bin 缺少执行位`);
     }
   }
-
-  // DSH 自带 CLI 是本次交付的核心：依赖范围必须重写为 ^<tag>，否则装到的
-  // CLI 与插件代际不一致。
-  assert.deepEqual(
-    readJson(path.join(outDir, "specrune-dsh-host", "package.json")).dependencies,
-    { specrune: "^1.2.3" },
-  );
-
-  // Claude 安装器把依赖里的二进制复制进宿主目录，同样必须带依赖。
-  assert.deepEqual(
-    readJson(path.join(outDir, "specrune-claude", "package.json")).dependencies,
-    { specrune: "^1.2.3" },
-  );
-
-  // Codex 安装器把二进制复制进 `<项目>/.codex/specrune/bin/`，同样必须带依赖。
-  assert.deepEqual(
-    readJson(path.join(outDir, "specrune-codex", "package.json")).dependencies,
-    { specrune: "^1.2.3" },
-  );
 
   // DSH 面板随宿主包携带，不能变成第 13 个包。
   const panel = readJson(path.join(outDir, "specrune-dsh-host", "panel", "package.json"));
@@ -564,3 +631,46 @@ test(
     assert.equal(signal, "SIGTERM", `退出码 ${code}（期望被 SIGTERM 终止）`);
   },
 );
+
+// 产物上那条 `dependencies.specrune === undefined` 断言能发现「这次带了」，但它对两个问题
+// 无话可说：守卫本身是否还拒绝（有人把守卫删了，产物断言碰巧还绿），以及失败发生在哪——
+// 依赖被加回 package.json 时，如果校验跑在 prepareOutDir() 之后，上一轮的 dist 已经被抹了。
+// 所以这条契约单独钉两次：先钉守卫本身（含不误判），再钉「真实入口 stage() 真会因它失败，
+// 并且在清空输出目录之前失败」——只测导出的守卫等于没测接线，删掉调用点也全绿。
+test("assertNoBundledCoreDependency 接受无依赖、拒绝带 specrune 依赖", () => {
+  assert.throws(
+    () => assertNoBundledCoreDependency({ name: "specrune-pi", dependencies: { specrune: "^1.2.3" } }),
+    /specrune-pi 声明了 dependencies\.specrune/,
+  );
+  // 只是不声明时不能误判：有别的依赖是合法的。
+  assert.doesNotThrow(() => assertNoBundledCoreDependency({ name: "specrune-pi" }));
+  assert.doesNotThrow(() =>
+    assertNoBundledCoreDependency({ name: "specrune-pi", dependencies: { lodash: "^4.0.0" } }),
+  );
+});
+
+test("插件包声明 dependencies.specrune 时 stage 失败且不动已有产物", (t) => {
+  const { artifactsDir, outDir } = fakeStageInputs(t);
+  // 先让 outDir 里有一个带标记的旧产物：stage 会清空它，除非前置校验先拦下来。
+  const sentinel = path.join(outDir, "keep-me.txt");
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, ".specrune-npm-stage"), "{}\n");
+  fs.writeFileSync(sentinel, "上一轮的产物\n");
+
+  assert.throws(
+    () =>
+      stage({
+        tag: `v${LAUNCHER_VERSION}`,
+        artifactsDir,
+        outDir,
+        pluginManifests: [
+          {
+            sourceDir: path.join(npmDir, "..", "plugins", "pi"),
+            manifest: { name: "specrune-pi", dependencies: { specrune: "^1.2.3" } },
+          },
+        ],
+      }),
+    /specrune-pi 声明了 dependencies\.specrune/,
+  );
+  assert.ok(fs.existsSync(sentinel), "前置校验必须在清空输出目录之前失败");
+});

@@ -7,7 +7,9 @@ SpecRune 的 DSH 宿主桥与任务面板安装器。安装器负责：
   `dsh.profile.bundles` 追加 `specrune-dsh-host`（幂等、追加到末尾）。5 条插件行住在包自己的
   `cordis.patch.yml`（`package.json` 的 `dsh.bundle.patch` 指向它），安装器不再往 profile 的
   `cordis.patch.yml` 写任何条目——面板因此把这 5 条显示成该包「包含的组件」；
-- 依赖里的平台二进制复制到 `<中立目录>/bin/specrune[.exe]`，`locate.js` 与面板优先命中它；
+- 整机共用**一份**全局 `specrune`：安装期把它的绝对路径写进
+  `<中立目录>/specrune-install.json` 的 `cliPath`，`locate.js` 与面板都先读它。
+  不再往 `<中立目录>/bin/` 复制二进制（旧版留下的副本卸载时清掉）；
 - pnpm 把 `specrune-dsh-host` 与 `specrune-panel` 链进 profile 的 `node_modules`。
 
 ## 安装
@@ -17,12 +19,13 @@ npm i -g specrune-dsh-host
 specrune-dsh install
 ```
 
-`npx specrune-dsh-host install` 只适合一次性试装：npx 的临时目录会被清理，依赖里的 CLI 不会持久化。
+`npx specrune-dsh-host install` 只适合一次性试装：npx 的临时目录会被清理。
+机器上没有全局 `specrune` 时安装器会当场 `npm i -g specrune@<本包版本>`
+补上；非交互环境（CI、`--dry-run`、没有 TTY）不装，直接打印安装命令并非 0 退出。
 
-安装器的通用编排在 `specrune` 包内的 `specrune/lib/installer-core.mjs`（共享核心）；
-本包只保留 DSH 的中立目录落点、组合包登记与 pnpm link。入口命令不变：
-`specrune-dsh install` 仍是用户入口。共享核心随 `specrune` 发布，旧版 `specrune`
-缺少它时安装器会提示升级。
+安装器的通用编排是随本包发布的 `lib/installer-core.mjs`（共享核心的副本，源在仓库
+`npm/cli/lib/installer-core.mjs`）；本包只保留 DSH 的中立目录落点、组合包登记与
+pnpm link。入口命令不变：`specrune-dsh install` 仍是用户入口。
 
 `DSH_HOME` / `DSH_PROFILE` 可覆盖落位；`-g`（等价 `--scope global`，DSH 默认就是
 global）/ `--home` / `--profile` / `--dry-run` / `--force` 见
@@ -53,6 +56,10 @@ npm i -g specrune-dsh-host
 specrune init --developer "你的名字"
 specrune-dsh install   # 只能 global；等价于 --scope global
 ```
+
+Windows 上 `npm i -g` 生成的 `specrune.cmd` 是 shim，不能被直接 `spawn`：宿主桥
+（`plugin.js`）统一经 `cmd.exe /d /s /c` 拉起，超时用 `taskkill /T /F` 杀整棵进程树；
+面板侧把路径交给 DSH 自己的 `subprocess` 服务，由 DSH 处理 shim。
 
 技能由 CLI 统一安装：`specrune skills install --adapter dsh --scope global`；
 `specrune skills migrate --scope global` 可把项目技能收拢到全局。项目根放

@@ -14,7 +14,9 @@
 
 **不覆盖**：宿主插件包里的斜杠命令正文（`plugins/{opencode/commands,pi/prompts,claude/commands}/`，不是技能）与
 `core/internal/specrune/assets/skills/specrune-board/assets/specrune-board.html`
-（资产不是指令）。
+（资产不是指令）。**唯一例外是 K11**：Claude Code 把命令与技能并进同一个 `/`
+列表，同名两份正文就是第二份真值，故那一条管到 `plugins/claude/commands/` 的
+薄指针形态；opencode 与 pi 的命令各自独立命名空间，不在此列。
 
 ## 2. 签名
 
@@ -41,6 +43,7 @@ type SkillFile struct { Name, Rel, Content string }
 | K8 | **项目状态路由的唯一权威在项目 `.specrune/workflow.md`**；`specrune-next` 技能与同名命令只提供通用加载指引，不复制状态表、步骤编号或项目流程正文 | SpecRune 资产会被复制到外部项目；项目可自定义状态、阶段和步骤，入口副本不得形成第二份真值 |
 | K9 | 改名必须为**每个安装落位**登记迁移：技能目录用 `MigrationRenameDir`，覆盖 `<project>/.agents/skills`、`<project>/.claude/skills`、历史 `<project>/.pi/skills`；命令文件用 `MigrationRename`，覆盖 `<project>/.opencode/commands/specrune`、`<project>/.pi/prompts`、`<project>/.claude/commands`。漏一条不会让现有测试变红，只会让用户侧旧名残留 | 本仓加：10-28-rename-continue-to-next；守护 `TestContinueRenameMigrationsRegistered`（命令文件六个落位）与 `TestSkillRenameCoversAllInstallRoots`（技能目录三个根） |
 | K10 | 子代理角色技能的 description 不得排除该子代理；agent 模板必须点名加载技能，并给出宿主 skill 工具优先、直接读 `<skills-root>/<name>/SKILL.md` 兜底、不可用即停的路径 | req:injection-chain#subagent-skill-loading；守护 `TestSubagentTemplatesLoadRoleSkill` |
+| K11 | 宿主把命令与技能按**同名**并列展示时（Claude Code 的 `/specrune-*`），命令必须是薄指针：正文给出技能落位 `<skills-root>/<name>/SKILL.md`（claude 的根是 `<项目>/.claude/skills` 与 `~/.claude/skills`，跨宿主的 `.agents/skills` 只作兜底出现）、技能缺失时给出安装命令、不复制正文步骤。**只有薄指针命令**的 `description` 必须与同名技能逐字一致；正文自带步骤的命令（`specrune-next`）不在此列 | issue #119：命令由插件安装器落盘、技能由 `specrune skills install` 落盘，两条升级路径各自漂移；`--force` 还会把用户收敛过的副本覆盖回旧全文。守护 `TestClaudeFinishWorkCommandIsThinPointer` 与 `TestClaudeThinPointerCommandDescriptionsMatchSkill` |
 
 **K7 的边界**：说的是**引用 workflow 步号**，不是技能自己的 Steps 1..N。技能内部
 流程可以编号；`--step <X.X>` 这种占位符也不算违规。
@@ -83,6 +86,8 @@ type SkillFile struct { Name, Rel, Content string }
 | `TestContinueRenameMigrationsRegistered` | 0.7.5 六个安装落位的 `From → To` 精确匹配且 `Version` 为 `0.7.5`：三个技能根用 `MigrationRenameDir`、三个命令落位用 `MigrationRename`；类型错或漏一条即红 |
 | `TestSkillRenameCoversAllInstallRoots` | 每个 live 技能改名都在 `.agents` / `.claude` / `.pi` 三个技能根各有一条目录迁移；漏一个根即红（K9） |
 | `TestSubagentTemplatesLoadRoleSkill` | 五平台 implement / check 模板都点名加载 `specrune-before-dev` / `specrune-review`，含 `.agents/skills/` 兜底与 `skill unavailable` 停止指令；漏一条即红 |
+| `TestClaudeFinishWorkCommandIsThinPointer` | Claude Code 的 `plugins/claude/commands/specrune-finish-work.md` 指向技能正文：正文出现技能名与 `<项目>/.claude/skills/specrune-finish-work/SKILL.md` 这个落位、不含 `specrune context --mode record` / `specrune session record` / `specrune task archive`、技能缺失时给出 `specrune skills install --adapter claude`（K11） |
+| `TestClaudeThinPointerCommandDescriptionsMatchSkill` | 每个正文给出 `<skills-root>/<name>/SKILL.md` 落位（即薄指针）的 claude 命令都有同名技能，且 frontmatter `description` 与该技能逐字一致；`specrune-next` 这类正文自带步骤、不指技能文件的命令被这条筛掉，不受约束（K11 的收尾条款）。**found == 0 即红**，防止守护静默空转 |
 
 **故意不做的**：真模型 eval（触发是否命中只能靠宿主行为观察）。结构断言只保证
 「合规且含触发词」，不保证「会唤醒」。

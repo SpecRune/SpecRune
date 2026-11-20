@@ -14,8 +14,12 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   assert.equal(pkg.bin["specrune-pi"], "bin/specrune-pi.mjs");
   assert.equal(pkg.engines.node, ">=20");
   assert.equal(pkg.scripts.test, "node --test");
-  // 插件自带 CLI 的前提：包声明 specrune 依赖。stage 会把它重写成 ^<tag>。
-  assert.match(pkg.dependencies?.specrune ?? "", /^\^\d+\.\d+\.\d+$/);
+  // 插件不自带 CLI：共享二进制由机器上的全局 specrune 提供，由安装器补齐。
+  assert.equal(pkg.dependencies?.specrune, undefined, "插件包不应声明 specrune 依赖");
+  // 共享安装核心随包发布：files 漏掉 lib 时，npm pack 出来的安装器起不来。
+  for (const entry of ["bin", "src", "lib", "agents"]) {
+    assert.ok(pkg.files.includes(entry), `files 缺 ${entry}`);
+  }
 });
 
 test("扩展、代理与 prompts 都在包里", () => {

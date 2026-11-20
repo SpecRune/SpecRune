@@ -1,7 +1,8 @@
 // specrune-codex 安装器 adapter。
 //
 // 通用编排（参数解析、CLI 定位、状态/哈希/原子写、scope 校验、互斥检测、
-// skills 调用、install/uninstall/status 流程）在 specrune/lib/installer-core.mjs；
+// skills 调用、install/uninstall/status 流程）在包内 lib/installer-core.mjs（随包发布，
+// 源码唯一出处是仓库的 npm/cli/lib/installer-core.mjs）；
 // 这里只保留 Codex 的落点、agents/*.toml、hooks.json 键级合并/擦除、
 // scope 强制 project 与旧 agent 警告。安装器放在插件包而不是 Go CLI 的原因见
 // README：宿主装配是插件的版本轴。
@@ -14,12 +15,15 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// 发布后从 specrune 依赖导入；源码仓库未执行 npm install，回退到仓库内的父包。
-// 旧版 specrune 没有 lib/installer-core.mjs：两档都解析不到时给可操作错误，
-// 不让裸 ERR_MODULE_NOT_FOUND 堆栈直接抛给用户。
+// 共享安装核心随插件包发布：stage 把仓库里的 npm/cli/lib/installer-core.mjs 复制成
+// 包内 lib/installer-core.mjs。插件不再依赖 specrune 包——CLI 是机器上的全局共享
+// 二进制，不由每个插件各带一份。源码仓库里没有这份副本，回退到仓库内父包；
+// 两档都解析不到说明插件包缺文件，给可操作错误而不是裸 ERR_MODULE_NOT_FOUND 堆栈。
+const BUNDLED_CORE = new URL("../lib/installer-core.mjs", import.meta.url);
+
 async function loadInstallerCore() {
   try {
-    return await import("specrune/lib/installer-core.mjs");
+    return await import(BUNDLED_CORE.href);
   } catch (err) {
     if (!err || err.code !== "ERR_MODULE_NOT_FOUND") throw err;
     try {
@@ -27,9 +31,8 @@ async function loadInstallerCore() {
     } catch (fallbackErr) {
       if (!fallbackErr || fallbackErr.code !== "ERR_MODULE_NOT_FOUND") throw fallbackErr;
       throw new Error(
-        "无法加载共享安装核心 specrune/lib/installer-core.mjs：当前 specrune 版本不含 installer-core。" +
-          "请升级 specrune 后重试（npm i -g specrune@latest）；" +
-          "若 specrune 尚未安装，请重新安装本插件。" +
+        "无法加载共享安装核心：插件包不完整（缺少 lib/installer-core.mjs 或 lib/platforms.cjs）。" +
+          "请重新安装本插件（npm i -g specrune-codex）。" +
           `\n原始错误: ${err.message}`,
       );
     }
@@ -117,7 +120,8 @@ export function locateBundledBinary() {
 
 export { contentHash, rawHash };
 
-// bundledRel 是自带 CLI 在宿主根（`.codex/`）下的相对路径。放进
+// bundledRel 是旧版自带 CLI 的落点（`<项目根>/.codex/specrune/bin/`），现在不再
+// 往里写东西，只用于识别/擦除旧命令与卸载清场。放进
 // `<项目根>/.codex/specrune/bin/`：这个目录只归本工具，卸载时整目录清掉，
 // 不会碰到用户自己的文件。
 export function bundledRel() {
@@ -134,12 +138,10 @@ function isBinaryRel(rel) {
 function missingBinaryWarning(bundledBinary) {
   const tail =
     "hook 命令保留裸 `specrune codex-hook`，运行时回退 PATH 上的 specrune。" +
-    "请用 `npm i -g specrune-codex` 安装（npx 的临时目录会被清理），或设置 SPECRUNE_BIN 指向二进制。";
-  if (bundledBinary) return `解析到的 specrune 二进制读不到（${bundledBinary}）。${tail}`;
-  return `未找到本机平台的 specrune 二进制（缺少 specrune 依赖）。${tail}`;
+    "请用 `npm i -g specrune` 装上共享 CLI，或设置 SPECRUNE_BIN 指向它的绝对路径。";
+  if (bundledBinary) return `解析到的 specrune CLI 读不到（${bundledBinary}）。${tail}`;
+  return `未找到本机上的 specrune CLI。${tail}`;
 }
-
-// 二进制要按字节读，不能走 utf8——否则落盘的是替换字符而不是原可执行文件。
 
 // templateAgents 读包内 agents/*.toml，返回安装后的 POSIX 相对路径与正文。
 // 排序让安装计划与状态文件稳定：每次 install 给出不同顺序会让「这次改了什么」
@@ -163,7 +165,7 @@ export function templateAgents() {
 // templateFiles 是本次安装要落盘的全部自有文件。hooks.json 不在其中：
 // 它是混合所有权文件，走键级合并与擦除，不能按「整文件哈希」删除。
 //
-// CLI 全局唯一：Codex 没有全局安装，project 模式也不复制二进制；hook 指向
+// CLI 全局唯一：Codex 没有全局安装，任何模式都不复制二进制；hook 指向
 // 解析到的全局 CLI（或裸 specrune 回退 PATH）。<root>/specrune/ 仍按旧版
 // 安装痕迹处理，卸载时整目录清掉。
 export function templateFiles() {
@@ -187,7 +189,7 @@ export function hookCommandForBinary(binary) {
 
 // defaultHooks 直接取包内 hooks.json：命令等于裸命令时逐字节返回，保持全新
 // 安装（以及迁移期同步测试）与包内模板一致；有自带二进制时把模板里的裸命令
-// 换成绝对路径，返回结构与 merge 产物同形。
+// 换成共享 CLI 的绝对路径，返回结构与 merge 产物同形。
 export function defaultHooks(command = HOOK_COMMAND) {
   const raw = readFileSync(join(PKG_ROOT, HOOKS_REL), "utf8");
   if (command === HOOK_COMMAND) return raw;
@@ -240,9 +242,9 @@ function commandExecutable(command) {
 // isOurHookCommand 认三类命令：
 //   - 裸 `specrune codex-hook`（旧安装，或没有依赖时的 PATH 回退）；
 //   - `<root>/specrune/bin/` 下的绝对路径 + codex-hook（旧版把二进制复制
-//     进项目时的安装）；
-//   - 当前解析到的全局 CLI 或状态文件里记录的 cliPath（新版 project 模式
-//     不复制二进制，hook 直接指向全局 CLI）。
+//     进项目时的安装，现在只剩清场用途）；
+//   - 当前解析到的共享 CLI 或状态文件里记录的 cliPath（任何模式都不复制
+//     二进制，hook 直接指向它）。
 // 第三类必须显式传入，避免把用户自己指向别处 specrune 的 hook 当成我们的。
 export function isOurHookCommand(command, root = "", ownedExecutables = []) {
   if (typeof command !== "string") return false;
@@ -320,7 +322,7 @@ function sameMatcher(a, b) {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
-// mergeHooks 是 Go 侧 mergeCodexHooks 的移植，并补上自带二进制后的命令改写。
+// mergeHooks 是 Go 侧 mergeCodexHooks 的移植，并补上共享 CLI 的命令改写。
 //
 // 只替换本工具的 hook 组：用户分组与其它事件原样保留；同一事件里已有本工具
 // 组且 matcher 与模板一致时只更新命令，避免重复安装叠加。结构不可控（hooks 或
@@ -576,7 +578,7 @@ function scopeCorrectionWarning() {
 
 function hookInfo(bundledBinary) {
   const cliUsable = binaryUsable(bundledBinary);
-  // CLI 全局唯一：project 模式不复制二进制，hook 指向解析到的全局 CLI。
+  // CLI 全局唯一：任何模式都不复制二进制，hook 指向解析到的那份 CLI。
   return {
     cliUsable,
     cliPath: cliUsable ? resolve(bundledBinary) : "",
@@ -655,7 +657,7 @@ function installPlanLines(result) {
   const { targets, bundledBinary, skills, stats, merge } = result;
   const info = hookInfo(bundledBinary);
   const lines = [];
-  lines.push(`[dry-run] specrune 二进制: ${bundledBinary || "（未找到，hook 回退 PATH）"}`);
+  lines.push(`[dry-run] specrune CLI: ${bundledBinary || "（未找到，运行时回退 PATH）"}`);
   if (skills) lines.push(`[dry-run] 技能: ${skills.scope} ${skills.sharedRoot}`);
   lines.push(`[dry-run] hook 命令: ${info.command}`);
   for (const rel of stats.created) {
