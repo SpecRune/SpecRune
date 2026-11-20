@@ -1,7 +1,8 @@
 // specrune-codex 安装器 adapter。
 //
 // 通用编排（参数解析、CLI 定位、状态/哈希/原子写、scope 校验、互斥检测、
-// skills 调用、install/uninstall/status 流程）在 specrune/lib/installer-core.mjs；
+// skills 调用、install/uninstall/status 流程）在包内 lib/installer-core.mjs（随包发布，
+// 源码唯一出处是仓库的 npm/cli/lib/installer-core.mjs）；
 // 这里只保留 Codex 的落点、agents/*.toml、hooks.json 键级合并/擦除、
 // scope 强制 project 与旧 agent 警告。安装器放在插件包而不是 Go CLI 的原因见
 // README：宿主装配是插件的版本轴。
@@ -14,12 +15,15 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// 发布后从 specrune 依赖导入；源码仓库未执行 npm install，回退到仓库内的父包。
-// 旧版 specrune 没有 lib/installer-core.mjs：两档都解析不到时给可操作错误，
-// 不让裸 ERR_MODULE_NOT_FOUND 堆栈直接抛给用户。
+// 共享安装核心随插件包发布：stage 把仓库里的 npm/cli/lib/installer-core.mjs 复制成
+// 包内 lib/installer-core.mjs。插件不再依赖 specrune 包——CLI 是机器上的全局共享
+// 二进制，不由每个插件各带一份。源码仓库里没有这份副本，回退到仓库内父包；
+// 两档都解析不到说明插件包缺文件，给可操作错误而不是裸 ERR_MODULE_NOT_FOUND 堆栈。
+const BUNDLED_CORE = new URL("../lib/installer-core.mjs", import.meta.url);
+
 async function loadInstallerCore() {
   try {
-    return await import("specrune/lib/installer-core.mjs");
+    return await import(BUNDLED_CORE.href);
   } catch (err) {
     if (!err || err.code !== "ERR_MODULE_NOT_FOUND") throw err;
     try {
@@ -27,9 +31,8 @@ async function loadInstallerCore() {
     } catch (fallbackErr) {
       if (!fallbackErr || fallbackErr.code !== "ERR_MODULE_NOT_FOUND") throw fallbackErr;
       throw new Error(
-        "无法加载共享安装核心 specrune/lib/installer-core.mjs：当前 specrune 版本不含 installer-core。" +
-          "请升级 specrune 后重试（npm i -g specrune@latest）；" +
-          "若 specrune 尚未安装，请重新安装本插件。" +
+        "无法加载共享安装核心 lib/installer-core.mjs：插件包不完整（缺少该文件）。" +
+          "请重新安装本插件（npm i -g specrune-codex）。" +
           `\n原始错误: ${err.message}`,
       );
     }

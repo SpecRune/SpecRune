@@ -96,30 +96,19 @@ function copyPackage(dir) {
     filter: (src) => !/^(?:node_modules|test)(?:[\\/]|$)/.test(relative(PKG_ROOT, src)),
   });
 }
-
-// 安装器从 specrune 依赖导入共享核心；fake npm 布局必须把这份依赖也放进去，
-// 否则安装器在临时 node_modules 里解析不到 specrune/lib/installer-core.mjs。
+// 共享安装核心的仓库内唯一出处。插件包发布时 stage 把它复制成包内
+// lib/installer-core.mjs；仓库源码里没有这份副本，隔离副本必须自己补上，
+// 否则安装器会正确地报「插件包不完整」。
 const REPO_NPM_CLI = resolve(PKG_ROOT, "..", "..", "npm", "cli");
 
-function ensureSpecruneDependency(pkgDir) {
-  const specruneDir = join(dirname(pkgDir), "specrune");
-  mkdirSync(join(specruneDir, "lib"), { recursive: true });
-  cpSync(
-    join(REPO_NPM_CLI, "lib", "installer-core.mjs"),
-    join(specruneDir, "lib", "installer-core.mjs"),
-  );
-  const manifest = join(specruneDir, "package.json");
-  if (!existsSync(manifest)) {
-    writeFileSync(
-      manifest,
-      JSON.stringify({ name: "specrune", version: "0.0.0", type: "module" }),
-      "utf8",
-    );
-  }
+function provideInstallerCore(pkgDir) {
+  const dir = join(pkgDir, "lib");
+  mkdirSync(dir, { recursive: true });
+  cpSync(join(REPO_NPM_CLI, "lib", "installer-core.mjs"), join(dir, "installer-core.mjs"));
 }
 
 function installFrom(pkgDir, args, opts = {}) {
-  ensureSpecruneDependency(pkgDir);
+  provideInstallerCore(pkgDir);
   const home = opts.home ?? tempDir("specrune-oc-home-");
   const env = { ...process.env, HOME: home, USERPROFILE: home, ...opts.env };
   if (!(opts.env && pathKey(opts.env))) withDefaultPath(env);
@@ -822,24 +811,24 @@ test("status 无状态时 installed=false", () => {
   assert.deepEqual(payload.files, []);
 });
 
-test("旧版 specrune 缺 installer-core 时提示升级，而不是抛裸模块错误", () => {
-  const root = tempDir("specrune-oc-old-core-");
+test("包内缺 installer-core 时提示重装插件，而不是抛裸模块错误", () => {
+  const root = tempDir("specrune-oc-broken-pkg-");
+  // 不补 lib/installer-core.mjs：模拟被裁掉文件的破损插件包。
   const pkgDir = join(root, "node_modules", "specrune-opencode");
   copyPackage(pkgDir);
-  // 只造依赖清单，不放 lib/installer-core.mjs：模拟没有共享核心的旧版 specrune。
-  const specruneDir = join(root, "node_modules", "specrune");
-  mkdirSync(specruneDir, { recursive: true });
-  writeFileSync(
-    join(specruneDir, "package.json"),
-    JSON.stringify({ name: "specrune", version: "0.0.1", type: "module" }),
-    "utf8",
-  );
   const res = spawnSync(process.execPath, [join(pkgDir, "bin", "specrune-opencode.mjs"), "status"], {
     encoding: "utf8",
     cwd: root,
-    env: { ...process.env, HOME: root, USERPROFILE: root },
+    env: { ...process.env, HOME: root, USERPROFILE: root, SPECRUNE_BIN: "" },
   });
   assert.equal(res.status, 1);
-  assert.match(res.stderr, /当前 specrune 版本不含 installer-core/);
-  assert.match(res.stderr, /请升级 specrune/);
+  assert.match(res.stderr, /插件包不完整/);
+  assert.match(res.stderr, /请重新安装本插件/);
+  // 包名必须钉在指南那句话里。只断言「stderr 含包名」是空转：`\n原始错误: Cannot find
+  // module '<tmp>/node_modules/specrune-opencode/lib/...'` 自带包名，指南写错也照样绿。
+  assert.match(
+    res.stderr,
+    /请重新安装本插件（npm i -g specrune-opencode）/,
+    "重装指引里的包名必须是本插件",
+  );
 });

@@ -10,6 +10,7 @@
   "files": [
     "bin",
     "src",
+    "lib",
     "agents",
     "skills",
     "plugin.js",
@@ -26,9 +27,6 @@
   },
   "engines": {
     "node": ">=20"
-  },
-  "dependencies": {
-    "specrune": "^0.8.3"
   },
   "scripts": {
     "test": "node --test"

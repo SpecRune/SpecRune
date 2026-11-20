@@ -19,14 +19,15 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   assert.equal(pkg.type, "module");
   assert.equal(pkg.bin["specrune-dsh"], "bin/specrune-dsh.mjs");
   assert.equal(pkg.engines.node, ">=20");
-  // 插件自带 CLI：source 里写当前 tag 的兼容范围，stage 会重写为 ^<tag>。
-  assert.equal(pkg.dependencies.specrune, "^0.8.3");
+  // 插件不自带 CLI：共享二进制由机器上的全局 specrune 提供，由安装器补齐。
+  assert.equal(pkg.dependencies?.specrune, undefined, "插件包不应声明 specrune 依赖");
   assert.equal(pkg.scripts.test, "node --test");
   // 安装器从包根读 agents/、skills/ 与 locale/，files 白名单漏掉它们时，
   // npm pack / 全局安装出来的包会在装到一半时报 ENOENT。
   for (const rel of [
     "bin",
     "src",
+    "lib",
     "agents",
     "skills",
     "plugin.js",

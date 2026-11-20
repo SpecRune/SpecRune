@@ -15,7 +15,8 @@ test("package.json 暴露正确的包名、入口与 Node 下限", () => {
   assert.equal(pkg.bin["specrune-codex"], "bin/specrune-codex.mjs");
   assert.equal(pkg.engines.node, ">=20");
   assert.equal(pkg.scripts.test, "node --test");
-  for (const entry of ["agents", "hooks.json"]) {
+  // 共享安装核心随包发布：files 漏掉 lib 时，npm pack 出来的安装器起不来。
+  for (const entry of ["lib", "agents", "hooks.json"]) {
     assert.ok(pkg.files.includes(entry), `files 缺 ${entry}`);
   }
 });

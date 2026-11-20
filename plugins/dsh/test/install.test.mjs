@@ -47,30 +47,20 @@ function copyPackage(dir) {
   return dir;
 }
 
-// 安装器从 specrune 依赖导入共享核心；隔离副本必须带上这份依赖，否则
-// 安装器在临时目录里解析不到 specrune/lib/installer-core.mjs。
+// 共享安装核心的仓库内唯一出处。插件包发布时 stage 把它复制成包内
+// lib/installer-core.mjs；仓库源码里没有这份副本，隔离副本必须自己补上，
+// 否则安装器会正确地报「插件包不完整」。
 const REPO_NPM_CLI = resolve(PKG_ROOT, "..", "..", "npm", "cli");
 
-function ensureSpecruneDependency(pkgDir) {
-  const specruneDir = join(pkgDir, "node_modules", "specrune");
-  mkdirSync(join(specruneDir, "lib"), { recursive: true });
-  cpSync(
-    join(REPO_NPM_CLI, "lib", "installer-core.mjs"),
-    join(specruneDir, "lib", "installer-core.mjs"),
-  );
-  const manifest = join(specruneDir, "package.json");
-  if (!existsSync(manifest)) {
-    writeFileSync(
-      manifest,
-      JSON.stringify({ name: "specrune", version: "0.0.0", type: "module" }),
-      "utf8",
-    );
-  }
+function provideInstallerCore(pkgDir) {
+  const dir = join(pkgDir, "lib");
+  mkdirSync(dir, { recursive: true });
+  cpSync(join(REPO_NPM_CLI, "lib", "installer-core.mjs"), join(dir, "installer-core.mjs"));
 }
 
 // 所有 e2e 都从隔离副本启动：仓库里有没有装依赖都不影响基线用例。
 const INSTALLER_ROOT = copyPackage(join(tempDir("specrune-dsh-pkg-"), "pkg"));
-ensureSpecruneDependency(INSTALLER_ROOT);
+provideInstallerCore(INSTALLER_ROOT);
 const BIN = join(INSTALLER_ROOT, "bin", "specrune-dsh.mjs");
 // 技能 CLI 写 ~/.agents/skills：每个测试文件固定一个假家目录，避免碰真实 HOME。
 const DEFAULT_HOME = tempDir("specrune-dsh-home-");
@@ -793,7 +783,7 @@ test("从 specrune 依赖树解析平台包，再把二进制落到 bin/", () =>
   const root = tempDir("specrune-dsh-npm-");
   const pkgDir = join(root, "node_modules", "specrune-dsh-host");
   copyPackage(pkgDir);
-  ensureSpecruneDependency(pkgDir);
+  provideInstallerCore(pkgDir);
 
   // 假 npm 布局：父包 specrune 与平台包都是 dsh 包的兄弟依赖。
   mkdirSync(join(root, "node_modules", "specrune"), { recursive: true });
@@ -1320,25 +1310,25 @@ test("templateFiles 与中立文件清单一致", () => {
   assert.deepEqual(manifest.dsh, { bundle: { patch: "./cordis.patch.yml" } });
 });
 
-test("旧版 specrune 缺 installer-core 时提示升级，而不是抛裸模块错误", () => {
-  const root = tempDir("specrune-dsh-old-core-");
+test("包内缺 installer-core 时提示重装插件，而不是抛裸模块错误", () => {
+  const root = tempDir("specrune-dsh-broken-pkg-");
+  // 不补 lib/installer-core.mjs：模拟被裁掉文件的破损插件包。
   const pkgDir = copyPackage(join(root, "node_modules", "specrune-dsh-host"));
-  // 只造依赖清单，不放 lib/installer-core.mjs：模拟没有共享核心的旧版 specrune。
-  const specruneDir = join(root, "node_modules", "specrune");
-  mkdirSync(specruneDir, { recursive: true });
-  writeFileSync(
-    join(specruneDir, "package.json"),
-    JSON.stringify({ name: "specrune", version: "0.0.1", type: "module" }),
-    "utf8",
-  );
   const res = spawnSync(process.execPath, [join(pkgDir, "bin", "specrune-dsh.mjs"), "status"], {
     encoding: "utf8",
     cwd: root,
-    env: { ...process.env, HOME: root, USERPROFILE: root },
+    env: { ...process.env, HOME: root, USERPROFILE: root, SPECRUNE_BIN: "" },
   });
   assert.equal(res.status, 1);
-  assert.match(res.stderr, /当前 specrune 版本不含 installer-core/);
-  assert.match(res.stderr, /请升级 specrune/);
+  assert.match(res.stderr, /插件包不完整/);
+  assert.match(res.stderr, /请重新安装本插件/);
+  // 包名必须钉在指南那句话里。只断言「stderr 含包名」是空转：`\n原始错误: Cannot find
+  // module '<tmp>/node_modules/specrune-dsh-host/lib/...'` 自带包名，指南写错也照样绿。
+  assert.match(
+    res.stderr,
+    /请重新安装本插件（npm i -g specrune-dsh-host）/,
+    "重装指引里的包名必须是本插件",
+  );
 });
 
 // ---------------------------------------------------------------------------

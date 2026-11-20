@@ -155,9 +155,40 @@ function prepareOutDir(outDir) {
 // 插件包没有 files 白名单时的兜底：整包复制，但测试与依赖不会进安装产物。
 const PLUGIN_FALLBACK_IGNORES = new Set(["node_modules", "test", "tests"]);
 
+// 共享安装核心的仓库内唯一出处。插件包发布时把它复制成 `lib/installer-core.mjs`：
+// 插件不再依赖 `specrune` 包，安装器只能从自身包里 import 这份副本。
+// 两件事必须同时成立，缺一件就只会在发布后才露：
+//   1. 插件 package.json 的 `files` 要包含 `lib`，否则 `npm pack` 直接丢掉这个目录；
+//   2. stage 要真的把文件放进去，否则白名单里列了一个空目录。
+// 所以这里复制、`npm/stage.test.mjs` 同时断言字节一致与白名单包含 `lib`。
+const INSTALLER_CORE_REL = path.join("lib", "installer-core.mjs");
+
+function copyInstallerCore(sourceDir, dir) {
+  const from = path.join(sourceDir, "..", "..", "npm", "cli", "lib", "installer-core.mjs");
+  if (!fs.existsSync(from)) {
+    throw new Error(`缺少共享安装核心：${from}\n插件包不能在没有 installer-core 的情况下发布。`);
+  }
+  const to = path.join(dir, INSTALLER_CORE_REL);
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(from, to);
+}
+
 function binPaths(bin) {
   if (!bin) return [];
   return typeof bin === "string" ? [bin] : Object.values(bin);
+}
+
+// 插件包绝不声明 specrune 依赖：CLI 是机器上的全局共享二进制，由安装器补齐。
+// 导出它是为了让这条契约能单独钉住：一是「拒绝了什么、不误判什么」，二是更值钱的那部分
+// ——失败必须发生在清空输出目录之前，否则一次手滑的 package.json 能把上一轮 dist 抹掉。
+// （产物断言自己也能发现依赖回退，但它对「何时失败」无话可说。）
+export function assertNoBundledCoreDependency(manifest) {
+  if (manifest.dependencies && Object.prototype.hasOwnProperty.call(manifest.dependencies, "specrune")) {
+    throw new Error(
+      `${manifest.name} 声明了 dependencies.specrune：CLI 由全局共享一份，插件包不再自带，` +
+        "请删除这条依赖并从安装器里跑 ensureGlobalCli。",
+    );
+  }
 }
 
 function stagePlugin({ sourceDir, manifest, version, outDir }) {
@@ -171,14 +202,10 @@ function stagePlugin({ sourceDir, manifest, version, outDir }) {
   for (const entry of entries) copyEntry(sourceDir, dir, entry);
 
   const pkg = { ...manifest, version };
-  // 插件包声明的 specrune 依赖跟随 tag：源码里写的是上一个 tag 的兼容范围，
-  // 发布产物必须锁到本次 stage 的版本，否则装到的 CLI 与插件代际不一致。
-  if (pkg.dependencies && Object.prototype.hasOwnProperty.call(pkg.dependencies, "specrune")) {
-    pkg.dependencies = { ...pkg.dependencies, specrune: `^${version}` };
-  }
   // 源包若被标了 private，产物也要能发布；这里和父包一样防御性摘掉。
   delete pkg.private;
   writeJson(path.join(dir, "package.json"), pkg);
+  copyInstallerCore(sourceDir, dir);
   copyLicense(dir);
 
   for (const binPath of binPaths(pkg.bin)) makeExecutable(path.join(dir, binPath));
@@ -230,7 +257,9 @@ function stagePlatform({ target, version, artifactPath, outDir, template }) {
   return dir;
 }
 
-export function stage({ tag, artifactsDir, outDir }) {
+// pluginManifests 只是测试句柄：默认从仓库读，测试用它能造一份「把依赖加回去」的
+// 清单去跑真实入口，从而验证守卫不但存在、而且接在清空输出目录之前。
+export function stage({ tag, artifactsDir, outDir, pluginManifests }) {
   const version = normalizeTag(tag);
   const template = JSON.parse(fs.readFileSync(path.join(templateDir, "package.json"), "utf8"));
   if (!fs.existsSync(licenseFile)) throw new Error(`缺少许可证文件：${licenseFile}`);
@@ -256,7 +285,10 @@ export function stage({ tag, artifactsDir, outDir }) {
   assertSafeOutDir(outDir, artifactsDir);
 
   // 先读插件清单再清空输出目录：源清单损坏时不要留下一个被清空一半的 dist。
-  const plugins = readPluginManifests(repoRoot);
+  // 新契约的前置校验也放在这里，同一个理由：把依赖加回 package.json 的代价
+  // 不该是「dist 被清空后才发现」。
+  const plugins = pluginManifests ?? readPluginManifests(repoRoot);
+  for (const { manifest } of plugins) assertNoBundledCoreDependency(manifest);
   prepareOutDir(outDir);
 
   const dirs = [stageParent({ version, outDir, template })];

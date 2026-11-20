@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import launcher from "./cli/lib/launcher.js";
+import { assertNoBundledCoreDependency, stage } from "./stage.mjs";
 
 const npmDir = path.dirname(fileURLToPath(import.meta.url));
 const stageScript = path.join(npmDir, "stage.mjs");
@@ -134,6 +135,14 @@ function runStage(args) {
   return spawnSync(process.execPath, [stageScript, ...args], { encoding: "utf8" });
 }
 
+// 直接调 stage() 时自己造输入：六个占位产物在 bin/，输出目录在 dist/。
+function fakeStageInputs(t) {
+  const root = tempRoot(t);
+  const artifactsDir = path.join(root, "bin");
+  writeArtifacts(artifactsDir, `v${LAUNCHER_VERSION}`);
+  return { artifactsDir, outDir: path.join(root, "dist") };
+}
+
 // npm 会把带 win32 的新包名判成垃圾名（403 spam detection），包名只走 windows；
 // 这个约束没法在运行时发现，只能靠测试焊住，防止有人「统一命名」时改回去。
 test("平台包名避开 npm 的 win32 垃圾名拦截", () => {
@@ -199,8 +208,8 @@ test("stage 生成现有父包与 6 个平台包：版本、os、cpu、optionalD
 
   assert.ok(fs.existsSync(path.join(outDir, "specrune", "bin", "specrune.js")));
   assert.ok(fs.existsSync(path.join(outDir, "specrune", "lib", "launcher.js")));
-  // 插件安装器从 specrune 依赖导入共享核心；父包 files 漏了 lib 的这条文件，
-  // 发布出去的插件会在 import 阶段直接失败。
+  // 插件安装器改为从包内 lib/installer-core.mjs 导入共享核心，但父包自己也要带
+  // 这一份：CLI 是唯一二进制来源，它的 lib 不能只靠插件包里的副本顶着。
   assert.ok(
     fs.existsSync(path.join(outDir, "specrune", "lib", "installer-core.mjs")),
     "父包必须带 lib/installer-core.mjs",
@@ -265,24 +274,20 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
     // files 白名单里的条目要原样保留，发布计划与安装器都依赖它们。
     assert.ok(Array.isArray(pkg.files), `${plugin.name} 的 files 丢失`);
     assert.equal(pkg.repository.directory, `plugins/${plugin.source}`);
-    // OpenCode / Pi / DSH / Claude / Codex 已自带 CLI：依赖范围必须跟 tag 走，其余插件包不引入依赖。
-    if (
-      [
-        "specrune-opencode",
-        "specrune-pi",
-        "specrune-dsh-host",
-        "specrune-claude",
-        "specrune-codex",
-      ].includes(plugin.name)
-    ) {
-      assert.deepEqual(
-        pkg.dependencies,
-        { specrune: "^1.2.3" },
-        `${plugin.name} 的依赖范围必须重写为 ^<tag>`,
-      );
-    } else {
-      assert.equal(pkg.dependencies?.specrune, undefined, `${plugin.name} 不应声明 specrune 依赖`);
-    }
+    // 插件包不再声明 specrune 依赖：CLI 是全局共享二进制，不由插件各带一份。
+    // 安装器要与插件一起发布，本体必须在产物里，而且是源文件的逐字节副本——
+    // 换个空文件或旧版本也能让 build 绿，但发出去的安装器就跑了另一个版本的核心。
+    assert.equal(
+      pkg.dependencies?.specrune,
+      undefined,
+      `${plugin.name} 不应再声明 specrune 依赖`,
+    );
+    assert.ok(pkg.files.includes("lib"), `${plugin.name} 的 files 白名单缺 lib`);
+    assert.equal(
+      fs.readFileSync(path.join(dir, "lib", "installer-core.mjs"), "utf8"),
+      fs.readFileSync(path.join(npmDir, "cli", "lib", "installer-core.mjs"), "utf8"),
+      `${plugin.name} 的 lib/installer-core.mjs 与仓库源不一致`,
+    );
     assert.equal(fs.readFileSync(path.join(dir, "LICENSE"), "utf8"), licenseText, `${plugin.name} 缺少 LICENSE`);
     assert.equal(fs.existsSync(path.join(dir, "test")), false, `${plugin.name} 不应带 test/`);
 
@@ -296,25 +301,6 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
       assert.notEqual(fs.statSync(binPath).mode & 0o111, 0, `${plugin.name} 的 bin 缺少执行位`);
     }
   }
-
-  // DSH 自带 CLI 是本次交付的核心：依赖范围必须重写为 ^<tag>，否则装到的
-  // CLI 与插件代际不一致。
-  assert.deepEqual(
-    readJson(path.join(outDir, "specrune-dsh-host", "package.json")).dependencies,
-    { specrune: "^1.2.3" },
-  );
-
-  // Claude 安装器把依赖里的二进制复制进宿主目录，同样必须带依赖。
-  assert.deepEqual(
-    readJson(path.join(outDir, "specrune-claude", "package.json")).dependencies,
-    { specrune: "^1.2.3" },
-  );
-
-  // Codex 安装器把二进制复制进 `<项目>/.codex/specrune/bin/`，同样必须带依赖。
-  assert.deepEqual(
-    readJson(path.join(outDir, "specrune-codex", "package.json")).dependencies,
-    { specrune: "^1.2.3" },
-  );
 
   // DSH 面板随宿主包携带，不能变成第 13 个包。
   const panel = readJson(path.join(outDir, "specrune-dsh-host", "panel", "package.json"));
@@ -564,3 +550,46 @@ test(
     assert.equal(signal, "SIGTERM", `退出码 ${code}（期望被 SIGTERM 终止）`);
   },
 );
+
+// 产物上那条 `dependencies.specrune === undefined` 断言能发现「这次带了」，但它对两个问题
+// 无话可说：守卫本身是否还拒绝（有人把守卫删了，产物断言碰巧还绿），以及失败发生在哪——
+// 依赖被加回 package.json 时，如果校验跑在 prepareOutDir() 之后，上一轮的 dist 已经被抹了。
+// 所以这条契约单独钉两次：先钉守卫本身（含不误判），再钉「真实入口 stage() 真会因它失败，
+// 并且在清空输出目录之前失败」——只测导出的守卫等于没测接线，删掉调用点也全绿。
+test("assertNoBundledCoreDependency 接受无依赖、拒绝带 specrune 依赖", () => {
+  assert.throws(
+    () => assertNoBundledCoreDependency({ name: "specrune-pi", dependencies: { specrune: "^1.2.3" } }),
+    /specrune-pi 声明了 dependencies\.specrune/,
+  );
+  // 只是不声明时不能误判：有别的依赖是合法的。
+  assert.doesNotThrow(() => assertNoBundledCoreDependency({ name: "specrune-pi" }));
+  assert.doesNotThrow(() =>
+    assertNoBundledCoreDependency({ name: "specrune-pi", dependencies: { lodash: "^4.0.0" } }),
+  );
+});
+
+test("插件包声明 dependencies.specrune 时 stage 失败且不动已有产物", (t) => {
+  const { artifactsDir, outDir } = fakeStageInputs(t);
+  // 先让 outDir 里有一个带标记的旧产物：stage 会清空它，除非前置校验先拦下来。
+  const sentinel = path.join(outDir, "keep-me.txt");
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, ".specrune-npm-stage"), "{}\n");
+  fs.writeFileSync(sentinel, "上一轮的产物\n");
+
+  assert.throws(
+    () =>
+      stage({
+        tag: `v${LAUNCHER_VERSION}`,
+        artifactsDir,
+        outDir,
+        pluginManifests: [
+          {
+            sourceDir: path.join(npmDir, "..", "plugins", "pi"),
+            manifest: { name: "specrune-pi", dependencies: { specrune: "^1.2.3" } },
+          },
+        ],
+      }),
+    /specrune-pi 声明了 dependencies\.specrune/,
+  );
+  assert.ok(fs.existsSync(sentinel), "前置校验必须在清空输出目录之前失败");
+});
