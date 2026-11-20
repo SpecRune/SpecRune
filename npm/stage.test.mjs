@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import launcher from "./cli/lib/launcher.js";
+import { cliBinaryName, platformPackageName } from "./cli/lib/installer-core.mjs";
 import { assertNoBundledCoreDependency, stage } from "./stage.mjs";
 
 const npmDir = path.dirname(fileURLToPath(import.meta.url));
@@ -151,14 +152,13 @@ test("平台包名避开 npm 的 win32 垃圾名拦截", () => {
   }
 });
 
-// 插件运行时与安装器共享核心各自抄了一份平台映射（落盘后拿不到 npm/cli 模板），
-// TARGETS 是唯一出处：这里逐项对账，任何一边改了包名而另一边没跟上都会红。
+// 插件运行时各自抄了一份平台映射（落盘后拿不到 npm/cli 模板），TARGETS 是唯一出处；
+// 安装器共享核心则按命名规则现算包名。两条路都对着 TARGETS 逐项对账。
 test("插件与安装器的平台映射不漂移", () => {
   const repoRoot = path.dirname(npmDir);
   const sources = {
     "plugins/opencode/src/plugin.ts": fs.readFileSync(path.join(repoRoot, "plugins", "opencode", "src", "plugin.ts"), "utf8"),
     "plugins/pi/src/extension.ts": fs.readFileSync(path.join(repoRoot, "plugins", "pi", "src", "extension.ts"), "utf8"),
-    "npm/cli/lib/installer-core.mjs": fs.readFileSync(path.join(npmDir, "cli", "lib", "installer-core.mjs"), "utf8"),
   };
   const targetCount = Object.keys(launcher.TARGETS).length;
   for (const [label, text] of Object.entries(sources)) {
@@ -172,6 +172,40 @@ test("插件与安装器的平台映射不漂移", () => {
     const found = new Set([...text.matchAll(/"specrune-(?:linux|darwin|windows)-(?:x64|arm64)"/g)].map((m) => m[0]));
     assert.equal(found.size, targetCount, `${label} 的平台映射项数与 TARGETS 不一致（有陈旧或多余的包名）`);
   }
+
+  // 安装器共享核心不再抄表：包名由 platformPackageName 现算，这里钉住它和 TARGETS 同源。
+  for (const [key, target] of Object.entries(launcher.TARGETS)) {
+    const cut = key.lastIndexOf("-");
+    assert.equal(
+      platformPackageName(key.slice(0, cut), key.slice(cut + 1)),
+      target.package,
+      `installer-core.mjs 现算的平台包名与 TARGETS 不一致：${key}`,
+    );
+  }
+  assert.equal(
+    platformPackageName("win32", "x64"),
+    "specrune-windows-x64",
+    "win32 必须映射成 windows，否则 npm 会按垃圾名 403",
+  );
+
+  // 包名对了、二进制文件名不对，全局探测照样静默失效：两段都要对账。
+  for (const [key, target] of Object.entries(launcher.TARGETS)) {
+    const os = key.slice(0, key.lastIndexOf("-"));
+    assert.equal(
+      path.posix.join("bin", cliBinaryName(os === "windows" ? "win32" : os)),
+      target.binary,
+      `installer-core.mjs 现算的二进制名与 TARGETS 不一致：${key}`,
+    );
+  }
+
+  // 现算替代了抄表，就得有一条负面断言：谁再往共享核心里抄一张包名表，立刻红。
+  const coreText = fs.readFileSync(path.join(repoRoot, "npm", "cli", "lib", "installer-core.mjs"), "utf8");
+  assert.doesNotMatch(
+    coreText,
+    // 引号种类一并覆盖：单引号、模板串抄一份表同样是回归。
+    /['"`]specrune-(?:linux|darwin|windows)-(?:x64|arm64)['"`]/,
+    "installer-core.mjs 不该再抄平台包名表：包名按 TARGETS 规则现算",
+  );
 });
 
 test("stage 生成现有父包与 6 个平台包：版本、os、cpu、optionalDependencies", (t) => {

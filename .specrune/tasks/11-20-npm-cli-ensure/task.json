@@ -1,0 +1,30 @@
+{
+  "id": "npm-cli-ensure",
+  "name": "npm-cli-ensure",
+  "title": "全局 CLI 定位与缺失时自动安装",
+  "description": "installer-core 新增全局 CLI 探测链与 ensureGlobalCli：缺失或过旧时直接 npm i -g specrune@\u003c插件版本\u003e，永不降级，非 TTY/dry-run/EACCES 走硬失败",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-20",
+  "completedAt": null,
+  "branch": "feature/shared-global-cli",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-20-npm-shared-cli",
+  "depends_on": [
+    "11-20-npm-cli-bundled-core"
+  ],
+  "decompose_reason": "一个解析链与其四象限补装语义，与落点和运行时无关，可独立验收",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

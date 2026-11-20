@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/npm-distribution.md","reason":"验收按包模型与落点矩阵逐条比对"}
+{"file":".specrune/spec/backend/agent-plugin-contract.md","reason":"检查 hook 与命令面是否仍符合契约"}

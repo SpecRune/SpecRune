@@ -56,24 +56,29 @@ import {
   writeSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, delimiter, dirname, join, relative, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // 共享核心的 API 版本。适配器可声明 coreVersion；不匹配时直接报错，避免旧
 // 插件在新核心上静默降级。
 export const INSTALLER_CORE_VERSION = 1;
 
-// 平台映射表是 npm/cli/lib/launcher.js 的 TARGETS 的镜像，那边是唯一出处。
-// 安装器运行时不携带 npm/cli 模板，只能抄一份包名与二进制名；漂移由 stage
-// 测试的平台包名断言兜住。
-const NPM_PLATFORM_PACKAGES = {
-  "linux-x64": "specrune-linux-x64",
-  "linux-arm64": "specrune-linux-arm64",
-  "darwin-x64": "specrune-darwin-x64",
-  "darwin-arm64": "specrune-darwin-arm64",
-  "win32-x64": "specrune-windows-x64",
-  "win32-arm64": "specrune-windows-arm64",
-};
+// 平台包名按 npm/cli/lib/launcher.js 的 TARGETS 命名规则现算：specrune-<os>-<arch>，
+// 其中 os 把 Node 的 win32 映射成 windows。不 import launcher.js ——它是 CommonJS，
+// 而本文件会被复制进插件包，插件包不该带启动器。漂移由 npm/stage.test.mjs 的
+// 平台包名断言兜住（测试期失败，而不是运行时探不到）。
+function platformOsName(platform) {
+  return platform === "win32" ? "windows" : platform;
+}
+
+export function platformPackageName(platform, arch) {
+  return `specrune-${platformOsName(platform)}-${arch}`;
+}
+
+export function cliBinaryName(platform) {
+  return platform === "win32" ? "specrune.exe" : "specrune";
+}
 
 const CORE_HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -233,9 +238,8 @@ export function locateBundledBinary(options = {}) {
   const anchor = options.anchor || import.meta.url;
   const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
   if (fromEnv) return fromEnv;
-  const pkg = NPM_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
-  if (!pkg) return "";
-  const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
+  const pkg = platformPackageName(process.platform, process.arch);
+  const binName = cliBinaryName(process.platform);
   const req = createRequire(anchor);
 
   try {
@@ -256,6 +260,303 @@ export function locateBundledBinary(options = {}) {
     // 解析不到就交给下面的 fs 兜底。
   }
   return findUpPlatformBinary(pkg, binName, anchorDirectory(anchor));
+}
+
+// ---- 机器上那份共享 CLI ----
+//
+// 插件包不再自带二进制，安装期要找到（必要时装上）机器上唯一那份 specrune。
+// 版本比较与占位符判定与 Go 侧同语义：core/internal/specrune/manifestprune.go
+// 的 IsPlaceholderVersion（空串 / unknown / -dev 后缀）与 GO 的版本比较。
+
+const PLACEHOLDER_VERSION_DEV_SUFFIX = "-dev";
+
+// 逐字对齐 Go 的 IsPlaceholderVersion（core/internal/specrune/manifestprune.go）：
+// 空串 / 恰好 "unknown"（大小写敏感）/ "-dev" 后缀。别顺手放宽——放宽会让
+// git-describe 版本（v0.3.0-2-g4d09c2d）被判成占位符，于是永远不升级。
+export function isPlaceholderVersion(version) {
+  const text = String(version ?? "").trim();
+  return text === "" || text === "unknown" || text.endsWith(PLACEHOLDER_VERSION_DEV_SUFFIX);
+}
+
+function versionSegments(version) {
+  return String(version ?? "")
+    .trim()
+    .replace(/^v/i, "")
+    .split(/[+-]/)[0]
+    .split(".")
+    .map((part) => (/^\d+$/.test(part) ? Number(part) : 0));
+}
+
+// compareVersions 只比较数字段（与 Go 侧 CompareVersions 同语义的面）：
+// 返回 <0 / 0 / >0。预发布后缀不参与比较——插件与 CLI 同版本发布，同版本
+// 就算满足，后缀差异交给 isPlaceholderVersion 单独拦。
+export function compareVersions(left, right) {
+  const a = versionSegments(left);
+  const b = versionSegments(right);
+  const length = Math.max(a.length, b.length);
+  for (let index = 0; index < length; index += 1) {
+    const diff = (a[index] || 0) - (b[index] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function isCmdPath(file) {
+  return /\.(cmd|bat)$/i.test(String(file || ""));
+}
+
+// spawnCapture 是“只取输出”的 spawn：npm 与 CLI 探测都走它，Windows 上
+// 对 .cmd/.bat 走 cmd /d /s /c（与 runInitCli 同一套参数）。
+function spawnCapture(spawn, command, args, options = {}) {
+  const env = options.env || process.env;
+  const platform = options.platform || process.platform;
+  const spawnOptions = {
+    encoding: "utf8",
+    timeout: options.timeout ?? 5000,
+    windowsHide: true,
+    env,
+  };
+  try {
+    if (platform === "win32" && isCmdPath(command)) {
+      const line = [command, ...args].map(quoteCmdArg).join(" ");
+      return spawn(env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], {
+        ...spawnOptions,
+        windowsVerbatimArguments: true,
+      });
+    }
+    return spawn(command, args, spawnOptions);
+  } catch (error) {
+    return { error, status: null, stdout: "", stderr: "" };
+  }
+}
+
+function npmCommand(platform) {
+  return platform === "win32" ? "npm.cmd" : "npm";
+}
+
+// npm root -g 给的是全局 node_modules 的绝对路径（Windows 实测
+// C:\Users\<用户>\scoop\persist\nodejs\bin\node_modules），不必再拼 prefix。
+// 探测失败就静默跳过：没有 npm 的机器上 CLI 只能靠 PATH 或 SPECRUNE_BIN。
+function npmGlobalRoot({ env, platform, spawn }) {
+  const result = spawnCapture(spawn, npmCommand(platform), ["root", "-g"], {
+    env,
+    platform,
+    timeout: 5000,
+  });
+  if (!result || result.error || result.status !== 0) return "";
+  // 取第一条像绝对路径的行，而不是最后一行：npm 版本/包装器会在 stdout 追加
+  // 提示行，最后一行随时会被污染。
+  for (const raw of String(result.stdout || "").split("\n")) {
+    const line = raw.trim();
+    if (line && isAbsolute(line)) return line;
+  }
+  return "";
+}
+
+// 缺省 DSH home 与 dsh 适配器一致：DSH_HOME → $HOME/.dsh。$HOME 优先从注入的
+// env 取（测试与自定义布局要靠它隔离），只有都没有时才问 os.homedir()。
+function dshHome({ env }) {
+  const explicit = String(env.DSH_HOME || "").trim();
+  if (explicit) return explicit;
+  const home = String(env.HOME || env.USERPROFILE || "").trim();
+  return join(home || homedir(), ".dsh");
+}
+
+function legacyDshCliPath({ env, platform }) {
+  return join(dshHome({ env }), "specrune", "bin", cliBinaryName(platform));
+}
+
+// resolveGlobalCli 只做探测，不写盘、不装包；返回 { path, viaCmd, source } 或 null。
+//   ① SPECRUNE_BIN            开发期覆盖，值可能是 .cmd
+//   ② PATH 上的 specrune          PATHEXT 展开
+//   ③ <npm root -g>/specrune-<os>-<arch>/bin/specrune[.exe]  GUI 宿主不继承终端 PATH 时的确定性档
+//   ④ <DSH_HOME>/specrune/bin/…   旧中立目录，迁移期不打断
+// 与旧 locateBundledBinary 的差别：未知 platform-arch 组合不再提前返回空，而是照
+// 命名规则算出一个候选路径去探——代价只是几次失败的 stat，换来的是不靠抄表说话。
+// 第三档会 spawn 一次 npm（实测 200-500ms），所以只在安装期调用；运行时探测链
+// 由宿主自己实现，不得每轮 hook 都拉一次 npm。
+export function resolveGlobalCli(options = {}) {
+  const env = options.env || process.env;
+  const platform = options.platform || process.platform;
+  const arch = options.arch || process.arch;
+  const spawn = typeof options.spawnSync === "function" ? options.spawnSync : spawnSync;
+  const exists = typeof options.exists === "function" ? options.exists : existsSync;
+  const warn = typeof options.warn === "function" ? options.warn : () => {};
+
+  // SPECRUNE_BIN 指错时不静默当"找到"：那样会拿一个坏路径去读版本，读不出就当
+  // 占位符，于是既不升级也不告警。报出来，再继续找下一档。
+  const fromEnv = String(env.SPECRUNE_BIN || "").trim();
+  if (fromEnv) {
+    if (exists(fromEnv)) return { path: fromEnv, viaCmd: isCmdPath(fromEnv), source: "env" };
+    warn(`SPECRUNE_BIN 指向的路径不存在（${fromEnv}），已跳过。`);
+  }
+
+  const onPath = findCommandOnPath("specrune", { env, platform, exists });
+  if (onPath) return { path: onPath, viaCmd: isCmdPath(onPath), source: "path" };
+
+  const root = npmGlobalRoot({ env, platform, spawn });
+  if (root) {
+    const candidate = join(root, platformPackageName(platform, arch), "bin", cliBinaryName(platform));
+    if (exists(candidate)) return { path: candidate, viaCmd: false, source: "npm-root" };
+  }
+
+  const legacy = legacyDshCliPath({ env, platform });
+  if (legacy && exists(legacy)) return { path: legacy, viaCmd: false, source: "legacy" };
+
+  return null;
+}
+
+// readCliVersion 跑一次 `<cli> --version`（Go 侧 version 命令原样打印版本号）。
+// 读不出来返回空串，按占位符处理——不因为一次探测失败就去装包。
+function readCliVersion(cli, ctx) {
+  const spawn = typeof ctx.spawnSync === "function" ? ctx.spawnSync : spawnSync;
+  const result = spawnCapture(spawn, cli.path, ["--version"], {
+    env: ctx.env,
+    platform: ctx.platform,
+    // 非交互自动升级链路每次安装都会走这里；超时给 3s，别让一次探测把安装拖住
+    // 十几秒（npm root -g 另有 5s）。
+    timeout: 3000,
+  });
+  if (!result || result.error) return "";
+  const lines = String(result.stdout || "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  // 从末行倒序找第一条「整行就是版本号」的输出（Go 侧 `specrune version` 原样打印
+  // 版本，但包装器可能追加提示行，所以不能只看第一行）。
+  // 后缀形态（-rc.1 / -2-g4d09c2d）要保留下来：它决定 isPlaceholderVersion 的
+  // 判定，剥掉就会把 git-describe 版本误当占位符。
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const match = /^v?(\d+\.\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?)$/.exec(lines[index]);
+    if (match) return match[1];
+  }
+  return "";
+}
+
+const NPM_SPEC_VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+
+// 版本串会拼进 npm spec，Windows 上还要过一层 cmd 引号处理。ensureGlobalCli 是
+// 导出 API，不能只信 adapter：`1.0;rm -rf /` 这类串在 compareVersions 里会被算成
+// [1,0] 而提前 return，永远走不到安装分支，所以入口就校验一次。
+function assertInstallableVersion(version) {
+  if (!NPM_SPEC_VERSION.test(version)) {
+    throw new Error(`插件版本号形如 x.y.z（收到 ${JSON.stringify(version)}），无法拼成 npm 包名。`);
+  }
+}
+
+function installGlobalCli(version, ctx) {
+  assertInstallableVersion(version);
+  const spec = `specrune@${version}`;
+  // 首次补装要下载几十 MB，被捕获的 stdio 让安装器在这期间一声不响，用户会以为
+  // 挂死。先打一行，再等。
+  ctx.stdout.write(`正在安装共享 CLI ${version}（npm i -g ${spec}）…\n`);
+  const spawn = typeof ctx.spawnSync === "function" ? ctx.spawnSync : spawnSync;
+  const result = spawnCapture(spawn, npmCommand(ctx.platform), ["install", "-g", spec], {
+    env: ctx.env,
+    platform: ctx.platform,
+    timeout: 300000,
+  });
+  if (result && !result.error && result.status === 0) return;
+  const stderr = String((result && result.stderr) || "").trim();
+  const detail = stderr.split("\n").filter(Boolean).slice(-3).join("\n");
+  const permission = /EACCES|EPERM/i.test(stderr);
+  throw new Error(
+    `安装共享 CLI 失败：npm i -g ${spec}\n` +
+      (detail ? `${detail}\n` : "") +
+      (permission
+        ? "全局 npm 目录不可写，请在权限足够的终端里手动执行该命令后重跑安装器。"
+        : "请手动执行该命令后重跑安装器。"),
+  );
+}
+
+function missingCliMessage(version) {
+  const command =
+    isPlaceholderVersion(version) ? "" : `请先执行：npm i -g specrune@${version}\n`;
+  return (
+    `未找到可用的共享 CLI（PATH、npm 全局目录里都没有 specrune）。\n` +
+    command +
+    `或把已有的 specrune 加入 PATH，或设置 SPECRUNE_BIN 指向它。`
+  );
+}
+
+// installAndReprobe 装完必须验版本再说"成功"：重探到某个路径只证明探测链
+// 有东西，PATH / SPECRUNE_BIN 仍指向旧二进制时，不验版本就会打出假的"已安装"。
+function installAndReprobe(required, options, ctx) {
+  installGlobalCli(required, ctx);
+  const retried = resolveGlobalCli(options);
+  if (!retried) throw new Error(missingCliMessage(required));
+  const installed = readCliVersion(retried, ctx);
+  if (!isPlaceholderVersion(installed) && compareVersions(installed, required) < 0) {
+    ctx.warn(
+      `已装到 ${required}，但 ${retried.path} 指向的仍是 ${installed}（${retried.source}）；` +
+        `请调整 PATH 或 SPECRUNE_BIN，否则继续用旧版本。`,
+    );
+  } else {
+    ctx.stdout.write(`已安装共享 CLI ${required} → ${retried.path}\n`);
+  }
+  return retried;
+}
+
+function staleCliWarning(required, found, current, ctx) {
+  if (ctx.dryRun) {
+    ctx.warn(
+      `共享 CLI ${found.path} 的版本 ${current} 低于本插件要求的 ${required}；` +
+        `--dry-run 不自动升级，继续使用现有版本。`,
+    );
+    return;
+  }
+  const why = ctx.env.CI ? "当前是 CI 环境" : "当前不是交互环境";
+  ctx.warn(
+    `共享 CLI ${found.path} 的版本 ${current} 低于本插件要求的 ${required}；` +
+      `${why}，不自动升级，继续使用现有版本。`,
+  );
+}
+
+// ensureGlobalCli 在安装期保证机器上有一份够新的 CLI：
+//   找到且够新                 → 直接用
+//   找到但过旧：交互且非 dry-run → 装插件同版本后重探并验版本；否则警告并用旧的
+//   找不到：交互且非 dry-run     → 装后重探，仍没有就失败；否则输出手打命令并失败
+// 过旧不失败的那一格是必须的：自动升级是 detached spawn（必然非 TTY），那条
+// 链路上 CLI 明明存在，失败会把项目安装搞挂。占位版本（-dev / unknown / 空串）
+// 既不比较也不补装——那套版本号不存在于 npm 上，装了只会污染环境。
+// CI=1 即使带伪终端也算非交互：那里装全局包会联网写 prefix，权限不足就把 CI 打红。
+export function ensureGlobalCli(requiredVersion, ctx) {
+  const required = String(requiredVersion || "").trim();
+  // ctx 由宿主各适配器提供，字段缺省时不能直接读 `.CI` / `.warn`：这是导出 API，
+  // 裸调用（排障脚本、测试）不该抛 TypeError。
+  const env = ctx.env || process.env;
+  const options = {
+    env,
+    platform: ctx.platform,
+    arch: ctx.arch,
+    exists: ctx.exists,
+    spawnSync: ctx.spawnSync,
+    warn: (message) => (typeof ctx.warn === "function" ? ctx.warn(message) : undefined),
+  };
+  const known = !isPlaceholderVersion(required);
+  if (known) assertInstallableVersion(required);
+  const interactive = Boolean(ctx.stdout && ctx.stdout.isTTY) && !env.CI;
+  const canInstall = known && !ctx.dryRun && interactive;
+  const found = resolveGlobalCli(options);
+  const planLine = () => ctx.stdout.write(`[dry-run] 将执行 npm i -g specrune@${required}\n`);
+
+  if (found) {
+    const current = readCliVersion(found, ctx);
+    if (!known || isPlaceholderVersion(current) || compareVersions(current, required) >= 0) {
+      return found;
+    }
+    if (!canInstall) {
+      if (ctx.dryRun) planLine();
+      staleCliWarning(required, found, current, ctx);
+      return found;
+    }
+    return installAndReprobe(required, options, ctx);
+  }
+
+  // 占位版本连"将会装什么"都不该报：那个版本号不存在于 npm 上。
+  if (ctx.dryRun && known) planLine();
+  if (!canInstall) throw new Error(missingCliMessage(required));
+  return installAndReprobe(required, options, ctx);
 }
 
 export class UsageError extends Error {}
@@ -645,6 +946,8 @@ function autoConflictError(adapter, mode) {
 function findCommandOnPath(name, ctx) {
   const env = ctx.env || process.env;
   const pathEnv = env.PATH || "";
+  const existsFn = typeof ctx.exists === "function" ? ctx.exists : existsSync;
+  const statFn = typeof ctx.stat === "function" ? ctx.stat : statSync;
   const exts =
     (ctx.platform || process.platform) === "win32"
       ? (env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
@@ -653,9 +956,9 @@ function findCommandOnPath(name, ctx) {
     if (!dir) continue;
     for (const ext of exts) {
       const candidate = join(dir, name + ext);
-      if (!existsSync(candidate)) continue;
+      if (!existsFn(candidate)) continue;
       try {
-        if (!statSync(candidate).isDirectory()) return candidate;
+        if (!statFn(candidate).isDirectory()) return candidate;
       } catch {
         /* 权限/竞态，继续找 */
       }
@@ -1148,6 +1451,7 @@ function makeContext(adapter, overrides, opts) {
   };
   if (typeof overrides.spawnSkills === "function") ctx.spawnSkills = overrides.spawnSkills;
   if (typeof overrides.spawnInit === "function") ctx.spawnInit = overrides.spawnInit;
+  if (typeof overrides.spawnSync === "function") ctx.spawnSync = overrides.spawnSync;
   return ctx;
 }
 

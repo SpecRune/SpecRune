@@ -1,0 +1,30 @@
+{
+  "id": "npm-cli-docs",
+  "name": "npm-cli-docs",
+  "title": "规格与文档同步共享 CLI 新模型",
+  "description": "更新 npm-distribution.md 包模型与落点、agent-plugin-contract.md、README 安装章节，并清掉 codex README 已漂移的复制描述",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-20",
+  "completedAt": null,
+  "branch": "feature/shared-global-cli",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-20-npm-shared-cli",
+  "depends_on": [
+    "11-20-npm-cli-host-runtime"
+  ],
+  "decompose_reason": "纯文档与规格改写，判据是 specs --check 与逐句对照代码，无代码依赖",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

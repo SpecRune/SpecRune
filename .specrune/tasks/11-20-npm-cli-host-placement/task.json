@@ -1,0 +1,30 @@
+{
+  "id": "npm-cli-host-placement",
+  "name": "npm-cli-host-placement",
+  "title": "五个安装器改为指向全局 CLI",
+  "description": "claude/dsh 不再复制二进制，opencode/pi 注入全局 CLI 绝对路径，codex 保持；hook 与 cliPath 写同一份全局路径；doctor 增加全局 CLI 与各宿主引用版本的比对",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-20",
+  "completedAt": null,
+  "branch": "feature/shared-global-cli",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-20-npm-shared-cli",
+  "depends_on": [
+    "11-20-npm-cli-ensure"
+  ],
+  "decompose_reason": "五个 adapter 的落点改指向同一份路径，改完即可用 doctor 与状态文件交叉验证，不依赖运行时改造",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
