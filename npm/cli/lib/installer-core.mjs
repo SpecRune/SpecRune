@@ -210,6 +210,19 @@ function binaryFromPackageJson(manifest, binName) {
   }
 }
 
+// 全局安装默认是嵌套布局：npm i -g 把平台包放进
+// <prefix>/node_modules/specrune/node_modules/，不提升到 <prefix>/node_modules 同级。
+// 以 specrune/package.json 为锚解析，嵌套与提升两种布局都能认。
+function platformBinaryUnderRoot(root, pkg, binName) {
+  if (!root || !pkg) return "";
+  try {
+    const req = createRequire(join(root, "specrune", "package.json"));
+    return binaryFromPackageJson(req.resolve(`${pkg}/package.json`), binName);
+  } catch {
+    return "";
+  }
+}
+
 function anchorDirectory(anchor) {
   if (!anchor) return CORE_HERE;
   if (anchor instanceof URL) return dirname(fileURLToPath(anchor));
@@ -298,6 +311,28 @@ function isCmdPath(file) {
   return /\.(cmd|bat)$/i.test(String(file || ""));
 }
 
+// windowsCmdTarget 把交给 cmd.exe 的 .cmd/.bat 裸命令名换成 PATH 里的绝对路径。
+//
+// cmd /d /s /c 里被引号包住的裸命令名不会展开成解析后的路径：%0 保持字面量，
+// 批处理里的 %~dp0 于是退化成当前工作目录。npm.cmd 靠 %~dp0 找自己的
+// node_modules/npm，退化后就跑 <cwd>\node_modules\npm\bin 去并 MODULE_NOT_FOUND。
+// 先解析成绝对路径再拼命令行，%~dp0 才是脚本所在目录。
+function windowsCmdTarget(command, env, platform) {
+  if (platform !== "win32" || !isCmdPath(command)) return command;
+  if (isAbsolute(command) || /[\\/]/.test(command)) return command;
+  const sep = platform === "win32" ? ";" : delimiter;
+  for (const dir of String((env && (env.PATH || env.Path)) || "").split(sep)) {
+    if (!dir) continue;
+    const candidate = join(dir, command);
+    try {
+      if (existsSync(candidate)) return resolve(candidate);
+    } catch {
+      /* 权限/竞态，继续找 */
+    }
+  }
+  return command;
+}
+
 // spawnCapture 是“只取输出”的 spawn：npm 与 CLI 探测都走它，Windows 上
 // 对 .cmd/.bat 走 cmd /d /s /c（与 runInitCli 同一套参数）。
 function spawnCapture(spawn, command, args, options = {}) {
@@ -311,7 +346,7 @@ function spawnCapture(spawn, command, args, options = {}) {
   };
   try {
     if (platform === "win32" && isCmdPath(command)) {
-      const line = [command, ...args].map(quoteCmdArg).join(" ");
+      const line = [windowsCmdTarget(command, env, platform), ...args].map(quoteCmdArg).join(" ");
       return spawn(env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], {
         ...spawnOptions,
         windowsVerbatimArguments: true,
@@ -362,7 +397,9 @@ function legacyDshCliPath({ env, platform }) {
 // resolveGlobalCli 只做探测，不写盘、不装包；返回 { path, viaCmd, source } 或 null。
 //   ① SPECRUNE_BIN            开发期覆盖，值可能是 .cmd
 //   ② PATH 上的 specrune          PATHEXT 展开
-//   ③ <npm root -g>/specrune-<os>-<arch>/bin/specrune[.exe]  GUI 宿主不继承终端 PATH 时的确定性档
+//   ③ <npm root -g>/specrune-<os>-<arch>/bin/specrune[.exe]（提升布局）或
+//      <npm root -g>/specrune/node_modules/<pkg>/bin/…（npm i -g 默认嵌套布局）
+//       GUI 宿主不继承终端 PATH 时的确定性档
 //   ④ <DSH_HOME>/specrune/bin/…   旧中立目录，迁移期不打断
 // 与旧 locateBundledBinary 的差别：包名不再抄表，按命名规则现算（platforms.cjs）；
 // 但未知 platform-arch（FreeBSD 自编等）仍直接跳过第三档——否则 join() 会把空包名吃掉，
@@ -391,8 +428,12 @@ export function resolveGlobalCli(options = {}) {
   const root = npmGlobalRoot({ env, platform, spawn });
   const pkg = platformPackageName(platform, arch);
   if (root && pkg) {
-    const candidate = join(root, pkg, "bin", cliBinaryName(platform));
-    if (exists(candidate)) return { path: candidate, viaCmd: false, source: "npm-root" };
+    const binName = cliBinaryName(platform);
+    // 提升布局（<root>/<pkg>）与 npm i -g 默认的嵌套布局（<root>/specrune/node_modules/<pkg>）都认。
+    const hoisted = join(root, pkg, "bin", binName);
+    if (exists(hoisted)) return { path: hoisted, viaCmd: false, source: "npm-root" };
+    const nested = platformBinaryUnderRoot(root, pkg, binName);
+    if (nested && exists(nested)) return { path: nested, viaCmd: false, source: "npm-root" };
   }
 
   const legacy = legacyDshCliPath({ env, platform });
@@ -974,7 +1015,8 @@ function runInitCli(ctx, command, args) {
   if (typeof ctx.spawnInit === "function") return ctx.spawnInit(command, args);
   const options = { stdio: "inherit", windowsHide: true, env: ctx.env };
   if ((ctx.platform || process.platform) === "win32" && /\.(cmd|bat)$/i.test(command)) {
-    const line = [command, ...args].map(quoteCmdArg).join(" ");
+    const target = windowsCmdTarget(command, ctx.env || process.env, "win32");
+    const line = [target, ...args].map(quoteCmdArg).join(" ");
     return spawnSync(ctx.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], {
       ...options,
       windowsVerbatimArguments: true,
@@ -1142,7 +1184,8 @@ function runSkillsCli(ctx, bundledBinary, args) {
   const options = { encoding: "utf8", windowsHide: true, env: ctx.env };
   const command = bundledBinary || "specrune";
   if (ctx.platform === "win32" && (!bundledBinary || /\.(cmd|bat)$/i.test(command))) {
-    const line = [command, ...args].map(quoteCmdArg).join(" ");
+    const target = windowsCmdTarget(command, ctx.env || process.env, "win32");
+    const line = [target, ...args].map(quoteCmdArg).join(" ");
     return spawnSync(ctx.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], {
       ...options,
       windowsVerbatimArguments: true,

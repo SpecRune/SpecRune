@@ -47,12 +47,18 @@
   - DSH：写进 `<中立目录>/specrune-install.json` 的 `cliPath`，`locate.js` 与面板
     都先读它；旧版 `<中立目录>/bin/` 副本卸载时清掉。
   安装期的解析顺序是 `SPECRUNE_BIN` → PATH → `npm root -g` 推出的平台包二进制 →
-  旧 DSH 中立目录（迁移档），每档都校验"存在且是文件"。找不到时分两种情况（**只在
+  旧 DSH 中立目录（迁移档），每档都校验"存在且是文件"。npm 全局档要同时认两种布局：
+  提升（`<root>/<平台包>`）与 `npm i -g` 默认的嵌套
+  （`<root>/specrune/node_modules/<平台包>`，用 `require.resolve` 以 `specrune`
+  包根为锚解析）。找不到时分两种情况（**只在
   安装期**，运行期绝不探测 npm）：交互终端且非 `--dry-run`、不在 CI 里 → 当场
   `npm i -g specrune@<同版本>` 补装并重探，补装后版本仍旧则告警；否则打印
   手打命令并非 0 退出，一个宿主文件都不写。找到但版本低于本插件要求时同理：能装就
   装，不能装只告警继续用旧的（自动升级是 detached spawn，必然非 TTY，这里硬失败
   会把项目安装搞挂）。`EACCES` / `EPERM` 不重试，直接给"在权限足够的终端里手动执行"。
+- Windows 上拼 `cmd /d /s /c` 前必须把经 PATH 解析的 `.cmd` / `.bat` 命令名换成
+  绝对路径：cmd 不展开被引号包住的裸命令名，批处理里的 `%~dp0` 会退化成当前工作
+  目录，npm 的 shim 因而去当前仓库找 npm 本体并以 `MODULE_NOT_FOUND` 崩溃。
 - 平台包声明 `os` / `cpu` / `preferUnplugged`，不写 `exports`。
 - 平台包的 `bin` 键是 `specrune-native`。它只用于让 npm 安装时恢复可执行位；
   键不能叫 `specrune`，否则会与父包的全局 shim 抢链接，启动器可能被覆盖。

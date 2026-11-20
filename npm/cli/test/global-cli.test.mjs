@@ -172,6 +172,35 @@ test("resolveGlobalCli：npm root -g 档取平台包里的真二进制", (t) => 
   );
 });
 
+// npm i -g 默认把依赖嵌套在 <prefix>/node_modules/specrune/node_modules/ 下，不会
+// 提升到 <npm root -g> 同级；只查提升布局会让"装成功了却探测不到"。
+test("resolveGlobalCli：npm root -g 档认 npm i -g 的嵌套平台包", (t) => {
+  const root = tempDir(t);
+  const specruneDir = join(root, "specrune");
+  mkdirSync(specruneDir, { recursive: true });
+  writeFileSync(
+    join(specruneDir, "package.json"),
+    JSON.stringify({ name: "specrune", version: "0.11.0" }),
+    "utf8",
+  );
+  const pkgDir = join(specruneDir, "node_modules", "specrune-linux-x64");
+  mkdirSync(pkgDir, { recursive: true });
+  writeFileSync(
+    join(pkgDir, "package.json"),
+    JSON.stringify({
+      name: "specrune-linux-x64",
+      version: "0.11.0",
+      bin: { "specrune-native": "bin/specrune" },
+    }),
+    "utf8",
+  );
+  const bin = writeBin(t, join(pkgDir, "bin"), "specrune");
+  const spawnSync = fakeSpawn({ "root -g": () => ({ status: 0, stdout: `${root}\n`, stderr: "" }) });
+
+  const found = resolveGlobalCli({ env: cleanEnv(t), platform: "linux", arch: "x64", spawnSync });
+  assert.deepEqual(found, { path: bin, viaCmd: false, source: "npm-root" });
+});
+
 // 未知 platform-arch 组合算不出包名：不能把空包名交给 join()，否则候选会塌成
 // `<npm root>/bin/specrune`，一个碰巧存在的路径就会把 source 谎报成 npm-root。
 test("resolveGlobalCli：算不出平台包名时跳过 npm root 档，不吃诱饵路径", (t) => {
@@ -350,6 +379,38 @@ test("ensureGlobalCli：win32 走 npm.cmd + cmd /d /s /c 包装", (t) => {
   // 整条命令行被再包一层引号（cmd /c ""..." ..." 的惯用形态）。
   assert.match(install.args[3], /""npm\.cmd" "install" "-g" "specrune@1\.0\.0""$/);
   assert.equal(install.options.windowsVerbatimArguments, true);
+});
+
+test("ensureGlobalCli：win32 把裸 npm.cmd 解析成绝对路径再进 cmd", (t) => {
+  // cmd /s /c 下被引号包住的裸命令名不会展开成解析后的路径：%0 保持字面量，
+  // npm.cmd 里的 %~dp0 退化成当前工作目录，于是它去 <cwd>\node_modules\npm 找
+  // 本体并 MODULE_NOT_FOUND（Windows + Node 26 实测）。绝对路径才能保住 %~dp0。
+  const root = tempDir(t);
+  const binDir = tempDir(t);
+  const npmCmd = writeBin(t, binDir, "npm.cmd", "@echo off\r\n");
+  const spawnSync = fakeSpawn({
+    // win32 下参数被逐段加引号，"root -g" 不再连续出现，只能按 "root" 认。
+    root: () => ({ status: 0, stdout: `${root}\n`, stderr: "" }),
+    install: () => {
+      writeBin(t, join(root, "specrune-windows-x64", "bin"), "specrune.exe");
+      return { status: 0, stdout: "", stderr: "" };
+    },
+    "--version": () => ({ status: 0, stdout: "1.0.0\n", stderr: "" }),
+  });
+  const h = makeCtx({
+    env: cleanEnv(t, { PATH: binDir }),
+    spawnSync,
+    tty: true,
+    platform: "win32",
+    arch: "x64",
+  });
+
+  ensureGlobalCli("1.0.0", h.ctx);
+  const install = spawnSync.calls.find((call) => call.args.join(" ").includes("install"));
+  assert.ok(
+    install.args[3].includes(`"${npmCmd}" "install"`),
+    `应当用 npm.cmd 的绝对路径，实际：${install.args[3]}`,
+  );
 });
 
 // npm 包装器会在 stdout 追加提示行；取最后一行就会拿到提示文本，探测静默失效。
