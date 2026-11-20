@@ -55,7 +55,7 @@ func frontmatterValue(t *testing.T, body, key string) string {
 	if !ok {
 		t.Fatalf("frontmatter 未闭合")
 	}
-	for _, ln := range strings.Split(head, "\n") {
+	for ln := range strings.SplitSeq(head, "\n") {
 		k, v, found := strings.Cut(ln, ":")
 		if found && strings.TrimSpace(k) == key {
 			return strings.TrimSpace(v)

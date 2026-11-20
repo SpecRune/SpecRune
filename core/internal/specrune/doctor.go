@@ -33,9 +33,9 @@ type DoctorResult struct {
 	// SharedCLIVersion 是当前 CLI 版本，doctor 信息行用；各宿主记录的
 	// `version` 是插件版本，两者不可比，所以不做版本一致性比对。
 	SharedCLIVersion string
-	Errors       []string
-	Warnings     []string
-	Fixed        []string
+	Errors           []string
+	Warnings         []string
+	Fixed            []string
 }
 
 // OK 仅看 errors：无卡是 fail-soft 的 warning（req:cli-commands#init-options-documented 旧格式合法），
