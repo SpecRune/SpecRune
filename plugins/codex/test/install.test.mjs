@@ -70,7 +70,11 @@ const REPO_NPM_CLI = resolve(PKG_ROOT, "..", "..", "npm", "cli");
 function provideInstallerCore(pkgDir) {
   const dir = join(pkgDir, "lib");
   mkdirSync(dir, { recursive: true });
-  cpSync(join(REPO_NPM_CLI, "lib", "installer-core.mjs"), join(dir, "installer-core.mjs"));
+  // 共享核心自己 import ./platforms.cjs（平台包名与 CLI 文件名的唯一出处），
+  // 只补 installer-core.mjs 会让隔离副本在加载期直接抛 ERR_MODULE_NOT_FOUND。
+  for (const rel of ["installer-core.mjs", "platforms.cjs"]) {
+    cpSync(join(REPO_NPM_CLI, "lib", rel), join(dir, rel));
+  }
 }
 
 const INSTALLER_ROOT = copyPackage(join(tempDir("specrune-codex-pkg-"), "pkg"));

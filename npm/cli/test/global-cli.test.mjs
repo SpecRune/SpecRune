@@ -172,6 +172,19 @@ test("resolveGlobalCli：npm root -g 档取平台包里的真二进制", (t) => 
   );
 });
 
+// 未知 platform-arch 组合算不出包名：不能把空包名交给 join()，否则候选会塌成
+// `<npm root>/bin/specrune`，一个碰巧存在的路径就会把 source 谎报成 npm-root。
+test("resolveGlobalCli：算不出平台包名时跳过 npm root 档，不吃诱饵路径", (t) => {
+  const root = tempDir(t);
+  writeBin(t, join(root, "bin"), "specrune");
+  const spawnSync = fakeSpawn({ "root -g": () => ({ status: 0, stdout: `${root}\n`, stderr: "" }) });
+
+  for (const arch of ["x64", ""]) {
+    const found = resolveGlobalCli({ env: cleanEnv(t), platform: "freebsd", arch, spawnSync });
+    assert.equal(found, null, `freebsd/${arch || "(空 arch)"} 不该命中 npm root 档`);
+  }
+});
+
 test("resolveGlobalCli：npm root -g 失败时静默跳过，继续找 legacy 档", (t) => {
   const home = tempDir(t);
   const bin = writeBin(t, join(home, "specrune", "bin"), "specrune");

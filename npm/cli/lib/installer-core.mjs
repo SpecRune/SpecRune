@@ -64,21 +64,14 @@ import { fileURLToPath } from "node:url";
 // 插件在新核心上静默降级。
 export const INSTALLER_CORE_VERSION = 1;
 
-// 平台包名按 npm/cli/lib/launcher.js 的 TARGETS 命名规则现算：specrune-<os>-<arch>，
-// 其中 os 把 Node 的 win32 映射成 windows。不 import launcher.js ——它是 CommonJS，
-// 而本文件会被复制进插件包，插件包不该带启动器。漂移由 npm/stage.test.mjs 的
-// 平台包名断言兜住（测试期失败，而不是运行时探不到）。
-function platformOsName(platform) {
-  return platform === "win32" ? "windows" : platform;
-}
+// 平台包名与 CLI 文件名不在本文件里定义：出处是 lib/platforms.cjs，四份宿主运行时
+// （pi / opencode 的 .ts 扩展、DSH 的 locate.js 与面板）也对着同一张表走。它们各自
+// 留一份极小镜像而不 import——仓库内 link 形态从源码目录加载，`lib/` 那时还不存在。
+// 本文件不 import npm/cli/lib/launcher.js ——那是启动器，插件包不该带它；
+// 漂移由 npm/stage.test.mjs 的逐项对账兜住（测试期失败，而不是运行时探不到）。
+import { cliBinaryName, platformPackageName } from "./platforms.cjs";
 
-export function platformPackageName(platform, arch) {
-  return `specrune-${platformOsName(platform)}-${arch}`;
-}
-
-export function cliBinaryName(platform) {
-  return platform === "win32" ? "specrune.exe" : "specrune";
-}
+export { cliBinaryName, platformPackageName };
 
 const CORE_HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -371,8 +364,9 @@ function legacyDshCliPath({ env, platform }) {
 //   ② PATH 上的 specrune          PATHEXT 展开
 //   ③ <npm root -g>/specrune-<os>-<arch>/bin/specrune[.exe]  GUI 宿主不继承终端 PATH 时的确定性档
 //   ④ <DSH_HOME>/specrune/bin/…   旧中立目录，迁移期不打断
-// 与旧 locateBundledBinary 的差别：未知 platform-arch 组合不再提前返回空，而是照
-// 命名规则算出一个候选路径去探——代价只是几次失败的 stat，换来的是不靠抄表说话。
+// 与旧 locateBundledBinary 的差别：包名不再抄表，按命名规则现算（platforms.cjs）；
+// 但未知 platform-arch（FreeBSD 自编等）仍直接跳过第三档——否则 join() 会把空包名吃掉，
+// 变成 `<npm root>/bin/specrune` 这种碰巧存在的路径被误判成命中。
 // 第三档会 spawn 一次 npm（实测 200-500ms），所以只在安装期调用；运行时探测链
 // 由宿主自己实现，不得每轮 hook 都拉一次 npm。
 export function resolveGlobalCli(options = {}) {
@@ -395,8 +389,9 @@ export function resolveGlobalCli(options = {}) {
   if (onPath) return { path: onPath, viaCmd: isCmdPath(onPath), source: "path" };
 
   const root = npmGlobalRoot({ env, platform, spawn });
-  if (root) {
-    const candidate = join(root, platformPackageName(platform, arch), "bin", cliBinaryName(platform));
+  const pkg = platformPackageName(platform, arch);
+  if (root && pkg) {
+    const candidate = join(root, pkg, "bin", cliBinaryName(platform));
     if (exists(candidate)) return { path: candidate, viaCmd: false, source: "npm-root" };
   }
 

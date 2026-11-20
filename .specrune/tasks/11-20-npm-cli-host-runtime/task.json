@@ -3,7 +3,7 @@
   "name": "npm-cli-host-runtime",
   "title": "宿主运行时定位链改造",
   "description": "pi extension.ts / opencode plugin.ts / dsh locate.js 与 panel 的运行时探测顺序去掉平台包优先，改为全局 CLI 优先并保留平台包兜底",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

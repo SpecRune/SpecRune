@@ -155,22 +155,28 @@ function prepareOutDir(outDir) {
 // 插件包没有 files 白名单时的兜底：整包复制，但测试与依赖不会进安装产物。
 const PLUGIN_FALLBACK_IGNORES = new Set(["node_modules", "test", "tests"]);
 
-// 共享安装核心的仓库内唯一出处。插件包发布时把它复制成 `lib/installer-core.mjs`：
-// 插件不再依赖 `specrune` 包，安装器只能从自身包里 import 这份副本。
+// 共享安装核心与平台表的仓库内唯一出处。插件包发布时复制成 `lib/installer-core.mjs`
+// 与 `lib/platforms.cjs`：插件不再依赖 `specrune` 包，安装器与四份宿主运行时
+// 都从自身包里 import 这两份副本。
 // 两件事必须同时成立，缺一件就只会在发布后才露：
 //   1. 插件 package.json 的 `files` 要包含 `lib`，否则 `npm pack` 直接丢掉这个目录；
 //   2. stage 要真的把文件放进去，否则白名单里列了一个空目录。
 // 所以这里复制、`npm/stage.test.mjs` 同时断言字节一致与白名单包含 `lib`。
-const INSTALLER_CORE_REL = path.join("lib", "installer-core.mjs");
+const SHARED_LIB_RELS = [
+  path.join("lib", "installer-core.mjs"),
+  path.join("lib", "platforms.cjs"),
+];
 
-function copyInstallerCore(sourceDir, dir) {
-  const from = path.join(sourceDir, "..", "..", "npm", "cli", "lib", "installer-core.mjs");
-  if (!fs.existsSync(from)) {
-    throw new Error(`缺少共享安装核心：${from}\n插件包不能在没有 installer-core 的情况下发布。`);
+function copySharedLib(sourceDir, dir) {
+  for (const rel of SHARED_LIB_RELS) {
+    const from = path.join(sourceDir, "..", "..", "npm", "cli", rel);
+    if (!fs.existsSync(from)) {
+      throw new Error(`缺少共享安装核心：${from}\n插件包不能在没有 ${rel} 的情况下发布。`);
+    }
+    const to = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(from, to);
   }
-  const to = path.join(dir, INSTALLER_CORE_REL);
-  fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.copyFileSync(from, to);
 }
 
 function binPaths(bin) {
@@ -205,7 +211,7 @@ function stagePlugin({ sourceDir, manifest, version, outDir }) {
   // 源包若被标了 private，产物也要能发布；这里和父包一样防御性摘掉。
   delete pkg.private;
   writeJson(path.join(dir, "package.json"), pkg);
-  copyInstallerCore(sourceDir, dir);
+  copySharedLib(sourceDir, dir);
   copyLicense(dir);
 
   for (const binPath of binPaths(pkg.bin)) makeExecutable(path.join(dir, binPath));

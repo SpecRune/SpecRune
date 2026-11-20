@@ -28,7 +28,7 @@ async function loadInstallerCore() {
     } catch (fallbackErr) {
       if (!fallbackErr || fallbackErr.code !== "ERR_MODULE_NOT_FOUND") throw fallbackErr;
       throw new Error(
-        "无法加载共享安装核心 lib/installer-core.mjs：插件包不完整（缺少该文件）。" +
+        "无法加载共享安装核心：插件包不完整（缺少 lib/installer-core.mjs 或 lib/platforms.cjs）。" +
           "请重新安装本插件（npm i -g specrune-opencode）。" +
           `\n原始错误: ${err.message}`,
       );

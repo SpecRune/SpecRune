@@ -37,12 +37,13 @@ const UPDATE_RUN_KEEP = 20;
 
 // CLI 定位顺序（与宿主桥 locate.js 同一契约）。双分发形态并存：壳注入的
 // SPECRUNE_BIN_APP 只在 Harness 壳里存在，纯插件形态从 SPECRUNE_BIN 起。
-// 中立目录档：安装器把插件依赖里的平台二进制复制到 <neutral>/bin，本包在
-// <neutral>/panel/lib 下，向上两级就是 <neutral>/bin；profile 里是 symlink，
-// 解析后的真实位置同样命中。npm 档（10-30 market-pkg-npm）：市场安装把
-// specrune 平台包随插件拉进 profile node_modules（hoisted 平铺，与本包同级），
-// fs 向上查找——映射表是 npm/cli/lib/launcher.js TARGETS 的镜像，locate.js
-// 同款。PATH 会漂到用户自装的旧代 CLI（v0.8.0-1085 实录：徽标/注入器跨代）。
+// 状态档：安装器把选定的整机共享 CLI 绝对路径写进 <neutral>/specrune-install.json，
+// 本包在 <neutral>/panel/lib 下，向上两级即 <neutral>；运行时只读它，不再 spawn npm
+// 探测（每轮 hook 都是新进程，一次 npm 要 200–500ms）。
+// 中立目录档与 npm 档都是迁移期保留：旧版安装器把平台二进制复制到 <neutral>/bin，
+// 市场安装把 specrune 平台包随插件拉进 profile node_modules（hoisted 平铺）。
+// 映射表是 npm/cli/lib/platforms.cjs 的镜像，locate.js 同款，对账由
+// npm/stage.test.mjs 兜住。PATH 会漂到用户自装的旧代 CLI（v0.8.0-1085 实录）。
 // 放模块顶层：warm 回调可能在 apply 体内的定义点之前执行，const 不 hoist（TDZ）。
 const NPM_PLATFORM_PACKAGES = {
   "linux-x64": "specrune-linux-x64",
@@ -52,7 +53,29 @@ const NPM_PLATFORM_PACKAGES = {
   "win32-x64": "specrune-windows-x64",
   "win32-arm64": "specrune-windows-arm64",
 };
-// 中立目录自带的二进制：<neutral>/bin/specrune[.exe]。本文件在
+// 安装期状态：只接受「绝对路径的字符串且指向存在的文件」，其余落下一档。
+const STATE_MAX_BYTES = 64 * 1024;
+const locateViaState = () => {
+  const file = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "specrune-install.json");
+  let cliPath = "";
+  try {
+    // 文件在仓库外、可被手工写坏：先卡体积，别让巨型文件拖住 Electron main。
+    if (statSync(file).size > STATE_MAX_BYTES) return "";
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof parsed.cliPath === "string") cliPath = parsed.cliPath;
+  } catch {
+    return "";
+  }
+  // 相对路径的解析基准是本进程 cwd，不可信，直接落档。
+  if (cliPath === "" || !isAbsolute(cliPath)) return "";
+  // 只要文件：目录也能 existsSync 通过，但 spawn 它只会得到 EISDIR/ENOENT。
+  try {
+    return statSync(cliPath).isFile() ? cliPath : "";
+  } catch {
+    return "";
+  }
+};
+// 旧版自带二进制（迁移期保留）：<neutral>/bin/specrune[.exe]。本文件在
 // <neutral>/panel/lib 下，向上两级即 <neutral>；profile 里的 symlink 解析后
 // 同样指向这里。市场实装（真实复制到 profile node_modules）时这条自然落空。
 const locateViaBundledBinary = () => {
@@ -90,6 +113,8 @@ const specruneExe = () => {
   if (fromApp) return fromApp;
   const fromEnv = process.env.SPECRUNE_BIN?.trim();
   if (fromEnv) return fromEnv;
+  const fromState = locateViaState();
+  if (fromState) return fromState;
   const viaBundled = locateViaBundledBinary();
   if (viaBundled) return viaBundled;
   const viaNpm = locateViaNpmPackage();
@@ -574,6 +599,12 @@ export function apply(ctx) {
     //
     // 解析安装器：Windows 上是 .cmd shim，resolveExecutable 走 PATHEXT 未必
     // 命中，显式带后缀更稳；非 Windows 给裸名。
+    //
+    // 同一形态也用在 specrune 本体上（specruneExe 可能返回 <npm>/specrune.cmd）：
+    // 面板把绝对路径的 .cmd 交给 subprocess.spawn 是既有通路（装宿主、升级 npm
+    // 都这么走），不额外包 cmd.exe。**这条只在 npm/Windows 的组合上成立，仓库内
+    // 无 Windows 测试覆盖**，若实机出现 EINVAL，改法是先试 locateViaNpmPackage()
+    // 的原生 exe。
     const hostExe = (host) =>
       subprocess.resolveExecutable(process.platform === "win32" ? `specrune-${host}.cmd` : `specrune-${host}`);
 

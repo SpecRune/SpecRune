@@ -152,13 +152,16 @@ test("平台包名避开 npm 的 win32 垃圾名拦截", () => {
   }
 });
 
-// 插件运行时各自抄了一份平台映射（落盘后拿不到 npm/cli 模板），TARGETS 是唯一出处；
-// 安装器共享核心则按命名规则现算包名。两条路都对着 TARGETS 逐项对账。
+// 插件运行时各自抄了一份极小的平台映射：运行时可能从源码目录（link 开发形态）加载，
+// 那时插件包里的 lib/ 还不存在，硬 import 会直接加载失败。所以运行时不 import，
+// 靠这里逐项对账：TARGETS 与 lib/platforms.cjs 是出处，四份镜像必须与它们同源。
 test("插件与安装器的平台映射不漂移", () => {
   const repoRoot = path.dirname(npmDir);
   const sources = {
     "plugins/opencode/src/plugin.ts": fs.readFileSync(path.join(repoRoot, "plugins", "opencode", "src", "plugin.ts"), "utf8"),
     "plugins/pi/src/extension.ts": fs.readFileSync(path.join(repoRoot, "plugins", "pi", "src", "extension.ts"), "utf8"),
+    "plugins/dsh/locate.js": fs.readFileSync(path.join(repoRoot, "plugins", "dsh", "locate.js"), "utf8"),
+    "plugins/dsh/panel/lib/index.js": fs.readFileSync(path.join(repoRoot, "plugins", "dsh", "panel", "lib", "index.js"), "utf8"),
   };
   const targetCount = Object.keys(launcher.TARGETS).length;
   for (const [label, text] of Object.entries(sources)) {
@@ -169,11 +172,18 @@ test("插件与安装器的平台映射不漂移", () => {
         `${label} 的平台映射缺少 ${key} → ${target.package}`,
       );
     }
-    const found = new Set([...text.matchAll(/"specrune-(?:linux|darwin|windows)-(?:x64|arm64)"/g)].map((m) => m[0]));
-    assert.equal(found.size, targetCount, `${label} 的平台映射项数与 TARGETS 不一致（有陈旧或多余的包名）`);
+    // 逐项 match 只证明「该有都有」，证明不了「没多抄一项」：镜像对象里多出一行
+    // （例如 "win32-ia32"）不会被上面发现。这里把镜像的键集合与 TARGETS 做集合相等，
+    // 缺项、多项一起红。
+    const keys = new Set([...text.matchAll(/"([a-z0-9]+-[a-z0-9]+)":\s*"specrune-/g)].map((m) => m[1]));
+    assert.deepEqual(
+      [...keys].sort(),
+      Object.keys(launcher.TARGETS).sort(),
+      `${label} 的平台映射键集合与 TARGETS 不一致（有陈旧或多余的条目）`,
+    );
   }
 
-  // 安装器共享核心不再抄表：包名由 platformPackageName 现算，这里钉住它和 TARGETS 同源。
+  // 共享核心的包名由 lib/platforms.cjs 的 platformPackageName 现算，这里钉住它和 TARGETS 同源。
   for (const [key, target] of Object.entries(launcher.TARGETS)) {
     const cut = key.lastIndexOf("-");
     assert.equal(
@@ -195,6 +205,36 @@ test("插件与安装器的平台映射不漂移", () => {
       path.posix.join("bin", cliBinaryName(os === "windows" ? "win32" : os)),
       target.binary,
       `installer-core.mjs 现算的二进制名与 TARGETS 不一致：${key}`,
+    );
+  }
+
+  // 镜像里各写一份二进制文件名（`process.platform === "win32" ? "specrune.exe" : "specrune"`
+  // 三元），同样要钉住：包名对了、文件名不对，全局探测照样静默失效。
+  // 两条一起：① 三元字面必须与 cliBinaryName 的取值一致；② 不许出现 "specrunex"
+  // 这类拼错的变体（合法写法里 "specrune" 后面只会跟 `.` 或 `-` 或引号）。
+  assert.equal(cliBinaryName("win32"), "specrune.exe");
+  assert.equal(cliBinaryName("linux"), "specrune");
+  for (const [label, text] of Object.entries(sources)) {
+    // 只断言「存在一条正确三元」不够：同一份镜像里另有三元写反（`? "specrune" : "specrune.exe"`）
+    // 两边都是合法字面量，负面正则也抓不到。所以逐个三元段核对取值。
+    const ternaries = [
+      ...text.matchAll(
+        // 只收 specrune 相关的三元：同一份文件里还有 `? "npm.cmd" : "npm"` 这类。
+        /process\.platform === "win32"\s*\?\s*"(specrune[^"]*)"\s*:\s*"(specrune[^"]*)"/g,
+      ),
+    ];
+    assert.ok(ternaries.length > 0, `${label} 里找不到 platform 三元：镜像被改写了？`);
+    for (const [, win, posix] of ternaries) {
+      assert.equal(`"${win}"`, `"${cliBinaryName("win32")}"`, `${label} 的 win32 二进制名与 cliBinaryName 不一致`);
+      assert.equal(`"${posix}"`, `"${cliBinaryName("linux")}"`, `${label} 的 posix 二进制名与 cliBinaryName 不一致`);
+    }
+    assert.doesNotMatch(text, /"specrune[a-z]/, `${label} 里出现了拼错的二进制文件名`);
+    // 写反（`? "specrune" : "specrune.exe"`）两边都是合法字面量，只有这条能抓：
+    // 变体里 win32 取到 posix 名，Windows 上会去找没有 .exe 的文件。
+    assert.doesNotMatch(
+      text,
+      /\?\s*"specrune"\s*:\s*"specrune\.exe"/,
+      `${label} 的 win32/posix 二进制名写反了`,
     );
   }
 
@@ -321,6 +361,13 @@ test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入
       fs.readFileSync(path.join(dir, "lib", "installer-core.mjs"), "utf8"),
       fs.readFileSync(path.join(npmDir, "cli", "lib", "installer-core.mjs"), "utf8"),
       `${plugin.name} 的 lib/installer-core.mjs 与仓库源不一致`,
+    );
+    // 共享核心自己 import ./platforms.cjs：只复制核心不复制平台表，装上去的
+    // 安装器会在加载期直接抛 ERR_MODULE_NOT_FOUND。
+    assert.equal(
+      fs.readFileSync(path.join(dir, "lib", "platforms.cjs"), "utf8"),
+      fs.readFileSync(path.join(npmDir, "cli", "lib", "platforms.cjs"), "utf8"),
+      `${plugin.name} 的 lib/platforms.cjs 与仓库源不一致`,
     );
     assert.equal(fs.readFileSync(path.join(dir, "LICENSE"), "utf8"), licenseText, `${plugin.name} 缺少 LICENSE`);
     assert.equal(fs.existsSync(path.join(dir, "test")), false, `${plugin.name} 不应带 test/`);

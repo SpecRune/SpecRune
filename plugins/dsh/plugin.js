@@ -32,7 +32,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { locateSpecruneBinary } from "./locate.js";
+import { isCmdShim, locateSpecruneBinary, specruneSpawnPlan } from "./locate.js";
 import { createActiveRepoRecorder } from "./panel_follow.js";
 
 // 二进制定位（locate.js）+ 熔断
@@ -97,14 +97,19 @@ class HookBridge {
   exchange(method, params, root) {
     return new Promise((resolveCall) => {
       let child;
+      const viaCmd = isCmdShim(locateSpecruneBinary());
       try {
+        // 定位结果可能是 Windows 上的 npm shim（.cmd），Node 不能直接 spawn，
+        // 得经 cmd.exe —— 计划由 locate.js 统一给出，与面板/其它宿主同一契约。
+        const plan = specruneSpawnPlan(locateSpecruneBinary(), ["hook-serve"]);
         // detached: false —— 父子同生共死，不做后台进程。
-        child = spawn(locateSpecruneBinary(), ["hook-serve"], {
+        child = spawn(plan.command, plan.args, {
           cwd: root,
           windowsHide: true,
           stdio: ["pipe", "pipe", "ignore"],
           detached: false,
           env: { ...process.env, SPECRUNE_REPO: root },
+          ...plan.options,
         });
       } catch {
         this.noteFailure();
@@ -125,10 +130,15 @@ class HookBridge {
         } catch {
           /* 已关闭 */
         }
-        try {
-          if (child.exitCode === null) child.kill();
-        } catch {
-          /* 已经死了 */
+        // .cmd 分支下 child.pid 是 cmd.exe：只 kill 它会留下真正的 CLI 子进程
+        // （正是卡死的那个），每轮 hook 就多一个孤儿。超时/异常路径杀整棵树。
+        if (viaCmd && (result.reason === "timeout" || result.reason === "dead")) killTree(child);
+        else {
+          try {
+            if (child.exitCode === null) child.kill();
+          } catch {
+            /* 已经死了 */
+          }
         }
         resolveCall(result);
       };
@@ -204,9 +214,44 @@ class HookBridge {
   }
 }
 
+// killTree 终止 .cmd 分支的整棵进程树。taskkill /T 才会带走 cmd.exe 拉起的
+// 真 CLI；仅 kill cmd.exe 会把它留下。
+function killTree(child) {
+  const pid = child.pid;
+  if (pid === undefined) {
+    try {
+      child.kill();
+    } catch {
+      /* 已经死了 */
+    }
+    return;
+  }
+  try {
+    const killer = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    killer.on("error", () => {
+      try {
+        child.kill();
+      } catch {
+        /* 已经死了 */
+      }
+    });
+  } catch {
+    try {
+      child.kill();
+    } catch {
+      /* 已经死了 */
+    }
+  }
+}
+
 const bridge = new HookBridge();
 
 // runCliJson 跑一条 specrune 子命令并解析它的单行 JSON 输出。
+// 当前没有调用点（派发路径已改走桥），保留是为下一次需要 JSON 子命令时免重写；
+// 它同样走 specruneSpawnPlan，别在这里退回裸 spawn。
 //
 // 与桥分开：桥讲 LSP 帧、只服务两个只读方法；子代理派发走的是普通 CLI 子命令
 // （`context compile --json`），stdout 就是 JSON。桥没有鉴权面，而 CLI 有完整的参数与
@@ -215,10 +260,14 @@ async function runCliJson(args, root, { timeoutMs = 30_000, signal } = {}) {
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   const execFileAsync = promisify(execFile);
-  const { stdout } = await execFileAsync(locateSpecruneBinary(), args, {
+  const plan = specruneSpawnPlan(locateSpecruneBinary(), args);
+  const { stdout } = await execFileAsync(plan.command, plan.args, {
     cwd: root,
     encoding: "utf8",
     timeout: timeoutMs,
+    // .cmd 分支跑的是 cmd.exe：超时只杀 shim，真正的 CLI 子进程会活到自然结束
+    // （仅 Windows + SPECRUNE_BIN 指到 shim 时触发，代价是残留一个收尾中的进程）。
+    ...plan.options,
     // signal 透传：父会话取消时编译立刻中断，不留半截派发。
     ...(signal ? { signal } : {}),
     // windowsHide：钩子在无控制台可继承的宿主里跑时，每次派生 console 程序

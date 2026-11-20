@@ -57,6 +57,16 @@
 legacy 档的缺省目录口径：`DSH_HOME` → `$HOME`/`$USERPROFILE`/`os.homedir()` 下的 `.dsh`，
 与 dsh 适配器的默认中立目录一致；HOME 从注入的 env 取，测试与自定义布局靠它隔离。
 
+**平台表的落点（切片 4 定稿）**：现算函数搬进 `npm/cli/lib/platforms.cjs`，`installer-core.mjs`
+直接 import 它，`npm/stage.mjs` 的 `copySharedLib` 把 `installer-core.mjs` 与 `platforms.cjs`
+一起复制进每个插件的 `lib/`（只复制核心不复制平台表，装上去的安装器加载期就会
+`ERR_MODULE_NOT_FOUND`）。选 `.cjs` 而不是 `.mjs`：四份宿主运行时里有 CJS 半边
+（DSH 的 `locate.js` 与面板），ESM 能 import CJS、反过来不行，取交集。
+四份运行时**仍保留 6 行字面镜像而不 import**：`lib/` 只在 stage 产出的包里才存在，
+仓库里的 link/开发形态直接从 `plugins/<x>/src` 加载，硬 import 会让开发态加载失败。
+代价是四处镜像会漂移，所以 `npm/stage.test.mjs` 对着 `TARGETS` 逐项对账四处镜像 +
+两段现算（包名、二进制名），并禁止 `installer-core.mjs` 再抄表。
+
 ### 补装契约 `ensureGlobalCli(adapterVersion, ctx)`
 
 | 状态 | TTY + 非 dry-run | 非 TTY 或 dry-run |
@@ -92,8 +102,13 @@ spawn，`cmd.Stdout/Stderr` 全写日志文件（**必然非 TTY**），命令�
 
 ```
 SPECRUNE_BIN_APP（仅 DSH 壳） → SPECRUNE_BIN → 插件内注入的全局路径 / 状态 cliPath
-→ 全局 CLI 探测（①②③ 同 resolveGlobalCli） → 平台包兜底 → PATH 裸名
+→ 旧 <neutral>/bin 与 npm 平台包（迁移期兜底） → $DSH_HOME/specrune/bin（更早的 init 产物）
+→ PATH（pi/opencode 用 findOnPath 得绝对路径，DSH 交回裸名由 spawn 报 ENOENT）
 ```
+
+状态档的落点：pi/opencode 读项目内的 `.specrune/.state/plugins/<adapter>.json`，dsh 读
+`<neutral>/specrune-install.json`（两份都是安装期写的机器本地文件，只接受「字符串且
+指向存在的文件」这一种形状）。顺序用完即停，任何一档都不 spawn npm。
 
 平台包档保留到**下一个大版本**再删：回滚到旧插件包时不能立刻断掉，且删掉后
 `plugins/*/test/*` 里那些"沿 node_modules 向上找平台包"的用例失去对照。
