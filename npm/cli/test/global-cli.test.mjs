@@ -2,12 +2,22 @@
 // 全程不碰真实宿主目录，也不调用真实 npm —— spawnSync 一律注入。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
   compareVersions,
+  createInstaller,
+  INSTALLER_CORE_VERSION,
   ensureGlobalCli,
   isPlaceholderVersion,
   resolveGlobalCli,
@@ -490,4 +500,84 @@ test("ensureGlobalCli：EACCES 不重试，直接给权限提示", (t) => {
 
   assert.throws(() => ensureGlobalCli("1.0.0", h.ctx), /全局 npm 目录不可写/);
   assert.equal(spawnSync.calls.filter((call) => call.args[0] === "install").length, 1);
+});
+
+// ---- install() 接线：安装期走 ensureSharedCli，运行期只解析 ----
+
+function fakeAdapter(root) {
+  return {
+    name: "fake",
+    displayName: "specrune-fake",
+    command: "specrune-fake",
+    version: "1.0.0",
+    protocol: 1,
+    coreVersion: INSTALLER_CORE_VERSION,
+    defaultScope: "global",
+    resolveTargets(opts) {
+      return {
+        scope: "global",
+        projectRoot: null,
+        root,
+        statePath: join(root, "specrune-install.json"),
+      };
+    },
+    templateFiles() {
+      return [{ rel: "plugin.txt", content: "plugin\n" }];
+    },
+  };
+}
+
+function wiredInstaller(t, adapter, overrides = {}) {
+  const stdout = [];
+  const stderr = [];
+  const [spawnSync] = [overrides.spawnSync ?? fakeSpawn({})];
+  const installer = createInstaller(adapter, {
+    spawnSync,
+    spawnSkills: () => ({
+      status: 0,
+      stdout: JSON.stringify({
+        scope: "global",
+        sharedRoot: "/skills",
+        extraRoots: [],
+        warnings: [],
+      }),
+      stderr: "",
+    }),
+    env: overrides.env,
+    stdout: { write: (text) => (stdout.push(text), true) },
+    stderr: { write: (text) => (stderr.push(text), true) },
+    ...(overrides.locateBinary ? { locateBinary: overrides.locateBinary } : {}),
+  });
+  return { installer, spawnSync, stdout: () => stdout.join(""), stderr: () => stderr.join("") };
+}
+
+test("install：非交互且探测不到共享 CLI 时退出 1，不落盘文件", async (t) => {
+  const root = tempDir(t);
+  const adapter = fakeAdapter(join(root, "host"));
+  const w = wiredInstaller(t, adapter, { env: cleanEnv(t) });
+
+  const code = await w.installer.main(["install", "--scope", "global"]);
+  assert.equal(code, 1);
+  assert.match(w.stderr(), /未找到可用的共享 CLI/);
+  assert.match(w.stderr(), /npm i -g specrune/);
+  assert.ok(!existsSync(join(root, "host", "plugin.txt")), "拿不到 CLI 时不应落盘");
+  assert.ok(!existsSync(join(root, "host", "specrune-install.json")));
+});
+
+test("install：显式接管定位时既不探测也不补装", async (t) => {
+  const root = tempDir(t);
+  const adapter = fakeAdapter(join(root, "host"));
+  const w = wiredInstaller(t, adapter, {
+    env: cleanEnv(t),
+    locateBinary: () => "/explicit/specrune",
+  });
+
+  const code = await w.installer.main(["install", "--scope", "global"]);
+  assert.equal(code, 0, w.stderr());
+  assert.equal(w.spawnSync.calls.length, 0, "接管定位后不该再 spawn npm 或 CLI");
+  assert.ok(existsSync(join(root, "host", "plugin.txt")));
+  assert.equal(
+    JSON.parse(readFileSync(join(root, "host", "specrune-install.json"), "utf8")).cli,
+    "global",
+  );
 });

@@ -20,13 +20,15 @@ claude / codex 的 hook 命令、dsh 中立目录解析结果，全部指向同�
 
 ## Requirements
 
-1. claude：删掉 `templateFiles()` 里的二进制条目与 `bundledRel()` 的写入路径；`hookCommandFor(root)`
-   改用 `resolveGlobalCli()` 的绝对路径；解析不到时退回裸 `specrune hook-claude` 并给告警。
+1. claude：删掉 `templateFiles()` 里的二进制条目与 `bundledRel()` 的写入路径；`hookInfo()` 的
+   hook 命令改用 `ensureSharedCli()` 解析到的绝对路径（旧版会写 `<root>/specrune/bin/` 那份，
+   现在两个 scope 同一个答案）。**不再有「解析不到就退回裸命令」**：CLI 是安装前置，
+   拿不到就让 `install` 失败并给出 `npm i -g specrune`，否则装出来的 hook 是坏的。
 2. claude：卸载时仍清 `<root>/specrune/`（老版本副本），注释标明这是迁移清场。
 3. dsh：`stateFields()` 的 `cliPath` 改为全局 CLI 路径；`templateFiles()` 去掉二进制条目；
    `<neutral>/bin/` 不再创建。中立目录其余内容（`plugin.js`、`panel/`、`skills/`）照旧。
-4. opencode / pi：注入路径与 `cliPath` 用 `ensureGlobalCli()` 的结果；找不到时按
-   `ensureGlobalCli` 的失败语义处理，不写占位符冒充成功。
+4. opencode / pi：注入路径与 `cliPath` 用 `ensureSharedCli()` 的结果；找不到时按
+   `ensureGlobalCli` 的失败语义处理（非交互直接失败），不再注入空串冒充成功。
 5. codex：`hookInfo()` 改用新的解析函数，行为保持不变。
 6. 五个 adapter 的 `missingBinaryWarning()` 覆盖（若有）随新语义调整：不再是"找不到自带二进制"，
    而是"全局 CLI 缺失/落后"。
@@ -38,8 +40,18 @@ claude / codex 的 hook 命令、dsh 中立目录解析结果，全部指向同�
 6b. 五个插件测试里的 `fakeSkillsCli`（`plugins/*/test/install.test.mjs`，claude 在 `:626`）现在
    对任何参数都回 skills 的 JSON，`--version` 也被这么答；接上 `resolveGlobalCli()` 后它会被当成
    "读不出版本"的 CLI。测试必须让它认 `--version` 并回与插件一致的版本，否则新语义测不出来。
-7. `doctor`：新增全局 CLI 路径 + 版本，与 `.specrune/.state/plugins/*.json` 记录版本比对，
-   不一致给 warning；顺带提示遗留的 `<prefix>/node_modules/<插件包>/node_modules/specrune`。
+7. `doctor`：新增「共享 CLI: <path>（<version>）」信息行与 `--json` 的
+   `sharedCli`/`sharedCliVersion`；比对**各宿主之间**的落点——读
+   `.specrune/.state/plugins/*.json`（`ReadPluginCLIRecords`，只看文件名是
+   `[a-z0-9-]+` 的记录，坏 JSON 跳过），同一个仓库里各宿主记录的 `cliPath` 必须
+   收敛到同一个存在的文件：落点分歧、记录的文件已删、缺 `cliPath`（旧版安装）
+   各给一条 warning；另对每条记录顺带提示遗留的
+   `node_modules/<插件包>/node_modules/specrune` 空壳（只提示，不删）。
+   实现见 `core/internal/specrune/doctor_cli.go`、`core/internal/cli/doctor.go`。
+7a. **不与当前进程的可执行文件比对**（原 AC 的版本比对取消）：`state.version` 是
+   **插件版本**，不是 CLI 版本；而 npm 全局安装下记录是 JS 启动器 shim、进程映像是
+   平台二进制，路径字符串永远不同——拿它当基准只会处处假阳性。CLI 全局唯一，
+   各宿主版本天然一致，版本一致性本来就无从分叉，所以只守「落点收敛 + 文件存在」。
 
 ## Acceptance Criteria
 
@@ -48,9 +60,13 @@ claude / codex 的 hook 命令、dsh 中立目录解析结果，全部指向同�
 - [ ] `<claude-root>/specrune/` 与 `<DSH_HOME>/specrune/bin/` 不再出现二进制；dsh 中立目录的
       `plugin.js` / `panel/` / `skills/` 仍在。
 - [ ] 卸载 claude / dsh 插件后全局 CLI 仍在，且 claude 的旧 `<root>/specrune/` 被清理。
-- [ ] `specrune doctor` 输出包含全局 CLI 路径与版本，能报出与某宿主记录版本不一致。
-- [ ] `plugins/claude`、`plugins/codex`、`plugins/dsh`、`plugins/opencode`、`plugins/pi` 的
-      `node --test` 全绿（当前基线 421 tests / 418 pass / 3 skipped，落点改完仍是全绿）。
+- [ ] `specrune doctor` 输出包含当前 CLI 路径与版本（信息行），并在各宿主落点不一致、
+      记录的文件已删、记录缺 `cliPath` 时各给一条 warning（落点一致时零告警）。
+- [ ] 六个目录 `node --test npm/ plugins/claude/ plugins/codex/ plugins/dsh/ plugins/opencode/ plugins/pi/`
+      全绿（`fail 0`；用例被改写而非删掉，总数因新增用例而上升）。
+- [ ] `cd core && go build ./... && go vet ./... && go test ./internal/specrune/ ./internal/cli/`
+      全绿，`doctor_cli_test.go` 不靠 `SpecruneDir()` 自证（测试自己拼
+      `<root>/.specrune/<DirState>/plugins`）。
 
 承自切片 2 的端到端验收（那里的 Req 7 把接线移交到这里，行为验收也跟着来）：
 

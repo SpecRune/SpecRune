@@ -101,7 +101,8 @@ const USAGE = `specrune-opencode — 把 SpecRune 的 OpenCode 插件装进宿�
   --json                   status 以机器可读 JSON 输出
   -h, --help               显示本帮助
 
-安装同时调用自带 CLI 的 'specrune skills install --adapter opencode --scope <scope>'。
+安装同时调用整机共享的 specrune CLI 的 'specrune skills install --adapter opencode
+--scope <scope>'。
 project 模式缺 .specrune/workflow.md 时先自动运行 specrune init --dir <项目根>；
 初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install 退出非 0 并给出重跑命令。
 
@@ -204,6 +205,33 @@ function otherScopeError(other) {
   );
 }
 
+// 解析到的路径存在但读不到时，核心不会替你告警（它只按「解析结果为空」判断），
+// 这里补上同一条可行动提示。
+function legacyWarnings(targets, warnings, ctx) {
+  const bundledBinary = ctx.bundledBinary ?? (ctx.locateBinary ? ctx.locateBinary() : "");
+  if (bundledBinary && !binaryUsable(bundledBinary)) {
+    warnings.push(missingBinaryWarning(bundledBinary));
+  }
+}
+
+function missingBinaryWarning(bundledBinary) {
+  const tail =
+    "插件里不再带二进制副本；运行时按定位链找机器上那份 specrune CLI，找不到才回退 PATH。" +
+    "请用 `npm i -g specrune` 装上共享 CLI，或设置 SPECRUNE_BIN 指向它的绝对路径。";
+  if (bundledBinary) return `解析到的 specrune CLI 读不到（${bundledBinary}）。${tail}`;
+  return `未找到本机上的 specrune CLI。${tail}`;
+}
+
+function binaryUsable(path) {
+  if (!path) return false;
+  try {
+    readFileSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const adapter = {
   name: "opencode",
   displayName: "specrune-opencode",
@@ -226,6 +254,8 @@ const adapter = {
   },
   detectOtherScope,
   otherScopeError,
+  missingBinaryWarning,
+  legacyWarnings,
 };
 
 export const { install, uninstall, status, parse, main } = createInstaller(adapter);

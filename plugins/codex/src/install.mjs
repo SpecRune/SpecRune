@@ -120,7 +120,8 @@ export function locateBundledBinary() {
 
 export { contentHash, rawHash };
 
-// bundledRel 是自带 CLI 在宿主根（`.codex/`）下的相对路径。放进
+// bundledRel 是旧版自带 CLI 的落点（`<项目根>/.codex/specrune/bin/`），现在不再
+// 往里写东西，只用于识别/擦除旧命令与卸载清场。放进
 // `<项目根>/.codex/specrune/bin/`：这个目录只归本工具，卸载时整目录清掉，
 // 不会碰到用户自己的文件。
 export function bundledRel() {
@@ -137,12 +138,10 @@ function isBinaryRel(rel) {
 function missingBinaryWarning(bundledBinary) {
   const tail =
     "hook 命令保留裸 `specrune codex-hook`，运行时回退 PATH 上的 specrune。" +
-    "请用 `npm i -g specrune-codex` 安装（npx 的临时目录会被清理），或设置 SPECRUNE_BIN 指向二进制。";
-  if (bundledBinary) return `解析到的 specrune 二进制读不到（${bundledBinary}）。${tail}`;
-  return `未找到本机平台的 specrune 二进制（缺少 specrune 依赖）。${tail}`;
+    "请用 `npm i -g specrune` 装上共享 CLI，或设置 SPECRUNE_BIN 指向它的绝对路径。";
+  if (bundledBinary) return `解析到的 specrune CLI 读不到（${bundledBinary}）。${tail}`;
+  return `未找到本机上的 specrune CLI。${tail}`;
 }
-
-// 二进制要按字节读，不能走 utf8——否则落盘的是替换字符而不是原可执行文件。
 
 // templateAgents 读包内 agents/*.toml，返回安装后的 POSIX 相对路径与正文。
 // 排序让安装计划与状态文件稳定：每次 install 给出不同顺序会让「这次改了什么」
@@ -166,7 +165,7 @@ export function templateAgents() {
 // templateFiles 是本次安装要落盘的全部自有文件。hooks.json 不在其中：
 // 它是混合所有权文件，走键级合并与擦除，不能按「整文件哈希」删除。
 //
-// CLI 全局唯一：Codex 没有全局安装，project 模式也不复制二进制；hook 指向
+// CLI 全局唯一：Codex 没有全局安装，任何模式都不复制二进制；hook 指向
 // 解析到的全局 CLI（或裸 specrune 回退 PATH）。<root>/specrune/ 仍按旧版
 // 安装痕迹处理，卸载时整目录清掉。
 export function templateFiles() {
@@ -190,7 +189,7 @@ export function hookCommandForBinary(binary) {
 
 // defaultHooks 直接取包内 hooks.json：命令等于裸命令时逐字节返回，保持全新
 // 安装（以及迁移期同步测试）与包内模板一致；有自带二进制时把模板里的裸命令
-// 换成绝对路径，返回结构与 merge 产物同形。
+// 换成共享 CLI 的绝对路径，返回结构与 merge 产物同形。
 export function defaultHooks(command = HOOK_COMMAND) {
   const raw = readFileSync(join(PKG_ROOT, HOOKS_REL), "utf8");
   if (command === HOOK_COMMAND) return raw;
@@ -243,9 +242,9 @@ function commandExecutable(command) {
 // isOurHookCommand 认三类命令：
 //   - 裸 `specrune codex-hook`（旧安装，或没有依赖时的 PATH 回退）；
 //   - `<root>/specrune/bin/` 下的绝对路径 + codex-hook（旧版把二进制复制
-//     进项目时的安装）；
-//   - 当前解析到的全局 CLI 或状态文件里记录的 cliPath（新版 project 模式
-//     不复制二进制，hook 直接指向全局 CLI）。
+//     进项目时的安装，现在只剩清场用途）；
+//   - 当前解析到的共享 CLI 或状态文件里记录的 cliPath（任何模式都不复制
+//     二进制，hook 直接指向它）。
 // 第三类必须显式传入，避免把用户自己指向别处 specrune 的 hook 当成我们的。
 export function isOurHookCommand(command, root = "", ownedExecutables = []) {
   if (typeof command !== "string") return false;
@@ -323,7 +322,7 @@ function sameMatcher(a, b) {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
-// mergeHooks 是 Go 侧 mergeCodexHooks 的移植，并补上自带二进制后的命令改写。
+// mergeHooks 是 Go 侧 mergeCodexHooks 的移植，并补上共享 CLI 的命令改写。
 //
 // 只替换本工具的 hook 组：用户分组与其它事件原样保留；同一事件里已有本工具
 // 组且 matcher 与模板一致时只更新命令，避免重复安装叠加。结构不可控（hooks 或
@@ -579,7 +578,7 @@ function scopeCorrectionWarning() {
 
 function hookInfo(bundledBinary) {
   const cliUsable = binaryUsable(bundledBinary);
-  // CLI 全局唯一：project 模式不复制二进制，hook 指向解析到的全局 CLI。
+  // CLI 全局唯一：任何模式都不复制二进制，hook 指向解析到的那份 CLI。
   return {
     cliUsable,
     cliPath: cliUsable ? resolve(bundledBinary) : "",
@@ -658,7 +657,7 @@ function installPlanLines(result) {
   const { targets, bundledBinary, skills, stats, merge } = result;
   const info = hookInfo(bundledBinary);
   const lines = [];
-  lines.push(`[dry-run] specrune 二进制: ${bundledBinary || "（未找到，hook 回退 PATH）"}`);
+  lines.push(`[dry-run] specrune CLI: ${bundledBinary || "（未找到，运行时回退 PATH）"}`);
   if (skills) lines.push(`[dry-run] 技能: ${skills.scope} ${skills.sharedRoot}`);
   lines.push(`[dry-run] hook 命令: ${info.command}`);
   for (const rel of stats.created) {

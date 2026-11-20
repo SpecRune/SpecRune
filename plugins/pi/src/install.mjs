@@ -103,7 +103,8 @@ const USAGE = `specrune-pi — 把 SpecRune 的 Pi 扩展装进宿主目录
   --json                   status 以机器可读 JSON 输出
   -h, --help               显示本帮助
 
-安装同时调用自带 CLI 的 'specrune skills install --adapter pi --scope <scope>'。
+安装同时调用整机共享的 specrune CLI 的 'specrune skills install --adapter pi
+--scope <scope>'。
 project 模式缺 .specrune/workflow.md 时先自动运行 specrune init --dir <项目根>；
 初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install 退出非 0 并给出重跑命令。
 
@@ -337,11 +338,31 @@ function otherScopeError(other) {
   );
 }
 
-function missingBinaryWarning() {
-  return (
-    "未找到本机平台的 specrune 二进制（缺少 specrune 依赖）。扩展已写入，但运行时会回退 PATH 上的 specrune；" +
-    "请用 `npm i -g specrune-pi` 安装（npx 的临时目录会被清理），或设置 SPECRUNE_BIN 指向二进制。"
-  );
+function missingBinaryWarning(bundledBinary) {
+  const tail =
+    "插件里不再带二进制副本；运行时按定位链找机器上那份 specrune CLI，找不到才回退 PATH。" +
+    "请用 `npm i -g specrune` 装上共享 CLI，或设置 SPECRUNE_BIN 指向它的绝对路径。";
+  if (bundledBinary) return `解析到的 specrune CLI 读不到（${bundledBinary}）。${tail}`;
+  return `未找到本机上的 specrune CLI。${tail}`;
+}
+
+// 解析到的路径存在但读不到时，核心不会替你告警（它只按「解析结果为空」判断），
+// 这里补上同一条可行动提示。
+function legacyWarnings(targets, warnings, ctx) {
+  const bundledBinary = ctx.bundledBinary ?? (ctx.locateBinary ? ctx.locateBinary() : "");
+  if (bundledBinary && !binaryUsable(bundledBinary)) {
+    warnings.push(missingBinaryWarning(bundledBinary));
+  }
+}
+
+function binaryUsable(path) {
+  if (!path) return false;
+  try {
+    readFileSync(path);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ---- 混合所有权配置：settings.json 键级合并/擦除 ----
@@ -484,7 +505,7 @@ function statusSummary(payload, targets, ctx) {
 function installPlanLines(result) {
   const { targets, bundledBinary, skills, stats, merge } = result;
   const lines = [];
-  lines.push(`[dry-run] specrune 二进制: ${bundledBinary || "（未找到，运行时回退 PATH）"}`);
+  lines.push(`[dry-run] specrune CLI: ${bundledBinary || "（未找到，运行时回退 PATH）"}`);
   if (skills) lines.push(`[dry-run] 技能: ${skills.scope} ${skills.sharedRoot}`);
   for (const rel of stats.created) {
     lines.push(`[dry-run] 写入 ${join(targets.root, ...rel.split("/"))}`);
@@ -516,7 +537,7 @@ function installSummary(result) {
     `${prefix}specrune-pi ${PKG.version}（scope=${targets.scope}）\n` +
     `  宿主根: ${targets.root}\n` +
     `  状态文件: ${targets.statePath}\n` +
-    `  二进制: ${bundledBinary || "（未找到，运行时回退 PATH）"}\n` +
+    `  CLI: ${bundledBinary || "（未找到，运行时回退 PATH）"}\n` +
     `  技能: ${skills ? `${skills.scope} ${skills.sharedRoot}` : "未安装（CLI 不可用或失败）"}\n` +
     `  新增 ${stats.created.length} / 更新 ${stats.updated.length} / 未变 ${stats.unchanged.length} / 保留 ${stats.skipped.length}` +
     stale +
@@ -560,6 +581,7 @@ const adapter = {
   detectOtherScope,
   otherScopeError,
   missingBinaryWarning,
+  legacyWarnings,
   mergeOwnedConfig,
   scrubOwnedConfig,
   statusPayload,

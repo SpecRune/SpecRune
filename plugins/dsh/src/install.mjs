@@ -114,7 +114,7 @@ const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
   --json             status 以机器可读 JSON 输出
   -h, --help         显示本帮助
 
-安装同时调用自带 CLI 的 'specrune skills install --adapter dsh --scope global
+安装同时调用整机共享的 specrune CLI 的 'specrune skills install --adapter dsh --scope global
 --skills-dir <home>/skills'。技能安装失败时状态仍写入，但 install 退出非 0 并给出
 重跑命令。
 
@@ -133,9 +133,8 @@ export function locateBundledBinary() {
 
 export { contentHash, rawHash };
 
-// bundledRel 是自带 CLI 在中立目录里的相对路径。DSH 从 <neutral> 运行（或经
-// profile symlink），把二进制放在插件旁边比依赖宿主能否看见 profile 的
-// node_modules 更稳。
+// bundledRel 是旧版自带 CLI 的落点（`<neutral>/bin/`）。现在不再复制二进制，
+// 移除它只是为了卸载/清场能连带删掉旧版残留。
 export function bundledRel() {
   return process.platform === "win32" ? "bin/specrune.exe" : "bin/specrune";
 }
@@ -246,30 +245,17 @@ function resolveTargets(opts, ctx) {
   };
 }
 
-// ---- 自带二进制 ----
+// ---- CLI 告警 ----
 
 // missingBinaryWarning 在没产出 bin/ 时给出可行动的告警。解析到的路径存在但
 // 读不到，与「压根没解析到」是两种故障：前者多半是 SPECRUNE_BIN 指错，必须把
 // 用户填的路径回显出来，否则他会去重装依赖。
 function missingBinaryWarning(bundledBinary) {
   const tail =
-    "插件已写入；运行时会使用中立目录里已有的 bin/（没有则回退 PATH 上的 specrune）。" +
-    "请用 `npm i -g specrune-dsh-host` 安装（npx 的临时目录会被清理），或设置 SPECRUNE_BIN 指向二进制。";
-  if (bundledBinary) return `解析到的 specrune 二进制读不到（${bundledBinary}）。${tail}`;
-  return `未找到本机平台的 specrune 二进制（缺少 specrune 依赖）。${tail}`;
-}
-
-// bundledBinaryEntry 读成 Buffer 模板项；读不到（缺依赖、SPECRUNE_BIN 指错）
-// 返回 null，调用方就不把 bin/ 放进落盘清单。
-function bundledBinaryEntry(bundledBinary) {
-  if (!bundledBinary) return null;
-  let content;
-  try {
-    content = readFileSync(bundledBinary);
-  } catch {
-    return null;
-  }
-  return { rel: bundledRel(), content };
+    "中立目录里不再放副本；运行时按定位链找机器上那份 specrune CLI，找不到才回退 PATH。" +
+    "请用 `npm i -g specrune` 装上共享 CLI，或设置 SPECRUNE_BIN 指向它的绝对路径。";
+  if (bundledBinary) return `解析到的 specrune CLI 读不到（${bundledBinary}）。${tail}`;
+  return `未找到本机上的 specrune CLI。${tail}`;
 }
 
 // ---- 中立目录内容 ----
@@ -347,9 +333,9 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx) {
     .filter((name) => name.endsWith(".md"))
     .sort()
     .map((name) => ({ rel: `agents/${name}`, content: read(`agents/${name}`) }));
-  const bundled = bundledBinaryEntry(bundledBinary);
+  // 二进制不进落盘清单：CLI 全机器一份，由安装器保证它存在。旧版本复制进
+  // <neutral>/bin/ 的副本仍被 locate.js 的 ② 与卸载时的整目录清理认领。
   return [
-    ...(bundled ? [bundled] : []),
     { rel: "package.json", content: neutralManifest() },
     { rel: "cordis.patch.yml", content: read("cordis.patch.yml") },
     { rel: "plugin.js", content: read("plugin.js") },
@@ -805,11 +791,8 @@ function installExtra(targets, opts, ctx) {
       );
       process.stdout.write(`[dry-run] 技能发现链接: ${plan.join("、")}\n`);
     }
-    const bundledTemplate = (ctx.templates ?? []).some((file) => isBinaryRel(file.rel));
-    const bundledLabel = bundledTemplate
-      ? ctx.bundledBinary
-      : "（未找到，运行时按定位链回退）";
-    process.stdout.write(`[dry-run] specrune 二进制: ${bundledLabel}\n`);
+    const cliLabel = ctx.bundledBinary || "（未找到，运行时按定位链回退）";
+    process.stdout.write(`[dry-run] specrune CLI: ${cliLabel}\n`);
   }
   return { linkAction, skillLinks, exitCode };
 }
@@ -1036,10 +1019,23 @@ function uninstallExtra(targets, state, opts, ctx) {
 }
 
 function legacyWarnings(targets, warnings, ctx) {
+  // 二进制不再进落盘清单，告警要看两件事：没解析到，以及解析到却读不到
+  // （多半是 SPECRUNE_BIN 指错，必须把用户填的路径回显出来）。
+  // 空串这一档只在 overrides.locateBinary 被显式接管时出现：正常安装拿不到 CLI
+  // 会在更早的 ensureSharedCli() 里直接失败退出。
   const bundledBinary = ctx.bundledBinary ?? (ctx.locateBinary ? ctx.locateBinary() : "");
-  const templates = ctx.templates ?? [];
-  if (bundledBinary && !templates.some((file) => isBinaryRel(file.rel))) {
+  if (!bundledBinary || !binaryUsable(bundledBinary)) {
     warnings.push(missingBinaryWarning(bundledBinary));
+  }
+}
+
+function binaryUsable(path) {
+  if (!path) return false;
+  try {
+    readFileSync(path);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -1067,15 +1063,14 @@ function bundleActionLabel(action) {
 
 function installSummary(result) {
   const { targets, bundledBinary, skills, stats, merge, opts } = result;
-  const bundledTemplate = result.templates.find((file) => isBinaryRel(file.rel));
-  const bundledLabel = bundledTemplate ? bundledBinary : "（未找到，运行时按定位链回退）";
+  const cliLabel = bundledBinary || "（未找到，运行时按定位链回退）";
   const prefix = opts.dryRun ? "[dry-run] " : "";
   return (
     `${prefix}specrune-dsh-host ${PKG.version} 安装（scope=global）\n` +
     `  home: ${targets.home}\n` +
     `  profile: ${targets.profile}（${profileManifestPath(targets)}）\n` +
     `  中立目录: ${targets.neutralDir}\n` +
-    `  二进制: ${bundledLabel}\n` +
+    `  CLI: ${cliLabel}\n` +
     `  技能: ${skills ? `${skills.scope} ${skills.sharedRoot}` : "未安装（CLI 不可用或失败）"}\n` +
     `  新增 ${stats.created.length} / 更新 ${stats.updated.length} / 未变 ${stats.unchanged.length} / 保留 ${stats.skipped.length}\n` +
     `  组合包: ${bundleActionLabel(merge?.bundle)}（${merge?.manifestPath ?? "-"}）\n` +
@@ -1263,12 +1258,14 @@ const adapter = {
   uninstallExtra,
   stateFields(result) {
     const targets = result.targets;
-    const bundledTemplate = result.templates.some((file) => isBinaryRel(file.rel));
+    // 中立目录不再有副本：记机器上那份共享 CLI 的绝对路径，装不上时留空让
+    // 运行时按定位链回退。
+    const cliPath = result.bundledBinary || "";
     return {
       home: targets.home,
       profile: targets.profile,
-      cli: bundledTemplate ? "bundled" : "path",
-      cliPath: bundledTemplate ? join(targets.neutralDir, ...bundledRel().split("/")) : "",
+      cli: cliPath ? "global" : "path",
+      cliPath,
     };
   },
   installPlanLines,

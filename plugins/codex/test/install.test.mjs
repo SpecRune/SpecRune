@@ -34,6 +34,9 @@ import {
 } from "../src/install.mjs";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// 假 CLI 要回答 --version：安装器用它判断共享 CLI 是否落后，答不上来会
+// 按占位符处理（不比较），新语义就测不出来了。
+const PKG_VERSION = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8")).version;
 
 function tempDir(prefix) {
   return mkdtempSync(join(tmpdir(), prefix));
@@ -79,6 +82,10 @@ const BIN = join(INSTALLER_ROOT, "bin", "specrune-codex.mjs");
 // 结果，门禁结论不可信。默认把假 CLI 所在目录放进 PATH；需要自己那份 PATH 的
 // 用例显式传 `PATH`。
 const DEFAULT_CLI_DIR = dirname(fakeSkillsCli(tempDir("specrune-codex-path-")));
+const DEFAULT_CLI = join(
+  DEFAULT_CLI_DIR,
+  process.platform === "win32" ? "specrune.cmd" : "specrune",
+);
 
 function pathKey(env) {
   return Object.keys(env).find((name) => name.toUpperCase() === "PATH");
@@ -170,6 +177,10 @@ const args = process.argv.slice(2);
 const log = process.env.SPECRUNE_FAKE_CLI_LOG;
 if (log) appendFileSync(log, JSON.stringify(args) + "\\n");
 const pick = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : ""; };
+if (args[0] === "--version") {
+  process.stdout.write((process.env.SPECRUNE_FAKE_CLI_VERSION || "${PKG_VERSION}") + "\\n");
+  process.exit(0);
+}
 if (args[0] === "init") {
   const code = Number(process.env.SPECRUNE_FAKE_INIT_EXIT || 0);
   const dir = pick("--dir");
@@ -216,6 +227,11 @@ function cliCalls(logPath) {
 
 function expectedHookCommand(root) {
   return `${JSON.stringify(join(resolve(root), ...bundledRel().split("/")))} codex-hook`;
+}
+
+// 插件包不再自带二进制：全新安装的 hook 指向机器上那份共享 CLI。
+function expectedHookCommandFor(cli) {
+  return `${JSON.stringify(resolve(cli))} codex-hook`;
 }
 
 test("contentHash 对 CRLF 与 LF 给出同一哈希", () => {
@@ -349,8 +365,8 @@ test("全新项目安装：落 agents、hooks 与状态，不写全局配置", (
   }
   assert.equal(
     readFileSync(join(project, ".codex", "hooks.json"), "utf8"),
-    defaultHooks(),
-    "全新安装的 hooks.json 应等于包内模板",
+    defaultHooks(expectedHookCommandFor(DEFAULT_CLI)),
+    "全新安装的 hooks.json 应等于包内模板（hook 指向共享 CLI）",
   );
 
   const statePath = join(project, ".specrune", ".state", "plugins", "codex.json");
@@ -389,8 +405,8 @@ test("已有 hooks.json 时只合并本工具组，用户组保留", () => {
   assert.equal(doc.custom, true);
   assert.equal(doc.hooks.SessionStart[0].hooks[0].command, "echo start");
   assert.ok(doc.hooks.Stop);
-  assert.equal(ourCommandCount(doc.hooks), 3);
-  assert.ok(hooksHaveOurHook(readFileSync(hooksPath, "utf8")));
+  assert.equal(ourCommandCount(doc.hooks, join(project, ".codex"), [DEFAULT_CLI]), 3);
+  assert.ok(hooksHaveOurHook(readFileSync(hooksPath, "utf8"), "", [DEFAULT_CLI]));
 });
 
 test("非法 JSON 不被覆盖，安装仍继续并告警", () => {
@@ -899,46 +915,60 @@ test("卸载用状态里的 cliPath 擦除全局 CLI 命令，用户组保留", 
   assert.equal(kept.hooks.SessionStart[0].hooks[0].command, "echo start");
 });
 
-test("缺 specrune 依赖：保留裸命令并告警", () => {
-  const project = projectDir("specrune-codex-missing-");
-  const res = run(["install", "--dir", project], { env: { SPECRUNE_BIN: "" } });
-  assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /缺少 specrune 依赖/);
-  assert.match(res.stderr, /保留裸/);
-
-  const doc = readJson(join(project, ".codex", "hooks.json"));
-  assert.equal(doc.hooks.SessionStart[0].hooks[0].command, HOOK_COMMAND);
-  assert.equal(ourCommandCount(doc.hooks), 3);
-  assert.ok(!existsSync(join(project, ".codex", "specrune")), "依赖缺失时不应写二进制目录");
+test("SPECRUNE_BIN 指向读不到的文件：安装继续，但告警回显该路径", () => {
+  const project = projectDir("specrune-codex-broken-");
+  // 目录存在但不是可读文件：定位只验存在性，读版本会失败。这时不能假装没事
+  // ——回显用户填的路径，他才看得出是 SPECRUNE_BIN 指错了。
+  const broken = tempDir("specrune-codex-broken-bin-");
+  const res = run(["install", "--dir", project], { env: { SPECRUNE_BIN: broken } });
+  // 读不到 CLI 时技能那一步必然 spawn 失败，所以退出码非 0；这里要钉的是
+  // 「CLI 告警回显了用户填的路径」，别让技能失败掩盖它。
+  const out = res.stdout + res.stderr;
+  assert.ok(out.includes(`解析到的 specrune CLI 读不到（${broken}`), out);
+  assert.match(out, /安装未完成：技能未安装/);
 });
 
-test("SPECRUNE_BIN 指向不存在的文件：不写二进制、回显路径并回退裸命令", () => {
-  const project = projectDir("specrune-codex-badbin-");
-  const missing = join(tempDir("specrune-codex-badbin-src-"), "nope");
-  const res = run(["install", "--dir", project], { env: { SPECRUNE_BIN: missing } });
-  assert.equal(res.status, 1, res.stderr);
-  assert.match(res.stderr, /安装未完成/);
-  assert.ok(res.stderr.includes(missing), "告警必须回显用户给的路径");
-  assert.match(res.stderr, /读不到/);
-  assert.ok(!existsSync(join(project, ".codex", "specrune")), "读不到时不应写二进制目录");
-  assert.equal(
-    readJson(join(project, ".codex", "hooks.json")).hooks.SessionStart[0].hooks[0].command,
-    HOOK_COMMAND,
+test("机器上没有任何 CLI 且非交互：安装失败并给出安装命令，不落盘", () => {
+  const project = projectDir("specrune-codex-missing-");
+  const emptyBin = tempDir("specrune-codex-empty-bin-");
+  const res = run(["install", "--dir", project], {
+    env: { SPECRUNE_BIN: "", PATH: emptyBin },
+  });
+  assert.equal(res.status, 1, `缺 CLI 必须非零退出：${res.stdout}`);
+  assert.match(res.stderr, /未找到可用的共享 CLI/);
+  assert.match(res.stderr, /npm i -g specrune/);
+  assert.ok(!existsSync(join(project, ".codex", "hooks.json")), "失败时不得写 hooks");
+  assert.ok(!existsSync(join(project, ".codex", "specrune")), "不得写二进制目录");
+  assert.ok(
+    !existsSync(join(project, ".specrune", ".state", "plugins", "codex.json")),
+    "失败时不得写状态",
   );
 });
 
-test("重装时依赖缺失：旧绝对命令退回裸命令", () => {
+test("SPECRUNE_BIN 指向不存在的文件：告警回显路径并改用下一档", () => {
+  const project = projectDir("specrune-codex-badbin-");
+  const missing = join(tempDir("specrune-codex-badbin-src-"), "nope");
+  const res = run(["install", "--dir", project], { env: { SPECRUNE_BIN: missing } });
+  assert.equal(res.status, 0, res.stderr);
+  assert.ok(res.stderr.includes(missing), "告警必须回显用户给的路径");
+  assert.match(res.stderr, /SPECRUNE_BIN 指向的路径不存在/);
+  assert.ok(!existsSync(join(project, ".codex", "specrune")), "不应写二进制目录");
+  assert.equal(
+    readJson(join(project, ".codex", "hooks.json")).hooks.SessionStart[0].hooks[0].command,
+    expectedHookCommandFor(DEFAULT_CLI),
+  );
+});
+
+test("重装时换了另一份 CLI：旧绝对命令被替换，不追加", () => {
   const project = projectDir("specrune-codex-downgrade-");
-  const { path: source } = fakeBinary();
-  assert.equal(run(["install", "--dir", project], { env: { SPECRUNE_BIN: source } }).status, 0);
+  const { path: first } = fakeBinary();
+  assert.equal(run(["install", "--dir", project], { env: { SPECRUNE_BIN: first } }).status, 0);
   const root = join(project, ".codex");
   const hooksPath = join(root, "hooks.json");
-  assert.equal(ourCommandCount(readJson(hooksPath).hooks, root, [source]), 3);
+  assert.equal(ourCommandCount(readJson(hooksPath).hooks, root, [first]), 3);
 
-  const res = run(["install", "--dir", project], { env: { SPECRUNE_BIN: "" } });
-  assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /保留裸/);
-
+  // 用户把 PATH 上那份换成另一份 CLI：重装必须整体改写，而不是并排留两条。
+  assert.equal(run(["install", "--dir", project]).status, 0);
   const doc = readJson(hooksPath);
   const commands = [];
   for (const groups of Object.values(doc.hooks)) {
@@ -946,11 +976,17 @@ test("重装时依赖缺失：旧绝对命令退回裸命令", () => {
       for (const entry of group.hooks) commands.push(entry.command);
     }
   }
-  assert.deepEqual(commands, [HOOK_COMMAND, HOOK_COMMAND, HOOK_COMMAND], "hook 命令应全部退回裸命令");
+  assert.deepEqual(
+    commands,
+    [expectedHookCommandFor(DEFAULT_CLI), expectedHookCommandFor(DEFAULT_CLI), expectedHookCommandFor(DEFAULT_CLI)],
+    "hook 命令应全部指向当前共享 CLI",
+  );
+  assert.equal(ourCommandCount(doc.hooks, root, [DEFAULT_CLI]), 3);
+  assert.equal(ourCommandCount(doc.hooks, root, [first]), 0, "旧路径必须已被替换");
   assert.ok(!existsSync(join(root, "specrune")), "旧版二进制目录不应存在");
   const state = readJson(join(project, ".specrune", ".state", "plugins", "codex.json"));
   assert.equal(state.cli, "global", "project 模式状态始终记录全局 CLI");
-  assert.equal(state.cliPath, "", "解析不到时 cliPath 为空");
+  assert.equal(state.cliPath, resolve(DEFAULT_CLI));
   assert.equal(state.files.some((file) => file.path === bundledRel()), false);
 });
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"specrune/internal/specrune"
@@ -23,8 +24,16 @@ func (a *App) cmdDoctor(args []string) error {
 	if derr != nil {
 		return derr
 	}
+	// 共享 CLI：插件包不再自带二进制，五个宿主的 hook / 注入路径 / 状态 cliPath
+	// 都该指向同一份。这里只报告当前进程的身份（信息行），一致性由
+	// DoctorSharedCLI 在宿主记录之间比对——拿进程路径去比会在 npm 全局安装下
+	// 处处假阳性（进程是平台二进制，记录是启动器 shim）。
+	if exe, err := os.Executable(); err == nil {
+		res.SharedCLI = exe
+		res.SharedCLIVersion = a.Version
+	}
+	specrune.DoctorSharedCLI(root, &res)
 	// doctor 是显式命令，可以在非项目目录运行；项目版本只在 .version 存在时比较。
-	// 插件二进制由各安装器管理，doctor 不执行外部二进制，版本差由安装器 status 报告。
 	projectVersion := specrune.ReadProjectVersion(root)
 	if projectVersion != "" && a.Version != "" &&
 		!specrune.IsPlaceholderVersion(a.Version) && !specrune.IsPlaceholderVersion(projectVersion) &&
@@ -40,7 +49,7 @@ func (a *App) cmdDoctor(args []string) error {
 		code = 1
 	}
 	if flags.boolFlag("json") {
-		if err := a.printJSON(map[string]any{"ok": res.OK(), "disabled": res.Disabled, "disabledReason": res.DisabledReason, "installChannel": res.InstallChannel, "skillsScopes": res.SkillsScopes, "protocol": specrune.ProtocolVersion, "version": a.Version, "projectVersion": projectVersion, "errors": res.Errors, "warnings": res.Warnings, "fixed": res.Fixed}); err != nil {
+		if err := a.printJSON(map[string]any{"ok": res.OK(), "disabled": res.Disabled, "disabledReason": res.DisabledReason, "installChannel": res.InstallChannel, "skillsScopes": res.SkillsScopes, "protocol": specrune.ProtocolVersion, "version": a.Version, "projectVersion": projectVersion, "sharedCli": res.SharedCLI, "sharedCliVersion": res.SharedCLIVersion, "errors": res.Errors, "warnings": res.Warnings, "fixed": res.Fixed}); err != nil {
 			return err
 		}
 		if code != 0 {
@@ -50,6 +59,9 @@ func (a *App) cmdDoctor(args []string) error {
 	}
 	u := a.ui()
 	u.Printf("安装渠道: %s\n", res.InstallChannel)
+	if res.SharedCLI != "" {
+		u.Printf("共享 CLI: %s（%s）\n", res.SharedCLI, res.SharedCLIVersion)
+	}
 	if projectVersion != "" {
 		u.Printf("项目版本: %s\n", projectVersion)
 	}

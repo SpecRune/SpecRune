@@ -20,6 +20,9 @@ import { fileURLToPath } from "node:url";
 import { contentHash, templateFiles, PLUGIN_REL } from "../src/install.mjs";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// 假 CLI 要回答 --version：安装器用它判断共享 CLI 是否落后，答不上来会按
+// 占位符处理（不比较），新语义就测不出来了。
+const PKG_VERSION = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8")).version;
 const BIN = join(PKG_ROOT, "bin", "specrune-opencode.mjs");
 
 function tempDir(prefix) {
@@ -44,6 +47,10 @@ function projectDir(prefix) {
 // 用例全红，而开发机上全绿——同一个文件两种结果，门禁结论不可信。
 // 默认把假 CLI 所在目录放进 PATH；需要自己那份 PATH 的用例显式传 `PATH`。
 const DEFAULT_CLI_DIR = dirname(fakeSkillsCli(tempDir("specrune-oc-path-")));
+const DEFAULT_CLI = join(
+  DEFAULT_CLI_DIR,
+  process.platform === "win32" ? "specrune.cmd" : "specrune",
+);
 
 function pathKey(env) {
   return Object.keys(env).find((name) => name.toUpperCase() === "PATH");
@@ -82,8 +89,8 @@ function readJson(path) {
 
 // 安装器只对 global 安装注入本机二进制路径，所以「模板」必须显式给出 scope，
 // 不能直接读 src/plugin.ts。
-function pluginTemplate(scope = "global") {
-  return templateFiles(undefined, { targets: { scope } }).find(
+function pluginTemplate(scope = "global", cli = "") {
+  return templateFiles(cli, { targets: { scope } }).find(
     (f) => f.rel === PLUGIN_REL,
   ).content;
 }
@@ -133,6 +140,10 @@ const args = process.argv.slice(2);
 const log = process.env.SPECRUNE_FAKE_CLI_LOG;
 if (log) appendFileSync(log, JSON.stringify(args) + "\\n");
 const pick = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : ""; };
+if (args[0] === "--version") {
+  process.stdout.write((process.env.SPECRUNE_FAKE_CLI_VERSION || "${PKG_VERSION}") + "\\n");
+  process.exit(0);
+}
 if (args[0] === "init") {
   const code = Number(process.env.SPECRUNE_FAKE_INIT_EXIT || 0);
   const dir = pick("--dir");
@@ -226,7 +237,7 @@ test("全新 global 安装：落插件、代理、命令与状态文件", () => 
   assert.equal(result.status, 0, result.stderr);
   assertInstalled(cfg);
   const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
-  assert.equal(plugin, pluginTemplate());
+  assert.equal(plugin, pluginTemplate("global", DEFAULT_CLI));
   // 结果先回答「装好了没有」，排障字段留给 status。
   assert.match(result.stdout, /全局安装/);
   assert.match(result.stdout, /下一步: 重启 OpenCode/);
@@ -301,7 +312,7 @@ function writePlatformBin(pkgDir, bin) {
   chmodSync(bin, 0o755);
 }
 
-test("安装器把 SPECRUNE_BIN 指向的平台二进制注入插件", () => {
+test("安装器把 SPECRUNE_BIN 指向的共享 CLI 注入插件", () => {
   const cfg = tempDir("specrune-oc-inject-");
   const bin = fakeBinary();
   const res = installGlobal(["--dir", cfg], { env: { SPECRUNE_BIN: bin } });
@@ -351,27 +362,42 @@ test("project 安装保留占位符，不写入本机绝对路径", () => {
   );
 });
 
-test("找不到平台二进制时注入空串并告警", () => {
-  const root = tempDir("specrune-oc-nobin-");
-  // 复制到临时目录再跑：仓库源码若被本机 `npm i` 过，直接跑会解析到平台包，
-  // 这条「依赖缺失」用例就变成永远绿的空壳。
+test("SPECRUNE_BIN 指向读不到的文件：安装继续，但告警回显该路径", () => {
+  const root = tempDir("specrune-oc-broken-");
   const pkgDir = join(root, "node_modules", "specrune-opencode");
   copyPackage(pkgDir);
   const cfg = join(root, "config");
+  // 目录存在但不是可读文件：定位只验存在性，读版本会失败。这时不能假装没事
+  // ——回显用户填的路径，他才看得出是 SPECRUNE_BIN 指错了。
+  const broken = tempDir("specrune-oc-broken-bin-");
   const res = installFrom(pkgDir, ["--scope", "global", "--dir", cfg], {
-    env: { SPECRUNE_BIN: "" },
+    env: { SPECRUNE_BIN: broken },
   });
-  assert.equal(res.status, 0, res.stderr);
-
-  const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
-  assert.ok(plugin.includes('const BUNDLED_SPECRUNE = "";'), "未找到时应注入空串");
-  assert.ok(!plugin.includes("__SPECRUNE_BUNDLED_BIN__"), "占位符不应残留");
-  assert.match(res.stderr, /未找到本机平台的 specrune 二进制/);
-  assert.match(res.stderr, /npm i -g specrune-opencode/);
-  assert.match(res.stderr, /SPECRUNE_BIN/);
+  // 读不到 CLI 时技能那一步必然 spawn 失败，所以退出码非 0；这里要钉的是
+  // 「CLI 告警回显了用户填的路径」，别让技能失败掩盖它。
+  const out = res.stdout + res.stderr;
+  assert.ok(out.includes(`解析到的 specrune CLI 读不到（${broken}`), out);
+  assert.match(out, /安装未完成：技能未安装/);
 });
 
-test("从依赖树解析平台包并注入二进制路径（npm 全局安装形态）", () => {
+test("机器上没有任何 CLI 且非交互：安装失败并给出安装命令，不落盘", () => {
+  const root = tempDir("specrune-oc-nobin-");
+  // 复制到临时目录再跑：仓库源码若被本机 `npm i` 过，直接跑会有依赖可解析。
+  const pkgDir = join(root, "node_modules", "specrune-opencode");
+  copyPackage(pkgDir);
+  const cfg = join(root, "config");
+  const emptyBin = tempDir("specrune-oc-empty-bin-");
+  const res = installFrom(pkgDir, ["--scope", "global", "--dir", cfg], {
+    env: { SPECRUNE_BIN: "", PATH: emptyBin },
+  });
+  assert.equal(res.status, 1, `缺 CLI 必须非零退出：${res.stdout}`);
+  assert.match(res.stderr, /未找到可用的共享 CLI/);
+  assert.match(res.stderr, /npm i -g specrune/);
+  assert.ok(!existsSync(join(cfg, "plugins", "specrune.ts")), "失败时不得写插件文件");
+  assert.ok(!existsSync(join(cfg, "specrune-install.json")), "失败时不得写状态文件");
+});
+
+test("依赖树里的平台包不再被采用：注入机器上的共享 CLI", () => {
   const root = tempDir("specrune-oc-npmlayout-");
   // 复制出一个假的 npm 全局布局：node_modules/specrune-opencode + 同层平台包。
   const pkgDir = join(root, "node_modules", "specrune-opencode");
@@ -393,14 +419,17 @@ test("从依赖树解析平台包并注入二进制路径（npm 全局安装形�
   });
   assert.equal(res.status, 0, res.stderr);
 
+  // 插件包不再声明 specrune 依赖：依赖树里的平台包是历史布局，安装器不读它。
   const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
   assert.ok(
-    plugin.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(bin)};`),
-    `应从 node_modules/${platformPkg} 解析并注入路径`,
+    plugin.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(DEFAULT_CLI)};`),
+    "应注入机器上的共享 CLI，而不是依赖树里的平台包",
   );
+  assert.ok(!plugin.includes(JSON.stringify(bin)), "依赖树里的平台包不得被注入");
+  assert.ok(existsSync(bin), "依赖树里的文件必须原样不动");
 });
 
-test("从 specrune 的嵌套依赖解析平台包（npm 版本冲突布局）", () => {
+test("嵌套依赖里的平台包同样不被采用：注入机器上的共享 CLI", () => {
   const root = tempDir("specrune-oc-nested-");
   const pkgDir = join(root, "node_modules", "specrune-opencode");
   copyPackage(pkgDir);
@@ -432,9 +461,10 @@ test("从 specrune 的嵌套依赖解析平台包（npm 版本冲突布局）", 
 
   const plugin = readFileSync(join(cfg, "plugins", "specrune.ts"), "utf8");
   assert.ok(
-    plugin.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(bin)};`),
-    `应从 specrune/node_modules/${platformPkg} 解析并注入路径`,
+    plugin.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(DEFAULT_CLI)};`),
+    "嵌套布局同样不再被采用：一律注入机器上的共享 CLI",
   );
+  assert.ok(!plugin.includes(JSON.stringify(bin)), "嵌套的平台包不得被注入");
 });
 
 test("注入路径变化时按更新覆盖，不判成用户改动", () => {
@@ -453,12 +483,12 @@ test("注入路径变化时按更新覆盖，不判成用户改动", () => {
   assert.ok(plugin.includes(`const BUNDLED_SPECRUNE = ${JSON.stringify(second)};`));
 });
 
-test("--dry-run 打印解析到的二进制路径但不写盘", () => {
+test("--dry-run 打印解析到的 CLI 路径但不写盘", () => {
   const cfg = tempDir("specrune-oc-dry-bin-");
   const bin = fakeBinary();
   const res = run(["install", "--dry-run", "--dir", cfg], { env: { SPECRUNE_BIN: bin } });
   assert.equal(res.status, 0, res.stderr);
-  assert.ok(res.stdout.includes(`[dry-run] specrune 二进制: ${bin}`), res.stdout);
+  assert.ok(res.stdout.includes(`[dry-run] specrune CLI: ${bin}`), res.stdout);
   assert.ok(!existsSync(join(cfg, "plugins")), "dry-run 不应创建 plugins/");
   assert.ok(!existsSync(join(cfg, "specrune-install.json")), "dry-run 不应写状态文件");
 });
@@ -541,7 +571,7 @@ test("install 默认保留改过的文件，--force 才覆盖", () => {
   assert.equal(forced.status, 0, forced.stderr);
   assert.equal(
     readFileSync(plugin, "utf8"),
-    pluginTemplate(),
+    pluginTemplate("global", DEFAULT_CLI),
     "--force 应覆盖为用户改动前的模板",
   );
   assert.equal(readFileSync(`${plugin}.bak`, "utf8"), "// 用户改动\n");

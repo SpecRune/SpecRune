@@ -1420,6 +1420,7 @@ function makeContext(adapter, overrides, opts) {
   const env = overrides.env || process.env;
   const cwd = overrides.cwd || process.cwd();
   const platform = overrides.platform || process.platform;
+  const arch = overrides.arch || process.arch;
   const ctx = {
     adapter,
     coreVersion: INSTALLER_CORE_VERSION,
@@ -1428,6 +1429,7 @@ function makeContext(adapter, overrides, opts) {
     env,
     cwd,
     platform,
+    arch,
     runSkillsCli: (bundledBinary, args) => runSkillsCli(ctx, bundledBinary, args),
     dryRun: Boolean(opts && opts.dryRun),
     warnings: [],
@@ -1444,10 +1446,19 @@ function makeContext(adapter, overrides, opts) {
     contentHash,
     rawHash,
     hashContent,
+    // 只做解析：先找机器上那份共享 CLI，探不到再退回插件包内的平台包（大版本内
+    // 保留兜底，见 design.md 的迁移安排）。uninstall / status 走这里，因此它们
+    // 永远不装包。
     locateBinary: () =>
       overrides.locateBinary
         ? overrides.locateBinary()
-        : locateBundledBinary({ anchor: adapter.moduleUrl }),
+        : resolveGlobalCli({ env, platform, arch, spawnSync: overrides.spawnSync })?.path ||
+          locateBundledBinary({ anchor: adapter.moduleUrl }),
+    // 安装期才用：缺了或过旧就补装，装不出来直接抛错（由 install() 转成退出码 1）。
+    ensureSharedCli: () =>
+      overrides.locateBinary
+        ? overrides.locateBinary()
+        : ensureGlobalCli(adapter.version, ctx).path,
   };
   if (typeof overrides.spawnSkills === "function") ctx.spawnSkills = overrides.spawnSkills;
   if (typeof overrides.spawnInit === "function") ctx.spawnInit = overrides.spawnInit;
@@ -1523,8 +1534,8 @@ function printModifiedFiles(ctx, targets, stats) {
 
 function defaultMissingBinaryWarning(adapter) {
   return (
-    "未找到本机平台的 specrune 二进制（缺少 specrune 依赖）。插件已写入，但运行时会回退 PATH 上的 specrune；" +
-    `请用 \`npm i -g ${adapter.packageName || adapter.name}\` 安装（npx 的临时目录会被清理），或设置 SPECRUNE_BIN 指向二进制。`
+    "未找到本机上的 specrune CLI。插件已写入，但运行时会回退 PATH 上的 specrune；" +
+    "请用 `npm i -g specrune` 装上共享 CLI，或设置 SPECRUNE_BIN 指向它的绝对路径。"
   );
 }
 
@@ -1552,7 +1563,7 @@ function scopeLabel(scope) {
 function defaultInstallPlan(adapter, result) {
   const { targets, bundledBinary, skills, stats } = result;
   const lines = [];
-  lines.push(`[dry-run] specrune 二进制: ${bundledBinary || "（未找到，运行时回退 PATH）"}`);
+  lines.push(`[dry-run] specrune CLI: ${bundledBinary || "（未找到，运行时回退 PATH）"}`);
   if (skills) lines.push(`[dry-run] 技能: ${skills.scope} ${skills.sharedRoot}`);
   const forced = new Set(stats.forced);
   for (const rel of stats.created) {
@@ -1793,7 +1804,16 @@ export function createInstaller(adapter, overrides = {}) {
       return 1;
     }
 
-    const bundledBinary = ctx.locateBinary();
+    // 安装期要的是"确实可用"的 CLI：缺了或过旧就补装，补不出来就停下——继续装
+    // 会写出一个指向不存在路径的 hook，用户要等到下一轮对话才发现。
+    // 显式接管定位的调用方（测试、嵌入方）自己负责，安装器不探测也不补装。
+    let bundledBinary;
+    try {
+      bundledBinary = ctx.ensureSharedCli();
+    } catch (error) {
+      ctx.stderr.write(`${commandName(adapter)}: ${error.message}\n`);
+      return 1;
+    }
     ctx.targets = targets;
     const templates = adapter.templateFiles(bundledBinary, ctx);
     if (!Array.isArray(templates)) {

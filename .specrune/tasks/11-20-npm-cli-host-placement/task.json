@@ -3,7 +3,7 @@
   "name": "npm-cli-host-placement",
   "title": "五个安装器改为指向全局 CLI",
   "description": "claude/dsh 不再复制二进制，opencode/pi 注入全局 CLI 绝对路径，codex 保持；hook 与 cliPath 写同一份全局路径；doctor 增加全局 CLI 与各宿主引用版本的比对",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
