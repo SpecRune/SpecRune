@@ -4,11 +4,13 @@ SpecRune 的 Claude Code 宿主适配与安装器。
 
 ## 安装
 
-包自带 `specrune` CLI：安装器把平台二进制复制到宿主根下，并把 `settings.json`
-的 hook 命令改写为该绝对路径，不需要另装 CLI。安装器的通用编排在 `specrune`
-包内的 `specrune/lib/installer-core.mjs`（共享核心）；本包只保留 Claude Code 的
-落点、模板与 hooks/env 键级合并。入口命令不变：`specrune-claude install` 仍是
-用户入口。共享核心随 `specrune` 发布，旧版 `specrune` 缺少它时安装器会提示升级。
+不随包带 CLI：整台机器共用**一份**全局 `specrune`，安装器把它写进 `settings.json`
+的 hook 命令（绝对路径），不再往宿主根复制二进制。机器上没有时会当场
+`npm i -g specrune@<本包版本>` 补上（非交互环境不装，直接报错给手打命令），
+也可以先自己装：`npm i -g specrune`。安装器的通用编排是随本包发布的
+`lib/installer-core.mjs`（共享核心的副本，源在仓库 `npm/cli/lib/installer-core.mjs`）；
+本包只保留 Claude Code 的落点、模板与 hooks/env 键级合并。入口命令不变：
+`specrune-claude install` 仍是用户入口。
 默认按项目安装（`<项目>/.claude/`）；缺 `.specrune/workflow.md` 时安装器会先
 自动调用 `specrune init --dir <项目根> --developer <名字>`：
 
@@ -63,16 +65,15 @@ specrune-claude install --developer "你的名字"
 
 | 内容 | 位置（global） | 说明 |
 |---|---|---|
-| `specrune/bin/specrune[.exe]` | `~/.claude/specrune/bin/` | 依赖里的平台二进制，供 hook 直接调用 |
 | `agents/specrune-*.md` | `~/.claude/agents/` | implement / check / research 子代理 |
 | `commands/specrune-*.md` | `~/.claude/commands/` | `/specrune-start` 等斜杠命令 |
 | `skills/<name>/**` | `~/.claude/skills/` | 由 `specrune skills install --adapter claude` 创建（链接优先，复制回退；Claude 只扫 `.claude/skills/`） |
 | `settings.json` | `~/.claude/settings.json` | 只合并事件 hook 与 env 键 |
 
-`hook` 命令写成 `"<宿主根>/specrune/bin/specrune" hook-claude`（路径带引号，
-宿主根含空格时也能执行）。找不到依赖里的二进制时不写该目录，命令保留裸
-`specrune hook-claude` 并回退 PATH。升级时旧裸命令与旧路径会原地替换，不会
-重复追加。
+`hook` 命令写成 `"<机器上那份 specrune>" hook-claude`（路径带引号，含空格也能
+执行）。一个 CLI 都找不到时不写宿主文件、直接失败并打印安装命令；升级时旧的裸命令
+与旧 `<宿主根>/specrune/bin/` 路径会原地替换，不会重复追加。卸载时会清掉
+`<宿主根>/specrune/`（旧版安装器留下的二进制副本），现在的安装不再创建该目录。
 
 `settings.json` 是混合所有权文件，安装器只增删本工具的条目：
 
@@ -83,12 +84,12 @@ specrune-claude install --developer "你的名字"
   },
   "hooks": {
     "SessionStart": [
-      { "matcher": "startup", "hooks": [{ "type": "command", "command": "\"/home/you/.claude/specrune/bin/specrune\" hook-claude", "timeout": 30 }] },
-      { "matcher": "clear", "hooks": [{ "type": "command", "command": "\"/home/you/.claude/specrune/bin/specrune\" hook-claude", "timeout": 30 }] },
-      { "matcher": "compact", "hooks": [{ "type": "command", "command": "\"/home/you/.claude/specrune/bin/specrune\" hook-claude", "timeout": 30 }] }
+      { "matcher": "startup", "hooks": [{ "type": "command", "command": "\"/usr/local/bin/specrune\" hook-claude", "timeout": 30 }] },
+      { "matcher": "clear", "hooks": [{ "type": "command", "command": "\"/usr/local/bin/specrune\" hook-claude", "timeout": 30 }] },
+      { "matcher": "compact", "hooks": [{ "type": "command", "command": "\"/usr/local/bin/specrune\" hook-claude", "timeout": 30 }] }
     ],
     "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "\"/home/you/.claude/specrune/bin/specrune\" hook-claude", "timeout": 15 }] }
+      { "hooks": [{ "type": "command", "command": "\"/usr/local/bin/specrune\" hook-claude", "timeout": 15 }] }
     ]
   }
 }

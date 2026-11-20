@@ -38,6 +38,7 @@ specrune version
 
 - `specrune` 启动器需要 **Node.js >= 18**；五个宿主插件包（`specrune-opencode` 等）需要 **>= 20**。
 - **只支持全局安装**（`-g`）。`npm i specrune` 这类项目内安装与 `npx specrune init` 都不受支持：npx 把包装进临时目录，退出即清，装配好的宿主钩子会指向不存在的路径。
+- 五个宿主插件包**不带 CLI**（不再依赖 `specrune` 包），整台机器共用上面这一份。装插件时若机器上还没有 `specrune`，安装器会当场 `npm i -g <插件同版本>` 补上；在 CI、`--dry-run` 或没有终端的环境里不自动装，直接打印该命令并以非 0 退出。这种情况下先手动 `npm i -g specrune`（或 npm 包里的 `specrune-<os>-<arch>` 平台包）再重跑安装。
 - npm 下升级用 `npm i -g specrune@latest`。`specrune upgrade` 识别到 npm 渠道会直接拒绝——二进制归 npm 管理，自更新会破坏下一次 npm 操作。
 
 ### 方式二：独立二进制（GitHub Releases）
@@ -112,6 +113,10 @@ specrune init --developer 你的名字   # global 安装不创建项目核心，
 npm i -g specrune-opencode
 specrune-opencode install -g         # 等价 --scope global
 ```
+
+第一行的 `specrune` 是**整机唯一一份**，五个宿主共用它；`specrune-opencode`
+之类的插件包只放宿主 glue 与安装器。忘了第一行也不会卡住——安装器发现没有
+CLI 会替你装同版本（非交互环境除外，那时它打印命令并失败）。
 
 `-g` 只装全局插件与全局技能，不创建 `.specrune/`。其他宿主同理：
 `specrune-pi install -g`、`specrune-claude install -g`、`specrune-dsh-host` 安装后跑

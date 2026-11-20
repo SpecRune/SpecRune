@@ -120,9 +120,10 @@ const HEADER_END = "\r\n\r\n";
 // locateSpecruneBinary；任何一档命中 .cmd / .bat 都经 cmd.exe 拉起。
 type BinarySpec = { command: string; viaCmd: boolean };
 
-// npm 平台包映射表是 npm/cli/lib/launcher.js 的 TARGETS 的镜像，那边是唯一出处。
-// 扩展落盘在宿主配置目录、包里不带 npm/cli 模板，运行时只能抄一份；漂移由
-// npm/stage.test.mjs 的平台包名断言与安装器同表兜住。
+// npm 平台包映射表：唯一出处是 npm/cli/lib/platforms.cjs（installer-core 直接 import 它）。
+// 运行时不能直接 import：`lib/` 只在 stage 出来的插件包里才存在，仓库内 link 形态
+// 的扩展是从源码目录加载的，硬 import 会让开发态直接加载失败。所以这里留一张极小的
+// 镜像，漂移由 npm/stage.test.mjs 对着 launcher.TARGETS 逐项对账兜住。
 const NPM_PLATFORM_PACKAGES: Record<string, string> = {
   "linux-x64": "specrune-linux-x64",
   "linux-arm64": "specrune-linux-arm64",
@@ -176,6 +177,10 @@ function isCmdShim(command: string): boolean {
 }
 
 // findPlatformPackageBinary 沿自身目录向上找 node_modules 里的平台包。
+// 迁移期保留，下个大版本删：插件包不再带 specrune 依赖，正常机器上命中前面几档
+// （注入的整机共享 CLI / 状态里的 cliPath）就够了；留这一档是因为老项目里仍可能
+// 躺着按旧契约装的 node_modules/specrune-<os>-<arch>。
+//
 // 用纯 fs 查找而不是 createRequire：扩展可能被 Pi 以任意路径加载，纯 fs
 // 的向上查找对 npm / pnpm 的 node_modules 布局都成立。
 //

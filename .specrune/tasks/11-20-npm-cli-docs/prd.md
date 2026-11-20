@@ -36,16 +36,20 @@
 
 ## Acceptance Criteria
 
-- [ ] `npm-distribution.md` 与 `agent-plugin-contract.md` 中不再出现"插件自带 CLI""优先命中
+- [x] `npm-distribution.md` 与 `agent-plugin-contract.md` 中不再出现"插件自带 CLI""优先命中
       自带二进制""复制到 `<claude-root>/specrune/bin`"等与代码不符的描述。
-- [ ] `specs --check` 全绿（引用与索引不因改写而断裂）。
-- [ ] `README.md` 与五个插件 README 中关于安装前置的说明，与 `ensureGlobalCli()` 的实际行为一致
+- [x] `specs --check` 全绿（引用与索引不因改写而断裂）。
+- [x] `README.md` 与五个插件 README 中关于安装前置的说明，与 `ensureGlobalCli()` 的实际行为一致
       （逐条对照代码，不是凭印象）。
-- [ ] codex README 中"复制到 `.codex/specrune/bin/`"的描述已删除或改为实际行为。
+- [x] codex README 中"复制到 `.codex/specrune/bin/`"的描述已删除或改为实际行为。
+- [x] 新增 `npm/migration.test.mjs`：老用户（宿主根内有旧副本 + hook 指向它）跑新安装器后
+      hook 换成整机那份、status 标出旧副本、卸载清场、无 CLI 且非交互时一个文件都不写。
+      文档说的行为由测试钉住，不靠人工复述。
 
 ## Out of Scope
 
-- 不改代码；本切片只改文档与规格。
+- 不改产品代码；本切片只改文档与规格。唯一例外是新增 `npm/migration.test.mjs`（回归测试，
+  不改任何运行时行为），因为"迁移后 hook 变成整机那份 / 卸载清场"这类断言无法靠文档自证。
 - 不新增规格文件，不拆 req 编号。
 
 ## Open Questions

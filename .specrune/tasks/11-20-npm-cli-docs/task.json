@@ -3,7 +3,7 @@
   "name": "npm-cli-docs",
   "title": "规格与文档同步共享 CLI 新模型",
   "description": "更新 npm-distribution.md 包模型与落点、agent-plugin-contract.md、README 安装章节，并清掉 codex README 已漂移的复制描述",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

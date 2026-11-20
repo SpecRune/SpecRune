@@ -17,20 +17,20 @@ specrune-codex install --developer 你的名字
 Codex 只支持项目级；缺 `.specrune/workflow.md` 时安装器会先自动调用
 `specrune init --dir <项目根> --developer <名字>`，不需要手动初始化。
 
-插件自带平台二进制（`dependencies.specrune`），安装器会把它复制到
-`<项目>/.codex/specrune/bin/specrune[.exe]` 并把 `hooks.json` 里的本工具命令
-改写为该绝对路径（带引号）。用户不需要另外安装 CLI。
+插件不带 CLI：整台机器共用**一份**全局 `specrune`，安装器把 `hooks.json` 里的
+本工具命令改写成它的绝对路径（带引号）。机器上没有时安装器会当场
+`npm i -g specrune@<本包版本>` 补上（非交互环境直接报错给手打命令），
+也可以先自己装：`npm i -g specrune`。
 
-安装器的通用编排在 `specrune` 包内的 `specrune/lib/installer-core.mjs`（共享核心）；
-本包只保留 Codex 的落点、模板与 `hooks.json` 键级合并。入口命令不变：
-`specrune-codex install` 仍是用户入口。共享核心随 `specrune` 发布，旧版
-`specrune` 缺少它时安装器会提示升级。
+安装器的通用编排是随本包发布的 `lib/installer-core.mjs`（共享核心的副本，源在仓库
+`npm/cli/lib/installer-core.mjs`）；本包只保留 Codex 的落点、模板与 `hooks.json`
+键级合并。入口命令不变：`specrune-codex install` 仍是用户入口。
 
 不要用 `npx specrune-codex install` 常驻：npx 把包解到临时的 `_npx` 目录，
-退出即清；已落盘的 agents 与二进制不受影响，但 `status`、升级与再次安装都得
-重新下载。依赖缺失（例如全局安装时用了 `--omit=optional`）时安装器仍会落盘
-agents，但不复制二进制，hook 保留裸 `specrune codex-hook` 并回退 PATH，同时在
-stderr 告警。
+退出即清；已落盘的 agents 与 hook 配置不受影响，但 `status`、升级与再次安装都得
+重新下载。整机一个 specrune 都找不到、又不在交互终端里时，安装器打印
+`npm i -g specrune` 后以非 0 退出，**不落盘** agents、`hooks.json` 与状态文件——
+半装状态比没装更难查。
 
 ### 安装模式与五宿主矩阵
 
@@ -68,24 +68,23 @@ specrune-codex install --developer "你的名字"   # 只能 project；缺 .spec
 |---|---|---|
 | `agents/specrune-*.toml` | `<项目>/.codex/agents/` | implement / check / research 子代理 |
 | `hooks.json` | `<项目>/.codex/hooks.json` | 只合并本工具的 hook 组 |
-| `specrune/bin/specrune[.exe]` | `<项目>/.codex/specrune/bin/` | 插件自带的平台二进制（有依赖时） |
 
-`hooks.json` 是混合所有权文件，安装器只增删本工具的条目（裸命令，或
-`.codex/specrune/bin/` 下的绝对路径 + `codex-hook`）：
+`hooks.json` 是混合所有权文件，安装器只增删本工具的条目（机器上那份 specrune 的
+绝对路径 + `codex-hook`）：
 
 ```json
 {
   "hooks": {
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "specrune codex-hook", "timeout": 3 }] }
+      { "hooks": [{ "type": "command", "command": "\"/usr/local/bin/specrune\" codex-hook", "timeout": 3 }] }
     ],
     "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "specrune codex-hook", "timeout": 3 }] }
+      { "hooks": [{ "type": "command", "command": "\"/usr/local/bin/specrune\" codex-hook", "timeout": 3 }] }
     ],
     "SubagentStart": [
       {
         "matcher": "^specrune_(implement|check|research)$",
-        "hooks": [{ "type": "command", "command": "specrune codex-hook", "timeout": 30 }]
+        "hooks": [{ "type": "command", "command": "\"/usr/local/bin/specrune\" codex-hook", "timeout": 30 }]
       }
     ]
   }
@@ -96,7 +95,7 @@ specrune-codex install --developer "你的名字"   # 只能 project；缺 .spec
 matcher 与模板一致时只更新命令，不重复追加；升级（路径变化）也只会替换旧
 命令。结构不可控或非法 JSON 时不动文件并告警。卸载只摘本工具的条目，组里只剩
 我们的条目时删分组，事件数组空了删事件键，`hooks` 空了删 `hooks` 键，并删除
-`.codex/specrune/`；顶层 `description` 只在仍是模板原文时删除。
+旧版留下的 `.codex/specrune/` 副本目录；顶层 `description` 只在仍是模板原文时删除。
 
 状态写在 `<项目>/.specrune/.state/plugins/codex.json`，记录
 `{ protocol, version, files: [{ path, sha256 }] }`。`hooks.json` 不进
@@ -125,7 +124,8 @@ specrune-codex status    [-g | --scope project|global] [--dir <项目根>] [--js
 
 CLI 已不再提供平台旧文件检测（`specrune doctor` 只校验研究与技能）。请在项目里
 手工删除旧版写入的 `.codex/agents/specrune_*.toml`（下划线形态），并从
-`.codex/hooks.json` 移除 `command` 为 `specrune codex-hook` 的分组；用户自己的
+`.codex/hooks.json` 移除 `command` 为裸 `specrune codex-hook` 的旧分组（新版写的是
+绝对路径 + `codex-hook`，不受影响）；用户自己的
 hooks 与其它事件保留。已装新插件的项目（连字符 agents 或状态文件）不要动 hooks
 里的新分组。内容已改过的文件先备份再删。
 
