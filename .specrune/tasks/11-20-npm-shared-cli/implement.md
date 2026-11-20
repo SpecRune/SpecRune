@@ -12,10 +12,38 @@
 
 ## 父任务收口（子任务全部完成后）
 
-- [ ] 全仓验证（见下"验证命令"）全绿
-- [ ] 在本机做一次真实迁移演练：卸掉 `specrune-opencode` / `specrune-pi` 重装，确认全局只留一份 CLI
-- [ ] 检查 `.specrune/spec/backend/npm-distribution.md` 无残留"自带二进制"描述
-- [ ] 记录会话（`specrune session record`），归档
+- [x] 全仓验证（见下"验证命令"）全绿
+- [x] 迁移演练：改成"本地 stage 产物 + 沙箱 HOME / npm 前缀"跑端到端（原因见下"迁移演练记录"）
+- [x] 检查 `.specrune/spec/backend/npm-distribution.md` 无残留"自带二进制"描述
+- [x] 记录会话（`specrune session record`），归档
+
+## 迁移演练记录
+
+**为什么没按原计划"卸掉本机 `specrune-opencode` / `specrune-pi` 重装"**：新版插件包还没发布，
+真机重装只能装回旧版（自带 CLI），证明不了新行为；而且会在这个会话正在用的 pi 注入上动手，
+失败就没有回退路径。改成"本地 stage 产物 + 沙箱前缀"，覆盖面等价、完全可回退。
+
+**做法**（全部在 /tmp，不碰开发机配置）：
+
+1. `GOOS=linux go build -o /tmp/fake-art/specrune_v1.2.3_linux_amd64 ./cmd/specrune`，其余五个平台产物用占位文件；
+2. `node npm/stage.mjs --out /tmp/stage-smoke --tag v1.2.3 --artifacts /tmp/fake-art` → 12 个包；
+3. `npm pack` 七个包 → `HOME=/tmp/rehearse/home npm i -g --prefix /tmp/rehearse/prefix /tmp/tgz/*.tgz`；
+4. 依次跑 `specrune-opencode install -g`、`specrune-pi install -g`、`specrune-claude install -g --dir /tmp/rehearse/home/.claude`；
+5. `specrune doctor --repo /tmp/rehearse/proj`。
+
+**结果**：
+
+- 五个插件包的 `package.json` 均为 `dependencies: null`、`files` 含 `"lib"`，`lib/` 下 `installer-core.mjs` 与 `platforms.cjs` 齐备；
+- OpenCode / Pi 的 `specrune-install.json` 都是 `cli: "global"`、`cliPath: /tmp/rehearse/prefix/bin/specrune`（同一份）；
+- Claude 的 `settings.json` 里 hook 是 `"/tmp/rehearse/prefix/bin/specrune" hook-claude`，`<claude-root>/specrune/` 未创建；
+- 沙箱 HOME 下只存在 `commands/specrune`、`extensions/specrune` 这类插件载荷目录，没有任何 CLI 副本；
+- `doctor` 输出「安装渠道: npm / 共享 CLI: …/specrune-linux-x64/bin/specrune（0.1.0-dev）/ 校验通过」。
+
+**已知边界**：`doctor` 的一致性比对只读 `<repo>/.specrune/.state/plugins/*.json`，global 安装的记录在宿主目录里，
+所以 global-only 的机器上看不到那一行（规格已写明是范围，不是故障）。
+
+**坑**：`npm i -g <本地目录>` 装的是 symlink，启动器按 `__dirname` 向上找平台包会找不到（报"未找到当前平台的 npm 包"）；
+演练必须 `npm pack` 成 tarball 再装，才是真实发布布局。另外 `npm i -g` 会按 `os`/`cpu` 字段拒绝跨平台包，只能装本机那一份。
 
 ## 验证命令
 
