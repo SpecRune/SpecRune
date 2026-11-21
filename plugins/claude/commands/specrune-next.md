@@ -1,37 +1,26 @@
 ---
-description: Pick up the current task at the right step of the workflow
+description: Bootstrap or resume a SpecRune session — load context, route the bound task to its workflow step (routing authority). Use on /specrune-next or /specrune-start, for what next, or 开始会话/继续/接着干. New needs → specrune-brainstorm.
 ---
 
 # Next Step
 
-Pick up the bound task at the right step of `.specrune/workflow.md` instead of
-re-deriving the flow.
+Load the `specrune-next` skill with the host's skill tool and follow it — this file
+is only an entry point; the flow, project gate and commit boundaries live in
+the skill.
 
-## Step 1: Load current context
+Read the skill from the host's skill root (project first, then global):
 
-```bash
-specrune task current
-specrune context --mode phase
-```
+- Project: `.claude/skills/specrune-next/SKILL.md`
+- Global: `~/.claude/skills/specrune-next/SKILL.md`
 
-`task current` shows the binding, git state, and where the phase index says you
-are. One binding per session; switch with `specrune task start <task>`.
+`.agents/skills/specrune-next/SKILL.md` (or `~/.agents/skills/...`) is the cross-host
+root: fall back to it only if the host root is absent, since it is not installed
+in every project.
 
-## Step 2: Follow the project workflow
+If neither copy exists, stop and tell the user to run
+`specrune skills install --adapter claude` for the same scope as this
+install.
 
-`.specrune/workflow.md` is the only routing authority. Read its phase index,
-the current breadcrumb, and the relevant step; do not assume a particular
-status set, phase count, step number, or native/tdd route. The `specrune-next`
-skill only provides generic instructions for loading this project workflow.
-
-Step numbers are deliberately absent from these commands because they differ
-per workflow template. Route by role, then get the numbers from the per-turn
-breadcrumb or the step headings in `.specrune/workflow.md`.
-
-## Step 3: Load the specific step
-
-```bash
-specrune context --mode phase --step <X.X>
-```
-
-Follow the loaded instructions, then move to the next step.
+Keep this command a pointer: Claude Code lists the skill under the same name, so
+a copied body would be a second entry that upgrades independently, and `--force`
+reinstall would overwrite a user's edited copy.
