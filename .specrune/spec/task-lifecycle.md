@@ -228,7 +228,7 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 > 解绑的触发条件是「这个任务不会再需要上下文」= **归档或取消**，而不是「它完成了」。
 
 由此得到的两阶段收尾：`task finish`（转 `completed`、**留指针**）→
-`task archive`（清指针、移目录）。`finish-work.md`（Step 4：`Record before archiving` 段 + `Step 4: Finish and archive`）早已是这个
+`task archive`（清指针、移目录）。`specrune-finish-work` 技能（Step 3 的 `Record before archiving` 段 + Step 4 `Finish and archive`）早已是这个
 两段形状，缺的只是 `finish` 少转状态那一半。
 
 > **2026-10-13 更正锚点（`10-13-session-record-metadata-wiring`）**：本节原按模板的
@@ -295,7 +295,7 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 **未归档的 `completed` 任务会持续注入 `completed` 面包屑，直到归档。**
 这是「已完成、待归档」的合法状态，指引内容（验证验收标准 → 更新 spec → 提交 → 归档）
 正是此刻该做的事。代价是：完成了却不归档，会一轮轮被提醒。本节显式接受这个代价——
-归档是会话收尾动作（`finish-work.md` 每次会话都会问），把它做成需人工判断的岔路
+归档是会话收尾动作（`specrune-finish-work` 技能每次会话都会问），把它做成需人工判断的岔路
 收益更低。若日后认为噪声过大，正确的收口是给 `finish-work` 一个「批量归档已完成任务」
 的批量动作，而不是让已完成任务静默解绑（那会退回缺陷一）。
 
@@ -306,7 +306,7 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 
 - 不改 `workflow.md` 的**内容**（补 skill 名、补 step id）——那是父任务 C3。
 - 不动 `ValidateWorkflow` —— 父任务 C5。
-- 不改 `finish-work.md` —— session 级命令，3.3 由恢复可达的 `completed` 面包屑承载。
+- 不改 `specrune-finish-work` 技能 —— session 级收尾，3.3 由恢复可达的 `completed` 面包屑承载。
 - 不给 `done` 做别名映射、写入兼容层或 did-you-mean 提示（req:task-lifecycle#cancel-non-goals 已排除后者）。
 - 不改 `task start` 行为（它不校验状态，终态回退路径本就可用）。
 - 不动 `{task}` 占位符 —— req:injection-runtime#shell-ticket-incidental-findings 已有案底，按其原计划单独走。

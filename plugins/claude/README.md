@@ -135,13 +135,14 @@ CLI 已不再提供平台旧文件检测（`specrune doctor` 只校验研究与�
 npm test
 ```
 
-包内 agents、settings 是 Claude Code 适配的权威副本；`commands/` 是入口，不是正文——
-`specrune-finish-work` 的正文在技能里（命令只做薄指针）。包内 `skills/` 是旧版安装器的
-兼容副本，新版技能正文由 CLI 的 `specrune skills install` 链接/复制。
+包内 agents、settings 是 Claude Code 适配的权威副本；`commands/` 三份（start / next /
+finish-work）都是入口，不是正文——`start` 与 `next` 的正文在 `specrune-next` 技能里，
+`finish-work` 的在 `specrune-finish-work` 技能里。包内 `skills/` 是旧版安装器的兼容副本，
+新版技能正文由 CLI 的 `specrune skills install` 链接/复制。
 
 Claude Code 把 `commands/` 平铺进 `/` 命令列表，而技能也按同名注册，于是
-`/specrune-finish-work` 会同时来自命令与技能。命令因此只做薄指针：正文、闸门与
-提交边界都归 `specrune-finish-work` 技能，命令只负责加载它并在技能缺失时给出
-安装提示（`finish-work` 的 description 与技能逐字一致，避免被读成两个动作）。
-守护测试 `TestClaudeFinishWorkCommandIsThinPointer` 与
-`TestClaudeThinPointerCommandDescriptionsMatchSkill` 盯着这条边界。
+`/specrune-finish-work` 会同时来自命令与技能。三条命令因此都只做薄指针：正文、闸门与
+提交边界都归技能，命令只负责加载它并在技能缺失时给出安装提示（每条命令的 description
+与目标技能逐字一致，避免被读成两个动作）。守护测试 `TestCommandsAreThinPointers`、
+`TestClaudeFinishWorkCommandIsThinPointer` 与 `TestRepoInstalledCommandsMatchPluginSources`
+盯着这条边界。

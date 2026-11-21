@@ -75,7 +75,7 @@ specrune-pi install --developer "你的名字"
 |---|---|---|
 | `extensions/specrune/index.ts` | `~/.pi/agent/extensions/specrune/` | 逐轮注入与子代理派发 |
 | `agents/specrune-*.md` | `~/.pi/agent/agents/` | implement / check / research 子代理 |
-| `prompts/specrune-*.md` | `~/.pi/agent/prompts/` | `/specrune-start` 等命令 |
+| `prompts/specrune-*.md` | `~/.pi/agent/prompts/` | `/specrune-start` 等命令；薄指针，正文在技能里 |
 | `settings.json` | `~/.pi/agent/settings.json` | 只合并两条挂载 |
 
 `settings.json` 是混合所有权文件，安装器只增删本工具的条目：
@@ -89,6 +89,10 @@ specrune-pi install --developer "你的名字"
 
 用户的其它键与其它挂载原样保留；非法 JSON 不改并告警；卸载后空数组对应的键
 会被删除（擦除语义沿自旧 CLI 的 `ScrubPiSettings`；Go 侧实现已随平台安装层删除）。
+
+`prompts/specrune-*.md` 是薄指针：只点名 `specrune-next` / `specrune-finish-work` 技能与它的落位
+（`.agents/skills/<name>/SKILL.md`），技能缺失时给出 `specrune skills install --adapter pi`。Pi 开了
+`enableSkillCommands`，技能本身也进 `/` 列表、与同名 prompt 并列；正文只留一份，避免两个入口各自升级。
 
 状态写在 `<宿主根>/specrune-install.json`（项目级为
 `.specrune/.state/plugins/pi.json`），记录 `{ protocol, version, cli, cliPath, files }`。
