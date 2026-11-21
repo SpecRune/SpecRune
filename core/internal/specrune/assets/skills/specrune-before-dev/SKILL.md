@@ -27,9 +27,8 @@ If you are the dispatched `specrune-implement` sub-agent:
 ## Dispatch note
 
 The main session may have loaded other skills. They are not inherited
-automatically: name the ones the sub-agent needs in the dispatch prompt (or
-pass `skills` to `specrune_subagent`). The sub-agent loads its role skill and
-those named skills.
+automatically: name the ones the sub-agent needs in the dispatch prompt. The
+sub-agent loads its role skill and those named skills.
 
 ## Steps
 

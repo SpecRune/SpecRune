@@ -26,7 +26,11 @@ test("扩展、代理与 prompts 都在包里", () => {
   assert.ok(existsSync(join(PKG_ROOT, "src", "extension.ts")));
   const extension = readFileSync(join(PKG_ROOT, "src", "extension.ts"), "utf8");
   assert.match(extension, /SpecRune — Pi Agent 扩展/);
-  assert.match(extension, /specrune_subagent/);
+  // 派发交给宿主的模型工具，扩展自己既不注册工具也不带运输层。
+  // 反向清单的权威在 Go 守卫（core/internal/cli/pi_extension_bridge_test.go），
+  // 这里只钉包内容的形状，避免两份清单各自漂移。
+  assert.doesNotMatch(extension, /registerTool/);
+  assert.match(extension, /DELEGATE_TOOL_HINTS/);
 
   // 项目级禁用：扩展入口必须先判断、再注册任何 hook。静态断言防接线回退；
   // 会话内的 session_start / before_agent_start 仍按各自 cwd 复查标记。

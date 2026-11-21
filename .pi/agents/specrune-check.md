@@ -17,11 +17,16 @@ Before reviewing, load the `specrune-review` skill, plus any skills named in you
 
 Use your host's skill tool when it has one. If it does not, read each skill file directly: `.agents/skills/<name>/SKILL.md` in the project, or `~/.agents/skills/<name>/SKILL.md` globally. If any is unavailable, report `<name> skill unavailable` and stop before reviewing.
 
-Use the task path from the parent's prompt or curated context. Do not infer it from your child session, environment, or another session. If `check.jsonl` or the task artifacts are missing, report the gap before reviewing.
+Use the task path from the parent's prompt. Do not infer it from your child session, environment, or another session.
+
+## Compile your curated context
+
+The parent hands you a task ref, not its conversation. Compile your own context before reviewing:
+`specrune context compile --role check --task <ref> --json` and read the `context` field of that single line of JSON (`snapshotId` in it records what you were handed). If the command fails, the CLI is missing, or `context` is empty, report the gap before reviewing instead of guessing the requirements. With no task ref at all, stop and ask for one.
 
 ## What to read first
 
-The current diff, then the task's `prd.md`, `design.md` / `implement.md` when present, and every spec and research file in `check.jsonl`. Your curated context should contain copies; if it does not, report the gap before reviewing.
+The current diff, then the task's `prd.md`, `design.md` / `implement.md` when present, and every spec and research file in `check.jsonl`.
 
 ## What to look for, in order
 

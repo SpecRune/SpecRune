@@ -77,7 +77,7 @@ always: false             # 是否无条件注入（可选，仅展示）
 
 存储于 `.specrune/.state/snapshots/`，默认保留最近 50 份；`.state/` 默认写入 `.gitignore`，不污染仓库。
 
-**记录时机在编译成功处**（v0.1.1 起编译与派发解耦，见 req:injection-chain#subagent-dispatch）：`context.compile` 返回的 `snapshotId` 经扩展透传进工具结果的 `details`，让「子代理实际收到的上下文」永远可以反查；派发方崩溃或子代理未跑完，快照与原因分析也已经在磁盘上。
+**记录时机在编译成功处**（v0.1.1 起编译与派发解耦，见 req:injection-chain#subagent-dispatch）：`context.compile` 返回的 `snapshotId` 由子代理在报告里回指（扩展不再经工具结果 `details` 透传），让「子代理实际收到的上下文」永远可以反查；派发方崩溃或子代理未跑完，快照与原因分析也已经在磁盘上。
 
 ~~控制台 API 支持读取任意两份快照（回放与 diff 的呈现由消费端完成，v0.1.4 起前端在社区 fork）。~~ **已改写（v0.4.0，控制台删除）**：任意两份快照的读取与 diff 由 `specrune snapshot diff` CLI 与 fork 直读 `.specrune/.state/`（disk-format.md §5）承担。**这是上游完全缺失的能力**——上游的注入过程是黑盒，前缀缓存失效、规范未命中这类问题只能靠猜。
 
@@ -85,28 +85,56 @@ always: false             # 是否无条件注入（可选，仅展示）
 
 ### 子代理派发 {#subagent-dispatch}
 
-**编译—派发两步模型（v0.1.1 裁决，2026-09-26）**：~~上下文编译归守护进程~~ → **改写**：上下文编译归 Go 侧的进程内实现（随守护进程删除，req:architecture#daemon-rpc-retired）；~~运输层归 pi-subagents 的进程内派发（`SubagentsService`）~~ → **再改写（2026-09-30，req:subagents#subagent-transport-compat）**：运输层可插拔（`SubagentTransport` 接口，GG/NB 双适配器，探测顺序见 req:subagents#transport-probe-order），两者经 `context.compile` 与所选运输层各自的终态通道对接：
+**派发归宿主模型工具（2026-11-21 裁决，req:subagents#subagent-host-dispatch）**：~~编译—派发两步由扩展编排~~
+→ **改写**：SpecRune 扩展不注册模型工具、不自带运输层，派发就是模型对宿主工具的一次普通调用。
+扩展只做三件事——解析项目根、按 Pi 事件契约转发、把结果摆到 Pi 能消费的位置；派发面只剩两件小事：
+识别本会话的派发工具（`acp_delegate` → `subagent` → `Agent`，
+req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定段
+（req:subagents#host-dispatch-brief）。此前两步模型（v0.1.1 编译归 Go 侧进程内实现，v0.1.4~v0.11.x
+运输层可插拔、GG/NB 双适配器）到此收束：
 
 ```
-specrune_subagent（扩展）
-  ① execFile 异步调 specrune context compile --role <r> --task <ref> --json
+主会话（模型）
+  ① 用宿主工具派发（角色映射见 req:subagents#host-dispatch-detection），任务文本只带任务号与要求
+  ② 子代理按自己的角色定义先编译上下文：
+     specrune context compile --role <r> --task <ref> --json
      → 单行 JSON：{"role","task","context","snapshotId"}（快照已在编译成功处落盘，req:injection-chain#injection-snapshot）
-  ② transport.spawn("specrune-<role>", context + 用户 prompt, { description })
-     → GG：进程内子会话（foreground，绕过并发队列）；NB：RPC spawn（仅异步，
-       前台语义由等待编排达成）。两家子会话同为 newSession({parentSession}) 机制
-  ③ 通用等待编排（运输无关）：先订阅该运输层的终态事件再 spawn（避免竞态），
-     另以各自的状态查询 500ms 轮询兜底；按 agent id 等待终态后取 result 返回
+  ③ 子代理干活并交付；终态、超时、取消、并发归宿主工具（acp_delegate_wait/_cancel、syncTimeoutMinutes…）
 ```
 
-- **`context compile` 契约**：stdout 恒为单行 JSON（扩展侧直接解析，不做人读排版）；`--task` 省略时 research 走规范目录树概览（req:injection-chain#spec-layering-and-injection），其余角色报错提示绑定任务。~~走 CLI 直连 daemon RPC~~ → **改写：走 CLI 异步直调进程内实现，预期耗时毫秒级**（该路径非逐轮，故不经 stdio 桥，req:architecture#injection-bridge-process-shape）；编译失败即派发中止，不产生半截快照。
-- **超时语义**：`timeout` 参数到点调所选运输层的 `abort(id)`，结果标注 `state: "timeout"`；终态取值 `completed / failed / aborted / timeout`，除 `completed` 外工具结果一律 `isError: true`——子代理的失败必须如实标出，否则模型会基于「检查过了」继续走。
-- **递归闸门（parentSession）**：子会话经 `newSession({parentSession})` 创建（pi-subagents 与 `/fork` / `/clone` 同一机制），会话头首行含 `parentSession` 字段。扩展初始化时读自己会话的该字段判定：是子会话则不注册 `specrune_subagent`、不做工作流上下文注入。判定**宁漏关不误关**：读失败按非子会话处理并告警——误关会让主会话失去派发能力，漏关的后果（子会话多一个不可能被调用的工具）轻得多。旧环境变量闸门随进程内化失效（子父共享环境），不保留。
-- ~~**服务缺失降级**：`getSubagentsService()` 不可用时（新环境未装 pi-subagents）工具返回含安装指引的错误，绝不静默失败~~ → **改写（2026-09-30，req:subagents#transport-probe-order）**：探测不到任何运输层时按成因归因报可操作错误（GG 装了但服务被子会话关停撤销 / Lite 不受支持 / 未安装），绝不静默失败，安装指引附两条命令（GG 与 NB 各一）。
-- **research 触发契约**：research 角色满足任一量化触发线即应派发——① 调查预计要读 ≥5 个文件，或需要重建一个大子系统/历史模块的脉络；② 答案在仓库外（依赖行为、外部 API、协议文档）且结论会影响需求；③ 调查的阅读量本身会挤占主会话上下文，即结论写下来之后细节不再需要的那类阅读。本条款是三处消费文案的权威依据：workflow 模板 req:scope#why-rewrite-not-fork（`DefaultWorkflowMD()`）、brainstorm skill 的 planning flow、扩展 `specrune_subagent` 的 promptGuidelines——措辞可因载体不同，语义必须一致。research 只描述现状、不做建议；产物是**平铺的报告 `.md`**（每个主题一个 `<slug>.md`）落任务 `research/` 目录，不建子目录、不把引用到的源码复制进任务目录——参考一律用证据卡 `sources[].path`（`file:line`）+ `revision` 经 `git show <rev>:<path>` 重放，报告再经 manifest 引用进入后续阶段。
-- **派发参数做类型化校验**，非工作流角色直接拒绝并给出可操作提示；工具约束与角色定义经 `.pi/agents/specrune-*.md` frontmatter 声明（字段收敛为三家交集的扁平标量，req:subagents#transport-agent-definition），由所探测运输层的扩展按 type 名原生加载，本仓库不重复维护一份角色定义。
-- **不用 `inheritContext`**：子代理的上下文由 curated context 显式给定，继承父对话会引入噪音且绕过清单机制；也不用 GG 服务独占席位性质的 `registerWorkspaceProvider`（全局唯一席位，不应被工作流占用）。
-- **技能加载兜底**：子代理不继承父上下文，模板可能落后于工具版本；派发路径在 curated context 前注入角色技能加载指令（req:subagents#subagent-skill-loading）。模板负责常规路径，派发侧负责旧模板/自定义模板的兜底。
-- **运输层多扩展兼容（2026-09-30 裁决，req:subagents#subagent-transport-compat）**：pi 生态存在多种互不兼容的 subagent 扩展，运输层不再绑定单一包——`SubagentTransport` 接口 + GG/NB 双完整适配器，探测顺序 GG 服务符号 → NB ping/ready，Lite 与裸装报错引导，不做内建兜底运输。接缝字面量契约（服务符号、RPC 通道名、事件名单复数前缀、终态词表）钉在 req:subagents#subagent-transport-compat。
+- **`context compile` 契约不变**：stdout 恒为单行 JSON（消费方从扩展改成子代理自己，仍不做人读排版）；
+  `--task` 省略时 research 走规范目录树概览（req:injection-chain#spec-layering-and-injection），其余
+  角色报错提示绑定任务。~~走 CLI 直连 daemon RPC~~ → 走 CLI 异步直调进程内实现，预期耗时毫秒级（该路径
+  非逐轮，故不经 stdio 桥，req:architecture#injection-bridge-process-shape）；编译失败或 `context` 为空
+  时子代理先报缺口，不靠猜补上下文。
+- **快照记录时机不变**（编译成功处落盘）：`snapshotId` 由子代理在报告里回指，「子代理实际收到的上下文」
+  仍可反查；扩展不再经工具结果 `details` 透传。
+- **递归闸门（parentSession）**：子会话经宿主 `newSession({parentSession})` 创建（与 `/fork` / `/clone`
+  同一机制），会话头首行含 `parentSession` 字段。扩展初始化时读自己会话的该字段判定：是子会话就不做
+  工作流上下文注入、也不注入派发指引。判定**宁漏关不误关**：读失败按非子会话处理并告警——误关会让主会话
+  失去工作流上下文，漏关的后果（子会话多一段用不上的注入）轻得多。旧环境变量闸门随进程内化失效
+  （子父共享环境），不保留。
+- **失败与超时语义归宿主**：扩展不再把 `details.state !== "completed"` 映射成 `isError`，也不再自管超时与
+  中止（`timeout` 参数随之删除）——成败由宿主工具自己的结果承载；派发指引要求主会话如实转述宿主给出的
+  失败，不得宣称「检查过了」。
+- **research 触发契约**：research 角色满足任一量化触发线即应派发——① 调查预计要读 ≥5 个文件，或需要重建
+  一个大子系统/历史模块的脉络；② 答案在仓库外（依赖行为、外部 API、协议文档）且结论会影响需求；③ 调查的
+  阅读量本身会挤占主会话上下文，即结论写下来之后细节不再需要的那类阅读。三处消费文案的权威依据：workflow
+  模板 `DefaultWorkflowMD()`（req:scope#why-rewrite-not-fork）、brainstorm skill 的 planning flow、扩展注入的
+  `specrune-dispatch` 稳定段——措辞可因载体不同，语义必须一致。research 只描述现状、不做建议；产物是**平铺
+  的报告 `.md`**（每个主题一个 `<slug>.md`）落任务 `research/` 目录，不建子目录、不把引用到的源码复制进任务
+  目录——参考一律用证据卡 `sources[].path`（`file:line`）+ `revision` 经 `git show <rev>:<path>` 重放，报告
+  再经 manifest 引用进入后续阶段。
+- **不做派发参数校验**：参数面归宿主（两家 schema 不同：`task` 对 `prompt`、角色集合不同），扩展不复制一份；
+  角色定义仍由 `.pi/agents/specrune-*.md` frontmatter 声明并收敛为三家交集的扁平标量
+  （req:subagents#host-dispatch-agent-definition）。
+- **不用 `inheritContext`**：子代理的上下文由 curated context 显式给定（现在由子代理自己编译），继承父对话会
+  引入噪音且绕过清单机制；也不用 GG 原先服务独占席位性质的 `registerWorkspaceProvider`（全局唯一席位，
+  不应被工作流占用）。
+- **技能加载兜底**：子代理不继承父上下文，模板可能落后于工具版本；兜底载体在 agent 定义正文（子代理开工先
+  读角色定义并加载角色技能，req:subagents#subagent-skill-loading），派发侧不再注入技能名。
+- **派发指引必须无条件注入**：桥不可用也要注入（req:subagents#host-dispatch-brief）——派发不依赖 SpecRune
+  二进制在场；探不到任何一家工具时明说「就地做」，并禁止声称派发过子代理。
 
 ## 子代理技能加载 {#subagent-skill-loading}
 
@@ -127,7 +155,7 @@ check 子代理回避加载。裁决：implement / check 子代理在行动前�
   （项目 `.agents/skills/`，全局 `~/.agents/skills/`）。两者都不可用 →
   报告 `<name> skill unavailable` 并停止，不得凭记忆继续。
 - 主会话加载的其它技能，如需在子代理侧生效，由主会话在派发 prompt 中点名
-  （Pi 也可用 `specrune_subagent` 的 `skills` 参数显式传递）；子代理加载角色
+  ；子代理加载角色
   技能后继续加载这些点名技能，任一不可用即报告并停止。宿主不暴露「主会话
   已加载技能列表」是已知边界，父代理必须显式交接。
 - `specrune-review` 的 description 不得排除 check 子代理。正文必须有 check
@@ -139,18 +167,18 @@ check 子代理回避加载。裁决：implement / check 子代理在行动前�
   不 commit；上下文缺失先报告。
 - 五平台（Pi / OpenCode / Claude Code / Codex / DSH）同义；文案可因载体不同，
   角色名与技能名必须一致。
-- 派发路径另有兜底：Pi `specrune_subagent`、Codex `SubagentStart`、DSH 角色
-  prompt / system prelude、OpenCode 子代理 system 段在派发或首轮注入同一技能名
-  与不可用停止指令。旧模板或用户自定义模板不会让约束静默消失。Claude Code
-  没有 SubagentStart hook，模板是它的唯一落点。
+- 派发路径另有兜底：Pi 侧落在 agent 定义正文（子代理开工先读 `.pi/agents/specrune-*.md`
+  并按它加载角色技能）、Codex `SubagentStart`、DSH 角色 prompt / system prelude、OpenCode
+  子代理 system 段在派发或首轮注入同一技能名与不可用停止指令。旧模板或用户自定义模板不会
+  让约束静默消失。Claude Code 没有 SubagentStart hook，模板是它的唯一落点。
 
 ### 守护机制 {#subagent-skill-guard}
 
 - `agents_consistency_test.go` 锁五平台 implement / check 模板都含技能名、
   `.agents/skills/` 文件兜底与 `skill unavailable` 停止指令；任一平台漏掉即红。
 - `agents_consistency_test.go` 与 `codex_hook_test.go` 锁派发路径的兜底注入
-  （Pi / OpenCode / DSH 源码、Codex 渲染结果），并锁 `skills` 参数/点名技能
-  的交接文案。
+  （Pi agent 定义正文 / OpenCode / DSH 源码、Codex 渲染结果），并锁点名技能的
+  交接文案。
 - 技能三处副本（embedded / `.agents` / Claude plugin）逐字节一致；
   `specrune-review` description 不含 `main session only`。
 - 现有 `TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource` 继续锁

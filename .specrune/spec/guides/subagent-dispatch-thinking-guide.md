@@ -12,7 +12,8 @@ read as failure while its actual output sat on disk, complete.
 
 ## When to Use This Guide
 
-- [ ] You are about to dispatch a sub-agent (`specrune_subagent`, `subagent`).
+- [ ] You are about to dispatch a sub-agent with whatever tool this session
+      exposes (`acp_delegate`, `subagent`, `Agent`).
 - [ ] A sub-agent run reported `timeout`, `failed`, or "ended without a
       readable outcome".
 - [ ] You are about to **re-run** a sub-agent because the first run "failed".
@@ -90,11 +91,12 @@ provider check in §1.
 ## 3. Give Every Dispatch an Explicit Timeout
 
 The default dispatch timeout is generous. For a bounded review step, set it to
-what the work actually needs so a stalled run costs minutes, not half an hour:
-
-```
-specrune_subagent(agent="specrune-check", timeout=900000, ...)  # 15 min
-```
+what the work actually needs so a stalled run costs minutes, not half an hour.
+The knob belongs to the host tool, not to SpecRune — pass it the way that tool
+takes it (billion-context `acp_delegate`: the `syncTimeoutMinutes` /
+`asyncTimeoutMinutes` config or a per-call value; pi-subagents: its own turn and
+timeout settings). A tool without a timeout knob is a reason to keep runs small,
+not a reason to skip §1.
 
 Pair it with §1: a shorter timeout is safe **because** the artifacts survive it.
 

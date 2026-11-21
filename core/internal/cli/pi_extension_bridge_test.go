@@ -157,98 +157,63 @@ func TestPiExtensionHasNoBudgetConstant(t *testing.T) {
 	}
 }
 
-// TestPiExtensionSubagentTransportContract 钉住子代理运输层的字面量契约
-// （req:subagents#subagent-transport-compat）。
+// TestPiExtensionHasNoSubagentTransport 钉住「Pi 扩展不注册模型工具、不自带子代理
+// 运输层」（req:subagents#subagent-host-dispatch）。
 //
-// 缘起：接缝字面量（GG 的服务符号、事件名，NB 的 RPC 通道名）在扩展里都是
-// 裸字符串，无 import 可依赖，上游改名只会静默失联——服务取不到还有「未安装」
-// 兜底，事件名变了则事件路径死、轮询路径活，半失效更难察觉。集中常量区 +
-// 「每个字面量全源恰一次」是可机械检查的形态：字面量再出现必是有人绕过了常量。
-// 另钉住两个教训：GG 探测结果禁止缓存（2026-09-30 实测：任一子会话关停会
-// unpublish 共享服务且无再发布，接缝可在会话中途消失）；steered 必须在 GG
-// 终态集合里（它不走失败事件，事件丢失退化为纯轮询时漏掉它会悬挂到超时）。
-func TestPiExtensionSubagentTransportContract(t *testing.T) {
+// 缘起：扩展曾自带 GG/NB 双适配器——约九百行裸接缝字面量与轮询编排，代价是与第三方
+// 扩展的实现细节耦合、与宿主的 delegate 工具互斥。裁决改为「派发交给宿主的模型工具」，
+// 这条守卫把删除钉成可机械检查的形态：接缝字面量回来，必是有人又把运输层搬了回来。
+func TestPiExtensionHasNoSubagentTransport(t *testing.T) {
 	src := readPluginFile(t, "pi/src/extension.ts")
-
-	// 接口存在：运输层可插拔是 req:subagents#subagent-transport-compat 的裁决本体，不是内部重构细节。
-	for _, want := range []string{
+	for _, banned := range []string{
+		"registerTool",
+		"specrune_subagent",
+		"@gotgenes/pi-subagents",
+		"pi-subagents-lite",
+		"SUBAGENTS_SERVICE_KEY",
+		"Symbol.for",
+		// 事件前缀整体禁：GG 用 subagents:started/completed/failed，NB 用 subagents:rpc:v1:*，
+		// 只钉其中几个字面量会留出「换个事件名搬回来」的口子。
+		"subagents:",
+		"subagent:async-",
+		"pi install npm:pi-subagents",
 		"interface SubagentTransport",
-		`name: "gotgenes" | "nicobailon"`,
+	} {
+		if strings.Contains(src, banned) {
+			t.Errorf("pi 扩展重新出现子代理运输层痕迹 %q——派发归宿主模型工具（req:subagents#subagent-host-dispatch）", banned)
+		}
+	}
+	// 识别层必须在：宿主装了哪家就点名哪家，一家都没有就明说没有。
+	// 只删不添等于把派发指引一起删掉，主会话会重新变回「自己干」或幻觉出一个工具。
+	for _, want := range []string{
+		`const DELEGATE_TOOL_HINTS = ["acp_delegate", "subagent", "Agent"] as const;`,
+		"function detectDelegateTool(pi: PiApi)",
+		`const DISPATCH_SECTION = "specrune-dispatch";`,
+		"options.sections[DISPATCH_SECTION] = dispatch;",
+		"no sub-agent dispatch tool",
+		// 两套角色语义：acp_delegate 不读 .pi/agents，必须映射到它自己的固定角色
+		// （req:subagents#host-dispatch-detection）；pi-subagents 家族直接吃角色名。
+		`agent: "worker"`,
+		`agent: "reviewer"`,
+		`agent: "researcher"`,
+		"specrune-implement (implementation)",
+		// curated context 由子代理自己编译：三条角色线各自把定义文件与 compile 角色配好，
+		// 配错（implement 读 check 的角色定义）会让子代理用错视角干活。
+		"specrune context compile --role ${role}",
+		`.pi/agents/specrune-implement.md", "implement"`,
+		`.pi/agents/specrune-check.md", "check"`,
+		`.pi/agents/specrune-research.md", "research"`,
+		// 无 sections 的老宿主走整体替换分支；这条分支丢了，派发纪律在这类宿主上整段消失。
+		"systemPrompt:",
 	} {
 		if !strings.Contains(src, want) {
-			t.Errorf("pi 扩展缺少运输层契约要素 %q（req:subagents#subagent-transport-compat）", want)
-		}
-	}
-
-	// 接缝字面量集中在常量区：每个恰好出现一次（定义处），其余引用常量。
-	for _, lit := range []string{
-		"@gotgenes/pi-subagents:service",
-		"subagents:completed",
-		"subagents:failed",
-		"subagents:started",
-		"subagents:rpc:v1:ready",
-		"subagents:rpc:v1:request",
-		"subagents:rpc:v1:reply:",
-		"subagent:async-complete",
-		"subagent:async-started",
-		"pi install npm:@gotgenes/pi-subagents",
-		"pi install npm:pi-subagents",
-		"pi-subagents-lite",
-	} {
-		if n := strings.Count(src, lit); n != 1 {
-			t.Errorf("接缝字面量 %q 出现 %d 次（应为 1：常量区定义一次，其余引用常量，req:subagents#transport-guard）", lit, n)
-		}
-	}
-
-	// steered 在 GG 终态集合里：终态集合七值全收，缺它就是一条悬挂路径（req:subagents#transport-adapter-seam）。
-	// 断言必须钉在集合的初始化式上，不能只查全源裸串——"steered" 同时出现在
-	// 状态类型联合与归一分支里，只查全源会在集合漏掉它时假通过（实测：把
-	// steered 从 GG_TERMINAL_STATES 删掉，裸串断言仍绿）。
-	tsStart := strings.Index(src, "const GG_TERMINAL_STATES")
-	if tsStart < 0 {
-		t.Fatal("pi 扩展缺少 GG 终态集合常量（req:subagents#transport-adapter-seam）")
-	}
-	terminalSet := src[tsStart:]
-	if end := strings.Index(terminalSet, "]"); end >= 0 {
-		terminalSet = terminalSet[:end]
-	}
-	for _, want := range []string{"completed", "steered", "aborted", "stopped", "error"} {
-		if !strings.Contains(terminalSet, `"`+want+`"`) {
-			t.Errorf("GG 终态集合缺 %q——事件丢失退化为纯轮询时会悬挂到超时（req:subagents#transport-adapter-seam）", want)
-		}
-	}
-
-	// 探测顺序 GG → NB（req:subagents#transport-probe-order）：服务符号强信号先于 ping 往返。
-	start := strings.Index(src, "async function resolveTransport")
-	if start < 0 {
-		t.Fatal("pi 扩展缺少 resolveTransport——探测顺序是 req:subagents#transport-probe-order 的字面量契约")
-	}
-	body := src[start:]
-	if end := strings.Index(body, "\n}\n"); end >= 0 {
-		body = body[:end]
-	}
-	gg := strings.Index(body, "getGotgenesService()")
-	nb := strings.Index(body, "detectNicobailon(pi)")
-	if gg < 0 || nb < 0 {
-		t.Error("resolveTransport 缺少 GG/NB 探测调用（req:subagents#transport-probe-order）")
-	} else if gg > nb {
-		t.Error("探测顺序回归：GG 服务符号必须先于 NB ping（req:subagents#transport-probe-order）")
-	}
-
-	// GG 探测结果禁止缓存：服务可在会话中途被任一子会话关停拆除（req:subagents#transport-probe-order）。
-	// NB 的正结果缓存变量叫 nbAvailable；GG 侧出现同型缓存名即回归。
-	// 这条是按变量名拦的（文本守卫的固有上限）：改了名又缓存仍会漏网，
-	// 真正的兜底是上面「resolveTransport 体内现查 getGotgenesService()」——
-	// 把查找搬出派发路径会被那条抓住。
-	for _, banned := range []string{"ggAvailable", "ggCache", "gotgenesAvailable"} {
-		if strings.Contains(src, banned) {
-			t.Errorf("pi 扩展出现 GG 探测缓存 %q——GG 服务可被子会话关停拆除，必须每次派发现查（req:subagents#transport-probe-order）", banned)
+			t.Errorf("pi 扩展缺宿主派发识别要素 %q（req:subagents#host-dispatch-guard）", want)
 		}
 	}
 }
 
 // TestPiAgentDefinitionsIntersectionFrontmatter 钉住 agent 定义的交集约束
-// （req:subagents#transport-agent-definition）：三份定义的 frontmatter 只能用三家交集字段的扁平标量。
+// （req:subagents#host-dispatch-agent-definition）：三份定义的 frontmatter 只能用三家交集字段的扁平标量。
 //
 // GG 的解析器是真 YAML，Lite 是朴素解析器；`|` 块标量之类的 YAML 专有写法
 // 在 Lite 侧会解析失败。定义层不排它（Lite 虽不进本期运输，文件要能被读）。
@@ -279,19 +244,19 @@ func TestPiAgentDefinitionsIntersectionFrontmatter(t *testing.T) {
 			}
 			before, after, ok := strings.Cut(trimmed, ":")
 			if !ok {
-				t.Errorf("%s frontmatter 行不是扁平键值: %q（req:subagents#transport-agent-definition）", name, line)
+				t.Errorf("%s frontmatter 行不是扁平键值: %q（req:subagents#host-dispatch-agent-definition）", name, line)
 				continue
 			}
 			key := strings.TrimSpace(before)
 			value := strings.TrimSpace(after)
 			switch key {
 			case "name", "description", "tools", "model", "thinking", "max_turns":
-				// 三家交集字段（req:subagents#transport-agent-definition）。
+				// 三家交集字段（req:subagents#host-dispatch-agent-definition）。
 			default:
-				t.Errorf("%s frontmatter 字段 %q 不在三家交集内（req:subagents#transport-agent-definition）", name, key)
+				t.Errorf("%s frontmatter 字段 %q 不在三家交集内（req:subagents#host-dispatch-agent-definition）", name, key)
 			}
 			if strings.HasPrefix(value, "|") || strings.HasPrefix(value, ">") {
-				t.Errorf("%s frontmatter 字段 %q 用了块标量——Lite 朴素解析器会解析失败（req:subagents#transport-agent-definition）", name, key)
+				t.Errorf("%s frontmatter 字段 %q 用了块标量——Lite 朴素解析器会解析失败（req:subagents#host-dispatch-agent-definition）", name, key)
 			}
 		}
 	}

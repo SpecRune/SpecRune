@@ -79,7 +79,8 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
   曾只拦 bash 且把变量名写成与权威名不符的名字（CLI 从不读取），
   两条断裂叠加，Windows 上 task start/finish 全部降级——由
   `TestPiExtensionSessionBridge` 钉住。子会话继承它，扩展用
-  「宁漏关不误关」的启发式判定子会话并摘除派发工具。
+  「宁漏关不误关」的启发式判定子会话，是子会话就跳过工作流注入与派发指引
+  （req:subagents#host-dispatch-detection）。
 
 ### 守护机制 {#env-guard-mechanism}
 

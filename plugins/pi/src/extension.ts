@@ -2,14 +2,17 @@
  * SpecRune — Pi Agent 扩展
  *
  * 职责边界（有意做窄）：这个文件不做任何领域逻辑。
- * 会话上下文编译、任务状态推导、注入快照留存，全部在 Go 侧；子代理的运输层
- * 可插拔（SubagentTransport 接口，req:injection-chain#subagent-dispatch / req:subagents#subagent-transport-compat）：GG 与 NB 双适配器，每次派发
- * 现场探测、探测到哪个用哪个。扩展只做四件事：
+ * 会话上下文编译、任务状态推导、注入快照留存，全部在 Go 侧；子代理派发交给宿主
+ * 自己的工具（req:subagents#subagent-host-dispatch）。扩展只做三件事：
  *   1. 解析项目根；
  *   2. 按 Pi 的事件契约转发；
- *   3. 把结果摆到 Pi 能消费的位置；
- *   4. 派发子代理：先异步调 `context compile` 拿编译产物与快照 id，
- *      再交给所选适配器起子会话，经通用等待编排收敛终态。
+ *   3. 把结果摆到 Pi 能消费的位置。
+ *
+ * 本扩展不注册任何模型工具，也不自带子代理运输层。宿主装了子代理扩展（billion-context
+ * 的 acp_delegate、pi-subagents 家族的 subagent 与 Agent）时，派发由模型
+ * 直接调用那个工具完成，本扩展只负责把「该派发什么、交给谁、带什么前置记录」写进
+ * prompt 稳定段。这样 SpecRune 不与任何一家子代理扩展的实现细节耦合，也不会在宿主
+ * 没有派发能力时假装有。
  *
  * 上游的等价扩展在进程内重新实现了一遍上下文编译（YAML 解析、JSONL
  * 读取、路径归一化），与它命令行侧的版本是两套代码，长期必然漂移——同一个字段
@@ -24,28 +27,25 @@
  *    只等 BRIDGE_FALLBACK_MS，超时即降级，绝不把进程留在后台。
  *    稳定段进 pi 的结构化 prompt 段（systemPromptOptions.sections，pi 负责
  *    逐字节稳定与 delta 追补）；易变段与面包屑走 append-only 消息。
- *    只有子代理的 context compile（非逐轮）仍走异步 execFile。
+ *    派发指引进另一个独立段 specrune-dispatch（req:subagents#host-dispatch-brief）。
  *
- * 2. CLI 调用全部异步。
- *    扩展内禁止任何同步 exec：编译走 execFile 异步（毫秒级），等待子代理走事件
- *    订阅 + 轮询，主进程始终可响应。
+ * 2. 扩展内不做任何同步 exec，也没有 `execFile` 调用面。
+ *    逐轮桥是 `spawn` + stdio；`specrune context compile` 由子代理自己跑
+ *    （req:injection-chain#subagent-dispatch），扩展不代劳。
  *
  * 3. 子会话里不激活工作流（递归闸门）。
  *    进程内子会话与父会话共享进程环境，环境变量闸门因此失效。替代判据：
  *    pi-subagents（以及 /fork、/clone）创建的子会话经 newSession({parentSession})
  *    产生，会话头首行含 parentSession 字段——扩展在 session_start 读该字段，
- *    是子会话就摘除 specrune_subagent、不做工作流注入。判定宁漏关不误关：
- *    读失败按主会话处理并告警，误关会让主会话失去派发能力。
+ *    是子会话就不做工作流注入、也不注入派发指引。判定宁漏关不误关：
+ *    读失败按主会话处理并告警，误关会让子会话收到主会话的注入。
  */
 
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 
-const execFileAsync = promisify(execFile);
 // BRIDGE_FALLBACK_MS 是「等不到响应就降级」的兜底，**不是**决定成败的预算。
 //
 // 预算档位表只在 Go 侧（`cli/hookserve.go` 按方法查表，req:architecture#bridge-budget-tiers）：两个宿主
@@ -54,42 +54,20 @@ const execFileAsync = promisify(execFile);
 // 它必须大于桥的最高档（800ms），否则兜底会抢在档位之前掐掉请求，那等于把预算
 // 又搬回 TS 侧。它只负责「桥已经没了 / 卡住了」这两种情况。
 const BRIDGE_FALLBACK_MS = 1_500;
-// 子代理 context compile 不是逐轮调用，给进程启动留更宽裕的余量；
-// 逐轮路径由 BRIDGE_FALLBACK_MS 兜底，这个上限不落在每一轮的关键路径上。
-const CLI_TIMEOUT_MS = 20000;
 const RUNTIME_CONTEXT_TYPE = "specrune-runtime-context";
-const TOOL_NAME = "specrune_subagent";
 
-// 子代理运输层接缝字面量（req:subagents#subagent-transport-compat）
-//
-// 这些裸字符串是各 subagent 扩展的跨扩展接缝，没有 import 可依赖：上游改名只会静默
-// 失联——服务取不到还有「未安装」兜底，事件名变了则事件路径死、轮询路径活，半失效
-// 更难察觉。它们全部集中在这里，每个字面量在本源里恰好出现一次（定义处），其余位置
-// 一律引用常量；守卫测试按此钉住。
+// 宿主自带的子代理工具名（req:subagents#subagent-host-dispatch）：本扩展不再自带运输层，
+// 派发由宿主的模型工具完成，这里只做「本会话有没有派发能力」的识别，并把指引指向实际
+// 存在的那个工具。顺序即优先序——billion-context 的 acp_delegate、pi-subagents 的
+// subagent、pi-subagents 家族的 Agent。识别不到就不假装有（req:subagents#host-dispatch-guard）。
+const DELEGATE_TOOL_HINTS = ["acp_delegate", "subagent", "Agent"] as const;
 
-// GG（@gotgenes/pi-subagents）：Symbol 服务 + 复数前缀生命周期事件。
-const GG_SERVICE_KEY = "@gotgenes/pi-subagents:service";
-const GG_EVENT_COMPLETED = "subagents:completed";
-const GG_EVENT_FAILED = "subagents:failed";
-const GG_EVENT_STARTED = "subagents:started";
-const GG_INSTALL_CMD = "pi install npm:@gotgenes/pi-subagents";
-
-// NB（pi-subagents，nicobailon）：版本化事件 RPC + 单数前缀生命周期事件
-// （与 GG 的复数前缀相向，别混）。
-const NB_RPC_READY = "subagents:rpc:v1:ready";
-const NB_RPC_REQUEST = "subagents:rpc:v1:request";
-const NB_RPC_REPLY_PREFIX = "subagents:rpc:v1:reply:";
-const NB_EVENT_ASYNC_COMPLETE = "subagent:async-complete";
-const NB_EVENT_ASYNC_STARTED = "subagent:async-started";
-const NB_INSTALL_CMD = "pi install npm:pi-subagents";
+// 派发指引进哪个 prompt 段（与 specrune-context 并列，req:injection-chain#subagent-dispatch）。
+const DISPATCH_SECTION = "specrune-dispatch";
 
 // 与 Go 侧 specrune.InjectionSentinel 同值：编译产物不含哨兵，由扩展置于 prompt 之首，
 // 保持「上下文块可被识别去重」的约定（req:injection-chain#injection-pipeline-hard-constraints）。
 const INJECTION_SENTINEL = "<!-- specrune-hook-injected -->";
-
-// SKILL_SENTINEL 标记派发时注入的角色技能指令（req:subagents#subagent-skill-loading）。
-// 与模板里的技能加载段互补：旧模板或用户自定义模板没有加载指令时，这里兜底。
-const SKILL_SENTINEL = "<!-- specrune-skill-instruction -->";
 
 // SPECRUNE_PLUGIN_DEBUG 打开后，注入的关键节点各打一行到 stderr，格式与
 // `plugins/opencode/src/plugin.ts` 逐字对齐。
@@ -516,523 +494,6 @@ class HookBridge {
 
 const bridge = new HookBridge();
 
-// 子代理运输层（req:injection-chain#subagent-dispatch / req:subagents#subagent-transport-compat：可插拔，GG+NB 双适配器）
-
-// GG 的七值状态词表（req:subagents#transport-adapter-seam）。steered 是终态但非错误：事件路径它走完成通道；
-// 事件丢失退化为纯轮询时，终态集合若漏了它，等待会悬挂到 timeout。
-type GotgenesStatus = "queued" | "running" | "completed" | "steered" | "aborted" | "stopped" | "error";
-
-// GG 终态集合（七值全收，缺一个就是一种悬挂路径）；归一映射在适配器内。
-const GG_TERMINAL_STATES = new Set<GotgenesStatus>(["completed", "steered", "aborted", "stopped", "error"]);
-const POLL_INTERVAL_MS = 500;
-
-interface SubagentRecord {
-  id: string;
-  type: string;
-  status: GotgenesStatus;
-  result?: string;
-  error?: string;
-}
-
-// GG 服务接口：本扩展只声明结构化子集，真服务实现更多方法即可。
-interface SubagentsService {
-  spawn(type: string, prompt: string, options?: { description?: string; foreground?: boolean }): string;
-  getRecord(id: string): SubagentRecord | undefined;
-  abort(id: string): boolean;
-}
-
-// 服务经 Symbol.for 发布在 globalThis（GG 的跨扩展公共接缝）。不走动态 import：扩展
-// 落在项目目录里，模块解析看不到 agent 级 npm 树。
-const SUBAGENTS_SERVICE_KEY = Symbol.for(GG_SERVICE_KEY);
-
-// 返回值**禁止缓存**（req:subagents#transport-probe-order）：GG 在任一 in-process 子会话关停时会
-// unpublish 共享服务且无再发布路径，服务可在会话中途消失——每次派发现查。
-function getGotgenesService(): SubagentsService | undefined {
-  return (globalThis as Record<symbol, unknown>)[SUBAGENTS_SERVICE_KEY] as
-    | SubagentsService
-    | undefined;
-}
-
-// 扩展自有四值词表（req:injection-chain#subagent-dispatch / req:subagents#transport-state-normalization）：接口只出口
-// 这四个，各包词表（GG 七值、NB run 工件 outcome 体系）关进各自适配器内部。
-type SubagentState = "completed" | "failed" | "aborted" | "timeout";
-
-// 归一后的终态（不含 timeout——它由通用编排的计时器产生，适配器不感知）。
-interface TransportTerminal {
-  state: "completed" | "failed" | "aborted";
-  result?: string;
-  error?: string;
-}
-
-// 状态查询的一次回读。terminal=false 表示「记录在、但还没到终态」：编排层据此继续等
-// （不能据此收敛），只在超时/中止的抓取里取它的 result 当部分产出。
-interface TransportProbe {
-  terminal: boolean;
-  state?: "completed" | "failed" | "aborted";
-  result?: string;
-  error?: string;
-}
-
-/**
- * 可插拔运输层接缝（req:subagents#subagent-transport-compat）。一个实现 = 一种 subagent 扩展的进程内接缝。
- *
- * 前提（递归闸门，req:subagents#transport-adapter-seam）：实现创建的子会话必须能被 session_start 的
- * parentSession 判据识别（GG 与 NB 的进程内子会话都经 newSession({parentSession})）；
- * 做不到的实现必须自行承担递归风险并在适配器内另设闸门。
- *
- * 完成通知由实现收敛为一次性 onTerminal，不得重复打扰父会话；终态事件订阅
- * 必须先于实际 spawn 完成（同一轮事件循环内同步完成，事件派发不能插进订阅
- * 与 spawn 之间）——这是 GG 现路径的竞态约束，NB 同构遵守。
- */
-interface SubagentTransport {
-  readonly name: "gotgenes" | "nicobailon";
-  /**
-   * 派发并注册终态/进度回调。GG 同步返回 id；NB 经 RPC 往返，返回 Promise
-   * （回信失败或超时则 reject，编排层把它呈现为 failed）。dispose 退订 spawn
-   * 内部注册的全部监听，由编排层在收敛时调用，不让监听器跨派发泄漏。
-   */
-  spawn(
-    agentType: string,
-    prompt: string,
-    opts: {
-      description?: string;
-      onTerminal: (t: TransportTerminal) => void;
-      onStarted?: () => void;
-    },
-  ): { id: string; dispose: () => void } | Promise<{ id: string; dispose: () => void }>;
-  /**
-   * 状态查询兜底：查不到（id 不存在/无回信）返回 null。查得到但未终态时返回
-   * `{terminal: false, result?, error?}`——编排层不据此收敛，只在超时/中止的
-   * 抓取里取部分产出。NB 走 RPC，故为异步。
-   */
-  pollOnce(id: string): Promise<TransportProbe | null>;
-  abort(id: string): boolean;
-}
-
-// GG 适配器（req:subagents#transport-adapter-seam）
-
-function createGotgenesTransport(pi: PiApi, svc: SubagentsService): SubagentTransport {
-  return {
-    name: "gotgenes",
-    spawn(agentType, prompt, opts) {
-      let agentId: string | null = null;
-      const matches = (data: unknown): data is SubagentRecord =>
-        !!data && typeof data === "object" && agentId !== null && (data as { id?: unknown }).id === agentId;
-      const offs: Array<() => void> = [];
-      const subscribe = (channel: string, handler: (data: unknown) => void) => {
-        const off = pi.events?.on?.(channel, handler);
-        if (typeof off === "function") offs.push(off);
-      };
-
-      // 先订阅后 spawn：两者在同一轮事件循环里同步完成，事件派发不可能插进中间。
-      // GG 的完成事件对 steered 一并发出（非错误终态都走它），这里一律按成功收敛。
-      subscribe(GG_EVENT_COMPLETED, (data) => {
-        if (matches(data)) opts.onTerminal({ state: "completed", result: data.result, error: data.error });
-      });
-      subscribe(GG_EVENT_FAILED, (data) => {
-        if (!matches(data)) return;
-        opts.onTerminal({
-          state: data.status === "error" ? "failed" : "aborted",
-          result: data.result,
-          error: data.error,
-        });
-      });
-      subscribe(GG_EVENT_STARTED, (data) => {
-        if (matches(data)) opts.onStarted?.();
-      });
-
-      // foreground: true 绕过并发队列、让 GG 内联渲染进度；服务本身仍立即返回
-      // id，等待逻辑在通用编排这边。
-      const id = svc.spawn(agentType, prompt, { foreground: true, description: opts.description });
-      agentId = id;
-      return {
-        id,
-        dispose: () => {
-          for (const off of offs) {
-            try {
-              off();
-            } catch {
-              // 退订失败不影响结果交付。
-            }
-          }
-        },
-      };
-    },
-    async pollOnce(id) {
-      const rec = svc.getRecord(id);
-      if (!rec) return null;
-      // 记录在但未终态（queued/running）也要回传：超时/中止的抓取要拿它的
-      // result 保住「跑到一半的产出」。编排层看 terminal 决定是否收敛。
-      const terminal = GG_TERMINAL_STATES.has(rec.status);
-      return {
-        terminal,
-        state: terminal
-          ? rec.status === "completed" || rec.status === "steered"
-            ? "completed"
-            : rec.status === "error"
-              ? "failed"
-              : "aborted"
-          : undefined,
-        result: rec.result,
-        error: rec.error,
-      };
-    },
-    abort(id) {
-      return svc.abort(id);
-    },
-  };
-}
-
-// ── NB 适配器（新增，req:subagents#transport-adapter-seam） ──────────────────────────────────────
-
-// NB 没有同步服务对象，事件总线 RPC 是它唯一的程序化调用形态。这些超时只覆盖
-// 一次事件总线往返：ping 探测在派发关键路径上，必须远小于用户可感知；spawn/status
-// 已经在等待编排内部，宽一些不阻塞主进程。
-const NB_PING_TIMEOUT_MS = 2_000;
-const NB_RPC_TIMEOUT_MS = 10_000;
-
-// NB 正探测结果的会话内缓存：宿主介导接缝不会被模块状态拆除（req:subagents#transport-probe-order），ping
-// 往返没必要每次派发都付。负结果不缓存（NB 可能稍后才加载完）。
-let nbAvailable = false;
-// ping 广告的 capabilities.status：NB 明确说它支不支持 status RPC。false 时
-// pollOnce 直接省掉那次必无回应的往返（实测广告形状：{status:true,
-// statusProjection, asyncSpawn, steer, stop, resume, processTerminalProof…}）。
-let nbStatusSupported: boolean | undefined;
-
-interface NbRpcReply {
-  version?: number;
-  requestId?: string;
-  success?: boolean;
-  data?: unknown;
-  error?: { code?: string; message?: string };
-}
-
-function nbRequestId(): string {
-  return `specrune-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-// 单次 RPC 往返：发请求信封，等按 requestId 定址的回信。onReply 在回信处理内
-// **同步**回调：spawn 的 runId 必须在事件循环继续之前就位，否则紧随回信到达的
-// 终态事件会因 id 未填而漏配。
-function nbRpc(
-  pi: PiApi,
-  method: string,
-  params: unknown,
-  timeoutMs: number,
-  onReply?: (reply: NbRpcReply) => void,
-): Promise<NbRpcReply> {
-  return new Promise<NbRpcReply>((resolveRpc, rejectRpc) => {
-    const requestId = nbRequestId();
-    const on = pi.events?.on;
-    const emit = pi.events?.emit;
-    if (typeof on !== "function" || typeof emit !== "function") {
-      rejectRpc(new Error("pi.events bus is unavailable"));
-      return;
-    }
-    let settled = false;
-    const off = on(`${NB_RPC_REPLY_PREFIX}${requestId}`, (data: unknown) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (typeof off === "function") off();
-      const reply = (data || {}) as NbRpcReply;
-      onReply?.(reply);
-      resolveRpc(reply);
-    });
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      if (typeof off === "function") off();
-      rejectRpc(new Error(`pi-subagents RPC ${method} timed out after ${timeoutMs}ms`));
-    }, timeoutMs);
-    emit.call(pi.events, NB_RPC_REQUEST, { version: 1, requestId, method, params });
-  });
-}
-
-// NB 的终态证据与形状全部来自实机探测：终态事件（NB_EVENT_ASYNC_COMPLETE 通道）的载荷
-// 顶层是 `state` 与 `success`，**没有** outcome 字段，故词源含 state。判定不了返回 null
-// 交给下一条路径，只在有确凿终态证据时才收敛。
-const NB_OUTCOME_OK = new Set(["ok", "success", "succeeded", "completed", "complete", "done", "finished"]);
-const NB_OUTCOME_FAILED = new Set(["error", "failed", "failure", "timeout", "timed-out"]);
-const NB_OUTCOME_ABORTED = new Set(["aborted", "abort", "cancelled", "canceled", "stopped", "stop"]);
-
-function nbText(v: unknown): string | undefined {
-  return typeof v === "string" && v.trim() ? v : undefined;
-}
-
-function nbRecord(v: unknown): Record<string, unknown> | null {
-  return v && typeof v === "object" ? (v as Record<string, unknown>) : null;
-}
-
-function nbRecords(v: unknown): Record<string, unknown>[] {
-  return Array.isArray(v) ? v.map(nbRecord).filter((r): r is Record<string, unknown> => r !== null) : [];
-}
-
-// 产出口径：results[].output 最干净（实测顶层 summary 带 "agent:\\n" 前缀）。
-// 多结果按空行拼接；空则退回 output/result/summary。
-function nbOutputs(o: Record<string, unknown>): string | undefined {
-  const parts: string[] = [];
-  for (const r of nbRecords(o["results"])) {
-    const out = nbText(r["output"]) ?? nbText(r["summary"]);
-    if (out) parts.push(out);
-  }
-  if (parts.length > 0) return parts.join("\n\n");
-  return nbText(o["output"]) ?? nbText(o["result"]) ?? nbText(o["summary"]);
-}
-
-function nbErrorText(o: Record<string, unknown>): string | undefined {
-  return (
-    nbText(o["error"]) ??
-    nbText(o["reason"]) ??
-    nbText(nbRecords(o["results"]).find((r) => r["success"] === false)?.["error"]) ??
-    nbText(o["summary"])
-  );
-}
-
-function parseNbTerminal(data: unknown): TransportTerminal | null {
-  const o = nbRecord(data);
-  if (!o) return null;
-  const words =
-    `${String(o["outcome"] ?? "")} ${String(o["status"] ?? "")} ${String(o["state"] ?? "")}`.toLowerCase();
-  // 只信 success:false（run 级失败标志），不信 success:true——它也可能是
-  // 「这次调用成功」而不是「这个 run 成功」，误判成功比多等一轮轮询危险。
-  if (o["success"] === false) {
-    return { state: "failed", error: nbErrorText(o) ?? "subagent run failed" };
-  }
-  if (o["timedOut"] === true) {
-    return {
-      state: "failed",
-      error: nbText(o["error"]) ?? "subagent run hit its time/turn limit",
-    };
-  }
-  const has = (set: Set<string>): boolean => words.split(/[^a-z]+/).some((w) => set.has(w));
-  if (has(NB_OUTCOME_OK)) {
-    return { state: "completed", result: nbOutputs(o), error: nbText(o["error"]) };
-  }
-  if (has(NB_OUTCOME_FAILED)) {
-    return { state: "failed", error: nbErrorText(o) ?? "subagent run failed" };
-  }
-  if (has(NB_OUTCOME_ABORTED)) {
-    return { state: "aborted", error: nbErrorText(o) };
-  }
-  return null;
-}
-
-// status DTO 与终态事件是两种形状（实测）：status 的 data 是
-// {text, details:{results, lifecycleStatus:{processTerminal:{state}}},
-//  asyncSnapshot:{runs:[{id, state}]}}。终态判定顺序：run 快照的 state 词 →
-// details.results[].success/output → 进程退出证明 processTerminal.state
-// （pending|observed|unknown|not-started）。三者都读不出成败词时，只在
-// observed（进程确已退出）时收敛，且按「不误判成功」报 failed 并注明结果不可读——
-// 不无限等，也不谎报成功。
-function parseNbStatus(data: unknown, id: string): TransportProbe {
-  const o = nbRecord(data) ?? {};
-  const details = nbRecord(o["details"]) ?? {};
-  const results = nbRecords(details["results"]);
-  const run = nbRecords(nbRecord(o["asyncSnapshot"])?.["runs"]).find((r) => r["id"] === id);
-  if (run) {
-    const t = parseNbTerminal({ state: run["state"], success: run["success"], results });
-    if (t) return { terminal: true, ...t };
-  }
-  if (results.length > 0) {
-    const failed = results.find((r) => r["success"] === false);
-    if (failed) {
-      return { terminal: true, state: "failed", error: nbErrorText(failed) ?? "subagent run failed" };
-    }
-    return { terminal: true, state: "completed", result: nbOutputs({ results }) };
-  }
-  const ptState = String(nbRecord(nbRecord(details["lifecycleStatus"])?.["processTerminal"])?.["state"] ?? "");
-  if (ptState === "observed") {
-    return {
-      terminal: true,
-      state: "failed",
-      error: "subagent run ended without a readable outcome (NB process terminal observed)",
-    };
-  }
-  return { terminal: false };
-}
-
-// RPC 回信信封是 {version, requestId, method, success, data:{text, details}}——
-// run id 在 data.details.runId（实测；顶层 runId/id 与 asyncId 只作防御性退回项）。
-function nbRunIdFromReply(data: unknown): string | null {
-  const o = nbRecord(data) ?? {};
-  const details = nbRecord(o["details"]) ?? {};
-  for (const v of [details["runId"], details["asyncId"], o["runId"], o["id"]]) {
-    const s = nbText(v);
-    if (s) return s;
-  }
-  return null;
-}
-
-function createNicobailonTransport(pi: PiApi): SubagentTransport {
-  const subscribe = (channel: string, handler: (data: unknown) => void): (() => void) => {
-    const off = pi.events?.on?.(channel, handler);
-    return typeof off === "function" ? off : () => {};
-  };
-  return {
-    name: "nicobailon",
-    spawn(agentType, prompt, opts) {
-      // 先订阅终态/进度事件，后发 spawn 请求：runId 在回信里才知道，闭包先拿
-      // null，事件到达时 runId 已由回信的同步钩子填上——与 GG 的「订阅先于
-      // spawn」竞态约束同构。
-      let runId: string | null = null;
-      let done = false;
-      const offs: Array<() => void> = [];
-      const matches = (data: unknown): boolean => {
-        if (!data || typeof data !== "object" || runId === null) return false;
-        const o = data as Record<string, unknown>;
-        return o["runId"] === runId || o["id"] === runId;
-      };
-      const finishOnce = (t: TransportTerminal): void => {
-        if (done) return;
-        done = true;
-        for (const off of offs) off();
-        opts.onTerminal(t);
-      };
-      offs.push(
-        subscribe(NB_EVENT_ASYNC_COMPLETE, (data) => {
-          if (!matches(data)) return;
-          const t = parseNbTerminal(data);
-          // payload 判定不了终态就不判（不 finishOnce），留给轮询路径收敛。
-          if (t) finishOnce(t);
-        }),
-      );
-      offs.push(
-        subscribe(NB_EVENT_ASYNC_STARTED, (data) => {
-          if (matches(data)) opts.onStarted?.();
-        }),
-      );
-
-      // spawn 仅异步：前台语义由通用编排的等待达成，与现有异步等待模型天然
-      // 吻合，不阻塞主进程。async:true 显式声明我们要的是后台运行 + 自管等待。
-      return nbRpc(
-        pi,
-        "spawn",
-        { agent: agentType, task: prompt, description: opts.description, async: true },
-        NB_RPC_TIMEOUT_MS,
-        (reply) => {
-          runId = nbRunIdFromReply(reply.data);
-        },
-      ).then((reply) => {
-        if (reply.success !== true) {
-          throw new Error(nbText(reply.error?.message) ?? "pi-subagents RPC spawn failed");
-        }
-        if (runId === null) throw new Error("pi-subagents RPC spawn reply carried no run id");
-        return {
-          id: runId,
-          dispose: () => {
-            for (const off of offs) off();
-          },
-        };
-      })
-      .catch((err) => {
-        // 派发失败也要退订：否则每次失败的派发都漏两个事件监听器。成功路径把 dispose
-        // 交给编排层；重复退订无害（幂等）。
-        for (const off of offs) off();
-        throw err;
-      });
-    },
-    async pollOnce(id) {
-      // 终态证据在 details.lifecycleStatus / asyncSnapshot.runs[]，产出在 details.results
-      // （req:subagents#transport-adapter-seam）。ping 广告说没有 status 能力时省掉这次
-      // 必无回应的往返。
-      if (nbStatusSupported === false) return null;
-      try {
-        const reply = await nbRpc(pi, "status", { runId: id }, NB_RPC_TIMEOUT_MS);
-        if (reply.success !== true) return null;
-        return parseNbStatus(reply.data, id);
-      } catch {
-        return null;
-      }
-    },
-    abort(id) {
-      // stop 即发即忘：接口要求同步返回，而回信异步到达，无从对应这次调用。
-      // 请求发出即视为已受理，真正的收敛由终态事件或轮询完成。
-      try {
-        pi.events?.emit?.(NB_RPC_REQUEST, {
-          version: 1,
-          requestId: nbRequestId(),
-          method: "stop",
-          params: { runId: id },
-        });
-        return true;
-      } catch {
-        return false;
-      }
-    },
-  };
-}
-
-// 运输层探测与降级（req:subagents#transport-probe-order，每次派发现场执行）
-
-async function detectNicobailon(pi: PiApi): Promise<boolean> {
-  if (nbAvailable) return true;
-  try {
-    const reply = await nbRpc(pi, "ping", {}, NB_PING_TIMEOUT_MS);
-    // 探测只回答「接缝在不在」；能力广告只取 status 一项（决定要不要做轮询兜底），
-    // 其余能力位（steer/resume/cost…）本版不消费。
-    if (reply.success === true) {
-      nbAvailable = true;
-      const caps = nbRecord(nbRecord(reply.data)?.["capabilities"]);
-      if (caps && typeof caps["status"] === "boolean") nbStatusSupported = caps["status"];
-    }
-  } catch {
-    // 超时或无回信 = 未安装或未就绪；负结果不缓存。
-  }
-  return nbAvailable;
-}
-
-type TransportResolution = { transport: SubagentTransport } | { error: string };
-
-/**
- * 每次派发现场选择运输层（req:subagents#transport-probe-order）。顺序是契约：GG 服务符号 → NB ping/ready。
- * GG 结果不缓存（服务可在会话中途被任一子会话关停拆除）；NB 正结果按会话缓存。
- */
-async function resolveTransport(pi: PiApi): Promise<TransportResolution> {
-  const svc = getGotgenesService();
-  if (svc && typeof svc.spawn === "function") {
-    return { transport: createGotgenesTransport(pi, svc) };
-  }
-  if (await detectNicobailon(pi)) {
-    return { transport: createNicobailonTransport(pi) };
-  }
-  return { error: transportDegradeMessage(pi) };
-}
-
-// 降级文案必须能归因（req:subagents#transport-probe-order 三态）：GG 装了但服务被撤销 ≠ 没装 ≠ Lite。
-// 工具面只用于文案归因，不参与运输层选择——「探测看接缝，不看工具名」。
-function transportDegradeMessage(pi: PiApi): string {
-  const tools = new Set<string>();
-  try {
-    for (const t of pi.getActiveTools?.() || []) tools.add(t);
-  } catch {
-    // 工具面拿不到就按最普通情况处理。
-  }
-  if (tools.has("get_subagent_result") || tools.has("steer_subagent")) {
-    return (
-      "@gotgenes/pi-subagents is installed but its service has been unpublished " +
-      "(known flaw: any finished in-process subagent tears the shared service down).\n" +
-      "  Restart pi to restore it, or switch to the nicobailon package:\n" +
-      `  ${NB_INSTALL_CMD}\n` +
-      '  Then add "npm:pi-subagents" to the packages list in your global pi settings and restart pi.'
-    );
-  }
-  if (tools.has("Agent")) {
-    return (
-      "pi-subagents-lite is detected, but it exposes no programmatic seam (no events, no service); " +
-      "specrune_subagent cannot drive it.\n" +
-      `  Install a supported transport instead: ${GG_INSTALL_CMD} or ${NB_INSTALL_CMD}\n` +
-      "  (add the package to the packages list in your global pi settings and restart pi)."
-    );
-  }
-  return (
-    "No compatible subagent extension is installed or enabled; specrune_subagent cannot dispatch.\n" +
-    `  Install one of: ${GG_INSTALL_CMD}\n` +
-    `                  ${NB_INSTALL_CMD}\n` +
-    "  Then add the package to the packages list in your global pi settings and restart pi."
-  );
-}
-
 interface PiContext {
   cwd?: string;
   sessionId?: string;
@@ -1042,35 +503,12 @@ interface PiContext {
   };
 }
 
-interface PiToolResult {
-  content: Array<{ type: "text"; text: string }>;
-  details?: Record<string, unknown>;
-  isError?: boolean;
-}
-
-interface SubagentInput {
-  agent?: string;
-  prompt?: string;
-  task?: string;
-  timeout?: number;
-  skills?: string[];
-}
-
 interface PiApi {
-  registerTool?: (tool: Record<string, unknown>) => void;
   on?: (
     event: string,
     handler: (event: unknown, ctx?: PiContext) => unknown,
   ) => void;
   getActiveTools?: () => string[];
-  setActiveTools?: (names: string[]) => void;
-  events?: {
-    on?: (
-      channel: string,
-      handler: (data: unknown) => void,
-    ) => void | (() => void);
-    emit?: (channel: string, payload: unknown) => void;
-  };
 }
 
 // ── 项目根解析 ────────────────────────────────────────────────────────
@@ -1194,33 +632,7 @@ function isChildSession(ctx?: PiContext): boolean {
   }
 }
 
-// ── CLI 调用（全部异步） ─────────────────────────────────────────────
-
-async function runCli(args: string[], root: string, timeout: number): Promise<string> {
-  // 与逐轮桥共用同一套定位：npm 全局安装在 Windows 上只有 .cmd shim，
-  // execFile 不能直接执行它；此时经 cmd.exe /d /s /c 拉起（仍是异步，
-  // 不阻塞推理循环——只有子代理编译走这里，不是逐轮路径）。
-  const spec = locateSpecruneBinary();
-  const options = {
-    cwd: root,
-    encoding: "utf8" as const,
-    timeout,
-    // windowsHide：钩子在无控制台可继承的宿主（RPC/GUI 集成）里跑时，
-    // 每次派生 console 程序都会让系统分配一个新控制台——用户看到
-    // 的就是闪黑框。CREATE_NO_WINDOW 等价物让子进程根本不分配控制台。
-    windowsHide: true,
-    maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, SPECRUNE_REPO: root },
-  };
-  const { stdout } = spec.viaCmd
-    ? await execFileAsync(
-        process.env["ComSpec"] || "cmd.exe",
-        ["/d", "/s", "/c", `"${cmdCommandLine(spec, args)}"`],
-        { ...options, windowsVerbatimArguments: true },
-      )
-    : await execFileAsync(spec.command, args, options);
-  return stdout;
-}
+// ── shell 引号（tool_call 注入会话标识用） ─────────────────────────────
 
 function shellQuote(v: string): string {
   return `'${v.replace(/'/g, `'\\''`)}'`;
@@ -1240,73 +652,7 @@ function hasContextExport(cmd: string): boolean {
   return /SPECRUNE_CONTEXT_ID\s*=/.test(cmd);
 }
 
-// ── 子代理定义 ────────────────────────────────────────────────────────
-
-const AGENT_ROLES: Record<string, string> = {
-  "specrune-implement": "implement",
-  implement: "implement",
-  "specrune-check": "check",
-  check: "check",
-  "specrune-research": "research",
-  research: "research",
-};
-
-function normalizeAgent(name: string): string {
-  return name.trim().toLowerCase();
-}
-
-function roleOf(agent: string): string | null {
-  return AGENT_ROLES[agent] || null;
-}
-
-// normalizeSkillNames 只收技能名，不接受路径；去重并封顶，防止把任意文本
-// 拼进派发指令。技能名与 Agent Skills 的 name 字段同字符集。
-function normalizeSkillNames(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  const out: string[] = [];
-  for (const v of raw) {
-    const s = String(v ?? "").trim();
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s) || out.includes(s)) continue;
-    out.push(s);
-  }
-  return out.slice(0, 20);
-}
-
-// roleSkillInstruction 返回派发时兜底注入的角色技能指令
-// （req:injection-chain#subagent-skill-loading）。额外技能来自父代理显式交接，
-// 不能从宿主读取「主会话已加载技能列表」。research 没有角色技能，但仍可带额外技能。
-function roleSkillInstruction(role: string | null, extraSkills: string[] = []): string {
-  const roleSkill =
-    role === "implement" ? "specrune-before-dev" : role === "check" ? "specrune-review" : "";
-  const skills = [roleSkill, ...extraSkills].filter(Boolean);
-  if (skills.length === 0) return "";
-  const list = skills.map((s) => `\`${s}\``).join(", ");
-  return `Before acting, load these skills: ${list}. Also load any other skills named in your dispatch prompt. Use your host's skill tool when it has one; otherwise read \`.agents/skills/<name>/SKILL.md\` (project) or \`~/.agents/skills/<name>/SKILL.md\` (global) for each. If any is unavailable, report \`<name> skill unavailable\` and stop.`;
-}
-
-/** Pi 的全局 agent 目录：项目级未装代理时，全局插件靠它找到定义。 */
-function globalAgentDir(): string {
-  return (process.env.PI_CODING_AGENT_DIR || "").trim() || join(homedir(), ".pi", "agent");
-}
-
-/**
- * 工作流代理的定义位置：项目内 `.pi/agents` 优先，全局安装回退到
- * `~/.pi/agent/agents`（或 `PI_CODING_AGENT_DIR` 覆盖的目录）。
- *
- * 默认安装是全局的：只查项目目录会让 `specrune_subagent` 在干净项目里
- * 直接报「No agent definition found」。
- */
-function hasDefinition(root: string, agent: string): boolean {
-  try {
-    return [join(root, ".pi", "agents"), join(globalAgentDir(), "agents")].some((dir) =>
-      existsSync(join(dir, `${agent}.md`)),
-    );
-  } catch {
-    return false;
-  }
-}
-
-// ── 会话内缓存（有界） ────────────────────────────────────────────────
+// ── 会话内缓存（有界） ──────────────────────────────────────────────────
 
 // 按「会话 + 项目根」做键。一个会话的生命周期里 cwd 可能变化（项目切换、
 // 多项目宿主），只按会话键会让 A 项目的上下文泄进 B 项目。
@@ -1490,166 +836,75 @@ function markAutoUpdateNoticeSeen(root: string, fingerprint: string): void {
   autoUpdateNoticeSeen.set(root, fingerprint);
 }
 
-// ── 子代理派发编排（编译—派发两步模型的第②③步，req:injection-chain#subagent-dispatch） ────────────────
+// ── 宿主派发能力识别 ──────────────────────────────────────────────────
 
-interface WaitOutcome {
-  state: SubagentState;
-  subagentId?: string;
-  result?: string;
-  error?: string;
+/** 本会话可用的子代理派发工具名；没有则 undefined。 */
+function detectDelegateTool(pi: PiApi): string | undefined {
+  let active: unknown[];
+  try {
+    active = pi.getActiveTools?.() || [];
+  } catch {
+    // 取不到活动工具集就当作「没有派发能力」：宁可不派发，也不把一个不存在的工具
+    // 写进 prompt（req:subagents#host-dispatch-guard）。
+    return undefined;
+  }
+  // 宿主也可能给对象列表（`{name, …}`）。只认字符串会把「有工具」读成「没工具」，
+  // 而这条判定的错向代价不对称：漏判让模型以为只能就地做，误判让它调一个不存在的工具。
+  const names = new Set(
+    active.map((t) =>
+      typeof t === "string" ? t : (t as { name?: unknown } | null)?.name,
+    ),
+  );
+  return DELEGATE_TOOL_HINTS.find((name) => names.has(name));
 }
 
 /**
- * 经所选运输层派发一个子代理并等待终态。
+ * 派发指引。
  *
- * 等待编排运输无关（req:subagents#subagent-transport-compat：订阅/轮询/超时/中止四路收敛，settled 一次性）：
- *   1. 终态事件订阅先于 spawn（由 SubagentTransport 契约约束在实现内部完成）；
- *   2. pollOnce 每 500ms 轮询兜底——事件丢失（宿主不发、订阅失败）
- *      也不能让等待悬挂；回读出 terminal=false 只当「还在跑」，不据此收敛
- *      （但超时/中止的抓取会取它的 result 保住部分产出）；
- *   3. timeoutMs > 0 时到点 abort，外层信号中止同样映射为 aborted。
+ * 这段文字原先挂在已删的派发工具的 promptGuidelines 上，工具没了，载体换成 prompt 稳定段
+ * （req:injection-chain#subagent-dispatch 里 research 三条触发线的三处消费文案之一；
+ * 措辞须与 workflow 模板、brainstorm skill 语义一致）。
+ *
+ * 两种宿主面差别很大，不能一句话带过（req:subagents#host-dispatch-detection）：
+ * pi-subagents 家族从 `.pi/agents/<type>.md` 加载角色定义，直接传角色名即可；
+ * billion-context 的 acp_delegate 用的是它自己的固定角色（worker/reviewer/researcher…），
+ * 不读 `.pi/agents`——所以指引里得给出映射表，并让子代理自己先读角色定义。
  */
-async function dispatchSubagent(
-  pi: PiApi,
-  transport: SubagentTransport,
-  agentType: string,
-  prompt: string,
-  description: string,
-  timeoutMs: number,
-  signal: AbortSignal | undefined,
-  onUpdate?: (r: PiToolResult) => void,
-): Promise<WaitOutcome> {
-  let agentId: string | null = null;
-  let dispose: (() => void) | undefined;
-  let settled = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let poll: ReturnType<typeof setInterval> | undefined;
-  let polling = false;
-  const offs: Array<() => void> = [];
-
-  return new Promise<WaitOutcome>((resolveWait) => {
-    const finish = (outcome: WaitOutcome) => {
-      if (settled) return;
-      settled = true;
-      if (timer) clearTimeout(timer);
-      if (poll) clearInterval(poll);
-      for (const off of offs) {
-        try {
-          off();
-        } catch {
-          // 取消订阅失败不影响结果交付。
-        }
-      }
-      try {
-        dispose?.();
-      } catch {
-        // 同上：实现内部的退订失败不影响结果交付。
-      }
-      resolveWait(outcome);
-    };
-
-    // 超时/中止路径的收尾：先 abort，再尽力抓一次状态保留部分产出
-    //（与改造前行为一致：当时直接回传 getRecord 记录，无论是否终态，半截产出
-    // 也要交给模型）。抓取限时 250ms——中止的交付及时性优先于部分产出的
-    // 完整性（NB 的 status 是真 RPC，总线卡住时不能让它拖住中止）。
-    const settleWith = (state: "timeout" | "aborted") => {
-      const id = agentId;
-      if (id === null) {
-        finish({ state });
-        return;
-      }
-      transport.abort(id);
-      const grab = transport.pollOnce(id).then(
-        (t) => ({ result: t?.result, error: t?.error }),
-        () => ({ result: undefined, error: undefined }),
-      );
-      const cap = new Promise<{ result?: string; error?: string }>((done) =>
-        setTimeout(() => done({}), 250),
-      );
-      void Promise.race([grab, cap]).then((partial) =>
-        finish({ state, subagentId: id, result: partial.result, error: partial.error }),
-      );
-    };
-
-    if (timeoutMs > 0) {
-      timer = setTimeout(() => {
-        settleWith("timeout");
-      }, timeoutMs);
-    }
-
-    if (signal) {
-      const abortNow = () => {
-        settleWith("aborted");
-      };
-      if (signal.aborted) {
-        abortNow();
-        return;
-      }
-      signal.addEventListener("abort", abortNow, { once: true });
-      offs.push(() => signal.removeEventListener("abort", abortNow));
-    }
-
-    // 单飞标志：上一轮查询还没回来就跳过本轮，不让未完成的 RPC 堆积。
-    poll = setInterval(() => {
-      if (agentId === null || polling) return;
-      polling = true;
-      transport
-        .pollOnce(agentId)
-        .then((probe) => {
-          // terminal=false 只是「还在跑」，不能据此收敛（否则半个 run 被当终态）。
-          if (!probe?.terminal) return;
-          finish({
-            state: probe.state ?? "failed",
-            subagentId: agentId ?? undefined,
-            result: probe.result,
-            error: probe.error,
-          });
-        })
-        .catch(() => {
-          // 单轮查询失败不致命，下一轮再试。
-        })
-        .finally(() => {
-          polling = false;
-        });
-    }, POLL_INTERVAL_MS);
-
-    // spawn 内部完成「先订阅后派发」；GG 同步返回 id，NB 等一跳 RPC 回信。
-    // spawn 失败（同步抛出、回信 success:false / 超时）呈现为 failed，绝不静默。
-    try {
-      const spawned = transport.spawn(agentType, prompt, {
-        description,
-        onStarted: () => onUpdate?.({ content: [{ type: "text", text: `${agentType} started.` }] }),
-        onTerminal: (t) =>
-          finish({ state: t.state, subagentId: agentId ?? undefined, result: t.result, error: t.error }),
-      });
-      void Promise.resolve(spawned)
-        .then((s) => {
-          if (settled) {
-            // 收敛已先行（超时/中止早于 spawn 回信，NB 的 RPC 往返可达 10s）：
-            // 此刻才拿到的 dispose 必须就地调用，否则实现内部的终态/进度
-            // 监听跨派发泄漏（编排层 finish 里的 dispose 还是 undefined）。
-            try {
-              s.dispose();
-            } catch {
-              // 退订失败无补于事，不影响已交付的结果。
-            }
-            return;
-          }
-          agentId = s.id;
-          dispose = s.dispose;
-        })
-        .catch((err) => {
-          const message = err instanceof Error ? err.message : String(err);
-          finish({ state: "failed", subagentId: agentId ?? undefined, error: message });
-        });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      finish({ state: "failed", subagentId: agentId ?? undefined, error: message });
-    }
-  });
+function dispatchBrief(tool: string | undefined): string {
+  if (!tool) {
+    return [
+      "SpecRune workflow dispatch: this session has no sub-agent dispatch tool.",
+      "Do implementation / review / investigation inline and say so in the report; never claim a sub-agent ran.",
+    ].join("\n");
+  }
+  const trigger =
+    "Dispatch investigation to the research role when the reading spans five or more files, the answers live outside the repository yet affect requirements, or the reading itself would crowd out the main session's context.";
+  const logistics = [
+    "Split an oversized investigation into smaller questions, one research dispatch each; they may run in parallel.",
+    "Before each research dispatch, run `specrune dispatch <slug>` to record the handed-in inputs as a dispatch slip (.dispatch/<slug>.json) — the ledger the report's evidence card answers to. Without a bound task, pass `--task <ref>` instead.",
+    "Name any main-session skill the sub-agent needs in the prompt; the role skill is loaded by its role definition.",
+    "When the dispatch comes back failed or timed out, read whatever artifacts it produced and relay the outcome as it is; an unfinished check is never a pass.",
+  ];
+  if (tool === "acp_delegate") {
+    const readRole = (file: string, role: string) =>
+      `"Read ${file} and follow it as your role definition, then run \`specrune context compile --role ${role} --task <task ref> --json\` and read its context field."`;
+    return [
+      "SpecRune workflow dispatch — this session's dispatch tool is `acp_delegate` (billion-context). It has its own fixed roles and does not read .pi/agents, so map SpecRune roles onto it and make the child read its role definition (project install: `.pi/agents/specrune-*.md`; global install: `~/.pi/agent/agents/specrune-*.md`):",
+      `- implementation → \`agent: "worker"\` + ${readRole(".pi/agents/specrune-implement.md", "implement")}`,
+      `- review → \`agent: "reviewer"\` + ${readRole(".pi/agents/specrune-check.md", "check")}`,
+      `- investigation → \`agent: "researcher"\` + ${readRole(".pi/agents/specrune-research.md", "research")}`,
+      trigger,
+      "Pass the exact task ref; do not paste file contents into the task — the child reads the files itself.",
+      ...logistics,
+    ].join("\n");
+  }
+  return [
+    `SpecRune workflow dispatch — this session's dispatch tool is \`${tool}\`. Pass the SpecRune agent name as the agent/type so the host loads its definition: specrune-implement (implementation), specrune-check (review), specrune-research (investigation).`,
+    "The definition tells the child to compile its own curated context, so pass the exact task ref and do not paste file contents.",
+    trigger,
+    ...logistics,
+  ].join("\n");
 }
-
-// ── 扩展主体 ──────────────────────────────────────────────────────────
 
 export default function specruneExtension(pi: PiApi): void {
   // 项目级禁用：没有 .specrune/ 或根目录存在 .specrune-disabled 时完全不注册
@@ -1657,35 +912,21 @@ export default function specruneExtension(pi: PiApi): void {
   // 会话内的 hook 仍会按自己的 cwd 复查，覆盖会话中途新增标记的情况。
   if (projectDisabled(resolveRoot())) return;
 
-  // 递归闸门的运行时标记：工厂注册发生在拿到会话身份之前（Pi 的扩展
-  // API 在工厂阶段不给 ctx），所以工具先注册、session_start 判定后撤销。
-  // 缺省 false＝闸门开：session_start 不触发（极少数宿主）时按主会话
-  // 处理，宁可漏关不误关。
+  // 递归闸门的运行时标记。会话身份要等到 session_start 才拿得到（Pi 的扩展
+  // API 在工厂阶段不给 ctx），所以先置缺省值、判定后再用。缺省 false＝闸门开：
+  // session_start 不触发（极少数宿主）时按主会话处理，宁可漏关不误关。
   let childSession = false;
-
-  // NB 就绪广播的早到监听（req:subagents#transport-probe-order）：扩展加载顺序不定（NB 可能在本项目扩展之后
-  // 才加载），就绪广播一旦出现就记下，首次派发可省一次 ping 往返。只加速探测，
-  // 不替代探测——接缝在不在仍以派发时的 ping/缓存为准。
-  pi.events?.on?.(NB_RPC_READY, () => {
-    nbAvailable = true;
-  });
 
   pi.on?.("session_start", (_event, ctx) => {
     childSession = isChildSession(ctx);
-    if (childSession) {
-      // 从活动工具集摘除派发工具：这是能感知会话身份的最早时机。
-      try {
-        const active = pi.getActiveTools?.() || [];
-        pi.setActiveTools?.(active.filter((n) => n !== TOOL_NAME));
-      } catch (err) {
-        console.warn("[specrune] 子会话中摘除 specrune_subagent 失败:", err);
-      }
-      return undefined;
-    }
+    if (childSession) return undefined;
     const root = resolveRoot(ctx);
     if (projectDisabled(root)) return undefined;
+    const delegateTool = detectDelegateTool(pi);
     ctx?.ui?.notify?.(
-      "SpecRune project context is available. Use specrune_subagent to dispatch implement / check / research agents.",
+      delegateTool
+        ? `SpecRune project context is available. Dispatch implement / check / research work with ${delegateTool}.`
+        : "SpecRune project context is available. No sub-agent dispatch tool in this session: run implement / check / research work inline and say so in the report.",
       "info",
     );
     return undefined;
@@ -1696,9 +937,6 @@ export default function specruneExtension(pi: PiApi): void {
     lastTurn.clear();
     autoUpdateNoticeSeen.clear();
     childSession = false;
-    // NB 探测缓存按会话生效：新会话重新 ping，不把上一会话的结论带过去。
-    nbAvailable = false;
-    nbStatusSupported = undefined;
   });
 
   /**
@@ -1777,7 +1015,8 @@ export default function specruneExtension(pi: PiApi): void {
       debug("跳过易变段：桥不可用（保留上一轮的块，不阻塞本轮）");
     }
 
-    if (!stable) return message ? { message } : undefined;
+    // ③ 派发指引：点名本会话实际可用的工具，或明说没有（不假装有）。
+    const dispatch = dispatchBrief(detectDelegateTool(pi));
 
     const options = (
       event as
@@ -1785,17 +1024,21 @@ export default function specruneExtension(pi: PiApi): void {
         | undefined
     )?.systemPromptOptions;
     if (options?.sections) {
-      options.sections["specrune-context"] = `${INJECTION_SENTINEL}\n${stable}`;
+      if (stable) options.sections["specrune-context"] = `${INJECTION_SENTINEL}\n${stable}`;
+      options.sections[DISPATCH_SECTION] = dispatch;
       return message ? { message } : undefined;
     }
 
     // 老宿主没有 systemPromptOptions：退化为整体替换该 run 的 prompt。
+    // 拿不到当前 prompt 就不能返回 systemPrompt——那是「整体替换」，会把宿主自己的
+    // system prompt 清成只剩这两段。宁可只投消息，也不能删掉宿主的指令。
     const current = String(
       (event as { systemPrompt?: string } | undefined)?.systemPrompt || "",
     );
+    if (!current) return message ? { message } : undefined;
     return {
       message,
-      systemPrompt: [current, `${INJECTION_SENTINEL}\n${stable}`]
+      systemPrompt: [current, stable && `${INJECTION_SENTINEL}\n${stable}`, dispatch]
         .filter(Boolean)
         .join("\n\n"),
     };
@@ -1829,214 +1072,4 @@ export default function specruneExtension(pi: PiApi): void {
     return undefined;
   });
 
-  /**
-   * 把子代理的失败如实标出去。
-   *
-   * 不这么做的话，子代理报错但工具结果看起来是成功的，模型会基于
-   * 「我检查过了，没问题」继续往下走——这比直接报错危险得多。
-   * state 取值：completed / failed / aborted / timeout。
-   */
-  pi.on?.("tool_result", (event) => {
-    const ev = event as
-      | { toolName?: string; details?: unknown }
-      | undefined;
-    if (!ev || ev.toolName !== TOOL_NAME) return undefined;
-    const details = ev.details as Record<string, unknown> | undefined;
-    if (!details || details.kind !== "specrune-subagent") return undefined;
-    const state = String(details.state || "");
-    if (state === "failed" || state === "aborted" || state === "timeout") {
-      return { isError: true };
-    }
-    return undefined;
-  });
-
-  pi.registerTool?.({
-    name: TOOL_NAME,
-    label: "SpecRune Subagent",
-    description:
-      "Dispatch a SpecRune workflow sub-agent (implement / check / research) with the active task's curated context. Blocks until the sub-agent finishes and returns its report.",
-    promptGuidelines: [
-      "Use specrune_subagent for SpecRune workflow work: implementation goes to specrune-implement, review goes to specrune-check, and investigation goes to specrune-research when the reading spans five or more files, the answers live outside the repository yet affect requirements, or the reading itself would crowd out the main session's context.",
-      "Split an oversized investigation into smaller questions, one specrune-research dispatch each; they may run in parallel.",
-      "Before each specrune-research dispatch, run specrune dispatch <slug> to record the handed-in inputs as a dispatch slip (.dispatch/<slug>.json) — the ledger the report's evidence card answers to.",
-      "The sub-agent already receives the task's curated spec and research context; do not paste file contents into the prompt.",
-      "Pass skills for any main-session skill the sub-agent needs; the role skill is injected automatically.",
-    ],
-    parameters: {
-      type: "object",
-      properties: {
-        agent: {
-          type: "string",
-          description:
-            "Agent name: specrune-implement, specrune-check, or specrune-research.",
-        },
-        prompt: {
-          type: "string",
-          description: "Task prompt for the sub-agent.",
-        },
-        task: {
-          type: "string",
-          description:
-            "Optional task reference. Defaults to the session's active task.",
-        },
-        timeout: {
-          type: "number",
-          description:
-            "Optional timeout in milliseconds. On expiry the sub-agent is aborted and the result is marked as a timeout.",
-        },
-        skills: {
-          type: "array",
-          items: { type: "string" },
-          description:
-            "Optional skill names the sub-agent should load in addition to its role skill (for example, a skill the main session loaded).",
-        },
-      },
-      required: ["agent", "prompt"],
-    },
-    execute: async (
-      _id: string,
-      input: SubagentInput | undefined,
-      signal?: AbortSignal,
-      onUpdate?: (r: PiToolResult) => void,
-      ctx?: PiContext,
-    ): Promise<PiToolResult> => {
-      const root = resolveRoot(ctx);
-      const requested = normalizeAgent(String(input?.agent || ""));
-      const agent = roleOf(requested) ? requested : `specrune-${requested}`;
-      const role = roleOf(agent);
-
-      if (!role) {
-        return textResult(
-          `Unknown agent: ${requested || "(empty)"}.\n` +
-            "Available: specrune-implement, specrune-check, specrune-research.",
-        );
-      }
-      if (!hasDefinition(root, agent)) {
-        return textResult(
-          `No agent definition found for ${agent}.\n` +
-            `Expected: ${join(root, ".pi", "agents", `${agent}.md`)}\n` +
-            `      or: ${join(globalAgentDir(), "agents", `${agent}.md`)}\n` +
-            "Run `npm i -g specrune-pi && specrune-pi install` to restore the standard agents.",
-        );
-      }
-
-      const prompt = String(input?.prompt || "").trim();
-      if (!prompt) {
-        throw new Error("specrune_subagent requires a non-empty prompt");
-      }
-
-      // 运输层选择（req:subagents#transport-probe-order）：GG 服务符号 → NB ping/ready，现场探测，GG 结果
-      // 不跨派发缓存。探测不到时按成因归因报可操作错误，绝不静默失败。
-      const resolution = await resolveTransport(pi);
-      if ("error" in resolution) {
-        return {
-          content: [{ type: "text", text: resolution.error }],
-          details: { kind: "specrune-subagent", state: "failed", agent },
-          isError: true,
-        };
-      }
-
-      // ① 编译：异步 execFile，毫秒级。失败即中止，不产生半截派发。
-      const args = [
-        "context",
-        "compile",
-        "--role",
-        role,
-        "--json",
-        "--context-key",
-        getKey(undefined, ctx),
-      ];
-      const task = String(input?.task || "").trim();
-      if (task) args.push("--task", task);
-
-      onUpdate?.({
-        content: [{ type: "text", text: `Compiling context for ${agent}…` }],
-      });
-
-      let compiled: { role?: string; task?: string; context?: string; snapshotId?: string };
-      try {
-        compiled = JSON.parse(await runCli(args, root, CLI_TIMEOUT_MS)) as typeof compiled;
-      } catch (e) {
-        const message = e instanceof Error ? e.message : String(e);
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Failed to compile context for ${agent}: ${message}`,
-            },
-          ],
-          details: { kind: "specrune-subagent", state: "failed", agent },
-          isError: true,
-        };
-      }
-      const context = String(compiled.context || "");
-      if (!context.trim()) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Context compilation for ${agent} returned an empty block; dispatch aborted.`,
-            },
-          ],
-          details: { kind: "specrune-subagent", state: "failed", agent },
-          isError: true,
-        };
-      }
-
-      // ② 派发：curated context + 用户 prompt，经所选运输层的子会话。
-      const description = `${agent}: ${prompt.slice(0, 80)}`;
-      onUpdate?.({
-        content: [{ type: "text", text: `Dispatching ${agent}…` }],
-      });
-      const timeoutMs = Number(input?.timeout || 0);
-      const skillInstruction = roleSkillInstruction(role, normalizeSkillNames(input?.skills));
-      const dispatchPrompt = skillInstruction
-        ? `${SKILL_SENTINEL}\n${skillInstruction}\n\n${INJECTION_SENTINEL}\n${context}\n\n---\n\n${prompt}`
-        : `${INJECTION_SENTINEL}\n${context}\n\n---\n\n${prompt}`;
-      const outcome = await dispatchSubagent(
-        pi,
-        resolution.transport,
-        agent,
-        dispatchPrompt,
-        description,
-        timeoutMs,
-        signal,
-        onUpdate,
-      );
-
-      const details: Record<string, unknown> = {
-        kind: "specrune-subagent",
-        state: outcome.state,
-        agent,
-        subagentId: outcome.subagentId,
-        snapshotId: compiled.snapshotId,
-        task: String(compiled.task || task || ""),
-      };
-
-      if (outcome.state === "completed") {
-        const output = String(outcome.result || "").trim();
-        return {
-          content: [{ type: "text", text: output || `${agent} completed.` }],
-          details,
-        };
-      }
-
-      const reason = String(outcome.error || "").trim();
-      let text: string;
-      if (outcome.state === "timeout") {
-        text = `${agent} timed out after ${Math.floor(timeoutMs)}ms and was aborted.`;
-      } else if (outcome.state === "aborted") {
-        text = `${agent} was aborted.`;
-      } else {
-        text = `${agent} failed${reason ? `: ${reason}` : "."}`;
-      }
-      const partial = String(outcome.result || "").trim();
-      if (partial) text += `\n\nPartial output:\n${partial}`;
-      return { content: [{ type: "text", text }], details, isError: true };
-    },
-  });
-}
-
-function textResult(text: string): PiToolResult {
-  return { content: [{ type: "text", text }] };
 }

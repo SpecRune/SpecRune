@@ -270,7 +270,7 @@ func TestReviewSkillSupportsCheckSubagent(t *testing.T) {
 		"Do not create, start, finish, or archive tasks; do not commit.",
 		"For design or judgment calls, report the evidence and stop.",
 		"## Dispatch note",
-		"pass `skills` to `specrune_subagent`",
+		"name the ones the sub-agent needs in the dispatch prompt",
 		"## Review rounds and the ledger",
 		"review.md",
 		"fresh check",
@@ -404,23 +404,17 @@ func TestSkillCopiesMatchClaudePlugin(t *testing.T) {
 }
 
 // TestSubagentDispatchInjectsRoleSkill 锁派发路径的兜底注入：即使安装模板
-// 落后或被用户改过，Pi/OpenCode/DSH 的派发侧仍带角色技能名与不可用兜底。
+// 落后或被用户改过，OpenCode/DSH 的派发侧仍带角色技能名与不可用兜底。
 // 断言必须落在调用点——只查指令文案是否存在的话，删掉整行注入仍然全绿
 // （req:backend/testing-guidelines#assertion-choice）。
-// Codex 的对应行为由 TestCodexSubagentContextCarriesRoleSkill 覆盖。
+// Codex 的对应行为由 TestCodexSubagentContextCarriesRoleSkill 覆盖；Pi 已无自带派发
+// 路径（req:subagents#subagent-host-dispatch），兜底载体移到 agent 定义，由
+// TestPiAgentDefinitions... 与技能正文断言覆盖。
 func TestSubagentDispatchInjectsRoleSkill(t *testing.T) {
 	for _, tc := range []struct {
 		path     string
 		callSite []string
 	}{
-		{
-			path: "pi/src/extension.ts",
-			callSite: []string{
-				"const skillInstruction = roleSkillInstruction(role, normalizeSkillNames(input?.skills));",
-				"`${SKILL_SENTINEL}\\n${skillInstruction}",
-				"dispatchPrompt,\n        description,",
-			},
-		},
 		{
 			path: "opencode/src/plugin.ts",
 			callSite: []string{
@@ -445,24 +439,6 @@ func TestSubagentDispatchInjectsRoleSkill(t *testing.T) {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s 缺技能兜底的调用点 %q——指令文案在、注入没接上", tc.path, want)
 			}
-		}
-	}
-}
-
-// TestPiSubagentAcceptsExtraSkills 锁 Pi 派发工具把主会话技能显式交接给子代理
-// （req:injection-chain#subagent-skill-loading）：参数声明、名字校验与进 prompt
-// 的调用点三层都要在，缺任何一层都只是「文档里写了」。
-func TestPiSubagentAcceptsExtraSkills(t *testing.T) {
-	body := readPluginFile(t, "pi/src/extension.ts")
-	for _, want := range []string{
-		"skills?: string[]",
-		"/^[A-Za-z0-9][A-Za-z0-9._-]*$/",
-		"Optional skill names the sub-agent should load",
-		"named in your dispatch prompt",
-		"Pass skills for any main-session skill",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("Pi specrune_subagent 缺额外技能交接 %q", want)
 		}
 	}
 }

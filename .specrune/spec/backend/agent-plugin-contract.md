@@ -5,7 +5,7 @@
 > 不覆盖：各命令内部实现（见
 > [cli-command-surface.md](./cli-command-surface.md)、
 > [injection-chain-impl.md](./injection-chain-impl.md)）；插件如何安装
-> （见 req:subagents#subagent-transport-compat、[npm-distribution.md](./npm-distribution.md)）。
+> （见 req:subagents#host-dispatch-agent-definition、[npm-distribution.md](./npm-distribution.md)）。
 
 ---
 
