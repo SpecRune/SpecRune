@@ -33,25 +33,12 @@ func allTemplates(t *testing.T) []WorkflowTemplate {
 	return tpls
 }
 
-// commandAsset 读一条命令模板。
-//
-// 读真实文件而不是编译期副本：要守护的恰恰是**文件内容本身**（它会被装到
-// 用户的宿主目录里）。平台适配迁到 plugins/ 后，权威副本在
-// `plugins/opencode/commands/` 与 `plugins/pi/prompts/`（两份逐字节相同）。
-func commandAsset(t *testing.T, name string) string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "plugins", "opencode", "commands", name+".md"))
-	if err != nil {
-		t.Fatalf("读命令模板 %s 失败: %v", name, err)
-	}
-	return string(raw)
-}
-
 // skillAsset 读一个技能的 SKILL.md。
 //
-// 同样读真实文件（理由见 commandAsset），但走 skills 目录。与 commandAsset
-// 分开是因为语义不同：命令侧的正文在 10-20 之后不再持有路由表，读错了地方
-// 断言会静默空转。
+// 读真实文件而不是编译期副本：要守护的恰恰是**文件内容本身**，它会被装到
+// 用户的宿主目录里。流程、闸门与提交边界的唯一正文都在技能，命令侧只做薄
+// 指针（10-20 去重、11-21 三平台统一），所以本文件的断言一律读技能，读命令
+// 会静默空转。
 func skillAsset(t *testing.T, name string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("assets", "skills", name, "SKILL.md"))
@@ -356,24 +343,16 @@ func stepIDExists(content, id string) bool {
 // 样本集是**按表面类别**枚举的受管文本（见 recapSurfaces）：14b02ad 只改了
 // 文本没扩样本集，于是同一类漏法在技能、spec、生成物里各漏一处且全绿，
 // 这正是本测试从「三份 finish-work」扩到全表面的原因。
+//
+// 收尾顺序的正文在 `specrune-finish-work` 技能里；命令已收成薄指针，
+// 不再持有步骤（11-21），所以必读样本换成技能，安装副本仍只做可选样本。
 func TestFinishWorkRecordsBeforeArchive(t *testing.T) {
-	copies := map[string]string{"模板": commandAsset(t, "finish-work")}
-	for rel, label := range map[string]string{
-		filepath.Join("..", "..", "..", ".pi", "prompts", "specrune-finish-work.md"):           ".pi 安装副本",
-		filepath.Join("..", "..", "..", ".opencode", "commands", "specrune", "finish-work.md"): ".opencode 安装副本",
-	} {
-		raw, err := os.ReadFile(rel)
-		if err != nil {
-			t.Fatalf("读 %s 失败: %v", label, err)
-		}
-		copies[label] = string(raw)
-	}
-
-	for label, body := range copies {
-		t.Run(label, func(t *testing.T) {
-			assertRecordsBeforeArchive(t, body)
-		})
-	}
+	t.Run("技能", func(t *testing.T) {
+		assertRecordsBeforeArchive(t, skillAsset(t, "specrune-finish-work"))
+	})
+	t.Run(".agents 安装副本", func(t *testing.T) {
+		assertRecordsBeforeArchive(t, optionalSample(t, ".agents", "skills", "specrune-finish-work", "SKILL.md"))
+	})
 }
 
 // assertRecordsBeforeArchive 是顺序不变量本身：record 下标必须小于 archive。
@@ -553,10 +532,10 @@ func TestRecapOrderAcrossSurfaces(t *testing.T) {
 //
 // 没有它，读者会照直觉把 archive 挪回前面（那确实是更常见的收尾顺序）。
 func TestFinishWorkExplainsRecordBeforeArchive(t *testing.T) {
-	body := commandAsset(t, "finish-work")
+	body := skillAsset(t, "specrune-finish-work")
 	for _, must := range []string{"Record before archiving", "session pointers"} {
 		if !hasNorm(body, must) {
-			t.Errorf("finish-work.md 缺顺序理由 %q：\n%s", must, body)
+			t.Errorf("specrune-finish-work 技能缺顺序理由 %q：\n%s", must, body)
 		}
 	}
 }
@@ -568,13 +547,15 @@ func TestFinishWorkExplainsRecordBeforeArchive(t *testing.T) {
 // 因此断言收窄到绑定式，不写成「全文不含 N.N」。
 func TestSharedCommandsDoNotHardcodeStepNumbers(t *testing.T) {
 	bindingRe := regexp.MustCompile(`→\s*step \*\*\d+\.\d+\*\*`)
-	for _, name := range []string{"next", "start", "finish-work"} {
-		t.Run(name, func(t *testing.T) {
-			body := commandAsset(t, name)
+	// 共享入口的正文现在只在技能里：start / next 归 `specrune-next`，
+	// finish-work 归 `specrune-finish-work`。命令是薄指针，读命令会静默空转。
+	for _, skill := range []string{"specrune-next", "specrune-finish-work"} {
+		t.Run(skill, func(t *testing.T) {
+			body := skillAsset(t, skill)
 			if m := bindingRe.FindString(body); m != "" {
-				t.Errorf("%s.md 含硬编码 step 绑定 %q：共享命令对每个模板都成立，"+
+				t.Errorf("%s 含硬编码 step 绑定 %q：共享入口对每个模板都成立，"+
 					"编号由各模板自己的面包屑提供。编号会指向别的模板的步骤，且静默生效"+
-					"（`--step` 对不存在的编号返回空串、退出码 0）。", name, m)
+					"（`--step` 对不存在的编号返回空串、退出码 0）。", skill, m)
 			}
 		})
 	}
@@ -602,13 +583,12 @@ func TestNextExplainsWhyNumbersAreAbsent(t *testing.T) {
 // workflow.md 后仍会被旧规则路由。固定步骤绑定是另一个同样危险的形态：不存在的
 // step 会被 CLI 静默接受。
 func TestSharedEntriesAreWorkflowOnly(t *testing.T) {
-	for _, name := range []string{"start", "next"} {
-		t.Run(name, func(t *testing.T) {
-			body := commandAsset(t, name)
-			assertGenericEntry(t, name, body)
-		})
-	}
-	assertGenericEntry(t, "specrune-next skill", skillAsset(t, "specrune-next"))
+	t.Run("specrune-next skill", func(t *testing.T) {
+		assertGenericEntry(t, "specrune-next skill", skillAsset(t, "specrune-next"))
+	})
+	t.Run(".agents 安装副本", func(t *testing.T) {
+		assertGenericEntry(t, ".agents 安装副本", optionalSample(t, ".agents", "skills", "specrune-next", "SKILL.md"))
+	})
 }
 
 func assertGenericEntry(t *testing.T, name, body string) {
@@ -700,9 +680,9 @@ var citedSeqRe = regexp.MustCompile(`\b[123]\.\d(?:/[123]\.\d)+\b`)
 
 // TestSharedCommandsCiteOnlyRealStepNumbering：说明段引用的编号必须是真的。
 //
-// 为什么单独一条：`TestContinueExplainsWhyNumbersAreAbsent` 只断言「提到了 tdd 与
+// 为什么单独一条：`TestNextExplainsWhyNumbersAreAbsent` 只断言「提到了 tdd 与
 // native」，于是**编号本身写错了也照样绿**。而 R2 恰好把 native 从 `3.2–3.5` 重编
-// 为 `3.1–3.4`——两份命令的说明段当时仍写着旧编号（`3.2/3.3/3.4/3.5`），并因此
+// 为 `3.1–3.4`——当时的命令说明段仍写着旧编号（`3.2/3.3/3.4/3.5`），并因此
 // 把「路由表里的编号」论证成了一组**不存在的编号**。
 //
 // 这正是本任务自己修的那类缺陷，只是搬到了说明文字里：说明段举例是为了让读者
@@ -720,32 +700,33 @@ func TestSharedCommandsCiteOnlyRealStepNumbering(t *testing.T) {
 		real[strings.Join(parts, "/")] = true
 	}
 
-	for _, name := range []string{"next", "start"} {
-		t.Run(name, func(t *testing.T) {
-			body := commandAsset(t, name)
-			for _, cited := range citedSeqRe.FindAllString(body, -1) {
-				if !real[cited] {
-					t.Errorf("%s.md 引用了不存在的编号序列 %q。\n"+
-						"各模板真实的 Phase 3 序列：%v。\n"+
-						"说明段举例是为了论证「编号因模板而异」，举例本身写错就成了误导——"+
-						"R2 改号后说明段没跟上，正是本任务自己修的那类缺陷。",
-						name, cited, real)
-				}
+	// 说明段只在 `specrune-next` 技能里（命令是薄指针，读命令会静默空转）。
+	t.Run("specrune-next", func(t *testing.T) {
+		body := skillAsset(t, "specrune-next")
+		for _, cited := range citedSeqRe.FindAllString(body, -1) {
+			if !real[cited] {
+				t.Errorf("specrune-next 引用了不存在的编号序列 %q。\n"+
+					"各模板真实的 Phase 3 序列：%v。\n"+
+					"说明段举例是为了论证「编号因模板而异」，举例本身写错就成了误导——"+
+					"R2 改号后说明段没跟上，正是本任务自己修的那类缺陷。",
+					cited, real)
 			}
-		})
-	}
+		}
+	})
 }
 
-// TestStartHasNoDeadReferences：req:consistency#workflow-surface-contract R4。
+// TestNextSkillHasNoDeadReferences：req:consistency#workflow-surface-contract R4。
 //
 // `:93` 原本指向 workflow.md 里不存在的 anti-rationalization 小节，而它是整张
 // skill 路由表的**页脚**——一处死链污染 5/5 skill 的可信度。`:34` 原本声称
 // `--mode phase` 给「step list」，而 PhaseIndex 输出段内 `####` 数为 0。
-func TestStartHasNoDeadReferences(t *testing.T) {
-	body := commandAsset(t, "start")
+func TestNextSkillHasNoDeadReferences(t *testing.T) {
+	// 路由正文的唯一权威是 `specrune-next` 技能：命令收成薄指针后，死链只可能
+	// 出现在这里。`start` 与 `next` 共用它，所以这条同时覆盖两个入口。
+	body := skillAsset(t, "specrune-next")
 	for _, banned := range []string{"anti-rationalization", "step list"} {
 		if strings.Contains(strings.ToLower(body), banned) {
-			t.Errorf("start.md 仍含 %q（死链 / 半死引用）：\n%s", banned, body)
+			t.Errorf("specrune-next 仍含 %q（死链 / 半死引用）：\n%s", banned, body)
 		}
 	}
 }
