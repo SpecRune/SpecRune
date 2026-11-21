@@ -79,7 +79,12 @@ specrune-opencode install --developer "你的名字"
 |---|---|---|
 | `plugins/specrune.ts` | `~/.config/opencode/plugins/` | 逐轮注入与 shell 票据桥 |
 | `agents/specrune-*.md` | `~/.config/opencode/agents/` | implement / check / research 子代理 |
-| `commands/specrune/*.md` | `~/.config/opencode/commands/specrune/` | `/specrune/start` 等命令 |
+| `commands/specrune/*.md` | `~/.config/opencode/commands/specrune/` | `/specrune/start` 等命令；薄指针，正文在技能里 |
+
+`commands/specrune/*.md` 是薄指针：只点名 `specrune-next` / `specrune-finish-work` 技能与它的落位
+（`.agents/skills/<name>/SKILL.md`），技能缺失时给出 `specrune skills install --adapter opencode`。
+流程、闸门与提交边界只在技能里，命令不再各存一份正文。`/specrune/start` 与 `/specrune/next` 是同一入口，
+前者是兼容别名。
 
 状态写在 `<配置根>/specrune-install.json`（项目级为
 `.specrune/.state/plugins/opencode.json`），记录 `{ protocol, version, cli, cliPath, files }`。

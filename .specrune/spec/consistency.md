@@ -328,11 +328,9 @@ tdd 模板是第三份内容，但它是**另一个模板**而非同一模板的
 req:consistency#breadcrumb-routing 标准），它能在测试阶段暴露不一致，不能在提交前拦截。真正的根治需要
 把块内容抽成共享数据源，那是独立的重构。
 
-**`continue.md` 改成按职责描述后，模型仍需自己找到编号。** 正常情况下同状态
-的面包屑就带着编号；但若 breadcrumb 与 continue 同时出现且状态不同步
-（例如模型刚 `task finish`、面包屑已是 `completed`，而用户问的是上一个任务），
-编号可能对不上。这是「共享命令 + per-template 编号」分工的固有代价，
-接受。
+**路由正文按职责描述后，模型仍需自己找编号。** 正常情况下同状态的面包屑就带编号；
+但面包屑与技能出现且状态不同步时（模型刚 `task finish`、面包屑已是 `completed`，
+用户问的却是上一个任务），编号可能对不上。这是「共享入口 + 每模板编号」的固有代价。
 
 ### 非目标 {#workflow-surface-non-goals}
 
@@ -359,9 +357,10 @@ req:consistency#breadcrumb-routing 标准），它能在测试阶段暴露不一
   各模板自己的块提供，改号时改一处漏一处会让块指向别的步骤——与 D3 同类，
   只是从共享命令搬进了模板内部。
 - `scaffold.go` 与 `.specrune/workflow.md` 块正文逐字一致（沿用 req:consistency#breadcrumb-routing 的断言）。
-- `start.md` 不再出现 `anti-rationalization`，也不再声称 `--mode phase` 给
-  「step list」。
-- `done` / `canceled` 在 `start.md` 与 `continue.md` 均有路由分支，且都提到
+- `specrune-next` 技能（`start` 与 `next` 共用正文）不再出现 `anti-rationalization`，
+  也不再声称 `--mode phase` 给「step list」（`TestNextSkillHasNoDeadReferences`）。
+  命令收成薄指针后，这条守的是技能正文。
+- `done` / `canceled` 在 `specrune-next` 技能与两份模板里都有路由分支，且都提到
   `completed`（`done` 已并入它）。
 - 「先问用户确认」出现在**两份模板**的激活步正文（native 1.4 / tdd 1.3）与安装副本。
 - 模板不含「建任务必然绑定会话」的说法，且写明无会话身份时静默降级；

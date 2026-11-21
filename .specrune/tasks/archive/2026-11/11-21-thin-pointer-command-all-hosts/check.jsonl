@@ -1,0 +1,2 @@
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"核对 K11 与守护测试描述"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"核对 surface-wording 与实际断言一致"}

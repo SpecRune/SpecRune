@@ -4,20 +4,20 @@ description: Record the session, then archive the finished task. Use only AFTER 
 
 # Finish Work
 
-Wrap up the session: verify the tree, record the session, archive the finished
-task(s). The `specrune-finish-work` skill is the single definition of this flow —
-load it with the host's skill tool and follow its steps, project gate, and commit
-boundaries.
+Load the `specrune-finish-work` skill and follow it — this file is only an entry point; the flow,
+project gate and commit boundaries live in the skill. If the host registers skills as
+commands, `/skill:specrune-finish-work` reaches the same body.
 
-If the skill is unavailable, read it directly:
-`.claude/skills/specrune-finish-work/SKILL.md` in the project, or
-`~/.claude/skills/specrune-finish-work/SKILL.md` for a global install. Fall back to
-`.agents/skills/specrune-finish-work/SKILL.md` (or `~/.agents/skills/...`) only if
-that copy is absent — `.agents/skills` is the cross-host root and is not installed
-in every project. If neither exists, stop and tell the user to run
+Read the skill from the host's skill root (project first, then global):
+
+- Project: `.claude/skills/specrune-finish-work/SKILL.md`
+- Global: `~/.claude/skills/specrune-finish-work/SKILL.md`
+- Cross-host: `.agents/skills/specrune-finish-work/SKILL.md` (`~/.agents/skills/...` for global) is
+  the same file installed by the CLI; use it if `.claude/skills` is missing.
+
+If none of these exists, stop and tell the user to run
 `specrune skills install --adapter claude` for the same scope as this install.
 
-Keep this command a pointer. Claude Code lists commands and skills under the same
-name, so a copied body shows up as a second entry that upgrades independently —
-and `--force` reinstall would overwrite a user's edited copy. Spec updates are not
-done here; they belong to `specrune-update-spec`.
+Keep this command a pointer: Claude Code lists the skill under the same name, so a copied
+body would be a second entry that upgrades independently, and `--force` reinstall would
+overwrite a user's edited copy.
