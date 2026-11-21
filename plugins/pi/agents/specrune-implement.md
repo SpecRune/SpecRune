@@ -17,11 +17,14 @@ Before reading code or editing, load the `specrune-before-dev` skill, plus any s
 
 Use your host's skill tool when it has one. If it does not, read each skill file directly: `.agents/skills/<name>/SKILL.md` in the project, or `~/.agents/skills/<name>/SKILL.md` globally. If any is unavailable, report `<name> skill unavailable` and stop before editing.
 
-Your curated context should already contain the task artifacts and `implement.jsonl` files. Do not assume the parent's conversation is available. If they are missing or incomplete, report the gap before editing; do not guess the requirements.
+## Compile your curated context
+
+The parent hands you a task ref, not its conversation. Compile your own context before reading code:
+`specrune context compile --role implement --task <ref> --json` and read the `context` field of that single line of JSON (`snapshotId` in it records what you were handed). If the command fails, the CLI is missing, or `context` is empty, report the gap before editing instead of guessing the requirements. With no task ref at all, stop and ask for one.
 
 ## What to read first
 
-Read the task's `prd.md`, `design.md` / `implement.md` when present, then every spec and research file in `implement.jsonl`. Your curated context should contain copies; if it does not, report the gap before editing.
+Read the task's `prd.md`, `design.md` / `implement.md` when present, then every spec and research file in `implement.jsonl`.
 
 ## What to do
 

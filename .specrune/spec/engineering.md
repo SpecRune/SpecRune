@@ -10,8 +10,8 @@
 | #503 | 跨 OS 下 Python 命令探测结果写死进文件 | 无 Python 依赖，Go 交叉编译静态单二进制 |
 | #595 | 注入导致 prompt-cache 前缀不稳定 | 字节稳定硬约束 + 快照可验证 |
 | #573 | 大量任务在无规范上下文下运行 | 零条目清单门控 + 显式 bypass；scope 自动匹配经裁决不做（req:injection-chain#spec-layering-and-injection） |
-| #537 | 子代理派发被误用为 Skill | 派发接口类型化校验 |
-| #625 / #626 | 子进程退出码 0 但实际失败被误判成功 | 由运输层终态体系判定并归一为扩展四值词表，非 `completed` 一律映射 `isError`（req:subagents#transport-adapter-seam、req:subagents#transport-state-normalization） |
+| #537 | 子代理派发被误用为 Skill | 派发接口归宿主（参数面各家不同，扩展不再复制校验），角色与技能名写进 agent 定义（req:subagents#host-dispatch-detection） |
+| #625 / #626 | 子进程退出码 0 但实际失败被误判成功 | 终态判定归宿主工具（扩展不再自管超时与状态映射）；派发指引要求主会话如实转述宿主的失败，不得宣称「检查过了」（req:subagents#host-dispatch-background、req:injection-chain#subagent-dispatch） |
 | #627 | 子代理默认不开放搜索工具 | 工具集由 `.pi/agents/*.md` frontmatter 按角色声明 |
 | #597 | 任务归档后知识丢失 | 归档时生成任务摘要并回写规范 |
 | #193 | 中文支持不足 | 全中文优先，文档与模板本地化 |
@@ -55,7 +55,7 @@
 | **stdio 分帧** | **自写 Content-Length 分帧（`ipc/frame.go`）** | stdlib，**必须保留**——`hook-serve` 桥在用（req:architecture#injection-bridge-process-shape），载体是 stdio 管道 + `os.File` |
 | HTTP 客户端 | `net/http` | stdlib——`upgrade` 的 GitHub Release 下载在用（req:cli-commands#upgrade-command） |
 | 并发与同步 | goroutine + `sync` + `context` | stdlib |
-| 子进程（宿主拉起 `hook-serve`） | `os/exec` | stdlib；子代理运输层是进程内派发，不经 `os/exec` |
+| 子进程（宿主拉起 `hook-serve`） | `os/exec` | stdlib；子代理由宿主工具派发，SpecRune 不派生此类进程 |
 | 命令行参数解析 | 手写 `parseArgs`（req:backend/cli-command-surface#parse-args） | `flag` 在第一个位置参数后停止解析选项，不满足「子命令 + 位置参数 + 任意位置长选项」 |
 | **frontmatter YAML** | 自写子集解析器（`internal/specrune/yaml.go`） | config.yaml 与 frontmatter 只用到注释、`key: value` 标量、缩进嵌套、块/内联序列、引号字符串、布尔整数；`gopkg.in/yaml.v3` 的低维护判断仍然成立 |
 | **跨平台会话读取（mem）** | **`modernc.org/sqlite`** | 纯 Go、无 CGO，`CGO_ENABLED=0` 静态交叉编译不受影响；代价是依赖树扩大与体积上升 |
@@ -78,8 +78,8 @@ req:engineering#go-engineering-constraints 与 req:architecture#daemon-process-r
 | 事项 | 说明 |
 |---|---|
 | 启动时探测 + 可操作报错 | 任何平台能力分支的通用做法。原载体 `platform.AFUnixSupported()` 随守护进程删除 |
-| 子代理启动方式 | 由 pi 主进程内的子会话承载，不经 `os/exec`；`.cmd` shim、`CREATE_NO_WINDOW`、窗口隐藏等补丁随运输层一并删除 |
-| 进程树取消 | 子代理取消走进程内 `abort(id)`（req:injection-chain#subagent-dispatch）。`hook-serve` 子进程由宿主持有的 stdio 管道管生命周期，宿主退出即随之退出 |
+| 子代理启动方式 | 由宿主自己的派发工具决定（billion-context 的子进程、pi-subagents 的子会话），SpecRune 不派生、不探路；`.cmd` shim、`CREATE_NO_WINDOW`、窗口隐藏等补丁随运输层一并删除 |
+| 进程树取消 | 子代理的取消与超时归宿主工具（`acp_delegate_cancel` 之类），SpecRune 不自管（req:injection-chain#subagent-dispatch）。`hook-serve` 子进程由宿主持有的 stdio 管道管生命周期，宿主退出即随之退出 |
 | Windows 路径大小写 | 缓存键与会话文件路径比较必须统一规范化（req:architecture#bridge-no-cache） |
 | 原子创建互斥 | `os.O_CREATE\|os.O_EXCL` 三平台一致（原载体 `platform/lock.go` 随守护进程删除） |
 | 本地 IPC 的残留负担 | Unix 套接字崩溃会留文件，清理只能靠「取锁 → 确认无进程响应 → 删除 → 重绑」；stdio 管道没有这个形态 |

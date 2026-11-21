@@ -1,153 +1,128 @@
 # 子代理
 
-## 子代理运输层多扩展兼容：GG+NB 双适配器 {#subagent-transport-compat}
+## 子代理派发归宿主工具 {#subagent-host-dispatch}
 
-### 背景与裁决 {#transport-background-decision}
+### 背景与裁决 {#host-dispatch-background}
 
-pi 生态存在多种互不兼容的 subagent 扩展，用户基数差异悬殊（周下载，2026-09-22~28，
-api.npmjs.org）：`pi-subagents`（nicobailon，下称 NB）185,674、`@gotgenes/pi-subagents`
-（下称 GG）2,757、`pi-subagents-lite`（下称 Lite）545。v0.1.1 以来的运输层只认 GG 的
-`Symbol.for` 服务接缝，装 NB 的头部用户被挡在门外。本节裁决：**运输层可插拔**——扩展
-内置 `SubagentTransport` 接口，GG 与 NB 各挂一个完整适配器；Lite 与裸装报错引导；
-不做内建兜底运输（v0.1.1 否决过的自研 spawn 链路不复活，req:scope#confirmed-decisions）。
+pi 内核没有内建 subagent（v1.6.0 仍然只有官方示例扩展 `examples/extensions/subagent`，见
+req:subagents#codex-host-integration 的对照），能力全在第三方扩展里。宿主面上同时存在两类
+模型工具，语义还不一样：
 
-探测看接缝、不看工具名：NB 与 GG 的模型工具同名 `subagent`（参数还不同：`task` 对
-`prompt`），工具名判别必然误判。三包同时安装会冲突（同类工具互抢），适配层按「探测到
-哪个用哪个」设计，不尝试同时驱动多家。
+- pi-subagents 家族（GG `@gotgenes/pi-subagents` 2,757 周下载、NB `pi-subagents` 185,674、
+  Lite `pi-subagents-lite` 545，2026-09-22~28 api.npmjs.org）：模型工具名 `subagent`（Lite 是
+  `Agent`），角色来源是 `.pi/agents/<type>.md`，文件名即角色名。
+- billion-context 的 `acp_delegate` / `acp_delegate_wait` / `acp_delegate_cancel`：pi 里没有
+  `/acp` 这个命令，那是 bili 自己的；它的角色是写死的固定集合，不读 `.pi/agents`。
 
-### 探测顺序与降级（字面量契约之一） {#transport-probe-order}
+v0.1.1~v0.11.x 的运输层自己带 GG 与 NB 双适配器（约九百行裸接缝字面量 + 事件订阅 + 轮询兜底
+编排），代价三条：任一家改接缝即断；与宿主的 delegate 工具互斥（bili 见到 `pi-subagents`
+安装即自行 stand-down，两套派发并存时两段 prompt 互相打架）；而派发本来只是模型的一次普通
+工具调用，扩展却在替它做。
 
-每次派发现场探测（`resolveTransport`），顺序：
+裁决：**SpecRune 不注册任何模型工具，也不自带运输层**——派发交给宿主提供的模型工具，扩展
+只负责「识别本会话有没有、叫什么，把角色语义与纪律写进 prompt」（本节），角色定义与技能由
+agent 定义承载（req:injection-chain#subagent-skill-loading）。
 
-1. **GG**：`globalThis[Symbol.for("@gotgenes/pi-subagents:service")]` 可取且含 `spawn`
-   方法 → GG 适配器。**禁止缓存探测结果**：GG 在任一 in-process 子会话关停时会
-   unpublish 共享服务且无再发布路径（2026-09-30 实测，接缝在本进程内永久失效直至重启
-   pi），服务可在会话中途消失。
-2. **NB**：向 `pi.events` 发 `subagents:rpc:v1:request` 信封 `{version:1, requestId,
-   method:"ping", params:{}}`、在 `subagents:rpc:v1:reply:<requestId>` 得 `version:1`
-   回信（或此前收到过 `subagents:rpc:v1:ready` 就绪广播）→ NB 适配器。**正探测结果可按
-   会话缓存**：该接缝由宿主事件总线介导，不会被模块状态拆除；负结果不缓存（NB 可能
-   稍后才加载完）。缓存与 ping 广告的能力位（当前只取 `capabilities.status`，决定要不要
-   做轮询兜底）同寿命，均在 `session_shutdown` 复位；非标准宿主（RPC / 长期进程）不发
-   shutdown 时，能力位可能跨会话残留——它只影响「省一次轮询往返」，错判方向是少查而非
-   谎报，代价可控。
-3. **降级文案按成因归因**（同一个「探测不到」至少三种成因）：
-   - 活动工具含 GG 专属工具（`get_subagent_result` / `steer_subagent`）而服务符号不可
-     取 → 「GG 已知缺陷：本进程内有子代理结束过，服务已被撤销；重启 pi 可恢复，或改用
-     NB」；
-   - 活动工具含 `Agent`（Lite 的工具面）→ 「pi-subagents-lite 暂不受支持」，引导改装
-     NB 或 GG；
-   - 都不是 → 「未安装」，附两条安装命令：
-     `pi install npm:@gotgenes/pi-subagents`、`pi install npm:pi-subagents`。
+明确接受的代价：curated context 不再由扩展编译后交给子代理，改由子代理自己跑
+`specrune context compile` 编译（req:subagents#host-dispatch-agent-definition）。快照、字段、落盘位置
+都不变，变的是记录者；换来零接缝耦合与与宿主工具共存。
 
-### 两适配器的接缝契约（字面量契约之二） {#transport-adapter-seam}
+### 识别与降级 {#host-dispatch-detection}
 
-**GG（现状下沉，行为不变）**：
+每次 `before_agent_start` 现探 `pi.getActiveTools()`，按固定顺序取第一个命中的名字（不缓存：
+工具集随会话与安装变化，一次取活跃列表的代价远小于缓存错判）。`session_start` 也探一次，
+只为给出会话开场提示（此时工具可能还没注册完，所以那次结论只用于提示文案、不用于注入）。
+列表元素可能是字符串也可能是 `{name}` 对象，两种情况都归一成名字再比；只认字符串会把
+「有工具」读成「没工具」。
 
-- 服务键：`Symbol.for("@gotgenes/pi-subagents:service")`；发现走 `globalThis`，不走
-  动态 import（扩展在项目目录，模块解析看不到 agent 级 npm 树）。
-- spawn：服务 `spawn(type, prompt, { foreground: true, description })`，立即返回 id；
-  foreground 绕过并发队列、由 GG 内联渲染进度。
-- 终态事件：完成走复数前缀的 `subagents:completed`，失败走 `subagents:failed`；payload
-  至少 `{id, status, result?, error?}`。进度事件 `subagents:started`。终态事件订阅必须
-  先于 spawn（同一轮事件循环内同步完成，事件派发不能插进中间）。
-- 状态查询：服务 `getRecord(id)` 500ms 轮询兜底；中止：服务 `abort(id)`。
-- **终态词表（七值全收）**：`queued|running|completed|steered|aborted|stopped|error`。
-  `steered` 是终态但非错误——事件路径它走完成通道；事件丢失退化为纯轮询时，终态集合
-  若漏了它，等待会悬挂到 timeout（2026-09-30 顺手修复的悬挂缝隙）。归一：`completed`
-  与 `steered` → completed；`error` → failed；`aborted`/`stopped` → aborted。
+| 顺序 | 工具名 | 角色来源 | 传给它的角色实参 |
+| --- | --- | --- | --- |
+| 1 | `acp_delegate` | 宿主自己的固定角色（reviewer / worker / researcher / planner / oracle） | 宿主角色 + 任务前缀「先读 `.pi/agents/specrune-<role>.md` 并按它执行」 |
+| 2 | `subagent` | `.pi/agents/<type>.md` | `specrune-implement` / `specrune-check` / `specrune-research` |
+| 3 | `Agent` | `.pi/agents/<type>.md` | 同上 |
 
-**NB（新增）**：
+只看工具名，不看内部接缝：工具在不在由宿主决定，SpecRune 不 import 宿主模块、不读任何服务
+符号（GG 的 `Symbol.for` 服务会在任一 in-process 子会话关停时被撤销且无再发布路径，这类进程
+内状态本来就不该进契约）。
 
-- RPC 通道（版本化）：请求 `subagents:rpc:v1:request`，回信
-  `subagents:rpc:v1:reply:<requestId>`，就绪广播 `subagents:rpc:v1:ready`。请求信封
-  `{version:1, requestId, method, params}`，回信 `{version, requestId, success,
-  data|error{code,message}}`。本适配器用到的方法面：`ping`（探测）、`spawn`
-  （**仅异步**——前台语义由等待编排达成，不阻塞主进程）、`status`（轮询兜底）、
-  `stop`（中止，即发即忘）。
-- 生命周期事件（**单数**前缀，与 GG 的复数前缀相向）：`subagent:async-complete`
-  （终态）、`subagent:async-started`（进度）。事件与轮询按 run id 匹配，run id 取自
-  spawn 回信。
-- **接缝形状（2026-09-30 实机实测；原始载荷取证见任务 `research/nb-real-shapes.md`）**：
-  NB 载荷没有稳定文档，但当前版本的四处形状是确定的，按此实现并保持防御式：
-  - **spawn 回信**：`data` 顶层只有 `text` 与 `details`，**run id 在
-    `data.details.runId`**（顶层无 `runId`/`id`；`details.asyncId` 是异步句柄，
-    与 run id 不是一回事）。初版按顶层 `data.runId` 取 id，真机上把**跑成功**的
-    run 同步抛成 `spawn reply carried no run id`，成功误报为失败。
-  - **终态事件 `subagent:async-complete`**：终态词在**顶层 `state`**（实测
-    `"complete"`，配 `success:true`），**没有 `outcome` 字段**；run id 在 `id` 与
-    `runId` 两个同值键。产出口径取 `results[].output`——顶层 `summary` 带
-    `"<agent>:\n"` 前缀，只作文案兜底。
-  - **status DTO**（请求参数实测用 `{runId}` 定位 run）：终态证据分散在三处，
-    判定顺序即优先级——`asyncSnapshot.runs[].state`（先按 run id 匹配）→
-    `details.results[]`（含 `success:false` 即 failed，否则取产出）→
-    `details.lifecycleStatus.processTerminal`（进程退出证明，状态词表
-    `pending|observed|unknown|not-started`）。
-  - **ping 广告**：本扩展只消费 `capabilities.status`（决定要不要做 status 轮询
-    兜底），其余能力位（`asyncSpawn`/`steer`/`stop`/`resume`/
-    `processTerminalProof`/`cost`）与 `events` 通道自述本版不读。
-- **终态判别读状态词体系**；`success:false`（run 级失败标志）与 `timedOut:true`
-  （时间/轮次上限软失败）映射为 failed 并附 error 说明；`success:true` **不**作成功
-  证据（它也可能只表示「这次调用成功」而非「这个 run 成功」）。判定不了终态就不判
-  ——留给轮询路径在一个轮询周期内收敛，宁多等 500ms 不误判成败。
-- **进程已 `observed` 但读不出任何成败词**：按 **failed** 收敛，并注明「结果不可读」。
-  这是唯一允许「无成败证据也收敛」的情形：不收敛就是无限等到超时，谎报成功则把
-  失败当交付——两者都不可接受。其余读不出词的情形一律不判。e2e 用例 21 钉住这条
-  （删掉该支即退化为与合法超时不可区分的干等，req:subagents#transport-guard）。
+枚举理由（实证，二者不可用一句话抹平）：`acp_delegate` 的参数声明是
+`agent: "Role of the delegate. One of: reviewer, worker, researcher, planner, oracle"`，其
+`AGENTS` 是写死的对象、`AGENT_NAMES = Object.keys(AGENTS)`，传 `specrune-implement` 会被拒，
+而且它不读 `.pi/agents`（它的 `pi.subagents.agents` 配置只给 per-role 的 `{model,
+thinkingLevel}` 默认值）；pi-subagents 家族相反，`<type>` 就是 `.pi/agents/<type>.md` 的
+文件名。→ 派发指引按探测结果给两套措辞，不做「一家之言」的折中。
 
-**接口前提（递归闸门）**：`SubagentTransport` 的实现必须保证其子会话可被 session_start
-的 `parentSession` 判据识别（GG 与 NB 的进程内子会话都经 `newSession({parentSession})`，
-判据成立）；实现做不到时自行承担递归风险并在适配器内另设闸门。闸门本身（宁漏关不误关、
-读失败按主会话处理）不改。
+探测不到任何一家时明说「本会话没有派发工具，implement / check / research 就地做并在报告里
+说明」，并禁止声称派发过子代理——幻觉一个不存在的工具比不派发更坏。
 
-### 状态归一与结果呈现（不变量） {#transport-state-normalization}
+### 派发指引的载体 {#host-dispatch-brief}
 
-- 接口只出口扩展自有四值词表：`completed / failed / aborted / timeout`；各包词表
-  （GG 七值、NB run 工件体系）关进各自适配器。
-- `timeout` 由通用等待编排自管（GG/Lite 无时间超时、NB 有但接口不同，自管是唯一公共
-  项）；除 `completed` 外工具结果一律 `isError: true`（req:injection-chain#subagent-dispatch 超时语义不变）。
-- 工具结果 `details` 形状不变：`{kind, state, agent, subagentId, snapshotId, task}`；
-  tool_result 钩子的 isError 映射消费的仍是 `details.state`。
-- **超时/中止的 250ms 抓取窗口**：到点先 `abort`，再给一轮限时回读补部分产出
-  （与改造前 `getRecord` 无条件回传的行为一致）。窗口内若真实终态抢先到达，如实按真实
-  终态呈现（如 `completed`）比盖 `timeout` 更准。回读必须区分「记录在但未终态」与
-  「取不到记录」——用 `terminal` 标志表达，不拿 `null` 兼表两义（拿 null 判会让跑到
-  一半的产出被静默丢弃，2026-09-30 质检修掉的回归）。
+载体是 prompt 稳定段，独立 `options.sections` 键 `specrune-dispatch`（与 `specrune-context`
+并列而不合并：派发纪律与仓库上下文各自成段、互不连坐，派发段每轮重算、不缓存；宿主无 sections
+时并入整段 systemPrompt——但拿不到宿主原 prompt 时只投消息，不做整体替换，否则会清掉宿主的
+指令）。**无论桥是否可用都必须注入**——派发指引不依赖 SpecRune 二进制在场，它失效时
+子代理仍会自己去编译上下文（并如实报缺口）。
 
-### agent 定义（三家交集） {#transport-agent-definition}
+内容（语义以 req:injection-chain#subagent-dispatch 为准，措辞可随载体不同）：角色映射与任务
+前缀；research 三条触发线；拆大调查、可并行；Research 派发前落 dispatch slip
+（`specrune dispatch <slug>`，无绑定任务时改用 `--task <ref>`；报告的证据卡要回指它）；传任务
+号、不贴文件内容（子代理自己读）；点名主会话技能；宿主回报失败或超时时读产物、如实转述，
+未完成的检查不得说成通过。`acp_delegate` 分支的任务前缀要同时给出两处角色定义路径（项目安装
+`.pi/agents/`、全局安装 `~/.pi/agent/agents/`），只写前者在 `-g` 安装下会指向空文件。
 
-`.pi/agents/*.md` 与 `~/.pi/agent/agents/*.md` 是 GG/NB/Lite 三家共同的扫描位置（同名
-优先级一致：项目 > 用户 > 内置），文件名即类型名。frontmatter 收敛为三家交集字段的
-**扁平标量**：`name / description / tools / model / thinking / max_turns`——GG 的解析器
-是真 YAML，Lite 是朴素解析器，交集字段必须保持扁平（禁用 `|` 块标量等 YAML 专有写法）；
-正文即 system prompt。工具约束由所探测适配器的扩展原生加载，SpecRune 只做校验 + 缺定义
-报错。Lite 虽不进本期运输，定义层不排它。
+### agent 定义契约 {#host-dispatch-agent-definition}
 
-### 守护机制 {#transport-guard}
+`.pi/agents/specrune-{implement,check,research}.md` 与 `~/.pi/agent/agents/*.md` 仍是角色定义的
+唯一载体（同名优先级：项目 > 用户 > 内置），文件名即类型名。frontmatter 收敛为三家交集字段
+的**扁平标量**：`name / description / tools / model / thinking / max_turns`——GG 的解析器是真
+YAML、Lite 是朴素解析器，交集字段必须保持扁平（禁用 `|`、`>` 块标量）；正文即 system prompt。
 
-- `core/internal/cli/pi_extension_bridge_test.go` 按既有文本断言模式补：接口存在、
-  接缝字面量集中在常量区（每个字面量全源恰一次，其余引用常量）、探测顺序（GG 先于
-  NB）、`steered` 在终态集合、两条安装命令与 Lite 点名在场、GG 探测无缓存。
-- agent 定义交集由文本断言守护：frontmatter 字段 ∈ 交集集合、无块标量写法。
-- 派发编排的 e2e 模拟入库为可复现回归资产：`plugins/pi/test/` 的 Node 测试与
-  `core/internal/cli/bridge_parity_e2e_test.go` 读取 `plugins/pi/src/extension.ts`，
-  经 Node type-stripping 直接加载扩展源码。覆盖事件路径、纯轮询收敛、超时保留部分产出、
-  三态降级、NB rpc 全链路、CLI 会话键传递。逐例清服务符号 + `session_shutdown`
-  隔离防串味（缺 `SPECRUNE_BIN` 等前提即前置失败，不允许退回真 `specrune` 造成假象）。
-  node 缺失或 <22.6 时跳过（版本闸门有表测防放宽）；假 CLI 是 POSIX sh，Windows 上跳过。
-  历史实证：它抓出了超时丢部分产出与 `steered` 守卫假通过两个真实缺陷。
-  2026-09-30 补充：假 NB 对端的夹具已按实机形状对齐（四处形状见上文「接缝形状」）。
-  夹具与现实脱节等于让全绿的回归资产为错误形状背书——比没覆盖更坏。两条新断言钉住
-  本次错位：19 号（run id 只在 `details` 时仍派发成功）、20 号（只有 `state` 即收敛，
-  产出取 `results[].output` 而非带前缀的 `summary`）。
+正文必须自带「先编译自己的上下文」这一步（扩展不再代劳）：
 
-### 非目标 {#transport-non-goals}
+```
+specrune context compile --role <implement|check|research> --task <ref> --json
+```
 
-- 不适配 Lite（零程序化接缝，报错引导）、`@henryqw/pi-subagent`（周下载第二梯队，
-  后续候选）、上游 tintinweb 变体。
-- 不做内建兜底运输（官方示例的子进程模式）；不假设可同时驱动多家扩展。
-- 不动 Go core、hook-serve 桥、OpenCode 插件、ChildSessionGate 判据、ContextCompiler
-  契约、`specrune context compile` CLI 契约（req:architecture#injection-bridge-process-shape 的逐轮路径与预算表不受影响）。
+单行 JSON 的 `context` 字段即 curated context，`snapshotId` 记下「交给了你什么」；命令失败、
+CLI 缺失或 `context` 为空时先报缺口，不要靠猜补上下文。research 无 task 时走规范目录树
+概览（req:injection-chain#injection-snapshot 的快照契约不变）。
+
+### 守护机制 {#host-dispatch-guard}
+
+- `TestPiExtensionHasNoSubagentTransport`（`core/internal/cli/pi_extension_bridge_test.go`）
+  反向钉住删除：源码出现 `registerTool`、`specrune_subagent`、`@gotgenes/pi-subagents`、
+  `pi-subagents-lite`、`SUBAGENTS_SERVICE_KEY`、`Symbol.for`、事件前缀 `subagents:` /
+  `subagent:async-`、`pi install npm:pi-subagents`、`interface SubagentTransport` 任一即红
+  ——接缝字面量回来，必是运输层被搬回来了。前缀整体禁而不是只钉几个事件名：GG 用
+  `subagents:started/completed/failed`、NB 用 `subagents:rpc:v1:*`，只钉后者会留出「换个事件名
+  搬回来」的口子。
+- 同一测试正向钉住识别层与指引内容：`DELEGATE_TOOL_HINTS`、`detectDelegateTool`、
+  `DISPATCH_SECTION`、`options.sections[DISPATCH_SECTION] = dispatch;`、无工具时的明说文案；
+  两套角色实参（`agent: "worker"` / `"reviewer"` / `"researcher"` 与直接传角色名的分支）、
+  三条 `--role implement|check|research` 编译指示、无 sections 时的 `systemPrompt:` 退化分支。
+  只删不添等于把派发指引一起删掉，主会话会退回「自己干」或者幻觉出一个工具。
+- agent 定义交集与安装副本：frontmatter 字段 ∈ 交集集合、无块标量写法
+  （`TestPiAgentDefinitionsIntersectionFrontmatter`）；`.pi/agents`、`.pi/extensions`、`.agents/skills`
+  的安装副本必须与源字节一致（`TestAgentInstallCopiesMatchPluginSources`、
+  `TestSkillCopiesMatchClaudePlugin`）。
+- `plugins/pi/test/package.test.mjs` 在包层只钉包内形状：不得出现 `registerTool`、必须出现
+  `DELEGATE_TOOL_HINTS`。反向清单的权威只有 Go 守卫一份，包层不重复枚举，免得两份清单各自漂移。
+
+### 非目标 {#host-dispatch-non-goals}
+
+- 不做内建兜底运输：官方示例的子进程模式不引进来（v0.1.1 否决过的自研 spawn 链路不复活，
+  req:scope#confirmed-decisions）；进程内 `createAgentSession` 依赖
+  `@earendil-works/pi-coding-agent` 的模块解析，而项目扩展旁没有 node_modules，风险更高。
+- 不接管宿主的超时、取消、并发与失败标注：`acp_delegate` 有 `acp_delegate_wait` /
+  `acp_delegate_cancel` 与 `syncTimeoutMinutes` / `asyncTimeoutMinutes` / `maxConcurrent`，
+  pi-subagents 有自己的轮次与账本。扩展不再把 `details.state !== "completed"` 映射成
+  `isError`（随工具删除）——失败语义归宿主工具自己的结果承载。
+- 不依赖 bili 的 stand-down 判据（它只认 `.pi/extensions/<dir>/package.json` 里
+  `name === "pi-subagents"` 与 `npm/node_modules/pi-subagents`，SpecRune 目录两者都不命中），
+  也不依赖任何一家的服务符号或 RPC 信封。
+- 不动 Go core、hook-serve 桥、OpenCode 插件、ChildSessionGate 判据、ContextCompiler 契约、
+  `specrune context compile` CLI 契约（req:architecture#injection-bridge-process-shape 的逐轮
+  路径与预算表不受影响）。
 
 ## 子代理主动加载角色技能 {#subagent-skill-loading}
 

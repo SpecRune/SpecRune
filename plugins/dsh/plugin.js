@@ -785,7 +785,7 @@ export function apply(ctx, config) {
   // 各由 profile 里一个 dsh-tool-subagent 实例挂载（toolName 各异）。
   //
   // 三条备选路都不如这条：
-  //   · 插件自己注册 specrune_subagent 工具——要自带 output{schema,render}，且 tools.insert
+  //   · 插件自己注册一个派发工具——要自带 output{schema,render}，且 tools.insert
   //     遇重名**直接抛异常**，会连累整个插件加载；更糟的是绕过 dsh-tool-subagent 的
   //     maxDepth/maxActiveSubagents 递归闸门。
   //   · 从活跃任务推断角色——任务决定「哪个任务的上下文」，不决定「什么

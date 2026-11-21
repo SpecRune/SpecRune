@@ -49,7 +49,7 @@ npm `latest` 仍是 0.6.17、`beta` 仍是 0.7.0-beta.4、`rc` 仍是 0.6.0-rc.0
 | 核心语言 | **Go 1.27.3** | 作者最熟，以交付速度优先；关键依赖（YAML 子集、终端样式）成熟可用；交叉编译 47 个 target 出静态单二进制。详见 req:engineering#go-engineering-constraints |
 | 并发模型 | goroutine + `net.Conn` deadline | 全阻塞式 I/O 是 Go 的默认范式，不需要额外抽象层；超时用内核层 deadline 实现，不存在 Zig `io.async` 那种静默降级陷阱 |
 | 进程形态 | **无常驻进程** | 注入链是宿主各自持有的 `specrune hook-serve` 子进程，**每次调用现开一个、父子同生共死**（req:architecture#injection-bridge-percall、req:architecture#bridge-no-cache） |
-| 子代理 | **运输层可插拔（`SubagentTransport` 接口）：GG（`@gotgenes/pi-subagents`，进程内服务接缝）与 NB（`pi-subagents`，nicobailon，版本化事件 RPC 接缝）双完整适配器，每次派发现场探测、探测到哪个用哪个**（req:subagents#subagent-transport-compat） | 自研 spawn 子进程链路的病灶（阻塞主进程事件循环、子进程冷启动、Windows 专有补丁）已随删除消失。pi 生态的 subagent 扩展互不兼容且基数悬殊（周下载 NB 约 18.6 万、GG 约 0.28 万、Lite 约 0.05 万，2026-09-30 取证），单一接缝会把头部用户挡在门外；Lite 无程序化接缝，明确报错引导换装，不做内建兜底运输。**明确放弃的能力**：主会话崩溃后子代理继续存活——进程内子会话随主进程消亡 |
+| 子代理 | **派发归宿主的模型工具：扩展不注册工具、不自带运输层**，只按活动工具名识别本会话的派发面（`acp_delegate` → `subagent` → `Agent`）并把角色映射与纪律注入 prompt 稳定段（req:subagents#subagent-host-dispatch） | 自研 spawn 子进程链路（阻塞事件循环、冷启动、Windows 专有补丁）与 GG/NB 双适配器（约九百行接缝字面量、与宿主 delegate 工具互斥）都已删除。代价明确接受：curated context 改由子代理自己跑 `specrune context compile` 编译（快照与字段不变，记录者变了）。**明确放弃的能力**：主会话崩溃后子代理继续存活——宿主子会话随主进程消亡；没有派发工具的会话里工作流只能就地完成 |
 | 项目命名 | **SpecRune** | 三平台均无同域撞名（req:naming-review#naming-review）；「规范如符文，刻录即持久」贴合「写进 git、跨会话不丢」的本质 |
 
 ### 改动取向：以辅助其他项目开发为主，本仓库只是 dog food {#external-project-first}
@@ -96,12 +96,12 @@ npm `latest` 仍是 0.6.17、`beta` 仍是 0.7.0-beta.4、`rc` 仍是 0.6.0-rc.0
 2. ~~Go 常驻守护进程~~ ——**已废弃（2026-09-27，编号保留以免条目漂移）**：整层删除（本地套接字 JSON-RPC、惰性单例、崩溃自愈、版本一致性重启、访问令牌校验、仓库路径白名单），承接见 req:architecture#injection-bridge-percall。
 3. 规范索引 + 上下文编译 + 注入快照
 4. 任务状态机（create / start / current / finish / archive，绑定入口为 `task start`，见 req:injection-chain#task-state-machine-binding）
-5. Pi 扩展薄壳（`plugins/pi/src/extension.ts`，由 `npm i -g specrune-pi && specrune-pi install` 落全局 `~/.pi/agent/`；插件包依赖 `specrune`，安装器注入平台二进制）：`session_start` 提示、`before_agent_start` 注入（稳定内容进 systemPrompt、逐轮变化走 message，保前缀缓存）、`tool_call` 给 bash 带会话标识、`tool_result` 如实标出子代理失败、`specrune_subagent` 派发工具（编译—派发两步模型，req:injection-chain#subagent-dispatch；CLI 调用全部异步，扩展内禁止 `execFileSync`）
-6. 子代理派发（implement / check / research）经可插拔运输层（GG/NB 双适配器，req:subagents#subagent-transport-compat）派发，终态判定与失败呈现正确，子会话内闸门生效（无派发工具、无二次注入）
+5. Pi 扩展薄壳（`plugins/pi/src/extension.ts`，由 `npm i -g specrune-pi && specrune-pi install` 落全局 `~/.pi/agent/`；插件包依赖 `specrune`，安装器注入平台二进制）：`session_start` 提示、`before_agent_start` 注入（稳定内容进 systemPrompt、逐轮变化走 message，保前缀缓存；派发指引进独立的 `specrune-dispatch` 段）、`tool_call` 给 bash 带会话标识。**不注册任何模型工具**（req:injection-chain#subagent-dispatch；CLI 调用全部异步，扩展内禁止 `execFileSync`）
+6. 子代理派发（implement / check / research）走宿主的派发工具，识别与降级正确（探不到就明说、不幻觉工具），子代理按角色定义自行编译上下文，子会话内闸门生效（无二次注入）
 7. ~~只读控制台 / 只读 API~~ ——**已废弃（v0.4.0，2026-10-01，编号保留以免条目漂移）**：`internal/console` 整包与 `cli console` 命令整体删除，`/api/*` 失去唯一消费者，本仓库零网络服务面；fork 的客户端改 Rust 直读 `.specrune/` 文件。
 8. **多平台宿主适配（v0.1.1 转正；P5 迁到插件）**——CLI 核心平台无关，只保留会话身份识别（平台环境变量审计表 / 钩子载荷 / shell 票据三通道）与 `platforms` 查询命令；Pi / OpenCode / DSH / Claude Code / Codex 的运行时 glue、agent 定义、命令与安装器都在 `plugins/`，由各插件的 `install` 默认写宿主用户级目录（Codex 项目级）。`session/prompt` 握手已删（`session.handshake` 随守护进程一起消失，协议版本协商失去对象，req:architecture#daemon-rpc-retired）；两个宿主改由**同一座 `hook-serve` stdio 桥**承载逐轮注入（req:architecture#injection-bridge-process-shape）
 9. **`mem` 跨平台历史会话检索（v0.1.1 转正）**——读取各宿主本地会话记录（JSONL / SQLite，七家平台适配器），提供 `list` / `search`（加权讨论广度优先、同广度密度破平，见 req:mem-search-scoring#mem-search-scoring）/ `context`（命中轮下钻）/ `extract`（含 `--phase` / `--grep` 过滤的导出）/ `projects`；SQLite 走纯 Go 驱动，`CGO_ENABLED=0` 静态构建不受影响
-10. ~~多 Agent channel 运行时~~ ——**已移除（v0.1.2，编号保留以免条目漂移）**：`specrune channel` 子命令组与 `internal/channel/` 整包整体删除；spawn 场景由 pi-subagents 进程内派发（第 6 项）承接。
+10. ~~多 Agent channel 运行时~~ ——**已移除（v0.1.2，编号保留以免条目漂移）**：`specrune channel` 子命令组与 `internal/channel/` 整包整体删除；spawn 场景由宿主的派发工具（第 6 项）承接。
 11. **生命周期管理（v0.1.1 转正）**——`update`（模板更新，三向合并：用户改过的文件逐个询问，交互选项为覆盖 / 跳过 / 生成 .new 副本并可对剩余冲突「全部生效」，批处理走 dry-run / force / skip-all / create-new；待处理的路径迁移默认纳入计划，需要确认的重命名/删除类迁移项逐项询问，选项为先备份再执行（默认）/ 直接执行 / 跳过；只剩迁移冲突（新旧路径都在）而没有可执行项时，走「无需改动任何文件」出口也必须明确提示需手工处理，版本戳照常推进）、`uninstall`（移除本工具写入的全部文件）、`ablate` / `restore`（临时抹掉全部痕迹并可精确还原，用于对照实验）。四者共享三条纪律：交互式确认、先备份再写、dry-run 真的不写
 12. **`workflow` 模板切换（v0.1.1）**——列出 / 切换 `.specrune/workflow.md` 模板（native / tdd）；交互终端下无 `--template` 时弹模板选择列表；目标文件被改动时三选一（覆盖 / 写 `.new` 副本 / 跳过），非交互要求显式 `--force` 或 `--create-new`。外部 marketplace 模板源不在范围内（req:scope#explicitly-not-in-scope）
 

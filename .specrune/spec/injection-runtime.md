@@ -221,8 +221,8 @@ TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所�
 OpenCode 插件确认受累，按 req:injection-runtime#workflow-state-decision 修复。pi 侧**不同病**：pi 子会话的逐轮注入整体关闭
 （`plugins/pi/src/extension.ts` 子会话 `before_agent_start` 返回 undefined），任务上下文
 唯一来源是 curated prompt（req:injection-chain#subagent-dispatch）——没有矛盾块，只有静默，无需修复。残留风险
-（运输层不触发 session_start 时递归闸门失效）登记为观察项，随 req:subagents#transport-adapter-seam 真机验证跟踪，
-不在本节展开。
+（宿主派发不触发 session_start 时递归闸门失效）登记为观察项，随 req:subagents#host-dispatch-detection 的各家真机
+行为跟踪，不在本节展开。
 
 **DSH 侧第三形态（2026-10-15）**：判定用 `session.header.origin === "subagent" ||
 delegationDepth > 0`（宿主 `childSessionMeta` 写入的权威事实，与 OpenCode 的

@@ -161,7 +161,7 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 
 - 不改 `specrune` 包的领域逻辑（任务、会话、快照、git 读取）。（**2026-09-28 追加**：req:injection-runtime#per-round-session-snapshot 的会话快照属该条之后经 req:injection-runtime#per-round-session-snapshot 授权的新增领域逻辑，不在此非目标之列。）
 - 不改 Pi 扩展的注入语义（它已经是 stdio，只在必要时对齐协议细节）。
-- 不改子代理派发链路（`subagent.list` 本就是常量空集）。
+- 不改子代理派发链路（派发就是模型对宿主工具的一次普通调用，req:subagents#subagent-host-dispatch）。
 - **不优化 `BuildSessionContext` 本身的 372ms**——per-call 之后每次调用都要付满这笔钱
   （原设计的缓存从未命中，见 req:architecture#bridge-no-cache），但**降级契约（微缓存 / 跳过）已经兜住了它**：
   真要提速，省下的是单次 git 成本，而超预算的后果是本轮注入丢失。收益与风险的比值
