@@ -145,4 +145,4 @@ Claude Code 把 `commands/` 平铺进 `/` 命令列表，而技能也按同名�
 提交边界都归技能，命令只负责加载它并在技能缺失时给出安装提示（每条命令的 description
 与目标技能逐字一致，避免被读成两个动作）。守护测试 `TestCommandsAreThinPointers`、
 `TestClaudeFinishWorkCommandIsThinPointer` 与 `TestRepoInstalledCommandsMatchPluginSources`
-盯着这条边界。
+盯着这条边界。`/specrune-start` 与 `/specrune-next` 是同一入口，前者是兼容别名。

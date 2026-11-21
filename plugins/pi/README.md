@@ -92,7 +92,8 @@ specrune-pi install --developer "你的名字"
 
 `prompts/specrune-*.md` 是薄指针：只点名 `specrune-next` / `specrune-finish-work` 技能与它的落位
 （`.agents/skills/<name>/SKILL.md`），技能缺失时给出 `specrune skills install --adapter pi`。Pi 开了
-`enableSkillCommands`，技能本身也进 `/` 列表、与同名 prompt 并列；正文只留一份，避免两个入口各自升级。
+`enableSkillCommands`，技能另以 `/skill:<name>` 进 `/` 列表；正文只留一份，避免 prompt 与技能两个
+入口各自升级。`/specrune-start` 与 `/specrune-next` 是同一入口，前者是兼容别名。
 
 状态写在 `<宿主根>/specrune-install.json`（项目级为
 `.specrune/.state/plugins/pi.json`），记录 `{ protocol, version, cli, cliPath, files }`。

@@ -145,6 +145,8 @@ followed by `task start`」并非失实——它没说单跑 `task start` 不够
 `workflow.md` 说一条命令、而装到别人项目里的命令资产说两条，自相矛盾。原
 Non-Goal「不改 C4 的任何文件」的撞车理由此时已消失（C4 已合入 `0367e8f`）。
 
+> 2026-11-21 起三平台命令统一收成薄指针，路由表正文只在 `specrune-next` 技能里；上面这段描述的是当时命令仍为全文的形状。
+
 ### 已知边界 {#start-revives-known-limits}
 
 **翻回后不知道 Phase 内进度。** 面包屑说的是 Phase 起点（如 `Step 2.1`），而第 4 层

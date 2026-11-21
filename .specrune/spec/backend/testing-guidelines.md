@@ -171,8 +171,9 @@ Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓当前入口�
 两份模板 + 安装副本 `.specrune/workflow.md`，`TestInstalledCanceledBlockMatchesTemplates`
 逐字比对。改措辞就同改这三处。
 
-**曾经的第四份独立副本已经不存在**：宿主插件包里的三条命令模板
-（`plugins/opencode/commands/` 与 `plugins/pi/prompts/` 的 start / next / finish-work）
+**曾经的第四份独立副本已经不存在**：宿主插件包里的命令模板
+（`plugins/claude/commands/`、`plugins/opencode/commands/` 与 `plugins/pi/prompts/`
+的 start / next / finish-work）
 当初会把路由表抄一份装进用户的宿主目录，而且没有措辞断言——行为变了而指引没变，全套测试仍绿。
 11-21 起三平台命令统一收成薄指针，正文只在技能里（`specrune-next` / `specrune-finish-work`），
 `TestRepoInstalledCommandsMatchPluginSources` 另外钉住仓库安装副本与插件源逐字节一致。
