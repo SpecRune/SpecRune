@@ -1,70 +1,24 @@
 ---
-description: Wrap up: verify the tree, archive finished tasks, record the session
+description: Wrap up a finished task — record the session, then archive it
 ---
 
 # Finish Work
 
-Wrap up the session: verify the tree, record the session, archive the finished
-task(s). Code commits are NOT done here — they belong to the workflow's commit
-step and must already be in history. That step is named, not numbered: numbers
-differ per workflow template and a stale one points at the wrong step with no
-error.
+Load the `specrune-finish-work` skill and follow it. It is the single source of
+truth for this flow: verify the tree, record the session, archive the finished
+task(s).
 
-## Step 1: Survey current state
+Why this file is short: a skill of the same name ships alongside it, and Claude
+Code runs the skill when both exist. Repeating the steps here would only create
+a second copy that drifts.
 
-```bash
-specrune context --mode record
-git status --porcelain
-```
-
-Record mode lists active tasks, dirty paths, and recent commits (the hashes
-Step 3 needs). If it surfaces other completed tasks, ask once — "These N tasks
-look done — archive them too this round? [y/N]", default no. The bound task is
-archived regardless.
-
-## Step 2: Classify dirty paths
-
-Ignore `.specrune/workspace/`, `.specrune/tasks/` and `.specrune/sessions/`:
-this flow writes there. For the rest, decide whether each path is this task's
-work (cited in `prd.md` / the manifests, or in code areas of its scope) or
-another window's. Then:
-
-- **This task's work** — stop. Report the paths and send the user back to the
-  commit step. Do not `git commit` here and do not ask the user to.
-- **Unrelated** — report once and continue.
-- **Unsure** — ask once, then route by the answer.
-
-## Step 3: Record the session
-
-Verify every acceptance criterion in `prd.md` first — the summary claims what
-happened.
+If the skill is missing, install it first — with the same scope this plugin was
+installed at (`--scope project` when `.claude/` sits inside the project,
+`--scope global` otherwise):
 
 ```bash
-specrune session record --title "Session title" \
-  --commit "hash1,hash2" \
-  --summary "Brief summary of what happened" \
-  --next-step "What the next session should pick up first"
+specrune skills install --adapter claude --scope project   # or --scope global
 ```
 
-**Record before archiving.** The record's `task:` field resolves from the
-active-task pointer, and `task archive` clears session pointers aimed at the task
-it moves — archiving first leaves the field empty and still exits 0. Pass the
-work commits from Step 1, not the archive commits.
-
-`--next-step` is for a session with no memory of this one: name the concrete
-next action, not a topic. Repeat the flag for several items; the first is what
-gets surfaced. Older records without Next Steps are normal — do not backfill.
-
-## Step 4: Finish and archive
-
-```bash
-specrune task finish
-specrune task archive <task>
-```
-
-At minimum the bound task, plus any extras confirmed in Step 1. Archive moves
-the directory to `.specrune/tasks/archive/<YYYY-MM>/`, clears session pointers,
-and commits. It marks the task `completed` — except `canceled`, which keeps its
-status and empty completion date. Skip when there is no task.
-
-Final commit order: work commit → session record → `chore(task): archive ...`.
+Do not reconstruct the flow from this file; a partial wrap-up archives the task
+without recording it, which is worth less than doing nothing.
