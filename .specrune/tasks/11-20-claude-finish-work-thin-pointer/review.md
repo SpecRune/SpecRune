@@ -29,7 +29,7 @@ Notes: 守护测试 `TestFinishWorkRecordsBeforeArchive`（模板 / `.pi` / `.op
 Diff: working tree vs HEAD（`plugins/claude/commands/specrune-finish-work.md`，18 行 → 25 行）
 Reviewer: 主会话内联审查（inline: weaker freshness）
 Candidate: green
-Verdict: pending
+Verdict: green
 New: none
 Verified: F1
 Notes: F1 的修复已核对：指针里的两条 scope 形态与 `specrune skills install` 的实际接口一致。重新核对六条验收：命令不含步骤命令序列（`session record` / `task archive` 计数 0）；frontmatter 正则 `^---\ndescription: .+\n---\n\n` 通过；两份 description 分工明确（命令述「做什么」，技能述「何时用 + 边界」）；技能正文未改（`git diff --stat` 单文件）；插件测试 41/1，失败项为既有 macOS 符号链接问题；守护测试全绿。范围纪律：只改一个文件，无多余抽象、无不可能状态的兜底。规范 `skill-docs-package.md:15` 明确不覆盖 `plugins/claude/commands/` 斜杠命令正文，K1-K10 不适用于本文件；`TestFinishWorkRecordsBeforeArchive` 的三个受管副本未受影响。
