@@ -2,7 +2,7 @@
   "id": "panel-review-doc-kind",
   "name": "panel-review-doc-kind",
   "title": "面板详情补「审查」维度（review.md）",
-  "description": "DSH 面板任务详情增加 review.md 评审台账维度，与手机端 SpecRuneKit 的「审查」标签对齐：宿主 DOC_FILES 与前端 DOC_ORDER/DOC_LABEL 各加一项，复用现有读取/渲染/截断；补源码级回归断言与契约描述。",
+  "description": "DSH 面板任务详情增加 review.md 评审台账维度：宿主 DOC_FILES 与前端 DOC_ORDER/DOC_LABEL 各加一项，复用现有读取/渲染/截断；补源码级回归断言。",
   "status": "completed",
   "dev_type": null,
   "scope": null,

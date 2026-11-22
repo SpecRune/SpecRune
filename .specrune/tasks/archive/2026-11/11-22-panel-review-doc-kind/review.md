@@ -44,7 +44,7 @@ Notes:
 - R3 复核（顺序）：两端均 prd/design/implement/record/research/review，一致。
 - 验收「无 review.md 不出空标签」：docs.review 缺失时被 docKeys 过滤（:1157），成立。
 - R4 复核（回归断言）：source.test.mjs 新增用例断言宿主 DOC_FILES 含 `["review", "review.md"]` 且 research<review、DOC_ORDER 含 review 且 research<review、DOC_LABEL 含 `review:\s*"审查"`；回退敏感性抽查通过（见下）。断言可被回退触发。
-- 无新 finding：新增/复核未发现 blocker/major，无新 nit。范围未外溢（未改 CLI/手机端/部署机制/契约 schema）。
+- 无新 finding：新增/复核未发现 blocker/major，无新 nit。范围未外溢（未改 CLI/部署机制/契约 schema）。
 
 ## 验证命令与关键输出（Round 2）
 

@@ -39,21 +39,21 @@
 ## 备选方案
 
 - **A（采用）**：宿主 DOC_FILES + 前端 DOC_ORDER/DOC_LABEL 加项，复用全部现有机制。最小、同构、无契约破坏。
-- **B**：新增 `hasReview` flags 门控 —— 需改 CLI 输出契约，超出范围；手机端已证明试读容错足够。
+- **B**：新增 `hasReview` flags 门控 —— 需改 CLI 输出契约，超出范围。
 - **C**：research 式目录清单 —— review.md 是单文件，不适用。
-- 选 A：与手机端 `availableDocs` 的「docs 有则显示」同构，两端标签顺序一致。
+- 选 A：与现有 record/research 的「docs 有则显示」同构，标签顺序一致。
 
-## 与手机端对齐
+## 与其他文档维度的一致性
 
-| | 面板 | 手机端 |
-|---|---|---|
-| 存放 | `docs.review`（字符串键） | `detail.docs[.review]`（枚举键） |
-| 文件名 | `review.md` | `.review.fileName = "review.md"` |
-| 标签 | `DOC_LABEL.review = "审查"` | `SpecRuneDocKind.review.label = "审查"` |
-| 出现条件 | `docs.review` 存在 | `allCases.filter{docs[$0]!=nil}` |
-| 顺序 | research 之后 | allCases 中 research 之后 |
+| 维度 | review 的口径 |
+|---|---|
+| 存放 | `docs.review`（字符串键，与 prd/design 同构） |
+| 文件名 | `review.md` |
+| 标签 | `DOC_LABEL.review = "审查"` |
+| 出现条件 | `docs.review` 存在即出现，缺文件不出现标签 |
+| 顺序 | research 之后 |
 
 ## 风险
 
 - 部署漂移：只改源；部署副本由用户安装流程刷新。`deploy-drift.test.mjs` 会因本机副本未更新而红，这是既有机制，不属本任务范围（在 prd 验收已注明）。
-- 缺文件容错：review 走试读路径，读不到即不出现标签，与手机端一致。
+- 缺文件容错：review 走试读路径，读不到即不出现标签，与 record/research 一致。
