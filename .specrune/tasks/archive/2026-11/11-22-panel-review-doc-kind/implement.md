@@ -2,10 +2,10 @@
 
 ## 步骤
 
-- [ ] S1 `plugins/dsh/panel/lib/index.js`：`DOC_FILES` 追加 `["review", "review.md"]`（放在 research 之后）。
-- [ ] S2 `plugins/dsh/panel/lib/client.js`：`DOC_ORDER` 追加 `"review"`（research 之后），`DOC_LABEL` 追加 `review: "审查"`。
-- [ ] S3 `plugins/dsh/panel/test/source.test.mjs`：新增断言，钉住 DOC_FILES 含 `review.md`、DOC_LABEL 含「审查」。
-- [ ] S4 本地验证：读源码确认两处改动；`node --test`（或 `task plugins:test` 中相关用例）通过；确认 review 处于 research 之后。
+- [x] S1 `plugins/dsh/panel/lib/index.js`：`DOC_FILES` 追加 `["review", "review.md"]`（放在 research 之后）。
+- [x] S2 `plugins/dsh/panel/lib/client.js`：`DOC_ORDER` 追加 `"review"`（research 之后），`DOC_LABEL` 追加 `review: "审查"`。
+- [x] S3 `plugins/dsh/panel/test/source.test.mjs`：新增断言，钉住 DOC_FILES 含 `review.md`、DOC_LABEL 含「审查」。
+- [x] S4 本地验证：读源码确认两处改动；`node --test`（或 `task plugins:test` 中相关用例）通过；确认 review 处于 research 之后。
 
 ## 验证命令
 
