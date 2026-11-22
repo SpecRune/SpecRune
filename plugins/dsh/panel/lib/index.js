@@ -213,14 +213,16 @@ const validateNewBranch = (branch) => {
 // 任务产物与上下文清单（旧壳 data.rs task_detail 同契约）：docs 固定四
 // 文档、1MiB 字节生切；context = implement/check 两个 jsonl 的条目。
 const MAX_DOC_BYTES = 1 << 20;
-// 任务产物五维（10-19 增「调研」）：research.md 是调研结论的落点，与四件套
-// 同权限同截断口径；缺文件时 files[key]=false，前端据此决定要不要给入口。
+// 任务产物六维（10-19 增「调研」、10-22 补「审查」）：research.md 是调研结论的
+// 落点，review.md 是评审台账，与四件套同权限同截断口径；缺文件时 files[key]=false，
+// 前端据此决定要不要给入口。
 const DOC_FILES = [
   ["prd", "prd.md"],
   ["design", "design.md"],
   ["implement", "implement.md"],
   ["record", "record.md"],
   ["research", "research.md"],
+  ["review", "review.md"],
 ];
 // jsonl 逐行解析：坏行跳过（与旧壳一致）；_example 行是模板占位，
 // 保留为 example 标记行（面板显示为「示例」而不是当成真实条目）。

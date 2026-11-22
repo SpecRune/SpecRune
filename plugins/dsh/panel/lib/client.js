@@ -38,8 +38,10 @@ window.__ModuleLoader__.load({
     // 要求引用稳定，换新对象会丢弃它的增量渲染缓存）。
     // 五维（10-19 增「调研」）：research.md 与四件套同权限同截断口径，宿主侧
     // DOC_FILES 同步加键；缺文件时 docs[key] 不存在，标签自动不出现。
-    const DOC_ORDER = ["prd", "design", "implement", "record", "research"];
-    const DOC_LABEL = { prd: "PRD", design: "设计", implement: "实施", record: "记录", research: "调研" };
+    // 六维（10-22 补「审查」）：review.md 是评审台账，与五件套同权限同截断口径；
+    // 缺文件时 docs[key] 不存在，标签自动不出现。
+    const DOC_ORDER = ["prd", "design", "implement", "record", "research", "review"];
+    const DOC_LABEL = { prd: "PRD", design: "设计", implement: "实施", record: "记录", research: "调研", review: "审查" };
     const MD_LABELS = { code: { copyLabel: "复制", copiedLabel: "已复制" }, footnotes: "脚注" };
 
     const PANEL_ID = "specrune-panel";
