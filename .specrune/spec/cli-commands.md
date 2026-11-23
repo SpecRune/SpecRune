@@ -450,8 +450,9 @@ req:task-decomposition#task-decomposition-gate 落地的命令形态，规格与
 | `task create --depends-on <T>` | `taskCreate` → `specrune.CreateParams.DependsOn` | 可重复或逗号分隔；只能指向同一 `--parent` 下已存在的兄弟任务，无 `--parent` 时拒绝。解析全部在任何写入之前 |
 | `task finish --force` | `taskFinish` | 越过「子任务未全部完成」的父任务闸门；`Bypassed` 在文本与 `--json` 两条路径都输出 |
 
-`task next` 与 `set-decompose` 已登记进 `taskSubcommands` 与两级帮助，子命令清单
-（req:guides/cli-command-inventory#subcommand-dispatch）同步为 21 个。
+`task next` 与 `set-decompose` 已登记进 `taskSubcommands` 与两级帮助。**这里不记数**——清单
+只有 `taskSubcommands` 一张（纪律见 req:guides/cli-command-inventory#subcommand-dispatch），
+文档里的计数只会变成一个被忘记更新的数字。
 
 ### 不做 {#option-registration-not-done}
 

@@ -7,113 +7,17 @@
 
 ---
 
-## 签名 {#signatures}
+## 命令面只有四张清单，别在这里抄一遍 {#command-inventory}
 
-```go
-// core/internal/cli/cli.go
-type App struct {
-    Version string
-    Stdout  io.Writer
-    Stderr  io.Writer
-    Stdin   io.Reader
-    Cwd     string
+根命令的分发 switch（`core/internal/cli/cli.go` 的 `App.Run`）与四张子命令清单
+（`taskSubcommands` / `sessionSubcommands` / `memSubcommands` / `snapshotSubcommands`，
+分别在 `core/internal/cli/` 的 `task.go` / `session.go` / `mem.go` / `misc.go`）是**唯一来源**；
+根命令与别名的全集由 `help_test.go` 的 `rootCommands` 与 `parity_test.go` 的
+`TestDispatchCoversEveryRootCommand` **双向**锁住——switch 加了命令而清单漏补会报错，
+清单加了名字而根帮助漏写也报错。要数有几条命令、有哪些别名、`task` 族有哪几个子命令，
+读这几张表与测试，不读文档：文档里的清单只在被人忘记更新的那段时间准确。
 
-    uiOut    *ui.Env   // 惰性
-    uiErrEnv *ui.Env   // 惰性
-}
-
-func (a *App) ui() *ui.Env              // 绑 Stdout
-func (a *App) uiErr() *ui.Env           // 绑 Stderr
-func (a *App) Run(args []string) int    // 唯一的退出码决策点
-
-type UsageError struct{ Msg string }
-
-func parseArgs(args []string, boolFlags ...string) *argSet
-func (s *argSet) flag(names ...string) string
-func (s *argSet) raw(name string) (string, bool)
-func (s *argSet) boolFlag(names ...string) bool
-func (s *argSet) multi(names ...string) []string
-func (s *argSet) arg(i int) string
-
-func (a *App) repoRoot(flags *argSet) string
-func (a *App) repoRootFrom(explicit string) string
-func (a *App) requireRepo(flags *argSet) (string, error)
-func (a *App) printJSON(v any) error
-```
-
-**符号名即定位手段。** 上表每行左侧就是它在代码里的声明形态，按名检索即可；
-不另记行号——行号随任何一次前部插入整体失准，而 `specs --check` 对此无感
-（实测这张表曾有 11 处漂移，其中 `silentExit` 偏了 247 行）。
-
-`silentExit` 不定义在 `cli.go`，在 `core/internal/cli/task.go`——「结果已输出，只需退出码」：
-
-```go
-type silentExit struct{ code int }
-```
-
-`internal/cli` 的非测试代码里没有任何 `os/exec`。外部命令只有 git，经
-`specrune.RunGit` / `RunGitFull` 封装；`hook-serve` 自己也不 spawn——它是被宿主
-popen 的那个子进程（见 [ipc-protocol.md](../backend/ipc-protocol.md)）。
-
----
-
-## 根命令表 {#command-table}
-
-分发 switch 在 `core/internal/cli/cli.go` 的 `App.Run`，每个 case 只做一次转发。清单由
-`help_test.go` 的 `rootCommands` 与 `parity_test.go` 的
-`TestDispatchCoversEveryRootCommand` **双向**锁住：switch 加命令而清单漏补报错，
-清单加名字而根帮助漏写也报错。
-
-| 命令 | 别名 | 分发 |
-|---|---|---|
-| `init` | — | `cmdInit` |
-| `context` | — | `cmdContext`（含 `compile` 子命令） |
-| `inject` | — | `cmdInject` |
-| `hook-serve` | — | `cmdHookServe` |
-| `hook-claude` | — | `cmdHookClaude`（`core/internal/cli/cli.go`；裸帮助检查在 case 内先于 `cmdHookClaude`，见下表「先于 `parseArgs` 的裸检查」） |
-| `codex-hook` | — | `cmdCodexHook` |
-| `import` | — | `cmdImport` |
-| `packages` | — | `cmdPackages` |
-| `specs` | `spec` | `cmdSpecs` |
-| `task` | — | `cmdTask` |
-| `tasks` | — | `cmdTask(["list"] + rest)` |
-| `session` | — | `cmdSession` |
-| `mem` | — | `cmdMem` |
-| `snapshot` | `snapshots` | `cmdSnapshot` |
-| `update` | — | `cmdUpdate` |
-| `upgrade` | — | `cmdUpgrade` |
-| `uninstall` | — | `cmdUninstall` |
-| `ablate` | — | `cmdAblate` |
-| `restore` | — | `cmdRestore` |
-| `platforms` | — | `cmdPlatforms` |
-| `skills` | — | `cmdSkills`（`install` / `remove` / `status` / `migrate`） |
-| `doctor` | — | `cmdDoctor` |
-| `dispatch` | — | `cmdDispatch` |
-| `workflow` | — | `cmdWorkflow`（`sync`） |
-
-**23 条根命令 + 3 条别名**（`spec` / `tasks` / `snapshots`）。
-`help` / `-h` / `--help` / `version` / `-v` / `--version` 在 switch 里**提前
-return 0**，不进命令表。
-
-### `task` 族 21 个（`taskSubcommands`，`core/internal/cli/task.go`）
-
-`create` / `start` / `current` / `finish` / `next` / `list`(ls) / `show`(get) /
-`archive` / `list-archive` / `rename` / `add-context` / `list-context` /
-`validate` / `add-subtask` / `remove-subtask` / `set-branch` /
-`set-base-branch` / `set-scope` / `set-meta` / `set-status` / `set-decompose`。
-
-`next` 与 `set-decompose` 属 req:task-decomposition#task-decomposition-gate：
-前者取活（纯读），后者写不拆理由。`create` 新增 `--depends-on`、`finish` 新增
-`--force`，两者都是需求规格登记的形态，不是新子命令。
-
-### 其余四组
-
-| 组 | 清单来源 | 内容 |
-|---|---|---|
-| `session` | `sessionSubcommands`（`core/internal/cli/session.go`） | `record` / `log` |
-| `mem` | `memSubcommands`（`core/internal/cli/mem.go`） | `list` / `search` / `context` / `extract` / `projects` |
-| `snapshot` | `snapshotSubcommands`（`core/internal/cli/misc.go`） | `list` / `show` / `diff` |
-| `skills` | `skillsSubcommands`（`core/internal/cli/skills.go`） | `install` / `remove` / `status` / `migrate` |
+唯一需要在文档里说的是它们**为什么这么摆**，见下一节的三条纪律。
 
 ---
 
