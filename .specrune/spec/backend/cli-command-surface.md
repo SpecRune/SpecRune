@@ -232,7 +232,7 @@
 | 替换 | rename 链（exe → `.old` → 新 → exe），第二跳失败尽力还原 |
 
 **失败安全硬约束**：查询 / 下载 / 校验 / 替换**任一步失败，现有二进制 byte 级不变**
-（req:cli-commands#upgrade-behavior-contract）。**不设回滚命令**。
+（req:upgrade-contract#upgrade-behavior-contract）。**不设回滚命令**。
 
 `requireInteractive`（`core/internal/cli/lifecycle.go` 的 `App.requireInteractive`）在非交互 shell 里拒绝请求确认（退出码 2），
 不默认同意。被 `update` / `uninstall` / `ablate` / `restore` / `import` 调用。

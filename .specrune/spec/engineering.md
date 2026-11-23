@@ -53,7 +53,7 @@
 |---|---|---|
 | JSON 编解码 | `encoding/json` | stdlib。`--json` 输出与快照存储都在用 |
 | **stdio 分帧** | **自写 Content-Length 分帧（`ipc/frame.go`）** | stdlib，**必须保留**——`hook-serve` 桥在用（req:architecture#injection-bridge-process-shape），载体是 stdio 管道 + `os.File` |
-| HTTP 客户端 | `net/http` | stdlib——`upgrade` 的 GitHub Release 下载在用（req:cli-commands#upgrade-command） |
+| HTTP 客户端 | `net/http` | stdlib——`upgrade` 的 GitHub Release 下载在用（req:upgrade-contract#upgrade-behavior-contract） |
 | 并发与同步 | goroutine + `sync` + `context` | stdlib |
 | 子进程（宿主拉起 `hook-serve`） | `os/exec` | stdlib；子代理由宿主工具派发，SpecRune 不派生此类进程 |
 | 命令行参数解析 | 手写 `parseArgs`（req:backend/cli-command-surface#parse-args） | `flag` 在第一个位置参数后停止解析选项，不满足「子命令 + 位置参数 + 任意位置长选项」 |

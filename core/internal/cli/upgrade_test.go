@@ -13,16 +13,16 @@ import (
 	"testing"
 )
 
-// 本文件锁死 req:cli-commands#upgrade-command（upgrade 命令契约）：版本比较、资产命名、
+// 本文件锁死 req:upgrade-contract#upgrade-behavior-contract（upgrade 命令契约）：版本比较、资产命名、
 // checksums 解析，以及经 httptest 注入的端到端流程——网络交互不触真网。
-// 失败安全是 req:cli-commands#upgrade-behavior-contract 硬约束，对应「校验失败后旧二进制 byte 级不变」的断言。
+// 失败安全是 req:upgrade-contract#upgrade-behavior-contract 硬约束，对应「校验失败后旧二进制 byte 级不变」的断言。
 
 func TestNeedsUpgrade(t *testing.T) {
 	cases := []struct {
 		local, latest string
 		want          bool
 	}{
-		// 相等：剥 v 前缀后比较（req:cli-commands#upgrade-behavior-contract）。
+		// 相等：剥 v 前缀后比较（req:upgrade-contract#upgrade-behavior-contract）。
 		{"v0.1.5", "v0.1.5", false},
 		{"0.1.5", "v0.1.5", false},
 		{"v0.1.5", "0.1.5", false},
@@ -35,14 +35,14 @@ func TestNeedsUpgrade(t *testing.T) {
 		{"v0.2", "v0.2.0", false},
 		{"v0.2", "v0.2.1", true},
 		{"v0", "v0.0.1", true},
-		// dev 构建一律视为可升级（req:cli-commands#upgrade-behavior-contract：dev 版本号不可信）。
+		// dev 构建一律视为可升级（req:upgrade-contract#upgrade-behavior-contract：dev 版本号不可信）。
 		{"0.0.0-dev", "v0.1.5", true},
 		{"0.1.0-dev", "v0.1.4", true},
 		{"dev", "v0.1.5", true},
 		{"", "v0.1.5", true},
 		// 本地无法解析为数字段：可升级。
 		{"abc", "v0.1.5", true},
-		// 远端 tag 非数字段形态：保守放行（req:cli-commands#upgrade-behavior-contract）。
+		// 远端 tag 非数字段形态：保守放行（req:upgrade-contract#upgrade-behavior-contract）。
 		{"v0.1.5", "nightly", true},
 	}
 	for _, tc := range cases {
@@ -53,7 +53,7 @@ func TestNeedsUpgrade(t *testing.T) {
 }
 
 func TestUpgradeAssetName(t *testing.T) {
-	// 与 Taskfile release 任务命名严格一致（req:cli-commands#upgrade-behavior-contract）；windows 必带 .exe，
+	// 与 Taskfile release 任务命名严格一致（req:upgrade-contract#upgrade-behavior-contract）；windows 必带 .exe，
 	// 其余平台必不带——扩展名跟 GOOS 走，不跟宿主走。
 	cases := []struct {
 		tag, goos, arch, want string
@@ -149,7 +149,7 @@ func newUpgradeFixture(t *testing.T, latestTag, assetName string) *upgradeFixtur
 		fmt.Fprint(w, strings.ReplaceAll(releaseJSON, "{{BASE}}", fx.server.URL))
 	})
 	// 私有仓的下载入口是 API 资产端点（Accept: octet-stream），不是
-	// browser_download_url（req:cli-commands#upgrade-behavior-contract）；fixture 照实镜像。
+	// browser_download_url（req:upgrade-contract#upgrade-behavior-contract）；fixture 照实镜像。
 	mux.HandleFunc("GET /assets/"+assetName, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(fx.newBody)
 	})
@@ -165,7 +165,7 @@ func (fx *upgradeFixture) deps(exePath string) upgradeDeps {
 	return upgradeDeps{apiURL: fx.server.URL + "/releases/latest", client: fx.server.Client(), exePath: exePath}
 }
 
-// TestUpgradeSendsBearerToken 锁死私有仓鉴权契约（req:cli-commands#upgrade-behavior-contract/req:cli-commands#upgrade-known-limits）：deps 带
+// TestUpgradeSendsBearerToken 锁死私有仓鉴权契约（req:upgrade-contract#upgrade-behavior-contract/req:upgrade-contract#upgrade-known-limits）：deps 带
 // 令牌时，API 请求必须挂 Bearer 头。
 func TestUpgradeSendsBearerToken(t *testing.T) {
 	dir := t.TempDir()
@@ -209,7 +209,7 @@ func TestUpgradeSuccessReplacesBinary(t *testing.T) {
 	if string(got) != string(fx.newBody) {
 		t.Errorf("升级后内容 = %q, want %q", got, fx.newBody)
 	}
-	// Unix 上执行位必须补上（req:cli-commands#upgrade-behavior-contract：下载落盘 0644，替换后 0755）。
+	// Unix 上执行位必须补上（req:upgrade-contract#upgrade-behavior-contract：下载落盘 0644，替换后 0755）。
 	// Windows 的 chmod 只翻只读位，os.Stat 的 Perm() 恒为 0666，
 	// 该断言仅对 Unix 有意义；swapBinary 内部同样按 GOOS 跳过 chmod。
 	if runtime.GOOS != "windows" {
@@ -310,7 +310,7 @@ func TestUpgradeDevVersionUpgrades(t *testing.T) {
 	exe := fx.writeOldBinary(dir)
 
 	// dev 构建即便版本号「更大」（0.1.0-dev vs 0.1.5 的段比较不可信），
-	// 也必须走升级（req:cli-commands#upgrade-behavior-contract）。
+	// 也必须走升级（req:upgrade-contract#upgrade-behavior-contract）。
 	app := newUpgradeTestApp("0.1.0-dev")
 	if err := app.runUpgrade(false, fx.deps(exe)); err != nil {
 		t.Fatalf("dev 版本应可升级: %v", err)

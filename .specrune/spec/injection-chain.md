@@ -43,7 +43,7 @@ worktree 冲突）全部源自「靠会话身份推断 active 任务」。本方
    `before_agent_start` 的 `systemPromptOptions.sections`，宿主按段名 diff 只追补 delta，稳定
    由宿主保证；返回整个 `systemPrompt` 是「替换该 run 的 prompt」的重手段，只在宿主无 sections
    时退化使用。易变状态（git / 任务进度 / 计数 / 时间戳 / 自动升级提示，
-   req:cli-commands#auto-update-contract）一律走 append-only 消息，禁止进 systemPrompt。会话上下文据此
+   req:upgrade-contract#auto-update-contract）一律走 append-only 消息，禁止进 systemPrompt。会话上下文据此
    拆成 `session.context --mode stable` 与 `--mode volatile`。
 2. **注入幂等**。注入块用哨兵包裹，重复注入可被识别去重，且要在 compaction 后依然存活；主会话
    的两条注入（稳定段与逐轮消息）同样以哨兵起头，不只子代理 prompt。

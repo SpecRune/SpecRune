@@ -18,16 +18,16 @@ import (
 	"specrune/internal/specrune"
 )
 
-// upgrade 命令：从 GitHub Release 自更新二进制（req:cli-commands#upgrade-command）。
+// upgrade 命令：从 GitHub Release 自更新二进制（req:upgrade-contract#upgrade-behavior-contract）。
 //
-// 失败安全是本命令的硬约束（req:cli-commands#upgrade-behavior-contract）：查询、下载、校验、替换任何
+// 失败安全是本命令的硬约束（req:upgrade-contract#upgrade-behavior-contract）：查询、下载、校验、替换任何
 // 一步失败，现有二进制必须 byte 级不变。替换用 rename 链而非覆盖写——Windows 禁止
 // 写/删运行中的 exe，但允许 rename。
 
 const (
-	// upgradeAPIURL 查询最新稳定版；该端点天然排除 prerelease（req:cli-commands#upgrade-behavior-contract）。
+	// upgradeAPIURL 查询最新稳定版；该端点天然排除 prerelease（req:upgrade-contract#upgrade-behavior-contract）。
 	upgradeAPIURL = "https://api.github.com/repos/SpecRune/SpecRune/releases/latest"
-	// upgradeOldSuffix 旧二进制的改名后缀；不做回滚命令（req:cli-commands#upgrade-known-limits），回滚靠
+	// upgradeOldSuffix 旧二进制的改名后缀；不做回滚命令（req:upgrade-contract#upgrade-known-limits），回滚靠
 	// 手工把 .old 改回原名。
 	upgradeOldSuffix = ".old"
 )
@@ -55,7 +55,7 @@ type upgradeDeps struct {
 }
 
 // newRequest 统一构造请求：带令牌时挂 Bearer，私有仓的 API 与资产下载
-// 均靠它过鉴权（req:cli-commands#upgrade-behavior-contract）。
+// 均靠它过鉴权（req:upgrade-contract#upgrade-behavior-contract）。
 func (deps upgradeDeps) newRequest(method, url string) (*http.Request, error) {
 	req, err := http.NewRequest(method, url, nil)
 	if err != nil {
@@ -78,7 +78,7 @@ func upgradeToken() string {
 	return os.Getenv("GH_TOKEN")
 }
 
-// cmdUpgrade 实现 `specrune upgrade`（req:cli-commands#upgrade-command）。
+// cmdUpgrade 实现 `specrune upgrade`（req:upgrade-contract#upgrade-behavior-contract）。
 func (a *App) cmdUpgrade(args []string) error {
 	fs := flag.NewFlagSet("upgrade", flag.ContinueOnError)
 	check := fs.Bool("check", false, "只查询最新版本，不下载不替换")
@@ -176,7 +176,7 @@ func (a *App) runUpgrade(checkOnly bool, deps upgradeDeps) error {
 	return nil
 }
 
-// fetchLatestRelease 查询最新稳定 release（req:cli-commands#upgrade-behavior-contract）。
+// fetchLatestRelease 查询最新稳定 release（req:upgrade-contract#upgrade-behavior-contract）。
 func fetchLatestRelease(deps upgradeDeps) (*ghRelease, error) {
 	req, err := deps.newRequest("GET", deps.apiURL)
 	if err != nil {
@@ -200,7 +200,7 @@ func fetchLatestRelease(deps upgradeDeps) (*ghRelease, error) {
 	return &rel, nil
 }
 
-// needsUpgrade 判断本地版本是否需要升级到 latest（req:cli-commands#upgrade-behavior-contract 版本比较契约）。
+// needsUpgrade 判断本地版本是否需要升级到 latest（req:upgrade-contract#upgrade-behavior-contract 版本比较契约）。
 //
 // 规则：剥 `v` 前缀按 `.` 分段数字比较，段数不齐补零；相等返回 false；本地无法解析
 // 为数字段（含 `dev` 形态）→ 一律 true——dev 版本号不可信，不能作为「比远端新」的依据。
@@ -256,7 +256,7 @@ func segAt(segs []int, i int) int {
 	return 0
 }
 
-// pickAsset 按 req:cli-commands#upgrade-behavior-contract 的命名规则选本机平台资产，与 Taskfile release 严格一致。
+// pickAsset 按 req:upgrade-contract#upgrade-behavior-contract 的命名规则选本机平台资产，与 Taskfile release 严格一致。
 func pickAsset(rel *ghRelease) (*ghAsset, error) {
 	want := upgradeAssetName(rel.TagName, runtime.GOOS)
 	for i := range rel.Assets {
@@ -273,7 +273,7 @@ func pickAsset(rel *ghRelease) (*ghAsset, error) {
 }
 
 // upgradeAssetName 拼平台资产名：specrune_<tag>_<os>_<arch>[.exe]，
-// 与 Taskfile release 任务的命名严格一致（req:cli-commands#upgrade-behavior-contract）。goos 参数化以便测试
+// 与 Taskfile release 任务的命名严格一致（req:upgrade-contract#upgrade-behavior-contract）。goos 参数化以便测试
 // 覆盖三平台矩阵。
 func upgradeAssetName(tag, goos string) string {
 	name := "specrune_" + tag + "_" + goos + "_" + runtime.GOARCH
@@ -285,7 +285,7 @@ func upgradeAssetName(tag, goos string) string {
 
 // resolveExePath 取正在运行的二进制的真实路径。解析符号链接：经 symlink 安装时
 // （/usr/local/bin/specrune -> ...），升级目标是实体文件而非链接本身。不做 PATH 搜索
-// （req:cli-commands#upgrade-behavior-contract）——升级「这一份」。
+// （req:upgrade-contract#upgrade-behavior-contract）——升级「这一份」。
 func resolveExePath(deps upgradeDeps) (string, error) {
 	path := deps.exePath
 	if path == "" {
@@ -304,7 +304,7 @@ func resolveExePath(deps upgradeDeps) (string, error) {
 	return abs, nil
 }
 
-// downloadAsset 把资产下载到目标同目录的临时文件（req:cli-commands#upgrade-behavior-contract），返回临时路径。
+// downloadAsset 把资产下载到目标同目录的临时文件（req:upgrade-contract#upgrade-behavior-contract），返回临时路径。
 func (a *App) downloadAsset(deps upgradeDeps, asset *ghAsset, exePath string) (string, error) {
 	tmpPath := filepath.Join(filepath.Dir(exePath),
 		fmt.Sprintf(".state.upgrade.%d.tmp", os.Getpid()))
@@ -343,7 +343,7 @@ func downloadToFile(deps upgradeDeps, url, dst string) error {
 }
 
 // verifyChecksum 从 release 资产清单里找 checksums.txt（它本身就是一个
-// 资产），比对刚下载的临时文件。只防传输损坏，不防投毒（req:cli-commands#upgrade-known-limits）。
+// 资产），比对刚下载的临时文件。只防传输损坏，不防投毒（req:upgrade-contract#upgrade-known-limits）。
 func verifyChecksum(deps upgradeDeps, rel *ghRelease, asset *ghAsset, tmpPath string) error {
 	checksums, err := fetchChecksums(deps, rel)
 	if err != nil {
@@ -458,7 +458,7 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// swapBinary 执行 rename 链替换（req:cli-commands#upgrade-behavior-contract）：当前 exe → .old，新文件 → 原路径；
+// swapBinary 执行 rename 链替换（req:upgrade-contract#upgrade-behavior-contract）：当前 exe → .old，新文件 → 原路径；
 // 第二跳失败则把 .old 改回原路径尽力还原。成败均不破坏现有可用二进制。
 func swapBinary(exePath, newPath string) error {
 	oldPath := exePath + upgradeOldSuffix
@@ -483,7 +483,7 @@ func swapBinary(exePath, newPath string) error {
 		}
 	}
 	// .old 清理在 Windows 上常因旧进程仍持有映像而失败：静默容忍
-	// （req:cli-commands#upgrade-behavior-contract），留待下次升级覆盖。
+	// （req:upgrade-contract#upgrade-behavior-contract），留待下次升级覆盖。
 	_ = os.Remove(oldPath)
 	return nil
 }

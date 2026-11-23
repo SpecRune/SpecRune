@@ -19,7 +19,7 @@
 
 ### 非目标 {#non-goals}
 
-不做社区市场与模板生态；自更新由 req:cli-commands#upgrade-command 提供（`upgrade` 经 GitHub Release 更新二进制；模板与文件的版本更替仍走本地 `update` 命令的三向合并）。
+不做社区市场与模板生态；自更新由 req:upgrade-contract#upgrade-behavior-contract 提供（`upgrade` 经 GitHub Release 更新二进制；模板与文件的版本更替仍走本地 `update` 命令的三向合并）。
 
 ---
 
