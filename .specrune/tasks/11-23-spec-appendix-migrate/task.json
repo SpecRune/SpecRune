@@ -1,0 +1,29 @@
+{
+  "id": "spec-appendix-migrate",
+  "name": "spec-appendix-migrate",
+  "title": "本仓 spec 全量搬进附录",
+  "description": "按「## 附录」约定把 .specrune/spec/ 现有 48 份 / 713KB 依次改造：纯说明、命令清单、字段表、示例搬进文末附录，契约块与验收判据留在正文；按层分批推进，每批以 specs --check 全绿与 compile 注入体积下降为终点；不改任何契约语义。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-23",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-23-spec-cut-progressive",
+  "depends_on": [
+    "11-23-spec-appendix-inject"
+  ],
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

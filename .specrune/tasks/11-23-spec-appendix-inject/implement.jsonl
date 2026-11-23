@@ -1,0 +1,4 @@
+{"file":".specrune/spec/injection-chain.md","reason":"规范选取与注入机制、预算与失败口径"}
+{"file":".specrune/spec/backend/injection-chain-impl.md","reason":"候选构造与裁剪、字节预算、降级与可观测"}
+{"file":".specrune/spec/spec-assertion.md","reason":"断言与引用的写法口径"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"测试组织与命名口径"}
