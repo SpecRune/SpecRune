@@ -12,7 +12,7 @@
   "assignee": "Jia Sui",
   "createdAt": "2026-11-23",
   "completedAt": null,
-  "branch": "master",
+  "branch": "task/compile-missing-file-ledger",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
