@@ -8,7 +8,7 @@ import (
 	"specrune/internal/specrune"
 )
 
-// cmdDoctor 实现 `specrune doctor`（req:subagents#codex-host-integration）：research 报告
+// cmdDoctor 实现 `specrune doctor`（req:codex-host#codex-scope-assets）：research 报告
 // 证据卡与 manifest 引用的 core 校验；--fix 对无卡报告自动补
 // INCONCLUSIVE 卡。
 func (a *App) cmdDoctor(args []string) error {
@@ -43,7 +43,7 @@ func (a *App) cmdDoctor(args []string) error {
 			projectVersion, a.Version))
 	}
 	// 退出码与输出形态无关（req:cli-contract#house-rule-exit-code，与 task validate 同款）：errors>0=1，
-	// 仅 warnings=0——无卡旧格式合法（req:subagents#codex-scope-assets）。
+	// 仅 warnings=0——无卡旧格式合法（req:codex-host#codex-scope-assets）。
 	code := 0
 	if !res.OK() {
 		code = 1
@@ -106,7 +106,7 @@ func (a *App) cmdDoctor(args []string) error {
 }
 
 func (a *App) doctorHelp() {
-	fmt.Fprint(a.Stdout, `specrune doctor — research 证据卡与 manifest 引用校验（req:subagents#codex-host-integration）
+	fmt.Fprint(a.Stdout, `specrune doctor — research 证据卡与 manifest 引用校验（req:codex-host#codex-scope-assets）
 
 用法:
   specrune doctor [--json] [--fix]

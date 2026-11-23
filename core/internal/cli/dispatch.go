@@ -41,7 +41,7 @@ func (a *App) cmdDispatch(args []string) error {
 	strict := flags.boolFlag("codex") || platform == "codex"
 	// ResolveSession 在冲突时返回空平台，不能据此放过 Codex 的显式任务。
 	// 成功的非 Codex 显式覆盖仍遵循原身份优先级；非 Codex 显式任务也
-	// 保留从前不要求会话身份的路径（req:subagents#codex-dispatch-consistency）。
+	// 保留从前不要求会话身份的路径（req:codex-host#codex-dispatch-consistency）。
 	if sessionErr != nil && (strict || strings.TrimSpace(os.Getenv("CODEX_THREAD_ID")) != "" || taskRef == "") {
 		return fmt.Errorf("%w；当前任务无法确认，目标任务=%q", sessionErr, taskRef)
 	}

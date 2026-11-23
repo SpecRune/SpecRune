@@ -35,7 +35,7 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 | `SPECRUNE_ALLOW_HOMEDIR` | `internal/cli/lifecycle.go` | strip-in-test | 解锁家目录写入的旁路开关，泄漏进测试会放大破坏半径 |
 | `SPECRUNE_ALLOW_DIRTY_UNINSTALL` | `internal/cli/lifecycle.go` | strip-in-test | 解锁 `--yes` 脏卸载的旁路开关 |
 | `SPECRUNE_DEVELOPER` | `internal/specrune/paths.go` 常量，`internal/cli/misc.go` 读取 | propagate | 开发者身份覆盖（优先于 `.developer` 文件；常量间接读取，定向守护） |
-| `SPECRUNE_CONTEXT_ID` | `internal/specrune/paths.go` 常量，`internal/cli/session.go` 读取 | propagate | 显式会话覆盖；扩展逐命令注入（req:cli-contract#env-extension-side-notes），Claude 事件桥经 CLAUDE_ENV_FILE 导出；优先于原生变量（req:subagents#codex-session-injection），子代理继承后供 parentSession 检测 |
+| `SPECRUNE_CONTEXT_ID` | `internal/specrune/paths.go` 常量，`internal/cli/session.go` 读取 | propagate | 显式会话覆盖；扩展逐命令注入（req:cli-contract#env-extension-side-notes），Claude 事件桥经 CLAUDE_ENV_FILE 导出；优先于原生变量（req:codex-host#codex-session-injection），子代理继承后供 parentSession 检测 |
 | `SPECRUNE_PLATFORM` | `internal/specrune/platform.go` | propagate | 平台检测覆盖（优先于 `*_PROJECT_DIR` 探测）；会话身份一致性依赖它跨进程透传 |
 | `SPECRUNE_AUTO_UPDATE` | `internal/cli/autoupdate.go`、`plugins/opencode/src/plugin.ts`、`plugins/pi/src/extension.ts` | propagate | `=0` 关闭项目安装自动跟随升级；Go 触发点与宿主提示都读。升级子进程由触发点固定写入 `0`，安装器再调 CLI 时不会递归（req:cli-commands#auto-update-contract） |
 | `SPECRUNE_LAUNCHER` | `internal/specrune/installchannel.go` | propagate | npm 启动器注入的安装渠道信号（`npm/cli/lib/launcher.js`，req:backend/npm-distribution#launcher-contract）：`upgrade` / `init` / `doctor` 据此识别 npm 安装；显式信号优先，`/node_modules/` 路径兜底 |
@@ -46,7 +46,7 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 
 | 变量 | 读取点 | 分类 | 继承语义与备注 |
 |---|---|---|---|
-| `CODEX_THREAD_ID` | `internal/specrune/active.go` 原生身份表、`internal/cli/dispatch.go` 冲突防绕过 | host-native | Codex shell 原生会话身份；只作为当前调用身份信号，不借给子代理推断父任务。严格派发在身份解析冲突时仍须拒绝，见 req:subagents#codex-dispatch-consistency；测试主动隔离宿主值 |
+| `CODEX_THREAD_ID` | `internal/specrune/active.go` 原生身份表、`internal/cli/dispatch.go` 冲突防绕过 | host-native | Codex shell 原生会话身份；只作为当前调用身份信号，不借给子代理推断父任务。严格派发在身份解析冲突时仍须拒绝，见 req:codex-host#codex-dispatch-consistency；测试主动隔离宿主值 |
 | `MEM_CASE_CORPUS` | `internal/mem` 测试 | test-only | 大小写折叠语料路径 |
 | `MEM_TIME_CORPUS` | `internal/mem` 测试 | test-only | 时间戳语料路径 |
 | `MEM_ALLOW_ANY_TZ` | `internal/mem` 测试 | test-only | 放开时区严格断言 |
