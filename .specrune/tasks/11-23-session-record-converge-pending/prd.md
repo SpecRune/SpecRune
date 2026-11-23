@@ -43,11 +43,11 @@
 
 ## Acceptance Criteria
 
-- [ ] 同 session、既有记录 Completed、再次 `AddSession` → 记录文件从 1 条变 2 条，第一条逐字节不变
-- [ ] 同 session、既有记录 Pending、再次 `AddSession` → 仍 1 条，文件名与 `created` 沿用，标题 / 正文更新
-- [ ] 同 session 下 Pending + Completed 并存 → 只覆盖 Pending 那条
-- [ ] 不同 session 仍各写各的（现有 `TestAddSessionConvergesBySession` 的第三段保留）
-- [ ] `go test ./internal/specrune/ -count=1` 全绿；`specs --check` 绿
+- [x] 同 session、既有记录 Completed、再次 `AddSession` → 记录文件从 1 条变 2 条，第一条逐字节不变（`TestAddSessionCompletedRecordIsNotOverwritten`）
+- [x] 同 session、既有记录 Pending、再次 `AddSession` → 仍 1 条，文件名与 `created` 沿用，标题 / 正文更新（`TestAddSessionConvergesToPendingRecord`，正文按磁盘字节断言）
+- [x] 同 session 下 Pending + Completed 并存 → 只覆盖 Pending 那条（`TestAddSessionConvergesOnlyToPendingRecord`，两种先后顺序）
+- [x] 不同 session 仍各写各的（`TestAddSessionCompletedRecordIsNotOverwritten` 尾段，原 `TestAddSessionConvergesBySession` 改名后保留）
+- [x] `go test ./internal/specrune/ -count=1` 本任务相关用例全绿、`./internal/cli/` 全包绿；包内仅 3 个既有 `TestDoctorSharedCLI*` 红（Windows 路径 JSON 转义，干净 HEAD 同红，已登记为独立遗留）；`specs --check` 绿
 
 ## Deliverables
 

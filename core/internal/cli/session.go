@@ -100,7 +100,7 @@ func (a *App) sessionHelp() {
 
 每次收尾写一条独立记录 .specrune/sessions/<id>.md（权威记忆），不再追加
 共享 journal、不再生成 index。重试收敛：同 session 已有 Pending 记录（已落盘但
-提交被挡住，多条取最新）时覆盖那一条并重试提交；已 Completed 的记录不动，另写一条。
+提交未完成，多条取最新）时覆盖那一条并重试提交；已 Completed 的记录不动，另写一条。
 
 选项:
   --title <标题>              会话标题（必填）
