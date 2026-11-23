@@ -22,7 +22,8 @@ import (
 //  1. 它是工作流的收尾动作——前面所有步骤产生的证据都落到这一份记录上，供人和下一次
 //     会话的 model 读。
 //  2. 它有重试语义。一次记录跨「写记录文件」与「自动提交」两步，任何一步都可能被中断。
-//     收敛键是记录头里的 session 标识：重跑同一条命令覆盖同一条记录，而不是写下第二条。
+//     收敛键是记录头里的 session 标识：重跑同一条命令覆盖同 session 未完成（Pending）的
+//     那条记录，而不是写下第二条；已完成的记录不动。
 //  3. 它不依赖全局计数器。显示序号 #N 是读侧（timeline.go）投影出来的，稳定 ID 才是唯一
 //     寻址——并行会话 / worktree 各写各的文件，合并不会撞号。
 //
@@ -95,8 +96,8 @@ type SessionRecordOptions struct {
 	// CommitSubjects 是 `oid=subject` 形式的显式主题，用于本地解析不了的提交（已 amend、
 	// 尚未 fetch）。必须与 Commit 一对一。
 	CommitSubjects []string
-	// IdempotencyKey 是调用方给的幂等键，随记录文件持久化（可选键）。重试收敛本身按
-	// `session` 标识（req:sessions-memory#record-write-flow-retry）；幂等键用于跨会话识别「同一笔记录」。
+	// IdempotencyKey 是调用方给的幂等键，随记录文件持久化（可选键）。它不参与重试收敛——
+	// 收敛只按 `session` 标识且仅覆盖 Pending 记录（req:sessions-memory#record-write-flow-retry）。
 	IdempotencyKey string
 	// ContextKey 指定会话身份（重试收敛键 + 确定自动提交该 stage 哪个任务目录）。
 	ContextKey string
@@ -665,8 +666,8 @@ func (r *recorder) printCommitCheckpoint(recordName string) {
 
 // AddSession 记录一次会话为独立的逐会话记录文件（req:sessions-memory#record-write-flow-retry）。
 //
-// 重试收敛：记录头带 `session` 标识，同 session 已存在的记录被覆盖（沿用原 id 与 created）
-// 而非新写一条。无身份时记录照常写，developer 字段为空（req:sessions-memory#record-identity-metadata）。
+// 重试收敛：记录头带 `session` 标识，同 session 的 Pending 记录被覆盖（沿用原 id 与 created）
+// 而非新写一条；同 session 的 Completed 记录不动。无身份时记录照常写，developer 字段为空（req:sessions-memory#record-identity-metadata）。
 func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult, error) {
 	r := &recorder{repoRoot: repoRoot, opts: opts}
 	out := SessionRecordResult{}

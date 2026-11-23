@@ -199,6 +199,17 @@ func TestFindSessionRecordBySession(t *testing.T) {
 	if !ok || rec.ID != "20261008T073051-dddd" || path != pendingD {
 		t.Fatalf("created 相同时应按文件名取大者: path=%q rec=%+v ok=%v", path, rec, ok)
 	}
+	// created 只有一边能解析：能解析的那条视为更新，与文件名顺序无关。
+	write("20261008T073052-eeee", "sess-e", sessionRecordStatusPending, "")
+	pendingE := write("20261008T073053-eeee", "sess-e", sessionRecordStatusPending, "2026-10-08T07:30:53Z")
+	write("20261008T073052-ffff", "sess-f", sessionRecordStatusPending, "2026-10-08T07:30:52Z")
+	write("20261008T073053-ffff", "sess-f", sessionRecordStatusPending, "不是时间")
+	if path, _, ok := findSessionRecordBySession(root, "sess-e"); !ok || path != pendingE {
+		t.Errorf("无 created 的 Pending 应视为更旧: path=%q ok=%v", path, ok)
+	}
+	if path, rec, ok := findSessionRecordBySession(root, "sess-f"); !ok || rec.ID != "20261008T073052-ffff" {
+		t.Errorf("created 解析不了的那条应视为更旧: path=%q rec=%+v ok=%v", path, rec, ok)
+	}
 	if _, _, ok := findSessionRecordBySession(root, "sess-missing"); ok {
 		t.Error("不存在的 session 不该命中")
 	}

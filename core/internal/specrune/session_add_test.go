@@ -176,6 +176,13 @@ func TestAddSessionConvergesToPendingRecord(t *testing.T) {
 	if after.Title != "重试完成" || after.Status != sessionRecordStatusCompleted {
 		t.Errorf("覆盖后标题应更新、状态回到 Completed，实际 %+v", after)
 	}
+	raw, err := os.ReadFile(pendingPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "这次提交进去了。") {
+		t.Errorf("覆盖后正文应更新，实际:\n%s", raw)
+	}
 }
 
 // TestAddSessionConvergesOnlyToPendingRecord 覆盖同 session 下 Pending 与 Completed

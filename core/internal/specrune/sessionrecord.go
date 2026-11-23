@@ -302,8 +302,9 @@ func findSessionRecordBySession(repoRoot, session string) (string, SessionRecord
 
 // sessionRecordOlder 报告记录 a 是否比 b 更旧。
 //
-// 判据与读侧 timelineItemLess 同构，免得「最新」在写侧和投影序里各算各的：
-// created 都能解析就比时刻，只有一边能解析时无 created 者视为更旧；相同时比文件名。
+// 判据与读侧 timelineItemLess 对齐，免得「最新」在写侧和投影序里各算各的：
+// created 都能解析就比时刻，只有一边能解析时无 created 者视为更旧；相同时比文件名
+// （读侧平局键是 rec.ID，这里按 PRD 用文件名——规范的 <id>.md 下两者等价）。
 func sessionRecordOlder(pathA string, a SessionRecord, pathB string, b SessionRecord) bool {
 	ta, okA := parseSessionRecordTime(a.Created)
 	tb, okB := parseSessionRecordTime(b.Created)
