@@ -44,3 +44,13 @@ spec 里「源码答不了」的契约留在正文，其余——背景说明、
 ## 收尾判定
 
 两个子任务均 completed 后，本任务只作结：不再写验收标准与交付物。
+
+## 收尾记录（2026-11-23）
+
+两个子任务均已合并归档（`11-23-spec-appendix-inject` → PR #128 后；`11-23-spec-appendix-migrate` → PR #130，
+`306c9b0`）。本任务按上文「只作结」结案。实施期间发现、不在本范围修的两条，留给后续会话立项：
+
+| 待办 | 位置 | 说明 |
+| --- | --- | --- |
+| 快照 `entries[].bytes` 不是纯正文口径 | `core/internal/specrune/snapshot.go`、`context.go` 的附录切分处 | 对带附录文件记的是整文件字节（`injection-chain.md` 24,719），不是实际注入的正文（23,978）；账本看不出来「附录省了多少」 |
+| `doctor_cli_test.go` 在 Windows 红 | `core/internal/specrune/doctor_cli_test.go:59-138` | `filepath.Join` 结果直接拼进 JSON 字面量，反斜杠未转义 → `json.Unmarshal` 失败 → 记录被跳过 → 断言失败；Linux 全绿，属既有跨平台缺陷 |
