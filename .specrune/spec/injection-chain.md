@@ -12,19 +12,9 @@
 - **研究导航的预算与失败**：正常未预加载正文不记淘汰、不逐文件报警；只有导航本身遗漏或真实读取故障才记诊断，并在块内给出一条汇总及规范根路径。必需说明无法装入预算时编译失败，不返回看似完整的空块。标题读取与正文读取采用相同路径沙箱，稳定输入产生稳定块。
 - **零条目门控**（上游原版语义）：清单为零条目时 `task start` 报错拒绝，确要留空须显式 `--allow-empty-context`——堵住上游 #573「大量任务在无规范上下文下运行」的主路径
 
-```yaml
----
-scope: backend            # 领域分类（可选，仅展示）
-globs: ["src/api/**"]     # 路径匹配（可选，仅展示）
-tags: [zod, validation]   # 检索标签（可选，仅展示）
-priority: 10              # 排序权重（可选，仅展示）
-always: false             # 是否无条件注入（可选，仅展示）
----
-```
-
+规范文件可有 frontmatter（`scope` / `globs` / `tags` / `priority` / `always`），但它**只展示、
+不参与注入选择**——缺失时按路径推导兜底，与上游一致。
 > **v0.1.1 备注（已裁决，2026-09-24）**：曾规划「任务 touch × 规范 scope 求交集、按 priority 排序」的自动匹配机制，经核查**上游没有这套机制**——上游规范文件没有 frontmatter，选取完全靠人工清单。本项目以「尽可能与上游一致」为原则，裁决不做自动匹配。上例 frontmatter 字段在实际实现中**已解析并透传给控制台展示，但不参与注入选择**；缺失时按路径推导兜底，行为与上游一致。
-
-**与上游的差异**：上游清单为空时任务会在无规范上下文下运行（#573）。本方案沿用上游的零条目门控 + 显式 bypass，把「静默地没有规范」变成「显式地选择没有规范」；其余选取机制与上游逐字对齐。
 
 ### 任务状态机与显式绑定 {#task-state-machine-binding}
 
@@ -39,32 +29,38 @@ always: false             # 是否无条件注入（可选，仅展示）
 - **会话身份三通道（按可靠度排序）**：扩展/调用方显式传入 → 环境变量（`SPECRUNE_CONTEXT_ID` 与经审计的平台原生变量表）→ 30 秒 shell 票据（钩子写给紧随其后的命令，须「新鲜 + 属本仓库 + 匹配当前子命令」三条件同时成立且唯一命中）。无身份即无活跃任务，绝不推断。CLI 无显式覆盖且原生身份候选冲突时明确报错，不按变量顺序择一或退回票据（req:subagents#codex-session-injection）。
 - **worktree 天然隔离**：会话文件位于各自 worktree 的 `.specrune/.runtime/` 内，多窗口各持独立指针，互不覆盖。
 
-上游的 `#549`（会话 ID 跨嵌套继承）、`#608`（single-session fallback 导致跨会话误绑定）、`#511`（静默覆盖进行中任务）、`#415`（多 worktree 合并时 Session 冲突）全部源自「靠会话身份推断 active 任务」。本方案取消了 single-session fallback 与「无身份时猜归属」的全部路径：身份解析不出，就明确返回「无活跃任务」，误绑定在结构上不再出现。
+上游 `#549` / `#608` / `#511` / `#415` 四个 issue（跨嵌套继承、fallback 误绑定、静默覆盖、多
+worktree 冲突）全部源自「靠会话身份推断 active 任务」。本方案取消 fallback 与「无身份时猜归属」
+的全部路径：解析不出就明确返回「无活跃任务」，误绑定在结构上不再出现。
 
-> **v0.1.1 备注（已裁决，2026-09-24）**：曾规划旧根的 `tasks/.active` 单文件 + `task setActive`。经裁决采纳**每会话文件模型**：同一 worktree 开多窗口时 `.active` 单文件会互相覆盖指针（#511 形态换门而入），会话文件天然规避；且与上游 `active_task.py` 的会话指针语义对齐，符合「尽可能一致」原则。
+> 已裁决（2026-09-24）：**每会话文件**，不是旧根的 `tasks/.active` 单文件——同一 worktree 开多个
+> 窗口时单文件会互相覆盖指针（#511 形态换门而入），会话文件天然规避。
 
 ### 注入管线与硬约束 {#injection-pipeline-hard-constraints}
 
-1. **前缀逐字节稳定**：注入到 systemPrompt 的内容必须逐字节稳定，否则 provider 的 prefix cache 会从 byte 0 失效。稳定内容（身份/包/路径）写进宿主的结构化 prompt 段——Pi 侧即 `before_agent_start` 事件的 `systemPromptOptions.sections`，由宿主按段名 diff 后只向 transcript 追补 delta，逐字节稳定由宿主保证；返回 `systemPrompt` 是「整体替换该 run 的 prompt」的重手段，只在宿主无 sections 时退化使用。易变状态（git/任务进度/计数/时间戳）一律走 append-only 消息，禁止进入 systemPrompt。自动升级提示同理属于易变状态，只能走 append-only 消息（req:cli-commands#auto-update-contract）。会话上下文按此拆成两半：`session.context --mode stable` 供稳定段，`--mode volatile` 供逐轮增量。
-2. **注入幂等**：注入块用哨兵标记包裹，重复注入可被识别去重，且需在 compaction 后依然存活。主会话的两条注入（稳定段与逐轮消息）同样以哨兵起头，不只子代理 prompt。
-3. ~~**每轮禁止创建进程**：上下文获取必须走**已建立的**常驻子进程（stdio 帧管道一次往返），**逐轮不得 spawn**~~ **已废弃（2026-09-28，req:architecture#bridge-no-cache）**：常驻的前提被实测推翻（缓存 TTL 1s 而轮次间隔秒到分钟，永远命中不了），**进程形态以 req:architecture#bridge-no-cache 为准——每次调用现开进程**，不再是「已建立的」子进程。（上游用 Python 逐轮 spawn 并靠 1500ms 缓存打补丁）。单次往返需设硬超时，超时即降级，不得阻塞推理循环。传输层由「本地套接字一次往返」改为**宿主与~~常驻~~ `specrune hook-serve` 子进程之间的 stdio 帧管道**（req:architecture#injection-bridge-process-shape）。
-    - **超时必须真正终止本次调用，不能只靠 `context` + 协程竞速。** per-call 桥超时后结束当前 `hook-serve` 子进程；宿主侧也必须杀掉未响应的子进程并降级，不能在坏流上继续读。预算按方法分档（req:injection-chain#budget-tier-contract / req:architecture#bridge-budget-tiers），下一次调用自然创建新进程。
-    > **v0.1.3 勘误（2026-09-27，req:injection-chain#injection-budget-tiers）**：上面「单次取上下文 200ms」这条约定**对 `session.context` 从未成立过**，该数字已由 req:injection-chain#injection-budget-tiers 取代为**按方法分档**（`session.context` 800ms，其余 200ms）。失效机制：`BuildSessionContext` 每次要跑 git（status / for-each-ref / log），本机实测净成本 **372ms**（常驻 `hook-serve` 进程内 11 次请求减去 1 次的启动成本，摊到单次），而 200ms 正是为它定的。两个宿主逐轮都套用这条 deadline，于是一直在超时——Pi 的稳定段/易变段因此每轮静默丢失，只有不跑 git 的 `workflow.state` 面包屑能到。本节其余内容（超时必须真正取消 I/O、不得靠 `context` 竞速）**继续有效**。~~两个宿主（Pi 的 hook-serve 桥、OpenCode 的套接字）~~ 的这处分叉随本次退役消失：**两个宿主共用同一座 stdio 桥**（req:architecture#injection-bridge-process-shape），此前「只有 Bun（OpenCode）能直连套接字、Node（Pi）不能」的分叉不再是设计变量。
-    - **两个宿主共用一座桥**：逐轮 `session.context`（stable / volatile）与 `workflow.state` 均由宿主每次调用 `specrune hook-serve`，经 stdin/stdout 帧管道完成一次往返后退出；不复用常驻进程。子代理的 `context.compile` 非逐轮，仍走异步 CLI 直调进程内实现。完整契约见 req:architecture#injection-bridge-percall。
-    - 传输层只保留跨宿主均可用的 stdio 帧管道；已退役的 AF_UNIX、命名管道和通用传输层方案不属于当前实现，追溯见 `req:engineering#transport-af-unix-retired`。
-   - **DSH 为第三座桥上宿主（2026-10-15）**：DSH 插件（2026-10-16 起住机器级 ~/.dsh/specrune/plugin.js，见 req:subagents#dsh-scope-assets）同样 spawn 逐轮
-     `hook-serve` 帧管道，分档 deadline 与熔断复用同一套（与 Pi 侧逐字同源的
-     HookBridge）。硬约束 1 的 DSH 实现形状：稳定段注册同步占位
-     `systemPrompt.section`、由 `system-prompt/assemble` waterfall 按名覆写
-     text（宿主保证段级稳定）；易变段走 `systemPrompt.context` 且**必须注册
-     `text` 回调 + 进程内 per-session 缓存**（2026-11-10 修正：DSH 的
-     `refreshContext` 在每次请求准入前对已注册 provider 的 context **重读
-     provider 文本**，只有 waterfall 新增的 context 保留覆写值——静态 text
-     加 waterfall 覆写的姿势会被空串刷掉，面包屑因此从未到达模型；回归测试
-     `plugins/dsh/test/volatile-context.test.mjs` 锁两种姿势的差别）。会话身份/
-     事件顺序/子代理闸门/派发契约全集见 req:subagents#dsh-host-integration。
-4. **不污染用户可见输入**：禁止通过改写 bash 命令传递上下文标识（上游做法），改用扩展侧内存键与核心侧会话表。
-5. **单实现**：上下文编译逻辑只存在于 Go 一处，TS 侧不含任何业务逻辑，从结构上消除双实现不一致。
+1. **前缀逐字节稳定**。注入到 systemPrompt 的内容必须逐字节稳定，否则 provider 的 prefix
+   cache 从 byte 0 失效。稳定内容（身份 / 包 / 路径）写进宿主的结构化 prompt 段——Pi 侧即
+   `before_agent_start` 的 `systemPromptOptions.sections`，宿主按段名 diff 只追补 delta，稳定
+   由宿主保证；返回整个 `systemPrompt` 是「替换该 run 的 prompt」的重手段，只在宿主无 sections
+   时退化使用。易变状态（git / 任务进度 / 计数 / 时间戳 / 自动升级提示，
+   req:cli-commands#auto-update-contract）一律走 append-only 消息，禁止进 systemPrompt。会话上下文据此
+   拆成 `session.context --mode stable` 与 `--mode volatile`。
+2. **注入幂等**。注入块用哨兵包裹，重复注入可被识别去重，且要在 compaction 后依然存活；主会话
+   的两条注入（稳定段与逐轮消息）同样以哨兵起头，不只子代理 prompt。
+3. **逐轮现开进程，超时必须真正终止 I/O**。常驻子进程+缓存的前提被实测推翻（缓存 TTL 1s，而
+   轮次间隔秒到分钟，永远命中不了），故每次调用现开 `specrune hook-serve`，经 stdio 帧管道一次
+   往返后退出（req:architecture#injection-bridge-percall）。**超时不得只靠 `context` + 协程竞速**：桥
+   超时后必须结束当前子进程，宿主侧也要杀掉未响应的子进程并降级，不能在坏流上继续读；下一次
+   调用自然创建新进程。预算按方法分档——`session.context` 800ms、其余 200ms
+   （req:injection-chain#budget-tier-contract）——因为 `BuildSessionContext` 每次要跑 git，实测净成本
+   372ms，用 200ms 会每轮静默丢失稳定段与易变段，只有不跑 git 的面包屑能到。
+4. **DSH 是第三座桥上宿主**，分档 deadline 与熔断复用同一套桥实现。其坑在易变段：必须注册
+   `text` 回调 + 进程内 per-session 缓存——宿主每次请求准入前会**重读 provider 文本**，只有
+   waterfall 新增的 context 保留覆写值，静态 text 加 waterfall 覆写的姿势会被空串刷掉，面包屑
+   因此到不了模型（`plugins/dsh/test/volatile-context.test.mjs` 锁两种姿势的差别）。
+5. **不污染用户可见输入**：禁止通过改写 bash 命令传递上下文标识（上游做法），改用扩展侧内存键
+   与核心侧会话表。
+6. **单实现**：上下文编译只存在于 Go 一处，TS 侧不含业务逻辑，从结构上消除双实现不一致。
 
 ### 注入快照（可观测性） {#injection-snapshot}
 
@@ -85,28 +81,22 @@ always: false             # 是否无条件注入（可选，仅展示）
 
 ### 子代理派发 {#subagent-dispatch}
 
-**派发归宿主模型工具（2026-11-21 裁决，req:subagents#subagent-host-dispatch）**：~~编译—派发两步由扩展编排~~
-→ **改写**：SpecRune 扩展不注册模型工具、不自带运输层，派发就是模型对宿主工具的一次普通调用。
+**派发归宿主模型工具（2026-11-21 裁决，req:subagents#subagent-host-dispatch）**：SpecRune 扩展不注册模型工具、
+不自带运输层，派发就是模型对宿主工具的一次普通调用。
 扩展只做三件事——解析项目根、按 Pi 事件契约转发、把结果摆到 Pi 能消费的位置；派发面只剩两件小事：
 识别本会话的派发工具（`acp_delegate` → `subagent` → `Agent`，
 req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定段
-（req:subagents#host-dispatch-brief）。此前两步模型（v0.1.1 编译归 Go 侧进程内实现，v0.1.4~v0.11.x
-运输层可插拔、GG/NB 双适配器）到此收束：
+（req:subagents#host-dispatch-brief）。此前「编译—派发两步由扩展编排」的模型（运输层可插拔、双适配器）到此收束。现流程三步：
 
-```
-主会话（模型）
-  ① 用宿主工具派发（角色映射见 req:subagents#host-dispatch-detection），任务文本只带任务号与要求
-  ② 子代理按自己的角色定义先编译上下文：
-     specrune context compile --role <r> --task <ref> --json
-     → 单行 JSON：{"role","task","context","snapshotId"}（快照已在编译成功处落盘，req:injection-chain#injection-snapshot）
-  ③ 子代理干活并交付；终态、超时、取消、并发归宿主工具（acp_delegate_wait/_cancel、syncTimeoutMinutes…）
-```
+1. 主会话用宿主工具派发（角色映射见 req:subagents#host-dispatch-detection），任务文本只带任务号与要求。
+2. 子代理按自己的角色定义先编译上下文：`specrune context compile --role <r> --task <ref> --json`，
+   得到单行 JSON（`role` / `task` / `context` / `snapshotId`，快照已在编译成功处落盘）。
+3. 子代理干活并交付；终态、超时、取消、并发归宿主工具。
 
 - **`context compile` 契约不变**：stdout 恒为单行 JSON（消费方从扩展改成子代理自己，仍不做人读排版）；
-  `--task` 省略时 research 走规范目录树概览（req:injection-chain#spec-layering-and-injection），其余
-  角色报错提示绑定任务。~~走 CLI 直连 daemon RPC~~ → 走 CLI 异步直调进程内实现，预期耗时毫秒级（该路径
-  非逐轮，故不经 stdio 桥，req:architecture#injection-bridge-process-shape）；编译失败或 `context` 为空
-  时子代理先报缺口，不靠猜补上下文。
+  `--task` 省略时 research 走规范目录树概览（req:injection-chain#spec-layering-and-injection），其余角色报错
+  提示绑定任务。走 CLI 异步直调进程内实现（非逐轮，故不经 stdio 桥），耗时毫秒级；编译失败或
+  `context` 为空时子代理先报缺口，不靠猜补。
 - **快照记录时机不变**（编译成功处落盘）：`snapshotId` 由子代理在报告里回指，「子代理实际收到的上下文」
   仍可反查；扩展不再经工具结果 `details` 透传。
 - **递归闸门（parentSession）**：子会话经宿主 `newSession({parentSession})` 创建（与 `/fork` / `/clone`
@@ -149,15 +139,13 @@ check 子代理回避加载。裁决：implement / check 子代理在行动前�
 
 ### 契约 {#subagent-skill-load-contract}
 
-- implement 模板必须点名 `specrune-before-dev`；check 模板必须点名
-  `specrune-review`。加载发生在读代码/审查之前。
-- 宿主有 skill 工具时优先使用；没有时直接读 `<skills-root>/<name>/SKILL.md`
-  （项目 `.agents/skills/`，全局 `~/.agents/skills/`）。两者都不可用 →
+- implement 模板必须点名 `specrune-before-dev`，check 模板必须点名 `specrune-review`，加载发生在
+  读代码/审查之前。
+- 宿主有 skill 工具时优先使用；没有时直接读 `<skills-root>/<name>/SKILL.md`。两者都不可用 →
   报告 `<name> skill unavailable` 并停止，不得凭记忆继续。
-- 主会话加载的其它技能，如需在子代理侧生效，由主会话在派发 prompt 中点名
-  ；子代理加载角色
-  技能后继续加载这些点名技能，任一不可用即报告并停止。宿主不暴露「主会话
-  已加载技能列表」是已知边界，父代理必须显式交接。
+- 主会话加载的其它技能若要传给子代理，由主会话在派发 prompt 里点名；子代理加载角色技能后
+  继续加载它们，任一不可用即报告并停止。宿主不暴露「主会话已加载技能列表」是已知边界，
+  父代理必须显式交接。
 - `specrune-review` 的 description 不得排除 check 子代理。正文必须有 check
   子代理边界：任务路径来自父代理或 curated context；不建/不切/不结任务、
   不 commit、不改 spec（报 drift）；机械/局部问题在角色允许编辑时就地修，
@@ -210,12 +198,13 @@ check 子代理回避加载。裁决：implement / check 子代理在行动前�
 
 ### 性能账本 {#injection-performance-ledger}
 
-性能观测是进程内诊断数据，不进入默认 IPC 响应、stdout、快照格式或预算裁决。样本可记录方法、总耗时、启动、构建、渲染、快照、预算与结果；结果至少区分 `success`、`fallback` 和 `timeout`。
+性能观测是进程内诊断数据，**不进默认 IPC 响应、stdout、快照格式或预算裁决**；结果至少区分
+`success` / `fallback` / `timeout`。
 
-- 观测失败不得阻塞或改变注入结果；debug 输出走 stderr，测试可通过进程内 sink 读取。
-- 统计使用 nearest-rank 规则计算 p50/p95；空样本返回明确的 empty 结果，统计前复制并排序，不修改调用方样本。
-- 样本收集有固定上限并淘汰最旧记录，不形成跨调用的无界历史；per-call 进程退出后样本自然消失。
-- p50/p95 只用于预算校准与后续任务定位，不根据单机单次测量自动修改 800ms/200ms 数值。
+- 观测失败不得阻塞或改变注入结果；debug 走 stderr，测试通过进程内 sink 读。
+- p50/p95 用 nearest-rank；空样本返回明确的 empty，统计前复制并排序，不改调用方样本。
+- 样本有固定上限并淘汰最旧记录，per-call 进程退出即消失，不形成无界历史。
+- p50/p95 只用于预算校准，**不据单机单次测量自动改 800ms / 200ms**。
 
 ### 非目标 {#budget-tier-non-goals}
 
@@ -248,8 +237,11 @@ research 的主题目录导航采用**加权轮转**：主题优先包每轮各�
 - **优先信号必须落在真实规范包上**：优先包与实际 spec 目录取交集，拼错的包名**告警不静默**——「以为优先了实际没有」比不传更糟；`dispatch` 打 stderr，`context compile` 进单行 JSON 的 `warnings` 键。
 - **两本账闭环**：`dispatch` 落底单时把有效优先集记入 `priorityPkgs`（`omitempty`，无信号不落字段）；裸 `context compile`（`--package` 未显式声明）自动采用本任务最近一张**带信号**底单的有效集，并在 `Warnings` 标出来源——显式声明优先，底单不覆盖人的决定；最近底单无信号时不回溯更早的信号。派发语境的「无信号」是显式结论：本单不继承上一张底单的主题。
 - **装配序**：`round=0` 时优先包与普通包各取第 0 个（`index.md` 入口保底同轮进）；循环上限**预先算定**——优先包先取尽时奇数轮天然为空，那不是「全部取尽」，按空轮提前退出会静默截断尾部条目。
-- **落账形状**：`dispatch` stdout 为单行摘要「底单已落: <path>（导航 N 条 | 无裁剪）」或「导航 N 条 | 导航未交付 M 条: <包> k/…」；明细保留在底单 JSON 与快照里。导航已交付和导航未交付须明确区分；Codex 同任务校验见 req:subagents#codex-dispatch-consistency。
-- **底单的边界**：底单记录的是**编译出的上下文清单**（`context` 条目、`priorityPkgs` 与被裁候选），不含调用方提示词或后续文件读取日志。`context.entries[].kind: "navigation"` 和实际导航字节数必须从快照同源透传；列出入口不等于交付全文。启动交付看底单，结论依据看报告证据卡；两者均不能替代完整的实际读取审计。
+- **落账**：`dispatch` stdout 为单行摘要（「底单已落: <path>（导航 N 条 | 无裁剪）」或「导航 N 条 |
+  导航未交付 M 条: <包> k/…」），明细在底单 JSON 与快照里。**已交付与未交付必须明确区分**。
+- **底单只记编译出的上下文清单**（条目、`priorityPkgs`、被裁候选），不含调用方提示词与后续
+  读取日志；`kind: "navigation"` 与实际导航字节数须从快照同源透传——**列出入口不等于交付全文**。
+  启动交付看底单，结论依据看报告证据卡，两者都不能替代实际读取审计。
 
 ---
 
@@ -258,6 +250,6 @@ research 的主题目录导航采用**加权轮转**：主题优先包每轮各�
 Go 侧的签名、区块顺序、字节预算表、候选构造与裁剪、快照判定、面包屑渲染分支、必测项与
 反例：见 [backend/injection-chain-impl.md](./backend/injection-chain-impl.md)。
 
-> 2026-10-24：这部分原先是并列的 ackend/injection-chain.md。两层合并为单层时一度并入本文，
-> 随即因本文件触达 32768 B 注入预算上限而按**纯搬运**拆回独立文件——判据与语义一字未改。
-> 拆到子目录的文件不参与 path-ref 校验（散文层豁免的判据是「根目录下的 .md」）。
+> 2026-10-24：这部分原先是并列的 backend 散文文件，两层合并时一度并入本文，随即因触达 32768 B
+> 上限而按**纯搬运**拆回，判据与语义一字未改。拆到子目录的文件不参与 path-ref 校验（散文层
+> 豁免的判据是「根目录下的 .md」）。
