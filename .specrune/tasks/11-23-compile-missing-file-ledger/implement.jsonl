@@ -1,3 +1,2 @@
 {"file":".specrune/spec/backend/injection-chain-impl.md","reason":"物化失败表格行（:129）与「丢了的记进 Dropped 并在 stderr 说明」（:299-301）需同步"}
 {"file":".specrune/spec/injection-runtime.md","reason":"降级必须说真话四条（:272-289）：丢弃原因不得沿用声明 reason；告警要进 prompt 正文"}
-{"file":".specrune/tasks/11-23-compile-missing-file-ledger/research/compile-missing-file-path.md","reason":"trace、实验、风险表；改法 §7"}
