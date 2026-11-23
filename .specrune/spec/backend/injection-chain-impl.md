@@ -372,9 +372,7 @@ res.Dropped = append(res.Dropped, DroppedEntry{Reason: materializeFailureReason(
 **判据**：新增一个 `reason` 取值前，先问「这是回答『为什么选中』还是『为什么没选中』」。两处答案
 不同，就不该共用一个枚举。
 
-
 ## 附录
-
 > 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
 
 ### 为什么 stable / volatile 拆开

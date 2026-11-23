@@ -329,16 +329,16 @@ req:injection-chain#injection-snapshot 的差异化承诺是「回答为什么�
 
 ### 背景 {#bootstrap-instruction-background}
 
-模板误导的历史记录留在引导任务；现行要求只见下方契约。
+模板误导的历史记录留在引导任务；现行要求见正文 `### 契约 {#bootstrap-instruction-contract}`。
 
 ### 背景 {#rpc-injection-background}
 
-接线缺陷的调查与提交历史留在任务/会话；现行宿主行为只见下方契约。
+接线缺陷的调查与提交历史留在任务/会话；现行宿主行为见正文 `### 契约 {#rpc-injection-contract}`。
 
 ### 背景 {#shell-ticket-background}
 
-Windows 票据故障的调查留在任务/会话；现行匹配边界只见下方契约。
+Windows 票据故障的调查留在任务/会话；现行匹配边界见正文 `### 契约 {#shell-ticket-contract}`。
 
 ### 背景 {#round-snapshot-background}
 
-快照缺口的调查留在任务/会话；现行触发、格式和失败语义只见下方契约。
+快照缺口的调查留在任务/会话；现行触发、格式和失败语义见正文 `### 契约 {#round-snapshot-contract}`。

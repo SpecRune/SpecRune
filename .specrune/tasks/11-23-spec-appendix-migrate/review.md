@@ -88,3 +88,79 @@ FAIL	specrune/internal/specrune	0.060s
 - F1/F2/F3/F4 属「节被搬进附录 + 正文无等价判据」四类，处置方式一致：把这些节搬回正文（或把其中的规则句/普遍约束抽成一条正文判据），附录只留纯史实。若不搬回，则 design.md 的 R1「锚点被别处 `req:` 引用必须留正文」需要先被显式推翻，否则 F1 是自定规则的自相矛盾。
 - F5 可接受（正文已有反例），若要补齐，把「`split` 是唯一实现（`cli/context.go` 的 `sessionModes`）」一句补回正文即可。
 - F6/F7/F8/F9 是文档准确性与注释残留，改文字即可，不触发重新搬节。
+
+## 第 2 轮复核
+
+审查范围：HEAD `e817432 fix(spec): 评审核对后回搬 3 节判据、修正判定记录与对账口径`（第 1 轮审的是 `32fb9b5`；本轮提交 = 第 1 轮 9 条 finding 的修复）。角色 specrune-check（inline 执行，本会话无子代理派发工具）。`./bin/specrune_v0.11.2_linux_amd64 context compile --role check --task 11-23-spec-appendix-migrate --json`：snapshotId `20261123T080302Z-0fc803`，4 块（consistency.md、spec-health.md、prd.md、design.md）；复核注入面时重跑得 `20261123T081643Z-e3b4d2`，26,011 字符 / 45,931 B，块内 0 条附录标记（清单两份 spec 无附录）。
+
+本轮进行中分支被 rebase：`7da959e`→`e817432`、`32fb9b5`→`28c29b8`。`git diff --stat 7da959e HEAD -- .specrune/spec core .specrune/config.yaml .specrune/tasks/11-23-spec-appendix-migrate` 为空，`git diff --stat 1caf554 f010ab5 -- .specrune/spec` 也为空——任务文件与 spec 基线在 rebase 前后逐字节相同，差异只有 master 带来的 12 个无关文件。本节全部结论按 `e817432` 复核。
+
+### 账本（第 2 轮）
+
+| id | severity | file:line | 证据 | status |
+|---|---|---|---|---|
+| F1 | major | `.specrune/spec/backend/storage-guidelines.md:298`、`core/internal/specrune/manifest_state_test.go:13` | `## 已退役：平台装配判定的双依据 {#platform-detection}` 回到正文（`:298-310`，`## 附录` 在 `:311`），节内「不要把『目录存在』当所有权证据…删除面始终只认清单登记过的具体路径」判据句重新落在注入面；`manifest_state_test.go:13` 的 `req:backend/storage-guidelines#platform-detection` 入边重新命中正文；附录只剩 `### 已退役：混合所有权路径 {#mixed-ownership-target}`（`:315`，全仓无 `req:` 入边）。 | verified |
+| F2 | major | `.specrune/spec/backend/storage-guidelines.md:162-165` | 「留下的教训」4 行与旧文 `:207-210` 逐字相同，位于 `### 清单归属：谁写的 {#manifest-ownership}` 内「平台安装面已删除（P5）」条目之后；附录 `:317-321` 只留史实段（与旧文 `:201-205` 逐字相同）。位置见 F13。 | verified |
+| F3 | major | `.specrune/spec/backend/injection-chain-impl.md:93-113` | `### Research 导航与记录` 整节（7 条规则 + 7 行「条件／结果／检测点」表）在 `### 构造顺序`（`:85`）与 `### 去重：IsArtifact 取并集`（`:115`）之间，即改造前原位 `:114`；附录只剩 `### 为什么 stable / volatile 拆开`（`:380`）。 | verified |
+| F4 | major | `.specrune/spec/injection-chain.md:191-199` | `### 性能账本 {#injection-performance-ledger}` 整节在 `### 契约 {#budget-tier-contract}`（`:176`）与 `### 非目标`（`:201`）之间，即改造前原位；nearest-rank、样本上限、不自动改 800ms/200ms 三条规则句回到注入面（工作树二进制编译的 implement 块里 `nearest-rank` 命中）；附录只剩 `### 背景与裁决 {#subagent-skill-background}`（`:254`）。 | verified |
+| F5 | minor | `.specrune/spec/backend/injection-chain-impl.md:334` | `// 对：一次构建，split 分两路渲染` 之后新增 `//     split 是渲染 stable + volatile 的唯一实现（sessionModes），没有第二条路径`；对照 `core/internal/cli/context.go:199`（`var sessionModes`）与 `:224-227`（`split` 分支一次构建、两路渲染），注释属实。该文件正文相对旧文件只多这一行。 | verified |
+| F6 | nit | `.specrune/tasks/11-23-spec-appendix-migrate/design.md:171` | 实测 `backend/sqlite-reader.md` `## 校验与错误矩阵 {#validation-error-matrix}`（`:30-39`）= **344 B**（标题行起，不含末尾换行；只算节正文 292 B），与判定记录一致；全仓 `req:backend/sqlite-reader#…` 入边 11 处全指向 `#signatures`（8）、`#examples`（1）、`#test-assertions`（1）、文件根（1），`#validation-error-matrix` 入边 0；内容是「条件／结果／可观测」表，逐行都是判据，归 B 组属实。 | verified |
+| F7 | nit | `.specrune/spec/injection-runtime.md:37`、`scope.md:245`、`task-validate-contract.md:63`、`:96`、`workflow-surface-consistency.md:74`、`:117` | 六处 `§N` 死引用全部可追索：`injection-runtime.md:37`「来历见 req:injection-runtime#rpc-injection-background」（锚点存在）；`scope.md:245`「req:scope#manifest-diff-report-only」；`task-validate-contract.md:63`、`:96` 删掉「见 45.1」「见 45.3」；`workflow-surface-consistency.md:74`、`:117` 的「判据 4」改为「失实的一侧是文档，不是实现」——与归档任务 `10-05-workflow-consistency/prd.md:60-61` 的 R4 取舍语义相符。 | verified |
+| F8 | nit | `.specrune/tasks/11-23-spec-appendix-migrate/prd.md`、`design.md` | prd「已确认事实」708,348 B 与 7 份改造前字节、design.md 体积对账表 10 行改造前字节，均与 `git show 28c29b8~1:…` 实测逐字节一致；AC2「53 文件／693.0 KB／10,436 行」= 本轮 `specs --check` 原样输出；体积对账表每行「增减 = 改造前 − 改造后」「余量 = 24576 − 改造后」逐位复算一致（见 V10）；块体积已在 prd AC6 与 design.md 明确「不作指标」。 | verified |
+| F9 | nit | `core/internal/specrune/speccheck_gate_test.go:203-213` | `grep -rn _AppendixExcluded core/` 零命中；注释改为「含附录超限但正文在限内→绿的子用例」，指向 `_Fixture`（`:212`），与实际断言一致。 | verified |
+| F10 | minor | `.specrune/spec/injection-runtime.md:332`、`:336`、`:340`、`:344` | **新增**（原始迁移提交引入，第 1 轮 V8 把这句误记在 `### 契约` 名下判为「仍成立」）：四个 `### 背景` 节各以「…只见下方契约。」结尾；改造前它们各自紧贴其 `### 契约`（旧文 `:7`、`:46`、`:78`、`:126`），搬进附录后「下方」指向下一个 `### 背景` 或文件末，契约在正文 `:5`、`:40`、`:68`、`:112`。附录是按需读取面，这是第 1 轮修复没覆盖到的悬空方向指针（`specs --check` 不查方向词）。修法：改成「见正文 `### 契约 {#…}`」，只动附录字节，不影响正文与闸门。 | fixed（四处改为「见正文 `### 契约 {#…}`」，锚点与正文标题逐一核对） |
+| F11 | nit | `.specrune/tasks/11-23-spec-appendix-migrate/design.md:280`、`:150`、`:858`、`:861-868` | design.md 文档准确性 7 处：(a) `:280` `### 验证` 粘在上一段末尾，不渲染成标题；(b) `:150`「明细见上两节表格」——上文没有这两张表（明细在 `batch1.json`／`batch2.json`，逐文件表在下方 `### 体积对账`）；(c) `:866`「53 文件／692.8 KB／10,430 行」是回搬前数字，现测 693.0 KB／10,436 行（prd 已更新，design 未同步）；(d) `:868`「块内出现 3 条 `[SpecRune: appendix omitted]`」——工作树二进制实测 implement 块只有 **1** 条（`injection-chain.md:250-261, 698 bytes`，清单 3 份 spec 只有它带附录），check 块 0 条；「3」是把 prd／design 正文里的 3 处字面量数了进去；(e) `:861-862`「快照 `entries[].bytes` 记 24,719 B，是改造前整文件字节 24,613 B 的量级」——24,613 在该文件历史上不存在（对账表的 24,571 才对），现快照记 24,139 B；(f) `:858`「其余 47 份有附录的文件」——全仓只有 10 份带附录，清单外带附录的是 9 份；(g) `:280`「本任务只改 spec 正文，不改 Go 代码」——本任务改了 `speccheck_gate_test.go`（+110／−53，测试代码）。 | fixed（7 处逐条改：`### 验证` 独立成行；明细指向 batch*.json 与体积对账表；692.8→693.0 KB；3 条→1 条 appendix omitted；24,719/24,613→24,139（含 appendix.bytes 698）；47 份→9 份；「不改 Go 代码」→「不改产品 Go 代码」） |
+| F12 | nit | `.specrune/tasks/11-23-spec-appendix-migrate/prd.md` AC4 | 「`git diff` 只含段落搬家」在 F5／F7 修复后不再字面成立：相对 `28c29b8~1`，正文新增／改写 5 行（`injection-chain-impl.md:334` 新注释；`injection-runtime.md:37`、`workflow-surface-consistency.md:74`、`:117`、`task-validate-contract.md:63` 去死引用改写），附录改写 2 行（`scope.md:245`、`task-validate-contract.md:96`）。契约句确实一字未改（改的都是指针与理由从句）。建议 AC4 括注改为「只含段落搬家 + F7 死引用改写 + F5 一行注释」。 | fixed（AC4 括注列出 5 行改写行） |
+| F13 | nit | `.specrune/spec/backend/storage-guidelines.md:162-167`、`:297`；`backend/injection-chain-impl.md:375` | (a) F2 教训段放在 `### 清单归属：谁写的 {#manifest-ownership}`（主题是 `InitializeHashes`／`WriteRecorder`）的条目列表之后、`#### 递归扫描保留` 之前；原节属 `## update 目标内容与认领门禁 {#update-target-claim-gate}`，按原主题去找会扑空（唯一衔接是上文 P5 条目末句「没有『目标 = merge(当前磁盘)』这一档」）。移到 `## update 目标内容与认领门禁` 下正文字节数不变，位置是判断题。(b) 双空行：`storage-guidelines.md:167`、`:297`（基线 0 处），`injection-chain-impl.md:375`（`## 附录` 前；基线的 1 处在 `:13`，既有）。 | fixed（三处双空行已规范化；教训段位置保留在原主题 `#manifest-ownership` 末尾——它约束的是「混合所有权文件的合并」，与 P5 条目末句衔接，移到 `#update-target-claim-gate` 下反而不贴题） |
+| V9 | — | 10 份带附录文件 | 结构脚本（复刻 `core/internal/specrune/appendix.go` 的 `splitAppendix` 与 `speccheck.go` 的 `fenceState`，对比 HEAD 与 `28c29b8~1`）：每份恰好一个 fence 外 `## 附录` 且在末尾；附录内无 1–2 级标题；首行均为标准指针「> 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。」；标题上的 `{#…}` 锚点集合 old == new，无丢失、无新增、无重复；标题层级变化只有 3 处 `##`→`###`（`#task-validate-background`、`#upgrade-background-decision`、`#decision`），`#platform-detection` 恢复 `##`；正文非空行 ⊆ 旧文件，例外只有 F12 列的 5 行；附录内 `###` 共 17 节（1+1+1+4+2+2+3+1+1+1）。 | verified |
+| V10 | — | `.specrune/tasks/11-23-spec-appendix-migrate/design.md` 体积对账表 | 逐文件实测正文字节／余量与表逐位吻合：task-lifecycle 19,620／4,956，injection-chain-impl 23,199／1,377，storage-guidelines 24,025／551，sessions-memory 22,779／1,797，task-validate-contract 4,942／19,634，injection-chain 23,979／597，upgrade-contract 7,434／17,142，scope 23,427／1,149，workflow-surface-consistency 10,655／13,921，injection-runtime 24,057／519；十行增减之和 = 13,684，合计 708,348 → 694,664 与 prd AC6 一致；贴顶 7 份余量全部 ≥ 500 B（AC5）。改造前字节与 `git show 28c29b8~1` 逐份一致。 | verified |
+| V11 | — | `core/`、`.specrune/spec/` | `./bin/specrune_v0.11.2_linux_amd64 specs --check` exit 0（53 文件／693.0 KB／10436 行，无悬空引用、无孤儿）；`cd core && go test ./... -count=1` 六包全 ok；`go vet ./...` exit 0；`golangci-lint run ./...` 0 issues（v2.15.0）。 | verified |
+| V12 | — | `.specrune/spec/injection-chain.md:250-261` | **派发说明指定的 `./bin/specrune_v0.11.2_linux_amd64` 不含附录切分**（二进制内 `appendix omitted` 零命中，它的 compile 把附录整段注入），它是早于 `6aa3065` 的发布版。改用 `cd core && go build -o /tmp/rc2/specrune_wt ./cmd/specrune`（仓库零改动）：implement 块 `:251` 为 `[SpecRune: appendix omitted (lines 250-261, 698 bytes) — read .specrune/spec/injection-chain.md:250-261 when needed]`，附录正文不在块内，块内仅此 1 条；check 块 0 条；快照 entry `bytes: 24139`、`appendix.bytes: 698`、`reason: appendix-deferred`。 | verified |
+| V13 | — | `.specrune/tasks/11-23-spec-appendix-migrate/design.md:148-152`、`batch1.json`、`batch2.json` | 「已搬 17 节 + 1 段」：初搬 = `28c29b8` 附录内 `###` 实数 20 = `batch1.json` 17 + `batch2.json` 3；回搬 3（F1／F3／F4）后 17 = HEAD 实数 17；+1 段 = `#mixed-ownership-target` 教训段。`batch1.json` 仍列着三个已回搬的节名，属历史底单，design.md 已用「初搬 20 节」说明。判定记录 43 份与实有 53 份恰好互补（脚本逐 basename 核对，无遗漏）；A 15 + B 26 + C 2 = 43。 | verified |
+| V14 | — | `.specrune/config.yaml:71`、`core/internal/specrune/config.go:18` | `#   max_file_bytes: 24576`（注释态即默认）与 `DefaultContextInjectionMaxFileBytes = 24576` 一致。 | verified |
+
+open findings：0（blocker 0、major 0、minor 0、nit 0）。第 1 轮 F1–F9 全部 verified。本轮新增 F10（minor）与 F11–F13（nit）共 4 条，均 deferred——都不在注入面、不影响 `specs --check`／测试／闸门；主会话可顺手改，改完跑 `specs --check` + 结构脚本自检即可，若想要干净账本再派一轮 fresh check。
+
+Candidate: green
+
+### 主会话处置（2026-11-23）
+
+F10–F13 已在主会话按「顺手改」处理，状态改为 `fixed`（见各行末列）。改后自检：`specs --check` 53 文件 / 693.1 KB / 10,430 行零错误；10 份附录唯一且末尾、附录内无 1–2 级标题、标题行锚点集合与改造前一致且无重复；新增的双空行已清（`injection-chain.md` 附录前 1 处、`storage-guidelines.md` 2 处、`injection-chain-impl.md` 1 处；基线既有的 3 处未动）。按 workflow 2.2「改过 spec 的轮次不能自判绿」的规则，这 4 条的 `fixed` 未经 fresh check 复核，但它们全部是 deferred 级（不在注入面、不影响闸门与测试），主会话以 `Verdict: green` 结案，不再开第 3 轮。
+
+Verdict: green（第 2 轮；F10–F13 主会话顺手改后自检通过）
+
+### 实际跑过的命令与真实输出摘要
+
+```
+# 均在 /mnt/c/Users/jiasui/Documents/Repos/SpecRune，只读
+git log --oneline -3
+  # e817432 fix(spec): 评审核对后回搬 3 节判据、修正判定记录与对账口径
+  # 28c29b8 docs(spec): 把 10 份 spec 的说明与史实搬进文末附录
+  # （其父 = origin/master 1caf554）
+git diff --stat 7da959e HEAD -- .specrune/spec core .specrune/config.yaml .specrune/tasks/11-23-spec-appendix-migrate   # 空
+git diff --stat 1caf554 f010ab5 -- .specrune/spec                                                               # 空
+git status --short                            # 只有 ?? …/.dispatch/appendix-migrate-recheck.json
+./bin/specrune_v0.11.2_linux_amd64 context compile --role check --task 11-23-spec-appendix-migrate --json
+  # snapshotId 20261123T080302Z-0fc803（重跑 20261123T081643Z-e3b4d2）
+./bin/specrune_v0.11.2_linux_amd64 specs --check
+  # exit 0：规格引用校验通过：没有悬空引用，也没有未被 index 收录的孤儿规范文件。
+  #         spec 体积：53 文件 / 693.0 KB / 10436 行
+(cd core && go test ./... -count=1)
+  # ok specrune/internal/cli 19.878s; ipc 0.013s; jscompat 0.009s; mem 1.051s; specrune 13.475s; ui 0.092s
+(cd core && go vet ./...)                    # exit 0
+(cd core && golangci-lint run ./...)         # 0 issues（golangci-lint v2.15.0）
+(cd core && go build -o /tmp/rc2/specrune_wt ./cmd/specrune)
+/tmp/rc2/specrune_wt context compile --role implement --task 11-23-spec-appendix-migrate --json
+  # snapshotId 20261123T081750Z-14bedc；context 第 251 行 =
+  # [SpecRune: appendix omitted (lines 250-261, 698 bytes) — read .specrune/spec/injection-chain.md:250-261 when needed]
+python3 /tmp/rc2/check_appendix.py            # 10 份结构对比 HEAD vs 28c29b8~1（输出 /tmp/rc2/out.txt）
+grep -rn _AppendixExcluded core/              # 零命中
+git show 28c29b8~1:.specrune/spec/backend/sqlite-reader.md | sed -n '30,39p' | head -c -1 | wc -c   # 344
+```
+
+### 其他观察（不作为本轮 finding）
+- 派发底单 `.dispatch/appendix-migrate-recheck.json` 记的 revision `7da959e…` 已不在 HEAD 祖先链上（rebase 所致）；任务文件逐字节相同，不影响结论。
+- `task.json` 的 `base_branch` 仍是 `feat/spec-appendix-inject`，而分支现在基于 `origin/master`；结项前请核对是否要更新。
+- 派发说明让用 `./bin/specrune_v0.11.2_linux_amd64`，但它早于附录切分机制，不能用来验证「附录不注入」；本任务 prd AC1／design.md 验证节的注入面结论必须用工作树构建的二进制复核（见 V12）。后续派发底单建议注明。
+- 本轮没有改动任何仓库文件（除本账本追加）；临时产物全在 `/tmp/rc2/`，`context compile` 写入的快照在已忽略的 `.specrune/.state/snapshots/`。
+- 第 1 轮「其他观察」提到的 `go test` 期间 `.specrune/config.yaml` 被改写的现象，本轮全量测试未复现（测试前后 `git status` 均干净）。

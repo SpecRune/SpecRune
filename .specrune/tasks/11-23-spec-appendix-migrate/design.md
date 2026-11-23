@@ -147,7 +147,8 @@ R4  说不清                                              → 留正文
 
 ### 已搬（10 份，17 节 + 1 段）
 
-批次 1（贴顶 7 份，换余量）与批次 2（3 份，收注入面）的明细见上两节表格。初搬 20 节；
+批次 1（贴顶 7 份，换余量）与批次 2（3 份，收注入面）的逐节明细在 `batch1.json`／`batch2.json`，
+逐文件字节见 `## 实施记录` 的 `### 体积对账` 表。初搬 20 节；
 评审核对后回搬 3 整节（`storage-guidelines.md` 的 `#platform-detection`、
 `injection-chain-impl.md` 的 `### Research 导航与记录`、`injection-chain.md` 的 `### 性能账本`），
 `storage-guidelines.md` 的 `#mixed-ownership-target` 只留教训段在正文、史实段留附录。
@@ -271,15 +272,20 @@ R4  说不清                                              → 留正文
 本任务清单里的 spec 侧只有 `injection-chain.md` / `spec-assertion.md` / `index.md` 三份，其中只有
 `injection-chain.md` 搬过附录，搬走又回搬后正文反而比改造前多 106 B（标题行 + 附录引言 + 指针）；
 块从 59,674 涨到 71,133 B 几乎全来自本任务 prd/design 自身的增长（11,574 → 22,926 B）。
-清单里其余 47 份有附录的文件根本不进这个块——**块的涨跌与本任务是否成功无关**，
+清单里其余 9 份有附录的文件不进这个块（全仓共 10 份带附录，只有 `injection-chain.md` 在清单内）——
+**块的涨跌与本任务是否成功无关**，
 所以 prd 的 AC 只认 `### 体积对账` 的逐文件正文口径，块体积仅作旁证记录于此。
 
-另记一笔：`injection-chain.md` 的清单条目是正文 23,979 B + 附录指针行，快照 `entries[].bytes` 记 24,719 B，
-是改造前整文件字节 24,613 B 的量级——**条目字节仍是整文件口径**，与实际注入的正文不符。
+另记一笔：`injection-chain.md` 的清单条目是正文 23,979 B + 附录指针行，工作树二进制的快照
+`entries[].bytes` 记 24,139 B（其中 `appendix.bytes: 698`）——比实际注入的正文多出附录与指针，
+**条目字节不是纯正文口径**，与实际注入量不符。
 这是机制子任务（`11-23-spec-appendix-inject`，已归档）账本的已知缺口，记入父任务的收尾待办，
-不在本任务修（本任务只改 spec 正文，不改 Go 代码）。### 验证
+不在本任务修（本任务只改 spec 正文与测试，不改产品 Go 代码）。
 
-- `specs --check`：53 文件 / 692.8 KB / 10,430 行，零悬空引用、零孤儿（`--check` 读磁盘原文，附录照查）。
+### 验证
+
+- `specs --check`：53 文件 / 693.0 KB / 10,436 行，零悬空引用、零孤儿（`--check` 读磁盘原文，附录照查）。
 - `go test ./...`（工作树构建的二进制同会话内）：cli / ipc / jscompat / mem / specrune / ui 全绿。
-- `context compile --role implement` 块内出现 3 条 `[SpecRune: appendix omitted (lines …)]`，附录正文一句都没进块。
+- `context compile --role implement` 块内只有 1 条 `[SpecRune: appendix omitted (lines 250-261, 698 bytes)]`（清单 3 份 spec 里
+  只有 `injection-chain.md` 带附录），附录正文一句都没进块；check 块 0 条。
 
