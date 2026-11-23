@@ -27,13 +27,8 @@ prd.md 必须包含：
 
 ### 守护机制 {#bootstrap-instruction-guard}
 
-`initbootstrap_test.go`：`TestBootstrapPRDInstructsSectionRemoval` 锁定 prd 含
-「starting shape, not a contract」「delete a」「index.md」与清单项
-`Delete spec sections this project has no answer for`；各类型与 monorepo 清单项与
-prd 复选框一一对应。清单项文案由 `initbootstrap.go` 的 `trimSpecItem` 单一常量给出，
-改文案只需改一处。
-
-
+`initbootstrap_test.go` 的清单断言只认 `trimSpecItem` 这一个常量（改文案就一处），PRD 渲染
+测试断言其中出现 `starting shape, not a contract`、`delete a ` 与 `index.md`。
 
 ---
 
@@ -65,15 +60,14 @@ prd 复选框一一对应。清单项文案由 `initbootstrap.go` 的 `trimSpecI
 
 ### 非目标 {#rpc-injection-non-goals}
 
-- 不改 Pi 侧任何行为（实测正确，本次是照它对齐）。
-- 不给 OpenCode 补子代理派发工具。
-- 不动 req:injection-chain#injection-pipeline-hard-constraints 的 stable / volatile 二分原则本身。
+- 不改 Pi 侧任何行为（实测正确，本次是照它对齐）；不给 OpenCode 补子代理派发工具；不动
+  req:injection-chain#injection-pipeline-hard-constraints 的 stable / volatile 二分原则本身。
 
 ### 守护机制 {#rpc-injection-guard}
 
-- TS 资产文本断言：插件源码不再出现 `context.compile`。
-- `env_contract_test.go` 对内嵌 TS 的 `process.env` 扫描继续通过（本次不新增读取点）。
-- 端到端：`SPECRUNE_PLUGIN_DEBUG=1 opencode run --standalone --print-logs` 必须打印 stable 注入字节数与面包屑状态；无活跃任务时模型可见 `task create` 引导。
+- 内嵌 TS 的文本断言：插件源码不再出现 `context.compile`；`process.env` 扫描契约不新增读取点。
+- 端到端：`SPECRUNE_PLUGIN_DEBUG=1 opencode run --standalone --print-logs` 打印 stable 注入
+  字节数与面包屑状态；无活跃任务时模型可见 `task create` 引导。
 
 ---
 
@@ -105,27 +99,23 @@ Windows 票据故障的调查留在任务/会话；现行匹配边界只见下�
 
 ### 顺带发现、未修（留给后续任务） {#shell-ticket-incidental-findings}
 
-`workflow.md` 的八个 `[workflow-state:*]` 块（native 模板）与四个（tdd 模板）都含字面量 `Active task: {task}`，而**渲染侧没有任何 `{task}` 替换逻辑**（`core/internal/specrune/scaffold.go` 的 `DefaultWorkflowMD`、`core/internal/specrune/workflowtemplates.go` 的 `tddWorkflowMD`，安装副本 `.specrune/workflow.md` 的 `planning` / `planning-inline` / `in_progress` / `in_progress-inline` / `in_progress-implement-inline` / `in_progress-check-inline` / `completed` / `canceled` 八个块，三处副本共 20 处）。于是逐轮面包屑给模型的是 `Active task: {task}`——一个没被填的模板槽位。两个宿主都受影响（同一 `workflow.state`）。
+`workflow.md` 的 `[workflow-state:*]` 块正文里含字面量 `Active task: {task}`，而**渲染侧没有
+`{task}` 替换逻辑**，于是逐轮面包屑交给模型的是一个没被填上的模板槽位——两个宿主都受影响
+（同一 `workflow.state`）。块数这类计数不写在这里：现行数字与计数命令见
+req:backend/workflow-templates#workflow-block-counts（**数块用行首锚点**，否则数进「含前缀的行」）。
 
-> **2026-10-05 更正（事实性锚点，编号与结论方向未动）**：本节原写「五个块」与 `core/internal/specrune/scaffold.go` 的 `DefaultWorkflowMD`、`core/internal/specrune/workflowtemplates.go` 的 `tddWorkflowMD`。块数与行号两处都错：native 是 **6 块**（`planning` / `planning-inline` / `in_progress` / `in_progress-inline` / `completed` / `canceled`，多了两个 codex inline 变体），tdd 是 **4 块**（无 inline 变体）；行号全部位移，按 §N 只追加规则**不改编号**——更正事实不是重排。修法与裁决见 req:breadcrumb-task-placeholder#breadcrumb-task-placeholder。
->
-> **2026-10-21 再更正**：上段块数已随模板演进变为 native **10** 块（多出 `no_task` / `delegated` 与两个 dispatch 混合变体）、tdd **6 块**（同样多出前两块）。上段保留为当时的事实。**现行权威数字与计数命令见 req:backend/workflow-templates#workflow-block-counts**——数块必须用行首锚点，不带锚点的 `rg -c` 数的是「含前缀的行数」，不是块数。
->
-> **2026-11-08 再更正**：tdd 模板新增 check 侧两个 inline 变体（`in_progress-inline` / `in_progress-check-inline`），现为 **8 块**；上段保留为当时的事实。现行权威数字仍见 req:backend/workflow-templates#workflow-block-counts。
-
-不在本任务修的理由：它改的是两个宿主共用的面包屑渲染与三处模板，混进「OpenCode 注入接线」这个 diff 会让变更边界失焦。修法很直接（渲染时用活跃任务引用替换 `{task}`），但应单独走一次任务。
+不在本任务修的理由：它改的是两宿主共用的面包屑渲染与模板，混进「OpenCode 注入接线」的 diff 会让边界失焦；修法直接，应单独走一次任务。
 
 ### 守护机制 {#shell-ticket-guard}
 
-`plugins/opencode/src/plugin.ts` 文本断言：正则含 `(?:[^\s;&|]*[\\/])?specrune(?:\.exe)?`，且旧形态 `\bspecrune\s+task` 已不存在；另含 `session\s+(record)`（平台资产迁到插件包后，该断言直接读插件源码，原 `TestPluginTicketBridgesSessionRecord` 已随之删除）。
-
-Go 侧行为断言在 `internal/cli`：`session record` 在存在有效票据时必须解析出 contextKey
-（`TestCLISessionRecordReadsShellTicket`）。**只有文本断言是不够的**：写端正则认了
-`session record` 而 Go 侧白名单没加，两侧各自单测都绿，票据照样读不到——正是
-「跨语言边界两侧没有编译期检查」最典型的形态。
-
-TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所以这条只能是文本断言，行为验证靠 e2e：跑一次 `opencode run`，确认 `.specrune/.runtime/shell-tickets/` 落下以 `opencode_<sessionID>` 命名的文件，且随后的 `task current` 能读回任务。
-
+`plugins/opencode/src/plugin.ts` 的文本断言：正则含
+`(?:[^\s;&|]*[\\/])?specrune(?:\.exe)?`、旧形态 `\bspecrune\s+task` 已不存在、含
+`session\s+(record)`。**只有文本断言不够**：写端正则认了 `session record` 而 Go 侧白名单没加，
+两侧各自单测都绿、票据照样读不到——跨语言边界两侧没有编译期检查，最典型的形态就是这个。
+Go 侧行为断言因此也要有（`internal/cli` 的 `TestCLISessionRecordReadsShellTicket`）；TS 正则用
+`\b`（RE2 不支持）无法在 Go 侧求值，其余靠 e2e：跑一次 `opencode run`，确认
+`.specrune/.runtime/shell-tickets/` 落下以 `opencode_<sessionID>` 命名的文件，且随后的
+`task current` 能读回任务。
 
 ---
 
@@ -137,31 +127,30 @@ TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所�
 
 ### 契约 {#round-snapshot-contract}
 
-- **记录对象**：逐轮注入的**稳定段**（`RenderSessionStable`，req:injection-chain#injection-pipeline-hard-constraints）。仅 `mode ∈ {stable, split}`
-  记录；`volatile` 段与其它 mode 不记录。
-- **触发时机**：渲染后计算稳定段 `sha256`；与「同一会话上一份会话快照」的 hash 相同则
-  **不写盘**，不同才落一份。稳定段通常整会话不变，故写盘低频（每会话基线 + 变化点）。
-- **记录位置**：`.specrune/.state/snapshots/`，与子代理快照**共用索引与最近 50 份保留额度**
-  （req:injection-chain#injection-snapshot 的存储约定）。`.specrune/.state/` 仍可整目录删除。
-- **类型标记**：`SnapshotMeta.Kind`；会话快照为 `"session"`，子代理快照为 `"subagent"`
-  （升级前的记录无此字段，按 `subagent` 处理，不重写旧文件）。
-- **身份与索引键**：会话快照以 `contextKey` 标识会话；`Latest` 索引键与子代理分命名空间
-  （会话键 `session|<contextKey>`，子代理键沿用 `<taskRef>|<agent>`），互不覆盖。
-- **内容**：`Block` = 稳定段全文；`Hash` = 稳定段 sha256；`Bytes` = 长度；`TaskRef` / `TaskName`
-  取当轮活跃任务（可空）；`Entries` / `Dropped` / `Limits` 空；`Stable = false`——记录本身
-  即「相对上一份发生了变化」，语义诚实。
-- **两宿主一致**：会话快照在共用的 Go `session.context` 实现里生成，OpenCode（split）与
-  Pi（stable）同时获得；宿主 TS 不感知、无改动。
-- **best-effort**：落盘失败静默吞掉，绝不改变 `session.context` 的返回，绝不阻塞推理循环
-  （req:architecture#bridge-degradation-contract）；不在逐轮热路径写 stderr（变化门失败会每轮重复，避免刷屏）。
+- **对象**：逐轮注入的**稳定段**（`RenderSessionStable`）；仅 `mode ∈ {stable, split}` 记录，
+  `volatile` 与其它 mode 不记。
+- **触发**：渲染后算稳定段 `sha256`，与「同一会话上一份会话快照」相同则**不写盘**。稳定段通常
+  整会话不变，故写盘低频（每会话基线 + 变化点）。
+- **位置**：`.specrune/.state/snapshots/`，与子代理快照**共用索引与最近 50 份额度**；
+  `.specrune/.state/` 仍可整目录删除。
+- **类型标记**：`SnapshotMeta.Kind`——会话 `"session"`、子代理 `"subagent"`；升级前的记录无此
+  字段，按 `subagent` 处理，不重写旧文件。
+- **身份与索引键**：会话快照以 `contextKey` 标识，与子代理**分命名空间**（会话键
+  `session|<contextKey>`，子代理键沿用 `<taskRef>|<agent>`），互不覆盖。
+- **内容**：`Block` 为稳定段全文、`Hash` 为其 sha256、`Bytes` 为长度、`TaskRef` / `TaskName`
+  取当轮活跃任务（可空）、`Entries` / `Dropped` / `Limits` 空、`Stable = false`——记录本身即
+  「相对上一份变了」，语义诚实。
+- **两宿主一致**：在共用的 Go `session.context` 里生成，OpenCode（split）与 Pi（stable）同时
+  获得，宿主 TS 不感知。
+- **best-effort**：落盘失败静默吞掉，绝不改变返回值、绝不阻塞推理循环；也不在逐轮热路径写
+  stderr（变化门失败会每轮重复，避免刷屏）。
 
 ### 与既有契约的关系 {#round-snapshot-relation}
 
-- 改写 req:injection-runtime#rpc-injection-contract「逐轮路径不产生注入快照」为「逐轮路径默认不落盘；稳定段字节变化时落一份会话快照」。
-- 子代理 `context.compile` 快照语义（req:injection-chain#injection-snapshot / req:injection-chain#subagent-dispatch）不变，仅补 `Kind="subagent"` 标记。
-- req:architecture#bridge-non-goals「不改 specrune 领域逻辑」的 carve-out：本节新增的会话快照领域函数属本节授权范围。
-- 热路径约束仍受 req:architecture#bridge-budget-tiers 预算（`session.context` 800ms）与 req:architecture#bridge-degradation-contract 降级契约支配：每轮新增一次
-  索引读、仅变化时一次原子写，均为小文件，须保持廉价。
+req:injection-runtime#rpc-injection-contract 的「逐轮路径不产生注入快照」改写为「默认不落盘；稳定段字节变化
+时落一份会话快照」。子代理 `context.compile` 快照语义不变，仅补 `Kind="subagent"` 标记；
+req:architecture#bridge-non-goals 的 carve-out 认可本节的会话快照领域函数属授权范围。热路径仍受
+`session.context` 800ms 与降级契约支配：每轮一次索引读、仅变化时一次原子写，都是小文件。
 
 ### 非目标 {#round-snapshot-non-goals}
 
@@ -171,13 +160,11 @@ TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所�
 
 ### 守护机制 {#round-snapshot-guard}
 
-- `specrune` 包行为测试：同稳定段两次只落一份会话快照，变化后再落一份；`Kind="session"`、
-  `Hash`、`Block` 正确，`ListSnapshots` 可见。
-- `hook-serve` 往返测试：`session.context mode=stable` 后索引出现 `Kind=session` 条目，
-  再调一次条目不增（扩 `TestHookServeRoundTrip` 家族）。
-- 既有子代理快照测试（`context_compile_test.go`、`snapshot_test.go`）不回归；
-  `plugin_contract_test.go` / `pi_extension_bridge_test.go` 文本断言不出现 `context.compile`。
+同稳定段两次只落一份会话快照、变化后再落一份（`Kind="session"`、`Hash`、`Block` 正确，
+`ListSnapshots` 可见）；`hook-serve` 往返后索引出现 `Kind=session` 条目、再调不增；既有子代理
+快照测试不回归，文本断言不出现 `context.compile`。
 
+---
 
 ## 子代理会话的注入口径一致性：workflow-state 不得与全局任务表同块矛盾 {#workflow-state-consistency}
 
@@ -198,33 +185,30 @@ TS 正则用 `\b`，Go 的 RE2 不支持，**无法在 Go 侧求值**——所�
 
 ### 机制裁决（2026-10-02：采 (b)，候选与依据留档） {#workflow-state-decision}
 
-研究（本任务 `research/00-05`）证实两条候选在 OpenCode 侧均无宿主能力缺口：宿主持久化
-`session_v2.parent_id`（opencode.db v2.0.21 第一手实证），插件 SDK `ctx.session.get`
-可取 `Session.Info.parentID`，子会话创建时 `parentID` 写死不变。
+研究证实两条候选在 OpenCode 侧均无宿主能力缺口：宿主持久化 `session_v2.parent_id`（opencode.db
+第一手实证），插件 SDK 可取 `parentID`，子会话创建时写死不变。
 
-- **裁决：(b) delegated 中性状态块。** 判定用 parentID（宿主持久化的权威事实，可按
-  sessionID 无限缓存；agent 名单会漂移，只配辅助信号）。RPC 增加可选参数标记子代理
-  形态：会话无指针 ⇒ 渲染 `delegated`（**替代** no_task，建任务引导到不了子代理）；
-  会话有指针 ⇒ 现行为（子代理自己 start 了任务就如实显示）；参数缺省 ⇒ 逐字节现行为。
-  判定放 TS 侧不违反 req:injection-chain#injection-pipeline-hard-constraints「TS 侧不含业务逻辑」——TS 只做「parentID 有无」的事实
-  判定并显式传参（与传 contextKey 同构），delegated 的语义在 Go/模板侧。
-- **(a) 父指针镜像否决留档**：技术上 Go 侧 RPC 零改动（插件换传父键即可），但三条
-  方向性缺陷——① `in_progress` 块正文按主会话流程撰写（派发/验证/合并），镜像诱导
-  子代理做主会话的活；② 主会话 finish 后父键被删，镜像退化回 no_task，把建任务引导
-  还给可能还在收尾的子代理——毒性回归；③ volatile 块 CURRENT TASK 误读。
-- **(b) 硬约束：Go 内建兜底文案。** 用户 workflow.md 缺 `[workflow-state:delegated]`
-  块时 `BuildBreadcrumb` 落 `genericBreadcrumbBody`（「Refer to workflow.md」对子代理
-  零信息）；`.template-hashes.json` 机制使模板迁移只覆盖新装与未改过的存量安装（tdd
-  变体写入后哈希条目移除，update 不会补块）——改过 workflow.md 的用户只有内建兜底能
-  覆盖。兜底正文即角色宣告的浓缩版，与「上游刻意让降级可见」哲学不冲突。
+- **裁决：(b) delegated 中性状态块。** 判定用 parentID（宿主持久化的权威事实，可按 sessionID
+  无限缓存；agent 名单会漂移，只配辅助信号）。RPC 增加可选参数标记子代理形态：会话无指针 ⇒
+  渲染 `delegated`（**替代** no_task，建任务引导到不了子代理）；有指针 ⇒ 现行为；缺省 ⇒ 逐字节
+  现行为。判定放 TS 侧不违反 req:injection-chain#injection-pipeline-hard-constraints 的「TS 侧不含业务
+  逻辑」——TS 只做「parentID 有无」的事实判定并显式传参（与传 contextKey 同构），语义在
+  Go/模板侧。
+- **(a) 父指针镜像否决留档**：技术上 Go 侧零改动，但三条方向性缺陷——① `in_progress` 块正文按
+  主会话流程撰写（派发/验证/合并），镜像诱导子代理做主会话的活；② 主会话 finish 后父键被删，
+  镜像退化回 no_task，把建任务引导还给可能还在收尾的子代理；③ volatile 块 CURRENT TASK 误读。
+- **(b) 硬约束：Go 内建兜底文案。** 用户 workflow.md 缺 `[workflow-state:delegated]` 块时落
+  `genericBreadcrumbBody`（「Refer to workflow.md」对子代理零信息）；模板哈希机制使迁移只覆盖
+  新装与未改过的存量安装，改过 workflow.md 的用户只有内建兜底能覆盖。兜底正文即角色宣告的
+  浓缩版，与「上游刻意让降级可见」不冲突。
 
 ### 适用面 {#workflow-state-applicability}
 
 OpenCode 插件确认受累，按 req:injection-runtime#workflow-state-decision 修复。pi 侧**不同病**：pi 子会话的逐轮注入整体关闭
 （`plugins/pi/src/extension.ts` 子会话 `before_agent_start` 返回 undefined），任务上下文
 唯一来源是 curated prompt（req:injection-chain#subagent-dispatch）——没有矛盾块，只有静默，无需修复。残留风险
-（宿主派发不触发 session_start 时递归闸门失效）登记为观察项，随 req:subagents#host-dispatch-detection 的各家真机
-行为跟踪，不在本节展开。
+（宿主派发不触发 session_start 时递归闸门失效）登记为观察项，随
+req:subagents#host-dispatch-detection 的真机行为跟踪，不在本节展开。
 
 **DSH 侧第三形态（2026-10-15）**：判定用 `session.header.origin === "subagent" ||
 delegationDepth > 0`（宿主 `childSessionMeta` 写入的权威事实，与 OpenCode 的
@@ -235,7 +219,11 @@ parentID 同构；模型切换分叉的延续会话无 origin 且 depth 为 0，
 完整契约见 req:subagents#dsh-host-integration。
 
 
-## 注入链缺陷修复（req:injection-chain#injection-pipeline-hard-constraints / req:injection-chain#injection-snapshot / req:injection-chain#subagent-dispatch / req:architecture#bridge-budget-tiers / req:architecture#bridge-degradation-contract / req:injection-runtime#per-round-session-snapshot 补记） {#injection-defect-fixes}
+## 注入链缺陷修复 {#injection-defect-fixes}
+
+起因链：req:injection-chain#injection-pipeline-hard-constraints、req:injection-chain#injection-snapshot、
+req:injection-chain#subagent-dispatch、req:architecture#bridge-budget-tiers、
+req:architecture#bridge-degradation-contract、req:injection-runtime#per-round-session-snapshot 的补记。
 
 一次针对注入链的全面复核（逐行读码 + 实测）修掉 11 个缺陷，行为变更集中在本节；
 req:injection-chain#injection-pipeline-hard-constraints / req:injection-chain#injection-snapshot / req:injection-chain#subagent-dispatch / req:architecture#bridge-budget-tiers / req:architecture#bridge-degradation-contract / req:injection-runtime#per-round-session-snapshot 的**编号与原文不动**，只在需要时回指本节。
