@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -13,6 +14,10 @@ import (
 // 契约升级为 core 可校验。manifest 引用与 research 报告证据卡的漏写、
 // 写坏、引用悬空显式报出；漏卡可 --fix 自动补——只往保守方向补，
 // 永不替宿主猜结论（req:cli-commands#option-registration-cleanup 附表裁决）。
+
+// legacyRootResearchRe 匹配任务根历史旧命名 research-<slug>.md（扩展名大小写不敏感）。
+// 它是面板的兼容读取面，不是新产物形态；doctor 只对活跃任务提示迁移。
+var legacyRootResearchRe = regexp.MustCompile(`(?i)^research-([^/]+)\.md$`)
 
 // DoctorResult 是一次 doctor 运行的产物。条目全部带相对仓库根的文件
 // 定位，人读直接可行动；JSON 消费方按 Errors/Warnings/Fixed 三组取。
@@ -102,6 +107,25 @@ func doctorTask(repoRoot, name string, fix bool, res *DoctorResult) {
 			if !repoFileExists(repoRoot, row.File) {
 				res.Errors = append(res.Errors, fmt.Sprintf("%s/%s/%s/%s: manifest 引用悬空: %s", DirWorkflow, DirTasks, name, jf, row.File))
 			}
+		}
+	}
+
+	// 任务根 research-<slug>.md 是历史旧命名：面板为存量兼容仍读取展示，但新任务
+	// 统一写 research/<slug>.md。活跃任务给 warning 提示迁移，不升 error、不代改
+	// 文件；research.md 是合法的单报告兼容形态，不告警。
+	if rootEntries, err := os.ReadDir(taskDir); err == nil {
+		for _, f := range rootEntries {
+			if f.IsDir() {
+				continue
+			}
+			m := legacyRootResearchRe.FindStringSubmatch(f.Name())
+			if m == nil {
+				continue
+			}
+			rel := fmt.Sprintf("%s/%s/%s/%s", DirWorkflow, DirTasks, name, f.Name())
+			res.Warnings = append(res.Warnings, fmt.Sprintf(
+				"%s: 历史旧命名（任务根 research-<slug>.md，面板兼容读取）；请移到 %s/%s.md",
+				rel, DirResearch, m[1]))
 		}
 	}
 

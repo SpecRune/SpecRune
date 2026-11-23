@@ -250,6 +250,71 @@ func TestDoctorResearchLaneClean(t *testing.T) {
 	}
 }
 
+// TestDoctorWarnsLegacyRootResearch：活跃任务根 research-<slug>.md 是历史兼容命名，
+// 面板能读但不再是新产物形态；doctor 给 warning 提示迁移，不是 error。
+func TestDoctorWarnsLegacyRootResearch(t *testing.T) {
+	root := newDoctorRepo(t)
+	taskDir := filepath.Join(TasksDir(root), "t-doc")
+	if err := os.WriteFile(filepath.Join(taskDir, "research-legacy.md"), []byte("# legacy\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Doctor(root, false)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if !res.OK() {
+		t.Fatalf("旧根命名只是 warning，不应进 errors: %v", res.Errors)
+	}
+	if len(res.Warnings) != 1 {
+		t.Fatalf("应恰好 1 条迁移警告: %v", res.Warnings)
+	}
+	w := res.Warnings[0]
+	if !strings.HasPrefix(w, ".specrune/tasks/t-doc/research-legacy.md") {
+		t.Fatalf("警告定位不对: %q", w)
+	}
+	if !strings.Contains(w, "research/legacy.md") {
+		t.Fatalf("警告应给出迁移落点 research/legacy.md: %q", w)
+	}
+}
+
+// TestDoctorRootResearchCompatibleNoWarn：research.md 是单报告兼容形态，任务根没有
+// 旧命名时零告警。
+func TestDoctorRootResearchCompatibleNoWarn(t *testing.T) {
+	root := newDoctorRepo(t)
+	if err := os.WriteFile(filepath.Join(TasksDir(root), "t-doc", "research.md"), []byte("# report\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Doctor(root, false)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if !res.OK() || len(res.Warnings) != 0 {
+		t.Fatalf("research.md 不应告警: errors=%v warnings=%v", res.Errors, res.Warnings)
+	}
+}
+
+// TestDoctorArchiveIgnoresLegacyRootResearch：archive/ 豁免旧根命名的迁移提醒。
+func TestDoctorArchiveIgnoresLegacyRootResearch(t *testing.T) {
+	root := newDoctorRepo(t)
+	archTask := filepath.Join(ArchiveDir(root), "2026-10", "t-old")
+	if err := os.MkdirAll(archTask, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(archTask, "research-legacy.md"), []byte("# old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Doctor(root, false)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if !res.OK() || len(res.Warnings) != 0 {
+		t.Fatalf("archive 应豁免旧根命名提醒: errors=%v warnings=%v", res.Errors, res.Warnings)
+	}
+}
+
 func TestParseEvidenceCard(t *testing.T) {
 	cases := []struct {
 		name string

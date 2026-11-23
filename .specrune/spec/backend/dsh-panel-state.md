@@ -13,6 +13,16 @@
   内存态必然清零，持久化是唯一活路。
 - **数据缓存**（tasks、worktrees、真检结果）：挂载后重拉即可，不持久化。
 
+## 任务详情的调研读取面 {#task-research-read}
+
+`GET /specrune/task` 的 `researchFiles` 由 `readResearchFiles(dir)` 聚合三类来源；前端「调研」标签的条件是 `docs.research` 或 `researchFiles` 非空：
+
+- **任务根 research.md**：单报告兼容形态，仍同时进 `docs.research`（既有契约）；与 research/ 目录并存时两者都进 `researchFiles`，根文件不被遮蔽。
+- **任务根 `research-<slug>.md`**：历史旧命名，仅为存量兼容读取展示，不是新产物形态；新任务一律写 `research/<slug>.md`，`doctor` 对活跃任务给 warning 提示迁移。
+- **任务 research/ 目录第一层 `.md`**：唯一标准落点（平铺、不建子目录），扩展名大小写不敏感。
+
+清单项形状固定 `{name, at, bytes, truncated, content}`，按 mtime 从晚到早排序；同名文件去重时 research/ 内版本优先，单文件仍按 1 MiB 字节生切。research/ 子目录、非 `.md` 条目，以及旧版 workspace 目录、`docs/` 等任务目录外文件一律不读。落点契约见 req:backend/disk-format#research-file-visibility。
+
 ## 存储介质：服务端文件，不用 localStorage {#server-side-storage}
 
 DSH webview 的 `localStorage` 在会话切换时不保证落盘（11-08 实录：切对话
