@@ -68,7 +68,7 @@ CI 上的红叉不一定是代码问题。账户欠费或 spending limit 用完�
 
 完整的分支纪律、静态检查细则与各条流水线的锚点见：
 
-- `.specrune/spec/guides/quality-guidelines.md`
+- `.specrune/spec/backend/quality-guidelines.md`
 - `.github/workflows/ci.yml`（PR 与 `master` 直推）
 - `.github/workflows/release.yml`（`v*` tag）
 

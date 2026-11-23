@@ -71,7 +71,7 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
   这是本次改造的结构性收益——2026-09-25 递归拉起事故（spawn 一个 detached 全局进程，
   两分钟倍增出上百进程）整类成因在结构上消失，`SPECRUNE_NO_DAEMON_SPAWN` 闸门随之退休
   （req:cli-contract#env-contract-table 已删该变量）。
-  **唯一例外是自动升级子进程**（req:cli-commands#auto-update-contract）：它由
+  **唯一例外是自动升级子进程**（req:upgrade-contract#auto-update-contract）：它由
   `hook-serve` detached spawn（Unix `Setsid`），并自带 `SPECRUNE_AUTO_UPDATE=0`
   递归闸门；它的生命周期独立于注入桥，不受本条收窄。
 - **无常驻进程、无监听端口、无鉴权面**：桥只与自己的父进程通信，不接受任何外部连接。

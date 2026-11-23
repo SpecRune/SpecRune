@@ -277,20 +277,25 @@ func SpecLayersForType(t SpecProjectType) []string {
 
 // SpecDocsForLayer 返回某一层要落盘的文档。
 //
+// pkgDir 是 monorepo 里的包目录（落在 `spec/<pkg>/` 下），单仓库为空。它只影响
+// 正文里指回本层的那些路径：`req:` 与断言路径都从 `spec/` 根写起，落在
+// `spec/<pkg>/` 下的模板若照抄单仓库写法，会被解析成一个不存在的文件。
+//
 // 层名不在该类型的集合里时返回 nil——这不是错误：调用方可能拿到了一个
 // 历史遗留的层目录名。
-func SpecDocsForLayer(t SpecProjectType, layer string) []SpecDoc {
+func SpecDocsForLayer(t SpecProjectType, layer, pkgDir string) []SpecDoc {
+	pkg := specRootRel(pkgDir)
 	switch layer {
 	case "backend":
 		if NormalizedSpecType(t) == SpecTypeFrontend {
 			return nil
 		}
-		return backendSpecDocs()
+		return backendSpecDocs(pkg)
 	case "frontend":
 		if NormalizedSpecType(t) == SpecTypeBackend {
 			return nil
 		}
-		return frontendSpecDocs()
+		return frontendSpecDocs(pkg)
 	default:
 		return nil
 	}
@@ -328,24 +333,6 @@ func resolvePkgSpecProjectType(root, pkgPath string) SpecProjectType {
 	return NormalizedSpecType(DetectSpecProjectType(dir))
 }
 
-// writeGuidesDocs 铺 `spec/guides/`。
-//
-// 无论单仓库还是 monorepo 都只铺一次，而且总是落在 `spec/` 根：guides 讲的是
-// 「动手之前该问自己什么」，这个问题与包无关。每个包各写一份会得到 N 份内容
-// 相同的副本，读者无法判断哪一份才是权威的那份。
-func writeGuidesDocs(write specWriter, mkdir specMkdir) error {
-	base := DirWorkflow + "/" + DirSpec + "/" + DirGuides
-	if err := mkdir(base); err != nil {
-		return err
-	}
-	for _, d := range GuidesSpecDocs() {
-		if err := write(base+"/"+d.Rel, d.Content, 0o644); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // writeSpecDocs 铺一个规范根的层文档。
 //
 // pkgDir 为空表示单仓库（`spec/` 根），非空表示 monorepo 的 `spec/<pkg>/`。
@@ -355,7 +342,7 @@ func writeSpecDocs(t SpecProjectType, pkgDir string, write specWriter, mkdir spe
 		base += "/" + pkgDir
 	}
 	for _, layer := range SpecLayersForType(t) {
-		docs := SpecDocsForLayer(t, layer)
+		docs := SpecDocsForLayer(t, layer, pkgDir)
 		if len(docs) == 0 {
 			continue
 		}
@@ -371,39 +358,35 @@ func writeSpecDocs(t SpecProjectType, pkgDir string, write specWriter, mkdir spe
 	return nil
 }
 
-// GuidesSpecDocs 返回 `spec/guides/` 的初始文档。
+// backendSpecDocs 只铺一份 index.md。
 //
-// 指南与项目类型无关：它讲的是「写代码之前该问自己什么」，这个问题在前端和
-// 后端都存在。
-func GuidesSpecDocs() []SpecDoc {
+// 上游模板给每层铺六七个主题文件，正文是「(To be filled by the team)」。空节
+// 不是中性的：它让读者以为规范已经完整，而内容为零——同一个仓库里边填边读的
+// 结果是子代理把占位符当成项目事实。一份带形状说明和示例的 index 已经把
+// 「该写什么、不该写什么」说到底，需要第二个文件时由填它的人自己判断。
+func backendSpecDocs(pkg string) []SpecDoc {
 	return []SpecDoc{
-		{Rel: "index.md", Content: guidesIndexDoc()},
-		{Rel: "cross-layer-thinking-guide.md", Content: crossLayerGuideDoc()},
-		{Rel: "code-reuse-thinking-guide.md", Content: codeReuseGuideDoc()},
+		{Rel: "index.md", Content: backendIndexDoc(pkg)},
 	}
 }
 
-func backendSpecDocs() []SpecDoc {
+// frontendSpecDocs 同样只铺一份 index.md，理由见 backendSpecDocs。
+func frontendSpecDocs(pkg string) []SpecDoc {
 	return []SpecDoc{
-		{Rel: "index.md", Content: backendIndexDoc()},
-		{Rel: "directory-structure.md", Content: backendDirectoryDoc()},
-		{Rel: "database-guidelines.md", Content: databaseDoc()},
-		{Rel: "logging-guidelines.md", Content: loggingDoc()},
-		{Rel: "quality-guidelines.md", Content: backendQualityDoc()},
-		{Rel: "error-handling.md", Content: errorHandlingDoc()},
+		{Rel: "index.md", Content: frontendIndexDoc(pkg)},
 	}
 }
 
-func frontendSpecDocs() []SpecDoc {
-	return []SpecDoc{
-		{Rel: "index.md", Content: frontendIndexDoc()},
-		{Rel: "directory-structure.md", Content: frontendDirectoryDoc()},
-		{Rel: "type-safety.md", Content: typeSafetyDoc()},
-		{Rel: "hook-guidelines.md", Content: hookDoc()},
-		{Rel: "component-guidelines.md", Content: componentDoc()},
-		{Rel: "quality-guidelines.md", Content: frontendQualityDoc()},
-		{Rel: "state-management.md", Content: stateManagementDoc()},
+// specRootRel 把包目录拼成「相对 `spec/` 根」的前缀（`""` 或 `"api/"`）。
+//
+// 模板正文里的 `req:` 与断言路径都从这个根写起，所以返回的不是文件系统路径，
+// 而是 `spec/` 内的相对引用。
+func specRootRel(pkgDir string) string {
+	pkgDir = strings.Trim(filepath.ToSlash(pkgDir), "/")
+	if pkgDir == "" {
+		return ""
 	}
+	return pkgDir + "/"
 }
 
 // fillInstructions 是两份 index 共用的「怎么填」段落。
@@ -415,42 +398,21 @@ func frontendSpecDocs() []SpecDoc {
 // 后两条讲这份文件怎么才能不腐：引用按符号定位而不是行号，机械可判的事实写成
 // 断言。缺了它们，规范写得越具体，代码一动就越快变成错的——而错法没有任何输出。
 func fillInstructions() string {
-	return `## How to Fill These Guidelines
+	return `## How to Fill This File
 
-For each file:
-
-1. Write down what this project **actually does**, not what it should do.
-2. Quote real code from this repository as the example.
-3. Delete any section this project has no answer for. An empty heading with
-   "To be filled" under it is worse than a missing one — it teaches every reader
-   that the file is not maintained.
-4. Reference code by the **symbol** that owns the fact, then by its file. Never
-   use a line number as a locator: it is stale after the next edit and nothing
-   checks it. A symbol name survives a rename; a line number survives nothing.
-   For references between spec files, write ` + tick + `req:<file>#<anchor>` + tick + ` — the shared
-   hygiene rules are at req:guides/index#spec-hygiene.
-5. State numbers a machine can re-check (a count, a limit, a default) in an
-   assertion fence next to the prose (see the sample below), so drift fails
-   ` + tick + `specrune specs --check` + tick + ` instead of reading like a fact.
-
-   ` + fence + `assert
-   has-count .specrune/spec/guides/index.md {#spec-hygiene} 1
-   ` + fence + `
-
-   <!-- SAMPLE: this one only proves the hygiene section of the guides index
-   still exists. Replace the path, the literal, and the count with a fact this
-   project depends on, or delete the fence while there is none. A tree with zero
-   assertions has no defence against a spec and its code drifting together. -->
-
-Forbidden patterns and recorded mistakes each cost one line and save the next
-contributor a repeat; keep the reason they were banned, not the story of finding out.
-
-These files are read by AI assistants and by new team members. Both need the same
-thing: enough specifics to produce code that looks like it was written here.
-
----
-
-**Language**: Write these documents in **English**.
+1. Write what this project **actually does**, not what it should do. Quote real
+   code as the example.
+2. Delete any section this project has no answer for, and delete the example
+   block once you have replaced it. If an assertion below counts an anchor of a
+   block you removed, delete that assertion with it: a leftover count fails
+   ` + tick + `specs --check` + tick + ` forever. An empty heading with "To be filled" under it is worse
+   than a missing one — it teaches every reader that the file is not maintained.
+3. Point at the file that owns a fact and state the rule; never copy a signature,
+   a field list, an error table or a count. Those are source facts with no gate
+   behind them: they read fine long after they stopped being true.
+4. State a number a machine can re-check (a limit, a default) in an assertion
+   fence next to the prose, so drift fails ` + tick + `specrune specs --check` + tick + ` instead of
+   reading like a fact.
 `
 }
 
@@ -458,839 +420,136 @@ thing: enough specifics to produce code that looks like it was written here.
 // backend
 // -----------------------------------------------------------------------------
 
-func backendIndexDoc() string {
-	return `# Backend Development Guidelines
+func backendIndexDoc(pkg string) string {
+	return `# Backend Specs
 
-> How server-side code is written and organized in this project.
+> Only what the source cannot answer: why it is done this way, what is forbidden,
+> and what breaks when a rule is crossed. Signatures, fields, env keys, error
+> codes and counts are read from the code — copying them here only creates
+> something that rots.
 
 ---
 
-## Guidelines Index
+## Block shape
 
-| Guide | Description | Status |
-|-------|-------------|--------|
-| [Directory Structure](./directory-structure.md) | Module organization and file layout | To fill |
-| [Database Guidelines](./database-guidelines.md) | ORM patterns, queries, migrations | To fill |
-| [Error Handling](./error-handling.md) | Error types, handling strategies | To fill |
-| [Quality Guidelines](./quality-guidelines.md) | Code standards, forbidden patterns | To fill |
-| [Logging Guidelines](./logging-guidelines.md) | Structured logging, log levels | To fill |
+One constraint per heading; the heading ends in an anchor (` + tick + `{#slug}` + tick + `) so
+` + tick + `req:<file>#<slug>` + tick + ` can point at it. Two parts only:
 
-Each file covers one decision area. A file is only worth reading once it states
-this project's real practice; the generic advice is already in the model's
-training data, and the specifics are what it cannot guess.
+- **Trigger** — when the block applies.
+- **Constraint** — what must hold, and what breaks when someone crosses it.
+
+## Example: atomic write {#atomic-write}
+
+**Trigger** any path that writes a spec file or a build artifact.
+
+**Constraint**
+- Write a sibling temp file and rename it into place; never overwrite in place.
+  A failure halfway leaves half a file, and the reader cannot tell it from an old
+  one — there is no error to observe afterwards.
+
+## Example: no leftovers on failure {#no-leftovers}
+
+**Trigger** any failure path of a writer.
+
+**Constraint**
+- Remove the temp file when the write fails. A leftover reads as corruption, and
+  ` + "req:" + pkg + "backend/index#atomic-write" + ` is why the temp file exists at all.
+
+## Sample assertion
+
+A number a machine can re-check goes in an assert fence next to the prose, so
+drift fails ` + tick + `specs --check` + tick + ` instead of reading like a fact:
+
+` + fence + `assert
+has-count ` + specFileRef(pkg, "backend") + ` {#no-leftovers} 2
+` + fence + `
+
+It counts non-overlapping occurrences of the literal in the target file. This
+literal appears twice here — the heading above, and this line — which is why the
+expected count is 2. Replace the path, the literal and the count with a fact this
+project depends on, or delete the fence while there is no such fact.
+
+## Files in this layer
+
+One file until it stops fitting. Split after 16 KB, or when a second unrelated
+subject shows up — and delete first: most of the time what goes is worth more
+than what comes.
+
+| File | Covers | Status |
+|------|--------|--------|
 
 ---
 
 ` + fillInstructions()
 }
 
-func backendDirectoryDoc() string {
-	return `# Directory Structure
+func frontendIndexDoc(pkg string) string {
+	return `# Frontend Specs
 
-> Where backend code lives in this project.
-
----
-
-## Overview
-
-<!--
-Describe this project's backend layout.
-
-Questions worth answering:
-- Are modules grouped by layer, by feature, or by domain?
-- Where does business logic sit relative to transport and storage code?
-- Where are endpoints declared?
-- Where do shared helpers live, and what keeps that directory from becoming a
-  junk drawer?
--->
-
-(To be filled by the team)
+> Only what the source cannot answer: why it is done this way, what is forbidden,
+> and what breaks when a rule is crossed. Props, types, hook signatures and state
+> shapes are read from the code — copying them here only creates something that
+> rots.
 
 ---
 
-## Directory Layout
+## Block shape
 
+One constraint per heading; the heading ends in an anchor (` + tick + `{#slug}` + tick + `) so
+` + tick + `req:<file>#<slug>` + tick + ` can point at it. Two parts only:
+
+- **Trigger** — when the block applies.
+- **Constraint** — what must hold, and what breaks when someone crosses it.
+
+## Example: no fetching during render {#no-fetch-in-render}
+
+**Trigger** any component that loads remote data.
+
+**Constraint**
+- Start the load in an effect or a route loader, never during render. A render-time
+  fetch re-fires on every pass and turns a page into a request storm, with no error
+  to point at.
+
+## Example: failures are states, not throwaways {#error-is-state}
+
+**Trigger** any component that renders a request.
+
+**Constraint**
+- Keep the error in state and render it; a caught-and-dropped error leaves a blank
+  panel, and ` + "req:" + pkg + "frontend/index#no-fetch-in-render" + ` explains where the load lives.
+
+## Sample assertion
+
+A number a machine can re-check goes in an assert fence next to the prose, so
+drift fails ` + tick + `specs --check` + tick + ` instead of reading like a fact:
+
+` + fence + `assert
+has-count ` + specFileRef(pkg, "frontend") + ` {#error-is-state} 2
 ` + fence + `
-<!-- Replace with this project's real tree -->
-src/
-├── ...
-└── ...
-` + fence + `
 
----
+It counts non-overlapping occurrences of the literal in the target file. This
+literal appears twice here — the heading above, and this line — which is why the
+expected count is 2. Replace the path, the literal and the count with a fact this
+project depends on, or delete the fence while there is no such fact.
 
-## Module Organization
+## Files in this layer
 
-<!-- How should a new module be laid out? What makes one "finished"? -->
+One file until it stops fitting. Split after 16 KB, or when a second unrelated
+subject shows up — and delete first: most of the time what goes is worth more
+than what comes.
 
-(To be filled by the team)
-
----
-
-## Naming Conventions
-
-<!-- File and folder naming rules, and what a name is expected to predict -->
-
-(To be filled by the team)
-
----
-
-## Examples
-
-<!-- Link to modules that already look the way new ones should -->
-
-(To be filled by the team)
-`
-}
-
-func databaseDoc() string {
-	return `# Database Guidelines
-
-> How this project talks to its database. Delete any section below that this
-> project has no answer for — an empty section costs the reader a scroll and
-> teaches them the file is not maintained.
-
----
-
-## Overview
-
-Which query layer or ORM is actually used, and where it is configured. Migrations:
-how they are authored, reviewed and applied. Transactions: how they are scoped and
-who is allowed to open one.
-
-<!-- Replace with this project's real answer, e.g.
-We use sqlc over PostgreSQL. Queries live beside the migration that created the
-table; ` + tick + `db.WithTx` + tick + ` is the only way to open a transaction, and only handlers may call it. -->
-
----
-
-## Query Patterns
-
-How queries are written and where the boundaries are (batching, N+1, what a
-"query" file is allowed to contain).
-
-<!-- Replace with a real 5-10 line excerpt from this repo. -->
-
----
-
-## Naming Conventions
-
-Tables, columns, indexes and constraints.
-
-<!-- Replace with the actual rules, e.g. table names are plural snake_case;
-index names are ` + tick + `idx_<table>_<column>` + tick + `. -->
-
----
-
-## Common Mistakes
-
-Database mistakes this team has actually made, each with what broke.
-
-<!-- Replace with a real incident, or delete this section. -->
-`
-}
-
-func errorHandlingDoc() string {
-	return `# Error Handling
-
-> How failures travel through this codebase. Delete any section below that this
-> project has no answer for.
-
----
-
-## Overview
-
-The error types this project defines and what each one means to a caller; how
-errors cross layer boundaries (wrapped, translated, replaced); where errors are
-logged and where they are deliberately not.
-
-<!-- Replace with this project's real answer. -->
-
----
-
-## Error Handling Patterns
-
-Propagation, wrapping, retries, and where failures are allowed to be swallowed.
-
-<!-- Replace with a real 5-10 line excerpt from this repo. -->
-
----
-
-## API Error Responses
-
-The response shape clients actually receive, with one real example.
-
-<!-- Replace with the actual payload, or delete this section for a library. -->
-
----
-
-## Common Mistakes
-
-Error-handling mistakes this team has actually made, each with what broke.
-
-<!-- Replace with a real incident, or delete this section. -->
-`
-}
-
-func loggingDoc() string {
-	return `# Logging Guidelines
-
-> What this project writes to its logs. Delete any section below that this
-> project has no answer for.
-
----
-
-## Overview
-
-Which logging library is used and where it is configured; what each level means
-here, in terms of who is expected to act on it.
-
-<!-- Replace with this project's real answer. -->
-
----
-
-## Log Levels
-
-What debug / info / warn / error each mean in this project.
-
-<!-- Replace with the actual rules, e.g. warn = someone will act on it tomorrow. -->
-
----
-
-## Structured Logging
-
-Field names, formats, and correlation identifiers.
-
-<!-- Replace with a real log line from this repo, or delete for a plain-text logger. -->
-
----
-
-## What NOT to Log
-
-Secrets, credentials, personal data, and anything a support ticket should not
-contain.
-
-<!-- Replace with the actual rules. -->
-`
-}
-
-func backendQualityDoc() string {
-	return `# Quality Guidelines
-
-> The bar backend code is held to in this project. Delete any section below that
-> this project has no answer for.
-
----
-
-## Overview
-
-Which patterns are banned and what broke the last time one was used; which lint
-and type rules are enforced in CI rather than by review; what testing is required
-before a change can land.
-
-<!-- Replace with this project's real answer. -->
-
----
-
-## Forbidden Patterns
-
-Patterns that must not be used, each with the reason it was banned.
-
-<!-- Replace with real entries, e.g. raw SQL string concatenation (one injection
-incident in 2025); direct map iteration where order matters. -->
-
----
-
-## Required Patterns
-
-Patterns that must be used, even when a shorter alternative exists.
-
-<!-- Replace with real entries, or delete this section. -->
-
----
-
-## Testing Requirements
-
-What must be covered, and at which level.
-
-<!-- Replace with the actual rule, e.g. every new endpoint needs one test that
-fails when the endpoint is deleted. -->
-`
-}
-
-// -----------------------------------------------------------------------------
-// frontend
-// -----------------------------------------------------------------------------
-
-func frontendIndexDoc() string {
-	return `# Frontend Development Guidelines
-
-> How client-side code is written and organized in this project.
-
----
-
-## Guidelines Index
-
-| Guide | Description | Status |
-|-------|-------------|--------|
-| [Directory Structure](./directory-structure.md) | Module organization and file layout | To fill |
-| [Component Guidelines](./component-guidelines.md) | Component patterns, props, composition | To fill |
-| [Hook Guidelines](./hook-guidelines.md) | Custom hooks, data fetching patterns | To fill |
-| [State Management](./state-management.md) | Local state, global state, server state | To fill |
-| [Quality Guidelines](./quality-guidelines.md) | Code standards, forbidden patterns | To fill |
-| [Type Safety](./type-safety.md) | Type patterns, validation | To fill |
-
-Each file covers one decision area. A file is only worth reading once it states
-this project's real practice; the generic advice is already in the model's
-training data, and the specifics are what it cannot guess.
+| File | Covers | Status |
+|------|--------|--------|
 
 ---
 
 ` + fillInstructions()
 }
 
-func frontendDirectoryDoc() string {
-	return `# Directory Structure
-
-> Where frontend code lives in this project. Delete any section below that this
-> project has no answer for.
-
----
-
-## Overview
-
-Where components live and what separates a component from a page; whether features
-are grouped by route, domain or type; where shared utilities and assets live.
-
-<!-- Replace with this project's real answer. -->
-
----
-
-## Directory Layout
-
-` + fence + `
-<!-- Replace with this project's real tree -->
-src/
-├── ...
-└── ...
-` + fence + `
-
----
-
-## Naming Conventions
-
-File and folder naming rules.
-
-<!-- Replace with the actual rules, e.g. components are PascalCase folders with
-an index.tsx; hooks are use<Thing>.ts. -->
-`
-}
-
-func typeSafetyDoc() string {
-	return `# Type Safety
-
-> How types are written and trusted in this project. Delete any section below
-> that this project has no answer for.
-
----
-
-## Overview
-
-How much of the codebase is typed and where typing stops; where shared types live
-versus types local to one module; when inference is preferred over an annotation.
-
-<!-- Replace with this project's real answer. -->
-
----
-
-## Type Organization
-
-Where types are declared; what belongs in a shared module and what does not.
-
-<!-- Replace with a real 5-10 line excerpt from this repo. -->
-
----
-
-## Validation
-
-Runtime validation at the boundaries: API responses, form input, URL state.
-
-<!-- Replace with the actual mechanism, e.g. every fetch goes through
-` + tick + `parseResponse(schema)` + tick + `; no unvalidated cast from JSON. -->
-
----
-
-## Forbidden Patterns
-
-Escape hatches that must not appear, and the alternative to use instead.
-
-<!-- Replace with real entries, e.g. ` + tick + `as any` + tick + ` (banned after the
-2025 incident where a renamed field passed silently). -->
-`
-}
-
-func hookDoc() string {
-	return `# Hook Guidelines
-
-> How reusable stateful logic is written in this project. Delete any section
-> below that this project has no answer for.
-
----
-
-## Overview
-
-Which custom hooks already exist and what they own; how data fetching is done and
-what happens on error or refetch; what separates a hook from a utility function.
-
-<!-- Replace with this project's real answer. -->
-
----
-
-## Data Fetching
-
-The fetching approach, caching, invalidation, and loading/error states.
-
-<!-- Replace with the actual mechanism, e.g. every query goes through
-` + tick + `useApi` + tick + `, which owns retry and error surface. -->
-
----
-
-## Naming Conventions
-
-Naming rules for hooks and for what they return.
-
-<!-- Replace with the actual rules, or delete this section. -->
-`
-}
-
-func componentDoc() string {
-	return `# Component Guidelines
-
-> How components are built in this project. Delete any section below that this
-> project has no answer for.
-
----
-
-## Overview
-
-What component patterns are used and when each applies; how props are shaped and
-named; how composition is done (children, slots, render props).
-
-<!-- Replace with this project's real answer. -->
-
----
-
-## Component Structure
-
-The standard shape of a component file, top to bottom.
-
-<!-- Replace with a real 10-15 line excerpt from this repo. -->
-
----
-
-## Styling Patterns
-
-Where styles live and how they are applied.
-
-<!-- Replace with the actual mechanism, e.g. CSS modules colocated with the
-component; no global stylesheet. -->
-
----
-
-## Accessibility
-
-The rules this project enforces, and how they are verified.
-
-<!-- Replace with real entries, e.g. every interactive element is reachable by
-keyboard; axe runs in CI on the component story. -->
-`
-}
-
-func frontendQualityDoc() string {
-	return `# Quality Guidelines
-
-> The bar frontend code is held to in this project.
-
----
-
-## Overview
-
-Which patterns are banned and what broke the last time one was used; which lint
-and type rules are enforced in CI rather than by review; what testing is required
-before a change can land.
-
-<!-- Replace with this project's real answer. -->
-
----
-
-## Forbidden Patterns
-
-Patterns that must not be used, each with the reason it was banned.
-
-<!-- Replace with real entries, e.g. global CSS imports; inline event handlers
-that bypass the analytics wrapper. -->
-
----
-
-## Required Patterns
-
-Patterns that must be used, even when a shorter alternative exists.
-
-<!-- Replace with real entries, or delete this section. -->
-
----
-
-## Testing Requirements
-
-What must be covered, and at which level.
-
-<!-- Replace with the actual rule, or delete this section. -->
-`
-}
-
-func stateManagementDoc() string {
-	return `# State Management
-
-> Where state lives in this project, and why.
-
----
-
-## Overview
-
-Which state solutions are in use and for what kind of state; what decides whether
-state is local or shared; whether server data lives with UI state.
-
-<!-- Replace with this project's real answer. -->
-
----
-
-## State Categories
-
-Local, shared, server and URL state: what falls into each.
-
-<!-- Replace with the actual mapping, or delete this section. -->
-
----
-
-## When to Use Global State
-
-The threshold for promoting state out of a component.
-
-<!-- Replace with a real rule, e.g. only when three or more unrelated subtrees
-need it; otherwise lift to the nearest common parent. -->
-
----
-
-## Server State
-
-How remote data is cached, refreshed and invalidated.
-
-<!-- Replace with the actual mechanism, or delete this section for a static app. -->
-`
-}
-
-// -----------------------------------------------------------------------------
-// guides
-// -----------------------------------------------------------------------------
-
-func guidesIndexDoc() string {
-	return `# Thinking Guides
-
-> Questions worth asking before writing the code.
-
----
-
-## Why Thinking Guides
-
-Most defects and most accumulated complexity come from something nobody thought
-about, not from something nobody knew how to do. These guides are checklists of
-the questions that get skipped under time pressure.
-
----
-
-## Available Guides
-
-| Guide | Purpose | When to Use |
-|-------|---------|-------------|
-| [Code Reuse Thinking Guide](./code-reuse-thinking-guide.md) | Spot a repeated pattern before it becomes a fifth implementation | When what you are about to write feels familiar |
-| [Cross-Layer Thinking Guide](./cross-layer-thinking-guide.md) | Trace data across layer boundaries | When a change touches three or more layers |
-
----
-
-## Quick Reference: Thinking Triggers
-
-### Cross-Layer
-
-- [ ] Does the change touch three or more layers?
-- [ ] Does the data format change between layers?
-- [ ] Do several consumers need the same value?
-- [ ] Are you unsure which layer a piece of logic belongs to?
-- [ ] Are you adding an event kind, a record format, a payload field, or a config key?
-
-→ Read the [Cross-Layer Thinking Guide](./cross-layer-thinking-guide.md)
-
-### Code Reuse
-
-- [ ] Does something like this already exist? (Search before writing.)
-- [ ] Is this the second or third place the same rule appears?
-- [ ] Are you adding a field that has to be added in several places?
-- [ ] Are you changing a constant or a config default?
-- [ ] Are you creating a new helper? ← Search first.
-
-→ Read the [Code Reuse Thinking Guide](./code-reuse-thinking-guide.md)
-
-### Reviewing a Change
-
-- [ ] Is the finding verified against the code, or inferred from the diff?
-- [ ] Is the flagged data actually untrusted, or internal and already validated?
-- [ ] Does a comment say the flagged behaviour is intentional?
-- [ ] Does the test still pass if the feature it covers is deleted?
-
----
-
-## Pre-Modification Rule
-
-> **Before changing any value, search for it first.**
-
-` + fence + `bash
-grep -rn "the_value_you_are_about_to_change" .
-` + fence + `
-
-This one habit prevents most "forgot to update the other place" defects.
-
----
-
-## Keeping These Specs True {#spec-hygiene}
-
-A spec that points at something which no longer exists is worse than a missing
-one: it teaches every reader a fact that has already expired. ` + tick + `specrune specs --check` + tick + `
-verifies what can be verified mechanically — file paths, ` + tick + `req:` + tick + ` anchor
-references, and the assertions declared next to the facts they guard.
-
-Rules that keep a reference from rotting:
-
-- Point at a **symbol** before pointing at a file. A symbol survives a rename, a
-  file path survives a move, a line number survives nothing.
-- Never locate code by line number: the next edit shifts it and no check notices.
-- State numbers in an ` + tick + `assert` + tick + ` fence, not only in prose. Prose cannot fail.
-
----
-
-## How to Use This Directory
-
-1. **Before coding** — skim the guide that matches the change you are about to make.
-2. **While coding** — when something feels repetitive, stop and read the reuse guide.
-3. **After a bug** — add the question that would have caught it to the relevant guide.
-
----
-
-## Contributing
-
-Found a "didn't think of that" moment? Add it to the matching guide, as a question
-someone can answer, not as a story.
-`
-}
-
-func crossLayerGuideDoc() string {
-	return `# Cross-Layer Thinking Guide
-
-> Trace the data, not just the call.
-
----
-
-## Why This Matters
-
-Most expensive bugs live between layers, not inside them. Each layer is internally
-consistent; the defect is in what one layer assumes about another.
-
-Typical shapes:
-
-- A field is optional in one layer and required in the next.
-- A value is computed in two layers, and the two computations disagree.
-- An error is swallowed at a boundary and surfaces as a wrong result rather than
-  a failure.
-- A payload is cast into a local shape at each consumer, so a schema change breaks
-  the ones nobody remembered to update.
-
----
-
-## When to Use This Guide
-
-- [ ] The change touches three or more layers.
-- [ ] A data format changes anywhere in the path.
-- [ ] Several consumers read the same value.
-- [ ] You are adding a field to something that crosses a boundary.
-- [ ] You cannot decide which layer a piece of logic belongs to.
-
----
-
-## Step 1 — Draw the Path
-
-Write down where the value is produced, where it is transformed, and where it is
-consumed. Include the places it is *not* used, if that surprised you while writing
-the list.
-
----
-
-## Step 2 — Name the Shape at Each Hop
-
-For every boundary, answer:
-
-- What is the field called here?
-- Is it required or optional here?
-- What is its type, exactly?
-- What is the single source of truth for its meaning?
-
-Two different names for the same thing is a rename waiting to be forgotten; two
-different meanings for the same name is a bug that reads as correct code.
-
----
-
-## Step 3 — Find the Consumers
-
-Search for every reader before changing a producer.
-
-` + fence + `bash
-grep -rn "field_or_event_name" .
-` + fence + `
-
-The cost of this search is seconds. The cost of skipping it is a defect in the one
-consumer you did not think of.
-
----
-
-## Step 4 — Decide the Ownership of Each Rule
-
-For every rule you find, ask which layer owns it. A rule enforced in two layers is
-enforced in neither once they disagree.
-
----
-
-## Step 5 — Check the Change Propagation
-
-When adding a kind, a record format, a payload field or a config key, walk this list:
-
-- [ ] Producer
-- [ ] Every intermediate transformation
-- [ ] Every consumer
-- [ ] Validation and schema definitions
-- [ ] Tests that assert the old shape
-- [ ] Documentation that describes the old shape
-
----
-
-## Anti-Patterns
-
-### Casting at the Consumer
-
-Each consumer declaring its own local type for a shared payload. It compiles, and
-it means a schema change has as many blast radii as there are consumers.
-
-### The Silent Boundary
-
-A layer that converts a failure into a default value. The caller cannot distinguish
-"absent" from "failed", so the wrong result looks like a valid one.
-
-### Two Writers, One Field
-
-Two layers both deriving a value. They agree today. The first change to either
-reasoning makes them disagree, and nothing fails at the point of the change.
-
----
-
-## Checklist
-
-- [ ] Path drawn, producers and consumers listed
-- [ ] One name per concept, one meaning per name
-- [ ] Every consumer found by search, not by memory
-- [ ] Ownership of each rule assigned to exactly one layer
-- [ ] Errors at boundaries either propagated or deliberately converted, and said so
-- [ ] Tests cover the boundary, not just each side
-`
-}
-
-func codeReuseGuideDoc() string {
-	return `# Code Reuse Thinking Guide
-
-> The second occurrence is the one that decides.
-
----
-
-## Why This Matters
-
-Duplication is not a style problem; it is a correctness problem with a delay. Two
-copies agree on the day they are written and diverge on the day one of them is
-fixed. Nothing fails at the moment of divergence — the failure arrives later, from
-the copy nobody changed.
-
-The inverse mistake is just as expensive: extracting an abstraction after the first
-use produces a helper shaped like one call site, which the second call site has to
-bend around.
-
----
-
-## The Rule
-
-- **First occurrence** — write it where it belongs. Do not extract yet.
-- **Second occurrence** — look at both. Are they the same rule, or the same shape?
-- **Third occurrence** — extract, and name it after the rule, not after the code.
-
-"Same shape" duplicates can stay duplicated; "same rule" duplicates cannot. Two
-functions that both loop over a list are not sharing a rule. Two functions that both
-compute the same cut-off date are.
-
----
-
-## Before Writing Anything New
-
-` + fence + `bash
-grep -rn "the_thing_you_are_about_to_write" .
-` + fence + `
-
-Search by meaning, not by name — the existing implementation is usually called
-something else.
-
----
-
-## Places Duplication Hides
-
-- A constant repeated as a literal in several files.
-- A default value written both in the config loader and in the consumer.
-- The same validation performed in a form and again in the handler.
-- The same derivation of a status, computed independently in two components.
-- The same string used as a key, an id, and a display label.
-- The same path, route, or file name assembled in more than one place.
-
----
-
-## Where to Put the Shared Version
-
-| Kind of thing | Home |
-|---|---|
-| A rule about the domain | The domain layer, next to the data it constrains |
-| A format or a wire contract | The boundary module that owns serialization |
-| A path or file name | The module that owns the directory layout |
-| A UI pattern | The component directory, not a generic ` + tick + `utils` + tick + ` directory |
-
-A shared helper in ` + tick + `utils` + tick + ` has no owner and no reason to exist, which is why
-` + tick + `utils` + tick + ` grows and nobody can say what may be deleted from it.
-
----
-
-## Naming the Extraction
-
-Name it after the rule it enforces, and say the rule in a comment. A function named
-after the operation it performs (` + tick + `processData` + tick + `) cannot be reused, because nobody
-can tell whether their case is included.
-
----
-
-## Checklist
-
-- [ ] Searched the codebase before writing
-- [ ] Decided explicitly: same rule, or same shape
-- [ ] Shared version has an owner and a home
-- [ ] The rule is stated, not implied by the implementation
-- [ ] Every existing copy replaced, or a note left saying why one was not
-`
+// specFileRef 把「相对 `spec/` 根的层路径」拼成仓库根相对的规格文件路径。
+//
+// 断言与 `req:` 都按这个根写：落在 `spec/<pkg>/` 下的模板若照抄单仓库写法，
+// 会被解析成一个不存在的文件。
+func specFileRef(pkg, layer string) string {
+	return DirWorkflow + "/" + DirSpec + "/" + pkg + layer + "/index.md"
 }

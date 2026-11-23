@@ -11,14 +11,14 @@ import (
 	"testing"
 )
 
-// req:consistency#workflow-surface-consistency 的守护：流程表面之间不许互相矛盾。
+// req:workflow-surface-consistency#contract 的守护：流程表面之间不许互相矛盾。
 //
-// req:consistency#breadcrumb-routing 的断言只测 native 一份——「只测一份正是 D1 漏掉的成因」（req:consistency#workflow-surface-guard）。
+// req:consistency#breadcrumb-routing 的断言只测 native 一份——「只测一份正是 D1 漏掉的成因」（req:workflow-surface-consistency#guard）。
 // 因此本文件把面包屑标准**按模板参数化**施加于每个内置模板，而不是把断言
 // 复制成两份：复制的那份迟早只改一份，而没人会注意到哪份没跟。
 //
 // 另有一类断言是两份模板共有的跨表面契约：共享命令（start / next /
-// finish-work）不得硬编码某一模板的 step 编号——那正是 req:consistency#workflow-surface-consistency 的核心缺陷，
+// finish-work）不得硬编码某一模板的 step 编号——那正是 req:workflow-surface-consistency#contract 的核心缺陷，
 // 它让另一个模板下的 `[required]` 步骤被静默跳过（`--step` 对不存在的编号
 // 返回空串且退出码 0）。
 
@@ -48,7 +48,7 @@ func skillAsset(t *testing.T, name string) string {
 	return string(raw)
 }
 
-// TestEveryTemplateMeetsBreadcrumbStandard：req:consistency#workflow-surface-guard 的双向断言。
+// TestEveryTemplateMeetsBreadcrumbStandard：req:workflow-surface-consistency#guard 的双向断言。
 //
 // 判据来自 req:consistency#breadcrumb-routing R1/R2，逐模板施加。`*-inline` 变体
 // 不在必查集合里：它们随 dispatch 配置生成，块内容由 dispatch 路由测试与
@@ -176,7 +176,7 @@ func phaseSteps(t *testing.T, content string, phase int) []int {
 	return out
 }
 
-// TestEveryTemplatePhase3NumberingHasNoHoles：req:consistency#workflow-surface-guard。
+// TestEveryTemplatePhase3NumberingHasNoHoles：req:workflow-surface-consistency#guard。
 //
 // native 的 Phase 3 从首版就缺 3.1（它在 tdd 的 3.1/3.2/3.3 基础上插入了一个步骤
 // 却没重排）。空洞不报错：`--step 3.1` 返回空串、退出码 0，谁也看不出少了步。
@@ -212,7 +212,7 @@ func containsFold(body, needle string) bool {
 	return strings.Contains(normWS(strings.ToLower(body)), normWS(strings.ToLower(needle)))
 }
 
-// TestPhase2ReviewLoopContract 守护 review 闭环的文案契约（req:task-workflow#phase2-review-loop）。
+// TestPhase2ReviewLoopContract 守护 review 闭环的文案契约（req:phase2-review#phase2-review-contract）。
 //
 // 这个闭环只靠模板与技能文案落地：任一模板丢掉账本、fresh、green 或 3 轮上限，
 // 模型就会退回「check 一次就 task finish」的旧行为，而代码里没有任何硬闸门会报错。
@@ -301,11 +301,11 @@ func TestPhase2BreadcrumbsCarryReviewLoop(t *testing.T) {
 // citedStepRe 抓面包屑块里对 Phase 3 步骤的引用：`Step 3.2 spec update ...`。
 var citedStepRe = regexp.MustCompile(`Step (\d)\.(\d+)`)
 
-// TestBreadcrumbStepIdsResolveInTheirOwnTemplate：req:consistency#workflow-surface-contract R2 的回归护栏。
+// TestBreadcrumbStepIdsResolveInTheirOwnTemplate：req:workflow-surface-consistency#contract R2 的回归护栏。
 //
 // 编号由**各模板自己的面包屑**提供（per-template），所以每条引用必须在本模板
 // 的正文里存在对应标题。R2 改号时改了一处漏一处，或日后有人在正文里插一个步骤
-// 却没更新块，块就会把模型指向别的步骤——这与 req:consistency#workflow-surface-consistency 修掉的 D3 是同一类缺陷，
+// 却没更新块，块就会把模型指向别的步骤——这与 req:workflow-surface-consistency#contract 修掉的 D3 是同一类缺陷，
 // 只是从共享命令搬到了模板内部。
 func TestBreadcrumbStepIdsResolveInTheirOwnTemplate(t *testing.T) {
 	for _, tpl := range allTemplates(t) {
@@ -476,14 +476,14 @@ func recapFencedBlock(t *testing.T, body string, headingAt int) string {
 	return ""
 }
 
-// TestRecapOrderAcrossSurfaces：收尾顺序在全部受管文本里一致（req:consistency#workflow-surface-consistency）。
+// TestRecapOrderAcrossSurfaces：收尾顺序在全部受管文本里一致（req:workflow-surface-consistency#contract）。
 //
 // 覆盖四类表面：finish-work 三份（回归）、next 技能与它的 .agents 副本、
 // 项目 spec 的收尾段落、init 生成的 joiner PRD。check 技能走另一分支——
 // 它只把读者交回 finish-work，不列顺序，不该被逼着抄一遍命令序列。
 func TestRecapOrderAcrossSurfaces(t *testing.T) {
 	t.Run("quality-guidelines", func(t *testing.T) {
-		body := requireSample(t, ".specrune", "spec", "guides", "quality-guidelines.md")
+		body := requireSample(t, ".specrune", "spec", "backend", "quality-guidelines.md")
 		// 定位「**顺序**」这一条：它给出 record → archive 的提交序，是该段唯一的顺序声明。
 		// 命令名可能换行到下一行，所以先按行合并整段再判序（recapParagraph 负责）。
 		lines := strings.Split(body, "\n")
@@ -540,7 +540,7 @@ func TestFinishWorkExplainsRecordBeforeArchive(t *testing.T) {
 	}
 }
 
-// TestSharedCommandsDoNotHardcodeStepNumbers：req:consistency#workflow-surface-contract R3 —— 本任务的核心护栏。
+// TestSharedCommandsDoNotHardcodeStepNumbers：req:workflow-surface-consistency#contract R3 —— 本任务的核心护栏。
 //
 // 回归的形态是**粗体绑定**（`→ step **3.3**`），不是说明文字：说明段必须举例
 // 为什么去编号（native 与 tdd 的编号不同），否则读者无从理解这个反直觉的设计。
@@ -561,7 +561,7 @@ func TestSharedCommandsDoNotHardcodeStepNumbers(t *testing.T) {
 	}
 }
 
-// TestNextExplainsWhyNumbersAreAbsent：req:consistency#workflow-surface-contract R3 的说明段。
+// TestNextExplainsWhyNumbersAreAbsent：req:workflow-surface-consistency#contract R3 的说明段。
 //
 // 没有这段，读者会把「这里不写编号」当成疏漏，顺手补回去——而这正是回归的
 // 触发路径。断言它指向 per-turn breadcrumb（编号的实际来源）。
@@ -715,7 +715,7 @@ func TestSharedCommandsCiteOnlyRealStepNumbering(t *testing.T) {
 	})
 }
 
-// TestNextSkillHasNoDeadReferences：req:consistency#workflow-surface-contract R4。
+// TestNextSkillHasNoDeadReferences：req:workflow-surface-consistency#contract R4。
 //
 // `:93` 原本指向 workflow.md 里不存在的 anti-rationalization 小节，而它是整张
 // skill 路由表的**页脚**——一处死链污染 5/5 skill 的可信度。`:34` 原本声称
@@ -731,7 +731,7 @@ func TestNextSkillHasNoDeadReferences(t *testing.T) {
 	}
 }
 
-// TestConfirmationGateLivesInTruthLayer：req:consistency#workflow-surface-contract R6。
+// TestConfirmationGateLivesInTruthLayer：req:workflow-surface-consistency#contract R6。
 //
 // 「激活前先问用户确认」此前只活在 next.md（原名 continue.md），只读 breadcrumb + workflow.md 的
 // AI 永远学不到。门槛必须在**两份模板**的真值层里。
@@ -739,7 +739,7 @@ func TestConfirmationGateLivesInTruthLayer(t *testing.T) {
 	for _, tpl := range allTemplates(t) {
 		t.Run(tpl.ID, func(t *testing.T) {
 			if !strings.Contains(tpl.Content, "Ask the user before running") {
-				t.Errorf("模板缺「激活前先问用户确认」门槛（req:consistency#workflow-surface-consistency R6）")
+				t.Errorf("模板缺「激活前先问用户确认」门槛（req:workflow-surface-consistency#contract R6）")
 			}
 		})
 	}
@@ -749,10 +749,10 @@ func TestConfirmationGateLivesInTruthLayer(t *testing.T) {
 	}
 }
 
-// TestOverclaimedBehaviorIsNowStatedAccurately：req:consistency#workflow-surface-contract R7。
+// TestOverclaimedBehaviorIsNowStatedAccurately：req:workflow-surface-consistency#contract R7。
 //
 // 两条失实描述。初稿的判断依据是二手观察，实施时读一手代码后**两条前提都错**
-// （`task create` 确实绑、archive 确实翻状态），详见 req:consistency#workflow-surface-background。
+// （`task create` 确实绑、archive 确实翻状态），详见 req:workflow-surface-consistency#background。
 // 这里钉的是**纠正后**的事实：绑定是尽力而为；`canceled` 归档保持原状态。
 func TestOverclaimedBehaviorIsNowStatedAccurately(t *testing.T) {
 	for _, tpl := range allTemplates(t) {

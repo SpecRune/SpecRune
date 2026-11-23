@@ -10,7 +10,6 @@
 //	.specrune/.developer                      gitignore 的开发者身份（name=<x>）
 //	.specrune/workflow.md                     工作流定义 + [workflow-state:*] 面包屑块
 //	.specrune/spec/<pkg>/<layer>/index.md     规范索引（纯 markdown，无 frontmatter）
-//	.specrune/spec/guides/index.md            跨包思考指南
 //	.specrune/tasks/<MM-DD-slug>/task.json    任务元数据
 //	.specrune/tasks/<MM-DD-slug>/prd.md       需求
 //	.specrune/tasks/<MM-DD-slug>/design.md    技术设计（可选）

@@ -85,7 +85,7 @@ func DetectPlatform() string {
 	return ""
 }
 
-// ResolveSession 解析 CLI 会话身份；环境里有多个不同身份时拒绝猜测（req:subagents#codex-session-injection）。
+// ResolveSession 解析 CLI 会话身份；环境里有多个不同身份时拒绝猜测（req:codex-host#codex-session-injection）。
 func ResolveSession(explicitContextKey string) (platform, contextKey string, err error) {
 	return ResolveSessionFor(ResolveOptions{ContextKeyOverride: explicitContextKey})
 }

@@ -10,7 +10,7 @@ import (
 	"specrune/internal/specrune/assets"
 )
 
-// doctor_skills.go 是 doctor 的「安装物」校验组（req:subagents#codex-host-integration 之外
+// doctor_skills.go 是 doctor 的「安装物」校验组（req:codex-host#codex-scope-assets 之外
 // 新增车道，任务 10-16-doctor-installed-artifacts）：把宿主静默丢弃类缺陷从
 // 运行期发现提前到一跑即知。范本是 2026-10-15 实录——`.agents/skills/` 里
 // SKILL.md 的 description 含未加引号 `": "`，DSH 宿主极简 YAML 解析整个丢弃

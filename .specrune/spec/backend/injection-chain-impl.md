@@ -4,74 +4,18 @@
 > `stable` 判定、`[workflow-state:*]` 面包屑的状态推导与渲染分支。
 > **行为契约**见 [injection-chain.md](../injection-chain.md)（根目录散文）。
 > 
-> 2026-10-24：本文件与根目录的 `../injection-chain.md` 曾是两个同名的并列文件（一个行为契约、
-> 一个 Go 实现）。两层合并为单层时先并成一份，随即因触达 32768 B 注入预算上限而按**纯搬运**
-> 拆回独立文件——判据与语义一字未改，只是换了位置。锚点全部保留，故
-> `req:injection-chain#<slug>` 与历史写法 `req:backend/injection-chain#<slug>` 都仍可解析。
+> 2026-10-24：本文件是从 `../injection-chain.md` 按**纯搬运**拆出的实现半边（触达 32768 B
+> 上限，判据与语义一字未改）。锚点全部保留，故 `req:injection-chain#<slug>` 与历史写法
+> `req:backend/injection-chain#<slug>` 都仍可解析。
 
 ---
 
 
-## 签名 {#signatures}
+## 实现藏在哪里 {#signatures}
 
-```go
-// specrune/sessionctx.go
-type SessionBuildOptions struct{ SkipGit bool }                     // :162
-func BuildSessionContext(repoRoot, contextKey string,
-    opts SessionBuildOptions) (*SessionContext, error)              // :178
-func RenderSessionText(ctx *SessionContext, cfg *Config) string     // :264
-func RenderSessionStable(ctx *SessionContext, cfg *Config) string   // :286
-func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string // :305
-func RenderRecordModeText(ctx *SessionContext,
-    statuses map[string]string) string                              // :633
-
-// specrune/context.go
-const InjectionSentinel = "<!-- specrune-hook-injected -->"         // :217
-const maxDirectoryFiles = 20                                        // :220
-const blockSep = 2                                                  // :227
-func CompileContext(p CompileParams) (*CompileResult, error)         // :233
-func readManifest(repoRoot, taskDir, agent string) ([]candidate, []string) // :509
-func dedupeCandidates(cands []candidate) []candidate                 // :562
-func artifactCandidates(repoRoot, taskDir string) []candidate        // :672
-func materializeFile(repoRoot string, c candidate, budget *Budget,
-    maxFile, maxArtifact int) *materialized                          // :782
-func materializeDirectory(...) []materialized                        // :864
-func researchStaleNotice(repoRoot string, m materialized, head func() string) string // :929
-func resolveContained(repoRoot, full string) (string, error)         // :981
-
-// specrune/research_navigation.go
-const EntryKindNavigation = "navigation"                             // :14
-func compileResearchNavigation(repoRoot string, priority map[string]bool,
-    maxTotal int) (string, []SnapshotEntry, []DroppedEntry, []string, error) // :24
-func researchNavigationCandidates(repoRoot string,
-    priority map[string]bool) ([]candidate, []DroppedEntry)           // :97
-
-// specrune/snapshot.go
-const SnapshotIndexVersion = 1                                      // :33
-const MaxSnapshotIndex  = 50                                        // :40
-const MaxSnapshotFiles  = 50                                        // :42
-type SnapshotEntry struct { Kind, File, Reason, Source string; Bytes int; Truncated bool } // :54
-type DroppedEntry struct{ Kind, File, Reason, Source string; Bytes int } // :70
-func latestKey(kind, taskRef, agent, contextKey string) string      // :232
-func SaveSessionSnapshot(repoRoot, contextKey, stableText,
-    taskRef, taskName string) (*SnapshotMeta, error)                // :411
-func markSnapshotStable(repoRoot, id string) (*SnapshotMeta, error) // :456
-
-// specrune/workflow.go
-const ( StatusNoTask = "no_task"; StatusTaskError = "task_error"
-        StatusDelegated = "delegated" )                             // :327-337
-const RoleSubagent   = "subagent"                                   // :343
-const StaleStatusPrefix = "stale_"                                  // :346
-func DeriveWorkflowStatus(active ActiveTask) string                  // :357
-func DeriveWorkflowStatusForRole(active ActiveTask, role string) string // :379
-func ResolveBreadcrumbKey(status string, cfg *Config) string         // :394
-func DelegatedFallbackBreadcrumb() string                            // :429
-func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool) // :456
-func ShouldSkipBreadcrumb(prompt, keyword string) bool              // :510
-func ValidateWorkflow(w *Workflow) []string                         // :573
-```
-
----
+三处：会话构建与三个渲染器在 `core/internal/specrune/sessionctx.go`；候选构造、裁剪与预算记账在
+`core/internal/specrune/context.go`；快照与 `stable` 判定在 `core/internal/specrune/snapshot.go`。
+签名、常量与默认值都以那些文件为准——本文件不复述一份必然过期的副本。
 
 ## 三个 mode 与区块组成顺序 {#modes-and-blocks}
 
@@ -98,50 +42,22 @@ func ValidateWorkflow(w *Workflow) []string                         // :573
 >    直调 `localSessionContext`、**不经 CLI 校验**。让它在此报错等于把桥侧一个拼错的 mode 变成
 >    整个请求失败——桥没有退出码契约可退回，代价（宿主会话丢上下文）远大于回退到 default。
 
-### 三个 mode 各自的区块顺序
+### 三个 mode 各自出什么
 
-**default（`RenderSessionText`，`core/internal/specrune/sessionctx.go`）**：
+区块顺序读渲染函数（`core/internal/specrune/sessionctx.go`：`RenderSessionText` /
+`RenderSessionStable` / `RenderSessionVolatile`）。**三处差异才是契约**，顺序本身是源码事实：
 
-```
-SESSION CONTEXT          ← sessionHeader(:317)
-## DEVELOPER             ← appendDeveloperSection(:328)
-## GIT STATUS            ┐
-## RECENT COMMITS        ┘ appendGitSection —— 根 + 每个包各一份
-## CURRENT TASK
-## ACTIVE TASKS
-## MY TASKS
-## PACKAGES              ← 非空才追加
-## PATHS                 ← appendPathsSection(:584)
-```
+- **default**：会话启动快照，与上游逐字对齐，含身份、git（根 + 每个包各一份）、任务、
+  包与路径。`PACKAGES` 非空才追加。
+- **stable**：身份、包、**最近会话**、路径。最近会话**只在这里**——记录在会话收尾写一次，
+  中途永不变，符合 stable 的定义；放进逐轮面是白付每轮字节。
+- **volatile**：每轮都付的增量，**刻意比 default 短**——列 git 状态（脏时最多 5 条改动）但
+  **不列最近提交**（会话内基本不变，逐轮重发是浪费）；当前任务描述截断到 200 字符（按 rune，
+  UTF-8 安全；截断写在 volatile 的渲染分支里，不是共享段函数，所以 default 保留全文）；
+  任务清单把 ACTIVE / 本人任务合并成一段（本人任务行尾 `@me`，最多 10 条，超出 `...N more`）；
+  尾部多一行 `====` 与 header 的收尾分隔线配对——改渲染时**两处要一起改**。
 
-**stable（`RenderSessionStable`，`:286`）**：
-
-```
-SESSION CONTEXT (STABLE)
-## DEVELOPER
-## PACKAGES              ← 非空才追加
-## RECENT SESSIONS       ← appendTimelineSection(:566)，无条目整段省略(:567)
-                          （数据源：逐会话记录 `.specrune/sessions/<id>.md` 单代，
-                            req:sessions-memory#read-side-single-generation）
-## PATHS
-```
-
-**volatile（`RenderSessionVolatile`，`:305`）**：
-
-```
-SESSION CONTEXT (VOLATILE)
-## GIT STATUS            ← appendGitStatusSection：branch + 变更数；脏时最多 5 条改动，
-                          不列 ## RECENT COMMITS（会话内基本不变，逐轮重发是浪费）
-## CURRENT TASK          ← Description 截断到 200 字符（rune，UTF-8 安全；仅 volatile，
-                          default 保留全文——截断写在 volatile 的渲染分支里，不是共享段函数）
-## TASKS                 ← ACTIVE / MY TASKS 合并：本人任务行尾 `@me`，
-                          最多 10 条，超出 `...N more`；空状态一行
-========================================   ← 收尾分隔线(:313)
-```
-
-**volatile 刻意比 default 短**：default 是会话启动快照（与上游逐字对齐），volatile 是每轮
-都付的增量。两者的差异是预算决定，不是格式漂移——最近提交在 volatile 整段不出现，
-任务清单也只列一遍。
+两者差异是预算决定，不是格式漂移。
 
 ### 三条不可调换的顺序纪律
 
@@ -162,7 +78,7 @@ SESSION CONTEXT (VOLATILE)
 
 自动升级提示遵守同一条分界：宿主插件读 `.specrune/.state/auto-update.json`，把
 「升级已启动 / 需重启宿主 / 手工命令」追加到易变段的 append-only 消息；它不参与
-Go 的 volatile 渲染，也不得进入稳定段（req:cli-commands#auto-update-contract）。
+Go 的 volatile 渲染，也不得进入稳定段（req:upgrade-contract#auto-update-contract）。
 
 `split` 是渲染 `stable` + `volatile` 的**唯一实现**（`core/internal/cli/context.go` 的 `sessionModes`）：一次
 `BuildSessionContext` 后分两路渲染。**不要**为 stable 单独跑一次构建再调
@@ -174,20 +90,11 @@ git，采了也是白采。
 
 ---
 
-## 字节预算表 {#byte-budget-table}
+## 字节预算 {#byte-budget-table}
 
-| 项 | 值 | 锚点 |
-|---|---|---|
-| `max_file_bytes` 默认 | **32768** | `core/internal/specrune/config.go` |
-| `max_artifact_bytes` 默认 | **65536** | `core/internal/specrune/config.go` |
-| `max_total_bytes` 默认 | **131072** | `core/internal/specrune/config.go` |
-| 配置键读取 | `ContextInjectionLimits` | `core/internal/specrune/config.go` |
-| 目录型条目最多展开 | **20** | `core/internal/specrune/context.go` |
-| 块间分隔符记账 | **2**（`"\n\n"`） | `core/internal/specrune/context.go` |
-| 快照索引保留上限 | **50** | `core/internal/specrune/snapshot.go` |
-| 磁盘快照文件保留上限 | **50** | `core/internal/specrune/snapshot.go` |
-| 逐轮注入体量测试闸门 | **15360** | `core/internal/specrune/injection_invariants_test.go` |
-| git 最近提交条数 | **5**（仅 default / record 渲染；volatile 不列） | `core/internal/specrune/sessionctx.go`（根）/ `:78`（包） |
+三个上限（单文件 / 单产物 / 单次注入总量）与目录展开条数、快照保留数都在
+`core/internal/specrune/config.go` 与 `context.go` / `snapshot.go` 的常量里；逐轮注入体量闸门在
+`core/internal/specrune/injection_invariants_test.go`。
 
 **闸门与实测差一个数量级**。这不是「可以放心放大」，而是说明**回归会立刻被测试抓住**。放大预算
 前先想清楚：是内容变多了，还是「以防万一」预留的？后者会永久抬高中位数 prompt 的字节数。
@@ -399,26 +306,19 @@ ResolveActiveTask(root, contextKey)            // cli/context.go:467
 
 ---
 
-## 校验与错误矩阵 {#validation-error-matrix}
+## 降级与可观测 {#validation-error-matrix}
 
-| 阶段 | 条件 | 结果 | 是否可观测 |
-|---|---|---|---|
-| 构建 | 未初始化仓库 | `NotInit` 标记，volatile 段只出 header（`core/internal/specrune/sessionctx.go`） | 注入块缺内容 |
-| 构建 | `git` 不可用 | `GitInfo.IsRepo = false`，GIT STATUS 段给出「不是 Git 仓库」说明 | — |
-| 渲染 | `DEVELOPER` 缺失 | **整块截断**（stable/default），只留 header | 注入块异常短 |
-| 渲染 | stable 且无会话条目 | `## RECENT SESSIONS` **整段省略** | 正常 |
-| 渲染 | 无 `*-inline` 块 | 退回基础状态块 | 正常 |
-| 渲染 | workflow.md 缺失 | `delegated` 走专用兜底，其余退回 `[workflow-state:<status>]`（`core/internal/cli/context.go`） | 注入内容明显退化 |
-| 面包屑 | 命中跳过关键字 | `Skipped = true` + `Reason`，**不返回块** | 宿主 `debug()` |
-| 编译 | 清单零条目 | Warning，**但 `Entries` 仍非空**（`:421`） | stderr |
-| 编译 | 目录型候选 > 20 | 只展开前 20 条 | `Dropped` |
-| 编译 | 超单文件上限 | 截断且 `Inlined = true` | `SnapshotEntry.Truncated` |
-| 正文编译 | 总预算耗尽 | 换索引行；索引行也放不下则无块 + `res.Warnings` | `Dropped` |
-| 研究导航 | 总预算耗尽 | 导航遗漏汇总；必需说明放不下则错误 | 块内摘要 / 编译错误 |
-| 快照 | 子代理落盘失败 | 只加 Warning，**结果照常返回**（`core/internal/specrune/context.go` 的 `CompileContext`） | stderr |
-| 快照 | 会话 `contextKey == ""` | 静默不记（`core/internal/specrune/snapshot.go` 的 `SaveSessionSnapshot`） | 不可见 |
+失败一律**降级不中断**，代价是注入块变短或退化——所以判据不是「有没有报错」，而是「退化的
+时候，哪一段会缺」。四条反直觉的：
 
----
+- **`DEVELOPER` 缺失整块截断**（stable / default），只留 header；症状是注入块异常短。
+- **清单零条目**只进 `Warnings`，`Entries` 仍非空——「没内容」和「没注入」是两个状态。
+- **子代理落盘失败**只加 Warning，编译结果照常返回；失败在 stderr，不在返回值。
+- **`contextKey == ""`** 的会话静默不记快照（`SaveSessionSnapshot`），不报错也不补键。
+
+其余降级（`git` 不可用、`workflow.md` 缺失、块缺 `*-inline`、超单文件上限、总预算耗尽）见
+`core/internal/specrune/context.go` 的编译路径：共有的一条纪律是**先换更短的形态（索引行、基础
+块、兜底块），放不下才丢**，丢了的记进 `Dropped` 并在 stderr 说明。
 
 ## 正例 / 基例 / 反例 {#examples}
 
@@ -467,33 +367,15 @@ block = "<!-- specrune-hook-injected -->\n" + block
 
 ---
 
-## 必测项与断言点 {#test-assertions}
+## 断言点在哪 {#test-assertions}
 
-| 测试 | 断言点 | 文件 |
-|---|---|---|
-| 注入体量闸门 | stable+volatile 合计 ≤ **15360** 字节 | `core/internal/specrune/injection_invariants_test.go` |
-| 逐轮瘦身预算 | volatile + 面包屑 ≤ 720 B（no_task）/ ≤ 1260 B（有任务），按 3.6 字符/token 折算 | `core/internal/specrune/sessionctx_budget_test.go` |
-| stable 不含 volatile | `RenderSessionStable` 输出**不含** `GIT STATUS` / `## TASKS` | `sessionctx_render_test.go` |
-| volatile 不重复身份 | `RenderSessionVolatile` 输出**不含** `DEVELOPER` / `RECENT SESSIONS` | `sessionctx_render_test.go` |
-| 前缀缓存 | stable 段在两轮之间**逐字节相同** | `core/internal/specrune/injection_invariants_test.go` |
-| 注入哨兵契约 | 注入块**恰好一处** `InjectionSentinel` | `injection_host_contract_test.go` |
-| 面包屑槽位 | `TaskID != ""` 时渲染后**不留 `{task}`**、不产生尾随空格 | `breadcrumb_taskslot_test.go` |
-| 无槽位块 | `no_task` / `delegated` 两块渲染后**原样不变** | `core/internal/specrune/breadcrumb_taskslot_test.go` |
-| 面包屑内容 | 分支回退（inline → 基础块 → 兜底）逐条断言 | `breadcrumb_content_test.go` |
-| `delegated` 角色 | `role=subagent` × `no_task` → `StatusDelegated` | `workflow_delegated_test.go` |
-| 模板一致性 | `TestInstalledCanceledBlockMatchesTemplates` 逐字比对三处副本 | `workflow_consistency_test.go` |
-| 必做步可达性 | 每条豁免各有一个用例（**同族形态逐条列全**） | `terminal_reachable_test.go` |
-| 快照 stable | 子代理 hash 相同 → `Stable=true`（含首次基线、变化段、角色分桶隔离）；会话 hash 相同 → **记录数不变**、`latest` 指向未变 | `compile_stable_test.go` / `session_snapshot_test.go` |
-| 去重并集 | 同一文件被清单与产物同时选中 → `IsArtifact` 为真 | `core/internal/specrune/compile_admission_test.go` |
-| research 过期标注 | 过期 → 警告在**标题行之后正文之前**且含两个 rev 缩写；rev 相符 / 无卡 / 非 git 三分支**逐条**不标注 | `compile_research_stale_test.go` |
-| research 导航 | 根目录/深层/无入口均可定位，正文哨兵不进入块；仅正文变更 hash 不变；真实导航超限一条汇总、极小预算失败 | `research_navigation_test.go` |
-| 导航沙箱与记录 | 外置 workflow 合法；目录逃逸/循环和不可读文件可见；kind 贯通快照/派发，旧 JSON 正常读取 | `research_navigation_test.go` |
-| 导航展示 | snapshot show 区分导航与旧正文，Codex Hook 明确导航交付数量 | `cli/research_navigation_test.go` |
+`core/internal/specrune/` 下 `injection_invariants_test.go`（总量闸门与 stable 段逐字节稳定）、
+`sessionctx_budget_test.go`（逐轮瘦身预算）、`sessionctx_render_test.go`（stable 不含 volatile、
+volatile 不重复身份）、`breadcrumb_*_test.go`（槽位、内容、兜底）、`compile_*_test.go`（准入、去重、
+过期标注）、`research_navigation_test.go`（导航与沙箱）各锁一块。
 
 > **同族形态必须逐条列全**：豁免 1（`task create` 内容）与豁免 2（未知阶段）**各要一个用例**。
 > 只测其中一条时，漏改的那条**必然全绿**——漏改的正是没被断言的那条。
-
----
 
 ## Wrong vs Correct：`Dropped` 的两个 `reason` {#dropped-reasons}
 

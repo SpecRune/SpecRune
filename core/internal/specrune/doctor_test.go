@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// doctor_test.go 覆盖 req:subagents#codex-host-integration：manifest 引用悬空、坏卡、证据悬空、
+// doctor_test.go 覆盖 req:codex-host#codex-scope-assets：manifest 引用悬空、坏卡、证据悬空、
 // 无卡 fail-soft 与 --fix 自动补卡、archive 豁免。
 
 func newDoctorRepo(t *testing.T) string {
@@ -159,7 +159,7 @@ func TestDoctorManifestDangling(t *testing.T) {
 
 func TestDoctorArchiveAndEmptyExempt(t *testing.T) {
 	root := newDoctorRepo(t)
-	// archive 下的旧报告不改写、不追责（req:subagents#codex-scope-assets）。
+	// archive 下的旧报告不改写、不追责（req:codex-host#codex-scope-assets）。
 	archDir := filepath.Join(ArchiveDir(root), "2026-10", "t-old", DirResearch)
 	if err := os.MkdirAll(archDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -186,7 +186,7 @@ func TestDoctorArchiveAndEmptyExempt(t *testing.T) {
 }
 
 // TestDoctorResearchLaneOutOfBounds：research/ 是报告车道，子目录与非 .md 条目都是
-// 越界产物，记 errors（req:subagents#codex-host-integration）；--fix 只报不删。
+// 越界产物，记 errors（req:codex-host#codex-scope-assets）；--fix 只报不删。
 func TestDoctorResearchLaneOutOfBounds(t *testing.T) {
 	root := newDoctorRepo(t)
 	researchDir := filepath.Join(TasksDir(root), "t-doc", DirResearch)

@@ -39,23 +39,26 @@ func bootstrapPRDContent(t SpecProjectType, packages []InitPackage) string {
 	}
 
 	b.WriteString("\n---\n\n")
-	b.WriteString("## Templates are a starting point, not a contract\n\n")
-	b.WriteString("The scaffolded files listed below are a candidate set for a typical project of this type ")
-	b.WriteString("— not a checklist. Delete every template that has no counterpart in this repository: a ")
-	b.WriteString("backend with no database should not ship ")
-	b.WriteString(bq(DirWorkflow+"/"+DirSpec+"/backend/database-guidelines.md") + ", a frontend with no ")
-	b.WriteString("client state library should not ship ")
-	b.WriteString(bq(DirWorkflow+"/"+DirSpec+"/frontend/state-management.md") + ". A spec file describing ")
-	b.WriteString("something the project doesn't do is worse than a missing one — sub-agents read specs as ")
-	b.WriteString("ground truth and will invent architecture to match.\n\n")
-	b.WriteString("When you delete or rename a file, update that layer's ")
-	b.WriteString(bq("index.md") + " (the Guidelines Index table) so it lists only files that actually exist.\n\n")
-	b.WriteString("Exception: ")
-	b.WriteString(bq(DirWorkflow+"/"+DirSpec+"/"+DirGuides+"/") + " ships pre-filled with general thinking ")
-	b.WriteString("guides. Keep it unless a guide clearly doesn't fit this project — that one is ")
-	b.WriteString("customize-or-remove, not fill.\n\n")
+	b.WriteString("## The scaffold is a starting shape, not a contract\n\n")
+	b.WriteString("Each layer ships a single ")
+	b.WriteString(bq("index.md") + " — the block shape, two example blocks and one sample assertion. ")
+	b.WriteString("Replace those examples with constraints this project actually depends on, and delete a ")
+	b.WriteString("sample block (or the whole sample fence) when there is nothing real to put there. A ")
+	b.WriteString("section describing something the project doesn't do is worse than a missing one: ")
+	b.WriteString("sub-agents read specs as ground truth and will invent architecture to match.\n\n")
+	b.WriteString("Do not grow the tree by default. One file per layer until it stops fitting; when you do ")
+	b.WriteString("add one, update that layer's ")
+	b.WriteString(bq("index.md") + " file table so it lists only files that actually exist.\n\n")
+	b.WriteString("## What to write about\n\n")
+	b.WriteString("Only what the source cannot answer: why it is done this way, what is forbidden, and what ")
+	b.WriteString("breaks when the rule is crossed. Signatures, field lists, env keys, error tables and ")
+	b.WriteString("counts are read from the code — a copy rots silently. Usual subjects, when they apply:\n\n")
+	b.WriteString("- module boundaries: what each directory may depend on\n")
+	b.WriteString("- data: query layer, migrations, who owns the transaction\n")
+	b.WriteString("- failures: which errors are wrapped, which are returned as-is, log levels\n")
+	b.WriteString("- quality: testing discipline, forbidden patterns\n\n")
 	b.WriteString("---\n\n")
-	b.WriteString("## Spec files to populate (survivors of the step above)\n")
+	b.WriteString("## Spec files to populate\n")
 
 	if len(packages) > 0 {
 		// monorepo：逐包列出，包的类型决定列哪几层。
@@ -85,12 +88,7 @@ func bootstrapPRDContent(t SpecProjectType, packages []InitPackage) string {
 		}
 	}
 
-	b.WriteString("\n### Thinking guides (already populated)\n\n")
-	b.WriteString(bq(DirWorkflow+"/"+DirSpec+"/"+DirGuides+"/") + " contains general thinking guides ")
-	b.WriteString("pre-filled with best practices. Customize them to this project, or remove a guide that ")
-	b.WriteString("clearly doesn't fit — then update ")
-	b.WriteString(bq(DirWorkflow+"/"+DirSpec+"/"+DirGuides+"/index.md") + ".\n\n")
-	b.WriteString("---\n\n")
+	b.WriteString("\n---\n\n")
 	b.WriteString(bootstrapHowToSection())
 	b.WriteString(bootstrapRuntimeSection())
 	b.WriteString(bootstrapCompletionSection())
@@ -98,27 +96,20 @@ func bootstrapPRDContent(t SpecProjectType, packages []InitPackage) string {
 	return b.String()
 }
 
+// backendSpecSection / frontendSpecSection 只指向层 index，不再列主题文件清单。
+//
+// 一张列着六七个主题文件的表在 init 之后立刻就是错的：那些文件不会被铺出来。
+// 表格的另一个副作用是把它读成「清单」——AI 会照着补齐，于是空壳被填满。
 func backendSpecSection() string {
 	return "\n### Backend guidelines\n\n" +
-		"| File | What to document |\n" +
-		"|------|------------------|\n" +
-		"| " + bq(".specrune/spec/backend/directory-structure.md") + " | Where different file types go (routes, services, utils) |\n" +
-		"| " + bq(".specrune/spec/backend/database-guidelines.md") + " | ORM, migrations, query patterns, naming conventions |\n" +
-		"| " + bq(".specrune/spec/backend/error-handling.md") + " | How errors are caught, logged, and returned |\n" +
-		"| " + bq(".specrune/spec/backend/logging-guidelines.md") + " | Log levels, format, what to log |\n" +
-		"| " + bq(".specrune/spec/backend/quality-guidelines.md") + " | Code review standards, testing requirements |\n"
+		"Start from " + bq(".specrune/spec/backend/index.md") + ". Add a second file only when the layer " +
+		"outgrows one; the usual subjects are listed above.\n"
 }
 
 func frontendSpecSection() string {
 	return "\n### Frontend guidelines\n\n" +
-		"| File | What to document |\n" +
-		"|------|------------------|\n" +
-		"| " + bq(".specrune/spec/frontend/directory-structure.md") + " | Component / page / hook organization |\n" +
-		"| " + bq(".specrune/spec/frontend/component-guidelines.md") + " | Component patterns, props conventions |\n" +
-		"| " + bq(".specrune/spec/frontend/hook-guidelines.md") + " | Custom hook naming and patterns |\n" +
-		"| " + bq(".specrune/spec/frontend/state-management.md") + " | State library, patterns, what goes where |\n" +
-		"| " + bq(".specrune/spec/frontend/type-safety.md") + " | Type conventions, type organization |\n" +
-		"| " + bq(".specrune/spec/frontend/quality-guidelines.md") + " | Linting, testing, accessibility |\n"
+		"Start from " + bq(".specrune/spec/frontend/index.md") + ". Add a second file only when the layer " +
+		"outgrows one; the usual subjects are listed above.\n"
 }
 
 func bootstrapHowToSection() string {

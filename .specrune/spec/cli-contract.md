@@ -35,9 +35,9 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 | `SPECRUNE_ALLOW_HOMEDIR` | `internal/cli/lifecycle.go` | strip-in-test | 解锁家目录写入的旁路开关，泄漏进测试会放大破坏半径 |
 | `SPECRUNE_ALLOW_DIRTY_UNINSTALL` | `internal/cli/lifecycle.go` | strip-in-test | 解锁 `--yes` 脏卸载的旁路开关 |
 | `SPECRUNE_DEVELOPER` | `internal/specrune/paths.go` 常量，`internal/cli/misc.go` 读取 | propagate | 开发者身份覆盖（优先于 `.developer` 文件；常量间接读取，定向守护） |
-| `SPECRUNE_CONTEXT_ID` | `internal/specrune/paths.go` 常量，`internal/cli/session.go` 读取 | propagate | 显式会话覆盖；扩展逐命令注入（req:cli-contract#env-extension-side-notes），Claude 事件桥经 CLAUDE_ENV_FILE 导出；优先于原生变量（req:subagents#codex-session-injection），子代理继承后供 parentSession 检测 |
+| `SPECRUNE_CONTEXT_ID` | `internal/specrune/paths.go` 常量，`internal/cli/session.go` 读取 | propagate | 显式会话覆盖；扩展逐命令注入（req:cli-contract#env-extension-side-notes），Claude 事件桥经 CLAUDE_ENV_FILE 导出；优先于原生变量（req:codex-host#codex-session-injection），子代理继承后供 parentSession 检测 |
 | `SPECRUNE_PLATFORM` | `internal/specrune/platform.go` | propagate | 平台检测覆盖（优先于 `*_PROJECT_DIR` 探测）；会话身份一致性依赖它跨进程透传 |
-| `SPECRUNE_AUTO_UPDATE` | `internal/cli/autoupdate.go`、`plugins/opencode/src/plugin.ts`、`plugins/pi/src/extension.ts` | propagate | `=0` 关闭项目安装自动跟随升级；Go 触发点与宿主提示都读。升级子进程由触发点固定写入 `0`，安装器再调 CLI 时不会递归（req:cli-commands#auto-update-contract） |
+| `SPECRUNE_AUTO_UPDATE` | `internal/cli/autoupdate.go`、`plugins/opencode/src/plugin.ts`、`plugins/pi/src/extension.ts` | propagate | `=0` 关闭项目安装自动跟随升级；Go 触发点与宿主提示都读。升级子进程由触发点固定写入 `0`，安装器再调 CLI 时不会递归（req:upgrade-contract#auto-update-contract） |
 | `SPECRUNE_LAUNCHER` | `internal/specrune/installchannel.go` | propagate | npm 启动器注入的安装渠道信号（`npm/cli/lib/launcher.js`，req:backend/npm-distribution#launcher-contract）：`upgrade` / `init` / `doctor` 据此识别 npm 安装；显式信号优先，`/node_modules/` 路径兜底 |
 | `SPECRUNE_BIN` | `plugins/pi/src/extension.ts`、`plugins/opencode/src/plugin.ts` | ts-side | 两个平台的扩展/插件定位 CLI 二进制（开发期覆盖）；两个宿主都用它拉起 `hook-serve` 子进程（每次调用现开进程，req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache）——唯一的二进制定位入口 |
 | `SPECRUNE_PLUGIN_DEBUG` | `plugins/opencode/src/plugin.ts` | ts-side | `=1` 时把桥的启动/注入关键节点打到宿主 stderr——插件唯一的观测口 |
@@ -46,12 +46,12 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 
 | 变量 | 读取点 | 分类 | 继承语义与备注 |
 |---|---|---|---|
-| `CODEX_THREAD_ID` | `internal/specrune/active.go` 原生身份表、`internal/cli/dispatch.go` 冲突防绕过 | host-native | Codex shell 原生会话身份；只作为当前调用身份信号，不借给子代理推断父任务。严格派发在身份解析冲突时仍须拒绝，见 req:subagents#codex-dispatch-consistency；测试主动隔离宿主值 |
+| `CODEX_THREAD_ID` | `internal/specrune/active.go` 原生身份表、`internal/cli/dispatch.go` 冲突防绕过 | host-native | Codex shell 原生会话身份；只作为当前调用身份信号，不借给子代理推断父任务。严格派发在身份解析冲突时仍须拒绝，见 req:codex-host#codex-dispatch-consistency；测试主动隔离宿主值 |
 | `MEM_CASE_CORPUS` | `internal/mem` 测试 | test-only | 大小写折叠语料路径 |
 | `MEM_TIME_CORPUS` | `internal/mem` 测试 | test-only | 时间戳语料路径 |
 | `MEM_ALLOW_ANY_TZ` | `internal/mem` 测试 | test-only | 放开时区严格断言 |
 | `MEM_UTF8_CORPUS` | `internal/mem/utf8lossy_test.go` | test-only | UTF-8 对拍语料路径，未设置则跳过 |
-| `GITHUB_TOKEN` / `GH_TOKEN` | `internal/cli/upgrade.go` | propagate | `upgrade` 的可选 GitHub 令牌（req:cli-commands#upgrade-behavior-contract）：`GITHUB_TOKEN` 优先，`GH_TOKEN` 兼容 gh CLI 约定；私有仓阶段必需（req:cli-commands#upgrade-known-limits），泄漏进测试无副作用（upgrade 测试直接注入 deps，不读真环境） |
+| `GITHUB_TOKEN` / `GH_TOKEN` | `internal/cli/upgrade.go` | propagate | `upgrade` 的可选 GitHub 令牌（req:upgrade-contract#upgrade-behavior-contract）：`GITHUB_TOKEN` 优先，`GH_TOKEN` 兼容 gh CLI 约定；私有仓阶段必需（req:upgrade-contract#upgrade-known-limits），泄漏进测试无副作用（upgrade 测试直接注入 deps，不读真环境） |
 | `*_PROJECT_DIR`（`PI_`/`ZCODE_`/`CURSOR_`/`CODEBUDDY_`/`FACTORY_`/`GEMINI_`/`QODER_`/`KIRO_`/`COPILOT_`/`TRAE_`/`OPENCODE_`/`GROK_`/`KIMI_CODE_`/`CLAUDE_`） | `internal/specrune/platform.go` `platformProjectEnv` | host-native | 各宿主声明项目根的原生变量，常量间接读取（定向守护钉住 `PI_PROJECT_DIR` / `CLAUDE_PROJECT_DIR`）；表序敏感：`CLAUDE_PROJECT_DIR` 被多家宿主当兼容别名，必须最后检查 |
 | `HOME` / `APPDATA` / `XDG_DATA_HOME` | `internal/mem` | host-native | 平台数据目录定位 |
 | `OPENCODE_DB` / `DEVIN_DB_PATH` / `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` | `internal/mem` | host-native | 第三方会话库定位 |
@@ -300,100 +300,3 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 - 帮助一致性测试（req:cli-contract#cli-discovery-guard）增加「剥离 ANSI 后比对」口径，继续锁死内容。
 - ui 包单测：语义域→ANSI 码映射、符号 ASCII 回退表、子任务阵列渲染
   （含 0、部分、满、越界、无子任务边界）。
-
-
----
-
-## `task validate` 的退出码契约 {#task-validate-exit-code}
-
-### 背景：house rule 早就有，缺的是需求规格的号与一次兑现 {#task-validate-background}
-
-`task validate` 的退出码语义**在本文件里从未被定义过**（`rg "validate" 需求规格
-| rg "退出码"` 零命中）。但**别把它记成「没人要求过」**——2026-10-05 的全仓代码审计
-（`44bc562`）已在 `.specrune/spec/backend/cli-command-surface.md` 里把这条 house rule 列为
-**必测项**（「凡有 `--json` 的命令，两侧退出码必须相同」），**点名 `task validate` 是反例**，
-并记进了该文件的「疑似缺陷」与「待裁决」两处表。定性因此是**已定义、已点名、尚未修**，
-不是契约缺位。本节做的事是：给需求规格补上号，把 house rule 连同理由写全，并兑现它。
-
-修复前 `taskValidate` 两条路径各写各的：文本侧返回 `&silentExit{code: 1}`，json 侧直接
-`return a.printJSON(...)`——后者对「有 problems」也拿退出码 **0**。
-
-同族的 `specs --check` 早有明文（req:consistency#check-command-surface：「发现悬空引用 = 1；干净 = 0；用法错误 = 2」），
-代码里 `core/internal/cli/context.go` 的 `specsCheck` 两侧都返回 `silentExit`，且该函数
-上方有一段注释把**理由**写下来了（见 45.3）。**`specs --check` 是同族先例**——两条都是
-闸门命令，同一仓库里一条两侧一致、一条只有一侧，不一致的那个没有理由。
-
-### 故障形态要说准 {#failure-mode-precision}
-
-修复前 `--json` 路径**不是「没人看得见的失败」**：载荷里带着 `"ok": false`，
-`problems` 数组逐条列出，判定信息一字未吞。真实故障是**退出码与载荷互相矛盾**——
-读退出码的消费者（CI 步骤、脚本的 `if`）得到「通过」，读载荷的消费者得到「不通过」。
-两个通道对同一份事实给出相反答案，而矛盾的那一侧恰好是**唯一**机器可读的那个。
-
-同理，**这不是当前正在静默失效的闸门**：仓库的 CI 工作流里没有任何步骤运行
-`task validate`。把它记成「CI 闸门在漏」是夸大——真问题是**一个闸门命令的退出码语义
-无人定义，且与同族命令不一致**，等有人把它接进 CI 时，缺陷就变成了真的。
-
-### house rule：退出码与输出形态无关 {#house-rule-exit-code}
-
-> **一条命令的退出码必须只取决于「判定结果」，与「输出形态」无关。`--json` 也不例外。**
-
-理由：退出码是 CLI 对 agent 与脚本的**唯一机器可读契约**（req:cli-contract#cli-discovery-contract 一次报错即可自我纠错）。
-`--json` 换的是**载荷的编码**，不是**判定的内容**——让 `--json` 顺带把判定结果从退出码
-里抹掉，等于让同一个问题在两条通道上得到相反答案，而矛盾的那条通道没有任何报错会提醒
-你。消费方不会因为「退出码是 0」去回头解析载荷，它只会认为闸门放行了。
-
-**这条规则的形状照 `specsCheck`**（`core/internal/cli/context.go`）：先算出 `code`
-（`len(problems) > 0 ? 1 : 0`），json 分支打印完载荷后判 `code != 0` 才返回
-`&silentExit{code}`，否则返回 `nil`——**「有 JSON 输出」不等于「有非零退出码」**，这两件事
-正交，混起来正是原缺陷的形状。
-
-### 契约 {#task-validate-contract}
-
-`specrune task validate <任务> [--json]`
-
-| 条件 | 退出码 | `--json` 载荷 | 文本形态 |
-|---|---|---|---|
-| 无 problems | **0** | `{"ok":true,"problems":[]}` | `校验通过` |
-| 有 problems | **1** | `{"ok":false,"problems":[...]}`，清单**逐字保留** | 逐条列出 + 首行计数 |
-| 缺任务引用 | **2** | — | `UsageError` |
-
-**载荷与退出码同时正确**：有 problems 时 json 侧返回 1 **且**载荷必须完整输出，
-`silentExit` 的语义不变（§「结果已输出、只需退出码」，`core/internal/cli/cli.go` 的
-退出码映射第 7 条）——它**零打印**，正是为了避免把清单再渲染成一遍错误噪声。
-反过来，无 problems 时 json 侧返回 `nil`（退出码 0），**不得**因为「有 JSON 输出」
-而误当成「有退出码」。
-
-**用法错仍是 2**：缺任务引用在 `requireRepo` 之前判（`error-handling.md` 的顺序契约），
-与本节无关，未改动。
-
-### 测试判据：断言退出码，不是断言输出形态 {#exit-code-test-criteria}
-
-四个格子**逐格一条断言**——「有/无 problems」两态 × 「`--json`/文本」两形态：
-
-| 格 | 断言 |
-|---|---|
-| 有 problems × `--json` | 退出码 **1**，且载荷完整（`ok:false` + problems 非空） |
-| 有 problems × 文本 | 退出码 **1** |
-| 无 problems × `--json` | 退出码 **0** |
-| 无 problems × 文本 | 退出码 **0** |
-| 缺任务引用 × 两种形态 | 退出码 **2**（`error-handling.md` 的三个断言点） |
-
-**为什么必须逐格列全**：一组同族断言漏改时，只测其中一条（或只测一种形态）的测试
-**必然全绿**——漏改的正是没被断言的那条。判据是「**同一份 problem 集合下两侧退出码
-一致**」，不是「`--json` 能跑通」。断言点取退出码而不是输出形态，是因为输出形态是
-载荷的**表现**，退出码才是**契约**——`cli-command-surface.md` 的「必测项与断言点」
-一节把这条列为硬要求，同一条命令历史上恰好就是被它抓住的（见 45.1）。
-
-最后一行不是凑数：house rule 对**用法错**同样成立，`--json` 不能把「缺任务引用」从
-2 降级成 1。它按 `error-handling.md` 的**三个断言点**逐个断言（`*UsageError`、
-`App.Run` 退出码 2、用例跑在 **Cwd 无 `.specrune`** 的 App 上），第三条才是「顺序契约」
-的判据——`requireRepo` 抢答时退出码是 1，用例照样跑完，只是拿到错的码。
-
-### 不做 {#task-validate-not-done}
-
-- 不改 `silentExit` 的语义（`core/internal/cli` 退出码映射第 7 条不变）；
-- 不给 `task validate` 加新参数、新载荷字段（`ok` / `problems` 两个键维持原样）；
-- 不动其他命令的退出码；
-- **不改 CI 门禁范围**——PR 门禁跑的是 `task pr`（`lint` / Go 全量 / npm / 插件 / 构建），
-  `task validate` 的退出码改动不需要为它新增步骤，不在本节范围。

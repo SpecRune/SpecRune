@@ -37,7 +37,7 @@ func TestDispatchHappyPath(t *testing.T) {
 	if rec.Slug != "auth-flow" || rec.Task != "disp" || rec.Agent != "research" {
 		t.Fatalf("头部字段不对: %+v", rec)
 	}
-	// 非 git 夹具：revision 降级 RFC3339 时间戳（req:injection-chain#research-package-priority 同 req:subagents#codex-input-execution-output）。
+	// 非 git 夹具：revision 降级 RFC3339 时间戳（req:injection-chain#research-package-priority 同 req:codex-host#codex-input-execution-output）。
 	if !strings.Contains(rec.Revision, "T") || len(rec.Revision) < 20 {
 		t.Fatalf("非 git 下 revision 应为 RFC3339 时间戳，得到 %q", rec.Revision)
 	}

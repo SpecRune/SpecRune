@@ -10,7 +10,7 @@ import (
 // prepareDetachedAutoUpdate 让升级子进程脱离当前会话。
 //
 // hook 进程随即退出；Setsid 保证子进程不随宿主进程组收到 SIGHUP，升级在
-// 后台继续跑完（req:cli-commands#auto-update-contract）。
+// 后台继续跑完（req:upgrade-contract#auto-update-contract）。
 func prepareDetachedAutoUpdate(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}

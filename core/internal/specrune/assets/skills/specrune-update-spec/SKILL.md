@@ -11,18 +11,22 @@ Promote what you learned — from debugging, implementing or discussion — into
 the project's specs. Do it when the insight is fresh; the workflow's scheduled
 spec-update step is only a checkpoint for what was already learned.
 
-## Code-spec first rule
+## What a spec may say
 
-"Spec" means **code-spec**: executable contracts, not principle prose —
-signatures, payload fields, env keys, boundary behavior, testable error
-behavior.
+A spec states the part a reader cannot recover from the source: the constraint,
+when it applies, and what breaks when it is crossed. Read the code first — if
+the source already answers the question, a block restating it is a copy, and a
+copy is what rots.
 
-Code-spec depth is **mandatory** when the change involves a new/changed
-command or API signature, a cross-layer request/response contract, a database
-schema or migration, or infra integration (storage, queue, cache, secrets, env
-wiring). A triggered update carries scope/trigger, signatures, contracts,
-validation & error matrix, good/base/bad cases, required tests with assertion
-points, and one wrong-vs-correct pair. The required section shape is in
+Write the rule and the path. Do not write signatures, field lists, env key
+inventories, error-code tables, counts, or symbol names: those are source facts
+with no gate behind them. A path reference is checked on every run; a
+transcription is checked by nobody.
+
+A block is worth writing when the change leaves a rule that outlives it — a new
+or changed command or API promise, a cross-layer request/response contract, a
+schema or migration rule, or infra wiring whose constraint is invisible in the
+code. The required shape is in
 [references/code-spec-shape.md](references/code-spec-shape.md).
 
 ## Process
@@ -60,9 +64,9 @@ points, and one wrong-vs-correct pair. The required section shape is in
    contradicting itself; `anchor-duplicate` and `retired-budget` catch it after
    the fact, but a gate firing is more expensive than checking here.
 4. **Read the target file first** — structure, duplicates, the right section.
-5. **Write it concrete** — a real example, a `file` + symbol anchor (never a
-   line number — see the language guides below), the why, and the contract when
-   the mandatory trigger applies. One concept per section. Replacing an
+5. **Write it concrete** — a real example, the `file` path it governs (never a
+   symbol name, never a line number — see the language guides below), the why,
+   and the cost of crossing the rule. One concept per section. Replacing an
    existing block: write `取代：req:<file>#<slug>` (comma-separate several;
    cross-layer `req:<layer>/<file>#<slug>`) and turn the old block into a
    `req:` pointer or add

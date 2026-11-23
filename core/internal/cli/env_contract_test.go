@@ -35,7 +35,7 @@ var envContract = map[string]string{
 	"SPECRUNE_PLATFORM":              "propagate",
 	// propagate：自动跟随升级的全局关闭与递归闸门。Go 触发点与两个宿主
 	// 插件都读；升级子进程由触发点固定写入 0，安装器再调 CLI 时不会递归
-	// （req:cli-commands#auto-update-contract）。
+	// （req:upgrade-contract#auto-update-contract）。
 	"SPECRUNE_AUTO_UPDATE": "propagate",
 	// test-only：仅测试注入
 	"MEM_CASE_CORPUS":  "test-only",
@@ -45,7 +45,7 @@ var envContract = map[string]string{
 	// propagate：npm 启动器注入的安装渠道信号（req:backend/npm-distribution#launcher-contract）；
 	// upgrade / init / doctor 据此识别 npm 安装，子进程继承同判。
 	"SPECRUNE_LAUNCHER": "propagate",
-	// propagate：upgrade 的可选 GitHub 令牌（req:cli-commands#upgrade-behavior-contract，req:cli-contract#env-contract-table 同步登记）
+	// propagate：upgrade 的可选 GitHub 令牌（req:upgrade-contract#upgrade-behavior-contract，req:cli-contract#env-contract-table 同步登记）
 	"GITHUB_TOKEN": "propagate",
 	"GH_TOKEN":     "propagate",
 	// host-native：宿主 / 第三方原生

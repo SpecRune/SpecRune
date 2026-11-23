@@ -18,19 +18,33 @@ Wrong → Correct:
 
 ```text
 Wrong:   `internal/service/store.go:951`
-Correct: `internal/service/store.go` and the `Slugify` function
+Correct: `internal/service/store.go` — slug generation must be deterministic
 ```
 
-Write the symbol in prose; if the fact needs mechanical guarding, add an
-assertion (below). Downgrade to a bare file reference only when there is no
-symbol to point at.
+State the behavior the file must satisfy instead of pointing into it. If the
+fact needs mechanical guarding, add an assertion (below).
 
-## Prefer symbol names over file paths
+## A prose symbol name is the shape with no checker
 
-`store.go`'s `Slugify` beats `store.go`, and both beat `store.go:951`. A file
-reference can only assert "the file exists"; a symbol name tells the reader
-what matters and can be pinned with an assertion that fails when the symbol is
-renamed or moved.
+`store.go`'s `Slugify` reads better than `store.go` — and is judged by nothing.
+`specs --check` evaluates two things in a spec file: backtick **paths**
+(path-ref) and `req:` anchors (anchor-ref). A symbol name written in prose is
+neither, so it keeps reading fine after the rename; the only person who notices
+is a reader who happens to run `rg`.
+
+The rot is not theoretical. On a 778 KB spec tree, 4.3% of backtick identifier
+references pointed at symbols that no longer existed anywhere in the repository,
+and every gate stayed green.
+
+So write the path and the rule:
+
+```text
+Wrong:   `Slugify` in `internal/service/store.go` must not allocate
+Correct: `internal/service/store.go` — slug generation must not allocate
+```
+
+When the fact really is "this declaration exists", bind it with an assertion
+fence — that is the only place a symbol name earns its keep.
 
 ## The shapes and what guards them
 
@@ -41,12 +55,15 @@ renamed or moved.
 | `assert` fence with `has-symbol <path> <symbol> <n>` | assertion — exits 1 when false |
 | `assert` fence with `has-count <path> <literal> <n>` | assertion — exits 1 when false |
 | `` `path.go:951` `` | line-anchor — warning only; never rely on it |
+| prose symbol name, e.g. `` `Slugify` `` | nothing — do not write it |
 
-## Symbol assertions: the strongest form for Go
+## Symbol assertions: the one place a symbol name lives
 
-`has-symbol` parses the target file with Go's own AST, so it works natively on
-this language. The third field is a symbol name — a Go identifier or a
-receiver-qualified `Recv.Method` — not a free-text literal:
+If a constraint can only be stated as "this declaration exists", it goes in an
+`assert` fence — never in prose. `has-symbol` parses the target file with Go's
+own AST, so it works natively on this language. The third field is a symbol name
+— a Go identifier or a receiver-qualified `Recv.Method` — not a free-text
+literal:
 
 ```text
 has-symbol internal/service/store.go Slugify 1

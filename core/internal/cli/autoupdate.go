@@ -20,12 +20,12 @@ import (
 	"specrune/internal/specrune"
 )
 
-// 项目安装自动跟随升级的触发点（req:cli-commands#auto-update-contract）。
+// 项目安装自动跟随升级的触发点（req:upgrade-contract#auto-update-contract）。
 //
 // 这里只做四件事：比较版本、同版本去重、原子写状态/锁、detached spawn 现有命令。
 // 真正的升级逻辑仍属于 `specrune update` 与各 `specrune-<adapter> install`；
 // 本文件不复制它们的语义，也不新增命令。任何检测或 spawn 失败都在内部吞掉，
-// `hook-serve` 的响应不因自动升级改变（req:cli-commands#auto-update-contract）。
+// `hook-serve` 的响应不因自动升级改变（req:upgrade-contract#auto-update-contract）。
 const (
 	envAutoUpdate       = "SPECRUNE_AUTO_UPDATE"
 	autoUpdateStateName = "auto-update.json"
@@ -665,7 +665,7 @@ func isCmdShimPath(path string) bool {
 // startDetachedAutoUpdate 启动一条升级命令并立即返回。
 //
 // 子进程继承日志文件描述符后与本进程脱钩：hook 退出不会带上它，用户也不需要
-// 等它跑完（req:cli-commands#auto-update-contract）。环境里固定写入
+// 等它跑完（req:upgrade-contract#auto-update-contract）。环境里固定写入
 // `SPECRUNE_AUTO_UPDATE=0`，安装器再调 CLI 时不会递归触发自动升级。
 func startDetachedAutoUpdate(repoRoot, logPath string, command autoUpdateCommand) error {
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {

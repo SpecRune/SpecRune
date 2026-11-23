@@ -2,6 +2,7 @@ package specrune
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -184,7 +185,7 @@ func TestSpecCheckGateNamesMatchRunnerRegex(t *testing.T) {
 }
 
 // TestSpecCheckGateSpecFilesFitMaxFileBytes 检查 .specrune/spec/**/*.md 每个文件
-// 不超过 DefaultContextInjectionMaxFileBytes（32768）。不引入新的魔数上限——
+// 不超过 DefaultContextInjectionMaxFileBytes（24576）。不引入新的魔数上限——
 // 判据与运行时注入预算同源（config.go:18）。
 //
 // 失败信息含路径、实际字节、触顶字节、触顶行号、注入后果。
@@ -273,7 +274,7 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
 
 // TestSpecCheckGateActiveManifestsFitBudget 检查活跃任务（.specrune/tasks/*/）的
 // implement.jsonl / check.jsonl 每个条目指向的文件不超过
-// DefaultContextInjectionMaxFileBytes（32768）。
+// DefaultContextInjectionMaxFileBytes（24576）。
 //
 // 「活跃」用 IsActiveTask 判定：completed / done / canceled 的任务在等归档，
 // 不会再被派发，清单不再参与注入——不跳过会让「任务忘了归档」把 CI 长期打红，
@@ -632,5 +633,94 @@ func TestSpecCheckGateWriteTimeConflictConventionMatchesSkill(t *testing.T) {
 		if !strings.Contains(contract, want) {
 			t.Errorf("write-time-conflict.md 的契约块缺 %q", want)
 		}
+	}
+}
+
+// TestSpecCheckGateRepoLevelDocsReferenceLiveSpecFiles 补上闸门的第二个盲区：CheckSpecRefs
+// 只遍历 .specrune/spec/**，于是根目录 md、docs/ 与 .github/ 里的规范路径和 req: 标记从
+// 不受任何检查。11-23 把 guides/ 两份文档搬进 backend/ 时，CONTRIBUTING.md:71 与
+// .github/actions/setup/action.yml:5 就那样静默指向了旧位置——产品侧的扫描面是为下游项目
+// 定的（只认 .specrune/spec/**），本仓库自己的外围文档得由本仓库的测试守护。
+func TestSpecCheckGateRepoLevelDocsReferenceLiveSpecFiles(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	if info, err := os.Stat(filepath.Join(root, "core", "go.mod")); err != nil || info.IsDir() {
+		t.Fatalf("仓库根锚点缺失: core/go.mod 不存在（%v）", err)
+	}
+
+	var files []string
+	for _, rel := range []string{"CONTRIBUTING.md", "README.md", "AGENTS.md"} {
+		if _, err := os.Stat(filepath.Join(root, rel)); err == nil {
+			files = append(files, rel)
+		}
+	}
+	for _, dir := range []string{"docs", ".github"} {
+		base := filepath.Join(root, dir)
+		if _, err := os.Stat(base); err != nil {
+			continue
+		}
+		err := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			switch strings.ToLower(filepath.Ext(p)) {
+			case ".md", ".yml", ".yaml":
+				rel, rerr := filepath.Rel(root, p)
+				if rerr != nil {
+					return rerr
+				}
+				files = append(files, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("遍历 %s 失败: %v", dir, err)
+		}
+	}
+
+	specPathRe := regexp.MustCompile(`\.specrune/spec/[A-Za-z0-9._/-]+\.md`)
+	var problems []string
+	for _, rel := range files {
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("读 %s 失败: %v", rel, err)
+		}
+		for i, line := range strings.Split(string(raw), "\n") {
+			for _, p := range specPathRe.FindAllString(line, -1) {
+				if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(p))); err != nil {
+					problems = append(problems, fmt.Sprintf("%s:%d 规范路径不存在: %s", rel, i+1, p))
+				}
+			}
+			for _, m := range reqAnyRe.FindAllStringSubmatch(line, -1) {
+				file, slug := m[1], m[2]
+				if strings.ContainsAny(file, "<>") || strings.ContainsAny(slug, "<>") {
+					continue // `<file>` 占位形态是写法示例
+				}
+				var hit string
+				for _, cand := range specRefCandidates(root, file) {
+					if info, err := os.Stat(cand); err == nil && !info.IsDir() {
+						hit = cand
+						break
+					}
+				}
+				if hit == "" {
+					problems = append(problems, fmt.Sprintf("%s:%d req: 指向的规范文件不存在: req:%s", rel, i+1, file))
+					continue
+				}
+				if slug == "" {
+					continue
+				}
+				cand, err := os.ReadFile(hit)
+				if err != nil {
+					t.Fatalf("读 %s 失败: %v", hit, err)
+				}
+				if !fileHasAnchor(cand, slug) {
+					problems = append(problems, fmt.Sprintf("%s:%d req: 指向的锚点不存在: req:%s#%s", rel, i+1, file, slug))
+				}
+			}
+		}
+	}
+	if len(problems) > 0 {
+		t.Fatalf("仓库外围文档（根目录 md / docs / .github）里有 %d 条悬空的规范引用:\n%s",
+			len(problems), strings.Join(problems, "\n"))
 	}
 }

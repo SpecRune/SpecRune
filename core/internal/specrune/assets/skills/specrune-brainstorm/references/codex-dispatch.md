@@ -36,5 +36,5 @@ Do not rebind the parent session before the child's startup check finishes.
 canceled task to `in_progress`. That is a state change, not a fix for a dispatch
 error — never reach for it to clear a mismatch during planning research.
 
-The full contract lives in `req:subagents#codex-dispatch-consistency`; the
+The full contract lives in `req:codex-host#codex-dispatch-consistency`; the
 research-side counterpart is the `specrune_research` agent template.

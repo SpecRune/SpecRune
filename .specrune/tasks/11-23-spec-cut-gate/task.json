@@ -1,0 +1,29 @@
+{
+  "id": "spec-cut-gate",
+  "name": "spec-cut-gate",
+  "title": "门禁补漏：req: 标记必须解析（含无锚点写法）",
+  "description": "reqMarkerRe 要求 #\u003cslug\u003e，无锚点的 req:\u003cfile\u003e 既不被校验也不被报告——历史上四处断址（指向已搬走的文件）就这样永久静默。让无锚点写法按路径校验，失效即报真错误；同批修正本仓的裸 req: 写法。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-23",
+  "completedAt": "2026-11-23",
+  "branch": "task/spec-cut-gate",
+  "base_branch": "task/spec-cut-guides",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-23-spec-subtraction",
+  "decompose_reason": "不拆：一处正则与一次校验口径的改动，加上本仓同批修正；拆开会得到一个改门禁但不修本仓、或修本仓但门禁仍绿的半成品。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "pr_url": "https://github.com/SpecRune/SpecRune/pull/128"
+  }
+}

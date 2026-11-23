@@ -35,7 +35,7 @@ func TestDoctorReportsDisabledProject(t *testing.T) {
 
 // 锁住 doctor 安装物校验的退出码契约（任务 10-16-doctor-installed-artifacts）：
 // 冒号陷阱是 error 级，App.Run 必须落成退出码 1——两侧（文本 / --json）
-// 同码，与 task validate 同款纪律（req:cli-contract#house-rule-exit-code）。
+// 同码，与 task validate 同款纪律（req:task-validate-contract#house-rule-exit-code）。
 func TestDoctorColonTrapExitCode(t *testing.T) {
 	for _, json := range []bool{false, true} {
 		name := "文本"

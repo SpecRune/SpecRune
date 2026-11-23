@@ -16,7 +16,7 @@ import (
 	"specrune/internal/specrune"
 )
 
-// 本文件锁住自动跟随升级的判定与副作用边界（req:cli-commands#auto-update-contract）：
+// 本文件锁住自动跟随升级的判定与副作用边界（req:upgrade-contract#auto-update-contract）：
 // 只比较版本、只写 .state/、只 spawn 现有命令，任何失败都不能影响 hook 响应。
 
 // writeAutoUpdatePluginState 造一份 project 安装状态，字段形状与安装器一致。

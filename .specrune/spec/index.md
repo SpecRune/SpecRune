@@ -4,8 +4,8 @@
 >
 > - **根目录下的 `.md`**（本文件所在处）是产品行为与范围的**权威**（normative），读者是计划与
 >   实现阶段；
-> - **`<layer>/` 子目录**（如 `backend/`、`guides/`）是**实现约定**与**写作指南**，讲 `core/` 的
->   Go 怎么写、怎么写文档，讲实现时以它们为准。
+> - **`<layer>/` 子目录**（如 `backend/`、`guides/`）是**实现约定**：`backend/` 讲 `core/` 的 Go
+>   怎么写、跑什么、怎么发；`guides/` 只剩两份写作约定（命令清单、技能与包）。讲实现时以它们为准。
 >
 > 这两类曾经分处 `requirements/` 与 `backend/` 两棵并列子树，靠目录名区分谁是权威。合并成单层后
 > 判据改为**目录深度**：根目录 = 散文（行为契约），子目录 = 实现规范（`isRootProse`）。
@@ -49,12 +49,17 @@
 | [injection-runtime.md](./injection-runtime.md) | 去模板指令、OpenCode RPC 接线、shell 票据、逐轮会话快照、workflow-state 口径、注入链缺陷修复（req:injection-runtime#bootstrap-instruction-removal req:injection-runtime#opencode-rpc-injection req:injection-runtime#windows-shell-ticket req:injection-runtime#per-round-session-snapshot req:injection-runtime#workflow-state-consistency req:injection-runtime#injection-defect-fixes） |
 | [task-lifecycle.md](./task-lifecycle.md) | task create slug、任务取消态与 set-meta、终态语义（req:task-lifecycle#task-create-slug-required req:task-lifecycle#task-cancel-and-setmeta req:task-lifecycle#terminal-state-done-merge） |
 | [task-decomposition.md](./task-decomposition.md) | 复杂任务拆分判据、`depends_on` 依赖表与 `task next` 取活、父任务 finish 闸门（req:task-decomposition#task-decomposition req:task-decomposition#task-decomposition-keys req:task-decomposition#task-decomposition-gate req:task-decomposition#task-next-contract req:task-decomposition#dep-satisfied req:task-decomposition#task-parent-finish-gate req:task-decomposition#task-depends-on-contract req:task-decomposition#decomposition-compat） |
-| [task-workflow.md](./task-workflow.md) | ValidateWorkflow 不变量、task start 捡回 canceled、design.md 别名与写入侧标题权威、Phase 2 review 闭环（req:task-workflow#validate-workflow-invariant req:task-workflow#task-start-revives-canceled req:task-workflow#design-alias-convention req:task-workflow#design-alternatives-write-side req:task-workflow#prd-skeleton-alignment req:task-workflow#phase2-review-loop） |
+| [task-workflow.md](./task-workflow.md) | ValidateWorkflow 不变量、task start 捡回 canceled、design.md 别名与写入侧标题权威、Phase 2 review 闭环（req:task-workflow#validate-workflow-invariant req:task-workflow#task-start-revives-canceled req:task-workflow#design-alias-convention req:task-workflow#design-alternatives-write-side req:task-workflow#prd-skeleton-alignment req:phase2-review#phase2-review-contract） |
+| [phase2-review.md](./phase2-review.md) | Phase 2 review 闭环：账本 R1-R5、fresh 复审、green 判定与轮次上限（req:phase2-review#phase2-review-contract req:phase2-review#phase2-review-guard） |
 | [sessions-memory.md](./sessions-memory.md) | 归档路径自发现、journal 读侧、worktree 路径、逐会话权威记录、session log 时间线视图（req:sessions-memory#archive-path-self-discovery req:sessions-memory#workspace-session-journal-read req:sessions-memory#task-worktree-path-record req:sessions-memory#session-record-authoritative req:sessions-memory#journal-to-session-conversion req:sessions-memory#read-side-single-generation req:sessions-memory#timeline-view-contract） |
-| [cli-contract.md](./cli-contract.md) | 环境变量继承、CLI 自发现、IPC 参数完整性、交互样式、task validate 退出码（req:cli-contract#env-inheritance-contract req:cli-contract#cli-self-discovery-contract req:cli-contract#ipc-payload-autocommit-reporting req:cli-contract#cli-interaction-style req:cli-contract#task-validate-exit-code） |
-| [cli-commands.md](./cli-commands.md) | `workflow` 子命令与 sync 契约、控制台详情视图、视觉系统、repo prune、upgrade、项目安装自动跟随升级、safe-file-delete、选项登记（req:cli-commands#workflow-command-contract req:cli-commands#workflow-sync-contract req:cli-commands#console-detail-view req:cli-commands#console-visual-system req:cli-commands#stale-repo-prune req:cli-commands#upgrade-command req:cli-commands#auto-update-contract req:cli-commands#safe-file-delete req:cli-commands#option-registration-cleanup） |
-| [subagents.md](./subagents.md) | 子代理派发归宿主工具、Codex 宿主接入、DSH 宿主接入、check 子代理的 review 轮次与账本边界（req:subagents#subagent-host-dispatch req:subagents#codex-host-integration req:subagents#dsh-host-integration req:subagents#check-review-round-boundary） |
-| [consistency.md](./consistency.md) | 规格引用校验、孤儿检测、流程表面一致性（req:consistency#spec-ref-check req:consistency#index-orphan req:consistency#ref-coverage-rulings req:consistency#workflow-surface-consistency） |
+| [upgrade-contract.md](./upgrade-contract.md) | `upgrade` 自更新与项目安装自动跟随升级（req:upgrade-contract#upgrade-behavior-contract req:upgrade-contract#auto-update-contract req:upgrade-contract#upgrade-known-limits） |
+| [cli-contract.md](./cli-contract.md) | 环境变量继承、CLI 自发现、IPC 参数完整性、交互样式（req:cli-contract#env-inheritance-contract req:cli-contract#cli-self-discovery-contract req:cli-contract#ipc-payload-autocommit-reporting req:cli-contract#cli-interaction-style req:task-validate-contract#task-validate-contract） |
+| [cli-commands.md](./cli-commands.md) | `workflow` 子命令与 sync 契约、控制台详情视图、视觉系统、repo prune、safe-file-delete、选项登记（req:cli-commands#workflow-command-contract req:cli-commands#workflow-sync-contract req:cli-commands#console-detail-view req:cli-commands#console-visual-system req:cli-commands#stale-repo-prune req:upgrade-contract#upgrade-behavior-contract req:upgrade-contract#auto-update-contract req:cli-commands#safe-file-delete req:cli-commands#option-registration-cleanup） |
+| [subagents.md](./subagents.md) | 子代理派发归宿主工具、DSH 宿主接入、check 子代理的 review 轮次与账本边界（req:subagents#subagent-host-dispatch req:subagents#dsh-host-integration req:subagents#check-review-round-boundary） |
+| [codex-host.md](./codex-host.md) | Codex 宿主接入：范围与资产、安装预检、会话注入、派发一致性与交付恢复（req:codex-host#codex-scope-assets req:codex-host#codex-install-preflight req:codex-host#codex-session-injection req:codex-host#codex-dispatch-consistency req:codex-host#codex-delivery-recovery） |
+| [consistency.md](./consistency.md) | 规格引用校验与孤儿检测（req:consistency#spec-ref-check req:consistency#index-orphan req:consistency#ref-coverage-rulings） |
+| [workflow-surface-consistency.md](./workflow-surface-consistency.md) | 跨模板路由与失实描述的一致性判据（req:workflow-surface-consistency#contract） |
+| [task-validate-contract.md](./task-validate-contract.md) | `task validate` 的退出码契约：house rule、故障形态、测试判据（req:task-validate-contract#task-validate-contract req:task-validate-contract#house-rule-exit-code） |
 | [breadcrumb-routing.md](./breadcrumb-routing.md) | 面包屑路由层：块内容驱动 step、唤醒 skill 的块级契约与守护（req:breadcrumb-routing#breadcrumb-routing） |
 | [runtime-artifact-example.md](./runtime-artifact-example.md) | 判据⑤：运行期产物目录示例的分类（req:runtime-artifact-example#runtime-artifact-example-rule） |
 | [spec-health.md](./spec-health.md) | 规格树健康度：退役块体积预算与体积基线（req:spec-health#retired-budget req:spec-health#spec-tree-baseline） |
@@ -72,7 +77,7 @@
 |------|----------|
 | [backend/](./backend/) | `core/` 的 Go 实现约定：命令面、磁盘格式、IPC、存储、内存、平台注册 |
 | [backend/npm-distribution.md](./backend/npm-distribution.md) | npm 包模型、平台映射、启动器、打包/发布契约与自动测试覆盖（req:backend/npm-distribution#package-model req:backend/npm-distribution#launcher-contract req:backend/npm-distribution#stage-contract req:backend/npm-distribution#publish-contract req:backend/npm-distribution#ci-coverage req:backend/npm-distribution#install-awareness） |
-| [guides/](./guides/) | 写作与思考指南：测试、故障模式、复用、跨层、命名 |
+| [guides/](./guides/) | 只剩两份写作约定：命令清单、技能与包的写作禁令（构建/日志/测试纪律已并入 backend/） |
 
 ## 何时读
 

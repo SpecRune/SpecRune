@@ -3,8 +3,8 @@
 > **这是 memory-guidelines 的 SQLite 子章节**：正文（三条策略、DSN 转义、指纹与三轮流程、写禁令）
 > 在 req:backend/memory-guidelines#sqlite-reader，本节只承载它的**签名、校验矩阵、反例与必测项**。
 > 拆开的原因是该节四块内容合起来会顶穿单文件预算，不是为了把读取器整体搬走。
-> SQLite 三宿主详表见 req:backend/memory-hosts-sqlite；跨宿主总览、JSONL 契约、命中统计见
-> req:backend/memory-guidelines。
+> SQLite 三宿主详表见 req:backend/memory-hosts-sqlite#sqlite-hosts；跨宿主总览、JSONL 契约、命中统计见
+> req:backend/memory-guidelines#sqlite-reader。
 
 **范围**：任何改动 `mem/sqlite.go`、`OpenSQLiteReadOnly`、DSN 构造、指纹与重试流程的工作。
 

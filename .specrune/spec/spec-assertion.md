@@ -10,7 +10,7 @@
 
 `specs --check` 只验**引用图完整性**（锚点、路径、index 收录），从不断言「规格声称的
 代码事实是否还成立」。规格里大量关于代码的事实（字面量计数、行号、符号位置）当前只
-由散文承载，部分由 Go 测试事后守护——这是 req:consistency#workflow-surface-known-limits
+由散文承载，部分由 Go 测试事后守护——这是 req:workflow-surface-consistency#known-limits
 记的「改了模板就要记得改另一处」在文档层的同构问题。
 
 本节是 `specs --check` 的**第六类**检查：把契约块内的代码事实变成机器判定，判假即
@@ -108,7 +108,7 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 「计数不得下降」的独立闸门——那会在合法删除断言时误报。
 
 文本汇总行是三分类（真错误 / 其中断言判假 / 文档示例），`--json` 与文本模式的退出码
-**必须一致**（req:cli-contract#house-rule-exit-code）。
+**必须一致**（req:task-validate-contract#house-rule-exit-code）。
 
 **「文档示例」数 `IsExampleRef` 的条数，不写「总数减真错误」的减法。** 两者今天给出
 同一个数——`real` 就是 `IsExampleRef` 的补集，减法在算术上恒等。改写是为了让显示值

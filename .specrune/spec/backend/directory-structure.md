@@ -1,8 +1,8 @@
 # 目录结构与模块边界
 
 > 覆盖 `core/` 的物理布局、各 internal 包的职责边界、平台分支文件与运行时落盘位置。
-> 不覆盖：存储格式与磁盘契约（req:backend/storage-guidelines、req:backend/disk-format）、
-> 样式与交互契约（req:backend/ui-guidelines）。
+> 不覆盖：存储格式与磁盘契约（req:backend/storage-guidelines#atomic-write、req:backend/disk-format#directory-layout）、
+> 样式与交互契约（req:backend/ui-guidelines#scope-and-boundaries）。
 
 ---
 

@@ -565,7 +565,7 @@ func isWordCharStr(s string) bool {
 // 会被 AI 静默跳过。
 //
 // 建任务步按正文含 `specrune task create` 豁免而非按编号（同契约 R2）：它执行时任务还不
-// 存在，通道是 no_task 块；写死 `1.0` 会给「重编编号」再开口子（req:consistency#workflow-surface-consistency R2 刚重编过 Phase 3 编号）。
+// 存在，通道是 no_task 块；写死 `1.0` 会给「重编编号」再开口子（req:workflow-surface-consistency#contract R2 刚重编过 Phase 3 编号）。
 //
 // 第 4 项硬编码 `1.0`（req:task-workflow#validate-workflow-decision 判据 4），误报时按
 // req:task-workflow#validate-workflow-known-limits 处理。阶段 ↔ 状态集合按阶段数字取，

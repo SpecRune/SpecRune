@@ -122,7 +122,7 @@ const PROJECT_STATE_REL = [".specrune", ".state", "plugins", "pi.json"];
 
 // hook-serve 写入的自动升级状态；扩展只读，路径与 Go 侧 autoUpdateStatePath 一致。
 // 提示只允许进易变段（append-only 消息），不得进入结构化 prompt 段
-// （req:cli-commands#auto-update-contract / req:injection-chain#injection-pipeline-hard-constraints）。
+// （req:upgrade-contract#auto-update-contract / req:injection-chain#injection-pipeline-hard-constraints）。
 const AUTO_UPDATE_STATE_REL = [".specrune", ".state", "auto-update.json"];
 const AUTO_UPDATE_NOTICE_LIMIT = 16;
 // 状态文件在项目目录内，内容不可信：手工命令只接受 Go 侧生成的两条精确形状
@@ -262,7 +262,7 @@ function spawnSpecrune(
 //
 // 只允许在超时 / 管道异常路径调用：成功或 error 应答的收尾必须走
 // settleBridgeProcess，否则升级进程会作为 hook-serve 的后代被一起杀掉
-// （req:cli-commands#auto-update-contract）。
+// （req:upgrade-contract#auto-update-contract）。
 function killSpecrune(child: ReturnType<typeof spawn>, viaCmd: boolean): void {
   if (!viaCmd) {
     try {
@@ -295,7 +295,7 @@ function killSpecrune(child: ReturnType<typeof spawn>, viaCmd: boolean): void {
 // BRIDGE_EXIT_GRACE_MS 是成功收尾后等桥自行退出的窗口。
 //
 // 不能一拿到响应就 taskkill /T /F：升级进程是 hook-serve 的后代，杀树会把它一起
-// 杀光，状态停在 started 且同版本不再重试（req:cli-commands#auto-update-contract）。
+// 杀光，状态停在 started 且同版本不再重试（req:upgrade-contract#auto-update-contract）。
 // 关 stdin 后桥按协议读到 EOF 退出；超过这个窗口仍活着才按异常处理。
 const BRIDGE_EXIT_GRACE_MS = 1_000;
 
@@ -390,7 +390,7 @@ class HookBridge {
         clearTimeout(timer);
         // 读完即毁：关 stdin 让 Go 侧读到 EOF 正常退出。成功与 error 帧都是桥
         // **已经应答**的收尾：给桥一个短窗口自行退出，**不杀进程树**——升级进程
-        // 是桥的后代，taskkill /T 会连它一起杀掉（req:cli-commands#auto-update-contract）。
+        // 是桥的后代，taskkill /T 会连它一起杀掉（req:upgrade-contract#auto-update-contract）。
         // 只有超时 / 管道异常才立即杀树。
         try {
           child.stdin?.end();
@@ -745,7 +745,7 @@ interface AutoUpdateNotice {
  * `started` 不能只看「有 plugins」：安装器缺失 / spawn 失败的条目也在数组里，
  * 但状态是 skipped/failed，宣称「宿主插件将在后台更新」是在说反话。`completed`
  * 则相反——它必须保留「本次启动过插件」这个事实，否则插件更新后的重启提醒会丢
- * （req:cli-commands#auto-update-contract）。
+ * （req:upgrade-contract#auto-update-contract）。
  */
 function autoUpdatePluginProgress(state: AutoUpdateFile): { started: number; pending: number } {
   const entries = Array.isArray(state.plugins) ? state.plugins : [];

@@ -56,7 +56,7 @@ func (a *App) cmdHookServe(args []string) error {
 		if req.Method == "session.context" {
 			// 自动跟随升级是纯旁路：检测/加锁/spawn 的任何失败都在
 			// maybeTriggerAutoUpdate 内部吞掉，本帧响应与预算不受影响
-			// （req:cli-commands#auto-update-contract）。
+			// （req:upgrade-contract#auto-update-contract）。
 			maybeTriggerAutoUpdate(hookSessionRepoRoot(req.Params), a.Version)
 		}
 		resp := hookResponse{ID: req.ID, Protocol: specrune.ProtocolVersion}

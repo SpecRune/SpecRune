@@ -161,7 +161,7 @@ func TestInitRecreatesMissingSpecDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{"guides/index.md", "backend/index.md"} {
+	for _, rel := range []string{"backend/index.md", "frontend/index.md"} {
 		if _, err := os.Stat(filepath.Join(specRoot, filepath.FromSlash(rel))); err != nil {
 			t.Errorf("spec 缺失时重跑 init 应补铺 %s: %v", rel, err)
 		}

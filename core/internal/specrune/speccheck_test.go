@@ -1979,3 +1979,106 @@ func goCommentsInFile(raw []byte) []goComment {
 	}
 	return out
 }
+
+// TestCheckIndexOrphansEmptyShell 锁住「产品模板初铺的空表壳仍能报孤儿」。
+//
+// 产品模板每层只铺一份 index.md，里面只有空的 `| File | Covers | Status |` 表壳。
+// 若「零收录 ⇒ 跳过」照旧生效，用户新加的文件永远收不到 index-orphan，
+// `specs --fix` 也就永远不会替它补行——模板承诺的自愈入口成了死区（2026-11-23
+// 审阅实测：新项目加 backend/errors.md 后 --fix 报「0 处修复」）。
+// 同时钉住承重墙：没有文件表的散文 index 不得把整层报成孤儿。
+func TestCheckIndexOrphansEmptyShell(t *testing.T) {
+	cases := []struct {
+		name    string
+		index   string
+		wantHit bool
+	}{
+		{
+			name:    "空表壳报孤儿",
+			index:   "# Backend Specs\n\n## Files in this layer\n\n| File | Covers | Status |\n|------|--------|--------|\n",
+			wantHit: true,
+		},
+		{
+			name:    "纯散文不报",
+			index:   "# Backend Specs\n\n这一层只讲为什么不这么写，文件清单见仓库根。\n",
+			wantHit: false,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			write := func(rel, body string) {
+				p := filepath.Join(root, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(".specrune/config.yaml", "session_auto_commit: false\n")
+			write(".specrune/spec/backend/index.md", c.index)
+			write(".specrune/spec/backend/errors.md", "# 错误\n")
+
+			problems, err := CheckSpecRefs(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := findProblems(problems, RefKindIndexOrphan, ".specrune/spec/backend/errors.md")
+			if c.wantHit && len(got) != 1 {
+				t.Fatalf("空表壳下应报 errors.md 的 index-orphan，实际: %+v", problems)
+			}
+			if !c.wantHit && len(got) != 0 {
+				t.Fatalf("散文 index 不应报孤儿，实际: %+v", got)
+			}
+		})
+	}
+}
+
+// req:consistency#check-scope-classes 的补洞：只指文件、不指块的 `req:<file>` 过去不在
+// 任何校验范围内——它既不是反引号路径 token 也不是 markdown 链接，reqMarkerRe 又要求
+// `#<slug>`，于是指向的文件被搬走后门禁依然全绿（本仓实测 4 处断址静默存活）。这里钉住
+// 「无锚点也要解析」，并同时钉住两条刻意放过：占位写法与 `..` 穿越。
+func TestBareReqMarkerMustResolve(t *testing.T) {
+	write := func(root, rel, body string) {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := []struct {
+		name     string
+		line     string
+		wantRefs []string
+	}{
+		{name: "指向存在且带锚点的写法不受影响", line: "见 req:topic#topic-root。"},
+		{name: "无锚点指向存在的文件", line: "见 req:topic。"},
+		{name: "无锚点指向不存在的文件", line: "见 req:ghost。", wantRefs: []string{"req:ghost"}},
+		{name: "跨层无锚点指向不存在的文件", line: "见 req:backend/ghost。", wantRefs: []string{"req:backend/ghost"}},
+		{name: "占位写法不校验", line: "见 req:backend/<file>#<slug>。"},
+		{name: "路径穿越被拒", line: "见 req:../outside。", wantRefs: []string{"req:../outside"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			write(root, ".specrune/spec/index.md", "# 索引\n\n| 文件 | 覆盖 |\n|------|------|\n| [topic.md](./topic.md) | 主题 |\n")
+			write(root, ".specrune/spec/topic.md", "# 主题\n\n## 主题块 {#topic-root}\n\n"+c.line+"\n")
+			problems, err := CheckSpecRefs(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, p := range problems {
+				if p.Kind == RefKindAnchor {
+					got = append(got, p.Ref)
+				}
+			}
+			if strings.Join(got, ",") != strings.Join(c.wantRefs, ",") {
+				t.Fatalf("anchor 问题 = %v，期望 %v", got, c.wantRefs)
+			}
+		})
+	}
+}

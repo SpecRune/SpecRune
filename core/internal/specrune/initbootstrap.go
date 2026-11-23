@@ -86,35 +86,35 @@ func SlugifyDeveloperName(name string) string {
 	return b.String()
 }
 
-// removeTemplateItem 是「删掉不适用模板」的清单项，Fill 与 Add code examples
+// trimSpecItem 是「删掉本项目没答案的节」的清单项，Fill 与 Add code examples
 // 之间的顺序即建议的执行顺序：填的过程中发现不适用的顺手删，最后统一确认
-// 删干净。清单只写「Fill」时，照做的 AI 会把不适用的模板也填满——对没有
-// 数据库的项目，一份空壳 database-guidelines.md 会被子代理当成项目事实。
-const removeTemplateItem = "Remove templates that don't apply to this project"
+// 删干净。清单只写「Fill」时，照做的 AI 会照示例补满——一条描述本项目不做
+// 之事的约束会被子代理当成项目事实。
+const trimSpecItem = "Delete spec sections this project has no answer for"
 
 // bootstrapChecklistItems 返回引导任务的清单项。
 //
 // 这些项会渲染成 prd.md 里的 `- [ ]`，是使用者在任务里唯一需要动手的部分。
 // monorepo 逐包生成，而不是给一条笼统的「填规范」——一个包一条，归档时才能
-// 看出哪个包被漏了。各分支都含 removeTemplateItem（req:injection-runtime#bootstrap-instruction-contract）。
+// 看出哪个包被漏了。各分支都含 trimSpecItem（req:injection-runtime#bootstrap-instruction-contract）。
 func bootstrapChecklistItems(t SpecProjectType, packages []InitPackage) []string {
 	if len(packages) > 0 {
 		items := make([]string, 0, len(packages)+2)
 		for _, pkg := range packages {
 			items = append(items, "Fill guidelines for "+pkg.Name)
 		}
-		return append(items, removeTemplateItem, "Add code examples")
+		return append(items, trimSpecItem, "Add code examples")
 	}
 	switch NormalizedSpecType(t) {
 	case SpecTypeFrontend:
-		return []string{"Fill frontend guidelines", removeTemplateItem, "Add code examples"}
+		return []string{"Fill frontend guidelines", trimSpecItem, "Add code examples"}
 	case SpecTypeBackend:
-		return []string{"Fill backend guidelines", removeTemplateItem, "Add code examples"}
+		return []string{"Fill backend guidelines", trimSpecItem, "Add code examples"}
 	default:
 		return []string{
 			"Fill backend guidelines",
 			"Fill frontend guidelines",
-			removeTemplateItem,
+			trimSpecItem,
 			"Add code examples",
 		}
 	}

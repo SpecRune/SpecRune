@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -182,11 +183,23 @@ func TestDispatchSummaryLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pkg := range []string{"backend", "desktop"} {
-		p := filepath.Join(root, ".specrune", "spec", pkg, "g1.md")
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		dir := filepath.Join(root, ".specrune", "spec", pkg)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, []byte(strings.Repeat("# 正文行\n", 200)), 0o644); err != nil {
+		// 层 index 已经把三份文件登进清单：导航预算紧到装不下时才会落单，
+		// 「无裁剪」说明夹具没造出压力（初铺只有一份 index.md，不列这些文件）。
+		var idx strings.Builder
+		idx.WriteString("# " + pkg + " Specs\n\n| File | Covers | Status |\n|---|---|---|\n")
+		for i := 1; i <= 3; i++ {
+			name := fmt.Sprintf("g%d.md", i)
+			idx.WriteString("| [" + name + "](./" + name + ") | 组 " + name + " | ok |\n")
+			p := filepath.Join(dir, name)
+			if err := os.WriteFile(p, []byte(strings.Repeat("# 正文行\n", 200)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.md"), []byte(idx.String()), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

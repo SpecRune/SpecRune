@@ -1,6 +1,6 @@
 package specrune
 
-// 五平台 specrune-research 证据卡模板的一致性护栏（req:subagents#codex-delivery-recovery / req:sessions-memory#session-record-authoritative）。
+// 五平台 specrune-research 证据卡模板的一致性护栏（req:codex-host#codex-delivery-recovery / req:sessions-memory#session-record-authoritative）。
 //
 // Pi/OpenCode/Claude Code/DSH 的 Markdown 源与 Codex TOML 源共享证据卡
 // 契约；安装副本存在时还需与源逐字节一致。Codex 的有任务写报告、无任务只返回

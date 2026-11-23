@@ -171,7 +171,7 @@ func (a *App) taskHelp() {
   specrune task create "接入限流" --slug rate-limit --description "给网关加令牌桶限流"
   specrune task start 09-26-rate-limit
   specrune task current --source
-  specrune task add-context 09-26-rate-limit implement .specrune/spec/backend/error-handling.md "降级契约"
+  specrune task add-context 09-26-rate-limit implement .specrune/spec/index.md "降级契约"
   specrune task set-status 09-26-rate-limit completed --note "已上线，回滚窗口结束"
   specrune task help
 `)
@@ -434,7 +434,7 @@ func (a *App) taskStart(args []string) error {
 // printReviveHint 打 req:task-workflow#task-start-revives-canceled R3 的捡回提示：Phase 内的进度没有任何字段可记
 // （仓库里不存在 resume / lastStep 一类键），所以得让人自己补一句。
 //
-// **不自动推断进度**：自动猜测必然不准，且不准时不报错——正是 req:consistency#workflow-surface-consistency 修掉的 D3 那类
+// **不自动推断进度**：自动猜测必然不准，且不准时不报错——正是 req:workflow-surface-consistency#contract 修掉的 D3 那类
 // 缺陷。少了这句提示，捡回就是「能走，但静默从 Phase 起点重走」。
 //
 // 两条输出路径都要经过它：正常路径与降级路径都真的翻了状态、真的写了留痕，
@@ -1557,7 +1557,7 @@ func (a *App) taskValidate(args []string) error {
 	// 显式任务引用不读取当前会话。
 	problems := specrune.ValidateProject(root, ref, "")
 
-	// 退出码与输出形态无关（req:cli-contract#house-rule-exit-code）：有 problems = 1，json 也不例外，否则
+	// 退出码与输出形态无关（req:task-validate-contract#house-rule-exit-code）：有 problems = 1，json 也不例外，否则
 	// 退出码与载荷互相矛盾——看退出码的消费者把不通过读成通过。形状照同族的
 	// specsCheck（context.go），先算 code，json 侧打印完载荷再判。
 	code := 0

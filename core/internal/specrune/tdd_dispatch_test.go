@@ -128,7 +128,7 @@ func TestTDDInlineBlocksKeepCheckInTheMainSession(t *testing.T) {
 }
 
 // TestTDDPhase2BreadcrumbsCarryReviewLoop 把 native 的 review 闭环断言施加到 tdd：
-// 只测一份正是 D1 漏掉的成因（req:consistency#workflow-surface-guard）。
+// 只测一份正是 D1 漏掉的成因（req:workflow-surface-consistency#guard）。
 func TestTDDPhase2BreadcrumbsCarryReviewLoop(t *testing.T) {
 	blocks := blocksFrom(t, tddWorkflowMD())
 	for _, name := range []string{StatusInProgress, StatusInProgressInline, StatusInProgressCheckInline} {

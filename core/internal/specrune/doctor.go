@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// doctor.go 实现 `specrune doctor`（req:subagents#codex-host-integration）：把 req:cli-commands#option-registration-cleanup 的提示词层
+// doctor.go 实现 `specrune doctor`（req:codex-host#codex-scope-assets）：把 req:cli-commands#option-registration-cleanup 的提示词层
 // 契约升级为 core 可校验。manifest 引用与 research 报告证据卡的漏写、
 // 写坏、引用悬空显式报出；漏卡可 --fix 自动补——只往保守方向补，
 // 永不替宿主猜结论（req:cli-commands#option-registration-cleanup 附表裁决）。
@@ -43,7 +43,7 @@ type DoctorResult struct {
 func (r *DoctorResult) OK() bool { return len(r.Errors) == 0 }
 
 // Doctor 扫描全部活跃任务的 manifest 与 research 报告。
-// archive/ 豁免——历史档案不改写、不追责（req:subagents#codex-scope-assets）。
+// archive/ 豁免——历史档案不改写、不追责（req:codex-host#codex-scope-assets）。
 func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 	res := DoctorResult{InstallChannel: InstallChannel()}
 	// 禁用项目没有任何自动激活面可查：先报告状态与原因，不再制造任务/技能
@@ -89,7 +89,7 @@ func Doctor(repoRoot string, fix bool) (DoctorResult, error) {
 func doctorTask(repoRoot, name string, fix bool, res *DoctorResult) {
 	taskDir := filepath.Join(TasksDir(repoRoot), name)
 
-	// manifest 引用悬空（req:subagents#codex-session-injection）：jsonl 里的 file 指向不存在的文件。
+	// manifest 引用悬空（req:codex-host#codex-session-injection）：jsonl 里的 file 指向不存在的文件。
 	// context compile 对缺失文件是静默跳过——子代理拿到的上下文比
 	// 清单薄，而没人知道少了什么，这正是 doctor 要堵的静默。
 	for _, jf := range []string{FileImplementJL, FileCheckJL} {
@@ -113,7 +113,7 @@ func doctorTask(repoRoot, name string, fix bool, res *DoctorResult) {
 	for _, f := range rdEntries {
 		rel := fmt.Sprintf("%s/%s/%s/%s/%s", DirWorkflow, DirTasks, name, DirResearch, f.Name())
 		// research/ 是报告车道：只准平铺的 .md，子目录与非 .md 条目都是越界产物
-		// （req:subagents#codex-host-integration）。与坏卡同级记 errors，机器不删内容
+		// （req:codex-host#codex-scope-assets）。与坏卡同级记 errors，机器不删内容
 		// （--fix 不改此判定）。
 		if f.IsDir() || !strings.HasSuffix(f.Name(), ".md") {
 			res.Errors = append(res.Errors, rel+": 车道越界（research 只放报告 .md；参考代码用证据卡 file:line + revision 溯源）")
@@ -142,7 +142,7 @@ func doctorTask(repoRoot, name string, fix bool, res *DoctorResult) {
 	}
 }
 
-// validateCard 按 req:subagents#codex-session-injection 校验一张已存在的卡。坏卡只报不修：内容性
+// validateCard 按 req:codex-host#codex-session-injection 校验一张已存在的卡。坏卡只报不修：内容性
 // 错误是人的判断，机器修卡等于替宿主编证据。
 func validateCard(repoRoot, rel string, card evidenceCard, res *DoctorResult) {
 	// status：三选一必声明其一（req:cli-commands#option-registration-background）。缺键与非三值同罪——都意味着
@@ -156,7 +156,7 @@ func validateCard(repoRoot, rel string, card evidenceCard, res *DoctorResult) {
 	if strings.TrimSpace(card.revision) == "" {
 		res.Errors = append(res.Errors, rel+": 坏卡: revision 缺失")
 	}
-	// VERIFIED 的结论必须有据可查；空列表与缺键同罪（req:subagents#codex-session-injection 末条）。
+	// VERIFIED 的结论必须有据可查；空列表与缺键同罪（req:codex-host#codex-session-injection 末条）。
 	if card.status == "VERIFIED" && len(card.paths) == 0 {
 		res.Errors = append(res.Errors, rel+": 坏卡: status 为 VERIFIED 但 sources 为空")
 	}
@@ -205,7 +205,7 @@ func parseEvidenceCard(content string) evidenceCard {
 	// 文件开头的 U+FEFF 会挡住精确前缀 `---\n`，把带 BOM 的合法卡判成
 	// 「无卡」，随后 prependEvidenceCard 再补一张 → 重复卡。前缀判定前先剥掉
 	// 开头这一个 BOM，其余解析一字不动。CRLF 无需处理：行比较用的 TrimSpace
-	// 已经吃掉 `\r`（req:subagents#codex-host-integration）。
+	// 已经吃掉 `\r`（req:codex-host#codex-scope-assets）。
 	content = strings.TrimPrefix(content, "\uFEFF")
 	if !strings.HasPrefix(content, "---\n") {
 		return card
@@ -260,7 +260,7 @@ func cardValue(line, key string) string {
 	return v
 }
 
-// prependEvidenceCard 给无卡报告补一张保守卡（req:subagents#codex-input-execution-output）：INCONCLUSIVE
+// prependEvidenceCard 给无卡报告补一张保守卡（req:codex-host#codex-input-execution-output）：INCONCLUSIVE
 // 是唯一允许机器代填的状态；sources 恒空——没有 .dispatch/ 底单
 // （req:cli-commands#undocumented-aliases-removed 第三条）之前机器不编造来源；auto: true 让后续运行把补的
 // 卡当合法卡校验，不重复补。

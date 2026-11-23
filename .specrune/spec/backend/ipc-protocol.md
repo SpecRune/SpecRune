@@ -2,8 +2,8 @@
 
 > 覆盖 stdio 帧协议（`ipc/frame.go`）、跨层 JSON DTO（`ipc/methods.go`）与 `cli/hookserve.go`
 > 的帧循环、预算分档与 method 表。
-> 不覆盖：注入块的内容构成与字节预算（req:backend/injection-chain）、TS 侧适配器逻辑
-> （两份镜像在 `core/internal/specrune/` 下，随宿主分发）、CLI 退出码（req:backend/cli-command-surface）。
+> 不覆盖：注入块的内容构成与字节预算（req:backend/injection-chain#modes-and-blocks）、TS 侧适配器逻辑
+> （两份镜像在 `core/internal/specrune/` 下，随宿主分发）、CLI 退出码（req:backend/cli-command-surface#exit-code-table）。
 
 ---
 
@@ -114,7 +114,7 @@ Content-Length: <n>\r\n\r\n<payload>
 |---|---|---|
 | `App.Stdin` | 请求 | 帧序列输入，`bufio.NewReader(a.Stdin)` 缓冲 |
 | `App.Stdout` | 响应 | 一问一答，**每帧后原样写出**，不带 banner、不带空行 |
-| `App.Stderr` | **桥不写** | 宿主拿它排自己的错（req:backend/logging-guidelines） |
+| `App.Stderr` | **桥不写** | 宿主拿它排自己的错（req:backend/logging-guidelines#two-output-streams） |
 
 **为什么 stderr 必须空**：桥往 stderr 写任何东西（进度、warning、panic 前缀）都会让宿主的日志
 噪声掩盖真正的降级信号，而 `SPECRUNE_PLUGIN_DEBUG` 才是那条受控通道。**业务错误一律带内返回**
@@ -359,7 +359,9 @@ type (
 ```
 
 **判据**：凡是「桥与 CLI 都要看」的数据形状，都必须是别名。凡是「只属于一侧传输格式」的，才在
-本文件定义独立 struct。
+本文件定义独立 struct。**开关与选项同样算数据形状**：CLI 解析出的一次布尔值经桥转发时，中间层
+另立一份同名参数结构并只赋其中几个字段，用户「开了却无效」，两侧都不报错——复制的是接口，丢的
+是取值。
 
 ---
 
@@ -368,9 +370,9 @@ type (
 | 物 | 状态 | 出处 |
 |---|---|---|
 | JSON-RPC 方法注册与编解码 | **文件已删**（守护进程删除，req:architecture#injection-bridge-process-shape） | `core/internal/ipc/methods.go` 注释留档 |
-| `ErrUnauthorized`（访问令牌） | **文件已删** | req:backend/error-handling 退役注 |
+| `ErrUnauthorized`（访问令牌） | **文件已删** | req:backend/error-handling#sentinel-errors 退役注 |
 | `RepoStatus` DTO | **随 console 包删除**（v0.4.0） | `core/internal/ipc/methods.go` |
-| HTTP `/api/*` 契约 | **已删除**（fork 改 Rust 直读磁盘） | req:backend/disk-format 抬头 |
+| HTTP `/api/*` 契约 | **已删除**（fork 改 Rust 直读磁盘） | req:backend/disk-format#directory-layout 抬头 |
 
 **留下的纪律**：退役物**留在留档段**，并在 `core/internal/ipc/methods.go` 明确写「方法名表已退役，**保留
 的只有数据形状**」——否则下一个人会照着留档把 JSON-RPC 注册表重建回来。

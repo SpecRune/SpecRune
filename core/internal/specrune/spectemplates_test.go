@@ -9,43 +9,18 @@ import (
 	"testing"
 )
 
-// 这些测试锁定的是「init 铺出来的规范目录」与上游 init 的**文件集合**契约。
+// 这些测试锁定的是「init 铺出来的规范目录」与其**文件集合**契约。
 //
-// 期望值来自上游的模板清单
-// （`packages/cli/src/templates/markdown/` 与 configurators/workflow.ts 的
-// `createSpecTemplates`），不是照着实现抄的。文件少一个的后果不是「少写一份
-// 文档」：`.specrune/spec/` 是被 `implement.jsonl` 按路径引用、由子代理按路径
-// 读取的目录，缺文件的症状是子代理报告「规范不存在」，而不是 init 失败。
+// 每层只有一份 index.md：它说明块的形状、给一个例子、留一张空的文件表。
+// 上游模板给每层铺六七个主题文件，正文是「(To be filled by the team)」——
+// 空节让读者以为规范已经完整，而内容为零。`.specrune/spec/` 仍是被
+// `implement.jsonl` 按路径引用、由子代理按路径读取的目录，所以 file set 仍是
+// 契约：多铺的代价是噪音，少铺的代价是子代理报告「规范不存在」。
 
-// wantSpecFiles 是三种项目类型应落盘的文件集合。
-//
-// 注意 guides 只有三份：`cross-platform-thinking-guide.md` 在上游的模板目录里
-// 存在，但 init 从不写它（上游为此留了一条回归测试断言 index 不引用它），
-// 所以它不在下面的期望里。
+// wantSpecFiles 是两种项目类型应落盘的文件集合（fullstack 是两者之和）。
 var wantSpecFiles = map[SpecProjectType][]string{
-	SpecTypeBackend: {
-		"backend/database-guidelines.md",
-		"backend/directory-structure.md",
-		"backend/error-handling.md",
-		"backend/index.md",
-		"backend/logging-guidelines.md",
-		"backend/quality-guidelines.md",
-		"guides/code-reuse-thinking-guide.md",
-		"guides/cross-layer-thinking-guide.md",
-		"guides/index.md",
-	},
-	SpecTypeFrontend: {
-		"frontend/component-guidelines.md",
-		"frontend/directory-structure.md",
-		"frontend/hook-guidelines.md",
-		"frontend/index.md",
-		"frontend/quality-guidelines.md",
-		"frontend/state-management.md",
-		"frontend/type-safety.md",
-		"guides/code-reuse-thinking-guide.md",
-		"guides/cross-layer-thinking-guide.md",
-		"guides/index.md",
-	},
+	SpecTypeBackend:  {"backend/index.md"},
+	SpecTypeFrontend: {"frontend/index.md"},
 }
 
 func fullstackSpecFiles() []string {
@@ -190,11 +165,12 @@ func TestSpecFileSetPerProjectType(t *testing.T) {
 	}
 }
 
-// TestSpecIndexLinksResolve 检查三种 index 里的相对链接都指向真实文件。
+// TestSpecIndexLinksResolve 检查 index 里的相对链接都指向真实文件。
 //
 // 这条在真实项目里很容易悄悄坏掉：index 是唯一入口，链接指向一个不存在的
 // 文件时，读者（人或子代理）得出的结论是「这份规范不存在」，而不是
-// 「链接写错了」。
+// 「链接写错了」。初铺的 index 只有一张空表，故零链接是合法状态；此时真正
+// 该断言的不是链接，而是那张空表壳仍可被 `specs --fix` 认成唯一落点。
 func TestSpecIndexLinksResolve(t *testing.T) {
 	_, root := initInto(t, map[string]string{
 		"go.mod":       "module demo\n",
@@ -202,41 +178,21 @@ func TestSpecIndexLinksResolve(t *testing.T) {
 	}, InitParams{})
 
 	linkRe := regexp.MustCompile(`\]\(\./([^)]+)\)`)
-	for _, rel := range []string{"backend/index.md", "frontend/index.md", "guides/index.md"} {
+	for _, rel := range []string{"backend/index.md", "frontend/index.md"} {
 		p := filepath.Join(root, DirWorkflow, DirSpec, filepath.FromSlash(rel))
 		raw, err := os.ReadFile(p)
 		if err != nil {
 			t.Fatalf("读取 %s 失败: %v", rel, err)
 		}
-		links := linkRe.FindAllStringSubmatch(string(raw), -1)
-		if len(links) == 0 {
-			t.Fatalf("%s 没有任何 Guidelines Index 链接", rel)
+		if anchor, cands := indexAppendAnchor(filepath.ToSlash(filepath.Join(DirWorkflow, DirSpec, rel)), string(raw)); anchor == 0 || len(cands) != 1 {
+			t.Errorf("%s 没有唯一的文件表落点（anchor=%d, 候选=%d）：specs --fix 无法自动收录", rel, anchor, len(cands))
 		}
+		links := linkRe.FindAllStringSubmatch(string(raw), -1)
 		for _, m := range links {
 			target := filepath.Join(filepath.Dir(p), filepath.FromSlash(m[1]))
 			if _, err := os.Stat(target); err != nil {
 				t.Errorf("%s 链接指向不存在的文件: %s", rel, m[1])
 			}
-		}
-	}
-}
-
-// TestGuidesIndexDoesNotReferenceCrossPlatform 锁定上游 0.3.1 修掉的那条回归。
-//
-// 上游模板目录里留着 `cross-platform-thinking-guide.md.txt`，但 init 与 update
-// 都不写它——于是 index 曾长期引用一个永远不会落盘的文件。上游为此加了断言
-// （`guidesIndexContent` 不得包含该文件名）。这里复刻同一条断言：SpecRune 也
-// 不写那份文件，所以 index 也不许引用它。
-func TestGuidesIndexDoesNotReferenceCrossPlatform(t *testing.T) {
-	for _, d := range GuidesSpecDocs() {
-		if strings.Contains(d.Content, "cross-platform-thinking-guide") {
-			t.Errorf("guides/%s 引用了 cross-platform-thinking-guide.md，但该文件不会被写盘", d.Rel)
-		}
-	}
-	// 文件集合同样不许包含它。
-	for _, d := range GuidesSpecDocs() {
-		if d.Rel == "cross-platform-thinking-guide.md" {
-			t.Error("GuidesSpecDocs 不应包含 cross-platform-thinking-guide.md")
 		}
 	}
 }
@@ -275,12 +231,12 @@ func TestSpecDocsAreLF(t *testing.T) {
 
 // TestSpecDocsContainNoSpliceJunk 锁死模板拼接事故：fence/tick 必须在原始字符串
 // 字面量外拼接。拼接表达式一旦写进字面量，就会原样落盘到用户仓库（2026-09-26
-// 事故：三份 guides 文档与两个 directory 模板的代码围栏全部损坏）。
+// 事故：当时的三份 guides 文档与两个 directory 模板的代码围栏全部损坏）。
 func TestSpecDocsContainNoSpliceJunk(t *testing.T) {
 	var docs []SpecDoc
-	docs = append(docs, backendSpecDocs()...)
-	docs = append(docs, frontendSpecDocs()...)
-	docs = append(docs, GuidesSpecDocs()...)
+	docs = append(docs, backendSpecDocs("")...)
+	docs = append(docs, frontendSpecDocs("")...)
+	docs = append(docs, backendSpecDocs("api/")...)
 	for _, doc := range docs {
 		for _, junk := range []string{"+ tick +", "+ fence +"} {
 			if strings.Contains(doc.Content, junk) {
@@ -375,8 +331,6 @@ func TestMonorepoPerPackageSpecType(t *testing.T) {
 		return err == nil
 	}
 	for _, want := range []string{
-		// guides 只写一次，位于 spec 根（用 scope 名时会落在 acme 之外）
-		"guides/index.md",
 		"api/backend/index.md",
 		"web/frontend/index.md",
 		// 探测不出结果的包按 fullstack
@@ -393,7 +347,8 @@ func TestMonorepoPerPackageSpecType(t *testing.T) {
 		"api/frontend/index.md", // 后端包不该有前端规范
 		"web/backend/index.md",  // 前端包不该有后端规范
 		"acme/scoped/index.md",  // scope 不该变成一层目录
-		"web/guides/index.md",   // guides 不在包内重复
+		"guides/index.md",       // init 不再铺跨层指南
+		"web/guides/index.md",   // 也不在包内重复
 	} {
 		if has(bad) {
 			t.Errorf("不应存在 %s", bad)

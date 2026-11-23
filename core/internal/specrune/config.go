@@ -15,7 +15,7 @@ const (
 	DefaultSessionAutoCommit    = true
 	DefaultDispatchMode         = "auto"
 
-	DefaultContextInjectionMaxFileBytes     = 32768
+	DefaultContextInjectionMaxFileBytes     = 24576
 	DefaultContextInjectionMaxArtifactBytes = 65536
 	DefaultContextInjectionMaxTotalBytes    = 131072
 

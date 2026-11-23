@@ -849,16 +849,15 @@ func TestAppendIndexRowCellCountFollowsHeader(t *testing.T) {
 	}
 }
 
-// 三份产品模板的 index 各只有一张候选表：下游项目开箱即可自动收录，不需要人先选表。
+// 两份产品模板的 index 各只有一张候选表壳：下游项目开箱即可自动收录，不需要人先选表。
 // 候选唯一性判错会让 `specs --fix` 在所有新项目里退化成「只报告」。
 func TestTemplateIndexHasSingleAppendCandidate(t *testing.T) {
 	cases := []struct {
 		dir   string
 		docFn func() string
 	}{
-		{".specrune/spec/backend", backendIndexDoc},
-		{".specrune/spec/frontend", frontendIndexDoc},
-		{".specrune/spec/guides", guidesIndexDoc},
+		{".specrune/spec/backend", func() string { return backendIndexDoc("") }},
+		{".specrune/spec/frontend", func() string { return frontendIndexDoc("") }},
 	}
 	for _, c := range cases {
 		t.Run(filepath.Base(c.dir), func(t *testing.T) {
@@ -867,7 +866,7 @@ func TestTemplateIndexHasSingleAppendCandidate(t *testing.T) {
 			if len(cands) != 1 || anchor == 0 {
 				t.Fatalf("模板 index 应恰好 1 张候选表并给出落点，实际 anchor=%d cands=%d", anchor, len(cands))
 			}
-			// 格数跟表头：三份模板都是 3 列表，新行 = 链接 + 2 个占位格（review F17）。
+			// 格数跟表头：两份模板都是 3 列表，新行 = 链接 + 2 个占位格（review F17）。
 			newRow := "| [extra](./extra.md) | To fill | To fill |"
 			got, ok := appendIndexRow(doc, c.dir+"/extra.md")
 			if !ok {
@@ -1113,5 +1112,47 @@ func TestSpecFixAutoCommitDisabled(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "未提交") {
 		t.Fatalf("应如实报告未提交: %s", out.String())
+	}
+}
+
+// TestSpecFixAppendsIntoEmptyTemplateShell 是端到端的那条：产品模板的空表壳
+// 必须真的接住 `--fix` 的追加行。
+//
+// 审阅时发现 `--fix` 报「0 处修复 / 0 处跳过」——因为孤儿检测在零表行时整段跳过，
+// 空表壳永远等不到要追加的行。这条测试从「init 之后新加一个规范文件」出发，
+// 走完整的 runSpecFix，锁住「开箱即可自动收录」这句承诺。
+func TestSpecFixAppendsIntoEmptyTemplateShell(t *testing.T) {
+	root, git := specFixFixture(t)
+
+	// 换成产品模板的形态：只有表头 + 分隔行。
+	indexPath := filepath.Join(root, ".specrune", "spec", "backend", "index.md")
+	if err := os.WriteFile(indexPath, []byte(
+		"# Backend Specs\n\n## Files in this layer\n\n| File | Covers | Status |\n|------|--------|--------|\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git.run("add", "-A")
+	git.run("commit", "-q", "-m", "empty shell index")
+
+	// 之后新加的规范文件：孤儿，必须被 --fix 收进那张空表。
+	if err := os.WriteFile(filepath.Join(root, ".specrune", "spec", "backend", "errors.md"), []byte("# 错误\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git.run("add", "-A")
+	git.run("commit", "-q", "-m", "add errors.md")
+
+	var out strings.Builder
+	rep, err := runSpecFix(root, loadSpecFixConfig(root), &out)
+	if err != nil {
+		t.Fatalf("runSpecFix: %v", err)
+	}
+	if rep.FixedCount() < 1 {
+		t.Fatalf("空表壳应接住追加行: %s", out.String())
+	}
+	raw, _ := os.ReadFile(indexPath)
+	if !strings.Contains(string(raw), "[errors](./errors.md)") {
+		t.Fatalf("空表壳里应出现 errors.md 的行: %s", raw)
+	}
+	if !strings.Contains(string(raw), "|------|--------|--------|") {
+		t.Fatalf("追加不得破坏分隔行的三列: %s", raw)
 	}
 }

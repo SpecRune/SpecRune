@@ -82,7 +82,7 @@ func TestSpecsCheckReportsDanglingWithExitOne(t *testing.T) {
 	}
 }
 
-// 断言判假在两条通道上得到**同一个答案**（req:cli-contract#house-rule-exit-code +
+// 断言判假在两条通道上得到**同一个答案**（req:task-validate-contract#house-rule-exit-code +
 // req:spec-assertion#spec-assertion-reporting）：
 //
 //  1. 退出码：文本与 --json 都是 1。--json 只换载荷编码、不换判定内容——判假

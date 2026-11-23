@@ -2,7 +2,7 @@
 
 > 覆盖 Go 测试的纪律与约束：环境闸门、终端 profile 锚定、负向断言的前提、TUI 渲染盲区、变异
 > 验证、跨平台跳过、闸门新鲜性、夹具与落盘形态。
-> 不覆盖：构建与工具链的具体规则、选型、jscompat、分支纪律（req:guides/quality-guidelines）；
+> 不覆盖：构建与工具链的具体规则、选型、jscompat、分支纪律（[quality-guidelines.md](./quality-guidelines.md)）；
 > 测试开始前的 lint 与 `go fix` 顺序见本文件的测试前置门禁。
 
 **通用判据：把被测的那处改坏，用例必须红在断言上。** 红在编译上不算——那种变异只证明代码互相
@@ -27,7 +27,7 @@ cd core && go test ./... -count=1
 `task lint` 仍必须跑完整的 `go fix -diff ./...` 与 `golangci-lint run ./...` 两步；任一步非零，
 测试阶段不算通过。`go fix` 改写后若编译或测试失败，先修复改写造成的问题，再重新执行该顺序，
 不得把 lint 失败留到测试之后处理。具体 linter 集合、版本和错误处置遵循
-`req:guides/quality-guidelines#go-fix` 与 `req:guides/quality-guidelines#golangci-lint`。
+`req:backend/quality-guidelines#go-fix` 与 `req:backend/quality-guidelines#golangci-lint`。
 
 ---
 
@@ -93,7 +93,7 @@ styled 档的降级档位由 lipgloss 在**出口处读进程环境**推导，�
 渲染**——「输出不含 `\x1b`」的断言于是**恒真**：把被测代码里该 `return` 的那一行删掉、让它继续
 走样式路径，用例照样全绿。
 
-- 正解：`t.Setenv("CLICOLOR_FORCE", "1")` 强推 styled 档（req:backend/ui-guidelines 的降级矩阵），
+- 正解：`t.Setenv("CLICOLOR_FORCE", "1")` 强推 styled 档（req:backend/ui-guidelines#degradation-matrix 的降级矩阵），
   再 `t.Setenv("COLORTERM", "truecolor")` 钉死 profile，**并另配一条**「同一环境下文本路径必须吐
   得出转义序列」的守护，证明断言的前提真的成立。范本：`cli/json_style_test.go` 的
   `TestStyledPathIsObservable`。
@@ -162,6 +162,26 @@ Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓当前入口�
 用 `NoCommit: true` 搭夹具**会把断言里最要紧的那一段静默清零**：它不报错，只是让「产出物是否进了
 提交」这一段从未被执行。判据：夹具若关掉了某条路径的开关，而该路径正是被测行为的一部分，这个用例
 就不覆盖它。要么另加一条不关开关的，要么在用例名/注释里**写明它刻意不覆盖什么**。
+
+### 同族形态要逐个成员立用例 {#same-family-members}
+
+改一个分支时，常有一组「同族形态」共用一条判定：`planning → in_progress` /
+`canceled → in_progress` / `completed` 不该被翻；三种 `--scope`、四种 `--format`、
+两条并行的校验分支。**只测其中一个成员，其余成员漏改必然全绿**——这不是运气差，是
+覆盖率的结构性盲区：断言只看得见被枚举到的那一个。
+
+判据分两段：
+
+- **前提**：改动不完整（同一处判定还有别的入口没改到），而**测试本身没写错**——症状是
+  绿着的代码在另一条入口上不生效。两类起因：改了共享函数却只给一个调用点补了用例；或
+  新分支从既有分支复制时漏改分支内的常量、字段、文案。
+- **处置**：**逐成员枚举，一行一个用例**。table-driven 最便宜——把成员写成表里的行
+  （状态、参数组合、分支号），循环体只写一次断言；临时补一条「只测一个」的用例挡不住
+  下一次。枚举时**刻意漏掉的成员要写进测试的 doc comment**，否则下一个人看不出那是
+  决定还是疏忽。
+
+反例（本仓）：`start` 的翻回分支曾经只断言 `canceled → in_progress`，`completed` 不被翻
+那条反向断言缺失，直到重写时才补上。
 
 ---
 
