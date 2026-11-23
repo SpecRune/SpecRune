@@ -23,18 +23,11 @@
 3. **建任务步豁免**：正文含建任务命令的步骤（Phase 1 的第一步）不参与检查。理由是
    它执行时任务尚不存在，其逐轮通道是 `no_task` 块。
 
-引用识别必须支持三种写法，缺任一种都会把**已被引用的必做步**报成「无人引用」——
-这条检查自己制造假缺陷，而假缺陷会教用户忽略整项检查：
-
-| 写法 | 实例 | 实际出处 |
-|---|---|---|
-| 单点 `Step 2.1` | `Step 2.2 dispatch a fresh specrune-check; findings go to review.md` | 两份模板的 base 块 |
-| **并列 `steps 2.1 and 2.2`** | `do steps 2.1 and 2.2 yourself`（小写） | native 的 `in_progress-inline` 块 |
-| 区间 `Steps 2.1-2.3` | `Steps 2.1-2.3 per requirement` | tdd 的 `in_progress` 块 |
-
-区间要展开成端点之间的每个步骤号，否则 tdd 的 2.2 / 2.3 会被漏掉。跨阶段区间
-（`2.1-3.1`）**拒绝插值**——凭空造出没人写过的 `2.2` 等于让 Phase 2 的块替 Phase 3
-背书；但两个端点是文本里明写的编号，**按字面计入**，不因跨阶段而丢弃。
+引用识别必须支持三种写法：**单点**（`Step 2.1`）、**并列**（`steps 2.1 and 2.2`，小写也算）、
+**区间**（`Steps 2.1-2.3`）。缺任一种都会把已被引用的必做步报成「无人引用」——这条检查自己
+制造假缺陷，而假缺陷会教用户忽略整项检查。区间要展开成端点之间的每个步骤号，否则区间里的
+中间步会被漏掉；跨阶段区间（`2.1-3.1`）**拒绝插值**——凭空造出没人写过的 `2.2` 等于让 Phase 2
+的块替 Phase 3 背书，但两个端点是文本里明写的编号，按字面计入。
 
 **「块状态与阶段是否相符」不在本条里判**——那是调用方按块名过滤的职责
 （`stepReferencedInPhase` 先筛块、再问引用）。两件事分层，混在一起会让任一层被改坏
@@ -49,15 +42,9 @@ Phase 3 编号，按编号豁免等于给同一种错误再开一个口子。
 
 **R3 阶段↔状态映射按阶段数字取，不写死全表**
 
-`Step 1.4` 的阶段是 1，允许块 = 模板里存在的块 ∩ `{planning, planning-inline}`；
-`Step 2.x` → `{in_progress, in_progress-inline, in_progress-implement-inline, in_progress-check-inline}`；
-`Step 3.x` → `{completed}`。
-模板没有的变体（如 tdd 无 `planning-inline` / `in_progress-implement-inline`）不进集合，因此不会误报。
-
-**R4 纠正两处注释**
-
-- 「供控制台展示」→ 如实写明唯一消费方是 `specrune task validate`；
-- 宣称的未实现不变量 → 按 R1 的表述改写，并写明建任务步为什么豁免。
+`Step N.x` 的阶段是 `N`，允许块 = 模板里**实际存在**的块 ∩ 该阶段的类（1 → planning 类、
+2 → in_progress 类、3 → completed）。模板没有的变体（如 tdd 无 planning 的 inline 块）自然
+不进集合，因此不会误报；把变体名写死在检查里，等于每次模板调整都要改检查。
 
 **R5 校验器自己要有测试**
 
@@ -376,9 +363,8 @@ finding 必须能追溯到 (a) `prd.md` 的验收标准/需求、(b) `check.json
 一轮同时满足才算 green：
 
 1. 是 fresh check（新派发；inline 模式为从账本出发的独立一遍）；
-2. 本轮没有编辑代码、规范、任务工件或模板——`review.md` 是唯一允许的写入，
-   写账本不使该轮变红；修了 mechanical/local 的一轮 verdict 必须为 red，
-   并标注待下轮验证；**改过代码或工件的一轮不能判绿**；
+2. 本轮没有编辑代码、规范、任务工件或模板——`review.md` 是唯一允许的写入，写账本不使该轮
+   变红；就地修过 mechanical/local 的一轮 verdict 必须为 red 并标注待下轮验证；
 3. 本轮没有新的 blocker/major；
 4. 账本里所有 finding 都处于终态（`verified` / `rejected` / `deferred`）；
 5. check 子代理在 `Round N` 记 `Candidate: green`；主会话确认后在 `Round N`
@@ -402,24 +388,17 @@ green；check 子代理只报 `Candidate: green|red`，最终 `Verdict` 与 `tas
 
 **R5 轮次上限**
 
-默认最多 **3 轮 review**。第 3 轮仍 red，主会话停止并把账本交给用户：显式追加
-预算、接受/延期剩余项、或拆 follow-up 任务。上限是熔断，不是永久禁止。
-inline 模式的 fresh 新鲜度较弱：账本标注 `inline: weaker freshness`，最终 green
-最好切回 subagent 再确认一次。
+默认最多 **3 轮**。第 3 轮仍 red，主会话停止并把账本交给用户：追加预算、接受/延期剩余项、
+或拆 follow-up——上限是熔断不是永久禁止。inline 模式的 fresh 新鲜度较弱，账本要标
+`inline: weaker freshness`，最终 green 最好切回子代理再确认一次。
 
 **R6 模板落地**
 
-- native：Phase 2 为 `2.1 Implement` / `2.2 Review — fresh check` /
-  `2.3 Fix findings and re-review` / `2.4 Rollback [on demand]`；四个 Phase 2
-  面包屑变体（base / inline / implement-inline / check-inline）都表达
-  fresh → fix → repeat，基础块 ≤ 6 行，`Steps 2.2-2.3` 或单点引用保证必做步可达。
-  `dispatch.implement=inline` 时 2.3 的 fix 由主会话就地执行，其余由 implement
-  子代理执行。
-- tdd：Phase 2 为 `2.1 Red` / `2.2 Green` / `2.3 Refactor [on demand]` /
-  `2.4 Review — fresh check` / `2.5 Fix findings and re-review`；三个 Phase 2
-  面包屑变体都引用 `2.4-2.5`，inline 块保留 `no specrune-check sub-agent` 与
-  `check.jsonl` 锚点；2.5 的 fix 轮按 `dispatch.implement` 决定。
-- 文案权威仍在 `specrune-review` 技能；模板只承载流程与账本位置。
+两套模板（native / tdd）的 Phase 编号与面包屑变体名是源码事实（`core/internal/specrune/` 的
+`DefaultWorkflowMD` 与 tdd 模板），本文件不抄。要守的是三条：每个 Phase 2 面包屑变体都必须
+表达 **fresh → fix → repeat**；基础块 ≤ 6 行，必做步用 `Steps 2.x-2.y` 或单点引用保证可达；
+`dispatch.implement=inline` 时 fix 轮由主会话就地执行，其余由 implement 子代理执行。文案权威
+在 `specrune-review` 技能，模板只承载流程与账本位置。
 
 ### 已知边界 {#phase2-review-known-limits}
 
