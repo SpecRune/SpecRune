@@ -305,6 +305,60 @@ func TestContextCompileDefaultBudgetUnchanged(t *testing.T) {
 	}
 }
 
+// TestContextCompileGhostManifestEntryWarns 锁「清单条目指向不存在的文件」的端到端形态：
+// stdout 单行 JSON 的 `warnings` 键点名该路径，快照 Dropped 的原因说「不存在」。
+//
+// 只记快照 Dropped 时 warnings 是 omitempty、键直接消失——主会话解析 stdout 看到的是
+// 一份「看起来完整」的四键结果，只能去翻快照文件才知道少了一条规范。
+// 同一用例锁住反面：清单全部存在时 `warnings` 键仍不出现（已存在文件的行为不变）。
+func TestContextCompileGhostManifestEntryWarns(t *testing.T) {
+	root, app := initProject(t)
+	seedSpec(t, root)
+	dirName := createBudgetTask(t, app, root, "ghostentry")
+
+	real := ".specrune/spec/backend/index.md"
+	ghost := ".specrune/spec/backend/ghost.md"
+	manifest := filepath.Join(root, ".specrune", "tasks", dirName, "implement.jsonl")
+	write := func(lines ...string) {
+		t.Helper()
+		if err := os.WriteFile(manifest, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(
+		fmt.Sprintf(`{"file": %q, "reason": "后端规范"}`, real),
+		fmt.Sprintf(`{"file": %q, "reason": "不存在的规范"}`, ghost),
+	)
+
+	_, parsed := runCompile(t, app, "--role", "implement", "--task", dirName)
+	_, _, _, snapshotID := requireKeys(t, parsed)
+	ws, _ := parsed["warnings"].([]any)
+	named := false
+	for _, w := range ws {
+		if strings.Contains(fmt.Sprint(w), ghost) {
+			named = true
+		}
+	}
+	if !named {
+		t.Fatalf("ghost 条目应在 stdout 的 warnings 键里点名 %s，实际 warnings=%v", ghost, ws)
+	}
+	rec := loadCompileSnapshot(t, root, snapshotID)
+	if len(rec.Dropped) != 1 || rec.Dropped[0].File != ghost {
+		t.Fatalf("快照 Dropped 应恰有 %s 一条，实际 %+v", ghost, rec.Dropped)
+	}
+	if !strings.Contains(rec.Dropped[0].Reason, "不存在") {
+		t.Fatalf("Dropped 原因应说明路径不存在，实际 %q", rec.Dropped[0].Reason)
+	}
+
+	// 反面：清单全部存在时 warnings 键不出现——改动不得让已存在文件多出任何告警。
+	write(fmt.Sprintf(`{"file": %q, "reason": "后端规范"}`, real))
+	_, parsed = runCompile(t, app, "--role", "implement", "--task", dirName)
+	requireKeys(t, parsed)
+	if _, has := parsed["warnings"]; has {
+		t.Fatalf("清单全部存在时不应有 warnings 键: %v", parsed["warnings"])
+	}
+}
+
 // TestContextCompileBudgetWarning 锁超预算告警：报告字节、预算、丢弃条数与可执行提示，
 // 且只走 stderr——stdout 仍是单行 JSON（runCompile 已断言单行与可解析）。
 func TestContextCompileBudgetWarning(t *testing.T) {
