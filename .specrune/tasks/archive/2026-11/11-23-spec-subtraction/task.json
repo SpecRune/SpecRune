@@ -1,0 +1,33 @@
+{
+  "id": "spec-subtraction",
+  "name": "spec-subtraction",
+  "title": "spec 减法：止血产品默认值并清理本仓",
+  "description": "按实测（55 份 778KB、14 份纯搬运拆分、4.3% 符号漂移、init 即 16 份占位）把 spec 从「知识库」退回「输入」：下游默认值止血 + 本仓减重。禁止在 spec 中写具体符号名/字段清单，只指路径。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-23",
+  "completedAt": "2026-11-23",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-23-spec-cut-writing",
+    "11-23-spec-cut-scaffold",
+    "11-23-spec-cut-guides",
+    "11-23-spec-cut-slim",
+    "11-23-spec-cut-progressive",
+    "11-23-spec-cut-gate"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "- [2026-11-23] 六个子任务全部合入 master（PR #128 3d1df20、PR #130 306c9b0）；对账见 prd 收尾记录",
+  "meta": {}
+}

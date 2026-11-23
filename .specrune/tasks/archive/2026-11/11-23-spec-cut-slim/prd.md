@@ -33,10 +33,17 @@
 
 - [x] 第一批：命令清单退场（`guides/cli-command-inventory.md`、`cli-commands.md` 的计数）。
 - [ ] 第二批：`backend/injection-chain-impl.md`（31,986 B / 93 行表格）与 `cli-command-surface.md`
-      的表格型清单退场。
+      的表格型清单退场。**收尾判定（2026-11-23）：一半成立。** `injection-chain-impl.md` 已降到
+      24,675 B（附录搬运后 23,097 B 正文），`cli-command-surface.md` 仍 23,222 B、126 行表格
+      （退出码全表、输出体积表等）。另一半要么补做，要么改判为契约留正文——见父任务
+      `11-23-spec-subtraction` 收尾记录的遗留表。
 - [ ] 第三批：`quality-guidelines.md` 与 `npm-distribution.md` 之间的 4 处重复删除（review
-      `del_mwsorytg_j672` 已列明行号）。
-- [ ] 第四批：14 份「纯搬运」拆分文件按内容边界并回主文件。
+      `del_mwsorytg_j672` 已列明行号）。**收尾判定（2026-11-23）：仓里已无重复，但无复核记录。**
+      PR #128 正文写「已删」；按标题比对与 40 字以上整行比对，两文件现为 0 重复。未勾是因为
+      找不到针对这 4 处的复核记录，下次动这两份文件时顺手确认。
+- [ ] 第四批：14 份「纯搬运」拆分文件按内容边界并回主文件。**已裁决不做（PR #128 正文「已知未做」）：**
+      合并会把父文件顶回 24 KB 预算之上。留着未勾是提醒「不做」也需要一个显式决定；
+      若将来要翻案，先重测合并后父文件的体积。
 - [x] 第五批：`DefaultContextInjectionMaxFileBytes` 32768 → 24576（已裁：24 KB）。
 
 ## Out of Scope
