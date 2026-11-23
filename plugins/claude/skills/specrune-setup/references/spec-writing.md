@@ -4,8 +4,9 @@ A spec file earns its place by changing how someone writes or reviews code.
 
 ## What belongs
 
-- **Rules with a concrete target** — real files, symbols, paths. "Handle errors
-  like `store/pg.go` does" is a spec; "handle errors well" is not.
+- **Rules with a concrete target** — real files and paths, never a copied
+  signature or symbol list. "Handle errors like `store/pg.go` does" is a spec;
+  "handle errors well" is not.
 - **Invariants call sites assume** — ordering, locking, encoding, lifecycle.
 - **Local conventions** — idioms that appear 3+ times; codify what the code
   already does consistently.
