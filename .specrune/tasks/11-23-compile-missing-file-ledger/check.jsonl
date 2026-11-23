@@ -1,0 +1,3 @@
+{"file":".specrune/spec/backend/injection-chain-impl.md","reason":"核对表格行与规格一致、过期行号已清"}
+{"file":".specrune/spec/injection-chain.md","reason":"快照契约（:69-70）与「告警不静默→warnings 键」先例（:229）"}
+{"file":".specrune/spec/guides/cli-command-inventory.md","reason":"context compile stdout 不扩键（:128-131）"}
