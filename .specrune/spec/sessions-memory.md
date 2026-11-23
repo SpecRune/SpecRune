@@ -2,15 +2,6 @@
 
 ## 注入上下文的归档路径自发现（PATHS Archive 行） {#archive-path-self-discovery}
 
-### 背景 {#archive-path-background}
-
-2026-09-26 实录：agent 要读已归档任务的 `task.json`，从注入上下文的
-「Tasks: .specrune/tasks/」外推出 `.specrune/tasks-archive/2026-09/<task>/task.json`
-——路径不存在，命令失败。归档真实位置 `.specrune/tasks/archive/<YYYY-MM>/`
-只写在 workflow.md 与 specrune-meta 技能文档里；每会话必达的注入文本没有它，
-`task list-archive` 帮助也只说「列出已归档任务」不给位置。agent 冷启动时
-没有任何高可见度信号，只能猜——与 req:cli-contract#cli-self-discovery-contract 同类，自我纠错的第一跳踏空。
-
 ### 契约 {#archive-path-contract}
 
 - SESSION CONTEXT 文本 `## PATHS` 段在 Spec 行后追加静态一行：
@@ -37,22 +28,6 @@ Workspace / Tasks / Spec / Archive 四行齐备，Archive 行逐字符等于契�
 四行缺一即红——Archive 行被当「对齐缺口」删掉时，测试负责拦下。
 
 ## workspace 会话 journal 的读侧：时间线注入 + `session log` {#workspace-session-journal-read}
-
-### 背景：journal 此前只写不读 {#journal-read-background}
-
-`.specrune/workspace/<dev>/journal-N.md` 是会话日志，但**从未进入任何后续会话的上下文**。
-逐处核实（2026-10-02）：
-
-- **注入只给路径与行数**：`sessionctx.go` 的 `appendJournalSection` 输出 `## JOURNAL
-  FILE` + `Active file` + `Line count`，default / stable / volatile 三个渲染面都调它。
-- **全仓零处读正文**：`workspace` 仅出现在 `specrune-meta`（讲目录结构）与
-  `finish-work`（写）。唯一跨会话回忆机制 `specrune-session-insight` 全文只指向
-  `specrune mem`，而 mem 读的是宿主本地会话库（Pi JSONL / OpenCode SQLite）。
-- **上游同款缺口，非 fork 所致**：上游 `common/session_context.py` 的
-  `get_context_text` 同样在该段收尾。而上游文档写着 "the AI knows what you did
-  yesterday"，架构图把 session history 画进输入端——宣传与实现不符。
-- **代价是白付的**：每场会话为这份没人读的文件付一次自动提交、一次索引重生成、
-  一次轮转判断；`journal-1.md` 已 1026 行 / 40KB。
 
 ### 角色定位与机制 {#journal-read-role}
 
@@ -395,3 +370,31 @@ req:sessions-memory#conversion-contract 的触发条件（仅在旧根 `cmdImpor
 req:sessions-memory#session-record-authoritative），磁盘格式零改动。裁决与备选见
 `.specrune/tasks/archive/2026-10/10-10-session-log-timeline/design.md`（任务已归档）。
 
+## 附录
+
+> 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+
+### 背景 {#archive-path-background}
+
+2026-09-26 实录：agent 要读已归档任务的 `task.json`，从注入上下文的
+「Tasks: .specrune/tasks/」外推出 `.specrune/tasks-archive/2026-09/<task>/task.json`
+——路径不存在，命令失败。归档真实位置 `.specrune/tasks/archive/<YYYY-MM>/`
+只写在 workflow.md 与 specrune-meta 技能文档里；每会话必达的注入文本没有它，
+`task list-archive` 帮助也只说「列出已归档任务」不给位置。agent 冷启动时
+没有任何高可见度信号，只能猜——与 req:cli-contract#cli-self-discovery-contract 同类，自我纠错的第一跳踏空。
+
+### 背景：journal 此前只写不读 {#journal-read-background}
+
+`.specrune/workspace/<dev>/journal-N.md` 是会话日志，但**从未进入任何后续会话的上下文**。
+逐处核实（2026-10-02）：
+
+- **注入只给路径与行数**：`sessionctx.go` 的 `appendJournalSection` 输出 `## JOURNAL
+  FILE` + `Active file` + `Line count`，default / stable / volatile 三个渲染面都调它。
+- **全仓零处读正文**：`workspace` 仅出现在 `specrune-meta`（讲目录结构）与
+  `finish-work`（写）。唯一跨会话回忆机制 `specrune-session-insight` 全文只指向
+  `specrune mem`，而 mem 读的是宿主本地会话库（Pi JSONL / OpenCode SQLite）。
+- **上游同款缺口，非 fork 所致**：上游 `common/session_context.py` 的
+  `get_context_text` 同样在该段收尾。而上游文档写着 "the AI knows what you did
+  yesterday"，架构图把 session history 画进输入端——宣传与实现不符。
+- **代价是白付的**：每场会话为这份没人读的文件付一次自动提交、一次索引重生成、
+  一次轮转判断；`journal-1.md` 已 1026 行 / 40KB。

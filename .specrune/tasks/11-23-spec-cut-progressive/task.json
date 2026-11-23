@@ -18,7 +18,10 @@
   "commit": null,
   "pr_url": null,
   "subtasks": [],
-  "children": [],
+  "children": [
+    "11-23-spec-appendix-inject",
+    "11-23-spec-appendix-migrate"
+  ],
   "parent": "11-23-spec-subtraction",
   "depends_on": [
     "11-23-spec-cut-scaffold"

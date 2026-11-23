@@ -1,0 +1,11 @@
+{
+  "upgrade-contract.md": [
+    "背景与裁决 {#upgrade-background-decision}"
+  ],
+  "task-validate-contract.md": [
+    "背景 {#task-validate-background}"
+  ],
+  "workflow-surface-consistency.md": [
+    "裁决记录 {#decision}"
+  ]
+}

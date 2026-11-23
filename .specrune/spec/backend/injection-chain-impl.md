@@ -69,27 +69,6 @@
 3. **`volatile` 不重复 `PATHS`**，且尾部多一行 `====` 与 header 的收尾分隔线配对。改渲染函数时
    **两处分隔线要一起改**。
 
-### 为什么 stable / volatile 拆开
-
-稳定段进宿主 systemPrompt 段（**前缀缓存安全**），易变段走 append-only 消息
-（req:injection-chain#injection-pipeline-hard-constraints）。**刷新动作会打断 prompt-cache 前缀，
-缓存从 byte 0 失效**——症状表现为「成本上升」，与「内容陈旧」毫无关联
-（`core/internal/specrune/injection_invariants_test.go` 记录）。
-
-自动升级提示遵守同一条分界：宿主插件读 `.specrune/.state/auto-update.json`，把
-「升级已启动 / 需重启宿主 / 手工命令」追加到易变段的 append-only 消息；它不参与
-Go 的 volatile 渲染，也不得进入稳定段（req:upgrade-contract#auto-update-contract）。
-
-`split` 是渲染 `stable` + `volatile` 的**唯一实现**（`core/internal/cli/context.go` 的 `sessionModes`）：一次
-`BuildSessionContext` 后分两路渲染。**不要**为 stable 单独跑一次构建再调
-`BuildSessionContext`——每次都要跑 git（status / for-each-ref / log），两次调用等于把 git 成本
-翻倍，而逐轮注入超时预算只有 200ms（req:architecture#bridge-budget-tiers）。
-
-`SessionBuildOptions.SkipGit`（`core/internal/specrune/sessionctx.go`）就是为此存在：`RenderSessionStable` 根本不读
-git，采了也是白采。
-
----
-
 ## 字节预算 {#byte-budget-table}
 
 三个上限（单文件 / 单产物 / 单次注入总量）与目录展开条数、快照保留数都在
@@ -352,6 +331,7 @@ ctxStable, _ := specrune.BuildSessionContext(root, key, specrune.SessionBuildOpt
 ctxVol, _ := specrune.BuildSessionContext(root, key, specrune.SessionBuildOptions{}) // 又一次 git
 
 // 对：一次构建，split 分两路渲染（cli/context.go:183）
+//     split 是渲染 stable + volatile 的唯一实现（`sessionModes`），没有第二条路径
 ctx, _ := specrune.BuildSessionContext(root, key, opts)
 res.Stable = specrune.RenderSessionStable(ctx, cfg)
 res.Volatile = specrune.RenderSessionVolatile(ctx, cfg)
@@ -391,3 +371,27 @@ res.Dropped = append(res.Dropped, DroppedEntry{Reason: materializeFailureReason(
 
 **判据**：新增一个 `reason` 取值前，先问「这是回答『为什么选中』还是『为什么没选中』」。两处答案
 不同，就不该共用一个枚举。
+
+## 附录
+> 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+
+### 为什么 stable / volatile 拆开
+
+稳定段进宿主 systemPrompt 段（**前缀缓存安全**），易变段走 append-only 消息
+（req:injection-chain#injection-pipeline-hard-constraints）。**刷新动作会打断 prompt-cache 前缀，
+缓存从 byte 0 失效**——症状表现为「成本上升」，与「内容陈旧」毫无关联
+（`core/internal/specrune/injection_invariants_test.go` 记录）。
+
+自动升级提示遵守同一条分界：宿主插件读 `.specrune/.state/auto-update.json`，把
+「升级已启动 / 需重启宿主 / 手工命令」追加到易变段的 append-only 消息；它不参与
+Go 的 volatile 渲染，也不得进入稳定段（req:upgrade-contract#auto-update-contract）。
+
+`split` 是渲染 `stable` + `volatile` 的**唯一实现**（`core/internal/cli/context.go` 的 `sessionModes`）：一次
+`BuildSessionContext` 后分两路渲染。**不要**为 stable 单独跑一次构建再调
+`BuildSessionContext`——每次都要跑 git（status / for-each-ref / log），两次调用等于把 git 成本
+翻倍，而逐轮注入超时预算只有 200ms（req:architecture#bridge-budget-tiers）。
+
+`SessionBuildOptions.SkipGit`（`core/internal/specrune/sessionctx.go`）就是为此存在：`RenderSessionStable` 根本不读
+git，采了也是白采。
+
+---

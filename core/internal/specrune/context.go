@@ -166,6 +166,9 @@ type materialized struct {
 	// 两种故障的处方相反：前者该加 --budget 或精简清单，后者该修清单。逐条比 Reason 文案
 	// 可靠——文案会随改写漂移，而这条事实在裁决发生处是已知的。
 	BudgetDrop bool
+	// Appendix 是末段附录被切出的事实（req:injection-chain#injection-snapshot 的账本透传）：
+	// 附录未注入是**有意**的，与 Dropped 的「没读到」不是一回事，必须能在快照里区分。
+	Appendix *SnapshotAppendix
 }
 
 // CompileParams 是上下文编译的输入。
@@ -432,6 +435,7 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 					Source:    m.Source,
 					Bytes:     m.Bytes,
 					Truncated: m.Truncated,
+					Appendix:  m.Appendix,
 				})
 			}
 			// 物化函数把 Block 留空并给出一条 Warning 时：块不进 parts，事实进 Warnings。
@@ -801,6 +805,10 @@ func materializeCandidate(repoRoot string, c candidate, budget *Budget, maxFile,
 	return []materialized{*m}
 }
 
+// materializeFile 把一个文件候选物化成注入块。
+//
+// 附录约定（design「切分规则」）：非 artifact 文件的末段 `## 附录`/`## Appendix`
+// 先在截断之前切出，块内只留一行指针指向 `read <rel>:start-end`。
 func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxArtifact int) *materialized {
 	full := filepath.Join(repoRoot, filepath.FromSlash(c.Rel))
 	data, err := readContained(repoRoot, full)
@@ -839,14 +847,52 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 	if c.IsArtifact {
 		cap = maxArtifact
 	}
-	truncated := TruncateUTF8(data, cap)
+	// 附录先切、截断后施加：max_file_bytes 的两份实现（上游与 design）都只说「正文」
+	// 预算，把附录算进 cap 会让一个纯附录文件把正文挤成截断提示。任务产物不切——
+	// 作者与读者是同一批人，切了会找不到自己刚写的验收标准（design「适用范围」）。
+	body, appendix, appendixWarning := data, (*SnapshotAppendix)(nil), ""
+	if !c.IsArtifact {
+		body, appendix, appendixWarning = splitAppendix(data)
+	}
+	if appendixWarning != "" {
+		appendixWarning = fmt.Sprintf("%s: %s", appendixWarning, c.Rel)
+	}
+	truncated := TruncateUTF8(body, cap)
 	content := string(truncated)
-	wasTruncated := len(truncated) < size
+	wasTruncated := len(truncated) < len(body)
 	if wasTruncated {
 		content += truncateNotice(c.Rel, cap)
 	}
+	// 指针紧跟在正文之后：截断提示必须贴着被截断处，附录指针排在它后面。
+	if appendix != nil {
+		if content != "" && !strings.HasSuffix(content, "\n") {
+			content += "\n"
+		}
+		content += appendixNotice(c.Rel, appendix)
+	}
+	withWarn := func(w string) string {
+		switch {
+		case w == "":
+			return appendixWarning
+		case appendixWarning == "":
+			return w
+		default:
+			return w + "；" + appendixWarning
+		}
+	}
 
 	block := "=== " + c.HeaderLabel + " ===\n" + content
+	if appendix != nil && !budget.HasRoom(len(block)+blockSep) {
+		// 指针行放不下：正文照旧注入，附录事实降级到 Warnings 并清空 appendix——账本不能
+		// 在指针没进块时声称「已汇报」。
+		content = string(truncated)
+		if wasTruncated {
+			content += truncateNotice(c.Rel, cap)
+		}
+		block = "=== " + c.HeaderLabel + " ===\n" + content
+		appendixWarning = fmt.Sprintf("appendix pointer dropped: budget exhausted: %s", c.Rel)
+		appendix = nil
+	}
 	if !budget.HasRoom(len(block) + blockSep) {
 		notice := indexNotice(c.Rel, size, c.Reason)
 		noticeBlock := "=== " + c.HeaderLabel + " ===\n" + notice
@@ -859,8 +905,9 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 				Truncated:  true,
 				Inlined:    false,
 				DropReason: c.Reason + "（总预算已耗尽，索引行亦未注入）",
-				Warning:    fmt.Sprintf("候选因注入预算耗尽被淘汰，索引行亦未能写入块内: %s", c.Rel),
+				Warning:    withWarn(fmt.Sprintf("候选因注入预算耗尽被淘汰，索引行亦未能写入块内: %s", c.Rel)),
 				BudgetDrop: true,
+				Appendix:   appendix,
 			}
 		}
 		budget.Add(len(noticeBlock) + blockSep)
@@ -873,6 +920,8 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 			Inlined:    false,
 			DropReason: c.Reason + "（总预算已耗尽，仅保留索引行）",
 			BudgetDrop: true,
+			Warning:    appendixWarning,
+			Appendix:   appendix,
 		}
 	}
 	budget.Add(len(block) + blockSep)
@@ -883,6 +932,8 @@ func materializeFile(repoRoot string, c candidate, budget *Budget, maxFile, maxA
 		Original:  size,
 		Truncated: wasTruncated,
 		Inlined:   true,
+		Warning:   appendixWarning,
+		Appendix:  appendix,
 	}
 }
 

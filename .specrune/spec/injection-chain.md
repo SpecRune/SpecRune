@@ -69,13 +69,14 @@ worktree 冲突）全部源自「靠会话身份推断 active 任务」。本方
 - 注入块全文
 - 实际交付的条目清单，逐条附「为何被选中」；条目 `kind: "navigation"` 表示仅交付入口，不能解释为已注入正文或代理已阅读；旧记录缺 kind 沿用既有正文语义
 - 因字节预算被裁掉的候选，逐条附「被裁原因」
+- 有意切出的末段附录（`## 附录` / `## Appendix`）：条目带 `appendix{startLine,endLine,bytes,reason:"appendix-deferred"}`；与「截断」「被裁」各自独立、可并存
 - 本次任务与 agent 标识
 
 存储于 `.specrune/.state/snapshots/`，默认保留最近 50 份；`.state/` 默认写入 `.gitignore`，不污染仓库。
 
 **记录时机在编译成功处**（v0.1.1 起编译与派发解耦，见 req:injection-chain#subagent-dispatch）：`context.compile` 返回的 `snapshotId` 由子代理在报告里回指（扩展不再经工具结果 `details` 透传），让「子代理实际收到的上下文」永远可以反查；派发方崩溃或子代理未跑完，快照与原因分析也已经在磁盘上。
 
-~~控制台 API 支持读取任意两份快照（回放与 diff 的呈现由消费端完成，v0.1.4 起前端在社区 fork）。~~ **已改写（v0.4.0，控制台删除）**：任意两份快照的读取与 diff 由 `specrune snapshot diff` CLI 与 fork 直读 `.specrune/.state/`（disk-format.md §5）承担。**这是上游完全缺失的能力**——上游的注入过程是黑盒，前缀缓存失效、规范未命中这类问题只能靠猜。
+**快照读取已改写（v0.4.0，控制台删除）**：任意两份快照的读取与 diff 由 `specrune snapshot diff` CLI 与 fork 直读 `.specrune/.state/`（disk-format.md §5）承担。**这是上游完全缺失的能力**——上游的注入过程是黑盒，前缀缓存失效、规范未命中这类问题只能靠猜。
 
 > **2026-09-28 追加**：除 `context.compile` 的子代理快照外，逐轮注入的**稳定段**在字节变化时也会落一份「会话快照」（`Kind=session`），与前者共用同一索引与保留额度——见 req:injection-runtime#per-round-session-snapshot。
 
@@ -127,15 +128,6 @@ req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定�
   二进制在场；探不到任何一家工具时明说「就地做」，并禁止声称派发过子代理。
 
 ## 子代理技能加载 {#subagent-skill-loading}
-
-### 背景与裁决 {#subagent-skill-background}
-
-子代理不继承主会话对话历史，任务上下文由 curated context 显式给定
-（req:injection-chain#subagent-dispatch）。模板里的 "Your context has copies"
-只在清单完整时成立；`specrune-before-dev` / `specrune-review` 含模板没有完整
-复制的约束。`specrune-review` 旧 description 的 "main session only" 会让
-check 子代理回避加载。裁决：implement / check 子代理在行动前主动加载各自角色
-技能；技能正文同时服务主会话与子代理，子代理边界写进技能。
 
 ### 契约 {#subagent-skill-load-contract}
 
@@ -253,3 +245,16 @@ Go 侧的签名、区块顺序、字节预算表、候选构造与裁剪、快�
 > 2026-10-24：这部分原先是并列的 backend 散文文件，两层合并时一度并入本文，随即因触达 32768 B
 > 上限而按**纯搬运**拆回，判据与语义一字未改。拆到子目录的文件不参与 path-ref 校验（散文层
 > 豁免的判据是「根目录下的 .md」）。
+
+## 附录
+
+> 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+
+### 背景与裁决 {#subagent-skill-background}
+
+子代理不继承主会话对话历史，任务上下文由 curated context 显式给定
+（req:injection-chain#subagent-dispatch）。模板里的 "Your context has copies"
+只在清单完整时成立；`specrune-before-dev` / `specrune-review` 含模板没有完整
+复制的约束。`specrune-review` 旧 description 的 "main session only" 会让
+check 子代理回避加载。裁决：implement / check 子代理在行动前主动加载各自角色
+技能；技能正文同时服务主会话与子代理，子代理边界写进技能。
