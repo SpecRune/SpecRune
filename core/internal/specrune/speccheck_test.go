@@ -2034,3 +2034,51 @@ func TestCheckIndexOrphansEmptyShell(t *testing.T) {
 		})
 	}
 }
+
+// req:consistency#check-scope-classes 的补洞：只指文件、不指块的 `req:<file>` 过去不在
+// 任何校验范围内——它既不是反引号路径 token 也不是 markdown 链接，reqMarkerRe 又要求
+// `#<slug>`，于是指向的文件被搬走后门禁依然全绿（本仓实测 4 处断址静默存活）。这里钉住
+// 「无锚点也要解析」，并同时钉住两条刻意放过：占位写法与 `..` 穿越。
+func TestBareReqMarkerMustResolve(t *testing.T) {
+	write := func(root, rel, body string) {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := []struct {
+		name     string
+		line     string
+		wantRefs []string
+	}{
+		{name: "指向存在且带锚点的写法不受影响", line: "见 req:topic#topic-root。"},
+		{name: "无锚点指向存在的文件", line: "见 req:topic。"},
+		{name: "无锚点指向不存在的文件", line: "见 req:ghost。", wantRefs: []string{"req:ghost"}},
+		{name: "跨层无锚点指向不存在的文件", line: "见 req:backend/ghost。", wantRefs: []string{"req:backend/ghost"}},
+		{name: "占位写法不校验", line: "见 req:backend/<file>#<slug>。"},
+		{name: "路径穿越被拒", line: "见 req:../outside。", wantRefs: []string{"req:../outside"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			write(root, ".specrune/spec/index.md", "# 索引\n\n| 文件 | 覆盖 |\n|------|------|\n| [topic.md](./topic.md) | 主题 |\n")
+			write(root, ".specrune/spec/topic.md", "# 主题\n\n## 主题块 {#topic-root}\n\n"+c.line+"\n")
+			problems, err := CheckSpecRefs(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, p := range problems {
+				if p.Kind == RefKindAnchor {
+					got = append(got, p.Ref)
+				}
+			}
+			if strings.Join(got, ",") != strings.Join(c.wantRefs, ",") {
+				t.Fatalf("anchor 问题 = %v，期望 %v", got, c.wantRefs)
+			}
+		})
+	}
+}

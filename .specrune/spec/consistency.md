@@ -44,20 +44,16 @@
 | `index-ref` | index.md 表行内的 `.md` 链接（结构判据，标题文字不参与；req:consistency#index-orphan） | 目标文件必须存在；指向子目录与上层的链接同样检查 |
 | `path-ref` | 正文反引号 token 与行内 markdown 链接中形如仓库路径者 | 反引号 token 按「规格所在目录 → 仓库根 → `core/` → `core/internal/` → `.specrune/`」顺序解析，全部未命中**且不满足 req:consistency#example-classification-exit-code 分类判据**才记悬空；任务标准工件名（`prd.md`、`design.md`、`implement.md`、`implement.jsonl`、`check.jsonl`、`task.json`）按「任意任务中存在」解析，**活跃任务与归档任务都算**（归档在 `tasks/archive/<YYYY-MM>/<任务>/`，比活跃任务深两级）。markdown 链接 `[text](target)` 另有口径：**跳过围栏代码块（CommonMark 口径：定界符 ``` 或 ~~~、缩进至多 3 空格、关闭须同字符且不短于开栏）与行内反引号段内的链接**（示例不是活引用）、跳过外链与协议相对与绝对路径、目标**先剥 `?query` 再剥 `#fragment`**、剥完为空则跳过、**先按链接所在文件目录解析，未命中才回退上述基准链**（回退链同样接受任务工件名的「任意任务中存在」口径）；覆盖面为散文文件全查、非散文文件（含子目录 index）只查含 `..` 的相对链接（不含 `..` 的目标已被 token 检查覆盖，再查会双报）。**已知限制**：缩进 4 空格的缩进代码块内容不在跳过范围，其中的链接会被报；未命中时的回退见上句，但目标若在 spec 树之外（如技能名 `start.md` 指 `.agents/skills/` 下的文件）仍报——散文里的裸文件名链接请写清相对路径 |
 | `path-example` | 同上，但**解析不出是应该的**（占位模式、机器本地路径、Go 包路径、行号锚点、运行期产物目录） | 分类判据见 req:consistency#example-classification-exit-code；默认只报计数，`--verbose` 逐条输出（`--json` 始终包含），**不计入退出码** |
-| `anchor-ref` | 规范正文里的显式标记 `req:<file>#<slug>`；历史写法 `req:<layer>/<file>#<slug>` | 不带层前缀的命中 `spec/<file>.md`（散文在根目录）；带层前缀的先找 `spec/<layer>/<file>.md`，再找同层 `<stem>-*.md`，最后回退 `spec/<file>.md` |
+| `anchor-ref` | 规范正文里的显式标记 `req:<file>#<slug>`；历史写法 `req:<layer>/<file>#<slug>`；只指文件的 `req:<file>` 同属本类 | 不带层前缀的命中 `spec/<file>.md`（散文在根目录）；带层前缀的先找 `spec/<layer>/<file>.md`，再找同层 `<stem>-*.md`，最后回退 `spec/<file>.md`。无锚点者没有块可指，退化为**文件存在性**判定（同一张候选表，`..` 同样拒绝）；`<` `>` 占位形态不校验 |
 | `index-orphan` | 某层 `index.md` 的**表行**（围栏外连续的 `|` 行里指向同层 `.md` 的链接；结构判据，标题层级与文字都不参与）未收录的**本层直接子 `.md`** | 文件存在但该层任何表行都没链接到它（孤儿）；收录取**全部表行链接的并集**，不区分清单表与导航表；只判直接子文件、且整份 index 无任何表行链接同层 `.md` 时跳过（req:consistency#index-orphan） |
 | `anchor-duplicate` | 同一文件里同一 `{#slug}` 在**标题行**上被声明两次以上 | 真错误；报第二次及以后的位置，`message` 给首次声明行号（req:consistency#anchor-duplicate） |
 | `retired-budget` | 单文件退役块行数占非空行比例 ≥ 10% | **警告级，不计退出码**；判据只认「标题含关键词」与「`> 已被` / `> 墓碑` 开头的行」，不认「行内包含」（req:spec-health#retired-budget） |
 
 扫描面是 `.specrune/spec/**/*.md`。Go 源码注释里的 `req:` 标记**不属于产品扫描面**——SpecRune 作为通用工具不假设下游使用 Go，也不假设注释里写 `req:`；本仓库自己的 Go 注释校验由 `TestSpecCheckGateRepoGoCommentsAreGreen` 等测试守护。`.specrune/tasks/**`、`.specrune/sessions/**`、`.specrune/.state/**`、`.git/**` 是**显式排除**的历史/运行期树（R8 历史冻结）。
 
-行为权威层 `requirements/**`（今 `spec/` 根散文）的反引号 token 不查 path-ref，只查 index-ref
-与 anchor-ref：反引号 token 多为描述性引用与 req:consistency#example-classification-exit-code
-的反例（`archive/2099-99/`、`core/generated/` 之类**故意不存在**的示例），path-ref 在此只制造误报；
-该内容在旧单体规格文档时代本就不在扫描面内。但 markdown 链接 `[text](rel-path)` 是**明确引用
-意图**，照查：跳过围栏与行内反引号内的链接、目标剥 `#fragment` 后按**链接所在文件目录**解析
-（散文住在 spec 根，作者写链接天然以本文件为基准）。散文链接的 path-ref **不进自动修复**
-（见上文 `--fix` 条目）。
+行为权威层（今 `spec/` 根散文）的反引号 token 不查 path-ref，只查 index-ref 与 anchor-ref：
+这些 token 多为描述性引用与 req:consistency#example-classification-exit-code 的反例；markdown
+链接照查（口径见上表 path-ref 行的散文分支），但**不进自动修复**（见 `--fix` 条目）。
 
 **裁决（2026-10-10 实测，req:consistency#ref-coverage-rulings 裁决 2）**：临时打开该层的 `path-ref` 校验，当前干净仓立即退 1、报出约 150 条，逐类核对**真错误 0 条**——退役/历史路径（旧根家族、`internal/console`、`web/`、`daemon/*.go`）、以**其它基准**书写的裸文件名（`start.md`、`continue.md`）、外部标识（`@scoped/pkg`、`/api/...` 路由）与「上游曾是什么」的事实陈述。整体豁免**正确且必须**；**不**引入分类规则：这些 token 形态完全合法、只是不属于仓库路径引用，给不出既窄又能证伪的判据，放宽只会把真悬空一起放过。
 

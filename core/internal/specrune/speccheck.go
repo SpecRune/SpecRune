@@ -145,6 +145,10 @@ type TreeStats struct {
 var (
 	// 显式机器可读标记：req: 前缀 + <file>#<slug>（可跨层写 <layer>/<file>#<slug>）
 	reqMarkerRe = regexp.MustCompile(`req:([A-Za-z0-9._/-]+)#([a-z0-9-]+)`)
+	// 一切 req: 标记，锚点段可选。必须比 reqMarkerRe 宽：只认带 `#` 的写法会让
+	// 「req:<file>」这种只指文件、不指块的标记完全不被校验，指向的文件被搬走后门禁
+	// 依然全绿（req:consistency#check-scope-classes）。
+	reqAnyRe = regexp.MustCompile(`req:([A-Za-z0-9._/-]+)(?:#([a-z0-9-]+))?`)
 	// 反引号包裹的行内代码 token
 	backtickRe = regexp.MustCompile("`([^`\n]+)`")
 	// 行内 markdown 链接目标（不含空格的括号目标）。含空格的目标只认尖括号形态 `<my file.md>`，
@@ -356,12 +360,33 @@ func CheckSpecRefs(repoRoot string) ([]RefProblem, error) {
 					})
 				}
 			}
-			for _, m := range reqMarkerRe.FindAllStringSubmatch(line, -1) {
-				if anchorTargetExists(repoRoot, m[1]+"#"+m[2]) {
+			for _, m := range reqAnyRe.FindAllStringSubmatchIndex(line, -1) {
+				file := line[m[2]:m[3]]
+				var slug string
+				if m[4] >= 0 {
+					slug = line[m[4]:m[5]]
+				}
+				if slug == "" {
+					// `req:backend/<file>#<slug>`：路径段在 `<` 前被截断，后面是写法
+					// 示例而不是引用。占位形态一律不校验，与 pathExampleReason 的
+					// 「含 <> 占位标记」同口径。
+					if strings.HasPrefix(line[m[1]:], "<") {
+						continue
+					}
+					if specFileExists(repoRoot, file) {
+						continue
+					}
+					problems = append(problems, RefProblem{
+						SpecPath: sf.Path, Line: lineNo, Kind: RefKindAnchor, Ref: "req:" + file,
+						Message: "req: 标记指向的规范文件不存在",
+					})
+					continue
+				}
+				if anchorTargetExists(repoRoot, file+"#"+slug) {
 					continue
 				}
 				problems = append(problems, RefProblem{
-					SpecPath: sf.Path, Line: lineNo, Kind: RefKindAnchor, Ref: "req:" + m[1] + "#" + m[2],
+					SpecPath: sf.Path, Line: lineNo, Kind: RefKindAnchor, Ref: "req:" + file + "#" + slug,
 					Message: "req: 标记指向的锚点不存在",
 				})
 			}
@@ -447,11 +472,26 @@ func anchorTargetExists(repoRoot, val string) bool {
 	if strings.Contains(file, "..") {
 		return false
 	}
+	for _, cand := range specRefCandidates(repoRoot, file) {
+		if raw, err := os.ReadFile(cand); err == nil {
+			if fileHasAnchor(raw, slug) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// specRefCandidates 按优先级列出 `req:<file>` 的文件段可能落到的规格文件。
+//
+// 与 anchorTargetExists 共用同一张候选表：只指文件不指块的标记（`req:<file>`）若走另一套
+// 解析，同一个路径会出现「锚点能解析、文件说没有」的矛盾结论。
+func specRefCandidates(repoRoot, file string) []string {
 	root := filepath.Join(repoRoot, DirWorkflow, DirSpec)
 	base := filepath.Base(file)
 	var cands []string
-	if before, _, ok := strings.Cut(file, "/"); ok {
-		layer := before
+	if _, _, ok := strings.Cut(file, "/"); ok {
+		layer, _, _ := strings.Cut(file, "/")
 		cands = append(cands, filepath.Join(root, filepath.FromSlash(file)+".md"))
 		// 同层里名字带后缀的实现文件（`<stem>-impl.md`）优先于根目录的同名散文。
 		if stem := strings.TrimSuffix(base, ".md"); stem != "" {
@@ -461,13 +501,18 @@ func anchorTargetExists(repoRoot, val string) bool {
 			}
 		}
 	}
-	cands = append(cands, filepath.Join(root, filepath.FromSlash(base)+".md"))
+	return append(cands, filepath.Join(root, filepath.FromSlash(base)+".md"))
+}
 
-	for _, cand := range cands {
-		if raw, err := os.ReadFile(cand); err == nil {
-			if fileHasAnchor(raw, slug) {
-				return true
-			}
+// specFileExists 报告 `req:<file>`（不指块）的文件段是否存在。
+// 与锚点解析共用 `..` 防御：前缀来自规格正文，不能拿它穿越出规格树。
+func specFileExists(repoRoot, file string) bool {
+	if file == "" || strings.Contains(file, "..") {
+		return false
+	}
+	for _, cand := range specRefCandidates(repoRoot, file) {
+		if pathExists(cand) {
+			return true
 		}
 	}
 	return false
