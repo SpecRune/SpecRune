@@ -50,7 +50,7 @@
 
 **required checks 仍然没有。** 本仓是 GitHub Free 私有库，rulesets 与 branch protection 不可用，
 所以 CI 只负责**在 PR 上留红绿痕迹**，不能阻止合并。门禁结论以本机对**要推的那份提交**跑出的
-`task pr` 为准（req:guides/quality-guidelines#pre-commit-checklist）。
+`task pr` 为准（req:backend/quality-guidelines#pre-commit-checklist）。
 
 **fork PR 默认不跑。** 仓库 Settings → Actions → Fork pull request workflows 要求维护者 approve
 后才执行；没 approve 就没有 checks。这是 #76 的原始形状——**不能把「等 PR 上的 CI」当成检查手段**。
@@ -116,7 +116,7 @@ stringsseq、mapsloop、slicescontains、errorsastype、newexpr 等，全集见 
 ## 静态检查：`golangci-lint` 必过 {#golangci-lint}
 
 - **入口**：`task lint` 的最后一步 = `cd core && golangci-lint run ./...`（第一步是 `go fix -diff`，
-  req:guides/quality-guidelines#go-fix）。**退出码即门禁**，不做「有命中也放过」。
+  req:backend/quality-guidelines#go-fix）。**退出码即门禁**，不做「有命中也放过」。
 - **linter 集合 = v2 默认 `standard`**：errcheck / govet / ineffassign / staticcheck / unused。
   `core/.golangci.yml` 只做两件事：豁免打印调用、关掉会截断告警的去重上限。除这两条外**不钉任何
   东西**——要加规则先改本节。
@@ -228,6 +228,12 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 
 ---
 
+### `ponytail:` 标记 {#ponytail-marker}
+
+同一个文件里保留一处**刻意的简化**时，用 `// ponytail:` 写清三件事：省掉了什么、代价上限在哪、
+什么条件下升级（例：「单文件够用，多文件并行时再上锁」）。它不是待办清单，是给下一位读者的决策
+记录——没有这段话，简化会在评审时被当成疏漏反复重提。
+
 ## 分支纪律：禁止直接在 master 上提交 {#branch-discipline}
 
 **所有新的 Feature / bug 修复必须基于 `master` 开分支进行修改，禁止直接在 `master` 上提交**；
@@ -254,7 +260,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 → `git push` 一律禁止）。
 
 - **建 PR**：`gh pr create --base master --head <branch>`。评审挂在 PR 上；`.github/workflows/ci.yml`
-  会在 PR 上跑 `task pr`（req:guides/quality-guidelines#ci-version-source），但 fork PR 需维护者
+  会在 PR 上跑 `task pr`（req:backend/quality-guidelines#ci-version-source），但 fork PR 需维护者
   approve 才执行，且没有 required checks，所以建 PR 前必须在本机跑完全部检查。
 - **建 PR 前先跑收尾（`finish-work`）**：本分支必须已经跑过 `task finish`、`session record`、
   `task archive <task>`，两笔自动提交（`chore: record session`、`chore(task): archive …`）落在**这个
@@ -280,7 +286,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   `go fix ./...` 却没提交时，`task lint` 本机绿、推上去的提交在发布流水线里照样红——「打 tag 后
   才发现 lint 失败」多半就是这么来的。所以建 PR 前先 `git status --short` 确认工作区干净（或改动
   都已提交），再跑上面的检查；已经建了才发现红，把 `go fix` 的改写单独提一个 `chore:` 提交推上去
-  （req:guides/quality-guidelines#go-fix），别把红留到发版。
+  （req:backend/quality-guidelines#go-fix），别把红留到发版。
 - **本地合并没有挂载点**：review 发生在 PR 上；先本地 merge 再 push，等于删掉「复核后才进基线」
   这一步。
 - **平台侧没有强制门禁，CI 只留痕迹**：本仓是 GitHub Free 上的私有库，rulesets 与 branch
@@ -304,4 +310,4 @@ cd core && gofmt -l . && go vet ./...
 ```
 
 `task pr` 串起的五步都硬卡退出码，**没有豁免**；`task lint` 命中处置见上文两节。
-**这份清单同时是建 PR 的前置门禁**，且必须对着要推的那份提交——见 req:guides/quality-guidelines#merge-via-pr。
+**这份清单同时是建 PR 的前置门禁**，且必须对着要推的那份提交——见 req:backend/quality-guidelines#merge-via-pr。

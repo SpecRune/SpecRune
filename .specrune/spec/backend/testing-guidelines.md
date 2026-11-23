@@ -2,7 +2,7 @@
 
 > 覆盖 Go 测试的纪律与约束：环境闸门、终端 profile 锚定、负向断言的前提、TUI 渲染盲区、变异
 > 验证、跨平台跳过、闸门新鲜性、夹具与落盘形态。
-> 不覆盖：构建与工具链的具体规则、选型、jscompat、分支纪律（req:guides/quality-guidelines）；
+> 不覆盖：构建与工具链的具体规则、选型、jscompat、分支纪律（[quality-guidelines.md](./quality-guidelines.md)）；
 > 测试开始前的 lint 与 `go fix` 顺序见本文件的测试前置门禁。
 
 **通用判据：把被测的那处改坏，用例必须红在断言上。** 红在编译上不算——那种变异只证明代码互相
@@ -27,7 +27,7 @@ cd core && go test ./... -count=1
 `task lint` 仍必须跑完整的 `go fix -diff ./...` 与 `golangci-lint run ./...` 两步；任一步非零，
 测试阶段不算通过。`go fix` 改写后若编译或测试失败，先修复改写造成的问题，再重新执行该顺序，
 不得把 lint 失败留到测试之后处理。具体 linter 集合、版本和错误处置遵循
-`req:guides/quality-guidelines#go-fix` 与 `req:guides/quality-guidelines#golangci-lint`。
+`req:backend/quality-guidelines#go-fix` 与 `req:backend/quality-guidelines#golangci-lint`。
 
 ---
 

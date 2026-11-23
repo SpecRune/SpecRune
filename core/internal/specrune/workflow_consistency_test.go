@@ -483,7 +483,7 @@ func recapFencedBlock(t *testing.T, body string, headingAt int) string {
 // 它只把读者交回 finish-work，不列顺序，不该被逼着抄一遍命令序列。
 func TestRecapOrderAcrossSurfaces(t *testing.T) {
 	t.Run("quality-guidelines", func(t *testing.T) {
-		body := requireSample(t, ".specrune", "spec", "guides", "quality-guidelines.md")
+		body := requireSample(t, ".specrune", "spec", "backend", "quality-guidelines.md")
 		// 定位「**顺序**」这一条：它给出 record → archive 的提交序，是该段唯一的顺序声明。
 		// 命令名可能换行到下一行，所以先按行合并整段再判序（recapParagraph 负责）。
 		lines := strings.Split(body, "\n")

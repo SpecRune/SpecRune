@@ -394,9 +394,9 @@ func TestValidateWorkflow_RequiredStepReachability(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			// 先证改动真的生效了（test-thinking-guide「When It Stays Green」
-			// 的第 1 因）。写坏的用例会以「报出了我以为删掉的那条引用」的形式
-			// 给出**误导性的绿**，而不是变红——那比红更贵。
+			// 先证改动真的生效了：绿了的第一嫌疑是变更没落到被测对象上。
+			// 写坏的用例会以「报出了我以为删掉的那条引用」的形式给出**误导性
+			// 的绿**，而不是变红——那比红更贵。
 			if want := c.wantRefs; want != nil {
 				assertBlockRefs(t, c.text, "in_progress", want)
 			}

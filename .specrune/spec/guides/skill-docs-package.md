@@ -79,7 +79,7 @@ type SkillFile struct { Name, Rel, Content string }
 | `TestSkillReferencesStayOneLevelDeep` | references 目录下不出现更深路径 |
 | `TestBrainstormSkillDeclaresCoverageTaxonomy` | 覆盖清单在 SKILL.md **或其引用的 reference** 中（读取面拼接） |
 | `TestFinishWorkRecordsBeforeArchive` | `specrune-finish-work` 技能里 record 早于 archive（技能 + `.agents` 安装副本；命令是薄指针，不再持有步骤） |
-| `TestRecapOrderAcrossSurfaces` | 同一顺序在其余受管文本里一致：next 技能（assets + `.agents`）、`quality-guidelines.md` 的「顺序」条、joiner PRD 的 Completion 块；check 技能只断言交回 `specrune-finish-work`。**必读样本（assets 与 spec）缺失即红，安装副本缺失才跳过**——整体跳过会让守护静默变绿，看起来还在、实际从未跑过 |
+| `TestRecapOrderAcrossSurfaces` | 同一顺序在其余受管文本里一致：next 技能（assets + `.agents`）、`../backend/quality-guidelines.md` 的「顺序」条、joiner PRD 的 Completion 块；check 技能只断言交回 `specrune-finish-work`。**必读样本（assets 与 spec）缺失即红，安装副本缺失才跳过**——整体跳过会让守护静默变绿，看起来还在、实际从未跑过 |
 | `TestContinueRenameMigrationsRegistered` | 0.7.5 六个安装落位的 `From → To` 精确匹配且 `Version` 为 `0.7.5`：三个技能根用 `MigrationRenameDir`、三个命令落位用 `MigrationRename`；类型错或漏一条即红 |
 | `TestSkillRenameCoversAllInstallRoots` | 每个 live 技能改名都在 `.agents` / `.claude` / `.pi` 三个技能根各有一条目录迁移；漏一个根即红（K9） |
 | `TestSubagentTemplatesLoadRoleSkill` | 五平台 implement / check 模板都点名加载 `specrune-before-dev` / `specrune-review`，含 `.agents/skills/` 兜底与 `skill unavailable` 停止指令；漏一条即红 |
