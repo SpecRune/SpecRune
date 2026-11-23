@@ -1,6 +1,6 @@
 # 注入运行时
 
-## 引导任务的去模板指令 {#bootstrap-instruction-removal}
+## 引导任务的脚手架指令 {#bootstrap-instruction-removal}
 
 ### 背景 {#bootstrap-instruction-background}
 
@@ -8,28 +8,30 @@
 
 ### 契约 {#bootstrap-instruction-contract}
 
-引导任务 prd.md 必须包含：
+`init` 每层只铺一份 `index.md`（不预铺 `spec/guides/`，不铺主题文件），引导任务
+prd.md 必须包含：
 
-- **显式去模板指令**：模板是候选起点而非契约（starting point, not a contract），
-  仓库里没有对应物的模板一律删除（例：无数据库删 backend/database-guidelines.md），
-  并说明理由——描述项目不做之事的规范文件会被子代理当成项目事实；
-- **index.md 同步要求**：删除或改名文件后更新所在层 index.md 的 Guidelines Index
-  表，使其只列真实存在的文件；
-- **guides 差异化措辞**：`spec/guides/` 已预填、默认保留，明显不适配才改或删；
-- **清单项**：各类型与 monorepo 逐包路径的清单均含一条 Remove templates 项，
-  位置在 Fill 与 Add code examples 之间（即建议的执行顺序）。
+- **脚手架是起点不是契约**：示例块要换成本项目真实依赖的约束；本项目没有答案的
+  节、以及被替换掉的示例块，连同指向它的 assert 一起删除。一句描述项目不做之事的
+  约束会被子代理当成项目事实；
+- **默认不扩树**：一层放不下才加第二个文件；加了就更新该层 index.md 的文件表，
+  只列真实存在的文件；
+- **清单项**：各类型与 monorepo 逐包路径的清单均含一条 Delete spec sections this
+  project has no answer for，位置在 Fill 与 Add code examples 之间（即建议的执行顺序）。
 
 ### 非目标 {#bootstrap-instruction-non-goals}
 
-不改 init 的 spec 铺设集合与 req:scope#what-is-in-scope 的用户领地判据；不改 `specrune-setup`
-技能内容（其规则已覆盖，prd 的 Step 0 仍指向它）；join 任务 prd 不涉及填规范，
-不加此指令。
+不改 create/join 任务的 PRD 形态与 req:scope#what-is-in-scope 的用户领地判据；不改
+`specrune-setup` 技能内容（其规则已覆盖，prd 的 Step 0 仍指向它）；join 任务 prd 不
+涉及填规范，不加此指令。
 
 ### 守护机制 {#bootstrap-instruction-guard}
 
-`initbootstrap_test.go`：各类型与 monorepo 清单项含 Remove 项且与 prd 复选框一一
-对应（既有断言延续）；专项测试锁定 prd 含「starting point, not a contract」「Delete
-every template」、具体模板文件名与 index.md 同步要求。
+`initbootstrap_test.go`：`TestBootstrapPRDInstructsSectionRemoval` 锁定 prd 含
+「starting shape, not a contract」「delete a」「index.md」与清单项
+`Delete spec sections this project has no answer for`；各类型与 monorepo 清单项与
+prd 复选框一一对应。清单项文案由 `initbootstrap.go` 的 `trimSpecItem` 单一常量给出，
+改文案只需改一处。
 
 
 

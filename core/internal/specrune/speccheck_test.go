@@ -1979,3 +1979,58 @@ func goCommentsInFile(raw []byte) []goComment {
 	}
 	return out
 }
+
+// TestCheckIndexOrphansEmptyShell 锁住「产品模板初铺的空表壳仍能报孤儿」。
+//
+// 产品模板每层只铺一份 index.md，里面只有空的 `| File | Covers | Status |` 表壳。
+// 若「零收录 ⇒ 跳过」照旧生效，用户新加的文件永远收不到 index-orphan，
+// `specs --fix` 也就永远不会替它补行——模板承诺的自愈入口成了死区（2026-11-23
+// 审阅实测：新项目加 backend/errors.md 后 --fix 报「0 处修复」）。
+// 同时钉住承重墙：没有文件表的散文 index 不得把整层报成孤儿。
+func TestCheckIndexOrphansEmptyShell(t *testing.T) {
+	cases := []struct {
+		name    string
+		index   string
+		wantHit bool
+	}{
+		{
+			name:    "空表壳报孤儿",
+			index:   "# Backend Specs\n\n## Files in this layer\n\n| File | Covers | Status |\n|------|--------|--------|\n",
+			wantHit: true,
+		},
+		{
+			name:    "纯散文不报",
+			index:   "# Backend Specs\n\n这一层只讲为什么不这么写，文件清单见仓库根。\n",
+			wantHit: false,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			write := func(rel, body string) {
+				p := filepath.Join(root, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(".specrune/config.yaml", "session_auto_commit: false\n")
+			write(".specrune/spec/backend/index.md", c.index)
+			write(".specrune/spec/backend/errors.md", "# 错误\n")
+
+			problems, err := CheckSpecRefs(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := findProblems(problems, RefKindIndexOrphan, ".specrune/spec/backend/errors.md")
+			if c.wantHit && len(got) != 1 {
+				t.Fatalf("空表壳下应报 errors.md 的 index-orphan，实际: %+v", problems)
+			}
+			if !c.wantHit && len(got) != 0 {
+				t.Fatalf("散文 index 不应报孤儿，实际: %+v", got)
+			}
+		})
+	}
+}

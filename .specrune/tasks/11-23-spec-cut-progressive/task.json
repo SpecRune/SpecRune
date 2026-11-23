@@ -1,0 +1,29 @@
+{
+  "id": "spec-cut-progressive",
+  "name": "spec-cut-progressive",
+  "title": "阶段 2 文档退场：说明/清单退到文末且不默认注入",
+  "description": "把 spec 正文里的纯说明、命令清单移到文末附录，注入按段落取舍：契约块常驻注入，说明与清单只在被点名时读取。需在 manifest 账本中体现跳过原因，并保证 specs --check 的锚点校验覆盖附录。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-23",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-23-spec-subtraction",
+  "depends_on": [
+    "11-23-spec-cut-scaffold"
+  ],
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

@@ -22,7 +22,6 @@
 .specrune/.developer                      gitignore 的开发者身份（name=<x>）
 .specrune/workflow.md                     工作流定义 + [workflow-state:*] 面包屑块
 .specrune/spec/<pkg>/<layer>/index.md     规范索引（纯 markdown，无 frontmatter）
-.specrune/spec/guides/index.md            跨包思考指南
 .specrune/tasks/<MM-DD-slug>/task.json    任务元数据
 .specrune/tasks/<MM-DD-slug>/prd.md       需求
 .specrune/tasks/<MM-DD-slug>/design.md    技术设计（可选）
@@ -67,21 +66,22 @@ journal 解析只留在一次性转换器 `legacyjournal.go` 内。`.specrune/se
 
 | 约束 | 具体形态 | 守护 |
 |---|---|---|
-| 锚点 | `.specrune/spec/guides/index.md` 的防腐节带 `{#spec-hygiene}` | `TestSpecTemplatesCarryGuards` |
+| 锚点 | 层 index.md 的示例契约块带 `{#spec-hygiene}` 一类锚点 | `TestSpecTemplatesCarryGuards` |
 | 活引用 | 层 index.md 里有一条指向该锚点的 `req:` 引用 | 同上 |
-| 断言 | 层 index.md 的 assert 围栏计数同一个锚点字面量 | `TestFreshInitPassesSpecCheck` |
+| 断言 | 层 index.md 的 assert 围栏用 `has-count` 计数同一个锚点字面量 | `TestFreshInitPassesSpecCheck` |
 | 开箱干净 | backend / frontend / fullstack / monorepo 四种形态 init 后真错误 0 且 assertionCount > 0 | 同上 |
+| 自愈落点 | 层 index.md 带唯一一张空文件表，`specs --fix` 能把新文件追加进去 | `TestSpecFixAppendsIntoEmptyTemplateShell` |
 
 **锚点必须被引用**：只声明 `{#slug}` 而不写 `req:` 时，`anchor-ref` 永远不会解析它，
 锚点写错也没有任何输出——「看起来有护栏、实际没有」是最坏的失败形态。
 
-断言目标必须落在 `init` **无条件生成**的文件上（`.specrune/spec/guides/index.md`），
-不得写死只在本仓库成立的字面量，否则下游一 `init` 就红。样例旁的 `<!-- SAMPLE ... -->`
-注释要求下游按项目实际替换：演示值不是项目事实。
+断言目标与锚点都落在 `init` **无条件生成**的层 index.md 上：示例契约块是演示值，
+不是本项目事实，下游必须替换或删除；删掉示例块时那条 assert 要一起删，否则计数永远
+对不上。空文件表同样是刻意的：`index-orphan` 只在 index 有文件表（含空表壳）时才判，
+没有表壳的散文 index 不判孤儿——模板必须提供落点，`specs --fix` 才有地方追加。
 
-本仓库的 `spec/guides/index.md` 是用户领地、`init` 不去覆盖，所以它没有那个锚点。
-因此引用模板锚点时不要写出会被 `anchor-ref` 求值的 `req:` 标记——要么指向本仓库真实存在的
-锚点，要么写成不带 `req:` 前缀的描述。
+spec 目录已存在时 `init` 整块跳过，用户改过的 index.md 不会被模板覆盖
+（req:injection-runtime#bootstrap-instruction-contract 的「起点不是契约」）。
 
 ### 版本戳 `.specrune/.version` 的写入口径 {#version-stamp}
 

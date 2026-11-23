@@ -171,7 +171,7 @@ func (a *App) taskHelp() {
   specrune task create "接入限流" --slug rate-limit --description "给网关加令牌桶限流"
   specrune task start 09-26-rate-limit
   specrune task current --source
-  specrune task add-context 09-26-rate-limit implement .specrune/spec/backend/error-handling.md "降级契约"
+  specrune task add-context 09-26-rate-limit implement .specrune/spec/index.md "降级契约"
   specrune task set-status 09-26-rate-limit completed --note "已上线，回滚窗口结束"
   specrune task help
 `)

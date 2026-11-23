@@ -522,10 +522,13 @@ func hasAnchorMarker(line, slug string) bool {
 
 // checkIndexOrphans 报告「本层 index.md 走不到的本层规范文件」（可达性口径）。
 //
-// 判据只认**直接子 `.md`** 与**至少一条表行链接了同层 `.md`** 的 index，两条都是防误报的承重墙：
+// 判据只认**直接子 `.md`** 与**存在可追加的文件表**的 index，两条都是防误报的承重墙：
 //   - 直接子文件：子目录里的文件不属于本层收录范围，递归扫会把它们全部误报成孤儿；
-//   - 有表行链接才判：parseIndexList 为空说明这份 index 根本没有指向同层 `.md` 的表行
-//     （纯散文 / 只有外链），跳过而不是把整个目录当孤儿报。
+//   - 有表行链接**或空表壳**才判：parseIndexList 为空且 indexAppendAnchor 也找不到唯一
+//     落点，说明这份 index 根本没有文件表（纯散文 / 只有外链），跳过而不是把整个目录当
+//     孤儿报。空表壳必须放行：产品模板初铺的 index 只有一张 `| File | Covers | Status |`
+//     空表，若按「零收录 ⇒ 不判」跳过，用户新加的文件永远收不到 index-orphan，
+//     `specs --fix` 也就永远不会替它补行——模板承诺的自愈入口成了死区。
 //
 // 判据由结构事实给出（parseIndexList，与 index-ref 共用同一份实现），与标题文字无关——关键词
 // 白名单曾让 `## 文件清单` 与 `## Available Guides` 先后各静默失效一次
@@ -543,7 +546,9 @@ func checkIndexOrphans(specs []SpecFile) []RefProblem {
 		}
 		refs := parseIndexList(sf.Path, sf.Content)
 		if len(refs) == 0 {
-			continue
+			if anchor, cands := indexAppendAnchor(sf.Path, sf.Content); anchor == 0 || len(cands) != 1 {
+				continue
+			}
 		}
 		entries, err := os.ReadDir(filepath.Dir(sf.AbsPath))
 		if err != nil {

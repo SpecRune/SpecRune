@@ -200,7 +200,6 @@ Override with the ` + "`" + EnvDeveloper + "`" + ` environment variable. Tasks r
 
 ` + "```" + `
 .specrune/spec/<package>/<layer>/index.md    spec entry point for one layer
-.specrune/spec/guides/index.md               cross-cutting thinking guides
 ` + "```" + `
 
 Spec files are plain markdown with no frontmatter. A file named ` + "`index.md`" + ` is an
@@ -982,8 +981,8 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	}
 
 	// 这里每一项都必须是仓库内相对路径：下方的 mkdir 会把它们与 repoRoot 拼起来。
-	// spec 目录不在这一批里：它的创建与铺设是同一件事，由 writeGuidesDocs / writeSpecDocs
-	// 内部的 mkdir 完成且受 specDirExisted 闸门控制。
+	// spec 目录不在这一批里：它的创建与铺设是同一件事，由 writeSpecDocs 内部的 mkdir
+	// 完成且受 specDirExisted 闸门控制。
 	// 不建 `.specrune/workspace/`（逐会话记录取代了共享 journal/index，旧仓库由 import 一次性
 	// 迁移，req:sessions-memory#journal-to-session-conversion），也不预建 `.specrune/sessions/`
 	// ——首次写入时 MkdirAll（req:sessions-memory#record-init-migration）。
@@ -1022,9 +1021,9 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 	if err := write(DirWorkflow+"/.gitignore", DefaultGitignore(), 0o644); err != nil {
 		return nil, err
 	}
-	// guides 与项目类型无关，先落且只落一次；之后按包自己的类型落具体规范——单仓库落
-	// `spec/<layer>/`，monorepo 落 `spec/<pkg>/<layer>/`。包的类型必须从该包目录自身探测：
-	// monorepo 里前端包与后端包并存是常态，用根的类型会给一半的包铺错。
+	// 层文档按包自己的类型落——单仓库落 `spec/<layer>/`，monorepo 落
+	// `spec/<pkg>/<layer>/`。包的类型必须从该包目录自身探测：monorepo 里前端包与
+	// 后端包并存是常态，用根的类型会给一半的包铺错。
 	projectType := resolveSpecProjectType(repoRoot, p.ProjectType)
 	res.ProjectType = string(projectType)
 
@@ -1035,8 +1034,6 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 			"已跳过 spec/ 铺设：`.specrune/spec/` 已存在，视为用户领地，"+
 				"本次未改动其中任何文件（--force 也不例外）。"+
 				"如需重新铺设，删除该目录后重跑 init。")
-	} else if err := writeGuidesDocs(write, mkdir); err != nil {
-		return nil, err
 	}
 	packages := p.Packages
 	packagesFromConfig := false
