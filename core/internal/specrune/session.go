@@ -120,7 +120,7 @@ type SessionRecordResult struct {
 	State string `json:"state"`
 	// Commit 是自动提交的结局（committed / skipped / blocked / failed）。
 	Commit string `json:"commit,omitempty"`
-	// Resumed 表示本次覆盖了同 session 的既有记录，而不是新写一条。
+	// Resumed 表示本次覆盖了同 session 的 Pending 记录，而不是新写一条。
 	Resumed bool `json:"resumed,omitempty"`
 	// Branch / Package 是本次解析出的落盘取值（便于调用方与看板对齐）。
 	Branch  string           `json:"branch,omitempty"`
@@ -726,7 +726,7 @@ func AddSession(repoRoot string, opts SessionRecordOptions) (SessionRecordResult
 		taskRef = filepath.Base(filepath.FromSlash(activeRef.TaskRef))
 	}
 
-	// 重试收敛：同 session 记录覆盖，否则新 ID。
+	// 重试收敛：同 session 的 Pending 记录覆盖（Completed 记录不动），否则新 ID。
 	existingPath, existingRec, exists := findSessionRecordBySession(repoRoot, session)
 	now := time.Now()
 	id, created := existingRec.ID, existingRec.Created

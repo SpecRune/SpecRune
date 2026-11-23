@@ -254,8 +254,9 @@ title: 会话记录存储改造
 
 1. 组记录内容（复用 `SessionRecordOptions` 的字段提取）。
 2. **重试收敛**：记录头带 `session`（宿主会话标识 / contextKey 派生，可空）。
-   已有同 `session` 的记录 → 覆盖同一条文件（沿用原 `id` 与 `created`）；否则新
-   生成 ID。替代原 journal 内指纹标记机制。
+   已有同 `session` **且 `status` 为 `Pending`** 的记录（多条取最新）→ 覆盖同一条
+   文件（沿用原 `id` 与 `created`）；否则新生成 ID。同 `session` 的 `Completed`
+   记录不动——它是一条已完成的记录，不是重试。替代原 journal 内指纹标记机制。
 3. `MkdirAll .specrune/sessions/`，原子写 `<id>.md`。首次写入才建目录，init 不预建。
 4. 自动提交只 stage **新记录文件 + 当前任务目录**（`SafePathsToAdd` 扩展
    sessions 路径、移除 workspace 路径），提交与「无改动即跳过」幂等机制照旧。

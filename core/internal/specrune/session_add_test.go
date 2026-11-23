@@ -27,15 +27,29 @@ func readOnlyRecord(t *testing.T, root string) SessionRecord {
 	if len(files) != 1 {
 		t.Fatalf("应恰好有 1 条记录，实际 %d: %v", len(files), files)
 	}
-	raw, err := os.ReadFile(files[0])
+	return parseRecordFile(t, files[0])
+}
+
+// parseRecordFile 读取并解析一条记录文件。
+func parseRecordFile(t *testing.T, path string) SessionRecord {
+	t.Helper()
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rec, ok := parseSessionRecord(string(raw))
 	if !ok {
-		t.Fatalf("记录应能解析:\n%s", raw)
+		t.Fatalf("记录 %s 应能解析:\n%s", filepath.Base(path), raw)
 	}
 	return rec
+}
+
+// writeRecord 直接落盘一条记录（不经 AddSession），用来摆出既有记录的 status / created。
+func writeRecord(t *testing.T, path string, rec SessionRecord) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(renderSessionRecord(rec)), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestAddSessionWritesRecordNoIdentity 覆盖 R8：无身份也能写记录，developer 为空。
@@ -67,32 +81,48 @@ func TestAddSessionWritesRecordNoIdentity(t *testing.T) {
 	}
 }
 
-// TestAddSessionConvergesBySession 覆盖重试收敛：同 session 覆盖同一条，不同
-// session 各写一条（同 worktree 交错收尾互不覆盖）。
-func TestAddSessionConvergesBySession(t *testing.T) {
+// TestAddSessionCompletedRecordIsNotOverwritten 覆盖收敛边界：同 session 的 Completed
+// 记录不动、另写一条（`--no-commit` 写出的就是 Completed），第一条逐字节不变；
+// 不同 session 仍各写一条（同 worktree 交错收尾互不覆盖）。
+//
+// 回归形态是按 session 无条件覆盖：同一进程先后收尾两个任务，第二次把第一条
+// 已完成的记录整篇盖掉。
+func TestAddSessionCompletedRecordIsNotOverwritten(t *testing.T) {
 	root := sessionAddFixture(t)
 
-	if _, err := AddSession(root, SessionRecordOptions{
+	res, err := AddSession(root, SessionRecordOptions{
 		Title: "第一版", ContextKey: "sess-a", NoCommit: true,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	first := sessionRecordFiles(root)
 	if len(first) != 1 {
-		t.Fatalf("首次应写 1 条，实际 %d", len(first))
+		t.Fatalf("首次应写 1 条，实际 %d: %v", len(first), first)
 	}
-
-	// 同 session 重跑：覆盖同一条文件，不新增。
-	if _, err := AddSession(root, SessionRecordOptions{
-		Title: "第二版", ContextKey: "sess-a", NoCommit: true,
-	}); err != nil {
+	if res.Resumed || strings.Contains(res.Log, "[RESUME]") {
+		t.Errorf("首次写入不该标记覆盖: resumed=%v\n%s", res.Resumed, res.Log)
+	}
+	firstRaw, err := os.ReadFile(first[0])
+	if err != nil {
 		t.Fatal(err)
 	}
-	if files := sessionRecordFiles(root); len(files) != 1 || files[0] != first[0] {
-		t.Fatalf("同 session 应覆盖同一条文件，实际 %v", files)
+
+	// 同 session 重跑：既有记录是 Completed，不动它，另写一条。
+	res, err = AddSession(root, SessionRecordOptions{
+		Title: "第二版", ContextKey: "sess-a", NoCommit: true,
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if rec := readOnlyRecord(t, root); rec.Title != "第二版" {
-		t.Errorf("覆盖后标题应更新，实际 %q", rec.Title)
+	if files := sessionRecordFiles(root); len(files) != 2 {
+		t.Fatalf("同 session 的 Completed 记录不该被覆盖，应有 2 条，实际 %d: %v", len(files), files)
+	}
+	if res.Resumed || strings.Contains(res.Log, "[RESUME]") {
+		t.Errorf("新写一条时不该标记覆盖: resumed=%v\n%s", res.Resumed, res.Log)
+	}
+	if got, _ := os.ReadFile(first[0]); string(got) != string(firstRaw) {
+		t.Errorf("第一条记录应逐字节不变:\n--- 原 ---\n%s\n--- 现 ---\n%s", firstRaw, got)
 	}
 
 	// 不同 session：各写各的文件。
@@ -101,8 +131,107 @@ func TestAddSessionConvergesBySession(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if files := sessionRecordFiles(root); len(files) != 2 {
+	if files := sessionRecordFiles(root); len(files) != 3 {
 		t.Fatalf("不同 session 应各写一条，实际 %d: %v", len(files), files)
+	}
+}
+
+// TestAddSessionConvergesToPendingRecord 覆盖真正的重试：既有记录是 Pending（记录
+// 已落盘但自动提交未完成）时，同 session 重跑覆盖同一条文件——沿用原 id 与 created，
+// 标题 / 正文更新，并打出 [RESUME]。
+func TestAddSessionConvergesToPendingRecord(t *testing.T) {
+	root := sessionAddFixture(t)
+
+	if _, err := AddSession(root, SessionRecordOptions{
+		Title: "在途", ContextKey: "sess-a", NoCommit: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pendingPath := sessionRecordFiles(root)[0]
+	before := readOnlyRecord(t, root)
+	// `--no-commit` 写出的是 Completed；Pending 只在自动提交被挡住/失败时出现，
+	// 所以直接改文件摆出这个状态。
+	pending := before
+	pending.Status = sessionRecordStatusPending
+	writeRecord(t, pendingPath, pending)
+
+	res, err := AddSession(root, SessionRecordOptions{
+		Title: "重试完成", Summary: "这次提交进去了。", ContextKey: "sess-a", NoCommit: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := sessionRecordFiles(root)
+	if len(files) != 1 || files[0] != pendingPath {
+		t.Fatalf("应覆盖 Pending 那条文件，实际 %v", files)
+	}
+	if !res.Resumed || !strings.Contains(res.Log, "[RESUME]") {
+		t.Errorf("覆盖 Pending 记录时应标记覆盖并打 [RESUME]: resumed=%v\n%s", res.Resumed, res.Log)
+	}
+	after := readOnlyRecord(t, root)
+	if after.ID != before.ID || after.Created != before.Created {
+		t.Errorf("应沿用原 id 与 created: before=%s/%s after=%s/%s",
+			before.ID, before.Created, after.ID, after.Created)
+	}
+	if after.Title != "重试完成" || after.Status != sessionRecordStatusCompleted {
+		t.Errorf("覆盖后标题应更新、状态回到 Completed，实际 %+v", after)
+	}
+}
+
+// TestAddSessionConvergesOnlyToPendingRecord 覆盖同 session 下 Pending 与 Completed
+// 并存：只覆盖 Pending 那条，Completed 那条逐字节不变。与两条的先后无关——
+// 「取最新」只在多条 Pending 之间比，Completed 不参与。
+func TestAddSessionConvergesOnlyToPendingRecord(t *testing.T) {
+	const (
+		completedID = "20261123T100000-c0aa"
+		pendingID   = "20261123T090000-p0aa"
+		created     = "2026-11-23T10:00:00Z"
+	)
+	for _, tc := range []struct {
+		name          string
+		pendingCreate string
+	}{
+		{"Pending 比 Completed 旧", "2026-11-23T09:00:00Z"},
+		{"Pending 比 Completed 新", "2026-11-23T11:00:00Z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := sessionAddFixture(t)
+			dir := SessionRecordsDir(root)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			completed := sampleRecord()
+			completed.ID, completed.Session, completed.Status, completed.Created = completedID, "sess-a", sessionRecordStatusCompleted, created
+			completedPath := filepath.Join(dir, completedID+".md")
+			writeRecord(t, completedPath, completed)
+			completedRaw, err := os.ReadFile(completedPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pending := sampleRecord()
+			pending.ID, pending.Session, pending.Status, pending.Created = pendingID, "sess-a", sessionRecordStatusPending, tc.pendingCreate
+			writeRecord(t, filepath.Join(dir, pendingID+".md"), pending)
+
+			res, err := AddSession(root, SessionRecordOptions{
+				Title: "重试", ContextKey: "sess-a", NoCommit: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if files := sessionRecordFiles(root); len(files) != 2 {
+				t.Fatalf("应仍是 2 条，实际 %d: %v", len(files), files)
+			}
+			if !res.Resumed || res.Record != pendingID+".md" {
+				t.Errorf("应只覆盖 Pending 那条: %+v", res)
+			}
+			got := parseRecordFile(t, filepath.Join(dir, pendingID+".md"))
+			if got.Title != "重试" || got.ID != pendingID || got.Created != tc.pendingCreate {
+				t.Errorf("Pending 那条应被覆盖且沿用原 id/created，实际 %+v", got)
+			}
+			if raw, _ := os.ReadFile(completedPath); string(raw) != string(completedRaw) {
+				t.Errorf("Completed 那条应逐字节不变:\n--- 原 ---\n%s\n--- 现 ---\n%s", completedRaw, raw)
+			}
+		})
 	}
 }
 

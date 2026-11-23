@@ -99,8 +99,8 @@ func (a *App) sessionHelp() {
 用法: specrune session record --title <标题> [选项]
 
 每次收尾写一条独立记录 .specrune/sessions/<id>.md（权威记忆），不再追加
-共享 journal、不再生成 index。重复执行同一条命令不会产生第二条记录：它会
-定位到自己上次写下的那条（靠记录头里的 session 标识）并覆盖重试。
+共享 journal、不再生成 index。重试收敛：同 session 上一条记录还是 Pending
+（已落盘但未提交）时覆盖那一条并重试提交；已 Completed 的记录不动，另写一条。
 
 选项:
   --title <标题>              会话标题（必填）
@@ -115,7 +115,7 @@ func (a *App) sessionHelp() {
   --stdin                     从标准输入读 Main Changes 正文
   --package <包名>            monorepo 里标注归属包
   --branch <分支名>           显式指定分支（默认从任务/当前分支推断）
-  --idempotency-key <键>      幂等键：随记录持久化，用于识别「同一笔记录」
+  --idempotency-key <键>      幂等键：随记录持久化，不参与收敛（收敛只按 session 且仅覆盖 Pending 记录）
   --no-commit                 不自动提交（记录文件仍会写盘）
 
 ── log ───────────────────────────────────────────────────────────────
