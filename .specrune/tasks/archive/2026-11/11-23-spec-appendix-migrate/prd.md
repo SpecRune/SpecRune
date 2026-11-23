@@ -38,7 +38,7 @@
       5 行指针／注释改写：`injection-chain-impl.md` 补 `sessionModes` 定位注释 1 行，`injection-runtime.md` / `scope.md` /
       `task-validate-contract.md` / `workflow-surface-consistency.md` 的死 `§N` 引用改为可追索的 `req:` 引用 4 行）
 - [x] 7 份贴顶文件搬完正文字节余量：4,956 / 1,378 / 554 / 1,797 / 598 / 1,149 / 519，全部 ≥500 B
-- [x] 全仓注入面下降：53 份正文 708,348 → 694,659 B（−13,689 B）；块体积不作指标（本任务清单只含 1 份被搬文件，
+- [x] 全仓注入面下降：53 份正文 708,348 → 696,617 B（−11,731 B；归档后复核更正，原记 694,659 为脚本错误，见 design.md `### 体积对账`）；块体积不作指标（本任务清单只含 1 份被搬文件，
       块的涨跌主要来自 prd/design 自身，见 design.md `### 体积对账`）
 
 ## Deliverables
