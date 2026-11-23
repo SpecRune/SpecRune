@@ -32,10 +32,15 @@
       的两处裸引用（此前全绿）。
 - [x] 本仓 `specs --check` 通过；`go test ./internal/specrune/` 1073 通过。
 - [x] `consistency.md` 仍在 32768 B 以内（顺带把与裁决段重复的一段并成一句）。
+- [x] 补上同源的第二个盲区：门禁只扫 `.specrune/spec/**`，根目录 md、`docs/`、`.github/`
+      里的规范路径与 `req:` 从不校验。新测试 `TestSpecCheckGateRepoLevelDocsReferenceLiveSpecFiles`
+      扫这三处，实测改坏 `CONTRIBUTING.md` 的路径与 `action.yml` 的 `req:` 前缀都会报红。
 
 ## Out of Scope
 
 - Go 注释里的裸 `§N` 收敛（本仓库测试守护，不进产品扫描面）。
+- 给下游项目扩扫描面：外围文档的守护只做在本仓库测试里，产品侧 `CheckSpecRefs` 的扫描面
+  保持 `.specrune/spec/**`（通用工具不假设下游有哪些外围文件）。
 - 给 36 处裸 `req:` 补上锚点：它们语义上是「整个文件」，补锚点要挑块，属于规格重写，留给
   `11-23-spec-cut-slim`。
 
