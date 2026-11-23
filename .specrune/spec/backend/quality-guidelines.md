@@ -44,7 +44,6 @@
 | 门禁顺序：`lint` → `test` → `npm:test` → `plugins:test` → `build` | `Taskfile.yml` 的 `pr` 任务 |
 | Go 工具链**单一来源是 `core/go.mod`**，工作流用 `go-version-file` | `.github/actions/setup/action.yml` 的 `setup-go` 步 |
 | `golangci-lint` **钉死 v2.14.0**（官方安装脚本，不走 `golangci-lint-action`），且**只钉在这一个文件** | `.github/actions/setup/action.yml` 的「安装 golangci-lint」步 |
-| npm 单测跑在 **Node 24**（`setup-node@v7`，关掉包管理器缓存） | 同上的 `setup-node` 步 |
 | 发布工作流**必须 `fetch-depth: 0`**（`git describe --tags` 要完整 tag 历史） | `.github/workflows/release.yml` 的 checkout 步 |
 | 发布流水线顺序：`task pr` → `task release` → GitHub Release → npm 发布 | `.github/workflows/release.yml` 的 step |
 
@@ -62,14 +61,13 @@ payments have failed or your spending limit needs to be increased」。判断方
 `task pr` 的结果为准；**不要为了这个红叉去改代码**。反过来说，在额度恢复之前，PR 上的绿叉也证明不了
 任何事——它同样可能根本没执行。
 
-**npm 三平台安装冒烟不在门禁里**：旧 `.github/workflows/ci.yml` 的 `npm-smoke`（3 OS × 六平台交叉编译 + `npm pack`
-+ 全局安装）是全流程最贵的一步，与 `plugins:test` 的包测试高度重叠。额度紧张时先保住单作业门禁；
-要恢复就单独立任务，别顺手加回去。
-
 **本地 lint 版本可能与发布流水线不同**：本地装到的未必是 v2.14.0。本地红而发布绿（或反之）时，
 **先比对 `golangci-lint version`**，不要先去调规则。
 
 ### 本地发布 {#local-release}
+
+> npm 侧的 Node 版本、`npm-smoke` 的取舍、`TAG` 与 stage/publish 的幂等语义
+> 都不在这里复述——见 req:backend/npm-distribution#stage-contract。
 
 Actions 额度耗尽或不可用时，用 Taskfile 在同一台机器按发布流水线的顺序手工发版。
 **tag 的创建与推送仍由人完成**，Taskfile 不执行 `git tag` / `git push`。
@@ -83,12 +81,8 @@ Actions 额度耗尽或不可用时，用 Taskfile 在同一台机器按发布�
 | `task release:npm:publish` | 把 stage 产物发布到 npm | **是**，需 `CONFIRM=yes` |
 | `task release:local` | 按 check → build → GitHub Release → npm 顺序串联以上步骤 | **是**，需 `CONFIRM=yes`，另有交互确认 |
 
-- `TAG` 必须正好指向 HEAD（`git describe --tags --exact-match`）且已推到远端；
-  `release:github` 的 `--verify-tag` 与 `release:local` 的前置检查都依赖它。
 - 预发布同时传 `PRERELEASE=1`（GitHub 预发布）与 `DIST_TAG=next`（npm 不移动 `latest`）；
   只建草稿 Release 传 `DRAFT=1`。
-- npm 的 stage 与 publish 分离：stage 可反复重跑；publish 只认 stage 标记，并按 registry
-  幂等跳过已发布版本，中断后重跑同一条命令即可补发。
 - 推 tag 会触发 `.github/workflows/release.yml`。要完全走本地发布，先 `gh workflow disable release`，
   发布完成后 `gh workflow enable release`。
 
