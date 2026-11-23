@@ -1359,7 +1359,10 @@ body[data-ds-dark-theme] .sp-cards{
                   h("span", { className: "sp-researchAt" }, f.at)),
                 h("span", { className: "sp-researchBytes" }, `${Math.max(1, Math.round((f.bytes || 0) / 1024))} KB`)),
               open && h("div", { className: "sp-docBody sp-researchDoc" },
-                h(MarkdownText, { text: f.content, labels: MD_LABELS }),
+                (f.meta && (f.meta.title || f.meta.status || f.meta.created || f.meta.branch)) &&
+                  h("div", { className: "sp-note" },
+                    [f.meta.title, f.meta.status, f.meta.created, f.meta.branch].filter(Boolean).join(" · ")),
+                h(MarkdownText, { text: f.body || f.content, labels: MD_LABELS }),
                 f.truncated && h("div", { className: "sp-note" }, `已截断：原始 ${f.bytes} 字节，仅显示前 1 MiB`)));
           })));
       return {

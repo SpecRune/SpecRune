@@ -27,9 +27,11 @@
 
 `GET /specrune/task` 的 `sessionRecords` 由 `readSessionRecords(repo, taskRef)` 产生：
 扫 `<repo>/.specrune/sessions/*.md`，取 frontmatter `task` 等于任务目录名（短名兜底）的记录；
-清单项形状固定 `{name, at, bytes, truncated, content}`，按文件名（UTC 时间戳）倒序，
-正文 1 MiB 字节生切。畸形记录（缺闭合 `---`、缺 `id`，或 `id`/`task` 为空值——空值视为缺失）
-跳过该条，不整体失败。
+清单项形状固定 `{name, at, bytes, truncated, content, body, meta}`，按文件名（UTC 时间戳）倒序。
+`content` 保留全文（含 frontmatter，兼容既有字段）；`body` 为去掉 frontmatter 段及其后空行的正文，
+`content`/`body` 均按 1 MiB 字节生切；`meta` 为结构化 frontmatter 键集
+（`title`/`status`/`created`/`developer`/`platform`/`branch`，空值省略）。畸形记录（缺闭合 `---`、
+缺 `id`，或 `id`/`task` 为空值——空值视为缺失）跳过该条，不整体失败。
 前端「记录」标签的条件是 `docs.record` 或 `sessionRecords` 非空；
 任务目录的 record.md 保留为历史兼容来源，固定附在清单末尾，不参与会话记录的时间序。
 

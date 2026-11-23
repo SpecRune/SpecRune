@@ -872,4 +872,10 @@ test("记录维度：会话记录读取面与会话清单分派", () => {
   assert.match(CLIENT, /const recordBody = activeTab === "record"/);
   assert.match(CLIENT, /activeTab === "record" \? recordBody/);
   assert.match(CLIENT, /if \(docs\.record\) \{\s*recordItems\.push\(\{[\s\S]*?name: "record\.md"/);
+
+  // 11-23 排版修复：展开区必须渲染去 frontmatter 的 body（兼容项无 body 时回落 content），
+  // 并在正文上方用既有 sp-note 小字展示 meta 行（title/status/created/branch，缺省跳过）。
+  assert.match(CLIENT, /h\(MarkdownText, \{ text: f\.body \|\| f\.content, labels: MD_LABELS \}\)/);
+  assert.match(CLIENT, /f\.meta && \(f\.meta\.title \|\| f\.meta\.status \|\| f\.meta\.created \|\| f\.meta\.branch\)/);
+  assert.match(CLIENT, /\[f\.meta\.title, f\.meta\.status, f\.meta\.created, f\.meta\.branch\]\.filter\(Boolean\)\.join\(" · "\)/);
 });

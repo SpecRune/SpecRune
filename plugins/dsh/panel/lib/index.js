@@ -333,12 +333,24 @@ export const readSessionRecords = (repo, taskRef) => {
     if (!task || !id) continue;
     const short = taskRef.replace(/^\d{2}-\d{2}-/, "");
     if (task !== taskRef && task !== short) continue;
+    // content 保留全文（含 frontmatter，兼容既有字段）；body 去掉 frontmatter 段
+    // 供展开区渲染；meta 是结构化键值，供展开区顶部一行小字展示（空值省略）。
+    const field = (k) => (m[1].match(new RegExp(`^${k}:[ \\t]*(.*)$`, "m")) || [])[1]?.trim() || "";
+    const meta = {};
+    for (const k of ["title", "status", "created", "developer", "platform", "branch"]) {
+      const v = field(k);
+      if (v) meta[k] = v;
+    }
+    const content = raw.subarray(0, MAX_DOC_BYTES).toString("utf8");
+    const body = content.slice(m[0].length).replace(/^(?:\r?\n)+/, "");
     rows.push({
       name,
       at: isoOf(st.mtime),
       bytes: raw.length,
       truncated: raw.length > MAX_DOC_BYTES,
-      content: raw.subarray(0, MAX_DOC_BYTES).toString("utf8"),
+      content,
+      body,
+      meta,
     });
   }
   rows.sort((a, b) => String(b.name).localeCompare(String(a.name)));
