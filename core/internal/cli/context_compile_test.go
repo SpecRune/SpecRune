@@ -308,7 +308,7 @@ func TestContextCompileDefaultBudgetUnchanged(t *testing.T) {
 // TestContextCompileGhostManifestEntryWarns 锁「清单条目指向不存在的文件」的端到端形态：
 // stdout 单行 JSON 的 `warnings` 键点名该路径，快照 Dropped 的原因说「不存在」。
 //
-// 只记快照 Dropped 时 warnings 是 omitempty、键直接消失——主会话解析 stdout 看到的是
+// 只记快照 Dropped 时 warnings 是 omitempty、键直接消失——解析 stdout 的一方看到的是
 // 一份「看起来完整」的四键结果，只能去翻快照文件才知道少了一条规范。
 // 同一用例锁住反面：清单全部存在时 `warnings` 键仍不出现（已存在文件的行为不变）。
 func TestContextCompileGhostManifestEntryWarns(t *testing.T) {

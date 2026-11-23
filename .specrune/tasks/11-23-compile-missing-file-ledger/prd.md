@@ -29,11 +29,11 @@ implement/check.jsonl 里格式正确、但磁盘上不存在的 `{"file": …}`
 
 ## Acceptance Criteria
 
-- [ ] AC1 `compile_admission_test.go`：ghost 条目编译后 `res.Warnings` 恰 1 条、含该路径与「不存在」；`Dropped` 仍恰 1 条且 `Reason` 与告警中的原因段一致。
-- [ ] AC2 同文件照 :233-278 写法：ghost 条目 → `Snapshot.Warnings` 非空，落盘 JSON 含 `warnings` 键。
-- [ ] AC3 `context_compile_test.go` 端到端：`context compile --role implement` stdout 的 `warnings` 含 ghost 路径；`loadCompileSnapshot` 的 `Dropped[0].Reason` 含「不存在」。
-- [ ] AC4 同文件：清单全部存在 → stdout 无 `warnings` 键（既有 :129-138 合法包用例继续绿；新增清单全存在的用例）。
-- [ ] AC5 `backend/injection-chain-impl.md` 表格行更新且 `specs --check` 通过；`go test ./... -count=1` 在 `core/` 下除既有 3 个 `TestDoctorSharedCLI*` 外全绿。
+- [x] AC1 `compile_admission_test.go`：ghost 条目编译后 `res.Warnings` 恰 1 条、含该路径与「不存在」；`Dropped` 仍恰 1 条且 `Reason` 与告警中的原因段一致。
+- [x] AC2 同文件照 :233-278 写法：ghost 条目 → `Snapshot.Warnings` 非空，落盘 JSON 含 `warnings` 键。
+- [x] AC3 `context_compile_test.go` 端到端：`context compile --role implement` stdout 的 `warnings` 含 ghost 路径；`loadCompileSnapshot` 的 `Dropped[0].Reason` 含「不存在」。
+- [x] AC4 同文件：清单全部存在 → stdout 无 `warnings` 键（既有 :129-138 合法包用例继续绿；新增清单全存在的用例）。
+- [x] AC5 `backend/injection-chain-impl.md` 表格行更新且 `specs --check` 通过；`go test ./... -count=1` 在 `core/` 下除既有 3 个 `TestDoctorSharedCLI*` 外全绿。
 
 ## Deliverables
 

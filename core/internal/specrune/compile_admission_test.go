@@ -122,8 +122,8 @@ func TestDedupeKeepsArtifactIdentity(t *testing.T) {
 // 这是本次修复的核心诚实性条款：沿用 reason 会把一次路径故障显示成「精心挑选的
 // 核心规范」，而 Dropped 的唯一用途就是回答「为什么没注入」。
 // 同一事实还必须进 res.Warnings（与 Dropped 同一段原因文本）：Dropped 只落快照，
-// stdout 的 warnings 键与快照 warnings 都从 res.Warnings 来——不记的话主会话只能翻
-// 快照文件才知道少了一条规范。
+// stdout 的 warnings 键与快照 warnings 都从 res.Warnings 来——不记的话解析 stdout 的
+// 一方（子代理；inline 模式下是主会话）只能翻快照文件才知道少了一条规范。
 func TestDroppedReasonTellsTruthAboutMissingFile(t *testing.T) {
 	root, taskDir := compileFixture(t, "ghost")
 
