@@ -60,6 +60,30 @@ shape; it does not copy a live file, so it cannot fall out of sync with one.
 - Self-reports of absence: "not yet reviewed", "to be completed later". If a
   fact is unverified, say what you checked; do not record that you are unsure.
 
+## Appendix boundary
+
+A trailing `## 附录` / `## Appendix` heading marks the part of the file that is
+history rather than contract: how a rule came to be, the long argument behind
+it, quotes from the incident. Injection cuts that section out and leaves one
+line pointing at `read <path>:<start>-<end>`, so the body keeps costing what the
+contract costs and the history costs nothing until someone asks for it.
+
+- The heading must be the file's last section. Anything after another `#` / `##`
+  heading makes it a mid-file appendix: the whole file is injected unchanged and
+  the run warns `appendix-not-trailing`, because cutting there would drop the
+  contract that follows.
+- The heading is `## 附录` or `## Appendix` — case-insensitive, optional
+  `{#anchor}` suffix, optional `：` / `:` subtitle (`## 附录：命令清单` counts).
+  `###` subheadings inside the section belong to it. Headings inside a fenced
+  block are examples, not the appendix; so is `## 附录怎么用`, which has no
+  separator.
+- The contract stays in the body. A `spec:req` block, an assertion fence or an
+  acceptance criterion moved into the appendix is still checked by
+  `specs --check` — it reads the whole file — but it is never injected. That is
+  legal and silently ineffective, which is the worst combination.
+- Put it in deliberately. An appendix is where you park what you are unwilling
+  to delete, not a license to keep history in the body.
+
 ## Length
 
 A block should be readable in one screen. If it does not fit, it is two

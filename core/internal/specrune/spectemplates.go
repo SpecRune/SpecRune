@@ -413,6 +413,10 @@ func fillInstructions() string {
 4. State a number a machine can re-check (a limit, a default) in an assertion
    fence next to the prose, so drift fails ` + tick + `specrune specs --check` + tick + ` instead of
    reading like a fact.
+5. Keep history out of the body: the file's **last** section may be ` + tick + `## 附录` + tick + ` (or ` + tick + `## Appendix` + tick + `);
+   it is cut out on injection and left as a one-line pointer, so background and
+   provenance stay in the file without costing every reader. Put the heading
+   anywhere else and nothing is cut — the whole file is injected with a warning.
 `
 }
 

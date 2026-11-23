@@ -26,9 +26,9 @@
 
 4. **账本透传**（`core/internal/specrune/snapshot.go:54-66`）
    - `SnapshotEntry.Appendix *SnapshotAppendix`（`json:"appendix,omitempty"`），
-     `Reason` 取 `appendix-deferred` / `appendix-not-trailing`；
+     `Reason` 只有 `appendix-deferred` 一个值（未切分的 `appendix-not-trailing` 只发 warning，不挂事实）；
    - 快照落盘后 `jq '.entries[] | select(.appendix)' ` 能看到 startLine/endLine/bytes/reason；
-   - 与 `dropped[]`、`truncated` 三者互不覆盖（测试断言同一次编译里三者可同时出现且各自清晰）。
+   - 与 `dropped[]`、`truncated` 各自独立、可同时出现：附录切出不等于截断，也不等于被裁。
 
 5. **stderr 汇总**：附录计数并入既有裁剪行或新开一行（按第 1 步结论），不新增键。
 

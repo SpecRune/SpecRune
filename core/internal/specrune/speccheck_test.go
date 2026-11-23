@@ -2082,3 +2082,37 @@ func TestBareReqMarkerMustResolve(t *testing.T) {
 		})
 	}
 }
+
+// 附录不是 `--check` 的盲区：附录里的坏 `req:` 锚点与坏路径仍是真错误。
+//
+// 切分只发生在注入链（`materializeFile`），检查器必须继续读整份文件。附录是作者
+// 写给未来的史料，但里面的 `req:` 与路径同样是「将来有人照着找」的承诺——在注入
+// 时省掉附录的体积，不能顺手省掉它的体检。
+func TestAppendixRefsStillChecked(t *testing.T) {
+	root := writeCheckFixture(t)
+	writeSpecFile(t, root, ".specrune/spec/backend/with-appendix.md",
+		"# 带附录\n\n"+
+			"正文见 req:architecture#architecture。\n\n"+
+			"## 附录\n\n"+
+			"史料引用 req:scope#history 与 `.agents/notes/implemented/x.md`。\n")
+
+	problems, err := CheckSpecRefs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 附录标题在第 5 行，坏锚点与坏路径都在第 7 行（1-based 全文行号）。
+	if got := findProblems(problems, RefKindAnchor, "req:scope#history"); len(got) != 1 {
+		t.Fatalf("附录里的坏 req: 锚点应报 anchor-ref：%+v", problems)
+	} else if got[0].Line != 7 {
+		t.Fatalf("附录里的坏锚点行号应为 7，实际 %d", got[0].Line)
+	}
+	if got := findProblems(problems, RefKindPath, ".agents/notes/implemented/x.md"); len(got) != 1 {
+		t.Fatalf("附录里的坏路径应报 path-ref：%+v", problems)
+	} else if got[0].Line != 7 {
+		t.Fatalf("附录里的坏路径行号应为 7，实际 %d", got[0].Line)
+	}
+	// 正文里的好锚点仍不报：加用例不能靠在夹具里埋一条恒真的悬空。
+	if got := findProblems(problems, RefKindAnchor, "req:architecture#architecture"); len(got) != 0 {
+		t.Fatalf("存在的锚点不该报：%+v", got)
+	}
+}

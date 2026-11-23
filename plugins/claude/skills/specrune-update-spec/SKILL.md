@@ -29,6 +29,11 @@ schema or migration rule, or infra wiring whose constraint is invisible in the
 code. The required shape is in
 [references/code-spec-shape.md](references/code-spec-shape.md).
 
+Appendix sections (`## 附录` / `## Appendix`, last section only) are cut out of
+the injected body and replaced by a one-line pointer, so background and provenance
+can stay in the file without costing every reader on every injection — see
+[references/code-spec-shape.md](references/code-spec-shape.md).
+
 ## Process
 
 1. **Name what you learned** — the fact, what it prevents, where it belongs.
@@ -79,6 +84,29 @@ When writing references into a spec, read the language guide for the code you
 are citing — [references/go.md](references/go.md) for Go, or
 [references/typescript.md](references/typescript.md) for TypeScript and
 JavaScript. Each covers which reference shapes stay checkable and which rot.
+
+## Appendix boundary
+
+History that a reader may one day need — where a rule came from, the long
+argument behind it, quotes from an incident — goes under a trailing `## 附录`
+(or `## Appendix`) heading. Injection cuts that section off and leaves one line
+pointing at `read <path>:<start>-<end>`, so the body stays the contract and the
+history costs nothing until someone asks for it.
+
+The heading must be the file's last section: anything after another `#` / `##`
+heading means the appendix is mid-file, and then the whole file is injected
+unchanged with an `appendix-not-trailing` warning. Cutting there would throw
+away the contract that follows it, and a missing contract is worse than a long
+file. The heading is `## 附录` or `## Appendix` (case-insensitive, optional
+`{#anchor}` suffix or `：`/`:` subtitle), and `###` subheadings inside the section
+are part of it. Headings inside a fenced block are examples, not the appendix.
+
+The contract stays in the body: a `spec:req` block or an assertion fence parked
+in the appendix is still checked by `specs --check` (it reads the whole file)
+but never injected — legal, and silently ineffective.
+
+Put it in deliberately, not by default: an appendix is a place to park what you
+are unwilling to delete, not a license to keep it in the body.
 
 ## Where it goes
 

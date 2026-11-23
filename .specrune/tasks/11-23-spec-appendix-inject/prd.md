@@ -43,11 +43,11 @@
 
 ## Acceptance Criteria
 
-- [ ] 含 `## 附录` 的 spec 编译后，注入块里没有附录正文，取而代之是一行含 `path:start-end` 的指针
-- [ ] 不含附录的 spec 编译结果与改动前逐字节相同：既有 `compile_*_test.go` 断言零修改仍绿
-- [ ] 快照条目能读出「附录 a-b 行 / N 字节未注入，原因 `appendix-deferred`」，与预算裁剪条目可区分
-- [ ] `specs --check` 对 `## 附录` 内的坏 `req:` 锚点与坏路径报真错误（新测试锁定）
-- [ ] `update-spec` 与 init 骨架写明附录约定；`go test ./...` 全绿
+- [x] 含 `## 附录` 的 spec 编译后，注入块里没有附录正文，取而代之是一行含 `path:start-end` 的指针
+- [x] 不含附录的 spec 编译结果与改动前逐字节相同：既有 `compile_*_test.go` 断言零修改仍绿
+- [x] 快照条目能读出「附录 a-b 行 / N 字节未注入，原因 `appendix-deferred`」，与预算裁剪条目可区分
+- [x] `specs --check` 对 `## 附录` 内的坏 `req:` 锚点与坏路径报真错误（新测试锁定）
+- [x] `update-spec` 与 init 骨架写明附录约定；`go test ./...` 全绿
 
 ## Deliverables
 

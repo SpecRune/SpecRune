@@ -27,13 +27,26 @@
 
 ## 切分规则
 
-- 命中：最后一个满足 `^##\s+(附录|appendix)$` 的二级标题，比较前剥掉行尾 `{#...}`（本仓标题普遍带
-  anchor，如 `## 核心机制设计 {#injection-core-mechanisms}`），英文别名大小写不敏感。
-- 合法性：它必须是文件末段——其后不得再出现 `^# ` 或 `^## ` 标题。`###` 及更深子标题、`---` 分隔线
-  都不算终止。
+- 命中：一个 CommonMark ATX 标题（最多 3 空格缩进 + 1-6 个 `#` + 空格/制表符分隔）且层级为 2，剥掉行尾
+  `{#...}`（可多个）后标题名匹配 `^(附录|appendix)(\s*[:：].*)?$`：本仓标题普遍带 anchor（如
+  `## 核心机制设计 {#injection-core-mechanisms}`），英文别名大小写不敏感；`：`/`:` 引出的子标题
+  一并认（`## 附录：命令清单`）——只认光标题会让人写了不生效、还查不出原因。分隔符必须显式存在，
+  `## 附录怎么用` 这类正文标题不会被误判。4 空格缩进是代码块、不是标题。
+- 围栏外才算：`## 附录` 出现在围栏代码块里是**示例**而非真附录；反之附录里贴一段带 `## ` 的示例，
+  不能被当成「后续正文」。两侧都靠 `fencedLines`（`core/internal/specrune/speccheck.go:815`）判围栏。
+- 合法性：它必须是文件末段——其后不得再出现层级 ≤2 的标题。判定与识别用**同一个** ATX 解析（同一个
+  正则，不另写 `^# ` / `^## `）。`###` 及更深子标题、`---` 分隔线都不算终止。
 - 不合法时：**不切分**，整文件照旧注入，并发一条 `Warnings: appendix-not-trailing: <rel>`。理由：
   中段附录意味着后面还有正文，切了就把正文当附录丢掉；宁可多注入，也不能让契约消失。
 - 行号：1-based 全文行号（含 frontmatter 与标题行），可直接喂给 `read <path>:start-end`。
+
+## 实施记录（实施时收紧的两处 + 一处不做）
+
+- 标题正则从「光标题」放宽到「可带 `：` 子标题」：写作习惯下 `## 附录：命令清单` 几乎必然出现。
+- 切分加围栏感知：否则「演示附录写法」的代码块会被当真附录切走，附录里贴 `## ` 示例又会被误判成
+  「不在末尾」。
+- 不做 stderr 汇总行：附录在块内以指针行自证，异常走 `Warnings`；再开一行「附录 n 个 / N 字节」只多花
+  4KB 汇总预算而不带新信息（`implement.md` 第 5 步据此作罢）。
 
 ## 输出形状
 
@@ -60,7 +73,7 @@ type SnapshotAppendix struct {
 	StartLine int    `json:"startLine"`
 	EndLine   int    `json:"endLine"`
 	Bytes     int    `json:"bytes"`
-	Reason    string `json:"reason"` // appendix-deferred | appendix-not-trailing
+	Reason    string `json:"reason"` // 只有 appendix-deferred：未切分只发 warning，不挂事实
 }
 ```
 
@@ -81,7 +94,7 @@ type SnapshotAppendix struct {
 | --- | --- |
 | spec 文件（含 `directory` 候选展开出的文件） | 是 |
 | 任务产物 `prd.md` / `design.md` / `implement.md` | 否（`c.IsArtifact` 分支跳过：作者与读者是同一批，切了会找不到自己刚写的验收标准） |
-| research 报告 | 否（不在正文注入路径） |
+| research 报告 | 是（同样经 `materializeFile` 注入，没有单独的排除分支——它不是 `IsArtifact`） |
 
 ## 实现要点
 
