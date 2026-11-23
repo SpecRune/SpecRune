@@ -257,7 +257,7 @@
 | `TestSingleBinaryEntrypoint` | `core/cmd/` 下有且仅有一个 `package main` |
 | `TestEmbeddedAssetsOnlyReferenceExistingSubcommands` | 嵌入资产里每条 `specrune <命令>` 必须是已存在的根命令或子命令（白名单从分发 switch 派生） |
 | `TestDispatchCoversEveryRootCommand` | 分发 switch 的 case 集合与 `rootCommands` 清单**双向**相等 |
-| `TestPlatformInfoJSONFieldNames` | `platforms --json` 的外层是 `{"platforms":[…]}` 包装，内层每项键必须是 `id` / `displayName` / `configDir` |
+| `TestPlatformsJSONReportsDetectedHost` | `platforms --json` 平铺输出 `"platform"` 与 `"detected"` 两个键，不再有安装器清单（安装面下线后只报探测到的宿主） |
 | `TestTaskSetScope` | `scope` 必须落进 `task.json`；缺值必须报错 |
 | `TestTaskListArchive` | 无月份输出汇总行；`../evil` 必须被拦；**不存在的月份退出 0** |
 | `TestGroupHelpCoversSubcommandList` | 组帮助返 nil error 且覆盖每一条 |

@@ -88,7 +88,7 @@ type SkillsOptions struct {
 }
 
 // SkillsResult 是 skills 子命令的稳定输出。--json 的字段名是契约
-// （req:cli-commands 的 skills 契约）：adapter / scope / sharedRoot /
+// （req:cli-commands#skills-command-contract 的 skills 契约）：adapter / scope / sharedRoot /
 // extraRoots / created / updated / skipped / removed / warnings。
 type SkillsResult struct {
 	Adapter    string        `json:"adapter"`

@@ -2,7 +2,7 @@
 
 > 覆盖 Go 写盘 / fork（52mzd）Rust 直读共用的磁盘格式：目录布局、`task.json` 键集、
 > 任务目录命名、产物文件、快照结构、spec frontmatter。
-> 不覆盖：读取语义与 JS 兼容原语（见 req:backend/jscompat-primitives）、CLI 行为
+> 不覆盖：读取语义与 JS 兼容原语（见 req:backend/jscompat-primitives#scope-and-triggers）、CLI 行为
 > （见 `.specrune/spec/` 根目录下的散文文件）。
 > **HTTP API 已随 v0.4.0 删除，不存在 API 契约**——本文件只覆盖磁盘形态。
 
@@ -159,7 +159,7 @@ title: 会话记录存储改造
 > **计数纪律**：`grep -c '\-task'` 会把两者算在一起。**数 `{task}` 必须带花括号**，
 > 数 `<task>` 必须带尖括号——两者命中行不重合，但 `task` 单词计数重合。
 
-渲染契约见 req:backend/workflow-templates。
+渲染契约见 req:backend/workflow-templates#workflow-templates。
 
 ---
 

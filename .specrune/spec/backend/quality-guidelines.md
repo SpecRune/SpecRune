@@ -2,7 +2,7 @@
 
 > 覆盖构建与工具链、发布流水线与工具链版本来源、静态检查（`go fix` / `golangci-lint`）、依赖纪律、
 > jscompat 铁律、注释约定、分支纪律、提交前自查。
-> 不覆盖：测试纪律（req:backend/testing-guidelines）。
+> 不覆盖：测试纪律（req:backend/testing-guidelines#assertion-choice）。
 
 ---
 
@@ -123,7 +123,7 @@ stringsseq、mapsloop、slicescontains、errorsastype、newexpr 等，全集见 
 - **`max-same-issues` 与 `max-issues-per-linter` 必须都为 0**（`.golangci.yml` 的 `issues` 段）：默认值分别
   是 3 与 50，同一类告警只吐 3 条、单 linter 最多 50 条——实测 268 条 errcheck 只显示出 12 条，
   「看着快修完了」是截断造成的错觉。**两个键都影响可见告警的条数，只关一个仍然截断。**
-- **必须带 `./...`、必须在 `core/` 下跑**（module 边界见 req:backend/directory-structure）。
+- **必须带 `./...`、必须在 `core/` 下跑**（module 边界见 req:backend/directory-structure#module-layout）。
 - **工具缺失即失败**：Taskfile 的 precondition 打印安装命令，而不是让「没跑」长得像「通过」。
 - **typecheck 先于 linter**：某包编译不过时该包所有 linter 被静默跳过，只报一条
   `[linters_context] typechecking error`。输出里只剩编译错误时先修编译。

@@ -93,7 +93,7 @@ styled 档的降级档位由 lipgloss 在**出口处读进程环境**推导，�
 渲染**——「输出不含 `\x1b`」的断言于是**恒真**：把被测代码里该 `return` 的那一行删掉、让它继续
 走样式路径，用例照样全绿。
 
-- 正解：`t.Setenv("CLICOLOR_FORCE", "1")` 强推 styled 档（req:backend/ui-guidelines 的降级矩阵），
+- 正解：`t.Setenv("CLICOLOR_FORCE", "1")` 强推 styled 档（req:backend/ui-guidelines#degradation-matrix 的降级矩阵），
   再 `t.Setenv("COLORTERM", "truecolor")` 钉死 profile，**并另配一条**「同一环境下文本路径必须吐
   得出转义序列」的守护，证明断言的前提真的成立。范本：`cli/json_style_test.go` 的
   `TestStyledPathIsObservable`。

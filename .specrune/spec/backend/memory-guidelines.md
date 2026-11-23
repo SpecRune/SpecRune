@@ -1,11 +1,11 @@
 # 会话记忆读取（`internal/mem`）
 
 > 覆盖跨宿主抽象与总览（宿主一览、三条不对称性、加宿主流程、命中统计与排序）。
-> JSONL 五宿主详表与解析契约在 req:backend/memory-hosts-jsonl，SQLite 三宿主详表在
-> req:backend/memory-hosts-sqlite；SQLite 的**签名、校验矩阵、反例与必测项**在
-> req:backend/sqlite-reader，实现侧判据（三条策略、DSN 转义、写禁令）留在本文 `#sqlite-reader`。
-> 不覆盖：JS 语义原语本身（见 req:backend/jscompat-primitives）、注入链与会话上下文编译
-> （见 req:backend/injection-chain）。
+> JSONL 五宿主详表与解析契约在 req:backend/memory-hosts-jsonl#jsonl-hosts，SQLite 三宿主详表在
+> req:backend/memory-hosts-sqlite#sqlite-hosts；SQLite 的**签名、校验矩阵、反例与必测项**在
+> req:backend/sqlite-reader#signatures，实现侧判据（三条策略、DSN 转义、写禁令）留在本文 `#sqlite-reader`。
+> 不覆盖：JS 语义原语本身（见 req:backend/jscompat-primitives#scope-and-triggers）、注入链与会话上下文编译
+> （见 req:backend/injection-chain#modes-and-blocks）。
 
 ---
 
@@ -28,11 +28,11 @@
 |---|---|
 | 加一个新宿主 | 改 4 个必需文件，见 req:backend/memory-guidelines#adding-a-host |
 | 改 JSONL 读取 | 改分块、解码、提前停止，见 req:backend/memory-hosts-jsonl#jsonl-parsing |
-| 改 SQLite 打开 | 改 DSN、重试次数、指纹，见 req:backend/sqlite-reader |
+| 改 SQLite 打开 | 改 DSN、重试次数、指纹，见 req:backend/sqlite-reader#signatures |
 | 排查「`mem list` 少了几条 / 列不出来」 | 先查路径解析，再查 `--since` 过滤 |
-| 排查「`mem` 报 schema 不匹配」 | 对照 req:backend/memory-hosts-jsonl / req:backend/memory-hosts-sqlite 的宿主详表必需列 |
+| 排查「`mem` 报 schema 不匹配」 | 对照 req:backend/memory-hosts-jsonl#jsonl-hosts / req:backend/memory-hosts-sqlite#sqlite-hosts 的宿主详表必需列 |
 
-**边界外**：CLI 层的 `--json` 输出形态（见 req:backend/cli-command-surface）。
+**边界外**：CLI 层的 `--json` 输出形态（见 req:backend/cli-command-surface#json-bypass-discipline）。
 
 ---
 

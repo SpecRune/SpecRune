@@ -2,8 +2,8 @@
 
 > 覆盖 stdio 帧协议（`ipc/frame.go`）、跨层 JSON DTO（`ipc/methods.go`）与 `cli/hookserve.go`
 > 的帧循环、预算分档与 method 表。
-> 不覆盖：注入块的内容构成与字节预算（req:backend/injection-chain）、TS 侧适配器逻辑
-> （两份镜像在 `core/internal/specrune/` 下，随宿主分发）、CLI 退出码（req:backend/cli-command-surface）。
+> 不覆盖：注入块的内容构成与字节预算（req:backend/injection-chain#modes-and-blocks）、TS 侧适配器逻辑
+> （两份镜像在 `core/internal/specrune/` 下，随宿主分发）、CLI 退出码（req:backend/cli-command-surface#exit-code-table）。
 
 ---
 
@@ -370,9 +370,9 @@ type (
 | 物 | 状态 | 出处 |
 |---|---|---|
 | JSON-RPC 方法注册与编解码 | **文件已删**（守护进程删除，req:architecture#injection-bridge-process-shape） | `core/internal/ipc/methods.go` 注释留档 |
-| `ErrUnauthorized`（访问令牌） | **文件已删** | req:backend/error-handling 退役注 |
+| `ErrUnauthorized`（访问令牌） | **文件已删** | req:backend/error-handling#sentinel-errors 退役注 |
 | `RepoStatus` DTO | **随 console 包删除**（v0.4.0） | `core/internal/ipc/methods.go` |
-| HTTP `/api/*` 契约 | **已删除**（fork 改 Rust 直读磁盘） | req:backend/disk-format 抬头 |
+| HTTP `/api/*` 契约 | **已删除**（fork 改 Rust 直读磁盘） | req:backend/disk-format#directory-layout 抬头 |
 
 **留下的纪律**：退役物**留在留档段**，并在 `core/internal/ipc/methods.go` 明确写「方法名表已退役，**保留
 的只有数据形状**」——否则下一个人会照着留档把 JSON-RPC 注册表重建回来。

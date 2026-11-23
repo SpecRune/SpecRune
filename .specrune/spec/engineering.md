@@ -70,7 +70,7 @@ bubbletea / lipgloss / huh 随交互样式体系引入；`x/sys` 供平台差异
 
 三平台统一 AF_UNIX 的传输层、用户级运行时目录与守护进程一并删除。现行形态见
 req:architecture#injection-bridge-percall、req:architecture#injection-bridge-process-shape
-与 req:backend/storage-guidelines。三个 slug 保留给既有引用方（各节引用面见
+与 req:backend/storage-guidelines#atomic-write。三个 slug 保留给既有引用方（各节引用面见
 req:engineering#go-engineering-constraints 与 req:architecture#daemon-process-retired）。
 
 ### Windows 与 Go 的实现要点 {#windows-go-implementation}

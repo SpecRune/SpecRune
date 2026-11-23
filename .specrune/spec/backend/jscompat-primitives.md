@@ -1,7 +1,7 @@
 # JS 兼容原语（`internal/jscompat`）
 
 > 覆盖与 JS 运行时逐位等价的原语清单、时区分叉、UTF-8 有损解码规则、仓内重复实现。
-> 不覆盖：各自的消费者（见 req:backend/memory-guidelines、req:backend/injection-chain）。
+> 不覆盖：各自的消费者（见 req:backend/memory-guidelines#sqlite-reader、req:backend/injection-chain#modes-and-blocks）。
 
 ---
 
@@ -232,7 +232,7 @@ k := jscompat.LowerCase(os.Getenv("SPECRUNE_PLATFORM"))
 | 时区分叉 | 日期形按 UTC、日期时间形按本地，**两条各一个用例** | `core/internal/jscompat/jscompat_test.go` / `:409`；`core/internal/mem/time_test.go` / `:87` |
 | 有损解码 | `E4 B8` → **1** 个 U+FFFD；`FF FE FD` → **3** 个 | `core/internal/jscompat/jscompat_test.go`；`mem/utf8lossy_test.go` |
 | 跨块解码 | 多字节字符被块边界切开时产出 **2×U+FFFD** | `core/internal/mem/jsonl_test.go` `TestReadJSONLCrossChunkMultibyte` |
-| 变异验证 | 退回 `strings.ToLower` 时 U+0130 子用例**变红** | 见 req:backend/testing-guidelines |
+| 变异验证 | 退回 `strings.ToLower` 时 U+0130 子用例**变红** | 见 req:backend/testing-guidelines#assertion-choice |
 
 > **时区分叉必须两条各一个用例。** 两条形态只测一条时，另一条退回单一时区时**全绿通过**——
 > 漏改的正是没被断言的那条。

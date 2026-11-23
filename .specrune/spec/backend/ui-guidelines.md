@@ -3,7 +3,7 @@
 > 覆盖 req:cli-contract#cli-interaction-style 在 `core/internal/ui/` 的落地：样式出口、符号表、
 > 降级矩阵、反馈行语法、交互表单与 huh 主题。
 > 不覆盖：色值的设计理由（`style.go` / `theme.go` 注释引用的 `design.md` **不在本仓**）、依赖选型
-> （req:backend/quality-guidelines）。
+> （req:backend/quality-guidelines#build-toolchain）。
 
 ---
 
