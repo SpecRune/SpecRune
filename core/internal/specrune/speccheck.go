@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -510,12 +511,7 @@ func specFileExists(repoRoot, file string) bool {
 	if file == "" || strings.Contains(file, "..") {
 		return false
 	}
-	for _, cand := range specRefCandidates(repoRoot, file) {
-		if pathExists(cand) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(specRefCandidates(repoRoot, file), pathExists)
 }
 
 // fileHasAnchor 报告 raw 里是否有标题行挂着 slug 锚点。
