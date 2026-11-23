@@ -18,21 +18,24 @@ Wrong → Correct:
 
 ```text
 Wrong:   `src/store/slug.ts:41`
-Correct: `src/store/slug.ts` and the exported `slugify` function
+Correct: `src/store/slug.ts` — slug generation must be deterministic
 ```
 
-Write the symbol in prose; if the fact needs mechanical guarding, add a
-`has-count` assertion (below).
+State the behavior the file must satisfy instead of pointing into it. If the
+fact needs mechanical guarding, add a `has-count` assertion (below).
 
-## Prefer symbol names over file paths
+## A prose symbol name is the shape with no checker
 
-`slug.ts`'s exported `slugify` beats `slug.ts`, and both beat
-`slug.ts:41`. A file reference can only assert "the file exists"; a symbol
-name tells the reader what matters.
+`slug.ts`'s exported `slugify` reads better than `slug.ts` — and is judged by
+nothing. `specs --check` evaluates backtick **paths** (path-ref) and `req:`
+anchors (anchor-ref). A symbol name in prose is neither, so it survives the
+rename silently; on a measured 778 KB spec tree, 4.3% of such references already
+pointed at nothing, with every gate green.
 
-For a machine-checkable handle on a symbol in this language, pin a literal the
-symbol implies (its name string in code, a route, an event name) with
-`has-count` — see below.
+Write the path and the rule. For a machine-checkable handle on a symbol in this
+language, pin a literal the symbol implies (a route, an event name, a stable
+string in code) with `has-count` inside an `assert` fence — never by naming the
+declaration in prose.
 
 ## The shapes and what guards them
 
@@ -42,6 +45,7 @@ symbol implies (its name string in code, a route, an event name) with
 | backtick repo path, e.g. `` `src/store/slug.ts` `` | path-ref — fails when the file is gone |
 | `assert` fence with `has-count <path> <literal> <n>` | assertion — exits 1 when false |
 | `` `src/store/slug.ts:41` `` | line-anchor — warning only; never rely on it |
+| prose symbol name, e.g. `` `slugify` `` | nothing — do not write it |
 
 ## Symbol assertions: not available for TS/JS
 
@@ -60,9 +64,9 @@ has-count src/store/slug.ts slugify 1
 The literal is one whitespace-free token, taken verbatim — no quoting
 mechanism exists, so a literal containing a space cannot be expressed; pick a
 single token instead. `slugify` counts every occurrence of the name (calls
-included), so it stays green while the function exists and goes red the moment
-the last mention is renamed away — pair it with the prose naming the
-declaration. A quoted string is not a quoting mechanism: the fence grammar
+included), so it stays green while the name exists and goes red the moment the
+last mention is renamed away. When that happens, fix the code or retarget the
+assertion — do not restore the name in prose as a cross-reference. A quoted string is not a quoting mechanism: the fence grammar
 rejects quotes outright.
 
 Symbol-level probing for other languages (counting declarations the way
@@ -72,6 +76,6 @@ such a probe exists before assuming one does.
 
 ## Same discipline as the Go guide
 
-Everything else in [go.md](go.md) — line numbers never locate, symbol names
-over paths, assertions next to the prose they pin — applies here unchanged;
-only the assertion vocabulary differs.
+Everything else in [go.md](go.md) — line numbers never locate, paths and
+behavior instead of symbol names, assertions next to the prose they pin —
+applies here unchanged; only the assertion vocabulary differs.

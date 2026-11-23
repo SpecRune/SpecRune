@@ -6,20 +6,32 @@ anything that does not is prose the next reader pays for on every injection.
 
 Two tiers, not a checklist to fill.
 
-## Required four
+## Required two
 
-Every triggered block carries these. They are the contract; a block missing any
-of them is not a spec yet.
+Every triggered block carries these. They are the contract; a block missing
+either is not a spec yet.
 
-1. **Scope / Trigger** — one line: when does this block apply. Not a history of
-   how the block came to exist.
-2. **Signatures** — types, function signatures, command surface, with
-   `file:line`. Real anchors, re-checked, not inherited.
-3. **Contracts** — the rules, one per line, each with an anchor or a number that
-   has a source.
-4. **Validation & Error Matrix** — `condition → result → who detects it`. At
-   least one failure path; a contract with only the happy path is half a
-   contract.
+1. **Trigger** — one line: when does this block apply. Not a history of how the
+   block came to exist.
+2. **Constraint and its cost** — the rule as an imperative, plus what breaks for
+   someone who crosses it. A rule whose cost you cannot name is a preference; it
+   does not belong in a spec.
+
+## Point at the code, do not copy it
+
+Everything factual is read from the source. The block carries the path; the
+signature, the fields and the error codes stay where they are compiled:
+
+| Write | Not this |
+|---|---|
+| `internal/service/store.go` | the function signature, its parameter list, the line it sits on |
+| 过期项视同不存在 | the struct fields that implement it, the error code it returns |
+| the rule the payload must satisfy | the JSON keys, the env keys, the flag inventory, the counts |
+
+A path is re-checked on every `specs --check`. Anything transcribed is checked by
+nobody, and it rots silently — the sentence keeps reading well after the symbol
+is renamed away. When a statement genuinely needs a symbol name, put it in an
+`assert` fence where a machine judges it (see [go.md](go.md)) and nowhere else.
 
 ## Optional three
 
@@ -33,10 +45,14 @@ Otherwise leave it out — an omitted section is not a gap, it is a decision.
 | Wrong vs Correct | the mistake is mechanical enough that a before/after pair settles it faster than a paragraph |
 
 The pair in Wrong vs Correct is the part readers consult first — when you write
-it, make both sides real code, not a description of code.
+it, make both sides real code, not a description of code. It illustrates a
+shape; it does not copy a live file, so it cannot fall out of sync with one.
 
 ## What never belongs in a block
 
+- Signatures, field tables, error matrices, env key inventories, counts, and
+  prose symbol names — the source answers all of them, and none of them is
+  re-checked.
 - The decision process — what was tried, rejected, or voted on. One pointer to
   the session record is the whole allowed form.
 - Unfixed findings and "noticed along the way" lists. Those become their own
@@ -52,27 +68,20 @@ contracts sharing a heading — split it before adding another subsection.
 ## Example
 
 ```markdown
-## 契约：`cache.Get` 不得返回过期项 {#cache-get}
+## 契约：缓存读取不得返回过期项 {#cache-expiry}
 
-**范围**：任何调用 `cache.Get` 的路径。
+**触发**：任何经缓存读取值的调用路径。
 
-**签名**：`func (c *Cache) Get(k string) (Value, bool)`（`cache/cache.go:44`）
+**约束**
+- 过期项视同不存在：返回空值，不触发回源。跨越它的代价是一次静默的陈旧读，
+  调用方无从察觉。
+- TTL 单位为秒，0 表示永不过期。把 0 读成「立即过期」会让缓存永久失效，
+  且全链路没有任何报错。
 
-**契约**
-- 过期项视同不存在，返回 `(zero, false)`，不触发回源。
-- TTL 单位为秒，0 表示永不过期。
-
-**校验与错误矩阵**
-
-| 条件 | 结果 | 谁发现 |
-|---|---|---|
-| key 不存在 | `(zero,false)` | 调用方 |
-| 已过期 | 删除并返回 `(zero,false)` | 本函数 |
-
-**Wrong vs Correct**
-...
+实现与签名读 `cache/`，本块不复述。
 ```
 
-Note what the example does **not** have: a background section, an alternatives
-section, or a test-requirements section. None is required; add one only if the
-rules above say it pays for itself.
+Note what the example does **not** have: a signatures section, a field table, an
+error matrix, a background section, or an alternatives section. None is
+required, and the four factual ones are now forbidden — add a section only if
+the rules above say it pays for itself.
