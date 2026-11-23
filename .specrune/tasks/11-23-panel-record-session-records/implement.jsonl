@@ -1,0 +1,3 @@
+{"file":"plugins/dsh/panel/lib/index.js","reason":"readSessionRecords + 路由 sessionRecords"}
+{"file":"plugins/dsh/panel/lib/client.js","reason":"记录维度清单渲染"}
+{"file":".specrune/spec/backend/dsh-panel-state.md","reason":"记录读取面契约"}

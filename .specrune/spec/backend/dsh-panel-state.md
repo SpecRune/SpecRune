@@ -23,6 +23,16 @@
 
 清单项形状固定 `{name, at, bytes, truncated, content}`，按 mtime 从晚到早排序；同名文件去重时 research/ 内版本优先，单文件仍按 1 MiB 字节生切。research/ 子目录、非 `.md` 条目，以及旧版 workspace 目录、`docs/` 等任务目录外文件一律不读。落点契约见 req:backend/disk-format#research-file-visibility。
 
+## 任务详情的记录读取面 {#task-record-read}
+
+`GET /specrune/task` 的 `sessionRecords` 由 `readSessionRecords(repo, taskRef)` 产生：
+扫 `<repo>/.specrune/sessions/*.md`，取 frontmatter `task` 等于任务目录名（短名兜底）的记录；
+清单项形状固定 `{name, at, bytes, truncated, content}`，按文件名（UTC 时间戳）倒序，
+正文 1 MiB 字节生切。畸形记录（缺闭合 `---`、缺 `id`，或 `id`/`task` 为空值——空值视为缺失）
+跳过该条，不整体失败。
+前端「记录」标签的条件是 `docs.record` 或 `sessionRecords` 非空；
+任务目录的 record.md 保留为历史兼容来源，固定附在清单末尾，不参与会话记录的时间序。
+
 ## 存储介质：服务端文件，不用 localStorage {#server-side-storage}
 
 DSH webview 的 `localStorage` 在会话切换时不保证落盘（11-08 实录：切对话

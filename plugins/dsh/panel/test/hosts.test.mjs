@@ -310,3 +310,34 @@ test("任务详情 researchFiles 聚合任务根 research.md、旧命名与 rese
     rmSync(bin, { recursive: true, force: true });
   }
 });
+
+test("任务详情 sessionRecords 按任务匹配会话记录（真装配）", async () => {
+  // 假 CLI 只给任务目录；宿主从真实 .specrune/sessions/ 按 frontmatter task 匹配。
+  const repo = mkdtempSync(join(tmpdir(), "sp-records-repo-"));
+  const taskDir = join(repo, ".specrune", "tasks", "11-23-record-demo");
+  mkdirSync(taskDir, { recursive: true });
+  const sessions = join(repo, ".specrune", "sessions");
+  mkdirSync(sessions, { recursive: true });
+  const session = (name, task, body) => writeFileSync(join(sessions, name),
+    `---\nschema: 1\nid: ${name.replace(/\.md$/, "")}\ntask: ${task}\n---\n\n${body}\n`);
+  session("20261120T100000-aaaa.md", "11-23-record-demo", "# 第一次");
+  session("20261121T100000-bbbb.md", "11-23-record-demo", "# 第二次");
+  session("20261122T100000-cccc.md", "11-23-other-task", "# 其他任务");
+  const bin = mkdtempSync(join(tmpdir(), "sp-records-bin-"));
+  writeFileSync(join(bin, "specrune"), `#!/bin/sh\ncat <<'EOF'\n${JSON.stringify({ path: taskDir, dir: "11-23-record-demo", title: "记录维度" })}\nEOF\n`);
+  chmodSync(join(bin, "specrune"), 0o755);
+  try {
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SPECRUNE_BIN: join(bin, "specrune") };
+    delete env.SPECRUNE_BIN_APP;
+    const { handler } = await boot(env);
+    const r = await get(handler, `/specrune/task?repo=${encodeURIComponent(repo)}&ref=11-23-record-demo`);
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    // 只含本任务两份，按文件名倒序；其他任务不串入。
+    assert.deepEqual((r.body.sessionRecords || []).map((f) => f.name),
+      ["20261121T100000-bbbb.md", "20261120T100000-aaaa.md"]);
+    assert.ok(!(r.body.sessionRecords || []).some((f) => f.name === "20261122T100000-cccc.md"));
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  }
+});

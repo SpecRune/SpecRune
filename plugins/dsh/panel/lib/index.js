@@ -309,6 +309,41 @@ export const readResearchFiles = (dir) => {
   }
   return [...rows.values()].sort((a, b) => b.mtime - a.mtime).map(({ mtime, ...rest }) => rest);
 };
+// 会话记录清单（11-23）：扫 .specrune/sessions/*.md，按 frontmatter task 匹配
+// 任务目录名；历史记录只写短名时去掉 NN-MM- 前缀兜底。文件名是 UTC 时间戳，
+// 按 name 倒序即时间序。每个 1 MiB 字节生切，与文档同口径。
+// 契约：req:backend/dsh-panel-state#task-record-read
+export const readSessionRecords = (repo, taskRef) => {
+  const dir = join(repo, ".specrune", "sessions");
+  let names;
+  try { names = readdirSync(dir); } catch { return []; }
+  const rows = [];
+  for (const name of names) {
+    if (!/\.md$/i.test(name)) continue;
+    const abs = join(dir, name);
+    let raw, st;
+    try { st = statSync(abs); raw = readFileSync(abs); } catch { continue; }
+    if (!st.isFile()) continue;
+    const text = raw.toString("utf8");
+    const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (!m) continue;
+    // 只用水平空白：\s* 会跨行，空值 id/task 会把下一行吞成自己的值。
+    const task = (m[1].match(/^task:[ \t]*(.*)$/m) || [])[1]?.trim() || "";
+    const id = (m[1].match(/^id:[ \t]*(.*)$/m) || [])[1]?.trim() || "";
+    if (!task || !id) continue;
+    const short = taskRef.replace(/^\d{2}-\d{2}-/, "");
+    if (task !== taskRef && task !== short) continue;
+    rows.push({
+      name,
+      at: isoOf(st.mtime),
+      bytes: raw.length,
+      truncated: raw.length > MAX_DOC_BYTES,
+      content: raw.subarray(0, MAX_DOC_BYTES).toString("utf8"),
+    });
+  }
+  rows.sort((a, b) => String(b.name).localeCompare(String(a.name)));
+  return rows;
+};
 const readTaskDocs = (dir) => {
   const files = {};
   const docs = {};
@@ -1500,9 +1535,11 @@ export function apply(ctx) {
               ...r.data,
               files,
               docs,
-              // 精确时间（本地时区、秒级）与调研目录清单：前端排序/展示的唯一来源。
+              // 精确时间（本地时区、秒级）与调研/会话清单：前端排序/展示的唯一来源。
               times,
               researchFiles: readResearchFiles(dir),
+              // 会话记录按任务目录名匹配；归档任务 dir 为纯目录名，同样适用。
+              sessionRecords: readSessionRecords(repo, r.data.dir || basename(dir)),
               context: {
                 implement: readCtxRows(join(dir, "implement.jsonl")),
                 check: readCtxRows(join(dir, "check.jsonl")),
