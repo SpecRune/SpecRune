@@ -155,29 +155,60 @@ func TestGenerateSessionRecordID(t *testing.T) {
 	}
 }
 
-// TestFindSessionRecordBySession 覆盖同 session 重试覆盖的定位。
+// TestFindSessionRecordBySession 覆盖重试收敛的定位：只命中同 session 的 Pending
+// 记录，多条取最新（先 created 再文件名）；同 session 的 Completed 记录不算——
+// 它是一条已完成的记录，不是重试。
 func TestFindSessionRecordBySession(t *testing.T) {
 	root := t.TempDir()
 	dir := SessionRecordsDir(root)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	write := func(rec SessionRecord) {
-		if err := os.WriteFile(filepath.Join(dir, rec.ID+".md"),
-			[]byte(renderSessionRecord(rec)), 0o644); err != nil {
+	write := func(id, session, status, created string) string {
+		rec := sampleRecord()
+		rec.ID, rec.Session, rec.Status, rec.Created = id, session, status, created
+		if err := os.WriteFile(filepath.Join(dir, id+".md"), []byte(renderSessionRecord(rec)), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		return filepath.Join(dir, id+".md")
 	}
-	a := sampleRecord()
-	a.ID, a.Session = "20261008T073045-aaaa", "sess-a"
-	b := sampleRecord()
-	b.ID, b.Session = "20261008T073046-bbbb", "sess-b"
-	write(a)
-	write(b)
+	write("20261008T073045-aaaa", "sess-a", sessionRecordStatusCompleted, "2026-10-08T07:30:45Z")
+	write("20261008T073046-bbbb", "sess-b", sessionRecordStatusCompleted, "2026-10-08T07:30:46Z")
+	pendingB := write("20261008T073047-bbbb", "sess-b", sessionRecordStatusPending, "2026-10-08T07:30:47Z")
+	write("20261008T073048-cccc", "sess-c", sessionRecordStatusPending, "2026-10-08T07:30:48Z")
+	pendingC := write("20261008T073049-cccc", "sess-c", sessionRecordStatusPending, "2026-10-08T07:30:49Z")
+	// created 相同：按文件名取大者。
+	write("20261008T073050-dddd", "sess-d", sessionRecordStatusPending, "2026-10-08T07:30:50Z")
+	pendingD := write("20261008T073051-dddd", "sess-d", sessionRecordStatusPending, "2026-10-08T07:30:50Z")
 
+	// 只有 Completed：不命中。
+	if path, _, ok := findSessionRecordBySession(root, "sess-a"); ok {
+		t.Errorf("同 session 的 Completed 记录不该命中: %q", path)
+	}
+	// Completed 与 Pending 并存：只命中 Pending 那条。
 	path, rec, ok := findSessionRecordBySession(root, "sess-b")
-	if !ok || rec.ID != "20261008T073046-bbbb" || !strings.HasSuffix(path, "20261008T073046-bbbb.md") {
-		t.Fatalf("应按 session 命中 b: path=%q rec=%+v ok=%v", path, rec, ok)
+	if !ok || rec.ID != "20261008T073047-bbbb" || path != pendingB {
+		t.Fatalf("应只命中 Pending 那条 b: path=%q rec=%+v ok=%v", path, rec, ok)
+	}
+	// 多条 Pending：取最新。
+	path, rec, ok = findSessionRecordBySession(root, "sess-c")
+	if !ok || rec.ID != "20261008T073049-cccc" || path != pendingC {
+		t.Fatalf("多条 Pending 应取最新: path=%q rec=%+v ok=%v", path, rec, ok)
+	}
+	path, rec, ok = findSessionRecordBySession(root, "sess-d")
+	if !ok || rec.ID != "20261008T073051-dddd" || path != pendingD {
+		t.Fatalf("created 相同时应按文件名取大者: path=%q rec=%+v ok=%v", path, rec, ok)
+	}
+	// created 只有一边能解析：能解析的那条视为更新，与文件名顺序无关。
+	write("20261008T073052-eeee", "sess-e", sessionRecordStatusPending, "")
+	pendingE := write("20261008T073053-eeee", "sess-e", sessionRecordStatusPending, "2026-10-08T07:30:53Z")
+	write("20261008T073052-ffff", "sess-f", sessionRecordStatusPending, "2026-10-08T07:30:52Z")
+	write("20261008T073053-ffff", "sess-f", sessionRecordStatusPending, "不是时间")
+	if path, _, ok := findSessionRecordBySession(root, "sess-e"); !ok || path != pendingE {
+		t.Errorf("无 created 的 Pending 应视为更旧: path=%q ok=%v", path, ok)
+	}
+	if path, rec, ok := findSessionRecordBySession(root, "sess-f"); !ok || rec.ID != "20261008T073052-ffff" {
+		t.Errorf("created 解析不了的那条应视为更旧: path=%q rec=%+v ok=%v", path, rec, ok)
 	}
 	if _, _, ok := findSessionRecordBySession(root, "sess-missing"); ok {
 		t.Error("不存在的 session 不该命中")

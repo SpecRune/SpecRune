@@ -269,24 +269,54 @@ func randomHex(n int) string {
 	return hex.EncodeToString(buf)[:n]
 }
 
-// findSessionRecordBySession 查找携带相同 `session` 标识的记录，供重试覆盖。
+// findSessionRecordBySession 查找携带相同 `session` 标识**且 status 为 Pending**的记录，
+// 供重试覆盖；多条时取最新。
+//
+// 只认 Pending：它是「记录已落盘但自动提交被挡住/失败」的在途状态，重跑同 session
+// 覆盖它并重试提交才是收敛的目的（req:sessions-memory#record-write-flow-retry）。
+// 同 session 的 Completed 记录是一条已完成的记录，不是重试——同一进程先后收尾两个
+// 任务时若命中它，上一条记录会被整篇盖掉、静默丢失。
 //
 // session 为空时不做匹配（无收敛键）：每次都是新记录。命中返回路径与解析结果。
 func findSessionRecordBySession(repoRoot, session string) (string, SessionRecord, bool) {
 	if strings.TrimSpace(session) == "" {
 		return "", SessionRecord{}, false
 	}
+	var bestPath string
+	var best SessionRecord
 	for _, path := range sessionRecordFiles(repoRoot) {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			continue
 		}
 		rec, ok := parseSessionRecord(string(raw))
-		if ok && rec.Session == session {
-			return path, rec, true
+		if !ok || rec.Session != session || rec.Status != sessionRecordStatusPending {
+			continue
+		}
+		if bestPath == "" || sessionRecordOlder(bestPath, best, path, rec) {
+			bestPath, best = path, rec
 		}
 	}
-	return "", SessionRecord{}, false
+	return bestPath, best, bestPath != ""
+}
+
+// sessionRecordOlder 报告记录 a 是否比 b 更旧。
+//
+// 判据与读侧 timelineItemLess 对齐，免得「最新」在写侧和投影序里各算各的：
+// created 都能解析就比时刻，只有一边能解析时无 created 者视为更旧；相同时比文件名
+// （读侧平局键是 rec.ID，这里按 PRD 用文件名——规范的 <id>.md 下两者等价）。
+func sessionRecordOlder(pathA string, a SessionRecord, pathB string, b SessionRecord) bool {
+	ta, okA := parseSessionRecordTime(a.Created)
+	tb, okB := parseSessionRecordTime(b.Created)
+	switch {
+	case okA && okB:
+		if !ta.Equal(tb) {
+			return ta.Before(tb)
+		}
+	case okA != okB:
+		return !okA
+	}
+	return filepath.Base(pathA) < filepath.Base(pathB)
 }
 
 // sessionRecordIdentity 返回记录的 `session` 标识（宿主会话标识）。
