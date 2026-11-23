@@ -37,7 +37,7 @@
 - [ ] 第三批：`quality-guidelines.md` 与 `npm-distribution.md` 之间的 4 处重复删除（review
       `del_mwsorytg_j672` 已列明行号）。
 - [ ] 第四批：14 份「纯搬运」拆分文件按内容边界并回主文件。
-- [ ] 第五批：`DefaultContextInjectionMaxFileBytes` 下调（16 KB 或 24 KB，待定）。
+- [x] 第五批：`DefaultContextInjectionMaxFileBytes` 32768 → 24576（已裁：24 KB）。
 
 ## Out of Scope
 
@@ -46,5 +46,6 @@
 
 ## Open Questions
 
-- 预算钉 16 KB 还是 24 KB？16 KB 要求 21 份文件全部重写（约再砍 250 KB），24 KB 只需压 11 份
-  （约再砍 60 KB）。前者是更硬的约束，后者更快见效。
+- ~~预算钉 16 KB 还是 24 KB？~~ **已裁 24 KB（2026-11-23）**：16 KB 要求 21 份文件全部重写，
+  而 11 份超 24 KB 里能被判为「源码能答的事实」的部分清掉后，剩下的多是判断（green 判定、
+  豁免判据、写入纪律）——再压只能删判断。四个超限主题按主题边界拆成独立文件解掉。

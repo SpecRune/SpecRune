@@ -185,7 +185,7 @@ func TestSpecCheckGateNamesMatchRunnerRegex(t *testing.T) {
 }
 
 // TestSpecCheckGateSpecFilesFitMaxFileBytes 检查 .specrune/spec/**/*.md 每个文件
-// 不超过 DefaultContextInjectionMaxFileBytes（32768）。不引入新的魔数上限——
+// 不超过 DefaultContextInjectionMaxFileBytes（24576）。不引入新的魔数上限——
 // 判据与运行时注入预算同源（config.go:18）。
 //
 // 失败信息含路径、实际字节、触顶字节、触顶行号、注入后果。
@@ -274,7 +274,7 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
 
 // TestSpecCheckGateActiveManifestsFitBudget 检查活跃任务（.specrune/tasks/*/）的
 // implement.jsonl / check.jsonl 每个条目指向的文件不超过
-// DefaultContextInjectionMaxFileBytes（32768）。
+// DefaultContextInjectionMaxFileBytes（24576）。
 //
 // 「活跃」用 IsActiveTask 判定：completed / done / canceled 的任务在等归档，
 // 不会再被派发，清单不再参与注入——不跳过会让「任务忘了归档」把 CI 长期打红，

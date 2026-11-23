@@ -94,7 +94,7 @@ max_journal_lines: 2000
 # can override it without touching this file: context compile --budget N.
 #
 # context_injection:
-#   max_file_bytes: 32768       # per jsonl-referenced file
+#   max_file_bytes: 24576       # per jsonl-referenced file
 #   max_artifact_bytes: 65536   # per task artifact (prd / design / implement)
 #   max_total_bytes: 131072     # whole block; --budget N overrides per call
 
