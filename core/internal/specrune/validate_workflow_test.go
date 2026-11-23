@@ -10,7 +10,7 @@ import (
 
 // req:task-workflow#validate-workflow-invariant 的守护：ValidateWorkflow 自己。
 //
-// 为什么需要这份文件：req:consistency#breadcrumb-routing/req:consistency#workflow-surface-consistency 的断言查的是**模板正文**，从头到尾没调用过
+// 为什么需要这份文件：req:consistency#breadcrumb-routing/req:workflow-surface-consistency#contract 的断言查的是**模板正文**，从头到尾没调用过
 // 校验函数——「校验器自己没被校验过」（req:task-workflow#validate-workflow-background F3）。而 req:task-workflow#validate-workflow-invariant 要落地的恰恰是一条
 // 关于「必做步能不能被逐轮通道驱动到」的不变量，它只在 ValidateWorkflow 里，
 // 于是它的测试也只该在这里。
@@ -473,7 +473,7 @@ func assertBlockRefs(t *testing.T, content, block string, want []string) {
 // 旧实现认不出并列的第二项，**两份模板一起变红**——但只在有人动了 base 块之后
 // 才会暴露，那时已经晚了一轮。
 //
-// 这类「当前恰好没事」正是 req:consistency#workflow-surface-consistency D1 的形状：块之间互相矛盾，只是被另一处
+// 这类「当前恰好没事」正是 req:workflow-surface-consistency#contract D1 的形状：块之间互相矛盾，只是被另一处
 // 无意中兜住了。守护引用形态本身，才不依赖那处巧合。
 func TestCitesStepRecognizesEveryCitationForm(t *testing.T) {
 	cases := []struct {

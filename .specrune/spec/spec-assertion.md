@@ -10,7 +10,7 @@
 
 `specs --check` 只验**引用图完整性**（锚点、路径、index 收录），从不断言「规格声称的
 代码事实是否还成立」。规格里大量关于代码的事实（字面量计数、行号、符号位置）当前只
-由散文承载，部分由 Go 测试事后守护——这是 req:consistency#workflow-surface-known-limits
+由散文承载，部分由 Go 测试事后守护——这是 req:workflow-surface-consistency#known-limits
 记的「改了模板就要记得改另一处」在文档层的同构问题。
 
 本节是 `specs --check` 的**第六类**检查：把契约块内的代码事实变成机器判定，判假即

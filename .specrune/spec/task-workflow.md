@@ -35,7 +35,7 @@
 
 **R2 豁免按内容而非编号**
 
-豁免判据是**步骤正文含建任务命令**，不是「编号等于 1.0」。req:consistency#workflow-surface-consistency R2 已经重编过一次
+豁免判据是**步骤正文含建任务命令**，不是「编号等于 1.0」。req:workflow-surface-consistency#contract R2 已经重编过一次
 Phase 3 编号，按编号豁免等于给同一种错误再开一个口子。
 
 豁免只压掉一条告警，判错方向是**漏报**而非误报，可接受。
@@ -71,8 +71,8 @@ Phase 3 编号，按编号豁免等于给同一种错误再开一个口子。
 ### 非目标 {#validate-workflow-non-goals}
 
 - 不改 `BuildBreadcrumb` / `DeriveWorkflowStatus`——req:task-lifecycle#terminal-state-done-merge / req:consistency#breadcrumb-routing 已钉住。
-- 不改 `PhaseIndex()` 输出结构——req:consistency#workflow-surface-consistency 判据 4 已定。
-- 不重编号任何模板——req:consistency#workflow-surface-consistency R2 已定「两模板步骤数不同是设计使然」。
+- 不改 `PhaseIndex()` 输出结构——req:workflow-surface-consistency#contract 判据 4 已定。
+- 不重编号任何模板——req:workflow-surface-consistency#contract R2 已定「两模板步骤数不同是设计使然」。
 - 不给校验器加新的 CLI 选项或输出格式——本节只补检查项与测试。
 
 ### 守护机制 {#validate-workflow-guard}

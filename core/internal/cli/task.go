@@ -434,7 +434,7 @@ func (a *App) taskStart(args []string) error {
 // printReviveHint 打 req:task-workflow#task-start-revives-canceled R3 的捡回提示：Phase 内的进度没有任何字段可记
 // （仓库里不存在 resume / lastStep 一类键），所以得让人自己补一句。
 //
-// **不自动推断进度**：自动猜测必然不准，且不准时不报错——正是 req:consistency#workflow-surface-consistency 修掉的 D3 那类
+// **不自动推断进度**：自动猜测必然不准，且不准时不报错——正是 req:workflow-surface-consistency#contract 修掉的 D3 那类
 // 缺陷。少了这句提示，捡回就是「能走，但静默从 Phase 起点重走」。
 //
 // 两条输出路径都要经过它：正常路径与降级路径都真的翻了状态、真的写了留痕，
