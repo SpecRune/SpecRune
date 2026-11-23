@@ -31,7 +31,6 @@ Override with the `SPECRUNE_DEVELOPER` environment variable. Tasks record both a
 
 ```
 .specrune/spec/<package>/<layer>/index.md    spec entry point for one layer
-.specrune/spec/guides/index.md               cross-cutting thinking guides
 ```
 
 Spec files are plain markdown with no frontmatter. A file named `index.md` is an
