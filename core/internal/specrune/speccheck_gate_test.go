@@ -209,8 +209,8 @@ func injectedBodyBytes(t *testing.T, path string) (body, total int64) {
 //
 // 两侧断言：
 //   - 绿侧：真实规格树的文件全部在限内
-//   - 红侧（TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture）：故意超限文件被检测到
-//   - 附录侧（..._AppendixExcluded）：附录超限但正文在限内时为绿
+//   - 红侧（TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture）：故意超限文件被检测到，
+//     含附录超限但正文在限内→绿的子用例
 func TestSpecCheckGateSpecFilesFitMaxFileBytes(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
 	specRoot := SpecDir(root, "")

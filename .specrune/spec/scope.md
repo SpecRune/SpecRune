@@ -242,7 +242,7 @@ uninstall 安全边界，把上述范围差异一次抹平，代价（一条错�
 ### 不做 {#manifest-diff-not-done}
 
 - **不改 `update` 的三向合并语义**：五个既有桶的分类与消费方式一字未改，差集是独立的新桶；
-- **不自动清理**差集条目（见 46.4）；
+- **不自动清理**差集条目（req:scope#manifest-diff-report-only）；
 - **不批量处理差集里的其它条目**——守护测试会把它们逐条列出来，但**逐条定性是独立决策**；
 - 不改 `.specrune/workflow/agents/`（那批已在 v0.1.2 移除并有规格交代，见 req:scope#what-is-in-scope 墓碑）。
 

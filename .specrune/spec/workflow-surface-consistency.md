@@ -71,7 +71,7 @@ req:backend/workflow-templates#workflow-block-counts。
 - `:93` 的 anti-rationalization 死链：改指真实存在的 `## Phase Index`。
   它是整张 skill 路由表的**页脚**，一处死链污染 5/5 skill 的可信度。
 - `:34` 声称 `--mode phase` 给「step list」，而 PhaseIndex 输出段内 `####` 数为 0：
-  改掉措辞（见判据 4）。
+  改掉措辞——失实的一侧是文档，不是实现。
 
 **R5 补 `done` / `canceled` 路由分支**
 
@@ -114,7 +114,7 @@ req:consistency#breadcrumb-routing 标准），它能在测试阶段暴露不一
 
 ## 非目标 {#non-goals}
 
-- 不改 `PhaseIndex()` 的输出结构（判据 4）。
+- 不改 `PhaseIndex()` 的输出结构——失实的一侧是文档，不是实现。
 - 不改 `BuildBreadcrumb` / `DeriveWorkflowStatus`——req:task-lifecycle#terminal-state-done-merge 已钉住可达性。
 - 不动 `{task}` 占位符——req:injection-runtime#shell-ticket-incidental-findings 已有案底，按其原计划单独走。
 - 不把两份模板的块内容抽成共享数据源（req:workflow-surface-consistency#known-limits 已说明是独立重构）。

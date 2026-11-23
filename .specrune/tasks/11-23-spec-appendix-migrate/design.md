@@ -116,13 +116,41 @@ R4  说不清                                              → 留正文
 
 改造后按同一命令复测，逐文件增量落本表。
 
+## 备选方案
+
+**A. 把字段表、投影表、命令清单也搬出去（覆盖 15.3%→18%）**
+否决。这些表是别人照着写代码的依据（`task.json` 键集决定怎么写盘、`method` 表决定怎么发帧），
+搬进附录就等于「仍被引用、但不再注入」——正是 `11-23-spec-appendix-inject` design 里点名的
+「合法且静默失效」通道。多出来的 3% 换不来这个风险。
+
+**B. 只搬本任务清单涉及的 5 份**
+否决。清单里 5 份只有 `injection-chain.md`、`sessions-memory.md`、`backend/injection-chain-impl.md`
+有可搬节，合计只减约 1.7%；而 7 份贴顶文件（余 5–18 B）才是「整文件模型已到顶」的真实痛点。
+按清单走会拿到一个「验收通过但问题没解」的结果。
+
+**C. 不做搬运，只把实测结论记进 spec（写清「再搬会切错契约」）**
+否决。它诚实但不解决余量问题：`injection-chain.md` 上次为加一行删掉了一句退役叙述，
+下次加一行还得再删。搬走附录能一次性把余量从个位数变成四位数。
+
+**D. 自写脚本搬 vs 手工搬**
+采用脚本 + 逐节人工判定。纯手工搬 20 节容易漏锚点、漏层级平移；纯脚本判定则会误搬
+`帧协议`、`降级矩阵` 这类真判据（实测 R2b/R2c 在启发式上大面积误判）。分工是：
+机器做搬运与校验，人做判定。
+
+**E. 先改闸门再搬 vs 搬完发现闸门红再改**
+实际是先搬后改（批次 1 全绿后才发现两处红）。事后看应该先改：闸门用总字节判定与注入实现
+不同源，这个不一致本身就是缺陷，早发现能省一轮返工。
+
 ## 判定记录
 
 判定在批次 2 之后一次收口。口径是「能否说清这一节不是判据」——说不清就留（R4）。
 
-### 已搬（10 份，20 节）
+### 已搬（10 份，17 节 + 1 段）
 
-批次 1（贴顶 7 份，换余量）与批次 2（3 份，收注入面）的明细见上两节表格。
+批次 1（贴顶 7 份，换余量）与批次 2（3 份，收注入面）的明细见上两节表格。初搬 20 节；
+评审核对后回搬 3 整节（`storage-guidelines.md` 的 `#platform-detection`、
+`injection-chain-impl.md` 的 `### Research 导航与记录`、`injection-chain.md` 的 `### 性能账本`），
+`storage-guidelines.md` 的 `#mixed-ownership-target` 只留教训段在正文、史实段留附录。
 
 ### 已判定不搬（43 份）
 
@@ -134,13 +162,13 @@ R4  说不清                                              → 留正文
 `consistency.md`（19,415）、`engineering.md`（7 节 14,580）、`mem-search-scoring.md`（3,126）、
 `naming-review.md`（2,359）、`runtime-artifact-example.md`（5,078）、`spec-assertion.md`（10,236）、
 `spec-health.md`（2,608）、`subagents.md`（15,546）、`task-decomposition.md`（10,645）、
-`task-set-status-pathway.md`（8,128）、`task-workflow.md`（21,667）、`write-time-conflict.md`（4,761）、
-`backend/sqlite-reader.md`（2,597）。
+`task-set-status-pathway.md`（8,128）、`task-workflow.md`（21,667）、`write-time-conflict.md`（4,761）。
 
 **B. 零入边节全是权威表 / 必测项 / 规则句（R2b、R2c）**
 
 | 文件 | 最大的零入边节 | 为什么留 |
 |---|---|---|
+| `backend/sqlite-reader.md` | `校验与错误矩阵` 344 | 错误分类 / 退出码 / 处置规则句，逐行是判据（评审核对时发现其入边为 0，归 B 组） |
 | `backend/cli-command-surface.md` | `结构性测试锁` 3,304 | 测试名即判据，「哪个测试锁哪条」是改代码时的路标 |
 | `backend/agent-plugin-contract.md` | `命令面` 5,297 | 命令与字段表，协议兼容的判据面 |
 | `backend/directory-structure.md` | `技能落点与受管边界` 3,071 | 受管面边界，不在别处重复 |
@@ -217,32 +245,39 @@ R4  说不清                                              → 留正文
 
 | 文件 | 改造前 | 改造后 | 增减 | 余量（24,576 − 正文） |
 |---|---|---|---|---|
-| `task-lifecycle.md` | 24,257 | 19,619 | −4,638 | 4,957 |
-| `backend/injection-chain-impl.md` | 24,417 | 20,933 | −3,484 | 3,643 |
-| `backend/storage-guidelines.md` | 24,570 | 22,780 | −1,790 | 1,796 |
-| `sessions-memory.md` | 24,567 | 22,778 | −1,789 | 1,798 |
-| `task-validate-contract.md` | 6,351 | 4,955 | −1,396 | 19,621 |
-| `injection-chain.md` | 24,571 | 23,349 | −1,222 | 1,227 |
-| `upgrade-contract.md` | 8,537 | 7,433 | −1,104 | 17,143 |
-| `scope.md` | 24,435 | 23,426 | −1,009 | 1,150 |
-| `workflow-surface-consistency.md` | 11,537 | 10,595 | −942 | 13,981 |
-| `injection-runtime.md` | 24,559 | 24,015 | −544 | 561 |
-| **53 份合计** | **708,348** | **690,430** | **−17,918（−2.5%）** | — |
+| `task-lifecycle.md` | 24,257 | 19,620 | −4,637 | 4,956 |
+| `backend/injection-chain-impl.md` | 24,417 | 23,199 | −1,218 | 1,377 |
+| `backend/storage-guidelines.md` | 24,570 | 24,025 | −545 | 551 |
+| `sessions-memory.md` | 24,567 | 22,779 | −1,788 | 1,797 |
+| `task-validate-contract.md` | 6,351 | 4,942 | −1,409 | 19,634 |
+| `injection-chain.md` | 24,571 | 23,979 | −592 | 597 |
+| `upgrade-contract.md` | 8,537 | 7,434 | −1,103 | 17,142 |
+| `scope.md` | 24,435 | 23,427 | −1,008 | 1,149 |
+| `workflow-surface-consistency.md` | 11,537 | 10,655 | −882 | 13,921 |
+| `injection-runtime.md` | 24,559 | 24,057 | −502 | 519 |
+| **53 份合计** | **708,348** | **694,664** | **−13,684（−1.9%）** | — |
 
-贴顶 7 份的正文余量：4,957 / 3,643 / 1,796 / 1,798 / 1,227 / 1,150 / 561——**全部 ≥500 B**，满足 prd 的 AC4。
+改造后口径含评审处置的回搬：`#platform-detection`、`### Research 导航与记录`、
+`### 性能账本` 三整节与 `#mixed-ownership-target` 的教训段留在正文（见判定记录的评审核对注记）。
+贴顶 7 份的正文余量：4,956 / 1,377 / 551 / 1,797 / 597 / 1,149 / 519——**全部 ≥500 B**，满足 prd 的 AC4。
 
-`context compile` 同任务同清单对比（旧 spec 用 `git stash` 暂存后跑，新 spec 跑同一命令）：
+`context compile` 块体积不能当注入面指标，本任务不拿它对账：
 
-| 角色 | 改造前 | 改造后 | 增减 |
+| 快照 | 角色 | 块字节 | 构成 |
 |---|---|---|---|
-| `--role implement` | 59,674 B | 58,572 B | −1,102 B |
-| `--role check` | 33,678 B | 33,678 B | 0 |
+| `20261123T070313Z-e29fe8`（改造前） | implement | 59,674 | 3 份 spec 48,093 + 本任务 prd/design 11,574 |
+| `20261123T075814Z-b31902`（回搬后） | implement | 71,133 | 3 份 spec 48,199 + 本任务 prd/design 22,926 |
 
-增幅小于正文降幅是预期的：本任务清单只有 5 份文件有附录被切（`injection-chain.md` /
-`sessions-memory.md` / `backend/injection-chain-impl.md` 等），其余 48 份的正文不减；
-`check` 清单的 5 份恰好一份都没搬。**要更大降幅只能砍契约，那不在本任务口径内。**
+本任务清单里的 spec 侧只有 `injection-chain.md` / `spec-assertion.md` / `index.md` 三份，其中只有
+`injection-chain.md` 搬过附录，搬走又回搬后正文反而比改造前多 106 B（标题行 + 附录引言 + 指针）；
+块从 59,674 涨到 71,133 B 几乎全来自本任务 prd/design 自身的增长（11,574 → 22,926 B）。
+清单里其余 47 份有附录的文件根本不进这个块——**块的涨跌与本任务是否成功无关**，
+所以 prd 的 AC 只认 `### 体积对账` 的逐文件正文口径，块体积仅作旁证记录于此。
 
-### 验证
+另记一笔：`injection-chain.md` 的清单条目是正文 23,979 B + 附录指针行，快照 `entries[].bytes` 记 24,719 B，
+是改造前整文件字节 24,613 B 的量级——**条目字节仍是整文件口径**，与实际注入的正文不符。
+这是机制子任务（`11-23-spec-appendix-inject`，已归档）账本的已知缺口，记入父任务的收尾待办，
+不在本任务修（本任务只改 spec 正文，不改 Go 代码）。### 验证
 
 - `specs --check`：53 文件 / 692.8 KB / 10,430 行，零悬空引用、零孤儿（`--check` 读磁盘原文，附录照查）。
 - `go test ./...`（工作树构建的二进制同会话内）：cli / ipc / jscompat / mem / specrune / ui 全绿。

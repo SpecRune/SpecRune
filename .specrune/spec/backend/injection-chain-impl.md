@@ -90,6 +90,28 @@
 | 否则且 `taskDir != ""` | 先 `readManifest`（读 `<taskDir>/<agent>.jsonl`），后 `artifactCandidates`（prd → design → implement） |
 | `taskDir == ""` | 只留一条 Warning 进 `res.Warnings`（`:340`） |
 
+### Research 导航与记录
+
+**范围**：research 的启动规范交付；不适用于 implement/check 的正文物化。
+
+- 导航递归覆盖规范根及深层目录，不继承 manifest 目录的 20 文件上限。每组 index.md 提前，其余路径稳定排序；无入口文件时仍可枚举。
+- 标题只提供定位主题，不代替条款正文；读取采用现有 repoReal/workflowReal 包含检查，保留合法外置 workflow，越界链接不得泄漏正文或标题。
+- `SnapshotEntry.Kind` 的可选 JSON 键为 `kind`；`navigation` 表示入口，缺失表示既有正文。`DispatchEntry` 同字段透传，Bytes 为实际导航行字节数，不是源文件正文体积。
+- `DroppedEntry` / `DispatchDrop` 也携带可选 kind，导航遗漏与原正文裁剪在读取和展示时保持可区分；旧条目省略字段的语义不变。
+- 正常未预加载正文不进入 Dropped。只有导航本身未交付时记录原因，预算遗漏/真实读取故障用块内摘要及 warning 汇总，不按所有未预加载正文逐条报警。
+- 导航协议与遗漏摘要先预留预算；必需说明放不下时编译失败。结果块始终受 max_total_bytes 约束；后续宿主工具读取不属于该块预算。
+- CLI、Hook、看板展示必须区分导航与正文；快照/底单只能证明启动交付，报告证据卡才列结论所依据的来源，不宣称采集了实际工具读取审计。
+
+| 条件 | 结果 | 检测点 |
+|---|---|---|
+| 普通规范正文很大 | 仍仅交付导航，不因正文大小淘汰 | research 编译回归 |
+| 根/深层/无 index.md | 文件仍可定位，重复编译字节稳定 | research 导航回归 |
+| 导航超过预算 | 记真实遗漏并在块内汇总 | 编译块、Dropped 和 warning |
+| 必需说明无法装入预算 | 编译错误，无成功空块 | CLI/Hook 编译失败处理 |
+| 空/缺失规范树 | 块内明确暂无规范 | research 编译 |
+| 规范根是悬空 symlink | 记 unavailable 及汇总诊断，不误报 absent/empty | 根 Lstat / research 回归 |
+| 旧快照条目缺 kind | 按正文读取与展示，不改写历史 | 快照兼容回归 |
+
 ### 去重：`IsArtifact` 取**并集**
 
 `dedupeCandidates`（`:555`）按规范化 `Rel` 去重、保留首次出现，但 `IsArtifact` 取**并集**。
@@ -309,6 +331,7 @@ ctxStable, _ := specrune.BuildSessionContext(root, key, specrune.SessionBuildOpt
 ctxVol, _ := specrune.BuildSessionContext(root, key, specrune.SessionBuildOptions{}) // 又一次 git
 
 // 对：一次构建，split 分两路渲染（cli/context.go:183）
+//     split 是渲染 stable + volatile 的唯一实现（`sessionModes`），没有第二条路径
 ctx, _ := specrune.BuildSessionContext(root, key, opts)
 res.Stable = specrune.RenderSessionStable(ctx, cfg)
 res.Volatile = specrune.RenderSessionVolatile(ctx, cfg)
@@ -349,6 +372,7 @@ res.Dropped = append(res.Dropped, DroppedEntry{Reason: materializeFailureReason(
 **判据**：新增一个 `reason` 取值前，先问「这是回答『为什么选中』还是『为什么没选中』」。两处答案
 不同，就不该共用一个枚举。
 
+
 ## 附录
 
 > 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
@@ -373,25 +397,3 @@ Go 的 volatile 渲染，也不得进入稳定段（req:upgrade-contract#auto-up
 git，采了也是白采。
 
 ---
-
-### Research 导航与记录
-
-**范围**：research 的启动规范交付；不适用于 implement/check 的正文物化。
-
-- 导航递归覆盖规范根及深层目录，不继承 manifest 目录的 20 文件上限。每组 index.md 提前，其余路径稳定排序；无入口文件时仍可枚举。
-- 标题只提供定位主题，不代替条款正文；读取采用现有 repoReal/workflowReal 包含检查，保留合法外置 workflow，越界链接不得泄漏正文或标题。
-- `SnapshotEntry.Kind` 的可选 JSON 键为 `kind`；`navigation` 表示入口，缺失表示既有正文。`DispatchEntry` 同字段透传，Bytes 为实际导航行字节数，不是源文件正文体积。
-- `DroppedEntry` / `DispatchDrop` 也携带可选 kind，导航遗漏与原正文裁剪在读取和展示时保持可区分；旧条目省略字段的语义不变。
-- 正常未预加载正文不进入 Dropped。只有导航本身未交付时记录原因，预算遗漏/真实读取故障用块内摘要及 warning 汇总，不按所有未预加载正文逐条报警。
-- 导航协议与遗漏摘要先预留预算；必需说明放不下时编译失败。结果块始终受 max_total_bytes 约束；后续宿主工具读取不属于该块预算。
-- CLI、Hook、看板展示必须区分导航与正文；快照/底单只能证明启动交付，报告证据卡才列结论所依据的来源，不宣称采集了实际工具读取审计。
-
-| 条件 | 结果 | 检测点 |
-|---|---|---|
-| 普通规范正文很大 | 仍仅交付导航，不因正文大小淘汰 | research 编译回归 |
-| 根/深层/无 index.md | 文件仍可定位，重复编译字节稳定 | research 导航回归 |
-| 导航超过预算 | 记真实遗漏并在块内汇总 | 编译块、Dropped 和 warning |
-| 必需说明无法装入预算 | 编译错误，无成功空块 | CLI/Hook 编译失败处理 |
-| 空/缺失规范树 | 块内明确暂无规范 | research 编译 |
-| 规范根是悬空 symlink | 记 unavailable 及汇总诊断，不误报 absent/empty | 根 Lstat / research 回归 |
-| 旧快照条目缺 kind | 按正文读取与展示，不改写历史 | 快照兼容回归 |

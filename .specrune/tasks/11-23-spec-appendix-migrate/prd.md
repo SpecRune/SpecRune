@@ -8,9 +8,9 @@
 
 ## Confirmed Facts
 
-- 现状 53 份 Markdown，合计 708,277 字节；最厚 7 份卡在 `max_file_bytes=24576` 边缘
+- 现状 53 份 Markdown，合计 708,348 字节；最厚 7 份卡在 `max_file_bytes=24576` 边缘
   （`backend/storage-guidelines.md` 24570、`sessions-memory.md` 24567、`injection-runtime.md` 24559、
-  `injection-chain.md` 24500、`scope.md` 24435、`backend/injection-chain-impl.md` 24417、
+  `injection-chain.md` 24,571、`scope.md` 24435、`backend/injection-chain-impl.md` 24417、
   `task-lifecycle.md` 24257）——整文件模型已到顶。
 - 全仓目前零个 `## 附录` 标题（`grep -rn "^## *附录\|^## *Appendix"` 无命中），约定从零开始。
 - 注入只发生在 `context compile`；`--check` 读磁盘原文，附录改不改都不影响校验覆盖。
@@ -31,13 +31,13 @@
 
 ## Acceptance Criteria
 
-- [x] 53 份全部判定完毕：10 份已搬完（20 节），43 份在 `design.md` 的 `## 判定记录` 里给出理由
-- [x] 每批 `specs --check` 零错误：53 文件 / 692.8 KB / 10,430 行，零悬空引用、零孤儿
+- [x] 53 份全部判定完毕：10 份已搬完（17 节 + 1 段，另有 3 节评审核对后回搬正文），43 份在 `design.md` 的 `## 判定记录` 里给出理由
+- [x] 每批 `specs --check` 零错误：53 文件 / 693.0 KB / 10,436 行，零悬空引用、零孤儿
 - [x] `go test ./...` 全绿（六包全过）
 - [x] 契约零丢失：`{#...}` 标题集合是改造前的超集，契约句一字未改（`git diff` 只含段落搬家）
-- [x] 7 份贴顶文件搬完正文字节余量：4,957 / 3,643 / 1,796 / 1,798 / 1,227 / 1,150 / 561，全部 ≥500 B
-- [x] 全仓注入面下降：53 份正文 708,348 → 690,430 B（−17,918 B）；同任务同清单 `implement` 角色
-      59,674 → 58,572 B。逐文件增量见 `design.md` 的 `### 体积对账`
+- [x] 7 份贴顶文件搬完正文字节余量：4,956 / 1,377 / 551 / 1,797 / 597 / 1,149 / 519，全部 ≥500 B
+- [x] 全仓注入面下降：53 份正文 708,348 → 694,664 B（−13,684 B）；块体积不作指标（本任务清单只含 1 份被搬文件，
+      块的涨跌主要来自 prd/design 自身，见 design.md `### 体积对账`）
 
 ## Deliverables
 

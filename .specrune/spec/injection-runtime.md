@@ -34,7 +34,7 @@ prd.md 必须包含：
 > 随守护进程一起不存在了：OpenCode 现在经**常驻 `specrune hook-serve` 子进程的 stdio
 > 桥**注入，与 Pi 完全同构（req:architecture#injection-bridge-process-shape）。**但本节的两条判断仍然有效且必须保留**：
 > ① 逐轮注入只能走 `session.context` 的 stable / volatile 二分（契约本体仍有效，
-> 只是载体换了）；② **「不是回归」**的判断（见 23.1 末段）——那是花了 `git log --follow`
+> 只是载体换了）；② **「不是回归」**的判断（来历见 req:injection-runtime#rpc-injection-background）——那是花了 `git log --follow`
 > 才排除掉的一个错误假设，不能随节一起埋掉。
 
 ### 契约 {#rpc-injection-contract}

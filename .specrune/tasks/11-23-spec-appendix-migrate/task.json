@@ -2,8 +2,8 @@
   "id": "spec-appendix-migrate",
   "name": "spec-appendix-migrate",
   "title": "本仓 spec 全量搬进附录",
-  "description": "按「## 附录」约定把 .specrune/spec/ 现有 48 份 / 713KB 依次改造：纯说明、命令清单、字段表、示例搬进文末附录，契约块与验收判据留在正文；按层分批推进，每批以 specs --check 全绿与 compile 注入体积下降为终点；不改任何契约语义。",
-  "status": "planning",
+  "description": "按「## 附录」约定对 .specrune/spec/ 现有 53 份 / 708KB 逐节判定：纯说明、史实、实测记录搬进文末附录，契约块与验收判据留在正文；只搬真有可搬段的文件，逐份理由落 design.md 的判定记录；不改任何契约语义。",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -20,9 +20,8 @@
   "subtasks": [],
   "children": [],
   "parent": "11-23-spec-cut-progressive",
-  "depends_on": [
-    "11-23-spec-appendix-inject"
-  ],
+  "depends_on": [],
+  "decompose_reason": "机械搬运 + 逐份判定是一条流水线：工具、口径、验证三者必须同批定稿；拆开会让第二批重跑同一套 specs --check 与 go test，且判定口径分散在多份文档里更容易漂移",
   "relatedFiles": [],
   "notes": "",
   "meta": {}
