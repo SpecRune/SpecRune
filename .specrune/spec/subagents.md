@@ -198,7 +198,7 @@ CLI 已不再识别 `init --dsh`，也不再提供平台 legacy 检测。
 ## check 子代理的 review 轮次与账本边界 {#check-review-round-boundary}
 
 check 子代理只做**一轮** fresh 复审，循环由主会话驱动；账本格式、状态机、green 条件与
-3 轮预算见 req:task-workflow#phase2-review-loop。
+3 轮预算见 req:phase2-review#phase2-review-contract。
 
 - 先逐条验证 `open` / `fixed` 旧 finding，再找新问题；同一问题沿用原 id，旧 finding
   由 fresh check 关闭。

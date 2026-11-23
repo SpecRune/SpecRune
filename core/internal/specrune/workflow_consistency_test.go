@@ -212,7 +212,7 @@ func containsFold(body, needle string) bool {
 	return strings.Contains(normWS(strings.ToLower(body)), normWS(strings.ToLower(needle)))
 }
 
-// TestPhase2ReviewLoopContract 守护 review 闭环的文案契约（req:task-workflow#phase2-review-loop）。
+// TestPhase2ReviewLoopContract 守护 review 闭环的文案契约（req:phase2-review#phase2-review-contract）。
 //
 // 这个闭环只靠模板与技能文案落地：任一模板丢掉账本、fresh、green 或 3 轮上限，
 // 模型就会退回「check 一次就 task finish」的旧行为，而代码里没有任何硬闸门会报错。
