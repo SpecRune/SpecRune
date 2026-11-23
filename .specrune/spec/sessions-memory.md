@@ -76,97 +76,73 @@ Workspace / Tasks / Spec / Archive 四行齐备，Archive 行逐字符等于契�
 
 ### 字段取舍与体积 {#journal-read-fields}
 
-实测注入段 **462 字节**（验收线 300–500）。初版实测 **822 字节**，三处修正，每处先
-站得住、顺带省字节：
+实测注入段 **462 字节**（验收线 300–500），初版 822——三处修正，每处先站得住、顺带省字节：
 
 | 修正 | 省 | 依据 |
 |---|---|---|
-| `task=` 只在与标题不同时输出 | ~216 B | 写入侧把 `SessionRecord.Task` 填成标题的副本（`core/internal/specrune/session.go` 的 `AddSession`），同一字符串打两遍是纯浪费；本仓标题全中文，一个字 3 字节 |
-| `next:` 只挂最新一条 | ~90 B | 更早的 Next Steps 是历史事实而非待办，显示它会诱导模型执行已过期动作 |
-| 提示语合并为一行、不复述选项 | ~78 B | 注入职责是指路；选项形式在 `session log --help` |
+| `task=` 只在与标题不同时输出 | ~216 B | 写入侧把任务填成标题副本（`core/internal/specrune/session.go` 的 `AddSession`）；本仓标题全中文，一个字 3 字节 |
+| `next:` 只挂最新一条 | ~90 B | 更早的 Next Steps 是历史事实而非待办，显示它会诱导模型执行过期动作 |
+| 提示语合并为一行 | ~78 B | 注入职责是指路，选项形式在 `session log --help` |
 
-两条实测教训（均已落进代码注释）：
+两条实测教训：
 
-1. **去重一度完全失效**：拿**截断后**的两个串比较，而标题与任务的 rune 上限不同
-   （28 / 24），截断后长度必然不等。判据必须是**原文**相等，截断只用于显示。
-   症状是字节数从 775 怎么都降不下来。
-2. **`**Task**` 并非恒等于标题**：「按构造相同」只对**当前写入侧**成立。实测
-   Session 34 的标题是「删除 console API（fork 改 Rust 直…」，其 Task 是「删除
-   console API（52mzd fork 改 Rust 直读磁盘…」。写成「刻意如此」而拿不出覆盖历史
-   条目的依据，是把待核实的事实当成已确认（quality-guidelines 明令：指不出依据就写
-   「待核实」）。据此，任务归属实际由**标题**承载，`task=` 栏在多数条目上不提供
-   额外信息。
+1. **去重一度完全失效**：拿**截断后**的串比较，而标题与任务的 rune 上限不同（28 / 24），
+   截断后长度必然不等。判据必须是**原文**相等，截断只用于显示。
+2. **`Task` 并非恒等于标题**：「按构造相同」只对**当前写入侧**成立——实测有历史条目的标题
+   与 Task 在 fork 后缀处就不同。指不出覆盖历史条目的依据就写「待核实」，别写成「刻意
+   如此」（req:backend/quality-guidelines 的判据）。据此任务归属实际由**标题**承载，`task=`
+   栏在多数条目上不提供额外信息。
 
-摘要**不注入 `### Summary` 正文**（实测最长的能占一整屏）。`Next Steps` 缺失静默
-省略，不告警——36 条历史里 25 条没有，回填成本高于收益。
+摘要**不注入正文**（最长的能占一整屏）；`Next Steps` 缺失静默省略不告警——36 条历史里 25
+条没有，回填成本高于收益。
 
 ### 与 `mem` 的分工 {#journal-read-vs-mem}
 
-写侧同步补 `--next-step`（`finish-work.md` 第 4 步此前只传 title/commit/summary，
-该 flag 存在却从不传；实测填充率仅 11/36 是**写侧缺口**不是数据缺失）。跨会话回忆
-形成分工，顺序不可颠倒：
+写侧同步补 `--next-step`（`finish-work.md` 第 4 步此前只传 title/commit/summary，flag 存在
+却从不传；填充率 11/36 是**写侧缺口**，不是数据缺失）。跨会话回忆的分工顺序不可颠倒：
 
 - **`session log`**（已蒸馏 / 进版本库 / 跨机器跨宿主）：做过什么、属于哪个任务、
   结果如何、接到哪。
 - **`specrune mem`**（原始对话 / 单机 / 宿主私有 / 可被清理）：当初**为什么**那么定。
 
-顺序错了两边都拿不到最优答案：journal 摘要有损，mem 跨库搜索常捞出无关会话。
-路由原落在 `specrune-session-insight` 技能的分流表；10-24 该技能并入
-`specrune-update-spec` 的第 3 步（单一出处，`brainstorm` 第 2 步与 `break-loop`
-第 2 节的一行指回随之改指向）。
+顺序错了两边都拿不到最优答案：记录摘要有损，mem 跨库搜索常捞出无关会话。路由只有一处
+（`specrune-update-spec` 的第 3 步），其它步骤只留一行指回。
 
 ### 磁盘格式未变 {#journal-read-disk-format}
 
-`### Next Steps` 段落的渲染代码早已存在（`renderBulletSection`），本节只是让命令
-文档开始传值，落盘形态不变；`index.md` 的摘要表（`| # | Date | Title | Commits |
-Branch |`，丢 `Task` / `Status` 两列）**不改**——改它是磁盘格式变更（fork 直读），
-且对注入零帮助（摘要从 journal 解析，不读 index）。故**不动 `disk-format.md`**。
-
-模板改动 ×5 与安装副本 ×7 同批（内容一致，字节差为 Windows CRLF）。
-`.template-hashes.json` **有意不刷新**：改资产时同步手改安装副本会让哈希记录陈旧
-（既有现象——`.specrune/workflow.md` 早就在 update 的「被你改过」列表里），而
-`specrune update --yes` 会连带重写本节不涉及的 `workflow.md`，代价不对等。
+`Next Steps` 的渲染代码早已存在，本节只让命令开始传值，落盘形态不变；`index.md` 的摘要表
+**不改**——改它是磁盘格式变更（fork 直读），且对注入零帮助（摘要从记录正文解析）。模板哈希
+**有意不刷新**：同批手改安装副本会让哈希记录陈旧，而 `update --yes` 会连带重写本节不涉及的
+文档，代价不对等。
 
 ### 守护机制 {#journal-read-guard}
 
-- **接线必须有测试**：解析层与渲染层各自为政时，**中间那行 `ctx.Timeline = …` 没人
-  测**——变异验证（注释掉该行）曾使 `./internal/specrune/` 与 `./internal/cli/` 全套
-  仍绿，而真实注入里会静悄悄地少掉整段。`TestBuildSessionContextCarriesTimeline` 从
-  磁盘出发走真实入口钉死它，并断言 stable 有、default 无。
-- **轮转顺序变异验证**：`journalFiles()` 改回字典序 → `TestTimelineNumericOrder…`
-  与 `TestSessionLogNumericOrderAcrossRotation` 双双变红。实测字典序输出为
-  `… #2 #12 #11 #10 #1`——条数齐全、每条字段完整，**看起来完全正常而顺序全错**。
-- **skill frontmatter 必须宿主可解析**：`description` 是 YAML plain scalar，出现
-  `: `（冒号加空格）会让宿主解析失败并**静默不注册该技能**（2026-10-02 实测：
-  当时的 `specrune-session-insight` 直接从宿主技能列表消失，而全套测试全绿——原
-  `TestAssetsAreNonEmpty` 只查文件非空）。`TestSkillFrontmatterIsHostLoadable` 钉住
-  该约束并校验 `name` 与目录名一致（宿主以 name 注册，不一致会加载成另一个 ID）。
-- **退出码契约**：无 journal = 0 + 提示（查询无结果不是失败）；`--session` 未命中 = 1
-  （履行不了请求，非用法错误）；`-n 0` / `--session x` / `--grep`+`--session` = 2
-  （`usagef`）。三条均有断言。
+- **接线必须有测试**：解析层与渲染层各自为政时，中间那行赋值没人测——变异验证（注释掉它）
+  曾让两个包全套仍绿，而真实注入里静悄悄地少掉整段。所以要从磁盘出发走真实入口断言，
+  并分别断言 stable 有、default 无。
+- **顺序要按数值不按字典序**：改回字典序时两条测试双双变红，而字典序输出是
+  `… #2 #12 #11 #10 #1`——条数齐全、字段完整，**看起来完全正常而顺序全错**。
+- **skill frontmatter 必须宿主可解析**：`description` 是 YAML plain scalar，出现 `: `
+  （冒号加空格）会让宿主解析失败并**静默不注册该技能**（2026-10-02 实测：当时某个技能直接
+  从宿主列表消失，而全套测试全绿）。断言同时校验 `name` 与目录名一致——宿主以 name 注册，
+  不一致会加载成另一个 ID。
+- **退出码**：查无结果 = 0 + 提示（不是失败）；`--session` 未命中 = 1（履行不了请求，非用法
+  错误）；参数组合非法 = 2。
 - **`--json` 空值形状统一**：零命中时列表与检索两个分支都归一成 `[]` 而非 `null`。
 
 ### 写侧已废弃 {#journal-write-side-retired}
 
-**写侧**已废弃：`workspace/<dev>/journal-N.md` 不再追加、`<dev>/index.md` 不再生成、
-journal 轮转与跨分支取号一并删除。会话收尾改写全局逐会话记录
-`.specrune/sessions/<id>.md`（req:sessions-memory#session-record-authoritative）。
-既有 `journal-*.md` 由 req:sessions-memory#journal-to-session-conversion 一次性迁移为记录，
-运行期读侧收敛为单代、只认记录；本节的**读侧**（`session log` / 注入段）接口与输出形状继续有效
-（req:sessions-memory#read-side-single-generation）。
+**写侧**已废弃：`journal-N.md` 不再追加、`<dev>/index.md` 不再生成、轮转与跨分支取号一并删除。
+会话收尾改写全局逐会话记录（req:sessions-memory#session-record-authoritative）；既有 journal 由一次性转换
+迁走，读侧收敛为单代、只认记录（req:sessions-memory#read-side-single-generation）。本节的**读侧**接口与输出
+形状继续有效。
 
 ### JOURNAL FILE 注入段已删 {#journal-injection-removed}
 
-req:sessions-memory#journal-read-background 记的 `appendJournalSection`（输出 `## JOURNAL FILE` + `Active file` +
-`Line count`）已随 req:sessions-memory#session-record-authoritative 的存储改造删除：journal 不再追加、不再轮转，注入「写到第几
-行」既无意义（`Line count: 1792 / 2000` 是轮转预算，对逐会话记录不适用），也不再有
-读者。删除后 default / stable / volatile 三个渲染面都不再出现该段；
-`## RECENT SESSIONS` 读侧不受影响（数据源仍是逐会话记录 + 旧 journal 双代合并）。
-`ActiveJournalFile` / `CountLines` 随之成为孤儿，一并删除。工程契约见
-`.specrune/spec/backend/injection-chain.md` §3。
-
-> **2026-10-09 更新（req:sessions-memory#read-side-single-generation）：** 上文 `## RECENT SESSIONS` 的「记录 + 旧 journal 双代
-> 合并」数据源已由 req:sessions-memory#read-side-single-generation 取代（读侧收敛为单代，journal 由 req:sessions-memory#journal-to-session-conversion 迁移后不再参与读取）。
+`appendJournalSection`（输出 `## JOURNAL FILE` + `Active file` + `Line count`）已随存储改造删除：
+journal 不再追加、不再轮转，「写到第几行」既无意义（那是轮转预算，对逐会话记录不适用）也没有
+读者，三个渲染面都不再出现该段。随之成为孤儿的 `ActiveJournalFile` / `CountLines` 一并删除。
+判据：**一个注入段的读者消失时，段与它唯一的数据源一起删**，别留「也许以后有用」的空壳。
 
 ---
 
@@ -196,15 +172,12 @@ req:sessions-memory#journal-read-background 记的 `appendJournalSection`（输�
 
 ### 判据与锚点 {#worktree-path-criteria}
 
-| 项 | 判据 / 锚点 |
-|---|---|
-| 是否 linked worktree | `MainWorktreeRoot(repoRoot) != ""`（`specrune/worktree.go`）。它返回主检出根，只作**探测器**；写入的值是 `repoRoot` 本身 |
-| 是否需写 | `str(data["worktree_path"]) == ""`（只填空） |
-| 唯一写入点 | `recordStartState`（`specrune/store.go`），与 `branch` 同一次读写、同一个容错 |
-| 值 | `repoRoot`（`requireRepo`/`FindRepoRoot` 已保证绝对且 Clean），再 `filepath.Clean` 兜底 |
-| 契约字段 | `specrune.CurrentTask.WorktreePath`、`ipc.TaskSummary.WorktreePath`（均 `json:"worktreePath,omitempty"`） |
-| 展示源 | `BuildSessionContext` 读 `t.Raw["worktree_path"]`；`TaskSummaryOf` 在值非空时加 `worktreePath` |
-| 磁盘语义 | `.specrune/spec/backend/disk-format.md` §2 的 `worktree_path` 行（规范先行） |
+- **判定**：`MainWorktreeRoot(repoRoot) != ""`（`core/internal/specrune/worktree.go`）——它只作
+  **探测器**，写入的值始终是 `repoRoot` 本身，且**只填空值**。
+- **唯一写入点**：`recordStartState`（`core/internal/specrune/store.go`），与 `branch` 同一次
+  读写、同一个容错。
+- **展示**：会话上下文读原始 JSON 的 `worktree_path`，`TaskSummaryOf` 在值非空时附上。
+- **磁盘语义**：以 req:backend/disk-format#task-json-keys 的 `worktree_path` 行为准。
 
 ### 明确不做（Out of Scope） {#worktree-path-out-of-scope}
 
@@ -345,42 +318,26 @@ finish-work 仍能写记录，`developer` 字段为空。
 
 ### 定位 {#conversion-positioning}
 
-结构化搬迁（req:engineering#import-structured-migration）之后、幂等补缺之前，`import` 把旧 journal 逐块转成逐会话
-记录（记录格式见 req:sessions-memory#record-contract / `disk-format.md` §1.1）。这是「保留历史 + 硬切新格式」
-（req:sessions-memory#record-init-migration 原「无回填」表述由本节取代）的落地：journal 语料的解析知识只留在这次
-一次性转换里，运行期读路径不再需要它。
+结构化搬迁之后、幂等补缺之前，`import` 把旧 journal 逐块转成逐会话记录（记录格式见
+req:sessions-memory#record-contract 与 req:backend/disk-format#session-record-file）。这是「保留历史 + 硬切新格式」的落地：
+journal 语料的解析知识只留在这次一次性转换里，运行期读路径不再需要它。
 
 ### 契约 {#conversion-contract}
 
-- **来源**：枚举 `.specrune/workspace/*/journal-*.md`（多开发者目录全部遍历）；
-  `developer` 取来源目录名。解析复用读侧的 `journalFiles` / `splitTimelineEntries` /
-  `parseTimelineEntry`，条目定义与迁移前读侧完全一致。
-- **逐字保留**：每个可解析块转成 `<id>.md`，正文是该块的**原文**（含
-  `## Session N:` 标题行与头部字段），不做摘要或改写；`title` / `Task` / `Branch` /
-  `Status` 映射进 frontmatter，`Date` 派生 `created`（无 `Date` 时合成 `1970-01-01`），
-  commits 保留在正文（读侧从 `### Git Commits` 解析，与正文同源）。
-- **保序**：合成的 `created` 严格递增，使迁移后读侧的排序与迁移前逐条一致——
-  跨天按 `Date`，同天按文件号 + 块序（同天条目在 `00:00:00` 基础上按序递增秒）。
-  无 `Date` 的块视为最旧（合成日期 `1970-01-01`），与 legacy 读侧「无日期者排前」一致。
-- **ID**：`YYYYMMDDTHHMMSS-<4hex>`（UTC）；4hex 由 `(developer, fileNum, seq)`
-  确定性派生，写入前查重，碰撞换随机位。
-- **幂等**：记录 frontmatter 记来源键 `legacy_source: <developer>|<fileNum>|<seq>`；
-  已存在该来源键的块跳过。重复转换不新增、不改写。
-- **坏块**：无 `## Session N:` 标题（`Num==0`）或文件内无任何块的，跳过并**逐条**
-  计入 import 报告（来源 + 块序 + 原因）；个别坏块不让整批失败。
-- **源 journal 移除**：转换成功后移除源 `journal-*.md`（原件已在 req:engineering#import-structured-migration 的全量备份
-  中），工作区旧 journal 因此为空，运行期不会读到两份。**含坏块的源文件保留不删**：
-  坏块已逐条报出，若仍删源文件，用户拿不回内容——报告 ≠ 保护。保留按**文件粒度**，
-  同文件内好块照常转换，其余已完整转换的源照常删除；报告另记「因存在坏块，N 个源
-  文件已保留未删除」。
-- **workspace 整树清理**：转换完成后 `import` 删除整个 `.specrune/workspace/`（残留
-  `index.md`、开发者目录、无坏块的 journal 一并清掉；`index` 是 journal 的派生投影，
-  不另迁移）。**`Retained` 非空时不删**：整个 workspace 保留现场，日志报「workspace
-  已保留未删除」。`.specrune/scripts/`（上游 Python 运行时）不经过转换，同样在备份后
-  整树删除。两处都逐条进操作日志（`清理 → <路径>`），不存在时零动作零噪声，`import`
-  也不再补建 workspace。
-- **触发条件**：旧根（`cmdImportLegacy`）与新根（`cmdImportCurrent`，见
-  req:sessions-memory#specrune-repo-conversion）两条路径都执行一次。
+- **来源**：枚举 `.specrune/workspace/*/journal-*.md`（多开发者目录全部遍历），`developer` 取
+  目录名；解析复用读侧的同一个解析器，条目定义与迁移前读侧完全一致。
+- **逐字保留**：每个可解析块转成 `<id>.md`，正文是该块**原文**（含标题行与头部字段），不做
+  摘要或改写；frontmatter 只搬 `title` / `Task` / `Branch` / `Status`，`Date` 派生 `created`
+  （缺 `Date` 时合成最旧日期）。commits 留在正文，读侧从正文解析，与正文同源。
+- **保序**：合成的 `created` 严格递增，迁移后读侧排序与迁移前逐条一致（跨天按 `Date`，同天
+  按文件号 + 块序）；无 `Date` 的块排最前，与 legacy 读侧「无日期者排前」一致。
+- **幂等**：记录 frontmatter 记来源键 `legacy_source: <developer>|<fileNum>|<seq>`，已存在即
+  跳过；重复转换不新增、不改写。
+- **坏块不拖垮整批，也不删源**：无标题或文件内无块的跳过并**逐条**计进 import 报告（来源 +
+  块序 + 原因）。**含坏块的源文件保留不删**——坏块已报出，但报告 ≠ 保护，删了用户拿不回
+  内容；保留按**文件粒度**，同文件内好块照常转换。清理成功后 workspace 整树删除（`index` 是
+  journal 的派生投影，不另迁移），**`Retained` 非空时整棵保留现场**并如实报「已保留未删除」。
+- **触发**：旧根与新根两条 `import` 路径各执行一次。
 
 ### `--dry-run` {#conversion-dry-run}
 
