@@ -151,24 +151,18 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 
 ### 守护机制 {#cancel-guard}
 
-- `internal/specrune/status_predicate_test.go`：`IsTerminalStatus` 排除 `canceled`、
-  `IsUnboundStatus` 覆盖 `canceled`、含 `canceled` 子任务的进度为 `1/2`、写入口白名单
-  放行 `canceled` 且拒 `cancel`/`cancelled`/`CANCELED`。两个谓词的区别只能靠断言
-  钉住——错并进 `IsTerminalStatus` 数字失真，错漏出 `IsUnboundStatus` 继续注入，两边
-  都不报错。
-- `internal/cli/task_canceled_test.go`：`set-status canceled` 一次写全（状态 /
-  `completedAt` 空 / 备注 / 解绑）；归档 `canceled` 保持原状态且 `completedAt` 为空；
-  **回归护栏**归档 `planning`/`in_progress` 仍写 `completed` + 今天；MY TASKS 排除
-  `canceled` 与 `completed` 而 `task list` 仍列出且 `--status canceled` 可筛；`set-meta`
-  六种误用（缺值/空值/空白值/`K=V` 键名/键名含=/纯空白键名）各自 UsageError + 退出码 2 +
-  不碰盘 + 报错含参数形态与 `create --meta` 提示；正常写入与「值含 `=` 合法」；用法错误
-  早于 `requireRepo`（含**缺值**与**含 `=` 的键名**两条路径——只测缺引用会让
-  `requireRepo` 之后的校验漏网）。
-- `internal/cli/task_set_status_test.go`：`assertListsAllStatuses` 改为断言五个值
-  （词表在测试里写死，不复用生产清单——用被守护物断言它自己等于没断言）。
+- 两个谓词（`IsTerminalStatus` 排除 `canceled`、`IsUnboundStatus` 覆盖 `canceled`）的区别只能
+  靠断言钉住——错并进前者数字失真，错漏出后者继续注入，两边都不报错。落在
+  `internal/specrune/status_predicate_test.go`。
+- `set-status canceled` 一次写全（状态 / `completedAt` 空 / 备注 / 解绑）、归档保持原状态、
+  回归护栏让归档 `planning` / `in_progress` 仍写完成日期；并断言 MY TASKS 排除而 `task list`
+  仍列出。落在 `internal/cli/task_canceled_test.go`。
+- `set-meta` 的六种误用（缺值 / 空值 / 空白值 / `K=V` 键名 / 键名含 `=` / 纯空白键名）各要
+  一条用例，且用法错误必须早于 `requireRepo`——**只测「缺值」会让另一条路径漏网**。
+- 状态词表在测试里写死，不复用生产清单：用被守护物断言它自己等于没断言。
 - 归档落点断言走 `specrune.ArchiveDestinationFor`，不在测试里手拼 `archive/<月>/<目录>`。
 
-本节就状态词表原地更新并标注本节（req:injection-chain#task-state-machine-binding / req:task-set-status-pathway#set-status-contract 描述的是当前事实）。
+本节就状态词表原地更新并标注本节
 
 ## 终态语义重构：`done` 并入 `completed` 与解绑解耦 {#terminal-state-done-merge}
 
@@ -313,33 +307,23 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 
 ### 守护机制 {#terminal-guard}
 
-- `internal/specrune/status_predicate_test.go`：`IsTerminalStatus` 含 `done`、不含 `canceled`；
-  `IsUnboundStatus` **仅**含 `canceled`（不再含 `completed` / `done`）；
-  `IsActiveTask` 排除 `completed` / `done` / `canceled`。
-  三个谓词的反差只能靠断言钉住——错并进 `IsTerminalStatus` 数字失真，
-  错漏出 `IsUnboundStatus` 继续注入，错把 `IsUnboundStatus` 当「在手工作」
-  会让已完成任务混进 MY TASKS（req:task-lifecycle#task-cancel-and-setmeta 修过的旧坑），三边都不报错。
-- **端到端注入断言（本节最关键的一条）**：`task finish` 之后，必须断言
-  `DeriveWorkflowStatus` 返回 `completed` **且** `BuildBreadcrumb` 产出
-  `completed` 块的正文。只测 `FinishTask` 的返回值等于重犯本次缺陷——
-  审计结论正是在「函数返回正确但注入仍是 `no_task`」这个缝隙里错的。
-  落在 `internal/specrune/terminal_reachable_test.go`。
-- `completedAt` 不可变回归测试：`finish` 连跑两次、`finish` 后再 `archive`、
-  已带日期的 `completed` 任务直接 `archive`，三者日期均保持首次值。
-- `set-status done` 退出码 2 + 错误文本列出四值且不含 `done`。
-- 老仓库兼容：构造含 `status: "done"` 的 `task.json`，断言 `task list` 展示为
-  `completed`、父任务 `[n/m done]` 计数不倒退、`set-status done` 之外仍可正常读取。
-- `task finish` 对 `canceled` 任务报错（`task_set_status_test.go` 的
-  `TestTaskFinishRefusesCanceled` 断言报错、状态与 `completedAt` 均未被改动）。
-- **写盘失败不静默成功**：`FinishTask` 的写失败分支（`store.go`）已实现，
-  报错文本明说「状态未变更，指针仍在」。**但它没有自动化测试**——
-  造不出跨平台的写失败：`chmod` 在 Windows 上完全不阻止写入（实测 `dir 0555`
-  下的 `os.CreateTemp` 仍成功），而 `WriteTaskJSON` 走 temp+rename，没有可注入
-  的接缝。Unix 上的只读目录注入在 Windows 上会**假绿**（命令成功、断言全过），
-  比没测试更坏。要补这条得先给写入层加接缝，属独立改动，不在本节偷偷做。
-  在此显式记下这个缺口，而不是留给下一个读者以为「已覆盖」。
-- `task_set_status_test.go` 中原有 6 处断言 `status == StatusDone` 的用例，
-  按本节改写为断言 `set-status done` 被拒——它们断言的正是本节要删的行为。
+- 三个谓词的反差（`IsTerminalStatus` 含 `done` 不含 `canceled`、`IsUnboundStatus` **仅**含
+  `canceled`、`IsActiveTask` 排除三态）只能靠断言钉住：错并进第一处数字失真，错漏出第二处继续
+  注入，错把第二处当「在手工作」会让已完成任务混进 MY TASKS（req:task-lifecycle#task-cancel-and-setmeta
+  修过的旧坑）——三边都不报错。
+- **端到端注入断言是本节最关键的一条**：`task finish` 之后必须断言 `DeriveWorkflowStatus` 返回
+  `completed` **且** `BuildBreadcrumb` 产出 `completed` 块的正文。只测 `FinishTask` 的返回值等于
+  重犯本次缺陷——审计结论正是在「函数返回正确但注入仍是 `no_task`」这个缝隙里错的。落在
+  `internal/specrune/terminal_reachable_test.go`。
+- `completedAt` 不可变回归（finish 两次、finish 后 archive、已带日期的 completed 直接 archive，
+  三者保持首次值）；`set-status done` 退出码 2 且错误文本列出四值不含 `done`；老仓库里
+  `status: "done"` 的 `task.json` 读成 `completed`、父任务 `[n/m done]` 计数不倒退。
+- **写盘失败不静默成功**：`FinishTask` 的写失败分支（`core/internal/specrune/store.go`）已实现，
+  报错明说「状态未变更，指针仍在」，但**没有自动化测试**——造不出跨平台的写失败：`chmod` 在
+  Windows 上完全不阻止写入（实测 `dir 0555` 下的 `os.CreateTemp` 仍成功），而 `WriteTaskJSON`
+  走 temp+rename 没有可注入接缝。Unix 上的只读目录注入在 Windows 上会**假绿**（命令成功、
+  断言全过），比没测试更坏。要补得先给写入层加接缝，属独立改动。此缺口显式记下，别让下一个
+  读者以为「已覆盖」。
 
 req:injection-chain#task-state-machine-binding / req:task-set-status-pathway#set-status-contract 描述的是当前事实，
 已就状态词表原地更新并标注本节；req:task-lifecycle#cancel-contract 中 `IsUnboundStatus` 的定义已由本节取代，
