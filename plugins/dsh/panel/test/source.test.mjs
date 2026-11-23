@@ -832,3 +832,21 @@ test("向导可见 init 内嵌版本对齐的失败", () => {
   assert.match(CLIENT, /versionAligned === false/);
   assert.match(CLIENT, /版本对齐未完成/);
 });
+
+test("审查维度（review.md）两端同构：宿主 DOC_FILES 与前端 DOC_ORDER/DOC_LABEL 都含 review", () => {
+  // 10-22 补第六维「审查」：宿主按 DOC_FILES 逐个读，前端标签按 DOC_ORDER
+  // 出现、按 DOC_LABEL 起名。任一处被回退都会让两端详情的审查维度静默消失，
+  // 运行期不报错，只能靠源码级断言钉住。顺序须一致（review 排 research 之后）。
+  const hostFiles = SRC.slice(SRC.indexOf("const DOC_FILES = ["), SRC.indexOf("];", SRC.indexOf("const DOC_FILES = [")));
+  assert.match(hostFiles, /\["review", "review\.md"\]/, "宿主 DOC_FILES 必须含 review.md");
+  assert.ok(hostFiles.indexOf('"research"') < hostFiles.indexOf('"review"'), "review 必须排在 research 之后");
+
+  const order = CLIENT.match(/const DOC_ORDER = \[([^\]]*)\]/);
+  assert.ok(order, "必须存在 DOC_ORDER");
+  assert.match(order[1], /"review"/, "DOC_ORDER 必须含 review");
+  assert.ok(order[1].indexOf('"research"') < order[1].indexOf('"review"'), "review 必须排在 research 之后");
+
+  const label = CLIENT.match(/const DOC_LABEL = \{([^}]*)\}/);
+  assert.ok(label, "必须存在 DOC_LABEL");
+  assert.match(label[1], /review:\s*"审查"/, "DOC_LABEL.review 必须是「审查」");
+});
