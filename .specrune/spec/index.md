@@ -4,8 +4,8 @@
 >
 > - **根目录下的 `.md`**（本文件所在处）是产品行为与范围的**权威**（normative），读者是计划与
 >   实现阶段；
-> - **`<layer>/` 子目录**（如 `backend/`、`guides/`）是**实现约定**与**写作指南**，讲 `core/` 的
->   Go 怎么写、怎么写文档，讲实现时以它们为准。
+> - **`<layer>/` 子目录**（如 `backend/`、`guides/`）是**实现约定**：`backend/` 讲 `core/` 的 Go
+>   怎么写、跑什么、怎么发；`guides/` 只剩两份写作约定（命令清单、技能与包）。讲实现时以它们为准。
 >
 > 这两类曾经分处 `requirements/` 与 `backend/` 两棵并列子树，靠目录名区分谁是权威。合并成单层后
 > 判据改为**目录深度**：根目录 = 散文（行为契约），子目录 = 实现规范（`isRootProse`）。
@@ -72,7 +72,7 @@
 |------|----------|
 | [backend/](./backend/) | `core/` 的 Go 实现约定：命令面、磁盘格式、IPC、存储、内存、平台注册 |
 | [backend/npm-distribution.md](./backend/npm-distribution.md) | npm 包模型、平台映射、启动器、打包/发布契约与自动测试覆盖（req:backend/npm-distribution#package-model req:backend/npm-distribution#launcher-contract req:backend/npm-distribution#stage-contract req:backend/npm-distribution#publish-contract req:backend/npm-distribution#ci-coverage req:backend/npm-distribution#install-awareness） |
-| [guides/](./guides/) | 跨模块的写作约定：命令清单、技能与包的写作禁令（构建/日志/测试纪律在 backend/） |
+| [guides/](./guides/) | 只剩两份写作约定：命令清单、技能与包的写作禁令（构建/日志/测试纪律已并入 backend/） |
 
 ## 何时读
 

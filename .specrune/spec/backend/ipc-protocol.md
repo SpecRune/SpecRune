@@ -114,7 +114,7 @@ Content-Length: <n>\r\n\r\n<payload>
 |---|---|---|
 | `App.Stdin` | 请求 | 帧序列输入，`bufio.NewReader(a.Stdin)` 缓冲 |
 | `App.Stdout` | 响应 | 一问一答，**每帧后原样写出**，不带 banner、不带空行 |
-| `App.Stderr` | **桥不写** | 宿主拿它排自己的错（req:backend/logging-guidelines） |
+| `App.Stderr` | **桥不写** | 宿主拿它排自己的错（req:backend/logging-guidelines#two-output-streams） |
 
 **为什么 stderr 必须空**：桥往 stderr 写任何东西（进度、warning、panic 前缀）都会让宿主的日志
 噪声掩盖真正的降级信号，而 `SPECRUNE_PLUGIN_DEBUG` 才是那条受控通道。**业务错误一律带内返回**
@@ -359,7 +359,9 @@ type (
 ```
 
 **判据**：凡是「桥与 CLI 都要看」的数据形状，都必须是别名。凡是「只属于一侧传输格式」的，才在
-本文件定义独立 struct。
+本文件定义独立 struct。**开关与选项同样算数据形状**：CLI 解析出的一次布尔值经桥转发时，中间层
+另立一份同名参数结构并只赋其中几个字段，用户「开了却无效」，两侧都不报错——复制的是接口，丢的
+是取值。
 
 ---
 
