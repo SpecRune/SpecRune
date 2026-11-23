@@ -72,7 +72,7 @@
 | `specs` | 路径 + 标题 | `--verbose` | 含字节/密度/index refs |
 | `context` | 既有模式字节稳定 | `--mode current` | 只打当前任务 + 状态 |
 
-**4KB 预算**：上述非 `context compile` 命令的文本输出超过 4096 字节时，全文原子写入 `.specrune/.runtime/reports/<command>-<UTC 时间戳>.txt`，stdout 只留摘要与路径；`--json`、`--full`、`--all`、`--verbose` 是显式完整出口，绕过预算。落盘失败退化为直接输出全文并在 stderr 告警；非 SpecRune 目录不创建 `.specrune/`。退出码与输出形态无关（req:cli-contract#house-rule-exit-code）。
+**4KB 预算**：上述非 `context compile` 命令的文本输出超过 4096 字节时，全文原子写入 `.specrune/.runtime/reports/<command>-<UTC 时间戳>.txt`，stdout 只留摘要与路径；`--json`、`--full`、`--all`、`--verbose` 是显式完整出口，绕过预算。落盘失败退化为直接输出全文并在 stderr 告警；非 SpecRune 目录不创建 `.specrune/`。退出码与输出形态无关（req:task-validate-contract#house-rule-exit-code）。
 
 ---
 
@@ -99,7 +99,7 @@
 |---|---|---|
 | `parseFlagSet` 的 `ErrHelp` 与裸 `help` | 0 | 帮助路径 |
 | `task current` 三处（`core/internal/cli/task.go` / `:414` / `:419`） | 1 | 无活跃任务是**正常结果**，渲染成红色错误会让 `if specrune task current >/dev/null` 噪声满屏 |
-| `task validate` 两处（`core/internal/cli/task.go` / `:1093`） | `code` / 1 | 两侧都返回：退出码与输出形态无关（req:cli-contract#task-validate-contract） |
+| `task validate` 两处（`core/internal/cli/task.go` / `:1093`） | `code` / 1 | 两侧都返回：退出码与输出形态无关（req:task-validate-contract#task-validate-contract） |
 | `specs --check` 两处（`core/internal/cli/context.go` / `:404`） | `code` | 两侧都返回 |
 | `doctor` 两处（`core/internal/cli/doctor.go` / `:65`） | `code` | 两侧都返回 |
 
@@ -369,7 +369,7 @@ if err != nil { return err }
 ```
 
 **判据**：用法有误 2 / 环境不对 1，且与输出形态无关
-（req:cli-contract#house-rule-exit-code、req:cli-contract#task-validate-exit-code）。
+（req:task-validate-contract#house-rule-exit-code、req:task-validate-contract#task-validate-contract）。
 
 ---
 

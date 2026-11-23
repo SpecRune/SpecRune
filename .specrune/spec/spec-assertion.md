@@ -108,7 +108,7 @@ has-symbol <仓库根相对路径> <符号名> <期望次数>
 「计数不得下降」的独立闸门——那会在合法删除断言时误报。
 
 文本汇总行是三分类（真错误 / 其中断言判假 / 文档示例），`--json` 与文本模式的退出码
-**必须一致**（req:cli-contract#house-rule-exit-code）。
+**必须一致**（req:task-validate-contract#house-rule-exit-code）。
 
 **「文档示例」数 `IsExampleRef` 的条数，不写「总数减真错误」的减法。** 两者今天给出
 同一个数——`real` 就是 `IsExampleRef` 的补集，减法在算术上恒等。改写是为了让显示值

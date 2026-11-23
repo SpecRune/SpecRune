@@ -12,7 +12,7 @@ import (
 	"specrune/internal/specrune"
 )
 
-// 锁住 `task validate` 的退出码契约（req:cli-contract#task-validate-contract）。
+// 锁住 `task validate` 的退出码契约（req:task-validate-contract#task-validate-contract）。
 //
 // 判据是**同一份 problem 集合下两侧退出码一致**，不是「`--json` 能跑通」：
 // 输出形态是载荷的表现，退出码才是契约。修复前 json 侧对「有 problems」也返回 0，
@@ -59,7 +59,7 @@ func TestTaskValidateExitCodeIndependentOfOutputForm(t *testing.T) {
 				return
 			}
 			// 载荷必须完整：有 problems 时 ok:false 且清单非空。
-			// req:cli-contract#task-validate-contract 要求退出码与载荷同时正确——只修退出码会把清单弄丢，那也是破契约。
+			// req:task-validate-contract#task-validate-contract 要求退出码与载荷同时正确——只修退出码会把清单弄丢，那也是破契约。
 			var parsed struct {
 				OK       bool     `json:"ok"`
 				Problems []string `json:"problems"`
@@ -108,8 +108,8 @@ func TestTaskValidateJSONProblemsReturnSilentExit(t *testing.T) {
 	}
 }
 
-// TestTaskValidateUsageBeatsEnvironmentError 覆盖 req:cli-contract#task-validate-contract 契约表的第三行：
-// 缺任务引用 = 2，且**两种形态都是 2**——house rule（req:cli-contract#house-rule-exit-code）对用法错同样成立，
+// TestTaskValidateUsageBeatsEnvironmentError 覆盖 req:task-validate-contract#task-validate-contract 契约表的第三行：
+// 缺任务引用 = 2，且**两种形态都是 2**——house rule（req:task-validate-contract#house-rule-exit-code）对用法错同样成立，
 // `--json` 不能把「用法错」降级成「有 problems」的 1。
 //
 // 断言点三个，不能只挑一个（error-handling.md）：① `*UsageError`；

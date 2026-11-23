@@ -1557,7 +1557,7 @@ func (a *App) taskValidate(args []string) error {
 	// 显式任务引用不读取当前会话。
 	problems := specrune.ValidateProject(root, ref, "")
 
-	// 退出码与输出形态无关（req:cli-contract#house-rule-exit-code）：有 problems = 1，json 也不例外，否则
+	// 退出码与输出形态无关（req:task-validate-contract#house-rule-exit-code）：有 problems = 1，json 也不例外，否则
 	// 退出码与载荷互相矛盾——看退出码的消费者把不通过读成通过。形状照同族的
 	// specsCheck（context.go），先算 code，json 侧打印完载荷再判。
 	code := 0

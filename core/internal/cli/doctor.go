@@ -42,7 +42,7 @@ func (a *App) cmdDoctor(args []string) error {
 			"项目 .specrune/.version=%s 与当前 CLI=%s 不一致；运行 specrune update 对齐",
 			projectVersion, a.Version))
 	}
-	// 退出码与输出形态无关（req:cli-contract#house-rule-exit-code，与 task validate 同款）：errors>0=1，
+	// 退出码与输出形态无关（req:task-validate-contract#house-rule-exit-code，与 task validate 同款）：errors>0=1，
 	// 仅 warnings=0——无卡旧格式合法（req:codex-host#codex-scope-assets）。
 	code := 0
 	if !res.OK() {

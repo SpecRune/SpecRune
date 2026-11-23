@@ -71,7 +71,7 @@ if err != nil {
 ### 另一条：输出形态不改退出码
 
 **凡有 `--json` 的命令，两侧退出码必须相同。** 完整契约见
-req:cli-contract#house-rule-exit-code 与 req:cli-contract#task-validate-contract；
+req:task-validate-contract#house-rule-exit-code 与 req:task-validate-contract#task-validate-contract；
 `specs --check`（`core/internal/cli/context.go` 的 `App.specsCheck`）与 `task validate`（`core/internal/cli/task.go` 的 `dashIfEmpty`）是范本。
 
 - **载荷与退出码同时正确**：只改退出码会让清单丢失，只改载荷会让闸门失效。
