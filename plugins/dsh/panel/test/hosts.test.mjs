@@ -13,6 +13,12 @@ import { fileURLToPath } from "node:url";
 // 这几类恰好都是 11-08 连踩三次的（TDZ、同步函数里 await、安装器缺失）。
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
+// specruneExe() 读的是测试进程的 process.env，boot 的 env 只传给子进程；
+// 壳（DSH Harness）注入的 SPECRUNE_BIN_APP 和开发机的 SPECRUNE_BIN 会优先于
+// 用例准备在 PATH 里的假 CLI，测试进程内一律不继承这两档。
+delete process.env.SPECRUNE_BIN_APP;
+delete process.env.SPECRUNE_BIN;
+
 // 从面板源码里抠出包名映射，避免测试自己再抄一份而两边漂移。
 const HOST_PKG = Object.fromEntries(
   [...readFileSync(join(PKG_ROOT, "lib", "index.js"), "utf8")
@@ -274,4 +280,33 @@ test("升级只跑 update，不动项目里的宿主目录（端到端）", asyn
   // 真检响应不再附 needsHosts。
   const chk = await get(handler, `/specrune/project/update-check?repo=${encodeURIComponent(repo)}`);
   assert.equal(chk.body.needsHosts, undefined);
+});
+
+test("任务详情 researchFiles 聚合任务根 research.md、旧命名与 research/ 报告（真装配）", async () => {
+  // 真装配：假 specrune CLI 返回临时任务 path，路由从真实文件系统读三类调研文件。
+  const repo = mkdtempSync(join(tmpdir(), "sp-research-repo-"));
+  const taskDir = join(repo, ".specrune", "tasks", "11-22-research-demo");
+  mkdirSync(join(taskDir, "research"), { recursive: true });
+  writeFileSync(join(taskDir, "research.md"), "# root\n");
+  writeFileSync(join(taskDir, "research-legacy.md"), "# legacy\n");
+  writeFileSync(join(taskDir, "research", "topic.md"), "# topic\n");
+  const bin = mkdtempSync(join(tmpdir(), "sp-research-bin-"));
+  writeFileSync(join(bin, "specrune"), `#!/bin/sh\ncat <<'EOF'\n${JSON.stringify({ path: taskDir, title: "调研文件展示" })}\nEOF\n`);
+  chmodSync(join(bin, "specrune"), 0o755);
+  try {
+    // 进程级定位变量已在文件顶部清掉；这里再把子进程环境固定到同一个假 CLI，
+    // 并显式清掉 SPECRUNE_BIN_APP，确保用例内任何 spawn 都不会落到真实 CLI。
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SPECRUNE_BIN: join(bin, "specrune") };
+    delete env.SPECRUNE_BIN_APP;
+    const { handler } = await boot(env);
+    const r = await get(handler, `/specrune/task?repo=${encodeURIComponent(repo)}&ref=11-22-research-demo`);
+    assert.equal(r.code, 200, JSON.stringify(r.body));
+    assert.deepEqual((r.body.researchFiles || []).map((f) => f.name).sort(),
+      ["research-legacy.md", "research.md", "topic.md"]);
+    // docs.research 仍按 DOC_FILES 标记根 research.md，既有契约不变。
+    assert.equal(r.body.files.research, true);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  }
 });

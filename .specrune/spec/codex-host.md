@@ -171,4 +171,5 @@ research 的仓库可见面收敛为任务 `research/` 下的**平铺报告 `.md
 `<slug>.md`）：不建子目录（如 `_refs/`）、不把引用到的源码复制进任务目录，参考一律用
 证据卡 `sources[].path`（`file:line`）+ `revision` 溯源。`research/` 下的子目录或非
 `.md` 条目属车道越界，由 `specrune doctor` 记 `errors`（退出码 1）；`doctor --fix`
-只报不删，`archive/` 仍豁免。
+只报不删，`archive/` 仍豁免。任务根 `research-<slug>.md` 为历史兼容，不是新产物形态
+（面板可读、新任务不用）。

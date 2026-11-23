@@ -36,6 +36,18 @@
 .specrune/.state/                         自有命名空间（快照等，见 req:backend/disk-format#snapshot）
 ```
 
+### 调研文件可显示性 {#research-file-visibility}
+
+调研产物有三种落点，DSH 面板任务详情的读取面如下：
+
+| 落点 | 地位 | 面板读取 |
+|---|---|---|
+| `research/<slug>.md`（平铺，不建子目录） | **唯一标准落点**，新任务只写这里 | 读 |
+| 任务根 research.md | 单报告兼容形态 | 读；与 research/ 目录并存时两者都进清单，不遮蔽 |
+| `research-<slug>.md`（任务根，历史旧命名） | 历史兼容，**不是新产物形态** | 读，供存量展示；`doctor` 对活跃任务给 warning 提示迁移到 `research/<slug>.md` |
+
+任务目录之外的旧版 workspace 目录、`docs/` 等调研文件没有任务归属，面板不读。
+
 **工作区目录与脚本目录是上游遗留，import 后不再存在**：上游根下的
 工作区目录（总 index、按开发者的 index 与 journal-N）与脚本目录（Python 运行时）
 随新旧根改名落到新根下。`import` 在 journal→记录转换完成后把两者

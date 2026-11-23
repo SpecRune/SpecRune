@@ -1,0 +1,3 @@
+{"file":".specrune/spec/backend/disk-format.md","reason":"对照落点契约检查规范文字"}
+{"file":".specrune/spec/backend/dsh-panel-state.md","reason":"对照面板读取面与部署链检查实现"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"测试纪律（真装配优先）"}

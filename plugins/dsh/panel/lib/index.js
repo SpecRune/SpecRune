@@ -269,32 +269,45 @@ const statTimes = (dir) => {
   }
   return { dirAt, dirEnd, files };
 };
-// 调研目录清单（10-19）：research/ 下的 .md 文件，按 mtime 降序（新的在前），
-// 每个 1 MiB 字节生切，与单文件文档同口径。缺目录返回空数组。
-const readResearchFiles = (dir) => {
-  const rd = join(dir, "research");
-  let names;
-  try { names = readdirSync(rd); } catch { return []; }
-  const rows = [];
+// 调研文件清单（10-19；11-22 扩三来源）：聚合任务根 research.md、任务根
+// research-<slug>.md（历史旧命名，面板兼容展示）与 research/ 第一层 .md；
+// 缺 research/ 时根目录文件照读。按 mtime 降序（新的在前）、同名去重（research/
+// 优先），每个 1 MiB 字节生切，与单文件文档同口径。
+// 契约：req:backend/dsh-panel-state#task-research-read
+const ROOT_RESEARCH_RE = /^research(?:-[^/]+)?\.md$/i;
+const readResearchPiece = (abs, name) => {
+  let st;
+  try { st = statSync(abs); } catch { return null; }
+  if (!st.isFile()) return null;
+  let raw;
+  try { raw = readFileSync(abs); } catch { return null; }
+  return {
+    name,
+    at: isoOf(st.mtime),
+    mtime: st.mtimeMs,
+    bytes: raw.length,
+    truncated: raw.length > MAX_DOC_BYTES,
+    content: raw.subarray(0, MAX_DOC_BYTES).toString("utf8"),
+  };
+};
+export const readResearchFiles = (dir) => {
+  // 先收根目录、再收 research/：同名键后写覆盖，保证目录内版本优先。
+  const rows = new Map();
+  let rootNames = [];
+  try { rootNames = readdirSync(dir); } catch { /* 任务目录不可读：仍试 research/ */ }
+  for (const name of rootNames) {
+    if (!ROOT_RESEARCH_RE.test(name)) continue;
+    const row = readResearchPiece(join(dir, name), name);
+    if (row) rows.set(name, row);
+  }
+  let names = [];
+  try { names = readdirSync(join(dir, "research")); } catch { /* research/ 可缺省 */ }
   for (const name of names) {
     if (!/\.md$/i.test(name)) continue;
-    const abs = join(rd, name);
-    let st;
-    try { st = statSync(abs); } catch { continue; }
-    if (!st.isFile()) continue;
-    let raw;
-    try { raw = readFileSync(abs); } catch { continue; }
-    rows.push({
-      name,
-      at: isoOf(st.mtime),
-      mtime: st.mtimeMs,
-      bytes: raw.length,
-      truncated: raw.length > MAX_DOC_BYTES,
-      content: raw.subarray(0, MAX_DOC_BYTES).toString("utf8"),
-    });
+    const row = readResearchPiece(join(dir, "research", name), name);
+    if (row) rows.set(name, row);
   }
-  rows.sort((a, b) => b.mtime - a.mtime);
-  return rows.map(({ mtime, ...rest }) => rest);
+  return [...rows.values()].sort((a, b) => b.mtime - a.mtime).map(({ mtime, ...rest }) => rest);
 };
 const readTaskDocs = (dir) => {
   const files = {};
