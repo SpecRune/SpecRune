@@ -2,20 +2,6 @@
 
 下面的两条契约连在一起读：`upgrade` 命令自身，以及项目安装随升级自动跟随。
 
-## 背景与裁决 {#upgrade-background-decision}
-
-v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:scope#non-goals、req:cli-contract#cli-self-discovery-contract 原锚点），
-依据是「二进制更新以本仓库构建分发为准，不存在需要人工触发升级命令的场景」。该前提
-随本仓自 release v0.1.3 起经 GitHub Releases 分发全套平台二进制（3 平台 × amd64/arm64
-+ `checksums.txt`）而失效，v0.1.3 推翻该裁决，本节定义 upgrade 行为。命令面新增
-`upgrade`，但**不并入** req:scope#what-is-in-scope 生命周期命令的三条纪律：显式调用即确认（防误跑靠
-`--check`，非交互确认）；备份形式为改名留 `.old`（非副本）；无 dry-run（查询即
-`--check`）。
-
-安全面评估：无常驻进程、无跨进程协议（req:architecture#injection-bridge-percall），升级只替换「正在运行的这个文件」，
-不引入新的常驻面或网络服务面；版本错配仍由「宿主 spawn 时拿到 PATH 上的版本」
-自然消解，本命令不改变该结论。
-
 ## 行为契约 {#upgrade-behavior-contract}
 
 - **安装渠道守卫**：启动器注入 `SPECRUNE_LAUNCHER=npm`（或可执行路径含 `node_modules` 段）时，
@@ -107,3 +93,21 @@ v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:sco
   新触发点；路径指向 npx 缓存或项目本地 `node_modules` 时无法自动，状态与日志明确
   提示手动重装一次。
 - 不负责：npm 全局包自升级、降级、prerelease / beta 通道、跨大版本破坏性迁移自动执行。
+
+## 附录
+
+> 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+
+### 背景与裁决 {#upgrade-background-decision}
+
+v0.1.1 曾裁决「不设 upgrade 命令、不联网下载二进制」（req:scope#non-goals、req:cli-contract#cli-self-discovery-contract 原锚点），
+依据是「二进制更新以本仓库构建分发为准，不存在需要人工触发升级命令的场景」。该前提
+随本仓自 release v0.1.3 起经 GitHub Releases 分发全套平台二进制（3 平台 × amd64/arm64
++ `checksums.txt`）而失效，v0.1.3 推翻该裁决，本节定义 upgrade 行为。命令面新增
+`upgrade`，但**不并入** req:scope#what-is-in-scope 生命周期命令的三条纪律：显式调用即确认（防误跑靠
+`--check`，非交互确认）；备份形式为改名留 `.old`（非副本）；无 dry-run（查询即
+`--check`）。
+
+安全面评估：无常驻进程、无跨进程协议（req:architecture#injection-bridge-percall），升级只替换「正在运行的这个文件」，
+不引入新的常驻面或网络服务面；版本错配仍由「宿主 spawn 时拿到 PATH 上的版本」
+自然消解，本命令不改变该结论。

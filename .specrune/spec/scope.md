@@ -2,13 +2,6 @@
 
 ## 背景与目标 {#background-and-goals}
 
-### 上游现状 {#upstream-status}
-
-对标的上游项目是 AGPL-3.0、单点主导、平台适配税很重：2026-09 收尾时提交面已静止、issue 面
-仍在涨（「静止」只指代码，不指社区）。**结论：它是低频维护状态，不是稳定规格**——上游恢复
-活动时积压的 issue 里可能带格式变更，故上游格式仍是演化风险（req:engineering#risk-and-open-items）。
-具体 star / 版本 / 提交数这类数字不写在这里：它们按天变化，读完就假。
-
 ### 我们为什么重写而不是 fork {#why-rewrite-not-fork}
 
 上游采用 AGPL-3.0，fork 后的修改必须同样以 AGPL 开源，包括对外提供网络服务的场景（req:cli-contract#env-inheritance-contract 网络条款）。本项目要求可闭源、可自主演化，因此采用 **clean-room 重写**：只借鉴公开的理念与目录约定，不复制其代码、文档文案与模板内容。
@@ -234,6 +227,17 @@ uninstall 安全边界，把上述范围差异一次抹平，代价（一条错�
 为此 `update` 的模板集合组装从 `cli` 包搬进 `specrune.UpdateTemplateSet(cwd)`，守卫与
 `cmdUpdate` 共用同一个函数——**守卫若自己重拼一份模板集合，两处迟早漂移，而漂移的后果
 恰好就是本缺陷本身**。
+
+## 附录
+
+> 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+
+### 上游现状 {#upstream-status}
+
+对标的上游项目是 AGPL-3.0、单点主导、平台适配税很重：2026-09 收尾时提交面已静止、issue 面
+仍在涨（「静止」只指代码，不指社区）。**结论：它是低频维护状态，不是稳定规格**——上游恢复
+活动时积压的 issue 里可能带格式变更，故上游格式仍是演化风险（req:engineering#risk-and-open-items）。
+具体 star / 版本 / 提交数这类数字不写在这里：它们按天变化，读完就假。
 
 ### 不做 {#manifest-diff-not-done}
 

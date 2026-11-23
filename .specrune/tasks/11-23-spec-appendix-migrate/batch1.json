@@ -1,0 +1,33 @@
+{
+  "scope.md": [
+    "上游现状 {#upstream-status}",
+    "不做 {#manifest-diff-not-done}"
+  ],
+  "task-lifecycle.md": [
+    "背景与裁决 {#slug-explicit-background}",
+    "背景 {#cancel-background}",
+    "背景 {#terminal-background}"
+  ],
+  "injection-chain.md": [
+    "背景与裁决 {#subagent-skill-background}",
+    "性能账本 {#injection-performance-ledger}"
+  ],
+  "injection-runtime.md": [
+    "背景 {#bootstrap-instruction-background}",
+    "背景 {#rpc-injection-background}",
+    "背景 {#shell-ticket-background}",
+    "背景 {#round-snapshot-background}"
+  ],
+  "sessions-memory.md": [
+    "背景 {#archive-path-background}",
+    "背景：journal 此前只写不读 {#journal-read-background}"
+  ],
+  "backend/injection-chain-impl.md": [
+    "Research 导航与记录",
+    "为什么 stable / volatile 拆开"
+  ],
+  "backend/storage-guidelines.md": [
+    "已退役：混合所有权路径（目标 = merge(当前磁盘)） {#mixed-ownership-target}",
+    "已退役：平台装配判定的双依据 {#platform-detection}"
+  ]
+}

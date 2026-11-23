@@ -1,22 +1,5 @@
 # `task validate` 的退出码契约
 
-## 背景 {#task-validate-background}
-
-`task validate` 的退出码语义**在本文件里从未被定义过**（`rg "validate" 需求规格
-| rg "退出码"` 零命中）。但**别把它记成「没人要求过」**——2026-10-05 的全仓代码审计
-（`44bc562`）已在 `.specrune/spec/backend/cli-command-surface.md` 里把这条 house rule 列为
-**必测项**（「凡有 `--json` 的命令，两侧退出码必须相同」），**点名 `task validate` 是反例**，
-并记进了该文件的「疑似缺陷」与「待裁决」两处表。定性因此是**已定义、已点名、尚未修**，
-不是契约缺位。本节做的事是：给需求规格补上号，把 house rule 连同理由写全，并兑现它。
-
-修复前 `taskValidate` 两条路径各写各的：文本侧返回 `&silentExit{code: 1}`，json 侧直接
-`return a.printJSON(...)`——后者对「有 problems」也拿退出码 **0**。
-
-同族的 `specs --check` 早有明文（req:consistency#check-command-surface：「发现悬空引用 = 1；干净 = 0；用法错误 = 2」），
-代码里 `core/internal/cli/context.go` 的 `specsCheck` 两侧都返回 `silentExit`，且该函数
-上方有一段注释把**理由**写下来了（见 45.3）。**`specs --check` 是同族先例**——两条都是
-闸门命令，同一仓库里一条两侧一致、一条只有一侧，不一致的那个没有理由。
-
 ## 故障形态要说准 {#failure-mode-precision}
 
 修复前 `--json` 路径**不是「没人看得见的失败」**：载荷里带着 `"ok": false`，
@@ -91,3 +74,24 @@
 - 不动其他命令的退出码；
 - **不改 CI 门禁范围**——PR 门禁跑的是 `task pr`（`lint` / Go 全量 / npm / 插件 / 构建），
   `task validate` 的退出码改动不需要为它新增步骤，不在本节范围。
+
+## 附录
+
+> 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+
+### 背景 {#task-validate-background}
+
+`task validate` 的退出码语义**在本文件里从未被定义过**（`rg "validate" 需求规格
+| rg "退出码"` 零命中）。但**别把它记成「没人要求过」**——2026-10-05 的全仓代码审计
+（`44bc562`）已在 `.specrune/spec/backend/cli-command-surface.md` 里把这条 house rule 列为
+**必测项**（「凡有 `--json` 的命令，两侧退出码必须相同」），**点名 `task validate` 是反例**，
+并记进了该文件的「疑似缺陷」与「待裁决」两处表。定性因此是**已定义、已点名、尚未修**，
+不是契约缺位。本节做的事是：给需求规格补上号，把 house rule 连同理由写全，并兑现它。
+
+修复前 `taskValidate` 两条路径各写各的：文本侧返回 `&silentExit{code: 1}`，json 侧直接
+`return a.printJSON(...)`——后者对「有 problems」也拿退出码 **0**。
+
+同族的 `specs --check` 早有明文（req:consistency#check-command-surface：「发现悬空引用 = 1；干净 = 0；用法错误 = 2」），
+代码里 `core/internal/cli/context.go` 的 `specsCheck` 两侧都返回 `silentExit`，且该函数
+上方有一段注释把**理由**写下来了（见 45.3）。**`specs --check` 是同族先例**——两条都是
+闸门命令，同一仓库里一条两侧一致、一条只有一侧，不一致的那个没有理由。

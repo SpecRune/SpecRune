@@ -2,10 +2,6 @@
 
 ## 引导任务的脚手架指令 {#bootstrap-instruction-removal}
 
-### 背景 {#bootstrap-instruction-background}
-
-模板误导的历史记录留在引导任务；现行要求只见下方契约。
-
 ### 契约 {#bootstrap-instruction-contract}
 
 `init` 每层只铺一份 `index.md`（不预铺 `spec/guides/`，不铺主题文件），引导任务
@@ -41,10 +37,6 @@ prd.md 必须包含：
 > 只是载体换了）；② **「不是回归」**的判断（见 23.1 末段）——那是花了 `git log --follow`
 > 才排除掉的一个错误假设，不能随节一起埋掉。
 
-### 背景 {#rpc-injection-background}
-
-接线缺陷的调查与提交历史留在任务/会话；现行宿主行为只见下方契约。
-
 ### 契约 {#rpc-injection-contract}
 
 逐轮 `context` 钩子只做两件事，与 Pi 的 stable / volatile 二分对齐：
@@ -72,10 +64,6 @@ prd.md 必须包含：
 ---
 
 ## shell 票据的 Windows 调用形态 {#windows-shell-ticket}
-
-### 背景 {#shell-ticket-background}
-
-Windows 票据故障的调查留在任务/会话；现行匹配边界只见下方契约。
 
 ### 契约 {#shell-ticket-contract}
 
@@ -120,10 +108,6 @@ Go 侧行为断言因此也要有（`internal/cli` 的 `TestCLISessionRecordRead
 ---
 
 ## 逐轮会话快照 {#per-round-session-snapshot}
-
-### 背景 {#round-snapshot-background}
-
-快照缺口的调查留在任务/会话；现行触发、格式和失败语义只见下方契约。
 
 ### 契约 {#round-snapshot-contract}
 
@@ -338,3 +322,23 @@ req:injection-chain#injection-snapshot 的差异化承诺是「回答为什么�
 
 
 ---
+
+## 附录
+
+> 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+
+### 背景 {#bootstrap-instruction-background}
+
+模板误导的历史记录留在引导任务；现行要求只见下方契约。
+
+### 背景 {#rpc-injection-background}
+
+接线缺陷的调查与提交历史留在任务/会话；现行宿主行为只见下方契约。
+
+### 背景 {#shell-ticket-background}
+
+Windows 票据故障的调查留在任务/会话；现行匹配边界只见下方契约。
+
+### 背景 {#round-snapshot-background}
+
+快照缺口的调查留在任务/会话；现行触发、格式和失败语义只见下方契约。

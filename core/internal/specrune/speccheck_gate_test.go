@@ -184,16 +184,33 @@ func TestSpecCheckGateNamesMatchRunnerRegex(t *testing.T) {
 	}
 }
 
+// injectedBodyBytes 返回一份 spec 文件**参与注入的正文**字节数与文件总字节数。
+//
+// 附录（`## 附录` / `## Appendix` 及其后全部内容）在注入前就被切走
+// （req:injection-chain#injection-core-mechanisms），它的体积不占 max_file_bytes——
+// 判据与实现同源：直接调 splitAppendix，不另算一套口径。否则把说明搬进附录会让
+// 闸门变红，而注入时正文根本没变。
+func injectedBodyBytes(t *testing.T, path string) (body, total int64) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读 %s 失败: %v", path, err)
+	}
+	bodyPart, _, _ := splitAppendix(data)
+	return int64(len(bodyPart)), int64(len(data))
+}
+
 // TestSpecCheckGateSpecFilesFitMaxFileBytes 检查 .specrune/spec/**/*.md 每个文件
-// 不超过 DefaultContextInjectionMaxFileBytes（24576）。不引入新的魔数上限——
+// 的**注入正文**不超过 DefaultContextInjectionMaxFileBytes（24576）。不引入新的魔数上限——
 // 判据与运行时注入预算同源（config.go:18）。
 //
-// 失败信息含路径、实际字节、触顶字节、触顶行号、注入后果。
+// 失败信息含路径、正文字节、文件总字节、触顶阈值、注入后果。
 // 找不到规格树时 t.Fatal（不是 t.Skip），否则闸门静默熄灭。
 //
 // 两侧断言：
 //   - 绿侧：真实规格树的文件全部在限内
 //   - 红侧（TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture）：故意超限文件被检测到
+//   - 附录侧（..._AppendixExcluded）：附录超限但正文在限内时为绿
 func TestSpecCheckGateSpecFilesFitMaxFileBytes(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
 	specRoot := SpecDir(root, "")
@@ -205,21 +222,7 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes(t *testing.T) {
 	}
 
 	cap := DefaultContextInjectionMaxFileBytes
-	var offenders []string
-	err := filepath.Walk(specRoot, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() || !strings.HasSuffix(info.Name(), ".md") {
-			return nil
-		}
-		if info.Size() > int64(cap) {
-			rel, _ := filepath.Rel(filepath.Join(root, ".specrune"), path)
-			offenders = append(offenders, fmt.Sprintf("%s  %d B  (触顶 %d B)",
-				rel, info.Size(), cap))
-		}
-		return nil
-	})
+	offenders, err := specOversizeOffenders(t, specRoot, root, cap)
 	if err != nil {
 		t.Fatalf("规格树遍历失败: %v", err)
 	}
@@ -229,29 +232,17 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes(t *testing.T) {
 			b.WriteString(o)
 			b.WriteString("\n")
 		}
-		t.Fatalf("以下 spec 文件超过注入预算上限 %d B——注入时会在此截断，"+
-			"部分内容对子代理不可见。请拆分或精简：\n%s", cap, b.String())
+		t.Fatalf("以下 spec 文件正文超过注入预算上限 %d B——注入时会在此截断，"+
+			"部分内容对子代理不可见。请拆分或精简（把说明与实测搬进 `## 附录` 也算）：\n%s", cap, b.String())
 	}
 }
 
-// TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture 验证闸门在文件超限时确实为红。
-// 在临时目录创建一个超限文件，断言检测逻辑能捕获它。
-func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
-	root := t.TempDir()
-	cap := DefaultContextInjectionMaxFileBytes
-
-	specDir := filepath.Join(root, ".specrune", "spec", "backend")
-	if err := os.MkdirAll(specDir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	oversized := filepath.Join(specDir, "oversized.md")
-	content := make([]byte, cap+1)
-	if err := os.WriteFile(oversized, content, 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	specRoot := filepath.Join(root, ".specrune", "spec")
-	var found bool
+// specOversizeOffenders 是闸门的判定本体，抽出来让夹具能直接测它（而不是在
+// 夹具里另写一种遍历，那种影子实现迟早与闸门漂移成两套判据）。
+// 判据＝注入正文字节（附录不算），与真实注入同源。
+func specOversizeOffenders(t *testing.T, specRoot string, root string, cap int) ([]string, error) {
+	t.Helper()
+	var offenders []string
 	err := filepath.Walk(specRoot, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -259,16 +250,69 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
 		if info.IsDir() || !strings.HasSuffix(info.Name(), ".md") {
 			return nil
 		}
-		if info.Size() > int64(cap) {
-			found = true
+		body, total := injectedBodyBytes(t, path)
+		if body > int64(cap) {
+			rel, _ := filepath.Rel(filepath.Join(root, ".specrune"), path)
+			offenders = append(offenders, fmt.Sprintf("%s  正文 %d B（文件 %d B）(触顶 %d B)",
+				rel, body, total, cap))
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
+	return offenders, err
+}
+
+// TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture 验证闸门在正文超限时为红、
+// 在只有附录超限时为绿。两个方向都要钉住：只钉红侧的话，把判据误改成
+// 「总是通过」或「看总字节」都不会被这条用例发现。
+func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
+	tests := []struct {
+		name     string
+		body     []byte
+		appendix []byte
+		wantRed  bool
+	}{
+		{
+			name:    "正文超限",
+			body:    make([]byte, DefaultContextInjectionMaxFileBytes+1),
+			wantRed: true,
+		},
+		{
+			name:     "只有附录超限",
+			body:     []byte("# 规格 {#spec}\n\n正文\n"),
+			appendix: make([]byte, DefaultContextInjectionMaxFileBytes+1),
+			wantRed:  false,
+		},
+		{
+			name:    "正文恰好卡线",
+			body:    make([]byte, DefaultContextInjectionMaxFileBytes),
+			wantRed: false,
+		},
 	}
-	if !found {
-		t.Fatal("夹具失败：超限文件未被检测到（判据写反或遍历遗漏）")
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			specDir := filepath.Join(root, ".specrune", "spec", "backend")
+			if err := os.MkdirAll(specDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			content := tc.body
+			if len(tc.appendix) > 0 {
+				content = append(append(append([]byte{}, tc.body...), []byte("\n## 附录\n\n")...), tc.appendix...)
+			}
+			if err := os.WriteFile(filepath.Join(specDir, "probe.md"), content, 0644); err != nil {
+				t.Fatal(err)
+			}
+
+			offenders, err := specOversizeOffenders(t, filepath.Join(root, ".specrune", "spec"), root, DefaultContextInjectionMaxFileBytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if gotRed := len(offenders) > 0; gotRed != tc.wantRed {
+				t.Fatalf("判据与期望不符: 期望 red=%v，实际 red=%v（offenders=%v）",
+					tc.wantRed, gotRed, offenders)
+			}
+		})
 	}
 }
 
@@ -288,7 +332,7 @@ func TestSpecCheckGateSpecFilesFitMaxFileBytes_Fixture(t *testing.T) {
 //     缺失或损坏 task.json 的任务仍被检查
 func TestSpecCheckGateActiveManifestsFitBudget(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	offenders, err := activeManifestOversizeOffenders(root, DefaultContextInjectionMaxFileBytes)
+	offenders, err := activeManifestOversizeOffenders(t, root, DefaultContextInjectionMaxFileBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,12 +350,15 @@ func TestSpecCheckGateActiveManifestsFitBudget(t *testing.T) {
 }
 
 // activeManifestOversizeOffenders 扫描 .specrune/tasks/*/ 中仍会被派发的任务，
-// 返回 implement.jsonl / check.jsonl 里指向超过 cap 字节文件的条目。
+// 返回 implement.jsonl / check.jsonl 里指向**注入正文**超过 cap 字节文件的条目。
+//
+// 判据是正文字节（附录不算，它在注入前被切走），与真实注入同口径——否则把清单
+// 指向的文件的说明搬进附录，清单会被闸门挡住而注入根本没超。
 //
 // 跳过判据用 IsActiveTask：完成与取消的任务都不会再被派发，其清单不再参与
 // 注入，字节预算对它们没有意义（issue #100）。task.json 缺失/读不出时按活跃
 // 处理——坏元数据不是放行超限清单的理由。
-func activeManifestOversizeOffenders(root string, cap int) ([]string, error) {
+func activeManifestOversizeOffenders(t *testing.T, root string, cap int) ([]string, error) {
 	tasksDir := filepath.Join(root, DirWorkflow, "tasks")
 	tasksEntries, err := os.ReadDir(tasksDir)
 	if err != nil {
@@ -348,10 +395,20 @@ func activeManifestOversizeOffenders(root string, cap int) ([]string, error) {
 					continue
 				}
 				targetPath := filepath.Join(root, fileField)
-				if fi, err := os.Stat(targetPath); err == nil && fi.Size() > int64(cap) {
+				fi, err := os.Stat(targetPath)
+				if err != nil {
+					continue
+				}
+				body, total := injectedBodyBytes(t, targetPath)
+				if body > int64(cap) {
 					offenders = append(offenders,
-						fmt.Sprintf("%s (via %s/%s)  %d B  (触顶 %d B)",
-							fileField, entry.Name(), manifestName, fi.Size(), cap))
+						fmt.Sprintf("%s (via %s/%s)  正文 %d B（文件 %d B）(触顶 %d B)",
+							fileField, entry.Name(), manifestName, body, total, cap))
+				} else if fi.Size() > int64(cap) {
+					// 附录把总量推过线：不算犯规，但必须在 verbose 里看得见，
+					// 否则「文件 30KB 闸门却绿」看起来像闸门坏了。
+					t.Logf("%s (via %s/%s) 文件 %d B 超 cap，但注入正文 %d B 在限内（附录被切走）",
+						fileField, entry.Name(), manifestName, fi.Size(), body)
 				}
 			}
 		}
@@ -408,7 +465,7 @@ func TestSpecCheckGateActiveManifestsFitBudget_Fixture(t *testing.T) {
 	cap := DefaultContextInjectionMaxFileBytes
 	rel := writeOversizedTaskFixture(t, root, "fixture-task", StatusPlanning, "oversized.md", cap)
 
-	offenders, err := activeManifestOversizeOffenders(root, cap)
+	offenders, err := activeManifestOversizeOffenders(t, root, cap)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +487,7 @@ func TestSpecCheckGateActiveManifestsFitBudget_SkipsTerminalTasks(t *testing.T) 
 	missing := writeOversizedTaskFixture(t, root, "missing-meta", "", "missing.md", cap)
 	malformed := writeOversizedTaskFixture(t, root, "malformed-meta", "malformed", "malformed.md", cap)
 
-	offenders, err := activeManifestOversizeOffenders(root, cap)
+	offenders, err := activeManifestOversizeOffenders(t, root, cap)
 	if err != nil {
 		t.Fatal(err)
 	}

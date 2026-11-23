@@ -196,19 +196,6 @@ unlink 才第一次被碰到。
 三条静默数据丢失路径的共同形态：`update` 把「出厂模板」当目标内容、把「用户改过的文件」当
 模板升级。三处各修一半责任，任一处单独看都自洽。
 
-### 已退役：混合所有权路径（目标 = merge(当前磁盘)） {#mixed-ownership-target}
-
-P5 把平台安装层整体迁到 `plugins/`。Claude / Pi 的 settings.json 与 Codex hooks.json
-不再由 CLI 写、也不由 `update` 纳管：CLI 的模板集合里没有任何
-混合所有权路径，`BuildStructuredFileSpecs` / `mixedOwnershipMerge` /
-`*UpdateTemplate` 已删除。键级合并与非数组容错的契约由各插件安装器维护，
-见 `plugins/<host>/README.md` 与 req:backend/platform-registry#removed-install-layer。
-
-**留下的教训**（对新增混合所有权文件的普遍约束）：目标内容必须从**当前磁盘
-内容**出发做键级合并，不能拿出厂模板整份覆盖；合并不了（非法 JSON / 结构
-不可控）时该路径不进模板集，本次不写不删；序列化形态必须与安装器逐字节
-一致，否则「用户什么都没改」会被判成一次假升级。
-
 ### 认领门禁：写不出来就不登记 {#claim-gate-on-write}
 
 `WriteRecorder.Record`（`core/internal/specrune/templatehash.go` 的 `collectHashableFiles`）只登记两种情形：
@@ -301,7 +288,24 @@ unlink 授权），**对 update / 装配判定是危险信号**（会被读成�
 4. `update` 在 `Corrupt` 下重建清单前必须留下备份，并在输出中点明这件事；不给出提示的
    重建等于让用户无法解释随后出现的冲突队列。
 
-## 已退役：平台装配判定的双依据 {#platform-detection}
+## 附录
+
+> 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+
+### 已退役：混合所有权路径（目标 = merge(当前磁盘)） {#mixed-ownership-target}
+
+P5 把平台安装层整体迁到 `plugins/`。Claude / Pi 的 settings.json 与 Codex hooks.json
+不再由 CLI 写、也不由 `update` 纳管：CLI 的模板集合里没有任何
+混合所有权路径，`BuildStructuredFileSpecs` / `mixedOwnershipMerge` /
+`*UpdateTemplate` 已删除。键级合并与非数组容错的契约由各插件安装器维护，
+见 `plugins/<host>/README.md` 与 req:backend/platform-registry#removed-install-layer。
+
+**留下的教训**（对新增混合所有权文件的普遍约束）：目标内容必须从**当前磁盘
+内容**出发做键级合并，不能拿出厂模板整份覆盖；合并不了（非法 JSON / 结构
+不可控）时该路径不进模板集，本次不写不删；序列化形态必须与安装器逐字节
+一致，否则「用户什么都没改」会被判成一次假升级。
+
+### 已退役：平台装配判定的双依据 {#platform-detection}
 
 P5 之后 CLI 不再判定「哪些平台已装配」——平台安装层整体迁到 `plugins/`，`update` 的
 模板集合包含 `.specrune/` 与项目技能清单存在且 `scope=project` 时的 `.agents/skills`，

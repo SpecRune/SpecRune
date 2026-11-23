@@ -8,18 +8,6 @@
 
 ## task create 的 slug 必须显式传入：废除缺省 Slugify 推导 {#task-create-slug-required}
 
-### 背景与裁决 {#slug-explicit-background}
-
-req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺省时 `store.go` 用 `Slugify(title)` 从标题推导，
-非 ASCII 标题（中文、纯希腊文等）得到空串，由空串守卫报错要求显式 `--slug`。
-实践发现该路径的主要消费者是 AI agent：所有引导面（task 帮助、根帮助、workflow
-模板、skill/command 资产）的 `task create` 示例**一律不写 `--slug`**，模型照抄示例，
-中文标题必然触发守卫报错，产生一次可避免的失败往返；ASCII 标题虽然推导成功，
-但隐式兜底让模型从未学会显式传 slug。
-
-裁决：**slug 是必填输入，不是可推导的实现细节**。修复走引导而不是更好的推导
-（不做拼音/音译），缺省推导路径整体废除。
-
 ### 契约 {#slug-explicit-contract}
 
 - **`--slug` 必填**：`CreateTask` 删除 `Slugify(title)` 兜底；为空即报错，文案给出
@@ -49,23 +37,6 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 ---
 
 ## 任务取消态与 `set-meta` 参数自纠错 {#task-cancel-and-setmeta}
-
-### 背景 {#cancel-background}
-
-2026-10-05 用户实测两项缺陷，同批收口——它们共用「状态语义与参数校验」这一处收敛点，
-拆开做会让「状态词表改到一半」的中间态被提交。
-
-**缺陷一：任务没有取消态。** 词表只有 `planning / in_progress / completed / done`。
-一个任务被放弃后只剩两条路：删任务目录，或谎称 `completed`。前者销毁历史，后者
-污染「已完成」的语义——而 `completed` 是子任务进度计数与 MY TASKS 过滤的依据，
-谎报会让这些数字一并失真。根因在上游：上游用「归档」表达任务了结，没有「放弃」
-这个概念，本实现沿用词表时把它一并继承了。
-
-**缺陷二：`set-meta` 的参数形态与 `task create --meta` 不一致。** 用户按 `K=V` 单串
-的习惯调用 `set-meta`，实录写成了 `{"meta": {"probe_key=probe": ""}}`。成因是三处
-叠加：只校验 `key == ""` 而不校验 value（缺值时 `flags.arg(2)` 返回空串）、键名允许
-含 `=`（`probe_key=probe` 被整个当成键名）、错误文案只给用法形态而不说清键值怎么分。
-两个缺陷都不抛异常——命令打印 `✓` 成功，数据已经错了。
 
 ### 裁决记录 {#cancel-decision-record}
 
@@ -165,46 +136,6 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 本节就状态词表原地更新并标注本节
 
 ## 终态语义重构：`done` 并入 `completed` 与解绑解耦 {#terminal-state-done-merge}
-
-### 背景 {#terminal-background}
-
-2026-10-05 对 SpecRune 自身的闭环做了一次全量审计
-（`.specrune/tasks/archive/2026-10/10-05-skill-loop-audit/research/`），
-查出两个互为表里的缺陷，同批收口——它们共用「终态语义」这一处收敛点，
-拆开做会让「谓词改到一半」的中间态被提交。
-
-**缺陷一：`[workflow-state:completed]` 面包屑结构性不可达。**
-`workflow.md` 为 Phase 3 准备的 `completed` 块是逐轮注入里**唯一**提到
-「更新 spec」「提交」的通道，而它永远不会被渲染：
-
-- 面包屑的 status **只从会话指针得出**（`core/internal/specrune/active.go` → `core/internal/specrune/workflow.go`），
-  指针为空即 `no_task`；
-- status 变 `completed` 的两条写路径都在**同一次函数调用内**清掉指针：
-  `ArchiveTask`（`core/internal/specrune/store.go` 的 `FinishTask` 写 → `:966` 清）、`SetTaskStatus`（`core/internal/specrune/ops.go` 写
-  → `:234` 清）；`FinishTask`（`core/internal/specrune/store.go` 的 `recordStartState`）**从不写状态**，只清指针。
-
-于是 workflow 声明为 `[required · once]` 的 3.3（spec update）与 3.4（commit）
-在正常流程里执行率为 0，而 `finish-work.md` 既不提 3.3，又明确把 commit 排除在
-自身之外。
-
-**这不是回归，是与生俱来**：`FinishTask` 自初始提交 `6974d40` 起从未改过，
-`ArchiveTask` 的指针清理在初始提交即存在，且**从无任何测试断言过 `completed` 块**。
-
-**缺陷二：`done` 是只有意图、没有实现的重复状态。**
-词表里的 `done` 与 `completed` 没有任何行为差异：
-
-| 检查点 | 证据 |
-|---|---|
-| 展示 | `core/internal/cli/cli.go` 两值折叠成同一个 `case`，都显示 `completed` |
-| 算完成 | `core/internal/cli/task.go` `status == completed \|\| status == done` |
-| 解绑 | `core/internal/cli/task.go` `IsTerminalStatus \|\| canceled`，两者同分支 |
-| 进度计数 | `core/internal/cli/task.go` 的 `taskCreate` / `taskListContext` 都只问 `IsTerminalStatus` |
-| 谁会写它 | **无任何生产代码**；唯一入口是用户手打 `set-status done` |
-| 本仓库用量 | 47 个任务（含全部归档）**零使用** |
-
-`82c76fb`（2026-09-26）提交信息写「补齐 `finish` 只清指针的缺口」，
-可见当时已察觉该缺口，但修法是新增一条**独立的** `set-status` 命令，
-而非把状态转换放回 `finish`。缺口被绕过，未被填上——`completed` 块至今够不着。
 
 ### 裁决记录 {#terminal-decision-record}
 
@@ -329,3 +260,75 @@ req:injection-chain#task-state-machine-binding / req:task-set-status-pathway#set
 已就状态词表原地更新并标注本节；req:task-lifecycle#cancel-contract 中 `IsUnboundStatus` 的定义已由本节取代，
 该处保留原文并就地加注。
 
+## 附录
+
+> 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+
+### 背景与裁决 {#slug-explicit-background}
+
+req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺省时 `store.go` 用 `Slugify(title)` 从标题推导，
+非 ASCII 标题（中文、纯希腊文等）得到空串，由空串守卫报错要求显式 `--slug`。
+实践发现该路径的主要消费者是 AI agent：所有引导面（task 帮助、根帮助、workflow
+模板、skill/command 资产）的 `task create` 示例**一律不写 `--slug`**，模型照抄示例，
+中文标题必然触发守卫报错，产生一次可避免的失败往返；ASCII 标题虽然推导成功，
+但隐式兜底让模型从未学会显式传 slug。
+
+裁决：**slug 是必填输入，不是可推导的实现细节**。修复走引导而不是更好的推导
+（不做拼音/音译），缺省推导路径整体废除。
+
+### 背景 {#cancel-background}
+
+2026-10-05 用户实测两项缺陷，同批收口——它们共用「状态语义与参数校验」这一处收敛点，
+拆开做会让「状态词表改到一半」的中间态被提交。
+
+**缺陷一：任务没有取消态。** 词表只有 `planning / in_progress / completed / done`。
+一个任务被放弃后只剩两条路：删任务目录，或谎称 `completed`。前者销毁历史，后者
+污染「已完成」的语义——而 `completed` 是子任务进度计数与 MY TASKS 过滤的依据，
+谎报会让这些数字一并失真。根因在上游：上游用「归档」表达任务了结，没有「放弃」
+这个概念，本实现沿用词表时把它一并继承了。
+
+**缺陷二：`set-meta` 的参数形态与 `task create --meta` 不一致。** 用户按 `K=V` 单串
+的习惯调用 `set-meta`，实录写成了 `{"meta": {"probe_key=probe": ""}}`。成因是三处
+叠加：只校验 `key == ""` 而不校验 value（缺值时 `flags.arg(2)` 返回空串）、键名允许
+含 `=`（`probe_key=probe` 被整个当成键名）、错误文案只给用法形态而不说清键值怎么分。
+两个缺陷都不抛异常——命令打印 `✓` 成功，数据已经错了。
+
+### 背景 {#terminal-background}
+
+2026-10-05 对 SpecRune 自身的闭环做了一次全量审计
+（`.specrune/tasks/archive/2026-10/10-05-skill-loop-audit/research/`），
+查出两个互为表里的缺陷，同批收口——它们共用「终态语义」这一处收敛点，
+拆开做会让「谓词改到一半」的中间态被提交。
+
+**缺陷一：`[workflow-state:completed]` 面包屑结构性不可达。**
+`workflow.md` 为 Phase 3 准备的 `completed` 块是逐轮注入里**唯一**提到
+「更新 spec」「提交」的通道，而它永远不会被渲染：
+
+- 面包屑的 status **只从会话指针得出**（`core/internal/specrune/active.go` → `core/internal/specrune/workflow.go`），
+  指针为空即 `no_task`；
+- status 变 `completed` 的两条写路径都在**同一次函数调用内**清掉指针：
+  `ArchiveTask`（`core/internal/specrune/store.go` 的 `FinishTask` 写 → `:966` 清）、`SetTaskStatus`（`core/internal/specrune/ops.go` 写
+  → `:234` 清）；`FinishTask`（`core/internal/specrune/store.go` 的 `recordStartState`）**从不写状态**，只清指针。
+
+于是 workflow 声明为 `[required · once]` 的 3.3（spec update）与 3.4（commit）
+在正常流程里执行率为 0，而 `finish-work.md` 既不提 3.3，又明确把 commit 排除在
+自身之外。
+
+**这不是回归，是与生俱来**：`FinishTask` 自初始提交 `6974d40` 起从未改过，
+`ArchiveTask` 的指针清理在初始提交即存在，且**从无任何测试断言过 `completed` 块**。
+
+**缺陷二：`done` 是只有意图、没有实现的重复状态。**
+词表里的 `done` 与 `completed` 没有任何行为差异：
+
+| 检查点 | 证据 |
+|---|---|
+| 展示 | `core/internal/cli/cli.go` 两值折叠成同一个 `case`，都显示 `completed` |
+| 算完成 | `core/internal/cli/task.go` `status == completed \|\| status == done` |
+| 解绑 | `core/internal/cli/task.go` `IsTerminalStatus \|\| canceled`，两者同分支 |
+| 进度计数 | `core/internal/cli/task.go` 的 `taskCreate` / `taskListContext` 都只问 `IsTerminalStatus` |
+| 谁会写它 | **无任何生产代码**；唯一入口是用户手打 `set-status done` |
+| 本仓库用量 | 47 个任务（含全部归档）**零使用** |
+
+`82c76fb`（2026-09-26）提交信息写「补齐 `finish` 只清指针的缺口」，
+可见当时已察觉该缺口，但修法是新增一条**独立的** `set-status` 命令，
+而非把状态转换放回 `finish`。缺口被绕过，未被填上——`completed` 块至今够不着。

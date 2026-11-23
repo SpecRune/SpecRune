@@ -129,15 +129,6 @@ req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定�
 
 ## 子代理技能加载 {#subagent-skill-loading}
 
-### 背景与裁决 {#subagent-skill-background}
-
-子代理不继承主会话对话历史，任务上下文由 curated context 显式给定
-（req:injection-chain#subagent-dispatch）。模板里的 "Your context has copies"
-只在清单完整时成立；`specrune-before-dev` / `specrune-review` 含模板没有完整
-复制的约束。`specrune-review` 旧 description 的 "main session only" 会让
-check 子代理回避加载。裁决：implement / check 子代理在行动前主动加载各自角色
-技能；技能正文同时服务主会话与子代理，子代理边界写进技能。
-
 ### 契约 {#subagent-skill-load-contract}
 
 - implement 模板必须点名 `specrune-before-dev`，check 模板必须点名 `specrune-review`，加载发生在
@@ -197,16 +188,6 @@ check 子代理回避加载。裁决：implement / check 子代理在行动前�
 
 逐轮桥**不缓存上下文**：每次调用现开一个 `hook-serve` 子进程并在响应后退出，因此没有 TTL、哨兵失效、缓存上限或跨调用状态。每次调用都重新读取当前状态；桥不可用时只能按 req:architecture#bridge-degradation-contract 降级到宿主微缓存或跳过注入。
 
-### 性能账本 {#injection-performance-ledger}
-
-性能观测是进程内诊断数据，**不进默认 IPC 响应、stdout、快照格式或预算裁决**；结果至少区分
-`success` / `fallback` / `timeout`。
-
-- 观测失败不得阻塞或改变注入结果；debug 走 stderr，测试通过进程内 sink 读。
-- p50/p95 用 nearest-rank；空样本返回明确的 empty，统计前复制并排序，不改调用方样本。
-- 样本有固定上限并淘汰最旧记录，per-call 进程退出即消失，不形成无界历史。
-- p50/p95 只用于预算校准，**不据单机单次测量自动改 800ms / 200ms**。
-
 ### 非目标 {#budget-tier-non-goals}
 
 - 不改 req:injection-chain#injection-pipeline-hard-constraints 的其余内容（超时必须真正取消 I/O、不得靠 `context` 竞速）——那条继续有效（载体由 `net.Conn` 改为 `os.File`，req:injection-chain#injection-pipeline-hard-constraints）。
@@ -254,3 +235,26 @@ Go 侧的签名、区块顺序、字节预算表、候选构造与裁剪、快�
 > 2026-10-24：这部分原先是并列的 backend 散文文件，两层合并时一度并入本文，随即因触达 32768 B
 > 上限而按**纯搬运**拆回，判据与语义一字未改。拆到子目录的文件不参与 path-ref 校验（散文层
 > 豁免的判据是「根目录下的 .md」）。
+
+## 附录
+
+> 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+
+### 背景与裁决 {#subagent-skill-background}
+
+子代理不继承主会话对话历史，任务上下文由 curated context 显式给定
+（req:injection-chain#subagent-dispatch）。模板里的 "Your context has copies"
+只在清单完整时成立；`specrune-before-dev` / `specrune-review` 含模板没有完整
+复制的约束。`specrune-review` 旧 description 的 "main session only" 会让
+check 子代理回避加载。裁决：implement / check 子代理在行动前主动加载各自角色
+技能；技能正文同时服务主会话与子代理，子代理边界写进技能。
+
+### 性能账本 {#injection-performance-ledger}
+
+性能观测是进程内诊断数据，**不进默认 IPC 响应、stdout、快照格式或预算裁决**；结果至少区分
+`success` / `fallback` / `timeout`。
+
+- 观测失败不得阻塞或改变注入结果；debug 走 stderr，测试通过进程内 sink 读。
+- p50/p95 用 nearest-rank；空样本返回明确的 empty，统计前复制并排序，不改调用方样本。
+- 样本有固定上限并淘汰最旧记录，per-call 进程退出即消失，不形成无界历史。
+- p50/p95 只用于预算校准，**不据单机单次测量自动改 800ms / 200ms**。

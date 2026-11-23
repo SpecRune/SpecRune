@@ -44,15 +44,6 @@ req:consistency#breadcrumb-routing 给 native 模板的 8 个面包屑块补上�
 其余（`start.md` 的一处死链与一处半死引用、三个终态缺路由分支、
 「激活前先问用户确认」只活在 `continue.md` 而不在真值层）见 req:workflow-surface-consistency#contract。
 
-## 裁决记录 {#decision}
-
-| # | 决策点 | 选定 | 否决项与代价 |
-|---|---|---|---|
-| 1 | 编号空洞往哪补 | **给 native 补 `3.1`**，重编为 `3.1–3.4` | 让 tdd 迁就 native：tdd 没有 Debug retrospective，凑数等于造假 |
-| 2 | 跨模板怎么路由 | **`continue.md` 去掉硬编码编号，改按步骤职责描述** | 让每个模板各带一份 `continue.md`：命令不再是共享资产，三份副本必然各自漂移（D1 就是这么来的） |
-| 3 | 编号由谁提供 | **各模板自己的面包屑**（per-template，可以不同） | 统一编号：两个模板的步骤**数量**本就不同（tdd 把 Phase 2 压成 TDD 循环 `2.1–2.5`，native 是 `2.1–2.4`），强行对齐要造假 |
-| 4 | `PhaseIndex()` 要不要输出 step 列表 | **不改**，改掉 `start.md` 的措辞 | 改渲染：它的消费者只有 `start.md` 一处，为一句措辞扩大每轮注入体积不划算 |
-
 ## 契约 {#contract}
 
 **R1 tdd 模板的块对齐 req:consistency#breadcrumb-routing 标准**
@@ -157,3 +148,16 @@ req:consistency#breadcrumb-routing 标准），它能在测试阶段暴露不一
   > 比对前**剥掉反引号**再断言：native 正文用行内代码的 `canceled`，而 tdd 模板是
   > Go 原始字符串、一个反引号都不能有。断言写死反引号等于逼 tdd 违反字符串约束
   > ——**断言不能反过来给实现设障**。
+
+## 附录
+
+> 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+
+### 裁决记录 {#decision}
+
+| # | 决策点 | 选定 | 否决项与代价 |
+|---|---|---|---|
+| 1 | 编号空洞往哪补 | **给 native 补 `3.1`**，重编为 `3.1–3.4` | 让 tdd 迁就 native：tdd 没有 Debug retrospective，凑数等于造假 |
+| 2 | 跨模板怎么路由 | **`continue.md` 去掉硬编码编号，改按步骤职责描述** | 让每个模板各带一份 `continue.md`：命令不再是共享资产，三份副本必然各自漂移（D1 就是这么来的） |
+| 3 | 编号由谁提供 | **各模板自己的面包屑**（per-template，可以不同） | 统一编号：两个模板的步骤**数量**本就不同（tdd 把 Phase 2 压成 TDD 循环 `2.1–2.5`，native 是 `2.1–2.4`），强行对齐要造假 |
+| 4 | `PhaseIndex()` 要不要输出 step 列表 | **不改**，改掉 `start.md` 的措辞 | 改渲染：它的消费者只有 `start.md` 一处，为一句措辞扩大每轮注入体积不划算 |
