@@ -126,7 +126,7 @@
 | 超单文件上限 | `TruncateUTF8` 截断 | **true**（截断了也算「注入了」） | 否 |
 | 预算不足（含块间分隔符） | 换索引行（自身仍过 `HasRoom`） | false | 是 |
 | 索引行也放不下 | **该候选无块**，事实进 `res.Warnings` | false | 是（「预算已耗尽」） |
-| 物化失败 | **无块**，`Dropped.Reason` 由 `materializeFailureReason` 给出 | false | 是（`:363`） |
+| 物化失败 | **无块**，`Dropped.Reason` 由 `materializeFailureReason` 给出，同一原因文本也进 `res.Warnings` | false | 是（`:398-404`） |
 
 **记账口径与度量对齐**：每块按 `len(block)+blockSep` 计账（`budget.Add(len(block)+blockSep)`），
 `res.Bytes` 由 `len(res.Block)` 得出，故 `Used ≤ max_total_bytes` 蕴含

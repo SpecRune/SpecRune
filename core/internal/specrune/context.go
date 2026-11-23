@@ -392,12 +392,16 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		if len(items) == 0 {
 			// 记录淘汰原因，而不是静默丢弃。不能用清单里声明的 reason——那是「为什么选中
 			// 它」，不是「为什么没注入」；沿用它会把一次路径打错显示成「精心挑选」。
+			// Dropped 只落快照；解析 stdout 的一方（子代理；inline 模式下是主会话）看到的
+			// warnings 是 omitempty，不在这里同记一条，它拿到的就是一份「看起来完整」的结果。
+			reason := materializeFailureReason(repoRoot, c)
 			res.Dropped = append(res.Dropped, DroppedEntry{
 				File:   c.Rel,
-				Reason: materializeFailureReason(repoRoot, c),
+				Reason: reason,
 				Source: c.Source,
 				Bytes:  0,
 			})
+			res.Warnings = append(res.Warnings, fmt.Sprintf("清单条目未注入 %s：%s", c.Rel, reason))
 			continue
 		}
 		for _, m := range items {

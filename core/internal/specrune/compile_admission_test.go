@@ -121,6 +121,9 @@ func TestDedupeKeepsArtifactIdentity(t *testing.T) {
 //
 // 这是本次修复的核心诚实性条款：沿用 reason 会把一次路径故障显示成「精心挑选的
 // 核心规范」，而 Dropped 的唯一用途就是回答「为什么没注入」。
+// 同一事实还必须进 res.Warnings（与 Dropped 同一段原因文本）：Dropped 只落快照，
+// stdout 的 warnings 键与快照 warnings 都从 res.Warnings 来——不记的话解析 stdout 的
+// 一方（子代理；inline 模式下是主会话）只能翻快照文件才知道少了一条规范。
 func TestDroppedReasonTellsTruthAboutMissingFile(t *testing.T) {
 	root, taskDir := compileFixture(t, "ghost")
 
@@ -148,6 +151,72 @@ func TestDroppedReasonTellsTruthAboutMissingFile(t *testing.T) {
 	}
 	if got == declared {
 		t.Errorf("原因原样沿用了清单声明的 reason（%q）——张冠李戴没修掉", declared)
+	}
+
+	if len(res.Warnings) != 1 {
+		t.Fatalf("ghost 条目应恰好产出 1 条告警，实际 %d 条: %v", len(res.Warnings), res.Warnings)
+	}
+	warn := res.Warnings[0]
+	if !strings.Contains(warn, missing) {
+		t.Errorf("告警应点名未注入的路径 %s，实际 %q", missing, warn)
+	}
+	// 两处若各写各的原因，事后对账会出现两个版本的事实。
+	if !strings.HasSuffix(warn, "："+got) {
+		t.Errorf("告警的原因段应与 Dropped.Reason 是同一段文本，实际告警 %q、Dropped.Reason %q", warn, got)
+	}
+}
+
+// TestGhostManifestEntryWarnsInSnapshot 锁住「清单条目指向不存在的文件」这条告警的落盘半边。
+//
+// 与 TestManifestMissingWarnsInResultBlockAndSnapshot 同一写法、不同场景：前者走
+// readManifest 的告警，本用例走物化失败分支。只改返回值不落盘的话，事后唯一能回答
+// 「那轮为什么少了一条规范」的地方仍是空的。
+func TestGhostManifestEntryWarnsInSnapshot(t *testing.T) {
+	root, taskDir := compileFixture(t, "ghostsnap")
+
+	missing := ".specrune/spec/backend/ghost.md"
+	writeManifest(t, root, taskDir, "implement",
+		fmt.Sprintf(`{"file": %q, "reason": "不存在的规范"}`, missing))
+
+	res := compileFor(t, root, taskDir, "implement")
+
+	if res.Snapshot == nil {
+		t.Fatal("快照未落盘，无法核对「快照有对应记录」")
+	}
+	if len(res.Snapshot.Warnings) == 0 {
+		t.Fatalf("告警必须随快照落盘（事后唯一可回答的地方），实际 warnings=%v", res.Snapshot.Warnings)
+	}
+	if !strings.Contains(res.Snapshot.Warnings[0], missing) {
+		t.Errorf("快照告警应点名未注入的路径 %s，实际 %v", missing, res.Snapshot.Warnings)
+	}
+	// 告警不得借用 manifestWarnings 渠道：那条渠道会被冠以「规范清单未能读取」头，
+	// 而清单读得好好的，是条目指向的文件不在。
+	if strings.Contains(res.Block, "未能读取") {
+		t.Errorf("清单本身可读，正文不该出现「未能读取」头：\n%s", res.Block)
+	}
+
+	// 落盘形态也要对上：键名是磁盘格式契约的一部分（req:backend/disk-format#snapshot）。
+	raw, err := os.ReadFile(snapshotPath(root, res.Snapshot.Meta.ID))
+	if err != nil {
+		t.Fatalf("读取快照文件失败: %v", err)
+	}
+	var probe struct {
+		Dropped  []DroppedEntry `json:"dropped"`
+		Warnings []string       `json:"warnings"`
+	}
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		t.Fatalf("快照 JSON 非法: %v", err)
+	}
+	if len(probe.Warnings) == 0 {
+		t.Error("磁盘上的快照没有 warnings 键的值——字段名漂了（契约键为 `warnings`）")
+	}
+	// 落盘的 dropped 与 warnings 说的是同一件事。
+	if len(probe.Dropped) != 1 || probe.Dropped[0].File != missing {
+		t.Fatalf("磁盘快照的 dropped 应恰有 %s 一条，实际 %+v", missing, probe.Dropped)
+	}
+	if !strings.Contains(probe.Warnings[0], probe.Dropped[0].Reason) {
+		t.Errorf("磁盘快照的 warnings 应含 dropped 的原因文本，实际 warnings=%v dropped=%+v",
+			probe.Warnings, probe.Dropped)
 	}
 }
 
