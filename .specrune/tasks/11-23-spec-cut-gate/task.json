@@ -23,5 +23,7 @@
   "decompose_reason": "不拆：一处正则与一次校验口径的改动，加上本仓同批修正；拆开会得到一个改门禁但不修本仓、或修本仓但门禁仍绿的半成品。",
   "relatedFiles": [],
   "notes": "",
-  "meta": {}
+  "meta": {
+    "pr_url": "https://github.com/SpecRune/SpecRune/pull/128"
+  }
 }

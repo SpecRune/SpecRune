@@ -23,5 +23,7 @@
   "decompose_reason": "一次判读+删除+修引用：12 份 guides 是同一批判据下的取舍，拆开会让 index 与交叉引用两次改动互相打脸。先由 research 给出逐文件取舍，再一次性落盘并跑 specs --check。",
   "relatedFiles": [],
   "notes": "",
-  "meta": {}
+  "meta": {
+    "pr_url": "https://github.com/SpecRune/SpecRune/pull/128"
+  }
 }
