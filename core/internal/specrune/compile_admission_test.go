@@ -389,3 +389,54 @@ func TestSnapshotEvictionPrunesLatestKeys(t *testing.T) {
 		t.Errorf("额度内的会话基准被误删了: %+v", last)
 	}
 }
+
+// TestManifestBadRowWarnsWithoutFailingHeader：清单里的坏行只进 res.Warnings，
+// 不冒充「整份清单没读到」。
+//
+// 坏行此前在 readManifest 里直接 continue：prompt 里什么都不说，stdout / 快照里也没有
+// 记录，子代理少拿一条规范而事后无从查起。走 manifestWarnings 又会过头——那条渠道
+// 会被冠以「规范清单未能读取」头，而清单读得好好的，其余条目照常注入。
+func TestManifestBadRowWarnsWithoutFailingHeader(t *testing.T) {
+	root, taskDir := compileFixture(t, "badrow")
+	rel := ".specrune/spec/ok.md"
+	writeSpecFile(t, root, rel, "# 规范\n坏行之外的条目照常注入。\n")
+
+	// 基线：只有合法条目时编译一次，记下注入块。
+	writeManifest(t, root, taskDir, "implement", fmt.Sprintf(`{"file": %q, "reason": "合法条目"}`, rel))
+	baseline := compileFor(t, root, taskDir, "implement")
+
+	// 加入坏行：第 1 行坏 JSON、第 3 行没有 file/path，合法条目挪到第 2 行。
+	writeManifest(t, root, taskDir, "implement",
+		`{"file": ".specrune/spec/ok.md" ,,,}`,
+		fmt.Sprintf(`{"file": %q, "reason": "合法条目"}`, rel),
+		`{"reason": "没有 file/path"}`)
+	res := compileFor(t, root, taskDir, "implement")
+
+	joined := strings.Join(res.Warnings, "\n")
+	for _, want := range []string{"implement.jsonl 第 1 行未生效", "implement.jsonl 第 3 行未生效"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("坏行应逐行进 res.Warnings（缺 %q），实际 warnings=%v", want, res.Warnings)
+		}
+	}
+	if strings.Contains(res.Block, "未能读取") {
+		t.Errorf("清单本身可读，正文不该出现「未能读取」头：\n%s", res.Block)
+	}
+	// 合法条目照常注入，且注入块一字不差。
+	injected := false
+	for _, e := range res.Entries {
+		if e.Source == "manifest" && filepath.ToSlash(e.File) == rel {
+			injected = true
+		}
+	}
+	if !injected {
+		t.Errorf("合法条目 %s 应照常注入，实际 entries=%+v", rel, res.Entries)
+	}
+	if res.Block != baseline.Block {
+		t.Errorf("坏行不改变注入内容，Block 应与无坏行时逐字节相同\n--- baseline ---\n%s\n--- got ---\n%s",
+			baseline.Block, res.Block)
+	}
+	// 行级告警随快照落盘：事后唯一能回答「那轮为什么少了一条规范」的地方。
+	if res.Snapshot == nil || len(res.Snapshot.Warnings) == 0 {
+		t.Fatalf("行级告警应随快照落盘，实际 snapshot=%+v", res.Snapshot)
+	}
+}

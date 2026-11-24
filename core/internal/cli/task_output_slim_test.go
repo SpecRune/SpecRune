@@ -9,6 +9,7 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -400,6 +401,69 @@ func TestTaskAddContextSingleFormUnchanged(t *testing.T) {
 		t.Fatalf("单文件 --json 退出码 %d\nstderr=%s", res.code, res.stderr)
 	}
 	assertJSONKeys(t, "add-context", res.stdout, []string{"added", "already", "count", "file", "reason"})
+}
+
+// TestTaskListContextReportsSkippedRows：清单里的坏行要列出来。此前 list-context 只数
+// 合法条目，手改写错一行没有任何命令会说出来（req:backend/disk-format#artifacts-and-manifest）。
+func TestTaskListContextReportsSkippedRows(t *testing.T) {
+	app, _, dir, _ := newStatusTestTask(t, "skipped-rows")
+	content := strings.Join([]string{
+		`{"file": "docs/old.md", "reason": "合法条目"}`,
+		`{"file": "docs/broken.md" ,,}`,
+		`{"reason": "没有 file/path"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(dir, specrune.FileImplementJL), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ref := filepath.Base(dir)
+
+	res := jsonCLI(app, "task", "list-context", ref, "--json")
+	if res.code != 0 {
+		t.Fatalf("list-context --json 退出码 %d\nstderr=%s", res.code, res.stderr)
+	}
+	var out struct {
+		Implement struct {
+			Entries []map[string]string `json:"entries"`
+			Count   int                 `json:"count"`
+			Skipped []struct {
+				Line   int    `json:"line"`
+				Reason string `json:"reason"`
+			} `json:"skipped"`
+		} `json:"implement.jsonl"`
+		Check struct {
+			Skipped []struct {
+				Line int `json:"line"`
+			} `json:"skipped"`
+		} `json:"check.jsonl"`
+	}
+	if err := json.Unmarshal([]byte(res.stdout), &out); err != nil {
+		t.Fatalf("list-context --json 输出不是合法 JSON: %v\n%s", err, res.stdout)
+	}
+	if out.Implement.Count != 1 || len(out.Implement.Entries) != 1 {
+		t.Errorf("count / entries 应只数合法条目，实际 count=%d entries=%v", out.Implement.Count, out.Implement.Entries)
+	}
+	if len(out.Implement.Skipped) != 2 {
+		t.Fatalf("skipped 应列出 2 条坏行，实际 %+v", out.Implement.Skipped)
+	}
+	for i, want := range []int{2, 3} {
+		if got := out.Implement.Skipped[i]; got.Line != want || got.Reason == "" {
+			t.Errorf("skipped[%d] = {line:%d, reason:%q}, want line %d 且带原因", i, got.Line, got.Reason, want)
+		}
+	}
+	// 没有清单时 skipped 也得在：键恒在，下游才不必先判断键在不在。
+	if out.Check.Skipped == nil {
+		t.Errorf("check.jsonl 不存在时 skipped 应为空数组而非缺失/null：\n%s", res.stdout)
+	}
+
+	res = jsonCLI(app, "task", "list-context", ref)
+	if res.code != 0 {
+		t.Fatalf("list-context 退出码 %d\nstderr=%s", res.code, res.stderr)
+	}
+	for _, want := range []string{"implement.jsonl (1 条)", "docs/old.md", "第 2 行未生效", "第 3 行未生效", "不是合法的 JSON 对象", "没有 file/path 键"} {
+		if !strings.Contains(res.stdout, want) {
+			t.Errorf("text 模式输出应含 %q：\n%s", want, res.stdout)
+		}
+	}
 }
 
 func assertEntries(t *testing.T, dir, name string, want []specrune.ContextEntryRow) {

@@ -1519,7 +1519,13 @@ func (a *App) taskListContext(args []string) error {
 		for _, r := range real {
 			entries = append(entries, map[string]string{"file": r.File, "reason": r.Reason})
 		}
-		out[name] = map[string]any{"entries": entries, "count": len(real)}
+		// 坏行也列出来（键恒在）：count 只数生效的条目，但手改写坏的行得有地方看见。
+		skipped := specrune.SkippedEntries(rows)
+		skips := make([]map[string]any, 0, len(skipped))
+		for _, r := range skipped {
+			skips = append(skips, map[string]any{"line": r.Line, "reason": r.Skipped})
+		}
+		out[name] = map[string]any{"entries": entries, "count": len(real), "skipped": skips}
 	}
 	if flags.boolFlag("json") {
 		return a.printJSON(out)
@@ -1536,6 +1542,10 @@ func (a *App) taskListContext(args []string) error {
 		}
 		for _, e := range entries {
 			fmt.Fprintf(a.Stdout, "  %s\n      %s\n", e["file"], e["reason"])
+		}
+		skips, _ := m["skipped"].([]map[string]any)
+		for _, s := range skips {
+			fmt.Fprintf(a.Stdout, "  第 %v 行未生效：%v\n", s["line"], s["reason"])
 		}
 	}
 	return nil

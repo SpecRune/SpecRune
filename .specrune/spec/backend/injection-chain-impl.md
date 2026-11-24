@@ -87,7 +87,7 @@
 | 条件 | 候选来源 |
 |---|---|
 | `agent == "research"` | 研究专用导航装配；递归发现 spec 根目录及嵌套 Markdown，根公共规范在前，主题组按 `interleaveGroups` 加权；只交付路径和简短主题，`Source:"scope"`、`Kind:"navigation"` |
-| 否则且 `taskDir != ""` | 先 `readManifest`（读 `<taskDir>/<agent>.jsonl`），后 `artifactCandidates`（prd → design → implement） |
+| 否则且 `taskDir != ""` | 先 `readManifest`（读 `<taskDir>/<agent>.jsonl`），后 `artifactCandidates`（prd → design → implement）；清单坏行（不是 JSON 对象、没有 `file`/`path`）不进候选，各出一条「清单 `<agent>.jsonl` 第 k 行未生效」进 `res.Warnings`——不进 `manifestWarnings`，prompt 不会被冠以「规范清单未能读取」 |
 | `taskDir == ""` | 只留一条 Warning 进 `res.Warnings`（`:340`） |
 
 ### Research 导航与记录

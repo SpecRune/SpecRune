@@ -348,8 +348,9 @@ func FindTask(repoRoot, ref string) (*TaskInfo, error) {
 // TaskSummaryOf 构造任务的精简视图。
 func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) map[string]any {
 	dir := t.Directory
-	// manifest 一趟读双用：contextCnt（全部条目数）与 specRefs（指向规范层
-	// 的条目，看板「共享规范」关联组的数据锚，与 Rust data.rs 同步产出）。
+	// manifest 一趟读双用：contextCnt（生效行数：坏行没有生效不计，种子行
+	// 照旧计入以保持看板口径）与 specRefs（指向规范层的条目，看板「共享规范」
+	// 关联组的数据锚，与 Rust data.rs 同步产出）。
 	implRows, _ := ReadContextFile(filepath.Join(dir, FileImplementJL))
 	checkRows, _ := ReadContextFile(filepath.Join(dir, FileCheckJL))
 	implMD := ""
@@ -377,7 +378,7 @@ func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) ma
 		"hasImpl":    fileExists(filepath.Join(dir, FileImplement)),
 		"path":       dir,
 		"active":     t.DirName == activeRef,
-		"contextCnt": len(implRows) + len(checkRows),
+		"contextCnt": countEffectiveRows(implRows) + countEffectiveRows(checkRows),
 	}
 	specSet := map[string]bool{}
 	for _, r := range append(implRows, checkRows...) {
@@ -461,6 +462,10 @@ func countDone(children []string, statuses map[string]string) int {
 //   - 正常行 `{"file":..,"reason":..}`
 //   - 上游的种子行 `{"_example": ...}` —— 标记为 Example 并跳过消费
 //   - 研究代理写出的 `{"path":..,"description":..}` 变体（research.md 里的示例）
+//
+// 坏行（不是 JSON 对象、没有 file/path）不让整个清单失效，但也不静默丢弃：
+// 以 Skipped 非空的行带出原因（req:backend/disk-format#artifacts-and-manifest）。
+// 空行不占位。
 func ReadContextFile(path string) ([]ContextEntryRow, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -470,47 +475,99 @@ func ReadContextFile(path string) ([]ContextEntryRow, error) {
 		return nil, err
 	}
 	var out []ContextEntryRow
-	for line := range strings.SplitSeq(string(raw), "\n") {
+	lineNo := 0
+	// 剥掉开头的 BOM：PowerShell 5.1 的 `>` / `Out-File -Encoding UTF8` 会写它，
+	// 不剥的话第 1 行会被当成坏行。
+	for line := range strings.SplitSeq(strings.TrimPrefix(string(raw), "\ufeff"), "\n") {
+		lineNo++
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		var obj map[string]any
-		if err := json.Unmarshal([]byte(line), &obj); err != nil {
-			// 坏行跳过而不是让整个清单失效
-			continue
-		}
-		if _, isExample := obj["_example"]; isExample {
-			out = append(out, ContextEntryRow{Example: true})
-			continue
-		}
-		file := firstNonEmpty(str(obj["file"]), str(obj["path"]))
-		if file == "" {
-			continue
-		}
-		reason := firstNonEmpty(str(obj["reason"]), str(obj["description"]))
-		out = append(out, ContextEntryRow{File: file, Reason: reason})
+		out = append(out, parseManifestRow(lineNo, line))
 	}
 	return out, nil
 }
 
-// ContextEntryRow 是 jsonl 里的一行。
+// ContextEntryRow 是 jsonl 里的一行：合法条目（File + Reason）、种子行（Example），
+// 或没有生效的坏行（Skipped 非空）。
 type ContextEntryRow struct {
 	File    string `json:"file"`
 	Reason  string `json:"reason"`
 	Example bool   `json:"-"`
+
+	// Kind 是条目行的 type 修饰（file / artifact，缺省 file），readManifest 消费；
+	// 体检路径不关心它。
+	Kind string `json:"-"`
+
+	// Line 是该行在文件里的行号（从 1 起）：validate / doctor / list-context 的输出
+	// 都要说清「第几行」，否则手改清单的人只能自己数。
+	Line int `json:"-"`
+
+	// Skipped 非空表示这一行没有生效，值是原因（不含行号，行号在 Line）。
+	// 不进 JSON：add-context 只写合法行，坏行只来自手改。
+	Skipped string `json:"-"`
 }
 
-// RealEntries 过滤掉种子行，只留真实条目。
+// RealEntries 过滤掉种子行与坏行，只留真实条目。
 func RealEntries(rows []ContextEntryRow) []ContextEntryRow {
 	out := make([]ContextEntryRow, 0, len(rows))
 	for _, r := range rows {
-		if r.Example || r.File == "" {
+		if r.Example || r.Skipped != "" || r.File == "" {
 			continue
 		}
 		out = append(out, r)
 	}
 	return out
+}
+
+// SkippedEntries 只留没有生效的坏行，保持文件里的行序。
+func SkippedEntries(rows []ContextEntryRow) []ContextEntryRow {
+	out := make([]ContextEntryRow, 0)
+	for _, r := range rows {
+		if r.Skipped == "" {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// countEffectiveRows 数生效的行：坏行（Skipped 非空）没有生效，不算条目；
+// 种子行照旧计入——它改动前就在计数里，看板口径不变。
+func countEffectiveRows(rows []ContextEntryRow) int {
+	n := 0
+	for _, r := range rows {
+		if r.Skipped == "" {
+			n++
+		}
+	}
+	return n
+}
+
+// parseManifestRow 把 jsonl 的一行（已去空白）分类成条目行 / 种子行 / 坏行。
+// ReadContextFile 与 readManifest 共用同一套判据与原因字面量：同一行在「体检」
+// 与「注入」两条路径下必须给出同一种说法，否则手改清单的人会看到两套口径。
+func parseManifestRow(lineNo int, line string) ContextEntryRow {
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(line), &obj); err != nil || obj == nil {
+		// null 之类非对象的合法 JSON 值同样不是清单条目，归到这一支。
+		return ContextEntryRow{Line: lineNo, Skipped: skippedRowReason("不是合法的 JSON 对象", line, err)}
+	}
+	if _, isExample := obj["_example"]; isExample {
+		return ContextEntryRow{Example: true, Line: lineNo}
+	}
+	// 兼容 `file` 与旧版的 `path`。
+	file := firstNonEmpty(str(obj["file"]), str(obj["path"]))
+	if file == "" {
+		return ContextEntryRow{Line: lineNo, Skipped: skippedRowReason("没有 file/path 键", line, nil)}
+	}
+	return ContextEntryRow{
+		File:   file,
+		Reason: firstNonEmpty(str(obj["reason"]), str(obj["description"])),
+		Kind:   firstNonEmpty(str(obj["type"]), "file"),
+		Line:   lineNo,
+	}
 }
 
 // --- 小工具 ---
@@ -527,6 +584,20 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// skippedRawRunes 是坏行原因里保留的原文长度上限：原因要进 validate / doctor 的单行输出，
+// 整行照搬会把真正有用的行号淹没在长文本里。
+const skippedRawRunes = 40
+
+// skippedRowReason 拼出坏行的原因：「<为什么没生效>：「<原文前 40 字>」」。解析错误只在
+// JSON 坏时才有，附在括号里。ReadContextFile 与 readManifest 共用它，两条路径对同一行的说法一致。
+func skippedRowReason(why, raw string, err error) string {
+	reason := fmt.Sprintf("%s：「%s」", why, truncateRunes(raw, skippedRawRunes))
+	if err != nil {
+		reason += fmt.Sprintf("（%v）", err)
+	}
+	return reason
 }
 
 func toStringSlice(v any) []string {

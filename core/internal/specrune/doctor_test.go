@@ -157,6 +157,30 @@ func TestDoctorManifestDangling(t *testing.T) {
 	}
 }
 
+// TestDoctorManifestBadRowIsError：坏行与引用悬空同级——清单比子代理实际拿到的上下文多，
+// doctor 必须说出来，且点明是第几行。
+func TestDoctorManifestBadRowIsError(t *testing.T) {
+	root := newDoctorRepo(t)
+	writeManifest(t, root, "t-doc", "implement", "{not json\n{\"reason\": \"没有 file\"}")
+
+	res, err := Doctor(root, false)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	var hits []string
+	for _, e := range res.Errors {
+		if strings.HasPrefix(e, ".specrune/tasks/t-doc/implement.jsonl") {
+			hits = append(hits, e)
+		}
+	}
+	if len(hits) != 2 {
+		t.Fatalf("每条坏行各报 1 条 implement.jsonl 的 error，实际 %v", res.Errors)
+	}
+	if !strings.Contains(hits[0], "第 1 行") || !strings.Contains(hits[1], "第 2 行") {
+		t.Errorf("error 应逐条点明行号，实际 %q / %q", hits[0], hits[1])
+	}
+}
+
 func TestDoctorArchiveAndEmptyExempt(t *testing.T) {
 	root := newDoctorRepo(t)
 	// archive 下的旧报告不改写、不追责（req:codex-host#codex-scope-assets）。

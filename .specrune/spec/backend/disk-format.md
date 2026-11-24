@@ -269,6 +269,10 @@ title: 会话记录存储改造
   （路径仓库相对）。解析侧容忍别名（`file`∨`path`、`reason`∨`description`），**写侧不使用
   别名**——别名是容错，不是第二种规范形态。
 - 变体行可能带额外键：解析侧**保留并如实标注**，不静默过滤；fork 同理不要丢弃未知键的行。
+- **坏行被跳过，但不静默**（不是 JSON 对象、没有 `file`/`path` 的行；`_example` 种子行与空行不算）：
+  读取方 `ReadContextFile` 把它们带成 `ContextEntryRow.Skipped`（行号在 `Line`，从 1 起），`RealEntries`
+  不算它们；`task validate` 逐清单报「有 N 行被跳过」、compile 把「清单 `<agent>.jsonl` 第 k 行未生效」
+  写进 `res.Warnings`（不进 prompt 正文）、`task list-context` 的 `skipped` 数组逐行列出、`doctor` 按行报 error。
 - **产物正文是 GFM markdown，任务清单是常态**：写侧会把步骤写成 `- [ ]` / `- [x]`，读侧
   必须认识这个语法。新增读取方时把任务清单写进必认语法（看板侧的 `li` 渲染器是证据）。
 
