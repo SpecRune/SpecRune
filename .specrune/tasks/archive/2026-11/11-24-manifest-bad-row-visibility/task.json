@@ -3,7 +3,7 @@
   "name": "manifest-bad-row-visibility",
   "title": "清单坏行静默跳过：validate / compile / list-context 三处补可见性",
   "description": "implement/check.jsonl 里格式坏的行（非法 JSON、没有 file/path 键）在 task validate、context compile、task list-context 三处都被静默跳过，谁也不会被告知。改为：读清单时标记被跳过的行及原因，validate 报问题、compile 写 warnings（不走「未能读取」头）、list-context 列出来；doctor 同步。不改变合法条目的行为。",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "Jia Sui",
   "assignee": "Jia Sui",
   "createdAt": "2026-11-24",
-  "completedAt": null,
+  "completedAt": "2026-11-24",
   "branch": "task/manifest-bad-row-visibility",
   "base_branch": "master",
   "worktree_path": null,
@@ -22,6 +22,6 @@
   "parent": null,
   "decompose_reason": "一个读层字段 + 四个入口各几行 + 三个测试文件；全部围绕同一对函数 ReadContextFile / RealEntries",
   "relatedFiles": [],
-  "notes": "",
+  "notes": "- [2026-11-24] PR #135 squash 合入 master（3935a1f）；两轮复核 Round 1 red → 修复 → Round 2 green",
   "meta": {}
 }
