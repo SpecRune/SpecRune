@@ -324,8 +324,8 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 
 	var cands []candidate
 	var researchParts []string
-	// 单独留一份：manifestWarnings 要进 prompt 正文，而 res.Warnings 只走 stderr——
-	// 子代理读不到 stderr。
+	// 单独留一份：manifestWarnings 要进 prompt 正文；res.Warnings 走 stdout / 快照，
+	// 子代理不转述就到不了 prompt 正文。
 	var manifestWarnings []string
 	if agent == "research" {
 		// 两本账闭环（req:injection-chain#research-package-priority）：优先包为 nil（未显式声明）时
