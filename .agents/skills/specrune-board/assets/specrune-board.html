@@ -942,9 +942,13 @@
   // jsonl 清单：每行一个对象，写侧只写 {file, reason}，解析侧容忍别名。
   // 行分类与 core/internal/specrune/task.go 的 parseManifestRow 同口径：
   // 合法条目 = 有 file/path 的非 _example 行；坏行/种子行单列，不计入条目。
+  // 与 Go 侧 timeline.go 的 truncateRunes 同语义：超长截断并补省略号，去尾随空格。
   function truncateRunes(s, n) {
-    const chars = Array.from(String(s == null ? '' : s));
-    return chars.length > n ? chars.slice(0, n).join('') : String(s == null ? '' : s);
+    const text = String(s == null ? '' : s);
+    const chars = Array.from(text);
+    if (n <= 0) return '';
+    if (chars.length <= n) return text;
+    return chars.slice(0, n).join('').replace(/ +$/, '') + '…';
   }
   function skippedRowReason(why, raw, err) {
     let out = why + '：「' + truncateRunes(raw, 40) + '」';
