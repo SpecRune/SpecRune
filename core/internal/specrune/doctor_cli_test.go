@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	jsonv2 "encoding/json/v2"
 )
 
 func writePluginRecord(t *testing.T, repoRoot, adapter, body string) {
@@ -19,10 +21,26 @@ func writePluginRecord(t *testing.T, repoRoot, adapter, body string) {
 	}
 }
 
+// cliPath 要经 Marshal 落盘：手拼 JSON 字符串时 Windows 路径里的反斜杠
+// 会变成非法转义，记录解析失败，后面的断言就什么都测不到。
+func mustRecord(t *testing.T, rec map[string]string) string {
+	t.Helper()
+	body, err := jsonv2.Marshal(rec)
+	if err != nil {
+		t.Fatalf("marshal %+v: %v", rec, err)
+	}
+	return string(body)
+}
+
+func writeCLIRecord(t *testing.T, repoRoot, adapter, cliPath string) {
+	t.Helper()
+	writePluginRecord(t, repoRoot, adapter, mustRecord(t, map[string]string{"version": "1.0.0", "cliPath": cliPath}))
+}
+
 func TestReadPluginCLIRecordsSortsAndSkipsJunk(t *testing.T) {
 	root := t.TempDir()
-	writePluginRecord(t, root, "pi", `{"version":"1.0.0","cliPath":"/opt/specrune"}`)
-	writePluginRecord(t, root, "claude", `{"version":"1.0.0","cliPath":"/opt/specrune"}`)
+	writeCLIRecord(t, root, "pi", "/opt/specrune")
+	writeCLIRecord(t, root, "claude", "/opt/specrune")
 	// 坏 JSON、非适配器名（备份文件）、缺 cliPath 的旧记录都要能读下去。
 	writePluginRecord(t, root, "codex", `{ not json`)
 	writePluginRecord(t, root, "claude.json.bak", `{"cliPath":"/x"}`)
@@ -56,8 +74,8 @@ func TestDoctorSharedCLIReportsMismatchAndLegacyLeftover(t *testing.T) {
 		t.Fatalf("mkdir leftover: %v", err)
 	}
 
-	writePluginRecord(t, root, "claude", `{"version":"0.9.0","cliPath":"`+legacyCLI+`"}`)
-	writePluginRecord(t, root, "pi", `{"version":"1.0.0","cliPath":"`+shared+`"}`)
+	writePluginRecord(t, root, "claude", mustRecord(t, map[string]string{"version": "0.9.0", "cliPath": legacyCLI}))
+	writeCLIRecord(t, root, "pi", shared)
 	writePluginRecord(t, root, "codex", `{"version":"1.0.0"}`)
 
 	var res DoctorResult
@@ -90,9 +108,9 @@ func TestDoctorSharedCLISilentWhenHostsAgree(t *testing.T) {
 	if err := os.Symlink(shared, link); err != nil {
 		t.Skipf("symlink 不可用: %v", err)
 	}
-	writePluginRecord(t, root, "claude", `{"cliPath":"`+shared+`"}`)
+	writeCLIRecord(t, root, "claude", shared)
 	// 同一个文件换个写法（symlink）也算一致。
-	writePluginRecord(t, root, "pi", `{"cliPath":"`+link+`"}`)
+	writeCLIRecord(t, root, "pi", link)
 
 	var res DoctorResult
 	DoctorSharedCLI(root, &res)
@@ -119,7 +137,7 @@ func TestDoctorSharedCLIHintsLeftoverEvenWhenHostsAgree(t *testing.T) {
 	if err := os.WriteFile(recorded, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatalf("write recorded: %v", err)
 	}
-	writePluginRecord(t, root, "dsh", `{"cliPath":"`+recorded+`"}`)
+	writeCLIRecord(t, root, "dsh", recorded)
 
 	var res DoctorResult
 	DoctorSharedCLI(root, &res)
@@ -135,7 +153,7 @@ func TestDoctorSharedCLIHintsLeftoverEvenWhenHostsAgree(t *testing.T) {
 func TestDoctorSharedCLIWarnsWhenRecordedCLIGone(t *testing.T) {
 	root := t.TempDir()
 	gone := filepath.Join(t.TempDir(), "specrune")
-	writePluginRecord(t, root, "dsh", `{"cliPath":"`+gone+`"}`)
+	writeCLIRecord(t, root, "dsh", gone)
 
 	var res DoctorResult
 	DoctorSharedCLI(root, &res)
