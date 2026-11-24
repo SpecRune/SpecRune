@@ -360,9 +360,11 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		res.Warnings = append(res.Warnings, warnings...)
 		res.BudgetDrops += omitted
 	} else if taskDir != "" {
+		manifestEntries, warns, rowWarns := readManifest(repoRoot, taskDir, agent)
 		// 告警必须收下：丢弃它们，子代理只会以为自己拿到了完整的规范上下文。
-		manifestEntries, warns := readManifest(repoRoot, taskDir, agent)
-		res.Warnings = append(res.Warnings, warns...)
+		// 行级告警只进 res.Warnings、不进 manifestWarnings：清单读到了，只是某几行坏了，
+		// 不该被说成「规范清单未能读取」。
+		res.Warnings = append(append(res.Warnings, warns...), rowWarns...)
 		manifestWarnings = warns
 		cands = append(cands, manifestEntries...)
 		cands = append(cands, artifactCandidates(repoRoot, taskDir)...)
@@ -536,24 +538,32 @@ func countManifestEntries(entries []SnapshotEntry) int {
 }
 
 // readManifest 读取某个角色的 jsonl 清单并转成候选。
-func readManifest(repoRoot, taskDir, agent string) ([]candidate, []string) {
+//
+// 返回值：候选、整份清单层面的告警（不存在 / 读不了，会变成 prompt 的「规范清单未能读取」头）、
+// 以及逐行的告警（坏行没有生效）。两类分开：清单读得好好的，只是某几行坏了，
+// 不该被说成整份清单没读到。坏行判据与 ReadContextFile 保持一致（req:backend/injection-chain-impl#candidate-selection）。
+func readManifest(repoRoot, taskDir, agent string) (cands []candidate, headerWarns []string, rowWarns []string) {
 	path := filepath.Join(taskDir, agent+".jsonl")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, []string{fmt.Sprintf("%s.jsonl 不存在——子代理只会收到任务产物上下文", agent)}
+			return nil, []string{fmt.Sprintf("%s.jsonl 不存在——子代理只会收到任务产物上下文", agent)}, nil
 		}
-		return nil, []string{fmt.Sprintf("%s.jsonl 读取失败：%v", agent, err)}
+		return nil, []string{fmt.Sprintf("%s.jsonl 读取失败：%v", agent, err)}, nil
 	}
 
 	var out []candidate
+	lineNo := 0
 	for line := range strings.SplitSeq(string(raw), "\n") {
+		lineNo++
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
 		var obj map[string]any
 		if err := json.Unmarshal([]byte(line), &obj); err != nil {
+			rowWarns = append(rowWarns, manifestRowWarning(agent, lineNo,
+				skippedRowReason("不是合法的 JSON 对象", line, err)))
 			continue
 		}
 		if _, isExample := obj["_example"]; isExample {
@@ -562,6 +572,8 @@ func readManifest(repoRoot, taskDir, agent string) ([]candidate, []string) {
 		// 兼容 `file` 与旧版的 `path`
 		ref := firstNonEmpty(str(obj["file"]), str(obj["path"]))
 		if ref == "" {
+			rowWarns = append(rowWarns, manifestRowWarning(agent, lineNo,
+				skippedRowReason("没有 file/path 键", line, nil)))
 			continue
 		}
 		kind := firstNonEmpty(str(obj["type"]), "file")
@@ -576,7 +588,12 @@ func readManifest(repoRoot, taskDir, agent string) ([]candidate, []string) {
 			HeaderLabel: rel,
 		})
 	}
-	return out, nil
+	return out, nil, rowWarns
+}
+
+// manifestRowWarning 是清单里某一坏行的告警文本，进 res.Warnings / 快照。
+func manifestRowWarning(agent string, lineNo int, reason string) string {
+	return fmt.Sprintf("清单 %s.jsonl 第 %d 行未生效：%s", agent, lineNo, reason)
 }
 
 // dedupeCandidates 按规范化路径去重，保留首次出现的那条：清单的书写顺序就是人的编排意图，

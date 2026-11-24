@@ -414,7 +414,8 @@ func designAlternativesGuidance(ref string) string {
 //
 // 返回空切片表示通过。检查项刻意是「会导致静默失效」的那些：
 // 缺 title/description 会让任务记录不完整，空清单会让子代理在零上下文下运行，
-// workflow.md 坏掉会让逐轮面包屑静默消失。
+// workflow.md 坏掉会让逐轮面包屑静默消失，清单里的坏行与悬空引用会让子代理
+// 拿到比清单更薄的上下文（req:task-validate-contract#task-validate-contract）。
 func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 	var problems []string
 
@@ -465,6 +466,22 @@ func ValidateProject(repoRoot, taskRef, contextKey string) []string {
 		}
 		if len(RealEntries(rows)) == 0 {
 			problems = append(problems, fmt.Sprintf("%s 没有未整理的条目（子代理会拿到零规范上下文）", name))
+		}
+		// 坏行在读取时被跳过；悬空引用在 compile 时被丢弃（有告警，但只出现在子代理
+		// 那一侧的输出里）。两者都让子代理拿到的上下文比清单薄，validate 得在派发前说出来。
+		// 存在性与 doctor 同一判据（repoFileExists），不读内容。
+		if skipped := SkippedEntries(rows); len(skipped) > 0 {
+			parts := make([]string, 0, len(skipped))
+			for _, r := range skipped {
+				parts = append(parts, fmt.Sprintf("第 %d 行：%s", r.Line, r.Skipped))
+			}
+			problems = append(problems, fmt.Sprintf("%s 有 %d 行被跳过（格式坏了，没有生效）：%s",
+				name, len(skipped), strings.Join(parts, "；")))
+		}
+		for _, r := range RealEntries(rows) {
+			if !repoFileExists(repoRoot, r.File) {
+				problems = append(problems, fmt.Sprintf("%s 引用了不存在的文件：%s（第 %d 行）", name, r.File, r.Line))
+			}
 		}
 	}
 

@@ -44,6 +44,14 @@
 **用法错仍是 2**：缺任务引用在 `requireRepo` 之前判（`error-handling.md` 的顺序契约），
 与本节无关，未改动。
 
+**清单相关的 problems**（`core/internal/specrune/ops.go` 的 `ValidateProject`，req:backend/disk-format#artifacts-and-manifest）：
+两份清单各查两项，都是「子代理会静默拿到比清单更薄的上下文」的形态；文本进同一个 `problems` 数组，不新增载荷键。
+
+| 检查项 | 文本 |
+|---|---|
+| 坏行（不是 JSON 对象、没有 `file`/`path`） | 每清单一条：`<name> 有 N 行被跳过（格式坏了，没有生效）：第 k 行：<原因>；…` |
+| `file` 指向不存在的文件 | 每条引用一条：`<name> 引用了不存在的文件：<file>（第 k 行）`——只查存在性（与 `doctor` 同一判据），不读内容 |
+
 ## 测试判据：断言退出码，不是断言输出形态 {#exit-code-test-criteria}
 
 四个格子**逐格一条断言**——「有/无 problems」两态 × 「`--json`/文本」两形态：
