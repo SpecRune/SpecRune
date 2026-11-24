@@ -1545,7 +1545,7 @@ func (a *App) taskListContext(args []string) error {
 		}
 		skips, _ := m["skipped"].([]map[string]any)
 		for _, s := range skips {
-			fmt.Fprintf(a.Stdout, "  第 %v 行没有生效：%v\n", s["line"], s["reason"])
+			fmt.Fprintf(a.Stdout, "  第 %v 行未生效：%v\n", s["line"], s["reason"])
 		}
 	}
 	return nil

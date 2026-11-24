@@ -12,7 +12,7 @@ implement/check.jsonl 里格式坏的行——非法 JSON、没有 `file`/`path`
 - `ReadContextFile`（`core/internal/specrune/task.go:464-493`）同样逻辑，注释「坏行跳过而不是让整个清单失效」——跳过是对的，但跳过的事实没有带出来。
 - `readManifest` 唯一调用点 `context.go:364`：`manifestEntries, warns := readManifest(...)`；`warns` 进 `manifestWarnings`（:366），在 :458-462 被冠以「规范清单**未能读取**，本次只注入了任务产物上下文」头放进 prompt——对坏行是误标（其余条目照常注入）。
 - `res.Warnings` 三通道已由 #133 接通：stdout `warnings`（`ipc/methods.go` omitempty）、快照 `warnings`、Codex 头计数。
-- `RealEntries`（`task.go:505-512`）过滤 `Example || File == ""`，是 `ValidateProject`（`ops.go:455-469`）、`doctor.go:100-110`、`ContainsContextEntry`（`ops.go:51-62`）、`CuratedEntryCount`（`store.go:318-327`）、`TaskSummaryOf`（`task.go:353-354`）、`list-context`（`cli/task.go:1511-1522`）的统一入口。
+- `RealEntries`（`task.go`）过滤 `Example || Skipped != "" || File == ""`，是 `ValidateProject`（`ops.go:455-469`）、`doctor.go:100-110`、`ContainsContextEntry`（`ops.go:51-62`）、`CuratedEntryCount`（`store.go:318-327`）、`list-context`（`cli/task.go`）的统一入口；`TaskSummaryOf` 的 `contextCnt` 不走它（见 Out of Scope 的订正）。
 - `ValidateProject` 对每个清单只做两件事：`ReadContextFile` 出错报「读取失败」、`len(RealEntries(rows)) == 0` 报「没有未整理的条目」。1 条合法 + N 条坏行恒绿。
 - `doctor.go:97-110` 已检查「manifest 引用悬空」（file 指向不存在的文件 → error），注释写「context compile 对缺失文件是静默跳过」——自 #133 起已失实，顺手改。没有任何地方检查坏行。
 - `task add-context` 的写路径（`cli/task.go:1343/1409/1466`）只写合法行；坏行只来自手改。
@@ -47,7 +47,7 @@ implement/check.jsonl 里格式坏的行——非法 JSON、没有 `file`/`path`
 - 修坏行（自动改写清单）——只报告，不代改。
 - `_example` 行的语义、`add-context` 的写入校验（`TestTaskAddContextBatchRejectsBadShapes` 已覆盖）。
 - 把行级告警写进 prompt 正文——`injection-runtime.md` 的「告警要进 prompt 正文」只对「整份清单读不到」成立；单行坏掉不改变子代理拿到的上下文完整性判断，走 stdout / 快照即可。
-- `store.go` / `TaskSummaryOf` / `ContainsContextEntry` 的展示——它们经 `RealEntries` 自动正确，不需要单独显示坏行。
+- `store.go` / `ContainsContextEntry` 的展示——它们经 `RealEntries` 自动正确，不需要单独显示坏行。`TaskSummaryOf` 的 `contextCnt` 不经 `RealEntries`：坏行在返回值里会被数进计数，已改为只数生效行（`countEffectiveRows`，种子行照旧计入以保持看板口径）。
 
 ## Open Questions
 

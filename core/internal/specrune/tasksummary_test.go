@@ -9,8 +9,8 @@ import (
 
 // TestTaskSummaryOfSpecRefs：implement/check manifest 里指向 .specrune/spec/
 // 的条目进入 specRefs（去重、字典序），其余形态（普通文件行、_example
-// 种子行、跨两文件重复引用）不影响结果；无引用不设键；contextCnt 口径
-// 不变（全条目数，含种子行）。
+// 种子行、跨两文件重复引用）不影响结果；无引用不设键；contextCnt 只数
+// 生效行（坏行不计，种子行照旧计入）。
 func TestTaskSummaryOfSpecRefs(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, body string) {
@@ -23,6 +23,8 @@ func TestTaskSummaryOfSpecRefs(t *testing.T) {
 {"file":".specrune/spec/desktop/index.md","reason":"parity 防线"}
 {"file":"docs/research/x.md","reason":"非规范层不进 specRefs"}
 {"_example":"seed"}
+{bad json
+{"reason": "没有 file/path"}
 `)
 	write("check.jsonl",
 		`{"file":".specrune/spec/frontend/architecture.md","reason":"两文件重复引用去重"}
@@ -44,7 +46,7 @@ func TestTaskSummaryOfSpecRefs(t *testing.T) {
 		t.Fatalf("specRefs 去重+字典序不符：got %v want %v", refs, want)
 	}
 	if got := summary["contextCnt"].(int); got != 6 {
-		t.Fatalf("contextCnt = %d，want 6（implement 4 行 + check 2 行，含种子行）", got)
+		t.Fatalf("contextCnt = %d，want 6（implement 4 生效行 + check 2 行，含种子行；2 条坏行不计）", got)
 	}
 
 	// 无引用任务：键不设（omitempty 语义在装配层，map 层面即不出现）。

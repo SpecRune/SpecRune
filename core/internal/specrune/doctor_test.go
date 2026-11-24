@@ -161,7 +161,7 @@ func TestDoctorManifestDangling(t *testing.T) {
 // doctor 必须说出来，且点明是第几行。
 func TestDoctorManifestBadRowIsError(t *testing.T) {
 	root := newDoctorRepo(t)
-	writeManifest(t, root, "t-doc", "implement", "{not json")
+	writeManifest(t, root, "t-doc", "implement", "{not json\n{\"reason\": \"没有 file\"}")
 
 	res, err := Doctor(root, false)
 	if err != nil {
@@ -173,11 +173,11 @@ func TestDoctorManifestBadRowIsError(t *testing.T) {
 			hits = append(hits, e)
 		}
 	}
-	if len(hits) != 1 {
-		t.Fatalf("坏行应恰报 1 条 implement.jsonl 的 error，实际 %v", res.Errors)
+	if len(hits) != 2 {
+		t.Fatalf("每条坏行各报 1 条 implement.jsonl 的 error，实际 %v", res.Errors)
 	}
-	if !strings.Contains(hits[0], "第 1 行") {
-		t.Errorf("error 应点明行号，实际 %q", hits[0])
+	if !strings.Contains(hits[0], "第 1 行") || !strings.Contains(hits[1], "第 2 行") {
+		t.Errorf("error 应逐条点明行号，实际 %q / %q", hits[0], hits[1])
 	}
 }
 

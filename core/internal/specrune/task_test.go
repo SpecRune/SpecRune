@@ -45,7 +45,7 @@ func TestReadContextFileKeepsSkippedRows(t *testing.T) {
 	if r := rows[1]; r.Line != 2 || r.Skipped == "" || !strings.Contains(r.Skipped, `{"file": ".specrune/spec/b.md" ,,}`) {
 		t.Errorf("第 2 行（坏 JSON）应带行号与原文开头，实际 %+v", r)
 	}
-	if r := rows[2]; !r.Example || r.Skipped != "" {
+	if r := rows[2]; !r.Example || r.Skipped != "" || r.Line != 4 {
 		t.Errorf("第 4 行（_example）照旧是种子行、不算坏行，实际 %+v", r)
 	}
 	if r := rows[3]; r.Line != 5 || r.Skipped == "" || !strings.Contains(r.Skipped, `{"reason":`) {
@@ -93,5 +93,29 @@ func TestRealEntriesExcludesSkippedRows(t *testing.T) {
 	}
 	if skipped := SkippedEntries(rows); len(skipped) != 1 || skipped[0].Skipped != "不是合法 JSON" {
 		t.Errorf("SkippedEntries 应只留 Skipped 非空的行，实际 %+v", skipped)
+	}
+}
+
+// TestReadContextFileCRLF：CRLF 清单——\r 不能粘在文件名上，也不能让坏行
+// 的行号错位。
+func TestReadContextFileCRLF(t *testing.T) {
+	rows, err := ReadContextFile(writeBadRowManifest(t, "{\"file\":\"a.md\",\"reason\":\"r\"}\r\n{bad\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].File != "a.md" || rows[1].Line != 2 || rows[1].Skipped == "" {
+		t.Errorf("CRLF 清单应出 1 条目 + 第 2 行坏行，实际 %+v", rows)
+	}
+}
+
+// TestReadContextFileBOM：PowerShell 5.1 的 `>` / `Out-File -Encoding UTF8` 会写
+// BOM，第 1 行不能因此被报成坏行。
+func TestReadContextFileBOM(t *testing.T) {
+	rows, err := ReadContextFile(writeBadRowManifest(t, "\ufeff{\"file\":\"a.md\",\"reason\":\"r\"}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].File != "a.md" || rows[0].Skipped != "" {
+		t.Errorf("BOM 开头应剥掉 BOM 后照常解析，实际 %+v", rows)
 	}
 }

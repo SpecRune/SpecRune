@@ -459,7 +459,7 @@ func TestTaskListContextReportsSkippedRows(t *testing.T) {
 	if res.code != 0 {
 		t.Fatalf("list-context 退出码 %d\nstderr=%s", res.code, res.stderr)
 	}
-	for _, want := range []string{"implement.jsonl (1 条)", "docs/old.md", "第 2 行", "第 3 行"} {
+	for _, want := range []string{"implement.jsonl (1 条)", "docs/old.md", "第 2 行未生效", "第 3 行未生效", "不是合法的 JSON 对象", "没有 file/path 键"} {
 		if !strings.Contains(res.stdout, want) {
 			t.Errorf("text 模式输出应含 %q：\n%s", want, res.stdout)
 		}

@@ -3,7 +3,6 @@ package specrune
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -541,7 +540,7 @@ func countManifestEntries(entries []SnapshotEntry) int {
 //
 // 返回值：候选、整份清单层面的告警（不存在 / 读不了，会变成 prompt 的「规范清单未能读取」头）、
 // 以及逐行的告警（坏行没有生效）。两类分开：清单读得好好的，只是某几行坏了，
-// 不该被说成整份清单没读到。坏行判据与 ReadContextFile 保持一致（req:backend/injection-chain-impl#candidate-selection）。
+// 不该被说成整份清单没读到。行判据由 parseManifestRow 统一给出（req:backend/injection-chain-impl#candidate-selection）。
 func readManifest(repoRoot, taskDir, agent string) (cands []candidate, headerWarns []string, rowWarns []string) {
 	path := filepath.Join(taskDir, agent+".jsonl")
 	raw, err := os.ReadFile(path)
@@ -554,39 +553,27 @@ func readManifest(repoRoot, taskDir, agent string) (cands []candidate, headerWar
 
 	var out []candidate
 	lineNo := 0
-	for line := range strings.SplitSeq(string(raw), "\n") {
+	for line := range strings.SplitSeq(strings.TrimPrefix(string(raw), "\ufeff"), "\n") {
 		lineNo++
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		var obj map[string]any
-		if err := json.Unmarshal([]byte(line), &obj); err != nil {
-			rowWarns = append(rowWarns, manifestRowWarning(agent, lineNo,
-				skippedRowReason("不是合法的 JSON 对象", line, err)))
-			continue
+		row := parseManifestRow(lineNo, line)
+		switch {
+		case row.Skipped != "":
+			rowWarns = append(rowWarns, manifestRowWarning(agent, row.Line, row.Skipped))
+		case row.Example:
+		default:
+			rel := normalizeCandidatePath(repoRoot, row.File)
+			out = append(out, candidate{
+				Rel:         rel,
+				Source:      "manifest",
+				Reason:      firstNonEmpty(row.Reason, "-"),
+				Kind:        row.Kind,
+				HeaderLabel: rel,
+			})
 		}
-		if _, isExample := obj["_example"]; isExample {
-			continue
-		}
-		// 兼容 `file` 与旧版的 `path`
-		ref := firstNonEmpty(str(obj["file"]), str(obj["path"]))
-		if ref == "" {
-			rowWarns = append(rowWarns, manifestRowWarning(agent, lineNo,
-				skippedRowReason("没有 file/path 键", line, nil)))
-			continue
-		}
-		kind := firstNonEmpty(str(obj["type"]), "file")
-		reason := firstNonEmpty(str(obj["reason"]), str(obj["description"]), "-")
-
-		rel := normalizeCandidatePath(repoRoot, ref)
-		out = append(out, candidate{
-			Rel:         rel,
-			Source:      "manifest",
-			Reason:      reason,
-			Kind:        kind,
-			HeaderLabel: rel,
-		})
 	}
 	return out, nil, rowWarns
 }
