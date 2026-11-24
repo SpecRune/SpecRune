@@ -114,6 +114,7 @@ function run(args, opts = {}) {
     SPECRUNE_BIN: "",
     HOME: home,
     USERPROFILE: home,
+    PATHEXT: FIXTURE_PATHEXT,
     ...opts.env,
   };
   if (!(opts.env && pathKey(opts.env))) withDefaultPath(env);
@@ -172,6 +173,10 @@ function assertInstalled(root) {
 const DEFAULT_CLI = process.platform === "win32"
   ? join(DEFAULT_CLI_DIR, "specrune.cmd")
   : join(DEFAULT_CLI_DIR, "specrune");
+// 安装器把 PATHEXT 的每个条目原样接到命令名后面去找文件。NTFS 不分大小写，大写条目也能
+// 找到小写垫片，但注入和回显的路径会变成 specrune.CMD；夹具与断言都按小写文件名写，
+// 所以把 PATHEXT 钉成与垫片同名，用例才不依赖开发机的 PATHEXT 形态。
+const FIXTURE_PATHEXT = ".COM;.EXE;.BAT;.cmd";
 
 function expectedHookCommandFor(cli) {
   return `${JSON.stringify(resolve(cli))} hook-claude`;

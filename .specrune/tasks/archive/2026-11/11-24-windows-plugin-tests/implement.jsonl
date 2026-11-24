@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"Windows 夹具约束；本任务验证过的两类坑要写回这一节及其后新增的同级小节"}
+{"file":".specrune/spec/backend/quality-guidelines.md","reason":"分支与 PR 纪律、门禁命令与静态检查"}

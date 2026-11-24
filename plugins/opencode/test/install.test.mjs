@@ -51,6 +51,10 @@ const DEFAULT_CLI = join(
   DEFAULT_CLI_DIR,
   process.platform === "win32" ? "specrune.cmd" : "specrune",
 );
+// 安装器把 PATHEXT 的每个条目原样接到命令名后面去找文件。NTFS 不分大小写，大写条目也能
+// 找到小写垫片，但注入和回显的路径会变成 specrune.CMD；夹具与断言都按小写文件名写，
+// 所以把 PATHEXT 钉成与垫片同名，用例才不依赖开发机的 PATHEXT 形态。
+const FIXTURE_PATHEXT = ".COM;.EXE;.BAT;.cmd";
 
 function pathKey(env) {
   return Object.keys(env).find((name) => name.toUpperCase() === "PATH");
@@ -70,7 +74,7 @@ function withDefaultPath(env) {
 // 安装触发互斥拒绝，也避免技能 CLI 写到真实 ~/.agents。
 function run(args, opts = {}) {
   const home = opts.home ?? DEFAULT_HOME;
-  const env = { ...process.env, HOME: home, USERPROFILE: home, ...opts.env };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PATHEXT: FIXTURE_PATHEXT, ...opts.env };
   if (!(opts.env && pathKey(opts.env))) withDefaultPath(env);
   return spawnSync(process.execPath, [BIN, ...args], {
     encoding: "utf8",
@@ -121,7 +125,7 @@ function provideInstallerCore(pkgDir) {
 function installFrom(pkgDir, args, opts = {}) {
   provideInstallerCore(pkgDir);
   const home = opts.home ?? tempDir("specrune-oc-home-");
-  const env = { ...process.env, HOME: home, USERPROFILE: home, ...opts.env };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PATHEXT: FIXTURE_PATHEXT, ...opts.env };
   if (!(opts.env && pathKey(opts.env))) withDefaultPath(env);
   return spawnSync(process.execPath, [join(pkgDir, "bin", "specrune-opencode.mjs"), "install", ...args], {
     encoding: "utf8",

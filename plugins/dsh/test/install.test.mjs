@@ -81,6 +81,10 @@ const DEFAULT_CLI = join(
   DEFAULT_CLI_DIR,
   process.platform === "win32" ? "specrune.cmd" : "specrune",
 );
+// 安装器把 PATHEXT 的每个条目原样接到命令名后面去找文件。NTFS 不分大小写，大写条目也能
+// 找到小写垫片，但注入和回显的路径会变成 specrune.CMD；夹具与断言都按小写文件名写，
+// 所以把 PATHEXT 钉成与垫片同名，用例才不依赖开发机的 PATHEXT 形态。
+const FIXTURE_PATHEXT = ".COM;.EXE;.BAT;.cmd";
 
 function withDefaultPath(pathEnv) {
   return pathEnv ? `${DEFAULT_CLI_DIR}${delimiter}${pathEnv}` : DEFAULT_CLI_DIR;
@@ -166,7 +170,7 @@ function setup() {
 }
 
 function run(args, opts = {}) {
-  const env = { ...process.env, HOME: DEFAULT_HOME, USERPROFILE: DEFAULT_HOME };
+  const env = { ...process.env, HOME: DEFAULT_HOME, USERPROFILE: DEFAULT_HOME, PATHEXT: FIXTURE_PATHEXT };
   delete env.DSH_HOME;
   delete env.DSH_PROFILE;
   delete env.SPECRUNE_BIN;
@@ -831,6 +835,7 @@ test("依赖树里的平台包不再被采用：一律用整机上的共享 CLI"
           (process.env.PATH || ""),
         SPECRUNE_FAKE_PNPM_LOG: join(root, "pnpm.log"),
         SPECRUNE_BIN: "",
+        PATHEXT: FIXTURE_PATHEXT,
       },
     },
   );

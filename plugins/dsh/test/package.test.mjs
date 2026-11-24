@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { skillPaths } from "../plugin.js";
 import { specruneSpawnPlan } from "../locate.js";
@@ -159,12 +159,15 @@ test("locate.js 的状态档：只认存在的文件，其余落下一档", () =
   const locate = (state, { cwd = process.cwd() } = {}) => {
     if (state === null) rmSync(statePath, { force: true });
     else writeFileSync(statePath, typeof state === "string" ? state : JSON.stringify(state));
+    // 对绝对路径直接 import() 在 Windows 上会被当成协议 `c:`，报
+    // ERR_UNSUPPORTED_ESM_URL_SCHEME，必须经 pathToFileURL 转成地址。探针跑在 -e 里、
+    // 没有本文件的绑定，地址要在测试进程里算好再嵌进代码串。
     const probe = spawnSync(
       process.execPath,
       [
         "--input-type=module",
         "-e",
-        `const m = await import(${JSON.stringify(join(neutral, "locate.js"))});` +
+        `const m = await import(${JSON.stringify(pathToFileURL(join(neutral, "locate.js")).href)});` +
           "process.stdout.write(m.locateSpecruneBinary());",
       ],
       { env: { PATH: "", PATH_ORIG: "" }, cwd, encoding: "utf8" },
