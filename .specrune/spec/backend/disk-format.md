@@ -273,7 +273,8 @@ title: 会话记录存储改造
   读取方 `ReadContextFile` 把它们带成 `ContextEntryRow.Skipped`（行号在 `Line`，从 1 起），`RealEntries`
   不算它们；`task validate` 逐清单报「有 N 行被跳过」、compile 把「清单 `<agent>.jsonl` 第 k 行未生效」
   写进 `res.Warnings`（不进 prompt 正文）、`task list-context` 的 `skipped` 数组逐行列出、`doctor` 按行报 error；
-  看板 `specrune-board.html` 的 `parseJsonl` 是同口径的读取方（坏行与 `_example` 种子行单列，均不计入条目）。
+  看板 `specrune-board.html` 的 `parseJsonl` 按同一套行分类读取：坏行逐行列出原因、`_example` 种子行单列，两者都不计入条目数。
+  它不重放 Go 的解析错误文本（跨语言无法复现），但分类结果与取值（非字符串或纯空格的值不算文件/原因）一致。
 - **产物正文是 GFM markdown，任务清单是常态**：写侧会把步骤写成 `- [ ]` / `- [x]`，读侧
   必须认识这个语法。新增读取方时把任务清单写进必认语法（看板侧的 `li` 渲染器是证据）。
 
