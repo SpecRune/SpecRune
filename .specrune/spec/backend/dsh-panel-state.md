@@ -15,11 +15,11 @@
 
 ## 任务列表的时间语义 {#task-list-time}
 
-项目卡「工作流」段的任务行只显示与排序 `task.json` 的业务日期：活跃任务用 `createdAt`，归档任务用 `completedAt`（缺失或非法时回退 `createdAt`）；归档组头仍按 `archive/<YYYY-MM>/` 的归档月份分组。
+项目卡「工作流」段的任务行只显示与排序 `task.json` 的业务日期：活跃任务用 `createdAt`，归档任务用 `completedAt`（缺失或非法时回退 `createdAt`）；归档组头仍按 `archive/<YYYY-MM>/` 的归档月份分组（req:backend/disk-format#archive-writes）。
 
 - **不得用任务目录的 birthtime / mtime 代替任务时间**：复制、迁移、`git checkout`、批量归档都会重置这两个时间；它们只能说明「文件何时落到这台机器」，不能证明任务何时创建或完成（11-25 实测：44% 归档行的 mtime 月份与归档组头不一致，大量任务同秒聚簇）。
 - **显示与排序必须同源**：活跃行显示 `创建 YYYY-MM-DD`，归档行显示 `创建 YYYY-MM-DD · 完成 YYYY-MM-DD`；行上显示的日期就是排序键。
-- **日期精度由 `disk-format` 的 `createdAt` / `completedAt` 决定（只有 `YYYY-MM-DD`）**：面板若需要精确到时分秒，必须先改 `task.json` 的写入契约，不能从文件系统时间反推。
+- **日期精度由 `disk-format` 的 `createdAt` / `completedAt` 决定（只有 `YYYY-MM-DD`，req:backend/disk-format#task-json-keys）**：面板若需要精确到时分秒，必须先改 `task.json` 的写入契约，不能从文件系统时间反推。
 - `GET /specrune/tasks` 的 `born` / `at` 是历史文件系统字段，仅为兼容保留；任务列表不得消费，新代码也不得用目录时间补任务时间。
 - 同日期按任务目录名升序稳定排序，不随「从晚到早 / 从早到晚」翻转；组内无时间任务恒排最后。
 
