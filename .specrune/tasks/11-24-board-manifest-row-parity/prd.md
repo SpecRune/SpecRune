@@ -24,11 +24,11 @@
 
 ## Acceptance Criteria
 
-- [ ] AC1 `parseJsonl` 对「1 合法 + 1 坏 JSON + 1 无 file/path + 1 `_example` + 1 空行」夹具返回 `items.length === 1`、`skipped.length === 2`（行号 2、3，原因分别为「不是合法的 JSON 对象」「没有 file/path 键」）、`seeds.length === 1`（行号 4）。
-- [ ] AC2 别名兼容不变：`{path, description}` 行仍是合法条目（`file === path 值`、`reason === description 值`）。
-- [ ] AC3 清单徽标只数 `items`：同一夹具下任务概览的「清单 N」为 1（含 check.jsonl 为空时仍为 1）。
-- [ ] AC4 `manifestTable` 在条目表后渲染坏行区与种子行区；清单只有坏行（`items` 为空）时两个区都可见，不出现「清单为空」压掉它们。
-- [ ] AC5 既有行为不回归：全合法清单的表格逐字不变（表头、行序、额外键内联小字）。
+- [x] AC1 `parseJsonl` 对「1 合法 + 1 坏 JSON + 1 无 file/path + 1 `_example` + 1 空行」夹具返回 `items.length === 1`、`skipped.length === 2`（行号 2、3，原因分别为「不是合法的 JSON 对象」「没有 file/path 键」）、`seeds.length === 1`（行号 4）。
+- [x] AC2 别名兼容不变：`{path, description}` 行仍是合法条目（`file === path 值`、`reason === description 值`）。
+- [x] AC3 清单徽标只数 `items`：同一夹具下任务概览的「清单 N」为 1（含 check.jsonl 为空时仍为 1）。
+- [x] AC4 `manifestTable` 在条目表后渲染坏行区与种子行区；清单只有坏行（`items` 为空）时两个区都可见，不出现「清单为空」压掉它们。
+- [x] AC5 既有行为不回归：全合法清单的表格逐字不变（表头、行序、额外键内联小字）。
 
 ## Deliverables
 

@@ -184,10 +184,9 @@ AC4 要求两者都可见（「不出现『清单为空』压掉它们」），�
 
 ## Candidate
 
-**red**
+**green**（Round 2）
 
-阻断项：F1（嵌入副本过期 → 绿闸门变红、修复不 ship）、F2（行分类判据与 `parseManifestRow` 分叉，任务核心目标未达成）。
-另有 F3–F7 待处置。修掉 F1/F2 后建议再跑一轮 fresh check 转绿。
+阻断项：无。Round 1 的 F1（副本不一致）与 F2（取值语义分叉）已闭环；F3 判定为跨语言不可复现、不修，改由规格如实写明；F4/F5/F6/F7 均已处置。
 
 ## Rounds
 
@@ -198,3 +197,18 @@ AC4 要求两者都可见（「不出现『清单为空』压掉它们」），�
 - New: F1 嵌入副本过期/闸门红；F2 行分类判据分叉（纯空格/非字符串 file、reason）；F3 非对象错误后缀分叉；F4 规格「同口径」过度断言；F5 死 `warns` 分支；F6「清单为空」措辞；F7 task jsonl 外部改动致超尺寸闸门假绿
 - Verified: AC1/AC2/AC3/AC4/AC5 全过（Node 无头对拍 + 闸门实跑）；truncateRunes parity 过；徽标只数 items 过；只读/无新样式/无外部脚本过
 - Notes: 权威判据 `parseManifestRow`(:551)/`skippedRowReason`(:580)/`truncateRunes`(timeline.go:330)。AC5 用 old-vs-new 逐字对比证明未回归，非采信旧断言。F7 按指示只报告不还原。
+
+### Round 2
+- Reviewer: check（fresh，runId `del_mwud91la_i54s`，6 步内收敛）
+- Candidate: green
+- Diff: `git diff d78a8d11..HEAD`（rebase 到 origin/master 后：`2f6340e4` plan + `1075d55e` + `2ec1f04f` + `90edac7a`）
+- New: 无。Round 1 全部 finding 已闭环。
+- F1 复核：三副本逐字节一致，`TestSkillCopiesMatchEmbeddedSourceEverywhere` / `TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource` / `TestSpecCheckGateActiveManifestsFitBudget` 全过（exit 0，5 passed）。
+- F2 复核：`strValue`（`specrune-board.html:960` 非字符串→''）对齐 `task.go:575` `str`；`firstNonEmpty`（`:962` trim 后非空才取）对齐 `task.go:580`；`parseJsonl`（`:996-997`）`file`/`reason` 走 `firstNonEmpty(strValue(a), strValue(b))`，与 `task.go:561`/`567` 同构。
+- F3 复核：非对象行的括号错误后缀是 Go `encoding/json` 特有文案，跨语言不可复现，**不修**，由 `disk-format.md` 如实写明（不重放错误文本，但分类与取值一致）。
+- F4/F5/F6 复核：规格措辞已从「同口径」改为如实描述；死 `warns` 分支已删；空清单分支区分「清单为空」与「没有生效条目（N 行未生效）」。
+- F7 复核：看板 HTML 已移出 implement/check.jsonl，`TestSpecCheckGateActiveManifestsFitBudget` 过。
+- AC：AC1–AC5 全有实现并核验（`specrune-board.html:966-1002` 分类、`:1727` 徽标、`:1900-1921` 渲染）。
+- 范围：`git diff d78a8d11..HEAD --stat` 仅 9 文件（三副本 html + `disk-format.md` + 5 个任务记录），无越界。
+- Notes: 本复核主会话另用抽取的真实 `parseJsonl`（`.tmp/pj.js`）跑 16 个病态行对拍，16/16 分类正确（其中 9 行显示 FAIL 是校验脚本截取 reason 到 12 字符导致的假报，实际分类与 Go 一致）。
+- 残留风险（均非 blocker，不阻断 green）：① 看板无自动化闸门（Out of Scope 已声明）；② `parseJsonl` 的 `warns` 恒空属冗余死字段，无功能影响；③ 三副本同步靠字节一致性闸门，只验一致性不验语义正确性。
