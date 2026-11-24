@@ -114,7 +114,7 @@
 
 ### 去重：`IsArtifact` 取**并集**
 
-`dedupeCandidates`（`:555`）按规范化 `Rel` 去重、保留首次出现，但 `IsArtifact` 取**并集**。
+`dedupeCandidates`（`:592`）按规范化 `Rel` 去重、保留首次出现，但 `IsArtifact` 取**并集**。
 理由：产物身份决定走 64 KB 还是 32 KB 上限，取交集会让「清单先选中、产物后出现」的路径落回
 32 KB，**无声地把大产物截断**。
 
