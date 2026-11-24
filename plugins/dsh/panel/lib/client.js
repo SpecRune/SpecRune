@@ -612,7 +612,7 @@ body[data-ds-dark-theme] .sp-cards{
 .sp-kids{flex:none;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:none;border-radius:3px;background:transparent;color:var(--dsw-alias-label-tertiary,#78787f);cursor:pointer;transition:background .12s ease-out}
 .sp-kids:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.1));color:var(--dsw-alias-label-primary,#e8e8ea)}
 .sp-kids-pad{flex:none;width:14px;height:14px}
-/* 时间列：精确到秒，等宽数字右对齐，hover 给完整语义（创建于/归档于）。 */
+/* 时间列：业务日期（活跃创建 / 归档创建 + 完成），等宽数字右对齐，hover 给完整语义。 */
 .sp-trow .sp-stamp{font-size:10.5px;letter-spacing:.01em;white-space:nowrap}
 /* 子任务行：缩进一级，标题略淡，与父行形成层级。 */
 .sp-trow.sub .sp-rtitle{color:var(--dsw-alias-label-secondary,#a0a0a6)}
@@ -1441,34 +1441,56 @@ body[data-ds-dark-theme] .sp-cards{
       });
       // 跳回工作树：展开卡 + 记高亮（WtTree 自己滚到该行）。
       const jumpTree = (path) => { ensureOpen(); setHighlight({ path, at: Date.now() }); };
-      // 时间（10-19 用户需求：精确到时分秒）：宿主在列表里补了 `born`（任务目录
-      // 创建时刻）与 `at`（目录最后写入时刻），都是本地时区秒级；task.json 的
-      // createdAt/completedAt 只有日期，作为兜底，且**不再伪造 00:00:00**
-      // ——只有日期就只显示日期，用户一眼能看出「这条没有精确时间」。
-      const stampOf = (t, archived) => {
-        const exact = archived ? (t.at || t.completedAt) : (t.born || t.createdAt);
-        const v = String(exact || "").trim();
-        if (!v) return "";
-        const m = v.match(/^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?))?/);
-        if (!m) return v;
-        return m[2] ? `${m[1]} ${m[2]}` : m[1];
+      // #region task-time-pure
+      // 任务时间统一取 task.json 的业务日期：活跃任务按 createdAt，归档任务按
+      // completedAt（缺失回退 createdAt）。文件系统 birthtime/mtime 不参与任务
+      // 时间的显示与排序——复制、迁移、git checkout 都会重置它们（实测归档
+      // 行 44% 跨月、大量同秒聚簇）；CLI 的 createdAt/completedAt 只有日期，
+      // 日期级就是任务事实的精度上限。
+      const taskTimeDay = (value) => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || "").trim());
+        if (!m) return "";
+        const date = new Date(+m[1], +m[2] - 1, +m[3]);
+        return date.getFullYear() === +m[1] && date.getMonth() === +m[2] - 1 && date.getDate() === +m[3]
+          ? `${m[1]}-${m[2]}-${m[3]}` : "";
       };
-      // 排序键：解析成毫秒数再比，**不要比字符串**——精确时间（`2026-10-19
-      // 14:22:31`）与日期兜底（`2026-10-19`）混在一起时，字典序会把
-      // 「2026-10-19 14:22:31」排在「2026-10-19」之后，但「2026-10-2…」与
-      // 「2026-10-1…」的日位比较又会因为缺时刻而错位（10-19 用户反馈：时间乱）。
-      // 解析失败的（既无精确时间也无日期）排最后，不参与方向翻转。
-      const timeOf = (t, archived) => {
-        const exact = archived ? (t.at || t.completedAt) : (t.born || t.createdAt);
-        const v = String(exact || "").trim();
-        if (!v) return Number.NaN;
-        // 本地时区解析：YYYY-MM-DD[ HH:MM[:SS]] 直接喂 Date 会被当 UTC，
-        // 统一补 T 并手工按本地时间构造。
-        const m = v.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/);
-        if (!m) return Number.NaN;
-        const [, y, mo, d, hh, mm, ss] = m;
-        return new Date(+y, +mo - 1, +d, +(hh || 0), +(mm || 0), +(ss || 0)).getTime();
+      const taskTimeDate = (t, archived) => archived
+        ? (taskTimeDay(t.completedAt) || taskTimeDay(t.createdAt))
+        : taskTimeDay(t.createdAt);
+      const taskTimeLabel = (t, archived) => {
+        const created = taskTimeDay(t.createdAt);
+        if (!archived) return created ? "创建 " + created : "创建 —";
+        const completed = taskTimeDay(t.completedAt);
+        return "创建 " + (created || "—") + " · 完成 " + (completed || "—");
       };
+      const taskTimeTip = (t, archived) => {
+        const created = taskTimeDay(t.createdAt);
+        if (!archived) return created ? "创建于 " + created : "创建日期缺失";
+        const completed = taskTimeDay(t.completedAt);
+        return "创建于 " + (created || "—") + "；" + (completed ? "完成于 " + completed : "完成日期缺失");
+      };
+      const taskTimeValue = (t, archived) => {
+        const value = taskTimeDate(t, archived);
+        if (!value) return Number.NaN;
+        const [y, mo, d] = value.split("-").map(Number);
+        // taskTimeDay 已校验过日期合法性，这里只做本地零点毫秒化。
+        return new Date(y, mo - 1, d).getTime();
+      };
+      const compareTaskTime = (a, b, archived, dirMul) => {
+        const ka = taskTimeValue(a, archived);
+        const kb = taskTimeValue(b, archived);
+        const aNaN = Number.isNaN(ka);
+        const bNaN = Number.isNaN(kb);
+        // 没有时间的排最后（无论升降序），它们之间按目录名稳定排列。
+        if (aNaN || bNaN) {
+          if (aNaN && bNaN) return String(a.dir).localeCompare(String(b.dir));
+          return aNaN ? 1 : -1;
+        }
+        // 同日期按目录名升序固定，不随方向翻转——切换方向时同值组不跳动。
+        if (ka === kb) return String(a.dir).localeCompare(String(b.dir));
+        return (ka < kb ? -1 : 1) * dirMul;
+      };
+      // #endregion task-time-pure
       // 子任务关系（10-19）：TaskSummary 带 children（子目录名列表）与 parent。
       // 活跃列表按 parent 收成树——有子的任务行前给折叠箭头，子行缩进一级；
       // 子任务本身仍是一行（可点进详情）。没有父子关系的任务保持平铺。
@@ -1482,28 +1504,17 @@ body[data-ds-dark-theme] .sp-cards{
       const isChild = new Set([...kidsOf.values()].flat().map((t) => t.dir));
       // 排序（10-19 用户需求）：默认从晚到早，可切「从早到晚」。同一套比较器
       // 用于活跃、子任务与归档——子任务排序后父行的「完成数」仍按全量算。
+      // 排序键与行上显示的业务日期同源：活跃按创建、归档按完成。
       const dirMul = sortDesc ? -1 : 1;
-      const byTime = (archived) => (a, b) => {
-        const ka = timeOf(a, archived);
-        const kb = timeOf(b, archived);
-        const aNaN = Number.isNaN(ka);
-        const bNaN = Number.isNaN(kb);
-        // 没有时间的排最后（无论升降序），它们之间按目录名稳定排列。
-        if (aNaN || bNaN) {
-          if (aNaN && bNaN) return String(a.dir).localeCompare(String(b.dir));
-          return aNaN ? 1 : -1;
-        }
-        if (ka === kb) return String(a.dir).localeCompare(String(b.dir));
-        return (ka < kb ? -1 : 1) * dirMul;
-      };
-      // 归档专用比较器：先按 archiveMonth 排（方向跟开关走），同月内按精确时间。
+      const byTime = (archived) => (a, b) => compareTaskTime(a, b, archived, dirMul);
+      // 归档专用比较器：先按 archiveMonth 排（方向跟开关走），同月内按完成日期。
       const byTimeForArchive = (a, b) => {
         const ma = String(a.archiveMonth || "");
         const mb = String(b.archiveMonth || "");
         if (ma !== mb) return (ma < mb ? -1 : 1) * dirMul;
         return byTime(true)(a, b);
       };
-      // 归档分组（10-19 修正）：月份按开关方向排，**组内同样按时间排**——
+      // 归档分组（10-19 修正）：月份按开关方向排，**组内同样按完成日期排**——
       // 原来只排了月份、组内沿用 CLI 原始顺序，用户看到的就是「组会动、里面乱」。
       const archiveGroups = [];
       const archSorted = [...archive].sort(byTimeForArchive);
@@ -1530,7 +1541,7 @@ body[data-ds-dark-theme] .sp-cards{
         const kids = kidsMap.get(t.dir) || [];
         const open = kids.length > 0 && !collapsedKids.has(t.dir);
         const isArch = !!t.archiveMonth;
-        const stamp = stampOf(t, isArch);
+        const stamp = taskTimeLabel(t, isArch);
         return h(Fragment, { key: t.dir },
           h("div", { className: "sp-trow" + (depth ? " sub" : ""), role: "button", tabIndex: 0,
             style: depth ? { paddingLeft: 10 + depth * 16 } : undefined,
@@ -1573,9 +1584,8 @@ body[data-ds-dark-theme] .sp-cards{
                 onClick: (e) => { e.stopPropagation(); jumpTree(w.path); } },
                 h(IconBranchOutlineRegular, { size: 11 }),
                 w.branch || w.path.split("/").filter(Boolean).pop() || "?")),
-            // 时间戳提示挂在 stamp 上而不是整行：行内还有多个带各自提示的子元素，
-            // 挂整行会同时弹出两个气泡。
-            h(Tooltip, { portal: true, label: isArch ? `归档/最后写入 ${stamp}` : `建立 ${stamp}`, side: "bottom" },
+            // 时间提示只讲业务语义：活跃创建、归档创建 + 完成；文件系统目录时间不出现。
+            h(Tooltip, { portal: true, label: taskTimeTip(t, isArch), side: "bottom" },
               h("span", { className: "sp-rmeta sp-stamp" }, stamp))),
           open && kids.map((k) => taskRow(k, k.dir, depth + 1, kidsMap)));
       };
@@ -1613,8 +1623,10 @@ body[data-ds-dark-theme] .sp-cards{
             h(IconChecklistOutlineRegular, { size: 12 }),
             h("span", null, "工作流"),
             h("span", { className: "sp-seccount" }, String(taskCount)),
-            // 排序切换（10-19）：默认从晚到早，点一下翻成从早到晚。
-            h(Tooltip, { portal: true, label: sortDesc ? "当前：从晚到早——点击改为从早到晚" : "当前：从早到晚——点击改为从晚到早", side: "bottom" },
+            // 排序切换（10-19）：默认从晚到早，点一下翻成从早到晚；
+            // 活跃按创建日期、归档按完成日期，显示与排序同源。
+            h(Tooltip, { portal: true, label: (sortDesc ? "当前：从晚到早" : "当前：从早到晚")
+              + "（活跃按创建日期、归档按完成日期）——点击改为" + (sortDesc ? "从早到晚" : "从晚到早"), side: "bottom" },
               h("button", { type: "button", className: "sp-sort", role: "switch",
                 "aria-checked": String(sortDesc),
                 onClick: () => setSortDesc((v) => !v) },
@@ -1646,7 +1658,8 @@ body[data-ds-dark-theme] .sp-cards{
                       "aria-expanded": String(monthOpen),
                       onClick: () => toggleIn(setOpenMonths, g.month),
                       onKeyDown: (e) => e.key === "Enter" && toggleIn(setOpenMonths, g.month) },
-                      h("span", null, g.month),
+                      h(Tooltip, { portal: true, label: "按归档月份分组，组内按完成日期排序", side: "bottom" },
+                        h("span", null, g.month)),
                       h("span", { className: "sp-seccount" }, String(g.items.length)),
                       h("span", { className: "sp-grpchev" + (monthOpen ? " open" : "") },
                         h(IconChevronRightOutlineRegular, { size: 11 }))),
