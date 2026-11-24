@@ -1,0 +1,3 @@
+{"file":".specrune/spec/backend/disk-format.md","reason":"核对清单节新增句与代码一致"}
+{"file":".specrune/spec/backend/task-validate-contract.md","reason":"核对校验项与 ValidateProject 实际报文一致"}
+{"file":".specrune/spec/backend/injection-chain-impl.md","reason":"核对 readManifest 行与 :364 调用点、Warnings 路由一致"}
