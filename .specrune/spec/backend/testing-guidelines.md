@@ -284,6 +284,18 @@ POSIX 追断言相对写法（可整体搬迁），Windows 追断言绝对路径
 后的值。`%1` 的症状是「假命令的分支从不执行」，而它照样退 0——日志里参数齐全、副作用却没发生，
 只看日志断言抓不住，必须断言副作用本身。
 
+在 PATH 上放假命令、又按精确路径断言的夹具，要把交给被测代码的 env 里的 `PATHEXT` 钉死。按 PATHEXT
+解析命令的代码（如安装器的 `findCommandOnPath`）把条目**原样**拼进候选文件名，NTFS 又不分大小写：机器用
+默认的大写 `.CMD` 时，小写垫片照样找得到，注入并回显的却是 `specrune.CMD`。`...process.env` 把机器形态
+原样带进去，Windows 本地红而 ubuntu CI 绿。钉法：env 字面量里给出与垫片同名的那一条，放在
+`...process.env` 之后、用例自传的 env 之前（范本 `plugins/opencode/test/install.test.mjs` 的 `FIXTURE_PATHEXT`）。
+
+### 对绝对路径做动态 import()：Windows 上必须经 pathToFileURL
+
+对绝对路径做动态 `import()` 必须经 `pathToFileURL(...).href`：Windows 上 `C:\…` 被当成协议 `c:`，报
+`ERR_UNSUPPORTED_ESM_URL_SCHEME`，探针非零退出、被测代码根本没执行。写在 `node -e` 代码串里时，地址要
+在测试进程里算好再嵌入——探针没有测试文件的绑定（范本 `plugins/dsh/test/package.test.mjs` 的 locate 探针）。
+
 ---
 
 ## 校验与错误矩阵 {#validation-error-matrix}
@@ -296,3 +308,5 @@ POSIX 追断言相对写法（可整体搬迁），Windows 追断言绝对路径
 | 变异后是 `[build failed]` | 零信息，不算验证成功 | 人 |
 | 闸门测试缓存命中 | 陈旧绿 | `-count=1` 复核 |
 | 新闸门测试未进 Taskfile 前置 | 闸门无声熄灭 | `TestSpecCheckGateNamesMatchRunnerRegex` |
+| 夹具 env 继承了机器的 `PATHEXT`，注入路径的大小写随之漂移 | Windows 默认 PATHEXT 下按精确路径的断言失败 | 本机 `task pr`（ubuntu CI 不受影响） |
+| 对绝对路径直接 `import()` | Windows 上 `ERR_UNSUPPORTED_ESM_URL_SCHEME`，被测代码没执行 | Windows 上的该用例 |
