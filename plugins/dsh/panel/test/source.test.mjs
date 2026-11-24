@@ -850,3 +850,32 @@ test("审查维度（review.md）两端同构：宿主 DOC_FILES 与前端 DOC_O
   assert.ok(label, "必须存在 DOC_LABEL");
   assert.match(label[1], /review:\s*"审查"/, "DOC_LABEL.review 必须是「审查」");
 });
+
+test("记录维度：会话记录读取面与会话清单分派", () => {
+  // 「记录」从 record.md 单文档扩展为多来源清单（11-23）：宿主 readSessionRecords
+  // 按 frontmatter task 匹配；路由必须把 sessionRecords 带出去；前端记录标签
+  // 在 docs.record 之外还要认 sessionRecords。
+  assert.match(SRC, /export const readSessionRecords = \(repo, taskRef\) =>/);
+  const taskRoute = SRC.slice(SRC.indexOf('if (route === "GET /specrune/task")'),
+    SRC.indexOf('if (route === "GET /specrune/spec")'));
+  assert.match(taskRoute, /sessionRecords: readSessionRecords\(repo, r\.data\.dir \|\| basename\(dir\)\)/);
+  assert.match(CLIENT, /k === "record" && sessionRecords\.length > 0/);
+
+  // 渲染链三处都是「删掉不报错、只让记录页空白或丢历史内容」的静默回退点，逐段钉住：
+  // 清单必须来自 sessionRecords；recordBody 必须定义；body 三元必须真的分派到它；
+  // record.md 必须作为历史兼容项进入 recordItems（F1 复审证据）。
+  assert.match(CLIENT, /const recordItems = sessionRecords\.slice\(\);/);
+  // F3：宿主已按文件名倒序，前端不得再按 at（mtime）重排；record.md 兼容项固定末尾。
+  assert.doesNotMatch(CLIENT, /recordItems\.sort\(/);
+  assert.ok(CLIENT.indexOf("if (docs.record)") > CLIENT.indexOf("const recordItems = sessionRecords.slice();"),
+    "record.md 兼容项必须附在 sessionRecords 副本之后");
+  assert.match(CLIENT, /const recordBody = activeTab === "record"/);
+  assert.match(CLIENT, /activeTab === "record" \? recordBody/);
+  assert.match(CLIENT, /if \(docs\.record\) \{\s*recordItems\.push\(\{[\s\S]*?name: "record\.md"/);
+
+  // 11-23 排版修复：展开区必须渲染去 frontmatter 的 body（兼容项无 body 时回落 content），
+  // 并在正文上方用既有 sp-note 小字展示 meta 行（title/status/created/branch，缺省跳过）。
+  assert.match(CLIENT, /h\(MarkdownText, \{ text: f\.body \|\| f\.content, labels: MD_LABELS \}\)/);
+  assert.match(CLIENT, /f\.meta && \(f\.meta\.title \|\| f\.meta\.status \|\| f\.meta\.created \|\| f\.meta\.branch\)/);
+  assert.match(CLIENT, /\[f\.meta\.title, f\.meta\.status, f\.meta\.created, f\.meta\.branch\]\.filter\(Boolean\)\.join\(" · "\)/);
+});

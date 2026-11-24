@@ -1,0 +1,3 @@
+{"file":"plugins/dsh/panel/lib/index.js","reason":"readSessionRecords 解析 meta/body"}
+{"file":"plugins/dsh/panel/lib/client.js","reason":"展开区元信息行 + body 渲染"}
+{"file":".specrune/spec/backend/dsh-panel-state.md","reason":"清单项形状补 body/meta"}

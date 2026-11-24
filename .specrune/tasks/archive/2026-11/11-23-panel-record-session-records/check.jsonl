@@ -1,0 +1,3 @@
+{"file":"plugins/dsh/panel/test/source.test.mjs","reason":"源码级断言"}
+{"file":"plugins/dsh/panel/test/hosts.test.mjs","reason":"真装配测试"}
+{"file":"plugins/dsh/panel/test/record-session-records.test.mjs","reason":"纯读取函数单测"}

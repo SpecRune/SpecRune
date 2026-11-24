@@ -1122,6 +1122,8 @@ body[data-ds-dark-theme] .sp-cards{
       // `""` = 用户主动全部收起——两者必须区分，否则第一份永远收不起来
       // （10-19 实录：点第一份没反应）。
       const [openResearchName, setOpenResearchName] = useState(undefined);
+      // 记录清单里当前展开的文件，语义同 openResearchName。
+      const [openRecordName, setOpenRecordName] = useState(undefined);
       useEffect(() => {
         let alive = true;
         setState({ loading: true });
@@ -1152,9 +1154,15 @@ body[data-ds-dark-theme] .sp-cards{
       const t = state.data;
       const ctx = t.context || { implement: [], check: [] };
       const docs = t.docs || {};
+      // 精确时间（宿主从文件系统取）：记录维度里 record.md 的展示时间取自它。
+      const times = t.times || {};
       // 调研维度（10-19）：research.md 单文件或 research/ 目录（多份报告）任一存在即出现。
       const researchFiles = t.researchFiles || [];
-      const docKeys = DOC_ORDER.filter((k) => docs[k] || (k === "research" && researchFiles.length > 0));
+      // 记录维度（11-23）：匹配到的会话记录；record.md 存在时也进同一清单。
+      const sessionRecords = t.sessionRecords || [];
+      const docKeys = DOC_ORDER.filter((k) => docs[k]
+        || (k === "research" && researchFiles.length > 0)
+        || (k === "record" && sessionRecords.length > 0));
       // 兜底：选中维度若在当前任务里没有对应文档（切换任务后残留），回概览。
       const activeTab = tab === "overview" || docKeys.includes(tab) ? tab : "overview";
       // 返回层级：先收起展开的规范，再退回任务列表。
@@ -1316,9 +1324,50 @@ body[data-ds-dark-theme] .sp-cards{
                 h(MarkdownText, { text: f.content, labels: MD_LABELS }),
                 f.truncated && h("div", { className: "sp-note" }, `已截断：原始 ${f.bytes} 字节，仅显示前 1 MiB`)));
           })));
+      // 记录维度（11-23）：sessionRecords 已由宿主按文件名（UTC 时间戳）倒序；
+      // record.md 作为历史兼容项固定附在清单末尾，不再按 mtime 重排，默认展开
+      // 第一项。结构/样式完全复用调研清单，不另加 CSS。
+      const recordItems = sessionRecords.slice();
+      if (docs.record) {
+        recordItems.push({
+          name: "record.md",
+          at: (times.files && times.files.record) || "",
+          content: docs.record.content,
+          bytes: docs.record.bytes,
+          truncated: docs.record.truncated,
+        });
+      }
+      const openRecord = openRecordName === undefined
+        ? ((recordItems[0] && recordItems[0].name) || "")
+        : openRecordName;
+      const recordBody = activeTab === "record" && h("div", { className: "sp-ovsec" },
+        h("div", { className: "sp-researchHead2" },
+          h("span", null, "记录"),
+          h("span", { className: "sp-seccount" }, String(recordItems.length))),
+        h("div", { className: "sp-research" },
+          recordItems.map((f) => {
+            const open = f.name === openRecord;
+            return h("div", { key: f.name, className: "sp-researchItem" + (open ? " open" : "") },
+              h("div", { className: "sp-researchHead", role: "button", tabIndex: 0,
+                "aria-expanded": String(open),
+                onClick: () => setOpenRecordName(open ? "" : f.name),
+                onKeyDown: (e) => e.key === "Enter" && setOpenRecordName(open ? "" : f.name) },
+                h("span", { className: "sp-grpchev" + (open ? " open" : "") },
+                  h(IconChevronRightOutlineRegular, { size: 11 })),
+                h("span", { className: "sp-researchName" }, f.name),
+                f.at && h(Tooltip, { portal: true, label: "最后修改", side: "bottom" },
+                  h("span", { className: "sp-researchAt" }, f.at)),
+                h("span", { className: "sp-researchBytes" }, `${Math.max(1, Math.round((f.bytes || 0) / 1024))} KB`)),
+              open && h("div", { className: "sp-docBody sp-researchDoc" },
+                (f.meta && (f.meta.title || f.meta.status || f.meta.created || f.meta.branch)) &&
+                  h("div", { className: "sp-note" },
+                    [f.meta.title, f.meta.status, f.meta.created, f.meta.branch].filter(Boolean).join(" · ")),
+                h(MarkdownText, { text: f.body || f.content, labels: MD_LABELS }),
+                f.truncated && h("div", { className: "sp-note" }, `已截断：原始 ${f.bytes} 字节，仅显示前 1 MiB`)));
+          })));
       return {
         head,
-        body: activeTab === "overview" ? overview : activeTab === "research" ? researchBody : docBody,
+        body: activeTab === "overview" ? overview : activeTab === "research" ? researchBody : activeTab === "record" ? recordBody : docBody,
       };
     }
 
