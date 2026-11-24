@@ -940,27 +940,66 @@
   }
 
   // jsonl 清单：每行一个对象，写侧只写 {file, reason}，解析侧容忍别名。
+  // 行分类逐条对齐 core/internal/specrune/task.go 的 parseManifestRow：
+  // 非对象值（含 null / 数字 / 字符串 / 数组）不可能是清单条目，同样归「不是合法的 JSON 对象」；
+  // 合法条目 = 有 file/path 的非 _example 行，取值走 firstNonEmpty（非字符串视为空、纯空格视为空）。
+  // 与 Go 侧 timeline.go 的 truncateRunes 同语义：超长截断并补省略号，去尾随空格。
+  function truncateRunes(s, n) {
+    const text = String(s == null ? '' : s);
+    const chars = Array.from(text);
+    if (n <= 0) return '';
+    if (chars.length <= n) return text;
+    return chars.slice(0, n).join('').replace(/ +$/, '') + '…';
+  }
+  function skippedRowReason(why, raw, err) {
+    let out = why + '：「' + truncateRunes(raw, 40) + '」';
+    if (err) out += '（' + (err && err.message ? err.message : String(err)) + '）';
+    return out;
+  }
+  // 同 Go 的 str(v any)：只有字符串算数，其余一律空串。
+  function strValue(v) { return typeof v === 'string' ? v : ''; }
+  // 同 Go 的 firstNonEmpty：去首尾空白后非空才算命中。
+  function firstNonEmpty(...vals) {
+    for (const v of vals) { if (String(v).trim() !== '') return v; }
+    return '';
+  }
   function parseJsonl(text) {
     const items = [];
+    const skipped = [];
+    const seeds = [];
     const warns = [];
-    const lines = norm(text).split('\n');
+    const lines = norm(text).replace(/^\ufeff/, '').split('\n');
     for (let i = 0; i < lines.length; i++) {
       const s = lines[i].trim();
       if (!s) continue;
+      const lineNo = i + 1;
       let obj;
       try { obj = JSON.parse(s); }
-      catch (err) { warns.push('第 ' + (i + 1) + ' 行不是合法 JSON'); continue; }
+      catch (err) {
+        skipped.push({ line: lineNo, reason: skippedRowReason('不是合法的 JSON 对象', s, err) });
+        continue;
+      }
+      // 非对象值（null、数字、字符串、数组）与 Go 的 Unmarshal 失败同归一支。
       if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
-        warns.push('第 ' + (i + 1) + ' 行不是对象');
+        skipped.push({ line: lineNo, reason: skippedRowReason('不是合法的 JSON 对象', s, null) });
+        continue;
+      }
+      if (Object.prototype.hasOwnProperty.call(obj, '_example')) {
+        seeds.push({ line: lineNo });
+        continue;
+      }
+      const file = firstNonEmpty(strValue(obj.file), strValue(obj.path));
+      if (!file) {
+        skipped.push({ line: lineNo, reason: skippedRowReason('没有 file/path 键', s, null) });
         continue;
       }
       items.push({
-        file: String(obj.file || obj.path || ''),
-        reason: String(obj.reason || obj.description || ''),
+        file,
+        reason: firstNonEmpty(strValue(obj.reason), strValue(obj.description)),
         extra: Object.keys(obj).filter((k) => !['file', 'path', 'reason', 'description'].includes(k)),
       });
     }
-    return { items, warns };
+    return { items, skipped, seeds, warns };
   }
 
   // 正文章节：会话记录与 journal 同构，章节名固定在 ### 层。
@@ -1864,16 +1903,26 @@
   }
 
   function manifestTable(title, parsed) {
+    const badRowBlock = (parsed.skipped && parsed.skipped.length)
+      ? '<div class="notice">' + parsed.skipped.map((r) => '第 ' + r.line + ' 行：' + esc(r.reason)).join('<br>') + '</div>'
+      : '';
+    const seedBlock = (parsed.seeds && parsed.seeds.length)
+      ? '<div class="muted">另有 ' + parsed.seeds.length + ' 行 <span class="mono">_example</span> 种子行，不计入条目</div>'
+      : '';
     if (!parsed.items.length) {
+      // 「清单为空」说的是没一条生效条目；坏行/种子行照旧列出，不能被这句话压掉。
+      const emptyText = parsed.skipped && parsed.skipped.length
+        ? '没有生效条目（' + parsed.skipped.length + ' 行未生效）'
+        : '清单为空';
       return '<details class="art"><summary>' + esc(title) + '（空）</summary><div class="art-body">' +
-        (parsed.warns.length ? '<div class="notice">' + parsed.warns.map(esc).join('；') + '</div>' : emptyBox('清单为空')) +
+        emptyBox(emptyText) + badRowBlock + seedBlock +
         '</div></details>';
     }
     return '<details class="art" open><summary>' + esc(title) + ' · ' + parsed.items.length + ' 条</summary><div class="art-body">' +
       '<table class="ref-table"><thead><tr><th>文件</th><th>原因</th></tr></thead><tbody>' +
       parsed.items.map((it) => '<tr><td class="mono">' + esc(it.file || '—') + '</td><td>' + esc(it.reason || '—') +
         (it.extra.length ? '<span class="muted mono"> （额外键：' + esc(it.extra.join(', ')) + '）</span>' : '') + '</td></tr>').join('') +
-      '</tbody></table></div></details>';
+      '</tbody></table>' + badRowBlock + seedBlock + '</div></details>';
   }
 
   function openTask(slug, archiveMonth, push) {
