@@ -8,7 +8,23 @@ Diff: `62ad673..6a18511`（实现 `5af8194` + 需求对齐 `6a18511`）
 Verdict: **red**（F1 major；F2/F3 minor；F4/F5/F6 nit）
 注：该会话角色定义禁止写文件，账本以文本交回主会话落盘。
 
-### Round 2 — 待跑（F1–F6 修复后复核）
+### Round 2 — 2026-11-24 · specrune-check（`del_mwu5adtn_3bl8`）
+
+Diff: `6a18511..6e9cb95`（F1–F5 修复 `6e9cb95`）
+Verdict: **green**（F1–F5 处置逐条核实属实；新发现 F7/F8 非阻塞）
+注：同 Round 1，角色定义禁写文件，账本以文本交回主会话落盘。
+
+- 行为锁（WSL go 1.27.4，`-count=1`）：`internal/specrune/` 89 passed、`internal/cli/` 29 passed，`TestDoctorSharedCLI*` 无噪声。
+- e2e（重建 `.tmp/specrune-dev.exe`；`.specrune` 副本 scratch 里 implement = 1 合法（指向不存在文件）+ 2 坏行 + 1 种子，check 置空）：validate exit 1（3 条 problems：2 行被跳过含行号、1 条引用不存在文件、check 为空）；list-context `skipped[]` = 第 2/3 行带原因；compile stdout `warnings` 两条 + 合法条目丢弃告警，快照 `warnings` 逐字相同；doctor 报「第 2 行」「第 3 行」格式坏；`task list`/`task show` 的 `contextCount` = **2**（1 生效 + 1 种子），坏行不计。
+- 与派发单预期的两处措辞差异（记录性质，非缺陷）：validate 实测 3 条而非 4 条（夹具少一个条目）；坏行进快照 `warnings` 而非 `dropped[]`——与 R3（行级告警进 res.Warnings、坏行不是候选）一致，是正确行为。
+
+### F7 · minor · `.agents/skills/specrune-board/assets/specrune-board.html:943`（`parseJsonl`）· open（预存在、超本任务 PRD 范围）
+
+看板 HTML 是行分类的**第三处**实现，判据与 `parseManifestRow` 分歧：没有 `file`/`path` 的行（正是本任务要消灭的静默坏行）被当成条目渲染成「—」，并计入 `:1688` 的「N 条」；`_example` 种子行同样计为条目；原因字面量也不同（「第 N 行不是合法 JSON」/「第 N 行不是对象」，见 `:1866` manifestTable）。磁盘格式未变、本 diff 无回归，但 `req:backend/disk-format#artifacts-and-manifest` 要求读取方对齐。**处置：不在本任务修**（改看板判据会让既有「N 条」显示变化，需要自己的 PRD 与验收），移交后续任务。
+
+### F8 · nit · `core/internal/specrune/task.go:553` · open
+
+`obj == nil`（`null` 行）分支无专测，F5 的 null 修复只有代码实证。**处置：不补**——补一行夹具的成本在本任务里换不来判据变化（`TestReadContextFileKeepsSkippedRows` 已覆盖「非 JSON」与「无 file/path」两支），留给看板侧 F7 合并读层时一并钉。
 
 ## Findings 与处置
 
@@ -59,6 +75,12 @@ Verdict: **red**（F1 major；F2/F3 minor；F4/F5/F6 nit）
 | 规格（R6）三处 | 准确 | disk-format.md:269 起、injection-chain-impl.md:87、task-validate-contract.md:44 起，未碰 `## 附录`；`specs --check` exit 0 |
 | `Line` / `Skipped` 分字段设计 | 合理 | 两字段 `json:"-"`，行 JSON 形态不变 |
 | `ReadContextFile` 调用点 | 6 处非测试 | 仅 `TaskSummaryOf` 绕过 `RealEntries`（→ F1，已修） |
+
+## Round 2 未验证（主会话收尾补跑）
+
+- 变异测试：本轮按派发单未复跑（Round 1 已证，`6e9cb95` 的 `countEffectiveRows` 变异体实测记在 F1 处置里，本轮静态核对代码与断言无矛盾）。
+- 全量 `go test ./...`：主会话收尾跑（Round 2 只跑派发单指定的两组行为锁）。
+- `repoFileExists` 与 compile 丢弃判据对绝对路径 / `..` / `type` 非 file 条目的等价性、Rust fork 坏行计数口径、看板浏览器实测：均未核（见 Round 1 同名条目）。
 
 ## Round 1 未验证 / 本轮待验
 

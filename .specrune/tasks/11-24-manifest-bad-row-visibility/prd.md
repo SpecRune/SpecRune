@@ -30,11 +30,11 @@ implement/check.jsonl 里格式坏的行——非法 JSON、没有 `file`/`path`
 
 ## Acceptance Criteria
 
-- [ ] AC1 `task_test.go`：`ReadContextFile` 对「合法 + 坏 JSON + 无 file 键 + _example + 空行」的夹具返回 4 行（1 合法、2 `Skipped` 带行号、1 `_example` 行照旧保留），`RealEntries` 恰 1 行、`SkippedEntries` 恰 2 行。
-- [ ] AC2 `ops_test.go`：`ValidateProject` 对 1 合法 + 2 坏行的 implement.jsonl 报 1 条问题含「2 行被跳过」与两个行号；对 1 条合法但 `file` 不存在的清单报 1 条「引用了不存在的文件」；全合法且文件存在的清单不新增问题；既有 `TestValidateProject*` 全绿。
-- [ ] AC3 `compile_admission_test.go`：坏行 → `res.Warnings` 含「implement.jsonl 第 k 行未生效」、`manifestWarnings` 对应的 prompt 头**不**出现（Block 不含「未能读取」）、合法条目照常注入且 Block 字节与无坏行时相同。
-- [ ] AC4 `task_output_slim_test.go`：`list-context --json` 含 `skipped` 数组与正确 `count`；text 模式列出被跳过的行。
-- [ ] AC5 `doctor_test.go`：坏行 → 1 条 error 含行号；规格三处更新且 `specs --check` 通过；全量 `go test ./...` 在 Windows 与 Linux CI 全绿。
+- [x] AC1 `task_test.go`：`ReadContextFile` 对「合法 + 坏 JSON + 无 file 键 + _example + 空行」的夹具返回 4 行（1 合法、2 `Skipped` 带行号、1 `_example` 行照旧保留），`RealEntries` 恰 1 行、`SkippedEntries` 恰 2 行。
+- [x] AC2 `ops_test.go`：`ValidateProject` 对 1 合法 + 2 坏行的 implement.jsonl 报 1 条问题含「2 行被跳过」与两个行号；对 1 条合法但 `file` 不存在的清单报 1 条「引用了不存在的文件」；全合法且文件存在的清单不新增问题；既有 `TestValidateProject*` 全绿。
+- [x] AC3 `compile_admission_test.go`：坏行 → `res.Warnings` 含「implement.jsonl 第 k 行未生效」、`manifestWarnings` 对应的 prompt 头**不**出现（Block 不含「未能读取」）、合法条目照常注入且 Block 字节与无坏行时相同。
+- [x] AC4 `task_output_slim_test.go`：`list-context --json` 含 `skipped` 数组与正确 `count`；text 模式列出被跳过的行。
+- [x] AC5 `doctor_test.go`：坏行 → error 含行号；规格三处更新且 `specs --check` 通过；全量 `go test ./...` 在 Windows 与 Linux CI 全绿。
 
 ## Deliverables
 
