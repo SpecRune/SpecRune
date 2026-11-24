@@ -1,0 +1,3 @@
+{"file":".agents/skills/specrune-board/assets/specrune-board.html","reason":"要改的 parseJsonl 与 manifestTable"}
+{"file":".specrune/spec/backend/disk-format.md","reason":"jsonl 行格式与坏行契约"}
+{"file":"core/internal/specrune/task.go","reason":"parseManifestRow 是权威判据"}
