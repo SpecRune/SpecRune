@@ -968,6 +968,15 @@ test("task-time：即使对象带 born / at，也只取 createdAt / completedAt"
   assert.equal(taskTime.taskTimeLabel(withFsTimes, true), "创建 2026-11-20 · 完成 2026-11-22");
 });
 
+test("task-time：带时间后缀的 createdAt 与纯日期按同一天排序", () => {
+  // 10-19 的「时间乱」是精确时间与日期兜底混排时字典序错位；新逻辑只取
+  // 日期前缀，混合精度必须落到同一个毫秒值，排序才稳定。
+  const dateOnly = { dir: "11-20-a", createdAt: "2026-11-20" };
+  const withTime = { dir: "11-20-b", createdAt: "2026-11-20 23:59:59" };
+  assert.equal(taskTime.taskTimeDay(withTime.createdAt), "2026-11-20");
+  assert.equal(taskTime.taskTimeValue(dateOnly, false), taskTime.taskTimeValue(withTime, false));
+});
+
 test("task-time：源码不再让任务行时间消费 born / at", () => {
   const region = CLIENT.slice(CLIENT.indexOf("// #region task-time-pure"), CLIENT.indexOf("// #endregion task-time-pure"));
   assert.doesNotMatch(region, /\.born\b|\.at\b/);
