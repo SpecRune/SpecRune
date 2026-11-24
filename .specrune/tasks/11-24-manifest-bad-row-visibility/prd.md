@@ -20,17 +20,17 @@ implement/check.jsonl 里格式坏的行——非法 JSON、没有 `file`/`path`
 
 ## Requirements
 
-- **R1** `ContextEntryRow` 加 `Skipped string \`json:"-"\``（非空 = 该行被跳过及原因），`ReadContextFile` 对坏 JSON 行与无 `file`/`path` 行不再 `continue`，而是追加 `Skipped` 行（`Example` 行、空行照旧不带出）。`RealEntries` 排除 `Skipped != ""`。行号从 1 计，原因含行号与原文前 40 字。
+- **R1** `ContextEntryRow` 加 `Skipped string \`json:"-"\``（非空 = 该行被跳过及原因），`ReadContextFile` 对坏 JSON 行与无 `file`/`path` 行不再 `continue`，而是追加 `Skipped` 行（`Example` 行、空行照旧不带出）。`RealEntries` 排除 `Skipped != ""`。行号从 1 计另存 `Line int`（`json:"-"`），`Skipped` 存纯原因（含原文前 40 字，不含行号）——R2/R3/R4 的文案都要「行号：原因」分离。
 - **R2** `ValidateProject`：每个清单若有 `Skipped` 行 → 追加问题「<name> 有 N 行被跳过（格式坏了，没有生效）：<行号>：<原因>；…」；合法条目的 `file` 在仓库里不存在 → 追加问题「<name> 引用了不存在的文件：<file>（第 k 行）」（与 `doctor.go:107-109` 同判据，用户 2026-11-24 批准）。
 - **R2a** 存在性检查用 `repoFileExists(repoRoot, file)`（doctor 已有的辅助，同包），不读文件内容。
 - **R3** `readManifest` 返回值加一类「行级告警」：坏 JSON 行与无 `file`/`path` 行各产出一条，`CompileContext` 把它们追加进 `res.Warnings`（文本 `清单 <agent>.jsonl 第 k 行未生效：<原因>`），**不**进 `manifestWarnings`。
 - **R4** `task list-context`：每个清单的输出加 `skipped` 数组（`{line, reason}`），text 模式在条目后列出；`count` 仍只数合法条目。
 - **R5** `doctor`：活跃任务清单有 `Skipped` 行 → error（与「引用悬空」同级），注释改掉「静默跳过」的失实句。
-- **R6** 规格同步：`backend/disk-format.md` 清单节补「坏行跳过并在 validate / compile / list-context / doctor 可见」；`backend/task-validate-contract.md` 校验项加坏行；`injection-chain-impl.md` readManifest 一行补「坏行 → res.Warnings」。
+- **R6** 规格同步：`backend/disk-format.md` 清单节补「坏行跳过并在 validate / compile / list-context / doctor 可见」；`task-validate-contract.md` 校验项加坏行；`injection-chain-impl.md` readManifest 一行补「坏行 → res.Warnings」。
 
 ## Acceptance Criteria
 
-- [ ] AC1 `task_test.go`：`ReadContextFile` 对「合法 + 坏 JSON + 无 file 键 + _example + 空行」的夹具返回 3 行（1 合法、2 `Skipped` 带行号），`RealEntries` 恰 1 行。
+- [ ] AC1 `task_test.go`：`ReadContextFile` 对「合法 + 坏 JSON + 无 file 键 + _example + 空行」的夹具返回 4 行（1 合法、2 `Skipped` 带行号、1 `_example` 行照旧保留），`RealEntries` 恰 1 行、`SkippedEntries` 恰 2 行。
 - [ ] AC2 `ops_test.go`：`ValidateProject` 对 1 合法 + 2 坏行的 implement.jsonl 报 1 条问题含「2 行被跳过」与两个行号；对 1 条合法但 `file` 不存在的清单报 1 条「引用了不存在的文件」；全合法且文件存在的清单不新增问题；既有 `TestValidateProject*` 全绿。
 - [ ] AC3 `compile_admission_test.go`：坏行 → `res.Warnings` 含「implement.jsonl 第 k 行未生效」、`manifestWarnings` 对应的 prompt 头**不**出现（Block 不含「未能读取」）、合法条目照常注入且 Block 字节与无坏行时相同。
 - [ ] AC4 `task_output_slim_test.go`：`list-context --json` 含 `skipped` 数组与正确 `count`；text 模式列出被跳过的行。
