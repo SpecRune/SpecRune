@@ -2,7 +2,9 @@
 
 ## Goal
 
-把用户安装一个宿主的最短路径从「2–3 条命令 + 两个 scope 决策」收敛到一条命令，并减少 npm 发布面（当前 12 个包）与适配器分发外壳的重复。本任务是统筹任务，只负责需求、验收与协调，具体实现落在四个子任务。
+把用户安装一个宿主的最短路径从「2–3 条命令」收敛到一条命令。本任务是统筹任务，只负责需求、验收与协调，具体实现落在四个子任务。
+
+目标演变（2026-11-25）：立项时还包括「减少 npm 发布面（当前 12 个包）与适配器分发外壳的重复」。R1 落地后单宿主已是一条命令；R2、R3 调研后相继取消，发布面保持 12 个包不变，这部分只剩 R4 的可行性评估。
 
 ## Confirmed Facts
 
@@ -18,10 +20,10 @@
 ## Requirements
 
 - R1：插件安装器在无参数时执行默认 `install`（默认 scope 沿用各 adapter 的 `defaultScope`），`-h` / `--help` 仍打印帮助。验收归于 `11-25-plugin-default-install`。
-- R2（已取消，2026-11-25）：原计划新增 `specrune host install --adapter <name>`，一条命令完成宿主探测、按需安装插件包、执行 `install` 与缺省 `init`。取消原因有两条：它与 `.specrune/spec/backend/platform-registry.md:18` 的边界判据冲突（CLI 里出现平台名用于安装即越界，`:78` 明确不得恢复）；命令住在 `specrune` 内，还没装 `specrune` 的人用不到，而安装器本来就会自己补装 CLI。R1 落地后 `npm i -g <插件包> && <安装器>` 已是从零可跑的一条命令。「不用记各宿主包名」的诉求改由 R3 承接（入口形态待 R3 规划时核实）。取消记录见 `.specrune/tasks/archive/2026-11/11-25-host-install-command/prd.md` 的 Open Questions。
-- R3：把 5 个宿主插件包合并为 1 个 `specrune-hosts`（子路径入口区分 adapter），npm 发布包从 12 降到 8；宿主加载路径、stage/publish、安装器 import 与 CI 同步更新。验收归于 `11-25-merge-host-packages`。
+- R2（已取消，2026-11-25）：原计划新增 `specrune host install --adapter <name>`，一条命令完成宿主探测、按需安装插件包、执行 `install` 与缺省 `init`。取消原因有两条：它与 `.specrune/spec/backend/platform-registry.md:18` 的边界判据冲突（CLI 里出现平台名用于安装即越界，`:78` 明确不得恢复）；命令住在 `specrune` 内，还没装 `specrune` 的人用不到，而安装器本来就会自己补装 CLI。R1 落地后 `npm i -g <插件包> && <安装器>` 已是从零可跑的一条命令。「不用记各宿主包名」的诉求原本改由 R3 承接，R3 取消后不再承接。取消记录见 `.specrune/tasks/archive/2026-11/11-25-host-install-command/prd.md` 的 Open Questions。
+- R3（已取消，2026-11-25）：原计划把 5 个宿主插件包合并为 1 个 `specrune-hosts`，npm 发布包从 12 降到 8。取消原因：(1) R1 落地后单宿主已是一条命令、包名等于命令名，合并后要写 `specrune-hosts <宿主>`，不减少要记的东西；(2) 已发布的包名拿不掉，减数量就得停发旧包，与本任务验收标准第三条冲突；(3) `specrune-dsh-host` 是唯一在运行时按包名被加载的包，改它的身份只能在真实 DSH 桌面宿主上验证；(4)「5 个插件包、共十二个包」是 `.specrune/spec/backend/npm-distribution.md:25` 的既定事实，收益不足以改它。调研证据见 `.specrune/tasks/archive/2026-11/11-25-merge-host-packages/prd.md`。
 - R4：完成适配器 `go:embed` 进单二进制的可行性评估，明确 DSH 是否必须保留 npm 包、installer-core 迁移 Go 的工作量、standalone 渠道能否获得宿主安装能力。验收归于 `11-25-embed-adapters-eval`。
-- R5：所有落地改动完成后，README 安装章节与实际命令保持一致；`specrune doctor` 能识别新旧安装形态且不误报。
+- R5：所有落地改动完成后，README 安装章节与实际命令保持一致；`specrune doctor` 对当前安装形态不误报。
 
 ## Acceptance Criteria
 
@@ -38,9 +40,9 @@
 - 不在本任务内重写安装器语言（R4 只评估，不实施）
 - 不改 global / project 二选一的语义与冲突检测规则
 - 不在 Go CLI 内新增宿主安装命令（`.specrune/spec/backend/platform-registry.md` 的边界：安装归插件）
+- 不合并、不改名已发布的五个插件包（R3 已取消，理由见 R3）
 
 ## Open Questions
 
 - 是否值得提供原生安装脚本，覆盖没有 Node.js 的用户？CLI 已是单二进制，standalone 通道已有 `upgrade`，缺口只在宿主插件。
-- 合并插件包后，五种宿主的 `engines.node >= 20` 是否仍应保持各包独立声明？合并意味着统一门槛。
 - DSH 的 cordis bundle patch 是否要求包必须出现在 npm 依赖树中？这决定 R4 的最终形态。

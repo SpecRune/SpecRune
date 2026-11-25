@@ -1,5 +1,7 @@
 # 合并五个宿主插件包
 
+> **状态：已取消（2026-11-25）。** 用户决定不合并，理由见文末 Open Questions。除 Open Questions 外，本文是立项时的设想与调研记录，不是待办。
+
 ## Goal
 
 把 specrune-opencode / specrune-pi / specrune-claude / specrune-codex / specrune-dsh-host 五个 npm 包合并为一个 specrune-hosts，通过子路径入口区分适配器，npm 发布包从 12 个降到 8 个；同步修改宿主加载路径、stage/publish、安装器 import 与 CI 测试。
@@ -20,23 +22,23 @@
 
 ## Requirements
 
-- TBD（等「合并的形态」定了再写）
+未写：任务在规划阶段取消。
 
 ## Acceptance Criteria
 
-- [ ] TBD
+未写：任务在规划阶段取消。
 
 ## Out of Scope
 
-- TBD
+未写：任务在规划阶段取消。
 
 ## Open Questions
 
-- **阻塞，待用户决定：合并的形态。** 已向用户提问，四个选项：
-  - A 关闭本任务，不合并（调研后的推荐）。
-  - B 只合并四个简单宿主，`specrune-dsh-host` 保持独立（12 降到 9）。
-  - C 五个全合并（12 降到 8）。
-  - D 不合并，另发一个入口包 `specrune-hosts`（依赖现有五个包，一个命令带宿主参数；包数 12 变 13）。
-- 与任务四 `11-25-embed-adapters-eval` 重叠：适配器嵌入可行的话，插件包的问题就不存在了。另外 `.specrune/spec/backend/platform-registry.md:3-5`、`:18-19`、`:76-78` 写明平台安装层已从 CLI 移除、不得恢复，任务四的前提很可能与它冲突（未深入查）。
-- 拆解判定（建子任务还是写不拆理由）等形态定了再做。
-- 形态定为 B / C / D 之后才需要研究，现在不派发：包名与命令名的逐项区分；已安装用户的旧包处置与迁移；`core/internal/cli/autoupdate.go` 的 `findAutoUpdateInstaller` 以及 `specrune update` / `uninstall` / `doctor` 对包名、命令名的依赖；入口包在各包管理器全局安装下的解析路径。
+- **已决定（2026-11-25）：不合并，关闭本任务。** 用户在四个选项（关闭／只合并四个、DSH 独立／五个全合并／另加入口包）里选了关闭。理由：
+  1. 任务一落地后单宿主已是一条命令，包名等于命令名，合并不减少要记的东西。
+  2. 已发布的包名拿不掉，减数量就得停发旧包，与父任务验收标准第三条冲突。
+  3. `specrune-dsh-host` 的身份改动只能在真实 DSH 桌面宿主上验证。
+  4.「5 个插件包、共十二个包」是规范的既定事实，收益不足以改它。
+- 没有带走的东西：DSH 包名（`specrune-dsh-host`）与命令名（`specrune-dsh`）不一致，保持现状；README 里的安装命令已经写对了。
+- 随取消不再研究的项：包名与命令名的逐项区分、已安装用户的旧包处置、`core/internal/cli/autoupdate.go` 的 `findAutoUpdateInstaller` 对包名与命令名的依赖、入口包在各包管理器下的解析路径。
+- 对任务四的影响：本任务取消后插件包的分发形态不变。任务四仍需单独核对它与 `.specrune/spec/backend/platform-registry.md:18-19`、`:76-78` 的关系。
