@@ -1,0 +1,5 @@
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"新子命令要接 cli.go 的 switch 与帮助文案，并按该文规定标注写盘/只读与退出码"}
+{"file":".specrune/spec/backend/npm-distribution.md","reason":"安装矩阵与反模式红线（禁 postinstall、禁 npx、插件包不带 CLI）约束 host install 只能编排既有链路"}
+{"file":".specrune/spec/backend/agent-plugin-contract.md","reason":"adapter 名单、安装器命名与职责边界：host install 调用而非重写安装器"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"子进程必须可 stub、测试用临时目录且不污染真实 HOME，禁止测试联网"}
+{"file":".specrune/spec/backend/quality-guidelines.md","reason":"提交前 lint/test 门禁与 Taskfile 入口"}

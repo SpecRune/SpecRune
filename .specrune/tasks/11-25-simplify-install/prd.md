@@ -8,23 +8,24 @@
 
 - npm 每次发布 12 个包：1 个 CLI 启动器 `specrune`、6 个平台二进制包 `specrune-<os>-<arch>`、5 个宿主插件包（`npm/stage.mjs` 头注释）。
 - 5 个插件包**不带 CLI**，安装时向用户全局目录补装 `specrune`；stage 会把 `npm/cli/lib/installer-core.mjs` 与 `npm/cli/lib/platforms.cjs` 复制进每个插件包的 `lib/`（`npm/stage.mjs` `copySharedLib`）。
-- 安装器无参数时只打印帮助：`npm/cli/lib/installer-core.mjs:684` 在 `argv.length === 0` 时置 `help = true` 并返回。因此用户装完包还必须再跑一次 `specrune-opencode install`，这是最容易漏掉的一步。
-- 一个宿主的最短安装路径是 `npm i -g <插件包>` → `<插件命令> install`（2 条命令）；先装 CLI 则是 3 条。project 模式下缺 `.specrune/workflow.md` 时安装器会自动 `specrune init`。
+- 安装器无参数时只打印帮助：`npm/cli/lib/installer-core.mjs:684` 在 `argv.length === 0` 时置 `help = true` 并返回。因此用户装完包还必须再跑一次 `specrune-opencode install`，这是最容易漏掉的一步。（立项时的基线，R1 落地后已不成立）
+- 一个宿主的最短安装路径是 `npm i -g <插件包>` → `<插件命令> install`（2 条命令）；先装 CLI 则是 3 条。project 模式下缺 `.specrune/workflow.md` 时安装器会自动 `specrune init`。（立项时的基线，R1 落地后是 `npm i -g <插件包> && <插件命令>` 一条）
 - 五个宿主里 Claude / Codex 的运行时 hook 直接调全局 CLI（`"<全局 CLI>" hook-claude` / `codex-hook`），插件包只承担安装器与资源分发；OpenCode / Pi / DSH 的插件文件也是安装器写到宿主目录，不依赖 `node_modules` 常驻。
 - standalone 二进制渠道（GitHub Releases）目前**无法安装宿主插件**：插件只能从 npm 获取，安装器会要求先 `npm i -g specrune`。
 - `.specrune/spec/backend/npm-distribution.md` 的「反模式」已明确封死：用 `postinstall` 自动下载/安装（pnpm 10 默认禁）、单包含 6 平台二进制（约 95 MB/用户）、插件包 `dependencies` 依赖 `specrune`（约 60 MB 重复）、支持 `npx`（临时目录退出即清，钩子指空）。
+- `.specrune/spec/backend/platform-registry.md` 把平台安装划归插件：CLI 不做宿主安装，已删除的安装面不得在 CLI 里恢复。
 
 ## Requirements
 
 - R1：插件安装器在无参数时执行默认 `install`（默认 scope 沿用各 adapter 的 `defaultScope`），`-h` / `--help` 仍打印帮助。验收归于 `11-25-plugin-default-install`。
-- R2：新增 `specrune host install --adapter <name>`，一条命令完成宿主探测、按需安装插件包、执行 `install` 与缺省 `init`；无 npm、CI、非 TTY 环境打印可复制的命令并非 0 退出。验收归于 `11-25-host-install-command`。
+- R2（已取消，2026-11-25）：原计划新增 `specrune host install --adapter <name>`，一条命令完成宿主探测、按需安装插件包、执行 `install` 与缺省 `init`。取消原因有两条：它与 `.specrune/spec/backend/platform-registry.md:18` 的边界判据冲突（CLI 里出现平台名用于安装即越界，`:78` 明确不得恢复）；命令住在 `specrune` 内，还没装 `specrune` 的人用不到，而安装器本来就会自己补装 CLI。R1 落地后 `npm i -g <插件包> && <安装器>` 已是从零可跑的一条命令。「不用记各宿主包名」的诉求改由 R3 承接（入口形态待 R3 规划时核实）。取消记录见 `.specrune/tasks/archive/2026-11/11-25-host-install-command/prd.md` 的 Open Questions。
 - R3：把 5 个宿主插件包合并为 1 个 `specrune-hosts`（子路径入口区分 adapter），npm 发布包从 12 降到 8；宿主加载路径、stage/publish、安装器 import 与 CI 同步更新。验收归于 `11-25-merge-host-packages`。
 - R4：完成适配器 `go:embed` 进单二进制的可行性评估，明确 DSH 是否必须保留 npm 包、installer-core 迁移 Go 的工作量、standalone 渠道能否获得宿主安装能力。验收归于 `11-25-embed-adapters-eval`。
 - R5：所有落地改动完成后，README 安装章节与实际命令保持一致；`specrune doctor` 能识别新旧安装形态且不误报。
 
 ## Acceptance Criteria
 
-- [ ] 四个子任务全部完成并归档
+- [ ] 四个子任务全部完结并归档（完成，或取消并在其 `prd.md` 留有原因）
 - [ ] 至少一个宿主（OpenCode）在干净环境下端到端验证：一条命令完成安装，`specrune doctor` 无安装类错误
 - [ ] 旧路径（`npm i -g <插件>` + `<插件> install`）继续可用，不出现破坏性变更
 - [ ] 未触碰反模式清单中的四条红线
@@ -36,10 +37,10 @@
 - 不改 Go CLI 的二进制分发模型与 `upgrade` 自更新契约
 - 不在本任务内重写安装器语言（R4 只评估，不实施）
 - 不改 global / project 二选一的语义与冲突检测规则
+- 不在 Go CLI 内新增宿主安装命令（`.specrune/spec/backend/platform-registry.md` 的边界：安装归插件）
 
 ## Open Questions
 
 - 是否值得提供原生安装脚本，覆盖没有 Node.js 的用户？CLI 已是单二进制，standalone 通道已有 `upgrade`，缺口只在宿主插件。
 - 合并插件包后，五种宿主的 `engines.node >= 20` 是否仍应保持各包独立声明？合并意味着统一门槛。
-- R2 的 `specrune host install` 是否应默认装 global scope，还是保持 adapter 的 `defaultScope`（当前 codex 仅 project、dsh 仅 global）？
 - DSH 的 cordis bundle patch 是否要求包必须出现在 npm 依赖树中？这决定 R4 的最终形态。
