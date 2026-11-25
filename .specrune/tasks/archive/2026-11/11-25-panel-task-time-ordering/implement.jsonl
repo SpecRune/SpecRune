@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/dsh-panel-state.md","reason":"面板部署链（panel-deploy-to-runtime）与状态契约：改 client.js 后必须同步全局包、跑 specrune-dsh install --force，并核对运行时副本。"}
+{"file":".specrune/spec/backend/disk-format.md","reason":"task.json 的 createdAt/completedAt 只有 YYYY-MM-DD 精度；任务列表的时间显示只能取这两个业务字段，不得改格式。"}

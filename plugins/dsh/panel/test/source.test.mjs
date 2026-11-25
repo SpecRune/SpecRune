@@ -879,3 +879,109 @@ test("记录维度：会话记录读取面与会话清单分派", () => {
   assert.match(CLIENT, /f\.meta && \(f\.meta\.title \|\| f\.meta\.status \|\| f\.meta\.created \|\| f\.meta\.branch\)/);
   assert.match(CLIENT, /\[f\.meta\.title, f\.meta\.status, f\.meta\.created, f\.meta\.branch\]\.filter\(Boolean\)\.join\(" · "\)/);
 });
+
+// ── 任务列表时间（task-time-pure）──────────────────────────────────────
+// 11-25：任务列表时间从文件系统 birthtime/mtime 改为 task.json 业务日期。
+// client.js 是浏览器 bundle，无法 ESM import；沿用 wizard-chain 的 region
+// 提取方式，直接求值生产代码里的纯函数，删掉实现或用例都会红。
+function extractTaskTimeBlock() {
+  const begin = CLIENT.indexOf("// #region task-time-pure");
+  const end = CLIENT.indexOf("// #endregion task-time-pure");
+  assert.ok(begin !== -1 && end !== -1, "client.js 缺少 task-time-pure 标记区间");
+  const body = CLIENT.slice(begin, end);
+  // eslint-disable-next-line no-new-func
+  const factory = new Function(`${body}\nreturn { taskTimeDay, taskTimeDate, taskTimeLabel, taskTimeTip, taskTimeValue, compareTaskTime };`);
+  return factory();
+}
+
+const taskTime = extractTaskTimeBlock();
+
+test("task-time：活跃取 createdAt，归档取 completedAt（缺失回退 createdAt）", () => {
+  const active = { dir: "11-20-a", createdAt: "2026-11-20" };
+  assert.equal(taskTime.taskTimeDate(active, false), "2026-11-20");
+  assert.equal(taskTime.taskTimeDate({ ...active, completedAt: "2026-11-22" }, false), "2026-11-20");
+  assert.equal(taskTime.taskTimeDate({ ...active, completedAt: "2026-11-22" }, true), "2026-11-22");
+  assert.equal(taskTime.taskTimeDate(active, true), "2026-11-20");
+});
+
+test("task-time：活跃行只标创建，归档行同时标创建与完成", () => {
+  const active = { dir: "11-20-a", createdAt: "2026-11-20" };
+  assert.equal(taskTime.taskTimeLabel(active, false), "创建 2026-11-20");
+  assert.equal(taskTime.taskTimeLabel({ ...active, completedAt: "2026-11-22" }, true), "创建 2026-11-20 · 完成 2026-11-22");
+  assert.equal(taskTime.taskTimeLabel({ dir: "11-20-a", createdAt: "2026-11-20" }, true), "创建 2026-11-20 · 完成 —");
+});
+
+test("task-time：tooltip 只讲创建/完成语义，缺完成日期如实说明", () => {
+  const active = { dir: "11-20-a", createdAt: "2026-11-20" };
+  assert.equal(taskTime.taskTimeTip(active, false), "创建于 2026-11-20");
+  assert.equal(taskTime.taskTimeTip({ ...active, completedAt: "2026-11-22" }, true), "创建于 2026-11-20；完成于 2026-11-22");
+  assert.equal(taskTime.taskTimeTip(active, true), "创建于 2026-11-20；完成日期缺失");
+  assert.equal(taskTime.taskTimeTip({ dir: "x" }, false), "创建日期缺失");
+});
+
+test("task-time：非法日期按缺失处理，不伪造成 1970 或溢出日期", () => {
+  assert.equal(taskTime.taskTimeDate({ dir: "x", createdAt: "not-a-date" }, false), "");
+  assert.ok(Number.isNaN(taskTime.taskTimeValue({ dir: "x", createdAt: "not-a-date" }, false)));
+  assert.ok(Number.isNaN(taskTime.taskTimeValue({ dir: "x", createdAt: "2026-13-40" }, false)));
+  assert.equal(taskTime.taskTimeLabel({ dir: "x", createdAt: "2026-13-40" }, false), "创建 —");
+});
+
+test("task-time：从晚到早/从早到晚按业务日期翻转，同日期按目录名稳定不翻转", () => {
+  const older = { dir: "11-01-a", createdAt: "2026-11-01" };
+  const newer = { dir: "11-20-b", createdAt: "2026-11-20" };
+  const sameA = { dir: "11-20-a", createdAt: "2026-11-20" };
+  const sameB = { dir: "11-20-b", createdAt: "2026-11-20" };
+  // 倒序：新的在前（比较函数返回负表示 a 在 b 前）。
+  assert.ok(taskTime.compareTaskTime(newer, older, false, -1) < 0);
+  // 升序：旧的在前。
+  assert.ok(taskTime.compareTaskTime(older, newer, false, 1) < 0);
+  // 同日期固定按 dir 升序，两个方向一致。
+  assert.ok(taskTime.compareTaskTime(sameA, sameB, false, -1) < 0);
+  assert.ok(taskTime.compareTaskTime(sameA, sameB, false, 1) < 0);
+});
+
+test("task-time：无时间任务无论升降序恒排最后", () => {
+  const older = { dir: "11-01-a", createdAt: "2026-11-01" };
+  const noTime = { dir: "99-none" };
+  assert.ok(taskTime.compareTaskTime(noTime, older, false, -1) > 0);
+  assert.ok(taskTime.compareTaskTime(noTime, older, false, 1) > 0);
+  assert.ok(taskTime.compareTaskTime(older, noTime, false, -1) < 0);
+  assert.ok(taskTime.compareTaskTime(older, noTime, false, 1) < 0);
+});
+
+test("task-time：归档 completedAt 非法时回退 createdAt，不当作无时间排最后", () => {
+  const broken = { dir: "11-20-a", createdAt: "2026-11-20", completedAt: "not-a-date" };
+  const createdOnly = { dir: "11-20-a", createdAt: "2026-11-20" };
+  assert.equal(taskTime.taskTimeDate(broken, true), "2026-11-20");
+  assert.equal(taskTime.taskTimeValue(broken, true), taskTime.taskTimeValue(createdOnly, false));
+  assert.equal(taskTime.taskTimeLabel(broken, true), "创建 2026-11-20 · 完成 —");
+});
+
+test("task-time：即使对象带 born / at，也只取 createdAt / completedAt", () => {
+  const withFsTimes = {
+    dir: "11-20-a", createdAt: "2026-11-20", completedAt: "2026-11-22",
+    born: "2026-10-18 03:37:43", at: "2026-11-23 20:23:24",
+  };
+  assert.equal(taskTime.taskTimeDate(withFsTimes, false), "2026-11-20");
+  assert.equal(taskTime.taskTimeDate(withFsTimes, true), "2026-11-22");
+  assert.equal(taskTime.taskTimeLabel(withFsTimes, false), "创建 2026-11-20");
+  assert.equal(taskTime.taskTimeLabel(withFsTimes, true), "创建 2026-11-20 · 完成 2026-11-22");
+});
+
+test("task-time：带时间后缀的 createdAt 与纯日期按同一天排序", () => {
+  // 10-19 的「时间乱」是精确时间与日期兜底混排时字典序错位；新逻辑只取
+  // 日期前缀，混合精度必须落到同一个毫秒值，排序才稳定。
+  const dateOnly = { dir: "11-20-a", createdAt: "2026-11-20" };
+  const withTime = { dir: "11-20-b", createdAt: "2026-11-20 23:59:59" };
+  assert.equal(taskTime.taskTimeDay(withTime.createdAt), "2026-11-20");
+  assert.equal(taskTime.taskTimeValue(dateOnly, false), taskTime.taskTimeValue(withTime, false));
+});
+
+test("task-time：源码不再让任务行时间消费 born / at", () => {
+  const region = CLIENT.slice(CLIENT.indexOf("// #region task-time-pure"), CLIENT.indexOf("// #endregion task-time-pure"));
+  assert.doesNotMatch(region, /\.born\b|\.at\b/);
+  assert.doesNotMatch(CLIENT, /stampOf\(/);
+  assert.doesNotMatch(CLIENT, /timeOf\(/);
+  assert.doesNotMatch(CLIENT, /归档\/最后写入/);
+  assert.doesNotMatch(CLIENT, /建立 \$\{stamp\}/);
+});

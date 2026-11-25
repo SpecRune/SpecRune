@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/dsh-panel-state.md","reason":"验收核对：任务时间行改造后，开发源与运行时副本逐字节一致，部署链未断。"}
+{"file":".specrune/spec/backend/disk-format.md","reason":"验收核对：列表与详情只用 task.json 的 createdAt/completedAt，不再出现文件系统时间。"}
