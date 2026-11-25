@@ -86,7 +86,7 @@ type jsonCheckpointCase struct {
 // 加 3 处 read（context 1 / init 2）。总数由
 // TestJSONCheckpointTableMatchesSource 与源码双向比对锁死。
 var jsonCheckpoints = []jsonCheckpointCase{
-	// ---------------- task.go：16 处，全部 gate ----------------
+	// task.go：16 处，全部 gate
 	{anchor: "task.go:taskCreate#1", kind: jsonGate, note: "建任务（--no-start：不碰会话指针）",
 		run: func(t *testing.T) jsonRun {
 			app, _ := jsonProject(t)
@@ -189,7 +189,7 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			return jsonCLI(app, "task", "set-decompose", ref, "单文件改动", "--json")
 		}},
 
-	// ---------------- context.go：5 处 gate + 1 处 read ----------------
+	// context.go：5 处 gate + 1 处 read
 	{anchor: "context.go:cmdContext#1", kind: jsonRead,
 		note: "读法不是出口：把 json 传给 localSessionContext，让它直接产出载荷",
 		run: func(t *testing.T) jsonRun {
@@ -233,7 +233,7 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			return jsonCLI(app, "specs", "--json")
 		}},
 
-	// ---------------- mem.go：5 处，全部 gate ----------------
+	// mem.go：5 处，全部 gate
 	{anchor: "mem.go:memList#1", kind: jsonGate, note: "列会话",
 		run: func(t *testing.T) jsonRun {
 			return jsonMemCLI(t, "list")
@@ -255,7 +255,7 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			return jsonMemCLI(t, "extract")
 		}},
 
-	// ---------------- misc.go：3 处 gate + 2 处 read ----------------
+	// misc.go：3 处 gate + 2 处 read
 	{anchor: "misc.go:cmdInit#1", kind: jsonRead,
 		note: "读法不是出口：取反守卫——给了 --json 就不弹重初始化菜单",
 		run: func(t *testing.T) jsonRun {
@@ -288,7 +288,7 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			return jsonCLI(app, "snapshot", "diff", from, to, "--json")
 		}},
 
-	// ---------------- session.go：4 处，全部 gate ----------------
+	// session.go：4 处，全部 gate
 	{anchor: "session.go:cmdSessionLog#1", kind: jsonGate, note: "按关键词检索会话",
 		run: func(t *testing.T) jsonRun {
 			return jsonCLI(jsonJournalApp(t), "session", "log", "--grep", "会话1", "--json")
@@ -307,10 +307,6 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			return jsonCLI(app, "session", "record", "--title", "json 契约", "--no-commit", "--json")
 		}},
 }
-
-// ---------------------------------------------------------------------------
-// 夹具
-// ---------------------------------------------------------------------------
 
 // jsonFreshApp 造一个还没初始化过的项目 App（`init` 的前置）。
 func jsonFreshApp(t *testing.T) (*App, string) {
@@ -424,10 +420,6 @@ func jsonMemCLI(t *testing.T, sub string, rest ...string) jsonRun {
 	return jsonCLI(app, append(argv, "--cwd", cwd, "--json")...)
 }
 
-// ---------------------------------------------------------------------------
-// 测试
-// ---------------------------------------------------------------------------
-
 // TestJSONCheckpointsNeverTouchStyle 逐条跑全部检查点，断言**实际输出字节**
 // 里没有 ANSI 转义序列，且 stdout 恰好是一个 JSON 值。
 //
@@ -489,10 +481,6 @@ func TestStyledPathIsObservable(t *testing.T) {
 		t.Fatalf("文本路径在强制 styled 下仍无转义序列，--json 断言将空转:\n%q", got.stdout)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// 表与源码的分叉守护
-// ---------------------------------------------------------------------------
 
 // jsonSite 是从源码里扫出的一处 `boolFlag("json")`。
 type jsonSite struct {
@@ -761,9 +749,7 @@ func isRawJSONBoolRead(idx *ast.IndexExpr) bool {
 	return err == nil && v == "json"
 }
 
-// ---------------------------------------------------------------------------
 // 声明点护栏：声明了 --json 必须有用点
-// ---------------------------------------------------------------------------
 
 // TestJSONFlagDeclarationsHaveReaders 锁 json 纪律的另一半。读点护栏
 // （jsonCheckpoints 表）只锁「用了 json 必须 return」；本测试锁「声明了

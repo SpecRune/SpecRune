@@ -1110,7 +1110,7 @@ body[data-ds-dark-theme] .sp-cards{
             `已截断：原始 ${state.data.bytes} 字节`)));
     }
 
-    // ── 任务详情 ──
+    // 任务详情
     // tab 由页面级持有（10-19）：标签条在页面 header 里渲染，若 tab 状态住在
     // 本组件内部，点标签只改了 header 的回调、正文读不到新值——表现为
     // 「点了没反应」。状态上提后 header 与正文读同一份。

@@ -164,9 +164,7 @@ func isListLine(line string, checkboxOnly bool) bool {
 	return orderedItemRe.MatchString(trimmed)
 }
 
-// =============================================================================
 // 依赖判据（req:task-decomposition#dep-satisfied）
-// =============================================================================
 
 // DepSatisfied 报告依赖 ref 是否已满足：满足 ⇔ 它处于 IsTerminalStatus。
 //
@@ -209,9 +207,7 @@ func findArchivedTask(root, ref string) (*TaskInfo, error) {
 	return nil, nil
 }
 
-// =============================================================================
 // task next（req:task-decomposition#task-next-contract）
-// =============================================================================
 
 // NextReady 是一条「可开工」记录。
 type NextReady struct {
@@ -364,9 +360,7 @@ func dependencyUsable(root, parentName string, siblings map[string]*TaskInfo, de
 	return false
 }
 
-// =============================================================================
 // 循环检测（req:task-decomposition#task-depends-on-contract）
-// =============================================================================
 
 // FindDependencyCycle 在给定邻接表里找一条环，返回环路径（首尾同名，如
 // `[a b a]`）。没有环时返回 nil。

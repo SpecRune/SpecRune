@@ -148,7 +148,6 @@ func TestDshExtractDialogue(t *testing.T) {
 		}
 	}
 
-	// 检索。
 	hit := DshSearch(s, "注入消息")
 	if hit.Count == 0 {
 		t.Fatal("关键词未命中")

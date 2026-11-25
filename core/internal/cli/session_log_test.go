@@ -11,10 +11,6 @@ import (
 	"specrune/internal/specrune"
 )
 
-// -----------------------------------------------------------------------------
-// `specrune session log` —— journal 读侧
-// -----------------------------------------------------------------------------
-
 // sessionLogFixture 建一个带开发者身份与若干逐会话记录的临时仓库。
 //
 // 读侧已收敛为单代（req:sessions-memory#read-side-single-generation）：只读 `.specrune/sessions/<id>.md`，不再读旧 journal，
@@ -285,10 +281,6 @@ func TestSessionHelpListsBothSubcommands(t *testing.T) {
 		}
 	}
 }
-
-// -----------------------------------------------------------------------------
-// `session log --timeline` —— 升序紧凑时间线视图
-// -----------------------------------------------------------------------------
 
 // TestSessionLogTimeline 覆盖默认全部、正序、紧凑行格式。
 func TestSessionLogTimeline(t *testing.T) {

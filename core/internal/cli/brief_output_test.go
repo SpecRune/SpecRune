@@ -19,10 +19,6 @@ import (
 	"specrune/internal/specrune"
 )
 
-// ---------------------------------------------------------------------------
-// mem search
-// ---------------------------------------------------------------------------
-
 // seedClaudeSessions 在同一项目目录下造 n 个 Claude 会话，每个会话有多轮
 // 含关键词的对话（保证 brief 的「每会话一条摘录」与 full 的「全部摘录」有差别）。
 func seedClaudeSessions(t *testing.T, home, cwd string, n int) []string {
@@ -187,10 +183,6 @@ func TestClipRunesReservesEllipsis(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// task list
-// ---------------------------------------------------------------------------
-
 func TestTaskListBriefDefaultAllAndArchive(t *testing.T) {
 	t.Setenv(specrune.EnvContextID, "")
 	app, _, out := newGapTestApp(t)
@@ -324,10 +316,6 @@ func TestTaskListAllBypassesBudget(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// specs
-// ---------------------------------------------------------------------------
-
 func TestSpecsBriefDefaultAndVerbose(t *testing.T) {
 	root, app := initProject(t)
 	if err := os.RemoveAll(filepath.Join(root, ".specrune", "spec")); err != nil {
@@ -416,10 +404,6 @@ func TestSpecsVerboseBypassesBudget(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// context --mode current
-// ---------------------------------------------------------------------------
-
 func TestContextModeCurrent(t *testing.T) {
 	t.Setenv(specrune.EnvContextID, "")
 	app, _, out := newGapTestApp(t)
@@ -471,10 +455,6 @@ func TestContextModeCurrent(t *testing.T) {
 		t.Fatalf("无任务时应输出 Task: (none)，实际 %q", got)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// 输出预算 helper
-// ---------------------------------------------------------------------------
 
 func TestBoundedTextOutputSpillsAndBypasses(t *testing.T) {
 	t.Setenv(specrune.EnvContextID, "")

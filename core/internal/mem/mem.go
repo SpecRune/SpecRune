@@ -26,10 +26,6 @@ import (
 	"specrune/internal/jscompat"
 )
 
-// =============================================================================
-// 平台
-// =============================================================================
-
 // SourceKind 是支持的会话来源平台。
 type SourceKind string
 
@@ -79,10 +75,6 @@ const (
 	RoleUser      Role = "user"
 	RoleAssistant Role = "assistant"
 )
-
-// =============================================================================
-// 数据模型
-// =============================================================================
 
 // Turn 是一轮清洗后的对话。
 type Turn struct {
@@ -339,10 +331,6 @@ func (e *NotFoundError) Error() string {
 	return "mem session not found: " + e.SessionID
 }
 
-// =============================================================================
-// 时间与路径工具
-// =============================================================================
-
 // maxTimeMillis 是 JS Date 能表示的最大毫秒数（±8.64e15）。
 const maxTimeMillis = jscompat.MaxTimeMillis
 
@@ -548,10 +536,6 @@ func readDirEntries(dir string) []dirEntry {
 	return out
 }
 
-// =============================================================================
-// 平台根目录
-// =============================================================================
-
 func claudeProjectsDir() string {
 	return filepath.Join(homeDir(), ".claude", "projects")
 }
@@ -745,10 +729,6 @@ func piProjectDirFromCwd(cwd string) string {
 }
 
 var piCwdEscapeRe = regexp.MustCompile(`[/\\:]`)
-
-// =============================================================================
-// 小工具
-// =============================================================================
 
 func fileExists(p string) bool {
 	info, err := os.Stat(p)

@@ -11,9 +11,7 @@ import (
 	"specrune/internal/mem"
 )
 
-// =============================================================================
 // `specrune mem` CLI 层测试
-// =============================================================================
 //
 // 对译自上游 `packages/cli/test/commands/mem-helpers.test.ts` 与
 // `mem-integration.test.ts`：argv 解析、参数到 filter 的翻译、终端渲染、
@@ -52,10 +50,6 @@ func isolateMemHome(t *testing.T) string {
 	return home
 }
 
-// -----------------------------------------------------------------------------
-// 参数解析
-// -----------------------------------------------------------------------------
-
 func TestMemParseArgs(t *testing.T) {
 	// `--flag value` 与独立 `--flag` 两种形态。
 	flags := parseArgs([]string{"memory", "leak", "--platform", "claude", "--global", "--limit", "10"},
@@ -91,10 +85,6 @@ func TestMemParseArgs(t *testing.T) {
 		t.Fatalf("--include-children 之后的位置参数 = %q, want kw", got)
 	}
 }
-
-// -----------------------------------------------------------------------------
-// 参数 → Filter
-// -----------------------------------------------------------------------------
 
 func TestMemBuildFilter(t *testing.T) {
 	isolateMemHome(t)
@@ -217,10 +207,6 @@ func TestMemBuildFilter(t *testing.T) {
 	})
 }
 
-// -----------------------------------------------------------------------------
-// 渲染小工具
-// -----------------------------------------------------------------------------
-
 func TestMemShortDate(t *testing.T) {
 	// 与上游一致：空值给出 9 个空格，让列仍然对齐。
 	if got := memShortDate(""); got != "         " {
@@ -265,9 +251,7 @@ func TestMemSessionIDPadding(t *testing.T) {
 	}
 }
 
-// -----------------------------------------------------------------------------
 // 端到端：输出与退出码
-// -----------------------------------------------------------------------------
 
 // seedCLIClaude 铺一份 Claude 会话，返回会话 id。
 func seedCLIClaude(t *testing.T, cwd string) string {
@@ -517,10 +501,6 @@ func TestMemCLIProjects(t *testing.T) {
 		t.Fatalf("sessions = %v, want 1", parsed[0]["sessions"])
 	}
 }
-
-// -----------------------------------------------------------------------------
-// 退出码
-// -----------------------------------------------------------------------------
 
 func TestMemCLIExitCodes(t *testing.T) {
 	isolateMemHome(t)

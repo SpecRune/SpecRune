@@ -11,9 +11,7 @@ import (
 	"time"
 )
 
-// =============================================================================
 // 公共 API 端到端测试
-// =============================================================================
 //
 // 结构对译自上游 `packages/core/test/mem/api.test.ts`：把「家目录」挪到一个
 // 临时目录，在里面铺一份 Claude fixture（+ 按需铺 Pi / OpenCode / ZCode），
@@ -229,10 +227,6 @@ func seedOpencodeParentChild(t *testing.T) {
 	}
 }
 
-// -----------------------------------------------------------------------------
-// listMemSessions
-// -----------------------------------------------------------------------------
-
 func TestAPIListMemSessions(t *testing.T) {
 	t.Run("ZCode 库损坏时给出结构化告警而不是静默空列表", func(t *testing.T) {
 		isolateHome(t)
@@ -297,10 +291,6 @@ func TestAPIListMemSessions(t *testing.T) {
 		}
 	})
 }
-
-// -----------------------------------------------------------------------------
-// searchMemSessions
-// -----------------------------------------------------------------------------
 
 func TestAPISearchMemSessions(t *testing.T) {
 	t.Run("ZCode 库损坏时给告警而不是当作干净的零命中", func(t *testing.T) {
@@ -536,10 +526,6 @@ func seedSearchDensityFixtures(t *testing.T) (denseID, sparseID string) {
 	return denseID, sparseID
 }
 
-// -----------------------------------------------------------------------------
-// readMemContext
-// -----------------------------------------------------------------------------
-
 func TestAPIReadMemContext(t *testing.T) {
 	t.Run("在 grep 命中处返回上下文窗口", func(t *testing.T) {
 		isolateHome(t)
@@ -630,10 +616,6 @@ func TestAPIReadMemContext(t *testing.T) {
 		}
 	})
 }
-
-// -----------------------------------------------------------------------------
-// extractMemDialogue
-// -----------------------------------------------------------------------------
 
 func TestAPIExtractMemDialogue(t *testing.T) {
 	t.Run("按 Pi 的 brainstorm 窗口切片", func(t *testing.T) {
@@ -748,10 +730,6 @@ func TestAPIExtractMemDialogue(t *testing.T) {
 	})
 }
 
-// -----------------------------------------------------------------------------
-// listMemProjects
-// -----------------------------------------------------------------------------
-
 func TestAPIListMemProjects(t *testing.T) {
 	t.Run("按 cwd 聚合，并给出各平台计数", func(t *testing.T) {
 		isolateHome(t)
@@ -805,10 +783,6 @@ func TestAPIListMemProjects(t *testing.T) {
 		}
 	})
 }
-
-// -----------------------------------------------------------------------------
-// OpenCode 子智能体合并
-// -----------------------------------------------------------------------------
 
 func TestAPIOpencodeSubagentMerge(t *testing.T) {
 	t.Run("列出两个会话并暴露父链", func(t *testing.T) {
@@ -1130,10 +1104,6 @@ func TestAPIExtractClaudePhaseWindows(t *testing.T) {
 		}
 	})
 }
-
-// -----------------------------------------------------------------------------
-// 测试辅助
-// -----------------------------------------------------------------------------
 
 func hasSession(rows []Session, id string) bool {
 	for _, s := range rows {

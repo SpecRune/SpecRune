@@ -139,10 +139,6 @@ func resolveExistingPrefix(p string) string {
 	}
 }
 
-// =============================================================================
-// 规划
-// =============================================================================
-
 // PlannedDeletion 是一项待删除。
 type PlannedDeletion struct {
 	PosixPath string

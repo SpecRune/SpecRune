@@ -422,8 +422,6 @@ func TestImportHelpShortCircuits(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------- 旧根迁移
-
 // makeLegacyProject 造一个旧根项目，覆盖 Phase 2 关注的随迁面：
 // 内部状态子目录、运行时指针、根规则文件、平台 settings、非受管平台目录。
 func makeLegacyProject(t *testing.T) string {
@@ -861,8 +859,6 @@ func TestImportLegacyHelpContract(t *testing.T) {
 		t.Fatalf("旧的「既有文件一律不动」契约应已删除:\n%s", out)
 	}
 }
-
-// ------------------------------------------------------------ 版本戳改写
 
 // importVersionApp 造一个「真实发布版」的测试 App：App.Version 决定 import
 // 收尾写进 .version 的值，必须显式给定，不能用脚手架默认值。

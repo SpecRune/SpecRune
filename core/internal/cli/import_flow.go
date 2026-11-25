@@ -460,7 +460,6 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 	lg.attach(f)
 	defer func() { _ = lg.file.Close() }()
 
-	// ---------------------------------------------------------- 随迁改写
 	lg.log("—— 随迁改写 ——")
 	if rels, err := specrune.RewriteLegacyRules(root); err != nil {
 		lg.log("失败 → 规则文件改写: %v", err)
@@ -509,7 +508,6 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 		lg.log("移除源 journal → %s", r)
 	}
 
-	// ---------------------------------------------------------- 补缺 + 装配
 	a.importFill(lg, root, flags)
 	a.importCleanupAssemble(lg, root, backupDir, rep.Retained)
 
@@ -521,7 +519,6 @@ func (a *App) cmdImportLegacy(root string, flags *argSet, yes, dryRun bool) erro
 		fmt.Fprintf(a.Stdout, "\n⚠ 版本戳未改写：%v（.version 仍是 %s）\n", verr, importDisplayVersion(importDiskVersion(root)))
 	}
 
-	// ---------------------------------------------------------- 尾报告
 	fmt.Fprintln(a.Stdout, "\n迁移完成。")
 	if backupDir != "" {
 		fmt.Fprintf(a.Stdout, "备份：%s\n", backupDir)

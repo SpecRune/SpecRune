@@ -12,26 +12,21 @@
 //
 // 两侧跑的是**同一批场景、同一套断言**——这正是 R5 要的：任一侧少了「超时计入
 // 熔断」或「成功清零」，本文件对应断言立刻红，且红在该侧的断言上。
-
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-
 const HERE = dirname(fileURLToPath(import.meta.url));
-
 // Go 侧把两份 embed 资产写到 SRC_DIR 再传进来：保证测的是**随二进制分发的那份**，
 // 而不是仓库里某个可能过期的副本。
 const SRC_DIR = (process.env["PARITY_SRC"] || "").trim();
 const SCENARIO = (process.argv[2] || "").trim();
 const SIDE = (process.argv[3] || "").trim();
 const ASSET = SIDE === "pi" ? "extension.ts" : "plugin.ts";
-
 // MAX_SPAWN_FAILURES 两侧都是 3（ipc-protocol.md §7）。这里独立写死而不从源码
 // 正则抓：改坏了阈值要红，而不是跟着一起变。
 const MAX_SPAWN_FAILURES = 3;
-
-// ── stderr 捕获 ───────────────────────────────────────────────────────────
+// stderr 捕获
 //
 // 熔断告警是扩展直接 `process.stderr.write` 的（不经 debug()），它是**唯一**能证明
 // 「冷却真的触发了」的外部信号。这里劫持 write 并**原样转发**——转发是为了让 Go 侧
@@ -44,15 +39,13 @@ const captured = [];
     return real(chunk, ...rest);
   };
 }
-
 const results = [];
 function check(name, cond, extra = "") {
   results.push({ name, ok: !!cond, extra });
   if (!cond) console.error(`FAIL ${name} ${extra}`);
   else console.log(`ok   ${name}`);
 }
-
-// ── 假桥（无扩展名 CommonJS，由 `node hook-serve` 加载） ───────────────────
+// 假桥（无扩展名 CommonJS，由 `node hook-serve` 加载）
 //
 // 行为由工程根下的 plan 文件逐次指定：每次被 spawn 消费一项，写进 spawns 日志。
 //   ok   → 回一帧合法应答，随即退出
@@ -68,7 +61,6 @@ const dir = __dirname;
 const idxFile = join(dir, "bridge-idx");
 const planFile = join(dir, "bridge-plan.json");
 const logFile = join(dir, "bridge-log.jsonl");
-
 const idx = Number(readFileSync(idxFile, "utf8") || "0");
 writeFileSync(idxFile, String(idx + 1));
 const plan = JSON.parse(readFileSync(planFile, "utf8"));
@@ -79,7 +71,6 @@ const plan = JSON.parse(readFileSync(planFile, "utf8"));
 const entry = plan[idx] === undefined ? "ok" : plan[idx];
 const mode = typeof entry === "string" ? entry : entry.mode;
 const volatileText = typeof entry === "object" && typeof entry.text === "string" ? entry.text : "VOLATILE";
-
 let buf = Buffer.alloc(0);
 process.stdin.on("data", (c) => {
   buf = Buffer.concat([buf, c]);
@@ -108,7 +99,6 @@ process.stdin.on("data", (c) => {
   setTimeout(() => process.exit(0), 5);
 });
 `;
-
 function newProject(plan) {
   const root = mkdtempSync(join(tmpdir(), "parity-"));
   mkdirSync(join(root, ".specrune"), { recursive: true });
@@ -118,7 +108,6 @@ function newProject(plan) {
   writeFileSync(join(root, "bridge-log.jsonl"), "", "utf8");
   return root;
 }
-
 // FAKE_BRIDGE_SELF_EXIT 在回帧后**等 stdin 关闭才退出**，并先派生一个「升级进程」。
 //
 // 这是 F1 的回归载体：旧插件事后无条件 taskkill /T，会把升级进程随桥一起杀掉；
@@ -126,7 +115,6 @@ function newProject(plan) {
 const FAKE_BRIDGE_SELF_EXIT = `
 const { spawn } = require("node:child_process");
 const { join } = require("node:path");
-
 let buf = Buffer.alloc(0);
 let handled = false;
 process.stdin.on("data", (c) => {
@@ -158,14 +146,12 @@ process.stdin.on("data", (c) => {
 process.stdin.on("end", () => setTimeout(() => process.exit(0), 300));
 process.stdin.resume();
 `;
-
 // FAKE_BRIDGE_ERROR_EXIT 是 F1 error 路径的回归载体：桥返回 error 帧后同样
 // **等 stdin 关闭才退出**，并先派生升级进程。旧代码把 error 也当异常收尾，
 // `.cmd` 分支的 taskkill /T /F 会连带杀掉升级进程。
 const FAKE_BRIDGE_ERROR_EXIT = `
 const { spawn } = require("node:child_process");
 const { join } = require("node:path");
-
 let buf = Buffer.alloc(0);
 let handled = false;
 process.stdin.on("data", (c) => {
@@ -194,27 +180,22 @@ process.stdin.on("data", (c) => {
 process.stdin.on("end", () => setTimeout(() => process.exit(0), 300));
 process.stdin.resume();
 `;
-
 const UPGRADE_MARKER = `
 const { writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 setTimeout(() => writeFileSync(join(__dirname, "upgrade-marker.txt"), "alive"), 1200);
 `;
-
 function writeAutoUpdateState(project, state) {
   const dir = join(project, ".specrune", ".state");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "auto-update.json"), JSON.stringify(state), "utf8");
 }
-
 function spawns(root) {
   const raw = readFileSync(join(root, "bridge-log.jsonl"), "utf8");
   return raw.split("\n").filter(Boolean).map((l) => JSON.parse(l));
 }
-
 const warnings = () => captured.filter((c) => c.includes("警告"));
-
-// ── 假宿主 ───────────────────────────────────────────────────────────────
+// 假宿主
 //
 // 两侧宿主 API 不同（pi 是 pi.on / OpenCode 是 ctx.<域>.hook），驱动的骨架同款——
 // 与既有两个 harness 的分工一致。
@@ -223,7 +204,6 @@ async function loadSide() {
   const mod = await import(pathToFileURL(asset).href);
   return mod.default;
 }
-
 function piHost(project, options = {}) {
   const handlers = {};
   const host = {
@@ -243,7 +223,6 @@ function piHost(project, options = {}) {
   };
   return { handlers, ctx, install: (fn) => fn(host) };
 }
-
 function ocHost(project, options = {}) {
   const handlers = { session: {}, tool: {} };
   const ctx = {
@@ -264,16 +243,13 @@ function ocHost(project, options = {}) {
   };
   return { handlers, ctx, install: (fn) => fn.setup(ctx) };
 }
-
 const side = SIDE === "pi" ? piHost : ocHost;
 const entry = await loadSide();
-
 // SPECRUNE_BIN 默认指向 node 自身：扩展那句 spawn(bin, ["hook-serve"]) 于是变成
 // `node hook-serve`，假桥从工程根（= spawn 的 cwd）加载。
 // e2e 场景改成指向**真二进制**（Go 侧 build 好传进来），让 ShouldSkipBreadcrumb
 // 真的跑起来——那才是 AC1 的「实测」，假桥证明不了「关键字命中就不注入」。
 process.env["SPECRUNE_BIN"] = (process.env["PARITY_BIN"] || "").trim() || process.execPath;
-
 // rounds 驱动 n 轮注入，返回最后一轮实际注入的文本。
 async function rounds(project, handlers, ctx, n, prompt, sessionID = "s1") {
   let injected = "";
@@ -295,7 +271,6 @@ async function rounds(project, handlers, ctx, n, prompt, sessionID = "s1") {
   }
   return injected;
 }
-
 // e2e 场景用的真工程：`.specrune/config.yaml` 里显式写死 skip_keyword，
 // 别依赖默认值——默认值改动不该悄悄改掉这条断言的含义。
 function newRealProject() {
@@ -308,7 +283,6 @@ function newRealProject() {
   );
   return root;
 }
-
 if (SCENARIO === "cooldown") {
   // 全超时。预算超时是**唯一**计入熔断的失败源（本场景全排它），所以冷却能触发
   // 就等于证明了「超时算失败」——这一条正是 Pi 侧此前缺失的行为。
@@ -316,7 +290,6 @@ if (SCENARIO === "cooldown") {
   const h = side(project);
   h.install(entry);
   await rounds(project, h.handlers, h.ctx, 6, "hello");
-
   const n = spawns(project).length;
   check("超时计入熔断：连续超时达阈值后进入冷却", n === MAX_SPAWN_FAILURES,
     `spawns=${n}（期望 ${MAX_SPAWN_FAILURES}：超过说明冷却没拦住后续调用）`);
@@ -330,7 +303,6 @@ if (SCENARIO === "cooldown") {
   const h = side(project);
   h.install(entry);
   await rounds(project, h.handlers, h.ctx, 2, "hello");
-
   const n = spawns(project).length;
   check("成功后清零熔断计数：未误入冷却", warnings().length === 0,
     `warnings=${warnings().length}（非 0 说明成功没有清零计数）`);
@@ -346,7 +318,6 @@ if (SCENARIO === "cooldown") {
   const h = side(project);
   h.install(entry);
   await rounds(project, h.handlers, h.ctx, 1, PROMPT);
-
   const wf = spawns(project).filter((s) => s.req.method === "workflow.state");
   check("workflow.state 至少被调一次", wf.length >= 1, `calls=${wf.length}`);
   const got = wf[0]?.req?.params?.prompt;
@@ -395,7 +366,6 @@ if (SCENARIO === "cooldown") {
   // 都会让「不注入」这条断言失败。
   const KEYWORD_PROMPT = "先把测试跑一遍 no-specrune";
   const NORMAL_PROMPT = "先把测试跑一遍";
-
   // ① 含关键字 → 不注入面包屑
   const hit = newRealProject();
   const h1 = side(hit);
@@ -403,7 +373,6 @@ if (SCENARIO === "cooldown") {
   const hitText = await rounds(hit, h1.handlers, h1.ctx, 1, KEYWORD_PROMPT);
   check("skip_keyword 实测：prompt 含关键字时不注入面包屑", !hitText.includes("[workflow-state:"),
     `注入文本=${JSON.stringify(hitText.slice(0, 200))}`);
-
   // ② 不含关键字 → 照常注入（证明①不是因为「桥压根没回话」而绿的）
   const miss = newRealProject();
   const h2 = side(miss);
@@ -422,7 +391,6 @@ if (SCENARIO === "cooldown") {
     }
     return rounds(project, h.handlers, h.ctx, 1, "hello", options.sessionID ?? "s1");
   };
-
   {
     const project = newProject(new Array(6).fill("ok"));
     writeAutoUpdateState(project, {
@@ -435,7 +403,6 @@ if (SCENARIO === "cooldown") {
       text.includes("自动升级已启动") && text.includes("宿主插件将在后台更新") && text.includes("重启宿主"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
   }
-
   {
     // F11：安装器缺失的插件也在 plugins 数组里，但 status=skipped。
     // 旧文案只看 plugins.length，会宣称「宿主插件将在后台更新」。
@@ -456,7 +423,6 @@ if (SCENARIO === "cooldown") {
     check("started 混合状态保留跳过项的手工命令", text.includes("specrune-pi install --scope project"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
   }
-
   {
     // F11：项目命令启动、插件安装器全部缺失时 Result 仍是 started；此时只能宣称
     // 项目骨架更新，不能把 skipped 的插件说成「将在后台更新」。
@@ -474,7 +440,6 @@ if (SCENARIO === "cooldown") {
     check("started 且插件全部跳过时保留手工命令", text.includes("specrune-opencode install --scope project"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
   }
-
   {
     // F10：completed 必须保留「本次启动过插件」这个事实，否则插件更新后的
     // 重启提醒在 started → completed 的 reconcile 之后就丢了。
@@ -489,7 +454,6 @@ if (SCENARIO === "cooldown") {
       text.includes("自动升级已完成") && text.includes("重启宿主"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
   }
-
   {
     // 反向：没有插件更新时不能无中生有地要求重启宿主。
     const project = newProject(new Array(6).fill("ok"));
@@ -499,7 +463,6 @@ if (SCENARIO === "cooldown") {
       text.includes("自动升级已完成") && !text.includes("重启宿主"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
   }
-
   {
     const project = newProject(new Array(6).fill("ok"));
     writeAutoUpdateState(project, { lastCheckedVersion: "9.9.9", result: "failed" });
@@ -507,7 +470,6 @@ if (SCENARIO === "cooldown") {
     check("failed 提示失败并指向日志", text.includes("自动升级失败") && text.includes("auto-update.log"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
   }
-
   {
     const project = newProject(new Array(6).fill("ok"));
     writeAutoUpdateState(project, {
@@ -528,7 +490,6 @@ if (SCENARIO === "cooldown") {
     check("skipped 过滤非白名单与超长命令", !text.includes("rm -rf") && !text.includes("x".repeat(400)),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
   }
-
   {
     const project = newProject(new Array(6).fill("ok"));
     writeAutoUpdateState(project, { lastCheckedVersion: "9.9.9", result: "disabled" });
@@ -536,7 +497,6 @@ if (SCENARIO === "cooldown") {
     check("disabled 不提示", !text.includes("自动升级") && text.includes("VOLATILE"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
   }
-
   {
     process.env["SPECRUNE_AUTO_UPDATE"] = "0";
     const project = newProject(new Array(6).fill("ok"));
@@ -546,7 +506,6 @@ if (SCENARIO === "cooldown") {
     check("SPECRUNE_AUTO_UPDATE=0 关闭提示", !text.includes("自动升级") && text.includes("VOLATILE"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
   }
-
   {
     const project = newProject(new Array(6).fill("ok"));
     const options = SIDE === "pi"
@@ -557,7 +516,6 @@ if (SCENARIO === "cooldown") {
     check("子代理不提示自动升级", !text.includes("自动升级"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
   }
-
   {
     const project = newProject(new Array(6).fill("ok"));
     mkdirSync(join(project, ".specrune", ".state"), { recursive: true });
@@ -566,7 +524,6 @@ if (SCENARIO === "cooldown") {
     check("坏 JSON 静默跳过且不阻断注入", !text.includes("自动升级") && text.includes("VOLATILE"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
   }
-
   {
     // F13：桥不可用的轮次不得把提示标记成「已读」。
     //
@@ -601,7 +558,6 @@ if (SCENARIO === "cooldown") {
     });
     const h = side(project);
     h.install(entry);
-
     let r1 = "";
     let r2 = "";
     let r3 = "";
@@ -623,7 +579,6 @@ if (SCENARIO === "cooldown") {
       r2 = await drive(true);
       r3 = await drive(true);
     }
-
     check("桥不可用/无投递面轮次不送达升级提示", !r1.includes("自动升级"),
       `第一轮=${JSON.stringify(r1.slice(0, 200))}`);
     check("投递恢复后升级提示送达", r2.includes("自动升级"),
@@ -644,13 +599,11 @@ if (SCENARIO === "cooldown") {
     "utf8",
   );
   process.env["SPECRUNE_BIN"] = shim;
-
   const h = side(project);
   h.install(entry);
   const text = await rounds(project, h.handlers, h.ctx, 1, "hello");
   check("桥成功返回响应", text.includes("VOLATILE"),
     `注入文本=${JSON.stringify(text.slice(0, 300))}`);
-
   const marker = join(project, "upgrade-marker.txt");
   const deadline = Date.now() + 8_000;
   while (!existsSync(marker) && Date.now() < deadline) {
@@ -672,13 +625,11 @@ if (SCENARIO === "cooldown") {
     "utf8",
   );
   process.env["SPECRUNE_BIN"] = shim;
-
   const h = side(project);
   h.install(entry);
   const text = await rounds(project, h.handlers, h.ctx, 1, "hello");
   check("error 帧使本轮降级而非成功注入", !text.includes("VOLATILE"),
     `注入文本=${JSON.stringify(text.slice(0, 300))}`);
-
   const marker = join(project, "upgrade-marker.txt");
   const deadline = Date.now() + 8_000;
   while (!existsSync(marker) && Date.now() < deadline) {
@@ -690,12 +641,10 @@ if (SCENARIO === "cooldown") {
   console.error(`FAIL 未知场景 ${SCENARIO}`);
   results.push({ name: `scenario:${SCENARIO}`, ok: false });
 }
-
 const okCount = results.filter((r) => r.ok).length;
 const failed = results.filter((r) => !r.ok);
 if (failed.length > 0) console.error(`\n--- ${SIDE}/${SCENARIO} 场景失败 ---`);
 console.log(`\n${okCount}/${results.length} passed`);
 process.exit(failed.length === 0 ? 0 : 1);
-
 // 保留未用导入的显式引用，避免 lint 噪音（HERE 供将来相对定位用）。
 void HERE;

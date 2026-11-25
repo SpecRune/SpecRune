@@ -511,7 +511,7 @@ interface PiApi {
   getActiveTools?: () => string[];
 }
 
-// ── 项目根解析 ────────────────────────────────────────────────────────
+// 项目根解析
 
 /**
  * 从起始目录向上找到第一个含 `.specrune/` 的目录。
@@ -565,7 +565,7 @@ function projectDisabled(root: string): boolean {
   return existsSync(join(root, ".specrune-disabled"));
 }
 
-// ── 会话标识 ──────────────────────────────────────────────────────────
+// 会话标识
 
 const KEY_FIELDS = [
   "sessionId",
@@ -632,7 +632,7 @@ function isChildSession(ctx?: PiContext): boolean {
   }
 }
 
-// ── shell 引号（tool_call 注入会话标识用） ─────────────────────────────
+// shell 引号（tool_call 注入会话标识用）
 
 function shellQuote(v: string): string {
   return `'${v.replace(/'/g, `'\\''`)}'`;
@@ -652,7 +652,7 @@ function hasContextExport(cmd: string): boolean {
   return /SPECRUNE_CONTEXT_ID\s*=/.test(cmd);
 }
 
-// ── 会话内缓存（有界） ──────────────────────────────────────────────────
+// 会话内缓存（有界）
 
 // 按「会话 + 项目根」做键。一个会话的生命周期里 cwd 可能变化（项目切换、
 // 多项目宿主），只按会话键会让 A 项目的上下文泄进 B 项目。
@@ -836,7 +836,7 @@ function markAutoUpdateNoticeSeen(root: string, fingerprint: string): void {
   autoUpdateNoticeSeen.set(root, fingerprint);
 }
 
-// ── 宿主派发能力识别 ──────────────────────────────────────────────────
+// 宿主派发能力识别
 
 /** 本会话可用的子代理派发工具名；没有则 undefined。 */
 function detectDelegateTool(pi: PiApi): string | undefined {

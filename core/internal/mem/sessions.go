@@ -8,9 +8,7 @@ import (
 	"specrune/internal/jscompat"
 )
 
-// =============================================================================
 // 会话编排
-// =============================================================================
 //
 // 平台扇出、平台分发、子智能体会话合并、会话查找、phase 切片，以及三个对外
 // 入口：ListMemSessions / SearchMemSessions / ExtractMemDialogue。
@@ -284,10 +282,6 @@ func sliceMemPhase(s Session, phase Phase, w *Warnings) phaseSlice {
 	}
 	return phaseSlice{Groups: []Group{{Turns: implementTurns}}, Windows: windows, TotalTurns: len(turns)}
 }
-
-// =============================================================================
-// 对外入口
-// =============================================================================
 
 // ListMemSessions 列出所有 mem 平台上的会话元数据，按时间倒序并在 limit
 // （默认 50）处截断。

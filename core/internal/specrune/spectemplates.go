@@ -7,9 +7,7 @@ import (
 	"strings"
 )
 
-// =============================================================================
 // 项目类型
-// =============================================================================
 //
 // 规范目录的初始内容按项目类型分派：后端项目不该收到一整套前端规范文件，
 // 那会让 `.specrune/spec/` 看起来像一份与项目无关的模板包，而规范目录一旦
@@ -87,29 +85,23 @@ var frontendIndicators = []string{
 }
 
 var backendIndicators = []string{
-	// Go
 	"go.mod",
 	"go.sum",
-	// Rust
 	"Cargo.toml",
 	"Cargo.lock",
-	// Python
 	"requirements.txt",
 	"pyproject.toml",
 	"setup.py",
 	"Pipfile",
 	"poetry.lock",
-	// Java / Kotlin
 	"pom.xml",
 	"build.gradle",
 	"build.gradle.kts",
-	// Ruby / PHP / .NET / Elixir
 	"Gemfile",
 	"composer.json",
 	"*.csproj",
 	"*.fsproj",
 	"mix.exs",
-	// Node 侧的服务端入口
 	"server.ts",
 	"server.js",
 	"src/server.ts",
@@ -241,10 +233,6 @@ func SanitizePkgName(name string) string {
 	return strings.TrimSpace(s)
 }
 
-// =============================================================================
-// 规范文档集合
-// =============================================================================
-
 // SpecDoc 是一份要落盘的规范文档。
 type SpecDoc struct {
 	// Rel 是相对所属层的文件名，始终用 `/` 分隔。
@@ -300,10 +288,6 @@ func SpecDocsForLayer(t SpecProjectType, layer, pkgDir string) []SpecDoc {
 		return nil
 	}
 }
-
-// =============================================================================
-// 落盘
-// =============================================================================
 
 // specWriter / specMkdir 由 InitProject 注入：它们负责「已存在就不覆盖」与
 // 结果记账，规范模板层不重复实现那套规则。
@@ -419,10 +403,6 @@ func fillInstructions() string {
    anywhere else and nothing is cut — the whole file is injected with a warning.
 `
 }
-
-// -----------------------------------------------------------------------------
-// backend
-// -----------------------------------------------------------------------------
 
 func backendIndexDoc(pkg string) string {
 	return `# Backend Specs

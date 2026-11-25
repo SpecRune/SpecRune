@@ -274,7 +274,7 @@ export function locateBundledBinary(options = {}) {
   return findUpPlatformBinary(pkg, binName, anchorDirectory(anchor));
 }
 
-// ---- 机器上那份共享 CLI ----
+// 机器上那份共享 CLI
 //
 // 插件包不再自带二进制，安装期要找到（必要时装上）机器上唯一那份 specrune。
 // 版本比较与占位符判定与 Go 侧同语义：core/internal/specrune/manifestprune.go

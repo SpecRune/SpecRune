@@ -195,10 +195,6 @@ func (a *App) taskHelpShortCircuit(flags *argSet) bool {
 	return true
 }
 
-// =============================================================================
-// create
-// =============================================================================
-
 func (a *App) taskCreate(args []string) error {
 	flags := parseArgs(args, "force", "no-start", "json", "verbose", "help", "h")
 	if a.taskHelpShortCircuit(flags) {
@@ -312,10 +308,6 @@ func (a *App) taskCreate(args []string) error {
 	_ = filepath.Separator
 	return nil
 }
-
-// =============================================================================
-// start / current / finish
-// =============================================================================
 
 func (a *App) taskStart(args []string) error {
 	flags := parseArgs(args, "allow-empty-context", "json", "verbose", "help", "h")
@@ -783,10 +775,6 @@ func resolveNextParent(root, contextKey string) (string, error) {
 	return "", usagef("%s 既不是父任务也没有父任务：specrune task next <父任务>", t.DirName)
 }
 
-// =============================================================================
-// list / show
-// =============================================================================
-
 func (a *App) taskList(args []string) error {
 	flags := parseArgs(args, "mine", "json", "all", "help", "h")
 	if a.taskHelpShortCircuit(flags) {
@@ -1187,10 +1175,6 @@ func dashIfEmpty(s string) string {
 	return s
 }
 
-// =============================================================================
-// archive / rename
-// =============================================================================
-
 func (a *App) taskArchive(args []string) error {
 	flags := parseArgs(args, "skip-branch-validation", "no-commit", "json", "verbose", "help", "h")
 	if a.taskHelpShortCircuit(flags) {
@@ -1313,10 +1297,6 @@ func (a *App) taskRename(args []string) error {
 	}
 	return nil
 }
-
-// =============================================================================
-// 上下文清单
-// =============================================================================
 
 // addContextResult 是单条清单写入的结果。键集是单文件 --json 形态的既有契约，
 // 逐字保留（req:backend/cli-command-surface#json-bypass-discipline 之外还有兼容性：
@@ -1595,10 +1575,6 @@ func (a *App) taskValidate(args []string) error {
 	}
 	return &silentExit{code: 1}
 }
-
-// =============================================================================
-// 子任务与字段设置
-// =============================================================================
 
 func (a *App) taskLinkSubtask(args []string, link bool) error {
 	flags := parseArgs(args, "json", "help", "h")

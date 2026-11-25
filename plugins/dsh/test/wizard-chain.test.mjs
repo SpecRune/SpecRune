@@ -27,7 +27,7 @@ function extractPureBlock() {
 
 const { buildSteps, advanceDir } = extractPureBlock();
 
-// ── buildSteps：首参类型 + 展开顺序 ────────────────────────────────────
+// buildSteps：首参类型 + 展开顺序
 
 test("buildSteps：首参传数组立刻抛明确错误（挡住同类回归，不静默展平）", () => {
   assert.throws(
@@ -57,7 +57,7 @@ test("buildSteps：local 形态 steps(localInit(),[reg()])（单步 + reg）顺�
   assert.deepEqual(out.map((s) => s.name), ["初始化 SpecRune", "登记到工作区清单"]);
 });
 
-// ── advanceDir：落点优先级 step.dir() > r.dir > 保持 d ──────────────────
+// advanceDir：落点优先级 step.dir() > r.dir > 保持 d
 
 test("advanceDir：step.dir() 优先于 r.dir", () => {
   const step = { dir: () => "/from/step/dir" };
@@ -89,7 +89,7 @@ test("advanceDir：clone 落点与 URL 尾段不一致时以 dir()/r.dir 为准�
   assert.equal(stepSays, "/step/landing");
 });
 
-// ── 源码守卫：call site 必须是单对象（不是数组）+ 无 nextDir 死契约 ───────
+// 源码守卫：call site 必须是单对象（不是数组）+ 无 nextDir 死契约
 
 test("源码守卫：clone/create 的 steps(...) 首参是 { 单对象，不是 [ 数组", () => {
   // 抓出 clone / create 两个 tab 的 onClick chain(steps(...)) 调用实参开头。

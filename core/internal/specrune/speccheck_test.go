@@ -1595,7 +1595,7 @@ func TestLineAnchorPortTokensNotReported(t *testing.T) {
 	}
 }
 
-// ── 围栏状态机（req:consistency#check-scope-classes；review F1/F17/F18/F20/F11/F14/F12）──
+// 围栏状态机（req:consistency#check-scope-classes；review F1/F17/F18/F20/F11/F14/F12）
 //
 // 围栏的开合是**状态机**，不是「行首是 ``` 就翻转」的布尔：关闭必须同种定界符、长度
 // 不短于开栏、标记后仅余空白（CommonMark）。缩进 4 格是缩进代码块不是围栏。
@@ -1808,7 +1808,7 @@ func TestFileHasAnchorSharesFenceState(t *testing.T) {
 	}
 }
 
-// ── 跳过规则与顺序（review F2/F19）──
+// 跳过规则与顺序（review F2/F19）
 
 // 非仓库路径形态的链接一律跳过：协议相对、绝对路径、纯查询串。带 query / fragment 的
 // 目标剥完能解析就不报；剥完仍悬空的照报。旧实现只剥 `#`，`a.md?raw=1#frag` 剥完仍带
@@ -1828,7 +1828,7 @@ func TestProseLinkSkipsNonRepoTargets(t *testing.T) {
 	mustRefs(t, problems, []string{"ghost-missing.md", "ghost-q.md"}, "skip-forms.md")
 }
 
-// ── 含空格目标（review F10）──
+// 含空格目标（review F10）
 
 // 尖括号目标允许空格：剥尖括号后按整个目标查，存在的 `<my file.md>` 不报、不存在的照报。
 // 旧实现既不剥尖括号、又按空格截断，两条都漏（`my` 与 `ghost` 都不存在却被 `<` `>` 跳过）。
@@ -1846,7 +1846,7 @@ func TestProseLinkAngleBracketTarget(t *testing.T) {
 	mustRefs(t, problems, []string{"ghost file.md"}, "angle.md")
 }
 
-// ── 子目录 index 的 .. 链接（review F13）──
+// 子目录 index 的 .. 链接（review F13）
 
 // 子目录 index 里含 `..` 的链接同样查：index 的 token 检查显式排除 `..`，
 // 若再按 `!IsIndex` 排除链接检查，这类链接整条无守护。不含 `..` 的仍由 token 检查覆盖。
@@ -1883,7 +1883,7 @@ func TestSubdirIndexDottedLinkChecked(t *testing.T) {
 	}
 }
 
-// ── 链接目标走基准链回退（review F8）──
+// 链接目标走基准链回退（review F8）
 
 // 链接所在目录未命中时回退反引号 token 的五段基准链：同一张 path-ref 契约下，
 // 散文里按惯例写的仓库内目标不该因写法不同而误报。回退只加命中、不减命中，

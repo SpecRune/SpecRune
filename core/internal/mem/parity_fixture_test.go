@@ -1,8 +1,6 @@
 package mem
 
-// =============================================================================
 // 抽取前后的逐字节对照夹具（R4）
-// =============================================================================
 //
 // 本文件只提供**输入**与一份规范化渲染，供 parity_dump_test.go 在抽取前后
 // 各跑一次并逐字节比对。
@@ -75,10 +73,6 @@ func parityShellCommand() string {
 	return parityTaskCreate + "\n" + parityTaskStart
 }
 
-// -----------------------------------------------------------------------------
-// Claude
-// -----------------------------------------------------------------------------
-
 // seedParityClaude 铺一份 Claude 会话：user / assistant（含工具调用）/ 压缩边界。
 func seedParityClaude(t *testing.T, id string) string {
 	t.Helper()
@@ -113,10 +107,6 @@ func seedParityClaude(t *testing.T, id string) string {
 	})
 	return file
 }
-
-// -----------------------------------------------------------------------------
-// Pi
-// -----------------------------------------------------------------------------
 
 // seedParityPi 铺一份 Pi 会话：user / assistant（含 bashExecution）/ toolCall。
 func seedParityPi(t *testing.T, id string) string {
@@ -157,10 +147,6 @@ func seedParityPi(t *testing.T, id string) string {
 	})
 	return file
 }
-
-// -----------------------------------------------------------------------------
-// Codex
-// -----------------------------------------------------------------------------
 
 // seedParityCodex 铺一份 Codex rollout：meta 首事件 + message + function_call。
 //
@@ -218,10 +204,6 @@ func seedParityCodex(t *testing.T, id string) string {
 	return file
 }
 
-// -----------------------------------------------------------------------------
-// Grok
-// -----------------------------------------------------------------------------
-
 // seedParityGrok 铺一份 Grok 会话：summary.json + chat_history.jsonl。
 func seedParityGrok(t *testing.T, id string) string {
 	t.Helper()
@@ -273,9 +255,7 @@ func seedParityGrok(t *testing.T, id string) string {
 	return file
 }
 
-// -----------------------------------------------------------------------------
 // OpenCode（SQLite）
-// -----------------------------------------------------------------------------
 
 // seedParityOpencode 铺一个 OpenCode v2 库。
 //
@@ -319,9 +299,7 @@ func seedParityOpencode(t *testing.T, id string) {
 	}
 }
 
-// -----------------------------------------------------------------------------
 // ZCode（SQLite）
-// -----------------------------------------------------------------------------
 
 // seedParityZcode 铺一个 ZCode 库。
 //
@@ -394,9 +372,7 @@ func seedParityZcode(t *testing.T, id string) {
 	}
 }
 
-// -----------------------------------------------------------------------------
 // Devin（SQLite）
-// -----------------------------------------------------------------------------
 
 // seedParityDevin 铺一个 Devin CLI 库：主链 user / assistant（含 exec）。
 //

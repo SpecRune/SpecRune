@@ -343,10 +343,6 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   snapshots                等价 snapshot
 `
 
-// =============================================================================
-// 参数解析
-// =============================================================================
-
 // argSet 是一次解析后的参数集合。
 type argSet struct {
 	positional []string
@@ -544,10 +540,6 @@ func flagUsage(fs *flag.FlagSet) string {
 	return b.String()
 }
 
-// =============================================================================
-// 仓库定位
-// =============================================================================
-
 // repoRoot 解析仓库根。
 //
 // 顺序：显式 --repo → 环境变量 → 从当前目录向上找 `.specrune/`。
@@ -625,10 +617,6 @@ func (a *App) printJSON(v any) error {
 	_, err = fmt.Fprintln(a.Stdout, string(enc))
 	return err
 }
-
-// =============================================================================
-// 输出小工具
-// =============================================================================
 
 func statusLabel(status string) string {
 	switch status {

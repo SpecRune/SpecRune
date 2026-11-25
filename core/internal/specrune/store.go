@@ -13,10 +13,6 @@ import (
 	"strings"
 )
 
-// =============================================================================
-// 空白判定
-// =============================================================================
-
 // BlankChars 是判定 title / description 是否为空时要剔除的字符集合。
 //
 // 取 Python str.strip() 与 ECMAScript String.trim() 的并集：Python 剥 U+0085/U+001C-U+001F
@@ -34,10 +30,6 @@ func StripBlank(v string) string { return strings.Trim(v, BlankChars) }
 const PyBlankChars = "\t\n\v\f\r\x1c\x1d\x1e\x1f \u0085\u00a0\u1680" +
 	"\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
 	"\u2028\u2029\u202f\u205f\u3000"
-
-// =============================================================================
-// task.json 序列化
-// =============================================================================
 
 // taskFieldOrder 是 task.json 的字段输出顺序，与上游构造字面量的顺序一致，
 // 使两个实现的产物可以直接 diff。
@@ -135,10 +127,6 @@ func WriteTaskJSON(path string, data map[string]any) error {
 	return WriteTextHostNewline(path, string(enc), 0o644)
 }
 
-// =============================================================================
-// 子代理平台探测
-// =============================================================================
-
 // SubagentConfigDirs 是「会消费 jsonl 清单」的平台配置目录。不在此列的平台
 // （Kilo / Antigravity / Devin）通过 skill 加载规范。
 //
@@ -175,10 +163,6 @@ func HasSubagentPlatform(repoRoot string) bool {
 	}
 	return false
 }
-
-// =============================================================================
-// 路径解析与收敛
-// =============================================================================
 
 var taskDirNameRe = regexp.MustCompile(`^(\d{2})-(\d{2})-(.+)$`)
 
@@ -325,10 +309,6 @@ func CuratedEntryCount(path string) (count int, exists bool) {
 	}
 	return len(RealEntries(rows)), true
 }
-
-// =============================================================================
-// 创建
-// =============================================================================
 
 // CreateParams 是创建任务的输入。
 type CreateParams struct {
@@ -655,10 +635,6 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	return res, nil
 }
 
-// =============================================================================
-// 启动 / 完成
-// =============================================================================
-
 // StartResult 是 start 的结果。
 type StartResult struct {
 	TaskRef    string
@@ -979,10 +955,6 @@ func FinishTask(repoRoot, contextKey string, force bool) (*FinishResult, error) 
 	return res, nil
 }
 
-// =============================================================================
-// 归档
-// =============================================================================
-
 // ArchiveParams 是归档输入。
 type ArchiveParams struct {
 	Ref string
@@ -1217,7 +1189,7 @@ func validateBranchMetadata(data map[string]any, taskName, repoRoot string, skip
 	return warnings, nil
 }
 
-// --- 依赖表的小工具（req:task-decomposition#task-depends-on-contract）---
+// 依赖表的小工具（req:task-decomposition#task-depends-on-contract）
 
 // normalizeTaskRefs 去空白、去空项、去重，保持首次出现顺序。
 //
@@ -1405,10 +1377,6 @@ func autoCommitArchive(taskName, repoRoot string, modifiedChildren []string, cfg
 	}
 	return true, nil
 }
-
-// =============================================================================
-// 小工具
-// =============================================================================
 
 func nilIfEmpty(s string) any {
 	if strings.TrimSpace(s) == "" {
