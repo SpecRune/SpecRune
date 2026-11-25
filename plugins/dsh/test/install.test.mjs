@@ -402,6 +402,24 @@ test("全新安装：中立文件、组合包登记、状态文件与 pnpm link"
   assert.ok(log.includes(join(s.home, "specrune", "panel")));
 });
 
+test("不带子命令等价 install：默认落 <HOME>/.dsh 的 desktop profile", () => {
+  // 五个适配器共用同一处归一化，但只有 opencode 有真实 e2e；dsh 的默认 home 与
+  // 默认 profile 都靠环境变量兜底，最容易在「无参 + 默认值」组合上漂移，补一条。
+  const s = setup();
+  const home = tempDir("specrune-dsh-bare-");
+  const res = run([], {
+    pathEnv: s.pathEnv,
+    env: { HOME: home, USERPROFILE: home, SPECRUNE_FAKE_PNPM_LOG: s.log },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /未指定子命令，按 install 执行/);
+  assert.match(res.stdout, /scope=global/);
+  const dshHome = join(home, ".dsh");
+  assert.ok(existsSync(join(dshHome, "specrune", "plugin.js")), "应落进默认 DSH_HOME");
+  assert.ok(existsSync(join(dshHome, "profiles", "desktop", "package.json")), "应落进默认 desktop profile");
+  assert.deepEqual(bundlesOf(dshHome, "desktop"), ["specrune-dsh-host"]);
+});
+
 test("重复安装幂等：组合包只登记一次，用户 patch 一字不动", () => {
   const s = setup();
   const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };

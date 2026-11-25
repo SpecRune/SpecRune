@@ -38,6 +38,7 @@ async function loadInstallerCore() {
 
 const core = await loadInstallerCore();
 const {
+  DEFAULT_COMMAND_NOTE,
   createInstaller,
   contentHash,
   findProjectRoot,
@@ -103,6 +104,7 @@ const USAGE = `specrune-opencode — 把 SpecRune 的 OpenCode 插件装进宿�
 
 安装同时调用整机共享的 specrune CLI 的 'specrune skills install --adapter opencode
 --scope <scope>'。
+${DEFAULT_COMMAND_NOTE}
 project 模式缺 .specrune/workflow.md 时先自动运行 specrune init --dir <项目根>；
 初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install 退出非 0 并给出重跑命令。
 

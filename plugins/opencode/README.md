@@ -23,15 +23,15 @@ SpecRune 的 OpenCode 宿主插件与安装器。
 
 ```bash
 cd <项目>
-npm i -g specrune-opencode
-specrune-opencode install --developer 你的名字
+npm i -g specrune-opencode && specrune-opencode --developer 你的名字
 ```
+
+不带子命令等价 `specrune-opencode install`，安装前会打印本次 scope 与目标目录。
 
 global 模式用 `-g`，装一次所有项目共用（技能在 `~/.agents/skills/`）：
 
 ```bash
-npm i -g specrune-opencode
-specrune-opencode install -g
+npm i -g specrune-opencode && specrune-opencode -g
 ```
 
 `npx specrune-opencode install` 只适合临时试装：npx 的临时目录会被清理。
@@ -68,7 +68,7 @@ Windows 完整示例（PowerShell）：
 ```powershell
 npm i -g specrune-opencode
 cd C:\path\to\project
-specrune-opencode install --developer "你的名字"
+specrune-opencode --developer "你的名字"   # 不带子命令等价 install
 ```
 
 技能由 CLI 统一安装：`specrune skills install --adapter opencode --scope global|project`；切换用 `specrune skills migrate --scope global|project`（整机切换，先写目标再删源，用户改过的文件保留）。项目根放 `.specrune-disabled` 可禁用该项目的自动注入；`specrune-setup` 只能由用户显式调用（`disable-model-invocation`）。

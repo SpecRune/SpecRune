@@ -1,0 +1,5 @@
+{"file":".specrune/spec/backend/npm-distribution.md","reason":"安装器与插件包的职责边界、反模式红线（禁 postinstall、禁插件包依赖 specrune、禁 npx），无参默认安装不能越界"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"Go 主 CLI 无参数=打印帮助的既有契约，需在 R6 中与 Node 安装器分界并避免冲突"}
+{"file":".specrune/spec/backend/agent-plugin-contract.md","reason":"五个宿主适配器同源，改动 parse/main 默认行为必须对全部适配器一致"}
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"新增测试的断言选择与临时目录隔离要求"}
+{"file":".specrune/spec/backend/quality-guidelines.md","reason":"提交前 lint/format 与 Taskfile 门禁"}

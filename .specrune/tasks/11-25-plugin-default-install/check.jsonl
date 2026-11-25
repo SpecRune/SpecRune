@@ -1,0 +1,4 @@
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"核对新增用例是否覆盖无参=install、help 不写盘、双 scope 冲突，且临时目录隔离不污染仓库"}
+{"file":".specrune/spec/backend/npm-distribution.md","reason":"核对 README/文档同步与反模式红线未被破坏（无 postinstall、无插件包依赖 specrune）"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"核对 Go CLI 无参=帮助的表述未被改动，且 spec 中新增分界描述准确"}
+{"file":".specrune/spec/backend/quality-guidelines.md","reason":"核对提交前 lint/format 与 Taskfile 门禁通过"}

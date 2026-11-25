@@ -41,6 +41,7 @@ async function loadInstallerCore() {
 
 const core = await loadInstallerCore();
 const {
+  DEFAULT_COMMAND_NOTE,
   createInstaller,
   contentHash,
   hashContent,
@@ -102,7 +103,8 @@ project 模式不复制 CLI 二进制（CLI 全局唯一），命令写为解析
 路径 + codex-hook；找不到时保留裸 "specrune codex-hook" 并回退 PATH。非法 JSON
 或结构不可控时不动并告警。状态写在 <项目根>/.specrune/.state/plugins/codex.json。
 技能由 'specrune skills install --adapter codex --scope project --dir <项目根>'
-统一落位。project 模式缺 .specrune/workflow.md 时先自动运行 specrune init
+统一落位。${DEFAULT_COMMAND_NOTE}
+project 模式缺 .specrune/workflow.md 时先自动运行 specrune init
 --dir <项目根>；初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install
 退出非 0 并给出重跑命令。
 

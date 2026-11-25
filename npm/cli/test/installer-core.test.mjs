@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 import {
+  DEFAULT_COMMAND_NOTE,
   INSTALLER_CORE_VERSION,
   contentHash,
   createInstaller,
@@ -194,7 +195,121 @@ test("parse：--help 输出用法并返回 0", async () => {
   assert.equal(code, 0);
   assert.match(h.stdout(), /specrune-fake/);
   assert.match(h.stdout(), /用法:/);
+  // 共享说明必须真被插值进来：核心升级与 adapter 副本错配时，USAGE 里会剩一个
+  // "undefined"，只断言 /install/ 抓不到。
+  assert.equal(typeof DEFAULT_COMMAND_NOTE, "string");
+  assert.ok(DEFAULT_COMMAND_NOTE.includes("install"), "帮助文案里必须提到 install");
+  assert.ok(
+    h.stdout().includes(DEFAULT_COMMAND_NOTE),
+    "帮助里必须亲自说明无子命令等价 install",
+  );
   assert.equal(h.stderr(), "");
+});
+
+test("parse：不带子命令等价 install，help 仍是显式入口", () => {
+  const h = harness();
+
+  const bare = h.installer.parse([]);
+  assert.equal(bare.command, "install");
+  assert.equal(bare.defaultCommand, true);
+  assert.equal(bare.help, false);
+
+  const optsOnly = h.installer.parse(["--dry-run"]);
+  assert.equal(optsOnly.command, "install");
+  assert.equal(optsOnly.defaultCommand, true);
+  assert.equal(optsOnly.dryRun, true);
+
+  for (const argv of [["help"], ["-h"], ["--help"]]) {
+    const parsed = h.installer.parse(argv);
+    assert.equal(parsed.help, true, `${argv.join(" ")} 仍然只打印帮助`);
+    assert.equal(parsed.command, "");
+    assert.equal(parsed.defaultCommand, false);
+  }
+});
+
+test("main：无参数完成安装，效果与显式 install 一致", async (t) => {
+  const bare = tempDir(t);
+  initProject(bare);
+  const h = harness({ defaultScope: "project" }, { cwd: bare });
+
+  const code = await h.installer.main([]);
+  assert.equal(code, 0);
+  assert.equal(readFileSync(join(bare, ".fake", "plugin.txt"), "utf8"), "plugin-v1\n");
+  assert.ok(existsSync(join(bare, ".specrune", ".state", "plugins", "fake.json")));
+  assert.match(h.stdout(), /未指定子命令，按 install 执行/);
+  assert.match(h.stdout(), /scope=project/);
+  assert.match(h.stdout(), /--dry-run/);
+
+  const explicit = tempDir(t);
+  initProject(explicit);
+  const h2 = harness({ defaultScope: "project" }, { cwd: explicit });
+  assert.equal(await h2.installer.main(["install"]), 0);
+  assert.equal(
+    readFileSync(join(explicit, ".fake", "plugin.txt"), "utf8"),
+    readFileSync(join(bare, ".fake", "plugin.txt"), "utf8"),
+  );
+  assert.doesNotMatch(h2.stdout(), /未指定子命令/);
+});
+
+test("main：无参数遇到另一 scope 已装时仍然拒绝", async (t) => {
+  const root = tempDir(t);
+  initProject(root);
+  const h = harness(
+    {
+      defaultScope: "project",
+      detectOtherScope: () => ({
+        scope: "global",
+        root: join(root, "global-fake"),
+        found: ["plugin.txt"],
+        installed: true,
+      }),
+    },
+    { cwd: root },
+  );
+
+  const code = await h.installer.main([]);
+  assert.equal(code, 1);
+  assert.match(h.stderr(), /已有 fake 安装/);
+  assert.equal(existsSync(join(root, ".fake", "plugin.txt")), false);
+  assert.equal(skillInstallCalls(h.calls).length, 0);
+});
+
+test("main：无参数的冲突文案与显式 install 逐字相同", async (t) => {
+  // 提示行只说明「本次按 install 执行」，不得改写后续错误文案：用户拿输出去搜
+  // 「已有 … 安装」时，两条入口必须给出同一句话。
+  const root = initProject(tempDir(t));
+  const h = harness(
+    {
+      defaultScope: "project",
+      detectOtherScope: () => ({
+        scope: "global",
+        root: join(tmpdir(), "specrune-fake-global-other"),
+        found: ["plugin.txt"],
+        installed: true,
+      }),
+    },
+    { cwd: root },
+  );
+
+  assert.equal(await h.installer.main([]), 1);
+  const bareStderr = h.stderr();
+  h.clear();
+  assert.equal(await h.installer.main(["install", "--scope", "project", "--dir", root]), 1);
+  assert.equal(bareStderr, h.stderr());
+});
+
+test("main：help 两个短入口都不写盘", async (t) => {
+  for (const flag of ["--help", "-h"]) {
+    const root = tempDir(t);
+    initProject(root);
+    const h = harness({ defaultScope: "project" }, { cwd: root });
+
+    const code = await h.installer.main([flag]);
+    assert.equal(code, 0, flag);
+    assert.match(h.stdout(), /用法:/);
+    assert.equal(h.stderr(), "");
+    assert.equal(existsSync(join(root, ".fake")), false, `${flag} 不能写宿主文件`);
+  }
 });
 
 test("parse：adapter.options 接受额外取值选项", () => {

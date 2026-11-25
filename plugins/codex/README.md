@@ -10,9 +10,10 @@ Codex 的 hooks 与 agents 都从项目内 `.codex/` 发现，所以本包**只�
 
 ```bash
 cd <项目>
-npm i -g specrune-codex
-specrune-codex install --developer 你的名字
+npm i -g specrune-codex && specrune-codex --developer 你的名字
 ```
+
+不带子命令等价 `specrune-codex install`，安装前会打印本次 scope 与目标目录。
 
 Codex 只支持项目级；缺 `.specrune/workflow.md` 时安装器会先自动调用
 `specrune init --dir <项目根> --developer <名字>`，不需要手动初始化。
@@ -53,7 +54,7 @@ Windows 完整示例（PowerShell）：
 ```powershell
 npm i -g specrune-codex
 cd C:\path\to\project
-specrune-codex install --developer "你的名字"   # 只能 project；缺 .specrune/ 会自动 init
+specrune-codex --developer "你的名字"   # 只能 project；缺 .specrune/ 会自动 init
 ```
 
 技能由 CLI 统一安装：`specrune skills install --adapter codex --scope project`；
