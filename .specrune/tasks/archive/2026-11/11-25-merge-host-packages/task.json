@@ -3,7 +3,7 @@
   "name": "merge-host-packages",
   "title": "合并五个宿主插件包",
   "description": "把 specrune-opencode / specrune-pi / specrune-claude / specrune-codex / specrune-dsh-host 五个 npm 包合并为一个 specrune-hosts，通过子路径入口区分适配器，npm 发布包从 12 个降到 8 个；同步修改宿主加载路径、stage/publish、安装器 import 与 CI 测试。",
-  "status": "planning",
+  "status": "canceled",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -12,7 +12,7 @@
   "assignee": "Jia Sui",
   "createdAt": "2026-11-25",
   "completedAt": null,
-  "branch": null,
+  "branch": "feat/plugin-default-install",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
@@ -21,6 +21,6 @@
   "children": [],
   "parent": "11-25-simplify-install",
   "relatedFiles": [],
-  "notes": "",
+  "notes": "- [2026-11-25] 用户决定不合并：任务一后单宿主已是一条命令；旧包名拿不掉；DSH 身份只能在真实宿主验证。见 prd.md Open Questions。",
   "meta": {}
 }
