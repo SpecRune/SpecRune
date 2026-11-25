@@ -34,7 +34,7 @@ project，其次沿用已安装的 global。
 五个插件的安装器（如 `plugins/opencode/src/install.mjs`）是 adapter 定义 +
 `createInstaller(adapter).main()` 的薄壳：通用编排只在 `npm/cli/lib/installer-core.mjs`
 维护，宿主差异（落点、模板、settings/hooks 合并、scope 能力）留在 adapter。入口命令
-仍是 `specrune-<adapter> install`；默认 project、支持 `-g` 与 `--developer`，project 缺核心时自动 `specrune init`，技能安装失败时 install 退出非 0 但状态仍写入可重跑。共享核心由
+仍是 `specrune-<adapter>`（不带子命令等价 `install`）；默认 project、支持 `-g` 与 `--developer`，project 缺核心时自动 `specrune init`，技能安装失败时 install 退出非 0 但状态仍写入可重跑。共享核心由
 stage 复制进每个插件包的 `lib` 目录（仓库里只有一份源），不新增 npm 包、不改
 stage/publish 的包数与顺序；插件包不再声明 `dependencies.specrune`。
 

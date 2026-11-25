@@ -41,6 +41,7 @@ async function loadInstallerCore() {
 
 const core = await loadInstallerCore();
 const {
+  DEFAULT_COMMAND_NOTE,
   createInstaller,
   contentHash,
   findProjectRoot,
@@ -110,6 +111,7 @@ settings.json 合并只动本工具的事件 hook 与 env 键：
 CLI，安装时找不到或版本落后就补装（非交互环境改为提示手动安装并失败），hook 一律
 写成该 CLI 的绝对路径。卸载时会清掉旧版本残留的 <宿主根>/specrune/ 目录。
 技能由 'specrune skills install --adapter claude --scope <scope>' 统一落位。
+${DEFAULT_COMMAND_NOTE}
 project 模式缺 .specrune/workflow.md 时先自动运行 specrune init --dir <项目根>；
 初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install 退出非 0 并给出
 重跑命令。

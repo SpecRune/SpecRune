@@ -57,6 +57,7 @@ async function loadInstallerCore() {
 
 const core = await loadInstallerCore();
 const {
+  DEFAULT_COMMAND_NOTE,
   createInstaller,
   contentHash,
   hashContent,
@@ -92,7 +93,7 @@ export const BLOCK_END = "# --- end specrune managed ---";
 
 const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
 
-安装（插件包自带 specrune CLI，不需要另装）:
+安装（插件包不带 specrune CLI；找不到时，交互终端会在首次安装时自动补装同版本）:
   npm i -g specrune-dsh-host
   specrune-dsh install
 
@@ -116,7 +117,7 @@ const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
 
 安装同时调用整机共享的 specrune CLI 的 'specrune skills install --adapter dsh --scope global
 --skills-dir <home>/skills'。技能安装失败时状态仍写入，但 install 退出非 0 并给出
-重跑命令。
+重跑命令。${DEFAULT_COMMAND_NOTE}
 
 install 把本包登记进 profile 的 dsh.profile.bundles（组合包），5 条插件行由包内的
 cordis.patch.yml 提供，不再写进 profile 的 cordis.patch.yml；旧装配残留的受管块

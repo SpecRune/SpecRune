@@ -15,9 +15,10 @@ SpecRune 的 DSH 宿主桥与任务面板安装器。安装器负责：
 ## 安装
 
 ```bash
-npm i -g specrune-dsh-host
-specrune-dsh install
+npm i -g specrune-dsh-host && specrune-dsh
 ```
+
+不带子命令等价 `specrune-dsh install`，安装前会打印本次 scope 与目标目录。
 
 `npx specrune-dsh-host install` 只适合一次性试装：npx 的临时目录会被清理。
 机器上没有全局 `specrune` 时安装器会当场 `npm i -g specrune@<本包版本>`
@@ -54,7 +55,7 @@ Windows 完整示例（PowerShell）：
 npm i -g specrune
 npm i -g specrune-dsh-host
 specrune init --developer "你的名字"
-specrune-dsh install   # 只能 global；等价于 --scope global
+specrune-dsh   # 只能 global；不带子命令等价 install
 ```
 
 Windows 上 `npm i -g` 生成的 `specrune.cmd` 是 shim，不能被直接 `spawn`：宿主桥

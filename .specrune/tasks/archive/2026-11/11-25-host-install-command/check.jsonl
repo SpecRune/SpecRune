@@ -1,0 +1,4 @@
+{"file":".specrune/spec/backend/testing-guidelines.md","reason":"核对可注入执行缝、失败路径覆盖与测试不联网"}
+{"file":".specrune/spec/backend/cli-command-surface.md","reason":"核对命令表、帮助文案、退出码与只读入口是否与规范一致"}
+{"file":".specrune/spec/backend/npm-distribution.md","reason":"核对手动命令作为兜底仍成立、未引入被禁的自动下载路径"}
+{"file":".specrune/spec/backend/quality-guidelines.md","reason":"核对提交前门禁全绿"}

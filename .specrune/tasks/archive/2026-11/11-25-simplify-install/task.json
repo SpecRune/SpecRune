@@ -1,0 +1,31 @@
+{
+  "id": "simplify-install",
+  "name": "simplify-install",
+  "title": "简化 SpecRune 安装方式",
+  "description": "把用户安装路径从多条命令收敛到一条，并减少 npm 包与适配器分发面的重复；四个子任务分别覆盖插件默认动作、一键安装命令、插件包合并、适配器内嵌可行性评估。本任务只做统筹与验收，不直接改代码。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-25",
+  "completedAt": "2026-11-25",
+  "branch": "feat/plugin-default-install",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-25-host-install-command",
+    "11-25-embed-adapters-eval",
+    "11-25-plugin-default-install",
+    "11-25-merge-host-packages"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

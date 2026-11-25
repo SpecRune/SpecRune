@@ -1,0 +1,2 @@
+{"file":".specrune/spec/backend/npm-distribution.md","reason":"四个子任务的去留都引用这份规范的包模型与反模式"}
+{"file":".specrune/spec/backend/platform-registry.md","reason":"任务二、任务四取消的依据是这份规范的 CLI 与插件边界"}

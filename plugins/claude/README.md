@@ -10,21 +10,20 @@ SpecRune 的 Claude Code 宿主适配与安装器。
 也可以先自己装：`npm i -g specrune`。安装器的通用编排是随本包发布的
 `lib/installer-core.mjs`（共享核心的副本，源在仓库 `npm/cli/lib/installer-core.mjs`）；
 本包只保留 Claude Code 的落点、模板与 hooks/env 键级合并。入口命令不变：
-`specrune-claude install` 仍是用户入口。
+`specrune-claude install` 仍是用户入口；不带子命令时等价 install，并先打印本次
+scope 与目标目录。
 默认按项目安装（`<项目>/.claude/`）；缺 `.specrune/workflow.md` 时安装器会先
 自动调用 `specrune init --dir <项目根> --developer <名字>`：
 
 ```bash
 cd <项目>
-npm i -g specrune-claude
-specrune-claude install --developer 你的名字
+npm i -g specrune-claude && specrune-claude --developer 你的名字
 ```
 
 global 模式用 `-g`，装一次所有项目共用：
 
 ```bash
-npm i -g specrune-claude
-specrune-claude install -g
+npm i -g specrune-claude && specrune-claude -g
 ```
 
 `npx specrune-claude install` 只适合一次性试装：包本身住在 npx 的临时缓存里，
@@ -56,7 +55,7 @@ Windows 完整示例（PowerShell）：
 ```powershell
 npm i -g specrune-claude
 cd C:\path\to\project
-specrune-claude install --developer "你的名字"
+specrune-claude --developer "你的名字"   # 不带子命令等价 install
 ```
 
 技能由 CLI 统一安装：`specrune skills install --adapter claude --scope global|project`；切换用 `specrune skills migrate --scope global|project`（整机切换，先写目标再删源，用户改过的文件保留）。项目根放 `.specrune-disabled` 可禁用该项目的自动注入；`specrune-setup` 只能由用户显式调用（`disable-model-invocation`）。

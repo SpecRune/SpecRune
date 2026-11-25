@@ -290,6 +290,19 @@ test("project 安装与 uninstall 清空", () => {
   assert.equal(JSON.parse(status.stdout).installed, false);
 });
 
+test("不带子命令等价 install：一条命令装上并自动 init 项目", () => {
+  const project = tempDir("specrune-oc-default-");
+  const res = run([], { cwd: project });
+  assert.equal(res.status, 0, res.stderr);
+  for (const rel of expectedRels()) {
+    assert.ok(existsSync(join(project, ".opencode", ...rel.split("/"))), `缺项目文件 ${rel}`);
+  }
+  assert.ok(existsSync(join(project, ".specrune", "workflow.md")), "应自动 init");
+  assert.match(res.stdout, /未指定子命令，按 install 执行/);
+  assert.match(res.stdout, /scope=project/);
+  assert.match(res.stdout, /--dry-run/);
+});
+
 test("--dry-run 只打印计划，不写盘", () => {
   const cfg = tempDir("specrune-oc-dry-");
   const res = installGlobal(["--dry-run", "--dir", cfg]);

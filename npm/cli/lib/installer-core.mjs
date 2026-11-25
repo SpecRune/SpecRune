@@ -64,6 +64,12 @@ import { fileURLToPath } from "node:url";
 // 插件在新核心上静默降级。
 export const INSTALLER_CORE_VERSION = 1;
 
+// 「不带子命令等价 install」在核心 fallback 与五个 adapter 的 usage 里都要出现。
+// 措辞只留这一份：adapter 的 USAGE 用插值引用，改文案不会漏掉某几处
+// （testing-guidelines §surface-wording 记过文案副本漂移）。
+export const DEFAULT_COMMAND_NOTE =
+  "不带子命令时等价 install，安装前会打印本次 scope 与目标目录。";
+
 // 平台包名与 CLI 文件名不在本文件里定义：出处是 lib/platforms.cjs，四份宿主运行时
 // （pi / opencode 的 .ts 扩展、DSH 的 locate.js 与面板）也对着同一张表走。它们各自
 // 留一份极小镜像而不 import——仓库内 link 形态从源码目录加载，`lib/` 那时还不存在。
@@ -640,6 +646,9 @@ function commandUsage(adapter) {
   --json                  status 以机器可读 JSON 输出
   -h, --help              显示本帮助
 
+${DEFAULT_COMMAND_NOTE}
+不属于上面任何子命令、也不带 -h/--help 的调用同样按 install 执行。
+
 project 安装缺 .specrune/workflow.md 时，安装器先运行 specrune init --dir <项目根>；
 初始化失败则不写宿主文件。不带 scope 时沿用已安装的 project，否则沿用已安装的
 global，两处都没有才按 project 新建。
@@ -665,6 +674,9 @@ function parseArgs(adapter, argv) {
     force: false,
     json: false,
     help: false,
+    // defaultCommand 标记「子命令是补出来的 install」。只有它才打印
+    // 「按 install 执行」的计划行；显式 install 不打印，避免重复噪音。
+    defaultCommand: false,
   };
   const extras = new Map();
   for (const def of adapterOptions(adapter)) {
@@ -681,11 +693,17 @@ function parseArgs(adapter, argv) {
     opts[def.key] = def.default;
   }
 
-  if (argv.length === 0) {
-    opts.help = true;
-    return opts;
+  // 不带子命令等价 install：`npm i -g <包> && <命令>` 一条链装完，不用记第二条命令。
+  // 以选项开头的调用（`<命令> --dry-run`）同样补 install；help 三个入口保持原义。
+  let args = argv;
+  if (args.length === 0) {
+    args = ["install"];
+    opts.defaultCommand = true;
+  } else if (args[0].startsWith("-") && args[0] !== "-h" && args[0] !== "--help") {
+    args = ["install", ...args];
+    opts.defaultCommand = true;
   }
-  const [command, ...rest] = argv;
+  const [command, ...rest] = args;
   if (command === "help" || command === "-h" || command === "--help") {
     opts.help = true;
     return opts;
@@ -1792,6 +1810,15 @@ export function createInstaller(adapter, overrides = {}) {
         typeof adapter.scopeCorrectionWarning === "function"
           ? adapter.scopeCorrectionWarning(actual, ctx)
           : defaultScopeCorrectionWarning(adapter, actual),
+      );
+    }
+    // 补出来的子命令先亮出会往哪写：用户以为只是看一眼，实际改盘最伤。
+    // 放在互斥检测之前，让冲突退出时也能看到本次 scope 与目标目录。
+    if (opts.defaultCommand) {
+      ctx.stdout.write(
+        `${displayName(adapter)}: 未指定子命令，按 install 执行` +
+          `（scope=${targets.scope}，目标 ${targets.root}）。` +
+          (opts.dryRun ? "本次只打印计划，不写盘。\n" : "加 --dry-run 可先看计划。\n"),
       );
     }
 
