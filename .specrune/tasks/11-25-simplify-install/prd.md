@@ -14,7 +14,7 @@
 - 一个宿主的最短安装路径是 `npm i -g <插件包>` → `<插件命令> install`（2 条命令）；先装 CLI 则是 3 条。project 模式下缺 `.specrune/workflow.md` 时安装器会自动 `specrune init`。（立项时的基线，R1 落地后是 `npm i -g <插件包> && <插件命令>` 一条）
 - 五个宿主里 Claude / Codex 的运行时 hook 直接调全局 CLI（`"<全局 CLI>" hook-claude` / `codex-hook`），插件包只承担安装器与资源分发；OpenCode / Pi / DSH 的插件文件也是安装器写到宿主目录，不依赖 `node_modules` 常驻。
 - standalone 二进制渠道（GitHub Releases）目前**无法安装宿主插件**：插件只能从 npm 获取，安装器会要求先 `npm i -g specrune`。
-- `.specrune/spec/backend/npm-distribution.md` 的「反模式」已明确封死：用 `postinstall` 自动下载/安装（pnpm 10 默认禁）、单包含 6 平台二进制（约 95 MB/用户）、插件包 `dependencies` 依赖 `specrune`（约 60 MB 重复）、支持 `npx`（临时目录退出即清，钩子指空）。
+- `.specrune/spec/backend/npm-distribution.md` 的「反模式」已明确封死：用 `postinstall` 自动下载/安装（pnpm 10 默认禁）、单包含 6 平台二进制（约 95 MB/用户）、插件包 `dependencies` 依赖 `specrune`（约 60 MB 重复）。不支持 `npx` 是另一条既有约束（临时目录退出即清，钩子指空），出处是 `README.md:40`、`npm/cli/README.md:17` 和 `specrune init` 的拒绝逻辑，不在规范的反模式清单里。
 - `.specrune/spec/backend/platform-registry.md` 把平台安装划归插件：CLI 不做宿主安装，已删除的安装面不得在 CLI 里恢复。
 - 宿主安装是三周前才从 CLI 拆出去的：`.specrune/tasks/archive/2026-11/11-03-platform-plugin-split/prd.md:8` 的成功标准是「改一个宿主的插件不需要发 CLI 版本」。
 
@@ -30,16 +30,16 @@
 
 - [x] 四个子任务全部完结并归档（完成，或取消并在其 `prd.md` 留有原因）。`11-25-plugin-default-install` 完成；其余三个取消并留有原因，都在 `.specrune/tasks/archive/2026-11/`。
 - [x] 至少一个宿主（OpenCode）在干净环境下端到端验证：一条命令完成安装，`specrune doctor` 无安装类错误。2026-11-25 用当前 HEAD 构建六平台二进制、`npm/stage.mjs` 打包、`npm pack` 后装进隔离的 npm 前缀与隔离家目录：`specrune-opencode --developer <名字>` 一条命令完成初始化、7 个宿主文件、30 个技能；`specrune doctor` 退出 0，0 个错误，1 个警告（见「验证范围与遗留」）。
-- [x] 旧路径（`npm i -g <插件>` + `<插件> install`）继续可用，不出现破坏性变更。同一份打包产物里，`specrune-opencode install --developer <名字>` 在全新项目安装成功；重复执行无变化。
-- [x] 未触碰反模式清单中的四条红线。插件包仍无 `dependencies.specrune`、无 `postinstall`，没有引入 `npx`，平台二进制分发未改；`.specrune/spec/backend/npm-distribution.md` 的反模式一节未动。
+- [x] 旧路径（`npm i -g <插件>` + `<插件> install`）继续可用，不出现破坏性变更。同一份打包产物里，`specrune-opencode install --developer <名字>` 在全新项目安装成功。重复执行无变化这一条是用无参写法抓取的；显式 `install` 的重复安装由单元测试覆盖。
+- [x] 未触碰反模式清单中的四条红线。插件包仍无 `dependencies.specrune`、无 `postinstall`，没有引入 `npx`，平台二进制分发未改；`.specrune/spec/backend/npm-distribution.md` 的反模式一节未动。四条里 npx 一条的出处是 README 与 `specrune init` 的既有约束，不在规范的反模式清单里，见 Confirmed Facts。
 - [x] `task npm:test` 与 `task test` 通过。最终提交上 `task npm:test` 107 项（106 通过，1 项既有跳过），`task test` 退出 0。
 
 ## 验证范围与遗留
 
 - 端到端验证的边界：隔离方式是给子进程换家目录、npm 前缀与缓存，机器本身不是全新系统。没有覆盖交互终端下的两条路径：缺 CLI 时当场补装，初始化时提示输入开发者名字。非交互环境里不带 `--developer` 的无参安装会在写任何宿主文件之前以退出码 1 停下；README 的项目安装命令本来就带 `--developer`。
-- 新装项目 `specrune doctor` 必有一条警告：`specrune init` 把 `.specrune/.version` 写成常量 `ScaffoldVersion`（`core/internal/specrune/scaffold.go:16`、`:1012`），`doctor` 在它与 CLI 版本不一致时提示运行 `specrune update`（`core/internal/cli/doctor.go:36-44`）。这是既有行为，与本次改动无关，未在本任务处理。
+- 新装项目 `specrune doctor` 必有一条警告：`specrune init` 把 `.specrune/.version` 写成常量 `ScaffoldVersion`（`core/internal/specrune/scaffold.go:16`、`:1012`），`doctor` 在它与 CLI 版本不一致时提示运行 `specrune update`（`core/internal/cli/doctor.go:36-44`）。这是既有行为，与本次改动无关，未在本任务处理；只对发布版成立，`-dev` 占位版本不触发。
 - `--dry-run` 在尚未初始化的项目里会多打一行「技能安装失败（项目未初始化）」，退出码仍是 0（`npm/cli/lib/installer-core.mjs:1925`、`:1993`）。属于演练输出里的误报噪声，未在本任务处理。
-- 任务一评审遗留的 F7（无参等价性测试的断言面偏窄）留在归档任务的 `review.md`。
+- 任务一评审遗留两项，都留在归档任务的 `review.md`：F7（无参等价性测试的断言面偏窄）；F8 的剩余部分（DSH 帮助 `plugins/dsh/src/install.mjs:97-98` 与 `plugins/dsh/panel/README.md:14-16` 的示例仍是 `specrune-dsh install` 两步写法；其中「插件包自带 CLI」的错误说法已在 `354e9180` 修正）。本轮评审另记一项既有的文案问题：`core/internal/cli/misc.go:236` 的 `specrune init --help` 仍写「插件自带 CLI」，见本任务 `review.md` 的 F4。
 
 ## Out of Scope
 
