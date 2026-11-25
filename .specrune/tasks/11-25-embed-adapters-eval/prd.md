@@ -1,5 +1,7 @@
 # 评估适配器内嵌进 CLI
 
+> **状态：已取消（2026-11-25）。** 用户决定关闭，理由见文末 Open Questions。除 Open Questions 外，本文是立项时的设想与调研记录，不是待办。
+
 ## Goal
 
 调研并写出方案：把 5 个宿主适配器资源 go:embed 进单二进制，npm 只保留 specrune 一个 CLI 包，安装收敛为 specrune host install；给出 DSH 是否必须保留 npm 包的结论、installer-core 迁移到 Go 的工作量估算，以及 standalone 渠道能否获得宿主安装能力。
@@ -18,20 +20,21 @@
 
 ## Requirements
 
-- TBD（等本任务的去留决定）
+未写：任务在规划阶段取消。
 
 ## Acceptance Criteria
 
-- [ ] TBD
+未写：任务在规划阶段取消。
 
 ## Out of Scope
 
-- TBD
+未写：任务在规划阶段取消。
 
 ## Open Questions
 
-- **阻塞，待用户决定：本任务的去留。** 已向用户提问，三个选项：
-  - A 关闭本任务（调研后的推荐）。
-  - B 缩成只回答「没有 Node 的用户怎么装宿主插件」的评估，不预设嵌入，不改代码。
-  - C 按原样评估，包括是否推翻 P5 的拆分；这条路要先改 `.specrune/spec/backend/platform-registry.md`。
-- Goal 里三个待答问题的现状：「installer-core 迁移 Go 的工作量」已有量级（约 6260 行 JS 重写）；「DSH 是否必须保留 npm 包」与「standalone 能否获得宿主安装能力」只有在决定推翻 P5 之后才需要继续查。
+- **已决定（2026-11-25）：关闭本任务。** 用户在三个选项（关闭／缩成 standalone 缺口评估／按原样评估含推翻拆分）里选了关闭。理由：
+  1. 嵌入是三周前刚被 `11-03-platform-plugin-split` 拆掉的架构，装回去等于放弃「改一个宿主的插件不需要发 CLI 版本」。
+  2. `.specrune/spec/backend/platform-registry.md:76-85` 明文禁止在 CLI 里恢复安装面。
+  3. 目标里的 `specrune host install` 与「npm 只留一个包」正是任务二、任务三当天取消的内容。
+- Goal 里三个问题的最终处置：「installer-core 迁移 Go 的工作量」只到量级（约 6260 行 JS 重写），没有细化；「DSH 是否必须保留 npm 包」与「standalone 能否获得宿主安装能力」没有继续查，因为它们只在推翻拆分的前提下才有意义。
+- 没有带走的东西：没有 Node 的用户装不了宿主插件。它留在父任务的 Open Questions（是否提供原生安装脚本），需要时单独立项，不以嵌入为前提。
