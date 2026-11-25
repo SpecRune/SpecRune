@@ -28,9 +28,11 @@
   互斥，不带 scope 的 install 会沿用已安装的 project / global，其它命令优先
   project、两处都装时报冲突。
   **无参数语义与 Go 主 CLI 不同**：`req:backend/cli-command-surface#exit-code-table` 规定 `specrune` 无参数
-  退出 0 并打印帮助；宿主安装器（`specrune-<adapter>`）无参数等价 `install`，让
+  退出 0 并打印帮助；宿主安装器（`specrune-<adapter>`）不带子命令时等价 `install`
+  （无参数，或只带 `-g`、`--developer` 这类选项；`-h` / `--help` 除外），让
   `npm i -g <插件包> && <安装器>` 一条链装完。安装器在写盘前打印本次 scope 与目标
-  目录，`help` / `-h` / `--help` 仍是唯一只读入口。两条规则服务于不同入口，不要合并。
+  目录；只读的入口是 `help` / `-h` / `--help`、`status` 与 `--dry-run`。两条规则
+  服务于不同入口，不要合并。
   project 安装缺 `.specrune/workflow.md` 时，共享核心
   先调用自带二进制执行 `specrune init --dir <项目根> [--developer <名字>]`，失败
   则不写宿主文件；`--dry-run` 只打印计划，不 init、不写盘。
