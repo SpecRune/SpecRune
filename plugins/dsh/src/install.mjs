@@ -93,7 +93,7 @@ export const BLOCK_END = "# --- end specrune managed ---";
 
 const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
 
-安装（插件包自带 specrune CLI，不需要另装）:
+安装（插件包不带 specrune CLI；找不到时，交互终端会在首次安装时自动补装同版本）:
   npm i -g specrune-dsh-host
   specrune-dsh install
 

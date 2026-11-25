@@ -8,7 +8,7 @@ SpecRune 的 DSH 工作区面板：任务看板、任务详情（产物/上下�
 
 ## 安装
 
-插件包自带 specrune CLI，不需要另装：
+插件包不带 specrune CLI；找不到时，交互终端会在首次安装时自动补装同版本：
 
 ```bash
 npm i -g specrune-dsh-host
