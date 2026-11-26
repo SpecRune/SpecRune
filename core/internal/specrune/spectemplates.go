@@ -4,7 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 // 项目类型
@@ -270,23 +274,13 @@ func SpecLayersForType(t SpecProjectType) []string {
 // `spec/<pkg>/` 下的模板若照抄单仓库写法，会被解析成一个不存在的文件。
 //
 // 层名不在该类型的集合里时返回 nil——这不是错误：调用方可能拿到了一个
-// 历史遗留的层目录名。
+// 历史遗留的层目录名。判据只有 SpecLayersForType：这里再列一遍层名，两处就会
+// 各自漂移，而漂移的后果是某个类型拿到一套它不该有的规范文件。
 func SpecDocsForLayer(t SpecProjectType, layer, pkgDir string) []SpecDoc {
-	pkg := specRootRel(pkgDir)
-	switch layer {
-	case "backend":
-		if NormalizedSpecType(t) == SpecTypeFrontend {
-			return nil
-		}
-		return backendSpecDocs(pkg)
-	case "frontend":
-		if NormalizedSpecType(t) == SpecTypeBackend {
-			return nil
-		}
-		return frontendSpecDocs(pkg)
-	default:
+	if !slices.Contains(SpecLayersForType(t), layer) {
 		return nil
 	}
+	return specDocsForLayer(layer, specRootRel(pkgDir))
 }
 
 // specWriter / specMkdir 由 InitProject 注入：它们负责「已存在就不覆盖」与
@@ -342,22 +336,18 @@ func writeSpecDocs(t SpecProjectType, pkgDir string, write specWriter, mkdir spe
 	return nil
 }
 
-// backendSpecDocs 只铺一份 index.md。
+// specDocsForLayer 只铺一份 index.md。
 //
 // 上游模板给每层铺六七个主题文件，正文是「(To be filled by the team)」。空节
 // 不是中性的：它让读者以为规范已经完整，而内容为零——同一个仓库里边填边读的
 // 结果是子代理把占位符当成项目事实。一份带形状说明和示例的 index 已经把
 // 「该写什么、不该写什么」说到底，需要第二个文件时由填它的人自己判断。
-func backendSpecDocs(pkg string) []SpecDoc {
+//
+// 层名不进文件集：每一层都只有 index.md，层与层的差别只落在正文里指回本层的
+// 路径上（见 layerIndexDoc）。
+func specDocsForLayer(layer, pkg string) []SpecDoc {
 	return []SpecDoc{
-		{Rel: "index.md", Content: backendIndexDoc(pkg)},
-	}
-}
-
-// frontendSpecDocs 同样只铺一份 index.md，理由见 backendSpecDocs。
-func frontendSpecDocs(pkg string) []SpecDoc {
-	return []SpecDoc{
-		{Rel: "index.md", Content: frontendIndexDoc(pkg)},
+		{Rel: "index.md", Content: layerIndexDoc(layer, pkg)},
 	}
 }
 
@@ -373,7 +363,7 @@ func specRootRel(pkgDir string) string {
 	return pkgDir + "/"
 }
 
-// fillInstructions 是两份 index 共用的「怎么填」段落。
+// fillInstructions 是所有层 index 共用的「怎么填」段落。
 //
 // 前三条的顺序是有意的：先说「记实际做法而不是理想做法」，因为这一条决定了
 // 文件有没有用；再说「带例子」，因为例子是唯一能让子代理照着写的东西；最后说
@@ -404,8 +394,13 @@ func fillInstructions() string {
 `
 }
 
-func backendIndexDoc(pkg string) string {
-	return `# Backend Specs
+// layerIndexDoc 是每层 index.md 的正文。
+//
+// 正文与层名无关：只随层变化的四处是 H1、指回本层的 `req:`、断言路径与
+// specFileRef 的层目录名。定位语刻意不列角色举例（Props/types 对 Signatures/
+// fields 那类），因为一个不认识的层名会拿到一份说着别的角色词汇的模板。
+func layerIndexDoc(layer, pkg string) string {
+	return "# " + layerTitle(layer) + ` Specs
 
 > Only what the source cannot answer: why it is done this way, what is forbidden,
 > and what breaks when a rule is crossed. Signatures, fields, env keys, error
@@ -437,7 +432,7 @@ One constraint per heading; the heading ends in an anchor (` + tick + `{#slug}` 
 
 **Constraint**
 - Remove the temp file when the write fails. A leftover reads as corruption, and
-  ` + "req:" + pkg + "backend/index#atomic-write" + ` is why the temp file exists at all.
+  ` + "req:" + pkg + layer + "/index#atomic-write" + ` is why the temp file exists at all.
 
 ## Sample assertion
 
@@ -445,7 +440,7 @@ A number a machine can re-check goes in an assert fence next to the prose, so
 drift fails ` + tick + `specs --check` + tick + ` instead of reading like a fact:
 
 ` + fence + `assert
-has-count ` + specFileRef(pkg, "backend") + ` {#no-leftovers} 2
+has-count ` + specFileRef(pkg, layer) + ` {#no-leftovers} 2
 ` + fence + `
 
 It counts non-overlapping occurrences of the literal in the target file. This
@@ -467,67 +462,12 @@ than what comes.
 ` + fillInstructions()
 }
 
-func frontendIndexDoc(pkg string) string {
-	return `# Frontend Specs
-
-> Only what the source cannot answer: why it is done this way, what is forbidden,
-> and what breaks when a rule is crossed. Props, types, hook signatures and state
-> shapes are read from the code — copying them here only creates something that
-> rots.
-
----
-
-## Block shape
-
-One constraint per heading; the heading ends in an anchor (` + tick + `{#slug}` + tick + `) so
-` + tick + `req:<file>#<slug>` + tick + ` can point at it. Two parts only:
-
-- **Trigger** — when the block applies.
-- **Constraint** — what must hold, and what breaks when someone crosses it.
-
-## Example: no fetching during render {#no-fetch-in-render}
-
-**Trigger** any component that loads remote data.
-
-**Constraint**
-- Start the load in an effect or a route loader, never during render. A render-time
-  fetch re-fires on every pass and turns a page into a request storm, with no error
-  to point at.
-
-## Example: failures are states, not throwaways {#error-is-state}
-
-**Trigger** any component that renders a request.
-
-**Constraint**
-- Keep the error in state and render it; a caught-and-dropped error leaves a blank
-  panel, and ` + "req:" + pkg + "frontend/index#no-fetch-in-render" + ` explains where the load lives.
-
-## Sample assertion
-
-A number a machine can re-check goes in an assert fence next to the prose, so
-drift fails ` + tick + `specs --check` + tick + ` instead of reading like a fact:
-
-` + fence + `assert
-has-count ` + specFileRef(pkg, "frontend") + ` {#error-is-state} 2
-` + fence + `
-
-It counts non-overlapping occurrences of the literal in the target file. This
-literal appears twice here — the heading above, and this line — which is why the
-expected count is 2. Replace the path, the literal and the count with a fact this
-project depends on, or delete the fence while there is no such fact.
-
-## Files in this layer
-
-One file until it stops fitting. Split after 16 KB, or when a second unrelated
-subject shows up — and delete first: most of the time what goes is worth more
-than what comes.
-
-| File | Covers | Status |
-|------|--------|--------|
-
----
-
-` + fillInstructions()
+// layerTitle 把层目录名转成标题用的写法（`backend` → `Backend`）。
+//
+// H1 是模板里唯一的人读标题，层名本身（目录名、`req:` 路径、`specLayers`）
+// 必须保持小写原样——它们是被程序按名字匹配的字符串，不是展示文本。
+func layerTitle(layer string) string {
+	return cases.Title(language.Und).String(layer)
 }
 
 // specFileRef 把「相对 `spec/` 根的层路径」拼成仓库根相对的规格文件路径。

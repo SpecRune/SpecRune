@@ -94,7 +94,9 @@ const trimSpecItem = "Delete spec sections this project has no answer for"
 //
 // 这些项会渲染成 prd.md 里的 `- [ ]`，是使用者在任务里唯一需要动手的部分。
 // monorepo 逐包生成，而不是给一条笼统的「填规范」——一个包一条，归档时才能
-// 看出哪个包被漏了。各分支都含 trimSpecItem（req:injection-runtime#bootstrap-instruction-contract）。
+// 看出哪个包被漏了。单仓库的层项从 SpecLayersForType 推导，不在本函数里再
+// 列一遍层名：两处各列一次，早晚会有一个类型拿到清单与目录不一致的引导任务。
+// 各分支都含 trimSpecItem（req:injection-runtime#bootstrap-instruction-contract）。
 func bootstrapChecklistItems(t SpecProjectType, packages []InitPackage) []string {
 	if len(packages) > 0 {
 		items := make([]string, 0, len(packages)+2)
@@ -103,19 +105,12 @@ func bootstrapChecklistItems(t SpecProjectType, packages []InitPackage) []string
 		}
 		return append(items, trimSpecItem, "Add code examples")
 	}
-	switch NormalizedSpecType(t) {
-	case SpecTypeFrontend:
-		return []string{"Fill frontend guidelines", trimSpecItem, "Add code examples"}
-	case SpecTypeBackend:
-		return []string{"Fill backend guidelines", trimSpecItem, "Add code examples"}
-	default:
-		return []string{
-			"Fill backend guidelines",
-			"Fill frontend guidelines",
-			trimSpecItem,
-			"Add code examples",
-		}
+	layers := SpecLayersForType(t)
+	items := make([]string, 0, len(layers)+2)
+	for _, layer := range layers {
+		items = append(items, "Fill "+layer+" guidelines")
 	}
+	return append(items, trimSpecItem, "Add code examples")
 }
 
 // bootstrapRelatedFiles 返回任务关联的规范目录，写进 task.json 的 relatedFiles。
@@ -130,17 +125,12 @@ func bootstrapRelatedFiles(t SpecProjectType, packages []InitPackage) []string {
 		}
 		return out
 	}
-	switch NormalizedSpecType(t) {
-	case SpecTypeFrontend:
-		return []string{DirWorkflow + "/" + DirSpec + "/frontend/"}
-	case SpecTypeBackend:
-		return []string{DirWorkflow + "/" + DirSpec + "/backend/"}
-	default:
-		return []string{
-			DirWorkflow + "/" + DirSpec + "/backend/",
-			DirWorkflow + "/" + DirSpec + "/frontend/",
-		}
+	layers := SpecLayersForType(t)
+	out := make([]string, 0, len(layers))
+	for _, layer := range layers {
+		out = append(out, DirWorkflow+"/"+DirSpec+"/"+layer+"/")
 	}
+	return out
 }
 
 // bootstrapTaskJSON 构造引导任务的 task.json。
