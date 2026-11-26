@@ -653,7 +653,7 @@ function scrubOwnedConfig(targets, state, opts, ctx) {
   return { label: "hooks", action: "updated", path: hooksAbs };
 }
 
-// ---- 输出：保持迁移前逐字一致 ----
+// 输出：保持迁移前逐字一致
 
 function installPlanLines(result) {
   const { targets, bundledBinary, skills, stats, merge } = result;

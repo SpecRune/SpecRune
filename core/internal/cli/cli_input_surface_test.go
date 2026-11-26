@@ -18,9 +18,7 @@ import (
 	"specrune/internal/specrune"
 )
 
-// =============================================================================
 // D1：取值回退的止步条件（req:backend/cli-command-surface#parse-args）
-// =============================================================================
 
 // TestParseArgsValueFallbackStopsAtFlagLikeToken：取值回退只对「像旗标的
 // token」止步，`-x` 与 `--x` 都算，**纯数字不算**。
@@ -96,9 +94,7 @@ func TestParseArgsValueFallbackStopsAtFlagLikeToken(t *testing.T) {
 	}
 }
 
-// =============================================================================
 // D2：写操作子命令的 help 短路（req:cli-contract#cli-self-discovery-contract）
-// =============================================================================
 
 // TestTaskFinishHelpLeavesTaskStatusUntouched：本文件里判别力最强的一条。
 //
@@ -176,9 +172,7 @@ func TestTaskWriteSubcommandsShortCircuitHelp(t *testing.T) {
 	}
 }
 
-// =============================================================================
 // D4：confirmPrompt 的 EOF 语义
-// =============================================================================
 
 // TestConfirmAnswerEOFIsNoButEnterIsYes：EOF 与回车必须分开判。
 //
@@ -210,9 +204,7 @@ func TestConfirmAnswerEOFIsNoButEnterIsYes(t *testing.T) {
 	}
 }
 
-// =============================================================================
 // D5：--dir 缺值显式报错
-// =============================================================================
 
 // TestInitDirWithoutValueIsUsageError：`--dir` 没给值必须报用法错（退出码 2），
 // 而不是静默把脚手架写进 cwd。

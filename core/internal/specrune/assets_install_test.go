@@ -8,9 +8,7 @@ import (
 	"specrune/internal/specrune/assets"
 )
 
-// =============================================================================
 // 共享资产落位（skills / commands）
-// =============================================================================
 
 // TestAssetsAreNonEmpty 防「内容没落盘但安装器默默成功」。
 //
@@ -100,10 +98,6 @@ func TestSkillFrontmatterIsHostLoadable(t *testing.T) {
 	}
 }
 
-// =============================================================================
-// 受管路径归属
-// =============================================================================
-
 func TestCoreManagedPaths(t *testing.T) {
 	// 共享技能根必须整体受管：否则 CleanupEmptyDirs 会把 `.agents` 从
 	// 用户的编辑器里删掉。
@@ -174,9 +168,7 @@ func TestUpdateTemplateSetSkipsSkillsWithoutProjectManifest(t *testing.T) {
 	}
 }
 
-// =============================================================================
 // 迁移：.pi/skills → .agents/skills
-// =============================================================================
 
 func TestSkillsMigrationRegistered(t *testing.T) {
 	var found bool

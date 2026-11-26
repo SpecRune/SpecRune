@@ -53,10 +53,6 @@ const (
 	AblationStatusConflict AblationStatus = "conflict"
 )
 
-// =============================================================================
-// 指纹
-// =============================================================================
-
 // PathFingerprint 是一个路径在某一时刻的精确状态。
 //
 // 用「指纹」而不是「哈希」是因为四种形态必须能区分：不存在、文件、目录、
@@ -192,10 +188,6 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// =============================================================================
-// 事务状态
-// =============================================================================
-
 // AblationEntry 是事务里的一条受管路径。
 type AblationEntry struct {
 	RelativePath string `json:"relativePath"`
@@ -250,10 +242,6 @@ type AblationConflictError struct {
 func (e *AblationConflictError) Error() string {
 	return fmt.Sprintf("还原被拒绝：消融期间有 %d 个受管路径发生了变化。", len(e.Conflicts))
 }
-
-// =============================================================================
-// 位置与闸门
-// =============================================================================
 
 // GetAblationStateRoot 返回事务根目录。
 func GetAblationStateRoot() string {
@@ -375,10 +363,6 @@ func writeAblationState(paths TransactionPaths, state AblationState) error {
 	return nil
 }
 
-// =============================================================================
-// 校验
-// =============================================================================
-
 func validateAblationState(state AblationState) error {
 	if state.SchemaVersion != AblationSchemaVersion {
 		return fmt.Errorf("不支持的消融事务 schema 版本 %d", state.SchemaVersion)
@@ -432,10 +416,6 @@ func ParseAblationState(raw []byte) (AblationState, error) {
 	}
 	return state, nil
 }
-
-// =============================================================================
-// 暂存
-// =============================================================================
 
 // StageAblationInput 是暂存输入。
 type StageAblationInput struct {
@@ -692,10 +672,6 @@ func TransitionAblationState(tx *LoadedAblationTransaction, status AblationStatu
 	return writeAblationState(tx.Paths, tx.State)
 }
 
-// =============================================================================
-// 还原 / 回滚
-// =============================================================================
-
 // mayAlreadyBeRestored 判断事务是否可能处于「已还原」状态。
 //
 // preparing 与 restoring 都意味着「项目可能已经是原样」：前者是 ablate 刚备份
@@ -843,7 +819,6 @@ func restoreEntry(tx *LoadedAblationTransaction, entry AblationEntry, verifyExpe
 		return nil
 	}
 
-	// 目录
 	if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
 		return err
 	}
@@ -1054,10 +1029,6 @@ func removeAblationPath(absPath string) error {
 	}
 	return os.RemoveAll(absPath)
 }
-
-// =============================================================================
-// 项目锁
-// =============================================================================
 
 // WithAblationProjectLock 序列化同一项目的 ablate / restore 操作。
 //

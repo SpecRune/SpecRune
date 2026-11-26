@@ -570,8 +570,6 @@ func parseManifestRow(lineNo int, line string) ContextEntryRow {
 	}
 }
 
-// --- 小工具 ---
-
 func str(v any) string {
 	s, _ := v.(string)
 	return s

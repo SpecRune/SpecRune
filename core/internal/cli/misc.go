@@ -138,7 +138,7 @@ func (a *App) cmdInit(args []string) error {
 		}
 	}
 
-	// ---- 开发者身份 ----
+	// 开发者身份
 	// 解析顺序：旗标 → 环境变量 → 既有 .developer → 交互询问（必答）。
 	// git config user.name 只在询问里作回车默认建议，不静默采用：共享机器
 	// 的全局配置经常不是本项目身份，写错会进 .developer 与 workspace 目录。
@@ -157,7 +157,7 @@ func (a *App) cmdInit(args []string) error {
 		developer = name
 	}
 
-	// ---- monorepo 探测 ----
+	// monorepo 探测
 	// --package 显式声明优先；config.yaml 已声明包的重跑不再问（InitProject
 	// 会以声明为准铺各包目录）。探测到线索但非交互时不自动启用：CI 里
 	// 悄悄改变 spec 目录布局是惊吓，stderr 提示即可。

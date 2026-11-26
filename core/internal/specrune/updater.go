@@ -220,10 +220,6 @@ func CollectUnchangedFileHashRepairs(changes *ChangeAnalysis, hashes TemplateHas
 	return files
 }
 
-// =============================================================================
-// update.skip
-// =============================================================================
-
 // configLineIter 逐行遍历 YAML 正文，产出原始行与去掉行尾空白的行。
 //
 // 刻意不在这里跳过空行：ExtractUserConfigBlocks 把段落内的空行当内容保留（跳掉会改变
@@ -1096,10 +1092,6 @@ func removeManifestKeysUnder(cwd, relativePath string) error {
 	return SaveHashes(cwd, hashes)
 }
 
-// =============================================================================
-// 版本
-// =============================================================================
-
 // CompareVersions 比较两个点分版本号，返回 -1 / 0 / 1。比较规则与上游一致：逐段数值比较，
 // 段数不等时缺位按 0，非数字段按字面比较。
 func CompareVersions(left, right string) int {
@@ -1149,10 +1141,6 @@ func versionSegments(v string) []int {
 	}
 	return out
 }
-
-// =============================================================================
-// config.yaml 的用户段落
-// =============================================================================
 
 // PreserveExistingConfigSections 把用户在 `.specrune/config.yaml` 里新增的顶层段落追加到
 // 模板内容上。

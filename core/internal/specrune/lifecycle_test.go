@@ -46,10 +46,6 @@ func readFile(t *testing.T, path string) string {
 	return string(raw)
 }
 
-// =============================================================================
-// 清单
-// =============================================================================
-
 func TestComputeHashNormalizesCRLF(t *testing.T) {
 	lf := ComputeHash("a\nb\n")
 	crlf := ComputeHash("a\r\nb\r\n")
@@ -411,10 +407,6 @@ func TestWriteRecorder(t *testing.T) {
 	}
 }
 
-// =============================================================================
-// 受管路径与擦除
-// =============================================================================
-
 func TestValidateManagedRelativePath(t *testing.T) {
 	bad := []string{"", ".", "..", "a/../b", "/abs", "a\\b", "C:/x", "a//b", "a/./b", "a\x00b"}
 	for _, p := range bad {
@@ -495,10 +487,6 @@ func TestCleanupEmptyDirsRefusesEscape(t *testing.T) {
 		t.Fatalf("仓库根被误删: %v", err)
 	}
 }
-
-// =============================================================================
-// 清单自愈
-// =============================================================================
 
 // TestPruneOrphanManifestKeys 覆盖剪枝的两侧：认领得到的留下、追不到写入来源的剪掉。
 //
@@ -591,10 +579,6 @@ func TestIsProtectedPath(t *testing.T) {
 	}
 }
 
-// =============================================================================
-// 变更分析
-// =============================================================================
-
 func TestAnalyzeChangesFourWay(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "same.md"), "v1")
@@ -668,10 +652,6 @@ func TestCollectUnchangedFileHashRepairs(t *testing.T) {
 		t.Fatalf("正确条目不应被改动: %#v", repairs)
 	}
 }
-
-// =============================================================================
-// update.skip / 备份
-// =============================================================================
 
 func TestLoadUpdateSkipPaths(t *testing.T) {
 	dir := t.TempDir()
@@ -793,10 +773,6 @@ func TestCreateBackupSkipsUserData(t *testing.T) {
 	}
 }
 
-// =============================================================================
-// config.yaml 用户段落
-// =============================================================================
-
 func TestPreserveExistingConfigSections(t *testing.T) {
 	dir := t.TempDir()
 	template := "session_commit_message: \"x\"\n# packages:\n#   api:\n"
@@ -824,10 +800,6 @@ func TestExtractUserConfigBlocksKeepsUpdateSkip(t *testing.T) {
 		t.Fatalf("update.skip 必须保留:\n%s", got)
 	}
 }
-
-// =============================================================================
-// 迁移
-// =============================================================================
 
 func TestSortMigrationsForExecution(t *testing.T) {
 	items := []MigrationItem{
@@ -1339,10 +1311,6 @@ func TestExecuteMigrationsDoesNotRewriteAfterSourceDeletion(t *testing.T) {
 	}
 }
 
-// =============================================================================
-// 版本
-// =============================================================================
-
 func TestCompareVersions(t *testing.T) {
 	cases := []struct {
 		l, r string
@@ -1401,10 +1369,6 @@ func TestVersionFileRoundTrip(t *testing.T) {
 		t.Fatalf("版本戳不应有结尾换行: %q", raw)
 	}
 }
-
-// =============================================================================
-// 指纹与消融事务
-// =============================================================================
 
 func TestFingerprintPathKinds(t *testing.T) {
 	dir := t.TempDir()
@@ -1503,7 +1467,6 @@ func TestAblationRoundTrip(t *testing.T) {
 		t.Fatal("事务目录绝不能落在项目内")
 	}
 
-	// 应用消融。
 	if err := os.RemoveAll(filepath.Join(project, DirWorkflow)); err != nil {
 		t.Fatal(err)
 	}
@@ -1523,7 +1486,6 @@ func TestAblationRoundTrip(t *testing.T) {
 		t.Fatal(".specrune/ 应已被移除")
 	}
 
-	// 还原。
 	reloaded, err := LoadAblationTransaction(project)
 	if err != nil || reloaded == nil {
 		t.Fatalf("加载事务失败: %v", err)
@@ -1640,10 +1602,6 @@ func TestValidateAblationStateRejectsBadShape(t *testing.T) {
 		t.Fatal("备份路径必须与项目路径匹配")
 	}
 }
-
-// =============================================================================
-// 辅助
-// =============================================================================
 
 // buildEntriesForTest 复用 CLI 层的建条目逻辑的等价实现。
 //

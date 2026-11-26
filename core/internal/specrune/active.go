@@ -23,10 +23,6 @@ import (
 	"time"
 )
 
-// =============================================================================
-// 常量表
-// =============================================================================
-
 const (
 	// SourceSession 表示指针来自当前会话的身份。
 	SourceSession = "session"
@@ -162,10 +158,6 @@ var contextKeyPlatformAliases = map[string]string{
 	"factory": "droid",
 }
 
-// =============================================================================
-// ActiveTask
-// =============================================================================
-
 // ActiveTask 是活跃任务的解析结果。
 type ActiveTask struct {
 	// TaskRef 是仓库内相对 POSIX 路径（如 `.specrune/tasks/09-09-x`）；
@@ -217,10 +209,6 @@ func (a ActiveTask) BreadcrumbID(repoRoot string) string {
 	}
 	return base
 }
-
-// =============================================================================
-// 键与哈希
-// =============================================================================
 
 var keySanitizer = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
@@ -329,10 +317,6 @@ func contextKeyFor(platformName, kind, value string) string {
 	}
 	return platformName + "_" + HashValue(value)
 }
-
-// =============================================================================
-// 上下文键解析
-// =============================================================================
 
 // ResolveOptions 是一次身份解析的全部输入。
 type ResolveOptions struct {
@@ -495,10 +479,6 @@ func lookupEnvContextKey(env func(string) string, platformName string) string {
 	}
 	return ""
 }
-
-// =============================================================================
-// Shell 票据
-// =============================================================================
 
 // ShellTicketDirs 返回票据目录（现行 + 旧版）。
 func ShellTicketDirs(repoRoot string) []string {
@@ -682,10 +662,6 @@ func sameFileish(a, b string) bool {
 	return false
 }
 
-// =============================================================================
-// 任务引用规范化
-// =============================================================================
-
 // CanonicalTaskRef 把任务引用规范成仓库内相对 POSIX 路径。
 //
 // 与 RelativeTaskRef 的区别是**要求目录真实存在**：它要经过文件系统解析，
@@ -762,10 +738,6 @@ func relWithin(path, root string) (string, error) {
 	}
 	return filepath.ToSlash(rel), nil
 }
-
-// =============================================================================
-// 会话文件
-// =============================================================================
 
 // SessionPath 返回会话文件路径。
 func SessionPath(repoRoot, contextKey string) string {
@@ -999,10 +971,6 @@ func RepointTaskInSessions(repoRoot, oldRef, newRef string) int {
 	}
 	return moved
 }
-
-// =============================================================================
-// 活跃任务解析
-// =============================================================================
 
 // ErrNoTaskRecord 表示会话指针存在但任务记录读不出来（task_error）。
 var ErrNoTaskRecord = fmt.Errorf("活跃任务记录不可读")

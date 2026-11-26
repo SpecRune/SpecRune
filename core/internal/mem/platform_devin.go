@@ -204,10 +204,6 @@ func slimFromChatMessage(nodeID float64, parentNodeID *float64, createdAt float6
 	return node
 }
 
-// -----------------------------------------------------------------------------
-// 扫描
-// -----------------------------------------------------------------------------
-
 // scanMessageNodes 在扫描访问器内部完成解析，一行原始记录都不留。
 func scanMessageNodes(db *SQLiteReadOnly, sessionID string, filterBySession bool, store *devinSessionStore) error {
 	table, err := db.FindTable(devinNodeTable)
@@ -390,10 +386,6 @@ func toISOUnix(epoch any) string {
 	return s
 }
 
-// -----------------------------------------------------------------------------
-// 列表
-// -----------------------------------------------------------------------------
-
 // DevinListSessions 列出 Devin CLI 会话。
 func DevinListSessions(f Filter, w *Warnings) []Session {
 	dbPath := devinDBPath()
@@ -462,10 +454,6 @@ func DevinListSessions(f Filter, w *Warnings) []Session {
 	}
 	return out
 }
-
-// -----------------------------------------------------------------------------
-// 提取 / 检索 / phase
-// -----------------------------------------------------------------------------
 
 func devinBuildTurn(node slimNode) (Turn, bool) {
 	if node.IsSummary {

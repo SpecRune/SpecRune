@@ -226,10 +226,6 @@ func zcodeReadSessionMessages(dbPath, sessionID string, w *Warnings) ([]zcodeMes
 	return store.MessagesBySession[sessionID], store.PartsByMsg
 }
 
-// -----------------------------------------------------------------------------
-// 压缩标记
-// -----------------------------------------------------------------------------
-
 func zcodeIsCompactionSummaryPart(data map[string]any) bool {
 	if str(data["type"]) != "compaction" {
 		return false
@@ -327,10 +323,6 @@ func joinWithBlankLine(parts []string) string {
 	return string(buf)
 }
 
-// -----------------------------------------------------------------------------
-// 列表
-// -----------------------------------------------------------------------------
-
 // ZcodeListSessions 列出 ZCode 会话。
 func ZcodeListSessions(f Filter, w *Warnings) []Session {
 	dbPath := zcodeDBPath()
@@ -395,10 +387,6 @@ func ZcodeListSessions(f Filter, w *Warnings) []Session {
 	}
 	return out
 }
-
-// -----------------------------------------------------------------------------
-// 提取 / 检索 / phase
-// -----------------------------------------------------------------------------
 
 // ZcodeExtractDialogue 导出会话对话。
 func ZcodeExtractDialogue(s Session, w *Warnings) []Turn {

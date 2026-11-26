@@ -52,9 +52,7 @@ const captureRegistrations = () => {
   return { sections, contexts };
 };
 
-// ---------------------------------------------------------------------------
 // 姿势一（旧 bug 复现）：静态 text 被 refresh 重读刷掉。
-// ---------------------------------------------------------------------------
 test("静态 text：waterfall 覆写活不过 refreshContext 重读", () => {
   const provider = { name: "specrune:volatile", text: "" }; // 旧写法：静态空串占位
   const context = dshContext("session-abc");
@@ -74,12 +72,10 @@ test("静态 text：waterfall 覆写活不过 refreshContext 重读", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
 // 姿势二（修复）：text 回调读缓存，refresh 重读仍返回最新值。
 // 用真实 apply 注册出的 provider 形态 + 真实 createVolatileCache 驱动同一序列。
 // 插件实例的缓存是 apply 闭包内部的（waterfall 监听器唯一写入），测试侧以同款
 // 缓存 + 同款键推导模拟 waterfall 写入，验证「回调取回缓存值」的联动语义。
-// ---------------------------------------------------------------------------
 test("插件易变段注册的是 text 回调（防改回静态串）", () => {
   const { contexts, sections } = captureRegistrations();
   const provider = contexts.find((c) => c.name === "specrune:volatile");

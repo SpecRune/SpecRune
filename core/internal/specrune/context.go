@@ -28,7 +28,6 @@ func (b *Budget) HasRoom(size int) bool {
 	return b.Used+size <= b.MaxTotal
 }
 
-// Add 记账。
 func (b *Budget) Add(size int) { b.Used += size }
 
 // TruncateUTF8 把 data 截到至多 cap 字节，且不切断 UTF-8 多字节序列。

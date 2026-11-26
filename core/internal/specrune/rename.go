@@ -235,7 +235,6 @@ func planReportedRefs(repoRoot, taskDir string, rewritten map[string]bool, oldNa
 
 // RenameParams 是重命名输入。
 type RenameParams struct {
-	// Ref 是任务引用
 	Ref string
 	// NewSlug 是新的 slug（不含日期前缀）
 	NewSlug string

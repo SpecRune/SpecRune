@@ -352,10 +352,6 @@ func OpencodeListSessions(f Filter, w *Warnings) []Session {
 	return out
 }
 
-// -----------------------------------------------------------------------------
-// 提取 / 检索
-// -----------------------------------------------------------------------------
-
 // OpencodeExtractDialogue 导出会话对话。
 func OpencodeExtractDialogue(s Session, w *Warnings) []Turn {
 	store := opencodeReadSessionStore(s.FilePath, s.ID, w)

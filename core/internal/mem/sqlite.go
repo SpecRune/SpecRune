@@ -1,8 +1,6 @@
 package mem
 
-// =============================================================================
 // 只读 SQLite 读取器
-// =============================================================================
 //
 // 三个平台的会话库是 SQLite（OpenCode / ZCode / Devin CLI），而且都跑在 WAL
 // 模式下、通常**还开着一个写连接**。这决定了读取策略：
@@ -143,10 +141,6 @@ func AsSQLiteParse(err error) bool {
 	return errors.As(err, &target)
 }
 
-// -----------------------------------------------------------------------------
-// 文件指纹
-// -----------------------------------------------------------------------------
-
 // sqliteStamp 是判断「读的过程中文件有没有被动过」的依据。
 //
 // 对应上游比较的 (size, mtimeMs, ctimeMs, dev, ino)。Go 没有可移植的 ctime，
@@ -172,10 +166,6 @@ func (s sqliteStamp) sameAs(o sqliteStamp) bool {
 	}
 	return s.size == o.size && s.modTime.Equal(o.modTime) && os.SameFile(s.info, o.info)
 }
-
-// -----------------------------------------------------------------------------
-// 打开
-// -----------------------------------------------------------------------------
 
 // SQLiteReadOnly 是一个只读的 SQLite 句柄。
 type SQLiteReadOnly struct {
@@ -406,10 +396,6 @@ func classifySQLiteOpenError(mainPath string, err error) error {
 		return newSQLiteParseCause("cannot read db file: "+mainPath, err)
 	}
 }
-
-// -----------------------------------------------------------------------------
-// 读取
-// -----------------------------------------------------------------------------
 
 // Close 释放句柄（含临时副本的清理）。
 func (db *SQLiteReadOnly) Close() error {

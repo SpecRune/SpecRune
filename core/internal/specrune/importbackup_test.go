@@ -268,8 +268,6 @@ func TestCreateFullBackupFailsLoudlyOnCopyError(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------- 旧根迁移
-
 // TestCreateLegacyFullBackupIncludesLegacyTree 钉旧根备份：落在旧根内部、
 // 含整树与根规则文件、排除可再生物。
 func TestCreateLegacyFullBackupIncludesLegacyTree(t *testing.T) {

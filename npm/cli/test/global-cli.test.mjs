@@ -94,8 +94,6 @@ function makeCtx({
   };
 }
 
-// ---- resolveGlobalCli ----
-
 test("resolveGlobalCli：SPECRUNE_BIN 优先，.cmd 判为 viaCmd", (t) => {
   const bin = writeBin(t, tempDir(t), "specrune");
   assert.deepEqual(resolveGlobalCli({ env: { PATH: "", SPECRUNE_BIN: bin }, platform: "linux", arch: "x64" }), {
@@ -236,8 +234,6 @@ test("resolveGlobalCli：全空返回 null", (t) => {
   );
 });
 
-// ---- 版本语义 ----
-
 // 用例表照抄 Go 的 core/internal/specrune/manifestprune_test.go：空串 / 恰好
 // "unknown"（大小写敏感）/ "-dev" 后缀。宽松一格就会让 git-describe 版本永不升级。
 test("isPlaceholderVersion 与 Go 侧同语义", () => {
@@ -256,8 +252,6 @@ test("compareVersions 只比数字段，长度不同按 0 补齐", () => {
   assert.ok(compareVersions("1.0", "1.0.0") === 0);
   assert.ok(compareVersions("2", "10") < 0);
 });
-
-// ---- ensureGlobalCli 四象限 ----
 
 test("ensureGlobalCli：够新就直接用，不碰 npm", (t) => {
   const bin = writeBin(t, tempDir(t), "specrune");
@@ -576,7 +570,7 @@ test("ensureGlobalCli：EACCES 不重试，直接给权限提示", (t) => {
   assert.equal(spawnSync.calls.filter((call) => call.args[0] === "install").length, 1);
 });
 
-// ---- install() 接线：安装期走 ensureSharedCli，运行期只解析 ----
+// install() 接线：安装期走 ensureSharedCli，运行期只解析
 
 function fakeAdapter(root) {
   return {

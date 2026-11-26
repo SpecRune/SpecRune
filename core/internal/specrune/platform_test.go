@@ -15,7 +15,6 @@ func TestDetectPlatformFullCaseMapping(t *testing.T) {
 		env  string
 		want string
 	}{
-		// ASCII 快路径
 		{"ASCII 原样", "Claude", "claude"},
 		{"ASCII 混合大小写", "OpenCode", "opencode"},
 

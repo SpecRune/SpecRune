@@ -6,10 +6,6 @@ import (
 	"time"
 )
 
-// =============================================================================
-// LowerCase
-// =============================================================================
-
 func TestLowerCaseASCII(t *testing.T) {
 	in := "Hello-WORLD_123"
 	want := "hello-world_123"
@@ -50,10 +46,6 @@ func TestLowerCaseTurkishI(t *testing.T) {
 			in, got, []rune(got), want, []rune(want))
 	}
 }
-
-// =============================================================================
-// UTF16Length / RuneUnits
-// =============================================================================
 
 func TestUTF16LengthBMP(t *testing.T) {
 	if n := UTF16Length("hello"); n != 5 {
@@ -101,10 +93,6 @@ func TestRuneUnits(t *testing.T) {
 		}
 	}
 }
-
-// =============================================================================
-// ByteToUnit / UnitToByte
-// =============================================================================
 
 func TestByteToUnitBasic(t *testing.T) {
 	text := "abc😀ef" // a b c (3 bytes each) + 😀 (4 bytes) + e f
@@ -168,10 +156,6 @@ func TestUnitToByteBoundary(t *testing.T) {
 	}
 }
 
-// =============================================================================
-// UnitSlice
-// =============================================================================
-
 func TestUnitSliceBasic(t *testing.T) {
 	text := "abc😀ef"
 	if got := UnitSlice(text, 0, 3); got != "abc" {
@@ -210,10 +194,6 @@ func TestUnitSliceSurrogateBoundary(t *testing.T) {
 		t.Errorf("UnitSlice(\"a😀b\", 1, 2) = %q, want \"\"", got)
 	}
 }
-
-// =============================================================================
-// Trim / IsSpace
-// =============================================================================
 
 func TestTrim(t *testing.T) {
 	tests := []struct {
@@ -254,10 +234,6 @@ func TestIsSpace(t *testing.T) {
 	}
 }
 
-// =============================================================================
-// LocaleCompare
-// =============================================================================
-
 func TestLocaleCompare(t *testing.T) {
 	if got := LocaleCompare("a", "b"); got != -1 {
 		t.Errorf("LocaleCompare(\"a\",\"b\") = %d, want -1", got)
@@ -274,10 +250,6 @@ func TestLocaleCompare(t *testing.T) {
 		t.Errorf("LocaleCompare(\"Z\",\"z\") = %d, want -1 (codepoint order)", got)
 	}
 }
-
-// =============================================================================
-// ToISOString
-// =============================================================================
 
 func TestToISOStringStandard(t *testing.T) {
 	// 2024-01-15T00:00:00.000Z
@@ -366,10 +338,6 @@ func TestToISOStringOutOfRange(t *testing.T) {
 	}
 }
 
-// =============================================================================
-// ParseISOMillis
-// =============================================================================
-
 func TestParseISOMillisStandard(t *testing.T) {
 	ms, ok := ParseISOMillis("2024-01-15T12:30:00.000Z")
 	if !ok {
@@ -429,10 +397,6 @@ func TestParseISOMillisWhitespaceTrim(t *testing.T) {
 	}
 }
 
-// =============================================================================
-// ParseDate
-// =============================================================================
-
 func TestParseDateValid(t *testing.T) {
 	// ParseDate 总是返回 UTC，与 ParseISOMillis 的「datetime-local 按本地」行为不同
 	_, ok := ParseDate("2024-01-15T00:00:00Z")
@@ -446,10 +410,6 @@ func TestParseDateInvalid(t *testing.T) {
 		t.Error("ParseDate bogus returned ok=true")
 	}
 }
-
-// =============================================================================
-// ISOFromTime / ISODatePrefix
-// =============================================================================
 
 func TestISOFromTime(t *testing.T) {
 	t0 := time.Date(2024, 6, 15, 8, 30, 45, 123000000, time.UTC)
@@ -473,10 +433,6 @@ func TestISODatePrefixShort(t *testing.T) {
 	// 伪造一个异常短的字符串——理论上不会出现，但函数有保护
 	// 这里直接测正常路径即可
 }
-
-// =============================================================================
-// DecodeUTF8Lossy
-// =============================================================================
 
 func TestDecodeUTF8LossyASCII(t *testing.T) {
 	b := []byte("hello")

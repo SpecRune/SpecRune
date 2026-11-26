@@ -7,9 +7,7 @@ import (
 	"time"
 )
 
-// =============================================================================
 // 纯函数对照测试
-// =============================================================================
 //
 // 断言逐条对译自上游 `packages/core/test/mem/helpers.test.ts`。用上游自己的
 // 期望值而不是我自己推出来的值——这些函数的「正确」定义就在那些断言里，
@@ -17,10 +15,6 @@ import (
 //
 // 另外补了几组上游没覆盖、但本实现特意处理过的输入（中文、星形字符、
 // 段落对齐的码元边界）。
-
-// -----------------------------------------------------------------------------
-// relevanceScore / relevanceDensity
-// -----------------------------------------------------------------------------
 
 func TestRelevanceScore(t *testing.T) {
 	t.Run("广度 = 3*user + asst，总轮数为 0 也得该值", func(t *testing.T) {
@@ -82,10 +76,6 @@ func TestRelevanceDensity(t *testing.T) {
 	})
 }
 
-// -----------------------------------------------------------------------------
-// inRange
-// -----------------------------------------------------------------------------
-
 // mustTime 把 ISO 串转成 *time.Time，供构造 Filter 用。
 func mustTime(t *testing.T, s string) *time.Time {
 	t.Helper()
@@ -120,10 +110,6 @@ func TestInRange(t *testing.T) {
 	}
 }
 
-// -----------------------------------------------------------------------------
-// isBootstrapTurn
-// -----------------------------------------------------------------------------
-
 func TestIsBootstrapTurn(t *testing.T) {
 	cases := []struct {
 		name           string
@@ -144,10 +130,6 @@ func TestIsBootstrapTurn(t *testing.T) {
 		})
 	}
 }
-
-// -----------------------------------------------------------------------------
-// stripInjectionTags
-// -----------------------------------------------------------------------------
 
 func TestStripInjectionTags(t *testing.T) {
 	t.Run("移除 system-reminder 块", func(t *testing.T) {
@@ -187,10 +169,6 @@ func TestStripInjectionTags(t *testing.T) {
 		}
 	})
 }
-
-// -----------------------------------------------------------------------------
-// chunkAround
-// -----------------------------------------------------------------------------
 
 func TestChunkAround(t *testing.T) {
 	t.Run("返回命中所在的自然段（段落对齐）", func(t *testing.T) {
@@ -259,10 +237,6 @@ func TestChunkAround(t *testing.T) {
 		}
 	})
 }
-
-// -----------------------------------------------------------------------------
-// searchInDialogue
-// -----------------------------------------------------------------------------
 
 func TestSearchInDialogue(t *testing.T) {
 	t.Run("空关键词：零命中且摘录为空", func(t *testing.T) {
@@ -382,10 +356,6 @@ func TestSearchInDialogue(t *testing.T) {
 	})
 }
 
-// -----------------------------------------------------------------------------
-// SelectContextTurns
-// -----------------------------------------------------------------------------
-
 func TestSelectContextTurns(t *testing.T) {
 	turns := []Turn{
 		{Role: RoleUser, Text: "alpha"},
@@ -454,10 +424,6 @@ func TestSelectContextTurns(t *testing.T) {
 	})
 }
 
-// -----------------------------------------------------------------------------
-// BuildChildIndex
-// -----------------------------------------------------------------------------
-
 func TestBuildChildIndex(t *testing.T) {
 	sessions := []Session{
 		{ID: "p", Platform: SourceOpencode},
@@ -520,10 +486,6 @@ func TestBuildChildIndexCycle(t *testing.T) {
 	assertIDs("A", []string{"D", "B"})
 }
 
-// -----------------------------------------------------------------------------
-// applyLimit / sliceTurns
-// -----------------------------------------------------------------------------
-
 func TestApplyLimitAndSliceTurns(t *testing.T) {
 	items := []int{1, 2, 3}
 	if got := applyLimit(items, 2); len(got) != 2 || got[1] != 2 {
@@ -552,10 +514,6 @@ func TestApplyLimitAndSliceTurns(t *testing.T) {
 		t.Fatalf("sliceTurns(2,1) = %v, want 空", got)
 	}
 }
-
-// -----------------------------------------------------------------------------
-// UTF-16 偏移量换算
-// -----------------------------------------------------------------------------
 
 func TestUTF16OffsetConversion(t *testing.T) {
 	cases := []struct {
@@ -599,10 +557,6 @@ func TestUTF16OffsetConversion(t *testing.T) {
 	}
 }
 
-// -----------------------------------------------------------------------------
-// jsTrim
-// -----------------------------------------------------------------------------
-
 func TestJSTrimCoverage(t *testing.T) {
 	// JS 的 WhiteSpace 含 U+FEFF（BOM），不含 U+0085；Go 的 unicode.IsSpace
 	// 恰好相反。会话文件里 BOM 真的会出现。
@@ -616,10 +570,6 @@ func TestJSTrimCoverage(t *testing.T) {
 		t.Fatalf("jsTrim 不应把 NEL 当作空白，得到 %q", got)
 	}
 }
-
-// -----------------------------------------------------------------------------
-// 路径编码
-// -----------------------------------------------------------------------------
 
 func TestClaudeProjectDirEscaping(t *testing.T) {
 	got := claudeProjectDirFromCwd("/tmp/mem-api-project")

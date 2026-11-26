@@ -138,10 +138,6 @@ func PruneOrphanManifestKeys(cwd string, hashes TemplateHashes, options PruneOpt
 	return result, nil
 }
 
-// =============================================================================
-// 迁移清单
-// =============================================================================
-
 // MigrationKind 是迁移类型。
 type MigrationKind string
 

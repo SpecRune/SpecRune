@@ -367,7 +367,7 @@ function binaryUsable(path) {
   }
 }
 
-// ---- 混合所有权配置：settings.json 键级合并/擦除 ----
+// 混合所有权配置：settings.json 键级合并/擦除
 
 function mergeOwnedConfig(targets, templates, opts, ctx) {
   const settingsAbs = settingsPath(targets);
@@ -444,7 +444,7 @@ function scrubOwnedConfig(targets, state, opts, ctx) {
   return { label: "settings", action: "updated", path: settingsAbs };
 }
 
-// ---- status / 输出：保持迁移前逐字一致 ----
+// status / 输出：保持迁移前逐字一致
 
 // 返回完整 payload 而不是增量：settings 在旧输出里位于 files 与 skills 之间，
 // 只有控制字段顺序才能保持 status --json 的字节级兼容。

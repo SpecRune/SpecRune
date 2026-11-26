@@ -144,8 +144,6 @@ function isBinaryRel(rel) {
   return rel === bundledRel();
 }
 
-// ---- profile 名 ----
-
 // DSH 拒绝的 Windows 系统保留名（大小写不敏感）。与 Go 侧 dshProfileName
 // 的保留表逐字一致：非法名 DSH 会拒绝启动，安装器回退默认名并告警。
 const RESERVED_PROFILES = new Set([
@@ -197,8 +195,6 @@ export function normalizeProfile(raw) {
   return { name: p, valid: true };
 }
 
-// ---- 目标路径 ----
-
 function resolveHome(opts) {
   if (opts.home !== undefined && opts.home !== "") return resolve(opts.home);
   const fromEnv = (process.env.DSH_HOME || "").trim();
@@ -246,8 +242,6 @@ function resolveTargets(opts, ctx) {
   };
 }
 
-// ---- CLI 告警 ----
-
 // missingBinaryWarning 在没产出 bin/ 时给出可行动的告警。解析到的路径存在但
 // 读不到，与「压根没解析到」是两种故障：前者多半是 SPECRUNE_BIN 指错，必须把
 // 用户填的路径回显出来，否则他会去重装依赖。
@@ -258,8 +252,6 @@ function missingBinaryWarning(bundledBinary) {
   if (bundledBinary) return `解析到的 specrune CLI 读不到（${bundledBinary}）。${tail}`;
   return `未找到本机上的 specrune CLI。${tail}`;
 }
-
-// ---- 中立目录内容 ----
 
 // 中立目录的 package.json 是精简清单：DSH 的 readPluginMeta 只读
 // name/description 与同目录 locale 文案，bin/scripts 属于安装器包自身，
@@ -384,8 +376,6 @@ function loadState(path) {
   }
 }
 
-// ---- profile 组合包 ----
-
 // 组合包选择住在 profile 的 package.json：dsh.profile.bundles 是一个有序
 // 数组，DSH 按它依次应用各包自带的 cordis.patch.yml，再应用 profile 自己的
 // patch。所以安装器只维护数组里的一个包名，不写任何插件行。
@@ -471,7 +461,7 @@ function deselectBundle(targets, opts, ctx) {
   return { action: "removed", path };
 }
 
-// ---- profile 受管块（迁移用）----
+// profile 受管块（迁移用）
 
 // 5 条插件行已经搬进包内的 cordis.patch.yml（组合包层）。受管块只剩迁移职责：
 // 旧装配把同样的 5 条写进 profile patch，与组合包层并存会让同 id 被插两次
@@ -510,8 +500,6 @@ export function scrubManagedBlock(current) {
   const next = [...lines.slice(0, start), ...lines.slice(end + 1)].join("\n");
   return { content: next, action: next === current ? "unchanged" : "removed" };
 }
-
-// ---- pnpm link ----
 
 // findOnPath 显式解析可执行文件，不依赖 spawn 的 ENOENT：Windows 上的 pnpm
 // 可能是 .cmd shim，而「没装 pnpm」与「pnpm 自己失败」需要给出不同的修复
@@ -697,8 +685,6 @@ function unlinkProfile(targets, warnings, dryRun) {
   return "removed";
 }
 
-// ---- 混合所有权配置 / 附加编排 ----
-
 // profile 现在是两层混合所有权：
 //   cordis.patch.yml       全归用户（我们只摘旧受管块，不再写入任何条目）
 //   package.json           我们只维护 dsh.profile.bundles 里的一个包名
@@ -797,8 +783,6 @@ function installExtra(targets, opts, ctx) {
   }
   return { linkAction, skillLinks, exitCode };
 }
-
-// ---- 插件技能的发现链接 ----
 
 // 插件自带的 DSH 专属技能落在中立目录 skills/，但宿主只扫自己的发现根
 // （dsh-skill-filesystem 的 roots()：项目 .dsh/skills、项目 .agents/skills、
@@ -1040,7 +1024,7 @@ function binaryUsable(path) {
   }
 }
 
-// ---- 输出：保持迁移前逐字一致 ----
+// 输出：保持迁移前逐字一致
 
 function installPlanLines() {
   // DSH 的 dry-run 输出顺序由 installExtra 控制（pnpm 计划在前、二进制行在后）。
