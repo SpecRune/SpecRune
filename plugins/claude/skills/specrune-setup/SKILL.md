@@ -43,9 +43,10 @@ and stop unless the user explicitly asks to enable the project.
 
 A layer is a directory whose code obeys one rule set — the place where a
 newcomer who reads only the source would still write the wrong thing. Name it
-after the directory. The name is a directory name, not a role label: if
-the largest directory under that name holds a launcher and a bundle of host
-plugins, the label is a lie that every later session reads as architecture.
+after the directory. The name is a directory name, not a role label: when the
+largest directory called `service/` actually holds a launcher, a bundle of host
+plugins and the packaging scripts, the label is architecture that does not
+exist, and every later session reads it as if it did.
 
 Three shapes cover almost every repository:
 
@@ -60,12 +61,17 @@ repository actually splits that way; anything else needs its own names.
 
 **No layers is a real option.** Put the block files directly under
 `.specrune/spec/` — `spec/persistence.md`, `spec/cli-surface.md` — and give
-`spec/index.md` a file table listing them; an unlisted root file is reported as
-`index-orphan` just as it would be inside a layer. Prefer layers when you can,
-for one concrete reason: `specs --check` resolves backticked paths only inside
-layer directories. Root prose keeps its `req:` anchor checks, but a path it
-quotes descriptively — including one it deliberately cites as a counter-example
-— is exempt (`isRootProse`). A layer buys you that check.
+`spec/index.md` a table whose rows **link** each file (`| [persistence.md](./persistence.md) | writes | live |`).
+A linked-but-absent target and an unlinked root file are both reported
+(`index-ref` / `index-orphan`), same as inside a layer — but only when the rows
+are markdown links: a cell that merely names the file in backticks is not a
+listing, and with no table at all root files are not audited for reachability.
+
+Prefer layers when you can, for one more reason: `specs --check` resolves
+backticked paths only inside layer directories. Root prose keeps its `req:`
+anchor checks, but a path it quotes descriptively — including one it
+deliberately cites as a counter-example — is exempt (`isRootProse`). A layer
+buys you that check.
 
 **An empty layer is worse than no layer.** A directory whose `index.md` says
 nothing is read as "rules exist here" and then nothing is found to obey. If the
