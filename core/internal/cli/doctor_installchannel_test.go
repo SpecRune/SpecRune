@@ -8,7 +8,7 @@ import (
 	"specrune/internal/specrune"
 )
 
-// doctor_installchannel_test.go 锁死 doctor 的安装渠道输出（req:backend/npm-distribution#launcher-contract）：
+// doctor_installchannel_test.go 锁死 doctor 的安装渠道输出（req:npm/npm-distribution#launcher-contract）：
 // 人读与 --json 两条路径都要带 npm / standalone，且取值随 launcher 信号变化。
 // 只测一条路径时，另一条写死也照样绿。
 

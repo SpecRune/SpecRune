@@ -2,8 +2,8 @@
 
 > 范围：Devin CLI / OpenCode v2 / ZCode（智谱）三个 SQLite 宿主的详表——路径解析、schema、
 > 过滤与特例。
-> 跨宿主总览、三条不对称性、加宿主流程见 req:backend/memory-guidelines#adapter-matrix；
-> 读取器的打开方式（三条策略、DSN 转义、指纹与三轮流程）与写禁令见 req:backend/sqlite-reader#signatures。
+> 跨宿主总览、三条不对称性、加宿主流程见 req:core/memory-guidelines#adapter-matrix；
+> 读取器的打开方式（三条策略、DSN 转义、指纹与三轮流程）与写禁令见 req:core/sqlite-reader#signatures。
 
 ---
 
@@ -11,12 +11,12 @@
 
 | 何时读本文件 | 典型动作 |
 |---|---|
-| 新增或修改 Devin / OpenCode / ZCode 适配器 | 对照下表「路径 / 关键 schema / 过滤与特例」三列；读取器侧（打开、快照、写禁令）见 req:backend/sqlite-reader#signatures |
-| 排查「宿主装了但 `mem list` 列不出」 | 先对照下表路径列，再查 req:backend/memory-guidelines#validation-error-matrix |
+| 新增或修改 Devin / OpenCode / ZCode 适配器 | 对照下表「路径 / 关键 schema / 过滤与特例」三列；读取器侧（打开、快照、写禁令）见 req:core/sqlite-reader#signatures |
+| 排查「宿主装了但 `mem list` 列不出」 | 先对照下表路径列，再查 req:core/memory-guidelines#validation-error-matrix |
 | 排查「`mem` 报 schema 不匹配」 | 对照下表「关键 schema」列的必需列 |
 | 排查 Devin 的 `missingTip` 告警 | tip 缺失不猜（不退 `max(node_id)`），见下表 Devin 行 |
 | 排查 OpenCode「列表为空」 | `dbPath` 空或不存在返回 nil 不告警，是正常路径（见下表 OpenCode 行） |
-| 新增一个走 SQLite 的新宿主 | 加宿主四件套见 req:backend/memory-guidelines#adding-a-host；读取器直接复用 req:backend/sqlite-reader |
+| 新增一个走 SQLite 的新宿主 | 加宿主四件套见 req:core/memory-guidelines#adding-a-host；读取器直接复用 req:core/sqlite-reader |
 
 ---
 

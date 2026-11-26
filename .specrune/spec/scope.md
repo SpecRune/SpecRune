@@ -23,7 +23,7 @@
 | 复刻路线 | Clean-room 重写 | 需闭源；不承接上游代码与演化约束 |
 | 目标场景 | **以辅助其他项目开发为主；本仓库只是 dog food**（req:scope#external-project-first） | SpecRune 的价值发生在别的项目的日常开发里；本仓的安装副本与历史状态只能复现问题，不能当需求来源。仍不追求商业级对外交付质量，但「可容忍粗糙」不适用于外部项目上的真实故障 |
 | 宿主平台 | CLI 核心平台无关（会话识别、agent 定义、命令模板对齐多宿主），Pi 经扩展、OpenCode v2 经插件 + `hook-serve` 子进程桥做深度集成（每次调用现开进程，req:architecture#bridge-no-cache） | 原定「单平台做透」；实现为直接接管存量旧项目（import 迁移），把上游的多宿主识别能力一并带了进来，v0.1.1 转正为正式范围（req:scope#what-is-in-scope）；2026-09-27 起两个宿主共用同一座 stdio 桥（req:architecture#injection-bridge-percall） |
-| 产品形态 | **CLI（v0.4.0，2026-10-01）** | 零网络服务面；社区 fork（github.com/52mzd/SpecRune）的独立客户端改 Rust 直读 `.specrune/` 文件，磁盘格式契约以 `.specrune/spec/backend/disk-format.md` 为锚点 |
+| 产品形态 | **CLI（v0.4.0，2026-10-01）** | 零网络服务面；社区 fork（github.com/52mzd/SpecRune）的独立客户端改 Rust 直读 `.specrune/` 文件，磁盘格式契约以 `.specrune/spec/core/disk-format.md` 为锚点 |
 | 数据目录 | 兼容 `.specrune` 目录格式 | 可直接吃现有项目与社区模板 |
 | 核心语言 | **Go 1.27.3** | 作者最熟，以交付速度优先；关键依赖（YAML 子集、终端样式）成熟可用；交叉编译 47 个 target 出静态单二进制。详见 req:engineering#go-engineering-constraints |
 | 并发模型 | goroutine + `net.Conn` deadline | 全阻塞式 I/O 是 Go 的默认范式，不需要额外抽象层；超时用内核层 deadline 实现，不存在 Zig `io.async` 那种静默降级陷阱 |
@@ -56,7 +56,7 @@
    干净项目或旧项目上出现。
 4. **模板与技能正文按「任意项目」写。** 不写死本仓的路径、包名、任务历史与阶段编号；
    两个既有实例：`guides/skill-docs-package.md` 的 K8（项目状态路由不复制进技能）、
-   req:backend/disk-format#spec-template-guards（模板断言不得写死本仓字面量）。
+   req:core/disk-format#spec-template-guards（模板断言不得写死本仓字面量）。
 
 **反例 / 正例**
 

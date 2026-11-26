@@ -17,7 +17,7 @@
 | 改退出码 | 改 `Run` 的判定链 |
 | 碰参数解析 | 改 `parseArgs` 或某命令的 `boolFlags` 列表 |
 | 排查「agent 拿到退出码 X 却以为成功」 | 查 `Run` 退出码全表 |
-| 加 `--json` | 先读 req:backend/cli-command-surface#json-bypass-discipline 的「纪律不是机制」 |
+| 加 `--json` | 先读 req:core/cli-command-surface#json-bypass-discipline 的「纪律不是机制」 |
 
 ---
 
@@ -167,7 +167,7 @@
 `workflow` / `platforms` 两条 stdlib `flag` 命令经 `repoRootFrom` 复用同一条链——
 直接写 `a.Cwd` 会让从子目录运行或传 `--repo` 时定位到错误项目。
 
-> **用法校验必须在 `requireRepo` 之前**（req:backend/error-handling#error-layering）：
+> **用法校验必须在 `requireRepo` 之前**（req:core/error-handling#error-layering）：
 > 顺序反了，用户在仓库外敲错命令拿到的是环境错误，agent 会先 `cd` 再重试一轮。
 > 正确范例：`taskSetField`（`core/internal/cli/task.go` 的 `App.taskRename`）、`taskSetStatus`（`core/internal/cli/task.go`）。
 
@@ -189,7 +189,7 @@
 
 `upgrade` 另有一道**安装渠道守卫**：启动器注入 `SPECRUNE_LAUNCHER=npm`，或可执行路径落在
 `node_modules` 下时，在任何网络请求之前退出 1（`--check` 同样拒绝），提示改用
-`npm i -g specrune@latest`（req:backend/npm-distribution#install-awareness）。
+`npm i -g specrune@latest`（req:npm/npm-distribution#install-awareness）。
 
 三处都用 `flag.ContinueOnError`，**`Parse` 的错误被原样 return**——不是 `usagef`，
 所以落 `Run` 第 8 条 → **退出码 1 而非 2**。这是与 `parseArgs` 路径的语义差异，已登记
@@ -242,7 +242,7 @@
 | # | 纪律 | 锚点 |
 |---|---|---|
 | 1 | **隔离必须在 `Start()` 之前设置**——`SysProcAttr` 只在 `Start` 时被读取，之后再设等于从未生效 | `core/internal/specrune/hooks.go` `prepareHookCmd` |
-| 2 | **绝不向自身进程组发信号**：比对 `Getpgid(0)`，相等**或读不到**一律退回 `cmd.Process.Kill()`——证明不了子进程在别的组里就不发（同 req:backend/storage-guidelines#ablation-lock 的「不确定就往挡住的方向倒」） | `core/internal/specrune/hookproc_unix.go` `killHookTree` |
+| 2 | **绝不向自身进程组发信号**：比对 `Getpgid(0)`，相等**或读不到**一律退回 `cmd.Process.Kill()`——证明不了子进程在别的组里就不发（同 req:core/storage-guidelines#ablation-lock 的「不确定就往挡住的方向倒」） | `core/internal/specrune/hookproc_unix.go` `killHookTree` |
 | 3 | **超时必须有界**：`CommandContext` 到期只杀直接子进程，孙进程握管道时 `Wait` 挂死。设 `cmd.WaitDelay`，并把 `ErrWaitDelay` 归一成超时形态（`code=-1`、保留输出、`err=nil`），否则掉进非 `ExitError` 分支**丢弃已捕获输出** | `core/internal/specrune/git.go` `gitWaitDelay` |
 
 **输出缓冲须并发安全**：`cmd.Stdout/Stderr` 非 `*os.File` 时 `os/exec` 起复制协程，
@@ -267,7 +267,7 @@
 | `TestHelpTokensRemainArguments` | `task` / `session` / `snapshot` 中 `--` 后的帮助词和选项值保留数据含义，正常调用继续成功 |
 | `TestHelpTokensHaveNoSideEffects` | help 令牌不得写盘：比对目录树**内容指纹**（不是 mtime） |
 | `TestFlagHelpParity` | AST 扫 `boolFlags` 注册 ∪ flag/boolFlag/multi/raw 读取字面量，与同文件域内 Help 字符串里的 `--x` 对账。静默生效（代码有/帮助无）域内报；死声明（帮助有/代码无）判全局存在性。别名归一后比对，动态注册与跨域示例逐条登记 |
-| `TestJSONCheckpointTableMatchesSource` | 见 req:backend/cli-command-surface#json-bypass-discipline |
+| `TestJSONCheckpointTableMatchesSource` | 见 req:core/cli-command-surface#json-bypass-discipline |
 | `TestJSONFlagDeclarationsHaveReaders` | 声明点护栏；路由器进具名豁免（现仅 `cmdMem`） |
 | `TestMain` / `TestSuiteStartsWithoutRepoEnv` | `os.Unsetenv("SPECRUNE_REPO")` 赶在所有测试之前 |
 
@@ -349,7 +349,7 @@ if flags.boolFlag("json") {
 | `boolFlags` 漏声明的后果 | 未声明的 `--x` 会吃掉下一个 token（**已知行为**，测试要锁住它） |
 | `raw` vs `flag` | `--note=""` 与未传 `--note` 的行为差异 |
 | 退出码与形态无关 | 凡有 `--json` 的命令，两侧退出码必须相同 |
-| `--json` 输出零 ANSI | 38 处 token 逐条真跑命令，断言实际字节里没有 `\x1b` 且 stdout 恰好一个 JSON 值。**前提是强推 styled 档**，否则断言恒真（见 [testing-guidelines.md](./testing-guidelines.md)） |
+| `--json` 输出零 ANSI | 38 处 token 逐条真跑命令，断言实际字节里没有 `\x1b` 且 stdout 恰好一个 JSON 值。**前提是强推 styled 档**，否则断言恒真（见 [testing-guidelines.md](../guides/testing-guidelines.md)） |
 
 ---
 
@@ -387,7 +387,7 @@ if err != nil { return err }
 
 ## 契约：主题优先 `--package` 的两本账对称
 
-> 本节已拆到 req:backend/package-symmetry#package-symmetry——触达注入预算上限后的**纯搬运**，判据与语义一字未改。
+> 本节已拆到 req:core/package-symmetry#package-symmetry——触达注入预算上限后的**纯搬运**，判据与语义一字未改。
 
 ---
 

@@ -149,7 +149,7 @@ PR #17 重构**自己留下的**五项覆盖面缺口，逐项裁决（做 / 不
 | 1 | Go 注释只扫整行 `//` | **已退役** | Go 注释扫描整体移出产品 `specs --check`（通用工具不假设下游是 Go 项目）；本仓库由测试守护，见 req:consistency#check-scope-classes 扫描面 |
 | 2 | `requirements/` 层豁免 `path-ref` | **不做（保持豁免）** | 实测打开后报约 150 条、真错误 0 条；见 req:consistency#check-scope-classes 的裁决段 |
 | 3 | 子节内编号无独立锚点 | **不做** | 编号列表项不提升为标题，精度只到节（req:consistency#check-scope-classes） |
-| 4 | Go 侧「文档限定」的裸 `§N` | **本仓库书写约定** | 注释里明确命名 backend 规范的裸 `§N` 收敛为 `req:backend/<file>#<slug>`；仅由本仓库测试守护，不进产品 `specs --check` 扫描面；spec 正文一侧与任务工件 / research 引用不动 |
+| 4 | Go 侧「文档限定」的裸 `§N` | **本仓库书写约定** | 注释里明确命名某份规范的裸 `§N` 收敛为 `req:<layer>/<file>#<slug>`；仅由本仓库测试守护，不进产品 `specs --check` 扫描面；spec 正文一侧与任务工件 / research 引用不动 |
 
 ### 非目标 {#check-non-goals}
 

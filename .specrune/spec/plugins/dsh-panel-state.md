@@ -15,11 +15,11 @@
 
 ## 任务列表的时间语义 {#task-list-time}
 
-项目卡「工作流」段的任务行只显示与排序 `task.json` 的业务日期：活跃任务用 `createdAt`，归档任务用 `completedAt`（缺失或非法时回退 `createdAt`）；归档组头仍按 `archive/<YYYY-MM>/` 的归档月份分组（req:backend/disk-format#archive-writes）。
+项目卡「工作流」段的任务行只显示与排序 `task.json` 的业务日期：活跃任务用 `createdAt`，归档任务用 `completedAt`（缺失或非法时回退 `createdAt`）；归档组头仍按 `archive/<YYYY-MM>/` 的归档月份分组（req:core/disk-format#archive-writes）。
 
 - **不得用任务目录的 birthtime / mtime 代替任务时间**：复制、迁移、`git checkout`、批量归档都会重置这两个时间；它们只能说明「文件何时落到这台机器」，不能证明任务何时创建或完成（11-25 实测：44% 归档行的 mtime 月份与归档组头不一致，大量任务同秒聚簇）。
 - **显示与排序必须同源**：活跃行显示 `创建 YYYY-MM-DD`，归档行显示 `创建 YYYY-MM-DD · 完成 YYYY-MM-DD`；行上显示的日期就是排序键。
-- **日期精度由 `disk-format` 的 `createdAt` / `completedAt` 决定（只有 `YYYY-MM-DD`，req:backend/disk-format#task-json-keys）**：面板若需要精确到时分秒，必须先改 `task.json` 的写入契约，不能从文件系统时间反推。
+- **日期精度由 `disk-format` 的 `createdAt` / `completedAt` 决定（只有 `YYYY-MM-DD`，req:core/disk-format#task-json-keys）**：面板若需要精确到时分秒，必须先改 `task.json` 的写入契约，不能从文件系统时间反推。
 - `GET /specrune/tasks` 的 `born` / `at` 是历史文件系统字段，仅为兼容保留；任务列表不得消费，新代码也不得用目录时间补任务时间。
 - 同日期按任务目录名升序稳定排序，不随「从晚到早 / 从早到晚」翻转；组内无时间任务恒排最后。
 
@@ -31,7 +31,7 @@
 - **任务根 `research-<slug>.md`**：历史旧命名，仅为存量兼容读取展示，不是新产物形态；新任务一律写 `research/<slug>.md`，`doctor` 对活跃任务给 warning 提示迁移。
 - **任务 research/ 目录第一层 `.md`**：唯一标准落点（平铺、不建子目录），扩展名大小写不敏感。
 
-清单项形状固定 `{name, at, bytes, truncated, content}`，按 mtime 从晚到早排序；同名文件去重时 research/ 内版本优先，单文件仍按 1 MiB 字节生切。research/ 子目录、非 `.md` 条目，以及旧版 workspace 目录、`docs/` 等任务目录外文件一律不读。落点契约见 req:backend/disk-format#research-file-visibility。
+清单项形状固定 `{name, at, bytes, truncated, content}`，按 mtime 从晚到早排序；同名文件去重时 research/ 内版本优先，单文件仍按 1 MiB 字节生切。research/ 子目录、非 `.md` 条目，以及旧版 workspace 目录、`docs/` 等任务目录外文件一律不读。落点契约见 req:core/disk-format#research-file-visibility。
 
 ## 任务详情的记录读取面 {#task-record-read}
 
@@ -121,7 +121,7 @@ scrollTop）、`scrollIntoView` 三者事件同貌。因此：
   根；新增多个或零个可判定时返回 500 错误让用户手动选，绝不静默 init 到错目录。
   create 路由直接返回 `{ok:true, dir}`，与 clone 同形状。
 
-测试形态沿用 req:backend/dsh-panel-state#real-assembly-tests「真装配优先」：`plugins/dsh/test/wizard-chain.test.mjs` 从
+测试形态沿用 req:plugins/dsh-panel-state#real-assembly-tests「真装配优先」：`plugins/dsh/test/wizard-chain.test.mjs` 从
 `client.js` 的 `#region wizard-chain-pure` 区间提取真实纯函数求值（client.js 是
 浏览器 bundle，无法 ESM import），并配源码守卫防「数组误传 / nextDir 死契约」回退。
 

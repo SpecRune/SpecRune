@@ -17,7 +17,7 @@
 | CLI 错误 | `App.Stderr` | 同上 |
 | 含样式 token 的行 | `App.Stdout` / `App.Stderr` 绑定的 `ui.Env` | `core/internal/cli/cli.go` / `:37` 惰性构建 |
 | 注入链关键节点 | 宿主 stderr（TS 侧） | `SPECRUNE_PLUGIN_DEBUG=1` |
-| **注入桥自身** | **不写 stderr** | 业务错误**带内**返回进 `hookResponse.Error`（req:backend/ipc-protocol#stream-ownership） |
+| **注入桥自身** | **不写 stderr** | 业务错误**带内**返回进 `hookResponse.Error`（req:core/ipc-protocol#stream-ownership） |
 
 **加日志前先答一句：写给谁看。** 本仓绝大多数「排障」需求由两个口覆盖——用户看 CLI stderr，开发者
 看 `SPECRUNE_PLUGIN_DEBUG`。真的出现第三个受众（长期运行、无人盯终端）时再引入日志文件，并在本节
@@ -37,7 +37,7 @@
 - `plugins/opencode/src/plugin.ts` 的顶层 `DEBUG` 常量 — 同一开关，`debug()` 同文件。两个宿主各持一份。
 
 Go 侧**刻意不打日志**：桥是每轮对话都被拉起的短命进程，写日志文件既没有进程级的稳定路径（写路径
-只有仓库内两个命名空间，见 req:backend/directory-structure#runtime-paths），也会在用户没开开关时
+只有仓库内两个命名空间，见 req:core/directory-structure#runtime-paths），也会在用户没开开关时
 静默堆积。
 
 ---
@@ -47,7 +47,7 @@ Go 侧**刻意不打日志**：桥是每轮对话都被拉起的短命进程，�
 记在 **TS 侧 stderr**，绝大多数由 `debug()` 包一层，开关关闭时零输出：
 
 - **降级事件**：注入回退到微缓存、跳过注入、熔断进入冷却——这些是「功能还在跑但少了东西」的静默
-  失败，不记就无法归因（req:backend/error-handling#degradation-contract）。
+  失败，不记就无法归因（req:core/error-handling#degradation-contract）。
 - **子进程生命周期**：spawn 成功 / 异常退出 / 熔断进入冷却。**没有日志文件兜底**，这些事件只能靠
   `SPECRUNE_PLUGIN_DEBUG` 打到 stderr。
 
@@ -59,7 +59,7 @@ Go 侧**刻意不打日志**：桥是每轮对话都被拉起的短命进程，�
 
 **告警文案必须同时覆盖「启动失败」与「超时未回」两类故障**：只写「无法启动」时，超时熔断会打出一条
 与真实故障相反的日志，而排障第一步就是读它。契约细节见
-req:backend/ipc-protocol#breaker-contracts。
+req:core/ipc-protocol#breaker-contracts。
 
 ---
 
@@ -75,8 +75,8 @@ req:backend/ipc-protocol#breaker-contracts。
 
 - 结果走 `App.Stdout`，错误走 `App.Stderr`；成功路径安静（Unix 惯例）。
 - **`--json` 是硬边界**：`--json` 路径不调用 `ui`，机器输出里混进 ANSI 或人话都是契约破坏
-  （req:backend/cli-command-surface#json-bypass-discipline）。
-- 错误消息规范见 req:backend/error-handling#user-facing-messages。
+  （req:core/cli-command-surface#json-bypass-discipline）。
+- 错误消息规范见 req:core/error-handling#user-facing-messages。
 
 ---
 

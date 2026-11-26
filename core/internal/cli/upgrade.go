@@ -115,7 +115,7 @@ func (deps upgradeDeps) installChannel() string {
 func (a *App) runUpgrade(checkOnly bool, deps upgradeDeps) error {
 	// npm 安装的二进制归 npm 管理：rename 替换会破坏下一次 npm 操作，
 	// 且启动器版本与平台包会失配。守卫必须在任何网络请求之前——`--check`
-	// 也拒绝，避免 npm 用户看到「可升级」却装不上（req:backend/npm-distribution#launcher-contract）。
+	// 也拒绝，避免 npm 用户看到「可升级」却装不上（req:npm/npm-distribution#launcher-contract）。
 	if deps.installChannel() == specrune.InstallChannelNPM {
 		return fmt.Errorf("specrune 由 npm 安装，不能自更新。请运行: npm i -g specrune@latest")
 	}

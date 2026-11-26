@@ -2,7 +2,7 @@
 
 > 覆盖 `App` 签名、根命令分发表、子命令组清单、`--help` 覆盖面、别名纪律。
 > 不覆盖：`parseArgs` 契约、退出码映射、仓库定位链、进程与网络（见
-> [cli-command-surface.md](../backend/cli-command-surface.md)）；命令行为（见
+> [cli-command-surface.md](../core/cli-command-surface.md)）；命令行为（见
 > `.specrune/spec/` 根目录下的散文文件）。
 
 ---
@@ -71,7 +71,7 @@
    **磁盘指纹**而非退出码：`update --help --dry-run` 的退出码同样是 0，只断言
    退出码的用例会全绿通过。
 2. **短路早于 `repoRoot`。** help 的用户要的是用法，不是「当前目录不是一个
-   SpecRune 项目」。这与 req:backend/error-handling#error-layering 的
+   SpecRune 项目」。这与 req:core/error-handling#error-layering 的
    「用法校验在 `requireRepo` 之前」同源。
 3. **短路早于必填参数校验。** `session record` 的 `--title` 与
    `task list-archive` 的月份都是「先校验再干活」的门槛。**因此
@@ -120,7 +120,7 @@
 CLI 路径对未知值返 `UsageError`（退出码 2）并列出全部合法值，校验点落在
 `requireRepo` **之前**（`core/internal/cli/context.go` 的 `App.cmdContext`）。渲染层仍保留 default 兜底，供
 hook-serve 桥使用——它直调 `localSessionContext`、不经 CLI 校验（分工见
-req:backend/injection-chain#modes-and-blocks）。
+req:core/injection-chain-impl#modes-and-blocks）。
 
 `context compile` 恒输出**单行** JSON（`core/internal/cli/context.go` 的 `App.cmdContextCompile` 用 `json.Marshal`）——
 扩展按「读一行解析一行」消费。
@@ -135,4 +135,4 @@ req:backend/injection-chain#modes-and-blocks）。
 `parseArgs(args, "json", "full")`（`core/internal/cli/misc.go` 的 `App.cmdSnapshot`）对**全部** snapshot 子命令声明
 了 `--full`，但**只有 `show` 分支消费**（`core/internal/cli/misc.go` 的 `App.cmdSnapshot`）。`list --full` /
 `diff --full` 静默无效。记录在
-req:backend/cli-command-surface#open-questions，不在此裁决。
+req:core/cli-command-surface#open-questions，不在此裁决。

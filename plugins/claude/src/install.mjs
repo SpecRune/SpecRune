@@ -58,7 +58,7 @@ const PKG_ROOT = resolve(HERE, "..");
 const PKG = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8"));
 
 // protocol 是后端钩子帧协议的版本，不是产品版本。插件只检查它，产品命令可以
-// 自由演进而不打断已装插件（.specrune/spec/backend/agent-plugin-contract.md）。
+// 自由演进而不打断已装插件（.specrune/spec/guides/agent-plugin-contract.md）。
 export const PROTOCOL = 1;
 
 // 插件声明编写时依赖的 installer-core API 版本。必须写字面量：从核心导入

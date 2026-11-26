@@ -1,8 +1,8 @@
 # 目录结构与模块边界
 
 > 覆盖 `core/` 的物理布局、各 internal 包的职责边界、平台分支文件与运行时落盘位置。
-> 不覆盖：存储格式与磁盘契约（req:backend/storage-guidelines#atomic-write、req:backend/disk-format#directory-layout）、
-> 样式与交互契约（req:backend/ui-guidelines#scope-and-boundaries）。
+> 不覆盖：存储格式与磁盘契约（req:core/storage-guidelines#atomic-write、req:core/disk-format#directory-layout）、
+> 样式与交互契约（req:core/ui-guidelines#scope-and-boundaries）。
 
 ---
 
@@ -78,7 +78,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 |---|---|---|
 | 现有内容 | 会话指针、shell 票据 | 快照文件与索引（路径由 `snapshot.go` 的 `snapshotsDir` / `snapshotIndexPath` 拼出） |
 | 清空后 | 会话指针 → 重跑 `task start` 恢复；票据 → 下个钩子重写 | 丢「子代理实际收到了什么」的唯一记录，**无法重建** |
-| 外部消费者 | 无 | fork Rust 直读 + `snapshot diff`（req:backend/disk-format#snapshot） |
+| 外部消费者 | 无 | fork Rust 直读 + `snapshot diff`（req:core/disk-format#snapshot） |
 | 重建方式 | 随用随建 | `EnsureSpecruneDirs` 保证整目录可删可重建 |
 
 快照之所以属于后者：**它是证据而非状态**（req:injection-chain#injection-snapshot）。把它放进一个

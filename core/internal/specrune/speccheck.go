@@ -17,12 +17,12 @@ import (
 // `spec/` 是单层规格树：根目录下的 `.md` 是行为权威（散文），`<layer>/` 子目录是实现约定
 // （req:consistency#check-scope-classes）。锚点以 {#slug} 标记在契约块标题上，引用写作
 // req:<file>#<slug>；带层前缀的历史写法 req:<layer>/<file>#<slug>（如
-// req:backend/<file>#<slug>）在层目录里找不到文件时回退到根目录找同名文件。
+// req:core/disk-format#spec-frontmatter）在层目录里找不到文件时回退到根目录找同名文件。
 // Go 注释里的 req: 标记不属于产品扫描面——下游不假设使用 Go，也不假设注释里
 // 写 req:。本仓库自己的 Go 注释校验由 speccheck 的测试单独守护。
 const (
 	// RequirementsDirRel 是行为权威（散文）的仓库相对路径。单层化后散文文件住在 spec/ 根，
-	// 但 spec/ 同时装着 backend/、guides/ 子目录，故权威落点仍是 spec/ 本身。
+	// 但 spec/ 同时装着 core/、npm/、plugins/、guides/ 等子目录，故权威落点仍是 spec/ 本身。
 	RequirementsDirRel = ".specrune/spec"
 	// DirRequirements 是无层前缀 token 的默认层。单层化后散文就在 spec/ 根，
 	// 故默认层为空（直接命中 spec/<stem>.md），不再落到任何子目录名上。

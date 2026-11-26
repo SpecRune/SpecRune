@@ -37,7 +37,7 @@ const PyBlankChars = "\t\n\v\f\r\x1c\x1d\x1e\x1f \u0085\u00a0\u1680" +
 // depends_on / decompose_reason 由「复杂任务拆分机制」新增（req:task-decomposition#task-decomposition-keys）：
 // 前者是兄弟任务依赖（元素为完整目录名，与 parent/children 同一约定），后者是「不拆的理由」。
 // 两者都只在有值时写入，老仓库缺键读成空值——白名单登记是为了让它们按固定位置落盘，
-// 而不是被当成未知字段排到末尾（req:backend/disk-format#task-json-keys）。
+// 而不是被当成未知字段排到末尾（req:core/disk-format#task-json-keys）。
 var taskFieldOrder = []string{
 	"id", "name", "title", "description", "status", "dev_type", "scope",
 	"package", "priority", "creator", "assignee", "createdAt", "completedAt",

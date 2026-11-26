@@ -45,7 +45,7 @@ func (a *App) cmdInit(args []string) error {
 
 	// npx 把包解到临时的 _npx 目录，退出即清。此时 init 写下的宿主钩子会指向
 	// 一个很快消失的 specrune；全局安装是唯一能让钩子长期可用的形态
-	// （req:backend/npm-distribution#launcher-contract）。
+	// （req:npm/npm-distribution#launcher-contract）。
 	if specrune.InstallChannel() == specrune.InstallChannelNPM && specrune.IsNpxTempPath(specrune.ExecutablePath()) {
 		return fmt.Errorf("npx 安装是临时的：退出后宿主钩子找不到 specrune。请先 npm i -g specrune，再重跑 init。")
 	}
@@ -75,7 +75,7 @@ func (a *App) cmdInit(args []string) error {
 	// 两种「写了但没给值」的形态都要接住，判据照 mem.go parseCountFlag：
 	//   - 裸 `--dir`（后面是别的选项或已到末尾）→ 落在 bools，flags 里没有；
 	//   - `--dir=` / `--dir ""` → 落在 flags，值是空串。
-	// 用法错误必须以退出码 2 报出（req:backend/error-handling#error-layering）。
+	// 用法错误必须以退出码 2 报出（req:core/error-handling#error-layering）。
 	if v, ok := flags.raw("dir"); ok {
 		if strings.TrimSpace(v) == "" {
 			return usagef("--dir 需要一个目录路径（没给值）")

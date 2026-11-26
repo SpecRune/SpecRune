@@ -2,7 +2,7 @@
 
 > 覆盖 workflow.md 的两个模板变体、`{task}` / `<task>` 两种形态相近但语义相反的占位符，以及
 > `ValidateWorkflow` 的结构自检与必做步可达性。
-> 三个 mode 与区块顺序、候选裁剪、快照 stable 判定见 req:backend/injection-chain#modes-and-blocks。
+> 三个 mode 与区块顺序、候选裁剪、快照 stable 判定见 req:core/injection-chain-impl#modes-and-blocks。
 
 ---
 
@@ -16,7 +16,7 @@
 | 字符串字面量 | 需要拼接转义 | 全文件 `~~~`，不含反引号字符，是干净的 Go 原始字符串 |
 
 三处副本的权威块数、计数命令与 `has-count` 断言见
-req:backend/workflow-templates#workflow-block-counts。
+req:core/workflow-templates#workflow-block-counts。
 
 ### 三处副本的块数与计数纪律 {#workflow-block-counts}
 
@@ -48,7 +48,7 @@ cd core && rg -n '^\[workflow-state:[a-z_-]+' internal/specrune/scaffold.go \
 
 三个文件的命中数按上表顺序（scaffold.go / 安装副本 / tdd 模板）依次为 **10 / 10 / 8**。
 
-**为什么单列成契约**：这份表被 `ValidateWorkflow`、`.specrune/spec/backend/disk-format.md` 的
+**为什么单列成契约**：这份表被 `ValidateWorkflow`、`.specrune/spec/core/disk-format.md` 的
 占位符契约与 req:consistency#breadcrumb-routing 的块级断言同时引用。三处数字不一致时，读取方
 无从判断哪个是真值——这正是本节存在的理由。
 
@@ -83,7 +83,7 @@ has-count .specrune/workflow.md [workflow-state:no_task] 1
 
 **`<task>` 不填的理由**：填了就是改写**交付给模型的命令原文**，与「输出格式逐字一致」冲突；
 模型能从首行 `Task: <id> (<status>)` 推出该代入什么。真实计数与块归属见
-req:backend/disk-format#workflow-placeholders。
+req:core/disk-format#workflow-placeholders。
 
 > **计数纪律**：`grep -c '\-task'` 之类的计数会把两者算在一起。**数 `{task}` 必须带花括号**，
 > 数 `<task>` 必须带尖括号——两者命中行不重合，但 `task` 单词计数重合。

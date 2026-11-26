@@ -96,7 +96,7 @@ prd 不涉及填规范，不加此指令。`specrune-setup` 技能里的层选�
 `workflow.md` 的 `[workflow-state:*]` 块正文里含字面量 `Active task: {task}`，而**渲染侧没有
 `{task}` 替换逻辑**，于是逐轮面包屑交给模型的是一个没被填上的模板槽位——两个宿主都受影响
 （同一 `workflow.state`）。块数这类计数不写在这里：现行数字与计数命令见
-req:backend/workflow-templates#workflow-block-counts（**数块用行首锚点**，否则数进「含前缀的行」）。
+req:core/workflow-templates#workflow-block-counts（**数块用行首锚点**，否则数进「含前缀的行」）。
 
 不在本任务修的理由：它改的是两宿主共用的面包屑渲染与模板，混进「OpenCode 注入接线」的 diff 会让边界失焦；修法直接，应单独走一次任务。
 

@@ -38,7 +38,7 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 | `SPECRUNE_CONTEXT_ID` | `internal/specrune/paths.go` 常量，`internal/cli/session.go` 读取 | propagate | 显式会话覆盖；扩展逐命令注入（req:cli-contract#env-extension-side-notes），Claude 事件桥经 CLAUDE_ENV_FILE 导出；优先于原生变量（req:codex-host#codex-session-injection），子代理继承后供 parentSession 检测 |
 | `SPECRUNE_PLATFORM` | `internal/specrune/platform.go` | propagate | 平台检测覆盖（优先于 `*_PROJECT_DIR` 探测）；会话身份一致性依赖它跨进程透传 |
 | `SPECRUNE_AUTO_UPDATE` | `internal/cli/autoupdate.go`、`plugins/opencode/src/plugin.ts`、`plugins/pi/src/extension.ts` | propagate | `=0` 关闭项目安装自动跟随升级；Go 触发点与宿主提示都读。升级子进程由触发点固定写入 `0`，安装器再调 CLI 时不会递归（req:upgrade-contract#auto-update-contract） |
-| `SPECRUNE_LAUNCHER` | `internal/specrune/installchannel.go` | propagate | npm 启动器注入的安装渠道信号（`npm/cli/lib/launcher.js`，req:backend/npm-distribution#launcher-contract）：`upgrade` / `init` / `doctor` 据此识别 npm 安装；显式信号优先，`/node_modules/` 路径兜底 |
+| `SPECRUNE_LAUNCHER` | `internal/specrune/installchannel.go` | propagate | npm 启动器注入的安装渠道信号（`npm/cli/lib/launcher.js`，req:npm/npm-distribution#launcher-contract）：`upgrade` / `init` / `doctor` 据此识别 npm 安装；显式信号优先，`/node_modules/` 路径兜底 |
 | `SPECRUNE_BIN` | `plugins/pi/src/extension.ts`、`plugins/opencode/src/plugin.ts` | ts-side | 两个平台的扩展/插件定位 CLI 二进制（开发期覆盖）；两个宿主都用它拉起 `hook-serve` 子进程（每次调用现开进程，req:architecture#injection-bridge-process-shape / req:architecture#bridge-no-cache）——唯一的二进制定位入口 |
 | `SPECRUNE_PLUGIN_DEBUG` | `plugins/opencode/src/plugin.ts` | ts-side | `=1` 时把桥的启动/注入关键节点打到宿主 stderr——插件唯一的观测口 |
 

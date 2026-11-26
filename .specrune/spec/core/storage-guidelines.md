@@ -7,7 +7,7 @@
 
 - **能读（只读不改）**：`.specrune/spec|tasks|workspace/`、`config.yaml`、`workflow.md`、
   `implement.jsonl` / `check.jsonl`、各宿主本地会话记录。读路径的 JS 语义判断必须 import
-  `internal/jscompat`（req:backend/jscompat-primitives#full-vs-simple-mapping）。
+  `internal/jscompat`（req:core/jscompat-primitives#full-vs-simple-mapping）。
 - **自写有两个命名空间，都在仓库内**：`.specrune/.state/`（快照、装配清单等可重建派生物）与
   `.specrune/.runtime/`（会话级活跃任务指针）。两者都在 `paths.go` 收敛，都被
   `hashExcludePatterns` 排除。不存在「跨仓库自写数据」这一类
@@ -47,7 +47,7 @@
 
 - **整段 read-modify-write 纳入跨进程互斥**（`withSnapshotIndexLock`），锁文件与索引同目录、
   名字带 `.lock` 后缀（`pruneSnapshotFiles` 只认快照文件后缀，不会误删它）。
-- **沿用消融项目锁的纪律**（req:backend/storage-guidelines#ablation-lock：O_EXCL 建锁 + pid/令牌
+- **沿用消融项目锁的纪律**（req:core/storage-guidelines#ablation-lock：O_EXCL 建锁 + pid/令牌
   身份 + 年龄闸门），**不另造更弱的协议**。与消融的 fail-fast 不同，索引写是高频热路径，被活
   进程持有时短暂重试（`snapshotIndexLockWait = 3s`），超时按 fail-soft 返回错误。
 - **残留阈值单列、比消融短**（`snapshotIndexLockStaleAge = 2 分钟` vs 消融 1 小时）：年龄只**挡**
@@ -91,7 +91,7 @@
 
 ## SQLite：只读读取器 {#sqlite-reader}
 
-**策略细节以 req:backend/memory-guidelines#sqlite-reader 为准**（三条策略、DSN 转义、指纹与
+**策略细节以 req:core/memory-guidelines#sqlite-reader 为准**（三条策略、DSN 转义、指纹与
 三轮流程、写禁令）——`mem` 是它的归属包，这里只留跨包的判断：
 
 - **一律 `mode=ro`，禁止 `immutable=1`**：immutable 会静默忽略 WAL 返回陈旧快照。
@@ -157,7 +157,7 @@ unlink 才第一次被碰到。
   注册表一起下线；`UpdateTemplateSet` 现在只含 `.specrune/` 与（项目技能清单存在且
   `scope=project` 时的）`.agents/skills` 纯模板文件，没有「目标 = merge(当前磁盘)」这一档。
   宿主 settings / hooks 的键级合并归 `plugins/<host>` 的安装器，见
-  req:backend/platform-registry#removed-install-layer。
+  req:guides/platform-registry#removed-install-layer。
 
 **留下的教训**（对新增混合所有权文件的普遍约束）：目标内容必须从**当前磁盘
 内容**出发做键级合并，不能拿出厂模板整份覆盖；合并不了（非法 JSON / 结构
@@ -178,7 +178,7 @@ unlink 才第一次被碰到。
 
 **`Merge`（重跑 init）侧不再盲扫**：未认领的路径要么被用户改过（认领门禁已拒收）、要么不是
 我们的模板，重读磁盘写哈希只会把前者的改动刷成基线；历史条目由 `LoadHashes` 保留
-（req:backend/storage-guidelines#claim-gate-on-write）。
+（req:core/storage-guidelines#claim-gate-on-write）。
 
 #### 对外措辞的三条硬约束
 
@@ -298,7 +298,7 @@ P5 之后 CLI 不再判定「哪些平台已装配」——平台安装层整体
 模板集合包含 `.specrune/` 与项目技能清单存在且 `scope=project` 时的 `.agents/skills`，
 不再按平台收窄或补齐。
 `ConfiguredPlatforms` / `InstalledMarker` / `PlatformShared` 与各 adapter 的标记实现
-一并删除（req:backend/platform-registry#removed-install-layer）。
+一并删除（req:guides/platform-registry#removed-install-layer）。
 
 **留下的教训**（对任何「目录内混有他人文件」的判定仍适用）：不要把「目录存在」当
 所有权证据——claude、opencode、pi、codex 各宿主目录都是宿主自己会
@@ -315,5 +315,5 @@ P5 把平台安装层整体迁到 `plugins/`。Claude / Pi 的 settings.json 与
 不再由 CLI 写、也不由 `update` 纳管：CLI 的模板集合里没有任何
 混合所有权路径，`BuildStructuredFileSpecs` / `mixedOwnershipMerge` /
 `*UpdateTemplate` 已删除。键级合并与非数组容错的契约由各插件安装器维护，
-见 `plugins/<host>/README.md` 与 req:backend/platform-registry#removed-install-layer。
+见 `plugins/<host>/README.md` 与 req:guides/platform-registry#removed-install-layer。
 

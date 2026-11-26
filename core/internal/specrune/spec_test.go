@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// spec_test.go 锁住 LoadSpecFile 的路径推导（req:backend/disk-format#spec-frontmatter）。
+// spec_test.go 锁住 LoadSpecFile 的路径推导（req:core/disk-format#spec-frontmatter）。
 //
 // 两种布局都要支持：单仓库 `.specrune/spec/<layer>/<file>.md`（四段）与 monorepo
 // `.specrune/spec/<pkg>/<layer>/<file>.md`（五段）。旧守卫 `len(parts) >= 5` 按

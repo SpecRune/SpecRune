@@ -259,7 +259,7 @@ func sessionModeNames() []string {
 	return names
 }
 
-// validateSessionMode 对未知的 `--mode` 返回用法错（退出码 2，req:backend/cli-command-surface#exit-code-table 退出码表）。
+// validateSessionMode 对未知的 `--mode` 返回用法错（退出码 2，req:core/cli-command-surface#exit-code-table 退出码表）。
 //
 // 改判据的依据：拼错的 `--mode` 原先静默落 default 分支，于是既白付一次
 // BuildSessionContext 的 git 采集（实测约 372ms），又交回一个「看似正常实则

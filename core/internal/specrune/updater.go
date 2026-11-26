@@ -74,7 +74,7 @@ func AnalyzeChanges(cwd string, hashes TemplateHashes, templates map[string]stri
 // AnalyzeChangesUnverified 是「清单不可信」形态的分析。
 //
 // 与 AnalyzeChanges 的唯一区别：磁盘上缺失的路径一律判 New（补齐），不产生
-// ChangeUserDeleted。理由见 req:backend/storage-guidelines#manifest-read-states：
+// ChangeUserDeleted。理由见 req:core/storage-guidelines#manifest-read-states：
 // 「清单登记过、磁盘没了」这个结论需要清单作证据，清单不可用时没有证据，把缺失
 // 读成用户删除就是本缺陷反向的另一半。
 func AnalyzeChangesUnverified(cwd string, hashes TemplateHashes, templates map[string]string, skipPaths []string) (*ChangeAnalysis, error) {

@@ -240,7 +240,7 @@ research 的主题目录导航采用**加权轮转**：主题优先包每轮各�
 ## 实现约定
 
 Go 侧的签名、区块顺序、字节预算表、候选构造与裁剪、快照判定、面包屑渲染分支、必测项与
-反例：见 [backend/injection-chain-impl.md](./backend/injection-chain-impl.md)。
+反例：见 [core/injection-chain-impl.md](./core/injection-chain-impl.md)。
 
 > 2026-10-24：这部分原先是并列的 backend 散文文件，两层合并时一度并入本文，随即因触达 32768 B
 > 上限而按**纯搬运**拆回，判据与语义一字未改。拆到子目录的文件不参与 path-ref 校验（散文层

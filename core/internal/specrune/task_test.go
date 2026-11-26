@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// task_test.go 守 ReadContextFile 的「坏行不消失」契约（req:backend/disk-format#artifacts-and-manifest）。
+// task_test.go 守 ReadContextFile 的「坏行不消失」契约（req:core/disk-format#artifacts-and-manifest）。
 //
 // 手改清单写错一行，跳过它是对的——不该让整份清单失效；但跳过的事实必须带出来，
 // 否则 validate / list-context / doctor 都只会数合法条目，没人说得清少了什么。

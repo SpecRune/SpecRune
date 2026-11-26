@@ -25,7 +25,7 @@ core/                      Go CLI（独立 module，所有 go 命令在此执行
 npm/                       npm 启动器、平台包打包与发布脚本
 plugins/                   五个宿主的适配器包（opencode / pi / claude / codex / dsh）
 docs/                      对外文档与品牌资源
-.specrune/spec/            规格层：根目录散文写行为契约，backend/ 放 Go 实现约定，guides/ 放跨切面思考指南
+.specrune/spec/            规格层：根目录散文写行为契约，core/ npm/ plugins/ 按代码刀口放实现约定，guides/ 放跨刀口约定
 .specrune/tasks/           任务目录
 .specrune/sessions/        逐会话记录
 .agents/ .pi/ .opencode/ .claude/ .codex/   project 模式的宿主资产
@@ -68,7 +68,7 @@ CI 上的红叉不一定是代码问题。账户欠费或 spending limit 用完�
 
 完整的分支纪律、静态检查细则与各条流水线的锚点见：
 
-- `.specrune/spec/backend/quality-guidelines.md`
+- `.specrune/spec/guides/quality-guidelines.md`
 - `.github/workflows/ci.yml`（PR 与 `master` 直推）
 - `.github/workflows/release.yml`（`v*` tag）
 

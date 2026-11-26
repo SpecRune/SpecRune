@@ -21,7 +21,7 @@
 
 **阈值 10% 的来历**：实测清理后全仓 0.6%，而清理前 `consistency.md` 曾到 17%。10% 落在
 「正常刚退役一个块」与「已经明显发胖」之间。这条一开始就抓出 6 个超标文件
-（`sessions-memory.md` 55%、`cli-contract.md` 41%、`backend/quality-guidelines.md` 32%、
+（`sessions-memory.md` 55%、`cli-contract.md` 41%、`guides/quality-guidelines.md` 32%、
 `index.md` 25%、`scope.md` 20%、`engineering.md` 14%）——说明此前的「退役块实测」口径
 只数了带标记的块，漏掉了标题含关键词的那一类。
 

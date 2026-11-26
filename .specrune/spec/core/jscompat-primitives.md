@@ -1,7 +1,7 @@
 # JS 兼容原语（`internal/jscompat`）
 
 > 覆盖与 JS 运行时逐位等价的原语清单、时区分叉、UTF-8 有损解码规则、仓内重复实现。
-> 不覆盖：各自的消费者（见 req:backend/memory-guidelines#sqlite-reader、req:backend/injection-chain#modes-and-blocks）。
+> 不覆盖：各自的消费者（见 req:core/memory-guidelines#sqlite-reader、req:core/injection-chain-impl#modes-and-blocks）。
 
 ---
 
@@ -23,7 +23,7 @@
 | 何时读本文 | 典型动作 |
 |---|---|
 | 任何包要做大小写折叠 / UTF-16 长度 / JS 空白集 / ISO 毫秒时间戳 / UTF-8 容错解码 | **先确认已有原语**，别写近似 |
-| `rg "strings.ToLower\|strings.EqualFold"` 命中 | 逐处判「为什么这里是安全的」，判据见 req:backend/jscompat-primitives#full-vs-simple-mapping |
+| `rg "strings.ToLower\|strings.EqualFold"` 命中 | 逐处判「为什么这里是安全的」，判据见 req:core/jscompat-primitives#full-vs-simple-mapping |
 | 加一个 JS 语义原语 | 附上游等价表达式 + 分歧用例 |
 | 发现「本可以用近似」 | 别改；先问「磁盘格式上落不落盘」 |
 
@@ -47,7 +47,7 @@
 | `Trim` | `func(string) string` | `core/internal/jscompat/jscompat.go` | JS 空白集与 Go `unicode.IsSpace` **不同**：JS 多 U+FEFF(BOM)、少 U+0085。cutset 是 `jsSpaceCutset` |
 | `IsSpace` | `func(rune) bool` | `core/internal/jscompat/jscompat.go` | 同一个 cutset 的**逐字符判定形式**，给 `strings.FieldsFunc` 这类调用点用 |
 | `LocaleCompare` | `func(a, b string) int` | `core/internal/jscompat/jscompat.go` | 码点序近似 `localeCompare`。**两处已知差异**：标点相对顺序（ICU 按 DUCET，`+` 在 `.` 前）、同字母大小写（ICU `z` < `Z`，码点序 `Z` < `z`）。**两处调用点的字符集都让差异显不出来** |
-| `DecodeUTF8Lossy` | `func([]byte) string` | `core/internal/jscompat/utf8lossy.go` | 见 req:backend/jscompat-primitives#utf8-lossy-decode |
+| `DecodeUTF8Lossy` | `func([]byte) string` | `core/internal/jscompat/utf8lossy.go` | 见 req:core/jscompat-primitives#utf8-lossy-decode |
 
 ### 时间原语
 
@@ -170,8 +170,8 @@
 | `ToISOString` | 年份 < 0 或 > 9999 | **扩展年份形** `±YYYYYY-…` | 手工拼 |
 | `ToISOString` | `|ms| > MaxTimeMillis` 或 NaN | `("", false)` | 对应 JS RangeError |
 | `ParseISOMillis` / `ParseDate` | 空串或无法解析 | `(0/false)` / `(零值/false)` | 等于 NaN，不做兜底 |
-| `ParseISOMillis` | 日期形无时区 | 按 **UTC** | req:backend/jscompat-primitives#timezone-fork |
-| `ParseISOMillis` | 日期时间形无时区 | 按**本地** | req:backend/jscompat-primitives#timezone-fork |
+| `ParseISOMillis` | 日期形无时区 | 按 **UTC** | req:core/jscompat-primitives#timezone-fork |
+| `ParseISOMillis` | 日期时间形无时区 | 按**本地** | req:core/jscompat-primitives#timezone-fork |
 | `DecodeUTF8Lossy` | 截断的多字节头 | **一个** U+FFFD，吃掉已消费的合法前缀 | 最大子部分 |
 | `DecodeUTF8Lossy` | 非法首字节 | 一个 U+FFFD，**前进 1** | 逐字节 |
 
@@ -232,7 +232,7 @@ k := jscompat.LowerCase(os.Getenv("SPECRUNE_PLATFORM"))
 | 时区分叉 | 日期形按 UTC、日期时间形按本地，**两条各一个用例** | `core/internal/jscompat/jscompat_test.go` / `:409`；`core/internal/mem/time_test.go` / `:87` |
 | 有损解码 | `E4 B8` → **1** 个 U+FFFD；`FF FE FD` → **3** 个 | `core/internal/jscompat/jscompat_test.go`；`mem/utf8lossy_test.go` |
 | 跨块解码 | 多字节字符被块边界切开时产出 **2×U+FFFD** | `core/internal/mem/jsonl_test.go` `TestReadJSONLCrossChunkMultibyte` |
-| 变异验证 | 退回 `strings.ToLower` 时 U+0130 子用例**变红** | 见 req:backend/testing-guidelines#assertion-choice |
+| 变异验证 | 退回 `strings.ToLower` 时 U+0130 子用例**变红** | 见 req:guides/testing-guidelines#assertion-choice |
 
 > **时区分叉必须两条各一个用例。** 两条形态只测一条时，另一条退回单一时区时**全绿通过**——
 > 漏改的正是没被断言的那条。

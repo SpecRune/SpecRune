@@ -39,7 +39,7 @@
 
 - **目标版本：Go 1.27.3**（`go.dev/dl` stable 首位）
 - `core/go.mod`：`go 1.27` + `toolchain go1.27.3`，连补丁版一起钉死——`go fix` 门禁要
-  ≥1.27.3，原因见 req:backend/quality-guidelines#go-fix
+  ≥1.27.3，原因见 req:guides/quality-guidelines#go-fix
 - 构建可复现：依赖版本由 `go.sum` 锁定，日常构建加 `-mod=readonly`
 - **交叉编译**：`CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build`；发布矩阵是
   `{windows,linux,darwin}/{amd64,arm64}` 六个目标
@@ -56,7 +56,7 @@
 | HTTP 客户端 | `net/http` | stdlib——`upgrade` 的 GitHub Release 下载在用（req:upgrade-contract#upgrade-behavior-contract） |
 | 并发与同步 | goroutine + `sync` + `context` | stdlib |
 | 子进程（宿主拉起 `hook-serve`） | `os/exec` | stdlib；子代理由宿主工具派发，SpecRune 不派生此类进程 |
-| 命令行参数解析 | 手写 `parseArgs`（req:backend/cli-command-surface#parse-args） | `flag` 在第一个位置参数后停止解析选项，不满足「子命令 + 位置参数 + 任意位置长选项」 |
+| 命令行参数解析 | 手写 `parseArgs`（req:core/cli-command-surface#parse-args） | `flag` 在第一个位置参数后停止解析选项，不满足「子命令 + 位置参数 + 任意位置长选项」 |
 | **frontmatter YAML** | 自写子集解析器（`internal/specrune/yaml.go`） | config.yaml 与 frontmatter 只用到注释、`key: value` 标量、缩进嵌套、块/内联序列、引号字符串、布尔整数；`gopkg.in/yaml.v3` 的低维护判断仍然成立 |
 | **跨平台会话读取（mem）** | **`modernc.org/sqlite`** | 纯 Go、无 CGO，`CGO_ENABLED=0` 静态交叉编译不受影响；代价是依赖树扩大与体积上升 |
 | **终端样式** | **`charm.land/lipgloss/v2`** | 颜色降级链、终端 profile 探测、NO_COLOR 支持是最难手写对的兼容性长尾；仅用于人类可读输出，`--json` 与非 TTY 路径禁用（req:cli-contract#cli-interaction-style） |
@@ -70,7 +70,7 @@ bubbletea / lipgloss / huh 随交互样式体系引入；`x/sys` 供平台差异
 
 三平台统一 AF_UNIX 的传输层、用户级运行时目录与守护进程一并删除。现行形态见
 req:architecture#injection-bridge-percall、req:architecture#injection-bridge-process-shape
-与 req:backend/storage-guidelines#atomic-write。三个 slug 保留给既有引用方（各节引用面见
+与 req:core/storage-guidelines#atomic-write。三个 slug 保留给既有引用方（各节引用面见
 req:engineering#go-engineering-constraints 与 req:architecture#daemon-process-retired）。
 
 ### Windows 与 Go 的实现要点 {#windows-go-implementation}

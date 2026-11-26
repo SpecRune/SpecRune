@@ -244,7 +244,7 @@ func (a *App) cmdUpdate(args []string) error {
 		fmt.Fprintln(a.Stdout, "已设置 --allow-downgrade，继续降级。")
 	}
 
-	// 三态读清单：损坏必须与「空」分开（req:backend/storage-guidelines#manifest-read-states）。
+	// 三态读清单：损坏必须与「空」分开（req:core/storage-guidelines#manifest-read-states）。
 	// 损坏时既不产生「被你删除」，也不剪枝——剪枝要按模板表认领，而模板表本身
 	// 就依赖清单判定装配状态，拿一份读不懂的清单当地基只会把错误放大。
 	hashes, manifestState := specrune.LoadManifest(root)

@@ -273,7 +273,7 @@ const statTimes = (dir) => {
 // research-<slug>.md（历史旧命名，面板兼容展示）与 research/ 第一层 .md；
 // 缺 research/ 时根目录文件照读。按 mtime 降序（新的在前）、同名去重（research/
 // 优先），每个 1 MiB 字节生切，与单文件文档同口径。
-// 契约：req:backend/dsh-panel-state#task-research-read
+// 契约：req:plugins/dsh-panel-state#task-research-read
 const ROOT_RESEARCH_RE = /^research(?:-[^/]+)?\.md$/i;
 const readResearchPiece = (abs, name) => {
   let st;
@@ -312,7 +312,7 @@ export const readResearchFiles = (dir) => {
 // 会话记录清单（11-23）：扫 .specrune/sessions/*.md，按 frontmatter task 匹配
 // 任务目录名；历史记录只写短名时去掉 NN-MM- 前缀兜底。文件名是 UTC 时间戳，
 // 按 name 倒序即时间序。每个 1 MiB 字节生切，与文档同口径。
-// 契约：req:backend/dsh-panel-state#task-record-read
+// 契约：req:plugins/dsh-panel-state#task-record-read
 export const readSessionRecords = (repo, taskRef) => {
   const dir = join(repo, ".specrune", "sessions");
   let names;

@@ -94,7 +94,7 @@ func (e *Env) statusGlyph(status string) (icon string, paint func(string) string
 
 // PadRight 按 rune 宽右补空格到 n；超宽原样返回。n ≤ 0 不补。
 //
-// **仓内唯一实现**（req:backend/jscompat-primitives#duplicate-implementations）：
+// **仓内唯一实现**（req:core/jscompat-primitives#duplicate-implementations）：
 // `cli` 的列对齐与 `ui` 的状态药丸都调这里，不再各持一份。宽度按 **rune** 计
 // 而非字节——中文按 1 个 rune 补齐，不会因 UTF-8 多字节把列宽算爆。
 func PadRight(s string, n int) string {

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 
 import { readSessionRecords } from "../lib/index.js";
 
-// record-session-records.test.mjs 锁 req:backend/dsh-panel-state#task-record-read：
+// record-session-records.test.mjs 锁 req:plugins/dsh-panel-state#task-record-read：
 // 扫 .specrune/sessions/*.md，按 frontmatter task 匹配任务目录名（历史短名兜底），
 // 文件名倒序即时间序；frontmatter 另解析为 meta/body 供面板展开区展示。
 // 直接 import 宿主侧纯读取函数，不经过 HTTP 路由。

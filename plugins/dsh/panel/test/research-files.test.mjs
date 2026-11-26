@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 
 import { readResearchFiles } from "../lib/index.js";
 
-// research-files.test.mjs 锁 req:backend/dsh-panel-state#task-research-read：
+// research-files.test.mjs 锁 req:plugins/dsh-panel-state#task-research-read：
 // 任务根 research.md、任务根 research-<slug>.md（历史旧命名）与 research/ 第一层
 // .md 进入同一清单；子目录、非 .md、无关文件不读。直接 import 宿主侧纯读取函数，
 // 不经过 HTTP 路由，覆盖范围限定在聚合规则本身。

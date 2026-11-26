@@ -42,7 +42,7 @@ var envContract = map[string]string{
 	"MEM_TIME_CORPUS":  "test-only",
 	"MEM_UTF8_CORPUS":  "test-only",
 	"MEM_ALLOW_ANY_TZ": "test-only",
-	// propagate：npm 启动器注入的安装渠道信号（req:backend/npm-distribution#launcher-contract）；
+	// propagate：npm 启动器注入的安装渠道信号（req:npm/npm-distribution#launcher-contract）；
 	// upgrade / init / doctor 据此识别 npm 安装，子进程继承同判。
 	"SPECRUNE_LAUNCHER": "propagate",
 	// propagate：upgrade 的可选 GitHub 令牌（req:upgrade-contract#upgrade-behavior-contract，req:cli-contract#env-contract-table 同步登记）

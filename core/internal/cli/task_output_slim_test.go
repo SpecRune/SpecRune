@@ -404,7 +404,7 @@ func TestTaskAddContextSingleFormUnchanged(t *testing.T) {
 }
 
 // TestTaskListContextReportsSkippedRows：清单里的坏行要列出来。此前 list-context 只数
-// 合法条目，手改写错一行没有任何命令会说出来（req:backend/disk-format#artifacts-and-manifest）。
+// 合法条目，手改写错一行没有任何命令会说出来（req:core/disk-format#artifacts-and-manifest）。
 func TestTaskListContextReportsSkippedRows(t *testing.T) {
 	app, _, dir, _ := newStatusTestTask(t, "skipped-rows")
 	content := strings.Join([]string{

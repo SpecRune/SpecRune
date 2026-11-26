@@ -2,7 +2,7 @@
 #
 # 为什么是复合 action：ci.yml 与 release.yml 都要装同一套工具，复制两份就会漂移。
 # golangci-lint 的版本**只在这里钉一次**（v2.14.0），本地/流水线结论不一致时
-# 先比对 `golangci-lint version`（req:backend/quality-guidelines#golangci-lint）。
+# 先比对 `golangci-lint version`（req:guides/quality-guidelines#golangci-lint）。
 #
 # 不用 golangci-lint-action：它要额外的 checks: write 才有注解，而门禁只需要退出码。
 name: setup

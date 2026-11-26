@@ -1,11 +1,11 @@
 # 会话记忆读取（`internal/mem`）
 
 > 覆盖跨宿主抽象与总览（宿主一览、三条不对称性、加宿主流程、命中统计与排序）。
-> JSONL 五宿主详表与解析契约在 req:backend/memory-hosts-jsonl#jsonl-hosts，SQLite 三宿主详表在
-> req:backend/memory-hosts-sqlite#sqlite-hosts；SQLite 的**签名、校验矩阵、反例与必测项**在
-> req:backend/sqlite-reader#signatures，实现侧判据（三条策略、DSN 转义、写禁令）留在本文 `#sqlite-reader`。
-> 不覆盖：JS 语义原语本身（见 req:backend/jscompat-primitives#scope-and-triggers）、注入链与会话上下文编译
-> （见 req:backend/injection-chain#modes-and-blocks）。
+> JSONL 五宿主详表与解析契约在 req:core/memory-hosts-jsonl#jsonl-hosts，SQLite 三宿主详表在
+> req:core/memory-hosts-sqlite#sqlite-hosts；SQLite 的**签名、校验矩阵、反例与必测项**在
+> req:core/sqlite-reader#signatures，实现侧判据（三条策略、DSN 转义、写禁令）留在本文 `#sqlite-reader`。
+> 不覆盖：JS 语义原语本身（见 req:core/jscompat-primitives#scope-and-triggers）、注入链与会话上下文编译
+> （见 req:core/injection-chain-impl#modes-and-blocks）。
 
 ---
 
@@ -26,13 +26,13 @@
 
 | 何时读本文 | 典型动作 |
 |---|---|
-| 加一个新宿主 | 改 4 个必需文件，见 req:backend/memory-guidelines#adding-a-host |
-| 改 JSONL 读取 | 改分块、解码、提前停止，见 req:backend/memory-hosts-jsonl#jsonl-parsing |
-| 改 SQLite 打开 | 改 DSN、重试次数、指纹，见 req:backend/sqlite-reader#signatures |
+| 加一个新宿主 | 改 4 个必需文件，见 req:core/memory-guidelines#adding-a-host |
+| 改 JSONL 读取 | 改分块、解码、提前停止，见 req:core/memory-hosts-jsonl#jsonl-parsing |
+| 改 SQLite 打开 | 改 DSN、重试次数、指纹，见 req:core/sqlite-reader#signatures |
 | 排查「`mem list` 少了几条 / 列不出来」 | 先查路径解析，再查 `--since` 过滤 |
-| 排查「`mem` 报 schema 不匹配」 | 对照 req:backend/memory-hosts-jsonl#jsonl-hosts / req:backend/memory-hosts-sqlite#sqlite-hosts 的宿主详表必需列 |
+| 排查「`mem` 报 schema 不匹配」 | 对照 req:core/memory-hosts-jsonl#jsonl-hosts / req:core/memory-hosts-sqlite#sqlite-hosts 的宿主详表必需列 |
 
-**边界外**：CLI 层的 `--json` 输出形态（见 req:backend/cli-command-surface#json-bypass-discipline）。
+**边界外**：CLI 层的 `--json` 输出形态（见 req:core/cli-command-surface#json-bypass-discipline）。
 
 ---
 
@@ -54,12 +54,12 @@ func collectAdapter(fn func(Session, *Warnings) ([]Turn, []TaskEvent))
     func(Session, *Warnings) TurnsAndEvents                         // :53
 var Platforms = map[SourceKind]PlatformAdapter{...}                 // :77
 
-// mem/mem.go —— 八个 SourceKind，顺序见 req:backend/memory-guidelines#source-kinds-order
+// mem/mem.go —— 八个 SourceKind，顺序见 req:core/memory-guidelines#source-kinds-order
 const ( SourceClaude SourceKind = "claude" ... SourceZcode SourceKind = "zcode" )  // :36-45
 var SourceKinds = []SourceKind{ ... }                               // :51
 
 // mem/jsonl.go 与 mem/sqlite.go 的签名随各自主题拆出：
-// jsonl.go 在 req:backend/memory-hosts-jsonl#jsonl-signatures，sqlite.go 在 req:backend/sqlite-reader#signatures
+// jsonl.go 在 req:core/memory-hosts-jsonl#jsonl-signatures，sqlite.go 在 req:core/sqlite-reader#signatures
 
 // mem/filter.go
 func inRange(iso string, f Filter) bool                             // :91
@@ -75,14 +75,14 @@ func sameProject(sessionCwd, target string) bool                    // :159
 
 | 宿主 | 格式 | 详表 |
 |---|---|---|
-| Claude | JSONL | req:backend/memory-hosts-jsonl#jsonl-hosts |
-| Codex | JSONL | req:backend/memory-hosts-jsonl#jsonl-hosts |
-| DSH | zstd 压缩的 JSONL | req:backend/memory-hosts-jsonl#jsonl-hosts |
-| Grok CLI | JSONL | req:backend/memory-hosts-jsonl#jsonl-hosts |
-| Pi Agent | JSONL | req:backend/memory-hosts-jsonl#jsonl-hosts |
-| Devin CLI | SQLite WAL | req:backend/memory-hosts-sqlite#sqlite-hosts |
-| OpenCode v2 | SQLite | req:backend/memory-hosts-sqlite#sqlite-hosts |
-| ZCode（智谱） | SQLite WAL | req:backend/memory-hosts-sqlite#sqlite-hosts |
+| Claude | JSONL | req:core/memory-hosts-jsonl#jsonl-hosts |
+| Codex | JSONL | req:core/memory-hosts-jsonl#jsonl-hosts |
+| DSH | zstd 压缩的 JSONL | req:core/memory-hosts-jsonl#jsonl-hosts |
+| Grok CLI | JSONL | req:core/memory-hosts-jsonl#jsonl-hosts |
+| Pi Agent | JSONL | req:core/memory-hosts-jsonl#jsonl-hosts |
+| Devin CLI | SQLite WAL | req:core/memory-hosts-sqlite#sqlite-hosts |
+| OpenCode v2 | SQLite | req:core/memory-hosts-sqlite#sqlite-hosts |
+| ZCode（智谱） | SQLite WAL | req:core/memory-hosts-sqlite#sqlite-hosts |
 
 ### 三条不对称性
 
@@ -132,13 +132,13 @@ func sameProject(sessionCwd, target string) bool                    // :159
 ## JSONL 解析
 
 包头两条性质、0x7b 快速拒绝、一句话契约、三个读取器、时间戳三来源、区间过滤两原语：
-req:backend/memory-hosts-jsonl#jsonl-parsing。
+req:core/memory-hosts-jsonl#jsonl-parsing。
 
 ---
 
 ## SQLite 只读读取器 {#sqlite-reader}
 
-> 签名（`sqlite.go` 的类型与函数表）在 req:backend/sqlite-reader#signatures，校验矩阵、反例与必测项
+> 签名（`sqlite.go` 的类型与函数表）在 req:core/sqlite-reader#signatures，校验矩阵、反例与必测项
 > 也在该文件。本节只留**实现侧的判据与理由**——单独拆出去时与签名分家，正会让「这个函数为什么必须
 > 这样写」和「它的签名长什么样」相隔两个文件。
 
@@ -158,7 +158,7 @@ req:backend/memory-hosts-jsonl#jsonl-parsing。
 **唯一能力落差**：源库目录不可写且无 `-shm` 时，只读连接无法自建 `-shm` 从而读不了 WAL（上游
 进程内重放没这个限制）→ `openViaTempCopy`（`core/internal/mem/sqlite.go`）兜底，**只复制、绝不回写**。
 
-### DSN 与转义（`sqliteReadOnlyDSN`，签名见 req:backend/sqlite-reader#signatures）
+### DSN 与转义（`sqliteReadOnlyDSN`，签名见 req:core/sqlite-reader#signatures）
 
 ```go
 var sqliteDSNEscaper = strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23")
@@ -185,7 +185,7 @@ func sqliteReadOnlyDSN(mainPath string) string {
 `(size, mtimeMs, ctimeMs, dev, ino)`：Go 没有可移植 ctime，但 `os.SameFile` 覆盖了「文件被同名
 替换」这一类，**比单纯比 size+mtime 更严**。
 
-`OpenSQLiteReadOnly`（签名见 req:backend/sqlite-reader#signatures）：
+`OpenSQLiteReadOnly`（签名见 req:core/sqlite-reader#signatures）：
 
 1. 取主库指纹 → `size < 100` 拒（不是 SQLite 库的最小尺寸）
 2. 验头（`validateSQLiteHeader`：魔数 `SQLite format 3` + 页大小）
@@ -246,7 +246,7 @@ DSH 是第 4 项的反例：它只读 `homeDir()`、没有环境覆盖变量，`
 | JSONL | 顶层不是对象 | 跳过 | — |
 | JSONL | 字段形状不符 | 适配器各自处理 | 视适配器 |
 | JSONL | 单行超过 64 块 | 重同步到下一行 | 静默 |
-| 时间 | ISO 串无时区且是日期形 | 按 **UTC** | req:backend/jscompat-primitives#timezone-fork |
+| 时间 | ISO 串无时区且是日期形 | 按 **UTC** | req:core/jscompat-primitives#timezone-fork |
 | 时间 | epoch 数字为 `0` | 判为「**没有时间戳**」而非 1970 | — |
 | 时间 | 文件名时间戳解析失败 | 返空串，**不抛错** | — |
 | 过滤 | 时间戳坏/缺 | **放行**（不过滤） | — |
@@ -277,16 +277,16 @@ var Platforms = map[SourceKind]PlatformAdapter{
 }
 ```
 
-**反例**（SQLite DSN 两条：`immutable=1`、不转义 `#`）在 req:backend/sqlite-reader#examples；
-**基例**（时间戳坏了放行，`inRange`）随 JSONL 解析契约在 req:backend/memory-hosts-jsonl#jsonl-examples。
+**反例**（SQLite DSN 两条：`immutable=1`、不转义 `#`）在 req:core/sqlite-reader#examples；
+**基例**（时间戳坏了放行，`inRange`）随 JSONL 解析契约在 req:core/memory-hosts-jsonl#jsonl-examples。
 
 ---
 
 ## 必测项与断言点 {#test-assertions}
 
-> SQLite 三项必测（三轮重试、DSN 转义、写禁令）见 req:backend/sqlite-reader#test-assertions；
+> SQLite 三项必测（三轮重试、DSN 转义、写禁令）见 req:core/sqlite-reader#test-assertions；
 > JSONL 侧五行（jsonl_test.go / jsonwire_test.go / TestInRange）见
-> req:backend/memory-hosts-jsonl#jsonl-test-assertions。
+> req:core/memory-hosts-jsonl#jsonl-test-assertions。
 
 | 测试 | 断言点 | 文件 |
 |---|---|---|

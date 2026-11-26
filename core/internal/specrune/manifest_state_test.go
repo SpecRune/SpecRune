@@ -9,8 +9,8 @@ import (
 )
 
 // 本文件的守护对象：清单失效不得被读成「本工具什么都没装」。
-// 契约见 req:backend/storage-guidelines#manifest-read-states 与
-// req:backend/storage-guidelines#platform-detection。
+// 契约见 req:core/storage-guidelines#manifest-read-states 与
+// req:core/storage-guidelines#platform-detection。
 
 // TestLoadManifestDistinguishesCorruptFromAbsent：三态必须可分。
 func TestLoadManifestDistinguishesCorruptFromAbsent(t *testing.T) {

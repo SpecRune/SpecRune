@@ -3,9 +3,9 @@
 > 覆盖插件（OpenCode / Pi，后续 DSH / Claude Code / Codex 同源）依赖的后端
 > 命令面、`hook-serve` 帧格式、`--json` 稳定字段、错误语义与协议演进规则。
 > 不覆盖：各命令内部实现（见
-> [cli-command-surface.md](./cli-command-surface.md)、
-> [injection-chain-impl.md](./injection-chain-impl.md)）；插件如何安装
-> （见 req:subagents#host-dispatch-agent-definition、[npm-distribution.md](./npm-distribution.md)）。
+> [cli-command-surface.md](../core/cli-command-surface.md)、
+> [injection-chain-impl.md](../core/injection-chain-impl.md)）；插件如何安装
+> （见 req:subagents#host-dispatch-agent-definition、[npm-distribution.md](../npm/npm-distribution.md)）。
 
 ---
 
@@ -53,7 +53,7 @@
 | `specrune specs` | 规范清单与校验 | `--package` `--check` `--fix` `--json` | 文本或 JSON | `--check` 真错误 → 1 |
 | `specrune doctor --json` | 安装/契约自检 | `--json` `--fix` | JSON | errors>0 → 1 |
 
-退出码语义见 req:backend/cli-command-surface#exit-code-table：`0` 成功、`1`
+退出码语义见 req:core/cli-command-surface#exit-code-table：`0` 成功、`1`
 执行/环境错误、`2` 用法错误。**退出码与 `--json` 无关**——两侧必须相同。
 
 ### `context` 与 `context compile` {#context-fields}

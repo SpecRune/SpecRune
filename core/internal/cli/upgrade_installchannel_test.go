@@ -11,7 +11,7 @@ import (
 	"specrune/internal/specrune"
 )
 
-// upgrade_installchannel_test.go 锁死「npm 安装不得自更新」（req:backend/npm-distribution#launcher-contract）。
+// upgrade_installchannel_test.go 锁死「npm 安装不得自更新」（req:npm/npm-distribution#launcher-contract）。
 //
 // 关键判据不是错误文案本身，而是**零网络请求**：守卫若放在 fetchLatestRelease
 // 之后，npm 用户已经连上了 GitHub、读到了「可升级」，随后才被替换环节坑掉；

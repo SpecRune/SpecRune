@@ -3,7 +3,7 @@
 > 覆盖 req:cli-contract#cli-interaction-style 在 `core/internal/ui/` 的落地：样式出口、符号表、
 > 降级矩阵、反馈行语法、交互表单与 huh 主题。
 > 不覆盖：色值的设计理由（`style.go` / `theme.go` 注释引用的 `design.md` **不在本仓**）、依赖选型
-> （req:backend/quality-guidelines#build-toolchain）。
+> （req:guides/quality-guidelines#build-toolchain）。
 
 ---
 
@@ -163,7 +163,7 @@ a.ui().OK("", "完成")   // App.ui() 返回绑定 Stdout 的 *ui.Env（cli/cli.
 | 符号 / 色板 | 走 `NewEnvWith` 显式能力，**不依赖进程环境** | `color_test.go` / `symbol_test.go` |
 
 终端 profile 锚定、「无 ANSI」负向断言的前提、TUI 渲染盲区与 `drive()` 断言入口，见
-req:backend/testing-guidelines#terminal-and-render。
+req:guides/testing-guidelines#terminal-and-render。
 
 ---
 

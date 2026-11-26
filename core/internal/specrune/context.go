@@ -158,7 +158,7 @@ type materialized struct {
 	// Warning 承载「本该写进块、但预算放不下而只能降级到 res.Warnings」的事实（二进制
 	// 索引行 / 候选索引行 / 目录超限裁决三类 notice）。Block 为空表示该块未进入 parts；
 	// Warning 非空时由父循环并入 res.Warnings——notice 的可见性必须保留（fail-visible），
-	// 但绝不顶穿 max_total_bytes（req:backend/injection-chain#byte-budget-table 的硬顶契约）。
+	// 但绝不顶穿 max_total_bytes（req:core/injection-chain-impl#byte-budget-table 的硬顶契约）。
 	Warning string
 	// BudgetDrop 表示这条候选是被**总预算**挡下的，而不是路径写错、文件读不到或二进制内容。
 	// 两种故障的处方相反：前者该加 --budget 或精简清单，后者该修清单。逐条比 Reason 文案
@@ -539,7 +539,7 @@ func countManifestEntries(entries []SnapshotEntry) int {
 //
 // 返回值：候选、整份清单层面的告警（不存在 / 读不了，会变成 prompt 的「规范清单未能读取」头）、
 // 以及逐行的告警（坏行没有生效）。两类分开：清单读得好好的，只是某几行坏了，
-// 不该被说成整份清单没读到。行判据由 parseManifestRow 统一给出（req:backend/injection-chain-impl#candidate-selection）。
+// 不该被说成整份清单没读到。行判据由 parseManifestRow 统一给出（req:core/injection-chain-impl#candidate-selection）。
 func readManifest(repoRoot, taskDir, agent string) (cands []candidate, headerWarns []string, rowWarns []string) {
 	path := filepath.Join(taskDir, agent+".jsonl")
 	raw, err := os.ReadFile(path)
