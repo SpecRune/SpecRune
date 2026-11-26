@@ -15,11 +15,26 @@ prd.md 必须包含：
 - **清单项**：各类型与 monorepo 逐包路径的清单均含一条 Delete spec sections this
   project has no answer for，位置在 Fill 与 Add code examples 之间（即建议的执行顺序）。
 
+### 层名只有一个出口 {#bootstrap-layer-single-source}
+
+层集合由 `SpecLayersForType(t)` 独占决定，其余所有层相关产物都从它推导——层 index
+正文、清单项 `Fill <layer> guidelines`、`relatedFiles` 的目录、PRD 的层段落。
+
+理由是耦合的方向：层扩散的成本不在重复，而在漂移。任何一处再列一遍层名，早晚会有
+一个类型拿到与被铺目录不一致的引导任务，而这类不一致在 `specs --check` 里不报（它
+只看已存在的文件），只能靠人读出来。
+
+层名作为程序匹配的字符串（目录名、`req:` 前缀、断言路径）保持小写原形；只有 H1 与
+PRD 小标题走 `layerTitle`。模板正文不认层角色：合并前的 frontend 模板用
+「Props, types, hook signatures」举例，让一个叫别的名字的层拿到一份说着别人角色词汇的
+文件。
+
 ### 非目标 {#bootstrap-instruction-non-goals}
 
-不改 create/join 任务的 PRD 形态与 req:scope#what-is-in-scope 的用户领地判据；不改
-`specrune-setup` 技能内容（其规则已覆盖，prd 的 Step 0 仍指向它）；join 任务 prd 不
-涉及填规范，不加此指令。
+不改 create/join 任务的 PRD 形态与 req:scope#what-is-in-scope 的用户领地判据；join 任务
+prd 不涉及填规范，不加此指令。`specrune-setup` 技能里的层选型与改名指引不归本节管：
+它写给填规范的人，注入链路不读它（层模板本身的判据见
+req:injection-runtime#bootstrap-layer-single-source）。
 
 ### 守护机制 {#bootstrap-instruction-guard}
 

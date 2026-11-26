@@ -1,0 +1,30 @@
+{
+  "id": "setup-layer-choice",
+  "name": "setup-layer-choice",
+  "title": "setup 技能补层选型与改名指引",
+  "description": "specrune-setup 技能与 repository-analysis 补「层名取自代码刀口」的推导规则、无层平铺形态、以及层名不符时的改名流程；同步 assets 与 .agents 副本",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-11-26",
+  "completedAt": null,
+  "branch": "feat/layer-agnostic-templates",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-26-decouple-layer-skeleton",
+  "depends_on": [
+    "11-26-layer-agnostic-templates"
+  ],
+  "decompose_reason": "改的是一份技能的正文与它的参考文档，两份必须同批改（技能正文的锚点链接指向参考文档），拆开会让中间态出现死链。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

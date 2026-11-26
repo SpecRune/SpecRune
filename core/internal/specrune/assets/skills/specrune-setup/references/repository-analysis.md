@@ -8,7 +8,11 @@ that already exists.
 1. **Entry points** — binaries, servers, CLIs, scripts; what starts what.
 2. **Module boundaries** — directories with a coherent responsibility and a
    narrow face outward. Note the import direction.
-3. **Layering** — name the actual layers and where the seams are.
+3. **Layering** — name the actual layers and where the seams are. Layer names
+   come out of the directory listing (see "Which layers" in `SKILL.md`): if the
+   tree has no `backend/`, there is no backend layer. A repository that splits
+   by purpose rather than by face gets no layers at all — the block files sit
+   at the root of `.specrune/spec/`.
 4. **Data flow** — trace one read path and one write path end to end; these
    become your cross-layer contract specs.
 
@@ -35,7 +39,8 @@ For each candidate spec file:
    valid; they belong in different sections.
 
 Then place each unit: `<package>/<layer>/` for implementation rules, `guides/`
-for cross-cutting thinking checklists.
+for cross-cutting thinking checklists — and, when the repository has no seam
+worth calling a layer, the root of `spec/` with a row in `spec/index.md`.
 
 ## Output
 

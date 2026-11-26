@@ -33,11 +33,57 @@ and stop unless the user explicitly asks to enable the project.
    ```
 2. Analyze the architecture with the best tools available — language servers,
    search, direct reads, existing docs.
-3. Decompose by package and layer only where that mirrors the real codebase;
-   do not invent a hierarchy the repo does not have.
+3. Derive the layers from the repository, never from a fixed menu — see
+   [Which layers](#which-layers-derive-them-from-the-repository) below.
 4. Fill each spec file with concrete patterns, file paths, examples and
    anti-patterns from this project.
 5. Verify the result is internally consistent and free of placeholders.
+
+## Which layers? Derive them from the repository
+
+A layer is a directory whose code obeys one rule set — the place where a
+newcomer who reads only the source would still write the wrong thing. Name it
+after the directory. The name is a directory name, not a role label: if
+the largest directory under that name holds a launcher and a bundle of host
+plugins, the label is a lie that every later session reads as architecture.
+
+Three shapes cover almost every repository:
+
+| The code splits into | Layers |
+|---|---|
+| several cooperating faces — say a server, a worker and a shared library | one per face: `spec/server/`, `spec/worker/`, `spec/lib/` |
+| one purpose — a CLI, an SDK, a single service | one layer named after the code unit, or none at all |
+| a real frontend/backend seam — separate processes, separate deploy | `spec/backend/`, `spec/frontend/` |
+
+`backend/` + `frontend/` is one legal pair, not the default. Use it when the
+repository actually splits that way; anything else needs its own names.
+
+**No layers is a real option.** Put the block files directly under
+`.specrune/spec/` — `spec/persistence.md`, `spec/cli-surface.md` — and give
+`spec/index.md` a file table listing them; an unlisted root file is reported as
+`index-orphan` just as it would be inside a layer. Prefer layers when you can,
+for one concrete reason: `specs --check` resolves backticked paths only inside
+layer directories. Root prose keeps its `req:` anchor checks, but a path it
+quotes descriptively — including one it deliberately cites as a counter-example
+— is exempt (`isRootProse`). A layer buys you that check.
+
+**An empty layer is worse than no layer.** A directory whose `index.md` says
+nothing is read as "rules exist here" and then nothing is found to obey. If the
+seam turns out not to be real, drop the layer now and say so — the split the
+setup chose is a starting guess from the directory listing, not a contract.
+
+### When a layer name is wrong
+
+Renaming is mechanical and cheap; leaving it costs every later session:
+
+1. `git mv .specrune/spec/<old> .specrune/spec/<new>`.
+2. Rewrite every `req:<old>/` reference and every literal `spec/<old>/` path —
+   in the spec tree, in code comments, and in the workflow templates. The gate
+   falls back to the root when a prefixed `req:` misses, so a stale prefix
+   passes silently instead of failing.
+3. Run `specs --check` and fix what it reports.
+4. Record the rename in one line in `spec/index.md`, so a reference in an old
+   session still resolves for a reader.
 
 ## Reference routing
 
@@ -61,7 +107,8 @@ and stop unless the user explicitly asks to enable the project.
 ## Operating rules
 
 - A starting template is a starting point, not a contract: delete, rename,
-  split or add files as the repository calls for it.
+  split or add files as the repository calls for it, including the layers
+  themselves.
 - Prefer source-backed rules over generic advice — every important
   recommendation points at a real file or a repeated local pattern.
 - Keep a single owner; helper agents are an implementation detail, not a
