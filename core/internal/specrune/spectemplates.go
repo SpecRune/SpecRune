@@ -452,7 +452,10 @@ project depends on, or delete the fence while there is no such fact.
 
 One file until it stops fitting. Split after 16 KB, or when a second unrelated
 subject shows up — and delete first: most of the time what goes is worth more
-than what comes.
+than what comes. Adding a file means adding a row here, and the row must
+**link** the file, not merely name it in backticks: the gate reads markdown
+links, so a backticked cell is not a row. Once this table has any row, a sibling
+file that no row links is reported as an ` + tick + `index-orphan` + tick + `.
 
 | File | Covers | Status |
 |------|--------|--------|
