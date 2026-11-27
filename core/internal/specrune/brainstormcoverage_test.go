@@ -156,6 +156,38 @@ func TestBrainstormSkillDesignHeadingPassesGate(t *testing.T) {
 	}
 }
 
+func TestBrainstormDesignDecisionSummaryContract(t *testing.T) {
+	skill := readBrainstormSkill(t)
+	bullet := brainstormDesignBullet(t, skill)
+	for _, field := range []string{"选择", "原因", "代价/权衡", "影响范围", "重新评估条件"} {
+		if !strings.Contains(bullet, field) {
+			t.Errorf("design.md 写作约定缺决策摘要字段 %q：\n%s", field, bullet)
+		}
+	}
+	if !strings.Contains(bullet, "## 备选方案") && !strings.Contains(bullet, "## Alternatives considered") {
+		t.Errorf("design.md 写作约定缺备选方案锚点：\n%s", bullet)
+	}
+}
+
+func TestDecisionPromotionProcedureBoundary(t *testing.T) {
+	skill := skillAsset(t, "specrune-update-spec")
+	for _, want := range []string{
+		"Read the target spec",
+		"rg -n '<decision token>' .specrune/spec/",
+		"specrune session log --grep '<decision token>'",
+		"four gates",
+		"smallest contract patch",
+		"取代：req:<file>#<slug>",
+		"Never copy or filter the whole design",
+		"session/mem",
+		"not block finish/archive",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("update-spec 受控提升流程缺 %q", want)
+		}
+	}
+}
+
 // TestBrainstormSkillEmbeddedSourceMatchesInstalledCopy：两份 skill 必须逐字节一致。
 //
 // 嵌入源在 module 内，安装副本在仓库根 `.agents/skills`——同一份契约的两个落位，而写
