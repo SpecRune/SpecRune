@@ -1,0 +1,2 @@
+{"file":".specrune/spec/cli-contract.md","reason":"核对注入变量名、读取侧权威名与守护机制第 3 条是否仍成立"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"核对断言点选择：新缺陷为何必须是行为级真跑而非只加文本断言"}

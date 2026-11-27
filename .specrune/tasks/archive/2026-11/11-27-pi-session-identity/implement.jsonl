@@ -1,0 +1,4 @@
+{"file":".specrune/spec/cli-contract.md","reason":"扩展侧备注：会话身份注入的权威命名与两个 shell 工具都要拦；本次改 getKey 的来源通道必须同步这块"}
+{"file":".specrune/spec/injection-chain.md","reason":"会话身份三通道与「无身份即无活跃任务、绝不推断」的契约，决定了退化键怎么留"}
+{"file":".specrune/spec/guides/platform-registry.md","reason":"<platform>_ 前缀与平台名登记，决定键必须是 pi_<sessionId> 形态"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"断言点选择：行为级 harness 与文本守护断言的分工"}
