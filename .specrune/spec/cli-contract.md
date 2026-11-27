@@ -75,22 +75,15 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
   `SPECRUNE_CONTEXT_ID`），且**两个 shell 工具都要拦**：
   POSIX 上 `bash` 用 `export SPECRUNE_CONTEXT_ID=...`，Windows 上 pi 的
   shell 工具叫 `powershell`，用 `$env:SPECRUNE_CONTEXT_ID = '...'`。
-  读取端与宿主侧都只用权威名。
-  曾只拦 bash 且把变量名写成与权威名不符的名字（CLI 从不读取），
-  两条断裂叠加，Windows 上 task start/finish 全部降级——由
-  `TestPiExtensionSessionBridge` 钉住。子会话继承它，扩展用
+  读取端与宿主侧都只用权威名。子会话继承它，扩展用
   「宁漏关不误关」的启发式判定子会话，是子会话就跳过工作流注入与派发指引
   （req:subagents#host-dispatch-detection）。
-- 会话标识的**来源只有一个**：`ctx.sessionManager.getSessionId()`。pi 的
-  `ExtensionContext` 没有 `sessionId` 字段，扩展上下文里也拿不到会话 id，
-  所以读它等于读到空值。注入值必须带 `pi_` 前缀（裸 id 会让
-  `platformFromContextKey` 认不出宿主），宿主通道优先于事件载荷与
-  `process.env`（后者只可能是上一个进程的残留）。
-  这两点一起失守时，会话身份一路退化到 `pi_process_<pid>`：绑定按进程记、
-  重启即丢，`/specrune-next` 判成无任务，`specrune-finish-work` 因此不会被唤起，
-  任务永远停在 in_progress 不归档。由 `TestPiExtensionSessionBridge` 与
-  `bridge_parity.mjs` 的 `pi/identity` 场景（假宿主与真宿主同形，只给
-  `getSessionId`）分别钉住「读哪个通道」与「读出来的值对不对」。
+- 会话标识只从 `ctx.sessionManager.getSessionId()` 取（`ExtensionContext` 没有
+  `sessionId` 字段），注入值带 `pi_` 前缀（裸 id 让 `platformFromContextKey` 认不出
+  宿主），且优先于事件载荷与 `process.env`（后者只可能是上一进程残留）。失守即退化
+  到 `pi_process_<pid>`，绑定按进程记、重启即丢。守护：`TestPiExtensionSessionBridge`
+  与 `bridge_parity.mjs` 的 `pi/identity`（假宿主只给 `getSessionId`，与真宿主同形）；
+  来历见 req:cli-contract#env-identity-degradation-history。
 
 ### 守护机制 {#env-guard-mechanism}
 
@@ -310,3 +303,29 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 - 帮助一致性测试（req:cli-contract#cli-discovery-guard）增加「剥离 ANSI 后比对」口径，继续锁死内容。
 - ui 包单测：语义域→ANSI 码映射、符号 ASCII 回退表、子任务阵列渲染
   （含 0、部分、满、越界、无子任务边界）。
+
+## 附录
+
+> 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+
+### 会话身份退化的来历 {#env-identity-degradation-history}
+
+Windows 上曾只拦 `bash`、且把变量名写成与权威名不符的名字（CLI 从不读取），两条断裂
+叠加使 task start/finish 全部降级——`TestPiExtensionSessionBridge` 从那时起钉住这两个
+形状。
+
+pi 的扩展上下文没有 `sessionId` 字段，会话 id 只在 `ctx.sessionManager.getSessionId()`
+里。扩展最初按「事件载荷 → ctx 遍历 → `process.env`」三处找 id，三处都取不到时无条件
+退化成 `pi_process_<pid>`。实测后果：`.specrune/sessions/` 里全是 `pi_process_<pid>`，
+每换一个进程就是一个新会话身份，`task start` 写下的绑定下一进程就失联。
+
+连锁故障比「绑定记不住」更隐蔽：绑定丢了，`/specrune-next` 判成无任务，
+`specrune-finish-work` 因此不会被唤起——任务走到完成也不归档，一直停在
+`in_progress`（`11-25-trim-noise-comments` 即此例：PR 已合并、分支已删，任务仍在
+`.specrune/tasks/` 里）。所以「没自动归档」不是归档逻辑的缺陷：`task finish` 只标
+completed 并保留绑定，`task archive` 本来就是收尾技能的显式步骤。
+
+同一处还有一条被证伪的候选通道：pi 0.82.0 起会给 `bash` / `powershell` 工具注入
+`PI_SESSION_ID`，看似可以直接读。实测本机 `env` 里既没有 `PI_SESSION_ID` 也没有
+`AI_AGENT` 等宿主标记——宿主的 shell 工具注入路径不可依赖，因此 Go 侧
+`envSessionKeys` 至今没有 pi 条目（这是有意的，不是缺漏）。
