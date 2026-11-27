@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// io_test.go 覆盖 WriteFileAtomic 的失败方向（req:backend/storage-guidelines#atomic-write 的原子写纪律）：
+// io_test.go 覆盖 WriteFileAtomic 的失败方向（req:core/storage-guidelines#atomic-write 的原子写纪律）：
 // 原子替换失败时不得销毁既有目标——旧实现「先删目标再改名」会在二次失败时净丢失原内容。
 
 // TestWriteFileAtomicReplaceFailureKeepsTarget 钉住 D2 的核心不变量：替换失败后

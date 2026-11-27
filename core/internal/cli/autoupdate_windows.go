@@ -27,7 +27,7 @@ func prepareDetachedAutoUpdate(cmd *exec.Cmd) {
 //
 // Go 默认的 Windows 参数转义会把内层引号写成 `\"`，而 cmd.exe 不认这种转义；
 // 这里必须与 TS 侧 `windowsVerbatimArguments` 同形，原样交给 cmd.exe 解析
-// （req:backend/npm-distribution#install-awareness）。
+// （req:npm/npm-distribution#install-awareness）。
 func setAutoUpdateCommandLine(cmd *exec.Cmd, line string) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}

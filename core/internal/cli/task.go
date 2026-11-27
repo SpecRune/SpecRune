@@ -1299,7 +1299,7 @@ func (a *App) taskRename(args []string) error {
 }
 
 // addContextResult 是单条清单写入的结果。键集是单文件 --json 形态的既有契约，
-// 逐字保留（req:backend/cli-command-surface#json-bypass-discipline 之外还有兼容性：
+// 逐字保留（req:core/cli-command-surface#json-bypass-discipline 之外还有兼容性：
 // 已有脚本按这些键读）。
 type addContextResult struct {
 	Added   bool   `json:"added"`
@@ -1380,7 +1380,7 @@ func (a *App) taskAddContext(args []string) error {
 
 // taskAddContextBatch 是 --file 批量形态：一次追加多条，顺序与 --file 的给出顺序一致。
 //
-// 逐条追加而不整份重写：jsonl 是追加式清单（req:backend/disk-format#artifacts-and-manifest），
+// 逐条追加而不整份重写：jsonl 是追加式清单（req:core/disk-format#artifacts-and-manifest），
 // 按 file 去重后重跑同一条命令即收敛——中途 I/O 失败留下的是已写入的前缀，
 // 不会出现「少写一条却报成功」。
 //

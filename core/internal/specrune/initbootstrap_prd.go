@@ -67,24 +67,15 @@ func bootstrapPRDContent(t SpecProjectType, packages []InitPackage) string {
 		// 用根类型给所有包列同一套，会有一半的包被指向不存在的目录。
 		for _, pkg := range packages {
 			specName := SanitizePkgName(pkg.Name)
-			pkgType := NormalizedSpecType(pkg.Type)
 			b.WriteString("\n### Package: " + pkg.Name + " (" + bq(DirSpec+"/"+specName+"/") + ")\n")
-			if pkgType != SpecTypeFrontend {
-				b.WriteString("\n- Backend guidelines: " + bq(DirWorkflow+"/"+DirSpec+"/"+specName+"/backend/") + "\n")
-			}
-			if pkgType != SpecTypeBackend {
-				b.WriteString("\n- Frontend guidelines: " + bq(DirWorkflow+"/"+DirSpec+"/"+specName+"/frontend/") + "\n")
+			for _, layer := range SpecLayersForType(pkg.Type) {
+				b.WriteString("\n- " + layerTitle(layer) + " guidelines: " +
+					bq(DirWorkflow+"/"+DirSpec+"/"+specName+"/"+layer+"/") + "\n")
 			}
 		}
 	} else {
-		switch NormalizedSpecType(t) {
-		case SpecTypeFrontend:
-			b.WriteString(frontendSpecSection())
-		case SpecTypeBackend:
-			b.WriteString(backendSpecSection())
-		default:
-			b.WriteString(backendSpecSection())
-			b.WriteString(frontendSpecSection())
+		for _, layer := range SpecLayersForType(t) {
+			b.WriteString(specSection(layer))
 		}
 	}
 
@@ -96,19 +87,13 @@ func bootstrapPRDContent(t SpecProjectType, packages []InitPackage) string {
 	return b.String()
 }
 
-// backendSpecSection / frontendSpecSection 只指向层 index，不再列主题文件清单。
+// specSection 只指向层 index，不再列主题文件清单。
 //
 // 一张列着六七个主题文件的表在 init 之后立刻就是错的：那些文件不会被铺出来。
 // 表格的另一个副作用是把它读成「清单」——AI 会照着补齐，于是空壳被填满。
-func backendSpecSection() string {
-	return "\n### Backend guidelines\n\n" +
-		"Start from " + bq(".specrune/spec/backend/index.md") + ". Add a second file only when the layer " +
-		"outgrows one; the usual subjects are listed above.\n"
-}
-
-func frontendSpecSection() string {
-	return "\n### Frontend guidelines\n\n" +
-		"Start from " + bq(".specrune/spec/frontend/index.md") + ". Add a second file only when the layer " +
+func specSection(layer string) string {
+	return "\n### " + layerTitle(layer) + " guidelines\n\n" +
+		"Start from " + bq(DirWorkflow+"/"+DirSpec+"/"+layer+"/index.md") + ". Add a second file only when the layer " +
 		"outgrows one; the usual subjects are listed above.\n"
 }
 

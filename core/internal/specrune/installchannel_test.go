@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// installchannel_test.go 锁死安装渠道判定（req:backend/npm-distribution#launcher-contract）：
+// installchannel_test.go 锁死安装渠道判定（req:npm/npm-distribution#launcher-contract）：
 // 显式 env 优先、node_modules 路径兜底、_npx 临时目录单独识别。
 // 这三个谓词分别守着 upgrade 拒绝、init 拒绝与 doctor 报告，判错任一个都会
 // 让 npm 用户拿到「能升级/能初始化」的假承诺。

@@ -31,7 +31,7 @@ func (a *App) cmdDispatch(args []string) error {
 	if !dispatchSlugRe.MatchString(slug) {
 		return usagef("slug %q 含非法字符（合法集：字母/数字/./_/-）", slug)
 	}
-	// 用法分支全跑完再谈环境（req:backend/package-symmetry#package-symmetry）。
+	// 用法分支全跑完再谈环境（req:core/package-symmetry#package-symmetry）。
 	root, err := a.requireRepo(flags)
 	if err != nil {
 		return err

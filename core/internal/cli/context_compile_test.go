@@ -248,7 +248,7 @@ func loadCompileSnapshot(t *testing.T, root, snapshotID string) *specrune.Snapsh
 	return rec
 }
 
-// TestContextCompileBudgetFlag 锁 --budget 的透传与硬顶（req:backend/injection-chain#byte-budget-table）：
+// TestContextCompileBudgetFlag 锁 --budget 的透传与硬顶（req:core/injection-chain-impl#byte-budget-table）：
 // 显式预算必须成为本次编译的 maxTotalBytes，且正文不越过它。
 func TestContextCompileBudgetFlag(t *testing.T) {
 	root, app := initProject(t)

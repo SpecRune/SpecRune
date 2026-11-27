@@ -15,11 +15,17 @@ prd.md 必须包含：
 - **清单项**：各类型与 monorepo 逐包路径的清单均含一条 Delete spec sections this
   project has no answer for，位置在 Fill 与 Add code examples 之间（即建议的执行顺序）。
 
+### 层名只有一个出口 {#bootstrap-layer-single-source}
+
+层集合由 `SpecLayersForType` 独占决定，层 index 正文、清单项、`relatedFiles` 与 PRD
+层段落全从它推导——再列一遍层名的代价不是重复而是漂移：某类型会拿到与被铺目录不一致的
+引导任务，而 `specs --check` 只看已存在文件，查不出这种不一致。
+
 ### 非目标 {#bootstrap-instruction-non-goals}
 
-不改 create/join 任务的 PRD 形态与 req:scope#what-is-in-scope 的用户领地判据；不改
-`specrune-setup` 技能内容（其规则已覆盖，prd 的 Step 0 仍指向它）；join 任务 prd 不
-涉及填规范，不加此指令。
+不改 create/join 任务的 PRD 形态与 req:scope#what-is-in-scope 的用户领地判据；join 任务
+prd 不涉及填规范，不加此指令。`specrune-setup` 技能里的层选型与改名指引不归本节管：
+注入链路不读它（层模板本身的判据见 req:injection-runtime#bootstrap-layer-single-source）。
 
 ### 守护机制 {#bootstrap-instruction-guard}
 
@@ -90,7 +96,7 @@ prd.md 必须包含：
 `workflow.md` 的 `[workflow-state:*]` 块正文里含字面量 `Active task: {task}`，而**渲染侧没有
 `{task}` 替换逻辑**，于是逐轮面包屑交给模型的是一个没被填上的模板槽位——两个宿主都受影响
 （同一 `workflow.state`）。块数这类计数不写在这里：现行数字与计数命令见
-req:backend/workflow-templates#workflow-block-counts（**数块用行首锚点**，否则数进「含前缀的行」）。
+req:core/workflow-templates#workflow-block-counts（**数块用行首锚点**，否则数进「含前缀的行」）。
 
 不在本任务修的理由：它改的是两宿主共用的面包屑渲染与模板，混进「OpenCode 注入接线」的 diff 会让边界失焦；修法直接，应单独走一次任务。
 

@@ -44,7 +44,7 @@
 **用法错仍是 2**：缺任务引用在 `requireRepo` 之前判（`error-handling.md` 的顺序契约），
 与本节无关，未改动。
 
-**清单相关的 problems**（`core/internal/specrune/ops.go` 的 `ValidateProject`，req:backend/disk-format#artifacts-and-manifest）：
+**清单相关的 problems**（`core/internal/specrune/ops.go` 的 `ValidateProject`，req:core/disk-format#artifacts-and-manifest）：
 两份清单各查两项，都是「子代理会静默拿到比清单更薄的上下文」的形态；文本进同一个 `problems` 数组，不新增载荷键。
 
 | 检查项 | 文本 |
@@ -91,7 +91,7 @@
 
 `task validate` 的退出码语义**在本文件里从未被定义过**（`rg "validate" 需求规格
 | rg "退出码"` 零命中）。但**别把它记成「没人要求过」**——2026-10-05 的全仓代码审计
-（`44bc562`）已在 `.specrune/spec/backend/cli-command-surface.md` 里把这条 house rule 列为
+（`44bc562`）已在 `.specrune/spec/core/cli-command-surface.md` 里把这条 house rule 列为
 **必测项**（「凡有 `--json` 的命令，两侧退出码必须相同」），**点名 `task validate` 是反例**，
 并记进了该文件的「疑似缺陷」与「待裁决」两处表。定性因此是**已定义、已点名、尚未修**，
 不是契约缺位。本节做的事是：给需求规格补上号，把 house rule 连同理由写全，并兑现它。

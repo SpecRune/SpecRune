@@ -27,7 +27,7 @@
   codex 为 project，dsh 为 global；`-g` 等价 `--scope global` 且与 `--scope`
   互斥，不带 scope 的 install 会沿用已安装的 project / global，其它命令优先
   project、两处都装时报冲突。
-  **无参数语义与 Go 主 CLI 不同**：`req:backend/cli-command-surface#exit-code-table` 规定 `specrune` 无参数
+  **无参数语义与 Go 主 CLI 不同**：`req:core/cli-command-surface#exit-code-table` 规定 `specrune` 无参数
   退出 0 并打印帮助；宿主安装器（`specrune-<adapter>`）不带子命令时等价 `install`
   （无参数，或只带 `-g`、`--developer` 这类选项；`-h` / `--help` 除外），让
   `npm i -g <插件包> && <安装器>` 一条链装完。安装器在写盘前打印本次 scope 与目标

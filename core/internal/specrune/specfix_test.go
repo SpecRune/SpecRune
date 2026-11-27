@@ -856,8 +856,8 @@ func TestTemplateIndexHasSingleAppendCandidate(t *testing.T) {
 		dir   string
 		docFn func() string
 	}{
-		{".specrune/spec/backend", func() string { return backendIndexDoc("") }},
-		{".specrune/spec/frontend", func() string { return frontendIndexDoc("") }},
+		{".specrune/spec/backend", func() string { return layerIndexDoc("backend", "") }},
+		{".specrune/spec/frontend", func() string { return layerIndexDoc("frontend", "") }},
 	}
 	for _, c := range cases {
 		t.Run(filepath.Base(c.dir), func(t *testing.T) {

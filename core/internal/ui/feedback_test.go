@@ -87,7 +87,7 @@ func TestStatusPill(t *testing.T) {
 	}
 }
 
-// TestPadRight 钉住收敛后唯一实现的宽度语义（req:backend/jscompat-primitives#duplicate-implementations）。
+// TestPadRight 钉住收敛后唯一实现的宽度语义（req:core/jscompat-primitives#duplicate-implementations）。
 //
 // 宽度按 **rune** 计而非字节：中文按 1 个 rune 补齐，不会因 UTF-8 三字节把列宽
 // 算爆。`cli` 的列对齐与 `ui` 的药丸共用这一份实现，测试同时锁定中英文两档。

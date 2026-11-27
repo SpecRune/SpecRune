@@ -42,7 +42,7 @@
 新块取代旧块时：
 
 - **新块内**写一行 `取代：req:<file>#<slug>`（多个用逗号分隔；跨层写
-  `req:backend/<file>#<slug>`）。
+  `req:<layer>/<file>#<slug>`）。
 - **旧块**：改成指向新块的 `req:` 指针，或在其正文顶部加一行
   `> 已被 req:<file>#<slug> 取代（YYYY-MM-DD）；正文保留为历史。`。
 

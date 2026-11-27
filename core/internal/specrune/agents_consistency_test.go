@@ -406,7 +406,7 @@ func TestSkillCopiesMatchClaudePlugin(t *testing.T) {
 // TestSubagentDispatchInjectsRoleSkill 锁派发路径的兜底注入：即使安装模板
 // 落后或被用户改过，OpenCode/DSH 的派发侧仍带角色技能名与不可用兜底。
 // 断言必须落在调用点——只查指令文案是否存在的话，删掉整行注入仍然全绿
-// （req:backend/testing-guidelines#assertion-choice）。
+// （req:guides/testing-guidelines#assertion-choice）。
 // Codex 的对应行为由 TestCodexSubagentContextCarriesRoleSkill 覆盖；Pi 已无自带派发
 // 路径（req:subagents#subagent-host-dispatch），兜底载体移到 agent 定义，由
 // TestPiAgentDefinitions... 与技能正文断言覆盖。

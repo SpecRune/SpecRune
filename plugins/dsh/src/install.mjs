@@ -79,7 +79,7 @@ const PANEL_NAME = "specrune-panel";
 const PANEL_DIR = "panel";
 
 // protocol 是后端钩子帧协议的版本，不是产品版本。安装器只检查它，产品命令
-// 可以自由演进而不打断已装插件（.specrune/spec/backend/agent-plugin-contract.md）。
+// 可以自由演进而不打断已装插件（.specrune/spec/guides/agent-plugin-contract.md）。
 export const PROTOCOL = 1;
 
 // 插件声明编写时依赖的 installer-core API 版本。必须写字面量：从核心导入

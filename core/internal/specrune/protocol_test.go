@@ -20,7 +20,7 @@ func TestProtocolContractDocument(t *testing.T) {
 		t.Fatal("无法定位测试文件路径")
 	}
 	root := filepath.Clean(filepath.Join(filepath.Dir(thisFile), "..", "..", ".."))
-	raw, err := os.ReadFile(filepath.Join(root, ".specrune", "spec", "backend", "agent-plugin-contract.md"))
+	raw, err := os.ReadFile(filepath.Join(root, ".specrune", "spec", "guides", "agent-plugin-contract.md"))
 	if err != nil {
 		t.Fatalf("读取插件契约文档失败: %v", err)
 	}

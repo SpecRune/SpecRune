@@ -501,7 +501,7 @@ func (s *argSet) arg(i int) string {
 // 帮助路径返回 `&silentExit{code: 0}` 而不是 nil，**这一点是本函数的关键**：
 // nil 与「解析成功」同形，命令会继续执行命令本体——实测 `upgrade --help`
 // 于是先打印用法、再真的去 GitHub 查版本（404 → 退出码 1）。silentExit 的
-// 语义正是「结果已输出，只需一个退出码」（req:backend/cli-command-surface#exit-code-table），由它把
+// 语义正是「结果已输出，只需一个退出码」（req:core/cli-command-surface#exit-code-table），由它把
 // 「打印帮助」与「执行完毕」区分开。
 //
 // 用法文本经缓冲区中转而不是直接交给 fs 的 writer：flag 把**帮助**与**解析

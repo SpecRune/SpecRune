@@ -2,7 +2,7 @@
 
 > 覆盖构建与工具链、发布流水线与工具链版本来源、静态检查（`go fix` / `golangci-lint`）、依赖纪律、
 > jscompat 铁律、注释约定、分支纪律、提交前自查。
-> 不覆盖：测试纪律（req:backend/testing-guidelines#assertion-choice）。
+> 不覆盖：测试纪律（req:guides/testing-guidelines#assertion-choice）。
 
 ---
 
@@ -49,7 +49,7 @@
 
 **required checks 仍然没有。** 本仓是 GitHub Free 私有库，rulesets 与 branch protection 不可用，
 所以 CI 只负责**在 PR 上留红绿痕迹**，不能阻止合并。门禁结论以本机对**要推的那份提交**跑出的
-`task pr` 为准（req:backend/quality-guidelines#pre-commit-checklist）。
+`task pr` 为准（req:guides/quality-guidelines#pre-commit-checklist）。
 
 **fork PR 默认不跑。** 仓库 Settings → Actions → Fork pull request workflows 要求维护者 approve
 后才执行；没 approve 就没有 checks。这是 #76 的原始形状——**不能把「等 PR 上的 CI」当成检查手段**。
@@ -67,7 +67,7 @@ payments have failed or your spending limit needs to be increased」。判断方
 ### 本地发布 {#local-release}
 
 > npm 侧的 Node 版本、`npm-smoke` 的取舍、`TAG` 与 stage/publish 的幂等语义
-> 都不在这里复述——见 req:backend/npm-distribution#stage-contract。
+> 都不在这里复述——见 req:npm/npm-distribution#stage-contract。
 
 Actions 额度耗尽或不可用时，用 Taskfile 在同一台机器按发布流水线的顺序手工发版。
 **tag 的创建与推送仍由人完成**，Taskfile 不执行 `git tag` / `git push`。
@@ -110,14 +110,14 @@ stringsseq、mapsloop、slicescontains、errorsastype、newexpr 等，全集见 
 ## 静态检查：`golangci-lint` 必过 {#golangci-lint}
 
 - **入口**：`task lint` 的最后一步 = `cd core && golangci-lint run ./...`（第一步是 `go fix -diff`，
-  req:backend/quality-guidelines#go-fix）。**退出码即门禁**，不做「有命中也放过」。
+  req:guides/quality-guidelines#go-fix）。**退出码即门禁**，不做「有命中也放过」。
 - **linter 集合 = v2 默认 `standard`**：errcheck / govet / ineffassign / staticcheck / unused。
   `core/.golangci.yml` 只做两件事：豁免打印调用、关掉会截断告警的去重上限。除这两条外**不钉任何
   东西**——要加规则先改本节。
 - **`max-same-issues` 与 `max-issues-per-linter` 必须都为 0**（`.golangci.yml` 的 `issues` 段）：默认值分别
   是 3 与 50，同一类告警只吐 3 条、单 linter 最多 50 条——实测 268 条 errcheck 只显示出 12 条，
   「看着快修完了」是截断造成的错觉。**两个键都影响可见告警的条数，只关一个仍然截断。**
-- **必须带 `./...`、必须在 `core/` 下跑**（module 边界见 req:backend/directory-structure#module-layout）。
+- **必须带 `./...`、必须在 `core/` 下跑**（module 边界见 req:core/directory-structure#module-layout）。
 - **工具缺失即失败**：Taskfile 的 precondition 打印安装命令，而不是让「没跑」长得像「通过」。
 - **typecheck 先于 linter**：某包编译不过时该包所有 linter 被静默跳过，只报一条
   `[linters_context] typechecking error`。输出里只剩编译错误时先修编译。
@@ -168,8 +168,8 @@ defer func() { _ = key.Close() }()
 
 | 被否方案 | 原因 |
 |---|---|
-| `flag` 包做子命令解析 | 在第一个位置参数后停止解析选项，`task create <title> --slug x` 直接失败 → 手写分发（req:backend/cli-command-surface#parse-args） |
-| 第三方 YAML 库 | 子集解析器可控；`gopkg.in/yaml.v3` 维护不活跃（req:backend/storage-guidelines#yaml-parser） |
+| `flag` 包做子命令解析 | 在第一个位置参数后停止解析选项，`task create <title> --slug x` 直接失败 → 手写分发（req:core/cli-command-surface#parse-args） |
+| 第三方 YAML 库 | 子集解析器可控；`gopkg.in/yaml.v3` 维护不活跃（req:core/storage-guidelines#yaml-parser） |
 | cobra 类命令框架 | 手写分发已覆盖「子命令 + 位置参数 + 任意位置长选项 + 布尔短选项聚合 + 可重复选项」；若将来替换分发器，先写决策笔记并更新本表 |
 
 ---
@@ -187,7 +187,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 ```
 
 **命中很多是常态**。正确的判据不是「命中处都是展示路径」，而是**逐处能说清为什么这里用
-`strings.ToLower` 是安全的**（三问判据见 req:backend/jscompat-primitives#full-vs-simple-mapping）。
+`strings.ToLower` 是安全的**（三问判据见 req:core/jscompat-primitives#full-vs-simple-mapping）。
 
 | 类别 | 判据 | 实例 |
 |---|---|---|
@@ -254,7 +254,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 → `git push` 一律禁止）。
 
 - **建 PR**：`gh pr create --base master --head <branch>`。评审挂在 PR 上；`.github/workflows/ci.yml`
-  会在 PR 上跑 `task pr`（req:backend/quality-guidelines#ci-version-source），但 fork PR 需维护者
+  会在 PR 上跑 `task pr`（req:guides/quality-guidelines#ci-version-source），但 fork PR 需维护者
   approve 才执行，且没有 required checks，所以建 PR 前必须在本机跑完全部检查。
 - **建 PR 前先跑收尾（`finish-work`）**：本分支必须已经跑过 `task finish`、`session record`、
   `task archive <task>`，两笔自动提交（`chore: record session`、`chore(task): archive …`）落在**这个
@@ -280,7 +280,7 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   `go fix ./...` 却没提交时，`task lint` 本机绿、推上去的提交在发布流水线里照样红——「打 tag 后
   才发现 lint 失败」多半就是这么来的。所以建 PR 前先 `git status --short` 确认工作区干净（或改动
   都已提交），再跑上面的检查；已经建了才发现红，把 `go fix` 的改写单独提一个 `chore:` 提交推上去
-  （req:backend/quality-guidelines#go-fix），别把红留到发版。
+  （req:guides/quality-guidelines#go-fix），别把红留到发版。
 - **本地合并没有挂载点**：review 发生在 PR 上；先本地 merge 再 push，等于删掉「复核后才进基线」
   这一步。
 - **平台侧没有强制门禁，CI 只留痕迹**：本仓是 GitHub Free 上的私有库，rulesets 与 branch
@@ -304,4 +304,4 @@ cd core && gofmt -l . && go vet ./...
 ```
 
 `task pr` 串起的五步都硬卡退出码，**没有豁免**；`task lint` 命中处置见上文两节。
-**这份清单同时是建 PR 的前置门禁**，且必须对着要推的那份提交——见 req:backend/quality-guidelines#merge-via-pr。
+**这份清单同时是建 PR 的前置门禁**，且必须对着要推的那份提交——见 req:guides/quality-guidelines#merge-via-pr。

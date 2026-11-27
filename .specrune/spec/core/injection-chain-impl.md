@@ -5,8 +5,8 @@
 > **行为契约**见 [injection-chain.md](../injection-chain.md)（根目录散文）。
 > 
 > 2026-10-24：本文件是从 `../injection-chain.md` 按**纯搬运**拆出的实现半边（触达 32768 B
-> 上限，判据与语义一字未改）。锚点全部保留，故 `req:injection-chain#<slug>` 与历史写法
-> `req:backend/injection-chain#<slug>` 都仍可解析。
+> 上限，判据与语义一字未改）。锚点全部保留，故 `req:injection-chain#<slug>` 与带层前缀的旧写法
+> `req:backend/injection-chain#<slug>` 都仍可解析（后者靠前缀回退到根目录）。
 
 ---
 
@@ -172,7 +172,7 @@
 > `SaveSnapshot`。
 
 - **新记录 `Stable` 恒 false。** 会话路径同一会话里最新那份通常 `false`、更早那份 `true`——读侧
-  不能把会话记录当子代理语义直接用（req:backend/disk-format#snapshot 已记）。
+  不能把会话记录当子代理语义直接用（req:core/disk-format#snapshot 已记）。
 - **`contextKey == ""` 不记**：无会话身份的轮次不参与「同一会话」判据。
 
 ### 索引里的 `Latest`：**既有 ID 就地更新**
@@ -237,7 +237,7 @@ ResolveActiveTask(root, contextKey)            // cli/context.go:467
 
 > **为什么 TaskID 为空时保留槽位**：填空串会产出 `Active task: ` 尾随空格。**填值而非删行**是
 > req:breadcrumb-task-placeholder#breadcrumb-task-placeholder 的 R2：模板一个字都不动，删行会让
-> 各平台各自的 `workflow.md` 与 req:backend/disk-format#workflow-placeholders 的逐字契约漂移。
+> 各平台各自的 `workflow.md` 与 req:core/disk-format#workflow-placeholders 的逐字契约漂移。
 
 ### 刻意不加哨兵注释
 
@@ -281,7 +281,7 @@ ResolveActiveTask(root, contextKey)            // cli/context.go:467
 
 ## workflow 模板两变体与两种占位符
 
-> 本节已拆到 req:backend/workflow-templates#workflow-templates——触达注入预算上限后的**纯搬运**。
+> 本节已拆到 req:core/workflow-templates#workflow-templates——触达注入预算上限后的**纯搬运**。
 
 ---
 

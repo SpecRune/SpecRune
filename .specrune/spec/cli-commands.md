@@ -3,7 +3,7 @@
 ### 已退役：控制台与 repo prune（v0.4.0） {#console-detail-view} {#console-full-clickable-truncation} {#console-visual-system} {#stale-repo-prune} {#repo-prune-contract-retired}
 
 `internal/console`、`web/` 与用户级仓库登记已整体删除，本仓库回归零网络服务面。
-现行 CLI 面见 req:upgrade-contract#upgrade-behavior-contract；磁盘格式以 req:backend/disk-format 为锚点。
+现行 CLI 面见 req:upgrade-contract#upgrade-behavior-contract；磁盘格式以 req:core/disk-format 为锚点。
 保留的教训：只增不减的名单必然沉淀死条目；凡「内存副本 + 磁盘文件」的双真相结构，先问清理路径是否对称。
 
 ---
@@ -323,7 +323,7 @@ initHelp 必须为两项各给出**条目行**，且关键语义落在条目行�
 
 ### 边界影响与自我纠错 {#option-registration-boundary}
 
-`parseArgs` 不拒未知 flag（既有契约，见 `.specrune/spec/backend/cli-command-surface.md`
+`parseArgs` 不拒未知 flag（既有契约，见 `.specrune/spec/core/cli-command-surface.md`
 req:scope#v01-feature-scope）：删除后旧别名写法**静默失效**——不会报「未知选项」。自我纠错闭环仍成立
 （req:cli-contract#cli-discovery-contract）：误用别名的典型形态会让正名侧的既有报错接住——例：`task create --desc "x"`
 因标题为空触发 usagef，报错文本列出正名 `--description`；`init` 缺 `--developer`

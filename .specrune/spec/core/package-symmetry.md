@@ -2,7 +2,7 @@
 
 > 覆盖 `dispatch --package` 与 `context compile --package` 的同一份语义：解析、生效范围、
 > slug 提升、底单兜底回填、装配权重、拼错告警、落盘对账。
-> 不覆盖：`parseArgs`、退出码表、仓库定位链（req:backend/cli-command-surface#repo-location-chain）。
+> 不覆盖：`parseArgs`、退出码表、仓库定位链（req:core/cli-command-surface#repo-location-chain）。
 
 **范围**：任何改动 `splitPackageFlag` / `latestDispatchPriority` / `interleaveGroups` /
 `DispatchRecord.PriorityPkgs` 的工作。

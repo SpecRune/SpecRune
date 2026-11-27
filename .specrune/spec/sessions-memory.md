@@ -65,7 +65,7 @@ Workspace / Tasks / Spec / Archive 四行齐备，Archive 行逐字符等于契�
    截断后长度必然不等。判据必须是**原文**相等，截断只用于显示。
 2. **`Task` 并非恒等于标题**：「按构造相同」只对**当前写入侧**成立——实测有历史条目的标题
    与 Task 在 fork 后缀处不同。指不出覆盖历史条目的依据就写「待核实」，别写「刻意如此」
-   （req:backend/quality-guidelines#comment-doc-conventions）。据此归属实际由**标题**承载，
+   （req:guides/quality-guidelines#comment-doc-conventions）。据此归属实际由**标题**承载，
    `task=` 栏在多数条目上不提供额外信息。
 
 摘要**不注入正文**（最长的能占一整屏）；`Next Steps` 缺失静默省略不告警——36 条历史里 25
@@ -152,7 +152,7 @@ journal 不再追加、不再轮转，「写到第几行」既无意义（那是
 - **唯一写入点**：`recordStartState`（`core/internal/specrune/store.go`），与 `branch` 同一次
   读写、同一个容错。
 - **展示**：会话上下文读原始 JSON 的 `worktree_path`，`TaskSummaryOf` 在值非空时附上。
-- **磁盘语义**：以 req:backend/disk-format#task-json-keys 的 `worktree_path` 行为准。
+- **磁盘语义**：以 req:core/disk-format#task-json-keys 的 `worktree_path` 行为准。
 
 ### 明确不做（Out of Scope） {#worktree-path-out-of-scope}
 
@@ -295,7 +295,7 @@ finish-work 仍能写记录，`developer` 字段为空。
 ### 定位 {#conversion-positioning}
 
 结构化搬迁之后、幂等补缺之前，`import` 把旧 journal 逐块转成逐会话记录（记录格式见
-req:sessions-memory#record-contract 与 req:backend/disk-format#session-record-file）。这是「保留历史 + 硬切新格式」的落地：
+req:sessions-memory#record-contract 与 req:core/disk-format#session-record-file）。这是「保留历史 + 硬切新格式」的落地：
 journal 语料的解析知识只留在这次一次性转换里，运行期读路径不再需要它。
 
 ### 契约 {#conversion-contract}
@@ -363,7 +363,7 @@ req:sessions-memory#conversion-contract 的触发条件（仅在旧根 `cmdImpor
 - `--grep` 命中集与既有 `--grep` **相同**（判据同为富摘要行含关键词），只换渲染；
   零命中仍是查询结果（0 + 提示）。
 - `--json` 输出 `[]TimelineEntry`（升序），复用列表的 `--json` 检查点
-  （req:backend/cli-command-surface#json-bypass-discipline 计数不变）。
+  （req:core/cli-command-surface#json-bypass-discipline 计数不变）。
 - `--timeline` 与 `--session` 用法错（2）；`-n` 非法 2；无记录 0；非 TTY / `--json` 零 ANSI。
 
 **不引入存储侧「首行前缀契约」**：记录首行是 frontmatter 定界 `---`（req:sessions-memory#record-contract），

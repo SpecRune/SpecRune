@@ -30,7 +30,7 @@ import { fileURLToPath } from "node:url";
 // 二进制定位 + 熔断
 
 // npm 全局安装的 Windows bin 只有 specrune.cmd，没有 .exe；spawn 不能直接执行
-// .cmd（req:backend/npm-distribution#launcher-contract）。win32 下按
+// .cmd（req:npm/npm-distribution#launcher-contract）。win32 下按
 // SPECRUNE_BIN → specrune.exe → specrune.cmd 解析，.cmd 经 cmd.exe 拉起。
 type BinarySpec = { command: string; viaCmd: boolean };
 

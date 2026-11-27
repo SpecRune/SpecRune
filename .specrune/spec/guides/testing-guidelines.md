@@ -27,7 +27,7 @@ cd core && go test ./... -count=1
 `task lint` 仍必须跑完整的 `go fix -diff ./...` 与 `golangci-lint run ./...` 两步；任一步非零，
 测试阶段不算通过。`go fix` 改写后若编译或测试失败，先修复改写造成的问题，再重新执行该顺序，
 不得把 lint 失败留到测试之后处理。具体 linter 集合、版本和错误处置遵循
-`req:backend/quality-guidelines#go-fix` 与 `req:backend/quality-guidelines#golangci-lint`。
+`req:guides/quality-guidelines#go-fix` 与 `req:guides/quality-guidelines#golangci-lint`。
 
 ---
 
@@ -93,7 +93,7 @@ styled 档的降级档位由 lipgloss 在**出口处读进程环境**推导，�
 渲染**——「输出不含 `\x1b`」的断言于是**恒真**：把被测代码里该 `return` 的那一行删掉、让它继续
 走样式路径，用例照样全绿。
 
-- 正解：`t.Setenv("CLICOLOR_FORCE", "1")` 强推 styled 档（req:backend/ui-guidelines#degradation-matrix 的降级矩阵），
+- 正解：`t.Setenv("CLICOLOR_FORCE", "1")` 强推 styled 档（req:core/ui-guidelines#degradation-matrix 的降级矩阵），
   再 `t.Setenv("COLORTERM", "truecolor")` 钉死 profile，**并另配一条**「同一环境下文本路径必须吐
   得出转义序列」的守护，证明断言的前提真的成立。范本：`cli/json_style_test.go` 的
   `TestStyledPathIsObservable`。
@@ -201,7 +201,7 @@ Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓当前入口�
 `TestCommandsAreThinPointers` 会把复制的步骤命令判红。
 
 `workflow.md` 的两种占位符（`{task}` 要填、`<task>` 不能填）与各自的计数见
-req:backend/workflow-templates#placeholders。
+req:core/workflow-templates#placeholders。
 
 ---
 

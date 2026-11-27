@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// installchannel.go 判定本进程是 npm 安装还是独立二进制（req:backend/npm-distribution#launcher-contract）。
+// installchannel.go 判定本进程是 npm 安装还是独立二进制（req:npm/npm-distribution#launcher-contract）。
 //
 // npm 启动器注入 SPECRUNE_LAUNCHER=npm（npm/cli/lib/launcher.js），这是显式信号；
 // 路径（node_modules）是兜底——用户绕过启动器直接执行平台包里的二进制时没有 env，

@@ -262,7 +262,7 @@ func (a *App) cmdSessionRecord(args []string) error {
 	//
 	// 短路必须早于下面两行——既早于 --title 校验，也早于 requireRepo。理由
 	// 不是顺序上的洁癖：parseArgs 的兜底分支把位置之后遇到的未知 flag 记成
-	// bools[name]=true（req:backend/cli-command-surface#parse-args），于是 `session record --title X --help`
+	// bools[name]=true（req:core/cli-command-surface#parse-args），于是 `session record --title X --help`
 	// 解析出 title="X" + help=true。短路若落在 title 校验**之后**，
 	// `--help` 的用户会拿到一条真记录加一次真提交——与 `update --help` 同类的
 	// 失控，且这里丢的是不可撤销的历史。

@@ -4,8 +4,9 @@
 >
 > - **根目录下的 `.md`**（本文件所在处）是产品行为与范围的**权威**（normative），读者是计划与
 >   实现阶段；
-> - **`<layer>/` 子目录**（如 `backend/`、`guides/`）是**实现约定**：`backend/` 讲 `core/` 的 Go
->   怎么写、跑什么、怎么发；`guides/` 只剩两份写作约定（命令清单、技能与包）。讲实现时以它们为准。
+> - **`<layer>/` 子目录**（如 `core/`、`npm/`、`plugins/`、`guides/`）是**实现约定**：`core/` 讲 `core/`
+>   的 Go 怎么写、跑什么；`npm/` 讲打包与发布；`plugins/` 讲宿主插件；`guides/` 是跨层的写作与
+>   判断约定。讲实现时以它们为准。
 >
 > 这两类曾经分处 `requirements/` 与 `backend/` 两棵并列子树，靠目录名区分谁是权威。合并成单层后
 > 判据改为**目录深度**：根目录 = 散文（行为契约），子目录 = 实现规范（`isRootProse`）。
@@ -16,8 +17,8 @@
 > 来龙去脉在任务执行记录里。
 >
 > **锚点**：每个契约块标题带 `{#slug}`（文件内唯一，新增契约=新增块，不依赖追加位置）。
-> 引用写作 `req:<file>#<slug>`；历史写法 `req:backend/<file>#<slug>` 仍可解析——`backend/` 前缀
-> 找不到文件时回退到根目录找同名文件，故老引用不必整仓改写。
+> 引用写作 `req:<layer>/<file>#<slug>`（根目录散文省略 `<layer>/`）；带层前缀的写法在
+> `spec/<layer>/<file>.md` 找不到时回退根目录找同名文件，故跨层引用不必写绝对路径。
 > 旧 `§N` 号只存在于 git 历史里，不再是解析路径。
 >
 > **历史留在 git，不留在这里**：退役的契约正文删掉，只留一行指针与 slug；「当初为什么这样、
@@ -75,16 +76,19 @@
 
 | 目录 | 覆盖范围 |
 |------|----------|
-| [backend/](./backend/) | `core/` 的 Go 实现约定：命令面、磁盘格式、IPC、存储、内存、平台注册 |
-| [backend/npm-distribution.md](./backend/npm-distribution.md) | npm 包模型、平台映射、启动器、打包/发布契约与自动测试覆盖（req:backend/npm-distribution#package-model req:backend/npm-distribution#launcher-contract req:backend/npm-distribution#stage-contract req:backend/npm-distribution#publish-contract req:backend/npm-distribution#ci-coverage req:backend/npm-distribution#install-awareness） |
-| [guides/](./guides/) | 只剩两份写作约定：命令清单、技能与包的写作禁令（构建/日志/测试纪律已并入 backend/） |
+| [core/](./core/) | `core/` 的 Go 实现约定：命令面、磁盘格式、IPC、存储、内存、jscompat、UI、工作流模板 |
+| [npm/](./npm/) | `npm/` 的打包与发布契约，含自动测试覆盖（req:npm/npm-distribution#package-model req:npm/npm-distribution#launcher-contract req:npm/npm-distribution#stage-contract req:npm/npm-distribution#publish-contract req:npm/npm-distribution#ci-coverage req:npm/npm-distribution#install-awareness） |
+| [plugins/](./plugins/) | 宿主插件的客户端状态契约（req:plugins/dsh-panel-state#scope） |
+| [guides/](./guides/) | 跨层约定：命令清单、技能与包的写作禁令、构建/日志/测试纪律、插件协议与平台边界 |
 
 ## 何时读
 
 | 场景 | 先读 |
 |------|------|
 | 定「产品做什么 / 契约是什么」，或需要引用行为条款时 | 本目录；按上表定位主题文件 |
-| 写或改 `core/` 的 Go 代码 | [backend/](./backend/)；行为依据回本目录取 |
+| 写或改 `core/` 的 Go 代码 | [core/](./core/)；行为依据回本目录取 |
+| 打包、发布、宿主安装器 | [npm/](./npm/)；行为依据回本目录取 |
+| 改 `plugins/` 下的插件 | [plugins/](./plugins/)；宿主派发见 [subagents.md](./subagents.md) |
 | 注入链 / 快照 / 面包屑的运行时语义 | [injection-chain.md](./injection-chain.md)、[injection-runtime.md](./injection-runtime.md) |
 | 任务状态机、归档 | [task-lifecycle.md](./task-lifecycle.md)、[task-workflow.md](./task-workflow.md) |
 | 会话记录与 `mem` | [sessions-memory.md](./sessions-memory.md) |
@@ -95,5 +99,12 @@
 > 分节编号（§N）不再作为锚点身份。
 >
 > 2026-10-24：`requirements/` 与 `backend/` 两棵并列子树合并为单层——散文文件升到 `spec/` 根目录，
-> 实现约定留在 `backend/` 子目录，写作指南留在 `guides/` 子目录。原 `backend/index.md` 已删，
-> 本文件是**唯一**索引。
+> 实现约定留在子目录，写作指南留在 `guides/` 子目录。原 `backend/index.md` 已删，本文件是各层的
+> 总索引（`guides/` 自己另有一份，管该层目录与去向）。
+>
+> 2026-11-26：子目录从单一 `backend/` 拆开，按**代码刀口**取名：`core/` 管 `core/` 的 Go、
+> `npm/` 管打包发布、`plugins/` 管宿主插件。原先装进 `backend/` 但跨刀口的几份没地方可放：
+> 构建/日志/测试纪律对全仓成立，插件协议与平台边界是 `core/` 与 `plugins/` 的共同约束——
+> 它们进 `guides/`，跟着该层已有的定义「同一条约束只写一处，这里只放两边都装不下的」。
+> 旧层名 `backend/` 不再存在，其 `req:backend/<file>` 引用已全量重写；引用根级散文的写法
+> 引用根级散文的老写法（`req:backend/injection-chain#…`）也收成了 `req:injection-chain#…`。

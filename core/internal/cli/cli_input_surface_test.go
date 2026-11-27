@@ -18,7 +18,7 @@ import (
 	"specrune/internal/specrune"
 )
 
-// D1：取值回退的止步条件（req:backend/cli-command-surface#parse-args）
+// D1：取值回退的止步条件（req:core/cli-command-surface#parse-args）
 
 // TestParseArgsValueFallbackStopsAtFlagLikeToken：取值回退只对「像旗标的
 // token」止步，`-x` 与 `--x` 都算，**纯数字不算**。

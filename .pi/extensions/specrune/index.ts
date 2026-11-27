@@ -94,7 +94,7 @@ const RETRY_COOLDOWN_MS = 30_000;
 const HEADER_END = "\r\n\r\n";
 
 // npm 全局安装的 Windows bin 只有 specrune.cmd，没有 .exe；spawn 不能直接执行
-// .cmd（req:backend/npm-distribution#launcher-contract）。定位顺序见
+// .cmd（req:npm/npm-distribution#launcher-contract）。定位顺序见
 // locateSpecruneBinary；任何一档命中 .cmd / .bat 都经 cmd.exe 拉起。
 type BinarySpec = { command: string; viaCmd: boolean };
 

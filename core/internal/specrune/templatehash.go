@@ -59,7 +59,7 @@ func HashesPath(cwd string) string {
 //
 // 「不可用」必须与「空」分开：空清单对 uninstall 是安全信号（没有 unlink 授权），
 // 对 update 却是危险信号（会被读成「本工具没装任何东西」）。压成同一个空表，
-// 等于让危险的方向假扮成安全的方向（req:backend/storage-guidelines#manifest-read-states）。
+// 等于让危险的方向假扮成安全的方向（req:core/storage-guidelines#manifest-read-states）。
 type ManifestState int
 
 const (

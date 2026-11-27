@@ -22,7 +22,7 @@ var legacyRootResearchRe = regexp.MustCompile(`(?i)^research-([^/]+)\.md$`)
 // DoctorResult 是一次 doctor 运行的产物。条目全部带相对仓库根的文件
 // 定位，人读直接可行动；JSON 消费方按 Errors/Warnings/Fixed 三组取。
 type DoctorResult struct {
-	// InstallChannel 是当前 CLI 的安装渠道：npm / standalone（req:backend/npm-distribution#launcher-contract）。
+	// InstallChannel 是当前 CLI 的安装渠道：npm / standalone（req:npm/npm-distribution#launcher-contract）。
 	InstallChannel string
 	// Disabled 表示项目未激活：缺少 .specrune/ 或存在 .specrune-disabled。
 	// 禁用不是错误，DoctorResult.OK 仍为 true。

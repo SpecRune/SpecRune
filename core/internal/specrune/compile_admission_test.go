@@ -195,7 +195,7 @@ func TestGhostManifestEntryWarnsInSnapshot(t *testing.T) {
 		t.Errorf("清单本身可读，正文不该出现「未能读取」头：\n%s", res.Block)
 	}
 
-	// 落盘形态也要对上：键名是磁盘格式契约的一部分（req:backend/disk-format#snapshot）。
+	// 落盘形态也要对上：键名是磁盘格式契约的一部分（req:core/disk-format#snapshot）。
 	raw, err := os.ReadFile(snapshotPath(root, res.Snapshot.Meta.ID))
 	if err != nil {
 		t.Fatalf("读取快照文件失败: %v", err)
@@ -329,7 +329,7 @@ func TestManifestMissingWarnsInResultBlockAndSnapshot(t *testing.T) {
 		t.Errorf("告警必须随快照落盘（事后唯一可回答的地方），实际 warnings=%v", res.Snapshot.Warnings)
 	}
 
-	// 落盘形态也要对上：键名是磁盘格式契约的一部分（req:backend/disk-format#snapshot）。
+	// 落盘形态也要对上：键名是磁盘格式契约的一部分（req:core/disk-format#snapshot）。
 	raw, err := os.ReadFile(snapshotPath(root, res.Snapshot.Meta.ID))
 	if err != nil {
 		t.Fatalf("读取快照文件失败: %v", err)

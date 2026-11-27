@@ -320,7 +320,7 @@ rules 三处必须同说一套章节集——**以 brainstorm skill 的 Artifact
 | 骨架 | `specrune.DefaultPRDContent`（`core/internal/specrune/io.go`） |
 | workflow 指引 | `DefaultWorkflowMD()` §1.1（`core/internal/specrune/scaffold.go`）、tdd 模板 §1.1（`core/internal/specrune/workflowtemplates.go`）、安装副本 `.specrune/workflow.md` §1.1 |
 | 唯一权威 | `.agents/skills/specrune-brainstorm/SKILL.md` 的 Artifact rules |
-| 磁盘语义 | `req:backend/disk-format#artifacts-and-manifest` |
+| 磁盘语义 | `req:core/disk-format#artifacts-and-manifest` |
 
 **守护机制**：`core/internal/specrune/prdskeleton_test.go` 断言骨架的二级标题集合与顺序、
 两份 workflow 模板的 §1.1 均点名六章节、brainstorm skill 的 Artifact rules 含同一章节集

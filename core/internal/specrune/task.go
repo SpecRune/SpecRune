@@ -464,7 +464,7 @@ func countDone(children []string, statuses map[string]string) int {
 //   - 研究代理写出的 `{"path":..,"description":..}` 变体（research.md 里的示例）
 //
 // 坏行（不是 JSON 对象、没有 file/path）不让整个清单失效，但也不静默丢弃：
-// 以 Skipped 非空的行带出原因（req:backend/disk-format#artifacts-and-manifest）。
+// 以 Skipped 非空的行带出原因（req:core/disk-format#artifacts-and-manifest）。
 // 空行不占位。
 func ReadContextFile(path string) ([]ContextEntryRow, error) {
 	raw, err := os.ReadFile(path)

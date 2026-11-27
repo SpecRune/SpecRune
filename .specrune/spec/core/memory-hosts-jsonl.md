@@ -4,7 +4,7 @@
 > （包头两条性质、0x7b 快速拒绝、一句话契约、三个读取器、时间戳三来源、区间过滤两原语），
 > jsonl.go 签名、JSONL 侧必测项与 inRange 基例。
 > 跨宿主总览、三条不对称性、加宿主流程、校验与错误矩阵全表、必测项跨宿主行与 golden 方法论
-> 见 req:backend/memory-guidelines#adapter-matrix（必测项见 req:backend/memory-guidelines#test-assertions）。
+> 见 req:core/memory-guidelines#adapter-matrix（必测项见 req:core/memory-guidelines#test-assertions）。
 
 ---
 
@@ -14,9 +14,9 @@
 |---|---|
 | 新增或修改 Claude / Codex / DSH / Grok / Pi 适配器 | 对照下表「路径 / 关键 schema / 过滤与特例」三列 |
 | 改 JSONL 读取本身（分块、解码、提前停止） | 见下方 JSONL 解析节 |
-| 排查「宿主装了但 `mem list` 列不出」 | 先对照下表路径列，再查 req:backend/memory-guidelines#validation-error-matrix |
+| 排查「宿主装了但 `mem list` 列不出」 | 先对照下表路径列，再查 req:core/memory-guidelines#validation-error-matrix |
 | 排查「会话被 `--since` 丢掉 / 多出来」 | 区间过滤两原语见 JSONL 解析节；会话列表实际用的是 `inRangeOverlap` |
-| 新增一个读 JSONL 的新宿主 | 加宿主四件套见 req:backend/memory-guidelines#adding-a-host |
+| 新增一个读 JSONL 的新宿主 | 加宿主四件套见 req:core/memory-guidelines#adding-a-host |
 
 ---
 
@@ -47,7 +47,7 @@ ASCII 的 `{`。
 > **为什么是逐块解码、而不是整体解码**：每读一块就**单独**做一次有损解码再与 leftover 拼接
 > （`chunk := leftover + decodeUTF8Lossy(...)`）。这不是实现细节而是与上游对齐的语义：跨块切在
 > 多字节字符中间时，逐块解码会产出**两个** U+FFFD，整体解码只会产出一个。**分块方式与解码
-> 算法必须一起对齐**——见 req:backend/jscompat-primitives#utf8-lossy-decode。
+> 算法必须一起对齐**——见 req:core/jscompat-primitives#utf8-lossy-decode。
 
 ### 一句话契约：**JSONL 层永不返回错误**
 
@@ -67,7 +67,7 @@ ASCII 的 `{`。
 
 | 来源 | 处理 |
 |---|---|
-| ISO 字符串 | 走 `ParseISOMillis` → **JS 时区分叉**（req:backend/jscompat-primitives#timezone-fork） |
+| ISO 字符串 | 走 `ParseISOMillis` → **JS 时区分叉**（req:core/jscompat-primitives#timezone-fork） |
 | epoch 数字 | **必须先做类型判断再做值域裁剪**，否则 RangeError 会抛出行循环。范围 `(0, 8.64e15]` —— **epoch 0 被判为「没有时间戳」而不是 1970** |
 | 文件名内嵌 | **解析不出来返回空串** —— 上游在这里会抛 RangeError 带崩命令，畸形文件名不该有这种权力 |
 

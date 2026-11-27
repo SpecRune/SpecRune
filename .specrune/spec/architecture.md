@@ -150,7 +150,7 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 - **连续 3 次 spawn 失败 → 冷却 30s**，冷却期内不再重试并显式告警，不静默失败
   （req:architecture#daemon-lifecycle-retired 健壮性改写后的落点）。per-call 下熔断**比常驻版更要紧**：常驻版一次会话只 spawn
   一次，per-call 每轮都 spawn，二进制缺失会让每轮都失败——熔断是唯一的止血手段。
-- **降级也要留日志**（`.specrune/spec/backend/logging-guidelines.md`）：微缓存回退、
+- **降级也要留日志**（`.specrune/spec/guides/logging-guidelines.md`）：微缓存回退、
   跳过注入、熔断进入冷却，都是「功能还在跑但少了东西」的静默失败，不记就无法归因。
 - **子进程死了就是那一次调用失败，不存在「重起」**：per-call 没有可重起的常驻实例，
   下一轮自然是全新进程。**不在坏流上恢复**（`cli/hookserve.go` 既有口径：

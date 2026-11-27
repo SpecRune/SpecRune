@@ -17,15 +17,21 @@ import (
 // `implement.jsonl` 按路径引用、由子代理按路径读取的目录，所以 file set 仍是
 // 契约：多铺的代价是噪音，少铺的代价是子代理报告「规范不存在」。
 
-// wantSpecFiles 是两种项目类型应落盘的文件集合（fullstack 是两者之和）。
-var wantSpecFiles = map[SpecProjectType][]string{
-	SpecTypeBackend:  {"backend/index.md"},
-	SpecTypeFrontend: {"frontend/index.md"},
+// wantSpecFiles 是层目录名对应的落盘文件（每层只有一份 index.md）。
+//
+// 用层名而不是项目类型作键：层集合已由 SpecLayersForType 决定，这张表只锁
+// 「某个层目录下应有什么文件」，不必为 fullstack 再重复一遍加法。
+var wantSpecFiles = map[string][]string{
+	"backend":  {"backend/index.md"},
+	"frontend": {"frontend/index.md"},
 }
 
-func fullstackSpecFiles() []string {
-	out := append([]string{}, wantSpecFiles[SpecTypeBackend]...)
-	out = append(out, wantSpecFiles[SpecTypeFrontend]...)
+// specFilesForType 把层集合展开成应落盘的文件路径。
+func specFilesForType(t SpecProjectType) []string {
+	var out []string
+	for _, layer := range SpecLayersForType(t) {
+		out = append(out, wantSpecFiles[layer]...)
+	}
 	return dedupeSorted(out)
 }
 
@@ -120,13 +126,13 @@ func TestSpecFileSetPerProjectType(t *testing.T) {
 			name:        "backend-only: go.mod",
 			files:       map[string]string{"go.mod": "module demo\n"},
 			wantType:    SpecTypeBackend,
-			wantSpecSet: dedupeSorted(wantSpecFiles[SpecTypeBackend]),
+			wantSpecSet: specFilesForType(SpecTypeBackend),
 		},
 		{
 			name:        "frontend-only: vite config",
 			files:       map[string]string{"vite.config.ts": "export default {}\n"},
 			wantType:    SpecTypeFrontend,
-			wantSpecSet: dedupeSorted(wantSpecFiles[SpecTypeFrontend]),
+			wantSpecSet: specFilesForType(SpecTypeFrontend),
 		},
 		{
 			name: "fullstack: go.mod + react dep",
@@ -135,20 +141,20 @@ func TestSpecFileSetPerProjectType(t *testing.T) {
 				"package.json": `{"dependencies":{"react":"^19.0.0"}}`,
 			},
 			wantType:    SpecTypeFullstack,
-			wantSpecSet: fullstackSpecFiles(),
+			wantSpecSet: specFilesForType(SpecTypeFullstack),
 		},
 		{
 			name:        "unknown falls back to fullstack",
 			files:       map[string]string{"README.md": "# nothing to go on\n"},
 			wantType:    SpecTypeFullstack,
-			wantSpecSet: fullstackSpecFiles(),
+			wantSpecSet: specFilesForType(SpecTypeFullstack),
 		},
 		{
 			name:        "explicit --type wins over detection",
 			files:       map[string]string{"go.mod": "module demo\n"},
 			explicit:    SpecTypeFrontend,
 			wantType:    SpecTypeFrontend,
-			wantSpecSet: dedupeSorted(wantSpecFiles[SpecTypeFrontend]),
+			wantSpecSet: specFilesForType(SpecTypeFrontend),
 		},
 	}
 	for _, c := range cases {
@@ -178,7 +184,8 @@ func TestSpecIndexLinksResolve(t *testing.T) {
 	}, InitParams{})
 
 	linkRe := regexp.MustCompile(`\]\(\./([^)]+)\)`)
-	for _, rel := range []string{"backend/index.md", "frontend/index.md"} {
+	for _, layer := range SpecLayersForType(SpecTypeFullstack) {
+		rel := layer + "/index.md"
 		p := filepath.Join(root, DirWorkflow, DirSpec, filepath.FromSlash(rel))
 		raw, err := os.ReadFile(p)
 		if err != nil {
@@ -234,9 +241,10 @@ func TestSpecDocsAreLF(t *testing.T) {
 // 事故：当时的三份 guides 文档与两个 directory 模板的代码围栏全部损坏）。
 func TestSpecDocsContainNoSpliceJunk(t *testing.T) {
 	var docs []SpecDoc
-	docs = append(docs, backendSpecDocs("")...)
-	docs = append(docs, frontendSpecDocs("")...)
-	docs = append(docs, backendSpecDocs("api/")...)
+	for _, layer := range SpecLayersForType(SpecTypeFullstack) {
+		docs = append(docs, specDocsForLayer(layer, "")...)
+		docs = append(docs, specDocsForLayer(layer, "api/")...)
+	}
 	for _, doc := range docs {
 		for _, junk := range []string{"+ tick +", "+ fence +"} {
 			if strings.Contains(doc.Content, junk) {
