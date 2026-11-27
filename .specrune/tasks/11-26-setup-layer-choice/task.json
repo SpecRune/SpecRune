@@ -19,7 +19,7 @@
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": "11-26-decouple-layer-skeleton",
+  "parent": null,
   "depends_on": [
     "11-26-layer-agnostic-templates"
   ],

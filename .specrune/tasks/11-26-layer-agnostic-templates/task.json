@@ -19,7 +19,7 @@
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": "11-26-decouple-layer-skeleton",
+  "parent": null,
   "decompose_reason": "三处硬编码层名的代码同属一个函数族的合流：模板函数、清单项、PRD 段共用 SpecLayersForType 一个出口，拆开会让中间态编译不过（SpecDocsForLayer 与 *SpecDocs 的签名互相依赖），且测试必须一次性对齐模板形态。",
   "relatedFiles": [],
   "notes": "",
