@@ -24,11 +24,11 @@ SpecRune 的产品层骨架目前把 `backend` / `frontend` 写死在 Go 源码�
 
 ## Acceptance Criteria
 
-- [ ] `cd core && go test ./...` 全绿，`go fix -diff ./...` 与 `golangci-lint run ./...` 无输出
-- [ ] `grep -rn '"backend"\|"frontend"' core/internal/specrune/{spectemplates,initbootstrap,initbootstrap_prd}.go` 只剩 `SpecLayersForType` 的层集合返回值
-- [ ] 全新项目 `init` 后 `specs --check` 退出 0、`CountSpecAssertions > 0`，四种形态（backend / frontend / fullstack / monorepo）都过
-- [ ] 生成的层 index H1 是真实层名（`# Backend Specs` / `# Frontend Specs`），不是占位词
-- [ ] `diff -r core/internal/specrune/assets/skills .agents/skills` 无输出
+- [x] `cd core && go test ./...` 全绿，`go fix -diff ./...` 与 `golangci-lint run ./...` 无输出
+- [x] `grep -rn '"backend"\|"frontend"' core/internal/specrune/{spectemplates,initbootstrap,initbootstrap_prd}.go` 只剩 `SpecLayersForType` 的层集合返回值（实测另有三处：`SpecTypeBackend`/`SpecTypeFrontend` 的常量声明——那是项目类型不是层名，必须留）
+- [x] 全新项目 `init` 后 `specs --check` 退出 0、`CountSpecAssertions > 0`，四种形态（backend / frontend / fullstack / monorepo）都过（由 `TestFreshInitPassesSpecCheck` 覆盖）
+- [x] 生成的层 index H1 是真实层名（`# Backend Specs` / `# Frontend Specs`），不是占位词（`layerTitle` 由层目录名生成）
+- [x] `diff -r core/internal/specrune/assets/skills .agents/skills` 无输出（`plugins/claude/skills` 同样无输出）
 
 ## Out of Scope
 

@@ -23,11 +23,11 @@
 
 ## Acceptance Criteria
 
-- [ ] `diff -r core/internal/specrune/assets/skills .agents/skills` 无输出
-- [ ] `SKILL.md` 含「层名取自目录名」「无层平铺形态」「空层禁止」三处判据，各有一条可执行动作
-- [ ] `references/repository-analysis.md` 的 Pass 3 给出无层落点
-- [ ] 改名流程含 `git mv`、全量重写、`specs --check` 验证三步
-- [ ] `cd core && go test ./...` 全绿（技能正文被嵌入二进制，改动不影响编译但需确认无漂移测试）
+- [x] `diff -r core/internal/specrune/assets/skills .agents/skills` 无输出
+- [x] `SKILL.md` 含「层名取自目录名」「无层平铺形态」「空层禁止」三处判据，各有一条可执行动作
+- [x] `references/repository-analysis.md` 的 Pass 3 给出无层落点
+- [x] 改名流程含 `git mv`、全量重写、`specs --check` 验证三步
+- [x] `cd core && go test ./...` 全绿（技能正文被嵌入二进制，改动不影响编译但需确认无漂移测试）
 
 ## Out of Scope
 

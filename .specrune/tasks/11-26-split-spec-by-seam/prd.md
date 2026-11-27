@@ -27,12 +27,12 @@
 
 ## Acceptance Criteria
 
-- [ ] `ls .specrune/spec/` 只剩 `core/`、`npm/`、`plugins/`、`guides/`、根级散文与 index.md，`backend/` 不存在
-- [ ] `grep -rn "req:backend/" .specrune/ core/ .agents/ plugins/ npm/ --include='*.md' --include='*.go'` 零命中
-- [ ] `grep -rn "spec/backend" --include='*.md' --include='*.go' .` 零命中（`.specrune/tasks/archive/` 与 `.specrune/sessions/` 除外）
-- [ ] `./bin/specrune.exe specs --check` 退出 0，无 `index-orphan`、无失效锚点、无失效路径引用
-- [ ] `./bin/specrune.exe packages` 输出 `Spec layers: core, guides, npm, plugins`
-- [ ] `cd core && go test ./...` 全绿（含 `workflow_consistency_test.go` 的样本路径）
+- [x] `ls .specrune/spec/` 只剩 `core/`、`npm/`、`plugins/`、`guides/`、根级散文与 index.md，`backend/` 不存在
+- [x] `grep -rn "req:backend/" .specrune/ core/ .agents/ plugins/ npm/ --include='*.md' --include='*.go'` 零命中——**活引用**零命中。仍剩四类：`spec/index.md` 与 `spec/core/injection-chain-impl.md` 的迁移备注（说的就是「旧写法已重写」，删掉就没法读）、`speccheck.go` 注释里的通用 `req:backend/<file>` 占位、以及本任务自身的 prd（记录改动量）
+- [x] `grep -rn "spec/backend" --include='*.md' --include='*.go' .` 零命中（`.specrune/tasks/archive/` 与 `.specrune/sessions/` 除外）——本仓引用零命中。仍剩三类且都该留：`specrune-setup` 技能里的 `spec/backend/`+`spec/frontend/` 合法组合示例、Go 测试夹具里的 `.specrune/spec/backend/`（产品默认层名，不是本仓引用）、任务记录里的原文
+- [x] `./bin/specrune.exe specs --check` 退出 0，无 `index-orphan`、无失效锚点、无失效路径引用（53 文件 / 703.5 KB / 10538 行，文档示例 76 条）
+- [x] `./bin/specrune.exe packages` 输出 `Spec layers: core, npm, plugins`。**原判据写错**：`ScanSpecLayers` 按设计排除 `guides/`（它不按层扫），所以 guides 不会出现在这个列表里；已在 `spec/guides/index.md` 与 `spec/index.md` 里说明 guides 是「跨模块约定」而非受扫层
+- [x] `cd core && go test ./...` 全绿（含 `workflow_consistency_test.go` 的样本路径）
 
 ## Out of Scope
 

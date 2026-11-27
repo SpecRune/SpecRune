@@ -28,11 +28,11 @@
 
 ## Acceptance Criteria
 
-- [ ] `cd core && go test ./...` 全绿；`go fix -diff ./...` 无输出、`golangci-lint run ./...` 0 issues
-- [ ] `grep -n '"backend"\|"frontend"' core/internal/specrune/spectemplates.go` 只命中 `SpecLayersForType` 内的返回值；`initbootstrap.go` 与 `initbootstrap_prd.go` 零命中
-- [ ] `init` 产出的层 index H1 仍是 `# Backend Specs` / `# Frontend Specs`，锚点、活引用、assert 围栏与今天逐字相同
-- [ ] `TestFreshInitPassesSpecCheck` 四种形态通过且 `assertionCount > 0`；`TestSpecTemplatesCarryGuards` 三种类型通过
-- [ ] monorepo 逐包产物与今天一致（`api/backend/index.md`、`web/frontend/index.md`、`plain/backend+frontend`、`scoped/backend`）
+- [x] `cd core && go test ./...` 全绿；`go fix -diff ./...` 无输出、`golangci-lint run ./...` 0 issues
+- [x] `grep -n '"backend"\|"frontend"' core/internal/specrune/spectemplates.go` 只命中 `SpecLayersForType` 内的返回值（外加 `SpecTypeBackend`/`SpecTypeFrontend` 常量声明，那是项目类型不是层名）；`initbootstrap.go` 与 `initbootstrap_prd.go` 零命中
+- [x] `init` 产出的层 index H1 仍是 `# Backend Specs` / `# Frontend Specs`，锚点、活引用、assert 围栏与今天逐字相同（backend-only 与 fullstack 产物与旧二进制逐字对拍通过；frontend-only 只差示例块与定位语，已记在 PRD 的语义张力里。后续 `0ee871a0` 又改了 `## Files in this layer` 段散文，那句「逐字相同」对散文不再成立，锚点与 assert 未动）
+- [x] `TestFreshInitPassesSpecCheck` 四种形态通过且 `assertionCount > 0`；`TestSpecTemplatesCarryGuards` 三种类型通过
+- [x] monorepo 逐包产物与今天一致（`api/backend/index.md`、`web/frontend/index.md`、`plain/backend+frontend`、`scoped/backend`）
 
 ## Out of Scope
 
