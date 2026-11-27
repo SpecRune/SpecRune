@@ -81,6 +81,16 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
   `TestPiExtensionSessionBridge` 钉住。子会话继承它，扩展用
   「宁漏关不误关」的启发式判定子会话，是子会话就跳过工作流注入与派发指引
   （req:subagents#host-dispatch-detection）。
+- 会话标识的**来源只有一个**：`ctx.sessionManager.getSessionId()`。pi 的
+  `ExtensionContext` 没有 `sessionId` 字段，扩展上下文里也拿不到会话 id，
+  所以读它等于读到空值。注入值必须带 `pi_` 前缀（裸 id 会让
+  `platformFromContextKey` 认不出宿主），宿主通道优先于事件载荷与
+  `process.env`（后者只可能是上一个进程的残留）。
+  这两点一起失守时，会话身份一路退化到 `pi_process_<pid>`：绑定按进程记、
+  重启即丢，`/specrune-next` 判成无任务，`specrune-finish-work` 因此不会被唤起，
+  任务永远停在 in_progress 不归档。由 `TestPiExtensionSessionBridge` 与
+  `bridge_parity.mjs` 的 `pi/identity` 场景（假宿主与真宿主同形，只给
+  `getSessionId`）分别钉住「读哪个通道」与「读出来的值对不对」。
 
 ### 守护机制 {#env-guard-mechanism}
 

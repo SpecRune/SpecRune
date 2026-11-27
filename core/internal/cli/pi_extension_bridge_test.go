@@ -48,6 +48,23 @@ func TestPiExtensionSessionBridge(t *testing.T) {
 		t.Error("扩展读取会话身份必须用权威名 SPECRUNE_CONTEXT_ID")
 	}
 
+	// 会话身份必须从宿主权威入口取：pi 的 ExtensionContext **没有** sessionId
+	// 字段（docs/extensions.md 的 ctx.sessionManager 一节），只认 getSessionId()。
+	// 以前事件与 ctx 上都找不到，于是整个会话身份一路退化到 pi_process_<pid>——
+	// 进程级绑定，重启即丢，finish-work 也就没有任务可收尾。
+	if !strings.Contains(src, "ctx?.sessionManager?.getSessionId?.()") {
+		t.Error("扩展必须用 ctx.sessionManager.getSessionId() 取会话身份——这是 pi 唯一提供的入口")
+	}
+	// 键要带平台前缀，Go 侧 platformFromContextKey 才认得出会话归属哪个宿主。
+	if !strings.Contains(src, "`pi_${trimmed}`") {
+		t.Error("会话身份必须带 pi_ 前缀（否则 Go 侧 platformFromContextKey 退化成 session）")
+	}
+	// 两条废弃通道不能再被当作优先来源：真宿主不提供 sessionId，环境变量只可能是
+	// 上一个进程遗留的。宿主通道必须排在最前面。
+	if strings.Contains(src, "sessionId?: string;") {
+		t.Error("PiContext 不应声明 sessionId——真宿主没有这个字段，声明它会掩盖缺陷")
+	}
+
 	// hasContextExport 必须整串识别权威名的赋值（POSIX 与 PowerShell
 	// 两种写法都命中），而不是只看行首：`cd x && export SPECRUNE_CONTEXT_ID=…`
 	// 这类写法曾经被漏检，命令会被再前缀一层。

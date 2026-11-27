@@ -496,9 +496,11 @@ const bridge = new HookBridge();
 
 interface PiContext {
   cwd?: string;
-  sessionId?: string;
   ui?: { notify?: (message: string, level?: string) => void };
+  // pi 的扩展上下文**没有** sessionId 字段，会话标识只有这一个入口。
+  // 声明 sessionId 会让「宿主到底给没给」永远测不出来（假宿主自带该字段）。
   sessionManager?: {
+    getSessionId?: () => string | null | undefined;
     getHeader?: () => { parentSession?: string } | null | undefined;
   };
 }
@@ -594,13 +596,37 @@ function lookup(value: unknown, depth = 0): string | null {
 let fallbackKey: string | null = null;
 
 /**
+ * 从宿主读会话标识。
+ *
+ * pi 只提供 `ctx.sessionManager.getSessionId()` 一个入口；读失败或读到空值
+ * 都返回 null，交给调用方决定退化，不在这里猜。
+ */
+function hostSessionKey(ctx?: PiContext): string | null {
+  let id: string | null | undefined;
+  try {
+    id = ctx?.sessionManager?.getSessionId?.();
+  } catch (err) {
+    console.warn("[specrune] 读取宿主会话标识失败，按无身份继续:", err);
+    return null;
+  }
+  if (typeof id !== "string") return null;
+  const trimmed = id.trim();
+  if (!trimmed) return null;
+  // 前缀让 Go 侧 platformFromContextKey 认成 pi 平台；裸 uuid 会退化成 "session"。
+  return `pi_${trimmed}`;
+}
+
+/**
  * 解析会话标识。
  *
- * 拿不到就退化成一个进程级标识，并且**明确知道这是退化的**：多窗口并行时
- * 进程级标识会把两个会话认成同一个。上游用 #549 / #608 / #511 / #415 四个
- * 缺陷证明了按「候选文件数量」猜会话是有害的，所以这里不猜，只记录。
+ * 优先宿主权威 id；拿不到才退化成一个进程级标识，并且**明确知道这是退化的**：
+ * 多窗口并行时进程级标识会把两个会话认成同一个，重启即丢绑定。上游用
+ * #549 / #608 / #511 / #415 四个缺陷证明了按「候选文件数量」猜会话是有害的，
+ * 所以这里不猜，只记录。
  */
 function getKey(event: unknown, ctx?: PiContext): string {
+  const fromHost = hostSessionKey(ctx);
+  if (fromHost) return fromHost;
   const fromEvent = lookup(event);
   if (fromEvent) return fromEvent;
   const fromCtx = lookup(ctx);
@@ -609,7 +635,13 @@ function getKey(event: unknown, ctx?: PiContext): string {
   // 改名时同步守护测试 TestPiExtensionSessionBridge。
   const fromEnv = (process.env.SPECRUNE_CONTEXT_ID || "").trim();
   if (fromEnv) return fromEnv;
-  if (!fallbackKey) fallbackKey = `pi_process_${process.pid}`;
+  if (!fallbackKey) {
+    fallbackKey = `pi_process_${process.pid}`;
+    console.warn(
+      "[specrune] 宿主未提供会话标识，退化为进程级身份（重启后任务绑定会丢）:",
+      fallbackKey,
+    );
+  }
   return fallbackKey;
 }
 

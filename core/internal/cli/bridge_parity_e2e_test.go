@@ -53,6 +53,7 @@ var parityCases = []struct {
 	{"pi", "reset", 2, false, "成功一次往返后熔断计数归零（不误入冷却）"},
 	{"pi", "prompt", 2, false, "workflow.state 带上本轮 prompt（skip_keyword 的数据链）"},
 	{"pi", "promptshape", 3, false, "三种宿主形态（字符串 / {text} / 缺失）都取对，缺失时不传空串充数"},
+	{"pi", "identity", 5, false, "会话标识只从 ctx.sessionManager.getSessionId() 取、带 pi_ 前缀、桥收到同一值、无身份才退化、宿主优先于环境变量"},
 	{"oc", "cooldown", 3, false, "同上，作为对照侧"},
 	{"oc", "reset", 2, false, "同上，作为对照侧"},
 	{"oc", "prompt", 2, false, "同上，作为对照侧"},
