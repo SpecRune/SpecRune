@@ -34,7 +34,7 @@ func TestBrainstormSkillDeclaresCoverageTaxonomy(t *testing.T) {
 		}
 	}
 
-	region := brainstormSection(t, skill, "## Coverage taxonomy")
+	region := skillSection(t, skill, "## Coverage taxonomy")
 	for _, class := range brainstormCoverageClasses {
 		if !strings.Contains(region, class) {
 			t.Errorf("Coverage taxonomy 未列类目 %q：\n%s", class, region)
@@ -47,7 +47,7 @@ func TestBrainstormSkillDeclaresCoverageTaxonomy(t *testing.T) {
 // 外置不等于可以藏起来：SKILL.md 必须直接链接 reference（下面的引用检查），否则
 // 拼接后的文本里就只有一份没人能读到的清单。
 //
-// 拼接顺序是「reference 在前、SKILL.md 在后」：`brainstormSection` 取的是首个
+// 拼接顺序是「reference 在前、SKILL.md 在后」：`skillSection` 取的是首个
 // `## <heading>` 之后的正文，而 SKILL.md 正文里会**在句中**提到 `## Coverage
 // taxonomy`（收敛门与流程步骤），若 SKILL.md 在前，取到的就是该段句而不是清单本身。
 // reference 里的标题是真正的二级标题，先出现即被取到。
@@ -73,7 +73,7 @@ func readBrainstormCoverage(t *testing.T) string {
 // TestBrainstormConvergenceGatesAccountForCoverage 钉住收敛门新增的三条：taxonomy 未覆盖项
 // 显式记账、隐式需求逐行走过无静默留空、anti-goals 显式。
 func TestBrainstormConvergenceGatesAccountForCoverage(t *testing.T) {
-	region := brainstormSection(t, readBrainstormSkill(t), "## Convergence gates")
+	region := skillSection(t, readBrainstormSkill(t), "## Convergence gates")
 
 	for _, marker := range []string{"anti-goals", "deferred", "Open Questions", "Out of Scope", "not-applying"} {
 		if !strings.Contains(region, marker) {
@@ -85,7 +85,7 @@ func TestBrainstormConvergenceGatesAccountForCoverage(t *testing.T) {
 // TestBrainstormQuestionRulesAskIntentOpenEnded 钉住提问规则：意图类问题开放式问，
 // 不把「推荐 + 选项」当默认形态。
 func TestBrainstormQuestionRulesAskIntentOpenEnded(t *testing.T) {
-	region := brainstormSection(t, readBrainstormSkill(t), "## Question rules")
+	region := skillSection(t, readBrainstormSkill(t), "## Question rules")
 	if !strings.Contains(region, "open-ended") {
 		t.Errorf("Question rules 未要求意图类问题开放式：\n%s", region)
 	}
@@ -106,7 +106,7 @@ func readBrainstormSkill(t *testing.T) string {
 // brainstormDesignBullet 取 skill 的 `## Artifact rules` 里 `design.md` 那一条（含折行）。
 func brainstormDesignBullet(t *testing.T, skill string) string {
 	t.Helper()
-	region := brainstormSection(t, skill, "## Artifact rules")
+	region := skillSection(t, skill, "## Artifact rules")
 	idx := strings.Index(region, "- `design.md`")
 	if idx < 0 {
 		t.Fatalf("Artifact rules 里没有 design.md 条目:\n%s", region)
@@ -188,6 +188,48 @@ func TestDecisionPromotionProcedureBoundary(t *testing.T) {
 	}
 }
 
+// TestWorkflowDecisionPromotionGuidanceConsistent：受控提升的闸门在模板与四份技能里必须是同一句话。
+//
+// 判据分散在写侧（brainstorm 的 design.md 约定）、检查侧（review / finish-work）、执行侧
+// （update-spec）与逐轮面包屑（两份模板）：任一处单独换措辞，另外几处就成了另一套规则，
+// 而模型只读得到手上那一段。四项闸门是这些表面唯一共享的判据，所以钉它。
+func TestWorkflowDecisionPromotionGuidanceConsistent(t *testing.T) {
+	surfaces := map[string]string{
+		"native 面包屑":           blocksFrom(t, templateByID(t, "native").Content)["completed"],
+		"tdd 面包屑":              blocksFrom(t, templateByID(t, "tdd").Content)["completed"],
+		"specrune-brainstorm":  skillAsset(t, "specrune-brainstorm"),
+		"specrune-review":      skillAsset(t, "specrune-review"),
+		"specrune-finish-work": skillAsset(t, "specrune-finish-work"),
+		"specrune-update-spec": skillAsset(t, "specrune-update-spec"),
+	}
+	for name, text := range surfaces {
+		for _, want := range []string{"cross-task, long-lived, verifiable", "prompt"} {
+			if !hasNorm(text, want) {
+				t.Errorf("%s 缺受控提升判据 %q（各表面必须同一套闸门）", name, want)
+			}
+		}
+	}
+}
+
+// TestFinishDecisionPromotionChecklist：finish 的 Step 3 必须写清提升的交接点。
+//
+// review 只把候选写进 review.md——写 spec 会让那一轮变红（review 技能的 Green 条件 2），
+// 所以 finish 是唯一执行提升的地方：它得知道候选从哪来、经哪条流程写、失败不阻断归档。
+func TestFinishDecisionPromotionChecklist(t *testing.T) {
+	step3 := skillSection(t, skillAsset(t, "specrune-finish-work"), "## Step 3:")
+	for _, want := range []string{
+		"review.md",
+		"specrune-update-spec",
+		"cross-task, long-lived, verifiable",
+		"取代：req:<file>#<slug>",
+		"must not block finish or archive",
+	} {
+		if !hasNorm(step3, want) {
+			t.Errorf("finish-work Step 3 缺 %q（提升的交接点没写清）:\n%s", want, step3)
+		}
+	}
+}
+
 // TestBrainstormSkillEmbeddedSourceMatchesInstalledCopy：两份 skill 必须逐字节一致。
 //
 // 嵌入源在 module 内，安装副本在仓库根 `.agents/skills`——同一份契约的两个落位，而写
@@ -209,12 +251,12 @@ func TestBrainstormSkillEmbeddedSourceMatchesInstalledCopy(t *testing.T) {
 	}
 }
 
-// brainstormSection 取 skill 里 `## <heading>` 到下一个二级标题之间的正文。
-func brainstormSection(t *testing.T, skill, heading string) string {
+// skillSection 取技能里 `## <heading>` 到下一个二级标题之间的正文。
+func skillSection(t *testing.T, skill, heading string) string {
 	t.Helper()
 	idx := strings.Index(skill, heading)
 	if idx < 0 {
-		t.Fatalf("brainstorm skill 缺 %q 小节", heading)
+		t.Fatalf("技能缺 %q 小节", heading)
 	}
 	rest := skill[idx:]
 	if before, _, ok := strings.Cut(rest, "\n## "); ok {

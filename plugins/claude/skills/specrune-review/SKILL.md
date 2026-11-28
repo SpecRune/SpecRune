@@ -189,12 +189,11 @@ keep it in the task record. Promote only when the rule is cross-task, long-lived
 verifiable, and currently valid, and the target spec, conflict result, and
 supersedes relation are unambiguous. A one-off implementation detail, an
 unverified judgment, or process-only explanation stays in the task record.
-When all conditions are clear, controlled promotion may write only that summary
-to the existing spec after reading the target and searching `specrune session
-log --grep`; it must preserve the source task and `取代：req:<file>#<slug>` when
-replacing a contract. Never scan or extract the whole design, write session/mem,
-or revisit archived tasks. If safety is unclear or the write fails, prompt only;
-do not block finish/archive.
+When all conditions are clear, record the candidate in the ledger as
+`Promote: <summary> → <spec>#<slug>` and leave the write to
+`specrune-finish-work` — a round that edits specs cannot be green. Never scan
+or extract the whole design, write session/mem, or revisit archived tasks. If
+safety is unclear or the write fails, prompt only; do not block finish/archive.
 
 **Code quality** — linter, type checker and tests pass; no debug logging left
 in; no suppressed warnings or type-safety bypasses.

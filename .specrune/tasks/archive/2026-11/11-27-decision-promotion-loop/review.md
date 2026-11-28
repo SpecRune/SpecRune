@@ -65,3 +65,42 @@ Verified: F1, F2, F3
 Reopened: none
 New: none
 Notes: Focused validation passed: `go test ./internal/specrune -run 'TestDecisionPromotionProcedureBoundary|TestBrainstormDesignDecisionSummaryContract|TestSkillCopiesMatchEmbeddedSourceEverywhere|TestSkillCopiesMatchClaudePlugin|TestTemplateAndInstalledCopiesMatch' -count=1` (`5 passed`); `git diff --check` passed. The full spec injection-budget failures remain a pre-existing environment/repository condition (`.specrune/spec/cli-contract.md` exceeds 24576 B; active-task budget reports `.specrune/spec/sessions-memory.md` and `.specrune/spec/injection-chain.md`) and are not caused by this task's decision-promotion changes. `.specrune/spec/cli-contract.md` was not modified by this review. Only this ledger was appended in Round 3.
+
+## Findings (post-archive PR review, #142)
+
+### F4 · blocker · core/internal/specrune/scaffold.go:390-393
+Evidence: native 模板正文仍是四步（`scaffold.go:609` `#### 3.1 Debug retrospective`、`:615` `#### 3.2 Spec update`、`:624` `#### 3.3 Commit changes`、`:629` `#### 3.4 Wrap-up reminder`），面包屑却被改成 `Step 3.1 load specrune-update-spec` / `Step 3.2 commit` / `Step 3.3 archive`。master 上原为 3.2/3.3/3.4，与正文逐条对齐。实测 `specrune context --mode phase --step 3.1` 返回「Debug retrospective」，`: 3.2` 返回「Spec update」而面包屑说 commit。安装副本 `.specrune/workflow.md:221-224` 与自身正文 `:438-460` 同样错位。`TestBreadcrumbStepIdsResolveInTheirOwnTemplate` 只校验标题 id 存在、不校验指向语义，故未拦住。tdd 模板（`workflowtemplates.go:197-200` + 正文 `:309-317`）编号正确，未受影响。
+- R4 open: 把 native 面包屑恢复为 3.2/3.3/3.4（提升语句挂在 Step 3.2 spec update 上），同步 `scaffold.go` 与 `.specrune/workflow.md`；并让校验能发现语义错位（至少把 completed 块的 spec-update 引用钉到含 `Spec update` 的标题）。
+- Fix1 fixed: `scaffold.go:390-393` 与 `.specrune/workflow.md:221-224` 恢复为 3.2/3.3/3.4（提升语句留在 Step 3.2）；`Step 3.4` 措辞回退成 master 的 `verify every acceptance criterion`（同时结掉 F8）。新增 `TestCompletedBreadcrumbPointsAtSpecUpdateStep` + `stepSection`（`workflow_consistency_test.go`）：completed 块引用的 step 必须指向含「Spec update」的标题，并已实测把编号改回 3.1/3.2/3.3 时判红。
+
+### F5 · major · .agents/skills/specrune-review/SKILL.md:192
+Evidence: 同一技能内三处互斥——子代理边界 `:24`「Do not edit specs. Report spec drift to the parent」；Green 条件 2 `:116`「The round edited no code, specs, task artifacts, or templates… A round that edited code or artifacts cannot be green」；新增 `:185-196`「controlled promotion may write only that summary to the existing spec」。update-spec 技能又写明「When called from review or finish」。结果：check 子代理照 `:192` 写 spec → 本轮必然 red；不写 → 提升由谁执行没有定义。
+- R4 open: 二选一写清：review 阶段只产出候选、写入归 finish/主会话（推荐，与 `:24` 一致）；或放开 Green 条件 2 并说明 spec 写入不算本轮编辑。
+- Fix1 fixed: 取「review 只产候选」：`SKILL.md:192-196` 改成把候选记进台账 `Promote: <summary> → <spec>#<slug>`，写入归 `specrune-finish-work`；finish-work Step 3 补上「包括 review 记录的 `Promote:` 候选」与「经 `specrune-update-spec` 写」；update-spec 的 `## Controlled promotion procedure` 首句改成「When called from finish… A review round only records `Promote:` candidates… it does not write」。三处措辞对齐，Green 条件 2 与 `:24` 不再冲突。
+
+### F6 · major · .specrune/tasks/archive/2026-11/11-27-decision-promotion-loop/prd.md:30,32
+Evidence: 验收标准点名两个测试 `TestWorkflowDecisionPromotionGuidanceConsistent`（覆盖 native/tdd 模板与相关技能文本）与 `TestFinishDecisionPromotionChecklist`（finish/update-spec 衔接），全仓库 grep 均不存在；实际只有 `TestBrainstormDesignDecisionSummaryContract`（`brainstormcoverage_test.go:159`）与 `TestDecisionPromotionProcedureBoundary`（`:172`）。新 Phase 3 面包屑文案与 finish-work 新段落因此没有回归守卫。
+- R4 open: 补这两个测试（模板/skill 文本断言即可），或把验收标准改成实际测试名。
+- Fix1 fixed: 补上 `TestWorkflowDecisionPromotionGuidanceConsistent`（native/tdd completed 块 + brainstorm/review/finish-work/update-spec 四份技能都含四项闸门与 prompt 退路）与 `TestFinishDecisionPromotionChecklist`（finish-work Step 3 含 `review.md`、`specrune-update-spec`、四项闸门、`取代：req:<file>#<slug>`、不阻断归档），均落在 `brainstormcoverage_test.go`。
+
+### F7 · minor · .specrune/spec/cli-contract.md:81-83
+Evidence: 同一 bullet 内「会话标识只从 `ctx.sessionManager.getSessionId()` 取」与「且优先于事件载荷与 `process.env`」互斥；`plugins/pi/src/extension.ts:598-637` 在宿主无身份时确实仍读事件/ctx/env。应改为「宿主身份只从 … 取」。
+- Fix1 fixed: `cli-contract.md:81` 改为「宿主身份只从 `ctx.sessionManager.getSessionId()` 取」，后半句「优先于事件载荷与 `process.env`」保持（退化路径仍读它们，不矛盾）。
+### F8 · minor · core/internal/specrune/scaffold.go:393
+Evidence: 「every acceptance criterion backed by a passing test」是任务范围外的加码，且与本 PR 自己的 pi 任务 AC5（手工验证）冲突。
+- Fix1 fixed: native 面包屑回退为 master 的 `Step 3.4 verify every acceptance criterion, then: specrune task archive <task>`；tdd 的同类措辞是 master 既有文本，未动。
+
+## Round 4 — 2026-11-28
+Diff: origin/master...HEAD（PR #142）
+Reviewer: 主会话 inline（inline: weaker freshness）
+Candidate: red
+New: F4, F5, F6, F7, F8
+Verified: none
+Notes: `go test ./...` 全绿、`gofmt -l .`/`go vet` 干净、`specs --check` 通过、`plugins/pi` `node --test` 43 通过；三份技能副本 SHA-256 一致；两份 pi 安装副本逐字一致。评审期间后台自动升级把工作树改脏（`.agents/skills/*` 被覆盖、`.specrune/.version` → `v0.12.0-9-g39b08130`），`TestSkillCopiesMatchEmbeddedSourceEverywhere` 因此转红，与 PR 内容无关。
+
+## Fix round 1 — 2026-11-28
+Executor: 主会话 inline（specrune-implement 角色）
+Scope: F4, F5, F6, F7, F8 —— 全部 fixed，未自行关闭
+Verified by: 待下一轮 fresh check
+Checks: `cd core && go test ./... -count=1` 全绿；`gofmt -l .`、`go vet ./...` 干净；`specs --check` 通过（53 文件 / 706.3 KB）；`plugins/pi` `node --test` 43/43；三份技能副本 SHA-256 一致；`specrune context --mode phase --step 3.2` 现返回「Spec update」。
+Notes: 本轮改了代码、技能与 spec，按 Green 条件 2 不能自行判绿；下一轮 fresh check 逐条 verified 后才算终态。

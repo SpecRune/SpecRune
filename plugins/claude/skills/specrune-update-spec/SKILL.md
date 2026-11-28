@@ -19,7 +19,8 @@ archived task; a failed write must not block finish/archive.
 
 ## Controlled promotion procedure
 
-When called from review or finish, process each structured summary independently:
+When called from finish, process each structured summary independently. A review
+round only records `Promote:` candidates in `review.md`; it does not write.
 
 1. Read the target spec and run `rg -n '<decision token>' .specrune/spec/`, then
    run `specrune session log --grep '<decision token>'` before writing.
