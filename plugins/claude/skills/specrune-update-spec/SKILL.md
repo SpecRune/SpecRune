@@ -11,6 +11,29 @@ Promote what you learned — from debugging, implementing or discussion — into
 the project's specs. Do it when the insight is fresh; the workflow's scheduled
 spec-update step is only a checkpoint for what was already learned.
 
+Controlled promotion may automatically write only a structured decision summary
+that is cross-task, long-lived, verifiable, currently valid, and has an
+unambiguous target, conflict result, and supersedes relation. Otherwise prompt
+instead. Never scan or extract a whole design, write session/mem, or revisit an
+archived task; a failed write must not block finish/archive.
+
+## Controlled promotion procedure
+
+When called from finish, process each structured summary independently. A review
+round only records `Promote:` candidates in `review.md`; it does not write.
+
+1. Read the target spec and run `rg -n '<decision token>' .specrune/spec/`, then
+   run `specrune session log --grep '<decision token>'` before writing.
+2. Check the four gates: cross-task, long-lived, verifiable, and currently valid.
+   If any gate, target, conflict result, or supersedes relation is unclear, stop
+   and prompt; do not write.
+3. If safe, write the smallest contract patch through this existing update-spec
+   flow only. Preserve the source task and add `取代：req:<file>#<slug>` when
+   replacing a contract; update the old block to a pointer when required.
+4. Never copy or filter the whole design, create ADR/decisions, write
+   session/mem, or revisit archived tasks. A failed write is reported and does
+   not block finish/archive.
+
 ## What a spec may say
 
 A spec states the part a reader cannot recover from the source: the constraint,

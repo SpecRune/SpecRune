@@ -96,9 +96,15 @@ not for discovering intent.
   `## Deliverables`); `- [ ]` items for acceptance, plain `-` / `1.`
   deliverables; any other heading counts zero.
 - `design.md` (complex tasks) — architecture/boundaries, data flow/contracts,
-  compatibility/migration, trade-offs, rollback. One section must be headed
-  exactly `## 备选方案` (or `## Alternatives considered`); `task start` refuses
-  design.md without it.
+  compatibility/migration, trade-offs, rollback. When there is a real technical
+  decision, add a structured decision summary with **选择**, **原因**, **代价/权衡**,
+  **影响范围**, and **重新评估条件**. Keep the evidence section headed exactly
+  `## 备选方案` (or `## Alternatives considered`); `task start` refuses
+  design.md without it. The summary is the only input to controlled promotion:
+  only a cross-task, long-lived, verifiable, currently valid rule with an
+  unambiguous target spec, conflict result, and supersedes relation may be
+  auto-written to an existing spec. Do not scan or extract the whole design;
+  otherwise only prompt.
 - `implement.md` (complex tasks) — ordered checklist, validation commands,
   risky files/rollback points, pre-start checks; not a manifest replacement.
 

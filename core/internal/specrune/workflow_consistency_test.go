@@ -33,6 +33,18 @@ func allTemplates(t *testing.T) []WorkflowTemplate {
 	return tpls
 }
 
+// templateByID 取单个内置模板；按 ID 点名模板的断言用它，避免位置索引。
+func templateByID(t *testing.T, id string) WorkflowTemplate {
+	t.Helper()
+	for _, tpl := range allTemplates(t) {
+		if tpl.ID == id {
+			return tpl
+		}
+	}
+	t.Fatalf("没有内置模板 %s", id)
+	return WorkflowTemplate{}
+}
+
 // skillAsset 读一个技能的 SKILL.md。
 //
 // 读真实文件而不是编译期副本：要守护的恰恰是**文件内容本身**，它会被装到
@@ -330,6 +342,53 @@ func stepIDExists(content, id string) bool {
 		}
 	}
 	return false
+}
+
+// stepSection 返回某个 step 标题起、到下一个同级或更高级标题前的正文。
+func stepSection(content, id string) (string, bool) {
+	lines := strings.Split(content, "\n")
+	for i, line := range lines {
+		m := headingRe.FindStringSubmatch(line)
+		if m == nil || m[1]+"."+m[2] != id {
+			continue
+		}
+		end := len(lines)
+		for j := i + 1; j < len(lines); j++ {
+			if headingRe.MatchString(lines[j]) || strings.HasPrefix(lines[j], "## ") || strings.HasPrefix(lines[j], "### ") {
+				end = j
+				break
+			}
+		}
+		return strings.Join(lines[i:end], "\n"), true
+	}
+	return "", false
+}
+
+// TestCompletedBreadcrumbPointsAtSpecUpdateStep：completed 块引用的 step 必须是正文里的
+// 「Spec update」步骤。
+//
+// TestBreadcrumbStepIdsResolveInTheirOwnTemplate 只校验编号在本模板存在，而编号是
+// per-template 的：native 正文从 3.1 Debug retrospective 起头，照抄 tdd 的 3.1/3.2/3.3
+// 后每条引用都「存在」，却各自错一格——模型按块取 `--step 3.1` 拿到复盘，提升指令落在
+// commit 步上，而全部守护仍然绿。
+func TestCompletedBreadcrumbPointsAtSpecUpdateStep(t *testing.T) {
+	for _, tpl := range allTemplates(t) {
+		t.Run(tpl.ID, func(t *testing.T) {
+			body := blocksFrom(t, tpl.Content)["completed"]
+			m := citedStepRe.FindStringSubmatch(body)
+			if m == nil {
+				t.Fatalf("completed 块没有 step 引用：\n%s", body)
+			}
+			id := m[1] + "." + m[2]
+			section, ok := stepSection(tpl.Content, id)
+			if !ok {
+				t.Fatalf("completed 块引用 step %s，本模板正文里没有该标题：\n%s", id, body)
+			}
+			if !containsFold(section, "Spec update") {
+				t.Errorf("completed 块把提升挂在 step %s，但该步骤不是「Spec update」：\n步骤正文：\n%s\n块：\n%s", id, section, body)
+			}
+		})
+	}
 }
 
 // TestFinishWorkRecordsBeforeArchive：会话记录必须早于任务归档。

@@ -387,8 +387,8 @@ Verify, update the specs that the change made stale, commit, and archive.
 ` + "```" + `
 [workflow-state:completed]
 Phase 3 — Finish. Active task: {task}
-Step 3.2 load specrune-update-spec. Read the target spec before editing
-(a duplicate section is worse), and skip typo-level changes: noise buries real updates.
+Step 3.2 load specrune-update-spec. For each structured decision summary, promote only cross-task, long-lived, verifiable, currently valid rules with clear target/conflict/supersedes relation; otherwise prompt.
+Read the target spec before editing, skip typo-level changes, and auto-write only that summary; preserve source task and the supersedes relation, never scan whole design or write session/mem; failure must not block archive.
 Step 3.3 commit code and spec updates together.
 Step 3.4 verify every acceptance criterion, then: specrune task archive <task>
 Full text: specrune context --mode phase --step N.N

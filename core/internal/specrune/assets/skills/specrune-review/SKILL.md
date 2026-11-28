@@ -182,6 +182,19 @@ Run the lint, type-check and test commands. Fix failures before going on.
 
 ## Step 4: Review against the checklist
 
+### Decision promotion check
+
+For every structured decision summary, choose one outcome: promote to spec or
+keep it in the task record. Promote only when the rule is cross-task, long-lived,
+verifiable, and currently valid, and the target spec, conflict result, and
+supersedes relation are unambiguous. A one-off implementation detail, an
+unverified judgment, or process-only explanation stays in the task record.
+When all conditions are clear, record the candidate in the ledger as
+`Promote: <summary> → <spec>#<slug>` and leave the write to
+`specrune-finish-work` — a round that edits specs cannot be green. Never scan
+or extract the whole design, write session/mem, or revisit archived tasks. If
+safety is unclear or the write fails, prompt only; do not block finish/archive.
+
 **Code quality** — linter, type checker and tests pass; no debug logging left
 in; no suppressed warnings or type-safety bypasses.
 

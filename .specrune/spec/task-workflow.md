@@ -179,6 +179,10 @@ Non-Goal「不改 C4 的任何文件」的撞车理由此时已消失（C4 已�
 
 ---
 
+## 任务决策摘要的受控提升 {#decision-summary-promotion}
+
+任务 `design.md` 的结构化决策摘要（选择、原因、代价/权衡、影响范围、重新评估条件）才是提升候选的输入。review/finish 逐条检查跨任务、长期有效、可验证、当前仍有效四项条件；目标 spec、冲突结果和取代关系也必须明确。合格摘要通过既有 `specrune-update-spec` 流程以最小补丁写入现行 spec，并保留来源任务及 `取代：req:<file>#<slug>`；不安全或写入失败时只提示并保留任务记录，不阻断归档。不得复制或过滤整份 design、创建 ADR/decisions、写 session/mem，或回溯已归档任务。——来源任务：`11-27-decision-promotion-loop`。
+
 ## design.md 备选章节：别名约定与执法点 {#design-alias-convention}
 
 ### 两个别名 {#design-two-aliases}

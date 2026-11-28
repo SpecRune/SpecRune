@@ -1,0 +1,3 @@
+{"file":".specrune/spec/task-workflow.md","reason":"遵循现有 design.md 备选章节门禁、workflow Phase 2 review 与 Phase 3 spec update 契约，保持同一真相源"}
+{"file":".specrune/spec/index.md","reason":"遵循 spec 单层权威、写入前检索与取代关系规则"}
+{"file":".specrune/spec/sessions-memory.md","reason":"保持任务记录、session log、mem 与 spec 的语域边界"}
