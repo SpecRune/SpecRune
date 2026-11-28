@@ -78,7 +78,7 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
   读取端与宿主侧都只用权威名。子会话继承它，扩展用
   「宁漏关不误关」的启发式判定子会话，是子会话就跳过工作流注入与派发指引
   （req:subagents#host-dispatch-detection）。
-- 会话标识只从 `ctx.sessionManager.getSessionId()` 取（`ExtensionContext` 没有
+- 宿主身份只从 `ctx.sessionManager.getSessionId()` 取（`ExtensionContext` 没有
   `sessionId` 字段），注入值带 `pi_` 前缀（裸 id 让 `platformFromContextKey` 认不出
   宿主），且优先于事件载荷与 `process.env`（后者只可能是上一进程残留）。失守即退化
   到 `pi_process_<pid>`，绑定按进程记、重启即丢。守护：`TestPiExtensionSessionBridge`
