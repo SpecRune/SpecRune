@@ -215,11 +215,16 @@ function piHost(project, options = {}) {
     registerTool: () => {},
     events: { on: () => {} },
   };
+  // 会话标识必须**只**从 getSessionId 拿：真宿主（pi 1.6.1 的 ExtensionContext）
+  // 根本没有 sessionId 字段。假宿主以前自带 sessionId: "s1"，把「扩展读错了通道」
+  // 这个缺陷永远测不出来——identity 场景专门覆盖这一点。
   const ctx = {
     cwd: project,
-    sessionId: "s1",
     ui: { notify() {} },
-    sessionManager: { getHeader: () => options.header ?? {} },
+    sessionManager: {
+      getSessionId: options.noSessionId ? undefined : () => options.sessionId ?? "s1",
+      getHeader: () => options.header ?? {},
+    },
   };
   return { handlers, ctx, install: (fn) => fn(host) };
 }
@@ -637,6 +642,70 @@ if (SCENARIO === "cooldown") {
   }
   check("error 收尾不杀进程树：升级进程仍存活并完成", existsSync(marker),
     `marker=${marker} 未出现（升级进程被 taskkill /T 杀掉了）`);
+} else if (SCENARIO === "identity") {
+  // 会话身份的唯一来源。
+  //
+  // 为什么必须行为级：真 pi 的 ExtensionContext 没有 sessionId 字段，会话标识只有
+  // ctx.sessionManager.getSessionId() 一个入口。README 级别的文本断言看不出「读到了
+  // 空值」，只有让扩展在**与真宿主同形**的假上下文里真跑一次 tool_call，再看它写进
+  // shell 命令的那个值，才知道身份对不对。检查的顺序也有意义：宿主权威通道必须排在
+  // 事件载荷与 process.env 之前，否则外部环境变量会盖掉宿主。
+  if (SIDE !== "pi") {
+    console.error("FAIL identity 只对 pi 侧有意义（会话身份通道是 pi 独有的宿主契约）");
+    results.push({ name: "identity 仅适用 pi", ok: false });
+  } else {
+    // ① 宿主给 id → 注入值必须是 pi_<id>，且与 specrune context 请求里的 contextKey 同源。
+    {
+      const project = newProject(new Array(6).fill("ok"));
+      const h = side(project, { sessionId: "01a2-c0ffee" });
+      h.install(entry);
+      // 先跑一轮注入（它才会向桥发 session.context），再驱动 tool_call。
+      await rounds(project, h.handlers, h.ctx, 1, "hello");
+      const boot = spawns(project).find((s) => s.req?.method === "session.context");
+      check("桥收到的是同一个会话标识（不是进程退化键）",
+        boot?.req?.params?.contextKey === "pi_01a2-c0ffee",
+        `contextKey=${JSON.stringify(boot?.req?.params?.contextKey)}`);
+      const ev = { toolName: "bash", input: { command: "echo hi" } };
+      h.handlers["tool_call"](ev, h.ctx);
+      const cmd = String(ev.input.command ?? "");
+      const m = /export SPECRUNE_CONTEXT_ID='([^']*)'/.exec(cmd);
+      const injectedKey = m ? m[1] : "";
+      check("tool_call 注入的会话标识来自 ctx.sessionManager.getSessionId()",
+        injectedKey === "pi_01a2-c0ffee",
+        `注入值=${JSON.stringify(injectedKey)} 命令=${JSON.stringify(cmd.slice(0, 120))}`);
+      check("会话标识带 pi_ 前缀（Go 侧 platformFromContextKey 才认得出平台）",
+        injectedKey.startsWith("pi_"), `注入值=${JSON.stringify(injectedKey)}`);
+    }
+    // ② 宿主不给 id，也没有环境变量 → 退化键可以是进程级，但必须带 pi_process_ 前缀，
+    //    且不能凭空伪造一个会话 id（不许猜）。
+    {
+      const project = newProject(new Array(6).fill("ok"));
+      const h = side(project, { noSessionId: true });
+      h.install(entry);
+      const ev = { toolName: "bash", input: { command: "echo hi" } };
+      h.handlers["tool_call"](ev, h.ctx);
+      const cmd = String(ev.input.command ?? "");
+      const m = /export SPECRUNE_CONTEXT_ID='([^']*)'/.exec(cmd);
+      const injectedKey = m ? m[1] : "";
+      check("无宿主身份时退化为进程级标识（不伪造会话 id）",
+        /^pi_process_\d+$/.test(injectedKey),
+        `注入值=${JSON.stringify(injectedKey)}`);
+    }
+    // ③ 宿主通道优先于环境变量：外部残留的 SPECRUNE_CONTEXT_ID 不能盖掉宿主。
+    {
+      process.env["SPECRUNE_CONTEXT_ID"] = "stale_env_key";
+      const project = newProject(new Array(6).fill("ok"));
+      const h = side(project, { sessionId: "fresh" });
+      h.install(entry);
+      const ev = { toolName: "bash", input: { command: "echo hi" } };
+      h.handlers["tool_call"](ev, h.ctx);
+      const cmd = String(ev.input.command ?? "");
+      const m = /export SPECRUNE_CONTEXT_ID='([^']*)'/.exec(cmd);
+      check("宿主身份优先于环境变量", (m ? m[1] : "") === "pi_fresh",
+        `注入值=${JSON.stringify(m ? m[1] : "")}（环境变量残留值=stale_env_key）`);
+      delete process.env["SPECRUNE_CONTEXT_ID"];
+    }
+  }
 } else {
   console.error(`FAIL 未知场景 ${SCENARIO}`);
   results.push({ name: `scenario:${SCENARIO}`, ok: false });
