@@ -1,0 +1,4 @@
+{"file":".specrune/spec/upgrade-contract.md","reason":"审查重点：实现与 auto-update-trigger / auto-update-actions / upgrade-known-limits 三节的判据、去重语义、完成判定是否一致；改动必须同步该文件"}
+{"file":".specrune/spec/cli-contract.md","reason":"审查 SPECRUNE_AUTO_UPDATE 的读取位置与子进程固定写 0 的约束是否被破坏"}
+{"file":".specrune/spec/engineering.md","reason":"审查 Go 约束：stdlib 优先、不新增依赖、错误在内部吞掉不外溢"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"审查新增单测的命名、替身接缝与断言风格是否符合约定"}

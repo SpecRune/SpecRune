@@ -1,0 +1,4 @@
+{"file":".specrune/spec/upgrade-contract.md","reason":"本次改动的契约本体：自动升级的触发判据、去重语义与完成判定都在 auto-update-trigger / auto-update-actions 两节"}
+{"file":".specrune/spec/cli-contract.md","reason":"SPECRUNE_AUTO_UPDATE 已登记在环境变量契约表，改动触发点不得新增未登记的读取，且子进程固定写 0 的约束要遵守"}
+{"file":".specrune/spec/engineering.md","reason":"Go 工程约束：stdlib 优先、错误内部吞掉、不引入新依赖"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"新增单测的文件命名、替身接缝与断言风格要符合既有约定"}
