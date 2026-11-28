@@ -66,8 +66,13 @@
 - 宿主插件落后：某 `.specrune/.state/plugins/<adapter>.json` 的 `version` 低于当前 CLI。
 - 以下一律不触发：开发占位符（`*-dev` / `unknown` / 空版本）、降级（CLI ≤ 项目或插件
   版本）、项目根存在 `.specrune-disabled`、环境变量 `SPECRUNE_AUTO_UPDATE=0`。
-- 配置 `auto_update.enabled: false` 时只写 `disabled` 状态、不 spawn；重新打开后同一
-  CLI 版本仍可再次触发。
+- **去重记录单调**：`.state/auto-update.json` 的 `lastCheckedVersion` 在版本序上严格
+  新于当前 CLI 时，本轮不重扫项目与插件、不覆写状态、不 spawn（只允许把上一轮的
+  `started` 补成 `completed`）。记录与当前 CLI 字符串相等时，除 `disabled` 需再读
+  一次开关外按终态早退；字符串不等但版本序相等（dev 构建 `0.12.0-9-g…` 与同号
+  发布版 `0.12.0`）不算「更旧」，仍走全量检测，让发布版能推进 `.version`。
+- 配置 `auto_update.enabled: false` 时只写 `disabled` 状态、不 spawn（抢锁失败时
+  本轮直接跳过、不写状态）；重新打开后同一 CLI 版本仍可再次触发。
 
 ## 动作与幂等 {#auto-update-actions}
 
@@ -78,7 +83,19 @@
   判定。找不到安装器时只写状态与手工命令，不假装成功。
 - 每项目每 CLI 版本最多触发一次：`.specrune/.state/auto-update.json` 原子写
   `lastCheckedVersion`；`.specrune/.state/auto-update.lock`（记录 pid/版本/时间）
-  防并发，30 分钟过期。失败不重试同一版本。
+  防并发，30 分钟过期；`disabled` 状态也在锁内写入。抢到锁后重读状态：记录严格
+  更新时较旧 CLI 无条件让位（含 `disabled`），同版本只在非 `disabled` 时放弃。
+  失败不重试同一版本。
+- **完成判定只看项目骨架**：下一轮检测发现 `.version` 已不落后于记录的
+  `lastCheckedVersion` 时，把 `started` 补成 `completed` 并写 `lastRunVersion`；
+  适配器包版本不参与判定（npm 全局安装器不随 CLI 升级，会永久落后），`started`
+  分支也不再扫描插件目录。代价是安装器真失败时下一轮也会标完成，但同一 CLI 版本
+  本来就不重试，失败原因已在日志里。
+- **安装器无法推进版本时给日志提示**：为适配器 spawn 安装器时，若该适配器上一份
+  状态为 `started` / `failed`（确实跑过安装器）、其 `from` 与本次相同且非空，在
+  `auto-update.log` 追加一行
+  `! <adapter>: 安装器未能推进版本（<from>），可能需要 npm i -g specrune-<adapter>@latest`；
+  不新增状态字段、不改注入提示。
 - 子进程 env 固定 `SPECRUNE_AUTO_UPDATE=0`，安装器再调 CLI 时不会递归触发；Windows
   隐藏控制台窗口，`.cmd` 经 `cmd /d /s /c` 拉起。
 - 日志追加到 `.specrune/.state/auto-update.log`，含本次命令与跳过原因。

@@ -155,27 +155,26 @@ func maybeTriggerAutoUpdate(repoRoot, cliVersion string) {
 		return
 	}
 
-	// 先读状态做早退：同版本已经是终态时不再扫 `.version`、插件目录或配置。
+	// 先读状态做早退：记录不旧于当前 CLI 时不再扫插件目录与配置；`started` 分支
+	// 只重读 `.version` 判断能否补 `completed`。
 	// 这是每轮 `session.context` 的固定读盘成本，必须排在所有扫描之前。
 	state := loadAutoUpdateState(repoRoot)
-	if state.LastCheckedVersion == cliVersion {
+	recordedNewer := autoUpdateRecordedNewer(state, cliVersion)
+	if state.LastCheckedVersion == cliVersion || recordedNewer {
 		switch state.Result {
 		case autoUpdateResultDisabled:
-			// 关闭状态仍需读开关：用户重新打开后同一 CLI 版本要能再次触发。
-			if !autoUpdateEnabled(repoRoot) {
+			// 同一 CLI 版本下关闭状态仍需读开关：用户重新打开后要能再次触发。
+			// 记录严格更新时是较旧 CLI 的回合，不重扫、不覆写。
+			if recordedNewer || !autoUpdateEnabled(repoRoot) {
 				return
 			}
 		case autoUpdateResultStarted:
-			// `started` 是唯一需要再读一次磁盘的终态：下一次检测要把「已点火」
-			// 补成 completed。版本一旦对齐，后续每轮都在上面的早退里结束。
-			projectVersion := specrune.ReadInstalledVersion(repoRoot)
-			plugins := scanOutdatedAutoUpdatePlugins(repoRoot, cliVersion)
-			if !autoUpdateNeeded(cliVersion, projectVersion) && len(plugins) == 0 {
-				reconcileAutoUpdateState(repoRoot, cliVersion, state)
-			}
+			// `started` 是唯一需要再读一次磁盘的终态：只看项目骨架是否已推进到
+			// 记录版本，插件版本不参与（适配器包不随 CLI 升级）。
+			reconcileAutoUpdateState(repoRoot, state)
 			return
 		default:
-			// 同版本已完成 / 已失败 / 已跳过：失败不重试，直接早退。
+			// 已完成 / 已失败 / 已跳过：失败不重试，直接早退。
 			return
 		}
 	}
@@ -187,8 +186,24 @@ func maybeTriggerAutoUpdate(repoRoot, cliVersion string) {
 		return
 	}
 
-	enabled := autoUpdateEnabled(repoRoot)
-	if !enabled {
+	lock, ok := acquireAutoUpdateLock(repoRoot, cliVersion)
+	if !ok {
+		return
+	}
+	defer lock.release()
+
+	// 抢到锁后重读：另一个 hook 进程可能已经在等锁期间完成触发。
+	// 记录严格更新时较旧 CLI 无条件让位（含 `disabled`），否则它会覆写较新的记录。
+	state = loadAutoUpdateState(repoRoot)
+	if autoUpdateRecordedNewer(state, cliVersion) {
+		return
+	}
+	if state.Result != autoUpdateResultDisabled && state.LastCheckedVersion == cliVersion {
+		return
+	}
+
+	// `disabled` 也写在这里：写入同样受锁保护，避免两个写者乱序覆盖。
+	if !autoUpdateEnabled(repoRoot) {
 		_ = writeAutoUpdateState(repoRoot, autoUpdateState{
 			Schema:             autoUpdateSchema,
 			LastCheckedVersion: cliVersion,
@@ -200,18 +215,18 @@ func maybeTriggerAutoUpdate(repoRoot, cliVersion string) {
 		return
 	}
 
-	lock, ok := acquireAutoUpdateLock(repoRoot, cliVersion)
-	if !ok {
-		return
-	}
-	defer lock.release()
+	runAutoUpdate(repoRoot, cliVersion, projectVersion, projectOutdated, plugins, autoUpdateSpawnedPluginVersions(state))
+}
 
-	// 抢到锁后重读：另一个 hook 进程可能已经在等锁期间完成触发。
-	state = loadAutoUpdateState(repoRoot)
-	if state.LastCheckedVersion == cliVersion && state.Result != autoUpdateResultDisabled {
-		return
+// autoUpdateRecordedNewer 判断记录版本在版本序上是否严格新于当前 CLI。
+//
+// 只有严格更新才早退：版本序相等但字符串不同（dev 构建与同号发布版）必须继续
+// 检测，否则发布版永远轮不到推进 `.version`。
+func autoUpdateRecordedNewer(state autoUpdateState, cliVersion string) bool {
+	if state.LastCheckedVersion == "" {
+		return false
 	}
-	runAutoUpdate(repoRoot, cliVersion, projectVersion, projectOutdated, plugins)
+	return specrune.CompareVersions(state.LastCheckedVersion, cliVersion) > 0
 }
 
 // autoUpdateEnabled 读 `auto_update.enabled`，缺省 true；配置损坏也按 true 处理。
@@ -278,6 +293,7 @@ func runAutoUpdate(
 	repoRoot, cliVersion, projectBefore string,
 	projectOutdated bool,
 	plugins []autoUpdatePluginCandidate,
+	previousPlugins map[string]string,
 ) autoUpdateState {
 	state := autoUpdateState{
 		Schema:             autoUpdateSchema,
@@ -287,6 +303,7 @@ func runAutoUpdate(
 		ProjectBefore:      projectBefore,
 	}
 	commands := make([]autoUpdateCommand, 0, len(plugins)+1)
+	hints := make([]string, 0, len(plugins))
 
 	if projectOutdated {
 		exe, err := os.Executable()
@@ -329,6 +346,14 @@ func runAutoUpdate(
 				args:    []string{"install", "--scope", "project", "--dir", repoRoot},
 				dir:     repoRoot,
 			})
+			// 上一轮真正 spawn 过安装器且这一轮的 from 未变，说明安装器没能升级自身
+			// （npm 全局包不随 CLI 升级）；只给日志提示，不动状态 schema 与注入文案。
+			if previous := previousPlugins[plugin.adapter]; previous != "" && previous == plugin.from {
+				hints = append(hints, fmt.Sprintf(
+					"! %s: 安装器未能推进版本（%s），可能需要 npm i -g specrune-%s@latest",
+					plugin.adapter, plugin.from, plugin.adapter,
+				))
+			}
 		}
 		state.Plugins = append(state.Plugins, entry)
 	}
@@ -342,7 +367,7 @@ func runAutoUpdate(
 	if err := writeAutoUpdateState(repoRoot, state); err != nil {
 		return state
 	}
-	writeAutoUpdateLog(repoRoot, cliVersion, commands, state.Skipped)
+	writeAutoUpdateLog(repoRoot, cliVersion, commands, state.Skipped, hints)
 
 	started, failed := 0, 0
 	var spawnFailures []autoUpdateSkipState
@@ -378,19 +403,40 @@ func runAutoUpdate(
 	return state
 }
 
-// reconcileAutoUpdateState 在下一次检测发现版本已对齐时，把上一次的
+// reconcileAutoUpdateState 在下一次检测发现项目骨架已推进到记录版本时，把上一次的
 // `started` 补成 `completed` 并写入 `lastRunVersion`。
-func reconcileAutoUpdateState(repoRoot, cliVersion string, state autoUpdateState) {
+//
+// 判据只看项目骨架：适配器包版本由安装器自己写回，npm 全局包不随 CLI 升级时会
+// 永久落后，参与判定会让状态停在 started。
+func reconcileAutoUpdateState(repoRoot string, state autoUpdateState) {
 	if state.Result != autoUpdateResultStarted || state.LastCheckedVersion == "" {
 		return
 	}
-	// 当前 CLI 比上次触发更旧（降级）时不能确认「已完成」。
-	if specrune.CompareVersions(cliVersion, state.LastCheckedVersion) < 0 {
+	projectVersion := specrune.ReadInstalledVersion(repoRoot)
+	if specrune.CompareVersions(projectVersion, state.LastCheckedVersion) < 0 {
 		return
 	}
 	state.LastRunVersion = state.LastCheckedVersion
 	state.Result = autoUpdateResultCompleted
 	_ = writeAutoUpdateState(repoRoot, state)
+}
+
+// autoUpdateSpawnedPluginVersions 取上一份状态里真正 spawn 过安装器的插件版本。
+//
+// `from` 对所有插件无条件记录，`skipped` 轮（安装器找不到、配置关闭）也留着；
+// 只有 `started` / `failed` 才代表上一轮跑过安装器，用它判断「未推进」才不误报。
+func autoUpdateSpawnedPluginVersions(state autoUpdateState) map[string]string {
+	out := make(map[string]string, len(state.Plugins))
+	for _, plugin := range state.Plugins {
+		if plugin.Adapter == "" {
+			continue
+		}
+		if plugin.Status != autoUpdateResultStarted && plugin.Status != autoUpdateResultFailed {
+			continue
+		}
+		out[plugin.Adapter] = plugin.From
+	}
+	return out
 }
 
 func pluginStatesFor(plugins []autoUpdatePluginCandidate, status, repoRoot string) []autoUpdatePluginState {
@@ -436,7 +482,7 @@ func quoteDisplayArg(value string) string {
 }
 
 // writeAutoUpdateLog 追加本次触发的摘要；子进程的 stdout/stderr 也写同一文件。
-func writeAutoUpdateLog(repoRoot, cliVersion string, commands []autoUpdateCommand, skipped []autoUpdateSkipState) {
+func writeAutoUpdateLog(repoRoot, cliVersion string, commands []autoUpdateCommand, skipped []autoUpdateSkipState, hints []string) {
 	appendAutoUpdateLog(repoRoot, func(w io.Writer) {
 		fmt.Fprintf(w, "\n[%s] specrune auto-update %s\n", time.Now().Format(time.RFC3339), cliVersion)
 		for _, command := range commands {
@@ -444,6 +490,9 @@ func writeAutoUpdateLog(repoRoot, cliVersion string, commands []autoUpdateComman
 		}
 		for _, skip := range skipped {
 			fmt.Fprintf(w, "  ! %s: %s (%s)\n", skip.Adapter, skip.Command, skip.Reason)
+		}
+		for _, hint := range hints {
+			fmt.Fprintf(w, "  %s\n", hint)
 		}
 	})
 }

@@ -361,6 +361,279 @@ func TestAutoUpdateMarksCompletedWhenVersionsAlign(t *testing.T) {
 	}
 }
 
+// TestAutoUpdateOlderCLIDoesNotRescanOrRewrite 钉住单调去重：记录版本严格新于当前
+// CLI 时不重扫、不 spawn、不覆写状态（较旧 CLI 不得把记录改回自己）。
+func TestAutoUpdateOlderCLIDoesNotRescanOrRewrite(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.5"); err != nil {
+		t.Fatal(err)
+	}
+	writeAutoUpdateStateForTest(t, root, autoUpdateState{
+		Schema:             autoUpdateSchema,
+		LastCheckedVersion: "0.9.5",
+		LastRunVersion:     "0.9.5",
+		Result:             autoUpdateResultCompleted,
+	})
+	before, err := os.ReadFile(autoUpdateStatePath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+	scanned := false
+	oldScan := scanOutdatedAutoUpdatePlugins
+	scanOutdatedAutoUpdatePlugins = func(string, string) []autoUpdatePluginCandidate {
+		scanned = true
+		return nil
+	}
+	t.Cleanup(func() { scanOutdatedAutoUpdatePlugins = oldScan })
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != 0 {
+		t.Fatalf("记录版本更新时不得 spawn: %+v", rec.commands)
+	}
+	if scanned {
+		t.Fatal("记录版本更新时不得扫描插件目录")
+	}
+	after, err := os.ReadFile(autoUpdateStatePath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("记录版本更新时状态文件必须逐字节不变:\nbefore=%s\nafter=%s", before, after)
+	}
+}
+
+// TestAutoUpdateDisabledRecordNotOverwrittenByOlderCLI 钉住 `disabled` 也受单调去重
+// 保护：较旧 CLI 不得把较新记录覆写成 disabled，也不得 spawn。
+func TestAutoUpdateDisabledRecordNotOverwrittenByOlderCLI(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.5"); err != nil {
+		t.Fatal(err)
+	}
+	writeAutoUpdateStateForTest(t, root, autoUpdateState{
+		Schema:             autoUpdateSchema,
+		LastCheckedVersion: "0.9.5",
+		Result:             autoUpdateResultDisabled,
+	})
+	before, err := os.ReadFile(autoUpdateStatePath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+	scanned := false
+	oldScan := scanOutdatedAutoUpdatePlugins
+	scanOutdatedAutoUpdatePlugins = func(string, string) []autoUpdatePluginCandidate {
+		scanned = true
+		return nil
+	}
+	t.Cleanup(func() { scanOutdatedAutoUpdatePlugins = oldScan })
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != 0 {
+		t.Fatalf("较旧 CLI 不得覆写 disabled 记录并 spawn: %+v", rec.commands)
+	}
+	if scanned {
+		t.Fatal("记录版本更新时不得重扫插件目录")
+	}
+	after, err := os.ReadFile(autoUpdateStatePath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("disabled 记录也必须逐字节不变:\nbefore=%s\nafter=%s", before, after)
+	}
+}
+
+// TestAutoUpdateLockRecheckSeesNewerRecord 钉住抢锁后二次检查：扫描期间另一个较新
+// CLI 完成并写了 disabled 记录，较旧一方必须在锁内重读后让位（项目版本落后，
+// 确保流程一定走到抢锁）。
+func TestAutoUpdateLockRecheckSeesNewerRecord(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	writeAutoUpdateStateForTest(t, root, autoUpdateState{
+		Schema:             autoUpdateSchema,
+		LastCheckedVersion: "0.9.3",
+		Result:             autoUpdateResultCompleted,
+	})
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+	oldScan := scanOutdatedAutoUpdatePlugins
+	scanOutdatedAutoUpdatePlugins = func(string, string) []autoUpdatePluginCandidate {
+		writeAutoUpdateStateForTest(t, root, autoUpdateState{
+			Schema:             autoUpdateSchema,
+			LastCheckedVersion: "0.9.5",
+			Result:             autoUpdateResultDisabled,
+		})
+		return nil
+	}
+	t.Cleanup(func() { scanOutdatedAutoUpdatePlugins = oldScan })
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != 0 {
+		t.Fatalf("锁内重读到更新记录后不得 spawn: %+v", rec.commands)
+	}
+	state := readAutoUpdateStateForTest(t, root)
+	if state.LastCheckedVersion != "0.9.5" || state.Result != autoUpdateResultDisabled {
+		t.Fatalf("不得覆写较新记录: %+v", state)
+	}
+}
+
+// TestAutoUpdateLockRecheckSeesSameVersionRecord 钉住锁内同版本去重：两个同版本 hook
+// 同时跑时，先赢的一方已写盘，后赢的一方只能在锁内重读后发现并让位。
+func TestAutoUpdateLockRecheckSeesSameVersionRecord(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	writeAutoUpdateStateForTest(t, root, autoUpdateState{
+		Schema:             autoUpdateSchema,
+		LastCheckedVersion: "0.9.3",
+		Result:             autoUpdateResultCompleted,
+	})
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+	oldScan := scanOutdatedAutoUpdatePlugins
+	scanOutdatedAutoUpdatePlugins = func(string, string) []autoUpdatePluginCandidate {
+		writeAutoUpdateStateForTest(t, root, autoUpdateState{
+			Schema:             autoUpdateSchema,
+			LastCheckedVersion: "0.9.4",
+			Result:             autoUpdateResultStarted,
+		})
+		return nil
+	}
+	t.Cleanup(func() { scanOutdatedAutoUpdatePlugins = oldScan })
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != 0 {
+		t.Fatalf("同版本已被另一个进程处理时不得 spawn: %+v", rec.commands)
+	}
+	state := readAutoUpdateStateForTest(t, root)
+	if state.LastCheckedVersion != "0.9.4" || state.Result != autoUpdateResultStarted {
+		t.Fatalf("不得覆写并发写入的同版本记录: %+v", state)
+	}
+}
+
+// TestAutoUpdateCompletesWhenProjectAdvancedIgnoringPlugin 钉住完成判定只看项目
+// 骨架：插件落后不阻塞 started → completed，也不触发插件目录扫描。
+func TestAutoUpdateCompletesWhenProjectAdvancedIgnoringPlugin(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.5"); err != nil {
+		t.Fatal(err)
+	}
+	writeAutoUpdatePluginState(t, root, "pi", "0.9.2")
+	writeAutoUpdateStateForTest(t, root, autoUpdateState{
+		Schema:             autoUpdateSchema,
+		LastCheckedVersion: "0.9.5",
+		Result:             autoUpdateResultStarted,
+	})
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+	scanned := false
+	oldScan := scanOutdatedAutoUpdatePlugins
+	scanOutdatedAutoUpdatePlugins = func(string, string) []autoUpdatePluginCandidate {
+		scanned = true
+		return nil
+	}
+	t.Cleanup(func() { scanOutdatedAutoUpdatePlugins = oldScan })
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != 0 {
+		t.Fatalf("记录版本更新时不得 spawn: %+v", rec.commands)
+	}
+	if scanned {
+		t.Fatal("completed 判定只看项目骨架，不得扫描插件目录")
+	}
+	state := readAutoUpdateStateForTest(t, root)
+	if state.Result != autoUpdateResultCompleted || state.LastRunVersion != "0.9.5" {
+		t.Fatalf("项目骨架已推进时插件落后不阻塞 completed: %+v", state)
+	}
+}
+
+// TestAutoUpdateEqualVersionOrderStillTriggers 钉住「版本序相等不算更旧」：
+// dev 构建记录与同号发布版必须继续全量检测，让发布版能推进 `.version`。
+func TestAutoUpdateEqualVersionOrderStillTriggers(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.11.4"); err != nil {
+		t.Fatal(err)
+	}
+	writeAutoUpdateStateForTest(t, root, autoUpdateState{
+		Schema:             autoUpdateSchema,
+		LastCheckedVersion: "0.12.0-9-g39b08130",
+		Result:             autoUpdateResultCompleted,
+	})
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+
+	maybeTriggerAutoUpdate(root, "0.12.0")
+	spawnedUpdate := false
+	for _, command := range rec.commands {
+		if command.adapter == "" && strings.Join(command.args, " ") == "update --yes" {
+			spawnedUpdate = true
+		}
+	}
+	if !spawnedUpdate {
+		t.Fatalf("版本序相等（dev 与发布版）不算更旧，仍须 spawn update --yes: %+v", rec.commands)
+	}
+	if state := readAutoUpdateStateForTest(t, root); state.LastCheckedVersion != "0.12.0" {
+		t.Fatalf("发布版应推进去重记录: %+v", state)
+	}
+}
+
+// TestAutoUpdateLogsInstallerVersionStuck 钉住安装器无法推进版本时的日志提示：
+// 上一轮确实跑过安装器（started / failed）且 `from` 相同才提示；`from` 变化、首轮
+// 无记录、上一轮没跑安装器都不提示。
+func TestAutoUpdateLogsInstallerVersionStuck(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		previous   string
+		prevStatus string
+		wantHint   bool
+	}{
+		{"from 未变", "0.9.2", autoUpdateResultStarted, true},
+		{"from 未变但上轮失败", "0.9.2", autoUpdateResultFailed, true},
+		{"from 变化", "0.9.1", autoUpdateResultStarted, false},
+		{"首轮无记录", "", autoUpdateResultStarted, false},
+		{"上轮未跑安装器", "0.9.2", autoUpdateResultSkipped, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, _ := initProject(t)
+			if err := specrune.WriteInstalledVersion(root, "0.9.4"); err != nil {
+				t.Fatal(err)
+			}
+			writeAutoUpdatePluginState(t, root, "pi", "0.9.2")
+			writeAutoUpdateStateForTest(t, root, autoUpdateState{
+				Schema:             autoUpdateSchema,
+				LastCheckedVersion: "0.9.3",
+				Result:             autoUpdateResultCompleted,
+				Plugins:            []autoUpdatePluginState{{Adapter: "pi", From: tc.previous, Status: tc.prevStatus}},
+			})
+			t.Setenv(envAutoUpdate, "")
+			rec := withAutoUpdateRecorder(t)
+
+			maybeTriggerAutoUpdate(root, "0.9.4")
+			if len(rec.commands) != 1 || rec.commands[0].adapter != "pi" {
+				t.Fatalf("插件落后应只 spawn pi 安装器: %+v", rec.commands)
+			}
+			logRaw, err := os.ReadFile(autoUpdateLogPath(root))
+			if err != nil {
+				t.Fatalf("自动升级日志未落盘: %v", err)
+			}
+			logText := string(logRaw)
+			hasHint := strings.Contains(logText, "npm i -g specrune-pi@latest")
+			if hasHint != tc.wantHint {
+				t.Fatalf("提示存在性 = %v, want %v:\n%s", hasHint, tc.wantHint, logText)
+			}
+			if tc.wantHint && !strings.Contains(logText, "安装器未能推进版本") {
+				t.Fatalf("提示应说明安装器未能推进版本:\n%s", logText)
+			}
+		})
+	}
+}
+
 // TestAutoUpdateDoesNotSpawnWhenStateCannotBeWritten 钉住「先落盘再 spawn」：
 // 状态目录不可写时必须放弃点火，否则每一轮 hook 都会重复 spawn。
 func TestAutoUpdateDoesNotSpawnWhenStateCannotBeWritten(t *testing.T) {
