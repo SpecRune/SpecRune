@@ -197,11 +197,25 @@ Notes: F13 是本轮唯一开放项，已补用例并证明删守卫后该用例
 | `./bin/specrune.exe specs --check` | 「规格引用校验通过…」，exit 0 |
 | `grep -c "dbg\|AU_DEBUG"`（两个 cli 文件） | `0` / `0` |
 
+## E2E 补验（2026-11-29）
+
+用发布版二进制 `specrune-windows-x64/bin/specrune.exe`（`v0.12.1`，含 `51b74607`）真机跑 `hook-serve`，每帧一个进程，连续三帧 `session.context`。
+
+准备：备份 `.specrune/.state/auto-update.json`，删除状态文件并把 `.specrune/.version` 回退为 `v0.11.4`，模拟项目落后。
+
+| 轮次 | 结果 |
+|------|------|
+| 第 1 帧 | 日志新增 `[..] specrune auto-update v0.12.1` + `$ ... update --yes`，`.version` 推进到 `v0.12.1`，state 写 `started` / `lastCheckedVersion=v0.12.1` |
+| 第 2 帧 | 日志增量 0 字节，0 spawn；state 由 `started` 补成 `completed`（`lastRunVersion=v0.12.1`），插件版本不参与判定 |
+| 第 3 帧 | 日志增量 0 字节，0 spawn，state 不变 |
+
+三次帧响应均为 706 字节、stderr 为空；测试窗口内 `grep -c "specrune auto-update v"` = **1**。AC5 通过。
+
 ## 决策沉淀（promotion check）
 
 D1（单调去重）、D2（完成判定只看项目骨架）、D3（安装器未推进时写日志提示）三条均已落在 `.specrune/spec/upgrade-contract.md#auto-update-trigger` / `#auto-update-actions`，无需再提 `Promote:`。
 
 ## 未验证项
 
-- AC5 的真机 E2E「本仓库连续两次 `session.context` 只 spawn 一次」未自动化、本轮未跑（原因见上表注）。
+- ~~AC5 的真机 E2E「本仓库连续两次 `session.context` 只 spawn 一次」未自动化、本轮未跑~~ → 2026-11-29 已补验，见下节。
 - 未跑 `task lint`（`go fix` + `golangci-lint`）；本轮按要求只跑了 go test / vet / gofmt / `specs --check`。
