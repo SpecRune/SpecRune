@@ -211,11 +211,32 @@ Notes: F13 是本轮唯一开放项，已补用例并证明删守卫后该用例
 
 三次帧响应均为 706 字节、stderr 为空；测试窗口内 `grep -c "specrune auto-update v"` = **1**。AC5 通过。
 
+## E2E 补验（2026-11-30）：recordedNewer 早退
+
+场景：npm 全局 `specrune.CMD` = `v0.12.1` 留下 `.state/auto-update.json` 记录 `{lastCheckedVersion: v0.12.1, result: completed}`；再用 `go build` 造一个版本序严格更旧的 dev 二进制真机跑 `hook-serve`，验证较旧 CLI 早退（`core/internal/cli/autoupdate.go:161-166` 与 `autoUpdateRecordedNewer` 的 `>0` 判据）：不 spawn、不重扫、不覆写记录。
+
+环境：Windows 11，仓库 `C:\Users\jiasui\Documents\Repos\SpecRune` @ `e0a8645e`（`git describe` = `v0.12.1-2-ge0a8645e`）。两个二进制都由 HEAD 构建，只经 `-ldflags -X main.version=...` 注入版本串：
+
+- `bin/specrune-au-old.exe` = `v0.12.0-9-g39b08130`（版本序严格更旧）
+- `bin/specrune-au-dev.exe` = `v0.12.1-2-ge0a8645e`（版本序与 `v0.12.1` 相等）
+
+帧：LSP 分帧 `{"id":N,"method":"session.context","params":{"repoRoot":"C:/...","mode":"split","contextKey":"au-e2e-old"}}`，每帧一个新 `hook-serve` 进程。
+
+| 阶段 | 预置 state | 运行二进制 | 结果 |
+|------|-----------|-----------|------|
+| 对照 | `{lastCheckedVersion: v0.12.1-2-ge0a8645e, result: started}` | `v0.12.1-2-ge0a8645e`（与记录同串） | state 由 `started` 补成 `completed`（md5 `84d20d0f…` → `c4c7323a…`），日志 5661887 字节不变，0 spawn —— 证明帧确实进了 `maybeTriggerAutoUpdate`，写盘可观测 |
+| 目标 | 上一步留下的 `{v0.12.1-2-ge0a8645e, completed}` | `v0.12.0-9-g39b08130`（严格更旧）× 3 帧 | 三帧 state md5 均 `c4c7323a8062…` 不变，日志 5661887 字节不变，响应各 1022 字节、stderr 空，0 spawn |
+
+对照帧响应为 0 字节（冷启动超过 `session.context` 的 800ms 预算，`served=false` 不写响应）；自动升级在派发之前跑，state 翻转仍是这条路径跑过的证据。测试后 state 已还原为原文件（md5 `58437b44e3ac86bff88c92cdc061f51e`）。
+
+结论：`autoUpdateRecordedNewer` 早退在真机成立——较旧 CLI 既不 spawn 也不覆写较新记录；与记录同串时仍走 `started` 补 `completed`。**局限**：旧版二进制是 HEAD 代码 + 旧版本串，验的是守卫本身，不是修复前的二进制（那版没有守卫）。
+
 ## 决策沉淀（promotion check）
 
 D1（单调去重）、D2（完成判定只看项目骨架）、D3（安装器未推进时写日志提示）三条均已落在 `.specrune/spec/upgrade-contract.md#auto-update-trigger` / `#auto-update-actions`，无需再提 `Promote:`。
 
 ## 未验证项
 
-- ~~AC5 的真机 E2E「本仓库连续两次 `session.context` 只 spawn 一次」未自动化、本轮未跑~~ → 2026-11-29 已补验，见下节。
+- ~~AC5 的真机 E2E「本仓库连续两次 `session.context` 只 spawn 一次」未自动化、本轮未跑~~ → 2026-11-29 已补验，见上节。
+- ~~recordedNewer 早退（较旧 CLI 不覆写较新记录）只有单测~~ → 2026-11-30 已补验，见「E2E 补验（2026-11-30）：recordedNewer 早退」。
 - 未跑 `task lint`（`go fix` + `golangci-lint`）；本轮按要求只跑了 go test / vet / gofmt / `specs --check`。
