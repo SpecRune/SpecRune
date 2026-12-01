@@ -344,6 +344,26 @@ req:task-decomposition#task-decomposition-gate 落地的命令形态，规格与
 只有 `taskSubcommands` 一张（纪律见 req:guides/cli-command-inventory#subcommand-dispatch），
 文档里的计数只会变成一个被忘记更新的数字。
 
+### 登记四：外部任务追踪命令面 {#tracker-command-surface}
+
+`task tracker` 自成一级子命令族，清单只有 `trackerSubcommands`
+（`core/internal/cli/tracker.go`）一张——`taskSubcommands` 里只登记 `tracker` 这一项。
+四个子命令的契约：
+
+| 形态 | 读点 | 语义 |
+|---|---|---|
+| `task tracker init [<任务>] [--type --owner --project --token-env --base-url]` | `trackerInit` | 带配置旗标 = 首次配置，写 `external_tracker` 段，段已存在则**拒绝覆盖**（不做迁移）；不带旗标 = 读配置 + 探测平台，给了任务就写仓级引用。缺旗标的 usage 判定在 `requireRepo` 之前 |
+| `task tracker link <任务> <issue URL>` | `trackerLink` | 从 URL 解析平台 / owner / project / 号码；与 config 不一致时**硬错**而不是警告——错位时 `meta.tracker` 记 URL 侧、push/pull 走 config 侧，push 会去更新**错仓库**的 issue |
+| `task tracker push <任务>` | `trackerPush` | 无 issue 号码 → 创建 issue 并把号码写回 `meta.tracker`；有号码 → 更新。状态映射：`completed` → closed，`canceled` → closed + not_planned，其余 → open。Azure DevOps 只推 title/body，不推状态（`System.State` 依赖 process） |
+| `task tracker pull <任务>` | `trackerPull` | 只读远端状态写 `meta.tracker_remote_state`，**不改本地 `status`**——本地状态只有 `task set-status` 写 |
+
+两条跨命令约束：
+
+- **token 只从 env 读**，config 里只存变量名（`external_tracker.token_env`）。
+  `.specrune/config.yaml` 是入库文件，写进 token 值等于把凭证提交进 git。
+- **issue body 里的 PRD 链接用仓库相对路径**（`filepath.Rel` 后转斜杠），不是本机绝对路径：
+  body 发到远端，绝对路径会泄露用户名与本地目录布局。
+
 ### 不做 {#option-registration-not-done}
 
 - 不给 `parseArgs` 加未知 flag 拒绝（改动波及全部命令，独立任务）。

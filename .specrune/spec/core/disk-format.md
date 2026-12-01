@@ -199,6 +199,12 @@ title: 会话记录存储改造
 | `notes` | `""` | |
 | `meta` | `{}` | 自定义元数据 map |
 
+**`meta` 的外部追踪键**（req:cli-commands#tracker-command-surface）：`tracker` 存
+`<platform>:<owner>/<project>#<number>`，尚未关联具体 issue 时只到
+`<platform>:<owner>/<project>`（仓级引用）；`tracker_remote_state` 存最近一次
+push/pull 读到的远端状态。两者都是**缓存，不是权威**——本地 `status` 只由
+`task set-status` 写，远端状态回写不得改它。
+
 **父子链接：一个子任务同一时刻只有一个父。** `task add-subtask <父> <子>` 在子任务已属于
 **其它**父任务时**拒绝**（报错指路 `task remove-subtask <旧父> <子>`）——静默改挂留下的是
 双写不一致：`a` 的 `children` 里还挂着 `c`，而 `c` 的 `parent` 已指向 `b`。`parent` 写的是
