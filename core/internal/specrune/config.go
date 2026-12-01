@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"specrune/internal/tracker"
 	"strconv"
 	"strings"
 )
@@ -350,4 +351,119 @@ func toInt(v any) (int, bool) {
 		return n, err == nil
 	}
 	return 0, false
+}
+
+// ExternalTracker 读取 external_tracker 配置段。
+//
+// 配置段形态（全部为可选键，type/owner/project/token_env 必填）：
+//
+//	external_tracker:
+//	  type: github | gitlab | azure-devops
+//	  owner: <github owner | gitlab group | azure organization>
+//	  project: <github repo | gitlab project path | azure project>
+//	  token_env: <env var 名>
+//	  base_url: <可选，自托管 GitLab/Azure Server>
+func (c *Config) ExternalTracker() (*tracker.Config, bool) {
+	if c == nil {
+		return nil, false
+	}
+	raw, ok := c.lookup("external_tracker")
+	if !ok {
+		return nil, false
+	}
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	cfg := &tracker.Config{
+		Type:     stringValue(m["type"]),
+		Owner:    stringValue(m["owner"]),
+		Project:  stringValue(m["project"]),
+		TokenEnv: stringValue(m["token_env"]),
+		BaseURL:  stringValue(m["base_url"]),
+	}
+	if cfg.Type == "" {
+		return nil, false
+	}
+	return cfg, true
+}
+
+// SetExternalTracker 把 external_tracker 段追加进 `.specrune/config.yaml`。
+//
+// 与 EnsureMonorepoConfig 同纪律：只追加不重写——用户写进 config.yaml
+// 的内容逐字保留。段已存在时拒绝覆盖（用户手动编辑），而不是猜测如何
+// 合并——YAML 合并靠手写 line-based 解析很容易把用户注释吞掉。
+// token 值绝不写入 config（只存 token_env 指向的 env var 名）。
+func SetExternalTracker(repoRoot string, cfg tracker.Config) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	cfg = cfg.Normalize()
+	path := filepath.Join(WorkflowDir(repoRoot), FileConfig)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return err
+		}
+		raw = []byte("# SpecRune Configuration\n")
+	}
+	content := string(raw)
+	if hasTopLevelKey(content, "external_tracker") {
+		return fmt.Errorf("config.yaml 已有 external_tracker 段，拒绝覆盖：请手动编辑 %s（或先删除该段后重试 init）", path)
+	}
+	section := formatExternalTrackerSection(cfg)
+	content = strings.TrimRight(content, " \t\r\n") + "\n\n" + section
+	return WriteFileAtomic(path, []byte(content), 0o644)
+}
+
+// formatExternalTrackerSection 渲染 external_tracker 配置段。
+func formatExternalTrackerSection(cfg tracker.Config) string {
+	var b strings.Builder
+	b.WriteString("#-------------------------------------------------------------------------------\n")
+	b.WriteString("# External Task Tracker\n")
+	b.WriteString("#-------------------------------------------------------------------------------\n")
+	b.WriteString("# 把本地任务与外部平台 issue/work item 关联（git-host / agent-native 追踪器）。\n")
+	b.WriteString("# token 只从 env 读（token_env 指向的变量），绝不写入本文件。\n")
+	b.WriteString("external_tracker:\n")
+	b.WriteString("  type: " + yamlScalar(cfg.Type) + "\n")
+	b.WriteString("  owner: " + yamlScalar(cfg.Owner) + "\n")
+	b.WriteString("  project: " + yamlScalar(cfg.Project) + "\n")
+	b.WriteString("  token_env: " + yamlScalar(cfg.TokenEnv) + "\n")
+	if cfg.BaseURL != "" {
+		b.WriteString("  base_url: " + yamlScalar(cfg.BaseURL) + "\n")
+	}
+	return b.String()
+}
+
+// yamlScalar 生成解析器可读的 YAML 标量。
+func yamlScalar(s string) string {
+	if s == "" {
+		return "''"
+	}
+	if strings.ContainsAny(s, " :#'\"") {
+		return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+	}
+	return s
+}
+
+// hasTopLevelKey 判断顶层键是否存在（只认行首、无缩进、非注释的 key: 行）。
+func hasTopLevelKey(content, key string) bool {
+	prefix := key + ":"
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimRight(line, "\r")
+		if strings.TrimSpace(trimmed) == "" {
+			continue
+		}
+		if strings.HasPrefix(trimmed, " ") || strings.HasPrefix(trimmed, "\t") {
+			continue
+		}
+		t := strings.TrimSpace(trimmed)
+		if strings.HasPrefix(t, "#") {
+			continue
+		}
+		if strings.HasPrefix(trimmed, prefix) {
+			return true
+		}
+	}
+	return false
 }

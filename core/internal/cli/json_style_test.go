@@ -311,6 +311,38 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			app, _ := jsonProject(t)
 			return jsonCLI(app, "session", "record", "--title", "json 契约", "--no-commit", "--json")
 		}},
+
+	// tracker.go：init/link 各一处 read（读 json 压制样式层）+ 一处 gate（JSON 出口），
+	// push/pull 各一处 gate。全部读 token 走 env、走假 GitHub 服务器。
+	{anchor: "tracker.go:trackerInit#1", kind: jsonRead,
+		note: "读法不是出口：读 json 以压制样式层输出",
+		run: func(t *testing.T) jsonRun {
+			app, _, _ := trackerJSONFixture(t, "json-tracker-init")
+			return jsonCLI(app, "task", "tracker", "init", "--json")
+		}},
+	{anchor: "tracker.go:trackerInit#2", kind: jsonGate, note: "读配置+探测（无旗标）",
+		run: func(t *testing.T) jsonRun {
+			app, _, _ := trackerJSONFixture(t, "json-tracker-init")
+			return jsonCLI(app, "task", "tracker", "init", "--json")
+		}},
+	{anchor: "tracker.go:trackerLink#1", kind: jsonGate, note: "链接 issue URL",
+		run: func(t *testing.T) jsonRun {
+			app, ref, _ := trackerJSONFixture(t, "json-tracker-link")
+			return jsonCLI(app, "task", "tracker", "link", ref, "https://github.com/o/r/issues/5", "--json")
+		}},
+	{anchor: "tracker.go:trackerPush#1", kind: jsonGate, note: "创建 issue（无关联）",
+		run: func(t *testing.T) jsonRun {
+			app, ref, _ := trackerJSONFixture(t, "json-tracker-push")
+			return jsonCLI(app, "task", "tracker", "push", ref, "--json")
+		}},
+	{anchor: "tracker.go:trackerPull#1", kind: jsonGate, note: "读远端状态",
+		run: func(t *testing.T) jsonRun {
+			app, ref, taskDir := trackerJSONFixture2(t, "json-tracker-pull")
+			if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+				t.Fatalf("SetTaskMeta: %v", err)
+			}
+			return jsonCLI(app, "task", "tracker", "pull", ref, "--json")
+		}},
 }
 
 // jsonFreshApp 造一个还没初始化过的项目 App（`init` 的前置）。
@@ -374,6 +406,27 @@ func jsonSnapshot(t *testing.T, root, block string) string {
 		t.Fatalf("落快照失败: %v", err)
 	}
 	return rec.Meta.ID
+}
+
+// trackerJSONFixture 建一个带外部追踪配置与任务的项目，返回 app 与任务引用。
+// 任务状态 planning（不写不拆理由——本检查点关心的是 --json 出口纪律，不是拆分闸门）。
+func trackerJSONFixture(t *testing.T, slug string) (*App, string, *trackerFixture) {
+	t.Helper()
+	root, app := initTrackerTestProject(t)
+	fixture := newTrackerFixture(t)
+	writeTrackerConfig(t, root, fixture.server.URL)
+	_, ref := writeTaskJSON(t, root, slug, "planning")
+	return app, ref, fixture
+}
+
+// trackerJSONFixture2 同 trackerJSONFixture，但额外返回 taskDir（pull 需要写 meta.tracker）。
+func trackerJSONFixture2(t *testing.T, slug string) (*App, string, string) {
+	t.Helper()
+	root, app := initTrackerTestProject(t)
+	fixture := newTrackerFixture(t)
+	writeTrackerConfig(t, root, fixture.server.URL)
+	taskDir, ref := writeTaskJSON(t, root, slug, "planning")
+	return app, ref, taskDir
 }
 
 // jsonReset 清空两个流。夹具（init、建任务）留在同一个 buffer 里的输出必须先
@@ -890,4 +943,6 @@ func parseArgsJSONDeclaration(call *ast.CallExpr) (token.Pos, bool) {
 var jsonPassThroughDeclarations = map[string]string{
 	"mem.go:cmdMem": "路由器：flags 解析一次后原样传给 memList/memSearch/memContext/" +
 		"memExtract/memProjects，--json 的读点在各 handler（已进 jsonCheckpoints 表）",
+	"tracker.go:cmdTracker": "路由器：flags 解析一次后原样传给 trackerInit/trackerLink/trackerPush/" +
+		"trackerPull，--json 的读点在各 handler（已进 jsonCheckpoints 表）",
 }

@@ -1,0 +1,414 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"specrune/internal/specrune"
+)
+
+// trackerFixture 组装一个假的 GitHub：/repos/o/r 探测、/issues/{n} get/patch、/issues POST。
+type trackerFixture struct {
+	t        *testing.T
+	server   *httptest.Server
+	created  *map[string]any
+	updated  *map[string]any
+	createdN int
+}
+
+func newTrackerFixture(t *testing.T) *trackerFixture {
+	t.Helper()
+	fx := &trackerFixture{
+		t:        t,
+		created:  &map[string]any{},
+		updated:  &map[string]any{},
+		createdN: 42,
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/o/r", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer s3cr3t-value-xyz" {
+			t.Errorf("missing Bearer: %s", r.Header.Get("Authorization"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"name":"r"}`)
+	})
+	mux.HandleFunc("GET /repos/o/r/issues/5", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"number":5,"title":"t","body":"b","state":"open","html_url":"https://github.com/o/r/issues/5"}`)
+	})
+	mux.HandleFunc("POST /repos/o/r/issues", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		*fx.created = in
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"number":%d,"title":"t","body":"b","state":"open","html_url":"https://github.com/o/r/issues/%d"}`, fx.createdN, fx.createdN)
+	})
+	mux.HandleFunc("PATCH /repos/o/r/issues/5", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		*fx.updated = in
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"number":5,"title":"t","body":"b","state":"closed","html_url":"https://github.com/o/r/issues/5"}`)
+	})
+	fx.server = httptest.NewServer(mux)
+	t.Cleanup(fx.server.Close)
+	return fx
+}
+
+// writeTrackerConfig 把 external_tracker 段写进 config.yaml（测试直写，不经 init）。
+func writeTrackerConfig(t *testing.T, root, baseURL string) {
+	t.Helper()
+	path := filepath.Join(specrune.WorkflowDir(root), "config.yaml")
+	body := "# SpecRune Configuration\n\n" +
+		"external_tracker:\n" +
+		"  type: github\n" +
+		"  owner: o\n" +
+		"  project: r\n" +
+		"  token_env: TRACKER_TEST_TOKEN\n" +
+		"  base_url: " + baseURL + "\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func initTrackerTestProject(t *testing.T) (string, *App) {
+	t.Helper()
+	root, app := initProject(t)
+	t.Setenv("TRACKER_TEST_TOKEN", "s3cr3t-value-xyz")
+	return root, app
+}
+
+// writeTaskJSON 创建一个任务（slug 为主体，日期前缀由 create 用今天的日期补），
+// 返回 (taskDir, ref)。
+func writeTaskJSON(t *testing.T, root, slug, status string) (taskDir, ref string) {
+	t.Helper()
+	res, err := specrune.CreateTask(root, specrune.CreateParams{
+		Title:       "测试任务",
+		Description: "测试任务描述",
+		Slug:        slug,
+	})
+	if err != nil {
+		t.Fatalf("CreateTask failed: %v", err)
+	}
+	taskDir = res.TaskDir
+	if status != "" {
+		if _, err := specrune.SetTaskStatus(root, taskDir, status, ""); err != nil {
+			t.Fatalf("SetTaskStatus failed: %v", err)
+		}
+	}
+	ref = time.Now().Format("01-02") + "-" + slug
+	return taskDir, ref
+}
+
+func TestTrackerInitWritesConfigAndProbes(t *testing.T) {
+	root, app := initTrackerTestProject(t)
+	fixture := newTrackerFixture(t)
+	writeTrackerConfig(t, root, fixture.server.URL)
+
+	// init 无旗标 → 读配置 + 探测 + 写 meta.tracker（需要任务）
+	taskDir, ref := writeTaskJSON(t, root, "tracker-init", "planning")
+	if err := app.cmdTask([]string{"tracker", "init", ref}); err != nil {
+		t.Fatalf("tracker init failed: %v", err)
+	}
+
+	task, err := specrune.LoadTask(taskDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := task.Meta()["tracker"]; got != "github:o/r" {
+		t.Errorf("meta.tracker = %v, want github:o/r", got)
+	}
+}
+
+func TestTrackerInitWithFlagsWritesConfigSection(t *testing.T) {
+	root, app := initTrackerTestProject(t)
+	fixture := newTrackerFixture(t)
+	// 不写 config.yaml：init 用旗标写段
+	err := app.cmdTask([]string{"tracker", "init",
+		"--type", "github", "--owner", "o", "--project", "r",
+		"--token-env", "TRACKER_TEST_TOKEN", "--base-url", fixture.server.URL})
+	if err != nil {
+		t.Fatalf("tracker init with flags failed: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(specrune.WorkflowDir(root), "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(raw)
+	if !strings.Contains(content, "external_tracker:") {
+		t.Error("config.yaml missing external_tracker section")
+	}
+	if !strings.Contains(content, "type: github") {
+		t.Errorf("config.yaml missing type: github:\n%s", content)
+	}
+	if strings.Contains(content, "s3cr3t-value-xyz") {
+		t.Error("token value leaked into config.yaml")
+	}
+}
+
+func TestTrackerLinkWritesMetaAndPRURL(t *testing.T) {
+	root, app := initTrackerTestProject(t)
+	writeTrackerConfig(t, root, "http://127.0.0.1:1") // URL 解析不访问网络
+	taskDir, ref := writeTaskJSON(t, root, "tracker-link", "planning")
+
+	url := "https://github.com/o/r/issues/5"
+	if err := app.cmdTask([]string{"tracker", "link", ref, url}); err != nil {
+		t.Fatalf("tracker link failed: %v", err)
+	}
+	task, err := specrune.LoadTask(taskDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := task.Meta()["tracker"]; got != "github:o/r#5" {
+		t.Errorf("meta.tracker = %v, want github:o/r#5", got)
+	}
+	if got := task.Raw["pr_url"]; got != url {
+		t.Errorf("pr_url = %v, want %s", got, url)
+	}
+}
+
+func TestTrackerLinkRejectsMismatchedPlatform(t *testing.T) {
+	root, app := initTrackerTestProject(t)
+	writeTrackerConfig(t, root, "http://127.0.0.1:1")
+	_, ref := writeTaskJSON(t, root, "tracker-mismatch", "planning")
+
+	// URL 是 gitlab 的，config 是 github 的 → 应拒绝
+	err := app.cmdTask([]string{"tracker", "link", ref,
+		"https://gitlab.com/g/p/-/issues/3"})
+	if err == nil {
+		t.Fatal("link with mismatched platform should fail")
+	}
+	if !strings.Contains(err.Error(), "gitlab") {
+		t.Errorf("error should name the URL platform: %v", err)
+	}
+}
+
+func TestTrackerPushCreatesIssue(t *testing.T) {
+	root, app := initTrackerTestProject(t)
+	fixture := newTrackerFixture(t)
+	writeTrackerConfig(t, root, fixture.server.URL)
+	taskDir, ref := writeTaskJSON(t, root, "tracker-push", "in_progress")
+
+	if err := app.cmdTask([]string{"tracker", "push", ref}); err != nil {
+		t.Fatalf("tracker push failed: %v", err)
+	}
+	task, err := specrune.LoadTask(taskDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := task.Meta()["tracker"]; got != "github:o/r#42" {
+		t.Errorf("meta.tracker = %v, want github:o/r#42", got)
+	}
+	if got := task.Raw["pr_url"]; got != "https://github.com/o/r/issues/42" {
+		t.Errorf("pr_url = %v", got)
+	}
+	if *fixture.created == nil || (*fixture.created)["title"] != "测试任务" {
+		t.Errorf("create body = %v", *fixture.created)
+	}
+}
+
+func TestTrackerPushUpdatesExistingIssue(t *testing.T) {
+	root, app := initTrackerTestProject(t)
+	fixture := newTrackerFixture(t)
+	writeTrackerConfig(t, root, fixture.server.URL)
+	taskDir, ref := writeTaskJSON(t, root, "tracker-update", "completed")
+	// 先 link 到已存在的 issue #5
+	if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := app.cmdTask([]string{"tracker", "push", ref}); err != nil {
+		t.Fatalf("tracker push failed: %v", err)
+	}
+	// completed → closed + completed
+	if (*fixture.updated)["state"] != "closed" {
+		t.Errorf("push did not close issue: %v", *fixture.updated)
+	}
+	if (*fixture.updated)["state_reason"] != "completed" {
+		t.Errorf("push did not set state_reason=completed: %v", *fixture.updated)
+	}
+	task, err := specrune.LoadTask(taskDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := task.Meta()["tracker_remote_state"]; got != "closed" {
+		t.Errorf("tracker_remote_state = %v, want closed", got)
+	}
+}
+
+// TestTrackerPushPlanningKeepsOpen：planning/in_progress → open（不带 state_reason）。
+func TestTrackerPushPlanningKeepsOpen(t *testing.T) {
+	root, app := initTrackerTestProject(t)
+	fixture := newTrackerFixture(t)
+	writeTrackerConfig(t, root, fixture.server.URL)
+	taskDir, ref := writeTaskJSON(t, root, "tracker-planning", "in_progress")
+	if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := app.cmdTask([]string{"tracker", "push", ref}); err != nil {
+		t.Fatalf("tracker push failed: %v", err)
+	}
+	if (*fixture.updated)["state"] != "open" {
+		t.Errorf("in_progress push did not set state=open: %v", *fixture.updated)
+	}
+	if _, hasReason := (*fixture.updated)["state_reason"]; hasReason {
+		t.Errorf("in_progress push 不应带 state_reason: %v", *fixture.updated)
+	}
+}
+
+// TestTrackerPushCanceledMapsToClosedNotPlanned：canceled → closed + not_planned。
+func TestTrackerPushCanceledMapsToClosedNotPlanned(t *testing.T) {
+	root, app := initTrackerTestProject(t)
+	fixture := newTrackerFixture(t)
+	writeTrackerConfig(t, root, fixture.server.URL)
+	taskDir, ref := writeTaskJSON(t, root, "tracker-canceled", "canceled")
+	if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := app.cmdTask([]string{"tracker", "push", ref}); err != nil {
+		t.Fatalf("tracker push failed: %v", err)
+	}
+	if (*fixture.updated)["state"] != "closed" {
+		t.Errorf("canceled push did not close issue: %v", *fixture.updated)
+	}
+	if (*fixture.updated)["state_reason"] != "not_planned" {
+		t.Errorf("canceled push did not set state_reason=not_planned: %v", *fixture.updated)
+	}
+}
+
+func TestTrackerPullReadsRemoteState(t *testing.T) {
+	root, app := initTrackerTestProject(t)
+	fixture := newTrackerFixture(t)
+	writeTrackerConfig(t, root, fixture.server.URL)
+	taskDir, ref := writeTaskJSON(t, root, "tracker-pull", "in_progress")
+	if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := app.cmdTask([]string{"tracker", "pull", ref}); err != nil {
+		t.Fatalf("tracker pull failed: %v", err)
+	}
+	task, err := specrune.LoadTask(taskDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := task.Meta()["tracker_remote_state"]; got != "open" {
+		t.Errorf("tracker_remote_state = %v, want open", got)
+	}
+	// 本地 status 不应变
+	if task.Status != "in_progress" {
+		t.Errorf("local status changed: %s", task.Status)
+	}
+}
+
+func TestTrackerPullRequiresLink(t *testing.T) {
+	root, app := initTrackerTestProject(t)
+	writeTrackerConfig(t, root, "http://127.0.0.1:1")
+	_, ref := writeTaskJSON(t, root, "tracker-nolink", "planning")
+
+	err := app.cmdTask([]string{"tracker", "pull", ref})
+	if err == nil {
+		t.Fatal("pull without a linked issue should fail")
+	}
+}
+
+func TestTrackerInitRefusesToOverwriteExistingSection(t *testing.T) {
+	root, app := initTrackerTestProject(t)
+	fixture := newTrackerFixture(t)
+
+	// 第一次 init：写入段 + 探测
+	err := app.cmdTask([]string{"tracker", "init",
+		"--type", "github", "--owner", "o", "--project", "r",
+		"--token-env", "TRACKER_TEST_TOKEN", "--base-url", fixture.server.URL})
+	if err != nil {
+		t.Fatalf("first init failed: %v", err)
+	}
+
+	// 第二次 init（换 owner 模拟误写）：应拒绝覆盖，而不是悄悄改掉用户配置
+	err = app.cmdTask([]string{"tracker", "init",
+		"--type", "github", "--owner", "changed", "--project", "r",
+		"--token-env", "TRACKER_TEST_TOKEN", "--base-url", fixture.server.URL})
+	if err == nil {
+		t.Fatal("init should refuse to overwrite an existing external_tracker section")
+	}
+	if !strings.Contains(err.Error(), "拒绝覆盖") {
+		t.Errorf("error should name the refusal: %v", err)
+	}
+	// 配置里的 owner 不应被改写
+	raw, err := os.ReadFile(filepath.Join(specrune.WorkflowDir(root), "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "owner: o") {
+		t.Errorf("owner was overwritten:\n%s", raw)
+	}
+}
+
+func TestTrackerLinkRejectsMismatchedRepo(t *testing.T) {
+	root, app := initTrackerTestProject(t)
+	writeTrackerConfig(t, root, "http://127.0.0.1:1")
+	_, ref := writeTaskJSON(t, root, "tracker-repo-mismatch", "planning")
+
+	// URL 是 o/other 而 config 是 o/r —— 应拒绝，不写 meta
+	err := app.cmdTask([]string{"tracker", "link", ref,
+		"https://github.com/o/other/issues/5"})
+	if err == nil {
+		t.Fatal("link with mismatched owner/project should fail")
+	}
+	if !strings.Contains(err.Error(), "不一致") {
+		t.Errorf("error should name the mismatch: %v", err)
+	}
+}
+
+func TestTrackerPushBodyUsesRepoRelativePRDPath(t *testing.T) {
+	root, app := initTrackerTestProject(t)
+	fixture := newTrackerFixture(t)
+	writeTrackerConfig(t, root, fixture.server.URL)
+	_, ref := writeTaskJSON(t, root, "tracker-relpath", "in_progress")
+
+	if err := app.cmdTask([]string{"tracker", "push", ref}); err != nil {
+		t.Fatalf("push failed: %v", err)
+	}
+	body, _ := (*fixture.created)["body"].(string)
+	if strings.Contains(body, "/mnt/c/") || strings.Contains(body, "C:\\") {
+		t.Errorf("issue body leaks absolute local path: %q", body)
+	}
+	if !strings.Contains(body, ".specrune/tasks/") {
+		t.Errorf("issue body should contain repo-relative PRD path: %q", body)
+	}
+}
+
+// TestTrackerInitUsageBeatsEnvironmentError：用法错误必须以退出码 2 报出，
+// 即使 Cwd 根本不是项目（Cwd 无 .specrune）。
+func TestTrackerInitUsageBeatsEnvironmentError(t *testing.T) {
+	app := newHelpApp(t) // Cwd 是无 .specrune 的临时目录
+
+	for _, args := range [][]string{
+		{"tracker", "init", "--owner", "o"},                       // 缺 --type/--project
+		{"tracker", "init", "--type", "github"},                   // 缺 --owner/--project
+		{"tracker", "init", "--type", "github", "--project", "r"}, // 缺 --owner
+	} {
+		err := app.cmdTask(args)
+		var ue *UsageError
+		if !errors.As(err, &ue) {
+			t.Errorf("%v 应返回 UsageError，得到: %v", args, err)
+			continue
+		}
+		if !strings.Contains(ue.Msg, "--type") {
+			t.Errorf("%v 报错未给出参数形态: %s", args, ue.Msg)
+		}
+		if code := app.Run(append([]string{"task"}, args...)); code != 2 {
+			t.Errorf("%v 退出码 = %d, want 2", args, code)
+		}
+	}
+}

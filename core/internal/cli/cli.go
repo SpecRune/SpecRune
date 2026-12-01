@@ -287,6 +287,8 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   task set-meta <任务> <键> <值>
   task set-status <任务> <状态> [--note <文本>]
   task set-decompose <任务> "<理由>"
+  task tracker <init|link|push|pull> [参数]
+                    把本地任务与外部平台 issue 关联（GitHub/GitLab/Azure DevOps）
 
 会话:
   session record --title <标题>  把本轮会话写成逐会话记录

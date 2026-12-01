@@ -19,7 +19,7 @@ var taskSubcommands = []string{
 	"create", "start", "current", "finish", "next", "list", "show", "archive",
 	"list-archive", "rename", "add-context", "list-context", "validate",
 	"add-subtask", "remove-subtask", "set-branch", "set-base-branch",
-	"set-scope", "set-meta", "set-status", "set-decompose",
+	"set-scope", "set-meta", "set-status", "set-decompose", "tracker",
 }
 
 // cmdTask 分发 task 子命令。
@@ -83,6 +83,8 @@ func (a *App) cmdTask(args []string) error {
 		return a.taskSetStatus(rest)
 	case "set-decompose":
 		return a.taskSetDecompose(rest)
+	case "tracker":
+		return a.cmdTracker(rest)
 	}
 	// req:cli-contract#cli-self-discovery-contract：报错附完整清单，一次报错即可完成自我纠正，不必再敲裸命令。
 	return usagef("未知的 task 子命令: %s（可用：%s）", sub, strings.Join(taskSubcommands, " / "))
@@ -143,6 +145,15 @@ func (a *App) taskHelp() {
   add-subtask <父> <子>   建立父子任务关联
   remove-subtask <父> <子>
                           解除父子任务关联
+
+外部追踪（外部平台 issue/work item 关联）:
+  tracker <子命令> [参数]        把本地任务与外部平台 issue 关联
+    init [任务] [--type T --owner O --project P]
+                          读配置 + 探测平台；首次配置时写 external_tracker 段
+                          （--type / --owner / --project 必填，token-env 可选）
+    link <任务> <issue URL>      把已存在的本地任务关联到已存在的外部 issue
+    push <任务>                  把本地状态推到外部平台（无关联则创建新 issue）
+    pull <任务>                  从外部平台读回状态（只读，不改本地 status）
 
 字段:
   set-branch <任务> <分支>       设置任务分支
