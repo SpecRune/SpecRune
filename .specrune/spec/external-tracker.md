@@ -1,0 +1,92 @@
+# 外部任务追踪
+
+> 覆盖任务正文的两种归属（本地 md / 在线 issue）、`task tracker` 与 `task doc` 的命令面、
+> issue body 的分节与漂移判据。磁盘侧 `meta` 键见 req:core/disk-format#task-json-keys。
+
+---
+
+## 两种模式 {#tracker-modes}
+
+任务正文的权威只有一处，由 `.specrune/config.yaml` 的 `external_tracker.mode` 选定：
+
+| 模式 | 正文权威 | 本地产物 | 缺省 |
+|---|---|---|---|
+| `local` | 任务目录下的 `prd.md` / `design.md` / `implement.md` | 与引入模式前**逐文件相同** | 是 |
+| `online` | 远端 issue 的 body（分节见下） | `task.json` + `implement.jsonl` + `check.jsonl`（入库）+ 正文缓存（不入库） | 否 |
+
+- **缺省 `local`**，且 `external_tracker` 段存在但没写 `mode` 时也按 `local` 读：老仓库里配了镜像的
+  项目不会被静默换成语义（req:external-tracker#tracker-modes）。
+- 在线模式下 `task create` 不再生成三份 md，只留身份文件；正文缓存写
+  `.specrune/.runtime/tasks/<任务>/body.md`——`.runtime/` 整体可删、gitignored、自动重建。
+- 缓存带 front matter（`source` / `fetched` / `hash`）。注入、拆分闸门等**只读缓存，绝不联网**：
+  注入每个 prompt 跑一次且 fail-open，联网会把延迟与失败带进主流程。
+- 缓存缺失时：注入退化并**在注入块首行说明**「正文缓存缺失 + 恢复命令」（stderr 的告警子代理看不见），
+  拆分判据按 0 计（宁可漏拆也不阻塞）。
+- 模式参与注入与闸门判定：本地模式不读缓存（残留缓存不得污染），在线模式优先缓存（残留 md 不得压过权威）。
+- 注入的 SESSION CONTEXT 也跟着模式走：在线任务的「有 PRD」判据是缓存里的 prd 分节，
+  提示行指向 `specrune task doc <任务> prd`（缓存缺失则指向 `--refresh`）——否则 hook 会对
+  代理说「这个任务没有 PRD」，而正文其实在 issue 里。派发出去的 implement / check / research
+  角色文件同样给 `task doc` 的读法。
+- 回滚 = 把 `mode` 改回 `local`（`specrune init --tracker local` 只改这一行）；
+  `task doc --refresh` 或 `task tracker adopt --remove` 之后本地 md 可随时由缓存重建。
+
+## 命令面 {#tracker-command-surface}
+
+`task tracker` 自成一级子命令族，清单只有 `trackerSubcommands`
+（`core/internal/cli/tracker.go`）一张——`taskSubcommands` 里只登记 `tracker` 这一项。
+
+| 形态 | 读点 | 语义 |
+|---|---|---|
+| `task tracker init [<任务>] [--type --owner --project --token-env --base-url]` | `trackerInit` | 带配置旗标 = 首次配置，写 `external_tracker` 段，段已存在则**拒绝覆盖**（不做迁移）；不带旗标 = 读配置 + 探测平台，给了任务就写仓级引用。缺旗标的 usage 判定在 `requireRepo` 之前 |
+| `task tracker link <任务> <issue URL>` | `trackerLink` | 从 URL 解析平台 / owner / project / 号码；与 config 不一致时**硬错**而不是警告——错位时 `meta.tracker` 记 URL 侧、push/pull 走 config 侧，push 会去更新**错仓库**的 issue |
+| `task tracker push <任务>` | `trackerPush` | 无 issue 号码 → 创建 issue 并把号码写回 `meta.tracker`；有号码 → 更新。状态映射：`completed` → closed，`canceled` → closed + not_planned，其余 → open。Azure DevOps 只推 title/body，不推状态（`System.State` 依赖 process） |
+| `task tracker pull <任务>` | `trackerPull` | 只读远端状态写 `meta.tracker_remote_state`，**不改本地 `status`**——本地状态只有 `task set-status` 写 |
+| `task tracker adopt <任务> [--remove]` | `trackerAdopt` | 把本地三份 md 迁进远端分节后删本地；`--remove` 只删本地不写远端，因此逐节确认远端确有该分节才删，否则本地保留并告警。仅在线模式可用 |
+| `task doc <任务> [<prd\|design\|implement>] [--show\|--set --stdin\|--refresh]` | `taskDoc`（`internal/cli/taskdoc.go`） | 在线模式读 / 写 / 刷新分节；本地模式读 / 写 md。`--set` 空输入是 UsageError；`--refresh` 不接受文档名，`--show` 与 `--set` 互斥（都报 usage 错，不静默取一个） |
+
+`specrune init` 的追踪选项：`--tracker local\|online`、`--tracker-type`、`--tracker-owner` /
+`--tracker-project`（GitHub 的 owner/repo 同此）；无旗标且是终端时按同一顺序问，`--json` 视为
+非交互（缺字段报 usage 错，不弹问、不写半截配置）。
+
+`external_tracker` 段已存在时，`init --tracker <local\|online>` 只改 `mode` 这一行（其余内容逐字保留），
+这是「老仓库切 online」与「回滚 local」的唯一入口；同时给出的平台旗标必须与段内一致，否则报错——
+`init` 不覆盖已有段，静默忽略会让人以为平台换了。
+
+两条跨命令约束：
+
+- **token 只从 env 读**，config 里只存变量名（`external_tracker.token_env`）。
+  `.specrune/config.yaml` 是入库文件，写进 token 值等于把凭证提交进 git。
+- **issue body 里的 PRD 链接用仓库相对路径**（`filepath.Rel` 后转斜杠），不是本机绝对路径：
+  body 发到远端，绝对路径会泄露用户名与本地目录布局。
+- **在线模式下 `pr_url` 记 issue URL**：看板拿它做可点链接，`meta.tracker` 是结构化身份
+  （`平台:owner/project#号码`）。两者同源，`pr_url` 不再是「PR 专用」。
+
+## 正文分节与漂移 {#tracker-body-sections}
+
+在线模式下三份正文按固定顺序拼在一个 issue body 里，每节以 marker 开头：
+
+```
+<!-- specrune:prd -->
+…prd 正文…
+<!-- specrune:design -->
+…design 正文…
+<!-- specrune:implement -->
+…implement 正文…
+```
+
+- **分节而不是评论**：三平台评论 API 语义不一（Azure work item 评论历史是 HTML），
+  分节只需一次 `Update`，单一路径可测；偏离 design.md 原案的理由记在该任务 design.md。
+- 首个 marker 之前的文本只在**没有** prd 分节时算 prd（兼容 11-30 的纯描述 body 与手写 body）；
+  已有 prd 分节时它只是 issue 自己的描述，`--set prd` 只改分节、不吞掉这段描述。
+- 渲染顺序固定为「无主文本 → prd → design → implement」；未知 marker 的文本留在原位不动，
+  既不重排也不丢（判据是 marker 行本身，不是节名白名单）。
+- 漂移 = 缓存 front matter 的 `hash`（规范化后 sha256）与远端当前 body 不等。
+  `task doc --refresh` 重新拉取并报告**哪几节**变了；`task show` 在能联网时也判定一次、报一行
+  漂移（不改写缓存——读命令无副作用），抓不到远端就打缓存并说明，退出码仍是 0。
+  缓存 `source` 与 `meta.tracker` 不符（任务 re-link 过）时视为无缓存：旧 issue 的正文不得冒充新 issue。
+- `--set` 以**远端当前 body** 为基底（不是缓存）：远端可能已被别人改过，拿缓存当基底会整份覆盖掉。
+- 在线任务残留的 `prd.md` 等文件不参与注入，`task show` 单独列一行「本地残留」，`adopt` 负责迁走。
+- `task create` 建 issue 失败**不回滚任务**：只追加 warning，并同时给出 `task tracker push`（新建）
+  与 `task tracker link`（认领已建好的 issue）两条补建路径——否则重试会留下孤儿 issue。
+- `task archive` 在在线模式下若本地记的 `tracker_remote_state` 仍是 `open` / `active`，追加一条
+  「收尾请跑 `task tracker push`」warning；归档**不联网**，也不自动推状态。

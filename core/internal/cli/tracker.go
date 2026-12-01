@@ -16,7 +16,7 @@ import (
 )
 
 // trackerSubcommands 是 `specrune task tracker` 的子命令清单（usage 与一致性测试共用）。
-var trackerSubcommands = []string{"init", "link", "push", "pull"}
+var trackerSubcommands = []string{"init", "link", "push", "pull", "adopt"}
 
 // cmdTracker 分发 `specrune task tracker` 子命令族。
 func (a *App) cmdTracker(args []string) error {
@@ -39,6 +39,8 @@ func (a *App) cmdTracker(args []string) error {
 		return a.trackerPush(rest)
 	case "pull":
 		return a.trackerPull(rest)
+	case "adopt":
+		return a.trackerAdopt(rest)
 	}
 	return usagef("未知的 tracker 子命令: %s（可用：%s）", sub, strings.Join(trackerSubcommands, " / "))
 }
@@ -53,6 +55,7 @@ func (a *App) trackerHelp() {
   link <任务> <issue URL> [--json]
   push <任务> [--json]
   pull <任务> [--json]
+  adopt <任务> [--remove] [--json]
 
 flag:
   --type <类型>       github / gitlab / azure-devops（首次配置必填）
@@ -177,6 +180,56 @@ func (a *App) trackerInit(args []string) error {
 		return a.printJSON(out)
 	}
 	return nil
+}
+
+// createRemoteIssue 在线模式下建任务时立刻建 issue，写回 meta.tracker 与正文缓存。
+//
+// issue body 的 prd 分节直接放本地模式会写的同一份 DefaultPRDContent：两份形态
+// 逐字同源，adopt 迁移前后正文不漂。
+func (a *App) createRemoteIssue(root, taskDir, title, description string) (string, error) {
+	cfg, err := a.trackerLoadConfig(root)
+	if err != nil {
+		return "", err
+	}
+	if !cfg.IsOnline() {
+		return "", fmt.Errorf("external_tracker.mode 不是 online")
+	}
+	p, err := a.trackerPlatform(cfg)
+	if err != nil {
+		return "", err
+	}
+	body := specrune.DocSectionMarker(specrune.DocPRD) + "\n" + specrune.DefaultPRDContent(title, description)
+	remote, err := p.Create(context.Background(), tracker.CreateInput{Title: title, Body: body})
+	if err != nil {
+		return "", err
+	}
+	rel := &tracker.Reference{Platform: cfg.Type, Owner: cfg.Owner, Project: cfg.Project, Number: remote.Number}
+
+	task, _ := specrune.LoadTask(taskDir)
+	slug := filepath.Base(taskDir)
+	if task != nil {
+		slug = task.DirName
+	}
+	if err := specrune.SetTaskMeta(taskDir, "tracker", rel.String()); err != nil {
+		return rel.String(), fmt.Errorf("issue #%d 已创建（%s），但写回 meta.tracker 失败: %w", remote.Number, rel.String(), err)
+	}
+	if remote.URL != "" {
+		// 在线模式下 pr_url 就是 issue URL：看板用它做可点链接，meta.tracker 是结构化
+		// 身份（平台/owner/project/号码）。两者同源，见 req:external-tracker#tracker-command-surface。
+		_ = specrune.SetTaskField(taskDir, "pr_url", remote.URL)
+	}
+	// 远端状态也落一份：不写的话，新建的在线任务在 `task show` 里永远没有远端状态。
+	_ = specrune.SetTaskMeta(taskDir, "tracker_remote_state", remote.State)
+	// 缓存用远端回来的 body：平台可能改写正文（换行、模板），缓存必须与远端一致，
+	// 否则第一次 --refresh 就报一份假漂移。远端没回 body 时才用我们发出去的那份。
+	cachedBody := remote.Body
+	if strings.TrimSpace(cachedBody) == "" {
+		cachedBody = body
+	}
+	if err := specrune.WriteCachedBody(root, slug, cachedBody, rel.String()); err != nil {
+		return rel.String(), fmt.Errorf("issue #%d 已创建，但写正文缓存失败: %w", remote.Number, err)
+	}
+	return rel.String(), nil
 }
 
 // parseIssueURL 从 URL 解析 (platform, owner, project, number)。

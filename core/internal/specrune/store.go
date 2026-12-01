@@ -344,6 +344,7 @@ type CreateResult struct {
 	TaskRef    string // .specrune/tasks/<MM-DD-slug>
 	CreatedDir bool
 	CreatedJL  bool
+	Online     bool // 在线追踪模式：未生成 prd.md，正文在远端 issue
 	Activated  bool
 	Warnings   []string
 }
@@ -367,6 +368,13 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	cfg, err := LoadConfig(repoRoot)
 	if err != nil {
 		return nil, err
+	}
+
+	// 在线模式：正文权威在远端 issue，本地只留身份文件（task.json + 两个清单）。
+	// 这里只决定「不写 prd.md」，建 issue 由 CLI 层做——store 不认识网络。
+	online := false
+	if ext, ok := cfg.ExternalTracker(); ok && ext.IsOnline() {
+		online = true
 	}
 
 	// 包校验：单仓库忽略 --package，多仓库必须命中已定义的包
@@ -553,7 +561,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	}
 
 	prdPath := filepath.Join(taskDir, FilePRD)
-	if !fileExists(prdPath) {
+	if !online && !fileExists(prdPath) {
 		if err := WriteTextHostNewline(prdPath, DefaultPRDContent(p.Title, description), 0o644); err != nil {
 			return nil, fmt.Errorf("写入 prd.md 失败: %w", err)
 		}
@@ -612,6 +620,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		TaskRef:    DirWorkflow + "/" + DirTasks + "/" + dirName,
 		CreatedDir: createdDir,
 		CreatedJL:  createdJL,
+		Online:     online,
 		Warnings:   warnings,
 	}
 

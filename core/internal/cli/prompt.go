@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bufio"
 	"fmt"
+	"strings"
 
 	"specrune/internal/specrune"
 	"specrune/internal/ui"
@@ -20,6 +22,17 @@ import (
 // stdinInteractive 判断 stdin 是否来自终端。
 func (a *App) stdinInteractive() bool {
 	return a.Stdin != nil && isTerminal(a.Stdin)
+}
+
+// lineReader 返回本 App 唯一的逐行读取器（惰性创建）。
+func (a *App) lineReader() *bufio.Reader {
+	if a.inputReader == nil {
+		if a.Stdin == nil {
+			a.Stdin = strings.NewReader("")
+		}
+		a.inputReader = bufio.NewReader(a.Stdin)
+	}
+	return a.inputReader
 }
 
 // chooseOption 弹一个单选列表，返回选中项的 value。

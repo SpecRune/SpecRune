@@ -141,6 +141,9 @@ type CurrentTask struct {
 	ContextKey  string `json:"contextKey,omitempty"`
 	Stale       bool   `json:"stale,omitempty"`
 	HasPRD      bool   `json:"hasPrd"`
+	// Online 表示任务正文在远端 issue（external_tracker.mode: online）：此时
+	// HasPRD 看的是正文缓存里的 prd 分节，读正文的命令也不是 cat prd.md。
+	Online bool `json:"online,omitempty"`
 	// WorktreePath 是任务开工所在的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record）；
 	// 主检出内为空、不展示，故空值省键。
 	WorktreePath string `json:"worktreePath,omitempty"`
@@ -227,7 +230,8 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 				Source:       active.Describe(),
 				ContextKey:   active.ContextKey,
 				Stale:        active.Stale,
-				HasPRD:       fileExists(t.PRDPath()),
+				HasPRD:       taskHasPRD(repoRoot, t),
+				Online:       IsOnlineTracker(repoRoot),
 				WorktreePath: str(t.Raw["worktree_path"]),
 			}
 		}
@@ -429,7 +433,14 @@ func appendCurrentTaskSection(lines []string, ctx *SessionContext, clip bool) []
 		}
 		if cur.HasPRD {
 			lines = append(lines, "")
-			lines = append(lines, "[!] This task has prd.md - read it for task details")
+			if cur.Online {
+				lines = append(lines, "[!] This task's PRD lives in the tracker issue - read it with `specrune task doc "+cur.Name+" prd`")
+			} else {
+				lines = append(lines, "[!] This task has prd.md - read it for task details")
+			}
+		} else if cur.Online {
+			lines = append(lines, "")
+			lines = append(lines, "[!] 在线模式：正文缓存缺失，先跑 `specrune task doc "+cur.Name+" --refresh`")
 		}
 	} else {
 		lines = append(lines, "(none)")

@@ -160,7 +160,8 @@ git status
 ## Step 2: Read requirements and specs
 
 Read the current task's artifacts (`prd.md`, then `design.md` /
-`implement.md` when present), then find the specs that apply. List every spec
+`implement.md` when present — in online tracker mode those are issue-body
+sections, read them with `specrune task doc <task> <doc>`), then find the specs that apply. List every spec
 first so a relevant one outside the changed files is not missed; for each
 changed package/layer read its spec index and follow the quality checklist it
 points at, including the cross-cutting guides:

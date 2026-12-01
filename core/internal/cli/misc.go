@@ -182,12 +182,24 @@ func (a *App) cmdInit(args []string) error {
 		}
 	}
 
-	return a.runInit(root, specrune.InitParams{
+	// 追踪模式：首次 setup 时一次问清（本地 / 在线），之后只读 config.yaml。
+	// 解析放在 InitProject 之前：交互提问必须发生在脚手架清单与「下一步」之前，
+	// 否则用户会以为流程已结束又被拽回来答题。
+	trackerCfg, err := a.resolveTrackerInit(root, flags)
+	if err != nil {
+		return err
+	}
+
+	jsonOut := flags.boolFlag("json")
+	if err := a.runInit(root, specrune.InitParams{
 		Developer:   developer,
 		Packages:    packages,
 		ProjectType: projectType,
 		Force:       forceFlag,
-	}, flags.boolFlag("json"))
+	}, jsonOut); err != nil {
+		return err
+	}
+	return a.applyTrackerInit(root, trackerCfg, jsonOut)
 }
 
 // removedPlatformInitFlags 返回命令行里出现的已删除平台选项（`--pi` 等五个
@@ -214,6 +226,7 @@ func (a *App) initHelp() {
 
 用法:
   specrune init [--developer N] [--type T] [--package NAME=PATH]
+                [--tracker local|online [--tracker-type T --tracker-owner O --tracker-project P]]
                 [--dir <路径>] [--json] [--force]
 
 选项:
@@ -255,6 +268,7 @@ init 只建平台无关的核心，不再识别平台旗标。需要宿主集成
 技能安装不在 init 里：用 specrune skills install --adapter <adapter>
 [--scope global|project] 安装；init 只建平台无关的核心。
 `)
+	a.trackerModeHelp()
 }
 
 // runInit 调 InitProject 并打印结果，是 cmdInit 与重初始化菜单动作共用的

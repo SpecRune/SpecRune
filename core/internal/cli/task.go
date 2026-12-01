@@ -19,7 +19,7 @@ var taskSubcommands = []string{
 	"create", "start", "current", "finish", "next", "list", "show", "archive",
 	"list-archive", "rename", "add-context", "list-context", "validate",
 	"add-subtask", "remove-subtask", "set-branch", "set-base-branch",
-	"set-scope", "set-meta", "set-status", "set-decompose", "tracker",
+	"set-scope", "set-meta", "set-status", "set-decompose", "tracker", "doc",
 }
 
 // cmdTask 分发 task 子命令。
@@ -85,6 +85,8 @@ func (a *App) cmdTask(args []string) error {
 		return a.taskSetDecompose(rest)
 	case "tracker":
 		return a.cmdTracker(rest)
+	case "doc":
+		return a.taskDoc(rest)
 	}
 	// req:cli-contract#cli-self-discovery-contract：报错附完整清单，一次报错即可完成自我纠正，不必再敲裸命令。
 	return usagef("未知的 task 子命令: %s（可用：%s）", sub, strings.Join(taskSubcommands, " / "))
@@ -154,6 +156,11 @@ func (a *App) taskHelp() {
     link <任务> <issue URL>      把已存在的本地任务关联到已存在的外部 issue
     push <任务>                  把本地状态推到外部平台（无关联则创建新 issue）
     pull <任务>                  从外部平台读回状态（只读，不改本地 status）
+    adopt <任务> [--remove]      在线模式：把本地 prd/design/implement 迁进
+                          issue body 分节，然后删除本地文件
+  doc <任务> [prd|design|implement] [--show|--set --stdin|--refresh]
+                          读写任务正文：本地模式读写任务目录的 md，在线模式
+                          读写 issue body 的分节（--refresh 从远端刷新本地缓存）
 
 字段:
   set-branch <任务> <分支>       设置任务分支
@@ -186,6 +193,9 @@ func (a *App) taskHelp() {
   specrune task set-status 09-26-rate-limit completed --note "已上线，回滚窗口结束"
   specrune task help
 `)
+	// 组级帮助是 `task <子命令> --help` 的唯一输出（help_contract_test.go 逐字节
+	// 比对），所以 doc/adopt 的旗标细节挂在这里而不是各自的子命令分支里。
+	a.taskDocHelp()
 }
 
 // taskHelpShortCircuit 在任何副作用之前短路**选项位**的帮助令牌，返回是否已短路。
@@ -272,6 +282,7 @@ func (a *App) taskCreate(args []string) error {
 		TaskDir   string   `json:"taskDir"`
 		Activated bool     `json:"activated"`
 		CreatedJL bool     `json:"createdJl"`
+		Tracker   string   `json:"tracker,omitempty"`
 		Warnings  []string `json:"warnings"`
 	}
 	res, err := specrune.CreateTask(root, params)
@@ -280,6 +291,24 @@ func (a *App) taskCreate(args []string) error {
 	}
 	remote.TaskRef, remote.DirName, remote.TaskDir = res.TaskRef, res.DirName, res.TaskDir
 	remote.Activated, remote.CreatedJL, remote.Warnings = res.Activated, res.CreatedJL, res.Warnings
+
+	// 在线模式：建任务即建 issue——用户要的是「任务在哪」，不是「先建本地再 push」。
+	// 网络失败不回滚任务（身份文件已经写好），只留警告；但警告必须带上补建命令的
+	// **正确形态**：`task tracker push` 在任务没有 meta.tracker 时会新建 issue，
+	// 光靠它补建不会认领已建好的那个（会留下孤儿），所以同时给出 tracker link。
+	if res.Online {
+		if ref, cerr := a.createRemoteIssue(root, res.TaskDir, title, params.Description); cerr != nil {
+			// ref 非空说明 issue 已经建好、只是写回本地失败：这时必须把号码和认领
+			// 命令一起报出来，否则用户照着 push 再建一个，远端就多一个孤儿。
+			hint := "（稍后用 specrune task tracker push " + res.DirName + " 新建，或 specrune task tracker link " + res.DirName + " <issue URL> 认领已有 issue）"
+			if ref != "" {
+				hint = "（issue 已建好: " + ref + "——用 specrune task tracker link " + res.DirName + " <issue URL> 认领它，不要再 push 新建）"
+			}
+			remote.Warnings = append(remote.Warnings, "在线模式创建 issue 失败: "+cerr.Error()+hint)
+		} else {
+			remote.Tracker = ref
+		}
+	}
 
 	if flags.boolFlag("json") {
 		return a.printJSON(remote)
@@ -297,15 +326,35 @@ func (a *App) taskCreate(args []string) error {
 		if remote.Activated {
 			line += u.Muted("（已激活为本会话任务）")
 		}
+		if remote.Tracker != "" {
+			line += u.Muted("（" + remote.Tracker + "）")
+		}
 		u.Println(line)
 		return nil
 	}
 	u.OK(remote.DirName, "已创建任务")
 	u.Println()
 	u.Println(u.Bold("下一步:"))
-	u.Println("  - 用需求与验收标准填充 prd.md")
+	// 分支看「模式」而不是「有没有拿到 tracker 引用」：在线模式建 issue 失败时
+	// 引用是空的，但正文仍在远端，叫人去填 prd.md 会把人导向错误的一侧（R1-16）。
+	switch {
+	case remote.Tracker != "":
+		u.Println("  - 正文在远端 issue（" + remote.Tracker + "），本地不生成 prd/design/implement")
+		u.Println("      写需求: specrune task doc " + remote.DirName + " prd --set --stdin")
+		u.Println("      刷新缓存: specrune task doc " + remote.DirName + " --refresh")
+	case res.Online:
+		u.Println("  - 正文在远端 issue，但这次没建出来：先 specrune task tracker push " + remote.DirName +
+			"（或 tracker link 认领已有 issue），再写需求")
+		u.Println("      写需求: specrune task doc " + remote.DirName + " prd --set --stdin")
+	default:
+		u.Println("  - 用需求与验收标准填充 prd.md")
+	}
 	u.Println("  - 轻量任务: 只写 PRD 是合法的")
-	u.Println("  - 复杂任务: 在 task start 之前补上 design.md 与 implement.md")
+	if res.Online {
+		u.Println("  - 复杂任务: 在 task start 之前用 task doc <任务> design --set --stdin 补 design / implement 分节")
+	} else {
+		u.Println("  - 复杂任务: 在 task start 之前补上 design.md 与 implement.md")
+	}
 	if remote.CreatedJL {
 		u.Println("  - 整理 implement.jsonl / check.jsonl（已创建为空）:")
 		u.Println("      每行一个 JSON 对象 — {\"file\": \"<路径>\", \"reason\": \"<原因>\"}")
@@ -1094,6 +1143,25 @@ func summaryFrom(t *specrune.TaskInfo, statuses map[string]string, activeRef str
 	if v, ok := raw["worktreePath"].(string); ok {
 		s.WorktreePath = v
 	}
+
+	// 外部追踪与在线正文：都在 task.json 的 meta 里，不联网。
+	meta := t.Meta()
+	if v, ok := meta["tracker"].(string); ok {
+		s.Tracker = v
+	}
+	if v, ok := meta["tracker_remote_state"].(string); ok {
+		s.TrackerRemoteState = v
+	}
+	if root := specrune.FindRepoRoot(t.Directory); root != "" && specrune.IsOnlineTracker(root) {
+		s.Online = true
+		if cached, ok := specrune.TaskCachedBody(root, t); ok {
+			s.DocCache = specrune.TaskDocCacheRel(root, t.DirName)
+			s.DocCacheFetched = cached.Fetched
+			_, s.HasPRD = specrune.DocSection(cached.Body, specrune.DocPRD)
+			_, s.HasDesign = specrune.DocSection(cached.Body, specrune.DocDesign)
+			_, s.HasImplement = specrune.DocSection(cached.Body, specrune.DocImplement)
+		}
+	}
 	return s
 }
 
@@ -1116,11 +1184,17 @@ func (a *App) taskShow(args []string) error {
 	}
 
 	var res ipc.TaskSummary
+	var t *specrune.TaskInfo
+	// mode 写坏就报错：静默按 local 显示会让用户以为正文在本地。
+	if _, merr := specrune.TrackerModeChecked(root); merr != nil {
+		return merr
+	}
 	{
-		t, lerr := specrune.FindTask(root, ref)
+		found, lerr := specrune.FindTask(root, ref)
 		if lerr != nil {
 			return lerr
 		}
+		t = found
 		tasks, _ := specrune.IterActiveTasks(specrune.TasksDir(root))
 		active := specrune.ResolveActiveTask(root, contextKey)
 		activeRef := ""
@@ -1164,10 +1238,27 @@ func (a *App) taskShow(args []string) error {
 		u.Printf("%s%s\n", u.Muted("  已归档:   "), u.Muted(res.ArchiveMonth))
 	}
 	u.Println(u.Bold("  产物:"))
-	u.Printf("%s%s\n", u.Muted("    prd.md         "), presence(u, res.HasPRD))
-	u.Printf("%s%s\n", u.Muted("    design.md      "), presence(u, res.HasDesign))
-	u.Printf("%s%s\n", u.Muted("    implement.md   "), presence(u, res.HasImplement))
+	if res.Online {
+		// 在线模式的正文在远端分节里，写 "prd.md" 会让人去找一个不存在的文件。
+		u.Printf("%s%s\n", u.Muted("    prd 分节       "), presence(u, res.HasPRD))
+		u.Printf("%s%s\n", u.Muted("    design 分节    "), presence(u, res.HasDesign))
+		u.Printf("%s%s\n", u.Muted("    implement 分节 "), presence(u, res.HasImplement))
+	} else {
+		u.Printf("%s%s\n", u.Muted("    prd.md         "), presence(u, res.HasPRD))
+		u.Printf("%s%s\n", u.Muted("    design.md      "), presence(u, res.HasDesign))
+		u.Printf("%s%s\n", u.Muted("    implement.md   "), presence(u, res.HasImplement))
+	}
 	u.Printf("%s%d\n", u.Muted("    上下文条目     "), res.ContextCount)
+	if res.Tracker != "" {
+		line := res.Tracker
+		if res.TrackerRemoteState != "" {
+			line += u.Muted("（远端 " + res.TrackerRemoteState + "）")
+		}
+		u.Printf("%s%s\n", u.Muted("  追踪:     "), line)
+	}
+	if res.Online {
+		a.showOnlineTaskBody(root, t, res, u)
+	}
 	return nil
 }
 
@@ -1177,6 +1268,20 @@ func presence(u *ui.Env, ok bool) string {
 		return u.OkMark()
 	}
 	return u.Muted("-")
+}
+
+// remoteStateHint 在归档时判断远端是否还开着，返回一条提醒（空串 = 不用提）。
+//
+// 只读本地记的 tracker_remote_state，不联网：归档是本地收尾动作，抓不到远端也不该变慢。
+func remoteStateHint(t *specrune.TaskInfo) string {
+	if t == nil {
+		return ""
+	}
+	state, _ := t.Meta()["tracker_remote_state"].(string)
+	if state != "open" && state != "active" {
+		return ""
+	}
+	return "远端 issue 仍是 " + state + "：收尾请跑 specrune task tracker push " + t.DirName
 }
 
 func dashIfEmpty(s string) string {
@@ -1216,6 +1321,13 @@ func (a *App) taskArchive(args []string) error {
 	}
 	remote.DirName, remote.ArchivedRef = ares.DirName, ares.ArchivedRef
 	remote.Month, remote.Committed, remote.Warnings = ares.Month, ares.Committed, ares.Warnings
+	// 在线模式：归档后远端 issue 常常还开着。只提醒、不自动推（推是显式动作，
+	// 归档命令不该偷偷联网）。判据用本地记的远端状态，不联网。
+	if archived, lerr := specrune.LoadTask(filepath.Join(root, filepath.FromSlash(ares.ArchivedRef))); lerr == nil {
+		if hint := remoteStateHint(archived); hint != "" {
+			remote.Warnings = append(remote.Warnings, hint)
+		}
+	}
 	if flags.boolFlag("json") {
 		return a.printJSON(remote)
 	}

@@ -8,6 +8,7 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -43,6 +44,11 @@ type App struct {
 	hookPerformanceSink  func(hookPerformanceSample)
 	hookPerformanceOnce  sync.Once
 	hookPerformanceQueue chan hookPerformanceSample
+	// inputReader 是 Stdin 的唯一行读取器，惰性创建。
+	//
+	// 每次询问新建 bufio.Reader 会把它多读进来的行丢掉：管道里连续答两问时
+	// 第二问拿到 EOF（R1-05）。同一个 App 只允许一个 reader。
+	inputReader *bufio.Reader
 }
 
 // ui 返回绑定 Stdout 的样式环境（req:cli-contract#cli-interaction-style：业务代码不手写 ANSI，统一经 ui 出口）。
@@ -287,7 +293,9 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   task set-meta <任务> <键> <值>
   task set-status <任务> <状态> [--note <文本>]
   task set-decompose <任务> "<理由>"
-  task tracker <init|link|push|pull> [参数]
+  task doc <任务> [prd|design|implement] [--show|--set --stdin|--refresh]
+                    读写任务正文（在线模式下写 issue body 的分节）
+  task tracker <init|link|push|pull|adopt> [参数]
                     把本地任务与外部平台 issue 关联（GitHub/GitLab/Azure DevOps）
 
 会话:

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -51,27 +50,38 @@ func (a *App) askDeveloperName() (string, error) {
 // askDeveloperNameSuggested 是可注入建议名的实现体，拆出来是为了测试不依赖
 // 机器上的真实 git 全局配置。
 func (a *App) askDeveloperNameSuggested(suggestion string) (string, error) {
-	reader := bufio.NewReader(a.Stdin)
+	name, err := a.askValue("你的名字（写入 .developer 与 workspace 目录）", suggestion, true)
+	if err != nil {
+		return "", fmt.Errorf("名字必答（拿不到输入）。请传 --developer <名字> 或设置 %s。", specrune.EnvDeveloper)
+	}
+	return name, nil
+}
+
+// askValue 是 init 交互的通用逐行输入：空输入且给了建议值时用建议值；
+// required 为真时空输入重问，EOF 视为失败（不编一个值）。
+//
+// 读取器挂在 App 上：同一进程里连续问两问时，各自新建 bufio.Reader 会把
+// 预读的下一行吞掉，管道输入的第二问直接拿到 EOF。
+func (a *App) askValue(prompt, suggestion string, required bool) (string, error) {
+	reader := a.lineReader()
 	for {
-		prompt := "你的名字（写入 .developer 与 workspace 目录）"
+		line := prompt
 		if suggestion != "" {
-			prompt += fmt.Sprintf("，回车用「%s」", suggestion)
+			line += fmt.Sprintf("，回车用「%s」", suggestion)
 		}
-		fmt.Fprintf(a.Stdout, "%s: ", prompt)
-		line, err := reader.ReadString('\n')
-		if err != nil && strings.TrimSpace(line) == "" {
-			// EOF / Ctrl+D：拿不到有效输入就失败，不编一个名字。
-			return "", fmt.Errorf("名字必答（拿不到输入）。请传 --developer <名字> 或设置 %s。",
-				specrune.EnvDeveloper)
+		fmt.Fprintf(a.Stdout, "%s: ", line)
+		raw, err := reader.ReadString('\n')
+		if err != nil && strings.TrimSpace(raw) == "" {
+			return "", fmt.Errorf("拿不到输入")
 		}
-		name := strings.TrimSpace(line)
-		if name == "" && suggestion != "" {
-			name = suggestion
+		val := strings.TrimSpace(raw)
+		if val == "" && suggestion != "" {
+			val = suggestion
 		}
-		if name != "" {
-			return name, nil
+		if val != "" || !required {
+			return val, nil
 		}
-		fmt.Fprintln(a.Stdout, "名字不能为空。")
+		fmt.Fprintln(a.Stdout, "不能为空。")
 	}
 }
 

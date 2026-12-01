@@ -37,6 +37,12 @@ specrune task create "<title>" --slug <ascii-slug> --description "<summary>"
 All are required; `--slug` is ASCII letters, digits and hyphens. `create`
 scaffolds `prd.md`; fill it in before follow-ups.
 
+Online tracker mode (`external_tracker.mode: online`) scaffolds no `prd.md`:
+`task create` opens the issue instead, and the three documents live in its body
+as sections. Write with `specrune task doc <task> <prd|design|implement> --set
+--stdin`, read with `specrune task doc <task> <doc>` — headings and discipline
+are identical, only the carrier changes.
+
 ## Decomposition decision (gate, not advice)
 
 `specrune task start` refuses a task with no children, no `decompose_reason`,

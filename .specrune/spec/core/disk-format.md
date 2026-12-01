@@ -199,7 +199,7 @@ title: 会话记录存储改造
 | `notes` | `""` | |
 | `meta` | `{}` | 自定义元数据 map |
 
-**`meta` 的外部追踪键**（req:cli-commands#tracker-command-surface）：`tracker` 存
+**`meta` 的外部追踪键**（req:external-tracker#tracker-command-surface）：`tracker` 存
 `<platform>:<owner>/<project>#<number>`，尚未关联具体 issue 时只到
 `<platform>:<owner>/<project>`（仓级引用）；`tracker_remote_state` 存最近一次
 push/pull 读到的远端状态。两者都是**缓存，不是权威**——本地 `status` 只由

@@ -144,6 +144,16 @@ type TaskSummary struct {
 	// WorktreePath 是任务开工所在的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record）；
 	// 主检出内为 null、不展示，故空值省键。
 	WorktreePath string `json:"worktreePath,omitempty"`
+	// Tracker 是外部平台 issue 引用（github:owner/repo#12）；无关联省键。
+	Tracker string `json:"tracker,omitempty"`
+	// TrackerRemoteState 是最近一次 push/pull 看到的远端状态（open/closed）。
+	TrackerRemoteState string `json:"trackerRemoteState,omitempty"`
+	// Online 表示正文权威在远端 issue（external_tracker.mode: online），
+	// 此时 hasPrd/hasDesign/hasImplement 由正文缓存的分节决定。
+	Online bool `json:"online,omitempty"`
+	// DocCache 是正文缓存的仓库相对路径（.runtime，gitignored）；DocCacheFetched 是抓取时间。
+	DocCache        string `json:"docCache,omitempty"`
+	DocCacheFetched string `json:"docCacheFetched,omitempty"`
 }
 
 // TaskListResult 是任务列表结果。

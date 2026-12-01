@@ -30,14 +30,15 @@
 |---|---|
 | 强制方式 | 靠作者记得在 `boolFlag("json")` 分支里 `return` |
 | 例外机制 | 无。`ui/env.go` 不知道 `--json` 存在 |
-| 覆盖 | `json_style_test.go` 的 `jsonCheckpoints` 表：**44 处 `boolFlag("json")` = 40 处出口检查点 + 4 处非出口读法**，表驱动逐条真跑命令，断言 stdout / stderr 的**实际字节**里没有 `\x1b`，且 stdout **恰好是一个 JSON 值** |
+| 覆盖 | `json_style_test.go` 的 `jsonCheckpoints` 表：**48 处 `boolFlag("json")` = 42 处出口检查点 + 6 处非出口读法**，表驱动逐条真跑命令，断言 stdout / stderr 的**实际字节**里没有 `\x1b`，且 stdout **恰好是一个 JSON 值** |
 | 表与代码的分叉 | `TestJSONCheckpointTableMatchesSource` 用 **AST** 扫生产源码与表**双向**比对：源码多一处、表多一行、`kind` 不同，各自报错。调用点不落在任何具名函数内时**报错而不是跳过**——跳过等于开后门 |
-| **绕过 `boolFlag` 碰 `bools["json"]`** | **报错，且不计进 44**。直读只认裸 `--json`，而 `boolFlag` 另认 `--json=true/yes/1/on`，带值形态会被**静默**忽略、命令退回文本路径——消费方不报错，只解析失败。读与写分开报错（写 `bools["json"] = true` 是伪造标志，因果相反）。**只认字符串字面量下标 `"json"`**：变量下标与非 `"json"` 字面量（如 `task.go` 的 `flags.bools["note"]`）**不得**误报——门禁变成噪音源就会被忽略 |
+| **绕过 `boolFlag` 碰 `bools["json"]`** | **报错，且不计进 48**。直读只认裸 `--json`，而 `boolFlag` 另认 `--json=true/yes/1/on`，带值形态会被**静默**忽略、命令退回文本路径——消费方不报错，只解析失败。读与写分开报错（写 `bools["json"] = true` 是伪造标志，因果相反）。**只认字符串字面量下标 `"json"`**：变量下标与非 `"json"` 字面量（如 `task.go` 的 `flags.bools["note"]`）**不得**误报——门禁变成噪音源就会被忽略 |
 | 唯一兜底 | `App.ui()` / `App.uiErr()` 惰性构建（`core/internal/cli/cli.go` / `:49`） |
 
-4 处非出口读法：`cmdContext` 把 json 传给 `localSessionContext`、`cmdInit` 的
+6 处非出口读法：`cmdContext` 把 json 传给 `localSessionContext`、`cmdInit` 的
 **取反守卫**（给了 `--json` 就不弹重初始化菜单）、`cmdInit` 把 json 传给
-`runInit`、`trackerInit` 读 json 以压制样式层输出。它们不产出
+`runInit`、`trackerInit` 读 json 以压制样式层输出、`taskDoc` 把 json 传给写入路径、
+`resolveTrackerInit` 的**取反守卫**（给了 `--json` 就不弹平台选择菜单）。它们不产出
 输出，载荷由同命令的 gate 分支或喂给的那个函数产出，但同样在表里点名并真跑命令，
 免得计数被悄悄改小。
 

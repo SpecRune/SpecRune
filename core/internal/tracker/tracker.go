@@ -1,8 +1,10 @@
 // Package tracker 实现外部任务追踪平台的客户端（GitHub Issues / GitLab Issues /
 // Azure DevOps Boards）。
 //
-// 设计（.specrune/tasks/11-30-external-task-tracker/design.md）：
-//   - 本地 task.json 是权威；外部 issue/work item 是镜像。
+// 设计（.specrune/tasks/11-30-external-task-tracker/design.md，模式由
+// .specrune/tasks/12-01-tracker-mode-setup/design.md 扩展）：
+//   - ModeLocal（缺省）：本地 task.json 是权威；外部 issue/work item 是镜像。
+//   - ModeOnline：issue 是任务正文的权威；本地只留身份文件（task.json + 清单）。
 //   - 配置只存 env var 名（token_env），token 值绝不写入 config.yaml。
 //   - 第一版只做显式命令（init/link/push/pull），不做 bidirectional sync。
 //   - 状态映射：GitHub/GitLab 用 open/closed 二态（planning 与 in_progress 都映射 open；
@@ -129,8 +131,18 @@ func RepoReference(platform, owner, project string) Reference {
 	return Reference{Platform: strings.ToLower(strings.TrimSpace(platform)), Owner: owner, Project: project, Number: 0}
 }
 
+// 追踪模式。缺省 ModeLocal：与 11-30 的镜像语义逐字相同。
+const (
+	// ModeLocal 本地 md 是权威，外部 issue 是镜像（缺省）。
+	ModeLocal = "local"
+	// ModeOnline issue 是正文权威，本地不生成 prd/design/implement。
+	ModeOnline = "online"
+)
+
 // Config 是 external_tracker 配置段。
 type Config struct {
+	// Mode 决定正文权威：ModeLocal（缺省）| ModeOnline。
+	Mode     string
 	Type     string // github | gitlab | azure-devops
 	Owner    string // GitHub owner | GitLab group/project-path owner | Azure organization
 	Project  string // GitHub repo | GitLab project path | Azure project
@@ -138,8 +150,16 @@ type Config struct {
 	BaseURL  string // 可选；自托管 GitLab/Azure Server
 }
 
+// IsOnline 报告配置是否为在线模式。
+func (c Config) IsOnline() bool { return strings.ToLower(strings.TrimSpace(c.Mode)) == ModeOnline }
+
 // Validate 校验配置段字段。
 func (c Config) Validate() error {
+	switch mode := strings.ToLower(strings.TrimSpace(c.Mode)); mode {
+	case "", ModeLocal, ModeOnline:
+	default:
+		return fmt.Errorf("external_tracker.mode 不支持: %q（%s | %s）", c.Mode, ModeLocal, ModeOnline)
+	}
 	if strings.TrimSpace(c.Type) == "" {
 		return fmt.Errorf("external_tracker.type 不能为空（github | gitlab | azure-devops）")
 	}
@@ -162,6 +182,7 @@ func (c Config) Validate() error {
 
 // Normalize 统一 type 取值（exported：config 写盘时用）。
 func (c Config) Normalize() Config {
+	c.Mode = strings.ToLower(strings.TrimSpace(c.Mode))
 	c.Type = strings.ToLower(strings.TrimSpace(c.Type))
 	if c.Type == "azure" {
 		c.Type = "azure-devops"

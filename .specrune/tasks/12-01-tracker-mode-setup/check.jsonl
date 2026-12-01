@@ -1,0 +1,2 @@
+{"file":".specrune/spec/core/disk-format.md","reason":"在线模式改变了任务目录的入库文件集，评审要按磁盘格式契约核对"}
+{"file":".specrune/spec/external-tracker.md","reason":"评审按两种模式、命令面、正文分节与漂移的契约核对"}

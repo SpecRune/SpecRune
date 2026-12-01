@@ -21,7 +21,7 @@ Use the task path from the parent's prompt or curated context. Do not infer it f
 
 ## What to read first
 
-The current diff, then the task's `prd.md`, `design.md` / `implement.md` when present, and every spec and research file in `check.jsonl`. Your curated context should contain copies; if it does not, report the gap before reviewing.
+The current diff, then the task's `prd.md`, `design.md` / `implement.md` when present (online tracker tasks keep the body in the issue — read it with `specrune task doc <task> <doc>`), and every spec and research file in `check.jsonl`. Your curated context should contain copies; if it does not, report the gap before reviewing.
 
 ## What to look for, in order
 

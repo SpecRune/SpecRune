@@ -21,7 +21,7 @@ Your curated context should already contain the task artifacts and `implement.js
 
 ## What to read first
 
-Read the task's `prd.md`, `design.md` / `implement.md` when present, then every spec and research file in `implement.jsonl`. Your curated context should contain copies; if it does not, report the gap before editing.
+Read the task's `prd.md`, `design.md` / `implement.md` when present (online tracker tasks keep the body in the issue — read it with `specrune task doc <task> <doc>`), then every spec and research file in `implement.jsonl`. Your curated context should contain copies; if it does not, report the gap before editing.
 
 ## What to do
 

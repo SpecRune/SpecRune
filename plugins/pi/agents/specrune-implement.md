@@ -24,7 +24,7 @@ The parent hands you a task ref, not its conversation. Compile your own context 
 
 ## What to read first
 
-Read the task's `prd.md`, `design.md` / `implement.md` when present, then every spec and research file in `implement.jsonl`.
+Read the task's `prd.md`, `design.md` / `implement.md` when present (online tracker tasks keep the body in the issue — read it with `specrune task doc <task> <doc>`), then every spec and research file in `implement.jsonl`.
 
 ## What to do
 

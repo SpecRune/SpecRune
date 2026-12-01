@@ -81,9 +81,8 @@ type jsonCheckpointCase struct {
 // read 行同样断言：那处读法所在命令的 --json 输出本就该是一个 JSON 值
 // （载荷由同一命令里的 gate 分支或它喂给的那个函数产出）。
 
-// jsonCheckpoints 覆盖生产代码里全部 39 处 `boolFlag("json")`：
-// 36 处 gate（task 16 / context 6 / doctor 1 / skills 1 / mem 5 / snapshot 3 / session 4）
-// 加 3 处 read（context 1 / init 2）。总数由
+// jsonCheckpoints 覆盖生产代码里全部 48 处 `boolFlag("json")`：42 处 gate
+// 加 6 处 read（非出口读法）。总数由
 // TestJSONCheckpointTableMatchesSource 与源码双向比对锁死。
 var jsonCheckpoints = []jsonCheckpointCase{
 	// task.go：16 处，全部 gate
@@ -342,6 +341,34 @@ var jsonCheckpoints = []jsonCheckpointCase{
 				t.Fatalf("SetTaskMeta: %v", err)
 			}
 			return jsonCLI(app, "task", "tracker", "pull", ref, "--json")
+		}},
+
+	// 12-01 tracker 模式：正文读写、迁移、init 选择（req:external-tracker#tracker-body-sections）。
+	{anchor: "taskdoc.go:taskDoc#1", kind: jsonRead,
+		note: "读法不是出口：状态/读正文分支共用一个 json 开关",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			ref := jsonTask(t, app, "jsdoc")
+			return jsonCLI(app, "task", "doc", ref, "--json")
+		}},
+	{anchor: "taskdoc.go:trackerAdopt#1", kind: jsonGate, note: "在线模式迁移本地正文（无本地文件也出 JSON）",
+		run: func(t *testing.T) jsonRun {
+			_, app, ref, _ := onlineProject(t, newBodyFixture(t, "描述"))
+			return jsonCLI(app, "task", "tracker", "adopt", ref, "--json")
+		}},
+	{anchor: "tracker_mode.go:resolveTrackerInit#1", kind: jsonGate,
+		note: "init 的 --json：给了就不弹交互询问",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "init", "--json", "--tracker", "online", "--tracker-type", "github",
+				"--tracker-owner", "o", "--tracker-project", "r", "--tracker-token-env", "TRACKER_TEST_TOKEN")
+		}},
+	{anchor: "tracker_mode.go:resolveTrackerInit#2", kind: jsonRead,
+		note: "同一处旗标的第二读法：--json 也关掉 owner/project 的弹问",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "init", "--json", "--tracker", "online", "--tracker-type", "github",
+				"--tracker-owner", "o", "--tracker-project", "r", "--tracker-token-env", "TRACKER_TEST_TOKEN")
 		}},
 }
 

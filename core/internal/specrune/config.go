@@ -355,9 +355,10 @@ func toInt(v any) (int, bool) {
 
 // ExternalTracker 读取 external_tracker 配置段。
 //
-// 配置段形态（全部为可选键，type/owner/project/token_env 必填）：
+// 配置段形态（mode 可选，缺省 local；type/owner/project/token_env 必填）：
 //
 //	external_tracker:
+//	  mode: local | online
 //	  type: github | gitlab | azure-devops
 //	  owner: <github owner | gitlab group | azure organization>
 //	  project: <github repo | gitlab project path | azure project>
@@ -376,6 +377,7 @@ func (c *Config) ExternalTracker() (*tracker.Config, bool) {
 		return nil, false
 	}
 	cfg := &tracker.Config{
+		Mode:     stringValue(m["mode"]),
 		Type:     stringValue(m["type"]),
 		Owner:    stringValue(m["owner"]),
 		Project:  stringValue(m["project"]),
@@ -416,6 +418,60 @@ func SetExternalTracker(repoRoot string, cfg tracker.Config) error {
 	return WriteFileAtomic(path, []byte(content), 0o644)
 }
 
+// SetTrackerMode 改写已存在的 external_tracker 段的 mode 行。
+//
+// 为什么不复用 SetExternalTracker：它「段已存在即拒绝覆盖」，而「已配镜像的
+// 老仓库切到 online」和「回滚回 local」必须各一条命令完成。这里只动 mode 一行，
+// 用户写进去的注释、字段逐字保留；段不存在就报错指向 init——不凭空造段。
+func SetTrackerMode(repoRoot, mode string) error {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode != tracker.ModeLocal && mode != tracker.ModeOnline {
+		return fmt.Errorf("external_tracker.mode 不支持: %q（local | online）", mode)
+	}
+	path := filepath.Join(WorkflowDir(repoRoot), FileConfig)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("读不到 %s: %w", path, err)
+	}
+	lines := strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
+	start := -1
+	for i, line := range lines {
+		if strings.TrimRight(line, " \t") == "external_tracker:" {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		return fmt.Errorf("config.yaml 没有 external_tracker 段——先运行 specrune init --tracker <local|online>")
+	}
+	// 段的结束 = 下一个顶格非空非注释行。
+	end := len(lines)
+	for i := start + 1; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if lines[i] == trimmed { // 顶格 → 段结束
+			end = i
+			break
+		}
+	}
+	indented := func(l string) bool { return strings.HasPrefix(l, " ") || strings.HasPrefix(l, "\t") }
+	modeIdx := -1
+	for i := start + 1; i < end; i++ {
+		if indented(lines[i]) && strings.HasPrefix(strings.TrimSpace(lines[i]), "mode:") {
+			modeIdx = i
+			break
+		}
+	}
+	if modeIdx >= 0 {
+		lines[modeIdx] = "  mode: " + yamlScalar(mode)
+	} else {
+		lines = append(lines[:start+1], append([]string{"  mode: " + yamlScalar(mode)}, lines[start+1:]...)...)
+	}
+	return WriteFileAtomic(path, []byte(strings.Join(lines, "\n")), 0o644)
+}
+
 // formatExternalTrackerSection 渲染 external_tracker 配置段。
 func formatExternalTrackerSection(cfg tracker.Config) string {
 	var b strings.Builder
@@ -423,8 +479,12 @@ func formatExternalTrackerSection(cfg tracker.Config) string {
 	b.WriteString("# External Task Tracker\n")
 	b.WriteString("#-------------------------------------------------------------------------------\n")
 	b.WriteString("# 把本地任务与外部平台 issue/work item 关联（git-host / agent-native 追踪器）。\n")
+	b.WriteString("# mode: local（缺省）= 本地 md 权威、issue 是镜像；online = issue 权威、本地只留身份文件。\n")
 	b.WriteString("# token 只从 env 读（token_env 指向的变量），绝不写入本文件。\n")
 	b.WriteString("external_tracker:\n")
+	if cfg.Mode != "" {
+		b.WriteString("  mode: " + yamlScalar(cfg.Mode) + "\n")
+	}
 	b.WriteString("  type: " + yamlScalar(cfg.Type) + "\n")
 	b.WriteString("  owner: " + yamlScalar(cfg.Owner) + "\n")
 	b.WriteString("  project: " + yamlScalar(cfg.Project) + "\n")
