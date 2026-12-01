@@ -66,7 +66,7 @@ func (g *GitLab) do(ctx context.Context, method, path string, body any, out any)
 	if err != nil {
 		return fmt.Errorf("请求 %s %s 失败: %w", method, path, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return fmt.Errorf("读取响应失败: %w", err)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -24,12 +25,7 @@ var DocNames = []string{DocPRD, DocDesign, DocImplement}
 
 // ValidDocName 报告 name 是否是已知的正文文档名。
 func ValidDocName(name string) bool {
-	for _, n := range DocNames {
-		if n == name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(DocNames, name)
 }
 
 // DocSectionMarker 返回分节起始标记行。
@@ -166,12 +162,12 @@ func parseCachedBody(raw string) *CachedBody {
 		c.Body = NormalizeBody(raw)
 		return c
 	}
-	end := strings.Index(rest, "\n---")
-	if end < 0 {
+	before, after, ok := strings.Cut(rest, "\n---")
+	if !ok {
 		c.Body = NormalizeBody(raw)
 		return c
 	}
-	header, body := rest[:end], rest[end+len("\n---"):]
+	header, body := before, after
 	body = strings.TrimLeft(body, "\n")
 	for line := range strings.SplitSeq(header, "\n") {
 		key, val, ok := strings.Cut(line, ":")

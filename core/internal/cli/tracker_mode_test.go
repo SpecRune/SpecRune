@@ -301,8 +301,7 @@ func TestTaskDocRejectsEmptyStdin(t *testing.T) {
 	_, ref := writeTaskJSON(t, root, "empty-doc", "planning")
 	app.Stdin = strings.NewReader("")
 	err := app.cmdTask([]string{"doc", ref, "design", "--set", "--stdin"})
-	var ue *UsageError
-	if !errors.As(err, &ue) {
+	if _, ok := errors.AsType[*UsageError](err); !ok {
 		t.Fatalf("空正文应是 UsageError（退出码 2），实际 %T: %v", err, err)
 	}
 }
@@ -318,8 +317,7 @@ func TestTaskDocRejectsConflictingFlags(t *testing.T) {
 	}
 	for _, args := range cases {
 		err := app.cmdTask(args)
-		var ue *UsageError
-		if !errors.As(err, &ue) {
+		if _, ok := errors.AsType[*UsageError](err); !ok {
 			t.Errorf("%v 应报用法错，实际 %v", args, err)
 		}
 	}

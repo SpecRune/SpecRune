@@ -509,7 +509,7 @@ func yamlScalar(s string) string {
 // hasTopLevelKey 判断顶层键是否存在（只认行首、无缩进、非注释的 key: 行）。
 func hasTopLevelKey(content, key string) bool {
 	prefix := key + ":"
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		trimmed := strings.TrimRight(line, "\r")
 		if strings.TrimSpace(trimmed) == "" {
 			continue

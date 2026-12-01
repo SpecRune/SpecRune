@@ -35,15 +35,6 @@ func (a *Azure) baseURL() string {
 	return azureDefaultBase
 }
 
-func (a *Azure) workItemsURL(id int) string {
-	base := fmt.Sprintf("%s/%s/%s/_apis/wit/workitems",
-		a.baseURL(), url.PathEscape(a.cfg.Owner), url.PathEscape(a.cfg.Project))
-	if id > 0 {
-		base = fmt.Sprintf("%s/%d", base, id)
-	}
-	return base
-}
-
 func (a *Azure) newRequest(ctx context.Context, method, path string, body any, contentType string) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, method, a.baseURL()+path, nil)
 	if err != nil {
@@ -76,7 +67,7 @@ func (a *Azure) do(ctx context.Context, method, path, contentType string, body a
 	if err != nil {
 		return fmt.Errorf("请求 %s %s 失败: %w", method, path, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return fmt.Errorf("读取响应失败: %w", err)

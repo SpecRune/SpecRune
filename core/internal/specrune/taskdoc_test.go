@@ -41,11 +41,11 @@ func TestUpsertDocSectionPreservesUnknownAndOrder(t *testing.T) {
 	designAt := strings.Index(out, DocSectionMarker(DocDesign))
 	implAt := strings.Index(out, DocSectionMarker(DocImplement))
 	prefaceAt := strings.Index(out, "前言")
-	noteAt := strings.Index(out, "<!-- specrune:note -->")
-	if !(prefaceAt < prdAt && prdAt < designAt && designAt < implAt) {
+	found := strings.Contains(out, "<!-- specrune:note -->")
+	if prefaceAt >= prdAt || prdAt >= designAt || designAt >= implAt {
 		t.Fatalf("分节顺序不对:\n%s", out)
 	}
-	if noteAt < 0 {
+	if !found {
 		t.Errorf("未知名 marker 被吞了:\n%s", out)
 	}
 	if !strings.Contains(out, "别人的分节") {

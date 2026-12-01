@@ -562,7 +562,7 @@ func (a *App) showOnlineTaskBody(root string, task *specrune.TaskInfo, res ipc.T
 			continue
 		}
 		u.Println(u.Muted("    ── " + n + " ──"))
-		for _, line := range strings.Split(strings.TrimRight(section, "\n"), "\n") {
+		for line := range strings.SplitSeq(strings.TrimRight(section, "\n"), "\n") {
 			fmt.Fprintln(a.Stdout, "    "+line)
 		}
 	}
