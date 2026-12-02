@@ -24,6 +24,11 @@ that already exists.
   are one conceptual unit.
 - **Repeated patterns** — the same error handling, validation sequence or
   config-loading idiom 3+ times is a convention worth writing down.
+- **Naming drift** — the same entity under two names in two packages (`account`
+  / `member`), or one word carrying two meanings across a seam. Both are facts
+  about the code, not preferences, and both are invisible to whoever arrives
+  next. Record each as a `{#term-<word>}` block — see `specrune-update-spec` —
+  and do not invent a synonym list for a word that has only one spelling.
 - **Invariants** — what every call site assumes (ordering, locking, encoding,
   lifecycle). The highest-value specs: violating them fails far from the cause.
 

@@ -81,8 +81,8 @@ type jsonCheckpointCase struct {
 // read 行同样断言：那处读法所在命令的 --json 输出本就该是一个 JSON 值
 // （载荷由同一命令里的 gate 分支或它喂给的那个函数产出）。
 
-// jsonCheckpoints 覆盖生产代码里全部 38 处 `boolFlag("json")`：
-// 35 处 gate（task 16 / context 5 / doctor 1 / skills 1 / mem 5 / snapshot 3 / session 4）
+// jsonCheckpoints 覆盖生产代码里全部 39 处 `boolFlag("json")`：
+// 36 处 gate（task 16 / context 6 / doctor 1 / skills 1 / mem 5 / snapshot 3 / session 4）
 // 加 3 处 read（context 1 / init 2）。总数由
 // TestJSONCheckpointTableMatchesSource 与源码双向比对锁死。
 var jsonCheckpoints = []jsonCheckpointCase{
@@ -205,6 +205,11 @@ var jsonCheckpoints = []jsonCheckpointCase{
 		run: func(t *testing.T) jsonRun {
 			app, _ := jsonProject(t)
 			return jsonCLI(app, "specs", "--check", "--json")
+		}},
+	{anchor: "context.go:specsTerms#1", kind: jsonGate, note: "术语块投影（--terms，空表也是合法载荷）",
+		run: func(t *testing.T) jsonRun {
+			app, _ := jsonProject(t)
+			return jsonCLI(app, "specs", "--terms", "--json")
 		}},
 	{anchor: "doctor.go:cmdDoctor#1", kind: jsonGate, note: "research 校验（载荷先出，退出码后判）",
 		run: func(t *testing.T) jsonRun {

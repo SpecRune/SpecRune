@@ -65,7 +65,10 @@ can stay in the file without costing every reader on every injection — see
 3. **Search before you write.** A second description is a duplicate or a
    conflict; decide which before writing.
    - Pull out the identifying tokens: command / flag / env key / path /
-     function name, and the `{#slug}` you intend to use.
+     function name, and the `{#slug}` you intend to use. When the block is a
+     term, add the synonyms you are about to forbid and search for each one — a
+     spelling that appears nowhere in this repository is a word you invented to
+     fill the line.
    - `rg -n '<token>' .specrune/spec/` — contracts in force now.
    - `specrune session log --grep '<token>'` — how it was decided before.
    - `specrune mem search '<token>'` — the original conversation behind a
@@ -136,7 +139,8 @@ are unwilling to delete, not a license to keep it in the body.
 Implemented feature → the relevant spec file; design decision → the spec's
 design-decisions section; subtle bug fix → common-mistakes; reusable pattern →
 patterns; gotcha → a warning callout; team convention → quality guidelines;
-thinking trigger → a `guides/` checklist. "How to write the code" belongs in a
+thinking trigger → a `guides/` checklist; domain term → a `{#term-<word>}` block
+in the file that owns the concept, listing the spellings to avoid. "How to write the code" belongs in a
 spec layer; "what to consider before writing" belongs in `guides/`, pointing at
 specs and never duplicating them. Spec frontmatter (scope/globs/tags) is
 display only; injection is chosen by hand via `implement.jsonl` /

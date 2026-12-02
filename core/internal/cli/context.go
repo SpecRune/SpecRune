@@ -747,7 +747,7 @@ func (a *App) packagesHelp() {
 // cmdSpecs 列出规范文件；--check 切换为引用存在性校验（req:consistency#spec-ref-check），
 // --fix 切换为自愈（修机械可判的引用类腐化，req: 任务 10-27-spec-rot-autofix）。
 func (a *App) cmdSpecs(args []string) error {
-	flags := parseArgs(args, "json", "check", "fix", "verbose", "help", "h")
+	flags := parseArgs(args, "json", "check", "fix", "terms", "verbose", "help", "h")
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
 		a.specsHelp()
 		return nil
@@ -761,6 +761,9 @@ func (a *App) cmdSpecs(args []string) error {
 	}
 	if flags.boolFlag("fix") {
 		return a.specsFix(root, flags)
+	}
+	if flags.boolFlag("terms") {
+		return a.specsTerms(root, flags)
 	}
 	pkg := flags.flag("package")
 
@@ -861,10 +864,12 @@ func (a *App) specsHelp() {
 	fmt.Fprint(a.Stdout, `specrune specs — 列出规范文件 / 校验规格内引用（别名 spec）
 
 用法:
-  specrune specs [--package PKG] [--check [--verbose]] [--fix] [--json]
+  specrune specs [--package PKG] [--terms] [--check [--verbose]] [--fix] [--json]
 
 选项:
-  --package <包名>         只看某个 monorepo 包下的规范
+  --package <包名>         只看某个 monorepo 包下的规范（--terms 同样生效）
+  --terms                 列出全部术语块：路径:行号 TAB slug TAB 标题 TAB Avoid 行
+                          与 --check 共用标题/锚点解析，围栏内的示例不计入
   --check                 改为校验规范文件里的引用是否都存在（req:consistency#spec-ref-check）
   --verbose               列表时显示字节数 / 密度 / index refs（默认只列路径 + 标题）；
                           与 --check 同用时逐条列出文档示例与警告级条目
@@ -883,6 +888,37 @@ spec_check.auto_commit: false 关闭（CI 只报告）。
 列表输出超过 4KB 时全文写入 .specrune/.runtime/reports/，屏幕只留摘要与路径；
 --json 与 --verbose 不受预算限制。
 `)
+}
+
+// specsTerms 列出规范树里的 `{#term-<word>}` 块与各自的 Avoid 行
+// （req:write-time-conflict#naming-drift；写法见 specrune-update-spec/references/code-spec-shape.md）。
+//
+// 只读投影，不是第二个解析器：口径复用 ListSpecs / headingLevel / headingAnchorRe /
+// fencedLines。技能与文档只写命令名——正则一旦分发到下游，规则一改就是每份副本各错各的，
+// 而且没有信号（本仓库 12-02-term-blocks 的 F2 就是这么错的）。
+func (a *App) specsTerms(root string, flags *argSet) error {
+	cfg, err := specrune.LoadConfig(root)
+	if err != nil {
+		return err
+	}
+	terms := specrune.ListTerms(root, cfg, flags.flag("package"))
+	if flags.boolFlag("json") {
+		return a.printJSON(struct {
+			Terms []specrune.Term `json:"terms"`
+		}{terms})
+	}
+	if len(terms) == 0 {
+		fmt.Fprintln(a.Stdout, "没有术语块。术语块 = 标题行上的 {#term-<word>} + 块内一行 Avoid 列出的禁用拼法。")
+		return nil
+	}
+	for _, t := range terms {
+		avoid := t.Avoid
+		if avoid == "" {
+			avoid = "-"
+		}
+		fmt.Fprintf(a.Stdout, "%s:%d\t%s\t%s\t%s\n", t.Path, t.Line, t.Slug, t.Heading, avoid)
+	}
+	return nil
 }
 
 func statDir(path string) (bool, error) {
