@@ -65,9 +65,10 @@ can stay in the file without costing every reader on every injection — see
 3. **Search before you write.** A second description is a duplicate or a
    conflict; decide which before writing.
    - Pull out the identifying tokens: command / flag / env key / path /
-     function name, and the `{#slug}` you intend to use. Writing a term block,
-     add the synonyms you are about to forbid — each one must already appear
-     somewhere, or it is a word you invented to fill the line.
+     function name, and the `{#slug}` you intend to use. When the block is a
+     term, add the synonyms you are about to forbid and search for each one — a
+     spelling that appears nowhere in this repository is a word you invented to
+     fill the line.
    - `rg -n '<token>' .specrune/spec/` — contracts in force now.
    - `specrune session log --grep '<token>'` — how it was decided before.
    - `specrune mem search '<token>'` — the original conversation behind a

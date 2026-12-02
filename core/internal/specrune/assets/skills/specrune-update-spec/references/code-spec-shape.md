@@ -79,21 +79,25 @@ line:
   没有任何报错，所以没人会回头查。
 ```
 
-- The anchor is `{#term-<word>}`. That prefix is the entire vocabulary
-  mechanism: `rg '\{#term-' .specrune/spec/` lists every defined term, derived
-  from the live blocks, so the list cannot fall out of sync the way a hand-kept
-  `glossary.md` does. There is no separate glossary file to maintain, and none
-  to leave stale.
-- Write it where the concept is owned — `spec/<pkg>/<layer>/` for one package's
-  vocabulary, the root of `spec/` for words crossing the whole repository.
-  Multi-package repositories need no index of glossaries: the package
-  directories are the index.
+- The anchor is `{#term-<word>}` on a heading. That prefix is the entire
+  vocabulary mechanism: `rg -n '^#{2,4} .*\{#term-' .specrune/spec/` lists every
+  defined term, derived from the live blocks, so the list cannot fall out of
+  sync the way a hand-kept `glossary.md` does. The heading filter is what
+  separates a definition from prose quoting the syntax. There is no separate
+  glossary file to maintain, and none to leave stale.
+- Write it where the concept is owned — `spec/<pkg>/<layer>/` when the package
+  has layers, `spec/<pkg>/` when it does not, the root of `spec/` for words
+  crossing the whole repository. Multi-package repositories need no index of
+  glossaries: the package directories are the index.
 - Write it only when the ambiguity is real. A word nobody has ever spelled two
   ways is a preference, and a preference costs every reader on every injection.
 - The `Avoid` line is prose, not a gate: `specs --check` does not report a
   synonym used elsewhere, so list only spellings that actually appear in this
   repository. A synonym invented for completeness is the start of a second
   vocabulary.
+- `anchor-duplicate` compares slugs within one file only, so the same
+  `{#term-<word>}` in two files passes the gate. One definition per concept is
+  a reading the health pass does, not something `specs --check` will catch.
 
 ## Appendix boundary
 

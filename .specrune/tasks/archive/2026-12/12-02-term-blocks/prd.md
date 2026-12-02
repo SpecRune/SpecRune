@@ -26,25 +26,26 @@
 - 术语写成一个普通 spec 块，锚点前缀 `{#term-<word>}`，放在该概念归属的文件里。
 - 块内含该概念**要禁用的别名**，但不做机械校验：`specs --check` 不报他处出现的同义词，
   它是散文不是闸门。
-- 词表由 `rg '\{#term-' .specrune/spec/` 派生，不新增派生命令、不新增闸门。
+- 词表由 `rg -n '^#{2,4} .*\{#term-' .specrune/spec/` 派生（锚点只认标题行，散文中
+  引用该语法不算定义），不新增派生命令、不新增闸门。
 - 用户说「检查术语漂移」时 `specrune-spec-health` 必须能被自动唤醒。
 
 ## Acceptance Criteria
 
-- [ ] `specrune-update-spec` 的 `references/code-spec-shape.md` 有一个 `## Naming a concept`
+- [x] `specrune-update-spec` 的 `references/code-spec-shape.md` 有一个 `## Naming a concept`
       段，给出完整的 `{#term-<word>}` 示例块，并说明锚点前缀即整个词汇机制、不另立文件
-- [ ] `references/targets.md` 的路由表能把「一个概念两种拼法」路由到术语块
-- [ ] `specrune-update-spec/SKILL.md` 的检索步骤要求写 term 块时把待禁用别名一并检索，且每个
+- [x] `references/targets.md` 的路由表能把「一个概念两种拼法」路由到术语块
+- [x] `specrune-update-spec/SKILL.md` 的检索步骤要求写 term 块时把待禁用别名一并检索，且每个
       别名必须已在树里真实出现；"Where it goes" 点名 term 块形状
-- [ ] `specrune-spec-health` 的信号表有 `Term drift` 行，且 Process 最后一步给出「先列全部
+- [x] `specrune-spec-health` 的信号表有 `Term drift` 行，且 Process 最后一步给出「先列全部
       `{#term-` 再逐条对全树读」的扫描口径
-- [ ] `specrune-spec-health` 的 `description` 含 `term drift` 与中文触发词「术语漂移检查」，
+- [x] `specrune-spec-health` 的 `description` 含 `term drift` 与中文触发词「术语漂移检查」，
       三副本逐字节一致，≤1024 字节
-- [ ] `specrune-setup/references/repository-analysis.md` 的 Pass 2 能识别命名漂移，且明说
+- [x] `specrune-setup/references/repository-analysis.md` 的 Pass 2 能识别命名漂移，且明说
       「不要为一个只有一种拼法的词编同义词」
-- [ ] `.specrune/spec/write-time-conflict.md` 的 R2 判定表有「同概念、异名 → 漂移 → 归一」行，
+- [x] `.specrune/spec/write-time-conflict.md` 的 R2 判定表有「同概念、异名 → 漂移 → 归一」行，
       `index.md` 的散文复述同步，不形成第二份真值
-- [ ] 门禁实跑通过：`go build ./...`、`go vet ./internal/specrune/`、
+- [x] 门禁实跑通过：`go build ./...`、`go vet ./internal/specrune/`、
       `go test ./internal/specrune/ -run 'Skill|SpecCheck|Gate'`、`specrune specs --check`
 
 ## Out of Scope

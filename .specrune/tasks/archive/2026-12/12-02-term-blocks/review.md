@@ -19,6 +19,23 @@ by hand.
   data gaps. Use for 规范体检/规范健康度检查/术语漂移检查 …` (262 bytes) in all three copies.
 - R2 verified: the three copies are byte-identical (three-copy identity gate passes) and
   the new Chinese trigger word is now matchable.
+- R3 corrected: the two R2 events above do not describe `226d004b`. On that commit the
+  description is byte-identical to `master` (244 bytes, no `term drift`, no `术语漂移检查`),
+  and `git log --all -S "术语漂移检查" -- '*specrune-spec-health/SKILL.md'` matches nothing.
+  Fix1 was recorded, not applied; F1 reopens.
+- R3 fixed: description now reads `… unpaged concepts, term drift, missing cross-refs,
+  data gaps. Use for 规范体检/规范健康度检查/术语漂移检查 …` (275 bytes) in all three copies.
+  Pending a fresh check.
+- R3 fixed (review F2): the derivation command `rg '\{#term-'` matched prose that quotes the
+  syntax — `.specrune/spec/write-time-conflict.md:39` and `.specrune/spec/index.md:31` came
+  back as "terms" though neither is a block. Now `rg -n '^#{2,4} .*\{#term-'` in
+  `specrune-spec-health/SKILL.md` step 6, `code-spec-shape.md`, and `prd.md`.
+- R3 fixed (review F3): `code-spec-shape.md` placed terms at `spec/<pkg>/<layer>/` with no
+  layerless case; now `spec/<pkg>/<layer>/` when layers exist, `spec/<pkg>/` when they do not.
+- R3 fixed (review F4): `specrune-update-spec/SKILL.md` dangling `Writing a term block,` and
+  the unscoped `somewhere`; now "When the block is a term … search for each one … appears
+  nowhere in this repository". Added the cross-file `anchor-duplicate` blind spot to
+  `code-spec-shape.md`.
 
 ### F3 · minor · core/internal/specrune/assets/skills/specrune-update-spec/references/code-spec-shape.md:44
 Evidence: three carriers disagree on the `Avoid` line. `code-spec-shape.md` calls it

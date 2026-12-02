@@ -1,6 +1,6 @@
 ---
 name: specrune-spec-health
-description: On-demand semantic health review of .specrune/spec — contradictions, stale assertions, unpaged concepts, missing cross-refs, data gaps. Use for 规范体检/规范健康度检查, before a rewrite, or periodically. NOT a CI gate.
+description: On-demand semantic health review of .specrune/spec — contradictions, stale assertions, unpaged concepts, term drift, missing cross-refs, data gaps. Use for 规范体检/规范健康度检查/术语漂移检查, before a rewrite, or periodically. NOT a CI gate.
 ---
 
 # specrune-spec-health
@@ -39,8 +39,10 @@ output is a per-item, human-auditable report; it never changes an exit code.
 5. **Separate observation from claim** — "X and Y disagree" is an observation;
    "Y is correct" is a claim, say how you verified it.
 6. **Check the vocabulary last** — list every `{#term-<word>}` block
-   (`rg '\{#term-' .specrune/spec/`) and read the synonyms each one forbids
-   against the rest of the tree. A term defined in one package but spelled
+   (`rg -n '^#{2,4} .*\{#term-' .specrune/spec/`) and read the synonyms each one
+   forbids against the rest of the tree. The heading filter matters: a term is
+   declared on a heading, so prose that quotes the syntax is not a definition.
+   A term defined in one package but spelled
    differently in the next is a contradiction the mechanical gate cannot see;
    so is one word defined twice with different meanings.
 
