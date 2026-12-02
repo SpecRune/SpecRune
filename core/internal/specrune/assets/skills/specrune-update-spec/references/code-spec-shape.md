@@ -60,6 +60,41 @@ shape; it does not copy a live file, so it cannot fall out of sync with one.
 - Self-reports of absence: "not yet reviewed", "to be completed later". If a
   fact is unverified, say what you checked; do not record that you are unsure.
 
+## Naming a concept
+
+A term with more than one plausible spelling is a rule like any other: a package
+that says `account` where the neighbouring one says `member`, a word the team
+uses in one sense and the code in another. Write it as a block with one extra
+line:
+
+```markdown
+## 账本 {#term-ledger}
+
+**触发**：代码、规范、注释或任务文本里指代这个实体。
+
+**避用**（`Avoid`）：台账、流水、book、journal——本项目统一叫账本。
+
+**约束**
+- 同一实体只有一个名字。跨越它的代价是一次跨包的静默误解：两个词各自读得通，
+  没有任何报错，所以没人会回头查。
+```
+
+- The anchor is `{#term-<word>}`. That prefix is the entire vocabulary
+  mechanism: `rg '\{#term-' .specrune/spec/` lists every defined term, derived
+  from the live blocks, so the list cannot fall out of sync the way a hand-kept
+  `glossary.md` does. There is no separate glossary file to maintain, and none
+  to leave stale.
+- Write it where the concept is owned — `spec/<pkg>/<layer>/` for one package's
+  vocabulary, the root of `spec/` for words crossing the whole repository.
+  Multi-package repositories need no index of glossaries: the package
+  directories are the index.
+- Write it only when the ambiguity is real. A word nobody has ever spelled two
+  ways is a preference, and a preference costs every reader on every injection.
+- The `Avoid` line is prose, not a gate: `specs --check` does not report a
+  synonym used elsewhere, so list only spellings that actually appear in this
+  repository. A synonym invented for completeness is the start of a second
+  vocabulary.
+
 ## Appendix boundary
 
 A trailing `## 附录` / `## Appendix` heading marks the part of the file that is

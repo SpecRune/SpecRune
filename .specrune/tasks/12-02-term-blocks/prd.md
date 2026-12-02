@@ -1,0 +1,59 @@
+# 术语块：给下游项目一份活的词汇约定
+
+## Goal
+
+让 SpecRune 的使用者在「一个概念、两个叫法」时有一个**写下来的落点**，而这个落点本身仍是一块
+普通 spec：由 `implement.jsonl` / `check.jsonl` 点名注入、受 `specs --check` 的锚点校验、跟着
+概念归属的文件走。词表从活块派生，不落盘。
+
+不引入独立 `glossary.md`：未进清单的文件对模型不可见且没有任何输出提示它被漏掉；与正文分离的
+词表必然与正文脱节——那正是词汇表最常见的腐化方式。
+
+## Confirmed Facts
+
+- `assets/skills/**` 与 `.specrune/spec/**` 对「术语／词汇／统一语言／ubiquitous／glossary」
+  原本零命中，无等价机制（地毯检索确认）。
+- 注入面由 `implement.jsonl` / `check.jsonl` 逐条点名，未点名的文件不进上下文（req:injection-chain#spec-layering-and-injection）。
+- 技能资产有三个安装落位（`core/internal/specrune/assets/skills/`、`.agents/skills/`、
+  `plugins/claude/skills/`），闸门 `TestSkillCopiesMatchEmbeddedSourceEverywhere` 要求逐字节一致；
+  `.agents/skills` 整目录被 `.specrune/.gitignore` 忽略，只有技能子目录被跟踪。
+- 写入时的既有判定表在 `.specrune/spec/write-time-conflict.md` 的 R2：同题同规＝重复、同题异规＝
+  冲突、同词异题＝放行；`index.md:29-38` 是同一判定的散文复述。
+- `specrune-spec-health` 的 `description` 是唯一自动唤醒面（req:guides#K3）、预算 1024 字节。
+
+## Requirements
+
+- 术语写成一个普通 spec 块，锚点前缀 `{#term-<word>}`，放在该概念归属的文件里。
+- 块内含该概念**要禁用的别名**，但不做机械校验：`specs --check` 不报他处出现的同义词，
+  它是散文不是闸门。
+- 词表由 `rg '\{#term-' .specrune/spec/` 派生，不新增派生命令、不新增闸门。
+- 用户说「检查术语漂移」时 `specrune-spec-health` 必须能被自动唤醒。
+
+## Acceptance Criteria
+
+- [ ] `specrune-update-spec` 的 `references/code-spec-shape.md` 有一个 `## Naming a concept`
+      段，给出完整的 `{#term-<word>}` 示例块，并说明锚点前缀即整个词汇机制、不另立文件
+- [ ] `references/targets.md` 的路由表能把「一个概念两种拼法」路由到术语块
+- [ ] `specrune-update-spec/SKILL.md` 的检索步骤要求写 term 块时把待禁用别名一并检索，且每个
+      别名必须已在树里真实出现；"Where it goes" 点名 term 块形状
+- [ ] `specrune-spec-health` 的信号表有 `Term drift` 行，且 Process 最后一步给出「先列全部
+      `{#term-` 再逐条对全树读」的扫描口径
+- [ ] `specrune-spec-health` 的 `description` 含 `term drift` 与中文触发词「术语漂移检查」，
+      三副本逐字节一致，≤1024 字节
+- [ ] `specrune-setup/references/repository-analysis.md` 的 Pass 2 能识别命名漂移，且明说
+      「不要为一个只有一种拼法的词编同义词」
+- [ ] `.specrune/spec/write-time-conflict.md` 的 R2 判定表有「同概念、异名 → 漂移 → 归一」行，
+      `index.md` 的散文复述同步，不形成第二份真值
+- [ ] 门禁实跑通过：`go build ./...`、`go vet ./internal/specrune/`、
+      `go test ./internal/specrune/ -run 'Skill|SpecCheck|Gate'`、`specrune specs --check`
+
+## Out of Scope
+
+- 预铺空的 `spec/glossary.md` 或术语目录
+- 术语进稳定注入段、术语进 `specrune mem`
+- 新增 `specs --terms` 派生命令或 `term-alias` 闸门（等下游真的出现一次因命名漂移返工再谈）
+- 要求每个 spec 块都带术语表
+
+## Open Questions
+
+（无）

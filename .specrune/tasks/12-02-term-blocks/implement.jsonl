@@ -1,0 +1,2 @@
+{"file": ".specrune/spec/guides/skill-docs-package.md", "reason": "K1–K11 技能资产契约：description 预算与两要素（K1/K2）、触发词不得丢（K3）、references 存在性与单层（K4/K5）、500 行上限（K6）"}
+{"file": ".specrune/spec/write-time-conflict.md", "reason": "写入时的 R2 逐条判定表是要补的那张表；supersedes 与 anchor-ref 校验的形态也在这里"}

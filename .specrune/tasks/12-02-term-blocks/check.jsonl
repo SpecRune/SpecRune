@@ -1,0 +1,3 @@
+{"file": ".specrune/spec/guides/skill-docs-package.md", "reason": "验收：description 含触发词且 ≤1024 字节（K1/K3）、references 指向的文件真实存在（K4）、正文未超 500 行（K6）"}
+{"file": ".specrune/spec/write-time-conflict.md", "reason": "验收：R2 表新增行与 index.md 复述不构成第二份真值"}
+{"file": ".specrune/spec/consistency.md", "reason": "验收：新增 {#term-<word>} 锚点不与他人冲突（anchor-duplicate / anchor-ref 口径）"}

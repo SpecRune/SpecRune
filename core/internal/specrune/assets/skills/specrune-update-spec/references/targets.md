@@ -9,6 +9,7 @@
 | gotcha ("X must happen before Y") | spec, warning callout |
 | team convention | quality guidelines |
 | thinking trigger ("don't forget X") | `.specrune/spec/guides/` checklist |
+| domain term (one concept, two spellings) | spec block `{#term-<word>}` in the file that owns the concept |
 
 - "How to **write** the code" → a spec layer file.
 - "What to **consider** before writing" → `guides/`, as a short checklist that
