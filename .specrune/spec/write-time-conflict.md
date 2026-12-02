@@ -41,6 +41,17 @@
 
 **R3 supersedes 的显式形态**
 
+### 术语块与词表 {#naming-drift}
+
+一个概念有两种拼法时，写成普通 spec 块：标题加 `{#term-<word>}` 锚点，块内一行
+**避用**（`Avoid`）列出要禁用的拼法；写在哪、怎么写见
+`specrune-update-spec/references/code-spec-shape.md`。
+
+词表由 `specrune specs --terms` 派生（只读投影，与 `specs --check` 共用标题/锚点解析，
+围栏内的示例不计入）。它保证的是**随时可查**，不是**会被查**：机制防的是已列别名的再次
+使用，不负责发现新别名；`--terms` 只扫 `.specrune/spec/`，不含 `guides/` 与代码注释；
+`term-` 是约定前缀，不是保留命名空间。
+
 新块取代旧块时：
 
 - **新块内**写一行 `取代：req:<file>#<slug>`（多个用逗号分隔；跨层写

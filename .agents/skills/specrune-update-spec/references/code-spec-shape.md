@@ -79,16 +79,20 @@ readings meet at a seam. Write it as a block with one extra line:
   没有任何报错，所以没人会回头查。
 ```
 
-- The anchor is `{#term-<word>}` on a heading. That prefix is the entire
-  vocabulary mechanism: `rg -n '^#{2,4} .*\{#term-' .specrune/spec/` lists every
-  defined term, derived from the live blocks, so the list cannot fall out of
-  sync the way a hand-kept `glossary.md` does. The heading filter is what
-  separates a definition from prose quoting the syntax. There is no separate
-  glossary file to maintain, and none to leave stale.
+- The anchor is `{#term-<word>}` on a heading. That prefix is the whole
+  vocabulary mechanism: `specrune specs --terms` lists every block with the
+  spellings its `Avoid` line forbids, so there is no `glossary.md` to keep and
+  none to leave stale. The listing is current whenever it runs — the failure
+  mode is that it runs only when a step says to, which is why the block sits
+  next to the rule that gets injected instead of in a file of its own.
+- It prevents a listed spelling from coming back. It does not discover a
+  spelling nobody listed: given a word that is not in the vocabulary, ask what
+  it means instead of coining a synonym for it.
 - Write it where the concept is owned — `spec/<pkg>/<layer>/` when the package
   has layers, `spec/<pkg>/` when it does not, the root of `spec/` for words
   crossing the whole repository. Multi-package repositories need no index of
-  glossaries: the package directories are the index.
+  glossaries: `--terms` spans the tree, so a term defined in one package is
+  visible from the next.
 - Write it only when the ambiguity is real. A word nobody has ever spelled two
   ways is a preference, and a preference costs every reader on every injection.
 - One word standing for two entities on either side of a seam is the reverse
@@ -99,6 +103,13 @@ readings meet at a seam. Write it as a block with one extra line:
   synonym used elsewhere, so list only spellings that actually appear in this
   repository. A synonym invented for completeness is the start of a second
   vocabulary.
+- `--terms` reads `.specrune/spec/` only: a guide under `guides/`, a commit
+  message, or a spelling that lives only in a code comment is outside the
+  listing. The block records what the spec calls things, not every word in the
+  repository.
+- `term-` is a convention, not a reserved namespace: the checker reads the slug
+  literally, so an ordinary anchor such as `{#term-limits}` is reported as a
+  term. Do not borrow the prefix for sections that are not concepts.
 - `anchor-duplicate` compares slugs within one file only, so the same
   `{#term-<word>}` in two files passes the gate. One definition per concept is
   a reading the health pass does, not something `specs --check` will catch.

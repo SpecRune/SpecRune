@@ -38,14 +38,14 @@ output is a per-item, human-auditable report; it never changes an exit code.
    anchors), why it matters, and a suggested resolution — without applying it.
 5. **Separate observation from claim** — "X and Y disagree" is an observation;
    "Y is correct" is a claim, say how you verified it.
-6. **Check the vocabulary last** — list every `{#term-<word>}` block
-   (`rg -n '^#{2,4} .*\{#term-' .specrune/spec/`) and read the synonyms each one
-   forbids against the rest of the tree. The heading filter matters: a term is
-   declared on a heading, so prose that quotes the syntax is not a definition.
-   A term defined in one package but spelled
-   differently in the next is a contradiction the mechanical gate cannot see;
-   so is one word standing for two entities across a seam. Reusing a word in an
-   unrelated topic is not drift: the write-time table lets it pass.
+6. **Check the vocabulary last** — run `specrune specs --terms` and, for each
+   `Avoid` line, go find where the forbidden spelling is still used. The listing
+   is a projection of the live blocks: it audits the entries that exist, it does
+   not discover a synonym nobody wrote down, so an empty result means "nothing
+   was recorded", not "nothing drifted". A term defined in one package but
+   spelled differently in the next is a contradiction the mechanical gate cannot
+   see; so is one word standing for two entities across a seam. Reusing a word in
+   an unrelated topic is not drift: the write-time table lets it pass.
 
 ## Rules
 

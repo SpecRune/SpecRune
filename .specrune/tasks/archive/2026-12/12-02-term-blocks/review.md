@@ -141,3 +141,54 @@ contradict an existing one (F5), and does the stated rationale hold (F6). F5 is 
 one that matters — a criterion that reports what its own write-time table clears will
 be ignored. Checks: `go build ./...`, `go vet ./internal/specrune/`, `go test
 ./internal/specrune/ -count=1`, `specs --check`, three-copy SHA256.
+
+### Round 5 — 2026-12-02
+Diff: working tree vs `12193175` (10 files)
+Reviewer: external review (design + agent-utility pass)
+Candidate: green → green after fixes
+Verdict: green
+New: F7, F8, F9, F10, F11, F12
+Verified: F7, F8, F9, F10, F11, F12
+Notes: measured against "would an agent actually read this and act", not against the
+schema. Four of the six came from the derivation command: a hand-written
+`rg -n '^#{2,4} .*\{#term-'` copied into six skill files and the prd is a second
+approximation of `speccheck.go`'s own heading/anchor parse, and F2 was it already
+answering wrong. F7/F8 are the same class in prose — both promised discovery the
+mechanism does not do.
+
+- F7 · major · code-spec-shape.md:83 — `cannot fall out of sync` reads as "the
+  listing is enforced". It is current whenever it runs; nothing makes it run. Fixed:
+  `current whenever it runs — the failure mode is that it runs only when a step says
+  to`.
+- F8 · major · specrune-spec-health/SKILL.md:41 — `read the synonyms … against the
+  rest of the tree` implies the pass finds aliases nobody recorded. Fixed: run
+  `specs --terms`, audit each `Avoid` spelling where it still appears, and `it audits
+  the entries that exist, it does not discover a synonym nobody wrote down, so an
+  empty result means "nothing was recorded", not "nothing drifted"`.
+- F9 · major · six skill copies + prd.md — the `rg` pattern is a second parser and a
+  downstream liability: the rule can change only by editing seven files, and a repo
+  with a different anchor rule gets a silently wrong answer. Fixed: `specs --terms`
+  (`core/internal/specrune/terms.go`, `context.go:specsTerms`), a read-only
+  projection over the same parse as `specs --check`, printing
+  `file:line<TAB>slug<TAB>heading<TAB>avoid`; `--json` emits `{"terms":[…]}`. Skills
+  now name the command.
+- F10 · major · the whole convention — nothing said what the mechanism does *not* do.
+  Fixed: `mechanism prevents reuse of a listed spelling, does not discover a new one;
+  when the word is missing, ask` in code-spec-shape, spec-health step 6, and
+  `.specrune/spec/write-time-conflict.md` `{#naming-drift}`.
+- F11 · minor · `--terms` scope — it reads `.specrune/spec/` only, so a term first
+  spelled in a guide, a commit message or a code comment is not in the listing.
+  Fixed: stated in the three places above rather than widened (widening means editing
+  every file type the tool does not own).
+- F12 · minor · `term-` is a convention prefix, not a reserved namespace;
+  `## 条款 {#term-limits}` is reported as a term. Fixed: stated, and pinned by
+  `TestListTermsTakesPrefixLiterally` so the cost cannot regress silently.
+Checks: `go build ./...`, `go vet ./internal/specrune/ ./internal/cli/`,
+`go test ./internal/specrune/ ./internal/cli/ -count=1` (ok 96.4s / 211.9s),
+`specs --check` exit 0 (53 files / 709.1 KB / 10603 lines / 101 examples),
+three-copy SHA256 (spec-health `DD3A664E…`, code-spec-shape `05970650…`).
+Self-caught while landing: `TestSpecCheckGateRepoGoCommentsAreGreen` failed on
+`req:consistency#term-blocks` (anchor does not exist) → spec anchor `{#naming-drift}`
+added and both comments repointed; `TestJSONCheckpointTableMatchesSource` failed on
+the unregistered `context.go:specsTerms#1` → table entry added, counts 38→39 / 35→36,
+`cli-command-surface.md:33,352` updated with them.
