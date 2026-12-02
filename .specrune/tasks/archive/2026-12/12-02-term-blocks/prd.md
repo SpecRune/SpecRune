@@ -6,8 +6,9 @@
 普通 spec：由 `implement.jsonl` / `check.jsonl` 点名注入、受 `specs --check` 的锚点校验、跟着
 概念归属的文件走。词表从活块派生，不落盘。
 
-不引入独立 `glossary.md`：未进清单的文件对模型不可见且没有任何输出提示它被漏掉；与正文分离的
-词表必然与正文脱节——那正是词汇表最常见的腐化方式。
+不引入独立 `glossary.md`：注入按清单逐条点名，独立词表要额外争一个点名名额，而它约束的规则
+所在文件本来就会被点名；把术语放进那个文件，两者共享同一次点名。与正文分离的词表还会与正文
+脱节——那正是词汇表最常见的腐化方式。
 
 ## Confirmed Facts
 
@@ -18,7 +19,8 @@
   `plugins/claude/skills/`），闸门 `TestSkillCopiesMatchEmbeddedSourceEverywhere` 要求逐字节一致；
   `.agents/skills` 整目录被 `.specrune/.gitignore` 忽略，只有技能子目录被跟踪。
 - 写入时的既有判定表在 `.specrune/spec/write-time-conflict.md` 的 R2：同题同规＝重复、同题异规＝
-  冲突、同词异题＝放行；`index.md:29-38` 是同一判定的散文复述。
+  冲突、同词异题＝放行、同词同域两义＝漂移、同概念异名＝漂移；`index.md:29-38` 是同一判定的
+  散文复述。
 - `specrune-spec-health` 的 `description` 是唯一自动唤醒面（req:guides#K3）、预算 1024 字节。
 
 ## Requirements
@@ -28,6 +30,8 @@
   它是散文不是闸门。
 - 词表由 `rg -n '^#{2,4} .*\{#term-' .specrune/spec/` 派生（锚点只认标题行，散文中
   引用该语法不算定义），不新增派生命令、不新增闸门。
+- 「同词异题」（两处语境互不相干）仍是放行；只有同一 seam 两侧各指一个实体时才算漂移，
+  处置是给两侧各起一个名字，不是禁掉这个词。
 - 用户说「检查术语漂移」时 `specrune-spec-health` 必须能被自动唤醒。
 
 ## Acceptance Criteria
@@ -43,8 +47,8 @@
       三副本逐字节一致，≤1024 字节
 - [x] `specrune-setup/references/repository-analysis.md` 的 Pass 2 能识别命名漂移，且明说
       「不要为一个只有一种拼法的词编同义词」
-- [x] `.specrune/spec/write-time-conflict.md` 的 R2 判定表有「同概念、异名 → 漂移 → 归一」行，
-      `index.md` 的散文复述同步，不形成第二份真值
+- [x] `.specrune/spec/write-time-conflict.md` 的 R2 判定表把「同词异题／同词同域两义」与
+      「同概念、异名」分开（放行 / 漂移 / 漂移），`index.md` 的散文复述同步，不形成第二份真值
 - [x] 门禁实跑通过：`go build ./...`、`go vet ./internal/specrune/`、
       `go test ./internal/specrune/ -run 'Skill|SpecCheck|Gate'`、`specrune specs --check`
 

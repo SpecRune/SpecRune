@@ -64,8 +64,8 @@ shape; it does not copy a live file, so it cannot fall out of sync with one.
 
 A term with more than one plausible spelling is a rule like any other: a package
 that says `account` where the neighbouring one says `member`, a word the team
-uses in one sense and the code in another. Write it as a block with one extra
-line:
+uses in one sense and the code in another. Both are drift because the two
+readings meet at a seam. Write it as a block with one extra line:
 
 ```markdown
 ## 账本 {#term-ledger}
@@ -91,6 +91,10 @@ line:
   glossaries: the package directories are the index.
 - Write it only when the ambiguity is real. A word nobody has ever spelled two
   ways is a preference, and a preference costs every reader on every injection.
+- One word standing for two entities on either side of a seam is the reverse
+  drift, and an `Avoid` line cannot fix it: give each side its own name and let
+  each block forbid the shared spelling. Reusing a word in an unrelated topic is
+  not drift — do not open a block for it.
 - The `Avoid` line is prose, not a gate: `specs --check` does not report a
   synonym used elsewhere, so list only spellings that actually appear in this
   repository. A synonym invented for completeness is the start of a second

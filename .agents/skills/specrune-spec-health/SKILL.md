@@ -22,7 +22,7 @@ output is a per-item, human-auditable report; it never changes an exit code.
 | Contradiction | the same contract stated two ways in two places (numbers, defaults, ordering, wording) |
 | Stale assertion | a paragraph asserting X while a later block supersedes X, with no stale marker |
 | Missing page | a concept referenced repeatedly but owned by no section |
-| Term drift | one concept under two names across packages or specs, or one name carrying two meanings across a seam |
+| Term drift | one concept under two names across packages or specs, or one name standing for two entities across a seam |
 | Missing cross-reference | two contracts that depend on each other and neither links the other |
 | Data gap | a claim settleable by reading code, a file or the web, left as prose |
 | Orphan | already covered by `index-orphan` in `specs --check` — point at the gate, do not re-report |
@@ -44,7 +44,8 @@ output is a per-item, human-auditable report; it never changes an exit code.
    declared on a heading, so prose that quotes the syntax is not a definition.
    A term defined in one package but spelled
    differently in the next is a contradiction the mechanical gate cannot see;
-   so is one word defined twice with different meanings.
+   so is one word standing for two entities across a seam. Reusing a word in an
+   unrelated topic is not drift: the write-time table lets it pass.
 
 ## Rules
 
