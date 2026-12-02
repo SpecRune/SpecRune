@@ -49,8 +49,8 @@
 
 词表由 `specrune specs --terms` 派生（只读投影，与 `specs --check` 共用标题/锚点解析，
 围栏内的示例不计入）。它保证的是**随时可查**，不是**会被查**：机制防的是已列别名的再次
-使用，不负责发现新别名；`--terms` 只扫 `.specrune/spec/`，不含 `guides/` 与代码注释；
-`term-` 是约定前缀，不是保留命名空间。
+使用，不负责发现新别名；`--terms` 读 `.specrune/spec/` 整棵树（含 `guides/`），
+但 commit message、代码注释、spec 树之外的文档不在其内；`term-` 是约定前缀，不是保留命名空间。
 
 新块取代旧块时：
 

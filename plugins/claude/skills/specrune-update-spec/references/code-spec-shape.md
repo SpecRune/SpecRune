@@ -103,10 +103,10 @@ readings meet at a seam. Write it as a block with one extra line:
   synonym used elsewhere, so list only spellings that actually appear in this
   repository. A synonym invented for completeness is the start of a second
   vocabulary.
-- `--terms` reads `.specrune/spec/` only: a guide under `guides/`, a commit
-  message, or a spelling that lives only in a code comment is outside the
-  listing. The block records what the spec calls things, not every word in the
-  repository.
+- `--terms` reads `.specrune/spec/` and everything under it, `guides/`
+  included: a commit message, a code comment, or a doc outside the spec tree is
+  outside the listing. The block records what the spec calls things, not every
+  word in the repository.
 - `term-` is a convention, not a reserved namespace: the checker reads the slug
   literally, so an ordinary anchor such as `{#term-limits}` is reported as a
   term. Do not borrow the prefix for sections that are not concepts.

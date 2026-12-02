@@ -176,10 +176,10 @@ mechanism does not do.
   Fixed: `mechanism prevents reuse of a listed spelling, does not discover a new one;
   when the word is missing, ask` in code-spec-shape, spec-health step 6, and
   `.specrune/spec/write-time-conflict.md` `{#naming-drift}`.
-- F11 · minor · `--terms` scope — it reads `.specrune/spec/` only, so a term first
-  spelled in a guide, a commit message or a code comment is not in the listing.
-  Fixed: stated in the three places above rather than widened (widening means editing
-  every file type the tool does not own).
+- F11 · minor · `--terms` scope — it reads the whole `.specrune/spec/` tree (a probe
+  term in `guides/` was listed), but a commit message, a code comment, or a doc
+  outside the spec tree is not. Fixed: stated in the three places above rather than
+  widened (widening means editing every file type the tool does not own).
 - F12 · minor · `term-` is a convention prefix, not a reserved namespace;
   `## 条款 {#term-limits}` is reported as a term. Fixed: stated, and pinned by
   `TestListTermsTakesPrefixLiterally` so the cost cannot regress silently.
@@ -192,3 +192,20 @@ Self-caught while landing: `TestSpecCheckGateRepoGoCommentsAreGreen` failed on
 added and both comments repointed; `TestJSONCheckpointTableMatchesSource` failed on
 the unregistered `context.go:specsTerms#1` → table entry added, counts 38→39 / 35→36,
 `cli-command-surface.md:33,352` updated with them.
+
+## Follow-ups
+
+- **Zero real term blocks.** This repo has no `{#term-<word>}` block, so every run of
+  `specs --terms` exercises the empty branch. The parser is covered by unit tests
+  (fenced examples skipped, line number, `Avoid` text); the convention's actual
+  payoff stays unmeasured until a block exists. Seeding is a separate task, not part
+  of this PR: the choice of canonical spelling is a product decision per concept.
+- **Candidate pairs measured 2026-12-02** over `.specrune/spec/**`
+  (`rg -c` sums): 闸门 80 / 门禁 33; 墓碑 14 / 退役块 10; 取代 25 / supersede 3;
+  候选 29 / candidate 4; spec 850 / 规范 81. The first two read as one concept under
+  two spellings; the bilingual pairs are likely deliberate and would need an explicit
+  ruling before a block is written. Do not seed mechanically — a wrong `Avoid` line
+  forbids a word the repo means to keep.
+- **No eval yet.** Whether an agent actually runs `specs --terms` in a health pass is
+  untested. The gate suite is green and still missed F1 for two rounds, which is the
+  argument for an eval rather than another assertion.
