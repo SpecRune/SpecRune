@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -14,6 +15,12 @@ const (
 	azureDefaultBase = "https://dev.azure.com"
 	azureAPIVersion  = "7.1"
 	azureDefaultType = "Task"
+	// azureCommentAPIVersion 是 work item 评论端点的版本：它不在 7.1 稳定版里，
+	// 官方文档当前给的是 7.0-preview.3。集中在这里，升级只改一处。
+	azureCommentAPIVersion = "7.0-preview.3"
+	// azureCommentPageSize 是列评论的页大小：Azure 默认页会把台账截短，
+	// 与 GitHub/GitLab 的 per_page=100 对齐。
+	azureCommentPageSize = 100
 )
 
 // Azure 是 Azure DevOps Boards 的客户端。
@@ -59,21 +66,9 @@ func (a *Azure) newRequest(ctx context.Context, method, path string, body any, c
 }
 
 func (a *Azure) do(ctx context.Context, method, path, contentType string, body any, out any) error {
-	req, err := a.newRequest(ctx, method, path, body, contentType)
+	_, raw, err := a.roundTrip(ctx, method, path, contentType, body)
 	if err != nil {
 		return err
-	}
-	resp, err := a.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("请求 %s %s 失败: %w", method, path, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return fmt.Errorf("读取响应失败: %w", err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("Azure DevOps 返回 %d: %s", resp.StatusCode, summarize(raw))
 	}
 	if out != nil {
 		if err := json.Unmarshal(raw, out); err != nil {
@@ -81,6 +76,28 @@ func (a *Azure) do(ctx context.Context, method, path, contentType string, body a
 		}
 	}
 	return nil
+}
+
+// roundTrip 发出请求并读出正文，把响应头一并返回（分页要用
+// X-MS-ContinuationToken，而 do 的调用方只看正文）。
+func (a *Azure) roundTrip(ctx context.Context, method, path, contentType string, body any) (http.Header, []byte, error) {
+	req, err := a.newRequest(ctx, method, path, body, contentType)
+	if err != nil {
+		return nil, nil, err
+	}
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return nil, nil, fmt.Errorf("请求 %s %s 失败: %w", method, path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, nil, fmt.Errorf("读取响应失败: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, nil, fmt.Errorf("Azure DevOps 返回 %d: %s", resp.StatusCode, summarize(raw))
+	}
+	return resp.Header, raw, nil
 }
 
 type azureWorkItem struct {
@@ -148,6 +165,93 @@ func (a *Azure) Update(ctx context.Context, number int, in UpdateInput) (*Remote
 		return nil, err
 	}
 	return issueFromAzure(&raw), nil
+}
+
+type azureComment struct {
+	ID      int    `json:"id"`
+	Text    string `json:"text"`
+	Created string `json:"createdDate"`
+	By      struct {
+		DisplayName string `json:"displayName"`
+	} `json:"createdBy"`
+}
+
+type azureCommentList struct {
+	TotalCount int            `json:"totalCount"`
+	Comments   []azureComment `json:"comments"`
+}
+
+// AddComment 在 work item 上追加评论。
+//
+// PR 没有对应的评论端点（Azure 的 PR 只有 reviewers/votes 与 threads），
+// 因此 CommentRef.PR 在这里直接报错，而不是默默地发到 work item 上——
+// 发错位置比报错更难发现。
+func (a *Azure) AddComment(ctx context.Context, in CommentInput) (*Comment, error) {
+	if in.PR {
+		return nil, fmt.Errorf("azure devops 没有 PR 评论端点（评论只能在 work item 上）；去掉 --pr 或改用 --issue")
+	}
+	path := fmt.Sprintf("/%s/%s/_apis/wit/workItems/%d/comments?api-version=%s",
+		url.PathEscape(a.cfg.Owner), url.PathEscape(a.cfg.Project), in.Number, azureCommentAPIVersion)
+	var raw azureComment
+	if err := a.do(ctx, http.MethodPost, path, "application/json", map[string]any{"text": in.Body}, &raw); err != nil {
+		return nil, err
+	}
+	return commentFromAzure(&raw), nil
+}
+
+func (a *Azure) ListComments(ctx context.Context, ref CommentRef) ([]Comment, error) {
+	if ref.PR {
+		return nil, fmt.Errorf("azure devops 没有 PR 评论端点（评论只能在 work item 上）；去掉 --pr 或改用 --issue")
+	}
+	// 显式带页大小，并用 X-MS-ContinuationToken 追页：Azure 默认分页会把
+	// 历史评论静默截掉。追不齐时报错而不是返回半份台账——少几轮比多几轮危险。
+	path := fmt.Sprintf("/%s/%s/_apis/wit/workItems/%d/comments?api-version=%s&$top=%d",
+		url.PathEscape(a.cfg.Owner), url.PathEscape(a.cfg.Project), ref.Number, azureCommentAPIVersion, azureCommentPageSize)
+
+	var out []Comment
+	total := -1
+	token := ""
+	for {
+		pagePath := path
+		if token != "" {
+			pagePath += "&continuationToken=" + url.QueryEscape(token)
+		}
+		header, raw, err := a.roundTrip(ctx, http.MethodGet, pagePath, "", nil)
+		if err != nil {
+			return nil, err
+		}
+		var page azureCommentList
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return nil, fmt.Errorf("解析响应失败: %w", err)
+		}
+		for i := range page.Comments {
+			out = append(out, *commentFromAzure(&page.Comments[i]))
+		}
+		if page.TotalCount > 0 {
+			total = page.TotalCount
+		}
+		if total < 0 || len(out) >= total || len(page.Comments) == 0 {
+			break
+		}
+		next := header.Get("X-MS-ContinuationToken")
+		if next == "" || next == token {
+			return nil, fmt.Errorf("Azure DevOps 只返回了 %d/%d 条评论（没有可继续的 continuation token）——无法保证台账完整，请稍后重试或直接看 work item 页面", len(out), total)
+		}
+		token = next
+	}
+	if out == nil {
+		out = []Comment{}
+	}
+	return out, nil
+}
+
+func commentFromAzure(raw *azureComment) *Comment {
+	return &Comment{
+		ID:        strconv.Itoa(raw.ID),
+		Author:    raw.By.DisplayName,
+		Body:      raw.Text,
+		CreatedAt: ParseCommentTimestamp(raw.Created),
+	}
 }
 
 func issueFromAzure(raw *azureWorkItem) *RemoteIssue {

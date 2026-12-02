@@ -371,12 +371,17 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		// 在线模式的正文在远端，本地只剩一份可删的缓存。缓存没了又不吭声，子代理会
 		// 把「没有 prd」当成「任务没有需求」——所以把缺失说进 prompt 本身
 		// （stderr 的告警子代理看不见），并给出恢复命令。
+		//
+		// 只对已关联 issue 的任务说：未关联的老任务正文仍在本机 md 里、也照旧注入，
+		// 这时候说「没有注入」是谎话。
 		if IsOnlineTracker(repoRoot) {
 			rel := TaskDocCacheRel(repoRoot, filepath.Base(taskDir))
 			if !fileExists(filepath.Join(repoRoot, filepath.FromSlash(rel))) {
-				onlineBodyNotice = fmt.Sprintf("[SpecRune] 在线模式的任务正文缓存缺失（%s）。本次没有注入 prd/design/implement；"+
-					"跑 `specrune task doc %s --refresh` 建缓存后重试，或直接用 `specrune task doc %s <文档>` 读正文。",
-					rel, filepath.Base(taskDir), filepath.Base(taskDir))
+				if t, err := LoadTask(taskDir); err == nil && taskHasTrackerIssue(t) {
+					onlineBodyNotice = fmt.Sprintf("[SpecRune] 在线模式的任务正文缓存缺失（%s）。本次没有注入 prd/design/implement；"+
+						"跑 `specrune task doc %s --refresh` 建缓存后重试，或直接用 `specrune task doc %s <文档>` 读正文。",
+						rel, filepath.Base(taskDir), filepath.Base(taskDir))
+				}
 			}
 		}
 	} else {
@@ -760,6 +765,12 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 				IsArtifact:  true,
 				HeaderLabel: rel + " (Remote Body Cache)",
 			}}
+		}
+		// 已关联 issue 的在线任务：正文只在远端，缓存缺失时残留 md 不得冒充权威
+		// （req:external-tracker#tracker-body-sections）。空手退回，由 prompt 首行的
+		// onlineBodyNotice 说明怎么补。未关联 issue 的老任务仍以本地 md 为正文。
+		if t, err := LoadTask(taskDir); err == nil && taskHasTrackerIssue(t) {
+			return nil
 		}
 	}
 	return out

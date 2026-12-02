@@ -1136,6 +1136,14 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	res.ArchivedRef = repoRel(dest, repoRoot)
 	res.Month = filepath.Base(filepath.Dir(dest))
 
+	// 正文缓存是活跃任务的派生物（req:external-tracker#tracker-modes）：任务一离开
+	// 活跃树，注入与闸门都不再读它，留着只会和将来复用同一 slug 的任务制遣。
+	// 删不掉也不改归档结果——缓存可以从 issue 重建，归档则已经不可逆地发生了。
+	if cErr := RemoveCachedBody(repoRoot, dirName); cErr != nil {
+		res.Warnings = append(res.Warnings,
+			fmt.Sprintf("清理正文缓存失败（不影响归档，可重建）：%v", cErr))
+	}
+
 	if !p.NoCommit {
 		committed, acErr := autoCommitArchive(dirName, repoRoot, modifiedChildren, cfg)
 		if acErr != nil {

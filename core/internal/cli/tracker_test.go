@@ -58,6 +58,17 @@ func newTrackerFixture(t *testing.T) *trackerFixture {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"number":5,"title":"t","body":"b","state":"closed","html_url":"https://github.com/o/r/issues/5"}`)
 	})
+	// issue 与 PR 的评论在 GitHub 上是同一路径；json 检查点的清单/追加都打这里。
+	mux.HandleFunc("GET /repos/o/r/issues/{n}/comments", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `[{"id":71,"body":"台账","created_at":"2026-12-01T10:00:00Z","user":{"login":"alice"}}]`)
+	})
+	mux.HandleFunc("POST /repos/o/r/issues/{n}/comments", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"id":71,"body":%q,"created_at":"2026-12-01T10:00:00Z","user":{"login":"alice"}}`, in["body"])
+	})
 	fx.server = httptest.NewServer(mux)
 	t.Cleanup(fx.server.Close)
 	return fx

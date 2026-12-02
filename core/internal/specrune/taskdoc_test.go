@@ -415,6 +415,10 @@ func TestTaskHasPRDLooksAtRemoteBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	slug := filepath.Base(res.TaskDir)
+	// 只有已关联 issue 的任务才把正文交给远端（未关联的老任务仍看本地 md）。
+	if err := SetTaskMeta(res.TaskDir, "tracker", "github:o/r#9"); err != nil {
+		t.Fatal(err)
+	}
 	task, err := LoadTask(res.TaskDir)
 	if err != nil {
 		t.Fatal(err)
@@ -498,5 +502,177 @@ func TestReadCachedBodyAcceptsEmptyBody(t *testing.T) {
 	}
 	if cached.Body != "" || cached.Source != "github:o/r#1" {
 		t.Errorf("缓存 = %+v", cached)
+	}
+}
+
+// onlineTaskFixture 造一个真实的在线模式任务（有 task.json、没有 md），
+// 给下面的「残留 md」用例共用。
+func onlineTaskFixture(t *testing.T, slug string) (root, taskDir string) {
+	t.Helper()
+	root = t.TempDir()
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	writeOnlineTrackerConfig(t, root, tracker.ModeOnline)
+	res, err := CreateTask(root, CreateParams{Title: "在线任务", Description: "描述", Slug: slug})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root, res.TaskDir
+}
+
+// TestTaskHasPRDOnlyForTrackerTask：SESSION CONTEXT 的「有 PRD」判据要与注入一致——
+// 已关联 issue 的任务看缓存分节，未关联 issue 的老任务看本地 md（否则会一边注入 md
+// 一边说「缓存缺失，跑 --refresh」）。
+func TestTaskHasPRDOnlyForTrackerTask(t *testing.T) {
+	root, taskDir := onlineTaskFixture(t, "has-prd")
+	if err := os.WriteFile(filepath.Join(taskDir, FilePRD), []byte("## 验收标准\n\n- [ ] 一\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	task, err := LoadTask(taskDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !taskHasPRD(root, task) {
+		t.Error("未关联 issue 的在线任务应把本地 prd.md 算作正文")
+	}
+	if err := SetTaskMeta(taskDir, "tracker", "github:o/r#7"); err != nil {
+		t.Fatal(err)
+	}
+	task, err = LoadTask(taskDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if taskHasPRD(root, task) {
+		t.Error("已关联 issue 但缓存缺失时不得把残留 md 算作正文")
+	}
+}
+
+// TestInjectionRejectsResidueMarkdownForTrackerTask：已关联 issue 的在线任务，正文
+// 只在远端；缓存缺失时残留的 prd.md 不得顶上（否则陈旧内容冒充权威）。未关联
+// issue 的老任务仍以本地 md 为正文，不能一起封杀。
+func TestInjectionRejectsResidueMarkdownForTrackerTask(t *testing.T) {
+	root, taskDir := onlineTaskFixture(t, "residue-online")
+	if err := os.WriteFile(filepath.Join(taskDir, FilePRD), []byte("# PRD\n残留\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := artifactCandidates(root, taskDir); len(got) == 0 {
+		t.Fatal("还没关联 issue 的在线任务仍应注入本地 md，得到空")
+	}
+	if err := SetTaskMeta(taskDir, "tracker", "github:o/r#7"); err != nil {
+		t.Fatal(err)
+	}
+	if got := artifactCandidates(root, taskDir); len(got) != 0 {
+		t.Errorf("缓存缺失时不该注入残留 md，得到 %+v", got)
+	}
+}
+
+// TestOnlineBodyNoticeOnlyForTrackerTask：缓存缺失的说明只说给「正文真在远端」的
+// 任务听。未关联 issue 的在线任务照旧注入本地 md，再说「本次没有注入」就是谎话。
+func TestOnlineBodyNoticeOnlyForTrackerTask(t *testing.T) {
+	root, taskDir := onlineTaskFixture(t, "notice-gate")
+	if err := os.WriteFile(filepath.Join(taskDir, FilePRD), []byte("# PRD\n本地正文\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res := compileFor(t, root, taskDir, "implement")
+	if strings.Contains(res.Block, "正文缓存缺失") {
+		t.Errorf("已注入本地 md 时不该说缓存缺失:\n%s", res.Block)
+	}
+
+	if err := SetTaskMeta(taskDir, "tracker", "github:o/r#7"); err != nil {
+		t.Fatal(err)
+	}
+	res = compileFor(t, root, taskDir, "implement")
+	// 清单为空时前面还有一条通用告警，所以断言的是「在块开头、不埋在产品里」。
+	if !strings.Contains(res.Block, "[SpecRune] 在线模式的任务正文缓存缺失") {
+		t.Errorf("缓存缺失时应在注入块里说明:\n%.300s", res.Block)
+	}
+	if at := strings.Index(res.Block, "在线模式的任务正文缓存缺失"); at < 0 || at > 500 {
+		t.Errorf("说明应在注入块开头，实际位置 %d:\n%.600s", at, res.Block)
+	}
+	if !strings.Contains(res.Block, "--refresh") {
+		t.Errorf("说明应给出恢复命令:\n%.300s", res.Block)
+	}
+}
+
+// TestTaskComplexityForIgnoresResidueMarkdown：已关联 issue 的任务计 0（缓存缺失），
+// 不让残留 md 的验收条目参与拆分判据。
+func TestTaskComplexityForIgnoresResidueMarkdown(t *testing.T) {
+	_, taskDir := onlineTaskFixture(t, "complex-residue")
+	prd := "## 验收标准\n\n- [ ] 一\n- [ ] 二\n- [ ] 三\n"
+	if err := os.WriteFile(filepath.Join(taskDir, FilePRD), []byte(prd), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	task, err := LoadTask(taskDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := TaskComplexityFor(task); c.Acceptance != 3 {
+		t.Fatalf("未关联 issue 时应数本地 md，得到 %d", c.Acceptance)
+	}
+	if err := SetTaskMeta(taskDir, "tracker", "github:o/r#7"); err != nil {
+		t.Fatal(err)
+	}
+	if task, err = LoadTask(taskDir); err != nil {
+		t.Fatal(err)
+	}
+	if c := TaskComplexityFor(task); c.Acceptance != 0 {
+		t.Errorf("已关联 issue 且缓存缺失时应计 0，得到 %d", c.Acceptance)
+	}
+}
+
+// TestSetTrackerModeKeepsCRLF：config.yaml 是入库文件，只改一行不能把整份换成 LF。
+func TestSetTrackerModeKeepsCRLF(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(WorkflowDir(root), FileConfig)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := "# SpecRune Configuration\r\n\r\nexternal_tracker:\r\n  type: github\r\n  owner: o\r\n" +
+		"  project: r\r\n  token_env: GITHUB_TOKEN\r\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetTrackerMode(root, tracker.ModeOnline); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(raw)
+	if strings.Contains(strings.ReplaceAll(got, "\r\n", ""), "\n") {
+		t.Errorf("CRLF 文件里不应出现裸 LF:\n%q", got)
+	}
+	if !strings.Contains(got, "  mode: online\r\n") {
+		t.Errorf("mode 行没写对:\n%q", got)
+	}
+	if got := TrackerMode(root); got != tracker.ModeOnline {
+		t.Errorf("TrackerMode = %q", got)
+	}
+}
+
+// TestArchiveTaskDropsBodyCache：缓存是活跃任务的派生物，归档后没人再读它，
+// 留着只会和复用同一 slug 的新任务相撞。
+func TestArchiveTaskDropsBodyCache(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := CreateTask(root, CreateParams{Title: "归档任务", Description: "描述", Slug: "archive-cache"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slug := filepath.Base(res.TaskDir)
+	if err := WriteCachedBody(root, slug, "正文\n", "github:o/r#1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ArchiveTask(root, ArchiveParams{Ref: slug, SkipBranchValidation: true, NoCommit: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ReadCachedBody(root, slug); ok {
+		t.Error("归档后应清掉正文缓存")
 	}
 }

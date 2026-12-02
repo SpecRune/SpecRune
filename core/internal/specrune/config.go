@@ -413,8 +413,9 @@ func SetExternalTracker(repoRoot string, cfg tracker.Config) error {
 	if hasTopLevelKey(content, "external_tracker") {
 		return fmt.Errorf("config.yaml 已有 external_tracker 段，拒绝覆盖：请手动编辑 %s（或先删除该段后重试 init）", path)
 	}
-	section := formatExternalTrackerSection(cfg)
-	content = strings.TrimRight(content, " \t\r\n") + "\n\n" + section
+	eol := fileEOL(content)
+	section := withEOL(formatExternalTrackerSection(cfg), eol)
+	content = strings.TrimRight(content, " \t\r\n") + eol + eol + section
 	return WriteFileAtomic(path, []byte(content), 0o644)
 }
 
@@ -433,6 +434,9 @@ func SetTrackerMode(repoRoot, mode string) error {
 	if err != nil {
 		return fmt.Errorf("读不到 %s: %w", path, err)
 	}
+	// 只改 mode 一行，行尾形式必须原样保留：CRLF 的 config.yaml 上插入 LF 会
+	// 让整份文件变成混排，diff 里看不出哪行是真的改了。
+	eol := fileEOL(string(raw))
 	lines := strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
 	start := -1
 	for i, line := range lines {
@@ -469,7 +473,24 @@ func SetTrackerMode(repoRoot, mode string) error {
 	} else {
 		lines = append(lines[:start+1], append([]string{"  mode: " + yamlScalar(mode)}, lines[start+1:]...)...)
 	}
-	return WriteFileAtomic(path, []byte(strings.Join(lines, "\n")), 0o644)
+	return WriteFileAtomic(path, []byte(strings.Join(lines, eol)), 0o644)
+}
+
+// fileEOL 返回文件的主导行尾。CRLF 文件里插入 LF 会得到混排 diff，而
+// config.yaml 是入库文件——换行形式变了等于整份文件被改。
+func fileEOL(s string) string {
+	if strings.Contains(s, "\r\n") {
+		return "\r\n"
+	}
+	return "\n"
+}
+
+// withEOL 把按 \n 拼出来的文本换成目标行尾。
+func withEOL(s, eol string) string {
+	if eol == "\n" {
+		return s
+	}
+	return strings.ReplaceAll(s, "\n", eol)
 }
 
 // formatExternalTrackerSection 渲染 external_tracker 配置段。

@@ -10,6 +10,23 @@ import (
 	"testing"
 )
 
+func TestParseCommentTimestamp(t *testing.T) {
+	cases := []string{
+		"2026-12-01T10:00:00Z",
+		"2026-12-01T10:00:00.123Z",
+		"2026-12-01T10:00:00.1234567Z",
+		"2026-12-01T10:00:00+08:00",
+	}
+	for _, raw := range cases {
+		if got := ParseCommentTimestamp(raw); got.IsZero() {
+			t.Errorf("ParseCommentTimestamp(%q) = zero", raw)
+		}
+	}
+	if got := ParseCommentTimestamp("not a time"); !got.IsZero() {
+		t.Errorf("ParseCommentTimestamp(garbage) = %v, want zero", got)
+	}
+}
+
 func TestParseReference(t *testing.T) {
 	cases := []struct {
 		in      string
@@ -228,6 +245,240 @@ func TestGitLabProbeGetCreateUpdate(t *testing.T) {
 	}
 	if updated.State != "closed" {
 		t.Errorf("update state: %s", updated.State)
+	}
+}
+
+// --- Comments ---
+
+func TestGitHubAddAndListComments(t *testing.T) {
+	posted := false
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /repos/o/r/issues/5/comments", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if in["body"] != "## Round 1\n绿" {
+			t.Errorf("comment body: %v", in["body"])
+		}
+		posted = true
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":71,"body":"## Round 1","created_at":"2026-12-01T10:00:00Z","user":{"login":"alice"}}`)
+	})
+	mux.HandleFunc("GET /repos/o/r/issues/5/comments", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("per_page"); got != "100" {
+			t.Errorf("list comments per_page = %q, want 100（默认 30 条会静默丢台账）", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `[{"id":71,"body":"a","created_at":"2026-12-01T10:00:00Z","user":{"login":"alice"}},{"id":72,"body":"b","created_at":"2026-12-01T11:00:00Z","user":{"login":"bob"}}]`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	gh := &GitHub{cfg: Config{Type: "github", Owner: "o", Project: "r", TokenEnv: "T", BaseURL: srv.URL}, token: "tok", client: srv.Client()}
+
+	c, err := gh.AddComment(context.Background(), CommentInput{
+		Number: 5, PR: true, Body: "## Round 1\n绿",
+	})
+	if err != nil {
+		t.Fatalf("add comment: %v", err)
+	}
+	if !posted || c.ID != "71" || c.Author != "alice" || c.CreatedAt.IsZero() {
+		t.Errorf("add comment: posted=%v got %+v", posted, c)
+	}
+
+	list, err := gh.ListComments(context.Background(), CommentRef{Number: 5})
+	if err != nil {
+		t.Fatalf("list comments: %v", err)
+	}
+	if len(list) != 2 || list[1].Author != "bob" {
+		t.Errorf("list comments: %+v", list)
+	}
+}
+
+func TestGitLabAddAndListCommentsOnMR(t *testing.T) {
+	issuePosted, issueListed := false, false
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v4/projects/g%2Fp/merge_requests/7/notes", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if in["body"] != "note" {
+			t.Errorf("note body: %v", in["body"])
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":31,"body":"note","created_at":"2026-12-01T10:00:00.123Z","author":{"username":"alice"}}`)
+	})
+	mux.HandleFunc("GET /api/v4/projects/g%2Fp/merge_requests/7/notes", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("per_page") != "100" || q.Get("sort") != "asc" {
+			t.Errorf("list notes query = %v（需要 per_page=100 与 sort=asc，否则台账顺序错）", q)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `[{"id":31,"body":"a","created_at":"2026-12-01T10:00:00Z","author":{"username":"alice"}}]`)
+	})
+	// issue 与 MR 是两套端点（不像 GitHub 的 issue/PR 同路径），issue 落点
+	// 必须打到 issues/{iid}/notes——MR 用例覆盖不到这里。
+	mux.HandleFunc("POST /api/v4/projects/g%2Fp/issues/7/notes", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if in["body"] != "issue note" {
+			t.Errorf("issue note body: %v", in["body"])
+		}
+		issuePosted = true
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":41,"body":"issue note","created_at":"2026-12-01T10:00:00Z","author":{"username":"bob"}}`)
+	})
+	mux.HandleFunc("GET /api/v4/projects/g%2Fp/issues/7/notes", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("per_page") != "100" || q.Get("sort") != "asc" {
+			t.Errorf("list issue notes query = %v（需要 per_page=100 与 sort=asc）", q)
+		}
+		issueListed = true
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `[{"id":41,"body":"issue-a","created_at":"2026-12-01T10:00:00Z","author":{"username":"bob"}}]`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	gl := &GitLab{cfg: Config{Type: "gitlab", Owner: "g", Project: "p", TokenEnv: "T", BaseURL: srv.URL}, token: "tok", client: srv.Client()}
+
+	c, err := gl.AddComment(context.Background(), CommentInput{Number: 7, PR: true, Body: "note"})
+	if err != nil {
+		t.Fatalf("add note: %v", err)
+	}
+	if c.ID != "31" || c.Author != "alice" {
+		t.Errorf("add note: %+v", c)
+	}
+	list, err := gl.ListComments(context.Background(), CommentRef{Number: 7, PR: true})
+	if err != nil {
+		t.Fatalf("list notes: %v", err)
+	}
+	if len(list) != 1 {
+		t.Errorf("list notes: %+v", list)
+	}
+
+	// issue（非 MR）路径：POST 与 GET 都要落在 issues/{iid}/notes 上。
+	if _, err := gl.AddComment(context.Background(), CommentInput{Number: 7, Body: "issue note"}); err != nil {
+		t.Fatalf("add issue note: %v", err)
+	}
+	issueList, err := gl.ListComments(context.Background(), CommentRef{Number: 7})
+	if err != nil {
+		t.Fatalf("list issue notes: %v", err)
+	}
+	if len(issueList) != 1 || issueList[0].Body != "issue-a" || issueList[0].Author != "bob" {
+		t.Errorf("list issue notes: %+v", issueList)
+	}
+	if !issuePosted || !issueListed {
+		t.Errorf("issue notes 端点未被调用（posted=%v listed=%v）", issuePosted, issueListed)
+	}
+}
+
+func TestAzureCommentsOnWorkItemAndPRAttempt(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /o/p/_apis/wit/workItems/9/comments", func(w http.ResponseWriter, r *http.Request) {
+		if v := r.URL.Query().Get("api-version"); v != azureCommentAPIVersion {
+			t.Errorf("comment api-version = %q", v)
+		}
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if in["text"] != "hi" {
+			t.Errorf("comment text: %v", in["text"])
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":2,"text":"hi","createdDate":"2026-12-01T10:00:00Z","createdBy":{"displayName":"alice"}}`)
+	})
+	mux.HandleFunc("GET /o/p/_apis/wit/workItems/9/comments", func(w http.ResponseWriter, r *http.Request) {
+		if v := r.URL.Query().Get("$top"); v != "100" {
+			t.Errorf("list comments $top = %q, want 100（默认分页会静默截短台账）", v)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"totalCount":2,"comments":[{"id":1,"text":"a","createdDate":"2026-12-01T09:00:00Z","createdBy":{"displayName":"alice"}},{"id":2,"text":"b","createdDate":"2026-12-01T10:00:00Z","createdBy":{"displayName":"bob"}}]}`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	az := &Azure{cfg: Config{Type: "azure", Owner: "o", Project: "p", TokenEnv: "T", BaseURL: srv.URL}, token: "tok", client: srv.Client()}
+
+	c, err := az.AddComment(context.Background(), CommentInput{Number: 9, Body: "hi"})
+	if err != nil {
+		t.Fatalf("add work item comment: %v", err)
+	}
+	if c.ID != "2" || c.Author != "alice" {
+		t.Errorf("add work item comment: %+v", c)
+	}
+	list, err := az.ListComments(context.Background(), CommentRef{Number: 9})
+	if err != nil {
+		t.Fatalf("list work item comments: %v", err)
+	}
+	if len(list) != 2 || list[1].Body != "b" {
+		t.Errorf("list work item comments: %+v", list)
+	}
+
+	// PR 没有对应端点：必须报错，而不是默默发到 work item 上。
+	if _, err := az.AddComment(context.Background(), CommentInput{Number: 9, PR: true, Body: "x"}); err == nil {
+		t.Error("azure PR comment should fail")
+	}
+	if _, err := az.ListComments(context.Background(), CommentRef{Number: 9, PR: true}); err == nil {
+		t.Error("azure PR comment list should fail")
+	}
+}
+
+func azureCommentJSON(id int, text string) string {
+	return fmt.Sprintf(`{"id":%d,"text":%q,"createdDate":"2026-12-01T10:00:00Z","createdBy":{"displayName":"alice"}}`, id, text)
+}
+
+// TestAzureListCommentsPaginates：totalCount 大于本页条数时紧接
+// X-MS-ContinuationToken 追页，不能只拿第一页就当全量。
+func TestAzureListCommentsPaginates(t *testing.T) {
+	pages := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /o/p/_apis/wit/workItems/9/comments", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if got := q.Get("$top"); got != "100" {
+			t.Errorf("$top = %q, want 100", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch q.Get("continuationToken") {
+		case "":
+			pages++
+			w.Header().Set("X-MS-ContinuationToken", "page-2")
+			fmt.Fprintf(w, `{"totalCount":3,"comments":[%s,%s]}`, azureCommentJSON(1, "a"), azureCommentJSON(2, "b"))
+		case "page-2":
+			pages++
+			fmt.Fprintf(w, `{"totalCount":3,"comments":[%s]}`, azureCommentJSON(3, "c"))
+		default:
+			t.Errorf("unexpected continuationToken %q", q.Get("continuationToken"))
+		}
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	az := &Azure{cfg: Config{Type: "azure", Owner: "o", Project: "p", TokenEnv: "T", BaseURL: srv.URL}, token: "tok", client: srv.Client()}
+
+	list, err := az.ListComments(context.Background(), CommentRef{Number: 9})
+	if err != nil {
+		t.Fatalf("list comments: %v", err)
+	}
+	if len(list) != 3 || list[2].Body != "c" {
+		t.Errorf("分页后应拿到全部 3 条: %+v", list)
+	}
+	if pages != 2 {
+		t.Errorf("应追两页，实际 %d 页", pages)
+	}
+}
+
+// TestAzureListCommentsRefusesPartialWithoutToken：totalCount 说还有，但又没有
+// continuation token——必须报错说明只拿到多少，不能假装全量。
+func TestAzureListCommentsRefusesPartialWithoutToken(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /o/p/_apis/wit/workItems/9/comments", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"totalCount":5,"comments":[%s,%s]}`, azureCommentJSON(1, "a"), azureCommentJSON(2, "b"))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	az := &Azure{cfg: Config{Type: "azure", Owner: "o", Project: "p", TokenEnv: "T", BaseURL: srv.URL}, token: "tok", client: srv.Client()}
+
+	_, err := az.ListComments(context.Background(), CommentRef{Number: 9})
+	if err == nil {
+		t.Fatal("缺 continuation token 时应报错，而不是返回半份台账")
+	}
+	if !strings.Contains(err.Error(), "2/5") {
+		t.Errorf("错误应说明实际只拿到多少条，实际: %v", err)
 	}
 }
 

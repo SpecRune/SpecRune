@@ -1,0 +1,6 @@
+{"file":"core/internal/tracker/tracker_test.go","reason":"httptest 三平台"}
+{"file":"core/internal/cli/tracker_mode_test.go","reason":"在线模式夹具"}
+{"file":".agents/skills/specrune-review/SKILL.md","reason":"评审轮写入边界"}
+{"file":"core/internal/cli/tracker_doc_test.go","reason":"在线模式夹具与 tracker push/adopt/show 用例"}
+{"file":"core/internal/cli/tracker_test.go","reason":"newTrackerFixture 的评论端点桩"}
+{"file":".specrune/spec/core/cli-command-surface.md","reason":"json 检查点计数"}

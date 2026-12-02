@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -26,12 +24,44 @@ type bodyFixture struct {
 	body  string
 	state string
 	got   []string // 每次 PATCH 收到的 body
+	// notes 记录每个号码收到的评论（号码"5" 是 issue，"9" 是 PR——
+	// GitHub 的 issue 与 PR 评论同一端点，所以只能靠号码区分）。
+	notes map[string][]string
 }
 
 func newBodyFixture(t *testing.T, body string) *bodyFixture {
 	t.Helper()
-	fx := &bodyFixture{t: t, body: body, state: "open"}
+	fx := &bodyFixture{t: t, body: body, state: "open", notes: map[string][]string{}}
 	mux := http.NewServeMux()
+	// GitHub：issue 与 PR 的评论走同一路径 /issues/{n}/comments。
+	mux.HandleFunc("POST /repos/o/r/issues/{n}/comments", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		text, _ := in["body"].(string)
+		fx.mu.Lock()
+		fx.notes[r.PathValue("n")] = append(fx.notes[r.PathValue("n")], text)
+		n := len(fx.notes[r.PathValue("n")])
+		fx.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": 1000 + n, "body": text, "created_at": "2026-12-01T10:00:00Z",
+			"user": map[string]any{"login": "alice"},
+		})
+	})
+	mux.HandleFunc("GET /repos/o/r/issues/{n}/comments", func(w http.ResponseWriter, r *http.Request) {
+		fx.mu.Lock()
+		texts := append([]string(nil), fx.notes[r.PathValue("n")]...)
+		fx.mu.Unlock()
+		items := make([]map[string]any, 0, len(texts))
+		for i, text := range texts {
+			items = append(items, map[string]any{
+				"id": 1000 + i + 1, "body": text, "created_at": "2026-12-01T10:00:00Z",
+				"user": map[string]any{"login": "alice"},
+			})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(items)
+	})
 	mux.HandleFunc("GET /repos/o/r", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"name":"r"}`)
 	})
@@ -52,11 +82,14 @@ func newBodyFixture(t *testing.T, body string) *bodyFixture {
 			fx.body = b
 			fx.got = append(fx.got, b)
 		}
-		current := fx.body
+		if s, ok := in["state"].(string); ok {
+			fx.state = s
+		}
+		current, state := fx.body, fx.state
 		fx.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"number": 5, "title": "t", "body": current, "state": "open",
+			"number": 5, "title": "t", "body": current, "state": state,
 			"html_url": "https://github.com/o/r/issues/5",
 		})
 	})
@@ -75,6 +108,30 @@ func (fx *bodyFixture) setBody(body string) {
 	fx.mu.Lock()
 	defer fx.mu.Unlock()
 	fx.body = body
+}
+
+func (fx *bodyFixture) stateOf() string {
+	fx.mu.Lock()
+	defer fx.mu.Unlock()
+	return fx.state
+}
+
+func (fx *bodyFixture) commentsOn(number string) []string {
+	fx.mu.Lock()
+	defer fx.mu.Unlock()
+	return append([]string(nil), fx.notes[number]...)
+}
+
+// writeCount 是桩收到的评论总数：用法错的用例断言它为 0，
+// 证明「报错且一个请求都没发」而不是先发后报错。
+func (fx *bodyFixture) writeCount() int {
+	fx.mu.Lock()
+	defer fx.mu.Unlock()
+	n := 0
+	for _, texts := range fx.notes {
+		n += len(texts)
+	}
+	return n
 }
 
 // onlineProject 初始化一个在线模式的项目，并建一个已关联 issue #5 的任务。
@@ -106,525 +163,415 @@ func onlineProject(t *testing.T, fx *bodyFixture) (root string, app *App, ref st
 
 func (a *App) out() string { return a.Stdout.(*strings.Builder).String() }
 
-func TestInitTrackerOnlineFlagsWriteMode(t *testing.T) {
-	app, root := newInitApp(t)
-	code := app.Run([]string{"init", "--tracker", "online", "--tracker-type", "github",
-		"--tracker-owner", "o", "--tracker-project", "r",
-		"--tracker-token-env", "TRACKER_TEST_TOKEN", "--tracker-base-url", "http://127.0.0.1:1"})
-	if code != 0 {
-		t.Fatalf("退出码 = %d：\nstdout=%s\nstderr=%s", code, app.out(), app.Stderr.(*strings.Builder).String())
-	}
-	if got := specrune.TrackerMode(root); got != tracker.ModeOnline {
-		t.Fatalf("TrackerMode = %q，应为 online", got)
-	}
-	cfg, err := specrune.LoadConfig(root)
-	if err != nil {
+// TestTrackerCommentPrefersPRWhenLinked：review 台账属于 PR，所以有 meta.pr_ref
+// 时默认发到 PR，而不是发到 task issue 上（发错位置没人看得见）。
+func TestTrackerCommentPrefersPRWhenLinked(t *testing.T) {
+	fx := newBodyFixture(t, "body")
+	_, app, ref, taskDir := onlineProject(t, fx)
+	if err := specrune.SetTaskMeta(taskDir, "pr_ref", "github:o/r#9"); err != nil {
 		t.Fatal(err)
 	}
-	ext, ok := cfg.ExternalTracker()
-	if !ok {
-		t.Fatal("external_tracker 段没写进 config.yaml")
+	app.Stdin = strings.NewReader("## Round 1\n\n绿灯\n")
+	if err := app.cmdTask([]string{"tracker", "comment", ref, "--stdin"}); err != nil {
+		t.Fatalf("tracker comment 失败: %v", err)
 	}
-	if ext.Type != "github" || ext.Owner != "o" || ext.Project != "r" {
-		t.Errorf("段内容 = %+v", ext)
+	if got := fx.commentsOn("9"); len(got) != 1 || got[0] != "## Round 1\n\n绿灯" {
+		t.Errorf("PR #9 评论 = %q", got)
 	}
-	if strings.Contains(app.out(), "TRACKER_TEST_TOKEN 值") {
-		t.Error("token 值不该出现在输出里")
+	if got := fx.commentsOn("5"); len(got) != 0 {
+		t.Errorf("issue #5 不应收到评论: %q", got)
 	}
 }
 
-func TestInitTrackerLocalWritesNoSection(t *testing.T) {
-	app, root := newInitApp(t)
-	if code := app.Run([]string{"init", "--tracker", "local"}); code != 0 {
-		t.Fatalf("退出码 = %d", code)
-	}
-	cfg, err := specrune.LoadConfig(root)
-	if err != nil {
+// TestTrackerCommentExplicitAndListFlags：显式 --issue 改发 issue，--list 读回来。
+func TestTrackerCommentExplicitAndListFlags(t *testing.T) {
+	fx := newBodyFixture(t, "body")
+	_, app, ref, taskDir := onlineProject(t, fx)
+	if err := specrune.SetTaskMeta(taskDir, "pr_ref", "github:o/r#9"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := cfg.ExternalTracker(); ok {
-		t.Error("选本地时不该写 external_tracker 段")
+	app.Stdin = strings.NewReader("台账")
+	if err := app.cmdTask([]string{"tracker", "comment", ref, "--issue", "--stdin"}); err != nil {
+		t.Fatalf("tracker comment --issue 失败: %v", err)
 	}
-}
-
-func TestInitTrackerRerunKeepsExistingSection(t *testing.T) {
-	app, root := newInitApp(t)
-	if code := app.Run([]string{"init", "--tracker", "online", "--tracker-type", "github",
-		"--tracker-owner", "o", "--tracker-project", "r"}); code != 0 {
-		t.Fatalf("首次 init 退出码 = %d", code)
-	}
-	app.Stdout = &strings.Builder{}
-	app.Stderr = &strings.Builder{}
-	if code := app.Run([]string{"init", "--tracker", "online", "--tracker-type", "github",
-		"--tracker-owner", "o", "--tracker-project", "r"}); code != 0 {
-		t.Fatalf("重跑 init 退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
-	}
-	cfg, err := specrune.LoadConfig(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ext, ok := cfg.ExternalTracker()
-	if !ok {
-		t.Fatal("段丢了")
-	}
-	if ext.Type != "github" || ext.Owner != "o" || !ext.IsOnline() {
-		t.Errorf("重跑动了已有内容: %+v", ext)
-	}
-}
-
-// TestInitTrackerSwitchModeRewritesOnlyModeLine：段已存在时 `init --tracker local`
-// 是回滚入口——只改 mode 行，平台字段与注释逐字保留（R1-01）。
-func TestInitTrackerSwitchModeRewritesOnlyModeLine(t *testing.T) {
-	app, root := newInitApp(t)
-	if code := app.Run([]string{"init", "--tracker", "online", "--tracker-type", "github",
-		"--tracker-owner", "o", "--tracker-project", "r"}); code != 0 {
-		t.Fatalf("首次 init 退出码 = %d", code)
-	}
-	cfgPath := filepath.Join(root, ".specrune", "config.yaml")
-	before, err := os.ReadFile(cfgPath)
-	if err != nil {
-		t.Fatal(err)
+	if got := fx.commentsOn("5"); len(got) != 1 || got[0] != "台账" {
+		t.Errorf("issue #5 评论 = %q", got)
 	}
 
 	app.Stdout = &strings.Builder{}
-	if code := app.Run([]string{"init", "--tracker", "local"}); code != 0 {
-		t.Fatalf("切 local 退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
+	app.uiOut = nil // ui.Env 缓存了旧 writer，不重置会继续写旧缓冲
+	if err := app.cmdTask([]string{"tracker", "comment", ref, "--issue", "--list"}); err != nil {
+		t.Fatalf("tracker comment --list 失败: %v", err)
 	}
-	if got := specrune.TrackerMode(root); got != tracker.ModeLocal {
-		t.Fatalf("切换后 TrackerMode = %q，应为 local", got)
-	}
-	cfg, err := specrune.LoadConfig(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ext, ok := cfg.ExternalTracker()
-	if !ok {
-		t.Fatal("切 local 把段删了（应只改 mode 行）")
-	}
-	if ext.Type != "github" || ext.Owner != "o" || ext.Project != "r" {
-		t.Errorf("切 mode 动了平台字段: %+v", ext)
-	}
-	after, err := os.ReadFile(cfgPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(after) >= len(before) {
-		t.Errorf("mode 行应被改写而不是新增（before %d B, after %d B）", len(before), len(after))
-	}
-
-	// 再切回 online 同样只改一行。
-	app.Stdout = &strings.Builder{}
-	if code := app.Run([]string{"init", "--tracker", "online"}); code != 0 {
-		t.Fatalf("切回 online 退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
-	}
-	if got := specrune.TrackerMode(root); got != tracker.ModeOnline {
-		t.Errorf("切回 online 后 TrackerMode = %q", got)
+	if !strings.Contains(app.out(), "台账") {
+		t.Errorf("--list 输出 = %q", app.out())
 	}
 }
 
-// TestInitTrackerPlatformFlagMismatch：段已存在时给不一致的平台旗标必须报错，
-// 静默忽略会让人以为平台换了（init 不覆盖已有段）。
-func TestInitTrackerPlatformFlagMismatch(t *testing.T) {
-	app, _ := newInitApp(t)
-	if code := app.Run([]string{"init", "--tracker", "online", "--tracker-type", "github",
-		"--tracker-owner", "o", "--tracker-project", "r"}); code != 0 {
-		t.Fatalf("首次 init 退出码 = %d", code)
-	}
-	app.Stderr = &strings.Builder{}
-	if code := app.Run([]string{"init", "--tracker", "online", "--tracker-type", "gitlab"}); code != 2 {
-		t.Fatalf("平台不一致应退出 2，实际 %d：%s", code, app.Stderr.(*strings.Builder).String())
-	}
-	if !strings.Contains(app.Stderr.(*strings.Builder).String(), "gitlab") {
-		t.Errorf("报错应点明冲突值，stderr = %q", app.Stderr.(*strings.Builder).String())
-	}
-}
-
-// TestInitTrackerJSONNeverPrompts：--json 视为非交互，缺字段就报用法错，
-// 不能弹问把脚本的 stdin 吞掉（R1-05）。
-func TestInitTrackerJSONNeverPrompts(t *testing.T) {
-	app, _ := newInitApp(t)
-	app.Stdin = strings.NewReader("someone\nrepo\n")
-	if code := app.Run([]string{"init", "--json", "--tracker", "online", "--tracker-type", "github"}); code != 2 {
-		t.Fatalf("--json 缺字段应退出 2，实际 %d", code)
-	}
-}
-
-// TestAskValueKeepsPipedLines：同一进程连问两次时，第二次不能拿到 EOF
-// （每次新建 bufio.Reader 会吞掉预读的下一行，R1-05）。
-func TestAskValueKeepsPipedLines(t *testing.T) {
-	app := &App{Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader("alice\nwidget\n")}
-	first, err := app.askValue("名字", "", true)
-	if err != nil || first != "alice" {
-		t.Fatalf("第一问 = (%q, %v)", first, err)
-	}
-	second, err := app.askValue("仓库", "", true)
-	if err != nil || second != "widget" {
-		t.Fatalf("第二问 = (%q, %v)，管道里的第二行被吞了", second, err)
-	}
-}
-
-func TestInitTrackerRejectsBadMode(t *testing.T) {
-	app, _ := newInitApp(t)
-	if code := app.Run([]string{"init", "--tracker", "cloud"}); code != 2 {
-		t.Fatalf("非法 --tracker 取值应退出 2，实际 %d", code)
-	}
-}
-
-func TestTaskDocLocalModeWritesMarkdown(t *testing.T) {
-	root, app := initProject(t)
-	_, ref := writeTaskJSON(t, root, "local-doc", "planning")
-
-	app.Stdin = strings.NewReader("# 设计\n\n正文\n")
-	if err := app.cmdTask([]string{"doc", ref, "design", "--set", "--stdin"}); err != nil {
-		t.Fatalf("task doc --set 失败: %v", err)
-	}
-	path := filepath.Join(root, ".specrune", "tasks", ref, "design.md")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("本地模式应写 md 文件: %v", err)
-	}
-	if !strings.Contains(string(raw), "# 设计") {
-		t.Errorf("md 内容 = %q", string(raw))
-	}
-
-	app.Stdout = &strings.Builder{}
-	if err := app.cmdTask([]string{"doc", ref, "design"}); err != nil {
-		t.Fatalf("task doc 读失败: %v", err)
-	}
-	if !strings.Contains(app.out(), "# 设计") {
-		t.Errorf("读到的正文 = %q", app.out())
-	}
-}
-
-func TestTaskDocRejectsEmptyStdin(t *testing.T) {
-	root, app := initProject(t)
-	_, ref := writeTaskJSON(t, root, "empty-doc", "planning")
-	app.Stdin = strings.NewReader("")
-	err := app.cmdTask([]string{"doc", ref, "design", "--set", "--stdin"})
-	if _, ok := errors.AsType[*UsageError](err); !ok {
-		t.Fatalf("空正文应是 UsageError（退出码 2），实际 %T: %v", err, err)
-	}
-}
-
-// TestTaskDocRejectsConflictingFlags：互斥旗标报用法错，不静默取一个（R1-20）。
-func TestTaskDocRejectsConflictingFlags(t *testing.T) {
-	root, app := initProject(t)
-	_, ref := writeTaskJSON(t, root, "conflict-doc", "planning")
-	cases := [][]string{
-		{"doc", ref, "prd", "--refresh"},
-		{"doc", ref, "--refresh", "--show"},
-		{"doc", ref, "prd", "--show", "--set"},
-	}
-	for _, args := range cases {
-		err := app.cmdTask(args)
-		if _, ok := errors.AsType[*UsageError](err); !ok {
-			t.Errorf("%v 应报用法错，实际 %v", args, err)
-		}
-	}
-}
-
-func TestTaskDocOnlineSetWritesSectionAndCache(t *testing.T) {
-	fx := newBodyFixture(t, "初始描述\n")
-	root, app, ref, taskDir := onlineProject(t, fx)
-
-	app.Stdin = strings.NewReader("需求正文\n")
-	if err := app.cmdTask([]string{"doc", ref, "prd", "--set", "--stdin"}); err != nil {
-		t.Fatalf("在线 --set 失败: %v", err)
-	}
-	body := fx.current()
-	if !strings.Contains(body, specrune.DocSectionMarker(specrune.DocPRD)) {
-		t.Errorf("远端 body 缺 prd 标记:\n%s", body)
-	}
-	if !strings.Contains(body, "需求正文") || !strings.Contains(body, "初始描述") {
-		t.Errorf("远端 body 丢了内容:\n%s", body)
-	}
-
-	slug := filepath.Base(taskDir)
-	cached, ok := specrune.ReadCachedBody(root, slug)
-	if !ok {
-		t.Fatal("写回后应留下正文缓存")
-	}
-	if cached.Source != "github:o/r#5" {
-		t.Errorf("缓存 source = %q", cached.Source)
-	}
-	if cached.Hash != specrune.BodyHash(body) {
-		t.Errorf("缓存指纹与远端不一致")
-	}
-	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(specrune.TaskDocCacheRel(root, slug)))); err != nil {
-		t.Errorf("缓存文件不存在: %v", err)
-	}
-
-	app.Stdout = &strings.Builder{}
-	if err := app.cmdTask([]string{"doc", ref, "prd"}); err != nil {
-		t.Fatalf("读分节失败: %v", err)
-	}
-	if !strings.Contains(app.out(), "需求正文") {
-		t.Errorf("读到的 prd 分节 = %q", app.out())
-	}
-}
-
-func TestTaskDocRefreshReportsDrift(t *testing.T) {
-	fx := newBodyFixture(t, "初始描述\n")
-	root, app, ref, taskDir := onlineProject(t, fx)
-	slug := filepath.Base(taskDir)
-
-	if err := specrune.WriteCachedBody(root, slug, "初始描述\n", "github:o/r#5"); err != nil {
-		t.Fatal(err)
-	}
-	// 远端被人手工改过。
-	fx.setBody("人工改过的正文\n")
-
-	app.Stdout = &strings.Builder{}
-	app.Stderr = &strings.Builder{}
-	if err := app.cmdTask([]string{"doc", ref, "--refresh"}); err != nil {
-		t.Fatalf("--refresh 失败: %v", err)
-	}
-	if !strings.Contains(app.Stderr.(*strings.Builder).String(), "不一致") {
-		t.Errorf("应报出漂移，stderr = %q", app.Stderr.(*strings.Builder).String())
-	}
-	cached, ok := specrune.ReadCachedBody(root, slug)
-	if !ok || !strings.Contains(cached.Body, "人工改过的正文") {
-		t.Errorf("刷新后缓存没跟上远端: %+v", cached)
-	}
-}
-
-func TestTaskDocRefreshRejectsLocalMode(t *testing.T) {
-	root, app := initProject(t)
-	_, ref := writeTaskJSON(t, root, "local-refresh", "planning")
-	err := app.cmdTask([]string{"doc", ref, "--refresh"})
-	if err == nil || !strings.Contains(err.Error(), "本地模式") {
-		t.Fatalf("本地模式 --refresh 应报错并说明原因，实际 %v", err)
-	}
-}
-
-func TestTaskDocOnlineWithoutCacheSaysHowToFix(t *testing.T) {
-	fx := newBodyFixture(t, "初始描述\n")
+// TestTrackerCommentFallsBackToIssue：只关联了 issue 的任务，评论落到 issue。
+func TestTrackerCommentFallsBackToIssue(t *testing.T) {
+	fx := newBodyFixture(t, "body")
 	_, app, ref, _ := onlineProject(t, fx)
-	err := app.cmdTask([]string{"doc", ref, "prd"})
-	if err == nil || !strings.Contains(err.Error(), "--refresh") {
-		t.Fatalf("缺缓存时应指路 --refresh，实际 %v", err)
+	app.Stdin = strings.NewReader("只有 issue")
+	if err := app.cmdTask([]string{"tracker", "comment", ref, "--stdin"}); err != nil {
+		t.Fatalf("tracker comment 失败: %v", err)
+	}
+	if got := fx.commentsOn("5"); len(got) != 1 || got[0] != "只有 issue" {
+		t.Errorf("issue #5 评论 = %q", got)
 	}
 }
 
-func TestTrackerAdoptMigratesLocalMarkdown(t *testing.T) {
-	fx := newBodyFixture(t, "初始描述\n")
-	root, app, ref, taskDir := onlineProject(t, fx)
-	slug := filepath.Base(taskDir)
-
-	for name, content := range map[string]string{
-		"prd.md":       "# 需求\n",
-		"design.md":    "# 设计\n",
-		"implement.md": "# 计划\n",
-	} {
-		if err := os.WriteFile(filepath.Join(taskDir, name), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+// TestTrackerCommentRejectsEmptyAndUnlinked：空正文与无关联都不能变成
+// 「安全地什么都不发」的成功退出（否则台账会静默缺失）。
+func TestTrackerCommentRejectsEmptyAndUnlinked(t *testing.T) {
+	fx := newBodyFixture(t, "body")
+	_, app, ref, _ := onlineProject(t, fx)
+	app.Stdin = strings.NewReader("   \n\t")
+	if err := app.cmdTask([]string{"tracker", "comment", ref, "--stdin"}); err == nil {
+		t.Error("空正文应报错")
+	} else if _, ok := errors.AsType[*UsageError](err); !ok {
+		// prd 写的是「空正文是 UsageError」：普通 error 退出码从 2 掉到 1，
+		// 只断言 err != nil 的旧用例抓不到这个回归。
+		t.Errorf("空正文应为 *UsageError（退出码 2），实际 %T %v", err, err)
+	}
+	if err := app.cmdTask([]string{"tracker", "comment", ref}); err == nil {
+		t.Error("缺正文来源应报错")
+	}
+	if fx.writeCount() != 0 {
+		t.Errorf("空正文不得发请求，桩收到 %d 条", fx.writeCount())
 	}
 
-	if err := app.cmdTask([]string{"tracker", "adopt", ref}); err != nil {
-		t.Fatalf("adopt 失败: %v", err)
-	}
-	body := fx.current()
-	for _, want := range []string{specrune.DocSectionMarker("prd"), specrune.DocSectionMarker("design"),
-		specrune.DocSectionMarker("implement"), "# 需求", "# 设计", "# 计划"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("远端 body 缺 %q:\n%s", want, body)
-		}
-	}
-	for _, name := range []string{"prd.md", "design.md", "implement.md"} {
-		if fileExists(filepath.Join(taskDir, name)) {
-			t.Errorf("%s 应已删除（避免双写）", name)
-		}
-	}
-	cached, ok := specrune.ReadCachedBody(root, slug)
-	if !ok || !strings.Contains(cached.Body, "# 设计") {
-		t.Errorf("adopt 后缓存没写入: %+v", cached)
+	localRoot, localApp := initProject(t)
+	_, localRef := writeTaskJSON(t, localRoot, "unlinked", "planning")
+	if err := localApp.cmdTask([]string{"tracker", "comment", localRef, "--stdin"}); err == nil {
+		t.Error("任务没有关联 issue/PR 时应报错")
 	}
 }
 
-func TestTrackerAdoptRemoveOnlyDeletesLocal(t *testing.T) {
-	fx := newBodyFixture(t, specrune.DocSectionMarker(specrune.DocPRD)+"\n# 需求\n")
+// TestTrackerCommentWithoutTrackerConfig：config 里没有 external_tracker 段时
+// 必须报 trackerLoadConfig 那条可执行提示，而不是在别处绕出一个含糊错误。
+func TestTrackerCommentWithoutTrackerConfig(t *testing.T) {
+	root, app := initProject(t)
+	_, ref := writeTaskJSON(t, root, "no-config", "planning")
+	app.Stdin = strings.NewReader("正文")
+	err := app.cmdTask([]string{"tracker", "comment", ref, "--stdin"})
+	if err == nil {
+		t.Fatal("未配置 external_tracker 时应报错")
+	}
+	if !strings.Contains(err.Error(), "缺少 external_tracker 段") {
+		t.Errorf("错误应指路 task tracker init，实际: %v", err)
+	}
+}
+
+// TestTrackerCommentExplicitPRNumber：`--pr 12` 的号码必须真的被 parseArgs 当取值
+// 消费（它不是布尔旗标），且压过 meta.pr_ref——PR 号走错会把台账贴到另一个 PR 上。
+func TestTrackerCommentExplicitPRNumber(t *testing.T) {
+	fx := newBodyFixture(t, "body")
 	_, app, ref, taskDir := onlineProject(t, fx)
-	if err := os.WriteFile(filepath.Join(taskDir, "prd.md"), []byte("# 需求\n"), 0o644); err != nil {
+	if err := specrune.SetTaskMeta(taskDir, "pr_ref", "github:o/r#9"); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.cmdTask([]string{"tracker", "adopt", ref, "--remove"}); err != nil {
-		t.Fatalf("adopt --remove 失败: %v", err)
+	app.Stdin = strings.NewReader("## Round 2\n\n复审")
+	if err := app.cmdTask([]string{"tracker", "comment", ref, "--pr", "12", "--stdin"}); err != nil {
+		t.Fatalf("tracker comment --pr 12 失败: %v", err)
 	}
-	if fileExists(filepath.Join(taskDir, "prd.md")) {
-		t.Error("远端已有 prd 分节时，prd.md 应已删除")
+	if got := fx.commentsOn("12"); len(got) != 1 || got[0] != "## Round 2\n\n复审" {
+		t.Errorf("PR #12 评论 = %q", got)
 	}
-	if got := fx.current(); !strings.Contains(got, "# 需求") {
-		t.Errorf("--remove 不该写远端，远端变成 %q", got)
+	if got := fx.commentsOn("9"); len(got) != 0 {
+		t.Errorf("meta.pr_ref 的 PR #9 不应收到评论: %q", got)
 	}
-}
-
-// TestTrackerAdoptRemoveKeepsLocalWhenRemoteEmpty：--remove 不写远端，所以远端没有
-// 该分节时必须保留本地文件——否则正文两边都没了（R1-15）。
-func TestTrackerAdoptRemoveKeepsLocalWhenRemoteEmpty(t *testing.T) {
-	fx := newBodyFixture(t, "只有描述\n")
-	_, app, ref, taskDir := onlineProject(t, fx)
-	if err := os.WriteFile(filepath.Join(taskDir, "design.md"), []byte("# 设计\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	app.Stdout = &strings.Builder{}
-	app.Stderr = &strings.Builder{}
-	if err := app.cmdTask([]string{"tracker", "adopt", ref, "--remove"}); err != nil {
-		t.Fatalf("adopt --remove 失败: %v", err)
-	}
-	if !fileExists(filepath.Join(taskDir, "design.md")) {
-		t.Error("远端没有 design 分节时应保留本地 design.md")
-	}
-	if !strings.Contains(app.Stderr.(*strings.Builder).String(), "design.md") {
-		t.Errorf("保留本地时应有告警，stderr = %q", app.Stderr.(*strings.Builder).String())
+	if got := fx.commentsOn("5"); len(got) != 0 {
+		t.Errorf("issue #5 不应收到评论: %q", got)
 	}
 }
 
-// TestRemoteStateHintOnlyForOpenRemote：归档提醒只看本地记的远端状态，
-// closed 不提醒、没记也不提醒（R1-13）。
-func TestRemoteStateHintOnlyForOpenRemote(t *testing.T) {
-	cases := []struct{ state, want string }{
-		{"open", "open"},
-		{"active", "active"},
-		{"closed", ""},
-		{"", ""},
+// TestTrackerCommentPRFlagUsageErrors：--pr 出现过但取不到正整数一律用法错，
+// 且不向任何落点发请求——静默退回 issue 比报错更难发现（评论已发出去）。
+func TestTrackerCommentPRFlagUsageErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{name: "缺值", args: []string{"--pr", "--stdin"}},
+		{name: "空值", args: []string{"--pr=", "--stdin"}},
+		{name: "非数字", args: []string{"--pr", "abc", "--stdin"}},
+		{name: "零", args: []string{"--pr", "0", "--stdin"}},
+		{name: "负数", args: []string{"--pr", "-3", "--stdin"}},
 	}
 	for _, c := range cases {
-		root := t.TempDir()
-		if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
-			t.Fatal(err)
+		t.Run(c.name, func(t *testing.T) {
+			fx := newBodyFixture(t, "body")
+			_, app, ref, _ := onlineProject(t, fx)
+			app.Stdin = strings.NewReader("正文")
+			args := append([]string{"tracker", "comment", ref}, c.args...)
+			err := app.cmdTask(args)
+			if _, ok := errors.AsType[*UsageError](err); !ok {
+				t.Fatalf("args %v 应为 *UsageError（退出码 2），实际 %T %v", args, err, err)
+			}
+			if n := fx.writeCount(); n != 0 {
+				t.Errorf("用法错不得发请求，桩收到 %d 条", n)
+			}
+		})
+	}
+}
+
+// TestTrackerCommentPRAndIssueAreExclusive：两个落点旗标同时给出是用法错，
+// 不能静默取一个（那会把评论发到另一处）。
+func TestTrackerCommentPRAndIssueAreExclusive(t *testing.T) {
+	fx := newBodyFixture(t, "body")
+	_, app, ref, _ := onlineProject(t, fx)
+	app.Stdin = strings.NewReader("正文")
+	err := app.cmdTask([]string{"tracker", "comment", ref, "--pr", "9", "--issue", "--stdin"})
+	if _, ok := errors.AsType[*UsageError](err); !ok {
+		t.Fatalf("--pr 与 --issue 同时给出应为 *UsageError，实际 %T %v", err, err)
+	}
+	if n := fx.writeCount(); n != 0 {
+		t.Errorf("用法错不得发请求，桩收到 %d 条", n)
+	}
+}
+
+// TestTrackerCommentPRFlagHitsMREndpointOnGitLab：`--pr 7` 必须打到
+// merge_requests/7/notes，而不是同号 issue 的 notes。
+//
+// GitHub 的 issue 与 PR 评论是同一个端点（`/repos/{o}/{r}/issues/{n}/comments`），
+// CLI 级 `--pr` 用例在那里只能看号码，看不出落点翻转；GitLab 把两者拆成两条
+// 路径，才真正钉得住 `commentTarget` 的 PR 标志。
+func TestTrackerCommentPRFlagHitsMREndpointOnGitLab(t *testing.T) {
+	fx := newGitLabCommentsFixture(t)
+	_, app, ref := gitlabOnlineProject(t, fx)
+	app.Stdin = strings.NewReader("## Round 2\n\n复审")
+	if err := app.cmdTask([]string{"tracker", "comment", ref, "--pr", "7", "--stdin"}); err != nil {
+		t.Fatalf("tracker comment --pr 7 失败: %v", err)
+	}
+	if mr, issue := fx.hits(); mr != 1 || issue != 0 {
+		t.Errorf("--pr 7 应命中 MR 端点 1 次、issue 端点 0 次，实际 MR=%d issue=%d", mr, issue)
+	}
+
+	// 反向断言：不带 --pr 时走 meta.tracker 的 issue，证明这个夹具确实能分辨两条路径。
+	fx2 := newGitLabCommentsFixture(t)
+	_, app2, ref2 := gitlabOnlineProject(t, fx2)
+	app2.Stdin = strings.NewReader("发给 issue")
+	if err := app2.cmdTask([]string{"tracker", "comment", ref2, "--stdin"}); err != nil {
+		t.Fatalf("tracker comment 失败: %v", err)
+	}
+	if mr, issue := fx2.hits(); mr != 0 || issue != 1 {
+		t.Errorf("不带 --pr 应命中 issue 端点 1 次、MR 端点 0 次，实际 MR=%d issue=%d", mr, issue)
+	}
+}
+
+// gitlabCommentsFixture 是一个只记评论落点的 GitLab 桩：MR 的 notes 与 issue 的
+// notes 是两条不同路径，因此「评论打到了哪个端点」在这里可观察（GitHub 桩做不到）。
+type gitlabCommentsFixture struct {
+	srv       *httptest.Server
+	mu        sync.Mutex
+	mrHits    int
+	issueHits int
+}
+
+func newGitLabCommentsFixture(t *testing.T) *gitlabCommentsFixture {
+	t.Helper()
+	fx := &gitlabCommentsFixture{}
+	post := func(counter *int) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			var in map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			text, _ := in["body"].(string)
+			fx.mu.Lock()
+			*counter = *counter + 1
+			fx.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": 1, "body": text, "created_at": "2026-12-01T10:00:00Z",
+				"author": map[string]any{"username": "alice"},
+			})
 		}
-		res, err := specrune.CreateTask(root, specrune.CreateParams{Title: "任务", Description: "描述", Slug: "hint"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if c.state != "" {
-			if err := specrune.SetTaskMeta(res.TaskDir, "tracker_remote_state", c.state); err != nil {
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v4/projects/g%2Fp/merge_requests/7/notes", post(&fx.mrHits))
+	mux.HandleFunc("POST /api/v4/projects/g%2Fp/issues/7/notes", post(&fx.issueHits))
+	// 不带 --pr 时落点是 meta.tracker 的 issue #5（同号 7 的 issue 端点另记一处）。
+	mux.HandleFunc("POST /api/v4/projects/g%2Fp/issues/5/notes", post(&fx.issueHits))
+	fx.srv = httptest.NewServer(mux)
+	t.Cleanup(fx.srv.Close)
+	return fx
+}
+
+func (fx *gitlabCommentsFixture) hits() (mr, issue int) {
+	fx.mu.Lock()
+	defer fx.mu.Unlock()
+	return fx.mrHits, fx.issueHits
+}
+
+// gitlabOnlineProject 与 onlineProject 同形，只是把平台换成 GitLab（group 路径做
+// owner、单段做 project），任务关联 gitlab:g/p#5 的 issue。
+func gitlabOnlineProject(t *testing.T, fx *gitlabCommentsFixture) (root string, app *App, ref string) {
+	t.Helper()
+	t.Setenv("TRACKER_TEST_TOKEN", "s3cr3t-value-xyz")
+	root = t.TempDir()
+	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := tracker.Config{
+		Mode: tracker.ModeOnline, Type: "gitlab", Owner: "g", Project: "p",
+		TokenEnv: "TRACKER_TEST_TOKEN", BaseURL: fx.srv.URL,
+	}
+	if err := specrune.SetExternalTracker(root, cfg); err != nil {
+		t.Fatal(err)
+	}
+	res, err := specrune.CreateTask(root, specrune.CreateParams{Title: "在线任务", Description: "描述", Slug: "gitlab-task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := specrune.SetTaskMeta(res.TaskDir, "tracker", "gitlab:g/p#5"); err != nil {
+		t.Fatal(err)
+	}
+	app = &App{Version: "0.1.0", Stdout: &strings.Builder{}, Stderr: &strings.Builder{},
+		Stdin: strings.NewReader(""), Cwd: root}
+	return root, app, time.Now().Format("01-02") + "-gitlab-task"
+}
+
+// TestTrackerCommentListRejectsFileArg：--list 与「发评论」互斥，
+// 文件参数不能被静默忽略（用户会以为发出去了）。
+func TestTrackerCommentListRejectsFileArg(t *testing.T) {
+	fx := newBodyFixture(t, "body")
+	_, app, ref, _ := onlineProject(t, fx)
+	err := app.cmdTask([]string{"tracker", "comment", ref, "somefile.md", "--list"})
+	if _, ok := errors.AsType[*UsageError](err); !ok {
+		t.Fatalf("--list 带文件参数应为 *UsageError，实际 %T %v", err, err)
+	}
+}
+
+// TestTrackerCommentRejectsForeignPRRef：meta.pr_ref 的平台/仓库与 config 不一致时
+// 必须报错（与 link-pr 同一纪律），否则号码会把评论发到另一个仓库里同号的 PR。
+func TestTrackerCommentRejectsForeignPRRef(t *testing.T) {
+	for _, prRef := range []string{"github:other/repo#9", "gitlab:o/r#9"} {
+		t.Run(prRef, func(t *testing.T) {
+			fx := newBodyFixture(t, "body")
+			_, app, ref, taskDir := onlineProject(t, fx)
+			if err := specrune.SetTaskMeta(taskDir, "pr_ref", prRef); err != nil {
 				t.Fatal(err)
 			}
+			app.Stdin = strings.NewReader("正文")
+			err := app.cmdTask([]string{"tracker", "comment", ref, "--stdin"})
+			if err == nil {
+				t.Fatal("异仓/异平台的 meta.pr_ref 应报错")
+			}
+			if !strings.Contains(err.Error(), "link-pr") {
+				t.Errorf("错误应给出可执行提示（重跑 link-pr），实际: %v", err)
+			}
+			if n := fx.writeCount(); n != 0 {
+				t.Errorf("报错不得发请求，桩收到 %d 条", n)
+			}
+		})
+	}
+}
+
+// TestPrintCommentsKeepsLatestWindowAndDashesZeroTime：超限时保留最新几轮
+// （台账最该看最近），零值时间打 `-` 而不是 0001-01-01。
+func TestPrintCommentsKeepsLatestWindowAndDashesZeroTime(t *testing.T) {
+	comments := make([]tracker.Comment, 0, commentListLimit+5)
+	for i := range commentListLimit + 5 {
+		comments = append(comments, tracker.Comment{ID: fmt.Sprintf("%d", i), Author: "alice", Body: fmt.Sprintf("c%d", i)})
+	}
+	app := &App{Stdout: &strings.Builder{}, Stderr: &strings.Builder{}}
+	if err := app.printComments(tracker.CommentRef{Number: 5}, comments, false); err != nil {
+		t.Fatal(err)
+	}
+	out := app.out()
+	if !strings.Contains(out, "已省略更早的 5 条") {
+		t.Errorf("截断应报出被省略的较早条数，实际:\n%s", out)
+	}
+	if !strings.Contains(out, " c24") {
+		t.Errorf("应保留最新一条（c24），实际:\n%s", out)
+	}
+	if strings.Contains(out, " c4\n") || strings.Contains(out, " c0") {
+		t.Errorf("不应展示被省略的最旧几条，实际:\n%s", out)
+	}
+	if !strings.Contains(out, " - ") {
+		t.Errorf("零值时间应打 `-`，实际:\n%s", out)
+	}
+
+	app.Stdout = &strings.Builder{}
+	app.uiOut = nil // ui.Env 缓存了旧 writer
+	if err := app.printComments(tracker.CommentRef{Number: 5}, comments[:1], true); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.out(); !strings.Contains(got, `"created_at": "-"`) || strings.Contains(got, "0001-01-01") {
+		t.Errorf("--json 也应把零值时间打成 `-`，实际: %s", got)
+	}
+}
+
+func TestFirstLineHandlesCRLF(t *testing.T) {
+	cases := map[string]string{
+		"a\nb":       "a",
+		"a\r\nb":     "a",
+		"a\rb":       "a",
+		"a":          "a",
+		"\r\nsecond": "",
+	}
+	for in, want := range cases {
+		if got := firstLine(in); got != want {
+			t.Errorf("firstLine(%q) = %q, want %q", in, got, want)
 		}
-		task, err := specrune.LoadTask(res.TaskDir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		hint := remoteStateHint(task)
-		if c.want == "" {
-			if hint != "" {
-				t.Errorf("state=%q 不该提醒，得到 %q", c.state, hint)
+	}
+}
+
+// TestTrackerLinkPRWritesMetaAndRejectsForeignRepo：link-pr 只接受与 config
+// 同仓的 URL（否则评论会发到另一个仓的号码上）。
+func TestTrackerLinkPRWritesMetaAndRejectsForeignRepo(t *testing.T) {
+	fx := newBodyFixture(t, "body")
+	_, app, ref, taskDir := onlineProject(t, fx)
+	if err := app.cmdTask([]string{"tracker", "link-pr", ref, "https://github.com/o/r/pull/9"}); err != nil {
+		t.Fatalf("link-pr 失败: %v", err)
+	}
+	task, err := specrune.LoadTask(taskDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := task.Meta()["pr_ref"].(string); got != "github:o/r#9" {
+		t.Errorf("meta.pr_ref = %q", got)
+	}
+	if err := app.cmdTask([]string{"tracker", "link-pr", ref, "https://github.com/other/repo/pull/3"}); err == nil {
+		t.Error("异仓 PR URL 应报错")
+	}
+	if err := app.cmdTask([]string{"tracker", "link-pr", ref, "https://dev.azure.com/o/p/_git/r/pullrequest/3"}); err == nil {
+		t.Error("Azure PR URL 应报错（无评论端点）")
+	}
+}
+
+func TestParsePullURL(t *testing.T) {
+	cases := []struct {
+		url                   string
+		platform, owner, proj string
+		number                int
+		wantErr               bool
+	}{
+		{url: "https://github.com/o/r/pull/9", platform: "github", owner: "o", proj: "r", number: 9},
+		{url: "https://github.com/o/r/pull/9/files", wantErr: true},
+		{url: "https://github.com/o/pull/9", wantErr: true},
+		{url: "https://gitlab.com/g/p/-/merge_requests/7", platform: "gitlab", owner: "g", proj: "p", number: 7},
+		{url: "https://gitlab.com/g/sub/p/-/merge_requests/7/", platform: "gitlab", owner: "g/sub", proj: "p", number: 7},
+		{url: "https://dev.azure.com/o/p/_git/r/pullrequest/3", wantErr: true},
+		{url: "https://example.com/o/r/pull/9", platform: "github", owner: "o", proj: "r", number: 9}, // GHE 域名任意
+		{url: "https://github.com/o/r/pulls", wantErr: true},
+		{url: "https://example.com/fix/pull/request", wantErr: true},
+		{url: "https://github.com/o/r/issues/9", wantErr: true},
+	}
+	for _, c := range cases {
+		platform, owner, proj, number, err := parsePullURL(c.url)
+		if c.wantErr {
+			if err == nil {
+				t.Errorf("parsePullURL(%q) 应报错，得到 %s/%s/%s#%d", c.url, platform, owner, proj, number)
 			}
 			continue
 		}
-		if !strings.Contains(hint, c.want) || !strings.Contains(hint, "task tracker push") {
-			t.Errorf("state=%q 的提醒 = %q", c.state, hint)
+		if err != nil {
+			t.Errorf("parsePullURL(%q) 错误: %v", c.url, err)
+			continue
 		}
-	}
-}
-
-func TestCacheBodyPrefersRemote(t *testing.T) {
-	if got := cacheBody("本地拼的", "远端回来的\n"); got != "远端回来的\n" {
-		t.Errorf("有远端正文时应用远端，得到 %q", got)
-	}
-	if got := cacheBody("本地拼的", ""); got != "本地拼的" {
-		t.Errorf("远端回空时应用本地，得到 %q", got)
-	}
-}
-
-func TestDriftSectionsReportsOnlyChangedDocs(t *testing.T) {
-	before := "<!-- specrune:prd -->\n需求\n<!-- specrune:design -->\n设计\n"
-	after := "<!-- specrune:prd -->\n需求\n<!-- specrune:design -->\n设计改了\n"
-	got := driftSections(before, after)
-	if len(got) != 1 || got[0] != "design" {
-		t.Errorf("漂移分节 = %v，应为 [design]", got)
-	}
-	if got := driftSections(before, before); len(got) != 0 {
-		t.Errorf("未变化时不该报漂移，得到 %v", got)
-	}
-}
-
-func TestTaskShowOnlineShowsCacheAndTracker(t *testing.T) {
-	fx := newBodyFixture(t, "初始描述\n")
-	root, app, ref, taskDir := onlineProject(t, fx)
-	slug := filepath.Base(taskDir)
-	body := specrune.DocSectionMarker(specrune.DocPRD) + "\n需求正文\n"
-	if err := specrune.WriteCachedBody(root, slug, body, "github:o/r#5"); err != nil {
-		t.Fatal(err)
-	}
-
-	app.Stdout = &strings.Builder{}
-	if err := app.cmdTask([]string{"show", ref}); err != nil {
-		t.Fatalf("task show 失败: %v", err)
-	}
-	out := app.out()
-	if !strings.Contains(out, "github:o/r#5") {
-		t.Errorf("task show 没显示追踪引用:\n%s", out)
-	}
-	if !strings.Contains(out, "正文缓存") {
-		t.Errorf("task show 没显示缓存:\n%s", out)
-	}
-	// 在线模式的正文必须能直接读到（否则「task show」看不出需求是什么），
-	// 且标签是分节而不是不存在的 md 文件（R1-03/R1-21）。
-	if !strings.Contains(out, "需求正文") {
-		t.Errorf("task show 没打印正文分节:\n%s", out)
-	}
-	if !strings.Contains(out, "prd 分节") || strings.Contains(out, "prd.md") {
-		t.Errorf("在线模式的产物标签应是分节:\n%s", out)
-	}
-	if !strings.Contains(out, "远端状态: open") {
-		t.Errorf("task show 没显示远端状态:\n%s", out)
-	}
-}
-
-// TestTaskShowOnlineReportsDriftWithoutRewriting：能联网时 task show 判定漂移、
-// 报出哪几节变了，但读命令不写缓存（R1-04/R1-12）。
-func TestTaskShowOnlineReportsDriftWithoutRewriting(t *testing.T) {
-	fx := newBodyFixture(t, "初始描述\n")
-	root, app, ref, taskDir := onlineProject(t, fx)
-	slug := filepath.Base(taskDir)
-	cachedBody := specrune.DocSectionMarker(specrune.DocPRD) + "\n旧需求\n"
-	if err := specrune.WriteCachedBody(root, slug, cachedBody, "github:o/r#5"); err != nil {
-		t.Fatal(err)
-	}
-	fx.setBody(specrune.DocSectionMarker(specrune.DocPRD) + "\n新需求\n")
-	before, ok := specrune.ReadCachedBody(root, slug)
-	if !ok {
-		t.Fatal("缓存应存在")
-	}
-
-	app.Stdout = &strings.Builder{}
-	if err := app.cmdTask([]string{"show", ref}); err != nil {
-		t.Fatalf("task show 失败: %v", err)
-	}
-	out := app.out()
-	if !strings.Contains(out, "漂移") || !strings.Contains(out, "prd") {
-		t.Errorf("应报出 prd 分节漂移:\n%s", out)
-	}
-	cached, ok := specrune.ReadCachedBody(root, slug)
-	if !ok || cached.Body != before.Body {
-		t.Errorf("task show 不该改写缓存，现在是 %q", cached.Body)
-	}
-}
-
-// TestTaskShowOnlineSurvivesOffline：抓不到远端时打缓存并说明，退出码仍是 0
-// （注入与读命令都 fail-open）。
-func TestTaskShowOnlineSurvivesOffline(t *testing.T) {
-	fx := newBodyFixture(t, "初始描述\n")
-	root, app, ref, taskDir := onlineProject(t, fx)
-	slug := filepath.Base(taskDir)
-	body := specrune.DocSectionMarker(specrune.DocPRD) + "\n需求正文\n"
-	if err := specrune.WriteCachedBody(root, slug, body, "github:o/r#5"); err != nil {
-		t.Fatal(err)
-	}
-	fx.srv.Close()
-
-	app.Stdout = &strings.Builder{}
-	if err := app.cmdTask([]string{"show", ref}); err != nil {
-		t.Fatalf("离线时 task show 不该失败: %v", err)
-	}
-	out := app.out()
-	if !strings.Contains(out, "抓不到远端") {
-		t.Errorf("离线应说明为什么没有远端状态:\n%s", out)
-	}
-	if !strings.Contains(out, "需求正文") {
-		t.Errorf("离线仍应打印缓存正文:\n%s", out)
+		if platform != c.platform || owner != c.owner || proj != c.proj || number != c.number {
+			t.Errorf("parsePullURL(%q) = %s/%s/%s#%d", c.url, platform, owner, proj, number)
+		}
 	}
 }

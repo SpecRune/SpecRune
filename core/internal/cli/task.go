@@ -11,6 +11,7 @@ import (
 
 	"specrune/internal/ipc"
 	"specrune/internal/specrune"
+	"specrune/internal/tracker"
 	"specrune/internal/ui"
 )
 
@@ -154,10 +155,14 @@ func (a *App) taskHelp() {
                           读配置 + 探测平台；首次配置时写 external_tracker 段
                           （--type / --owner / --project 必填，token-env 可选）
     link <任务> <issue URL>      把已存在的本地任务关联到已存在的外部 issue
+    link-pr <任务> <PR URL>      记下任务关联的 PR/MR（评论默认落在这里）
     push <任务>                  把本地状态推到外部平台（无关联则创建新 issue）
     pull <任务>                  从外部平台读回状态（只读，不改本地 status）
     adopt <任务> [--remove]      在线模式：把本地 prd/design/implement 迁进
                           issue body 分节，然后删除本地文件
+    comment <任务> [<文件>]      把一段文本追加到关联 PR/issue 的评论上
+                          （--stdin 读标准输入，--list 列出已有评论；
+                          只留言，不提交 review 状态）
   doc <任务> [prd|design|implement] [--show|--set --stdin|--refresh]
                           读写任务正文：本地模式读写任务目录的 md，在线模式
                           读写 issue body 的分节（--refresh 从远端刷新本地缓存）
@@ -1273,12 +1278,14 @@ func presence(u *ui.Env, ok bool) string {
 // remoteStateHint 在归档时判断远端是否还开着，返回一条提醒（空串 = 不用提）。
 //
 // 只读本地记的 tracker_remote_state，不联网：归档是本地收尾动作，抓不到远端也不该变慢。
+// 「还开着」的判据交给 tracker.IsOpenState：三平台词表不一（GitHub open、GitLab opened、
+// Azure 的 New/Active/…），在这里写死两个值会让 GitLab 与 Azure 上永远不提醒。
 func remoteStateHint(t *specrune.TaskInfo) string {
 	if t == nil {
 		return ""
 	}
 	state, _ := t.Meta()["tracker_remote_state"].(string)
-	if state != "open" && state != "active" {
+	if !tracker.IsOpenState(state) {
 		return ""
 	}
 	return "远端 issue 仍是 " + state + "：收尾请跑 specrune task tracker push " + t.DirName

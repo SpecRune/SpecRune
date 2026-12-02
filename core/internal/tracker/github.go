@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -87,12 +89,23 @@ func (g *GitHub) do(ctx context.Context, method, path string, body any, out any)
 	return nil
 }
 
+// maxErrorBodyLen 是错误消息里引用响应正文的字节上限。
+const maxErrorBodyLen = 200
+
+// summarize 截断响应正文用于错误消息（三个平台共用）。
+//
+// 按字节截断但退回到 rune 边界：网关与平台的自定义错误经常是中文，硬切会把
+// 最后一个字符切成半个 UTF-8 序列，排错时反而读不出原文。
 func summarize(raw []byte) string {
 	s := strings.TrimSpace(string(raw))
-	if len(s) > 200 {
-		s = s[:200] + "…"
+	if len(s) <= maxErrorBodyLen {
+		return s
 	}
-	return s
+	cut := maxErrorBodyLen
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
 }
 
 type githubIssue struct {
@@ -145,6 +158,50 @@ func (g *GitHub) Update(ctx context.Context, number int, in UpdateInput) (*Remot
 		return nil, err
 	}
 	return issueFromGitHub(&raw), nil
+}
+
+type githubComment struct {
+	ID        int64  `json:"id"`
+	Body      string `json:"body"`
+	CreatedAt string `json:"created_at"`
+	User      struct {
+		Login string `json:"login"`
+	} `json:"user"`
+}
+
+// AddComment 追加评论。GitHub 的 PR 就是 issue，两者同一端点——
+// 因此 CommentRef.PR 在这里不影响路径。
+func (g *GitHub) AddComment(ctx context.Context, in CommentInput) (*Comment, error) {
+	var raw githubComment
+	path := fmt.Sprintf("/repos/{owner}/{repo}/issues/%d/comments", in.Number)
+	if err := g.do(ctx, http.MethodPost, path, map[string]any{"body": in.Body}, &raw); err != nil {
+		return nil, err
+	}
+	return commentFromGitHub(&raw), nil
+}
+
+// ListComments 列出评论。GitHub 默认每页 30 条，这里要满一页（100）：
+// 评审台账按轮追加，一页装不下时宁可读到 100 条，也不静默截断到 30 条。
+func (g *GitHub) ListComments(ctx context.Context, ref CommentRef) ([]Comment, error) {
+	var raw []githubComment
+	path := fmt.Sprintf("/repos/{owner}/{repo}/issues/%d/comments?per_page=100", ref.Number)
+	if err := g.do(ctx, http.MethodGet, path, nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]Comment, 0, len(raw))
+	for i := range raw {
+		out = append(out, *commentFromGitHub(&raw[i]))
+	}
+	return out, nil
+}
+
+func commentFromGitHub(raw *githubComment) *Comment {
+	return &Comment{
+		ID:        strconv.FormatInt(raw.ID, 10),
+		Author:    raw.User.Login,
+		Body:      raw.Body,
+		CreatedAt: ParseCommentTimestamp(raw.CreatedAt),
+	}
 }
 
 func issueFromGitHub(raw *githubIssue) *RemoteIssue {

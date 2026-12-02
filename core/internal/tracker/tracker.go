@@ -36,6 +36,33 @@ type Platform interface {
 	Create(ctx context.Context, in CreateInput) (*RemoteIssue, error)
 	// Update 更新一个 issue/work item。State 为空时不推送状态。
 	Update(ctx context.Context, number int, in UpdateInput) (*RemoteIssue, error)
+	// AddComment 在 issue（或 PR/MR）上追加一条评论。只追加，不改不删。
+	AddComment(ctx context.Context, in CommentInput) (*Comment, error)
+	// ListComments 按时间正序列出评论。
+	ListComments(ctx context.Context, ref CommentRef) ([]Comment, error)
+}
+
+// CommentRef 定位评论所在的 issue 或 PR/MR。
+//
+// PR 为真时 GitHub 走的仍是 issue 端点（PR 在 GitHub 眼里就是 issue），
+// GitLab 走 merge_requests，Azure DevOps 没有对应端点（按平台能力报错）。
+type CommentRef struct {
+	Number int
+	PR     bool
+}
+
+// CommentInput 是追加评论的输入。
+type CommentInput struct {
+	CommentRef
+	Body string
+}
+
+// Comment 是平台返回的一条评论。
+type Comment struct {
+	ID        string
+	Author    string
+	Body      string
+	CreatedAt time.Time
 }
 
 // RemoteIssue 是平台返回的 issue 事实（字段只取本命令消费的）。
@@ -188,6 +215,40 @@ func (c Config) Normalize() Config {
 		c.Type = "azure-devops"
 	}
 	return c
+}
+
+// ParseCommentTimestamp 解析各平台的创建时间（RFC3339 家族，Azure 带 7 位小数）。
+// 解析失败返回零值时间而不是报错：时间只是展示信息，不该让一次列评论失败。
+func ParseCommentTimestamp(raw string) time.Time {
+	if raw == "" {
+		return time.Time{}
+	}
+	// RFC3339Nano 已覆盖带任意位数小数秒与不带小数的两形态（time.Parse 对小数秒
+	// 宽松），不再另列一条 7 位小数的 layout。
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
+// IsOpenState 判断远端状态是否属于「还没收尾」。
+//
+// 三平台词表互不相同：GitHub 是 open/closed，GitLab 是 opened/closed，Azure 由
+// process 决定（New / Active / Doing / Resolved / Closed / Removed…）。因此这里
+// 判定的是「已收尾」的黑名单，其余一律当成还开着：漏报会让用户以为 issue 已经
+// 收尾（issue 一直悬着），误报的代价只是一句提醒，两个方向的代价不对称。
+func IsOpenState(state string) bool {
+	s := strings.ToLower(strings.TrimSpace(state))
+	if s == "" {
+		return false
+	}
+	switch s {
+	case "closed", "done", "removed", "resolved", "cancelled", "canceled":
+		return false
+	}
+	return true
 }
 
 // DefaultTokenEnv 返回各平台的默认 env var 名。

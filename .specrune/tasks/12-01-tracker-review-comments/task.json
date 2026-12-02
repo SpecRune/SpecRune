@@ -1,0 +1,29 @@
+{
+  "id": "tracker-review-comments",
+  "name": "tracker-review-comments",
+  "title": "评审台账走 issue/PR 评论",
+  "description": "在线模式下评审台账（review.md）无法在云端追踪：issue body 只有 prd/design/implement 三节。新增评论通道——关联了 PR 就发 PR 评论，否则发 issue 评论；只留言，不提交 review 状态（不冒充批准）。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-01",
+  "completedAt": "2026-12-01",
+  "branch": "feature/external-task-tracker",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "7 个文件、一条数据流（CLI → Platform → 三平台 HTTP），三平台的评论实现逐行同构，拆开只会让同一份 httptest 夹具分散在三个任务里；验收标准 6 条是同一机制的六个断言，不是六块独立交付。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "dev_type": "feature"
+  }
+}

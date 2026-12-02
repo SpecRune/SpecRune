@@ -30,15 +30,16 @@
 |---|---|
 | 强制方式 | 靠作者记得在 `boolFlag("json")` 分支里 `return` |
 | 例外机制 | 无。`ui/env.go` 不知道 `--json` 存在 |
-| 覆盖 | `json_style_test.go` 的 `jsonCheckpoints` 表：**48 处 `boolFlag("json")` = 42 处出口检查点 + 6 处非出口读法**，表驱动逐条真跑命令，断言 stdout / stderr 的**实际字节**里没有 `\x1b`，且 stdout **恰好是一个 JSON 值** |
+| 覆盖 | `json_style_test.go` 的 `jsonCheckpoints` 表：**51 处 `boolFlag("json")` = 44 处出口检查点 + 7 处非出口读法**，表驱动逐条真跑命令，断言 stdout / stderr 的**实际字节**里没有 `\x1b`，且 stdout **恰好是一个 JSON 值** |
 | 表与代码的分叉 | `TestJSONCheckpointTableMatchesSource` 用 **AST** 扫生产源码与表**双向**比对：源码多一处、表多一行、`kind` 不同，各自报错。调用点不落在任何具名函数内时**报错而不是跳过**——跳过等于开后门 |
-| **绕过 `boolFlag` 碰 `bools["json"]`** | **报错，且不计进 48**。直读只认裸 `--json`，而 `boolFlag` 另认 `--json=true/yes/1/on`，带值形态会被**静默**忽略、命令退回文本路径——消费方不报错，只解析失败。读与写分开报错（写 `bools["json"] = true` 是伪造标志，因果相反）。**只认字符串字面量下标 `"json"`**：变量下标与非 `"json"` 字面量（如 `task.go` 的 `flags.bools["note"]`）**不得**误报——门禁变成噪音源就会被忽略 |
+| **绕过 `boolFlag` 碰 `bools["json"]`** | **报错，且不计进 51**。直读只认裸 `--json`，而 `boolFlag` 另认 `--json=true/yes/1/on`，带值形态会被**静默**忽略、命令退回文本路径——消费方不报错，只解析失败。读与写分开报错（写 `bools["json"] = true` 是伪造标志，因果相反）。**只认字符串字面量下标 `"json"`**：变量下标与非 `"json"` 字面量（如 `task.go` 的 `flags.bools["note"]`）**不得**误报——门禁变成噪音源就会被忽略 |
 | 唯一兜底 | `App.ui()` / `App.uiErr()` 惰性构建（`core/internal/cli/cli.go` / `:49`） |
 
-6 处非出口读法：`cmdContext` 把 json 传给 `localSessionContext`、`cmdInit` 的
-**取反守卫**（给了 `--json` 就不弹重初始化菜单）、`cmdInit` 把 json 传给
-`runInit`、`trackerInit` 读 json 以压制样式层输出、`taskDoc` 把 json 传给写入路径、
-`resolveTrackerInit` 的**取反守卫**（给了 `--json` 就不弹平台选择菜单）。它们不产出
+7 处非出口读法（`core/internal/cli/`，按 `jsonCheckpoints` 的 `jsonRead` 行）：`context.go:47` 把 json 传给 `localSessionContext`、
+`misc.go:125` 的**取反守卫**（给了 `--json` 就不弹重初始化菜单）、`misc.go:193` 把 json 传给
+`runInit`、`tracker.go:110` 读 json 以压制样式层输出、`taskdoc.go:89` 在状态/读正文分支间
+共用开关、`tracker_mode.go:98`（`--json` 也关掉 owner/project 的弹问）、`tracker_pr.go:477`（`--list` 与
+退出共用一个开关）。它们不产出
 输出，载荷由同命令的 gate 分支或喂给的那个函数产出，但同样在表里点名并真跑命令，
 免得计数被悄悄改小。
 
@@ -134,7 +135,7 @@
 |---|---|
 | **选项可出现在任意位置**（含位置参数之后） | 这是手写解析器存在的理由 |
 | **未知选项永不报错** | 落到取值回退，或静默变布尔 `true` |
-| **布尔 vs 取值的唯一区分 = 调用方声明的 `boolFlags`** | 漏声明 `--x` 就会吃掉下一个 token |
+| **布尔 vs 取值的唯一区分 = 调用方声明的 `boolFlags`** | 漏声明 `--x` 会吃掉下一个 token。**反向登记后果更隐蔽**：带取值的旗标一旦误进 `boolFlags`，`--pr 9` 的 `9` 落进 positional、`flag("pr")` 拿 `""`，命令静默走回退分支——规则「选项可出现在任意位置」保证它**不报错**，只有 `--pr=9` 形态能用 |
 | `looksLikeFlag` = `-` 开头 + 长度 >1 + 剥横杠后**非纯数字** | `--offset -5` 的取值不被吞；全是横杠的 `--` / `---` 判为旗标 |
 | `flags` **只留最后一个值**；`multis` 保留全部 | 重复选项想要「全都要」就得声明成 multi |
 | `arg(i)` 越界返回 `""`，**不报错** | 越界检查必须由调用方自己做（各 `usagef` 分支） |
@@ -268,7 +269,7 @@
 | `TestEverySubcommandHelpShortCircuits` | 从生产子命令清单生成矩阵；无项目、缺必填参数时仍返回同一组帮助、退出码 0，覆盖别名 |
 | `TestHelpTokensRemainArguments` | `task` / `session` / `snapshot` 中 `--` 后的帮助词和选项值保留数据含义，正常调用继续成功 |
 | `TestHelpTokensHaveNoSideEffects` | help 令牌不得写盘：比对目录树**内容指纹**（不是 mtime） |
-| `TestFlagHelpParity` | AST 扫 `boolFlags` 注册 ∪ flag/boolFlag/multi/raw 读取字面量，与同文件域内 Help 字符串里的 `--x` 对账。静默生效（代码有/帮助无）域内报；死声明（帮助有/代码无）判全局存在性。别名归一后比对，动态注册与跨域示例逐条登记 |
+| `TestFlagHelpParity` | AST 扫 `boolFlags` 注册 ∪ flag/boolFlag/multi/raw 读取字面量，与同文件域内 Help 字符串里的 `--x` 对账。静默生效（代码有/帮助无）域内报；死声明（帮助有/代码无）判全局存在性。别名归一后比对，动态注册与跨域示例逐条登记。**对账域 = 非测试 `.go` 文件，文件即命令族边界**：帮助文本必须落在注册该命令的文件里，把用法行留在旧文件会域内报「静默生效」 |
 | `TestJSONCheckpointTableMatchesSource` | 见 req:core/cli-command-surface#json-bypass-discipline |
 | `TestJSONFlagDeclarationsHaveReaders` | 声明点护栏；路由器进具名豁免（现仅 `cmdMem`） |
 | `TestMain` / `TestSuiteStartsWithoutRepoEnv` | `os.Unsetenv("SPECRUNE_REPO")` 赶在所有测试之前 |
@@ -349,9 +350,10 @@ if flags.boolFlag("json") {
 | 同族形态 | 一组同族校验**逐条列全**（见 `TestSetMetaUsageBeatsEnvironmentError`） |
 | `parseArgs` 判定顺序 | 8 条规则逐条一个用例，尤其是 `--` 终止符与 `---foo` == `--foo` |
 | `boolFlags` 漏声明的后果 | 未声明的 `--x` 会吃掉下一个 token（**已知行为**，测试要锁住它） |
-| `raw` vs `flag` | `--note=""` 与未传 `--note` 的行为差异 |
+| `raw` vs `flag` | `--note=""` 与未传 `--note` 的行为差异；带取值的旗标必须走 `raw` 双查，否则「漏写取值」会静默回退到另一条分支 |
 | 退出码与形态无关 | 凡有 `--json` 的命令，两侧退出码必须相同 |
-| `--json` 输出零 ANSI | 39 处 token 逐条真跑命令，断言实际字节里没有 `\x1b` 且 stdout 恰好一个 JSON 值。**前提是强推 styled 档**，否则断言恒真（见 [testing-guidelines.md](../guides/testing-guidelines.md)） |
+| 路径落点 | 断言「请求打到哪个端点」必须用 issue/PR **路径不同**的平台（GitLab 的 `issues/{n}/notes` vs `merge_requests/{n}/notes`）。GitHub 的 issue 与 PR 共用 `comments` 端点，号码对就绿——落点被翻转也断言不出来 |
+| `--json` 输出零 ANSI | 51 处 token 逐条真跑命令，断言实际字节里没有 `\x1b` 且 stdout 恰好一个 JSON 值。**前提是强推 styled 档**，否则断言恒真（见 [testing-guidelines.md](../guides/testing-guidelines.md)） |
 
 ---
 

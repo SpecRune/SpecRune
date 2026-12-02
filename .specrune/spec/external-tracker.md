@@ -17,11 +17,13 @@
 - **缺省 `local`**，且 `external_tracker` 段存在但没写 `mode` 时也按 `local` 读：老仓库里配了镜像的
   项目不会被静默换成语义（req:external-tracker#tracker-modes）。
 - 在线模式下 `task create` 不再生成三份 md，只留身份文件；正文缓存写
-  `.specrune/.runtime/tasks/<任务>/body.md`——`.runtime/` 整体可删、gitignored、自动重建。
+  `.specrune/.runtime/tasks/<任务>/body.md`——`.runtime/` 整体可删、gitignored、自动重建；
+  归档时顺手清掉该任务的缓存（任务离开活跃树后没东西读它，留着只会和复用同一 slug 的
+  新任务相撞），清不掉只告警、不影响归档。
 - 缓存带 front matter（`source` / `fetched` / `hash`）。注入、拆分闸门等**只读缓存，绝不联网**：
   注入每个 prompt 跑一次且 fail-open，联网会把延迟与失败带进主流程。
-- 缓存缺失时：注入退化并**在注入块首行说明**「正文缓存缺失 + 恢复命令」（stderr 的告警子代理看不见），
-  拆分判据按 0 计（宁可漏拆也不阻塞）。
+- 缓存缺失时：注入**不退化成注入本地 md**，而是空手并在**注入块开头**说明「正文缓存缺失 + 恢复命令」
+  （stderr 的告警子代理看不见），拆分判据按 0 计（宁可漏拆也不阻塞）。
 - 模式参与注入与闸门判定：本地模式不读缓存（残留缓存不得污染），在线模式优先缓存（残留 md 不得压过权威）。
 - 注入的 SESSION CONTEXT 也跟着模式走：在线任务的「有 PRD」判据是缓存里的 prd 分节，
   提示行指向 `specrune task doc <任务> prd`（缓存缺失则指向 `--refresh`）——否则 hook 会对
@@ -39,7 +41,9 @@
 |---|---|---|
 | `task tracker init [<任务>] [--type --owner --project --token-env --base-url]` | `trackerInit` | 带配置旗标 = 首次配置，写 `external_tracker` 段，段已存在则**拒绝覆盖**（不做迁移）；不带旗标 = 读配置 + 探测平台，给了任务就写仓级引用。缺旗标的 usage 判定在 `requireRepo` 之前 |
 | `task tracker link <任务> <issue URL>` | `trackerLink` | 从 URL 解析平台 / owner / project / 号码；与 config 不一致时**硬错**而不是警告——错位时 `meta.tracker` 记 URL 侧、push/pull 走 config 侧，push 会去更新**错仓库**的 issue |
-| `task tracker push <任务>` | `trackerPush` | 无 issue 号码 → 创建 issue 并把号码写回 `meta.tracker`；有号码 → 更新。状态映射：`completed` → closed，`canceled` → closed + not_planned，其余 → open。Azure DevOps 只推 title/body，不推状态（`System.State` 依赖 process） |
+| `task tracker link-pr <任务> <PR/MR URL>` | `trackerLinkPR` | 记 `meta.pr_ref = 平台:owner/project#号码`，供 `comment` 选落点；URL 的平台或仓库与 config 不一致时硬错（评论会发到别处的号码上）。Azure 的 PR URL 与平台评论端点直接拒绝 |
+| `task tracker comment <任务> [<文件>] [--pr <号码>\|--issue] [--stdin] [--list]` | `trackerComment` | 落点优先级：显式 `--pr` > 显式 `--issue` > `meta.pr_ref` > `meta.tracker`；都没关联则报错（不建野 issue）。正文来自文件或 `--stdin`，**空正文是用法错**；`--pr` 与 `--issue` 互斥。只追加留言，**不提交 review 状态**（REQUEST_CHANGES / APPROVE）——用个人 token 冒充批准会把「agent 评审」记成「用户批准」，且只有 GitHub 有原生 review 状态（GitLab 要 Premium、Azure 只有投票）。`--list` 列已有评论，按时间正序全部打印；超过 20 条时打印**最新**窗口的 20 条，并在开头另报被省略的较早条数（`--json` 拿全量） |
+| `task tracker push <任务>` | `trackerPush` | 无 issue 号码 → 创建 issue 并把号码写回 `meta.tracker`；有号码 → 更新。状态映射：`completed` → closed，`canceled` → closed + not_planned，其余 → open。Azure DevOps 只推 title/body，不推状态（`System.State` 依赖 process）。**在线模式不推 body**：issue body 就是正文权威，用「描述 + PRD 路径」那份覆盖它等于一次收尾推送抹掉 prd/design/implement 三节；push 只推标题与状态，顺手把响应里的正文写进缓存。本地模式反之——issue 是 md 的镜像，body 跟着 md 走 |
 | `task tracker pull <任务>` | `trackerPull` | 只读远端状态写 `meta.tracker_remote_state`，**不改本地 `status`**——本地状态只有 `task set-status` 写 |
 | `task tracker adopt <任务> [--remove]` | `trackerAdopt` | 把本地三份 md 迁进远端分节后删本地；`--remove` 只删本地不写远端，因此逐节确认远端确有该分节才删，否则本地保留并告警。仅在线模式可用 |
 | `task doc <任务> [<prd\|design\|implement>] [--show\|--set --stdin\|--refresh]` | `taskDoc`（`internal/cli/taskdoc.go`） | 在线模式读 / 写 / 刷新分节；本地模式读 / 写 md。`--set` 空输入是 UsageError；`--refresh` 不接受文档名，`--show` 与 `--set` 互斥（都报 usage 错，不静默取一个） |
@@ -58,6 +62,10 @@
   `.specrune/config.yaml` 是入库文件，写进 token 值等于把凭证提交进 git。
 - **issue body 里的 PRD 链接用仓库相对路径**（`filepath.Rel` 后转斜杠），不是本机绝对路径：
   body 发到远端，绝对路径会泄露用户名与本地目录布局。
+- **在线模式的 CLI 级测试必须显式写 `mode: online`**（夹具里 `Config.Mode = ModeOnline`，或 `SetTrackerMode`）。
+  只写 `external_tracker` 段而漏 `mode:` 时，命令静默走本地分支——push 不联网、comment 报「没有 external_tracker 段」
+  以外的错，测试看上去全绿却一条在线路径也没跑。同理，断言「请求打到 issue 还是 PR」要用 issue/PR **路径不同**的平台
+  （GitLab），GitHub 的 issue 与 PR 共用 `comments` 端点，号码对就绿。
 - **在线模式下 `pr_url` 记 issue URL**：看板拿它做可点链接，`meta.tracker` 是结构化身份
   （`平台:owner/project#号码`）。两者同源，`pr_url` 不再是「PR 专用」。
 
@@ -76,6 +84,10 @@
 
 - **分节而不是评论**：三平台评论 API 语义不一（Azure work item 评论历史是 HTML），
   分节只需一次 `Update`，单一路径可测；偏离 design.md 原案的理由记在该任务 design.md。
+  唯一例外是 `review`（评审台账）：它是 PR/issue 产生之后的评审结果，不是任务正文——走
+  `task tracker comment` 追加评论。评论天生 append-only，与「一轮一条」的台账结构同构，
+  也不会把台账塞进 `prd`/`design`/`implement` 的注入白名单。台账本体仍是本地 `review.md`
+  （review 一轮只允许写它），云端评论是主会话另起的显式动作，评审轮本身不联网。
 - 首个 marker 之前的文本只在**没有** prd 分节时算 prd（兼容 11-30 的纯描述 body 与手写 body）；
   已有 prd 分节时它只是 issue 自己的描述，`--set prd` 只改分节、不吞掉这段描述。
 - 渲染顺序固定为「无主文本 → prd → design → implement」；未知 marker 的文本留在原位不动，
@@ -86,7 +98,13 @@
   缓存 `source` 与 `meta.tracker` 不符（任务 re-link 过）时视为无缓存：旧 issue 的正文不得冒充新 issue。
 - `--set` 以**远端当前 body** 为基底（不是缓存）：远端可能已被别人改过，拿缓存当基底会整份覆盖掉。
 - 在线任务残留的 `prd.md` 等文件不参与注入，`task show` 单独列一行「本地残留」，`adopt` 负责迁走。
+  判据是「该任务已关联具体 issue 号码」：仓库切到 online 但还没关联 issue 的老任务，本地 md
+  仍是它的正文，照旧注入、照旧计数。
+- Azure DevOps 的 `System.Description` 是 HTML 字段：marker 写成 HTML 注释因此不会显示、
+  往返不丢内容，但 Markdown 在 Azure 侧只能渲染成一段流水。第一版接受这个渲染差异。
 - `task create` 建 issue 失败**不回滚任务**：只追加 warning，并同时给出 `task tracker push`（新建）
   与 `task tracker link`（认领已建好的 issue）两条补建路径——否则重试会留下孤儿 issue。
-- `task archive` 在在线模式下若本地记的 `tracker_remote_state` 仍是 `open` / `active`，追加一条
-  「收尾请跑 `task tracker push`」warning；归档**不联网**，也不自动推状态。
+  补建走的是同一形态的正文（prd 分节 + 需求骨架），因此建号后即可注入，不必再手工 `--set prd`。
+- `task archive` 在在线模式下若本地记的 `tracker_remote_state` 是平台侧的「还没收尾」状态
+  （GitHub/GitLab 的 `open`/`opened`、Azure 的 `New`/`Active`/…，判据是「不在已收尾黑名单里」），
+  追加一条「收尾请跑 `task tracker push`」warning；归档**不联网**，也不自动推状态。

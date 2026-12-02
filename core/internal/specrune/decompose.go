@@ -102,7 +102,16 @@ func TaskComplexityFor(t *TaskInfo) Complexity {
 	// （与解析失败同纪律：闸门不因为读不到就误拦）。模式参与判定：本地模式
 	// 不读缓存（残留缓存不得污染计数），在线模式优先缓存（残留 md 不得压过权威）。
 	if root := FindRepoRoot(t.Directory); root != "" && IsOnlineTracker(root) {
-		if cached, ok := ReadCachedBody(root, t.DirName); ok {
+		if taskHasTrackerIssue(t) {
+			// 已关联 issue 的任务：残留 md 不得参与计数，缓存缺失就是 0。
+			c = Complexity{}
+			if cached, ok := TaskCachedBody(root, t); ok {
+				if section, ok := DocSection(cached.Body, DocPRD); ok {
+					c = complexityOfText(section)
+				}
+			}
+		} else if cached, ok := ReadCachedBody(root, t.DirName); ok {
+			// 切到在线模式但还没关联 issue 的老任务：仍以本地 md 为正文。
 			if section, ok := DocSection(cached.Body, DocPRD); ok {
 				c = complexityOfText(section)
 			}

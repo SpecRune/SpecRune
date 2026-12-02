@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -134,6 +135,56 @@ func (g *GitLab) Update(ctx context.Context, number int, in UpdateInput) (*Remot
 		return nil, err
 	}
 	return issueFromGitLab(&raw), nil
+}
+
+type gitlabNote struct {
+	ID        int64  `json:"id"`
+	Body      string `json:"body"`
+	CreatedAt string `json:"created_at"`
+	Author    struct {
+		Username string `json:"username"`
+	} `json:"author"`
+}
+
+// notesPath 返回 issue 或 merge request 的 notes 路径。
+// GitLab 把两者拆成两套端点（不像 GitHub 的 issue/PR 同路径）。
+func (g *GitLab) notesPath(ref CommentRef) string {
+	if ref.PR {
+		return fmt.Sprintf("/api/v4/projects/%s/merge_requests/%d/notes", g.projectPath(), ref.Number)
+	}
+	return fmt.Sprintf("/api/v4/projects/%s/issues/%d/notes", g.projectPath(), ref.Number)
+}
+
+func (g *GitLab) AddComment(ctx context.Context, in CommentInput) (*Comment, error) {
+	var raw gitlabNote
+	if err := g.do(ctx, http.MethodPost, g.notesPath(in.CommentRef), map[string]any{"body": in.Body}, &raw); err != nil {
+		return nil, err
+	}
+	return commentFromGitLab(&raw), nil
+}
+
+// ListComments 按时间正序取一页。笔记端点里混着 system 事件（标签、指派人变更），
+// 这里原样返回，由调用方决定展示多少——过滤掉就没法解释「为什么少了几条」。
+func (g *GitLab) ListComments(ctx context.Context, ref CommentRef) ([]Comment, error) {
+	var raw []gitlabNote
+	path := g.notesPath(ref) + "?sort=asc&order_by=created_at&per_page=100"
+	if err := g.do(ctx, http.MethodGet, path, nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]Comment, 0, len(raw))
+	for i := range raw {
+		out = append(out, *commentFromGitLab(&raw[i]))
+	}
+	return out, nil
+}
+
+func commentFromGitLab(raw *gitlabNote) *Comment {
+	return &Comment{
+		ID:        strconv.FormatInt(raw.ID, 10),
+		Author:    raw.Author.Username,
+		Body:      raw.Body,
+		CreatedAt: ParseCommentTimestamp(raw.CreatedAt),
+	}
 }
 
 func issueFromGitLab(raw *gitlabIssue) *RemoteIssue {

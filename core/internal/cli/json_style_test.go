@@ -81,8 +81,8 @@ type jsonCheckpointCase struct {
 // read 行同样断言：那处读法所在命令的 --json 输出本就该是一个 JSON 值
 // （载荷由同一命令里的 gate 分支或它喂给的那个函数产出）。
 
-// jsonCheckpoints 覆盖生产代码里全部 48 处 `boolFlag("json")`：42 处 gate
-// 加 6 处 read（非出口读法）。总数由
+// jsonCheckpoints 覆盖生产代码里全部 51 处 `boolFlag("json")`：44 处 gate
+// 加 7 处 read（非出口读法）。总数由
 // TestJSONCheckpointTableMatchesSource 与源码双向比对锁死。
 var jsonCheckpoints = []jsonCheckpointCase{
 	// task.go：16 处，全部 gate
@@ -324,23 +324,45 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			app, _, _ := trackerJSONFixture(t, "json-tracker-init")
 			return jsonCLI(app, "task", "tracker", "init", "--json")
 		}},
-	{anchor: "tracker.go:trackerLink#1", kind: jsonGate, note: "链接 issue URL",
+	{anchor: "tracker_pr.go:trackerLink#1", kind: jsonGate, note: "链接 issue URL",
 		run: func(t *testing.T) jsonRun {
 			app, ref, _ := trackerJSONFixture(t, "json-tracker-link")
 			return jsonCLI(app, "task", "tracker", "link", ref, "https://github.com/o/r/issues/5", "--json")
 		}},
-	{anchor: "tracker.go:trackerPush#1", kind: jsonGate, note: "创建 issue（无关联）",
+	{anchor: "tracker_pr.go:trackerPush#1", kind: jsonGate, note: "创建 issue（无关联）",
 		run: func(t *testing.T) jsonRun {
 			app, ref, _ := trackerJSONFixture(t, "json-tracker-push")
 			return jsonCLI(app, "task", "tracker", "push", ref, "--json")
 		}},
-	{anchor: "tracker.go:trackerPull#1", kind: jsonGate, note: "读远端状态",
+	{anchor: "tracker_pr.go:trackerPull#1", kind: jsonGate, note: "读远端状态",
 		run: func(t *testing.T) jsonRun {
 			app, ref, taskDir := trackerJSONFixture2(t, "json-tracker-pull")
 			if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
 				t.Fatalf("SetTaskMeta: %v", err)
 			}
 			return jsonCLI(app, "task", "tracker", "pull", ref, "--json")
+		}},
+	{anchor: "tracker_pr.go:trackerLinkPR#1", kind: jsonGate, note: "记下 PR 身份（评论落点）",
+		run: func(t *testing.T) jsonRun {
+			app, ref, _ := trackerJSONFixture(t, "json-tracker-link-pr")
+			return jsonCLI(app, "task", "tracker", "link-pr", ref, "https://github.com/o/r/pull/9", "--json")
+		}},
+	{anchor: "tracker_pr.go:trackerComment#1", kind: jsonRead, note: "读法不是出口：--list 与退出共用一个 json 开关",
+		run: func(t *testing.T) jsonRun {
+			app, ref, taskDir := trackerJSONFixture2(t, "json-tracker-comment-list")
+			if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+				t.Fatalf("SetTaskMeta: %v", err)
+			}
+			return jsonCLI(app, "task", "tracker", "comment", ref, "--issue", "--list", "--json")
+		}},
+	{anchor: "tracker_pr.go:trackerComment#2", kind: jsonGate, note: "追加一条评论",
+		run: func(t *testing.T) jsonRun {
+			app, ref, taskDir := trackerJSONFixture2(t, "json-tracker-comment")
+			if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
+				t.Fatalf("SetTaskMeta: %v", err)
+			}
+			app.Stdin = strings.NewReader("台账正文")
+			return jsonCLI(app, "task", "tracker", "comment", ref, "--stdin", "--json")
 		}},
 
 	// 12-01 tracker 模式：正文读写、迁移、init 选择（req:external-tracker#tracker-body-sections）。
@@ -658,7 +680,7 @@ func scanJSONCheckpoints(t *testing.T) map[string]jsonSite {
 // 检查点登记只会把问题藏进表里。
 func scanJSONFile(t *testing.T, fset *token.FileSet, file *ast.File, name string) []jsonSite {
 	// 绕过 boolFlag 直读 bools 的形态不是「另一种检查点」，是错误：记进表里
-	// 等于在 spec §3 的 38 处之外承认它合法，而它漏掉 `--json=true`。
+	// 等于在 spec §3 的 50 处之外承认它合法，而它漏掉 `--json=true`。
 	checkRawJSONBoolReads(t, fset, file, name)
 
 	// 先收集函数与 if，后面靠「谁最小且包含它」判断归属。
@@ -762,7 +784,7 @@ func isBoolFlagJSON(call *ast.CallExpr) bool {
 // 只认前者。直读会让 `--json=true` 被**静默**忽略、命令退回文本输出路径，
 // 而 `--json` 的消费方是 agent 与 CI——它们不报错，只解析失败。所以这种
 // 写法必须当场报错，而不是当成「另一种检查点」收进表里：进了表就等于在
-// spec §3 记的 38 处之外承认一种合法形态，而它不是。
+// spec §3 记的 50 处之外承认一种合法形态，而它不是。
 //
 // 读法与写进去（`bools["json"] = true`）都报，但**两条文案必须分开**：赋值左侧
 // 在 AST 里同样是 IndexExpr，两者的后果是**相反**的——读法是带值形态被静默忽略、

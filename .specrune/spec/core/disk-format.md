@@ -201,8 +201,9 @@ title: 会话记录存储改造
 
 **`meta` 的外部追踪键**（req:external-tracker#tracker-command-surface）：`tracker` 存
 `<platform>:<owner>/<project>#<number>`，尚未关联具体 issue 时只到
-`<platform>:<owner>/<project>`（仓级引用）；`tracker_remote_state` 存最近一次
-push/pull 读到的远端状态。两者都是**缓存，不是权威**——本地 `status` 只由
+`<platform>:<owner>/<project>`（仓级引用）；`pr_ref` 同形（`<platform>:<owner>/<project>#<number>`），
+指向 PR/MR，唯一消费者是 `task tracker comment` 的落点选择；`tracker_remote_state` 存最近一次
+push/pull 读到的远端状态。三者都是**缓存，不是权威**——本地 `status` 只由
 `task set-status` 写，远端状态回写不得改它。
 
 **父子链接：一个子任务同一时刻只有一个父。** `task add-subtask <父> <子>` 在子任务已属于

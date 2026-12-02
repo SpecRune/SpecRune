@@ -96,13 +96,30 @@ func TaskCachedBody(repoRoot string, t *TaskInfo) (*CachedBody, bool) {
 	return cached, true
 }
 
+// taskHasTrackerIssue 判断任务的正文字段只存在于远端 issue（已关联具体号码）。
+//
+// 这是「残留 md 不得当权威」的判据：在线模式只对这类任务封杀本地 md。仓库切到
+// 在线模式时老的本地任务还没关联任何 issue，它们的 md 仍然是正文——不能一起封杀。
+func taskHasTrackerIssue(t *TaskInfo) bool {
+	if t == nil {
+		return false
+	}
+	ref, _ := t.Meta()["tracker"].(string)
+	return strings.Contains(ref, "#")
+}
+
 // taskHasPRD 判断任务是否有可读的需求正文。
 //
 // 本地模式看 prd.md；在线模式看正文缓存里的 prd 分节（并校验缓存来源就是当前
 // 关联的 issue）。在线任务的 prd.md 本来就不存在，拿 fileExists 当判据会让注入的
 // SESSION CONTEXT 告诉 agent「这个任务没有 PRD」——它只是不在本地。
 func taskHasPRD(repoRoot string, t *TaskInfo) bool {
-	if repoRoot != "" && IsOnlineTracker(repoRoot) {
+	if t == nil {
+		return false
+	}
+	// 在线模式只封杀「已关联具体 issue」的任务：仓库切到 online 但还没关联 issue
+	// 的老任务，本地 md 仍是它的正文，照旧算有 PRD（与注入、拆分同一判据）。
+	if repoRoot != "" && IsOnlineTracker(repoRoot) && taskHasTrackerIssue(t) {
 		cached, ok := TaskCachedBody(repoRoot, t)
 		if !ok {
 			return false
