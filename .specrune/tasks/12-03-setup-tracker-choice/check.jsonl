@@ -1,0 +1,2 @@
+{"file":".specrune/spec/external-tracker.md","reason":"审核 init 旗标与独立入口语义是否一致"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"确认新增用例的断言形态（真实链路上验证，而不是 mock 自证）"}

@@ -1,0 +1,31 @@
+{
+  "id": "setup-tracker-choice",
+  "name": "setup-tracker-choice",
+  "title": "setup 阶段完成 tracker 选择：skill 询问、安装器透传、init 菜单放行",
+  "description": "让新建仓库在 agent 流程里也能在 setup 阶段选定任务归属（local/online），修好三处断点：setup skill 无 tracker 阶段、安装器自动 init 不透传追踪旗标、init 重初始化菜单挡住追踪旗标",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-03",
+  "completedAt": null,
+  "branch": "feature/external-task-tracker",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-03-init-tracker-flags",
+    "12-03-installer-tracker-passthrough",
+    "12-03-setup-skill-tracker-stage"
+  ],
+  "parent": null,
+  "decompose_reason": "拆成三个子任务：init 旗标放行与 --no-probe 是另两处的前提；安装器透传与技能正文各自独立可验收",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

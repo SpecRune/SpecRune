@@ -1,0 +1,29 @@
+{
+  "id": "setup-skill-tracker-stage",
+  "name": "setup-skill-tracker-stage",
+  "title": "setup 技能增加追踪阶段",
+  "description": "specrune-setup 正文在 state check 与 spec workflow 之间加入追踪选择阶段：缺段问一次、有段只读、非交互不猜，落盘只走 specrune task tracker init --no-probe",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-03",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "12-03-setup-tracker-choice",
+  "depends_on": [
+    "12-03-init-tracker-flags"
+  ],
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

@@ -105,7 +105,7 @@ matcher 与模板一致时只更新命令，不重复追加；升级（路径变
 ## 命令
 
 ```bash
-specrune-codex install   [-g | --scope project|global] [--dir <项目根>] [--developer <名字>] [--dry-run] [--force]
+specrune-codex install   [-g | --scope project|global] [--dir <项目根>] [--developer <名字>] [--tracker local|online] [--tracker-type <类型>] [--tracker-owner <所有者>] [--tracker-project <名>] [--tracker-token-env <V>] [--tracker-base-url <URL>] [--dry-run] [--force]
 specrune-codex uninstall [-g | --scope project|global] [--dir <项目根>] [--dry-run] [--force]
 specrune-codex status    [-g | --scope project|global] [--dir <项目根>] [--json]
 ```
@@ -114,6 +114,7 @@ specrune-codex status    [-g | --scope project|global] [--dir <项目根>] [--js
 - `--dir` 指定项目根；缺省按最近的 `.specrune/` 祖先 → git worktree 根 → 当前目录识别。
 - `--dry-run` 只打印计划，不写盘、不自动 init。
 - `--force` 覆盖（install）或删除（uninstall）已被用户改过的 agents。
+- `--tracker*` 只在 project 安装自动初始化 `.specrune/` 时生效，原样透传给 `specrune init`；online 需同时给 `--tracker-type` / `-owner` / `-project`。
 - 退出码：`0` 成功，`1` 运行失败，`2` 用法错误。
 
 ## 从旧版 `init --codex` 迁移

@@ -129,6 +129,7 @@ function harness(adapterOverrides = {}, coreOverrides = {}) {
     adapterState,
     installer,
     calls,
+    initCalls,
     clear: () => {
       stdout.length = 0;
       stderr.length = 0;
@@ -912,6 +913,298 @@ test("自动 init 失败：退出 1，不写宿主文件，提示 --developer", 
   assert.match(h.stderr(), /自动初始化项目失败/);
   assert.match(h.stderr(), /--developer/);
   assert.equal(skillInstallCalls(h.calls).length, 0);
+});
+
+test("tracker：追踪旗标原样透传给自动 init", async (t) => {
+  const root = tempDir(t);
+  const h = harness(
+    { defaultScope: "project" },
+    {
+      locateBinary: () => "/fake/specrune",
+      spawnInit: () => {
+        mkdirSync(join(root, ".specrune"), { recursive: true });
+        writeFileSync(join(root, ".specrune", "workflow.md"), "# workflow\n");
+        return { status: 0 };
+      },
+    },
+  );
+
+  const code = await h.installer.main([
+    "install",
+    "--dir",
+    root,
+    "--developer",
+    "Ada",
+    "--tracker",
+    "online",
+    "--tracker-type",
+    "github",
+    "--tracker-owner",
+    "o",
+    "--tracker-project",
+    "r",
+    "--tracker-token-env",
+    "MY_TOKEN",
+    "--tracker-base-url",
+    "https://ghe.example.com/api/v3",
+  ]);
+  assert.equal(code, 0, h.stderr());
+  assert.deepEqual(h.initCalls, [
+    {
+      binary: "/fake/specrune",
+      args: [
+        "init",
+        "--dir",
+        root,
+        "--developer",
+        "Ada",
+        "--tracker",
+        "online",
+        "--tracker-type",
+        "github",
+        "--tracker-owner",
+        "o",
+        "--tracker-project",
+        "r",
+        "--tracker-token-env",
+        "MY_TOKEN",
+        "--tracker-base-url",
+        "https://ghe.example.com/api/v3",
+      ],
+    },
+  ]);
+});
+
+test("tracker：不传追踪旗标时 init 参数逐字不变", async (t) => {
+  const root = tempDir(t);
+  const h = harness(
+    { defaultScope: "project" },
+    {
+      locateBinary: () => "/fake/specrune",
+      spawnInit: () => {
+        mkdirSync(join(root, ".specrune"), { recursive: true });
+        writeFileSync(join(root, ".specrune", "workflow.md"), "# workflow\n");
+        return { status: 0 };
+      },
+    },
+  );
+  assert.equal(await h.installer.main(["install", "--dir", root]), 0, h.stderr());
+  assert.deepEqual(h.initCalls, [{ binary: "/fake/specrune", args: ["init", "--dir", root] }]);
+});
+
+test("tracker：--dry-run 的计划行也含追踪旗标", async (t) => {
+  const root = tempDir(t);
+  const h = harness({ defaultScope: "project" }, { locateBinary: () => "/fake/specrune" });
+  const code = await h.installer.main([
+    "install",
+    "--dir",
+    root,
+    "--tracker",
+    "online",
+    "--tracker-type",
+    "github",
+    "--tracker-owner",
+    "o",
+    "--tracker-project",
+    "r",
+    "--dry-run",
+  ]);
+  assert.equal(code, 0, h.stderr());
+  assert.match(h.stdout(), /--tracker online/);
+  assert.match(h.stdout(), /--tracker-type github/);
+  assert.match(h.stdout(), /--tracker-project r/);
+  assert.equal(existsSync(join(root, ".specrune")), false);
+});
+
+// 逐成员枚举：值域错、三件套各缺一、只给平台字段不带 --tracker，
+// 都由安装器自己拦下（退出码 2，不调 init、不写盘）。
+test("tracker：取值非法或缺字段时退出 2，不调 init、不写盘", async (t) => {
+  const cases = [
+    ["--tracker", "mixed"],
+    ["--tracker", "online", "--tracker-type", "github"],
+    ["--tracker", "online", "--tracker-type", "github", "--tracker-owner", "o"],
+    ["--tracker-type", "github"],
+    ["--tracker-owner", "o"],
+    ["--tracker-project", "r"],
+  ];
+  for (const extra of cases) {
+    const root = tempDir(t);
+    const h = harness(
+      { defaultScope: "project" },
+      { locateBinary: () => "/fake/specrune", spawnInit: () => ({ status: 0 }) },
+    );
+    const code = await h.installer.main(["install", "--dir", root, ...extra]);
+    assert.equal(code, 2, `args=${extra.join(" ")} 应退出 2\n${h.stdout()}\n${h.stderr()}`);
+    assert.equal(h.initCalls.length, 0, `args=${extra.join(" ")} 不该调用 init`);
+    assert.equal(existsSync(join(root, ".specrune")), false);
+    assert.match(h.stderr(), /tracker/);
+  }
+});
+
+test("tracker：大小写与 init 一致，不因安装器多一条拒绝面", async (t) => {
+  const root = tempDir(t);
+  const h = harness(
+    { defaultScope: "project" },
+    {
+      locateBinary: () => "/fake/specrune",
+      spawnInit: () => {
+        mkdirSync(join(root, ".specrune"), { recursive: true });
+        writeFileSync(join(root, ".specrune", "workflow.md"), "# workflow\n");
+        return { status: 0 };
+      },
+    },
+  );
+  const code = await h.installer.main([
+    "install",
+    "--dir",
+    root,
+    "--tracker",
+    "Online",
+    "--tracker-type",
+    "github",
+    "--tracker-owner",
+    "o",
+    "--tracker-project",
+    "r",
+  ]);
+  assert.equal(code, 0, h.stderr());
+  // 只透传：取值原样交给 init，由 Go 侧 ToLower 归一（同一个旗标在两条入口上
+  // 一次成功一次退出 2 才是 bug）。
+  assert.deepEqual(h.initCalls, [
+    {
+      binary: "/fake/specrune",
+      args: [
+        "init",
+        "--dir",
+        root,
+        "--tracker",
+        "Online",
+        "--tracker-type",
+        "github",
+        "--tracker-owner",
+        "o",
+        "--tracker-project",
+        "r",
+      ],
+    },
+  ]);
+});
+
+// 已初始化的仓库不再跑 init，追踪旗标就没落点。静默丢弃会让「带了 --tracker
+// 却什么都没配」看起来像成功；但也不能报错——install 必须可重复执行。
+test("tracker：已初始化仓库上追踪旗标落空但有告警", async (t) => {
+  const root = tempDir(t);
+  mkdirSync(join(root, ".specrune"), { recursive: true });
+  writeFileSync(join(root, ".specrune", "workflow.md"), "# workflow\n");
+  const h = harness({ defaultScope: "project" }, { locateBinary: () => "/fake/specrune" });
+  const code = await h.installer.main(["install", "--dir", root, "--tracker", "local"]);
+  assert.equal(code, 0, h.stderr());
+  assert.equal(h.initCalls.length, 0);
+  assert.match(h.stderr(), /追踪旗标本次未生效/);
+  assert.match(h.stderr(), /task tracker init/);
+});
+
+test("tracker：自动 init 失败的提示带上追踪旗标", async (t) => {
+  const root = tempDir(t);
+  const h = harness(
+    { defaultScope: "project" },
+    {
+      locateBinary: () => "/fake/specrune",
+      spawnInit: () => ({ status: 1, stderr: "boom" }),
+    },
+  );
+  const code = await h.installer.main([
+    "install",
+    "--dir",
+    root,
+    "--tracker",
+    "online",
+    "--tracker-type",
+    "github",
+    "--tracker-owner",
+    "o",
+    "--tracker-project",
+    "r",
+  ]);
+  assert.equal(code, 1);
+  // 照提示手跑要能复现同一个意图，否则用户重试后项目静默变回 local。
+  assert.match(h.stderr(), /--tracker online/);
+  assert.match(h.stderr(), /--tracker-owner o/);
+});
+
+// 只给 token-env / base-url 也隐含 online（与 init 的推断一致）。不在安装器拦，
+// init 会因缺三件套报错、安装器只剩退出码 1，与「形态错就是 2」的分工矛盾。
+test("tracker：只给 token-env 也在安装器挡下，退出 2", async (t) => {
+  const root = tempDir(t);
+  const h = harness(
+    { defaultScope: "project" },
+    { locateBinary: () => "/fake/specrune", spawnInit: () => ({ status: 0 }) },
+  );
+  const code = await h.installer.main(["install", "--dir", root, "--tracker-token-env", "MY_TOKEN"]);
+  assert.equal(code, 2, h.stderr());
+  assert.equal(h.initCalls.length, 0);
+  assert.equal(existsSync(join(root, ".specrune")), false);
+});
+
+// status / uninstall 不初始化项目核心，追踪旗标在那里只能是误用。
+test("tracker：status / uninstall 带追踪旗标是用法错", async (t) => {
+  for (const command of ["status", "uninstall"]) {
+    const h = harness({ defaultScope: "project" }, { locateBinary: () => "/fake/specrune" });
+    const code = await h.installer.main([command, "--tracker", "local"]);
+    assert.equal(code, 2, `${command}\n${h.stderr()}`);
+    assert.match(h.stderr(), /只对 install 生效/);
+  }
+});
+
+test("tracker：local 模式不要求平台字段", async (t) => {
+  const root = tempDir(t);
+  const h = harness(
+    { defaultScope: "project" },
+    {
+      locateBinary: () => "/fake/specrune",
+      spawnInit: () => {
+        mkdirSync(join(root, ".specrune"), { recursive: true });
+        writeFileSync(join(root, ".specrune", "workflow.md"), "# workflow\n");
+        return { status: 0 };
+      },
+    },
+  );
+  assert.equal(
+    await h.installer.main(["install", "--dir", root, "--tracker", "local"]),
+    0,
+    h.stderr(),
+  );
+  assert.deepEqual(h.initCalls, [
+    { binary: "/fake/specrune", args: ["init", "--dir", root, "--tracker", "local"] },
+  ]);
+});
+
+test("tracker：global 安装不静默接受追踪旗标", async (t) => {
+  const h = harness({ defaultScope: "global" }, { locateBinary: () => "/fake/specrune" });
+  const code = await h.installer.main(["install", "--scope", "global", "--tracker", "local"]);
+  assert.equal(code, 2);
+  assert.match(h.stderr(), /project/);
+  assert.equal(h.initCalls.length, 0);
+});
+
+// 只支持 global 的适配器（dsh）裸跑 install 也不该静默吞掉追踪旗标。
+test("tracker：不支持 project 的适配器裸跑 install 也拒绝追踪旗标", async (t) => {
+  const h = harness(
+    { defaultScope: "global", actualScope: () => "global" },
+    { locateBinary: () => "/fake/specrune" },
+  );
+  const code = await h.installer.main(["install", "--tracker", "local"]);
+  assert.equal(code, 2);
+  assert.match(h.stderr(), /project/);
+  assert.equal(h.initCalls.length, 0);
+});
+
+test("tracker：adapter.options 不能重定义共享追踪旗标", () => {
+  const { adapter } = makeAdapter({
+    options: [{ name: "--tracker", key: "customTracker" }],
+  });
+  const installer = createInstaller(adapter, {});
+  assert.throws(() => installer.parse(["install", "--tracker", "local"]), /共享旗标/);
 });
 
 test("--dry-run：新项目只打印 init 计划，不 init、不写盘", async (t) => {

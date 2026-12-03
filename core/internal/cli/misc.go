@@ -119,10 +119,8 @@ func (a *App) cmdInit(args []string) error {
 	// 说明项目确实在用，弹菜单才有意义；空目录直接走完整流程，但这不再是
 	// 「中断补建引导任务」的语义——引导任务只在首次 init 创建）、交互终端、
 	// 没给任何显式旗标——给了旗标就是明确意图，不该被菜单拦一道。
-	if a.initializedWithTasks(root) && a.stdinInteractive() &&
-		!forceFlag &&
-		developerFlag == "" && len(packages) == 0 &&
-		flags.flag("type") == "" && !flags.boolFlag("json") {
+	if shouldPromptReinit(a.initializedWithTasks(root), a.stdinInteractive(), forceFlag,
+		flags.boolFlag("json"), developerFlag, flags.flag("type"), packages, flags) {
 		menu := []ui.Option{
 			{Label: "重设本机开发者身份", Value: "add-developer"},
 			{Label: "完整重初始化（补齐缺失文件，不改已有内容）", Value: "full"},
@@ -200,6 +198,21 @@ func (a *App) cmdInit(args []string) error {
 		return err
 	}
 	return a.applyTrackerInit(root, trackerCfg, jsonOut)
+}
+
+// shouldPromptReinit 判断 init 是否弹「重初始化」菜单。
+//
+// 判据只认一件事：**用户没表达任何具体意图**。每一种显式旗标都必须能放行——
+// 其中 `--tracker*` 最容易漏：菜单在 resolveTrackerInit 之前返回的话，追踪
+// 旗标永远走不到落盘，用户拿着「成功」的退出码却什么都没配。
+//
+// `interactive` 由调用方传入而不是在函数里读 stdin：终端读入不进单测
+// （见 prompt.go 顶部注释），拆开才能逐个枚举「哪种旗标算意图」。
+func shouldPromptReinit(initializedWithTasks, interactive, force, jsonFlag bool,
+	developer, typeFlag string, packages map[string]string, flags *argSet) bool {
+	return initializedWithTasks && interactive && !force && !jsonFlag &&
+		developer == "" && len(packages) == 0 && typeFlag == "" &&
+		!hasTrackerInitFlags(flags)
 }
 
 // removedPlatformInitFlags 返回命令行里出现的已删除平台选项（`--pi` 等五个

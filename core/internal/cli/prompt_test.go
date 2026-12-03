@@ -117,6 +117,50 @@ func TestInitializedWithTasks(t *testing.T) {
 	}
 }
 
+// TestShouldPromptReinit：重初始化菜单只在「没表达任何具体意图」时弹。
+// 逐成员枚举——每一个显式旗标都必须能放行，漏一个就是「给了旗标却先弹菜单」。
+func TestShouldPromptReinit(t *testing.T) {
+	boolFlags := []string{"force", "json", "help", "h"}
+	cases := []struct {
+		name        string
+		args        []string
+		initialized bool
+		interactive bool
+		developer   string
+		typeFlag    string
+		packages    map[string]string
+		want        bool
+	}{
+		{name: "已初始化 + 无旗标 → 弹", initialized: true, interactive: true, want: true},
+		{name: "未初始化 → 不弹", interactive: true},
+		{name: "非交互 → 不弹", initialized: true},
+		{name: "--tracker local 放行", args: []string{"--tracker", "local"}, initialized: true, interactive: true},
+		{name: "--tracker online 放行", args: []string{"--tracker", "online", "--tracker-type", "github"}, initialized: true, interactive: true},
+		{name: "--tracker-type 单独也放行", args: []string{"--tracker-type", "github"}, initialized: true, interactive: true},
+		{name: "--tracker-owner 放行", args: []string{"--tracker-owner", "o"}, initialized: true, interactive: true},
+		{name: "--tracker-project 放行", args: []string{"--tracker-project", "r"}, initialized: true, interactive: true},
+		{name: "--tracker-token-env 放行", args: []string{"--tracker-token-env", "TOK"}, initialized: true, interactive: true},
+		{name: "--tracker-base-url 放行", args: []string{"--tracker-base-url", "http://x"}, initialized: true, interactive: true},
+		{name: "下划线别名同样放行", args: []string{"--tracker_owner", "o"}, initialized: true, interactive: true},
+		{name: "--tracker= 空值也算意图", args: []string{"--tracker="}, initialized: true, interactive: true},
+		{name: "--developer 放行", developer: "ada", initialized: true, interactive: true},
+		{name: "--json 放行", args: []string{"--json"}, initialized: true, interactive: true},
+		{name: "--force 放行", args: []string{"--force"}, initialized: true, interactive: true},
+		{name: "--package 放行", packages: map[string]string{"api": "svc/api"}, initialized: true, interactive: true},
+		{name: "--type 放行", typeFlag: "backend", initialized: true, interactive: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			flags := parseArgs(tc.args, boolFlags...)
+			got := shouldPromptReinit(tc.initialized, tc.interactive, flags.boolFlag("force"),
+				flags.boolFlag("json"), tc.developer, tc.typeFlag, tc.packages, flags)
+			if got != tc.want {
+				t.Errorf("shouldPromptReinit = %v，期望 %v（args=%v）", got, tc.want, tc.args)
+			}
+		})
+	}
+}
+
 func TestSortedDetectedPackages(t *testing.T) {
 	got := sortedDetectedPackages(map[string]string{"b": "zeta", "a": "alpha"})
 	if len(got) != 2 || got[0].path != "alpha" || got[1].path != "zeta" {

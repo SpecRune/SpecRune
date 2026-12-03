@@ -38,6 +38,53 @@ func TestInitTrackerOnlineFlagsWriteMode(t *testing.T) {
 	}
 }
 
+// TestInitTrackerPlatformFlagsImplyOnline：只给平台字段（不给 --tracker）
+// 也是 online 意图。菜单已放行，若这里再静默忽略，用户拿着退出码 0 却什么都没配。
+func TestInitTrackerPlatformFlagsImplyOnline(t *testing.T) {
+	app, root := newInitApp(t)
+	if code := app.Run([]string{"init", "--tracker-type", "github", "--tracker-owner", "o",
+		"--tracker-project", "r", "--tracker-token-env", "TRACKER_TEST_TOKEN",
+		"--tracker-base-url", "http://127.0.0.1:1"}); code != 0 {
+		t.Fatalf("退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
+	}
+	cfg, err := specrune.LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext, ok := cfg.ExternalTracker()
+	if !ok {
+		t.Fatal("只给平台字段应该写 external_tracker 段")
+	}
+	if !ext.IsOnline() {
+		t.Errorf("mode 应为 online，实际 %+v", ext)
+	}
+}
+
+// TestInitTrackerPlatformFlagsDoNotRewriteExistingMode：段已存在时
+// 平台字段只做一致性校验，不得触发 mode 推断（否则 `init --tracker-owner o`
+// 会把已切到 local 的仓库默默改回 online）。
+func TestInitTrackerPlatformFlagsDoNotRewriteExistingMode(t *testing.T) {
+	app, root := newInitApp(t)
+	if code := app.Run([]string{"init", "--tracker", "online", "--tracker-type", "github",
+		"--tracker-owner", "o", "--tracker-project", "r",
+		"--tracker-token-env", "TRACKER_TEST_TOKEN", "--tracker-base-url", "http://127.0.0.1:1"}); code != 0 {
+		t.Fatalf("首次 init 退出码 = %d", code)
+	}
+	if code := app.Run([]string{"init", "--tracker", "local"}); code != 0 {
+		t.Fatalf("切 local 退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
+	}
+	app.Stdout = &strings.Builder{}
+	app.Stderr = &strings.Builder{}
+	app.uiOut = nil
+	app.uiErrEnv = nil
+	if code := app.Run([]string{"init", "--tracker-owner", "o"}); code != 0 {
+		t.Fatalf("重跑退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
+	}
+	if got := specrune.TrackerMode(root); got != tracker.ModeLocal {
+		t.Errorf("平台字段不该改 mode，实际 %q", got)
+	}
+}
+
 func TestInitTrackerLocalWritesNoSection(t *testing.T) {
 	app, root := newInitApp(t)
 	if code := app.Run([]string{"init", "--tracker", "local"}); code != 0 {
@@ -135,12 +182,98 @@ func TestInitTrackerPlatformFlagMismatch(t *testing.T) {
 		"--tracker-owner", "o", "--tracker-project", "r"}); code != 0 {
 		t.Fatalf("首次 init 退出码 = %d", code)
 	}
+	// 重绑输出流：ui/uiErr 惰性缓存了首次构建的 Env（绑定旧 writer），
+	// 不清缓存的话断言会读到上一轮的缓冲区。
+	app.Stdout = &strings.Builder{}
 	app.Stderr = &strings.Builder{}
+	app.uiOut = nil
+	app.uiErrEnv = nil
 	if code := app.Run([]string{"init", "--tracker", "online", "--tracker-type", "gitlab"}); code != 2 {
 		t.Fatalf("平台不一致应退出 2，实际 %d：%s", code, app.Stderr.(*strings.Builder).String())
 	}
 	if !strings.Contains(app.Stderr.(*strings.Builder).String(), "gitlab") {
 		t.Errorf("报错应点明冲突值，stderr = %q", app.Stderr.(*strings.Builder).String())
+	}
+}
+
+// TestInitTrackerPlatformFlagMismatchWithoutTrackerFlag：没给 `--tracker`
+// 时的一致性校验也不能漏。之前只看 mode 为空就早退，`init --tracker-owner WRONG`
+// 退出码 0、段里什么都没变——正是静默忽略。
+func TestInitTrackerPlatformFlagMismatchWithoutTrackerFlag(t *testing.T) {
+	app, _ := newInitApp(t)
+	if code := app.Run([]string{"init", "--tracker", "online", "--tracker-type", "github",
+		"--tracker-owner", "o", "--tracker-project", "r"}); code != 0 {
+		t.Fatalf("首次 init 退出码 = %d", code)
+	}
+	app.Stdout = &strings.Builder{}
+	app.Stderr = &strings.Builder{}
+	app.uiOut = nil
+	app.uiErrEnv = nil
+	if code := app.Run([]string{"init", "--tracker-owner", "WRONG"}); code != 2 {
+		t.Fatalf("平台不一致应退出 2，实际 %d：%s", code, app.Stderr.(*strings.Builder).String())
+	}
+	if !strings.Contains(app.Stderr.(*strings.Builder).String(), "WRONG") {
+		t.Errorf("报错应点明冲突值，stderr = %q", app.Stderr.(*strings.Builder).String())
+	}
+}
+
+// TestInitTrackerRejectsEmptyPlatformFlagValue：平台字段写成空值也是用法错。
+// 取值比较会把空值当「没给」跳过，不拦就是退出 0、段里什么都没变。
+func TestInitTrackerRejectsEmptyPlatformFlagValue(t *testing.T) {
+	for _, flag := range []string{"--tracker-owner=", "--tracker-type=", "--tracker-base-url="} {
+		app, root := newInitApp(t)
+		if code := app.Run([]string{"init", "--tracker", "online", "--tracker-type", "github",
+			"--tracker-owner", "o", "--tracker-project", "r"}); code != 0 {
+			t.Fatalf("首次 init 退出码 = %d", code)
+		}
+		app.Stdout = &strings.Builder{}
+		app.Stderr = &strings.Builder{}
+		app.uiOut = nil
+		app.uiErrEnv = nil
+		if code := app.Run([]string{"init", flag}); code != 2 {
+			t.Fatalf("%s 应退出 2，实际 %d：%s", flag, code, app.Stderr.(*strings.Builder).String())
+		}
+		cfg, err := specrune.LoadConfig(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ext, ok := cfg.ExternalTracker(); !ok || ext.Owner != "o" {
+			t.Errorf("%s 不该改动段: %+v", flag, ext)
+		}
+	}
+}
+
+// TestInitTrackerRejectsBarePlatformFlag：平台字段裸用（末尾没取值，被当成布尔）
+// 也是用法错——空值校验只看 raw() 字符串形态时看不到 bool 形态，退出 0 且段不变。
+func TestInitTrackerRejectsBarePlatformFlag(t *testing.T) {
+	app, _ := newInitApp(t)
+	if code := app.Run([]string{"init", "--tracker", "online", "--tracker-type", "github",
+		"--tracker-owner", "o", "--tracker-project", "r"}); code != 0 {
+		t.Fatalf("首次 init 退出码 = %d", code)
+	}
+	app.Stdout = &strings.Builder{}
+	app.Stderr = &strings.Builder{}
+	app.uiOut = nil
+	app.uiErrEnv = nil
+	if code := app.Run([]string{"init", "--tracker-owner"}); code != 2 {
+		t.Fatalf("裸 --tracker-owner 应退出 2，实隖 %d：%s", code, app.Stderr.(*strings.Builder).String())
+	}
+}
+
+// TestInitTrackerLocalWithPlatformFlagsIsUsageError：`--tracker local` 配上平台
+// 字段自相矛盾（本地模式不写段），静默丢弃等于拿着退出码 0 骗调用方。
+func TestInitTrackerLocalWithPlatformFlagsIsUsageError(t *testing.T) {
+	app, root := newInitApp(t)
+	if code := app.Run([]string{"init", "--tracker", "local", "--tracker-type", "github",
+		"--tracker-owner", "o", "--tracker-project", "r"}); code != 2 {
+		t.Fatalf("矛盾组合应退出 2，实际 %d：%s", code, app.Stderr.(*strings.Builder).String())
+	}
+	cfg, err := specrune.LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cfg.ExternalTracker(); ok {
+		t.Error("矛盾组合不该写 external_tracker 段")
 	}
 }
 
@@ -172,6 +305,27 @@ func TestInitTrackerRejectsBadMode(t *testing.T) {
 	app, _ := newInitApp(t)
 	if code := app.Run([]string{"init", "--tracker", "cloud"}); code != 2 {
 		t.Fatalf("非法 --tracker 取值应退出 2，实际 %d", code)
+	}
+}
+
+// TestInitTrackerRejectsEmptyModeValue：`--tracker=` 写了但没值，是用法错，
+// 不能被当成「只给平台字段」推断成 online 吞掉。
+func TestInitTrackerRejectsEmptyModeValue(t *testing.T) {
+	for _, args := range [][]string{
+		{"init", "--tracker=", "--tracker-type", "github", "--tracker-owner", "o", "--tracker-project", "r"},
+		{"init", "--tracker"},
+	} {
+		app, root := newInitApp(t)
+		if code := app.Run(args); code != 2 {
+			t.Fatalf("%v 应退出 2，实际 %d：%s", args, code, app.Stderr.(*strings.Builder).String())
+		}
+		cfg, err := specrune.LoadConfig(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := cfg.ExternalTracker(); ok {
+			t.Errorf("%v 不该写 external_tracker 段", args)
+		}
 	}
 }
 

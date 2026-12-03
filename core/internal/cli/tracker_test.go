@@ -139,6 +139,75 @@ func TestTrackerInitWritesConfigAndProbes(t *testing.T) {
 	}
 }
 
+// TestTaskTrackerInitNoProbeWritesWithoutToken：--no-probe 在 token 缺失、
+// 网络不可达时也必须把配置段写进去。setup 阶段只落「选哪种追踪」这个项目级
+// 决定，token 是机器级凭证。
+func TestTaskTrackerInitNoProbeWritesWithoutToken(t *testing.T) {
+	root, app := initProject(t)
+	t.Setenv("TRACKER_TEST_TOKEN", "")
+	// 平台字段指向一定拒绝连接的地址：真去探测就会失败。
+	if err := app.cmdTask([]string{"tracker", "init", "--type", "github", "--owner", "o",
+		"--project", "r", "--token-env", "TRACKER_TEST_TOKEN",
+		"--base-url", "http://127.0.0.1:1", "--no-probe"}); err != nil {
+		t.Fatalf("tracker init --no-probe 失败: %v", err)
+	}
+	cfg, err := specrune.LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext, ok := cfg.ExternalTracker()
+	if !ok {
+		t.Fatal("--no-probe 应照常写入 external_tracker 段")
+	}
+	if ext.Type != "github" || ext.Owner != "o" || ext.Project != "r" {
+		t.Errorf("段内容 = %+v", ext)
+	}
+	// 首次配置落下的段必须显式带 mode: online。缺 mode 会按 local 读，
+	// `task tracker adopt` 随之拒绝，setup 的落盘动作等于零效果。
+	if !ext.IsOnline() {
+		t.Errorf("首写段应为 online，实际 %+v", ext)
+	}
+	// token 缺失仍不落值（config 是入库文件）。
+	if strings.Contains(app.out(), "TRACKER_TEST_TOKEN=") {
+		t.Errorf("输出不该带 token 值: %s", app.out())
+	}
+}
+
+// TestTaskTrackerInitWithoutNoProbeStillRequiresToken：去掉 --no-probe 时
+// 行为不变——token 缺失直接报错（同一处旧的契约，防止 --no-probe 把默认路径也改软）。
+func TestTaskTrackerInitWithoutNoProbeStillRequiresToken(t *testing.T) {
+	_, app := initProject(t)
+	t.Setenv("TRACKER_TEST_TOKEN", "")
+	err := app.cmdTask([]string{"tracker", "init", "--type", "github", "--owner", "o",
+		"--project", "r", "--token-env", "TRACKER_TEST_TOKEN",
+		"--base-url", "http://127.0.0.1:1"})
+	if err == nil {
+		t.Fatal("token 缺失且未给 --no-probe 应报错")
+	}
+	if !strings.Contains(err.Error(), "TRACKER_TEST_TOKEN") {
+		t.Errorf("报错应点明环境变量名: %v", err)
+	}
+}
+
+// TestTrackerInitNoProbeJSONReportsUnprobed：--json 载荷的 probed 必须
+// 说真话，否则机器调用方会把「没探测」当成「探测通过」。
+func TestTrackerInitNoProbeJSONReportsUnprobed(t *testing.T) {
+	_, app := initProject(t)
+	t.Setenv("TRACKER_TEST_TOKEN", "")
+	if err := app.cmdTask([]string{"tracker", "init", "--type", "github", "--owner", "o",
+		"--project", "r", "--token-env", "TRACKER_TEST_TOKEN",
+		"--base-url", "http://127.0.0.1:1", "--no-probe", "--json"}); err != nil {
+		t.Fatalf("tracker init --json --no-probe 失败: %v", err)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(app.out()), &payload); err != nil {
+		t.Fatalf("--json 输出不是合法 JSON: %v\n%s", err, app.out())
+	}
+	if got, _ := payload["probed"].(bool); got {
+		t.Errorf("probed 应为 false，载荷 = %v", payload)
+	}
+}
+
 func TestTrackerInitWithFlagsWritesConfigSection(t *testing.T) {
 	root, app := initTrackerTestProject(t)
 	fixture := newTrackerFixture(t)

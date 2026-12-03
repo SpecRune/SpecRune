@@ -36,6 +36,33 @@
   project 安装缺 `.specrune/workflow.md` 时，共享核心
   先调用自带二进制执行 `specrune init --dir <项目根> [--developer <名字>]`，失败
   则不写宿主文件；`--dry-run` 只打印计划，不 init、不写盘。
+  同一处还透传追踪旗标：`--tracker` / `--tracker-type` / `--tracker-owner` /
+  `--tracker-project` / `--tracker-token-env` / `--tracker-base-url` 原样拼进
+  `init` 参数——「安装器只透传，解析与落盘都在 init」是 `--developer` 已确立的纪律，
+  追踪旗标进共享核心而不是 per-adapter `adapter.options`（后者是宿主私有旗标的位置，
+  如 dsh 的 `--home`）。不传这些旗标时 `init` 参数数组逐字不变。安装器侧只做形态
+  校验（`--tracker` 值域；online 时 `--tracker-type` / `-owner` / `-project` 三件套
+  齐不齐），语义权威仍是 `tracker.Config.Validate()`；非交互自动 init 走
+  `init` 的非交互分支（不给 `--tracker` 就什么都不写）。安装器不需要 `--no-probe`：
+  `init` 写追踪段时从不探测，探测只在 `task tracker init` 里。
+  已初始化（存在 `.specrune/workflow.md`）的项目不会再跑自动 init，追踪旗标就没了落点：
+  安装器**不报错**（install 必须可重复执行，同一行命令重跑不该突然退出 2），而是往
+  stderr 打一行告警，点明旗标本次未生效并给出 `specrune init --tracker …` 与
+  `task tracker init …` 两条补救命令——静默丢弃会让「带了 `--tracker` 却什么都没配」
+  看起来像成功。同理，自动 init 失败时的补救提示要带上本次的追踪旗标（`initHint` 与
+  自动 init 共用 `trackerInitArgs` 拼参），照提示手跑能复现同一个意图。
+  安装器侧的 `--tracker` 取值判定按 `trim().toLowerCase()` 归一，与 `init` 的
+  `strings.ToLower(strings.TrimSpace(...))` 对齐：同一个旗标在两条入口上一次成功、
+  一次退出 2 是 bug。取值本身仍原样透传，归一在 Go 侧做。
+  因为追踪旗标的落点只在自动 init，安装器在两种情况下把它当**用法错（退出码 2）**
+  而不是静默接受：显式 `--scope global`，以及根本不支持 project 的适配器（dsh 裸跑
+  install 就是 global）。不能按「scope 等于 global」一刀切：裸跑 install 时 scope 先按
+  `defaultScope` 预置，真实落点要等 `detectMode` 才知道。同一条纪律的第三种情形：
+  `status` / `uninstall` 带上追踪旗标也是退出 2——这两个子命令不初始化项目核心，
+  静默忽略会让人以为那一步改了追踪配置。
+  形态校验里的 `wantsOnline` 认全部五个平台字段（type / owner / project / token-env /
+  base-url）：单给 `--tracker-token-env` 已经隐含 online 意图，放行给 `init` 只会因缺
+  三件套报错，安装器整体退出 1，与「形态错就是 2」的分工矛盾。
   旧版 `specrune` 缺少该文件时，安装器提示升级 `specrune`。
   升级覆盖的判据是「安装器状态或项目 `.specrune/.template-hashes.json` 记录的
   内容与磁盘一致」——旧版 init/update 管理过的宿主文件没有安装器状态，但项目

@@ -1,0 +1,4 @@
+{"file":".specrune/spec/external-tracker.md","reason":"命令面与模式语义的唯一权威：init 旗标、task tracker init 行为、缺段即 local"}
+{"file":".specrune/spec/npm/npm-distribution.md","reason":"安装器自动 init 的既有契约，新增旗标必须在这里留痕"}
+{"file":".specrune/spec/cli-commands.md","reason":"setup 技能的 explicit-only 与技能面登记"}
+{"file":".specrune/tasks/12-03-setup-tracker-choice/design.md","reason":"本任务的决策一/二/三，实施必须遵守"}

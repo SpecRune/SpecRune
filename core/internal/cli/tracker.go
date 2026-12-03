@@ -55,7 +55,7 @@ func (a *App) trackerHelp() {
 	fmt.Fprint(a.Stdout, `tracker — 外部任务追踪平台集成
 用法: specrune task tracker <子命令> [参数]
 
-  init [任务] [--type T --owner O --project P] [--token-env VAR] [--base-url URL] [--json]
+  init [任务] [--type T --owner O --project P] [--token-env VAR] [--base-url URL] [--no-probe] [--json]
   link <任务> <issue URL> [--json]
   link-pr <任务> <PR URL> [--json]
   push <任务> [--json]
@@ -71,6 +71,7 @@ flag:
   --project <project> GitHub: repo；GitLab: project；Azure: project
   --token-env <VAR>   env 变量名（默认 GITHUB_TOKEN / GITLAB_TOKEN / AZURE_DEVOPS_TOKEN）
   --base-url <URL>    API base URL（默认 api.github.com / gitlab.com / dev.azure.com）
+  --no-probe          写完配置段就停，不联网探测（token 缺失时也落盘；首次使用再验）
   --json              机器可读输出
 
 token 只从 env 读（config 不落 token）；状态映射：completed→closed(completed)、canceled→closed(not_planned)、其余→open
@@ -103,11 +104,12 @@ func (a *App) trackerPlatform(cfg *tracker.Config) (tracker.Platform, error) {
 }
 
 func (a *App) trackerInit(args []string) error {
-	flags := parseArgs(args, "json", "help", "h")
+	flags := parseArgs(args, "json", "no-probe", "help", "h")
 	if a.taskHelpShortCircuit(flags) {
 		return nil
 	}
 	jsonMode := flags.boolFlag("json")
+	noProbe := flags.boolFlag("no-probe")
 
 	// 有配置旗标 → 写 external_tracker 段（首次配置）；无旗标 → 只读+探测。
 	typeFlag := flags.flag("type")
@@ -133,7 +135,10 @@ func (a *App) trackerInit(args []string) error {
 		if tokenEnv == "" {
 			tokenEnv = tracker.DefaultTokenEnv(typeFlag)
 		}
-		normalized := (&tracker.Config{Type: typeFlag, Owner: ownerFlag, Project: projectFlag, TokenEnv: tokenEnv, BaseURL: baseURLFlag}).Normalize()
+		// Mode 显式写 online：段里只有平台字段而没写 mode 时，TrackerMode 一律按 local 读
+		// （老仓库的既有约定）。首次配置的段不写 mode，用户选了在线平台却拿到本地语义，
+		// 落盘等于零效果。
+		normalized := (&tracker.Config{Mode: tracker.ModeOnline, Type: typeFlag, Owner: ownerFlag, Project: projectFlag, TokenEnv: tokenEnv, BaseURL: baseURLFlag}).Normalize()
 		cfg = &normalized
 		if err := cfg.Validate(); err != nil {
 			return err
@@ -151,17 +156,22 @@ func (a *App) trackerInit(args []string) error {
 		}
 	}
 
-	// 探测。
-	p, err := a.trackerPlatform(cfg)
-	if err != nil {
-		return err
-	}
-	ctx := context.Background()
-	if err := p.Probe(ctx); err != nil {
-		return fmt.Errorf("探测 %s 失败: %w", cfg.Type, err)
-	}
-	if !jsonMode {
-		a.ui().OKf("%s 探测 %s:%s/%s 成功", a.ui().OkMark(), cfg.Type, cfg.Owner, cfg.Project)
+	// 探测。--no-probe 跳过它：setup 阶段只落「选哪种追踪」这个项目级决定，
+	// token 是机器级凭证，缺它不该堵住配置写入；首次真联网时同一句话会暴露问题。
+	if !noProbe {
+		p, err := a.trackerPlatform(cfg)
+		if err != nil {
+			return err
+		}
+		ctx := context.Background()
+		if err := p.Probe(ctx); err != nil {
+			return fmt.Errorf("探测 %s 失败: %w", cfg.Type, err)
+		}
+		if !jsonMode {
+			a.ui().OKf("%s 探测 %s:%s/%s 成功", a.ui().OkMark(), cfg.Type, cfg.Owner, cfg.Project)
+		}
+	} else if !jsonMode {
+		a.ui().OKf("%s 未探测连通性（--no-probe）：首次 push / pull 时会联网校验", a.ui().OkMark())
 	}
 
 	// 有任务引用 → 写 meta.tracker（仓级引用）。
@@ -181,7 +191,7 @@ func (a *App) trackerInit(args []string) error {
 	}
 	if flags.boolFlag("json") {
 		out := map[string]any{
-			"ok": true, "platform": cfg.Type, "owner": cfg.Owner, "project": cfg.Project, "probed": true,
+			"ok": true, "platform": cfg.Type, "owner": cfg.Owner, "project": cfg.Project, "probed": !noProbe,
 		}
 		if taskRef != "" {
 			out["tracker"] = tracker.RepoReference(cfg.Type, cfg.Owner, cfg.Project).String()

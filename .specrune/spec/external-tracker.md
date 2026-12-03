@@ -39,7 +39,7 @@
 
 | 形态 | 读点 | 语义 |
 |---|---|---|
-| `task tracker init [<任务>] [--type --owner --project --token-env --base-url]` | `trackerInit` | 带配置旗标 = 首次配置，写 `external_tracker` 段，段已存在则**拒绝覆盖**（不做迁移）；不带旗标 = 读配置 + 探测平台，给了任务就写仓级引用。缺旗标的 usage 判定在 `requireRepo` 之前 |
+| `task tracker init [<任务>] [--type --owner --project --token-env --base-url] [--no-probe]` | `trackerInit` | 带配置旗标 = 首次配置，写 `external_tracker` 段，段已存在则**拒绝覆盖**（不做迁移）；不带旗标 = 读配置 + 探测平台，给了任务就写仓级引用。缺旗标的 usage 判定在 `requireRepo` 之前。`--no-probe` 写完段就停，不要求 token、不联网——setup 阶段只落「用哪种追踪」这个项目级决定，token 是机器级凭证（缺 token 时默认路径连段都写不进去：`trackerPlatform` 先报 `env 变量 … 未设置`）；不带它时默认路径逐字不变（写段 + 探测）。首次配置写出的段**显式带 `mode: online`**：段里只有平台字段、没写 `mode` 时 `TrackerMode` 按 `local` 读，落盘等于零效果（`adopt` 随即报「只用于在线模式」）。`--json` 载荷的 `probed` 如实反映是否探测过 |
 | `task tracker link <任务> <issue URL>` | `trackerLink` | 从 URL 解析平台 / owner / project / 号码；与 config 不一致时**硬错**而不是警告——错位时 `meta.tracker` 记 URL 侧、push/pull 走 config 侧，push 会去更新**错仓库**的 issue |
 | `task tracker link-pr <任务> <PR/MR URL>` | `trackerLinkPR` | 记 `meta.pr_ref = 平台:owner/project#号码`，供 `comment` 选落点；URL 的平台或仓库与 config 不一致时硬错（评论会发到别处的号码上）。Azure 的 PR URL 与平台评论端点直接拒绝 |
 | `task tracker comment <任务> [<文件>] [--pr <号码>\|--issue] [--stdin] [--list]` | `trackerComment` | 落点优先级：显式 `--pr` > 显式 `--issue` > `meta.pr_ref` > `meta.tracker`；都没关联则报错（不建野 issue）。正文来自文件或 `--stdin`，**空正文是用法错**；`--pr` 与 `--issue` 互斥。只追加留言，**不提交 review 状态**（REQUEST_CHANGES / APPROVE）——用个人 token 冒充批准会把「agent 评审」记成「用户批准」，且只有 GitHub 有原生 review 状态（GitLab 要 Premium、Azure 只有投票）。`--list` 列已有评论，按时间正序全部打印；超过 20 条时打印**最新**窗口的 20 条，并在开头另报被省略的较早条数（`--json` 拿全量） |
@@ -50,11 +50,27 @@
 
 `specrune init` 的追踪选项：`--tracker local\|online`、`--tracker-type`、`--tracker-owner` /
 `--tracker-project`（GitHub 的 owner/repo 同此）；无旗标且是终端时按同一顺序问，`--json` 视为
-非交互（缺字段报 usage 错，不弹问、不写半截配置）。
+非交互（缺字段报 usage 错，不弹问、不写半截配置）。只给平台字段（`--tracker-type` /
+`-owner` / `-project`）而不给 `--tracker` 时同样视为 online，不弹问——非交互入口（安装器、
+agent）只有这些字段可给，静默忽略会让调用方拿着退出码 0 却什么都没配。推断的前提是
+`--tracker` **本体没出现**：`--tracker=` 与裸 `--tracker`（后随旗标）是「写了但写错」，报
+`--tracker 需要一个值（local / online）` 的用法错，不能被推断吞掉。判断「给了追踪旗标」
+用 `trackerInitFlagNames()` 一张表，重初始化菜单（`shouldPromptReinit`）与这里共用它：菜单
+先于追踪解析返回，漏一个名字就等于把该旗标吞掉。
 
-`external_tracker` 段已存在时，`init --tracker <local\|online>` 只改 `mode` 这一行（其余内容逐字保留），
-这是「老仓库切 online」与「回滚 local」的唯一入口；同时给出的平台旗标必须与段内一致，否则报错——
-`init` 不覆盖已有段，静默忽略会让人以为平台换了。
+平台字段**写成空值**（`--tracker-owner=`）或**裸用**（末尾没有取值，被解析成布尔）同样是
+用例错，报 `--tracker-owner 需要一个值`：取值一致性比较会把空值当「没给」跳过，而布尔形态
+根本进不了字符串比较，不拦就是退出 0、段里什么都没变。`--tracker local`
+配上平台字段也是矛盾用法（本地模式不写段，三件套无处可落），无段时报用法错而不是静默
+丢弃——拿着退出码 0 的调用方会以为自己配了平台。`trackerPlatformFlagGiven()` 只回答
+「平台字段出现过没」，与「是否该据此推断 online」（`hasTrackerPlatformFlags()`，还要
+`--tracker` 本体没出现）是两件事。
+
+`external_tracker` 段已存在时，平台字段**总是**先做一致性校验——与是否给了 `--tracker` 无关，
+而且校验排在「mode 为空就返回」之前：否则 `init --tracker-owner WRONG`（不带 `--tracker`）
+走到早退分支，退出码 0、段内什么都没变，正是静默忽略。`init --tracker <local\|online>`
+只改 `mode` 这一行（其余内容逐字保留），这是「老仓库切 online」与「回滚 local」的唯一入口；
+同时给出的平台旗标必须与段内一致，否则报错——`init` 不覆盖已有段，静默忽略会让人以为平台换了。
 
 两条跨命令约束：
 

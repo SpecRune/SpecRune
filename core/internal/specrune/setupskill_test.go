@@ -132,6 +132,13 @@ func TestSetupSkillStateMachineAndIdempotency(t *testing.T) {
 		"never replace a user-written spec wholesale",
 		"`.specrune/config.yaml`",
 		"A second run is a refresh",
+		// 任务归属：判据是有无顶格 external_tracker 段，落盘只走 task tracker init，
+		// setup 只落配置不探测连通性（token 是机器级凭证）。
+		"`external_tracker:`",
+		"specrune task tracker init --type github --owner <owner> --project <repo> --no-probe",
+		"`--no-probe` is deliberate",
+		// 无人可问时不猜平台。
+		"With nobody to ask",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("specrune-setup 正文缺契约 token %q", want)
