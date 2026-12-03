@@ -3,7 +3,7 @@
   "name": "setup-skill-tracker-stage",
   "title": "setup 技能增加追踪阶段",
   "description": "specrune-setup 正文在 state check 与 spec workflow 之间加入追踪选择阶段：缺段问一次、有段只读、非交互不猜，落盘只走 specrune task tracker init --no-probe",
-  "status": "planning",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,8 +11,8 @@
   "creator": "Jia Sui",
   "assignee": "Jia Sui",
   "createdAt": "2026-12-03",
-  "completedAt": null,
-  "branch": null,
+  "completedAt": "2026-12-03",
+  "branch": "feat/setup-tracker-choice",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
@@ -23,6 +23,7 @@
   "depends_on": [
     "12-03-init-tracker-flags"
   ],
+  "decompose_reason": "不拆：只改三份逐字节一致的 SKILL.md 加一个契约测试，单段文字工作。",
   "relatedFiles": [],
   "notes": "",
   "meta": {}
