@@ -27,14 +27,23 @@
 
 ## Acceptance Criteria
 
-- [ ] 已配 `external_tracker` 段的项目跑 `init --force` 后段仍在、`specrune task tracker adopt` 仍能过在线门。
-- [ ] 自定义键（`session_auto_commit: false`）在 `init --force` 后保留。
-- [ ] 缺键补齐：删掉 `developer:` 后跑 `init --force` 会被补回。
-- [ ] config.yaml 内容非法（如坏 YAML）时 `init --force` 报错、原文件逐字不变。
-- [ ] `workflow.md` / `spec/**` 等模板产物的 `--force` 覆盖行为不变（既有测试全绿）。
-- [ ] `task pr` 全绿。
+- [x] 已配 `external_tracker` 段的项目跑 `init --force` 后段仍在、`specrune task tracker adopt` 仍能过在线门。
+      （端到端验证了「段仍在」；`tracker adopt` 的在线门需要真实平台凭证，未跑——见 review.md 验证证据。）
+- [x] 自定义键（`session_auto_commit: false`）在 `init --force` 后保留。
+- [x] 缺键补齐：删掉模板自带的 `max_journal_lines:` 行后跑 `init --force` 会被补回。
+      （`developer:` 不是 config.yaml 的键——身份存在 `.specrune/.developer` 里，
+      原验收拿它当例子是个笔误：模板里根本没有这个顶层键，`DefaultConfigYAML()` 未
+      注释的顶层键只有 `session_commit_message` 与 `max_journal_lines`。）
+- [x] config.yaml 内容非法（如坏 YAML）时 `init --force` 报错、原文件逐字不变。
+- [x] `workflow.md` / `spec/**` 等模板产物的 `--force` 覆盖行为不变（既有测试全绿）。
+- [x] 全仓门禁全绿：`cd core && go build ./... && go vet ./... && go test ./...`，
+      且 `gofmt -l ./internal` 无输出。（不是 `task pr`——CLI 没有那个子命令。）
 
 ## Out of Scope
 
 - `.specrune/` 下其他文件（workflow.md、spec、skills 注入）的覆盖策略。
 - 配置迁移框架（版本化迁步）——本次只解决「不丢」。
+
+## Open Questions
+
+（无。`developer:` 那条验收已更正为 `max_journal_lines:`，见 Acceptance Criteria。）

@@ -801,6 +801,104 @@ func TestExtractUserConfigBlocksKeepsUpdateSkip(t *testing.T) {
 	}
 }
 
+func TestMergeConfigForForceKeepsUserSections(t *testing.T) {
+	dir := t.TempDir()
+	disk := DefaultConfigYAML() + `
+external_tracker:
+  mode: online
+  type: github
+  owner: acme
+  project: widget
+  token_env: GH_TOKEN
+
+session_auto_commit: false
+`
+	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), disk)
+
+	got, err := MergeConfigForForce(dir, DefaultConfigYAML())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != disk {
+		t.Fatalf("用户段必须逐字保留（模板键齐全时应原样返回）:\n%s", got)
+	}
+}
+
+func TestMergeConfigForForceAddsMissingTemplateKeys(t *testing.T) {
+	dir := t.TempDir()
+	disk := `# SpecRune Configuration
+session_commit_message: "chore: record session"
+
+external_tracker:
+  mode: online
+  type: github
+  owner: acme
+  project: widget
+  token_env: GH_TOKEN
+
+session_auto_commit: false
+`
+	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), disk)
+
+	got, err := MergeConfigForForce(dir, DefaultConfigYAML())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(got, disk) {
+		t.Fatalf("磁盘内容必须逐字保留在前，只在末尾追加缺键:\n%s", got)
+	}
+	if !strings.Contains(got, "max_journal_lines: 2000") {
+		t.Fatalf("缺的模板键必须补回:\n%s", got)
+	}
+	if !strings.Contains(got, "# Legacy (upstream reader compat)") {
+		t.Fatalf("补键应带上模板里紧贴其上的注释:\n%s", got)
+	}
+	// 只搬一次：重复跑同一个模板不能把注释堆成两堆。
+	if n := strings.Count(got, "# Legacy (upstream reader compat)"); n != 1 {
+		t.Fatalf("注释块应只出现一次，实际 %d 次:\n%s", n, got)
+	}
+	// 注释掉的模板示例是用户可选启用，不能被强行写进用户文件。
+	if strings.Contains(got, "# packages:") {
+		t.Fatalf("注释示例不应被当成模板键追加:\n%s", got)
+	}
+}
+
+func TestMergeConfigForForceRejectsInvalidYAML(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, DirWorkflow, FileConfig)
+	bad := "session_commit_message: \"x\"\ngarbage line without colon\n"
+	writeFile(t, path, bad)
+
+	got, err := MergeConfigForForce(dir, DefaultConfigYAML())
+	if err == nil {
+		t.Fatalf("损坏的 YAML 必须报错，实际返回:\n%s", got)
+	}
+	if !strings.Contains(err.Error(), FileConfig) {
+		t.Fatalf("错误应指向 config.yaml 路径，实际: %v", err)
+	}
+	raw, rerr := os.ReadFile(path)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if string(raw) != bad {
+		t.Fatalf("报错时原文件必须逐字不变:\n%s", raw)
+	}
+}
+
+func TestMergeConfigForForceReturnsDiskWhenComplete(t *testing.T) {
+	dir := t.TempDir()
+	disk := "session_commit_message: \"x\"\nmax_journal_lines: 2000\n"
+	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), disk)
+
+	got, err := MergeConfigForForce(dir, DefaultConfigYAML())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != disk {
+		t.Fatalf("无缺键时必须原样返回磁盘字节:\n%s", got)
+	}
+}
+
 func TestSortMigrationsForExecution(t *testing.T) {
 	items := []MigrationItem{
 		{Type: MigrationRename, From: "a.md", To: "b.md"},
