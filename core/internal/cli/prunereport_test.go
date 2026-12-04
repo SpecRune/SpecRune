@@ -260,7 +260,7 @@ func TestPruneNotesQualifiesBothGroups(t *testing.T) {
 	// **分不清**「本工具从没写过这个文件」与「本工具写过、但当前版本已停分发」——
 	// 后者（已停分发的 specrune-channel 那批）同样落进这个差集。所以「从没生成过」
 	// 是拿推测当结论：它会让一个本工具确实写过、只是不再维护的文件被说成用户的
-	// 文件，而这正是 req:scope#manifest-diff-wording 第 4 条禁止的那类所有权断言。
+	// 文件，而这正是 req:core/manifest-diff#manifest-diff-wording 第 4 条禁止的那类所有权断言。
 	//
 	// 对外能说的只有「现在不认领」——它恰好就是判据真正证明的那件事。
 	for _, notes := range [][]string{both, onlyOutside, onlyInside} {

@@ -46,7 +46,7 @@
 
 | 文件 | 覆盖范围 |
 |------|----------|
-| [scope.md](./scope.md) | 背景与目标、已确认的关键决策、改动取向（外部项目优先）、v0.1 功能范围、里程碑、清单与模板差集（req:scope#background-and-goals req:scope#confirmed-decisions req:scope#external-project-first req:scope#v01-feature-scope req:scope#milestones req:scope#manifest-template-diff） |
+| [scope.md](./scope.md) | 背景与目标、已确认的关键决策、改动取向（外部项目优先）、v0.1 功能范围、里程碑、清单与模板差集的范围声明（req:scope#background-and-goals req:scope#confirmed-decisions req:scope#external-project-first req:scope#v01-feature-scope req:scope#milestones req:scope#manifest-template-diff req:core/manifest-diff#manifest-diff） |
 | [architecture.md](./architecture.md) | 系统架构与组件树、数据契约、注入链终态进程形态、落盘键大小写映射（req:architecture#architecture req:architecture#data-contract req:architecture#injection-bridge-percall req:architecture#disk-key-case-mapping） |
 | [injection-chain.md](./injection-chain.md) | 核心机制设计、逐轮注入预算分档、主题优先装配（req:injection-chain#injection-core-mechanisms req:injection-chain#injection-budget-tiers req:injection-chain#research-package-priority） |
 | [injection-runtime.md](./injection-runtime.md) | 去模板指令、OpenCode RPC 接线、shell 票据、逐轮会话快照、workflow-state 口径、注入链缺陷修复（req:injection-runtime#bootstrap-instruction-removal req:injection-runtime#opencode-rpc-injection req:injection-runtime#windows-shell-ticket req:injection-runtime#per-round-session-snapshot req:injection-runtime#workflow-state-consistency req:injection-runtime#injection-defect-fixes） |
@@ -79,7 +79,7 @@
 
 | 目录 | 覆盖范围 |
 |------|----------|
-| [core/](./core/) | `core/` 的 Go 实现约定：命令面、磁盘格式、IPC、存储、内存、jscompat、UI、工作流模板 |
+| [core/](./core/) | `core/` 的 Go 实现约定：命令面、磁盘格式、IPC、存储、内存、jscompat、UI、工作流模板、清单与模板集合的差集（req:core/manifest-diff#manifest-diff req:core/manifest-diff#manifest-diff-exclusions） |
 | [npm/](./npm/) | `npm/` 的打包与发布契约，含自动测试覆盖（req:npm/npm-distribution#package-model req:npm/npm-distribution#launcher-contract req:npm/npm-distribution#stage-contract req:npm/npm-distribution#publish-contract req:npm/npm-distribution#ci-coverage req:npm/npm-distribution#install-awareness） |
 | [plugins/](./plugins/) | 宿主插件的客户端状态契约（req:plugins/dsh-panel-state#scope） |
 | [guides/](./guides/) | 跨层约定：命令清单、技能与包的写作禁令、构建/日志/测试纪律、插件协议与平台边界 |
