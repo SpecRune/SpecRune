@@ -189,15 +189,12 @@ func (a *App) cmdInit(args []string) error {
 	}
 
 	jsonOut := flags.boolFlag("json")
-	if err := a.runInit(root, specrune.InitParams{
+	return a.runInit(root, specrune.InitParams{
 		Developer:   developer,
 		Packages:    packages,
 		ProjectType: projectType,
 		Force:       forceFlag,
-	}, jsonOut); err != nil {
-		return err
-	}
-	return a.applyTrackerInit(root, trackerCfg, jsonOut)
+	}, jsonOut, trackerCfg)
 }
 
 // shouldPromptReinit 判断 init 是否弹「重初始化」菜单。
@@ -286,7 +283,7 @@ init 只建平台无关的核心，不再识别平台旗标。需要宿主集成
 
 // runInit 调 InitProject 并打印结果，是 cmdInit 与重初始化菜单动作共用的
 // 收尾通道：菜单三个动作最终也走同一条落盘与报告路径，保证输出形状一致。
-func (a *App) runInit(root string, params specrune.InitParams, jsonOut bool) error {
+func (a *App) runInit(root string, params specrune.InitParams, jsonOut bool, tracker *trackerInitPlan) error {
 	res, err := specrune.InitProject(root, params)
 	if err != nil {
 		return err
@@ -297,11 +294,50 @@ func (a *App) runInit(root string, params specrune.InitParams, jsonOut bool) err
 		res.Notes = append(res.Notes, "初始化完成，但项目仍处于禁用状态：根目录存在 "+
 			specrune.FileProjectDisabled+"。删除该文件后宿主才会自动激活。")
 	}
+	// --json 下追踪段必须先落盘再出文档：探测结果的 source 是这份 JSON 的一部分，
+	// 分两次打印会得到两个文档，管道里的 json 解析直接失败。行式输出保持旧顺序
+	// （报告在前、追踪提示在后），先前的脚本早已习惯那个形状。
 	if jsonOut {
-		return a.printJSON(res)
+		if err := a.applyTrackerInit(root, tracker, true); err != nil {
+			return err
+		}
+		return a.printJSON(initJSONWithTracker{InitResult: res, Tracker: trackerJSONOf(tracker)})
 	}
 	a.printInitResult(res)
-	return nil
+	return a.applyTrackerInit(root, tracker, false)
+}
+
+// initJSONWithTracker 在 init 结果后面拼一个 tracker 字段。
+//
+// 用嵌入而不是 map：map 会按字母序重排全部键，把已发布的 JSON 字段顺序改掉；
+// 嵌入只追加一个键，其余字段原样保留。
+type initJSONWithTracker struct {
+	*specrune.InitResult
+	Tracker *trackerJSON `json:"tracker,omitempty"`
+}
+
+type trackerJSON struct {
+	Source  string `json:"source"`
+	Type    string `json:"type"`
+	Owner   string `json:"owner"`
+	Project string `json:"project"`
+}
+
+// trackerJSONOf 把计划压成 --json 的 tracker 对象；没动追踪段时返回 nil，
+// 让 omitempty 把键整个去掉（而不是糊一个空对象谎称有了配置）。
+//
+// applyTrackerInit 可能把 Config 落成 nil（探测与旗标都没补出东西），那时也返回
+// nil——`"source": ""` 这种半截对象比没有更令人困惑。
+func trackerJSONOf(plan *trackerInitPlan) *trackerJSON {
+	if plan == nil || plan.Config == nil {
+		return nil
+	}
+	return &trackerJSON{
+		Source:  plan.Source,
+		Type:    plan.Config.Type,
+		Owner:   plan.Config.Owner,
+		Project: plan.Config.Project,
+	}
 }
 
 // printInitResult 打印 init 结果。脚本读 stdout 的行式输出（+ / ~ / =），

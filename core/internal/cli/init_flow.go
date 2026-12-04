@@ -124,5 +124,5 @@ func (a *App) reinitAddDeveloper(root string) error {
 	return a.runInit(root, specrune.InitParams{
 		Developer:          dev,
 		OverwriteDeveloper: true,
-	}, false)
+	}, false, nil)
 }

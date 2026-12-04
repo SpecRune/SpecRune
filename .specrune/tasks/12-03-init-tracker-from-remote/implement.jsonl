@@ -1,0 +1,3 @@
+{"file":".specrune/spec/external-tracker.md","reason":"追踪配置的字段权威（type/owner/project/token_env/base_url 的语义、token 只存变量名、段已存在时的策略），实现与规格补充都要照它写"}
+{"file":".specrune/spec/scope.md","reason":"cli init 语义的唯一权威：现有段已写 --force 对 config.yaml 是合并，本次要补「平台/owner/repo 缺省从 remote 探测、裸 --tracker 等同 online」"}
+{"file":".specrune/tasks/12-03-init-tracker-from-remote/design.md","reason":"URL 形态→平台/owner/project 的解析表、四个决策与落点表（新文件 tracker_remote.go 的分工都在这里），实施必须遵守"}

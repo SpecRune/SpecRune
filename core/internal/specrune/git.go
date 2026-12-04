@@ -3,6 +3,7 @@ package specrune
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"time"
@@ -136,6 +137,53 @@ type Commit struct {
 func HasGitRemote(dir string) bool {
 	code, out, err := RunGit([]string{"remote"}, dir)
 	return err == nil && code == 0 && strings.TrimSpace(out) != ""
+}
+
+// GitRemoteURL 返回某个 remote 的 URL。
+//
+// 非 git 目录、remote 不存在、URL 为空都返回错误：调用方（init 的追踪探测）
+// 把这些一律当成「没探测到」并静默退化——git 不可用不该成为 init 的失败点。
+func GitRemoteURL(dir, name string) (string, error) {
+	if strings.TrimSpace(name) == "" {
+		return "", errors.New("remote 名为空")
+	}
+	code, out, err := RunGit([]string{"remote", "get-url", name}, dir)
+	if err != nil {
+		return "", err
+	}
+	if code != 0 {
+		return "", fmt.Errorf("git remote get-url %s 退出码 %d", name, code)
+	}
+	url := strings.TrimSpace(out)
+	if url == "" {
+		return "", fmt.Errorf("remote %q 没有 URL", name)
+	}
+	return url, nil
+}
+
+// DefaultRemoteName 返回探测用的 remote 名：origin 优先，否则列表第一个。
+//
+// 只做「origin → 第一个」这一条：多 remote 时让用户选属于另一个任务，这里
+// 有 origin 通常就是「这个仓库在哪」。空列表（非 git 目录 / 没有 remote）
+// 返回错误，与 GitRemoteURL 同一退化判据。
+func DefaultRemoteName(dir string) (string, error) {
+	code, out, err := RunGit([]string{"remote"}, dir)
+	if err != nil {
+		return "", err
+	}
+	if code != 0 {
+		return "", fmt.Errorf("git remote 退出码 %d", code)
+	}
+	names := nonEmptyLines(out)
+	for _, n := range names {
+		if n == "origin" {
+			return "origin", nil
+		}
+	}
+	if len(names) == 0 {
+		return "", errors.New("仓库没有配置 remote")
+	}
+	return names[0], nil
 }
 
 // BranchExistsLocally 判断本地是否存在该分支引用。

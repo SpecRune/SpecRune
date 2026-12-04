@@ -44,7 +44,10 @@
   校验（`--tracker` 值域；online 时 `--tracker-type` / `-owner` / `-project` 三件套
   齐不齐），语义权威仍是 `tracker.Config.Validate()`；非交互自动 init 走
   `init` 的非交互分支（不给 `--tracker` 就什么都不写）。安装器不需要 `--no-probe`：
-  `init` 写追踪段时从不探测，探测只在 `task tracker init` 里。
+  `init` 只在两处看一眼 git remote——新建追踪段且平台/owner/repo 有空位时（旗标齐全就连
+  `git` 都不跑），以及段已存在但字段有空位时回填；自动 init 不带追踪旗标
+  且目录里还没有 `external_tracker` 段，探测根本不会被触发。用户在仓库里跑
+  `init --tracker online` 时拿到 remote 里的坐标是预期行为，不是需要关掉的副作用。
   已初始化（存在 `.specrune/workflow.md`）的项目不会再跑自动 init，追踪旗标就没了落点：
   安装器**不报错**（install 必须可重复执行，同一行命令重跑不该突然退出 2），而是往
   stderr 打一行告警，点明旗标本次未生效并给出 `specrune init --tracker …` 与

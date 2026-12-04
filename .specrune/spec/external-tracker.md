@@ -71,6 +71,44 @@ agent）只有这些字段可给，静默忽略会让调用方拿着退出码 0 
 走到早退分支，退出码 0、段内什么都没变，正是静默忽略。`init --tracker <local\|online>`
 只改 `mode` 这一行（其余内容逐字保留），这是「老仓库切 online」与「回滚 local」的唯一入口；
 同时给出的平台旗标必须与段内一致，否则报错——`init` 不覆盖已有段，静默忽略会让人以为平台换了。
+切到 online 时若段内 `type` / `owner` / `project` / `token_env` / `base_url` 有空位，
+`FillExternalTrackerFields()` 只补空位（已有值、注释、键序逐字不动）：缺字段的段过不了
+`tracker.Config.Validate`，online 模式会直接不可用，而 `SetExternalTracker` 的「段已存在即
+拒绝」语义挡着，补不了。
+
+段内字段有空位时就补，不必先切 online：裸 `init`（不给 `--tracker`）发现段里 `owner:` 空着
+也会补上，否则手写段只能靠手改。补不出任何东西时不写盘、不打成功行——退出码 0、零字节变化
+却被报成「已补齐」比不说更贵。一样的道理，`base_url` 也算空位（自托管实例漏了它会拿 SaaS 的
+API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位」只决定要不要再看一眼探测，
+最终写不写由实际补出来的值决定。
+
+平台与 owner/repo 的缺省值**从 git remote 探测**：`DefaultRemoteName()` 取 `origin`（没有就取
+列表第一个），`GitRemoteURL()` 读 URL，`DetectTrackerFromRemote()`（`internal/cli/tracker_remote.go`）
+做纯字符串解析——认 `git@host:path`、`ssh://`、`https://` 三种形态（`.git`、末尾斜杠、userinfo、
+端口均可），按 host 判平台：`github.com` / `gitlab.com` / `dev.azure.com` /
+`*.visualstudio.com` / `ssh.dev.azure.com` / `vs-ssh.visualstudio.com`，以及 host 名含 `github`
+或 `gitlab` 的自托管实例（这两种同时填 `base_url`：GitHub 写 `https://<host>/api/v3`，GitLab
+写 `https://<host>`，因为 GitLab 客户端自己会拼 `/api/v4`）。GitLab 的 owner 取完整 group
+路径（`g/sub`），Azure 的 `project` 取 project 段而非仓库名。host 同时含两个品牌名
+（`github-gitlab.corp`）时不猜，返回 false 让人来选；`www.` 前缀归一后不算自托管，否则会写出
+一个不存在的 `https://www.github.com/api/v3`。
+
+探测的三条边界：
+
+- **显式旗标优先**，探测只补空位；三个平台字段都由旗标给全时连 `git` 都不跑。
+- **认错比不认坏**：host 认不出、路径段数不对、`file://` 与本地路径一律返回 false，调用方
+  退回原来的交互问答/用法错，不新增错误。显式平台与探测平台不一致时也不混填
+  owner/repo——那属于另一个平台，拼起来过不了 `Validate`。
+- 探测纯本地，不发网络请求、不读 `.git/config`、不向上或向下搜索其他 git 仓库（父目录不是
+  仓库时猜子目录会猜错），`--no-probe` 的语义不受影响。
+
+探测静默生效，所以结果必须可见：非 `--json` 时在 OK 行后打一行
+`追踪配置来自 git remote origin（github:o/r）`；`--json` 的输出多一个
+`tracker` 对象（`source` / `type` / `owner` / `project`），`source` 三种取值：
+`git-remote:<remote 名>`（坐标来自 remote）、`flags`（坐标全由命令行旗标给出）、
+`default`（只把 `token_env` 按平台缺省名补齐，坐标一项未动）；没动追踪段时整个键省缺。
+探测落空且即将进入交互问答时多打一行
+`未从 git remote 自动探测到平台，下面几项需要手填：`——不是错误，退出码不变。
 
 两条跨命令约束：
 
