@@ -121,28 +121,11 @@ init 绝不安装技能也不写宿主文件。成功只剩一行结果加至多
 
 ## 清单与模板集合的差集：孤儿必须可被报告 {#manifest-template-diff}
 
-### 背景：清单与模板集合的覆盖面必须一致 {#manifest-diff-background}
+### 根因：`AnalyzeChanges` 只遍历本次模板集合的 key {#manifest-diff-root-cause}
 
-`AnalyzeChanges` 的分类循环遍历的是**本次模板集合的 key**（`specrune/updater.go`）。
-一个记在 `.specrune/.template-hashes.json` 里、但已不在模板集合中的路径，于是：
-
-- 走不到 `ChangeUserDeleted` 分支——那条分支要求路径**先**在 `templates` 里；
-- 进不了任何一桶，因此不会被写盘、不被清理；
-- **不会被报告**。
-
-清单说「这个文件归本工具管」，而 update 的代码**永远不会来看它**。这类路径对
-`specrune update` 完全隐形，直到 uninstall 按清单逐条 unlink 时才第一次被碰到。
-
-**同一根因已经发作两次**，两次都是人工清理：
-
-| # | 孤儿 | 发现方式 | 处置 |
-|---|---|---|---|
-| 1 | `.agents/skills/specrune-channel/` 6 个文件 | 人工审计 | 已手工删（`f128ae9` 删 core 资产时漏了安装副本） |
-| 2 | `.specrune/agents/*.md` 5 条 | 2026-10-05 审计 | 本节移除清单条目（定性见任务 design.md） |
-
-`specrune/workflowtemplates.go` 顶部那条既有注释（「必须**移除**哈希条目——否则 update 会静默地
-把用户选定的变体覆盖回 native」）记的是同一个坑的**另一种**症状：那次是「错误覆盖」，
-这次是「彻底隐形」。**同一根因，两种症状。**
+差集的来历与两次发作记录见附录（`#manifest-diff-background`）：一个记在
+`.specrune/.template-hashes.json` 里、已不在模板集合中的路径，既不进任何一桶、也不被报告——
+直到 uninstall 按清单逐条 unlink 才第一次被碰到。
 
 ### 契约：`update` 必须报告差集 {#manifest-diff-contract}
 
@@ -246,6 +229,28 @@ uninstall 安全边界，把上述范围差异一次抹平，代价（一条错�
 ## 附录
 
 > 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+
+### 清单差集的根因：覆盖面必须一致 {#manifest-diff-background}
+
+正文只留结论；这里是完整来历。具体症状：
+
+- 走不到 `ChangeUserDeleted` 分支——那条分支要求路径**先**在 `templates` 里；
+- 进不了任何一桶，因此不会被写盘、不被清理；
+- **不会被报告**。
+
+清单说「这个文件归本工具管」，而 update 的代码**永远不会来看它**。这类路径对
+`specrune update` 完全隐形，直到 uninstall 按清单逐条 unlink 时才第一次被碰到。
+
+**同一根因已经发作两次**，两次都是人工清理：
+
+| # | 孤儿 | 发现方式 | 处置 |
+|---|---|---|---|
+| 1 | `.agents/skills/specrune-channel/` 6 个文件 | 人工审计 | 已手工删（`f128ae9` 删 core 资产时漏了安装副本） |
+| 2 | `.specrune/agents/*.md` 5 条 | 2026-10-05 审计 | 正文移除清单条目（定性见任务 design.md） |
+
+`specrune/workflowtemplates.go` 顶部那条既有注释（「必须**移除**哈希条目——否则 update 会静默地
+把用户选定的变体覆盖回 native」）记的是同一个坑的**另一种**症状：那次是「错误覆盖」，
+这次是「彻底隐形」。**同一根因，两种症状。**
 
 ### 上游现状 {#upstream-status}
 
