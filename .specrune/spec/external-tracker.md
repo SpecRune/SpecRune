@@ -39,14 +39,14 @@
 
 | 形态 | 读点 | 语义 |
 |---|---|---|
-| `task tracker init [<任务>] [--type --owner --project --token-env --base-url] [--no-probe]` | `trackerInit` | 带配置旗标 = 首次配置，写 `external_tracker` 段，段已存在则**拒绝覆盖**（不做迁移）；不带旗标 = 读配置 + 探测平台，给了任务就写仓级引用。缺旗标的 usage 判定在 `requireRepo` 之前。`--no-probe` 写完段就停，不要求 token、不联网——setup 阶段只落「用哪种追踪」这个项目级决定，token 是机器级凭证（缺 token 时默认路径连段都写不进去：`trackerPlatform` 先报 `env 变量 … 未设置`）；不带它时默认路径逐字不变（写段 + 探测）。首次配置写出的段**显式带 `mode: online`**：段里只有平台字段、没写 `mode` 时 `TrackerMode` 按 `local` 读，落盘等于零效果（`adopt` 随即报「只用于在线模式」）。`--json` 载荷的 `probed` 如实反映是否探测过 |
+| `task tracker init [<任务>] [--type --owner --project --token-env --base-url] [--no-probe] [--token-source <来源>]` | `trackerInit` | 带配置旗标 = 首次配置，写 `external_tracker` 段，段已存在则**拒绝覆盖**（不做迁移）；不带旗标 = 读配置 + 探测平台，给了任务就写仓级引用。缺旗标的 usage 判定在 `requireRepo` 之前。`--no-probe` 写完段就停，不要求 token、不联网——setup 阶段只落「用哪种追踪」这个项目级决定，token 是机器级凭证；不带它时默认路径要拿到令牌（`env` → 本机已登录凭据的兜底链，见 [令牌来源与 host 闸](#tracker-credentials)）。`--json` 载荷的 `probed` 如实反映是否探测过，探测过时还带 `token_source` |
 | `task tracker link <任务> <issue URL>` | `trackerLink` | 从 URL 解析平台 / owner / project / 号码；与 config 不一致时**硬错**而不是警告——错位时 `meta.tracker` 记 URL 侧、push/pull 走 config 侧，push 会去更新**错仓库**的 issue |
 | `task tracker link-pr <任务> <PR/MR URL>` | `trackerLinkPR` | 记 `meta.pr_ref = 平台:owner/project#号码`，供 `comment` 选落点；URL 的平台或仓库与 config 不一致时硬错（评论会发到别处的号码上）。Azure 的 PR URL 与平台评论端点直接拒绝 |
-| `task tracker comment <任务> [<文件>] [--pr <号码>\|--issue] [--stdin] [--list]` | `trackerComment` | 落点优先级：显式 `--pr` > 显式 `--issue` > `meta.pr_ref` > `meta.tracker`；都没关联则报错（不建野 issue）。正文来自文件或 `--stdin`，**空正文是用法错**；`--pr` 与 `--issue` 互斥。只追加留言，**不提交 review 状态**（REQUEST_CHANGES / APPROVE）——用个人 token 冒充批准会把「agent 评审」记成「用户批准」，且只有 GitHub 有原生 review 状态（GitLab 要 Premium、Azure 只有投票）。`--list` 列已有评论，按时间正序全部打印；超过 20 条时打印**最新**窗口的 20 条，并在开头另报被省略的较早条数（`--json` 拿全量） |
-| `task tracker push <任务>` | `trackerPush` | 无 issue 号码 → 创建 issue 并把号码写回 `meta.tracker`；有号码 → 更新。状态映射：`completed` → closed，`canceled` → closed + not_planned，其余 → open。Azure DevOps 只推 title/body，不推状态（`System.State` 依赖 process）。**在线模式不推 body**：issue body 就是正文权威，用「描述 + PRD 路径」那份覆盖它等于一次收尾推送抹掉 prd/design/implement 三节；push 只推标题与状态，顺手把响应里的正文写进缓存。本地模式反之——issue 是 md 的镜像，body 跟着 md 走 |
-| `task tracker pull <任务>` | `trackerPull` | 只读远端状态写 `meta.tracker_remote_state`，**不改本地 `status`**——本地状态只有 `task set-status` 写 |
-| `task tracker adopt <任务> [--remove]` | `trackerAdopt` | 把本地三份 md 迁进远端分节后删本地；`--remove` 只删本地不写远端，因此逐节确认远端确有该分节才删，否则本地保留并告警。仅在线模式可用 |
-| `task doc <任务> [<prd\|design\|implement>] [--show\|--set --stdin\|--refresh]` | `taskDoc`（`internal/cli/taskdoc.go`） | 在线模式读 / 写 / 刷新分节；本地模式读 / 写 md。`--set` 空输入是 UsageError；`--refresh` 不接受文档名，`--show` 与 `--set` 互斥（都报 usage 错，不静默取一个） |
+| `task tracker comment <任务> [<文件>] [--pr <号码>\|--issue] [--stdin] [--list] [--token-source <来源>]` | `trackerComment` | 落点优先级：显式 `--pr` > 显式 `--issue` > `meta.pr_ref` > `meta.tracker`；都没关联则报错（不建野 issue）。正文来自文件或 `--stdin`，**空正文是用法错**；`--pr` 与 `--issue` 互斥。只追加留言，**不提交 review 状态**（REQUEST_CHANGES / APPROVE）——用个人 token 冒充批准会把「agent 评审」记成「用户批准」，且只有 GitHub 有原生 review 状态（GitLab 要 Premium、Azure 只有投票）。`--list` 列已有评论，按时间正序全部打印；超过 20 条时打印**最新**窗口的 20 条，并在开头另报被省略的较早条数（`--json` 拿全量） |
+| `task tracker push <任务> [--token-source <来源>]` | `trackerPush` | 无 issue 号码 → 创建 issue 并把号码写回 `meta.tracker`；有号码 → 更新。状态映射：`completed` → closed，`canceled` → closed + not_planned，其余 → open。Azure DevOps 只推 title/body，不推状态（`System.State` 依赖 process）。**在线模式不推 body**：issue body 就是正文权威，用「描述 + PRD 路径」那份覆盖它等于一次收尾推送抹掉 prd/design/implement 三节；push 只推标题与状态，顺手把响应里的正文写进缓存。本地模式反之——issue 是 md 的镜像，body 跟着 md 走 |
+| `task tracker pull <任务> [--token-source <来源>]` | `trackerPull` | 只读远端状态写 `meta.tracker_remote_state`，**不改本地 `status`**——本地状态只有 `task set-status` 写 |
+| `task tracker adopt <任务> [--remove] [--token-source <来源>]` | `trackerAdopt` | 把本地三份 md 迁进远端分节后删本地；`--remove` 只删本地不写远端，因此逐节确认远端确有该分节才删，否则本地保留并告警。仅在线模式可用 |
+| `task doc <任务> [<prd\|design\|implement>] [--show\|--set --stdin\|--refresh] [--token-source <来源>]` | `taskDoc`（`internal/cli/taskdoc.go`） | 在线模式读 / 写 / 刷新分节；本地模式读 / 写 md。`--set` 空输入是 UsageError；`--refresh` 不接受文档名，`--show` 与 `--set` 互斥（都报 usage 错，不静默取一个） |
 
 `specrune init` 的追踪选项：`--tracker local\|online`、`--tracker-type`、`--tracker-owner` /
 `--tracker-project`（GitHub 的 owner/repo 同此）；无旗标且是终端时按同一顺序问，`--json` 视为
@@ -112,8 +112,9 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
 
 两条跨命令约束：
 
-- **token 只从 env 读**，config 里只存变量名（`external_tracker.token_env`）。
-  `.specrune/config.yaml` 是入库文件，写进 token 值等于把凭证提交进 git。
+- **token 不落 config**，config 里只存变量名（`external_tracker.token_env`）。
+  `.specrune/config.yaml` 是入库文件，写进 token 值等于把凭证提交进 git；
+  令牌的取得顺序与 host 闸见 [令牌来源与 host 闸](#tracker-credentials)。
 - **issue body 里的 PRD 链接用仓库相对路径**（`filepath.Rel` 后转斜杠），不是本机绝对路径：
   body 发到远端，绝对路径会泄露用户名与本地目录布局。
 - **在线模式的 CLI 级测试必须显式写 `mode: online`**（夹具里 `Config.Mode = ModeOnline`，或 `SetTrackerMode`）。
@@ -122,6 +123,60 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
   （GitLab），GitHub 的 issue 与 PR 共用 `comments` 端点，号码对就绿。
 - **在线模式下 `pr_url` 记 issue URL**：看板拿它做可点链接，`meta.tracker` 是结构化身份
   （`平台:owner/project#号码`）。两者同源，`pr_url` 不再是「PR 专用」。
+
+## 令牌来源与 host 闸 {#tracker-credentials}
+
+令牌只来自两处，**永远不读 `config.yaml`**：`external_tracker.token_env` 指向的环境变量，
+以及本机已登录的 CLI 凭据。类型只有一个：`tracker.Credential{Token, Scheme, Source}`
+（`core/internal/tracker/credential.go`，`Scheme` = `pat` | `aad`）。取令牌是 CLI 的职责
+（`core/internal/cli/tracker_cred.go`），把 `Credential` 变成鉴权头才是平台的职责——
+`tracker.New` 的入参因此是 `Credential` 而不是裸字符串。
+
+| 来源 | 拿令牌的命令 | 平台 | Scheme |
+|---|---|---|---|
+| `env` | — | 全部 | `pat` |
+| `gh` | `gh auth token --hostname <host>` | GitHub | `pat` |
+| `git-credential` | `git credential fill`（stdin 给 `protocol=https` + `host`） | 全部（https 凭据） | `pat` |
+| `az` | `az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798` | Azure DevOps 云 | `aad` |
+
+- **顺序**：`env` 命中即用（旧行为，优先级不变）；`auto` 兜底依次试 `gh`（仅 GitHub）/
+  `git-credential`（全部）/ `az`（仅 Azure DevOps）。GitLab 没有命令行凭据助手，只剩 https 凭据。
+- **host 闸**：`base_url` 为空（SaaS 默认）→ 本机凭据直接可用；`base_url` 有值 → 只有它的 host
+  与本仓库 git remote 的 host 相同才自动复用，否则报错并给两条出路（`export <token_env>`，或
+  `--token-source` 显式越闸）。理由：`config.yaml` 是入库文件，一条 PR 就能把 base_url 改到任意
+  主机，本机已登录的令牌不该跟着走。取令牌用的 host 是**站点** host（`github.com`），
+  `base_url` 的 `api.` 前缀只在 `github` 上剥掉——`api.gitlab.corp` 这类自托管站点里 `api.`
+  是主机名的一部分，剥了就去错主机要凭据、闸也会误判不同源。
+- **`--token-source`**：`auto|env|gh|git-credential|az`。显式值跳过 host 闸、**不写** config；
+  来源与平台不匹配（`gh` 对 GitLab、`az` 对 GitHub）在跑命令前就报错。`init --no-probe` 不取
+  令牌也要先校验取值，`task doc` 只在 `--refresh` / `--set` 上认它（读路径不联网）。闸拒绝时
+  提示的「可显式指定的来源」按平台与云判据过滤（GitLab 不列 `gh`，自托管 Azure 不列 `az`）。
+- **`--token-source env`** 要求 env 已设置，落空直接报错，不退化到兜底——显式指定就是不许
+  别的来源顶上。
+- **AAD 只对云**：`az` 令牌是 Entra Bearer，只在 `azure-devops` 且 `base_url` 指向云
+  （`dev.azure.com` / `*.visualstudio.com` / `*.azure.com`）时可用；Azure DevOps Server 只认 PAT，
+  这个组合在 `tracker.New` 里直接拒绝。PAT 走 `SetBasicAuth("", token)`，AAD 走
+  `Authorization: Bearer`，二选一，不混发。判据在 CLI 侧先过一次：非云的 azure 链**不追加** `az`
+  （attempts 里留一行「跳过」），显式 `--token-source az` 也直接报错，不去跑一条注定白跑的
+  命令。
+- **不缓存**：每次命令现取。`az` 的 Entra 令牌约 1 小时过期，缓存它等于自带一个过期时钟。
+- **子进程**：每次调用 5 秒超时、不经 shell、链预算 `3 × 5s`（hang 住的助手不能拖死整个命令）；
+  预算耗尽记「链预算耗尽，未执行」，不让后面没跑的命令背锅。stderr 摘要里形如 `password=` /
+  `x-access-token=` / `username=` / `token=` / `Authorization:` 的行一律丢弃；保留行里 URL 的
+  用户信息段（`user:pass@`，或令牌当用户名的 `<token>@`——CI 里常见）整体抹成 `***@`，因为
+  凭据助手出错时常把整条 URL 回显进诊断句。
+- **可见性**：来源不是 `env` 时人读输出补 `（令牌来源: gh:github.com）`；`--json` 载荷带
+  `token_source`（`env` 形态是 `env:<变量名>`），覆盖所有需要令牌的命令：`tracker init`、
+  `push` / `pull` / `comment` / `adopt`、`doc --refresh` / `--set`、`task create`（在线模式建
+  issue 时）。错误里只出现来源名与变量名，绝不含令牌值。
+- **裸 `--token-source`**：漏写取值是用法错，不落 `auto`——静默按兜底链换来源正是这个旗标
+  要消灭的事（与裸 `--pr` 同一处置）。
+- **env 只警告不拦截**：env 是用户显式导出，`base_url` 与 remote host 不一致时往 stderr 打
+  一行警告（连「没有可用 remote、无法确认同源」也警告）；硬闸只对自动兜底生效——否则一条
+  `--base-url` 打错就会把人挡在门外。警告走明文 stderr、不经样式层：`--json` 的检查点连
+  stderr 里的 ANSI 都不允许有。
+- **空令牌直接拒绝**：`Credential.normalize` 不接受空令牌，不悄悄退化成匿名请求
+  （匿名访问私有 issue 只会得到 404，诊断成本远高于提前报错）。
 
 ## 正文分节与漂移 {#tracker-body-sections}
 

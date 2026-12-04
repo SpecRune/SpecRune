@@ -264,22 +264,35 @@ func DefaultTokenEnv(platform string) string {
 	return ""
 }
 
-// New 按配置装配 Platform。token 从调用方传入（本包不读 env，便于测试）。
-func New(cfg Config, token string, client *http.Client) (Platform, error) {
+// New 按配置装配 Platform。creds 从调用方传入（本包不读 env、不跑子进程，便于测试）：
+// 令牌从哪来是 CLI 的职责，鉴权方式怎么落地才是平台的职责。
+func New(cfg Config, creds Credential, client *http.Client) (Platform, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
+	creds, err := creds.normalize()
+	if err != nil {
+		return nil, err
+	}
 	cfg = cfg.Normalize()
+	if creds.Scheme == SchemeAAD {
+		if cfg.Type != "azure-devops" {
+			return nil, fmt.Errorf("%s 令牌只用于 Azure DevOps，当前平台是 %s", SchemeAAD, cfg.Type)
+		}
+		if !IsAzureCloudBaseURL(cfg.BaseURL) {
+			return nil, fmt.Errorf("%s 令牌只对 Azure DevOps 云有效，base_url %s 指向本地 Server，只能用 %s", SchemeAAD, cfg.BaseURL, SchemePAT)
+		}
+	}
 	if client == nil {
 		client = &http.Client{Timeout: 60 * time.Second}
 	}
 	switch cfg.Type {
 	case "github":
-		return &GitHub{cfg: cfg, token: token, client: client}, nil
+		return &GitHub{cfg: cfg, token: creds.Token, client: client}, nil
 	case "gitlab":
-		return &GitLab{cfg: cfg, token: token, client: client}, nil
+		return &GitLab{cfg: cfg, token: creds.Token, client: client}, nil
 	case "azure-devops":
-		return &Azure{cfg: cfg, token: token, client: client}, nil
+		return &Azure{cfg: cfg, token: creds.Token, scheme: creds.Scheme, client: client}, nil
 	}
 	return nil, fmt.Errorf("未知平台类型: %s", cfg.Type)
 }

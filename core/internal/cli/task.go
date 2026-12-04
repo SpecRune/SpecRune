@@ -106,7 +106,7 @@ func (a *App) taskHelp() {
   create <标题> --slug <S> --description <描述>
         [--assignee A] [--priority P] [--parent P] [--depends-on T]
         [--package <包名>] [--base-branch B] [--meta K=V]
-        [--no-start] [--force] [--verbose]
+        [--no-start] [--force] [--verbose] [--token-source <来源>]
                           建立任务并绑定为本会话活跃任务（--no-start 只建不绑）
                           --slug 必填：ASCII 字母/数字/连字符，标题不做推导
                           --depends-on 可重复或逗号分隔；依赖必须是同一父下的
@@ -235,6 +235,11 @@ func (a *App) taskCreate(args []string) error {
 	if err != nil {
 		return err
 	}
+	// 在线模式建 issue 时用得到；裸旗标在这里就要报错，不能等到 trackerPlatform 里静默落 auto。
+	tokenSource, err := tokenSourceFlag(flags)
+	if err != nil {
+		return err
+	}
 	platform, contextKey := specrune.DetectPlatform(), ""
 	if !flags.boolFlag("no-start") {
 		platform, contextKey, err = a.session(flags)
@@ -282,13 +287,14 @@ func (a *App) taskCreate(args []string) error {
 	}
 
 	var remote struct {
-		TaskRef   string   `json:"taskRef"`
-		DirName   string   `json:"dirName"`
-		TaskDir   string   `json:"taskDir"`
-		Activated bool     `json:"activated"`
-		CreatedJL bool     `json:"createdJl"`
-		Tracker   string   `json:"tracker,omitempty"`
-		Warnings  []string `json:"warnings"`
+		TaskRef     string   `json:"taskRef"`
+		DirName     string   `json:"dirName"`
+		TaskDir     string   `json:"taskDir"`
+		Activated   bool     `json:"activated"`
+		CreatedJL   bool     `json:"createdJl"`
+		Tracker     string   `json:"tracker,omitempty"`
+		TokenSource string   `json:"token_source,omitempty"`
+		Warnings    []string `json:"warnings"`
 	}
 	res, err := specrune.CreateTask(root, params)
 	if err != nil {
@@ -302,7 +308,7 @@ func (a *App) taskCreate(args []string) error {
 	// **正确形态**：`task tracker push` 在任务没有 meta.tracker 时会新建 issue，
 	// 光靠它补建不会认领已建好的那个（会留下孤儿），所以同时给出 tracker link。
 	if res.Online {
-		if ref, cerr := a.createRemoteIssue(root, res.TaskDir, title, params.Description); cerr != nil {
+		if ref, credSource, cerr := a.createRemoteIssue(root, res.TaskDir, title, params.Description, tokenSource); cerr != nil {
 			// ref 非空说明 issue 已经建好、只是写回本地失败：这时必须把号码和认领
 			// 命令一起报出来，否则用户照着 push 再建一个，远端就多一个孤儿。
 			hint := "（稍后用 specrune task tracker push " + res.DirName + " 新建，或 specrune task tracker link " + res.DirName + " <issue URL> 认领已有 issue）"
@@ -312,6 +318,7 @@ func (a *App) taskCreate(args []string) error {
 			remote.Warnings = append(remote.Warnings, "在线模式创建 issue 失败: "+cerr.Error()+hint)
 		} else {
 			remote.Tracker = ref
+			remote.TokenSource = credSource
 		}
 	}
 

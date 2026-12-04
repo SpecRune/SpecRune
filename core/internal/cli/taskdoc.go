@@ -35,13 +35,16 @@ func (a *App) taskDocHelp() {
   --stdin                 从标准输入读正文（空输入拒绝）
   --refresh               只用于在线模式；本地模式报错
   --json                  结果以 JSON 输出
+  --token-source <来源>   只对 --refresh / --set 生效（读路径不联网）：auto（缺省）| env |
+                          gh | git-credential | az（缺省 auto：env → 本机已登录凭据；
+                          显式值跳过 host 闸）
   -h, --help              显示本帮助
 
 本地模式读写任务目录下的 md 文件；在线模式读写 issue body 的分节，
 本地缓存落在 .specrune/.runtime/tasks/<任务>/body.md（gitignored）。
 
 关联命令:
-  specrune task tracker adopt <任务> [--remove]
+  specrune task tracker adopt <任务> [--remove] [--token-source <来源>]
                           在线模式：把本地 prd/design/implement 迁进 issue body
                           分节后删除本地文件；--remove 只删本地不写远端
 `)
@@ -99,12 +102,22 @@ func (a *App) taskDoc(args []string) error {
 		return usagef("--show 与 --set 互斥（默认就是读正文）")
 	}
 
+	// --token-source 只对联网写回的两条路径有意义；默认读路径不联网，
+	// 静默忽略会让人以为它生效了。
+	source, err := tokenSourceFlag(flags)
+	if err != nil {
+		return err
+	}
+	if source != "" && !flags.boolFlag("refresh") && !flags.boolFlag("set") {
+		return usagef("--token-source 只对 --refresh / --set 生效（读路径只读本地缓存与 md，不联网）")
+	}
+
 	switch {
 	case flags.boolFlag("refresh"):
 		if !isOnline {
 			return fmt.Errorf("本地模式的正文就是任务目录下的 md 文件，无需刷新（--refresh 只用于在线模式）")
 		}
-		return a.taskDocRefresh(root, task, jsonOut)
+		return a.taskDocRefresh(root, task, jsonOut, source)
 
 	case flags.boolFlag("set"):
 		if name == "" {
@@ -117,7 +130,7 @@ func (a *App) taskDoc(args []string) error {
 		if err != nil {
 			return fmt.Errorf("读取标准输入失败: %w", err)
 		}
-		return a.taskDocSet(root, task, name, string(content), isOnline, jsonOut)
+		return a.taskDocSet(root, task, name, string(content), isOnline, jsonOut, source)
 	}
 
 	// 默认（含 --show）：读正文。在线模式读缓存，本地模式读 md 文件。
@@ -211,12 +224,12 @@ func (a *App) taskDocStatus(root string, task *specrune.TaskInfo, online bool, j
 }
 
 // taskDocRefresh 从远端抓 body 写缓存，并报告缓存与远端的漂移。
-func (a *App) taskDocRefresh(root string, task *specrune.TaskInfo, jsonOut bool) error {
-	cfg, rel, p, err := a.taskTrackerPlatform(root, task)
+func (a *App) taskDocRefresh(root string, task *specrune.TaskInfo, jsonOut bool, source string) error {
+	cfg, rel, p, err := a.taskTrackerPlatform(root, task, source)
 	if err != nil {
 		return err
 	}
-	remote, err := p.Get(context.Background(), rel.Number)
+	remote, err := p.Platform.Get(context.Background(), rel.Number)
 	if err != nil {
 		return fmt.Errorf("读取 issue #%d 失败: %w", rel.Number, err)
 	}
@@ -232,9 +245,10 @@ func (a *App) taskDocRefresh(root string, task *specrune.TaskInfo, jsonOut bool)
 		return a.printJSON(map[string]any{
 			"ok": true, "task": task.DirName, "tracker": rel.String(),
 			"remote_state": remote.State, "drift": drift, "cache": specrune.TaskDocCacheRel(root, task.DirName),
+			"token_source": p.Source,
 		})
 	}
-	a.ui().OKf("%s %s #%d → %s", a.ui().OkMark(), cfg.Type, rel.Number, specrune.TaskDocCacheRel(root, task.DirName))
+	a.ui().OKf("%s %s #%d → %s%s", a.ui().OkMark(), cfg.Type, rel.Number, specrune.TaskDocCacheRel(root, task.DirName), p.sourceSuffix())
 	if drift != "" {
 		a.uiErr().Warn("! %s", drift)
 	}
@@ -242,7 +256,7 @@ func (a *App) taskDocRefresh(root string, task *specrune.TaskInfo, jsonOut bool)
 }
 
 // taskDocSet 写入一份正文：在线模式改远端 body 并更新缓存，本地模式改 md。
-func (a *App) taskDocSet(root string, task *specrune.TaskInfo, name, content string, online bool, jsonOut bool) error {
+func (a *App) taskDocSet(root string, task *specrune.TaskInfo, name, content string, online bool, jsonOut bool, source string) error {
 	if strings.TrimSpace(content) == "" {
 		return usagef("正文为空（从 stdin 读到 0 字节）——拒绝把正文清空；确实要清空请直接编辑远端")
 	}
@@ -258,13 +272,13 @@ func (a *App) taskDocSet(root string, task *specrune.TaskInfo, name, content str
 		return nil
 	}
 
-	cfg, rel, p, err := a.taskTrackerPlatform(root, task)
+	cfg, rel, p, err := a.taskTrackerPlatform(root, task, source)
 	if err != nil {
 		return err
 	}
 	// 基底用远端当前 body，不用缓存：远端可能已经被别人改过，拿缓存当基底
 	// 会把那些改动整份覆盖掉——那正是本任务要消除的双写漏洞。
-	remote, err := p.Get(context.Background(), rel.Number)
+	remote, err := p.Platform.Get(context.Background(), rel.Number)
 	if err != nil {
 		return fmt.Errorf("读取 issue #%d 失败: %w", rel.Number, err)
 	}
@@ -272,7 +286,7 @@ func (a *App) taskDocSet(root string, task *specrune.TaskInfo, name, content str
 	if err != nil {
 		return err
 	}
-	updated, err := p.Update(context.Background(), rel.Number, tracker.UpdateInput{Body: newBody})
+	updated, err := p.Platform.Update(context.Background(), rel.Number, tracker.UpdateInput{Body: newBody})
 	if err != nil {
 		return fmt.Errorf("更新 issue #%d 失败: %w", rel.Number, err)
 	}
@@ -281,9 +295,9 @@ func (a *App) taskDocSet(root string, task *specrune.TaskInfo, name, content str
 	}
 	_ = specrune.SetTaskMeta(task.Directory, "tracker_remote_state", updated.State)
 	if jsonOut {
-		return a.printJSON(map[string]any{"ok": true, "task": task.DirName, "doc": name, "tracker": rel.String(), "remote_state": updated.State})
+		return a.printJSON(map[string]any{"ok": true, "task": task.DirName, "doc": name, "tracker": rel.String(), "remote_state": updated.State, "token_source": p.Source})
 	}
-	a.ui().OKf("%s %s 已写入 %s #%d（%s）", a.ui().OkMark(), name, cfg.Type, rel.Number, updated.URL)
+	a.ui().OKf("%s %s 已写入 %s #%d（%s）%s", a.ui().OkMark(), name, cfg.Type, rel.Number, updated.URL, p.sourceSuffix())
 	return nil
 }
 
@@ -328,25 +342,25 @@ func driftSections(before, after string) []string {
 }
 
 // taskTrackerPlatform 校验在线模式前置条件并装配平台客户端。
-func (a *App) taskTrackerPlatform(root string, task *specrune.TaskInfo) (*tracker.Config, *tracker.Reference, tracker.Platform, error) {
+func (a *App) taskTrackerPlatform(root string, task *specrune.TaskInfo, source string) (*tracker.Config, *tracker.Reference, trackerConn, error) {
 	cfg, err := a.trackerLoadConfig(root)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, trackerConn{}, err
 	}
 	if !cfg.IsOnline() {
-		return nil, nil, nil, fmt.Errorf("任务 %s 处于本地模式（external_tracker.mode 缺省为 local）——正文就是任务目录下的 md 文件", task.DirName)
+		return nil, nil, trackerConn{}, fmt.Errorf("任务 %s 处于本地模式（external_tracker.mode 缺省为 local）——正文就是任务目录下的 md 文件", task.DirName)
 	}
 	trackerStr, _ := task.Meta()["tracker"].(string)
 	if !strings.Contains(trackerStr, "#") {
-		return nil, nil, nil, fmt.Errorf("任务没有关联具体 issue（meta.tracker = %q）——先运行 specrune task tracker push %s", trackerStr, task.DirName)
+		return nil, nil, trackerConn{}, fmt.Errorf("任务没有关联具体 issue（meta.tracker = %q）——先运行 specrune task tracker push %s", trackerStr, task.DirName)
 	}
 	rel, err := tracker.ParseReference(trackerStr)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("meta.tracker 格式错误: %w", err)
+		return nil, nil, trackerConn{}, fmt.Errorf("meta.tracker 格式错误: %w", err)
 	}
-	p, err := a.trackerPlatform(cfg)
+	p, err := a.trackerPlatform(root, cfg, source)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, trackerConn{}, err
 	}
 	return cfg, rel, p, nil
 }
@@ -385,6 +399,10 @@ func (a *App) trackerAdopt(args []string) error {
 	if !cfg.IsOnline() {
 		return fmt.Errorf("adopt 只用于在线模式：先在 config.yaml 的 external_tracker 段写 mode: online")
 	}
+	tokenSource, err := tokenSourceFlag(flags)
+	if err != nil {
+		return err
+	}
 
 	local := map[string]string{}
 	for _, n := range specrune.DocNames {
@@ -397,14 +415,14 @@ func (a *App) trackerAdopt(args []string) error {
 		}
 	}
 
-	_, rel, p, err := a.taskTrackerPlatform(root, task)
+	_, rel, p, err := a.taskTrackerPlatform(root, task, tokenSource)
 	if err != nil {
 		return err
 	}
 	body := ""
 	remoteState := ""
 	if len(local) > 0 && !flags.boolFlag("remove") {
-		body, err = a.currentIssueBody(rel, p)
+		body, err = a.currentIssueBody(rel, p.Platform)
 		if err != nil {
 			return err
 		}
@@ -416,14 +434,14 @@ func (a *App) trackerAdopt(args []string) error {
 				}
 			}
 		}
-		updated, uerr := p.Update(context.Background(), rel.Number, tracker.UpdateInput{Body: body})
+		updated, uerr := p.Platform.Update(context.Background(), rel.Number, tracker.UpdateInput{Body: body})
 		if uerr != nil {
 			return fmt.Errorf("更新 issue #%d 失败: %w", rel.Number, uerr)
 		}
 		body, remoteState = updated.Body, updated.State
 	}
 	if body == "" {
-		remote, gerr := p.Get(context.Background(), rel.Number)
+		remote, gerr := p.Platform.Get(context.Background(), rel.Number)
 		if gerr != nil {
 			return fmt.Errorf("读取 issue #%d 失败: %w", rel.Number, gerr)
 		}
@@ -455,16 +473,16 @@ func (a *App) trackerAdopt(args []string) error {
 		removed = append(removed, n+".md")
 	}
 	if flags.boolFlag("json") {
-		return a.printJSON(map[string]any{"ok": true, "task": task.DirName, "tracker": rel.String(), "migrated": removed, "kept": kept, "cache": specrune.TaskDocCacheRel(root, task.DirName)})
+		return a.printJSON(map[string]any{"ok": true, "task": task.DirName, "tracker": rel.String(), "migrated": removed, "kept": kept, "cache": specrune.TaskDocCacheRel(root, task.DirName), "token_source": p.Source})
 	}
 	if len(kept) > 0 {
 		a.uiErr().Warn("! 远端没有对应分节，本地保留: %s（用 task tracker adopt 不带 --remove 迁入）", strings.Join(kept, ", "))
 	}
 	if len(removed) == 0 {
-		a.ui().OKf("%s 没有本地 md 需要删除（正文已在 %s #%d）", a.ui().OkMark(), cfg.Type, rel.Number)
+		a.ui().OKf("%s 没有本地 md 需要删除（正文已在 %s #%d）%s", a.ui().OkMark(), cfg.Type, rel.Number, p.sourceSuffix())
 		return nil
 	}
-	a.ui().OKf("%s 已确认 %s #%d 后删除本地: %s", a.ui().OkMark(), cfg.Type, rel.Number, strings.Join(removed, ", "))
+	a.ui().OKf("%s 已确认 %s #%d 后删除本地: %s%s", a.ui().OkMark(), cfg.Type, rel.Number, strings.Join(removed, ", "), p.sourceSuffix())
 	return nil
 }
 
@@ -511,8 +529,8 @@ func (a *App) showOnlineTaskBody(root string, task *specrune.TaskInfo, res ipc.T
 	state := res.TrackerRemoteState
 	cached, hasCache := a.cachedBodyForTask(root, task)
 	drift, note := "", ""
-	if _, rel, p, err := a.taskTrackerPlatform(root, task); err == nil {
-		remote, gerr := p.Get(context.Background(), rel.Number)
+	if _, rel, p, err := a.taskTrackerPlatform(root, task, ""); err == nil {
+		remote, gerr := p.Platform.Get(context.Background(), rel.Number)
 		if gerr != nil {
 			note = "抓不到远端（" + gerr.Error() + "），以下为缓存"
 		} else {

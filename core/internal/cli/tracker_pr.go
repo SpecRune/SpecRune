@@ -20,10 +20,11 @@ import (
 // 拆成单独一份而不是塞回 trackerHelp：flag 帮助完整性测试按文件切对账域
 // （文件即命令族边界），PR/评论的旗标必须在自己的域里出现。
 func (a *App) trackerPRHelp() {
-	fmt.Fprint(a.Stdout, `  comment <任务> [<文件>] [--pr <号码>|--issue] [--stdin] [--list] [--json]
+	fmt.Fprint(a.Stdout, `  comment <任务> [<文件>] [--pr <号码>|--issue] [--stdin] [--list] [--token-source <来源>] [--json]
 
 comment 把一段文本追加到任务关联的 PR（默认，有 PR 时）或 issue 上：正文来自
 文件或 --stdin，空正文拒绝；--list 列出已有评论。只留言，不提交 review 状态。
+--token-source 取值 auto（缺省）/ env / gh / git-credential / az。
 `)
 }
 
@@ -125,7 +126,11 @@ func (a *App) trackerPush(args []string) error {
 	if err != nil {
 		return err
 	}
-	p, err := a.trackerPlatform(cfg)
+	source, err := tokenSourceFlag(flags)
+	if err != nil {
+		return err
+	}
+	p, err := a.trackerPlatform(root, cfg, source)
 	if err != nil {
 		return err
 	}
@@ -147,7 +152,7 @@ func (a *App) trackerPush(args []string) error {
 		if online {
 			body = remoteIssueBody(task.Title, task.Description())
 		}
-		remote, err = p.Create(ctx, tracker.CreateInput{Title: task.Title, Body: body})
+		remote, err = p.Platform.Create(ctx, tracker.CreateInput{Title: task.Title, Body: body})
 		if err != nil {
 			return fmt.Errorf("创建 issue 失败: %w", err)
 		}
@@ -175,7 +180,7 @@ func (a *App) trackerPush(args []string) error {
 			in.State = ""
 			in.StateReason = ""
 		}
-		remote, err = p.Update(ctx, rel.Number, in)
+		remote, err = p.Platform.Update(ctx, rel.Number, in)
 		if err != nil {
 			return fmt.Errorf("更新 issue #%d 失败: %w", rel.Number, err)
 		}
@@ -206,16 +211,16 @@ func (a *App) trackerPush(args []string) error {
 		}
 	}
 	if flags.boolFlag("json") {
-		out := map[string]any{"ok": true, "platform": cfg.Type, "number": remote.Number, "remote_state": remote.State, "tracker": rel.String()}
+		out := map[string]any{"ok": true, "platform": cfg.Type, "number": remote.Number, "remote_state": remote.State, "tracker": rel.String(), "token_source": p.Source}
 		if remote.URL != "" {
 			out["pr_url"] = remote.URL
 		}
 		return a.printJSON(out)
 	}
 	if remote.URL != "" {
-		a.ui().OKf("%s %s #%d（远端 %s）→ %s", a.ui().OkMark(), cfg.Type, remote.Number, remote.State, remote.URL)
+		a.ui().OKf("%s %s #%d（远端 %s）→ %s%s", a.ui().OkMark(), cfg.Type, remote.Number, remote.State, remote.URL, p.sourceSuffix())
 	} else {
-		a.ui().OKf("%s %s #%d（远端 %s）", a.ui().OkMark(), cfg.Type, remote.Number, remote.State)
+		a.ui().OKf("%s %s #%d（远端 %s）%s", a.ui().OkMark(), cfg.Type, remote.Number, remote.State, p.sourceSuffix())
 	}
 	return nil
 }
@@ -296,12 +301,16 @@ func (a *App) trackerPull(args []string) error {
 	if err != nil {
 		return err
 	}
-	p, err := a.trackerPlatform(cfg)
+	source, err := tokenSourceFlag(flags)
+	if err != nil {
+		return err
+	}
+	p, err := a.trackerPlatform(root, cfg, source)
 	if err != nil {
 		return err
 	}
 
-	remote, err := p.Get(context.Background(), rel.Number)
+	remote, err := p.Platform.Get(context.Background(), rel.Number)
 	if err != nil {
 		return fmt.Errorf("读取 issue #%d 失败: %w", rel.Number, err)
 	}
@@ -309,9 +318,9 @@ func (a *App) trackerPull(args []string) error {
 		return err
 	}
 	if flags.boolFlag("json") {
-		return a.printJSON(map[string]any{"ok": true, "platform": cfg.Type, "number": rel.Number, "remote_state": remote.State})
+		return a.printJSON(map[string]any{"ok": true, "platform": cfg.Type, "number": rel.Number, "remote_state": remote.State, "token_source": p.Source})
 	}
-	a.ui().OKf("%s %s #%d（远端 %s）", a.ui().OkMark(), cfg.Type, rel.Number, remote.State)
+	a.ui().OKf("%s %s #%d（远端 %s）%s", a.ui().OkMark(), cfg.Type, rel.Number, remote.State, p.sourceSuffix())
 	return nil
 }
 
@@ -463,14 +472,18 @@ func (a *App) trackerComment(args []string) error {
 	if err != nil {
 		return err
 	}
-	p, err := a.trackerPlatform(cfg)
+	source, err := tokenSourceFlag(flags)
+	if err != nil {
+		return err
+	}
+	p, err := a.trackerPlatform(root, cfg, source)
 	if err != nil {
 		return err
 	}
 	ctx := context.Background()
 
 	if flags.boolFlag("list") {
-		comments, err := p.ListComments(ctx, ref)
+		comments, err := p.Platform.ListComments(ctx, ref)
 		if err != nil {
 			return fmt.Errorf("列出评论失败: %w", err)
 		}
@@ -481,20 +494,20 @@ func (a *App) trackerComment(args []string) error {
 	if err != nil {
 		return err
 	}
-	posted, err := p.AddComment(ctx, tracker.CommentInput{CommentRef: ref, Body: body})
+	posted, err := p.Platform.AddComment(ctx, tracker.CommentInput{CommentRef: ref, Body: body})
 	if err != nil {
 		return fmt.Errorf("追加评论失败: %w", err)
 	}
 	if flags.boolFlag("json") {
 		return a.printJSON(map[string]any{
-			"ok": true, "number": ref.Number, "pr": ref.PR, "id": posted.ID, "created_at": posted.CreatedAt.Format(time.RFC3339),
+			"ok": true, "number": ref.Number, "pr": ref.PR, "id": posted.ID, "created_at": posted.CreatedAt.Format(time.RFC3339), "token_source": p.Source,
 		})
 	}
 	where := "issue"
 	if ref.PR {
 		where = "PR"
 	}
-	a.ui().OKf("%s 已在 %s #%d 追加评论（id %s）", a.ui().OkMark(), where, ref.Number, posted.ID)
+	a.ui().OKf("%s 已在 %s #%d 追加评论（id %s）%s", a.ui().OkMark(), where, ref.Number, posted.ID, p.sourceSuffix())
 	return nil
 }
 

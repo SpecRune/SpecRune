@@ -89,8 +89,49 @@ func TestConfigValidate(t *testing.T) {
 
 func TestNewUnknownPlatform(t *testing.T) {
 	cfg := Config{Type: "jira", Owner: "o", Project: "p", TokenEnv: "T"}
-	if _, err := New(cfg, "tok", nil); err == nil {
+	if _, err := New(cfg, Credential{Token: "tok"}, nil); err == nil {
 		t.Error("unknown platform type accepted")
+	}
+}
+
+func TestNewRejectsAADOffAzureCloud(t *testing.T) {
+	onprem := Config{Type: "azure-devops", Owner: "o", Project: "p", TokenEnv: "T", BaseURL: "https://tfs.example.com"}
+	if _, err := New(onprem, Credential{Token: "tok", Scheme: SchemeAAD}, nil); err == nil {
+		t.Error("AAD token accepted for Azure DevOps Server")
+	}
+	gh := Config{Type: "github", Owner: "o", Project: "p", TokenEnv: "T"}
+	if _, err := New(gh, Credential{Token: "tok", Scheme: SchemeAAD}, nil); err == nil {
+		t.Error("AAD token accepted for GitHub")
+	}
+	cloud := Config{Type: "azure-devops", Owner: "o", Project: "p", TokenEnv: "T"}
+	if _, err := New(cloud, Credential{Token: "tok", Scheme: SchemeAAD}, nil); err != nil {
+		t.Errorf("AAD token rejected for Azure DevOps cloud: %v", err)
+	}
+}
+
+func TestNewRejectsEmptyToken(t *testing.T) {
+	cfg := Config{Type: "github", Owner: "o", Project: "p", TokenEnv: "T"}
+	if _, err := New(cfg, Credential{}, nil); err == nil {
+		t.Error("empty token accepted")
+	}
+}
+
+func TestIsAzureCloudBaseURL(t *testing.T) {
+	cases := []struct {
+		baseURL string
+		want    bool
+	}{
+		{"", true},
+		{"https://dev.azure.com", true},
+		{"https://contoso.visualstudio.com", true},
+		{"https://example.azure.com", true},
+		{"https://tfs.example.com", false},
+		{"not a url", false},
+	}
+	for _, c := range cases {
+		if got := IsAzureCloudBaseURL(c.baseURL); got != c.want {
+			t.Errorf("IsAzureCloudBaseURL(%q) = %v, want %v", c.baseURL, got, c.want)
+		}
 	}
 }
 
@@ -554,6 +595,27 @@ func TestAzureProbeGetCreateUpdate(t *testing.T) {
 	}
 	if updated.State != "Active" {
 		t.Errorf("update state: %s", updated.State)
+	}
+}
+
+func TestAzureAADSendsBearer(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /o/p/_apis/wit/workitems/9", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer entra-token" {
+			t.Errorf("AAD token must be sent as Bearer, got %q", got)
+		}
+		if _, _, ok := r.BasicAuth(); ok {
+			t.Error("AAD request must not also carry Basic auth")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":9,"fields":{"System.Title":"t"}}`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	cfg := Config{Type: "azure-devops", Owner: "o", Project: "p", TokenEnv: "T", BaseURL: srv.URL}
+	az := &Azure{cfg: cfg, token: "entra-token", scheme: SchemeAAD, client: srv.Client()}
+	if _, err := az.Get(context.Background(), 9); err != nil {
+		t.Fatalf("get failed: %v", err)
 	}
 }
 

@@ -72,8 +72,12 @@ var domainExemptions = map[string]map[string][2]string{
 	"task.go": {
 		"reason": {"静默", "add-context 的位置参数备选通道，帮助只列主形态 [原因]"},
 	},
-	// init_preview.go：一屏推导读的是 cmdInit 已解析的同一组值（旗标优先于推导），
-	// 帮助在 misc.go:initHelp 的选项表里列——本文件不拥有命令面。
+	// tracker_cred.go：--token-source 的读取与校验集中在 tokenSourceFlag，
+	// 帮助在拥有命令面的文件（tracker.go / tracker_pr.go / taskdoc.go / task.go）里列。
+	"tracker_cred.go": {
+		"token-source": {"静默", "tokenSourceFlag 是共享 helper；帮助散在各命令域"},
+	},
+	// init_preview.go：一屏推导读的是 cmdInit 已解析的同一组值（旗标优先于推导），	// 帮助在 misc.go:initHelp 的选项表里列——本文件不拥有命令面。
 	"init_preview.go": {
 		"developer": {"静默", "一屏推导的旗标优先级，帮助在 misc.go:initHelp"},
 		"type":      {"静默", "同上"},

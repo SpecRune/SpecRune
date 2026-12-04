@@ -30,6 +30,7 @@ const (
 type Azure struct {
 	cfg    Config
 	token  string
+	scheme Scheme
 	client *http.Client
 }
 
@@ -48,8 +49,13 @@ func (a *Azure) newRequest(ctx context.Context, method, path string, body any, c
 		return nil, err
 	}
 	if a.token != "" {
-		// PAT 用 HTTP Basic：用户名留空，密码为 PAT。
-		req.SetBasicAuth("", a.token)
+		if a.scheme == SchemeAAD {
+			// Entra ID 令牌是 Bearer；与 PAT 的 Basic 二选一，不能混发。
+			req.Header.Set("Authorization", "Bearer "+a.token)
+		} else {
+			// PAT 用 HTTP Basic：用户名留空，密码为 PAT。
+			req.SetBasicAuth("", a.token)
+		}
 	}
 	req.Header.Set("Accept", "application/json")
 	if body != nil {

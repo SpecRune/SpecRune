@@ -55,12 +55,12 @@ func (a *App) trackerHelp() {
 	fmt.Fprint(a.Stdout, `tracker — 外部任务追踪平台集成
 用法: specrune task tracker <子命令> [参数]
 
-  init [任务] [--type T --owner O --project P] [--token-env VAR] [--base-url URL] [--no-probe] [--json]
+  init [任务] [--type T --owner O --project P] [--token-env VAR] [--base-url URL] [--no-probe] [--token-source S] [--json]
   link <任务> <issue URL> [--json]
   link-pr <任务> <PR URL> [--json]
-  push <任务> [--json]
-  pull <任务> [--json]
-  adopt <任务> [--remove] [--json]
+  push <任务> [--token-source S] [--json]
+  pull <任务> [--token-source S] [--json]
+  adopt <任务> [--remove] [--token-source S] [--json]
 `)
 	a.trackerPRHelp()
 
@@ -72,9 +72,13 @@ flag:
   --token-env <VAR>   env 变量名（默认 GITHUB_TOKEN / GITLAB_TOKEN / AZURE_DEVOPS_TOKEN）
   --base-url <URL>    API base URL（默认 api.github.com / gitlab.com / dev.azure.com）
   --no-probe          写完配置段就停，不联网探测（token 缺失时也落盘；首次使用再验）
+  --token-source <S>  令牌来源：auto（默认）/ env / gh / git-credential / az
+                      缺省先读 env，落空后兜底本机已登录凭据；显式指定会跳过 host 闸
   --json              机器可读输出
 
-token 只从 env 读（config 不落 token）；状态映射：completed→closed(completed)、canceled→closed(not_planned)、其余→open
+token 从 env 或本机已登录的凭据（gh / git credential / az）来，config 只存变量名、不落 token；
+base_url 一旦偏离默认，自动兜底的凭据只在它与 git remote 同 host 时复用，避免令牌外发。
+状态映射：completed→closed(completed)、canceled→closed(not_planned)、其余→open
 `)
 }
 
@@ -94,13 +98,84 @@ func (a *App) trackerLoadConfig(root string) (*tracker.Config, error) {
 	return t, nil
 }
 
-// trackerPlatform 装配 Platform。token 只从 env 读。
-func (a *App) trackerPlatform(cfg *tracker.Config) (tracker.Platform, error) {
-	token := os.Getenv(cfg.TokenEnv)
-	if token == "" {
-		return nil, fmt.Errorf("env 变量 %s 未设置（external_tracker.token_env 指向它）。请在环境里 export %s=<token> 后再试", cfg.TokenEnv, cfg.TokenEnv)
+// trackerConn 是一次命令里的平台连接：客户端 + 令牌来源（仅供展示，不含令牌值）。
+type trackerConn struct {
+	Platform tracker.Platform
+	Source   string
+}
+
+// sourceSuffix 只在来源不是 env 时补一句：env 是历史默认路径，不值得每次刷屏。
+func (c trackerConn) sourceSuffix() string {
+	if c.Source == "" || strings.HasPrefix(c.Source, "env:") {
+		return ""
 	}
-	return tracker.New(*cfg, token, &http.Client{Timeout: 60 * time.Second})
+	return "（令牌来源: " + c.Source + "）"
+}
+
+// trackerPlatform 装配 Platform。env 是唯一的历史入口，且优先级不变；
+// env 落空时按 --token-source 兜底本机已登录的凭据（gh / git credential / az）。
+// 令牌永远不读 config.yaml。
+func (a *App) trackerPlatform(root string, cfg *tracker.Config, explicitSource string) (trackerConn, error) {
+	source, err := normalizeTokenSource(explicitSource)
+	if err != nil {
+		return trackerConn{}, err
+	}
+	if source == tokenSourceAuto || source == tokenSourceEnv {
+		// 旧行为：env 原值直发（凭证文件带换行是常见的）；修剪只用来判空。
+		rawToken := os.Getenv(cfg.TokenEnv)
+		if strings.TrimSpace(rawToken) != "" {
+			a.warnCredentialHostMismatch(root, cfg)
+			conn, err := newTrackerConn(cfg, tracker.Credential{Token: rawToken, Scheme: tracker.SchemePAT, Source: "env:" + cfg.TokenEnv})
+			if err == nil {
+				return conn, nil
+			}
+			if source == tokenSourceEnv {
+				return trackerConn{}, err
+			}
+		}
+		if source == tokenSourceEnv {
+			return trackerConn{}, fmt.Errorf("env 变量 %s 未设置（external_tracker.token_env 指向它）。请在环境里 export %s=<token> 后再试", cfg.TokenEnv, cfg.TokenEnv)
+		}
+	}
+	cred, err := resolveTrackerCredential(root, cfg, source, execCredentialCommand)
+	if err != nil {
+		return trackerConn{}, err
+	}
+	return newTrackerConn(cfg, cred)
+}
+
+func newTrackerConn(cfg *tracker.Config, cred tracker.Credential) (trackerConn, error) {
+	p, err := tracker.New(*cfg, cred, &http.Client{Timeout: 60 * time.Second})
+	if err != nil {
+		return trackerConn{}, err
+	}
+	return trackerConn{Platform: p, Source: cred.Source}, nil
+}
+
+// warnCredentialHostMismatch 在 env 令牌会发往 base_url 指定的主机时提醒一句。
+// env 路径保持「用户显式导出即信任」，不做拦截；自动兜底才有硬闸。
+// 提醒走明文 stderr（不经样式层）：--json 的机器可读出口不允许混入 ANSI。
+func (a *App) warnCredentialHostMismatch(root string, cfg *tracker.Config) {
+	if strings.TrimSpace(cfg.BaseURL) == "" {
+		return
+	}
+	host, err := credentialHost(cfg)
+	if err != nil {
+		return
+	}
+	remote := remoteCredentialHost(root)
+	var msg string
+	switch {
+	case remote == "":
+		msg = fmt.Sprintf("external_tracker.base_url 指向 %s，但本仓库没有可用的 git remote，无法确认它与仓库同源；%s 中的令牌会发往 base_url 指定的主机",
+			host, cfg.TokenEnv)
+	case !strings.EqualFold(host, remote):
+		msg = fmt.Sprintf("external_tracker.base_url 指向 %s，本仓库 git remote 是 %s；%s 中的令牌会发往 base_url 指定的主机",
+			host, remote, cfg.TokenEnv)
+	default:
+		return
+	}
+	fmt.Fprintf(a.Stderr, "! %s\n", msg) //nolint:errcheck // CLI 打印失败无补救动作
 }
 
 func (a *App) trackerInit(args []string) error {
@@ -110,6 +185,14 @@ func (a *App) trackerInit(args []string) error {
 	}
 	jsonMode := flags.boolFlag("json")
 	noProbe := flags.boolFlag("no-probe")
+	// 取值先校验：--no-probe 不调 trackerPlatform，非法来源不该静默通过。
+	tokenSource, err := tokenSourceFlag(flags)
+	if err != nil {
+		return err
+	}
+	if _, err := normalizeTokenSource(tokenSource); err != nil {
+		return err
+	}
 
 	// 有配置旗标 → 写 external_tracker 段（首次配置）；无旗标 → 只读+探测。
 	typeFlag := flags.flag("type")
@@ -158,17 +241,18 @@ func (a *App) trackerInit(args []string) error {
 
 	// 探测。--no-probe 跳过它：setup 阶段只落「选哪种追踪」这个项目级决定，
 	// token 是机器级凭证，缺它不该堵住配置写入；首次真联网时同一句话会暴露问题。
+	var conn trackerConn
 	if !noProbe {
-		p, err := a.trackerPlatform(cfg)
+		conn, err = a.trackerPlatform(root, cfg, tokenSource)
 		if err != nil {
 			return err
 		}
 		ctx := context.Background()
-		if err := p.Probe(ctx); err != nil {
+		if err := conn.Platform.Probe(ctx); err != nil {
 			return fmt.Errorf("探测 %s 失败: %w", cfg.Type, err)
 		}
 		if !jsonMode {
-			a.ui().OKf("%s 探测 %s:%s/%s 成功", a.ui().OkMark(), cfg.Type, cfg.Owner, cfg.Project)
+			a.ui().OKf("%s 探测 %s:%s/%s 成功%s", a.ui().OkMark(), cfg.Type, cfg.Owner, cfg.Project, conn.sourceSuffix())
 		}
 	} else if !jsonMode {
 		a.ui().OKf("%s 未探测连通性（--no-probe）：首次 push / pull 时会联网校验", a.ui().OkMark())
@@ -193,6 +277,9 @@ func (a *App) trackerInit(args []string) error {
 		out := map[string]any{
 			"ok": true, "platform": cfg.Type, "owner": cfg.Owner, "project": cfg.Project, "probed": !noProbe,
 		}
+		if !noProbe {
+			out["token_source"] = conn.Source
+		}
 		if taskRef != "" {
 			out["tracker"] = tracker.RepoReference(cfg.Type, cfg.Owner, cfg.Project).String()
 		}
@@ -205,22 +292,22 @@ func (a *App) trackerInit(args []string) error {
 //
 // issue body 的 prd 分节直接放本地模式会写的同一份 DefaultPRDContent：两份形态
 // 逐字同源，adopt 迁移前后正文不漂。
-func (a *App) createRemoteIssue(root, taskDir, title, description string) (string, error) {
+func (a *App) createRemoteIssue(root, taskDir, title, description, source string) (string, string, error) {
 	cfg, err := a.trackerLoadConfig(root)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if !cfg.IsOnline() {
-		return "", fmt.Errorf("external_tracker.mode 不是 online")
+		return "", "", fmt.Errorf("external_tracker.mode 不是 online")
 	}
-	p, err := a.trackerPlatform(cfg)
+	p, err := a.trackerPlatform(root, cfg, source)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	body := remoteIssueBody(title, description)
-	remote, err := p.Create(context.Background(), tracker.CreateInput{Title: title, Body: body})
+	remote, err := p.Platform.Create(context.Background(), tracker.CreateInput{Title: title, Body: body})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	rel := &tracker.Reference{Platform: cfg.Type, Owner: cfg.Owner, Project: cfg.Project, Number: remote.Number}
 
@@ -230,7 +317,7 @@ func (a *App) createRemoteIssue(root, taskDir, title, description string) (strin
 		slug = task.DirName
 	}
 	if err := specrune.SetTaskMeta(taskDir, "tracker", rel.String()); err != nil {
-		return rel.String(), fmt.Errorf("issue #%d 已创建（%s），但写回 meta.tracker 失败: %w", remote.Number, rel.String(), err)
+		return rel.String(), p.Source, fmt.Errorf("issue #%d 已创建（%s），但写回 meta.tracker 失败: %w", remote.Number, rel.String(), err)
 	}
 	if remote.URL != "" {
 		// 在线模式下 pr_url 就是 issue URL：看板用它做可点链接，meta.tracker 是结构化
@@ -249,9 +336,9 @@ func (a *App) createRemoteIssue(root, taskDir, title, description string) (strin
 		cachedBody = body
 	}
 	if err := specrune.WriteCachedBody(root, slug, cachedBody, rel.String()); err != nil {
-		return rel.String(), fmt.Errorf("issue #%d 已创建，但写正文缓存失败: %w", remote.Number, err)
+		return rel.String(), p.Source, fmt.Errorf("issue #%d 已创建，但写正文缓存失败: %w", remote.Number, err)
 	}
-	return rel.String(), nil
+	return rel.String(), p.Source, nil
 }
 
 // parseIssueURL 从 URL 解析 (platform, owner, project, number)。
