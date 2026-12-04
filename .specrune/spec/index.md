@@ -49,6 +49,7 @@
 | [scope.md](./scope.md) | 背景与目标、已确认的关键决策、改动取向（外部项目优先）、v0.1 功能范围、里程碑、清单与模板差集的范围声明（req:scope#background-and-goals req:scope#confirmed-decisions req:scope#external-project-first req:scope#v01-feature-scope req:scope#milestones req:scope#manifest-template-diff req:core/manifest-diff#manifest-diff） |
 | [architecture.md](./architecture.md) | 系统架构与组件树、数据契约、注入链终态进程形态、落盘键大小写映射（req:architecture#architecture req:architecture#data-contract req:architecture#injection-bridge-percall req:architecture#disk-key-case-mapping） |
 | [injection-chain.md](./injection-chain.md) | 核心机制设计、逐轮注入预算分档、主题优先装配（req:injection-chain#injection-core-mechanisms req:injection-chain#injection-budget-tiers req:injection-chain#research-package-priority） |
+| [subagent-dispatch.md](./subagent-dispatch.md) | 子代理派发：三步流程、四类硬约束、research 触发线与角色技能加载（req:subagent-dispatch#subagent-dispatch） |
 | [injection-runtime.md](./injection-runtime.md) | 去模板指令、OpenCode RPC 接线、shell 票据、逐轮会话快照、workflow-state 口径、注入链缺陷修复（req:injection-runtime#bootstrap-instruction-removal req:injection-runtime#opencode-rpc-injection req:injection-runtime#windows-shell-ticket req:injection-runtime#per-round-session-snapshot req:injection-runtime#workflow-state-consistency req:injection-runtime#injection-defect-fixes） |
 | [task-lifecycle.md](./task-lifecycle.md) | task create slug、任务取消态与 set-meta、终态语义（req:task-lifecycle#task-create-slug-required req:task-lifecycle#task-cancel-and-setmeta req:task-lifecycle#terminal-state-done-merge） |
 | [task-decomposition.md](./task-decomposition.md) | 复杂任务拆分判据、`depends_on` 依赖表与 `task next` 取活、父任务 finish 闸门（req:task-decomposition#task-decomposition req:task-decomposition#task-decomposition-keys req:task-decomposition#task-decomposition-gate req:task-decomposition#task-next-contract req:task-decomposition#dep-satisfied req:task-decomposition#task-parent-finish-gate req:task-decomposition#task-depends-on-contract req:task-decomposition#decomposition-compat） |
@@ -94,6 +95,7 @@
 | 改 `plugins/` 下的插件 | [plugins/](./plugins/)；宿主派发见 [subagents.md](./subagents.md) |
 | 写或改规范文件本身（篇幅预算、附录切分） | [guides/quality-guidelines.md](./guides/quality-guidelines.md) 的篇幅预算节；超限处置先查 `spec check` 顶部字节数 |
 | 注入链 / 快照 / 面包屑的运行时语义 | [injection-chain.md](./injection-chain.md)、[injection-runtime.md](./injection-runtime.md) |
+| 改子代理派发、角色技能加载、research 触发线 | [subagent-dispatch.md](./subagent-dispatch.md)；宿主接入与角色集合在 [subagents.md](./subagents.md) |
 | 任务状态机、归档 | [task-lifecycle.md](./task-lifecycle.md)、[task-workflow.md](./task-workflow.md) |
 | 会话记录与 `mem` | [sessions-memory.md](./sessions-memory.md) |
 | CLI 命令面与退出码契约 | [cli-contract.md](./cli-contract.md)、[cli-commands.md](./cli-commands.md) |

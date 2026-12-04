@@ -14,7 +14,7 @@ import (
 	"specrune/internal/specrune"
 )
 
-// 本文件锁住 `specrune context compile` 的 stdout 契约（req:injection-chain#subagent-dispatch）：
+// 本文件锁住 `specrune context compile` 的 stdout 契约（req:subagent-dispatch#subagent-dispatch）：
 //
 //	单行 JSON，四个键 role / task / context / snapshotId 恒在；
 //	快照在编译成功处落盘，snapshotId 可回查；

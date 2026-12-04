@@ -177,7 +177,7 @@ type CurrentTaskResult struct {
 
 // ContextCompileOut 是 `specrune context compile --json` 的单行 stdout 契约。
 // 字段名即 JSON 键：扩展派发子代理时按 role/task/context/snapshotId 解析
-// （req:injection-chain#subagent-dispatch），四个键恒在，消费方不需要判缺。
+// （req:subagent-dispatch#subagent-dispatch），四个键恒在，消费方不需要判缺。
 type ContextCompileOut struct {
 	Role       string `json:"role"`
 	Task       string `json:"task"`

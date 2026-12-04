@@ -169,7 +169,7 @@ req:architecture#bridge-non-goals 的 carve-out 认可本节的会话快照领�
 - **no_task 引导的作用域例外**：建任务引导不得到达在岗子代理——其指令所指任务的
   会话指针存在（无论绑在哪个会话键下）。
 - **子代理角色指引**：子代理会话的注入应表明其角色：任务上下文来自 curated prompt
-  （req:injection-chain#subagent-dispatch 哨兵块），create/finish 等任务生命周期操作不归它管。
+  （req:subagent-dispatch#subagent-dispatch 哨兵块），create/finish 等任务生命周期操作不归它管。
 - **主会话语义不变**：req:injection-runtime#opencode-rpc-injection 的修复意图（无任务的主会话仍收到 no_task 引导）与 req:task-lifecycle#task-create-slug-required 的
   `--slug` 示例要求不受本节影响。
 
@@ -177,7 +177,7 @@ req:architecture#bridge-non-goals 的 carve-out 认可本节的会话快照领�
 
 OpenCode 插件确认受累，按 req:injection-runtime#workflow-state-decision 修复。pi 侧**不同病**：pi 子会话的逐轮注入整体关闭
 （`plugins/pi/src/extension.ts` 子会话 `before_agent_start` 返回 undefined），任务上下文
-唯一来源是 curated prompt（req:injection-chain#subagent-dispatch）——没有矛盾块，只有静默，无需修复。残留风险
+唯一来源是 curated prompt（req:subagent-dispatch#subagent-dispatch）——没有矛盾块，只有静默，无需修复。残留风险
 （宿主派发不触发 session_start 时递归闸门失效）登记为观察项，随
 req:subagents#host-dispatch-detection 的真机行为跟踪，不在本节展开。
 
@@ -194,11 +194,11 @@ parentID 同构；模型切换分叉的延续会话无 origin 且 depth 为 0，
 
 起因链：一次针对注入链的全面复核（逐行读码 + 实测）修掉 11 个缺陷，行为变更集中在本节。
 req:injection-chain#injection-pipeline-hard-constraints / req:injection-chain#injection-snapshot /
-req:injection-chain#subagent-dispatch / req:architecture#bridge-budget-tiers /
+req:subagent-dispatch#subagent-dispatch / req:architecture#bridge-budget-tiers /
 req:architecture#bridge-degradation-contract / req:injection-runtime#per-round-session-snapshot
 的**编号与原文不动**，只在需要时回指本节；误判过程见 req:injection-runtime#injection-defect-fixes-background。
 
-### 逐轮易变段的去重服从**持久化语义**，不服从两宿主的对称（req:injection-chain#injection-pipeline-hard-constraints、req:injection-chain#subagent-dispatch） {#volatile-dedup-persistence}
+### 逐轮易变段的去重服从**持久化语义**，不服从两宿主的对称（req:injection-chain#injection-pipeline-hard-constraints、req:subagent-dispatch#subagent-dispatch） {#volatile-dedup-persistence}
 
 > **本节 2026-10-03 已更正：初版把「OpenCode 侧无去重」当缺陷修，引入的去重本身是 bug。**
 > **不得**再把「不对称」当缺陷修回去；那次误判的过程见
