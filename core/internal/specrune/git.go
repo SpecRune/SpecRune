@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -175,10 +176,8 @@ func DefaultRemoteName(dir string) (string, error) {
 		return "", fmt.Errorf("git remote 退出码 %d", code)
 	}
 	names := nonEmptyLines(out)
-	for _, n := range names {
-		if n == "origin" {
-			return "origin", nil
-		}
+	if slices.Contains(names, "origin") {
+		return "origin", nil
 	}
 	if len(names) == 0 {
 		return "", errors.New("仓库没有配置 remote")
