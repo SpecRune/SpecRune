@@ -601,10 +601,10 @@ func writeTrackerSourceHint(a *App, plan *trackerInitPlan) {
 		return
 	}
 	repo := fmt.Sprintf("（%s:%s/%s）", plan.Config.Type, plan.Config.Owner, plan.Config.Project)
-	switch {
-	case plan.Source == trackerSourceFlags:
+	switch plan.Source {
+	case trackerSourceFlags:
 		a.ui().Println(a.ui().Muted("追踪配置来自命令行旗标" + repo))
-	case plan.Source == trackerSourceDefault:
+	case trackerSourceDefault:
 		a.ui().Println(a.ui().Muted("追踪段只补了按平台缺省的 token 变量名，坐标与其余字段未动"))
 	default:
 		a.ui().Println(a.ui().Muted(fmt.Sprintf("追踪配置来自 git remote %s%s", strings.TrimPrefix(plan.Source, "git-remote:"), repo)))
