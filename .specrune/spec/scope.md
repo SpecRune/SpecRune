@@ -88,11 +88,11 @@
 交互终端里的 init 不再逐项打断：把能自己算的事实——开发者身份、规范类型、monorepo 包、任务追踪
 模式与坐标、宿主与技能状态——连同**来源**（`git config` / `磁盘线索` /
 `git-remote:<名>` / `旗标` / `缺省`，remote 认不出写「未识别 git remote」）列成一屏，回车即全接受；
-身份先取 `git config user.name`，全空才标「需填写」。`q` 取消（退出码 0，零写入），输序号
+身份取 `git config user.name`，全空标「需填写」。`q` 取消（退出码 0，零写入），输序号
 只改那项再重绘同一屏；已初始化且任务目录非空时同屏标「将重初始化」（只补缺失文件）。
 monorepo 线索命中即启用（屏上只读，手改 `packages`）；开发者、规范类型、追踪模式可改。
-`config.yaml` 追踪段里已有非空值的平台 / owner / project 是配置权威，屏上只读并注明「init 不改已有
-值」，要改就手改文件；空位仍由屏补（Fill）。
+`config.yaml` 追踪段里已有非空值只补不改（req:external-tracker#tracker-command-surface），屏上那几行
+只读并注明原因——能改的项必须真的会落盘，否则就是假成功。
 `--json` / `--force` / 任意显式旗标（`--developer` / `--type` / `--package` / `--tracker*`）/ 非终端
 一律跳过此屏。屏上宿主 / 技能行**只读**：技能由 `specrune skills install --adapter <宿主>` 装，
 init 绝不安装技能也不写宿主文件。成功只剩一行结果加至多一条下一步（缺技能给安装命令，否则给引导
