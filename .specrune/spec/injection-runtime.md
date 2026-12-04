@@ -173,25 +173,6 @@ req:architecture#bridge-non-goals 的 carve-out 认可本节的会话快照领�
 - **主会话语义不变**：req:injection-runtime#opencode-rpc-injection 的修复意图（无任务的主会话仍收到 no_task 引导）与 req:task-lifecycle#task-create-slug-required 的
   `--slug` 示例要求不受本节影响。
 
-### 机制裁决（2026-10-02：采 (b)，候选与依据留档） {#workflow-state-decision}
-
-研究证实两条候选在 OpenCode 侧均无宿主能力缺口：宿主持久化 `session_v2.parent_id`（opencode.db
-第一手实证），插件 SDK 可取 `parentID`，子会话创建时写死不变。
-
-- **裁决：(b) delegated 中性状态块。** 判定用 parentID（宿主持久化的权威事实，可按 sessionID
-  无限缓存；agent 名单会漂移，只配辅助信号）。RPC 增加可选参数标记子代理形态：会话无指针 ⇒
-  渲染 `delegated`（**替代** no_task，建任务引导到不了子代理）；有指针 ⇒ 现行为；缺省 ⇒ 逐字节
-  现行为。判定放 TS 侧不违反 req:injection-chain#injection-pipeline-hard-constraints 的「TS 侧不含业务
-  逻辑」——TS 只做「parentID 有无」的事实判定并显式传参（与传 contextKey 同构），语义在
-  Go/模板侧。
-- **(a) 父指针镜像否决留档**：技术上 Go 侧零改动，但三条方向性缺陷——① `in_progress` 块正文按
-  主会话流程撰写（派发/验证/合并），镜像诱导子代理做主会话的活；② 主会话 finish 后父键被删，
-  镜像退化回 no_task，把建任务引导还给可能还在收尾的子代理；③ volatile 块 CURRENT TASK 误读。
-- **(b) 硬约束：Go 内建兜底文案。** 用户 workflow.md 缺 `[workflow-state:delegated]` 块时落
-  `genericBreadcrumbBody`（「Refer to workflow.md」对子代理零信息）；模板哈希机制使迁移只覆盖
-  新装与未改过的存量安装，改过 workflow.md 的用户只有内建兜底能覆盖。兜底正文即角色宣告的
-  浓缩版，与「上游刻意让降级可见」不冲突。
-
 ### 适用面 {#workflow-state-applicability}
 
 OpenCode 插件确认受累，按 req:injection-runtime#workflow-state-decision 修复。pi 侧**不同病**：pi 子会话的逐轮注入整体关闭
@@ -211,19 +192,17 @@ parentID 同构；模型切换分叉的延续会话无 origin 且 depth 为 0，
 
 ## 注入链缺陷修复 {#injection-defect-fixes}
 
-起因链：req:injection-chain#injection-pipeline-hard-constraints、req:injection-chain#injection-snapshot、
-req:injection-chain#subagent-dispatch、req:architecture#bridge-budget-tiers、
-req:architecture#bridge-degradation-contract、req:injection-runtime#per-round-session-snapshot 的补记。
-
-一次针对注入链的全面复核（逐行读码 + 实测）修掉 11 个缺陷，行为变更集中在本节；
-req:injection-chain#injection-pipeline-hard-constraints / req:injection-chain#injection-snapshot / req:injection-chain#subagent-dispatch / req:architecture#bridge-budget-tiers / req:architecture#bridge-degradation-contract / req:injection-runtime#per-round-session-snapshot 的**编号与原文不动**，只在需要时回指本节。
+起因链：一次针对注入链的全面复核（逐行读码 + 实测）修掉 11 个缺陷，行为变更集中在本节。
+req:injection-chain#injection-pipeline-hard-constraints / req:injection-chain#injection-snapshot /
+req:injection-chain#subagent-dispatch / req:architecture#bridge-budget-tiers /
+req:architecture#bridge-degradation-contract / req:injection-runtime#per-round-session-snapshot
+的**编号与原文不动**，只在需要时回指本节；误判过程见 req:injection-runtime#injection-defect-fixes-background。
 
 ### 逐轮易变段的去重服从**持久化语义**，不服从两宿主的对称（req:injection-chain#injection-pipeline-hard-constraints、req:injection-chain#subagent-dispatch） {#volatile-dedup-persistence}
 
-> **本节 2026-10-03 已更正。** 初版标题是「两条宿主的注入必须对称」，并把
-> 「OpenCode 侧无去重」写成缺陷。那是**错的**，且据此引入的 `lastTurn` 去重本身是
-> 一个 bug（`10-02-injection-confirmed-defects` W1 引入，`10-03-revert-oc-volatile-dedupe`
-> 撤销）。保留本节是为了让那次误判可追溯，**不得**再把「不对称」当缺陷修回去。
+> **本节 2026-10-03 已更正：初版把「OpenCode 侧无去重」当缺陷修，引入的去重本身是 bug。**
+> **不得**再把「不对称」当缺陷修回去；那次误判的过程见
+> req:injection-runtime#injection-defect-fixes-background。
 
 逐轮易变段在两宿主上的**写法相同、语义相反**：
 
@@ -317,14 +296,10 @@ req:injection-chain#injection-snapshot 的差异化承诺是「回答为什么�
 
 ### `delegated` 的两份文案是规格要求，**不得对齐** {#delegated-wording-not-aligned}
 
-复核初稿把 `workflow.go` 的 Go 常量与 `workflow.md` 模板块列为「文案漂移」。**这是误判**：
-内建兜底正文**就是**模板块正文的浓缩版，因为 `.template-hashes.json` 机制决定了用户改过
-`workflow.md` 之后就永远拿不到模板块（`update` 不覆盖被改过的生成文件），这类用户只有内建
-兜底能覆盖。
-
-把两者「对齐成逐字一致」会让改过 `workflow.md` 的用户失去兜底覆盖。同类地，`Depth` 字段
-（4 处写入、0 处读取的半实现状态）选择**删除**而非接上排序——真正排序会改变既有注入顺序，
-而 `candidate` 不参与序列化，故删除对下游零影响。
+`workflow.go` 的 Go 常量与 `workflow.md` 模板块**不得**对齐成逐字一致：内建兜底正文**就是**
+模板块正文的浓缩版，因为 `.template-hashes.json` 机制决定了用户改过 `workflow.md` 之后就永远
+拿不到模板块（`update` 不覆盖被改过的生成文件），这类用户只有内建兜底能覆盖。对齐会让这批用户
+失去兜底。误判过程与 `Depth` 字段的删除理由见 req:injection-runtime#injection-defect-fixes-background。
 
 
 ---
@@ -348,3 +323,42 @@ Windows 票据故障的调查留在任务/会话；现行匹配边界见正文 `
 ### 背景 {#round-snapshot-background}
 
 快照缺口的调查留在任务/会话；现行触发、格式和失败语义见正文 `### 契约 {#round-snapshot-contract}`。
+
+### 背景：11 个缺陷的复核与误判记录 {#injection-defect-fixes-background}
+
+正文 `## 注入链缺陷修复` 只留判据与断言；这里留下当初的判定过程，尤其是两次**误判**——
+它们说明「看起来不对称 / 看起来漂移」不能直接当缺陷修。
+
+- **去重对称性误判（2026-10-03 更正）**：初版把「OpenCode 侧无去重」写成缺陷，
+  据此引入的 `lastTurn` 去重本身是一个 bug（`10-02-injection-confirmed-defects` W1 引入，
+  `10-03-revert-oc-volatile-dedupe` 撤销）。撤销的理由是三处独立证据：插件 `:20` 与
+  `injectContext` 内注释的显式声明、`testdata/e2e/harness.mjs` 每轮构造全新
+  `ev = { messages: [] }`、`session.hook("context")` 语义即「每轮注入」。
+- **`delegated` 文案误判**：复核初稿把 `workflow.go` 的 Go 常量与 `workflow.md` 模板块列为
+  「文案漂移」。实际内建兜底正文**就是**模板块正文的浓缩版——`.template-hashes.json` 机制
+  决定了用户改过 `workflow.md` 之后就永远拿不到模板块，这类用户只有内建兜底能覆盖。
+  同类地，`Depth` 字段（4 处写入、0 处读取的半实现状态）选择**删除**而非接上排序：
+  真正排序会改变既有注入顺序，而 `candidate` 不参与序列化，故删除对下游零影响。
+- **`SkipGit` 的实测**：新增前 stable 模式 466ms（同机 5 次平均），开启后 33ms，
+  三档分离为 33/457/454。
+- **防回归闸门的变异验证**：两条断言都实际改红过——把易变内容搬进稳定段、往易变段塞
+  56KB 填充；体量上限 15KB 取自上游维护者明确要求，实测 1338 字节。
+
+### 采 (b) 的候选与依据：父指针镜像为何否决 {#workflow-state-decision}
+
+研究证实两条候选在 OpenCode 侧均无宿主能力缺口：宿主持久化 `session_v2.parent_id`（opencode.db
+第一手实证），插件 SDK 可取 `parentID`，子会话创建时写死不变。
+
+- **裁决：(b) delegated 中性状态块。** 判定用 parentID（宿主持久化的权威事实，可按 sessionID
+  无限缓存；agent 名单会漂移，只配辅助信号）。RPC 增加可选参数标记子代理形态：会话无指针 ⇒
+  渲染 `delegated`（**替代** no_task，建任务引导到不了子代理）；有指针 ⇒ 现行为；缺省 ⇒ 逐字节
+  现行为。判定放 TS 侧不违反 req:injection-chain#injection-pipeline-hard-constraints 的「TS 侧不含业务
+  逻辑」——TS 只做「parentID 有无」的事实判定并显式传参（与传 contextKey 同构），语义在
+  Go/模板侧。
+- **(a) 父指针镜像否决留档**：技术上 Go 侧零改动，但三条方向性缺陷——① `in_progress` 块正文按
+  主会话流程撰写（派发/验证/合并），镜像诱导子代理做主会话的活；② 主会话 finish 后父键被删，
+  镜像退化回 no_task，把建任务引导还给可能还在收尾的子代理；③ volatile 块 CURRENT TASK 误读。
+- **(b) 硬约束：Go 内建兜底文案。** 用户 workflow.md 缺 `[workflow-state:delegated]` 块时落
+  `genericBreadcrumbBody`（「Refer to workflow.md」对子代理零信息）；模板哈希机制使迁移只覆盖
+  新装与未改过的存量安装，改过 workflow.md 的用户只有内建兜底能覆盖。兜底正文即角色宣告的
+  浓缩版，与「上游刻意让降级可见」不冲突。

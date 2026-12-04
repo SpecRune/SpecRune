@@ -99,19 +99,9 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 
 ## CLI 用法自发现契约 {#cli-self-discovery-contract}
 
-### 背景 {#cli-discovery-background}
-
-本工具的主要调用者是 agent，靠「试一下 + 读报错」自我纠错。2026-09-26 实录：agent
-凭记忆调用不存在的 `specrune task record`（`session record` / `task finish` /
-`task set-meta` 的记忆混合体），随后用 `specrune task --help` 求证，得到
-「未知的 task 子命令: --help」——自我纠错的唯一通道是死胡同。彼时 task 与 daemon
-是仅有的两个没有帮助路径的命令组（channel / mem 均已支持）。
-
-同日第二批实测：盲区不止组级一处——根帮助缺失 `platforms` 与 `workflow` 条目、
-task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--help`
-落进「未知的 X 子命令」死胡同、`context --help` 把 `--help` 当参数吞掉直接执行、
-根帮助没有「意图 → 命令」路由、根级别名（`tasks` / `spec` / `snapshots`）未
-文档化。本批全部转为契约（req:cli-contract#cli-discovery-contract、req:cli-contract#root-help-contract）。
+调用者是 agent，靠「试一下 + 读报错」自我纠错；因此帮助路径本身就是契约的一部分，
+而**帮助路径不能是死胡同**。当初的实录（`task record` 误用、根帮助缺条目等）
+见 req:cli-contract#cli-discovery-background。
 
 ### 契约 {#cli-discovery-contract}
 
@@ -245,15 +235,6 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 
 ## CLI 交互样式体系 {#cli-interaction-style}
 
-### 背景 {#cli-style-background}
-
-2026-09-27 基线实测：全 CLI 零 ANSI 颜色，根帮助是约 90 行同权重纯文字；反馈仅靠
-零散 `✓`；交互组件两套各自为政（init 的 raw 模式勾选框与 prompt.go 的逐行读单选，
-按键约定、重绘与降级语义互不一致）。specrune 的输出是人与 AI 代理共用的界面，人
-每天数十次扫读每一条输出，视觉层次直接决定扫读成本。经三方向真实视觉稿评审
-（ISOTYPE 版画 / gh 工作日志 / Geist 仪器，稿件存于任务 09-27-cli），选定 ISOTYPE
-方向：有限套色、一色一义、符号阵列表数量、平涂无装饰。
-
 ### 契约 {#cli-style-contract}
 
 - **样式基建**：新建 `internal/ui` 包作为唯一样式出口，`charm.land/lipgloss/v2`
@@ -307,6 +288,27 @@ task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--he
 ## 附录
 
 > 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
+
+### 帮助路径曾经是死胡同 {#cli-discovery-background}
+
+2026-09-26 实录：agent 凭记忆调用不存在的 `specrune task record`（`session record` /
+`task finish` / `task set-meta` 的记忆混合体），随后用 `specrune task --help` 求证，得到
+「未知的 task 子命令: --help」——自我纠错的唯一通道是死胡同。彼时 task 与 daemon
+是仅有的两个没有帮助路径的命令组（channel / mem 均已支持）。
+
+同日第二批实测：盲区不止组级一处——根帮助缺失 `platforms` 与 `workflow` 条目、
+task 组段落漏 `set-base-branch`、`snapshot` / `repo` / `subagent` 的 `--help`
+落进「未知的 X 子命令」死胡同、`context --help` 把 `--help` 当参数吞掉直接执行、
+根帮助没有「意图 → 命令」路由、根级别名（`tasks` / `spec` / `snapshots`）未
+文档化。本批全部转为契约（req:cli-contract#cli-discovery-contract、req:cli-contract#root-help-contract）。
+
+### 样式体系的起点 {#cli-style-background}
+
+2026-09-27 基线实测：全 CLI 零 ANSI 颜色，根帮助是约 90 行同权重纯文字；反馈仅靠
+零散 `✓`；交互组件两套各自为政（init 的 raw 模式勾选框与 `prompt.go` 的逐行读单选，
+按键约定、重绘与降级语义互不一致）。经三方向真实视觉稿评审（ISOTYPE 版画 / gh 工作日志 /
+Geist 仪器，稿件存于任务 09-27-cli），选定 ISOTYPE 方向：有限套色、一色一义、
+符号阵列表数量、平涂无装饰。
 
 ### 会话身份退化的来历 {#env-identity-degradation-history}
 

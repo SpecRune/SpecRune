@@ -148,43 +148,10 @@ specrune skills migrate --scope <global|project> [--dir <路径>] [--skills-dir 
 
 ## 废弃资产自愈：`safe-file-delete` 首次投入使用 {#safe-file-delete}
 
-### 背景 {#delete-background}
-
-2026-10-05 的闭环审计（`.specrune/tasks/archive/2026-10/10-05-skill-loop-audit/research/`）
-查出：`specrune-channel` 这个 **v0.1.2 已整体删除的特性**，其 skill 仍留在
-`.agents/skills/` 下，且**当前可被模型加载**。
-
-| 检查项 | 结果 |
-|---|---|
-| `.agents/skills/specrune-channel/` | 6 个文件在位 |
-| core 资产 `skills/specrune-channel/` | 不存在（v0.1.2 `f128ae9` 随特性一并删除） |
-| `specrune channel --help` | 「未知命令」 |
-| 6 个文件内 `specrune channel` 命令引用 | 69 处，全部失效 |
-| 模型 `<available_skills>` | 在列 |
-
-危害不在于文件占地方，而在于它的 `description` 精准命中真实高频意图
-（「派一个 agent」「跨 agent 评审」「多 agent 协作」），宿主会据此加载一份
-**教模型运行不存在命令**的文档，并把会话带进死路。
-
-**成因**：`f128ae9` 删了 core 资产，但没清本仓库自己的安装副本；`.agents/`
-直到 8 天后的 `fde9055` 才首次被 git 跟踪，于是把孤儿提交进了仓库。
-
-**它为什么至今没被自愈机制清掉**：机制其实**存在且完整接线**——
-`MigrationSafeFileDelete`（枚举与语义见 `core/internal/specrune/manifestprune.go` 的 `PruneOrphanManifestKeys`）、
-分类（`core/internal/specrune/updater.go` 的 `fileSafeToReplace`）、展示（`core/internal/cli/lifecycle.go` 的 `App.printSafeFileDeleteSummary`）、
-执行（`core/internal/cli/lifecycle.go` 的 `App.cmdUpdate`，连带 `RemoveHash` 摘清单键与 `CleanupEmptyDirs` 清空目录），
-外加 `PruneOrphanManifestKeys` 会自动剪掉无人认领的清单键。
-缺的只是**一条迁移条目**：`AllMigrations()` 里从未有过 `safe-file-delete`。
-一条为废弃文件准备的机制，从未被使用过。
-
-### 裁决记录 {#delete-decision-record}
-
-| # | 决策点 | 选定 | 否决项与代价 |
-|---|---|---|---|
-| 1 | 怎么清 | **加 safe-file-delete 迁移条目** | 手删文件 + 手改清单：只修好本仓库，所有存量仓库继续带毒 |
-| 2 | 覆盖几个路径根 | **三个**：`.agents/skills/`、`.claude/skills/` 与 `.pi/skills/` | 只做 `.agents/` + `.pi/`：旧版 Claude 安装层真实写过 `.claude/skills/`，该根下未改动的副本会永久残留；`.pi/` 则服务 0.1.1 之前没跑过 rename-dir 迁移的用户 |
-| 3 | 要不要提升 `ScaffoldVersion` | **不提升** | 抬高会让新 init 的项目版本高于二进制，触发「安装版本高于工具」的降级闸门。safe-file-delete 的安全性由哈希保证，不属破坏性变更 |
-| 4 | 反向验证 | **必须**：改过内容的文件不被删 | 只测「能删」：哈希白名单一旦失效也不报错，留着比没有测试更坏 |
+机制（`MigrationSafeFileDelete`、分类、展示、执行）早已完整接线，缺的只是**一条迁移条目**——
+一条为废弃文件准备的机制，2026-10 之前从未被使用过。当初的审计发现、四个决策点的否决项
+与代价、以及「上一轮把差集误判成缺陷」的记录，全部在 req:cli-commands#delete-background 与
+req:cli-commands#delete-decision-record。
 
 ### 契约 {#delete-contract}
 
@@ -272,9 +239,9 @@ specrune skills migrate --scope <global|project> [--dir <路径>] [--skills-dir 
 
 ### 背景 {#option-registration-background}
 
-一批选项已实现（有读点、真生效）但帮助与规格两侧都没登记。帮助不列 = req:cli-contract#cli-self-discovery-contract 自发现
-契约的盲区：agent 敲 help 查不到的选项等于不存在，而平台侧提示语还在教用户跑它；
-规格不记 = 现状漂移。本节逐条裁决「写进帮助 / 写进规格 / 删除」并落登记。
+一批选项已实现、有读点、真生效，但帮助与规格两侧都没登记。判据只有一条：
+**帮助查不到的选项等于不存在**（req:cli-contract#cli-self-discovery-contract），
+而读点让它真生效——两侧不一致就是盲区。下面逐条裁决「写进帮助 / 写进规格 / 删除」。
 
 ### 登记一：init 选项写进帮助 {#init-options-documented}
 
@@ -362,3 +329,45 @@ req:task-decomposition#task-decomposition-gate 落地的命令形态，规格与
 - 根帮助不逐条列 init 选项：根帮助是组级汇总，init 细项在 `init help`，
   不重复展开。
 - 不动 `--package`、`--type` 等已登记选项。
+
+## 附录
+
+> 本节是来历、取舍与实测记录；判据与契约在正文，锚点位置未变。
+
+### 背景 {#delete-background}
+
+2026-10-05 的闭环审计（`.specrune/tasks/archive/2026-10/10-05-skill-loop-audit/research/`）
+查出：`specrune-channel` 这个 **v0.1.2 已整体删除的特性**，其 skill 仍留在
+`.agents/skills/` 下，且**当前可被模型加载**。
+
+| 检查项 | 结果 |
+|---|---|
+| `.agents/skills/specrune-channel/` | 6 个文件在位 |
+| core 资产 `skills/specrune-channel/` | 不存在（v0.1.2 `f128ae9` 随特性一并删除） |
+| `specrune channel --help` | 「未知命令」 |
+| 6 个文件内 `specrune channel` 命令引用 | 69 处，全部失效 |
+| 模型 `<available_skills>` | 在列 |
+
+危害不在于文件占地方，而在于它的 `description` 精准命中真实高频意图
+（「派一个 agent」「跨 agent 评审」「多 agent 协作」），宿主会据此加载一份
+**教模型运行不存在命令**的文档，并把会话带进死路。
+
+**成因**：`f128ae9` 删了 core 资产，但没清本仓库自己的安装副本；`.agents/`
+直到 8 天后的 `fde9055` 才首次被 git 跟踪，于是把孤儿提交进了仓库。
+
+**它为什么至今没被自愈机制清掉**：机制其实**存在且完整接线**——
+`MigrationSafeFileDelete`（枚举与语义见 `core/internal/specrune/manifestprune.go` 的 `PruneOrphanManifestKeys`）、
+分类（`core/internal/specrune/updater.go` 的 `fileSafeToReplace`）、展示（`core/internal/cli/lifecycle.go` 的 `App.printSafeFileDeleteSummary`）、
+执行（`core/internal/cli/lifecycle.go` 的 `App.cmdUpdate`，连带 `RemoveHash` 摘清单键与 `CleanupEmptyDirs` 清空目录），
+外加 `PruneOrphanManifestKeys` 会自动剪掉无人认领的清单键。
+缺的只是**一条迁移条目**：`AllMigrations()` 里从未有过 `safe-file-delete`。
+一条为废弃文件准备的机制，从未被使用过。
+
+### 裁决记录 {#delete-decision-record}
+
+| # | 决策点 | 选定 | 否决项与代价 |
+|---|---|---|---|
+| 1 | 怎么清 | **加 safe-file-delete 迁移条目** | 手删文件 + 手改清单：只修好本仓库，所有存量仓库继续带毒 |
+| 2 | 覆盖几个路径根 | **三个**：`.agents/skills/`、`.claude/skills/` 与 `.pi/skills/` | 只做 `.agents/` + `.pi/`：旧版 Claude 安装层真实写过 `.claude/skills/`，该根下未改动的副本会永久残留；`.pi/` 则服务 0.1.1 之前没跑过 rename-dir 迁移的用户 |
+| 3 | 要不要提升 `ScaffoldVersion` | **不提升** | 抬高会让新 init 的项目版本高于二进制，触发「安装版本高于工具」的降级闸门。safe-file-delete 的安全性由哈希保证，不属破坏性变更 |
+| 4 | 反向验证 | **必须**：改过内容的文件不被删 | 只测「能删」：哈希白名单一旦失效也不报错，留着比没有测试更坏 |

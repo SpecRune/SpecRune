@@ -164,38 +164,6 @@
 不可控）时该路径不进模板集，本次不写不删；序列化形态必须与安装器逐字节
 一致，否则「用户什么都没改」会被判成一次假升级。
 
-#### 递归扫描保留，判据补在别处
-
-`.specrune/` 的无差别递归扫描**故意保留**——但保住它的理由必须写准。
-
-错的说法：「盲扫整体是三向合并的基线」。`AnalyzeChanges` 的分类循环只遍历 templates 的 key，
-`.specrune/` 下不在模板集合里的键永远进不了三向合并。
-
-对的理由：`InitializeHashes` 的 TrackedPaths 分支**显式跳过 `.specrune/`**，所以 `workflow.md` /
-`config.yaml` 的清单条目**只可能**来自这次扫描，而这两条正是三向合并的基线（条目没了，用户改过
-的 workflow.md 只能落 ChangeConflict 而非 ChangeAutoUpdate）。要保的是**这两个条目的存在**，
-不是整棵树的扫描。
-
-**`Merge`（重跑 init）侧不再盲扫**：未认领的路径要么被用户改过（认领门禁已拒收）、要么不是
-我们的模板，重读磁盘写哈希只会把前者的改动刷成基线；历史条目由 `LoadHashes` 保留
-（req:core/storage-guidelines#claim-gate-on-write）。
-
-#### 对外措辞的三条硬约束
-
-- **不得断言清单条目的所有权。** 说「本工具曾分发过」对「只是躺在盘上被扫进去」的那一类是
-  **假话**（req:core/manifest-diff#manifest-diff-wording 第 4 条）。
-- **`.specrune/` 侧剪枝条目的后果必须单独说。** 调用点自己的注记是「磁盘上的副本原地保留」，
-  那句话对 `.specrune/` 侧条目是**假的**（它们照样被整树删掉/搬走）。实现是
-  `core/internal/cli/lifecycle.go` 的 `App.printPrunedManifestKeys` 的 `pruneNotes`（按内外分两组措辞，各组只在非空时出现）。
-- **措辞必须区分 uninstall 的「删」与 ablate 的「搬」。** ablate 把整棵 `.specrune/` 搬进恢复
-  事务、restore 能搬回来；把可逆操作说成删除，会让用户放弃 ablate。
-
-#### 守护测试读真实清单
-
-`TestRepoManifestHasNoUntraceableEntries`（`manifestownership_test.go`）比对真实清单 ×
-`UpdateTemplateSet`，差集非空即失败；`TestRepoManifestHasNoUndistributedEntries`
-（`undistributed_test.go`）同理。合成夹具只证明夹具干净，证明不了「真实清单是干净的」。
-
 ## update 目标内容与认领门禁 {#update-target-claim-gate}
 
 三条静默数据丢失路径的共同形态：`update` 把「出厂模板」当目标内容、把「用户改过的文件」当
@@ -317,3 +285,38 @@ P5 把平台安装层整体迁到 `plugins/`。Claude / Pi 的 settings.json 与
 `*UpdateTemplate` 已删除。键级合并与非数组容错的契约由各插件安装器维护，
 见 `plugins/<host>/README.md` 与 req:guides/platform-registry#removed-install-layer。
 
+## 附录
+
+> 本节是扫描判据的来历、措辞硬约束的实测理由与守护测试说明；结论已在正文，锚点未变。
+
+#### 递归扫描保留，判据补在别处
+
+`.specrune/` 的无差别递归扫描**故意保留**——但保住它的理由必须写准。
+
+错的说法：「盲扫整体是三向合并的基线」。`AnalyzeChanges` 的分类循环只遍历 templates 的 key，
+`.specrune/` 下不在模板集合里的键永远进不了三向合并。
+
+对的理由：`InitializeHashes` 的 TrackedPaths 分支**显式跳过 `.specrune/`**，所以 `workflow.md` /
+`config.yaml` 的清单条目**只可能**来自这次扫描，而这两条正是三向合并的基线（条目没了，用户改过
+的 workflow.md 只能落 ChangeConflict 而非 ChangeAutoUpdate）。要保的是**这两个条目的存在**，
+不是整棵树的扫描。
+
+**`Merge`（重跑 init）侧不再盲扫**：未认领的路径要么被用户改过（认领门禁已拒收）、要么不是
+我们的模板，重读磁盘写哈希只会把前者的改动刷成基线；历史条目由 `LoadHashes` 保留
+（req:core/storage-guidelines#claim-gate-on-write）。
+
+#### 对外措辞的三条硬约束
+
+- **不得断言清单条目的所有权。** 说「本工具曾分发过」对「只是躺在盘上被扫进去」的那一类是
+  **假话**（req:core/manifest-diff#manifest-diff-wording 第 4 条）。
+- **`.specrune/` 侧剪枝条目的后果必须单独说。** 调用点自己的注记是「磁盘上的副本原地保留」，
+  那句话对 `.specrune/` 侧条目是**假的**（它们照样被整树删掉/搬走）。实现是
+  `core/internal/cli/lifecycle.go` 的 `App.printPrunedManifestKeys` 的 `pruneNotes`（按内外分两组措辞，各组只在非空时出现）。
+- **措辞必须区分 uninstall 的「删」与 ablate 的「搬」。** ablate 把整棵 `.specrune/` 搬进恢复
+  事务、restore 能搬回来；把可逆操作说成删除，会让用户放弃 ablate。
+
+#### 守护测试读真实清单
+
+`TestRepoManifestHasNoUntraceableEntries`（`manifestownership_test.go`）比对真实清单 ×
+`UpdateTemplateSet`，差集非空即失败；`TestRepoManifestHasNoUndistributedEntries`
+（`undistributed_test.go`）同理。合成夹具只证明夹具干净，证明不了「真实清单是干净的」。

@@ -119,41 +119,9 @@ spec 目录已存在时 `init` 整块跳过，用户改过的 index.md 不会被
 
 ### 逐会话记录文件 `.specrune/sessions/<id>.md` {#session-record-file}
 
-`<id>` = `YYYYMMDDTHHMMSS-<4hex>`（**UTC**；文件名排序即时间序，同秒冲突靠 4hex 随机位，
-写入前查重）。记录 = YAML 风格 frontmatter + 与 journal 同构的正文章节：
-
-```markdown
----
-schema: 1
-id: 20261008T073045-a1b2
-session: <宿主会话标识，可空>
-created: 2026-10-08T15:30:45+08:00
-developer: Jia Sui          ← 可空
-platform: opencode          ← 可空
-branch: master
-task: 10-08-session-record-store   ← 可空
-status: Completed           ← Completed | Pending
-title: 会话记录存储改造
----
-
-### Git Commits
-
-| Commit | Message |
-|--------|---------|
-| `2a2eb25` | ... |
-
-### Summary
-### Main Changes
-### Testing
-### Next Steps
-```
-
-- frontmatter 是**键值子集**（无嵌套、无引号语义）：`key: value`，值里第一个冒号是分隔符。
-  未知键读侧保留（键集不封死）。可选附加键 `idempotency_key`（非空才写）。
-- 正文章节名与 journal 同构；`Status` 取自 frontmatter（正文可缺 `### Status`）。
-- **畸形记录（缺闭合 `---`、缺 `id`）读取时跳过该条**，不整体失败。
-- 记录文件是权威记忆；`#N` 显示序号是读侧投影，**不落盘**。
-
+一个会话一份 markdown，`<id>` 文件名即寻址键（UTC 时间戳 + 4 位随机，排序即时间序）。
+记录内容（frontmatter 键集、章节同构、畸形记录的跳过语义、`schema` 版本）归会话主题：
+req:sessions-memory#record-contract。本节不重复抄一份，否则两边迟早长成两个真相。
 ### `workflow.md` 里的两种占位符 {#workflow-placeholders}
 
 `.specrune/workflow.md` 既是磁盘格式又是**逐轮注入模板**，fork 直读它，因此「哪些字节会

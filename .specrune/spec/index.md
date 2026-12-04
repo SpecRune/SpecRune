@@ -92,6 +92,7 @@
 | 写或改 `core/` 的 Go 代码 | [core/](./core/)；行为依据回本目录取 |
 | 打包、发布、宿主安装器 | [npm/](./npm/)；行为依据回本目录取 |
 | 改 `plugins/` 下的插件 | [plugins/](./plugins/)；宿主派发见 [subagents.md](./subagents.md) |
+| 写或改规范文件本身（篇幅预算、附录切分） | [guides/quality-guidelines.md](./guides/quality-guidelines.md) 的篇幅预算节；超限处置先查 `spec check` 顶部字节数 |
 | 注入链 / 快照 / 面包屑的运行时语义 | [injection-chain.md](./injection-chain.md)、[injection-runtime.md](./injection-runtime.md) |
 | 任务状态机、归档 | [task-lifecycle.md](./task-lifecycle.md)、[task-workflow.md](./task-workflow.md) |
 | 会话记录与 `mem` | [sessions-memory.md](./sessions-memory.md) |

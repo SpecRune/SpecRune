@@ -35,10 +35,10 @@
 | **绕过 `boolFlag` 碰 `bools["json"]`** | **报错，且不计进 50**。直读只认裸 `--json`，而 `boolFlag` 另认 `--json=true/yes/1/on`，带值形态会被**静默**忽略、命令退回文本路径——消费方不报错，只解析失败。读与写分开报错（写 `bools["json"] = true` 是伪造标志，因果相反）。**只认字符串字面量下标 `"json"`**：变量下标与非 `"json"` 字面量（如 `task.go` 的 `flags.bools["note"]`）**不得**误报——门禁变成噪音源就会被忽略 |
 | 唯一兜底 | `App.ui()` / `App.uiErr()` 惰性构建（`core/internal/cli/cli.go` / `:49`） |
 
-6 处非出口读法（`core/internal/cli/`，按 `jsonCheckpoints` 的 `jsonRead` 行）：`context.go:47` 把 json 传给 `localSessionContext`、
-`misc.go:116` 的**共用开关**（给了 `--json` 就不进一屏预览，同一个值再传给
-`runInit`）、`tracker.go:111` 读 json 以压制样式层输出、`taskdoc.go:89` 在状态/读正文分支间
-共用开关、`tracker_mode.go:267`（`--json` 也关掉 owner/project 的弹问）、`tracker_pr.go:477`（`--list` 与
+6 处非出口读法（`core/internal/cli/`，按 `jsonCheckpoints` 的 `jsonRead` 行）：`cmdContext` 把 json 传给
+`localSessionContext`、`cmdInit` 的**共用开关**（给了 `--json` 就不进一屏预览，同一个值再传给
+`runInit`）、`trackerInit` 读 json 以压制样式层输出、`taskDoc` 在状态/读正文分支间
+共用开关、`resolveTrackerInit`（`--json` 也关掉 owner/project 的弹问）、`trackerComment`（`--list` 与
 退出共用一个开关）。它们不产出
 输出，载荷由同命令的 gate 分支或喂给的那个函数产出，但同样在表里点名并真跑命令，
 免得计数被悄悄改小。
@@ -341,6 +341,33 @@ if flags.boolFlag("json") {
 
 ---
 
+## 契约：主题优先 `--package` 的两本账对称
+
+> 本节已拆到 req:core/package-symmetry#package-symmetry——触达注入预算上限后的**纯搬运**，判据与语义一字未改。
+
+---
+
+## import 的迁移分流 {#import-routing}
+
+`cmdImport`（`core/internal/cli/import_flow.go` 的 `App.cmdImport`）先检测再分流：
+
+| 检测 | 路径 | `--dry-run` |
+|---|---|---|
+| `<root>/.trellis/workflow.md` 存在 | 结构化搬迁（`cmdImportLegacy`） | 列出将搬迁的树、将改写的条目与「将转换 N 条 journal 记录 / 将跳过 M 个坏块」，不落盘 |
+| 否则 `<root>/.specrune/workflow.md` 存在 | 幂等补缺（`cmdImportCurrent`） | 打印计划，仅留操作日志 |
+| 两者皆无 | `不是上游项目`（普通 error → 退出码 1） | — |
+
+- 搬迁前全量备份落在旧根内，随目录迁移进入 `.specrune/**`。
+- 搬迁后、补缺前执行 journal → 逐会话记录转换（req:sessions-memory#journal-to-session-conversion）。
+- `--restore` 对旧根备份回拷旧根整树并移除 `.specrune` 搬迁/补缺产物；对补缺备份行为不变。
+- 命令内部语义（改写面、合并策略）见 [disk-format.md](./disk-format.md) §1。
+
+---
+
+## 附录
+
+> 本节是断言点与报法细则；判据与形状在正文，锚点未变。
+
 ## 必测项与断言点 {#test-assertions}
 
 | 测试 | 断言点 |
@@ -388,24 +415,3 @@ if err != nil { return err }
 **本文件只记录，不裁决。**
 
 ---
-
-## 契约：主题优先 `--package` 的两本账对称
-
-> 本节已拆到 req:core/package-symmetry#package-symmetry——触达注入预算上限后的**纯搬运**，判据与语义一字未改。
-
----
-
-## import 的迁移分流 {#import-routing}
-
-`cmdImport`（`core/internal/cli/import_flow.go` 的 `App.cmdImport`）先检测再分流：
-
-| 检测 | 路径 | `--dry-run` |
-|---|---|---|
-| `<root>/.trellis/workflow.md` 存在 | 结构化搬迁（`cmdImportLegacy`） | 列出将搬迁的树、将改写的条目与「将转换 N 条 journal 记录 / 将跳过 M 个坏块」，不落盘 |
-| 否则 `<root>/.specrune/workflow.md` 存在 | 幂等补缺（`cmdImportCurrent`） | 打印计划，仅留操作日志 |
-| 两者皆无 | `不是上游项目`（普通 error → 退出码 1） | — |
-
-- 搬迁前全量备份落在旧根内，随目录迁移进入 `.specrune/**`。
-- 搬迁后、补缺前执行 journal → 逐会话记录转换（req:sessions-memory#journal-to-session-conversion）。
-- `--restore` 对旧根备份回拷旧根整树并移除 `.specrune` 搬迁/补缺产物；对补缺备份行为不变。
-- 命令内部语义（改写面、合并策略）见 [disk-format.md](./disk-format.md) §1。
