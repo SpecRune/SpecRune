@@ -1002,14 +1002,16 @@ test("extension.ts 的定位链包含占位注入与 npm 平台包回退", () =>
     source.indexOf("function cmdCommandLine"),
   );
   const envAt = body.indexOf('process.env["SPECRUNE_BIN"]');
+  const pathAt = body.indexOf("findOnPathBinary()");
   const bundledAt = body.indexOf("BUNDLED_SPECRUNE");
   const stateAt = body.indexOf("findProjectStateBinary()");
   const npmAt = body.indexOf("findPlatformPackageBinary()");
-  const pathAt = body.indexOf("findOnPath(");
-  assert.ok(envAt >= 0 && bundledAt > envAt, "注入档必须排在 SPECRUNE_BIN 之后");
+  // PATH 排在第二是刻意的：安装期把「哪一份」钉死后，用户换安装方式（scoop、
+  // npm -g、自建 bin、新版本）都不生效，而 PATH 是他唯一能自己剥动的杆杆。
+  assert.ok(envAt >= 0 && pathAt > envAt, "PATH 档必须排在 SPECRUNE_BIN 之后、其余各档之前");
+  assert.ok(bundledAt > pathAt, "注入档必须排在 PATH 档之后");
   assert.ok(stateAt > bundledAt, "项目状态档必须排在注入档之后");
   assert.ok(npmAt > stateAt, "npm 平台包档必须排在项目状态档之后");
-  assert.ok(pathAt > npmAt, "PATH 回退必须排在最后");
 
   // 占位符未被安装器替换时必须落到下一档，而不是把 "__SPECRUNE_..." 当路径 spawn。
   assert.ok(

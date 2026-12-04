@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // sessionctx.go 生成与上游 get_context.py 逐字对齐的 SESSION CONTEXT 文本。
@@ -39,57 +40,117 @@ type GitInfo struct {
 	RecentCommits      []Commit `json:"recentCommits"`
 }
 
+// collectWorktreeGitInfo 采集单个工作树的 git 快照。ok=false 表示 status 取不到
+// （不是工作树、索引被锁、git 缺失），调用方据此决定是降级还是跳过。
+//
+// `status --porcelain` 与 `status --short` 是同一份输出的两个稳定别名，只跑一次，
+// 同一份结果同时喂 `StatusShort`。`rev-parse --is-inside-work-tree` 也不预跑——
+// 它在成功路径上是一次纯浪费，只在 status 失败时才补跑一次来判断「是不是仓库」。
+func collectWorktreeGitInfo(dir, name, rel string) (GitInfo, bool) {
+	code, out, _ := RunGit([]string{"status", "--porcelain"}, dir)
+	if code != 0 {
+		return GitInfo{}, false
+	}
+	status := nonEmptyLines(out)
+	return GitInfo{
+		Name:               name,
+		Path:               rel,
+		IsRepo:             true,
+		Branch:             GitBranch(dir),
+		IsClean:            len(status) == 0,
+		UncommittedChanges: len(status),
+		StatusShort:        status,
+		RecentCommits:      GitLogOneline(dir, 5),
+	}, true
+}
+
 // CollectRootGitInfo 收集仓库根的 git 状态。
 //
 // 非 git 仓库时不假装「干净」——上游特意区分了这三种情况，
 // 因为把「不是仓库」显示成「无改动」会误导模型。
 func CollectRootGitInfo(repoRoot string) GitInfo {
+	if info, ok := collectWorktreeGitInfo(repoRoot, "", ""); ok {
+		return info
+	}
 	if !IsGitWorktree(repoRoot) {
 		return GitInfo{IsRepo: false}
 	}
-	status := GitStatusPorcelain(repoRoot)
+	// 是工作树但 status 取不到：沿用「仓库、零改动」的既有语义，不改判定。
 	return GitInfo{
-		IsRepo:             true,
-		Branch:             GitBranch(repoRoot),
-		IsClean:            len(status) == 0,
-		UncommittedChanges: len(status),
-		StatusShort:        GitStatusShort(repoRoot),
-		RecentCommits:      GitLogOneline(repoRoot, 5),
+		IsRepo:        true,
+		Branch:        GitBranch(repoRoot),
+		IsClean:       true,
+		RecentCommits: GitLogOneline(repoRoot, 5),
 	}
 }
 
 // CollectPackageGitInfo 收集标记为独立仓库的包的 git 状态。
 func CollectPackageGitInfo(repoRoot string, cfg *Config) []GitInfo {
-	gitPkgs := cfg.GitPackages()
-	if len(gitPkgs) == 0 {
+	return collectPackageGitInfos(repoRoot, cfg)
+}
+
+// collectSessionGit 并发采集根仓与各包子仓库，返回 (根, 包子仓库)。
+//
+// 串行时 volatile 段的 git 成本是「根 + Σ包子仓库」：有 N 个独立包子仓库就慢 N 倍，
+// 而预算只有 800ms。并发后降到 max(根, 最慢的包子仓库)，与包子仓库数量无关
+// （req:architecture#bridge-budget-tiers）。
+func collectSessionGit(repoRoot string, cfg *Config) (GitInfo, []GitInfo) {
+	var root GitInfo
+	var pkgs []GitInfo
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		root = CollectRootGitInfo(repoRoot)
+	}()
+	go func() {
+		defer wg.Done()
+		pkgs = collectPackageGitInfos(repoRoot, cfg)
+	}()
+	wg.Wait()
+	return root, pkgs
+}
+
+// collectPackageGitInfos 并发采集各包子仓库。各 goroutine 只写自己那格，无锁。
+func collectPackageGitInfos(repoRoot string, cfg *Config) []GitInfo {
+	type pkgTarget struct{ name, rel, dir string }
+
+	var targets []pkgTarget
+	if cfg != nil {
+		gitPkgs := cfg.GitPackages()
+		names := make([]string, 0, len(gitPkgs))
+		for name := range gitPkgs {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			rel := gitPkgs[name]
+			dir := filepath.Join(repoRoot, rel)
+			if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+				continue
+			}
+			targets = append(targets, pkgTarget{name: name, rel: rel, dir: dir})
+		}
+	}
+	if len(targets) == 0 {
 		return nil
 	}
-	names := make([]string, 0, len(gitPkgs))
-	for name := range gitPkgs {
-		names = append(names, name)
+
+	pkgOK := make([]bool, len(targets))
+	pkgInfos := make([]GitInfo, len(targets))
+	var wg sync.WaitGroup
+	for i, t := range targets {
+		wg.Go(func() {
+			pkgInfos[i], pkgOK[i] = collectWorktreeGitInfo(t.dir, t.name, t.rel)
+		})
 	}
-	sort.Strings(names)
+	wg.Wait()
 
 	var out []GitInfo
-	for _, name := range names {
-		rel := gitPkgs[name]
-		dir := filepath.Join(repoRoot, rel)
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
-			continue
+	for i := range targets {
+		if pkgOK[i] {
+			out = append(out, pkgInfos[i])
 		}
-		status := GitStatusPorcelain(dir)
-		if status == nil {
-			continue
-		}
-		out = append(out, GitInfo{
-			Name:               name,
-			Path:               rel,
-			IsRepo:             true,
-			Branch:             GitBranch(dir),
-			IsClean:            len(status) == 0,
-			UncommittedChanges: len(status),
-			RecentCommits:      GitLogOneline(dir, 5),
-		})
 	}
 	return out
 }
@@ -196,8 +257,7 @@ func BuildSessionContext(repoRoot, contextKey string, opts SessionBuildOptions) 
 		SchemaMarker: "specrune/1",
 	}
 	if !opts.SkipGit {
-		ctx.Git = CollectRootGitInfo(repoRoot)
-		ctx.PackageGit = CollectPackageGitInfo(repoRoot, cfg)
+		ctx.Git, ctx.PackageGit = collectSessionGit(repoRoot, cfg)
 	}
 
 	tasks, err := IterActiveTasks(TasksDir(repoRoot))

@@ -70,7 +70,11 @@ func (a *App) cmdHookServe(args []string) error {
 		if !derr.served {
 			// 超预算：不在坏流上继续读（req:injection-chain#injection-pipeline-hard-constraints / req:architecture#bridge-budget-tiers）。进程退出即关闭管道，
 			// 宿主那侧挂着的读被真正取消，本轮降级，下一轮是新进程。
-			return nil
+			//
+			// 用专用退出码而不是 0：零字节 + 0 退出码对宿主是一个不可区分的信号，
+			// 「按预算主动放弃」「崩溃」「被信号杀」三种结局长得一模一样，宿主只能一律
+			// 当成故障并累计熔断次数（req:architecture#bridge-degradation-contract）。
+			return &silentExit{code: hookServeBudgetMissExitCode}
 		}
 		if derr.err != nil {
 			resp.Error = derr.err.Error()
@@ -142,6 +146,15 @@ const hookServeDefaultBudget = 200 * time.Millisecond
 // 这是防畸形输入（与 ipc.MaxMessageSize 同类），不是延迟指标。
 const hookServeStdioWriteBudget = 5 * time.Second
 
+// hookServeBudgetMissExitCode 是「按预算主动放弃」的专用退出码。
+//
+// 桥仍然**不写任何响应**——迟到的答案对宿主毫无价值，这一点不变。变的只是让宿主能
+// 把「我按预算放你鸽子」与「我崩了/卡死了」分开：前者是本轮降级、下一轮照旧，累加
+// 熔断次数只会把一次偶发变慢升级成 30 秒的注入停摆
+// （req:architecture#bridge-degradation-contract）。0/1/2 已被分别占用为「无响应/通用
+// 错误/用法错误」，这里取下一个空闲值。
+const hookServeBudgetMissExitCode = 3
+
 // hookServeBudget 按方法查预算。
 func hookServeBudget(method string) time.Duration {
 	if d, ok := hookServeBudgets[method]; ok {
@@ -189,8 +202,12 @@ func (a *App) observeHookPerformance(sample hookPerformanceSample) {
 	if sample.Method == "" {
 		return
 	}
-	debug := os.Getenv("SPECRUNE_PLUGIN_DEBUG") == "1" && a.Stderr != nil
-	if a.hookPerformanceSink == nil && !debug {
+	// debug 行必须**同步**写：超预算的那一条是本进程最后一条日志，主协程紧接着
+	// return 并退场，交给 goroutine 就永远发不出去——最需要日志的时刻正好没有日志。
+	if os.Getenv("SPECRUNE_PLUGIN_DEBUG") == "1" && a.Stderr != nil {
+		_, _ = fmt.Fprintf(a.Stderr, "hook performance method=%s total_ms=%d build_ms=%d render_ms=%d snapshot_ms=%d startup_ms=%d budget_ms=%d outcome=%s\n", sample.Method, sample.Total.Milliseconds(), sample.Build.Milliseconds(), sample.Render.Milliseconds(), sample.Snapshot.Milliseconds(), sample.Startup.Milliseconds(), sample.Budget.Milliseconds(), sample.Outcome)
+	}
+	if a.hookPerformanceSink == nil {
 		return
 	}
 	// Diagnostic writers are arbitrary (and may block). A one-slot queue makes
@@ -202,12 +219,7 @@ func (a *App) observeHookPerformance(sample hookPerformanceSample) {
 			for value := range a.hookPerformanceQueue {
 				func() {
 					defer func() { _ = recover() }()
-					if a.hookPerformanceSink != nil {
-						a.hookPerformanceSink(value)
-					}
-					if debug {
-						_, _ = fmt.Fprintf(a.Stderr, "hook performance method=%s total_ms=%d build_ms=%d render_ms=%d snapshot_ms=%d startup_ms=%d budget_ms=%d outcome=%s\n", value.Method, value.Total.Milliseconds(), value.Build.Milliseconds(), value.Render.Milliseconds(), value.Snapshot.Milliseconds(), value.Startup.Milliseconds(), value.Budget.Milliseconds(), value.Outcome)
-					}
+					a.hookPerformanceSink(value)
 				}()
 			}
 		}()

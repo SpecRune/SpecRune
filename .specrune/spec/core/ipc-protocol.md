@@ -132,7 +132,7 @@ Content-Length: <n>\r\n\r\n<payload>
 | `a.Stdin == nil` | `fmt.Errorf("hook-serve 需要 stdin")` → 退出码 1 | `:36` |
 | `ReadMessage` 出错（**含 EOF**） | `return nil` — 正常退出、码 0，**不区分 EOF 与不可恢复解帧错误** | `:44` |
 | `json.Unmarshal` 失败 | `continue` — 没有 id 可回，只能丢帧 | `:48` |
-| 超预算（`!derr.served`） | `return nil`，**不写任何响应帧** | `:56` |
+| 超预算（`!derr.served`） | `return &silentExit{code: hookServeBudgetMissExitCode}`（**3**），**不写任何响应帧** | `:56` |
 | 派发出错（`derr.err != nil`） | `resp.Error = err.Error()` 带内返回，**进程存活** | `:61` |
 | `json.Marshal` 失败 | `continue` | `:65` |
 | 写帧失败 | `return nil` | `:75` |
@@ -141,10 +141,16 @@ Content-Length: <n>\r\n\r\n<payload>
 
 1. **EOF 与解帧错误同路**。桥是一问一答的短命进程：宿主关掉 stdin 就是「对话结束」，畸形输入
    导致的解帧失败在宿主侧同样是「这次调用没结果」。两种情况都走 `return nil` + 码 0，宿主靠
-   **没收到响应帧**判定超时，不靠退出码。
-2. **超预算不回错误帧**。此时算出的内容已经超了预算档，再写出去等于把超时成本原样付给宿主
+   **没收到响应帧**判定失败，不靠退出码。
+2. **超预算不回错误帧，但用专用退出码说明原因**。此时算出的内容已经超了预算档，再写出去等于把超时成本原样付给宿主
    （req:architecture#bridge-budget-tiers）。**超预算直接退出，不重起**——宿主每次调用都是新
-   进程，下一轮自然是另一个全新的桥。
+   进程，下一轮自然是另一个全新的桥。退出码 `3`（`hookServeBudgetMissExitCode`）是唯一回给宿主的
+   信号：这不是故障，是按预算主动放弃，宿主**不得**据此计熔断。
+   「超时只看有没有帧、不看退出码」的旧约定已废弃——它让「按预算放弃」与「安装坏了」
+   在宿主侧长得一模一样，代价是每轮正常降级都往用户屏幕上诏一条磨断告警
+   （req:architecture#bridge-degradation-contract）。
+   注：stderr 的 `hook performance ... outcome=timeout` 采样行仍受 `SPECRUNE_PLUGIN_DEBUG` 控制，
+   且必须**同步写**：超预算那次进程立刻退出，异步队列里的行来不及落盘。
 
 ### 预算判定是事后测耗时
 
@@ -158,9 +164,10 @@ Content-Length: <n>\r\n\r\n<payload>
 | `hookServeBudgets["session.context"]` | **800ms** | 唯一进表的 method |
 | `hookServeDefaultBudget` | **200ms** | 表外的 method，**`workflow.state` 走这一档** |
 | `hookServeStdioWriteBudget` | **5s** | 写**一帧响应**，与按方法分档无关 |
+| `hookServeBudgetMissExitCode` | **3** | 超预算主动退出时的进程退出码（0/1/2 已占用） |
 
 `session.context` 给 800ms 的依据：要跑 `BuildSessionContext`（git status / for-each-ref / log），
-净成本约 372ms；其余方法是纯读盘，短到「桥卡住」不会拖慢调用。
+净成本约 320ms（git 采集按仓库并发后；单仓串行时代 372ms）；其余方法是纯读盘，短到「桥卡住」不会拖慢调用。
 
 ### 写 deadline 在 Windows 上大概率无效
 

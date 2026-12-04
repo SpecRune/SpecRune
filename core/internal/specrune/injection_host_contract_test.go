@@ -63,8 +63,8 @@ func TestInjectionSentinelIsIdenticalAcrossHosts(t *testing.T) {
 func TestPluginCountsBridgeTimeoutAsFailure(t *testing.T) {
 	src := readPluginFile(t, "opencode/src/plugin.ts")
 
-	// 超时回调里必须先 noteFailure 再 finish，且这一路的 reason 必须是 timeout。
-	re := regexp.MustCompile(`(?s)setTimeout\(\(\) => \{.{0,240}?noteFailure\(\).{0,240}?reason: "timeout"`)
+	// 超时回调里必须先 noteFailure（带本轮原因）再 finish，且这一路的 reason 必须是 timeout。
+	re := regexp.MustCompile(`(?s)setTimeout\(\(\) => \{.{0,240}?noteFailure\(.{0,240}?reason: "timeout"`)
 	if !re.MatchString(src) {
 		t.Error("超时回调未调用 noteFailure：桥卡死将不计入熔断，持续静默降级且无告警（req:architecture#bridge-degradation-contract）")
 	}

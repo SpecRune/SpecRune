@@ -109,7 +109,13 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 - 桥**只给「写一帧响应」**设尽力而为的 deadline（`SetWriteDeadline`，5s）：载体是
   Windows 上从父进程继承来的管道句柄，不支持时静默跳过，且**正确性不依赖它成立**
   （2026-09-27 实测返回 `file type does not support deadline`）。
-- **没有「销毁并重起」**：per-call 没有可重起的常驻实例，下一轮自然是另一个新进程
+- **超预算回一个专用退出码 `3`**（`hookServeBudgetMissExitCode`）。不写响应帧依旧成立（写出去就是
+  把成本原样付给宿主），但「什么都不说」会让宿主把「按预算主动放弃」与「安装坏了」当成同一
+  件事，结果是每一次正常降级都计入熔断、三次就招一条磨断告警，规范注入白白掉 30 秒。
+  宿主
+  见码 3 即判本轮 `reason="budget"`：不告警、不计熔断、不杀树（req:core/ipc-protocol#frame-loop）。
+- **失败原因必须落到宿主日志**（`SPECRUNE_PLUGIN_DEBUG=1`）且直接写 stderr 而不走异步队列：
+  超预算那次进程立刻退出，异步写的采样行根本来不及落盘——最需要日志的那一次恰好没日志。- **没有「销毁并重起」**：per-call 没有可重起的常驻实例，下一轮自然是另一个新进程
   （同 req:architecture#bridge-degradation-contract）。**不在坏流上继续读**这一条保留（`cli/hookserve.go` 的既有口径）。
 - **验收口径**：Pi 侧 e2e 首次出现「注入 STABLE / 易变段」两行，而不再只有面包屑
   （req:injection-chain#budget-tier-background 描述的正是这个症状）。
@@ -117,8 +123,8 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 ### 无缓存：每次调用现开进程 {#bridge-no-cache}
 
 **每次调用现开进程，进程内无缓存、无 TTL、无哨兵失效**——进程内缓存恒为空，也就没有
-任何东西会陈旧。每次调用付一次完整成本（约 385ms：进程启动约 18ms + `BuildSessionContext`
-约 372ms），这是**诚实的价码**，不是退化；缓存 TTL 1s 而轮次间隔秒到分钟，常驻缓存永不可能
+任何东西会陈旧。每次调用付一次完整成本（约 360ms：进程启动约 18–40ms + `BuildSessionContext`
+约 320ms（单仓）/约 530ms（带两个包子仓，与包数无关——git 采集按仓库并发）），这是**诚实的价码**，不是退化；缓存 TTL 1s 而轮次间隔秒到分钟，常驻缓存永不可能
 命中（推翻常驻的实测见会话记录）。
 
 **这是「长命进程里的状态需要保持新鲜」整类 bug 的根因修复**：常驻版曾有读 deadline 杀死
@@ -150,6 +156,10 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 - **连续 3 次 spawn 失败 → 冷却 30s**，冷却期内不再重试并显式告警，不静默失败
   （req:architecture#daemon-lifecycle-retired 健壮性改写后的落点）。per-call 下熔断**比常驻版更要紧**：常驻版一次会话只 spawn
   一次，per-call 每轮都 spawn，二进制缺失会让每轮都失败——熔断是唯一的止血手段。
+- **「失败」的判定口径要完整**：spawn 抛错、挂住不回（超时）、退出而一帧未给、响应流解帧失败，
+  四类都计熔断——尤其「退出而一帧未给」：旧实现在 stdout close 时不计数，于是每轮都静默失败
+  而计数永远停在零，熔断永不触发，告警也不会出现。唯一**不**计的是退出码 `3`（按预算主动
+  放弃，见上文 req:architecture#bridge-budget-tiers）。
 - **降级也要留日志**（`.specrune/spec/guides/logging-guidelines.md`）：微缓存回退、
   跳过注入、熔断进入冷却，都是「功能还在跑但少了东西」的静默失败，不记就无法归因。
 - **子进程死了就是那一次调用失败，不存在「重起」**：per-call 没有可重起的常驻实例，

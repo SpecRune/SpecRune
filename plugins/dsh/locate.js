@@ -92,12 +92,18 @@ export function locateViaNpmPackage() {
   }
 }
 
-// 按上面的顺序逐档探测；全不命中交回 PATH 裸名，由 spawn 报 ENOENT。
+// 按顺序逐档探测；PATH 排在注入路径之前——理由与 pi/opencode 两份实现相同：
+// 安装期把「哪一份」钉死进状态/注入值后，用户换安装方式（scoop、npm -g、自建 bin、
+// 新版本）都不会生效，症状是「我明明换了新版本，注入却永远走旧的那份」。PATH 是
+// 用户唯一能自己拨动的杆杆，让它有最终话语权（req:npm-distribution#install-awareness）。
+// 全不命中交回 PATH 裸名，由 spawn 报 ENOENT。
 export function locateSpecruneBinary() {
   const fromApp = (process.env["SPECRUNE_BIN_APP"] || "").trim();
   if (fromApp) return fromApp;
   const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
   if (fromEnv) return fromEnv;
+  const fromPath = findOnPathBinary();
+  if (fromPath) return fromPath;
   const fromState = locateViaState();
   if (fromState) return fromState;
   const viaBundled = locateViaBundledBinary();
@@ -110,20 +116,29 @@ export function locateSpecruneBinary() {
     try {
       if (existsSync(bundled)) return bundled;
     } catch {
-      /* 探测失败落 PATH */
+      /* 探测失败落裸名 */
     }
   }
-  // PATH 兜底：Windows 的 CreateProcess 对裸名只补 .exe，不会按 PATHEXT 找
-  // specrune.cmd（npm i -g 的默认形态），所以自己按顺序找绝对路径；命中 shim
-  // 时交给 specruneSpawnPlan 包一层 cmd.exe。
+  // 都没有时保留裸名，让 spawn 报 ENOENT（与旧失败形态一致）。
+  return BIN_NAME;
+}
+
+// findOnPathBinary 在 PATH 上解析 specrune，命中时返回绝对路径。
+//
+// Windows 的 CreateProcess 对裸名只补 .exe，不会按 PATHEXT 找 specrune.cmd
+// （npm i -g 的默认形态），所以自己按「exe → .cmd → .bat」找绝对路径；命中 shim
+// 时交给 specruneSpawnPlan 包一层 cmd.exe。
+function findOnPathBinary() {
   if (process.platform === "win32") {
     const exe = findOnPath("specrune.exe");
     if (exe) return exe;
-    const cmd = findOnPath("specrune.cmd");
-    if (cmd) return cmd;
-    // 都没有时保留裸名，让 spawn 报 ENOENT（与旧失败形态一致）。
+    for (const shim of ["specrune.cmd", "specrune.bat"]) {
+      const found = findOnPath(shim);
+      if (found) return found;
+    }
+    return "";
   }
-  return BIN_NAME;
+  return findOnPath(BIN_NAME);
 }
 
 // findOnPath 在 PATH 里找一个存在的文件；名字自带扩展名，不做 PATHEXT 展开。

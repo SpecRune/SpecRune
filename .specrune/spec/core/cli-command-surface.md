@@ -105,6 +105,7 @@
 | `task validate` 两处（`core/internal/cli/task.go` / `:1093`） | `code` / 1 | 两侧都返回：退出码与输出形态无关（req:task-validate-contract#task-validate-contract） |
 | `specs --check` 两处（`core/internal/cli/context.go` / `:404`） | `code` | 两侧都返回 |
 | `doctor` 两处（`core/internal/cli/doctor.go` / `:65`） | `code` | 两侧都返回 |
+| `hook-serve` 超预算（`hookserve.go`） | 3 | 放弃不回帧，宿主靠退出码区分（req:core/ipc-protocol#frame-loop） |
 
 **一条命令的退出码语义要有号。**「代码里碰巧对」不等于「有契约」，下一次重构
 照样能改回去。

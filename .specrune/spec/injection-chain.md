@@ -53,7 +53,7 @@ worktree 冲突）全部源自「靠会话身份推断 active 任务」。本方
    超时后必须结束当前子进程，宿主侧也要杀掉未响应的子进程并降级，不能在坏流上继续读；下一次
    调用自然创建新进程。预算按方法分档——`session.context` 800ms、其余 200ms
    （req:injection-chain#budget-tier-contract）——因为 `BuildSessionContext` 每次要跑 git，实测净成本
-   372ms，用 200ms 会每轮静默丢失稳定段与易变段，只有不跑 git 的面包屑能到。
+   372ms（单仓时代的值；根仓与包子仓并发采集后实测 317ms），用 200ms 会每轮静默丢失稳定段与易变段，只有不跑 git 的面包屑能到。
 4. **DSH 是第三座桥上宿主**，分档 deadline 与熔断复用同一套桥实现。其坑在易变段：必须注册
    `text` 回调 + 进程内 per-session 缓存——宿主每次请求准入前会**重读 provider 文本**，只有
    waterfall 新增的 context 保留覆写值，静态 text 加 waterfall 覆写的姿势会被空串刷掉，面包屑
@@ -98,7 +98,7 @@ worktree 冲突）全部源自「靠会话身份推断 active 任务」。本方
 
 | 方法 | 预算 | 依据 |
 |---|---|---|
-| `session.context` | 800ms | 实测 372ms 的 2 倍余量 |
+| `session.context` | 800ms | 实测 372ms（串行）/317ms（并发）的 2 倍余量 |
 | 其余（`workflow.state` 等纯读盘方法） | 200ms | 不跑 git，短到「子进程卡死」不拖慢调用。~~`session.handshake`~~ 已随守护进程删除（req:architecture#daemon-rpc-retired） |
 
 800ms 仍远小于「Agent 推理循环不可阻塞」能接受的量级；高预算只在缓存失效的那一轮兑现。
