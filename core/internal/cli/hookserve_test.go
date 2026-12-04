@@ -368,6 +368,52 @@ func TestHookServeBudgetServesSlowContext(t *testing.T) {
 	}
 }
 
+func TestHookServeBudgetMissExitsWithDedicatedCode(t *testing.T) {
+	root, _ := initProject(t)
+	seedSpec(t, root)
+
+	// 把档位表改到必然超预算：这里验的是「超预算 ⇢ 专用退出码 + 零响应」，
+	// 不验预算数值本身（那个由 TestHookServeBudgetTier 钉住）。
+	prev, had := hookServeBudgets["workflow.state"]
+	hookServeBudgets["workflow.state"] = time.Nanosecond
+	t.Cleanup(func() {
+		if had {
+			hookServeBudgets["workflow.state"] = prev
+		} else {
+			delete(hookServeBudgets, "workflow.state")
+		}
+	})
+
+	t.Setenv("SPECRUNE_PLUGIN_DEBUG", "1")
+
+	var in bytes.Buffer
+	writeHookFrame(t, &in, map[string]any{
+		"id": 1, "method": "workflow.state",
+		"params": map[string]any{"repoRoot": root, "contextKey": "budgetmiss"},
+	})
+	var out, errOut bytes.Buffer
+	app := &App{Stdout: &out, Stderr: &errOut, Stdin: &in, Cwd: root}
+	err := app.cmdHookServe(nil)
+
+	code, ok := err.(*silentExit)
+	if !ok {
+		t.Fatalf("超预算应返回 silentExit，实际 %T: %v", err, err)
+	}
+	if code.code != hookServeBudgetMissExitCode {
+		t.Fatalf("超预算退出码应为 %d，实际 %d——宿主靠它区分「主动放弃」与「崩了」，混用就会误熔断", hookServeBudgetMissExitCode, code.code)
+	}
+	if hookServeBudgetMissExitCode == 0 || hookServeBudgetMissExitCode == 1 || hookServeBudgetMissExitCode == 2 {
+		t.Fatalf("退出码 %d 已被「无响应/通用错误/用法错误」占用", hookServeBudgetMissExitCode)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("超预算不得写任何响应字节，实际 %d 字节", out.Len())
+	}
+	// 超预算那次必须留下日志：debug 行如果交给 goroutine，主协程先退场就永远写不出来。
+	if line := errOut.String(); !strings.Contains(line, "outcome=timeout") {
+		t.Fatalf("超预算必须留下同步的性能采样行，实际 stderr=%q", line)
+	}
+}
+
 func TestPercentileNearestRankBoundaries(t *testing.T) {
 	tests := []struct {
 		name     string

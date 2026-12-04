@@ -110,18 +110,20 @@ test("宿主桥资产与 locale 都在包里", () => {
   assert.equal(zh.meta.title, "SpecRune 宿主桥");
 });
 
-// 定位链的档位顺序是安全属性：安装期写入的状态（整机共享 CLI）必须排在 SPECRUNE_BIN
-// 之后、旧中立目录 bin 档之前；旧档位又必须排在 npm 平台包之前。顺序被回退时运行期
-// 只会静默用到另一代 CLI，不会有异常可抓。
-test("locate.js 的定位链含状态档与同目录 bin 档且顺序正确", () => {
+// 定位链的档位顺序是安全属性：SPECRUNE_BIN 之后是 PATH（用户唯一能自己剥动的杆杆），
+// 然后才是安装期写入的状态（整机共享 CLI）与旧中立目录 bin 档；旧档位又必须排在
+// npm 平台包之前。顺序被回退时运行期只会静默用到另一代 CLI，不会有异常可抓。
+test("locate.js 的定位链含 PATH 档、状态档与同目录 bin 档且顺序正确", () => {
   const src = readFileSync(join(PKG_ROOT, "locate.js"), "utf8");
   const body = src.slice(src.indexOf("export function locateSpecruneBinary()"));
   const envAt = body.indexOf('process.env["SPECRUNE_BIN"]');
+  const pathAt = body.indexOf("findOnPathBinary()");
   const stateAt = body.indexOf("locateViaState()");
   const bundledAt = body.indexOf("locateViaBundledBinary()");
   const npmAt = body.indexOf("locateViaNpmPackage()");
   assert.ok(envAt >= 0, "locate 链缺 SPECRUNE_BIN 档");
-  assert.ok(stateAt > envAt, "状态里的 cliPath 必须排在 SPECRUNE_BIN 之后");
+  assert.ok(pathAt > envAt, "PATH 档必须排在 SPECRUNE_BIN 之后、状态档之前");
+  assert.ok(stateAt > pathAt, "状态里的 cliPath 必须排在 PATH 档之后");
   assert.ok(bundledAt > stateAt, "旧中立目录 bin 档必须排在状态档之后（迁移期兜底）");
   assert.ok(npmAt > bundledAt, "npm 平台包档必须排在同目录 bin 档之后");
   assert.match(src, /join\(neutralDir\(\), "bin", BIN_NAME\)/);
@@ -129,17 +131,19 @@ test("locate.js 的定位链含状态档与同目录 bin 档且顺序正确", ()
   assert.ok(!src.includes("npm root"), "locate.js 不应在运行时 spawn npm");
 });
 
-test("面板 specruneExe 含状态档与中立目录 bin 档且顺序正确", () => {
+test("面板 specruneExe 含 PATH 档、状态档与中立目录 bin 档且顺序正确", () => {
   const src = readFileSync(join(PKG_ROOT, "panel", "lib", "index.js"), "utf8");
   const body = src.slice(src.indexOf("const specruneExe = () => {"));
   // 锚可选链：面板第二档是 `process.env.SPECRUNE_BIN?.trim()`。锚裸名会先命中
-  // 上面的 SPECRUNE_BIN_APP，于是这条顺序断言实际只证明「状态档在 APP 档之后」。
+  // 上面的 SPECRUNE_BIN_APP，于是这条顺序断言实际只证明「PATH 档在 APP 档之后」。
   const envAt = body.indexOf("process.env.SPECRUNE_BIN?.");
+  const pathAt = body.indexOf("findOnPathExe()");
   const stateAt = body.indexOf("locateViaState()");
   const bundledAt = body.indexOf("locateViaBundledBinary()");
   const npmAt = body.indexOf("locateViaNpmPackage()");
   assert.ok(envAt >= 0, "面板定位链缺 SPECRUNE_BIN 档");
-  assert.ok(stateAt > envAt, "面板的状态档必须排在 SPECRUNE_BIN 之后");
+  assert.ok(pathAt > envAt, "面板的 PATH 档必须排在 SPECRUNE_BIN 之后、状态档之前");
+  assert.ok(stateAt > pathAt, "面板的状态档必须排在 PATH 档之后");
   assert.ok(bundledAt > stateAt, "面板的旧中立目录 bin 档必须排在状态档之后");
   assert.ok(npmAt > bundledAt, "面板的 npm 平台包档必须排在同目录 bin 档之后");
   // panel/lib → 中立目录：向上两级 + bin。
@@ -193,14 +197,16 @@ test("locate.js 的状态档：只认存在的文件，其余落下一档", () =
   assert.equal(locate({ cliPath: shared, padding: "x".repeat(80 * 1024) }), legacyBin);
 });
 
-test("locate.js 的 PATH 兜底在 win32 上自己找 .exe 再 .cmd", () => {
+test("locate.js 的 PATH 档在 win32 上自己找 .exe 再 .cmd/.bat", () => {
   // CreateProcess 对裸名只补 .exe，不会按 PATHEXT 找 npm 的 specrune.cmd；这条分支
   // 被 process.platform 挡着，Linux 上跑不到行为，只能钉形态与顺序。
   const src = readFileSync(join(PKG_ROOT, "locate.js"), "utf8");
   const exeAt = src.indexOf('findOnPath("specrune.exe")');
-  const cmdAt = src.indexOf('findOnPath("specrune.cmd")');
-  assert.ok(exeAt > 0, "win32 的 PATH 兜底要先找 specrune.exe");
+  const cmdAt = src.indexOf('"specrune.cmd"');
+  const batAt = src.indexOf('"specrune.bat"');
+  assert.ok(exeAt > 0, "win32 的 PATH 档要先找 specrune.exe");
   assert.ok(cmdAt > exeAt, "再找 specrune.cmd（顺序与 pi/opencode 一致）");
+  assert.ok(batAt > cmdAt, "最后补 specrune.bat：npm 的 bin 也可能被指到 .bat shim");
 });
 
 test("locate.js 的 spawn 计划：.cmd 必须经 cmd.exe /d /s /c", () => {

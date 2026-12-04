@@ -209,16 +209,42 @@ function findProjectStateBinary(): string | undefined {
   }
 }
 
-// 定位 specrune 可执行文件。顺序：SPECRUNE_BIN（开发期覆盖）→ global 安装器注入
-// 的随包平台二进制 → project 安装状态里的 cliPath → npm 平台包向上查找 → PATH。
+// findOnPathBinary 在 PATH 上解析 specrune，返回可直接 spawn 的定位结果。
+//
+// Windows 上按「原生 exe → .cmd → .bat」的顺序找：三种都可能是同一份安装（scoop
+// 装的是 shim，npm -g 装的是 .cmd），先拿原生二进制能少一层 cmd.exe。找不到返回
+// undefined，交给后面的各档兜底。
+function findOnPathBinary(): BinarySpec | undefined {
+  if (process.platform === "win32") {
+    const exe = findOnPath("specrune.exe");
+    if (exe) return { command: exe, viaCmd: false };
+    for (const shim of ["specrune.cmd", "specrune.bat"]) {
+      const found = findOnPath(shim);
+      if (found) return { command: found, viaCmd: true };
+    }
+    return undefined;
+  }
+  const found = findOnPath("specrune");
+  return found ? { command: found, viaCmd: false } : undefined;
+}
+
+// locateSpecruneBinary 定位 specrune 可执行文件。顺序：
+//   SPECRUNE_BIN（开发期覆盖）→ PATH → global 安装器注入的平台二进制 →
+//   project 安装状态的 cliPath → npm 平台包向上查找 → 裸名（让 spawn 自己报 ENOENT）。
+//
+// **PATH 排在注入路径之前是刻意的**。安装期把「哪一份」钉死进状态/注入值时，用户
+// 之后换安装方式（scoop、npm -g、自建 bin、新版本）都不会生效，症状是「我明明换了
+// 新版本，注入却永远走旧的那份」。PATH 是用户唯一能自己拨动的杆杆，让它有最终
+// 话语权；注入值与状态退回「PATH 上没有才用」的兜底位置
+// （req:npm-distribution#install-awareness）。
 //
 // viaCmd 只由扩展名决定：注入档与 npm 档通常是原生平台二进制，但 SPECRUNE_BIN
 // 或安装时的覆盖可能指向 .cmd shim，漏判会让 Windows 上的 spawn 直接 EINVAL。
-// win32 的 PATH 回退才需要依次找 specrune.exe、specrune.cmd，都没有时回退
-// specrune.exe 让 spawn 报 ENOENT（保留旧失败形态）。
 function locateSpecruneBinary(): BinarySpec {
   const fromEnv = (process.env["SPECRUNE_BIN"] || "").trim();
   if (fromEnv) return { command: fromEnv, viaCmd: isCmdShim(fromEnv) };
+  const fromPath = findOnPathBinary();
+  if (fromPath) return fromPath;
   // 注入路径可能因用户后来删掉依赖而失效；存在性检查让这种情况自然落到下一档，
   // 而不是每轮 spawn 一个不存在的文件。
   if (BUNDLED_SPECRUNE && !BUNDLED_SPECRUNE.startsWith("__") && existsSync(BUNDLED_SPECRUNE)) {
@@ -229,10 +255,6 @@ function locateSpecruneBinary(): BinarySpec {
   const viaNpm = findPlatformPackageBinary();
   if (viaNpm) return { command: viaNpm, viaCmd: false };
   if (process.platform !== "win32") return { command: "specrune", viaCmd: false };
-  const exe = findOnPath("specrune.exe");
-  if (exe) return { command: exe, viaCmd: false };
-  const cmd = findOnPath("specrune.cmd");
-  if (cmd) return { command: cmd, viaCmd: true };
   return { command: "specrune.exe", viaCmd: false };
 }
 
@@ -336,9 +358,17 @@ function decodeFrame(buf: Buffer): Record<string, unknown> | undefined | null {
 interface CallResult<T> {
   ok: boolean;
   value?: T;
-  reason?: "dead" | "timeout" | "error";
+  reason?: "dead" | "timeout" | "error" | "budget";
   message?: string;
 }
+
+// BUDGET_MISS_EXIT_CODE 与 core/internal/cli/hookserve.go 的 hookServeBudgetMissExitCode
+// 是同一个数：桥按预算主动放弃时用这个退出码收场（req:architecture#bridge-budget-tiers）。
+//
+// 它是宿主区分「本轮没答案，但不是故障」与「真出事」的唯一凭据。没有它，零字节 +
+// 退出码 0/1 对宿主不可区分，一次偶发改慢就被累加成三次「连续失败」、升格成 30
+// 秒注入停摆（req:architecture#bridge-degradation-contract）。
+const BUDGET_MISS_EXIT_CODE = 3;
 
 // HookBridge 是一次性的注入桥：**每次调用 spawn 一个 `specrune hook-serve` 子进程，
 // 发一帧、读一帧、随即终止**（req:architecture#injection-bridge-process-shape）。
@@ -351,10 +381,13 @@ interface CallResult<T> {
 class HookBridge {
   private failures = 0;
   private cooldownUntil = 0;
+  private lastFailure = "";
 
   call<T>(method: string, params: unknown, root: string): Promise<CallResult<T>> {
     if (Date.now() < this.cooldownUntil) {
-      return Promise.resolve({ ok: false, reason: "dead" } as CallResult<T>);
+      // 冷却期内的调用直接返回，但把最近一次失败原因带上：宿主日志里只看得到
+      // 「本轮没注入」，看不到为什么，这一行是唯一的线索。
+      return Promise.resolve({ ok: false, reason: "dead", message: this.lastFailure } as CallResult<T>);
     }
     return this.exchange<T>(method, params, root);
   }
@@ -375,11 +408,18 @@ class HookBridge {
           detached: false,
           env: { ...process.env, SPECRUNE_REPO: root },
         });
-      } catch {
-        this.noteFailure();
+      } catch (err) {
+        this.noteFailure(`启动失败：${(err as Error)?.message ?? String(err)}`);
         resolve({ ok: false, reason: "dead" } as CallResult<T>);
         return;
       }
+
+      // exitCode 是判定「按预算主动放弃」的唯一证据：桥超预算时不写任何字节就退出，
+      // 除退出码外没有别的信号可看。
+      let exitCode: number | null = null;
+      child.on("exit", (code) => {
+        exitCode = code;
+      });
 
       // buf 是**这一次调用**的局部累积，不跨调用：进程随调用而生灭。
       let buf = Buffer.alloc(0);
@@ -405,14 +445,33 @@ class HookBridge {
       // 死锁、git 探测挂起。只计 spawn 失败的话，这类卡死每轮都重试、永不冷却，
       // 症状恰好是熔断当初要消灭的「注入时灵时不灵且零报错」。
       const timer = setTimeout(() => {
-        this.noteFailure();
+        this.noteFailure(`超时：${BRIDGE_FALLBACK_MS}ms 内没回话`);
         finish({ ok: false, reason: "timeout" } as CallResult<T>);
       }, BRIDGE_FALLBACK_MS);
 
+      // settleNoResponse 是「桥一个字节都没给就结束了」的定案：先看退出码，再看别的。
+      //
+      // stdout 的 'close' 通常排在子进程 'exit' 之后，但不保证；拿不到退出码时等一个
+      // 'exit'（它一定会来），仍等不到就按普通失败收场，不让本轮悬挂在 1500ms 兜底上。
+      const settleNoResponse = (): void => {
+        if (settled) return;
+        if (exitCode === BUDGET_MISS_EXIT_CODE) {
+          // 预算放弃是**正常结局**：本轮降级、下一轮是全新进程。既不计失败，也不
+          // 清零计数——把它当成功会让若相干失败永远攒不满。
+          debug(`budget-miss method=${method}`);
+          finish({ ok: false, reason: "budget" } as CallResult<T>);
+          return;
+        }
+        this.noteFailure(
+          exitCode === null ? "没有响应帧就结束了" : `没有响应帧就退出（exit ${exitCode}）`,
+        );
+        finish({ ok: false, reason: "dead" } as CallResult<T>);
+      };
+
       // spawn 失败是异步的：二进制不在 PATH 时若没有 'error' 监听者会变成
       // 未捕获异常。收到即判本轮失败（下一轮是另一个全新进程）。
-      child.on("error", () => {
-        this.noteFailure();
+      child.on("error", (err) => {
+        this.noteFailure(`启动失败：${(err as Error)?.message ?? String(err)}`);
         finish({ ok: false, reason: "dead" } as CallResult<T>);
       });
       child.stdout?.on("data", (chunk: Buffer) => {
@@ -421,6 +480,7 @@ class HookBridge {
         if (frame === undefined) return; // 半截帧，等下一块
         if (frame === null) {
           // 头解不出来：整条流已废，丢弃它。
+          this.noteFailure("响应流解帧失败");
           finish({ ok: false, reason: "dead" } as CallResult<T>);
           return;
         }
@@ -444,14 +504,31 @@ class HookBridge {
       // 监听 stdout 的 'close' 而不是子进程的 'exit'：'exit' 可能早于 stdout 排空触发，
       // 那一刻判失败会把**已经写完、正在路上的**应答丢掉。'close' 保证排在所有 'data'
       // 之后，顺序确定：先 data（拿到应答或 error），后 close（什么都没拿到）。
-      child.stdout?.on("close", () => finish({ ok: false, reason: "dead" }));
+      child.stdout?.on("close", () => {
+        if (settled) return;
+        if (exitCode !== null) {
+          settleNoResponse();
+          return;
+        }
+        let waited = false;
+        const give = setTimeout(() => {
+          waited = true;
+          settleNoResponse();
+        }, 50);
+        give.unref?.();
+        child.once("exit", () => {
+          if (waited) return;
+          clearTimeout(give);
+          settleNoResponse();
+        });
+      });
 
       try {
         // 刻意不带 jsonrpc / token 字段：hook-serve 协议不含这两样。
         // id 恒为 1 —— 它只是协议要求的字段，不用于配对（每进程只有一个请求）。
         child.stdin?.write(encodeFrame({ id: 1, method, params }));
       } catch {
-        this.noteFailure();
+        this.noteFailure("写入请求帧失败（stdin 已关）");
         finish({ ok: false, reason: "dead" } as CallResult<T>);
       }
     });
@@ -467,18 +544,19 @@ class HookBridge {
   //
   // 告警措辞必须覆盖两类失败：spawn 失败（桥起不来）与超时（桥起来了但不回话）。只写
   // 「无法启动」的话，超时熔断会打出一条与真实故障相反的日志（同 plugins/opencode/src/plugin.ts）。
-  private noteFailure(): void {
+  private noteFailure(reason: string): void {
     this.failures += 1;
+    this.lastFailure = reason;
     if (this.failures < MAX_SPAWN_FAILURES) return;
     this.cooldownUntil = Date.now() + RETRY_COOLDOWN_MS;
     this.failures = 0;
     const binary = locateSpecruneBinary();
     process.stderr.write(
-      `[specrune] 警告：已连续 ${MAX_SPAWN_FAILURES} 次没能应答（启动失败或超时未回），接下来 ` +
+      `[specrune] 警告：已连续 ${MAX_SPAWN_FAILURES} 次没能应答（本轮原因：${reason}），接下来 ` +
         `${Math.round(RETRY_COOLDOWN_MS / 1000)} 秒内不再重试，规范注入降级为「跳过/微缓存」。\n` +
-        `  排查：① 确认 \`${binary.command}\` 在 PATH 上（可用 SPECRUNE_BIN 指定绝对路径）；\n` +
+        `  排查：① 当前解析到 \`${binary.command}\`，先确认它能跑（可用 SPECRUNE_BIN 指定绝对路径）；\n` +
         `        ② 手动执行 \`${binary.command} hook-serve\` 看前台报错；\n` +
-        `        ③ 若能启动但经常超时，多半是仓库过大或 git 探测挂起，先复现本条告警再调预算。\n`,
+        `        ③ 若能启动但经常超时，用 SPECRUNE_PLUGIN_DEBUG=1 看总耗时与预算，再决定调预算还是剪 git 采集。\n`,
     );
   }
 

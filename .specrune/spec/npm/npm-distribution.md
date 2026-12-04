@@ -226,15 +226,21 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
 - 宿主运行时定位顺序（四份实现同一契约，`SPECRUNE_BIN_APP` 只有 DSH 壳有）：
   `SPECRUNE_BIN_APP` → `SPECRUNE_BIN` → 安装期写入的绝对路径（OpenCode/Pi 的注入值、
   DSH 状态文件的 `cliPath`）→ 旧版副本（OpenCode/Pi 向上找 `node_modules` 的平台包、
-  DSH 的旧 `<中立目录>/bin/`）→ `$DSH_HOME/specrune/bin`（仅 DSH）→ PATH。平台包档与
-  旧副本档是迁移期兜底，下个大版本删。运行期不做 npm 探测——每轮 hook 都是新进程，
-  spawn 一次 npm 实测 200–500ms，会把这层延迟翻倍。
+  DSH 的旧 `<中立目录>/bin/`）→ `$DSH_HOME/specrune/bin`（仅 DSH）→ 裸名。
+  PATH 排在安装期写入的绝对路径**之前**：那条路径一旦写死，用户换安装方式（scoop、
+  `npm i -g`、自建 bin、新版本）就全部失效，症状是「换了新版本、注入却永远走旧的那份」，
+  且没有任何报错可追——而 PATH 是用户唯一能自己拨动的杆杆。显式覆盖仍优先于 PATH：
+  `SPECRUNE_BIN` 是「就要这一份」的意图，PATH 是「不确定时按环境走」的默认。
+  平台包档与旧副本档是迁移期兜底，下个大版本删。运行期不做 npm 探测——每轮 hook
+  都是新进程，spawn 一次 npm 实测 200–500ms，会把这层延迟翻倍。
 - Windows：`.cmd` / `.bat` 不能被 `spawn` / `execFile` 直接执行（Node 抛 `EINVAL`）。
   OpenCode/Pi 的 `findOnPath` 命中 shim 后走 `cmd /d /s /c`；DSH 宿主桥统一用
   `specruneSpawnPlan()` 拿计划再 spawn，超时用 `taskkill /T /F` 杀整棵进程树
   （只杀 cmd.exe 会把真正的 CLI 留成孤儿）；DSH 面板把路径交给 DSH 自己的
-  `subprocess` 服务，不重复包装。PATH 兜底在 win32 上自己按 `specrune.exe` →
-  `specrune.cmd` 找绝对路径，因为 CreateProcess 对裸名只补 `.exe`。
+  `subprocess` 服务，不重复包装。PATH 档在 win32 上自己按 `specrune.exe` →
+  `specrune.cmd` → `specrune.bat` 找绝对路径，因为 CreateProcess 对裸名只补 `.exe`；
+  面板不包 cmd.exe，所以它的 PATH 档只认 `specrune.exe`，只有 `.cmd` 时落回裸名交给
+  `resolveExecutable`。
 - 安装器找不到共享 CLI 时**不**注入空串、不落半装状态：交互环境当场补装，否则打印
   `npm i -g specrune` 并非 0 退出（见 §package-model）。
 - **项目安装自动跟随**：`.specrune/.state/plugins/<adapter>.json` 的 `version` 与

@@ -539,12 +539,18 @@ if (SCENARIO === "cooldown") {
     //
     // 后两轮的易变段文本故意不同：若只靠 lastTurn 的 append-only 去重，第三轮
     // 换文本后仍会重新投递提示——只有 seen 真的生效才会安静。
+    //
+    // 第一轮刻意不让三次往返全死：无响应就退出也算失败，一轮三次全死就直接
+    // 撞上 3 次阈值进 30 秒冷却，后面的「恢复」轮次全部走跳过档，测的就不是
+    // 投递恢复而是熔断了。只杀死 volatile 与 breadcrumb 即可——stable 不携
+    // 带投递面，而这两条没了提示就无处可挂。
     const plan = SIDE === "pi"
       ? [
-          "dead", "dead", "dead",
+          "ok", "dead", "dead",
           { mode: "ok", text: "VOLATILE-R2" },
           { mode: "ok", text: "VOLATILE-R2" },
           { mode: "ok", text: "VOLATILE-R2" },
+          { mode: "ok", text: "VOLATILE-R3" },
           { mode: "ok", text: "VOLATILE-R3" },
           { mode: "ok", text: "VOLATILE-R3" },
         ]

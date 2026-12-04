@@ -19,7 +19,7 @@
 // repo 来源是显式 ?repo=，无默认值（prd Q1 开放：自动取会话 workspace 是下一轮）；
 // 缺 repo 一律 400，由面板提示用户填写。
 
-import { relative, isAbsolute, resolve, dirname, join, basename } from "node:path";
+import { relative, isAbsolute, resolve, dirname, join, basename, delimiter } from "node:path";
 
 const SPAWN_TIMEOUT_MS = 15_000;
 
@@ -108,11 +108,32 @@ const locateViaNpmPackage = () => {
     if (parent === dir) return ""; // 走到文件系统根仍未命中（非实装形态）
   }
 };
+// findOnPathExe 在 PATH 上找 specrune 的**真二进制**：面板走 subSvc 的
+// resolveExecutable，不包 cmd.exe，所以只认 .exe / 无扩展名的可执行文件；
+// PATH 上只有 npm 的 specrune.cmd 时落回裸名，由 resolveExecutable 自己按
+// PATHEXT 解。名字不做 PATHEXT 展开，命中即绝对路径。
+const findOnPathExe = () => {
+  const raw = process.env.PATH ?? process.env.Path ?? "";
+  for (const dir of raw.split(delimiter)) {
+    if (!dir) continue;
+    const candidate = join(dir, process.platform === "win32" ? "specrune.exe" : "specrune");
+    try {
+      if (statSync(candidate).isFile()) return candidate;
+    } catch {
+      /* 单个坏目录项不该让整条 PATH 解析失败 */
+    }
+  }
+  return "";
+};
 const specruneExe = () => {
   const fromApp = process.env.SPECRUNE_BIN_APP?.trim();
   if (fromApp) return fromApp;
   const fromEnv = process.env.SPECRUNE_BIN?.trim();
   if (fromEnv) return fromEnv;
+  // PATH 排在第二：安装期钉死的 cliPath 一旦过期，用户换安装方式或换版本都不会
+  // 生效；PATH 是他唯一能自己剥动的杆杆（与 locate.js / 宿主桥同一契约）。
+  const fromPath = findOnPathExe();
+  if (fromPath) return fromPath;
   const fromState = locateViaState();
   if (fromState) return fromState;
   const viaBundled = locateViaBundledBinary();

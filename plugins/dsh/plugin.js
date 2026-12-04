@@ -71,6 +71,10 @@ function decodeFrame(buf) {
   }
 }
 
+// 预算放弃专用退出码，镜像 core/internal/cli/hookserve.go 的 hookServeBudgetMissExitCode。
+// 超预算时 Go 侧刻意不写响应帧直接退出；宿主若把它混进「桥挂了」就会每轮误报熔断。
+const BUDGET_MISS_EXIT_CODE = 3;
+
 // BRIDGE_FALLBACK_MS 是「等不到响应就降级」的兜底，**不是**决定成败的预算。
 // 预算档位表只在 Go 侧（cli/hookserve.go 按方法查表）：多个宿主共用同一座桥，预算只能
 // 有一个来源。它必须大于桥的最高档（800ms），否则兜底会抢在档位之前把请求掐掉。
@@ -85,11 +89,12 @@ class HookBridge {
   constructor() {
     this.failures = 0;
     this.cooldownUntil = 0;
+    this.lastFailure = "";
   }
 
   call(method, params, root) {
     if (Date.now() < this.cooldownUntil) {
-      return Promise.resolve({ ok: false, reason: "dead" });
+      return Promise.resolve({ ok: false, reason: "dead", message: this.lastFailure });
     }
     return this.exchange(method, params, root);
   }
@@ -111,8 +116,8 @@ class HookBridge {
           env: { ...process.env, SPECRUNE_REPO: root },
           ...plan.options,
         });
-      } catch {
-        this.noteFailure();
+      } catch (err) {
+        this.noteFailure(`启动失败：${err?.message ?? String(err)}`);
         resolveCall({ ok: false, reason: "dead" });
         return;
       }
@@ -120,6 +125,9 @@ class HookBridge {
       // buf 是**这一次调用**的局部累积，不跨调用：进程随调用而生灭。
       let buf = Buffer.alloc(0);
       let settled = false;
+      // exitCode 必须显式记：stdout 的 'close' 早于 'exit'，那一刻读 child.exitCode
+      // 还是 null，拿不到「Go 侧主动按预算放弃」的 3。
+      let exitCode = null;
       const finish = (result) => {
         if (settled) return;
         settled = true;
@@ -132,8 +140,7 @@ class HookBridge {
         }
         // .cmd 分支下 child.pid 是 cmd.exe：只 kill 它会留下真正的 CLI 子进程
         // （正是卡死的那个），每轮 hook 就多一个孤儿。超时/异常路径杀整棵树。
-        if (viaCmd && (result.reason === "timeout" || result.reason === "dead")) killTree(child);
-        else {
+        if (viaCmd && (result.reason === "timeout" || result.reason === "dead")) killTree(child);        else {
           try {
             if (child.exitCode === null) child.kill();
           } catch {
@@ -145,20 +152,24 @@ class HookBridge {
       // 超时**必须**计入熔断：这段预算防的是「桥还在但不回话」——卡死、死锁、git
       // 探测挂起。只计 spawn 失败的话，这类卡死每轮都重试、永不冷却。
       const timer = setTimeout(() => {
-        this.noteFailure();
+        this.noteFailure(`超时：${BRIDGE_FALLBACK_MS}ms 内没回话`);
         finish({ ok: false, reason: "timeout" });
       }, BRIDGE_FALLBACK_MS);
 
       // spawn 失败是异步的：二进制不在 PATH 时若没有 'error' 监听者会变成未捕获异常。
-      child.on("error", () => {
-        this.noteFailure();
+      child.on("error", (err) => {
+        this.noteFailure(`启动失败：${err?.message ?? String(err)}`);
         finish({ ok: false, reason: "dead" });
+      });
+      child.on("exit", (code) => {
+        exitCode = code;
       });
       child.stdout?.on("data", (chunk) => {
         buf = Buffer.concat([buf, chunk]);
         const frame = decodeFrame(buf);
         if (frame === undefined) return; // 半截帧，等下一块
         if (frame === null) {
+          this.noteFailure("响应流解帧失败");
           finish({ ok: false, reason: "dead" });
           return;
         }
@@ -178,14 +189,41 @@ class HookBridge {
       // 桥没给出任何帧就收流了——立刻判本轮失败，不让宿主干等。
       // 监听 stdout 的 'close' 而不是子进程的 'exit'：'exit' 可能早于 stdout
       // 排空触发，那一刻判失败会把**已经写完、正在路上的**应答丢掉。
-      child.stdout?.on("close", () => finish({ ok: false, reason: "dead" }));
+      child.stdout?.on("close", () => {
+        if (exitCode === BUDGET_MISS_EXIT_CODE) {
+          // Go 侧主动放弃：本轮无答案，但桥是健康的。不计熔断、不告警。
+          finish({ ok: false, reason: "budget" });
+          return;
+        }
+        if (exitCode !== null) {
+          this.noteFailure(`没有响应帧就退出（exit ${exitCode}）`);
+          finish({ ok: false, reason: "dead" });
+          return;
+        }
+        // 'close' 先于 'exit' 的正常情形：给 50ms 等退出码，再定案。
+        const settledByExit = () => {
+          if (exitCode === BUDGET_MISS_EXIT_CODE) {
+            finish({ ok: false, reason: "budget" });
+            return;
+          }
+          this.noteFailure(
+            exitCode === null ? "没有响应帧就结束了" : `没有响应帧就退出（exit ${exitCode}）`,
+          );
+          finish({ ok: false, reason: "dead" });
+        };
+        const graceTimer = setTimeout(settledByExit, 50);
+        child.once("exit", () => {
+          clearTimeout(graceTimer);
+          settledByExit();
+        });
+      });
 
       try {
         // 刻意不带 jsonrpc / token 字段：hook-serve 协议不含这两样。
         // id 恒为 1 —— 每进程只有一个请求，不用于配对。
         child.stdin?.write(encodeFrame({ id: 1, method, params }));
       } catch {
-        this.noteFailure();
+        this.noteFailure("写入请求帧失败（stdin 已关）");
         finish({ ok: false, reason: "dead" });
       }
     });
@@ -195,17 +233,19 @@ class HookBridge {
   //
   // 冷却要**显式告警**而不静默失败：降级还在跑（保留上一轮的块），用户看到的
   // 现象只是「规范好像没生效」，没人知道原因。
-  noteFailure() {
+  noteFailure(reason) {
     this.failures += 1;
+    this.lastFailure = reason;
     if (this.failures < MAX_SPAWN_FAILURES) return;
     this.cooldownUntil = Date.now() + RETRY_COOLDOWN_MS;
     this.failures = 0;
     const binary = locateSpecruneBinary();
     process.stderr.write(
-      `[specrune] 警告：注入桥已连续 ${MAX_SPAWN_FAILURES} 次没能应答（启动失败或超时未回），` +
+      `[specrune] 警告：注入桥已连续 ${MAX_SPAWN_FAILURES} 次没能应答（本轮原因：${reason}），` +
         `接下来 ${Math.round(RETRY_COOLDOWN_MS / 1000)} 秒内不再重试，规范注入降级。\n` +
-        `  排查：① 确认 \`${binary}\` 在 PATH 上（可用 SPECRUNE_BIN 指定绝对路径）；\n` +
-        `        ② 手动执行 \`${binary} hook-serve\` 看前台报错。\n`,
+        `  排查：① 当前解析到 \`${binary}\`，先确认它能跑（可用 SPECRUNE_BIN 指定绝对路径）；\n` +
+        `        ② 手动执行 \`${binary} hook-serve\` 看前台报错；\n` +
+        `        ③ 若能启动但经常超时，用 SPECRUNE_PLUGIN_DEBUG=1 看总耗时与预算。\n`,
     );
   }
 
@@ -701,7 +741,10 @@ export function apply(ctx, config) {
       } else if (splitRes.ok) {
         debug("跳过 STABLE：注入桥返回空段");
       } else if (splitRes.reason !== "error") {
-        warnOnceBridgeDown(splitRes.reason, splitRes.message);
+        // 预算放弃不是「桥挂了」：本轮无答案但桥健康，下一轮照旧，不该喊狼来了。
+        if (splitRes.reason !== "budget") {
+          warnOnceBridgeDown(splitRes.reason, splitRes.message);
+        }
         const cached = stableCache.get(root);
         if (cached) {
           const entry = result.sections.find((s) => s.name === STABLE_SECTION);
