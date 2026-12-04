@@ -117,6 +117,53 @@ func TestInitializedWithTasks(t *testing.T) {
 	}
 }
 
+// TestInitPreviewGate：一屏预览只在「交互终端 + 没表达任何具体意图」时出现。
+// 逐成员枚举——每一个显式旗标都必须能跳过屏，漏一个就是「给了旗标却先弹一屏」：
+// 屏跑在 resolveTrackerInit 之前，放行错一处，追踪旗标就落到屏后。
+func TestInitPreviewGate(t *testing.T) {
+	boolFlags := []string{"force", "json", "verbose", "help", "h"}
+	cases := []struct {
+		name        string
+		args        []string
+		initialized bool
+		interactive bool
+		developer   string
+		typeFlag    string
+		packages    map[string]string
+		want        bool
+	}{
+		{name: "交互 + 无旗标 → 进屏", initialized: true, interactive: true, want: true},
+		{name: "未初始化也进屏", interactive: true, want: true},
+		{name: "非交互 → 不进屏", initialized: true},
+		{name: "--tracker local 跳过", args: []string{"--tracker", "local"}, initialized: true, interactive: true},
+		{name: "--tracker online 跳过", args: []string{"--tracker", "online", "--tracker-type", "github"}, initialized: true, interactive: true},
+		{name: "--tracker-type 单独也跳过", args: []string{"--tracker-type", "github"}, initialized: true, interactive: true},
+		{name: "--tracker-owner 跳过", args: []string{"--tracker-owner", "o"}, initialized: true, interactive: true},
+		{name: "--tracker-project 跳过", args: []string{"--tracker-project", "r"}, initialized: true, interactive: true},
+		{name: "--tracker-token-env 跳过", args: []string{"--tracker-token-env", "TOK"}, initialized: true, interactive: true},
+		{name: "--tracker-base-url 跳过", args: []string{"--tracker-base-url", "http://x"}, initialized: true, interactive: true},
+		{name: "下划线别名同样跳过", args: []string{"--tracker_owner", "o"}, initialized: true, interactive: true},
+		{name: "--tracker= 空值也算意图", args: []string{"--tracker="}, initialized: true, interactive: true},
+		{name: "--developer 跳过", developer: "ada", initialized: true, interactive: true},
+		{name: "--json 跳过", args: []string{"--json"}, initialized: true, interactive: true},
+		{name: "--force 跳过", args: []string{"--force"}, initialized: true, interactive: true},
+		{name: "--package 跳过", packages: map[string]string{"api": "svc/api"}, initialized: true, interactive: true},
+		{name: "--type 跳过", typeFlag: "backend", initialized: true, interactive: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			flags := parseArgs(tc.args, boolFlags...)
+			// 已初始化与否不进判据：它只让屏上多一行「将重初始化」。
+			_ = tc.initialized
+			got := initPreviewGate(tc.interactive, flags.boolFlag("json"), flags.boolFlag("force"),
+				flags, tc.developer, tc.typeFlag, tc.packages)
+			if got != tc.want {
+				t.Errorf("进屏 = %v，期望 %v（args=%v）", got, tc.want, tc.args)
+			}
+		})
+	}
+}
+
 func TestSortedDetectedPackages(t *testing.T) {
 	got := sortedDetectedPackages(map[string]string{"b": "zeta", "a": "alpha"})
 	if len(got) != 2 || got[0].path != "alpha" || got[1].path != "zeta" {

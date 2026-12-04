@@ -1,0 +1,7 @@
+{"file":"core/internal/tracker/tracker.go","reason":"平台接口与 Reference"}
+{"file":"core/internal/tracker/github.go","reason":"GitHub 评论端点与 do() 形态"}
+{"file":"core/internal/tracker/gitlab.go","reason":"GitLab issue/MR notes"}
+{"file":"core/internal/tracker/azure.go","reason":"work item comments"}
+{"file":"core/internal/cli/tracker.go","reason":"子命令族分发与 config/token 装配"}
+{"file":".specrune/spec/external-tracker.md","reason":"命令面与规格"}
+{"file":"core/internal/cli/tracker_pr.go","reason":"PR 身份与评论落点（link-pr / comment）"}

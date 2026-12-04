@@ -46,9 +46,10 @@
 
 | 文件 | 覆盖范围 |
 |------|----------|
-| [scope.md](./scope.md) | 背景与目标、已确认的关键决策、改动取向（外部项目优先）、v0.1 功能范围、里程碑、清单与模板差集（req:scope#background-and-goals req:scope#confirmed-decisions req:scope#external-project-first req:scope#v01-feature-scope req:scope#milestones req:scope#manifest-template-diff） |
+| [scope.md](./scope.md) | 背景与目标、已确认的关键决策、改动取向（外部项目优先）、v0.1 功能范围、里程碑、清单与模板差集的范围声明（req:scope#background-and-goals req:scope#confirmed-decisions req:scope#external-project-first req:scope#v01-feature-scope req:scope#milestones req:scope#manifest-template-diff req:core/manifest-diff#manifest-diff） |
 | [architecture.md](./architecture.md) | 系统架构与组件树、数据契约、注入链终态进程形态、落盘键大小写映射（req:architecture#architecture req:architecture#data-contract req:architecture#injection-bridge-percall req:architecture#disk-key-case-mapping） |
 | [injection-chain.md](./injection-chain.md) | 核心机制设计、逐轮注入预算分档、主题优先装配（req:injection-chain#injection-core-mechanisms req:injection-chain#injection-budget-tiers req:injection-chain#research-package-priority） |
+| [subagent-dispatch.md](./subagent-dispatch.md) | 子代理派发：三步流程、四类硬约束、research 触发线与角色技能加载（req:subagent-dispatch#subagent-dispatch） |
 | [injection-runtime.md](./injection-runtime.md) | 去模板指令、OpenCode RPC 接线、shell 票据、逐轮会话快照、workflow-state 口径、注入链缺陷修复（req:injection-runtime#bootstrap-instruction-removal req:injection-runtime#opencode-rpc-injection req:injection-runtime#windows-shell-ticket req:injection-runtime#per-round-session-snapshot req:injection-runtime#workflow-state-consistency req:injection-runtime#injection-defect-fixes） |
 | [task-lifecycle.md](./task-lifecycle.md) | task create slug、任务取消态与 set-meta、终态语义（req:task-lifecycle#task-create-slug-required req:task-lifecycle#task-cancel-and-setmeta req:task-lifecycle#terminal-state-done-merge） |
 | [task-decomposition.md](./task-decomposition.md) | 复杂任务拆分判据、`depends_on` 依赖表与 `task next` 取活、父任务 finish 闸门（req:task-decomposition#task-decomposition req:task-decomposition#task-decomposition-keys req:task-decomposition#task-decomposition-gate req:task-decomposition#task-next-contract req:task-decomposition#dep-satisfied req:task-decomposition#task-parent-finish-gate req:task-decomposition#task-depends-on-contract req:task-decomposition#decomposition-compat） |
@@ -58,6 +59,7 @@
 | [upgrade-contract.md](./upgrade-contract.md) | `upgrade` 自更新与项目安装自动跟随升级（req:upgrade-contract#upgrade-behavior-contract req:upgrade-contract#auto-update-contract req:upgrade-contract#upgrade-known-limits） |
 | [cli-contract.md](./cli-contract.md) | 环境变量继承、CLI 自发现、IPC 参数完整性、交互样式（req:cli-contract#env-inheritance-contract req:cli-contract#cli-self-discovery-contract req:cli-contract#ipc-payload-autocommit-reporting req:cli-contract#cli-interaction-style req:task-validate-contract#task-validate-contract） |
 | [cli-commands.md](./cli-commands.md) | `workflow` 子命令与 sync 契约、控制台详情视图、视觉系统、repo prune、safe-file-delete、选项登记（req:cli-commands#workflow-command-contract req:cli-commands#workflow-sync-contract req:cli-commands#console-detail-view req:cli-commands#console-visual-system req:cli-commands#stale-repo-prune req:upgrade-contract#upgrade-behavior-contract req:upgrade-contract#auto-update-contract req:cli-commands#safe-file-delete req:cli-commands#option-registration-cleanup） |
+| [external-tracker.md](./external-tracker.md) | 任务正文的本地 / 在线两种归属、`task tracker` 与 `task doc` 命令面、issue body 分节与漂移判据（req:external-tracker#tracker-modes req:external-tracker#tracker-command-surface req:external-tracker#tracker-body-sections） |
 | [subagents.md](./subagents.md) | 子代理派发归宿主工具、DSH 宿主接入、check 子代理的 review 轮次与账本边界（req:subagents#subagent-host-dispatch req:subagents#dsh-host-integration req:subagents#check-review-round-boundary） |
 | [codex-host.md](./codex-host.md) | Codex 宿主接入：范围与资产、安装预检、会话注入、派发一致性与交付恢复（req:codex-host#codex-scope-assets req:codex-host#codex-install-preflight req:codex-host#codex-session-injection req:codex-host#codex-dispatch-consistency req:codex-host#codex-delivery-recovery） |
 | [consistency.md](./consistency.md) | 规格引用校验与孤儿检测（req:consistency#spec-ref-check req:consistency#index-orphan req:consistency#ref-coverage-rulings） |
@@ -78,7 +80,7 @@
 
 | 目录 | 覆盖范围 |
 |------|----------|
-| [core/](./core/) | `core/` 的 Go 实现约定：命令面、磁盘格式、IPC、存储、内存、jscompat、UI、工作流模板 |
+| [core/](./core/) | `core/` 的 Go 实现约定：命令面、磁盘格式、IPC、存储、内存、jscompat、UI、工作流模板、清单与模板集合的差集（req:core/manifest-diff#manifest-diff req:core/manifest-diff#manifest-diff-exclusions） |
 | [npm/](./npm/) | `npm/` 的打包与发布契约，含自动测试覆盖（req:npm/npm-distribution#package-model req:npm/npm-distribution#launcher-contract req:npm/npm-distribution#stage-contract req:npm/npm-distribution#publish-contract req:npm/npm-distribution#ci-coverage req:npm/npm-distribution#install-awareness） |
 | [plugins/](./plugins/) | 宿主插件的客户端状态契约（req:plugins/dsh-panel-state#scope） |
 | [guides/](./guides/) | 跨层约定：命令清单、技能与包的写作禁令、构建/日志/测试纪律、插件协议与平台边界 |
@@ -91,7 +93,9 @@
 | 写或改 `core/` 的 Go 代码 | [core/](./core/)；行为依据回本目录取 |
 | 打包、发布、宿主安装器 | [npm/](./npm/)；行为依据回本目录取 |
 | 改 `plugins/` 下的插件 | [plugins/](./plugins/)；宿主派发见 [subagents.md](./subagents.md) |
+| 写或改规范文件本身（篇幅预算、附录切分） | [guides/quality-guidelines.md](./guides/quality-guidelines.md) 的篇幅预算节；超限处置先查 `spec check` 顶部字节数 |
 | 注入链 / 快照 / 面包屑的运行时语义 | [injection-chain.md](./injection-chain.md)、[injection-runtime.md](./injection-runtime.md) |
+| 改子代理派发、角色技能加载、research 触发线 | [subagent-dispatch.md](./subagent-dispatch.md)；宿主接入与角色集合在 [subagents.md](./subagents.md) |
 | 任务状态机、归档 | [task-lifecycle.md](./task-lifecycle.md)、[task-workflow.md](./task-workflow.md) |
 | 会话记录与 `mem` | [sessions-memory.md](./sessions-memory.md) |
 | CLI 命令面与退出码契约 | [cli-contract.md](./cli-contract.md)、[cli-commands.md](./cli-commands.md) |

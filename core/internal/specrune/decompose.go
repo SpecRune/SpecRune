@@ -53,12 +53,18 @@ type Complexity struct {
 // 解析失败一律计 0、不报错：PRD 的章节格式是自由的（老仓库里什么写法都有），
 // 闸门不能因为它不够规整就误拦。错过的一道闸由 `decompose_reason` 层兜住。
 func TaskComplexity(prdPath string) Complexity {
-	c := Complexity{ThresholdAcc: DefaultAcceptanceThreshold, ThresholdDel: DefaultDeliverableThreshold}
 	raw, err := os.ReadFile(prdPath)
 	if err != nil {
-		return c
+		return Complexity{ThresholdAcc: DefaultAcceptanceThreshold, ThresholdDel: DefaultDeliverableThreshold}
 	}
-	sections := scanMarkdownSections(string(raw))
+	return complexityOfText(string(raw))
+}
+
+// complexityOfText 是 TaskComplexity 的纯文本入口：在线模式下正文来自缓存，
+// 闸门要能在没有 prd.md 的仓库里跑同一套计数。
+func complexityOfText(text string) Complexity {
+	c := Complexity{ThresholdAcc: DefaultAcceptanceThreshold, ThresholdDel: DefaultDeliverableThreshold}
+	sections := scanMarkdownSections(text)
 	c.Acceptance = countSectionListItems(sections, []string{acceptanceHeadingZH, acceptanceHeadingEN}, true)
 	c.Deliverables = countSectionListItems(sections, []string{deliverableHeadingZH, deliverableHeadingEN}, false)
 	return c
@@ -92,6 +98,25 @@ func (c Complexity) applyThreshold(threshold string) Complexity {
 // 元数据格式错误就卡死整个流程）。
 func TaskComplexityFor(t *TaskInfo) Complexity {
 	c := TaskComplexity(t.PRDPath())
+	// 在线模式没有 prd.md：正文缓存的 prd 分节是唯一可数的地方。缓存缺失就计 0
+	// （与解析失败同纪律：闸门不因为读不到就误拦）。模式参与判定：本地模式
+	// 不读缓存（残留缓存不得污染计数），在线模式优先缓存（残留 md 不得压过权威）。
+	if root := FindRepoRoot(t.Directory); root != "" && IsOnlineTracker(root) {
+		if taskHasTrackerIssue(t) {
+			// 已关联 issue 的任务：残留 md 不得参与计数，缓存缺失就是 0。
+			c = Complexity{}
+			if cached, ok := TaskCachedBody(root, t); ok {
+				if section, ok := DocSection(cached.Body, DocPRD); ok {
+					c = complexityOfText(section)
+				}
+			}
+		} else if cached, ok := ReadCachedBody(root, t.DirName); ok {
+			// 切到在线模式但还没关联 issue 的老任务：仍以本地 md 为正文。
+			if section, ok := DocSection(cached.Body, DocPRD); ok {
+				c = complexityOfText(section)
+			}
+		}
+	}
 	return c.applyThreshold(str(t.Meta()[decomposeThresholdMetaKey]))
 }
 

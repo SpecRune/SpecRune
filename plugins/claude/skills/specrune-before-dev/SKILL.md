@@ -43,6 +43,13 @@ sub-agent loads its role skill and those named skills.
 
    `prd.md` first; `design.md` / `implement.md` when present.
 
+   In online tracker mode (`external_tracker.mode: online`) those three are
+   sections of the task's issue body, not files: read one with
+   `specrune task doc <task> <prd|design|implement>`, write with
+   `specrune task doc <task> <doc> --set --stdin`. `task show` prints the mode
+   and whether a body cache exists; a missing cache is not a blocker, run
+   `specrune task doc <task> --refresh` once you have network.
+
 2. **Find the specs that apply**:
 
    ```bash

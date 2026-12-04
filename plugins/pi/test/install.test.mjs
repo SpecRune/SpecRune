@@ -607,6 +607,61 @@ test("不带 scope 默认 project：自动 init 并落项目文件，--developer
   assert.deepEqual(initCall, ["init", "--dir", resolve(project), "--developer", "Ada"]);
 });
 
+// 端到端：真实进程（非安装核心单测）验证追踪旗标一路拼进自动 init 参数。
+test("追踪旗标透传到自动 init（端到端）", () => {
+  const project = tempDir("specrune-pi-tracker-");
+  const log = join(project, "cli.log");
+  const cli = fakeSkillsCli(project);
+  const res = run(
+    [
+      "install",
+      "--tracker",
+      "online",
+      "--tracker-type",
+      "github",
+      "--tracker-owner",
+      "o",
+      "--tracker-project",
+      "r",
+      "--tracker-token-env",
+      "MY_TOKEN",
+    ],
+    { cwd: project, env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_LOG: log } },
+  );
+  assert.equal(res.status, 0, res.stderr);
+  const initCall = cliCalls(log).find((args) => args[0] === "init");
+  assert.deepEqual(initCall, [
+    "init",
+    "--dir",
+    resolve(project),
+    "--tracker",
+    "online",
+    "--tracker-type",
+    "github",
+    "--tracker-owner",
+    "o",
+    "--tracker-project",
+    "r",
+    "--tracker-token-env",
+    "MY_TOKEN",
+  ]);
+});
+
+test("追踪旗标缺字段：退出 2，不调 init、不写宿主文件", () => {
+  const project = tempDir("specrune-pi-tracker-bad-");
+  const log = join(project, "cli.log");
+  const cli = fakeSkillsCli(project);
+  const res = run(["install", "--tracker", "online", "--tracker-type", "github"], {
+    cwd: project,
+    env: { SPECRUNE_BIN: cli, SPECRUNE_FAKE_CLI_LOG: log },
+  });
+  assert.equal(res.status, 2, res.stderr);
+  assert.match(res.stderr, /tracker/);
+  assert.equal(cliCalls(log).filter((args) => args[0] === "init").length, 0);
+  assert.ok(!existsSync(join(project, ".specrune")), "不得写盘");
+  assert.ok(!existsSync(join(project, ".pi")), "不得写宿主文件");
+});
+
 test("自动 init 失败：退出 1、不写宿主文件，提示 --developer", () => {
   const project = tempDir("specrune-pi-init-fail-");
   const cli = fakeSkillsCli(project);

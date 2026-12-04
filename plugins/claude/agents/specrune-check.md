@@ -22,7 +22,7 @@ On this platform your context is not preloaded at dispatch time. Fetch it before
 
     specrune context compile --role check
 
-Its JSON `context` field contains materialized copies of the task's `prd.md`, `design.md` / `implement.md` (when present), plus every spec and research file in `check.jsonl`. Review against that block.
+Its JSON `context` field contains materialized copies of the task's `prd.md`, `design.md` / `implement.md` (when present) (online tracker tasks keep the body in the issue — read it with `specrune task doc <task> <doc>`), plus every spec and research file in `check.jsonl`. Review against that block.
 
 Fallback: retry with `--task <ref>` when your dispatch prompt names a task; if both attempts fail, report `could not load task context` and stop — an ungrounded review is worse than no review.
 

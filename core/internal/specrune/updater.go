@@ -1167,6 +1167,80 @@ func PreserveExistingConfigSections(cwd, template string) string {
 	return strings.TrimRight(template, " \t\r\n") + separator + blocks
 }
 
+// MergeConfigForForce 在 `init --force` 时把用户的 `.specrune/config.yaml` 与出厂模板合并。
+//
+// 方向与 update 的 PreserveExistingConfigSections 相反：config.yaml 是用户数据，磁盘内容
+// 逐字保留，只把模板里未注释的顶层键中磁盘缺的那些，连同模板中紧贴其上的连续注释行
+// （遇空行停）追加到末尾。注释掉的模板示例是「用户可选启用」，不算模板键。
+//
+// 文件不存在时返回模板；磁盘内容无法解析时报错且不改动原文件——校验器与 LoadConfig
+// 同一套，能通过这里的文件必然能被 LoadConfig 读出来。没有缺键时返回磁盘原字节。
+func MergeConfigForForce(cwd, template string) (string, error) {
+	path := filepath.Join(cwd, DirWorkflow, FileConfig)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return template, nil
+		}
+		return "", fmt.Errorf("读取 %s 失败: %w", path, err)
+	}
+	existing := string(raw)
+	if _, err := ParseYAMLSubset(existing); err != nil {
+		return "", fmt.Errorf("解析 %s 失败: %w", path, err)
+	}
+
+	present := topLevelKeys(existing)
+	var blocks []string
+	templateLines := strings.Split(template, "\n")
+	for i, line := range templateLines {
+		trimmed := strings.TrimRight(line, " \t\r")
+		// 只认顶格、未注释的键：缩进的子键不是顶层键，注释掉的示例不算模板键。
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") ||
+			strings.HasPrefix(trimmed, " ") || strings.HasPrefix(trimmed, "\t") ||
+			!topLevelKeyRe.MatchString(trimmed) {
+			continue
+		}
+		key := trimmed[:strings.Index(trimmed, ":")]
+		if present[key] {
+			continue
+		}
+		// 同一次合并里重复出现的键只搬一次：模板若有重复定义，第二次不再追加。
+		present[key] = true
+		// 注释回溯：只认紧贴在上方、且上一行是列为模板里未被搬走的键/注释的连续 "#" ——
+		// 实用上就用「遇空行或非注释行停」。只可能把注释搬走一次，因为被搬走的键
+		// 下次已在 present 里，不会再触发回溯。
+		start := i
+		for start > 0 {
+			prev := strings.TrimRight(templateLines[start-1], " \t\r")
+			if prev == "" || !strings.HasPrefix(prev, "#") {
+				break
+			}
+			start--
+		}
+		block := make([]string, 0, i-start+1)
+		for _, l := range templateLines[start : i+1] {
+			block = append(block, strings.TrimRight(l, " \t\r"))
+		}
+		blocks = append(blocks, strings.Join(block, "\n"))
+	}
+	if len(blocks) == 0 {
+		// 缺键一个也没有：返回磁盘原字节（不 TrimRight、不改行尾），
+		// 让调用方的 `merged == 磁盘` 判定准确反映「无事可做」。
+		return existing, nil
+	}
+
+	eol := fileEOL(existing)
+	var b strings.Builder
+	if prefix := strings.TrimRight(existing, " \t\r\n"); prefix != "" {
+		b.WriteString(prefix)
+		b.WriteString(eol)
+		b.WriteString(eol)
+	}
+	b.WriteString(strings.Join(blocks, eol+eol))
+	b.WriteString(eol)
+	return b.String(), nil
+}
+
 // topLevelKeyRe 匹配 YAML 顶层键（顶格、以字母或下划线开头）。
 var topLevelKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\s*:`)
 

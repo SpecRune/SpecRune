@@ -11,7 +11,7 @@
 | #595 | 注入导致 prompt-cache 前缀不稳定 | 字节稳定硬约束 + 快照可验证 |
 | #573 | 大量任务在无规范上下文下运行 | 零条目清单门控 + 显式 bypass；scope 自动匹配经裁决不做（req:injection-chain#spec-layering-and-injection） |
 | #537 | 子代理派发被误用为 Skill | 派发接口归宿主（参数面各家不同，扩展不再复制校验），角色与技能名写进 agent 定义（req:subagents#host-dispatch-detection） |
-| #625 / #626 | 子进程退出码 0 但实际失败被误判成功 | 终态判定归宿主工具（扩展不再自管超时与状态映射）；派发指引要求主会话如实转述宿主的失败，不得宣称「检查过了」（req:subagents#host-dispatch-background、req:injection-chain#subagent-dispatch） |
+| #625 / #626 | 子进程退出码 0 但实际失败被误判成功 | 终态判定归宿主工具（扩展不再自管超时与状态映射）；派发指引要求主会话如实转述宿主的失败，不得宣称「检查过了」（req:subagents#host-dispatch-background、req:subagent-dispatch#subagent-dispatch） |
 | #627 | 子代理默认不开放搜索工具 | 工具集由 `.pi/agents/*.md` frontmatter 按角色声明 |
 | #597 | 任务归档后知识丢失 | 归档时生成任务摘要并回写规范 |
 | #193 | 中文支持不足 | 全中文优先，文档与模板本地化 |
@@ -79,7 +79,7 @@ req:engineering#go-engineering-constraints 与 req:architecture#daemon-process-r
 |---|---|
 | 启动时探测 + 可操作报错 | 任何平台能力分支的通用做法。原载体 `platform.AFUnixSupported()` 随守护进程删除 |
 | 子代理启动方式 | 由宿主自己的派发工具决定（billion-context 的子进程、pi-subagents 的子会话），SpecRune 不派生、不探路；`.cmd` shim、`CREATE_NO_WINDOW`、窗口隐藏等补丁随运输层一并删除 |
-| 进程树取消 | 子代理的取消与超时归宿主工具（`acp_delegate_cancel` 之类），SpecRune 不自管（req:injection-chain#subagent-dispatch）。`hook-serve` 子进程由宿主持有的 stdio 管道管生命周期，宿主退出即随之退出 |
+| 进程树取消 | 子代理的取消与超时归宿主工具（`acp_delegate_cancel` 之类），SpecRune 不自管（req:subagent-dispatch#subagent-dispatch）。`hook-serve` 子进程由宿主持有的 stdio 管道管生命周期，宿主退出即随之退出 |
 | Windows 路径大小写 | 缓存键与会话文件路径比较必须统一规范化（req:architecture#bridge-no-cache） |
 | 原子创建互斥 | `os.O_CREATE\|os.O_EXCL` 三平台一致（原载体 `platform/lock.go` 随守护进程删除） |
 | 本地 IPC 的残留负担 | Unix 套接字崩溃会留文件，清理只能靠「取锁 → 确认无进程响应 → 删除 → 重绑」；stdio 管道没有这个形态 |

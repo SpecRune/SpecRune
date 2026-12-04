@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,7 +24,7 @@ func statPath(path string) (bool, error) {
 // cmdInit 建立 `.specrune/`。平台适配已迁到 plugins/，技能安装由
 // `specrune skills` 管理；init 不再识别任何平台旗标或弹平台勾选。
 func (a *App) cmdInit(args []string) error {
-	flags := parseArgs(args, "force", "json", "help", "h")
+	flags := parseArgs(args, "force", "json", "verbose", "help", "h")
 
 	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」：init 会写整棵脚手架，短路必须在解析任何
 	// 目标目录之前。非交互环境下没给 --pi/--opencode 时原本会报「非交互环境
@@ -111,32 +112,49 @@ func (a *App) cmdInit(args []string) error {
 	}
 
 	forceFlag := flags.boolFlag("force")
+	// --json 的读法提前：预览屏放行判据与 runInit 都要看它，提一次共用。
+	jsonOut := flags.boolFlag("json")
 	// 不留 --dev/--assignee 别名（req:cli-commands#option-registration-cleanup）：未文档别名是隐藏面，帮助与规格都不
 	// 登记，误用只会被 parseArgs 静默吞掉；单一正名让报错与帮助指向同一形态。
 	developerFlag := flags.flag("developer")
 
-	// 重初始化菜单。条件全部满足才弹：项目已初始化且任务目录非空（非空
-	// 说明项目确实在用，弹菜单才有意义；空目录直接走完整流程，但这不再是
-	// 「中断补建引导任务」的语义——引导任务只在首次 init 创建）、交互终端、
-	// 没给任何显式旗标——给了旗标就是明确意图，不该被菜单拦一道。
-	if a.initializedWithTasks(root) && a.stdinInteractive() &&
-		!forceFlag &&
-		developerFlag == "" && len(packages) == 0 &&
-		flags.flag("type") == "" && !flags.boolFlag("json") {
-		menu := []ui.Option{
-			{Label: "重设本机开发者身份", Value: "add-developer"},
-			{Label: "完整重初始化（补齐缺失文件，不改已有内容）", Value: "full"},
+	// 一屏预览（req:scope#cli-init-interaction）：交互终端、没给 --json / --force、
+	// 也没给任何显式旗标时才进。任一条不满足就走下面的老路径，行为一个字节不改。
+	//
+	// 先把全部能自己算出来的事实推导完，连同来源列成一屏，回车即接受；要改就
+	// 输序号改一项再重绘；q 取消且零写入。追踪值仍交给 resolveTrackerInitFrom
+	// 构造 plan，落盘路径与老路径完全相同（InitProject + applyTrackerInit）。
+	if initPreviewGate(a.stdinInteractive(), jsonOut, forceFlag, flags, developerFlag, flags.flag("type"), packages) {
+		facts, ferr := a.resolveInitFacts(root, flags)
+		if ferr != nil {
+			if errors.Is(ferr, ui.ErrCanceled) {
+				// 取消是正常出口：退出码 0，磁盘一个字节都没动。
+				fmt.Fprintln(a.Stdout, "已取消，未写入任何文件。")
+				return nil
+			}
+			return ferr
 		}
-		switch a.chooseOption("该项目已初始化。要做什么？", menu, len(menu)-1) {
-		case "add-developer":
-			return a.reinitAddDeveloper(root)
-		case "full":
-			// 落到下面的正常流程。
-		default:
-			fmt.Fprintln(a.Stdout, "已取消。")
-			return nil
+		plan, perr := a.resolveTrackerInitFrom(root, flags, &facts.Tracker, facts.TrackerSrc)
+		if perr != nil {
+			return perr
 		}
+		return a.runInit(root, specrune.InitParams{
+			Developer:   facts.Developer,
+			Packages:    facts.Packages,
+			ProjectType: specrune.SpecProjectType(facts.ProjectType),
+			Force:       forceFlag,
+			// 屏上的身份可能与 `.developer` 里记的不同：屏上写谁就落谁。
+			OverwriteDeveloper: developerNeedsOverwrite(root, facts.Developer),
+		}, false, plan, initOutputOptions{
+			Verbose:     flags.boolFlag("verbose"),
+			Host:        facts.Host,
+			SkillsReady: facts.SkillsReady,
+		})
 	}
+
+	// 重初始化场景不再单开菜单：预览屏上的「模式」行已经说明「将重初始化」，
+	// 身份要改就改第 1 项。两条交互路径并存的话，旗标放行条件一旦分叉，
+	// 就会出现「给了旗标却先被拦一道」的老毛病。
 
 	// 开发者身份
 	// 解析顺序：旗标 → 环境变量 → 既有 .developer → 交互询问（必答）。
@@ -182,12 +200,45 @@ func (a *App) cmdInit(args []string) error {
 		}
 	}
 
+	// 追踪模式：首次 setup 时一次问清（本地 / 在线），之后只读 config.yaml。
+	// 解析放在 InitProject 之前：交互提问必须发生在脚手架清单与「下一步」之前，
+	// 否则用户会以为流程已结束又被拽回来答题。
+	trackerCfg, err := a.resolveTrackerInit(root, flags)
+	if err != nil {
+		return err
+	}
+
 	return a.runInit(root, specrune.InitParams{
 		Developer:   developer,
 		Packages:    packages,
 		ProjectType: projectType,
 		Force:       forceFlag,
-	}, flags.boolFlag("json"))
+	}, jsonOut, trackerCfg, initOutputOptions{
+		Verbose:     flags.boolFlag("verbose"),
+		Host:        specrune.DetectPlatform(),
+		SkillsReady: hostHasSkills(root),
+	})
+}
+
+// initPreviewGate 判断这次 init 要不要进一屏预览。
+//
+// 四个条件缺一不可，且必须只有这一处：判据写散在调用点，测试就只能把它抄一遍，
+// 抄件永远不会红——删掉哪一项都没人拦（"给了 --json 却先进屏" 就是这么洩进去的）。
+// 终端判定留在 App 上（它读 Stdin），其余三个纯参数，所以能在单测里逐项枚举。
+func initPreviewGate(interactive, jsonOut, force bool, flags *argSet, developer, typeFlag string,
+	packages map[string]string) bool {
+	return interactive && !jsonOut && !force &&
+		!hasAnyExplicitInitIntent(flags, developer, typeFlag, packages)
+}
+
+// hasAnyExplicitInitIntent 判断用户是否已经用旗标说清了自己要什么。
+//
+// 预览屏是「再问一遍」的形态，所以判据要宽：--developer / --type /
+// --package / 任意 --tracker* 任一给出，用户就已经回答过了，屏不该重问。
+// 漏一个就是「给了旗标却先弹一屏」——--tracker* 最容易漏，它的落盘在
+// resolveTrackerInit 里，屏在它之前跑。
+func hasAnyExplicitInitIntent(flags *argSet, developer, typeFlag string, packages map[string]string) bool {
+	return developer != "" || typeFlag != "" || len(packages) > 0 || hasTrackerInitFlags(flags)
 }
 
 // removedPlatformInitFlags 返回命令行里出现的已删除平台选项（`--pi` 等五个
@@ -214,17 +265,25 @@ func (a *App) initHelp() {
 
 用法:
   specrune init [--developer N] [--type T] [--package NAME=PATH]
-                [--dir <路径>] [--json] [--force]
+                [--tracker local|online [--tracker-type T --tracker-owner O --tracker-project P]]
+                [--dir <路径>] [--json] [--force] [--verbose]
 
 选项:
   --developer <姓名>       本机开发者身份（写进 .developer 与 workspace 目录）
   --type <类型>           backend / frontend / fullstack；留空按磁盘线索探测
   --package <名=路径>      monorepo 包声明（可重复），决定规范目录的铺法
   --dir <路径>            目标目录（缺省当前目录）
-  --json                  结果以 JSON 输出；给出时不弹重初始化菜单（脚本化重
-                          初始化用）
-  --force                 覆盖已有文件；对已初始化项目重跑时不弹菜单
+  --json                  结果以 JSON 输出；给出时不进预览屏（脚本化重初始化用）
+  --force                 覆盖已有文件；给出时不进预览屏
+  --verbose               打印全部写入清单与四条下一步（默认只给一行结果加一
+                          条下一步）
   -h, --help              显示本帮助
+
+交互终端里 init 先给一屏预览：身份 / 规范类型 / monorepo 包 / 任务追踪 / 宿主与
+技能状态全部推导好并列出来源，回车全接受，输序号改单项，q 取消且零写入。
+非交互终端（管道 / CI）、--json、--force 或任一显式旗标（--developer / --type /
+--package / --tracker*）跳过预览屏，按旗标直接执行。屏幕上的宿主 / 技能那一行
+只读：init 不安装技能也不写宿主文件，需要时自己跑下一步那条命令。
 
 平台适配（OpenCode / Pi / DSH / Claude Code / Codex）已迁到独立 npm 包，
 init 只建平台无关的核心，不再识别平台旗标。需要宿主集成时运行对应插件：
@@ -255,11 +314,13 @@ init 只建平台无关的核心，不再识别平台旗标。需要宿主集成
 技能安装不在 init 里：用 specrune skills install --adapter <adapter>
 [--scope global|project] 安装；init 只建平台无关的核心。
 `)
+	a.trackerModeHelp()
 }
 
-// runInit 调 InitProject 并打印结果，是 cmdInit 与重初始化菜单动作共用的
-// 收尾通道：菜单三个动作最终也走同一条落盘与报告路径，保证输出形状一致。
-func (a *App) runInit(root string, params specrune.InitParams, jsonOut bool) error {
+// runInit 调 InitProject 并打印结果，是 cmdInit 与重设身份动作共用的
+// 收尾通道：两者最终都走同一条落盘与报告路径，保证输出形状一致。
+func (a *App) runInit(root string, params specrune.InitParams, jsonOut bool, tracker *trackerInitPlan,
+	opts initOutputOptions) error {
 	res, err := specrune.InitProject(root, params)
 	if err != nil {
 		return err
@@ -270,20 +331,87 @@ func (a *App) runInit(root string, params specrune.InitParams, jsonOut bool) err
 		res.Notes = append(res.Notes, "初始化完成，但项目仍处于禁用状态：根目录存在 "+
 			specrune.FileProjectDisabled+"。删除该文件后宿主才会自动激活。")
 	}
+	// --json 下追踪段必须先落盘再出文档：探测结果的 source 是这份 JSON 的一部分，
+	// 分两次打印会得到两个文档，管道里的 json 解析直接失败。行式输出保持旧顺序
+	// （报告在前、追踪提示在后），先前的脚本早已习惯那个形状。
 	if jsonOut {
-		return a.printJSON(res)
+		if err := a.applyTrackerInit(root, tracker, true); err != nil {
+			return err
+		}
+		return a.printJSON(initJSONWithTracker{InitResult: res, Tracker: trackerJSONOf(tracker)})
 	}
-	a.printInitResult(res)
-	return nil
+	// 下一步只能在那里算：InitTask 是 InitProject 的产物，调用方传入时还不知道。
+	opts.NextHint = initNextHint(opts.Host, opts.SkillsReady, res.InitTask)
+	a.printInitResult(res, opts)
+	return a.applyTrackerInit(root, tracker, false)
 }
 
-// printInitResult 打印 init 结果。脚本读 stdout 的行式输出（+ / ~ / =），
-// 所以「需要知道但不构成失败」的提示必须留在 stderr。
+// initOutputOptions 控制 init 收尾输出的详略。
+//
+// 默认只剩一行结果加至多一条下一步（req:scope#cli-init-interaction 需求 12）；
+// Verbose 退回今日的全量清单（+ / ~ / = 与四条下一步）。Host / SkillsReady
+// 由调用方从一屏（或现场探测）拿过来，只用于选那一条下一步，不参与落盘。
+type initOutputOptions struct {
+	Verbose     bool
+	Host        string
+	SkillsReady bool
+	NextHint    string
+}
+
+// initJSONWithTracker 在 init 结果后面拼一个 tracker 字段。
+//
+// 用嵌入而不是 map：map 会按字母序重排全部键，把已发布的 JSON 字段顺序改掉；
+// 嵌入只追加一个键，其余字段原样保留。
+type initJSONWithTracker struct {
+	*specrune.InitResult
+	Tracker *trackerJSON `json:"tracker,omitempty"`
+}
+
+type trackerJSON struct {
+	Source  string `json:"source"`
+	Type    string `json:"type"`
+	Owner   string `json:"owner"`
+	Project string `json:"project"`
+}
+
+// trackerJSONOf 把计划压成 --json 的 tracker 对象；没动追踪段时返回 nil，
+// 让 omitempty 把键整个去掉（而不是糊一个空对象谎称有了配置）。
+//
+// applyTrackerInit 可能把 Config 落成 nil（探测与旗标都没补出东西），那时也返回
+// nil——`"source": ""` 这种半截对象比没有更令人困惑。
+func trackerJSONOf(plan *trackerInitPlan) *trackerJSON {
+	if plan == nil || plan.Config == nil {
+		return nil
+	}
+	return &trackerJSON{
+		Source:  plan.Source,
+		Type:    plan.Config.Type,
+		Owner:   plan.Config.Owner,
+		Project: plan.Config.Project,
+	}
+}
+
+// printInitResult 打印 init 结果。默认一行结果加至多一条下一步：五组清单是
+// 「可以查」的信息，不是「必须看」的信息，脚本要读的话 --verbose 还在。
+//
+// --verbose 保留今天的形状：脚本读 stdout 的行式输出（+ / ~ / =），
+// 所以「需要知道但不构成失败」的提示一直走 stderr。
 // 视觉层次（req:cli-contract#cli-interaction-style）：✓ 行走统一反馈语法，分组标题 bold；文件清单标记是
 // 结构性符号，保持素面不落语义色。
-func (a *App) printInitResult(res *specrune.InitResult) {
+func (a *App) printInitResult(res *specrune.InitResult, opts initOutputOptions) {
 	u := a.ui()
 	u.OK(res.RepoRoot, "已初始化")
+	if !opts.Verbose {
+		// 提示走 stderr：它们是「你需要知道但没让它失败」的事，
+		// 混进 stdout 会让脚本里的 init 输出多出无法解析的行。
+		for _, n := range res.Notes {
+			a.uiErr().Warn("! %s", n)
+		}
+		if opts.NextHint != "" {
+			u.Printf("%s %s\n", u.Muted("下一步:"), opts.NextHint)
+		}
+		return
+	}
 	u.Printf("%s %s\n", u.Muted("  开发者:"), res.Developer)
 	u.Printf("%s %s\n", u.Muted("  规范类型:"), res.ProjectType)
 	u.Println()

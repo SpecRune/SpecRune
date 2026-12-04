@@ -21,7 +21,7 @@ v0.1.1~v0.11.x 的运输层自己带 GG 与 NB 双适配器（约九百行裸接
 
 裁决：**SpecRune 不注册任何模型工具，也不自带运输层**——派发交给宿主提供的模型工具，扩展
 只负责「识别本会话有没有、叫什么，把角色语义与纪律写进 prompt」（本节），角色定义与技能由
-agent 定义承载（req:injection-chain#subagent-skill-loading）。
+agent 定义承载（req:subagent-dispatch#subagent-skill-loading）。
 
 明确接受的代价：curated context 不再由扩展编译后交给子代理，改由子代理自己跑
 `specrune context compile` 编译（req:subagents#host-dispatch-agent-definition）。快照、字段、落盘位置
@@ -63,7 +63,7 @@ thinkingLevel}` 默认值）；pi-subagents 家族相反，`<type>` 就是 `.pi/
 指令）。**无论桥是否可用都必须注入**——派发指引不依赖 SpecRune 二进制在场，它失效时
 子代理仍会自己去编译上下文（并如实报缺口）。
 
-内容（语义以 req:injection-chain#subagent-dispatch 为准，措辞可随载体不同）：角色映射与任务
+内容（语义以 req:subagent-dispatch#subagent-dispatch 为准，措辞可随载体不同）：角色映射与任务
 前缀；research 三条触发线；拆大调查、可并行；Research 派发前落 dispatch slip
 （`specrune dispatch <slug>`，无绑定任务时改用 `--task <ref>`；报告的证据卡要回指它）；传任务
 号、不贴文件内容（子代理自己读）；点名主会话技能；宿主回报失败或超时时读产物、如实转述，
@@ -127,7 +127,7 @@ CLI 缺失或 `context` 为空时先报缺口，不要靠猜补上下文。resea
 ## 子代理主动加载角色技能 {#subagent-skill-loading}
 
 implement / check 子代理在行动前加载各自角色技能；完整契约、主会话点名技能的
-交接与守护见 req:injection-chain#subagent-skill-loading。
+交接与守护见 req:subagent-dispatch#subagent-skill-loading。
 
 ---
 

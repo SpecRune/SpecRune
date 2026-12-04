@@ -26,7 +26,7 @@ The parent hands you a task ref, not its conversation. Compile your own context 
 
 ## What to read first
 
-The current diff, then the task's `prd.md`, `design.md` / `implement.md` when present, and every spec and research file in `check.jsonl`.
+The current diff, then the task's `prd.md`, `design.md` / `implement.md` when present (online tracker tasks keep the body in the issue — read it with `specrune task doc <task> <doc>`), and every spec and research file in `check.jsonl`.
 
 ## What to look for, in order
 

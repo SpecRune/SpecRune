@@ -17,7 +17,7 @@ import (
 // 这条契约测试还会绿，恰好是最坏的一类假阴性。
 var sentinelDeclRe = regexp.MustCompile(`(?m)^\s*(?:export\s+)?const\s+INJECTION_SENTINEL\s*=\s*"([^"]*)"`)
 
-// TestInjectionSentinelIsIdenticalAcrossHosts 钉住跨宿主去重约定（req:injection-chain#subagent-dispatch / W10）。
+// TestInjectionSentinelIsIdenticalAcrossHosts 钉住跨宿主去重约定（req:subagent-dispatch#subagent-dispatch / W10）。
 //
 // 失效模式：任一侧改了字面量（哪怕只差一个空格），跨宿主的「这块是不是我注入的」
 // 判定立刻分叉——历史注入块认不出来，同一份内容叠多层，而两侧都不报错。
@@ -44,7 +44,7 @@ func TestInjectionSentinelIsIdenticalAcrossHosts(t *testing.T) {
 			hostSentinel = m[1]
 		} else if m[1] != hostSentinel {
 			t.Errorf("两宿主哨兵不一致：\n  first = %q\n  %s = %q\n"+
-				"历史注入块将互相认不出，去重约定静默失效（req:injection-chain#subagent-dispatch）",
+				"历史注入块将互相认不出，去重约定静默失效（req:subagent-dispatch#subagent-dispatch）",
 				hostSentinel, host.name, m[1])
 		}
 		if m[1] != InjectionSentinel {

@@ -78,7 +78,7 @@ export const STATE_REL = ".specrune/.state/plugins/codex.json";
 const USAGE = `specrune-codex — 把 SpecRune 的 Codex 适配装进项目
 
 用法:
-  specrune-codex install   [-g | --scope project|global] [--dir <项目根>] [--developer <名字>] [--dry-run] [--force]
+  specrune-codex install   [-g | --scope project|global] [--dir <项目根>] [--developer <名字>] [--tracker local|online] [--tracker-type <类型>] [--tracker-owner <所有者>] [--tracker-project <名>] [--tracker-token-env <V>] [--tracker-base-url <URL>] [--dry-run] [--force]
   specrune-codex uninstall [-g | --scope project|global] [--dir <项目根>] [--dry-run] [--force]
   specrune-codex status    [-g | --scope project|global] [--dir <项目根>] [--json]
 
@@ -87,6 +87,12 @@ const USAGE = `specrune-codex — 把 SpecRune 的 Codex 适配装进项目
   --scope project|global   只支持项目级：显式传 global 会纠正为 project 并提示
   --dir <路径>             项目根（默认自动识别）
   --developer <名字>       自动初始化 .specrune/ 时传给 specrune init
+  --tracker local|online  自动初始化时确定任务追踪（缺省 local）；online 需同时给三件套
+  --tracker-type <类型>    github / gitlab / azure-devops
+  --tracker-owner <名称>   GitHub owner / GitLab group / Azure organization
+  --tracker-project <名>  GitHub repo / GitLab project / Azure project
+  --tracker-token-env <V>  读 token 的 env 变量名（缺省按平台）
+  --tracker-base-url <URL>  自托管实例的 API base（缺省按平台）
   --dry-run                只打印计划，不写盘、不改状态文件、不自动 init
   --force                  install 覆盖已修改的 agents，并在检测到全局 ~/.codex 痕迹时继续；
                            uninstall 连改过的文件一起删

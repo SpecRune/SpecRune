@@ -325,6 +325,8 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	// 单独留一份：manifestWarnings 要进 prompt 正文；res.Warnings 走 stdout / 快照，
 	// 子代理不转述就到不了 prompt 正文。
 	var manifestWarnings []string
+	// onlineBodyNotice 同理：在线模式缺正文缓存时进 prompt 正文（req:external-tracker#tracker-modes）。
+	var onlineBodyNotice string
 	if agent == "research" {
 		// 两本账闭环（req:injection-chain#research-package-priority）：优先包为 nil（未显式声明）时
 		// 采用本任务最近一张派发底单的有效集。显式 --package 优先，底单不覆盖人的决定；
@@ -366,6 +368,22 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		manifestWarnings = warns
 		cands = append(cands, manifestEntries...)
 		cands = append(cands, artifactCandidates(repoRoot, taskDir)...)
+		// 在线模式的正文在远端，本地只剩一份可删的缓存。缓存没了又不吭声，子代理会
+		// 把「没有 prd」当成「任务没有需求」——所以把缺失说进 prompt 本身
+		// （stderr 的告警子代理看不见），并给出恢复命令。
+		//
+		// 只对已关联 issue 的任务说：未关联的老任务正文仍在本机 md 里、也照旧注入，
+		// 这时候说「没有注入」是谎话。
+		if IsOnlineTracker(repoRoot) {
+			rel := TaskDocCacheRel(repoRoot, filepath.Base(taskDir))
+			if !fileExists(filepath.Join(repoRoot, filepath.FromSlash(rel))) {
+				if t, err := LoadTask(taskDir); err == nil && taskHasTrackerIssue(t) {
+					onlineBodyNotice = fmt.Sprintf("[SpecRune] 在线模式的任务正文缓存缺失（%s）。本次没有注入 prd/design/implement；"+
+						"跑 `specrune task doc %s --refresh` 建缓存后重试，或直接用 `specrune task doc %s <文档>` 读正文。",
+						rel, filepath.Base(taskDir), filepath.Base(taskDir))
+				}
+			}
+		}
 	} else {
 		res.Warnings = append(res.Warnings,
 			"没有可用的任务目录，本次只注入任务无关的规范上下文。")
@@ -459,6 +477,10 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		parts = append([]string{fmt.Sprintf(
 			"[SpecRune] 规范清单**未能读取**，本次只注入了任务产物上下文，没有注入任何"+
 				"清单里挑选的规范/研究条目。原因：%s", strings.Join(manifestWarnings, "；"))}, parts...)
+	}
+	if onlineBodyNotice != "" {
+		parts = append([]string{onlineBodyNotice}, parts...)
+		res.Warnings = append(res.Warnings, onlineBodyNotice)
 	}
 
 	// 清单为空时同样说进 prompt 本身：stderr 的告警子代理看不见，否则它会把一份空上下文
@@ -726,6 +748,30 @@ func artifactCandidates(repoRoot, taskDir string) []candidate {
 			IsArtifact:  true,
 			HeaderLabel: s.label,
 		})
+	}
+	// 在线模式：三份正文都在远端 issue body，本地只有一份缓存快照，整体注入一个块。
+	// 注入绝不联网——缓存缺失就退回本地 md（退化），由 `task doc --refresh` 补。
+	//
+	// 模式必须参与判定：只按「三份 md 都不存在」回退会让本地模式（例如回滚
+	// mode 后残留的 .runtime 缓存）被缓存污染；反过来在线任务若残留 prd.md，
+	// 也不能让残留 md 压过权威缓存。
+	if IsOnlineTracker(repoRoot) {
+		if rel := TaskDocCacheRel(repoRoot, filepath.Base(taskDir)); fileExists(filepath.Join(repoRoot, filepath.FromSlash(rel))) {
+			return []candidate{{
+				Rel:         rel,
+				Source:      "artifact",
+				Reason:      "远端正文缓存（prd/design/implement 分节）",
+				Kind:        "file",
+				IsArtifact:  true,
+				HeaderLabel: rel + " (Remote Body Cache)",
+			}}
+		}
+		// 已关联 issue 的在线任务：正文只在远端，缓存缺失时残留 md 不得冒充权威
+		// （req:external-tracker#tracker-body-sections）。空手退回，由 prompt 首行的
+		// onlineBodyNotice 说明怎么补。未关联 issue 的老任务仍以本地 md 为正文。
+		if t, err := LoadTask(taskDir); err == nil && taskHasTrackerIssue(t) {
+			return nil
+		}
 	}
 	return out
 }

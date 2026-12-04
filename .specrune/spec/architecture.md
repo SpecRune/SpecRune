@@ -85,7 +85,7 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 - **二进制定位**：`PATH` 查找 `specrune`，`SPECRUNE_BIN` 可覆盖（req:cli-contract#env-contract-table）。
   仍是单二进制的一个子命令（req:architecture#daemon-process-retired「单二进制」结论继续有效）。
 - **`context.compile` 不走桥**：它非逐轮（一次派发一次调用），仍走异步 CLI 直调进程内实现
-  （req:injection-chain#subagent-dispatch）。
+  （req:subagent-dispatch#subagent-dispatch）。
 
 ### 预算分档在桥这一侧统一 {#bridge-budget-tiers}
 

@@ -24,6 +24,40 @@ Run this from the repository root.
 If `.specrune-disabled` and `.specrune/` both exist, the marker wins: report it
 and stop unless the user explicitly asks to enable the project.
 
+## Where tasks live
+
+Before writing any spec, settle where tasks live: as local markdown under
+`.specrune/tasks/`, or as issues on GitHub / GitLab / Azure DevOps. Ask once;
+the answer decides whether later `task` commands touch the network.
+
+The test is a section, not a file: read `.specrune/config.yaml` and check for a
+top-level `external_tracker:` key. A project with no such key is local — that is
+the default, and it needs no marker of its own.
+
+| `.specrune/config.yaml` | Action |
+|---|---|
+| has `external_tracker:` | Read `mode`, `type`, `owner`, `project` and restate them in one line. Change nothing: switching modes is the user's call, not a setup side effect. |
+| no `external_tracker:` | Ask: local, or an online tracker? Local means write nothing at all — not even `mode: local`. Online means collect the platform, owner and project, then persist them with one command (below). |
+
+Persist an online choice with the config subcommand, never by editing
+`.specrune/config.yaml` and never by re-running `specrune init`:
+
+```bash
+specrune task tracker init --type github --owner <owner> --project <repo> --no-probe
+```
+
+`--no-probe` is deliberate: the choice of tracker is a project decision, while
+the token that reaches it is a machine credential — often absent on a fresh
+clone or in CI. Record the decision now, let the first `push` or `pull` verify
+connectivity. Drop `--no-probe` only when the user asks you to prove the token
+works right now; the command then probes and fails loudly if it cannot reach
+the platform. Add `--token-env` / `--base-url` only for a token variable that is
+not the platform default or a self-hosted instance.
+
+With nobody to ask — a non-interactive run, a CI job — stay local and say how to
+change it later in one command. Never guess a platform, and never leave a
+half-written `external_tracker` section behind.
+
 ## Spec workflow
 
 1. Inspect the current tree:
@@ -129,3 +163,5 @@ Renaming is mechanical and cheap; leaving it costs every later session:
 - Non-applicable template sections are removed; `index.md` files match the
   final file set.
 - Analysis assumptions are recorded in the relevant spec.
+- Task location is unambiguous: either the project is local with no
+  `external_tracker:` section, or the section names the platform it pushes to.

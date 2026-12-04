@@ -99,7 +99,7 @@ func (a *App) contextHelp() {
   phase [--step <步骤>]    workflow.md 阶段索引或单步内容
 
 子命令:
-  compile                  编译子代理上下文，stdout 恒为单行 JSON（req:injection-chain#subagent-dispatch）
+  compile                  编译子代理上下文，stdout 恒为单行 JSON（req:subagent-dispatch#subagent-dispatch）
     --role implement|check|research
                            角色（必填）
     --task <ref>           显式任务引用；省略时使用当前会话的活跃任务
@@ -294,7 +294,7 @@ func renderSessionMode(res *ipc.SessionContextResult, ctx *specrune.SessionConte
 	return nil
 }
 
-// cmdContextCompile 处理 `specrune context compile` 子命令（req:injection-chain#subagent-dispatch）。
+// cmdContextCompile 处理 `specrune context compile` 子命令（req:subagent-dispatch#subagent-dispatch）。
 //
 // stdout 恒为**单行** JSON——这是扩展直接解析的机器接口，MarshalIndent 的人读排版会
 // 破坏「读一行、解析一行」的消费方式。

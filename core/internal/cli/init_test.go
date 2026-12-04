@@ -162,7 +162,8 @@ func TestInitRejectsRemovedPlatformFlags(t *testing.T) {
 }
 
 // TestReinitDeveloperKeepsLegacyManifestKeys：旧项目清单里残留的平台键在
-// 「重设身份」时保持原样，也不重新写平台文件。
+// 「重设身份」时保持原样，也不重新写平台文件。一屏预览改身份走的就是这条
+// （OverwriteDeveloper 只豁免 `.developer` 一个文件）。
 func TestReinitDeveloperKeepsLegacyManifestKeys(t *testing.T) {
 	app, root := newInitApp(t)
 	app.Stdin = strings.NewReader("bob\n")
@@ -173,7 +174,8 @@ func TestReinitDeveloperKeepsLegacyManifestKeys(t *testing.T) {
 	if err := specrune.SaveHashes(root, hashes); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.reinitAddDeveloper(root); err != nil {
+	if err := app.runInit(root, specrune.InitParams{Developer: "bob", OverwriteDeveloper: true},
+		false, nil, initOutputOptions{}); err != nil {
 		t.Fatalf("旧项目重设开发者身份不应失败：%v", err)
 	}
 	got := specrune.LoadHashes(root)

@@ -452,7 +452,7 @@ type BreadcrumbInput struct {
 // 无活跃任务时首行是 `Status: no_task` 而非 `Task: ...`。
 //
 // 刻意不加哨兵注释：`<!-- specrune-hook-injected -->` 是子代理上下文注入的约定
-// （req:injection-chain#subagent-dispatch），面包屑另加一份会让两处的存在性判定互相干扰。
+// （req:subagent-dispatch#subagent-dispatch），面包屑另加一份会让两处的存在性判定互相干扰。
 func BuildBreadcrumb(w *Workflow, in BreadcrumbInput, cfg *Config) (string, bool) {
 	if w == nil {
 		return "", false

@@ -1,0 +1,3 @@
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"断言形态：验证真实链路产物（真跑 init --force 后读盘），不用 mock 自证；每条验收对应一个测试"}
+{"file":".specrune/spec/core/storage-guidelines.md","reason":"验收：合并写走 WriteFileAtomic、坏 YAML 失败时目标逐字不变（atomic-write 锚点）"}
+{"file":".specrune/spec/core/disk-format.md","reason":"验收：config.yaml 的键集与 .developer 身份文件的分工，防止再写出不存在的 developer: 键"}

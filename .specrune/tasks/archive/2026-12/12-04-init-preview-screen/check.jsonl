@@ -1,0 +1,3 @@
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"新增纯函数与输出形状的断言惯例"}
+{"file":".specrune/spec/core/ui-guidelines.md","reason":"必测项：剥离 ANSI 后逐字节比对、非 TTY 不挂住"}
+{"file":".specrune/spec/external-tracker.md","reason":"追踪段落盘与 source 三种取值的契约"}

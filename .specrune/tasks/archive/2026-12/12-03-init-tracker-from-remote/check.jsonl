@@ -1,0 +1,3 @@
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"断言形态：验证真实链路产物（临时 git 仓库里真有那几个 remote 形态、真跑 init --tracker 后读 config.yaml），不用 mock 自证"}
+{"file":".specrune/spec/external-tracker.md","reason":"验收：段已存在时只能改 mode、token 只存变量名、--json 输出形状必须与规格记录的一致"}
+{"file":".specrune/spec/core/disk-format.md","reason":"验收：config.yaml 的键集（补缺失键不能写出规格里没有的键），以及行尾风格保持"}

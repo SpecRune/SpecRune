@@ -1,0 +1,3 @@
+{"file":".specrune/spec/core/storage-guidelines.md","reason":"合并语义的规格依据：键级合并、合并不了不整份覆盖（装配清单的先例，本次扩到 config.yaml）；原子写失败不销毁目标"}
+{"file":".specrune/spec/scope.md","reason":"init 语义的唯一权威：现文只写了 spec/ 整块跳过，需补一句 --force 对 config.yaml 是合并非覆盖"}
+{"file":".specrune/tasks/12-03-force-keeps-config/design.md","reason":"四个决策与落点表（改动点函数名与文件路径都在这里），实施必须遵守"}

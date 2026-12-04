@@ -344,6 +344,7 @@ type CreateResult struct {
 	TaskRef    string // .specrune/tasks/<MM-DD-slug>
 	CreatedDir bool
 	CreatedJL  bool
+	Online     bool // 在线追踪模式：未生成 prd.md，正文在远端 issue
 	Activated  bool
 	Warnings   []string
 }
@@ -367,6 +368,13 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	cfg, err := LoadConfig(repoRoot)
 	if err != nil {
 		return nil, err
+	}
+
+	// 在线模式：正文权威在远端 issue，本地只留身份文件（task.json + 两个清单）。
+	// 这里只决定「不写 prd.md」，建 issue 由 CLI 层做——store 不认识网络。
+	online := false
+	if ext, ok := cfg.ExternalTracker(); ok && ext.IsOnline() {
+		online = true
 	}
 
 	// 包校验：单仓库忽略 --package，多仓库必须命中已定义的包
@@ -553,7 +561,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 	}
 
 	prdPath := filepath.Join(taskDir, FilePRD)
-	if !fileExists(prdPath) {
+	if !online && !fileExists(prdPath) {
 		if err := WriteTextHostNewline(prdPath, DefaultPRDContent(p.Title, description), 0o644); err != nil {
 			return nil, fmt.Errorf("写入 prd.md 失败: %w", err)
 		}
@@ -612,6 +620,7 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		TaskRef:    DirWorkflow + "/" + DirTasks + "/" + dirName,
 		CreatedDir: createdDir,
 		CreatedJL:  createdJL,
+		Online:     online,
 		Warnings:   warnings,
 	}
 
@@ -1126,6 +1135,14 @@ func ArchiveTask(repoRoot string, p ArchiveParams) (*ArchiveResult, error) {
 	// repoRel 双侧物理化后归一。
 	res.ArchivedRef = repoRel(dest, repoRoot)
 	res.Month = filepath.Base(filepath.Dir(dest))
+
+	// 正文缓存是活跃任务的派生物（req:external-tracker#tracker-modes）：任务一离开
+	// 活跃树，注入与闸门都不再读它，留着只会和将来复用同一 slug 的任务制遣。
+	// 删不掉也不改归档结果——缓存可以从 issue 重建，归档则已经不可逆地发生了。
+	if cErr := RemoveCachedBody(repoRoot, dirName); cErr != nil {
+		res.Warnings = append(res.Warnings,
+			fmt.Sprintf("清理正文缓存失败（不影响归档，可重建）：%v", cErr))
+	}
 
 	if !p.NoCommit {
 		committed, acErr := autoCommitArchive(dirName, repoRoot, modifiedChildren, cfg)

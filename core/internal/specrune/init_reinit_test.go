@@ -266,3 +266,164 @@ func TestInitFallsBackToConfigPackages(t *testing.T) {
 		t.Error("重 init 不该在仓库根铺出 spec/backend（单仓目录）")
 	}
 }
+
+// TestInitForceMergesConfigPreservingUserSections 锁定 `init --force` 对 config.yaml 的
+// 合并语义：用户段与自定义键逐字保留，模板缺键补回；同一批里 workflow.md 等模板产物
+// 仍然整份覆盖——只有 config.yaml 特殊。
+func TestInitForceMergesConfigPreservingUserSections(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(root, DirWorkflow, FileConfig)
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk := strings.Replace(string(raw), "max_journal_lines: 2000\n", "", 1)
+	disk += "\nexternal_tracker:\n  mode: online\n  type: github\n  owner: acme\n  project: widget\n  token_env: GH_TOKEN\n\nsession_auto_commit: false\n"
+	writeFile(t, cfgPath, disk)
+
+	// 同一批 --force 里模板产物仍然整份覆盖：只有 config.yaml 特殊。
+	wfPath := filepath.Join(root, DirWorkflow, FileWorkflowMD)
+	writeFile(t, wfPath, "user edited workflow\n")
+
+	res, err := InitProject(root, InitParams{Developer: "alice", Force: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	after, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(after), disk) {
+		t.Errorf("config.yaml 的磁盘内容必须逐字保留:\n%s", after)
+	}
+	for _, want := range []string{"external_tracker:", "session_auto_commit: false", "max_journal_lines: 2000"} {
+		if !strings.Contains(string(after), want) {
+			t.Errorf("init --force 后 config.yaml 缺少 %q:\n%s", want, after)
+		}
+	}
+
+	cfg, err := LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext, ok := cfg.ExternalTracker()
+	if !ok || ext.Owner != "acme" || ext.Project != "widget" {
+		t.Errorf("LoadConfig 读不出 external_tracker: %+v ok=%v", ext, ok)
+	}
+	if cfg.SessionAutoCommit() {
+		t.Error("session_auto_commit: false 必须被保留")
+	}
+
+	if _, ok := res.Recorder.Tracked()[DirWorkflow+"/"+FileConfig]; !ok {
+		t.Errorf("合并后必须认领 config.yaml，实际 %v", res.Recorder.Tracked())
+	}
+	// 基线必须是落盘后的内容，不能留着模板的哈希：留着的话紧接着一次
+	// `update` 就会把用户改过的值当成「模板升级」的候选。
+	if got := LoadHashes(root)[DirWorkflow+"/"+FileConfig]; got != ComputeHash(string(after)) {
+		t.Errorf("哈希基线应等于落盘内容，got %q want %q", got, ComputeHash(string(after)))
+	}
+	updated := false
+	for _, u := range res.Updated {
+		if u == DirWorkflow+"/"+FileConfig {
+			updated = true
+		}
+	}
+	if !updated {
+		t.Errorf("有追加时应记入 Updated，实际 %v", res.Updated)
+	}
+
+	wf, err := os.ReadFile(wfPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(wf) != DefaultWorkflowMD() {
+		t.Error("workflow.md 的 --force 覆盖语义不得改变")
+	}
+}
+
+// TestInitForceLeavesCompleteConfigAlone 锁定第三条分支：模板键已齐时 `--force`
+// 不重写 config.yaml（不碰 mtime、不制造 diff），但必须在 Notes 里说明，并且
+// 认领哈希基线——否则 update 会把用户改过的内容判成模板升级覆盖。
+func TestInitForceLeavesCompleteConfigAlone(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(root, DirWorkflow, FileConfig)
+	before, err := os.Stat(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawBefore, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := InitProject(root, InitParams{Developer: "alice", Force: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawAfter, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(rawAfter) != string(rawBefore) {
+		t.Errorf("模板键已齐时不得改写 config.yaml:\n%s", rawAfter)
+	}
+	after, err := os.Stat(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.ModTime().Equal(before.ModTime()) {
+		t.Error("无变化时不应重写文件（mtime 变了）")
+	}
+	noted := false
+	for _, n := range res.Notes {
+		if strings.Contains(n, FileConfig) {
+			noted = true
+		}
+	}
+	if !noted {
+		t.Errorf("无变化也要在 Notes 里说明（--force 会让人以为文件被覆写了），实际 %v", res.Notes)
+	}
+	for _, u := range res.Updated {
+		if u == DirWorkflow+"/"+FileConfig {
+			t.Errorf("未改动的文件不应出现在 Updated，实际 %v", res.Updated)
+		}
+	}
+	if _, ok := res.Recorder.Tracked()[DirWorkflow+"/"+FileConfig]; !ok {
+		t.Errorf("必须认领 config.yaml 的哈希基线，实际 %v", res.Recorder.Tracked())
+	}
+}
+
+// TestInitForceKeepsInvalidConfigUntouched 锁定失败语义：config.yaml 无法解析时
+// init --force 报错指向该文件，且原文件一个字节都不动。
+func TestInitForceKeepsInvalidConfigUntouched(t *testing.T) {
+	root := t.TempDir()
+	if _, err := InitProject(root, InitParams{Developer: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(root, DirWorkflow, FileConfig)
+	bad := "session_commit_message: \"x\"\ngarbage line without colon\n"
+	writeFile(t, cfgPath, bad)
+
+	_, err := InitProject(root, InitParams{Developer: "alice", Force: true})
+	if err == nil {
+		t.Fatal("坏 config.yaml 上 init --force 必须报错")
+	}
+	if !strings.Contains(err.Error(), FileConfig) {
+		t.Fatalf("错误应指向 config.yaml，实际: %v", err)
+	}
+	after, rerr := os.ReadFile(cfgPath)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if string(after) != bad {
+		t.Errorf("报错时原文件必须逐字不变:\n%s", after)
+	}
+}

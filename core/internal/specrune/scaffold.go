@@ -882,6 +882,61 @@ type InitResult struct {
 	HashedFiles int
 }
 
+// mergeConfigWrite 写 `.specrune/config.yaml`：唯一一个既不覆盖也不忽略模板缺键的入口。
+//
+// 四条分支对应四种现实：文件不存在（按模板建）、没给 --force（与通用 write 同语义：
+// 内容等于模板才认领）、--force 但模板键已齐（不重写，只认领并留一条 Note）、
+// --force 且缺键（把缺的键追加进用户文件，记入 Updated）。
+//
+// 不放进 InitProject 的闭包里：闭包无法单独测试，而这里的分支判断（尤其「无变化"]
+// 也要认领哈希基线）是整条合并链路上最容易写错的一环。
+func mergeConfigWrite(repoRoot, rel, template string, perm os.FileMode, force bool,
+	recorder *WriteRecorder, res *InitResult) error {
+	abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
+	if !fileExists(abs) {
+		if err := WriteFileAtomic(abs, []byte(template), perm); err != nil {
+			return fmt.Errorf("写入 %s 失败: %w", rel, err)
+		}
+		recorder.Record(rel)
+		res.Created = append(res.Created, rel)
+		return nil
+	}
+	if !force {
+		// 不解析、不报错：用户没让我们动这个文件，一份不合法但用户在编辑中的
+		// config.yaml 不应拦下 `init`。
+		if raw, rerr := os.ReadFile(abs); rerr == nil && ComputeHash(string(raw)) == ComputeHash(template) {
+			recorder.Record(rel)
+		}
+		res.Skipped = append(res.Skipped, rel)
+		return nil
+	}
+	disk, err := os.ReadFile(abs)
+	if err != nil {
+		return fmt.Errorf("读取 %s 失败: %w", rel, err)
+	}
+	merged, err := MergeConfigForForce(repoRoot, template)
+	if err != nil {
+		return err
+	}
+	if merged == string(disk) {
+		// 无变化：不重写（不碰 mtime、不制造无谓 diff），但必须认领——否则清单
+		// 保留旧哈希，后续 update 会把用户改过的 config.yaml 判成「模板升级」覆盖。
+		//
+		// 不进 Skipped：那个列表的尾注是「要覆盖请显式传 --force」，而这里本来
+		// 就是 --force，列进去等于让人对着自己刚传的旗标发呆。
+		recorder.Record(rel)
+		res.Notes = append(res.Notes,
+			rel+"：模板键已齐，--force 未改动它（config.yaml 只补缺键，不覆盖用户内容）。")
+		return nil
+	}
+	if err := WriteFileAtomic(abs, []byte(merged), perm); err != nil {
+		return fmt.Errorf("写入 %s 失败: %w", rel, err)
+	}
+	recorder.Record(rel)
+	res.Updated = append(res.Updated, rel)
+	return nil
+}
+
 // InitProject 建立 `.specrune/` 目录结构。
 //
 // 默认不覆盖已有文件：init 在已有项目上被重复运行是常态，「重跑一次 init 就把用户的
@@ -950,8 +1005,11 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		res.Created = append(res.Created, rel)
 		return nil
 	}
-	// writeHostNLForce 是带单文件豁免的写入口：force=true 时即使文件已存在也覆写
-	// （记入 Updated 而不是 Skipped）。只有 `.developer` 用得上，不做成全局写模式。
+	// writeConfig 是 config.yaml 的专用写入口：它不走「模板覆盖」语义。config.yaml 是用户
+	// 数据，`--force` 对它做合并（补齐模板缺键），而不是整份覆写成模板。
+	writeConfig := func(rel string, template string, perm os.FileMode) error {
+		return mergeConfigWrite(repoRoot, rel, template, perm, p.Force, recorder, res)
+	}
 	writeHostNLForce := func(rel string, content string, perm os.FileMode, force bool) error {
 		abs := filepath.Join(repoRoot, filepath.FromSlash(rel))
 		existed := fileExists(abs)
@@ -997,7 +1055,7 @@ func InitProject(repoRoot string, p InitParams) (*InitResult, error) {
 		}
 	}
 
-	if err := write(DirWorkflow+"/"+FileConfig, DefaultConfigYAML(), 0o644); err != nil {
+	if err := writeConfig(DirWorkflow+"/"+FileConfig, DefaultConfigYAML(), 0o644); err != nil {
 		return nil, err
 	}
 	// tasks/.gitkeep：空目录进不了 git，缺了它一次 clone 之后 tasks/ 就没了。

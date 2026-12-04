@@ -623,6 +623,73 @@ function adapterOptions(adapter) {
   return Array.isArray(adapter.options) ? adapter.options : [];
 }
 
+// TRACKER_FLAGS 是 init 的追踪旗标（形态与 init 逐字同名）。
+//
+// 为什么放在共享核心而不是 adapter.options：adapter.options 是**宿主私有**旗标的
+// 位置（dsh 的 --home / --profile），而这六个跨五个适配器同义。放在共享核心
+// 才能守住一条纪律：**安装器只透传，解析与落盘都在 init**（--developer 已有的先例）。
+const TRACKER_FLAGS = [
+  { name: "--tracker", key: "tracker" },
+  { name: "--tracker-type", key: "trackerType" },
+  { name: "--tracker-owner", key: "trackerOwner" },
+  { name: "--tracker-project", key: "trackerProject" },
+  { name: "--tracker-token-env", key: "trackerTokenEnv" },
+  { name: "--tracker-base-url", key: "trackerBaseUrl" },
+];
+
+const TRACKER_MODES = ["local", "online"];
+
+// trackerInitArgs 把已解析的追踪旗标拼成 init 参数（不含 init/--dir/--developer）。
+// 不传任何追踪旗标时返回空数组——**参数数组必须逐字不变**，
+// 否则既有用例（installer-core.test.mjs 与各插件 install.test.mjs）全红。
+function trackerInitArgs(opts) {
+  const args = [];
+  for (const def of TRACKER_FLAGS) {
+    const value = opts[def.key];
+    if (value !== undefined && value !== null && value !== "") {
+      args.push(def.name, String(value));
+    }
+  }
+  return args;
+}
+
+// validateTrackerOptions 在写盘前把明显的用法错误挡下（退出码 2，且不调用 init）。
+//
+// 只做形态校验：`--tracker` 值域、online 时三件套齐不齐。平台/owner 的语义合法性
+// 仍归 init 的 tracker.Config.Validate()——两处都改会多一个漂移面。
+function validateTrackerOptions(opts) {
+  // 与 init 同一判据：Go 侧 strings.ToLower(strings.TrimSpace(...))。安装器比语义权威
+  // 更严会让同一组旗标在两条入口上一次成功、一次退出 2。
+  const mode = String(opts.tracker || "")
+    .trim()
+    .toLowerCase();
+  if (mode !== "" && !TRACKER_MODES.includes(mode)) {
+    failUsage(`--tracker 取值无效：${mode}（可选 local / online）`);
+  }
+  const platformField = (name, key) => {
+    if (String(opts[key] || "").trim() === "") {
+      failUsage(`追踪配置缺少 ${name}（online 需要 --tracker-type / --tracker-owner / --tracker-project）`);
+    }
+  };
+  // 只给了平台字段没给 --tracker 时，init 会按 online 推断，安装器不等它报错。
+  // token-env / base-url 也算平台字段：单给它们同样隐含 online，不在这里拦下，init 会
+  // 因缺三件套报错、安装器只剩退出码 1，与「形态错就是 2」的分工矛盾。
+  const wantsOnline =
+    mode === "online" ||
+    (mode === "" &&
+      [
+        opts.trackerType,
+        opts.trackerOwner,
+        opts.trackerProject,
+        opts.trackerTokenEnv,
+        opts.trackerBaseUrl,
+      ].some((v) => String(v || "").trim() !== ""));
+  if (!wantsOnline) return;
+  platformField("--tracker-type", "trackerType");
+  platformField("--tracker-owner", "trackerOwner");
+  platformField("--tracker-project", "trackerProject");
+}
+
 function commandUsage(adapter) {
   if (adapter.usage) return adapter.usage;
   const name = commandName(adapter);
@@ -641,6 +708,12 @@ function commandUsage(adapter) {
   --scope global|project  安装范围，默认 ${adapter.defaultScope || "project"}
   --dir <路径>            项目根或宿主根（project 默认自动识别项目根）
   --developer <名字>      project 自动初始化 .specrune/ 时传给 specrune init
+  --tracker <模式>        local / online；online 时把任务正文放远端 issue
+  --tracker-type <类型>   github / gitlab / azure-devops（online 必填）
+  --tracker-owner <owner> GitHub owner / GitLab group / Azure organization
+  --tracker-project <名>  GitHub repo / GitLab project / Azure project
+  --tracker-token-env <V> 读 token 的 env 变量名（缺省按平台）
+  --tracker-base-url <URL> 自托管实例的 API base（缺省按平台）
   --dry-run               只打印计划，不写盘、不改状态文件、不自动 init
   --force                 覆盖已修改的目标文件（覆盖前备份为 .bak），并忽略另一 scope 的安装检测
   --json                  status 以机器可读 JSON 输出
@@ -670,6 +743,12 @@ function parseArgs(adapter, argv) {
     dir: "",
     dirExplicit: false,
     developer: "",
+    tracker: "",
+    trackerType: "",
+    trackerOwner: "",
+    trackerProject: "",
+    trackerTokenEnv: "",
+    trackerBaseUrl: "",
     dryRun: false,
     force: false,
     json: false,
@@ -678,6 +757,7 @@ function parseArgs(adapter, argv) {
     // 「按 install 执行」的计划行；显式 install 不打印，避免重复噪音。
     defaultCommand: false,
   };
+  const extraByName = new Map(TRACKER_FLAGS.map((def) => [def.name, def]));
   const extras = new Map();
   for (const def of adapterOptions(adapter)) {
     if (
@@ -689,9 +769,14 @@ function parseArgs(adapter, argv) {
     ) {
       throw new Error(`adapter.options 配置无效：${JSON.stringify(def)}`);
     }
+    // 宿主私有旗标不能覆盖共享追踪旗标：同名即错，否则「谁生效」随代码顺序漂。
+    if (extraByName.has(def.name)) {
+      throw new Error(`adapter.options 不能重定义共享旗标 ${def.name}`);
+    }
     extras.set(def.name, def);
     opts[def.key] = def.default;
   }
+  for (const def of TRACKER_FLAGS) extras.set(def.name, def);
 
   // 不带子命令等价 install：`npm i -g <包> && <命令>` 一条链装完，不用记第二条命令。
   // 以选项开头的调用（`<命令> --dry-run`）同样补 install；help 三个入口保持原义。
@@ -794,6 +879,26 @@ function parseArgs(adapter, argv) {
 
   if (opts.help) return opts;
 
+  validateTrackerOptions(opts);
+
+  // 追踪旗标只在会初始化项目核心的运行里才有落点。两类情况必须报错而不是静默接受：
+  // 显式 --scope global（用户就是要装宿主，不碰项目），以及根本不支持 project 的适配器
+  // （dsh，裸跑 install 就是 global）。**不能**按「scope 是 global」一刀切：裸跑 install
+  // 时 scope 先按 defaultScope 预置，真实落点要等 detectMode 才知道。
+  if (
+    trackerInitArgs(opts).length > 0 &&
+    opts.scope === "global" &&
+    (opts.scopeExplicit || !scopeSupported(adapter, "project"))
+  ) {
+    failUsage(
+      "追踪旗标只在 project 安装（自动初始化 .specrune/）时生效；global 安装不碰项目核心。先跑项目级 install，或直接运行 specrune init --tracker …",
+    );
+  }
+  // 只有 install 会初始化项目核心；status / uninstall 带上追踪旗标只能是误用，
+  // 静默忽略会让人以为那一步改了配置。
+  if (trackerInitArgs(opts).length > 0 && opts.command !== "install") {
+    failUsage(`追踪旗标只对 install 生效，${opts.command} 不初始化项目核心`);
+  }
   if (opts.command === "status") {
     if (opts.dryRun) failUsage("status 不支持 --dry-run");
     if (opts.force) failUsage("status 不支持 --force");
@@ -1043,11 +1148,13 @@ function runInitCli(ctx, command, args) {
   return spawnSync(command, args, options);
 }
 
-function initHint(root, developer) {
+function initHint(root, developer, opts) {
+  const argv = ["init", "--dir", root];
+  if (developer) argv.push("--developer", developer);
+  argv.push(...trackerInitArgs(opts || {}));
   const developerFlag = developer ? `--developer ${shellArg(developer)}` : "--developer <名字>";
   return (
-    `可先手动运行 specrune init --dir ${shellArg(root)} ${developerFlag}，` +
-    `或给安装器加 ${developerFlag} 后重试`
+    `可先手动运行 ${rerunCommand(argv)}，` + `或给安装器加 ${developerFlag} 后重试`
   );
 }
 
@@ -1057,11 +1164,22 @@ function initHint(root, developer) {
 function ensureProjectCore(root, opts, ctx) {
   const specruneDir = join(root, ".specrune");
   if (existsSync(join(specruneDir, "workflow.md"))) {
+    // 已初始化：安装器不碰 config.yaml。但追踪旗标必须可见地落空——静默丢弃会让
+    // 「带了 --tracker 却什么都没配」看起来像成功，而重跑安装器恰恰是最常见的形态。
+    // 不报错是因为 install 必须可重复执行：同一行命令重跑不该突然退出 2。
+    if (trackerInitArgs(opts).length > 0) {
+      ctx.warnings.push(
+        `项目已初始化（${specruneDir}），追踪旗标本次未生效；` +
+          `改用 ${rerunCommand(["init", "--tracker", "<local|online>"])} 或 ` +
+          `specrune task tracker init --type … 配置`,
+      );
+    }
     return { ok: true, needed: false, root };
   }
   const developer = opts.developer || "";
   const args = ["init", "--dir", root];
   if (developer) args.push("--developer", developer);
+  args.push(...trackerInitArgs(opts));
 
   if (opts.dryRun) {
     ctx.stdout.write(`[dry-run] 初始化项目核心: ${specruneDir}（${rerunCommand(args)}）\n`);
@@ -1077,7 +1195,7 @@ function ensureProjectCore(root, opts, ctx) {
       ok: false,
       needed: true,
       root,
-      error: `自动初始化项目失败（${err.message}）；${initHint(root, developer)}；本次未写入任何宿主文件。`,
+      error: `自动初始化项目失败（${err.message}）；${initHint(root, developer, opts)}；本次未写入任何宿主文件。`,
     };
   }
   if (result && result.error) {
@@ -1085,7 +1203,7 @@ function ensureProjectCore(root, opts, ctx) {
       ok: false,
       needed: true,
       root,
-      error: `自动初始化项目失败（${result.error.message}）；${initHint(root, developer)}；本次未写入任何宿主文件。`,
+      error: `自动初始化项目失败（${result.error.message}）；${initHint(root, developer, opts)}；本次未写入任何宿主文件。`,
     };
   }
   if (!result || result.status !== 0) {
@@ -1094,7 +1212,7 @@ function ensureProjectCore(root, opts, ctx) {
       ok: false,
       needed: true,
       root,
-      error: `自动初始化项目失败（${command}${code}）；${initHint(root, developer)}；本次未写入任何宿主文件。`,
+      error: `自动初始化项目失败（${command}${code}）；${initHint(root, developer, opts)}；本次未写入任何宿主文件。`,
     };
   }
   ctx.stdout.write(`已初始化项目核心: ${specruneDir}\n`);
@@ -1555,6 +1673,7 @@ function rerunInstallCommand(adapter, targets, opts) {
     }
   }
   if (opts.developer) parts.push("--developer", opts.developer);
+  parts.push(...trackerInitArgs(opts));
   return parts.map(shellArg).join(" ");
 }
 

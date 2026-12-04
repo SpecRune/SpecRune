@@ -595,11 +595,11 @@ func TestTaskHelpStatusVocabulary(t *testing.T) {
 var taskHelpDoneRe = regexp.MustCompile(`\bdone\b`)
 
 // TestInitHelpListsImplementedFlags：initHelp 必须列出已实现的选项
-// --dir / --json（req:cli-commands#option-registration-cleanup）。帮助不列 = req:cli-contract#cli-self-discovery-contract 自发现契约的盲区：
+// --dir / --json / --verbose（req:cli-commands#option-registration-cleanup）。帮助不列 = req:cli-contract#cli-self-discovery-contract 自发现契约的盲区：
 // agent 敲 help 查不到的选项等于不存在，而它们都有真读点。
 //
 // 断言按**选项条目行**锚定，不做全文 Contains：全文层面旗标名还会出现在
-// 用法梗概（`[--json]`）、语义词还会出现在别的选项行（「不弹菜单」也在
+// 用法梗概（`[--json]`）、语义词还会出现在别的选项行（「不进预览屏」也在
 // --force 行）——只查 Contains 的话删掉选项条目行照样全绿（变异验证
 // 实测过）。锚定后每个选项都必须有自己的条目行，且关键语义落在同一行。
 func TestInitHelpListsImplementedFlags(t *testing.T) {
@@ -612,7 +612,8 @@ func TestInitHelpListsImplementedFlags(t *testing.T) {
 
 	for _, tc := range []struct{ flag, semantic string }{
 		{"--dir", "缺省当前目录"},
-		{"--json", "菜单"},
+		{"--json", "不进预览屏"},
+		{"--verbose", "全部写入清单"},
 	} {
 		entry := -1
 		for i, line := range lines {

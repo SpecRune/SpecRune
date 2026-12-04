@@ -50,7 +50,8 @@ writes session/mem. A failed or ambiguous promotion must not block finish or
 archive.
 
 Verify every acceptance criterion in `prd.md` first — the summary claims what
-happened.
+happened. In online tracker mode read it with `specrune task doc <task> prd`
+(same headings, the carrier is the issue body).
 
 ```bash
 specrune session record --title "Session title" \

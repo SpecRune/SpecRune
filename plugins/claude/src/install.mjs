@@ -86,7 +86,7 @@ const PROJECT_STATE_REL = ".specrune/.state/plugins/claude.json";
 const USAGE = `specrune-claude — 把 SpecRune 的 Claude Code 适配装进宿主目录
 
 用法:
-  specrune-claude install   [-g | --scope global|project] [--dir <路径>] [--developer <名字>] [--dry-run] [--force]
+  specrune-claude install   [-g | --scope global|project] [--dir <路径>] [--developer <名字>] [--tracker local|online] [--tracker-type <类型>] [--tracker-owner <所有者>] [--tracker-project <名>] [--tracker-token-env <V>] [--tracker-base-url <URL>] [--dry-run] [--force]
   specrune-claude uninstall [-g | --scope global|project] [--dir <路径>] [--dry-run] [--force]
   specrune-claude status    [-g | --scope global|project] [--dir <路径>] [--json]
 
@@ -97,6 +97,12 @@ const USAGE = `specrune-claude — 把 SpecRune 的 Claude Code 适配装进宿�
                            global 写 ~/.claude/（--dir 可覆盖宿主根，便于测试）
   --dir <路径>             global 下是宿主根；project 下是项目根（默认自动识别）
   --developer <名字>       自动初始化 .specrune/ 时传给 specrune init
+  --tracker local|online  自动初始化时确定任务追踪（缺省 local）；online 需同时给三件套
+  --tracker-type <类型>    github / gitlab / azure-devops
+  --tracker-owner <名称>   GitHub owner / GitLab group / Azure organization
+  --tracker-project <名>  GitHub repo / GitLab project / Azure project
+  --tracker-token-env <V>  读 token 的 env 变量名（缺省按平台）
+  --tracker-base-url <URL>  自托管实例的 API base（缺省按平台）
   --dry-run                只打印计划，不写盘、不改状态文件、不自动 init
   --force                  install 覆盖已修改的目标文件，并在检测到另一 scope 的安装时继续；
                            uninstall 连改过的文件一起删

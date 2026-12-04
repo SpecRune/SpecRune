@@ -1,0 +1,2 @@
+{"file":".specrune/spec/external-tracker.md","reason":"追踪命令面与模式语义的权威：init 旗标、task tracker init、缺段即 local"}
+{"file":".specrune/spec/cli-contract.md","reason":"帮助自发现与交互语义契约（旗标必须在帮助文本中登记）"}
