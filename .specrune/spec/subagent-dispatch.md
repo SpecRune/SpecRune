@@ -20,7 +20,8 @@ req:subagents#host-dispatch-detection），把派发纪律注入 prompt 稳定�
 - **`context compile` 契约不变**：stdout 恒为单行 JSON（消费方从扩展改成子代理自己，仍不做人读排版）；
   `--task` 省略时 research 走规范目录树概览（req:injection-chain#spec-layering-and-injection），其余角色报错
   提示绑定任务。走 CLI 异步直调进程内实现（非逐轮，故不经 stdio 桥），耗时毫秒级；编译失败或
-  `context` 为空时子代理先报缺口，不靠猜补。
+  `context` 为空时子代理先报缺口，不靠猜补。字段面见 req:guides/agent-plugin-contract#context-fields，
+  候选构造与裁剪见 req:core/injection-chain-impl#candidate-selection——本篇只定「谁派、怎么派、失败算什么」。
 - **快照记录时机不变**（编译成功处落盘）：`snapshotId` 由子代理在报告里回指，「子代理实际收到的上下文」
   仍可反查；扩展不再经工具结果 `details` 透传。
 - **递归闸门（parentSession）**：子会话经宿主 `newSession({parentSession})` 创建（与 `/fork` / `/clone`
