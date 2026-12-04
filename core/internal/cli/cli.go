@@ -227,8 +227,8 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                            平台适配已迁到独立 npm 包，init 不再装宿主文件；
                            用 npm i -g specrune-opencode && specrune-opencode install
                            （pi / claude / codex / dsh-host 同理）
-                           对已初始化项目重跑时会弹菜单（重设开发者身份 /
-                           完整重初始化）
+                           对已初始化项目重跑时先给一屏预览（改一项就输序号），
+                           回车即按屏上值执行
   安装模式（同一宿主二选一，避免每轮重复注入）:
     global（默认）  技能落 ~/.agents/skills；项目里只有 .specrune/
     project         技能落 <项目>/.agents/skills；插件与技能都在项目内

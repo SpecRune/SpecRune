@@ -259,15 +259,9 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			return jsonMemCLI(t, "extract")
 		}},
 
-	// misc.go：3 处 gate + 2 处 read
+	// misc.go：3 处 gate + 1 处 read
 	{anchor: "misc.go:cmdInit#1", kind: jsonRead,
-		note: "读法不是出口：取反守卫——给了 --json 就不弹重初始化菜单",
-		run: func(t *testing.T) jsonRun {
-			app, _ := jsonFreshApp(t)
-			return jsonCLI(app, "init", "--json")
-		}},
-	{anchor: "misc.go:cmdInit#2", kind: jsonRead,
-		note: "读法不是出口：把 json 传给 runInit，真正打 JSON 的是 misc.go:runInit",
+		note: "读法不是出口：取反守卫—给了 --json 就既不进预览屏也不弹重初始化菜单，同一个值再传给 runInit",
 		run: func(t *testing.T) jsonRun {
 			app, _ := jsonFreshApp(t)
 			return jsonCLI(app, "init", "--json")

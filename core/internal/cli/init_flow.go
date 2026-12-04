@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,7 +14,8 @@ import (
 // init 的交互助手
 //
 // 这里的函数只服务 `specrune init` 的交互语义（req:scope#what-is-in-scope）：开发者姓名询问、
-// monorepo 探测清单、重初始化菜单。全部通过 stdinInteractive 把关，非交互
+// monorepo 探测清单。交互走一屏预览（init_preview.go），非交互一律要求显式
+// 旗标；两者都经 stdinInteractive 把关。
 // 环境下调用方根本不该走到这里——走到也只会得到空输入与安全回退。
 
 // initializedWithTasks 判断项目是否「已初始化且任务目录非空」。
@@ -57,6 +59,10 @@ func (a *App) askDeveloperNameSuggested(suggestion string) (string, error) {
 	return name, nil
 }
 
+// errNoInput 是「读不到输入」的哨兵：EOF / 断流。调用方据此区分「用户按了
+// Ctrl-D 或管道断了」与「输入了一个非法值」——前者在还没落盘的场景里等于取消。
+var errNoInput = errors.New("拿不到输入")
+
 // askValue 是 init 交互的通用逐行输入：空输入且给了建议值时用建议值；
 // required 为真时空输入重问，EOF 视为失败（不编一个值）。
 //
@@ -72,7 +78,7 @@ func (a *App) askValue(prompt, suggestion string, required bool) (string, error)
 		fmt.Fprintf(a.Stdout, "%s: ", line)
 		raw, err := reader.ReadString('\n')
 		if err != nil && strings.TrimSpace(raw) == "" {
-			return "", fmt.Errorf("拿不到输入")
+			return "", errNoInput
 		}
 		val := strings.TrimSpace(raw)
 		if val == "" && suggestion != "" {
@@ -109,20 +115,4 @@ func sortedDetectedPackages(m map[string]string) []detectedPackage {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].path < out[j].path })
 	return out
-}
-
-// reinitAddDeveloper 是重初始化菜单的「重设本机开发者身份」动作。
-//
-// 上游对应 init_developer.py：无条件覆写本 checkout 的身份。这里通过
-// OverwriteDeveloper 只豁免 `.developer` 一个文件的跳过规则；平台适配已迁出
-// CLI，重设身份不会再写任何宿主文件。
-func (a *App) reinitAddDeveloper(root string) error {
-	dev, err := a.askDeveloperName()
-	if err != nil {
-		return err
-	}
-	return a.runInit(root, specrune.InitParams{
-		Developer:          dev,
-		OverwriteDeveloper: true,
-	}, false, nil)
 }

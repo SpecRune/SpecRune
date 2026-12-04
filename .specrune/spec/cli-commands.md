@@ -283,12 +283,20 @@ P5 后 init 只建 `.specrune/`；共享技能由 `specrune skills install` 管�
 | 选项 | 读点 | 语义 | 裁决 |
 |---|---|---|---|
 | `init --dir <路径>` | `cmdInit`（`internal/cli/misc.go`） | 目标目录显式覆盖；缺省当前目录，不向上寻找 | **写进帮助** |
-| `init --json` | `cmdInit`（`internal/cli/misc.go`） | InitResult 以 JSON 输出；给了它**不弹重初始化菜单**（脚本化重初始化的前提） | **写进帮助** |
+| `init --json` | `cmdInit`（`internal/cli/misc.go`） | InitResult 以 JSON 输出；给了它**不进一屏预览**（脚本化重初始化的前提） | **写进帮助** |
+| `init --verbose` | `cmdInit`（`internal/cli/misc.go`） | 打印全部写入清单与四条下一步；缺省只给一行结果加一条下一步 | **写进帮助** |
+
+一屏预览（req:scope#cli-init-interaction）只在「交互终端 + 无 `--json` / `--force` / 任意显式旗标
+（`--developer` / `--type` / `--package` / `--tracker*`）」时出现；命中任一条件即跳过此屏——**是否进屏**
+与 v0.12.1 一致，但默认输出形状统一按需求 12 收成一行（逐项清单只在 `--verbose` 下出现），
+`--json` 的键与顺序不变。守护：`json_style_test.go` 的检查点表登记了 `misc.go:cmdInit#1` 这处
+`boolFlag("json")` 读法（取反守卫，同一个值再传给 `runInit`）；`help_test.go` 的
+`TestInitHelpListsImplementedFlags` 锁住 `--verbose` 的条目行。
 
 `--dir` 的帮助尾注为「目标目录默认当前目录（`--dir` 可显式指定），不向上寻找祖先的
 `.specrune/`」。守护：`help_test.go` 的 `TestInitHelpListsImplementedFlags` 断言
-initHelp 必须为两项各给出**条目行**，且关键语义落在条目行上（`--dir`↔缺省当前目录、
-`--json`↔菜单抑制）。断言按条目行锚定而非全文 Contains，删掉条目行即红。
+initHelp 必须为三项各给出**条目行**，且关键语义落在条目行上（`--dir`↔缺省当前目录、
+`--json`↔不进预览屏、`--verbose`↔全部写入清单）。断言按条目行锚定而非全文 Contains，删掉条目行即红。
 
 ### 登记二：规格侧原缺登记的已实现选项 {#spec-side-options-registered}
 

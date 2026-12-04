@@ -122,6 +122,66 @@ const trackerSourceFlags = "flags"
 // 可能是 token_env）。三种取值共同回答「这行配置凭什么长这样」。
 const trackerSourceDefault = "default"
 
+// resolveTrackerInitFrom 是 resolveTrackerInit 的可注入入口。
+//
+// previewed 非 nil 表示一屏预览屏已经把追踪值算好并让用户确认过：直接按它构造
+// plan，不再问人、也不再探测 git remote——两个入口（屏 / 老路径）只能有一个说话。
+// 值仍走 Config.Normalize() + Validate() 与既有落盘函数，不新增写入路径。
+func (a *App) resolveTrackerInitFrom(root string, flags *argSet, previewed *tracker.Config,
+	source string) (*trackerInitPlan, error) {
+	if previewed == nil {
+		return a.resolveTrackerInit(root, flags)
+	}
+	cfg := previewed.Normalize()
+	if cfg.Mode == "" {
+		cfg.Mode = tracker.ModeLocal
+	}
+
+	var current tracker.Config
+	hasSection := false
+	if c, err := specrune.LoadConfig(root); err == nil && c != nil {
+		if ext, ok := c.ExternalTrackerSection(); ok {
+			current, hasSection = *ext, true
+		}
+	}
+
+	if !hasSection {
+		if cfg.Mode == tracker.ModeLocal {
+			// 本地模式不写 external_tracker 段（同 resolveTrackerInit 的判据）。
+			return nil, nil
+		}
+		if err := cfg.Validate(); err != nil {
+			return nil, err
+		}
+		return &trackerInitPlan{Config: &cfg, Source: source}, nil
+	}
+
+	// 段已存在时不能走「追加新段」那条路：SetExternalTracker 会拒绝覆盖，幂等的
+	// 重初始化直接变成报错。判据与 resolveTrackerInit 的 hasSection 分支同源：
+	// 只改 mode 行，缺字段才补空位，没有可写的就返回 nil。
+	plan := &trackerInitPlan{Source: source}
+	cur := strings.ToLower(strings.TrimSpace(current.Mode))
+	if cur == "" {
+		cur = tracker.ModeLocal
+	}
+	if cur != cfg.Mode {
+		plan.Switch = cfg.Mode
+	}
+	// 切到 local 时不补平台字段：那三件套在本地模式下无处可落。
+	if cfg.Mode == tracker.ModeOnline {
+		if filled, src := trackerGapFill(root, current, cfg); filled != nil {
+			plan.Config, plan.Fill = filled, true
+			if plan.Source == "" {
+				plan.Source = src
+			}
+		}
+	}
+	if plan.Switch == "" && plan.Config == nil {
+		return nil, nil
+	}
+	return plan, nil
+}
+
 // resolveTrackerInit 解析 init 的追踪模式参数，必要时交互询问。
 // 返回 nil 表示不动配置。
 func (a *App) resolveTrackerInit(root string, flags *argSet) (*trackerInitPlan, error) {

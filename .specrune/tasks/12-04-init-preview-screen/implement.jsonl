@@ -1,0 +1,3 @@
+{"file":".specrune/spec/core/ui-guidelines.md","reason":"交互原语与降级矩阵：Select 在非 TTY 返回 -1、ErrCanceled 文案由调用方决定、业务包不得手写 ANSI"}
+{"file":".specrune/spec/scope.md","reason":"init 的交互语义权威（第 1 条含技能安装不在 init 内的边界）"}
+{"file":".specrune/tasks/12-04-init-preview-screen/design.md","reason":"本任务的落点表、数据形状与六条不变量"}

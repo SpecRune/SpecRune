@@ -71,7 +71,7 @@
 
 ### 做什么 {#what-is-in-scope}
 
-1. `cli init` — 生成 `.specrune/` 骨架；技能安装不在 init 内，由 `specrune skills install --adapter <adapter> --scope global|project` 单独管理（global 落 `~/.agents/skills`，project 落 `<项目>/.agents/skills`），Claude / DSH 的额外落点链接优先、复制回退。技能命令含 `install` / `remove` / `status` / `migrate`：`migrate` 搬整份清单，先写目标 scope、后删源清单内哈希匹配的文件，用户改过的文件保留并告警；项目与全局两处同时受管时 init / update 只提示迁移，不自动搬。`--adapter` 是宿主适配器标识（opencode / pi / claude / codex / dsh），不是 OS；DSH 技能只支持 global（project 自动纠正）；Codex 的插件安装只支持 project，但技能本身两种 scope 都支持，插件安装器会纠正并打印实际 scope。项目根存在 `.specrune-disabled`（或缺少 `.specrune/`）时自动注入与宿主插件关闭，显式 CLI 命令仍可用。平台适配（Pi / OpenCode / DSH / Claude Code / Codex）已迁到 `plugins/`，init 不写任何宿主文件、不识别平台旗标；可重复执行且幂等。`--force` 对 `.specrune/config.yaml` 是合并而非覆盖：补模板缺键、用户段与自定义键逐字保留，文件无法解析时报错且不改动原文件。交互语义（交互终端才启用，非交互一律要求显式旗标，v0.1.1 补齐）：①无 `--developer` / 环境变量 / `.developer` 身份时询问开发者姓名，名字必答，`git config user.name` 作为回车默认建议（**不静默采用**，避免共享机器上认错身份）；②无 `--package` 且 config 未声明包时探测 monorepo 线索（go.work / pnpm-workspace.yaml / package.json workspaces / .gitmodules），命中则展示包清单并确认是否启用（默认是）；③对已初始化且任务目录非空的项目重跑时提供菜单：重设本机开发者身份（覆写 `.developer`）/ 完整重初始化；引导任务（00-bootstrap-guidelines）**仅在全新初始化（init 开始前 `.specrune/` 不存在）时创建**，任务目录已存在的重跑（无论目录是否为空）不再生成引导任务，新开发者加入（本机无 `.developer`）仍创建 join 任务——接受的取舍：init 中断的恢复路径收窄为「重跑补齐脚手架但不补建引导任务」，需要时手动 `specrune task create` 或删除 `.specrune` 重新 init；config.yaml 已声明包的重跑不再写仓库根规范目录；`.specrune/spec/` 在 init 开始前已存在时整块跳过（视为用户领地：不补铺缺文件、不覆盖、不认领清单条目，`--force` 也不例外，monorepo 的 `spec/<pkg>/` 同受此判据覆盖；删除该目录后重跑 init 可重新铺设）
+1. `cli init` — 生成 `.specrune/` 骨架；技能安装不在 init 内，由 `specrune skills install --adapter <adapter> --scope global|project` 单独管理（global 落 `~/.agents/skills`，project 落 `<项目>/.agents/skills`），Claude / DSH 的额外落点链接优先、复制回退。技能命令含 `install` / `remove` / `status` / `migrate`：`migrate` 搬整份清单，先写目标 scope、后删源清单内哈希匹配的文件，用户改过的文件保留并告警；项目与全局两处同时受管时 init / update 只提示迁移，不自动搬。`--adapter` 是宿主适配器标识（opencode / pi / claude / codex / dsh），不是 OS；DSH 技能只支持 global（project 自动纠正）；Codex 的插件安装只支持 project，但技能本身两种 scope 都支持，插件安装器会纠正并打印实际 scope。项目根存在 `.specrune-disabled`（或缺少 `.specrune/`）时自动注入与宿主插件关闭，显式 CLI 命令仍可用。平台适配（Pi / OpenCode / DSH / Claude Code / Codex）已迁到 `plugins/`，init 不写任何宿主文件、不识别平台旗标；可重复执行且幂等。`--force` 对 `.specrune/config.yaml` 是合并而非覆盖：补模板缺键、用户段与自定义键逐字保留，文件无法解析时报错且不改动原文件。交互语义见 req:scope#cli-init-interaction（一屏预览：全部推导值连同来源一次列出，回车即接受）。引导任务（00-bootstrap-guidelines）**仅在全新初始化（init 开始前 `.specrune/` 不存在）时创建**，任务目录已存在的重跑（无论目录是否为空）不再生成引导任务，新开发者加入（本机无 `.developer`）仍创建 join 任务——接受的取舍：init 中断的恢复路径收窄为「重跑补齐脚手架但不补建引导任务」，需要时手动 `specrune task create` 或删除 `.specrune` 重新 init；config.yaml 已声明包的重跑不再写仓库根规范目录；`.specrune/spec/` 在 init 开始前已存在时整块跳过（视为用户领地：不补铺缺文件、不覆盖、不认领清单条目，`--force` 也不例外，monorepo 的 `spec/<pkg>/` 同受此判据覆盖；删除该目录后重跑 init 可重新铺设）
 2. ~~Go 常驻守护进程~~ ——**已废弃（2026-09-27，编号保留以免条目漂移）**：整层删除（本地套接字 JSON-RPC、惰性单例、崩溃自愈、版本一致性重启、访问令牌校验、仓库路径白名单），承接见 req:architecture#injection-bridge-percall。
 3. 规范索引 + 上下文编译 + 注入快照
 4. 任务状态机（create / start / current / finish / archive，绑定入口为 `task start`，见 req:injection-chain#task-state-machine-binding）
@@ -83,6 +83,21 @@
 10. ~~多 Agent channel 运行时~~ ——**已移除（v0.1.2，编号保留以免条目漂移）**：`specrune channel` 子命令组与 `internal/channel/` 整包整体删除；spawn 场景由宿主的派发工具（第 6 项）承接。
 11. **生命周期管理（v0.1.1 转正）**——`update`（模板更新，三向合并：用户改过的文件逐个询问，交互选项为覆盖 / 跳过 / 生成 .new 副本并可对剩余冲突「全部生效」，批处理走 dry-run / force / skip-all / create-new；待处理的路径迁移默认纳入计划，需要确认的重命名/删除类迁移项逐项询问，选项为先备份再执行（默认）/ 直接执行 / 跳过；只剩迁移冲突（新旧路径都在）而没有可执行项时，走「无需改动任何文件」出口也必须明确提示需手工处理，版本戳照常推进）、`uninstall`（移除本工具写入的全部文件）、`ablate` / `restore`（临时抹掉全部痕迹并可精确还原，用于对照实验）。四者共享三条纪律：交互式确认、先备份再写、dry-run 真的不写
 12. **`workflow` 模板切换（v0.1.1）**——列出 / 切换 `.specrune/workflow.md` 模板（native / tdd）；交互终端下无 `--template` 时弹模板选择列表；目标文件被改动时三选一（覆盖 / 写 `.new` 副本 / 跳过），非交互要求显式 `--force` 或 `--create-new`。外部 marketplace 模板源不在范围内（req:scope#explicitly-not-in-scope）
+### init 交互：一屏预览 {#cli-init-interaction}
+
+交互终端里的 init 不再逐项打断：把能自己算的事实——开发者身份、规范类型、monorepo 包、任务追踪
+模式与坐标、宿主与技能状态——连同**来源**（`git config` / `磁盘线索` /
+`git-remote:<名>` / `旗标` / `缺省`，remote 认不出写「未识别 git remote」）列成一屏，回车即全接受；
+身份先取 `git config user.name`，全空才标「需填写」。`q` 取消（退出码 0，零写入），输序号
+只改那项再重绘同一屏；已初始化且任务目录非空时同屏标「将重初始化」（只补缺失文件）。
+monorepo 线索命中即启用（屏上只读，手改 `packages`）；开发者、规范类型、追踪模式可改。
+`config.yaml` 追踪段里已有非空值的平台 / owner / project 是配置权威，屏上只读并注明「init 不改已有
+值」，要改就手改文件；空位仍由屏补（Fill）。
+`--json` / `--force` / 任意显式旗标（`--developer` / `--type` / `--package` / `--tracker*`）/ 非终端
+一律跳过此屏。屏上宿主 / 技能行**只读**：技能由 `specrune skills install --adapter <宿主>` 装，
+init 绝不安装技能也不写宿主文件。成功只剩一行结果加至多一条下一步（缺技能给安装命令，否则给引导
+任务或 `workflow --list`），细节进 `--verbose`。落盘仍走 `InitProject` + `applyTrackerInit`；
+`--json` 键序不变、新字段 `omitempty`。
 
 ### 明确不做 {#explicitly-not-in-scope}
 

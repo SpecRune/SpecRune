@@ -55,8 +55,8 @@
 agent）只有这些字段可给，静默忽略会让调用方拿着退出码 0 却什么都没配。推断的前提是
 `--tracker` **本体没出现**：`--tracker=` 与裸 `--tracker`（后随旗标）是「写了但写错」，报
 `--tracker 需要一个值（local / online）` 的用法错，不能被推断吞掉。判断「给了追踪旗标」
-用 `trackerInitFlagNames()` 一张表，重初始化菜单（`shouldPromptReinit`）与这里共用它：菜单
-先于追踪解析返回，漏一个名字就等于把该旗标吞掉。
+用 `trackerInitFlagNames()` 一张表，一屏预览的放行判据（`hasAnyExplicitInitIntent`）与这里共用它：
+屏先于追踪解析跑，漏一个名字就等于把该旗标吞掉（屏把用户挡住问了一遍，旗标却还没落盘）。
 
 平台字段**写成空值**（`--tracker-owner=`）或**裸用**（末尾没有取值，被解析成布尔）同样是
 用例错，报 `--tracker-owner 需要一个值`：取值一致性比较会把空值当「没给」跳过，而布尔形态
