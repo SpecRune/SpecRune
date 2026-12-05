@@ -605,7 +605,8 @@ func TestAutoUpdateRoutesPluginByInstallerVersion(t *testing.T) {
 			t.Setenv(envAutoUpdate, "")
 			rec := withAutoUpdateRecorder(t)
 
-			maybeTriggerAutoUpdate(root, "0.14.0")
+			// 构建注入的 CLI 版本带 v 前缀；npm 包版本没有，钉给安装器的 --to 必须剥掉。
+			maybeTriggerAutoUpdate(root, "v0.14.0")
 			if len(rec.commands) != 1 || rec.commands[0].adapter != "pi" {
 				t.Fatalf("插件落后应只 spawn pi 安装器: %+v", rec.commands)
 			}
@@ -623,13 +624,21 @@ func TestAutoUpdateRoutesPluginByInstallerVersion(t *testing.T) {
 				if strings.Contains(logText, "自更新") {
 					t.Fatalf("带 upgrade 的安装器不该再提示:\n%s", logText)
 				}
+				wantManual := "specrune-pi upgrade --to 0.14.0 --dir " + root
+				if got.manual() != wantManual {
+					t.Fatalf("手工命令 %q, want %q", got.manual(), wantManual)
+				}
+				state := readAutoUpdateStateForTest(t, root)
+				if len(state.Plugins) != 1 || state.Plugins[0].Command != wantManual {
+					t.Fatalf("状态里的手工命令应与实际执行的一致: %+v", state.Plugins)
+				}
 				return
 			}
 			want := []string{"install", "--scope", "project", "--dir", root}
 			if strings.Join(got.args, "\x00") != strings.Join(want, "\x00") {
 				t.Fatalf("旧安装器维持 install 老路 %v, got %v", want, got.args)
 			}
-			if !strings.Contains(logText, "安装器 0.12.1 还不支持自更新，运行 specrune upgrade 把它升到 0.14.0") {
+			if !strings.Contains(logText, "安装器 0.12.1 还不支持自更新，运行 specrune upgrade 把它升到 v0.14.0") {
 				t.Fatalf("旧安装器应在日志里给出出路:\n%s", logText)
 			}
 		})

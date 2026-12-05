@@ -338,8 +338,10 @@ func runAutoUpdate(
 		}
 	}
 
+	// npm 包版本没有 v 前缀；构建注入的 CLI 版本可能是 vX.Y.Z，钉版本前先剥掉。
+	target := npmTargetVersion(cliVersion)
 	for _, plugin := range plugins {
-		manual := manualInstallCommand(plugin.adapter, repoRoot)
+		manual := manualPluginCommand(plugin.adapter, plugin.from, target, repoRoot)
 		entry := autoUpdatePluginState{
 			Adapter: plugin.adapter,
 			From:    plugin.from,
@@ -360,7 +362,7 @@ func runAutoUpdate(
 			// install，插件版本永远停在原地——维持老路，日志里给出出路。
 			args := []string{"install", "--scope", "project", "--dir", repoRoot}
 			if installerSupportsSelfUpdate(plugin.from) {
-				args = []string{"upgrade", "--to", cliVersion, "--dir", repoRoot}
+				args = []string{"upgrade", "--to", target, "--dir", repoRoot}
 			} else {
 				hints = append(hints, fmt.Sprintf(
 					"! %s: 安装器 %s 还不支持自更新，运行 specrune upgrade 把它升到 %s",
@@ -497,6 +499,20 @@ func commandDisplayAdapter(command autoUpdateCommand) string {
 
 func manualInstallCommand(adapter, repoRoot string) string {
 	return "specrune-" + adapter + " install --scope project --dir " + quoteDisplayArg(repoRoot)
+}
+
+// npmTargetVersion 把 CLI 版本号写成 npm 包版本：构建注入的是 vX.Y.Z，npm 上没有 v 前缀。
+func npmTargetVersion(cliVersion string) string {
+	return strings.TrimPrefix(cliVersion, "v")
+}
+
+// manualPluginCommand 是这一轮没点着火时，用户可以照着手跑的那条命令：支持自更新的
+// 安装器钉到 target，更旧的安装器只会重跑 install。
+func manualPluginCommand(adapter, installerVersion, target, repoRoot string) string {
+	if installerSupportsSelfUpdate(installerVersion) {
+		return "specrune-" + adapter + " upgrade --to " + target + " --dir " + quoteDisplayArg(repoRoot)
+	}
+	return manualInstallCommand(adapter, repoRoot)
 }
 
 func quoteDisplayArg(value string) string {
@@ -812,7 +828,12 @@ func (c autoUpdateCommand) manual() string {
 	if c.adapter == "" {
 		return "specrune update --yes"
 	}
-	return manualInstallCommand(c.adapter, c.dir)
+	parts := make([]string, 0, len(c.args)+1)
+	parts = append(parts, "specrune-"+c.adapter)
+	for _, arg := range c.args {
+		parts = append(parts, quoteDisplayArg(arg))
+	}
+	return strings.Join(parts, " ")
 }
 
 func autoUpdateChildEnv() []string {

@@ -1090,8 +1090,10 @@ function parseArgs(adapter, argv) {
         failUsage(`${arg === "--to" ? arg : "--to"} 需要一个值`);
       }
       if (arg === "--to") i += 1;
-      if (!NPM_SPEC_VERSION.test(value)) failUsage(`--to 版本号形如 x.y.z（收到 ${value}）`);
-      opts.to = value;
+      // 容忍 v0.13.0 这种 Git tag 写法：npm 包版本没有 v 前缀。
+      const normalized = value.replace(/^v/, "");
+      if (!NPM_SPEC_VERSION.test(normalized)) failUsage(`--to 版本号形如 x.y.z（收到 ${value}）`);
+      opts.to = normalized;
     } else if (arg === "-h" || arg === "--help") {
       opts.help = true;
     } else if (arg === "-g") {

@@ -252,6 +252,12 @@ test("upgrade --check --to：按指定版本比较", async (t) => {
   );
 });
 
+test("upgrade --check --to v1.0.5：容忍 Git tag 的 v 前缀", async (t) => {
+  const h = harness(t, { globalVersion: "1.0.0", latest: "9.0.0", registry: { latest: "9.0.0", "1.0.5": "1.0.5" } });
+  assert.equal(await h.installer.main(["upgrade", "--check", "--to", "v1.0.5", "--json"]), 0);
+  assert.deepEqual(JSON.parse(h.stdout()), { package: PKG, current: "1.0.0", latest: "1.0.5", upToDate: false });
+});
+
 // upgrade：不新装、不降级、npm 失败 -----------------------------------------
 
 test("upgrade：不是 npm 全局包 → 退出 1，给安装命令，不调 npm install", async (t) => {
