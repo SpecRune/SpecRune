@@ -2720,6 +2720,9 @@ export function createInstaller(adapter, overrides = {}) {
         env: { ...ctx.env, [UPGRADE_HANDOFF_ENV]: "1" },
         platform: ctx.platform,
         stdio: "inherit",
+        // 新副本自己做的每一步都有上限（npm view / root / install、技能子进程）；
+        // 这里不套默认 5 s：刷新两个 scope 的安装在慢机器上会超过它。
+        timeout: 0,
       });
       if (!result || result.error) {
         ctx.stderr.write(`${command}: 无法启动全局副本 ${args[0]}：${result && result.error ? result.error.message : result}\n`);
@@ -2737,12 +2740,14 @@ export function createInstaller(adapter, overrides = {}) {
         ctx.stdout.write(`${command}: 升级 ${pkg} ${current} -> ${target}（npm i -g ${pkg}@${target}）…\n`);
       }
       const spec = `${pkg}@${target}`;
+      // --json 下 npm 的进度与告警不能进 stdout：改为捕获，stderr 原样转写到 stderr。
       const installed = spawnCapture(spawnOf(ctx), npmCommand(ctx.platform), ["install", "-g", spec], {
         env: ctx.env,
         platform: ctx.platform,
         timeout: 300000,
-        stdio: "inherit",
+        ...(opts.json ? {} : { stdio: "inherit" }),
       });
+      if (opts.json && installed && installed.stderr) ctx.stderr.write(installed.stderr);
       if (!installed || installed.error || installed.status !== 0) {
         const detail = tailLines(installed && installed.stderr);
         ctx.stderr.write(

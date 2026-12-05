@@ -74,6 +74,7 @@ function harness(t, options = {}) {
     installStatus = 0,
     installedVersion = latest, // npm i -g 之后全局目录里的版本；"" 表示 npm 没写
     handoffStatus = 0,
+    installStderr = "", // npm i -g 成功时仍可能打出告警
     projectState = false, // project 安装在 cwd 里
     globalState = false,
     handoffEnv = false,
@@ -112,10 +113,14 @@ function harness(t, options = {}) {
       if (installStatus !== 0) return { status: installStatus, stdout: "", stderr: "npm ERR! code EACCES" };
       installed = installedVersion;
       if (installed) writePackage(globalDir, installed);
-      return { status: 0, stdout: "", stderr: "" };
+      return { status: 0, stdout: "", stderr: installStderr };
     },
     default: ({ command, args }) => {
       if (command === process.execPath) {
+        // 真实的新副本会把 --json 的结果打在自己的 stdout 上；替身照做，交接链的输出才是完整 JSON。
+        if (args.includes("--json")) {
+          stdout.push(`${JSON.stringify({ package: PKG, current: installed, latest: args[args.indexOf("--to") + 1], upToDate: true, refreshed: [] })}\n`);
+        }
         return { status: handoffStatus, stdout: `child:${args.join(" ")}`, stderr: "" };
       }
       return { status: 1, stdout: "", stderr: "unhandled" };
@@ -327,6 +332,7 @@ test("upgrade：view 目标 → npm i -g → node <全局包>/<bin> upgrade --to
   assert.deepEqual(handoff.args.slice(1), ["upgrade", "--to", "1.1.0"]);
   assert.equal(handoff.options.env[HANDOFF_ENV], "1", "告诉新副本它已被交接，不要再交接一次");
   assert.equal(handoff.options.stdio, "inherit");
+  assert.equal(handoff.options.timeout, 0, "交接不套默认 5 s：新副本刷新两个 scope 可能更慢");
   assert.equal(h.skillsCalls.length, 0, "旧进程在 npm i -g 之后零刷新");
   assert.equal(readFileSync(h.statePath.global, "utf8"), before, "旧进程零写盘");
 });
@@ -358,6 +364,18 @@ test("upgrade --json：交接时 --json 也带给新副本", async (t) => {
   await h.installer.main(["upgrade", "--json"]);
   const [handoff] = handoffCalls(h.spawnSync);
   assert.deepEqual(handoff.args.slice(1), ["upgrade", "--to", "1.1.0", "--json"]);
+});
+
+test("upgrade --json 真升级：npm i -g 的输出不进 stdout，告警转写到 stderr", async (t) => {
+  const h = harness(t, { globalVersion: "1.0.0", installStderr: "npm WARN deprecated\n" });
+  assert.equal(await h.installer.main(["upgrade", "--to", "1.1.0", "--json"]), 0);
+  const install = npmCalls(h.spawnSync).find((call) => call.args[0] === "install");
+  assert.equal(install.options.stdio, undefined, "--json 下 npm i -g 不继承终端 stdout");
+  const parsed = JSON.parse(h.stdout());
+  assert.equal(parsed.latest, "1.1.0");
+  assert.equal(parsed.current, "1.1.0");
+  assert.equal(handoffCalls(h.spawnSync).length, 1, "npm 输出被捕获后仍要交接给新副本");
+  assert.match(h.stderr(), /npm WARN deprecated/);
 });
 
 test("upgrade：同版本但本进程不是全局副本（npx 缓存里的它）→ 交给全局副本刷新", async (t) => {
