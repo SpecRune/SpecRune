@@ -1,0 +1,29 @@
+{
+  "id": "npx-bootstrap-plugin-selfupdate",
+  "name": "npx-bootstrap-plugin-selfupdate",
+  "title": "npx 引导安装与宿主插件自更新",
+  "description": "让 npx specrune init / npx specrune-\u003chost\u003e install 可用并落为全局安装；各宿主插件安装器提供 upgrade [--check] 自更新，并与 CLI 的 npm 渠道升级联动。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-05",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-05-npx-bootstrap",
+    "12-05-plugin-self-update"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
