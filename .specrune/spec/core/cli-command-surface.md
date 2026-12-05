@@ -187,7 +187,7 @@
 
 | 命令 | 位置 | 位置参数处理 | 帮助 |
 |---|---|---|---|
-| `upgrade` | `core/internal/cli/upgrade.go` | **显式拒绝**：`fs.NArg() > 0` → `usagef`（`:86`） | `parseFlagSet` |
+| `upgrade` | `core/internal/cli/upgrade.go` | **显式拒绝**：`fs.NArg() > 0` → `usagef`（`cmdUpgrade`） | `parseFlagSet` |
 | `platforms` | `core/internal/cli/platforms.go` | **不检查**，位置参数静默忽略 | `parseFlagSet` |
 | `workflow` | `core/internal/cli/workflow.go` | 第一个参数 `sync` 进入 `sync` 子命令；其余位置参数静默忽略 | `parseFlagSet` |
 

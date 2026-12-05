@@ -61,6 +61,8 @@
 - 门禁教训：`cli-command-surface.md` 正文有 24576 B 注入预算，加内容要精简；`TestEnvReadsAreContracted` 禁止测试里 `os.Getenv("PATH")`。
 - `task pr` 全绿（lint 0 issues、Go 全量、npm:test 144、plugins:test 全部 pass、build）。
 
+- 质检第 1 轮（F2/F3/F4）：交接子进程不套 5 s 默认超时（`timeout: 0`，新副本每步自带上限）；`upgrade --json` 下 `npm i -g` 改为捕获、stderr 转写，stdout 保持纯 JSON；CLI 侧 `npm i -g` 改为输出原样落到 `App.Stdout/Stderr`（`runNpmInherit`），与设计「stdio 继承」一致。Go 侧 npm 封装的实际落点是 `npmDeps{viewVersion, globalRoot, installGlobal}`（`core/internal/cli/npm.go`）。
+
 ## 风险文件与回滚点
 
 | 文件 | 风险 | 回滚点 |
