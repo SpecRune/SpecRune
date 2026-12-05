@@ -50,6 +50,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmdirSync,
   statSync,
@@ -342,15 +343,22 @@ function windowsCmdTarget(command, env, platform) {
 
 // spawnCapture 是“只取输出”的 spawn：npm 与 CLI 探测都走它，Windows 上
 // 对 .cmd/.bat 走 cmd /d /s /c（与 runInitCli 同一套参数）。
+// options.stdio === "inherit" 时改成“只等结果”：npm i -g 的进度与权限报错要直接
+// 落到用户的终端上，不捕获。
 function spawnCapture(spawn, command, args, options = {}) {
   const env = options.env || process.env;
   const platform = options.platform || process.platform;
+  const inherit = options.stdio === "inherit";
   const spawnOptions = {
     encoding: "utf8",
     timeout: options.timeout ?? 5000,
     windowsHide: true,
     env,
   };
+  if (inherit) {
+    delete spawnOptions.encoding;
+    spawnOptions.stdio = "inherit";
+  }
   try {
     if (platform === "win32" && isCmdPath(command)) {
       const line = [windowsCmdTarget(command, env, platform), ...args].map(quoteCmdArg).join(" ");
@@ -767,6 +775,94 @@ function bootstrapSelf(adapter, ctx) {
   if (result.message) ctx.stderr.write(`${result.message}\n`);
 }
 
+// upgrade 的交接标记：旧副本重执行全局新副本时注入，新副本看到它就不再交接。
+// 本进程是不是全局副本靠 realpath 比较判断，而 junction（scoop 的 current）、大小写
+// 不同的盘、8.3 短名都可能让比较判错；没有这个标记就会自我重执行到超时。
+export const UPGRADE_HANDOFF_ENV = "SPECRUNE_INSTALLER_UPGRADE_HANDOFF";
+
+function spawnOf(ctx) {
+  return typeof ctx.spawnSync === "function" ? ctx.spawnSync : spawnSync;
+}
+
+function readPackageManifest(dir) {
+  try {
+    const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    return manifest && typeof manifest === "object" ? manifest : null;
+  } catch {
+    return null;
+  }
+}
+
+// 从本文件所在目录向上找 name 对应的 package.json：适配器的 moduleUrl 在
+// <包根>/src/install.mjs，包根就是它的上两级；向上找是为了不写死层级。
+function findOwnPackageRoot(startDir, name) {
+  let dir = startDir;
+  for (;;) {
+    const manifest = readPackageManifest(dir);
+    if (manifest && manifest.name === name) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return "";
+    dir = parent;
+  }
+}
+
+function samePath(left, right, platform) {
+  if (!left || !right) return false;
+  const canon = (path) => {
+    try {
+      const real = realpathSync(path);
+      return platform === "win32" || platform === "darwin" ? real.toLowerCase() : real;
+    } catch {
+      return null;
+    }
+  };
+  const a = canon(left);
+  return a !== null && a === canon(right);
+}
+
+// npm view <pkg>@<spec> version：取最后一行像版本号的 stdout。失败或找不到返回 ""。
+function npmView(pkg, spec, ctx) {
+  const result = spawnCapture(spawnOf(ctx), npmCommand(ctx.platform), ["view", `${pkg}@${spec}`, "version"], {
+    env: ctx.env,
+    platform: ctx.platform,
+    timeout: 15000,
+  });
+  if (!result || result.error || result.status !== 0) return "";
+  const lines = String(result.stdout || "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (NPM_SPEC_VERSION.test(lines[i])) return lines[i];
+  }
+  return "";
+}
+
+function npmBinRelative(manifest, command) {
+  const bin = manifest && manifest.bin;
+  if (typeof bin === "string") return bin;
+  if (bin && typeof bin === "object") {
+    if (typeof bin[command] === "string") return bin[command];
+    const first = Object.values(bin).find((value) => typeof value === "string");
+    if (first) return first;
+  }
+  return "";
+}
+
+function npmFailureHint(stderrText) {
+  return /EACCES|EPERM/.test(String(stderrText || ""))
+    ? "全局 npm 目录不可写，请在权限足够的终端里手动执行该命令后重跑。\n"
+    : "";
+}
+
+function tailLines(text, count = 3) {
+  const lines = String(text || "")
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter(Boolean);
+  return lines.slice(-count).join("\n");
+}
+
 export class UsageError extends Error {}
 
 function failUsage(message) {
@@ -868,6 +964,8 @@ function commandUsage(adapter) {
   ${name} install   [-g | --scope global|project] [--dir <路径>] [--developer <名字>]${extra} [--dry-run] [--force]
   ${name} uninstall [-g | --scope global|project] [--dir <路径>]${extra} [--dry-run] [--force]
   ${name} status    [-g | --scope global|project] [--dir <路径>]${extra} [--json]
+  ${name} upgrade  [--check] [--to <版本>] [--dir <路径>] [--json]
+  ${name} --version
 
 选项:
   -g                      等价 --scope global；不能与 --scope 同时出现
@@ -882,7 +980,9 @@ function commandUsage(adapter) {
   --tracker-base-url <URL> 自托管实例的 API base（缺省按平台）
   --dry-run               只打印计划，不写盘、不改状态文件、不自动 init
   --force                 覆盖已修改的目标文件（覆盖前备份为 .bak），并忽略另一 scope 的安装检测
-  --json                  status 以机器可读 JSON 输出
+  --json                  status 以机器可读 JSON 输出；upgrade 输出 {package,current,latest,upToDate}
+  --check                 upgrade 只查询：已是最新 / 可升级 <当前> -> <目标>
+  --to <版本>             upgrade 升到指定版本（默认 npm 上的 latest）；不降级
   -h, --help              显示本帮助
 
 ${DEFAULT_COMMAND_NOTE}
@@ -891,6 +991,9 @@ ${DEFAULT_COMMAND_NOTE}
 project 安装缺 .specrune/workflow.md 时，安装器先运行 specrune init --dir <项目根>；
 初始化失败则不写宿主文件。不带 scope 时沿用已安装的 project，否则沿用已安装的
 global，两处都没有才按 project 新建。
+
+upgrade 升级的是 npm 全局安装的本包（${name} 不是 npm 全局安装时退出 1，不新装），
+升完后刷新已有的 project / global 安装；只刷新有安装状态的 scope，不带 --force。
 
 退出码: 0 成功，1 运行失败，2 用法错误。
 `;
@@ -918,6 +1021,8 @@ function parseArgs(adapter, argv) {
     dryRun: false,
     force: false,
     json: false,
+    check: false,
+    to: "",
     help: false,
     // defaultCommand 标记「子命令是补出来的 install」。只有它才打印
     // 「按 install 执行」的计划行；显式 install 不打印，避免重复噪音。
@@ -959,7 +1064,7 @@ function parseArgs(adapter, argv) {
     opts.help = true;
     return opts;
   }
-  if (!["install", "uninstall", "status"].includes(command)) {
+  if (!["install", "uninstall", "status", "upgrade"].includes(command)) {
     failUsage(`未知子命令：${command}`);
   }
   opts.command = command;
@@ -974,6 +1079,16 @@ function parseArgs(adapter, argv) {
       opts.force = true;
     } else if (arg === "--json") {
       opts.json = true;
+    } else if (arg === "--check") {
+      opts.check = true;
+    } else if (arg === "--to" || arg.startsWith("--to=")) {
+      const value = arg === "--to" ? rest[i + 1] : arg.slice("--to=".length);
+      if (value === undefined || value === "" || value.startsWith("-")) {
+        failUsage(`${arg === "--to" ? arg : "--to"} 需要一个值`);
+      }
+      if (arg === "--to") i += 1;
+      if (!NPM_SPEC_VERSION.test(value)) failUsage(`--to 版本号形如 x.y.z（收到 ${value}）`);
+      opts.to = value;
     } else if (arg === "-h" || arg === "--help") {
       opts.help = true;
     } else if (arg === "-g") {
@@ -1060,7 +1175,7 @@ function parseArgs(adapter, argv) {
       "追踪旗标只在 project 安装（自动初始化 .specrune/）时生效；global 安装不碰项目核心。先跑项目级 install，或直接运行 specrune init --tracker …",
     );
   }
-  // 只有 install 会初始化项目核心；status / uninstall 带上追踪旗标只能是误用，
+  // 只有 install 会初始化项目核心；status / uninstall / upgrade 带上追踪旗标只能是误用，
   // 静默忽略会让人以为那一步改了配置。
   if (trackerInitArgs(opts).length > 0 && opts.command !== "install") {
     failUsage(`追踪旗标只对 install 生效，${opts.command} 不初始化项目核心`);
@@ -1068,6 +1183,12 @@ function parseArgs(adapter, argv) {
   if (opts.command === "status") {
     if (opts.dryRun) failUsage("status 不支持 --dry-run");
     if (opts.force) failUsage("status 不支持 --force");
+  } else if (opts.command === "upgrade") {
+    // upgrade 没有「只看计划」：npm i -g 要么做要么不做；也不接受 --force——
+    // 刷新只写安装器拥有的文件，用户手改的内容本来就不会被碰。
+    if (opts.dryRun) failUsage("upgrade 不支持 --dry-run（只查询用 --check）");
+    if (opts.force) failUsage("upgrade 不支持 --force");
+    if (sawShortGlobal || sawScopeFlag) failUsage("upgrade 按已有安装刷新，不接受 -g / --scope");
   } else if (opts.json) {
     failUsage(`${opts.command} 不支持 --json`);
   }
@@ -1756,7 +1877,9 @@ function reconcileFiles(adapter, targets, templates, state, opts, legacyHashes =
 }
 
 function makeContext(adapter, overrides, opts) {
-  const stdout = overrides.stdout || process.stdout;
+  // opts.silent：upgrade --json 刷新时内层 install 的人话不能混进 stdout。
+  const stdout =
+    opts && opts.silent ? { write: () => true, isTTY: false } : overrides.stdout || process.stdout;
   const stderr = overrides.stderr || process.stderr;
   const env = overrides.env || process.env;
   const cwd = overrides.cwd || process.cwd();
@@ -2114,7 +2237,9 @@ export function createInstaller(adapter, overrides = {}) {
     const other = (
       typeof adapter.detectOtherScope === "function" ? adapter.detectOtherScope : defaultDetectOtherScope
     )(targets, ctx) || defaultDetectOtherScope(targets);
-    if (other.installed && !opts.force) {
+    // refreshing：upgrade 刷新已装的两处 scope，另一 scope 装着是前提不是冲突；
+    // 它只跳过这道互斥检测，不赋予 --force 的覆盖能力。
+    if (other.installed && !opts.force && !opts.refreshing) {
       const message =
         typeof adapter.otherScopeError === "function"
           ? adapter.otherScopeError(other, opts, ctx)
@@ -2506,8 +2631,183 @@ export function createInstaller(adapter, overrides = {}) {
     return 0;
   }
 
+  // upgrade 的刷新步骤只对「有安装状态」的 scope 跑 install：算出那个 scope 的
+  // 落点（与 status 同一条解析链），调用方再看 statePath 在不在。
+  function targetsForUpgradeScope(opts, scope, ctx) {
+    if (scope === "project" && !scopeSupported(adapter, "project")) return null;
+    const isProject = scope === "project";
+    let o = {
+      ...opts,
+      command: "status",
+      scope,
+      scopeExplicit: true,
+      dir: isProject ? opts.dir : "",
+      dirExplicit: isProject && opts.dirExplicit,
+    };
+    o = applyProjectDir(o, scope, null, ctx);
+    const targets = adapter.resolveTargets(o, ctx);
+    if (!targets || typeof targets !== "object" || !targets.statePath) return null;
+    return { targets, dir: o.dir };
+  }
+
+  // 自更新（req:upgrade-contract#installer-self-update）。
+  //   定位：npm root -g 下的 <packageName> 才是「已安装的包」；不是就退出 1，永不新装。
+  //   目标：--to <版本>（跟随链与 specrune upgrade 钉 CLI 版本）或 npm 上的 latest；不降级。
+  //   升级包：npm view <pkg>@<目标> 必须存在 → npm i -g。本进程内存里是旧代码、原目录
+  //   已被 npm 改名，所以之后不在这里刷新，而是重执行全局包里的新副本并透传退出码。
+  //   刷新：全局副本对有状态的 scope 各跑一次 install（不带 --force）。同版本但本进程
+  //   不是全局副本（npx 缓存或项目 node_modules 里的它）也交给全局副本。
+  function upgrade(opts) {
+    const ctx = makeContext(adapter, overrides, opts);
+    ctx.dryRun = false;
+    const command = commandName(adapter);
+    const pkg = adapter.packageName;
+    if (!pkg) {
+      ctx.stderr.write(`${command}: 适配器没有声明 packageName，无法自更新。\n`);
+      return 1;
+    }
+
+    const npmRoot = npmGlobalRoot({ env: ctx.env, platform: ctx.platform, spawn: spawnOf(ctx) });
+    const globalDir =
+      npmRoot && existsSync(join(npmRoot, pkg, "package.json")) ? join(npmRoot, pkg) : "";
+    const current = globalDir ? readPackageVersion(globalDir) : adapter.version;
+    const target = opts.to || npmView(pkg, "latest", ctx);
+    if (!target) {
+      ctx.stderr.write(
+        `${command}: 查不到 ${pkg} 的最新版本（npm view ${pkg}@latest version）。检查网络或 npm 配置后重试。\n`,
+      );
+      return 1;
+    }
+    const order = compareVersions(target, current);
+    const report = { package: pkg, current, latest: target, upToDate: order <= 0 };
+
+    if (opts.check) {
+      if (opts.json) ctx.stdout.write(`${JSON.stringify(report)}\n`);
+      else ctx.stdout.write(report.upToDate ? `已是最新 ${current}\n` : `可升级 ${current} -> ${target}\n`);
+      return 0;
+    }
+
+    if (!globalDir) {
+      const ownRoot = adapter.moduleUrl
+        ? findOwnPackageRoot(dirname(fileURLToPath(adapter.moduleUrl)), pkg)
+        : "";
+      ctx.stderr.write(
+        `${command}: ${pkg} 不是 npm 全局安装（${ownRoot || "未知目录"}）：upgrade 只升级已安装的包。` +
+          `要安装：npm i -g ${pkg}@${target}\n`,
+      );
+      return 1;
+    }
+
+    // 交接给全局副本：新副本带着 UPGRADE_HANDOFF_ENV 就地刷新，不再交接。
+    const handoff = () => {
+      const binRel = npmBinRelative(readPackageManifest(globalDir), command);
+      if (!binRel) {
+        ctx.stderr.write(`${command}: ${join(globalDir, "package.json")} 没有可执行的 bin 入口，无法继续。\n`);
+        return 1;
+      }
+      const args = [join(globalDir, binRel), "upgrade", "--to", target];
+      if (opts.dirExplicit && opts.dir) args.push("--dir", opts.dir);
+      if (opts.json) args.push("--json");
+      const result = spawnCapture(spawnOf(ctx), process.execPath, args, {
+        env: { ...ctx.env, [UPGRADE_HANDOFF_ENV]: "1" },
+        platform: ctx.platform,
+        stdio: "inherit",
+      });
+      if (!result || result.error) {
+        ctx.stderr.write(`${command}: 无法启动全局副本 ${args[0]}：${result && result.error ? result.error.message : result}\n`);
+        return 1;
+      }
+      return result.status === 0 ? 0 : result.status ?? 1;
+    };
+
+    if (order > 0) {
+      if (npmView(pkg, target, ctx) !== target) {
+        ctx.stderr.write(`${command}: npm 上没有 ${pkg}@${target}。\n`);
+        return 1;
+      }
+      if (!opts.json) {
+        ctx.stdout.write(`${command}: 升级 ${pkg} ${current} -> ${target}（npm i -g ${pkg}@${target}）…\n`);
+      }
+      const spec = `${pkg}@${target}`;
+      const installed = spawnCapture(spawnOf(ctx), npmCommand(ctx.platform), ["install", "-g", spec], {
+        env: ctx.env,
+        platform: ctx.platform,
+        timeout: 300000,
+        stdio: "inherit",
+      });
+      if (!installed || installed.error || installed.status !== 0) {
+        const detail = tailLines(installed && installed.stderr);
+        ctx.stderr.write(
+          `${command}: npm install -g ${spec} 失败。${detail ? `\n${detail}\n` : ""}${npmFailureHint(installed && installed.stderr)}`,
+        );
+        return 1;
+      }
+      const after = readPackageVersion(globalDir);
+      if (after !== target) {
+        ctx.stderr.write(
+          `${command}: 已执行 npm i -g ${spec}，但全局包仍是 ${after || "找不到"}；请确认 npm 全局目录（${npmRoot}）没有被权限或镜像问题拦住。\n`,
+        );
+        return 1;
+      }
+      return handoff();
+    }
+
+    if (!opts.json) {
+      ctx.stdout.write(
+        order < 0
+          ? `${command}: ${pkg} 已是 ${current}（不降级，目标 ${target}）。\n`
+          : `${command}: ${pkg} 已是 ${current}。\n`,
+      );
+    }
+    const ownRoot = adapter.moduleUrl
+      ? findOwnPackageRoot(dirname(fileURLToPath(adapter.moduleUrl)), pkg)
+      : "";
+    const handedOff = String(ctx.env[UPGRADE_HANDOFF_ENV] || "") === "1";
+    if (!handedOff && !samePath(ownRoot, globalDir, ctx.platform)) return handoff();
+
+    const refreshed = [];
+    let worst = 0;
+    for (const scope of ["global", "project"]) {
+      const found = targetsForUpgradeScope(opts, scope, ctx);
+      if (!found || !existsSync(found.targets.statePath)) continue;
+      const code = install({
+        ...opts,
+        command: "install",
+        scope,
+        scopeExplicit: true,
+        dir: scope === "project" ? found.dir : "",
+        dirExplicit: scope === "project",
+        dryRun: false,
+        force: false,
+        json: false,
+        check: false,
+        to: "",
+        silent: Boolean(opts.json),
+        refreshing: true,
+        defaultCommand: false,
+      });
+      refreshed.push({ scope, exitCode: code });
+      worst = Math.max(worst, code);
+    }
+    if (opts.json) {
+      ctx.stdout.write(`${JSON.stringify({ ...report, refreshed })}\n`);
+    } else if (refreshed.length === 0) {
+      ctx.stdout.write(
+        `${command}: 没有需要刷新的安装（global 与 ${opts.dirExplicit ? opts.dir : "当前目录"} 下都没有 ${adapter.name} 的安装状态）。\n`,
+      );
+    } else {
+      ctx.stdout.write(`${command}: 已刷新 ${refreshed.map((item) => item.scope).join("、")}。\n`);
+    }
+    return worst;
+  }
+
   async function main(argv = process.argv.slice(2)) {
     const ctx = makeContext(adapter, overrides, null);
+    // --version 在 parseArgs 之前：它不是子命令也不是 install 的选项。
+    if (argv.length > 0 && (argv[0] === "--version" || argv[0] === "-v")) {
+      ctx.stdout.write(`${adapter.version}\n`);
+      return 0;
+    }
     let opts;
     try {
       opts = parseArgs(adapter, argv);
@@ -2533,6 +2833,8 @@ export function createInstaller(adapter, overrides = {}) {
           return uninstall(opts);
         case "status":
           return status(opts);
+        case "upgrade":
+          return upgrade(opts);
         default:
           // parse 已经挡掉未知子命令；这里留一道结构性兜底。
           ctx.stderr.write(`${commandName(adapter)}: 内部错误：未知子命令 ${opts.command}\n`);
@@ -2544,5 +2846,5 @@ export function createInstaller(adapter, overrides = {}) {
     }
   }
 
-  return { install, uninstall, status, parse: (argv) => parseArgs(adapter, argv), main, adapter };
+  return { install, uninstall, status, upgrade, parse: (argv) => parseArgs(adapter, argv), main, adapter };
 }
