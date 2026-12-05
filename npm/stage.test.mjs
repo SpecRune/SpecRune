@@ -476,6 +476,10 @@ function makeLauncherTree(t, { withPlatform = true, platformVersion = LAUNCHER_V
   fs.mkdirSync(path.join(parentDir, "lib"), { recursive: true });
   fs.copyFileSync(path.join(templateDir, "bin", "specrune.js"), path.join(parentDir, "bin", "specrune.js"));
   fs.copyFileSync(path.join(templateDir, "lib", "launcher.js"), path.join(parentDir, "lib", "launcher.js"));
+  // 启动器每次运行都 import 安装核心做 npx 判定；发布包按 files 白名单带整个 lib/，夹具同样整目录复制。
+  for (const name of fs.readdirSync(path.join(templateDir, "lib"))) {
+    fs.copyFileSync(path.join(templateDir, "lib", name), path.join(parentDir, "lib", name));
+  }
   writeJson(path.join(parentDir, "package.json"), {
     name: "specrune",
     version: LAUNCHER_VERSION,
