@@ -79,6 +79,7 @@ function harness(t, options = {}) {
     handoffEnv = false,
     skills,
     allowDir,
+    optionDefs,
     extraEnv,
   } = options;
 
@@ -137,6 +138,7 @@ function harness(t, options = {}) {
     moduleUrl: pathToFileURL(join(ownRoot, "src", "install.mjs")).href,
     globalHome,
     allowDir,
+    options: optionDefs,
     resolveTargets(opts) {
       if (opts.scope === "project") {
         const projectRoot = opts.dir;
@@ -329,6 +331,20 @@ test("upgrade --dir：--dir 原样传给新副本", async (t) => {
   assert.equal(code, 0);
   const [handoff] = handoffCalls(h.spawnSync);
   assert.deepEqual(handoff.args.slice(1), ["upgrade", "--to", "1.1.0", "--dir", h.cwd]);
+});
+
+test("upgrade --home：宿主私有旗标原样传给新副本（DSH 这类 --home/--profile 适配器）", async (t) => {
+  const h = harness(t, {
+    globalVersion: "1.0.0",
+    globalState: true,
+    optionDefs: [
+      { name: "--home", key: "home", takesValue: true, default: "" },
+      { name: "--profile", key: "profile", takesValue: true, default: "desktop" },
+    ],
+  });
+  assert.equal(await h.installer.main(["upgrade", "--home", "D:/dsh", "--profile=work"]), 0);
+  const [handoff] = handoffCalls(h.spawnSync);
+  assert.deepEqual(handoff.args.slice(1), ["upgrade", "--to", "1.1.0", "--home", "D:/dsh", "--profile", "work"]);
 });
 
 test("upgrade --json：交接时 --json 也带给新副本", async (t) => {

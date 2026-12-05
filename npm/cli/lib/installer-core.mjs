@@ -1027,6 +1027,9 @@ function parseArgs(adapter, argv) {
     // defaultCommand 标记「子命令是补出来的 install」。只有它才打印
     // 「按 install 执行」的计划行；显式 install 不打印，避免重复噪音。
     defaultCommand: false,
+    // extraArgs：宿主私有旗标（--home、--profile …）的规范化形式，upgrade 交接给
+    // 全局新副本时原样带上，新副本才刷同一处安装。
+    extraArgs: [],
   };
   const extraByName = new Map(TRACKER_FLAGS.map((def) => [def.name, def]));
   const extras = new Map();
@@ -1140,6 +1143,7 @@ function parseArgs(adapter, argv) {
       const def = extras.get(arg);
       if (def.takesValue === false) {
         opts[def.key] = true;
+        opts.extraArgs.push(arg);
       } else {
         const value = rest[i + 1];
         if (value === undefined || value === "" || value.startsWith("-")) {
@@ -1147,12 +1151,14 @@ function parseArgs(adapter, argv) {
         }
         i += 1;
         opts[def.key] = value;
+        opts.extraArgs.push(arg, value);
       }
     } else if (arg.startsWith("--") && extras.has(arg.split("=")[0])) {
       const def = extras.get(arg.split("=")[0]);
       const value = arg.slice(def.name.length + 1);
       if (value === "") failUsage(`${def.name} 需要一个值`);
       opts[def.key] = value;
+      opts.extraArgs.push(def.name, value);
     } else {
       failUsage(`未知参数：${arg}`);
     }
@@ -2705,7 +2711,7 @@ export function createInstaller(adapter, overrides = {}) {
         ctx.stderr.write(`${command}: ${join(globalDir, "package.json")} 没有可执行的 bin 入口，无法继续。\n`);
         return 1;
       }
-      const args = [join(globalDir, binRel), "upgrade", "--to", target];
+      const args = [join(globalDir, binRel), "upgrade", "--to", target, ...(opts.extraArgs || [])];
       if (opts.dirExplicit && opts.dir) args.push("--dir", opts.dir);
       if (opts.json) args.push("--json");
       const result = spawnCapture(spawnOf(ctx), process.execPath, args, {
