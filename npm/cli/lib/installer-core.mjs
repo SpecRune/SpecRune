@@ -697,10 +697,10 @@ export function ensureGlobalPackage({ name, version, bin, probeVersion = false }
   if (found && upToDate(found)) return { status: "present", path: found.path, message: "" };
   const interactive = Boolean(ctx.stdout && ctx.stdout.isTTY) && !env.CI;
   if (ctx.dryRun || !interactive) {
-    return {
-      status: "hinted",
-      message: `本次经 npx 运行，${command} 未进 PATH；要长期使用请执行：${manual}`,
-    };
+    const where = found
+      ? `机器上的 ${command} 是 ${found.version || "未知版本"}（${found.source === "npm-root" ? "npm 全局目录" : "PATH"}），旧于本次运行的 ${want}`
+      : `${command} 未进 PATH`;
+    return { status: "hinted", message: `本次经 npx 运行，${where}；要长期使用请执行：${manual}` };
   }
 
   if (typeof ctx.stdout.write === "function") {

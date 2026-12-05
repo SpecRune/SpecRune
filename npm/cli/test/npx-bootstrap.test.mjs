@@ -238,6 +238,22 @@ test("ensureGlobalPackage：无 TTY / CI=1 / --dry-run 三种非交互都只提�
   assert.equal(installCalls(spawnSync).length, 0);
 });
 
+test("ensureGlobalPackage：PATH 上版本更旧 + 非 TTY → 提示里点出旧版本，不装", (t) => {
+  const dir = tempDir(t);
+  writeBin(t, dir, "specrune");
+  const spawnSync = fakeSpawn({ "--version": () => ({ status: 0, stdout: "1.2.2\n", stderr: "" }) });
+  const h = makeCtx({ env: { PATH: dir }, spawnSync, tty: false });
+
+  const result = ensureGlobalPackage(
+    { name: "specrune", version: "1.2.3", bin: "specrune", probeVersion: true },
+    h.ctx,
+  );
+  assert.equal(result.status, "hinted");
+  assert.match(result.message, /机器上的 specrune 是 1\.2\.2（PATH），旧于本次运行的 1\.2\.3/);
+  assert.match(result.message, /npm i -g specrune@1\.2\.3/);
+  assert.equal(installCalls(spawnSync).length, 0);
+});
+
 test("ensureGlobalPackage：npm 非零退出 → failed，带权限提示，不抛", (t) => {
   const root = tempDir(t);
   const spawnSync = fakeSpawn({
