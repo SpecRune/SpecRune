@@ -10,11 +10,16 @@ import (
 //
 // npm 启动器注入 SPECRUNE_LAUNCHER=npm（npm/cli/lib/launcher.js），这是显式信号；
 // 路径（node_modules）是兜底——用户绕过启动器直接执行平台包里的二进制时没有 env，
-// 但那棵树同样归 npm 所有。判定结果供 upgrade 拒绝自更新、init 拒绝 npx
-// 临时目录、doctor 报告安装渠道。
+// 但那棵树同样归 npm 所有。判定结果供 upgrade 拒绝自更新、init 识别 npx
+// 缓存目录、doctor 报告安装渠道。
 
 // LauncherEnv 是 npm 启动器注入的安装渠道信号名。
 const LauncherEnv = "SPECRUNE_LAUNCHER"
+
+// NpxBootstrapEnv 是 npm 启动器注入的 npx 引导结果（present / installed / hinted /
+// failed / skipped）。经 npx 运行时启动器先把自己落成 npm 全局安装，init 据此
+// 决定是否还要再提示一次。
+const NpxBootstrapEnv = "SPECRUNE_NPX_BOOTSTRAP"
 
 const (
 	// InstallChannelNPM 表示二进制由 npm 包（node_modules）提供。
@@ -44,8 +49,8 @@ func InstallChannelFor(exePath string) string {
 
 // IsNpxTempPath 判断路径是否位于 npm 的 _npx 临时目录。
 //
-// npx 把包装进 `<_npx>/<hash>/node_modules/...`，退出即清掉；在该目录下 init
-// 生成的宿主钩子会指向一个很快消失的路径。
+// npx 把包装进 `<_npx>/<hash>/node_modules/...`；那份副本只是缓存，随时会被清，
+// 宿主钩子与安装器都不能依赖它。
 func IsNpxTempPath(exePath string) bool {
 	return hasPathSegment(exePath, "_npx")
 }

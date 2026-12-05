@@ -12,6 +12,13 @@ import (
 	"specrune/internal/ui"
 )
 
+// runningFromNpxCache 判定本进程是否从 npx 的缓存目录运行。包级变量是测试接缝：
+// 测试没法让 os.Executable 落进 _npx 目录。
+var runningFromNpxCache = func() bool {
+	return specrune.InstallChannel() == specrune.InstallChannelNPM &&
+		specrune.IsNpxTempPath(specrune.ExecutablePath())
+}
+
 // statPath 返回路径是否存在且是目录。
 func statPath(path string) (bool, error) {
 	info, err := os.Stat(path)
@@ -44,11 +51,12 @@ func (a *App) cmdInit(args []string) error {
 			"opencode / pi / dsh / claude / codex）。", strings.Join(removed, " "))
 	}
 
-	// npx 把包解到临时的 _npx 目录，退出即清。此时 init 写下的宿主钩子会指向
-	// 一个很快消失的 specrune；全局安装是唯一能让钩子长期可用的形态
-	// （req:npm/npm-distribution#launcher-contract）。
-	if specrune.InstallChannel() == specrune.InstallChannelNPM && specrune.IsNpxTempPath(specrune.ExecutablePath()) {
-		return fmt.Errorf("npx 安装是临时的：退出后宿主钩子找不到 specrune。请先 npm i -g specrune，再重跑 init。")
+	// 经 npx 运行时启动器已在命令之前把这份副本落成 npm 全局安装，结果记在
+	// SPECRUNE_NPX_BOOTSTRAP，这里不再重复提示。绕过启动器直接执行 _npx 缓存里的
+	// 二进制时没人引导：补一行提示但不拒绝——宿主钩子与安装器各自解析稳定副本，
+	// 不依赖当前进程的位置（req:npm/npm-distribution#launcher-contract）。
+	if runningFromNpxCache() && os.Getenv(specrune.NpxBootstrapEnv) == "" {
+		fmt.Fprintln(a.Stderr, "提示：正在从 npx 临时目录运行 specrune；宿主钩子需要一份稳定的 specrune：npm i -g specrune。")
 	}
 
 	// init 的目标目录是**当前目录**，不做向上查找。
@@ -292,7 +300,7 @@ init 只建平台无关的核心，不再识别平台旗标。需要宿主集成
   npm i -g specrune-claude && specrune-claude install
   npm i -g specrune-codex && specrune-codex install
   npm i -g specrune-dsh-host && specrune-dsh install
-    （插件自带 CLI；npx 的临时目录会被清理，别用 npx 常驻）
+    （也可以经 npx 运行安装器：交互终端里它会在装完后把自己落成 npm 全局安装）
 
 宿主安装器默认按 project 安装（dsh 仍 global），缺 .specrune/ 时会自动调用本命令，
 因此通常不需要先手动 init；单独运行 init 用于 core-only 项目、CI 或其它不经安装器
