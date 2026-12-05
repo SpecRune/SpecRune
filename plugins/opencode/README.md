@@ -34,7 +34,9 @@ global 模式用 `-g`，装一次所有项目共用（技能在 `~/.agents/skill
 npm i -g specrune-opencode && specrune-opencode -g
 ```
 
-`npx specrune-opencode install` 只适合临时试装：npx 的临时目录会被清理。
+`npx specrune-opencode install` 也可以：装完后安装器会在交互终端里把自己落成 npm 全局
+（`npm i -g specrune-opencode@<本包版本>`），之后 `status`、卸载、升级直接用 `specrune-opencode`；
+非交互环境（CI、`--dry-run`、没有终端）只打印这条命令。
 插件本身不带 CLI——整机共用一份全局 `specrune`，安装器把它的绝对路径注入到生成的
 插件里；机器上没有时安装器当场 `npm i -g specrune@<本包版本>` 补上（非交互
 环境不装，打印安装命令并非 0 退出）。所以上面这条全局安装同时解决了 CLI 与插件。

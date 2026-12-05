@@ -26,9 +26,9 @@ global 模式用 `-g`，装一次所有项目共用：
 npm i -g specrune-claude && specrune-claude -g
 ```
 
-`npx specrune-claude install` 只适合一次性试装：包本身住在 npx 的临时缓存里，
-缓存随时会被清理，后续 `status` / 升级都得重新下载。常驻安装请用
-`npm i -g specrune-claude`。
+`npx specrune-claude install` 也可以：装完后安装器会在交互终端里把自己落成 npm 全局
+（`npm i -g specrune-claude@<本包版本>`），之后 `status`、卸载、升级直接用
+`specrune-claude`；非交互环境（CI、`--dry-run`、没有终端）只打印这条命令。
 
 `--dir` 可显式指定项目根；不传时按最近的 `.specrune/` 祖先 → git worktree 根 →
 当前目录识别。

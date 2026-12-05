@@ -20,7 +20,7 @@ npm i -g specrune-dsh-host && specrune-dsh
 
 不带子命令等价 `specrune-dsh install`，安装前会打印本次 scope 与目标目录。
 
-`npx specrune-dsh-host install` 只适合一次性试装：npx 的临时目录会被清理。
+`npx specrune-dsh-host install` 也可以：装完后安装器会在交互终端里把自己落成 npm 全局（`npm i -g specrune-dsh-host@<本包版本>`），之后 `status` / 卸载 / 升级直接用 `specrune-dsh`；非交互环境只打印这条命令。
 机器上没有全局 `specrune` 时安装器会当场 `npm i -g specrune@<本包版本>`
 补上；非交互环境（CI、`--dry-run`、没有 TTY）不装，直接打印安装命令并非 0 退出。
 

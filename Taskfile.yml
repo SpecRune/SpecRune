@@ -56,9 +56,9 @@ tasks:
       - node npm/stage.mjs --tag {{.VERSION}}
 
   npm:test:
-    desc: npm 打包、发布脚本、迁移冒烟与安装器核心 / 共享 CLI 定位测试（node --test）
+    desc: npm 打包、发布脚本、迁移冒烟、安装器核心 / 共享 CLI 定位与启动器 npx 引导测试（node --test）
     cmds:
-      - node --test npm/stage.test.mjs npm/publish.test.mjs npm/migration.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs
+      - node --test npm/stage.test.mjs npm/publish.test.mjs npm/migration.test.mjs npm/cli/test/installer-core.test.mjs npm/cli/test/global-cli.test.mjs npm/cli/test/launcher.test.mjs npm/cli/test/npx-bootstrap.test.mjs
 
   plugins:test:
     desc: 插件包测试（OpenCode / Pi / DSH / Claude / Codex 安装器 e2e 与状态文件）

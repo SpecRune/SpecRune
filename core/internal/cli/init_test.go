@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,6 +109,54 @@ func TestInitWarnsWhenProjectDisabledMarkerExists(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatal("init 不得擅自删除禁用标记")
+	}
+}
+
+// TestInitFromNpxCacheOnlyHints：从 npx 临时目录运行 init 不再被拒绝。启动器
+// 已在命令之前把副本落成全局安装（SPECRUNE_NPX_BOOTSTRAP 记录结果）；绕过启动器
+// 直接执行临时目录里的二进制时，init 照常建核心，只在 stderr 留一行提示。
+func TestInitFromNpxCacheOnlyHints(t *testing.T) {
+	old := runningFromNpxCache
+	runningFromNpxCache = func() bool { return true }
+	t.Cleanup(func() { runningFromNpxCache = old })
+
+	app, root := newInitApp(t)
+	if code := app.Run([]string{"init"}); code != 0 {
+		t.Fatalf("退出码 = %d：\nstdout=%s\nstderr=%s", code,
+			app.Stdout.(*strings.Builder).String(), app.Stderr.(*strings.Builder).String())
+	}
+	if _, err := os.Stat(filepath.Join(root, ".specrune", "workflow.md")); err != nil {
+		t.Fatalf("npx 运行的 init 应照常建立核心: %v", err)
+	}
+	errOut := app.Stderr.(*strings.Builder).String()
+	if !strings.Contains(errOut, "npx") || !strings.Contains(errOut, "npm i -g specrune") {
+		t.Fatalf("绕过启动器时应提示先全局安装，stderr:\n%s", errOut)
+	}
+
+	// 启动器已经说过：不重复提示。
+	t.Setenv(specrune.NpxBootstrapEnv, "installed")
+	app, _ = newInitApp(t)
+	if code := app.Run([]string{"init"}); code != 0 {
+		t.Fatalf("退出码 = %d：\nstdout=%s\nstderr=%s", code,
+			app.Stdout.(*strings.Builder).String(), app.Stderr.(*strings.Builder).String())
+	}
+	if out := app.Stderr.(*strings.Builder).String(); strings.Contains(out, "npx") {
+		t.Fatalf("启动器已提示过时 init 不应重复，stderr:\n%s", out)
+	}
+
+	// --json：stdout 仍是单个 JSON 文档，提示只在 stderr。
+	t.Setenv(specrune.NpxBootstrapEnv, "")
+	app, _ = newInitApp(t)
+	if code := app.Run([]string{"init", "--json"}); code != 0 {
+		t.Fatalf("退出码 = %d：\nstdout=%s\nstderr=%s", code,
+			app.Stdout.(*strings.Builder).String(), app.Stderr.(*strings.Builder).String())
+	}
+	out := app.Stdout.(*strings.Builder).String()
+	if !json.Valid([]byte(out)) || strings.Contains(out, "npx") {
+		t.Fatalf("--json 的 stdout 应是单个 JSON 文档且不含提示：\n%s", out)
+	}
+	if out := app.Stderr.(*strings.Builder).String(); !strings.Contains(out, "npx") {
+		t.Fatalf("--json 下提示仍应进 stderr，stderr:\n%s", out)
 	}
 }
 

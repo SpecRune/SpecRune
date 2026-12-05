@@ -35,6 +35,7 @@
 //   loadState(path)                     覆盖状态文件解析（如 DSH 的条目形状校验）
 //   missingBinaryWarning/forceWarning/otherScopeError/scopeCorrectionWarning  覆盖默认告警
 //   moduleUrl                           适配器模块 URL，locateBundledBinary 的查找起点
+//   packageName                        安装器自身的 npm 包名；经 npx 运行后落成全局安装时拼 npm spec
 //   options                            额外 CLI 选项定义，如 [{ name: "--home", key: "home" }]
 //
 // 编排顺序：落盘文件 → 合并混合配置 → skills（install 失败退非 0；uninstall 仅告警）→
@@ -601,6 +602,171 @@ export function ensureGlobalCli(requiredVersion, ctx) {
   return installAndReprobe(required, options, ctx);
 }
 
+// npx 运行识别 ----------------------------------------------------------------
+//
+// npx 把包装进 <npm cache>/_npx/<hash>/node_modules，并把那份 node_modules/.bin
+// 前置进 PATH；命令结束后那份副本只是缓存，随时会被清。钩子、status / uninstall、
+// 自动跟随链都按 PATH → npm root -g 找稳定副本，一份只存在于 _npx 缓存里的
+// specrune / specrune-<host> 对它们等于不存在——所以 npx 只当安装入口，运行时
+// 由 ensureGlobalPackage 落成全局安装。
+//
+// 三个信号任一命中即 npx 运行：两个 env 的名字随 npm 大版本变过，路径段跨版本
+// 稳定——与 Go 侧 IsNpxTempPath 同一判据（core/internal/specrune/installchannel.go）。
+export function isNpxRun({ env, moduleUrl } = {}) {
+  const source = env || process.env;
+  if (String(source.npm_lifecycle_event || "").trim() === "npx") return true;
+  if (String(source.npm_command || "").trim() === "exec") return true;
+  if (!moduleUrl) return false;
+  let file = String(moduleUrl);
+  if (/^file:/i.test(file)) {
+    try {
+      file = fileURLToPath(file);
+    } catch {
+      return false;
+    }
+  }
+  return hasPathSegment(file, "_npx");
+}
+
+function hasPathSegment(file, segment) {
+  return String(file || "")
+    .split(/[\\/]+/)
+    .some((part) => part.toLowerCase() === segment);
+}
+
+function readPackageVersion(dir) {
+  try {
+    const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    return String((manifest && manifest.version) || "");
+  } catch {
+    return "";
+  }
+}
+
+// ensureGlobalPackage 是 npx 运行的收尾：把本次用的包落成稳定的 npm 全局安装。
+//   present    机器上已有不旧于本次版本的副本（版本读不出按已存在：宁可不升，不重复装）
+//   installed  交互终端里当场 npm i -g <name>@<version>，装完复探到
+//   hinted     非交互 / CI / dry-run：只给手打命令（req:npm/npm-distribution#anti-patterns）
+//   failed     npm 非零退出，或装完仍找不到
+//   skipped    版本是占位符或拼不成 npm spec：npm 上不存在那个版本
+// 只写 ctx.stderr 的进度行、返回提示文案；不抛错、不改调用方退出码——这是主命令
+// 之外的附加动作，不能把已完成的安装拖成失败，也不能污染 `--json` 的 stdout。
+// probeVersion：PATH 上那份的 --version 可读时才传（CLI）；宿主安装器的 shim 在
+// 支持 --version 之前不能拿它探测——未知旗标会被当成 install 执行。
+// binEnv：环境变量名（启动器传 "SPECRUNE_BIN"）：它指向的那份就是「就要这一份」，
+// 存在即认（不比版本、不探测、不装），排在 PATH 之前；不存在则照常往下找
+// （安装器自己的 ensureSharedCli 会告警）。
+export function ensureGlobalPackage({ name, version, bin, probeVersion = false, binEnv }, ctx = {}) {
+  const want = String(version || "").trim();
+  const command = bin || name;
+  const manual = `npm i -g ${name}@${want}`;
+  // 0.0.0 系是仓库模板与 Taskfile 本地试打包（`--tag v0.0.0-test`）的版本，npm 上没有它。
+  if (/^0\.0\.0(?:-|$)/.test(want) || isPlaceholderVersion(want) || !NPM_SPEC_VERSION.test(want)) {
+    return {
+      status: "skipped",
+      message:
+        `本次运行的 ${name} 是开发版本（${want || "空"}），npm 上没有它，不自动落全局；` +
+        `要长期使用请手动 npm i -g ${name}。`,
+    };
+  }
+  const env = ctx.env || process.env;
+  const platform = ctx.platform || process.platform;
+  const spawn = typeof ctx.spawnSync === "function" ? ctx.spawnSync : spawnSync;
+  const exists = typeof ctx.exists === "function" ? ctx.exists : existsSync;
+  const skipNpx = (dir) => hasPathSegment(dir, "_npx");
+  const fromEnv = binEnv ? String(env[binEnv] || "").trim() : "";
+
+  // 稳定副本只认三处：SPECRUNE_BIN 指的那份、PATH 上不在 _npx 里的条目、npm 全局目录下的同名包。
+  const find = () => {
+    if (fromEnv && exists(fromEnv)) {
+      return { path: fromEnv, source: "env", version: "" };
+    }
+    const onPath = findCommandOnPath(command, { env, platform, exists, skipDir: skipNpx });
+    if (onPath) {
+      return {
+        path: onPath,
+        source: "path",
+        version: probeVersion ? readCliVersion({ path: onPath }, ctx) : "",
+      };
+    }
+    const root = npmGlobalRoot({ env, platform, spawn });
+    const dir = root ? join(root, name) : "";
+    if (dir && exists(join(dir, "package.json"))) {
+      return { path: dir, source: "npm-root", version: readPackageVersion(dir) };
+    }
+    return null;
+  };
+  const upToDate = (found) =>
+    !found.version ||
+    isPlaceholderVersion(found.version) ||
+    compareVersions(found.version, want) >= 0;
+
+  const found = find();
+  if (found && upToDate(found)) return { status: "present", path: found.path, message: "" };
+  const interactive = Boolean(ctx.stdout && ctx.stdout.isTTY) && !env.CI;
+  if (ctx.dryRun || !interactive) {
+    const where = found
+      ? `机器上的 ${command} 是 ${found.version || "未知版本"}（${found.source === "npm-root" ? "npm 全局目录" : "PATH"}），旧于本次运行的 ${want}`
+      : `${command} 未进 PATH`;
+    return { status: "hinted", message: `本次经 npx 运行，${where}；要长期使用请执行：${manual}` };
+  }
+
+  if (ctx.stderr && typeof ctx.stderr.write === "function") {
+    ctx.stderr.write(`正在安装 ${name}@${want} 到 npm 全局（${manual}）…\n`);
+  }
+  const result = spawnCapture(spawn, npmCommand(platform), ["install", "-g", `${name}@${want}`], {
+    env,
+    platform,
+    timeout: 300000,
+  });
+  if (!result || result.error || result.status !== 0) {
+    const stderr = String((result && result.stderr) || "").trim();
+    const detail = stderr.split("\n").filter(Boolean).slice(-3).join("\n");
+    const permission = /EACCES|EPERM/i.test(stderr);
+    return {
+      status: "failed",
+      message:
+        `${manual} 失败。\n` +
+        (detail ? `${detail}\n` : "") +
+        (permission
+          ? "全局 npm 目录不可写，请在权限足够的终端里手动执行该命令。"
+          : "请手动执行该命令。"),
+    };
+  }
+  const after = find();
+  if (!after) {
+    return {
+      status: "failed",
+      message: `已执行 ${manual}，但仍找不到 ${command}；请确认 npm 全局 bin 目录在 PATH 里。`,
+    };
+  }
+  if (!upToDate(after)) {
+    return {
+      status: "installed",
+      path: after.path,
+      message: `已执行 ${manual}，但 PATH 上的 ${command} 仍是 ${after.version}；请调整 PATH 顺序。`,
+    };
+  }
+  const message =
+    after.source === "npm-root"
+      ? `已全局安装 ${name}@${want} 到 ${after.path}；npm 全局 bin 目录不在 PATH 里，加进 PATH 后运行 ${command}。`
+      : `已全局安装 ${name}@${want}，之后可直接运行 ${command}。`;
+  return { status: "installed", path: after.path, message };
+}
+
+// 经 npx 运行的安装器在成功落盘后把自己落成全局安装。失败或非 npx 运行都不做：
+// npx 那份已经把活干完，缺的只是 status / uninstall / 自动跟随链能找到一份稳定的
+// 安装器。dry-run 也走这里：ensureGlobalPackage 在 dry-run 下只提示不装。
+function bootstrapSelf(adapter, ctx) {
+  const packageName = adapter.packageName;
+  if (!packageName || !isNpxRun({ env: ctx.env, moduleUrl: adapter.moduleUrl })) return;
+  const result = ensureGlobalPackage(
+    { name: packageName, version: adapter.version, bin: commandName(adapter) },
+    ctx,
+  );
+  if (result.message) ctx.stderr.write(`${result.message}\n`);
+}
+
 export class UsageError extends Error {}
 
 function failUsage(message) {
@@ -1112,7 +1278,8 @@ function findCommandOnPath(name, ctx) {
       ? (env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
       : [""];
   for (const dir of pathEnv.split(delimiter)) {
-    if (!dir) continue;
+    // skipDir：npx 运行时 node_modules/.bin 的缓存副本被前置进 PATH，找稳定副本时要跳过。
+    if (!dir || (typeof ctx.skipDir === "function" && ctx.skipDir(dir))) continue;
     for (const ext of exts) {
       const candidate = join(dir, name + ext);
       if (!existsFn(candidate)) continue;
@@ -2117,6 +2284,7 @@ export function createInstaller(adapter, overrides = {}) {
       );
       if (exitCode === 0) exitCode = 1;
     }
+    if (exitCode === 0) bootstrapSelf(adapter, ctx);
     return exitCode;
   }
 

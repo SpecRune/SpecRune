@@ -3,6 +3,7 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const { spawn } = require("node:child_process");
 
 // 唯一平台映射表：npm 打包（stage.mjs）与启动器共用，避免两处各自维护而漂移。
@@ -65,8 +66,33 @@ const TARGETS = {
 // 父进程转发是为了覆盖「信号只发给启动器」的场景（例如 CI 只 kill 最外层 PID）。
 const FORWARDED_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
 
-function fail(message) {
-  process.stderr.write(`specrune: ${message}\n`);
+// 只读入口与无参数（打印帮助）不做 npx 引导：看一眼版本不该顺手装全局包。
+const INFO_ONLY_ARGS = new Set(["version", "-v", "--version", "help", "--help", "-h"]);
+
+// 稳定副本先认 SPECRUNE_BIN 指的那份（与规范 §launcher-contract、resolveGlobalCli 同序）。
+const BIN_ENV = "SPECRUNE_BIN";
+
+// 启动器把 npx 引导的结果传给二进制：init 据此决定要不要再提示一次先全局安装。
+const NPX_BOOTSTRAP_ENV = "SPECRUNE_NPX_BOOTSTRAP";
+
+// boolFlag 的真值写法表，与 Go 端 parseArgs 同一语法：`--` 之后不再是旗标；
+// `--dry-run` / `-dry-run` 是真；`--dry-run=<值>` 只在值是 true / yes / 1 / on 时是真。
+// 只认整串 `--dry-run` 会漏掉 `task archive --dry-run=true`——用户说了只看计划，
+// 启动器却顺手写了全局。
+const FLAG_TRUTHY = new Set(["true", "yes", "1", "on"]);
+
+function wantsDryRun(argv) {
+  for (const arg of argv) {
+    if (arg === "--") return false;
+    if (arg === "--dry-run" || arg === "-dry-run") return true;
+    const match = /^--?dry-run=(.*)$/.exec(arg);
+    if (match && FLAG_TRUTHY.has(match[1].toLowerCase())) return true;
+  }
+  return false;
+}
+
+function fail(message, stderr = process.stderr) {
+  stderr.write(`specrune: ${message}\n`);
   process.exitCode = 1;
 }
 
@@ -132,10 +158,10 @@ function reRaise(signal) {
   process.exitCode = number ? 128 + number : 1;
 }
 
-function run(binPath, args) {
-  const child = spawn(binPath, args, {
+function run(binPath, args, env = injectLauncherEnv(process.env), spawnImpl = spawn) {
+  const child = spawnImpl(binPath, args, {
     stdio: "inherit",
-    env: injectLauncherEnv(process.env),
+    env,
   });
 
   for (const signal of FORWARDED_SIGNALS) {
@@ -169,7 +195,36 @@ function run(binPath, args) {
   });
 }
 
-function main(argv = process.argv.slice(2)) {
+// bootstrapStableCopy：npx 运行时先把这份 specrune 落成 npm 全局安装（判定与落点
+// 都在 installer-core，与五个宿主安装器同一份实现）。返回 null 表示不是 npx 运行；
+// 否则 { status, message }。本次命令仍由 npx 这份跑完、不重执行稳定副本：钩子与
+// 安装器各自按 PATH → npm root -g 找稳定副本，不需要「当前进程就是稳定副本」。
+// 异常交给 main 转 fail()：退出 1、不打印堆栈，与平台包缺失同一口径。
+// argv 带 --dry-run 时只提示不装：用户说了只看计划，就不能顺手写全局。
+async function bootstrapStableCopy({ name, version }, deps, env, { dryRun }) {
+  const loadCore = deps.loadCore || (() => import("./installer-core.mjs"));
+  const core = await loadCore();
+  const moduleUrl = pathToFileURL(path.join(__dirname, "..")).href;
+  if (!core.isNpxRun({ env, moduleUrl })) return null;
+  return core.ensureGlobalPackage(
+    { name, version, bin: name, probeVersion: true, binEnv: BIN_ENV },
+    {
+      env,
+      dryRun,
+      stdout: deps.stdout || process.stdout,
+      stderr: deps.stderr || process.stderr,
+      platform: process.platform,
+      spawnSync: deps.spawnSync,
+    },
+  );
+}
+
+// deps 是测试接缝：env / stdout / stderr / spawn / loadCore / resolvePackageJson。
+// 生产入口 bin/specrune.js 不传：main 返回的 Promise 只承载引导，子进程的退出码
+// 经 process.exitCode 落地，调用方不需要 await。
+async function main(argv = process.argv.slice(2), deps = {}) {
+  const env = deps.env || process.env;
+  const stderr = deps.stderr || process.stderr;
   const target = resolveTarget();
   if (!target) {
     fail(
@@ -178,33 +233,51 @@ function main(argv = process.argv.slice(2)) {
         `支持的平台：${supportedTargets()}`,
         "独立二进制见 https://github.com/SpecRune/SpecRune/releases",
       ].join("\n"),
+      stderr,
     );
     return;
   }
 
-  const { version: launcherVersion } = require("../package.json");
+  const { version: launcherVersion, name: packageName } = require("../package.json");
+  const resolvePackage = deps.resolvePackageJson || resolvePackageJson;
   let packageJsonPath;
   try {
-    packageJsonPath = resolvePackageJson(target.package, path.join(__dirname, ".."));
+    packageJsonPath = resolvePackage(target.package, path.join(__dirname, ".."));
   } catch (error) {
     if (error && error.code === "MODULE_NOT_FOUND") {
-      fail(describeMissingPackage(target, launcherVersion));
+      fail(describeMissingPackage(target, launcherVersion), stderr);
       return;
     }
-    fail(`解析平台包 ${target.package} 失败：${error && error.message ? error.message : error}`);
+    fail(`解析平台包 ${target.package} 失败：${error && error.message ? error.message : error}`, stderr);
     return;
   }
 
   const packageRoot = path.dirname(packageJsonPath);
   const { version: packageVersion } = require(packageJsonPath);
   if (packageVersion !== launcherVersion) {
-    fail(describeVersionMismatch(target, launcherVersion, packageVersion));
+    fail(describeVersionMismatch(target, launcherVersion, packageVersion), stderr);
     return;
   }
 
   const binPath = path.join(packageRoot, target.binary);
   ensureExecutable(binPath);
-  run(binPath, argv);
+  const childEnv = injectLauncherEnv(env);
+  if (argv.length > 0 && !INFO_ONLY_ARGS.has(argv[0])) {
+    let result;
+    try {
+      result = await bootstrapStableCopy({ name: packageName, version: launcherVersion }, deps, env, {
+        dryRun: wantsDryRun(argv),
+      });
+    } catch (error) {
+      fail(`npx 引导失败：${error && error.message ? error.message : error}`, stderr);
+      return;
+    }
+    if (result) {
+      if (result.message) stderr.write(`${result.message}\n`);
+      childEnv[NPX_BOOTSTRAP_ENV] = result.status;
+    }
+  }
+  run(binPath, argv, childEnv, deps.spawn);
 }
 
 module.exports = { TARGETS, main, resolveTarget, supportedTargets };

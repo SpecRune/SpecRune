@@ -37,7 +37,7 @@ specrune version
 ```
 
 - `specrune` 启动器需要 **Node.js >= 18**；五个宿主插件包（`specrune-opencode` 等）需要 **>= 20**。
-- **只支持全局安装**（`-g`）。`npm i specrune` 这类项目内安装与 `npx specrune init` 都不受支持：npx 把包装进临时目录，退出即清，装配好的宿主钩子会指向不存在的路径。
+- 推荐全局安装（`-g`）。`npx specrune <命令>` 也可以：经 npx 运行时，启动器先找一份稳定的 `specrune`——`SPECRUNE_BIN` 指了就用那份（哪怕更旧）；否则按 PATH → `npm root -g` 找，没有或更旧时在交互终端里当场 `npm i -g specrune@<同版本>`，再执行命令；CI、`--dry-run` 或没有终端时只打印该命令，不自动装。项目内安装（`npm i specrune`）仍不支持。
 - 五个宿主插件包**不带 CLI**（不再依赖 `specrune` 包），整台机器共用上面这一份。装插件时若机器上还没有 `specrune`，安装器会当场 `npm i -g <插件同版本>` 补上；在 CI、`--dry-run` 或没有终端的环境里不自动装，直接打印该命令并以非 0 退出。这种情况下先手动 `npm i -g specrune`（或 npm 包里的 `specrune-<os>-<arch>` 平台包）再重跑安装。
 - npm 下升级用 `npm i -g specrune@latest`。`specrune upgrade` 识别到 npm 渠道会直接拒绝——二进制归 npm 管理，自更新会破坏下一次 npm 操作。
 
@@ -81,7 +81,7 @@ task build   # 产物在 bin/specrune；工具链与构建任务见 CONTRIBUTING
 | `codex` | `specrune-codex` | 仅 project | global / project | 插件传 global 会纠正为 project；技能本身可全局共享 |
 | `dsh` | `specrune-dsh-host` | 仅 global | 仅 global | 插件与技能传 project 都会纠正为 global 并提示 |
 
-安装命令统一是 `npm i -g <npm 包> && <安装器>`：安装器名与适配器同名（`specrune-opencode`、`specrune-pi` …），只有 DSH 是 `specrune-dsh-host` / `specrune-dsh`。不带子命令时安装器按 install 执行（等于显式写 `<安装器> install`），并在动手前打印本次 scope 与目标目录。
+安装命令统一是 `npm i -g <npm 包> && <安装器>`：安装器名与适配器同名（`specrune-opencode`、`specrune-pi` …），只有 DSH 是 `specrune-dsh-host` / `specrune-dsh`。不带子命令时安装器按 install 执行（等于显式写 `<安装器> install`），并在动手前打印本次 scope 与目标目录。`npx <npm 包> install` 也可以：装完后安装器会在交互终端里把自己落成 npm 全局（非交互只打印命令），之后 `status` / 卸载 / 升级直接用 `<安装器>`。
 
 `specrune-windows` / `specrune-windows-amd64` 之类是 npm 按平台装的**二进制包**，不是安装器；安装器永远是 `specrune-<adapter>`。
 

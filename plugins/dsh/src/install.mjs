@@ -97,7 +97,7 @@ const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
   npm i -g specrune-dsh-host
   specrune-dsh install
 
-不要用 npx：它在临时目录里运行，装出来的中立目录会随缓存清理失效。
+也可以经 npx 运行（npx specrune-dsh-host install）：装完后会在交互终端里把自己落成 npm 全局。
 
 用法:
   specrune-dsh install   [-g | --scope global|project] [--home <DSH_HOME>] [--profile <名>] [--dry-run] [--force]
