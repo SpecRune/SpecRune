@@ -48,7 +48,9 @@ compareVersions(target, current) <= 0
 
 否则
   npmView(pkg, target) != target → 「npm 上没有 <pkg>@<target>」；return 1
-  npm i -g <pkg>@<target>（300 s；stdio 继承；--json 时改为捕获、stderr 转写；EACCES/EPERM 给 prefix 提示）失败 → return 1（本进程未写盘）
+  npm i -g <pkg>@<target>（300 s；非 --json：stdio 继承，npm 的进度条与原始报错直接落在用户终端，
+                                            失败时补一句通用引导；--json：改为捕获，stderr 原样转写，
+                                            失败时按内容给 EACCES/EPERM 提示）失败 → return 1（本进程未写盘）
   重读全局版本 != target → return 1
   本进程内存里是旧代码、原目录已被 npm 改名 →  spawn `node <globalRoot>/<binRel> upgrade --to <target> [--dir <root>] [--json]`
                                            （process.execPath；binRel 取全局 package.json 的 bin 条目；不套 5 s 默认超时

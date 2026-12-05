@@ -42,6 +42,18 @@ Evidence: reviewer 核对「npm 渠道会拒绝」残留时指出头注释仍写
 Evidence: F1 的红线改写让文件正文到 24744 B，超过注入预算 24576 B（`TestSpecCheckGateSpecFilesFitMaxFileBytes` 红）。
 - Fix (Round 1 后): 把 §包模型里「追踪旗标透传」的说明段（约 1.9 KB）搬进文件末尾的 `## 附录` → `### 追踪旗标透传（说明）`（附录不参与注入），正文原位留一行指引；原紧随其后的「旧版 `specrune` 缺少该文件时…」一并挪过去保持邻接。`TestSpecCheckGate` 转绿。
 
+### N1 · minor · npm/cli/lib/installer-core.mjs（`upgrade()` 的 `npm i -g` 失败分支）
+Evidence（Round 2）：非 `--json` 时 `npm i -g` 走 `stdio: "inherit"`，真实 `spawnSync` 返回的 `stdout/stderr` 是 `null`，`npmFailureHint(installed.stderr)` 拿不到内容，design.md:51 / prd.md:93 承诺的「EACCES/EPERM 给 prefix 提示」只在 `--json` 路径出现。实证（真实 `createInstaller` + 假 npm）：`{"argv":"upgrade","stderr":"specrune-fake: npm install -g specrune-fake@1.1.0 失败。"}` vs `--json` 路径带「全局 npm 目录不可写…」。测试没红是因为替身在 inherit 模式下仍返回 `stderr: "npm ERR! code EACCES"` 字符串。
+- Fix (Round 2 后): 不改 stdio（npm 的进度条走 stderr，pipe 它会让交互终端里最长 5 分钟的安装看起来卡死），失败分支改为「拿得到 npm 的 stderr 就按内容提示，拿不到只补通用引导」：`const npmStderr = (installed && installed.stderr) || ""`；有内容则原样转写（补结尾换行，成败都写回）；`hint = npmFailureHint(npmStderr) || "若是权限问题：在权限足够的终端里手动执行该命令后重跑。"`；失败消息不再重复 npm 输出的末 3 行（`tailLines` 已无引用，删除）。替身改为忠实于 `spawnSync`（被继承的流返回 `null`）：用例「npm i -g 失败 → 退出 1…」改断通用引导且不出现「全局 npm 目录不可写」；新增「upgrade --json：npm i -g 失败 → stderr 转写 npm 输出并按内容给权限提示，stdout 保持干净」。design.md:51 同步。
+
+### N2 · nit · .specrune/spec/npm/npm-distribution.md:302
+Evidence（Round 2）：附录搬家把「旧版 `specrune` 缺少该文件时，安装器提示升级 `specrune`。」一并带到文件末尾，它的先行词是正文「project 安装缺 `.specrune/workflow.md` 时自动 init」段的 workflow.md。
+- Fix (Round 2 后): 该句挪回正文 `:40`（「…不写盘。」之后、追踪旗标指引句之前），附录末尾不再有它；`TestSpecCheckGate` 仍过。
+
+### N3 · nit · plugins/dsh/src/install.mjs:1273
+Evidence（Round 2）：DSH 的导出面 `export const { install, uninstall, status, parse, main }` 少了 `upgrade`，其余四个宿主都有；命令本身可用（`main` 内部路由），只是导出面不一致。
+- Fix (Round 2 后): 导出列表补 `upgrade`；`node --test plugins/dsh/test/` 69 pass。
+
 ## Rounds
 
 ### Round 1 — 2026-12-05
@@ -63,3 +75,23 @@ Notes:
 ### Round 1 修复后的本地验证 — 2026-12-05
 - `go test ./internal/cli/ -run 'AutoUpdate|Upgrade|Npm|GlobalRoot|EnvReads'` 通过；`node --test npm/cli/test/` 145 pass / 0 fail
 - `task pr` 全绿：lint（go fix + golangci-lint 0 issues）、spec 闸门、Go 全量（cli 274 s、specrune 104 s）、npm:test 178 pass / 1 skipped、plugins:test 全部 pass、build 产出 `bin/specrune.exe`（v0.12.1-67-gef1b5ce1）
+
+### Round 2 — 2026-12-05
+Diff: c57fc207..efcd029c（feat/plugin-self-update；base 在 PR #148 合入后由 GitHub 自动改回 master）
+Reviewer: specrune-check（reviewer 子代理 del_mxakriki_a0u7，从被看门狗杀掉的 del_mxaik6ll_i5w0 恢复；只读角色，账本由主会话落盘；报告原文 `.specrune/.runtime/review-r2-12-05-plugin-self-update.md`）
+Candidate: red
+Verdict: red（仅 N1 minor 阻断；F1–F8 与两处附带全部 resolved、无回归）
+New: N1（minor）、N2（nit）、N3（nit）
+Verified:
+- `go vet ./...` exit 0；`golangci-lint run ./...` 0 issues；聚焦 go test（AutoUpdate|Upgrade|Npm|GlobalRoot|EnvReads）ok 4.045s；`TestSpecCheckGate` ok 0.429s
+- 全量 `go test ./...`：上一轮被看门狗误判时启动的那条实际跑完——`ok specrune/internal/cli 239.877s`、`ok specrune/internal/specrune 93.950s`、其余 cached，无 FAIL/panic（日志 `%TEMP%\specrune-r2\fulltest.body.log`，head efcd029c）
+- `node --test npm/cli/test/` 145 pass；`task npm:test` 178 pass / 1 skipped；`task plugins:test` 全部 pass（opencode 39、pi 47、dsh 93+67、claude 45、codex 50）
+- WSL 交叉（Arch，go1.27.4 linux/amd64，node v26.13.1）：聚焦 go test 61 passed、node 145 pass
+- 需求对照 R1–R5、验收 A1–A5 全部 ✅（A5 的 `task pr` 整体、`go fix -diff`、`build` 本轮未重跑，引用 Round 1 修复后的本地验证）
+- 未对真实 npm 缓存或全局 prefix 做安装；`specrune init` 未以终端 stdin 运行
+Notes:
+- 第一次派发（del_mxaik6ll_i5w0）被「5 分钟无输出」看门狗杀掉：主会话在任务里写了「全量 go test ./... 约 6 分钟，可选」，把它引向一条静默超过 5 分钟的命令——调度失误在主会话。之后给子代理的任务默认带上「单条命令 3 分钟内出结果」的纪律，长命令的产物用日志文件交接。
+- reviewer 备注（不计入发现）：DSH 的 npm 包名是 `specrune-dsh-host`，而 `upgradeNpmPlugins`（`core/internal/cli/npm.go`）按 `specrune-<adapter>` 推导包名；当前不可达（DSH 只有 global scope，`.specrune/.state/plugins/` 下不会有它的状态文件），若将来 DSH 支持项目安装要先改这里。
+
+### Round 2 修复后的本地验证 — 2026-12-06
+- `node --test npm/cli/test/` 146 pass / 0 fail；`node --test plugins/dsh/test/` 69 pass；`TestSpecCheckGate` ok

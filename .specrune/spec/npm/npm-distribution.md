@@ -37,6 +37,7 @@
   project 安装缺 `.specrune/workflow.md` 时，共享核心
   先调用自带二进制执行 `specrune init --dir <项目根> [--developer <名字>]`，失败
   则不写宿主文件；`--dry-run` 只打印计划，不 init、不写盘。
+  旧版 `specrune` 缺少该文件时，安装器提示升级 `specrune`。
   安装器对追踪旗标只透传、不解析；两道入口的归一、告警与退出码分工见附录「追踪旗标透传」。
   升级覆盖的判据是「安装器状态或项目 `.specrune/.template-hashes.json` 记录的
   内容与磁盘一致」——旧版 init/update 管理过的宿主文件没有安装器状态，但项目
@@ -299,4 +300,3 @@ install 就是 global）。不能按「scope 等于 global」一刀切：裸跑 
 形态校验里的 `wantsOnline` 认全部五个平台字段（type / owner / project / token-env /
 base-url）：单给 `--tracker-token-env` 已经隐含 online 意图，放行给 `init` 只会因缺
 三件套报错，安装器整体退出 1，与「形态错就是 2」的分工矛盾。
-  旧版 `specrune` 缺少该文件时，安装器提示升级 `specrune`。
