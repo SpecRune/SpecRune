@@ -46,11 +46,13 @@ npm 渠道的升级链补齐最后一环：`specrune-<host>` 安装器能报告�
 
 ## Acceptance Criteria
 
-- [ ] `specrune-pi --version` 与 `npm ls -g specrune-pi` 版本一致；`specrune-pi upgrade --check` 在已是最新时退出 0 并报告最新；`--json` 输出 `{ package, current, latest, upToDate }`。
-- [ ] `npm i -g specrune-pi@<旧>` 后运行 `specrune-pi upgrade`：全局包与 `specrune-pi --version` 变为 `<latest>`，已装 project 作用域的状态文件 `version` 更新、宿主文件与新模板一致；用假安装器断言旧进程在 `npm i -g` 之后没有写盘。
-- [ ] npm 渠道 `specrune upgrade --check` 报告版本而不报错；`specrune upgrade` 后 `specrune version` = latest，当前项目内已装插件的包版本与状态文件版本 = CLI 版本。
-- [ ] CLI 升级后首次会话：已全局安装且支持自更新的安装器被升到 CLI 版本并刷新项目安装，`auto-update.log` 有记录；`SPECRUNE_AUTO_UPDATE=0` 时不发生；旧版安装器只得到提示、维持原行为。
-- [ ] 二进制渠道 `upgrade`、`install/uninstall/status` 的参数面与退出码不变；`task pr` 通过。
+- [x] `specrune-pi --version` 与 `npm ls -g specrune-pi` 版本一致；`specrune-pi upgrade --check` 在已是最新时退出 0 并报告最新；`--json` 输出 `{ package, current, latest, upToDate }`。
+- [x] `npm i -g specrune-pi@<旧>` 后运行 `specrune-pi upgrade`：全局包与 `specrune-pi --version` 变为 `<latest>`，已装 project 作用域的状态文件 `version` 更新、宿主文件与新模板一致；用假安装器断言旧进程在 `npm i -g` 之后没有写盘。
+- [x] npm 渠道 `specrune upgrade --check` 报告版本而不报错；`specrune upgrade` 后 `specrune version` = latest，当前项目内已装插件的包版本与状态文件版本 = CLI 版本。
+- [x] CLI 升级后首次会话：已全局安装且支持自更新的安装器被升到 CLI 版本并刷新项目安装，`auto-update.log` 有记录；`SPECRUNE_AUTO_UPDATE=0` 时不发生；旧版安装器只得到提示、维持原行为。
+- [x] 二进制渠道 `upgrade`、`install/uninstall/status` 的参数面与退出码不变；`task pr` 通过。
+
+验收记录（2026-12-05）：标准 1 的 `--check` 与标准 3 的 `--check` 对真实 npm 跑过；「真升级」那一半（标准 2、3 的 `npm i -g`，标准 4 的后台链）registry 上还没有带 `upgrade` 的版本（0.13.0 未发布），改用假 npm + 本地 staged 副本跑通了全链：全局副本 1.0.0 → `npm install -g specrune-pi@2.0.0` → 交接给新副本 → 刷新 project（状态 version 1.0.0 → 2.0.0）；`hook-serve` 一帧触发 detached 的 `specrune-pi upgrade --to 0.14.0 --dir <项目根>`，`auto-update.log` 与 `auto-update.json` 记下同一条命令。这一跑抓到并修掉一个真缺陷：构建注入的 CLI 版本带 `v` 前缀，`--to v0.14.0` 被安装器拒绝——现在 CLI 侧剥 `v`、安装器侧也容忍 `v`。标准 4 的 `SPECRUNE_AUTO_UPDATE=0` 与旧安装器分支由单测覆盖（`TestAutoUpdateRoutesPluginByInstallerVersion`）。
 
 ## Deliverables
 

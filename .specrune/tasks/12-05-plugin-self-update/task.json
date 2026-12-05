@@ -3,7 +3,7 @@
   "name": "plugin-self-update",
   "title": "宿主插件安装器自更新",
   "description": "5 个宿主安装器新增 --version 与 upgrade [--check] [--json] [--to]；npm 渠道 specrune upgrade 可用并带动已装插件；后台跟随链把已全局安装的插件包钉 CLI 版本原地升级后重跑 install；规范红线收窄。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -12,7 +12,7 @@
   "assignee": "Jia Sui",
   "createdAt": "2026-12-05",
   "completedAt": null,
-  "branch": null,
+  "branch": "feat/plugin-self-update",
   "base_branch": "master",
   "worktree_path": null,
   "commit": null,
@@ -23,6 +23,7 @@
   "depends_on": [
     "12-05-npx-bootstrap"
   ],
+  "decompose_reason": "安装器 upgrade、CLI npm 渠道 upgrade、后台跟随链三处共用同一个契约（目标版本由 CLI 钉、安装器是唯一执行者），规范要一次改齐；拆开则跟随链先于安装器 upgrade 上线会立刻失败。验收 5 条可由一次 task pr 与一轮手工验收覆盖。",
   "relatedFiles": [],
   "notes": "",
   "meta": {}

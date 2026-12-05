@@ -18,7 +18,8 @@ import (
 	"specrune/internal/specrune"
 )
 
-// upgrade 命令：从 GitHub Release 自更新二进制（req:upgrade-contract#upgrade-behavior-contract）。
+// upgrade 命令：自更新。独立二进制从 GitHub Release 下载替换（req:upgrade-contract#upgrade-behavior-contract）；
+// npm 安装转到 npm 升级链（req:upgrade-contract#installer-self-update）。
 //
 // 失败安全是本命令的硬约束（req:upgrade-contract#upgrade-behavior-contract）：查询、下载、校验、替换任何
 // 一步失败，现有二进制必须 byte 级不变。替换用 rename 链而非覆盖写——Windows 禁止

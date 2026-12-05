@@ -1,12 +1,13 @@
-# `upgrade` 命令：从 GitHub Release 自更新二进制
+# `upgrade` 命令：自更新（GitHub Release / npm）
 
-下面的两条契约连在一起读：`upgrade` 命令自身，以及项目安装随升级自动跟随。
+下面的契约连在一起读：`upgrade` 命令自身、npm 渠道与宿主安装器的自更新，以及项目安装随升级自动跟随。
 
 ## 行为契约 {#upgrade-behavior-contract}
 
-- **安装渠道守卫**：启动器注入 `SPECRUNE_LAUNCHER=npm`（或可执行路径含 `node_modules` 段）时，
-  本命令在任何网络请求之前拒绝，退出 1，提示改跑 `npm i -g specrune@latest`；`--check` 同样
-  拒绝——npm 用户不该看到「可升级」却装不上（req:npm/npm-distribution#install-awareness）。
+- **安装渠道分流**：启动器注入 `SPECRUNE_LAUNCHER=npm`（或可执行路径含 `node_modules` 段）时，
+  本命令在任何网络请求之前转到 npm 升级链（req:upgrade-contract#installer-self-update），
+  `--check` 同样只走 npm，不碰 GitHub——二进制归 npm 管，rename 替换会破坏下一次 npm
+  操作，npm 用户也不该看到「可升级」却装不上（req:npm/npm-distribution#install-awareness）。
 - **查询**：`GET https://api.github.com/repos/SpecRune/SpecRune/releases/latest`
   （限速对人工触发频率足够；该端点天然排除 prerelease）。**鉴权**：环境变量
   `GITHUB_TOKEN`（优先）或 `GH_TOKEN` 存在时对所有请求挂 `Authorization: Bearer`，
@@ -48,11 +49,39 @@
 
 ---
 
+## npm 渠道与安装器自更新 {#installer-self-update}
+
+npm 安装的二进制归 npm 管，`upgrade` 不替换它。两条链合起来让 CLI 与宿主安装器一起推进
+（2026-12-05 起）：
+
+- **CLI 的 npm 渠道**（`core/internal/cli/npm.go`）：`npm view specrune@latest version`
+  → 不是最新则 `npm i -g specrune@<latest>`；随后把**当前项目**里已装的每个
+  `specrune-<adapter>`（`.specrune/.state/plugins/*.json` 有记录）钉到 CLI 的目标版本：
+  `npm root -g` 下有它且版本更低才 `npm i -g specrune-<adapter>@<目标>`（**只升不装**），
+  再同步跑新安装器的 `upgrade --to <目标> --dir <项目根>`（子进程带
+  `SPECRUNE_AUTO_UPDATE=0`）。`--check` 只报告 CLI 与项目内落后的安装器，不装任何东西。
+  不在项目里时只升 CLI，并提示在项目根重跑。npm 超时：view 15s、root 5s、install 300s。
+- **安装器 `upgrade`**（`npm/cli/lib/installer-core.mjs`，五个宿主同享）：
+  `specrune-<host> upgrade [--check] [--to <版本>] [--dir <项目根>] [--json]`。目标是 `--to`，
+  缺省 `npm view <本包>@latest version`；比较基准是 **npm 全局包**的版本
+  （`npm root -g/<本包>/package.json`）。目标不高于当前：不降级；全局包不是本包或根本
+  没装：退出 1 并给出 `npm i -g` 命令，**永不新装**。需要升级时先 `npm i -g <本包>@<目标>`，
+  再**由全局那份新副本接管**重跑 `upgrade --to …`（旧进程不就地重渲染）；新副本对每个
+  有状态的 scope（global 状态文件存在、`--dir` 或当前目录下有 project 状态文件）各跑一次
+  不带 `--force` 的 `install`。退出码 0 / 1 / 2 同安装器惯例；`--json` 输出
+  `{ package, current, latest, upToDate, refreshed }`。`--version` 是只读入口，打印自身包版本。
+- **跟随链按安装器版本分流**（`installerSelfUpdateVersion`，首个带 `upgrade` 的安装器版本）：
+  项目状态里的安装器版本不低于它 → spawn `upgrade --to <CLI 版本> --dir <项目根>`（detached
+  子进程照样执行 `npm i -g`：目标是 CLI 钉死的已发布版本，只升已全局安装的包）；更旧的
+  安装器维持 `install --scope project` 老路，日志提示运行 `specrune upgrade` 完成过渡。
+  不追 latest、不新装、不加 `--force`；`SPECRUNE_AUTO_UPDATE=0` 与
+  `auto_update.enabled: false` 照旧可关。
+
 ## 项目安装自动跟随升级 {#auto-update-contract}
 
 > **边界改写（2026-11-12）**：本节只覆盖**项目骨架与宿主插件**的自动跟随；`upgrade`
-> 命令本身仍不做自动/后台检查更新，npm 全局包仍由 `npm i -g specrune@latest` 负责
-> （req:upgrade-contract#upgrade-known-limits）。不新增 CLI 命令，不改 `update` / `doctor`
+> 命令本身仍不做自动/后台检查更新；npm 安装下的升级由 npm 渠道的 `upgrade` 负责
+> （req:upgrade-contract#installer-self-update）。不新增 CLI 命令，不改 `update` / `doctor`
 > 主流程。
 
 触发点只有一个：`hook-serve` 处理 `session.context` 前调用 `maybeTriggerAutoUpdate`
@@ -78,9 +107,11 @@
 
 - 项目骨架：spawn **当前可执行文件**的 `update --yes`（非交互下冲突跳过、迁移按备份
   执行，保持「安全自动」）。
-- 宿主插件：定位 `specrune-<adapter>`（PATH → 当前 exe 同级 → 同级 `bin/`），spawn
-  `install --scope project --dir <项目根>`；不加 `--force`，覆盖仍由安装器的状态哈希
-  判定。找不到安装器时只写状态与手工命令，不假装成功。
+- 宿主插件：定位 `specrune-<adapter>`（PATH → 当前 exe 同级 → 同级 `bin/`），spawn 的
+  命令按安装器版本分流：不低于 `installerSelfUpdateVersion` 的收
+  `upgrade --to <CLI 版本> --dir <项目根>`，更旧的收 `install --scope project --dir <项目根>`；
+  都不加 `--force`，覆盖仍由安装器的状态哈希判定。找不到安装器时只写状态与手工命令，
+  不假装成功。
 - 每项目每 CLI 版本最多触发一次：`.specrune/.state/auto-update.json` 原子写
   `lastCheckedVersion`；`.specrune/.state/auto-update.lock`（记录 pid/版本/时间）
   防并发，30 分钟过期；`disabled` 状态也在锁内写入。抢到锁后重读状态：记录严格
@@ -88,13 +119,12 @@
   失败不重试同一版本。
 - **完成判定只看项目骨架**：下一轮检测发现 `.version` 已不落后于记录的
   `lastCheckedVersion` 时，把 `started` 补成 `completed` 并写 `lastRunVersion`；
-  适配器包版本不参与判定（npm 全局安装器不随 CLI 升级，会永久落后），`started`
+  适配器包版本不参与判定（由 detached 安装器自己写回，何时写完不可知），`started`
   分支也不再扫描插件目录。代价是安装器真失败时下一轮也会标完成，但同一 CLI 版本
   本来就不重试，失败原因已在日志里。
-- **安装器无法推进版本时给日志提示**：为适配器 spawn 安装器时，若该适配器上一份
-  状态为 `started` / `failed`（确实跑过安装器）、其 `from` 与本次相同且非空，在
-  `auto-update.log` 追加一行
-  `! <adapter>: 安装器未能推进版本（<from>），可能需要 npm i -g specrune-<adapter>@latest`；
+- **旧安装器给日志提示**：走 `install` 老路（安装器版本低于 `installerSelfUpdateVersion`）
+  时在 `auto-update.log` 追加一行
+  `! <adapter>: 安装器 <from> 还不支持自更新，运行 specrune upgrade 把它升到 <CLI 版本>`；
   不新增状态字段、不改注入提示。
 - 子进程 env 固定 `SPECRUNE_AUTO_UPDATE=0`，安装器再调 CLI 时不会递归触发；Windows
   隐藏控制台窗口，`.cmd` 经 `cmd /d /s /c` 拉起。
@@ -109,7 +139,8 @@
 - 存量 0.9.3 插件写死的二进制路径被 npm 全局升级替换后，下一次 `hook-serve` 即运行
   新触发点；路径指向 npx 缓存或项目本地 `node_modules` 时无法自动，状态与日志明确
   提示手动重装一次。
-- 不负责：npm 全局包自升级、降级、prerelease / beta 通道、跨大版本破坏性迁移自动执行。
+- 不负责：降级、prerelease / beta 通道、跨大版本破坏性迁移自动执行；npm 全局包的升级由
+  `specrune upgrade` 与安装器 `upgrade` 负责（req:upgrade-contract#installer-self-update）。
 
 ## 附录
 

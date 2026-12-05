@@ -25,7 +25,7 @@ AI 写代码很快，但没人管它「该做什么、做到了哪、是不是�
 | 技能与命令 | 11 个 `specrune-*` 技能（会话续接、需求收敛、实现、检查、收尾、规范维护、离线看板…），Pi / OpenCode / Claude Code 另有斜杠命令，DSH 另有无人值守驱动 |
 | 记忆与检索 | `session record` 记录会话，`mem search` 检索八家宿主（Claude Code / Codex / Devin / DSH / Grok / OpenCode / Pi / ZCode）的历史对话 |
 | 健康检查 | `doctor` 校验技能 frontmatter、manifest 引用与安装物；`specs --check` 校验规格内引用 |
-| 生命周期管理 | `update`（模板三向合并）、`upgrade`（独立二进制自更新）、`uninstall`、`ablate` / `restore` |
+| 生命周期管理 | `update`（模板三向合并）、`upgrade`（自更新：独立二进制走 GitHub Release，npm 安装走 npm 并带动已装宿主安装器）、`uninstall`、`ablate` / `restore` |
 
 ## 安装
 
@@ -39,7 +39,7 @@ specrune version
 - `specrune` 启动器需要 **Node.js >= 18**；五个宿主插件包（`specrune-opencode` 等）需要 **>= 20**。
 - 推荐全局安装（`-g`）。`npx specrune <命令>` 也可以：经 npx 运行时，启动器先找一份稳定的 `specrune`——`SPECRUNE_BIN` 指了就用那份（哪怕更旧）；否则按 PATH → `npm root -g` 找，没有或更旧时在交互终端里当场 `npm i -g specrune@<同版本>`，再执行命令；CI、`--dry-run` 或没有终端时只打印该命令，不自动装。项目内安装（`npm i specrune`）仍不支持。
 - 五个宿主插件包**不带 CLI**（不再依赖 `specrune` 包），整台机器共用上面这一份。装插件时若机器上还没有 `specrune`，安装器会当场 `npm i -g <插件同版本>` 补上；在 CI、`--dry-run` 或没有终端的环境里不自动装，直接打印该命令并以非 0 退出。这种情况下先手动 `npm i -g specrune`（或 npm 包里的 `specrune-<os>-<arch>` 平台包）再重跑安装。
-- npm 下升级用 `npm i -g specrune@latest`。`specrune upgrade` 识别到 npm 渠道会直接拒绝——二进制归 npm 管理，自更新会破坏下一次 npm 操作。
+- npm 下升级也用 `specrune upgrade`：二进制归 npm 管理，它不替换二进制，而是走 npm（`npm i -g specrune@latest`），并把当前项目里已装的宿主安装器 `specrune-<host>` 升到同一版本、刷新宿主文件；`--check` 只报告。单独升一个宿主用 `specrune-<host> upgrade`。
 
 ### 方式二：独立二进制（GitHub Releases）
 

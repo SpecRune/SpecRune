@@ -31,7 +31,8 @@
   退出 0 并打印帮助；宿主安装器（`specrune-<adapter>`）不带子命令时等价 `install`
   （无参数，或只带 `-g`、`--developer` 这类选项；`-h` / `--help` 除外），让
   `npm i -g <插件包> && <安装器>` 一条链装完。安装器在写盘前打印本次 scope 与目标
-  目录；只读的入口是 `help` / `-h` / `--help`、`status` 与 `--dry-run`。两条规则
+  目录；只读的入口是 `help` / `-h` / `--help`、`--version`、`status`、`upgrade --check`
+  与 `--dry-run`。两条规则
   服务于不同入口，不要合并。
   project 安装缺 `.specrune/workflow.md` 时，共享核心
   先调用自带二进制执行 `specrune init --dir <项目根> [--developer <名字>]`，失败
@@ -223,9 +224,12 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
 - 判定在 `core/internal/specrune/installchannel.go`：启动器注入的
   `SPECRUNE_LAUNCHER=npm` 优先；否则看可执行文件路径是否含 node_modules 段；
   都不是则 standalone。
-- `upgrade` 在任何网络请求之前拒绝 npm 安装，`--check` 同样拒绝；错误提示
-  `npm i -g specrune@latest`。共享 CLI 之后这条更要紧：五个宿主指向的是
-  同一个可执行文件，绕过 npm 直接替换它会让 npm 的 shim 与平台包记录脱节。
+- `upgrade` 在任何网络请求之前把 npm 安装转到 npm 升级链（`npm view` / `npm i -g`，
+  再把项目内已装的 `specrune-<adapter>` 钉到同一版本），`--check` 只走 npm、不碰 GitHub。
+  共享 CLI 之后这条更要紧：五个宿主指向的是同一个可执行文件，绕过 npm 直接替换它会让
+  npm 的 shim 与平台包记录脱节（req:upgrade-contract#installer-self-update）。
+- 安装器的 `upgrade [--check] [--to <版本>] [--json]` 只升 npm 全局包里已有的自己
+  （`npm i -g <本包>@<目标>` 后由新副本接管刷新），不是 npm 全局包时退出 1、永不新装。
 - `init` 从 npm 的 `_npx` 缓存目录运行、且没有 `SPECRUNE_NPX_BOOTSTRAP`（绕过启动器
   直接执行缓存里的二进制）时只在 stderr 提示 `npm i -g specrune`，不再拒绝；经启动器
   来的 npx 运行已由启动器引导过，不重复提示。
@@ -267,9 +271,10 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
   `npm i -g specrune` 并非 0 退出（见 §package-model）。
 - **项目安装自动跟随**：`.specrune/.state/plugins/<adapter>.json` 的 `version` 与
   `cliPath` 是机器本地基准。`hook-serve` 检测到插件版本落后时，只 spawn
-  `specrune-<adapter> install --scope project --dir <项目根>`（PATH → 当前 exe
-  同级 → 同级 `bin/` 定位），安装器仍按状态哈希判定覆盖，不加 `--force`；
-  找不到安装器时只写状态与手工命令。插件文件更新后必须重启宿主才加载
+  `specrune-<adapter>`（PATH → 当前 exe 同级 → 同级 `bin/` 定位）：安装器版本不低于
+  首个带 `upgrade` 的版本时收 `upgrade --to <CLI 版本> --dir <项目根>`（先 `npm i -g`
+  到 CLI 版本再刷新），更旧的收 `install --scope project --dir <项目根>`；安装器仍按
+  状态哈希判定覆盖，不加 `--force`；找不到安装器时只写状态与手工命令。插件文件更新后必须重启宿主才加载
   （req:upgrade-contract#auto-update-contract）。
 
 ## 反模式 {#anti-patterns}

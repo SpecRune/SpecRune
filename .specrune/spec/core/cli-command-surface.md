@@ -191,9 +191,8 @@
 | `platforms` | `core/internal/cli/platforms.go` | **不检查**，位置参数静默忽略 | `parseFlagSet` |
 | `workflow` | `core/internal/cli/workflow.go` | 第一个参数 `sync` 进入 `sync` 子命令；其余位置参数静默忽略 | `parseFlagSet` |
 
-`upgrade` 另有一道**安装渠道守卫**：启动器注入 `SPECRUNE_LAUNCHER=npm`，或可执行路径落在
-`node_modules` 下时，在任何网络请求之前退出 1（`--check` 同样拒绝），提示改用
-`npm i -g specrune@latest`（req:npm/npm-distribution#install-awareness）。
+`upgrade` 另有一道**安装渠道分流**：npm 安装在任何网络请求之前转到 npm 升级链，
+`--check` 只走 npm（req:upgrade-contract#installer-self-update）。
 
 三处都用 `flag.ContinueOnError`，**`Parse` 的错误被原样 return**——不是 `usagef`，
 所以落 `Run` 第 8 条 → **退出码 1 而非 2**。这是与 `parseArgs` 路径的语义差异，已登记
@@ -224,7 +223,7 @@
 | `RunGit(["config","user.name"])`，仅作交互回车默认建议，**绝不静默采用** | `gitTimeout` = **2s** |
 | `RunGitFull(["status","--porcelain","--", spec/tasks/workspace])`，仅 uninstall 路径 | `ProbeTimeout` = **15s** |
 
-`upgrade.go` 是**唯一网络路径**：
+`upgrade.go` 的 Release 流程是 CLI 自己发起的**唯一 HTTP 路径**（npm 渠道经 npm 进程联网）：
 
 | 项 | 值 |
 |---|---|

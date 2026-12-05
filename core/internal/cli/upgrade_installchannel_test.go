@@ -337,7 +337,7 @@ func TestRunNpmParsesOutputAndSurfacesFailure(t *testing.T) {
 	if err := os.WriteFile(npmBin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", dir) // 只留假 npm：契约测试禁止测试里读 PATH
 	if runtime.GOOS == "windows" {
 		// Windows 上 runNpm 用 exec.LookPath 找 npm.cmd；LookPath 认 PATHEXT。
 		t.Setenv("PATHEXT", ".CMD")
@@ -363,7 +363,7 @@ func TestGlobalRootRejectsRelativeOutput(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, npmBinaryName()), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", dir) // 只留假 npm：契约测试禁止测试里读 PATH
 	if runtime.GOOS == "windows" {
 		t.Setenv("PATHEXT", ".CMD")
 	}
