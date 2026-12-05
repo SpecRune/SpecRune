@@ -352,6 +352,37 @@ func TestRunNpmParsesOutputAndSurfacesFailure(t *testing.T) {
 	}
 }
 
+// npm i -g 的输出必须原样落到调用方的流（进度与权限报错当场可见），不被捕获吞掉。
+func TestRunNpmInheritStreamsToWriters(t *testing.T) {
+	dir := t.TempDir()
+	var script string
+	if runtime.GOOS == "windows" {
+		script = "@echo off\r\nif \"%~1\"==\"boom\" (echo boom 1>&2 & exit /b 1)\r\necho out-line\r\necho err-line 1>&2\r\nexit /b 0\r\n"
+	} else {
+		script = "#!/bin/sh\nif [ \"$1\" = boom ]; then echo boom 1>&2; exit 1; fi\necho out-line; echo err-line 1>&2\n"
+	}
+	if err := os.WriteFile(filepath.Join(dir, npmBinaryName()), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir) // 只留假 npm：契约测试禁止测试里读 PATH
+	if runtime.GOOS == "windows" {
+		t.Setenv("PATHEXT", ".CMD")
+	}
+	var out, errOut strings.Builder
+	if err := runNpmInherit([]string{"install", "-g", "specrune-pi@0.13.0"}, npmInstallTimeout, &out, &errOut); err != nil {
+		t.Fatalf("runNpmInherit: %v", err)
+	}
+	if !strings.Contains(out.String(), "out-line") || !strings.Contains(errOut.String(), "err-line") {
+		t.Fatalf("输出应原样落到调用方的流，got stdout=%q stderr=%q", out.String(), errOut.String())
+	}
+	if err := runNpmInherit([]string{"boom"}, npmViewTimeout, &out, &errOut); err == nil || !strings.Contains(err.Error(), "npm boom 失败") {
+		t.Fatalf("非零退出应报错，got %v", err)
+	}
+	if err := (npmDeps{}).installGlobal("specrune", "0.13.0"); err != nil {
+		t.Fatalf("零值 npmDeps 的流为 nil：输出丢弃即可，假 npm 返回 0 不该报错，got %v", err)
+	}
+}
+
 func TestGlobalRootRejectsRelativeOutput(t *testing.T) {
 	dir := t.TempDir()
 	var script string

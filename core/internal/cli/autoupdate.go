@@ -366,7 +366,7 @@ func runAutoUpdate(
 			} else {
 				hints = append(hints, fmt.Sprintf(
 					"! %s: 安装器 %s 还不支持自更新，运行 specrune upgrade 把它升到 %s",
-					plugin.adapter, plugin.from, cliVersion,
+					plugin.adapter, plugin.from, target,
 				))
 			}
 			commands = append(commands, autoUpdateCommand{

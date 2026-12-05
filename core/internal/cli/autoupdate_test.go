@@ -638,7 +638,7 @@ func TestAutoUpdateRoutesPluginByInstallerVersion(t *testing.T) {
 			if strings.Join(got.args, "\x00") != strings.Join(want, "\x00") {
 				t.Fatalf("旧安装器维持 install 老路 %v, got %v", want, got.args)
 			}
-			if !strings.Contains(logText, "安装器 0.12.1 还不支持自更新，运行 specrune upgrade 把它升到 v0.14.0") {
+			if !strings.Contains(logText, "安装器 0.12.1 还不支持自更新，运行 specrune upgrade 把它升到 0.14.0") {
 				t.Fatalf("旧安装器应在日志里给出出路:\n%s", logText)
 			}
 		})

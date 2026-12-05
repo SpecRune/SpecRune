@@ -41,6 +41,10 @@ type npmDeps struct {
 	view     func(pkg, version string) (string, error) // npm view <pkg>@<version> version
 	root     func() (string, error)                    // npm root -g
 	installG func(pkg, version string) error           // npm install -g <pkg>@<version>
+
+	// installG 为 nil 时 npm i -g 的输出原样写到这两个流：进度与权限报错要当场可见。
+	stdout io.Writer
+	stderr io.Writer
 }
 
 func (d npmDeps) viewVersion(pkg, version string) (string, error) {
@@ -83,8 +87,7 @@ func (d npmDeps) installGlobal(pkg, version string) error {
 	if d.installG != nil {
 		return d.installG(pkg, version)
 	}
-	_, err := runNpm([]string{"install", "-g", pkg + "@" + version}, npmInstallTimeout)
-	return err
+	return runNpmInherit([]string{"install", "-g", pkg + "@" + version}, npmInstallTimeout, d.stdout, d.stderr)
 }
 
 // npmBinaryName 是 PATH 上 npm 的可执行名；Windows 上 npm 是 .cmd 垫片，须经 cmd.exe。
@@ -98,18 +101,47 @@ func npmBinaryName() string {
 // runNpm 跑一次 npm 并返回 stdout。非零退出把 stderr 的末尾带进错误——
 // npm 的报错（E404、ETARGET、EACCES）本身就说明了原因。
 func runNpm(args []string, timeout time.Duration) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	path, err := exec.LookPath(npmBinaryName())
+	cmd, cancel, err := newNpmCmd(args, timeout)
 	if err != nil {
-		return "", fmt.Errorf("找不到 %s：%w", npmBinaryName(), err)
+		return "", err
 	}
-	cmd := autoUpdateCommand{path: path, args: args, viaCmd: runtime.GOOS == "windows"}.execCmdContext(ctx)
+	defer cancel()
 	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("npm %s 失败：%w%s", strings.Join(args, " "), err, npmErrorTail(err))
 	}
 	return string(out), nil
+}
+
+// runNpmInherit 跑一次 npm，输出原样落到调用方给的流：npm i -g 要跑几十秒，
+// 进度与权限报错必须当场可见，不捕获。
+func runNpmInherit(args []string, timeout time.Duration, stdout, stderr io.Writer) error {
+	cmd, cancel, err := newNpmCmd(args, timeout)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := cmd.Run(); err != nil {
+		if _, exited := errors.AsType[*exec.ExitError](err); exited {
+			return fmt.Errorf("npm %s 失败：%w（输出见上）", strings.Join(args, " "), err)
+		}
+		return fmt.Errorf("npm %s 失败：%w", strings.Join(args, " "), err)
+	}
+	return nil
+}
+
+// newNpmCmd 在 PATH 上找 npm 并带上超时；找不到时连 context 一起收拾干净。
+func newNpmCmd(args []string, timeout time.Duration) (*exec.Cmd, context.CancelFunc, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	path, err := exec.LookPath(npmBinaryName())
+	if err != nil {
+		cancel()
+		return nil, nil, fmt.Errorf("找不到 %s：%w", npmBinaryName(), err)
+	}
+	cmd := autoUpdateCommand{path: path, args: args, viaCmd: runtime.GOOS == "windows"}.execCmdContext(ctx)
+	return cmd, cancel, nil
 }
 
 // npmErrorTail 把 ExitError 里捕获的 stderr 取末 3 行并换行；没有 stderr 时为空。
@@ -130,6 +162,7 @@ func npmErrorTail(err error) string {
 // CLI 自己归 npm 管：升级 CLI = npm i -g specrune@<latest>。随后把当前项目里已装的
 // 宿主安装器钉到同一版本。--check 只报告两件事，不装任何东西。
 func (a *App) runNpmUpgrade(checkOnly bool, deps upgradeDeps) error {
+	deps.npm.stdout, deps.npm.stderr = a.Stdout, a.Stderr
 	latest, err := deps.npm.viewVersion("specrune", "latest")
 	if err != nil {
 		return fmt.Errorf("查不到 specrune 的最新版本: %w", err)
@@ -223,7 +256,7 @@ func (a *App) runInstallerUpgrade(deps upgradeDeps, adapter, pkg, target, repoRo
 		return nil
 	}
 	if code == 2 {
-		return fmt.Errorf("%s: 安装器 %s 还没有 upgrade 子命令；它已升到 npm 上的 %s，重跑 specrune-%s install 刷新安装", pkg, target, target, adapter)
+		return fmt.Errorf("%s: 安装器 %s 还没有 upgrade 子命令；npm 包已升到 %s，重跑 specrune-%s install 刷新安装", pkg, installer.path, target, adapter)
 	}
 	return fmt.Errorf("%s: 安装器 upgrade 退出 %d（输出见上）", pkg, code)
 }
