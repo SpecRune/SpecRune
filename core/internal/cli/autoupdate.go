@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -27,10 +28,14 @@ import (
 // 本文件不复制它们的语义，也不新增命令。任何检测或 spawn 失败都在内部吞掉，
 // `hook-serve` 的响应不因自动升级改变（req:upgrade-contract#auto-update-contract）。
 const (
-	envAutoUpdate       = "SPECRUNE_AUTO_UPDATE"
-	autoUpdateStateName = "auto-update.json"
-	autoUpdateLockName  = "auto-update.lock"
-	autoUpdateLogName   = "auto-update.log"
+	envAutoUpdate = "SPECRUNE_AUTO_UPDATE"
+	// installerSelfUpdateVersion 是第一个带 `upgrade` 子命令的宿主安装器版本。
+	// 跟随链只把不低于它的安装器切到 `upgrade --to <CLI 版本>`；更旧的安装器维持
+	// install 老路并提示。发布时须与首个含该子命令的 tag 对齐。
+	installerSelfUpdateVersion = "0.13.0"
+	autoUpdateStateName        = "auto-update.json"
+	autoUpdateLockName         = "auto-update.lock"
+	autoUpdateLogName          = "auto-update.log"
 
 	autoUpdateSchema  = 1
 	autoUpdateLockTTL = 30 * time.Minute
@@ -251,6 +256,19 @@ func autoUpdateEnabled(repoRoot string) bool {
 // 只读 `.specrune/.state/plugins/*.json`；读不懂或没有 version 的文件跳过。
 // 排序让状态文件在同样输入下逐字节稳定。
 func outdatedAutoUpdatePlugins(repoRoot, cliVersion string) []autoUpdatePluginCandidate {
+	all := installedAutoUpdatePlugins(repoRoot)
+	out := make([]autoUpdatePluginCandidate, 0, len(all))
+	for _, plugin := range all {
+		if autoUpdateNeeded(cliVersion, plugin.from) {
+			out = append(out, plugin)
+		}
+	}
+	return out
+}
+
+// installedAutoUpdatePlugins 读出 project 级安装状态里的全部 adapter 与版本，
+// 不按版本筛：`specrune upgrade` 要把每一个都钉到目标版本，不管它落后多少。
+func installedAutoUpdatePlugins(repoRoot string) []autoUpdatePluginCandidate {
 	dir := filepath.Join(specrune.SpecruneDir(repoRoot), "plugins")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -275,9 +293,7 @@ func outdatedAutoUpdatePlugins(repoRoot, cliVersion string) []autoUpdatePluginCa
 		if err := json.Unmarshal(raw, &installed); err != nil {
 			continue
 		}
-		if autoUpdateNeeded(cliVersion, installed.Version) {
-			out = append(out, autoUpdatePluginCandidate{adapter: adapter, from: installed.Version})
-		}
+		out = append(out, autoUpdatePluginCandidate{adapter: adapter, from: installed.Version})
 	}
 	slices.SortFunc(out, func(a, b autoUpdatePluginCandidate) int {
 		return strings.Compare(a.adapter, b.adapter)
@@ -339,21 +355,25 @@ func runAutoUpdate(
 			})
 		} else {
 			entry.Status = autoUpdateResultStarted
+			// 带 upgrade 的安装器自己钉版本：先 npm i -g 到 CLI 版本，再由新副本刷新
+			// 安装（req:upgrade-contract#installer-self-update）。更旧的安装器只会重跑
+			// install，插件版本永远停在原地——维持老路，日志里给出出路。
+			args := []string{"install", "--scope", "project", "--dir", repoRoot}
+			if installerSupportsSelfUpdate(plugin.from) {
+				args = []string{"upgrade", "--to", cliVersion, "--dir", repoRoot}
+			} else {
+				hints = append(hints, fmt.Sprintf(
+					"! %s: 安装器 %s 还不支持自更新，运行 specrune upgrade 把它升到 %s",
+					plugin.adapter, plugin.from, cliVersion,
+				))
+			}
 			commands = append(commands, autoUpdateCommand{
 				adapter: plugin.adapter,
 				path:    installer.path,
 				viaCmd:  installer.viaCmd,
-				args:    []string{"install", "--scope", "project", "--dir", repoRoot},
+				args:    args,
 				dir:     repoRoot,
 			})
-			// 上一轮真正 spawn 过安装器且这一轮的 from 未变，说明安装器没能升级自身
-			// （npm 全局包不随 CLI 升级）；只给日志提示，不动状态 schema 与注入文案。
-			if previous := previousPlugins[plugin.adapter]; previous != "" && previous == plugin.from {
-				hints = append(hints, fmt.Sprintf(
-					"! %s: 安装器未能推进版本（%s），可能需要 npm i -g specrune-%s@latest",
-					plugin.adapter, plugin.from, plugin.adapter,
-				))
-			}
 		}
 		state.Plugins = append(state.Plugins, entry)
 	}
@@ -403,11 +423,16 @@ func runAutoUpdate(
 	return state
 }
 
+// installerSupportsSelfUpdate 按项目状态里记的安装器版本判断它带不带 `upgrade` 子命令。
+func installerSupportsSelfUpdate(installerVersion string) bool {
+	return specrune.CompareVersions(installerVersion, installerSelfUpdateVersion) >= 0
+}
+
 // reconcileAutoUpdateState 在下一次检测发现项目骨架已推进到记录版本时，把上一次的
 // `started` 补成 `completed` 并写入 `lastRunVersion`。
 //
-// 判据只看项目骨架：适配器包版本由安装器自己写回，npm 全局包不随 CLI 升级时会
-// 永久落后，参与判定会让状态停在 started。
+// 判据只看项目骨架：适配器包版本由安装器自己写回（旧安装器则永远停在原地），
+// 参与判定会让状态停在 started。
 func reconcileAutoUpdateState(repoRoot string, state autoUpdateState) {
 	if state.Result != autoUpdateResultStarted || state.LastCheckedVersion == "" {
 		return
@@ -742,14 +767,18 @@ func startDetachedAutoUpdate(repoRoot, logPath string, command autoUpdateCommand
 }
 
 func (c autoUpdateCommand) execCmd() *exec.Cmd {
+	return c.execCmdContext(context.Background())
+}
+
+func (c autoUpdateCommand) execCmdContext(ctx context.Context) *exec.Cmd {
 	if !c.viaCmd {
-		return exec.Command(c.path, c.args...)
+		return exec.CommandContext(ctx, c.path, c.args...)
 	}
 	comspec := os.Getenv("ComSpec")
 	if comspec == "" {
 		comspec = "cmd.exe"
 	}
-	cmd := exec.Command(comspec)
+	cmd := exec.CommandContext(ctx, comspec)
 	// /s 的规则是「整串以引号开头且以引号结尾时剥掉最外层」；外层再包一对，
 	// 内层路径自己的引号才会原样留给 cmd.exe。
 	setAutoUpdateCommandLine(cmd, quoteWindowsArg(comspec)+` /d /s /c "`+c.windowsCommandLine()+`"`)

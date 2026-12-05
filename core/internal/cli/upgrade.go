@@ -52,6 +52,17 @@ type upgradeDeps struct {
 	client  *http.Client
 	token   string // 可选 GitHub 令牌；私有仓阶段必需（匿名一律 404）
 	exePath string // 运行中二进制的路径；空则由 os.Executable() 探测
+	// npm 渠道（req:upgrade-contract#installer-self-update）：查版本 / 找全局目录 /
+	// 装全局包走 npm，零值是真实 npm；测试注入替身。
+	npm             npmDeps
+	locateInstaller func(adapter string) (autoUpdateInstaller, error) // 零值按 PATH → exe 同级找 specrune-<adapter>
+}
+
+func (deps upgradeDeps) installerFor(adapter string) (autoUpdateInstaller, error) {
+	if deps.locateInstaller != nil {
+		return deps.locateInstaller(adapter)
+	}
+	return findAutoUpdateInstaller(adapter)
 }
 
 // newRequest 统一构造请求：带令牌时挂 Bearer，私有仓的 API 与资产下载
@@ -113,11 +124,11 @@ func (deps upgradeDeps) installChannel() string {
 
 // runUpgrade 执行升级主流程。拆出依赖参数纯粹为了测试注入。
 func (a *App) runUpgrade(checkOnly bool, deps upgradeDeps) error {
-	// npm 安装的二进制归 npm 管理：rename 替换会破坏下一次 npm 操作，
-	// 且启动器版本与平台包会失配。守卫必须在任何网络请求之前——`--check`
-	// 也拒绝，避免 npm 用户看到「可升级」却装不上（req:npm/npm-distribution#launcher-contract）。
+	// npm 安装的二进制归 npm 管：rename 替换会破坏下一次 npm 操作，且启动器版本
+	// 与平台包会失配。npm 渠道走 npm 自己的升级链，分流必须在任何网络请求之前，
+	// 不碰 GitHub（req:npm/npm-distribution#launcher-contract）。
 	if deps.installChannel() == specrune.InstallChannelNPM {
-		return fmt.Errorf("specrune 由 npm 安装，不能自更新。请运行: npm i -g specrune@latest")
+		return a.runNpmUpgrade(checkOnly, deps)
 	}
 	rel, err := fetchLatestRelease(deps)
 	if err != nil {
