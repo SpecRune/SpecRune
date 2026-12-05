@@ -1,6 +1,6 @@
 # Implement — 宿主插件安装器自更新
 
-依据：`prd.md` 需求 1–5、`design.md` 契约。前置任务 `../12-05-npx-bootstrap/` 已合入（`installer-core.mjs` 里的 `packageNameFromModuleUrl`、`npmGlobalRoot` 复用、`Taskfile.yml:61` 的测试枚举已加 `launcher.test.mjs`）。
+依据：`prd.md` 需求 1–5、`design.md` 契约。前置任务 `../12-05-npx-bootstrap/` 已合入（`installer-core.mjs` 里新增的 `isNpxRun`、`ensureGlobalPackage` 与 `readPackageVersion` 可复用，`Taskfile.yml:61` 的测试枚举已加 `launcher.test.mjs`、`npx-bootstrap.test.mjs`）。
 
 ## 开工前检查
 

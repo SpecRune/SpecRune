@@ -335,9 +335,9 @@ test("ensureGlobalPackage：win32 的 .cmd shim 同样跳过 _npx 条目", (t) =
   assert.equal(ensureGlobalPackage(PLUGIN, h.ctx).status, "hinted");
 });
 
-test("ensureGlobalPackage：占位版本或畸形版本（含未 stage 的 0.0.0）→ skipped，不跑 npm、不抛", (t) => {
+test("ensureGlobalPackage：占位版本或畸形版本（含未 stage 的 0.0.0 与本地试打包的 0.0.0-test）→ skipped，不跑 npm、不抛", (t) => {
   const spawnSync = fakeSpawn({ "root -g": () => ({ status: 0, stdout: "/nowhere\n", stderr: "" }) });
-  for (const version of ["0.0.0-dev", "0.0.0", "", "unknown", "1.0;rm -rf /"]) {
+  for (const version of ["0.0.0-dev", "0.0.0", "0.0.0-test", "", "unknown", "1.0;rm -rf /"]) {
     const h = makeCtx({ env: { PATH: "" }, spawnSync, tty: true });
     const result = ensureGlobalPackage({ ...PLUGIN, version }, h.ctx);
     assert.equal(result.status, "skipped", version);

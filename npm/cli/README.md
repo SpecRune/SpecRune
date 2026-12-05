@@ -15,7 +15,7 @@ specrune version
 
 - **Node.js >= 18**。
 - 推荐全局安装（`npm i -g specrune`）；项目内安装仍不支持。
-- `npx specrune <命令>` 也可以。npx 把包装进临时的 `_npx` 缓存目录，那份副本随时会被清，宿主钩子不能依赖它——所以经 npx 运行时，启动器在执行命令之前先找一份稳定的 `specrune`（`SPECRUNE_BIN` → PATH → `npm root -g`），没有或更旧时在交互终端里当场 `npm i -g specrune@<启动器版本>` 再继续；CI、`--dry-run`、没有终端时只在 stderr 打印该命令。`version` / `help` 这类只读入口不触发。
+- `npx specrune <命令>` 也可以。npx 把包装进临时的 `_npx` 缓存目录，那份副本随时会被清，宿主钩子不能依赖它——所以经 npx 运行时，启动器在执行命令之前先找一份稳定的 `specrune`：`SPECRUNE_BIN` 指了就用那份（哪怕更旧）；否则按 PATH → `npm root -g` 找，没有或更旧时在交互终端里当场 `npm i -g specrune@<启动器版本>` 再继续；CI、`--dry-run`、没有终端时只在 stderr 打印该命令。`version` / `help` 这类只读入口不触发。
 
 ## 升级
 

@@ -61,3 +61,35 @@ Notes:
 - 规范改写与既有口径：§anti-patterns 收窄为「非交互不得新装」与代码一致（`installer-core.mjs:698` 的判定与 `ensureGlobalCli` :581 同一式），与 §package-model 不冲突（两处说的是安装器的两条不同 `npm i -g` 路径），只有 F8 的措辞要分清。
 - 过渡风险：「旧启动器 + 新 Go」在已发布包里不存在（启动器与二进制同包同版本），现实路径只有「直接跑 `_npx` 里的 exe」，Go 兜底提示已覆盖；design.md:105-110 没写这条风险，只记在 implement.md:56 风险表——可接受。
 - 验收标准 1–4 的功能面代码与测试都落实；验收标准 5（文档/规范与实际一致）被 F2/F3/F4 拦住，F1 另违反需求 2。修复后需 Round 2。
+
+### Round 2 — 2026-12-05
+Diff: 9ce94fe3..ed74b688（1 个提交：ed74b688 质检第 1 轮修复）
+Reviewer: specrune-check（reviewer 子代理 del_mxacko86_z4y5；只读；报告原文 `.specrune/.runtime/review-r2-12-05-npx-bootstrap.md`，gitignore）
+Candidate: green
+Verdict: green
+New: F10（minor）启动器只认整串 `--dry-run`；F11（minor）README.md:40 与 npm/cli/README.md:18 仍把 `SPECRUNE_BIN` 并进「没有或更旧时装」；F12（nit）`0.0.0-test` 不在 skipped 之列
+复核: F1–F9 全部 resolved（逐条证据见原子代理报告；F2 的代码/规范/design 三处一致，README 两处残留记为 F11）
+Verified:
+- `node --test npm/cli/test/` 117 pass；`node --test npm/stage.test.mjs` 15 pass / 1 skipped
+- `cd core; go vet ./internal/cli/... ./internal/specrune/...` 通过；`golangci-lint run ./...` 0 issues
+- Windows 实跑真实 `installer-core.mjs` 与真实 `launcher.js` + 真实核心：`SPECRUNE_BIN` 指存在文件/目录 → present 零 spawn；不存在 → 往下找；`--dry-run` + TTY → hinted、只一次 `npm root -g`；`task archive --dry-run` → 零 install；`--dry-run=true` / `--dry-run=yes` → 发起 `npm i -g`（F10）；`task rename -- --dry-run` → 当 dry-run（方向安全）
+- `isPlaceholderVersion("0.0.0")` 与 `("0.0.0-test")` 均为 false，所以两处显式条件不冗余；线上包版本只来自 git tag（`npm/stage.mjs:85`）
+- `core/internal/cli/` 里 `--dry-run` 只以旗标出现，无子命令把它吞成位置参数
+Not run: `go test ./internal/cli/...`（本轮 diff 不含 Go）；M1–M6 手工验收未复跑
+Notes:
+- F4 四者一致：prd 验收标准 3、规范 :232-235、`installer-core.mjs:2287`、五个插件 README
+- 验收标准 5 仍被 F11 拦住一半（两处 README）；F10 是反目标的边角拼写
+
+#### F10 · minor · npm/cli/lib/launcher.js:253
+Evidence: `dryRun: argv.includes("--dry-run")` 只认整串；Go 端 `parseArgs` 还接受 `--dry-run=true` / `-dry-run`（`core/internal/cli/cli.go:389-393`、`boolFlag` :478-481）。Windows 实跑：`task archive --dry-run=true` 与 `--dry-run=yes` 都发起了 `npm i -g`。
+- Fix (Round 2 后): 新增 `wantsDryRun(argv)`——`--` 之后停；`--dry-run` / `-dry-run`；`--dry-run=<值>` 只认 `true / yes / 1 / on`（不分大小写）；launcher.test.mjs 表加 `-dry-run`、`=true`、`=YES`、`=false`、`-- --dry-run` 五行。`node --test npm/cli/test/` 117 pass。
+
+#### F11 · minor · README.md:40（同 npm/cli/README.md:18）
+Evidence: 两处仍写「`SPECRUNE_BIN` → PATH → `npm root -g`，没有或更旧时装」，与代码「`SPECRUNE_BIN` 存在即认、不比版本」不符。
+- Fix (Round 2 后): 两处改为「`SPECRUNE_BIN` 指了就用那份（哪怕更旧）；否则按 PATH → `npm root -g` 找，没有或更旧时在交互终端里当场 `npm i -g …」。
+
+#### F12 · nit · npm/cli/lib/installer-core.mjs:663-664
+Evidence: Taskfile 本地试打包的版本是 `0.0.0-test`（`--tag v0.0.0-test`），不是 `0.0.0`；TTY 下会真去 `npm i -g specrune@0.0.0-test`（线上 E404 → failed，退出码不变）。
+- Fix (Round 2 后): 条件改为 `/^0\.0\.0(?:-|$)/.test(want)`，注释改为「仓库模板与 Taskfile 本地试打包（`--tag v0.0.0-test`）的版本」；npx-bootstrap.test.mjs 占位版本表加 `0.0.0-test`。design.md 状态表同步。
+
+Round 2 后补修（F10–F12）未再派发第 3 轮：三条都是 minor/nit，改动各有用例锁死（dry-run 别名表、占位版本表）或纯文案（README 两处）；`node --test npm/cli/test/` 117 pass、`npm/stage.test.mjs` 15 pass。

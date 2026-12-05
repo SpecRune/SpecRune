@@ -139,9 +139,14 @@ test("main：present 不打印；其余状态打印各自的文案；五种状�
   }
 });
 
-test("main：argv 带 --dry-run → 引导按 dry-run 跑（只提示不装）", async (t) => {
+test("main：argv 带 --dry-run（含 Go 端认可的别名写法）→ 引导按 dry-run 跑（只提示不装）", async (t) => {
   for (const [argv, dryRun] of [
     [["task", "archive", "--dry-run"], true],
+    [["task", "archive", "-dry-run"], true],
+    [["task", "archive", "--dry-run=true"], true],
+    [["task", "archive", "--dry-run=YES"], true],
+    [["task", "archive", "--dry-run=false"], false],
+    [["task", "rename", "--", "--dry-run"], false],
     [["task", "archive"], false],
   ]) {
     let seen;

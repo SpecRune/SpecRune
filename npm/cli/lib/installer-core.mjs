@@ -660,8 +660,8 @@ export function ensureGlobalPackage({ name, version, bin, probeVersion = false, 
   const want = String(version || "").trim();
   const command = bin || name;
   const manual = `npm i -g ${name}@${want}`;
-  // 0.0.0 是仓库里未 stage 的包版本（Taskfile 的本地试打包），npm 上也没有它。
-  if (want === "0.0.0" || isPlaceholderVersion(want) || !NPM_SPEC_VERSION.test(want)) {
+  // 0.0.0 系是仓库模板与 Taskfile 本地试打包（`--tag v0.0.0-test`）的版本，npm 上没有它。
+  if (/^0\.0\.0(?:-|$)/.test(want) || isPlaceholderVersion(want) || !NPM_SPEC_VERSION.test(want)) {
     return {
       status: "skipped",
       message:

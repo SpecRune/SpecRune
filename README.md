@@ -37,7 +37,7 @@ specrune version
 ```
 
 - `specrune` 启动器需要 **Node.js >= 18**；五个宿主插件包（`specrune-opencode` 等）需要 **>= 20**。
-- 推荐全局安装（`-g`）。`npx specrune <命令>` 也可以：经 npx 运行时，启动器先找一份稳定的 `specrune`（`SPECRUNE_BIN` → PATH → `npm root -g`），没有或更旧时在交互终端里当场 `npm i -g specrune@<同版本>`，再执行命令；CI、`--dry-run` 或没有终端时只打印该命令，不自动装。项目内安装（`npm i specrune`）仍不支持。
+- 推荐全局安装（`-g`）。`npx specrune <命令>` 也可以：经 npx 运行时，启动器先找一份稳定的 `specrune`——`SPECRUNE_BIN` 指了就用那份（哪怕更旧）；否则按 PATH → `npm root -g` 找，没有或更旧时在交互终端里当场 `npm i -g specrune@<同版本>`，再执行命令；CI、`--dry-run` 或没有终端时只打印该命令，不自动装。项目内安装（`npm i specrune`）仍不支持。
 - 五个宿主插件包**不带 CLI**（不再依赖 `specrune` 包），整台机器共用上面这一份。装插件时若机器上还没有 `specrune`，安装器会当场 `npm i -g <插件同版本>` 补上；在 CI、`--dry-run` 或没有终端的环境里不自动装，直接打印该命令并以非 0 退出。这种情况下先手动 `npm i -g specrune`（或 npm 包里的 `specrune-<os>-<arch>` 平台包）再重跑安装。
 - npm 下升级用 `npm i -g specrune@latest`。`specrune upgrade` 识别到 npm 渠道会直接拒绝——二进制归 npm 管理，自更新会破坏下一次 npm 操作。
 

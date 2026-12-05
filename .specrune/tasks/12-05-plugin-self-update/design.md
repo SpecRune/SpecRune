@@ -31,7 +31,7 @@ specrune upgrade（npm 渠道，用户在场）                hook-serve → ma
 `upgrade [--check] [--json] [--to <ver>] [--dir <root>]`，退出码 0 成功 / 1 运行失败 / 2 用法错（与 `commandUsage` 的表一致）；`--check` 拒 `--dry-run/--force`，同 `status`：
 
 ```
-pkg        = packageNameFromModuleUrl(adapter.moduleUrl)      // A 任务引入
+pkg        = adapter.packageName                                  // 5 个适配器都已声明（DSH 是 specrune-dsh-host）
 ownRoot    = dirname(pkg 目录)
 globalRoot = realpath(npmGlobalRoot())/<pkg>                 // package.json 存在才算
 current    = globalRoot ? version(globalRoot/package.json) : adapter.version
@@ -137,7 +137,7 @@ if specrune.CompareVersions(plugin.version, installerSelfUpdateVersion) >= 0 {
 | 选择 | 安装器自带 `--version` / `upgrade`（包升级 + 交接全局新副本 + 刷新）；CLI npm 渠道 `upgrade` = 包升级 + 调安装器刷新；跟随链只换命令，不加 CLI 内部命令 |
 | 原因 | 安装器最了解自己的包与状态；detached 链不能在 hook 进程里跑 npm；从 0.13.0 起旧安装器都有 `upgrade`，链只需换参数 |
 | 代价 / 权衡 | 首次过渡需手动 `specrune upgrade` 一次（用户接受，不为此加命令）；Go 与 JS 各一处 `npm i -g`；升级多一次进程启动 |
-| 影响范围 | `npm/cli/lib/installer-core.mjs`（镜像进 5 个插件包）、`core/internal/cli/upgrade.go`、`autoupdate.go`、新 `npm.go`、`upgrade-contract.md`、`npm-distribution.md`、README 升级段 |
+| 影响范围 | `npm/cli/lib/installer-core.mjs`（镜像进 5 个插件包；复用 A 任务加的 `ensureGlobalPackage` 同族工具：`npmGlobalRoot`、`readPackageVersion`、`spawnCapture`）、`core/internal/cli/upgrade.go`、`autoupdate.go`、新 `npm.go`、`upgrade-contract.md`、`npm-distribution.md`、README 升级段 |
 | 重新评估条件 | 插件出现非 npm 分发（二进制插件）或 pnpm 全局成为默认布局时，`upgrade` 的「npm 全局包」前提要放宽 |
 
 ## 备选方案

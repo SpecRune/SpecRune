@@ -54,7 +54,7 @@ Go 二进制：init 只在「npx 临时目录 且 没收到 SPECRUNE_NPX_BOOTSTR
 | 找到且 `compareVersions(found, version) >= 0` | `present` | 无 |
 | 找不到或更旧，`stdout.isTTY && !env.CI && !dryRun` | `installed` / `failed` | `npm i -g <name>@<version>`（300 s）→ 复探；失败给手工命令 + EACCES/EPERM 的 prefix 提示（沿用 `installGlobalCli` 文案） |
 | 找不到或更旧，非交互或 dry-run | `hinted` | stderr：`npm i -g <name>@<version>` |
-| 本次副本的版本是占位（空 / `unknown` / `-dev` / 未 stage 的 `0.0.0`）或不是 `x.y.z` | `skipped` | 无：npm 上没有这个版本，不自动装，只提示手动安装 |
+| 本次副本的版本是占位（空 / `unknown` / `-dev`）、未 stage 的 `0.0.0`、本地试打包的 `0.0.0-test`，或不是 `x.y.z` | `skipped` | 无：npm 上没有这个版本，不自动装，只提示手动安装 |
 
 4. 只写 stderr，不抛错，不改调用方退出码（`--json` 的 stdout 保持纯 JSON）。`SPECRUNE_BIN` 那份版本读不到按「已存在」处理（`present`）；占位版本只看本次副本的（上表 `skipped`）。
 5. `probeVersion`（仅启动器传 `true`）：PATH 上找到的 CLI 才 spawn `--version` 读版本。插件包的 shim 不支持 `--version`（B 之前），一律不探测，只认 `npm root -g` 下的 `package.json`。
@@ -77,7 +77,7 @@ if (await core.isNpxRun({ env, moduleUrl })) {
 - `deps`（测试注入）：`env`、`stdout`、`stderr`、`spawn`、`spawnSync`、`loadCore`、`resolvePackageJson`；生产入口不传。
 - 启动器**每次**都动态 import 安装核心来调 `isNpxRun`（实测 node 基线 66 ms → 73 ms，约 +7 ms；钩子每轮本就付约 66 ms 的 node 启动），不在启动器里复制判定。规范禁的是运行期 spawn npm（200–500 ms），不是这次 import。
 - `version` / `-v` / `--version` / `help` / `--help` / `-h` / 无参数不触发引导（只读入口不该有安装副作用）。
-- argv 带 `--dry-run` 时引导按 dry-run 跑：只提示不装（用户说了只看计划，就不能顺手写全局）。
+- argv 带 `--dry-run` 时引导按 dry-run 跑：只提示不装（用户说了只看计划，就不能顺手写全局）。判定与 Go 端 `parseArgs` 同一语法：`--` 之后不算旗标；`--dry-run` / `-dry-run`；`--dry-run=<值>` 只认 `true / yes / 1 / on`。
 - `ensureGlobalPackage` 传 `probeVersion: true`：`specrune` 是唯一支持 `--version` 的 bin，PATH 上的副本可以读版本；`present` 不打印，其余结果把 `message` 写到 stderr；五种结果都注入 env。
 - **不重执行稳定副本**：本次命令由用户点名的那份 npx 副本跑完。钩子、安装器、跟随链各自按 PATH → `npm root -g` 找稳定副本，不需要「当前进程就是稳定副本」。
 - 异常全部在 `main` 内 `catch` → `fail()`（退出 1、不打印堆栈），与现有错误风格一致。
