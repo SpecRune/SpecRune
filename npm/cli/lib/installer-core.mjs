@@ -855,14 +855,6 @@ function npmFailureHint(stderrText) {
     : "";
 }
 
-function tailLines(text, count = 3) {
-  const lines = String(text || "")
-    .split("\n")
-    .map((line) => line.trimEnd())
-    .filter(Boolean);
-  return lines.slice(-count).join("\n");
-}
-
 export class UsageError extends Error {}
 
 function failUsage(message) {
@@ -2747,12 +2739,14 @@ export function createInstaller(adapter, overrides = {}) {
         timeout: 300000,
         ...(opts.json ? {} : { stdio: "inherit" }),
       });
-      if (opts.json && installed && installed.stderr) ctx.stderr.write(installed.stderr);
+      // --json 下 npm 的 stderr 被捕获：原样转写（成败都写回）。非 --json 时它直接落在
+      // 用户的终端上（stdio 继承，npm 的进度条也走 stderr），这里拿到的是 null。
+      const npmStderr = (installed && installed.stderr) || "";
+      if (npmStderr) ctx.stderr.write(npmStderr.endsWith("\n") ? npmStderr : `${npmStderr}\n`);
       if (!installed || installed.error || installed.status !== 0) {
-        const detail = tailLines(installed && installed.stderr);
-        ctx.stderr.write(
-          `${command}: npm install -g ${spec} 失败。${detail ? `\n${detail}\n` : ""}${npmFailureHint(installed && installed.stderr)}`,
-        );
+        // 拿得到 npm 的 stderr 就按内容提示（EACCES / EPERM），拿不到只补通用引导。
+        const hint = npmFailureHint(npmStderr) || "若是权限问题：在权限足够的终端里手动执行该命令后重跑。\n";
+        ctx.stderr.write(`${command}: npm install -g ${spec} 失败。\n${hint}`);
         return 1;
       }
       const after = readPackageVersion(globalDir);

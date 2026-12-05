@@ -109,8 +109,12 @@ function harness(t, options = {}) {
       const found = known[spec];
       return found ? { status: 0, stdout: `${found}\n`, stderr: "" } : { status: 1, stdout: "", stderr: "E404" };
     },
-    install: ({ args }) => {
-      if (installStatus !== 0) return { status: installStatus, stdout: "", stderr: "npm ERR! code EACCES" };
+    install: ({ args, options }) => {
+      // 与真实 spawnSync 一致：被继承的流在返回值里是 null，不替用户“补”内容。
+      const inherited = (stream) => options.stdio === "inherit" || (Array.isArray(options.stdio) && options.stdio.includes("inherit"));
+      if (installStatus !== 0) {
+        return { status: installStatus, stdout: inherited(1) ? null : "", stderr: inherited(2) ? null : "npm ERR! code EACCES" };
+      }
       installed = installedVersion;
       if (installed) writePackage(globalDir, installed);
       return { status: 0, stdout: "", stderr: installStderr };
@@ -293,12 +297,15 @@ test("upgrade：npm 上没有目标版本 → 退出 1，不装", async (t) => {
   assert.equal(npmCalls(h.spawnSync).some((call) => call.args[0] === "install"), false);
 });
 
-test("upgrade：npm i -g 失败 → 退出 1，不交接，未写盘", async (t) => {
+test("upgrade：npm i -g 失败 → 退出 1，不交接，未写盘；拿不到 npm 的 stderr 时给通用引导", async (t) => {
   const h = harness(t, { globalVersion: "1.0.0", installStatus: 1, globalState: true });
   const before = readFileSync(h.statePath.global, "utf8");
   assert.equal(await h.installer.main(["upgrade"]), 1);
+  const install = npmCalls(h.spawnSync).find((call) => call.args[0] === "install");
+  assert.equal(install.options.stdio, "inherit", "npm 的进度与原始报错直接落在用户终端上");
   assert.match(h.stderr(), /npm install -g specrune-fake@1\.1\.0 失败/);
-  assert.match(h.stderr(), /全局 npm 目录不可写/);
+  assert.match(h.stderr(), /权限足够的终端/);
+  assert.doesNotMatch(h.stderr(), /全局 npm 目录不可写/, "拿不到 npm 的 stderr 就不猜具体原因");
   assert.equal(handoffCalls(h.spawnSync).length, 0);
   assert.equal(h.skillsCalls.length, 0);
   assert.equal(readFileSync(h.statePath.global, "utf8"), before);
@@ -364,6 +371,19 @@ test("upgrade --json：交接时 --json 也带给新副本", async (t) => {
   await h.installer.main(["upgrade", "--json"]);
   const [handoff] = handoffCalls(h.spawnSync);
   assert.deepEqual(handoff.args.slice(1), ["upgrade", "--to", "1.1.0", "--json"]);
+});
+
+test("upgrade --json：npm i -g 失败 → stderr 转写 npm 输出并按内容给权限提示，stdout 保持干净", async (t) => {
+  const h = harness(t, { globalVersion: "1.0.0", installStatus: 1, globalState: true });
+  assert.equal(await h.installer.main(["upgrade", "--to", "1.1.0", "--json"]), 1);
+  assert.equal(h.stdout(), "");
+  assert.match(
+    h.stderr(),
+    /^npm ERR! code EACCES\nspecrune-fake: npm install -g specrune-fake@1\.1\.0 失败。\n全局 npm 目录不可写/m,
+    "npm 的 stderr 原样转写一次，不重复尾巴",
+  );
+  assert.match(h.stderr(), /全局 npm 目录不可写/);
+  assert.equal(handoffCalls(h.spawnSync).length, 0);
 });
 
 test("upgrade --json 真升级：npm i -g 的输出不进 stdout，告警转写到 stderr", async (t) => {
