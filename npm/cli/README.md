@@ -14,7 +14,8 @@ specrune version
 ## 运行要求
 
 - **Node.js >= 18**。
-- **只支持全局安装**（`npm i -g specrune`）。项目内安装与 `npx specrune init` 都不受支持：npx 把包装进临时 `_npx` 目录，命令退出后即被清掉，`init` 装配的宿主钩子会指向不存在的路径（`init` 在该目录下会拒绝并提示先全局安装）。
+- 推荐全局安装（`npm i -g specrune`）；项目内安装仍不支持。
+- `npx specrune <命令>` 也可以。npx 把包装进临时的 `_npx` 缓存目录，那份副本随时会被清，宿主钩子不能依赖它——所以经 npx 运行时，启动器在执行命令之前先找一份稳定的 `specrune`（`SPECRUNE_BIN` → PATH → `npm root -g`），没有或更旧时在交互终端里当场 `npm i -g specrune@<启动器版本>` 再继续；CI、`--dry-run`、没有终端时只在 stderr 打印该命令。`version` / `help` 这类只读入口不触发。
 
 ## 升级
 
@@ -39,6 +40,8 @@ npm i -g specrune@latest
 
 启动器给子进程注入 `SPECRUNE_LAUNCHER=npm`，SpecRune 据此识别自己由 npm 安装（这类安装不应走
 `specrune upgrade` 自更新）。
+
+经 npx 运行时启动器还会注入 `SPECRUNE_NPX_BOOTSTRAP=<present|installed|hinted|failed|skipped>`，记录引导结果；`init` 据此决定是否再提示一次（绕过启动器直接执行缓存里的二进制时才会提示）。
 
 npm 安装不执行任何 install/postinstall 脚本，也没有额外的网络下载。
 

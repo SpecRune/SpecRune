@@ -27,9 +27,9 @@ Codex 只支持项目级；缺 `.specrune/workflow.md` 时安装器会先自动�
 `npm/cli/lib/installer-core.mjs`）；本包只保留 Codex 的落点、模板与 `hooks.json`
 键级合并。入口命令不变：`specrune-codex install` 仍是用户入口。
 
-不要用 `npx specrune-codex install` 常驻：npx 把包解到临时的 `_npx` 目录，
-退出即清；已落盘的 agents 与 hook 配置不受影响，但 `status`、升级与再次安装都得
-重新下载。整机一个 specrune 都找不到、又不在交互终端里时，安装器打印
+`npx specrune-codex install` 也可以：装完后安装器会在交互终端里把自己落成 npm 全局
+（`npm i -g specrune-codex@<本包版本>`），之后 `status`、升级与再次安装直接用
+`specrune-codex`；非交互环境只打印这条命令。整机一个 specrune 都找不到、又不在交互终端里时，安装器打印
 `npm i -g specrune` 后以非 0 退出，**不落盘** agents、`hooks.json` 与状态文件——
 半装状态比没装更难查。
 
