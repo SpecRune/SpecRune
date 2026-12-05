@@ -102,17 +102,27 @@ test("main：npx 运行先落全局，结果写进 stderr 与子进程 env", asy
   const [signal, spec, ctx] = [seen[0][1], seen[1][1], seen[1][2]];
   assert.equal(signal.env.npm_lifecycle_event, "npx");
   assert.match(signal.moduleUrl, /npm[\\/]cli$/, "包根是启动器所在包，不是平台包");
-  assert.deepEqual(spec, { name: LAUNCHER_NAME, version: LAUNCHER_VERSION, bin: LAUNCHER_NAME, probeVersion: true });
+  assert.deepEqual(spec, {
+    name: LAUNCHER_NAME,
+    version: LAUNCHER_VERSION,
+    bin: LAUNCHER_NAME,
+    probeVersion: true,
+    binEnv: "SPECRUNE_BIN",
+  });
+  assert.equal(ctx.dryRun, false, "不带 --dry-run");
   assert.equal(ctx.env.npm_lifecycle_event, "npx");
   assert.equal(d.spawn.calls[0].options.env.SPECRUNE_NPX_BOOTSTRAP, "installed");
   assert.equal(d.spawn.calls[0].options.env.SPECRUNE_LAUNCHER, "npm");
   assert.match(d.stderrText(), /已全局安装 specrune@/);
 });
 
-test("main：present 不打印；hinted 打印手工命令；两者都注入 env", async (t) => {
+test("main：present 不打印；其余状态打印各自的文案；五种状态都注入 env", async (t) => {
   for (const [status, message, printed] of [
     ["present", "", false],
+    ["installed", "已全局安装 specrune@0.0.0", true],
     ["hinted", "本次经 npx 运行…请执行：npm i -g specrune@0.0.0", true],
+    ["failed", "npm i -g specrune@0.0.0 失败。", true],
+    ["skipped", "本次运行的 specrune 是开发版本", true],
   ]) {
     const d = deps(t, {
       env: { PATH: "", npm_command: "exec" },
@@ -125,11 +135,47 @@ test("main：present 不打印；hinted 打印手工命令；两者都注入 env
     await flushed();
     assert.equal(d.spawn.calls[0].options.env.SPECRUNE_NPX_BOOTSTRAP, status);
     assert.equal(d.stderrText() !== "", printed, status);
+    assert.equal(d.stdoutText(), "", status);
   }
 });
 
+test("main：argv 带 --dry-run → 引导按 dry-run 跑（只提示不装）", async (t) => {
+  for (const [argv, dryRun] of [
+    [["task", "archive", "--dry-run"], true],
+    [["task", "archive"], false],
+  ]) {
+    let seen;
+    const d = deps(t, {
+      env: { PATH: "", npm_lifecycle_event: "npx" },
+      loadCore: async () => ({
+        isNpxRun: () => true,
+        ensureGlobalPackage: (spec, ctx) => {
+          seen = ctx.dryRun;
+          return { status: "hinted", message: "" };
+        },
+      }),
+    });
+    await main(argv, d);
+    await flushed();
+    assert.equal(seen, dryRun, argv.join(" "));
+  }
+});
+
+test("main：真实安装核心 + 开发版本 → skipped，零 npm 调用，提示在 stderr", async (t) => {
+  const spawnSync = () => {
+    throw new Error("skipped 不得调用 npm");
+  };
+  const d = deps(t, { env: { PATH: "", npm_lifecycle_event: "npx" }, loadCore: undefined, spawnSync });
+  await main(["init", "--json"], d);
+  await flushed();
+  assert.equal(d.spawn.calls[0].options.env.SPECRUNE_NPX_BOOTSTRAP, "skipped");
+  assert.deepEqual(d.spawn.calls[0].args, ["init", "--json"]);
+  assert.match(d.stderrText(), /开发版本/);
+  assert.equal(d.stdoutText(), "");
+});
+
 test("main：version / help 等只读入口与无参数都不做引导", async (t) => {
-  for (const argv of [["version"], ["--version"], ["help"], ["--help"], ["-h"], []]) {
+  for (const argv of [["version"], ["-v"], ["--version"], ["help"], ["--help"], ["-h"], []]) {
     const d = deps(t, { env: { PATH: "", npm_lifecycle_event: "npx" } });
     await main(argv, d);
     await flushed();

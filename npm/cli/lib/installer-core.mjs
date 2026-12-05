@@ -649,15 +649,19 @@ function readPackageVersion(dir) {
 //   hinted     非交互 / CI / dry-run：只给手打命令（req:npm/npm-distribution#anti-patterns）
 //   failed     npm 非零退出，或装完仍找不到
 //   skipped    版本是占位符或拼不成 npm spec：npm 上不存在那个版本
-// 只写 ctx.stdout 的进度行、返回提示文案；不抛错、不改调用方退出码——这是主命令
-// 之外的附加动作，不能把已完成的安装拖成失败。
+// 只写 ctx.stderr 的进度行、返回提示文案；不抛错、不改调用方退出码——这是主命令
+// 之外的附加动作，不能把已完成的安装拖成失败，也不能污染 `--json` 的 stdout。
 // probeVersion：PATH 上那份的 --version 可读时才传（CLI）；宿主安装器的 shim 在
 // 支持 --version 之前不能拿它探测——未知旗标会被当成 install 执行。
-export function ensureGlobalPackage({ name, version, bin, probeVersion = false }, ctx = {}) {
+// binEnv：环境变量名（启动器传 "SPECRUNE_BIN"）：它指向的那份就是「就要这一份」，
+// 存在即认（不比版本、不探测、不装），排在 PATH 之前；不存在则照常往下找
+// （安装器自己的 ensureSharedCli 会告警）。
+export function ensureGlobalPackage({ name, version, bin, probeVersion = false, binEnv }, ctx = {}) {
   const want = String(version || "").trim();
   const command = bin || name;
   const manual = `npm i -g ${name}@${want}`;
-  if (isPlaceholderVersion(want) || !NPM_SPEC_VERSION.test(want)) {
+  // 0.0.0 是仓库里未 stage 的包版本（Taskfile 的本地试打包），npm 上也没有它。
+  if (want === "0.0.0" || isPlaceholderVersion(want) || !NPM_SPEC_VERSION.test(want)) {
     return {
       status: "skipped",
       message:
@@ -670,9 +674,13 @@ export function ensureGlobalPackage({ name, version, bin, probeVersion = false }
   const spawn = typeof ctx.spawnSync === "function" ? ctx.spawnSync : spawnSync;
   const exists = typeof ctx.exists === "function" ? ctx.exists : existsSync;
   const skipNpx = (dir) => hasPathSegment(dir, "_npx");
+  const fromEnv = binEnv ? String(env[binEnv] || "").trim() : "";
 
-  // 稳定副本只认两处：PATH 上不在 _npx 里的条目，npm 全局目录下的同名包。
+  // 稳定副本只认三处：SPECRUNE_BIN 指的那份、PATH 上不在 _npx 里的条目、npm 全局目录下的同名包。
   const find = () => {
+    if (fromEnv && exists(fromEnv)) {
+      return { path: fromEnv, source: "env", version: "" };
+    }
     const onPath = findCommandOnPath(command, { env, platform, exists, skipDir: skipNpx });
     if (onPath) {
       return {
@@ -703,8 +711,8 @@ export function ensureGlobalPackage({ name, version, bin, probeVersion = false }
     return { status: "hinted", message: `本次经 npx 运行，${where}；要长期使用请执行：${manual}` };
   }
 
-  if (typeof ctx.stdout.write === "function") {
-    ctx.stdout.write(`正在安装 ${name}@${want} 到 npm 全局（${manual}）…\n`);
+  if (ctx.stderr && typeof ctx.stderr.write === "function") {
+    ctx.stderr.write(`正在安装 ${name}@${want} 到 npm 全局（${manual}）…\n`);
   }
   const result = spawnCapture(spawn, npmCommand(platform), ["install", "-g", `${name}@${want}`], {
     env,
@@ -732,15 +740,23 @@ export function ensureGlobalPackage({ name, version, bin, probeVersion = false }
       message: `已执行 ${manual}，但仍找不到 ${command}；请确认 npm 全局 bin 目录在 PATH 里。`,
     };
   }
-  const message = upToDate(after)
-    ? `已全局安装 ${name}@${want}，之后可直接运行 ${command}。`
-    : `已执行 ${manual}，但 PATH 上的 ${command} 仍是 ${after.version}；请调整 PATH 顺序。`;
+  if (!upToDate(after)) {
+    return {
+      status: "installed",
+      path: after.path,
+      message: `已执行 ${manual}，但 PATH 上的 ${command} 仍是 ${after.version}；请调整 PATH 顺序。`,
+    };
+  }
+  const message =
+    after.source === "npm-root"
+      ? `已全局安装 ${name}@${want} 到 ${after.path}；npm 全局 bin 目录不在 PATH 里，加进 PATH 后运行 ${command}。`
+      : `已全局安装 ${name}@${want}，之后可直接运行 ${command}。`;
   return { status: "installed", path: after.path, message };
 }
 
-// 经 npx 运行的安装器在成功落盘后把自己落成全局安装。dry-run、失败或非 npx 运行
-// 都不做：npx 那份已经把活干完，缺的只是 status / uninstall / 自动跟随链能找到
-// 一份稳定的安装器。
+// 经 npx 运行的安装器在成功落盘后把自己落成全局安装。失败或非 npx 运行都不做：
+// npx 那份已经把活干完，缺的只是 status / uninstall / 自动跟随链能找到一份稳定的
+// 安装器。dry-run 也走这里：ensureGlobalPackage 在 dry-run 下只提示不装。
 function bootstrapSelf(adapter, ctx) {
   const packageName = adapter.packageName;
   if (!packageName || !isNpxRun({ env: ctx.env, moduleUrl: adapter.moduleUrl })) return;
@@ -2268,7 +2284,7 @@ export function createInstaller(adapter, overrides = {}) {
       );
       if (exitCode === 0) exitCode = 1;
     }
-    if (!opts.dryRun && exitCode === 0) bootstrapSelf(adapter, ctx);
+    if (exitCode === 0) bootstrapSelf(adapter, ctx);
     return exitCode;
   }
 

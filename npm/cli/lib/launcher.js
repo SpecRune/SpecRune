@@ -67,7 +67,10 @@ const TARGETS = {
 const FORWARDED_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
 
 // 只读入口与无参数（打印帮助）不做 npx 引导：看一眼版本不该顺手装全局包。
-const INFO_ONLY_ARGS = new Set(["version", "--version", "help", "--help", "-h"]);
+const INFO_ONLY_ARGS = new Set(["version", "-v", "--version", "help", "--help", "-h"]);
+
+// 稳定副本先认 SPECRUNE_BIN 指的那份（与规范 §launcher-contract、resolveGlobalCli 同序）。
+const BIN_ENV = "SPECRUNE_BIN";
 
 // 启动器把 npx 引导的结果传给二进制：init 据此决定要不要再提示一次先全局安装。
 const NPX_BOOTSTRAP_ENV = "SPECRUNE_NPX_BOOTSTRAP";
@@ -181,15 +184,17 @@ function run(binPath, args, env = injectLauncherEnv(process.env), spawnImpl = sp
 // 否则 { status, message }。本次命令仍由 npx 这份跑完、不重执行稳定副本：钩子与
 // 安装器各自按 PATH → npm root -g 找稳定副本，不需要「当前进程就是稳定副本」。
 // 异常交给 main 转 fail()：退出 1、不打印堆栈，与平台包缺失同一口径。
-async function bootstrapStableCopy({ name, version }, deps, env) {
+// argv 带 --dry-run 时只提示不装：用户说了只看计划，就不能顺手写全局。
+async function bootstrapStableCopy({ name, version }, deps, env, { dryRun }) {
   const loadCore = deps.loadCore || (() => import("./installer-core.mjs"));
   const core = await loadCore();
   const moduleUrl = pathToFileURL(path.join(__dirname, "..")).href;
   if (!core.isNpxRun({ env, moduleUrl })) return null;
   return core.ensureGlobalPackage(
-    { name, version, bin: name, probeVersion: true },
+    { name, version, bin: name, probeVersion: true, binEnv: BIN_ENV },
     {
       env,
+      dryRun,
       stdout: deps.stdout || process.stdout,
       stderr: deps.stderr || process.stderr,
       platform: process.platform,
@@ -244,7 +249,9 @@ async function main(argv = process.argv.slice(2), deps = {}) {
   if (argv.length > 0 && !INFO_ONLY_ARGS.has(argv[0])) {
     let result;
     try {
-      result = await bootstrapStableCopy({ name: packageName, version: launcherVersion }, deps, env);
+      result = await bootstrapStableCopy({ name: packageName, version: launcherVersion }, deps, env, {
+        dryRun: argv.includes("--dry-run"),
+      });
     } catch (error) {
       fail(`npx 引导失败：${error && error.message ? error.message : error}`, stderr);
       return;

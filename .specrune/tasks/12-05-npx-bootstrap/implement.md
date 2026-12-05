@@ -12,20 +12,20 @@
 
 ### 1. 安装器核心 `npm/cli/lib/installer-core.mjs`
 
-- [x] 新增并导出 `isNpxRun({ env, moduleUrl })`、`ensureGlobalPackage({ name, version, bin, probeVersion }, ctx)`（实际未加 `packageNameFromModuleUrl`：5 个适配器都已声明 `packageName`，引导直接用 `adapter.packageName`）；复用 `npmCommand`（`:367`）、`npmGlobalRoot`（`:374`）、`readCliVersion`（`:453`）、`compareVersions`（`:305`）与 `installGlobalCli`（`:489`）的超时和权限文案。
-- [x] 解析稳定副本时跳过含 `_npx` 段的 PATH 条目与命中结果；Windows 依次试 `<bin>`、`.exe`、`.cmd`、`.bat`；读不到版本按已存在（不装）。
-- [x] `createInstaller.install()` 成功尾巴（`:2105-2123`，`printWarnings(ctx)` 之后、`return exitCode` 之前）接入引导：非 dry-run、exitCode 0、npx 运行三个条件同时成立才调用；提示只进 stderr。
+- [x] 新增并导出 `isNpxRun({ env, moduleUrl })`、`ensureGlobalPackage({ name, version, bin, probeVersion, binEnv }, ctx)`（实际未加 `packageNameFromModuleUrl`：5 个适配器都已声明 `packageName`，引导直接用 `adapter.packageName`）；复用 `npmCommand`（`:367`）、`npmGlobalRoot`（`:374`）、`readCliVersion`（`:453`）、`compareVersions`（`:305`）与 `installGlobalCli`（`:489`）的超时和权限文案。
+- [x] 解析稳定副本时跳过含 `_npx` 段的 PATH 条目与命中结果；`binEnv`（启动器传 `SPECRUNE_BIN`）指向的那份存在即认，不比版本、不探测、不装；Windows 依次试 `<bin>`、`.exe`、`.cmd`、`.bat`；读不到版本按已存在（不装）；未 stage 的 `0.0.0` 与占位版本同样 `skipped`。
+- [x] `createInstaller.install()` 成功尾巴（`:2105-2123`，`printWarnings(ctx)` 之后、`return exitCode` 之前）接入引导：exitCode 0 且 npx 运行才调用；`--dry-run` 也走，由 `ensureGlobalPackage` 判成只提示不装。提示与「正在安装 …」进度行都只进 stderr。
 - [x] 不升 `INSTALLER_CORE_VERSION`（只增函数，5 个适配器的 `REQUIRED_CORE_VERSION = 1` 不动）。
 - [x] 测试 `npm/cli/test/installer-core.test.mjs`：
   - `isNpxRun`：三个信号各自命中、全不命中；
   - `ensureGlobalPackage`：`present`（PATH 同版本；`npm root -g` 下同版本；版本读不到）、`installed`（TTY，断言 `npm i -g <name>@<ver>` 的实际参数）、`hinted`（无 TTY / `CI=1` / dry-run 三种）、`failed`（npm 非零，返回 failed、不抛）、`_npx` 的 PATH 条目被跳过；
-  - `install()` 尾巴：npx 且成功才调用；`--dry-run`、非 TTY 不装。（以上用例放在新文件 `npm/cli/test/npx-bootstrap.test.mjs`，20 条。）
+  - `install()` 尾巴：npx 且成功才调用；`--dry-run` 与非 TTY 都只提示不装。（以上用例放在新文件 `npm/cli/test/npx-bootstrap.test.mjs`，23 条。）
 
 ### 2. 启动器 `npm/cli/lib/launcher.js`
 
-- [x] `main(argv, deps = {})` 变 async：npx 运行时先 `ensureGlobalPackage({ name: "specrune", version, bin: "specrune" }, ctx)`，stderr 一行结果，向子进程 env 注入 `SPECRUNE_NPX_BOOTSTRAP=<status>`；`run(binPath, argv)` 的参数、退出码、信号透传不变。
+- [x] `main(argv, deps = {})` 变 async：npx 运行时先 `ensureGlobalPackage({ name: "specrune", version, bin: "specrune", probeVersion: true, binEnv: "SPECRUNE_BIN" }, { ...ctx, dryRun: argv.includes("--dry-run") })`，stderr 一行结果，向子进程 env 注入 `SPECRUNE_NPX_BOOTSTRAP=<status>`；`run(binPath, argv)` 的参数、退出码、信号透传不变。
 - [x] `main` 内部 catch 全部异常 → `fail()`。`bin/specrune.js` 只有 `require("../lib/launcher").main();`，不处理 Promise，不能让它 reject。
-- [x] 新增 `npm/cli/test/launcher.test.mjs`（注入 `deps`：假 `loadCore`、`spawn`、`env`、`stderr`、`resolvePackageJson`）：启动器每次都动态 import 核心做 `isNpxRun`（实测 +7 ms），断言非 npx 运行不调用 `ensureGlobalPackage`、不打印；npx 三种结果各一条；env 注入到子进程；核心抛错 → `exitCode = 1` 且无堆栈。
+- [x] 新增 `npm/cli/test/launcher.test.mjs`（注入 `deps`：假 `loadCore`、`spawn`、`env`、`stderr`、`resolvePackageJson`）：启动器每次都动态 import 核心做 `isNpxRun`（实测 +7 ms），断言非 npx 运行不调用 `ensureGlobalPackage`、不打印；五种结果各注入 env、只有 `present` 静默；`--dry-run` 透传；真实核心 + 开发版本 `0.0.0` → `skipped` 零 npm 调用；只读入口（含 `-v`）不触发；核心抛错 → `exitCode = 1` 且无堆栈。
 - [x] `Taskfile.yml` 的 `npm:test` 命令加入 `npm/cli/test/launcher.test.mjs` 与 `npm/cli/test/npx-bootstrap.test.mjs`（该任务逐文件枚举测试）；`npm/stage.test.mjs` 的 `makeLauncherTree` 夹具改为整目录复制 `lib/`（启动器现在依赖 `installer-core.mjs`）。
 
 ### 3. Go `init`
@@ -45,7 +45,7 @@
 - [x] `cd core; go test ./internal/cli/... ./internal/specrune/...`
 - [x] `node --test npm/cli/test/`；`task npm:test`；`task plugins:test`
 - [x] `task pr` 全绿。
-- [x] 手工验收（本地 tgz 经 `npm exec --yes --package …`，临时 `npm_config_prefix`/`npm_config_cache`，不碰用户全局）：M1 正常 PATH 下 `version` 无提示；M2 非 TTY `init` 退出 0、stderr 一行 `npm i -g specrune@0.12.1`、`--json` 的 stdout 是单个 JSON；M3 直接跑 `_npx` 缓存里的 exe → Go 兜底提示、init 继续；M4 隐藏控制台（`stdout.isTTY === true`）→ 自动 `npm i -g specrune@0.12.1` 落进临时 prefix，stderr「已全局安装」，把 prefix 放进 PATH 再跑一次无提示；M5 插件非 TTY → 只提示、`--dry-run` 不提示；M6 插件在控制台 → 装完自动 `npm i -g specrune-pi@0.12.1`，退出 0。
+- [x] 手工验收（本地 tgz 经 `npm exec --yes --package …`，临时 `npm_config_prefix`/`npm_config_cache`，不碰用户全局）：M1 正常 PATH 下 `version` 无提示；M2 非 TTY `init` 退出 0、stderr 一行 `npm i -g specrune@0.12.1`、`--json` 的 stdout 是单个 JSON；M3 直接跑 `_npx` 缓存里的 exe → Go 兜底提示、init 继续；M4 隐藏控制台（`stdout.isTTY === true`）→ 自动 `npm i -g specrune@0.12.1` 落进临时 prefix，stderr「已全局安装」，把 prefix 放进 PATH 再跑一次无提示；M5 插件非 TTY → 只提示，`--dry-run` 同样只提示不装（质检第 1 轮纠正后）；M6 插件在控制台 → 装完自动 `npm i -g specrune-pi@0.12.1`，退出 0。
 
 ## 风险文件与回滚点
 

@@ -145,6 +145,42 @@ test("ensureGlobalPackage：PATH 上的副本读不出版本 → 按已存在处
   assert.equal(spawnSync.calls.length, 0, "插件 shim 不支持 --version（B 之前），不得拿它探测");
 });
 
+test("ensureGlobalPackage：binEnv 指的那份存在即认，排在 PATH 与 npm root -g 之前", (t) => {
+  const dir = tempDir(t);
+  const bin = writeBin(t, dir, "specrune");
+  const spawnSync = fakeSpawn({
+    "--version": () => {
+      throw new Error("SPECRUNE_BIN 指的那份不探测");
+    },
+  });
+  const h = makeCtx({ env: { PATH: "", SPECRUNE_BIN: bin }, spawnSync, tty: true });
+
+  const result = ensureGlobalPackage(
+    { name: "specrune", version: "1.2.3", bin: "specrune", probeVersion: true, binEnv: "SPECRUNE_BIN" },
+    h.ctx,
+  );
+  assert.equal(result.status, "present", "版本读不出按已存在：不因为 SPECRUNE_BIN 那份旧就越过它再装");
+  assert.equal(result.path, bin);
+  assert.deepEqual(spawnSync.calls, [], "不探测版本、不查 npm root -g、不装");
+});
+
+test("ensureGlobalPackage：binEnv 指的路径不存在 → 跳过它照常往下找", (t) => {
+  const root = tempDir(t);
+  const spawnSync = fakeSpawn({ "root -g": () => ({ status: 0, stdout: `${root}\n`, stderr: "" }) });
+  const h = makeCtx({
+    env: { PATH: "", SPECRUNE_BIN: join(root, "nope", "specrune") },
+    spawnSync,
+    tty: false,
+  });
+
+  const result = ensureGlobalPackage(
+    { name: "specrune", version: "1.2.3", bin: "specrune", probeVersion: true, binEnv: "SPECRUNE_BIN" },
+    h.ctx,
+  );
+  assert.equal(result.status, "hinted");
+  assert.deepEqual(spawnSync.calls.map((call) => call.args), [["root", "-g"]]);
+});
+
 test("ensureGlobalPackage：缺失 + TTY → npm i -g <name>@<version>，装完复探到才算 installed", (t) => {
   const root = tempDir(t);
   const spawnSync = fakeSpawn({
@@ -159,12 +195,13 @@ test("ensureGlobalPackage：缺失 + TTY → npm i -g <name>@<version>，装完�
   const result = ensureGlobalPackage(PLUGIN, h.ctx);
   assert.equal(result.status, "installed");
   assert.equal(result.path, join(root, "specrune-pi"));
-  assert.match(result.message, /已全局安装 specrune-pi@1\.2\.3/);
+  assert.match(result.message, /已全局安装 specrune-pi@1\.2\.3 到 /);
+  assert.match(result.message, /npm 全局 bin 目录不在 PATH 里，加进 PATH 后运行 specrune-pi/);
   assert.deepEqual(installCalls(spawnSync).map((call) => [call.command, call.args]), [
     ["npm", ["install", "-g", "specrune-pi@1.2.3"]],
   ]);
-  assert.match(h.stdout(), /正在安装 specrune-pi@1\.2\.3/);
-  assert.equal(h.stderr(), "", "成功提示由调用方决定何时打印");
+  assert.equal(h.stdout(), "", "进度行与结果都不进 stdout：--json 的 stdout 必须是纯 JSON");
+  assert.match(h.stderr(), /正在安装 specrune-pi@1\.2\.3/);
 });
 
 test("ensureGlobalPackage：PATH 上版本更旧 + TTY → 装上后复探到新版本", (t) => {
@@ -298,9 +335,9 @@ test("ensureGlobalPackage：win32 的 .cmd shim 同样跳过 _npx 条目", (t) =
   assert.equal(ensureGlobalPackage(PLUGIN, h.ctx).status, "hinted");
 });
 
-test("ensureGlobalPackage：占位版本或畸形版本 → skipped，不跑 npm、不抛", (t) => {
+test("ensureGlobalPackage：占位版本或畸形版本（含未 stage 的 0.0.0）→ skipped，不跑 npm、不抛", (t) => {
   const spawnSync = fakeSpawn({ "root -g": () => ({ status: 0, stdout: "/nowhere\n", stderr: "" }) });
-  for (const version of ["0.0.0-dev", "", "unknown", "1.0;rm -rf /"]) {
+  for (const version of ["0.0.0-dev", "0.0.0", "", "unknown", "1.0;rm -rf /"]) {
     const h = makeCtx({ env: { PATH: "" }, spawnSync, tty: true });
     const result = ensureGlobalPackage({ ...PLUGIN, version }, h.ctx);
     assert.equal(result.status, "skipped", version);
@@ -395,12 +432,13 @@ test("install：npx 但非交互 → 只提示手工命令，不装", async (t) 
   assert.match(h.stderr(), /npm i -g specrune-fake@9\.9\.9/);
 });
 
-test("install：--dry-run 不落全局", async (t) => {
+test("install：--dry-run 只提示手工命令，不落全局", async (t) => {
   const h = npxInstaller(t, { tty: true });
   h.env.npm_lifecycle_event = "npx";
   const code = await h.installer.main(["install", "--scope", "global", "--dry-run"]);
   assert.equal(code, 0);
   assert.equal(installCalls(h.spawnSync).length, 0);
+  assert.match(h.stderr(), /npm i -g specrune-fake@9\.9\.9/);
 });
 
 test("install：不是 npx 运行时完全不碰 npm", async (t) => {

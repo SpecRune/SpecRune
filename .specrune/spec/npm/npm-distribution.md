@@ -142,11 +142,13 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
 - 注入 `SPECRUNE_LAUNCHER=npm`，供 `upgrade` 识别安装渠道。
 - 经 npx 运行时（`npm_lifecycle_event=npx`、`npm_command=exec`、自身包根含 `_npx` 段，
   三者任一，判定函数是安装核心的 `isNpxRun`）启动器在执行命令之前先调安装核心的
-  `ensureGlobalPackage` 把自己落成稳定安装：按 `SPECRUNE_BIN` → PATH（跳过含
+  `ensureGlobalPackage` 把自己落成稳定安装：`SPECRUNE_BIN` 指的那份存在即认（
+  「就要这一份」，不比版本、不探测、不装）；否则按 PATH（跳过含
   `_npx` 的条目）→ `npm root -g` 找 `specrune`，版本不旧于启动器就直接用；没有
-  或更旧时，交互终端（`stdout.isTTY && !env.CI`）当场 `npm i -g specrune@<启动器
+  或更旧时，交互终端（`stdout.isTTY && !env.CI && !--dry-run`）当场 `npm i -g specrune@<启动器
   版本>`，否则只打印命令。结果（`present / installed / hinted / failed / skipped`）
-  写一行到 stderr，并以 `SPECRUNE_NPX_BOOTSTRAP` 注入子进程。启动器仍执行手头这份
+  与进度行都只写 stderr（`--json` 的 stdout 保持纯 JSON），并以
+  `SPECRUNE_NPX_BOOTSTRAP` 注入子进程。启动器仍执行手头这份
   副本、不重执行稳定副本（每次 npx 运行多一层转发换不来收益）；`version` / `help`
   这类只读入口不触发引导。
 - 缺平台包或版本不一致时给可操作报错，退出 1，不打印堆栈。
@@ -229,7 +231,8 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
   来的 npx 运行已由启动器引导过，不重复提示。
 - 安装器经 npx 运行（`npx specrune-<adapter> install`）且安装成功时，同样用
   `ensureGlobalPackage` 把自己落成 npm 全局（`npm i -g <插件包>@<自身版本>`；交互
-  终端才装，否则只在 stderr 提示命令）。提示不改退出码，`--dry-run` 不触发。解析
+  终端才装，否则只在 stderr 提示命令）。提示不改退出码；`--dry-run` 只提示不装；
+  进度行与提示都只写 stderr。解析
   稳定副本时 PATH 上命中 `_npx` 条目的一律跳过：npx 运行时 npm 把
   `<cache>\_npx\<hash>\node_modules\.bin` 前置进了 PATH。
 - `doctor` 人读输出「安装渠道」，`--json` 增加 `installChannel`。
@@ -279,7 +282,8 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
   "整机共用一份"的落点契约冲突。
 - 在非交互环境里悄悄 `npm i -g`：CI、`--dry-run` 与安装器的自动升级链（detached
   spawn，必然非 TTY）既没终端可确认、也没人看回滚，装失败会把整条安装流程拖死。
-  判定是 `stdout.isTTY && !env.CI`，不满足就只打印安装命令：安装器因此失败
-  （不落半装状态），npx 引导则提示后继续执行手头这份副本。
+  判定是 `stdout.isTTY && !env.CI`，不满足就只打印安装命令，不装：找共享 CLI 的
+  安装器因此失败（不落半装状态）；npx 引导（启动器与插件安装器的自落全局）只是
+  附加动作，提示后继续。
 - 把平台表抄进运行时却不对账：包内 `lib` 目录只在 stage 产物里存在，镜像不可避免，但镜像
   必须被 `npm/stage.test.mjs` 钉住，否则改名、写反都不报错。
