@@ -262,8 +262,6 @@ func appendNote(existing, line string) string {
 	return existing + line
 }
 
-// design.md 的备选章节：别名、判据与问题文案
-
 // AlternativesHeadings 是 design.md 里备选方案章节的合法标题。
 //
 // 只认两个别名是刻意的：放宽匹配就回到「标题各写各的」原点。
@@ -361,7 +359,6 @@ func headingIsAlternatives(heading string) bool {
 		!strings.EqualFold(base, note)
 }
 
-// hasAlternativesSection 判断 design.md 正文里有没有备选章节。
 func hasAlternativesSection(markdown string) bool {
 	for _, sec := range scanMarkdownSections(markdown) {
 		if headingIsAlternatives(sec.Heading) {

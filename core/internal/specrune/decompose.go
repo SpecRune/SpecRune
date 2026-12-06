@@ -415,7 +415,6 @@ func FindDependencyCycle(adj map[string][]string) []string {
 		for _, next := range adj[n] {
 			switch color[next] {
 			case gray:
-				// 找到环：从栈里 next 的位置截到栈尾，再补一个 next 收口。
 				for i, s := range stack {
 					if s == next {
 						cycle := append(append([]string{}, stack[i:]...), next)
