@@ -1,5 +1,3 @@
-// specrune-codex 安装器 adapter。
-//
 // 通用编排（参数解析、CLI 定位、状态/哈希/原子写、scope 校验、互斥检测、
 // skills 调用、install/uninstall/status 流程）在包内 lib/installer-core.mjs（随包发布，
 // 源码唯一出处是仓库的 npm/cli/lib/installer-core.mjs）；
@@ -16,7 +14,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // 共享安装核心随插件包发布：stage 把仓库里的 npm/cli/lib/installer-core.mjs 复制成
-// 包内 lib/installer-core.mjs。插件不再依赖 specrune 包——CLI 是机器上的全局共享
+// 包内 lib/installer-core.mjs。插件不依赖 specrune 包——CLI 是机器上的全局共享
 // 二进制，不由每个插件各带一份。源码仓库里没有这份副本，回退到仓库内父包；
 // 两档都解析不到说明插件包缺文件，给可操作错误而不是裸 ERR_MODULE_NOT_FOUND 堆栈。
 const BUNDLED_CORE = new URL("../lib/installer-core.mjs", import.meta.url);
@@ -128,7 +126,7 @@ export function locateBundledBinary() {
 
 export { contentHash, rawHash };
 
-// bundledRel 是旧版自带 CLI 的落点（`<项目根>/.codex/specrune/bin/`），现在不再
+// bundledRel 是旧版自带 CLI 的落点（`<项目根>/.codex/specrune/bin/`），不
 // 往里写东西，只用于识别/擦除旧命令与卸载清场。放进
 // `<项目根>/.codex/specrune/bin/`：这个目录只归本工具，卸载时整目录清掉，
 // 不会碰到用户自己的文件。
@@ -140,7 +138,7 @@ function isBinaryRel(rel) {
   return rel === bundledRel();
 }
 
-// missingBinaryWarning 在没产出二进制时给出可行动的告警。解析到的路径存在但
+// 解析到的路径存在但
 // 读不到，与「压根没解析到」是两种故障：前者多半是 SPECRUNE_BIN 指错，必须把
 // 用户填的路径回显出来，否则他会去重装依赖。
 function missingBinaryWarning(bundledBinary) {
@@ -250,7 +248,7 @@ function commandExecutable(command) {
 // isOurHookCommand 认三类命令：
 //   - 裸 `specrune codex-hook`（旧安装，或没有依赖时的 PATH 回退）；
 //   - `<root>/specrune/bin/` 下的绝对路径 + codex-hook（旧版把二进制复制
-//     进项目时的安装，现在只剩清场用途）；
+//     进项目时的安装，只剩清场用途）；
 //   - 当前解析到的共享 CLI 或状态文件里记录的 cliPath（任何模式都不复制
 //     二进制，hook 直接指向它）。
 // 第三类必须显式传入，避免把用户自己指向别处 specrune 的 hook 当成我们的。

@@ -1,5 +1,3 @@
-// specrune-claude 安装器 adapter。
-//
 // 通用编排（参数解析、CLI 定位、状态/哈希/原子写、scope 校验、互斥检测、
 // skills 调用、install/uninstall/status 流程）在包内 lib/installer-core.mjs（随包发布，
 // 源码唯一出处是仓库的 npm/cli/lib/installer-core.mjs）；
@@ -16,7 +14,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // 共享安装核心随插件包发布：stage 把仓库里的 npm/cli/lib/installer-core.mjs 复制成
-// 包内 lib/installer-core.mjs。插件不再依赖 specrune 包——CLI 是机器上的全局共享
+// 包内 lib/installer-core.mjs。插件不依赖 specrune 包——CLI 是机器上的全局共享
 // 二进制，不由每个插件各带一份。源码仓库里没有这份副本，回退到仓库内父包；
 // 两档都解析不到说明插件包缺文件，给可操作错误而不是裸 ERR_MODULE_NOT_FOUND 堆栈。
 const BUNDLED_CORE = new URL("../lib/installer-core.mjs", import.meta.url);
@@ -133,7 +131,7 @@ export function locateBundledBinary() {
 
 export { contentHash, rawHash };
 
-// bundledRel 是旧版自带 CLI 的落点（`<root>/specrune/bin/`）。现在不再往里写
+// bundledRel 是旧版自带 CLI 的落点（`<root>/specrune/bin/`）。不往里写
 // 任何东西，这个路径只剩两个用处：识别/擦除旧安装留下的 hook 命令，以及卸载时
 // 整目录清场（该目录只归本工具，不会碰到用户自己的文件）。
 export function bundledRel() {
@@ -148,7 +146,7 @@ function bundledDir(targets) {
   return join(targets.root, "specrune");
 }
 
-// missingBinaryWarning 在没产出二进制时给出可行动的告警。解析到的路径存在但
+// 解析到的路径存在但
 // 读不到，与「压根没解析到」是两种故障：前者多半是 SPECRUNE_BIN 指错，必须把
 // 用户填的路径回显出来，否则他会去重装依赖。
 function missingBinaryWarning(bundledBinary) {
@@ -169,7 +167,6 @@ function binaryUsable(path) {
   }
 }
 
-// listMarkdown 读包内一个目录的 .md，返回安装后的 POSIX 相对路径与正文。
 // 排序让安装计划与状态文件稳定：每次 install 给出不同顺序会让「这次改了什么」
 // 没法用 diff 看。
 function listMarkdown(srcDir, targetDir) {
@@ -186,12 +183,12 @@ function listMarkdown(srcDir, targetDir) {
 // templateFiles 是本次安装要落盘的全部自有文件。settings.json 不在其中：
 // 它是混合所有权文件，走键级合并与擦除，不能按「整文件哈希」删除。
 //
-// 技能不再由安装器复制：`specrune skills install` 负责共享根与 .claude/skills
+// 技能不由安装器复制：`specrune skills install` 负责共享根与 .claude/skills
 // 额外落点（链接优先、复制回退）。包内 skills/ 仍保留一个版本周期，只作旧版
 // 安装器与离线参考，本安装器不读取。
 //
 // 二进制不在落盘清单里：CLI 全机器一份，由安装器保证它存在（缺了就补装），
-// 不再往宿主目录塞副本。旧版本写下的 <宿主根>/specrune/bin/ 仍由
+// 不往宿主目录塞副本。旧版本写下的 <宿主根>/specrune/bin/ 仍由
 // hookInfo / statusPayload / uninstallExtra 认领，保证升级与卸载都收得干净。
 export function templateFiles(bundledBinary = locateBundledBinary(), ctx) {
   if (ctx) ctx.bundledBinary = bundledBinary;
@@ -202,7 +199,7 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx) {
 }
 
 // hookCommandFor 拼出「宿主目录里那份副本」的完整命令。旧版全局安装把二进制
-// 写进 `<root>/specrune/bin/`，现在安装不再复制，这个函数只服务重建/擦除旧命令
+// 写进 `<root>/specrune/bin/`，安装不复制，这个函数只服务重建/擦除旧命令
 // （isOurHookCommand、legacy 的 wanted 列表）。路径加引号：宿主配置目录可以在
 // 含空格的用户目录下（Windows 的 `C:\Users\John Doe`），裸路径会被 shell
 // 拆成两个参数；引号不影响不含空格的路径。
@@ -272,7 +269,7 @@ function commandExecutable(command) {
 // isOurHookCommand 认三类命令：
 //   - 裸 `specrune hook-claude`（旧安装，或没有依赖时的 PATH 回退）；
 //   - `<root>/specrune/bin/` 下的绝对路径 + hook-claude（旧版全局安装把副本
-//     写进宿主目录，现在只剩清场用途）；
+//     写进宿主目录，只剩清场用途）；
 //   - 当前解析到的共享 CLI 或状态文件里记录的 cliPath（任何模式都不复制
 //     二进制，hook 直接指向它）。
 // 第三类必须显式传入，避免把用户自己指向别处 specrune 的 hook 当成我们的。

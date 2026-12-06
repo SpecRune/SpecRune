@@ -27,8 +27,6 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-// 二进制定位 + 熔断
-
 // npm 全局安装的 Windows bin 只有 specrune.cmd，没有 .exe；spawn 不能直接执行
 // .cmd（req:npm/npm-distribution#launcher-contract）。win32 下按
 // SPECRUNE_BIN → specrune.exe → specrune.cmd 解析，.cmd 经 cmd.exe 拉起。
@@ -98,7 +96,7 @@ function isCmdShim(command: string): boolean {
 //
 // 每层查两处：npm 提升后的 <dir>/node_modules/<pkg>，以及 npm 因版本冲突
 // 塞进 <dir>/node_modules/specrune/node_modules/<pkg> 的嵌套副本。
-// 迁移期保留，下个大版本删：插件包不再带 specrune 依赖，正常机器上命中前面几档
+// 迁移期保留，下个大版本删：插件包不带 specrune 依赖，正常机器上命中前面几档
 // （注入的整机共享 CLI / 状态里的 cliPath）就够；留这一档是因为老项目里仍可能
 // 躺着按旧契约装的 node_modules/specrune-<os>-<arch>。
 function findPlatformPackageBinary(): string | undefined {
@@ -121,7 +119,7 @@ function findPlatformPackageBinary(): string | undefined {
 
 // findProjectStateBinary 读 project 安装写入的机器本地状态。插件文件本身是
 // 可提交的（保留占位符），cliPath 只存在于 .specrune/.state/ 下；从插件位置
-// 向上找最近的 .specrune，命中即读，不再越过项目边界去用父项目的状态。
+// 向上找最近的 .specrune，命中即读，不越过项目边界去用父项目的状态。
 function findProjectStateBinary(): string | undefined {
   for (let dir = path.dirname(fileURLToPath(import.meta.url)); ; dir = path.dirname(dir)) {
     if (existsSync(path.join(dir, ".specrune"))) {
@@ -569,8 +567,6 @@ class HookBridge {
 }
 
 const client = new HookBridge();
-
-// 插件状态（每个 setup 调用一份；OpenCode 可能按目录多次实例化插件）
 
 // 逐轮注入的预算档位表只存在于 Go 侧 `cli/hookserve.go`（按方法查表）：两个宿主共用
 // 同一座桥，预算只能有一个来源（req:architecture#bridge-budget-tiers）。扩展只保留
@@ -1058,8 +1054,6 @@ function auditToolCall(ev: ToolEvent): void {
     /* 审计是旁路，任何失败都不许影响工具调用 */
   }
 }
-
-// 插件入口
 
 // 钩子注册在 setup 闭包里而不是模块顶层：OpenCode 可能以不同项目目录多次实例化同一份
 // 插件，repoRoot 必须跟各自的 location.directory 走，共享的只有连接与微缓存。
