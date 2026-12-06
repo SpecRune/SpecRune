@@ -184,7 +184,6 @@ func parseIgnoreRule(line, dir, source string, lineNo int) (ignoreRule, bool) {
 	return rule, true
 }
 
-// ignoreGlobRE 把一条模式编译成正则。
 func ignoreGlobRE(pattern string, anchored bool) *regexp.Regexp {
 	var b strings.Builder
 	if anchored {
