@@ -96,7 +96,6 @@ func TestLegacyJournalConversionPreservesOrderAndBody(t *testing.T) {
 		}
 	}
 
-	// 源 journal 已移除，工作区不再残留旧格式。
 	if _, err := os.Stat(filepath.Join(root, DirWorkflow, DirWorkspace, "alice", "journal-1.md")); !os.IsNotExist(err) {
 		t.Fatal("源 journal-1.md 应已移除")
 	}
@@ -128,7 +127,6 @@ func TestLegacyJournalConversionVerbatimBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 源块里的标题行、字段行与各节标题都应原样出现。
 	for _, want := range []string{
 		"## Session 7: 要保真的会话",
 		"**Date**: 2026-10-03",
@@ -327,11 +325,9 @@ func TestLegacyJournalConversionIDCollisionKeepsExisting(t *testing.T) {
 // 用户拿不回内容——报告 ≠ 保护。把实现改回「有坏块也照删」，本条必红。
 func TestLegacyJournalConversionRetainsBadBlockFiles(t *testing.T) {
 	root := timelineFixture(t, "alice")
-	// journal-1.md 含一个坏块（`## Session 0:`）+ 一个好块。
 	good := timelineEntry(1, "好块", "2026-10-01", "t", "master", "Completed", nil, nil)
 	bad := "\n## Session 0: 编号为零\n**Date**: 2026-10-01\n\n### Status\n\n[OK] **Completed**\n"
 	writeJournalFile(t, root, "alice", "journal-1.md", good+bad)
-	// journal-2.md 无坏块，应照常删除。
 	writeJournalFile(t, root, "alice", "journal-2.md",
 		timelineEntry(2, "干净块", "2026-10-02", "t", "master", "Completed", nil, nil))
 
@@ -345,12 +341,10 @@ func TestLegacyJournalConversionRetainsBadBlockFiles(t *testing.T) {
 	if len(rep.BadBlocks) != 1 {
 		t.Fatalf("应报告 1 个坏块，实际 %d: %+v", len(rep.BadBlocks), rep.BadBlocks)
 	}
-	// 含坏块的源文件仍在磁盘上。
 	badPath := filepath.Join(root, DirWorkflow, DirWorkspace, "alice", "journal-1.md")
 	if _, serr := os.Stat(badPath); serr != nil {
 		t.Fatalf("含坏块的源 journal 必须保留，实际 stat err=%v", serr)
 	}
-	// 无坏块的源文件已删除。
 	cleanPath := filepath.Join(root, DirWorkflow, DirWorkspace, "alice", "journal-2.md")
 	if _, serr := os.Stat(cleanPath); !os.IsNotExist(serr) {
 		t.Fatalf("无坏块的源 journal 应已删除，实际 stat err=%v", serr)

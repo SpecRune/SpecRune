@@ -110,7 +110,6 @@ func hostCommands(t *testing.T, host pointerHost) map[string]string {
 	return cmds
 }
 
-// skillBodies 读全部技能的 SKILL.md，返回技能名 → 正文。
 func skillBodies() map[string]string {
 	out := map[string]string{}
 	for _, s := range assets.Skills() {

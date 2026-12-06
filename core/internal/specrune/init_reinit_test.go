@@ -15,7 +15,6 @@ type specFileSnap struct {
 	content string
 }
 
-// snapshotSpecFiles 抽取 spec 目录下全部文件的相对路径、mtime 与内容。
 func snapshotSpecFiles(t *testing.T, specRoot string) map[string]specFileSnap {
 	t.Helper()
 	out := map[string]specFileSnap{}
@@ -43,7 +42,6 @@ func snapshotSpecFiles(t *testing.T, specRoot string) map[string]specFileSnap {
 	return out
 }
 
-// assertSpecUntouched 断言 after 与 before 完全一致（集合、mtime、内容）。
 func assertSpecUntouched(t *testing.T, before, after map[string]specFileSnap) {
 	t.Helper()
 	if len(before) == 0 {
@@ -108,7 +106,6 @@ func TestInitSkipsExistingSpecDir(t *testing.T) {
 		t.Errorf("清单条目数变了: %d -> %d", len(beforeManifest), len(afterManifest))
 	}
 
-	// Notes 有跳过说明，且含恢复方式。
 	found := false
 	for _, note := range res.Notes {
 		if strings.Contains(note, "已跳过 spec") && strings.Contains(note, "重新铺设") {
@@ -186,7 +183,6 @@ func TestInitOverwriteDeveloperReplacesIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 无豁免的重跑：身份不变，.developer 记入 Skipped。
 	res, err := InitProject(root, InitParams{Developer: "bob"})
 	if err != nil {
 		t.Fatal(err)
@@ -212,7 +208,6 @@ func TestInitOverwriteDeveloperReplacesIdentity(t *testing.T) {
 		t.Errorf(".developer 应记入 Skipped，实际 %v", res.Skipped)
 	}
 
-	// 带豁免的重跑：身份覆写，记入 Updated。
 	res, err = InitProject(root, InitParams{Developer: "bob", OverwriteDeveloper: true})
 	if err != nil {
 		t.Fatal(err)

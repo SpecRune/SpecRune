@@ -30,7 +30,6 @@ func readOnlyRecord(t *testing.T, root string) SessionRecord {
 	return parseRecordFile(t, files[0])
 }
 
-// parseRecordFile 读取并解析一条记录文件。
 func parseRecordFile(t *testing.T, path string) SessionRecord {
 	t.Helper()
 	raw, err := os.ReadFile(path)
@@ -108,7 +107,6 @@ func TestAddSessionCompletedRecordIsNotOverwritten(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 同 session 重跑：既有记录是 Completed，不动它，另写一条。
 	res, err = AddSession(root, SessionRecordOptions{
 		Title: "第二版", ContextKey: "sess-a", NoCommit: true,
 	})
@@ -125,7 +123,6 @@ func TestAddSessionCompletedRecordIsNotOverwritten(t *testing.T) {
 		t.Errorf("第一条记录应逐字节不变:\n--- 原 ---\n%s\n--- 现 ---\n%s", firstRaw, got)
 	}
 
-	// 不同 session：各写各的文件。
 	if _, err := AddSession(root, SessionRecordOptions{
 		Title: "另一会话", ContextKey: "sess-b", NoCommit: true,
 	}); err != nil {
@@ -343,7 +340,6 @@ func TestAddSessionDoesNotTouchWorkspace(t *testing.T) {
 	if string(indexBefore) != string(indexAfter) {
 		t.Errorf("旧 index 内容不该变:\n%q\n%q", indexBefore, indexAfter)
 	}
-	// 没有新 journal 文件。
 	if files := journalFiles(ws); len(files) != 1 {
 		t.Errorf("不该新增/轮转 journal，实际 %v", files)
 	}

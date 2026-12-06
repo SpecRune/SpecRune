@@ -153,7 +153,6 @@ func TestRestoreBackupRoundTrip(t *testing.T) {
 	writeFile(t, filepath.Join(dir, DirWorkflow, DirState, "import-x.log"), "log")
 	writeFile(t, filepath.Join(dir, DirWorkflow, FileDeveloper), "name=x\n")
 
-	// dry-run 零写入（Removed 预览补缺产物）。
 	dry, err := RestoreBackup(dir, name, true)
 	if err != nil {
 		t.Fatal(err)
@@ -339,7 +338,6 @@ func TestMigrateLegacyWorkflowRename(t *testing.T) {
 		t.Fatal("旧根应已消失")
 	}
 
-	// 幂等：再跑空转。
 	again, err := MigrateLegacyWorkflow(dir)
 	if err != nil || again.Mode != "" {
 		t.Fatalf("无旧根应空转: mode=%q err=%v", again.Mode, err)
@@ -362,7 +360,6 @@ func TestRestoreLegacyBackupRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := filepath.Base(backup)
-	// 搬迁后备份位于新根下。
 	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, name, LegacyDirWorkflow, "workflow.md")); err != nil {
 		t.Fatal("备份应随搬迁落到新根下")
 	}
@@ -374,15 +371,12 @@ func TestRestoreLegacyBackupRoundTrip(t *testing.T) {
 	if len(res.Failed) != 0 {
 		t.Fatalf("恢复不应有失败: %v", res.Failed)
 	}
-	// 旧根整树回拷。
 	if got, _ := os.ReadFile(filepath.Join(dir, LegacyDirWorkflow, "workflow.md")); string(got) != "original" {
 		t.Fatalf("%s/workflow.md 应恢复为 original，得到 %q", LegacyDirWorkflow, got)
 	}
-	// 搬迁产物移除。
 	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, "workflow.md")); !os.IsNotExist(err) {
 		t.Fatal("搬迁后的 .specrune/workflow.md 应移除")
 	}
-	// 备份目录保留。
 	if _, err := os.Stat(filepath.Join(dir, DirWorkflow, name)); err != nil {
 		t.Fatal("备份目录应保留")
 	}

@@ -31,7 +31,6 @@ func evidenceCardSection(doc string) string {
 	return doc[start:]
 }
 
-// skillReference 取某技能下某个 reference 的嵌入源内容。
 func skillReference(t *testing.T, skill, rel string) string {
 	t.Helper()
 	for _, s := range assets.Skills() {
