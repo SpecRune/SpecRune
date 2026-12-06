@@ -59,7 +59,6 @@ func (k jsonKind) String() string {
 	return "read"
 }
 
-// jsonRun 是一次命令执行留下的两个流与退出码。
 type jsonRun struct {
 	stdout, stderr string
 	code           int
@@ -403,7 +402,6 @@ func jsonProject(t *testing.T) (*App, string) {
 	return app, root
 }
 
-// jsonJournalApp 造一个带两条 journal 记录的仓库 App。
 func jsonJournalApp(t *testing.T) *App {
 	t.Helper()
 	root := sessionLogFixture(t, "alice", 2)
@@ -435,7 +433,6 @@ func jsonDecompose(t *testing.T, app *App, ref string) {
 	}
 }
 
-// jsonSnapshot 落一条注入快照，返回其 id。
 func jsonSnapshot(t *testing.T, root, block string) string {
 	t.Helper()
 	rec := &specrune.SnapshotRecord{
@@ -451,7 +448,6 @@ func jsonSnapshot(t *testing.T, root, block string) string {
 	return rec.Meta.ID
 }
 
-// trackerJSONFixture 建一个带外部追踪配置与任务的项目，返回 app 与任务引用。
 // 任务状态 planning（不写不拆理由——本检查点关心的是 --json 出口纪律，不是拆分闸门）。
 func trackerJSONFixture(t *testing.T, slug string) (*App, string, *trackerFixture) {
 	t.Helper()
@@ -583,7 +579,6 @@ func TestStyledPathIsObservable(t *testing.T) {
 	}
 }
 
-// jsonSite 是从源码里扫出的一处 `boolFlag("json")`。
 type jsonSite struct {
 	anchor string
 	kind   jsonKind
@@ -761,7 +756,6 @@ func isReturnStmt(s ast.Stmt) bool {
 	return ok
 }
 
-// isBoolFlagJSON 认 `<任意>.boolFlag("json")`，跳过 boolFlag 的其他参数形态。
 func isBoolFlagJSON(call *ast.CallExpr) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "boolFlag" || len(call.Args) == 0 {
@@ -849,8 +843,6 @@ func isRawJSONBoolRead(idx *ast.IndexExpr) bool {
 	v, err := strconv.Unquote(lit.Value)
 	return err == nil && v == "json"
 }
-
-// 声明点护栏：声明了 --json 必须有用点
 
 // TestJSONFlagDeclarationsHaveReaders 锁 json 纪律的另一半。读点护栏
 // （jsonCheckpoints 表）只锁「用了 json 必须 return」；本测试锁「声明了
