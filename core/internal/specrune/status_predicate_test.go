@@ -67,7 +67,6 @@ func TestIsActiveTaskExcludesFinishedAndCanceled(t *testing.T) {
 func TestChildrenProgressSkipsCanceledChild(t *testing.T) {
 	statuses := map[string]string{"kid-a": StatusCompleted, "kid-b": StatusCanceled}
 
-	// 取消的子任务不算完成：1/2 而不是 2/2。
 	if got, want := ChildrenProgress([]string{"kid-a", "kid-b"}, statuses), " [1/2 done]"; got != want {
 		t.Errorf("含 canceled 子任务时进度 = %q, want %q", got, want)
 	}

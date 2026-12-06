@@ -70,14 +70,12 @@ func TestSessionRecordTitleNewlineCannotInjectFields(t *testing.T) {
 	if !ok {
 		t.Fatalf("渲染出的记录应仍能解析:\n%s", raw)
 	}
-	// 注入不奏效：id / status 仍是原值。
 	if got.ID != rec.ID {
 		t.Errorf("id 被标题注入改写: %q, want %q", got.ID, rec.ID)
 	}
 	if got.Status != rec.Status {
 		t.Errorf("status 被标题注入改写: %q, want %q", got.Status, rec.Status)
 	}
-	// 标题折成单行：换行没了，内容都在。
 	if strings.ContainsAny(got.Title, "\r\n") {
 		t.Errorf("标题仍含换行: %q", got.Title)
 	}
@@ -86,7 +84,6 @@ func TestSessionRecordTitleNewlineCannotInjectFields(t *testing.T) {
 			t.Errorf("标题丢失片段 %q: %q", want, got.Title)
 		}
 	}
-	// 其它字段一并守恒。
 	if got.Task != rec.Task || got.Branch != rec.Branch || got.Session != rec.Session {
 		t.Errorf("注入牵连了其它字段: %+v", got)
 	}
@@ -148,7 +145,6 @@ func TestGenerateSessionRecordID(t *testing.T) {
 		t.Fatalf("ID 形态错: %q", id)
 	}
 	taken[id] = true
-	// 查重命中时必须换随机位，不再返回同一 ID。
 	next := generateSessionRecordID(now, func(c string) bool { return taken[c] })
 	if next == id {
 		t.Errorf("查重命中时不该复用同一 ID: %q", id)
@@ -177,20 +173,16 @@ func TestFindSessionRecordBySession(t *testing.T) {
 	pendingB := write("20261008T073047-bbbb", "sess-b", sessionRecordStatusPending, "2026-10-08T07:30:47Z")
 	write("20261008T073048-cccc", "sess-c", sessionRecordStatusPending, "2026-10-08T07:30:48Z")
 	pendingC := write("20261008T073049-cccc", "sess-c", sessionRecordStatusPending, "2026-10-08T07:30:49Z")
-	// created 相同：按文件名取大者。
 	write("20261008T073050-dddd", "sess-d", sessionRecordStatusPending, "2026-10-08T07:30:50Z")
 	pendingD := write("20261008T073051-dddd", "sess-d", sessionRecordStatusPending, "2026-10-08T07:30:50Z")
 
-	// 只有 Completed：不命中。
 	if path, _, ok := findSessionRecordBySession(root, "sess-a"); ok {
 		t.Errorf("同 session 的 Completed 记录不该命中: %q", path)
 	}
-	// Completed 与 Pending 并存：只命中 Pending 那条。
 	path, rec, ok := findSessionRecordBySession(root, "sess-b")
 	if !ok || rec.ID != "20261008T073047-bbbb" || path != pendingB {
 		t.Fatalf("应只命中 Pending 那条 b: path=%q rec=%+v ok=%v", path, rec, ok)
 	}
-	// 多条 Pending：取最新。
 	path, rec, ok = findSessionRecordBySession(root, "sess-c")
 	if !ok || rec.ID != "20261008T073049-cccc" || path != pendingC {
 		t.Fatalf("多条 Pending 应取最新: path=%q rec=%+v ok=%v", path, rec, ok)

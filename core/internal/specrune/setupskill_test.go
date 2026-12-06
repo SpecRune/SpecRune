@@ -15,7 +15,6 @@ import (
 // 因此不适用执行型技能的项目门禁。它同时承担规范 bootstrap/refresh，
 // 二次调用必须只做 refresh，不能重复建任务或覆盖用户内容。
 
-// setupSkillContent 取嵌入源里的 SKILL.md 正文。
 func setupSkillContent(t *testing.T) string {
 	t.Helper()
 	for _, s := range assets.Skills() {

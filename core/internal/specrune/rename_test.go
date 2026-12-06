@@ -113,7 +113,6 @@ func TestRenameReportedRefsBoundary(t *testing.T) {
 		}
 	}
 
-	// 真跑：目录移动到新 slug，journal 一字不动。
 	if _, err := RenameTask(root, RenameParams{Ref: oldName, NewSlug: "new"}); err != nil {
 		t.Fatalf("rename 不应失败: %v", err)
 	}

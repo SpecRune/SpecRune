@@ -24,7 +24,6 @@ const (
 	stableBodyV2  = "# 规范\nSTABLE-BODY-V2 — bytes differ\n"
 )
 
-// writeStableFixture 造「清单引用一份规范文件」的完整夹具，正文用 V1。
 func writeStableFixture(t *testing.T, root, taskDir, agent string) {
 	t.Helper()
 	writeSpecFile(t, root, stableSpecRel, stableBodyV1)

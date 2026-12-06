@@ -69,7 +69,6 @@ func TestSaveSessionSnapshotCreatesRecordOnlyOnChange(t *testing.T) {
 		t.Error("就地更新不得改动 hash：stable 标记的是「与上一份相同」，不是重新计算")
 	}
 
-	// 变化：再落一份，hash 必须不同。
 	changed := stable + "Name: bob\n"
 	third, err := SaveSessionSnapshot(root, key, changed, "task-a", "Task A")
 	if err != nil {

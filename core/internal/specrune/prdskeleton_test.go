@@ -21,7 +21,6 @@ var prdSkeletonSections = []string{
 	"Open Questions",
 }
 
-// prdH2Headings 收集文本里全部 `## ` 标题（去前缀与首尾空白），按出现顺序。
 func prdH2Headings(text string) []string {
 	var out []string
 	for line := range strings.SplitSeq(text, "\n") {
@@ -89,7 +88,6 @@ func TestBrainstormSkillDeclaresSkeletonSections(t *testing.T) {
 	}
 }
 
-// workflowStepBody 取 `#### <id> ` 到下一个 `#### ` 之间的正文。
 func workflowStepBody(t *testing.T, content, id string) string {
 	t.Helper()
 	marker := "#### " + id + " "
@@ -104,7 +102,6 @@ func workflowStepBody(t *testing.T, content, id string) string {
 	return rest
 }
 
-// brainstormArtifactRules 取 skill 里 `## Artifact rules` 到下一节之间的正文。
 func brainstormArtifactRules(t *testing.T, skill string) string {
 	t.Helper()
 	const marker = "## Artifact rules"

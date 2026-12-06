@@ -118,7 +118,6 @@ func TestSkillReferencesStayOneLevelDeep(t *testing.T) {
 	}
 }
 
-// skillBody 取某技能 SKILL.md 的正文（去掉 frontmatter），供链接扫描用。
 func skillBody(t *testing.T, skills []assets.SkillFile, name string) string {
 	t.Helper()
 	for _, s := range skills {
@@ -130,7 +129,6 @@ func skillBody(t *testing.T, skills []assets.SkillFile, name string) string {
 	return ""
 }
 
-// stripFrontmatter 去掉开头 `---` 与闭合 `---` 两行及其间内容。
 func stripFrontmatter(content string) string {
 	content = strings.TrimPrefix(content, "\uFEFF")
 	if !strings.HasPrefix(content, "---\n") && !strings.HasPrefix(content, "---\r\n") {
@@ -146,8 +144,6 @@ func stripFrontmatter(content string) string {
 	return body
 }
 
-// referencedDocs 收集正文里出现的 `references/<name>.md` 路径（去重，保持出现顺序）。
-//
 // 被拆出来的路径统一是 ASCII 且不含空白，故按分隔符切词再判定即可，不必引
 // 正则：`[references/foo.md](references/foo.md)` 里的两处会归并成一条。
 func referencedDocs(body string) []string {

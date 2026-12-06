@@ -43,7 +43,6 @@ func TestDeriveWorkflowStatusForRole(t *testing.T) {
 	}
 }
 
-// writeBreadcrumbWorkflowMD 落一份最小 workflow.md（块集合由调用方给）。
 func writeBreadcrumbWorkflowMD(t *testing.T, blocks string) *Workflow {
 	t.Helper()
 	root := t.TempDir()
@@ -134,7 +133,6 @@ Otherwise just answer it. Do not invent a task to look busy.
 		t.Errorf("no_task 引导必须带 --slug 示例（req:task-lifecycle#task-create-slug-required）:\n%s", block)
 	}
 
-	// 连 no_task 块都缺的 workflow.md：generic 兜底原样（现行为，不被本次改动碰）。
 	w2 := writeBreadcrumbWorkflowMD(t, "# no blocks here\n")
 	block2, ok := BuildBreadcrumb(w2, BreadcrumbInput{Status: StatusNoTask}, nil)
 	if !ok {
