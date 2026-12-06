@@ -136,7 +136,7 @@ function runStage(args) {
   return spawnSync(process.execPath, [stageScript, ...args], { encoding: "utf8" });
 }
 
-// 直接调 stage() 时自己造输入：六个占位产物在 bin/，输出目录在 dist/。
+// 直接调 stage() 时自己造输入。
 function fakeStageInputs(t) {
   const root = tempRoot(t);
   const artifactsDir = path.join(root, "bin");
@@ -256,7 +256,7 @@ test("stage 生成现有父包与 6 个平台包：版本、os、cpu、optionalD
   writeArtifacts(artifactsDir, tag);
 
   // 上一轮构建残留必须被清掉，否则发出去的可能是旧平台的包。
-  // 先写 stage 标记：没有标记的非空目录现在会被拒绝删除（防 --out 手误）。
+  // 先写 stage 标记：没有标记的非空目录会被拒绝删除（防 --out 手误）。
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, ".specrune-npm-stage"), "test\n");
   writeJson(path.join(outDir, "specrune-stale", "package.json"), { name: "specrune-stale", version: "0.0.1" });
@@ -282,7 +282,7 @@ test("stage 生成现有父包与 6 个平台包：版本、os、cpu、optionalD
 
   assert.ok(fs.existsSync(path.join(outDir, "specrune", "bin", "specrune.js")));
   assert.ok(fs.existsSync(path.join(outDir, "specrune", "lib", "launcher.js")));
-  // 插件安装器改为从包内 lib/installer-core.mjs 导入共享核心，但父包自己也要带
+  // 插件安装器从包内 lib/installer-core.mjs 导入共享核心，但父包自己也要带
   // 这一份：CLI 是唯一二进制来源，它的 lib 不能只靠插件包里的副本顶着。
   assert.ok(
     fs.existsSync(path.join(outDir, "specrune", "lib", "installer-core.mjs")),
