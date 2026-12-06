@@ -822,7 +822,7 @@ func checkRawJSONBoolReads(t *testing.T, fset *token.FileSet, file *ast.File, na
 // **下标必须恰为一个字符串字面量 `"json"`**，两种相邻形态都不算：
 //   - 变量下标 `flags.bools[name]`——`mem.go` 的 `parseCountFlag` 就是这种
 //     形态，处理的是 `--limit` 一类数字选项，与 `--json` 无关。
-//   - 字面量但不是 "json"：`task.go:1858` 的 `flags.bools["note"]` 是
+//   - 字面量但不是 "json"：`task.go:1857` 的 `flags.bools["note"]` 是
 //     `--note` 的取反守卫，同样与 `--json` 无关。
 //
 // 误报有代价：门禁一旦变成噪音源就会被忽略（quality-guidelines.md
