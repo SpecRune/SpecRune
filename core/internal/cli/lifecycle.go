@@ -454,6 +454,7 @@ func (a *App) cmdUpdate(args []string) error {
 			if skipAll {
 				return specrune.MigrationActionSkip
 			}
+			// 交互环境逐条三选一（备份执行 / 直接执行 / 跳过），与上游一致；
 			// 拿不到交互（管道 / CI）落回最安全的「先备份再执行」——它在
 			// 任何磁盘状态下都不会丢内容。
 			if a.stdinInteractive() {

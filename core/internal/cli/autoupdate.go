@@ -565,6 +565,9 @@ func writeAutoUpdateState(repoRoot string, state autoUpdateState) error {
 	return specrune.WriteFileAtomic(autoUpdateStatePath(repoRoot), raw, 0o644)
 }
 
+// acquireAutoUpdateLock 用 O_EXCL 抢锁；活锁直接返回 false，超过 30 分钟的锁
+// 视为崩溃残留并接管一次。
+//
 // 接管不能「check-then-remove」：两个进程同时看到过期锁时，A 删除并新建后 B 会
 // 再删掉 A 的新锁。这里先用 `<lock>.takeover` 这个独立 O_EXCL 文件把「判定并清除
 // 过期锁」串行化，清除后重试创建；release 也只删除内容 token 属于自己的锁。

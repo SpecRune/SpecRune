@@ -32,7 +32,7 @@ func TestWriteFileAtomicReplaceFailureKeepsTarget(t *testing.T) {
 	if err == nil {
 		t.Fatal("替换到已存在的目录必须失败并返回错误")
 	}
-	// 旧实现会 os.Remove 掉它再重试成功。
+	// 既有目标（目录）必须原样还在——旧实现会 os.Remove 掉它再重试成功。
 	info, serr := os.Stat(target)
 	if serr != nil {
 		t.Fatalf("替换失败后既有目标必须仍在: %v", serr)
