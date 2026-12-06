@@ -90,7 +90,7 @@ npm 渠道的升级链补齐最后一环：`specrune-<host>` 安装器能报告�
 |---|---|---|
 | 崩溃后不得丢失或重复的数据 | applied | `npm i -g` 原子性归 npm；刷新失败只影响宿主文件，状态文件仍指向旧版本并可在下次跟随重试 |
 | 敏感 / 个人数据 | not-applying | 不接触（npm 凭据由 npm 自己读） |
-| 权限 | applied | 显式命令才允许非 TTY `npm i -g`；后台只升级已安装的包；EACCES/EPERM 给 prefix 提示 |
+| 权限 | applied | 显式命令才允许非 TTY `npm i -g`；后台只升级已安装的包；EACCES/EPERM：`--json` 下按 npm stderr 内容给权限提示，非 `--json` 下 npm 原始报错直接落终端、失败再补一句引导；npm 没跑完（超时 / 起不来）写出原因 |
 | 审计轨迹 | applied | `auto-update.log` 记录命令与结果；`upgrade --json` 可机读 |
 | 失败时用户看到什么 | applied | 每种失败都有下一步命令 |
 | 依赖现有行为的人与兼容性 | applied | 二进制渠道、`install/uninstall/status`、旧安装器路径不变；首次过渡需手动 `specrune upgrade` 一次 |
