@@ -345,6 +345,11 @@ func TestHookServeSessionContextRecordsSnapshot(t *testing.T) {
 	}
 }
 
+// TestHookServeBudgetServesSlowContext 钉住「超 200ms 的上下文构建仍被送达」。
+//
+// 用 300ms 的假派发模拟一次慢构建：它在 200ms 档下必然被判超预算，在 800ms 档
+// 下必须正常应答。方法名走真实档位表，所以把 session.context 改回 200ms 会让
+// 这条断言变红。
 func TestHookServeBudgetServesSlowContext(t *testing.T) {
 	app := &App{}
 	slow := func(string, json.RawMessage, *hookResponse) error {

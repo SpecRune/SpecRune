@@ -259,6 +259,7 @@ func outdatedAutoUpdatePlugins(repoRoot, cliVersion string) []autoUpdatePluginCa
 
 // installedAutoUpdatePlugins 读出 project 级安装状态里的全部 adapter 与版本，
 // 不按版本筛：`specrune upgrade` 要把每一个都钉到目标版本，不管它落后多少。
+// 排序让状态文件在同样输入下逐字节稳定。
 func installedAutoUpdatePlugins(repoRoot string) []autoUpdatePluginCandidate {
 	dir := filepath.Join(specrune.SpecruneDir(repoRoot), "plugins")
 	entries, err := os.ReadDir(dir)

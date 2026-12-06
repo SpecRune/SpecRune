@@ -17,6 +17,7 @@ type credCall struct {
 	stdin string
 }
 
+// fakeCredExec 伪造外部命令：按命令名返回输出或错误，并记录调用顺序与 stdin。
 func fakeCredExec(t *testing.T, outs map[string]string, fails map[string]error) (credExec, *[]credCall) {
 	t.Helper()
 	var calls []credCall
