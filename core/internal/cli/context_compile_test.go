@@ -23,7 +23,6 @@ import (
 // 消费方是子代理自己（agent 定义要求它在开工前跑这条命令、解析一行 JSON），
 // 输出形态的任何漂移都会让派发链路第一跳就断。
 
-// runCompile 跑一次 context compile 并解析 stdout 的单行 JSON。
 func runCompile(t *testing.T, app *App, args ...string) (string, map[string]any) {
 	t.Helper()
 	var out strings.Builder
@@ -126,7 +125,6 @@ func TestContextCompileResearchPackageFlag(t *testing.T) {
 	if bi > di {
 		t.Fatalf("优先包 backend 应先行装配（backend@%d > desktop@%d）", bi, di)
 	}
-	// 合法包不告警：warnings 键省略（四键老契约不变）。
 	if _, has := parsed["warnings"]; has {
 		t.Fatalf("合法 --package 不应产生 warnings: %v", parsed["warnings"])
 	}
@@ -350,7 +348,6 @@ func TestContextCompileGhostManifestEntryWarns(t *testing.T) {
 		t.Fatalf("Dropped 原因应说明路径不存在，实际 %q", rec.Dropped[0].Reason)
 	}
 
-	// 反面：清单全部存在时 warnings 键不出现——改动不得让已存在文件多出任何告警。
 	write(fmt.Sprintf(`{"file": %q, "reason": "后端规范"}`, real))
 	_, parsed = runCompile(t, app, "--role", "implement", "--task", dirName)
 	requireKeys(t, parsed)

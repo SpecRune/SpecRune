@@ -273,7 +273,6 @@ func TestHookServeNewProcessAfterChildKilled(t *testing.T) {
 		t.Errorf("坏流上不得回任何响应:\n%s", out.String())
 	}
 
-	// 重起的新桥必须完整工作。
 	reborn := serveHook(t, root, []map[string]any{ctxReq(1, root, "split", "reborn")})[0]
 	if !strings.Contains(stableOf(t, reborn), "## PATHS") {
 		t.Errorf("重起的桥应完整服务:\n%s", stableOf(t, reborn))
@@ -339,13 +338,11 @@ func TestHookServeSessionContextRecordsSnapshot(t *testing.T) {
 		t.Errorf("会话快照应记录稳定段全文（含 PATHS）：\n%s", rec.Block)
 	}
 
-	// 同内容再调一次：变化门拦住，不增。
 	serveHook(t, root, []map[string]any{ctxReq(1, root, "stable", "snapsess")})
 	if got := countSession(); got != 1 {
 		t.Fatalf("稳定段未变不应新增会话快照，实际 %d", got)
 	}
 
-	// 稳定段变化（改开发者）：再落一份。
 	setDeveloper(t, root, "bob")
 	serveHook(t, root, []map[string]any{ctxReq(1, root, "stable", "snapsess")})
 	if got := countSession(); got != 2 {
