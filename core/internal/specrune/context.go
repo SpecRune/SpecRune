@@ -281,7 +281,6 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 		maxTotal = p.Budget
 	}
 
-	// 解析任务：显式传入优先，否则用当前会话的活跃任务
 	taskRef := strings.TrimSpace(p.TaskRef)
 	var active ActiveTask
 	if taskRef == "" {
@@ -503,7 +502,6 @@ func CompileContext(p CompileParams) (*CompileResult, error) {
 	sum := sha256.Sum256([]byte(res.Block))
 	res.Hash = hex.EncodeToString(sum[:])
 
-	// 字节稳定性：与上一次同任务同角色的快照比较
 	prev, _ := LoadLatestSnapshotMeta(repoRoot, res.TaskRef, agent)
 	if prev != nil {
 		res.PreviousSnapshotID = prev.ID
@@ -709,11 +707,9 @@ func normalizeCandidatePath(repoRoot, ref string) string {
 	if strings.HasPrefix(ref, DirWorkflow+"/") {
 		return ref
 	}
-	// 直接命中仓库相对
 	if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(ref))); err == nil {
 		return ref
 	}
-	// 退一步：当作相对 `.specrune/` 解析
 	alt := DirWorkflow + "/" + ref
 	if _, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(alt))); err == nil {
 		return alt
@@ -846,7 +842,6 @@ func interleaveGroups(groups []pkgGroup) []candidate {
 	return out
 }
 
-// materializeCandidate 把一条候选物化成注入块，并按预算裁剪。
 func materializeCandidate(repoRoot string, c candidate, budget *Budget, maxFile, maxArtifact int) []materialized {
 	if c.Kind == "directory" {
 		return materializeDirectory(repoRoot, c, budget, maxFile, maxArtifact)

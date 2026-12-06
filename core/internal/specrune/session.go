@@ -218,7 +218,6 @@ func journalFiles(devDir string) []string {
 	return out
 }
 
-// parseCommitTokens 把 --commit 切成有界的十六进制 OID 列表。
 func parseCommitTokens(commit string) ([]string, error) {
 	raw := strings.TrimSpace(commit)
 	if raw == "" || raw == "-" {
@@ -245,7 +244,6 @@ func parseCommitTokens(commit string) ([]string, error) {
 	return tokens, nil
 }
 
-// parseSubjectOverrides 解析 `<oid>=<subject>` 形式的显式主题。
 func parseSubjectOverrides(values []string) (map[string]string, error) {
 	overrides := map[string]string{}
 	for _, raw := range values {
@@ -336,7 +334,6 @@ func buildCommitEvidence(repoRoot string, tokens []string, overrides map[string]
 	return evidence, nil
 }
 
-// escapeMarkdownCell 让一个提交主题在 Markdown 表格单元格里是安全的。
 func escapeMarkdownCell(text string) string {
 	collapsed := strings.Join(strings.Fields(text), " ")
 	collapsed = strings.ReplaceAll(collapsed, `\`, `\\`)
