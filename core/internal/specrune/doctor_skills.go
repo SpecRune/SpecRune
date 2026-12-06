@@ -165,7 +165,6 @@ func doctorSkillFrontmatters(skillsDir, relPrefix string, res *DoctorResult) {
 	}
 }
 
-// doctorSkillFrontmatter 校验单个技能目录的 SKILL.md。
 func doctorSkillFrontmatter(skillsDir, prefix, name string, auth map[string]skillFrontmatter, res *DoctorResult) {
 	rel := prefix + name + "/SKILL.md"
 	raw, rerr := os.ReadFile(filepath.Join(skillsDir, name, "SKILL.md"))

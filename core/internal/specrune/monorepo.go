@@ -91,7 +91,6 @@ func normalizeRelDir(p string) string {
 
 // expandWorkspaceGlobs 展开单个 workspace glob。
 //
-// 无元字符的模式按普通目录对待；带 `*` 的走 filepath.Glob 并只留目录。
 // 展开失败或无命中的模式安静跳过——清单里常见暂时不存在的占位 glob。
 func expandWorkspaceGlobs(root, pattern string) []string {
 	pattern = normalizeRelDir(pattern)
@@ -148,7 +147,6 @@ func detectGoWorkUses(root string) []string {
 	return out
 }
 
-// detectGitmodulesPaths 解析 .gitmodules 里各子模块的 path 字段。
 func detectGitmodulesPaths(root string) []string {
 	data, err := os.ReadFile(filepath.Join(root, ".gitmodules"))
 	if err != nil {

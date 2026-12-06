@@ -51,7 +51,6 @@ var KnownUnmanagedPlatformDirs = []string{
 // 全量快照仍必须包含它们——「回到导入前」的语义与谁负责卸载无关。
 var knownHostConfigDirs = []string{".claude", ".pi", ".opencode", ".codex", ".dsh"}
 
-// shouldExcludeFromFullBackup 判断路径是否不进 import 全量备份。
 // 与 ShouldExcludeFromBackup 同法：`\` → `/` 归一，Windows 反斜杠
 // 相对路径才能命中模式。
 func shouldExcludeFromFullBackup(relativePath string) bool {
