@@ -63,8 +63,82 @@ Evidence（评审 R2）: `help_test.go:59-62` 按「所引段落仍在原处」�
 
 `req:` / `ponytail:` / TODO / `//go:` 受保护行 0 条被删；「刻意不测 / 不覆盖」的说明、空 catch / 空分支的原因、jscompat 例外的理由 0 条被删；挂在导出 Go 符号上的 doc 首句 0 条被删（删「名字翻译」首句的全是未导出符号）；非注释代码行改动 0 条（日志里仅有的几行代码只是去掉了行尾注释，词法不变，被 P1 证明覆盖）；17 条含「不再」的旧注释逐条看过，没有一处是版本相关的事实。
 
-## Verdict
+## Round 3（追加范围：与代码对不上的注释）
+
+对象是追加范围的全部删除（`213d201b` 之后的 W1–W7 提交，共 68 个文件 +149/−246），按 core / 插件与 npm 分两份读删除日志，报告 `proof/review/findings-R3-A.md`、`findings-R3-B.md`。口径：A 组 blocker 0 / major 2 / minor 9；B 组 blocker 0 / major 1 / minor 5 / nit 8。三处 major 都是「把真话当成与代码对不上删了」。
+
+### R3-A · F1 · major · core/internal/ipc/methods.go:31
+- Evidence：`SessionRecordParams` doc 里的「（兼容 add_session.py）」被删，理由是上游没有这个文件；评审拉了上游 mindfold-ai/Trellis 的 main 分支核实，`add_session.py` 在，选项与结构体逐项对得上。过时的半句是「是 session.record 的入参」的反向陈述，不是括号。
+- Fix（第 3 轮后）：括号原样还原。
+
+### R3-A · F2 · major · core/internal/specrune/workflow.go:248（master）
+- Evidence：`platformMatches` doc 第二行「id 与标记里的标签不一致时靠 platformMarkerLabels 映射，否则过滤会静默返回空章节」被删。它是入参契约：`platformMatches` 拿到的是调用方 `ResolveEffectivePlatform` 解析后的标签，`platformMarkerLabels` 就在同文件 ：268。
+- Fix（第 3 轮后）：两行原样还原。
+
+### R3-A · F3 · minor（两可）· 「与 Rust data.rs 同步产出」
+- Evidence：fork 默认分支已无 `.rs`，删得对；但 `.specrune/spec/core/disk-format.md:3,9-10,305` 与 `.specrune/spec/scope.md:80` 还在写「Go 写盘 / fork Rust 直读」。
+- Fix：不动（规范清理不在本任务范围），列入「附带」交用户。
+
+### R3-A · F4 · minor · core/internal/cli/tracker_pr.go（master :622-623）
+- Evidence：删掉 `// commentListLimit` 标签后，使用点的两行「台账语义：最新的几轮最该看 / 并在开头报出被省略的较早条数。」首行失去主语，「并」字悬空；规则本身在常量 doc :595-597（被 `.specrune/spec/external-tracker.md` 引用）。
+- Fix（第 3 轮后）：两行都删；P4 对「被省略的较早条数」放行（`proof/quoted-allow.txt`），因为被引的是常量 doc 那句，它还在。
+
+### R3-A · F5 · minor · core/internal/specrune/workflow_consistency_test.go（master :25-26）
+- Evidence：`allTemplates` 之上的「遍历它而不是硬编码 native —— 加模板时 / 断言自动覆盖。」在上一轮删掉它所指的那行后，「它」没有先行词。
+- Fix（第 3 轮后）：两行都删。
+
+### R3-A · F6 · minor · core/internal/specrune/fill_tracker_test.go（master :121）
+- Evidence：测试名裸行 `// TestFillExternalTrackerFieldsTreatsQuotedEmptyAsGap` 后面紧接的就是同名函数，纯复述。
+- Fix（第 3 轮后）：删。
+
+### R3-A · F7 · minor · 采纳，无动作
+- `specfix_test.go` 的「22 / 7 条」实际 29 / 10：评审确认删除成立。
+
+### R3-A · F8 · minor（两可）· core/internal/specrune/speccheck_gate_test.go（master :594）
+- Evidence：「不引入 json 包依赖。」对该文件字面为真（它自己手写解析）。
+- Fix（第 3 轮后）：还原。
+
+### R3-A · F9 · minor · core/internal/specrune/ablationstore_test.go（master :371）
+- Evidence：「（Run 覆盖 Start+Wait）」是真的标准库事实，解释了为什么这里不能换成 `Run`。
+- Fix（第 3 轮后）：还原。
+
+### R3-A · F10 · minor · core/internal/cli/json_style_test.go（master :51）
+- Evidence：「免得「33」这个数被悄悄改小」——表里现在是 44 个 gate + 6 个 read，「33」是旧数。
+- Fix（第 3 轮后）：删「「33」」，其余保留。
+
+### R3-A · F11 · minor · 采纳，无动作
+- 删除成立（见报告）。
+
+### R3-B · F1 · major · plugins/dsh/locate.js:4-17（master）
+- Evidence：文件头的「顺序」表把「状态里的 cliPath」排在 PATH 之前，还写「运行时不再重复探测」；`locateSpecruneBinary` 的实际顺序是 SPECRUNE_BIN_APP → SPECRUNE_BIN → PATH → 状态 → 同目录 bin → npm 平台包 → `$DSH_HOME` → 裸名（d9463daa，`.specrune/spec/npm/npm-distribution.md`）。
+- Fix（第 3 轮后）：顺序表整段删；其中三条为真的「这一档为什么还在」说明（同目录 bin 迁移期保留、npm 平台包迁移期兜底、`$DSH_HOME` 是更早的 init 留下的）用 `proof/move-comment.mjs` 原样搬到各自函数 / 代码段之前（`proof/moves.jsonl` 三条登记）；为假的「状态里的 cliPath」一档与「PATH 兜底」一句删。
+
+### R3-B · F2 · minor · plugins/dsh/panel/lib/index.js:175-176（master）
+- Evidence：「与上面的 init 表刻意分开——」指代表已删；「不再按勾选装宿主」是历史词。
+- Fix（第 3 轮后）：两个半句删，为真的「init 只建核心。」留。
+
+### R3-B · F3 · minor · plugins/dsh/panel/lib/index.js:178-179（master）
+- Evidence：`HOSTS` 表里没有 dsh，也没有 `manageable=false` 的成员，两条规则零实例，读者会去找不存在的条目。
+- Fix（第 3 轮后）：两行删。
+
+### R3-B · F4 · minor · plugins/dsh/panel/lib/index.js:983（master）
+- Evidence：「两条豁免」实际是 `REPO_FREE_ROUTES` 里 15+ 条路由、四类理由。
+- Fix（第 3 轮后）：只删「两条豁免：」，剩下的半句仍独占一行。
+
+### R3-B · F5 · minor（两可）· plugins/opencode/src/plugin.ts:169-171
+- Evidence：搬过来的 `req:cli-contract#env-contract-table` 两行接在顺序链后面，读起来像尾巴；内容为真，且是这个文件唯一一处该 req 标记。
+- Fix：不动。
+
+### R3-B · F6 · minor · `proof/fix/W5-report.md` 两处表述
+- Evidence：报告把 client.js 那块 JSDoc 的删除理由写成 `taskRefByTitle` 不读行字段（实际读）；把 `deriveChildren` 白跑的命令写成 `git status --porcelain`（实际是 `git worktree list --porcelain`）。
+- Fix（第 3 轮后）：报告两处改正。
+
+### R3-B · nit（8 条）的处置
+- 孤行「不能拿」并回下一行（登记 `proof/p1-allow.txt`）；install.mjs 搬移块补回 `//` 分隔与为真的尾句「解析结果可以作为参数传入，测试与 status 复用同一次解析。」（搬移登记新增 `extra`，守卫逐行验它是本文件被删注释的删减）；「唯一」类 5 处删（platforms.cjs 不是唯一的平台表，`launcher.js` 的 `TARGETS` 是另一张）；`WtTree` 三行折行、stage.mjs 折行、migration.test.mjs:98 残句——不动（不影响正确性）；`enableSkillCommands` 那三行的真实约束（「在擦除面之外，装进来卸不掉」）随「不照抄 Go 侧模板」的前提一起被删，代码里不再有记录——列入「附带」交用户。
+
 
 - Round 1：red——major 2（F1、F2），已回修；minor 6，还原 5、不还原 1（F3）。
 - Round 2（只审回修提交 `43b47a1d`、`7811e0b7`、`e6105f21`，报告 `proof/review/findings-R2.md`）：blocker 0 / major 0 / minor 1（F9，两可）；F1–F8 全部核对 resolved，F3 的不还原站得住。开项与两处 nit 已在 `0f6961e8` 关闭——**green**。
-- 收口口径：两轮合计 blocker 0 / major 2 / minor 7，全部关闭；代码侧最后一次改动是 `0f6961e8`，最终门禁在它之上重跑（结果记在 `implement.md` 的「收尾」）。
+- 收口口径（第一轮范围）：两轮合计 blocker 0 / major 2 / minor 7，全部关闭；代码侧最后一次改动是 `0f6961e8`，最终门禁在它之上重跑（结果记在 `implement.md` 的「收尾」）。
+- Round 3（追加范围，报告 `findings-R3-A.md`、`findings-R3-B.md`）：red——major 3（两处真话被当成对不上、一处文件头顺序表与代码相反），全部在 `f33b0467` 回修；minor 14 条里还原 4、删 7、两可不动 3；nit 采纳 3 类。
+- Round 4（只审回修提交 `f33b0467` 与镜像同步 `06eaea8d`，报告 `findings-R4.md`）：blocker 0 / major 0 / minor 3 / nit 7，评审结论 green。四处还原逐字等于 master 且对照 HEAD 为真；59 行改动全是注释行；镜像两对 blob 相同。三条 minor 都是搬移的收尾与证明口径：搬来的三行带着已删列表的序号 ④⑤⑥ 与分号、`install.mjs` 补回的尾句丢了先行词、PRD / design / 守卫头注释对 JSDoc 的口径没跟上放宽。已在 `77607d21` 修（去序号与分号、补缩进、删重复句与尾句），口径三处统一成「`@` 行逐字保留，说明文字只删不加」。守卫证据按全量 `--base master`：404 个文件通过，232 个文件有改动，整行删除 955 行（搬移 36 行），P4 命中 1（已放行）——**green**。

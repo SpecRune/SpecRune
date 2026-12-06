@@ -1,0 +1,12 @@
+core/internal/mem/api_test.go
+core/internal/mem/platform_dsh_test.go
+core/internal/mem/sessions.go
+core/internal/mem/context.go
+core/internal/mem/jsonl.go
+core/internal/mem/platforms.go
+core/internal/mem/parity_dump_test.go
+core/cmd/specrune/main.go
+core/internal/ipc/frame_test.go
+core/internal/ipc/methods.go
+core/internal/jscompat/jscompat_test.go
+core/internal/ui/windows.go

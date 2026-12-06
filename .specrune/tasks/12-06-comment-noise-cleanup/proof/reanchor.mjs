@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..', '..', '..');
 const write = process.argv.includes('--write');
+const argv = process.argv.slice(2);
+const base = argv.includes('--base') ? argv[argv.indexOf('--base') + 1] : 'master';
 const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
 
 const specFiles = git('ls-files', '.specrune/spec').trim().split('\n').filter((f) => f.endsWith('.md'));
@@ -31,7 +33,7 @@ const oldCache = new Map();
 const newCache = new Map();
 const hunks = new Map();
 const oldLines = (p) => {
-  if (!oldCache.has(p)) oldCache.set(p, git('show', `master:${p}`).replace(/\r\n/g, '\n').split('\n'));
+  if (!oldCache.has(p)) oldCache.set(p, git('show', `${base}:${p}`).replace(/\r\n/g, '\n').split('\n'));
   return oldCache.get(p);
 };
 const newLines = (p) => {
@@ -40,7 +42,7 @@ const newLines = (p) => {
 };
 const getHunks = (p) => {
   if (hunks.has(p)) return hunks.get(p);
-  const out = git('diff', '-U0', '--no-color', 'master', '--', p);
+  const out = git('diff', '-U0', '--no-color', base, '--', p);
   const hs = [];
   for (const m of out.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
     hs.push({ a: +m[1], b: m[2] === undefined ? 1 : +m[2], c: +m[3], d: m[4] === undefined ? 1 : +m[4] });
@@ -117,7 +119,7 @@ for (const spec of specFiles) {
 }
 
 const pad = (s, n) => String(s).padEnd(n);
-let out = `规范行号引用 ${rows.length} 处（基线 master → 工作区）\n\n`;
+let out = `规范行号引用 ${rows.length} 处（基线 ${base} → 工作区）\n\n`;
 for (const r of rows) {
   out += `${pad(r.spec + ':' + r.line, 52)} ${pad(r.whole, 30)} ${pad(r.p, 36)} → ${r.na === null ? '?' : r.nb === r.na || r.na === null ? String(r.na) : `${r.na}-${r.nb}`}  ${r.status}\n`;
   if (r.status.startsWith('悬空') || r.status.startsWith('断开')) out += `    旧内容：${r.olds.map((l) => l.trim()).join(' ⏎ ').slice(0, 200)}\n`;

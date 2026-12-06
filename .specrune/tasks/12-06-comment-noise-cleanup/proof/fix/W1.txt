@@ -1,0 +1,17 @@
+core/internal/specrune/ops.go
+core/internal/specrune/decompose.go
+core/internal/specrune/workflow.go
+core/internal/specrune/store.go
+core/internal/specrune/initbootstrap_test.go
+core/internal/specrune/lifecycle_test.go
+core/internal/specrune/ablationstore_test.go
+core/internal/specrune/decompose_test.go
+core/internal/specrune/speccheck_gate_test.go
+core/internal/specrune/specfix_test.go
+core/internal/specrune/workflow_consistency_test.go
+core/internal/specrune/archive_branch_wording_test.go
+core/internal/specrune/assets_install_test.go
+core/internal/specrune/doctor_skills_test.go
+core/internal/specrune/fill_tracker_test.go
+core/internal/specrune/legacycleanup_test.go
+core/internal/specrune/host_runtime_matrix_test.go

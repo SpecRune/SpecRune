@@ -7,7 +7,7 @@
 //
 //   P0 范围     git diff --name-status：全是 M，且都在清单内；范围外的源码不许动
 //   P1 代码不变 Go 比 token 序列；JS/TS 比剥离注释后的代码片段序列 + node --check；YAML 比去注释后的行
-//   P2 只删不加 每条新注释（去空白）必须是它所在位置旧注释的子序列；带 @ 标签或 /** 的注释逐字不变
+//   P2 只删不加 每条新注释（去空白）必须是它所在位置旧注释的子序列；带 @ 标签或 /** 的注释：@ 行齐全，说明文字同样只删不加
 //   P3 标记仍在 req: / ponytail: / TODO / //go: / nolint / eslint / @ts- / istanbul 行逐字存在且行数相等；
 //               quoted.txt 列的被引片段逐字存在
 //   P4 引文体检 被删注释里的 8 字片段若在规范 / 文档 / 技能文档里出现，必须在 quoted-allow.txt 里
@@ -320,6 +320,31 @@ function main() {
     ? readFileSync(path.join(here, 'p1-allow.txt'), 'utf8').split('\n').map((s) => s.trim()).filter((s) => s && !s.startsWith('#'))
     : []);
   const p1Allowed = [];
+  // 标记行的窄口：同一行里的 req: / ponytail: 标记原样保留，只删掉了与代码对不上的半句。逐条登记新行（路径<TAB>新行去首尾空白）。
+  const p3Allow = new Map();
+  for (const s of existsSync(path.join(here, 'p3-allow.txt'))
+    ? readFileSync(path.join(here, 'p3-allow.txt'), 'utf8').split('\n').map((s) => s.trim()).filter((s) => s && !s.startsWith('#'))
+    : []) {
+    const [p, l] = s.split('\t');
+    if (!p3Allow.has(p)) p3Allow.set(p, new Set());
+    p3Allow.get(p).add((l ?? '').trim());
+  }
+  const p3Allowed = [];
+  // 搬移的窄口：挂错位置的 doc 原样（或删减后）搬到所属函数上方。登记在 moves.jsonl，
+  // 每行 {file, old: master 起始行, lines: [新块各行], anchor: 锚点行全文, where: 'before'|'after'}。
+  // 这里逐行验「新行是 master 对应行的删减」、块逐字落在锚点旁；过了才放行那一处的 P1 / P2。
+  const movesByFile = new Map();
+  const movesFile = path.join(here, 'moves.jsonl');
+  if (existsSync(movesFile)) {
+    for (const s of readFileSync(movesFile, 'utf8').split('\n')) {
+      if (!s.trim()) continue;
+      const m = JSON.parse(s);
+      if (!movesByFile.has(m.file)) movesByFile.set(m.file, []);
+      movesByFile.get(m.file).push(m);
+    }
+  }
+  const movedLines = [];
+  let movedCount = 0;
 
   const log = [];
   const stats = { files: targets.length, removedLines: 0, p4hits: 0 };
@@ -332,6 +357,38 @@ function main() {
     const newText = lf(readFileSync(path.join(root, p), 'utf8'));
     const hunks = parseDiff(git('diff', '-U0', '--no-color', base, '--', p));
     const where = `${p}`;
+    const oldLines = oldText.split('\n');
+    const newLines = newText.split('\n');
+    // ----- 搬移登记 -----
+    const moves = movesByFile.get(p) ?? [];
+    const movedRanges = [];
+    for (const m of moves) {
+      const block = oldLines.slice(m.old - 1, m.old - 1 + m.lines.length);
+      const ok = block.length === m.lines.length && block.every((ol, i) => COMMENT_LINE.test(ol) && isSubseq(stripWs(m.lines[i]), stripWs(ol)));
+      if (!ok) {
+        fail(`搬移登记与 master 对不上（不是注释行，或新行不是旧行删减）：${p}:${m.old}\n旧：${block.join(' / ')}\n新：${m.lines.join(' / ')}`);
+        continue;
+      }
+      const extra = m.extra ?? [];
+      for (const e of extra) {
+        if (e.trim() === '//') continue;
+        if (!hunks.some((h) => h.removed.some((r) => isCommentLine(r, p) && isSubseq(stripWs(e), stripWs(r))))) {
+          fail(`搬移块的附加行不是本文件被删注释的删减：${p}\n+${e}`);
+        }
+      }
+      const all = [...m.lines, ...extra];
+      const idxs = newLines.flatMap((l, i) => (l.trimEnd() === m.anchor.trimEnd() ? [i] : []));
+      const at = m.where === 'after' ? idxs[0] + 1 : idxs[0] - all.length;
+      const got = idxs.length === 1 && at >= 0 ? newLines.slice(at, at + all.length) : [];
+      if (idxs.length !== 1 || JSON.stringify(got.map((l) => l.trimEnd())) !== JSON.stringify(all.map((l) => l.trimEnd()))) {
+        fail(`搬移块没有逐字落在锚点旁（锚点「${m.anchor}」命中 ${idxs.length} 处）：${p}\n登记：${all.join(' / ')}\n实际：${got.join(' / ') || '（无）'}`);
+        continue;
+      }
+      movedRanges.push([at + 1, at + all.length]);
+      movedCount += m.lines.length;
+      movedLines.push(`${p}  master:${m.old} → ${at + 1}（${m.lines.length} 行${extra.length ? ` + ${extra.length} 行附加` : ''}）`);
+    }
+    const inMoved = (n) => movedRanges.some(([s, e]) => n >= s && n <= e);
 
     // ----- P1 逐行：每一处改动都得是「注释行」或「从旧行删减而来」 -----
     for (const h of hunks) {
@@ -341,16 +398,17 @@ function main() {
         if (r.trim() === '' && hasComment) continue;
         fail(`P1 改到了非注释行：${p}\n-${r}`);
       }
-      for (const a of h.added) {
-        if (a.trim() === '' && hasComment) continue;
-        if (h.removed.some((r) => isSubseq(stripWs(a), stripWs(r)))) continue;
+      h.added.forEach((a, i) => {
+        if (inMoved(h.c + i)) return;
+        if (a.trim() === '' && hasComment) return;
+        if (h.removed.some((r) => isSubseq(stripWs(a), stripWs(r)))) return;
         if (isCommentLine(a, p) && h.removed.some((r) => isCommentLine(r, p) && digitMask(stripWs(a)) === digitMask(stripWs(r)))) {
           digitOnlyLines += 1;
-          continue;
+          return;
         }
-        if (p1Allow.has(`${p}\t${a.trim()}`)) { p1Allowed.push(`${p}  ${a.trim()}`); continue; }
+        if (p1Allow.has(`${p}\t${a.trim()}`)) { p1Allowed.push(`${p}  ${a.trim()}`); return; }
         fail(`P1 出现了不是从旧行删减而来的行：${p}\n+${a}`);
-      }
+      });
     }
 
     // ----- P1 -----
@@ -391,17 +449,30 @@ function main() {
       }
       if (oc && nc) {
         const newStripped = new Set(nc.map((c) => stripWs(c.text)));
+        // 带 @ 标签的注释（JSDoc）：正文可以删减（下面的子序列检查管着不能加字），@ 行一行都不能少。
+        const atLines = (t) => t.split('\n').map((l) => l.trim().replace(/^\*+/, '').trim()).filter((l) => l.startsWith('@')).map(stripWs);
+        const newAt = new Set(nc.flatMap((c) => atLines(c.text)));
         for (const c of oc) {
           const tagged = /^\s*\/\*\*/.test(c.text) || /^\s*(\*|\/\/)\s*@[A-Za-z]/m.test(c.text);
-          if (tagged && !newStripped.has(stripWs(c.text))) fail(`P2 带标签的注释被改动或删除：${p}:${c.start}\n${c.text}`);
+          if (!tagged) continue;
+          for (const a of atLines(c.text)) if (!newAt.has(a)) fail(`P2 带标签的注释丢了 @ 行：${p}:${c.start}\n${a}`);
         }
         for (const c of nc) {
           const body = stripWs(c.text).replace(/^(\/\/|\/\*)+/, '').replace(/[\*\/]/g, '');
           if (body === '') continue;
+          if (inMoved(c.start)) continue;
           const s = newToOld(hunks, c.start);
           const e = newToOld(hunks, c.end);
           const lo = Math.min(s, e), hi = Math.max(s, e);
           let olds = oc.filter((o) => !(o.end < lo || o.start > hi));
+          // 新注释落在一个「删几行、改一行」的 hunk 里时，被改行的旧文本可能是 hunk 删掉的任意一行。
+          const h = hunks.find((x) => c.start >= x.c && c.start < x.c + x.d);
+          if (h && h.b > 0) {
+            for (const o of oc) {
+              if (o.end >= h.a && o.start <= h.a + h.b - 1 && !olds.includes(o)) olds.push(o);
+            }
+            olds.sort((x, y) => x.start - y.start);
+          }
           if (olds.length && p1Allow.has(`${p}\t${c.text.trim()}`)) {
             // 登记过的跨行并句：被借走的字来自相邻旧行，取首尾相接的整段旧注释来比
             let b0 = olds[0].start, b1 = olds[0].end, grew = true;
@@ -432,7 +503,13 @@ function main() {
       const nm = newText.split('\n').filter((l) => mk.test(l)).map((l) => l.trim());
       if (om.length !== nm.length) fail(`P3 标记行数变了：${p}（旧 ${om.length}，新 ${nm.length}）`);
       const nset = new Set(nm);
-      for (const l of om) if (!nset.has(l)) fail(`P3 标记行被改：${p}\n${l}`);
+      const mkTokens = (s) => JSON.stringify((s.match(/req:[\w-]+#[\w-]+|ponytail:[\w-]+/g) ?? []).sort());
+      for (const l of om) {
+        if (nset.has(l)) continue;
+        const a = [...(p3Allow.get(p) ?? [])].find((x) => nset.has(x) && isSubseq(stripWs(x), stripWs(l)) && mkTokens(x) === mkTokens(l));
+        if (a) { p3Allowed.push(`${p}  ${a}`); continue; }
+        fail(`P3 标记行被改：${p}\n${l}`);
+      }
     }
     for (const [qp, frag] of quoted) {
       if (qp === p && !newText.includes(frag)) fail(`P3 被引原文不见了：${p}\n${frag}`);
@@ -441,14 +518,17 @@ function main() {
     // ----- deletions.log + P4 -----
     const removed = removedCommentText(hunks, p);
     if (removed.length) {
-      const only = removed.filter((r) => !r.paired).length;
-      log.push(`## ${p}（整行删 ${only}，行内删 ${removed.length - only}）`);
+      // 搬走的行在原位置看是整行删除，这里不算进删除数
+      const movedOld = new Set(moves.flatMap((m) => oldLines.slice(m.old - 1, m.old - 1 + m.lines.length).map(stripWs)));
+      const isMoved = (r) => movedOld.has(stripWs(r));
+      const only = removed.filter((r) => !r.paired && !isMoved(r.whole)).length;
+      log.push(`## ${p}（整行删 ${only}，行内删 ${removed.filter((r) => r.paired).length}${removed.some((r) => isMoved(r.whole)) ? `，搬走 ${removed.filter((r) => isMoved(r.whole)).length}` : ''}）`);
       for (const h of hunks) {
         const rows = [];
         for (const r of h.removed) {
           if (!isCommentLine(r, p)) continue;
           const pair = removed.find((x) => x.whole === r && h.added.includes(x.paired));
-          rows.push(`-${r}`);
+          rows.push(isMoved(r) ? `-${r}  ⇢ 搬到所属函数处` : `-${r}`);
           if (pair) rows.push(`+${pair.paired}`);
         }
         if (rows.length) log.push(`@@ -${h.a},${h.b} +${h.c},${h.d} @@`, ...rows);
@@ -483,9 +563,11 @@ function main() {
   writeFileSync(path.join(here, logName), log.join('\n') + (log.length ? '\n' : ''));
   const ok = failures.length === 0;
   if (!opts.quiet || !ok) {
-    console.log(`范围：${opts.unit ? opts.unit : opts.files ? opts.files : 'scope.txt'}（${list.length} 个文件）；已改动 ${targets.length} 个；整行删除 ${stats.removedLines} 行；P4 片段命中 ${stats.p4hits}${digitOnlyLines ? `；只变数字的注释行 ${digitOnlyLines}（重锚）` : ''}`);
+    console.log(`范围：${opts.unit ? opts.unit : opts.files ? opts.files : 'scope.txt'}（${list.length} 个文件）；已改动 ${targets.length} 个；整行删除 ${stats.removedLines} 行；P4 片段命中 ${stats.p4hits}${movedCount ? `；搬移 ${movedCount} 行` : ''}${digitOnlyLines ? `；只变数字的注释行 ${digitOnlyLines}（重锚）` : ''}`);
     for (const w of warns) console.log(`  ⚠ ${w}`);
+    for (const a of movedLines) console.log(`  ○ 搬移登记（块逐字落在锚点旁，每行是 master 对应行的删减）：${a}`);
   for (const a of p1Allowed) console.log(`  ○ P1 逐行登记的跨行并句（P2 已验）：${a}`);
+  for (const a of p3Allowed) console.log(`  ○ P3 登记过的标记行内删减（标记集合未变）：${a}`);
     for (const f of failures) console.log(`  ✘ ${f}`);
     console.log(ok ? `通过（${((Date.now() - t0) / 1000).toFixed(1)}s）→ ${logName}` : `失败 ${failures.length} 项`);
   }

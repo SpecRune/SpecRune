@@ -2,3 +2,10 @@
 # 逐行看不是任何一行旧行的子序列，但整条注释仍是旧注释的子序列（P2 验）。
 # 格式：路径<TAB>新行去首尾空白。一条一行；没有对应的新行时这一条不生效。
 core/internal/cli/parity_test.go	// snapshotSubcommands 生产清单。
+core/internal/cli/prompt_test.go	// 真实终端读入不在这里测；
+plugins/dsh/plugin.js	// 不做常驻：常驻唯一的收益是省掉重复的 BuildSessionContext，而缓存 TTL 1s，
+plugins/dsh/src/install.mjs	// status 会把它当路径用。
+plugins/claude/test/install.test.mjs	// 所有 e2e 都从隔离副本启动，仓库里有没有装依赖都不影响断言。
+plugins/codex/test/install.test.mjs	// 所有 e2e 都从隔离副本启动，仓库里有没有装依赖都不影响断言。
+plugins/dsh/panel/lib/index.js	// 面板上可管理的宿主（11-08）。init 只建核心。
+plugins/dsh/panel/lib/client.js	* 不能拿 label-primary 当背景配 bg-base——它们在深浅色下不同步反转，会得到

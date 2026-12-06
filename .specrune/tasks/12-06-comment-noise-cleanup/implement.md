@@ -221,3 +221,40 @@ pi / opencode / claude / codex 四个插件的源码、npm 脚本与测试、ui 
 - minor 6：还原 5 处（`7811e0b7` io_test.go / lifecycle.go / autoupdate.go，`e6105f21` locate.js / install.mjs，都是 master 原文），不还原 1 处（`archive_branch_wording_test.go`「不评判动机」，同一测试的禁用词循环就是它的承载）。
 - 第二轮只审回修提交：blocker 0 / major 0 / minor 1（`parity_test.go:163` 的括号），连同它的两处 nit 在 `0f6961e8` 关闭——快照引用 `cli.go:222-225` 改回原值，`source.test.mjs` 的 576 改 577，过时的「只剩 session 组是 test 侧字面量」整句删掉。这一句横跨两行，是全任务唯一一处逐行配对表达不了的删除，`proof/p1-allow.txt` 登记，去掉登记簿或给它加字都会红。
 
+
+### 追加范围：与代码对不上的注释（2026-12-06，W1–W7）
+
+用户在 PR #150 开出后追加指示：「和代码对不上的注释也还不如废话，一定要删掉」。任务从 completed 改回 in_progress（`task.json` 记了原因），prd 补 R8 与验收标准 6，`set-decompose` 的理由按 6 条验收重写。对象就是上面「顺带发现」里属于注释问题的条目，外加各 worker 报告里同类的新发现。
+
+做法：只删不改——被代码证伪的句子或从句删掉，其余保留；挂错位置但内容为真的 doc 原文搬到所属函数旁，不丢掉承载约束的话（`proof/move-comment.mjs`，登记簿 `proof/moves.jsonl`，守卫 P1 / P2 按登记簿放行并把它们记成「搬移」而不是「删除」）；注释与代码冲突但注释更像对的，只删注释、不动代码，各报告列进「疑似代码缺陷」等用户裁决。清单 `proof/fix/W1..W7.md` 由「顺带发现」拆出，规则写在 `proof/fix/worker-prompt.md`（a–g），每份一个 worker，报告 `proof/fix/Wx-report.md`，主会话逐条对 diff 复核后再提交。
+
+守卫为这一轮开了三条窄口，都先证明会红：JSDoc 块不再整块冻结，只要求 `@` 行齐全，块内的说明文字可以删减（P2）；`req:` 行内删掉一句假话（`style_test.go`）登记在 `proof/p3-allow.txt`，条件是 `req:` / `ponytail:` 标记集合逐字不变（P3）；两处跨行并句登记在 `proof/p1-allow.txt`（P1，P2 仍验）。
+
+| 清单 | 范围 | 提交 | 改动 |
+|---|---|---|---|
+| W1 | core/internal/specrune 非测试与测试（22 条） | `8fd211f9` | 16 文件，+15 / −35 |
+| W2 | core/internal/cli 非测试（10 条） | `506b7b88` | 5 文件，+2 / −8 |
+| W3 | core/internal/cli 测试 | `782a1a7f` | 15 文件，+19 / −37 |
+| W4 | mem、ipc、jscompat、ui、cmd（13 条） | `3a0758a4` | 10 文件，+9 / −14 |
+| W5 | plugins/dsh/panel/lib（client.js、index.js，16 条） | `20f10ac1` | 2 文件，+15 / −32 |
+| W6 | plugins/dsh 插件与测试 | `03f8ed5c` | 6 文件，+24 / −34 |
+| W7 | pi / opencode / claude 插件与 npm | `6ea238c1` | 11 文件，+39 / −61 |
+| 搬移 | cli 包三处挂错位置的 doc | `b30eac7b` | 3 文件，+7 |
+| 镜像 | `.pi/extensions/specrune/index.ts`、`.opencode/plugins/specrune.ts` | `20bdbd7b` | 2 文件 |
+| 指针 | 追加范围落地后重算的两处行号指针 | `5c879e6a` | 2 文件 |
+
+主会话复核时改过的 worker 结论：`mem.go` 文件头「不走 IPC」整段论证一起删（守护进程退役后前提与结论都没有对照物）；`plugins/dsh/panel/lib/index.js` worktree 创建处「载体用 worktree 目录内的标记文件」四行删（同一设计理由在 `deriveChildren` 上方 867–873 行完整保留）；W5 留在仓库根的 `-my.patch` 是它自己的 diff 转储，已删；W1 首次派出的 worker 分析 13 分钟后把一段压缩工具调用当成回复、没有改文件，续跑后才有结果。W3 提交前主会话又补了三处：`style_test.go` 的假指针（`req:` 行内，走 P3 登记）、`prompt_test.go` 两行重排、`json_style_test.go` 一行标签整个删。W7 主会话补做：opencode `findOnPathBinary` 的 doc 缩成真的一句、定位顺序里带 `req:cli-contract#env-contract-table` 的两行搬进 `locateSpecruneBinary` 的顺序链、pi 与 opencode 两段挂错函数的 JSDoc 搬回（见 `moves.jsonl`）。
+
+核实为真、保留的（各报告「拿不准」里有逐条理由）：`cli.go` 的 `repoRoot` doc（写的是返回值契约，转发不改变它）、`task.go` 的「上游 task.py」（本仓对 Trellis 的统一称呼，上游文件核实过）、`platforms.go` 的「七个适配器」（按 Collect 签名数正好七个）、`sessions.go` 的 JS slice 等价（调用方取值都非负）、`index.js:148`「探测失败落 PATH」（裸名交给宿主 PATH，效果上成立）。
+
+规范侧同批修正：`ipc-protocol.md:347` 原来引了一段不存在的注释（`CurrentTaskResult`「结构固定……」），改成引 `ContextCompileOut` doc 里真实的一句；`testing-guidelines.md:262` 的范本 `yamlQuotedPath` 早在 `cc252acc` 随 Go 安装路径一起删了，换成公式本身；`task-decomposition.md:99` 的「父子两侧各看到一次，文本相同」与 `ops.go` 那句一起删（`dependencyProblems` 按任务逐条遍历 `DependsOn`，没有去重，同一条边只看一次）。行号引用以 `213d201b` 为基线重算：`reanchor.mjs` 3 处、`reanchor-bare.mjs` 2 处偏移，`codecites-shift.mjs` 2 处，逐条按被引行内容核对。
+
+全量守卫（head `5c879e6a`）：404 个文件通过，233 个文件有改动，整行删除 934 行（其中搬移 32 行），P4 0 命中，`gofmt -l .` 无输出，`specrune specs --check` 0 错误 0 警告。追加范围合计 68 个文件，+149 / −246。
+
+留给用户裁决的「疑似代码缺陷」（只删了注释，代码没动，各报告里有注释声称 / 代码实际 / 判断三栏）：`mem context|extract` 把「会话不存在」报成用法错退出码 2（全仓同类都是 1）；`task doc --show` 是空旗标，帮助文案与实际不符；`specrune` `dependencyProblems` 同一条依赖边重复列出时报两次；dsh 面板升级日志轮询把 UTF-8 字节数当 UTF-16 下标用（中文日志会丢字）；`deriveChildren` 里给已删推导准备的 `rows` / `mounted` 每次多跑一次 `git worktree list --porcelain`；`panel_follow.js` 写文件不是原子写；`jscompat_test.go` 的 `TestISODatePrefixShort` 是空测试且保护分支不可达；`TestDshSkipsNonV4AndBadFiles` 没有旧版本文件名的夹具；parity 基线没有 dsh。另有几处只删不改修不了的错别字（`funcionality`、`眼睠睩`、`不进行使能目录`）和一处因为对应物已不存在而失去唯一文字记录的设计理由（pi 安装器不带 `enableSkillCommands` 的原因：该键在擦除面之外，装进来卸不掉），值得在正确的位置补一句。`installedAutoUpdatePlugins` 排序的动机没丢——挂错在 `outdatedAutoUpdatePlugins` 上的那句已搬回它上方（`b30eac7b`）。
+
+### 第 3 轮评审与回修（2026-12-06）
+
+两位评审分读 core 与插件 / npm 的删除日志（`proof/review/findings-R3-A.md`、`findings-R3-B.md`），合计 major 3 / minor 14 / nit 8，逐条处置记在 `review.md`。回修提交 `f33b0467`（18 个源码文件 +24/−39）与镜像同步 `06eaea8d`：还原四处被错删的真话（`add_session.py` 括号——worker 没核实上游就断言文件不存在；`platformMatches` 的入参契约；两处测试里为真的旁注），删七处删后悬空的句子，`plugins/dsh/locate.js` 文件头与代码相反的「顺序」表整段删、三条为真的档位说明搬到各自函数前。
+
+守卫随之补了三个窄口，都先证明会红再用：P2 的旧注释并集纳入同一 hunk 删掉的注释行（「删两行、改一行」的 hunk 里，被改行的旧文本可以是其中任一行）；搬移登记支持 `extra` 附加行，逐行验它是本文件某条被删注释的删减（`install.mjs` 搬移块末尾补回的分隔行与尾句）；`p1-allow.txt` +3（跨行并句）、`quoted-allow.txt` +1（`tracker_pr.go` 使用点的「被省略的较早条数」，被引的常量 doc 那句还在）。全量守卫：404 个文件通过，232 个文件有改动，整行删除 953 行（其中搬移 37 行），P4 命中 1（已登记放行），只变数字的重锚 28 行。第 4 轮评审只审回修提交，报告 `findings-R4.md`：green（minor 3 / nit 7）。它的三条 minor 在 `77607d21` 修掉：搬到 `locate.js` 的三行去掉已删列表的序号 ④⑤⑥ 与分号、`$DSH_HOME` 那行补回函数体内的缩进、`locateViaNpmPackage` 上方重复的「迁移期兜底，下个大版本删」删掉；`install.mjs` 搬移块末尾按第 3 轮 nit 补回的尾句「解析结果可以作为参数传入……」丢了先行词（它指的那句在第 6 波已作为假话删掉），连同 `//` 一起删，登记里的 `extra` 撤掉。两处台账更正：`f33b0467` 的提交信息写「按代码重排」，实际是整段删 + 三条搬移，不改历史；R3-B 派单里的「20 个文件 +24/−39」是两个提交合计。PRD R1、design 第 0 步与 P2 行、守卫头注释统一成「带 `@` 的 JSDoc：`@` 行逐字保留，说明文字只删不加」。修后全量守卫：整行删除 955 行（搬移 36 行），通过。

@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..', '..', '..');
 const write = process.argv.includes('--write');
+const argv = process.argv.slice(2);
+const base = argv.includes('--base') ? argv[argv.indexOf('--base') + 1] : 'master';
 const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
 
 const specFiles = git('ls-files', '.specrune/spec').trim().split('\n').filter((f) => f.endsWith('.md'));
@@ -26,7 +28,7 @@ for (const f of tracked) {
   const b = path.basename(f);
   byBasename.set(b, [...(byBasename.get(b) ?? []), f]);
 }
-const changed = new Set(git('diff', '--name-only', 'master', '--', 'core', 'npm', 'plugins').trim().split('\n'));
+const changed = new Set(git('diff', '--name-only', base, '--', 'core', 'npm', 'plugins').trim().split('\n'));
 
 const NAME = /(?<![\w./@-])([\w./@-]+\.(?:go|js|mjs|cjs|ts))(?![\w.-]*[/\\])/g;
 const BARE = /`:(\d+)(?:[-–/](\d+))?`/g;
@@ -35,7 +37,7 @@ const oldCache = new Map();
 const newCache = new Map();
 const hunks = new Map();
 const oldLines = (p) => {
-  if (!oldCache.has(p)) oldCache.set(p, git('show', `master:${p}`).replace(/\r\n/g, '\n').split('\n'));
+  if (!oldCache.has(p)) oldCache.set(p, git('show', `${base}:${p}`).replace(/\r\n/g, '\n').split('\n'));
   return oldCache.get(p);
 };
 const newLines = (p) => {
@@ -44,7 +46,7 @@ const newLines = (p) => {
 };
 const getHunks = (p) => {
   if (hunks.has(p)) return hunks.get(p);
-  const out = git('diff', '-U0', '--no-color', 'master', '--', p);
+  const out = git('diff', '-U0', '--no-color', base, '--', p);
   const hs = [];
   for (const m of out.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
     hs.push({ a: +m[1], b: m[2] === undefined ? 1 : +m[2], c: +m[3], d: m[4] === undefined ? 1 : +m[4] });
