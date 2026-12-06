@@ -49,7 +49,7 @@ function findOnPath(name: string): string | undefined {
   return undefined;
 }
 
-// npm 平台包映射表：唯一出处是 npm/cli/lib/platforms.cjs（installer-core 直接 import 它）。
+// npm 平台包映射表：出处是 npm/cli/lib/platforms.cjs（installer-core 直接 import 它）。
 // 运行时不能直接 import：`lib/` 只在 stage 出来的插件包里才存在，仓库内 link 形态的
 // 插件是从源码目录加载的，硬 import 会让开发态直接加载失败。所以这里留一张极小的
 // 镜像，漂移由 npm/stage.test.mjs 对着 launcher.TARGETS 逐项对账兜住。
