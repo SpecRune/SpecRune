@@ -1,4 +1,4 @@
-// CLI 二进制定位。与面板（panel/lib/index.js）同一契约，与宿主桥 plugin.js 的
+// 与面板（panel/lib/index.js）同一契约，与宿主桥 plugin.js 的
 // 调用点解耦：独立成文件是为了让上游 plugin.js 只留一行 import。
 //
 // 顺序（双分发形态并存：壳注入的 SPECRUNE_BIN_APP 只在 Harness 壳里存在，
@@ -123,8 +123,6 @@ export function locateSpecruneBinary() {
   return BIN_NAME;
 }
 
-// findOnPathBinary 在 PATH 上解析 specrune，命中时返回绝对路径。
-//
 // Windows 的 CreateProcess 对裸名只补 .exe，不会按 PATHEXT 找 specrune.cmd
 // （npm i -g 的默认形态），所以自己按「exe → .cmd → .bat」找绝对路径；命中 shim
 // 时交给 specruneSpawnPlan 包一层 cmd.exe。
@@ -141,7 +139,7 @@ function findOnPathBinary() {
   return findOnPath(BIN_NAME);
 }
 
-// findOnPath 在 PATH 里找一个存在的文件；名字自带扩展名，不做 PATHEXT 展开。
+// 名字自带扩展名，不做 PATHEXT 展开。
 function findOnPath(name) {
   const raw = process.env["PATH"] ?? process.env["Path"] ?? "";
   for (const dir of raw.split(delimiter)) {

@@ -250,7 +250,7 @@ function resolveTargets(opts, ctx) {
   };
 }
 
-// missingBinaryWarning 在没产出 bin/ 时给出可行动的告警。解析到的路径存在但
+// 解析到的路径存在但
 // 读不到，与「压根没解析到」是两种故障：前者多半是 SPECRUNE_BIN 指错，必须把
 // 用户填的路径回显出来，否则他会去重装依赖。
 function missingBinaryWarning(bundledBinary) {
@@ -267,7 +267,7 @@ function missingBinaryWarning(bundledBinary) {
 //
 // dsh.bundle 必须原样跟着走：DSH 从 profile 的 node_modules 链接解析到的就是
 // 这份清单（resolveBundleDir），缺了它 listBundles 认不出本包是组合包，5 条
-// 组件会退回「没有归属的散条」——正是本任务要修的现象。
+// 组件会退回「没有归属的散条」。
 function neutralManifest() {
   const manifest = {
     name: PKG.name,
@@ -350,7 +350,7 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx) {
   ].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 }
 
-// normalizeStateFiles 只留下形状合格的条目。状态文件在仓库外、可被手工改，
+// 状态文件在仓库外、可被手工改，
 // status 会把它当路径用——形状不明的条目在这里丢掉，比让 resolve 拿到
 // undefined 崩掉整个 status 更可诊断。
 function normalizeStateFiles(files) {
@@ -402,7 +402,7 @@ function freshProfileManifest(targets) {
   };
 }
 
-// readProfileManifest 读 profile manifest。文件是混合所有权（DSH 自己也写：
+// 文件是混合所有权（DSH 自己也写：
 // dsh.desktopNext*、dependencies），所以只做读-改-写，不重建；坏 JSON 直接报错
 // 并保留原文件——覆盖它等于替用户丢掉整份 profile 配置。
 function readProfileManifest(targets) {
@@ -446,7 +446,7 @@ function writeProfileManifest(targets, manifest, ctx) {
   return path;
 }
 
-// selectBundle 追加到数组末尾（幂等）：DSH 的层顺序就是数组顺序，追加等价于
+// DSH 的层顺序就是数组顺序，追加等价于
 // 「最后应用」，与手动在面板里启用一个组合包一致。
 function selectBundle(targets, opts, ctx) {
   const { manifest, path } = readProfileManifest(targets);
@@ -457,7 +457,7 @@ function selectBundle(targets, opts, ctx) {
   return { action: "selected", path };
 }
 
-// deselectBundle 只摘本包名，其它组合包顺序不动。manifest 不存在或没登记时
+// manifest 不存在或没登记时
 // 不写盘——卸载不该凭空造一份 profile manifest。
 function deselectBundle(targets, opts, ctx) {
   const { manifest, path } = readProfileManifest(targets);
@@ -468,8 +468,6 @@ function deselectBundle(targets, opts, ctx) {
   writeProfileManifest(targets, withBundles(manifest, next), ctx);
   return { action: "removed", path };
 }
-
-// profile 受管块（迁移用）
 
 // 5 条插件行已经搬进包内的 cordis.patch.yml（组合包层）。受管块只剩迁移职责：
 // 旧装配把同样的 5 条写进 profile patch，与组合包层并存会让同 id 被插两次
