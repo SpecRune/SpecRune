@@ -19,11 +19,14 @@ specrune version
 
 ## 升级
 
-二进制归 npm 管理，`specrune upgrade` 会拒绝自更新（`--check` 同样拒绝）。升级用：
+二进制归 npm 管理，`specrune upgrade` 不替换二进制，而是走 npm：先 `npm view` 查最新，不是最新就 `npm i -g specrune@latest`，再把当前项目里已装的宿主安装器升到同一版本并刷新宿主文件。
 
 ```bash
-npm i -g specrune@latest
+specrune upgrade --check   # 只报告，不装
+specrune upgrade           # CLI + 当前项目里已装的 specrune-<host>
 ```
+
+等价的手工做法是 `npm i -g specrune@latest`，再对每个宿主跑 `specrune-<host> upgrade`。
 
 ## 可选依赖被跳过时
 
@@ -38,8 +41,8 @@ npm i -g specrune@latest
 
 ## 安装渠道
 
-启动器给子进程注入 `SPECRUNE_LAUNCHER=npm`，SpecRune 据此识别自己由 npm 安装（这类安装不应走
-`specrune upgrade` 自更新）。
+启动器给子进程注入 `SPECRUNE_LAUNCHER=npm`，SpecRune 据此识别自己由 npm 安装（这类安装的 `upgrade`
+走 npm 而不是 GitHub Release）。
 
 经 npx 运行时启动器还会注入 `SPECRUNE_NPX_BOOTSTRAP=<present|installed|hinted|failed|skipped>`，记录引导结果；`init` 据此决定是否再提示一次（绕过启动器直接执行缓存里的二进制时才会提示）。
 

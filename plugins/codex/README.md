@@ -108,6 +108,8 @@ matcher 与模板一致时只更新命令，不重复追加；升级（路径变
 specrune-codex install   [-g | --scope project|global] [--dir <项目根>] [--developer <名字>] [--tracker local|online] [--tracker-type <类型>] [--tracker-owner <所有者>] [--tracker-project <名>] [--tracker-token-env <V>] [--tracker-base-url <URL>] [--dry-run] [--force]
 specrune-codex uninstall [-g | --scope project|global] [--dir <项目根>] [--dry-run] [--force]
 specrune-codex status    [-g | --scope project|global] [--dir <项目根>] [--json]
+specrune-codex upgrade   [--check] [--to <版本>] [--dir <项目根>] [--json]
+specrune-codex --version
 ```
 
 - `--scope` 默认 `project`；`-g` / `--scope global` 会纠正为 `project` 并打印提示（Codex 只有项目级 hooks / agents）。
@@ -115,6 +117,7 @@ specrune-codex status    [-g | --scope project|global] [--dir <项目根>] [--js
 - `--dry-run` 只打印计划，不写盘、不自动 init。
 - `--force` 覆盖（install）或删除（uninstall）已被用户改过的 agents。
 - `--tracker*` 只在 project 安装自动初始化 `.specrune/` 时生效，原样透传给 `specrune init`；online 需同时给 `--tracker-type` / `-owner` / `-project`。
+- `upgrade` 把本包升到 `--to`（缺省 npm 上的最新版）并刷新已装的 scope；只升 npm 全局安装的自己，不新装、不降级。`--version` 打印本包版本。
 - 退出码：`0` 成功，`1` 运行失败，`2` 用法错误。
 
 ## 从旧版 `init --codex` 迁移

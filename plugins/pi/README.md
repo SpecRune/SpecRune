@@ -109,12 +109,15 @@ specrune-pi --developer "你的名字"   # 不带子命令等价 install
 specrune-pi install   [-g | --scope global|project] [--dir <路径>] [--developer <名字>] [--tracker local|online] [--tracker-type <类型>] [--tracker-owner <所有者>] [--tracker-project <名>] [--tracker-token-env <V>] [--tracker-base-url <URL>] [--dry-run] [--force]
 specrune-pi uninstall [-g | --scope global|project] [--dir <路径>] [--dry-run] [--force]
 specrune-pi status    [-g | --scope global|project] [--dir <路径>] [--json]
+specrune-pi upgrade   [--check] [--to <版本>] [--dir <路径>] [--json]
+specrune-pi --version
 ```
 
 - `-g` 等价 `--scope global`，不能与 `--scope` 同时出现。
 - `--dry-run` 只打印计划，不写盘、不自动 init。
 - `--force` 覆盖（install）或删除（uninstall）已被用户改过的文件。
 - `--tracker*` 只在 project 安装自动初始化 `.specrune/` 时生效，原样透传给 `specrune init`；online 需同时给 `--tracker-type` / `-owner` / `-project`。
+- `upgrade` 把本包升到 `--to`（缺省 npm 上的最新版）并刷新已装的 scope；只升 npm 全局安装的自己，不新装、不降级。`--version` 打印本包版本。
 - 退出码：`0` 成功，`1` 运行失败，`2` 用法错误。
 
 ## 从项目级旧装配迁移

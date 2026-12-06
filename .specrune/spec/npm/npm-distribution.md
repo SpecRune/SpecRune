@@ -31,42 +31,14 @@
   退出 0 并打印帮助；宿主安装器（`specrune-<adapter>`）不带子命令时等价 `install`
   （无参数，或只带 `-g`、`--developer` 这类选项；`-h` / `--help` 除外），让
   `npm i -g <插件包> && <安装器>` 一条链装完。安装器在写盘前打印本次 scope 与目标
-  目录；只读的入口是 `help` / `-h` / `--help`、`status` 与 `--dry-run`。两条规则
+  目录；只读的入口是 `help` / `-h` / `--help`、`--version`、`status`、`upgrade --check`
+  与 `--dry-run`。两条规则
   服务于不同入口，不要合并。
   project 安装缺 `.specrune/workflow.md` 时，共享核心
   先调用自带二进制执行 `specrune init --dir <项目根> [--developer <名字>]`，失败
   则不写宿主文件；`--dry-run` 只打印计划，不 init、不写盘。
-  同一处还透传追踪旗标：`--tracker` / `--tracker-type` / `--tracker-owner` /
-  `--tracker-project` / `--tracker-token-env` / `--tracker-base-url` 原样拼进
-  `init` 参数——「安装器只透传，解析与落盘都在 init」是 `--developer` 已确立的纪律，
-  追踪旗标进共享核心而不是 per-adapter `adapter.options`（后者是宿主私有旗标的位置，
-  如 dsh 的 `--home`）。不传这些旗标时 `init` 参数数组逐字不变。安装器侧只做形态
-  校验（`--tracker` 值域；online 时 `--tracker-type` / `-owner` / `-project` 三件套
-  齐不齐），语义权威仍是 `tracker.Config.Validate()`；非交互自动 init 走
-  `init` 的非交互分支（不给 `--tracker` 就什么都不写）。安装器不需要 `--no-probe`：
-  `init` 只在两处看一眼 git remote——新建追踪段且平台/owner/repo 有空位时（旗标齐全就连
-  `git` 都不跑），以及段已存在但字段有空位时回填；自动 init 不带追踪旗标
-  且目录里还没有 `external_tracker` 段，探测根本不会被触发。用户在仓库里跑
-  `init --tracker online` 时拿到 remote 里的坐标是预期行为，不是需要关掉的副作用。
-  已初始化（存在 `.specrune/workflow.md`）的项目不会再跑自动 init，追踪旗标就没了落点：
-  安装器**不报错**（install 必须可重复执行，同一行命令重跑不该突然退出 2），而是往
-  stderr 打一行告警，点明旗标本次未生效并给出 `specrune init --tracker …` 与
-  `task tracker init …` 两条补救命令——静默丢弃会让「带了 `--tracker` 却什么都没配」
-  看起来像成功。同理，自动 init 失败时的补救提示要带上本次的追踪旗标（`initHint` 与
-  自动 init 共用 `trackerInitArgs` 拼参），照提示手跑能复现同一个意图。
-  安装器侧的 `--tracker` 取值判定按 `trim().toLowerCase()` 归一，与 `init` 的
-  `strings.ToLower(strings.TrimSpace(...))` 对齐：同一个旗标在两条入口上一次成功、
-  一次退出 2 是 bug。取值本身仍原样透传，归一在 Go 侧做。
-  因为追踪旗标的落点只在自动 init，安装器在两种情况下把它当**用法错（退出码 2）**
-  而不是静默接受：显式 `--scope global`，以及根本不支持 project 的适配器（dsh 裸跑
-  install 就是 global）。不能按「scope 等于 global」一刀切：裸跑 install 时 scope 先按
-  `defaultScope` 预置，真实落点要等 `detectMode` 才知道。同一条纪律的第三种情形：
-  `status` / `uninstall` 带上追踪旗标也是退出 2——这两个子命令不初始化项目核心，
-  静默忽略会让人以为那一步改了追踪配置。
-  形态校验里的 `wantsOnline` 认全部五个平台字段（type / owner / project / token-env /
-  base-url）：单给 `--tracker-token-env` 已经隐含 online 意图，放行给 `init` 只会因缺
-  三件套报错，安装器整体退出 1，与「形态错就是 2」的分工矛盾。
   旧版 `specrune` 缺少该文件时，安装器提示升级 `specrune`。
+  安装器对追踪旗标只透传、不解析；两道入口的归一、告警与退出码分工见附录「追踪旗标透传」。
   升级覆盖的判据是「安装器状态或项目 `.specrune/.template-hashes.json` 记录的
   内容与磁盘一致」——旧版 init/update 管理过的宿主文件没有安装器状态，但项目
   清单仍能证明用户没改过；两处都对不上则保留并列出，`--force` 覆盖前把原文件
@@ -223,9 +195,12 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
 - 判定在 `core/internal/specrune/installchannel.go`：启动器注入的
   `SPECRUNE_LAUNCHER=npm` 优先；否则看可执行文件路径是否含 node_modules 段；
   都不是则 standalone。
-- `upgrade` 在任何网络请求之前拒绝 npm 安装，`--check` 同样拒绝；错误提示
-  `npm i -g specrune@latest`。共享 CLI 之后这条更要紧：五个宿主指向的是
-  同一个可执行文件，绕过 npm 直接替换它会让 npm 的 shim 与平台包记录脱节。
+- `upgrade` 在任何网络请求之前把 npm 安装转到 npm 升级链（`npm view` / `npm i -g`，
+  再把项目内已装的 `specrune-<adapter>` 钉到同一版本），`--check` 只走 npm、不碰 GitHub。
+  共享 CLI 之后这条更要紧：五个宿主指向的是同一个可执行文件，绕过 npm 直接替换它会让
+  npm 的 shim 与平台包记录脱节（req:upgrade-contract#installer-self-update）。
+- 安装器的 `upgrade [--check] [--to <版本>] [--json]` 只升 npm 全局包里已有的自己
+  （`npm i -g <本包>@<目标>` 后由新副本接管刷新），不是 npm 全局包时退出 1、永不新装。
 - `init` 从 npm 的 `_npx` 缓存目录运行、且没有 `SPECRUNE_NPX_BOOTSTRAP`（绕过启动器
   直接执行缓存里的二进制）时只在 stderr 提示 `npm i -g specrune`，不再拒绝；经启动器
   来的 npx 运行已由启动器引导过，不重复提示。
@@ -267,9 +242,10 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
   `npm i -g specrune` 并非 0 退出（见 §package-model）。
 - **项目安装自动跟随**：`.specrune/.state/plugins/<adapter>.json` 的 `version` 与
   `cliPath` 是机器本地基准。`hook-serve` 检测到插件版本落后时，只 spawn
-  `specrune-<adapter> install --scope project --dir <项目根>`（PATH → 当前 exe
-  同级 → 同级 `bin/` 定位），安装器仍按状态哈希判定覆盖，不加 `--force`；
-  找不到安装器时只写状态与手工命令。插件文件更新后必须重启宿主才加载
+  `specrune-<adapter>`（PATH → 当前 exe 同级 → 同级 `bin/` 定位）：安装器版本不低于
+  首个带 `upgrade` 的版本时收 `upgrade --to <CLI 版本> --dir <项目根>`（先 `npm i -g`
+  到 CLI 版本再刷新），更旧的收 `install --scope project --dir <项目根>`；安装器仍按
+  状态哈希判定覆盖，不加 `--force`；找不到安装器时只写状态与手工命令。插件文件更新后必须重启宿主才加载
   （req:upgrade-contract#auto-update-contract）。
 
 ## 反模式 {#anti-patterns}
@@ -280,10 +256,47 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
 - 平台包声明 `exports`：启动器要解析包清单子路径。
 - 插件包声明 `dependencies.specrune`：会把约 60 MB 的二进制塞进五个插件包，且与
   "整机共用一份"的落点契约冲突。
-- 在非交互环境里悄悄 `npm i -g`：CI、`--dry-run` 与安装器的自动升级链（detached
-  spawn，必然非 TTY）既没终端可确认、也没人看回滚，装失败会把整条安装流程拖死。
-  判定是 `stdout.isTTY && !env.CI`，不满足就只打印安装命令，不装：找共享 CLI 的
-  安装器因此失败（不落半装状态）；npx 引导（启动器与插件安装器的自落全局）只是
-  附加动作，提示后继续。
+- 在非交互环境里**新装**全局包：CI 与 `--dry-run` 里既没终端可确认、也没人看回滚，
+  装失败会把整条安装流程拖死。判定是 `stdout.isTTY && !env.CI`，不满足就只打印安装
+  命令，不装：找共享 CLI 的安装器因此失败（不落半装状态）；npx 引导（启动器与插件
+  安装器的自落全局）只是附加动作，提示后继续。**已安装包的原地升级不在此列**：
+  `specrune upgrade`、`specrune-<host> upgrade` 与跟随链（detached，必然非 TTY）把
+  已全局安装的包钉到目标版本，非交互也执行，且永不新装
+  （req:upgrade-contract#installer-self-update）。
 - 把平台表抄进运行时却不对账：包内 `lib` 目录只在 stage 产物里存在，镜像不可避免，但镜像
   必须被 `npm/stage.test.mjs` 钉住，否则改名、写反都不报错。
+
+## 附录
+
+### 追踪旗标透传（说明）
+
+同一处还透传追踪旗标：`--tracker` / `--tracker-type` / `--tracker-owner` /
+`--tracker-project` / `--tracker-token-env` / `--tracker-base-url` 原样拼进
+`init` 参数——「安装器只透传，解析与落盘都在 init」是 `--developer` 已确立的纪律，
+追踪旗标进共享核心而不是 per-adapter `adapter.options`（后者是宿主私有旗标的位置，
+如 dsh 的 `--home`）。不传这些旗标时 `init` 参数数组逐字不变。安装器侧只做形态
+校验（`--tracker` 值域；online 时 `--tracker-type` / `-owner` / `-project` 三件套
+齐不齐），语义权威仍是 `tracker.Config.Validate()`；非交互自动 init 走
+`init` 的非交互分支（不给 `--tracker` 就什么都不写）。安装器不需要 `--no-probe`：
+`init` 只在两处看一眼 git remote——新建追踪段且平台/owner/repo 有空位时（旗标齐全就连
+`git` 都不跑），以及段已存在但字段有空位时回填；自动 init 不带追踪旗标
+且目录里还没有 `external_tracker` 段，探测根本不会被触发。用户在仓库里跑
+`init --tracker online` 时拿到 remote 里的坐标是预期行为，不是需要关掉的副作用。
+已初始化（存在 `.specrune/workflow.md`）的项目不会再跑自动 init，追踪旗标就没了落点：
+安装器**不报错**（install 必须可重复执行，同一行命令重跑不该突然退出 2），而是往
+stderr 打一行告警，点明旗标本次未生效并给出 `specrune init --tracker …` 与
+`task tracker init …` 两条补救命令——静默丢弃会让「带了 `--tracker` 却什么都没配」
+看起来像成功。同理，自动 init 失败时的补救提示要带上本次的追踪旗标（`initHint` 与
+自动 init 共用 `trackerInitArgs` 拼参），照提示手跑能复现同一个意图。
+安装器侧的 `--tracker` 取值判定按 `trim().toLowerCase()` 归一，与 `init` 的
+`strings.ToLower(strings.TrimSpace(...))` 对齐：同一个旗标在两条入口上一次成功、
+一次退出 2 是 bug。取值本身仍原样透传，归一在 Go 侧做。
+因为追踪旗标的落点只在自动 init，安装器在两种情况下把它当**用法错（退出码 2）**
+而不是静默接受：显式 `--scope global`，以及根本不支持 project 的适配器（dsh 裸跑
+install 就是 global）。不能按「scope 等于 global」一刀切：裸跑 install 时 scope 先按
+`defaultScope` 预置，真实落点要等 `detectMode` 才知道。同一条纪律的第三种情形：
+`status` / `uninstall` 带上追踪旗标也是退出 2——这两个子命令不初始化项目核心，
+静默忽略会让人以为那一步改了追踪配置。
+形态校验里的 `wantsOnline` 认全部五个平台字段（type / owner / project / token-env /
+base-url）：单给 `--tracker-token-env` 已经隐含 online 意图，放行给 `init` 只会因缺
+三件套报错，安装器整体退出 1，与「形态错就是 2」的分工矛盾。

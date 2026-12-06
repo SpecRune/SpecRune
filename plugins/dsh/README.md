@@ -33,6 +33,10 @@ global）/ `--home` / `--profile` / `--dry-run` / `--force` 见
 `specrune-dsh install --help`。共享安装器也接受 `--developer`，但 DSH 不初始化项目，
 该值不参与 DSH 安装。
 
+`specrune-dsh upgrade [--check] [--to <版本>] [--home <目录>] [--profile <名>] [--json]` 把本包
+升到 npm 上的最新版（或 `--to`）并刷新已装的 profile；只升 npm 全局安装的自己，不新装、
+不降级。`specrune-dsh --version` 打印本包版本。
+
 ### 安装模式与五宿主矩阵
 
 同一宿主在同一台机器上只能选一种模式：两处同时启用会每轮重复注入，技能也会在两处同名出现。`<adapter>` 是宿主适配器标识，不是 OS / 机器名；`specrune-windows-*` 是平台二进制包，不是安装器。下表 global / project 指**插件安装范围**；技能 `--scope` 由 `specrune skills` 单独决定（Codex 的技能可用 global，只有插件必须 project；DSH 技能与插件都只有 global）。

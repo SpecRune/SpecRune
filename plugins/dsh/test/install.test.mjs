@@ -1766,3 +1766,42 @@ test("<home>/skills 读不了时：卸载告警，不静默跳过", () => {
     "EACCES 应告警，不能静默跳过摘链",
   );
 });
+
+// --version 与 upgrade --check ------------------------------------------------
+
+// 假 npm：root -g 指向一个没装本包的目录，view 回固定版本。upgrade --check 因此离线可测。
+// Windows 用 .cmd（安装器经 cmd /d /s /c 调 npm.cmd），POSIX 用带 shebang 的可执行脚本。
+function fakeNpm(root) {
+  const dir = join(root, "fake-npm");
+  mkdirSync(dir, { recursive: true });
+  if (process.platform === "win32") {
+    writeFileSync(
+      join(dir, "npm.cmd"),
+      '@echo off\r\nif "%1"=="root" (\r\n  echo %FAKE_NPM_ROOT%\r\n  exit /b 0\r\n)\r\necho %FAKE_NPM_VERSION%\r\nexit /b 0\r\n',
+    );
+  } else {
+    const file = join(dir, "npm");
+    writeFileSync(file, '#!/bin/sh\nif [ "$1" = "root" ]; then echo "$FAKE_NPM_ROOT"; else echo "$FAKE_NPM_VERSION"; fi\n');
+    chmodSync(file, 0o755);
+  }
+  return dir;
+}
+
+test("--version 打印包版本，不碰 npm", () => {
+  const result = run(["--version"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, `${PKG_VERSION}\n`);
+  assert.equal(run(["-v"]).stdout, `${PKG_VERSION}\n`);
+});
+
+test("upgrade --check：不是 npm 全局包 → 拿自身版本与 npm latest 比较，退出 0 不装", () => {
+  const root = tempDir("specrune-fake-npm-");
+  const pkgName = JSON.parse(readFileSync(join(PKG_ROOT, "package.json"), "utf8")).name;
+  const fakeEnv = { FAKE_NPM_ROOT: join(root, "npm-root"), FAKE_NPM_VERSION: "9.9.9" };
+  const asJson = run(["upgrade", "--check", "--json"], { env: fakeEnv, pathEnv: fakeNpm(root) });
+  assert.equal(asJson.status, 0, asJson.stderr);
+  assert.deepEqual(JSON.parse(asJson.stdout), { package: pkgName, current: PKG_VERSION, latest: "9.9.9", upToDate: false });
+  const plain = run(["upgrade", "--check"], { env: fakeEnv, pathEnv: fakeNpm(root) });
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.ok(plain.stdout.includes(`可升级 ${PKG_VERSION} -> 9.9.9`), plain.stdout);
+});

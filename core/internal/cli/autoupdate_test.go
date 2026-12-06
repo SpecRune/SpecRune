@@ -583,52 +583,63 @@ func TestAutoUpdateEqualVersionOrderStillTriggers(t *testing.T) {
 	}
 }
 
-// TestAutoUpdateLogsInstallerVersionStuck 钉住安装器无法推进版本时的日志提示：
-// 上一轮确实跑过安装器（started / failed）且 `from` 相同才提示；`from` 变化、首轮
-// 无记录、上一轮没跑安装器都不提示。
-func TestAutoUpdateLogsInstallerVersionStuck(t *testing.T) {
+// TestAutoUpdateRoutesPluginByInstallerVersion 钉住跟随链按安装器版本分流：
+// 带 upgrade 的安装器收 `upgrade --to <CLI 版本> --dir <项目根>`，不提示；更旧的安装器
+// 维持 `install --scope project`，并在日志里给出 `specrune upgrade` 这条出路——旧安装器
+// 永远推进不了版本，提示不需要「上一轮卡住」当证据。
+func TestAutoUpdateRoutesPluginByInstallerVersion(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		previous   string
-		prevStatus string
-		wantHint   bool
+		name, installer string
+		wantUpgrade     bool
 	}{
-		{"from 未变", "0.9.2", autoUpdateResultStarted, true},
-		{"from 未变但上轮失败", "0.9.2", autoUpdateResultFailed, true},
-		{"from 变化", "0.9.1", autoUpdateResultStarted, false},
-		{"首轮无记录", "", autoUpdateResultStarted, false},
-		{"上轮未跑安装器", "0.9.2", autoUpdateResultSkipped, false},
+		{"首个带 upgrade 的安装器", "0.13.0", true},
+		{"更新的安装器", "0.13.5", true},
+		{"旧安装器", "0.12.1", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, _ := initProject(t)
-			if err := specrune.WriteInstalledVersion(root, "0.9.4"); err != nil {
+			if err := specrune.WriteInstalledVersion(root, "0.14.0"); err != nil {
 				t.Fatal(err)
 			}
-			writeAutoUpdatePluginState(t, root, "pi", "0.9.2")
-			writeAutoUpdateStateForTest(t, root, autoUpdateState{
-				Schema:             autoUpdateSchema,
-				LastCheckedVersion: "0.9.3",
-				Result:             autoUpdateResultCompleted,
-				Plugins:            []autoUpdatePluginState{{Adapter: "pi", From: tc.previous, Status: tc.prevStatus}},
-			})
+			writeAutoUpdatePluginState(t, root, "pi", tc.installer)
 			t.Setenv(envAutoUpdate, "")
 			rec := withAutoUpdateRecorder(t)
 
-			maybeTriggerAutoUpdate(root, "0.9.4")
+			// 构建注入的 CLI 版本带 v 前缀；npm 包版本没有，钉给安装器的 --to 必须剥掉。
+			maybeTriggerAutoUpdate(root, "v0.14.0")
 			if len(rec.commands) != 1 || rec.commands[0].adapter != "pi" {
 				t.Fatalf("插件落后应只 spawn pi 安装器: %+v", rec.commands)
 			}
+			got := rec.commands[0]
 			logRaw, err := os.ReadFile(autoUpdateLogPath(root))
 			if err != nil {
 				t.Fatalf("自动升级日志未落盘: %v", err)
 			}
 			logText := string(logRaw)
-			hasHint := strings.Contains(logText, "npm i -g specrune-pi@latest")
-			if hasHint != tc.wantHint {
-				t.Fatalf("提示存在性 = %v, want %v:\n%s", hasHint, tc.wantHint, logText)
+			if tc.wantUpgrade {
+				want := []string{"upgrade", "--to", "0.14.0", "--dir", root}
+				if strings.Join(got.args, "\x00") != strings.Join(want, "\x00") {
+					t.Fatalf("新安装器应收到 %v, got %v", want, got.args)
+				}
+				if strings.Contains(logText, "自更新") {
+					t.Fatalf("带 upgrade 的安装器不该再提示:\n%s", logText)
+				}
+				wantManual := "specrune-pi upgrade --to 0.14.0 --dir " + root
+				if got.manual() != wantManual {
+					t.Fatalf("手工命令 %q, want %q", got.manual(), wantManual)
+				}
+				state := readAutoUpdateStateForTest(t, root)
+				if len(state.Plugins) != 1 || state.Plugins[0].Command != wantManual {
+					t.Fatalf("状态里的手工命令应与实际执行的一致: %+v", state.Plugins)
+				}
+				return
 			}
-			if tc.wantHint && !strings.Contains(logText, "安装器未能推进版本") {
-				t.Fatalf("提示应说明安装器未能推进版本:\n%s", logText)
+			want := []string{"install", "--scope", "project", "--dir", root}
+			if strings.Join(got.args, "\x00") != strings.Join(want, "\x00") {
+				t.Fatalf("旧安装器维持 install 老路 %v, got %v", want, got.args)
+			}
+			if !strings.Contains(logText, "安装器 0.12.1 还不支持自更新，运行 specrune upgrade 把它升到 0.14.0") {
+				t.Fatalf("旧安装器应在日志里给出出路:\n%s", logText)
 			}
 		})
 	}

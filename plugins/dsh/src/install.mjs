@@ -99,10 +99,16 @@ const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
 
 也可以经 npx 运行（npx specrune-dsh-host install）：装完后会在交互终端里把自己落成 npm 全局。
 
+升级（npm 渠道下 specrune upgrade 会在升完 CLI 后自动做这一步）：
+  specrune-dsh upgrade [--check]
+  upgrade 只升级 npm 全局安装的本包（不是全局包时退出 1，不新装），升完后刷新 --home/--profile 指的那一处安装。
+
 用法:
   specrune-dsh install   [-g | --scope global|project] [--home <DSH_HOME>] [--profile <名>] [--dry-run] [--force]
   specrune-dsh uninstall [-g | --scope global|project] [--home <DSH_HOME>] [--profile <名>] [--dry-run] [--force]
   specrune-dsh status    [-g | --scope global|project] [--home <DSH_HOME>] [--profile <名>] [--json]
+  specrune-dsh upgrade  [--check] [--to <版本>] [--home <DSH_HOME>] [--profile <名>] [--json]
+  specrune-dsh --version
 
 选项:
   -g                等价 --scope global；DSH 默认 global，不能与 --scope 同时出现
@@ -112,7 +118,9 @@ const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
   --developer <名字> 兼容共享安装器选项；DSH 不初始化项目，不使用该值
   --dry-run          只打印计划，不写盘、不改状态文件、不跑 pnpm
   --force            install 覆盖被改过的中立文件（uninstall 总是清场）
-  --json             status 以机器可读 JSON 输出
+  --json             status 以机器可读 JSON 输出；upgrade 输出 {package,current,latest,upToDate}
+  --check            upgrade 只查询：已是最新 / 可升级 <当前> -> <目标>
+  --to <版本>        upgrade 升到指定版本（默认 npm 上的 latest）；不降级
   -h, --help         显示本帮助
 
 安装同时调用整机共享的 specrune CLI 的 'specrune skills install --adapter dsh --scope global
@@ -1262,5 +1270,5 @@ const adapter = {
   legacyWarnings,
 };
 
-export const { install, uninstall, status, parse, main } = createInstaller(adapter);
+export const { install, uninstall, status, upgrade, parse, main } = createInstaller(adapter);
 export { adapter };

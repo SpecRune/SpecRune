@@ -266,5 +266,5 @@ const adapter = {
   legacyWarnings,
 };
 
-export const { install, uninstall, status, parse, main } = createInstaller(adapter);
+export const { install, uninstall, status, upgrade, parse, main } = createInstaller(adapter);
 export { adapter };

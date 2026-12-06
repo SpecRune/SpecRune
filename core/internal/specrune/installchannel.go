@@ -10,7 +10,7 @@ import (
 //
 // npm 启动器注入 SPECRUNE_LAUNCHER=npm（npm/cli/lib/launcher.js），这是显式信号；
 // 路径（node_modules）是兜底——用户绕过启动器直接执行平台包里的二进制时没有 env，
-// 但那棵树同样归 npm 所有。判定结果供 upgrade 拒绝自更新、init 识别 npx
+// 但那棵树同样归 npm 所有。判定结果供 upgrade 分流到 npm 升级链、init 识别 npx
 // 缓存目录、doctor 报告安装渠道。
 
 // LauncherEnv 是 npm 启动器注入的安装渠道信号名。
