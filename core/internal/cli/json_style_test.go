@@ -768,7 +768,7 @@ func isBoolFlagJSON(call *ast.CallExpr) bool {
 // checkRawJSONBoolReads 报错「绕过 boolFlag 碰 `bools["json"]`」的写法（读与写）。
 //
 // **为什么这是 bug 而不是另一种合法写法**：`boolFlag` 同时认裸标志与带值
-// 形态（`--json` / `--json=true|yes|1|on`，cli.go:365-378），而 `bools["json"]`
+// 形态（`--json` / `--json=true|yes|1|on`，cli.go:471-484），而 `bools["json"]`
 // 只认前者。直读会让 `--json=true` 被**静默**忽略、命令退回文本输出路径，
 // 而 `--json` 的消费方是 agent 与 CI——它们不报错，只解析失败。所以这种
 // 写法必须当场报错，而不是当成「另一种检查点」收进表里：进了表就等于在
@@ -823,7 +823,7 @@ func checkRawJSONBoolReads(t *testing.T, fset *token.FileSet, file *ast.File, na
 // **下标必须恰为一个字符串字面量 `"json"`**，两种相邻形态都不算：
 //   - 变量下标 `flags.bools[name]`——`mem.go` 的 `parseCountFlag` 就是这种
 //     形态，处理的是 `--limit` 一类数字选项，与 `--json` 无关。
-//   - 字面量但不是 "json"：`task.go:1154` 的 `flags.bools["note"]` 是
+//   - 字面量但不是 "json"：`task.go:1858` 的 `flags.bools["note"]` 是
 //     `--note` 的取反守卫，同样与 `--json` 无关。
 //
 // 误报有代价：门禁一旦变成噪音源就会被忽略（quality-guidelines.md

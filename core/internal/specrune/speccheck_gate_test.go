@@ -201,7 +201,7 @@ func injectedBodyBytes(t *testing.T, path string) (body, total int64) {
 
 // TestSpecCheckGateSpecFilesFitMaxFileBytes 检查 .specrune/spec/**/*.md 每个文件
 // 的**注入正文**不超过 DefaultContextInjectionMaxFileBytes（24576）。不引入新的魔数上限——
-// 判据与运行时注入预算同源（config.go:18）。
+// 判据与运行时注入预算同源（config.go:19）。
 //
 // 失败信息含路径、正文字节、文件总字节、触顶阈值、注入后果。
 // 找不到规格树时 t.Fatal（不是 t.Skip），否则闸门静默熄灭。

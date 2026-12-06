@@ -104,7 +104,7 @@ func TestTaskStartDecompositionGateFourBranches(t *testing.T) {
 		writePRDFor(t, root, ref, overThresholdPRD())
 
 		// 文案断言在 task_decompose_text_test.go：本文件的 app 出自 newGapTestApp，
-		// Stderr 被 uiErr() 缓存（cli.go:49），换 writer 也读不到拒绝文案。
+		// Stderr 被 uiErr() 缓存（cli.go:72），换 writer 也读不到拒绝文案。
 		code := app.Run([]string{"task", "start", ref, "--context-key", "ws-o", "--allow-empty-context"})
 		if code != 1 {
 			t.Fatalf("超阈值应退出码 1（执行结果，不是用法错），实际 %d", code)
@@ -167,7 +167,7 @@ func TestTaskSetDecomposeWritesReason(t *testing.T) {
 
 	// 落盘断言到此为止；`task show` 的回声断言在
 	// task_decompose_text_test.go 的 TestSetDecomposeReasonEchoedByShow——
-	// 这里的 app 出自 newGapTestApp，ui() 把首个 Stdout 缓存在 uiOut（cli.go:42），
+	// 这里的 app 出自 newGapTestApp，ui() 把首个 Stdout 缓存在 uiOut（cli.go:56），
 	// 换个 writer 读到的仍是空串。
 }
 
@@ -320,7 +320,7 @@ func TestTaskFinishParentGate(t *testing.T) {
 		startForSession(t, app, parent, "ws-fin")
 
 		// 文案断言在 task_decompose_text_test.go：这里的 app 出自 newGapTestApp，
-		// 其 Stderr 被 uiErr() 缓存（cli.go:49），换 writer 也读不到拒绝文案。
+		// 其 Stderr 被 uiErr() 缓存（cli.go:72），换 writer 也读不到拒绝文案。
 		code := app.Run([]string{"task", "finish", "--context-key", "ws-fin"})
 		if code != 1 {
 			t.Fatalf("父任务有未完成子任务时应拒绝，退出码 %d", code)
@@ -368,7 +368,7 @@ func TestTaskFinishParentGate(t *testing.T) {
 
 		// 文本形态同样必须说出来：静默越过等于让「父任务做完了」不可信。
 		// 断言在 task_decompose_text_test.go 的 TestFinishParentForceIsVisible——这里
-		// 的 app 出自 newGapTestApp，ui() 把首个 Stdout 缓存在 uiOut（cli.go:42）。
+		// 的 app 出自 newGapTestApp，ui() 把首个 Stdout 缓存在 uiOut（cli.go:56）。
 		app2, _, parent2 := newDecomposeTask(t, "finforce2")
 		createChildFor(t, app2, parent2, "finforcechild2")
 		startForSession(t, app2, parent2, "ws-fin4")

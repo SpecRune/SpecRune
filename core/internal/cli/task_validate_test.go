@@ -45,7 +45,7 @@ func TestTaskValidateExitCodeIndependentOfOutputForm(t *testing.T) {
 			}
 
 			// 走 App.Run 拿真实退出码：silentExit 的 code 在 Run 的第 7 条判定
-			// 才落成进程退出码（cli.go:144-146），直接断言 error 非空抓不到它。
+			// 才落成进程退出码（cli.go:186-188），直接断言 error 非空抓不到它。
 			code := app.Run(append([]string{"task", "validate"}, args...))
 			wantCode := 0
 			if tc.problems {
@@ -119,7 +119,7 @@ func TestTaskValidateUsageBeatsEnvironmentError(t *testing.T) {
 		t.Run(fmt.Sprintf("json=%v", json), func(t *testing.T) {
 			app := newHelpApp(t)
 
-			// taskValidate 收到的 args 已由 cmdTask 剥掉子命令名（task.go:59），
+			// taskValidate 收到的 args 已由 cmdTask 剥掉子命令名（task.go:30），
 			// 这里直接给「缺引用」形态——多传一个 token 会被当成任务引用。
 			var args []string
 			if json {
