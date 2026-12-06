@@ -2,8 +2,6 @@ package mem
 
 import "sort"
 
-// emptyByPlatform 给出每个平台都记 0 的计数表。
-//
 // 预先填满而不是按需添加：输出里每个平台都出现，读者才能一眼看出「这个项目
 // 在哪些平台上没有会话」，而不是自己去数少了哪几个 key。
 func emptyByPlatform() map[SourceKind]int {

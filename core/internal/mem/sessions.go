@@ -89,7 +89,6 @@ func sliceTurns(turns []Turn, start, end int) []Turn {
 	return turns[start:end]
 }
 
-// extractDialogue 通过适配器取清洗后的对话。
 func extractDialogue(s Session, w *Warnings) []Turn {
 	p, ok := platformOf(s.Platform)
 	if !ok {
@@ -98,7 +97,6 @@ func extractDialogue(s Session, w *Warnings) []Turn {
 	return p.Extract(s, w)
 }
 
-// searchSession 通过适配器在单个会话内检索。
 func searchSession(s Session, kw string, w *Warnings) Hit {
 	p, ok := platformOf(s.Platform)
 	if !ok {
@@ -107,7 +105,6 @@ func searchSession(s Session, kw string, w *Warnings) Hit {
 	return p.Search(s, kw, w)
 }
 
-// collectTurnsAndEvents 通过适配器同时取对话与任务事件。
 func collectTurnsAndEvents(s Session, w *Warnings) TurnsAndEvents {
 	p, ok := platformOf(s.Platform)
 	if !ok {
@@ -116,8 +113,6 @@ func collectTurnsAndEvents(s Session, w *Warnings) TurnsAndEvents {
 	return p.Collect(s, w)
 }
 
-// prepareSQLiteStores 为出现在候选集里的 SQLite 平台各预热一次，返回释放函数。
-//
 // 按平台去重，不按会话去重：预热的结果是整库缓存，同一个平台的第二个会话
 // 复用第一份。这也是为什么释放函数可能少于候选会话数。
 func prepareSQLiteStores(candidates []Session, w *Warnings) []func() {
@@ -182,7 +177,6 @@ func BuildChildIndex(sessions []Session) map[string][]Session {
 	return out
 }
 
-// searchSessionWithChildren 把会话自身与全部后代的对话拼在一起再检索。
 func searchSessionWithChildren(s Session, kw string, childIndex map[string][]Session, w *Warnings) Hit {
 	children := childIndex[s.ID]
 	if len(children) == 0 {
@@ -216,15 +210,12 @@ func FindSessionByID(id string, f Filter, w *Warnings) (Session, bool) {
 	return Session{}, false
 }
 
-// phaseSlice 是 sliceMemPhase 的结果。
 type phaseSlice struct {
 	Groups     []Group
 	Windows    []Window
 	TotalTurns int
 }
 
-// sliceMemPhase 按 phase 切片。
-//
 // phaseSupported 为 false 的平台（OpenCode）退化成「全量对话 + 一条警告」，
 // 而不是猜一组边界：猜出来的窗口会带着标签出现在输出里，读的人无法分辨
 // 它是真的 task.py 边界还是一段硬凑的下标。

@@ -20,8 +20,6 @@ import (
 
 const piSessionsSubdir = "sessions"
 
-// piCandidateFiles 列出所有候选的会话文件。
-//
 // 两个来源（默认存储 + env/settings 自定义目录）可能指向同一批文件，所以按
 // 规范化后的绝对路径去重；否则同一个会话会被列出两次，在检索结果里占两个位次。
 func piCandidateFiles(f Filter) []string {
@@ -58,7 +56,6 @@ func piCandidateFiles(f Filter) []string {
 	return out
 }
 
-// piIDFromFile 从 `<时间戳>_<id>.jsonl` 里取出 id 部分。
 func piIDFromFile(filePath string) string {
 	base := strings.TrimSuffix(filepath.Base(filePath), ".jsonl")
 	if _, after, ok := strings.Cut(base, "_"); ok {
@@ -67,7 +64,6 @@ func piIDFromFile(filePath string) string {
 	return base
 }
 
-// piTimestampMs 把数字或字符串形式的时间戳换算成毫秒。
 func piTimestampMs(value any) (float64, bool) {
 	switch v := value.(type) {
 	case float64:
@@ -170,9 +166,6 @@ func PiListSessions(f Filter) []Session {
 	return out
 }
 
-// piActivePath 沿 parentId 从最后一个条目往回走，得到会话最终停下的那条分支，
-// 按时间顺序返回。
-//
 // 不做压缩截断：`compaction` 条目是 Pi 的上下文规则，它排除掉的那些条目仍然
 // 在这条路径上。
 func piActivePath(filePath string) []map[string]any {
@@ -232,7 +225,6 @@ func piCompactionBoundary(raw any) Turn {
 	return compactionBoundaryTurn(piCompactionDetail, summary)
 }
 
-// piSyntheticTurn 构造一轮人造发言（分支摘要）。
 func piSyntheticTurn(prefix string, raw any) (Turn, bool) {
 	s, ok := raw.(string)
 	if !ok {
@@ -245,8 +237,6 @@ func piSyntheticTurn(prefix string, raw any) (Turn, bool) {
 	return Turn{Role: RoleUser, Text: prefix + "\n" + text}, true
 }
 
-// piBuildTurn 把 content（字符串或分片数组）拼成一轮。
-//
 // 两种形状**都**丢弃清洗后为空的整轮，与 claudeText 的字符串分支不同——那里把
 // 空串交回调用方，由调用方决定。差别是各自调用点决定的，不是 bug。
 func piBuildTurn(role Role, content any) (Turn, bool) {
@@ -300,8 +290,6 @@ func piTurnFromEntry(entry map[string]any) (Turn, bool) {
 	return Turn{}, false
 }
 
-// piCollectTaskEvents 从一个条目里捞出 shell 调用。
-//
 // 两条来源：`bashExecution` 角色的 message 直接带 `command`；assistant 的
 // `toolCall` 分片里 `name` 是 bash/shell（大小写不敏感）时从 `arguments.command`
 // 取。

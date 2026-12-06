@@ -35,13 +35,11 @@ const (
 	warnGrokCompactionUnrecoverable = "grok-compaction-unrecoverable"
 )
 
-// grokSessionDirPair 是一个「项目目录 + 会话目录」组合。
 type grokSessionDirPair struct {
 	ProjectDir string
 	SessionDir string
 }
 
-// grokWalkSessionDirs 遍历出所有含对话历史的 `<projectDir>/<sessionDir>` 组合。
 func grokWalkSessionDirs(f Filter, visit func(grokSessionDirPair) bool) {
 	root := grokSessionsDir()
 	if !dirExists(root) {
