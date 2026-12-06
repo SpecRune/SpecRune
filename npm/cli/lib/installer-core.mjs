@@ -1787,7 +1787,6 @@ function legacyTemplateKey(targets, rel) {
   return rootRel ? `${rootRel}/${rel}` : rel;
 }
 
-// backupPathFor 为即将被 --force 覆盖的文件找一个不冲突的 .bak 路径。
 // 就地备份而不是另建目录：用户要拿自己的改动和新模板对照时，文件就在旁边。
 function backupPathFor(path) {
   let candidate = `${path}.bak`;
