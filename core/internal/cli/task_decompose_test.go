@@ -523,8 +523,7 @@ func TestOldTaskWithoutNewFieldsBehavesAsBefore(t *testing.T) {
 
 // createChildFor 建一个子任务（挂到 parent），返回其完整目录名。
 //
-// parentRef 若是尚不存在的任务名，`create --parent` 会报错——所以调用方必须先
-// 有那个父任务。返回空串表示失败（已 t.Fatal）。
+// parentRef 若是尚不存在的任务名，`create --parent` 会报错
 func createChildFor(t *testing.T, app *App, parentRef, slug string) string {
 	t.Helper()
 	// 父任务可能还没建（跨父用例里第二个父）：先建出它

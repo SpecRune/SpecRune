@@ -315,7 +315,7 @@ func TestImportRestore(t *testing.T) {
 		t.Fatalf("输出应含恢复完成:\n%s", out)
 	}
 	// 恢复 = 回到导入前：补缺产物（.state/ 连同全部操作日志、
-	// .gitattributes、.developer）随恢复移除——restore 日志文件也一并
+	// .developer）随恢复移除——restore 日志文件也一并
 	// 消失（fd 写孤儿 inode 无害），尾报告须如实说明。
 	if _, err := os.Stat(filepath.Join(root, ".specrune/.state")); !os.IsNotExist(err) {
 		t.Fatal("恢复应移除 .state/（detect 判据归零，项目回到可导入）")
@@ -529,7 +529,6 @@ func TestImportLegacyMigration(t *testing.T) {
 	if !strings.Contains(string(rt), ".specrune/tasks/01-01-demo") || strings.Contains(string(rt), specrune.LegacyDirWorkflow) {
 		t.Fatalf("运行时指针应改写为 .specrune:\n%s", rt)
 	}
-	// 平台 settings 不再由 CLI 改写（平台适配归插件）。
 	cursor, _ := os.ReadFile(filepath.Join(root, ".cursor/rules/x.mdc"))
 	if string(cursor) != "上游装配的内容" {
 		t.Fatal(".cursor 不应被改动")

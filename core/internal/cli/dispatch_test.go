@@ -283,7 +283,7 @@ func TestDispatchRecordPathCanonicalForm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 同 :94：Rel 的原生分隔符与 ToSlash 断言基准不是同一形态。
+	// 同 :100：Rel 的原生分隔符与 ToSlash 断言基准不是同一形态。
 	rel = filepath.ToSlash(rel)
 	if wantRel := filepath.ToSlash(filepath.Join(".specrune", "tasks", taskRef, ".dispatch", "canonical-form.json")); rel != wantRel {
 		t.Fatalf("底单应落在 %s 任务下（%q），得到 %q", taskRef, wantRel, rel)

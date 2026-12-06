@@ -20,9 +20,9 @@ func mustWrite(t *testing.T, root, rel, content string) {
 
 // 本文件覆盖交互命令面的纯逻辑：apply-to-all 状态机
 // （applyConflictChoice）、迁移三选一映射（applyMigrationChoice）、
-// 以及 init 助手的非交互行为。选项解析（ParseChoice）随组件统一移入
-// internal/ui/select_test.go；真实终端读入不在这里测（需要真 TTY，见
-// init_test.go 顶部注释）；chooseOption 在非交互 stdin 上的空返回是
+// 以及 init 助手的非交互行为。
+// 真实终端读入不在这里测；
+// chooseOption 在非交互 stdin 上的空返回是
 // 「安全兜底」契约的一部分，单独锁定。
 
 func TestApplyConflictChoice(t *testing.T) {

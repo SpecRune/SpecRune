@@ -494,8 +494,6 @@ func TestPrintInitResultVerboseKeepsEverything(t *testing.T) {
 	}
 }
 
-// 一屏确认过的追踪值不能走高「追加新段」那条路——段已存在时它会以「拒绝覆盖」
-// 报错，于是「回车接受」在任何已配 online 的项目上都是必败的重初始化。
 func seedTrackerSection(t *testing.T, root string, cfg tracker.Config) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(root, ".specrune"), 0o755); err != nil {

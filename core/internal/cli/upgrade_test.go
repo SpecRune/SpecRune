@@ -118,8 +118,7 @@ func newUpgradeTestApp(version string) *App {
 	return &App{Version: version, Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader("")}
 }
 
-// upgradeFixture 组装一个假的 GitHub：/releases/latest 返回 release JSON，
-// /download/<资产> 返回资产内容，/download/checksums.txt 返回校验清单。
+// upgradeFixture 组装一个假的 GitHub：/releases/latest 返回 release JSON
 type upgradeFixture struct {
 	t       *testing.T
 	server  *httptest.Server

@@ -58,9 +58,9 @@ var rootCommands = []string{
 // 一行就让断言为真，于是「根帮助漏了 session log」全绿通过——2026-10-05
 // 实测的正是这个形态（`cli.go:222-225` 只写了 session record）。
 //
-// task / session / mem / snapshot 四组都用**生产清单**（taskSubcommands /
+// task / session / mem / snapshot 都用**生产清单**（taskSubcommands /
 // sessionSubcommandNames / memSubcommands / snapshotSubcommands）。session 组
-// 原先在此处另抄一份 test 侧字面量，只因为 session.go 至今没有子命令清单；
+// 原先在此处另抄一份 test 侧字面量，只因为 session.go 没有子命令清单；
 // 那份清单已随「未知子命令报错附清单」的修复补上，字面量随之退役——留着它
 // 的后果是生产侧加子命令、根帮助漏改时这里照样全绿。
 var rootSubcommandGroups = []struct {
@@ -98,8 +98,7 @@ var rootIntents = []struct{ intent, command string }{
 	{"切工作流模板", "workflow --template"},
 }
 
-// newHelpApp 构造只走纯打印路径的 App：帮助与 usage 报错都不触仓库、
-// 不触守护进程，Cwd 用临时目录仅为满足字段非零。
+// newHelpApp 构造只走纯打印路径的 App：帮助与 usage 报错都不触仓库
 func newHelpApp(t *testing.T) *App {
 	t.Helper()
 	return &App{

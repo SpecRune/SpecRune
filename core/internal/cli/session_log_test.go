@@ -89,9 +89,6 @@ func TestSessionLogListsRecentSessions(t *testing.T) {
 }
 
 // TestSessionLogNumericOrderAcrossRotation 是轮转排序的 CLI 面回归。
-//
-// 12 个 journal 文件时，字典序会把 journal-10 排到 journal-2 前面，
-// 输出看起来「有 12 条」，但顺序是错的。
 func TestSessionLogNumericOrderAcrossRotation(t *testing.T) {
 	root := sessionLogFixture(t, "alice", 12)
 	got := runSessionCLI(t, root, "log", "-n", "12")

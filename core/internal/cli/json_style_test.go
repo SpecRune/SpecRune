@@ -80,8 +80,8 @@ type jsonCheckpointCase struct {
 // read 行同样断言：那处读法所在命令的 --json 输出本就该是一个 JSON 值
 // （载荷由同一命令里的 gate 分支或它喂给的那个函数产出）。
 
-// jsonCheckpoints 覆盖生产代码里全部 51 处 `boolFlag("json")`：44 处 gate
-// 加 7 处 read（非出口读法）。总数由
+// jsonCheckpoints 覆盖生产代码里全部 `boolFlag("json")`：44 处 gate
+// 总数由
 // TestJSONCheckpointTableMatchesSource 与源码双向比对锁死。
 var jsonCheckpoints = []jsonCheckpointCase{
 	// task.go：16 处，全部 gate
@@ -187,7 +187,6 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			return jsonCLI(app, "task", "set-decompose", ref, "单文件改动", "--json")
 		}},
 
-	// context.go：5 处 gate + 1 处 read
 	{anchor: "context.go:cmdContext#1", kind: jsonRead,
 		note: "读法不是出口：把 json 传给 localSessionContext，让它直接产出载荷",
 		run: func(t *testing.T) jsonRun {
@@ -304,7 +303,7 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			return jsonCLI(app, "session", "record", "--title", "json 契约", "--no-commit", "--json")
 		}},
 
-	// tracker.go：init/link 各一处 read（读 json 压制样式层）+ 一处 gate（JSON 出口），
+	// tracker.go：init 一处 read（读 json 压制样式层）+ 一处 gate（JSON 出口），
 	// push/pull 各一处 gate。全部读 token 走 env、走假 GitHub 服务器。
 	{anchor: "tracker.go:trackerInit#1", kind: jsonRead,
 		note: "读法不是出口：读 json 以压制样式层输出",

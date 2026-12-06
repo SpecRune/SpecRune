@@ -16,7 +16,7 @@ import (
 
 // 本文件验证 Pi/OpenCode hook-serve 的帧协议、方法路由与预算档位（req:architecture#injection-bridge-percall）。
 // 宿主每次调用启动独立子进程，收发一帧后结束；多帧测试只覆盖解帧循环，
-// 不表示宿主复用进程。TS 宿主调用链另由 piplatform/ocplatform 的 E2E 覆盖。
+// 不表示宿主复用进程。
 
 func writeHookFrame(t *testing.T, w *bytes.Buffer, v any) {
 	t.Helper()
@@ -299,11 +299,6 @@ func TestHookServeBudgetTier(t *testing.T) {
 	}
 }
 
-// TestHookServeBudgetServesSlowContext 钉住「超 200ms 的上下文构建仍被送达」。
-//
-// 用 300ms 的假派发模拟一次慢构建：它在 200ms 档下必然被判超预算，在 800ms 档
-// 下必须正常应答。方法名走真实档位表，所以把 session.context 改回 200ms 会让
-// 这条断言变红——这正是 Pi 侧至今每轮静默超时的那个洞。
 // TestHookServeSessionContextRecordsSnapshot 钉住 req:injection-runtime#per-round-session-snapshot：逐轮 stable 段字节变化时
 // 落一份会话快照，未变则不落——这是 OpenCode 宿主看板不再恒空的根。
 func TestHookServeSessionContextRecordsSnapshot(t *testing.T) {

@@ -61,7 +61,7 @@ func TestParseArgsValueFallbackStopsAtFlagLikeToken(t *testing.T) {
 		t.Errorf("--platform 取值 = %q, want claude", got)
 	}
 
-	// 裸 `-` 不是旗标：与 :328 把它当位置参数（留给 stdin 之类）一致，
+	// 裸 `-` 不是旗标：与 :383 把它当位置参数（留给 stdin 之类）一致，
 	// 因此作为取值仍可被吃掉。
 	dash := parseArgs([]string{"--cwd", "-"}, "json")
 	if got := dash.flag("cwd"); got != "-" {
