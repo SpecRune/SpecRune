@@ -100,7 +100,6 @@ func developerNeedsOverwrite(root, want string) bool {
 	return have != "" && strings.TrimSpace(have) != strings.TrimSpace(want)
 }
 
-// deriveInitProjectType 推导规范类型：旗标 → 磁盘线索 → 缺省 fullstack。
 func deriveInitProjectType(root string, flags *argSet) (string, string) {
 	if t, ok := specrune.ParseSpecProjectType(flags.flag("type")); ok && t != "" {
 		return string(specrune.NormalizedSpecType(t)), "旗标"
@@ -306,7 +305,6 @@ func orPlaceholder(v, fallback string) string {
 	return v
 }
 
-// editableLines 取出可修改的行，顺序即屏上的序号。
 func editableLines(lines []previewLine) []previewLine {
 	out := make([]previewLine, 0, len(lines))
 	for _, ln := range lines {
@@ -516,7 +514,6 @@ func specTypeIndex(current string) int {
 	return 2
 }
 
-// trackerTypeIndex 把平台映射到选项表下标。
 func trackerTypeIndex(current string) int {
 	switch strings.ToLower(strings.TrimSpace(current)) {
 	case "gitlab":

@@ -241,7 +241,6 @@ func needsUpgrade(local, latest string) bool {
 	return false
 }
 
-// parseVersionSegs 把 "1.2.3" 解析成数字段；出现非数字段即失败。
 func parseVersionSegs(v string) ([]int, bool) {
 	if v == "" {
 		return nil, false
@@ -375,7 +374,6 @@ func verifyChecksum(deps upgradeDeps, rel *ghRelease, asset *ghAsset, tmpPath st
 	return nil
 }
 
-// fetchChecksums 经 API 资产端点拉取并解析 checksums.txt。
 func fetchChecksums(deps upgradeDeps, rel *ghRelease) (map[string]string, error) {
 	for i := range rel.Assets {
 		if rel.Assets[i].Name != checksumsAssetName {
@@ -442,7 +440,6 @@ func parseChecksums(body string) map[string]string {
 	return out
 }
 
-// isSHA256Hex 判定 s 是否恰为 64 位十六进制（SHA256 摘要的固定长度）。
 func isSHA256Hex(s string) bool {
 	if len(s) != 64 {
 		return false

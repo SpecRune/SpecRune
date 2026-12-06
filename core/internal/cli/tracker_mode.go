@@ -48,7 +48,6 @@ func hasTrackerInitFlags(flags *argSet) bool {
 	return false
 }
 
-// trackerFlagGiven 判断 `--tracker` 本体是否出现过（含 `--tracker=` 空值与裸形态）。
 func trackerFlagGiven(flags *argSet) bool {
 	if _, ok := flags.raw("tracker"); ok {
 		return true
@@ -115,7 +114,6 @@ type trackerInitPlan struct {
 	Source string
 }
 
-// trackerSourceFlags 是 trackerInitPlan.Source 里表示「坐标来自命令行旗标」的取值。
 const trackerSourceFlags = "flags"
 
 // trackerSourceDefault 是「既不是旗标也不是探测，而是按平台缺省补齐」的取值（目前只

@@ -133,7 +133,7 @@ func (a *App) taskDoc(args []string) error {
 		return a.taskDocSet(root, task, name, string(content), isOnline, jsonOut, source)
 	}
 
-	// 默认（含 --show）：读正文。在线模式读缓存，本地模式读 md 文件。
+	// 默认（含 --show）：读正文。
 	if name == "" {
 		return a.taskDocStatus(root, task, isOnline, jsonOut)
 	}
@@ -151,7 +151,6 @@ func (a *App) taskDoc(args []string) error {
 	return nil
 }
 
-// taskDocContent 读一份正文：在线模式来自缓存分节，本地模式来自同名 md。
 func (a *App) taskDocContent(root string, task *specrune.TaskInfo, name string, online bool) (string, error) {
 	if !online {
 		data, err := readTextFile(specrune.TaskDocLocalPath(root, task.DirName, name))
@@ -172,7 +171,6 @@ func (a *App) taskDocContent(root string, task *specrune.TaskInfo, name string, 
 	return section, nil
 }
 
-// taskDocStatus 打印三份正文的存在情况（在线模式还给出缓存时间与远端引用）。
 func (a *App) taskDocStatus(root string, task *specrune.TaskInfo, online bool, jsonOut bool) error {
 	out := map[string]any{"ok": true, "task": task.DirName, "mode": "local"}
 	if online {
@@ -223,7 +221,6 @@ func (a *App) taskDocStatus(root string, task *specrune.TaskInfo, online bool, j
 	return nil
 }
 
-// taskDocRefresh 从远端抓 body 写缓存，并报告缓存与远端的漂移。
 func (a *App) taskDocRefresh(root string, task *specrune.TaskInfo, jsonOut bool, source string) error {
 	cfg, rel, p, err := a.taskTrackerPlatform(root, task, source)
 	if err != nil {
@@ -255,7 +252,6 @@ func (a *App) taskDocRefresh(root string, task *specrune.TaskInfo, jsonOut bool,
 	return nil
 }
 
-// taskDocSet 写入一份正文：在线模式改远端 body 并更新缓存，本地模式改 md。
 func (a *App) taskDocSet(root string, task *specrune.TaskInfo, name, content string, online bool, jsonOut bool, source string) error {
 	if strings.TrimSpace(content) == "" {
 		return usagef("正文为空（从 stdin 读到 0 字节）——拒绝把正文清空；确实要清空请直接编辑远端")
@@ -301,7 +297,6 @@ func (a *App) taskDocSet(root string, task *specrune.TaskInfo, name, content str
 	return nil
 }
 
-// currentIssueBody 返回远端当前 body（总是联网）。
 func (a *App) currentIssueBody(rel *tracker.Reference, p tracker.Platform) (string, error) {
 	remote, err := p.Get(context.Background(), rel.Number)
 	if err != nil {
@@ -341,7 +336,6 @@ func driftSections(before, after string) []string {
 	return out
 }
 
-// taskTrackerPlatform 校验在线模式前置条件并装配平台客户端。
 func (a *App) taskTrackerPlatform(root string, task *specrune.TaskInfo, source string) (*tracker.Config, *tracker.Reference, trackerConn, error) {
 	cfg, err := a.trackerLoadConfig(root)
 	if err != nil {
@@ -486,7 +480,6 @@ func (a *App) trackerAdopt(args []string) error {
 	return nil
 }
 
-// docSectionNames 返回 body 里实际存在的分节名（报错用）。
 func docSectionNames(body string) []string {
 	var out []string
 	for _, n := range specrune.DocNames {
@@ -509,7 +502,6 @@ func readTextFile(path string) (string, error) {
 	return strings.ReplaceAll(string(data), "\r\n", "\n"), nil
 }
 
-// removeFile 删除文件；不存在不算错。
 func removeFile(path string) error {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err

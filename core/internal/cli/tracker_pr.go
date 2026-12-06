@@ -83,7 +83,6 @@ func (a *App) trackerLink(args []string) error {
 	return nil
 }
 
-// stateMappingFor 按本地状态返回 (state, stateReason)。
 func stateMappingFor(status string) (state, reason string) {
 	switch status {
 	case "completed":
@@ -95,7 +94,6 @@ func stateMappingFor(status string) (state, reason string) {
 	}
 }
 
-// trackerPush 实现 `specrune task tracker push`。
 func (a *App) trackerPush(args []string) error {
 	flags := parseArgs(args, "json", "help", "h")
 	if a.taskHelpShortCircuit(flags) {
@@ -257,7 +255,6 @@ func fileExists(p string) bool {
 	return err == nil
 }
 
-// trackerPull 实现 `specrune task tracker pull`。
 func (a *App) trackerPull(args []string) error {
 	flags := parseArgs(args, "json", "help", "h")
 	if a.taskHelpShortCircuit(flags) {

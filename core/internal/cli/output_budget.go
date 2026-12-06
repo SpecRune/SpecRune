@@ -23,7 +23,6 @@ import (
 	"specrune/internal/specrune"
 )
 
-// outputBudgetBytes 是文本输出的落盘阈值。
 const outputBudgetBytes = 4096
 
 // boundedTextOutput 缓冲 fn 写到 a.Stdout 的文本，超过预算时落盘并打印摘要。
@@ -98,10 +97,8 @@ func writeOutputReport(root, command, text string) (string, error) {
 	return "", fmt.Errorf("报告文件名冲突过多: %s", stem)
 }
 
-// errNoReports 表示当前目录不是 SpecRune 项目，没有可落盘的报告命名空间。
 var errNoReports = fmt.Errorf("不是 SpecRune 项目，无法落盘输出报告")
 
-// reportFileStem 把命令名收窄成文件名安全形态：`mem search` → `mem-search`。
 func reportFileStem(command string) string {
 	var b strings.Builder
 	prevDash := false

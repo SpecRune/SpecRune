@@ -69,7 +69,6 @@ func (a *App) ui() *ui.Env {
 	return a.uiOut
 }
 
-// uiErr 返回绑定 Stderr 的样式环境（警告/错误行的落点）。
 func (a *App) uiErr() *ui.Env {
 	if a.uiErrEnv == nil {
 		a.uiErrEnv = ui.NewEnv(a.Stderr, a.Stdin, os.Environ())
@@ -353,7 +352,6 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   snapshots                等价 snapshot
 `
 
-// argSet 是一次解析后的参数集合。
 type argSet struct {
 	positional []string
 	flags      map[string]string
@@ -485,7 +483,6 @@ func (s *argSet) boolFlag(names ...string) bool {
 	return false
 }
 
-// multi 返回一个可重复选项的全部取值。
 func (s *argSet) multi(names ...string) []string {
 	for _, n := range names {
 		if v, ok := s.multis[n]; ok {
@@ -532,7 +529,6 @@ func (a *App) parseFlagSet(fs *flag.FlagSet, args []string) error {
 	// 裸 `help`（不带横杠）不是 flag 包认的东西，会被当成位置参数：`platforms
 	// help` 会去列平台、`upgrade help` 会报「不接受位置参数」——同一个帮助
 	// 令牌在两条命令上给出两种结果，与其余命令的 help/-h/--help 三选一不一致。
-	// 显式消费掉它，token 形态就对齐了。
 	if fs.NArg() > 0 && fs.Arg(0) == "help" {
 		fmt.Fprint(a.Stdout, flagUsage(fs))
 		return &silentExit{code: 0}
@@ -584,7 +580,6 @@ func (a *App) repoRootFrom(explicit string) string {
 	return specrune.NormalizeRepoRoot(specrune.FindRepoRoot(a.Cwd))
 }
 
-// requireRepo 在需要 `.specrune/` 存在的命令里做前置校验。
 func (a *App) requireRepo(flags *argSet) (string, error) {
 	root := a.repoRoot(flags)
 	if info, err := os.Stat(specrune.WorkflowDir(root)); err != nil || !info.IsDir() {
@@ -618,7 +613,6 @@ func (a *App) sessionWithTicket(command, taskRef string, flags *argSet) (platfor
 	})
 }
 
-// printJSON 以 JSON 输出。
 func (a *App) printJSON(v any) error {
 	enc, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {

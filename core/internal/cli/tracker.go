@@ -18,7 +18,6 @@ import (
 // trackerSubcommands 是 `specrune task tracker` 的子命令清单（usage 与一致性测试共用）。
 var trackerSubcommands = []string{"init", "link", "link-pr", "push", "pull", "adopt", "comment"}
 
-// cmdTracker 分发 `specrune task tracker` 子命令族。
 func (a *App) cmdTracker(args []string) error {
 	// 帮助令牌短路：与其它 task 子命令同形——组帮助 + 退出码 0。
 	flags := parseArgs(args, "json", "help", "h")
@@ -82,7 +81,6 @@ base_url 一旦偏离默认，自动兜底的凭据只在它与 git remote 同 h
 `)
 }
 
-// trackerLoadConfig 读取并校验 external_tracker 配置段。
 func (a *App) trackerLoadConfig(root string) (*tracker.Config, error) {
 	cfg, err := specrune.LoadConfig(root)
 	if err != nil {
