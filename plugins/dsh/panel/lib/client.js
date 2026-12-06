@@ -3,7 +3,7 @@
 // E1 实证约束：require 只能在 factory 体内；slots 必须经 ctx.inject(["slots"]) 声明。
 //
 // 页面骨架逐字对齐官方左侧工作区（dsh-client-ui-schedule 的 TaskManagerPage）：
-//   page → pageScroll → pageContent(max-width 960 居中) → pageHeading(h1 + actions)
+//   page → pageScroll → pageContent → pageHeading(h1 + actions)
 // 按钮不放正文里，全部上移到 pageHeading 右侧动作区，并且直接用官方
 // ui-primitives 的 Button / Pill / Modal / SegmentedControl / Input / Icon——
 // 与官方面板同一批原子组件，主题令牌（--dsw-alias-*）天然一致。
@@ -47,7 +47,6 @@ window.__ModuleLoader__.load({
     const PANEL_ID = "specrune-panel";
     // 稳定的空集合：用作「该 repo 还没动过折叠」的默认值，避免每次渲染新建。
     const EMPTY_SET = new Set();
-    // 无默认仓库：跟随信号 / 分组首项自动采用（prd Q1）。
     const join = (a, b) => (a ? a.replace(/\/$/, "") + "/" + b : b);
 
     // 接入平台：DSH 适配是机器级（中立目录已装），
@@ -978,14 +977,6 @@ body[data-ds-dark-theme] .sp-cards{
     }
 
     /**
-     * 会话绑定的任务 ref（10-19）。
-     *
-     * 会话行箭头要「跳到对应详细任务」，而会话只给 sessionId。取法按可靠性
-     * 依次尝试，都拿不到返回 null（调用方退化成打开项目列表，不报错）：
-     *   1. 会话行对象上的 task 字段（不同宿主版本叫 task / taskRef / taskId）
-     *   2. 会话标题里出现的任务目录名（SpecRune 会话标题默认带任务名）
-     */
-    /**
      * 点击时用的**异步**解析（10-19 关键修正）。
      *
      * 旧写法 `taskRefOfSession()` 是同步的：查表要走 fetch，第一次点击时缓存
@@ -1660,8 +1651,8 @@ body[data-ds-dark-theme] .sp-cards{
                 }))))));    }
 
     // worktree 树：分支为中心——主树行
-    // 置顶，refs 字典序逐条 join worktree（挂载/纯分支二态），detached 兜底
-    // 尾随；「＋ 新建分支」在列表底部，弹层 composer（base+name 两字段）。
+    // 置顶，detached 兜底
+    // 尾随。
     // highlight 是 {path,at}：at 变化即重挂行（key 变）重放 hl 动画。
     function WtTree({ repo, wts, refs, reload, highlight, tasks, onJumpTasks, composer, setComposer }) {
       // composer 由页面级持有（卡头 ＋ 与行菜单「＋子分支」共用同一个弹层），
@@ -2472,7 +2463,7 @@ body[data-ds-dark-theme] .sp-cards{
      * 矩形算中心。面板根带 overflow:hidden，子元素 absolute 会被裁，故仍用
      * fixed 但按矩形定位。
      *
-     * 配色沿用主按钮那对反色变量（fill / foreground 成对反转）。不能拿
+     * 不能拿
      * label-primary 当背景配 bg-base——它们在深浅色下不同步反转，会得到
      * 「深底深字 / 浅底浅字」。
      *
@@ -2595,7 +2586,7 @@ body[data-ds-dark-theme] .sp-cards{
           h(RuneGlyph, { size: 13 })));
     }
 
-    // ── 工作区根：pageHeading（h1 + 动作区）+ 居中内容列 ──
+    // ── 工作区根：pageHeading（h1 + 动作区）──
     //
     // 按钮全部在 pageHeading 动作区（对齐官方 creationActions 的位置与组件），
     // 正文不再有自己的工具条：跟随当前 → 官方 Pill；添加项目 → 官方 primary Button。

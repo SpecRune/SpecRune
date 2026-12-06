@@ -6,7 +6,7 @@
 //   - handler 是 Node http 风格 (req, res)；register 经 svc.effect 包裹以便卸载。
 //   - readFrom(0) 返回 {text, nextOffset, lossy}，文本在 .text。
 //
-// 路由面（只读看板，无写路径）：
+// 路由面：
 //   GET  /specrune/tasks?repo=        → specrune task list --json
 //   GET  /specrune/task?repo=&ref=    → specrune task show <ref> --json
 //   GET  /specrune/open?repo=&path=   → 在 Finder 打开目录（限 repo 内路径）
@@ -17,7 +17,7 @@
 //   POST /specrune/worktrees/delete   → remove + branch -d（全程不 force）
 //
 // repo 来源是显式 ?repo=，无默认值（prd Q1 开放：自动取会话 workspace 是下一轮）；
-// 缺 repo 一律 400，由面板提示用户填写。
+// 缺 repo 由面板提示用户填写。
 
 import { relative, isAbsolute, resolve, dirname, join, basename, delimiter } from "node:path";
 
@@ -162,7 +162,7 @@ const PLATFORM_DIRS = {
   dsh: ".agents",
 };
 
-// 可在项目级装配的宿主安装器（init 路由按勾选拉起）：四平台安装器都支持
+// 可在项目级装配的宿主安装器：四平台安装器都支持
 // `--scope project --dir <根>`（codex 只有项目级形态）。DSH 不在其中——
 // 它的适配是机器级中立目录，与项目无关。
 const PROJECT_HOST_INSTALLERS = {
@@ -176,7 +176,7 @@ const PROJECT_HOST_INSTALLERS = {
 // 不再按勾选装宿主。
 //   - scope 写死而不是让安装器纠正：codex 只有 project（纠正会白多一条告警），
 //     dsh 只有 global 且 allowDir=false（传 --dir 直接 usagef）；
-//   - manageable=false 的只显示状态：dsh 是面板自己的宿主，卸了面板跟着坏；
+//   - manageable=false 的只显示状态；
 //   - scope=project 的宿主（codex）入口挂项目卡，其余挂全局区。
 const HOSTS = {
   pi: { scope: "global", manageable: true },
@@ -231,7 +231,7 @@ const validateNewBranch = (branch) => {
   return "";
 };
 
-// 任务产物与上下文清单（旧壳 data.rs task_detail 同契约）：docs 固定四
+// 任务产物与上下文清单（旧壳 data.rs task_detail 同契约）：docs
 // 文档、1MiB 字节生切；context = implement/check 两个 jsonl 的条目。
 const MAX_DOC_BYTES = 1 << 20;
 // 任务产物六维：research.md 是调研结论的
@@ -666,7 +666,7 @@ export function apply(ctx) {
     };
 
     // 二进制定位用模块顶层的 specruneExe()
-    // （五级顺序含 npm 平台包档，与宿主桥 plugin.js 同一契约，见顶层注释）。
+    // （与宿主桥 plugin.js 同一契约，见顶层注释）。
     const run = async (cwd, args, timeoutMs, logFile) => {
       const exe = specruneExe();
       return runExe(cwd, exe, args, timeoutMs, logFile);
@@ -863,10 +863,7 @@ export function apply(ctx) {
     // 列表装配（WorktreeRow 契约同旧壳）：dirty（status --porcelain 非空）、
     // ahead/behind（仅非主非 detached 行，rev-list left-right count）、
     // lastCommit（log -1，失败省键）。单项探测失败不拖垮整行（键缺省）。
-    // 派生关系推导（10-19 用户需求「在 bug-fix 下开的分支显示关系」）：git
-    // 分支无父子记录，用 merge-base --is-ancestor 判「X 派生自 M」——M 是
-    // X 的祖先且 X 领先。只把 bare 分支挂到已挂载/主检出的父下（mounted×
-    // bare 对数小，spawn 成本可控）；无命中照旧（前端收进「其他分支」）。
+    // 派生关系推导（10-19 用户需求「在 bug-fix 下开的分支显示关系」）
     // 挂靠标记的集中存储（.git/specrune-bases.json）：键=分支名，值=基准。
     // 两个翻过车的载体：git config（仓库共享键互覆）与 worktree 内文件
     // （untracked 弄脏 status → 删除被拒）。.git/ 内 git 永不跟踪，零污染。
@@ -905,7 +902,6 @@ export function apply(ctx) {
         .split("\n").map((l) => l.trim()).filter(Boolean);
       const mounted = rows.filter((w) => !w.detached && w.branch);
       const out = new Map(); // parent branch -> [child branches]
-      // ① 权威：面板创建时写的 <worktree>/.specrune-base 标记文件——
       // 零提交分支也有确定父。（曾是 git config，共享键互覆事故后改文件。）
       const bases = await readBases(repo);
       for (const [child, base] of Object.entries(bases)) {
@@ -916,7 +912,7 @@ export function apply(ctx) {
       }
       // （拓扑兜底推导已删，10-19 两轮实录证伪：merge-base==tip 对「从 m
       // 分叉」与「m 已被合并进后代」形状相同，dsh-client/master 全被误挂。
-      // 语义收敛为：面板创建的分支（有 .specrune-base 标记）显示挂靠，
+      // 语义收敛为：面板创建的分支显示挂靠，
       // 仓库里已有的分支不猜关系、收进「其他分支」。）
       return out;
     };
@@ -1474,8 +1470,8 @@ export function apply(ctx) {
           // ── 宿主管理（11-08 拆分）──
           // 排在 repo 守卫之前：全局宿主的安装状态与当前项目无关，没有项目时
           // 也得能查、能装。codex 自带 dir 参数，不用 repo。
-          // 状态路由：全局三个 + dsh（只显示）+ 指定项目的 codex。
-          // 一次返回全部，前端不必逐个请求；安装器缺失的项带 error，照样列出。
+          // 状态路由：全局三个 + 指定项目的 codex。
+          // 一次返回全部，前端不必逐个请求。
           if (route === "GET /specrune/hosts") {
             const rawDir = (url.searchParams.get("dir") || "").trim();
             const dir = rawDir ? resolve(rawDir) : "";
@@ -1700,10 +1696,6 @@ export function apply(ctx) {
             if (r.exitCode !== 0) return reply(res, 200, { error: mapGitErr(r.err) });
             // 记录派生基准：挂靠关系的权威来源——merge-base 推导在零提交
             // 分支上失效（ahead=0 无法区分父），而创建时基准是明确知道的。
-            // 载体用 worktree 目录内的标记文件而非 git config——config 默认
-            // 是仓库共享的，多 worktree 写同名键互相覆盖（10-19 实录：mobile/
-            // pr* 全被误挂到最近创建的父下，症状逐字吻合）。.worktrees/ 已
-            // 整体 gitignore，标记文件不污染 status。
             if (!exists && base) {
               await writeBase(repo, branch, base);
             }
