@@ -25,7 +25,6 @@ import (
 // 带区间捕获组，assertBlockRefs 才能原样报出 `2.1-2.2` 这样的字面量。
 var refRe = regexp.MustCompile(`(?i)\bsteps?\s+(\d+)\.(\d+)(?:\s*[-–—]\s*(\d+)\.(\d+))?`)
 
-// templateContent 取某内置模板的正文。
 func templateContent(t *testing.T, id string) string {
 	t.Helper()
 	tpl, ok := ResolveWorkflowTemplate(id)
@@ -103,7 +102,6 @@ func blankStateBlocks(t *testing.T, content string, names ...string) string {
 	return content
 }
 
-// dropLinesInStep 只删某步骤正文里含 substr 的行。
 func dropLinesInStep(t *testing.T, content, stepID, substr string) string {
 	t.Helper()
 	lines := strings.Split(content, "\n")
@@ -193,7 +191,6 @@ func dropLineContaining(content, substr string) string {
 	return content
 }
 
-// reportedSteps 从校验结果里取出被点名的步骤编号。
 func reportedSteps(issues []string) map[string]bool {
 	out := map[string]bool{}
 	for _, issue := range issues {
@@ -308,7 +305,7 @@ func TestValidateWorkflow_RequiredStepReachability(t *testing.T) {
 			// 豁免（R2）：1.0 是建任务步——它执行时任务还不存在，逐轮通道给的是
 			// no_task 块，所以两个 Phase 1 变体都不提它。把它报成缺陷就是
 			// 对**每一份**模板的假阳性，于是豁免一被「顺手删掉」，校验立刻变成
-			// 一条永远报错的噪音。真值：只报 1.1/1.3/1.4。
+			// 一条永远报错的噪音。
 			name: "Phase 1 引用被删光：建任务步豁免，其余必报",
 			text: stripRefs(t, stripRefs(t, native, "planning"), "planning-inline"),
 			// planning 与 planning-inline 是同一阶段的两个变体，两个都得抹，
@@ -493,7 +490,6 @@ func TestCitesStepRecognizesEveryCitationForm(t *testing.T) {
 		{"逗号并列的第二项", "steps 2.1, 2.2 and 2.3", "2.3", true},
 		{"then 并列的第二项", "Steps 2.1 then 2.2", "2.2", true},
 
-		// 区间两端与跨越
 		{"区间下界", "Steps 2.1-2.3", "2.1", true},
 		{"区间上界", "Steps 2.1-2.3", "2.3", true},
 		{"区间外的邻近号不误判", "Steps 2.1-2.3", "2.4", false},
@@ -506,7 +502,6 @@ func TestCitesStepRecognizesEveryCitationForm(t *testing.T) {
 		{"跨阶段区间：明写的下端仍算", "Steps 2.1-3.1", "2.1", true},
 		{"跨阶段区间：明写的上端仍算", "Steps 2.1-3.1", "3.1", true},
 
-		// 未被引用
 		{"另一阶段的号", "Step 3.2 update the specs", "2.2", false},
 		{"裸编号（无 step 前缀）不算引用", "see also 2.2 for details", "2.2", false},
 	}

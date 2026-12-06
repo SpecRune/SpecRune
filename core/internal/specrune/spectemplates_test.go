@@ -26,7 +26,6 @@ var wantSpecFiles = map[string][]string{
 	"frontend": {"frontend/index.md"},
 }
 
-// specFilesForType 把层集合展开成应落盘的文件路径。
 func specFilesForType(t SpecProjectType) []string {
 	var out []string
 	for _, layer := range SpecLayersForType(t) {
