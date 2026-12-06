@@ -32,7 +32,7 @@ func (a *App) confirmPrompt(message string) bool {
 	fmt.Fprintf(a.Stdout, "%s [Y/n] ", message)
 	reader := bufio.NewReader(a.Stdin)
 	line, err := reader.ReadString('\n')
-	// 判定一律走 confirmAnswer：把「是/否」的解释留在纯函数里，生产路径
+	// 把「是/否」的解释留在纯函数里，生产路径
 	// 与单测走同一份实现——两处各写一遍的话，改动真实行为的那份可以完全不红。
 	agree := confirmAnswer(line, err)
 	if err != nil && strings.TrimSpace(line) == "" {
@@ -43,8 +43,6 @@ func (a *App) confirmPrompt(message string) bool {
 	return agree
 }
 
-// confirmAnswer 从一行回答里取「是否同意」。
-//
 // 纯逻辑，与终端读入分离（照本包既有分工：读 TTY 的部分不进单测，见
 // prompt.go 顶部注释）。**EOF 与回车必须分开判**：
 //
@@ -60,7 +58,6 @@ func confirmAnswer(line string, err error) bool {
 	return answer == "" || answer == "y" || answer == "yes"
 }
 
-// requireInteractive 在拿不到确认时输出统一指引并返回错误。
 func (a *App) requireInteractive(command string) error {
 	return fmt.Errorf("拒绝在非交互 shell 里为 %s 请求确认。\n"+
 		"  加 --yes/-y 明确同意，或加 --dry-run 只看计划。", command)
@@ -71,7 +68,7 @@ func (a *App) requireInteractive(command string) error {
 // 四条命令各自的选项段分开写、只有 `--repo` 与帮助令牌这段是真的共享——
 // 把四条合成一段会让每条命令的选项和自己的行为对不上号，而帮助文本一旦
 // 与实现分叉就没人再核。命令名认不出来时退回根帮助：打印根帮助好过
-// 静默零输出（那正是本任务要消灭的形态）。
+// 静默零输出。
 func (a *App) lifecycleHelp(command string) {
 	switch command {
 	case "update":
@@ -140,8 +137,6 @@ func (a *App) lifecycleHelp(command string) {
 `)
 }
 
-// isCwdHomedir 判断当前目录是否恰好是家目录。
-//
 // 只挡「恰好相等」，不挡子目录：家目录下的项目目录是正常使用方式。
 func isCwdHomedir(cwd string) bool {
 	home, err := os.UserHomeDir()
@@ -265,7 +260,6 @@ func (a *App) cmdUpdate(args []string) error {
 		fmt.Fprintln(a.Stdout)
 	}
 
-	// 清单自愈：剪掉当前平台模板表不认领的条目。
 	prune := specrune.PruneResult{Hashes: hashes}
 	if manifestTrusted {
 		var perr error
@@ -349,7 +343,6 @@ func (a *App) cmdUpdate(args []string) error {
 	case !workflowManaged:
 		syncBlockedBy = "update.skip"
 	case workflowFileWillBeOverwritten(changes.AutoUpdate):
-		// update 会用新模板整份覆盖，sync 无事可做；--force 同理。
 		syncWanted = false
 	case force:
 		syncWanted = false
@@ -461,7 +454,6 @@ func (a *App) cmdUpdate(args []string) error {
 			if skipAll {
 				return specrune.MigrationActionSkip
 			}
-			// 交互环境逐条三选一（备份执行 / 直接执行 / 跳过），与上游一致；
 			// 拿不到交互（管道 / CI）落回最安全的「先备份再执行」——它在
 			// 任何磁盘状态下都不会丢内容。
 			if a.stdinInteractive() {
@@ -637,7 +629,6 @@ func resolveConflictAction(force, skipAll, createNew bool) string {
 	return ""
 }
 
-// writeTemplateFile 写出一份模板文件。
 func writeTemplateFile(file specrune.FileChange) error {
 	perm := os.FileMode(0o644)
 	if strings.HasSuffix(file.RelativePath, ".sh") || strings.HasSuffix(file.RelativePath, ".py") {
@@ -646,8 +637,6 @@ func writeTemplateFile(file specrune.FileChange) error {
 	return specrune.WriteFileAtomic(file.AbsPath, []byte(file.NewContent), perm)
 }
 
-// workflowFileWillBeOverwritten 判断本次 update 是否会用完整模板覆盖
-// workflow.md。覆盖后模板里的状态块已经齐全，sync 无事可做。
 func workflowFileWillBeOverwritten(files []specrune.FileChange) bool {
 	for _, file := range files {
 		if file.RelativePath == workflowHashKey {
@@ -685,8 +674,6 @@ func (a *App) printSafeFileDeleteSummary(classified []specrune.SafeFileDelete) {
 	fmt.Fprintln(a.Stdout)
 }
 
-// printPrunedManifestKeys 逐条列出被清单自愈剪掉的键。
-//
 // 必须逐条而非只报计数：剪枝是**写盘**动作（撤销 uninstall 对这些路径的 unlink
 // 授权），不可见的写盘动作比不写更糟。标记 `·` 与差集块一致——两个来源在用户
 // 眼里都是「清单认领过、而本工具现在不认领」，两种符号只会让人以为那是两种故障。
@@ -933,8 +920,6 @@ func (a *App) cmdUninstall(args []string) error {
 	return nil
 }
 
-// collectUncommittedData 列出 `.specrune/` 用户数据子目录下未提交的文件。
-//
 // 非 git 仓库或 git 不可用时返回空——那时我们无从判断，宁可少警告一次，
 // 也不要给出一个看起来权威的空列表。
 func collectUncommittedData(root string) []string {
@@ -1174,7 +1159,6 @@ func isWorkflowPath(relativePath string) bool {
 	return relativePath == specrune.DirWorkflow || strings.HasPrefix(relativePath, specrune.DirWorkflow+"/")
 }
 
-// collectPrunableDirectories 预测哪些受管目录在删除之后会变空。
 func collectPrunableDirectories(projectRoot string, plan *specrune.ManagedRemovalPlan) []string {
 	deleted := map[string]bool{}
 	for _, d := range plan.Deletions {
@@ -1256,8 +1240,6 @@ func collectPrunableDirectories(projectRoot string, plan *specrune.ManagedRemova
 	return out
 }
 
-// isManagedDirTerritory 判断一个目录是否属于「受管目录的领地」。
-//
 // 排除 `.specrune` 自身：它是整体删除的目标，不是要清理的空目录候选。
 func isManagedDirTerritory(relativeDir string) bool {
 	for _, managed := range specrune.AllManagedDirs() {
@@ -1281,8 +1263,6 @@ func sortByDepthDesc(paths []string) {
 	}
 }
 
-// collectPrunableSkillDirs 预测技能额外落点里哪些目录在删除后会变空。
-//
 // `.claude/skills` 这类目录不在受管目录领地里，collectPrunableDirectories 的
 // 领地判断会直接跳过它们；这里只按「删除计划是否覆盖其全部子项」判断，绝不
 // 越过项目根。
@@ -1400,7 +1380,6 @@ func buildAblationEntries(projectRoot string, plan *specrune.ManagedRemovalPlan,
 	return entries, nil
 }
 
-// applyAblationPlan 执行消融：逐个删叶子，最后整体删 `.specrune/`。
 func applyAblationPlan(projectRoot string, plan *specrune.ManagedRemovalPlan, prunable []string, tx *specrune.LoadedAblationTransaction) error {
 	for _, d := range plan.Deletions {
 		if d.Missing || isWorkflowPath(d.PosixPath) {
