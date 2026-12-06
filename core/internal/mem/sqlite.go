@@ -306,8 +306,6 @@ func openSQLiteHandle(mainPath string) (*sql.DB, func(), error) {
 	return db, func() { _ = db.Close() }, nil
 }
 
-// openViaTempCopy 把 db/-wal/-shm 复制到临时目录后再只读打开。
-//
 // 只在「源目录不可写 + 存在未合并的 WAL」时才会走到这里：那种情况下 SQLite
 // 建不出 `-shm`，读不到 WAL 里的新数据。复制的是副本，源库一律不动。
 func openViaTempCopy(mainPath string) (*sql.DB, func(), error) {
@@ -585,7 +583,6 @@ func normalizeSQLiteValue(v any) any {
 	}
 }
 
-// quoteSQLiteIdent 给标识符加双引号，内部的 `"` 用重复一次来转义。
 func quoteSQLiteIdent(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }

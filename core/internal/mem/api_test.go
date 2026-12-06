@@ -49,7 +49,6 @@ const projectCwd = "/tmp/mem-api-project"
 
 const claudeSessionID = "deadbeef-1234-5678-9abc-def012345678"
 
-// writeJSONL 把对象逐行写成 JSONL。
 func writeJSONL(t *testing.T, file string, lines []any) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -1068,7 +1067,6 @@ func TestAPIExtractClaudePhaseWindows(t *testing.T) {
 		if got := turnTexts(result.Groups[0].Turns); !equalStrings(got, want) {
 			t.Fatalf("窗口内轮次 = %v, want %v", got, want)
 		}
-		// create 之前的开场白不能被卷进窗口。
 		for _, turn := range result.Turns {
 			if strings.Contains(turn.Text, "brainstorm-content-X") {
 				t.Fatal("create 之前的轮次不应属于 brainstorm")

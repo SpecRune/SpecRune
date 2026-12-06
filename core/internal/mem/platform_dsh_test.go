@@ -11,8 +11,6 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// mustJSONString 把字符串编码成 JSON 字面量（含引号）。
-//
 // Windows 路径带反斜杠，直接拼进 `"cwd":"..."` 会让整行 json.Unmarshal 失败、
 // 被当坏行丢掉；头部一丢，文件就被判成「非 v4」而整份跳过。
 func mustJSONString(t *testing.T, s string) string {
@@ -107,13 +105,11 @@ func TestDshListAndFilter(t *testing.T) {
 		t.Fatal("Updated 为空（应取消息 time 最大值）")
 	}
 
-	// --platform dsh 过滤：走 ListAll 扇出。
 	f := Filter{Platform: "dsh"}.Resolve()
 	got := ListAll(f, &Warnings{})
 	if len(got) != 1 || got[0].Platform != SourceDsh {
 		t.Fatalf("--platform dsh 扇出 = %+v", got)
 	}
-	// --cwd：只扫该项目目录。
 	got = ListAll(Filter{Cwd: cwd}.Resolve(), &Warnings{})
 	if len(got) != 1 {
 		t.Fatalf("--cwd 扇出 = %d 条, want 1", len(got))
@@ -135,13 +131,11 @@ func TestDshExtractDialogue(t *testing.T) {
 	if turns[0].Role != RoleUser || !strings.Contains(turns[0].Text, "zstd 日志") {
 		t.Fatalf("首轮错误: %+v", turns[0])
 	}
-	// 注入消息（runtime-context）不进池。
 	for _, turn := range turns {
 		if strings.Contains(turn.Text, "runtime-context noise") {
 			t.Fatal("注入消息泄漏进对话池")
 		}
 	}
-	// assistant 只取 text 分片，reasoning 不进池。
 	for _, turn := range turns {
 		if turn.Role == RoleAssistant && strings.Contains(turn.Text, "内部思考") {
 			t.Fatal("reasoning 分片泄漏进对话池")
