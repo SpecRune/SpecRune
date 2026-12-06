@@ -183,7 +183,6 @@ func TestUpgradeSendsBearerToken(t *testing.T) {
 	}
 }
 
-// writeOldBinary 落一个「已安装」的旧二进制，返回其路径。
 func (fx *upgradeFixture) writeOldBinary(dir string) string {
 	fx.t.Helper()
 	path := filepath.Join(dir, "specrune-bin")
@@ -217,7 +216,6 @@ func TestUpgradeSuccessReplacesBinary(t *testing.T) {
 			t.Errorf("升级后权限 = %v, want 0755 (err=%v)", info.Mode().Perm(), err)
 		}
 	}
-	// 临时文件不残留。
 	if entries, _ := filepath.Glob(filepath.Join(dir, ".state.upgrade.*")); len(entries) != 0 {
 		t.Errorf("临时文件残留: %v", entries)
 	}
@@ -239,7 +237,6 @@ func TestUpgradeChecksumMismatchKeepsOldBinary(t *testing.T) {
 	if rerr != nil || string(got) != string(fx.oldBody) {
 		t.Errorf("校验失败后旧二进制必须 byte 级不变: got %q err %v", got, rerr)
 	}
-	// 坏资产不残留。
 	if entries, _ := filepath.Glob(filepath.Join(dir, ".state.upgrade.*")); len(entries) != 0 {
 		t.Errorf("临时文件残留: %v", entries)
 	}

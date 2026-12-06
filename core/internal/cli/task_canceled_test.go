@@ -161,7 +161,7 @@ func TestMyTasksExcludesCanceledAndCompleted(t *testing.T) {
 	if !strings.Contains(out.String(), "cnled") {
 		t.Errorf("task list 应仍列出未归档的 canceled 任务:\n%s", out.String())
 	}
-	// --status 过滤是纯字符串比对，加进词表即可用（无需额外改动）。
+	// --status 过滤是纯字符串比对，加进词表即可用。
 	out.Reset()
 	if err := app.cmdTask([]string{"list", "--status", "canceled"}); err != nil {
 		t.Fatalf("list --status canceled: %v", err)

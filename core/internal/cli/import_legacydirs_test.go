@@ -15,7 +15,6 @@ import (
 // legacyroot_test.go 覆盖；这里只测 CLI 编排：接线顺序（转换之后、补缺/装配
 // 之内）、日志逐条报告、坏块保护、幂等、--dry-run 预览与 restore 回拷。
 
-// makeUpstreamProjectWithLegacyDirs 在上游新根项目上铺两份遗留目录。
 func makeUpstreamProjectWithLegacyDirs(t *testing.T) string {
 	t.Helper()
 	root := makeUpstreamProject(t)
@@ -38,7 +37,6 @@ func writeImportFile(t *testing.T, root, rel, content string) {
 	}
 }
 
-// importCleanupLines 取流水里的全部「清理 → 」行。
 func importCleanupLines(out string) []string {
 	var lines []string
 	for line := range strings.SplitSeq(out, "\n") {

@@ -34,7 +34,6 @@ const managedOrphan = ".specrune/agents/zzz.md"
 // platformOrphan 是平台侧不可追溯条目。
 const platformOrphan = ".agents/skills/zzz/SKILL.md"
 
-// initProjectWithOrphans 装一个含两种不可追溯形态的项目。
 func initProjectWithOrphans(t *testing.T) (string, *App) {
 	t.Helper()
 	root, app := initProject(t)
@@ -64,7 +63,7 @@ func initProjectWithOrphans(t *testing.T) (string, *App) {
 	return root, app
 }
 
-// assertPrunedPathsListed 断言每条被剪掉的路径都以 `· path` 的形式出现在输出中。
+// 每条被剪掉的路径都以 `· path` 的形式出现在输出中。
 //
 // 刻意不用中文文案做判据：文案可以改，契约不能改。契约是「每条剪掉的路径可见」。
 func assertPrunedPathsListed(t *testing.T, out string, paths ...string) {
@@ -227,7 +226,6 @@ func TestPrintPrunedManifestKeys(t *testing.T) {
 // 以为不必抢救）。所以两组都必须出现，且各组只在非空时出现——只剪掉一侧时
 // 讲另一侧的处置，等于讲一件不会发生的事。
 func TestPruneNotesQualifiesBothGroups(t *testing.T) {
-	// 两组都在：两句都要出现。
 	both := pruneNotes([]string{".agents/x.md", ".specrune/notes.md"}, "…后果…")
 	joined := strings.Join(both, "\n")
 	if !strings.Contains(joined, "之外的 1 条") || !strings.Contains(joined, "原地保留") {
@@ -275,8 +273,6 @@ func TestPruneNotesQualifiesBothGroups(t *testing.T) {
 	}
 }
 
-// sectionBetween 取出 out 里 start 到 stop 之间的片段（含 start、不含 stop）。
-//
 // start 找不到时必须 fail 而不是返回空串：调用方拿它断言「某路径**不**在这段里」，
 // 空串会让断言真空通过——表头一改键，这个用例就变成一条永远绿的废测试。stop 找不到
 // 则是合法的（末尾那块后面没有下一节），返回到结尾。

@@ -227,8 +227,6 @@ func TestCLIGenericSessionOverride(t *testing.T) {
 	}
 }
 
-// recordFrontmatter 读唯一一条会话记录的 frontmatter 里某个键的取值。
-//
 // 直接读磁盘而不是走读侧 API：断言点是「这次 record 到底写出了什么」，
 // 经一层派生（时间线投影 / 会话指针）会把最要紧的那段静默清零。
 func recordFrontmatter(t *testing.T, root, key string) string {
@@ -253,7 +251,6 @@ func recordFrontmatter(t *testing.T, root, key string) string {
 	return ""
 }
 
-// writeShellTicketFixture 落一张尚未过期、归属本仓库的 shell 票据。
 func writeShellTicketFixture(t *testing.T, root, contextKey string, subs string) {
 	t.Helper()
 	dir := filepath.Join(root, ".specrune", ".runtime", specrune.ShellTicketDirName)

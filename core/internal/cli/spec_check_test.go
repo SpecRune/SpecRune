@@ -71,7 +71,6 @@ func TestSpecsCheckReportsDanglingWithExitOne(t *testing.T) {
 		t.Fatalf("干净夹具 problems 应为空数组: %s", out.String())
 	}
 
-	// 文本模式给出一行式结论
 	out.Reset()
 	app.Stdout = &out
 	if err := app.cmdSpecs([]string{"--check"}); err != nil {
@@ -117,7 +116,6 @@ func TestSpecsCheckAssertionRefutedSameExitCodeInBothModes(t *testing.T) {
 		"# 行为权威\n\n## 契约 {#contract}\n\n```assert\nhas-count core/a.go {task} 2\n```\n")
 	writeFile("core/a.go", "package a\n\n// {task}\n")
 
-	// 文本模式
 	var out strings.Builder
 	app.Stdout = &out
 	err := app.cmdSpecs([]string{"--check"})

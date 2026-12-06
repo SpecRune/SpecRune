@@ -226,7 +226,7 @@ func TestEmbeddedAssetsOnlyReferenceExistingSubcommands(t *testing.T) {
 }
 
 // TestPlatformsJSONReportsDetectedHost 锁定 `platforms --json` 的输出形状：
-// 平台安装层下线后，它只报运行时探测到的宿主，不再列安装器或「已装配平台」。
+// 它只报运行时探测到的宿主。
 func TestPlatformsJSONReportsDetectedHost(t *testing.T) {
 	t.Setenv("SPECRUNE_PLATFORM", "opencode")
 	var out strings.Builder
