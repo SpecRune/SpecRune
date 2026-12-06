@@ -31,7 +31,7 @@ jobs:
       # 工具链与 ci.yml 共用一份：Go 版本取 core/go.mod，golangci-lint 版本只钉在那里。
       - uses: ./.github/actions/setup
 
-      # 门禁与 PR 门禁逐字相同：`task pr` = lint → Go 全量 → npm 单测 → 插件测试 → 本机构建。
+      # 门禁与 PR 门禁逐字相同。
       # 打 tag 后才跑红的代价是重新打 tag，所以这里宁可多跑一次构建也不缩减步骤。
       - name: 门禁（task pr）
         run: task pr
@@ -54,7 +54,7 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: bin/*
 
-      # ---- npm 发布 ----
+      # npm 发布
       # 刻意排在 GitHub Release 之后：npm 侧失败只让 job 变红，不回收已经建好的 Release。
       # 重跑时 publish.mjs 先查 registry，已发布的包直接跳过，可以安全补发。
 

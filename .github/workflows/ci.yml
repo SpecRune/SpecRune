@@ -45,7 +45,7 @@ jobs:
       # 工具链的版本只钉在复合 action 里，本文件不重复写。
       - uses: ./.github/actions/setup
 
-      # 与本地同一条命令：lint → Go 全量 → npm 单测 → 插件测试 → 本机构建。
+      # 与本地同一条命令。
       # 命令清单只在 Taskfile 的 pr 任务里出现一次，改门禁范围只改那里。
       - name: 门禁（task pr）
         run: task pr
