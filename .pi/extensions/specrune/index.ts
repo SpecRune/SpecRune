@@ -155,7 +155,7 @@ function isCmdShim(command: string): boolean {
 }
 
 // findPlatformPackageBinary 沿自身目录向上找 node_modules 里的平台包。
-// 迁移期保留，下个大版本删：插件包不再带 specrune 依赖，正常机器上命中前面几档
+// 迁移期保留，下个大版本删：插件包不带 specrune 依赖，正常机器上命中前面几档
 // （注入的整机共享 CLI / 状态里的 cliPath）就够了；留这一档是因为老项目里仍可能
 // 躺着按旧契约装的 node_modules/specrune-<os>-<arch>。
 //
@@ -184,7 +184,7 @@ function findPlatformPackageBinary(): string | undefined {
 
 // findProjectStateBinary 读 project 安装写入的机器本地状态。扩展文件本身是
 // 可提交的（保留占位符），cliPath 只存在于 .specrune/.state/ 下；从扩展位置
-// 向上找最近的 .specrune，命中即读，不再越过项目边界去用父项目的状态。
+// 向上找最近的 .specrune，命中即读，不越过项目边界去用父项目的状态。
 function findProjectStateBinary(): string | undefined {
   for (let dir = dirname(fileURLToPath(import.meta.url)); ; dir = dirname(dir)) {
     if (existsSync(join(dir, ".specrune"))) {
@@ -260,7 +260,7 @@ function locateSpecruneBinary(): BinarySpec {
 
 // cmdCommandLine 拼 cmd.exe /c 的命令行。每个参数单独加引号：路径与 --task
 // 取值都可能含空格，裸拼会被 cmd 拆成多个参数；windowsVerbatimArguments 下
-// Node 不再替我们转义。
+// Node 不替我们转义。
 function cmdCommandLine(spec: BinarySpec, args: string[]): string {
   return [`"${spec.command}"`, ...args.map((a) => `"${a.replace(/"/g, '""')}"`)].join(" ");
 }
@@ -591,8 +591,6 @@ interface PiApi {
   getActiveTools?: () => string[];
 }
 
-// 项目根解析
-
 /**
  * 从起始目录向上找到第一个含 `.specrune/` 的目录。
  *
@@ -644,8 +642,6 @@ function projectDisabled(root: string): boolean {
   if (!isSpecruneProject(root)) return true;
   return existsSync(join(root, ".specrune-disabled"));
 }
-
-// 会话标识
 
 const KEY_FIELDS = [
   "sessionId",
@@ -761,8 +757,6 @@ function hasContextExport(cmd: string): boolean {
   // （`$env:X =`，等号前可有空白）。
   return /SPECRUNE_CONTEXT_ID\s*=/.test(cmd);
 }
-
-// 会话内缓存（有界）
 
 // 按「会话 + 项目根」做键。一个会话的生命周期里 cwd 可能变化（项目切换、
 // 多项目宿主），只按会话键会让 A 项目的上下文泄进 B 项目。
@@ -946,8 +940,6 @@ function markAutoUpdateNoticeSeen(root: string, fingerprint: string): void {
   autoUpdateNoticeSeen.set(root, fingerprint);
 }
 
-// 宿主派发能力识别
-
 /** 本会话可用的子代理派发工具名；没有则 undefined。 */
 function detectDelegateTool(pi: PiApi): string | undefined {
   let active: unknown[];
@@ -1082,7 +1074,7 @@ export default function specruneExtension(pi: PiApi): void {
     } else {
       // 缓存命中是逐轮注入的**常态**（第一轮之后每轮都走这里）。不打这行的话，
       // 开了 SPECRUNE_PLUGIN_DEBUG 的第二轮起日志里只有易变段——外部会读成
-      // 「稳定段没注入」，正是本次补观测口要消除的那类歧义（与 OpenCode 侧
+      // 「稳定段没注入」（与 OpenCode 侧
       // plugin.ts 的「注入 STABLE 微缓存」对齐）。
       debug(`注入 STABLE 微缓存 ${Buffer.byteLength(stable, "utf8")} 字节 session=${key}`);
     }
