@@ -6,7 +6,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { spawn } = require("node:child_process");
 
-// 唯一平台映射表：npm 打包（stage.mjs）与启动器共用，避免两处各自维护而漂移。
+// 平台映射表：npm 打包（stage.mjs）与启动器共用，避免两处各自维护而漂移。
 // 键是 Node 的 `${process.platform}-${process.arch}`，goos/goarch 只给打包侧用。
 const TARGETS = {
   "linux-x64": {

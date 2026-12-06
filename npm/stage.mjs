@@ -156,8 +156,8 @@ function prepareOutDir(outDir) {
 const PLUGIN_FALLBACK_IGNORES = new Set(["node_modules", "test", "tests"]);
 
 // 共享安装核心与平台表的仓库内唯一出处。插件包发布时复制成 `lib/installer-core.mjs`
-// 与 `lib/platforms.cjs`：插件不再依赖 `specrune` 包，安装器与四份宿主运行时
-// 都从自身包里 import 这两份副本。
+// 与 `lib/platforms.cjs`：插件不再依赖 `specrune` 包，安装器
+// 从自身包里 import 这两份副本。
 // 两件事必须同时成立，缺一件就只会在发布后才露：
 //   1. 插件 package.json 的 `files` 要包含 `lib`，否则 `npm pack` 直接丢掉这个目录；
 //   2. stage 要真的把文件放进去，否则白名单里列了一个空目录。

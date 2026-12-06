@@ -144,14 +144,6 @@ function findProjectStateBinary(): string | undefined {
   }
 }
 
-// 定位 specrune 可执行文件。顺序：SPECRUNE_BIN（本地开发期覆盖，与 pi 扩展同名，
-// 见 req:cli-contract#env-contract-table）→ PATH → global 安装器注入的随包平台二进制 →
-// project 安装状态里的 cliPath → npm 平台包向上查找。
-//
-// viaCmd 只由扩展名决定：注入档与 npm 档通常是原生平台二进制，但 SPECRUNE_BIN
-// 或安装时的覆盖可能指向 .cmd shim，漏判会让 Windows 上的 spawn 直接 EINVAL。
-// win32 的 PATH 回退才需要依次找 specrune.exe、specrune.cmd，都没有时回退
-// specrune.exe 让 spawn 报 ENOENT（保留旧失败形态）。
 // findOnPathBinary 在 PATH 上解析 specrune，返回可直接 spawn 的定位结果。
 //
 // Windows 上按「原生 exe → .cmd → .bat」的顺序找：三种都可能是同一份安装（scoop
@@ -174,6 +166,8 @@ function findOnPathBinary(): BinarySpec | undefined {
 // locateSpecruneBinary 定位 specrune 可执行文件。顺序：
 //   SPECRUNE_BIN（开发期覆盖）→ PATH → global 安装器注入的平台二进制 →
 //   project 安装状态的 cliPath → npm 平台包向上查找 → 裸名（让 spawn 自己报 ENOENT）。
+// SPECRUNE_BIN（本地开发期覆盖，与 pi 扩展同名，
+// 见 req:cli-contract#env-contract-table）
 //
 // **PATH 排在注入路径之前是刻意的**。安装期把「哪一份」钉死进状态/注入值时，用户
 // 之后换安装方式（scoop、npm -g、自建 bin、新版本）都不会生效，症状是「我明明换了
@@ -749,14 +743,6 @@ function warnOnceBridgeDown(): void {
   process.stderr.write("[specrune] 注入桥不可用，本轮注入降级（不影响 Agent 运行）\n");
 }
 
-// autoUpdateNotice 读 `.specrune/.state/auto-update.json`，返回给易变段的一行提示。
-//
-// hook-serve 已经完成检测与 spawn；插件只负责把结果说给用户，不执行升级。
-// 同一 root + 同一状态只提示一次，避免长会话每轮重复；读不到/读坏了静默跳过。
-// `SPECRUNE_AUTO_UPDATE=0` 是全局关闭开关，提示也一并停掉（与 Go 侧触发点一致）。
-//
-// 计算阶段不写 seen：调用方只有在消息真正追加后才 markAutoUpdateNoticeSeen，
-// 否则桥不可用、提示未送达时这一条会永久丢失。
 interface AutoUpdateFile {
   lastCheckedVersion?: unknown;
   result?: unknown;
@@ -835,6 +821,14 @@ function buildAutoUpdateNotice(state: AutoUpdateFile): AutoUpdateNotice | undefi
   return { fingerprint: `${version}|${result}`, text: `SpecRune ${line}` };
 }
 
+// autoUpdateNotice 读 `.specrune/.state/auto-update.json`，返回给易变段的一行提示。
+//
+// hook-serve 已经完成检测与 spawn；插件只负责把结果说给用户，不执行升级。
+// 同一 root + 同一状态只提示一次，避免长会话每轮重复；读不到/读坏了静默跳过。
+// `SPECRUNE_AUTO_UPDATE=0` 是全局关闭开关，提示也一并停掉（与 Go 侧触发点一致）。
+//
+// 计算阶段不写 seen：调用方只有在消息真正追加后才 markAutoUpdateNoticeSeen，
+// 否则桥不可用、提示未送达时这一条会永久丢失。
 function autoUpdateNotice(root: string): AutoUpdateNotice | undefined {
   if (process.env["SPECRUNE_AUTO_UPDATE"] === "0") return undefined;
   try {
@@ -947,7 +941,7 @@ async function injectContext(
       if (parts.length > 0) {
         const text = parts.join("\n\n");
         // 每轮**无条件**投递，不做逐字节去重：ev.messages 不进持久历史，未变而不投递 =
-        // 这一轮的上下文里没有易变段与面包屑。判据见 INJECTION_SENTINEL 上方的注释。
+        // 这一轮的上下文里没有易变段与面包屑。
         ev.messages.push({
           id: `specrune_${ev.sessionID}_${ev.messages.length}`,
           role: "user",

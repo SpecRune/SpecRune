@@ -50,10 +50,8 @@ function projectDir(prefix) {
   return dir;
 }
 
-// copyPackage 把插件包复制到目标目录，排除 test/ 与 node_modules/。安装器在
-// 仓库源码里跑会解析到本机 `npm i` 的依赖：那样「缺 specrune 依赖」的用例会
-// 变成永远绿的空壳，基线用例也会因多出一个二进制而失败。所有 e2e 都从隔离
-// 副本启动，仓库里有没有装依赖都不影响断言。
+// copyPackage 把插件包复制到目标目录，排除 test/ 与 node_modules/。
+// 所有 e2e 都从隔离副本启动，仓库里有没有装依赖都不影响断言。
 function copyPackage(dir) {
   cpSync(PKG_ROOT, dir, {
     recursive: true,
@@ -70,7 +68,7 @@ const REPO_NPM_CLI = resolve(PKG_ROOT, "..", "..", "npm", "cli");
 function provideInstallerCore(pkgDir) {
   const dir = join(pkgDir, "lib");
   mkdirSync(dir, { recursive: true });
-  // 共享核心自己 import ./platforms.cjs（平台包名与 CLI 文件名的唯一出处），
+  // 共享核心自己 import ./platforms.cjs（平台包名与 CLI 文件名的出处），
   // 只补 installer-core.mjs 会让隔离副本在加载期直接抛 ERR_MODULE_NOT_FOUND。
   for (const rel of ["installer-core.mjs", "platforms.cjs"]) {
     cpSync(join(REPO_NPM_CLI, "lib", rel), join(dir, rel));
@@ -81,7 +79,6 @@ const INSTALLER_ROOT = copyPackage(join(tempDir("specrune-codex-pkg-"), "pkg"));
 provideInstallerCore(INSTALLER_ROOT);
 const BIN = join(INSTALLER_ROOT, "bin", "specrune-codex.mjs");
 
-// 安装器解析不到包内二进制时会**回退到 PATH 上的 `specrune`** 去跑 skills。
 // 不注入的话，干净的 CI runner 上这些用例全红，而开发机上全绿——同一个文件两种
 // 结果，门禁结论不可信。默认把假 CLI 所在目录放进 PATH；需要自己那份 PATH 的
 // 用例显式传 `PATH`。
@@ -110,8 +107,7 @@ function withDefaultPath(env) {
 }
 
 // 每次跑安装器都给一个空的假家目录：避免测试机器上真实的 ~/.codex 干扰
-// 「不写全局配置」的断言。SPECRUNE_BIN 默认清空：继承的开发者环境变量会让
-// 「依赖缺失」用例失真。
+// 「不写全局配置」的断言。
 function run(args, opts = {}) {
   const cwd = opts.cwd ?? tempDir("specrune-codex-cwd-");
   const home = opts.home ?? tempDir("specrune-codex-home-");
@@ -166,8 +162,8 @@ function bundledName() {
   return process.platform === "win32" ? "specrune.exe" : "specrune";
 }
 
-// fakeBinary 必须可执行：安装结束时会用它跑 skills。bytes 仍留作“未被复制”
-// 对照，内容换成一个能输出 skills JSON 的假 CLI。
+// fakeBinary 必须可执行：安装结束时会用它跑 skills。
+// 内容换成一个能输出 skills JSON 的假 CLI。
 function fakeBinary() {
   const path = fakeSkillsCli(tempDir("specrune-codex-bin-"));
   return { path, bytes: readFileSync(path) };

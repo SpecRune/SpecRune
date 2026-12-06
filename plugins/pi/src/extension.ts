@@ -838,12 +838,6 @@ interface AutoUpdateNotice {
 }
 
 /**
- * 从状态对象构造提示；不读环境、不写 seen（纯函数，行为可直接执行）。
- *
- * `skipped` 覆盖安装器缺失、exe 获取失败与 spawn 失败，因此不能固定说
- * 「未找到安装器」；手工命令只渲染 Go 侧生成的白名单形状。
- */
-/**
  * 统计本次真正启动的插件安装器。
  *
  * `started` 不能只看「有 plugins」：安装器缺失 / spawn 失败的条目也在数组里，
@@ -860,6 +854,12 @@ function autoUpdatePluginProgress(state: AutoUpdateFile): { started: number; pen
   return { started, pending: entries.length - started };
 }
 
+/**
+ * 从状态对象构造提示；不读环境、不写 seen（纯函数，行为可直接执行）。
+ *
+ * `skipped` 覆盖安装器缺失、exe 获取失败与 spawn 失败，因此不能固定说
+ * 「未找到安装器」；手工命令只渲染 Go 侧生成的白名单形状。
+ */
 function buildAutoUpdateNotice(state: AutoUpdateFile): AutoUpdateNotice | undefined {
   const version = typeof state.lastCheckedVersion === "string" ? state.lastCheckedVersion : "";
   const result = typeof state.result === "string" ? state.result : "";

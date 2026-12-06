@@ -161,9 +161,6 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx = {}) {
 }
 
 // defaultSettings 只写本工具的两条挂载。
-//
-// 刻意不照抄 Go 侧的出厂模板（它还带 enableSkillCommands）：那个键在本工具的
-// 擦除面之外，装进来却卸不掉，会让「uninstall 清干净」变成假的。
 export function defaultSettings() {
   return (
     JSON.stringify({ extensions: [EXTENSION_MOUNT], prompts: [PROMPTS_MOUNT] }, null, 2) + "\n"
@@ -171,7 +168,7 @@ export function defaultSettings() {
 }
 
 // `./extensions/specrune/index.ts` 与 `extensions/specrune/index.ts` 在 Pi 眼里
-// 是同一个；按字面比较会重复插入，配置越跑越乱。与 Go 的 sameExtensionMount 同义。
+// 是同一个；按字面比较会重复插入，配置越跑越乱。
 function sameMount(a, b) {
   const norm = (s) =>
     s
@@ -228,10 +225,10 @@ export function mergeSettings(raw) {
 }
 
 // scrubSettings 只摘掉本工具的两条挂载，其它键原样保留。
-// 空数组删除对应键，与 Go 的 ScrubPiSettings 同语义：留一个 `[]` 会让
+// 空数组删除对应键：留一个 `[]` 会让
 // 「这个文件还有我们的足迹吗」这种判断永远为真。
 //
-// removePrompts 默认 true（与 Go 的 ScrubPiSettings 一致）。调用方在**没有证据**
+// removePrompts 默认 true。调用方在**没有证据**
 // 证明 `./prompts` 是本工具写的时应传 false：那是 Pi 的约定俗成名，用户的
 // 目录挂载完全可能写成同一个值，摘掉它就是丢配置。
 export function scrubSettings(raw, { removePrompts = true } = {}) {

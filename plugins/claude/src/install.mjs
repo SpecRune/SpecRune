@@ -440,7 +440,7 @@ export function mergeSettings(raw, root = "", command = "", ownedExecutables = [
 }
 
 // scrubSettings 只摘本工具的事件 hook 条目与 env 键，其它键原样保留。
-// 与 Go 的 ScrubClaudeSettings 同语义：分组里只剩我们的条目时删分组、事件
+// 分组里只剩我们的条目时删分组、事件
 // 数组空了删事件键、hooks 对象空了删 hooks 键；env 键只在值仍是 "1" 时擦，
 // 用户改过的值是他们的决定。
 export function scrubSettings(raw, root = "", ownedExecutables = []) {
