@@ -1,5 +1,7 @@
 # 清理代码注释里的废话，只留必须内容
 
+> 归档说明（2026-12-06）：文中 `proof/…` 指的证明脚本、单元清单、登记簿、删除日志与评审 findings 随任务过程产生，按用户裁定不入库；本目录只留 prd / design / implement / review 与两份 manifest。这些路径是过程记录，不是可打开的文件。
+
 ## Goal
 
 第二轮注释清理。PR #140（2026-11-26）清掉了装饰 banner 和紧贴代码的复述行；此后十天的新代码又长出同类噪声，还有一类 PR #140 刻意没碰的——藏在长注释里的历史叙述、自证清白和过程复述。本任务按 `quality-guidelines.md#comment-doc-conventions` 的判据把这两类清干净，并用机械证明保证「只动了注释、只做了删除」。
@@ -68,7 +70,7 @@
 ## Deliverables
 
 - 清理后的源码：`core/**/*.go`、`npm/**`、`plugins/**` 的源文件与测试，以及 `Taskfile.yml`、`core/.golangci.yml`、`.github/workflows/*.yml`、`.github/actions/setup/action.yml`；两份镜像副本同步；按包分提交。
-- 任务目录下的证明脚本、删除日志与运行记录（`proof/`、`implement.md`）。
+- 运行记录 `implement.md`；证明脚本、删除日志与评审 findings 随任务过程产生，不入库（2026-12-06 用户裁定归档不带 `proof/`）。
 - `.specrune/spec/**` 行号引用重锚；若本轮沉淀出新判据，补进 `quality-guidelines.md#comment-doc-conventions`。
 
 ## Out of Scope

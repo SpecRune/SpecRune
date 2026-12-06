@@ -1,5 +1,7 @@
 # Review ledger
 
+> 归档说明（2026-12-06）：`proof/…` 指的删除日志、评审 findings 与登记簿随任务过程产生，按用户裁定不入库；下文这些路径是过程记录，不是可打开的文件。
+
 评审对象是删除日志（`proof/review/deletions-{A,B,C}.log`，按包分三份），不是 diff 本身：判据只有一条——被删的句子里有没有哪一条满足「删掉它，读者会做错改动」。三个评审子代理各读一份，发现写在 `proof/review/findings-{A,B,C}.md`；回修之后的第 2 轮只审回修提交，发现写在 `proof/review/findings-R2.md`。
 
 Round 1 的口径：blocker 0 / major 2 / minor 6。两条 major 都出在行号重锚上——按偏移平移的数字里，有一批在 master 上就已经指错，平移只是把错地址跟着挪。
