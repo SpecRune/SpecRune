@@ -75,6 +75,7 @@ function harness(t, options = {}) {
     installedVersion = latest, // npm i -g 之后全局目录里的版本；"" 表示 npm 没写
     handoffStatus = 0,
     installStderr = "", // npm i -g 成功时仍可能打出告警
+  installError = null, // npm i -g 没跑完（超时 / 起不来）：status null + error
     projectState = false, // project 安装在 cwd 里
     globalState = false,
     handoffEnv = false,
@@ -111,13 +112,14 @@ function harness(t, options = {}) {
     },
     install: ({ args, options }) => {
       // 与真实 spawnSync 一致：被继承的流在返回值里是 null，不替用户“补”内容。
-      const inherited = (stream) => options.stdio === "inherit" || (Array.isArray(options.stdio) && options.stdio.includes("inherit"));
+      const inherited = (fd) => options.stdio === "inherit" || (Array.isArray(options.stdio) && options.stdio[fd] === "inherit");
+      if (installError) return { status: null, error: installError, stdout: inherited(1) ? null : "", stderr: inherited(2) ? null : "" };
       if (installStatus !== 0) {
         return { status: installStatus, stdout: inherited(1) ? null : "", stderr: inherited(2) ? null : "npm ERR! code EACCES" };
       }
       installed = installedVersion;
       if (installed) writePackage(globalDir, installed);
-      return { status: 0, stdout: "", stderr: installStderr };
+      return { status: 0, stdout: inherited(1) ? null : "", stderr: inherited(2) ? null : installStderr };
     },
     default: ({ command, args }) => {
       if (command === process.execPath) {
@@ -308,6 +310,17 @@ test("upgrade：npm i -g 失败 → 退出 1，不交接，未写盘；拿不到
   assert.doesNotMatch(h.stderr(), /全局 npm 目录不可写/, "拿不到 npm 的 stderr 就不猜具体原因");
   assert.equal(handoffCalls(h.spawnSync).length, 0);
   assert.equal(h.skillsCalls.length, 0);
+  assert.equal(readFileSync(h.statePath.global, "utf8"), before);
+});
+
+test("upgrade：npm i -g 没跑完 → 写出原因，不再给权限味的提示", async (t) => {
+  const h = harness(t, { globalVersion: "1.0.0", installError: { code: "ETIMEDOUT" }, globalState: true });
+  const before = readFileSync(h.statePath.global, "utf8");
+  assert.equal(await h.installer.main(["upgrade"]), 1);
+  assert.match(h.stderr(), /npm install -g specrune-fake@1\.1\.0 失败（ETIMEDOUT）。\n/);
+  assert.match(h.stderr(), /超过 5 分钟没有结束/);
+  assert.doesNotMatch(h.stderr(), /权限/);
+  assert.equal(handoffCalls(h.spawnSync).length, 0);
   assert.equal(readFileSync(h.statePath.global, "utf8"), before);
 });
 

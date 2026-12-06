@@ -2744,9 +2744,15 @@ export function createInstaller(adapter, overrides = {}) {
       const npmStderr = (installed && installed.stderr) || "";
       if (npmStderr) ctx.stderr.write(npmStderr.endsWith("\n") ? npmStderr : `${npmStderr}\n`);
       if (!installed || installed.error || installed.status !== 0) {
-        // 拿得到 npm 的 stderr 就按内容提示（EACCES / EPERM），拿不到只补通用引导。
-        const hint = npmFailureHint(npmStderr) || "若是权限问题：在权限足够的终端里手动执行该命令后重跑。\n";
-        ctx.stderr.write(`${command}: npm install -g ${spec} 失败。\n${hint}`);
+        // 拿得到 npm 的 stderr 就按内容提示（EACCES / EPERM）。npm 进程自己没跑完
+        // （超时、起不来）时把原因写出来；两者都没有才补权限味的通用引导。
+        const cause = installed && installed.error ? installed.error.code || installed.error.message : "";
+        const hint =
+          npmFailureHint(npmStderr) ||
+          (cause === "ETIMEDOUT" && "npm 超过 5 分钟没有结束：检查网络或 npm 源后重跑。\n") ||
+          (cause && "npm 进程没有正常结束；重跑一次，仍失败就看上面的输出。\n") ||
+          "若是权限问题：在权限足够的终端里手动执行该命令后重跑。\n";
+        ctx.stderr.write(`${command}: npm install -g ${spec} 失败${cause ? `（${cause}）` : ""}。\n${hint}`);
         return 1;
       }
       const after = readPackageVersion(globalDir);
