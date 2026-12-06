@@ -1,2 +1,0 @@
-plugins/dsh/panel/lib/client.js
-plugins/dsh/panel/lib/index.js

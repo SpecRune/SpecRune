@@ -1,7 +1,0 @@
-core/internal/cli/cli.go
-core/internal/cli/taskdoc.go
-core/internal/cli/tracker_pr.go
-core/internal/cli/mem.go
-core/internal/cli/autoupdate.go
-core/internal/cli/task.go
-core/internal/cli/lifecycle.go

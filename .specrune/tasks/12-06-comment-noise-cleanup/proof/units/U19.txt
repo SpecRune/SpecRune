@@ -1,9 +1,0 @@
-core/internal/cli/cli.go
-core/internal/cli/init_preview.go
-core/internal/cli/output_budget.go
-core/internal/cli/taskdoc.go
-core/internal/cli/tracker_cred.go
-core/internal/cli/tracker_mode.go
-core/internal/cli/tracker_pr.go
-core/internal/cli/tracker.go
-core/internal/cli/upgrade.go

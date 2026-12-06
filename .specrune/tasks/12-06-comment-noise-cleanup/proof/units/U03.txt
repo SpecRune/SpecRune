@@ -1,5 +1,0 @@
-core/internal/specrune/active.go
-core/internal/specrune/context.go
-core/internal/specrune/dispatch.go
-core/internal/specrune/scaffold.go
-core/internal/specrune/session.go

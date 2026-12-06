@@ -1,7 +1,0 @@
-plugins/dsh/plugin.js
-plugins/dsh/locate.js
-plugins/dsh/src/install.mjs
-plugins/dsh/panel_follow.js
-plugins/dsh/test/install.test.mjs
-plugins/dsh/test/volatile-context.test.mjs
-plugins/dsh/panel/test/source.test.mjs

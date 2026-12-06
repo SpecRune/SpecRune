@@ -1,6 +1,0 @@
-core/internal/cli/autoupdate.go
-core/internal/cli/context.go
-core/internal/cli/import_flow.go
-core/internal/cli/mem.go
-core/internal/cli/misc.go
-core/internal/cli/workflow.go

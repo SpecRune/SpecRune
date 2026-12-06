@@ -1,5 +1,0 @@
-plugins/dsh/bin/specrune-dsh.mjs
-plugins/dsh/locate.js
-plugins/dsh/panel_follow.js
-plugins/dsh/plugin.js
-plugins/dsh/src/install.mjs

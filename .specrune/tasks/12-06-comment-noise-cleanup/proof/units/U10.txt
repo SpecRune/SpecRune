@@ -1,6 +1,0 @@
-core/internal/specrune/ablationstore_test.go
-core/internal/specrune/decompose_test.go
-core/internal/specrune/snapshot_concurrent_test.go
-core/internal/specrune/speccheck_gate_test.go
-core/internal/specrune/specfix_test.go
-core/internal/specrune/workflow_consistency_test.go

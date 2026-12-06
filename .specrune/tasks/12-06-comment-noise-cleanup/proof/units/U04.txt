@@ -1,6 +1,0 @@
-core/internal/specrune/config.go
-core/internal/specrune/manifestprune.go
-core/internal/specrune/sessionctx.go
-core/internal/specrune/speccheck.go
-core/internal/specrune/specfix.go
-core/internal/specrune/workflow.go

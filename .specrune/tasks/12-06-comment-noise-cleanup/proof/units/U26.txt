@@ -1,8 +1,0 @@
-core/internal/mem/api_test.go
-core/internal/mem/helpers_test.go
-core/internal/mem/mem.go
-core/internal/mem/platform_devin.go
-core/internal/mem/platform_dsh_test.go
-core/internal/mem/sqlite_test.go
-core/internal/mem/sqlite.go
-core/internal/mem/utf8lossy.go

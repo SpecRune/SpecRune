@@ -1,3 +1,0 @@
-# 标记行的窄口登记簿：这一行里的 req: / ponytail: 标记原样保留，只删掉了同一行里与代码对不上的半句。
-# 格式：路径<TAB>新行去首尾空白。新行必须是旧行的子序列，标记集合相同；没有对应的新行时这一条不生效。
-core/internal/cli/style_test.go	// 叠加不得改动 req:cli-contract#cli-self-discovery-contract 契约文本。交互样式需要真终端，
