@@ -575,7 +575,6 @@ if (!HOST) {
   });
 
   test("B. 预算耗尽后模型完全无法自救——只有人能改上限", () => {
-    // 跑到上限后 pause，resume 被预算拒绝。
     assert.throws(
       () => replay((g) => { g.create({ maxGoalRounds: 3 }); g.round(1); g.round(2); g.round(3); g.pause(); g.resume(); })(),
       /exhausted round budget/,
@@ -818,7 +817,6 @@ test("G. 技能引用的 CLI 命令真实存在", (t) => {
     t.skip(`bin/specrune 无法执行：${error.message.split("\n")[0]}`);
     return;
   }
-  // 技能正文里要求执行的动作。
   for (const command of [
     "task current",
     "task next",
@@ -956,7 +954,6 @@ test("K. 技能声明的事实可复现：索引无派发指令、step 正文有
     !/dispatch (a )?(fresh )?specrune-check/i.test(index),
     "phase 索引里出现了派发指令——技能里「索引不含步骤正文」的说法失效，需同时改技能与测试",
   );
-  // step 正文里必须有
   assert.match(step22, /Dispatch a \*\*fresh\*\* check sub-agent/i, "--step 2.2 必须返回派发指令正文");
   // 索引里的面包屑块体必须已被剥离（只剩注释标签）
   assert.ok(

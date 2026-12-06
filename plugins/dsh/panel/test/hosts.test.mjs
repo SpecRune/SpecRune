@@ -172,7 +172,6 @@ chmod +x '${dir}/specrune-pi'
   assert.equal(r.body.ok, true);
   // npm 只该被调一次，且是 i -g 加正确的包名。
   assert.equal(readFileSync(npmLog, "utf8").trim(), "i -g specrune-pi");
-  // 两步都要留痕：npm 那步 + install 那步。
   assert.deepEqual(r.body.steps.map((s) => s.ok), [true, true]);
   assert.match(r.body.steps[0].step, /npm i -g specrune-pi/);
   assert.match(r.body.steps[1].step, /^specrune-pi install/);
@@ -271,7 +270,6 @@ test("升级只跑 update，不动项目里的宿主目录（端到端）", asyn
   }
   assert.equal(done, true, "升级要走到 done");
   assert.equal(exitCode, 0);
-  // 宿主安装器一次都不能被调；宿主目录原样。
   assert.equal(existsSync(hostLog), false, "升级不得调用宿主安装器");
   assert.ok(existsSync(join(repo, ".pi", "agents", "specrune-check.md")), "宿主目录不能动");
   // 也不留快照目录（没动就不需要）。
@@ -332,7 +330,6 @@ test("任务详情 sessionRecords 按任务匹配会话记录（真装配）", a
     const { handler } = await boot(env);
     const r = await get(handler, `/specrune/task?repo=${encodeURIComponent(repo)}&ref=11-23-record-demo`);
     assert.equal(r.code, 200, JSON.stringify(r.body));
-    // 只含本任务两份，按文件名倒序；其他任务不串入。
     assert.deepEqual((r.body.sessionRecords || []).map((f) => f.name),
       ["20261121T100000-bbbb.md", "20261120T100000-aaaa.md"]);
     assert.ok(!(r.body.sessionRecords || []).some((f) => f.name === "20261122T100000-cccc.md"));
