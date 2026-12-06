@@ -23,7 +23,6 @@ var taskSubcommands = []string{
 	"set-scope", "set-meta", "set-status", "set-decompose", "tracker", "doc",
 }
 
-// cmdTask 分发 task 子命令。
 func (a *App) cmdTask(args []string) error {
 	if len(args) == 0 {
 		return usagef("task 需要一个子命令（%s）", strings.Join(taskSubcommands, " / "))
@@ -605,7 +604,7 @@ func (a *App) taskFinish(args []string) error {
 			base := filepath.Base(ref)
 			bare := base
 			if len(base) > 6 && base[2] == '-' && base[5] == '-' {
-				bare = base[6:] // 剥 MM-DD- 日期前缀得裸名
+				bare = base[6:]
 			}
 			if given != ref && given != base && given != bare {
 				return fmt.Errorf("finish 只作用于当前任务（当前是 %s）；要收尾 %s 先 specrune task start 绑定它", ref, given)
