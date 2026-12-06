@@ -1,0 +1,8 @@
+core/internal/specrune/doctor_test.go
+core/internal/specrune/initbootstrap_test.go
+core/internal/specrune/manifestprune_safedelete_test.go
+core/internal/specrune/skillsinstall_test.go
+core/internal/specrune/spectemplates_test.go
+core/internal/specrune/taskdoc_test.go
+core/internal/specrune/timeline_test.go
+core/internal/specrune/validate_workflow_test.go

@@ -1,0 +1,6 @@
+npm/cli/bin/specrune.js
+npm/cli/test/installer-core.test.mjs
+npm/migration.test.mjs
+npm/stage.test.mjs
+plugins/claude/test/install.test.mjs
+plugins/codex/test/install.test.mjs

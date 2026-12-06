@@ -1,0 +1,5 @@
+core/internal/cli/autoupdate_test.go
+core/internal/cli/brief_output_test.go
+core/internal/cli/import_flow_test.go
+core/internal/cli/json_style_test.go
+core/internal/cli/tracker_doc_test.go

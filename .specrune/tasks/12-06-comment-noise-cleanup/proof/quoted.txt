@@ -1,0 +1,8 @@
+# 被规范 / 文档引用的注释原文：path<TAB>片段（片段须在文件里逐字存在，单行内）
+core/internal/cli/cli.go	flag 包在遇到第一个位置参数后就会停止解析选项
+core/internal/mem/api_test.go	必须显式清掉每一个覆盖变量，不能只设 HOME
+core/internal/specrune/workflowtemplates.go	必须**移除**哈希条目——否则 update 会静默地把用户选定的变体覆盖回 native
+plugins/opencode/src/plugin.ts	可以按 sessionID 缓存，每会话只付一次 SDK 往返
+plugins/opencode/src/plugin.ts	上限 64 条只为防长会话无界
+plugins/opencode/src/plugin.ts	只影响当次模型调用、不进持久历史
+plugins/opencode/src/plugin.ts	每轮都调是因为任务状态在会话中途可能切换

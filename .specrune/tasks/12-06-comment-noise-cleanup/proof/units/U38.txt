@@ -1,0 +1,8 @@
+npm/cli/lib/launcher.js
+npm/cli/lib/platforms.cjs
+npm/cli/test/global-cli.test.mjs
+npm/cli/test/npx-bootstrap.test.mjs
+npm/cli/test/upgrade.test.mjs
+npm/publish.mjs
+plugins/opencode/test/install.test.mjs
+plugins/pi/test/install.test.mjs

@@ -1,0 +1,4 @@
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"注释判据权威：comment-doc-conventions、ponytail、分支纪律"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"测试 doc 注释里规范点名必写的说明（刻意不覆盖、刻意漏成员）"}
+{"file":".specrune/spec/consistency.md","reason":"req: 标记守护与镜像一致性约束，清理不得触发"}
+{"file":".specrune/spec/spec-assertion.md","reason":"行号引用策略，重锚规范里的 file:line 引用"}

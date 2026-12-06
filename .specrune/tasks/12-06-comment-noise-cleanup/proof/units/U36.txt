@@ -1,0 +1,1 @@
+npm/cli/lib/installer-core.mjs

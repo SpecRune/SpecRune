@@ -1,0 +1,8 @@
+core/internal/cli/help_test.go
+core/internal/cli/init_preview_test.go
+core/internal/cli/lifecycle_test.go
+core/internal/cli/mem_test.go
+core/internal/cli/skills_test.go
+core/internal/cli/snapshot_list_test.go
+core/internal/cli/task_decompose_test.go
+core/internal/cli/tracker_mode_test.go

@@ -1,0 +1,3 @@
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"按判据复核每一条删除"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"测试注释里的刻意省略说明不得被删"}
+{"file":".specrune/spec/spec-assertion.md","reason":"行号重锚后 specs --check 不退步"}

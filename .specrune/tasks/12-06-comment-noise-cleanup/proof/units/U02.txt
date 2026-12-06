@@ -1,0 +1,7 @@
+core/internal/specrune/ablationstore.go
+core/internal/specrune/childproc_unix.go
+core/internal/specrune/processalive_unix.go
+core/internal/specrune/processstart_other.go
+core/internal/specrune/skillsinstall.go
+core/internal/specrune/spectemplates.go
+core/internal/specrune/updater.go

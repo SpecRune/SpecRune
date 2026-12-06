@@ -1,0 +1,9 @@
+plugins/claude/bin/specrune-claude.mjs
+plugins/claude/src/install.mjs
+plugins/codex/bin/specrune-codex.mjs
+plugins/codex/src/install.mjs
+plugins/opencode/bin/specrune-opencode.mjs
+plugins/opencode/src/install.mjs
+plugins/opencode/src/plugin.ts
+plugins/pi/bin/specrune-pi.mjs
+plugins/pi/src/extension.ts

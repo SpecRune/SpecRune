@@ -1,0 +1,14 @@
+core/internal/specrune/doctor_skills.go
+core/internal/specrune/importbackup.go
+core/internal/specrune/legacycleanup.go
+core/internal/specrune/monorepo.go
+core/internal/specrune/paths.go
+core/internal/specrune/protocol.go
+core/internal/specrune/rename.go
+core/internal/specrune/sessionrecord.go
+core/internal/specrune/skillsmigrate.go
+core/internal/specrune/specassert.go
+core/internal/specrune/taskdoc.go
+core/internal/specrune/timeline.go
+core/internal/specrune/workflowtemplates.go
+core/internal/specrune/yaml.go

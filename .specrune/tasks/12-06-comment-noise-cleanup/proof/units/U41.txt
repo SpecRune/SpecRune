@@ -1,0 +1,5 @@
+.github/actions/setup/action.yml
+.github/workflows/ci.yml
+.github/workflows/release.yml
+core/.golangci.yml
+Taskfile.yml
