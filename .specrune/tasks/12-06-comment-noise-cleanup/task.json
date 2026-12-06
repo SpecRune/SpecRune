@@ -23,5 +23,7 @@
   "decompose_reason": "一条判据、一套证明、一次门禁：19 个工作单元只是并行的执行分区，共用同一份保留/删除清单和同一个证明脚本；规范行号重锚与镜像同步要等全部单元落地后的最终行号，拆开则每份子任务各复制一遍判据与证明。验收 5 条由一次 task pr 与一轮删除日志评审整体覆盖。",
   "relatedFiles": [],
   "notes": "",
-  "meta": {}
+  "meta": {
+    "pr_url": "https://github.com/SpecRune/SpecRune/pull/150"
+  }
 }
