@@ -1061,8 +1061,6 @@ test("包内缺 installer-core 时提示重装插件，而不是抛裸模块错�
   );
 });
 
-// --version 与 upgrade --check ------------------------------------------------
-
 // 假 npm：root -g 指向一个没装本包的目录，view 回固定版本。upgrade --check 因此离线可测。
 // Windows 用 .cmd（安装器经 cmd /d /s /c 调 npm.cmd），POSIX 用带 shebang 的可执行脚本。
 function fakeNpm(root) {

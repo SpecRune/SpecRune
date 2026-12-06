@@ -195,8 +195,6 @@ function harness(t, options = {}) {
   };
 }
 
-// --version ----------------------------------------------------------------
-
 test("--version / -v：stdout 输出自身版本，退出 0，不碰 npm", async (t) => {
   const h = harness(t);
   assert.equal(await h.installer.main(["--version"]), 0);
@@ -205,8 +203,6 @@ test("--version / -v：stdout 输出自身版本，退出 0，不碰 npm", async
   assert.equal(h.stdout(), "1.0.0\n1.0.0\n");
   assert.equal(h.spawnSync.calls.length, 0);
 });
-
-// upgrade --check ----------------------------------------------------------
 
 test("upgrade --check：全局包已是最新 → 报告并退出 0，不装", async (t) => {
   const h = harness(t, { version: "1.1.0", globalVersion: "1.1.0", latest: "1.1.0" });
@@ -269,8 +265,6 @@ test("upgrade --check --to v1.0.5：容忍 Git tag 的 v 前缀", async (t) => {
   assert.deepEqual(JSON.parse(h.stdout()), { package: PKG, current: "1.0.0", latest: "1.0.5", upToDate: false });
 });
 
-// upgrade：不新装、不降级、npm 失败 -----------------------------------------
-
 test("upgrade：不是 npm 全局包 → 退出 1，给安装命令，不调 npm install", async (t) => {
   const h = harness(t, { version: "1.0.0", globalVersion: "", latest: "1.1.0" });
   assert.equal(await h.installer.main(["upgrade"]), 1);
@@ -330,8 +324,6 @@ test("upgrade：npm i -g 返回 0 但全局版本没变 → 退出 1，不交接
   assert.match(h.stderr(), /仍是 1\.0\.0/);
   assert.equal(handoffCalls(h.spawnSync).length, 0);
 });
-
-// upgrade：升级后交给全局新副本 ---------------------------------------------
 
 test("upgrade：view 目标 → npm i -g → node <全局包>/<bin> upgrade --to <目标>，透传退出码", async (t) => {
   const h = harness(t, { globalVersion: "1.0.0", latest: "1.1.0", handoffStatus: 3, globalState: true });
@@ -422,8 +414,6 @@ test("upgrade：同版本但本进程不是全局副本（npx 缓存里的它）
   assert.equal(handoffCalls(h.spawnSync).length, 1);
   assert.equal(h.skillsCalls.length, 0);
 });
-
-// upgrade：新副本刷新 --------------------------------------------------------
 
 test("新副本刷新：global 与 project 都有状态 → 各重跑一次 install，状态版本推进", async (t) => {
   const h = harness(t, {
@@ -528,8 +518,6 @@ test("新副本刷新：某个 scope 的 install 失败 → 退出码取最大�
   assert.equal(await h.installer.main(["upgrade"]), 1);
 });
 
-// 用法 ----------------------------------------------------------------------
-//
 test("用法：upgrade 拒 --dry-run / --force / --scope / 畸形 --to；--check 拒 --dry-run", async (t) => {
   const h = harness(t);
   for (const argv of [

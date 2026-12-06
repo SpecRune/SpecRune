@@ -75,8 +75,7 @@ const BIN_ENV = "SPECRUNE_BIN";
 // 启动器把 npx 引导的结果传给二进制：init 据此决定要不要再提示一次先全局安装。
 const NPX_BOOTSTRAP_ENV = "SPECRUNE_NPX_BOOTSTRAP";
 
-// boolFlag 的真值写法表，与 Go 端 parseArgs 同一语法：`--` 之后不再是旗标；
-// `--dry-run` / `-dry-run` 是真；`--dry-run=<值>` 只在值是 true / yes / 1 / on 时是真。
+// boolFlag 的真值写法表，与 Go 端 parseArgs 同一语法
 // 只认整串 `--dry-run` 会漏掉 `task archive --dry-run=true`——用户说了只看计划，
 // 启动器却顺手写了全局。
 const FLAG_TRUTHY = new Set(["true", "yes", "1", "on"]);

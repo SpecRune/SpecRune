@@ -37,7 +37,6 @@ function writeBin(t, dir, name, body = "#!/bin/sh\nexit 0\n") {
   return file;
 }
 
-// 干净环境：PATH 为空，DSH_HOME 与 HOME 指向临时目录，SPECRUNE_BIN 留空。
 function cleanEnv(t, extra = {}) {
   const home = tempDir(t);
   return { PATH: "", HOME: home, USERPROFILE: home, DSH_HOME: "", SPECRUNE_BIN: "", ...extra };
@@ -569,8 +568,6 @@ test("ensureGlobalCli：EACCES 不重试，直接给权限提示", (t) => {
   assert.throws(() => ensureGlobalCli("1.0.0", h.ctx), /全局 npm 目录不可写/);
   assert.equal(spawnSync.calls.filter((call) => call.args[0] === "install").length, 1);
 });
-
-// install() 接线：安装期走 ensureSharedCli，运行期只解析
 
 function fakeAdapter(root) {
   return {
