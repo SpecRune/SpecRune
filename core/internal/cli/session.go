@@ -30,7 +30,7 @@ type sessionSubcommand struct {
 // 兼容形态保留；列进清单等于把「两种拼法都是一等公民」教给 agent，而 `add`
 // 在 sessionHelp 里从未被文档化、也不在根帮助里——清单与帮助不一致时，agent
 // 照清单敲 `add` 能跑通，却学不到帮助里那份措辞。task 族对 `ls`/`get` 别名的
-// 处理是同一条纪律（`task.go:45,49` 收别名，`task.go:17-22` 的清单不收）。
+// 处理是同一条纪律（`task.go:44,49` 收别名，`task.go:17-22` 的清单不收）。
 var sessionSubcommands = []sessionSubcommand{
 	{"record", (*App).cmdSessionRecord},
 	{"log", (*App).cmdSessionLog},

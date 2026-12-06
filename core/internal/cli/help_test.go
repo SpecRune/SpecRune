@@ -56,7 +56,7 @@ var rootCommands = []string{
 //
 // 为什么必须是前缀而不是子串：只断言组名（"session"）时，"session record"
 // 一行就让断言为真，于是「根帮助漏了 session log」全绿通过——2026-10-05
-// 实测的正是这个形态（`cli.go:222-225` 只写了 session record）。
+// 实测的正是这个形态（`cli.go:221-224` 只写了 session record）。
 //
 // task / session / mem / snapshot 四组都用**生产清单**（taskSubcommands /
 // sessionSubcommandNames / memSubcommands / snapshotSubcommands）。session 组

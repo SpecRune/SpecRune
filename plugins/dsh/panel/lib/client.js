@@ -3564,7 +3564,7 @@ body[data-ds-dark-theme] .sp-cards{
                         updater.summary ? `（${updater.summary}）` : ""),
                       h("p", { className: "sp-updState" },
                         (summarizeOut(updater.out).join(" · ") || "无文件变动"),
-                        // 纯刷版本戳走 CLI 的提前返回（lifecycle.go:356），还没
+                        // 纯刷版本戳走 CLI 的提前返回（lifecycle.go:349），还没
                         // 到 CreateBackup，说「备份已建立」是谎报。
                         updater.stampOnly ? " · 完整日志见「查看输出」" : " · 备份已建立，完整日志见「查看输出」"))
                   : h(Fragment, null,

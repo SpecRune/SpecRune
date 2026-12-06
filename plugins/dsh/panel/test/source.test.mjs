@@ -269,7 +269,7 @@ test("dry-run 输出解析三态：latest / upgradable / unknown 兜底", () => 
 });
 
 test("同 tag 不同 commit 与版本相同有改动都不落 unknown", () => {
-  // CompareVersions 遇 - 截断（updater.go:922），v0.9.1-42-gabc 与 v0.9.1-50-gdef
+  // CompareVersions 遇 - 截断（updater.go:918），v0.9.1-42-gabc 与 v0.9.1-50-gdef
   // 比较相等：CLI 两句方向文案都不打，只有分桶清单（11-07 审查）。三个已知
   // 文案全匹配不上就落 unknown，入口静默消失——本仓自己就是这种构建形态。
   const bucketIdx = SRC.indexOf("新文件（将新增）|模板已升级（将自动更新）|被你改过（需要决定）");
@@ -283,7 +283,7 @@ test("同 tag 不同 commit 与版本相同有改动都不落 unknown", () => {
 });
 
 test("开发构建的版本戳被钉住时不假装可收敛", () => {
-  // devBuild 下 CLI 跳过降级判定（lifecycle.go:228）且不推进版本戳（368/471），
+  // devBuild 下 CLI 跳过降级判定（lifecycle.go:223）且不推进版本戳（368/471），
   // 点完重查还是同一状态，徽标永远消不掉（11-07 审查）。面板要照实说明。
   assert.match(SRC, /版本戳保持 \\S\+ 不变/);
   assert.match(SRC, /stampPinned/);
@@ -308,7 +308,7 @@ test("失败态可观测：stderr 优先、400 原因不丢、超时输出保留
 });
 
 test("纯刷版本戳成功态不提备份", () => {
-  // stampOnly 走 CLI 的提前返回（lifecycle.go:356），还没到 CreateBackup（397），
+  // stampOnly 走 CLI 的提前返回（lifecycle.go:349），还没到 CreateBackup（397），
   // 无条件说「备份已建立」是谎报（11-07 审查）。
   assert.match(CLIENT, /updater\.stampOnly \? " · 完整日志见「查看输出」" : " · 备份已建立，完整日志见「查看输出」"/);
   // 降级成功不叫「升级完成」，确认按钮也不叫「确认升级」。

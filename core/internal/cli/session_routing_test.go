@@ -298,7 +298,7 @@ func TestCLISessionRecordCarriesResolvedPlatform(t *testing.T) {
 // 仍然会绿。
 //
 // 两条命令都带**同一个** `--context-key`：活跃任务是按会话键存的指针，
-// ResolveActiveTaskFull 在 contextKey 为空时根本不查指针（active.go:1038）。
+// ResolveActiveTaskFull 在 contextKey 为空时根本不查指针（active.go:1035）。
 // 真实会话里这个键来自票据或注入变量（req:injection-runtime#shell-ticket-contract），
 // 这里显式给出以免把「无身份」误读成「顺序不对」。
 func TestCLISessionRecordTaskFieldFollowsFinishWorkOrder(t *testing.T) {

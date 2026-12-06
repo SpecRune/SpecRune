@@ -14,7 +14,7 @@ import (
 //
 // 两处的合法值清单都从生产代码派生（sessionModes / sessionSubcommands），
 // 测试读同一份来源而非另抄字面量——另抄一份的话，生产侧加项漏改这里就是
-// 静默盲区（与 help_test.go:40-45 记的是同一条纪律）。
+// 静默盲区（与 help_test.go:39-44 记的是同一条纪律）。
 
 func runContextCLI(t *testing.T, cwd string, args ...string) cliResult {
 	t.Helper()
