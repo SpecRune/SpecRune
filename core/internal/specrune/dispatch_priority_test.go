@@ -55,8 +55,6 @@ func TestDispatchPriorityMergesAndPrunes(t *testing.T) {
 	writeSpecFile(t, root, ".specrune/spec/backend/index.md", "# backend\n")
 	writeSpecFile(t, root, ".specrune/spec/desktop/index.md", "# desktop\n")
 
-	// slug 提升命中 backend，显式声明 desktop + 拼错的 nope：合并后有效集
-	// 恰为两个真包，拼错的告警。
 	rec, err := Dispatch(root, taskDir, "backend-flow", []string{"desktop", "nope", "backend"})
 	if err != nil {
 		t.Fatal(err)

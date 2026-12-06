@@ -32,7 +32,7 @@ func TestWriteFileAtomicReplaceFailureKeepsTarget(t *testing.T) {
 	if err == nil {
 		t.Fatal("替换到已存在的目录必须失败并返回错误")
 	}
-	// 既有目标（目录）必须原样还在——旧实现会 os.Remove 掉它再重试成功。
+	// 旧实现会 os.Remove 掉它再重试成功。
 	info, serr := os.Stat(target)
 	if serr != nil {
 		t.Fatalf("替换失败后既有目标必须仍在: %v", serr)
@@ -40,7 +40,6 @@ func TestWriteFileAtomicReplaceFailureKeepsTarget(t *testing.T) {
 	if !info.IsDir() {
 		t.Fatalf("替换失败后既有目标被替换成了非目录（数据被销毁）: mode=%v", info.Mode())
 	}
-	// 临时文件必须被清理，不留半截产物。
 	entries, rerr := os.ReadDir(dir)
 	if rerr != nil {
 		t.Fatal(rerr)

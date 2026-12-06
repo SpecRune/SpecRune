@@ -40,7 +40,6 @@ func TestCompileResearchInterleavesPackages(t *testing.T) {
 	for _, e := range res.Entries {
 		inlined[e.File] = true
 	}
-	// Each package entry must be present as navigation in this bounded fixture.
 	for _, pkg := range pkgs {
 		rel := ".specrune/spec/" + pkg + "/index.md"
 		if !inlined[rel] {

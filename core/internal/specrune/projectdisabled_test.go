@@ -22,7 +22,6 @@ func TestProjectDisabledBySpecruneDir(t *testing.T) {
 		t.Fatalf("禁用原因应点名缺少的目录，got %q", reason)
 	}
 
-	// 同名文件不是项目标记：必须是目录。
 	if err := os.WriteFile(filepath.Join(root, DirWorkflow), []byte("not a dir"), 0o644); err != nil {
 		t.Fatal(err)
 	}

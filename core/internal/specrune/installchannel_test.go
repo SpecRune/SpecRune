@@ -71,7 +71,7 @@ func TestInstallChannelPrefersLauncherEnv(t *testing.T) {
 
 func TestInstallChannelFallsBackToExecutablePath(t *testing.T) {
 	t.Setenv(LauncherEnv, "")
-	// 测试二进制不在 node_modules 下：兜底路径判定应给出 standalone。
+	// 测试二进制不在 node_modules 下。
 	if got := InstallChannel(); got != InstallChannelStandalone {
 		t.Errorf("无 launcher 信号时 InstallChannel() = %q, want %q（可执行文件: %s）",
 			got, InstallChannelStandalone, ExecutablePath())

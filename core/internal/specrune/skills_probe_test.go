@@ -45,7 +45,6 @@ func TestInstalledSkillsAdaptersUnionOfScopes(t *testing.T) {
 		t.Fatalf("并集 = %v，应为 %v（去重且排序）", got, want)
 	}
 
-	// 一边清单坏掉只忽略该 scope，另一边的结果照常给出。
 	broken := ProjectSkillsManifestPath(root)
 	if err := os.WriteFile(broken, []byte("{not json"), 0o644); err != nil {
 		t.Fatalf("写坏清单失败: %v", err)

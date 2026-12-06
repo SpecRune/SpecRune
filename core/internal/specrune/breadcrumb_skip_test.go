@@ -46,12 +46,10 @@ func TestShouldSkipBreadcrumbExplicitKeyword(t *testing.T) {
 	if len(keywords) != 1 || keywords[0] != DefaultPromptInjectionSkipKeyword {
 		t.Fatalf("默认配置应只含新词 %q，实际 %v", DefaultPromptInjectionSkipKeyword, keywords)
 	}
-	// 新词与别的词面不互相命中。
 	if ShouldSkipBreadcrumb("no-injection", DefaultPromptInjectionSkipKeyword) {
 		t.Error("不同词面不应互相命中")
 	}
 
-	// 显式配置成别的词：只认自己的词。
 	explicit := Config{Raw: map[string]any{
 		"prompt_injection": map[string]any{"skip_keyword": "no-injection"},
 	}}
