@@ -48,7 +48,7 @@ const (
 	// 纪律要求的那种形态，也是本表真正要跑命令的那些。
 	jsonGate jsonKind = iota
 	// jsonRead：同一 token 的其他读法（取反守卫、参数传递）。
-	// 它们不产生输出出口，但同样在本表里点名，免得「33」这个数被悄悄改小。
+	// 它们不产生输出出口，但同样在本表里点名，免得这个数被悄悄改小。
 	jsonRead
 )
 
@@ -59,7 +59,6 @@ func (k jsonKind) String() string {
 	return "read"
 }
 
-// jsonRun 是一次命令执行留下的两个流与退出码。
 type jsonRun struct {
 	stdout, stderr string
 	code           int
@@ -81,8 +80,8 @@ type jsonCheckpointCase struct {
 // read 行同样断言：那处读法所在命令的 --json 输出本就该是一个 JSON 值
 // （载荷由同一命令里的 gate 分支或它喂给的那个函数产出）。
 
-// jsonCheckpoints 覆盖生产代码里全部 51 处 `boolFlag("json")`：44 处 gate
-// 加 7 处 read（非出口读法）。总数由
+// jsonCheckpoints 覆盖生产代码里全部 `boolFlag("json")`：44 处 gate
+// 总数由
 // TestJSONCheckpointTableMatchesSource 与源码双向比对锁死。
 var jsonCheckpoints = []jsonCheckpointCase{
 	// task.go：16 处，全部 gate
@@ -188,7 +187,6 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			return jsonCLI(app, "task", "set-decompose", ref, "单文件改动", "--json")
 		}},
 
-	// context.go：5 处 gate + 1 处 read
 	{anchor: "context.go:cmdContext#1", kind: jsonRead,
 		note: "读法不是出口：把 json 传给 localSessionContext，让它直接产出载荷",
 		run: func(t *testing.T) jsonRun {
@@ -305,7 +303,7 @@ var jsonCheckpoints = []jsonCheckpointCase{
 			return jsonCLI(app, "session", "record", "--title", "json 契约", "--no-commit", "--json")
 		}},
 
-	// tracker.go：init/link 各一处 read（读 json 压制样式层）+ 一处 gate（JSON 出口），
+	// tracker.go：init 一处 read（读 json 压制样式层）+ 一处 gate（JSON 出口），
 	// push/pull 各一处 gate。全部读 token 走 env、走假 GitHub 服务器。
 	{anchor: "tracker.go:trackerInit#1", kind: jsonRead,
 		note: "读法不是出口：读 json 以压制样式层输出",
@@ -403,7 +401,6 @@ func jsonProject(t *testing.T) (*App, string) {
 	return app, root
 }
 
-// jsonJournalApp 造一个带两条 journal 记录的仓库 App。
 func jsonJournalApp(t *testing.T) *App {
 	t.Helper()
 	root := sessionLogFixture(t, "alice", 2)
@@ -435,7 +432,6 @@ func jsonDecompose(t *testing.T, app *App, ref string) {
 	}
 }
 
-// jsonSnapshot 落一条注入快照，返回其 id。
 func jsonSnapshot(t *testing.T, root, block string) string {
 	t.Helper()
 	rec := &specrune.SnapshotRecord{
@@ -451,7 +447,6 @@ func jsonSnapshot(t *testing.T, root, block string) string {
 	return rec.Meta.ID
 }
 
-// trackerJSONFixture 建一个带外部追踪配置与任务的项目，返回 app 与任务引用。
 // 任务状态 planning（不写不拆理由——本检查点关心的是 --json 出口纪律，不是拆分闸门）。
 func trackerJSONFixture(t *testing.T, slug string) (*App, string, *trackerFixture) {
 	t.Helper()
@@ -583,7 +578,6 @@ func TestStyledPathIsObservable(t *testing.T) {
 	}
 }
 
-// jsonSite 是从源码里扫出的一处 `boolFlag("json")`。
 type jsonSite struct {
 	anchor string
 	kind   jsonKind
@@ -761,7 +755,6 @@ func isReturnStmt(s ast.Stmt) bool {
 	return ok
 }
 
-// isBoolFlagJSON 认 `<任意>.boolFlag("json")`，跳过 boolFlag 的其他参数形态。
 func isBoolFlagJSON(call *ast.CallExpr) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "boolFlag" || len(call.Args) == 0 {
@@ -774,7 +767,7 @@ func isBoolFlagJSON(call *ast.CallExpr) bool {
 // checkRawJSONBoolReads 报错「绕过 boolFlag 碰 `bools["json"]`」的写法（读与写）。
 //
 // **为什么这是 bug 而不是另一种合法写法**：`boolFlag` 同时认裸标志与带值
-// 形态（`--json` / `--json=true|yes|1|on`，cli.go:367-380），而 `bools["json"]`
+// 形态（`--json` / `--json=true|yes|1|on`，cli.go:471-484），而 `bools["json"]`
 // 只认前者。直读会让 `--json=true` 被**静默**忽略、命令退回文本输出路径，
 // 而 `--json` 的消费方是 agent 与 CI——它们不报错，只解析失败。所以这种
 // 写法必须当场报错，而不是当成「另一种检查点」收进表里：进了表就等于在
@@ -829,7 +822,7 @@ func checkRawJSONBoolReads(t *testing.T, fset *token.FileSet, file *ast.File, na
 // **下标必须恰为一个字符串字面量 `"json"`**，两种相邻形态都不算：
 //   - 变量下标 `flags.bools[name]`——`mem.go` 的 `parseCountFlag` 就是这种
 //     形态，处理的是 `--limit` 一类数字选项，与 `--json` 无关。
-//   - 字面量但不是 "json"：`task.go:1155` 的 `flags.bools["note"]` 是
+//   - 字面量但不是 "json"：`task.go:1857` 的 `flags.bools["note"]` 是
 //     `--note` 的取反守卫，同样与 `--json` 无关。
 //
 // 误报有代价：门禁一旦变成噪音源就会被忽略（quality-guidelines.md
@@ -849,8 +842,6 @@ func isRawJSONBoolRead(idx *ast.IndexExpr) bool {
 	v, err := strconv.Unquote(lit.Value)
 	return err == nil && v == "json"
 }
-
-// 声明点护栏：声明了 --json 必须有用点
 
 // TestJSONFlagDeclarationsHaveReaders 锁 json 纪律的另一半。读点护栏
 // （jsonCheckpoints 表）只锁「用了 json 必须 return」；本测试锁「声明了

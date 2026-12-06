@@ -232,8 +232,8 @@ Content-Length: <n>\r\n\r\n<payload>
 | `BRIDGE_FALLBACK_MS`（宿主兜底，**不是**预算） | 1500ms | `extension.ts` 的 `BRIDGE_FALLBACK_MS` | `plugin.ts` 的 `BRIDGE_FALLBACK_MS` |
 | `MAX_SPAWN_FAILURES`（熔断阈值） | 3 | `extension.ts` 的 `MAX_SPAWN_FAILURES` | `plugin.ts` 的 `MAX_SPAWN_FAILURES` |
 | `RETRY_COOLDOWN_MS`（冷却） | 30000ms | `extension.ts` 的 `RETRY_COOLDOWN_MS` | `plugin.ts` 的 `RETRY_COOLDOWN_MS` |
-| 有界微缓存容量 | **16** vs **64** | `CACHE_LIMIT` | `SUBAGENT_CACHE_LIMIT` |
-| 淘汰策略 | — | `boundedSet` 命中先 `delete` 再 `set`，超限弹**队首**（Map 插入序），**命中项不重排**——名义 LRU、实为 FIFO | `cacheSubagentFlag` 满了就删**队首一条**然后照写，不重排命中项。`SUBAGENT_CACHE_LIMIT` 处的注释原话：「上限 64 条：只为防长会话无界增长，**LRU 不做**」 |
+| 有界微缓存容量 | **16** vs **64** | `CACHE_LIMIT`，管 `stableCache` / `lastTurn` 两张上下文文本表 | `SUBAGENT_CACHE_LIMIT`，管 `subagentCache`（会话 → 是否子代理）；两侧的上限管的不是同一类表 |
+| 淘汰策略 | — | `boundedSet` 命中先 `delete` 再 `set`，超限弹**队首**（Map 插入序），**命中项不重排**——名义 LRU、实为 FIFO | `cacheSubagentFlag` 满了就删**队首一条**然后照写，不重排命中项。`SUBAGENT_CACHE_LIMIT` 处没有注释，代码就是口径；同文件 `LAST_PROMPT_LIMIT = 64` 处才有「上限 64 条只为防长会话无界增长」那句，它说的是 `lastPrompt`，不是 `subagentCache` |
 
 > **口径冲突（必须分两侧写）**：req:architecture#bridge-no-cache 的「16 条 LRU」**只对 pi 侧
 > 成立**，且**连 pi 侧也不是精确 LRU**。OpenCode 侧上限是 **64** 且**刻意不做 LRU**。
@@ -344,8 +344,8 @@ if !derr.served {
 | 两侧行为对齐 | 同一批场景、同一套断言跑 pi 与 OpenCode | `cli/bridge_parity_e2e_test.go` |
 | `ContextCompileOut` | 四个键**恒在**（消费方不需判缺） | `internal/specrune` 侧测试 |
 
-> `ContextCompileOut` 的四个键恒在是**显式契约**（`core/internal/ipc/methods.go` 的 `CurrentTaskResult` 原文：「结构固定，扩展时
-> 新增键……**消费方不需要判缺**」）。加字段时不要给这四个键加 `omitempty`。
+> `ContextCompileOut` 的四个键恒在是**显式契约**（`core/internal/ipc/methods.go` 的 `ContextCompileOut` doc 原文：「四个键恒在，
+> **消费方不需要判缺**」）。加字段时不要给这四个键加 `omitempty`。
 
 ---
 

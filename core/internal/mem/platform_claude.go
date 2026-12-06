@@ -21,7 +21,6 @@ import (
 
 // claudeProjectsDir 由 mem.go 的 claudeProjectsDir() 提供。
 
-// claudeIndexEntry 是 sessions-index.json 里的一条。
 type claudeIndexEntry struct {
 	ID      string
 	Cwd     string

@@ -7,8 +7,6 @@ import (
 	"strings"
 )
 
-// JSONL 流式读取
-//
 // 会话文件动辄几十 MB，读取必须满足两点：
 //
 //  1. **有界内存**：按 256 KB 窗口推进，跨块的行靠 leftover 拼接，不整文件载入。
@@ -24,7 +22,7 @@ const jsonlChunkSize = 256 * 1024
 //
 // 取 64 个 chunk（16 MB）：这是**防畸形文件，不是限行宽**。工具输出整段嵌进
 // 事件行时，合法的单行常有几 MB，上界必须远大于它，否则会误伤正常内容；
-// 而一旦某行真的无界增长，read 循环会吃穿内存——`:15` 承诺的「有界内存」就
+// 而一旦某行真的无界增长，read 循环会吃穿内存——`:12` 承诺的「有界内存」就
 // 成了空话。超限的处理与坏行一致：静默丢弃，跳到下一个换行重新同步。
 const jsonlMaxLeftover = 64 * jsonlChunkSize
 
@@ -99,7 +97,7 @@ func ReadJSONL(file string, visit JSONLVisitor) {
 			line := chunk[from:nl]
 			from = nl + 1
 
-			// 空行与首字节非 `{` 的行跳过。注意空行判断要在快速拒绝之前，
+			// 注意空行判断要在快速拒绝之前，
 			// 否则空行的 line[0] 会越界。
 			if len(line) == 0 {
 				continue

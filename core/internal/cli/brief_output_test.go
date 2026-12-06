@@ -231,7 +231,6 @@ func TestTaskListBriefDefaultAllAndArchive(t *testing.T) {
 		t.Fatalf("默认视图应把空上下文告警收成一行计数，实际 %d 行:\n%s", n, got)
 	}
 
-	// --all 展开完整清单，并把归档作为独立段列出。
 	if err := app.cmdTask([]string{"archive", "blk00", "--skip-branch-validation", "--no-commit"}); err != nil {
 		t.Fatalf("archive: %v", err)
 	}
@@ -445,7 +444,6 @@ func TestContextModeCurrent(t *testing.T) {
 		t.Fatalf("--json 应保留 tasks:\n%s", out.String())
 	}
 
-	// 无活跃任务：明确说 none，退出码 0。
 	fresh, _, freshOut := newGapTestApp(t)
 	freshOut.Reset()
 	if code := fresh.Run([]string{"context", "--mode", "current"}); code != 0 {
@@ -461,7 +459,6 @@ func TestBoundedTextOutputSpillsAndBypasses(t *testing.T) {
 	app, root, out := newGapTestApp(t)
 	big := strings.Repeat("x", outputBudgetBytes+512)
 
-	// 预算内直接透传，不落报告。
 	out.Reset()
 	if err := app.boundedTextOutput(root, "probe cmd", "摘要", false, func() error {
 		fmt.Fprint(app.Stdout, "small")
@@ -593,8 +590,6 @@ func TestSpecsDefaultSpillsOverBudget(t *testing.T) {
 	}
 }
 
-// countTaskListRows 数默认列表里的任务行：行首两空格，排除「注意」告警行
-// 与「…还有」汇总行。
 func countTaskListRows(out string) int {
 	n := 0
 	for line := range strings.SplitSeq(out, "\n") {

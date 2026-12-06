@@ -20,7 +20,6 @@ import (
 // MustCompile 会直接 panic。改成两组分别捕获、由 blocksFrom 比对。
 var blockRe = regexp.MustCompile(`(?s)\[workflow-state:([a-z_-]+)\]\n(.*?)\n\[/workflow-state:([a-z_-]+)\]`)
 
-// blocksFrom 解析一份 workflow.md 文本，返回 状态名 → 正文。
 func blocksFrom(t *testing.T, text string) map[string]string {
 	t.Helper()
 	out := map[string]string{}

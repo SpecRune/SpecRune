@@ -140,7 +140,6 @@ var envTranscriptKeys = envKeyTable{
 	{"codebuddy", []string{"CODEBUDDY_TRANSCRIPT_PATH"}},
 }
 
-// envPlatformAliases 把环境阶段的平台别名归一到规范名。
 var envPlatformAliases = map[string]string{
 	"claude-code":    "claude",
 	"factory":        "droid",
@@ -788,7 +787,6 @@ func writeSessionRaw(path string, data map[string]any) bool {
 	return WriteTextHostNewline(path, string(raw)+"\n", 0o644) == nil
 }
 
-// sessionMetadata 生成会话文件的元信息字段。
 func sessionMetadata(o ResolveOptions, contextKey string) map[string]any {
 	data := o.PlatformInput
 	if data == nil {
@@ -865,7 +863,6 @@ func hasExplicitIdentity(o ResolveOptions) bool {
 	return strings.TrimSpace(o.Platform) != "" || o.PlatformInput != nil
 }
 
-// errNoSessionIdentity 是没有会话身份时的统一错误。
 var errNoSessionIdentity = fmt.Errorf("无法确定会话身份，无法绑定活跃任务。\n" +
 	"  会话身份来自：扩展侧显式传入 / " + EnvContextID + " / 平台原生会话环境变量。\n" +
 	"  这里不做推断：没有身份就没有活跃任务——" +

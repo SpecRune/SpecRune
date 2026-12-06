@@ -350,7 +350,7 @@ func TaskSummaryOf(t *TaskInfo, statuses map[string]string, activeRef string) ma
 	dir := t.Directory
 	// manifest 一趟读双用：contextCnt（生效行数：坏行没有生效不计，种子行
 	// 照旧计入以保持看板口径）与 specRefs（指向规范层的条目，看板「共享规范」
-	// 关联组的数据锚，与 Rust data.rs 同步产出）。
+	// 关联组的数据锚）。
 	implRows, _ := ReadContextFile(filepath.Join(dir, FileImplementJL))
 	checkRows, _ := ReadContextFile(filepath.Join(dir, FileCheckJL))
 	implMD := ""

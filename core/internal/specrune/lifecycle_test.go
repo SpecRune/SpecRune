@@ -26,8 +26,6 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// mkWorkflowDir 建立 .specrune/ 目录。
-//
 // 不能用「写一个叫 .specrune 的文件」来占位：后续 MkdirAll 会失败，
 // 而失败信息（"系统找不到指定的路径"）完全指不到真正的原因。
 func mkWorkflowDir(t *testing.T, dir string) {
@@ -117,7 +115,6 @@ func TestRemoveAndRenameHash(t *testing.T) {
 	if got["c.md"] != "2" {
 		t.Fatalf("重命名后值必须跟着走: %#v", got)
 	}
-	// 不存在的旧键应当是静默 no-op，而不是报错。
 	if err := RenameHash(dir, "nope.md", "d.md"); err != nil {
 		t.Fatalf("重命名不存在的键不应报错: %v", err)
 	}
@@ -135,7 +132,6 @@ func TestIsTemplateModifiedConservativeWhenUntracked(t *testing.T) {
 	if IsTemplateModified(dir, "a.md", hashes) {
 		t.Fatal("哈希对得上时不应判为已改动")
 	}
-	// 文件不存在 → 不算改动。
 	if IsTemplateModified(dir, "missing.md", hashes) {
 		t.Fatal("不存在的文件不应判为已改动")
 	}
@@ -163,7 +159,6 @@ func TestShouldExcludeFromHash(t *testing.T) {
 
 func TestInitializeHashesUsesTrackedPathsOnly(t *testing.T) {
 	dir := t.TempDir()
-	// 我们写出的文件。
 	writeFile(t, filepath.Join(dir, ".agents/skills/x/SKILL.md"), "ours")
 	// 用户自己的技能，躺在同一个受管根里但**没有**被我们写出。
 	writeFile(t, filepath.Join(dir, ".agents/skills/mine/SKILL.md"), "user skill")
@@ -199,7 +194,7 @@ func TestInitializeHashesMergeKeepsHistory(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// 升级补装技能：只记录新写入，merge 必须保留历史条目。
+	// 升级补装技能：只记录新写入。
 	writeFile(t, filepath.Join(dir, ".agents/skills/b/SKILL.md"), "ext")
 	if _, err := InitializeHashes(dir, InitializeHashesOptions{
 		TrackedPaths: map[string]bool{".agents/skills/b/SKILL.md": true},
@@ -251,7 +246,6 @@ func TestReinitDoesNotPolluteBaselineForEditedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 重跑 init 不得改动磁盘，也不得把基线刷成改动后的内容。
 	if got := readFile(t, abs); got != edited {
 		t.Errorf("重跑 init 改动了磁盘: %q", got)
 	}
@@ -262,7 +256,6 @@ func TestReinitDoesNotPolluteBaselineForEditedFile(t *testing.T) {
 		t.Fatal("基线被换成了用户改动后的内容")
 	}
 
-	// update 侧分类必须落 Conflict（需要用户决定），而不是 auto-update。
 	changes, err := AnalyzeChanges(root, MergeProjectSkillHashes(root, LoadHashes(root)), UpdateTemplateSet(root), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -309,7 +302,6 @@ func TestReinitDoesNotPolluteBaselineForEditedWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 重跑 init 不得改动磁盘，也不得把基线刷成改动后的内容。
 	if got := readFile(t, abs); got != edited {
 		t.Errorf("重跑 init 改动了磁盘: %q", got)
 	}
@@ -320,7 +312,6 @@ func TestReinitDoesNotPolluteBaselineForEditedWorkflow(t *testing.T) {
 		t.Fatal("基线被换成了用户改动后的内容")
 	}
 
-	// update 侧分类必须落 Conflict（需要用户决定），而不是 auto-update。
 	changes, err := AnalyzeChanges(root, LoadHashes(root), UpdateTemplateSet(root), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -354,7 +345,6 @@ func TestReinitDoesNotRefillRemovedWorkflowHash(t *testing.T) {
 	rel := DirWorkflow + "/" + FileWorkflowMD
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 
-	// 模拟 `workflow --template tdd`：写变体内容并移除哈希条目。
 	writeFile(t, abs, tddWorkflowMD())
 	if err := RemoveHash(root, rel); err != nil {
 		t.Fatal(err)
@@ -457,7 +447,6 @@ func TestExecuteManagedRemovalPlanRemovesWorkflowDir(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, DirWorkflow)); !os.IsNotExist(err) {
 		t.Fatal(".specrune/ 必须被整体移除")
 	}
-	// 空的受管父目录被清理，但受管根 `.agents` 必须保留。
 	if _, err := os.Stat(filepath.Join(dir, ".agents/skills")); !os.IsNotExist(err) {
 		t.Fatal(".agents/skills 变空后应被清理")
 	}
@@ -538,14 +527,13 @@ func TestPruneOrphanManifestKeys(t *testing.T) {
 		}
 	}
 	// .specrune/ 不再是豁免区：这条既不在模板集合里、也不在任何待执行迁移的源
-	// 之下，即追不到本工具的写入来源。它同样进不了三向合并，所以剪掉无损失。
+	// 之下，即追不到本工具的写入来源。
 	if _, ok := got.Hashes[".specrune/spec/x/index.md"]; ok {
 		t.Fatal("追不到写入来源的 .specrune/ 条目必须被剪掉（它进不了三向合并，剪掉无损失）")
 	}
 	if len(got.Pruned) != 3 {
 		t.Fatalf("应剪掉 3 条，实际 %#v", got.Pruned)
 	}
-	// 剪掉的每一条都必须出现在报告里：剪枝是写盘动作，不可见的写盘比不写更糟。
 	for _, p := range got.Pruned {
 		if strings.HasPrefix(p, ".specrune/workflow.md") || strings.HasPrefix(p, ".specrune/config.yaml") {
 			t.Fatalf("模板集合的键绝不能被剪掉: %s", p)
@@ -636,17 +624,14 @@ func TestCollectUnchangedFileHashRepairs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 条目缺失 + 文件已是模板 → 应当被补上。
 	repairs := CollectUnchangedFileHashRepairs(changes, TemplateHashes{})
 	if repairs["a.md"] != "v1" {
 		t.Fatalf("缺失条目应被补上: %#v", repairs)
 	}
-	// 条目是错值 → 应当被修。
 	repairs = CollectUnchangedFileHashRepairs(changes, TemplateHashes{"a.md": "deadbeef"})
 	if repairs["a.md"] != "v1" {
 		t.Fatalf("错值条目应被修复: %#v", repairs)
 	}
-	// 条目正确 → 什么都不做。
 	repairs = CollectUnchangedFileHashRepairs(changes, TemplateHashes{"a.md": ComputeHash("v1")})
 	if len(repairs) != 0 {
 		t.Fatalf("正确条目不应被改动: %#v", repairs)
@@ -708,7 +693,6 @@ session_commit_message: "x"
 		t.Fatalf("注释掉的 update.skip 段不算启用配置，实际读到 %#v", got)
 	}
 
-	// 对照：真正未注释的 update.skip 必须仍然读得到。
 	cfg += "update:\n  skip:\n    - .pi/agents\n"
 	writeFile(t, filepath.Join(dir, DirWorkflow, FileConfig), cfg)
 	if got := LoadUpdateSkipPaths(dir); len(got) != 1 || got[0] != ".pi/agents" {
@@ -786,7 +770,6 @@ func TestPreserveExistingConfigSections(t *testing.T) {
 	if !strings.Contains(got, "default_package: api") {
 		t.Fatalf("default_package 必须保留:\n%s", got)
 	}
-	// 模板自身的注释示例不应被当成用户段落重复追加。
 	if strings.Count(got, "session_commit_message") != 1 {
 		t.Fatalf("模板内容不应被重复:\n%s", got)
 	}
@@ -853,7 +836,7 @@ session_auto_commit: false
 	if !strings.Contains(got, "# Legacy (upstream reader compat)") {
 		t.Fatalf("补键应带上模板里紧贴其上的注释:\n%s", got)
 	}
-	// 只搬一次：重复跑同一个模板不能把注释堆成两堆。
+	// 只搬一次：不能把注释堆成两堆。
 	if n := strings.Count(got, "# Legacy (upstream reader compat)"); n != 1 {
 		t.Fatalf("注释块应只出现一次，实际 %d 次:\n%s", n, got)
 	}
@@ -1229,7 +1212,6 @@ func TestClassifyMigrationsRenameDirKeepsCurrentTarget(t *testing.T) {
 	if result.Dropped != 1 {
 		t.Fatalf("计数不对: %#v", result)
 	}
-	// 目标保住了当前模板内容，源目录已被收掉。
 	if got := readFile(t, filepath.Join(dir, filepath.FromSlash(targetRel))); got != "current template" {
 		t.Errorf("目标内容被旧副本覆盖: %q", got)
 	}
@@ -1290,7 +1272,6 @@ func TestExecuteMigrationsRenameDirPreservesModifiedSource(t *testing.T) {
 	if _, err := applyRenameDir(dir, item, templates); err != nil {
 		t.Fatal(err)
 	}
-	// 用户改动必须保住：走保守路径后它随源搬入目标，而不是被删源丢掉。
 	if got := readFile(t, filepath.Join(dir, filepath.FromSlash(targetRel))); got != "USER EDITED OLD" {
 		t.Errorf("源含用户改动时不得静默删除: %q", got)
 	}
@@ -1312,7 +1293,6 @@ func TestExecuteMigrationsRenameDirPreservesSourceWithoutManifestJudgement(t *te
 	if _, err := applyRenameDir(dir, item, templates); err != nil {
 		t.Fatal(err)
 	}
-	// 源内容（可能是用户改动）必须保住：随源搬入目标，而不是被删源丢掉。
 	if got := readFile(t, filepath.Join(dir, filepath.FromSlash(targetRel))); got != "stale old copy" {
 		t.Errorf("判据缺失时不得静默删除源内容: %q", got)
 	}
@@ -1560,7 +1540,6 @@ func TestAblationRoundTrip(t *testing.T) {
 		t.Fatalf("暂存后状态应为 preparing，实际 %s", tx.State.Status)
 	}
 
-	// 事务必须落在项目外。
 	if withinPath(tx.Paths.TransactionDir, project) {
 		t.Fatal("事务目录绝不能落在项目内")
 	}
@@ -1631,7 +1610,6 @@ func TestRestoreDetectsConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 消融期间用户又建了同名文件 → 还原必须被拒绝且零写入。
 	writeFile(t, filepath.Join(project, ".agents/skills/a/SKILL.md"), "user recreated it")
 
 	reloaded, err := LoadAblationTransaction(project)
@@ -1704,7 +1682,7 @@ func TestValidateAblationStateRejectsBadShape(t *testing.T) {
 // buildEntriesForTest 复用 CLI 层的建条目逻辑的等价实现。
 //
 // 这里不能直接用 cli 包的私有函数（会形成循环依赖），所以按同样的规则
-// 重新实现一遍：删除项 → 期望 absent；擦除项 → 期望擦除后的文件指纹。
+// 重新实现一遍：删除项 → 期望 absent。
 func buildEntriesForTest(projectRoot string, plan *ManagedRemovalPlan) ([]AblationEntry, error) {
 	var entries []AblationEntry
 	seen := map[string]bool{}

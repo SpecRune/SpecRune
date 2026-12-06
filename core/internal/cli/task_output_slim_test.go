@@ -114,7 +114,6 @@ func TestTaskCommandDefaultOutputIsCompact(t *testing.T) {
 		}
 		got := out.String()
 		assertCompactOutput(t, "archive", got)
-		// 显式 --no-commit 时不得声称自动提交过。
 		if strings.Contains(got, "自动提交") {
 			t.Fatalf("--no-commit 的归档行不该提自动提交:\n%s", got)
 		}
@@ -389,13 +388,11 @@ func TestTaskAddContextSingleFormUnchanged(t *testing.T) {
 	}
 	assertEntries(t, dir, specrune.FileImplementJL, []specrune.ContextEntryRow{{File: "docs/old.md", Reason: "旧形态"}})
 
-	// 重复添加保持既有的「已存在，跳过」路径。
 	res = jsonCLI(app, "task", "add-context", "single", "implement", "docs/old.md", "旧形态")
 	if res.code != 0 || !strings.Contains(res.stdout, "已存在，跳过") {
 		t.Fatalf("重复添加应保持原提示: code=%d\n%s", res.code, res.stdout)
 	}
 
-	// --json 字段集合同样是既有契约。
 	res = jsonCLI(app, "task", "add-context", "single", "check", "spec/only.md", "契约", "--json")
 	if res.code != 0 {
 		t.Fatalf("单文件 --json 退出码 %d\nstderr=%s", res.code, res.stderr)

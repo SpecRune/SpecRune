@@ -37,7 +37,6 @@ func TestParseArgsValueFallbackStopsAtFlagLikeToken(t *testing.T) {
 		t.Error("-f 不该进 flags")
 	}
 
-	// 长选项同一形态。
 	long := parseArgs([]string{"--force", "--json"}, "json")
 	if !long.boolFlag("json") {
 		t.Error("--force 吞掉了 --json")
@@ -52,19 +51,17 @@ func TestParseArgsValueFallbackStopsAtFlagLikeToken(t *testing.T) {
 		t.Error("-5 不该被当成旗标记为布尔真")
 	}
 
-	// 一位负数同理（`--turns -1`）。
 	one := parseArgs([]string{"--turns", "-1"}, "json")
 	if got := one.flag("turns"); got != "-1" {
 		t.Errorf("--turns 取值 = %q, want \"-1\"", got)
 	}
 
-	// 正常值不受影响。
 	ok := parseArgs([]string{"--platform", "claude"}, "json")
 	if got := ok.flag("platform"); got != "claude" {
 		t.Errorf("--platform 取值 = %q, want claude", got)
 	}
 
-	// 裸 `-` 不是旗标：与 :328 把它当位置参数（留给 stdin 之类）一致，
+	// 裸 `-` 不是旗标：与 :383 把它当位置参数（留给 stdin 之类）一致，
 	// 因此作为取值仍可被吃掉。
 	dash := parseArgs([]string{"--cwd", "-"}, "json")
 	if got := dash.flag("cwd"); got != "-" {
@@ -177,7 +174,7 @@ func TestTaskWriteSubcommandsShortCircuitHelp(t *testing.T) {
 // TestConfirmAnswerEOFIsNoButEnterIsYes：EOF 与回车必须分开判。
 //
 // 只写「回车按是」这一条的话，EOF 改成「否」不会有任何用例变红——
-// 而那正是本次要改的行为。这里两条都写死。
+// 这里两条都写死。
 func TestConfirmAnswerEOFIsNoButEnterIsYes(t *testing.T) {
 	cases := []struct {
 		name string
@@ -273,7 +270,6 @@ func TestTaskFinishRejectsForeignTaskRef(t *testing.T) {
 	if st := readTaskJSON(t, otherDir)["status"]; st == "completed" {
 		t.Fatal("被拒的 finish 不许把别的任务标完成")
 	}
-	// 正例：finish 当前任务（带与绑定一致的名字）照常工作。
 	if err := app.cmdTask([]string{"finish", "cur", "--repo", root, "--context-key", "k1"}); err != nil {
 		t.Fatalf("finish 当前任务（名字匹配）应成功: %v", err)
 	}

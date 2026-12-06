@@ -240,7 +240,6 @@ func splitYAMLKey(text string) (string, string, bool) {
 	return "", "", false
 }
 
-// parseYAMLScalar 解析标量值。
 func parseYAMLScalar(s string) any {
 	s = strings.TrimSpace(s)
 	if s == "" {

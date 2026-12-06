@@ -2,7 +2,7 @@ package mem
 
 // 平台适配器表
 //
-// 每个平台一个描述符。sessions.go 遍历这张表，而不是长出第七个 if 链、switch
+// sessions.go 遍历这张表，而不是长出第七个 if 链、switch
 // 或者到处塞 prepare/release 的特例分支。
 //
 // 表里的函数字段签名一律带 `*Warnings`，即使某些平台从不写警告。这不是为了
@@ -111,7 +111,6 @@ var Platforms = map[SourceKind]PlatformAdapter{
 		Extract:        OpencodeExtractDialogue,
 		Search:         OpencodeSearch,
 		Collect: func(s Session, w *Warnings) TurnsAndEvents {
-			// 没有事件：取对话即可。
 			return TurnsAndEvents{Turns: nonNilTurns(OpencodeExtractDialogue(s, w)), Events: []TaskEvent{}}
 		},
 		Prepare: PrepareOpencodeSessionStore,

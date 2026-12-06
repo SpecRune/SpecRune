@@ -377,7 +377,6 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 		online = true
 	}
 
-	// 包校验：单仓库忽略 --package，多仓库必须命中已定义的包
 	pkg := strings.TrimSpace(p.Package)
 	var warnings []string
 	if !cfg.IsMonorepo() {
@@ -606,9 +605,6 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 				err, filepath.Base(parentDir), dirName)
 		}
 	} else if len(dependsOn) > 0 {
-		// 没有父任务时依赖表仍然成立，但落键语句在上面那段分支里——
-		// 补一次写入，免得「--parent 与 --depends-on 同时给」和「只给后者」两种形态
-		// 一个落盘一个不落盘。
 		if err := WriteTaskJSON(taskJSON, taskData); err != nil {
 			return nil, fmt.Errorf("写入 task.json 失败: %w\n  未创建任何任务: %s", err, dirName)
 		}
@@ -1226,7 +1222,6 @@ func normalizeTaskRefs(refs []string) []string {
 	return out
 }
 
-// refsToAny 把字符串切片转成 task.json 里的列表形态。
 func refsToAny(refs []string) []any {
 	out := make([]any, 0, len(refs))
 	for _, r := range refs {
@@ -1307,8 +1302,6 @@ func restoreChildLinks(unlinked map[string]any) {
 // 范围收得很窄：被归档任务的源路径 + 目的地路径，加上任何 task.json 被
 // 编辑过的子任务目录（parent → children 关系更新）。其他活跃任务目录里的
 // 脏改动**不会**被打包进这次归档提交。
-// autoCommitArchive 在 session_auto_commit 开启时把归档移动提交进 git，
-// 返回「是否真的发生了 commit」。
 //
 // 返回值与错误是两个独立维度：error 只代表 git 操作本身失败（调用方
 // 已有的警告路径），而 bool 必须**只**在 commit 真实成功时为 true——

@@ -7,8 +7,6 @@ import (
 	"syscall"
 )
 
-// prepareDetachedAutoUpdate 隐藏升级子进程的控制台窗口。
-//
 // 宿主（OpenCode / Pi）可能没有可见控制台；不隐藏时 cmd.exe 与原生二进制
 // 每次点火都会闪一个黑框（req:upgrade-contract#auto-update-contract）。
 //
@@ -23,8 +21,6 @@ func prepareDetachedAutoUpdate(cmd *exec.Cmd) {
 	cmd.SysProcAttr.CreationFlags |= 0x08000000 // CREATE_NO_WINDOW
 }
 
-// setAutoUpdateCommandLine 直接给出 CreateProcess 的命令行。
-//
 // Go 默认的 Windows 参数转义会把内层引号写成 `\"`，而 cmd.exe 不认这种转义；
 // 这里必须与 TS 侧 `windowsVerbatimArguments` 同形，原样交给 cmd.exe 解析
 // （req:npm/npm-distribution#install-awareness）。

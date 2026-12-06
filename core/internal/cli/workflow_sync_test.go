@@ -234,7 +234,7 @@ func TestUpdateRespectsUpdateSkipForWorkflowSync(t *testing.T) {
 	}
 }
 
-// countStateBlockOpenings 数行首开块行。不能用 strings.Count：native 正文
+// 不能用 strings.Count：native 正文
 // 里也有一句以行内代码提到 `[workflow-state:in_progress]`，按子串数会多数一次。
 func countStateBlockOpenings(content, name string) int {
 	n := 0

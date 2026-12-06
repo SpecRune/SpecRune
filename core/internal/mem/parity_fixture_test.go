@@ -255,8 +255,6 @@ func seedParityGrok(t *testing.T, id string) string {
 	return file
 }
 
-// OpenCode（SQLite）
-
 // seedParityOpencode 铺一个 OpenCode v2 库。
 //
 // text 分片里夹一个清洗后为空的 —— OpenCode **条件**收录，所以它不产生空行；
@@ -298,8 +296,6 @@ func seedParityOpencode(t *testing.T, id string) {
 		}
 	}
 }
-
-// ZCode（SQLite）
 
 // seedParityZcode 铺一个 ZCode 库。
 //
@@ -371,8 +367,6 @@ func seedParityZcode(t *testing.T, id string) {
 		}
 	}
 }
-
-// Devin（SQLite）
 
 // seedParityDevin 铺一个 Devin CLI 库：主链 user / assistant（含 exec）。
 //
@@ -451,5 +445,4 @@ func sqlJSON(t *testing.T, v any) string {
 	return escapeSQLString(string(raw))
 }
 
-// escapeSQLString 把单引号转义，供拼 SQL 字面量。
 func escapeSQLString(s string) string { return strings.ReplaceAll(s, "'", "''") }

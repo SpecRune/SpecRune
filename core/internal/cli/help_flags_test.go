@@ -31,7 +31,6 @@ import (
 	"testing"
 )
 
-// flagAliases 是代码内短名 → 帮助主名（对账前归一）。
 var flagAliases = map[string]string{
 	"y":   "yes",
 	"dev": "developer",
@@ -89,7 +88,6 @@ var helpFlagNameRe = regexp.MustCompile(`--[a-z][a-z0-9-]*`)
 // 短旗标（单字母单横线，如 -n）：行内词边界形态，防 x-opt 误伤。
 var helpShortFlagRe = regexp.MustCompile(`(?:^|\s)-([a-z])(?:\s|$)`)
 
-// flagDomain 是一个对账域（一个非测试源文件）。
 type flagDomain struct {
 	file      string   // 相对路径
 	codeFlags []string // parseArgs 变参 ∪ flag/boolFlag 读取字面量（排序去重）
@@ -128,7 +126,6 @@ func scanFlagDomains(t *testing.T) []flagDomain {
 				continue
 			}
 			helpFn := isHelpFn(fn)
-			// 帮助函数：收集全部字符串字面量里的 --x
 			if helpFn {
 				start := fset.Position(fn.Pos())
 				d.helpSpans = append(d.helpSpans, d.file+":"+strconv.Itoa(start.Line))
@@ -145,7 +142,6 @@ func scanFlagDomains(t *testing.T) []flagDomain {
 				})
 				continue
 			}
-			// 非帮助函数：parseArgs 变参字面量 + flag()/boolFlag() 首参字面量
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
 				if !ok {
@@ -222,7 +218,6 @@ func TestFlagHelpParity(t *testing.T) {
 		}
 	}
 	for _, d := range domains {
-		// 代码有、帮助无 → 静默生效
 		codeN := normalizeAliases(d.codeFlags)
 		helpN := normalizeAliases(d.helpFlags)
 		ex := domainExemptions[d.file]
@@ -267,7 +262,6 @@ func TestRootHelpFlagsAreReal(t *testing.T) {
 			all[f] = true
 		}
 	}
-	// 根帮助单独提取
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "cli.go", nil, 0)
 	if err != nil {

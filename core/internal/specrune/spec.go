@@ -164,7 +164,6 @@ func specDensity(body string) (bodyLines, headings int) {
 	return bodyLines, headings
 }
 
-// firstHeading 取正文里第一个 `# ` 标题。
 func firstHeading(body string) string {
 	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimSpace(line)
@@ -246,7 +245,6 @@ func tableColumns(header string) int {
 	return len(parts)
 }
 
-// tableDataRows 切出表的表头与分隔行之后的数据行。
 func tableDataRows(rows []indexRow) []indexRow {
 	if len(rows) == 0 {
 		return nil

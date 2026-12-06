@@ -115,7 +115,7 @@ func TestStartTaskLeavesWorktreePathUnsetInMainCheckout(t *testing.T) {
 // start 仍成功语义（返回 nil error）、走 Warnings，且字段（原文）未被改动。
 func TestStartTaskReadFailureStillSucceeds(t *testing.T) {
 	_, wtRoot, taskJSON := startWorktreeFixture(t, "10-09-bad")
-	const malformed = `{"title": "broken", ` // 截断的 JSON
+	const malformed = `{"title": "broken", `
 	writeFile(t, taskJSON, malformed)
 
 	res, err := StartTask(wtRoot, "10-09-bad", "ck-bad", "", true)
@@ -128,7 +128,6 @@ func TestStartTaskReadFailureStillSucceeds(t *testing.T) {
 	if len(res.Warnings) == 0 {
 		t.Error("读失败必须进 Warnings（不得沉默）")
 	}
-	// 文件原样：ReadJSONMap 失败时绝不写回。
 	raw, rerr := os.ReadFile(taskJSON)
 	if rerr != nil {
 		t.Fatal(rerr)
@@ -164,7 +163,6 @@ func TestStartTaskWriteFailureKeepsWorktreePathAndWarns(t *testing.T) {
 	if len(res.Warnings) == 0 {
 		t.Error("写失败必须进 Warnings（不得沉默）")
 	}
-	// 恢复权限后读回：字段必须未被改动。
 	if err := os.Chmod(taskDir, 0o755); err != nil {
 		t.Fatal(err)
 	}

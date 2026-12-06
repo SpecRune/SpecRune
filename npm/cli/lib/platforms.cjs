@@ -1,14 +1,9 @@
 "use strict";
 
-// 平台包名与 CLI 文件名的唯一出处。
-//
-// 为什么是 .cjs 而不是 .mjs：这份表要被四份宿主运行时同时使用，其中
-// 两份是 CJS（`plugins/dsh/locate.js` 跑在 Electron main、`plugins/dsh/panel/lib/index.js`
-// 跑在面板进程），另两份是 ESM（pi / opencode 的 .ts 扩展）。CJS 能被 ESM 直接
-// import（Node 的静态分析认得 `module.exports = {...}`），反过来不行，所以取交集。
+// 平台包名与 CLI 文件名的出处。
 //
 // 发布形态：仓库里只有这一份，`npm/stage.mjs` 把它复制进每个插件包的 `lib/`，
-// 安装器（`lib/installer-core.mjs`）与四份运行时都从 `lib/platforms.cjs` 取。
+// 安装器（`lib/installer-core.mjs`）从 `lib/platforms.cjs` 取。
 // npm 分发的平台包名由 `npm/cli/lib/launcher.js` 的 TARGETS 决定，那是另一处
 // 声明；`npm/stage.test.mjs` 逐项对账，漂移会变成测试失败而不是运行时错。
 

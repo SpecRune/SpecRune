@@ -30,7 +30,6 @@ func newDecomposeTask(t *testing.T, slug string) (*App, string, string) {
 	return app, root, specrune.DatePrefix() + "-" + slug
 }
 
-// writePRDFor 覆盖任务的 prd.md。
 func writePRDFor(t *testing.T, root, ref, body string) {
 	t.Helper()
 	dir, err := specrune.ResolveTaskDir(ref, root)
@@ -40,7 +39,6 @@ func writePRDFor(t *testing.T, root, ref, body string) {
 	writePRDFile(t, dir, body)
 }
 
-// writePRDFile 把正文写进任务目录的 prd.md。
 func writePRDFile(t *testing.T, taskDir, body string) {
 	t.Helper()
 	if err := specrune.WriteTextHostNewline(filepath.Join(taskDir, specrune.FilePRD), body, 0o644); err != nil {
@@ -106,7 +104,7 @@ func TestTaskStartDecompositionGateFourBranches(t *testing.T) {
 		writePRDFor(t, root, ref, overThresholdPRD())
 
 		// 文案断言在 task_decompose_text_test.go：本文件的 app 出自 newGapTestApp，
-		// Stderr 被 uiErr() 缓存（cli.go:49），换 writer 也读不到拒绝文案。
+		// Stderr 被 uiErr() 缓存（cli.go:72），换 writer 也读不到拒绝文案。
 		code := app.Run([]string{"task", "start", ref, "--context-key", "ws-o", "--allow-empty-context"})
 		if code != 1 {
 			t.Fatalf("超阈值应退出码 1（执行结果，不是用法错），实际 %d", code)
@@ -169,7 +167,7 @@ func TestTaskSetDecomposeWritesReason(t *testing.T) {
 
 	// 落盘断言到此为止；`task show` 的回声断言在
 	// task_decompose_text_test.go 的 TestSetDecomposeReasonEchoedByShow——
-	// 这里的 app 出自 newGapTestApp，ui() 把首个 Stdout 缓存在 uiOut（cli.go:42），
+	// 这里的 app 出自 newGapTestApp，ui() 把首个 Stdout 缓存在 uiOut（cli.go:56），
 	// 换个 writer 读到的仍是空串。
 }
 
@@ -217,7 +215,6 @@ func TestTaskNextListsOnlyReady(t *testing.T) {
 	b := createChildFor(t, app, parent, "nextb")
 	_ = root
 
-	// b 依赖 a
 	dirB, err := specrune.ResolveTaskDir(b, app.Cwd)
 	if err != nil {
 		t.Fatal(err)
@@ -323,7 +320,7 @@ func TestTaskFinishParentGate(t *testing.T) {
 		startForSession(t, app, parent, "ws-fin")
 
 		// 文案断言在 task_decompose_text_test.go：这里的 app 出自 newGapTestApp，
-		// 其 Stderr 被 uiErr() 缓存（cli.go:49），换 writer 也读不到拒绝文案。
+		// 其 Stderr 被 uiErr() 缓存（cli.go:72），换 writer 也读不到拒绝文案。
 		code := app.Run([]string{"task", "finish", "--context-key", "ws-fin"})
 		if code != 1 {
 			t.Fatalf("父任务有未完成子任务时应拒绝，退出码 %d", code)
@@ -371,7 +368,7 @@ func TestTaskFinishParentGate(t *testing.T) {
 
 		// 文本形态同样必须说出来：静默越过等于让「父任务做完了」不可信。
 		// 断言在 task_decompose_text_test.go 的 TestFinishParentForceIsVisible——这里
-		// 的 app 出自 newGapTestApp，ui() 把首个 Stdout 缓存在 uiOut（cli.go:42）。
+		// 的 app 出自 newGapTestApp，ui() 把首个 Stdout 缓存在 uiOut（cli.go:56）。
 		app2, _, parent2 := newDecomposeTask(t, "finforce2")
 		createChildFor(t, app2, parent2, "finforcechild2")
 		startForSession(t, app2, parent2, "ws-fin4")
@@ -480,7 +477,6 @@ func TestTaskCreateDependsOnFlag(t *testing.T) {
 		t.Fatalf("depends_on 应为 [%s %s]，得到 %v", a, b, got)
 	}
 
-	// 逗号分隔形态
 	if err := app.cmdTask([]string{
 		"create", "第四个", "--slug", "depflagd", "--description", "d",
 		"--parent", parent, "--depends-on", a + "," + b, "--no-start",
@@ -511,7 +507,6 @@ func TestOldTaskWithoutNewFieldsBehavesAsBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// list / show 不报错
 	if got := jsonCLI(app, "task", "list", "--json"); got.code != 0 {
 		t.Fatalf("list 退出码 %d", got.code)
 	}
@@ -528,8 +523,7 @@ func TestOldTaskWithoutNewFieldsBehavesAsBefore(t *testing.T) {
 
 // createChildFor 建一个子任务（挂到 parent），返回其完整目录名。
 //
-// parentRef 若是尚不存在的任务名，`create --parent` 会报错——所以调用方必须先
-// 有那个父任务。返回空串表示失败（已 t.Fatal）。
+// parentRef 若是尚不存在的任务名，`create --parent` 会报错
 func createChildFor(t *testing.T, app *App, parentRef, slug string) string {
 	t.Helper()
 	// 父任务可能还没建（跨父用例里第二个父）：先建出它
@@ -565,7 +559,6 @@ func writeDependsOn(t *testing.T, root, ref string, deps ...string) {
 	}
 }
 
-// toStringSliceCLI 把 task.json 里的列表字段读成字符串切片。
 func toStringSliceCLI(v any) []string {
 	list, ok := v.([]any)
 	if !ok {

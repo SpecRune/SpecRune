@@ -35,14 +35,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { isCmdShim, locateSpecruneBinary, specruneSpawnPlan } from "./locate.js";
 import { createActiveRepoRecorder } from "./panel_follow.js";
 
-// 二进制定位（locate.js）+ 熔断
-
 // 拉起失败几乎总是环境性的（二进制不在 PATH、权限不足），重试不会变好，而每次重试
 // 都在 Agent 的关键路径上。连续 3 次失败冷却 30 秒。
 const MAX_SPAWN_FAILURES = 3;
 const RETRY_COOLDOWN_MS = 30_000;
-
-// 注入桥：每次调用 popen 一个 `specrune hook-serve` 子进程
 
 const HEADER_END = "\r\n\r\n";
 
@@ -83,8 +79,8 @@ const BRIDGE_FALLBACK_MS = 1_500;
 // HookBridge 是一次性的注入桥：每次调用 spawn 一个 `specrune hook-serve` 子进程，
 // 发一帧、读一帧、随即终止。
 //
-// 不做常驻：常驻唯一的收益是省掉重复的 BuildSessionContext，而缓存 TTL 1s、每轮只调
-// 一次，那个节省从不发生。per-call 之下新进程没有状态。
+// 不做常驻：常驻唯一的收益是省掉重复的 BuildSessionContext，而缓存 TTL 1s，
+// 那个节省从不发生。per-call 之下新进程没有状态。
 class HookBridge {
   constructor() {
     this.failures = 0;
@@ -229,8 +225,6 @@ class HookBridge {
     });
   }
 
-  // noteFailure 累计失败并决定是否进入冷却。
-  //
   // 冷却要**显式告警**而不静默失败：降级还在跑（保留上一轮的块），用户看到的
   // 现象只是「规范好像没生效」，没人知道原因。
   noteFailure(reason) {
@@ -254,7 +248,7 @@ class HookBridge {
   }
 }
 
-// killTree 终止 .cmd 分支的整棵进程树。taskkill /T 才会带走 cmd.exe 拉起的
+// taskkill /T 才会带走 cmd.exe 拉起的
 // 真 CLI；仅 kill cmd.exe 会把它留下。
 function killTree(child) {
   const pid = child.pid;
@@ -289,12 +283,11 @@ function killTree(child) {
 
 const bridge = new HookBridge();
 
-// runCliJson 跑一条 specrune 子命令并解析它的单行 JSON 输出。
 // 当前没有调用点（派发路径已改走桥），保留是为下一次需要 JSON 子命令时免重写；
 // 它同样走 specruneSpawnPlan，别在这里退回裸 spawn。
 //
-// 与桥分开：桥讲 LSP 帧、只服务两个只读方法；子代理派发走的是普通 CLI 子命令
-// （`context compile --json`），stdout 就是 JSON。桥没有鉴权面，而 CLI 有完整的参数与
+// 与桥分开：桥讲 LSP 帧、只服务两个只读方法；
+// 桥没有鉴权面，而 CLI 有完整的参数与
 // 错误语义。
 async function runCliJson(args, root, { timeoutMs = 30_000, signal } = {}) {
   const { execFile } = await import("node:child_process");
@@ -344,9 +337,6 @@ export const skillPaths = (root, skill) => {
 };
 
 
-/** 记录 childId→role（导出供 dispatch_role.test.mjs 回归）：派发路径
- * （start 的 run.id 与 prepareContinuable 的 request.sessionId）都经此
- * 写入；500 上限淘汰防长宿主无界增长。 */
 /** 工具派发路径的角色传递（导出供 dispatch_role.test.mjs 回归）：把角色
  * 正文前缀进 request.prompt——宿主把 prompt 作为子代理首条 user 消息投递，
  * 时序无关（不依赖子代理启动后的任何回写）。任务上下文仍由主形态注入
@@ -374,10 +364,6 @@ function debug(msg) {
   if (DEBUG) process.stderr.write(`[specrune] ${msg}\n`);
 }
 
-// 仓库根与会话身份
-
-// resolveRepoRoot 从起点目录向上找 `.specrune`。
-//
 // DSH 的会话工作目录不保证是仓库根（从子目录启动、monorepo），直接把 cwd 当 repoRoot
 // 会让注入桥回答「这不是一个 SpecRune 项目」——注入静默消失，症状看起来像桥坏了。
 function resolveRepoRoot(baseDir) {
@@ -438,8 +424,6 @@ export const createRepoRootResolver = ({ explicitRoot, sessionCwd }) => {
     return ok || undefined;
   };
 };
-
-// 插件主体
 
 // ESM 没有 __dirname。代理定义与插件同目录，用 import.meta.url 还原。
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
@@ -560,7 +544,6 @@ export function apply(ctx, config) {
   /** 会话的当前目录：header 优先，回退顶层字段（宿主按版本填不同位置）。 */
   const sessionCwd = (session) => session?.header?.cwd || session?.cwd;
 
-  // 解析不出 .specrune 或项目已禁用时返回 undefined（不注入）。
   const repoRootFor = createRepoRootResolver({ explicitRoot, sessionCwd });
 
   // 会话键。真实身份来自 assemble 上下文的 `context.agent.session.id`（DSH 的 session id
@@ -805,8 +788,6 @@ export function apply(ctx, config) {
     }
   });
 
-  // 子代理派发
-  //
   // DSH 的子代理是「provider 注册制」。关键机关在 dsh-subagent 的 startActivation：
   //
   //   return provider.prepareContinuable === void 0
@@ -940,8 +921,6 @@ export function apply(ctx, config) {
     );
   });
 
-  // / 菜单里的三个工作流入口
-  //
   // dsh-commands 的返回值只进 UI 流程节点，不产生模型消息；但 handler 拿到的
   // invocation.agent 自带 followup()——入 next-turn inbox 并唤醒回合。这里用它把技能正文
   // 投为 user message，让命令执行与「正文即 prompt」的原版语义一致：菜单选中或直接输入

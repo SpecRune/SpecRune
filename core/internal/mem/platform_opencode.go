@@ -70,8 +70,6 @@ type opencodeMessageRow struct {
 	Role Role
 }
 
-// opencodePartRow 是从消息 data 里挑出的一个对话分片。
-//
 // v2 的分片随消息内联（user 的 data.text、assistant 的 data.content），
 // 分片之间不需要独立排序，拼装顺序就是它们在 data 里出现的顺序。
 type opencodePartRow struct {
@@ -100,8 +98,6 @@ func newOpencodeSessionStore() *opencodeSessionStore {
 	}
 }
 
-// opencodeDialogueParts 把一条 user / assistant 消息的 data 拆成分片序列。
-//
 // user：文本就是 data.text 一个整体。assistant：data.content 数组里的每个元素都是一个分片
 // ——只挑出对话用得到的 text 分片，reasoning / tool 的体积可能很大。
 func opencodeDialogueParts(msgType string, data map[string]any) []opencodePartRow {
@@ -179,7 +175,6 @@ func opencodeBuildSessionStore(rows []SQLiteRow) *opencodeSessionStore {
 	return store
 }
 
-// opencodeScanMessages 校验 session_message 表，返回所选行组装成的存储。
 // filterBySession 为假时是全库（检索路径用）。
 func opencodeScanMessages(db *SQLiteReadOnly, sessionID string, filterBySession bool) (*opencodeSessionStore, error) {
 	table, err := db.FindTable(opencodeMessageTable)
@@ -236,7 +231,7 @@ func opencodeReadSessionStore(dbPath, sessionID string, w *Warnings) *opencodeSe
 
 const opencodeCompactionDetail = "context compacted here; the turns above are still in the OpenCode database"
 
-// opencodeBuildTextTurn 一条消息 = 一轮：把它的 text 分片拼起来再清洗。reasoning / tool 不是对话，
+// reasoning / tool 不是对话，
 // 扫描阶段已过滤。清洗后没有文本存活的消息被丢掉（含只调了工具没说话的 assistant 轮）。
 func opencodeBuildTextTurn(msg opencodeMessageRow, parts []opencodePartRow) (Turn, bool) {
 	// keepEmpty=false：与 ZCode 相反，这里只收录清洗后非空的分片。两边输出必须各自与上游
@@ -255,8 +250,6 @@ func opencodeBuildTextTurn(msg opencodeMessageRow, parts []opencodePartRow) (Tur
 	return Turn{Role: msg.Role, Text: merged}, true
 }
 
-// opencodeBuildTurns 把消息与压缩标记按（时间，seq）归并成对话轮次。
-//
 // 被压缩的那些轮次仍然作为行留在同一个库里，所以它们继续留在对话中，摘要
 // 在自己的消息位置上渲染成边界标记。
 func opencodeBuildTurns(messages []opencodeMessageRow, partsByMsg map[string][]opencodePartRow, compactions []opencodeCompactionRow) []Turn {

@@ -310,7 +310,6 @@ func SubmodulePaths(repoRoot string) map[string]string {
 
 var submoduleHeaderRe = regexp.MustCompile(`^\[submodule\s+"([^"]+)"\]`)
 
-// normalizePkgPath 归一化包路径：去掉 `./` 前缀与结尾斜杠，分隔符统一成 `/`。
 func normalizePkgPath(p string) string {
 	p = strings.ReplaceAll(strings.TrimSpace(p), "\\", "/")
 	p = strings.TrimPrefix(p, "./")

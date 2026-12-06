@@ -24,7 +24,6 @@ import (
 	"strings"
 )
 
-// specFixConfig 是一次自愈运行的配置。
 type specFixConfig struct {
 	AutoCommit bool
 }

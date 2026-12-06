@@ -117,7 +117,7 @@ func ReadJSONFile(file string) (any, bool)                          // :170
 **基例**——时间戳坏了怎么办：**放行**，不是丢弃：
 
 ```go
-// 基例：「不过滤」（filter.go:91，与上游 Number.isNaN(+t) 为真时 return true 一致）
+// 基例：「不过滤」（filter.go:90，与上游 Number.isNaN(+t) 为真时 return true 一致）
 func inRange(iso string, f Filter) bool {
     if iso == "" { return true }   // 「时间戳坏了」= 不过滤
     ...

@@ -161,7 +161,7 @@ func TestMyTasksExcludesCanceledAndCompleted(t *testing.T) {
 	if !strings.Contains(out.String(), "cnled") {
 		t.Errorf("task list 应仍列出未归档的 canceled 任务:\n%s", out.String())
 	}
-	// --status 过滤是纯字符串比对，加进词表即可用（无需额外改动）。
+	// --status 过滤是纯字符串比对，加进词表即可用。
 	out.Reset()
 	if err := app.cmdTask([]string{"list", "--status", "canceled"}); err != nil {
 		t.Fatalf("list --status canceled: %v", err)
@@ -172,8 +172,7 @@ func TestMyTasksExcludesCanceledAndCompleted(t *testing.T) {
 }
 
 // TestSetMetaRejectsAmbiguousForms：set-meta 的两条误用都必须以用法错误
-// （退出码 2）报出，且不碰盘。当前实现缺值静默写入空串、K=V 键名原样落盘，
-// 两者都还打印「✓ 成功」。
+// （退出码 2）报出，且不碰盘。
 func TestSetMetaRejectsAmbiguousForms(t *testing.T) {
 	app, root, dir, _ := newStatusTestTask(t, "meta")
 

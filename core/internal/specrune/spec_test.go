@@ -29,7 +29,7 @@ func TestLoadSpecFileDerivesLayerFromRealLayout(t *testing.T) {
 		if sf.Layer != wantLayer {
 			t.Errorf("%s: Layer = %q，期望 %q", rel, sf.Layer, wantLayer)
 		}
-		// 单仓库无包层：Package 明确留空。
+		// 单仓库无包层。
 		if sf.Package != "" {
 			t.Errorf("%s: Package 应为空，实际 %q", rel, sf.Package)
 		}

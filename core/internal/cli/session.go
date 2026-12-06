@@ -18,7 +18,6 @@ import (
 // 与「开启一次会话」分在两个脚本里，而后者（上下文注入）已经由 `context`
 // 承担。把它挂到 `context` 下面会让「读」和「写」挤进同一条命令，
 // 而这两件事的失败后果完全不同——读失败只是没显示，写失败会留下半条记录。
-// sessionSubcommand 是 session 族的一个子命令：name 是对外的规范名，run 是实现。
 type sessionSubcommand struct {
 	name string
 	run  func(*App, []string) error
@@ -31,13 +30,12 @@ type sessionSubcommand struct {
 // 兼容形态保留；列进清单等于把「两种拼法都是一等公民」教给 agent，而 `add`
 // 在 sessionHelp 里从未被文档化、也不在根帮助里——清单与帮助不一致时，agent
 // 照清单敲 `add` 能跑通，却学不到帮助里那份措辞。task 族对 `ls`/`get` 别名的
-// 处理是同一条纪律（`task.go:45,49` 收别名，`task.go:17-22` 的清单不收）。
+// 处理是同一条纪律（`task.go:54,58` 收别名，`task.go:19-24` 的清单不收）。
 var sessionSubcommands = []sessionSubcommand{
 	{"record", (*App).cmdSessionRecord},
 	{"log", (*App).cmdSessionLog},
 }
 
-// sessionSubcommandNames 返回全部子命令的规范名（用法错清单用）。
 func sessionSubcommandNames() []string {
 	names := make([]string, 0, len(sessionSubcommands))
 	for _, c := range sessionSubcommands {
@@ -169,7 +167,7 @@ func (a *App) cmdSessionLog(args []string) error {
 		return usagef("--timeline 与 --session 不能同时用")
 	}
 
-	// 非时间线的 --grep 走既有检索路径（富摘要行 + 上下文行），逐字节不变。
+	// 非时间线的 --grep 走既有检索路径（富摘要行 + 上下文行）。
 	if kw := flags.flag("grep"); kw != "" && !compact {
 		hits := specrune.RenderTimelineSearch(specrune.AllTimelineEntries(root), kw)
 		if flags.boolFlag("json") {
@@ -284,7 +282,7 @@ func (a *App) cmdSessionRecord(args []string) error {
 	// 走票据通道而不是 a.session(flags)：记录头的 session / platform / task 三项
 	// 全靠会话身份，而 OpenCode 不注入 SPECRUNE_CONTEXT_ID、不把会话 id 交给
 	// shell 子进程——它唯一的通道就是钩子写下的 30 秒票据。传 "record" 是让
-	// 票据查找认得这条命令（曾用 a.session(flags) 时票据查找根本不进入）。
+	// 票据查找认得这条命令。
 	platform, contextKey, err := a.sessionWithTicket("record", "", flags)
 	if err != nil {
 		return err

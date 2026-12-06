@@ -158,7 +158,6 @@ func TestSpecCheckGateNamesMatchRunnerRegex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读 Taskfile.yml 失败: %v", err)
 	}
-	// 先定位前置行（含 -run 正则的那一行），再要求三要素同行齐全；
 	// 行整体被删时找不到前置行，同样红。
 	var runnerLine string
 	for line := range strings.SplitSeq(string(taskfile), "\n") {
@@ -202,7 +201,7 @@ func injectedBodyBytes(t *testing.T, path string) (body, total int64) {
 
 // TestSpecCheckGateSpecFilesFitMaxFileBytes 检查 .specrune/spec/**/*.md 每个文件
 // 的**注入正文**不超过 DefaultContextInjectionMaxFileBytes（24576）。不引入新的魔数上限——
-// 判据与运行时注入预算同源（config.go:18）。
+// 判据与运行时注入预算同源（config.go:19）。
 //
 // 失败信息含路径、正文字节、文件总字节、触顶阈值、注入后果。
 // 找不到规格树时 t.Fatal（不是 t.Skip），否则闸门静默熄灭。

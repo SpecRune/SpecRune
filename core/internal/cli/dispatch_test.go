@@ -17,7 +17,7 @@ import (
 
 // dispatch_test.go 锁住 req:injection-chain#research-package-priority 的命令面：slug 与无任务是用法错
 // （退出码 2，用法分支先于环境分支），成功路径 stdout 恒为单行摘要
-// 「底单已落: <path>（进 N 条 | 裁剪汇总）」——dropped 不再逐条刷屏。
+// 「底单已落: <path>（进 N 条 | 裁剪汇总）」。
 
 func newDispatchApp(t *testing.T, root string) *App {
 	t.Helper()
@@ -141,7 +141,6 @@ func TestDispatchResolvesSessionBoundTask(t *testing.T) {
 		t.Fatalf("task current 解析到 %q，want %q", got, wantRef)
 	}
 
-	// dispatch 无 --task：底单应落在同一任务下。
 	app.Stdout.(*bytes.Buffer).Reset()
 	if err := app.cmdDispatch([]string{"session-bound"}); err != nil {
 		t.Fatalf("dispatch 无 --task 应解析 session 绑定任务: %v", err)
@@ -158,7 +157,6 @@ func TestDispatchResolvesSessionBoundTask(t *testing.T) {
 	}
 }
 
-// dispatchPathOf 从摘要行提取底单路径（「底单已落: <path>（进 N 条 | …）」）。
 func dispatchPathOf(t *testing.T, out string) string {
 	t.Helper()
 	rest, ok := strings.CutPrefix(strings.TrimSpace(out), "底单已落: ")
@@ -172,7 +170,7 @@ func dispatchPathOf(t *testing.T, out string) string {
 }
 
 // TestDispatchSummaryLine 锁 req:injection-chain#research-package-priority：dropped 在 stdout 汇总为一行（按包
-// 统计分布，不再逐条刷屏），无裁剪时明说；拼错的 --package 走 stderr
+// 统计分布），无裁剪时明说；拼错的 --package 走 stderr
 // 告警而不是静默。
 func TestDispatchSummaryLine(t *testing.T) {
 	root, _ := initProject(t)
@@ -223,7 +221,6 @@ func TestDispatchSummaryLine(t *testing.T) {
 	if !regexp.MustCompile(`导航未交付 \d+ 条: (\w+ \d+)(/\w+ \d+)*`).MatchString(out) {
 		t.Fatalf("摘要应含按包落单分布，得到 %q", out)
 	}
-	// 拼错的包：stderr 告警，不混进 stdout。
 	stderr := app.Stderr.(*bytes.Buffer).String()
 	if !strings.Contains(stderr, "typo-pkg") {
 		t.Fatalf("拼错的 --package 应 stderr 告警，stderr: %q", stderr)
@@ -286,7 +283,7 @@ func TestDispatchRecordPathCanonicalForm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 同 :94：Rel 的原生分隔符与 ToSlash 断言基准不是同一形态。
+	// 同 :100：Rel 的原生分隔符与 ToSlash 断言基准不是同一形态。
 	rel = filepath.ToSlash(rel)
 	if wantRel := filepath.ToSlash(filepath.Join(".specrune", "tasks", taskRef, ".dispatch", "canonical-form.json")); rel != wantRel {
 		t.Fatalf("底单应落在 %s 任务下（%q），得到 %q", taskRef, wantRel, rel)

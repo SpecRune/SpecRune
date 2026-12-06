@@ -83,7 +83,6 @@ func (a *App) trackerLink(args []string) error {
 	return nil
 }
 
-// stateMappingFor 按本地状态返回 (state, stateReason)。
 func stateMappingFor(status string) (state, reason string) {
 	switch status {
 	case "completed":
@@ -95,7 +94,6 @@ func stateMappingFor(status string) (state, reason string) {
 	}
 }
 
-// trackerPush 实现 `specrune task tracker push`。
 func (a *App) trackerPush(args []string) error {
 	flags := parseArgs(args, "json", "help", "h")
 	if a.taskHelpShortCircuit(flags) {
@@ -257,7 +255,6 @@ func fileExists(p string) bool {
 	return err == nil
 }
 
-// trackerPull 实现 `specrune task tracker pull`。
 func (a *App) trackerPull(args []string) error {
 	flags := parseArgs(args, "json", "help", "h")
 	if a.taskHelpShortCircuit(flags) {
@@ -618,8 +615,6 @@ func (a *App) printComments(ref tracker.CommentRef, comments []tracker.Comment, 
 		a.ui().Println(fmt.Sprintf("%s #%d 还没有评论", where, ref.Number))
 		return nil
 	}
-	// 台账语义：最新的几轮最该看，超限时保留末尾（最新）的 commentListLimit 条，
-	// 并在开头报出被省略的较早条数。
 	shown := comments
 	omitted := 0
 	if len(shown) > commentListLimit {

@@ -71,7 +71,6 @@ func TestTaskListArchive(t *testing.T) {
 		t.Fatalf("输出缺 [%s] 汇总行: %s", month, got)
 	}
 
-	// 带月份：列出该月归档的任务目录。
 	out.Reset()
 	if err := app.cmdTask([]string{"list-archive", month}); err != nil {
 		t.Fatalf("list-archive %s: %v", month, err)

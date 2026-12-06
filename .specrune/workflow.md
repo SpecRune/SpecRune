@@ -465,6 +465,9 @@ Verify every acceptance criterion in `prd.md` before archiving. Then:
 specrune task archive <task>
 ```
 
+The archive commit is part of the task branch and merges with its PR — archive before
+the PR merges, never on master afterwards.
+
 Archive flips the status to `completed`, unlinks children, clears the session
 pointers aimed at it, moves the directory to `.specrune/tasks/archive/<YYYY-MM>/`,
 and commits. Two details are deliberate: a `canceled` task keeps its status and

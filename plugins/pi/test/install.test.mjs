@@ -119,7 +119,7 @@ const REPO_NPM_CLI = resolve(PKG_ROOT, "..", "..", "npm", "cli");
 function provideInstallerCore(pkgDir) {
   const dir = join(pkgDir, "lib");
   mkdirSync(dir, { recursive: true });
-  // 共享核心自己 import ./platforms.cjs（平台包名与 CLI 文件名的唯一出处），
+  // 共享核心自己 import ./platforms.cjs（平台包名与 CLI 文件名的出处），
   // 只补 installer-core.mjs 会让隔离副本在加载期直接抛 ERR_MODULE_NOT_FOUND。
   for (const rel of ["installer-core.mjs", "platforms.cjs"]) {
     cpSync(join(REPO_NPM_CLI, "lib", rel), join(dir, rel));
@@ -1060,8 +1060,6 @@ test("包内缺 installer-core 时提示重装插件，而不是抛裸模块错�
     "重装指引里的包名必须是本插件",
   );
 });
-
-// --version 与 upgrade --check ------------------------------------------------
 
 // 假 npm：root -g 指向一个没装本包的目录，view 回固定版本。upgrade --check 因此离线可测。
 // Windows 用 .cmd（安装器经 cmd /d /s /c 调 npm.cmd），POSIX 用带 shebang 的可执行脚本。

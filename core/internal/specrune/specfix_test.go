@@ -121,7 +121,6 @@ func TestSpecFixEndToEnd(t *testing.T) {
 	git.run("add", "-A")
 	git.run("commit", "-q", "-m", "touch index")
 
-	// 制造腐化：删被 index 收录的 norm.md；加未收录的 extra.md。
 	if err := os.Remove(filepath.Join(root, ".specrune", "spec", "backend", "norm.md")); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +156,7 @@ func TestSpecFixEndToEnd(t *testing.T) {
 	if !rep.Committed {
 		t.Fatalf("默认应产生 commit: %s", text)
 	}
-	if got := gitCommitCount(t, root); got != 4 { // init + touch + rot-commit(在 run 前? 无) …
+	if got := gitCommitCount(t, root); got != 4 {
 		// init(1) + touch(2) + 自愈(3)；rot 由删除构成但未单独 commit —— 只删文件没 commit
 		// 时目标未被跟踪删除，index-ref 仍会报（文件不在盘上）。此处允许 3 或 4，只断言递增。
 		t.Logf("提交数 %d", got)
@@ -559,8 +558,7 @@ func TestSpecFixRemoveKeepsRowWithNonMarkdownLinks(t *testing.T) {
 // F16-1：一行里断链 + 反引号写法示例时，`--fix` 不得删整行。
 //
 // 抽取与守卫共用同一份链接枚举（`lineLinkTargets`），示例在两侧都不算活引用；正因为
-// 不算，删整行在「链接」口径上看似安全——被丢掉的却是人写的示例。旧实现正是这么删的：
-// 抽取把示例当真链接（替它背书），守卫把示例剥掉（只剩断链）→ 删行 → 复检报出新孤儿。
+// 不算，删整行在「链接」口径上看似安全——被丢掉的却是人写的示例。
 // 所以示例不参与枚举，但**含行内代码的行一律不自动删**（review F16）。
 func TestSpecFixBacktickExampleIsNotAnExcuseToDelete(t *testing.T) {
 	root, git := specFixFixture(t)
@@ -635,8 +633,7 @@ func TestIndexBacktickExampleDoesNotCountAsListing(t *testing.T) {
 }
 
 // F16-2：孤儿文件名带空格时，`--fix` 追加的行必须能被抽取侧认回来，否则每跑一次
-// 追加一行、复检仍报孤儿——不收敛。旧的两套枚举正是这么打架的：抽取认 `](./a b.md)`、
-// 守卫的 `[^)\s]+` 认不出，两边对同一行给出不同答案。
+// 追加一行、复检仍报孤儿——不收敛。
 func TestSpecFixConvergesOnOrphanWithSpaceInName(t *testing.T) {
 	root, _ := specFixFixture(t)
 	indexPath := filepath.Join(root, ".specrune", "spec", "backend", "index.md")
@@ -738,8 +735,6 @@ func TestIndexRowLinkTargetAngleBracketWithTitle(t *testing.T) {
 // F20（守卫侧）：`<目标> "标题"` 里的断链必须被认出来并交给守卫，而同一行里的另一个
 // 活链接要挡住删行——两者都依赖同一份归一。
 //
-// 这条在修好归一之前是**红**的，但原因不同于上一条：那时 `<./gone.md> "tt"` 整个认
-// 不出来，连 index-ref 都不报，于是没有任何 `[未修]` 依据。修好后 gone.md 被认出，
 // 行里还有 `[ok](./ok.md)`（文件存在、被收录）→ 守卫拒删、逐字保留。它防的是「归一
 // 顺序」与「删行守卫」两条链上的联合退步，不只是防回归。
 func TestIndexRowLinkTargetAngleBracketWithTitleKeepsRowWithOtherLinks(t *testing.T) {
@@ -925,8 +920,8 @@ func TestSpecFixAppendsIntoLastCandidateTable(t *testing.T) {
 	}
 }
 
-// F14（端到端）：本仓 `.specrune/spec/index.md` 的真实形态——文件清单 22 条同层链接、
-// 另有 `## 何时读` 导航表 7 条同层链接（共 2 张候选表）。`--fix` 必须报未修并列出候选，
+// F14（端到端）：本仓 `.specrune/spec/index.md` 的真实形态——文件清单同层链接、
+// 另有 `## 何时读` 导航表同层链接（共 2 张候选表）。`--fix` 必须报未修并列出候选，
 // **文件逐字未变**。
 //
 // 旧实现取「文档顺序最后一张候选表」，落点会选中 `## 何时读`，再把三格新行插进那张两列
@@ -1088,7 +1083,6 @@ func TestSpecFixAutoCommitDisabled(t *testing.T) {
 	git.run("add", "-A")
 	git.run("commit", "-q", "-m", "touch spec after rename")
 
-	// 打开 spec_check.auto_commit: false
 	if err := os.WriteFile(filepath.Join(root, ".specrune", "config.yaml"),
 		[]byte("session_auto_commit: false\nspec_check:\n  auto_commit: false\n"), 0o644); err != nil {
 		t.Fatal(err)

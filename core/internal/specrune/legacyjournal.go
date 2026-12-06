@@ -48,7 +48,6 @@ type timelineChunk struct {
 	lines []string
 }
 
-// splitTimelineEntries 按 `## Session N:` 标题把行切成条目。
 func splitTimelineEntries(lines []string) []timelineChunk {
 	var chunks []timelineChunk
 	var cur []string
@@ -70,7 +69,6 @@ func splitTimelineEntries(lines []string) []timelineChunk {
 	return chunks
 }
 
-// entryTimelineNum 从 `## Session N: title` 标题行取编号。
 func entryTimelineNum(heading string) int {
 	m := sessionHeadingRe.FindStringSubmatch(strings.TrimRight(heading, "\r"))
 	if m == nil {
@@ -83,13 +81,11 @@ func entryTimelineNum(heading string) int {
 	return n
 }
 
-// parseTimelineEntry 抽一条 legacy journal 条目的字段。
 func parseTimelineEntry(chunk timelineChunk) TimelineEntry {
 	e := TimelineEntry{Num: entryTimelineNum(chunk.lines[0])}
 	if e.Num == 0 {
 		return e
 	}
-	// 标题 = 标题行 `## Session N: ` 之后的剩余部分。
 	if _, after, ok := strings.Cut(chunk.lines[0], ": "); ok {
 		e.Title = strings.TrimSpace(after)
 	}

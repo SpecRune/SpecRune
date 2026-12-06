@@ -78,7 +78,6 @@ func TestDispatchOverwriteSameSlug(t *testing.T) {
 	if got := len(rec.Context.Entries); got != 2 {
 		t.Fatalf("覆盖单应是第二轮清单（两份 spec），实际 %d 条", got)
 	}
-	// 仍只有一个文件：覆盖而不是追加。
 	entries, _ := os.ReadDir(filepath.Join(TasksDir(root), taskDir, DirDispatch))
 	if len(entries) != 1 {
 		t.Fatalf("同 slug 应覆盖，.dispatch/ 下应恰一份，实际 %d 份", len(entries))

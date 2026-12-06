@@ -76,8 +76,7 @@ type SnapshotAppendix struct {
 
 // DroppedEntry 是一条被裁掉的候选，附带被裁原因。
 //
-// 上游在这里是黑盒：规范没被注入时只能靠猜。这份「为什么没被选中」
-// 是本项目最核心的差异化——它把注入过程从「结果」变成了「可解释的结果」。
+// 上游在这里是黑盒：规范没被注入时只能靠猜。
 type DroppedEntry struct {
 	Kind   string `json:"kind,omitempty"`
 	File   string `json:"file"`

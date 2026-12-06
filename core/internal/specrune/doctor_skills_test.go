@@ -10,9 +10,7 @@ import (
 	"specrune/internal/specrune/assets"
 )
 
-// doctor_skills_test.go 覆盖 doctor 安装物校验组（任务 10-16-doctor-installed-artifacts）：
-// 正常 / 缺 name / 缺 description / 冒号陷阱（error）/ 漂移（warning）五形态，
-// 外加目录缺席静默跳过与目录在场缺 SKILL.md。
+// doctor_skills_test.go 覆盖 doctor 安装物校验组（任务 10-16-doctor-installed-artifacts）
 
 // isolateDoctorHome 把全局技能根与宿主私有技能目录隔离到临时 HOME。
 //
@@ -124,7 +122,7 @@ func containsIn(list []string, sub string) bool {
 	return false
 }
 
-// 权威源自身必须全过：12 技能零 error 零 warning——安装物的合法基线
+// 权威源自身必须全过：技能零 error 零 warning——安装物的合法基线
 // 就是这批内嵌资产，它们自己踩陷阱等于 doctor 一上线就红。
 func TestDoctorInstalledSkillsAuthorityIsClean(t *testing.T) {
 	isolateDoctorHome(t)

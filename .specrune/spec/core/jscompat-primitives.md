@@ -122,10 +122,10 @@
 | `LowerCase` | `mem.Lower`（`core/internal/mem/casefold.go`）→ `jsLowerCase`（`core/internal/mem/casefold.go`）→ `jscompat.LowerCase` |
 | `Trim` | `jsTrim`（`core/internal/mem/dialogue.go`）转发 |
 | `UTF16Length` | `utf16Length`（`core/internal/mem/dialogue.go`）转发 |
-| `ByteToUnit` / `UnitToByte` / `UnitSlice` | `core/internal/mem/utf16.go` / `:27` / `:30` 三个转发 |
+| `ByteToUnit` / `UnitToByte` / `UnitSlice` | `core/internal/mem/utf16.go` / `:25` / `:30` 三个转发 |
 | `MaxTimeMillis` / `ToISOString` | `core/internal/mem/mem.go` 常量引用 / `jsToISOString`（`core/internal/mem/mem.go`）转发 |
 | `ParseISOMillis` | `parseISOMillis`（`core/internal/mem/mem.go`）转发 |
-| `ParseDate` | `mem.ParseDate`（`core/internal/mem/mem.go`）转发；`ISOString`（`:423`）、`ISODatePrefix`（`:426`）同 |
+| `ParseDate` | `mem.ParseDate`（`core/internal/mem/mem.go`）转发；`ISOString`（`:421`）、`ISODatePrefix`（`:424`）同 |
 | `IsSpace` | 直接调用（`core/internal/mem/phase.go`、`core/internal/mem/search.go`） |
 | `LocaleCompare` | `jsLocaleCompare`（`core/internal/mem/sessions.go`）转发 |
 | `DecodeUTF8Lossy` | `decodeUTF8Lossy`（`core/internal/mem/utf8lossy.go`）转发 |
@@ -191,7 +191,7 @@ if strings.Contains(jscompat.LowerCase(line), kw) { continue }   // timeline.go:
 
 ```go
 // 基例：commitTokenRe 已限定 7-40 位十六进制 → 大小写映射不可能分叉
-oid := strings.ToLower(oidPart)   // session.go:266
+oid := strings.ToLower(oidPart)   // session.go:264
 ```
 
 **反例**——用近似：
@@ -227,9 +227,9 @@ k := jscompat.LowerCase(os.Getenv("SPECRUNE_PLATFORM"))
 | UTF-16 长度 | emoji 算 **2**、中文算 **1** | `core/internal/jscompat/jscompat_test.go` |
 | 单元/字节互转 | 偏移落在多字节字符内部时向前取整 | `core/internal/jscompat/jscompat_test.go` |
 | `UnitSlice` 代理对边界 | 已声明偏差**被锁死**（不修，因为 Go 无法表示） | `core/internal/jscompat/jscompat_test.go` |
-| ISO 毫秒格式 | 整数秒**保留 `.000`**、非整毫秒**恰好 3 位** | `core/internal/jscompat/jscompat_test.go` / `:295` |
-| 扩展年份 | 年份 275760 → `+275760-…`，**至少 6 位** | `core/internal/jscompat/jscompat_test.go` / `:349` |
-| 时区分叉 | 日期形按 UTC、日期时间形按本地，**两条各一个用例** | `core/internal/jscompat/jscompat_test.go` / `:409`；`core/internal/mem/time_test.go` / `:87` |
+| ISO 毫秒格式 | 整数秒**保留 `.000`**、非整毫秒**恰好 3 位** | `core/internal/jscompat/jscompat_test.go` / `:293` |
+| 扩展年份 | 年份 275760 → `+275760-…`，**至少 6 位** | `core/internal/jscompat/jscompat_test.go` / `:346` |
+| 时区分叉 | 日期形按 UTC、日期时间形按本地，**两条各一个用例** | `core/internal/jscompat/jscompat_test.go` / `:405`；`core/internal/mem/time_test.go` / `:87` |
 | 有损解码 | `E4 B8` → **1** 个 U+FFFD；`FF FE FD` → **3** 个 | `core/internal/jscompat/jscompat_test.go`；`mem/utf8lossy_test.go` |
 | 跨块解码 | 多字节字符被块边界切开时产出 **2×U+FFFD** | `core/internal/mem/jsonl_test.go` `TestReadJSONLCrossChunkMultibyte` |
 | 变异验证 | 退回 `strings.ToLower` 时 U+0130 子用例**变红** | 见 req:guides/testing-guidelines#assertion-choice |

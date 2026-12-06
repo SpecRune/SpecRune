@@ -7,11 +7,9 @@ import (
 	"specrune/internal/specrune"
 )
 
-// errTextOf 跑一遍命令，返回 stderr 文本与退出码。
-//
 // 这里能直接读 `app.Stderr`，是因为本文件的夹具都出自 `newInitApp`：
 // 它的 Stderr 从一开始就是 `*strings.Builder`，`uiErr()` 惰性构建时缓存的
-// 就是这个 writer（cli.go:49）。反过来，`newGapTestApp` 的 Stderr 是
+// 就是这个 writer（cli.go:72）。反过来，`newGapTestApp` 的 Stderr 是
 // `io.Discard`——在那类 app 上事后再换 writer 也读不到拒绝文案，那些文案
 // 断言只能放在本文件里（task_decompose_test.go 对应位置都有指针注释）。
 func errTextOf(t *testing.T, app *App, args ...string) (string, int) {
@@ -74,7 +72,7 @@ func TestSetDecomposeReasonEchoedByShow(t *testing.T) {
 		t.Fatalf("set-decompose: %v", err)
 	}
 	// 必须走 app.Run 而不是 app.cmdTask：`ui()` 同样把首个 Stdout 缓存在
-	// uiOut 里（cli.go:42），直接调 cmdTask 后换 Stdout 读到的是空串。
+	// uiOut 里（cli.go:56），直接调 cmdTask 后换 Stdout 读到的是空串。
 	var sb strings.Builder
 	app.Stdout = &sb
 	app.uiOut = nil

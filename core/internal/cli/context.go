@@ -11,8 +11,6 @@ import (
 	"specrune/internal/specrune"
 )
 
-// cmdContext 输出会话上下文。
-//
 // 会话启动时由钩子调用，把「我是谁、仓库在哪、任务长什么样」一次性交给模型。
 func (a *App) cmdContext(args []string) error {
 	flags := parseArgs(args, "json", "help", "h")
@@ -183,10 +181,9 @@ func recordSessionSnapshot(root, contextKey, mode string, res *ipc.SessionContex
 	_, _ = specrune.SaveSessionSnapshot(root, contextKey, stable, taskRef, taskName)
 }
 
-// sessionModeDefault 是 `--mode` 缺省时落到的 mode。
 const sessionModeDefault = "default"
 
-// sessionModeRender 是一个 mode 的渲染实现。签名覆盖全部分支需要的输入：
+// 签名覆盖全部分支需要的输入：
 // 只有 phase 用得到 step，多数分支用不到 root。
 type sessionModeRender func(res *ipc.SessionContextResult, ctx *specrune.SessionContext, cfg *specrune.Config, root, step string) error
 
@@ -250,7 +247,6 @@ var sessionModes = []struct {
 	}},
 }
 
-// sessionModeNames 返回全部合法 `--mode` 取值（报错清单用）。
 func sessionModeNames() []string {
 	names := make([]string, 0, len(sessionModes))
 	for _, m := range sessionModes {
@@ -274,8 +270,6 @@ func validateSessionMode(mode string) error {
 	return usagef("--mode 只能是 %s，收到 %q", strings.Join(sessionModeNames(), " / "), mode)
 }
 
-// renderSessionMode 把一个已构建的 SessionContext 渲染成各 mode 对应的响应。
-//
 // 它是 split 渲染的**唯一实现**：mode=split 一次构建、两段渲染（req:injection-runtime#opencode-rpc-injection），调用方要
 // 的是「两段分开」，不该为拆分付两次 BuildSessionContext 的 git 代价。CLI 直调与
 // hook-serve 桥共用它，渲染语义只有一份。
@@ -342,7 +336,7 @@ func (a *App) cmdContextCompile(flags *argSet) error {
 	return werr
 }
 
-// parseByteBudgetFlag 解析 `--budget <bytes>`。未传返回 0，表示沿用配置的
+// 未传返回 0，表示沿用配置的
 // `context_injection.max_total_bytes`（specrune.CompileParams.Budget 的 0 = 默认约定）。
 func parseByteBudgetFlag(flags *argSet) (int, error) {
 	raw, present := flags.raw("budget")
@@ -576,8 +570,6 @@ func (a *App) specsFix(root string, flags *argSet) error {
 	return nil
 }
 
-// cmdInject 输出逐轮状态面包屑。
-//
 // 钩子每轮调用一次，所以它必须**极快且无副作用**：只读会话指针与 workflow.md，
 // 然后拼出一个状态块。任何一次写入都会把「只是问一句话」变成一次磁盘修改。
 func (a *App) cmdInject(args []string) error {
@@ -691,7 +683,6 @@ func (a *App) injectHelp() {
 `)
 }
 
-// cmdPackages 输出包与规范信息。
 func (a *App) cmdPackages(args []string) error {
 	flags := parseArgs(args, "json", "help", "h")
 	if flags.boolFlag("help", "h") || flags.arg(0) == "help" {
@@ -835,7 +826,7 @@ func (a *App) cmdSpecs(args []string) error {
 // 之下」的那一段。
 const specThinMinLines = 4
 
-// specDensityLabel 渲染厚度列。标题为 0 时写 "-"，不制造除零。
+// 标题为 0 时写 "-"，不制造除零。
 func specDensityLabel(headings, bodyLines int) string {
 	if headings == 0 {
 		return "-"
@@ -843,8 +834,6 @@ func specDensityLabel(headings, bodyLines int) string {
 	return fmt.Sprintf("%d/%d", bodyLines, headings)
 }
 
-// specIsThin 判定一份规范是否「标题多、内容薄」。
-//
 // 少于 3 个标题的文件不判：一两个小节的短文件（如单条裁决记录）本来就该短，
 // 判它只会制造噪音。判的是「结构上分了节，却没有一节装得下内容」。
 func specIsThin(headings, bodyLines int) bool {
@@ -854,7 +843,6 @@ func specIsThin(headings, bodyLines int) bool {
 	return bodyLines < headings*specThinMinLines
 }
 
-// specThinMark 返回提示行的前缀符号。
 func specThinMark() string {
 	return "!"
 }

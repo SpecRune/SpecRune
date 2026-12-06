@@ -27,8 +27,6 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-// 二进制定位 + 熔断
-
 // npm 全局安装的 Windows bin 只有 specrune.cmd，没有 .exe；spawn 不能直接执行
 // .cmd（req:npm/npm-distribution#launcher-contract）。win32 下按
 // SPECRUNE_BIN → specrune.exe → specrune.cmd 解析，.cmd 经 cmd.exe 拉起。
@@ -51,7 +49,7 @@ function findOnPath(name: string): string | undefined {
   return undefined;
 }
 
-// npm 平台包映射表：唯一出处是 npm/cli/lib/platforms.cjs（installer-core 直接 import 它）。
+// npm 平台包映射表：出处是 npm/cli/lib/platforms.cjs（installer-core 直接 import 它）。
 // 运行时不能直接 import：`lib/` 只在 stage 出来的插件包里才存在，仓库内 link 形态的
 // 插件是从源码目录加载的，硬 import 会让开发态直接加载失败。所以这里留一张极小的
 // 镜像，漂移由 npm/stage.test.mjs 对着 launcher.TARGETS 逐项对账兜住。
@@ -98,7 +96,7 @@ function isCmdShim(command: string): boolean {
 //
 // 每层查两处：npm 提升后的 <dir>/node_modules/<pkg>，以及 npm 因版本冲突
 // 塞进 <dir>/node_modules/specrune/node_modules/<pkg> 的嵌套副本。
-// 迁移期保留，下个大版本删：插件包不再带 specrune 依赖，正常机器上命中前面几档
+// 迁移期保留，下个大版本删：插件包不带 specrune 依赖，正常机器上命中前面几档
 // （注入的整机共享 CLI / 状态里的 cliPath）就够；留这一档是因为老项目里仍可能
 // 躺着按旧契约装的 node_modules/specrune-<os>-<arch>。
 function findPlatformPackageBinary(): string | undefined {
@@ -121,7 +119,7 @@ function findPlatformPackageBinary(): string | undefined {
 
 // findProjectStateBinary 读 project 安装写入的机器本地状态。插件文件本身是
 // 可提交的（保留占位符），cliPath 只存在于 .specrune/.state/ 下；从插件位置
-// 向上找最近的 .specrune，命中即读，不再越过项目边界去用父项目的状态。
+// 向上找最近的 .specrune，命中即读，不越过项目边界去用父项目的状态。
 function findProjectStateBinary(): string | undefined {
   for (let dir = path.dirname(fileURLToPath(import.meta.url)); ; dir = path.dirname(dir)) {
     if (existsSync(path.join(dir, ".specrune"))) {
@@ -146,14 +144,6 @@ function findProjectStateBinary(): string | undefined {
   }
 }
 
-// 定位 specrune 可执行文件。顺序：SPECRUNE_BIN（本地开发期覆盖，与 pi 扩展同名，
-// 见 req:cli-contract#env-contract-table）→ PATH → global 安装器注入的随包平台二进制 →
-// project 安装状态里的 cliPath → npm 平台包向上查找。
-//
-// viaCmd 只由扩展名决定：注入档与 npm 档通常是原生平台二进制，但 SPECRUNE_BIN
-// 或安装时的覆盖可能指向 .cmd shim，漏判会让 Windows 上的 spawn 直接 EINVAL。
-// win32 的 PATH 回退才需要依次找 specrune.exe、specrune.cmd，都没有时回退
-// specrune.exe 让 spawn 报 ENOENT（保留旧失败形态）。
 // findOnPathBinary 在 PATH 上解析 specrune，返回可直接 spawn 的定位结果。
 //
 // Windows 上按「原生 exe → .cmd → .bat」的顺序找：三种都可能是同一份安装（scoop
@@ -176,6 +166,8 @@ function findOnPathBinary(): BinarySpec | undefined {
 // locateSpecruneBinary 定位 specrune 可执行文件。顺序：
 //   SPECRUNE_BIN（开发期覆盖）→ PATH → global 安装器注入的平台二进制 →
 //   project 安装状态的 cliPath → npm 平台包向上查找 → 裸名（让 spawn 自己报 ENOENT）。
+// SPECRUNE_BIN（本地开发期覆盖，与 pi 扩展同名，
+// 见 req:cli-contract#env-contract-table）
 //
 // **PATH 排在注入路径之前是刻意的**。安装期把「哪一份」钉死进状态/注入值时，用户
 // 之后换安装方式（scoop、npm -g、自建 bin、新版本）都不会生效，症状是「我明明换了
@@ -570,8 +562,6 @@ class HookBridge {
 
 const client = new HookBridge();
 
-// 插件状态（每个 setup 调用一份；OpenCode 可能按目录多次实例化插件）
-
 // 逐轮注入的预算档位表只存在于 Go 侧 `cli/hookserve.go`（按方法查表）：两个宿主共用
 // 同一座桥，预算只能有一个来源（req:architecture#bridge-budget-tiers）。扩展只保留
 // 「等不到响应就降级」的兜底（BRIDGE_FALLBACK_MS），那不是决定成败的预算值。
@@ -753,14 +743,6 @@ function warnOnceBridgeDown(): void {
   process.stderr.write("[specrune] 注入桥不可用，本轮注入降级（不影响 Agent 运行）\n");
 }
 
-// autoUpdateNotice 读 `.specrune/.state/auto-update.json`，返回给易变段的一行提示。
-//
-// hook-serve 已经完成检测与 spawn；插件只负责把结果说给用户，不执行升级。
-// 同一 root + 同一状态只提示一次，避免长会话每轮重复；读不到/读坏了静默跳过。
-// `SPECRUNE_AUTO_UPDATE=0` 是全局关闭开关，提示也一并停掉（与 Go 侧触发点一致）。
-//
-// 计算阶段不写 seen：调用方只有在消息真正追加后才 markAutoUpdateNoticeSeen，
-// 否则桥不可用、提示未送达时这一条会永久丢失。
 interface AutoUpdateFile {
   lastCheckedVersion?: unknown;
   result?: unknown;
@@ -839,6 +821,14 @@ function buildAutoUpdateNotice(state: AutoUpdateFile): AutoUpdateNotice | undefi
   return { fingerprint: `${version}|${result}`, text: `SpecRune ${line}` };
 }
 
+// autoUpdateNotice 读 `.specrune/.state/auto-update.json`，返回给易变段的一行提示。
+//
+// hook-serve 已经完成检测与 spawn；插件只负责把结果说给用户，不执行升级。
+// 同一 root + 同一状态只提示一次，避免长会话每轮重复；读不到/读坏了静默跳过。
+// `SPECRUNE_AUTO_UPDATE=0` 是全局关闭开关，提示也一并停掉（与 Go 侧触发点一致）。
+//
+// 计算阶段不写 seen：调用方只有在消息真正追加后才 markAutoUpdateNoticeSeen，
+// 否则桥不可用、提示未送达时这一条会永久丢失。
 function autoUpdateNotice(root: string): AutoUpdateNotice | undefined {
   if (process.env["SPECRUNE_AUTO_UPDATE"] === "0") return undefined;
   try {
@@ -951,7 +941,7 @@ async function injectContext(
       if (parts.length > 0) {
         const text = parts.join("\n\n");
         // 每轮**无条件**投递，不做逐字节去重：ev.messages 不进持久历史，未变而不投递 =
-        // 这一轮的上下文里没有易变段与面包屑。判据见 INJECTION_SENTINEL 上方的注释。
+        // 这一轮的上下文里没有易变段与面包屑。
         ev.messages.push({
           id: `specrune_${ev.sessionID}_${ev.messages.length}`,
           role: "user",
@@ -1058,8 +1048,6 @@ function auditToolCall(ev: ToolEvent): void {
     /* 审计是旁路，任何失败都不许影响工具调用 */
   }
 }
-
-// 插件入口
 
 // 钩子注册在 setup 闭包里而不是模块顶层：OpenCode 可能以不同项目目录多次实例化同一份
 // 插件，repoRoot 必须跟各自的 location.directory 走，共享的只有连接与微缓存。

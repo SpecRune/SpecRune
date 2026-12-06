@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// mustWrite 建目录 + 落文件，路径相对 root（本文件专用的写入辅助）。
 func mustWrite(t *testing.T, root, rel, content string) {
 	t.Helper()
 	abs := filepath.Join(root, filepath.FromSlash(rel))
@@ -21,26 +20,23 @@ func mustWrite(t *testing.T, root, rel, content string) {
 
 // 本文件覆盖交互命令面的纯逻辑：apply-to-all 状态机
 // （applyConflictChoice）、迁移三选一映射（applyMigrationChoice）、
-// 以及 init 助手的非交互行为。选项解析（ParseChoice）随组件统一移入
-// internal/ui/select_test.go；真实终端读入不在这里测（需要真 TTY，见
-// init_test.go 顶部注释）；chooseOption 在非交互 stdin 上的空返回是
+// 以及 init 助手的非交互行为。
+// 真实终端读入不在这里测；
+// chooseOption 在非交互 stdin 上的空返回是
 // 「安全兜底」契约的一部分，单独锁定。
 
 func TestApplyConflictChoice(t *testing.T) {
 	var applyAll string
 
-	// 单文件动作原样通过，不触碰 applyAll。
 	if got := applyConflictChoice("overwrite", &applyAll); got != "overwrite" || applyAll != "" {
 		t.Errorf("overwrite: got %q applyAll=%q", got, applyAll)
 	}
-	// apply-to-all：返回对应单文件动作，并记入 applyAll。
 	if got := applyConflictChoice("skip-all", &applyAll); got != "skip" || applyAll != "skip" {
 		t.Errorf("skip-all: got %q applyAll=%q", got, applyAll)
 	}
 	if got := applyConflictChoice("create-new-all", &applyAll); got != "create-new" || applyAll != "create-new" {
 		t.Errorf("create-new-all: got %q applyAll=%q", got, applyAll)
 	}
-	// 空选择（非交互）返回空串，交由调用方兜底。
 	if got := applyConflictChoice("", &applyAll); got != "" {
 		t.Errorf("空选择应返回空串，得到 %q", got)
 	}
@@ -110,7 +106,6 @@ func TestInitializedWithTasks(t *testing.T) {
 		t.Fatal("任务目录为空不该判定为已初始化（中断恢复走完整流程）")
 	}
 
-	// 出现真实任务目录 → 已初始化。
 	mustWrite(t, root, ".specrune/tasks/01-01-foo/task.json", "{}")
 	if !app.initializedWithTasks(root) {
 		t.Fatal("有任务目录应判定为已初始化")

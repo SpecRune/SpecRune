@@ -26,21 +26,17 @@ import (
 	"specrune/internal/specrune"
 )
 
-// dshSessionFileName 是 DSH v4 会话日志的文件名（固定）。
 const dshSessionFileName = "session.v4.jsonl.zstd"
 
-// dshSessionsDir 返回 DSH 的会话根目录。测试通过改 HOME 覆盖。
+// 测试通过改 HOME 覆盖。
 func dshSessionsDir() string {
 	return joinHome(".dsh", "sessions")
 }
 
-// joinHome 拼主目录下的路径。
 func joinHome(parts ...string) string {
 	return filepath.Join(append([]string{homeDir()}, parts...)...)
 }
 
-// dshCandidateFiles 列出所有候选的 v4 会话文件。
-//
 // 有 --cwd 时只扫该项目目录（walkDir 递归已跨会话目录）；没有则全量。顺序由 walkDir 保证稳定。
 func dshCandidateFiles(f Filter) []string {
 	root := dshSessionsDir()
@@ -72,8 +68,6 @@ func dshProjectDirFromCwd(cwd string) string {
 	return filepath.Join(dshSessionsDir(), "--"+safe+"--")
 }
 
-// readDshJSONL 流式解压并逐行派发 zstd JSONL。
-//
 // 与其余 JSONL 平台的差异只在解压层：行语义（坏行跳过、visit 返回 true 停）对齐 ReadJSONL，
 // 适配器代码因此不用为 zstd 长出第二套控制流。超大日志按行流式处理，不全量进内存。
 func readDshJSONL(path string, visit func(entry map[string]any) bool) {
@@ -107,7 +101,6 @@ func readDshJSONL(path string, visit func(entry map[string]any) bool) {
 	}
 }
 
-// dshTimeMs 取事件的 time 字段（epoch 毫秒）。
 func dshTimeMs(entry map[string]any) float64 {
 	ms, ok := entry["time"].(float64)
 	if !ok || !isFiniteNumber(ms) {
@@ -122,7 +115,6 @@ func dshUserSourceOK(data map[string]any) bool {
 	return src != nil && str(src["kind"]) == "user"
 }
 
-// dshBuildTurn 从 content 分片拼一轮；清洗后为空或引导注入轮丢弃。
 func dshBuildTurn(role Role, content any) (Turn, bool) {
 	merged, totalRaw, _ := collectTextParts(arr(content), obj, textKind, false)
 	if merged == "" {
@@ -241,8 +233,6 @@ func DshListSessions(f Filter) []Session {
 	return out
 }
 
-// dshCollectTaskEvents 从 tool/call 事件里捞 bash/shell 调用（task.py 边界）。
-//
 // arguments 是 **JSON 字符串**（不是对象），要再解一层才能拿到 command。
 func dshCollectTaskEvents(entry map[string]any, turnIndex int, events *[]TaskEvent) {
 	data := obj(entry["data"])
@@ -292,7 +282,6 @@ func dshBuildTurnsAndEvents(s Session) ([]Turn, []TaskEvent) {
 				turns = append(turns, turn)
 			}
 		case "assistant/message":
-			// content 里 reasoning / tool-call 与 text 混排，只取 text 分片。
 			msg := obj(data["message"])
 			if msg == nil {
 				return false

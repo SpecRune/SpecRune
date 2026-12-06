@@ -235,7 +235,6 @@ func TestDoctorResearchLaneOutOfBounds(t *testing.T) {
 		t.Fatal("越界产物应使 doctor 不 OK")
 	}
 
-	// --fix 只报不删：越界目录/文件仍在，错误照报。
 	res, err = Doctor(root, true)
 	if err != nil {
 		t.Fatalf("Doctor --fix: %v", err)

@@ -1,7 +1,5 @@
 package mem
 
-// platform_devin.go 是 Devin CLI 适配器。
-//
 // Cognition 的 Devin CLI（终端里的那个 `devin`）把会话存在 WAL 模式的
 // SQLite 里，位置是 `$XDG_DATA_HOME/devin/cli/sessions.db`。读两张表：
 //
@@ -117,7 +115,6 @@ func asFiniteNumber(v any) (float64, bool) {
 	return n, true
 }
 
-// isSummaryMessage 认出压缩摘要节点。
 func isSummaryMessage(msg map[string]any) bool {
 	md, ok := msg["metadata"].(map[string]any)
 	if !ok {

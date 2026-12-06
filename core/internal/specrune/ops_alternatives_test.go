@@ -14,7 +14,6 @@ import (
 	"testing"
 )
 
-// newAlternativesRepo 造一个干净仓库 + 一个带 task.json 的活跃任务。
 func newAlternativesRepo(t *testing.T, name string) (root, taskDir string) {
 	t.Helper()
 	root = t.TempDir()
@@ -280,7 +279,7 @@ func TestAlternativesGuidanceHeadingPassesGate(t *testing.T) {
 // 裸标题），或抄进备选段正文成了空句（归档里多篇 design.md 的正文行就是
 // `（否决了哪些做法 + 为什么）`，2026-10-14 第三次撞见）。所以断言从 `## ` 起取到**指引
 // 末尾**而不止行尾：4eec1f2 恰恰是把括号从标题那行挪到下一行，只看标题这一行就漏掉了
-// 它搬家之后的位置，而那正是本次要堵的缺口。
+// 它搬家之后的位置。
 func TestAlternativesGuidanceTitleEntryHasNoParenthetical(t *testing.T) {
 	guidance := designAlternativesGuidance("10-05-guide")
 

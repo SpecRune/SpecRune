@@ -36,7 +36,6 @@ func encodePathComponent(s string) string {
 	return b.String()
 }
 
-// errURI 表示非法的百分号转义。
 var errURI = errors.New("URI malformed")
 
 func decodePathComponent(s string) (string, error) {

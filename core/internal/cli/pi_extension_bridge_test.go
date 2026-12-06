@@ -10,7 +10,7 @@ package cli
 // 改名后权威名是 SPECRUNE_CONTEXT_ID，读取与注入两侧都只用它——硬切，无兼容层
 // （req:engineering#metadata-rename-contract）。
 //
-// TS 侧没有测试设施，与 env_contract_test.go 的定向内容检查同一思路：
+// 与 env_contract_test.go 的定向内容检查同一思路：
 // 把关键行为钉在嵌入源码的文本断言上。断言的是「断裂的教训」而非
 // 实现细节，改动实现时若这些断言碍事，先更新本文件与 req:cli-contract#env-extension-side-notes。
 

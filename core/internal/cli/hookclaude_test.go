@@ -11,8 +11,6 @@ import (
 	"specrune/internal/specrune"
 )
 
-// newHookClaudeApp 建一个 stdin/stdout/stderr 全在内存里的 App。
-//
 // 环境变量用 t.Setenv：测试结束自动还原，不向同包后续测试残留
 // CLAUDE_ENV_FILE（规范：哨兵与缓存不得跨测试残留）。
 func newHookClaudeApp(t *testing.T, stdin string, env map[string]string) (*App, *strings.Builder, *strings.Builder) {
@@ -28,7 +26,7 @@ func newHookClaudeApp(t *testing.T, stdin string, env map[string]string) (*App, 
 	return app, app.Stdout.(*strings.Builder), app.Stderr.(*strings.Builder)
 }
 
-// hookEvent 把事件对象序列化为合法 JSON。路径必须经 Marshal 转义：
+// 路径必须经 Marshal 转义：
 // 手拼进字符串时 Windows 临时目录的反斜杠会变成非法转义序列
 // （`\U`），stdin 在产品侧被当坏 JSON 静默降级，测试就测不到目标分支。
 func hookEvent(t *testing.T, event map[string]any) string {
@@ -40,7 +38,6 @@ func hookEvent(t *testing.T, event map[string]any) string {
 	return string(raw)
 }
 
-// newHookClaudeRepo 建一个已初始化的临时仓库（带一个活跃任务，保证注入块非空）。
 func newHookClaudeRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -94,7 +91,6 @@ func TestHookClaudeBadJSON(t *testing.T) {
 	if errOut.Len() == 0 {
 		t.Error("非 quiet 模式应把降级原因写 stderr")
 	}
-	// quiet 模式压掉 stderr。
 	app2, _, errOut2 := newHookClaudeApp(t, "{ not json", nil)
 	if err := app2.cmdHookClaude([]string{"--quiet"}); err != nil {
 		t.Fatal(err)

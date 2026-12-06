@@ -7,8 +7,6 @@ import (
 	"specrune/internal/jscompat"
 )
 
-// task.py 调用解析
-//
 // 会话的 phase 切片靠的是「什么时候创建了任务、什么时候开始做」这两个信号。
 // 它们只能从历史里的 shell 调用字符串里恢复——会话日志本身不记录 phase。
 // 于是这一段是纯字符串处理，没有任何 I/O。
@@ -101,7 +99,6 @@ func ParseTaskPyCommands(cmd string) []ParsedTaskCommand {
 
 // AppendTaskEvents 把一条 shell 命令里的 task.py create/start 调用记录成事件。
 //
-// 六个平台要为同一件事写一遍同样的 if/else：create 填 Slug，其余填 TaskDir。
 // 这段本身没有平台差异，差异全在**调用点**——命令从哪取、时间戳从哪来、
 // turnIndex 记在哪一轮，那些由各适配器自己负责。
 //

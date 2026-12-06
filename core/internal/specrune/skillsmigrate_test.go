@@ -161,7 +161,6 @@ func TestMigrateSkillsKeepsUserModifiedSourceFile(t *testing.T) {
 		t.Fatal("保留用户改动必须告警")
 	}
 
-	// 二次迁移：目标已一致，源只剩被保留的改动；不得重复搬移或删除它。
 	again, err := MigrateSkills(SkillsOptions{Scope: SkillsScopeGlobal, Dir: root})
 	if err != nil {
 		t.Fatal(err)
@@ -246,7 +245,6 @@ func TestMigrateSkillsSecondRunIsNoop(t *testing.T) {
 		t.Fatalf("二次迁移后项目技能数 = %d，期望 %d", got, skillAssetCount())
 	}
 
-	// 反向迁移后立刻重跑反向也应成功（源侧已清空、目标已受管）。
 	if _, err := MigrateSkills(SkillsOptions{Scope: SkillsScopeGlobal, Dir: root}); err != nil {
 		t.Fatal(err)
 	}

@@ -95,7 +95,7 @@ function seedOldInstall(hostRoot) {
 }
 
 function hostRoots(home) {
-  // global 安装在 --dir 下；把 HOME 指到临时目录，避免读开发者真实配置。
+  // global 安装在 --dir 下
   return { dir: join(home, ".claude") };
 }
 

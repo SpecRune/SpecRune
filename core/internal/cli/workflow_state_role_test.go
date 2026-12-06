@@ -61,7 +61,6 @@ func TestLocalWorkflowStateSubagentRole(t *testing.T) {
 		t.Errorf("缺省 no_task 引导必须原样保留（含 --slug 示例）:\n%s", res.Block)
 	}
 
-	// subagent：delegated 替代 no_task。
 	res = runLocalWorkflowState(t, root, "opencode_ses_child", specrune.RoleSubagent)
 	if res.Status != specrune.StatusDelegated {
 		t.Errorf("subagent status = %q, want delegated", res.Status)
@@ -124,7 +123,6 @@ func TestLocalWorkflowStateDelegatedMissingWorkflowMD(t *testing.T) {
 			res.Block, specrune.DelegatedFallbackBreadcrumb())
 	}
 
-	// 缺省路径：纯状态标记退化原样（逐字节现行为）。
 	res = runLocalWorkflowState(t, root, "opencode_ses_main", "")
 	if res.Status != specrune.StatusNoTask {
 		t.Errorf("缺省 status = %q, want no_task", res.Status)

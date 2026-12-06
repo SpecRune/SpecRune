@@ -62,7 +62,7 @@ type SessionRecord struct {
 
 	// RawBody 是迁移记录的原文正文：旧 journal 块逐字保留（含 `## Session N:`
 	// 标题行）。非空时渲染直接写它，替代由结构化字段拼接的正文章节；普通
-	// 写入路径恒为空，行为不变。
+	// 写入路径恒为空。
 	RawBody string
 
 	Commits []CommitEvidence
@@ -259,7 +259,6 @@ func generateSessionRecordID(now time.Time, exists func(string) bool) string {
 	return base + "-" + randomHex(16)
 }
 
-// randomHex 返回 n 位十六进制随机串。
 func randomHex(n int) string {
 	buf := make([]byte, (n+1)/2)
 	if _, err := rand.Read(buf); err != nil {

@@ -130,7 +130,6 @@ func tokenSourceFlag(flags *argSet) (string, error) {
 	return flags.flag("token-source"), nil
 }
 
-// normalizeTokenSource 校验 --token-source 的取值，空值落到 auto。
 func normalizeTokenSource(raw string) (string, error) {
 	source := strings.ToLower(strings.TrimSpace(raw))
 	switch source {
@@ -171,7 +170,6 @@ func credentialHost(cfg *tracker.Config) (string, error) {
 	return host, nil
 }
 
-// remoteCredentialHost 取本仓库 git remote 的 host，取不到时返回空串。
 func remoteCredentialHost(root string) string {
 	name, err := specrune.DefaultRemoteName(root)
 	if err != nil {

@@ -57,7 +57,7 @@ func toSet(items []string) map[string]bool {
 }
 
 // dispatchCommands 从 `Run` 的分发 switch 里**派生**全部根命令名
-// （`cli.go:82-134`），而不是在测试里另抄一份清单。
+// （`cli.go:105-173`），而不是在测试里另抄一份清单。
 //
 // 为什么必须派生：这份清单此前硬编码 `task|mem` 两组（见
 // TestEmbeddedAssetsOnlyReferenceExistingSubcommands 的历史形态），
@@ -67,7 +67,7 @@ func toSet(items []string) map[string]bool {
 // 「清单漂移」正是本测试要防的那类 bug 自己。
 //
 // 读源码而不是问运行时分发，是因为分发表只存在于 switch 的语法里，没有
-// 可遍历的注册表；`help_test.go:44-45` 已把「重构出一份共享注册表」标为
+// 可遍历的注册表；`help_test.go:45-46` 已把「重构出一份共享注册表」标为
 // 本任务范围外。解析 switch 语法树是那份重构之前能拿到的最强派生。
 //
 // 解析不到任何 case 时必须失败而不是静默返回空集：空集会让下面每一条
@@ -159,8 +159,7 @@ func TestEmbeddedAssetsOnlyReferenceExistingSubcommands(t *testing.T) {
 
 	// 多子命令组从 help_test.go 的 rootSubcommandGroups 取，而不是在这里另抄
 	// 一份字面量：那份表已经指向 taskSubcommands / memSubcommands /
-	// snapshotSubcommands 三个生产清单，只剩 session 组是 test 侧字面量
-	// （help_test.go:60-63 说明为何生产代码里至今没有这份清单）。
+	// snapshotSubcommands 生产清单。
 	// 在此再写一遍 `[]string{"record", "log"}` 就是本文件开头描述的那种漂移
 	// ——清单与实现分叉，而清单正是这份护栏要防的对象。
 	known := map[string]map[string]bool{}
@@ -176,11 +175,11 @@ func TestEmbeddedAssetsOnlyReferenceExistingSubcommands(t *testing.T) {
 		// 分发 switch 里的组内别名，与清单不同源，逐个显式列出。
 		switch name {
 		case "task":
-			subs["ls"], subs["get"] = true, true // task.go:45 / task.go:49
+			subs["ls"], subs["get"] = true, true // task.go:54 / task.go:58
 		case "session":
-			subs["add"] = true // task.go → session.go:27 的 record 别名
+			subs["add"] = true // task.go → session.go:53 的 record 别名
 		case "snapshot":
-			subs["ls"], subs["get"] = true, true // misc.go:335 / misc.go:367
+			subs["ls"], subs["get"] = true, true // misc.go:468 / misc.go:500
 		}
 	}
 
@@ -226,7 +225,7 @@ func TestEmbeddedAssetsOnlyReferenceExistingSubcommands(t *testing.T) {
 }
 
 // TestPlatformsJSONReportsDetectedHost 锁定 `platforms --json` 的输出形状：
-// 平台安装层下线后，它只报运行时探测到的宿主，不再列安装器或「已装配平台」。
+// 它只报运行时探测到的宿主。
 func TestPlatformsJSONReportsDetectedHost(t *testing.T) {
 	t.Setenv("SPECRUNE_PLATFORM", "opencode")
 	var out strings.Builder

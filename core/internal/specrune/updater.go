@@ -562,7 +562,6 @@ func ClassifyMigrations(migrations []MigrationItem, cwd string, hashes TemplateH
 	return result
 }
 
-// dirHasManifestEntries 判断清单是否记录过某目录下的文件。
 func dirHasManifestEntries(dirRelativePath string, hashes TemplateHashes) bool {
 	prefix := strings.TrimSuffix(dirRelativePath, "/") + "/"
 	for key := range hashes {
@@ -773,7 +772,6 @@ type renameDirRewrite struct {
 	to   string
 }
 
-// dirPrefix 把目录路径规整成带结尾 `/` 的前缀。
 func dirPrefix(relativeDir string) string {
 	return strings.TrimSuffix(relativeDir, "/") + "/"
 }
@@ -804,8 +802,6 @@ func remapMigrationItem(item MigrationItem, rewrites []renameDirRewrite) Migrati
 	return item
 }
 
-// migrationSourceExists 判断迁移项的源是否还在。
-//
 // 执行前的存在性检查不是可有可无的防御：同一批里祖先 rename-dir 先把源目录搬走，
 // 后代项再按旧路径执行就会 ENOENT 并中断整条 update；「删源保目标」分支也会让
 // 后代项失效。两种情况都必须按跳过处理。
@@ -1005,8 +1001,6 @@ func applyRenameDir(cwd string, item MigrationItem, templates map[string]string)
 	return true, SaveHashes(cwd, updated)
 }
 
-// dirMatchesCurrentTemplates 判断目录下每个文件是否逐字节等于当前模板。
-//
 // templates 为 nil 时表示「没有可用模板集」，返回 false 走保守路径（搬目录）。
 func dirMatchesCurrentTemplates(cwd, dirRelativePath string, templates map[string]string) bool {
 	if templates == nil {
@@ -1074,7 +1068,6 @@ func dropMigrationSource(cwd string, item MigrationItem) error {
 	return nil
 }
 
-// removeManifestKeysUnder 删除清单里与某个文件/目录源对应的键。
 // 目录按前缀匹配（与 pendingMigrationManifestRoots 同一放宽尺度），文件走精确匹配。
 func removeManifestKeysUnder(cwd, relativePath string) error {
 	hashes := LoadHashes(cwd)
@@ -1241,7 +1234,6 @@ func MergeConfigForForce(cwd, template string) (string, error) {
 	return b.String(), nil
 }
 
-// topLevelKeyRe 匹配 YAML 顶层键（顶格、以字母或下划线开头）。
 var topLevelKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\s*:`)
 
 // ExtractUserConfigBlocks 抽出磁盘内容里那些模板没有的顶层段落。

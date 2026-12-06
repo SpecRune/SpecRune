@@ -104,7 +104,6 @@ func TestApplyWorkflowSyncAppendsOnlyMissingBlocksAndIsIdempotent(t *testing.T) 
 		}
 	}
 
-	// 第二次运行：计划为空、文件逐字节不变。
 	second, err := ApplyWorkflowSync(root)
 	if err != nil {
 		t.Fatalf("第二次 ApplyWorkflowSync: %v", err)

@@ -136,7 +136,6 @@ var hookServeBudgets = map[string]time.Duration{
 	"session.context": 800 * time.Millisecond,
 }
 
-// hookServeDefaultBudget 是档位表里没有的方法的预算。
 const hookServeDefaultBudget = 200 * time.Millisecond
 
 // hookServeStdioWriteBudget 是写**一帧响应**的上限，与按方法的预算档位无关。
@@ -155,7 +154,6 @@ const hookServeStdioWriteBudget = 5 * time.Second
 // 错误/用法错误」，这里取下一个空闲值。
 const hookServeBudgetMissExitCode = 3
 
-// hookServeBudget 按方法查预算。
 func hookServeBudget(method string) time.Duration {
 	if d, ok := hookServeBudgets[method]; ok {
 		return d
@@ -163,7 +161,6 @@ func hookServeBudget(method string) time.Duration {
 	return hookServeDefaultBudget
 }
 
-// hookServeResult 是一次派发的结局。
 type hookServeResult struct {
 	served bool // 预算内完成；false 表示超预算，调用方应结束服务
 	err    error
@@ -280,7 +277,7 @@ func hookDispatchObserved(method string, params json.RawMessage, resp *hookRespo
 			ContextKey string `json:"contextKey"`
 			Prompt     string `json:"prompt"`
 			// Role 是可选的会话角色标记（req:injection-runtime#workflow-state-decision，取值见 specrune.RoleSubagent）。
-			// 由宿主插件按 parentID 判定后传入；缺省 = 主会话，逐字节现行为。
+			// 由宿主插件按 parentID 判定后传入；缺省 = 主会话。
 			Role string `json:"role"`
 		}
 		if err := json.Unmarshal(blankJSON(params), &p); err != nil {

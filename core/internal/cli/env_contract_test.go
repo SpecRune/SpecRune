@@ -68,20 +68,17 @@ var envContract = map[string]string{
 	"SPECRUNE_PLUGIN_DEBUG": "ts-side",
 }
 
-// envReadRe 匹配字面量形式的环境变量读取（"NAME" 为变量名占位）。
 // 注意：本文件注释里不能出现与匹配形状相同的字面量，否则扫描器会扫到自己。
 var envReadRe = regexp.MustCompile(`os\.(?:Getenv|LookupEnv)\(\s*"([A-Z][A-Z0-9_]*)"\s*\)`)
 
-// tsEnvReadRe 匹配内嵌 TS 资产里的 process.env 读取（点号与下标两种写法）。
 var tsEnvReadRe = regexp.MustCompile(`process\.env(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*\])`)
 
-// tsProjectEnvPrefixes 是需要在契约表登记的项目自有前缀。
 // 宿主 OS 变量（LOCALAPPDATA / XDG_CACHE_HOME 等）不在守护范围内。
 // SPEC_RUNE_ 是防错名写法（正确名是 SPECRUNE_）：TS 侧没有类型检查，
 // 错名读取会静默失效，所以一并扫。
 var tsProjectEnvPrefixes = []string{"SPECRUNE_", "SPEC_RUNE_"}
 
-// repoRootFromTest 用 runtime.Caller 定位仓库根：本文件在 core/internal/cli 下，
+// 本文件在 core/internal/cli 下，
 // 向上三级即仓库根。不依赖测试进程 cwd，worktree 与主检出都能跑。
 func repoRootFromTest(t *testing.T) string {
 	t.Helper()

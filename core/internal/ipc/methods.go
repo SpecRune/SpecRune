@@ -138,8 +138,7 @@ type TaskSummary struct {
 	Active bool   `json:"active"`
 	Path   string `json:"path"`
 	// SpecRefs：implement/check manifest 指向 .specrune/spec/ 的条目
-	// （去重、字典序）；无引用省键——看板「共享规范」关联组数据锚，
-	// 与 Rust data.rs 的 spec_refs 同步产出。
+	// （去重、字典序）；无引用省键——看板「共享规范」关联组数据锚
 	SpecRefs []string `json:"specRefs,omitempty"`
 	// WorktreePath 是任务开工所在的 linked worktree 根绝对路径（req:sessions-memory#task-worktree-path-record）；
 	// 主检出内为 null、不展示，故空值省键。

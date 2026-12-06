@@ -419,7 +419,7 @@ function legacyDshCliPath({ env, platform }) {
 // 与旧 locateBundledBinary 的差别：包名不再抄表，按命名规则现算（platforms.cjs）；
 // 但未知 platform-arch（FreeBSD 自编等）仍直接跳过第三档——否则 join() 会把空包名吃掉，
 // 变成 `<npm root>/bin/specrune` 这种碰巧存在的路径被误判成命中。
-// 第三档会 spawn 一次 npm（实测 200-500ms），所以只在安装期调用；运行时探测链
+// 第三档会 spawn 一次 npm（实测 200-500ms）；运行时探测链
 // 由宿主自己实现，不得每轮 hook 都拉一次 npm。
 export function resolveGlobalCli(options = {}) {
   const env = options.env || process.env;
@@ -1787,7 +1787,6 @@ function legacyTemplateKey(targets, rel) {
   return rootRel ? `${rootRel}/${rel}` : rel;
 }
 
-// backupPathFor 为即将被 --force 覆盖的文件找一个不冲突的 .bak 路径。
 // 就地备份而不是另建目录：用户要拿自己的改动和新模板对照时，文件就在旁边。
 function backupPathFor(path) {
   let candidate = `${path}.bak`;

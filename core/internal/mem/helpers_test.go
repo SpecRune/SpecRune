@@ -76,7 +76,6 @@ func TestRelevanceDensity(t *testing.T) {
 	})
 }
 
-// mustTime 把 ISO 串转成 *time.Time，供构造 Filter 用。
 func mustTime(t *testing.T, s string) *time.Time {
 	t.Helper()
 	ms, ok := parseISOMillis(s)

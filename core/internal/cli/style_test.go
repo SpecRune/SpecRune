@@ -4,8 +4,8 @@ package cli
 //
 // ui 包单测锁定样式引擎本身；本文件锁定的是 **cli 链路**：真实命令在
 // 非交互输出（测试注入的 buffer 即非 TTY）下必须零 ANSI，帮助页样式
-// 叠加不得改动 req:cli-contract#cli-self-discovery-contract 契约文本。交互样式需要真终端，沿用 init_test.go
-// 顶部约定不在这里测。
+// 叠加不得改动 req:cli-contract#cli-self-discovery-contract 契约文本。交互样式需要真终端，
+// 不在这里测。
 
 import (
 	"bytes"

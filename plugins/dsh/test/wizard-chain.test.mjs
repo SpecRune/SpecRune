@@ -27,8 +27,6 @@ function extractPureBlock() {
 
 const { buildSteps, advanceDir } = extractPureBlock();
 
-// buildSteps：首参类型 + 展开顺序
-
 test("buildSteps：首参传数组立刻抛明确错误（挡住同类回归，不静默展平）", () => {
   assert.throws(
     () => buildSteps([{ name: "a" }, { name: "b" }], [], []),
@@ -84,18 +82,14 @@ test("advanceDir：clone 落点与 URL 尾段不一致时以 dir()/r.dir 为准�
   const initialGuess = "/guess/tail";
   const cloned = advanceDir({}, { ok: true, dir: "/real/cloned" }, initialGuess);
   assert.equal(cloned, "/real/cloned");
-  // 若步骤自报 dir()，同样压过初始猜值。
   const stepSays = advanceDir({ dir: () => "/step/landing" }, {}, initialGuess);
   assert.equal(stepSays, "/step/landing");
 });
-
-// 源码守卫：call site 必须是单对象（不是数组）+ 无 nextDir 死契约
 
 test("源码守卫：clone/create 的 steps(...) 首参是 { 单对象，不是 [ 数组", () => {
   // 抓出 clone / create 两个 tab 的 onClick chain(steps(...)) 调用实参开头。
   const misuses = SRC.match(/chain\(\s*steps\(\s*\[/g) || [];
   assert.equal(misuses.length, 0, "steps() 首参又被传成数组——正是本次崩溃的形态");
-  // 正向：两处都应出现 steps({ 单对象开头。
   const okSites = SRC.match(/chain\(\s*steps\(\s*\{/g) || [];
   assert.ok(okSites.length >= 2, `期望 clone/create 两处 steps({...})，实际 ${okSites.length} 处`);
 });

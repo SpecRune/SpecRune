@@ -116,7 +116,6 @@ func TestCheckSpecRefsFindsDangling(t *testing.T) {
 // req: 锚点）各自不报。
 func TestProseMarkdownLinkChecked(t *testing.T) {
 	root := writeCheckFixture(t)
-	// 给散文补链接命中点：好链接（本层 + ../ 相对）、坏链接、四类跳过形态、反引号豁免锁。
 	prose := filepath.Join(root, ".specrune/spec/architecture.md")
 	body, err := os.ReadFile(prose)
 	if err != nil {
@@ -154,7 +153,6 @@ func TestProseMarkdownLinkChecked(t *testing.T) {
 	if !got[0].Prose {
 		t.Fatalf("markdown 链接来源的问题应带 Prose 标记（specfix 据此跳过）: %+v", got[0])
 	}
-	// 好链接与四类跳过形态一条都不报
 	for _, ref := range []string{"engineering.md", "guides/index.md", "../spec/engineering.md",
 		"https://example.com/a.md", "mailto:a@b.c", "#architecture",
 		"archive/<YYYY-MM>/x.md", "req:engineering#go-engineering-constraints"} {
@@ -357,7 +355,6 @@ func TestBareDomainStillFiltered(t *testing.T) {
 			t.Errorf("%q 是裸域名，不该进入检查管线", tok)
 		}
 	}
-	// 模块路径与裸域名仍被跳过；裸文件名不再被当成域名跳过。
 	for _, tok := range []string{"golang.org/x/sys", "modernc.org/sqlite"} {
 		if pathLikeToken(tok) {
 			t.Errorf("%q 是模块路径，不该进入检查管线", tok)
@@ -384,7 +381,6 @@ func TestIndexRefDedupesBodyScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// ghost 只报 index-ref 一次，正文不再各报一次 path-ref。
 	if got := findProblems(problems, RefKindIndex, ".specrune/spec/backend/ghost.md"); len(got) != 1 {
 		t.Fatalf("ghost.md 应报 1 条 index-ref，实际: %+v", got)
 	}
@@ -740,7 +736,6 @@ func TestGitIgnoreRuleIsReadNotHardcoded(t *testing.T) {
 		t.Fatalf("%q 不该再报真错误: %+v", probe, got)
 	}
 
-	// 多层读取：仓库根一层、`.specrune/spec/backend/` 一层
 	writeSpecFile(t, root, ".gitignore", "rootprobe/\n")
 	writeSpecFile(t, root, ".specrune/spec/backend/.gitignore", "layerprobe/\n")
 	writeSpecFile(t, root, ".specrune/spec/backend/probe.md",
@@ -782,15 +777,12 @@ func TestBackendLayerAnchorResolves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 负例：backend 层悬空锚点必须报 anchor-ref。
 	if got := findProblems(problems, RefKindAnchor, "req:backend/anchor-fixture#anchor-ghost"); len(got) != 1 {
 		t.Fatalf("backend 层悬空锚点应报 1 条 anchor-ref，实际: %+v", problems)
 	}
-	// 正例：存在的 backend 层锚点不得报。
 	if got := findProblems(problems, RefKindAnchor, "req:backend/anchor-fixture#anchor-existing"); len(got) != 0 {
 		t.Fatalf("存在的 backend 层锚点不应报: %+v", got)
 	}
-	// 单层化：裸名直接命中根目录散文，不再限定某个层目录名。
 	if got := findProblems(problems, RefKindAnchor, "req:architecture#architecture"); len(got) != 0 {
 		t.Fatalf("无层前缀的 req:architecture#architecture 应命中根目录散文（不能被报为悬空），实际: %+v", problems)
 	}
@@ -799,7 +791,6 @@ func TestBackendLayerAnchorResolves(t *testing.T) {
 	if got := findProblems(problems, RefKindAnchor, "req:backend/../architecture#architecture"); len(got) != 1 {
 		t.Fatalf("带 `..` 的穿越引用必须被拒（报 anchor-ref），实际: %+v", problems)
 	}
-	// 锚点形态：散文 `{#slug}` 不算锚点 ⇒ 指向它的引用必须报红。
 	if got := findProblems(problems, RefKindAnchor, "req:backend/prose-anchor#prose-only"); len(got) != 1 {
 		t.Fatalf("散文里的 {#slug} 不算锚点（应报 1 条 anchor-ref），实际: %+v", problems)
 	}
@@ -976,13 +967,11 @@ func TestParallelAnchorsOnHeading(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 正例：并列锚点各自都可解析。
 	for _, ref := range []string{"req:retired#retired-a", "req:retired#retired-b"} {
 		if got := findProblems(problems, RefKindAnchor, ref); len(got) != 0 {
 			t.Errorf("并列锚点 %s 应可解析，实际报: %+v", ref, got)
 		}
 	}
-	// 负例：散文提及不算锚点。
 	if got := findProblems(problems, RefKindAnchor, "req:retired#prose-a"); len(got) != 1 {
 		t.Errorf("散文里提到的 {#prose-a} 不是锚点，引用它必须报红，实际: %+v", problems)
 	}
@@ -1048,7 +1037,6 @@ func TestGoCommentScanningCoversBlockAndTrailing(t *testing.T) {
 			t.Errorf("%q 在字符串字面量里，不是活引用，不该报: %+v", ref, got)
 		}
 	}
-	// 存在的锚点不得报。
 	if got := findProblems(problems, RefKindAnchor, "req:architecture#architecture"); len(got) != 0 {
 		t.Errorf("存在的锚点不该报: %+v", got)
 	}

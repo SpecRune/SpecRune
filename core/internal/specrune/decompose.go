@@ -171,7 +171,6 @@ func countSectionListItems(sections []markdownSection, headings []string, checkb
 	return 0
 }
 
-// listItemRe 认 `- `、`* `、`+ ` 与有序列表 `1. ` 四种列表行。
 var orderedItemRe = regexp.MustCompile(`^\d+[.)]\s+`)
 
 // checkboxRe 认 GFM 任务清单：`- [ ] x` / `- [x] x`，方括号里是一个空格或 x。
@@ -415,7 +414,6 @@ func FindDependencyCycle(adj map[string][]string) []string {
 		for _, next := range adj[n] {
 			switch color[next] {
 			case gray:
-				// 找到环：从栈里 next 的位置截到栈尾，再补一个 next 收口。
 				for i, s := range stack {
 					if s == next {
 						cycle := append(append([]string{}, stack[i:]...), next)

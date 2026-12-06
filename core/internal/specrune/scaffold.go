@@ -837,7 +837,6 @@ func stripJournalMergeRule(content string) string {
 	return strings.Join(out, "\n")
 }
 
-// journalMergeUnionRe 匹配任意空白变体的 journal 归并规则，用于撤除。
 var journalMergeUnionRe = regexp.MustCompile(`journal-\*\.md\s+merge=union`)
 
 // FileTasksKeep 是 `.specrune/tasks/.gitkeep`。它让空目录进入 git：任务目录本身必须被跟踪，

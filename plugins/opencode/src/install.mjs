@@ -1,5 +1,3 @@
-// specrune-opencode 安装器 adapter。
-//
 // 通用编排（参数解析、CLI 定位、状态/哈希/原子写、scope 校验、互斥检测、
 // skills 调用、install/uninstall/status 流程）在包内 lib/installer-core.mjs（随包发布，
 // 源码唯一出处是仓库的 npm/cli/lib/installer-core.mjs）；
@@ -13,7 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // 共享安装核心随插件包发布：stage 把仓库里的 npm/cli/lib/installer-core.mjs 复制成
-// 包内 lib/installer-core.mjs。插件不再依赖 specrune 包——CLI 是机器上的全局共享
+// 包内 lib/installer-core.mjs。插件不依赖 specrune 包——CLI 是机器上的全局共享
 // 二进制，不由每个插件各带一份。源码仓库里没有这份副本，回退到仓库内父包；
 // 两档都解析不到说明插件包缺文件，给可操作错误而不是裸 ERR_MODULE_NOT_FOUND 堆栈。
 const BUNDLED_CORE = new URL("../lib/installer-core.mjs", import.meta.url);
@@ -117,7 +115,6 @@ project 模式缺 .specrune/workflow.md 时先自动运行 specrune init --dir <
 退出码: 0 成功，1 运行失败，2 用法错误。
 `;
 
-// listMarkdown 读包内一个目录的 .md，返回安装后的 POSIX 相对路径与正文。
 // 排序让安装计划与状态文件稳定：每次 install 给出不同顺序会让「这次改了什么」
 // 没法用 diff 看。
 function listMarkdown(srcDir, targetDir) {

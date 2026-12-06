@@ -30,7 +30,6 @@ func TestLoadManifestDistinguishesCorruptFromAbsent(t *testing.T) {
 	if _, state := LoadManifest(dir); state != ManifestCorrupt {
 		t.Fatalf("旧扁平格式应为 ManifestCorrupt，得到 %v", state)
 	}
-	// 合法 v2 清单。
 	if err := SaveHashes(dir, TemplateHashes{"a.md": ComputeHash("x")}); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +46,6 @@ func TestUnverifiedAnalysisNeverReportsUserDeleted(t *testing.T) {
 	dir := t.TempDir()
 	hashes := TemplateHashes{"a.md": ComputeHash("v1")}
 	templates := map[string]string{"a.md": "v1", "b.md": "v2"}
-	// a.md 在磁盘上缺失，清单登记过：可信态判 user-deleted，不可信态判 new。
 	trusted, err := AnalyzeChanges(dir, hashes, templates, nil)
 	if err != nil {
 		t.Fatal(err)

@@ -133,7 +133,6 @@ func SkillsManifestPath(scope, projectRoot string) (string, error) {
 	}
 }
 
-// skillsGlobalRoot 返回全局共享技能根 ~/.agents/skills。
 func skillsGlobalRoot() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
@@ -376,13 +375,10 @@ func removeString(list []string, value string) []string {
 	return out
 }
 
-// skillsManifestEmpty 判断清单是否已没有任何所有权记录。
 func skillsManifestEmpty(m *SkillsManifest) bool {
 	return m == nil || (len(m.Adapters) == 0 && len(m.Files) == 0 && len(m.Extras) == 0)
 }
 
-// skillFileKey 返回一个资产文件在清单里的键。
-//
 // 全局清单的键相对共享根（specrune-next/SKILL.md），项目清单的键相对项目根
 // （.agents/skills/specrune-next/SKILL.md）。
 func skillFileKey(scope, skill, rel string) string {
@@ -818,7 +814,6 @@ func RemoveSkills(opts SkillsOptions) (*SkillsResult, error) {
 	return res, nil
 }
 
-// removeSkillsExtraForTarget 清理一个额外落点下的全部受管技能。
 func removeSkillsExtraForTarget(extraRoot, sharedRoot string, force, dryRun bool) (removed []string, kept bool, warnings []string, err error) {
 	seen := map[string]bool{}
 	for _, skill := range assets.Skills() {
@@ -1030,7 +1025,6 @@ func manifestSkillNames(m *SkillsManifest, projectPrefix string) []string {
 	return out
 }
 
-// duplicateSkillsWarning 报告同一技能同时出现在 global 与 project 两个 scope。
 func duplicateSkillsWarning(projectRoot string) []string {
 	projectManifest, projectOK, err := LoadSkillsManifest(ProjectSkillsManifestPath(projectRoot))
 	if err != nil || !projectOK || projectManifest.Scope != SkillsScopeProject {
@@ -1318,8 +1312,6 @@ func MergeProjectSkillHashes(projectRoot string, hashes TemplateHashes) Template
 	return out
 }
 
-// hasLegacyProjectSkills 判断项目里是否已有旧版 init 安装的共享技能。
-//
 // init 不再写技能，但旧项目的 `.agents/skills/specrune-*` 仍有效；这里只用来
 // 给出迁移提示，不决定是否删除任何文件。
 func hasLegacyProjectSkills(projectRoot string) bool {

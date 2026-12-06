@@ -25,7 +25,6 @@ import (
 	"specrune/internal/jscompat"
 )
 
-// parseDialogueRole 只认这两个角色。
 func parseDialogueRole(v any) (Role, bool) {
 	s, ok := v.(string)
 	if !ok {
@@ -95,8 +94,6 @@ var codexRolloutNameRe = regexp.MustCompile(`^rollout-(\d{4}-\d{2}-\d{2}T\d{2}-\
 
 var codexNameTimeRe = regexp.MustCompile(`T(\d{2})-(\d{2})-(\d{2})`)
 
-// codexTimeFromName 从文件名里的时间戳恢复 ISO 字符串。
-//
 // 文件名用 `-` 分隔时分秒，替换回 `:` 再按 **UTC** 解析（末尾补 `Z`）。解析不出来
 // 返回空串：上游会抛 RangeError 带崩整条命令，畸形文件名不该有这种权力。
 func codexTimeFromName(raw string) string {
@@ -190,8 +187,6 @@ func CodexListSessions(f Filter) []Session {
 	return out
 }
 
-// buildTurnFromMessage 把一条 Codex message 的 content 拼成一轮。
-//
 // 只取 `input_text` / `output_text` 两类分片：其它类型（reasoning、加密负载、
 // 工具输出）不是对话。`totalRaw` 是**原始**长度，供引导轮次判定。
 func buildTurnFromMessage(role Role, parts []any) (Turn, bool) {
@@ -205,8 +200,6 @@ func buildTurnFromMessage(role Role, parts []any) (Turn, bool) {
 	return Turn{Role: role, Text: merged}, true
 }
 
-// codexTurnPool 是带「按出现次数去重」的轮次池。
-//
 // 用一个文本集合去重是错的：`ok` / `继续` 在一次真实会话里会发几十遍，每一次
 // 都是独立的一轮。按出现次数计数才能做到：`replacement_history` 里对池中已有
 // 轮次的复制品按次数各跳过一次，而真正的重复发言得以保留。
@@ -236,8 +229,6 @@ func (p *codexTurnPool) bump(turn Turn) {
 	p.counts[k]++
 }
 
-// absorbRetainedHistory 并入 Codex 跨压缩保留下来的对话。
-//
 // 池里已有的丢弃；其余插到已收集轮次**之前**，保留历史在时间上是这个文件所展示
 // 内容的更早前缀。返回找回的轮次，供调用方平移事件下标。
 //

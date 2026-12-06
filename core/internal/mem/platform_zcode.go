@@ -46,8 +46,6 @@ func zcodeWarnings() SQLiteWarningCopy {
 	}
 }
 
-// zcodeToISO 把 epoch 毫秒转成 ISO 字符串。
-//
 // 上游只判 `typeof number && > 0`、没有上界，于是 Infinity 会让 toISOString() 抛 RangeError
 // 把命令带崩。本实现退化成「没有时间戳」：一条荒谬的时间戳不该有中止整条命令的权力。
 func zcodeToISO(epochMs any) string {
@@ -58,8 +56,6 @@ func zcodeToISO(epochMs any) string {
 	s, _ := jsToISOString(v)
 	return s
 }
-
-// 会话内数据。
 
 type zcodeMessageRow struct {
 	ID          string
@@ -85,7 +81,6 @@ func newZcodeSessionStore() *zcodeSessionStore {
 	}
 }
 
-// zcodeScanMessagesAndParts 扫描并组装。sessionID 为空串表示「整库」。
 func zcodeScanMessagesAndParts(db *SQLiteReadOnly, sessionID string, filterBySession bool) (*zcodeSessionStore, error) {
 	messageTable, err := db.FindTable(zcodeMessageTable)
 	if err != nil {
@@ -216,8 +211,6 @@ func PrepareZcodeSessionStore(dbPath string, w *Warnings) {
 // ReleaseZcodeSessionStore 释放预热缓存。
 func ReleaseZcodeSessionStore() { zcodePreparedStore.release() }
 
-// zcodeReadSessionMessages 读单个会话；编排层已预热同路径整库缓存时直接复用，否则按会话
-// 过滤地扫一遍（只保留这一个会话的行）。
 func zcodeReadSessionMessages(dbPath, sessionID string, w *Warnings) ([]zcodeMessageRow, map[string][]zcodePartRow) {
 	if prepared, ok := zcodePreparedStore.get(dbPath); ok {
 		return prepared.MessagesBySession[sessionID], prepared.PartsByMsg
@@ -245,8 +238,6 @@ func zcodeCompactionMarkerSummaryID(data map[string]any) (string, bool) {
 	return s, ok
 }
 
-// zcodeCompactSummaryMessageIDs 找出哪些消息承载了压缩摘要。
-//
 // ZCode 的压缩会写两个标记：
 //   - 一条 assistant 标记，带 `replace: true` 与 `summaryMessageId`
 //   - 一条摘要消息，带正文，外加一个含 `tail_start_id` / `compactBoundary`
@@ -277,8 +268,6 @@ func zcodeCompactSummaryMessageIDs(messages []zcodeMessageRow, partsByMsg map[st
 
 const zcodeCompactionDetail = "context compacted here; the turns above are still in the ZCode database"
 
-// zcodeBuildTextTurn 一条消息 = 一轮：把它的 text 分片拼起来再清洗。没有文本
-// 存活的消息被丢弃。
 func zcodeBuildTextTurn(msg zcodeMessageRow, parts []zcodePartRow, summaryIDs map[string]bool) (Turn, bool) {
 	// keepEmpty=true：无条件收录清洗结果，于是分段之间会多出空行
 	// （`a\n\n\n\nb` 而不是 `a\n\nb`）。OpenCode 那边只收录非空的。看着像笔误，

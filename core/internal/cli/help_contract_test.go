@@ -142,7 +142,6 @@ func TestInitHelpHasNoPlatformRegistry(t *testing.T) {
 			t.Errorf("init 帮助仍提到已删除的平台旗标 %s:\n%s", banned, out)
 		}
 	}
-	// 帮助必须给出可行动的插件安装指引。
 	for _, want := range []string{
 		"npm i -g specrune-opencode",
 		"specrune-opencode install",

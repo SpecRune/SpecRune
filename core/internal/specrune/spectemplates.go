@@ -311,8 +311,6 @@ func resolvePkgSpecProjectType(root, pkgPath string) SpecProjectType {
 	return NormalizedSpecType(DetectSpecProjectType(dir))
 }
 
-// writeSpecDocs 铺一个规范根的层文档。
-//
 // pkgDir 为空表示单仓库（`spec/` 根），非空表示 monorepo 的 `spec/<pkg>/`。
 func writeSpecDocs(t SpecProjectType, pkgDir string, write specWriter, mkdir specMkdir) error {
 	base := DirWorkflow + "/" + DirSpec

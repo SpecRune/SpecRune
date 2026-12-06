@@ -1,0 +1,29 @@
+{
+  "id": "comment-noise-cleanup",
+  "name": "comment-noise-cleanup",
+  "title": "清理代码注释里的废话，只留必须内容",
+  "description": "按规范判据（删掉这行注释，读者会不会做错改动）审计全部受版本管理的源码注释：删掉复述代码、历史叙述、自证清白的废话；保留 req: 追踪标记、被规范引用的原文、指令与真正的为什么；机械证明只动了注释，并重新锚定规范里的行号引用。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-06",
+  "completedAt": "2026-12-06",
+  "branch": "feat/comment-noise-cleanup",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "验收 6 条 / 交付物 3 个：其中 5 条验收与全部交付物由一次 PR 的一轮清理覆盖；第 6 条（顺带发现的处置）是同一条判据在同一批文件上的延伸，拆成子任务只会多一轮同样的证明与评审，不拆。",
+  "relatedFiles": [],
+  "notes": "- [2026-12-06] 追加范围：顺带发现里与代码对不上的注释也要删（用户 2026-12-06 指示）；PR #150 不变",
+  "meta": {
+    "pr_url": "https://github.com/SpecRune/SpecRune/pull/150"
+  }
+}

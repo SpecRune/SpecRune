@@ -42,7 +42,6 @@ type taskSlotBlock struct {
 	want   []string
 }
 
-// dispatchBlock 造一份只设置 dispatch 子键的配置。
 func dispatchBlock(kv map[string]any) *Config {
 	return &Config{Raw: map[string]any{"dispatch": kv}}
 }
@@ -326,7 +325,6 @@ func TestBreadcrumbBodyCarriesRealBreadcrumbID(t *testing.T) {
 	if strings.Contains(crumb, "{task}") {
 		t.Errorf("渲染产物仍含 `{task}` 占位符：\n%s", crumb)
 	}
-	// 反向：填进去的不得是目录引用形态。
 	if strings.Contains(crumb, active.TaskRef) {
 		t.Errorf("正文填的是 TaskRef %q 而非 BreadcrumbID %q：\n%s", active.TaskRef, slug, crumb)
 	}

@@ -10,7 +10,6 @@ import (
 // 主题优先加权轮转。优先包每轮取 1 个、普通包每 2 轮取 1 个（吞吐×2）；
 // 无优先声明时逐位退化为 req:sessions-memory#journal-to-session-conversion 纯轮转；拼错的包名必须告警而不是静默。
 
-// compileForWithPriority 是 compileFor 的带优先包变体。
 func compileForWithPriority(t *testing.T, root, taskDir string, priority []string) *CompileResult {
 	t.Helper()
 	res, err := CompileContext(CompileParams{RepoRoot: root, TaskRef: taskDir, Agent: "research", PriorityPkgs: priority})
@@ -142,7 +141,6 @@ func TestCompileAdoptsLatestDispatchPriority(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 显式优先：底单记 desktop、显式要 backend——不采用底单。
 	res, err := CompileContext(CompileParams{
 		RepoRoot: root, TaskRef: taskDir, Agent: "research", PriorityPkgs: []string{"backend"},
 	})
@@ -156,7 +154,6 @@ func TestCompileAdoptsLatestDispatchPriority(t *testing.T) {
 		t.Fatal("显式声明的编译不应受底单影响")
 	}
 
-	// 裸 compile：采用底单的 desktop，采用来源进 Warnings。
 	res, err = CompileContext(CompileParams{RepoRoot: root, TaskRef: taskDir, Agent: "research"})
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +165,6 @@ func TestCompileAdoptsLatestDispatchPriority(t *testing.T) {
 		t.Fatal("底单回填的编译应与显式声明同参数等价（Block 逐字节相等）")
 	}
 
-	// 无底单的任务不回填：退化为既有纯轮转，无采用告警。
 	root2, taskDir2 := compileFixture(t, "adopt-none")
 	writeSpecFile(t, root2, ".specrune/spec/backend/index.md", "# backend\n")
 	writeSpecFile(t, root2, ".specrune/spec/desktop/index.md", "# desktop\n")
@@ -193,7 +189,7 @@ func TestDispatchBlankDoesNotInheritStalePriority(t *testing.T) {
 	if _, err := Dispatch(root, taskDir, "desktop-remote-terminal", nil); err != nil {
 		t.Fatal(err)
 	}
-	// 连发两单，靠亚秒精度让「最新」判定确定指向后一单（曾用 Sleep 隔开）。
+	// 连发两单，靠亚秒精度让「最新」判定确定指向后一单。
 	rec, err := Dispatch(root, taskDir, "plain-topic", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +198,6 @@ func TestDispatchBlankDoesNotInheritStalePriority(t *testing.T) {
 		t.Fatalf("无信号派发不应继承旧底单主题，实际 %v", rec.PriorityPkgs)
 	}
 
-	// 最近底单无信号：裸 compile 不回溯更早的 desktop 信号。
 	res, err := CompileContext(CompileParams{RepoRoot: root, TaskRef: taskDir, Agent: "research"})
 	if err != nil {
 		t.Fatal(err)

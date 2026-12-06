@@ -10,8 +10,7 @@ import (
 	"strings"
 )
 
-// 本文件承载「单个任务上的原子操作」，供守护进程方法处理器与 CLI 直调兜底共用；
-// 两条路径必须调用同一份实现，否则会出现「守护进程在跑时对、退出后错」的行为差异。
+// 本文件承载「单个任务上的原子操作」
 
 // AppendContextEntry 向某个上下文的 jsonl 清单追加一条条目。去重由调用方负责。
 func AppendContextEntry(taskDir, jsonlName, file, reason string) error {
@@ -262,8 +261,6 @@ func appendNote(existing, line string) string {
 	return existing + line
 }
 
-// design.md 的备选章节：别名、判据与问题文案
-
 // AlternativesHeadings 是 design.md 里备选方案章节的合法标题。
 //
 // 只认两个别名是刻意的：放宽匹配就回到「标题各写各的」原点。
@@ -361,7 +358,6 @@ func headingIsAlternatives(heading string) bool {
 		!strings.EqualFold(base, note)
 }
 
-// hasAlternativesSection 判断 design.md 正文里有没有备选章节。
 func hasAlternativesSection(markdown string) bool {
 	for _, sec := range scanMarkdownSections(markdown) {
 		if headingIsAlternatives(sec.Heading) {
@@ -557,7 +553,6 @@ func dependencyProblems(repoRoot string, t *TaskInfo) []string {
 			if got == "" {
 				got = "（无父任务）"
 			}
-			// 同一条边会被父子两侧各看到一次：两个任务都带着依赖时，只报一次。
 			problems = append(problems, fmt.Sprintf(
 				"依赖不是同一父下的兄弟: %s -> %s（%s 的父任务是 %s）",
 				t.DirName, dep, dep, got))

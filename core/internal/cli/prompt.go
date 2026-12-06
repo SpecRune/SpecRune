@@ -19,7 +19,6 @@ import (
 // 终端读入分离：终端读入沿用本仓库惯例不进单测（交互路径需要真终端，见
 // init_test.go 顶部注释）。
 
-// stdinInteractive 判断 stdin 是否来自终端。
 func (a *App) stdinInteractive() bool {
 	return a.Stdin != nil && isTerminal(a.Stdin)
 }
@@ -35,8 +34,6 @@ func (a *App) lineReader() *bufio.Reader {
 	return a.inputReader
 }
 
-// chooseOption 弹一个单选列表，返回选中项的 value。
-//
 // 回车 = 默认项；序号 1..n 或选项值直输皆可；非法输入重新提示；
 // EOF / Ctrl+D / 非交互 stdin 返回 ""（拿不到有效选择，交由调用方兜底）。
 func (a *App) chooseOption(message string, items []ui.Option, defaultIdx int) string {
@@ -46,8 +43,6 @@ func (a *App) chooseOption(message string, items []ui.Option, defaultIdx int) st
 	}
 	return items[idx].Value
 }
-
-// update 冲突文件：六选一 + apply-to-all
 
 // conflictOptions 是 update 冲突文件的选项表，形状与上游一致：三个单文件
 // 动作 + 三个「对本批剩余冲突全部生效」。
@@ -81,8 +76,6 @@ func applyConflictChoice(choice string, applyAll *string) string {
 	}
 	return ""
 }
-
-// update 迁移项：逐条三选一
 
 // migrationOptions 是单条迁移项的选项表，与上游一致：备份执行是默认——
 // 它在任何磁盘状态下都不丢内容。

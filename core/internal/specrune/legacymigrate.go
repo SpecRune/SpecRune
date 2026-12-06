@@ -158,7 +158,6 @@ func movePath(root, srcAbs, dstAbs string) error {
 // 返回被改动的文件（仓库相对 POSIX 路径，已排序）。
 func RewriteLegacyRules(root string) ([]string, error) {
 	var changed []string
-	// 根 .gitattributes：先改写旧根引用，再撤除已废弃的 journal 归并规则。
 	gaChanged := false
 	if ok, err := rewriteFileToken(filepath.Join(root, ".gitattributes"), LegacyDirWorkflow, DirWorkflow); err != nil {
 		return changed, err
@@ -173,7 +172,6 @@ func RewriteLegacyRules(root string) ([]string, error) {
 	if gaChanged {
 		changed = append(changed, ".gitattributes")
 	}
-	// 根 .gitignore：改写旧根引用。
 	if ok, err := rewriteFileToken(filepath.Join(root, ".gitignore"), LegacyDirWorkflow, DirWorkflow); err != nil {
 		return changed, err
 	} else if ok {

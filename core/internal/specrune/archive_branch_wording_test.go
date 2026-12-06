@@ -11,9 +11,6 @@ import (
 // 撞在一起的结果，不是用户「写错」了某个字段。报错要说事实并并列给两条出路，
 // 且不得出现任何特定项目的分支纪律名词——这条校验是产品行为，不替用户判断
 // 其项目该不该走分支。
-//
-// 判定本身不在这里钉：这条用例只断言字符串，判定与 --skip-branch-validation
-// 的放行行为是既有契约，未被本任务触碰。
 
 // wordingRepo 造一个含 workflow.md 的 git 仓库，并把当前分支固定成 base_branch
 // 的值——CreateTask 会把 base_branch 记成仓库默认分支（无远端时退回当前分支），
@@ -41,7 +38,6 @@ func wordingRepo(t *testing.T) string {
 	return root
 }
 
-// branchCollisionTask 建一个 base_branch 与 branch 相同的任务。
 func branchCollisionTask(t *testing.T, root, slug string) (ref, dir string) {
 	t.Helper()
 	base := CurrentBranchName(root)
@@ -109,7 +105,6 @@ func TestArchiveBranchCollisionWording(t *testing.T) {
 	}
 	msg := err.Error()
 
-	// 两条出路都要在：切分支后 set-branch，或跳过校验直接归档。
 	for _, want := range []string{
 		"specrune task set-branch",
 		"--skip-branch-validation",
@@ -130,7 +125,6 @@ func TestArchiveBranchCollisionWording(t *testing.T) {
 		}
 	}
 
-	// 被拒绝的归档什么都没动：任务目录仍在活跃树。
 	if _, statErr := os.Stat(dir); statErr != nil {
 		t.Errorf("被拒绝的归档移动了任务目录: %v", statErr)
 	}
@@ -142,7 +136,6 @@ func TestStartBranchCollisionWarning(t *testing.T) {
 	root := wordingRepo(t)
 	joined := startedCollisionTask(t, root, "wording-start")
 
-	// 口径与归档同源：说事实，给下一步，不评判动机。
 	for _, want := range []string{"base_branch", "现在切分支", "specrune task set-branch"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("start 预警缺少片段 %q:\n%s", want, joined)

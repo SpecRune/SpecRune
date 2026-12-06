@@ -124,7 +124,6 @@ settings.json 合并只动本工具的两条挂载：
 退出码: 0 成功，1 运行失败，2 用法错误。
 `;
 
-// listMarkdown 读包内一个目录的 .md，返回安装后的 POSIX 相对路径与正文。
 // 排序让安装计划与状态文件稳定：每次 install 给出不同顺序会让「这次改了什么」
 // 没法用 diff 看。
 //
@@ -162,18 +161,14 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx = {}) {
 }
 
 // defaultSettings 只写本工具的两条挂载。
-//
-// 刻意不照抄 Go 侧的出厂模板（它还带 enableSkillCommands）：那个键在本工具的
-// 擦除面之外，装进来却卸不掉，会让「uninstall 清干净」变成假的。
 export function defaultSettings() {
   return (
     JSON.stringify({ extensions: [EXTENSION_MOUNT], prompts: [PROMPTS_MOUNT] }, null, 2) + "\n"
   );
 }
 
-// sameMount 判断两个挂载路径是否指向同一个文件。
 // `./extensions/specrune/index.ts` 与 `extensions/specrune/index.ts` 在 Pi 眼里
-// 是同一个；按字面比较会重复插入，配置越跑越乱。与 Go 的 sameExtensionMount 同义。
+// 是同一个；按字面比较会重复插入，配置越跑越乱。
 function sameMount(a, b) {
   const norm = (s) =>
     s
@@ -230,10 +225,10 @@ export function mergeSettings(raw) {
 }
 
 // scrubSettings 只摘掉本工具的两条挂载，其它键原样保留。
-// 空数组删除对应键，与 Go 的 ScrubPiSettings 同语义：留一个 `[]` 会让
+// 空数组删除对应键：留一个 `[]` 会让
 // 「这个文件还有我们的足迹吗」这种判断永远为真。
 //
-// removePrompts 默认 true（与 Go 的 ScrubPiSettings 一致）。调用方在**没有证据**
+// removePrompts 默认 true。调用方在**没有证据**
 // 证明 `./prompts` 是本工具写的时应传 false：那是 Pi 的约定俗成名，用户的
 // 目录挂载完全可能写成同一个值，摘掉它就是丢配置。
 export function scrubSettings(raw, { removePrompts = true } = {}) {
@@ -336,7 +331,7 @@ function detectOtherScope(targets) {
   return { ...other, found, installed: found.length > 0 };
 }
 
-// 与迁移前逐字一致：测试锁的是「拒绝 + 指出另一 scope + 提示 --force」。
+// 测试锁的是「拒绝 + 指出另一 scope + 提示 --force」。
 function otherScopeError(other) {
   return (
     `specrune-pi: 检测到 ${other.scope} scope 已有 Pi 安装` +
@@ -372,8 +367,6 @@ function binaryUsable(path) {
     return false;
   }
 }
-
-// 混合所有权配置：settings.json 键级合并/擦除
 
 function mergeOwnedConfig(targets, templates, opts, ctx) {
   const settingsAbs = settingsPath(targets);
@@ -449,8 +442,6 @@ function scrubOwnedConfig(targets, state, opts, ctx) {
   if (!opts.dryRun) ctx.atomicWriteFile(settingsAbs, scrubbed.content);
   return { label: "settings", action: "updated", path: settingsAbs };
 }
-
-// status / 输出：保持迁移前逐字一致
 
 // 返回完整 payload 而不是增量：settings 在旧输出里位于 files 与 skills 之间，
 // 只有控制字段顺序才能保持 status --json 的字节级兼容。

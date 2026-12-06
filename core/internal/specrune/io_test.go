@@ -40,7 +40,6 @@ func TestWriteFileAtomicReplaceFailureKeepsTarget(t *testing.T) {
 	if !info.IsDir() {
 		t.Fatalf("替换失败后既有目标被替换成了非目录（数据被销毁）: mode=%v", info.Mode())
 	}
-	// 临时文件必须被清理，不留半截产物。
 	entries, rerr := os.ReadDir(dir)
 	if rerr != nil {
 		t.Fatal(rerr)

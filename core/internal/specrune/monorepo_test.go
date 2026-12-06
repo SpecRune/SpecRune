@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// 写入辅助：建目录 + 落文件，路径相对 root。
 func writeFileT(t *testing.T, root, rel, content string) {
 	t.Helper()
 	abs := filepath.Join(root, filepath.FromSlash(rel))

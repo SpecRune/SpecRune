@@ -164,8 +164,8 @@
 
 | 路径 | hash 来源 | `stable` 怎么来 | 落盘 |
 |---|---|---|---|
-| 子代理 | `sha256(res.Block)`（`core/internal/specrune/context.go`） | 与**上一轮同任务同角色**的 `hash` 比：`prev.Hash == res.Hash`（`:448`） | **无条件落盘**，失败只加 Warning（`:482`） |
-| 会话 | `sha256(stableText)`（`core/internal/specrune/snapshot.go`） | hash 相同 → **不新建记录**，改调 `markSnapshotStable` 就地标 `true`（`:421`） | 在 `SaveSessionSnapshot` 内部 |
+| 子代理 | `sha256(res.Block)`（`core/internal/specrune/context.go`） | 与**上一轮同任务同角色**的 `hash` 比：`prev.Hash == res.Hash`（`:447`） | **无条件落盘**，失败只加 Warning（`:481`） |
+| 会话 | `sha256(stableText)`（`core/internal/specrune/snapshot.go`） | hash 相同 → **不新建记录**，改调 `markSnapshotStable` 就地标 `true`（`:420`） | 在 `SaveSessionSnapshot` 内部 |
 
 > **不要把子代理的落盘语义套到会话路径上。** `SaveSessionSnapshot`（`core/internal/specrune/snapshot.go`）：
 > `contextKey == ""` 直接返回，hash 相同走 `markSnapshotStable` **不新建**，只有 hash 变化才
@@ -196,8 +196,8 @@
 ### 取值链（`localWorkflowState`，`core/internal/cli/context.go` 的 `App.cmdInject`）
 
 ```
-ResolveActiveTask(root, contextKey)            // cli/context.go:467
-  → DeriveWorkflowStatusForRole(active, role)  // :468  workflow.go:379
+ResolveActiveTask(root, contextKey)            // cli/context.go:461
+  → DeriveWorkflowStatusForRole(active, role)  // :468  workflow.go:378
   → 跳过逃生口 ShouldSkipBreadcrumb(prompt, keyword)  // :470
   → LoadWorkflow(root)                         // :477
       失败 → StatusDelegated ? DelegatedFallbackBreadcrumb() : "[workflow-state:<status>]"
@@ -319,7 +319,7 @@ func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string {
 // 基例：没有预算也不删，模型仍然知道「这份规范存在、没读」
 res.Dropped = append(res.Dropped, DroppedEntry{
     File: m.Rel, Reason: m.DropReason, Source: m.Source, Bytes: m.Original,
-})   // context.go:377
+})   // context.go:376
 ```
 
 **反例**——为 `stable` 单独跑一次构建：
@@ -330,7 +330,7 @@ res.Dropped = append(res.Dropped, DroppedEntry{
 ctxStable, _ := specrune.BuildSessionContext(root, key, specrune.SessionBuildOptions{SkipGit: true})
 ctxVol, _ := specrune.BuildSessionContext(root, key, specrune.SessionBuildOptions{}) // 又一次 git
 
-// 对：一次构建，split 分两路渲染（cli/context.go:183）
+// 对：一次构建，split 分两路渲染（cli/context.go:181）
 //     split 是渲染 stable + volatile 的唯一实现（`sessionModes`），没有第二条路径
 ctx, _ := specrune.BuildSessionContext(root, key, opts)
 res.Stable = specrune.RenderSessionStable(ctx, cfg)

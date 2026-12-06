@@ -92,7 +92,6 @@ func TestAppendixNotInjectedBodyGetsPointer(t *testing.T) {
 func TestAppendixSkippedForArtifact(t *testing.T) {
 	root, taskDir := compileFixture(t, "artifact")
 	const marker = "ARTIFACT-APPENDIX-7731"
-	// fixture 已放一份 prd.md，这里换成带附录的版本。
 	if err := os.WriteFile(filepath.Join(TasksDir(root), taskDir, FilePRD),
 		[]byte("# PRD\n\n需求\n\n## 附录\n\n"+marker+"\n"), 0o644); err != nil {
 		t.Fatal(err)

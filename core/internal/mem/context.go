@@ -6,20 +6,16 @@ import (
 	"strings"
 )
 
-// 对话窗口下钻
-//
 // 解析一个会话、可选地合并子智能体、然后在预算内选出「最少量但够用」的轮次。
 // 这里的原则是：宁可少给几轮高命中密度的对话，也不要把整个会话倒出来——
 // 后者的有效信息密度会被淹没。
 
-// ContextDefaults 是 readMemContext 各参数缺省值。
 const (
 	DefaultContextTurns    = 3
 	DefaultContextAround   = 1
 	DefaultContextMaxChars = 6000
 )
 
-// selectedContext 是 SelectContextTurns 的结果。
 type selectedContext struct {
 	Turns         []ContextTurn
 	TotalHitTurns int
@@ -104,7 +100,7 @@ func SelectContextTurns(turns []Turn, grep string, nTurns, around, maxChars int)
 		}
 	}
 
-	// 每个命中向两侧各扩 around 轮；用 set 去重，多个命中常常共享上下文。
+	// 用 set 去重，多个命中常常共享上下文。
 	display := map[int]bool{}
 	for _, idx := range hitIndices {
 		lo := max(idx-around, 0)

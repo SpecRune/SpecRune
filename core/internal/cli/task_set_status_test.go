@@ -109,7 +109,6 @@ func TestTaskSetStatusRejectsDone(t *testing.T) {
 	if code := app.Run([]string{"task", "set-status", "fin", "done"}); code != 2 {
 		t.Errorf("退出码 = %d, want 2", code)
 	}
-	// 报错之外不能碰盘。
 	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusPlanning {
 		t.Errorf("被拒的调用改写了 status: %v", data["status"])
 	}
@@ -226,7 +225,6 @@ func TestTaskSetStatusAppendsNotesWithoutClobbering(t *testing.T) {
 func TestTaskSetStatusRejectsUnknownStatus(t *testing.T) {
 	app, _, dir, _ := newStatusTestTask(t, "bad")
 
-	// 非法值：UsageError（经 Run 映射即退出码 2）且一次列出全部可用值。
 	err := app.cmdTask([]string{"set-status", "bad", "donee"})
 	var ue *UsageError
 	if !errors.As(err, &ue) {
@@ -257,7 +255,6 @@ func TestTaskSetStatusRejectsUnknownStatus(t *testing.T) {
 		t.Errorf("缺状态参数退出码 = %d, want 2", code)
 	}
 
-	// 报错之外不能碰盘。
 	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusPlanning {
 		t.Errorf("被拒的调用改写了 status: %v", data["status"])
 	}
@@ -269,7 +266,6 @@ func TestTaskSetStatusIsReversible(t *testing.T) {
 
 	today := time.Now().Format("2006-01-02")
 
-	// 非终态：改状态但**不许动指针**，也不许留脏日期。
 	if err := app.cmdTask([]string{"set-status", "rev", "in_progress"}); err != nil {
 		t.Fatalf("set-status in_progress: %v", err)
 	}
@@ -456,7 +452,6 @@ func TestTaskSetStatusRejectsEmptyNote(t *testing.T) {
 		}
 	}
 
-	// 被拒的调用不许碰盘。
 	if data := readTaskJSON(t, dir); data["status"] != specrune.StatusPlanning {
 		t.Errorf("被拒的调用改写了 status: %v", data["status"])
 	}

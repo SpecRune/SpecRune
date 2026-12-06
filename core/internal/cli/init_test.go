@@ -144,7 +144,6 @@ func TestInitFromNpxCacheOnlyHints(t *testing.T) {
 		t.Fatalf("启动器已提示过时 init 不应重复，stderr:\n%s", out)
 	}
 
-	// --json：stdout 仍是单个 JSON 文档，提示只在 stderr。
 	t.Setenv(specrune.NpxBootstrapEnv, "")
 	app, _ = newInitApp(t)
 	if code := app.Run([]string{"init", "--json"}); code != 0 {

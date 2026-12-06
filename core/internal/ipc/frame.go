@@ -34,8 +34,6 @@ func WriteMessage(w io.Writer, payload []byte) error {
 }
 
 // ReadMessage 读出一条完整消息。
-//
-// 头部按字节读，直到遇到 \r\n\r\n；负载按声明的长度精确读取一次。
 func ReadMessage(r *bufio.Reader) ([]byte, error) {
 	length := -1
 	for {

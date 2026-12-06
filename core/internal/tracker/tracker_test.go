@@ -147,8 +147,6 @@ func TestDefaultTokenEnv(t *testing.T) {
 	}
 }
 
-// --- GitHub ---
-
 func githubFixture(t *testing.T) (*httptest.Server, *bool, *string, *string) {
 	t.Helper()
 	gotAuth := false
@@ -224,8 +222,6 @@ func TestGitHubProbeAndGetCreateUpdate(t *testing.T) {
 	}
 }
 
-// --- GitLab ---
-
 func gitlabFixture(t *testing.T) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -288,8 +284,6 @@ func TestGitLabProbeGetCreateUpdate(t *testing.T) {
 		t.Errorf("update state: %s", updated.State)
 	}
 }
-
-// --- Comments ---
 
 func TestGitHubAddAndListComments(t *testing.T) {
 	posted := false
@@ -523,8 +517,6 @@ func TestAzureListCommentsRefusesPartialWithoutToken(t *testing.T) {
 	}
 }
 
-// --- Azure DevOps ---
-
 func azureFixture(t *testing.T) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -618,8 +610,6 @@ func TestAzureAADSendsBearer(t *testing.T) {
 		t.Fatalf("get failed: %v", err)
 	}
 }
-
-// --- error handling ---
 
 func TestGitHubErrorResponse(t *testing.T) {
 	mux := http.NewServeMux()

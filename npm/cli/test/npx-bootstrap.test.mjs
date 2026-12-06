@@ -68,8 +68,6 @@ function makeCtx({ env, spawnSync, tty = false, dryRun = false, platform = "linu
 
 const PLUGIN = { name: "specrune-pi", version: "1.2.3", bin: "specrune-pi" };
 
-// isNpxRun ---------------------------------------------------------------
-
 test("isNpxRun：npm_lifecycle_event / npm_command / _npx 路径段，任一命中即 npx", () => {
   assert.equal(isNpxRun({ env: { npm_lifecycle_event: "npx" } }), true);
   assert.equal(isNpxRun({ env: { npm_lifecycle_event: " npx " } }), true, "首尾空白不算不同事件");
@@ -95,8 +93,6 @@ test("isNpxRun：全局安装、项目 node_modules 与同前缀目录都不算 
   );
   assert.equal(isNpxRun({ env: {} }), false);
 });
-
-// ensureGlobalPackage ------------------------------------------------------
 
 test("ensureGlobalPackage：PATH 上已有同版本 → present，不碰 npm", (t) => {
   const dir = tempDir(t);
@@ -350,8 +346,6 @@ test("ensureGlobalPackage：裸调用（没有 stdout/stderr 的 ctx）不抛", 
   const result = ensureGlobalPackage(PLUGIN, { env: { PATH: "" }, spawnSync: () => ({ status: 1, stdout: "", stderr: "" }) });
   assert.equal(result.status, "hinted");
 });
-
-// install() 尾巴 -----------------------------------------------------------
 
 function fakeAdapter(root, extra = {}) {
   return {

@@ -181,14 +181,12 @@ func (f Filter) limitOr(fallback int) int {
 	return *f.Limit
 }
 
-// withLimit 返回一个只改了 limit 的副本。
 func (f Filter) withLimit(n int) Filter {
 	out := f
 	out.Limit = &n
 	return out
 }
 
-// inScope 判断某平台是否落在过滤条件内。
 func (f Filter) inScope(kind SourceKind) bool {
 	return f.Platform == "all" || f.Platform == string(kind)
 }
@@ -492,7 +490,6 @@ func walkDir(root string) []string {
 	return out
 }
 
-// listDirs 返回目录下所有子目录。
 func listDirs(root string) []string {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -519,7 +516,7 @@ type dirEntry struct {
 	IsFile bool
 }
 
-// readDirEntries 读取目录项。os.ReadDir 保证按名字排序，输出因此可复现。
+// os.ReadDir 保证按名字排序，输出因此可复现。
 func readDirEntries(dir string) []dirEntry {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -552,8 +549,6 @@ func grokSessionsDir() string {
 	return filepath.Join(homeDir(), ".grok", "sessions")
 }
 
-// opencodeDataDir 返回 OpenCode 的数据根。
-//
 // OpenCode 在所有平台都遵循 XDG 规则（没有 Windows 的 %LOCALAPPDATA% 分支），
 // 所以 Windows 上它落在 `%USERPROFILE%\.local\share\opencode`。
 // 每次调用都重新读环境变量，而不是在包加载时算一次：调用方（或测试）设了
@@ -565,8 +560,6 @@ func opencodeDataDir() string {
 	return filepath.Join(homeDir(), ".local", "share", "opencode")
 }
 
-// opencodeDBPath 解析 OpenCode 的会话数据库。
-//
 // 解析顺序与 OpenCode 自己一致：环境变量覆盖 → `opencode.db` → 按 mtime
 // 取最新的 `opencode-<channel>.db`。channel 是编译进用户二进制里的，从这里
 // 看不出来，所以只能按「最近写过」来猜。
@@ -603,8 +596,6 @@ func opencodeDBPath() string {
 
 var opencodeChannelDBRe = regexp.MustCompile(`^opencode-.+\.db$`)
 
-// devinCliDataDir 返回 Devin CLI 的数据根。
-//
 // Windows 与 Unix 不同：官方日志路径在 `%APPDATA%\devin\cli`，而不是 XDG 下。
 func devinCliDataDir() string {
 	if isWindows() {
@@ -620,12 +611,10 @@ func devinCliDataDir() string {
 	return filepath.Join(homeDir(), ".local", "share", "devin", "cli")
 }
 
-// devinDBPath 解析 Devin CLI 的会话数据库。
 func devinDBPath() string {
 	return resolveDBPath(os.Getenv("DEVIN_DB_PATH"), devinCliDataDir(), "sessions.db")
 }
 
-// piAgentDir 返回 Pi 的 agent 目录。
 func piAgentDir() string {
 	if dir := strings.TrimSpace(os.Getenv("PI_CODING_AGENT_DIR")); dir != "" {
 		return expandHome(dir)
@@ -633,7 +622,6 @@ func piAgentDir() string {
 	return filepath.Join(homeDir(), ".pi", "agent")
 }
 
-// piSessionsDir 返回 Pi 的会话目录。
 func piSessionsDir() string {
 	if dir := strings.TrimSpace(os.Getenv("PI_CODING_AGENT_SESSION_DIR")); dir != "" {
 		return expandHome(dir)
@@ -641,8 +629,6 @@ func piSessionsDir() string {
 	return filepath.Join(piAgentDir(), "sessions")
 }
 
-// piSessionRoots 返回 Pi 可能使用的所有会话根目录（去重后）。
-//
 // 之所以是「多个根」：Pi 允许在全局 settings.json 与项目 `.pi/settings.json`
 // 里覆盖 sessionDir，而用户完全可能同时用到两者。
 func piSessionRoots(cwd string) []string {
@@ -668,7 +654,6 @@ func piSessionRoots(cwd string) []string {
 	return out
 }
 
-// readPiSettingsSessionDir 读 Pi settings.json 里的 sessionDir。
 func readPiSettingsSessionDir(settingsFile string) string {
 	raw, err := os.ReadFile(settingsFile)
 	if err != nil {

@@ -259,8 +259,7 @@ Windows 路径写进 YAML 双引号标量（`%q`）反斜杠变 `\\`，写进 JS
 `filepath.Join` 的原始形态去 `strings.Contains` **在任何平台都匹配不上**，且症状与「代码压根没写
 路径」完全同形。
 
-- YAML：给路径加引号并把 `\` 转成 `\\`（范本 `plugins/dsh/test/install.test.mjs` 的
-  `yamlQuotedPath`）。
+- YAML：给路径加引号并把 `\` 转成 `\\`（`"` + `strings.ReplaceAll(p, `\`, `\\`) + `"`）。
 - JSON：`json.Marshal` 后再拼（范本 `mem/platform_dsh_test.go` 的 `mustJSONString`）。
 - 夹具手拼 JSON 行时同样要编码：未转义的 Windows 路径会让**整行** unmarshal 失败被当坏行丢掉，
   头部一丢整份会话被判成「非 v4」而整条跳过——症状是「0 条会话」。

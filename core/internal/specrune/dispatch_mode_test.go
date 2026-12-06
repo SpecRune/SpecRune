@@ -3,7 +3,7 @@ package specrune
 // 宿主无关 dispatch 配置的守护：全局模式、按阶段覆盖、面包屑路由与平台标记。
 //
 // 覆盖矩阵刻意逐格列举：planning 两格、in_progress 四格。只测「全局 inline」
-// 会让两个混合块的接线永远不被断言——它们正是本次新增的块。
+// 会让两个混合块的接线永远不被断言。
 
 import (
 	"os"
@@ -35,7 +35,6 @@ func TestDispatchModeReadsOnlyDispatchKey(t *testing.T) {
 		{"explicit inline", dispatchConfig(map[string]any{"mode": "inline"}), "inline"},
 		{"case and whitespace insensitive", dispatchConfig(map[string]any{"mode": "  InLine  "}), "inline"},
 		{"invalid value degrades to inline", dispatchConfig(map[string]any{"mode": "bogus"}), "inline"},
-		// 旧键不再读取：只设 codex.dispatch_mode 时必须回到默认 auto。
 		{"legacy codex key is ignored", legacyCodexInlineConfig(), "auto"},
 	}
 	for _, c := range cases {

@@ -21,7 +21,6 @@ var sentinelDeclRe = regexp.MustCompile(`(?m)^\s*(?:export\s+)?const\s+INJECTION
 //
 // 失效模式：任一侧改了字面量（哪怕只差一个空格），跨宿主的「这块是不是我注入的」
 // 判定立刻分叉——历史注入块认不出来，同一份内容叠多层，而两侧都不报错。
-// 这条约定此前只对 Pi 成立：plugin.ts 全文无哨兵引用。
 //
 // 断言分两层：「各宿主彼此一致」+「与 Go 侧 InjectionSentinel 逐字相等」。
 // Go 侧识别只认新哨兵，宿主写旧值即是断链。
@@ -57,7 +56,7 @@ func TestInjectionSentinelIsIdenticalAcrossHosts(t *testing.T) {
 
 // TestPluginCountsBridgeTimeoutAsFailure 钉住熔断覆盖超时（W8，req:architecture#bridge-degradation-contract）。
 //
-// 失效模式是本任务里最阴的一类：桥卡死时不回话，每轮都重试、永不冷却，症状是
+// 失效模式：桥卡死时不回话，每轮都重试、永不冷却，症状是
 // 「注入时灵时不灵且零报错」——恰好是熔断当初要消灭的那个。超时路径不调
 // noteFailure 的话，这条预算就只是个装饰。
 func TestPluginCountsBridgeTimeoutAsFailure(t *testing.T) {
@@ -187,7 +186,7 @@ func TestStripTSCommentsKeepsCodeAndDropsProse(t *testing.T) {
 		{"字符串里的 //", "a = \"http://x\"; // c", "a = \"http://x\"; "},
 		{"模板内的转义反引号", "a = `\\`x\\` // y`;", "a = `\\`x\\` // y`;"},
 		{"模板内的普通引号", "a = `${x ? \"y\" : \"z\"}`;", "a = `${x ? \"y\" : \"z\"}`;"},
-		// plugin.ts:538 真有一行这种形状（`${cond ? \`…\` : ""}`）。本实现不追踪
+		// plugin.ts:909 真有一行这种形状（`${cond ? \`…\` : ""}`）。本实现不追踪
 		// `${}` 嵌套，反引号按出现次序两两配对——内容因此被逐字保留，只是状态机
 		// 并不知道自己在插值里。这条用例把这个已知边界钉住：将来若有人改成会误吞
 		// `//` 的实现，它会先在这里变红。
@@ -199,7 +198,6 @@ func TestStripTSCommentsKeepsCodeAndDropsProse(t *testing.T) {
 	}
 }
 
-// extractBetween 取 src 中 begin..end 之间的片段（不含 end 本身）。找不到返回 ""。
 func extractBetween(src, begin, end string) string {
 	_, after, ok := strings.Cut(src, begin)
 	if !ok {

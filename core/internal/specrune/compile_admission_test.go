@@ -119,7 +119,7 @@ func TestDedupeKeepsArtifactIdentity(t *testing.T) {
 
 // W5：清单声明了某文件但该文件不存在时，原因必须说「读不到」，不能沿用声明理由。
 //
-// 这是本次修复的核心诚实性条款：沿用 reason 会把一次路径故障显示成「精心挑选的
+// 沿用 reason 会把一次路径故障显示成「精心挑选的
 // 核心规范」，而 Dropped 的唯一用途就是回答「为什么没注入」。
 // 同一事实还必须进 res.Warnings（与 Dropped 同一段原因文本）：Dropped 只落快照，
 // stdout 的 warnings 键与快照 warnings 都从 res.Warnings 来——不记的话解析 stdout 的
@@ -401,7 +401,6 @@ func TestManifestBadRowWarnsWithoutFailingHeader(t *testing.T) {
 	rel := ".specrune/spec/ok.md"
 	writeSpecFile(t, root, rel, "# 规范\n坏行之外的条目照常注入。\n")
 
-	// 基线：只有合法条目时编译一次，记下注入块。
 	writeManifest(t, root, taskDir, "implement", fmt.Sprintf(`{"file": %q, "reason": "合法条目"}`, rel))
 	baseline := compileFor(t, root, taskDir, "implement")
 
@@ -421,7 +420,6 @@ func TestManifestBadRowWarnsWithoutFailingHeader(t *testing.T) {
 	if strings.Contains(res.Block, "未能读取") {
 		t.Errorf("清单本身可读，正文不该出现「未能读取」头：\n%s", res.Block)
 	}
-	// 合法条目照常注入，且注入块一字不差。
 	injected := false
 	for _, e := range res.Entries {
 		if e.Source == "manifest" && filepath.ToSlash(e.File) == rel {

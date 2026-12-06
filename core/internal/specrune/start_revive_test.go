@@ -14,7 +14,6 @@ import (
 	"testing"
 )
 
-// myTasksDirs 返回注入面 MY TASKS 清单里的任务目录名。
 func myTasksDirs(t *testing.T, root, contextKey string) []string {
 	t.Helper()
 	// SPECRUNE_REPO 会盖过 repoRoot（定位顺序：--repo → 环境变量 → CWD 向上找），

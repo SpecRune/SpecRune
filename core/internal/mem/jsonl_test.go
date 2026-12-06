@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// writeJSONLFixture 落一个临时 JSONL 文件，返回路径。
 func writeJSONLFixture(t *testing.T, data string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "session.jsonl")

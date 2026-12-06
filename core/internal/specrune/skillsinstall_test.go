@@ -455,7 +455,6 @@ func TestBuildProjectSkillsRemovalSkipsGlobalRoots(t *testing.T) {
 			t.Fatalf("项目删除面混入全局额外落点: %s", dir)
 		}
 	}
-	// 项目内 Claude 额外落点应被纳入。
 	hasProjectExtra := false
 	for _, dir := range removal.Dirs {
 		if strings.Contains(dir, ".claude/skills") {

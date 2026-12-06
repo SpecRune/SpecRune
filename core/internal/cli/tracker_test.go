@@ -98,7 +98,6 @@ func initTrackerTestProject(t *testing.T) (string, *App) {
 }
 
 // writeTaskJSON 创建一个任务（slug 为主体，日期前缀由 create 用今天的日期补），
-// 返回 (taskDir, ref)。
 func writeTaskJSON(t *testing.T, root, slug, status string) (taskDir, ref string) {
 	t.Helper()
 	res, err := specrune.CreateTask(root, specrune.CreateParams{
@@ -260,7 +259,6 @@ func TestTrackerLinkRejectsMismatchedPlatform(t *testing.T) {
 	writeTrackerConfig(t, root, "http://127.0.0.1:1")
 	_, ref := writeTaskJSON(t, root, "tracker-mismatch", "planning")
 
-	// URL 是 gitlab 的，config 是 github 的 → 应拒绝
 	err := app.cmdTask([]string{"tracker", "link", ref,
 		"https://gitlab.com/g/p/-/issues/3"})
 	if err == nil {
@@ -300,7 +298,6 @@ func TestTrackerPushUpdatesExistingIssue(t *testing.T) {
 	fixture := newTrackerFixture(t)
 	writeTrackerConfig(t, root, fixture.server.URL)
 	taskDir, ref := writeTaskJSON(t, root, "tracker-update", "completed")
-	// 先 link 到已存在的 issue #5
 	if err := specrune.SetTaskMeta(taskDir, "tracker", "github:o/r#5"); err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +305,6 @@ func TestTrackerPushUpdatesExistingIssue(t *testing.T) {
 	if err := app.cmdTask([]string{"tracker", "push", ref}); err != nil {
 		t.Fatalf("tracker push failed: %v", err)
 	}
-	// completed → closed + completed
 	if (*fixture.updated)["state"] != "closed" {
 		t.Errorf("push did not close issue: %v", *fixture.updated)
 	}
@@ -385,7 +381,6 @@ func TestTrackerPullReadsRemoteState(t *testing.T) {
 	if got := task.Meta()["tracker_remote_state"]; got != "open" {
 		t.Errorf("tracker_remote_state = %v, want open", got)
 	}
-	// 本地 status 不应变
 	if task.Status != "in_progress" {
 		t.Errorf("local status changed: %s", task.Status)
 	}
@@ -406,7 +401,6 @@ func TestTrackerInitRefusesToOverwriteExistingSection(t *testing.T) {
 	root, app := initTrackerTestProject(t)
 	fixture := newTrackerFixture(t)
 
-	// 第一次 init：写入段 + 探测
 	err := app.cmdTask([]string{"tracker", "init",
 		"--type", "github", "--owner", "o", "--project", "r",
 		"--token-env", "TRACKER_TEST_TOKEN", "--base-url", fixture.server.URL})
@@ -424,7 +418,6 @@ func TestTrackerInitRefusesToOverwriteExistingSection(t *testing.T) {
 	if !strings.Contains(err.Error(), "拒绝覆盖") {
 		t.Errorf("error should name the refusal: %v", err)
 	}
-	// 配置里的 owner 不应被改写
 	raw, err := os.ReadFile(filepath.Join(specrune.WorkflowDir(root), "config.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -439,7 +432,6 @@ func TestTrackerLinkRejectsMismatchedRepo(t *testing.T) {
 	writeTrackerConfig(t, root, "http://127.0.0.1:1")
 	_, ref := writeTaskJSON(t, root, "tracker-repo-mismatch", "planning")
 
-	// URL 是 o/other 而 config 是 o/r —— 应拒绝，不写 meta
 	err := app.cmdTask([]string{"tracker", "link", ref,
 		"https://github.com/o/other/issues/5"})
 	if err == nil {

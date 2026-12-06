@@ -164,7 +164,6 @@ func TestInitTrackerSwitchModeRewritesOnlyModeLine(t *testing.T) {
 		t.Errorf("mode 行应被改写而不是新增（before %d B, after %d B）", len(before), len(after))
 	}
 
-	// 再切回 online 同样只改一行。
 	app.Stdout = &strings.Builder{}
 	if code := app.Run([]string{"init", "--tracker", "online"}); code != 0 {
 		t.Fatalf("切回 online 退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())

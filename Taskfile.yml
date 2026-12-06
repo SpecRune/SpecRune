@@ -11,7 +11,7 @@ vars:
   # 版本号跟随 git tag（单一事实来源）；无 tag 时退化为占位符，
   # 保证新克隆/纯 Go 环境也能出二进制。占位符（*-dev）只用于出二进制：
   # update 拒绝把它写进项目版本戳（specrune.IsPlaceholderVersion），
-  # 否则 0.0.0-dev 会被 commit 进仓库（历史教训）。
+  # 否则 0.0.0-dev 会被 commit 进仓库。
   VERSION:
     sh: git describe --tags 2>/dev/null || echo 0.0.0-dev
   MAIN: ./cmd/specrune
@@ -120,7 +120,7 @@ tasks:
     cmds:
       - rm -rf {{.OUT}}
 
-  # ---- 本地发布 ----
+  # 本地发布
   # GitHub Actions 额度耗尽时按 release.yml 的同一顺序在本机发版。
   # 这里只消费人已经创建并推送的 tag：不执行 git tag / git push。
 

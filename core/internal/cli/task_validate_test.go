@@ -45,7 +45,7 @@ func TestTaskValidateExitCodeIndependentOfOutputForm(t *testing.T) {
 			}
 
 			// 走 App.Run 拿真实退出码：silentExit 的 code 在 Run 的第 7 条判定
-			// 才落成进程退出码（cli.go:145-147），直接断言 error 非空抓不到它。
+			// 才落成进程退出码（cli.go:186-188），直接断言 error 非空抓不到它。
 			code := app.Run(append([]string{"task", "validate"}, args...))
 			wantCode := 0
 			if tc.problems {
@@ -58,7 +58,6 @@ func TestTaskValidateExitCodeIndependentOfOutputForm(t *testing.T) {
 			if !tc.json {
 				return
 			}
-			// 载荷必须完整：有 problems 时 ok:false 且清单非空。
 			// req:task-validate-contract#task-validate-contract 要求退出码与载荷同时正确——只修退出码会把清单弄丢，那也是破契约。
 			var parsed struct {
 				OK       bool     `json:"ok"`
@@ -118,9 +117,9 @@ func TestTaskValidateJSONProblemsReturnSilentExit(t *testing.T) {
 func TestTaskValidateUsageBeatsEnvironmentError(t *testing.T) {
 	for _, json := range []bool{false, true} {
 		t.Run(fmt.Sprintf("json=%v", json), func(t *testing.T) {
-			app := newHelpApp(t) // Cwd 是无 .specrune 的临时目录
+			app := newHelpApp(t)
 
-			// taskValidate 收到的 args 已由 cmdTask 剥掉子命令名（task.go:60），
+			// taskValidate 收到的 args 已由 cmdTask 剥掉子命令名（task.go:30），
 			// 这里直接给「缺引用」形态——多传一个 token 会被当成任务引用。
 			var args []string
 			if json {

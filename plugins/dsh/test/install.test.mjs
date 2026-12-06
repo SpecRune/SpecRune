@@ -58,7 +58,7 @@ const REPO_NPM_CLI = resolve(PKG_ROOT, "..", "..", "npm", "cli");
 function provideInstallerCore(pkgDir) {
   const dir = join(pkgDir, "lib");
   mkdirSync(dir, { recursive: true });
-  // 共享核心自己 import ./platforms.cjs（平台包名与 CLI 文件名的唯一出处），
+  // 共享核心自己 import ./platforms.cjs（平台包名与 CLI 文件名的出处），
   // 只补 installer-core.mjs 会让隔离副本在加载期直接抛 ERR_MODULE_NOT_FOUND。
   for (const rel of ["installer-core.mjs", "platforms.cjs"]) {
     cpSync(join(REPO_NPM_CLI, "lib", rel), join(dir, rel));
@@ -371,7 +371,6 @@ test("全新安装：中立文件、组合包登记、状态文件与 pnpm link"
     "组合包 patch 必须原样落盘，DSH 按包内相对路径读它",
   );
 
-  // profile 侧：只登记组合包，patch 一个字节都不写（patch 归 DSH 与用户）。
   const profileManifest = readManifest(s.home, "work");
   assert.equal(profileManifest.name, "dsh-profile-work", "新建 manifest 与 DSH initProfile 同形");
   assert.equal(profileManifest.private, true);
@@ -404,7 +403,7 @@ test("全新安装：中立文件、组合包登记、状态文件与 pnpm link"
 
 test("不带子命令等价 install：默认落 <HOME>/.dsh 的 desktop profile", () => {
   // 五个适配器共用同一处归一化，但只有 opencode 有真实 e2e；dsh 的默认 home 与
-  // 默认 profile 都靠环境变量兜底，最容易在「无参 + 默认值」组合上漂移，补一条。
+  // 默认 profile 都靠环境变量兜底，最容易在「无参 + 默认值」组合上漂移。
   const s = setup();
   const home = tempDir("specrune-dsh-bare-");
   const res = run([], {
@@ -425,7 +424,6 @@ test("重复安装幂等：组合包只登记一次，用户 patch 一字不动"
   const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };
   assert.equal(install(s.home, "work", opts).status, 0);
 
-  // 安装后用户自己写了 patch：安装器只读它、只摘旧受管块，别的一字不动。
   const patch = patchPath(s.home, "work");
   const userBody = "# 用户自己的条目\n- insert:\n    - id: user-head\n      name: \"user\"\n      config: {}\n";
   writeFileSync(patch, userBody, "utf8");
@@ -492,7 +490,6 @@ test("旧装配迁移：先摘受管块再登记组合包，无重复 id、用�
   );
   assert.match(res.stdout, /旧受管块: removed/);
 
-  // 迁移后再跑一次：块已经没了，组合包不重复登记。
   const again = install(s.home, "work", {
     pathEnv: s.pathEnv,
     env: { SPECRUNE_FAKE_PNPM_LOG: s.log },
@@ -599,7 +596,6 @@ test("uninstall 取消组合包登记、擦块、摘链接并清中立目录", (
   makeDirLink(join(s.home, "specrune"), hostLink);
   makeDirLink(join(s.home, "specrune", "panel"), panelLink);
 
-  // 旧装配残留的受管块 + 用户自己的条目：一起摘干净，块外内容逐字保留。
   const patch = patchPath(s.home, "work");
   const tail = "# 用户自己的条目\n- insert:\n    - id: user\n      name: \"user\"\n      config: {}\n";
   writeFileSync(patch, legacyBlock() + "\n" + tail, "utf8");
@@ -681,7 +677,6 @@ test("pnpm 失败：报退出码与输出，半装状态重跑收敛", () => {
   assert.match(res.stderr, /pnpm add 失败（退出码 1）/);
   assert.match(res.stderr, /registry down/);
 
-  // 中立目录、profile 与状态文件已经落盘：重跑（pnpm 可用）即收敛。
   assert.ok(existsSync(join(s.home, "specrune", "plugin.js")));
   assert.deepEqual(bundlesOf(s.home, "work"), ["specrune-dsh-host"]);
   const again = install(s.home, "work", {
@@ -722,8 +717,7 @@ test("市场实装互斥对面板包同样成立", () => {
   assert.ok(!existsSync(s.log), "面板市场实装时不应调用 pnpm add");
 });
 
-// fakeBinary 必须可执行：安装结束时会用它跑 skills。bytes 仍用于校验
-// “按原始字节复制”，只是内容换成一个能输出 skills JSON 的假 CLI。
+// fakeBinary 必须可执行：安装结束时会用它跑 skills。
 function fakeBinary() {
   const bin = fakeSkillsCli(tempDir("specrune-dsh-bin-"));
   return { bin, bytes: readFileSync(bin) };
@@ -857,7 +851,6 @@ test("依赖树里的平台包不再被采用：一律用整机上的共享 CLI"
       },
     },
   );
-  // 依赖树里的平台包不再被采用：CLI 一律来自整机（这里是 PATH 上的那份）。
   assert.equal(res.status, 0, res.stderr);
   assert.ok(!existsSync(join(home, "specrune", "bin")), "不再把依赖树里的二进制搬进中立目录");
   assert.deepEqual(readFileSync(platformBin), bytes, "依赖树里的文件必须原样不动");
@@ -865,7 +858,6 @@ test("依赖树里的平台包不再被采用：一律用整机上的共享 CLI"
   assert.equal(state.cliPath, resolve(DEFAULT_CLI));
 });
 
-// setupBin 给上面的 npm 布局用例造一个假 pnpm（避免依赖真实 npm/pnpm 编排）。
 function setupBin(root) {
   const binDir = join(root, "fake-bin");
   makeFakePnpm(binDir);
@@ -925,7 +917,6 @@ test("uninstall --dry-run 只打印取消登记计划，不写盘", () => {
   assert.doesNotMatch(res.stdout, /组合包: 将登记/);
   assert.match(res.stdout, /\[dry-run\] pnpm remove specrune-dsh-host specrune-panel/);
 
-  // dry-run 不写盘：manifest 逐字未变、登记仍在，中立目录与状态文件都还在。
   assert.equal(readFileSync(manifestPath(s.home, "work"), "utf8"), manifestBefore);
   assert.deepEqual(bundlesOf(s.home, "work"), ["specrune-dsh-host"], "dry-run 不应取消登记");
   assert.equal(
@@ -957,7 +948,6 @@ test("status --json 报告 home/profile/中立文件/link 与组合包", () => {
   assert.deepEqual(payload.files.map((f) => f.path).sort(), [...NEUTRAL_RELS].sort());
   assert.ok(payload.files.every((f) => f.state === "ok"), JSON.stringify(payload.files));
 
-  // 人类可读输出点明组合包形态。
   const human = run(["status", "--home", s.home, "--profile", "work"], opts);
   assert.equal(human.status, 0, human.stderr);
   assert.match(human.stdout, /组合包: 已登记/);
@@ -983,7 +973,7 @@ test("status 报告旧装配残留：selected 仍为真，但 staleBlock 为真"
 
 test("status 在未登记组合包时给出迁移提示", () => {
   const s = setup();
-  // 只装中立目录、不登记：模拟旧版安装器装出来的 profile。
+  // 不登记：模拟旧版安装器装出来的 profile。
   const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };
   assert.equal(install(s.home, "work", opts).status, 0);
   const manifest = readManifest(s.home, "work");
@@ -1015,7 +1005,6 @@ test("status 区分 linked / broken / market", () => {
 
   assert.deepEqual(statusJson().links, { host: "linked", panel: "linked" });
 
-  // 中立目录被删，链接还在：必须报 broken，而不是把断链当健康。
   rmSync(join(s.home, "specrune"), { recursive: true, force: true });
   assert.deepEqual(statusJson().links, { host: "broken", panel: "broken" });
 
@@ -1372,8 +1361,6 @@ test("包内缺 installer-core 时提示重装插件，而不是抛裸模块错�
   );
 });
 
-// 插件技能的发现链接
-//
 // 宿主只扫自己的发现根（<home>/skills 等），中立目录不在其中。没有这条链接，
 // 插件自带的技能完全不可达：它没有斜杠命令兜底，模型也看不到 description。
 
@@ -1451,7 +1438,6 @@ test("用户自己的同名条目不被覆盖：真目录与外来链接都保�
     "应告警点明该路径被保留、插件版不会被发现",
   );
 
-  // 外来符号链接（指向别处）同样不动
   rmSync(link, { recursive: true, force: true });
   const elsewhere = join(s.root, "elsewhere");
   mkdirSync(elsewhere, { recursive: true });
@@ -1767,7 +1753,6 @@ test("<home>/skills 读不了时：卸载告警，不静默跳过", () => {
   );
 });
 
-// --version 与 upgrade --check ------------------------------------------------
 
 // 假 npm：root -g 指向一个没装本包的目录，view 回固定版本。upgrade --check 因此离线可测。
 // Windows 用 .cmd（安装器经 cmd /d /s /c 调 npm.cmd），POSIX 用带 shebang 的可执行脚本。

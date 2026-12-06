@@ -8,8 +8,6 @@ import (
 	"specrune/internal/specrune/assets"
 )
 
-// 共享资产落位（skills / commands）
-
 // TestAssetsAreNonEmpty 防「内容没落盘但安装器默默成功」。
 //
 // assets 包的读取失败会 panic，但 Skills() 返回空切片是完全
@@ -18,7 +16,6 @@ func TestAssetsAreNonEmpty(t *testing.T) {
 	if len(assets.Skills()) == 0 {
 		t.Fatal("assets.Skills() 为空")
 	}
-	// 每个技能必须有 SKILL.md，否则宿主不会把它当技能加载。
 	seen := map[string]bool{}
 	for _, s := range assets.Skills() {
 		seen[s.Name] = true
@@ -153,7 +150,6 @@ func TestUpdateTemplateSetSkipsSkillsWithoutProjectManifest(t *testing.T) {
 			t.Fatalf("没有项目技能清单时 %s 不应进模板集合", p)
 		}
 	}
-	// 全局 scope 清单也不该让项目 update 纳管技能。
 	if err := SaveSkillsManifest(filepath.Join(dir, "global-skills", GlobalSkillsManifestName), &SkillsManifest{
 		Version: SkillsManifestVersion,
 		Scope:   SkillsScopeGlobal,
@@ -167,8 +163,6 @@ func TestUpdateTemplateSetSkipsSkillsWithoutProjectManifest(t *testing.T) {
 		}
 	}
 }
-
-// 迁移：.pi/skills → .agents/skills
 
 func TestSkillsMigrationRegistered(t *testing.T) {
 	var found bool
@@ -274,7 +268,6 @@ func TestSkillRenameCoversAllInstallRoots(t *testing.T) {
 	}
 }
 
-// cutSkillMigrationPath 把 `<root>/<skill>[/...]` 拆成技能根与技能名。
 func cutSkillMigrationPath(posixPath string) (root, skill string, ok bool) {
 	for _, root := range []string{".agents/skills", ".claude/skills", ".pi/skills"} {
 		rest, found := strings.CutPrefix(posixPath, root+"/")

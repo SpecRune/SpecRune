@@ -17,7 +17,6 @@ import (
 // 临时目录不是 git 工作树，闸门压根不会触发；它们刻意设了覆盖开关，不能
 // 当作「闸门被验证过」。
 
-// dirtySessionsProject 造一个 git 仓库项目，并落一条未提交的会话记录。
 func dirtySessionsProject(t *testing.T) (string, *App) {
 	t.Helper()
 	app, root, _ := newGapTestApp(t)

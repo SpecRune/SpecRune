@@ -89,9 +89,6 @@ func TestSessionLogListsRecentSessions(t *testing.T) {
 }
 
 // TestSessionLogNumericOrderAcrossRotation 是轮转排序的 CLI 面回归。
-//
-// 12 个 journal 文件时，字典序会把 journal-10 排到 journal-2 前面，
-// 输出看起来「有 12 条」，但顺序是错的。
 func TestSessionLogNumericOrderAcrossRotation(t *testing.T) {
 	root := sessionLogFixture(t, "alice", 12)
 	got := runSessionCLI(t, root, "log", "-n", "12")
@@ -120,7 +117,6 @@ func TestSessionLogLimitFlag(t *testing.T) {
 	if got := runSessionCLI(t, root, "log", "-n", "5"); len(strings.Split(strings.TrimSpace(got.Stdout), "\n")) != 5 {
 		t.Errorf("-n 5 应列 5 条:\n%s", got.Stdout)
 	}
-	// 用法错误 → 退出码 2
 	for _, bad := range [][]string{{"log", "-n", "0"}, {"log", "-n", "abc"}, {"log", "-n", "-1"}} {
 		if got := runSessionCLI(t, root, bad...); got.Code != 2 {
 			t.Errorf("%v 应是用法错误（退出码 2），实际 %d", bad, got.Code)
@@ -152,7 +148,6 @@ func TestSessionLogGrep(t *testing.T) {
 		t.Errorf("零命中应有明确提示:\n%s", miss.Stdout)
 	}
 
-	// 与 --session 互斥
 	if got := runSessionCLI(t, root, "log", "--grep", "x", "--session", "3"); got.Code != 2 {
 		t.Errorf("--grep 与 --session 同用应是用法错误（退出码 2），实际 %d", got.Code)
 	}
@@ -211,7 +206,6 @@ func TestSessionLogJSON(t *testing.T) {
 		t.Errorf("JSON 应含 task 字段: %s", got.Stdout)
 	}
 
-	// 检索的 JSON 形态
 	var search map[string]any
 	g := runSessionCLI(t, root, "log", "--grep", "任务1", "--json")
 	if g.Code != 0 {
@@ -326,7 +320,6 @@ func TestSessionLogTimelineLimit(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("-n 2 应列 2 条，实际 %d:\n%s", len(lines), got.Stdout)
 	}
-	// 最近 2 条 = #4、#5，正序显示。
 	if !strings.HasPrefix(lines[0], "2026-10-01 #4 ") || !strings.HasPrefix(lines[1], "2026-10-01 #5 ") {
 		t.Errorf("-n 2 应取最近两条且正序（#4 #5）:\n%s", got.Stdout)
 	}
@@ -378,7 +371,6 @@ func TestSessionLogTimelineJSON(t *testing.T) {
 		t.Errorf("结构化条目应含 title: %s", got.Stdout)
 	}
 
-	// 无数据时给空数组而非 null。
 	t.Setenv(specrune.EnvDeveloper, "")
 	empty := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(empty, ".specrune", "sessions"), 0o755); err != nil {
@@ -410,7 +402,6 @@ func TestSessionLogTimelineExitCodes(t *testing.T) {
 		}
 	}
 
-	// 无记录：提示 + 退出码 0。
 	t.Setenv(specrune.EnvDeveloper, "")
 	empty := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(empty, ".specrune", "sessions"), 0o755); err != nil {

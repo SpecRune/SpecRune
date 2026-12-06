@@ -144,7 +144,6 @@ func newNpmCmd(args []string, timeout time.Duration) (*exec.Cmd, context.CancelF
 	return cmd, cancel, nil
 }
 
-// npmErrorTail 把 ExitError 里捕获的 stderr 取末 3 行并换行；没有 stderr 时为空。
 func npmErrorTail(err error) string {
 	exitErr, ok := errors.AsType[*exec.ExitError](err)
 	if !ok || len(exitErr.Stderr) == 0 {

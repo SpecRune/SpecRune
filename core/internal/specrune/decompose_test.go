@@ -14,7 +14,6 @@ import (
 	"testing"
 )
 
-// writePRD 在任务目录写一份 prd.md。
 func writePRD(t *testing.T, dir, body string) string {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -166,8 +165,6 @@ func TestTaskComplexityBadThresholdFallsBack(t *testing.T) {
 	}
 }
 
-// writeTaskForDecompose 造一个任务目录，返回目录。reason 非空时写入 decompose_reason，
-// meta 非 nil 时写入 meta。
 func writeTaskForDecompose(t *testing.T, root, name, reason string, meta map[string]any) string {
 	t.Helper()
 	dir := filepath.Join(TasksDir(root), name)
@@ -247,7 +244,7 @@ func TestDepSatisfiedReadsArchived(t *testing.T) {
 	}
 }
 
-// seedGraph 建一棵父任务 + 若干子任务的树，返回父名。
+// seedGraph 建一棵父任务 + 若干子任务的树。
 //
 // deps 是「子任务名 → 依赖名列表」，children 的顺序即 children 数组的顺序。
 func seedGraph(t *testing.T, root, parent string, children []string, deps map[string][]string, statuses map[string]string) {
@@ -427,7 +424,6 @@ func TestNextSubtasksParentClosed(t *testing.T) {
 	root := t.TempDir()
 	parent := "10-25-parent"
 	seedGraph(t, root, parent, []string{"10-25-a"}, nil, nil)
-	// 把父任务改成 completed
 	dir := filepath.Join(TasksDir(root), parent)
 	data, err := ReadJSONMap(filepath.Join(dir, FileTaskJSON))
 	if err != nil {

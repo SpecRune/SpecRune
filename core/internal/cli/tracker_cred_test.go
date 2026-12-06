@@ -12,12 +12,12 @@ import (
 	"specrune/internal/tracker"
 )
 
-// fakeCredExec 伪造外部命令：按命令名返回输出或错误，并记录调用顺序与 stdin。
 type credCall struct {
 	cmd   string
 	stdin string
 }
 
+// fakeCredExec 伪造外部命令：按命令名返回输出或错误，并记录调用顺序与 stdin。
 func fakeCredExec(t *testing.T, outs map[string]string, fails map[string]error) (credExec, *[]credCall) {
 	t.Helper()
 	var calls []credCall
@@ -156,7 +156,6 @@ func TestResolveTrackerCredentialExplicitSourceSkipsGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("显式来源应跳过 host 闸: %v", err)
 	}
-	// API base 带 /api/v3 时，向 gh 要令牌的 host 要去掉 api. 前缀后的站点 host。
 	if cred.Source != "gh:ghe.example.com" {
 		t.Errorf("unexpected source: %s", cred.Source)
 	}

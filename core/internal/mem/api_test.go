@@ -15,7 +15,7 @@ import (
 //
 // 结构对译自上游 `packages/core/test/mem/api.test.ts`：把「家目录」挪到一个
 // 临时目录，在里面铺一份 Claude fixture（+ 按需铺 Pi / OpenCode / ZCode），
-// 然后从三个对外入口走完整条链路。
+// 然后从对外入口走完整条链路。
 //
 // 与上游的一处差异：上游用 `vi.mock("node:os")` 换掉 homedir；Go 里没有等价
 // 机制，所以改成设环境变量。本包所有平台根目录都经由 homeDir()/环境变量解析，
@@ -49,7 +49,6 @@ const projectCwd = "/tmp/mem-api-project"
 
 const claudeSessionID = "deadbeef-1234-5678-9abc-def012345678"
 
-// writeJSONL 把对象逐行写成 JSONL。
 func writeJSONL(t *testing.T, file string, lines []any) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -1068,7 +1067,6 @@ func TestAPIExtractClaudePhaseWindows(t *testing.T) {
 		if got := turnTexts(result.Groups[0].Turns); !equalStrings(got, want) {
 			t.Fatalf("窗口内轮次 = %v, want %v", got, want)
 		}
-		// create 之前的开场白不能被卷进窗口。
 		for _, turn := range result.Turns {
 			if strings.Contains(turn.Text, "brainstorm-content-X") {
 				t.Fatal("create 之前的轮次不应属于 brainstorm")
@@ -1185,7 +1183,6 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-// asNotFound 是 errors.As 的薄封装，避免测试文件到处 import errors。
 func asNotFound(err error, target **NotFoundError) bool {
 	if err == nil {
 		return false

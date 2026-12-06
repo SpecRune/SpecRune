@@ -11,7 +11,7 @@ import (
 // pluginSourceDir 是 plugins/ 相对本包测试工作目录（core/internal/cli）的根。
 const pluginSourceDir = "../../../plugins"
 
-// readPluginFile 读取仓库内插件资产。平台适配迁出 CLI 后，宿主源码的权威
+// 平台适配迁出 CLI 后，宿主源码的权威
 // 副本在 plugins/；这些文本断言直接读文件，不再经过已删除的 go:embed 包。
 func readPluginFile(t *testing.T, rel string) string {
 	t.Helper()
@@ -22,7 +22,7 @@ func readPluginFile(t *testing.T, rel string) string {
 	return string(raw)
 }
 
-// readPluginCommandDocs 读取各宿主插件包里的命令/提示模板。命令模板随插件
+// 命令模板随插件
 // 分发（OpenCode `commands/`、Pi `prompts/`、Claude `commands/`），CLI 不再
 // embed 副本；命令面一致性断言因此直接读这些文件，避免「Go 里的旧副本全绿、
 // 真正安装的插件模板引用已删除命令」。
@@ -48,7 +48,6 @@ func readPluginCommandDocs(t *testing.T) map[string]string {
 	return out
 }
 
-// readPluginAgentFiles 读取某宿主插件包里的全部 agent 定义（按文件名排序）。
 func readPluginAgentFiles(t *testing.T, host string) map[string]string {
 	t.Helper()
 	dir := filepath.Join(pluginSourceDir, host, "agents")

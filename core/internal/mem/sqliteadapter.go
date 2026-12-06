@@ -1,7 +1,5 @@
 package mem
 
-// SQLite 适配器公共件
-//
 // OpenCode / ZCode / Devin CLI 三个适配器共用这套东西：schema 契约校验、
 // 结构化告警、单槽位缓存、以及「降级为空结果」的统一包装。
 //

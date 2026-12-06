@@ -269,13 +269,12 @@ test("dry-run 输出解析三态：latest / upgradable / unknown 兜底", () => 
 });
 
 test("同 tag 不同 commit 与版本相同有改动都不落 unknown", () => {
-  // CompareVersions 遇 - 截断（updater.go:922），v0.9.1-42-gabc 与 v0.9.1-50-gdef
+  // CompareVersions 遇 - 截断（updater.go:1119），v0.9.1-42-gabc 与 v0.9.1-50-gdef
   // 比较相等：CLI 两句方向文案都不打，只有分桶清单（11-07 审查）。三个已知
   // 文案全匹配不上就落 unknown，入口静默消失——本仓自己就是这种构建形态。
   const bucketIdx = SRC.indexOf("新文件（将新增）|模板已升级（将自动更新）|被你改过（需要决定）");
   assert.ok(bucketIdx >= 0, "分桶标题必须参与判定");
   assert.match(SRC, /if \(buckets\) \{\s*\n\s*return reply\(res, 200, \{\s*\n\s*status: "upgradable",\s*\n\s*summary: "有文件差异",/);
-  // 分桶判定必须排在 unknown 兜底之前，且 latest 仍优先（「已经是最新的」）。
   assert.ok(SRC.indexOf('if (out.includes("已经是最新的"))') < bucketIdx);
   assert.ok(bucketIdx < SRC.indexOf('status: "unknown", error: "无法解析 dry-run 输出"'));
   // 徽标显示完整版本串：截到第一个 - 会把同 tag 不同 commit 的差异抹平。
@@ -284,7 +283,7 @@ test("同 tag 不同 commit 与版本相同有改动都不落 unknown", () => {
 });
 
 test("开发构建的版本戳被钉住时不假装可收敛", () => {
-  // devBuild 下 CLI 跳过降级判定（lifecycle.go:228）且不推进版本戳（368/471），
+  // devBuild 下 CLI 跳过降级判定（lifecycle.go:232）且不推进版本戳（408/577），
   // 点完重查还是同一状态，徽标永远消不掉（11-07 审查）。面板要照实说明。
   assert.match(SRC, /版本戳保持 \\S\+ 不变/);
   assert.match(SRC, /stampPinned/);
@@ -309,7 +308,7 @@ test("失败态可观测：stderr 优先、400 原因不丢、超时输出保留
 });
 
 test("纯刷版本戳成功态不提备份", () => {
-  // stampOnly 走 CLI 的提前返回（lifecycle.go:356），还没到 CreateBackup（397），
+  // stampOnly 走 CLI 的提前返回（lifecycle.go:404），还没到 CreateBackup（437），
   // 无条件说「备份已建立」是谎报（11-07 审查）。
   assert.match(CLIENT, /updater\.stampOnly \? " · 完整日志见「查看输出」" : " · 备份已建立，完整日志见「查看输出」"/);
   // 降级成功不叫「升级完成」，确认按钮也不叫「确认升级」。
@@ -322,7 +321,6 @@ test("旧客户端传 platforms=dsh 静默忽略，不 400", () => {
   // 页面还是旧副本时会直接 400，初始化必失败。
   assert.match(SRC, /filter\(\(p\) => p && p !== "dsh"\)/);
   assert.match(SRC, /const bad = wanted\.filter\(\(p\) => !PROJECT_HOST_INSTALLERS\[p\]\)/);
-  // dsh 必须在判未知平台之前就被剔掉。
   assert.ok(SRC.indexOf('p !== "dsh"') < SRC.indexOf('`未知平台：'));
 });
 
@@ -410,10 +408,8 @@ test("升级输出落盘 + 轮询，不再阻塞在管道缓冲上", () => {
   assert.match(SRC, /appendFileSync\(logFile, r\.text\)/);
   assert.match(SRC, /pump = setInterval\(pumpOnce, 150\)/);
   assert.doesNotMatch(SRC, /stdio = \["ignore", fd, fd\]/);
-  // 路由异步：立刻回 runId，不 await。
   assert.match(SRC, /return reply\(res, 200, \{ runId \}\)/);
   assert.match(SRC, /run\(g\.repo, \["update"[^\]]*\], 300_000, logFile\)\s*\n\s*\.then/);
-  // 轮询接口回增量（offset）与结束态。
   assert.match(SRC, /url\.searchParams\.get\("offset"\)/);
   assert.match(SRC, /done: entry\.exitCode !== null/);
   // 前端按 runId 轮询并把增量追加进弹层；追加前归一 CRLF（Windows 的 CLI
@@ -476,10 +472,8 @@ test("升级输出落盘 + 轮询，不再阻塞在管道缓冲上", () => {
   assert.match(SRC, /appendFileSync\(logFile, r\.text\)/);
   assert.match(SRC, /pump = setInterval\(pumpOnce, 150\)/);
   assert.doesNotMatch(SRC, /stdio = \["ignore", fd, fd\]/);
-  // 路由异步：立刻回 runId，不 await。
   assert.match(SRC, /return reply\(res, 200, \{ runId \}\)/);
   assert.match(SRC, /run\(g\.repo, \["update"[^\]]*\], 300_000, logFile\)\s*\n\s*\.then/);
-  // 轮询接口回增量（offset）与结束态。
   assert.match(SRC, /url\.searchParams\.get\("offset"\)/);
   assert.match(SRC, /done: entry\.exitCode !== null/);
   // 前端按 runId 轮询并把增量追加进弹层；追加前归一 CRLF（Windows 的 CLI
@@ -587,7 +581,6 @@ test("卸载默认不强制，勾选才带 --force", () => {
   assert.match(SRC, /url\.searchParams\.get\("force"\) === "1"/);
   // 确认前先 dry-run 出计划。
   assert.match(SRC, /url\.searchParams\.get\("dry"\) === "1"/);
-  // 动词来自参数，只在 force=1 时追加 --force。
   assert.match(SRC, /const args = \[verb, \.\.\./);
   assert.match(SRC, /if \(force\) args\.push\("--force"\);/);
   // 光读 dry 参数不够：runHost 必须真把它拼成 --dry-run，否则「预览」就是
@@ -635,7 +628,7 @@ test("宿主区 UI：卡片形态，codex 入口在向导，卸载先确认", ()
   assert.match(CLIENT, /className: "sp-hostgrid"/);
   // 小卡复用 .sp-card 本体，不自造一套底与描边。
   assert.match(CLIENT, /className: "sp-card sp-hostcard"/);
-  // dsh 不进列表，只列可管理的。
+  // 只列可管理的。
   assert.match(CLIENT, /const rows = hosts\.filter\(\(x\) => x\.manageable && !x\.dir\)/);
   // codex 入口在添加项目向导（11-09 裁决，取代项目卡图标）：项目卡上
   // 不得再有 codex 图标按钮。
@@ -698,7 +691,6 @@ test("宿主小卡内容居中、宽度自适应", () => {
     assert.match(rule, /align-items:center/, `${sel} 必须居中`);
   }
   assert.match(CLIENT, /\.sp-hostbody button\{width:100%\}/);
-  // 卡片高度跟内容走：不能给 .sp-hostcard 设固定高。
   const card = CLIENT.match(/\.sp-hostcard\{[^}]*\}/)[0];
   assert.doesNotMatch(card, /(^|;)\s*height:/);
 });
@@ -711,7 +703,6 @@ test("dry-run 的废弃清理与自动迁移也算「有活可干」", () => {
   assert.ok(m, "分桶识别必须存在");
   assert.match(m[1], /废弃文件清理/);
   assert.match(m[1], /将自动迁移/);
-  // 原有的三种桶不能丢。
   for (const k of ["新文件（将新增）", "模板已升级（将自动更新）", "被你改过（需要决定）"]) {
     assert.ok(m[1].includes(k), `丢了原有分桶：${k}`);
   }
@@ -720,13 +711,11 @@ test("dry-run 的废弃清理与自动迁移也算「有活可干」", () => {
 test("UI 状态持久化走服务端，滚动按项目根分开", () => {
   // localStorage 在 DSH webview 里切会话不保证落盘（11-08 实录：切对话回来
   // 状态全丢），改存服务端中立目录的 state/ui-state.json。
-  // 后端两条路由 + 豁免 repo 守卫。
   assert.match(SRC, /GET \/specrune\/ui-state/);
   assert.match(SRC, /POST \/specrune\/ui-state/);
   // 原子写：tmp + rename，读方永远看不到半截 JSON。
   assert.match(SRC, /writeFileSync\(tmp, JSON\.stringify\(next\)\)/);
   assert.match(SRC, /renameSync\(tmp, UI_STATE_FILE\)/);
-  // 客户端不再碰 localStorage 存 UI 状态。
   assert.doesNotMatch(CLIENT, /localStorage\.setItem\(storeKey/);
   // 键按项目根分开，写是 fire-and-forget。
   assert.match(CLIENT, /const storeKey = \(scope, root\) => `specrune-ui:\$\{scope\}:\$\{root \|\| ""\}`/);
@@ -746,7 +735,6 @@ test("UI 状态持久化走服务端，滚动按项目根分开", () => {
   assert.match(CLIENT, /fetch\("\/specrune\/ui-state", \{ cache: "no-store" \}\)/);
   assert.match(SRC, /"cache-control": "no-store"/);
   assert.match(CLIENT, /if \(!el \|\| !uiState\) return;/);
-  // 滚动读写都带项目根，effect 依赖 meta.active + uiState。
   assert.match(CLIENT, /uiState\[storeKey\("scroll", root\)\]/);
   assert.match(CLIENT, /writeUi\(storeKey\("scroll", root\), el\.scrollTop\)/);
   assert.match(CLIENT, /\}, \[meta\.active, uiState\]\);/);
@@ -761,7 +749,6 @@ test("UI 状态持久化走服务端，滚动按项目根分开", () => {
   assert.match(CLIENT, /const shrank = h < lastH;/);
   assert.match(CLIENT, /Date\.now\(\) - lastInput > 1500 \|\| shrank/);
   assert.match(CLIENT, /lastGood = el\.scrollTop;/);
-  // 没有防抖写盘：滚动期间不落盘。
   assert.doesNotMatch(CLIENT, /setTimeout\(\(\) => writeUi\(storeKey\("scroll", root\), el\.scrollTop\), 300\)/);
   // cleanup 写最后有效位置，不写当前（可能已被钳到顶）。
   assert.match(CLIENT, /writeUi\(storeKey\("scroll", root\), lastGood\);/);
@@ -933,9 +920,7 @@ test("task-time：从晚到早/从早到晚按业务日期翻转，同日期按�
   const sameB = { dir: "11-20-b", createdAt: "2026-11-20" };
   // 倒序：新的在前（比较函数返回负表示 a 在 b 前）。
   assert.ok(taskTime.compareTaskTime(newer, older, false, -1) < 0);
-  // 升序：旧的在前。
   assert.ok(taskTime.compareTaskTime(older, newer, false, 1) < 0);
-  // 同日期固定按 dir 升序，两个方向一致。
   assert.ok(taskTime.compareTaskTime(sameA, sameB, false, -1) < 0);
   assert.ok(taskTime.compareTaskTime(sameA, sameB, false, 1) < 0);
 });
