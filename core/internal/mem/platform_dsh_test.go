@@ -169,7 +169,7 @@ func TestDshTaskEvents(t *testing.T) {
 	}
 }
 
-// TestDshSkipsNonV4AndBadFiles：旧版本文件与坏头部不认。
+// TestDshSkipsNonV4AndBadFiles：坏头部不认。
 func TestDshSkipsNonV4AndBadFiles(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

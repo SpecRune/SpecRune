@@ -26,7 +26,7 @@ func TestWriteReadRoundTrip(t *testing.T) {
 	}
 }
 
-// TestWriteReadLargePayload 验证大负载（接近 64 MiB 上限）也能正确读写。
+// TestWriteReadLargePayload 验证大负载也能正确读写。
 func TestWriteReadLargePayload(t *testing.T) {
 	// 用 1 MiB 负载——足够大，但不耗尽内存。
 	payload := make([]byte, 1<<20)

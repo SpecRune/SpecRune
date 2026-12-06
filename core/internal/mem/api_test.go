@@ -15,7 +15,7 @@ import (
 //
 // 结构对译自上游 `packages/core/test/mem/api.test.ts`：把「家目录」挪到一个
 // 临时目录，在里面铺一份 Claude fixture（+ 按需铺 Pi / OpenCode / ZCode），
-// 然后从三个对外入口走完整条链路。
+// 然后从对外入口走完整条链路。
 //
 // 与上游的一处差异：上游用 `vi.mock("node:os")` 换掉 homedir；Go 里没有等价
 // 机制，所以改成设环境变量。本包所有平台根目录都经由 homeDir()/环境变量解析，
@@ -1183,7 +1183,6 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-// asNotFound 是 errors.As 的薄封装，避免测试文件到处 import errors。
 func asNotFound(err error, target **NotFoundError) bool {
 	if err == nil {
 		return false

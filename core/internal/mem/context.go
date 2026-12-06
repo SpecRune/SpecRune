@@ -10,7 +10,6 @@ import (
 // 这里的原则是：宁可少给几轮高命中密度的对话，也不要把整个会话倒出来——
 // 后者的有效信息密度会被淹没。
 
-// ContextDefaults 是 readMemContext 各参数缺省值。
 const (
 	DefaultContextTurns    = 3
 	DefaultContextAround   = 1

@@ -426,8 +426,6 @@ func TestISODatePrefix(t *testing.T) {
 }
 
 func TestISODatePrefixShort(t *testing.T) {
-	// 伪造一个异常短的字符串——理论上不会出现，但函数有保护
-	// 这里直接测正常路径即可
 }
 
 func TestDecodeUTF8LossyASCII(t *testing.T) {
