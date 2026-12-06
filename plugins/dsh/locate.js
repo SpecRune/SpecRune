@@ -1,4 +1,4 @@
-// 与面板（panel/lib/index.js）同一契约，与宿主桥 plugin.js 的
+// CLI 二进制定位。与面板（panel/lib/index.js）同一契约，与宿主桥 plugin.js 的
 // 调用点解耦：独立成文件是为了让上游 plugin.js 只留一行 import。
 //
 // 顺序（双分发形态并存：壳注入的 SPECRUNE_BIN_APP 只在 Harness 壳里存在，

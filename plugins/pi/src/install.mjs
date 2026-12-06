@@ -305,6 +305,7 @@ function settingsPath(targets) {
   return join(targets.root, SETTINGS_REL);
 }
 
+// installedAt 是互斥检测的探针：扩展、agents、prompts 与 settings 挂载都算。
 function installedAt(root) {
   const found = [];
   for (const file of templateFiles("")) {
