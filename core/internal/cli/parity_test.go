@@ -159,8 +159,7 @@ func TestEmbeddedAssetsOnlyReferenceExistingSubcommands(t *testing.T) {
 
 	// 多子命令组从 help_test.go 的 rootSubcommandGroups 取，而不是在这里另抄
 	// 一份字面量：那份表已经指向 taskSubcommands / memSubcommands /
-	// snapshotSubcommands 三个生产清单，只剩 session 组是 test 侧字面量
-	// （help_test.go:59-62 说明为何生产代码里至今没有这份清单）。
+	// snapshotSubcommands 生产清单。
 	// 在此再写一遍 `[]string{"record", "log"}` 就是本文件开头描述的那种漂移
 	// ——清单与实现分叉，而清单正是这份护栏要防的对象。
 	known := map[string]map[string]bool{}

@@ -283,7 +283,7 @@ test("同 tag 不同 commit 与版本相同有改动都不落 unknown", () => {
 });
 
 test("开发构建的版本戳被钉住时不假装可收敛", () => {
-  // devBuild 下 CLI 跳过降级判定（lifecycle.go:232）且不推进版本戳（408/576），
+  // devBuild 下 CLI 跳过降级判定（lifecycle.go:232）且不推进版本戳（408/577），
   // 点完重查还是同一状态，徽标永远消不掉（11-07 审查）。面板要照实说明。
   assert.match(SRC, /版本戳保持 \\S\+ 不变/);
   assert.match(SRC, /stampPinned/);
