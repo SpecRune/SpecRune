@@ -136,12 +136,10 @@ func ParseReference(s string) (*Reference, error) {
 	return &Reference{Platform: platform, Owner: owner, Project: project, Number: number}, nil
 }
 
-// splitOwnerProject 按平台拆分 owner/project。
 // GitLab 的 owner 可以是 group 路径（group/subgroup），用最后一个 / 切；
 // GitHub/Azure 的 owner 是单段，用第一个 / 切。
 func splitOwnerProject(platform, head string) (owner, project string) {
 	if platform == "gitlab" {
-		// owner 可以是 group 路径（group/subgroup），用最后一个 / 切。
 		i := strings.LastIndex(head, "/")
 		if i < 0 {
 			// 没有 /：整段当 project，owner 留空

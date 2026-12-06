@@ -252,7 +252,6 @@ func TestLocaleCompare(t *testing.T) {
 }
 
 func TestToISOStringStandard(t *testing.T) {
-	// 2024-01-15T00:00:00.000Z
 	ms := float64(time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC).UnixMilli())
 	got, ok := ToISOString(ms)
 	if !ok {
@@ -279,7 +278,6 @@ func TestToISOStringFractionalMillis(t *testing.T) {
 }
 
 func TestToISOStringNegativeBeforeEpoch(t *testing.T) {
-	// 1969-12-31T23:59:59.000Z
 	ms := float64(time.Date(1969, 12, 31, 23, 59, 59, 0, time.UTC).UnixMilli())
 	got, ok := ToISOString(ms)
 	if !ok {
@@ -306,7 +304,6 @@ func TestToISOStringSubmillisecond(t *testing.T) {
 
 func TestToISOStringExtendedYearPositive(t *testing.T) {
 	// 年份 > 9999 时 JS 用 +NNNNNN 扩展形
-	// 选一个超出正常范围的 ms
 	ms := 2e15 // 在 MaxTimeMillis 范围内，但年份远超 9999
 	got, ok := ToISOString(ms)
 	if !ok {
@@ -350,7 +347,6 @@ func TestParseISOMillisStandard(t *testing.T) {
 }
 
 func TestParseISOMillisWithOffset(t *testing.T) {
-	// +08:00 偏移
 	ms, ok := ParseISOMillis("2024-01-15T12:30:00+08:00")
 	if !ok {
 		t.Fatal("ParseISOMillis offset returned ok=false")

@@ -115,7 +115,6 @@ func TestReadMessageUnknownHeader(t *testing.T) {
 
 // TestReadMessageEOFBeforePayload 声明的长度大于实际剩余字节时 EOF。
 func TestReadMessageEOFBeforePayload(t *testing.T) {
-	// 声明 10 字节但只给 5 字节
 	input := "Content-Length: 10\r\n\r\nhello"
 	reader := bufio.NewReader(strings.NewReader(input))
 	_, err := ReadMessage(reader)
