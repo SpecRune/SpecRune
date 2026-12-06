@@ -2258,6 +2258,7 @@ body[data-ds-dark-theme] .sp-cards{
             onChange: (e) => setDeveloper(e.target.value) })));
       // 平台区：DSH 纯展示（机器级已装），其余四平台
       // 可勾选——勾了由 init 路由跑项目级安装器（npx 有网络成本，逐个装）。
+      // 已装检测照旧标注，避免重复装配。
       const platformRow = h("div", { className: "sp-field" },
         h("div", { className: "sp-flabel" }, "接入平台"),
         h("div", { className: "sp-plats" },
