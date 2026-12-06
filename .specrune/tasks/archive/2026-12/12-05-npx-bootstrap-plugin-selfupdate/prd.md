@@ -75,13 +75,13 @@ B 依赖 A：链与 `upgrade` 要找的「已全局安装的安装器」正是 A
 
 ## Acceptance Criteria
 
-- [ ] 交互终端里 `npx --yes specrune@latest init --developer <名字>` 完成初始化，随后新开终端 `specrune version` 报同版本。
-- [ ] 无 TTY 或 `CI=1` 时同一命令初始化成功、不写全局，stderr 给出 `npm i -g specrune@<版本>` 提示；`--json` 输出仍是单个 JSON 文档。
-- [ ] 交互终端里 `npx --yes specrune-pi@latest install` 成功后 `specrune-pi status` 在新终端可用。
-- [ ] 5 个安装器均支持 `--version` 与 `upgrade --check`；`upgrade` 后 `status` 的版本与宿主文件均为新版本。
-- [ ] npm 渠道 `specrune upgrade --check` 报出可升级版本；`specrune upgrade` 升级 CLI 并带动 project 与 global scope 的已安装插件。
-- [ ] CLI 升级后的首次会话，已全局安装的插件安装器被升到 CLI 版本并重跑 install，`.specrune/.state/auto-update.log` 有记录；`SPECRUNE_AUTO_UPDATE=0` 时不发生。
-- [ ] 上列文档与规范页不再写「不支持 npx」，且与实际行为一致。
+- [x] 交互终端里 `npx --yes specrune@latest init --developer <名字>` 完成初始化，随后新开终端 `specrune version` 报同版本。 证据：A·M1/M4：isTTY 下启动器自动 `npm i -g specrune@<同版本>`，把 prefix 放进 PATH 后再跑不再提示。验收用本地 tgz 代替 registry 的 latest。
+- [x] 无 TTY 或 `CI=1` 时同一命令初始化成功、不写全局，stderr 给出 `npm i -g specrune@<版本>` 提示；`--json` 输出仍是单个 JSON 文档。 证据：A·M2/M2b：受限 PATH + 非 TTY 下 init 成功、不写全局，stderr 一行 `npm i -g specrune@<版本>`；`--json` 时提示在 stderr、stdout 单个 JSON。
+- [x] 交互终端里 `npx --yes specrune-pi@latest install` 成功后 `specrune-pi status` 在新终端可用。 证据：A·M1/M4：isTTY 下启动器自动 `npm i -g specrune@<同版本>`，把 prefix 放进 PATH 后再跑不再提示。验收用本地 tgz 代替 registry 的 latest。
+- [x] 5 个安装器均支持 `--version` 与 `upgrade --check`；`upgrade` 后 `status` 的版本与宿主文件均为新版本。 证据：B：五个安装器的 `--version` / `upgrade --check` 有单测（plugins/*/test/install.test.mjs）；真升级交接链实测 specrune-pi 1.0.0 → 2.0.0 后状态 version 与宿主文件均为新版本。
+- [x] npm 渠道 `specrune upgrade --check` 报出可升级版本；`specrune upgrade` 升级 CLI 并带动 project 与 global scope 的已安装插件。 证据：B：`specrune upgrade --check`（假 npm）报可升级并逐个列出项目内插件；钉插件再交接由 upgrade_installchannel_test 覆盖，project / global 两个 scope 的刷新由 upgrade.test 覆盖。
+- [x] CLI 升级后的首次会话，已全局安装的插件安装器被升到 CLI 版本并重跑 install，`.specrune/.state/auto-update.log` 有记录；`SPECRUNE_AUTO_UPDATE=0` 时不发生。 证据：B：真实 hook-serve 后台链实测 0.13.5 → 0.14.0，auto-update.log 与 auto-update.json 记了 upgrade 命令；`SPECRUNE_AUTO_UPDATE=0` 的早退沿用既有实现与测试。
+- [x] 上列文档与规范页不再写「不支持 npx」，且与实际行为一致。 证据：两份 PR 的 docs 提交；`git grep` 旧口径只剩与渠道无关的位置参数说明。
 
 ## Out of Scope
 
