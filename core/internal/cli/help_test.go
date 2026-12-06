@@ -27,7 +27,6 @@ import (
 // （channel 组已随 req:scope#what-is-in-scope 墓碑化移除，不再进本表；req:cli-contract#cli-discovery-contract 的组清单同步收窄。）
 
 // helpGroups 覆盖现存多子命令组；新增组在表里加一行即可同时被下述测试覆盖。
-// （daemon / repo / subagent 组已随守护进程拆除任务整体删除。）
 var helpGroups = []struct {
 	name string
 	list []string
@@ -234,7 +233,6 @@ func TestRootHelpIntentRouting(t *testing.T) {
 	if !strings.Contains(out, "常用意图速查") {
 		t.Fatal("根帮助缺少意图路由段（req:cli-contract#root-help-contract）")
 	}
-	// 路由段必须在分组清单（「项目:」）之前。
 	if strings.Index(out, "常用意图速查") > strings.Index(out, "\n项目:") {
 		t.Fatal("意图路由段应在分组清单之前（req:cli-contract#root-help-contract）")
 	}
@@ -296,7 +294,6 @@ type helpShortCircuitCase struct {
 }
 
 var helpShortCircuit = []helpShortCircuitCase{
-	// 多子命令组：令牌在子命令位。
 	{name: "task", want: []string{"specrune task", "--slug", "--no-start"}},
 	{name: "mem", want: []string{"specrune mem", "--platform", "--include-children"}},
 	{name: "snapshot", want: []string{"specrune snapshot", "--repo", "--full"}},
@@ -310,7 +307,6 @@ var helpShortCircuit = []helpShortCircuitCase{
 	{name: "task", sub: "list-archive", want: []string{"specrune task", "list-archive"}},
 	{name: "session", sub: "record", tail: []string{"--title", "收口 help 短路"},
 		want: []string{"specrune session record", "--title"}},
-	// 单命令：令牌在参数位。
 	{name: "init", want: []string{"specrune init", "--developer", "--dir"}},
 	{name: "context", want: []string{"specrune context", "--mode", "compile"}},
 	{name: "inject", want: []string{"specrune inject", "--prompt", "--quiet"}},

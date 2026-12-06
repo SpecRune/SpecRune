@@ -18,14 +18,12 @@ import (
 // 以及退出码。检索与切片的逻辑在 internal/mem 里已有对照测试，这里只管
 // CLI 自己的那几件事。
 
-// cliResult 是一次 CLI 调用的输出。
 type cliResult struct {
 	Stdout string
 	Stderr string
 	Code   int
 }
 
-// runMemCLI 在给定工作目录下执行一条 mem 命令。
 func runMemCLI(t *testing.T, cwd string, args ...string) cliResult {
 	t.Helper()
 	var out, errBuf bytes.Buffer
@@ -51,7 +49,6 @@ func isolateMemHome(t *testing.T) string {
 }
 
 func TestMemParseArgs(t *testing.T) {
-	// `--flag value` 与独立 `--flag` 两种形态。
 	flags := parseArgs([]string{"memory", "leak", "--platform", "claude", "--global", "--limit", "10"},
 		"json", "global", "include-children", "help", "h")
 	if got := flags.arg(0); got != "memory" {
@@ -70,13 +67,11 @@ func TestMemParseArgs(t *testing.T) {
 		t.Fatalf("--limit = %q", got)
 	}
 
-	// 末尾的裸选项按布尔真处理。
 	tail := parseArgs([]string{"--json"}, "json", "global", "include-children", "help", "h")
 	if !tail.boolFlag("json") {
 		t.Fatal("末尾的 --json 应为布尔真")
 	}
 
-	// 布尔选项不能吃掉后面的位置参数。
 	sc := parseArgs([]string{"--include-children", "kw"}, "json", "global", "include-children", "help", "h")
 	if !sc.boolFlag("include-children") {
 		t.Fatal("--include-children 应为布尔真")
@@ -215,7 +210,6 @@ func TestMemShortDate(t *testing.T) {
 	if got := memShortDate("2026-04-15T13:30:45.123Z"); got != "2026-04-15 13:30" {
 		t.Fatalf("= %q", got)
 	}
-	// 过短的串原样返回，不补不裁。
 	if got := memShortDate("2026"); got != "2026" {
 		t.Fatalf("= %q", got)
 	}
@@ -230,18 +224,15 @@ func TestMemShortPath(t *testing.T) {
 	if got := memShortPath(filepath.Join(home, "projects", "foo")); got != filepath.Join("~", "projects", "foo") {
 		t.Fatalf("主目录内 = %q", got)
 	}
-	// 主目录之外的路径原样保留。
 	if got := memShortPath("/etc/hosts"); got != "/etc/hosts" {
 		t.Fatalf("主目录外 = %q", got)
 	}
 }
 
 func TestMemSessionIDPadding(t *testing.T) {
-	// 短 id 右侧补空格到 12 列。
 	if got := memSessionID("abc"); got != "abc         " {
 		t.Fatalf("= %q", got)
 	}
-	// 长 id 截断到 12。
 	got := memSessionID("deadbeef-1234-5678")
 	if got != "deadbeef-123" {
 		t.Fatalf("= %q", got)
@@ -251,9 +242,6 @@ func TestMemSessionIDPadding(t *testing.T) {
 	}
 }
 
-// 端到端：输出与退出码
-
-// seedCLIClaude 铺一份 Claude 会话，返回会话 id。
 func seedCLIClaude(t *testing.T, cwd string) string {
 	t.Helper()
 	const id = "deadbeef-1234-5678-9abc-def012345678"
@@ -298,7 +286,6 @@ func TestMemCLIList(t *testing.T) {
 		t.Fatalf("输出应含作用域标题，得到:\n%s", res.Stdout)
 	}
 
-	// --json 必须是可解析的数组。
 	jsonRes := runMemCLI(t, cwd, "list", "--cwd", cwd, "--json")
 	if jsonRes.Code != 0 {
 		t.Fatalf("退出码 = %d", jsonRes.Code)
@@ -354,7 +341,6 @@ func TestMemCLISearch(t *testing.T) {
 		t.Fatalf("输出应含带角色前缀的摘录，得到:\n%s", res.Stdout)
 	}
 
-	// JSON 形状：扁平化的 hit 统计字段。
 	jsonRes := runMemCLI(t, cwd, "search", "memory", "--cwd", cwd, "--json")
 	var parsed []map[string]any
 	if err := json.Unmarshal([]byte(jsonRes.Stdout), &parsed); err != nil {
@@ -369,7 +355,6 @@ func TestMemCLISearch(t *testing.T) {
 		}
 	}
 
-	// 无匹配。
 	miss := runMemCLI(t, cwd, "search", "kombucha", "--cwd", cwd)
 	if !strings.Contains(miss.Stdout, "(no matches)") {
 		t.Fatalf("应提示无匹配，得到:\n%s", miss.Stdout)
@@ -512,7 +497,6 @@ func TestMemCLIExitCodes(t *testing.T) {
 		args []string
 		code int
 	}{
-		// 用法错误一律退出码 2。
 		{"未知子命令", []string{"bogus"}, 2},
 		{"未知平台", []string{"list", "--platform", "nope"}, 2},
 		{"search 缺关键词", []string{"search", "--cwd", cwd}, 2},
@@ -593,7 +577,6 @@ func TestMemCLIRegisteredInDispatcher(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("退出码 = %d, stderr=%s", code, errBuf.String())
 	}
-	// 顶层帮助也应列出 mem。
 	out.Reset()
 	if code := app.Run([]string{"help"}); code != 0 {
 		t.Fatalf("help 退出码 = %d", code)

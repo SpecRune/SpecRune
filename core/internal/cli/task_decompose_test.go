@@ -30,7 +30,6 @@ func newDecomposeTask(t *testing.T, slug string) (*App, string, string) {
 	return app, root, specrune.DatePrefix() + "-" + slug
 }
 
-// writePRDFor 覆盖任务的 prd.md。
 func writePRDFor(t *testing.T, root, ref, body string) {
 	t.Helper()
 	dir, err := specrune.ResolveTaskDir(ref, root)
@@ -40,7 +39,6 @@ func writePRDFor(t *testing.T, root, ref, body string) {
 	writePRDFile(t, dir, body)
 }
 
-// writePRDFile 把正文写进任务目录的 prd.md。
 func writePRDFile(t *testing.T, taskDir, body string) {
 	t.Helper()
 	if err := specrune.WriteTextHostNewline(filepath.Join(taskDir, specrune.FilePRD), body, 0o644); err != nil {
@@ -217,7 +215,6 @@ func TestTaskNextListsOnlyReady(t *testing.T) {
 	b := createChildFor(t, app, parent, "nextb")
 	_ = root
 
-	// b 依赖 a
 	dirB, err := specrune.ResolveTaskDir(b, app.Cwd)
 	if err != nil {
 		t.Fatal(err)
@@ -480,7 +477,6 @@ func TestTaskCreateDependsOnFlag(t *testing.T) {
 		t.Fatalf("depends_on 应为 [%s %s]，得到 %v", a, b, got)
 	}
 
-	// 逗号分隔形态
 	if err := app.cmdTask([]string{
 		"create", "第四个", "--slug", "depflagd", "--description", "d",
 		"--parent", parent, "--depends-on", a + "," + b, "--no-start",
@@ -511,7 +507,6 @@ func TestOldTaskWithoutNewFieldsBehavesAsBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// list / show 不报错
 	if got := jsonCLI(app, "task", "list", "--json"); got.code != 0 {
 		t.Fatalf("list 退出码 %d", got.code)
 	}
@@ -565,7 +560,6 @@ func writeDependsOn(t *testing.T, root, ref string, deps ...string) {
 	}
 }
 
-// toStringSliceCLI 把 task.json 里的列表字段读成字符串切片。
 func toStringSliceCLI(v any) []string {
 	list, ok := v.([]any)
 	if !ok {

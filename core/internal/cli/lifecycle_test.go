@@ -237,7 +237,6 @@ func TestAblateRestoreRoundTrip(t *testing.T) {
 		t.Fatal("ablate 之后 .agents/skills 应不存在")
 	}
 
-	// restore
 	if err := app.cmdRestore([]string{"--yes", "--repo", root}); err != nil {
 		t.Fatalf("restore 失败: %v", err)
 	}
@@ -254,7 +253,6 @@ func TestAblateRestoreRoundTrip(t *testing.T) {
 	if _, err := os.Stat(specrune.HashesPath(root)); err != nil {
 		t.Fatalf("清单应被还原: %v", err)
 	}
-	// 事务必须已被清理。
 	entries, _ := os.ReadDir(stateRoot)
 	for _, e := range entries {
 		if strings.HasSuffix(e.Name(), ".lock") {
@@ -295,7 +293,6 @@ func TestRestoreWithoutTransactionIsNoop(t *testing.T) {
 func TestAblateRequiresExternalStateRoot(t *testing.T) {
 	root, app := initProject(t)
 	_ = root
-	// 事务根目录落在项目内 → 必须拒绝。
 	t.Setenv("SPECRUNE_ABLATION_STATE_ROOT", filepath.Join(root, "inside"))
 	if err := app.cmdAblate([]string{"--yes"}); err == nil {
 		t.Fatal("事务根目录落在项目内时必须拒绝")
@@ -333,7 +330,6 @@ func TestHomedirGuard(t *testing.T) {
 	}
 }
 
-// legacyContinueSkill 是迁移夹具里旧技能文件的内容。
 const legacyContinueSkill = "# legacy continue skill\n"
 
 // setupPendingMigration 造一个「项目版本落后、磁盘上还留着旧技能路径」的项目：
