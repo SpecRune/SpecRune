@@ -1,6 +1,5 @@
 // CLI 二进制定位。与面板（panel/lib/index.js）同一契约，与宿主桥 plugin.js 的
 // 调用点解耦：独立成文件是为了让上游 plugin.js 只留一行 import。
-//
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
@@ -54,8 +53,8 @@ export function locateViaState() {
 }
 
 // 旧版自带二进制：安装器曾把它写到 <neutral>/bin，本文件也在 <neutral>。
-//   ④ 同目录 bin/specrune[.exe] —— 旧版安装器从插件依赖里复制到中立目录的副本。
-//      迁移期保留：老用户的中立目录里可能还躺着它，卸载时才整目录清掉；
+// 同目录 bin/specrune[.exe] —— 旧版安装器从插件依赖里复制到中立目录的副本。
+// 迁移期保留：老用户的中立目录里可能还躺着它，卸载时才整目录清掉
 export function locateViaBundledBinary() {
   const bin = join(neutralDir(), "bin", BIN_NAME);
   try {
@@ -68,8 +67,7 @@ export function locateViaBundledBinary() {
 // 不用 createRequire().resolve：DSH host 是 Electron main（asar 感知模块系统），
 // 对裸包名子路径 resolve 抛 "Invalid URL"（10-30 探针实录，panel 半侧同款）。
 // 纯 fs 向上查找 node_modules/<pkg>/bin。迁移期保留，下个大版本删。
-//   ⑤ npm 平台包 —— 旧契约时代市场和 pnpm 平铺在 profile 里的 specrune-<os>-<arch>。
-//      迁移期兜底，下个大版本删；
+// npm 平台包 —— 旧契约时代市场和 pnpm 平铺在 profile 里的 specrune-<os>-<arch>。
 export function locateViaNpmPackage() {
   const pkg = NPM_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
   if (!pkg) return "";
@@ -99,7 +97,7 @@ export function locateSpecruneBinary() {
   if (viaBundled) return viaBundled;
   const viaNpm = locateViaNpmPackage();
   if (viaNpm) return viaNpm;
-//   ⑥ $DSH_HOME/specrune/bin/specrune —— 更早的 init --dsh 留下的二进制；
+  // $DSH_HOME/specrune/bin/specrune —— 更早的 init --dsh 留下的二进制
   const home = (process.env["DSH_HOME"] || "").trim();
   if (home) {
     const bundled = join(home, "specrune", "bin", BIN_NAME);

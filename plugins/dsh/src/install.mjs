@@ -323,8 +323,6 @@ function skillTemplateFiles(read) {
 // cordis.patch.yml 是组合包声明的那一层（dsh.bundle.patch 指它）：DSH 解析
 // 组合包目录时按包内相对路径读，中立目录就是被 link 进 profile 的那个目录，
 // 所以它必须和中立 package.json 一起落盘。
-//
-// 解析结果可以作为参数传入，测试与 status 复用同一次解析。
 export function templateFiles(bundledBinary = locateBundledBinary(), ctx) {
   if (ctx) ctx.bundledBinary = bundledBinary;
   const read = (rel) => readFileSync(join(PKG_ROOT, ...rel.split("/")), "utf8");

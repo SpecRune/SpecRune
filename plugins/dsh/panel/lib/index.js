@@ -173,7 +173,7 @@ const PROJECT_HOST_INSTALLERS = {
 };
 
 // 面板上可管理的宿主（11-08）。init 只建核心。
-//   - scope 写死而不是让安装器纠正：codex 只有 project（纠正会白多一条告警），
+//   - scope 写死而不是让安装器纠正：codex 只有 project（纠正会白多一条告警）
 //   - scope=project 的宿主（codex）入口挂项目卡，其余挂全局区。
 const HOSTS = {
   pi: { scope: "global", manageable: true },
