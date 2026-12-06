@@ -32,7 +32,6 @@ Phase 3 — Finish. Update any spec this change made stale, then commit.
 ` + "```" + `
 `
 
-// newReachRepo 造一个含 workflow.md 的最小仓库。
 func newReachRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -46,7 +45,6 @@ func newReachRepo(t *testing.T) string {
 	return root
 }
 
-// createBoundTask 造一个已绑给 contextKey、状态为 in_progress 的任务。
 func createBoundTask(t *testing.T, root, slug, contextKey string) string {
 	t.Helper()
 	res, err := CreateTask(root, CreateParams{
@@ -74,7 +72,6 @@ func TestFinishMakesCompletedBreadcrumbReachable(t *testing.T) {
 	const key = "ws-reach"
 	createBoundTask(t, root, "reach", key)
 
-	// 前置：还没 finish 时状态是 in_progress，面包屑走 in_progress 分支。
 	active := ResolveActiveTaskFull(root, ResolveOptions{ContextKeyOverride: key})
 	if got := DeriveWorkflowStatus(active); got != StatusInProgress {
 		t.Fatalf("前置状态 = %q, want in_progress", got)
@@ -260,7 +257,6 @@ func TestLegacyDoneStatusStillReadable(t *testing.T) {
 	}
 }
 
-// readTaskJSONOrFail 读一个 task.json，失败即测试失败。
 func readTaskJSONOrFail(t *testing.T, taskDir string) map[string]any {
 	t.Helper()
 	data, err := ReadJSONMap(filepath.Join(taskDir, FileTaskJSON))

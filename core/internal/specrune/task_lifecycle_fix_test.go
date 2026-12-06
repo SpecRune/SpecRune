@@ -15,10 +15,9 @@ import (
 // 函数返回值——只测返回值等于把审计当时的那个缝隙原样留给下一个人。
 //
 // 夹具刻意不复用 lifecycle_test.go / terminal_reachable_test.go 里的 helper：
-// 那两个文件正被其它任务改动，这里只依赖仓库里稳定的导出 API 与
+// 这里只依赖仓库里稳定的导出 API 与
 // breadcrumbWorkflowMD。
 
-// auditRepo 造一个含 workflow.md 的最小仓库。
 func auditRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -32,7 +31,6 @@ func auditRepo(t *testing.T) string {
 	return root
 }
 
-// auditTask 建一个未开工的任务，返回 (仓库相对引用, 目录名, 绝对目录)。
 func auditTask(t *testing.T, root, slug string) (ref, name, dir string) {
 	t.Helper()
 	res, err := CreateTask(root, CreateParams{
@@ -89,7 +87,6 @@ func TestFinishRejectsTaskRefOutsideTasksTree(t *testing.T) {
 			if !bytes.Equal(got, original) {
 				t.Errorf("越界 finish 改写了仓库外的 %s: %s", decoy, got)
 			}
-			// 失败的 finish 不得改动指针。
 			ctx := readSessionRaw(SessionPath(root, key))
 			if got := stringValue(ctx[keyCurrentTask]); got != tc.ref {
 				t.Errorf("失败的 finish 改动了会话指针: %q -> %q", tc.ref, got)
@@ -134,7 +131,6 @@ func TestLinkSubtaskRefusesReparenting(t *testing.T) {
 		t.Fatalf("前置：c.parent = %q, want %q", got, aName)
 	}
 
-	// c 已属于 a：挂到 b 必须被拒，且两侧都不许动。
 	_, _, err := LinkSubtask(root, bDir, cDir, true)
 	if err == nil {
 		t.Fatal("把已有父任务的子任务改挂到第二个父必须被拒绝")
@@ -149,7 +145,6 @@ func TestLinkSubtaskRefusesReparenting(t *testing.T) {
 		t.Errorf("被拒绝的挂载污染了 b.children: %v", bChildren)
 	}
 
-	// 同父重复挂载保持幂等成功，且 children 不出现重复项。
 	if _, _, err := LinkSubtask(root, aDir, cDir, true); err != nil {
 		t.Fatalf("同父重复挂载应当幂等成功: %v", err)
 	}

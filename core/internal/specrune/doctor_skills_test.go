@@ -10,9 +10,7 @@ import (
 	"specrune/internal/specrune/assets"
 )
 
-// doctor_skills_test.go 覆盖 doctor 安装物校验组（任务 10-16-doctor-installed-artifacts）：
-// 正常 / 缺 name / 缺 description / 冒号陷阱（error）/ 漂移（warning）五形态，
-// 外加目录缺席静默跳过与目录在场缺 SKILL.md。
+// doctor_skills_test.go 覆盖 doctor 安装物校验组（任务 10-16-doctor-installed-artifacts）
 
 // isolateDoctorHome 把全局技能根与宿主私有技能目录隔离到临时 HOME。
 //

@@ -10,12 +10,10 @@ import (
 // gitignore 匹配器是对着**真实 git 行为**写的，每一条断言都对照过
 // `git check-ignore` / `git ls-files --others --ignored --exclude-standard`。
 //
-// 这里的用例不是「我以为 git 怎么工作」，而是「我验过 git 就是这么工作」。
 // 手写匹配器最容易出的错是**读成自己以为的语义**：本文件修掉的三个缺陷
 // （前导斜杠锚定丢失、嵌套 .gitignore 的基准取错、目录型规则误圈同名文件）
 // 在纯单元视角下全部「看起来对」，只有对拍才现形。
 
-// writeIgnoreFixture 造一个带多层 .gitignore 的仓库根。
 func writeIgnoreFixture(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
@@ -158,7 +156,6 @@ func TestGitIgnoreReadsEachFileOnce(t *testing.T) {
 	if !c.loaded["no/such/dir"] {
 		t.Error("缺失的 .gitignore 也应记为已尝试")
 	}
-	// 二次查询返回同一份规则，不重新读盘
 	if len(c.rulesIn("")) != 1 {
 		t.Errorf("根 .gitignore 应只解析出 1 条规则，实际 %d", len(c.rulesIn("")))
 	}

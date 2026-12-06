@@ -14,8 +14,6 @@ import (
 
 func TestLegacyCleanupPrefixFaces(t *testing.T) {
 	root := t.TempDir()
-	// 两种 commands 形态（`<前缀>-*.md` 与 `<前缀>/` 目录）+ agents + skills
-	// + 一份非上游文件（必须保留）。
 	writeFileT(t, root, ".claude/commands/"+LegacyUpstreamPrefix+"-start.md", "x")
 	writeFileT(t, root, ".claude/commands/"+LegacyUpstreamPrefix+"/continue.md", "x")
 	writeFileT(t, root, ".claude/agents/"+legacyAgentFileName("check"), "x")
@@ -50,7 +48,6 @@ func TestLegacyCleanupPrefixFaces(t *testing.T) {
 			t.Errorf("%s 应保留: %v", keep, err)
 		}
 	}
-	// 幂等：再跑一遍零动作。
 	if again := LegacyCleanup(root, ""); len(again.Removed) != 0 {
 		t.Errorf("重复清理应空转，got %v", again.Removed)
 	}
