@@ -12,14 +12,13 @@ import (
 	"specrune/internal/ui"
 )
 
-// runningFromNpxCache 判定本进程是否从 npx 的缓存目录运行。包级变量是测试接缝：
+// 包级变量是测试接缝：
 // 测试没法让 os.Executable 落进 _npx 目录。
 var runningFromNpxCache = func() bool {
 	return specrune.InstallChannel() == specrune.InstallChannelNPM &&
 		specrune.IsNpxTempPath(specrune.ExecutablePath())
 }
 
-// statPath 返回路径是否存在且是目录。
 func statPath(path string) (bool, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -28,7 +27,7 @@ func statPath(path string) (bool, error) {
 	return info.IsDir(), nil
 }
 
-// cmdInit 建立 `.specrune/`。平台适配已迁到 plugins/，技能安装由
+// 平台适配已迁到 plugins/，技能安装由
 // `specrune skills` 管理；init 不再识别任何平台旗标或弹平台勾选。
 func (a *App) cmdInit(args []string) error {
 	flags := parseArgs(args, "force", "json", "verbose", "help", "h")
@@ -43,8 +42,7 @@ func (a *App) cmdInit(args []string) error {
 
 	// 平台旗标在 P5 已删除（宿主适配随 plugins/ 走）。parseArgs 对未知旗标一律
 	// 静默吞掉，那会让 `init --opencode` 建出 core-only 项目却退出 0——脚本以为
-	// 宿主集成装好了，实际什么也没发生。弃用窗口内它们是退出码 2 + 安装指引，
-	// 现在改为明确报错，保住同一份可观测性。
+	// 宿主集成装好了，实际什么也没发生。
 	if removed := removedPlatformInitFlags(flags); len(removed) > 0 {
 		return usagef("init 不再安装宿主适配（收到 %s）。平台适配已迁到独立 npm 包："+
 			"用 `specrune init` 建核心，再运行 `npx specrune-<host> install`（host 取 "+
@@ -164,7 +162,6 @@ func (a *App) cmdInit(args []string) error {
 	// 身份要改就改第 1 项。两条交互路径并存的话，旗标放行条件一旦分叉，
 	// 就会出现「给了旗标却先被拦一道」的老毛病。
 
-	// 开发者身份
 	// 解析顺序：旗标 → 环境变量 → 既有 .developer → 交互询问（必答）。
 	// git config user.name 只在询问里作回车默认建议，不静默采用：共享机器
 	// 的全局配置经常不是本项目身份，写错会进 .developer 与 workspace 目录。
@@ -183,7 +180,6 @@ func (a *App) cmdInit(args []string) error {
 		developer = name
 	}
 
-	// monorepo 探测
 	// --package 显式声明优先；config.yaml 已声明包的重跑不再问（InitProject
 	// 会以声明为准铺各包目录）。探测到线索但非交互时不自动启用：CI 里
 	// 悄悄改变 spec 目录布局是惊吓，stderr 提示即可。
@@ -228,8 +224,6 @@ func (a *App) cmdInit(args []string) error {
 	})
 }
 
-// initPreviewGate 判断这次 init 要不要进一屏预览。
-//
 // 四个条件缺一不可，且必须只有这一处：判据写散在调用点，测试就只能把它抄一遍，
 // 抄件永远不会红——删掉哪一项都没人拦（"给了 --json 却先进屏" 就是这么洩进去的）。
 // 终端判定留在 App 上（它读 Stdin），其余三个纯参数，所以能在单测里逐项枚举。
@@ -239,8 +233,6 @@ func initPreviewGate(interactive, jsonOut, force bool, flags *argSet, developer,
 		!hasAnyExplicitInitIntent(flags, developer, typeFlag, packages)
 }
 
-// hasAnyExplicitInitIntent 判断用户是否已经用旗标说清了自己要什么。
-//
 // 预览屏是「再问一遍」的形态，所以判据要宽：--developer / --type /
 // --package / 任意 --tracker* 任一给出，用户就已经回答过了，屏不该重问。
 // 漏一个就是「给了旗标却先弹一屏」——--tracker* 最容易漏，它的落盘在
@@ -249,9 +241,6 @@ func hasAnyExplicitInitIntent(flags *argSet, developer, typeFlag string, package
 	return developer != "" || typeFlag != "" || len(packages) > 0 || hasTrackerInitFlags(flags)
 }
 
-// removedPlatformInitFlags 返回命令行里出现的已删除平台选项（`--pi` 等五个
-// 宿主旗标与 `--platform`）。
-//
 // parseArgs 不校验未知旗标——这是全 CLI 一致的宽容行为，但平台旗标曾在弃用
 // 窗口里带真实语义（打印安装指引并退出 2）。窗口结束后若继续静默吞掉，
 // `init --opencode` 会成功建出没有任何宿主集成的项目，且脚本无法从退出码
@@ -354,8 +343,6 @@ func (a *App) runInit(root string, params specrune.InitParams, jsonOut bool, tra
 	return a.applyTrackerInit(root, tracker, false)
 }
 
-// initOutputOptions 控制 init 收尾输出的详略。
-//
 // 默认只剩一行结果加至多一条下一步（req:scope#cli-init-interaction 需求 12）；
 // Verbose 退回今日的全量清单（+ / ~ / = 与四条下一步）。Host / SkillsReady
 // 由调用方从一屏（或现场探测）拿过来，只用于选那一条下一步，不参与落盘。
@@ -366,8 +353,6 @@ type initOutputOptions struct {
 	NextHint    string
 }
 
-// initJSONWithTracker 在 init 结果后面拼一个 tracker 字段。
-//
 // 用嵌入而不是 map：map 会按字母序重排全部键，把已发布的 JSON 字段顺序改掉；
 // 嵌入只追加一个键，其余字段原样保留。
 type initJSONWithTracker struct {
@@ -399,7 +384,7 @@ func trackerJSONOf(plan *trackerInitPlan) *trackerJSON {
 	}
 }
 
-// printInitResult 打印 init 结果。默认一行结果加至多一条下一步：五组清单是
+// 默认一行结果加至多一条下一步：五组清单是
 // 「可以查」的信息，不是「必须看」的信息，脚本要读的话 --verbose 还在。
 //
 // --verbose 保留今天的形状：脚本读 stdout 的行式输出（+ / ~ / =），
@@ -461,7 +446,6 @@ func (a *App) printInitResult(res *specrune.InitResult, opts initOutputOptions) 
 	u.Println("  - specrune task create \"<标题>\" --slug <S> --description \"<描述>\"")
 }
 
-// cmdSnapshot 查看注入快照。
 func (a *App) cmdSnapshot(args []string) error {
 	if len(args) == 0 {
 		args = []string{"list"}

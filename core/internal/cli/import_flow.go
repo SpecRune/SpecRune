@@ -18,8 +18,6 @@ import (
 // 不做任何规范化：title 补齐 / workflow 刷新 / scripts 删除都归 specrune update。
 // 补缺面：五个脚手架目录、.gitignore 行级合并、.gitattributes 归并规则、缺失的 .developer。
 
-// importKnownPlatforms 是检测报告的平台目录名单（相对项目根）。
-//
 // 前四项是 SpecRune 装配面（pi/opencode/claude-code + .agents 共享根）；其余来自
 // specrune.KnownUnmanagedPlatformDirs（与全量备份共用名单）——import 对非受管平台
 // 零触碰。名单是展示口径不是能力声明：探测面（platform.go DetectPlatform）与此处
@@ -58,7 +56,6 @@ func (l *importLog) log(format string, a ...any) {
 	}
 }
 
-// attach 绑定日志文件并把之前缓存的流水补写进去。
 func (l *importLog) attach(f *os.File) {
 	l.file = f
 	for _, s := range l.pending {
@@ -78,7 +75,6 @@ func openImportLogFile(root, prefix string) (*os.File, error) {
 	return os.Create(filepath.Join(dir, prefix+"-"+ts+".log"))
 }
 
-// newImportLog 落地一个操作日志文件并立即绑定。
 func newImportLog(a *App, root, prefix string) (*importLog, error) {
 	f, err := openImportLogFile(root, prefix)
 	if err != nil {
@@ -934,7 +930,6 @@ func releaseRestoreLog(lg *importLog) {
 	lg.file = nil
 }
 
-// pickBackupIndex 交互读一个 1..n 的序号（空输入取 1=最新，非法重问）。
 func (a *App) pickBackupIndex(n int) (int, error) {
 	reader := bufio.NewReader(a.Stdin)
 	for {

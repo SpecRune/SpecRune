@@ -29,10 +29,8 @@ import (
 //	extract   导出清洗后的完整对话
 //	projects  列出有活动的项目目录（检索工作流的第一步）
 
-// memSubcommands 是子命令全集，用于错误提示与帮助文本。
 var memSubcommands = []string{"list", "search", "context", "extract", "projects"}
 
-// memPlatformChoices 是 --platform 的全部合法取值，顺序与 mem.SourceKinds 一致。
 func memPlatformChoices() []string {
 	out := make([]string, 0, len(mem.SourceKinds)+1)
 	for _, kind := range mem.SourceKinds {
@@ -82,7 +80,7 @@ func (a *App) cmdMem(args []string) error {
 		cmd, strings.Join(memSubcommands, " / "))
 }
 
-// memBuildFilter 把 CLI 参数翻译成 Filter。校验失败一律返回 UsageError
+// 校验失败一律返回 UsageError
 // （退出码 2）——core 永远看不到未经校验的原始参数。
 func (a *App) memBuildFilter(flags *argSet) (mem.Filter, error) {
 	platform := flags.flag("platform")
@@ -142,8 +140,6 @@ func (a *App) memBuildFilter(flags *argSet) (mem.Filter, error) {
 	return mem.Filter{Platform: platform, Since: since, Until: until, Cwd: cwd, Limit: &limit}, nil
 }
 
-// parseCountFlag 解析一个「数字可选参数」。
-//
 // 单独写一个而不是直接用 strconv：需要和 JS 的 `Number()` 对齐三件事——
 // 空串算 0（`Number("") === 0`）、非有限值拒绝、小数向零取整（JS 的
 // `slice` 与 `Math.min` 都会做 ToIntegerOrInfinity）。
@@ -181,7 +177,6 @@ func memShortDate(iso string) string {
 	return strings.Replace(s, "T", " ", 1)
 }
 
-// memShortPath 把主目录缩写成 `~`。
 func memShortPath(p string) string {
 	if p == "" {
 		return "(no cwd)"
@@ -189,8 +184,6 @@ func memShortPath(p string) string {
 	return strings.Replace(p, mem.HomeDir(), "~", 1)
 }
 
-// memWarnSink 收集核心层报出来的降级提示，稍后统一打到 stderr。
-//
 // 不直接边收边打：命令前半段（枚举各平台）产生的告警会插在结果标题之前，
 // 把 `scope: ...` 那行挤下去，读起来像是另一条命令的输出。
 type memWarnSink struct{ items []mem.Warning }
@@ -204,7 +197,6 @@ func (s *memWarnSink) print(a *App) {
 	}
 }
 
-// memScopeLine 拼出结果标题的公共部分。
 func memScopeLine(f mem.Filter) string {
 	scope := "global"
 	if f.Cwd != "" {
@@ -220,7 +212,6 @@ func memScopeLine(f mem.Filter) string {
 	return out
 }
 
-// memSessionID 把会话 id 对齐到 12 列（超长则截断）。
 func memSessionID(id string) string {
 	if len(id) > 12 {
 		return id[:12]
@@ -228,7 +219,6 @@ func memSessionID(id string) string {
 	return id + strings.Repeat(" ", 12-len(id))
 }
 
-// memPadLeft 左侧补空格（`String.padStart`）。
 func memPadLeft(s string, n int) string {
 	if len(s) >= n {
 		return s
@@ -236,7 +226,6 @@ func memPadLeft(s string, n int) string {
 	return strings.Repeat(" ", n-len(s)) + s
 }
 
-// memSessionLine 渲染一行会话。
 func memSessionLine(s mem.Session, extra string) string {
 	line := fmt.Sprintf("[%s] %s  %s  %s",
 		ui.PadRight(string(s.Platform), 8), memShortDate(mem.Recency(s)), memSessionID(s.ID), memShortPath(s.Cwd))
@@ -271,7 +260,6 @@ func (a *App) memList(flags *argSet) error {
 	return nil
 }
 
-// memChildTag 渲染子会话标记。
 func memChildTag(s mem.Session, prefix string) string {
 	if s.ParentID == "" {
 		return ""
@@ -283,8 +271,6 @@ func memChildTag(s mem.Session, prefix string) string {
 	return prefix + parent
 }
 
-// memSearchMatchWire 是检索结果的 JSON 形状。
-//
 // 展开成扁平字段而不是直接输出 Match：`total_turns` 这类名字与 `hit` 的
 // 嵌套结构是上游对外承诺的协议，AI 消费方按这些键取值。
 type memSearchMatchWire struct {
@@ -382,7 +368,6 @@ const memBriefMatchLimit = 3
 // memBriefExcerptChars 是 brief 模式每会话摘录的字符上限（按 rune 计，中文不腰斩）。
 const memBriefExcerptChars = 200
 
-// briefMatches 取 brief 模式要展示的前 n 条；排序与过滤语义不变，只限制显示条数。
 func briefMatches(matches []mem.Match, n int) []mem.Match {
 	if len(matches) <= n {
 		return matches
@@ -390,8 +375,6 @@ func briefMatches(matches []mem.Match, n int) []mem.Match {
 	return matches[:n]
 }
 
-// renderMemMatch 渲染一条命中。brief 只保留一条摘录并截到 memBriefExcerptChars；
-// full 逐字沿用旧形态（全部摘录、原文）。
 func renderMemMatch(a *App, m mem.Match, includeChildren, brief bool) {
 	tag := ""
 	if includeChildren && m.DescendantsMerged > 0 {
@@ -499,7 +482,6 @@ func (a *App) memProjects(flags *argSet) error {
 	return nil
 }
 
-// memContextWire 是下钻结果的 JSON 形状。
 type memContextWire struct {
 	Session        mem.Session          `json:"session"`
 	Query          string               `json:"query,omitempty"`
@@ -633,7 +615,6 @@ func splitWords(s string) []string {
 	return strings.FieldsFunc(s, jscompat.IsSpace)
 }
 
-// memExtractWire 是导出的 JSON 形状。
 type memExtractWire struct {
 	Session    mem.Session  `json:"session"`
 	Phase      mem.Phase    `json:"phase"`

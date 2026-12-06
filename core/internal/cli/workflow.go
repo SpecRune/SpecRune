@@ -11,14 +11,10 @@ import (
 	"specrune/internal/ui"
 )
 
-// workflowHashKey 是 workflow.md 在 .template-hashes.json 里的清单键。
-//
 // 必须恒为 POSIX 相对路径，且与 InitProject 写清单时用的一致——否则 switch 后
 // update 会把用户选定的变体静默覆盖回 native。
 const workflowHashKey = specrune.DirWorkflow + "/" + specrune.FileWorkflowMD
 
-// cmdWorkflow 实现 `specrune workflow`：列出或切换当前项目的 `.specrune/workflow.md` 模板。
-//
 // 哈希边界契约（与上游一致）：
 //   - 写入 native 内容后，刷新哈希条目（它就是范本，update 应当保持它）；
 //   - 写入非 native 内容后，移除哈希条目（否则 update 会把它覆盖回 native）。
@@ -51,13 +47,11 @@ func (a *App) cmdWorkflow(args []string) error {
 		tmplID = *templateShort
 	}
 
-	// --list 只列出来源。
 	if *listFlag {
 		a.printWorkflowListing()
 		return nil
 	}
 
-	// 无 --template：交互终端弹模板选择列表；非交互维持清单展示退出。
 	if tmplID == "" && !*createNew {
 		if a.stdinInteractive() {
 			tmplID = a.chooseWorkflowTemplate()
@@ -82,7 +76,6 @@ func (a *App) cmdWorkflow(args []string) error {
 
 	path := filepath.Join(root, specrune.DirWorkflow, specrune.FileWorkflowMD)
 
-	// --create-new：写一份 .new，不动哈希，也不碰当前文件。
 	if *createNew {
 		newPath := path + ".new"
 		if err := specrune.WriteFileAtomic(newPath, []byte(tmpl.Content), 0o644); err != nil {
@@ -93,7 +86,7 @@ func (a *App) cmdWorkflow(args []string) error {
 	}
 
 	// 被改动保护：哈希不匹配且内容不等于目标模板时需要 --force 或交互确认，避免
-	// 覆盖用户的手写改动。交互是三选一（覆盖 / 写 .new / 跳过），非交互要求显式旗标。
+	// 覆盖用户的手写改动。
 	if !*force {
 		if changed, reason := workflowModified(root, path, tmpl.Content); changed {
 			if !isTerminal(a.Stdin) {
@@ -124,7 +117,6 @@ func (a *App) cmdWorkflow(args []string) error {
 		return err
 	}
 
-	// 哈希边界契约。
 	if tmpl.ID == specrune.NativeWorkflowID {
 		if err := specrune.UpdateHashFromFile(root, workflowHashKey); err != nil {
 			return err
@@ -141,8 +133,6 @@ func (a *App) cmdWorkflow(args []string) error {
 
 // cmdWorkflowSync 实现 `specrune workflow sync`：把项目 workflow.md 所属内置
 // 模板里缺失的 `[workflow-state:*]` 块追加到现有文件。
-//
-// --check 只报告缺失块，--dry-run 打印将追加的内容；两者都不写盘。
 func (a *App) cmdWorkflowSync(args []string) error {
 	fs := flag.NewFlagSet("workflow sync", flag.ContinueOnError)
 	check := fs.Bool("check", false, "只报告缺失的状态块，不写文件")
@@ -186,8 +176,6 @@ func (a *App) cmdWorkflowSync(args []string) error {
 	return nil
 }
 
-// applyWorkflowSync 追加缺失块，并在文件原本与清单哈希一致时刷新该哈希。
-//
 // 只在「原本未改动」时刷新：用户改过的 workflow.md 必须继续留在冲突队列，
 // 把它登记成模板内容会让下一次 update 静默覆盖用户正文。
 func applyWorkflowSync(root string) (*specrune.WorkflowSyncPlan, error) {
@@ -204,8 +192,6 @@ func applyWorkflowSync(root string) (*specrune.WorkflowSyncPlan, error) {
 	return applied, nil
 }
 
-// workflowHashClean 判断 workflow.md 当前内容是否与清单登记一致。
-//
 // 哈希缺失不算 clean：非 native 变体会刻意移除哈希，重建条目会把用户选定的
 // 变体重新标记成 native 模板。
 func workflowHashClean(root string) bool {
@@ -218,8 +204,6 @@ func workflowHashClean(root string) bool {
 	return stored != "" && specrune.ComputeHash(string(raw)) == stored
 }
 
-// workflowModified 判断磁盘上的 workflow.md 是否被用户改动过。
-//
 // 判据与上游一致：哈希缺失一律视为「不是本工具装的」，不拦截；哈希存在但不匹配、
 // 且内容也不等于目标模板，才算改动。
 func workflowModified(cwd, path, targetContent string) (bool, string) {
@@ -259,7 +243,7 @@ func (a *App) printWorkflowListing() {
 	fmt.Fprintln(a.Stdout, "  specrune workflow sync --dry-run            打印将追加的内容")
 }
 
-// chooseWorkflowTemplate 交互式选择 workflow 模板。native 永远在首位，也是默认项。
+// native 永远在首位，也是默认项。
 func (a *App) chooseWorkflowTemplate() string {
 	templates := specrune.WorkflowTemplates()
 	items := make([]ui.Option, 0, len(templates))
@@ -272,7 +256,6 @@ func (a *App) chooseWorkflowTemplate() string {
 	return a.chooseOption("选择 workflow 模板：", items, 0)
 }
 
-// workflowConflictOptions 是被改动的 workflow.md 的三选一。
 // 默认项是覆盖（与上游 inquirer 首项默认一致）：用户已显式选定模板，
 // 覆盖是主意图；想保守可手动选 .new 或跳过。
 func workflowConflictOptions() []ui.Option {
@@ -283,8 +266,6 @@ func workflowConflictOptions() []ui.Option {
 	}
 }
 
-// isTerminal 判断一个 Reader 是否来自终端。
-//
 // 仅对 *os.File 做判断：测试与管道里注入的 Stdin 是 bytes.Reader 之类，
 // 类型断言失败即视为非终端，于是命令走「报错退出」分支而不是卡在等待输入。
 func isTerminal(r interface{ Read([]byte) (int, error) }) bool {

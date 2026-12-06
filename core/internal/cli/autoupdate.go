@@ -53,8 +53,6 @@ const (
 // 卡死字符集，避免 `../`、空白或命令行元字符变成可执行路径的一部分。
 var adapterNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-// autoUpdateState 是 `.specrune/.state/auto-update.json` 的契约形状。
-//
 // 插件只读其中稳定字段：lastCheckedVersion / result / skipped / plugins。
 // 新增字段只追加，不改旧字段语义。
 type autoUpdateState struct {
@@ -130,8 +128,6 @@ func autoUpdateLogPath(repoRoot string) string {
 	return filepath.Join(specrune.SpecruneDir(repoRoot), autoUpdateLogName)
 }
 
-// autoUpdateNeeded 判断 installed 是否落后于 cli。
-//
 // 开发占位符（*-dev / unknown / 空串）既证明不了「新」也证明不了「旧」，一律
 // 不触发；降级（cli <= installed）也不触发。
 func autoUpdateNeeded(cliVersion, installedVersion string) bool {
@@ -223,8 +219,6 @@ func maybeTriggerAutoUpdate(repoRoot, cliVersion string) {
 	runAutoUpdate(repoRoot, cliVersion, projectVersion, projectOutdated, plugins, autoUpdateSpawnedPluginVersions(state))
 }
 
-// autoUpdateRecordedNewer 判断记录版本在版本序上是否严格新于当前 CLI。
-//
 // 只有严格更新才早退：版本序相等但字符串不同（dev 构建与同号发布版）必须继续
 // 检测，否则发布版永远轮不到推进 `.version`。
 func autoUpdateRecordedNewer(state autoUpdateState, cliVersion string) bool {
@@ -251,8 +245,6 @@ func autoUpdateEnabled(repoRoot string) bool {
 	return specrune.IsTrueConfigValue(value)
 }
 
-// outdatedAutoUpdatePlugins 扫描 project 级安装状态，返回版本落后的 adapter。
-//
 // 只读 `.specrune/.state/plugins/*.json`；读不懂或没有 version 的文件跳过。
 // 排序让状态文件在同样输入下逐字节稳定。
 func outdatedAutoUpdatePlugins(repoRoot, cliVersion string) []autoUpdatePluginCandidate {
@@ -301,8 +293,6 @@ func installedAutoUpdatePlugins(repoRoot string) []autoUpdatePluginCandidate {
 	return out
 }
 
-// runAutoUpdate 组装并启动本次升级命令，返回要落盘的状态。
-//
 // **先落盘再 spawn**：`lastCheckedVersion` 必须先写成功，否则状态目录不可写时
 // 每一轮 hook 都会重复 spawn，正是「失败重试轰炸」要避免的形态。
 func runAutoUpdate(
@@ -338,7 +328,6 @@ func runAutoUpdate(
 		}
 	}
 
-	// npm 包版本没有 v 前缀；构建注入的 CLI 版本可能是 vX.Y.Z，钉版本前先剥掉。
 	target := npmTargetVersion(cliVersion)
 	for _, plugin := range plugins {
 		manual := manualPluginCommand(plugin.adapter, plugin.from, target, repoRoot)
@@ -420,7 +409,7 @@ func runAutoUpdate(
 	default:
 		state.Result = autoUpdateResultSkipped
 	}
-	// 最终结果再写一次；失败不影响已经落盘的去重状态。
+	// 失败不影响已经落盘的去重状态。
 	_ = writeAutoUpdateState(repoRoot, state)
 	return state
 }
@@ -430,9 +419,6 @@ func installerSupportsSelfUpdate(installerVersion string) bool {
 	return specrune.CompareVersions(installerVersion, installerSelfUpdateVersion) >= 0
 }
 
-// reconcileAutoUpdateState 在下一次检测发现项目骨架已推进到记录版本时，把上一次的
-// `started` 补成 `completed` 并写入 `lastRunVersion`。
-//
 // 判据只看项目骨架：适配器包版本由安装器自己写回（旧安装器则永远停在原地），
 // 参与判定会让状态停在 started。
 func reconcileAutoUpdateState(repoRoot string, state autoUpdateState) {
@@ -448,8 +434,6 @@ func reconcileAutoUpdateState(repoRoot string, state autoUpdateState) {
 	_ = writeAutoUpdateState(repoRoot, state)
 }
 
-// autoUpdateSpawnedPluginVersions 取上一份状态里真正 spawn 过安装器的插件版本。
-//
 // `from` 对所有插件无条件记录，`skipped` 轮（安装器找不到、配置关闭）也留着；
 // 只有 `started` / `failed` 才代表上一轮跑过安装器，用它判断「未推进」才不误报。
 func autoUpdateSpawnedPluginVersions(state autoUpdateState) map[string]string {
@@ -506,8 +490,6 @@ func npmTargetVersion(cliVersion string) string {
 	return strings.TrimPrefix(cliVersion, "v")
 }
 
-// manualPluginCommand 是这一轮没点着火时，用户可以照着手跑的那条命令：支持自更新的
-// 安装器钉到 target，更旧的安装器只会重跑 install。
 func manualPluginCommand(adapter, installerVersion, target, repoRoot string) string {
 	if installerSupportsSelfUpdate(installerVersion) {
 		return "specrune-" + adapter + " upgrade --to " + target + " --dir " + quoteDisplayArg(repoRoot)
@@ -583,9 +565,6 @@ func writeAutoUpdateState(repoRoot string, state autoUpdateState) error {
 	return specrune.WriteFileAtomic(autoUpdateStatePath(repoRoot), raw, 0o644)
 }
 
-// acquireAutoUpdateLock 用 O_EXCL 抢锁；活锁直接返回 false，超过 30 分钟的锁
-// 视为崩溃残留并接管一次。
-//
 // 接管不能「check-then-remove」：两个进程同时看到过期锁时，A 删除并新建后 B 会
 // 再删掉 A 的新锁。这里先用 `<lock>.takeover` 这个独立 O_EXCL 文件把「判定并清除
 // 过期锁」串行化，清除后重试创建；release 也只删除内容 token 属于自己的锁。
@@ -641,8 +620,6 @@ func createAutoUpdateLockFile(path, cliVersion, token string) (bool, error) {
 	return true, nil
 }
 
-// takeOverExpiredAutoUpdateLock 清掉一份已过期的锁。
-//
 // `<lock>.takeover` 是唯一有权删除过期锁的令牌：并发进程只有一个能创建它，
 // 其余直接放弃本轮。清除后由调用方重新竞争 O_EXCL——如果别的进程先建了新锁，
 // 它会看到一把活锁并正常退出，不会误删。
@@ -711,8 +688,6 @@ func (l *autoUpdateLock) release() {
 	_ = os.Remove(l.path)
 }
 
-// findAutoUpdateInstaller 定位 `specrune-<adapter>`。
-//
 // 顺序：PATH → 当前可执行文件同级 → 同级 bin/。Windows 的 npm 全局 shim 是
 // `.cmd`，LookPath 能定位到它，但启动必须经 cmd.exe（viaCmd）。
 func findAutoUpdateInstaller(adapter string) (autoUpdateInstaller, error) {
@@ -752,8 +727,6 @@ func isCmdShimPath(path string) bool {
 	}
 }
 
-// startDetachedAutoUpdate 启动一条升级命令并立即返回。
-//
 // 子进程继承日志文件描述符后与本进程脱钩：hook 退出不会带上它，用户也不需要
 // 等它跑完（req:upgrade-contract#auto-update-contract）。环境里固定写入
 // `SPECRUNE_AUTO_UPDATE=0`，安装器再调 CLI 时不会递归触发自动升级。
