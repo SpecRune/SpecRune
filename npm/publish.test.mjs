@@ -22,7 +22,7 @@ const PLATFORM_PACKAGES = [
   "specrune-windows-arm64",
   "specrune-windows-x64",
 ];
-// 插件包与平台包没有发布顺序依赖，合并后统一按包名排序。
+// 插件包与平台包没有发布顺序依赖。
 const PLUGIN_PACKAGES = [
   "specrune-claude",
   "specrune-codex",

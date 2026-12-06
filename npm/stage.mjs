@@ -185,8 +185,8 @@ function binPaths(bin) {
 }
 
 // 插件包绝不声明 specrune 依赖：CLI 是机器上的全局共享二进制，由安装器补齐。
-// 导出它是为了让这条契约能单独钉住：一是「拒绝了什么、不误判什么」，二是更值钱的那部分
-// ——失败必须发生在清空输出目录之前，否则一次手滑的 package.json 能把上一轮 dist 抹掉。
+// 导出它是为了让这条契约能单独钉住：
+// 失败必须发生在清空输出目录之前，否则一次手滑的 package.json 能把上一轮 dist 抹掉。
 // （产物断言自己也能发现依赖回退，但它对「何时失败」无话可说。）
 export function assertNoBundledCoreDependency(manifest) {
   if (manifest.dependencies && Object.prototype.hasOwnProperty.call(manifest.dependencies, "specrune")) {
