@@ -234,7 +234,7 @@ const validateNewBranch = (branch) => {
 // 任务产物与上下文清单（旧壳 data.rs task_detail 同契约）：docs 固定四
 // 文档、1MiB 字节生切；context = implement/check 两个 jsonl 的条目。
 const MAX_DOC_BYTES = 1 << 20;
-// 任务产物六维（10-19 增「调研」、10-22 补「审查」）：research.md 是调研结论的
+// 任务产物六维：research.md 是调研结论的
 // 落点，review.md 是评审台账，与四件套同权限同截断口径；缺文件时 files[key]=false，
 // 前端据此决定要不要给入口。
 const DOC_FILES = [
@@ -290,7 +290,7 @@ const statTimes = (dir) => {
   }
   return { dirAt, dirEnd, files };
 };
-// 调研文件清单（10-19；11-22 扩三来源）：聚合任务根 research.md、任务根
+// 调研文件清单（10-19）：聚合任务根 research.md、任务根
 // research-<slug>.md（历史旧命名，面板兼容展示）与 research/ 第一层 .md；
 // 缺 research/ 时根目录文件照读。按 mtime 降序（新的在前）、同名去重（research/
 // 优先），每个 1 MiB 字节生切，与单文件文档同口径。
@@ -405,7 +405,6 @@ const NEUTRAL_DIR = resolve(join(dirname(fileURLToPath(import.meta.url)), "..", 
 //   <repo>/.specrune/.runtime/sessions/dsh_<sessionId>.json
 // 内容形如 { current_task: ".specrune/tasks/10-19-xxx", platform: "dsh", ... }。
 // 这是任务的权威指针（task start/finish 维护），比插件自己记一份可靠得多。
-// 返回 { taskRef: <目录名> } 或 null。
 const readSessionTask = (repo, sessionId) => {
   const id = String(sessionId || "").trim();
   if (!id || !repo) return null;
@@ -564,9 +563,8 @@ export function apply(ctx) {
       res.end(JSON.stringify(payload));
     };
 
-    // runExe 执行一次给定可执行文件，收集 stdout/stderr 文本。
     // timeoutMs 可选：长命令（update 写备份 + 多文件合并）需要超出默认查询
-    // 预算，不传走 SPAWN_TIMEOUT_MS，现有调用点全部无感。
+    // 预算，不传走 SPAWN_TIMEOUT_MS。
     //
     // logFile 可选，是**修死锁**的关键。DSH 的 stdio 只认对象形态（数组会炸在
     // `stdio.stdout.maxBytes`，11-07 实录），收集器又只在结束后 readFrom——
@@ -599,7 +597,6 @@ export function apply(ctx) {
         env: { ...process.env, NO_COLOR: "1" },
         graceMs: 10_000,
       });
-      // 泵：只在有 logFile 时启用。offset 分别推进，读到的增量写盘。
       let pump = null;
       const offsets = { out: 0, err: 0 };
       const pumpOnce = () => {
@@ -668,7 +665,7 @@ export function apply(ctx) {
       }
     };
 
-    // run 执行一次 specrune CLI。二进制定位用模块顶层的 specruneExe()
+    // 二进制定位用模块顶层的 specruneExe()
     // （五级顺序含 npm 平台包档，与宿主桥 plugin.js 同一契约，见顶层注释）。
     const run = async (cwd, args, timeoutMs, logFile) => {
       const exe = specruneExe();
@@ -765,7 +762,6 @@ export function apply(ctx) {
         return { host, ok: false, exitCode: -1, out: "", err: String(e?.message || e).slice(0, 200), steps };
       }
     };
-    // runGit 执行一次 git。
     const runGit = async (cwd, ...args) => {
       const exe = await subprocess.resolveExecutable("git");
       return runExe(cwd, exe, args);
