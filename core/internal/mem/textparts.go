@@ -1,7 +1,5 @@
 package mem
 
-// 文本分片收集
-//
 // 「遍历分片 → 按 type 取文本 → 累计原始长度 → 清洗 → 空行拼接」这条循环在
 // 七个平台各写了一遍。这里是它唯一的实现。
 //
@@ -19,13 +17,10 @@ package mem
 // 平台叫 text。这是数据差异，不是行为差异。
 type textPartKinds map[string]bool
 
-// 各平台的文本分片类型集合。
 var (
 	// textKind 是六个平台共用的 `type == "text"`。
 	textKind = textPartKinds{"text": true}
 
-	// codexTextPartKinds 是 Codex 的两个对话分片类型。
-	//
 	// Codex 的 content 里 reasoning（推理）、加密负载、工具输出与对话混在同一个
 	// 数组里，只认这两个 type 才不会把内部思考当成用户可见的发言。
 	codexTextPartKinds = textPartKinds{"input_text": true, "output_text": true}
@@ -77,8 +72,6 @@ func collectTextParts[T any](parts []T, dataOf func(T) map[string]any, kinds tex
 	return joinWithBlankLine(collected), rawLength, len(collected)
 }
 
-// zcodePartData 取 ZCode 分片行的 data 列。
 func zcodePartData(p zcodePartRow) map[string]any { return p.Data }
 
-// opencodePartData 取 OpenCode 分片行的 data 列。
 func opencodePartData(p opencodePartRow) map[string]any { return p.Data }

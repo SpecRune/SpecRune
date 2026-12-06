@@ -18,10 +18,8 @@ import "specrune/internal/jscompat"
 //
 // 换算规则与那处已知偏差（码元刀口落在星形字符中间）写在 jscompat 里。
 
-// byteToUnit 把 text 中的字节偏移量换算成 UTF-16 码元偏移量。
 func byteToUnit(text string, byteOff int) int { return jscompat.ByteToUnit(text, byteOff) }
 
-// unitToByte 把 UTF-16 码元偏移量换算成字节偏移量。
 func unitToByte(text string, unitOff int) int { return jscompat.UnitToByte(text, unitOff) }
 
 // unitSlice 等价于 JS 的 `text.slice(start, end)`（单位为码元）。

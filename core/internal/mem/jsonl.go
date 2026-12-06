@@ -7,8 +7,6 @@ import (
 	"strings"
 )
 
-// JSONL 流式读取
-//
 // 会话文件动辄几十 MB，读取必须满足两点：
 //
 //  1. **有界内存**：按 256 KB 窗口推进，跨块的行靠 leftover 拼接，不整文件载入。
@@ -99,7 +97,7 @@ func ReadJSONL(file string, visit JSONLVisitor) {
 			line := chunk[from:nl]
 			from = nl + 1
 
-			// 空行与首字节非 `{` 的行跳过。注意空行判断要在快速拒绝之前，
+			// 注意空行判断要在快速拒绝之前，
 			// 否则空行的 line[0] 会越界。
 			if len(line) == 0 {
 				continue
