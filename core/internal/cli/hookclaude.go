@@ -77,13 +77,11 @@ func (a *App) cmdHookClaude(args []string) error {
 
 	var out strings.Builder
 	if event.HookEventName == "SessionStart" {
-		// 一次性稳定块：会话开始的上下文底座。
 		var res ipc.SessionContextResult
 		if err := localSessionContext(root, "stable", "", contextKey, false, &res); err == nil && res.Text != "" {
 			out.WriteString(res.Text)
 		}
 	} else {
-		// 逐轮：易变上下文 + 工作流面包屑，两者非空才拼。
 		var sres ipc.SessionContextResult
 		if err := localSessionContext(root, "volatile", "", contextKey, false, &sres); err == nil && sres.Text != "" {
 			out.WriteString(sres.Text)

@@ -91,7 +91,6 @@ func (a *App) askValue(prompt, suggestion string, required bool) (string, error)
 	}
 }
 
-// gitUserName 返回 `git config user.name`（含 local 与 global），拿不到返回空串。
 func gitUserName(dir string) string {
 	_, out, err := specrune.RunGit([]string{"config", "user.name"}, dir)
 	if err != nil {
@@ -100,7 +99,6 @@ func gitUserName(dir string) string {
 	return strings.TrimSpace(out)
 }
 
-// detectedPackage 是探测结果排序展示用的一条（name, path）。
 type detectedPackage struct {
 	name string
 	path string
