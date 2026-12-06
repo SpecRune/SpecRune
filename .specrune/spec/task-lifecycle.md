@@ -307,7 +307,7 @@ req:architecture#disk-key-case-mapping 记录的缺省路径是：`--slug` 缺�
 - 面包屑的 status **只从会话指针得出**（`core/internal/specrune/active.go` → `core/internal/specrune/workflow.go`），
   指针为空即 `no_task`；
 - status 变 `completed` 的两条写路径都在**同一次函数调用内**清掉指针：
-  `ArchiveTask`（`core/internal/specrune/store.go` 的 `FinishTask` 写 → `:966` 清）、`SetTaskStatus`（`core/internal/specrune/ops.go` 写
+  `ArchiveTask`（`core/internal/specrune/store.go` 的 `FinishTask` 写 → `:965` 清）、`SetTaskStatus`（`core/internal/specrune/ops.go` 写
   → `:234` 清）；`FinishTask`（`core/internal/specrune/store.go` 的 `recordStartState`）**从不写状态**，只清指针。
 
 于是 workflow 声明为 `[required · once]` 的 3.3（spec update）与 3.4（commit）

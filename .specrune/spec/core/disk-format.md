@@ -260,7 +260,7 @@ push/pull 读到的远端状态。三者都是**缓存，不是权威**——本
 自有命名空间，与上游数据物理隔离；整目录可删并自动重建。
 
 - 一份快照一个 `<id>.json`（`id` 时间可排序），外加轻量索引文件。路径由
-  `snapshotsDir()` / `snapshotIndexPath()`（`core/internal/specrune/snapshot.go` / `:154`）拼出（运行期产物，
+  `snapshotsDir()` / `snapshotIndexPath()`（`core/internal/specrune/snapshot.go` / `:153`）拼出（运行期产物，
   `path-ref` 因此**不引用那条路径**：整个快照目录被 gitignore 排除）。
 - **保留上限**：索引条目 `MaxSnapshotIndex = 50`、磁盘文件 `MaxSnapshotFiles = 50`
   （`core/internal/specrune/snapshot.go` 的 `MaxSnapshotIndex` / `:42`）。索引格式版本 `SnapshotIndexVersion = 1`。

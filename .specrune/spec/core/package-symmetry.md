@@ -28,7 +28,7 @@ specrune context compile --role <role> [--package <pkg,...>]
 func splitPackageFlag(v string) []string                                  // cli/dispatch.go:141
 func Dispatch(repoRoot, taskRef, slug string, explicitPriority []string) (DispatchRecord, error) // specrune/dispatch.go:71
 func latestDispatchPriority(repoRoot, taskDir string) ([]string, string)  // specrune/dispatch.go:162
-func interleaveGroups(groups []pkgGroup) []candidate                      // specrune/context.go:727
+func interleaveGroups(groups []pkgGroup) []candidate                      // specrune/context.go:723
 ```
 
 | 维度 | 约定 | 锚点 |
@@ -75,7 +75,7 @@ func interleaveGroups(groups []pkgGroup) []candidate                      // spe
 //     奇数轮天然为空（普通包只在偶数轮取），会把尾部普通包条目静默截断
 for { if len(picked) == 0 { break } }
 
-// 对：预先算 maxRound（普通组上限 = 文件数×2）再循环（specrune/context.go:784）
+// 对：预先算 maxRound（普通组上限 = 文件数×2）再循环（specrune/context.go:780）
 maxRound := 0
 for _, g := range groups { limit := len(g.files); if !g.priority { limit *= 2 }; maxRound = max(maxRound, limit) }
 ```
