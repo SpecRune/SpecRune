@@ -3,7 +3,7 @@
 // 独立成文件是为了让上游的 plugin.js 只留一行 import 与一处调用。
 // 写者=本插件的逐轮注入链（last-write-wins），读者=panel 宿主半侧的
 // /specrune/projects。同一棵中立目录内自包含，不跨包碰别的路径。
-// 原子写 + 同值跳过：每轮都调，别把盘写穿。
+// 同值跳过：每轮都调，别把盘写穿。
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

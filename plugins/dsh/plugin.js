@@ -79,8 +79,8 @@ const BRIDGE_FALLBACK_MS = 1_500;
 // HookBridge 是一次性的注入桥：每次调用 spawn 一个 `specrune hook-serve` 子进程，
 // 发一帧、读一帧、随即终止。
 //
-// 不做常驻：常驻唯一的收益是省掉重复的 BuildSessionContext，而缓存 TTL 1s、每轮只调
-// 一次，那个节省从不发生。per-call 之下新进程没有状态。
+// 不做常驻：常驻唯一的收益是省掉重复的 BuildSessionContext，而缓存 TTL 1s，
+// 那个节省从不发生。per-call 之下新进程没有状态。
 class HookBridge {
   constructor() {
     this.failures = 0;
@@ -337,9 +337,6 @@ export const skillPaths = (root, skill) => {
 };
 
 
-/** 记录 childId→role（导出供 dispatch_role.test.mjs 回归）：派发路径
- * （start 的 run.id 与 prepareContinuable 的 request.sessionId）都经此
- * 写入；500 上限淘汰防长宿主无界增长。 */
 /** 工具派发路径的角色传递（导出供 dispatch_role.test.mjs 回归）：把角色
  * 正文前缀进 request.prompt——宿主把 prompt 作为子代理首条 user 消息投递，
  * 时序无关（不依赖子代理启动后的任何回写）。任务上下文仍由主形态注入

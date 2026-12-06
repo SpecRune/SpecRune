@@ -628,7 +628,7 @@ test("宿主区 UI：卡片形态，codex 入口在向导，卸载先确认", ()
   assert.match(CLIENT, /className: "sp-hostgrid"/);
   // 小卡复用 .sp-card 本体，不自造一套底与描边。
   assert.match(CLIENT, /className: "sp-card sp-hostcard"/);
-  // dsh 不进列表，只列可管理的。
+  // 只列可管理的。
   assert.match(CLIENT, /const rows = hosts\.filter\(\(x\) => x\.manageable && !x\.dir\)/);
   // codex 入口在添加项目向导（11-09 裁决，取代项目卡图标）：项目卡上
   // 不得再有 codex 图标按钮。

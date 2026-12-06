@@ -717,8 +717,7 @@ test("市场实装互斥对面板包同样成立", () => {
   assert.ok(!existsSync(s.log), "面板市场实装时不应调用 pnpm add");
 });
 
-// fakeBinary 必须可执行：安装结束时会用它跑 skills。bytes 仍用于校验
-// “按原始字节复制”，只是内容换成一个能输出 skills JSON 的假 CLI。
+// fakeBinary 必须可执行：安装结束时会用它跑 skills。
 function fakeBinary() {
   const bin = fakeSkillsCli(tempDir("specrune-dsh-bin-"));
   return { bin, bytes: readFileSync(bin) };
@@ -974,7 +973,7 @@ test("status 报告旧装配残留：selected 仍为真，但 staleBlock 为真"
 
 test("status 在未登记组合包时给出迁移提示", () => {
   const s = setup();
-  // 只装中立目录、不登记：模拟旧版安装器装出来的 profile。
+  // 不登记：模拟旧版安装器装出来的 profile。
   const opts = { pathEnv: s.pathEnv, env: { SPECRUNE_FAKE_PNPM_LOG: s.log } };
   assert.equal(install(s.home, "work", opts).status, 0);
   const manifest = readManifest(s.home, "work");

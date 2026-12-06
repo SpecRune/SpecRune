@@ -281,16 +281,6 @@ function neutralManifest() {
   return JSON.stringify(manifest, null, 2) + "\n";
 }
 
-// templateFiles 是本次安装要落盘的全部中立文件。plugin.js 用相对导入引
-// locate.js 与 panel_follow.js，三者必须同目录；locale 是插件列表标题/描述
-// 的唯一来源；agents 是子代理角色的正文，plugin.js 从 MODULE_DIR/agents 读；
-// skills 是 DSH 专属技能的正文，装到中立目录后由发现链接接进宿主（没有斜杠命令，
-// plugin.js 不读它）。
-//
-// cordis.patch.yml 是组合包声明的那一层（dsh.bundle.patch 指它）：DSH 解析
-// 组合包目录时按包内相对路径读，中立目录就是被 link 进 profile 的那个目录，
-// 所以它必须和中立 package.json 一起落盘。
-//
 // panel 是完整的独立 npm 包（manifest + lib 双半侧 + locale）：client-modules
 // 从挂载路径向上找最近的 package.json 认包，缺一个文件包就不成立，所以整套
 // 落进中性目录的 panel/。只搬这三处，test/ 与 README 不进行使能目录。
@@ -324,9 +314,15 @@ function skillTemplateFiles(read) {
   return files;
 }
 
-// bin/specrune[.exe] 是插件自带的 CLI：解析不到（缺 specrune 依赖、SPECRUNE_BIN
-// 指向的文件不存在）就不产出这一项，其余文件照常；运行期 locate 自然回退
-// npm 平台包与 PATH。解析结果可以作为参数传入，测试与 status 复用同一次解析。
+// templateFiles 是本次安装要落盘的全部中立文件。plugin.js 用相对导入引
+// locate.js 与 panel_follow.js，三者必须同目录；locale 是插件列表标题/描述
+// 的唯一来源；agents 是子代理角色的正文，plugin.js 从 MODULE_DIR/agents 读；
+// skills 是 DSH 专属技能的正文，装到中立目录后由发现链接接进宿主（没有斜杠命令，
+// plugin.js 不读它）。
+//
+// cordis.patch.yml 是组合包声明的那一层（dsh.bundle.patch 指它）：DSH 解析
+// 组合包目录时按包内相对路径读，中立目录就是被 link 进 profile 的那个目录，
+// 所以它必须和中立 package.json 一起落盘。
 export function templateFiles(bundledBinary = locateBundledBinary(), ctx) {
   if (ctx) ctx.bundledBinary = bundledBinary;
   const read = (rel) => readFileSync(join(PKG_ROOT, ...rel.split("/")), "utf8");
@@ -335,7 +331,7 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx) {
     .sort()
     .map((name) => ({ rel: `agents/${name}`, content: read(`agents/${name}`) }));
   // 二进制不进落盘清单：CLI 全机器一份，由安装器保证它存在。旧版本复制进
-  // <neutral>/bin/ 的副本仍被 locate.js 的 ② 与卸载时的整目录清理认领。
+  // <neutral>/bin/ 的副本仍被 locate.js 与卸载时的整目录清理认领。
   return [
     { rel: "package.json", content: neutralManifest() },
     { rel: "cordis.patch.yml", content: read("cordis.patch.yml") },
@@ -351,8 +347,7 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx) {
 }
 
 // 状态文件在仓库外、可被手工改，
-// status 会把它当路径用——形状不明的条目在这里丢掉，比让 resolve 拿到
-// undefined 崩掉整个 status 更可诊断。
+// status 会把它当路径用。
 function normalizeStateFiles(files) {
   const out = [];
   for (const file of files) {
