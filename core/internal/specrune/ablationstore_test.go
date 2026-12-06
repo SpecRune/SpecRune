@@ -209,11 +209,6 @@ func TestFingerprintTracksNestedContent(t *testing.T) {
 	}
 }
 
-// TestExpectedFileFingerprintMatchesFileOnDisk 锁死 lifecycle_test 依赖的契约。
-//
-// lifecycle_test.go 的 buildEntriesForTest 用 ExpectedFileFingerprint 推出
-// 「消融后应当呈现的指纹」。若两者对不上，那个期望值就是假的——而一份假的
-// 期望值会让还原的冲突预检在正确状态下误报、或在错误状态下漏报。
 func TestExpectedFileFingerprintMatchesFileOnDisk(t *testing.T) {
 	dir := t.TempDir()
 	content := "line1\nline2\n"
@@ -363,7 +358,7 @@ func TestPidAliveTreatsStillActiveExitCodeAsDead(t *testing.T) {
 		t.Skipf("无法重起本测试二进制，跳过: %v", err)
 	}
 	pid := cmd.Process.Pid
-	// 等它真的退掉（Run 覆盖 Start+Wait），否则探到的是半路状态。
+	// 等它真的退掉，否则探到的是半路状态。
 	_ = cmd.Wait()
 	if runtime.GOOS == "windows" && cmd.ProcessState.ExitCode() != win32StillActiveCode {
 		t.Fatalf("辅助进程应以退出码 %d 退出，实际 %d——下面这条断言的前提不成立",
@@ -702,7 +697,7 @@ func TestWithAblationProjectLockReleasesOnError(t *testing.T) {
 
 // TestRollbackRestoresMidAblationState 覆盖 R4 的回滚后状态。
 //
-// 这条用例针对的是 :974-978 那条注释描述的场景：回滚过程中父目录可能暂时
+// 这条用例针对的是 :948-950 那条注释描述的场景：回滚过程中父目录可能暂时
 // 既不等于消融前也不等于消融后（子项已删、父目录还在）。用还原的冲突预检
 // 规则去卡回滚，会让回滚在自己制造的中间态上失败。
 //

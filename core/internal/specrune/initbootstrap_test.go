@@ -397,8 +397,6 @@ func TestBootstrapPRDInstructsSectionRemoval(t *testing.T) {
 	}
 }
 
-// TestBootstrapPRDMatchesScaffoldedSpecFiles 锁定 PRD 指向的规范文件真实存在。
-//
 // 一张指向不存在文件的表格比没有表格更糟：照着做的 AI 会以为规范已经铺好了。
 func TestBootstrapPRDMatchesScaffoldedSpecFiles(t *testing.T) {
 	for _, tc := range []struct {
@@ -433,7 +431,6 @@ func TestBootstrapPRDMatchesScaffoldedSpecFiles(t *testing.T) {
 			if err != nil {
 				t.Fatalf("PRD 指向的规范目录不存在: %v", err)
 			}
-			// 表格里列出的每个文件都要在磁盘上。
 			for _, e := range entries {
 				if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") || e.Name() == FileRepoIndex {
 					continue

@@ -244,7 +244,7 @@ func TestDepSatisfiedReadsArchived(t *testing.T) {
 	}
 }
 
-// seedGraph 建一棵父任务 + 若干子任务的树，返回父名。
+// seedGraph 建一棵父任务 + 若干子任务的树。
 //
 // deps 是「子任务名 → 依赖名列表」，children 的顺序即 children 数组的顺序。
 func seedGraph(t *testing.T, root, parent string, children []string, deps map[string][]string, statuses map[string]string) {

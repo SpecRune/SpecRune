@@ -534,7 +534,6 @@ func TestPruneOrphanManifestKeys(t *testing.T) {
 	if len(got.Pruned) != 3 {
 		t.Fatalf("应剪掉 3 条，实际 %#v", got.Pruned)
 	}
-	// 剪掉的每一条都必须出现在报告里：剪枝是写盘动作，不可见的写盘比不写更糟。
 	for _, p := range got.Pruned {
 		if strings.HasPrefix(p, ".specrune/workflow.md") || strings.HasPrefix(p, ".specrune/config.yaml") {
 			t.Fatalf("模板集合的键绝不能被剪掉: %s", p)
@@ -771,7 +770,6 @@ func TestPreserveExistingConfigSections(t *testing.T) {
 	if !strings.Contains(got, "default_package: api") {
 		t.Fatalf("default_package 必须保留:\n%s", got)
 	}
-	// 模板自身的注释示例不应被当成用户段落重复追加。
 	if strings.Count(got, "session_commit_message") != 1 {
 		t.Fatalf("模板内容不应被重复:\n%s", got)
 	}
@@ -838,7 +836,7 @@ session_auto_commit: false
 	if !strings.Contains(got, "# Legacy (upstream reader compat)") {
 		t.Fatalf("补键应带上模板里紧贴其上的注释:\n%s", got)
 	}
-	// 只搬一次：重复跑同一个模板不能把注释堆成两堆。
+	// 只搬一次：不能把注释堆成两堆。
 	if n := strings.Count(got, "# Legacy (upstream reader compat)"); n != 1 {
 		t.Fatalf("注释块应只出现一次，实际 %d 次:\n%s", n, got)
 	}
@@ -1684,7 +1682,7 @@ func TestValidateAblationStateRejectsBadShape(t *testing.T) {
 // buildEntriesForTest 复用 CLI 层的建条目逻辑的等价实现。
 //
 // 这里不能直接用 cli 包的私有函数（会形成循环依赖），所以按同样的规则
-// 重新实现一遍：删除项 → 期望 absent；擦除项 → 期望擦除后的文件指纹。
+// 重新实现一遍：删除项 → 期望 absent。
 func buildEntriesForTest(projectRoot string, plan *ManagedRemovalPlan) ([]AblationEntry, error) {
 	var entries []AblationEntry
 	seen := map[string]bool{}

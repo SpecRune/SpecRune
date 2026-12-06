@@ -122,7 +122,7 @@ func containsIn(list []string, sub string) bool {
 	return false
 }
 
-// 权威源自身必须全过：12 技能零 error 零 warning——安装物的合法基线
+// 权威源自身必须全过：技能零 error 零 warning——安装物的合法基线
 // 就是这批内嵌资产，它们自己踩陷阱等于 doctor 一上线就红。
 func TestDoctorInstalledSkillsAuthorityIsClean(t *testing.T) {
 	isolateDoctorHome(t)

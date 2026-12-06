@@ -10,8 +10,7 @@ import (
 	"strings"
 )
 
-// 本文件承载「单个任务上的原子操作」，供守护进程方法处理器与 CLI 直调兜底共用；
-// 两条路径必须调用同一份实现，否则会出现「守护进程在跑时对、退出后错」的行为差异。
+// 本文件承载「单个任务上的原子操作」
 
 // AppendContextEntry 向某个上下文的 jsonl 清单追加一条条目。去重由调用方负责。
 func AppendContextEntry(taskDir, jsonlName, file, reason string) error {
@@ -554,7 +553,6 @@ func dependencyProblems(repoRoot string, t *TaskInfo) []string {
 			if got == "" {
 				got = "（无父任务）"
 			}
-			// 同一条边会被父子两侧各看到一次：两个任务都带着依赖时，只报一次。
 			problems = append(problems, fmt.Sprintf(
 				"依赖不是同一父下的兄弟: %s -> %s（%s 的父任务是 %s）",
 				t.DirName, dep, dep, got))

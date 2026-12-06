@@ -605,9 +605,6 @@ func CreateTask(repoRoot string, p CreateParams) (*CreateResult, error) {
 				err, filepath.Base(parentDir), dirName)
 		}
 	} else if len(dependsOn) > 0 {
-		// 没有父任务时依赖表仍然成立，但落键语句在上面那段分支里——
-		// 补一次写入，免得「--parent 与 --depends-on 同时给」和「只给后者」两种形态
-		// 一个落盘一个不落盘。
 		if err := WriteTaskJSON(taskJSON, taskData); err != nil {
 			return nil, fmt.Errorf("写入 task.json 失败: %w\n  未创建任何任务: %s", err, dirName)
 		}

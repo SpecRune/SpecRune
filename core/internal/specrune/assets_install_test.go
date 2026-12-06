@@ -16,7 +16,6 @@ func TestAssetsAreNonEmpty(t *testing.T) {
 	if len(assets.Skills()) == 0 {
 		t.Fatal("assets.Skills() 为空")
 	}
-	// 每个技能必须有 SKILL.md，否则宿主不会把它当技能加载。
 	seen := map[string]bool{}
 	for _, s := range assets.Skills() {
 		seen[s.Name] = true

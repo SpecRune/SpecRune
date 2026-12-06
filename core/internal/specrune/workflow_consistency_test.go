@@ -22,7 +22,7 @@ import (
 // 它让另一个模板下的 `[required]` 步骤被静默跳过（`--step` 对不存在的编号
 // 返回空串且退出码 0）。
 
-// templateNames 是全部内置模板，遍历它而不是硬编码 native —— 加模板时
+// 遍历它而不是硬编码 native —— 加模板时
 // 断言自动覆盖。
 func allTemplates(t *testing.T) []WorkflowTemplate {
 	t.Helper()

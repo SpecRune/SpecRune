@@ -171,7 +171,6 @@ func countSectionListItems(sections []markdownSection, headings []string, checkb
 	return 0
 }
 
-// listItemRe 认 `- `、`* `、`+ ` 与有序列表 `1. ` 四种列表行。
 var orderedItemRe = regexp.MustCompile(`^\d+[.)]\s+`)
 
 // checkboxRe 认 GFM 任务清单：`- [ ] x` / `- [x] x`，方括号里是一个空格或 x。
