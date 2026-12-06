@@ -18,9 +18,6 @@ import (
 // 跨会话记忆召回。这里只有 CLI 该管的事：参数解析、终端渲染、告警呈现、退出码。
 // 检索与窗口提取的全部逻辑在 internal/mem。
 //
-// 这个命令读的是**别的应用**写在磁盘上的会话日志，没有任何属于本项目的状态要共享，
-// 所以不走 IPC——绕一趟的代价是把整份对话序列化两遍。
-//
 // 五个子命令：
 //
 //	list      列出会话（不带子命令时的默认）
@@ -190,7 +187,7 @@ type memWarnSink struct{ items []mem.Warning }
 
 func (s *memWarnSink) collect(w mem.Warning) { s.items = append(s.items, w) }
 
-// printWarnings 把提示写到 stderr（与结果流分开，便于 `--json` 管道干净）。
+// 把提示写到 stderr（与结果流分开，便于 `--json` 管道干净）。
 func (s *memWarnSink) print(a *App) {
 	for _, w := range s.items {
 		fmt.Fprintln(a.Stderr, "warning: "+w.Message)

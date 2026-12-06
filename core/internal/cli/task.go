@@ -1000,7 +1000,6 @@ var archiveMonthRe = regexp.MustCompile(`^\d{4}-\d{2}$`)
 
 // taskListArchive 实现 `task list-archive [month]`，与上游 task.py 同名命令对齐：
 // 不带月份列出各归档月份与任务数；带月份列出该月归档的任务目录。
-// 刻意不走守护进程：纯本地目录读取，同 task list-context 的处理。
 func (a *App) taskListArchive(args []string) error {
 	flags := parseArgs(args, "help", "h")
 	// req:cli-contract#cli-self-discovery-contract「帮助路径不得触发执行」：短路必须早于 requireRepo 与月份校验。

@@ -246,7 +246,6 @@ func autoUpdateEnabled(repoRoot string) bool {
 }
 
 // 只读 `.specrune/.state/plugins/*.json`；读不懂或没有 version 的文件跳过。
-// 排序让状态文件在同样输入下逐字节稳定。
 func outdatedAutoUpdatePlugins(repoRoot, cliVersion string) []autoUpdatePluginCandidate {
 	all := installedAutoUpdatePlugins(repoRoot)
 	out := make([]autoUpdatePluginCandidate, 0, len(all))

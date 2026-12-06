@@ -133,7 +133,6 @@ func (a *App) taskDoc(args []string) error {
 		return a.taskDocSet(root, task, name, string(content), isOnline, jsonOut, source)
 	}
 
-	// 默认（含 --show）：读正文。
 	if name == "" {
 		return a.taskDocStatus(root, task, isOnline, jsonOut)
 	}
