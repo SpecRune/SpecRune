@@ -21,7 +21,6 @@ import (
 // 改动最多 5 条、ACTIVE/MY TASKS 合并成一段。每轮都付的字节与「会话启动快照」不是
 // 同一个预算（req:consistency#breadcrumb-routing R6 的同一判据）。
 const (
-	// volatileStatusLimit 是 volatile 段最多列出的未提交改动行数。
 	volatileStatusLimit = 5
 	// volatileTaskLimit 是 TASKS 段最多列出的任务条数，其余以 `...N more` 概括。
 	volatileTaskLimit = 10
@@ -234,8 +233,6 @@ type SessionBuildOptions struct {
 }
 
 // BuildSessionContext 收集会话上下文数据。
-//
-// 一次遍历收集任务、状态与进度。
 //
 // 只有渲染稳定段且不需要完整 JSON 时才应传 SkipGit：完整 JSON 输出要给人看完整快照，
 // 仍需 git，拿不准就别开这个开关。
