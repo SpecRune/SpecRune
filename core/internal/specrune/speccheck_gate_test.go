@@ -590,7 +590,7 @@ func TestSpecCheckGateExcludesHistoryTrees(t *testing.T) {
 }
 
 // extractJSONLFile 从 JSONL 行中提取 file 字段的值。只支持
-// {"file":"...","reason":"..."} 格式的简单解析。
+// {"file":"...","reason":"..."} 格式的简单解析。不引入 json 包依赖。
 func extractJSONLFile(line string) string {
 	prefix := `"file":"`
 	_, after, ok := strings.Cut(line, prefix)

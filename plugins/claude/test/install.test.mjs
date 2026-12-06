@@ -199,7 +199,7 @@ function bundledName() {
 }
 
 // fakeBinary 必须可执行：安装结束时会用它跑 skills。
-// 只是内容换成一个能输出 skills JSON 的假 CLI。
+// 内容换成一个能输出 skills JSON 的假 CLI。
 function fakeBinary() {
   const path = fakeSkillsCli(tempDir("specrune-claude-bin-"));
   return { path, bytes: readFileSync(path) };

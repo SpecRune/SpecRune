@@ -2463,8 +2463,7 @@ body[data-ds-dark-theme] .sp-cards{
      * 矩形算中心。面板根带 overflow:hidden，子元素 absolute 会被裁，故仍用
      * fixed 但按矩形定位。
      *
-     * 不能拿
-     * label-primary 当背景配 bg-base——它们在深浅色下不同步反转，会得到
+     * 不能拿 label-primary 当背景配 bg-base——它们在深浅色下不同步反转，会得到
      * 「深底深字 / 浅底浅字」。
      *
      * 同屏只留一条：新提示进来先移除旧的。

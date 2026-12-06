@@ -118,7 +118,6 @@ func TestFillExternalTrackerFieldsKeepsSectionIndent(t *testing.T) {
 	}
 }
 
-// TestFillExternalTrackerFieldsTreatsQuotedEmptyAsGap
 // 只认字面空串时，被引号包住的空值永远补不上——段过不了 Validate，而
 // 没有任何入口能把那个空引号改掉。
 func TestFillExternalTrackerFieldsTreatsQuotedEmptyAsGap(t *testing.T) {

@@ -172,11 +172,8 @@ const PROJECT_HOST_INSTALLERS = {
   codex: true,
 };
 
-// 面板上可管理的宿主（11-08）。与上面的 init 表刻意分开——init 只建核心，
-// 不再按勾选装宿主。
+// 面板上可管理的宿主（11-08）。init 只建核心。
 //   - scope 写死而不是让安装器纠正：codex 只有 project（纠正会白多一条告警），
-//     dsh 只有 global 且 allowDir=false（传 --dir 直接 usagef）；
-//   - manageable=false 的只显示状态；
 //   - scope=project 的宿主（codex）入口挂项目卡，其余挂全局区。
 const HOSTS = {
   pi: { scope: "global", manageable: true },
@@ -980,7 +977,7 @@ export function apply(ctx) {
         const route = `${req.method} ${url.pathname}`;
         try {
           // 其余路由都依赖 repo；缺 repo 统一 400（面板负责引导填写）。
-          // 两条豁免：项目列表是「填 repo 之前」的首屏数据源，宿主管理只看全局。
+          // 项目列表是「填 repo 之前」的首屏数据源，宿主管理只看全局。
           const isRepoFree = REPO_FREE_ROUTES.has(`${req.method} ${url.pathname}`);
           const repo = isRepoFree ? "" : repoOf(url);
           if (!isRepoFree && !repo) return reply(res, 400, { error: "缺 repo：在面板顶部填写仓库路径" });

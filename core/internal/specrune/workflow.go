@@ -245,7 +245,8 @@ func splitPlatformNames(s string) []string {
 	return out
 }
 
-// platformMatches 做大小写与分隔符不敏感的匹配
+// platformMatches 做大小写与分隔符不敏感的匹配；id 与标记里的标签不一致时靠
+// platformMarkerLabels 映射，否则过滤会静默返回空章节。
 func platformMatches(platform string, names []string) bool {
 	needle := normalizePlatform(platform)
 	if needle == "" {

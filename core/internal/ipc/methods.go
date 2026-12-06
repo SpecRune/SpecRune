@@ -28,7 +28,7 @@ type SessionContextResult struct {
 	Status string `json:"status,omitempty"`
 }
 
-// SessionRecordParams 是 session.record 的入参。
+// SessionRecordParams 是 session.record 的入参（兼容 add_session.py）。
 type SessionRecordParams struct {
 	RepoRoot  string   `json:"repoRoot"`
 	Title     string   `json:"title"`

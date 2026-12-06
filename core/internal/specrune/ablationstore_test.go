@@ -358,7 +358,7 @@ func TestPidAliveTreatsStillActiveExitCodeAsDead(t *testing.T) {
 		t.Skipf("无法重起本测试二进制，跳过: %v", err)
 	}
 	pid := cmd.Process.Pid
-	// 等它真的退掉，否则探到的是半路状态。
+	// 等它真的退掉（Run 覆盖 Start+Wait），否则探到的是半路状态。
 	_ = cmd.Wait()
 	if runtime.GOOS == "windows" && cmd.ProcessState.ExitCode() != win32StillActiveCode {
 		t.Fatalf("辅助进程应以退出码 %d 退出，实际 %d——下面这条断言的前提不成立",
