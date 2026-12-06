@@ -20,10 +20,6 @@ import (
 // 会话身份与旁路开关同理：宿主会话注入的 SPECRUNE_* 会盖过测试内的 t.Setenv，
 // 让用例在本机绿、在 SpecRune 会话里红（或反过来静默失去隔离）。启动时统一
 // 清空这些变量，测试内的 t.Setenv 才是唯一事实来源。
-//
-// （曾经还负责「禁止拉起守护进程」标记与用户级仓库注册表残留清理，两者都
-// 随守护进程与 repos.json 注册表删除而退休——没有进程可拉起，也没有注册表
-// 可留残留。）
 func TestMain(m *testing.M) {
 	for _, name := range []string{
 		"SPECRUNE_REPO",

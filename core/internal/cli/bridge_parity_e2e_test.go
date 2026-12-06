@@ -98,8 +98,6 @@ func TestInjectionBridgeParityE2E(t *testing.T) {
 	}
 }
 
-// buildRealSpecrune 构建真 specrune 二进制，供 e2e 场景当桥用。
-//
 // 为什么值得：AC1 要的是「实测」——只有真桥才会读 config.yaml、真调
 // ShouldSkipBreadcrumb。假桥只能证明「prompt 被送到了」，证明不了「送到之后
 // 关键字真的生效」。
@@ -173,8 +171,6 @@ func runParityCase(t *testing.T, node, src, realBin, side, scenario string, minC
 	t.Logf("%s/%s %s", side, scenario, m[0])
 }
 
-// bridgeParityNode 找一条能加载 .ts 资产的 node；找不到或版本不够就跳过。
-//
 // 版本下限 22.6 是硬事实：--experimental-strip-types 在此之前不存在，届时「加载失败」
 // 会被误读成「扩展坏了」。安静跳过比红一个假失败好。与两个既有 e2e 各自持有一份
 // 同款实现——_test.go 不跨包。
@@ -214,8 +210,6 @@ func bridgeParityParseVersion(v string) (major, minor int, ok bool) {
 	return major, minor, true
 }
 
-// bridgeParityEnv 用 kv 覆盖 base，并**剔除** SPECRUNE_REPO。
-//
 // 不用「直接追加、靠 os/exec 去重」：重复项落到子进程时赢的是哪个取决于平台
 // getenv，父进程里恰好有 SPECRUNE_REPO（本机 dogfood 过 specrune 的环境常有）
 // 时症状是断言随机地红绿。

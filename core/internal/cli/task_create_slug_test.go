@@ -38,7 +38,6 @@ func TestTaskCreateSlugRequired(t *testing.T) {
 		t.Fatalf("报错应引导传 --slug，得到: %v", err)
 	}
 
-	// 校验在任何写入之前：被拒绝的创建不得新增任务目录。
 	// （全量对比而不是数目录数——init 的引导任务也可能落在 tasks/ 下。）
 	if after := snapshot(); len(after) != len(before) {
 		for name := range after {
@@ -48,7 +47,7 @@ func TestTaskCreateSlugRequired(t *testing.T) {
 		}
 	}
 
-	// 显式路径不受影响：补上 --slug 应当成功，目录名用今天的日期前缀。
+	// 目录名用今天的日期前缀。
 	if err := app.cmdTask([]string{"create", "中文标题", "--slug", "slug-guard", "--description", "d", "--no-start"}); err != nil {
 		t.Fatalf("显式 --slug 的 create 应成功: %v", err)
 	}

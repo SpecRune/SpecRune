@@ -58,7 +58,6 @@ func TestTaskValidateExitCodeIndependentOfOutputForm(t *testing.T) {
 			if !tc.json {
 				return
 			}
-			// 载荷必须完整：有 problems 时 ok:false 且清单非空。
 			// req:task-validate-contract#task-validate-contract 要求退出码与载荷同时正确——只修退出码会把清单弄丢，那也是破契约。
 			var parsed struct {
 				OK       bool     `json:"ok"`
@@ -118,7 +117,7 @@ func TestTaskValidateJSONProblemsReturnSilentExit(t *testing.T) {
 func TestTaskValidateUsageBeatsEnvironmentError(t *testing.T) {
 	for _, json := range []bool{false, true} {
 		t.Run(fmt.Sprintf("json=%v", json), func(t *testing.T) {
-			app := newHelpApp(t) // Cwd 是无 .specrune 的临时目录
+			app := newHelpApp(t)
 
 			// taskValidate 收到的 args 已由 cmdTask 剥掉子命令名（task.go:60），
 			// 这里直接给「缺引用」形态——多传一个 token 会被当成任务引用。

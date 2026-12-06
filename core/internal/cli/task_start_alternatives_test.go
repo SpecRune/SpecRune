@@ -25,7 +25,6 @@ import (
 // 它自己等于没断言——改了措辞而两边一起漂移，下一个人不会知道。
 const altProblemText = "design.md 缺少备选方案章节（## 备选方案 / ## Alternatives considered）——只写结论等于把决策成本推给下一个会读"
 
-// newAlternativesCLITask 造一个带 design.md（无备选段）的任务。
 func newAlternativesCLITask(t *testing.T, slug, design string) (*App, string, string) {
 	t.Helper()
 	app, root, _, _ := newStatusTestTask(t, slug)
@@ -156,7 +155,6 @@ func TestTaskValidateAgreesWithStart(t *testing.T) {
 		t.Errorf("报错未说明找不到任务:\n%s", out.String())
 	}
 
-	// 补上章节后两侧都放行。
 	dir := filepath.Join(specrune.TasksDir(root), ref)
 	if err := os.WriteFile(filepath.Join(dir, "design.md"),
 		[]byte("# design\n\n## 备选方案\n\n否决了 B。\n"), 0o644); err != nil {

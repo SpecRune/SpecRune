@@ -22,8 +22,6 @@ func reviveNoteLine() string {
 	return "- [" + specrune.Today() + "] 从 canceled 捡回"
 }
 
-// cancelTask 把任务置为 canceled 并预置一条手写备注。
-//
 // 手写内容**末行不带换行**：appendNote 靠补分隔换行来追加，预置成带换行会让
 // 「逐字节保留」这条断言看不出问题。
 func cancelTask(t *testing.T, app *App, slug, dir, key, handwritten string) {

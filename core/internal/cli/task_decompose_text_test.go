@@ -7,8 +7,6 @@ import (
 	"specrune/internal/specrune"
 )
 
-// errTextOf 跑一遍命令，返回 stderr 文本与退出码。
-//
 // 这里能直接读 `app.Stderr`，是因为本文件的夹具都出自 `newInitApp`：
 // 它的 Stderr 从一开始就是 `*strings.Builder`，`uiErr()` 惰性构建时缓存的
 // 就是这个 writer（cli.go:49）。反过来，`newGapTestApp` 的 Stderr 是

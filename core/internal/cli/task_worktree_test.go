@@ -17,7 +17,6 @@ import (
 	"specrune/internal/specrune"
 )
 
-// runGitCLI 在 dir 下跑一条 git 命令，失败即终止用例。
 func runGitCLI(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -105,7 +104,6 @@ func TestTaskShowDisplaysWorktreeOnlyWhenSet(t *testing.T) {
 	jsonCLI(app, "task", "start", ref, "--context-key", "ck", "--allow-empty-context")
 	want := wantWorktreePath(t, wtRoot)
 
-	// --json：worktreePath 键非空。
 	jsonGot := jsonCLI(app, "task", "show", ref, "--json")
 	var summary struct {
 		WorktreePath string `json:"worktreePath"`
@@ -117,7 +115,6 @@ func TestTaskShowDisplaysWorktreeOnlyWhenSet(t *testing.T) {
 		t.Errorf("task show --json worktreePath = %q, want %q", summary.WorktreePath, want)
 	}
 
-	// 文本：worktree 行存在且带路径。
 	textGot := jsonCLI(app, "task", "show", ref)
 	if !strings.Contains(textGot.stdout, "worktree:") || !strings.Contains(textGot.stdout, want) {
 		t.Errorf("task show 文本缺 worktree 行:\n%s", textGot.stdout)
@@ -148,7 +145,6 @@ func TestTaskShowDisplaysWorktreeOnlyWhenSet(t *testing.T) {
 		t.Errorf("task list --json 未列出任务 %s，断言前提不成立:\n%s", ref, listGot.stdout)
 	}
 
-	// 无值：主检出内建的任务不展示，也不带 JSON 键。
 	plainApp, _ := jsonProject(t)
 	plainRef := jsonTask(t, plainApp, "wt-none")
 	plainJSON := jsonCLI(plainApp, "task", "show", plainRef, "--json")
