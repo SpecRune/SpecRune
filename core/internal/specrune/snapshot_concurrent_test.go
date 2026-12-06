@@ -20,7 +20,7 @@ import (
 const snapshotWriterEnv = "SPECRUNE_TEST_SNAPSHOT_WRITER"
 
 // TestHelperProcessSnapshotWriter 不是用例，是被 TestSnapshotIndexConcurrentWriters
-// 拉起的辅助进程：向指定仓库根写 N 份快照后退出。没人拉起时立刻跳过。
+// 拉起的辅助进程。
 func TestHelperProcessSnapshotWriter(t *testing.T) {
 	if os.Getenv(snapshotWriterEnv) != "1" {
 		t.Skip("只在被 TestSnapshotIndexConcurrentWriters 拉起时运行")

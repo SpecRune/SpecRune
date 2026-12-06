@@ -158,7 +158,6 @@ func TestSpecCheckGateNamesMatchRunnerRegex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读 Taskfile.yml 失败: %v", err)
 	}
-	// 先定位前置行（含 -run 正则的那一行），再要求三要素同行齐全；
 	// 行整体被删时找不到前置行，同样红。
 	var runnerLine string
 	for line := range strings.SplitSeq(string(taskfile), "\n") {

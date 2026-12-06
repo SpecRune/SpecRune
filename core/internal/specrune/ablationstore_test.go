@@ -12,16 +12,12 @@ import (
 	"time"
 )
 
-// 本文件补 ablationstore.go 的直接测试。
-//
 // 消融是本工具唯一会**批量移动/删除用户文件**的操作，而它的项目锁、指纹形态
 // 区分与回滚协议此前只有经由 lifecycle 的间接覆盖。断言钉行为，不钉存在性
 // （quality-guidelines.md）：把被测的那处改坏，用例必须红在断言上。
 //
 // 平台纪律：造完前提先探测它真的成立，平台表达不了就跳过并写明原因，
 // 不用一条永远绿的断言假装覆盖。
-
-// 指纹：四种形态必须能区分
 
 // mustSymlink 造一个符号链接；造不出来就跳过并写明原因。
 //
@@ -105,7 +101,7 @@ func TestFingerprintDistinguishesFourShapes(t *testing.T) {
 // TestFingerprintEmptyFileDiffersFromAbsent 钉住「不存在」与「空」必须能区分。
 //
 // 代码注释里写明用指纹而不是哈希的原因之一就是「只记哈希会把『不存在』和
-// 『空』混在一起」——空文件与不存在必须得到不同结论。
+// 『空』混在一起」。
 func TestFingerprintEmptyFileDiffersFromAbsent(t *testing.T) {
 	dir := t.TempDir()
 	empty := filepath.Join(dir, "empty.txt")
@@ -218,7 +214,6 @@ func TestFingerprintTracksNestedContent(t *testing.T) {
 // lifecycle_test.go 的 buildEntriesForTest 用 ExpectedFileFingerprint 推出
 // 「消融后应当呈现的指纹」。若两者对不上，那个期望值就是假的——而一份假的
 // 期望值会让还原的冲突预检在正确状态下误报、或在错误状态下漏报。
-// 这个契约此前没有任何测试直接锁住。
 func TestExpectedFileFingerprintMatchesFileOnDisk(t *testing.T) {
 	dir := t.TempDir()
 	content := "line1\nline2\n"
@@ -343,7 +338,7 @@ const exitStillActiveCodeEnv = "SPECRUNE_TEST_EXIT_STILL_ACTIVE_CODE"
 const win32StillActiveCode = 259
 
 // TestHelperProcessExitStillActiveCode 不是用例，是被下面那条拉起来的辅助
-// 进程：被拉起时以 259 退出，没人拉起时立刻跳过，不污染正常跑批。
+// 进程，没人拉起时立刻跳过，不污染正常跑批。
 func TestHelperProcessExitStillActiveCode(t *testing.T) {
 	if os.Getenv(exitStillActiveCodeEnv) != "1" {
 		t.Skip("只在被 TestPidAliveTreatsStillActiveExitCodeAsDead 拉起时运行")
@@ -437,7 +432,6 @@ func TestAblationLockRefusesLiveHolder(t *testing.T) {
 	}
 	defer releaseAblationLock(paths)
 
-	// 锁被自己持有（pid 就是活着的当前进程）：第二个操作必须被挡住。
 	if err := acquireAblationLock(paths); err == nil {
 		t.Fatal("锁被活着的进程持有时，第二个操作必须被拒绝")
 	}
