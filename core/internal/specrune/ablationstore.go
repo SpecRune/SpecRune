@@ -120,8 +120,6 @@ func FingerprintPath(absPath string) (PathFingerprint, error) {
 	return PathFingerprint{}, fmt.Errorf("消融范围内出现不支持的文件系统对象: %s", absPath)
 }
 
-// hashDirectory 递归哈希一个目录。
-//
 // 按名字排序、并把每个子项的完整指纹序列化进哈希——只哈希文件名的实现会把
 // 「某个文件被改了」判成「目录没变」。
 func hashDirectory(absPath string) (string, error) {
@@ -1247,8 +1245,6 @@ const (
 	releaseLockRetryDelay = 2 * time.Millisecond
 )
 
-// pidAlive 判断进程是否还活着。
-//
 // 之所以需要它：锁文件里记的是 pid，而一个崩掉的进程不会回来删自己的锁。
 // 没有存活判定时，一次 ablate 崩溃会让这个项目永久无法再消融——用户看到的
 // 是「已有另一个操作在进行中」，而那个操作早就不存在了。
