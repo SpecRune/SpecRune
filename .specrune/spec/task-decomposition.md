@@ -96,7 +96,7 @@ agent 一路做下去跑偏，等到发现时 PRD 与实现已经对不上。
 #### 依赖表校验：`task validate` 三条追加条款 {#task-depends-on-contract}
 
 1. `depends_on` 指向的任务目录在活跃树里不存在 → problem。
-2. `depends_on` 指向的任务**不是同一父的兄弟** → problem（父子两侧各看到一次，文本相同）。
+2. `depends_on` 指向的任务**不是同一父的兄弟** → problem。
 3. 依赖成环（DFS，从任一节点起报同一条路径） → problem，带环路径如 `a -> b -> a`。
 
 悬空边与跨父边**不进邻接表**：它们各有自己的条款，混进去只会让环路径出现不存在的节点。

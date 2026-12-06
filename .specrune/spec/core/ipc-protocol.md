@@ -344,8 +344,8 @@ if !derr.served {
 | 两侧行为对齐 | 同一批场景、同一套断言跑 pi 与 OpenCode | `cli/bridge_parity_e2e_test.go` |
 | `ContextCompileOut` | 四个键**恒在**（消费方不需判缺） | `internal/specrune` 侧测试 |
 
-> `ContextCompileOut` 的四个键恒在是**显式契约**（`core/internal/ipc/methods.go` 的 `CurrentTaskResult` 原文：「结构固定，扩展时
-> 新增键……**消费方不需要判缺**」）。加字段时不要给这四个键加 `omitempty`。
+> `ContextCompileOut` 的四个键恒在是**显式契约**（`core/internal/ipc/methods.go` 的 `ContextCompileOut` doc 原文：「四个键恒在，
+> **消费方不需要判缺**」）。加字段时不要给这四个键加 `omitempty`。
 
 ---
 

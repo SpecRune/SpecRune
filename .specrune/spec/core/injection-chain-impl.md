@@ -197,7 +197,7 @@
 
 ```
 ResolveActiveTask(root, contextKey)            // cli/context.go:461
-  → DeriveWorkflowStatusForRole(active, role)  // :468  workflow.go:379
+  → DeriveWorkflowStatusForRole(active, role)  // :468  workflow.go:378
   → 跳过逃生口 ShouldSkipBreadcrumb(prompt, keyword)  // :470
   → LoadWorkflow(root)                         // :477
       失败 → StatusDelegated ? DelegatedFallbackBreadcrumb() : "[workflow-state:<status>]"

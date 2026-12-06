@@ -102,7 +102,7 @@
 |---|---|---|
 | `parseFlagSet` 的 `ErrHelp` 与裸 `help` | 0 | 帮助路径 |
 | `task current` 三处（`core/internal/cli/task.go` / `:413` / `:418`） | 1 | 无活跃任务是**正常结果**，渲染成红色错误会让 `if specrune task current >/dev/null` 噪声满屏 |
-| `task validate` 两处（`core/internal/cli/task.go` / `:1092`） | `code` / 1 | 两侧都返回：退出码与输出形态无关（req:task-validate-contract#task-validate-contract） |
+| `task validate` 两处（`core/internal/cli/task.go` / `:1091`） | `code` / 1 | 两侧都返回：退出码与输出形态无关（req:task-validate-contract#task-validate-contract） |
 | `specs --check` 两处（`core/internal/cli/context.go` / `:398`） | `code` | 两侧都返回 |
 | `doctor` 两处（`core/internal/cli/doctor.go` / `:65`） | `code` | 两侧都返回 |
 | `hook-serve` 超预算（`hookserve.go`） | 3 | 放弃不回帧，宿主靠退出码区分（req:core/ipc-protocol#frame-loop） |
@@ -308,7 +308,7 @@ case "new-sub": return a.taskNewSub(rest)
 **基例**——区分「没写」与「写成空串」：
 
 ```go
-// 基例：--note="" 与「没传 --note」语义不同（task.go:1242）
+// 基例：--note="" 与「没传 --note」语义不同（task.go:1241）
 note, notePresent := flags.raw("note")
 if strings.TrimSpace(note) == "" && (notePresent || flags.bools["note"]) {
     return usagef("--note 需要显式文本：specrune task set-status <任务> <状态> --note <文本>")
@@ -392,7 +392,7 @@ root, err := a.requireRepo(flags)
 if err != nil { return err }
 if flags.arg(0) == "" { return usagef("用法: ...") }
 
-// 对：用法分支全部跑完再谈环境（task.go:1141）
+// 对：用法分支全部跑完再谈环境（task.go:1140）
 if flags.arg(0) == "" { return usagef("用法: ...") }
 root, err := a.requireRepo(flags)
 if err != nil { return err }
