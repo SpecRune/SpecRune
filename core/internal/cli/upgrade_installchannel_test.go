@@ -2,14 +2,17 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"specrune/internal/specrune"
 )
@@ -17,7 +20,8 @@ import (
 // upgrade_installchannel_test.go 锁死 npm 渠道的 upgrade 分流（req:upgrade-contract#installer-self-update）。
 //
 // 关键判据不是文案，而是**零 GitHub 请求**：分流必须在任何网络请求之前。npm 渠道的
-// 外部交互全部走 npm 替身，安装器是会记参数的假脚本——测试不碰真 npm、不碰网络。
+// 外部交互全部走 npm 替身与记参数的假 npx——测试不碰真 npm / npx、不碰网络，也不要求
+// 机器上全局装过任何宿主插件。
 
 // zeroRequestServer 返回一个记录请求次数的 server；测试断言它为 0。
 func zeroRequestServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
@@ -34,12 +38,10 @@ func zeroRequestServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 
 // fakeNpm 记下 upgrade 对 npm 发起的每一次调用；latest 是 `npm view` 的回答。
 type fakeNpm struct {
-	latest   string
-	viewErr  error
-	root     string
-	rootErr  error
-	installs []string
-	// installFails 的键是 "pkg@version"；命中的调用返回给定错误。
+	latest  string
+	viewErr error
+	// installs 是 npm i -g 的全部调用；插件不再走它，只应有 CLI 自己。
+	installs     []string
 	installFails map[string]error
 }
 
@@ -54,7 +56,6 @@ func (f *fakeNpm) deps() npmDeps {
 			}
 			return f.latest, nil
 		},
-		root: func() (string, error) { return f.root, f.rootErr },
 		installG: func(pkg, version string) error {
 			f.installs = append(f.installs, pkg+"@"+version)
 			if err, ok := f.installFails[pkg+"@"+version]; ok {
@@ -65,58 +66,76 @@ func (f *fakeNpm) deps() npmDeps {
 	}
 }
 
-// writeFakeInstaller 造一个记参数、按 FAKE_EXIT 退出的假 specrune-<adapter>：
-// Windows 是 .cmd（经 cmd.exe，viaCmd），POSIX 是带 shebang 的脚本。
-func writeFakeInstaller(t *testing.T, dir, exitCode string) autoUpdateInstaller {
+// writeFakeNpx 造一个记参数的假 npx：每次调用把收到的参数写成一行，按 exitCode 退出。
+// failFor 形如 "pkg@version"，命中的那次调用退 1（验单个宿主失败不拦其余的）；
+// delay 非 nil 时先睡这么久（验超时）。Windows 是 .cmd（经 cmd.exe，viaCmd），POSIX
+// 是带 shebang 的脚本。
+func writeFakeNpx(t *testing.T, exitCode, failFor string, delay time.Duration) autoUpdateInstaller {
 	t.Helper()
+	dir := t.TempDir()
+	var name, script string
 	if runtime.GOOS == "windows" {
-		file := filepath.Join(dir, "fake-installer.cmd")
-		script := "@echo off\r\n>> \"%~dp0args.txt\" echo %*\r\nexit /b " + exitCode + "\r\n"
-		if err := os.WriteFile(file, []byte(script), 0o755); err != nil {
-			t.Fatal(err)
+		name = "fake-npx.cmd"
+		script = "@echo off\r\n>> \"%~dp0args.txt\" echo %*\r\n"
+		if failFor != "" {
+			script += "if \"%~2\"==\"" + failFor + "\" exit /b 1\r\n"
 		}
-		return autoUpdateInstaller{path: file, viaCmd: true}
+		if delay > 0 {
+			// ping -n N 约等 N-1 秒，是 cmd 里不依赖外部工具的睡法。
+			script += fmt.Sprintf("ping -n %d 127.0.0.1 >nul 2>nul\r\n", int(delay/time.Second)+1)
+		}
+		script += "exit /b " + exitCode + "\r\n"
+	} else {
+		name = "fake-npx.sh"
+		script = "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/args.txt\"\n"
+		if failFor != "" {
+			script += "[ \"$2\" = \"" + failFor + "\" ] && exit 1\n"
+		}
+		if delay > 0 {
+			script += "sleep " + strconv.Itoa(int(delay/time.Second)) + "\n"
+		}
+		script += "exit " + exitCode + "\n"
 	}
-	file := filepath.Join(dir, "fake-installer.sh")
-	script := "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/args.txt\"\nexit " + exitCode + "\n"
+	file := filepath.Join(dir, name)
 	if err := os.WriteFile(file, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return autoUpdateInstaller{path: file}
+	return autoUpdateInstaller{path: file, viaCmd: runtime.GOOS == "windows"}
 }
 
-func readFakeInstallerArgs(t *testing.T, installer autoUpdateInstaller) string {
+// readFakeNpxArgs 返回假 npx 每次调用收到的参数，一次一行。
+func readFakeNpxArgs(t *testing.T, npx autoUpdateInstaller) []string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(installer.path), "args.txt"))
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(npx.path), "args.txt"))
 	if err != nil {
-		t.Fatalf("假安装器没有被调用: %v", err)
+		t.Fatalf("假 npx 没有被调用: %v", err)
 	}
-	return strings.TrimSpace(string(raw))
+	var lines []string
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
 }
 
-// npmProject 造一个装了 pi@piVersion 与 claude@0.12.1 两个插件的项目，返回项目根与放
-// npm 全局包的目录。全局目录里只有 specrune-pi（claude 不是 npm 装的，用来验「只升不装」）。
-func npmProject(t *testing.T, piVersion string) (repoRoot, npmRoot string) {
+// npxInstallLine 是假 npx 收到的一次宿主安装；dir 可能被引号包着，所以只断言前缀。
+func npxInstallLine(t *testing.T, line, pkgAndVersion, repoRoot string) {
 	t.Helper()
-	repoRoot = t.TempDir()
-	npmRoot = t.TempDir()
+	if !strings.HasPrefix(line, "--yes "+pkgAndVersion+" install --scope project --dir ") || !strings.Contains(line, repoRoot) {
+		t.Fatalf("npx 收到 %q, want --yes %s install --scope project --dir <项目根 %s>", line, pkgAndVersion, repoRoot)
+	}
+}
+
+// npmProject 造一个装了 pi@piVersion 与 claude@0.12.1 两个插件的项目，返回项目根。
+// 机器上不需要任何全局安装：宿主插件一律经 npx 取用。
+func npmProject(t *testing.T, piVersion string) string {
+	t.Helper()
+	repoRoot := t.TempDir()
 	for adapter, version := range map[string]string{"pi": piVersion, "claude": "0.12.1"} {
-		stateDir := filepath.Join(repoRoot, ".specrune", ".state", "plugins")
-		if err := os.MkdirAll(stateDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(stateDir, adapter+".json"), []byte(`{"protocol":1,"version":"`+version+`"}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeAutoUpdatePluginState(t, repoRoot, adapter, version)
 	}
-	pkgDir := filepath.Join(npmRoot, "specrune-pi")
-	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(pkgDir, "package.json"), []byte(`{"name":"specrune-pi","version":"`+piVersion+`"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return repoRoot, npmRoot
+	return repoRoot
 }
 
 func npmUpgradeApp(t *testing.T, version, cwd string) *App {
@@ -134,9 +153,15 @@ func stderrOf(app *App) string { return app.Stderr.(*strings.Builder).String() }
 
 func TestUpgradeNpmChannelNeverTouchesGitHub(t *testing.T) {
 	server, hits := zeroRequestServer(t)
-	npm := &fakeNpm{latest: "0.13.0", root: t.TempDir()}
+	npm := &fakeNpm{latest: "0.13.0"}
 	app := npmUpgradeApp(t, "v0.12.1", t.TempDir())
-	deps := upgradeDeps{apiURL: server.URL, client: server.Client(), npm: npm.deps()}
+	deps := upgradeDeps{
+		apiURL: server.URL, client: server.Client(), npm: npm.deps(),
+		locateNpx: func() (autoUpdateInstaller, error) {
+			t.Fatal("不在项目内时没有宿主插件可升，不得定位 npx")
+			return autoUpdateInstaller{}, nil
+		},
+	}
 
 	if err := app.runUpgrade(false, deps); err != nil {
 		t.Fatalf("npm 渠道 upgrade: %v", err)
@@ -147,17 +172,23 @@ func TestUpgradeNpmChannelNeverTouchesGitHub(t *testing.T) {
 	if want := []string{"specrune@0.13.0"}; strings.Join(npm.installs, ",") != strings.Join(want, ",") {
 		t.Fatalf("npm 安装 = %v, want %v", npm.installs, want)
 	}
-	if out := stdoutOf(app); !strings.Contains(out, "已升级: v0.12.1 -> 0.13.0") || !strings.Contains(out, "不在项目内") {
-		t.Fatalf("输出应包含升级结果与项目外指引，got %q", out)
+	if out := stdoutOf(app); !strings.Contains(out, "已升级: v0.12.1 -> 0.13.0") || !strings.Contains(out, "不在项目内") ||
+		!strings.Contains(out, "npx --yes <安装器包名>@0.13.0 install") || !strings.Contains(out, "specrune-dsh-host") {
+		t.Fatalf("输出应包含升级结果与项目外的 npx 指引（含 dsh 的真实包名），got %q", out)
 	}
 }
 
-func TestUpgradeNpmChannelCheckOnlyReportsAndInstallsNothing(t *testing.T) {
+func TestUpgradeNpmChannelCheckOnlyReportsAndRunsNothing(t *testing.T) {
 	server, hits := zeroRequestServer(t)
-	repoRoot, npmRoot := npmProject(t, "0.12.1")
-	npm := &fakeNpm{latest: "0.13.0", root: npmRoot}
+	repoRoot := npmProject(t, "0.12.1")
+	npm := &fakeNpm{latest: "0.13.0"}
 	app := npmUpgradeApp(t, "v0.12.1", repoRoot)
-	deps := upgradeDeps{apiURL: server.URL, client: server.Client(), npm: npm.deps()}
+	deps := upgradeDeps{
+		apiURL: server.URL, client: server.Client(), npm: npm.deps(),
+		locateNpx: func() (autoUpdateInstaller, error) {
+			return autoUpdateInstaller{}, errors.New("--check 不得定位 npx")
+		},
+	}
 
 	if err := app.runUpgrade(true, deps); err != nil {
 		t.Fatalf("--check: %v", err)
@@ -169,27 +200,24 @@ func TestUpgradeNpmChannelCheckOnlyReportsAndInstallsNothing(t *testing.T) {
 		t.Fatalf("--check 不得安装任何包，got %v", npm.installs)
 	}
 	out := stdoutOf(app)
-	for _, want := range []string{"可升级: v0.12.1 -> 0.13.0", "specrune-pi: 0.12.1 -> 0.13.0", "specrune-claude: 不是 npm 全局安装"} {
+	for _, want := range []string{"可升级: v0.12.1 -> 0.13.0", "specrune-pi: 0.12.1 -> 0.13.0", "specrune-claude: 0.12.1 -> 0.13.0"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("--check 输出应含 %q，got %q", want, out)
 		}
 	}
 }
 
-func TestUpgradeNpmChannelPinsInstalledPluginsToCLIVersion(t *testing.T) {
+// 宿主插件全部经 npx 取用并钉到 CLI 目标版本：不 npm i -g 插件，不要求机器上装过
+// 安装器；claude 与 pi 这两个宿主各跑一条命令，版本就是 CLI 的目标版本。
+func TestUpgradeNpmChannelInstallsPluginsThroughNpx(t *testing.T) {
 	server, hits := zeroRequestServer(t)
-	repoRoot, npmRoot := npmProject(t, "0.12.1")
-	npm := &fakeNpm{latest: "0.13.0", root: npmRoot}
-	installer := writeFakeInstaller(t, t.TempDir(), "0")
+	repoRoot := npmProject(t, "0.12.1")
+	npm := &fakeNpm{latest: "0.13.0"}
+	npx := writeFakeNpx(t, "0", "", 0)
 	app := npmUpgradeApp(t, "v0.12.1", repoRoot)
 	deps := upgradeDeps{
 		apiURL: server.URL, client: server.Client(), npm: npm.deps(),
-		locateInstaller: func(adapter string) (autoUpdateInstaller, error) {
-			if adapter != "pi" {
-				t.Fatalf("只为 npm 全局装的插件找安装器，got %q", adapter)
-			}
-			return installer, nil
-		},
+		locateNpx: func() (autoUpdateInstaller, error) { return npx, nil },
 	}
 
 	if err := app.runUpgrade(false, deps); err != nil {
@@ -198,83 +226,161 @@ func TestUpgradeNpmChannelPinsInstalledPluginsToCLIVersion(t *testing.T) {
 	if got := hits.Load(); got != 0 {
 		t.Fatalf("发起了 %d 次 GitHub 请求，want 0", got)
 	}
-	if want := "specrune@0.13.0,specrune-pi@0.13.0"; strings.Join(npm.installs, ",") != want {
-		t.Fatalf("npm 安装 = %v, want %v（claude 不是 npm 装的，不新装）", npm.installs, want)
+	if want := "specrune@0.13.0"; strings.Join(npm.installs, ",") != want {
+		t.Fatalf("npm i -g 只装 CLI 自己，got %v, want %v", npm.installs, want)
 	}
-	args := readFakeInstallerArgs(t, installer)
-	if want := "upgrade --to 0.13.0 --dir " + repoRoot; args != want {
-		t.Fatalf("安装器收到 %q, want %q", args, want)
+	lines := readFakeNpxArgs(t, npx)
+	if len(lines) != 2 {
+		t.Fatalf("pi 与 claude 各跑一条 npx 命令，got %d: %q", len(lines), lines)
 	}
-	if out := stdoutOf(app); !strings.Contains(out, "specrune-claude: 不是 npm 全局安装") {
-		t.Fatalf("应说明 claude 被跳过的原因，got %q", out)
+	npxInstallLine(t, lines[0], "specrune-claude@0.13.0", repoRoot)
+	npxInstallLine(t, lines[1], "specrune-pi@0.13.0", repoRoot)
+	if out := stdoutOf(app); !strings.Contains(out, "升级 specrune-pi 0.12.1 -> 0.13.0（npx --yes specrune-pi@0.13.0 install --scope project --dir "+repoRoot+"）") {
+		t.Fatalf("应原样打印将执行的 npx 命令，got %q", out)
 	}
 }
 
 func TestUpgradeNpmChannelAlreadyLatestStillPinsOlderPlugin(t *testing.T) {
 	server, _ := zeroRequestServer(t)
-	// CLI 已是 latest，但项目里的 pi 还停在 0.12.0：只钉它，不动 CLI。
-	repoRoot, npmRoot := npmProject(t, "0.12.0")
-	npm := &fakeNpm{latest: "0.12.1", root: npmRoot}
-	installer := writeFakeInstaller(t, t.TempDir(), "0")
+	// CLI 已是 latest，但项目里的 pi 还停在 0.12.0：只钉它，不动 CLI，也不碰已对齐的 claude。
+	repoRoot := npmProject(t, "0.12.0")
+	npm := &fakeNpm{latest: "0.12.1"}
+	npx := writeFakeNpx(t, "0", "", 0)
 	app := npmUpgradeApp(t, "0.12.1", repoRoot)
 	deps := upgradeDeps{
 		apiURL: server.URL, client: server.Client(), npm: npm.deps(),
-		locateInstaller: func(string) (autoUpdateInstaller, error) { return installer, nil },
+		locateNpx: func() (autoUpdateInstaller, error) { return npx, nil },
 	}
 
 	if err := app.runUpgrade(false, deps); err != nil {
 		t.Fatalf("已是最新: %v", err)
 	}
-	if want := "specrune-pi@0.12.1"; strings.Join(npm.installs, ",") != want {
-		t.Fatalf("CLI 已最新时只钉落后的插件，got %v", npm.installs)
+	if len(npm.installs) != 0 {
+		t.Fatalf("CLI 已最新时不得 npm i -g 任何包，got %v", npm.installs)
 	}
+	lines := readFakeNpxArgs(t, npx)
+	if len(lines) != 1 {
+		t.Fatalf("只应为落后的 pi 跑 npx，got %q", lines)
+	}
+	npxInstallLine(t, lines[0], "specrune-pi@0.12.1", repoRoot)
 	if out := stdoutOf(app); !strings.Contains(out, "已是最新版本 0.12.1") {
 		t.Fatalf("应报告 CLI 已最新，got %q", out)
 	}
 }
 
-func TestUpgradeNpmChannelInstallerWithoutUpgradeSubcommand(t *testing.T) {
+// 状态目录里出现名单外的 adapter：不定位 npx 之外的任何东西、不 spawn，点名说明后
+// 不计入失败——它不是本项目已知的宿主，版本再低也不是 upgrade 的职责。
+func TestUpgradeNpmChannelSkipsUnknownPluginAdapter(t *testing.T) {
 	server, _ := zeroRequestServer(t)
-	repoRoot, npmRoot := npmProject(t, "0.12.1")
-	npm := &fakeNpm{latest: "0.13.0", root: npmRoot}
-	installer := writeFakeInstaller(t, t.TempDir(), "2")
+	repoRoot := npmProject(t, "0.12.1")
+	writeAutoUpdatePluginState(t, repoRoot, "evil", "0.1.0")
+	npm := &fakeNpm{latest: "0.13.0"}
+	npx := writeFakeNpx(t, "0", "", 0)
 	app := npmUpgradeApp(t, "v0.12.1", repoRoot)
 	deps := upgradeDeps{
 		apiURL: server.URL, client: server.Client(), npm: npm.deps(),
-		locateInstaller: func(string) (autoUpdateInstaller, error) { return installer, nil },
+		locateNpx: func() (autoUpdateInstaller, error) { return npx, nil },
 	}
 
-	err := app.runUpgrade(false, deps)
-	if err == nil || !strings.Contains(err.Error(), "未能升到 0.13.0：specrune-pi") {
-		t.Fatalf("安装器退出 2 应汇总报错，got %v", err)
+	if err := app.runUpgrade(false, deps); err != nil {
+		t.Fatalf("名单外的 adapter 不算失败: %v", err)
 	}
-	if errs := stderrOf(app); !strings.Contains(errs, "还没有 upgrade 子命令") || !strings.Contains(errs, "specrune-pi install") {
-		t.Fatalf("stderr 应给出过渡期手工命令，got %q", errs)
+	lines := readFakeNpxArgs(t, npx)
+	if len(lines) != 2 {
+		t.Fatalf("名单外的 adapter 不得调 npx（只应有 claude 与 pi），got %q", lines)
+	}
+	if out := stdoutOf(app); !strings.Contains(out, "evil: "+unknownPluginReason) || strings.Contains(out, "specrune-evil") {
+		t.Fatalf("应点名 evil 被跳过且不拼出包名，got %q", out)
 	}
 }
 
-func TestUpgradeNpmChannelInstallFailureIsReportedNotSwallowed(t *testing.T) {
+// 一个宿主的 npx 失败不拦其余宿主：失败的进汇总报错，成功的照常跑完。
+func TestUpgradeNpmChannelNpxFailureIsReportedNotSwallowed(t *testing.T) {
 	server, _ := zeroRequestServer(t)
-	repoRoot, npmRoot := npmProject(t, "0.12.1")
-	npm := &fakeNpm{latest: "0.13.0", root: npmRoot, installFails: map[string]error{
-		"specrune-pi@0.13.0": errors.New("npm install -g specrune-pi@0.13.0 失败: EACCES"),
-	}}
-	installer := writeFakeInstaller(t, t.TempDir(), "0")
+	repoRoot := npmProject(t, "0.12.1")
+	npm := &fakeNpm{latest: "0.13.0"}
+	npx := writeFakeNpx(t, "0", "specrune-pi@0.13.0", 0)
 	app := npmUpgradeApp(t, "v0.12.1", repoRoot)
 	deps := upgradeDeps{
 		apiURL: server.URL, client: server.Client(), npm: npm.deps(),
-		locateInstaller: func(string) (autoUpdateInstaller, error) { return installer, nil },
+		locateNpx: func() (autoUpdateInstaller, error) { return npx, nil },
 	}
 
 	err := app.runUpgrade(false, deps)
-	if err == nil || !strings.Contains(err.Error(), "未能升到 0.13.0：specrune-pi") {
-		t.Fatalf("插件升级失败应汇总报错，got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "有宿主插件未能升到 0.13.0：specrune-pi") || strings.Contains(err.Error(), "specrune-claude") {
+		t.Fatalf("只有 pi 失败时汇总里只能有 pi，got %v", err)
 	}
-	if _, statErr := os.Stat(filepath.Join(filepath.Dir(installer.path), "args.txt")); statErr == nil {
-		t.Fatalf("npm i -g 失败后不得再跑安装器")
+	if len(readFakeNpxArgs(t, npx)) != 2 {
+		t.Fatal("pi 失败后仍应轮到 claude")
 	}
-	if errs := stderrOf(app); !strings.Contains(errs, "EACCES") {
-		t.Fatalf("失败原因应留在 stderr 里，got %q", errs)
+	if errs := stderrOf(app); !strings.Contains(errs, "! specrune-pi: npx 退出 1") {
+		t.Fatalf("stderr 应带出失败的宿主与退出码，got %q", errs)
+	}
+}
+
+// 找不到 npx：每个落后宿主各给一行可直接抄的 npx 命令，CLI 自己照常升。
+func TestUpgradeNpmChannelMissingNpxGivesManualCommands(t *testing.T) {
+	server, _ := zeroRequestServer(t)
+	repoRoot := npmProject(t, "0.12.1")
+	npm := &fakeNpm{latest: "0.13.0"}
+	app := npmUpgradeApp(t, "v0.12.1", repoRoot)
+	deps := upgradeDeps{
+		apiURL: server.URL, client: server.Client(), npm: npm.deps(),
+		locateNpx: func() (autoUpdateInstaller, error) { return autoUpdateInstaller{}, errors.New(npxMissingHint) },
+	}
+
+	err := app.runUpgrade(false, deps)
+	if err == nil || !strings.Contains(err.Error(), npxMissingHint) || !strings.Contains(err.Error(), "2 个宿主插件未能升到 0.13.0") {
+		t.Fatalf("找不到 npx 应报出原因与受影响的宿主数，got %v", err)
+	}
+	if strings.Join(npm.installs, ",") != "specrune@0.13.0" {
+		t.Fatalf("CLI 自己的升级不受影响，got %v", npm.installs)
+	}
+	errs := stderrOf(app)
+	for _, pkg := range []string{"specrune-claude", "specrune-pi"} {
+		want := "! " + pkg + ": " + npxMissingHint + "；手动执行: npx --yes " + pkg + "@0.13.0 install --scope project --dir " + quoteDisplayArg(repoRoot)
+		if !strings.Contains(errs, want) {
+			t.Fatalf("每个宿主应各给一行手工命令（缺 %q），got %q", want, errs)
+		}
+	}
+}
+
+// 前台 upgrade 的每宿主超时可注入：超时的进汇总，且不拦其余宿主。
+func TestUpgradeNpmChannelNpxTimeoutIsInjectedPerPlugin(t *testing.T) {
+	server, _ := zeroRequestServer(t)
+	repoRoot := npmProject(t, "0.12.1")
+	npm := &fakeNpm{latest: "0.13.0"}
+	npx := writeFakeNpx(t, "0", "", 2*time.Second)
+	app := npmUpgradeApp(t, "v0.12.1", repoRoot)
+	deps := upgradeDeps{
+		apiURL: server.URL, client: server.Client(), npm: npm.deps(),
+		locateNpx:  func() (autoUpdateInstaller, error) { return npx, nil },
+		npxTimeout: 200 * time.Millisecond,
+	}
+
+	err := app.runUpgrade(false, deps)
+	if err == nil || !strings.Contains(err.Error(), "有宿主插件未能升到 0.13.0：specrune-claude、specrune-pi") {
+		t.Fatalf("两个宿主都超时应全部进汇总，got %v", err)
+	}
+	if len(readFakeNpxArgs(t, npx)) != 2 {
+		t.Fatal("第一个宿主超时后仍应轮到第二个")
+	}
+	if errs := stderrOf(app); strings.Count(errs, "超过 200ms 未结束，已终止") != 2 {
+		t.Fatalf("每个超时宿主各留一行原因，got %q", errs)
+	}
+}
+
+// upgradeDeps 零值的 npx 定位走真实查找：找不到时的文案是处置，不是查找范围。
+func TestUpgradeDepsZeroValueLocatesRealNpx(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // 只留空目录：契约测试禁止依赖机器上的 PATH
+	if _, err := (upgradeDeps{}).npxFor(); err == nil || err.Error() != npxMissingHint {
+		t.Fatalf("PATH 上没有 npx 时应报可读错误，got %v", err)
+	}
+	if got := (upgradeDeps{}).pluginInstallTimeout(); got != npmInstallTimeout {
+		t.Fatalf("零值超时应取 npmInstallTimeout，got %v", got)
+	}
+	if got := (upgradeDeps{npxTimeout: time.Second}).pluginInstallTimeout(); got != time.Second {
+		t.Fatalf("注入的超时应原样生效，got %v", got)
 	}
 }
 
@@ -296,7 +402,7 @@ func TestUpgradeNpmChannelByNodeModulesPath(t *testing.T) {
 	// 路径兜底：绕过 npm 启动器直接执行平台包里的二进制时没有 env。
 	exe := filepath.Join(t.TempDir(), "node_modules", "specrune-windows-x64", "bin", "specrune.exe")
 	t.Setenv(specrune.LauncherEnv, "")
-	npm := &fakeNpm{latest: "0.13.0", root: t.TempDir()}
+	npm := &fakeNpm{latest: "0.13.0"}
 	app := newUpgradeTestApp("v0.12.1")
 	app.Cwd = t.TempDir()
 
@@ -380,26 +486,6 @@ func TestRunNpmInheritStreamsToWriters(t *testing.T) {
 	}
 	if err := (npmDeps{}).installGlobal("specrune", "0.13.0"); err != nil {
 		t.Fatalf("零值 npmDeps 的流为 nil：输出丢弃即可，假 npm 返回 0 不该报错，got %v", err)
-	}
-}
-
-func TestGlobalRootRejectsRelativeOutput(t *testing.T) {
-	dir := t.TempDir()
-	var script string
-	if runtime.GOOS == "windows" {
-		script = "@echo off\r\necho relative\\node_modules\r\nexit /b 0\r\n"
-	} else {
-		script = "#!/bin/sh\necho relative/node_modules\n"
-	}
-	if err := os.WriteFile(filepath.Join(dir, npmBinaryName()), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir) // 只留假 npm：契约测试禁止测试里读 PATH
-	if runtime.GOOS == "windows" {
-		t.Setenv("PATHEXT", ".CMD")
-	}
-	if _, err := (npmDeps{}).globalRoot(); err == nil || !strings.Contains(err.Error(), "没有绝对路径") {
-		t.Fatalf("相对路径输出应报错，got %v", err)
 	}
 }
 

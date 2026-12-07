@@ -25,7 +25,7 @@ AI 写代码很快，但没人管它「该做什么、做到了哪、是不是�
 | 技能与命令 | 11 个 `specrune-*` 技能（会话续接、需求收敛、实现、检查、收尾、规范维护、离线看板…），Pi / OpenCode / Claude Code 另有斜杠命令，DSH 另有无人值守驱动 |
 | 记忆与检索 | `session record` 记录会话，`mem search` 检索八家宿主（Claude Code / Codex / Devin / DSH / Grok / OpenCode / Pi / ZCode）的历史对话 |
 | 健康检查 | `doctor` 校验技能 frontmatter、manifest 引用与安装物；`specs --check` 校验规格内引用 |
-| 生命周期管理 | `update`（模板三向合并）、`upgrade`（自更新：独立二进制走 GitHub Release，npm 安装走 npm 并带动已装宿主安装器）、`uninstall`、`ablate` / `restore` |
+| 生命周期管理 | `update`（模板三向合并）、`upgrade`（自更新：独立二进制走 GitHub Release，npm 安装走 npm，再经 npx 把已装的宿主插件升到同一版本）、`uninstall`、`ablate` / `restore` |
 
 ## 安装
 
@@ -39,7 +39,7 @@ specrune version
 - `specrune` 启动器需要 **Node.js >= 18**；五个宿主插件包（`specrune-opencode` 等）需要 **>= 20**。
 - 推荐全局安装（`-g`）。`npx specrune <命令>` 也可以：经 npx 运行时，启动器先找一份稳定的 `specrune`——`SPECRUNE_BIN` 指了就用那份（哪怕更旧）；否则按 PATH → `npm root -g` 找，没有或更旧时在交互终端里当场 `npm i -g specrune@<同版本>`，再执行命令；CI、`--dry-run` 或没有终端时只打印该命令，不自动装。项目内安装（`npm i specrune`）仍不支持。
 - 五个宿主插件包**不带 CLI**（不再依赖 `specrune` 包），整台机器共用上面这一份。装插件时若机器上还没有 `specrune`，安装器会当场 `npm i -g <插件同版本>` 补上；在 CI、`--dry-run` 或没有终端的环境里不自动装，直接打印该命令并以非 0 退出。这种情况下先手动 `npm i -g specrune`（或 npm 包里的 `specrune-<os>-<arch>` 平台包）再重跑安装。
-- npm 下升级也用 `specrune upgrade`：二进制归 npm 管理，它不替换二进制，而是走 npm（`npm i -g specrune@latest`），并把当前项目里已装的宿主安装器 `specrune-<host>` 升到同一版本、刷新宿主文件；`--check` 只报告。单独升一个宿主用 `specrune-<host> upgrade`。
+- npm 下升级也用 `specrune upgrade`：二进制归 npm 管理，它不替换二进制，而是走 npm（`npm i -g specrune@latest`），再对当前项目里版本落后的每个已装宿主经 npx 取用同版本的安装器（如 `npx --yes specrune-opencode@<版本> install --scope project --dir <项目根>`）重装宿主插件；`--check` 只报告。宿主安装器自己没有 `upgrade`：只想重装一个宿主，就带上版本号重跑安装命令（`npx <npm 包>@<版本> install`；`<npm 包>` 见下文五宿主能力矩阵的「npm 包」列）。
 
 ### 方式二：独立二进制（GitHub Releases）
 
@@ -81,7 +81,7 @@ task build   # 产物在 bin/specrune；工具链与构建任务见 CONTRIBUTING
 | `codex` | `specrune-codex` | 仅 project | global / project | 插件传 global 会纠正为 project；技能本身可全局共享 |
 | `dsh` | `specrune-dsh-host` | 仅 global | 仅 global | 插件与技能传 project 都会纠正为 global 并提示 |
 
-安装命令统一是 `npm i -g <npm 包> && <安装器>`：安装器名与适配器同名（`specrune-opencode`、`specrune-pi` …），只有 DSH 是 `specrune-dsh-host` / `specrune-dsh`。不带子命令时安装器按 install 执行（等于显式写 `<安装器> install`），并在动手前打印本次 scope 与目标目录。`npx <npm 包> install` 也可以：装完后安装器会在交互终端里把自己落成 npm 全局（非交互只打印命令），之后 `status` / 卸载 / 升级直接用 `<安装器>`。
+首选的安装命令是 `npx <npm 包> install`（可带 `@<版本>`），安装器不进 npm 全局；事后的状态与卸载同样经 npx 取用（`npx <npm 包> status`、`npx <npm 包> uninstall`）。想把安装器常驻时，`npm i -g <npm 包> && <安装器> install` 是等价做法：安装器名与适配器同名（`specrune-opencode`、`specrune-pi` …），只有 DSH 是 `specrune-dsh-host` / `specrune-dsh`。不带子命令时安装器按 install 执行（等于显式写 `<安装器> install`），并在动手前打印本次 scope 与目标目录。
 
 `specrune-windows` / `specrune-windows-amd64` 之类是 npm 按平台装的**二进制包**，不是安装器；安装器永远是 `specrune-<adapter>`。
 
@@ -91,7 +91,7 @@ task build   # 产物在 bin/specrune；工具链与构建任务见 CONTRIBUTING
 
 ```bash
 cd <项目>
-npm i -g specrune-opencode && specrune-opencode --developer 你的名字
+npx specrune-opencode install --developer 你的名字
 ```
 
 安装器默认按 project 安装；缺 `.specrune/workflow.md` 时会先自动调用
@@ -109,7 +109,7 @@ Claude 为 `.claude/`，Pi 为 `.pi/`，Codex 为 `.codex/`）。不带 `--dir` 
 ```bash
 npm i -g specrune
 specrune init --developer 你的名字   # global 安装不创建项目核心，按项目手动 init
-npm i -g specrune-opencode && specrune-opencode -g   # -g 等价 --scope global
+npx specrune-opencode install -g   # -g 等价 --scope global
 ```
 
 第一行的 `specrune` 是**整机唯一一份**，五个宿主共用它；`specrune-opencode`
@@ -117,8 +117,8 @@ npm i -g specrune-opencode && specrune-opencode -g   # -g 等价 --scope global
 CLI 会替你装同版本（非交互环境除外，那时它打印命令并失败）。
 
 `-g` 只装全局插件与全局技能，不创建 `.specrune/`。其他宿主同理：
-`specrune-pi -g`、`specrune-claude -g`；DSH 装好后直接跑 `specrune-dsh`（只有 global）。
-已有 global 安装时，在项目里裸跑 `specrune-opencode` 会自动沿用 global 并只补当前项目的
+`npx specrune-pi install -g`、`npx specrune-claude install -g`；DSH 装好后直接跑 `npx specrune-dsh-host install`（只有 global）。
+已有 global 安装时，在项目里不带 scope 裸跑安装器（`npx specrune-opencode install`）会自动沿用 global 并只补当前项目的
 `.specrune/`，不重复装全局插件。
 
 ## 快速开始

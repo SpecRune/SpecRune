@@ -24,18 +24,18 @@ import (
 // 项目安装自动跟随升级的触发点（req:upgrade-contract#auto-update-contract）。
 //
 // 这里只做四件事：比较版本、同版本去重、原子写状态/锁、detached spawn 现有命令。
-// 真正的升级逻辑仍属于 `specrune update` 与各 `specrune-<adapter> install`；
+// 真正的升级逻辑仍属于 `specrune update` 与各宿主插件的 `install`（经 npx 取用，
+// 不依赖全局安装，req:npm/npm-distribution#install-awareness）；
 // 本文件不复制它们的语义，也不新增命令。任何检测或 spawn 失败都在内部吞掉，
 // `hook-serve` 的响应不因自动升级改变（req:upgrade-contract#auto-update-contract）。
 const (
-	envAutoUpdate = "SPECRUNE_AUTO_UPDATE"
-	// installerSelfUpdateVersion 是第一个带 `upgrade` 子命令的宿主安装器版本。
-	// 跟随链只把不低于它的安装器切到 `upgrade --to <CLI 版本>`；更旧的安装器维持
-	// install 老路并提示。发布时须与首个含该子命令的 tag 对齐。
-	installerSelfUpdateVersion = "0.13.0"
-	autoUpdateStateName        = "auto-update.json"
-	autoUpdateLockName         = "auto-update.lock"
-	autoUpdateLogName          = "auto-update.log"
+	envAutoUpdate       = "SPECRUNE_AUTO_UPDATE"
+	autoUpdateStateName = "auto-update.json"
+	autoUpdateLockName  = "auto-update.lock"
+	autoUpdateLogName   = "auto-update.log"
+
+	// manualProjectUpdate 是项目骨架升级的手工等价命令。
+	manualProjectUpdate = "specrune update --yes"
 
 	autoUpdateSchema  = 1
 	autoUpdateLockTTL = 30 * time.Minute
@@ -49,8 +49,8 @@ const (
 
 // adapterNamePattern 限定状态文件名里允许的 adapter。
 //
-// 状态文件在项目目录内，内容不可信：把它拼进 `specrune-<adapter>` 之前必须
-// 卡死字符集，避免 `../`、空白或命令行元字符变成可执行路径的一部分。
+// 状态文件在项目目录内，内容不可信：把它当 adapter 用之前必须卡死字符集，
+// 名单外的名字更不会被拼进任何命令。
 var adapterNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 // 插件只读其中稳定字段：lastCheckedVersion / result / skipped / plugins。
@@ -102,17 +102,21 @@ type autoUpdateCommand struct {
 	viaCmd  bool
 	args    []string
 	dir     string
+	// manual 是写进状态文件的手工等价命令；构造方必填（项目升级与 npx 装插件各有固定形态）。
+	manual string
 }
 
 type autoUpdatePluginCandidate struct {
 	adapter string
 	from    string
+	// pkg 是 npm 包名；名单外的 adapter 为空，跟随链与 upgrade 都不替它跑命令。
+	pkg string
 }
 
 // 两个接缝只用于测试：真实路径分别落到 detached spawn 与 PATH/exe 同级查找。
 var (
 	startAutoUpdateProcess        = startDetachedAutoUpdate
-	resolveAutoUpdateInstaller    = findAutoUpdateInstaller
+	resolveNpx                    = locateNpx
 	scanOutdatedAutoUpdatePlugins = outdatedAutoUpdatePlugins
 )
 
@@ -171,7 +175,8 @@ func maybeTriggerAutoUpdate(repoRoot, cliVersion string) {
 			}
 		case autoUpdateResultStarted:
 			// `started` 是唯一需要再读一次磁盘的终态：只看项目骨架是否已推进到
-			// 记录版本，插件版本不参与（适配器包不随 CLI 升级）。
+			// 记录版本，插件版本不参与：它由跟随链经 npx 取来的安装器写回，插件失败
+			// 不该把骨架的推进算成失败。
 			reconcileAutoUpdateState(repoRoot, state)
 			return
 		default:
@@ -211,12 +216,12 @@ func maybeTriggerAutoUpdate(repoRoot, cliVersion string) {
 			LastRunAt:          time.Now().Format(time.RFC3339),
 			Result:             autoUpdateResultDisabled,
 			ProjectBefore:      projectVersion,
-			Plugins:            pluginStatesFor(plugins, autoUpdateResultSkipped, repoRoot),
+			Plugins:            pluginStatesFor(plugins, autoUpdateResultSkipped, npmTargetVersion(cliVersion), repoRoot),
 		})
 		return
 	}
 
-	runAutoUpdate(repoRoot, cliVersion, projectVersion, projectOutdated, plugins, autoUpdateSpawnedPluginVersions(state))
+	runAutoUpdate(repoRoot, cliVersion, projectVersion, projectOutdated, plugins)
 }
 
 // 只有严格更新才早退：版本序相等但字符串不同（dev 构建与同号发布版）必须继续
@@ -259,6 +264,7 @@ func outdatedAutoUpdatePlugins(repoRoot, cliVersion string) []autoUpdatePluginCa
 
 // installedAutoUpdatePlugins 读出 project 级安装状态里的全部 adapter 与版本，
 // 不按版本筛：`specrune upgrade` 要把每一个都钉到目标版本，不管它落后多少。
+// 名单外的 adapter 也返回（pkg 为空），调用方据此跳过并在日志里点名，而不是静默丢弃。
 // 排序让状态文件在同样输入下逐字节稳定。
 func installedAutoUpdatePlugins(repoRoot string) []autoUpdatePluginCandidate {
 	dir := filepath.Join(specrune.SpecruneDir(repoRoot), "plugins")
@@ -285,7 +291,8 @@ func installedAutoUpdatePlugins(repoRoot string) []autoUpdatePluginCandidate {
 		if err := json.Unmarshal(raw, &installed); err != nil {
 			continue
 		}
-		out = append(out, autoUpdatePluginCandidate{adapter: adapter, from: installed.Version})
+		pkg, _ := pluginPackageName(adapter)
+		out = append(out, autoUpdatePluginCandidate{adapter: adapter, from: installed.Version, pkg: pkg})
 	}
 	slices.SortFunc(out, func(a, b autoUpdatePluginCandidate) int {
 		return strings.Compare(a.adapter, b.adapter)
@@ -299,7 +306,6 @@ func runAutoUpdate(
 	repoRoot, cliVersion, projectBefore string,
 	projectOutdated bool,
 	plugins []autoUpdatePluginCandidate,
-	previousPlugins map[string]string,
 ) autoUpdateState {
 	state := autoUpdateState{
 		Schema:             autoUpdateSchema,
@@ -309,64 +315,55 @@ func runAutoUpdate(
 		ProjectBefore:      projectBefore,
 	}
 	commands := make([]autoUpdateCommand, 0, len(plugins)+1)
-	hints := make([]string, 0, len(plugins))
 
 	if projectOutdated {
 		exe, err := os.Executable()
 		if err != nil {
 			state.Skipped = append(state.Skipped, autoUpdateSkipState{
 				Adapter: "project",
-				Command: "specrune update --yes",
+				Command: manualProjectUpdate,
 				Reason:  err.Error(),
 			})
 		} else {
 			commands = append(commands, autoUpdateCommand{
-				path: exe,
-				args: []string{"update", "--yes"},
-				dir:  repoRoot,
+				path:   exe,
+				args:   []string{"update", "--yes"},
+				dir:    repoRoot,
+				manual: manualProjectUpdate,
 			})
 		}
 	}
 
+	// 每个宿主恒一条 `npx --yes <包名>@<CLI 版本> install …`：版本钉在取用那一刻，
+	// 不依赖机器上有没有全局安装的安装器。npx 整轮只定位一次；定位不到时逐宿主
+	// 记下等价的手工命令，日志与状态文件里都能直接抄。
 	target := npmTargetVersion(cliVersion)
-	for _, plugin := range plugins {
-		manual := manualPluginCommand(plugin.adapter, plugin.from, target, repoRoot)
-		entry := autoUpdatePluginState{
-			Adapter: plugin.adapter,
-			From:    plugin.from,
-			Status:  autoUpdateResultSkipped,
-			Command: manual,
-		}
-		installer, err := resolveAutoUpdateInstaller(plugin.adapter)
-		if err != nil {
+	state.Plugins = pluginStatesFor(plugins, autoUpdateResultSkipped, target, repoRoot)
+	var (
+		npx    autoUpdateInstaller
+		npxErr error
+	)
+	if len(plugins) > 0 {
+		npx, npxErr = resolveNpx()
+	}
+	for i, plugin := range plugins {
+		if plugin.pkg == "" {
 			state.Skipped = append(state.Skipped, autoUpdateSkipState{
 				Adapter: plugin.adapter,
-				Command: manual,
-				Reason:  err.Error(),
+				Reason:  unknownPluginReason,
 			})
-		} else {
-			entry.Status = autoUpdateResultStarted
-			// 带 upgrade 的安装器自己钉版本：先 npm i -g 到 CLI 版本，再由新副本刷新
-			// 安装（req:upgrade-contract#installer-self-update）。更旧的安装器只会重跑
-			// install，插件版本永远停在原地——维持老路，日志里给出出路。
-			args := []string{"install", "--scope", "project", "--dir", repoRoot}
-			if installerSupportsSelfUpdate(plugin.from) {
-				args = []string{"upgrade", "--to", target, "--dir", repoRoot}
-			} else {
-				hints = append(hints, fmt.Sprintf(
-					"! %s: 安装器 %s 还不支持自更新，运行 specrune upgrade 把它升到 %s",
-					plugin.adapter, plugin.from, target,
-				))
-			}
-			commands = append(commands, autoUpdateCommand{
-				adapter: plugin.adapter,
-				path:    installer.path,
-				viaCmd:  installer.viaCmd,
-				args:    args,
-				dir:     repoRoot,
-			})
+			continue
 		}
-		state.Plugins = append(state.Plugins, entry)
+		if npxErr != nil {
+			state.Skipped = append(state.Skipped, autoUpdateSkipState{
+				Adapter: plugin.adapter,
+				Command: state.Plugins[i].Command,
+				Reason:  npxErr.Error(),
+			})
+			continue
+		}
+		state.Plugins[i].Status = autoUpdateResultStarted
+		commands = append(commands, npxInstallCommand(plugin.adapter, plugin.pkg, target, repoRoot, npx))
 	}
 
 	// 先写去重状态；写不进去就放弃 spawn，避免每轮重复点火。
@@ -378,7 +375,7 @@ func runAutoUpdate(
 	if err := writeAutoUpdateState(repoRoot, state); err != nil {
 		return state
 	}
-	writeAutoUpdateLog(repoRoot, cliVersion, commands, state.Skipped, hints)
+	writeAutoUpdateLog(repoRoot, cliVersion, commands, state.Skipped)
 
 	started, failed := 0, 0
 	var spawnFailures []autoUpdateSkipState
@@ -387,7 +384,7 @@ func runAutoUpdate(
 			failed++
 			failure := autoUpdateSkipState{
 				Adapter: commandDisplayAdapter(command),
-				Command: command.manual(),
+				Command: command.manual,
 				Reason:  err.Error(),
 			}
 			spawnFailures = append(spawnFailures, failure)
@@ -414,13 +411,7 @@ func runAutoUpdate(
 	return state
 }
 
-// installerSupportsSelfUpdate 按项目状态里记的安装器版本判断它带不带 `upgrade` 子命令。
-func installerSupportsSelfUpdate(installerVersion string) bool {
-	return specrune.CompareVersions(installerVersion, installerSelfUpdateVersion) >= 0
-}
-
-// 判据只看项目骨架：适配器包版本由安装器自己写回（旧安装器则永远停在原地），
-// 参与判定会让状态停在 started。
+// 判据只看项目骨架：适配器包版本由安装器自己写回，参与判定会让状态停在 started。
 func reconcileAutoUpdateState(repoRoot string, state autoUpdateState) {
 	if state.Result != autoUpdateResultStarted || state.LastCheckedVersion == "" {
 		return
@@ -434,31 +425,20 @@ func reconcileAutoUpdateState(repoRoot string, state autoUpdateState) {
 	_ = writeAutoUpdateState(repoRoot, state)
 }
 
-// `from` 对所有插件无条件记录，`skipped` 轮（安装器找不到、配置关闭）也留着；
-// 只有 `started` / `failed` 才代表上一轮跑过安装器，用它判断「未推进」才不误报。
-func autoUpdateSpawnedPluginVersions(state autoUpdateState) map[string]string {
-	out := make(map[string]string, len(state.Plugins))
-	for _, plugin := range state.Plugins {
-		if plugin.Adapter == "" {
-			continue
-		}
-		if plugin.Status != autoUpdateResultStarted && plugin.Status != autoUpdateResultFailed {
-			continue
-		}
-		out[plugin.Adapter] = plugin.From
-	}
-	return out
-}
-
-func pluginStatesFor(plugins []autoUpdatePluginCandidate, status, repoRoot string) []autoUpdatePluginState {
+// pluginStatesFor 给每个落后宿主记一行状态与等价的手工命令；名单外的 adapter
+// 没有可给的命令，留空。
+func pluginStatesFor(plugins []autoUpdatePluginCandidate, status, target, repoRoot string) []autoUpdatePluginState {
 	out := make([]autoUpdatePluginState, 0, len(plugins))
 	for _, plugin := range plugins {
-		out = append(out, autoUpdatePluginState{
+		entry := autoUpdatePluginState{
 			Adapter: plugin.adapter,
 			From:    plugin.from,
 			Status:  status,
-			Command: manualInstallCommand(plugin.adapter, repoRoot),
-		})
+		}
+		if plugin.pkg != "" {
+			entry.Command = manualNpxInstall(plugin.pkg, target, repoRoot)
+		}
+		out = append(out, entry)
 	}
 	return out
 }
@@ -481,20 +461,9 @@ func commandDisplayAdapter(command autoUpdateCommand) string {
 	return command.adapter
 }
 
-func manualInstallCommand(adapter, repoRoot string) string {
-	return "specrune-" + adapter + " install --scope project --dir " + quoteDisplayArg(repoRoot)
-}
-
 // npmTargetVersion 把 CLI 版本号写成 npm 包版本：构建注入的是 vX.Y.Z，npm 上没有 v 前缀。
 func npmTargetVersion(cliVersion string) string {
 	return strings.TrimPrefix(cliVersion, "v")
-}
-
-func manualPluginCommand(adapter, installerVersion, target, repoRoot string) string {
-	if installerSupportsSelfUpdate(installerVersion) {
-		return "specrune-" + adapter + " upgrade --to " + target + " --dir " + quoteDisplayArg(repoRoot)
-	}
-	return manualInstallCommand(adapter, repoRoot)
 }
 
 func quoteDisplayArg(value string) string {
@@ -505,19 +474,24 @@ func quoteDisplayArg(value string) string {
 }
 
 // writeAutoUpdateLog 追加本次触发的摘要；子进程的 stdout/stderr 也写同一文件。
-func writeAutoUpdateLog(repoRoot, cliVersion string, commands []autoUpdateCommand, skipped []autoUpdateSkipState, hints []string) {
+func writeAutoUpdateLog(repoRoot, cliVersion string, commands []autoUpdateCommand, skipped []autoUpdateSkipState) {
 	appendAutoUpdateLog(repoRoot, func(w io.Writer) {
 		fmt.Fprintf(w, "\n[%s] specrune auto-update %s\n", time.Now().Format(time.RFC3339), cliVersion)
 		for _, command := range commands {
 			fmt.Fprintf(w, "  $ %s\n", command.display())
 		}
 		for _, skip := range skipped {
-			fmt.Fprintf(w, "  ! %s: %s (%s)\n", skip.Adapter, skip.Command, skip.Reason)
-		}
-		for _, hint := range hints {
-			fmt.Fprintf(w, "  %s\n", hint)
+			fmt.Fprint(w, formatAutoUpdateSkip(skip))
 		}
 	})
+}
+
+// formatAutoUpdateSkip 写一行跳过项；没有等价手工命令的（名单外宿主）不冒号结尾。
+func formatAutoUpdateSkip(skip autoUpdateSkipState) string {
+	if skip.Command == "" {
+		return fmt.Sprintf("  ! %s (%s)\n", skip.Adapter, skip.Reason)
+	}
+	return fmt.Sprintf("  ! %s: %s (%s)\n", skip.Adapter, skip.Command, skip.Reason)
 }
 
 // appendAutoUpdateSkippedLog 补写 spawn 阶段才确定的失败项，与预写摘要同文件。
@@ -527,7 +501,7 @@ func appendAutoUpdateSkippedLog(repoRoot string, skipped []autoUpdateSkipState) 
 	}
 	appendAutoUpdateLog(repoRoot, func(w io.Writer) {
 		for _, skip := range skipped {
-			fmt.Fprintf(w, "  ! %s: %s (%s)\n", skip.Adapter, skip.Command, skip.Reason)
+			fmt.Fprint(w, formatAutoUpdateSkip(skip))
 		}
 	})
 }
@@ -691,13 +665,11 @@ func (l *autoUpdateLock) release() {
 	_ = os.Remove(l.path)
 }
 
-// 顺序：PATH → 当前可执行文件同级 → 同级 bin/。Windows 的 npm 全局 shim 是
-// `.cmd`，LookPath 能定位到它，但启动必须经 cmd.exe（viaCmd）。
-func findAutoUpdateInstaller(adapter string) (autoUpdateInstaller, error) {
-	if !adapterNamePattern.MatchString(adapter) {
-		return autoUpdateInstaller{}, fmt.Errorf("适配器名不合法: %q", adapter)
-	}
-	name := "specrune-" + adapter
+// 顺序：PATH → 当前可执行文件同级 → 同级 bin/。Windows 的 npm shim 是
+// `.cmd` / `.bat`，LookPath 能定位到它，但启动必须经 cmd.exe（viaCmd）。
+// 这是跟随链与 `specrune upgrade` 共用的定位规则：经 npm 全局 bin 目录装出来的
+// specrune 与 npx 同级，所以同级目录能兜住 PATH 里没有 npx 的安装形态。
+func findToolNearSelf(name string) (autoUpdateInstaller, error) {
 	candidates := []string{name}
 	if runtime.GOOS == "windows" {
 		candidates = []string{name + ".exe", name + ".cmd", name + ".bat"}
@@ -718,7 +690,17 @@ func findAutoUpdateInstaller(adapter string) (autoUpdateInstaller, error) {
 			}
 		}
 	}
-	return autoUpdateInstaller{}, fmt.Errorf("未找到 %s（PATH 与当前二进制同级目录都没有）", name)
+	return autoUpdateInstaller{}, fmt.Errorf("找不到 %s（PATH 与当前二进制同级目录都没有）", name)
+}
+
+// locateNpx 是 resolveNpx 的真实实现。找不到时的文案直接给处置（装 Node.js）：
+// npx 不在 PATH 也不在同级目录，原因只可能是没装 Node，查找范围对用户没有行动价值。
+func locateNpx() (autoUpdateInstaller, error) {
+	npx, err := findToolNearSelf("npx")
+	if err != nil {
+		return autoUpdateInstaller{}, errors.New(npxMissingHint)
+	}
+	return npx, nil
 }
 
 func isCmdShimPath(path string) bool {
@@ -797,18 +779,6 @@ func (c autoUpdateCommand) display() string {
 	parts := make([]string, 0, len(c.args)+1)
 	parts = append(parts, c.path)
 	parts = append(parts, c.args...)
-	return strings.Join(parts, " ")
-}
-
-func (c autoUpdateCommand) manual() string {
-	if c.adapter == "" {
-		return "specrune update --yes"
-	}
-	parts := make([]string, 0, len(c.args)+1)
-	parts = append(parts, "specrune-"+c.adapter)
-	for _, arg := range c.args {
-		parts = append(parts, quoteDisplayArg(arg))
-	}
 	return strings.Join(parts, " ")
 }
 

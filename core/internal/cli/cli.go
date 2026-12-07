@@ -224,8 +224,8 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
                            --type: backend | frontend | fullstack，
                            留空按磁盘线索探测（探测不出按 fullstack）
                            平台适配已迁到独立 npm 包，init 不再装宿主文件；
-                           用 npm i -g specrune-opencode && specrune-opencode install
-                           （pi / claude / codex / dsh-host 同理）
+                           用 npx specrune-opencode install（其它宿主同理：
+                           specrune-pi / specrune-claude / specrune-codex / specrune-dsh-host）
                            对已初始化项目重跑时先给一屏预览（改一项就输序号），
                            回车即按屏上值执行
   安装模式（同一宿主二选一，避免每轮重复注入）:
@@ -234,7 +234,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
     插件安装: opencode/pi/claude 支持两种；codex 仅 project；dsh 仅 global
     （技能 scope 另算：除 dsh 仅 global 外都支持两种，codex 技能可全局共享）
     <adapter> 是宿主适配器（opencode/pi/claude/codex/dsh），不是 OS
-    Windows: npm i --global specrune-opencode 后跑 specrune-opencode install --scope project
+    Windows: npx specrune-opencode install --scope project
     （specrune-windows-* 是平台二进制包，不是安装器）
   skills install --adapter <adapter> [--scope global|project]
                  [--dir <路径>] [--dry-run] [--force] [--json]
@@ -314,7 +314,7 @@ const rootHelpText = `specrune — spec-driven workflow for AI coding agents
   mem help                 查看 mem 的完整选项说明
 
 生命周期:
-  upgrade [--check]         自更新：独立二进制走 GitHub Release；npm 安装走 npm 并带动已装宿主安装器
+  upgrade [--check]         自更新：独立二进制走 GitHub Release；npm 安装走 npm，并经 npx 把已装宿主插件升到同一版本
                             --check: 只查询不安装
   update [--dry-run]        把模板更新到当前版本（三向合并：你改过的文件会问）
              [-f|--force]      全部覆盖

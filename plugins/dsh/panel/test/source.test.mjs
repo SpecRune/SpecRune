@@ -586,13 +586,13 @@ test("卸载默认不强制，勾选才带 --force", () => {
   // 光读 dry 参数不够：runHost 必须真把它拼成 --dry-run，否则「预览」就是
   // 真卸载（11-08 实录：第一次点卸载就把文件删了，再点看到删除 0）。
   assert.match(SRC, /if \(dry\) args\.push\("--dry-run"\);/);
-  assert.match(SRC, /const r = await runHost\(host, verb, dir, false, true, pscope\)/);
-  assert.match(SRC, /runHost\(host, verb, dir, url\.searchParams\.get\("force"\) === "1", false, pscope\)/);
+  assert.match(SRC, /const r = await runHost\(host, verb, dir, false, true, pscope, pin\)/);
+  assert.match(SRC, /runHost\(host, verb, dir, url\.searchParams\.get\("force"\) === "1", false, pscope, pin\)/);
   assert.match(CLIENT, /askUninstall/);
   assert.match(CLIENT, /dry: true/);
   assert.match(CLIENT, /连改过的文件一起删/);
   // 动作后回新状态，前端不自己猜。
-  assert.match(SRC, /const fresh = await hostStatus\(host, dir\)/);
+  assert.match(SRC, /const fresh = await hostStatus\(host, dir, pin\)/);
 });
 
 test("有冲突就算有事可做，不因残留 .new 判 latest", () => {
@@ -643,23 +643,37 @@ test("宿主区 UI：卡片形态，codex 入口在向导，卸载先确认", ()
   assert.match(CLIENT, /api\.host\(host, "uninstall", \{ dir, dry: true \}\)/);
 });
 
-test("缺安装器时后端代跑 npm i -g，一次点完两步", () => {
-  // 上游本来就是「npm i -g」+「install」两步；面板替用户连起来跑。
-  assert.match(SRC, /const npm = await subprocess\.resolveExecutable\(process\.platform === "win32" \? "npm\.cmd" : "npm"\)/);
-  assert.match(SRC, /const g = await npmRun\("i", "-g", pkg\)/);
-  // npm 退出码 0 也可能没挂上命令：必须重新解析，解析不到就失败。
-  assert.match(SRC, /if \(g\.exitCode !== 0\) return \{ host, ok: false/);
-  assert.match(SRC, /exe = await hostExe\(host\);/);
+test("宿主安装器经 npx 取用，不再落 npm 全局", () => {
+  // 安装器只在装/升/卸时用得到：按本机 CLI 版本经 npx 现取现用，与 specrune
+  // upgrade 同一条命令，npm 全局只留 specrune。
+  assert.match(SRC, /process\.platform === "win32" \? "npx\.cmd" : "npx"/);
+  // 旗标在包名之前；包名钉精确版本，不会被当前项目的本地依赖截胡。
+  assert.match(SRC, /\["--yes", `\$\{HOST_PKG\[host\]\}@\$\{version\}`, \.\.\.args\]/);
   // 包名由后端表给（dsh → -host），前端一个字符都不拼。
   assert.match(SRC, /const HOST_PKG = \{/);
-  assert.match(SRC, /const pkg = HOST_PKG\[host\]/);
+  assert.match(SRC, /dsh: "specrune-dsh-host"/);
   assert.doesNotMatch(CLIENT, /`npm i -g \$\{/);
-  // 两步都要回给前端，失败时看得出卡在哪一步。
+  // 全局安装器包的两步（npm i -g / npm rm -g）随之退场，源码里不得再解析 npm。
+  assert.doesNotMatch(SRC, /"npm\.cmd"|"npm"\)/);
+  assert.doesNotMatch(SRC, /"-g"/);
+  // 命令仍回给前端：失败时看得出卡在哪一步。
   assert.match(SRC, /steps\.push\(/);
 });
 
+test("宿主状态不再有 missing：取不到安装器一律进 error", () => {
+  // 安装器不常驻，「PATH 上没有安装器」不再是独立状态；前端只认 installed / error。
+  assert.doesNotMatch(SRC, /missing: true/);
+  assert.doesNotMatch(SRC, /install: `npm i -g/);
+  assert.doesNotMatch(CLIENT, /row\.missing|含装安装器|row\.install(?!ed)/);
+  // 超时：status 60 s，装/卸 300 s——npx 要先取包再跑命令，比本地命令慢。
+  assert.match(SRC, /const STATUS_TIMEOUT_MS = 60_000;/);
+  assert.match(SRC, /const INSTALLER_TIMEOUT_MS = 300_000;/);
+  // 没有 specrune CLI 时版本无从钉起：提示先装 CLI，不去取安装器。
+  assert.match(SRC, /npx specrune init/);
+});
+
 test("宿主动作进行中按钮置灰并显示「安装中 / 卸载中」", () => {
-  // 置灰是为了挡住连点：两个 npm 并发跑同一个包会互相踩。
+  // 置灰是为了挡住连点：两条 npx 并发跑同一个宿主会互相踩。
   assert.match(CLIENT, /const \[hostBusy, setHostBusy\] = useState\(null\)/);
   // 两处宿主按钮（卸载 / 安装）都必须带 disabled，且绑的是 busy。
   const acts = [...CLIENT.matchAll(/h\(Button, \{[\s\S]{0,200}?onClick: \(\) => (?:askUninstall|actOnHost)\(row\.host[\s\S]{0,40}?\)/g)].map((m) => m[0]);

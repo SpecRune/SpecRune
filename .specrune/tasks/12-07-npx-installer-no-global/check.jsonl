@@ -1,0 +1,6 @@
+{"file":".specrune/spec/upgrade-contract.md","reason":"核对实现与改写后的升级契约逐条一致（取用命令、钉版本、超时、无版本分流）"}
+{"file":".specrune/spec/npm/npm-distribution.md","reason":"核对非交互不新装全局包的红线、文档口径与实现一致"}
+{"file":".specrune/spec/guides/platform-registry.md","reason":"核对 CLI 里的平台名只出现在白名单，没有越界成安装表"}
+{"file":".specrune/spec/plugins/dsh-panel-state.md","reason":"核对面板宿主管理改经 npx 后的契约与测试"}
+{"file":".specrune/spec/cli-contract.md","reason":"核对被删环境变量在代码、文档、规范三处都没有残留"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"核对新增/改写用例符合测试纪律：假 npx 夹具、同族逐成员、没有新增跳过、不碰真实用户数据面"}

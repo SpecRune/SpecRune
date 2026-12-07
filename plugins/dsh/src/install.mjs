@@ -48,7 +48,7 @@ async function loadInstallerCore() {
       if (!fallbackErr || fallbackErr.code !== "ERR_MODULE_NOT_FOUND") throw fallbackErr;
       throw new Error(
         "无法加载共享安装核心：插件包不完整（缺少 lib/installer-core.mjs 或 lib/platforms.cjs）。" +
-          "请重新安装本插件（npm i -g specrune-dsh-host）。" +
+          "请重新安装本插件（npx specrune-dsh-host install；想把安装器常驻时用 npm i -g specrune-dsh-host）。" +
           `\n原始错误: ${err.message}`,
       );
     }
@@ -94,20 +94,23 @@ export const BLOCK_END = "# --- end specrune managed ---";
 const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
 
 安装（插件包不带 specrune CLI；找不到时，交互终端会在首次安装时自动补装同版本）:
+  npx specrune-dsh-host install
+
+想把安装器常驻时，装进 npm 全局再装（等价做法）:
   npm i -g specrune-dsh-host
   specrune-dsh install
 
-也可以经 npx 运行（npx specrune-dsh-host install）：装完后会在交互终端里把自己落成 npm 全局。
+经 npx 运行不会把自己装进 npm 全局；事后的状态与卸载同样经 npx 取用:
+  npx specrune-dsh-host status
+  npx specrune-dsh-host uninstall
 
-升级（npm 渠道下 specrune upgrade 会在升完 CLI 后自动做这一步）：
-  specrune-dsh upgrade [--check]
-  upgrade 只升级 npm 全局安装的本包（不是全局包时退出 1，不新装），升完后刷新 --home/--profile 指的那一处安装。
+升级：npm 渠道下由 specrune upgrade 在升完 CLI 后经 npx 重装本安装器；手动升级是带上
+新版本号重跑上面的安装命令（npx specrune-dsh-host@<版本> install）。本安装器没有 upgrade 子命令。
 
 用法:
   specrune-dsh install   [-g | --scope global|project] [--home <DSH_HOME>] [--profile <名>] [--dry-run] [--force]
   specrune-dsh uninstall [-g | --scope global|project] [--home <DSH_HOME>] [--profile <名>] [--dry-run] [--force]
   specrune-dsh status    [-g | --scope global|project] [--home <DSH_HOME>] [--profile <名>] [--json]
-  specrune-dsh upgrade  [--check] [--to <版本>] [--home <DSH_HOME>] [--profile <名>] [--json]
   specrune-dsh --version
 
 选项:
@@ -118,9 +121,7 @@ const USAGE = `specrune-dsh — 把 SpecRune 宿主桥装进 DSH profile
   --developer <名字> 兼容共享安装器选项；DSH 不初始化项目，不使用该值
   --dry-run          只打印计划，不写盘、不改状态文件、不跑 pnpm
   --force            install 覆盖被改过的中立文件（uninstall 总是清场）
-  --json             status 以机器可读 JSON 输出；upgrade 输出 {package,current,latest,upToDate}
-  --check            upgrade 只查询：已是最新 / 可升级 <当前> -> <目标>
-  --to <版本>        upgrade 升到指定版本（默认 npm 上的 latest）；不降级
+  --json             status 以机器可读 JSON 输出
   -h, --help         显示本帮助
 
 安装同时调用整机共享的 specrune CLI 的 'specrune skills install --adapter dsh --scope global
@@ -1151,8 +1152,9 @@ function statusPayload(targets, state, ctx, payload) {
   };
 }
 
-function bundleSummaryLine(bundle) {
-  if (!bundle?.selected) return "未登记（重跑 specrune-dsh install 迁移为组合包）";
+// 经 npx 运行时用户没有 specrune-dsh 这个命令，重跑命令用 npx 形式（ctx.selfCommand）。
+function bundleSummaryLine(bundle, ctx) {
+  if (!bundle?.selected) return `未登记（重跑 ${ctx.selfCommand()} install 迁移为组合包）`;
   if (bundle.staleBlock) return "已登记（profile patch 仍残留受管块，重跑 install 摘除）";
   return "已登记";
 }
@@ -1165,7 +1167,7 @@ function statusSummary(payload, targets, ctx) {
     `profile: ${payload.profile}`,
     `  patch: ${payload.profilePath}`,
     `  受管块: ${payload.managedBlock}`,
-    `  组合包: ${bundleSummaryLine(payload.bundle)}`,
+    `  组合包: ${bundleSummaryLine(payload.bundle, ctx)}`,
     `  中立目录: ${payload.neutralDir}`,
     `  link: host=${links.host} panel=${links.panel}`,
     `CLI: ${payload.cli ?? "unknown"}${payload.cliPath ? `（${payload.cliPath}）` : ""}`,
@@ -1263,5 +1265,5 @@ const adapter = {
   legacyWarnings,
 };
 
-export const { install, uninstall, status, upgrade, parse, main } = createInstaller(adapter);
+export const { install, uninstall, status, parse, main } = createInstaller(adapter);
 export { adapter };

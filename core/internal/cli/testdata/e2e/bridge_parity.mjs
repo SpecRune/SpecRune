@@ -419,13 +419,13 @@ if (SCENARIO === "cooldown") {
         { adapter: "opencode", status: "started" },
         { adapter: "pi", status: "skipped" },
       ],
-      skipped: [{ adapter: "pi", command: "specrune-pi install --scope project --dir C:\\repo" }],
+      skipped: [{ adapter: "pi", command: "npx --yes specrune-pi@9.9.9 install --scope project --dir C:\\repo" }],
     });
     const text = await inject(project);
     check("started 混合状态只宣称部分宿主插件更新",
       text.includes("部分宿主插件将在后台更新") && text.includes("重启宿主"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
-    check("started 混合状态保留跳过项的手工命令", text.includes("specrune-pi install --scope project"),
+    check("started 混合状态保留跳过项的手工命令", text.includes("npx --yes specrune-pi@9.9.9 install --scope project"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
   }
   {
@@ -436,13 +436,13 @@ if (SCENARIO === "cooldown") {
       lastCheckedVersion: "9.9.9",
       result: "started",
       plugins: [{ adapter: "opencode", status: "skipped" }],
-      skipped: [{ adapter: "opencode", command: "specrune-opencode install --scope project --dir C:\\repo" }],
+      skipped: [{ adapter: "opencode", command: "npx --yes specrune-opencode@9.9.9 install --scope project --dir C:\\repo" }],
     });
     const text = await inject(project);
     check("started 且插件全部跳过时不宣称宿主插件会更新",
       text.includes("项目骨架将在后台更新") && !text.includes("宿主插件将在后台更新"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
-    check("started 且插件全部跳过时保留手工命令", text.includes("specrune-opencode install --scope project"),
+    check("started 且插件全部跳过时保留手工命令", text.includes("npx --yes specrune-opencode@9.9.9 install --scope project"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
   }
   {
@@ -481,7 +481,7 @@ if (SCENARIO === "cooldown") {
       lastCheckedVersion: "9.9.9",
       result: "skipped",
       skipped: [
-        { adapter: "opencode", command: "specrune-opencode install --scope project --dir C:\\repo" },
+        { adapter: "opencode", command: "npx --yes specrune-opencode@9.9.9 install --scope project --dir C:\\repo" },
         { adapter: "evil", command: "rm -rf /" },
         { adapter: "long", command: "specrune-opencode " + "x".repeat(400) },
       ],
@@ -490,7 +490,7 @@ if (SCENARIO === "cooldown") {
     check("skipped 使用中性文案，不再误报缺少安装器",
       text.includes("自动升级未执行") && !text.includes("未找到可用的安装器"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
-    check("skipped 渲染白名单手工命令", text.includes("specrune-opencode install --scope project"),
+    check("skipped 渲染白名单手工命令", text.includes("npx --yes specrune-opencode@9.9.9 install --scope project"),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);
     check("skipped 过滤非白名单与超长命令", !text.includes("rm -rf") && !text.includes("x".repeat(400)),
       `注入文本=${JSON.stringify(text.slice(0, 300))}`);

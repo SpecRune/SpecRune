@@ -1,6 +1,6 @@
 # `upgrade` 命令：自更新（GitHub Release / npm）
 
-下面的契约连在一起读：`upgrade` 命令自身、npm 渠道与宿主安装器的自更新，以及项目安装随升级自动跟随。
+下面的契约连在一起读：`upgrade` 命令自身、npm 渠道与宿主安装器的取用，以及项目安装随升级自动跟随。
 
 ## 行为契约 {#upgrade-behavior-contract}
 
@@ -46,36 +46,59 @@
   手工把 `.old` 改回原名）仍不做。
 - 实现仅用 stdlib（`net/http` / `crypto/sha256` / `encoding/json`），不引入
   go-selfupdate 类第三方库，与 req:engineering#go-engineering-constraints 依赖最小化取向一致。
+- npm 渠道给每个宿主安装器的 300 s 超时（req:upgrade-contract#installer-self-update）在
+  Windows 上经 `cmd /d /s /c` 拉起 `npx.cmd` 时只能杀掉 cmd.exe 外壳，孙进程 node 可能
+  残留到自行结束。记录在案，不处理。前台同步的那条路在超时触发后最多再等 10 s（等被杀的
+  进程退出、排空输出管道）才返回，所以单个宿主的安装一步实际上界是 300 s 加 10 s；后台
+  跟随链不设超时，不受此影响。
 
 ---
 
-## npm 渠道与安装器自更新 {#installer-self-update}
+## npm 渠道与宿主安装器的取用 {#installer-self-update}
 
-npm 安装的二进制归 npm 管，`upgrade` 不替换它。两条链合起来让 CLI 与宿主安装器一起推进
-（2026-12-05 起）：
+npm 安装的二进制归 npm 管，`upgrade` 不替换它。宿主安装器（五个 `specrune-<host>` 插件包）
+**不常驻**：npm 全局只剩 `specrune` 一个包，安装器用一次取一次。所有取用方跑的是同一条
+命令（2026-12-07 起）：
 
+```
+npx --yes <包名>@<精确版本> <子命令> [参数]
+```
+
+| 取用方 | 子命令 | `<精确版本>` 取自 | 运行方式 |
+|---|---|---|---|
+| `specrune upgrade` 的 npm 渠道 | `install --scope project --dir <项目根>` | 刚升到的 CLI 版本；CLI 已是最新则取自身版本 | 前台同步，输出透传，每宿主 300 s 超时 |
+| 后台跟随链（req:upgrade-contract#auto-update-contract） | 同上 | 当前 CLI 版本 | detached，写日志，不设超时 |
+| DSH 面板的宿主管理 | `status` / `install` / `uninstall` | 本机 `specrune version` 去掉 `v`；取不到用面板包自身版本 | 前台同步，`status` 60 s，`install` / `uninstall` 300 s |
+| 用户手工 | `install` / `status` / `uninstall` | 文档不钉版本 | 直接在终端运行；global scope 的宿主安装没有自动链 |
+
+- 旗标写在位置参数**之前**（`npx --yes pkg@1.2.3 install --scope project`），npx 才不会把
+  旗标当成包的一部分。
+- `--yes` 必须显式写出：detached 子进程没有 stdin，npx 等不到确认。
+- `@<精确版本>` 必须写出：装进项目的安装器版本要和 CLI 对得上。发布顺序是插件包先、
+  父包最后（req:npm/npm-distribution#publish-contract），CLI 存在时它要的安装器版本
+  一定已发布。
+- 子进程环境固定 `SPECRUNE_AUTO_UPDATE=0`，安装器再调 CLI 时不会递归触发。
+- DSH 面板取不到本机 CLI 版本时，宿主管理整体返回 `error` 并提示先装 CLI
+  （`npx specrune init`）；npx 启动失败或非 0 退出同样算 `error`，不设单独的「安装器
+  缺失」状态。
 - **CLI 的 npm 渠道**（`core/internal/cli/npm.go`）：`npm view specrune@latest version`
-  → 不是最新则 `npm i -g specrune@<latest>`；随后把**当前项目**里已装的每个
-  `specrune-<adapter>`（`.specrune/.state/plugins/*.json` 有记录）钉到 CLI 的目标版本：
-  `npm root -g` 下有它且版本更低才 `npm i -g specrune-<adapter>@<目标>`（**只升不装**），
-  再同步跑新安装器的 `upgrade --to <目标> --dir <项目根>`（子进程带
-  `SPECRUNE_AUTO_UPDATE=0`）。`--check` 只报告 CLI 与项目内落后的安装器，不装任何东西。
-  不在项目里时只升 CLI，并提示在项目根重跑。npm 超时：view 15s、root 5s、install 300s。
-- **安装器 `upgrade`**（`npm/cli/lib/installer-core.mjs`，五个宿主同享）：
-  `specrune-<host> upgrade [--check] [--to <版本>] [--dir <项目根>] [--json]`。目标是 `--to`，
-  缺省 `npm view <本包>@latest version`；比较基准是 **npm 全局包**的版本
-  （`npm root -g/<本包>/package.json`）。目标不高于当前：不降级；全局包不是本包或根本
-  没装：退出 1 并给出 `npm i -g` 命令，**永不新装**。需要升级时先 `npm i -g <本包>@<目标>`，
-  再**由全局那份新副本接管**重跑 `upgrade --to …`（旧进程不就地重渲染）；新副本对每个
-  有状态的 scope（global 状态文件存在、`--dir` 或当前目录下有 project 状态文件）各跑一次
-  不带 `--force` 的 `install`。退出码 0 / 1 / 2 同安装器惯例；`--json` 输出
-  `{ package, current, latest, upToDate, refreshed }`。`--version` 是只读入口，打印自身包版本。
-- **跟随链按安装器版本分流**（`installerSelfUpdateVersion`，首个带 `upgrade` 的安装器版本）：
-  项目状态里的安装器版本不低于它 → spawn `upgrade --to <CLI 版本> --dir <项目根>`（detached
-  子进程照样执行 `npm i -g`：目标是 CLI 钉死的已发布版本，只升已全局安装的包）；更旧的
-  安装器维持 `install --scope project` 老路，日志提示运行 `specrune upgrade` 完成过渡。
-  不追 latest、不新装、不加 `--force`；`SPECRUNE_AUTO_UPDATE=0` 与
-  `auto_update.enabled: false` 照旧可关。
+  → 不是最新则 `npm i -g specrune@<latest>`；随后对**当前项目**里有记录
+  （`.specrune/.state/plugins/<adapter>.json`）且名单内的每个宿主，前台同步跑上表第一行
+  的命令，把安装器钉到 CLI 的目标版本。`--check` 只报告 CLI 与项目内落后的安装器，不装
+  任何东西。不在项目里时只升 CLI，并提示在项目根重跑。超时：view 15s、install 300s、每个安装器 300s。
+  找不到 `npx`（PATH → 当前 exe 同级 → 同级 `bin/`）时，每个落后的宿主记一行失败并给出
+  等价的手工 `install` 命令；安装器启动失败、超时或非 0 退出同样计入失败汇总。
+- **安装器没有 `upgrade` 子命令**：`specrune-<host> upgrade` 落到未知命令分支（用法错，
+  退出 2），也没有「升级后交接给新副本」的环境变量。曾经显式 `npm i -g specrune-<host>`
+  的机器想更新那份全局副本，用 `npm i -g <包名>@latest`。
+
+**信任边界**：adapter 名来自项目目录里的 `.specrune/.state/plugins/<adapter>.json`，
+项目目录不可信（克隆来的仓库可以带任意文件）。CLI 只对内置白名单里的 adapter 调 npx：
+`pi` → `specrune-pi`、`claude` → `specrune-claude`、`codex` → `specrune-codex`、
+`opencode` → `specrune-opencode`、`dsh` → `specrune-dsh-host`。包名不从状态文件读，也
+不按 `specrune-<adapter>` 推导（dsh 对不上）。名单外的 adapter 跳过并说明原因
+（`<adapter>: 不是已知宿主，跳过`），不计失败、不 spawn。新宿主随同一个版本集加进白名单；
+这张表只做安全过滤，CLI 仍然不做宿主的安装决策（req:guides/platform-registry#scope-and-triggers）。
 
 ## 项目安装自动跟随升级 {#auto-update-contract}
 
@@ -107,11 +130,12 @@ npm 安装的二进制归 npm 管，`upgrade` 不替换它。两条链合起来�
 
 - 项目骨架：spawn **当前可执行文件**的 `update --yes`（非交互下冲突跳过、迁移按备份
   执行，保持「安全自动」）。
-- 宿主插件：定位 `specrune-<adapter>`（PATH → 当前 exe 同级 → 同级 `bin/`），spawn 的
-  命令按安装器版本分流：不低于 `installerSelfUpdateVersion` 的收
-  `upgrade --to <CLI 版本> --dir <项目根>`，更旧的收 `install --scope project --dir <项目根>`；
-  都不加 `--force`，覆盖仍由安装器的状态哈希判定。找不到安装器时只写状态与手工命令，
-  不假装成功。
+- 宿主插件：恒一条命令
+  `npx --yes <包名>@<CLI 版本> install --scope project --dir <项目根>`，包名取自内置白名单
+  （信任边界见 req:upgrade-contract#installer-self-update），名单外的 adapter 跳过并
+  说明原因。`npx` 按 PATH → 当前 exe 同级 → 同级 `bin/` 定位（Windows 认 `npx.exe` /
+  `npx.cmd` / `npx.bat`），detached spawn、不设超时。不加 `--force`，覆盖仍由安装器的
+  状态哈希判定。找不到 `npx` 或定位失败时只写状态与手工命令，不假装成功。
 - 每项目每 CLI 版本最多触发一次：`.specrune/.state/auto-update.json` 原子写
   `lastCheckedVersion`；`.specrune/.state/auto-update.lock`（记录 pid/版本/时间）
   防并发，30 分钟过期；`disabled` 状态也在锁内写入。抢到锁后重读状态：记录严格
@@ -122,25 +146,23 @@ npm 安装的二进制归 npm 管，`upgrade` 不替换它。两条链合起来�
   适配器包版本不参与判定（由 detached 安装器自己写回，何时写完不可知），`started`
   分支也不再扫描插件目录。代价是安装器真失败时下一轮也会标完成，但同一 CLI 版本
   本来就不重试，失败原因已在日志里。
-- **旧安装器给日志提示**：走 `install` 老路（安装器版本低于 `installerSelfUpdateVersion`）
-  时在 `auto-update.log` 追加一行
-  `! <adapter>: 安装器 <from> 还不支持自更新，运行 specrune upgrade 把它升到 <CLI 版本>`；
-  不新增状态字段、不改注入提示。
 - 子进程 env 固定 `SPECRUNE_AUTO_UPDATE=0`，安装器再调 CLI 时不会递归触发；Windows
-  隐藏控制台窗口，`.cmd` 经 `cmd /d /s /c` 拉起。
+  隐藏控制台窗口，`npx.cmd` 这类 `.cmd` 经 `cmd /d /s /c` 拉起。
 - 日志追加到 `.specrune/.state/auto-update.log`，含本次命令与跳过原因。
 
 ## 可见性与存量 {#auto-update-visibility}
 
 - OpenCode / Pi 插件读取状态文件，在 `session.context` 的**易变段**追加一行：升级已
-  启动 / 跳过 / 失败、宿主插件更新后需重启宿主、以及缺失安装器的手工命令。提示不得
+  启动 / 跳过 / 失败、宿主插件更新后需重启宿主、以及找不到 `npx` 时等价的手工命令。提示不得
   进入 systemPrompt 稳定段（req:injection-chain#injection-pipeline-hard-constraints）。
 - 不新增 `doctor` 输出；排障看状态文件与日志。
 - 存量 0.9.3 插件写死的二进制路径被 npm 全局升级替换后，下一次 `hook-serve` 即运行
   新触发点；路径指向 npx 缓存或项目本地 `node_modules` 时无法自动，状态与日志明确
   提示手动重装一次。
-- 不负责：降级、prerelease / beta 通道、跨大版本破坏性迁移自动执行；npm 全局包的升级由
-  `specrune upgrade` 与安装器 `upgrade` 负责（req:upgrade-contract#installer-self-update）。
+- 不负责：降级、prerelease / beta 通道、跨大版本破坏性迁移自动执行；npm 全局的升级由
+  `specrune upgrade` 负责（req:upgrade-contract#installer-self-update）。
+- 存量：npm 全局只剩 `specrune`；随 0.13.0 及更早版本落在全局的 `specrune-<host>` 不再被
+  读取或升级，手工命令照常可用，想清理就 `npm rm -g <包名>`。
 
 ## 附录
 

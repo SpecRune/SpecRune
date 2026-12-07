@@ -1,0 +1,6 @@
+{"file":".specrune/spec/upgrade-contract.md","reason":"npm 渠道与安装器自更新、项目安装自动跟随升级两节要改写：两条路径都恒为一条 npx 命令，删按安装器版本分流"}
+{"file":".specrune/spec/npm/npm-distribution.md","reason":"upgrade 的 npm 渠道、安装器经 npx 取用、跟随链与反模式条（非交互不得新装全局包）的口径来源"}
+{"file":".specrune/spec/guides/platform-registry.md","reason":"安装器定位链要加经 npx 取用；adapter→包名白名单需在「CLI 里出现具体平台名」越界判据下写明豁免"}
+{"file":".specrune/spec/plugins/dsh-panel-state.md","reason":"面板宿主管理与三层部署表以全局安装器包为源，改经 npx 后要同步口径"}
+{"file":".specrune/spec/cli-contract.md","reason":"环境变量表里的 SPECRUNE_INSTALLER_UPGRADE_HANDOFF 随 upgrade 子命令一起删除"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"假 npx 夹具在 Windows 上的写法（假命令一节）、单测不得 spawn 真 npx 留残留、五个入口属同族形态要逐个立用例、跨平台跳过的纪律"}

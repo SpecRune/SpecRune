@@ -19,14 +19,14 @@ specrune version
 
 ## 升级
 
-二进制归 npm 管理，`specrune upgrade` 不替换二进制，而是走 npm：先 `npm view` 查最新，不是最新就 `npm i -g specrune@latest`，再把当前项目里已装的宿主安装器升到同一版本并刷新宿主文件。
+二进制归 npm 管理，`specrune upgrade` 不替换二进制，而是走 npm：先 `npm view` 查最新，不是最新就 `npm i -g specrune@latest`，再对当前项目里版本落后的每个已装宿主经 npx 取用同版本的安装器（`npx --yes <npm 包>@<版本> install --scope project --dir <项目根>`）重装宿主插件。`<npm 包>` 是宿主插件包：`specrune-opencode` / `specrune-pi` / `specrune-claude` / `specrune-codex`，DSH 是 `specrune-dsh-host`。
 
 ```bash
 specrune upgrade --check   # 只报告，不装
-specrune upgrade           # CLI + 当前项目里已装的 specrune-<host>
+specrune upgrade           # CLI + 当前项目里已装的宿主插件（经 npx 取安装器重装）
 ```
 
-等价的手工做法是 `npm i -g specrune@latest`，再对每个宿主跑 `specrune-<host> upgrade`。
+等价的手工做法是 `npm i -g specrune@latest`，再对每个宿主跑 `npx <npm 包>@<版本> install`。
 
 ## 可选依赖被跳过时
 

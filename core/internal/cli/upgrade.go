@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -53,17 +54,24 @@ type upgradeDeps struct {
 	client  *http.Client
 	token   string // 可选 GitHub 令牌；私有仓阶段必需（匿名一律 404）
 	exePath string // 运行中二进制的路径；空则由 os.Executable() 探测
-	// npm 渠道（req:upgrade-contract#installer-self-update）：查版本 / 找全局目录 /
-	// 装全局包走 npm，零值是真实 npm；测试注入替身。
-	npm             npmDeps
-	locateInstaller func(adapter string) (autoUpdateInstaller, error) // 零值按 PATH → exe 同级找 specrune-<adapter>
+	// npm 渠道（req:upgrade-contract#installer-self-update）：查版本 / 装全局 CLI 走 npm，
+	// 宿主插件经 npx 取用；零值是真实 npm 与 npx，测试注入替身。
+	npm npmDeps
+	// locateNpx 零值按 PATH → exe 同级找 npx；npxTimeout 是每个宿主插件的前台超时，
+	// 零值取 npmInstallTimeout。
+	locateNpx  func() (autoUpdateInstaller, error)
+	npxTimeout time.Duration
 }
 
-func (deps upgradeDeps) installerFor(adapter string) (autoUpdateInstaller, error) {
-	if deps.locateInstaller != nil {
-		return deps.locateInstaller(adapter)
+func (deps upgradeDeps) npxFor() (autoUpdateInstaller, error) {
+	if deps.locateNpx != nil {
+		return deps.locateNpx()
 	}
-	return findAutoUpdateInstaller(adapter)
+	return locateNpx()
+}
+
+func (deps upgradeDeps) pluginInstallTimeout() time.Duration {
+	return cmp.Or(deps.npxTimeout, npmInstallTimeout)
 }
 
 // newRequest 统一构造请求：带令牌时挂 Bearer，私有仓的 API 与资产下载

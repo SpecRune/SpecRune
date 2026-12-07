@@ -2211,7 +2211,7 @@ body[data-ds-dark-theme] .sp-cards{
       const reg = () => ({ name: "登记到工作区清单", fn: (d) => api.register(d) });
       const localInit = () => ({ name: "初始化 SpecRune", fn: (d) => api.initProject(d, developer, platforms.join(",")) });
       // 勾选平台的项目级装配步骤（11-09 用户裁决：项目初始化的宿主选择
-      // 在向导）：逐平台一步，安装器缺失由宿主路由自动 npm 拉包；失败不
+      // 在向导）：逐平台一步，安装器由宿主路由经 npx 取用；失败不
       // 中断链——项目已 init 成功，登记不该被单项失败拖死，原因走 out 提示
       // （全局互斥被拒也走这里，用户能看到"先去宿主适配区卸载全局"的出路）。
       const hostStep = (key, label) => ({ name: `安装 ${label} 项目级适配`, fn: (d) => api.host(key, "install", { dir: d, pscope: true })
@@ -3435,8 +3435,8 @@ body[data-ds-dark-theme] .sp-cards{
                 h("div", { className: "sp-hostgrid" }, rows.map((row) => {
                   const busy = hostBusy?.host === row.host;
                   const verb = busy ? hostBusy.verb : "";
-                  // 缺安装器不再是死路：后端会先 npm i -g 再跑 install，一次点完。
-                  // 进行中按钮换成「安装中 / 卸载中」并置灰——连点会并发跑两个 npm。
+                  // 安装器不常驻：后端按本机 CLI 版本经 npx 取用，一次点完。
+                  // 进行中按钮换成「安装中 / 卸载中」并置灰——连点会并发跑两条 npx。
                   const action = row.installed || verb === "uninstall"
                     ? h(Button, { variant: "outline", size: "sm", disabled: busy,
                       onClick: () => askUninstall(row.host) },
@@ -3451,11 +3451,10 @@ body[data-ds-dark-theme] .sp-cards{
                       h("span", { className: "sp-hostname" }, row.host),
                       h("span", { className: "sp-hostdot" + (tone ? " " + tone : ""), "aria-hidden": "true" })),
                     h("div", { className: "sp-hostbody" },
-                      h("span", { className: "sp-hoststate", title: row.error || row.install || "" },
+                      h("span", { className: "sp-hoststate", title: row.error || "" },
                         busy ? (verb === "uninstall" ? "卸载中" : "安装中")
                           : row.installed ? "已装"
-                            : row.missing ? "未装 · 含装安装器"
-                              : row.error ? "状态未知" : "未装"),
+                            : row.error ? "状态未知" : "未装"),
                       action));
                 }))))));  // map / hostgrid / cardclip / cardbody / card / cards
         })());

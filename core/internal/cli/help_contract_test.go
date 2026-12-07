@@ -142,20 +142,23 @@ func TestInitHelpHasNoPlatformRegistry(t *testing.T) {
 			t.Errorf("init 帮助仍提到已删除的平台旗标 %s:\n%s", banned, out)
 		}
 	}
+	// 安装指引首选 npx 形式，且必须覆盖全部宿主包；全局安装只作为可选等价做法。
+	for _, pkg := range pluginPackages {
+		if want := "npx " + pkg + " install"; !strings.Contains(out, want) {
+			t.Errorf("init help 未给出 %s 的 npx 安装指引（缺 %q）", pkg, want)
+		}
+	}
 	for _, want := range []string{
-		"npm i -g specrune-opencode",
-		"specrune-opencode install",
-		"npm i -g specrune-pi",
-		"specrune-pi install",
-		"npm i -g specrune-dsh-host",
-		"specrune-dsh install",
-		"npm i -g specrune-claude",
-		"specrune-claude install",
-		"npm i -g specrune-codex",
-		"specrune-codex install",
+		"npm i -g specrune-<包> && specrune-<host> install",
+		"只有 dsh 的安装器命令不带 -host 后缀：specrune-dsh",
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("init help 未说明对应插件安装方式（缺 %s）", want)
+			t.Errorf("init help 未说明全局安装这一等价做法（缺 %q）", want)
+		}
+	}
+	for _, banned := range []string{"npm i -g specrune-opencode", "落成 npm 全局"} {
+		if strings.Contains(out, banned) {
+			t.Errorf("init help 仍把全局安装当首选或声称 npx 会落成全局安装（%q）", banned)
 		}
 	}
 }

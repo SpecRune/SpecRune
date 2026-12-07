@@ -16,7 +16,12 @@
 | 插件（`plugins/`） | 各宿主的运行时 glue、adapter 定义（落点、模板、settings/hooks 合并、scope 能力）、agent 定义、commands；按 `--scope global|project` 写宿主全局目录或项目目录。Codex 插件只支持 project，DSH 插件只支持 global，纠正后必须打印实际 scope（技能 scope 独立于插件：Codex 技能可用 global） |
 
 **判据**：CLI 里出现具体平台名用于「安装/卸载/模板落位」就是越界；运行时身份表里的
-平台名（`PI_PROJECT_DIR` 等）不是安装逻辑，保留。
+平台名（`PI_PROJECT_DIR` 等）不是安装逻辑，保留。升级链里 adapter → 插件包名的白名单
+（`pi` → `specrune-pi`、`claude` → `specrune-claude`、`codex` → `specrune-codex`、
+`opencode` → `specrune-opencode`、`dsh` → `specrune-dsh-host`）也在保留之列：它是
+**信任边界**，只回答「这个 adapter 能否被翻译成一条 npx 命令」，安装本身仍由被取用的
+安装器完成，CLI 不做宿主的安装决策。新宿主随同一个版本集加进白名单即可
+（req:upgrade-contract#installer-self-update）。
 
 插件的 `install` / `uninstall` / `status` 统一调用整机那份 CLI 的
 `specrune skills install|remove|status --adapter <adapter> --scope <实际 scope>`；
@@ -34,9 +39,24 @@ project，其次沿用已安装的 global。
 五个插件的安装器（如 `plugins/opencode/src/install.mjs`）是 adapter 定义 +
 `createInstaller(adapter).main()` 的薄壳：通用编排只在 `npm/cli/lib/installer-core.mjs`
 维护，宿主差异（落点、模板、settings/hooks 合并、scope 能力）留在 adapter。入口命令
-仍是 `specrune-<adapter>`（不带子命令等价 `install`）；默认 project、支持 `-g` 与 `--developer`，project 缺核心时自动 `specrune init`，技能安装失败时 install 退出非 0 但状态仍写入可重跑。共享核心由
+仍是 `specrune-<adapter>`（不带子命令等价 `install`），首选经 npx 取用
+（`npx <包名>[@<版本>] install`，安装器包不常驻；`npm i -g <插件包>` 之后直跑
+安装器仍可用）；默认 project、支持 `-g` 与 `--developer`，project 缺核心时自动 `specrune init`，技能安装失败时 install 退出非 0 但状态仍写入可重跑。共享核心由
 stage 复制进每个插件包的 `lib` 目录（仓库里只有一份源），不新增 npm 包、不改
-stage/publish 的包数与顺序；插件包不再声明 `dependencies.specrune`。
+stage/publish 的包数与顺序；插件包不再声明 `dependencies.specrune`。CLI 的升级链与
+DSH 面板按同一种方式取用安装器（`npx --yes <包名>@<版本> <子命令>`，版本与超时的
+取值见 req:upgrade-contract#installer-self-update）。
+
+### 安装器包名 {#installer-package-names}
+
+**触发**：在帮助文案、运行时提示、文档或代码里写出取用安装器的命令
+（`npx … install|status|uninstall`）时。
+
+**约束与代价**：包名只取上文判据里的白名单，命令形态里的占位符写 `<包名>`，不写
+`<host>` / `<adapter>`：dsh 的包是 `specrune-dsh-host`，`specrune-dsh` 只是安装器的
+命令名。按 `<host>` 推导会让 dsh 得到 registry 里不存在的 `specrune-dsh`（照提示敲就是
+404），所以列不出完整包名的页面必须在同页写明 dsh 的例外；提示里列包名时与白名单取
+同一份清单。来源：任务 12-07-npx-installer-no-global。
 
 ---
 

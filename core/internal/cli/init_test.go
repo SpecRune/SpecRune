@@ -170,9 +170,9 @@ func TestInitHelpHasNoPlatformFlags(t *testing.T) {
 			t.Errorf("init 帮助仍提到已删除的平台旗标 %s:\n%s", banned, out)
 		}
 	}
-	for _, want := range []string{"npm i -g specrune-opencode", "specrune-opencode install", "npm i -g specrune-pi", "specrune-pi install"} {
+	for _, want := range []string{"npx specrune-opencode install", "npx specrune-pi install"} {
 		if !strings.Contains(out, want) {
-			t.Errorf("init 帮助应给出插件全局安装指引（缺 %s）", want)
+			t.Errorf("init 帮助应给出插件的 npx 安装指引（缺 %s）", want)
 		}
 	}
 }
@@ -199,8 +199,8 @@ func TestInitRejectsRemovedPlatformFlags(t *testing.T) {
 					app.Stdout.(*strings.Builder).String(), app.Stderr.(*strings.Builder).String())
 			}
 			out := app.Stdout.(*strings.Builder).String() + app.Stderr.(*strings.Builder).String()
-			if !strings.Contains(out, "npx specrune-<host> install") {
-				t.Errorf("报错应给出插件安装指引：\n%s", out)
+			if !strings.Contains(out, "npx <安装器包名> install") || !strings.Contains(out, "specrune-dsh-host") {
+				t.Errorf("报错应给出插件安装指引（含 dsh 的真实包名）：\n%s", out)
 			}
 			if _, err := os.Stat(filepath.Join(root, ".specrune")); !os.IsNotExist(err) {
 				t.Error("被拒绝的 init 不得写盘")

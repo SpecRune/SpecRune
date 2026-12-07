@@ -15,27 +15,29 @@ SpecRune 的 DSH 宿主桥与任务面板安装器。安装器负责：
 ## 安装
 
 ```bash
-npm i -g specrune-dsh-host && specrune-dsh
+npx specrune-dsh-host install
 ```
 
-不带子命令等价 `specrune-dsh install`，安装前会打印本次 scope 与目标目录。
+不带子命令等价 `install`，安装前会打印本次 scope 与目标目录。
 
-`npx specrune-dsh-host install` 也可以：装完后安装器会在交互终端里把自己落成 npm 全局（`npm i -g specrune-dsh-host@<本包版本>`），之后 `status` / 卸载 / 升级直接用 `specrune-dsh`；非交互环境只打印这条命令。
+安装器不进 npm 全局，事后的状态与卸载同样经 npx 取用：`npx specrune-dsh-host status`、
+`npx specrune-dsh-host uninstall`。想把安装器常驻时，
+`npm i -g specrune-dsh-host && specrune-dsh install` 是等价做法，之后可以直接用 `specrune-dsh`。
 机器上没有全局 `specrune` 时安装器会当场 `npm i -g specrune@<本包版本>`
 补上；非交互环境（CI、`--dry-run`、没有 TTY）不装，直接打印安装命令并非 0 退出。
 
 安装器的通用编排是随本包发布的 `lib/installer-core.mjs`（共享核心的副本，源在仓库
 `npm/cli/lib/installer-core.mjs`）；本包只保留 DSH 的中立目录落点、组合包登记与
-pnpm link。入口命令不变：`specrune-dsh install` 仍是用户入口。
+pnpm link。用户入口是 `npx specrune-dsh-host install`（安装器常驻后是 `specrune-dsh install`）。
 
 `DSH_HOME` / `DSH_PROFILE` 可覆盖落位；`-g`（等价 `--scope global`，DSH 默认就是
 global）/ `--home` / `--profile` / `--dry-run` / `--force` 见
 `specrune-dsh install --help`。共享安装器也接受 `--developer`，但 DSH 不初始化项目，
 该值不参与 DSH 安装。
 
-`specrune-dsh upgrade [--check] [--to <版本>] [--home <目录>] [--profile <名>] [--json]` 把本包
-升到 npm 上的最新版（或 `--to`）并刷新已装的 profile；只升 npm 全局安装的自己，不新装、
-不降级。`specrune-dsh --version` 打印本包版本。
+没有 `upgrade` 子命令：npm 渠道下 `specrune upgrade` 在升完 CLI 后经 npx 重装本安装器；
+手动升级是带上版本号重跑安装命令（`npx specrune-dsh-host@<版本> install`），它会刷新
+`--home` / `--profile` 指的那一处安装。`specrune-dsh --version` 打印本包版本。
 
 ### 安装模式与五宿主矩阵
 
@@ -57,9 +59,8 @@ Windows 完整示例（PowerShell）：
 
 ```powershell
 npm i -g specrune
-npm i -g specrune-dsh-host
 specrune init --developer "你的名字"
-specrune-dsh   # 只能 global；不带子命令等价 install
+npx specrune-dsh-host install   # 只能 global
 ```
 
 Windows 上 `npm i -g` 生成的 `specrune.cmd` 是 shim，不能被直接 `spawn`：宿主桥
@@ -74,7 +75,7 @@ Windows 上 `npm i -g` 生成的 `specrune.cmd` 是 shim，不能被直接 `spaw
 ## 卸载
 
 ```bash
-specrune-dsh uninstall
+npx specrune-dsh-host uninstall   # 安装器常驻时用 specrune-dsh uninstall
 ```
 
 取消组合包登记、摘掉发现链接、擦除旧装配残留的 profile 受管块并删除中立目录。

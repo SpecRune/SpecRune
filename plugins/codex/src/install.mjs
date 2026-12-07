@@ -30,7 +30,7 @@ async function loadInstallerCore() {
       if (!fallbackErr || fallbackErr.code !== "ERR_MODULE_NOT_FOUND") throw fallbackErr;
       throw new Error(
         "无法加载共享安装核心：插件包不完整（缺少 lib/installer-core.mjs 或 lib/platforms.cjs）。" +
-          "请重新安装本插件（npm i -g specrune-codex）。" +
+          "请重新安装本插件（npx specrune-codex install；想把安装器常驻时用 npm i -g specrune-codex）。" +
           `\n原始错误: ${err.message}`,
       );
     }
@@ -913,5 +913,5 @@ const adapter = {
   legacyWarnings,
 };
 
-export const { install, uninstall, status, upgrade, parse, main } = createInstaller(adapter);
+export const { install, uninstall, status, parse, main } = createInstaller(adapter);
 export { adapter };

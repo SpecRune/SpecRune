@@ -93,7 +93,10 @@ scrollTop）、`scrollIntoView` 三者事件同貌。因此：
 源码级正则断言钉的是**形状**（这行代码长什么样），对时序、竞态、提交序
 类 bug 天然免疫——六轮拉锯里正则测试一直全绿。行为必须靠真装配端到端
 验证（`plugins/dsh/panel/test/hosts.test.mjs` 的模式：假 ctx + 假 subprocess + 真 HTTP 路由）。
-两类都要：正则钉契约形状防回退，端到端钉行为防假绿。
+两类都要：正则钉契约形状防回退，端到端钉行为防假绿。宿主管理经 npx 取用安装器后也
+一样：调用仍走 DSH 的 subprocess 服务，假 subprocess 截获的 argv 要能断言取用形态
+（`npx --yes <包名>@<版本> <子命令>`，旗标在位置参数前）与超时（`status` 60s，
+`install` / `uninstall` 300s）。
 
 排查纪律：**同一个 bug 第二次修不死时，停止第三个假设，先上插桩**
 （请求级日志 / 写入标记）拿证据。本次破案靠的就是 GET/POST 逐请求日志，
@@ -134,32 +137,34 @@ scrollTop）、`scrollIntoView` 三者事件同貌。因此：
 不重装，重启 DSH 加载的仍是旧副本——症状是「测试全绿、代码明明改了，真实 GUI 行为
 不变」（2026-11-14 clone/create 崩溃就这样白等了一次重启）。
 
-部署链路（三条独立副本，别漏中间层）：
+部署链路（三条独立副本，别漏中间层）。安装器包不落 npm 全局，中间层是**安装器入口
+自己所在的包目录**：跑的是哪份安装器，输入源就是哪份。
 
 | 层 | 路径 | 是什么 |
 |---|---|---|
 | 开发源 | `plugins/dsh/panel/lib/` | 本仓库，改这里 |
-| 全局 npm 包 | `$(npm root -g)/specrune-dsh-host/panel/lib/` | `specrune-dsh install` 的**输入源**；本机是独立 npm 安装，非仓库软链 |
+| 安装器包目录 | `<包根>/panel/lib/`：npx 缓存副本 `<npm 缓存>/_npx/<hash>/node_modules/specrune-dsh-host/`、显式全局安装的 `$(npm root -g)/specrune-dsh-host/`，或仓库工作区 `plugins/dsh/` | `install` 的**输入源**，取自 `plugins/dsh/src/install.mjs` 自身所在的包根 |
 | 运行时副本 | `~/.dsh/specrune/panel/lib/` | **DSH 实际加载**，安装器的输出 |
 
-**正确部署顺序**：把修复后的 `client.js` / `index.js` 同步进**全局包**
-（`$(npm root -g)/specrune-dsh-host/panel/lib/`）→ 跑 `specrune-dsh install --force`
-（它会读全局包、写中立目录并更新 `<DSH_HOME>/specrune/specrune-install.json` 的哈希、重建 profile 链接）
-→ 重启 DSH。改完用 `diff` 确认运行时副本与修复源逐字节一致再收工。
+**正确部署顺序（本仓库 dogfood）**：直接从仓库工作区跑安装器的 bin 入口
+`node plugins/dsh/bin/specrune-dsh.mjs install --force`（它读 `plugins/dsh/`、写中立目录并更新
+`<DSH_HOME>/specrune/specrune-install.json` 的哈希、重建 profile 链接）→ 重启 DSH。改完用
+`diff` 确认运行时副本与修复源逐字节一致再收工。不需要、也不要再把开发源手工同步进任何
+全局包。部署之后别顺手跑 `npx specrune-dsh-host@<版本> install`（面板里的宿主安装走的就是
+它）：那会取 registry 上的版本，把运行时副本覆盖回发布版，修复悄悄消失。
 
 **注意不要手工 cp 到中立目录**：那会绕过 manifest——默认 `install` 会跳过它
-（`--force` 才覆盖并留 `.bak`），且 manifest 条目会丢失（`status` 报「已修改」）。本节的手工同步是 cp 到**全局包源**（安装器的输入），再由安装器写中立目录——manifest 正常
-更新。本机全局包是 npm 独立安装（非仓库软链），所以必须先手工把源同步进包，否则
-`specrune-dsh install` 只是把包里的旧代码重装一遍。
+（`--force` 才覆盖并留 `.bak`），且 manifest 条目会丢失（`status` 报「已修改」）。要部署
+的修复留在开发源，由安装器从工作区写中立目录，manifest 正常更新。
 
-**断链点在哪（根因，2026-11-14 break-loop）**：三层链里，安装器只保证「全局包 →
-运行时副本」一段（`plugins/dsh/test/install.test.mjs` 断言中立文件与包源逐字节一致），
-而「开发源 → 全局包」这一段是**手工同步、无任何保护**。所以最容易漏的恰是这一段：
-改了仓库源、测试（跑的是仓库源）全绿、评审也在源码层 green，但草稿从未进全局包 →
-安装器把旧代码重装一遍 → 重启 DSH 仍是坏的。**这不是「忘了跑命令」，是链路本身缺一道
-闸**。应补的闸（本分支尚未加）：一个部署漂移守卫测试——在本机存在运行时副本时比对
-上表三层，漂移即红并打印部署命令，把「改了忘部署」提前到测试期暴露。开发者侧自查：改完手工
-`diff` 一次开发源与运行时副本，逐字节一致才算收工。
+**断链点在哪（根因，2026-11-14 break-loop；2026-12-07 随安装器不落全局而改）**：安装器
+只保证「包目录 → 运行时副本」一段（`plugins/dsh/test/install.test.mjs` 断言中立文件与
+包源逐字节一致）。过去「开发源 → 全局包」是**手工同步、无任何保护**：改了仓库源、测试
+全绿、评审 green，草稿却从未进全局包，安装器把旧代码重装一遍。现在从工作区跑安装器时
+输入源就是开发源，这一段不再存在。剩下的口子有两个：仍从缓存或全局那份包跑安装器
+（部署的就不是工作区修复），以及部署之后又经 npx 重装（被发布版覆盖）。**部署漂移守卫
+测试仍未加**：它应在本机存在运行时副本时比对开发源与运行时副本，漂移即红并打印上面的
+部署命令。开发者侧自查：改完手工 `diff` 一次开发源与运行时副本，逐字节一致才算收工。
 
 ## 面板 git 长命令要显式放宽超时 {#panel-git-timeout}
 

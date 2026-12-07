@@ -45,8 +45,8 @@ func (a *App) cmdInit(args []string) error {
 	// 宿主集成装好了，实际什么也没发生。
 	if removed := removedPlatformInitFlags(flags); len(removed) > 0 {
 		return usagef("init 不再安装宿主适配（收到 %s）。平台适配已迁到独立 npm 包："+
-			"用 `specrune init` 建核心，再运行 `npx specrune-<host> install`（host 取 "+
-			"opencode / pi / dsh / claude / codex）。", strings.Join(removed, " "))
+			"用 `specrune init` 建核心，再运行 `npx <安装器包名> install`（包名：%s）。",
+			strings.Join(removed, " "), strings.Join(pluginPackageNames(), " / "))
 	}
 
 	// 经 npx 运行时启动器已在命令之前把这份副本落成 npm 全局安装，结果记在
@@ -283,13 +283,15 @@ func (a *App) initHelp() {
 只读：init 不安装技能也不写宿主文件，需要时自己跑下一步那条命令。
 
 平台适配（OpenCode / Pi / DSH / Claude Code / Codex）已迁到独立 npm 包，
-init 只建平台无关的核心，不再识别平台旗标。需要宿主集成时运行对应插件：
-  npm i -g specrune-opencode && specrune-opencode install
-  npm i -g specrune-pi && specrune-pi install
-  npm i -g specrune-claude && specrune-claude install
-  npm i -g specrune-codex && specrune-codex install
-  npm i -g specrune-dsh-host && specrune-dsh install
-    （也可以经 npx 运行安装器：交互终端里它会在装完后把自己落成 npm 全局安装）
+init 只建平台无关的核心，不再识别平台旗标。需要宿主集成时运行对应插件，
+经 npx 取用，不需要先全局安装：
+  npx specrune-opencode install
+  npx specrune-pi install
+  npx specrune-claude install
+  npx specrune-codex install
+  npx specrune-dsh-host install
+    （已全局安装时的等价做法：npm i -g specrune-<包> && specrune-<host> install，
+    只有 dsh 的安装器命令不带 -host 后缀：specrune-dsh）
 
 宿主安装器默认按 project 安装（dsh 仍 global），缺 .specrune/ 时会自动调用本命令，
 因此通常不需要先手动 init；单独运行 init 用于 core-only 项目、CI 或其它不经安装器

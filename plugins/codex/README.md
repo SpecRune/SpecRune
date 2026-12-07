@@ -10,10 +10,10 @@ Codex 的 hooks 与 agents 都从项目内 `.codex/` 发现，所以本包**只�
 
 ```bash
 cd <项目>
-npm i -g specrune-codex && specrune-codex --developer 你的名字
+npx specrune-codex install --developer 你的名字
 ```
 
-不带子命令等价 `specrune-codex install`，安装前会打印本次 scope 与目标目录。
+不带子命令等价 `install`，安装前会打印本次 scope 与目标目录。
 
 Codex 只支持项目级；缺 `.specrune/workflow.md` 时安装器会先自动调用
 `specrune init --dir <项目根> --developer <名字>`，不需要手动初始化。
@@ -25,11 +25,11 @@ Codex 只支持项目级；缺 `.specrune/workflow.md` 时安装器会先自动�
 
 安装器的通用编排是随本包发布的 `lib/installer-core.mjs`（共享核心的副本，源在仓库
 `npm/cli/lib/installer-core.mjs`）；本包只保留 Codex 的落点、模板与 `hooks.json`
-键级合并。入口命令不变：`specrune-codex install` 仍是用户入口。
+键级合并。用户入口是 `npx specrune-codex install`（安装器常驻后是 `specrune-codex install`）。
 
-`npx specrune-codex install` 也可以：装完后安装器会在交互终端里把自己落成 npm 全局
-（`npm i -g specrune-codex@<本包版本>`），之后 `status`、升级与再次安装直接用
-`specrune-codex`；非交互环境只打印这条命令。整机一个 specrune 都找不到、又不在交互终端里时，安装器打印
+安装器不进 npm 全局，事后的状态与卸载同样经 npx 取用：`npx specrune-codex status`、
+`npx specrune-codex uninstall`。想把安装器常驻时，
+`npm i -g specrune-codex && specrune-codex install` 是等价做法，之后可以直接用 `specrune-codex`。整机一个 specrune 都找不到、又不在交互终端里时，安装器打印
 `npm i -g specrune` 后以非 0 退出，**不落盘** agents、`hooks.json` 与状态文件——
 半装状态比没装更难查。
 
@@ -52,9 +52,8 @@ Codex 只支持项目级；缺 `.specrune/workflow.md` 时安装器会先自动�
 Windows 完整示例（PowerShell）：
 
 ```powershell
-npm i -g specrune-codex
 cd C:\path\to\project
-specrune-codex --developer "你的名字"   # 只能 project；缺 .specrune/ 会自动 init
+npx specrune-codex install --developer "你的名字"   # 只能 project；缺 .specrune/ 会自动 init
 ```
 
 技能由 CLI 统一安装：`specrune skills install --adapter codex --scope project`；
@@ -108,7 +107,6 @@ matcher 与模板一致时只更新命令，不重复追加；升级（路径变
 specrune-codex install   [-g | --scope project|global] [--dir <项目根>] [--developer <名字>] [--tracker local|online] [--tracker-type <类型>] [--tracker-owner <所有者>] [--tracker-project <名>] [--tracker-token-env <V>] [--tracker-base-url <URL>] [--dry-run] [--force]
 specrune-codex uninstall [-g | --scope project|global] [--dir <项目根>] [--dry-run] [--force]
 specrune-codex status    [-g | --scope project|global] [--dir <项目根>] [--json]
-specrune-codex upgrade   [--check] [--to <版本>] [--dir <项目根>] [--json]
 specrune-codex --version
 ```
 
@@ -117,7 +115,7 @@ specrune-codex --version
 - `--dry-run` 只打印计划，不写盘、不自动 init。
 - `--force` 覆盖（install）或删除（uninstall）已被用户改过的 agents。
 - `--tracker*` 只在 project 安装自动初始化 `.specrune/` 时生效，原样透传给 `specrune init`；online 需同时给 `--tracker-type` / `-owner` / `-project`。
-- `upgrade` 把本包升到 `--to`（缺省 npm 上的最新版）并刷新已装的 scope；只升 npm 全局安装的自己，不新装、不降级。`--version` 打印本包版本。
+- 没有 `upgrade` 子命令：npm 渠道下 `specrune upgrade` 在升完 CLI 后经 npx 重装本安装器；手动升级是带上版本号重跑安装命令（`npx specrune-codex@<版本> install`）。`--version` 打印本包版本。
 - 退出码：`0` 成功，`1` 运行失败，`2` 用法错误。
 
 ## 从旧版 `init --codex` 迁移

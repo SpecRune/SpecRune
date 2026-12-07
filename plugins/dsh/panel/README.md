@@ -8,16 +8,18 @@ SpecRune 的 DSH 工作区面板：任务看板、任务详情（产物/上下�
 
 ## 安装
 
-插件包不带 specrune CLI；找不到时，交互终端会在首次安装时自动补装同版本：
+安装器不常驻，用到时经 npx 取。插件包不带 specrune CLI；找不到时，交互终端会在
+首次安装时自动补装同版本：
 
 ```bash
-npm i -g specrune-dsh-host
-specrune-dsh install            # 默认 profile：desktop
-specrune-dsh install --profile work
+npx specrune-dsh-host install              # 默认 profile：desktop
+npx specrune-dsh-host install --profile work
 ```
 
-不要用 `npx specrune-dsh install`：npx 在临时目录里运行，装出来的中立目录
-会随缓存清理而失效。
+npx 只负责把安装器取到缓存里运行。中立目录由安装器写进 `<DSH_HOME>/specrune/`，
+链接由 profile 目录的 `pnpm add` 建立，都在缓存之外，清缓存不影响已装的适配。
+想把安装器留在机器上就 `npm i -g specrune-dsh-host`，之后直接跑
+`specrune-dsh install`。
 
 安装器会：
 
@@ -30,8 +32,8 @@ specrune-dsh install --profile work
 卸载走同一个入口：
 
 ```bash
-specrune-dsh uninstall
-specrune-dsh status --json   # links.host / links.panel 分别报告
+npx specrune-dsh-host uninstall
+npx specrune-dsh-host status --json   # links.host / links.panel 分别报告
 ```
 
 ## 双半侧
@@ -39,7 +41,7 @@ specrune-dsh status --json   # links.host / links.panel 分别报告
 | 文件 | 运行位置 | 职责 |
 |---|---|---|
 | `lib/client.js` | 浏览器（DSH 客户端） | 工作区页面 bundle；`window.__ModuleLoader__` 入口 |
-| `lib/index.js` | 宿主（DSH Electron main） | `/specrune/*` HTTP 路由，经 `ctx.subprocess` 调 `specrune` CLI 与 `git` |
+| `lib/index.js` | 宿主（DSH Electron main） | `/specrune/*` HTTP 路由，经 `ctx.subprocess` 调 `specrune` CLI 与 `git`；「宿主适配」区的装 / 卸 / 查经 `npx` 取安装器，版本钉本机 CLI（`specrune version`），读不到时用面板包自己的版本 |
 
 `package.json` 的 `dsh.client` 是 DSH 加载浏览器半侧的契约入口；`exports["./client"]`
 指向同一个 bundle。`lib/index.js` 由 DSH 按包名加载（组合包 patch 里的 `name` 是裸包名）。

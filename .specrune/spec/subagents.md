@@ -135,8 +135,8 @@ implement / check 子代理在行动前加载各自角色技能；完整契约�
 
 ### 范围与资产 {#dsh-scope-assets}
 
-DSH 集成由独立 npm 包 `specrune-dsh-host` 安装：先 `npm i -g specrune-dsh-host`，再
-`specrune-dsh install` 把 Cordis 宿主桥与 `specrune-{implement,check,research}.md` 三份代理定义装到
+DSH 集成由独立 npm 包 `specrune-dsh-host` 安装：经 `npx specrune-dsh-host install`（或先 `npm i -g specrune-dsh-host` 再执行
+`specrune-dsh install`）把 Cordis 宿主桥与 `specrune-{implement,check,research}.md` 三份代理定义装到
 **机器级中立目录** `~/.dsh/specrune/`（DSH 是唯一「宿主从机器级 profile 读
 配置」的平台，项目内副本没有功能，指针跟项目走会在删项目后悬空）；技能只落
 共享根 `.agents/skills/`，项目内**不写** `.dsh/`。宿主侧接线是**组合包登记**：把

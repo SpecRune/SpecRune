@@ -4,8 +4,10 @@
 
 > 本文的「平台」是 OS/arch（`specrune-<os>-<arch>`）。宿主插件是另一组独立包：
 > `specrune-opencode` / `specrune-pi` / `specrune-dsh-host` / `specrune-claude` /
-> `specrune-codex`，各自带运行时 glue 与安装器；CLI 不装、不更新它们，只通过
-> `protocol` 与后端命令面协作。面板 `specrune-panel` 是 `specrune-dsh-host` 内的
+> `specrune-codex`，各自带运行时 glue 与安装器；CLI 不直接安装或更新它们（升级链只是经
+> npx 取用安装器，宿主文件由安装器落），只通过 `protocol` 与后端命令面协作。安装器包不常驻，
+> npm 全局只剩 `specrune`，首选 `npx <包名>[@<版本>] <子命令>`（契约见
+> req:upgrade-contract#installer-self-update，包名记法见 req:guides/platform-registry#installer-package-names）。面板 `specrune-panel` 是 `specrune-dsh-host` 内的
 > 嵌套目录，不是独立发布的包。
 
 ## 包模型 {#package-model}
@@ -31,8 +33,7 @@
   退出 0 并打印帮助；宿主安装器（`specrune-<adapter>`）不带子命令时等价 `install`
   （无参数，或只带 `-g`、`--developer` 这类选项；`-h` / `--help` 除外），让
   `npm i -g <插件包> && <安装器>` 一条链装完。安装器在写盘前打印本次 scope 与目标
-  目录；只读的入口是 `help` / `-h` / `--help`、`--version`、`status`、`upgrade --check`
-  与 `--dry-run`。两条规则
+  目录；只读的入口是 `help` / `-h` / `--help`、`--version`、`status` 与 `--dry-run`。两条规则
   服务于不同入口，不要合并。
   project 安装缺 `.specrune/workflow.md` 时，共享核心
   先调用自带二进制执行 `specrune init --dir <项目根> [--developer <名字>]`，失败
@@ -176,7 +177,7 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
   （`task pr` 的 `npm:test` 一步）。本地等价入口是 `task npm:test`。
   `launcher.test.mjs` 与 `npx-bootstrap.test.mjs` 覆盖 npx 引导：判定信号、
   `ensureGlobalPackage` 的五种结果、启动器注入 `SPECRUNE_NPX_BOOTSTRAP`、
-  安装器成功后自落全局。
+  安装器经 npx 成功后不落全局且 stderr 给出事后提示。
   `npm/migration.test.mjs` 覆盖共享 CLI 的解析顺序（`SPECRUNE_BIN` → PATH →
   `npm root -g` → 旧 DSH 目录）、缺 CLI 时"交互就装 / 非交互就失败"、以及版本落后
   时的降级语义；它用假 `spawnSync` 与假 PATH，从不真的跑 npm。
@@ -196,20 +197,19 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
   `SPECRUNE_LAUNCHER=npm` 优先；否则看可执行文件路径是否含 node_modules 段；
   都不是则 standalone。
 - `upgrade` 在任何网络请求之前把 npm 安装转到 npm 升级链（`npm view` / `npm i -g`，
-  再把项目内已装的 `specrune-<adapter>` 钉到同一版本），`--check` 只走 npm、不碰 GitHub。
+  再经 `npx --yes <包名>@<同一版本> install --scope project --dir <项目根>` 把项目内已装的
+  宿主插件钉到同一版本；安装器包不落 npm 全局），`--check` 只走 npm、不碰 GitHub。
   共享 CLI 之后这条更要紧：五个宿主指向的是同一个可执行文件，绕过 npm 直接替换它会让
   npm 的 shim 与平台包记录脱节（req:upgrade-contract#installer-self-update）。
-- 安装器的 `upgrade [--check] [--to <版本>] [--json]` 只升 npm 全局包里已有的自己
-  （`npm i -g <本包>@<目标>` 后由新副本接管刷新），不是 npm 全局包时退出 1、永不新装。
 - `init` 从 npm 的 `_npx` 缓存目录运行、且没有 `SPECRUNE_NPX_BOOTSTRAP`（绕过启动器
   直接执行缓存里的二进制）时只在 stderr 提示 `npm i -g specrune`，不再拒绝；经启动器
   来的 npx 运行已由启动器引导过，不重复提示。
-- 安装器经 npx 运行（`npx specrune-<adapter> install`）且安装成功时，同样用
-  `ensureGlobalPackage` 把自己落成 npm 全局（`npm i -g <插件包>@<自身版本>`；交互
-  终端才装，否则只在 stderr 提示命令）。提示不改退出码；`--dry-run` 只提示不装；
-  进度行与提示都只写 stderr。解析
-  稳定副本时 PATH 上命中 `_npx` 条目的一律跳过：npx 运行时 npm 把
-  `<cache>\_npx\<hash>\node_modules\.bin` 前置进了 PATH。
+- 安装器经 npx 运行（`npx <包名> install`）时**不落 npm 全局**，成功后在 stderr
+  末尾给一行事后提示（`npx <包名> status | uninstall`），提示不改退出码；`--json` 的
+  stdout 仍只有 JSON。安装器给出的后续命令随运行形态变：经 npx 运行时，重跑本次安装的
+  命令、`status`、`uninstall` 都是 `npx <包名>[@<版本>] …`（重跑提示钉本次运行的版本，
+  事后提示不钉）；非 npx 运行时仍是 `specrune-<host> …`。npx 引导只剩启动器把 CLI
+  `specrune` 落成全局这一处（见 §launcher-contract），安装器自己不再调 `ensureGlobalPackage`。
 - `doctor` 人读输出「安装渠道」，`--json` 增加 `installChannel`。
 - `doctor` 另报「共享 CLI」：`sharedCli` / `sharedCliVersion`（当前进程自己的可执行
   文件与版本），并把 `.specrune/.state/plugins/<adapter>.json` 记录的 `cliPath` 归组
@@ -241,11 +241,11 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
 - 安装器找不到共享 CLI 时**不**注入空串、不落半装状态：交互环境当场补装，否则打印
   `npm i -g specrune` 并非 0 退出（见 §package-model）。
 - **项目安装自动跟随**：`.specrune/.state/plugins/<adapter>.json` 的 `version` 与
-  `cliPath` 是机器本地基准。`hook-serve` 检测到插件版本落后时，只 spawn
-  `specrune-<adapter>`（PATH → 当前 exe 同级 → 同级 `bin/` 定位）：安装器版本不低于
-  首个带 `upgrade` 的版本时收 `upgrade --to <CLI 版本> --dir <项目根>`（先 `npm i -g`
-  到 CLI 版本再刷新），更旧的收 `install --scope project --dir <项目根>`；安装器仍按
-  状态哈希判定覆盖，不加 `--force`；找不到安装器时只写状态与手工命令。插件文件更新后必须重启宿主才加载
+  `cliPath` 是机器本地基准。`hook-serve` 检测到插件版本落后时，定位 `npx`（PATH →
+  当前 exe 同级 → 同级 `bin/`）并 detached spawn
+  `npx --yes <包名>@<CLI 版本> install --scope project --dir <项目根>`，不设超时；包名只取
+  CLI 内置的 adapter → 包名白名单，名单外的 adapter 跳过并说明原因，不 spawn；安装器仍按
+  状态哈希判定覆盖，不加 `--force`；找不到 `npx` 时只写状态与手工命令。插件文件更新后必须重启宿主才加载
   （req:upgrade-contract#auto-update-contract）。
 
 ## 反模式 {#anti-patterns}
@@ -258,11 +258,11 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
   "整机共用一份"的落点契约冲突。
 - 在非交互环境里**新装**全局包：CI 与 `--dry-run` 里既没终端可确认、也没人看回滚，
   装失败会把整条安装流程拖死。判定是 `stdout.isTTY && !env.CI`，不满足就只打印安装
-  命令，不装：找共享 CLI 的安装器因此失败（不落半装状态）；npx 引导（启动器与插件
-  安装器的自落全局）只是附加动作，提示后继续。**已安装包的原地升级不在此列**：
-  `specrune upgrade`、`specrune-<host> upgrade` 与跟随链（detached，必然非 TTY）把
-  已全局安装的包钉到目标版本，非交互也执行，且永不新装
-  （req:upgrade-contract#installer-self-update）。
+  命令，不装：找共享 CLI 的安装器因此失败（不落半装状态）；npx 引导（只剩启动器把 CLI
+  `specrune` 落成全局）只是附加动作，提示后继续。**已安装包的原地升级不在此列**：
+  `specrune upgrade` 把已全局安装的 `specrune` 钉到目标版本，非交互也执行，且永不新装。
+  跟随链与 npm 渠道对宿主插件的升级都不写 npm 全局（经 npx 取用，见
+  req:upgrade-contract#installer-self-update）。
 - 把平台表抄进运行时却不对账：包内 `lib` 目录只在 stage 产物里存在，镜像不可避免，但镜像
   必须被 `npm/stage.test.mjs` 钉住，否则改名、写反都不报错。
 

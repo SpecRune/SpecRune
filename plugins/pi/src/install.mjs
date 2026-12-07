@@ -29,7 +29,7 @@ async function loadInstallerCore() {
       if (!fallbackErr || fallbackErr.code !== "ERR_MODULE_NOT_FOUND") throw fallbackErr;
       throw new Error(
         "无法加载共享安装核心：插件包不完整（缺少 lib/installer-core.mjs 或 lib/platforms.cjs）。" +
-          "请重新安装本插件（npm i -g specrune-pi）。" +
+          "请重新安装本插件（npx specrune-pi install；想把安装器常驻时用 npm i -g specrune-pi）。" +
           `\n原始错误: ${err.message}`,
       );
     }
@@ -332,11 +332,12 @@ function detectOtherScope(targets) {
 }
 
 // 测试锁的是「拒绝 + 指出另一 scope + 提示 --force」。
-function otherScopeError(other) {
+// 经 npx 运行时用户没有 specrune-pi 这个命令，卸载命令换成 npx 形式（ctx.selfCommand）。
+function otherScopeError(other, _opts, ctx) {
   return (
     `specrune-pi: 检测到 ${other.scope} scope 已有 Pi 安装` +
     `（${other.found.length} 个文件，位于 ${other.root}）；继续安装会重复加载 hook。` +
-    `请先卸载: specrune-pi uninstall --scope ${other.scope}；` +
+    `请先卸载: ${ctx.selfCommand()} uninstall --scope ${other.scope}；` +
     `确认要并存时加 --force。\n`
   );
 }
@@ -590,5 +591,5 @@ const adapter = {
   uninstallSummary,
 };
 
-export const { install, uninstall, status, upgrade, parse, main } = createInstaller(adapter);
+export const { install, uninstall, status, parse, main } = createInstaller(adapter);
 export { adapter };
