@@ -142,11 +142,19 @@
 
 ## Acceptance Criteria
 
-- [ ] 新机器上非交互执行 `npx --yes specrune-pi@<版本> install --scope project --dir <项目>` 后，`npm ls -g --depth=0` 有 `specrune`、没有 `specrune-pi`；交互终端里同样不落安装器包，只在 stderr 多一行事后取用提示。
-- [ ] 项目内 `specrune upgrade` 把 CLI 升到 X 后，对每个落后的宿主执行 `npx --yes specrune-<host>@X install --scope project --dir <项目根>`（DSH 用 `specrune-dsh-host`），不再 `npm i -g` 安装器包；后台跟随链执行同一条命令；两处的子进程都带 `SPECRUNE_AUTO_UPDATE=0`，跑完后项目状态里的插件版本等于 X；项目里放一份名单外的状态文件（如 `.specrune/.state/plugins/evil.json`）时两处都不为它调 npx，输出与状态里记「不是已知宿主，跳过」。
-- [ ] 五个安装器不再有 `upgrade` 子命令与 `SPECRUNE_INSTALLER_UPGRADE_HANDOFF`，`specrune-<host> upgrade` 退出码 2；CLI 二进制里不再有 `installerSelfUpdateVersion` 分流。
-- [ ] DSH 面板的宿主状态、安装、卸载都经 `npx --yes <包名>@<本机 CLI 版本>` 完成，不再 `npm i -g` / `npm rm -g` 安装器包，界面上没有「未装 · 含装安装器」。
-- [ ] Confirmed Facts 表列出的文档与规范位置不再出现「安装器自落全局」「`specrune-<host> upgrade`」口径且 `specrune specs --check` 无悬空引用；`go test ./...`、`npm test`（npm/cli、五个插件、DSH 面板）全过。
+- [x] 新机器上非交互执行 `npx --yes specrune-pi@<版本> install --scope project --dir <项目>` 后，`npm ls -g --depth=0` 有 `specrune`、没有 `specrune-pi`；交互终端里同样不落安装器包，只在 stderr 多一行事后取用提示。
+- [x] 项目内 `specrune upgrade` 把 CLI 升到 X 后，对每个落后的宿主执行 `npx --yes specrune-<host>@X install --scope project --dir <项目根>`（DSH 用 `specrune-dsh-host`），不再 `npm i -g` 安装器包；后台跟随链执行同一条命令；两处的子进程都带 `SPECRUNE_AUTO_UPDATE=0`，跑完后项目状态里的插件版本等于 X；项目里放一份名单外的状态文件（如 `.specrune/.state/plugins/evil.json`）时两处都不为它调 npx，输出与状态里记「不是已知宿主，跳过」。
+- [x] 五个安装器不再有 `upgrade` 子命令与 `SPECRUNE_INSTALLER_UPGRADE_HANDOFF`，`specrune-<host> upgrade` 退出码 2；CLI 二进制里不再有 `installerSelfUpdateVersion` 分流。
+- [x] DSH 面板的宿主状态、安装、卸载都经 `npx --yes <包名>@<本机 CLI 版本>` 完成，不再 `npm i -g` / `npm rm -g` 安装器包，界面上没有「未装 · 含装安装器」。
+- [x] Confirmed Facts 表列出的文档与规范位置不再出现「安装器自落全局」「`specrune-<host> upgrade`」口径且 `specrune specs --check` 无悬空引用；`go test ./...`、`npm test`（npm/cli、五个插件、DSH 面板）全过。
+
+### 验收证据（2026-12-07，工作提交 `770a0028`）
+
+- 第 1 条：实机（Windows，隔离的 npm prefix 与 cache）经真 npx 跑 `install --scope project`，退出 0，全局目录里没有安装器包，stderr 末尾有事后取用提示；`npx-bootstrap.test.mjs` 覆盖交互 / 非交互 / `--json`。
+- 第 2 条：实机 `specrune upgrade --check` 报 `specrune-pi: 0.12.0 -> 0.13.0`，`specrune upgrade` 经真 npx 取 0.13.0 的安装器重装，项目状态回到 0.13.0，全局目录前后无变化；后台跟随链经 `hook-serve` 触发后同样经 npx 重装并写回状态。名单外状态文件不调 npx 由 Go 单测覆盖（`TestPluginPackageNameOnlyAdmitsKnownAdapters` 与 npm 渠道用例）。
+- 第 3 条：实机 `specrune-pi upgrade --dir <项目>` 退出 2（未知子命令）；五个入口导出集合由 `plugin-exports.test.mjs` 断言；`installerSelfUpdateVersion`、`SPECRUNE_INSTALLER_UPGRADE_HANDOFF` 在产品代码与规范里 0 命中。
+- 第 4 条：面板测试断言 npx 调用形态、超时与 `missing` 不再出现（`hosts.test.mjs`、`source.test.mjs`）。**未在真 DSH 里实机验证**（本机未装 DSH）。
+- 第 5 条：在检出工作提交的干净 worktree 里 `specrune specs --check` 通过、`TestSpecCheckGate` 通过；`go test ./... -count=1` 全过（同一份代码在全量门禁里跑过）；npm 8 个测试文件 161 / 160 过 / 0 败 / 1 跳过；五个插件安装器测试全过；DSH 面板六个文件 107 / 107。
 
 ## 交付物
 
