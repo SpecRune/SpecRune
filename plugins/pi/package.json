@@ -1,7 +1,7 @@
 {
   "name": "specrune-pi",
   "version": "0.0.0",
-  "description": "SpecRune 的 Pi Agent 宿主扩展与安装器：全局装配扩展、代理、prompts，并合并 settings.json",
+  "description": "SpecRune 的 Pi Agent 宿主扩展与安装器：扩展与 prompts 落进宿主目录由 Pi 自动发现，子代理角色落到 agents/ 供子代理扩展读取；不写 settings.json",
   "type": "module",
   "bin": {
     "specrune-pi": "bin/specrune-pi.mjs"

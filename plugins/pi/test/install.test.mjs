@@ -19,7 +19,6 @@ import { fileURLToPath } from "node:url";
 
 import {
   contentHash,
-  mergeSettings,
   scrubSettings,
   templateFiles,
   EXTENSION_MOUNT,
@@ -44,6 +43,21 @@ function projectDir(prefix) {
   writeFileSync(join(dir, ".specrune", "workflow.md"), "# workflow\n", "utf8");
   return dir;
 }
+
+// 旧版安装器会往 settings.json 合并两条挂载。现在的安装器不再写这个文件（Pi 自动
+// 发现 extensions/ 与 prompts/），但存量机器上有它，卸载时仍要摘干净。
+function writeLegacySettings(settingsPath, doc) {
+  mkdirSync(dirname(settingsPath), { recursive: true });
+  writeFileSync(settingsPath, typeof doc === "string" ? doc : JSON.stringify(doc, null, 2) + "\n", "utf8");
+}
+
+// Pi 按所在 settings 文件的位置解析相对路径，`./x` 与 `x` 是同一个文件；Windows 上
+// 手写的路径还常带反斜杠。旧挂载无论写成哪种拼法，卸载都要摘掉、互斥检测都要认。
+const LEGACY_MOUNT_SPELLINGS = [
+  ["带 ./", EXTENSION_MOUNT],
+  ["不带 ./", "extensions/specrune/index.ts"],
+  ["反斜杠", ".\\extensions\\specrune\\index.ts"],
+];
 
 const DEFAULT_HOME = tempDir("specrune-pi-home-");
 const DEFAULT_CWD = tempDir("specrune-pi-cwd-");
@@ -261,23 +275,50 @@ test("contentHash 对 CRLF 与 LF 给出同一哈希", () => {
   assert.equal(contentHash("a\nb\n"), contentHash("a\r\nb\r\n"));
 });
 
-test("mergeSettings 只补本工具挂载并保留用户键与顺序", () => {
-  const raw = JSON.stringify({
-    model: "opus",
-    extensions: ["./extensions/mine.ts"],
-    prompts: ["./other"],
-  });
-  const merged = mergeSettings(raw);
-  assert.equal(merged.changed, true, merged.error);
-  const doc = JSON.parse(merged.content);
-  assert.deepEqual(doc.extensions, [EXTENSION_MOUNT, "./extensions/mine.ts"]);
-  assert.deepEqual(doc.prompts, [PROMPTS_MOUNT, "./other"]);
-  assert.equal(doc.model, "opus");
-  // 幂等：对结果再合并必须逐字节不变。
-  const twice = mergeSettings(merged.content);
-  assert.equal(twice.changed, false);
-  assert.equal(twice.content, merged.content);
-});
+// Pi 自动发现 extensions/ 与 prompts/，并对同一路径去重：安装器不需要、也不该动
+// settings.json。「不存在时没创建」和「存在时没改写」是两种失败方式，各形态单独立例；
+// global 与 project 是两套落点解析，只测一侧时另一侧写回 settings.json 也绿。
+const SETTINGS_FORMS = [
+  ["不存在", null],
+  [
+    "只有用户自己的挂载",
+    { extensions: ["./extensions/mine.ts"], prompts: ["./other"], mine: { a: 1 } },
+  ],
+  [
+    "含旧版安装器留下的挂载",
+    { extensions: [EXTENSION_MOUNT, "./extensions/mine.ts"], prompts: [PROMPTS_MOUNT], model: "opus" },
+  ],
+  ["非法 JSON", '{"extensions": ['],
+];
+for (const scope of ["global", "project"]) {
+  for (const [label, before] of SETTINGS_FORMS) {
+    test(`install 不创建也不改动 settings.json：${scope} × ${label}`, () => {
+      const dir =
+        scope === "project" ? projectDir("specrune-pi-nosettings-project-") : tempDir("specrune-pi-nosettings-global-");
+      const hostRoot = scope === "project" ? join(dir, ".pi") : dir;
+      const settingsPath = join(hostRoot, "settings.json");
+      const raw =
+        before === null ? null : typeof before === "string" ? before : JSON.stringify(before, null, 2) + "\n";
+      if (raw !== null) {
+        mkdirSync(hostRoot, { recursive: true });
+        writeFileSync(settingsPath, raw, "utf8");
+      }
+
+      const res =
+        scope === "project"
+          ? run(["install", "--scope", "project", "--dir", dir], { cwd: dir })
+          : installGlobal(["--dir", dir]);
+      assert.equal(res.status, 0, res.stderr);
+      assert.ok(existsSync(join(hostRoot, "extensions", "specrune", "index.ts")), "扩展仍要装好");
+      assert.doesNotMatch(`${res.stdout}${res.stderr}`, /settings\.json|settings:/, "输出不该再提 settings");
+      if (raw === null) {
+        assert.ok(!existsSync(settingsPath), `${scope} 安装不该创建 settings.json`);
+      } else {
+        assert.equal(readFileSync(settingsPath, "utf8"), raw, "settings.json 必须逐字节不变");
+      }
+    });
+  }
+}
 
 test("scrubSettings 摘掉本工具条目，空数组删键", () => {
   const raw = JSON.stringify({
@@ -293,7 +334,7 @@ test("scrubSettings 摘掉本工具条目，空数组删键", () => {
   assert.equal(doc.model, "opus");
 });
 
-test("全新 global 安装：落扩展、代理、prompts、settings 与状态", () => {
+test("全新 global 安装：落扩展、代理、prompts 与状态", () => {
   const root = tempDir("specrune-pi-global-");
   const result = installGlobal(["--dir", root]);
   assert.equal(result.status, 0, result.stderr);
@@ -302,12 +343,13 @@ test("全新 global 安装：落扩展、代理、prompts、settings 与状态",
   const extension = readFileSync(join(root, "extensions", "specrune", "index.ts"), "utf8");
   assert.equal(extension, extensionTemplate("global", DEFAULT_CLI));
 
-  const settings = readJson(join(root, "settings.json"));
-  assert.deepEqual(settings.extensions, [EXTENSION_MOUNT]);
-  assert.deepEqual(settings.prompts, [PROMPTS_MOUNT]);
+  assert.ok(
+    !existsSync(join(root, "settings.json")),
+    "Pi 自动发现扩展与 prompts，不该写 settings.json",
+  );
 });
 
-test("status --json 报告已安装文件为 ok 与 settings 挂载", () => {
+test("status --json 报告已安装文件为 ok，不再带 settings 字段", () => {
   const root = tempDir("specrune-pi-status-");
   assert.equal(installGlobal(["--dir", root]).status, 0);
   const res = run(["status", "--json", "--dir", root]);
@@ -318,28 +360,34 @@ test("status --json 报告已安装文件为 ok 与 settings 挂载", () => {
   assert.equal(payload.protocol, 1);
   assert.deepEqual(payload.files.map((f) => f.path).sort(), expectedRels());
   assert.ok(payload.files.every((f) => f.state === "ok"), JSON.stringify(payload.files));
-  assert.equal(payload.settings.extensionMount, true);
+  assert.deepEqual(Object.keys(payload), [
+    "scope",
+    "root",
+    "statePath",
+    "installed",
+    "protocol",
+    "version",
+    "cli",
+    "files",
+    "skills",
+    "otherScope",
+  ]);
+  assert.doesNotMatch(run(["status", "--dir", root]).stdout, /settings/, "文本 status 不再报告挂载");
 });
 
-test("project 安装与 uninstall：settings 擦除后用户键保留", () => {
+test("project 安装不动用户已有的 settings.json，uninstall 后原样保留", () => {
   const project = projectDir("specrune-pi-project-");
   const settingsPath = join(project, ".pi", "settings.json");
-  mkdirSync(join(project, ".pi"), { recursive: true });
-  writeFileSync(
-    settingsPath,
-    JSON.stringify({ model: "opus", extensions: ["./extensions/mine.ts"] }, null, 2) + "\n",
-    "utf8",
-  );
+  const userSettings = { model: "opus", extensions: ["./extensions/mine.ts"] };
+  const raw = JSON.stringify(userSettings, null, 2) + "\n";
+  writeLegacySettings(settingsPath, userSettings);
 
   const install = run(["install", "--scope", "project", "--dir", project], { cwd: project });
   assert.equal(install.status, 0, install.stderr);
   for (const rel of expectedRels()) {
     assert.ok(existsSync(join(project, ".pi", ...rel.split("/"))), `缺项目文件 ${rel}`);
   }
-  const merged = readJson(settingsPath);
-  assert.deepEqual(merged.extensions, [EXTENSION_MOUNT, "./extensions/mine.ts"]);
-  assert.deepEqual(merged.prompts, [PROMPTS_MOUNT]);
-  assert.equal(merged.model, "opus");
+  assert.equal(readFileSync(settingsPath, "utf8"), raw, "install 不该动 settings.json");
 
   const statePath = join(project, ".specrune", ".state", "plugins", "pi.json");
   assert.ok(existsSync(statePath), "缺项目状态文件");
@@ -350,52 +398,80 @@ test("project 安装与 uninstall：settings 擦除后用户键保留", () => {
     assert.ok(!existsSync(join(project, ".pi", ...rel.split("/"))), `未删除 ${rel}`);
   }
   assert.ok(!existsSync(statePath), "状态文件未删除");
-  // settings.json 仍有用户键，所以 .pi/ 本身会留下；我方目录必须清空。
-  assert.ok(existsSync(settingsPath), "有用户键时 settings.json 应保留");
+  // settings.json 是用户的，所以 .pi/ 本身会留下；我方目录必须清空。
+  assert.equal(
+    readFileSync(settingsPath, "utf8"),
+    raw,
+    "没有本工具条目的 settings.json 不该被改写",
+  );
   for (const dir of ["extensions", "agents", "prompts"]) {
     assert.ok(!existsSync(join(project, ".pi", dir)), `.pi/${dir}/ 应清理`);
   }
   assert.ok(!existsSync(join(project, ".specrune", ".state")), ".specrune/.state 空目录应被清理");
-
-  const kept = readJson(settingsPath);
-  assert.deepEqual(kept.extensions, ["./extensions/mine.ts"]);
-  assert.equal("prompts" in kept, false);
-  assert.equal(kept.model, "opus");
 
   const status = run(["status", "--json", "--scope", "project", "--dir", project], { cwd: project });
   assert.equal(status.status, 0, status.stderr);
   assert.equal(JSON.parse(status.stdout).installed, false);
 });
 
-test("用户已有 extensions/prompts 条目时只补本工具条目", () => {
-  const root = tempDir("specrune-pi-user-");
-  const settingsPath = join(root, "settings.json");
-  const raw = JSON.stringify(
-    { extensions: ["./extensions/mine.ts"], prompts: ["./other"], mine: { a: 1 } },
-    null,
-    2,
-  );
-  writeFileSync(settingsPath, raw, "utf8");
+for (const [label, spelling] of LEGACY_MOUNT_SPELLINGS) {
+  test(`project uninstall 摘掉旧版留下的扩展挂载（${label}），用户条目与文件保留`, () => {
+    const project = projectDir("specrune-pi-project-legacy-");
+    const settingsPath = join(project, ".pi", "settings.json");
+    writeLegacySettings(settingsPath, {
+      extensions: [spelling, "./extensions/mine.ts"],
+      model: "opus",
+    });
+    // 与 settings 里那条用户挂载呼应的用户文件：卸载只认状态里登记过的路径。
+    const userFile = join(project, ".pi", "extensions", "mine.ts");
+    mkdirSync(join(project, ".pi", "extensions"), { recursive: true });
+    writeFileSync(userFile, "// mine\n", "utf8");
+    assert.equal(run(["install", "--scope", "project", "--dir", project], { cwd: project }).status, 0);
 
-  assert.equal(installGlobal(["--dir", root]).status, 0);
-  const doc = readJson(settingsPath);
-  assert.deepEqual(doc.extensions, [EXTENSION_MOUNT, "./extensions/mine.ts"]);
-  assert.deepEqual(doc.prompts, [PROMPTS_MOUNT, "./other"]);
-  assert.deepEqual(doc.mine, { a: 1 });
-});
+    const res = run(["uninstall", "--scope", "project", "--dir", project], { cwd: project });
+    assert.equal(res.status, 0, res.stderr);
 
-test("非法 JSON 不被覆盖，安装仍继续并告警", () => {
-  const root = tempDir("specrune-pi-badjson-");
-  const settingsPath = join(root, "settings.json");
-  const broken = '{"extensions": ["./extensions/specrune/index.ts"], broken';
-  writeFileSync(settingsPath, broken, "utf8");
+    const kept = readJson(settingsPath);
+    assert.deepEqual(kept.extensions, ["./extensions/mine.ts"]);
+    assert.equal(kept.model, "opus");
+    assert.equal(readFileSync(userFile, "utf8"), "// mine\n", "用户的扩展文件不能跟着被删");
+    assert.ok(!existsSync(join(project, ".pi", "extensions", "specrune")), ".pi/extensions/specrune/ 应清理");
+    for (const dir of ["agents", "prompts"]) {
+      assert.ok(!existsSync(join(project, ".pi", dir)), `.pi/${dir}/ 应清理`);
+    }
+  });
+}
 
-  const res = installGlobal(["--dir", root]);
+// 卸载的擦除面对坏文件只能告警：改写会把用户的坏文件变成「我们的」输出，删除更是
+// 直接丢配置。两种坏法各立一例；其余自有文件照常卸干净。
+for (const [label, broken, error] of [
+  ["非法 JSON", '{"extensions": [', /不是合法 JSON/],
+  ["顶层不是对象", "[]", /顶层不是 JSON 对象/],
+]) {
+  test(`uninstall 遇到${label}的 settings.json：不改不删，告警后其余照常卸干净`, () => {
+    const root = tempDir("specrune-pi-uninstall-bad-");
+    assert.equal(installGlobal(["--dir", root]).status, 0);
+    const settingsPath = join(root, "settings.json");
+    writeFileSync(settingsPath, broken, "utf8");
+
+    const res = run(["uninstall", "--scope", "global", "--dir", root]);
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(readFileSync(settingsPath, "utf8"), broken, "坏文件必须逐字节不变");
+    assert.match(res.stderr, error);
+    assert.match(res.stderr, /未改动/);
+    for (const rel of expectedRels()) {
+      assert.ok(!existsSync(join(root, ...rel.split("/"))), `未删除 ${rel}`);
+    }
+  });
+}
+
+test("--help 不再描述 settings 合并，只留 uninstall 擦除旧挂载的一句说明", () => {
+  const res = run(["--help"]);
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /保留原文件/);
-  assert.equal(readFileSync(settingsPath, "utf8"), broken, "非法 JSON 必须原样保留");
-  // 自有文件仍然装好：settings 坏掉不该让扩展缺失。
-  assert.ok(existsSync(join(root, "extensions", "specrune", "index.ts")));
+  const settingsLines = res.stdout.split(/\r?\n/).filter((line) => /settings/i.test(line));
+  assert.equal(settingsLines.length, 1, res.stdout);
+  assert.match(settingsLines[0], /uninstall/);
+  assert.doesNotMatch(res.stdout, /合并|merge/);
 });
 
 test("--dry-run 只打印计划，不写盘", () => {
@@ -403,21 +479,20 @@ test("--dry-run 只打印计划，不写盘", () => {
   const res = installGlobal(["--dry-run", "--dir", root]);
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /\[dry-run\]/);
+  assert.doesNotMatch(res.stdout, /settings/, "计划里不该再出现 settings.json");
   assert.ok(!existsSync(join(root, "extensions")), "dry-run 不应创建 extensions/");
   assert.ok(!existsSync(join(root, "settings.json")), "dry-run 不应创建 settings.json");
   assert.ok(!existsSync(join(root, "specrune-install.json")), "dry-run 不应写状态文件");
 });
 
-test("重复安装是幂等的：不重写、不漂移状态与 settings", () => {
+test("重复安装是幂等的：不重写、不漂移状态", () => {
   const root = tempDir("specrune-pi-idem-");
   assert.equal(installGlobal(["--dir", root]).status, 0);
   const before = readJson(join(root, "specrune-install.json"));
-  const settingsBefore = readFileSync(join(root, "settings.json"), "utf8");
   const again = installGlobal(["--dir", root]);
   assert.equal(again.status, 0, again.stderr);
   assert.match(again.stdout, new RegExp(`未变 ${expectedRels().length}`));
   assert.deepEqual(readJson(join(root, "specrune-install.json")), before);
-  assert.equal(readFileSync(join(root, "settings.json"), "utf8"), settingsBefore);
 });
 
 test("install 默认保留改过的文件，--force 才覆盖", () => {
@@ -481,7 +556,7 @@ test("uninstall 无状态时也能识别本工具的 prompts 挂载", () => {
   const root = tempDir("specrune-pi-nostate-prompts-");
   assert.equal(installGlobal(["--dir", root]).status, 0);
   const settingsPath = join(root, "settings.json");
-  assert.ok(existsSync(settingsPath));
+  writeLegacySettings(settingsPath, { extensions: [EXTENSION_MOUNT], prompts: [PROMPTS_MOUNT] });
   unlinkSync(join(root, "specrune-install.json"));
 
   const res = run(["uninstall", "--scope", "global", "--dir", root]);
@@ -506,19 +581,21 @@ test("uninstall 不摘用户自己的 ./prompts 挂载", () => {
   assert.equal(readFileSync(settingsPath, "utf8"), raw, "用户的 prompts 挂载必须原样保留");
 });
 
-test("uninstall 有本工具 prompts 文件时摘掉 ./prompts", () => {
+test("uninstall 有本工具 prompts 文件作证据时摘掉旧版留下的 ./prompts 挂载", () => {
   const project = projectDir("specrune-pi-own-prompts-");
   const settingsPath = join(project, ".pi", "settings.json");
-  mkdirSync(join(project, ".pi"), { recursive: true });
-  writeFileSync(settingsPath, JSON.stringify({ model: "opus" }, null, 2) + "\n", "utf8");
-
+  writeLegacySettings(settingsPath, {
+    extensions: [EXTENSION_MOUNT],
+    prompts: [PROMPTS_MOUNT],
+    model: "opus",
+  });
   assert.equal(run(["install", "--scope", "project", "--dir", project], { cwd: project }).status, 0);
-  assert.deepEqual(readJson(settingsPath).prompts, [PROMPTS_MOUNT]);
 
   const res = run(["uninstall", "--scope", "project", "--dir", project], { cwd: project });
   assert.equal(res.status, 0, res.stderr);
   const kept = readJson(settingsPath);
   assert.equal("prompts" in kept, false, "本工具的 prompts 挂载应被摘掉");
+  assert.equal("extensions" in kept, false, "只剩本工具条目的数组应删键");
   assert.equal(kept.model, "opus");
 });
 
@@ -551,21 +628,82 @@ test("global 安装检测到项目级旧扩展时默认拒绝，--force 才继�
   assert.match(forced.stderr, /重复加载/);
 });
 
-test("global 安装检测到项目 settings 的扩展挂载也算已安装", () => {
-  const project = tempDir("specrune-pi-dup-settings-");
-  const root = tempDir("specrune-pi-dup-settings-cfg-");
-  mkdirSync(join(project, ".specrune"), { recursive: true });
-  mkdirSync(join(project, ".pi"), { recursive: true });
-  writeFileSync(
-    join(project, ".pi", "settings.json"),
-    JSON.stringify({ extensions: [EXTENSION_MOUNT] }, null, 2),
-    "utf8",
-  );
+for (const [label, spelling] of LEGACY_MOUNT_SPELLINGS) {
+  test(`global 安装检测到项目 settings 里旧版留下的扩展挂载（${label}）也算已安装`, () => {
+    const project = tempDir("specrune-pi-dup-settings-");
+    const root = tempDir("specrune-pi-dup-settings-cfg-");
+    mkdirSync(join(project, ".specrune"), { recursive: true });
+    mkdirSync(join(project, ".pi"), { recursive: true });
+    writeFileSync(
+      join(project, ".pi", "settings.json"),
+      JSON.stringify({ extensions: [spelling] }, null, 2),
+      "utf8",
+    );
 
-  const blocked = installGlobal(["--dir", root], { cwd: project });
+    const blocked = installGlobal(["--dir", root], { cwd: project });
+    assert.equal(blocked.status, 1);
+    assert.match(blocked.stderr, /先卸载/);
+    assert.ok(!existsSync(join(root, "extensions")), "拒绝时不得写入全局扩展");
+  });
+}
+
+// 互斥检测只认「另一 scope 里有本工具的痕迹」。另一 scope 的 settings.json 是用户
+// 自己的配置：文件存在、挂着用户自己的扩展或 `./prompts`、甚至已经坏掉，都不说明
+// 本工具装过。只测「有挂载就拒绝」的话，探针退化成「settings.json 存在即已安装」
+// 或「解析不了就算已安装」也是绿的。
+const FOREIGN_SETTINGS_FORMS = [
+  ["只有用户自己的挂载", { extensions: ["./extensions/mine.ts"], prompts: ["./my-prompts"] }],
+  ["只有 ./prompts 挂载", { prompts: [PROMPTS_MOUNT] }],
+  ["没有任何挂载", { model: "opus" }],
+  ["内容损坏（不是合法 JSON）", '{"extensions": ['],
+];
+for (const [label, doc] of FOREIGN_SETTINGS_FORMS) {
+  const raw = typeof doc === "string" ? doc : JSON.stringify(doc, null, 2) + "\n";
+
+  test(`global 安装：项目 settings.json ${label}时不算项目已安装`, () => {
+    const project = tempDir("specrune-pi-foreign-project-");
+    const root = tempDir("specrune-pi-foreign-global-");
+    mkdirSync(join(project, ".specrune"), { recursive: true });
+    const settingsPath = join(project, ".pi", "settings.json");
+    writeLegacySettings(settingsPath, raw);
+
+    const res = installGlobal(["--dir", root], { cwd: project });
+    assert.equal(res.status, 0, res.stderr);
+    assert.doesNotMatch(res.stderr, /先卸载/);
+    assert.ok(existsSync(join(root, "extensions", "specrune", "index.ts")), "应正常装到全局");
+    assert.equal(readFileSync(settingsPath, "utf8"), raw, "项目的 settings.json 不该被碰");
+  });
+
+  test(`project 安装：全局 settings.json ${label}时不算全局已安装`, () => {
+    const project = projectDir("specrune-pi-foreign-cfg-");
+    const home = tempDir("specrune-pi-foreign-home-");
+    const settingsPath = join(home, ".pi", "agent", "settings.json");
+    writeLegacySettings(settingsPath, raw);
+
+    const res = run(["install", "--scope", "project", "--dir", project], {
+      cwd: project,
+      env: { HOME: home, USERPROFILE: home },
+    });
+    assert.equal(res.status, 0, res.stderr);
+    assert.doesNotMatch(res.stderr, /先卸载/);
+    assert.ok(existsSync(join(project, ".pi", "extensions", "specrune", "index.ts")), "应正常装到项目");
+    assert.equal(readFileSync(settingsPath, "utf8"), raw, "全局的 settings.json 不该被碰");
+  });
+}
+
+test("project 安装检测到全局 settings 里旧版留下的扩展挂载也算已安装", () => {
+  const project = projectDir("specrune-pi-dup-settings-project-");
+  const home = tempDir("specrune-pi-fake-home-");
+  writeLegacySettings(join(home, ".pi", "agent", "settings.json"), { extensions: [EXTENSION_MOUNT] });
+
+  const blocked = run(["install", "--scope", "project", "--dir", project], {
+    cwd: project,
+    env: { HOME: home, USERPROFILE: home },
+  });
   assert.equal(blocked.status, 1);
   assert.match(blocked.stderr, /先卸载/);
-  assert.ok(!existsSync(join(root, "extensions")), "拒绝时不得写入全局扩展");
+  assert.match(blocked.stderr, /--scope global/);
+  assert.ok(!existsSync(join(project, ".pi", "extensions")), "拒绝时不得写入项目扩展");
 });
 
 test("project 安装检测到全局扩展时默认拒绝，--force 才继续", () => {
