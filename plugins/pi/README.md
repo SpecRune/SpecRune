@@ -14,7 +14,7 @@ SpecRune 的 Pi Agent 宿主扩展与安装器。
 下个大版本删除），最后回退 PATH。
 
 安装器的通用编排是随本包发布的 `lib/installer-core.mjs`（共享核心的副本，源在仓库
-`npm/cli/lib/installer-core.mjs`）；本包只保留 Pi 的落点、模板与 `settings.json` 挂载合并。入口命令不变：
+`npm/cli/lib/installer-core.mjs`）；本包只保留 Pi 的落点与模板，外加卸载时对旧版 `settings.json` 挂载的擦除。入口命令不变：
 `specrune-pi install` 仍是用户入口。共享核心与平台表（`lib/platforms.cjs`）都由
 `npm/stage.mjs` 复制进本包，仓库内是源头。
 
@@ -70,26 +70,24 @@ npx specrune-pi install --developer "你的名字"
 
 技能由 CLI 统一安装：`specrune skills install --adapter pi --scope global|project`；切换用 `specrune skills migrate --scope global|project`（整机切换，先写目标再删源，用户改过的文件保留）。项目根放 `.specrune-disabled` 可禁用该项目的自动注入；`specrune-setup` 只能由用户显式调用（`disable-model-invocation`）。
 
-安装器写入四类内容：
+安装器写入三类内容：
 
 | 内容 | 位置（global） | 说明 |
 |---|---|---|
 | `extensions/specrune/index.ts` | `~/.pi/agent/extensions/specrune/` | 逐轮注入与子代理派发 |
-| `agents/specrune-*.md` | `~/.pi/agent/agents/` | implement / check / research 子代理 |
+| `agents/specrune-*.md` | `~/.pi/agent/agents/` | implement / check / research 子代理的角色定义；由子代理扩展读取，Pi 本体不内置子代理 |
 | `prompts/specrune-*.md` | `~/.pi/agent/prompts/` | `/specrune-start` 等命令；薄指针，正文在技能里 |
-| `settings.json` | `~/.pi/agent/settings.json` | 只合并两条挂载 |
 
-`settings.json` 是混合所有权文件，安装器只增删本工具的条目：
+安装器不写 `settings.json`：Pi 自动发现宿主目录下的 `extensions/` 与 `prompts/`（项目级
+`.pi/` 同理），不需要在配置里登记。`agents/` 不由 Pi 本体读取——Pi 不内置子代理，角色
+文件由用户另装的子代理扩展按其规则读取——同样不需要登记。
 
-```json
-{
-  "extensions": ["./extensions/specrune/index.ts"],
-  "prompts": ["./prompts"]
-}
-```
-
-用户的其它键与其它挂载原样保留；非法 JSON 不改并告警；卸载后空数组对应的键
-会被删除（擦除语义沿自旧 CLI 的 `ScrubPiSettings`；Go 侧实现已随平台安装层删除）。
+旧版安装器曾往 `settings.json` 合并两条挂载
+（`extensions: ["./extensions/specrune/index.ts"]`、`prompts: ["./prompts"]`）。
+它们与自动发现指向同一路径，Pi 去重后只加载一次，留着无害；`uninstall` 仍按键
+擦除：扩展挂载直接摘；`prompts: ["./prompts"]` 这个值太通用、可能是用户自己的目录，只有宿主里
+确有本工具的 prompts 文件时才摘。用户的其它键与其它挂载原样保留，空数组删键，非法 JSON
+不改并告警。
 
 `prompts/specrune-*.md` 是薄指针：只点名 `specrune-next` / `specrune-finish-work` 技能与它的落位
 （`.agents/skills/<name>/SKILL.md`），技能缺失时给出 `specrune skills install --adapter pi`。Pi 开了
@@ -98,9 +96,8 @@ npx specrune-pi install --developer "你的名字"
 
 状态写在 `<宿主根>/specrune-install.json`（项目级为
 `.specrune/.state/plugins/pi.json`），记录 `{ protocol, version, cli, cliPath, files }`。
-运行时扩展读项目级的 `cliPath` 定位本机那份 CLI；CLI 本身不读它，它只服务安装器的
-卸载、重装与运行期定位。`settings.json` 不进 `files`：它走
-键级擦除，不能按整文件哈希删除。
+运行时扩展读项目级的 `cliPath` 定位本机那份 CLI；CLI 本身不读它，它只服务安装器的卸载、重装与运行期定位。`settings.json` 不进 `files`：它只在卸载时
+按键擦除，不能按整文件哈希删除；Pi 自动发现扩展与 prompts，install 不碰它。
 
 ## 命令
 
@@ -125,8 +122,8 @@ specrune-pi --version
 
 CLI 已不再提供平台旧文件检测（`specrune doctor` 只校验研究与技能）。请在项目里
 手工删除旧版写入的 `.pi/extensions/specrune/index.ts`、`.pi/agents/specrune-*.md`
-与 `.pi/prompts/specrune-*.md`；`.pi/settings.json` 只移除本工具的扩展与 prompts
-挂载，其余用户配置保留。内容已改过的文件先备份再删。
+与 `.pi/prompts/specrune-*.md`；`.pi/settings.json` 里本工具的扩展与 prompts
+挂载由新版安装器的 `uninstall` 摘掉，其余用户配置保留。内容已改过的文件先备份再删。
 
 ## 开发
 

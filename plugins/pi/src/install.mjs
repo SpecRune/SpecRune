@@ -3,7 +3,7 @@
 // 通用编排（参数解析、CLI 定位、状态/哈希/原子写、scope 校验、互斥检测、
 // skills 调用、install/uninstall/status 流程）在包内 lib/installer-core.mjs（随包发布，
 // 源码唯一出处是仓库的 npm/cli/lib/installer-core.mjs）；
-// 这里只保留 Pi 的落点、模板、settings.json 混合所有权与输出差异。
+// 这里只保留 Pi 的落点、模板、旧挂载擦除与输出差异。
 //
 // 默认按项目安装：Pi 同时加载全局与项目级扩展，同一个扩展两处都在会重复挂
 // hook、每轮注入两次。global 用 -g / --scope global，供跨项目共用时显式选择。
@@ -79,6 +79,8 @@ export const EXTENSION_REL = "extensions/specrune/index.ts";
 export const AGENTS_REL = "agents";
 export const PROMPTS_REL = "prompts";
 export const SETTINGS_REL = "settings.json";
+// Pi 自动发现 extensions/ 与 prompts/，安装器不写 settings.json。这两条只用来
+// 识别并摘除旧版安装器留下的条目。
 export const EXTENSION_MOUNT = "./extensions/specrune/index.ts";
 export const PROMPTS_MOUNT = "./prompts";
 const GLOBAL_STATE_FILE = "specrune-install.json";
@@ -115,11 +117,9 @@ const USAGE = `specrune-pi — 把 SpecRune 的 Pi 扩展装进宿主目录
 ${DEFAULT_COMMAND_NOTE}
 project 模式缺 .specrune/workflow.md 时先自动运行 specrune init --dir <项目根>；
 初始化失败则不写宿主文件。技能安装失败时状态仍写入，但 install 退出非 0 并给出重跑命令。
-
-settings.json 合并只动本工具的两条挂载：
-  extensions: "${EXTENSION_MOUNT}"
-  prompts:    "${PROMPTS_MOUNT}"
-用户其它键原样保留；非法 JSON 不改并告警。
+Pi 自动发现 extensions/ 与 prompts/；agents/ 是子代理扩展读取角色定义的约定目录，
+Pi 本体不内置子代理。安装器往这三个约定目录落文件，并记一份安装状态。
+uninstall 会摘掉旧版安装器登记在 settings.json 里的两条挂载，其它键原样保留。
 
 退出码: 0 成功，1 运行失败，2 用法错误。
 `;
@@ -140,8 +140,9 @@ function listMarkdown(srcDir, targetDir, prefix = "") {
     }));
 }
 
-// templateFiles 是本次安装要落盘的全部自有文件。settings.json 不在其中：
-// 它是混合所有权文件，走键级合并与擦除，不能按「整文件哈希」删除。
+// templateFiles 是本次安装要落盘的全部自有文件。settings.json 不在其中：Pi 自动
+// 发现扩展与 prompts，安装器不写它；旧版留下的挂载只在 uninstall 时按键擦除，
+// 不能按「整文件哈希」删除。
 //
 // 只有 global 安装把解析到的本机二进制注入扩展：project 的扩展文件通常随仓库
 // 提交，写入绝对路径会在其他机器/开发者上失效，也会让每次安装产生无意义的
@@ -160,15 +161,8 @@ export function templateFiles(bundledBinary = locateBundledBinary(), ctx = {}) {
   ];
 }
 
-// defaultSettings 只写本工具的两条挂载。
-export function defaultSettings() {
-  return (
-    JSON.stringify({ extensions: [EXTENSION_MOUNT], prompts: [PROMPTS_MOUNT] }, null, 2) + "\n"
-  );
-}
-
 // `./extensions/specrune/index.ts` 与 `extensions/specrune/index.ts` 在 Pi 眼里
-// 是同一个；按字面比较会重复插入，配置越跑越乱。
+// 是同一个；按字面比较会漏摘、漏认旧挂载。
 function sameMount(a, b) {
   const norm = (s) =>
     s
@@ -195,33 +189,6 @@ function parseSettingsDoc(raw) {
 
 function arrayHasMount(value, mount) {
   return Array.isArray(value) && value.some((item) => typeof item === "string" && sameMount(item, mount));
-}
-
-// mergeSettings 把两条挂载并进 settings 文档。
-// 返回 error 表示结构不可控（extensions / prompts 存在但不是数组）——那是用户的
-// 结构，动它等于丢配置，调用方应保留原文件并告警。
-export function mergeSettings(raw) {
-  const parsed = parseSettingsDoc(raw);
-  if (parsed.error) return { error: parsed.error };
-  const doc = parsed.doc;
-  let changed = false;
-
-  for (const [key, mount] of [
-    ["extensions", EXTENSION_MOUNT],
-    ["prompts", PROMPTS_MOUNT],
-  ]) {
-    const value = doc[key];
-    if (value !== undefined && value !== null && !Array.isArray(value)) {
-      return { error: `${key} 不是数组` };
-    }
-    if (arrayHasMount(value, mount)) continue;
-    // 放最前面：Pi 按声明顺序加载扩展，让我们的钩子先注册。
-    doc[key] = [mount, ...(Array.isArray(value) ? value : [])];
-    changed = true;
-  }
-
-  if (!changed) return { content: raw, changed: false };
-  return { content: JSON.stringify(doc, null, 2) + "\n", changed: true };
 }
 
 // scrubSettings 只摘掉本工具的两条挂载，其它键原样保留。
@@ -302,7 +269,8 @@ function settingsPath(targets) {
   return join(targets.root, SETTINGS_REL);
 }
 
-// installedAt 是互斥检测的探针：扩展、agents、prompts 与 settings 挂载都算。
+// installedAt 是互斥检测的探针：扩展、agents、prompts，以及旧版安装器写进
+// settings.json 的扩展挂载都算；`./prompts` 太通用，单独出现不算。
 function installedAt(root) {
   const found = [];
   for (const file of templateFiles("")) {
@@ -369,35 +337,6 @@ function binaryUsable(path) {
   }
 }
 
-function mergeOwnedConfig(targets, templates, opts, ctx) {
-  const settingsAbs = settingsPath(targets);
-  const settingsRaw = ctx.readIfExists(settingsAbs);
-  let action = "unchanged";
-  let content = null;
-
-  if (settingsRaw === null || settingsRaw.trim() === "") {
-    action = "created";
-    content = defaultSettings();
-  } else {
-    const merged = mergeSettings(settingsRaw);
-    if (merged.error) {
-      ctx.warn(
-        `${SETTINGS_REL}: ${merged.error}，已保留原文件未改动；请手工把 ` +
-          `"${EXTENSION_MOUNT}" 与 "${PROMPTS_MOUNT}" 挂进对应数组。`,
-      );
-      action = "skipped";
-    } else if (merged.changed) {
-      action = "updated";
-      content = merged.content;
-    }
-  }
-
-  if (content !== null && !opts.dryRun) {
-    ctx.atomicWriteFile(settingsAbs, content);
-  }
-  return { label: "settings", action, path: settingsAbs };
-}
-
 function scrubOwnedConfig(targets, state, opts, ctx) {
   const settingsAbs = settingsPath(targets);
   const settingsRaw = ctx.readIfExists(settingsAbs);
@@ -444,31 +383,6 @@ function scrubOwnedConfig(targets, state, opts, ctx) {
   return { label: "settings", action: "updated", path: settingsAbs };
 }
 
-// 返回完整 payload 而不是增量：settings 在旧输出里位于 files 与 skills 之间，
-// 只有控制字段顺序才能保持 status --json 的字节级兼容。
-function statusPayload(targets, state, ctx, payload) {
-  const settingsAbs = settingsPath(targets);
-  const settingsRaw = ctx.readIfExists(settingsAbs);
-  const settings = {
-    path: settingsAbs,
-    present: settingsRaw !== null,
-    extensionMount: settingsRaw !== null && settingsHasOurMount(settingsRaw),
-  };
-  return {
-    scope: payload.scope,
-    root: payload.root,
-    statePath: payload.statePath,
-    installed: Boolean(payload.installed) || settings.extensionMount,
-    protocol: payload.protocol,
-    version: payload.version,
-    cli: payload.cli,
-    files: payload.files,
-    settings,
-    skills: payload.skills,
-    otherScope: payload.otherScope,
-  };
-}
-
 function statusSummary(payload, targets, ctx) {
   const other = payload.otherScope || {
     scope: "project",
@@ -476,7 +390,6 @@ function statusSummary(payload, targets, ctx) {
     installed: false,
     found: [],
   };
-  const settings = payload.settings;
   const lines = [
     `scope: ${payload.scope}`,
     `宿主根: ${payload.root}`,
@@ -498,12 +411,11 @@ function statusSummary(payload, targets, ctx) {
     const label = { ok: "正常", modified: "已修改", missing: "缺失" }[file.state];
     lines.push(`  ${file.path}: ${label}`);
   }
-  lines.push(`  ${SETTINGS_REL}: ${settings.extensionMount ? "已挂载" : "未挂载"}`);
   return lines.join("\n") + "\n";
 }
 
 function installPlanLines(result) {
-  const { targets, bundledBinary, skills, stats, merge } = result;
+  const { targets, bundledBinary, skills, stats } = result;
   const lines = [];
   lines.push(`[dry-run] specrune CLI: ${bundledBinary || "（未找到，运行时回退 PATH）"}`);
   if (skills) lines.push(`[dry-run] 技能: ${skills.scope} ${skills.sharedRoot}`);
@@ -522,15 +434,12 @@ function installPlanLines(result) {
   for (const rel of stats.stale) {
     lines.push(`[dry-run] 删除 ${join(targets.root, ...rel.split("/"))}`);
   }
-  if (merge && (merge.action === "created" || merge.action === "updated")) {
-    lines.push(`[dry-run] ${merge.action === "created" ? "写入" : "更新"} ${merge.path}`);
-  }
   lines.push(`[dry-run] 写状态 ${targets.statePath}`);
   return lines.join("\n") + "\n";
 }
 
 function installSummary(result) {
-  const { targets, bundledBinary, skills, stats, merge, opts } = result;
+  const { targets, bundledBinary, skills, stats, opts } = result;
   const prefix = opts.dryRun ? "[dry-run] " : "";
   const stale = stats.stale.length > 0 ? ` / 清理 ${stats.stale.length}` : "";
   return (
@@ -540,8 +449,7 @@ function installSummary(result) {
     `  CLI: ${bundledBinary || "（未找到，运行时回退 PATH）"}\n` +
     `  技能: ${skills ? `${skills.scope} ${skills.sharedRoot}` : "未安装（CLI 不可用或失败）"}\n` +
     `  新增 ${stats.created.length} / 更新 ${stats.updated.length} / 未变 ${stats.unchanged.length} / 保留 ${stats.skipped.length}` +
-    stale +
-    `\n  settings: ${merge ? merge.action : "unchanged"}\n`
+    stale + "\n"
   );
 }
 
@@ -582,9 +490,7 @@ const adapter = {
   otherScopeError,
   missingBinaryWarning,
   legacyWarnings,
-  mergeOwnedConfig,
   scrubOwnedConfig,
-  statusPayload,
   statusSummary,
   installPlanLines,
   installSummary,

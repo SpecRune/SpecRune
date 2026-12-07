@@ -16,7 +16,7 @@ source repository is not assumed available.
 
 - `.specrune/` — workflow, config, tasks, spec, workspace, runtime state, and
   the manifest `.specrune/.template-hashes.json`.
-- Platform directories — `.pi/` (agents, prompts, extension, settings.json),
+- Platform directories — `.pi/` (agents, prompts, extension),
   `.opencode/` (agents, commands, plugin), `.codex/` (hooks, task agents).
 - Shared skill layer — `.agents/skills/`; projects may host their own skills
   there too.
@@ -48,8 +48,10 @@ the extension surface.
 - Bundled `specrune-*` skills and commands are rewritten by `specrune update`.
   Project rules belong in `.specrune/spec/`, a project-local skill, or the
   current task.
-- Platform files decide what runs: `.pi/settings.json` mounts the extension and
-  prompts; OpenCode discovers its plugin by path; Codex reads `.codex/hooks.json`
+- Platform files decide what runs: Pi auto-discovers `.pi/extensions/` and
+  `.pi/prompts/` (`.pi/agents/` is read by sub-agent extensions, not by Pi itself;
+  the installer never writes `settings.json`);
+  OpenCode discovers its plugin by path; Codex reads `.codex/hooks.json`
   after the hooks are trusted with `/hooks`.
 - Lifecycle: `update` three-way merges templates, `uninstall` deletes only
   manifest entries, `ablate` / `restore` snapshot and restore managed paths.

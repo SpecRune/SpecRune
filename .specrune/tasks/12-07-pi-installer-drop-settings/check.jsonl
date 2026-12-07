@@ -1,0 +1,3 @@
+{"file":".specrune/spec/guides/platform-registry.md","reason":"核对 Pi 安装器对 settings.json 零接触、uninstall 仍擦旧残留的实现与职责边界一致"}
+{"file":".specrune/spec/core/storage-guidelines.md","reason":"核对保留的 uninstall 键级擦除仍满足混合所有权文件的教训：只摘本工具条目、非法 JSON 不动"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"核对改写与新增用例符合测试纪律，AC1–AC5 每条都有对应断言，同族成员（scope × 形态、双向残留、互斥检测的正反两向、旧挂载的三种拼法）逐个立例"}

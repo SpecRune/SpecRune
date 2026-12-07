@@ -1,0 +1,5 @@
+{"file":".specrune/tasks/12-07-pi-installer-drop-settings/design.md","reason":"改动面表、零接触与删除 statusPayload 钩子的取舍、擦除类用例改为预置旧版形态的测试形态"}
+{"file":".specrune/spec/guides/platform-registry.md","reason":"插件安装层的职责边界与已删除安装面；Pi 安装器不写 settings.json、只在 uninstall 擦旧残留的契约落点"}
+{"file":".specrune/spec/core/storage-guidelines.md","reason":"混合所有权文件的教训（键级合并、非法 JSON 不写不删）与已退役记录，uninstall 保留擦除必须与之一致"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"改写与新增安装器用例的测试纪律：临时目录夹具、假 CLI、不碰真实用户数据面"}
+{"file":".specrune/spec/npm/npm-distribution.md","reason":"插件安装器包的口径：经 npx 取用、install/uninstall/status 的对外说法与 README 同步"}

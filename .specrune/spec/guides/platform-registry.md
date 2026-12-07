@@ -47,6 +47,26 @@ stage/publish 的包数与顺序；插件包不再声明 `dependencies.specrune`
 DSH 面板按同一种方式取用安装器（`npx --yes <包名>@<版本> <子命令>`，版本与超时的
 取值见 req:upgrade-contract#installer-self-update）。
 
+### Pi：扩展与 prompts 由宿主自动发现 {#pi-auto-discovery}
+
+**触发**：给 Pi 的安装器增减落点、判断「要不要在 settings.json 里登记」，或给新宿主
+设计安装面时对照。
+
+**约束与代价**：Pi 自动发现宿主目录下的 extensions/ 与 prompts/（全局 `~/.pi/agent/`
+与项目级 `.pi/` 同布局），并与 settings.json 的显式登记按真实路径去重。所以 Pi 安装器
+落在这些目录里的文件**不得**再写进 settings.json：`install` 对该文件零接触（不存在
+不创建，存在逐字节不变，含非法 JSON）；`status` 不报告挂载；`--help` 的安装说明与
+`--dry-run` 计划不提它。agents/ 不在其中：Pi 本体不内置子代理，角色文件由用户另装的
+子代理扩展按其自身规则读取——安装器照常落文件，但别把它算作「Pi 会自动加载」的资源。
+`uninstall` 仍按键擦除旧版安装器留下的 `extensions` / `prompts` 两条挂载，其它键是
+用户的：扩展挂载直接摘；prompts 挂载的值 ./prompts 是约定俗成名，可能是用户自己的
+目录，只有宿主里确有本工具的 prompts 文件时才摘。互斥检测只认旧版留下的扩展挂载，把它
+算作「那个 scope 装过」的证据；prompts 挂载单独出现不算，另一 scope 的 settings.json 里
+只有用户自己的挂载时也不算。代价：升级到本版本不会清掉存量
+机器上的旧挂载——它与自动发现指向同一路径，无害，清理留给 `uninstall`。需要显式登记
+的宿主（Claude 的 hooks / env、Codex 的 hooks.json）仍由各自安装器做键级合并。
+来源：任务 12-07-pi-installer-drop-settings。
+
 ### 安装器包名 {#installer-package-names}
 
 **触发**：在帮助文案、运行时提示、文档或代码里写出取用安装器的命令

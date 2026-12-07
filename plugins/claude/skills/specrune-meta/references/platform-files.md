@@ -10,16 +10,22 @@ the host's own npm plugin package (`npx <plugin-package> install`, e.g.
 (`PlatformTemplates()` / `PlatformOfTemplate` are deleted); `update` /
 `uninstall` / `ablate` only manage core assets.
 
-## Pi Agent — global `~/.pi/agent/`
+## Pi Agent — global `~/.pi/agent/` (or project `.pi/` with `--scope project`)
+
+Pi auto-discovers `prompts/` and `extensions/` in its agent directory; `agents/` is
+where a sub-agent extension (Pi itself ships without sub-agents) reads role files.
+The installer writes only those files; it never creates or edits `settings.json`.
 
 | Path | Role |
 |------|------|
-| `~/.pi/agent/agents/specrune-{implement,check,research}.md` | sub-agent definitions for native dispatch |
-| `~/.pi/agent/prompts/specrune-{start,next,finish-work}.md` | slash-command prompts, mounted via settings |
+| `~/.pi/agent/agents/specrune-{implement,check,research}.md` | sub-agent role definitions, read by a sub-agent extension (not by Pi itself) |
+| `~/.pi/agent/prompts/specrune-{start,next,finish-work}.md` | slash commands, picked up from the prompts directory |
 | `~/.pi/agent/extensions/specrune/index.ts` | extension: session identity, hook wiring, sub-agent isolation |
-| `~/.pi/agent/settings.json` | mixed-ownership file: the installer adds `extensions`, `prompts` and `enableSkillCommands`; other keys are the user's |
 
-The installer merges `settings.json`; its uninstall scrubs only its keys.
+Older installers also mounted the extension and prompts in `settings.json`.
+Those entries are harmless (Pi loads the same path once) and `uninstall` still
+scrubs only those two mounts (the `prompts` mount only while this tool's prompt
+files exist), leaving every other key to the user.
 
 ## OpenCode v2 — global `~/.config/opencode/`
 

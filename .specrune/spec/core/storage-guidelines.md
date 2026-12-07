@@ -284,6 +284,8 @@ P5 把平台安装层整体迁到 `plugins/`。Claude / Pi 的 settings.json 与
 混合所有权路径，`BuildStructuredFileSpecs` / `mixedOwnershipMerge` /
 `*UpdateTemplate` 已删除。键级合并与非数组容错的契约由各插件安装器维护，
 见 `plugins/<host>/README.md` 与 req:guides/platform-registry#removed-install-layer。
+Pi 的 settings.json 自任务 12-07-pi-installer-drop-settings 起连安装器也不写（宿主自动
+发现扩展与 prompts），见 req:guides/platform-registry#pi-auto-discovery。
 
 ## 附录
 
