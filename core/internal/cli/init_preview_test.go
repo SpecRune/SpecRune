@@ -162,7 +162,7 @@ func TestRenderInitFactsHostStates(t *testing.T) {
 			want: previewLine{
 				Label:  "宿主 / 技能",
 				Value:  "未识别宿主，技能可稍后单独安装",
-				Source: "specrune skills install --adapter <宿主> / npx specrune-<host> install",
+				Source: "specrune skills install --adapter <宿主> / npx <安装器包名> install",
 			},
 		},
 		{

@@ -23,23 +23,23 @@ SpecRune 的 OpenCode 宿主插件与安装器。
 
 ```bash
 cd <项目>
-npm i -g specrune-opencode && specrune-opencode --developer 你的名字
+npx specrune-opencode install --developer 你的名字
 ```
 
-不带子命令等价 `specrune-opencode install`，安装前会打印本次 scope 与目标目录。
+不带子命令等价 `install`，安装前会打印本次 scope 与目标目录。
 
 global 模式用 `-g`，装一次所有项目共用（技能在 `~/.agents/skills/`）：
 
 ```bash
-npm i -g specrune-opencode && specrune-opencode -g
+npx specrune-opencode install -g
 ```
 
-`npx specrune-opencode install` 也可以：装完后安装器会在交互终端里把自己落成 npm 全局
-（`npm i -g specrune-opencode@<本包版本>`），之后 `status`、卸载、升级直接用 `specrune-opencode`；
-非交互环境（CI、`--dry-run`、没有终端）只打印这条命令。
+安装器不进 npm 全局，事后的状态与卸载同样经 npx 取用：`npx specrune-opencode status`、
+`npx specrune-opencode uninstall`。想把安装器常驻时，
+`npm i -g specrune-opencode && specrune-opencode install` 是等价做法，之后可以直接用 `specrune-opencode`。
 插件本身不带 CLI——整机共用一份全局 `specrune`，安装器把它的绝对路径注入到生成的
 插件里；机器上没有时安装器当场 `npm i -g specrune@<本包版本>` 补上（非交互
-环境不装，打印安装命令并非 0 退出）。所以上面这条全局安装同时解决了 CLI 与插件。
+环境不装，打印安装命令并非 0 退出）。所以两条安装路径都会把 CLI 一并补齐。
 
 `--dir` 可显式指定项目根；不传时按最近的 `.specrune/` 祖先 → git worktree 根 →
 当前目录识别。
@@ -68,9 +68,8 @@ npm i -g specrune-opencode && specrune-opencode -g
 Windows 完整示例（PowerShell）：
 
 ```powershell
-npm i -g specrune-opencode
 cd C:\path\to\project
-specrune-opencode --developer "你的名字"   # 不带子命令等价 install
+npx specrune-opencode install --developer "你的名字"
 ```
 
 技能由 CLI 统一安装：`specrune skills install --adapter opencode --scope global|project`；切换用 `specrune skills migrate --scope global|project`（整机切换，先写目标再删源，用户改过的文件保留）。项目根放 `.specrune-disabled` 可禁用该项目的自动注入；`specrune-setup` 只能由用户显式调用（`disable-model-invocation`）。
@@ -90,8 +89,7 @@ specrune-opencode --developer "你的名字"   # 不带子命令等价 install
 
 状态写在 `<配置根>/specrune-install.json`（项目级为
 `.specrune/.state/plugins/opencode.json`），记录 `{ protocol, version, cli, cliPath, files }`。
-运行时插件读项目级的 `cliPath` 定位本机那份 CLI；CLI 本身不读它，它只服务安装器的
-升级、卸载与运行期定位。
+运行时插件读项目级的 `cliPath` 定位本机那份 CLI；CLI 本身不读它，它只服务安装器的卸载、重装与运行期定位。
 
 ## 命令
 
@@ -99,7 +97,6 @@ specrune-opencode --developer "你的名字"   # 不带子命令等价 install
 specrune-opencode install   [-g | --scope global|project] [--dir <路径>] [--developer <名字>] [--tracker local|online] [--tracker-type <类型>] [--tracker-owner <所有者>] [--tracker-project <名>] [--tracker-token-env <V>] [--tracker-base-url <URL>] [--dry-run] [--force]
 specrune-opencode uninstall [-g | --scope global|project] [--dir <路径>] [--dry-run] [--force]
 specrune-opencode status    [-g | --scope global|project] [--dir <路径>] [--json]
-specrune-opencode upgrade   [--check] [--to <版本>] [--dir <路径>] [--json]
 specrune-opencode --version
 ```
 
@@ -107,7 +104,7 @@ specrune-opencode --version
 - `--dry-run` 只打印计划，不写盘、不自动 init。
 - `--force` 覆盖（install）或删除（uninstall）已被用户改过的文件。
 - `--tracker*` 只在 project 安装自动初始化 `.specrune/` 时生效，原样透传给 `specrune init`；online 需同时给 `--tracker-type` / `-owner` / `-project`。
-- `upgrade` 把本包升到 `--to`（缺省 npm 上的最新版）并刷新已装的 scope；只升 npm 全局安装的自己，不新装、不降级。`--version` 打印本包版本。
+- 没有 `upgrade` 子命令：npm 渠道下 `specrune upgrade` 在升完 CLI 后经 npx 重装本安装器；手动升级是带上版本号重跑安装命令（`npx specrune-opencode@<版本> install`）。`--version` 打印本包版本。
 - 退出码：`0` 成功，`1` 运行失败，`2` 用法错误。
 
 ## 从项目级旧插件迁移

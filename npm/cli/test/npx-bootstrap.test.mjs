@@ -1,5 +1,6 @@
-// npx 运行识别与落全局：isNpxRun 的三个信号、ensureGlobalPackage 的各种结果、
-// install() 成功尾巴的接线。全程不调用真实 npm —— spawnSync 一律注入。
+// npx 运行识别：isNpxRun 的三个信号、ensureGlobalPackage 的各种结果（调用方是启动器，
+// 落的是 specrune CLI）、install() 成功尾巴——宿主安装器经 npx 运行不再落全局，
+// 只在 stderr 留一行事后提示。全程不调用真实 npm —— spawnSync 一律注入。
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -408,34 +409,39 @@ function npxInstaller(t, { tty = false, withoutPackageName = false } = {}) {
   };
 }
 
-test("install：npx 运行且安装成功后把自己落成 npm 全局包", async (t) => {
+const NPX_NOTICE = "安装器经 npx 取用，未装进 npm 全局；之后：npx specrune-fake status | uninstall";
+
+const lastLine = (text) => text.trimEnd().split("\n").pop();
+
+test("install：经 npx 运行成功后不落 npm 全局，stderr 末尾提示事后取用方式", async (t) => {
   const h = npxInstaller(t, { tty: true });
   h.env.npm_lifecycle_event = "npx";
   const code = await h.installer.main(["install", "--scope", "global"]);
   assert.equal(code, 0);
-  assert.deepEqual(installCalls(h.spawnSync).map((call) => call.args), [["install", "-g", "specrune-fake@9.9.9"]]);
-  assert.match(h.stderr(), /已全局安装 specrune-fake@9\.9\.9/);
+  assert.equal(installCalls(h.spawnSync).length, 0, "交互终端里也不再 npm i -g 自己");
+  assert.equal(lastLine(h.stderr()), NPX_NOTICE);
+  assert.ok(!h.stdout().includes(NPX_NOTICE), "提示只进 stderr，stdout 留给安装结果");
 });
 
-test("install：npx 但非交互 → 只提示手工命令，不装", async (t) => {
+test("install：经 npx 运行、非交互 → 同样不落全局，提示不变", async (t) => {
   const h = npxInstaller(t, { tty: false });
   h.env.npm_lifecycle_event = "npx";
   const code = await h.installer.main(["install", "--scope", "global"]);
   assert.equal(code, 0);
   assert.equal(installCalls(h.spawnSync).length, 0);
-  assert.match(h.stderr(), /npm i -g specrune-fake@9\.9\.9/);
+  assert.equal(lastLine(h.stderr()), NPX_NOTICE);
 });
 
-test("install：--dry-run 只提示手工命令，不落全局", async (t) => {
+test("install：--dry-run 经 npx 运行 → 不碰 npm，提示照给", async (t) => {
   const h = npxInstaller(t, { tty: true });
   h.env.npm_lifecycle_event = "npx";
   const code = await h.installer.main(["install", "--scope", "global", "--dry-run"]);
   assert.equal(code, 0);
   assert.equal(installCalls(h.spawnSync).length, 0);
-  assert.match(h.stderr(), /npm i -g specrune-fake@9\.9\.9/);
+  assert.equal(lastLine(h.stderr()), NPX_NOTICE);
 });
 
-test("install：不是 npx 运行时完全不碰 npm", async (t) => {
+test("install：不是 npx 运行时完全不碰 npm，也不提示", async (t) => {
   const h = npxInstaller(t, { tty: true });
   const code = await h.installer.main(["install", "--scope", "global"]);
   assert.equal(code, 0);
@@ -443,10 +449,11 @@ test("install：不是 npx 运行时完全不碰 npm", async (t) => {
   assert.equal(h.stderr(), "");
 });
 
-test("install：适配器没声明 packageName 时跳过落全局", async (t) => {
+test("install：适配器没声明 packageName 时，经 npx 运行也不提示、不碰 npm", async (t) => {
   const h = npxInstaller(t, { tty: true, withoutPackageName: true });
   h.env.npm_lifecycle_event = "npx";
   const code = await h.installer.main(["install", "--scope", "global"]);
   assert.equal(code, 0);
   assert.equal(h.spawnSync.calls.length, 0, `不应碰 npm：\n${h.stderr()}`);
+  assert.equal(h.stderr(), "");
 });

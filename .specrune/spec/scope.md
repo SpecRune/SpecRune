@@ -75,7 +75,7 @@
 2. ~~Go 常驻守护进程~~ ——**已废弃（2026-09-27，编号保留以免条目漂移）**：整层删除（本地套接字 JSON-RPC、惰性单例、崩溃自愈、版本一致性重启、访问令牌校验、仓库路径白名单），承接见 req:architecture#injection-bridge-percall。
 3. 规范索引 + 上下文编译 + 注入快照
 4. 任务状态机（create / start / current / finish / archive，绑定入口为 `task start`，见 req:injection-chain#task-state-machine-binding）
-5. Pi 扩展薄壳（`plugins/pi/src/extension.ts`，由 `npm i -g specrune-pi && specrune-pi install` 落全局 `~/.pi/agent/`；插件包依赖 `specrune`，安装器注入平台二进制）：`session_start` 提示、`before_agent_start` 注入（稳定内容进 systemPrompt、逐轮变化走 message，保前缀缓存；派发指引进独立的 `specrune-dispatch` 段）、`tool_call` 给 bash 带会话标识。**不注册任何模型工具**（req:subagent-dispatch#subagent-dispatch；CLI 调用全部异步，扩展内禁止 `execFileSync`）
+5. Pi 扩展薄壳（`plugins/pi/src/extension.ts`，由 `npx specrune-pi install` 落全局 `~/.pi/agent/`；安装器引导安装常驻的 `specrune` CLI 并注入平台二进制）：`session_start` 提示、`before_agent_start` 注入（稳定内容进 systemPrompt、逐轮变化走 message，保前缀缓存；派发指引进独立的 `specrune-dispatch` 段）、`tool_call` 给 bash 带会话标识。**不注册任何模型工具**（req:subagent-dispatch#subagent-dispatch；CLI 调用全部异步，扩展内禁止 `execFileSync`）
 6. 子代理派发（implement / check / research）走宿主的派发工具，识别与降级正确（探不到就明说、不幻觉工具），子代理按角色定义自行编译上下文，子会话内闸门生效（无二次注入）
 7. ~~只读控制台 / 只读 API~~ ——**已废弃（v0.4.0，2026-10-01，编号保留以免条目漂移）**：`internal/console` 整包与 `cli console` 命令整体删除，`/api/*` 失去唯一消费者，本仓库零网络服务面；fork 的客户端改 Rust 直读 `.specrune/` 文件。
 8. **多平台宿主适配（v0.1.1 转正；P5 迁到插件）**——CLI 核心平台无关，只保留会话身份识别（平台环境变量审计表 / 钩子载荷 / shell 票据三通道）与 `platforms` 查询命令；Pi / OpenCode / DSH / Claude Code / Codex 的运行时 glue、agent 定义、命令与安装器都在 `plugins/`，由各插件的 `install` 默认写宿主用户级目录（Codex 项目级）。`session/prompt` 握手已删（`session.handshake` 随守护进程一起消失，协议版本协商失去对象，req:architecture#daemon-rpc-retired）；两个宿主改由**同一座 `hook-serve` stdio 桥**承载逐轮注入（req:architecture#injection-bridge-process-shape）

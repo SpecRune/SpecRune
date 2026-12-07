@@ -183,8 +183,8 @@ const HOSTS = {
 };
 // 全局区列这三个；codex 走项目卡。dsh 不列——能打开面板就证明它在。
 const GLOBAL_HOSTS = ["pi", "opencode", "claude"];
-// 缺安装器时给用户复制的命令用。宿主包与适配器名不同名（dsh → -host），
-// 拼错就是一条跑不通的命令，所以列成表而不是现拼。
+// 经 npx 取安装器时的 npm 包名。宿主包与适配器名不同名（dsh → -host），
+// 拼错就是一条跑不通的 npx 命令，所以列成表而不是现拼。
 const HOST_PKG = {
   pi: "specrune-pi",
   opencode: "specrune-opencode",
@@ -397,6 +397,15 @@ const readTaskDocs = (dir) => {
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 const NEUTRAL_DIR = resolve(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
+// 面板包自身版本：/specrune/version 的 panel，也是安装器版本钉不上本机 CLI 时的
+// 回退值。直接读文件，理由同 locateViaNpmPackage（asar 下裸包名子路径 resolve 会抛）。
+const readPanelVersion = () => {
+  try {
+    return String(JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")).version || "");
+  } catch {
+    return "";
+  }
+};
 // 会话 → 任务指针（10-19）：**直接用 SpecRune CLI 自己的会话文件**，
 // 不另起一套。CLI 每轮把当前任务写进
 //   <repo>/.specrune/.runtime/sessions/dsh_<sessionId>.json
@@ -674,35 +683,70 @@ export function apply(ctx) {
     // 生效；项目升级只升项目自己的文件。此前装宿主被塞在 init 里，已初始化
     // 的项目再也碰不到，所以单独做一块。
     //
-    // 解析安装器：Windows 上是 .cmd shim，resolveExecutable 走 PATHEXT 未必
-    // 命中，显式带后缀更稳；非 Windows 给裸名。
-    //
-    // 同一形态也用在 specrune 本体上（specruneExe 可能返回 <npm>/specrune.cmd）：
-    // 面板把绝对路径的 .cmd 交给 subprocess.spawn 是既有通路（装宿主、升级 npm
-    // 都这么走），不额外包 cmd.exe。**这条只在 npm/Windows 的组合上成立，仓库内
-    // 无 Windows 测试覆盖**，若实机出现 EINVAL，改法是先试 locateViaNpmPackage()
-    // 的原生 exe。
-    const hostExe = (host) =>
-      subprocess.resolveExecutable(process.platform === "win32" ? `specrune-${host}.cmd` : `specrune-${host}`);
+    // 安装器不常驻（12-07）：每次经 `npx --yes <包>@<本机 CLI 版本>` 现取现用，
+    // 与 specrune upgrade 同一条路，npm 全局只留 specrune。npx 先解析/下载
+    // 安装器再跑命令（design.md 实测暖缓存 1.2–2.6 s，冷缓存更久）：状态查询
+    // 从 15 s 放宽到 60 s，装/卸沿用 npm 时代的 300 s。
+    const STATUS_TIMEOUT_MS = 60_000;
+    const INSTALLER_TIMEOUT_MS = 300_000;
+    const NO_CLI_ERROR = "没找到 specrune CLI，无法管理宿主适配。先安装 CLI：npx specrune init";
+    // Windows 上是 npx.cmd，显式带后缀更稳（resolveExecutable 走 PATHEXT 未必
+    // 命中）；非 Windows 给裸名。面板把绝对路径的 .cmd 交给 subprocess.spawn 是
+    // 既有通路（见 specruneExe 的说明），不额外包 cmd.exe；仓库内无 Windows
+    // 测试覆盖，若实机出现 EINVAL 再改包 cmd.exe。
+    const npxExe = () => subprocess.resolveExecutable(process.platform === "win32" ? "npx.cmd" : "npx");
 
-    // 查一个宿主的安装状态。dir 只在 codex（project scope）时有意义。
-    //
-    // 两种失败要分开，前端给的下一步完全不同：
-    // - missing：PATH 上没有 specrune-<host>，这台机器还没装安装器，给安装命令；
-    // - error：安装器在但跑挂了，给「重试」。
-    // 混成一句话的话，用户会去重装一个本来就装着的包。
-    const hostStatus = async (host, dir) => {
-      const spec = HOSTS[host];
-      const scopeArgs = spec.scope === "project" ? ["--scope", "project", "--dir", dir] : ["--scope", "global"];
-      let exe;
-      try {
-        exe = await hostExe(host);
-      } catch {
-        return { host, installed: false, missing: true, install: `npm i -g ${HOST_PKG[host]}` };
+    const lastLine = (text) => String(text || "").trim().split("\n").filter(Boolean).slice(-1)[0] || "";
+
+    // 钉安装器版本：取本机 specrune 的版本（输出形如 v0.13.0，前导 v 去掉）。
+    // 一个请求只钉一次，各宿主共用。结果二者取一：
+    // - error：定位不到 CLI，版本无从钉起，叫用户先装 CLI；
+    // - version：CLI 的版本；CLI 在但 version 跑挂或读不出时回退面板包自身
+    //   版本，宿主管理照常可用（两边同发同卸，默认对齐）。
+    const pinInstaller = async (dir) => {
+      let bin = specruneExe();
+      if (!isAbsolute(bin)) {
+        try {
+          bin = await subprocess.resolveExecutable(bin);
+        } catch {
+          return { version: "", error: NO_CLI_ERROR };
+        }
       }
       try {
-        const r = await runExe(dir || process.cwd(), exe, ["status", ...scopeArgs, "--json"], 15_000);
-        if (r.exitCode !== 0) return { host, installed: false };
+        const r = await runExe(dir || process.cwd(), bin, ["version"]);
+        const m = r.exitCode === 0 ? r.out.match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?/) : null;
+        if (m) return { version: m[0], error: "" };
+      } catch {
+        /* 跑挂了走下面的回退 */
+      }
+      const panel = readPanelVersion();
+      return panel ? { version: panel, error: "" }
+        : { version: "", error: "读不到 specrune CLI 的版本，面板包也没带版本号，无法确定安装器版本" };
+    };
+
+    // 经 npx 取安装器并跑一条命令。旗标在包名之前；带 @<精确版本> 的包名不会被
+    // 当前目录的本地依赖截胡。npx 定位不到时抛一句带手动命令的话，调用方落进 error。
+    const runInstaller = async (host, args, dir, timeoutMs, version) => {
+      const manual = `npx --yes ${HOST_PKG[host]}@${version} ${args.join(" ")}`;
+      let exe;
+      try {
+        exe = await npxExe();
+      } catch {
+        throw new Error(`找不到 npx（需要 Node.js）；手动执行: ${manual}`);
+      }
+      return runExe(dir, exe, ["--yes", `${HOST_PKG[host]}@${version}`, ...args], timeoutMs);
+    };
+
+    // 查一个宿主的安装状态。dir 只在 codex（project scope）时有意义。
+    // 失败只有一个落点：installed=false 加 error——前端据此给「重试」与原因。
+    // 「PATH 上没有安装器」不再是独立状态，安装器本来就不常驻。
+    const hostStatus = async (host, dir, pin) => {
+      const spec = HOSTS[host];
+      const scopeArgs = spec.scope === "project" ? ["--scope", "project", "--dir", dir] : ["--scope", "global"];
+      if (pin.error) return { host, installed: false, error: pin.error };
+      try {
+        const r = await runInstaller(host, ["status", ...scopeArgs, "--json"], dir || process.cwd(), STATUS_TIMEOUT_MS, pin.version);
+        if (r.exitCode !== 0) return { host, installed: false, error: lastLine(r.err || r.out).slice(0, 200) || `退出码 ${r.exitCode}` };
         const j = JSON.parse(r.out);
         return { host, installed: !!j.installed, files: j.files || [] };
       } catch (e) {
@@ -710,55 +754,32 @@ export function apply(ctx) {
       }
     };
 
-    // 跑一次宿主动作（install / uninstall），返回 {host, ok, exitCode, out, err}。
+    // 跑一次宿主动作（install / uninstall），返回 {host, ok, exitCode, out, err, steps}。
     // 单项失败由调用方记录，不抛。
     //
-    // 装和卸都是两步，npm 包跟着一起走：
-    // - install：缺安装器先 npm i -g 拉包，再 install；
-    // - uninstall：先 uninstall 落文件，再 npm rm -g 卸包。
-    // 上游本来是让用户手敲这两步，面板替用户连起来跑。npm 装包常超 15s，单独给长超时。
-    //
-    // dry 必须在这里拼上 --dry-run，且 dry 时**不碰 npm**：确认弹窗写着
-    // 「未做任何改动」，卸包会破坏这句话（11-08 实录：预览就把文件删了）。
+    // dry 必须在这里拼上 --dry-run：确认弹窗写着「未做任何改动」（11-08 实录：
+    // runHost 忘了拼，预览就把文件删了）。npx 在 dry 时照跑——它只取包，
+    // 不往全局装东西。
     // projectScope：向导的项目级装配用（pi/opencode/claude 默认全局，但上游
     // 支持项目模式）；与全局安装二选一，调用方负责先查全局态。
-    const runHost = async (host, verb, dir, force, dry, projectScope) => {
+    const runHost = async (host, verb, dir, force, dry, projectScope, pin) => {
       const spec = HOSTS[host];
       const args = [verb, ...((projectScope || spec.scope === "project") ? ["--scope", "project", "--dir", dir] : ["--scope", "global"])];
       if (force) args.push("--force");
       if (dry) args.push("--dry-run");
-      const cwd = dir || process.cwd();
-      const pkg = HOST_PKG[host];
       const steps = [];
-      const npmRun = async (...npmArgs) => {
-        const npm = await subprocess.resolveExecutable(process.platform === "win32" ? "npm.cmd" : "npm");
-        const r = await runExe(cwd, npm, npmArgs, 300_000);
-        steps.push({ step: `npm ${npmArgs.join(" ")}`, ok: r.exitCode === 0, out: r.out.slice(-800), err: r.err.slice(-400) });
-        return r;
-      };
+      const fail = (err, exitCode = -1) => ({ host, ok: false, exitCode, out: "", err: String(err).slice(0, 500), steps });
+      if (pin.error) return fail(pin.error);
       try {
-        let exe;
-        try {
-          exe = await hostExe(host);
-        } catch (e) {
-          // 卸载时缺安装器就是没装过，没包可卸，直接报跳过。
-          if (verb !== "install") return { host, ok: false, skipped: true, exitCode: -1, out: "", err: `specrune-${host} 未安装，无包可卸`, steps };
-          const g = await npmRun("i", "-g", pkg);
-          // npm 退出码 0 也可能没挂上命令（缓存损坏、prefix 不可写等），
-          // 所以还是重新解析一次，解析不到就直接失败，不去撞第二条命令。
-          if (g.exitCode !== 0) return { host, ok: false, exitCode: g.exitCode, out: "", err: g.err.slice(-500), steps };
-          exe = await hostExe(host);
-        }
-        const r = await runExe(cwd, exe, args, 180_000);
-        steps.push({ step: `${pkg} ${args.join(" ")}`, ok: r.exitCode === 0, out: r.out.slice(-800), err: r.err.slice(-400) });
-        // 落文件成功才卸包；dry 时一律不卸。卸包失败不改整体结论——适配已经
-        // 摘干净了，留个命令在 PATH 上只是碍眼，steps 里标红即可。
-        if (verb === "uninstall" && r.exitCode === 0 && !dry) await npmRun("rm", "-g", pkg);
+        const r = await runInstaller(host, args, dir || process.cwd(), INSTALLER_TIMEOUT_MS, pin.version);
+        // 命令回给前端，与实际执行的同形，照着抄就能手动重跑。
+        steps.push({ step: `npx --yes ${HOST_PKG[host]}@${pin.version} ${args.join(" ")}`, ok: r.exitCode === 0, out: r.out.slice(-800), err: r.err.slice(-400) });
         return { host, ok: r.exitCode === 0, exitCode: r.exitCode, out: r.out.slice(-2000), err: r.err.slice(-500), steps };
       } catch (e) {
-        return { host, ok: false, exitCode: -1, out: "", err: String(e?.message || e).slice(0, 200), steps };
+        return fail(e?.message || e);
       }
     };
+
     const runGit = async (cwd, ...args) => {
       const exe = await subprocess.resolveExecutable("git");
       return runExe(cwd, exe, args);
@@ -992,12 +1013,8 @@ export function apply(ctx) {
             } catch {
               /* 无 CLI 或超时：保留 null，面板版本仍可显示 */
             }
-            let panel = null;
-            try {
-              panel = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")).version || null;
-            } catch {
-              /* 打包形态缺 manifest：面板版本留空 */
-            }
+            // 读不到（打包形态缺 manifest）留 null，前端降级。
+            const panel = readPanelVersion() || null;
             // 第三套坐标系：项目版本戳（updater 用，与 CLI 的 git 代际不同源）。
             // cwd 是宿主进程的当前项目根；非 SpecRune 项目下读不到留 null。
             let project = null;
@@ -1472,9 +1489,11 @@ export function apply(ctx) {
           if (route === "GET /specrune/hosts") {
             const rawDir = (url.searchParams.get("dir") || "").trim();
             const dir = rawDir ? resolve(rawDir) : "";
+            // 版本一个请求只钉一次，各宿主共用。
+            const pin = await pinInstaller(dir);
             const rows = await Promise.all([
-              ...GLOBAL_HOSTS.map((h) => hostStatus(h, "")),
-              ...(dir ? [hostStatus("codex", dir)] : []),
+              ...GLOBAL_HOSTS.map((h) => hostStatus(h, "", pin)),
+              ...(dir ? [hostStatus("codex", dir, pin)] : []),
             ]);
             return reply(res, 200, { hosts: rows.map((r) => ({ ...r, scope: HOSTS[r.host].scope, manageable: HOSTS[r.host].manageable, dir: HOSTS[r.host].scope === "project" ? dir : "" })) });
           }
@@ -1495,23 +1514,25 @@ export function apply(ctx) {
             }
             const pscope = url.searchParams.get("pscope") === "1";
             if (pscope && !rawDir) return reply(res, 400, { error: "项目级安装需要 dir 参数" });
+            // 版本：互斥闸、动作、动作后的重查共用同一次解析。
+            const pin = await pinInstaller(dir);
             // 全局/项目二选一（上游铁律：两处并存会重复加载）：项目级安装前
             // 查全局态，已装全局直接拒绝并给出路。codex 无全局模式，跳过此查。
-            if (pscope && verb === "install" && host !== "codex") {
+            if (!pin.error && pscope && verb === "install" && host !== "codex") {
               try {
-                const g = await runExe(dir, await hostExe(host), ["status", "--scope", "global", "--json"], 15_000);
+                const g = await runInstaller(host, ["status", "--scope", "global", "--json"], dir, STATUS_TIMEOUT_MS, pin.version);
                 let globalOn = false;
                 try { globalOn = !!JSON.parse(g.out).installed; } catch { /* 读不懂按未装 */ }
                 if (globalOn) return reply(res, 400, { error: `${host} 本机已是全局安装，项目级会重复加载；要项目级请先在「宿主适配」区卸载全局` });
-              } catch { /* 安装器缺失走正常拉包链路 */ }
+              } catch { /* 查不到全局态走正常安装链路 */ }
             }
             if (url.searchParams.get("dry") === "1") {
-              const r = await runHost(host, verb, dir, false, true, pscope);
+              const r = await runHost(host, verb, dir, false, true, pscope, pin);
               return reply(res, 200, { dry: true, ...r });
             }
-            const r = await runHost(host, verb, dir, url.searchParams.get("force") === "1", false, pscope);
+            const r = await runHost(host, verb, dir, url.searchParams.get("force") === "1", false, pscope, pin);
             // 动作后立刻重查，前端拿到的是新状态而不是自己猜的。
-            const fresh = await hostStatus(host, dir);
+            const fresh = await hostStatus(host, dir, pin);
             return reply(res, r.ok ? 200 : 500, { ...r, status: fresh });
           }
           if (route === "GET /specrune/session-task") {

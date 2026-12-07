@@ -267,10 +267,9 @@ func (a *App) skillsHelp() {
   同方向重跑时目标已受管，按成功报告无需迁移（幂等，可安全重试）。
 
 Windows 完整示例（PowerShell；适配器不是 OS）:
-  npm i --global specrune-opencode
   cd C:\path\to\project
   specrune init --developer "你的名字"
-  specrune-opencode install --scope project
+  npx specrune-opencode install --scope project
   （specrune-windows-* 是平台二进制包，不是安装器）
 
 注意:

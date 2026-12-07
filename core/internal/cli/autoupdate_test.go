@@ -35,18 +35,19 @@ func writeAutoUpdatePluginState(t *testing.T, root, adapter, version string) {
 	}
 }
 
-// autoUpdateRecorder 替换真实的 spawn 与安装器定位：测试只断言「打算执行什么」，
-// 不拉起任何进程（detached 进程会跨测试存活，污染临时目录）。
+// autoUpdateRecorder 替换真实的 spawn 与 npx 定位：测试只断言「打算执行什么」，
+// 不拉起任何进程（detached 进程会跨测试存活，污染临时目录），也不碰机器上的 npx。
 type autoUpdateRecorder struct {
-	commands   []autoUpdateCommand
-	failWith   error
-	installers map[string]error
+	commands []autoUpdateCommand
+	failWith error
+	npxErr   error
+	npxCalls int
 }
 
 func withAutoUpdateRecorder(t *testing.T) *autoUpdateRecorder {
 	t.Helper()
-	rec := &autoUpdateRecorder{installers: map[string]error{}}
-	oldStart, oldResolve := startAutoUpdateProcess, resolveAutoUpdateInstaller
+	rec := &autoUpdateRecorder{}
+	oldStart, oldResolve := startAutoUpdateProcess, resolveNpx
 	startAutoUpdateProcess = func(root, logPath string, command autoUpdateCommand) error {
 		if rec.failWith != nil {
 			return rec.failWith
@@ -54,15 +55,16 @@ func withAutoUpdateRecorder(t *testing.T) *autoUpdateRecorder {
 		rec.commands = append(rec.commands, command)
 		return nil
 	}
-	resolveAutoUpdateInstaller = func(adapter string) (autoUpdateInstaller, error) {
-		if err := rec.installers[adapter]; err != nil {
-			return autoUpdateInstaller{}, err
+	resolveNpx = func() (autoUpdateInstaller, error) {
+		rec.npxCalls++
+		if rec.npxErr != nil {
+			return autoUpdateInstaller{}, rec.npxErr
 		}
-		return autoUpdateInstaller{path: "specrune-" + adapter}, nil
+		return autoUpdateInstaller{path: "npx"}, nil
 	}
 	t.Cleanup(func() {
 		startAutoUpdateProcess = oldStart
-		resolveAutoUpdateInstaller = oldResolve
+		resolveNpx = oldResolve
 	})
 	return rec
 }
@@ -120,7 +122,7 @@ func TestAutoUpdateSpawnsProjectAndOutdatedPlugins(t *testing.T) {
 	maybeTriggerAutoUpdate(root, "0.9.4")
 
 	if len(rec.commands) != 2 {
-		t.Fatalf("应 spawn 项目 update 与 opencode 安装器两条命令，实际 %d: %+v", len(rec.commands), rec.commands)
+		t.Fatalf("应 spawn 项目 update 与 opencode 的 npx 安装两条命令，实际 %d: %+v", len(rec.commands), rec.commands)
 	}
 	var project, plugin *autoUpdateCommand
 	for i := range rec.commands {
@@ -135,11 +137,12 @@ func TestAutoUpdateSpawnsProjectAndOutdatedPlugins(t *testing.T) {
 		t.Fatalf("项目骨架必须执行当前二进制的 update --yes: %+v", project)
 	}
 	if plugin == nil {
-		t.Fatalf("opencode 落后必须 spawn 安装器: %+v", rec.commands)
+		t.Fatalf("opencode 落后必须 spawn npx 安装: %+v", rec.commands)
 	}
-	wantArgs := []string{"install", "--scope", "project", "--dir", root}
-	if strings.Join(plugin.args, "\x00") != strings.Join(wantArgs, "\x00") {
-		t.Fatalf("安装器参数 = %v, want %v", plugin.args, wantArgs)
+	// 版本钉在取用那一刻：包名来自内置名单，版本是当前 CLI（不带 v 前缀）。
+	wantArgs := []string{"--yes", "specrune-opencode@0.9.4", "install", "--scope", "project", "--dir", root}
+	if plugin.path != "npx" || plugin.dir != root || strings.Join(plugin.args, "\x00") != strings.Join(wantArgs, "\x00") {
+		t.Fatalf("npx 命令 = %s %v (dir %s), want npx %v", plugin.path, plugin.args, plugin.dir, wantArgs)
 	}
 
 	state := readAutoUpdateStateForTest(t, root)
@@ -250,8 +253,8 @@ func TestAutoUpdateConfigDisabledOnlyChecks(t *testing.T) {
 	}
 }
 
-// TestAutoUpdateMissingInstallerRecordsManualCommand 钉住「找不到安装器只记录命令」。
-func TestAutoUpdateMissingInstallerRecordsManualCommand(t *testing.T) {
+// TestAutoUpdateMissingNpxRecordsManualCommand 钉住「找不到 npx 只记录命令」。
+func TestAutoUpdateMissingNpxRecordsManualCommand(t *testing.T) {
 	root, _ := initProject(t)
 	if err := specrune.WriteInstalledVersion(root, "0.9.4"); err != nil {
 		t.Fatal(err)
@@ -259,11 +262,11 @@ func TestAutoUpdateMissingInstallerRecordsManualCommand(t *testing.T) {
 	writeAutoUpdatePluginState(t, root, "opencode", "0.9.3")
 	t.Setenv(envAutoUpdate, "")
 	rec := withAutoUpdateRecorder(t)
-	rec.installers["opencode"] = errors.New("not found")
+	rec.npxErr = errors.New("not found")
 
 	maybeTriggerAutoUpdate(root, "0.9.4")
 	if len(rec.commands) != 0 {
-		t.Fatalf("安装器不存在时不应 spawn: %+v", rec.commands)
+		t.Fatalf("npx 不存在时不应 spawn: %+v", rec.commands)
 	}
 	state := readAutoUpdateStateForTest(t, root)
 	if state.Result != "skipped" {
@@ -273,11 +276,44 @@ func TestAutoUpdateMissingInstallerRecordsManualCommand(t *testing.T) {
 		t.Fatalf("应记录一条跳过项: %+v", state.Skipped)
 	}
 	cmd := state.Skipped[0].Command
-	if !strings.Contains(cmd, "specrune-opencode install --scope project") || !strings.Contains(cmd, root) {
-		t.Fatalf("跳过项必须带可手工执行的命令: %q", cmd)
+	if !strings.Contains(cmd, "npx --yes specrune-opencode@0.9.4 install --scope project") || !strings.Contains(cmd, root) {
+		t.Fatalf("跳过项必须带可手工执行的 npx 命令: %q", cmd)
+	}
+	if state.Skipped[0].Reason != "not found" {
+		t.Fatalf("跳过项应带原因: %+v", state.Skipped[0])
 	}
 	if state.Plugins[0].Status != "skipped" {
 		t.Fatalf("插件状态应为 skipped: %+v", state.Plugins)
+	}
+}
+
+// TestAutoUpdateSkipsUnknownPluginAdapter 钉住信任边界：状态目录里出现名单外的
+// adapter 时既不定位 npx 也不 spawn，只记一条不带命令的跳过项。
+func TestAutoUpdateSkipsUnknownPluginAdapter(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.4"); err != nil {
+		t.Fatal(err)
+	}
+	writeAutoUpdatePluginState(t, root, "evil", "0.1.0")
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+	rec.npxErr = errors.New("npx lookup must not run for unknown adapters")
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != 0 {
+		t.Fatalf("名单外的 adapter 不得 spawn: %+v", rec.commands)
+	}
+	state := readAutoUpdateStateForTest(t, root)
+	if len(state.Skipped) != 1 || state.Skipped[0].Adapter != "evil" || state.Skipped[0].Command != "" || state.Skipped[0].Reason != unknownPluginReason {
+		t.Fatalf("名单外的 adapter 只应记一条不带命令的跳过项: %+v", state.Skipped)
+	}
+	logRaw, err := os.ReadFile(autoUpdateLogPath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	logText := string(logRaw)
+	if !strings.Contains(logText, "! evil ("+unknownPluginReason+")") || strings.Contains(logText, "npx") {
+		t.Fatalf("日志应说明名单外被跳过，且不出现任何 npx 命令:\n%s", logText)
 	}
 }
 
@@ -583,65 +619,64 @@ func TestAutoUpdateEqualVersionOrderStillTriggers(t *testing.T) {
 	}
 }
 
-// TestAutoUpdateRoutesPluginByInstallerVersion 钉住跟随链按安装器版本分流：
-// 带 upgrade 的安装器收 `upgrade --to <CLI 版本> --dir <项目根>`，不提示；更旧的安装器
-// 维持 `install --scope project`，并在日志里给出 `specrune upgrade` 这条出路——旧安装器
-// 永远推进不了版本，提示不需要「上一轮卡住」当证据。
-func TestAutoUpdateRoutesPluginByInstallerVersion(t *testing.T) {
-	for _, tc := range []struct {
-		name, installer string
-		wantUpgrade     bool
-	}{
-		{"首个带 upgrade 的安装器", "0.13.0", true},
-		{"更新的安装器", "0.13.5", true},
-		{"旧安装器", "0.12.1", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root, _ := initProject(t)
-			if err := specrune.WriteInstalledVersion(root, "0.14.0"); err != nil {
-				t.Fatal(err)
-			}
-			writeAutoUpdatePluginState(t, root, "pi", tc.installer)
-			t.Setenv(envAutoUpdate, "")
-			rec := withAutoUpdateRecorder(t)
+// TestAutoUpdatePluginCommandIsPinnedNpxInstall 钉住跟随链的宿主命令形态：每个名单内
+// 的宿主恒一条 `npx --yes <包名>@<CLI 版本> install --scope project --dir <项目根>`，
+// 与已装版本无关——版本钉在取用那一刻，不存在「旧安装器」分流；dsh 的包名带 -host。
+func TestAutoUpdatePluginCommandIsPinnedNpxInstall(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.14.0"); err != nil {
+		t.Fatal(err)
+	}
+	writeAutoUpdatePluginState(t, root, "pi", "0.13.5")
+	writeAutoUpdatePluginState(t, root, "dsh", "0.12.1")
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
 
-			// 构建注入的 CLI 版本带 v 前缀；npm 包版本没有，钉给安装器的 --to 必须剥掉。
-			maybeTriggerAutoUpdate(root, "v0.14.0")
-			if len(rec.commands) != 1 || rec.commands[0].adapter != "pi" {
-				t.Fatalf("插件落后应只 spawn pi 安装器: %+v", rec.commands)
+	// 构建注入的 CLI 版本带 v 前缀；npm 包版本没有，钉给 npx 的必须剥掉。
+	maybeTriggerAutoUpdate(root, "v0.14.0")
+	if len(rec.commands) != 2 {
+		t.Fatalf("pi 与 dsh 落后应各 spawn 一条 npx 安装: %+v", rec.commands)
+	}
+	byAdapter := map[string]autoUpdateCommand{}
+	for _, command := range rec.commands {
+		byAdapter[command.adapter] = command
+	}
+	state := readAutoUpdateStateForTest(t, root)
+	for _, tc := range []struct{ adapter, pkg string }{{"pi", "specrune-pi"}, {"dsh", "specrune-dsh-host"}} {
+		got, ok := byAdapter[tc.adapter]
+		if !ok {
+			t.Fatalf("%s 落后应 spawn npx 安装: %+v", tc.adapter, rec.commands)
+		}
+		wantArgs := []string{"--yes", tc.pkg + "@0.14.0", "install", "--scope", "project", "--dir", root}
+		if got.path != "npx" || strings.Join(got.args, "\x00") != strings.Join(wantArgs, "\x00") {
+			t.Fatalf("%s 的 npx 命令 = %s %v, want npx %v", tc.adapter, got.path, got.args, wantArgs)
+		}
+		wantManual := "npx --yes " + tc.pkg + "@0.14.0 install --scope project --dir " + quoteDisplayArg(root)
+		if got.manual != wantManual {
+			t.Fatalf("%s 的手工命令 %q, want %q", tc.adapter, got.manual, wantManual)
+		}
+		var recorded *autoUpdatePluginState
+		for i := range state.Plugins {
+			if state.Plugins[i].Adapter == tc.adapter {
+				recorded = &state.Plugins[i]
 			}
-			got := rec.commands[0]
-			logRaw, err := os.ReadFile(autoUpdateLogPath(root))
-			if err != nil {
-				t.Fatalf("自动升级日志未落盘: %v", err)
-			}
-			logText := string(logRaw)
-			if tc.wantUpgrade {
-				want := []string{"upgrade", "--to", "0.14.0", "--dir", root}
-				if strings.Join(got.args, "\x00") != strings.Join(want, "\x00") {
-					t.Fatalf("新安装器应收到 %v, got %v", want, got.args)
-				}
-				if strings.Contains(logText, "自更新") {
-					t.Fatalf("带 upgrade 的安装器不该再提示:\n%s", logText)
-				}
-				wantManual := "specrune-pi upgrade --to 0.14.0 --dir " + root
-				if got.manual() != wantManual {
-					t.Fatalf("手工命令 %q, want %q", got.manual(), wantManual)
-				}
-				state := readAutoUpdateStateForTest(t, root)
-				if len(state.Plugins) != 1 || state.Plugins[0].Command != wantManual {
-					t.Fatalf("状态里的手工命令应与实际执行的一致: %+v", state.Plugins)
-				}
-				return
-			}
-			want := []string{"install", "--scope", "project", "--dir", root}
-			if strings.Join(got.args, "\x00") != strings.Join(want, "\x00") {
-				t.Fatalf("旧安装器维持 install 老路 %v, got %v", want, got.args)
-			}
-			if !strings.Contains(logText, "安装器 0.12.1 还不支持自更新，运行 specrune upgrade 把它升到 0.14.0") {
-				t.Fatalf("旧安装器应在日志里给出出路:\n%s", logText)
-			}
-		})
+		}
+		if recorded == nil || recorded.Status != "started" || recorded.Command != wantManual {
+			t.Fatalf("状态里的手工命令应与实际执行的一致: %+v", state.Plugins)
+		}
+	}
+	logRaw, err := os.ReadFile(autoUpdateLogPath(root))
+	if err != nil {
+		t.Fatalf("自动升级日志未落盘: %v", err)
+	}
+	logText := string(logRaw)
+	if !strings.Contains(logText, "npx --yes specrune-dsh-host@0.14.0 install") {
+		t.Fatalf("日志应记录将执行的 npx 命令:\n%s", logText)
+	}
+	for _, stale := range []string{"旧安装器", "自更新", "specrune-dsh-host upgrade", "specrune-pi upgrade"} {
+		if strings.Contains(logText, stale) {
+			t.Fatalf("日志不应再出现安装器分流的说法（%q）:\n%s", stale, logText)
+		}
 	}
 }
 
@@ -669,33 +704,46 @@ func TestAutoUpdateDoesNotSpawnWhenStateCannotBeWritten(t *testing.T) {
 	}
 }
 
-// TestFindAutoUpdateInstallerPrefersPath 验证真实定位链能命中 PATH 上的安装器。
-func TestFindAutoUpdateInstallerPrefersPath(t *testing.T) {
+// TestFindToolNearSelfPrefersPath 验证真实定位链能命中 PATH 上的 npx。
+func TestFindToolNearSelfPrefersPath(t *testing.T) {
 	dir := t.TempDir()
-	name := "specrune-testadapter"
 	var file string
 	if runtime.GOOS == "windows" {
-		file = filepath.Join(dir, name+".cmd")
+		file = filepath.Join(dir, "npx.cmd")
 		if err := os.WriteFile(file, []byte("@echo off\r\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	} else {
-		file = filepath.Join(dir, name)
+		file = filepath.Join(dir, "npx")
 		if err := os.WriteFile(file, []byte("#!/bin/sh\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	t.Setenv("PATH", dir)
 
-	got, err := findAutoUpdateInstaller("testadapter")
+	got, err := findToolNearSelf("npx")
 	if err != nil {
-		t.Fatalf("应命中 PATH 上的安装器: %v", err)
+		t.Fatalf("应命中 PATH 上的 npx: %v", err)
 	}
 	if filepath.Base(got.path) != filepath.Base(file) {
 		t.Fatalf("定位结果 = %q, want %q", got.path, file)
 	}
 	if got.viaCmd != (runtime.GOOS == "windows") {
 		t.Fatalf("viaCmd = %v, want %v（Windows 的 .cmd 必须经 cmd.exe）", got.viaCmd, runtime.GOOS == "windows")
+	}
+}
+
+// TestLocateNpxExplainsMissingNode 钉住找不到 npx 时的文案是处置（装 Node.js），
+// 而不是查找范围。
+func TestLocateNpxExplainsMissingNode(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	// 测试二进制的同级目录里也不会有 npx（那是 go test 的临时构建目录）。
+	_, err := locateNpx()
+	if err == nil || err.Error() != npxMissingHint {
+		t.Fatalf("找不到 npx 的文案 = %v, want %q", err, npxMissingHint)
+	}
+	if _, err := findToolNearSelf("specrune-no-such-tool"); err == nil || !strings.Contains(err.Error(), "找不到 specrune-no-such-tool") {
+		t.Fatalf("通用查找错误应点名工具: %v", err)
 	}
 }
 
@@ -801,7 +849,7 @@ func TestAutoUpdateSpawnFailureIsLogged(t *testing.T) {
 		t.Fatalf("自动升级日志未落盘: %v", err)
 	}
 	logText := string(logRaw)
-	for _, want := range []string{"specrune update --yes", "spawn denied", "specrune-opencode install"} {
+	for _, want := range []string{"specrune update --yes", "spawn denied", "npx --yes specrune-opencode@0.9.4 install"} {
 		if !strings.Contains(logText, want) {
 			t.Fatalf("日志缺少 %q（spawn 失败项必须在循环结束后补写）:\n%s", want, logText)
 		}

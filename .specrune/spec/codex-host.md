@@ -2,11 +2,11 @@
 
 ## 范围与资产 {#codex-scope-assets}
 
-Codex 适配由独立 npm 包 `plugins/codex` 安装：先 `npm i -g specrune-codex`，再在项目里
-执行 `specrune-codex install`，它写项目级 `.codex/hooks.json`、
+Codex 适配由独立 npm 包 `plugins/codex` 安装：经 `npx specrune-codex install`（或先 `npm i -g specrune-codex` 再在项目里
+执行 `specrune-codex install`），它写项目级 `.codex/hooks.json`、
 `.codex/agents/specrune-{implement,check,research}.toml` 与
 `.codex/specrune/bin/specrune[.exe]`（依赖里的平台二进制；解析不到时不复制该文件，
-hook 回退 PATH）。npx 只适合一次性试装。
+hook 回退 PATH）。想把安装器常驻时才用 `npm i -g specrune-codex`。
 CLI 已不再识别 `init --codex` / `--platform codex`；旧 CLI 写下的 `specrune_*.toml`
 需用户按 `plugins/codex/README.md` 的手工删除指引清理（CLI 不再提供平台 legacy 检测）。
 技能继续只落共享根 `.agents/skills/`；Codex 原生发现该目录，不复制副本。

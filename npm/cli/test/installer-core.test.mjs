@@ -189,6 +189,24 @@ test("parse：未知 scope 退出码 2", async (t) => {
   assert.equal(h.stdout(), "");
 });
 
+test("parse：upgrade 子命令与其专属旗标 --check / --to 退场，一律用法错退出 2", async () => {
+  const h = harness();
+  const seen = [];
+  for (const argv of [["upgrade"], ["install", "--check"], ["status", "--to", "1.2.3"], ["--to=1.2.3"]]) {
+    h.clear();
+    assert.equal(await h.installer.main(argv), 2, argv.join(" "));
+    seen.push(h.stderr());
+  }
+  assert.match(seen[0], /未知子命令：upgrade/);
+  assert.match(seen[1], /未知参数：--check/);
+  assert.match(seen[2], /未知参数：--to/);
+  assert.match(seen[3], /未知参数：--to=1\.2\.3/);
+
+  h.clear();
+  assert.equal(await h.installer.main(["--help"]), 0);
+  assert.doesNotMatch(h.stdout(), /upgrade|--check|--to\b/);
+});
+
 test("parse：--help 输出用法并返回 0", async () => {
   const h = harness();
   const code = await h.installer.main(["--help"]);
@@ -398,6 +416,28 @@ test("互斥：另一 scope 存在时默认拒绝", async (t) => {
   assert.equal(skillInstallCalls(h.calls).length, 0);
 });
 
+test("经 npx 运行：互斥提示里的卸载命令用 npx <包名>，不钉版本", async (t) => {
+  const root = tempDir(t);
+  initProject(root);
+  const h = harness(
+    {
+      packageName: "specrune-fake",
+      detectOtherScope: () => ({
+        scope: "global",
+        root: join(root, "global-fake"),
+        found: ["plugin.txt"],
+        installed: true,
+      }),
+    },
+    { env: { npm_lifecycle_event: "npx" } },
+  );
+
+  const code = await h.installer.main(["install", "--scope", "project", "--dir", root]);
+  assert.equal(code, 1);
+  assert.match(h.stderr(), /请先卸载: npx specrune-fake uninstall --scope global；/);
+  assert.doesNotMatch(h.stderr(), /请先卸载: specrune-fake /, "经 npx 运行时用户没有 specrune-fake 这个命令");
+});
+
 test("互斥先于自动 init：显式 project + global 已装时不初始化项目", async (t) => {
   const root = tempDir(t);
   let initCalled = 0;
@@ -601,6 +641,23 @@ test("skills 失败：spawn 抛错也退出非 0，插件与状态仍写入", as
   assert.ok(existsSync(join(root, "specrune-install.json")));
   assert.match(h.stderr(), /spawn failed/);
   assert.match(h.stderr(), /安装未完成/);
+});
+
+test("经 npx 运行：技能失败的重跑提示用 npx <包名>@<版本>，钉本次版本", async (t) => {
+  const root = tempDir(t);
+  const h = harness(
+    { packageName: "specrune-fake" },
+    {
+      env: { npm_lifecycle_event: "npx" },
+      skills: () => ({ status: 1, stdout: "", stderr: "boom" }),
+    },
+  );
+
+  const code = await h.installer.main(["install", "--dir", root]);
+  assert.equal(code, 1);
+  assert.match(h.stderr(), /重跑：npx specrune-fake@9\.9\.9 install --scope global/);
+  assert.doesNotMatch(h.stderr(), /重跑：specrune-fake /, "经 npx 运行时用户没有 specrune-fake 这个命令");
+  assert.doesNotMatch(h.stderr(), /未装进 npm 全局/, "安装没成功，不给事后提示");
 });
 
 test("uninstall：先 skills remove，再删文件，再清空目录", async (t) => {
@@ -1332,6 +1389,35 @@ test("模式识别：已有 global 安装时裸跑 install 沿用 global 并只�
   assert.ok(skillInstallCalls(h.calls)[0].args.includes("global"));
 });
 
+test("经 npx 运行：沿用 global 的提示里，改装项目级的两条命令用 npx <包名>", async (t) => {
+  const globalRoot = mkdtempSync(join(tmpdir(), "specrune-fake-global-"));
+  t.after(() => rmSync(globalRoot, { recursive: true, force: true }));
+  const project = tempDir(t);
+  const h = harness(
+    { defaultScope: "project", packageName: "specrune-fake" },
+    {
+      cwd: project,
+      env: { npm_lifecycle_event: "npx" },
+      locateBinary: () => "/fake/specrune",
+      spawnInit: () => {
+        mkdirSync(join(project, ".specrune"), { recursive: true });
+        writeFileSync(join(project, ".specrune", "workflow.md"), "# workflow\n");
+        return { status: 0 };
+      },
+    },
+  );
+  h.adapterState.globalRoot = globalRoot;
+
+  assert.equal(
+    await h.installer.main(["install", "--scope", "global", "--dir", globalRoot]),
+    0,
+  );
+  h.clear();
+  assert.equal(await h.installer.main(["install"]), 0, h.stderr());
+  assert.match(h.stdout(), /先 npx specrune-fake uninstall -g，再 npx specrune-fake install。/);
+  assert.doesNotMatch(h.stdout(), /@9\.9\.9/, "事后命令不钉版本");
+});
+
 test("模式识别：两处都装时 status/uninstall 报冲突并给两条清理命令", async (t) => {
   const globalRoot = tempDir(t);
   const project = tempDir(t);
@@ -1354,4 +1440,28 @@ test("模式识别：两处都装时 status/uninstall 报冲突并给两条清�
   assert.match(h.stderr(), /--scope project/);
   assert.ok(existsSync(join(project, ".fake", "plugin.txt")), "冲突时不得删除 project 安装");
   assert.ok(existsSync(join(globalRoot, "plugin.txt")), "冲突时不得删除 global 安装");
+});
+
+test("经 npx 运行：两处都装的冲突提示给两条 npx <包名> 清理命令，不钉版本", async (t) => {
+  const globalRoot = tempDir(t);
+  const project = tempDir(t);
+  initProject(project);
+  const h = harness(
+    { defaultScope: "project", packageName: "specrune-fake" },
+    { cwd: project, env: { npm_lifecycle_event: "npx" } },
+  );
+  h.adapterState.globalRoot = globalRoot;
+
+  assert.equal(await h.installer.main(["install", "--scope", "project", "--dir", project]), 0);
+  assert.equal(await h.installer.main(["install", "--scope", "global", "--dir", globalRoot]), 0);
+
+  h.clear();
+  assert.equal(await h.installer.main(["status"]), 1);
+  assert.match(h.stderr(), /npx specrune-fake uninstall --scope project --dir /);
+  assert.match(h.stderr(), /npx specrune-fake uninstall --scope global( --dir \S+)?\r?\n/);
+  assert.doesNotMatch(h.stderr(), /specrune-fake@/, "事后清理命令不钉版本");
+
+  h.clear();
+  assert.equal(await h.installer.main(["uninstall"]), 1);
+  assert.match(h.stderr(), /npx specrune-fake uninstall --scope project/);
 });

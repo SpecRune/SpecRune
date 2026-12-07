@@ -4,9 +4,11 @@ Where each host picks SpecRune up, and where those files come from.
 
 Platform adapters were removed from the CLI in P5. `specrune init` installs only
 `.specrune/` and the shared `.agents/skills/`; everything below is installed by
-the host's own npm plugin package (`npx specrune-<host> install`). The CLI no
-longer owns a platform template table (`PlatformTemplates()` / `PlatformOfTemplate`
-are deleted); `update` / `uninstall` / `ablate` only manage core assets.
+the host's own npm plugin package (`npx <plugin-package> install`, e.g.
+`npx specrune-pi install`; DSH's package is `specrune-dsh-host`, run as
+`specrune-dsh`). The CLI no longer owns a platform template table
+(`PlatformTemplates()` / `PlatformOfTemplate` are deleted); `update` /
+`uninstall` / `ablate` only manage core assets.
 
 ## Pi Agent — global `~/.pi/agent/`
 

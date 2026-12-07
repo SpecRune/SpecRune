@@ -197,7 +197,7 @@ func renderInitFacts(facts initFacts) []previewLine {
 	switch {
 	case facts.Host == "":
 		hostLine.Value = "未识别宿主，技能可稍后单独安装"
-		hostLine.Source = "specrune skills install --adapter <宿主> / npx specrune-<host> install"
+		hostLine.Source = "specrune skills install --adapter <宿主> / npx <安装器包名> install"
 	case facts.SkillsReady:
 		hostLine.Value = facts.Host + " —— 技能已安装"
 	default:

@@ -17,18 +17,18 @@ scope 与目标目录。
 
 ```bash
 cd <项目>
-npm i -g specrune-claude && specrune-claude --developer 你的名字
+npx specrune-claude install --developer 你的名字
 ```
 
 global 模式用 `-g`，装一次所有项目共用：
 
 ```bash
-npm i -g specrune-claude && specrune-claude -g
+npx specrune-claude install -g
 ```
 
-`npx specrune-claude install` 也可以：装完后安装器会在交互终端里把自己落成 npm 全局
-（`npm i -g specrune-claude@<本包版本>`），之后 `status`、卸载、升级直接用
-`specrune-claude`；非交互环境（CI、`--dry-run`、没有终端）只打印这条命令。
+安装器不进 npm 全局，事后的状态与卸载同样经 npx 取用：`npx specrune-claude status`、
+`npx specrune-claude uninstall`。想把安装器常驻时，
+`npm i -g specrune-claude && specrune-claude install` 是等价做法，之后可以直接用 `specrune-claude`。
 
 `--dir` 可显式指定项目根；不传时按最近的 `.specrune/` 祖先 → git worktree 根 →
 当前目录识别。
@@ -53,9 +53,8 @@ npm i -g specrune-claude && specrune-claude -g
 Windows 完整示例（PowerShell）：
 
 ```powershell
-npm i -g specrune-claude
 cd C:\path\to\project
-specrune-claude --developer "你的名字"   # 不带子命令等价 install
+npx specrune-claude install --developer "你的名字"
 ```
 
 技能由 CLI 统一安装：`specrune skills install --adapter claude --scope global|project`；切换用 `specrune skills migrate --scope global|project`（整机切换，先写目标再删源，用户改过的文件保留）。项目根放 `.specrune-disabled` 可禁用该项目的自动注入；`specrune-setup` 只能由用户显式调用（`disable-model-invocation`）。
@@ -101,7 +100,7 @@ Go 的 `mergeClaudeSettings` / `ScrubClaudeSettings` 同语义）。
 
 状态写在 `<宿主根>/specrune-install.json`（项目级为
 `.specrune/.state/plugins/claude.json`），记录 `{ protocol, version, files }`。
-CLI 不读它；它只服务安装器的升级与卸载。`settings.json` 不进 `files`：它走
+CLI 不读它；它只服务安装器的重装与卸载。`settings.json` 不进 `files`：它走
 键级擦除，不能按整文件哈希删除。
 
 ## 命令
@@ -110,7 +109,6 @@ CLI 不读它；它只服务安装器的升级与卸载。`settings.json` 不进
 specrune-claude install   [-g | --scope global|project] [--dir <路径>] [--developer <名字>] [--tracker local|online] [--tracker-type <类型>] [--tracker-owner <所有者>] [--tracker-project <名>] [--tracker-token-env <V>] [--tracker-base-url <URL>] [--dry-run] [--force]
 specrune-claude uninstall [-g | --scope global|project] [--dir <路径>] [--dry-run] [--force]
 specrune-claude status    [-g | --scope global|project] [--dir <路径>] [--json]
-specrune-claude upgrade   [--check] [--to <版本>] [--dir <路径>] [--json]
 specrune-claude --version
 ```
 
@@ -118,7 +116,7 @@ specrune-claude --version
 - `--dry-run` 只打印计划，不写盘、不自动 init。
 - `--force` 覆盖（install）或删除（uninstall）已被用户改过的文件。
 - `--tracker*` 只在 project 安装自动初始化 `.specrune/` 时生效，原样透传给 `specrune init`；online 需同时给 `--tracker-type` / `-owner` / `-project`。
-- `upgrade` 把本包升到 `--to`（缺省 npm 上的最新版）并刷新已装的 scope；只升 npm 全局安装的自己，不新装、不降级。`--version` 打印本包版本。
+- 没有 `upgrade` 子命令：npm 渠道下 `specrune upgrade` 在升完 CLI 后经 npx 重装本安装器；手动升级是带上版本号重跑安装命令（`npx specrune-claude@<版本> install`）。`--version` 打印本包版本。
 - 退出码：`0` 成功，`1` 运行失败，`2` 用法错误。
 
 ## 从项目级旧装配迁移

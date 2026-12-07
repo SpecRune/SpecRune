@@ -170,6 +170,8 @@ Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓当前入口�
 
 单 main（`TestSingleBinaryEntrypoint`）、清单剪枝契约（`TestPruneKeepsMigrationDirKeys`）、平台
 一致性（`parity_test.go`）、上游行为对照（`upstream_gaps_test.go`）。**修 bug 时先加复现测试再修。**
+同一份映射表在多种语言里各留一份副本时（如 adapter → 插件包名在 Go 与 DSH 面板各一份），
+每份副本都要有对着 `plugins/<host>/package.json` 里 `name` 的防漂移用例：只测其中一份，另一份会静默漂移。
 
 ### 断言「产出物 X」的用例，必须有一条走完整提交路径
 
