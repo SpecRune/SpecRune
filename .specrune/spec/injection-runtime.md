@@ -211,7 +211,7 @@ req:architecture#bridge-degradation-contract / req:injection-runtime#per-round-s
 | Pi | `before_agent_start` 返回 `{ message }`，append-only 消息 | **进 transcript 历史** | **正确**——历史已有一份，再发是噪声 |
 | OpenCode | `session/context` 的 `ev.messages` | **不进持久历史**（只影响当次模型调用） | **禁止去重**——未变不投递 = 该轮丢失易变段与面包屑 |
 
-三处独立证据确立 OpenCode 侧语义：插件 `:20` 与 `injectContext` 内注释的显式声明、
+三处独立证据确立 OpenCode 侧语义：插件 `injectContext` 内注释的显式声明、
 `testdata/e2e/harness.mjs` 每轮构造全新 `ev = { messages: [] }`、
 `session.hook("context")` 语义即「每轮注入」。
 
@@ -331,7 +331,7 @@ Windows 票据故障的调查留在任务/会话；现行匹配边界见正文 `
 
 - **去重对称性误判（2026-10-03 更正）**：初版把「OpenCode 侧无去重」写成缺陷，
   据此引入的 `lastTurn` 去重本身是一个 bug（`10-02-injection-confirmed-defects` W1 引入，
-  `10-03-revert-oc-volatile-dedupe` 撤销）。撤销的理由是三处独立证据：插件 `:20` 与
+  `10-03-revert-oc-volatile-dedupe` 撤销）。撤销的理由是三处独立证据：插件
   `injectContext` 内注释的显式声明、`testdata/e2e/harness.mjs` 每轮构造全新
   `ev = { messages: [] }`、`session.hook("context")` 语义即「每轮注入」。
 - **`delegated` 文案误判**：复核初稿把 `workflow.go` 的 Go 常量与 `workflow.md` 模板块列为

@@ -1,20 +1,5 @@
-// specrune-dsh 安装器 adapter：把宿主桥装进 DSH 的机器级中立目录，并把
-// 它登记成当前 profile 的组合包（dsh.profile.bundles）。
-//
-// 通用编排（参数解析、CLI 定位、状态/哈希/原子写、scope 校验、互斥检测、
-// skills 调用、install/uninstall/status 流程）在包内 lib/installer-core.mjs（随包发布，
-// 源码唯一出处是仓库的 npm/cli/lib/installer-core.mjs）；
+// 通用编排在包内 lib/installer-core.mjs；
 // 这里只保留 DSH 的落点、中立文件清单、组合包登记与 pnpm link。
-//
-// 与 OpenCode/Pi 的差别：DSH 只有机器级 profile，项目内没有配置目录。所以
-// 这里写两处仓库外资产：
-//   <home>/specrune/                            中立目录（插件源码，唯一真源）
-//   <home>/profiles/<profile>/package.json      profile manifest：dsh.profile.bundles
-//
-// 插件行不再写进 profile 的 cordis.patch.yml：5 条 insert 是包自己的
-// cordis.patch.yml（package.json 的 dsh.bundle.patch 指向它），profile 只声明
-// 「选中这个包」。DSH 把组合包行显示成该包「包含的组件」，而不是 5 个散条。
-// 旧装配的受管块仍会被摘除（迁移），见 mergeOwnedConfig。
 import {
   existsSync,
   lstatSync,
@@ -32,7 +17,7 @@ import { basename, delimiter, dirname, join, relative, resolve } from "node:path
 import { fileURLToPath } from "node:url";
 
 // 共享安装核心随插件包发布：stage 把仓库里的 npm/cli/lib/installer-core.mjs 复制成
-// 包内 lib/installer-core.mjs。插件不再依赖 specrune 包——CLI 是机器上的全局共享
+// 包内 lib/installer-core.mjs。插件不依赖 specrune 包——CLI 是机器上的全局共享
 // 二进制，不由每个插件各带一份。源码仓库里没有这份副本，回退到仓库内父包；
 // 两档都解析不到说明插件包缺文件，给可操作错误而不是裸 ERR_MODULE_NOT_FOUND 堆栈。
 const BUNDLED_CORE = new URL("../lib/installer-core.mjs", import.meta.url);
@@ -143,7 +128,7 @@ export function locateBundledBinary() {
 
 export { contentHash, rawHash };
 
-// bundledRel 是旧版自带 CLI 的落点（`<neutral>/bin/`）。现在不再复制二进制，
+// bundledRel 是旧版自带 CLI 的落点（`<neutral>/bin/`）。
 // 移除它只是为了卸载/清场能连带删掉旧版残留。
 export function bundledRel() {
   return process.platform === "win32" ? "bin/specrune.exe" : "bin/specrune";
@@ -153,8 +138,8 @@ function isBinaryRel(rel) {
   return rel === bundledRel();
 }
 
-// DSH 拒绝的 Windows 系统保留名（大小写不敏感）。与 Go 侧 dshProfileName
-// 的保留表逐字一致：非法名 DSH 会拒绝启动，安装器回退默认名并告警。
+// DSH 拒绝的 Windows 系统保留名（大小写不敏感）。
+// 非法名 DSH 会拒绝启动，安装器回退默认名并告警。
 const RESERVED_PROFILES = new Set([
   "node_modules",
   "con",
@@ -184,7 +169,7 @@ const RESERVED_PROFILES = new Set([
 export function profileNameValid(name) {
   const p = String(name);
   if (p.length < 1 || p.length > 64) return false;
-  // 字符集全 ASCII，字节长度即字符长度；首字符必须是字母或数字。
+  // 字符集全 ASCII，字节长度即字符长度。
   for (let i = 0; i < p.length; i += 1) {
     const c = p[i];
     const alnum = (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9");
@@ -465,10 +450,6 @@ function deselectBundle(targets, opts, ctx) {
   return { action: "removed", path };
 }
 
-// 5 条插件行已经搬进包内的 cordis.patch.yml（组合包层）。受管块只剩迁移职责：
-// 旧装配把同样的 5 条写进 profile patch，与组合包层并存会让同 id 被插两次
-// （insert 是追加、不覆盖），所以安装时必须先把块摘掉再登记组合包。
-
 function findBlock(lines) {
   let start = -1;
   let end = -1;
@@ -687,14 +668,13 @@ function unlinkProfile(targets, warnings, dryRun) {
   return "removed";
 }
 
-// profile 现在是两层混合所有权：
-//   cordis.patch.yml       全归用户（我们只摘旧受管块，不再写入任何条目）
+// profile 是两层混合所有权：
+//   cordis.patch.yml       全归用户（我们只摘旧受管块）
 //   package.json           我们只维护 dsh.profile.bundles 里的一个包名
 //
 // 迁移顺序是硬约束：**先摘块、再登记组合包**。反序会让同 id 在组合包层与
 // profile 层各插一次（insert 是追加、不覆盖），loader 直接重复挂载；两条路径
-// 之间任何一步失败，块也已经先摘掉了（「迁移顺序」用例把 manifest 造成目录来
-// 观察这一点）。
+// 之间任何一步失败，块也已经先摘掉了。
 function mergeOwnedConfig(targets, templates, opts, ctx) {
   const block = scrubProfileBlock(targets, opts, ctx);
   const bundle = selectBundle(targets, opts, ctx);
@@ -714,7 +694,7 @@ function mergeOwnedConfig(targets, templates, opts, ctx) {
 }
 
 // scrubProfileBlock 摘掉旧装配写进 profile patch 的受管块。全新 profile 没有
-// patch 文件时什么都不做——patch 归 DSH 建，安装器不再代劳。
+// patch 文件时什么都不做——patch 归 DSH 建，安装器不代劳。
 function scrubProfileBlock(targets, opts, ctx) {
   const existing = ctx.readIfExists(targets.profilePath);
   if (existing === null) return { action: "absent", path: targets.profilePath };
@@ -771,8 +751,8 @@ function installExtra(targets, opts, ctx) {
   // 技能落盘之后才建发现链接：链接指向的目录必须已经在盘上。
   const skillLinks = linkPluginSkills(targets, ctx.warnings, opts.dryRun);
   pruneStaleSkillLinks(targets, ctx.warnings, opts.dryRun);
-  // 迁移前的 dry-run 顺序是「pnpm 计划 → 二进制路径 → 摘要」：link 计划由
-  // linkProfile 打印，这里补上紧随其后的二进制行。非 dry-run 不打印。
+  // dry-run 顺序是「pnpm 计划 → 二进制路径 → 摘要」：link 计划由
+  // linkProfile 打印，这里补上紧随其后的二进制行。
   if (opts.dryRun) {
     if (skillLinks.length > 0) {
       const plan = pluginSkillLinks(targets).map(
@@ -826,8 +806,6 @@ function hasMarkdown(dir) {
   );
 }
 
-// 判定一条已有条目的链接目标是否落在本安装器自己的技能目录里。
-//
 // 不能拿相对字符串比：Windows 上 junction 的 readlink 返回**绝对路径**且分隔符
 // 是反斜杠，`relative()` 产出的也是反斜杠——直接 startsWith 或 === 会恒不相等，
 // 症状是卸载漏摘（留悬空 junction）、重装误报「不是本安装器的链接」。两侧都收敛
@@ -837,6 +815,7 @@ function hasMarkdown(dir) {
 export const normalizeLinkPath = (p) =>
   (process.platform === "win32" ? p.toLowerCase() : p).replace(/\\/g, "/");
 
+// 判定一条已有条目的链接目标是否落在本安装器自己的技能目录里。
 function linkTargetsOurSkills(dest, expectedRoot) {
   let target = null;
   try {
@@ -1006,7 +985,7 @@ function uninstallExtra(targets, state, opts, ctx) {
 }
 
 function legacyWarnings(targets, warnings, ctx) {
-  // 二进制不再进落盘清单，告警要看两件事：没解析到，以及解析到却读不到
+  // 二进制不进落盘清单，告警要看两件事：没解析到，以及解析到却读不到
   // （多半是 SPECRUNE_BIN 指错，必须把用户填的路径回显出来）。
   // 空串这一档只在 overrides.locateBinary 被显式接管时出现：正常安装拿不到 CLI
   // 会在更早的 ensureSharedCli() 里直接失败退出。
@@ -1025,8 +1004,6 @@ function binaryUsable(path) {
     return false;
   }
 }
-
-// 输出：保持迁移前逐字一致
 
 function installPlanLines() {
   // DSH 的 dry-run 输出顺序由 installExtra 控制（pnpm 计划在前、二进制行在后）。
@@ -1124,7 +1101,7 @@ function bundleStatus(targets, ctx, managedBlockState) {
   };
 }
 
-// 返回完整 payload：DSH 的 home/profile/链接字段在旧输出里有固定顺序。
+// 返回完整 payload：DSH 的 home/profile/链接字段有固定顺序。
 function statusPayload(targets, state, ctx, payload) {
   const existingProfile = ctx.readIfExists(targets.profilePath);
   const managedBlockState = existingProfile === null ? "absent" : blockState(existingProfile);
@@ -1246,7 +1223,7 @@ const adapter = {
   uninstallExtra,
   stateFields(result) {
     const targets = result.targets;
-    // 中立目录不再有副本：记机器上那份共享 CLI 的绝对路径，装不上时留空让
+    // 记机器上那份共享 CLI 的绝对路径，装不上时留空让
     // 运行时按定位链回退。
     const cliPath = result.bundledBinary || "";
     return {

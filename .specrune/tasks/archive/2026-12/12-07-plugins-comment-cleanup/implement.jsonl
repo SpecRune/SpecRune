@@ -1,0 +1,4 @@
+{"file": ".specrune/spec/guides/quality-guidelines.md", "reason": "注释判据权威：非必要不写、只解释为什么、过程叙述不进注释、对不上先核实再删、挂错位置搬回所属函数"}
+{"file": ".specrune/spec/consistency.md", "reason": "req: 引用标记的写法规则——判断摘掉标记后剩下的句子是否仍成立"}
+{"file": ".specrune/tasks/12-07-plugins-comment-cleanup/research/comment-deps.md", "reason": "测试按字面量取源码的 7 处锚点、规范对注释句的引用、验证陷阱"}
+{"file": ".specrune/spec/guides/agent-plugin-contract.md", "reason": "插件契约——文件头里哪些句子规范已写（已写的删，没写的搬）"}

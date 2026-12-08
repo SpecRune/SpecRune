@@ -1,13 +1,6 @@
-// 通用编排（参数解析、CLI 定位、状态/哈希/原子写、scope 校验、互斥检测、
-// skills 调用、install/uninstall/status 流程）在包内 lib/installer-core.mjs（随包发布，
-// 源码唯一出处是仓库的 npm/cli/lib/installer-core.mjs）；
+// 通用编排在包内 lib/installer-core.mjs；
 // 这里只保留 Codex 的落点、agents/*.toml、hooks.json 键级合并/擦除、
-// scope 强制 project 与旧 agent 警告。安装器放在插件包而不是 Go CLI 的原因见
-// README：宿主装配是插件的版本轴。
-//
-// Codex 只支持项目级：hooks 与 agents 都从 `<项目>/.codex/` 发现，现有规范
-// 明确不写全局 `~/.codex/config.toml`。因此没有 `--scope global`，也不推断
-// Codex 的 hooks 信任状态——那只能由用户在 `/hooks` 里审阅。
+// scope 强制 project 与旧 agent 警告。
 import { existsSync, readFileSync, readdirSync, rmSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -127,9 +120,7 @@ export function locateBundledBinary() {
 export { contentHash, rawHash };
 
 // bundledRel 是旧版自带 CLI 的落点（`<项目根>/.codex/specrune/bin/`），不
-// 往里写东西，只用于识别/擦除旧命令与卸载清场。放进
-// `<项目根>/.codex/specrune/bin/`：这个目录只归本工具，卸载时整目录清掉，
-// 不会碰到用户自己的文件。
+// 往里写东西，只用于识别/擦除旧命令与卸载清场。
 export function bundledRel() {
   return process.platform === "win32" ? "specrune/bin/specrune.exe" : "specrune/bin/specrune";
 }
@@ -194,7 +185,7 @@ export function hookCommandForBinary(binary) {
 }
 
 // defaultHooks 直接取包内 hooks.json：命令等于裸命令时逐字节返回，保持全新
-// 安装（以及迁移期同步测试）与包内模板一致；有自带二进制时把模板里的裸命令
+// 安装与包内模板一致；把模板里的裸命令
 // 换成共享 CLI 的绝对路径，返回结构与 merge 产物同形。
 export function defaultHooks(command = HOOK_COMMAND) {
   const raw = readFileSync(join(PKG_ROOT, HOOKS_REL), "utf8");
@@ -322,14 +313,12 @@ function upsertOursCommand(group, command, root, ownedExecutables = []) {
   return changed;
 }
 
-// sameMatcher 对齐 Go 的 reflect.DeepEqual：模板里 SessionStart /
+// sameMatcher：模板里 SessionStart /
 // UserPromptSubmit 没有 matcher（undefined），SubagentStart 是字符串。
 function sameMatcher(a, b) {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
-// mergeHooks 是 Go 侧 mergeCodexHooks 的移植，并补上共享 CLI 的命令改写。
-//
 // 只替换本工具的 hook 组：用户分组与其它事件原样保留；同一事件里已有本工具
 // 组且 matcher 与模板一致时只更新命令，避免重复安装叠加。结构不可控（hooks 或
 // 事件不是预期形态）时拒绝整个文件，由调用方给出可执行指引。
@@ -400,7 +389,7 @@ export function mergeHooks(raw, root = "", command = "", ownedExecutables = []) 
   return { content: JSON.stringify(doc, null, 2) + "\n", changed: true };
 }
 
-// updateHooksTemplate 是 Go 侧 CodexHooksUpdateTemplate 的移植：升级时把本工具
+// updateHooksTemplate 升级时把本工具
 // 的组整体替换为当前模板（不比较 matcher），用户组与其它事件保留。无法安全
 // 合并时返回 ok=false，调用方不得写回。
 export function updateHooksTemplate(raw, root = "", command = "", ownedExecutables = []) {
@@ -444,7 +433,7 @@ export function updateHooksTemplate(raw, root = "", command = "", ownedExecutabl
   return { content: JSON.stringify(doc, null, 2) + "\n", ok: true };
 }
 
-// scrubHooks 是 Go 侧 ScrubCodexHooks 的移植：只摘本工具的命令（裸命令或
+// scrubHooks 只摘本工具的命令（裸命令或
 // `<root>/specrune/bin/` 下的绝对路径）。分组里只剩我们的条目时删分组、事件
 // 数组空了删事件键、hooks 对象空了删 hooks 键；顶层 description 只在仍是模板
 // 原文时删。
@@ -486,7 +475,7 @@ export function scrubHooks(raw, root = "", ownedExecutables = []) {
   if (!changed) return { content: raw, changed: false, fullyEmpty: false };
   const fullyEmpty = Object.keys(doc).length === 0;
   return {
-    // 与 Go 的 finishScrub 同形：即便对象已空也返回规范 JSON，由调用方按
+    // 即便对象已空也返回规范 JSON，由调用方按
     // fullyEmpty 决定删文件；返回值本身永远是可解析的 JSON 字节。
     content: JSON.stringify(doc, null, 2) + "\n",
     changed: true,
@@ -565,7 +554,6 @@ function detectOtherScope(targets, ctx) {
   return { scope: "global", root, found, installed: found.length > 0 };
 }
 
-// 与迁移前逐字一致：测试锁的是「拒绝 + 指出全局 ~/.codex + 提示 --force」。
 function otherScopeError(other) {
   return (
     `specrune-codex: 检测到全局 ~/.codex 已有 Codex 安装痕迹` +
@@ -656,8 +644,6 @@ function scrubOwnedConfig(targets, state, opts, ctx) {
   if (!opts.dryRun) ctx.atomicWriteFile(hooksAbs, scrubbed.content);
   return { label: "hooks", action: "updated", path: hooksAbs };
 }
-
-// 输出：保持迁移前逐字一致
 
 function installPlanLines(result) {
   const { targets, bundledBinary, skills, stats, merge } = result;

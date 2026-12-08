@@ -1,17 +1,16 @@
 // 「最近活跃仓库」状态文件：任务面板（panel/）据此自动跟随当前工作项目。
-//
-// 独立成文件是为了让上游的 plugin.js 只留一行 import 与一处调用。
-// 写者=本插件的逐轮注入链（last-write-wins），读者=panel 宿主半侧的
-// /specrune/projects。同一棵中立目录内自包含，不跨包碰别的路径。
-// 同值跳过：每轮都调，别把盘写穿。
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+// 独立成文件是为了让上游的 plugin.js 只留一行 import 与一处调用。
 export function createActiveRepoRecorder(moduleDir, debug) {
+  // 写者=本插件的逐轮注入链（last-write-wins），读者=panel 宿主半侧的
+  // /specrune/projects。同一棵中立目录内自包含，不跨包碰别的路径。
   const file = join(moduleDir, "state", "active-repo");
   let last = "";
   return (repoRoot) => {
+    // 每轮都调，别把盘写穿。
     if (!repoRoot || repoRoot === last) return;
     try {
       mkdirSync(dirname(file), { recursive: true });
