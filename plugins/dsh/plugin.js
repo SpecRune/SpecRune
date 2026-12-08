@@ -1,30 +1,4 @@
 // SpecRune 的 DeepSeek Harness (Cordis) 宿主插件。
-//
-// 对应关系：Pi 那边是 `.pi/extensions/specrune/index.ts`，OpenCode 那边是
-// `.opencode/plugins/specrune.ts`，本文件是 DSH 的等价物。
-//
-// 宿主不提供「配置一条命令、读它 stdout」的声明式通道（那是 Claude Code 的模型），
-// 注入点是一个进程内的对象引用，Go 二进制够不着，所以必须有 JS 中间层去 spawn
-// `specrune hook-serve` 把结构化结果取回来。桥接层（分帧、超时、熔断）与
-// plugins/opencode/src/plugin.ts 逐字同源。
-//
-// 与两个宿主的差别在**注入面的形状**：OpenCode 给的是 `ev.system` 与 `ev.messages`
-// 两个数组；DSH 给的是两个语义不同的注册点——
-//   systemPrompt.section()  稳定段（进 system prompt，前缀缓存友好）
-//   systemPrompt.context()  易变段（渲染为「Current runtime context」快照，
-//                           语义本来就是逐轮替换）
-// 于是 SpecRune 的 stable/volatile 二分在 DSH 上是天然的。
-//
-// **异步注入的两种姿势，按贡献点类型分。** `section.text` / `context.text` 是同步
-// 接口（源码里直接调用，不 await），而注入桥是异步的，所以内容都在 assemble
-// waterfall 里 await 完再落：
-//   - 稳定段（section）：覆写 `entry.text` 即可。sections 没有 refresh 重读，
-//     覆写值在整轮存活。
-//   - 易变段（context）：**必须走 `text` 回调 + 缓存**。DSH 的
-//     `systemPrompt.refreshContext()` 在每步请求准入前对已注册 context provider
-//     重读 text（`resolveContext`），waterfall 对 `entry.text` 的覆写活不过这次
-//     重读——静态串（含空串占位）会把覆写值刷掉（历史 bug：逐轮面包屑从未到达
-//     模型）。回调纯同步只读缓存，waterfall 算好后写缓存。
 
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
@@ -36,7 +10,7 @@ import { isCmdShim, locateSpecruneBinary, specruneSpawnPlan } from "./locate.js"
 import { createActiveRepoRecorder } from "./panel_follow.js";
 
 // 拉起失败几乎总是环境性的（二进制不在 PATH、权限不足），重试不会变好，而每次重试
-// 都在 Agent 的关键路径上。连续 3 次失败冷却 30 秒。
+// 都在 Agent 的关键路径上。
 const MAX_SPAWN_FAILURES = 3;
 const RETRY_COOLDOWN_MS = 30_000;
 
@@ -283,7 +257,7 @@ function killTree(child) {
 
 const bridge = new HookBridge();
 
-// 当前没有调用点（派发路径已改走桥），保留是为下一次需要 JSON 子命令时免重写；
+// 当前没有调用点，保留是为下一次需要 JSON 子命令时免重写；
 // 它同样走 specruneSpawnPlan，别在这里退回裸 spawn。
 //
 // 与桥分开：桥讲 LSP 帧、只服务两个只读方法；
@@ -318,8 +292,7 @@ const INJECTION_SENTINEL = "<!-- specrune-hook-injected -->";
 
 // 派发时记录 childId→role：prepareContinuable 的 request 带 sessionId（即
 // childId），子代理首轮 assemble 同进程查表——把角色正文带给主形态注入。
-// 替代自造种子（种子格式与宿主 v4 会话校验/渲染器不兼容，见 compileSeed
-// 注释）；500 条上限淘汰防长宿主无界增长（旧映射属已结束的子代理）。
+// 500 条上限淘汰防长宿主无界增长（旧映射属已结束的子代理）。
 const roleByChild = new Map();
 
 // 命令 handler 找技能正文的两处落点：项目共享根，然后全局根。
@@ -411,9 +384,8 @@ export const createRepoRootResolver = ({ explicitRoot, sessionCwd }) => {
       return undefined;
     }
     const found = resolveRepoRoot(cwd);
-    // 判据对齐 CLI 侧（context.go）：只看 .specrune 目录会把无 workflow.md 的
-    // 配置目录残留误判成项目，家目录会话被灌无关上下文。禁用标记同理——
-    // 每轮都查，删除标记后无需重启宿主即可恢复。
+    // 只看 .specrune 目录会把无 workflow.md 的
+    // 配置目录残留误判成项目，家目录会话被灌无关上下文。
     const ok =
       existsSync(join(found, ".specrune", "workflow.md")) && !projectDisabled(found)
         ? found
@@ -431,6 +403,14 @@ const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 // 面板跟随信号（实现见 panel_follow.js）。
 const recordActiveRepo = createActiveRepoRecorder(MODULE_DIR, debug);
 
+/**
+ * 读一份代理定义的正文（frontmatter 之后的部分）。
+ *
+ * DSH **没有**代理定义目录扫描机制——全仓只有 `.dsh/skills` 被扫，没有 `.dsh/agents`。
+ * 所以这个文件不会被宿主自动加载，得我们自己读。
+ *
+ * @returns 正文；文件不存在或读不出时返回 null。
+ */
 function readAgentBody(role) {
   try {
     const raw = readFileSync(join(MODULE_DIR, "agents", `specrune-${role}.md`), "utf8");
@@ -443,7 +423,7 @@ function readAgentBody(role) {
   }
 }
 
-/** 派发时兜底的角色技能加载指令（req:subagents#subagent-skill-loading）。
+/** 派发时兜底的角色技能加载指令。
  * research 没有角色技能，返回空串。 */
 function roleSkillInstruction(role) {
   const skill = role === "implement" ? "specrune-before-dev" : role === "check" ? "specrune-review" : "";
@@ -456,7 +436,7 @@ function roleSkillInstruction(role) {
 // startInProcessRun）：它构造子 Agent、投递 prompt、返回 {id, result, dispose} 的 run
 // ——正是 subagents.start 对 provider.start 的全部要求。
 //
-// 不能写裸包名 import：本插件在项目目录里，普通 Node 解析走不到 app 的 node_modules。
+// 不能写裸包名 import：普通 Node 解析走不到 app 的 node_modules。
 // 改按 Electron 约定定位 app 目录后用文件 URL import——process.resourcesPath 在标准安装
 // 和 ELECTRON_RUN_AS_NODE 子进程里都指向 <app>/Contents/Resources；env 兜底覆盖非标准布局。
 let subagentDriverPromise;
@@ -534,8 +514,7 @@ export const createVolatileCache = (limit = VOLATILE_CACHE_LIMIT) => {
 
 export function apply(ctx, config) {
   // **仓库根不能在这里定死。** apply 在宿主启动时跑一次，那时的 process.cwd() 是宿主
-  // 进程自己的目录，不是会话的工作目录——resolveRepoRoot 会一路向上找不到 .specrune，
-  // 退化成「注入到 home 的 AGENTS.md」。
+  // 进程自己的目录，不是会话的工作目录——resolveRepoRoot 会一路向上找不到 .specrune。
   //
   // 正确来源是**会话自己的 cwd**：`agent.session.header.cwd`。所以仓库根推迟到 assemble
   // 时按会话解析并缓存——同一会话每轮都解析一遍是白付 stat 成本。
@@ -556,8 +535,6 @@ export function apply(ctx, config) {
   //
   // 环境变量只作兜底：DSH 不保证把 session id 导出给插件进程。两者都没有时退化为进程级
   // 键并**明确告警**——多会话并行时进程级键会把两个会话认成同一个（静默错绑比降级更危险）。
-  // 归一导出（context_key.test.mjs 覆盖）：env 兜底与显式 id 走同一逻辑
-  // （review 指出旧宿主 env 带 session- 前缀时，不归一会双键漂移）。
   const contextKeyFor = (sessionId) => {
     const id = String(sessionId || "").trim();
     // 前缀归一：新宿主 env 的 DSH_SESSION_ID 是裸 uuid，旧版带 session- 前缀，
@@ -597,7 +574,7 @@ export function apply(ctx, config) {
   // 相同，旧值就是对值；error（协议/数据错）不复用，避免把坏数据钉死。
   const stableCache = new Map();
 
-  // 降级告警（req:architecture#bridge-degradation-contract「降级必须留日志」）：debug() 要
+  // 降级告警：debug() 要
   // SPECRUNE_PLUGIN_DEBUG=1 才可见，桥持续挂掉时用户只看到「规范好像没生效」。按 reason
   // 去重，一次性 stderr。
   const warnedBridgeDown = new Set();
@@ -623,6 +600,9 @@ export function apply(ctx, config) {
   // 算好写入缓存。回调收到的 context 即 assembleContextFor(agent) 产物，取
   // agent.session.id 推导的键与 waterfall 侧逐字一致。
   const volatileCache = createVolatileCache();
+  // `section.text` / `context.text` 是同步
+  // 接口（源码里直接调用，不 await），而注入桥是异步的，所以内容都在 assemble
+  // waterfall 里 await 完再落
   const disposeVolatile = ctx.systemPrompt.context({
     name: VOLATILE_CONTEXT,
     order: ctx.systemPrompt.getContextOrder("SUBAGENT_DELEGATION"),
@@ -662,7 +642,7 @@ export function apply(ctx, config) {
         recordActiveRepo(root);
       }
 
-      // 子代理判定（对齐 opencode 的 parentID 判定，req:injection-runtime#workflow-state-decision）：
+      // 子代理判定（对齐 opencode 的 parentID 判定）：
       // 真子代理的 header 带 origin:"subagent"，模型切换分叉的延续会话没有该字段；
       // delegationDepth>0 作补充判据——持久化恢复等边缘路径可能只带这一个字段。判定成立时
       // workflow.state 带 role:"subagent"，Go 侧对无指针的子代理渲染 delegated 面包屑。
@@ -672,8 +652,7 @@ export function apply(ctx, config) {
         (session?.header?.delegationDepth ?? 0) > 0;
 
       // 子代理角色正文：查 childId→role 映射（prepareContinuable 写入），
-      // 命中则在稳定段头部附该角色的代理正文——替代种子通道（种子里的
-      // 角色正文随种子废弃）。未命中（generic subagent 等其他派发）不附。
+      // 命中则在稳定段头部附该角色的代理正文。未命中（generic subagent 等其他派发）不附。
       let rolePrelude = "";
       if (isSubagent) {
         const role = roleByChild.get(String(sessionId || ""));
@@ -798,9 +777,6 @@ export function apply(ctx, config) {
   // 等它结束、抓结论——递归闸门、深度预算、工具过滤、persona、会话持久化全由 DSH 负责。
   // SpecRune 只负责在派发前把 curated context 塞进子代理看得到的地方。
   //
-  // 反过来说，**实现 start() 是错的路**：那是「外部后端」契约，provider 得自己起子会话
-  // 并返回 run handle；那样写只能把 prompt 原样当结论返回——子代理根本没跑。
-  //
   // 为什么是三个 provider，而不是一个：
   //
   // 角色必须能精确指定。DSH 把「选哪个 provider」放在**配置**里（dsh-tool-subagent 的
@@ -823,29 +799,16 @@ export function apply(ctx, config) {
   const SPECRUNE_ROLES = ["implement", "check", "research"];
 
   /**
-   * 读一份代理定义的正文（frontmatter 之后的部分）。
-   *
-   * DSH **没有**代理定义目录扫描机制——全仓只有 `.dsh/skills` 被扫，没有 `.dsh/agents`。
-   * 所以这个文件不会被宿主自动加载，得我们自己读。
-   *
-   * 正文用 Pi 版而非 Claude 版：Claude 版写的是「你的上下文没有预加载，自己去跑
-   * specrune context compile」——那是**拉模式**。DSH 走**推模式**（seed 已把上下文送达），
-   * 与 Pi/OpenCode 同构，所以取它们的正文。
-   *
-   * @returns 正文；文件不存在或读不出时返回 null（调用方据此报错）。
-   */
-
-  /**
    * 造一个角色 provider。
    *
-   * 三个 provider 只差 `role` 这一个值，其余逻辑（编译、组种子、报错）完全一样——
+   * 三个 provider 只差 `role` 这一个值，其余逻辑（报错）完全一样——
    * 所以是工厂，不是三份复制。
    */
   const makeRoleProvider = (role) => {
     const provider = ({
     name: `specrune-${role}`,
     // 不继承父上下文：SpecRune 的设计前提是子代理拿**编译过的**任务上下文，而不是父
-    // 会话的全部历史（req:injection-chain#subagent-dispatch）。父上下文由 seed 显式注入。
+    // 会话的全部历史。
     inheritsParentContext: false,
     // 本地 provider 的能力位全开：DSH 的本地运行时（startLocal）真的实现了这些——它自己
     // 构造子 agent，能执行 depthLimit、挂 outputSchema 的 scoped runtime、经
@@ -864,11 +827,10 @@ export function apply(ctx, config) {
      * fresh, so it contributes no seed"）。子代理会话由宿主全权构造
      * （descriptor + turn 账本 + system + user），天然符合 v4 会话格式。
      *
-     * 此前的自造种子（user 首条 + 自带 end-seed）不符合 v4 校验的三层要求
+     * 自造种子（user 首条 + 自带 end-seed）不符合 v4 校验的三层要求
      * （system 首条 protected head / turn 账本 / inherited 标记），子代理
      * 历史会话加载全部报 corrupt；补全格式后又撞宿主渲染器崩溃（种子区
-     * turn 事件）。角色正文与任务上下文改走主形态注入的 systemPrompt 通道
-     * （见 apply 的 isSubagent 分支与 roleByChild）。
+     * turn 事件）。
      */
     async compileSeed() {
       return {};
@@ -878,13 +840,13 @@ export function apply(ctx, config) {
      * 工具派发路径（dsh-tool-subagent → manager.start → provider.start）。
      *
      * manager.start 直接调 provider.start，没有 start 就是 TypeError。这里对齐官方 spawn
-     * provider 的做法：编译种子后委托 startInProcessRun，由它构造子 Agent、投递 prompt、
+     * provider 的做法：委托 startInProcessRun，由它构造子 Agent、投递 prompt、
      * 返回 {id, localAgent, result, dispose} 的 run。
      */
     async start(request) {
       const startInProcessRun = await loadSubagentDriver();
       const { seed } = await provider.compileSeed(request);
-      // 工具派发路径的角色传递（二轮 review：映射回写有启动竞态——
+      // 工具派发路径的角色传递（映射回写有启动竞态——
       // startInProcessRun 返回前子代理可能已进首轮 assemble，run.id 回写
       // 晚于注入）。本路径 request 无预分配 childId（宿主 spec 的 childId
       // 仅 continuable 续聊携带），映射无法前置——改走 prompt 前缀：

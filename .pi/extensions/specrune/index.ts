@@ -1,44 +1,5 @@
 /**
  * SpecRune — Pi Agent 扩展
- *
- * 职责边界（有意做窄）：这个文件不做任何领域逻辑。
- * 会话上下文编译、任务状态推导、注入快照留存，全部在 Go 侧；子代理派发交给宿主
- * 自己的工具（req:subagents#subagent-host-dispatch）。扩展只做三件事：
- *   1. 解析项目根；
- *   2. 按 Pi 的事件契约转发；
- *   3. 把结果摆到 Pi 能消费的位置。
- *
- * 本扩展不注册任何模型工具，也不自带子代理运输层。宿主装了子代理扩展（billion-context
- * 的 acp_delegate、pi-subagents 家族的 subagent 与 Agent）时，派发由模型
- * 直接调用那个工具完成，本扩展只负责把「该派发什么、交给谁、带什么前置记录」写进
- * prompt 稳定段。这样 SpecRune 不与任何一家子代理扩展的实现细节耦合，也不会在宿主
- * 没有派发能力时假装有。
- *
- * 上游的等价扩展在进程内重新实现了一遍上下文编译（YAML 解析、JSONL
- * 读取、路径归一化），与它命令行侧的版本是两套代码，长期必然漂移——同一个字段
- * 在两处被解释成不同含义时，没有任何测试会失败，只会有一个用户报告「注入的内容
- * 不对」。本扩展不复刻那套实现。
- *
- * 三个必须遵守的契约：
- *
- * 1. 逐轮上下文走 per-call stdio 桥：每次请求 spawn 一个 `specrune hook-serve`
- *    子进程，发一帧、读一帧、随即终止（req:architecture#injection-bridge-process-shape）。
- *    req:injection-chain#injection-pipeline-hard-constraints 的意图是「注入不阻塞推理循环」，它的实现形态是 per-call：宿主永远
- *    只等 BRIDGE_FALLBACK_MS，超时即降级，绝不把进程留在后台。
- *    稳定段进 pi 的结构化 prompt 段（systemPromptOptions.sections，pi 负责
- *    逐字节稳定与 delta 追补）；易变段与面包屑走 append-only 消息。
- *    派发指引进另一个独立段 specrune-dispatch（req:subagents#host-dispatch-brief）。
- *
- * 2. 扩展内不做任何同步 exec，也没有 `execFile` 调用面。
- *    逐轮桥是 `spawn` + stdio；`specrune context compile` 由子代理自己跑
- *    （req:injection-chain#subagent-dispatch），扩展不代劳。
- *
- * 3. 子会话里不激活工作流（递归闸门）。
- *    进程内子会话与父会话共享进程环境，环境变量闸门因此失效。替代判据：
- *    pi-subagents（以及 /fork、/clone）创建的子会话经 newSession({parentSession})
- *    产生，会话头首行含 parentSession 字段——扩展在 session_start 读该字段，
- *    是子会话就不做工作流注入、也不注入派发指引。判定宁漏关不误关：
- *    读失败按主会话处理并告警，误关会让子会话收到主会话的注入。
  */
 
 import { spawn } from "node:child_process";
@@ -48,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 // BRIDGE_FALLBACK_MS 是「等不到响应就降级」的兜底，**不是**决定成败的预算。
 //
-// 预算档位表只在 Go 侧（`cli/hookserve.go` 按方法查表，req:architecture#bridge-budget-tiers）：两个宿主
+// 预算档位表只在 Go 侧（`cli/hookserve.go` 按方法查表）：两个宿主
 // 共用同一座桥，预算只能有一个来源。
 //
 // 它必须大于桥的最高档（800ms），否则兜底会抢在档位之前掐掉请求，那等于把预算
@@ -56,21 +17,21 @@ import { fileURLToPath } from "node:url";
 const BRIDGE_FALLBACK_MS = 1_500;
 const RUNTIME_CONTEXT_TYPE = "specrune-runtime-context";
 
-// 宿主自带的子代理工具名（req:subagents#subagent-host-dispatch）：本扩展不再自带运输层，
+// 宿主自带的子代理工具名：
 // 派发由宿主的模型工具完成，这里只做「本会话有没有派发能力」的识别，并把指引指向实际
 // 存在的那个工具。顺序即优先序——billion-context 的 acp_delegate、pi-subagents 的
-// subagent、pi-subagents 家族的 Agent。识别不到就不假装有（req:subagents#host-dispatch-guard）。
+// subagent、pi-subagents 家族的 Agent。识别不到就不假装有。
 const DELEGATE_TOOL_HINTS = ["acp_delegate", "subagent", "Agent"] as const;
 
-// 派发指引进哪个 prompt 段（与 specrune-context 并列，req:injection-chain#subagent-dispatch）。
+// 派发指引进哪个 prompt 段（与 specrune-context 并列）。
 const DISPATCH_SECTION = "specrune-dispatch";
 
 // 与 Go 侧 specrune.InjectionSentinel 同值：编译产物不含哨兵，由扩展置于 prompt 之首，
-// 保持「上下文块可被识别去重」的约定（req:injection-chain#injection-pipeline-hard-constraints）。
+// 保持「上下文块可被识别去重」的约定。
 const INJECTION_SENTINEL = "<!-- specrune-hook-injected -->";
 
 // SPECRUNE_PLUGIN_DEBUG 打开后，注入的关键节点各打一行到 stderr，格式与
-// `plugins/opencode/src/plugin.ts` 逐字对齐。
+// `plugins/opencode/src/plugin.ts` 对齐。
 //
 // 插件跑在宿主进程里，出问题时唯一的观测口就是宿主日志——没有它，「没注入」与
 // 「注入了但内容为空」在外部看来是同一件事。
@@ -81,7 +42,7 @@ function debug(msg: string): void {
 }
 
 
-// per-call 注入桥（req:injection-chain#injection-pipeline-hard-constraints / req:architecture#injection-bridge-process-shape）
+// per-call 注入桥
 //
 // 逐轮上下文获取走「每次调用 spawn 一个 `specrune hook-serve` 子进程，发一帧、读一帧、
 // 随即终止」。宿主只等 BRIDGE_FALLBACK_MS，超时即降级，绝不阻塞推理循环。
@@ -93,9 +54,8 @@ const MAX_SPAWN_FAILURES = 3;
 const RETRY_COOLDOWN_MS = 30_000;
 const HEADER_END = "\r\n\r\n";
 
-// npm 全局安装的 Windows bin 只有 specrune.cmd，没有 .exe；spawn 不能直接执行
-// .cmd（req:npm/npm-distribution#launcher-contract）。定位顺序见
-// locateSpecruneBinary；任何一档命中 .cmd / .bat 都经 cmd.exe 拉起。
+// npm 全局安装的 Windows bin 只有 specrune.cmd，没有 .exe；spawn 不能直接执行 .cmd。
+// 定位顺序见 locateSpecruneBinary；任何一档命中 .cmd / .bat 都经 cmd.exe 拉起。
 type BinarySpec = { command: string; viaCmd: boolean };
 
 // npm 平台包映射表：出处是 npm/cli/lib/platforms.cjs（installer-core 直接 import 它）。
@@ -121,8 +81,7 @@ const BUNDLED_SPECRUNE = "__SPECRUNE_BUNDLED_BIN__";
 const PROJECT_STATE_REL = [".specrune", ".state", "plugins", "pi.json"];
 
 // hook-serve 写入的自动升级状态；扩展只读，路径与 Go 侧 autoUpdateStatePath 一致。
-// 提示只允许进易变段（append-only 消息），不得进入结构化 prompt 段
-// （req:upgrade-contract#auto-update-contract / req:injection-chain#injection-pipeline-hard-constraints）。
+// 提示只允许进易变段（append-only 消息），不得进入结构化 prompt 段。
 const AUTO_UPDATE_STATE_REL = [".specrune", ".state", "auto-update.json"];
 const AUTO_UPDATE_NOTICE_LIMIT = 16;
 // 状态文件在项目目录内，内容不可信：手工命令只接受 Go 侧生成的两条精确形状
@@ -236,8 +195,7 @@ function findOnPathBinary(): BinarySpec | undefined {
 // **PATH 排在注入路径之前是刻意的**。安装期把「哪一份」钉死进状态/注入值时，用户
 // 之后换安装方式（scoop、npm -g、自建 bin、新版本）都不会生效，症状是「我明明换了
 // 新版本，注入却永远走旧的那份」。PATH 是用户唯一能自己拨动的杆杆，让它有最终
-// 话语权；注入值与状态退回「PATH 上没有才用」的兜底位置
-// （req:npm-distribution#install-awareness）。
+// 话语权；注入值与状态退回「PATH 上没有才用」的兜底位置。
 //
 // viaCmd 只由扩展名决定：注入档与 npm 档通常是原生平台二进制，但 SPECRUNE_BIN
 // 或安装时的覆盖可能指向 .cmd shim，漏判会让 Windows 上的 spawn 直接 EINVAL。
@@ -284,8 +242,7 @@ function spawnSpecrune(
 // 只 kill 它会把真正的 specrune 子进程留下；taskkill /pid <pid> /T /F 才是整棵树。
 //
 // 只允许在超时 / 管道异常路径调用：成功或 error 应答的收尾必须走
-// settleBridgeProcess，否则升级进程会作为 hook-serve 的后代被一起杀掉
-// （req:upgrade-contract#auto-update-contract）。
+// settleBridgeProcess，否则升级进程会作为 hook-serve 的后代被一起杀掉。
 function killSpecrune(child: ReturnType<typeof spawn>, viaCmd: boolean): void {
   if (!viaCmd) {
     try {
@@ -318,7 +275,7 @@ function killSpecrune(child: ReturnType<typeof spawn>, viaCmd: boolean): void {
 // BRIDGE_EXIT_GRACE_MS 是成功收尾后等桥自行退出的窗口。
 //
 // 不能一拿到响应就 taskkill /T /F：升级进程是 hook-serve 的后代，杀树会把它一起
-// 杀光，状态停在 started 且同版本不再重试（req:upgrade-contract#auto-update-contract）。
+// 杀光，状态停在 started 且同版本不再重试。
 // 关 stdin 后桥按协议读到 EOF 退出；超过这个窗口仍活着才按异常处理。
 const BRIDGE_EXIT_GRACE_MS = 1_000;
 
@@ -364,18 +321,18 @@ interface CallResult<T> {
 }
 
 // BUDGET_MISS_EXIT_CODE 与 core/internal/cli/hookserve.go 的 hookServeBudgetMissExitCode
-// 是同一个数：桥按预算主动放弃时用这个退出码收场（req:architecture#bridge-budget-tiers）。
+// 是同一个数：桥按预算主动放弃时用这个退出码收场。
 //
 // 它是宿主区分「本轮没答案，但不是故障」与「真出事」的唯一凭据。没有它，零字节 +
 // 退出码 0/1 对宿主不可区分，一次偶发改慢就被累加成三次「连续失败」、升格成 30
-// 秒注入停摆（req:architecture#bridge-degradation-contract）。
+// 秒注入停摆。
 const BUDGET_MISS_EXIT_CODE = 3;
 
 // HookBridge 是一次性的注入桥：**每次调用 spawn 一个 `specrune hook-serve` 子进程，
-// 发一帧、读一帧、随即终止**（req:architecture#injection-bridge-process-shape）。
+// 发一帧、读一帧、随即终止**。
 //
 // 不做常驻：常驻唯一的收益是省掉重复的 `BuildSessionContext`，而缓存 TTL 1s、每轮只
-// 调一次，那个节省从不发生（req:architecture#bridge-no-cache）。per-call 后新进程没有状态。
+// 调一次，那个节省从不发生。per-call 后新进程没有状态。
 //
 // **一次调用只发一帧、只读一帧，所以响应错配在结构上不可能发生**——child 引用、请求表、
 // 按 id 配对、存活探测、跨调用的缓冲累积全都不需要，它们都是为常驻服务的。
@@ -401,7 +358,7 @@ class HookBridge {
       try {
         const spec = locateSpecruneBinary();
         viaCmd = spec.viaCmd;
-        // detached: false —— 父子同生共死，不做后台进程（req:architecture#injection-bridge-process-shape）。
+        // detached: false —— 父子同生共死，不做后台进程。
         child = spawnSpecrune(spec, ["hook-serve"], {
           cwd: root,
           windowsHide: true,
@@ -431,7 +388,7 @@ class HookBridge {
         clearTimeout(timer);
         // 读完即毁：关 stdin 让 Go 侧读到 EOF 正常退出。成功与 error 帧都是桥
         // **已经应答**的收尾：给桥一个短窗口自行退出，**不杀进程树**——升级进程
-        // 是桥的后代，taskkill /T 会连它一起杀掉（req:upgrade-contract#auto-update-contract）。
+        // 是桥的后代，taskkill /T 会连它一起杀掉。
         // 只有超时 / 管道异常才立即杀树。
         try {
           child.stdin?.end();
@@ -442,7 +399,7 @@ class HookBridge {
         else settleBridgeProcess(child, viaCmd);
         resolve(result);
       };
-      // 超时**必须**计入熔断（req:architecture#bridge-degradation-contract）：这段预算防的是「桥还在但不回话」——卡死、
+      // 超时**必须**计入熔断：这段预算防的是「桥还在但不回话」——卡死、
       // 死锁、git 探测挂起。只计 spawn 失败的话，这类卡死每轮都重试、永不冷却，
       // 症状恰好是熔断当初要消灭的「注入时灵时不灵且零报错」。
       const timer = setTimeout(() => {
@@ -485,14 +442,13 @@ class HookBridge {
           finish({ ok: false, reason: "dead" } as CallResult<T>);
           return;
         }
-        // 桥的 error 是**裸字符串**（不是 JSON-RPC 的那个对象）：hook-serve
-        // 刻意不走守护进程那套带 jsonrpc 字段与令牌的自研协议（req:architecture#injection-bridge-process-shape 无鉴权面）。
+        // 桥的 error 是**裸字符串**（不是 JSON-RPC 的那个对象）。
         const err = frame["error"];
         if (typeof err === "string" && err.length > 0) {
           finish({ ok: false, reason: "error", message: err } as CallResult<T>);
           return;
         }
-        // 一次成功往返清零连续失败计数（req:architecture#bridge-degradation-contract）。缺了它，偶发超时会在长会话里
+        // 一次成功往返清零连续失败计数。缺了它，偶发超时会在长会话里
         // 攒满三次、把一条基本健康的桥打进 30 秒冷却，而告警写的是「连续 3 次」
         // ——与事实相反（对齐 plugins/opencode/src/plugin.ts 的同名调用）。
         this.noteSuccess();
@@ -538,7 +494,7 @@ class HookBridge {
   // noteFailure 累计失败并决定是否进入冷却。
   //
   // 熔断在 per-call 下**比常驻版更要紧**：per-call 每轮都 spawn，二进制缺失会让每轮都
-  // 失败，熔断是唯一的止血手段（req:architecture#bridge-degradation-contract）。
+  // 失败，熔断是唯一的止血手段。
   //
   // 冷却要**显式告警**而不静默失败：降级还在跑（保留上一轮的块），用户看到的现象只是
   // 「规范好像没生效」，没人知道原因。
@@ -706,7 +662,7 @@ function getKey(event: unknown, ctx?: PiContext): string {
   if (fromEvent) return fromEvent;
   const fromCtx = lookup(ctx);
   if (fromCtx) return fromCtx;
-  // 变量名必须与 Go 侧权威名一致（specrune.EnvContextID，req:cli-contract#env-contract-table 契约表）。
+  // 变量名必须与 Go 侧权威名一致（specrune.EnvContextID）。
   // 改名时同步守护测试 TestPiExtensionSessionBridge。
   const fromEnv = (process.env.SPECRUNE_CONTEXT_ID || "").trim();
   if (fromEnv) return fromEnv;
@@ -781,7 +737,7 @@ function scopedKey(key: string, root: string): string {
   return `${key}::${root}`;
 }
 
-/** 取指定模式的会话上下文；守护进程不可用时返回 null（调用方降级）。 */
+/** 取指定模式的会话上下文；不可用时返回 null（调用方降级）。 */
 async function fetchContext(root: string, key: string, mode: string): Promise<string | null> {
   const res = await bridge.call<{ text?: string }>(
     "session.context",
@@ -843,8 +799,7 @@ interface AutoUpdateNotice {
  *
  * `started` 不能只看「有 plugins」：安装器缺失 / spawn 失败的条目也在数组里，
  * 但状态是 skipped/failed，宣称「宿主插件将在后台更新」是在说反话。`completed`
- * 则相反——它必须保留「本次启动过插件」这个事实，否则插件更新后的重启提醒会丢
- * （req:upgrade-contract#auto-update-contract）。
+ * 则相反——它必须保留「本次启动过插件」这个事实，否则插件更新后的重启提醒会丢。
  */
 function autoUpdatePluginProgress(state: AutoUpdateFile): { started: number; pending: number } {
   const entries = Array.isArray(state.plugins) ? state.plugins : [];
@@ -948,7 +903,7 @@ function detectDelegateTool(pi: PiApi): string | undefined {
     active = pi.getActiveTools?.() || [];
   } catch {
     // 取不到活动工具集就当作「没有派发能力」：宁可不派发，也不把一个不存在的工具
-    // 写进 prompt（req:subagents#host-dispatch-guard）。
+    // 写进 prompt。
     return undefined;
   }
   // 宿主也可能给对象列表（`{name, …}`）。只认字符串会把「有工具」读成「没工具」，
@@ -964,11 +919,9 @@ function detectDelegateTool(pi: PiApi): string | undefined {
 /**
  * 派发指引。
  *
- * 这段文字原先挂在已删的派发工具的 promptGuidelines 上，工具没了，载体换成 prompt 稳定段
- * （req:injection-chain#subagent-dispatch 里 research 三条触发线的三处消费文案之一；
- * 措辞须与 workflow 模板、brainstorm skill 语义一致）。
+ * 措辞须与 workflow 模板、brainstorm skill 语义一致。
  *
- * 两种宿主面差别很大，不能一句话带过（req:subagents#host-dispatch-detection）：
+ * 两种宿主面差别很大，不能一句话带过：
  * pi-subagents 家族从 `.pi/agents/<type>.md` 加载角色定义，直接传角色名即可；
  * billion-context 的 acp_delegate 用的是它自己的固定角色（worker/reviewer/researcher…），
  * 不读 `.pi/agents`——所以指引里得给出映射表，并让子代理自己先读角色定义。
@@ -1046,10 +999,9 @@ export default function specruneExtension(pi: PiApi): void {
    * 逐轮注入。
    *
    * 稳定内容写进 pi 的结构化 prompt 段（systemPromptOptions.sections）：pi 会
-   * 按段名包标签、只在变化时向 transcript 追补 delta，前缀缓存因此天然安全
-   * （req:injection-chain#injection-pipeline-hard-constraints）。返回 systemPrompt 是「整体替换该 run 的 prompt」的重手段，
+   * 按段名包标签、只在变化时向 transcript 追补 delta，前缀缓存因此天然安全。返回 systemPrompt 是「整体替换该 run 的 prompt」的重手段，
    * 只在老宿主没有 sections 时才退化为它。
-   * 逐轮变化的易变项与面包屑走 append-only 消息，变化时才追加（req:injection-chain#injection-pipeline-hard-constraints）。
+   * 逐轮变化的易变项与面包屑走 append-only 消息，变化时才追加。
    */
   pi.on?.("before_agent_start", async (event, ctx) => {
     if (childSession) return undefined;
@@ -1069,7 +1021,7 @@ export default function specruneExtension(pi: PiApi): void {
         debug(`注入 STABLE ${Buffer.byteLength(stable, "utf8")} 字节 session=${key}`);
       } else {
         // stable 为 undefined 即微缓存本就没命中，没有可回退的东西——如实记跳过。
-        // 「没注入」与「注入了但内容为空」在宿主日志里必须能被区分（req:architecture#daemon-lifecycle-retired）。
+        // 「没注入」与「注入了但内容为空」在宿主日志里必须能被区分。
         debug("跳过 STABLE：桥不可用（本轮无微缓存）");
       }
     } else {
@@ -1087,9 +1039,8 @@ export default function specruneExtension(pi: PiApi): void {
     const volatile = await fetchContext(root, key, "volatile");
     const breadcrumb = await fetchBreadcrumb(root, key, currentPrompt(event));
     // 自动升级提示是易变内容：只进 append-only 消息，绝不进 systemPromptOptions.sections。
-    // 两者都为 null 表示桥不可用：保留上一次的块，本轮不追加、不阻塞（req:architecture#daemon-process-retired
-    // 降级）。per-call 之下没有「重起」这个动作——下一次调用本来就是另一个
-    // 全新子进程（冷却期内除外，见 req:architecture#bridge-degradation-contract）。
+    // 两者都为 null 表示桥不可用：保留上一次的块，本轮不追加、不阻塞。per-call 之下没有「重起」这个动作——下一次调用本来就是另一个
+    // 全新子进程（冷却期内除外）。
     if (volatile !== null || breadcrumb !== null) {
       // 只在真正有投递机会时读提示：桥不可用的轮次不标记 seen，下一轮还能送达。
       const autoUpdate = autoUpdateNotice(root);
@@ -1108,7 +1059,7 @@ export default function specruneExtension(pi: PiApi): void {
         const hasCrumb = !!breadcrumb && breadcrumb.trim().length > 0;
         debug(`注入易变段 ${Buffer.byteLength(combined, "utf8")} 字节（面包屑 ${hasCrumb ? "有" : "无"}）`);
       } else if (combined) {
-        // append-only 的正常结果：与上一轮逐字节相同就不重复送达（req:injection-chain#injection-pipeline-hard-constraints）。
+        // append-only 的正常结果：与上一轮逐字节相同就不重复送达。
         // 这不是降级，如实记成「未变化」而不是「跳过」，免得被误读成故障。
         debug("易变段未变化：与上一轮逐字节相同，按 append-only 不重复送达");
       } else {
@@ -1155,8 +1106,7 @@ export default function specruneExtension(pi: PiApi): void {
    * / 清不掉会话指针。
    *
    * 必须同时拦两个 shell 工具：POSIX 上是 `bash`，Windows 上是
-   * `powershell`（pi 的 ToolName 联合类型里两者并存）。曾只拦 bash，
-   * Windows 上整条身份链路断死，这是本次修复的主因。注入语法与引号
+   * `powershell`（pi 的 ToolName 联合类型里两者并存）。注入语法与引号
    * 转义按目标 shell 分别处理，变量名用 Go 侧权威名 SPECRUNE_CONTEXT_ID。
    * 这是身份通道而非工作流注入，子会话里同样保留。
    */

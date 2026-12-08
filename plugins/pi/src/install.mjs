@@ -1,19 +1,11 @@
-// specrune-pi 安装器 adapter。
-//
-// 通用编排（参数解析、CLI 定位、状态/哈希/原子写、scope 校验、互斥检测、
-// skills 调用、install/uninstall/status 流程）在包内 lib/installer-core.mjs（随包发布，
-// 源码唯一出处是仓库的 npm/cli/lib/installer-core.mjs）；
-// 这里只保留 Pi 的落点、模板、旧挂载擦除与输出差异。
-//
-// 默认按项目安装：Pi 同时加载全局与项目级扩展，同一个扩展两处都在会重复挂
-// hook、每轮注入两次。global 用 -g / --scope global，供跨项目共用时显式选择。
+// 通用编排在包内 lib/installer-core.mjs；这里只保留 Pi 的落点、模板、旧挂载擦除与输出差异。
 import { existsSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // 共享安装核心随插件包发布：stage 把仓库里的 npm/cli/lib/installer-core.mjs 复制成
-// 包内 lib/installer-core.mjs。插件不再依赖 specrune 包——CLI 是机器上的全局共享
+// 包内 lib/installer-core.mjs。插件不依赖 specrune 包——CLI 是机器上的全局共享
 // 二进制，不由每个插件各带一份。源码仓库里没有这份副本，回退到仓库内父包；
 // 两档都解析不到说明插件包缺文件，给可操作错误而不是裸 ERR_MODULE_NOT_FOUND 堆栈。
 const BUNDLED_CORE = new URL("../lib/installer-core.mjs", import.meta.url);
@@ -299,7 +291,6 @@ function detectOtherScope(targets) {
   return { ...other, found, installed: found.length > 0 };
 }
 
-// 测试锁的是「拒绝 + 指出另一 scope + 提示 --force」。
 // 经 npx 运行时用户没有 specrune-pi 这个命令，卸载命令换成 npx 形式（ctx.selfCommand）。
 function otherScopeError(other, _opts, ctx) {
   return (

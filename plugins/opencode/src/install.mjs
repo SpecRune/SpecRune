@@ -1,10 +1,5 @@
-// 通用编排（参数解析、CLI 定位、状态/哈希/原子写、scope 校验、互斥检测、
-// skills 调用、install/uninstall/status 流程）在包内 lib/installer-core.mjs（随包发布，
-// 源码唯一出处是仓库的 npm/cli/lib/installer-core.mjs）；
+// 通用编排在包内 lib/installer-core.mjs；
 // 这里只保留 OpenCode 的落点、模板与互斥探针。
-//
-// 默认按项目安装：OpenCode 会同时发现全局与项目级插件，同一个插件两处都在
-// 会重复挂 hook。global 用 -g / --scope global，供跨项目共用时显式选择。
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -200,7 +195,7 @@ function detectOtherScope(targets) {
   return { ...other, found, installed: found.length > 0 };
 }
 
-// 与迁移前逐字一致：测试锁的是「拒绝 + 指出另一 scope + 提示 --force」。
+// 测试锁的是「拒绝 + 指出另一 scope + 提示 --force」。
 // 经 npx 运行时用户没有 specrune-opencode 这个命令，卸载命令换成 npx 形式（ctx.selfCommand）。
 function otherScopeError(other, _opts, ctx) {
   return (

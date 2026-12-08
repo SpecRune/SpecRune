@@ -1,12 +1,4 @@
 // SpecRune 工作区 —— 客户端半侧（浏览器 bundle，手写契约，零构建工具）。
-//
-// E1 实证约束：require 只能在 factory 体内；slots 必须经 ctx.inject(["slots"]) 声明。
-//
-// 页面骨架逐字对齐官方左侧工作区（dsh-client-ui-schedule 的 TaskManagerPage）：
-//   page → pageScroll → pageContent → pageHeading(h1 + actions)
-// 按钮不放正文里，全部上移到 pageHeading 右侧动作区，并且直接用官方
-// ui-primitives 的 Button / Pill / Modal / SegmentedControl / Input / Icon——
-// 与官方面板同一批原子组件，主题令牌（--dsw-alias-*）天然一致。
 window.__ModuleLoader__.load({
   id: "specrune-panel",
   factory: (require) => {
@@ -14,20 +6,23 @@ window.__ModuleLoader__.load({
     var exports = module.exports;
     Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 
+    // require 只能在 factory 体内。
     const React = require("react");
     const h = React.createElement;
     const { useState, useEffect, useCallback, useRef, Fragment } = React;
+    // 按钮不放正文里，全部上移到 pageHeading 右侧动作区，并且直接用官方
+    // ui-primitives 的 Button / Pill / Modal / SegmentedControl / Input / Icon——
+    // 与官方面板同一批原子组件，主题令牌（--dsw-alias-*）天然一致。
     const P = require("@deepseek-ai/dsh-client-ui-primitives");
     const {
       Button, Pill, Modal, SegmentedControl, Input, Menu, StateDot, MarkdownText,
       IconPlusOutlineRegular, IconChevronRightOutlineRegular,
       IconChevronLeftOutlineRegular,
-      // 卡片化新增：卡片/卡头/工作流栏用到的图标。漏一个就是
+      // 卡片/卡头/工作流栏用到的图标。漏一个就是
       // 整个面板白屏（React 渲染期 ReferenceError 被 slot 边界吞掉）。
       IconBranchOutlineRegular, IconArchiveOutlineRegular,
       IconFolderOpenOutlineRegular, IconWorkspaceTreeOutlineRegular,
       IconChecklistOutlineRegular,
-      // codex 卡片入口。
       IconCodeOutlineRegular,
       // 悬停提示用官方 Tooltip（原生 title 是系统气泡，不是 app 里那种小黑框，
       // 和旁边归档/置顶按钮不一致）。
@@ -36,10 +31,9 @@ window.__ModuleLoader__.load({
 
     // 任务产物标签与 Markdown chrome（模块级常量：MarkdownText 的 labels
     // 要求引用稳定，换新对象会丢弃它的增量渲染缓存）。
-    // 五维（10-19 增「调研」）：research.md 与四件套同权限同截断口径，宿主侧
+    // research.md 与四件套同权限同截断口径，宿主侧
     // DOC_FILES 同步加键；缺文件时 docs[key] 不存在，标签自动不出现。
-    // 六维（10-22 补「审查」）：review.md 是评审台账，与五件套同权限同截断口径；
-    // 缺文件时 docs[key] 不存在，标签自动不出现。
+    // review.md 是评审台账，与五件套同权限同截断口径。
     const DOC_ORDER = ["prd", "design", "implement", "record", "research", "review"];
     const DOC_LABEL = { prd: "PRD", design: "设计", implement: "实施", record: "记录", research: "调研", review: "审查" };
     const MD_LABELS = { code: { copyLabel: "复制", copiedLabel: "已复制" }, footnotes: "脚注" };
@@ -96,8 +90,7 @@ window.__ModuleLoader__.load({
       wtDelete: (repo, path) => api.post(`/specrune/worktrees/delete?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}`),
       wtSetBase: (repo, branch, base) => api.post(`/specrune/worktrees/base?repo=${encodeURIComponent(repo)}&branch=${encodeURIComponent(branch)}&base=${encodeURIComponent(base)}`),
       // 版本升级：真检走 dry-run（文件内容 vs 当前 CLI 模板，不经
-      // .version 标记——标记滞后会产生幽灵提示）；执行用 -y -n（非交互 + 冲突
-      // 另存 .new）；迁移由新版 update 默认执行。
+      // .version 标记——标记滞后会产生幽灵提示）；迁移由新版 update 默认执行。
       updateCheck: (repo) => api.get(`/specrune/project/update-check?repo=${encodeURIComponent(repo)}`),
       runUpdate: (repo) => api.post(`/specrune/project/update?repo=${encodeURIComponent(repo)}`),
     };
@@ -117,11 +110,10 @@ window.__ModuleLoader__.load({
     // 样式版本戳：改样式后如果页面还是旧的，先在 DevTools 里查
     // document.getElementById('specrune-panel-style').dataset.rev——对不上就说明
     // 浏览器/宿主缓存了旧 bundle，而不是样式没生效。
-    // bump 判据（10-22 收紧）：**只改下面 STYLE 模板字符串里的内容才 bump**。
+    // bump 判据：**只改下面 STYLE 模板字符串里的内容才 bump**。
     // 只改 JSX、只改注释、只改组件逻辑都不算——空 bump 会给缓存发假信号，
-    // 将来真出缓存问题时 rev 变化就不再能证明样式真的变了（10-22 实录：
-    // ad90d929 只改了一行注释、d9c11f79 的 client.js 改动就是 rev 本身，
-    // 两次都是空 bump）。提交前用 `git diff` 看一眼 STYLE 段有没有变。
+    // 将来真出缓存问题时 rev 变化就不再能证明样式真的变了。
+    // 提交前用 `git diff` 看一眼 STYLE 段有没有变。
     const STYLE_REV = "2026-11-08.1";
     const STYLE_ID = "specrune-panel-style";
     if (typeof document !== "undefined" && !document.getElementById(STYLE_ID)) {
@@ -887,7 +879,6 @@ body[data-ds-dark-theme] .sp-cards{
       h("svg", { width: 34, height: 34, viewBox: "0 0 16 16", fill: "none", "aria-hidden": "true" },
         h("path", { d: "M4 2h5l3 3v9H4z", stroke: "currentColor", strokeWidth: 1, strokeLinejoin: "round" }),
         h("path", { d: "M6 7h4M6 9.5h4", stroke: "currentColor", strokeWidth: 1, strokeLinecap: "round" }));
-    // 跟随按钮：实心圆点表示「正跟随当前会话项目」，空心表示未跟随。
     // 卡头「−」：官方图库没有减号，按 IconPlusOutlineRegular 的同款几何
     // （16 视窗、1px 描边、currentColor）只留横笔，视觉重量与旁边的「＋」一致。
     const IconMinusOutlineRegular = (props) =>
@@ -977,12 +968,11 @@ body[data-ds-dark-theme] .sp-cards{
     }
 
     /**
-     * 点击时用的**异步**解析（10-19 关键修正）。
+     * 点击时用的**异步**解析。
      *
-     * 旧写法 `taskRefOfSession()` 是同步的：查表要走 fetch，第一次点击时缓存
-     * 还空着，只能返回标题兜底（null）→ 面板跳去项目列表；请求回来后值才进
-     * 缓存，但那次点击已经结束了。用户看到的就是「点了几次都不跳，偶尔才跳」。
-     * 这里改成 await 查表，拿不到才退标题。
+     * 查表要走 fetch，第一次点击时缓存
+     * 还空着。
+     * 这里 await 查表。
      */
     async function resolveSessionTask(sessionId, repo) {
       if (sessionTaskCache.has(sessionId)) return sessionTaskCache.get(sessionId);
@@ -999,9 +989,9 @@ body[data-ds-dark-theme] .sp-cards{
     }
 
     function taskRefOfSession(sessionId, repo) {
-      // ① 权威来源：SpecRune CLI 的会话文件（.specrune/.runtime/sessions/
-      //    dsh_<sessionId>.json 的 current_task），由 task start/finish 维护。
-      //    不可靠的标题匹配只做兜底。
+      // 权威来源：SpecRune CLI 的会话文件（.specrune/.runtime/sessions/
+      // dsh_<sessionId>.json 的 current_task），由 task start/finish 维护。
+      // 不可靠的标题匹配只做兜底。
       const cached = sessionTaskCache.get(sessionId);
       if (cached !== undefined) return cached;
       api.sessionTask(repo, sessionId)
@@ -1047,7 +1037,7 @@ body[data-ds-dark-theme] .sp-cards{
     }
 
 
-    // implement.md 勾选行解析（旧 GUI parseChecklist 同语义）：逐条
+    // implement.md 勾选行解析：逐条
     // {checked, text}；缩进续行并入上一条，``` 围栏内的缩进不算续文。
     function parseChecklist(md) {
       const out = [];
@@ -1100,7 +1090,7 @@ body[data-ds-dark-theme] .sp-cards{
             `已截断：原始 ${state.data.bytes} 字节`)));
     }
 
-    // tab 由页面级持有（10-19）：标签条在页面 header 里渲染，若 tab 状态住在
+    // tab 由页面级持有：标签条在页面 header 里渲染，若 tab 状态住在
     // 本组件内部，点标签只改了 header 的回调、正文读不到新值——表现为
     // 「点了没反应」。状态上提后 header 与正文读同一份。
     function TaskDetail({ repo, taskRef, siblings = [], onOpenTask, onBack, onGoBack, tab, onTab, sortDesc, onSortDesc }) {
@@ -1108,8 +1098,7 @@ body[data-ds-dark-theme] .sp-cards{
       // 当前展开的规范路径（同屏只展开一个）；「返回」优先收起它。
       const [openSpec, setOpenSpec] = useState("");
       // 调研清单里当前展开的文件。`undefined` = 还没点过（默认展开第一份），
-      // `""` = 用户主动全部收起——两者必须区分，否则第一份永远收不起来
-      // （10-19 实录：点第一份没反应）。
+      // `""` = 用户主动全部收起——两者必须区分，否则第一份永远收不起来。
       const [openResearchName, setOpenResearchName] = useState(undefined);
       // 记录清单里当前展开的文件，语义同 openResearchName。
       const [openRecordName, setOpenRecordName] = useState(undefined);
@@ -1125,7 +1114,7 @@ body[data-ds-dark-theme] .sp-cards{
       }, [repo, taskRef]);
 
       // 三种状态都返回同一个形状 {head, body}：加载/失败时头部照样给返回钮，
-      // 否则页面顶部会空一块（旧版把返回钮放在正文里，挪到头部后漏掉了）。
+      // 否则页面顶部会空一块。
       if (state.loading) return {
         head: h("div", { className: "sp-dhead" },
           h("div", { className: "sp-dheadTop" },
@@ -1159,11 +1148,11 @@ body[data-ds-dark-theme] .sp-cards{
       // 关联任务：同项目内共享至少一条规范引用的其他任务（活跃 + 归档）。
       const related = (siblings || []).filter((s) =>
         s.dir !== t.dir && refsOf(s).some((p) => refsOf(t).includes(p)));
-      // 检查清单（implement.md 勾选项）与子任务进度（旧 GUI 概览同款）。
+      // 检查清单（implement.md 勾选项）与子任务进度。
       const checks = parseChecklist(docs.implement?.content);
       const checked = checks.filter((c) => c.checked).length;
       const childTotal = t.children?.length || 0;
-      // 进度来源：有子任务用子任务，否则用 implement 勾选（旧 GUI 同款）。
+      // 进度来源：有子任务用子任务，否则用 implement 勾选。
       const progress = childTotal > 0
         ? { label: "子任务", done: t.childDone || 0, total: childTotal }
         : checks.length > 0 ? { label: "implement 清单", done: checked, total: checks.length } : null;
@@ -1177,10 +1166,10 @@ body[data-ds-dark-theme] .sp-cards{
         t.completedAt && "完成 " + t.completedAt,
         childTotal > 0 && `子任务 ${t.childDone || 0}/${childTotal}`,
       ].filter(Boolean);
-      // 标签条移到页面级 header（10-19 可读性改造）：详情页正文不再自带一条
+      // 详情页正文不自带一条
       // 工具条，头部一行放「返回 + 标题 + 维度标签 + 元信息」，正文整宽阅读。
       // 头部（返回 + 标题 + 元信息 + 维度标签）在这里就地构造，作为 children
-      // 交给页面级渲染（10-19 修正：原先把这些值写进 ref 让页面读，页面在
+      // 交给页面级渲染（把这些值写进 ref 让页面读，页面在
       // 渲染期读到的是上一帧的值——冷启动首帧读到 null（标签整条不显示），
       // 切标签时滑块与正文错开一格。子组件产出的元素随自身渲染一起更新，
       // 父子两处天然读同一份状态。）
@@ -1207,8 +1196,7 @@ body[data-ds-dark-theme] .sp-cards{
             },
             options: keys,
           })));
-      // 概览与文档 tab 同构：内容坐同一层材质框（用户 10-19 反馈：
-      // 概览也要有外框，四个维度视觉一致）。
+      // 概览与文档 tab 同构：内容坐同一层材质框（概览也要有外框，四个维度视觉一致）。
       const overview = h("div", { className: "sp-docBody" },
         progress && h("div", { className: "sp-ovsec" },
           h("div", { className: "sp-ovh" }, `进度 · ${progress.label}`),
@@ -1217,7 +1205,7 @@ body[data-ds-dark-theme] .sp-cards{
               Array.from({ length: progress.total }, (_, i) =>
                 h("span", { key: i, className: "sp-tick" + (i < progress.done ? " on" : "") }))),
             h("span", { className: "sp-ticksn" }, `${progress.done} / ${progress.total}`))),
-        // 检查清单（概览内，旧 GUI 同款）：恒显示，空态如实说明。
+        // 检查清单（概览内）：恒显示，空态如实说明。
         h("div", { className: "sp-ovsec" },
           h("div", { className: "sp-ovh" }, `检查清单 · ${checks.length ? `${checked}/${checks.length}` : "无"}`),
           checks.length === 0
@@ -1264,7 +1252,7 @@ body[data-ds-dark-theme] .sp-cards{
           h(MarkdownText, { text: docs[activeTab].content, labels: MD_LABELS })),
         docs[activeTab].truncated && h("div", { className: "sp-note" },
           `已截断：原始 ${docs[activeTab].bytes} 字节，仅显示前 1 MiB`));
-      // 调研维度（10-19 用户裁决 B）：先列文件清单（宿主已按 mtime 从晚到早排好），
+      // 调研维度：先列文件清单（宿主已按 mtime 从晚到早排好），
       // 点哪份展开哪份；同屏只展开一份，默认展开第一份。单文件 research.md 也走
       // 同一个视图（清单只有一项），两种形态视觉一致。
       const researchItems = researchFiles.length > 0
@@ -1309,7 +1297,7 @@ body[data-ds-dark-theme] .sp-cards{
                 f.truncated && h("div", { className: "sp-note" }, `已截断：原始 ${f.bytes} 字节，仅显示前 1 MiB`)));
           })));
       // 记录维度：sessionRecords 已由宿主按文件名（UTC 时间戳）倒序；
-      // record.md 作为历史兼容项固定附在清单末尾，不再按 mtime 重排，默认展开
+      // record.md 作为历史兼容项固定附在清单末尾，不按 mtime 重排，默认展开
       // 第一项。结构/样式完全复用调研清单，不另加 CSS。
       const recordItems = sessionRecords.slice();
       if (docs.record) {
@@ -1360,11 +1348,10 @@ body[data-ds-dark-theme] .sp-cards{
      *
      * 为什么要这样绕：头部（返回 + 标题 + 维度标签）要跟正文同帧更新，而
      * 父组件拿不到子组件的返回值——`h(TaskDetail, …)` 只是创建元素，
-     * `detail.head` 读到 undefined，头部整块不渲染（10-19 实录：打开任务
-     * 详情，工作流头条目空白）。改为直接调用组件函数拿返回值。
+     * `detail.head` 读到 undefined，头部整块不渲染。直接调用组件函数拿返回值。
      *
      * 安全性：TaskDetail 渲染期只做纯计算（`api.task` 在 useEffect 里），
-     * 没有其它副作用，直接调用不会破坏 React 语义；代价是详情页不再参与
+     * 没有其它副作用，直接调用不会破坏 React 语义；代价是详情页不参与
      * 组件树 diff（每次重渲染整体重建），文档阅读页这个量级可以接受。
      */
     function renderTaskDetail(props) {
@@ -1386,16 +1373,16 @@ body[data-ds-dark-theme] .sp-cards{
       });
     }
 
-    // ── 卡体（10-19 卡片化）：左栏工作树、右栏工作流，中间可拖分隔线 ──
+    // ── 卡体：左栏工作树、右栏工作流，中间可拖分隔线 ──
     // 两栏同住一张卡：分支与任务的对应关系横向摆在一起（⎇ 徽标与同名分支行
-    // 在同一水平线上），不再靠「切视图」建立。窄于 720px 由容器查询改上下两段。
+    // 在同一水平线上）。窄于 720px 由容器查询改上下两段。
     // arcOpen / openMonths / highlight 由页面级持有：进任务详情再返回，
     // 展开区不重建，归档折叠与互跳高亮保持原样。组件内部只留瞬时态（菜单、
     // busy、提示），它们本来就不该跨视图保留。
     function ProjectExpand({ repo, tasksState, wt, reload, onOpenTask, composer, setComposer, ensureOpen,
       arcOpen, setArcOpen, openMonths, setOpenMonths, highlight, setHighlight,
       collapsedTasks, setCollapsedTasks, sortDesc, setSortDesc, wtTasksBy }) {
-      // 分支任务合并（10-22 panel-worktree-tasks）：worktree 上的任务并进主检出
+      // 分支任务合并：worktree 上的任务并进主检出
       // 列表——主检出权威（同 dir 只显示主检出行），分支补缺。补 worktreePath
       // 让行内 ⎇ 徽标自动出现；_wtRepo 让详情从 worktree 目录读正文。
       const mergeBranchTasks = (main, key) => {
@@ -1486,9 +1473,8 @@ body[data-ds-dark-theme] .sp-cards{
         kidsOf.get(p).push(t);
       }
       const isChild = new Set([...kidsOf.values()].flat().map((t) => t.dir));
-      // 排序（10-19 用户需求）：默认从晚到早，可切「从早到晚」。同一套比较器
+      // 默认从晚到早，可切「从早到晚」。同一套比较器
       // 用于活跃、子任务与归档——子任务排序后父行的「完成数」仍按全量算。
-      // 排序键与行上显示的业务日期同源：活跃按创建、归档按完成。
       const dirMul = sortDesc ? -1 : 1;
       const byTime = (archived) => (a, b) => compareTaskTime(a, b, archived, dirMul);
       // 归档专用比较器：先按 archiveMonth 排（方向跟开关走），同月内按完成日期。
@@ -1498,8 +1484,7 @@ body[data-ds-dark-theme] .sp-cards{
         if (ma !== mb) return (ma < mb ? -1 : 1) * dirMul;
         return byTime(true)(a, b);
       };
-      // 归档分组：月份按开关方向排，**组内同样按完成日期排**——
-      // 原来只排了月份、组内沿用 CLI 原始顺序，用户看到的就是「组会动、里面乱」。
+      // 归档分组：月份按开关方向排，**组内同样按完成日期排**。
       const archiveGroups = [];
       const archSorted = [...archive].sort(byTimeForArchive);
       for (const t of archSorted) {
@@ -1517,7 +1502,7 @@ body[data-ds-dark-theme] .sp-cards{
         return next;
       });
       // taskRow 渲染一行（含其子行递归）。kidsMap 是「dir → 子任务数组」的
-      // 来源映射：活跃列表与归档各自建树（10-22 cli-perf：归档月组内也要
+      // 来源映射：活跃列表与归档各自建树（归档月组内也要
       // 树形显示，与活跃侧同交互——父行折叠箭头 + 子行缩进，默认展开）。
       const taskRow = (t, ref, depth = 0, kidsMap = kidsOf) => {
         // worktreePath 命中本卡树行 → 「⎇ 分支」徽标，点击 = 高亮左栏对应行。
@@ -1548,10 +1533,9 @@ body[data-ds-dark-theme] .sp-cards{
               h("span", { className: "sp-stlabel " + t.status }, STATUS_LABEL[t.status] || t.status),
             h(Tooltip, { portal: true, label: t.title, side: "bottom" },
               h("span", { className: "sp-rtitle" }, t.title)),
-            // 能量格（10-22，同日扩展到全部状态）：有进度数据的行（含归档），
-            // 标题后给一排 ticks——归档行全亮即「完成时的规模」，用户裁决要
-            // 保留。口径与详情页一致——子任务优先，否则 implement 勾选
-            //（implDone/implTotal）。有格子就不再给「n/m」计数文字。
+            // 能量格：有进度数据的行（含归档），
+            // 标题后给一排 ticks——归档行全亮即「完成时的规模」。口径与详情页一致——子任务优先，否则 implement 勾选
+            //（implDone/implTotal）。有格子就不给「n/m」计数文字。
             (() => {
               const total = kids.length > 0 ? kids.length : (t.implTotal || 0);
               if (!total) return null;
@@ -1573,7 +1557,7 @@ body[data-ds-dark-theme] .sp-cards{
               h("span", { className: "sp-rmeta sp-stamp" }, stamp))),
           open && kids.map((k) => taskRow(k, k.dir, depth + 1, kidsMap)));
       };
-      // 归档树（10-22 cli-perf）：按 parent 在**同月组内**收树——父与子归档
+      // 归档树：按 parent 在**同月组内**收树——父与子归档
       // 月份不同时子行在该组内当顶层平铺（跨月挂到别的组里反而找不到）。
       const archRowOf = (groupItems) => {
         const inGroup = new Set(groupItems.map((t) => t.dir));
@@ -1607,8 +1591,6 @@ body[data-ds-dark-theme] .sp-cards{
             h(IconChecklistOutlineRegular, { size: 12 }),
             h("span", null, "工作流"),
             h("span", { className: "sp-seccount" }, String(taskCount)),
-            // 排序切换：默认从晚到早，点一下翻成从早到晚；
-            // 活跃按创建日期、归档按完成日期，显示与排序同源。
             h(Tooltip, { portal: true, label: (sortDesc ? "当前：从晚到早" : "当前：从早到晚")
               + "（活跃按创建日期、归档按完成日期）——点击改为" + (sortDesc ? "从早到晚" : "从晚到早"), side: "bottom" },
               h("button", { type: "button", className: "sp-sort", role: "switch",
@@ -1653,13 +1635,12 @@ body[data-ds-dark-theme] .sp-cards{
     // worktree 树：分支为中心——主树行
     // 置顶，detached 兜底
     // 尾随。
-    // highlight 是 {path,at}：at 变化即重挂行（key 变）重放 hl 动画。
     function WtTree({ repo, wts, refs, reload, highlight, tasks, onJumpTasks, composer, setComposer }) {
       // composer 由页面级持有（卡头 ＋ 与行菜单「＋子分支」共用同一个弹层），
       // 这里只负责在行菜单里塞 { base } 预填——弹层本身挂在页面根，不随卡卸载。
       // 正在设置父分支的分支名（空 = 关闭选择层）。
       const [baseFor, setBaseFor] = useState("");
-      // 组折叠（10-19 用户需求：分支多时收纳）：Set<prefix>；渲染期按当前
+      // 组折叠：Set<prefix>；渲染期按当前
       // 组过滤成员行，组头恒显作把手。
       const [collapsed, setCollapsed] = useState(() => new Set(["__bare__"]));
       const [busy, setBusy] = useState(false);
@@ -1670,7 +1651,7 @@ body[data-ds-dark-theme] .sp-cards{
 
       // 行集装配：以 .git/specrune-bases.json 的
       // child→parent 映射为权威关系，递归渲染多级树——纯分支作父、
-      // 多级派生都不再依赖「父行已挂载」。无父的纯分支照旧收进
+      // 多级派生都不依赖「父行已挂载」。无父的纯分支收进
       // 「其他分支」（按 / 前缀分组）。
       const mounted = wts.data.worktrees || [];
       const main = mounted.find((w) => w.main);
@@ -1826,10 +1807,10 @@ body[data-ds-dark-theme] .sp-cards{
               w && h(Tooltip, { portal: true, label: "把该工作树目录加入 DSH 工作区清单——之后在工作区列表点它即开对话（已注册则无操作）", side: "bottom", maxWidth: 340 },
                 h(Button, { variant: "outline", size: "sm", className: "sp-browse", disabled: busy,
                 onClick: () => run("开对话", async () => {
-                  // 语义（2026-10-19 用户裁决）：不是注册新工作区——直接以
+                  // 不是注册新工作区——直接以
                   // 该 worktree 为 cwd 创建会话（sessions.create 的 cwd 面），
                   // 会话随即出现在会话列表里。sessionsRef 由宿主注入。
-                  // DSH 模型约束（2026-10-19 实测 attach 被拒）：工作区成员
+                  // DSH 模型约束：工作区成员
                   // 会话的 cwd 必须解析到工作区路径本身——worktree 挂不进
                   // 主仓工作区，只能自成一个工作区（官方 experimental-
                   // worktree 同款语义）。一步化：确保工作区存在（幂等，
@@ -1895,21 +1876,18 @@ body[data-ds-dark-theme] .sp-cards{
       .replace(/-{2,}/g, "-")
       .replace(/^-+|-+$/g, "");
 
-    // 新建分支弹层 composer（旧 GUI 10-10 R1 同款：base + name 两字段，
-    // 取代行内输入；形态提示与路径预览随输入实时更新）。
-    // 10-20 命名规范：派生形态改为「类型下拉 + 名称输入」两段，名称实时
-    // 归一（Q2 裁决 C：前端归一保体验，宿主仍校验防绕过）。attach 形态
-    // 保持单个自由输入——挂的是已有分支名，规范管不到它的来历（Q4）。
+    // 新建分支弹层 composer。
+    // 名称实时归一（前端归一保体验，宿主仍校验防绕过）。attach 形态
+    // 保持单个自由输入——挂的是已有分支名，规范管不到它的来历。
     function WtComposer({ repo, refs, busy, mainBranch, initialBase, onClose, onSubmit, onOutcome }) {
       const [branch, setBranch] = useState("");
       const [type, setType] = useState(BRANCH_TYPES[0]);
       const [typeOpen, setTypeOpen] = useState(false);
       // 「当前 HEAD」在宿主侧是主检出的 HEAD——把真实分支名显示出来，
-      // 避免用户以为它是当前打开的工作树（10-19 实录：在 bug-fix 下
-      // 创建却派生自 dsh-client，根因就是这个默认值没有暴露）。
+      // 避免用户以为它是当前打开的工作树。
       const [base, setBase] = useState(initialBase || "");
       const headLabel = mainBranch ? `当前 HEAD（${mainBranch}）` : "当前 HEAD";
-      // 基准选择走官方 Menu 弹层（三轮裁决：原生 select 不够 macOS）。
+      // 基准选择走官方 Menu 弹层（原生 select 不够 macOS）。
       // portal 必开：Modal 内容区 overflow-y:auto 会裁掉原地展开的列表。
       const [baseOpen, setBaseOpen] = useState(false);
       const [busyLocal, setBusyLocal] = useState(false);
@@ -2061,12 +2039,11 @@ body[data-ds-dark-theme] .sp-cards{
     // ── 向导装配纯函数（可测单元，无 DOM 依赖）──
     // 从 AddProjectWizard 的闭包里抽出，测试用 test/wizard-chain.test.mjs 直接
     // 从本文件按标记区间提取求值（client.js 是浏览器 bundle，无法被 ESM 直接
-    // import；见 PRD/design 的 R4）。故这两个函数只依赖入参、不碰闭包。
+    // import）。故这两个函数只依赖入参、不碰闭包。
     // #region wizard-chain-pure
     // buildSteps(init, hostSteps, extra)：拼步骤数组。首参必须是**单个步骤
-    // 对象**；传数组是历史 bug（clone/create 传了数组，展开后首元素是数组，
-    // chain 里 `step.fn` 报 "step.fn is not a function"）。这里显式 throw，
-    // 不再静默展平——把误用暴露在开发期。
+    // 对象**；这里显式 throw，
+    // 把误用暴露在开发期。
     function buildSteps(init, hostSteps, extra) {
       if (Array.isArray(init)) {
         throw new Error("steps() 首参必须是单个步骤对象，不能是数组");
@@ -2102,7 +2079,7 @@ body[data-ds-dark-theme] .sp-cards{
       const [log, setLog] = useState("");
       const [error, setError] = useState("");
       // 完成态：链跑完后停在向导里（成功提示 + 进入项目/关闭），不自动关窗——
-      // 用户可能还想看执行回显或继续加下一个项目（2026-10-17 用户裁决）。
+      // 用户可能还想看执行回显或继续加下一个项目。
       const [doneDir, setDoneDir] = useState(null);
       // 目录浏览层：{ dir, onPicked }——listDirectory 驱动的面板内选择器。
       const [browsing, setBrowsing] = useState(null);
@@ -2122,11 +2099,9 @@ body[data-ds-dark-theme] .sp-cards{
               throw new Error(`${step.name}失败：${r.error || r.stderr || r.err || "未知错误"}`);
             }
             setLog((cur) => `${cur}${cur ? "\n" : ""}${step.aux ? "· " : "✓ "}${step.name}`);
-            // 落点推进统一走 advanceDir：step.dir() > r.dir > 保持 d。
             d = advanceDir(step, r, d);
             // init 路由已把 CLI 的 JSON 解析成结构化字段：优先展示人话摘要，
-            // 别把 out 里的 JSON 原文尾巴塞给用户（11-05 实录：日志里出现
-            // "Updated": null 之类的碎片）。其他响应维持 out 尾部兜底。
+            // 别把 out 里的 JSON 原文尾巴塞给用户。其他响应维持 out 尾部兜底。
             if (Array.isArray(r.created)) {
               const parts = [`+ 新建 ${r.created.length} 个文件`];
               if (Array.isArray(r.skipped) && r.skipped.length) parts.push(`· 保留 ${r.skipped.length} 个已有文件`);
@@ -2166,8 +2141,7 @@ body[data-ds-dark-theme] .sp-cards{
           .catch((e) => setInspect({ error: String(e?.message || e) }));
       };
       // 目录选择：官方组合的 directoryPicker 多为 browse 形态（无系统对话框
-      // 能力——pickDirectory 会报 "needs the native capability"，2026-10-18
-      // 实录），所以面板内建浏览层：uiWorkspace.listDirectory 列目录 + 导航，
+      // 能力——pickDirectory 会报 "needs the native capability"），所以面板内建浏览层：uiWorkspace.listDirectory 列目录 + 导航，
       // 选中即回填。native 能力在场时优先真对话框。
       const pickNative = async (onPicked) => {
         const land = (picked) => { if (picked) (onPicked || detect)(picked); };
@@ -2210,7 +2184,7 @@ body[data-ds-dark-theme] .sp-cards{
       };
       const reg = () => ({ name: "登记到工作区清单", fn: (d) => api.register(d) });
       const localInit = () => ({ name: "初始化 SpecRune", fn: (d) => api.initProject(d, developer, platforms.join(",")) });
-      // 勾选平台的项目级装配步骤（11-09 用户裁决：项目初始化的宿主选择
+      // 勾选平台的项目级装配步骤（项目初始化的宿主选择
       // 在向导）：逐平台一步，安装器由宿主路由经 npx 取用；失败不
       // 中断链——项目已 init 成功，登记不该被单项失败拖死，原因走 out 提示
       // （全局互斥被拒也走这里，用户能看到"先去宿主适配区卸载全局"的出路）。
@@ -2221,7 +2195,6 @@ body[data-ds-dark-theme] .sp-cards{
       const hostSteps = () => PLATFORMS
         .filter((p) => !p.fixed && platforms.includes(p.key))
         .map((p) => hostStep(p.key, p.label));
-      // 步骤数组装配（纯函数，见 buildSteps）：首参必须是单个步骤对象。
       const steps = (init, extra = []) => buildSteps(init, hostSteps(), extra);
       const cloneDirOf = () => join(parent, (cloneUrl.replace(/\/$/, "").split("/").pop() || "repo").replace(/\.git$/, ""));
 
@@ -2247,9 +2220,7 @@ body[data-ds-dark-theme] .sp-cards{
         h("div", { className: "sp-frow" },
           h(Input, { value: developer, spellCheck: false,
             onChange: (e) => setDeveloper(e.target.value) })));
-      // 平台区：DSH 纯展示（机器级已装），其余四平台
-      // 可勾选——勾了由 init 路由跑项目级安装器（npx 有网络成本，逐个装）。
-      // 已装检测照旧标注，避免重复装配。
+      // 平台区：DSH 纯展示（机器级已装），其余四平台可勾选。
       const platformRow = h("div", { className: "sp-field" },
         h("div", { className: "sp-flabel" }, "接入平台"),
         h("div", { className: "sp-plats" },
@@ -2297,7 +2268,7 @@ body[data-ds-dark-theme] .sp-cards{
       return h(Modal, {
         open: true, onClose: busy ? () => {} : onClose, title: "添加项目",
         // 官方 Modal 支持 className（落在 dialog 根上）——宽度经它撑到原版规格，
-        // 内容区不再硬塞 min-width（那会溢出容器被裁，2026-10-17 实录）。
+        // 内容区不硬塞 min-width（那会溢出容器被裁）。
         className: "sp-wizModal",
         closeLabel: "关闭", description: "目录 → 接入平台 → 开发者名，执行结果行内回显",
         // Modal 的 footer 容器自带左右 24px（与 body 一致），这里清零内距让
@@ -2393,9 +2364,8 @@ body[data-ds-dark-theme] .sp-cards{
     /**
      * 该会话目录对应的 SpecRune 项目；不是项目则返回 undefined。
      *
-     * 10-19 修正：原来只做**完全相等**匹配，而 worktree 会话的 cwd 是
-     * `<repo>/.worktrees/<branch>`，于是箭头在 worktree 会话上根本不渲染
-     * （用户实录：SpecRune 工作区重构界面那条会话没有箭头）。现在按
+     * worktree 会话的 cwd 是
+     * `<repo>/.worktrees/<branch>`，按
      * 「cwd 等于项目根 或 位于项目根之下」判定，取最长的那个根（嵌套仓库
      * 时选最具体的）。
      */
@@ -2412,9 +2382,8 @@ body[data-ds-dark-theme] .sp-cards{
     }
 
     /**
-     * 任务索引（10-19）：会话标题 → 任务目录名。会话行箭头要直达任务详情，
-     * 但宿主不把 taskRef 放在会话行上，只能拿标题去任务清单里找。索引按项目
-     * 懒拉一次（会话行渲染时触发），失败静默——退化成打开项目列表。
+     * 任务索引：会话标题 → 任务目录名。索引按项目
+     * 懒拉一次（会话行渲染时触发），失败静默。
      */
     function ensureTaskIndex(project) {
       if (!project || !project.dir) return;
@@ -2456,7 +2425,7 @@ body[data-ds-dark-theme] .sp-cards{
     }
 
     /**
-     * 面板内底部居中的轻量提示（10-21 用户裁决：所有操作反馈统一到这一个位置）。
+     * 面板内底部居中的轻量提示（所有操作反馈统一到这一个位置）。
      *
      * 为什么不用 left:50% 的 fixed：那相对整个窗口居中，而 SpecRune 只是右侧
      * 一栏，提示会飘到窗口中间、和面板对不上。这里按面板根 .sp-page 的实际
@@ -2517,7 +2486,7 @@ body[data-ds-dark-theme] .sp-cards{
       showPanelToast("该会话没有执行中的 SpecRune 任务（先 task start 绑定一个）", 2800);
     }
 
-    /** 会话行尾的动作按钮：跳到 SpecRune 主区并展开该会话所属项目。 */
+    /** 会话行尾的动作按钮：跳到 SpecRune 主区。 */
     function SessionRowAction({ sessionId }) {
       const [, force] = useState(0);
       useEffect(() => {
@@ -2527,17 +2496,16 @@ body[data-ds-dark-theme] .sp-cards{
       }, [sessionId]);
       const project = projectOfSession(sessionId);
       if (!project) return null;
-      // 索引还没到位时先拉（下一次渲染即可命中）；拉到之前点击退化成项目列表。
+      // 索引还没到位时先拉（下一次渲染即可命中）。
       ensureTaskIndex(project);
-      // 提示要说清「跳到哪个任务」：原文案只说项目不说任务，看不出点了去哪。
-      // 缓存里已知就直接点名；未解析时退回项目文案（点击时会再解析一次）。
+      // 提示要说清「跳到哪个任务」：缓存里已知就直接点名；未解析时退回项目文案（点击时会再解析一次）。
       const knownRef = sessionTaskCache.get(sessionId);
       const hint = knownRef
         ? `跳到相关任务：${knownRef}`
         : `跳到「${project.title}」的相关任务`;
       // 用官方 Tooltip 而不是原生 title：title 弹的是系统气泡，与旁边
       // 归档/置顶按钮的小黑框不一致。portal 必开——会话行在官方侧栏里，
-      // 祖先的 overflow 会把气泡裁掉；side 取 top，右侧栏放不下 right。
+      // 祖先的 overflow 会把气泡裁掉。
       return h(Tooltip, { portal: true, label: `SpecRune：${hint}`, side: "bottom", align: "end",
         portal: true, maxWidth: 280 },
         h("button", {
@@ -2547,11 +2515,11 @@ body[data-ds-dark-theme] .sp-cards{
         onClick: (e) => {
           e.stopPropagation();
           // 箭头 = 跳到这条会话对应的详细任务。必须 **await 解析**：
-          // 同步读缓存时首次点击必然 miss，会退成项目列表。
+          // 同步读缓存时首次点击必然 miss。
           focusPanel();
           void (async () => {
             const ref = await resolveSessionTask(sessionId, project.dir);
-            // 没有执行中的任务就不跳（10-19 用户裁决）：箭头语义是「去看这条
+            // 没有执行中的任务就不跳：箭头语义是「去看这条
             // 会话正在做的任务」，没有就提示，而不是把用户丢进项目列表——
             // 那看起来像「跳错了」。提示挂在会话行旁边的 toast 上。
             if (!ref) {
@@ -2587,14 +2555,12 @@ body[data-ds-dark-theme] .sp-cards{
 
     // ── 工作区根：pageHeading（h1 + 动作区）──
     //
-    // 按钮全部在 pageHeading 动作区（对齐官方 creationActions 的位置与组件），
-    // 正文不再有自己的工具条：跟随当前 → 官方 Pill；添加项目 → 官方 primary Button。
+    // 按钮全部在 pageHeading 动作区（对齐官方 creationActions 的位置与组件）。
     /**
-     * app 级首启欢迎动画（10-21「符文点亮」）。
+     * app 级首启欢迎动画。
      *
      * 注册在 shell.overlay（官方 list slot：覆盖全 app、默认点击穿透），
-     * 第一次打开整个 app 就播，不等人点开 SpecRune 面板。面板侧旧
-     * IntroSplash 已删除，一次性标记沿用 localStorage `specrune-intro-v1`
+     * 第一次打开整个 app 就播，不等人点开 SpecRune 面板。一次性标记沿用 localStorage `specrune-intro-v1`
      * ——老用户天然静默，不会重播。
      *
      * 动效纪律（apple-design）：符文三笔划按次序被 stroke-dashoffset
@@ -2605,8 +2571,7 @@ body[data-ds-dark-theme] .sp-cards{
     const INTRO_KEY = "specrune-intro-v1";
 
     /**
-     * 界面状态的持久化（展开集合、滚动位置）。localStorage 在无痕/受限环境
-     * 里会抛，所以每个入口都吞异常——记不住只是退化回默认，不能因此白屏。
+     * 界面状态的持久化（展开集合、滚动位置）。
      *
      * 键一律带项目根：不同项目的关注点不同，共用一份会让滚动位置张冠李戴
      * （20 条任务的项目滚到一半，切到 3 条的任务就落到空白处）。
@@ -2646,8 +2611,7 @@ body[data-ds-dark-theme] .sp-cards{
           setGone(true);
         }, 320);
       }, []);
-      // 自动退场与 Esc：每次重播（epoch 变）都重新计时。10s（10-22 用户
-      // 裁决）：动画本体 ~3.6s 跑完，留足驻读时间。
+      // 自动退场与 Esc：每次重播（epoch 变）都重新计时。10s：动画本体 ~3.6s 跑完，留足驻读时间。
       useEffect(() => {
         if (!visible || gone) return;
         const t = window.setTimeout(finish, 10000);
@@ -2735,7 +2699,7 @@ body[data-ds-dark-theme] .sp-cards{
       // 构建戳太长，徽标放不下，完整版本仍可在悬停提示里看到。
       const rawVer = ver ? (ver.cli || ver.panel || "—") : "…";
       const verText = ver && ver.error ? "v—" : `v${String(rawVer).replace(/^v/i, "").split("-")[0]}`;
-      // 三套版本坐标系各有其主（10-29 #5）：cli=git 代际（构建注入）、
+      // 三套版本坐标系各有其主：cli=git 代际（构建注入）、
       // panel=嵌入资产静态值、project=updater 版本戳。悬停一次看全三值
       // 与语义，排查「什么版本在跑」不再跑三条命令。
       const parityLine = ver && ver.parity === "stale"
@@ -2791,12 +2755,11 @@ body[data-ds-dark-theme] .sp-cards{
       const [uiState, setUiState] = useState(null);
       // 水合完成旗：apply 把存档套用并提交后才置位。写 effect 只认它——
       // 不能认 uiState：水合那一拍 uiState 先到、apply 的值下一拍才进
-      // state，写 effect 在同拍跑时拿到的还是初始值，会把存档覆盖掉
-      // （11-08 日志实录：每次挂载紧跟一次 hostsOpen=true 的多余写入）。
+      // state，写 effect 在同拍跑时拿到的还是初始值，会把存档覆盖掉。
       const [hydrated, setHydrated] = useState(false);
       const [tasksBy, setTasksBy] = useState({});          // dir -> {loading|data|error}
-      // 卡片化：默认全部展开，所以记的是「被收起的卡片」集合——
-      // 空集合 = 全展开，与「展开集合 + 默认空 = 全收起」的旧语义相反。
+      // 默认全部展开，所以记的是「被收起的卡片」集合——
+      // 空集合 = 全展开。
       // 持久化：键就是项目目录，收起过谁就记谁，展开即删除。跨项目共用一张
       // 表没问题——表里的键本身就是目录，各项目互不相干。
       const [collapsedCards, setCollapsedCards] = useState(() => new Set());
@@ -2817,7 +2780,7 @@ body[data-ds-dark-theme] .sp-cards{
         setHydrated(true);
       }, [uiState]);
       // 新建分支弹层：提到页面级，由卡头 ＋ 打开；卡体里的行菜单「＋子分支」
-      // 也往这里塞（base 预填），同一个弹层实例，不再随卡卸载而丢。
+      // 也往这里塞（base 预填），同一个弹层实例，不随卡卸载而丢。
       const [composer, setComposer] = useState(null); // {repo, base} | null
       const setComposerFor = (repo) => setComposer({ repo, base: "" });
       // worktree 数据缓存 dir -> {loading, wts, refs}：展开时才拉（懒加载），
@@ -2848,10 +2811,8 @@ body[data-ds-dark-theme] .sp-cards{
         const el = scrollOutRef.current;
         if (el && updater?.phase === "running") el.scrollTop = el.scrollHeight;
       }, [updater?.out, updater?.phase]);
-      // 列表滚动容器/偏移（10-22 焦点丢失修复，二修）：进详情前存列表滚动
-      // 位置，退回列表后恢复。不假定 .sp-pageScroll 就是真滚动容器——布局
-      // 层可能在更高处滚；保存时从面板根向上找第一个真正在滚动的祖先
-      //（scrollHeight > clientHeight），存「元素 + 偏移」对。
+      // 列表滚动容器/偏移：进详情前存列表滚动
+      // 位置，退回列表后恢复。
       const listScrollRef = useRef(null);
 
       // 折叠集合写回本地。放进 effect 而不是塞进每个 setter：收起/展开的
@@ -2868,12 +2829,10 @@ body[data-ds-dark-theme] .sp-cards{
       }, [hostsOpen, hydrated]);
 
 
-      // 列表滚动位置：离开时记、回来时还原。存的是像素偏移，靠防抖收集，
+      // 列表滚动位置：离开时记、回来时还原。存的是像素偏移，
       // 不是每次 scroll 都写盘（滚动事件很密）。
       //
-      // 按项目根分开存：滚动位置离开具体内容就没意义——20 条任务的项目滚到
-      // 一半，切到 3 条的任务会落到空白处。依赖 meta.active，切项目时先存旧
-      // 的再读新的。
+      // 依赖 meta.active，切项目时先存旧的再读新的。
       useEffect(() => {
         const el = listScrollRef.current;
         // uiState 没到不动：现在还原会被 0 高度夹回顶，还触发 scroll 把 0
@@ -2934,7 +2893,7 @@ body[data-ds-dark-theme] .sp-cards{
       const [viewStack, setViewStack] = useState(() =>
         viewStore.value?.taskRef ? [viewStore.value] : []);   // 任务详情导航栈
       const view = viewStack[viewStack.length - 1] || null;    // null=列表 | {repo, taskRef}
-      // 只有从列表进详情（栈从空变 1）才存偏移；详情间跳转不动它。
+      // 只有从列表进详情（栈从空变 1）才存；详情间跳转不动它。
       const pushView = (repo, taskRef) => {
         if (viewStack.length === 0) savedEntry.current = taskRef;
         setViewStack((s) => [...s, { repo, taskRef }]);
@@ -2962,16 +2921,14 @@ body[data-ds-dark-theme] .sp-cards{
       const [wizardDir, setWizardDir] = useState("");
       // 详情页当前维度（概览 / PRD / 设计 / 实施 / 记录 / 调研）：住在页面级，
       // header 的标签条与正文读同一份状态——放在 TaskDetail 内部会导致
-      // header 改了、正文读不到（10-19 实录「点标签没反应」）。
+      // header 改了、正文读不到。
       const [detailTab, setDetailTab] = useState("overview");
 
       // 已拉取目录的会话内标记（ref 而非 state：防重入用，不驱动渲染）——
       // fetch 副作用不放 setState updater（StrictMode 双调 updater 会重复请求）。
       const wtLoadedRef = useRef(new Set());
       // 纯取数：拉 worktree/refs/任务，不动收起集合。给「进面板预热」用——
-      // 预热的本意是数据就绪，不是把用户收起的卡展开（11-09 实录：预热逐个
-      // expandProject，把水合回来的收起集合清空还写回存档，「记不住」的
-      // 真凶）。
+      // 预热的本意是数据就绪，不是把用户收起的卡展开。
       const ensureWtLoaded = useCallback((dir) => {
         if (!wtLoadedRef.current.has(dir)) {
           wtLoadedRef.current.add(dir);
@@ -2998,7 +2955,7 @@ body[data-ds-dark-theme] .sp-cards{
           api.wtList(dir)
             .then((d) => {
               setWtBy((mm) => ({ ...mm, [dir]: { ...mm[dir], loading: false, wts: d.error ? { error: d.error } : { data: d } } }));
-              // 分支任务（10-22 panel-worktree-tasks）：worktree 列表一到就补拉
+              // 分支任务：worktree 列表一到就补拉
               // 各分支的任务清单（loadTasks 幂等，tasksBy 按目录缓存）。卡片工作
               // 流区随后把它们并进主检出列表——主检出有的（按 dir 去重）不重复。
               if (!d.error) for (const w of d.worktrees || []) {
@@ -3013,10 +2970,10 @@ body[data-ds-dark-theme] .sp-cards{
         if (scroll) setPendScroll(dir);
       }, []);
 
-      // 强制重拉（merge/删除/创建后的 reload）：清 wts 走「加载中」态。
+      // 强制重拉（merge/删除/创建后的 reload）。
       const reloadWt = useCallback((dir) => {
         // 保留旧 wts：清空会让树闪回「加载 worktrees…」，操作提示也跟着
-        // 消失（10-19 用户反馈：点合并只看到刷新、看不到提示）。
+        // 消失。
         setWtBy((m) => ({ ...m, [dir]: { ...m[dir], loading: true } }));
         api.wtList(dir)
           .then((d) => {
@@ -3037,7 +2994,6 @@ body[data-ds-dark-theme] .sp-cards{
         else setCollapsedCards((s) => new Set(s).add(dir));
       };
 
-      // 会话行按钮点开 → 展开该会话项目并滚动到组（不再有详情页导航）。
       useEffect(() => viewStore.subscribe((v) => {
         if (!v) { setViewStack([]); return; }
         if (v.taskRef) { setViewStack([v]); return; }
@@ -3108,7 +3064,7 @@ body[data-ds-dark-theme] .sp-cards{
           .catch((e) => setTasksBy((m) => ({ ...m, [dir]: { error: { error: String(e?.message || e) } } })));
       };
       // 项目数不多，列表页直接拉全部任务计数（详情页复用同一份缓存）。
-      // worktree 列表与分支名一起预拉（10-19：卡片默认全展开，展开区要立即可见，
+      // worktree 列表与分支名一起预拉（卡片默认全展开，展开区要立即可见，
       // 不能再等到点开才拉——那会先看到空卡再补内容）。
       useEffect(() => {
         if (meta.loading || meta.error) return;
@@ -3148,11 +3104,10 @@ body[data-ds-dark-theme] .sp-cards{
       };
 
       // 确认执行：POST 拿 runId 后开始轮询日志，边跑边把新行追加进弹层。
-      // 超时不再是终局——面板拿到的是"还在跑 + 最新输出"，用户可以看着它
+      // 超时不是终局——面板拿到的是"还在跑 + 最新输出"，用户可以看着它
       // 卡在哪一步（wallpaper 项目卡在备份阶段的实录）。
       // pass：第几轮。技能迁移分代（11→setup→清空）每次 update 走一代，
-      // 一轮跑完真检仍有活就自动续下一轮，用户只点一次「确认」（11-09 用户
-      // 裁决：引导继续，不要让徽标反复出现逼人再找按钮）。上限 3 轮——
+      // 一轮跑完真检仍有活就自动续下一轮，用户只点一次「确认」（引导继续，不要让徽标反复出现逼人再找按钮）。上限 3 轮——
       // 版本偏差（dev CLI vs npm 包）会造出永远有活的假象，不能无限跑。
       const confirmUpdate = (dir, pass = 1) => {
         setUpdater((s) => (s && s.repo === dir)
@@ -3271,8 +3226,6 @@ body[data-ds-dark-theme] .sp-cards{
       if (meta.loading) body = h("div", { className: "sp-note", style: { padding: "40px 0" } }, "…");
       else if (meta.error) body = h("div", { className: "sp-err", style: { padding: "40px 0" } }, "项目列表加载失败：", meta.error);
       else if (view) {
-        // 详情页整体交给 TaskDetailView（它内部渲染 head + body）：函数组件
-        // 返回对象会被 React 丢弃，所以必须由真组件持有状态。
         detail = h(TaskDetailView, {
           repo: view.repo, taskRef: view.taskRef,
           siblings: [...(tasksBy[view.repo]?.data?.tasks || []), ...(tasksBy[view.repo]?.data?.archive || [])],
@@ -3300,8 +3253,7 @@ body[data-ds-dark-theme] .sp-cards{
           const wts = wtBy[p.dir]?.wts?.data;
           const nBr = wts?.worktrees?.length || 0;
           const nTask = ts?.tasks?.length || 0;
-          // 版本徽标：短版显示（v0.9.1-rc.1-1-g832a → v0.9.1），
-          // 全量与判定语义进 Tooltip。status 来自 dry-run 真检，不是标记比对。
+          // 版本徽标：全量与判定语义进 Tooltip。status 来自 dry-run 真检，不是标记比对。
           const ustat = upgradableBy[p.dir];
           // 可执行 = upgradable（向前升，含纯刷戳）或 downgrade（宿主 CLI 比
           // 项目旧的真降级）——两者都要能点，只是提示方向不同。downgrade
@@ -3411,7 +3363,7 @@ body[data-ds-dark-theme] .sp-cards{
               h("span", { className: "sp-rmeta" }, "初始化"))))),
         // 宿主管理区：装宿主与升项目是两件事，装完对所有项目生效。
         // 形态跟项目卡一致——外层一张卡、可展开可收起，里面每个宿主一张小卡。
-        // dsh 不再列：能打开面板本身就证明它在，列出来只是噪声。
+        // dsh 不列：能打开面板本身就证明它在，列出来只是噪声。
         hosts && (() => {
           // 只列全局宿主：codex 是项目级（行带 dir），入口在项目卡——混进
           // 格子的话安装按钮不带 dir，后端直接 400「需要 dir 参数」。
@@ -3459,6 +3411,8 @@ body[data-ds-dark-theme] .sp-cards{
                 }))))));  // map / hostgrid / cardclip / cardbody / card / cards
         })());
 
+      // 页面骨架逐字对齐官方左侧工作区（dsh-client-ui-schedule 的 TaskManagerPage）：
+      //   page → pageScroll → pageContent → pageHeading(h1 + actions)
       return h("div", { className: "sp-page" },
         h("div", { className: "sp-pageScroll", ref: listScrollRef },
           h("div", { className: "sp-pageContent" },
@@ -3595,7 +3549,7 @@ body[data-ds-dark-theme] .sp-cards{
     }
 
     function apply(ctx) {
-      // slots 是 Cordis 服务：必须经 ctx.inject 声明依赖后才能访问（E1 实证）。
+      // slots 是 Cordis 服务：必须经 ctx.inject 声明依赖后才能访问。
       //
       // sessions 与 layout 是**软依赖**：没有它们时按钮渲染不出来 / 切不了面板，
       // 但注入与主区页面照常工作，所以不写进 inject 数组（那里缺失就整个插件不激活）。
@@ -3604,7 +3558,7 @@ body[data-ds-dark-theme] .sp-cards{
         slotsRef = slots;
         injectionStore.set((v) => ({ ...v, slotsReady: true }));
         // 席位注册统一走这里：成功/失败都记进 injectionStore，标题徽标据此
-        // 显示「已注入 / 部分注入」。注册失败原来是静默的——软失败不报错，
+        // 显示「已注入 / 部分注入」。软失败不报错，
         // 用户只看到少了某个部件，没有任何线索。
         const registerSlot = (slot, entry, Comp) => {
           inner.slots.inject(slot, () => {

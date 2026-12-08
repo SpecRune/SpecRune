@@ -1,13 +1,6 @@
-// 通用编排（参数解析、CLI 定位、状态/哈希/原子写、scope 校验、互斥检测、
-// skills 调用、install/uninstall/status 流程）在包内 lib/installer-core.mjs（随包发布，
-// 源码唯一出处是仓库的 npm/cli/lib/installer-core.mjs）；
+// 通用编排在包内 lib/installer-core.mjs；
 // 这里只保留 Claude Code 的落点、模板、settings.json hooks/env 键级合并与擦除、
-// 旧 hook 路径识别。安装器放在插件包而不是 Go CLI 的原因见 README：
-// 宿主装配是插件的版本轴。
-//
-// 默认按项目安装：Claude Code 同时发现 `~/.claude/` 与 `<项目>/.claude/`，
-// 同一个适配两处都在会重复挂 hook、每轮注入两次。global 用 -g / --scope global，
-// 供全局目录不可写或想跨项目共用时显式选择。
+// 旧 hook 路径识别。
 import { existsSync, readFileSync, readdirSync, rmSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -75,7 +68,7 @@ export const ENV_KEY = "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR";
 
 // SessionStart 必须存在的 matcher 分组。不含 resume：resume 时对话上下文
 // 已经带着上一场的注入块，再注一遍只会重复；clear / compact 之后上下文被
-// 清空，需要重新注入（与 Go 的 claudeSessionMatchers 同源）。
+// 清空，需要重新注入。
 export const SESSION_MATCHERS = ["startup", "clear", "compact"];
 
 const GLOBAL_STATE_FILE = "specrune-install.json";
@@ -337,7 +330,7 @@ function upsertHookEntry(inner, timeout, command, root, ownedExecutables = []) {
   return { inner: kept, changed };
 }
 
-// mergeHookEntry 是 Go 侧 ensureHookEntry 的移植。返回 true/false/抛出结构
+// 返回 true/false/抛出结构
 // 错误：事件值或分组内 hooks 存在但不是数组时，那是用户手写的结构，追加
 // 自己那条就非得覆盖用户内容——拒绝整个文件，由调用方给出可执行指引。
 function mergeHookEntry(hooks, event, matcher, timeout, command, root, ownedExecutables = []) {
@@ -398,7 +391,7 @@ function ensureMap(doc, key) {
 
 // mergeSettings 把本工具的 hook 条目与 env 键并进 settings。
 //
-// 语义对齐 Go 的 mergeClaudeSettingsDoc：用户键一律保留；env 键只在用户未设
+// 用户键一律保留；env 键只在用户未设
 // 时补——用户显式设成别的值是他们的决定。无需改动时逐字节返回原文，避免
 // 安装器把用户自己的格式重排成假差量。
 export function mergeSettings(raw, root = "", command = "", ownedExecutables = []) {
@@ -497,7 +490,7 @@ export function scrubSettings(raw, root = "", ownedExecutables = []) {
   if (!changed) return { content: raw, changed: false, fullyEmpty: false };
   const fullyEmpty = Object.keys(doc).length === 0;
   return {
-    // 与 Go 的 finishScrub 同形：即便对象已空也返回规范 JSON，由调用方按
+    // 即便对象已空也返回规范 JSON，由调用方按
     // fullyEmpty 决定删文件；返回值本身永远是可解析的 JSON 字节。
     content: JSON.stringify(doc, null, 2) + "\n",
     changed: true,
@@ -592,7 +585,6 @@ function detectOtherScope(targets, ctx) {
   return { ...other, found, installed: found.length > 0 };
 }
 
-// 与迁移前逐字一致：测试锁的是「拒绝 + 指出另一 scope + 提示 --force」。
 // 经 npx 运行时用户没有 specrune-claude 这个命令，卸载命令换成 npx 形式（ctx.selfCommand）。
 function otherScopeError(other, _opts, ctx) {
   return (
@@ -676,8 +668,6 @@ function scrubOwnedConfig(targets, state, opts, ctx) {
   if (!opts.dryRun) ctx.atomicWriteFile(settingsAbs, scrubbed.content);
   return { label: "settings", action: "updated", path: settingsAbs };
 }
-
-// 输出：保持迁移前逐字一致
 
 function installPlanLines(result) {
   const { targets, bundledBinary, skills, stats, merge } = result;

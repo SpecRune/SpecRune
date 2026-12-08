@@ -1,23 +1,4 @@
 // SpecRune 面板 —— 宿主半侧（Node）：同源 HTTP 路由 + ctx.subprocess 调 specrune CLI。
-//
-// 契约依据（E1/E2 实证，见任务 research/e1-probe-verification.md）：
-//   - webServer / subprocess 都是 Cordis 服务：必须 ctx.inject 声明后访问，
-//     否则静默 "cannot get ... without inject"。
-//   - handler 是 Node http 风格 (req, res)；register 经 svc.effect 包裹以便卸载。
-//   - readFrom(0) 返回 {text, nextOffset, lossy}，文本在 .text。
-//
-// 路由面：
-//   GET  /specrune/tasks?repo=        → specrune task list --json
-//   GET  /specrune/task?repo=&ref=    → specrune task show <ref> --json
-//   GET  /specrune/open?repo=&path=   → 在 Finder 打开目录（限 repo 内路径）
-//   GET  /specrune/worktrees?repo=    → git worktree 列表（dirty/ahead/…装配）
-//   GET  /specrune/refs?repo=         → 本地分支名列表
-//   POST /specrune/worktrees          → 双形态创建（attach / -b 派生）
-//   POST /specrune/worktrees/merge    → merge --no-ff 回主分支
-//   POST /specrune/worktrees/delete   → remove + branch -d（全程不 force）
-//
-// repo 来源是显式 ?repo=，无默认值（prd Q1 开放：自动取会话 workspace 是下一轮）；
-// 缺 repo 由面板提示用户填写。
 
 import { relative, isAbsolute, resolve, dirname, join, basename, delimiter } from "node:path";
 
@@ -29,7 +10,7 @@ const SPAWN_TIMEOUT_MS = 15_000;
 // 无害——CLI 读不到就继续等，所以宁可多给。
 const TTY_REPLIES = "\x1b[?2026;1$y\x1b[?2027;1$y\x1b[?1;1u";
 
-// 升级运行台账：runId → { logFile, exitCode, startedAt }。升级改为异步执行 +
+// 升级运行台账：runId → { logFile, exitCode, startedAt }。升级异步执行 +
 // 轮询日志（见 update 路由），进程结束前 exitCode 为 null。只留最近 20 条，
 // 面板重开旧 run 也就没人问了。
 const updateRuns = new Map();
@@ -38,12 +19,11 @@ const UPDATE_RUN_KEEP = 20;
 // CLI 定位顺序（与宿主桥 locate.js 同一契约）。双分发形态并存：壳注入的
 // SPECRUNE_BIN_APP 只在 Harness 壳里存在，纯插件形态从 SPECRUNE_BIN 起。
 // 状态档：安装器把选定的整机共享 CLI 绝对路径写进 <neutral>/specrune-install.json，
-// 本包在 <neutral>/panel/lib 下，向上两级即 <neutral>；运行时只读它，不再 spawn npm
-// 探测（每轮 hook 都是新进程，一次 npm 要 200–500ms）。
+// 本包在 <neutral>/panel/lib 下，向上两级即 <neutral>；运行时只读它，不 spawn npm
+// 探测（一次 npm 要 200–500ms）。
 // 中立目录档与 npm 档都是迁移期保留：旧版安装器把平台二进制复制到 <neutral>/bin，
 // 市场安装把 specrune 平台包随插件拉进 profile node_modules（hoisted 平铺）。
-// 映射表是 npm/cli/lib/platforms.cjs 的镜像，locate.js 同款，对账由
-// npm/stage.test.mjs 兜住。PATH 会漂到用户自装的旧代 CLI（v0.8.0-1085 实录）。
+// 映射表是 npm/cli/lib/platforms.cjs 的镜像，locate.js 同款。PATH 会漂到用户自装的旧代 CLI（v0.8.0-1085 实录）。
 // 放模块顶层：warm 回调可能在 apply 体内的定义点之前执行，const 不 hoist（TDZ）。
 const NPM_PLATFORM_PACKAGES = {
   "linux-x64": "specrune-linux-x64",
@@ -96,8 +76,8 @@ const locateViaNpmPackage = () => {
   const pkg = NPM_PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
   if (!pkg) return "";
   // 不用 createRequire().resolve：DSH host 是 Electron main（asar 感知模块
-  // 系统），对裸包名子路径 resolve 抛 "Invalid URL"（10-30 探针实录）。
-  // 改纯 fs 向上查找 node_modules/<pkg>/bin——npm/pnpm hoisted 布局的
+  // 系统），对裸包名子路径 resolve 抛 "Invalid URL"。
+  // 纯 fs 向上查找 node_modules/<pkg>/bin——npm/pnpm hoisted 布局的
   // 标准查找，Node/Electron 通吃。本文件在 <profile>/node_modules/
   // specrune-panel/lib/ 下，向上两级即 profile 的 node_modules。
   const binName = process.platform === "win32" ? "specrune.exe" : "specrune";
@@ -130,7 +110,7 @@ const specruneExe = () => {
   if (fromApp) return fromApp;
   const fromEnv = process.env.SPECRUNE_BIN?.trim();
   if (fromEnv) return fromEnv;
-  // PATH 排在第二：安装期钉死的 cliPath 一旦过期，用户换安装方式或换版本都不会
+  // 安装期钉死的 cliPath 一旦过期，用户换安装方式或换版本都不会
   // 生效；PATH 是他唯一能自己剥动的杆杆（与 locate.js / 宿主桥同一契约）。
   const fromPath = findOnPathExe();
   if (fromPath) return fromPath;
@@ -172,7 +152,7 @@ const PROJECT_HOST_INSTALLERS = {
   codex: true,
 };
 
-// 面板上可管理的宿主（11-08）。init 只建核心。
+// 面板上可管理的宿主。init 只建核心。
 //   - scope 写死而不是让安装器纠正：codex 只有 project（纠正会白多一条告警）
 //   - scope=project 的宿主（codex）入口挂项目卡，其余挂全局区。
 const HOSTS = {
@@ -192,11 +172,11 @@ const HOST_PKG = {
   codex: "specrune-codex",
   dsh: "specrune-dsh-host",
 };
-// 分支命名规范（10-20 用户裁决）：派生新分支必须是 `<type>/<slug>`。
+// 分支命名规范：派生新分支必须是 `<type>/<slug>`。
 // 为什么管在这里而不是只在前端：前端归一只是引导，直接调 HTTP 能绕过；
-// 闸门必须落在真正执行 `worktree add -b` 的这个 handler 里。
+// 闸门必须落在真正执行 `worktree add -b` 的 handler 里。
 // attach 形态（分支已存在）不校验——那个名字不是本次操作创造的，
-// 挂 master 或历史遗留分支是合法用法（Q4 裁决）。
+// 挂 master 或历史遗留分支是合法用法。
 const BRANCH_TYPES = ["feature", "bugfix", "hotfix", "chore", "refactor", "docs", "test"];
 // slug 规则（用户给的字符规范）：全小写字母/数字/连字符，不出现连续
 // 连字符、不以连字符结尾。长度上限 50 按「类型/slug」整体算——用户
@@ -228,7 +208,7 @@ const validateNewBranch = (branch) => {
   return "";
 };
 
-// 任务产物与上下文清单（旧壳 data.rs task_detail 同契约）：docs
+// 任务产物与上下文清单：docs
 // 文档、1MiB 字节生切；context = implement/check 两个 jsonl 的条目。
 const MAX_DOC_BYTES = 1 << 20;
 // 任务产物六维：research.md 是调研结论的
@@ -242,7 +222,7 @@ const DOC_FILES = [
   ["research", "research.md"],
   ["review", "review.md"],
 ];
-// jsonl 逐行解析：坏行跳过（与旧壳一致）；_example 行是模板占位，
+// jsonl 逐行解析：坏行跳过；_example 行是模板占位，
 // 保留为 example 标记行（面板显示为「示例」而不是当成真实条目）。
 const readCtxRows = (file) => {
   let text;
@@ -261,8 +241,8 @@ const readCtxRows = (file) => {
   }
   return rows;
 };
-// 时间戳（10-19）：task.json 的 createdAt/completedAt 只有日期（YYYY-MM-DD），
-// 面板要精确到时分秒，只能取文件系统时间。口径写死在这里，前端不再猜：
+// 时间戳：task.json 的 createdAt/completedAt 只有日期（YYYY-MM-DD），
+// 面板要精确到时分秒，只能取文件系统时间。口径写死在这里，前端不猜：
 //   dirAt   = 任务目录 birthtime（不可用时退 mtime）→ 任务建立时刻
 //   dirEnd  = 任务目录 mtime（最后被写过）→ 任务收尾/最近活动时刻
 //   files.* = 对应文档文件的 mtime（不存在的文档省键）
@@ -287,11 +267,10 @@ const statTimes = (dir) => {
   }
   return { dirAt, dirEnd, files };
 };
-// 调研文件清单（10-19）：聚合任务根 research.md、任务根
+// 调研文件清单：聚合任务根 research.md、任务根
 // research-<slug>.md（历史旧命名，面板兼容展示）与 research/ 第一层 .md；
 // 缺 research/ 时根目录文件照读。按 mtime 降序（新的在前）、同名去重（research/
 // 优先），每个 1 MiB 字节生切，与单文件文档同口径。
-// 契约：req:plugins/dsh-panel-state#task-research-read
 const ROOT_RESEARCH_RE = /^research(?:-[^/]+)?\.md$/i;
 const readResearchPiece = (abs, name) => {
   let st;
@@ -327,10 +306,9 @@ export const readResearchFiles = (dir) => {
   }
   return [...rows.values()].sort((a, b) => b.mtime - a.mtime).map(({ mtime, ...rest }) => rest);
 };
-// 会话记录清单（11-23）：扫 .specrune/sessions/*.md，按 frontmatter task 匹配
+// 会话记录清单：扫 .specrune/sessions/*.md，按 frontmatter task 匹配
 // 任务目录名；历史记录只写短名时去掉 NN-MM- 前缀兜底。文件名是 UTC 时间戳，
 // 按 name 倒序即时间序。每个 1 MiB 字节生切，与文档同口径。
-// 契约：req:plugins/dsh-panel-state#task-record-read
 export const readSessionRecords = (repo, taskRef) => {
   const dir = join(repo, ".specrune", "sessions");
   let names;
@@ -406,7 +384,7 @@ const readPanelVersion = () => {
     return "";
   }
 };
-// 会话 → 任务指针（10-19）：**直接用 SpecRune CLI 自己的会话文件**，
+// 会话 → 任务指针：**直接用 SpecRune CLI 自己的会话文件**，
 // 不另起一套。CLI 每轮把当前任务写进
 //   <repo>/.specrune/.runtime/sessions/dsh_<sessionId>.json
 // 内容形如 { current_task: ".specrune/tasks/10-19-xxx", platform: "dsh", ... }。
@@ -436,7 +414,7 @@ const readActiveRepo = () => {
   }
 };
 
-// ── 面板 UI 状态持久化（11-08）──
+// ── 面板 UI 状态持久化 ──
 // 展开/收起集合、滚动位置存服务端文件而非 localStorage：DSH 的 webview
 // 存储在会话切换时不保证落盘（实录：切对话回来状态全丢），中立目录的
 // state/ 与 active-repo 同处，一直活着。结构就是一张 key→value 表，
@@ -463,7 +441,7 @@ const writeUiState = (next) => {
 };
 // worktree 的 .git 是文件（`gitdir: <root>/.git/worktrees/<name>`），主仓
 // 的 .git 是目录。返回该目录所属的主仓根——仅当主仓也在工作区列表里时
-// 才算「某项目的分支工作树」（10-19 用户反馈：开对话把 bug-fix 注册成
+// 才算「某项目的分支工作树」（用户反馈：开对话把 bug-fix 注册成
 // 工作区后，面板多出一个不该存在的项目）。
 const worktreeRootOf = (dir, roots) => {
   try {
@@ -488,7 +466,7 @@ export function apply(ctx) {
   try {
     ctx.inject(["workspaceRegistry"], (wsSvc) => {
       registry = wsSvc?.workspaceRegistry ?? null;
-      // 项目级真预热（10-22 cli-perf-quit-wait 二轮）：只预热 `version` 不够
+      // 项目级真预热：只预热 `version` 不够
       // ——Go 二进制按页加载，task list 的代码路径 + 任务目录遍历 + git 调用
       // 全没热到；实测「进面板立刻退 app」仍卡 10s（等在飞 CLI 收尾），
       // 等 10s 再退只要 2s。这里按项目清单各发一次真实的 task list，把面板
@@ -535,16 +513,18 @@ export function apply(ctx) {
   } catch {
     /* 可选服务，捕获失败不影响路由面 */
   }
+  // webServer / subprocess 都是 Cordis 服务：必须 ctx.inject 声明后访问，
+  // 否则静默 "cannot get ... without inject"。
   ctx.inject(["webServer", "subprocess"], (svc) => {
     const subprocess = svc.subprocess;
 
-    // 预热线程（10-22 cli-perf-quit-wait）：app 冷启动后第一次进面板，每个
+    // 预热线程：app 冷启动后第一次进面板，每个
     // /specrune/* 路由的 CLI 子进程都是冷页缓存（实测首跑 0.5-1.3s，warm
     // 仅 40ms）——宿主退出要等在飞请求收尾，用户看到「退 app 卡几秒」。
     // 插件装配时发一个最小命令把二进制与运行时页进内存，用户点开面板时
     // 全走 warm 路径。fire-and-forget：失败不影响路由面。
     //
-    // apply 是同步的，解析要 await，所以整段挪进 promise 链；resolveExecutable
+    // apply 是同步的，解析要 await；resolveExecutable
     // 的拒绝也一并进 catch。
     const warmExe = specruneExe();
     (isAbsolute(warmExe) ? Promise.resolve(warmExe) : subprocess.resolveExecutable(warmExe))
@@ -563,8 +543,8 @@ export function apply(ctx) {
 
     const reply = (res, code, payload) => {
       // no-store：面板路由全是动态数据，浏览器/内存缓存会在面板重挂载时
-      // 回放旧响应——ui-state 水合到旧值，表现就是「状态记不住」（11-08
-      // 实录：文件一直在写新值，界面永远是旧的）。
+      // 回放旧响应——ui-state 水合到旧值，表现就是「状态记不住」
+      // （实录：文件一直在写新值，界面永远是旧的）。
       res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
       res.end(JSON.stringify(payload));
     };
@@ -573,13 +553,13 @@ export function apply(ctx) {
     // 预算，不传走 SPAWN_TIMEOUT_MS。
     //
     // logFile 可选，是**修死锁**的关键。DSH 的 stdio 只认对象形态（数组会炸在
-    // `stdio.stdout.maxBytes`，11-07 实录），收集器又只在结束后 readFrom——
+    // `stdio.stdout.maxBytes`），收集器又只在结束后 readFrom——
     // 运行期没人抽干管道，unix socket 缓冲只有 4KB 级，update 光扫描摘要就
-    // 3-6KB，写满即阻塞（wallpaper 两次实录）。给 logFile 时起一个泵，按偏移
+    // 3-6KB，写满即阻塞。给 logFile 时起一个泵，按偏移
     // 增量 readFrom 并追加进文件：既抽干了管道，又让文件可被轮询出实时进度。
     const runExe = async (cwd, exe, args, timeoutMs = SPAWN_TIMEOUT_MS, logFile) => {
       const handle = subprocess.spawn({
-        // subprocess.spawn 不再自动解析 argv[0]：裸名要求宿主进程的 PATH 里
+        // subprocess.spawn 不自动解析 argv[0]：裸名要求宿主进程的 PATH 里
         // 找得到，找不到在真 spawn 时才抛。宿主进程 PATH 常与登录 shell 不同
         // （GUI 启动、npm 全局 bin 不在 PATH），裸名一抛，所有状态查询就塌成
         // 「安装器不可用」。这里统一兜一层：裸名先解析，解析不了交给调用方
@@ -587,10 +567,10 @@ export function apply(ctx) {
         argv: [isAbsolute(exe) ? exe : await subprocess.resolveExecutable(exe), ...args],
         cwd,
         stdio: {
-          // stdin 预置终端能力查询的应答（见下方 TTY_REPLIES）：/dev/null 是
+          // stdin 预置终端能力查询的应答（见 TTY_REPLIES）：/dev/null 是
           // 字符设备，CLI 的 TTY 判据据此认为「有终端」，bubbletea 于是发
           // DECRQM / kitty 键盘协议探测并等回复，而 /dev/null 永不回应——
-          // 它就在那里空转刷 ESC[J（18001 个 / 10 分钟不结束，wallpaper 实录）。
+          // 它就在那里空转刷 ESC[J（18001 个 / 10 分钟不结束）。
           // 把应答直接喂进 stdin 后同一命令 3.4KB、零清屏、秒级完成。
           // -y 已免交互，这里的内容不会被当成用户输入。
           stdin: { data: TTY_REPLIES },
@@ -605,6 +585,7 @@ export function apply(ctx) {
       });
       let pump = null;
       const offsets = { out: 0, err: 0 };
+      // readFrom(0) 返回 {text, nextOffset, lossy}，文本在 .text。
       const pumpOnce = () => {
         for (const [key, stream] of [["out", handle.collected.stdout], ["err", handle.collected.stderr]]) {
           try {
@@ -678,22 +659,20 @@ export function apply(ctx) {
       return runExe(cwd, exe, args, timeoutMs, logFile);
     };
 
-    // ── 宿主管理（11-08 拆分）──
+    // ── 宿主管理 ──
     // 装宿主与升项目是两件事：宿主是机器级的（codex 除外），装完对所有项目
-    // 生效；项目升级只升项目自己的文件。此前装宿主被塞在 init 里，已初始化
-    // 的项目再也碰不到，所以单独做一块。
+    // 生效；项目升级只升项目自己的文件。
     //
-    // 安装器不常驻（12-07）：每次经 `npx --yes <包>@<本机 CLI 版本>` 现取现用，
+    // 安装器不常驻：每次经 `npx --yes <包>@<本机 CLI 版本>` 现取现用，
     // 与 specrune upgrade 同一条路，npm 全局只留 specrune。npx 先解析/下载
-    // 安装器再跑命令（design.md 实测暖缓存 1.2–2.6 s，冷缓存更久）：状态查询
-    // 从 15 s 放宽到 60 s，装/卸沿用 npm 时代的 300 s。
+    // 安装器再跑命令（实测暖缓存 1.2–2.6 s，冷缓存更久）：状态查询
+    // 60 s，装/卸 300 s。
     const STATUS_TIMEOUT_MS = 60_000;
     const INSTALLER_TIMEOUT_MS = 300_000;
     const NO_CLI_ERROR = "没找到 specrune CLI，无法管理宿主适配。先安装 CLI：npx specrune init";
     // Windows 上是 npx.cmd，显式带后缀更稳（resolveExecutable 走 PATHEXT 未必
     // 命中）；非 Windows 给裸名。面板把绝对路径的 .cmd 交给 subprocess.spawn 是
-    // 既有通路（见 specruneExe 的说明），不额外包 cmd.exe；仓库内无 Windows
-    // 测试覆盖，若实机出现 EINVAL 再改包 cmd.exe。
+    // 既有通路（见 specruneExe 的说明），不额外包 cmd.exe。
     const npxExe = () => subprocess.resolveExecutable(process.platform === "win32" ? "npx.cmd" : "npx");
 
     const lastLine = (text) => String(text || "").trim().split("\n").filter(Boolean).slice(-1)[0] || "";
@@ -739,7 +718,7 @@ export function apply(ctx) {
 
     // 查一个宿主的安装状态。dir 只在 codex（project scope）时有意义。
     // 失败只有一个落点：installed=false 加 error——前端据此给「重试」与原因。
-    // 「PATH 上没有安装器」不再是独立状态，安装器本来就不常驻。
+    // 「PATH 上没有安装器」不是独立状态，安装器本来就不常驻。
     const hostStatus = async (host, dir, pin) => {
       const spec = HOSTS[host];
       const scopeArgs = spec.scope === "project" ? ["--scope", "project", "--dir", dir] : ["--scope", "global"];
@@ -757,8 +736,8 @@ export function apply(ctx) {
     // 跑一次宿主动作（install / uninstall），返回 {host, ok, exitCode, out, err, steps}。
     // 单项失败由调用方记录，不抛。
     //
-    // dry 必须在这里拼上 --dry-run：确认弹窗写着「未做任何改动」（11-08 实录：
-    // runHost 忘了拼，预览就把文件删了）。npx 在 dry 时照跑——它只取包，
+    // dry 必须在这里拼上 --dry-run：确认弹窗写着「未做任何改动」
+    // npx 在 dry 时照跑——它只取包，
     // 不往全局装东西。
     // projectScope：向导的项目级装配用（pi/opencode/claude 默认全局，但上游
     // 支持项目模式）；与全局安装二选一，调用方负责先查全局态。
@@ -834,17 +813,16 @@ export function apply(ctx) {
       "POST /specrune/project/register",
       "POST /specrune/project/remove",
       // 升级进度轮询只带 runId（服务端自己的运行表 + 日志文件），不涉及
-      // 任意路径；漏豁免会把轮询全部 400，升级明明在跑却报「缺 repo」退出
-      // （11-08 实录：升级失败退出码 -1）。
+      // 任意路径；漏豁免会把轮询全部 400，升级明明在跑却报「缺 repo」退出。
       "GET /specrune/project/update-status",
       "GET /specrune/ui-state",
       "POST /specrune/ui-state",
     ]);
 
-    // ── worktree 编排（10-18-panel-project-worktree）──
-    // 契约对齐旧壳 worktrees.rs（语义原样搬，D2）：安全纪律三条——删除
+    // ── worktree 编排 ──
+    // 安全纪律三条——删除
     // 全程不 force、merge 拒 detached 基准、path 必须命中本仓 porcelain
-    // 列表（防越仓删任意目录）。非 git 仓一律静默空集合（对齐旧壳 D4）。
+    // 列表（防越仓删任意目录）。非 git 仓一律静默空集合。
 
     // porcelain 解析：块以空行分隔，字段行 worktree <path> /
     // branch refs/heads/<名> / detached / bare；bare 块跳过；首块即主检出。
@@ -878,15 +856,15 @@ export function apply(ctx) {
       return r.exitCode === 0 ? parsePorcelain(r.out) : [];
     };
 
-    // 列表装配（WorktreeRow 契约同旧壳）：dirty（status --porcelain 非空）、
+    // 列表装配：dirty（status --porcelain 非空）、
     // ahead/behind（仅非主非 detached 行，rev-list left-right count）、
     // lastCommit（log -1，失败省键）。单项探测失败不拖垮整行（键缺省）。
-    // 派生关系推导（10-19 用户需求「在 bug-fix 下开的分支显示关系」）
+    // 派生关系推导（用户需求「在 bug-fix 下开的分支显示关系」）
     // 挂靠标记的集中存储（.git/specrune-bases.json）：键=分支名，值=基准。
     // 两个翻过车的载体：git config（仓库共享键互覆）与 worktree 内文件
     // （untracked 弄脏 status → 删除被拒）。.git/ 内 git 永不跟踪，零污染。
     // 必须用 --git-common-dir 的绝对路径：--git-dir 在 worktree 里是相对
-    // 路径（`.git`），按宿主进程 cwd 解析会落到 profile 目录（10-19 实测
+    // 路径（`.git`），按宿主进程 cwd 解析会落到 profile 目录（实测
     // ENOENT：读写全跑偏，bases 恒空）；common dir 同时让所有 worktree
     // 共享同一份记录。
     const baseStore = async (repo) => {
@@ -920,7 +898,7 @@ export function apply(ctx) {
         .split("\n").map((l) => l.trim()).filter(Boolean);
       const mounted = rows.filter((w) => !w.detached && w.branch);
       const out = new Map(); // parent branch -> [child branches]
-      // 零提交分支也有确定父。（曾是 git config，共享键互覆事故后改文件。）
+      // 零提交分支也有确定父。
       const bases = await readBases(repo);
       for (const [child, base] of Object.entries(bases)) {
         if (base !== child && refs.includes(base) && refs.includes(child)) {
@@ -928,7 +906,7 @@ export function apply(ctx) {
           out.get(base).push(child);
         }
       }
-      // （拓扑兜底推导已删，10-19 两轮实录证伪：merge-base==tip 对「从 m
+      // （merge-base==tip 对「从 m
       // 分叉」与「m 已被合并进后代」形状相同，dsh-client/master 全被误挂。
       // 语义收敛为：面板创建的分支显示挂靠，
       // 仓库里已有的分支不猜关系、收进「其他分支」。）
@@ -962,11 +940,11 @@ export function apply(ctx) {
       }));
     };
 
-    // git stderr 首行中文化映射（同旧壳 map_git_err：仅高频断言类，兜底原样）。
+    // git stderr 首行中文化映射（仅高频断言类，兜底原样）。
     const mapGitErr = (stderr) => {
       const lines = (stderr || "").split("\n").filter((l) => l.trim());
       // git 的进度输出（Preparing worktree…）也走 stderr——错误文案优先取
-      // 真错误行，取不到再退首行（10-19 实录：attach 成功后的失败重试里
+      // 真错误行，取不到再退首行（实录：attach 成功后的失败重试里
       // 首行是 Preparing，红字显示成"假错误"）。
       const first = lines.find((l) => /fatal|error/i.test(l)) || lines[0] || "git 命令失败";
       const low = first.toLowerCase();
@@ -983,6 +961,7 @@ export function apply(ctx) {
       return rows.find((w) => resolve(w.path) === want);
     };
 
+    // register 经 svc.effect 包裹以便卸载。
     svc.effect(() => svc.webServer.register({
       // prefix 匹配规则（webserver 源码）：pathname === prefix 或 startsWith(prefix + "/")。
       // 必须注册不带尾斜杠的 "/specrune"，注册 "/specrune/" 会查 "/specrune//" 永不命中。
@@ -1023,7 +1002,7 @@ export function apply(ctx) {
             } catch {
               /* 非项目 cwd 或无版本戳：留 null */
             }
-            // 代际对账（10-29 version-parity-gate）：stamp 是铺装 CLI 写的
+            // 代际对账：stamp 是铺装 CLI 写的
             // 版本戳（中立目录清单外文件），cli 是当前 spawn 到的版本。两者
             // 不一致=资产与 CLI 跨代组合（半失效风险），徽标悬停显式告警。
             // stamp 缺失（dev 铺装/旧版装）时 parity 为 null——不算错，降级。
@@ -1076,7 +1055,7 @@ export function apply(ctx) {
             const active = activeDir ? (worktreeRootOf(activeDir, roots) || activeDir) : "";
             return reply(res, 200, { projects, active: active || null });
           }
-          // ── 版本升级（11-05-panel-project-version-upgrade）──
+          // ── 版本升级 ──
           // 守卫纪律与 project 系路由同源：repo 先判空再 resolve（防 resolve("")
           // 落宿主 cwd），再按「存在 workflow.md → 命中工作区注册表」两道查。
           // 存在性只证明「像项目」，注册表才是面板认的项目本账；update 会写盘，
@@ -1094,7 +1073,7 @@ export function apply(ctx) {
             return { repo };
           };
           // 真检与执行必须用同一组旗标，否则预览会承诺执行不做的事：
-          // - update 默认执行迁移，面板不再传旧代兼容旗标（已放弃旧 CLI 兼容）。
+          // - update 默认执行迁移。
           // - `--allow-downgrade` 决定降级方向能不能继续扫文件：不带它时 CLI
           //   在扫描前就 return，预览只剩一句「低于项目版本」，没有清单。
           // --dry-run 在写盘前提前返回，两者都不会真执行迁移。
@@ -1124,18 +1103,18 @@ export function apply(ctx) {
               if (r.exitCode !== 0) {
                 return reply(res, 200, { status: "unknown", error: `specrune 退出码 ${r.exitCode}`, stderr: r.err.slice(0, 500) });
               }
-              // 方向文案先于一切：devBuild 时 CLI 跳过降级判定（228-232），方向
+              // 方向文案先于一切：devBuild 时 CLI 跳过降级判定，方向
               // 只能从这两行认。误报方向比漏报更糟——用户会照着点。
               const up = out.match(/这将升级：\s*(\S+)\s*→\s*(\S+)/);
               const dl = out.match(/这将降级：\s*(\S+)\s*→\s*(\S+)/);
-              // 版本戳没动（devBuild 恒真：CLI 在 368 / 471 都跳过写入）。这种
+              // 版本戳没动（devBuild 恒真：CLI 跳过写入）。这种
               // 形态点完重查还是同一结果，标出来让前端照实说「点完状态不变」，
               // 而不是让徽标永远挂着不给解释。
               const stampPinned = /版本戳保持 \S+ 不变/.test(out);
               const common = { detail: out, ...(stampPinned ? { stampPinned: true } : {}) };
               if (up) return reply(res, 200, { status: "upgradable", summary: `${up[1]} → ${up[2]}`, ...common });
               if (dl) return reply(res, 200, { status: "downgrade", summary: `${dl[1]} → ${dl[2]}`, ...common });
-              // 「已经是最新的」只在所有桶为空时打印（356-366）。版本相等但文件
+              // 「已经是最新的」只在所有桶为空时打印。版本相等但文件
               // 有改动时 CLI 两句方向文案都不打，直接进分桶清单。
               if (out.includes("已经是最新的")) {
                 return reply(res, 200, { status: "latest" });
@@ -1160,7 +1139,7 @@ export function apply(ctx) {
                 });
               }
               // 一句方向文案都没有的「无需改动任何文件」：版本戳已到 CLI 却不落盘
-              // （devBuild 的收尾分支，368 的写入被跳过）。执行不会有任何变化，
+              // （devBuild 的收尾分支）。执行不会有任何变化，
               // 归 latest 徽标才会消停。
               if (/无需改动任何文件/.test(out)) {
                 const noop = out.match(/(\S+) → (\S+) 无需改动任何文件/);
@@ -1180,14 +1159,14 @@ export function apply(ctx) {
           if (route === "POST /specrune/project/update") {
             const g = await resolveSpecRepo(url);
             if (g.error) return reply(res, 400, { error: g.error, repo: g.repo });
-            // -y 跳过「继续？」；-n 冲突文件另存 .new，不覆盖用户改动
-            // （信息无损——新版在旁边，用户可自行 diff）；迁移由新版 update
-            // 默认执行（破坏性版本也照常纳入计划），面板不再传旧代兼容旗标；
+            // -y 跳过「继续？」；
+            // 迁移由新版 update
+            // 默认执行（破坏性版本也照常纳入计划）；
             // 非交互下逐条确认自动落「先备份再执行」，同样不丢内容；
             // --allow-downgrade 让「项目戳比宿主 CLI 新」的项目也能执行
             // （否则 exit 1），预览已展示方向。
-            // 升级改为**异步 + 日志落盘**（死锁修法见 runExe 的 logFile 注释）：
-            // 立即回 runId，前端轮询 update-status 增量显示。超时不再等于白跑
+            // **异步 + 日志落盘**（死锁修法见 runExe 的 logFile 注释）：
+            // 立即回 runId，前端轮询 update-status 增量显示。超时不等于白跑
             // ——进程还在，日志还在长，用户能继续看、也能判断卡在哪一步。
             const runId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
             const runtimeDir = join(g.repo, ".specrune", ".runtime");
@@ -1204,10 +1183,10 @@ export function apply(ctx) {
             }
             // 不 await：路由立刻返回，前端马上开始轮询。
             // 冲突一律 -f 覆盖：每次升级都有全量备份（.backup-<ts>/），旧内容
-            // 可回捞；-n 每轮都重生成 .new、冲突永不消、提示反复，已实测。
+            // 可回捞；-n 每轮都重生成 .new、冲突永不消、提示反复。
             //
             // 升级只跑 update：宿主目录的清理/重装不在面板职责里——上游会出
-            // 专门的清理功能（11-08 用户裁决），宿主管理区只管装/卸。
+            // 专门的清理功能，宿主管理区只管装/卸。
             //
             // 技能收拢是收尾的最后一步：项目级技能副本与全局重复时（0.6 代
             // 项目装的遗留），update 有意不搬。只在「全局已齐 + 纯删项目副本」
@@ -1219,12 +1198,12 @@ export function apply(ctx) {
               // 没东西可搬（清单不存在/无需迁移）就是干净状态，别当不一致提示。
               if (/没有可迁移|无需迁移/.test(dr.out)) return 0;
               if (!/目标已一致/.test(dr.out)) {
-                try { appendFileSync(logFile, `\n[面板] 项目技能与全局未完全一致，未自动收拢（可用 specrune skills migrate 手动切换）\n`); } catch { /* 同上 */ }
+                try { appendFileSync(logFile, `\n[面板] 项目技能与全局未完全一致，未自动收拢（可用 specrune skills migrate 手动切换）\n`); } catch { }
                 return 0;
               }
               const n = Number((dr.out.match(/从源删除:\s*(\d+)/) || [0, 0])[1]);
               if (!n) return 0;
-              try { appendFileSync(logFile, `\n\n—— 技能收拢（项目 ${n} 项与全局重复，删除项目副本）——\n`); } catch { /* 同上 */ }
+              try { appendFileSync(logFile, `\n\n—— 技能收拢（项目 ${n} 项与全局重复，删除项目副本）——\n`); } catch { }
               const mr = await run(repo, ["skills", "migrate", "--scope", "global"], 120_000, logFile);
               return mr.exitCode;
             };
@@ -1290,9 +1269,9 @@ export function apply(ctx) {
             const developer = (url.searchParams.get("developer") || "").trim();
             if (!rawDir || !developer) return reply(res, 400, { error: "缺 dir 或 developer" });
             const dir = resolve(rawDir);
-            // init 只建核心，不装任何宿主（11-08 拆分）：装宿主是独立操作，
+            // init 只建核心，不装任何宿主：装宿主是独立操作，
             // 在面板的宿主管理区做，init 只管 `.specrune/`。`platforms` 参数
-            // 保留下来只为校验拼错的平台名——勾选本身不再触发安装器。
+            // 保留下来只为校验拼错的平台名——勾选本身不触发安装器。
             // `dsh` 单列剔除而不是报未知平台：旧客户端默认勾 dsh 且恒传
             // platforms=dsh，宿主侧热更新而页面还挂着旧副本时会直接 400。
             const wanted = (url.searchParams.get("platforms") || "")
@@ -1356,7 +1335,7 @@ export function apply(ctx) {
               // `r.ok === false || r.error`，而 api.post 不看 HTTP 状态码。
               // 只回 { exitCode, out, err } 会被当成成功——clone 失败照样记
               // 「✓ Clone 仓库」，落点保持 cloneDirOf() 的猜测值，init 可能
-              // 铺进已有目录（2026-11-16 评审阻断1）。
+              // 铺进已有目录。
               return reply(res, 500, {
                 ok: false,
                 error: `clone 失败（git 退出码 ${r.exitCode}）：${(r.err || r.out).trim().split("\n").slice(-3).join(" ")}`,
@@ -1400,7 +1379,7 @@ export function apply(ctx) {
             const name = (url.searchParams.get("name") || "").trim();
             const origin = (url.searchParams.get("origin") || "").trim();
             // name 只能是单段目录名：`/`、`\` 是路径分隔符，`.`/`..` 与空段
-            // 会把落点带出 parent（Windows 上 `\` 与 `..` 之前都能越界）。
+            // 会把落点带出 parent（Windows 上 `\` 与 `..` 都能越界）。
             const badName = !name || name === "." || name === ".."
               || name.includes("/") || name.includes("\\");
             if (!rawParent || badName) {
@@ -1461,7 +1440,7 @@ export function apply(ctx) {
               return reply(res, 500, { error: `移除失败：${e?.message || e}` });
             }
           }
-          // ── 面板 UI 状态（11-08）：展开集合 / 滚动位置 / 宿主卡折叠 ──
+          // ── 面板 UI 状态：展开集合 / 滚动位置 / 宿主卡折叠 ──
           // GET 回整张表（很小），POST 合并一个键。值走 query 而不是 body：
           // 值都是几十字节的数字/短字符串数组，省掉前端一套 body 编码。
           if (route === "GET /specrune/ui-state") {
@@ -1481,8 +1460,8 @@ export function apply(ctx) {
             writeUiState(next);
             return reply(res, 200, { ok: true });
           }
-          // ── 宿主管理（11-08 拆分）──
-          // 排在 repo 守卫之前：全局宿主的安装状态与当前项目无关，没有项目时
+          // ── 宿主管理 ──
+          // 全局宿主的安装状态与当前项目无关，没有项目时
           // 也得能查、能装。codex 自带 dir 参数，不用 repo。
           // 状态路由：全局三个 + 指定项目的 codex。
           // 一次返回全部，前端不必逐个请求。
@@ -1544,8 +1523,7 @@ export function apply(ctx) {
           if (route === "GET /specrune/tasks") {
             const r = await runJson(repo, ["task", "list", "--json"]);
             if (!r.ok) return reply(res, 500, r);
-            // 给每条任务补上目录时间（秒级），列表的「按时间排序」用它——
-            // task.json 的 createdAt 只有日期，排序精度不够。
+            // 给每条任务补上目录时间（秒级）。
             const root = resolve(repo);
             const stamp = (t) => {
               const dir = resolve(String(t.path || ""));
@@ -1566,7 +1544,7 @@ export function apply(ctx) {
             if (!ref) return reply(res, 400, { error: "缺 ref" });
             const r = await runJson(repo, ["task", "show", ref, "--json"]);
             if (!r.ok) return reply(res, 500, r);
-            // 详情 = CLI 摘要 + 产物正文 + 上下文清单（旧壳 data.rs 同契约）。
+            // 详情 = CLI 摘要 + 产物正文 + 上下文清单。
             const dir = resolve(String(r.data.path || ""));
             const rel = relative(resolve(repo), dir);
             if (!r.data.path || rel.startsWith("..") || isAbsolute(rel)) {
@@ -1632,7 +1610,7 @@ export function apply(ctx) {
             return reply(res, 200, { opened: target });
           }
           if (route === "GET /specrune/worktrees") {
-            // 非 git 仓 → 静默空集合（对齐旧壳 D4：不阻塞面板）。
+            // 非 git 仓 → 静默空集合（不阻塞面板）。
             // bases 是挂靠关系的权威映射（child→parent）：前端据此渲染
             // 多级树——纯分支作父、多级派生都不依赖「父行已挂载」。
             return reply(res, 200, {
@@ -1648,7 +1626,7 @@ export function apply(ctx) {
             return reply(res, 200, { refs });
           }
           if (route === "POST /specrune/worktrees/base") {
-            // 手动修正挂靠（10-19 用户需求：仓库里已有分支没有创建记录，
+            // 手动修正挂靠（用户需求：仓库里已有分支没有创建记录，
             // 需要能指定父子）。base 为空 = 清除记录（回到「其他分支」）。
             const branch = (url.searchParams.get("branch") || "").trim();
             const base = (url.searchParams.get("base") || "").trim();
@@ -1665,7 +1643,7 @@ export function apply(ctx) {
             return reply(res, 200, { ok: true, bases: await readBases(repo) });
           }
           if (route === "POST /specrune/worktrees") {
-            // 双形态创建（D2）：形态以后端 rev-parse 判定（防前端预检的
+            // 双形态创建：形态以后端 rev-parse 判定（防前端预检的
             // TOCTOU）——分支已存在 → attach（base 语义矛盾，拒）；不存在
             // → -b 派生（base 缺省 HEAD）。
             const branch = (url.searchParams.get("branch") || "").trim();
@@ -1687,7 +1665,7 @@ export function apply(ctx) {
             if (exists && base) {
               return reply(res, 200, { error: "分支已存在：attach 形态不支持指定 base" });
             }
-            // 命名规范闸门（Q4 裁决：只约束派生形态）。放在 exists 判定
+            // 命名规范闸门（只约束派生形态）。放在 exists 判定
             // 之后、任何写操作之前——attach 挂的是别人已有的分支名，不该
             // 被规范拦；且校验失败时 .gitignore 与 .worktrees/ 都没动过。
             if (!exists) {
@@ -1695,7 +1673,7 @@ export function apply(ctx) {
               if (namingError) return reply(res, 400, { error: namingError });
             }
             // 落点缺省：repo 内 .worktrees/<分支名安全化>（/ 与 \ 换 -，
-            // feature/x 不至于变成嵌套目录）。住项目内（10-19 用户实录：
+            // feature/x 不至于变成嵌套目录）。住项目内（用户实录：
             // 同级落点在无关的上级目录建 .worktrees，用户误以为出错）；
             // 首次建池时把 .worktrees/ 追加进 repo 的 .gitignore。
             const safe = branch.replace(/[\\/]/g, "-");
@@ -1726,8 +1704,7 @@ export function apply(ctx) {
             const hit = findRow(rows, path);
             if (!hit) return reply(res, 200, { error: `path 不是本仓的 worktree: ${path}` });
             // 合并目标 = 挂靠父分支（bases 记录）；没有父才回落到主检出
-            // 分支（10-19 用户反馈：原来恒合主检出，dae 合不回 bug-fix，
-            // 看起来「没用」）。在目标分支的 worktree 目录里执行 merge，
+            // 分支。在目标分支的 worktree 目录里执行 merge，
             // 移动的是该 worktree 的分支指针。
             if (!rows[0] || rows[0].detached || !rows[0].branch) {
               return reply(res, 200, { error: "主工作树处于 detached 状态，无法确定合并基准" });
@@ -1747,7 +1724,7 @@ export function apply(ctx) {
             const r = await runGit(targetRow.path, "merge", "--no-ff", hit.branch, "-m",
               `Merge ${hit.branch} into ${targetBranch}`);
             if (r.exitCode !== 0) {
-              // 冲突/失败：abort 回退，不留半合并 staged 态（旧壳同款纪律）。
+              // 冲突/失败：abort 回退，不留半合并 staged 态。
               await runGit(targetRow.path, "merge", "--abort");
               return reply(res, 200, { error: `合并到 ${targetBranch} 失败（已回退）：${mapGitErr(r.err || r.out)}` });
             }
@@ -1760,7 +1737,7 @@ export function apply(ctx) {
               merged: !noop,
             });
           }
-          // 主检出切换（10-19 用户需求）：主仓 git checkout 到目标分支。
+          // 主检出切换（用户需求）：主仓 git checkout 到目标分支。
           // 脏主仓/分支已被别处检出时 git 拒绝——错误原样映射返回。
           if (route === "POST /specrune/worktrees/checkout") {
             const branch = (url.searchParams.get("branch") || "").trim();
@@ -1773,7 +1750,7 @@ export function apply(ctx) {
             const path = (url.searchParams.get("path") || "").trim();
             if (!path) return reply(res, 400, { error: "缺 path" });
             const rows = await porcelainRows(repo);
-            // 防任意目录删除：path 必须命中本仓 porcelain 列表（D4）。
+            // 防任意目录删除：path 必须命中本仓 porcelain 列表。
             const hit = findRow(rows, path);
             if (!hit) return reply(res, 200, { error: `path 不是本仓的 worktree: ${path}` });
             if (hit === rows[0]) return reply(res, 200, { error: "主工作树不可删除" });
