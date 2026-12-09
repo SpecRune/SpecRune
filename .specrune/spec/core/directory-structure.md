@@ -8,11 +8,10 @@
 
 ## module 只在 `core/` {#module-layout}
 
-- `core/go.mod`（`module specrune`）是唯一 module，仓库根没有 `go.mod`。Go 工具链的递归边界就是
-  module 根，`go build ./...` 只扫 Go 代码。
-- 所有 go 命令（build / vet / fix / test / lint）一律 `cd core` 后执行。根目录跑 `go build` 报
-  `no go.mod` 是刻意的失败信号。
-- 新增含 Go 文件的顶层目录＝不属于本 module；新服务应自建 module，不塞进 `core/`。
+- 所有 go 命令（build / vet / fix / test / lint）一律 `cd core` 后执行。
+
+唯一 module、module 名、根目录无 `go.mod` 与无 Go 文件由
+`core/internal/specrune/dirstructure_test.go` 的 `TestOnlyOneGoModule` 锁死。
 
 ## 唯一的 main 包 {#single-main-package}
 
@@ -34,9 +33,11 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 | `internal/jscompat` | 与 JS 运行时逐位等价的原语（唯一出处） | 各包就地近似实现 |
 | `internal/ui` | CLI 唯一样式出口：语义色板、符号集、反馈行、交互表单、主题（req:cli-contract#cli-interaction-style） | 手写 ANSI 转义；在业务包自定义颜色 |
 
-导入方向为 `cli → {specrune, ipc, ui} → mem → jscompat`；`jscompat`、`ipc` 是被依赖的底座，不得反向
-依赖上层。**`ui` 不反向依赖 `cli`**：TTY 判据 `isTerminalFile` 在 `ui` 与 `cli` 各存一份，正是因为
-反向依赖会形成环。
+导入方向（实测图：`cli→{ipc,jscompat,mem,specrune,tracker,ui}`、`mem→{jscompat,specrune}`、
+`specrune→{jscompat,tracker}`、`ipc→specrune`，`tracker`/`ui`/`jscompat` 无内部依赖）由
+`core/internal/specrune/dirstructure_test.go` 的 `TestInternalImportDirection` 锁死；新增内部包要在
+该测试的允许表里登记。`ipc` 是被依赖的底座，不得反向依赖上层。**`ui` 不反向依赖 `cli`**：TTY 判据
+`isTerminalFile` 在 `ui` 与 `cli` 各存一份，正是因为反向依赖会形成环。
 
 **零网络服务面**：daemon 与 console / platform 两个包都已整包删除
 （req:architecture#daemon-process-retired / req:scope#what-is-in-scope 墓碑）。注入链是宿主 popen

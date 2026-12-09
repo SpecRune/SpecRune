@@ -182,9 +182,7 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 ### 守护机制 {#bridge-guard-mechanism}
 
 - **往返测试扩自 `TestHookServeRoundTrip`**（`cli/hookserve_test.go`）——它是全仓唯一真跑
-  往返的测试（`plugin_contract_test.go` 的 7 条全是**文本断言**，换 transport 一条都不会红）。
-  覆盖：split 模式一次调用拿两段、预算分档（800ms 档过 / 200ms 档判超时）、
-  **每帧一进程**（两次调用互不共享状态）。
+  往返的测试（已退役的 `plugin_contract_test.go` 的 7 条全是**文本断言**，换 transport 一条都不会红）。
 - **`sessionctxcache_test.go` 整体删除**（连同 `sessionctxcache.go`）：per-call 之后
   进程内不存在缓存，没有可测的对象。**这是删除的正确性证据，不是测试缺口。**
 - **per-call 的专属用例**（替代原缓存/哨兵用例）。前两条是真跑的 Go 用例，第三条
@@ -196,9 +194,9 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
   - 熔断与微缓存降级**仅有文本断言**（`MAX_SPAWN_FAILURES` / `RETRY_COOLDOWN_MS` /
     冷却告警的字面存在），**没有行为级用例**。这是本仓 TS 无运行时留下的已知缺口，
     由 e2e 兜底，**不得**被当作已验证项。
-- **文本断言方向反转**：TS 侧**不得**再出现预算常数（`BUDGET_MS` / `CONTEXT_DEADLINE_MS` 一类），
-  档位表只存在于 Go 侧（req:architecture#bridge-budget-tiers）。另断言 TS 侧**不得**出现常驻复用结构
-  （保存 child 引用、`pending` 请求表、按请求 id 配对响应）。
+- **文本断言方向反转**：TS 侧**不得**再出现预算常数，也不得出现常驻复用结构，由
+  `TestPiExtensionHasNoBudgetConstant` / `TestPiExtensionHasNoResidentBridgeState`
+  （`core/internal/cli/pi_extension_bridge_test.go`）强制。
 - **端到端**：`SPECRUNE_PLUGIN_DEBUG=1 opencode run --standalone --print-logs` 必须出现
   「注入 STABLE N 字节」与「注入易变段 N 字节」两行，而不再只有面包屑。
 - **降级路径**：子进程不可用时注入链**完整工作**（微缓存 / 跳过），Agent 不阻塞。
@@ -246,19 +244,15 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 
 ### 守护机制 {#disk-key-guard}
 
-- `specrune` 包 `TestSlugify`：覆盖 ASCII 形态与首尾裁剪、中文 / 纯希腊文 / 纯符号
-  （空串）、U+0130（`i-stanbul`）、U+212A / U+1E9E / U+00C5（两侧一致、且映射结果
-  落在 ASCII 区间因而可观测）。
 - `specrune` 包 `TestDetectPlatformFullCaseMapping`：U+0130 → `i_stanbul`，
   外加 ASCII 快路径；`TestDetectPlatformEnvPrecedence` 锁住两个 env 变量的取值顺序。
-- **U+03A3 在 `Slugify` 上不可观测，测试不覆盖它**（见 28.2 第 2 类）：`σ` 与 `ς`
-  同为非 ASCII，都被压成 `-`。现有「纯希腊文得空串」用例锁的是**空串语义**，
-  不是 `Σ` 的映射一致性——不要把它当成 U+03A3 的对照证据。
-  （第 2 类在 `platform.go` 上**同样不可观测**：`SanitizeKey` 正则把 `σ` / `ς` 一并
-  换成 `_`。两处都没有第 2 类的测试，这是有理由的，不是遗漏。）
-- 变异验证：两处任一退回 `strings.ToLower` 时，对应的 `TestSlugify` /
-  `TestDetectPlatformFullCaseMapping` 的 U+0130 子用例必须变红——
-  测试要能区分完整映射与简单映射，否则等于没测。
+- **`Slugify` 已删除，`TestSlugify` 随之消失**：它的唯一调用点随 `task create` 改用
+  `SlugifyDeveloperName` 而消失（裁决见 `task-lifecycle.md`）。本节不再声称有 slug 折叠覆盖。
+  仍活着的 slug 用例只有 `TestSlugifyDeveloperName`（`initbootstrap_test.go`）。
+- **U+03A3 在 `DetectPlatform` 上不可观测，测试不覆盖它**（见 28.2 第 2 类）：
+  `SanitizeKey` 正则把 `σ` / `ς` 一并换成 `_`。
+- 变异验证：`TestDetectPlatformFullCaseMapping` 的 U+0130 子用例必须能区分完整映射与简单映射，
+  否则等于没测。
   **变异必须连带处理 import**：只改调用点会留下未使用的 `jscompat` 导入导致编译失败，
   **那叫编译不过，不叫测试变红**。
 - `TestSlugifyDeveloperName`（`initbootstrap_test.go`）不回归。

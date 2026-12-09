@@ -38,3 +38,5 @@
 # 文件的跟踪，旧仓库由 migrateLegacyWorkspaceIndex 做一次 git rm --cached。
 workspace/index.md
 workspace/*/index.md
+
+tasks/*/eval/

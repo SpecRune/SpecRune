@@ -97,29 +97,23 @@ spec 目录已存在时 `init` 整块跳过，用户改过的 index.md 不会被
 
 ### 版本戳 `.specrune/.version` 的写入口径 {#version-stamp}
 
-版本戳只表达「本工具写到了哪一代」，**不带结尾换行**（与 init / update 同一写入口
-`specrune.WriteInstalledVersion`）。三个写入方，口径刻意不同：
+版本戳只表达「本工具写到了哪一代」，三个写入方的口径**刻意不同**：`init` 写
+`ScaffoldVersion`，`update` / `import` 写 `a.Version`。写入字节、占位符构建不写、改写前从哪个根读、
+`--restore` 回拷什么，由 `core/internal/cli/` 的 `TestInitWritesScaffoldVersion`、
+`TestUpdateDevBuildKeepsVersionStamp`、`TestImportForcesVersionRewrite`、
+`TestImportLegacyVersionBeforeTracksLegacyRoot` 等钉住；本节只留取舍：
 
-| 写入方 | 写入值 | 说明 |
-|---|---|---|
-| `init` | `ScaffoldVersion` 常量 | 新项目的起点 |
-| `update` | `a.Version`，占位符构建不写 | 版本号唯一来源是 git tag（`IsPlaceholderVersion`） |
-| `import` | `a.Version`，**强制改写、不做降级闸门** | 见下 |
-
-- **import 必须改写，且不比大小。** 接管前 `.version` 是上游的版本号
-  （如 `v0.6.6-26-g98948c1`），与 SpecRune 版本不在同一坐标系；若照搬 `update`
-  的降级闸门，接管版本号更大的上游项目会直接失败，而 import 的主要用途正是接管。
-  上游版本只留在操作日志的 `版本 → <上游> → <SpecRune>` 一行里作 origination。
-- **占位符构建不写**（`IsPlaceholderVersion` 为真）：把 `-dev` 写进版本戳会污染
-  版本坐标，依赖版本戳做升降级判定的后续命令全部失真。
-- **改写前的值要从正确的根读**：新根读 `.specrune/.version`；旧根读
-  旧根 `.version`（**不是** `.specrune/.version`）。合并场景（旧根 + 已有
-  `.specrune`）里两者可能不同，日志须分行说明。
+- **import 强制改写，不比大小。** 接管前 `.version` 是上游的版本号，与 SpecRune 版本不在
+  同一坐标系；若照搬 `update` 的降级闸门，接管版本号更大的上游项目会直接失败，
+  而 import 的主要用途正是接管。上游版本只留在操作日志里作 origination。
+- **占位符构建不写**（`IsPlaceholderVersion` 为真）：版本号唯一来源是 git tag，把 `-dev`
+  写进版本戳会污染版本坐标，依赖版本戳做升降级判定的后续命令全部失真。
 - **`import --restore` 回拷备份里的上游值**：恢复语义是「回到导入前」，不需要特判。
 
 ### 逐会话记录文件 `.specrune/sessions/<id>.md` {#session-record-file}
 
-一个会话一份 markdown，`<id>` 文件名即寻址键（UTC 时间戳 + 4 位随机，排序即时间序）。
+一个会话一份 markdown，`<id>` 文件名即寻址键（ID 形态与「多条取最新」的规则由
+`core/internal/specrune/sessionrecord_test.go` 钉住）。
 记录内容（frontmatter 键集、章节同构、畸形记录的跳过语义、`schema` 版本）归会话主题：
 req:sessions-memory#record-contract。本节不重复抄一份，否则两边迟早长成两个真相。
 ### `workflow.md` 里的两种占位符 {#workflow-placeholders}
@@ -145,27 +139,27 @@ req:sessions-memory#record-contract。本节不重复抄一份，否则两边迟
 
 ## `task.json` 键集 {#task-json-keys}
 
-`CreateTask`（`core/internal/specrune/store.go` 的 `CreateResult`）写入的初始键集：
+`CreateTask`（`core/internal/specrune/store.go`）写入的键集与缺省值由 `TestCreateTaskInitialKeys`
+（`core/internal/specrune/diskformat_test.go`）逐键钉住；下表只讲各键的含义与写入口：
 
-| 键 | 初始值 | 说明 |
-|---|---|---|
-| `id` / `name` | slug | 二者相同；读侧回退链 name → id → 目录名 |
-| `title` | `--title` | |
-| `description` | `--description` | 必填，纯空白视为空，缺失拒绝创建 |
-| `status` | `"planning"` | 写入口白名单：`planning` / `in_progress` / `completed` / `canceled`（req:task-set-status-pathway#set-status-contract）。`done` 已从**写入口**删除，读侧仍认（老仓库兼容） |
-| `dev_type` / `scope` / `branch` / `commit` / `pr_url` / `parent` | `null` | 上游字段占位 |
-| `worktree_path` | `null` | 任务开工时所在的 linked worktree 根**绝对路径**（req:sessions-memory#task-worktree-path-record）。`start` 在 linked worktree 内且该键为空时写入；主检出内保持 `null`；**非空时绝不覆盖**；写失败不阻断 `start`，走 `Warnings`。判定与写入在 `recordStartState`（`core/internal/specrune/store.go`），与分支同一次读写 |
-| `package` | 包名或 `null` | |
-| `priority` | `P2` 缺省 | |
-| `creator` / `assignee` | 开发者身份 | |
-| `createdAt` | `YYYY-MM-DD` | |
-| `completedAt` | `null` | |
-| `base_branch` | 仓库默认分支 | PR 目标，非工作分支。解析不出时记为当前分支并附 Warning |
-| `subtasks` / `children` / `relatedFiles` | `[]` | |
-| `depends_on` | 缺键 = 无依赖 | 本任务依赖的**兄弟任务目录名**列表（`parent` / `children` 同一约定，不是 slug）。`create --parent X --depends-on Y` 是唯一写入口；只在有依赖时落键。判据见 req:task-decomposition#task-depends-on-contract |
-| `decompose_reason` | 缺键 = 未判定 | 「不拆的理由」。空串或缺键 = 没做过拆分判定，`task start` 会拒；只有 `task set-decompose` 写非空值 |
-| `notes` | `""` | |
-| `meta` | `{}` | 自定义元数据 map |
+| 键 | 说明 |
+|---|---|
+| `id` / `name` | 同为 slug，二者相同；读侧回退链 name → id → 目录名 |
+| `title` | |
+| `description` | 必填，纯空白视为空，缺失拒绝创建 |
+| `status` | 写入口白名单：`planning` / `in_progress` / `completed` / `canceled`（req:task-set-status-pathway#set-status-contract） |
+| `dev_type` / `scope` / `branch` / `commit` / `pr_url` / `parent` | 上游字段占位 |
+| `worktree_path` | 任务开工时所在的 linked worktree 根**绝对路径**（req:sessions-memory#task-worktree-path-record）。`start` 在 linked worktree 内且该键为空时写入；主检出内保持 `null`；**非空时绝不覆盖**；写失败不阻断 `start`，走 `Warnings`。判定与写入在 `recordStartState`（`core/internal/specrune/store.go`），与分支同一次读写 |
+| `package` | 包名；未指定时为 `null` |
+| `priority` | |
+| `creator` / `assignee` | 开发者身份 |
+| `createdAt` / `completedAt` | `YYYY-MM-DD` |
+| `base_branch` | 仓库默认分支。PR 目标，非工作分支；解析不出时记为当前分支并附 Warning |
+| `subtasks` / `children` / `relatedFiles` | |
+| `depends_on` | 本任务依赖的**兄弟任务目录名**列表（`parent` / `children` 同一约定，不是 slug）。`create --parent X --depends-on Y` 是唯一写入口；只在有依赖时落键。判据见 req:task-decomposition#task-depends-on-contract |
+| `decompose_reason` | 「不拆的理由」。空串或缺键 = 没做过拆分判定，`task start` 会拒；只有 `task set-decompose` 写非空值 |
+| `notes` | |
+| `meta` | 自定义元数据 map |
 
 **`meta` 的外部追踪键**（req:external-tracker#tracker-command-surface）：`tracker` 存
 `<platform>:<owner>/<project>#<number>`，尚未关联具体 issue 时只到
@@ -179,25 +173,22 @@ push/pull 读到的远端状态。三者都是**缓存，不是权威**——本
 双写不一致：`a` 的 `children` 里还挂着 `c`，而 `c` 的 `parent` 已指向 `b`。`parent` 写的是
 **父目录名**；同父重复挂载幂等。
 
-**改状态词表时问三个问题，不是问一个**（`specrune/task.go`，三个独立谓词，各自带注释）：
+**改状态词表时问三个问题，不是问一个**（`specrune/task.go`，三个独立谓词，各自带注释；每个谓词认哪些状态由
+`core/internal/specrune/status_predicate_test.go` 与 `core/internal/cli/task_set_status_test.go` 钉住）：
 
 | 问题 | 谓词 | 决定 |
 |---|---|---|
-| **算完成吗？** | `IsTerminalStatus`（`completed` ∨ `done`） | 写 `completedAt`；子任务进度 `[n/m done]` 计入 |
-| **该解绑吗？** | `IsUnboundStatus`（仅 `canceled`） | 清全部会话指针 |
+| **算完成吗？** | `IsTerminalStatus` | 写 `completedAt`；子任务进度 `[n/m done]` 计入 |
+| **该解绑吗？** | `IsUnboundStatus` | 清全部会话指针 |
 | **是在手工作吗？** | `IsActiveTask`（前两者都假） | 进 MY TASKS 注入清单 |
 
 **禁止把 `canceled` 加进 `IsTerminalStatus`**——取消的子任务会算作已完成，进度数字失真。
 **任何新增的解绑判据一律加进 `IsUnboundStatus`**，它是唯一管解绑的地方。**MY TASKS 不能用
 `!IsUnboundStatus` 表达**（那会让 `completed` 混回清单），必须用 `IsActiveTask`。
-`cli.go` 的 `statusLabel` 是**展示**映射（`done` 显示为 `completed`），刻意不收敛到这三个
-谓词里。
+`cli.go` 的 `statusLabel` 是**展示**映射，刻意不收敛到这三个谓词里。
 
-**两条读取纪律**：
-
-1. **键集不封死**：读侧 `LoadTask` 把整个文件读进 `Raw map[string]any`，取值走键查找 +
-   容忍缺失——未知键必须原样保留并在写回时保住。新增字段按本表**追加**，不改既有键。
-2. **`__archiveMonth` 不是磁盘键**：读侧加载归档任务列表时在内存里注入，**从不写盘**。
+**读取纪律**：**键集不封死**，读侧 `LoadTask` 把整个文件读进 `Raw map[string]any`，取值走键查找 +
+容忍缺失——未知键必须原样保留并在写回时保住。新增字段按本表**追加**，不改既有键。
 
 ### 归档写什么 {#archive-writes}
 
@@ -219,10 +210,8 @@ push/pull 读到的远端状态。三者都是**缓存，不是权威**——本
 
 ## 任务目录命名与 slug {#task-dir-naming}
 
-- 形态 `<MM-DD>-<slug>`。slug 一律由用户显式 `--slug` 传入（约定 ASCII `[a-z0-9-]`），
-  **不做标题推导**（req:task-lifecycle#task-create-slug-required）；缺 `--slug` 直接报错。
-- `<MM-DD>` 是**创建当天日期**（`DatePrefix()`），不是创建者自己拼的——`--slug` 带日期前缀
-  会被规范化或拒绝。
+- 形态 `<MM-DD>-<slug>`。slug 一律由用户显式 `--slug` 传入（约定 ASCII `[a-z0-9-]`，
+  req:task-lifecycle#task-create-slug-required）。`--slug` 自带日期前缀会被规范化或拒绝。
 - **落盘键的大小写映射纪律**（`jscompat.LowerCase` 完整映射，禁 `strings.ToLower`，见
   req:architecture#disk-key-case-mapping）如今只剩平台/会话键与 `SlugifyDeveloperName` 两处
   适用；任务目录 slug 不经过任何程序化映射。
@@ -235,19 +224,17 @@ push/pull 读到的远端状态。三者都是**缓存，不是权威**——本
 
 - 产物名枚举只有 prd / design / implement **三项**；`prd.md` 在 create 时必写，
   `design.md` / `implement.md` 可选。
-- **`prd.md` 章节骨架固定**：`## Goal` / `## Confirmed Facts` / `## Requirements` /
-  `## Acceptance Criteria` / `## Out of Scope` / `## Open Questions`。唯一权威是
-  `.agents/skills/specrune-brainstorm/SKILL.md` 的 Artifact rules；`task create` 按此骨架落地，
-  workflow §1.1（native / tdd / 安装副本）列出同一章节集。
+- **`prd.md` 章节骨架固定**：唯一权威是 `.agents/skills/specrune-brainstorm/SKILL.md` 的
+  Artifact rules。
 - `implement.jsonl` / `check.jsonl`：装了子代理平台的项目在 create 时建空文件。
-- **jsonl 行格式**：每行一个 JSON 对象，写侧只写 `{"file": "<路径>", "reason": "<原因>"}`
-  （路径仓库相对）。解析侧容忍别名（`file`∨`path`、`reason`∨`description`），**写侧不使用
-  别名**——别名是容错，不是第二种规范形态。
+- **jsonl 行格式**：每行一个 JSON 对象，规范形态是 `{"file": "<路径>", "reason": "<原因>"}`
+  （路径仓库相对）。别名是容错，不是第二种规范形态。
 - 变体行可能带额外键：解析侧**保留并如实标注**，不静默过滤；fork 同理不要丢弃未知键的行。
 - **坏行被跳过，但不静默**（不是 JSON 对象、没有 `file`/`path` 的行；`_example` 种子行与空行不算）：
-  读取方 `ReadContextFile` 把它们带成 `ContextEntryRow.Skipped`（行号在 `Line`，从 1 起），`RealEntries`
-  不算它们；`task validate` 逐清单报「有 N 行被跳过」、compile 把「清单 `<agent>.jsonl` 第 k 行未生效」
-  写进 `res.Warnings`（不进 prompt 正文）、`task list-context` 的 `skipped` 数组逐行列出、`doctor` 按行报 error；
+  读取方 `ReadContextFile` 把它们带成 `ContextEntryRow.Skipped`，`RealEntries` 不算它们；
+  `task validate`、compile（写进 `res.Warnings`，不进 prompt 正文）、`task list-context`、`doctor`
+  各自逐行出声，报告形态由 `core/internal/specrune/` 的 `task_test.go`、`ops_test.go`、
+  `compile_admission_test.go`、`doctor_test.go` 与 `core/internal/cli/task_output_slim_test.go` 钉住；
   看板 `specrune-board.html` 的 `parseJsonl` 按同一套行分类读取：坏行逐行列出原因、`_example` 种子行单列，两者都不计入条目数。
   它不重放 Go 的解析错误文本（跨语言无法复现），但分类结果与取值（非字符串或纯空格的值不算文件/原因）一致。
 - **产物正文是 GFM markdown，任务清单是常态**：写侧会把步骤写成 `- [ ]` / `- [x]`，读侧
@@ -259,16 +246,16 @@ push/pull 读到的远端状态。三者都是**缓存，不是权威**——本
 
 自有命名空间，与上游数据物理隔离；整目录可删并自动重建。
 
-- 一份快照一个 `<id>.json`（`id` 时间可排序），外加轻量索引文件。路径由
-  `snapshotsDir()` / `snapshotIndexPath()`（`core/internal/specrune/snapshot.go` / `:153`）拼出（运行期产物，
-  `path-ref` 因此**不引用那条路径**：整个快照目录被 gitignore 排除）。
-- **保留上限**：索引条目 `MaxSnapshotIndex = 50`、磁盘文件 `MaxSnapshotFiles = 50`
-  （`core/internal/specrune/snapshot.go` 的 `MaxSnapshotIndex` / `:42`）。索引格式版本 `SnapshotIndexVersion = 1`。
-- **`SnapshotMeta` 键**：`id`、`kind`（`subagent`∨`session`，旧记录缺失按 subagent 处理）、
-  `repoRoot`、`taskRef`、`taskName`、`agent`、`contextKey`、`createdAt`、`bytes`、
-  `entryCount`、`droppedCount`、`stable`、`hash`（注入块 sha256）。
-- **`SnapshotRecord` 键**：`meta`、`block`（注入正文）、`entries`、`dropped`（被裁候选 +
-  原因）、`warnings`（本次编译的告警，缺失即无告警）、`limits`（生效预算，复算用）。
+- 文件名与 ID 形态、保留上限、索引格式版本、`SnapshotMeta` / `SnapshotRecord` / 索引三处的键集，
+  由 `core/internal/specrune/diskformat_test.go` 的 `TestSnapshotDiskKeys`、
+  `TestNewSnapshotIDIsUTCTimestampPrefixed` 与同目录 `snapshot_test.go` 的 `TestSnapshotRetentionMatchesSpec` 钉住。
+- 一份快照一个 `<id>.json`，外加轻量索引文件。路径由 `snapshotsDir()` / `snapshotIndexPath()`
+  （`core/internal/specrune/snapshot.go`）拼出（运行期产物，`path-ref` 因此**不引用那条路径**：
+  整个快照目录被 gitignore 排除）。
+- **`SnapshotMeta` 键**：`kind` 取 `subagent` ∨ `session`，旧记录缺失按 subagent 处理；
+  `hash` 是注入块 sha256。
+- **`SnapshotRecord` 键**：`block` 是注入正文，`dropped` 是被裁候选 + 原因，`warnings` 缺失即无告警，
+  `limits` 是生效预算（复算用）。
 - **交付条目形态**：`entries[].kind` 是可选字段，`navigation` 表示只交付规范路径/主题入口，
   缺失时按既有正文条目解释。条目 `bytes` 是实际交付字节，不代表文件全文大小或已阅读量；
   `source` 继续表示来源。派发底单 `context.entries[]` 同步该字段；旧 JSON 无需重写。
@@ -279,8 +266,6 @@ push/pull 读到的远端状态。三者都是**缓存，不是权威**——本
   - `kind=session`：「这条记录（变化点）在之后的某一轮被逐字节复现过」——会话路径在稳定段
     未变时**不新建记录**，只把既有记录就地标成 `true`（`markSnapshotStable`），所以同一会话
     里最新那份通常为 `false`、更早那份为 `true`。读侧不能把会话记录当子代理语义直接用。
-- **索引文件的键**：`version`、`latest`（`latestKey → snapshotID` 映射）、`items`
-  （`SnapshotMeta[]`）。
 
 ---
 

@@ -4,7 +4,7 @@ description: Bootstrap or resume a SpecRune session — load context, route the 
 ---
 # Next Step
 
-No `.specrune/` at the repository root? Tell the user to run `specrune-setup` explicitly; do not run this skill without a project, and do not invoke setup yourself.
+No `.specrune/` at the repository root? Tell the user to run `specrune-setup` explicitly; do not invoke setup yourself.
 
 Bootstrap a session (no task bound) or pick up the bound task at the right step
 of `.specrune/workflow.md` instead of re-deriving the flow.
@@ -16,14 +16,13 @@ This is the single definition of the routing table: the `/specrune-start` and
 
 ```bash
 specrune context
-specrune context --mode current   # just the bound task + status
+specrune context --mode current
 specrune session log
 specrune context --mode phase
 ```
 
-No task bound? Read the indexes only for areas the work will touch
-(`.specrune/spec/<package>/<layer>/index.md`, `spec/guides/index.md`), then
-decide below. A bound task also reports itself in `specrune task current`.
+No task bound? Read the indexes only for areas the work will touch, then decide
+below. A bound task also reports itself in `specrune task current`.
 
 `task current` shows the binding, git state, and where the phase index says you
 are. One binding per session; switch with `specrune task start <task>`.

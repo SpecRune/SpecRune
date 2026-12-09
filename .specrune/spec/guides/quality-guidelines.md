@@ -12,7 +12,7 @@
 
 | 荒门 | 算的是什么 | 上限 |
 |---|---|---|
-| `TestSpecCheckGateSpecFilesFitMaxBytes` | 文件**正文**（`## 附录` 及以后不计） | `DefaultContextInjectionMaxFileBytes`（24576 B） |
+| `TestSpecCheckGateSpecFilesFitMaxFileBytes` | 文件**正文**（`## 附录` 及以后不计） | `DefaultContextInjectionMaxFileBytes`（24576 B） |
 | `TestSpecCheckGateActiveManifestsFitBudget` | 任务清单注入的每份文件同样按正文算 | 同上 |
 
 预算不是建议值——它是下游项目每轮注入能否装下这份规范的天花板。因此两条规则：
@@ -111,8 +111,6 @@ Actions 额度耗尽或不可用时，用 Taskfile 在同一台机器按发布�
 | `task release:npm:publish` | 把 stage 产物发布到 npm | **是**，需 `CONFIRM=yes` |
 | `task release:local` | 按 check → build → GitHub Release → npm 顺序串联以上步骤 | **是**，需 `CONFIRM=yes`，另有交互确认 |
 
-- 预发布同时传 `PRERELEASE=1`（GitHub 预发布）与 `DIST_TAG=next`（npm 不移动 `latest`）；
-  只建草稿 Release 传 `DRAFT=1`。
 - 推 tag 会触发 `.github/workflows/release.yml`。要完全走本地发布，先 `gh workflow disable release`，
   发布完成后 `gh workflow enable release`。
 
@@ -124,8 +122,6 @@ Actions 额度耗尽或不可用时，用 Taskfile 在同一台机器按发布�
 stringsseq、mapsloop、slicescontains、errorsastype、newexpr 等，全集见 `go tool fix help`）。现代化
 债**随工具链演进持续新增**，一次性清理追不上，所以每次门禁都跑。
 
-- **入口**：`task lint` 的第一步 = `cd core && go fix -diff ./...`（`task lint` 从仓库根跑）。只读，
-  有可现代化项时打统一补丁并**以非零码退出**——退出码即门禁，不做「有命中也放过」。
 - **必须带 `./...`**：裸 `go fix` 只作用于当前目录的包。
 - **命中即应用**：`go fix ./...` 原地改写，随后**必须全量编译 + 测试**——fixer 建议不保证编译通过。
 - **命中只能应用或改写**：cmd/fix 不支持逐行抑制，`ignore_error` / 删掉这一步只会让门禁变装饰。
@@ -219,10 +215,10 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
 **命中很多是常态**。正确的判据不是「命中处都是展示路径」，而是**逐处能说清为什么这里用
 `strings.ToLower` 是安全的**（三问判据见 req:core/jscompat-primitives#full-vs-simple-mapping）。
 
-| 类别 | 判据 | 实例 |
-|---|---|---|
-| **ASCII-only，构造上就安全** | 值域被正则或字面量约束成 ASCII，大小写映射不可能分叉 | `core/internal/specrune/session.go` 折叠 git OID（`commitTokenRe` 已限定 7-40 位十六进制）；`core/internal/specrune/yaml.go` 解析布尔标量；`cli.go` 的 `boolFlag` 折叠 `--x=true/yes/1/on` |
-| **走别的等价实现，理由在案** | 不是 `jscompat`，但同样是 full case mapping，且现场有论证 | `core/internal/specrune/initbootstrap.go` 附近 `var lowerCaser = cases.Lower(language.Und)`（x/text）——理由是 slug 语义要求「先小写再 NFKD 分解」，组合记号要落进非字母数字类被换成 `-` |
+| 类别 | 判据 |
+|---|---|
+| **ASCII-only，构造上就安全** | 值域被正则或字面量约束成 ASCII，大小写映射不可能分叉 |
+| **走别的等价实现，理由在案** | 不是 `jscompat`，但同样是 full case mapping，且现场有论证 |
 
 **真正该盯的是第二类**：它绕开了「唯一出处」这条纪律，靠现场注释自证。新增这类实现时，注释必须
 写清**为什么 `jscompat` 在这里不适用**。
@@ -310,7 +306,6 @@ cd core && rg "strings.ToLower|strings.EqualFold" internal/
   cd core && gofmt -l . && go vet ./...       # 格式与 vet
   ```
 
-  `gofmt -l` **有文件名输出就是红**（它本身退出码仍为 0），必须输出为空；其余命令以退出码为准。
   **CI 门禁跑的是 `task pr`，其中静态检查只有 `task lint`**，`gofmt` / `go vet` 不在里面——不能拿
   「tag 发布会跑 lint」替代本地全量检查，也不能以「发布时会跑」为由先建 PR 后补。
 - **静态检查必须对着「要推的那份提交」绿**：`go fix -diff` 读的是**工作区**而不是提交。本地跑过

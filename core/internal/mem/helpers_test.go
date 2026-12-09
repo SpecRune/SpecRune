@@ -16,6 +16,8 @@ import (
 // 另外补了几组上游没覆盖、但本实现特意处理过的输入（中文、星形字符、
 // 段落对齐的码元边界）。
 
+// 评分与作用域契约（req:mem-search-scoring#sort-breadth-first-density）：广度 = 3*user + asst，
+// 密度只用来破平。
 func TestRelevanceScore(t *testing.T) {
 	t.Run("广度 = 3*user + asst，总轮数为 0 也得该值", func(t *testing.T) {
 		// 广度不是密度：不除以总轮数，所以 TotalTurns 为 0 不影响它。

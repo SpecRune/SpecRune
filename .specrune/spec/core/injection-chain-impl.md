@@ -196,8 +196,8 @@
 ### 取值链（`localWorkflowState`，`core/internal/cli/context.go` 的 `App.cmdInject`）
 
 ```
-ResolveActiveTask(root, contextKey)            // cli/context.go:461
-  → DeriveWorkflowStatusForRole(active, role)  // :468  workflow.go:378
+ResolveActiveTask(root, contextKey)            // cli/context.go
+  → DeriveWorkflowStatusForRole(active, role)  // workflow.go
   → 跳过逃生口 ShouldSkipBreadcrumb(prompt, keyword)  // :470
   → LoadWorkflow(root)                         // :477
       失败 → StatusDelegated ? DelegatedFallbackBreadcrumb() : "[workflow-state:<status>]"
@@ -319,7 +319,7 @@ func RenderSessionVolatile(ctx *SessionContext, cfg *Config) string {
 // 基例：没有预算也不删，模型仍然知道「这份规范存在、没读」
 res.Dropped = append(res.Dropped, DroppedEntry{
     File: m.Rel, Reason: m.DropReason, Source: m.Source, Bytes: m.Original,
-})   // context.go:376
+})   // context.go
 ```
 
 **反例**——为 `stable` 单独跑一次构建：
@@ -330,7 +330,7 @@ res.Dropped = append(res.Dropped, DroppedEntry{
 ctxStable, _ := specrune.BuildSessionContext(root, key, specrune.SessionBuildOptions{SkipGit: true})
 ctxVol, _ := specrune.BuildSessionContext(root, key, specrune.SessionBuildOptions{}) // 又一次 git
 
-// 对：一次构建，split 分两路渲染（cli/context.go:181）
+// 对：一次构建，split 分两路渲染（cli/context.go）
 //     split 是渲染 stable + volatile 的唯一实现（`sessionModes`），没有第二条路径
 ctx, _ := specrune.BuildSessionContext(root, key, opts)
 res.Stable = specrune.RenderSessionStable(ctx, cfg)

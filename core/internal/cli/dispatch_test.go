@@ -169,6 +169,26 @@ func dispatchPathOf(t *testing.T, out string) string {
 	return rest
 }
 
+// TestSplitPackageFlag：--package 两侧（compile / dispatch）共用的解析——空白即未声明（nil），
+// 按段 trim，空段丢弃。nil 与空切片语义不同（nil 才触发底单回填），所以空白必须回 nil。
+func TestSplitPackageFlag(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{"", nil},
+		{"   ", nil},
+		{"a, b", []string{"a", "b"}},
+		{",,a,,,", []string{"a"}},
+	}
+	for _, c := range cases {
+		got := splitPackageFlag(c.in)
+		if (c.want == nil) != (got == nil) || strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Errorf("splitPackageFlag(%q) = %#v，期望 %#v", c.in, got, c.want)
+		}
+	}
+}
+
 // TestDispatchSummaryLine 锁 req:injection-chain#research-package-priority：dropped 在 stdout 汇总为一行（按包
 // 统计分布），无裁剪时明说；拼错的 --package 走 stderr
 // 告警而不是静默。

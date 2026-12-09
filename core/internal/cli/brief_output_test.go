@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"specrune/internal/specrune"
@@ -688,4 +689,86 @@ func reportFiles(t *testing.T, root string) []string {
 		}
 	}
 	return out
+}
+
+// TestOutputBudgetConstantsMatchSpec 钉住 req:core/cli-command-surface#output-budget-discipline
+// 写下的四个字面值。上面几条 brief 用例全部「与常量比较」，常量被改小时它们照样绿。
+func TestOutputBudgetConstantsMatchSpec(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		got, want int
+	}{
+		{"outputBudgetBytes", outputBudgetBytes, 4096},
+		{"memBriefMatchLimit", memBriefMatchLimit, 3},
+		{"memBriefExcerptChars", memBriefExcerptChars, 200},
+		{"taskListRowLimit", taskListRowLimit, 20},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %d，spec 写的是 %d；改常量时同步 spec", c.name, c.got, c.want)
+		}
+	}
+}
+
+// TestBoundedTextOutputWriteFailureStreamsFullText：报告落盘失败时全文必须照常到达
+// stdout、告警进 stderr、命令自己的 error 原样上抛。用一个同名普通文件占住 reports
+// 目录让 MkdirAll 失败——Windows 与 Linux 上行为一致。
+func TestBoundedTextOutputWriteFailureStreamsFullText(t *testing.T) {
+	t.Setenv(specrune.EnvContextID, "")
+	app, root, out := newGapTestApp(t)
+	reports := specrune.ReportsDir(root)
+	if err := os.RemoveAll(reports); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(reports), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(reports, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	big := strings.Repeat("x", outputBudgetBytes+512)
+	var errOut strings.Builder
+	app.Stderr = &errOut
+	out.Reset()
+	want := &silentExit{code: 1}
+	if err := app.boundedTextOutput(root, "probe cmd", "摘要", false, func() error {
+		fmt.Fprint(app.Stdout, big)
+		return want
+	}); err != want {
+		t.Fatalf("落盘失败时命令的 error 应原样上抛，实际 %v", err)
+	}
+	if out.String() != big {
+		t.Errorf("落盘失败时 stdout 应是全文 %d 字节，实际 %d 字节", len(big), out.Len())
+	}
+	if msg := errOut.String(); !strings.Contains(msg, "落盘失败") {
+		t.Errorf("落盘失败应在 stderr 告警，实际 %q", msg)
+	}
+}
+
+// TestBoundedTextOutputReportFileName：报告名 = <命令名折叠>-<UTC 时间戳>.txt。
+func TestBoundedTextOutputReportFileName(t *testing.T) {
+	t.Setenv(specrune.EnvContextID, "")
+	app, root, _ := newGapTestApp(t)
+	big := strings.Repeat("x", outputBudgetBytes+512)
+	if err := app.boundedTextOutput(root, "probe cmd", "摘要", false, func() error {
+		fmt.Fprint(app.Stdout, big)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reports := reportFiles(t, root)
+	if len(reports) != 1 {
+		t.Fatalf("应恰有一份报告，实际 %v", reports)
+	}
+	name := reports[0]
+	stamp, ok := strings.CutPrefix(name, "probe-cmd-")
+	if !ok {
+		t.Fatalf("报告名应以 probe-cmd- 开头: %s", name)
+	}
+	stamp, _ = strings.CutSuffix(stamp, ".txt")
+	if i := strings.LastIndexByte(stamp, '-'); i >= 0 { // 同秒重名会追加 -<序号>
+		stamp = stamp[:i]
+	}
+	if _, err := time.Parse("20060102T150405Z", stamp); err != nil {
+		t.Fatalf("报告名的时间戳应是 UTC 的 20060102T150405Z 形态: %s（%v）", name, err)
+	}
 }

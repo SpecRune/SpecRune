@@ -83,7 +83,7 @@ Phase 3 编号，按编号豁免等于给同一种错误再开一个口子。
   可被删掉而测试仍绿。
 - 区间引用（`Steps 2.1-2.3`）的展开须有独立用例——tdd 依赖它，漏了不会在 native 上
   暴露。
-- 注释不得再出现「控制台」，也不得宣称任何未实现的检查。
+
 
 ## `task start` 直接捡回 `canceled` 任务并留痕 {#task-start-revives-canceled}
 
@@ -290,11 +290,11 @@ req:task-workflow#design-two-aliases 判红。写入侧点名标题是让规划 
 正文（归档里多篇 design.md 的正文行是 `（否决了哪些做法 + 为什么）`）。提示是第二现场，
 它自己也必须过闸。
 
-**守护机制**：`core/internal/specrune/ops_alternatives_test.go` 断言提示里承载标题的那一行
-不含括号注记，且提示里每个 `##` 字面量都能过闸；`brainstormcoverage_test.go` 断言 skill
-声明的标题字面量能过 `hasAlternativesSection`，并断言嵌入源
-（`core/internal/specrune/assets/skills/`）与安装副本（`.agents/skills/`）逐字节一致——
-skill 与闸门分家、或两份 skill 只改一份时即红。
+**守护机制**：`TestAlternativesGuidanceTitleEntryHasNoParenthetical` /
+`TestAlternativesGuidanceHeadingPassesGate`（`core/internal/specrune/ops_alternatives_test.go`）归
+`TestBrainstormSkillDesignHeadingPassesGate` /
+`TestBrainstormSkillEmbeddedSourceMatchesInstalledCopy`（`core/internal/specrune/brainstormcoverage_test.go`）
+各自强制。
 
 **存量不翻旧账**：归档的 design.md 及其中的括号正文行一律不改——为一个月前的决策补写
 「当时否掉了什么」是编造（req:task-workflow#design-active-tasks-only），本节只在写入时生效。

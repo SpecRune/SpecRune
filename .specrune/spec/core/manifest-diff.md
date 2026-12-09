@@ -16,9 +16,6 @@
 | 模板集有、清单没有 | `CollectUnchangedFileHashRepairs` | 已有（修错值 / 补缺失） |
 | **清单有、模板集没有** | **`AnalyzeChanges` 的第 6 桶 `NoLongerDistributed`** | 本契约 |
 
-`NoLongerDistributed` 是**唯一一个不来自模板集合的桶**——其余五桶的元素都由模板集的 key 产生，
-所以这个方向只能单独算。
-
 - 差集**只报告，不自动清理**，理由与执行顺序见 req:core/manifest-diff#manifest-diff-report-only。
 - `update` 的模板集合只有一处组装：`specrune.UpdateTemplateSet(cwd)`（`core/internal/specrune/managedpaths.go`）。
   守护测试读真实清单 × **这个函数**，不另拼一份——两份模板集合漂移的后果恰好就是本缺陷本身。

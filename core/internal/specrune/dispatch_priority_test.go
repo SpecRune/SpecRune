@@ -89,6 +89,71 @@ func TestDispatchNoPriorityOmitsField(t *testing.T) {
 	}
 }
 
+// TestDispatchSlugAutoPriorityAllSeparators：段分隔符 -、_、. 等价——主题命名的三种习惯
+// 都要能提升，且包名段在任意位置都算。
+func TestDispatchSlugAutoPriorityAllSeparators(t *testing.T) {
+	root, taskDir := compileFixture(t, "dispatch-priority-sep")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md", "# backend\n")
+	for _, slug := range []string{"backend_remote-terminal", "remote.backend", "remote_backend"} {
+		rec, err := Dispatch(root, taskDir, slug, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rec.PriorityPkgs) != 1 || rec.PriorityPkgs[0] != "backend" {
+			t.Fatalf("slug %q 的 backend 段应提升为优先包，实际 %v", slug, rec.PriorityPkgs)
+		}
+	}
+}
+
+// TestDispatchBlankCompileDoesNotAdoptStalePriority：无信号派发的内部编译传空切片而非 nil——
+// 底单清单与 Warnings 都不继承上一张底单的主题（nil 只属于没有派发语境的裸 compile）。
+func TestDispatchBlankCompileDoesNotAdoptStalePriority(t *testing.T) {
+	root, taskDir := compileFixture(t, "dispatch-blank-compile")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md", "# backend\n")
+	writeSpecFile(t, root, ".specrune/spec/desktop/index.md", "# desktop\n")
+	if _, err := Dispatch(root, taskDir, "desktop-remote-terminal", nil); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := Dispatch(root, taskDir, "plain-topic", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasPrefixIn(rec.Warnings, "已采用派发底单") {
+		t.Fatalf("无信号派发的内部编译不应继承上一张底单的主题: %v", rec.Warnings)
+	}
+	want := compileForWithPriority(t, root, taskDir, []string{}).Entries
+	if len(rec.Context.Entries) != len(want) {
+		t.Fatalf("无信号派发的清单应等于纯轮转形态（%d 条），实际 %d 条", len(want), len(rec.Context.Entries))
+	}
+	for i := range want {
+		if rec.Context.Entries[i].File != want[i].File {
+			t.Fatalf("清单第 %d 位应为 %q，实际 %q", i, want[i].File, rec.Context.Entries[i].File)
+		}
+	}
+}
+
+// TestCompileSkipsCorruptLatestDispatchRecord：最新一张底单 JSON 损坏时跳过它、回退到更早的
+// 合法底单，不报错——旧底单 schema 漂移不是消费侧的错。
+func TestCompileSkipsCorruptLatestDispatchRecord(t *testing.T) {
+	root, taskDir := compileFixture(t, "adopt-corrupt")
+	writeSpecFile(t, root, ".specrune/spec/backend/index.md", "# backend\n")
+	writeSpecFile(t, root, ".specrune/spec/desktop/index.md", "# desktop\n")
+	if _, err := Dispatch(root, taskDir, "desktop-remote-terminal", nil); err != nil {
+		t.Fatal(err)
+	}
+	corrupt := filepath.Join(TasksDir(realRootOf(t, root)), taskDir, DirDispatch, "zz-corrupt.json")
+	if err := os.WriteFile(corrupt, []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := CompileContext(CompileParams{RepoRoot: root, TaskRef: taskDir, Agent: "research"})
+	if err != nil {
+		t.Fatalf("坏底单不是消费侧的错，不应报错: %v", err)
+	}
+	if !strings.Contains(strings.Join(res.Warnings, " "), "desktop-remote-terminal") {
+		t.Fatalf("应跳过坏底单、采用更早的合法底单，实际 Warnings: %v", res.Warnings)
+	}
+}
+
 // realRootOf 对齐 EvalSymlinks 后的真实根（TempDir 在 mac 上位于 /var →
 // /private/var，与 ResolveTaskRef 的解析基准一致）。
 func realRootOf(t *testing.T, root string) string {

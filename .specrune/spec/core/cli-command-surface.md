@@ -30,18 +30,13 @@
 |---|---|
 | 强制方式 | 靠作者记得在 `boolFlag("json")` 分支里 `return` |
 | 例外机制 | 无。`ui/env.go` 不知道 `--json` 存在 |
-| 覆盖 | `json_style_test.go` 的 `jsonCheckpoints` 表：**50 处 `boolFlag("json")` = 44 处出口检查点 + 6 处非出口读法**，表驱动逐条真跑命令，断言 stdout / stderr 的**实际字节**里没有 `\x1b`，且 stdout **恰好是一个 JSON 值** |
+| 覆盖 | `json_style_test.go` 的 `jsonCheckpoints` 表：**50 处 `boolFlag("json")` = 44 处出口检查点 + 6 处非出口读法**，计数由 `TestJSONCheckpointCountsMatchSpec` 钉住 |
 | 表与代码的分叉 | `TestJSONCheckpointTableMatchesSource` 用 **AST** 扫生产源码与表**双向**比对：源码多一处、表多一行、`kind` 不同，各自报错。调用点不落在任何具名函数内时**报错而不是跳过**——跳过等于开后门 |
 | **绕过 `boolFlag` 碰 `bools["json"]`** | **报错，且不计进 50**。直读只认裸 `--json`，而 `boolFlag` 另认 `--json=true/yes/1/on`，带值形态会被**静默**忽略、命令退回文本路径——消费方不报错，只解析失败。读与写分开报错（写 `bools["json"] = true` 是伪造标志，因果相反）。**只认字符串字面量下标 `"json"`**：变量下标与非 `"json"` 字面量（如 `task.go` 的 `flags.bools["note"]`）**不得**误报——门禁变成噪音源就会被忽略 |
 | 唯一兜底 | `App.ui()` / `App.uiErr()` 惰性构建（`core/internal/cli/cli.go` / `:49`） |
 
-6 处非出口读法（`core/internal/cli/`，按 `jsonCheckpoints` 的 `jsonRead` 行）：`cmdContext` 把 json 传给
-`localSessionContext`、`cmdInit` 的**共用开关**（给了 `--json` 就不进一屏预览，同一个值再传给
-`runInit`）、`trackerInit` 读 json 以压制样式层输出、`taskDoc` 在状态/读正文分支间
-共用开关、`resolveTrackerInit`（`--json` 也关掉 owner/project 的弹问）、`trackerComment`（`--list` 与
-退出共用一个开关）。它们不产出
-输出，载荷由同命令的 gate 分支或喂给的那个函数产出，但同样在表里点名并真跑命令，
-免得计数被悄悄改小。
+6 处非出口读法（`jsonCheckpoints` 的 `jsonRead` 行）本身不产出输出，载荷由同命令的出口分支
+产出；是哪 6 处以表为准。
 
 **为什么它是纪律**：加 `--json` 的命令若在 `printJSON` 之后还有一行
 `a.ui().OK(...)`，输出就是「JSON + 一行带 ANSI 的话」——机器输出与人类输出混排，
@@ -52,15 +47,7 @@
 
 ### 声明即死
 
-`task set-branch` / `set-base-branch` / `set-scope` / `set-meta`（同一
-`taskSetField` 服务四者）、`update`、`uninstall` **声明了 `--json` 却零读取**是禁止形态：
-零消费方就不许挂 `--json` 的招牌，只会让调用方以为拿到了机器可读输出。**这六处声明
-一律删除**——这些命令**不支持 `--json`**。
-
-「声明了必须用」由 `TestJSONFlagDeclarationsHaveReaders` 锁死：AST 扫全部
-`parseArgs` 调用，声明 `"json"` 的外层函数必须有 `boolFlag("json")` /
-`flag("json")` 读点（同函数而非同文件）；flags 原样下传的路由器（现仅 `cmdMem`）
-进 `jsonPassThroughDeclarations` 具名豁免。
+「声明了必须用」由 `TestJSONFlagDeclarationsHaveReaders`（`core/internal/cli/json_style_test.go`）强制。
 
 ---
 
@@ -75,7 +62,7 @@
 | `specs` | 路径 + 标题 | `--verbose` | 含字节/密度/index refs |
 | `context` | 既有模式字节稳定 | `--mode current` | 只打当前任务 + 状态 |
 
-**4KB 预算**：上述非 `context compile` 命令的文本输出超过 4096 字节时，全文原子写入 `.specrune/.runtime/reports/<command>-<UTC 时间戳>.txt`，stdout 只留摘要与路径；`--json`、`--full`、`--all`、`--verbose` 是显式完整出口，绕过预算。落盘失败退化为直接输出全文并在 stderr 告警；非 SpecRune 目录不创建 `.specrune/`。退出码与输出形态无关（req:task-validate-contract#house-rule-exit-code）。
+**4KB 预算**：由 `TestOutputBudgetConstantsMatchSpec`、`TestBoundedTextOutputSpillsAndBypasses`、`TestBoundedTextOutputWriteFailureStreamsFullText`、`TestBoundedTextOutputReportFileName`、`TestBoundedTextOutputOutsideProjectStreams`（`core/internal/cli/brief_output_test.go`）与 `TestBoundedTextOutputWiring`（`core/internal/cli/parity_test.go`）强制；退出码与输出形态无关（req:task-validate-contract#house-rule-exit-code）。
 
 ---
 
@@ -184,34 +171,28 @@
 
 ## 三条 stdlib `flag` 命令 {#stdlib-flag-commands}
 
-| 命令 | 位置 | 位置参数处理 | 帮助 |
-|---|---|---|---|
-| `upgrade` | `core/internal/cli/upgrade.go` | **显式拒绝**：`fs.NArg() > 0` → `usagef`（`cmdUpgrade`） | `parseFlagSet` |
-| `platforms` | `core/internal/cli/platforms.go` | **不检查**，位置参数静默忽略 | `parseFlagSet` |
-| `workflow` | `core/internal/cli/workflow.go` | 第一个参数 `sync` 进入 `sync` 子命令；其余位置参数静默忽略 | `parseFlagSet` |
+| 命令 | 位置 |
+|---|---|
+| `upgrade` | `core/internal/cli/upgrade.go` |
+| `platforms` | `core/internal/cli/platforms.go` |
+| `workflow` | `core/internal/cli/workflow.go` |
+
+三处都经 `parseFlagSet` 接帮助与解析错误；第一个位置参数是 `sync` 时 `workflow` 进入 `sync` 子命令。
 
 `upgrade` 另有一道**安装渠道分流**：npm 安装在任何网络请求之前转到 npm 升级链，
 `--check` 只走 npm（req:upgrade-contract#installer-self-update）。
 
-三处都用 `flag.ContinueOnError`，**`Parse` 的错误被原样 return**——不是 `usagef`，
-所以落 `Run` 第 8 条 → **退出码 1 而非 2**。这是与 `parseArgs` 路径的语义差异，已登记
-为待裁决项，不在本文修。
+多余位置参数的处理（`upgrade` 显式拒绝，另两条静默忽略）与未定义 flag 的退出码由
+`TestStdlibFlagCommandsPositionalArgs`、`TestStdlibFlagCommandsUndefinedFlagExitOne`
+（`core/internal/cli/stdlib_flag_commands_test.go`）强制。未定义 flag 退出码 1，而 `parseArgs`
+路径的用法错是 2——已登记为待裁决项，不在本文修。
 
 ### `parseFlagSet`（`core/internal/cli/cli.go`）
 
-把 flag 的三种出口接到本仓契约上，不碰 flag 的解析语义：
-
-| flag 的出口 | 处置 | 为什么 |
-|---|---|---|
-| `flag.ErrHelp` | 打印 → `a.Stdout` + `silentExit{0}` | 原样 return 会落第 8 条，把「问帮助」报成「执行失败」 |
-| 解析错误 | 打印 → `a.Stderr` + 原样 return | 保住上表的退出码 1 语义 |
-| 裸 `help`（`fs.Arg(0)`） | 打印用法 → `silentExit{0}` | 裸 `help` 会被当位置参数：`platforms help` 去列平台、`upgrade help` 报「不接受位置参数」 |
-
-**`silentExit{0}` 而非 `nil` 是关键**：`nil` 与「解析成功」同形，命令会继续执行本体——
-`upgrade --help` 会先打完用法，再真的去查版本，最终以退出码 1 结束。
-
-**帮助文本必须经缓冲区中转**：flag 把帮助与解析错误写到同一个出口，而两者正确去向
-不同（stdout / stderr）；顺带修掉 flag 默认写 `os.Stderr` 绕过 `App` 的问题。
+把 flag 的三种出口（`flag.ErrHelp`、解析错误、裸 `help`）接到本仓契约上，不碰 flag 的
+解析语义。出口的退出码与输出流由 `TestEveryCommandShortCircuitsHelp`
+（`core/internal/cli/help_test.go`）与 `TestStdlibFlagCommandsUndefinedFlagExitOne`
+（`core/internal/cli/stdlib_flag_commands_test.go`）强制。
 
 ---
 
@@ -254,24 +235,26 @@
 
 ## 结构性测试锁 {#structural-test-locks}
 
-| 测试 | 纪律 |
+每条纪律的断言在测试本身，这里只留定位：
+
+| 测试 | 文件 |
 |---|---|
-| `TestSingleBinaryEntrypoint` | `core/cmd/` 下有且仅有一个 `package main` |
-| `TestEmbeddedAssetsOnlyReferenceExistingSubcommands` | 嵌入资产里每条 `specrune <命令>` 必须是已存在的根命令或子命令（白名单从分发 switch 派生） |
-| `TestDispatchCoversEveryRootCommand` | 分发 switch 的 case 集合与 `rootCommands` 清单**双向**相等 |
-| `TestPlatformsJSONReportsDetectedHost` | `platforms --json` 平铺输出 `"platform"` 与 `"detected"` 两个键，不再有安装器清单（安装面下线后只报探测到的宿主） |
-| `TestTaskSetScope` | `scope` 必须落进 `task.json`；缺值必须报错 |
-| `TestTaskListArchive` | 无月份输出汇总行；`../evil` 必须被拦；**不存在的月份退出 0** |
-| `TestGroupHelpCoversSubcommandList` | 组帮助返 nil error 且覆盖每一条 |
-| `TestUnknownSubcommandErrorListsAll` | 未知子命令须返 `*UsageError` 且含清单每一条 |
-| `TestEveryCommandShortCircuitsHelp` | 走 `app.Run` 而非直接调 `cmdXxx`——直接调用时 switch 删掉一个 case 仍然会通过 |
-| `TestEverySubcommandHelpShortCircuits` | 从生产子命令清单生成矩阵；无项目、缺必填参数时仍返回同一组帮助、退出码 0，覆盖别名 |
-| `TestHelpTokensRemainArguments` | `task` / `session` / `snapshot` 中 `--` 后的帮助词和选项值保留数据含义，正常调用继续成功 |
-| `TestHelpTokensHaveNoSideEffects` | help 令牌不得写盘：比对目录树**内容指纹**（不是 mtime） |
-| `TestFlagHelpParity` | AST 扫 `boolFlags` 注册 ∪ flag/boolFlag/multi/raw 读取字面量，与同文件域内 Help 字符串里的 `--x` 对账。静默生效（代码有/帮助无）域内报；死声明（帮助有/代码无）判全局存在性。别名归一后比对，动态注册与跨域示例逐条登记。**对账域 = 非测试 `.go` 文件，文件即命令族边界**：帮助文本必须落在注册该命令的文件里，把用法行留在旧文件会域内报「静默生效」 |
-| `TestJSONCheckpointTableMatchesSource` | 见 req:core/cli-command-surface#json-bypass-discipline |
-| `TestJSONFlagDeclarationsHaveReaders` | 声明点护栏；路由器进具名豁免（现仅 `cmdMem`） |
-| `TestMain` / `TestSuiteStartsWithoutRepoEnv` | `os.Unsetenv("SPECRUNE_REPO")` 赶在所有测试之前 |
+| `TestSingleBinaryEntrypoint` | `core/internal/cli/entrypoint_test.go` |
+| `TestEmbeddedAssetsOnlyReferenceExistingSubcommands` | `core/internal/cli/parity_test.go` |
+| `TestDispatchCoversEveryRootCommand` | `core/internal/cli/parity_test.go` |
+| `TestPlatformsJSONReportsDetectedHost` | `core/internal/cli/parity_test.go` |
+| `TestTaskSetScope` | `core/internal/cli/upstream_gaps_test.go` |
+| `TestTaskListArchive` | `core/internal/cli/upstream_gaps_test.go` |
+| `TestGroupHelpCoversSubcommandList` | `core/internal/cli/help_test.go` |
+| `TestUnknownSubcommandErrorListsAll` | `core/internal/cli/help_test.go` |
+| `TestEveryCommandShortCircuitsHelp` | `core/internal/cli/help_test.go` |
+| `TestEverySubcommandHelpShortCircuits` | `core/internal/cli/help_contract_test.go` |
+| `TestHelpTokensRemainArguments` | `core/internal/cli/help_contract_test.go` |
+| `TestHelpTokensHaveNoSideEffects` | `core/internal/cli/help_test.go` |
+| `TestFlagHelpParity` | `core/internal/cli/help_flags_test.go` |
+| `TestJSONCheckpointTableMatchesSource` | `core/internal/cli/json_style_test.go` |
+| `TestJSONFlagDeclarationsHaveReaders` | `core/internal/cli/json_style_test.go` |
+| `TestMain` / `TestSuiteStartsWithoutRepoEnv` | `core/internal/cli/main_test.go` |
 
 **资产引用闸门扫散文，正则不带词界**：判据是
 `` `specrune ([a-z][a-z0-9-]*)` ``，它不看句子在说什么。两个后果：
@@ -297,9 +280,9 @@
 **正例**——加子命令：四件套同批改。
 
 ```go
-// 1) taskSubcommands 清单（task.go:17）
+// 1) taskSubcommands 清单（task.go）
 var taskSubcommands = []string{ ..., "new-sub" }
-// 2) switch 分支（task.go:29）
+// 2) switch 分支（task.go）
 case "new-sub": return a.taskNewSub(rest)
 // 3) 该组 Help 文本加一行（TestFlagHelpParity 会红）
 // 4) 「未知子命令含清单每一条」的断言自动覆盖清单完整性
@@ -308,7 +291,7 @@ case "new-sub": return a.taskNewSub(rest)
 **基例**——区分「没写」与「写成空串」：
 
 ```go
-// 基例：--note="" 与「没传 --note」语义不同（task.go:1241）
+// 基例：--note="" 与「没传 --note」语义不同（task.go）
 note, notePresent := flags.raw("note")
 if strings.TrimSpace(note) == "" && (notePresent || flags.bools["note"]) {
     return usagef("--note 需要显式文本：specrune task set-status <任务> <状态> --note <文本>")
@@ -335,7 +318,7 @@ if flags.boolFlag("json") {
 ```text
 错：flag.NewFlagSet + fs.Parse —— 在第一个位置参数后停止解析选项，
     `task create <title> --slug x` 直接失败
-对：手写 parseArgs（cli.go:314）
+对：手写 parseArgs（cli.go）
 ```
 
 ---
@@ -392,7 +375,7 @@ root, err := a.requireRepo(flags)
 if err != nil { return err }
 if flags.arg(0) == "" { return usagef("用法: ...") }
 
-// 对：用法分支全部跑完再谈环境（task.go:1140）
+// 对：用法分支全部跑完再谈环境（task.go）
 if flags.arg(0) == "" { return usagef("用法: ...") }
 root, err := a.requireRepo(flags)
 if err != nil { return err }

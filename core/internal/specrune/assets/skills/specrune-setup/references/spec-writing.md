@@ -36,7 +36,7 @@ A spec file earns its place by changing how someone writes or reviews code.
 ## Consistency pass
 
 - Every `index.md` lists exactly the files that exist.
-- No placeholders, empty headings or "TODO: fill this in".
+
 - Cross-references resolve.
 - Package/layer placement matches where the rule is enforced; cross-package
   rules live in `guides/`.

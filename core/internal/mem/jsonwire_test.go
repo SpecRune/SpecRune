@@ -12,6 +12,7 @@ import (
 //
 // 用 bool 直接序列化会多出 `"Marker": false`，用 string 会多出 `"label": ""`。
 // 两者都不破坏 funcionality，但都会让消费方多一个必须容忍的形状。
+// 只增字段的契约：req:mem-search-scoring#search-external-shape。
 
 func TestTurnJSONWire(t *testing.T) {
 	t.Run("普通轮次没有 kind 字段", func(t *testing.T) {

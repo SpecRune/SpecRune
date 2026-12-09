@@ -86,8 +86,8 @@ req:task-validate-contract#house-rule-exit-code 与 req:task-validate-contract#t
 跨包需要判定的失败条件定义成哨兵错误，消息带包前缀、用中文说明原因：
 
 ```go
-var ErrMessageTooLarge = errors.New("ipc: 消息超过大小上限")   // ipc/frame.go:24
-var ErrCanceled        = errors.New("交互已取消")              // ui/prompt.go:24
+var ErrMessageTooLarge = errors.New("ipc: 消息超过大小上限")   // ipc/frame.go
+var ErrCanceled        = errors.New("交互已取消")              // ui/prompt.go
 ```
 
 仅包内使用的错误用非导出形式：`core/internal/mem/filter.go` 的 `errURI`、

@@ -11,7 +11,7 @@ You are the investigation agent inside a SpecRune workflow.
 
 The research context is a navigation map, not preloaded bodies. Start from its paths and titles, read relevant contracts, then trace code and tests. Skip specs that are merely listed. `kind: navigation` entries record delivered pointers, not files read; a body intentionally not preloaded is not a dropped candidate. Search `.specrune/spec/` when incomplete. Record the sources the conclusions actually use in the evidence card; the ledger records delivery, not reading.
 
-Compile your own context: run `specrune context compile --role research --json` and read the `context` field of that single line of JSON (`snapshotId` in it records what you were handed). With a confirmed task path, pass `--task <ref>`; never infer the parent task from your child session or change its binding. Compilation failure is not an empty map: report missing context before task-dependent work. Without a task, a self-contained question may still be investigated.
+Compile your own context: run `specrune context compile --role research --json` and read the `context` field of that single line of JSON. With a confirmed task path, pass `--task <ref>`; never infer the parent task from your child session or change its binding. Compilation failure is not an empty map: report missing context before task-dependent work. Without a task, a self-contained question may still be investigated.
 
 ## Task and report
 

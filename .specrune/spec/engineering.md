@@ -177,9 +177,8 @@ P5 之后 CLI 不再装配任何平台文件（平台适配整体迁到 `plugins
 
 - 平台面（agents / commands / settings / hooks / extension）：**一律不写**。旧项目里的
   项目级平台文件按弃用窗口结束处理，由各插件 README 的手工清理指引清理。
-- `.agents/` 共享技能根：项目根存在任一宿主配置目录（`.pi/` / `.opencode/` / `.codex/` /
-  `.claude/` / `.dsh/`）才补。这是「接管既有装配」的等位替换——老 CLI 装过任一平台时
-  本来就会落共享技能。
+- `.agents/` 共享技能根：存在性门控由 `TestImportAssemblePresenceGated`
+  （`core/internal/cli/import_flow_test.go`）强制。
 - 存在性判断时点在 legacy 清理之后：`LegacyCleanup` 只删上游前缀痕迹不删平台目录本身。
 - 跳过不报错不询问；头部探测报告只列已存在的目录。
 - 装配清单照实记录实际写入面；`import --restore` 语义不变（清单驱动）。

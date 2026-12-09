@@ -71,7 +71,7 @@
 
 ### 做什么 {#what-is-in-scope}
 
-1. `cli init` — 生成 `.specrune/` 骨架；技能安装不在 init 内，由 `specrune skills install --adapter <adapter> --scope global|project` 单独管理（global 落 `~/.agents/skills`，project 落 `<项目>/.agents/skills`），Claude / DSH 的额外落点链接优先、复制回退。技能命令含 `install` / `remove` / `status` / `migrate`：`migrate` 搬整份清单，先写目标 scope、后删源清单内哈希匹配的文件，用户改过的文件保留并告警；项目与全局两处同时受管时 init / update 只提示迁移，不自动搬。`--adapter` 是宿主适配器标识（opencode / pi / claude / codex / dsh），不是 OS；DSH 技能只支持 global（project 自动纠正）；Codex 的插件安装只支持 project，但技能本身两种 scope 都支持，插件安装器会纠正并打印实际 scope。项目根存在 `.specrune-disabled`（或缺少 `.specrune/`）时自动注入与宿主插件关闭，显式 CLI 命令仍可用。平台适配（Pi / OpenCode / DSH / Claude Code / Codex）已迁到 `plugins/`，init 不写任何宿主文件、不识别平台旗标；可重复执行且幂等。`--force` 对 `.specrune/config.yaml` 是合并而非覆盖：补模板缺键、用户段与自定义键逐字保留，文件无法解析时报错且不改动原文件。交互语义见 req:scope#cli-init-interaction（一屏预览：全部推导值连同来源一次列出，回车即接受）。引导任务（00-bootstrap-guidelines）**仅在全新初始化（init 开始前 `.specrune/` 不存在）时创建**，任务目录已存在的重跑（无论目录是否为空）不再生成引导任务，新开发者加入（本机无 `.developer`）仍创建 join 任务——接受的取舍：init 中断的恢复路径收窄为「重跑补齐脚手架但不补建引导任务」，需要时手动 `specrune task create` 或删除 `.specrune` 重新 init；config.yaml 已声明包的重跑不再写仓库根规范目录；`.specrune/spec/` 在 init 开始前已存在时整块跳过（视为用户领地：不补铺缺文件、不覆盖、不认领清单条目，`--force` 也不例外，monorepo 的 `spec/<pkg>/` 同受此判据覆盖；删除该目录后重跑 init 可重新铺设）
+1. `cli init` — 生成 `.specrune/` 骨架；技能安装不在 init 内，由 `specrune skills install --adapter <adapter> --scope global|project` 单独管理（global 落 `~/.agents/skills`，project 落 `<项目>/.agents/skills`），Claude / DSH 的额外落点链接优先、复制回退。技能命令含 `install` / `remove` / `status` / `migrate`：`migrate` 搬整份清单，先写目标 scope、后删源清单内哈希匹配的文件，用户改过的文件保留并告警；项目与全局两处同时受管时 init / update 只提示迁移，不自动搬。`--adapter` 是宿主适配器标识（opencode / pi / claude / codex / dsh），不是 OS；DSH 技能只支持 global（project 自动纠正）；Codex 的插件安装只支持 project，但技能本身两种 scope 都支持，插件安装器会纠正并打印实际 scope。项目根存在 `.specrune-disabled`（或缺少 `.specrune/`）时自动注入与宿主插件关闭，显式 CLI 命令仍可用。平台适配（Pi / OpenCode / DSH / Claude Code / Codex）已迁到 `plugins/`，init 不写任何宿主文件、不识别平台旗标；可重复执行且幂等。`--force` 对 `.specrune/config.yaml` 的合并语义由 `TestInitForceMergesConfigPreservingUserSections`（`core/internal/specrune/init_reinit_test.go`）强制。交互语义见 req:scope#cli-init-interaction（一屏预览：全部推导值连同来源一次列出，回车即接受）。引导任务（00-bootstrap-guidelines）**仅在全新初始化（init 开始前 `.specrune/` 不存在）时创建**，任务目录已存在的重跑（无论目录是否为空）不再生成引导任务，新开发者加入（本机无 `.developer`）仍创建 join 任务——接受的取舍：init 中断的恢复路径收窄为「重跑补齐脚手架但不补建引导任务」，需要时手动 `specrune task create` 或删除 `.specrune` 重新 init；config.yaml 已声明包的重跑不再写仓库根规范目录；`.specrune/spec/` 的「已存在即用户领地」判据（含 `--force` 与 monorepo `spec/<pkg>/`）由 `TestInitSkipsExistingSpecDir` / `TestInitSkipsExistingSpecDirMonorepo` / `TestInitRecreatesMissingSpecDir`（`core/internal/specrune/init_reinit_test.go`）强制
 2. ~~Go 常驻守护进程~~ ——**已废弃（2026-09-27，编号保留以免条目漂移）**：整层删除（本地套接字 JSON-RPC、惰性单例、崩溃自愈、版本一致性重启、访问令牌校验、仓库路径白名单），承接见 req:architecture#injection-bridge-percall。
 3. 规范索引 + 上下文编译 + 注入快照
 4. 任务状态机（create / start / current / finish / archive，绑定入口为 `task start`，见 req:injection-chain#task-state-machine-binding）
@@ -121,8 +121,9 @@ init 绝不安装技能也不写宿主文件。成功只剩一行结果加至多
 
 ## 清单与模板集合的差集 {#manifest-template-diff}
 
-清单登记的路径必须与当前模板集合对得上。对不上的那一半（清单有、模板集没有）必须被 `update`
-报告出来；它不报，这些路径就只能等到 `uninstall` 按清单逐条 unlink 时才第一次被碰到。
+清单登记的路径与当前模板集合对不上时，差集必须被 `update` 报告——它不报，这些路径就只能等到
+`uninstall` 按清单逐条 unlink 时才第一次被碰到。由
+`TestAnalyzeChangesReportsUndistributedPaths`（`core/internal/specrune/undistributed_test.go`）强制。
 契约、三类排除项、文案约束与守护测试见 req:core/manifest-diff#manifest-diff。
 
 ## 附录

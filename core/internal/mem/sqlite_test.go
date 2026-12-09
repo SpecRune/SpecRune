@@ -29,6 +29,8 @@ func newTestDB(t *testing.T, name string, statements ...string) string {
 	return path
 }
 
+// 三个 SQLite 宿主的读取契约（req:core/memory-hosts-sqlite#sqlite-hosts）：表/列/页校验、
+// WAL 可见性与降级都在这里锁死。
 func TestSQLiteScanTableValueTypes(t *testing.T) {
 	path := newTestDB(t, "vals.db",
 		`CREATE TABLE t(

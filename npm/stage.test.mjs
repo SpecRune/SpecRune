@@ -314,6 +314,29 @@ test("stage 生成现有父包与 6 个平台包：版本、os、cpu、optionalD
   }
 });
 
+// npm 安装只落文件：父包与平台包都不带 lifecycle 脚本，启动器也不自己下载二进制。
+// 谁加一个 postinstall 去拉安装包，这条就红。
+test("stage 产物不带 lifecycle 脚本，启动器不做网络下载", (t) => {
+  const { artifactsDir, outDir } = fakeStageInputs(t);
+  const result = runStage(["--tag", `v${LAUNCHER_VERSION}`, "--artifacts", artifactsDir, "--out", outDir]);
+  assert.equal(result.status, 0, result.stderr);
+
+  const parentDir = path.join(outDir, "specrune");
+  const packages = [readJson(path.join(parentDir, "package.json"))];
+  for (const entry of EXPECTED) {
+    packages.push(readJson(path.join(outDir, entry.dir, "package.json")));
+  }
+  assert.equal(packages.length, 1 + EXPECTED.length);
+  for (const pkg of packages) {
+    assert.equal(pkg.scripts, undefined, `${pkg.name}: npm 安装不得带 install / postinstall 脚本`);
+    assert.equal(pkg.dependencies, undefined, `${pkg.name}: 运行依赖会带来额外的下载`);
+  }
+  for (const file of ["bin/specrune.js", "lib/launcher.js", "lib/platforms.cjs"]) {
+    const source = fs.readFileSync(path.join(parentDir, file), "utf8");
+    assert.doesNotMatch(source, /node:https?|node:net|node:dns|\bfetch\(/, `${file}: 启动器不得自行下载`);
+  }
+});
+
 test("stage 生成全部 12 个包：插件包按 files 白名单打包并注入版本", (t) => {
   const root = tempRoot(t);
   const tag = "v1.2.3";

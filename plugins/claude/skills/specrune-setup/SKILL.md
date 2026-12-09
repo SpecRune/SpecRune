@@ -71,7 +71,7 @@ half-written `external_tracker` section behind.
    [Which layers](#which-layers-derive-them-from-the-repository) below.
 4. Fill each spec file with concrete patterns, file paths, examples and
    anti-patterns from this project.
-5. Verify the result is internally consistent and free of placeholders.
+5. `specrune specs check` must pass before you report done.
 
 ## Which layers? Derive them from the repository
 
@@ -155,7 +155,7 @@ Renaming is mechanical and cheap; leaving it costs every later session:
   user-visible dependency.
 - Do not write host-platform-specific instructions unless the project already
   standardizes on that platform.
-- Leave no placeholder text, empty headings or copied boilerplate.
+
 
 ## Done criteria
 

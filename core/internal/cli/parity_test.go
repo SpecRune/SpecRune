@@ -12,6 +12,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -238,5 +239,66 @@ func TestPlatformsJSONReportsDetectedHost(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("JSON 输出缺 %s: %s", want, got)
 		}
+	}
+}
+
+// TestBoundedTextOutputWiring 锁「哪些命令走输出预算」这份接线面
+// （req:core/cli-command-surface#output-budget-discipline）。brief_output_test.go
+// 的用例直接调 boundedTextOutput，只管预算函数本身；某个调用点被拆掉外壳时命令
+// 绕过预算，没有一条测试变红。顺带钉住报告只经 WriteFileAtomic 落盘：直写会让
+// 读者读到半个报告。
+func TestBoundedTextOutputWiring(t *testing.T) {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	var sites []string
+	atomicWrites, directWrites := 0, 0
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatalf("解析 %s: %v", name, err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			switch {
+			case sel.Sel.Name == "boundedTextOutput" && len(call.Args) >= 2:
+				label := "<dynamic>" // `context <mode>` 的 command 由运行时拼出
+				if lit, ok := call.Args[1].(*ast.BasicLit); ok {
+					label = lit.Value
+				}
+				sites = append(sites, name+":"+label)
+			case name != "output_budget.go":
+			case sel.Sel.Name == "WriteFileAtomic":
+				atomicWrites++
+			case sel.Sel.Name == "WriteFile", sel.Sel.Name == "Create", sel.Sel.Name == "OpenFile":
+				directWrites++
+			}
+			return true
+		})
+	}
+	want := []string{
+		`context.go:<dynamic>`, `context.go:"specs"`, `context.go:"specs fix"`,
+		`context.go:"specs check"`, `mem.go:"mem search"`, `task.go:"task list"`,
+	}
+	slices.Sort(sites)
+	slices.Sort(want)
+	if !slices.Equal(sites, want) {
+		t.Errorf("走输出预算的命令清单变了：\n得到 %v\n期望 %v\n增删调用点时同步 spec", sites, want)
+	}
+	if atomicWrites == 0 || directWrites != 0 {
+		t.Errorf("输出报告应只经 WriteFileAtomic 落盘：output_budget.go 内 WriteFileAtomic %d 处、os 直写 %d 处", atomicWrites, directWrites)
 	}
 }

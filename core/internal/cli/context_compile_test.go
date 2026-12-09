@@ -150,6 +150,25 @@ func TestContextCompileImplementWithoutTaskFails(t *testing.T) {
 	}
 }
 
+// TestContextCompilePackageIgnoredForOtherRoles：--package 只对 research 生效，其他角色静默忽略——
+// 不因它多出告警、编译块与不传时逐字节相同。包名刻意拼错：角色若误消费了它，
+// 「拼错的包名必须告警」会把 warnings 顶出差异。
+func TestContextCompilePackageIgnoredForOtherRoles(t *testing.T) {
+	root, app := initProject(t)
+	seedSpec(t, root)
+	task := createBudgetTask(t, app, root, "pkgrole")
+	for _, role := range []string{"implement", "check"} {
+		_, plain := runCompile(t, app, "--role", role, "--task", task)
+		_, withPkg := runCompile(t, app, "--role", role, "--task", task, "--package", "no-such-pkg")
+		if fmt.Sprint(withPkg["warnings"]) != fmt.Sprint(plain["warnings"]) {
+			t.Fatalf("%s 角色应静默忽略 --package，实际 warnings 不同:\n不带: %v\n带: %v", role, plain["warnings"], withPkg["warnings"])
+		}
+		if plain["context"] != withPkg["context"] {
+			t.Fatalf("%s 角色带不带 --package 的编译块应逐字节相同", role)
+		}
+	}
+}
+
 func TestContextCompileUnknownRoleIsUsageError(t *testing.T) {
 	_, app := initProject(t)
 
