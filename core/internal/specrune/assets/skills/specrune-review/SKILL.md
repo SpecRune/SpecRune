@@ -67,6 +67,7 @@ Evidence: ...
 
 ### Round 1 — 2026-11-08
 Diff: working tree vs HEAD
+Mutations: <what broke> → `<test name>` red
 Reviewer: specrune-check
 Candidate: red
 Verdict: red
@@ -86,8 +87,14 @@ Rules:
   quality, naming, duplication, a missing edge test that does not change the
   requirement), `nit` (style, preference). Only blocker/major block green.
 - **Status**: `open` → `fixed` (edited, not yet verified) → `verified` (a fresh
-  round confirms it); or `rejected` / `deferred` with the reason recorded.
-  `reopened` is `open` again. `fixed` is not closed.
+  round confirms it **and shows a mutation that turns red** — the judge is the
+  general rule at the top of `testing-guidelines`); or `rejected` / `deferred`
+  with the reason recorded. `reopened` is `open` again. `fixed` is not closed.
+  **A fix with no mutation evidence stays `fixed`, never `verified`** — except a
+  finding whose fix is words only (a spec sentence, a skill instruction): there
+  is no behavior to break, so a fresh round re-reading the text settles it as
+  `verified (prose)`. Keep that narrow: a code fix that also edits a comment is
+  still a code finding.
 - **A round is one fresh check, not one fix.** Fix records hang under the
   finding; they do not open a round.
 - **Candidate vs verdict**: the check agent records `Candidate: green|red` for
@@ -98,14 +105,15 @@ Rules:
 ### Every round
 
 1. Read `review.md` first. Verify every `open` / `fixed` finding against the
-   current diff before looking for anything new: mark it `verified`, reopen it,
-   or carry it forward.
+   current diff before looking for anything new: settle it by the `Status` rule
+   above, reopen it, or carry it forward.
 2. Then look for new findings under a fixed rubric. A finding must trace to
    (a) an acceptance criterion or requirement in `prd.md`, (b) a spec or guide
    in `check.jsonl`, or (c) the checklist in this skill. Anything else is at
    most a nit and cannot block green. Do not invent new standards between
    rounds.
-3. Append `Round N` with the diff, candidate, verdict, new ids and verified ids.
+3. Append `Round N` with the diff, `Mutations:`, candidate, verdict, new ids and
+   verified ids.
 
 ### Green
 
@@ -119,8 +127,9 @@ A round is green only when all of these hold:
    stays **red** and the ledger says the edits need a fresh round. **A round
    that edited code or artifacts cannot be green.**
 3. It has no new blocker/major finding.
-4. Every finding in the ledger is terminal: `verified`, `rejected` or
-   `deferred`. `open` and `fixed` are still unfinished.
+4. Every finding in the ledger is terminal: `verified` (including
+   `verified (prose)`), `rejected` or `deferred`. `open` and `fixed` are still
+   unfinished.
 5. The check agent records `Candidate: green` for the round; the main session
    confirms it and records the final `Verdict: green`. A check agent never
    records the final verdict and never declares the task green or finished.
