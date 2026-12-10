@@ -36,7 +36,7 @@
 ```go
 // ipc/frame.go
 const headerSeparator = "\r\n\r\n"                     // :18
-const MaxMessageSize = 64 << 20                        // :20   64 MiB
+const MaxMessageSize = 64 << 20                        // 64 MiB
 var ErrMessageTooLarge = errors.New("ipc: 消息超过大小上限") // :24
 
 func WriteMessage(w io.Writer, payload []byte) error   // :27
@@ -46,10 +46,10 @@ func ReadMessage(r *bufio.Reader) ([]byte, error)      // :39
 type SessionContextResult  struct{ ... }               // :14
 type SessionRecordParams   struct{ ... }               // :32
 func (p SessionRecordParams) Options() specrune.SessionRecordOptions // :55
-type SessionRecordResult = specrune.SessionRecordResult  // :76  类型别名
+type SessionRecordResult = specrune.SessionRecordResult  // 类型别名
 type (
-    SnapshotEntry = specrune.SnapshotEntry              // :83  类型别名
-    DroppedEntry  = specrune.DroppedEntry               // :84  类型别名
+    SnapshotEntry = specrune.SnapshotEntry              // 类型别名
+    DroppedEntry  = specrune.DroppedEntry               // 类型别名
 )
 type CompileResult     struct{ ... }                    // :88
 type TaskSummary       struct{ ... }                    // :106
@@ -300,7 +300,7 @@ case "new.method":
 // 基例：没有 id，配对不了，只能丢
 var req hookRequest
 if jerr := json.Unmarshal(payload, &req); jerr != nil {
-    continue   // hookserve.go:48
+    continue   // hookserve.go
 }
 ```
 
@@ -314,7 +314,7 @@ _ = ipc.WriteMessage(a.Stdout, out)
 
 // 对：超预算直接退出，宿主下一轮拉起一个全新进程
 if !derr.served {
-    return nil   // hookserve.go:56
+    return nil   // hookserve.go
 }
 ```
 
@@ -323,7 +323,7 @@ if !derr.served {
 ```text
 错：ReadString('\n') 逐行拼负载 —— 注入块是 markdown + 代码块，正文里必然有换行，
     分帧会在负载中间截断，且截断点看起来完全合法（仍是 UTF-8、仍是完整行）。
-对：Content-Length 显式声明长度（ipc/frame.go:27）
+对：Content-Length 显式声明长度（ipc/frame.go）
 ```
 
 ---
@@ -360,8 +360,8 @@ type SnapshotEntry struct {
 
 // 对：类型别名，两侧消费者拿到同一个类型
 type (
-    SnapshotEntry = specrune.SnapshotEntry   // methods.go:83
-    DroppedEntry  = specrune.DroppedEntry    // methods.go:84
+    SnapshotEntry = specrune.SnapshotEntry   // methods.go
+    DroppedEntry  = specrune.DroppedEntry    // methods.go
 )
 ```
 

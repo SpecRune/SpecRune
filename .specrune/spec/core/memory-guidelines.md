@@ -47,8 +47,8 @@ type PlatformAdapter struct {
     Search  func(s Session, kw string, w *Warnings) Hit
     Collect func(s Session, w *Warnings) TurnsAndEvents
     PhaseSupported bool                                             // :34
-    Prepare func(dbPath string, w *Warnings)                        // :41  只 SQLite 平台有
-    Release func()                                                  // :42  与 Prepare 成对
+    Prepare func(dbPath string, w *Warnings)                        // 只 SQLite 平台有
+    Release func()                                                  // 与 Prepare 成对
 }
 func collectAdapter(fn func(Session, *Warnings) ([]Turn, []TaskEvent))
     func(Session, *Warnings) TurnsAndEvents                         // :53
@@ -122,10 +122,7 @@ func sameProject(sessionCwd, target string) bool                    // :159
 `relevanceDensity`（`core/internal/mem/search.go`）= 广度 ÷ 总轮数 破平，再按 `Recency`（`core/internal/mem/sessions.go`，
 `sort.SliceStable` 调用在 `:60` / `:381`）。摘录排序仍用 token 位置/词频，**不参与**命中计数。
 
-`sameProject`（`core/internal/mem/filter.go`）在 `GOOS == darwin || windows`（`caseInsensitiveFS`，
-`core/internal/mem/filter.go` 的 `caseInsensitiveFS`）时先对两侧路径 `strings.ToLower` 再比较；linux 保持逐字节敏感。这是
-**宿主文件系统**的形态归一，不是 JS `toLowerCase` 语义，故不用 `jscompat`；也不使用
-`EvalSymlinks`（后者不纠正大小写）。行为权威见 req:mem-search-scoring#mem-search-scoring。
+`sameProject` 的行为权威见 req:mem-search-scoring#mem-search-scoring。
 
 ---
 

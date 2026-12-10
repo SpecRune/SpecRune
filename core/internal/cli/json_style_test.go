@@ -632,6 +632,23 @@ func TestJSONCheckpointTableMatchesSource(t *testing.T) {
 	}
 }
 
+// TestJSONCheckpointCountsMatchSpec 钉住 req:core/cli-command-surface#json-bypass-discipline
+// 写明的两个计数。上一条只锁「表 = 源码」：源码与表同涨同跌时它全绿，spec 里的
+// 数字却已经过时——agent 据它判断「覆盖面有多大」就被误导。
+func TestJSONCheckpointCountsMatchSpec(t *testing.T) {
+	var gates, reads int
+	for _, tc := range jsonCheckpoints {
+		if tc.kind == jsonGate {
+			gates++
+		} else {
+			reads++
+		}
+	}
+	if gates != 44 || reads != 6 {
+		t.Errorf("--json 检查点计数：gate %d（spec 写 44）/ read %d（spec 写 6）；改动检查点时必须同步 spec", gates, reads)
+	}
+}
+
 // scanJSONCheckpoints 用 AST 扫出生产代码里全部 `boolFlag("json")`，锚点为
 // `文件.go:函数名#该函数内第几处`。
 // 用 os.ReadDir + ParseFile 而不是 parser.ParseDir：后者已废弃（且它按**包名**

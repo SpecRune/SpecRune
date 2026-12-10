@@ -2,8 +2,7 @@
 #
 # 为什么恢复这条流水线：2026-11 曾因 Actions 额度只留 release.yml，结果失败一律
 # 推迟到「合并之后」才暴露——#76 的 `go fix` modernize、#101 的 CRLF、#6 的编译失败
-# 都是合并后 master 才红。门禁跑的命令与本地 `task pr` 逐字相同，
-# PR 绿与本机绿可以互相对照（req:guides/quality-guidelines#ci-version-source）。
+# 都是合并后 master 才红。PR 绿与本机绿可以互相对照（req:guides/quality-guidelines#ci-version-source）。
 #
 # 成本控制：单作业、无矩阵、只跑一次全套。npm 三平台安装冒烟（旧 ci.yml 的
 # npm-smoke）不在这里——它要 3 台 runner 全量交叉编译，额度紧张时先保住单作业门禁。
@@ -45,7 +44,5 @@ jobs:
       # 工具链的版本只钉在复合 action 里，本文件不重复写。
       - uses: ./.github/actions/setup
 
-      # 与本地同一条命令。
-      # 命令清单只在 Taskfile 的 pr 任务里出现一次，改门禁范围只改那里。
       - name: 门禁（task pr）
         run: task pr

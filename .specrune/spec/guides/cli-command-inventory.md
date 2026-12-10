@@ -28,8 +28,7 @@
 
 **2. 别名收进清单外的映射，不进清单。** `ls`/`get` 对 `list`/`show`，
 `add` 对 `record`：别名是可输入的兼容形态，但从未在帮助里文档化。列进清单等于
-教 agent 一个非正式形态，且让清单与帮助不一致。别名住在结构上分开的
-`sessionAliasSubcommands`（`core/internal/cli/session.go`）里，防止有人顺手写进表。
+教 agent 一个非正式形态，且让清单与帮助不一致。
 
 **3. 报错附完整清单。** 四组的未知子命令都返回 `*UsageError` 并列出全部合法名
 （req:cli-contract#cli-discovery-contract「一次报错完成自我纠正」）。
@@ -42,9 +41,6 @@
 | `snapshot` | 补 `list` | `core/internal/cli/misc.go` |
 | `session` | 打组帮助 | `core/internal/cli/session.go` |
 | `task` | **保持 `UsageError`** | `core/internal/cli/task.go` |
-
-`help_test.go` 的 `TestBareGroupStaysUsageError` 只对 `task` 断言这一点，另三个
-各由 `TestSessionHelpPathAlignedWithGroups` 等单独覆盖。
 
 ---
 
@@ -89,16 +85,9 @@
 它是**宿主 popen 的 IPC 子进程**、帧协议走 **stdin/stdout**、**人直接跑通常只会
 零输出**（没有请求就什么都没有，不是坏了）。见 `core/internal/cli/hookserve.go` 的 `App.hookServeHelp`。
 
-**进程形态不能说反**：每次调用现开一个进程、发一帧、读一帧、随即终止，**不做
-逐轮复用**（req:architecture#injection-bridge-process-shape）。根帮助现写
-「注入桥：stdin/stdout 帧协议，每次调用现开一个进程（内部）」。
-
 ---
 
 ## 根帮助 {#root-help}
-
-`rootHelpText`（`core/internal/cli/cli.go`）是根帮助原文，样式器 `ui.StyleHelp` 以它为唯一
-输入——内容只改这个常量，样式器不动。
 
 三个必须结构性保证的点，各由测试锁住：
 
@@ -114,8 +103,7 @@
 ### `context --mode` 的取值校验
 
 取值：`default` / `stable` / `volatile` / `split` / `record` / `packages` /
-`phase`，**唯一定义在 `sessionModes` 表**（`core/internal/cli/context.go`）。合法值清单与
-渲染分发读同一张表，不存在「加了 mode 却没进报错清单」的盲区。
+`phase`。
 
 CLI 路径对未知值返 `UsageError`（退出码 2）并列出全部合法值，校验点落在
 `requireRepo` **之前**（`core/internal/cli/context.go` 的 `App.cmdContext`）。渲染层仍保留 default 兜底，供

@@ -38,7 +38,7 @@ Workspace / Tasks / Spec / Archive 四行齐备，Archive 行逐字符等于契�
 模型；只加命令则重蹈「写了没人叫它读」的覆辙（本节 33.1 即其后果）。
 
 - **注入面只取 stable**。依据：OpenCode 插件发 `session.context` + `mode: "split"`
-  （`plugin_contract_test.go` 断言死），pi 走 hook-serve 同理——两条 hook 路径都
+  （`TestHookServeSplitModeInOneCall` 在 Go 侧锁死一次调用拿两段），pi 走 hook-serve 同理——两条 hook 路径都
   **不经过 default**。stable 的定义是「会话内不变」，journal 条目只在 finish-work
   写一次，符合该定义；放 volatile 是白付每轮字节。
 - **default 逐字节不变**：`TestRenderSessionTextDefaultByteStable` 锁死且注明与上游

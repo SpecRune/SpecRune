@@ -18,6 +18,9 @@ import (
 // 多行标量（`|` / `>`）、锚点与别名（`&` / `*`）、标签（`!!`）。
 func ParseYAMLSubset(text string) (map[string]any, error) {
 	lines := scanYAMLLines(text)
+	if err := rejectUnsupportedYAML(lines); err != nil {
+		return nil, err
+	}
 	v, _, err := parseYAMLBlock(lines, 0, 0)
 	if err != nil {
 		return nil, err
@@ -30,6 +33,24 @@ func ParseYAMLSubset(text string) (map[string]any, error) {
 		return nil, fmt.Errorf("顶层结构必须是映射，实际是 %T", v)
 	}
 	return m, nil
+}
+
+// rejectUnsupportedYAML 让注释里承诺的「明确报错」成为事实：锚点、别名、标签
+// 不静默降级成标量文本。
+func rejectUnsupportedYAML(lines []yamlLine) error {
+	for _, ln := range lines {
+		item := strings.TrimSpace(strings.TrimPrefix(ln.text, "-"))
+		_, value, _ := splitYAMLKey(item)
+		if value == "" {
+			value = item
+		}
+		for _, mark := range []string{"&", "*", "!!"} {
+			if strings.HasPrefix(value, mark) {
+				return fmt.Errorf("第 %d 行用了不支持的 YAML 形态（锚点/别名/标签）: %q", ln.num, ln.text)
+			}
+		}
+	}
+	return nil
 }
 
 type yamlLine struct {

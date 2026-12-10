@@ -38,3 +38,6 @@
 # 文件的跟踪，旧仓库由 migrateLegacyWorkspaceIndex 做一次 git rm --cached。
 workspace/index.md
 workspace/*/index.md
+
+# 实验/盘点数据（消融、评分卡、台账）。可复现但体积大，只留在磁盘上。
+tasks/**/eval/

@@ -39,11 +39,7 @@ cd core && go test ./... -count=1
 
 ### `go test` 前必须剥离 `SPECRUNE_REPO`
 
-仓库定位解析顺序是 `--repo` → `SPECRUNE_REPO` → 从 Cwd 向上找，而扩展拉起 CLI 时会把
-`SPECRUNE_REPO` 注入进程环境并经 `childEnv()` 全量透传——在子代理会话里跑 `go test` 时，
-`t.TempDir()` 隔离全部失效，生命周期测试会对**真实仓库**执行 `uninstall --yes`。
-
-防线是 `internal/cli/main_test.go` 的 `TestMain` 剥离 + 哨兵测试 `TestSuiteStartsWithoutRepoEnv`；
+由 `TestMain` + `TestSuiteStartsWithoutRepoEnv`（`core/internal/cli/main_test.go`）强制；
 **新增会消费该变量的包必须同批补同样的闸门**（req:cli-contract#env-contract-table）。
 
 ### 递归拉起在结构上不可能
@@ -88,10 +84,6 @@ styled 档的降级档位由 lipgloss 在**出口处读进程环境**推导，�
   `wsl -e bash -c "cd core && env -u COLORTERM -u WT_SESSION go test ./... -count=1"`。
 
 ### 断言「输出里没有 ANSI」之前，先证明 ANSI 会来
-
-测试注入的 Stdout 是 `strings.Builder`（非 TTY），样式层因此给 `styled=false`，在降级档**压根不
-渲染**——「输出不含 `\x1b`」的断言于是**恒真**：把被测代码里该 `return` 的那一行删掉、让它继续
-走样式路径，用例照样全绿。
 
 - 正解：`t.Setenv("CLICOLOR_FORCE", "1")` 强推 styled 档（req:core/ui-guidelines#degradation-matrix 的降级矩阵），
   再 `t.Setenv("COLORTERM", "truecolor")` 钉死 profile，**并另配一条**「同一环境下文本路径必须吐
@@ -142,9 +134,7 @@ styled 档的降级档位由 lipgloss 在**出口处读进程环境**推导，�
 
 ### 跨语言/跨进程的宿主代码：起子进程真跑
 
-Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓当前入口：`cli/bridge_parity_e2e_test.go`
-（读 `plugins/pi/src/extension.ts` 与 `plugins/opencode/src/plugin.ts`，对**两侧跑同一批
-场景、同一套断言**，这是「一侧有、一侧无时红」的达成方式）。
+本仓当前入口：`cli/bridge_parity_e2e_test.go`。
 
 - **跨平台写法**：假桥写成**无扩展名 CommonJS 文件** `hook-serve`，再用 `SPECRUNE_BIN=<node>` 让
   `spawn(bin, ["hook-serve"])` 变成 `node hook-serve`，帧管道在 Windows / POSIX 上完全一致。前两个
@@ -170,8 +160,6 @@ Go 测试进程加载不了 `.ts`，就起子进程真跑。本仓当前入口�
 
 单 main（`TestSingleBinaryEntrypoint`）、清单剪枝契约（`TestPruneKeepsMigrationDirKeys`）、平台
 一致性（`parity_test.go`）、上游行为对照（`upstream_gaps_test.go`）。**修 bug 时先加复现测试再修。**
-同一份映射表在多种语言里各留一份副本时（如 adapter → 插件包名在 Go 与 DSH 面板各一份），
-每份副本都要有对着 `plugins/<host>/package.json` 里 `name` 的防漂移用例：只测其中一份，另一份会静默漂移。
 
 ### 断言「产出物 X」的用例，必须有一条走完整提交路径
 

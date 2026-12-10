@@ -6,7 +6,7 @@
 
 | 工具 | 版本来源 | 说明 |
 |---|---|---|
-| Go | `core/go.mod`（`go 1.27`，`toolchain go1.27.3`） | 唯一的工具链来源；`toolchain` 被 `go fix` 门禁钉住，降版本会让 `task lint` 恒红 |
+| Go | `core/go.mod` | 唯一的工具链来源 |
 | [go-task](https://taskfile.dev) | `3.x` | 仓库根 `Taskfile.yml` 是所有构建/测试/发布任务的唯一入口 |
 | Node.js | `24` | 只跑 npm 包的构建与单测 |
 | golangci-lint | `v2.14.0` | 版本只钉在 `.github/actions/setup/action.yml`；本地装到别的版本时先比对 `golangci-lint version` |
@@ -50,10 +50,10 @@ cd core && go test ./... -short -count=1   # 日常快速反馈
 cd core && go test ./... -count=1          # 完整验证
 ```
 
-`task lint` 只跑 `go fix` 与 `golangci-lint`，格式与 vet 要单独看（`gofmt -l` 有输出就是红）：
+`task lint` 只跑 `go fix` 与 `golangci-lint`，vet 要单独看：
 
 ```bash
-cd core && gofmt -l . && go vet ./...
+cd core && go vet ./...
 ```
 
 `bin/` 是发版产物，不随工作区更新。验 CLI 行为一律 `cd core && go run ./cmd/specrune ...`，拿 `bin/specrune.exe` 的结论不构成证据。
@@ -62,7 +62,7 @@ cd core && gofmt -l . && go vet ./...
 
 **不在 `master` 上直接提交**：从 `master` 开 `feature/<主题>` / `fix/<主题>` / `research/<主题>` 分支，成果经 PR 合入。改完才发现站在 `master` 上时，`git switch -c <branch>` 会把未提交的改动一并带走——先切再提交。
 
-**建 PR 前在本机跑 `task pr`**。它和 CI 是同一条命令、同一份配置，结论可以互相对照；fork 的 PR 需要维护者点一次 approve 才会执行 CI，本机预检是唯一必做项。
+**建 PR 前在本机跑 `task pr`**。fork 的 PR 需要维护者点一次 approve 才会执行 CI，本机预检是唯一必做项。
 
 CI 上的红叉不一定是代码问题。账户欠费或 spending limit 用完时，job 会在几秒内失败、steps 为空，红叉只说明它没跑起来。去 Billing & plans 处理，判断代码质量仍以本机 `task pr` 为准。
 
@@ -78,7 +78,7 @@ CI 上的红叉不一定是代码问题。账户欠费或 spending limit 用完�
 
 ## 本地发布
 
-Actions 额度耗尽或不可用时，可在本机按同一套步骤发版。**tag 仍由人手工创建并推送**，Taskfile 只消费它；每一步都要求 tag 正好指向 HEAD 且已推到远端。
+Actions 额度耗尽或不可用时，可在本机按同一套步骤发版。**tag 仍由人手工创建并推送**，Taskfile 只消费它。
 
 ```bash
 task release:check                                # = task pr：lint → Go 全量 → npm 单测 → 插件测试 → 构建

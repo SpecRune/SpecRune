@@ -16,19 +16,13 @@
   `specrune-<os>-<arch>` 各含一个 Go 二进制。
 - 5 个插件安装器包（`specrune-opencode` / `specrune-pi` / `specrune-dsh-host` /
   `specrune-claude` / `specrune-codex`）也由 stage/publish 统一打包发布，注入同一 tag 版本。
-  `specrune-dsh-host` 的 `files` 携带嵌套 `panel` 目录，不单独发布 `specrune-panel`。
-  **插件包不带 CLI**：不声明 `dependencies.specrune`，也不在运行时携带二进制；
-  整机共用一份全局安装的 `specrune`。stage 把共享核心 `npm/cli/lib/installer-core.mjs`
+  stage 把共享核心 `npm/cli/lib/installer-core.mjs`
   与平台表 `npm/cli/lib/platforms.cjs` 复制成每个插件包内的 `lib` 目录（`copySharedLib()`），
   插件包的 `files` 必须含 `"lib"`，否则 `npm pack` 会把这层依赖丢掉、发布后的插件
   在 import 阶段直接失败。五个插件的安装器（如 `plugins/opencode/src/install.mjs`）
   只保留 adapter 差异（落点、模板、settings/hooks 合并），通用编排从随包的 `lib` 目录里的安装核心导入（仓库里源头是
   `npm/cli/lib/installer-core.mjs` 与 `npm/cli/lib/platforms.cjs`）；入口仍是
-  `specrune-<adapter>`（显式写 `install` 等价），stage 不新增包、不改包数量与发布顺序。adapter 契约中的 `defaultScope` 决定
-  裸跑 `install` / `status` / `uninstall` 的默认 scope：opencode / pi / claude /
-  codex 为 project，dsh 为 global；`-g` 等价 `--scope global` 且与 `--scope`
-  互斥，不带 scope 的 install 会沿用已安装的 project / global，其它命令优先
-  project、两处都装时报冲突。
+  `specrune-<adapter>`（显式写 `install` 等价），stage 不新增包、不改包数量与发布顺序。
   **无参数语义与 Go 主 CLI 不同**：`req:core/cli-command-surface#exit-code-table` 规定 `specrune` 无参数
   退出 0 并打印帮助；宿主安装器（`specrune-<adapter>`）不带子命令时等价 `install`
   （无参数，或只带 `-g`、`--developer` 这类选项；`-h` / `--help` 除外），让
@@ -40,10 +34,6 @@
   则不写宿主文件；`--dry-run` 只打印计划，不 init、不写盘。
   旧版 `specrune` 缺少该文件时，安装器提示升级 `specrune`。
   安装器对追踪旗标只透传、不解析；两道入口的归一、告警与退出码分工见附录「追踪旗标透传」。
-  升级覆盖的判据是「安装器状态或项目 `.specrune/.template-hashes.json` 记录的
-  内容与磁盘一致」——旧版 init/update 管理过的宿主文件没有安装器状态，但项目
-  清单仍能证明用户没改过；两处都对不上则保留并列出，`--force` 覆盖前把原文件
-  备份为 `<文件名>.bak`。
   **CLI 落点统一**：五个 adapter 都把"机器上那份 specrune"的绝对路径写进宿主文件
   （Claude/Codex 的 hook 命令、OpenCode/Pi 注入的 `BUNDLED_SPECRUNE`、DSH 状态文件的
   `cliPath`），谁都不复制二进制、谁都不在宿主根建 `specrune` 子目录。
@@ -66,9 +56,6 @@
   手打命令并非 0 退出，一个宿主文件都不写。找到但版本低于本插件要求时同理：能装就
   装，不能装只告警继续用旧的（自动升级是 detached spawn，必然非 TTY，这里硬失败
   会把项目安装搞挂）。`EACCES` / `EPERM` 不重试，直接给"在权限足够的终端里手动执行"。
-- Windows 上拼 `cmd /d /s /c` 前必须把经 PATH 解析的 `.cmd` / `.bat` 命令名换成
-  绝对路径：cmd 不展开被引号包住的裸命令名，批处理里的 `%~dp0` 会退化成当前工作
-  目录，npm 的 shim 因而去当前仓库找 npm 本体并以 `MODULE_NOT_FOUND` 崩溃。
 - 平台包声明 `os` / `cpu` / `preferUnplugged`，不写 `exports`。
 - 平台包的 `bin` 键是 `specrune-native`。它只用于让 npm 安装时恢复可执行位；
   键不能叫 `specrune`，否则会与父包的全局 shim 抢链接，启动器可能被覆盖。
@@ -143,18 +130,13 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
   5 插件包）。publish 只认这份清单，不回读仓库源码。
 - 输出目录非空且没有 `.specrune-npm-stage` 标记时拒绝清空；`--out` 不能是仓库根、
   仓库根的上级、`npm/` 源码目录，也不能与 `--artifacts` 互相包含。
-- `task npm:stage` 要求 HEAD 正好在 tag 上；本地试打包直接跑
-  `node npm/stage.mjs --tag v0.0.0-test`。
-- `dist/` 是构建产物，不入库。
 
 ## 发布 {#publish-contract}
 
 - `node npm/publish.mjs [--dir dist/npm] [--tag latest] [--dry-run]` 发布 stage 产物。
 - 发布计划只读 `--dir` 下各包的清单文件与 `.specrune-npm-stage` 清单，不回读
   `plugins/` 源码；清单缺项、版本漂移或包目录缺失时给可操作报错。
-- 顺序：平台包与插件包按包名排序，父包最后。任一包失败即中止，不碰父包。
-- 幂等：发布前查 `npm view <pkg>@<version> version --json`。同版本跳过；只有 `E404`
-  视为未发布；网络或认证错误中止，不盲目重试。
+- 幂等：同版本跳过，只有 `E404` 视为未发布；网络或认证错误中止，不盲目重试（`npm/publish.test.mjs` 强制）。
 - **发布后 registry 可能短暂显示 `0.0.0-stage` 占位或查不到新版本**：这是 registry
   登记与 CDN 传播延迟，不代表发布失败。以完整 packument 的 `time` 出现目标版本、或
   `https://registry.npmjs.org/<包>/<版本>` 返回 200 为准；`npm view` 可能延迟数分钟。
@@ -201,9 +183,6 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
   宿主插件钉到同一版本；安装器包不落 npm 全局），`--check` 只走 npm、不碰 GitHub。
   共享 CLI 之后这条更要紧：五个宿主指向的是同一个可执行文件，绕过 npm 直接替换它会让
   npm 的 shim 与平台包记录脱节（req:upgrade-contract#installer-self-update）。
-- `init` 从 npm 的 `_npx` 缓存目录运行、且没有 `SPECRUNE_NPX_BOOTSTRAP`（绕过启动器
-  直接执行缓存里的二进制）时只在 stderr 提示 `npm i -g specrune`，不再拒绝；经启动器
-  来的 npx 运行已由启动器引导过，不重复提示。
 - 安装器经 npx 运行（`npx <包名> install`）时**不落 npm 全局**，成功后在 stderr
   末尾给一行事后提示（`npx <包名> status | uninstall`），提示不改退出码；`--json` 的
   stdout 仍只有 JSON。安装器给出的后续命令随运行形态变：经 npx 运行时，重跑本次安装的
@@ -240,13 +219,7 @@ import 会让开发态直接加载失败。镜像同由 `npm/stage.test.mjs` 对
   `resolveExecutable`。
 - 安装器找不到共享 CLI 时**不**注入空串、不落半装状态：交互环境当场补装，否则打印
   `npm i -g specrune` 并非 0 退出（见 §package-model）。
-- **项目安装自动跟随**：`.specrune/.state/plugins/<adapter>.json` 的 `version` 与
-  `cliPath` 是机器本地基准。`hook-serve` 检测到插件版本落后时，定位 `npx`（PATH →
-  当前 exe 同级 → 同级 `bin/`）并 detached spawn
-  `npx --yes <包名>@<CLI 版本> install --scope project --dir <项目根>`，不设超时；包名只取
-  CLI 内置的 adapter → 包名白名单，名单外的 adapter 跳过并说明原因，不 spawn；安装器仍按
-  状态哈希判定覆盖，不加 `--force`；找不到 `npx` 时只写状态与手工命令。插件文件更新后必须重启宿主才加载
-  （req:upgrade-contract#auto-update-contract）。
+- **项目安装自动跟随**：见 req:upgrade-contract#auto-update-contract；插件文件更新后必须重启宿主才加载。
 
 ## 反模式 {#anti-patterns}
 

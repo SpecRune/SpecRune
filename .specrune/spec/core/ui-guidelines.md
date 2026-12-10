@@ -91,7 +91,7 @@ func (e *Env) StyleHelp(text string) string
 | `SPECRUNE_ASCII=1` | 不变 | false | 手工强制 ASCII，供老 conhost 兜底 |
 
 ```go
-styled         = (tty || force) && !noColor && !dumb    // env.go:102
+styled         = (tty || force) && !noColor && !dumb    // env.go
 unicodeSymbols = tty && !dumb && env["SPECRUNE_ASCII"] == ""  // :103
 ```
 
@@ -147,7 +147,7 @@ ui.OKf("%s（原为: %s）", new, old)
 fmt.Fprintf(a.Stdout, "\x1b[32m✓\x1b[0m 完成\n")
 
 // 对
-a.ui().OK("", "完成")   // App.ui() 返回绑定 Stdout 的 *ui.Env（cli/cli.go:41）
+a.ui().OK("", "完成")   // App.ui() 返回绑定 Stdout 的 *ui.Env（cli/cli.go）
 ```
 
 ---
@@ -169,16 +169,12 @@ req:guides/testing-guidelines#terminal-and-render。
 
 ## 反例对照：huh `MultiSelect` 的高度 {#multiselect-height}
 
-**huh v2.0.3** 的 `MultiSelect` 不显式设 `Height` 时走自动分支：先按选项数取满高，**再从
-`yoffset` 里减一次标题行——标题被算两遍**。2 个选项的视口只剩 1 行，真机表现是「第二个平台看不
-见」，而选项确实都在 `filteredOptions` 里、按键也确实对，**全套测试绿**。
-
 ```go
 // 错：交给 huh 自动算 → 标题算两遍 → 视口少一行
 return e.newForm(huh.NewMultiSelect[string]().
     Title(header).Options(opts...).Value(chosen))
 
-// 对：+1 是标题那一行（prompt.go:90）
+// 对：+1 是标题那一行（prompt.go）
 return e.newForm(huh.NewMultiSelect[string]().
     Title(header).Options(opts...).
     Height(len(items) + 1).

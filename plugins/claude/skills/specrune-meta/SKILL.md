@@ -35,6 +35,7 @@ the extension surface.
    defaults to active tasks, the first 20 rows and a count for the rest;
    `--all` includes archived tasks and expands the full list.
 5. Before editing, read the actual files — local content is authoritative.
+6. Writing new agent-facing prose (a skill, a spec page, a rule) → `references/agent-text-budget.md`.
 
 ## Key rules
 

@@ -118,6 +118,73 @@ func TestSkillReferencesStayOneLevelDeep(t *testing.T) {
 	}
 }
 
+// skillBodyLineBudget 是 SKILL.md 正文（不含 frontmatter）的行数上限。官方
+// Agent Skills 把 progressive disclosure 的目标定在 500 行；超过就该拆到 references/。
+const skillBodyLineBudget = 500
+
+// TestSkillBodyStaysWithinLineBudget：正文短才能被完整注阅；超限就拆，
+// 而不是靠删注释凑数。
+func TestSkillBodyStaysWithinLineBudget(t *testing.T) {
+	checked := 0
+	for _, s := range assets.Skills() {
+		if s.Rel != "SKILL.md" {
+			continue
+		}
+		checked++
+		body := strings.Count(stripFrontmatter(s.Content), "\n")
+		if body > skillBodyLineBudget {
+			t.Errorf("%s/SKILL.md 正文 %d 行，超出 %d：细节拆到 references/，正文留路由与判据", s.Name, body, skillBodyLineBudget)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("一个 SKILL.md 都没检查到——闸门必须失败而非跳过")
+	}
+}
+
+// projectGateLine 是所有技能共用的项目闸门行。
+const projectGateLine = "**Project gate**: stop if the repository root lacks `.specrune/` or contains `.specrune-disabled`"
+
+// projectGateExempt 是不带项目闸门的技能及其理由：它们的职责恰好在 `.specrune/`
+// 不存在（setup 负责建它，next 负责路由到 setup）或刚被禁用时。
+var projectGateExempt = map[string]string{
+	"specrune-setup": "负责创建 .specrune/，闸门会自相矛盾",
+	"specrune-next":  "无 .specrune/ 时要路由到 setup，而不是静默停下",
+}
+
+// TestSkillsCarryProjectGate：技能会被复制到不归 SpecRune 管的项目里，
+// 每份 SKILL.md 必须自带「什么时候整个跳过」这一行，而不是只在文档里说一次。
+func TestSkillsCarryProjectGate(t *testing.T) {
+	checked := 0
+	for _, s := range assets.Skills() {
+		if s.Rel != "SKILL.md" {
+			continue
+		}
+		checked++
+		if _, exempt := projectGateExempt[s.Name]; exempt {
+			continue
+		}
+		if !strings.Contains(s.Content, projectGateLine) {
+			t.Errorf("%s/SKILL.md 缺项目闸门行：%q", s.Name, projectGateLine)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("一个 SKILL.md 都没检查到——闸门必须失败而非跳过")
+	}
+	// 豁免表不得留下已删除的陈旧条目。
+	for name := range projectGateExempt {
+		found := false
+		for _, s := range assets.Skills() {
+			if s.Name == name && s.Rel == "SKILL.md" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("豁免表里的 %q 已不存在，删掉这条豁免", name)
+		}
+	}
+}
+
 func skillBody(t *testing.T, skills []assets.SkillFile, name string) string {
 	t.Helper()
 	for _, s := range skills {

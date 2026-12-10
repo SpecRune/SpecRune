@@ -140,10 +140,6 @@
 | `mem.Recency`（平台排序键） | `core/internal/mem/sessions.go` 单一实现，CLI 复用 |
 | `ui.PadRight`（UI 宽度补齐） | `core/internal/ui/feedback.go` 单一实现；宽度按 **rune** 计 |
 
-**不属于本清单**：`mem.isTrue` / `mem.isFiniteNumber` 仍留在 `mem`，但仓内只有这一份
-（`jscompat.Truthy` / `jscompat.Number` 已删除），没有可对照的第二实现。若将来恢复那两个原语，
-应让 `mem` 改调 `jscompat`，而不是就地再写一遍。
-
 ### 调用点分布
 
 | 包 | 处数 | 性质 |
@@ -184,14 +180,14 @@
 ```go
 // 对：落盘键、会话键、检索关键词
 key := jscompat.LowerCase(raw)
-if strings.Contains(jscompat.LowerCase(line), kw) { continue }   // timeline.go:375
+if strings.Contains(jscompat.LowerCase(line), kw) { continue }   // timeline.go
 ```
 
 **基例**——值域被构造约束成 ASCII 时，`strings.ToLower` 是安全的（**要写清理由**）：
 
 ```go
 // 基例：commitTokenRe 已限定 7-40 位十六进制 → 大小写映射不可能分叉
-oid := strings.ToLower(oidPart)   // session.go:264
+oid := strings.ToLower(oidPart)   // session.go
 ```
 
 **反例**——用近似：
@@ -200,7 +196,7 @@ oid := strings.ToLower(oidPart)   // session.go:264
 // 错：Go 的简单映射。SPECRUNE_PLATFORM=İstanbul 会落成两个不同的键
 k := strings.ToLower(os.Getenv("SPECRUNE_PLATFORM"))
 
-// 对：完整映射（platform.go:57）
+// 对：完整映射（platform.go）
 k := jscompat.LowerCase(os.Getenv("SPECRUNE_PLATFORM"))
 ```
 
@@ -210,7 +206,7 @@ k := jscompat.LowerCase(os.Getenv("SPECRUNE_PLATFORM"))
 错：2026-09-24T01:00:00Z          （省略小数，Go 与 JS 不一致）
     2026-09-24T01:00:00.123456789Z（9 位小数，JS 只到 3 位）
     → 排序结果不同、去重漏判
-对：jscompat.ISOMillisFormat = "2006-01-02T15:04:05.000Z"（time.go:13）
+对：jscompat.ISOMillisFormat = "2006-01-02T15:04:05.000Z"（time.go）
 ```
 
 ---

@@ -9,7 +9,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
@@ -142,11 +141,10 @@ func normalizeHashKeys(hashes TemplateHashes) TemplateHashes {
 	return out
 }
 
+// toPosixPath 把路径规范成清单键形态。清单键恒为 POSIX，与写出它的平台无关——
+// 只在 Windows 上替换会让同一份清单在 Linux 上读出反斜杠键（manifestprune_test.go）。
 func toPosixPath(p string) string {
-	if runtime.GOOS == "windows" {
-		return strings.ReplaceAll(p, "\\", "/")
-	}
-	return p
+	return strings.ReplaceAll(p, "\\", "/")
 }
 
 // UpdateHashes 把一批「路径 → 内容」并入清单并落盘。

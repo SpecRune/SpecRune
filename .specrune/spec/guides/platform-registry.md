@@ -62,10 +62,7 @@ DSH 面板按同一种方式取用安装器（`npx --yes <包名>@<版本> <子�
 用户的：扩展挂载直接摘；prompts 挂载的值 ./prompts 是约定俗成名，可能是用户自己的
 目录，只有宿主里确有本工具的 prompts 文件时才摘。互斥检测只认旧版留下的扩展挂载，把它
 算作「那个 scope 装过」的证据；prompts 挂载单独出现不算，另一 scope 的 settings.json 里
-只有用户自己的挂载时也不算。代价：升级到本版本不会清掉存量
-机器上的旧挂载——它与自动发现指向同一路径，无害，清理留给 `uninstall`。需要显式登记
-的宿主（Claude 的 hooks / env、Codex 的 hooks.json）仍由各自安装器做键级合并。
-来源：任务 12-07-pi-installer-drop-settings。
+只有用户自己的挂载时也不算。
 
 ### 安装器包名 {#installer-package-names}
 
@@ -159,6 +156,3 @@ func PlatformTemplates() map[string]string { /* .pi/... .claude/... */ }
 // 对：CLI 只回答「我在哪个宿主里运行」
 host := specrune.DetectPlatform()
 ```
-
-**判据**：CLI 的模板集合只应包含 `.specrune/` 与 `.agents/skills`；任何平台落位都是
-插件安装器的职责。
