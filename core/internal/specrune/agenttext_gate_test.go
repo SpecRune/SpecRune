@@ -1,6 +1,7 @@
 package specrune
 
 import (
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"specrune/internal/specrune/assets"
 )
 
 // agenttext_gate_test.go 守的是「进上下文窗口的文本」自身的形状（任务
@@ -359,5 +362,113 @@ func TestLiveLineAnchorsDetectsFencedAnchors(t *testing.T) {
 	}
 	if got := liveLineAnchors(content, func(string) bool { return false }); len(got) != 0 {
 		t.Errorf("基路径不存在时不应报，实际 %v", got)
+	}
+}
+
+// sourceOnlyFragments 列出只存在于「构建 SpecRune 自身的那个仓库」的路径片段（任务
+// 12-10-agent-text-budget-generic）。技能随二进制进任何仓库，点名这些路径只会让下游
+// agent 去找不存在的文件。清单以嵌入源零误报为准：每条都要说得出「为什么只在本仓库
+// 存在」才能进表；下游合法的路径（`.specrune/tasks/`、`.specrune/spec/`、
+// `.agents/skills/`、用户自己项目的源码路径）不在表内。
+var sourceOnlyFragments = []struct {
+	re  *regexp.Regexp
+	why string
+	fix string
+}{
+	{
+		re:  regexp.MustCompile(`core/internal/`),
+		why: "SpecRune 自己的 Go 源码树",
+		fix: "写下发后仍能定位的东西：命令用法、文档页或技能名",
+	},
+	{
+		// 路径 token：`_test.go` 之前至少一个标识符字符。具体测试文件名一律算
+		// （`x_test.go` 这类示意写法同样命中）；要示意就写裸后缀 `_test.go` 或
+		// 通配符 `*_test.go`，这两个不算。
+		re:  regexp.MustCompile(`[\w./-]*\w_test\.go\b`),
+		why: "SpecRune 自己的测试文件",
+		fix: "写「由哪条检查守住」；测试名写进规范页，不写进下发的技能文本",
+	},
+	{
+		re:  regexp.MustCompile(`cmd/specrune/`),
+		why: "SpecRune 命令的源码目录",
+		fix: "写 CLI 用法（`specrune <子命令>`），不写它的源码目录",
+	},
+	{
+		re:  regexp.MustCompile(`\.specrune-ablation\b`),
+		why: "SpecRune 仓库之外的实验装置目录",
+		fix: "写实验方法，不写装置放在哪台机器的哪里",
+	},
+}
+
+// sourceOnlyPaths 报告一份文本里点名的、只存在于 SpecRune 源仓库的路径，每条带
+// 行号、片段与修法。反引号与围栏一视同仁：围栏里的示例路径同样会让下游 agent 去找。
+func sourceOnlyPaths(content string) []string {
+	var out []string
+	n := 0
+	for line := range strings.SplitSeq(content, "\n") {
+		n++
+		for _, f := range sourceOnlyFragments {
+			for _, m := range f.re.FindAllString(line, -1) {
+				out = append(out, fmt.Sprintf("(第 %d 行) %q——%s；改成：%s", n, m, f.why, f.fix))
+			}
+		}
+	}
+	return out
+}
+
+// TestAgentTextHasNoSourceRepoPaths 守嵌入技能的分发面：扫随二进制下发的嵌入源，
+// 不是仓库里的安装副本（副本与嵌入源逐字节一致由别的闸门守）。
+func TestAgentTextHasNoSourceRepoPaths(t *testing.T) {
+	checked := 0
+	for _, s := range assets.Skills() {
+		if !strings.HasSuffix(s.Rel, ".md") {
+			continue
+		}
+		checked++
+		for _, p := range sourceOnlyPaths(s.Content) {
+			t.Errorf("技能 %s/%s 点名了只存在于 SpecRune 源仓库的路径：%s", s.Name, s.Rel, p)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("一个嵌入技能文档都没检查到——闸门必须失败而非跳过")
+	}
+}
+
+// TestAgentTextSourceRepoPathsDetectsViolations 是闸门自身的反例：每个片段都有一个
+// 必须被抓到的样本（含围栏内的），报告要带行号与修法；下游合法的路径必须放过。
+func TestAgentTextSourceRepoPathsDetectsViolations(t *testing.T) {
+	catch := []struct {
+		want    string
+		line    string
+		content string
+	}{
+		{"core/internal/", "第 3 行", "# A\n\n见 `core/internal/specrune/speccheck.go`。\n"},
+		{"skilldocs_gate_test.go", "第 3 行", "# A\n\n由 `skilldocs_gate_test.go` 守住。\n"},
+		{"cmd/specrune/", "第 4 行", "# A\n\n```text\ncmd/specrune/main.go\n```\n"},
+		{".specrune-ablation", "第 3 行", "# A\n\n装置在仓库外的 `.specrune-ablation/`。\n"},
+	}
+	for _, c := range catch {
+		got := sourceOnlyPaths(c.content)
+		if len(got) != 1 || !strings.Contains(got[0], c.want) {
+			t.Errorf("应抓到 %q，实际 %v", c.want, got)
+			continue
+		}
+		for _, part := range []string{"(" + c.line + ")", "改成："} {
+			if !strings.Contains(got[0], part) {
+				t.Errorf("报告缺 %q：%s", part, got[0])
+			}
+		}
+	}
+	pass := []string{
+		"# A\n\n证据在 `.specrune/tasks/<slug>/eval/scorecard-final.md`。\n",
+		"# A\n\n规范页在 `.specrune/spec/<layer>/<file>.md`，技能落在 `.agents/skills/<name>/SKILL.md`。\n",
+		"# A\n\n| `internal/service/store.go` | 函数签名 |\n",
+		"# A\n\n以 `_test.go` 结尾的文件；跑 `*_test.go` 里的用例。\n",
+		"# A\n\n```bash\nspecrune update --dry-run\n```\n",
+	}
+	for _, content := range pass {
+		if got := sourceOnlyPaths(content); len(got) != 0 {
+			t.Errorf("下游合法的路径不应报，%q → %v", content, got)
+		}
 	}
 }

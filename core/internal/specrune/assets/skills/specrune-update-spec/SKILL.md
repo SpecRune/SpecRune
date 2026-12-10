@@ -46,6 +46,14 @@ inventories, error-code tables, counts, or symbol names: those are source facts
 with no gate behind them. A path reference is checked on every run; a
 transcription is checked by nobody.
 
+**A rule a check can decide is not spec prose.** Before writing a rule, ask
+whether a test, a linter or the type system could decide it. If one could, land
+the check first and watch it go red on a deliberate violation — a check that has
+never failed proves nothing. The block then keeps only what the check cannot
+carry: why the rule exists, when to relax it, and one line pointing at the
+check by path or command. A sentence that restates what a check already decides
+is the next stale assertion.
+
 A block is worth writing when the change leaves a rule that outlives it — a new
 or changed command or API promise, a cross-layer request/response contract, a
 schema or migration rule, or infra wiring whose constraint is invisible in the

@@ -129,7 +129,8 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
 ## 动作与幂等 {#auto-update-actions}
 
 - 项目骨架：spawn **当前可执行文件**的 `update --yes`（非交互下冲突跳过、迁移按备份
-  执行，保持「安全自动」）。
+  执行，保持「安全自动」）。这条 `update` 顺带把项目里复制形态的技能副本对齐到新
+  共享根（req:cli-commands#skills-copy-refresh），被改动的副本文件保留并告警。
 - 宿主插件：恒一条命令
   `npx --yes <包名>@<CLI 版本> install --scope project --dir <项目根>`，包名取自内置白名单
   （信任边界见 req:upgrade-contract#installer-self-update），名单外的 adapter 跳过并

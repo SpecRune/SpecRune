@@ -386,14 +386,14 @@ func TestInstallSkillExtraFallsBackToCopy(t *testing.T) {
 	skillSymlink = func(oldname, newname string) error { return errors.New("no symlink privilege") }
 
 	target := filepath.Join(t.TempDir(), "claude-skills", "specrune-next")
-	mode, action, warnings, err := InstallSkillExtra(shared, target, false, false)
+	got, err := InstallSkillExtra(shared, target, nil, nil, nil, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mode != SkillsModeCopy || action != "created" {
-		t.Fatalf("链接失败应回退 copy，实际 mode=%q action=%q", mode, action)
+	if got.Mode != SkillsModeCopy || got.Action != "created" {
+		t.Fatalf("链接失败应回退 copy，实际 mode=%q action=%q", got.Mode, got.Action)
 	}
-	if len(warnings) == 0 {
+	if len(got.Warnings) == 0 {
 		t.Fatal("回退复制应告知用户")
 	}
 	if _, err := os.Stat(filepath.Join(target, "SKILL.md")); err != nil {
@@ -401,6 +401,10 @@ func TestInstallSkillExtraFallsBackToCopy(t *testing.T) {
 	}
 	if validMode, valid, detail := InspectSkillInstall(shared, target); validMode != SkillsModeCopy || !valid {
 		t.Fatalf("副本应被识别为有效 copy: mode=%q valid=%v detail=%s", validMode, valid, detail)
+	}
+	// 复制形态必须带回逐文件基线，否则下一次升级无从判断副本是否被改过。
+	if len(got.Files) != len(skillAssetFiles("specrune-next")) {
+		t.Fatalf("复制回退应记录逐文件基线，实际 %d 条", len(got.Files))
 	}
 }
 
@@ -414,15 +418,15 @@ func TestInstallSkillExtraRebuildsDanglingLink(t *testing.T) {
 	if err := os.Symlink(filepath.Join(targetParent, "missing"), target); err != nil {
 		t.Skipf("本机不允许创建符号链接，跳过悬空链接重建用例: %v", err)
 	}
-	mode, action, _, err := InstallSkillExtra(shared, target, false, false)
+	got, err := InstallSkillExtra(shared, target, nil, nil, nil, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if action != "updated" {
-		t.Fatalf("悬空链接应被重建，实际 action=%q", action)
+	if got.Action != "updated" {
+		t.Fatalf("悬空链接应被重建，实际 action=%q", got.Action)
 	}
-	if mode != SkillsModeSymlink {
-		t.Fatalf("重建后应为 symlink，实际 %q", mode)
+	if got.Mode != SkillsModeSymlink {
+		t.Fatalf("重建后应为 symlink，实际 %q", got.Mode)
 	}
 	if _, valid, detail := InspectSkillInstall(shared, target); !valid {
 		t.Fatalf("重建后的链接应有效: %s", detail)

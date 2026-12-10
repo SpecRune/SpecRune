@@ -45,10 +45,15 @@ const (
 var SkillsAdapters = []string{"opencode", "pi", "claude", "codex", "dsh"}
 
 // SkillsExtra 是一个额外落点的描述。Mode 为 symlink / copy。
+//
+// Files 是复制形态落点的逐文件基线：我们上次写出或确认过的内容哈希，路径
+// 相对落点根（技能名/文件）。副本文件仍等于基线就只是落后于共享根，可以
+// 直接刷新；对不上才是用户改动。链接形态的落点没有它。
 type SkillsExtra struct {
-	Adapter string `json:"adapter"`
-	Root    string `json:"root"`
-	Mode    string `json:"mode,omitempty"`
+	Adapter string               `json:"adapter"`
+	Root    string               `json:"root"`
+	Mode    string               `json:"mode,omitempty"`
+	Files   []SkillsManifestFile `json:"files,omitempty"`
 }
 
 // SkillsManifestFile 是清单里的一个受管文件。
@@ -85,6 +90,18 @@ type SkillsOptions struct {
 	SkillsDir string
 	DryRun    bool
 	Force     bool
+	// PendingSkillWrites 是本次还将写出的共享根内容（键相对共享根），只影响
+	// dry-run 的计划判定：计划要按写出后的共享根算，否则「共享根和副本一起
+	// 落后」会被读成无事可做。InstallSkills 按资产表自己填；update 传本次将
+	// 写出的模板文件。
+	PendingSkillWrites SkillSharedSnapshot
+	// SkipMissingLanding 为 true 时落点根目录不存在也不新建（update 用）：目录
+	// 被删多半是有意卸载，自动升级不该把它装回来。skills install 是用户主动
+	// 要装，保持新建。
+	SkipMissingLanding bool
+	// AddedSkills 是本次在共享根新建了 SKILL.md 的技能名（dry-run 下是计划）。
+	// 额外落点里缺失的技能目录只有属于这里才新建，其余按用户删除处理。
+	AddedSkills map[string]bool
 }
 
 // SkillsResult 是 skills 子命令的稳定输出。--json 的字段名是契约
@@ -99,6 +116,8 @@ type SkillsResult struct {
 	Updated    []string      `json:"updated"`
 	Skipped    []string      `json:"skipped"`
 	Removed    []string      `json:"removed"`
+	// Refreshed 是复制形态额外落点里被对齐到共享根当前内容的副本文件。
+	Refreshed []string `json:"refreshed,omitempty"`
 	// Moved / Kept：moved 是 migrate 时源 scope 已删除（dry-run 下计划删除）
 	// 的路径；kept 是 install 时因用户改动或非普通文件而未覆盖、migrate 时留在
 	// 源 scope 的路径。
@@ -337,7 +356,8 @@ func normalizeSkillsExtras(in []SkillsExtra) []SkillsExtra {
 			continue
 		}
 		key := ex.Adapter + "\x00" + root
-		byKey[key] = SkillsExtra{Adapter: ex.Adapter, Root: root, Mode: ex.Mode}
+		byKey[key] = SkillsExtra{Adapter: ex.Adapter, Root: root, Mode: ex.Mode,
+			Files: normalizeSkillsManifestFiles(ex.Files)}
 	}
 	out := make([]SkillsExtra, 0, len(byKey))
 	for _, ex := range byKey {
@@ -451,6 +471,7 @@ func newSkillsResult(t *SkillsTargets) *SkillsResult {
 		Updated:    []string{},
 		Skipped:    []string{},
 		Removed:    []string{},
+		Refreshed:  []string{},
 		Moved:      []string{},
 		Kept:       []string{},
 		Warnings:   append([]string{}, t.Warnings...),
@@ -503,6 +524,7 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 	manifest.Adapters = sortedUniqueStrings(manifest.Adapters, t.Adapter)
 
 	res := newSkillsResult(t)
+	res.DryRun = opts.DryRun
 	if t.Scope == SkillsScopeProject {
 		res.Warnings = append(res.Warnings, globalSkillsWarning(t.Adapter)...)
 	}
@@ -527,6 +549,39 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 		}
 	}
 
+	// 旧清单没有逐文件基线；共享根被覆盖之前的内容是判断「副本没被改过」
+	// 的一次性证据，必须在写共享根之前读到。
+	var sharedSnapshot SkillSharedSnapshot
+	if len(t.ExtraRoots) > 0 {
+		if sharedSnapshot, err = SnapshotSkillShared(t.SharedRoot); err != nil {
+			return nil, err
+		}
+	}
+	// 证据只活在本次进程里：先固化进清单，刷新写到一半中断后重跑才拿得到。
+	// 固化不了不阻断安装，退回一次性证据（见 bootstrapExtraBaselines）。
+	if !opts.DryRun {
+		warns, berr := bootstrapExtraBaselines(manifestPath, manifest, projectGuardRoot(t), sharedSnapshot)
+		if berr != nil {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("技能副本基线没有固化，没有基线的副本本次只能凭覆盖前的共享根内容刷新: %v", berr))
+		}
+		res.Warnings = append(res.Warnings, warns...)
+	}
+	// willWrite 只给 dry-run 用：共享根不会被真写，副本刷新的计划得按「写完
+	// 之后的共享根」判定。用户改动被保留的文件不写，也不进这里。
+	var willWrite SkillSharedSnapshot
+	planWrite := func(skill assets.SkillFile) {
+		if opts.DryRun {
+			if willWrite == nil {
+				willWrite = SkillSharedSnapshot{}
+			}
+			willWrite[skill.Name+"/"+skill.Rel] = skill.Content
+		}
+	}
+
+	// added 是本次在共享根新建了 SKILL.md 的技能名：额外落点里缺失的技能目录
+	// 只有属于这里才新建（见 installSkillsExtraRoot）。dry-run 下同样是计划。
+	added := map[string]bool{}
+
 	for _, skill := range assets.Skills() {
 		key := skillFileKey(t.Scope, skill.Name, skill.Rel)
 		abs := skillFilePath(t, skill.Name, skill.Rel)
@@ -543,6 +598,10 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 				}
 			}
 			res.Created = append(res.Created, abs)
+			planWrite(skill)
+			if skill.Rel == "SKILL.md" {
+				added[skill.Name] = true
+			}
 			fileIndex[key] = SkillsManifestFile{Path: key, SHA256: expectedHash}
 			continue
 		}
@@ -564,6 +623,7 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 				}
 			}
 			res.Updated = append(res.Updated, abs)
+			planWrite(skill)
 			fileIndex[key] = SkillsManifestFile{Path: key, SHA256: expectedHash}
 			continue
 		}
@@ -601,6 +661,7 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 				}
 			}
 			res.Updated = append(res.Updated, abs)
+			planWrite(skill)
 			fileIndex[key] = SkillsManifestFile{Path: key, SHA256: expectedHash}
 			continue
 		}
@@ -614,40 +675,44 @@ func InstallSkills(opts SkillsOptions) (*SkillsResult, error) {
 	for _, f := range fileIndex {
 		manifest.Files = append(manifest.Files, f)
 	}
+	opts.PendingSkillWrites = willWrite
+	opts.AddedSkills = added
 
 	extraIndex := make(map[string]SkillsExtra, len(manifest.Extras))
 	for _, ex := range manifest.Extras {
 		extraIndex[ex.Adapter+"\x00"+ex.Root] = ex
 	}
 	for _, extra := range t.ExtraRoots {
-		modes := map[string]bool{}
-		for _, skill := range assets.Skills() {
-			shared := filepath.Join(t.SharedRoot, skill.Name)
-			target := filepath.Join(extra.Root, skill.Name)
-			mode, action, warnings, ierr := InstallSkillExtra(shared, target, opts.Force, opts.DryRun)
-			if ierr != nil {
-				return nil, ierr
+		key := extra.Adapter + "\x00" + extra.Root
+		recorded := extraIndex[key]
+		// 清单是可以被改写的数据文件：project scope 下一条指向项目外的 root
+		// 不能因为在清单里就获得写入授权。
+		if t.Scope == SkillsScopeProject {
+			rel, rerr := filepath.Rel(t.ProjectRoot, extra.Root)
+			if rerr != nil {
+				return nil, rerr
 			}
-			res.Warnings = append(res.Warnings, warnings...)
-			switch action {
-			case "created":
-				res.Created = append(res.Created, target)
-			case "updated":
-				res.Updated = append(res.Updated, target)
-			case "skipped":
-				res.Skipped = append(res.Skipped, target)
-			}
-			if mode != "" {
-				modes[mode] = true
+			if _, aerr := AssertSafeManagedPath(t.ProjectRoot, filepath.ToSlash(rel)); aerr != nil {
+				res.Warnings = append(res.Warnings,
+					fmt.Sprintf("额外落点 %s 不可写（%v），本次跳过", extra.Root, aerr))
+				extraIndex[key] = recorded
+				continue
 			}
 		}
-		extra.Mode = dominantSkillsMode(modes)
-		extraIndex[extra.Adapter+"\x00"+extra.Root] = extra
+		updated, warns, ierr := installSkillsExtraRoot(t, res,
+			SkillsExtra{Adapter: extra.Adapter, Root: extra.Root, Mode: recorded.Mode, Files: recorded.Files},
+			sharedSnapshot, opts)
+		if ierr != nil {
+			return nil, ierr
+		}
+		res.Warnings = append(res.Warnings, warns...)
 		for i := range res.ExtraRoots {
 			if sameSkillsPath(res.ExtraRoots[i].Root, extra.Root) {
-				res.ExtraRoots[i].Mode = extra.Mode
+				res.ExtraRoots[i].Mode = updated.Mode
+				res.ExtraRoots[i].Files = updated.Files
 			}
 		}
+		extraIndex[key] = updated
 	}
 	manifest.Extras = manifest.Extras[:0]
 	for _, ex := range extraIndex {
@@ -676,6 +741,202 @@ func dominantSkillsMode(modes map[string]bool) string {
 		}
 	}
 	return "mixed"
+}
+
+// installSkillsExtraRoot 把一个额外落点根下的全部技能目录对齐到共享根，返回
+// 落点的新描述与告警；写入与保留计入 res。
+func installSkillsExtraRoot(t *SkillsTargets, res *SkillsResult, recorded SkillsExtra, snapshot SkillSharedSnapshot, opts SkillsOptions) (SkillsExtra, []string, error) {
+	updated := SkillsExtra{Adapter: recorded.Adapter, Root: recorded.Root}
+	var warnings []string
+	rootLabel := skillDisplayPath(t, recorded.Root)
+	// 落点级判定先于逐技能判定：落点根目录已不存在时，update 不重建，skills
+	// install 照常新建——整个落点没了不等于逐个技能被删，其下全部技能都算新增。
+	rootInfo, err := lstatIfPresent(recorded.Root)
+	if err != nil {
+		return updated, warnings, err
+	}
+	landingIsNew := rootInfo == nil
+	if landingIsNew {
+		if opts.SkipMissingLanding {
+			// 目录被删多半是有意卸载，自动升级不该把它装回来。清单条目原样
+			// 保留，skills install 仍可重建。
+			return recorded, append(warnings,
+				fmt.Sprintf("额外落点 %s 已不存在，不重建；需要时运行 specrune skills install", rootLabel)), nil
+		}
+		recorded.Files = nil
+	}
+	recordFiles := func(name string, files []SkillsManifestFile) {
+		for _, f := range files {
+			updated.Files = append(updated.Files, SkillsManifestFile{Path: name + "/" + f.Path, SHA256: f.SHA256})
+		}
+	}
+	modes := map[string]bool{}
+	for _, name := range assetSkillNames() {
+		target := filepath.Join(recorded.Root, name)
+		// 技能目录级判定先于逐文件：目录不在时，只有「本次新增的技能」才新建——
+		// 整个落点是新的，或共享根里它的 SKILL.md 是本次新建。其余按用户删除：
+		// 记录里有它的文件说明装过；链接形态从不记文件，分不出「没装成」与
+		// 「被删」，同样按被删处理。不补回，基线原样带回，--force 才重建。
+		info, err := lstatIfPresent(target)
+		if err != nil {
+			return updated, warnings, err
+		}
+		if info == nil && !opts.Force && !landingIsNew && !opts.AddedSkills[name] {
+			recordFiles(name, skillExtraFilesFor(recorded.Files, name))
+			res.Kept = append(res.Kept, target)
+			warnings = append(warnings, fmt.Sprintf("%s/%s 技能目录已被删除，未补回；skills install --force 才重建", rootLabel, name))
+			continue
+		}
+		out, err := InstallSkillExtra(
+			filepath.Join(t.SharedRoot, name), target,
+			skillExtraFilesFor(recorded.Files, name), skillSnapshotFor(snapshot, name),
+			skillSnapshotFor(opts.PendingSkillWrites, name),
+			opts.Force, opts.DryRun)
+		if err != nil {
+			return updated, warnings, err
+		}
+		warnings = append(warnings, out.Warnings...)
+		for _, w := range out.FileWarnings {
+			warnings = append(warnings, rootLabel+"/"+w)
+		}
+		switch out.Action {
+		case "created":
+			res.Created = append(res.Created, target)
+		case "updated":
+			res.Updated = append(res.Updated, target)
+		default:
+			res.Skipped = append(res.Skipped, target)
+		}
+		res.Refreshed = append(res.Refreshed, out.Refreshed...)
+		if out.Kept {
+			res.Kept = append(res.Kept, target)
+		}
+		if out.Mode != "" {
+			modes[out.Mode] = true
+		}
+		if out.Mode != SkillsModeCopy {
+			continue
+		}
+		recordFiles(name, out.Files)
+	}
+	updated.Mode = dominantSkillsMode(modes)
+	return updated, warnings, nil
+}
+
+// skillExtraFilesFor 取某个技能目录的逐文件基线（路径相对技能目录）。
+func skillExtraFilesFor(files []SkillsManifestFile, name string) []SkillsManifestFile {
+	prefix := name + "/"
+	var out []SkillsManifestFile
+	for _, f := range files {
+		if rel, ok := strings.CutPrefix(f.Path, prefix); ok {
+			out = append(out, SkillsManifestFile{Path: rel, SHA256: f.SHA256})
+		}
+	}
+	return out
+}
+
+// skillSnapshotFor 取某个技能目录在共享根快照里的内容（路径相对技能目录）。
+func skillSnapshotFor(snapshot SkillSharedSnapshot, name string) SkillSharedSnapshot {
+	if len(snapshot) == 0 {
+		return nil
+	}
+	var out SkillSharedSnapshot
+	prefix := name + "/"
+	for rel, content := range snapshot {
+		if sub, ok := strings.CutPrefix(rel, prefix); ok {
+			if out == nil {
+				out = SkillSharedSnapshot{}
+			}
+			out[sub] = content
+		}
+	}
+	return out
+}
+
+// SnapshotProjectSkillExtras 给项目 scope 额外落点所对应的共享根内容拍快照。
+//
+// update 只在项目技能清单存在且 scope=project 时才管额外落点；没有落点或
+// 不是 project scope 时返回 nil。
+func SnapshotProjectSkillExtras(projectRoot string) (SkillSharedSnapshot, error) {
+	manifest, exists, err := LoadSkillsManifest(ProjectSkillsManifestPath(projectRoot))
+	if err != nil {
+		return nil, err
+	}
+	if !exists || manifest.Scope != SkillsScopeProject || len(manifest.Extras) == 0 {
+		return nil, nil
+	}
+	return SnapshotSkillShared(filepath.Join(projectRoot, filepath.FromSlash(SharedSkillDir)))
+}
+
+// RefreshProjectSkillExtras 把项目 scope 的额外落点对齐到共享根当前内容，
+// 逐文件判定规则与 skills install 相同（req:cli-commands#skills-command-contract）。
+//
+// update 写完共享根之后调用。snapshot 必须是 update 写共享根之前取到的
+// SnapshotProjectSkillExtras 结果：它给没有逐文件基线的旧清单提供「副本没被
+// 改过」的一次性证据。pending 是 update 在 dry-run 下还将写出的共享根内容
+// （键相对共享根），只在 dryRun 下参与判定，非 dry-run 一律忽略——那时共享
+// 根已经落盘。added 是本次在共享根新建了 SKILL.md 的技能名：额外落点里缺失
+// 的技能目录只有属于这里才新建。项目清单不存在或不是 project scope 时返回
+// nil——global 落点不归 update 管。
+//
+// 刷新与否看磁盘：清单的 mode 只是上次的汇总，mixed 落点里以复制回退落下的
+// 技能同样要刷，链接形态的技能目录跟着共享根走、无事可做。落点根目录已不
+// 存在时不重建，只告警。
+func RefreshProjectSkillExtras(projectRoot string, snapshot, pending SkillSharedSnapshot, added map[string]bool, dryRun bool) (*SkillsResult, error) {
+	manifestPath := ProjectSkillsManifestPath(projectRoot)
+	manifest, exists, err := LoadSkillsManifest(manifestPath)
+	if err != nil {
+		return nil, fmt.Errorf("读取技能清单失败: %w", err)
+	}
+	if !exists || manifest.Scope != SkillsScopeProject {
+		return nil, nil
+	}
+	t := &SkillsTargets{
+		Scope:       SkillsScopeProject,
+		ProjectRoot: projectRoot,
+		SharedRoot:  filepath.Join(projectRoot, filepath.FromSlash(SharedSkillDir)),
+	}
+	res := &SkillsResult{
+		Scope:      SkillsScopeProject,
+		SharedRoot: t.SharedRoot,
+		Created:    []string{},
+		Updated:    []string{},
+		Skipped:    []string{},
+		Removed:    []string{},
+		Refreshed:  []string{},
+		Moved:      []string{},
+		Kept:       []string{},
+		Warnings:   []string{},
+	}
+	var kept []SkillsExtra
+	for _, extra := range manifest.Extras {
+		if !withinPath(extra.Root, projectRoot) {
+			res.Warnings = append(res.Warnings,
+				fmt.Sprintf("额外落点 %s 不在项目 %s 内，拒绝刷新（清单可能已损坏）", extra.Root, projectRoot))
+			kept = append(kept, extra)
+			continue
+		}
+		updated, warnings, rerr := installSkillsExtraRoot(t, res, extra, snapshot, SkillsOptions{
+			DryRun:             dryRun,
+			PendingSkillWrites: pending,
+			AddedSkills:        added,
+			SkipMissingLanding: true,
+		})
+		if rerr != nil {
+			return nil, rerr
+		}
+		res.Warnings = append(res.Warnings, warnings...)
+		kept = append(kept, updated)
+		res.ExtraRoots = append(res.ExtraRoots, updated)
+	}
+	if dryRun {
+		return res, nil
+	}
+	manifest.Extras = kept
+	if err := SaveSkillsManifest(manifestPath, manifest); err != nil {
+		return nil, err
+	}
+	return res, nil
 }
 
 // RemoveSkills 移除某个 adapter 在目标 scope 的受管技能。
@@ -935,7 +1196,7 @@ func StatusSkills(opts SkillsOptions) (*SkillsResult, error) {
 		if extra.Adapter != t.Adapter {
 			continue
 		}
-		mode, warns := inspectSkillsExtra(extra.Root, t.SharedRoot, manifest)
+		mode, warns := inspectSkillsExtra(extra, t.SharedRoot, manifest)
 		if mode != "" {
 			extra.Mode = mode
 		}
@@ -982,20 +1243,122 @@ func fillDetectedSkillModes(res *SkillsResult, t *SkillsTargets) {
 	}
 }
 
-func inspectSkillsExtra(extraRoot, sharedRoot string, manifest *SkillsManifest) (string, []string) {
+func inspectSkillsExtra(extra SkillsExtra, sharedRoot string, manifest *SkillsManifest) (string, []string) {
 	var warnings []string
 	modes := map[string]bool{}
 	for _, name := range manifestSkillNames(manifest, "") {
-		mode, valid, detail := InspectSkillInstall(filepath.Join(sharedRoot, name), filepath.Join(extraRoot, name))
+		mode, valid, _, detail := InspectSkillInstallWithBaseline(
+			filepath.Join(sharedRoot, name), filepath.Join(extra.Root, name),
+			skillExtraFilesFor(extra.Files, name))
 		if mode != "" {
 			modes[mode] = true
 		}
 		if valid {
 			continue
 		}
-		warnings = append(warnings, fmt.Sprintf("%s: %s", filepath.Join(extraRoot, name), detail))
+		warnings = append(warnings, fmt.Sprintf("%s: %s", filepath.Join(extra.Root, name), detail))
 	}
 	return dominantSkillsMode(modes), warnings
+}
+
+// projectGuardRoot 返回固化基线时要做的落点范围校验的基准：项目清单只认项目
+// 内的落点，全局清单不限制（落点本来就在项目外）。
+func projectGuardRoot(t *SkillsTargets) string {
+	if t.Scope == SkillsScopeProject {
+		return t.ProjectRoot
+	}
+	return ""
+}
+
+// BootstrapProjectSkillExtraBaselines 给项目清单里还没有逐文件基线的落点固化
+// 基线，必须在 update 覆盖共享根之前调用。
+//
+// 没有基线的旧清单只能凭「覆盖前的共享根内容」证明副本没被改过，而这份内容
+// 只在覆盖之前读得到。把「副本当前内容等于它」的文件先记进清单，首次刷新
+// 中断后重跑才拿得到证据。snapshot 是 SnapshotProjectSkillExtras 的结果，为
+// nil 时不记任何东西。返回告警；保存失败才返回错误，此时调用方退回一次性
+// 证据并告警。
+func BootstrapProjectSkillExtraBaselines(projectRoot string, snapshot SkillSharedSnapshot) ([]string, error) {
+	manifestPath := ProjectSkillsManifestPath(projectRoot)
+	manifest, exists, err := LoadSkillsManifest(manifestPath)
+	if err != nil {
+		return nil, fmt.Errorf("读取技能清单失败: %w", err)
+	}
+	if !exists || manifest.Scope != SkillsScopeProject || len(manifest.Extras) == 0 {
+		return nil, nil
+	}
+	return bootstrapExtraBaselines(manifestPath, manifest, projectRoot, snapshot)
+}
+
+// bootstrapExtraBaselines 对清单里没有逐文件基线的落点固化基线并保存清单；
+// projectRoot 非空时只处理项目内的落点。某个落点读不了只告警、不中断——
+// 固化是给旧清单补证据，拿不到就退回一次性证据。
+func bootstrapExtraBaselines(manifestPath string, manifest *SkillsManifest, projectRoot string, snapshot SkillSharedSnapshot) ([]string, error) {
+	var warnings []string
+	changed := false
+	for i := range manifest.Extras {
+		extra := &manifest.Extras[i]
+		if len(extra.Files) > 0 || len(snapshot) == 0 {
+			continue
+		}
+		if projectRoot != "" && !withinPath(extra.Root, projectRoot) {
+			warnings = append(warnings, fmt.Sprintf("额外落点 %s 不在项目 %s 内，不为它记录副本基线", extra.Root, projectRoot))
+			continue
+		}
+		files, err := copyBaselineFromSnapshot(extra.Root, snapshot)
+		if err != nil {
+			warnings = append(warnings,
+				fmt.Sprintf("额外落点 %s 的副本基线没有固化，本次只能凭覆盖前的共享根内容刷新: %v", extra.Root, err))
+			continue
+		}
+		if len(files) == 0 {
+			continue
+		}
+		extra.Files = files
+		changed = true
+	}
+	if !changed {
+		return warnings, nil
+	}
+	return warnings, SaveSkillsManifest(manifestPath, manifest)
+}
+
+// copyBaselineFromSnapshot 把落点里「副本文件当前内容等于覆盖前共享根内容」
+// 的文件记成基线。只看磁盘上是真实目录的技能——链接形态没有副本；与共享根
+// 不等的文件不记，那是改动，留给刷新时保留并点名。
+func copyBaselineFromSnapshot(extraRoot string, snapshot SkillSharedSnapshot) ([]SkillsManifestFile, error) {
+	skills := map[string]bool{}
+	for key := range snapshot {
+		if name, _, ok := strings.Cut(key, "/"); ok {
+			skills[name] = true
+		}
+	}
+	var files []SkillsManifestFile
+	for name := range skills {
+		target := filepath.Join(extraRoot, name)
+		info, err := lstatIfPresent(target)
+		if err != nil {
+			return nil, err
+		}
+		if info == nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		for key, content := range snapshot {
+			rel, ok := strings.CutPrefix(key, name+"/")
+			if !ok {
+				continue
+			}
+			cur, state, err := skillCopyFileState(filepath.Join(target, filepath.FromSlash(rel)))
+			if err != nil {
+				return nil, err
+			}
+			if state == skillFileRegular && cur == ComputeHash(content) {
+				files = append(files, SkillsManifestFile{Path: key, SHA256: cur})
+			}
+		}
+	}
+	slices.SortFunc(files, func(a, b SkillsManifestFile) int { return strings.Compare(a.Path, b.Path) })
+	return files, nil
 }
 
 // manifestSkillNames 返回清单里的技能名。projectPrefix 为空时按传入 scope 的

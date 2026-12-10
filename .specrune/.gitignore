@@ -39,5 +39,8 @@
 workspace/index.md
 workspace/*/index.md
 
-# 实验/盘点数据（消融、评分卡、台账）。可复现但体积大，只留在磁盘上。
-tasks/**/eval/
+# 实验/盘点数据（装置、中间数据、README）。可复现但体积大，只留在磁盘上。
+# 例外：预注册（判定规则先于结果写定）与最终评分卡是结论的凭据，随任务归档入库。
+tasks/**/eval/*
+!tasks/**/eval/preregistration.md
+!tasks/**/eval/scorecard-final.md

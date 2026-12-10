@@ -42,9 +42,15 @@ type SkillFile struct { Name, Rel, Content string }
 | K9 | 改名必须为**每个安装落位**登记迁移：技能目录用 `MigrationRenameDir`，覆盖 `<project>/.agents/skills`、`<project>/.claude/skills`、历史 `<project>/.pi/skills`；命令文件用 `MigrationRename`，覆盖 `<project>/.opencode/commands/specrune`、`<project>/.pi/prompts`、`<project>/.claude/commands`。漏一条不会让现有测试变红，只会让用户侧旧名残留 | 本仓加：10-28-rename-continue-to-next；守护 `TestContinueRenameMigrationsRegistered`（命令文件六个落位）与 `TestSkillRenameCoversAllInstallRoots`（技能目录三个根） |
 | K10 | 子代理角色技能的 description 不得排除该子代理；agent 模板必须点名加载技能，并给出宿主 skill 工具优先、直接读 `<skills-root>/<name>/SKILL.md` 兜底、不可用即停的路径 | req:subagent-dispatch#subagent-skill-loading；守护 `TestSubagentTemplatesLoadRoleSkill` |
 | K11 | **claude / opencode / pi 的每条命令都是薄指针**（claude 把技能按同名并列进 `/` 列表；pi 另注册 `/skill:<name>`；opencode 用 `specrune/` 命名空间）。正文点名目标技能并给出技能落位（claude 先给 `<项目>/.claude/skills/<name>/SKILL.md` 与 `~/.claude/skills/...`，跨宿主的 `.agents/skills` 只作兜底；opencode 与 pi 直接给 `.agents/skills` / `~/.agents/skills`）、技能缺失时给出本宿主的 `specrune skills install --adapter <claude\|opencode\|pi>`、不复制正文步骤。`start` 与 `next` 都指向 `specrune-next`（`specrune-start` 技能于 10-24 删除），`finish-work` 指向 `specrune-finish-work`。**每个薄指针命令**的 `description` 必须与目标技能逐字一致 | issue #119：命令由插件安装器落盘、技能由 `specrune skills install` 落盘，两条升级路径各自漂移；`--force` 还会把用户收敛过的副本覆盖回旧全文。守护 `TestCommandsAreThinPointers`、`TestClaudeFinishWorkCommandIsThinPointer`、`TestRepoInstalledCommandsMatchPluginSources` |
+| K12 | 嵌入技能的 .md（SKILL.md 与 references）**不得点名只存在于 SpecRune 源仓库的路径**：`core/internal/`、以 `_test.go` 结尾的路径 token、`cmd/specrune/`、`.specrune-ablation`。规则、方法与「由哪条检查守住」可以下发；「去读本仓库某个文件」的指针不行——技能装进下游项目后那个路径不存在，也无从查到。清单只收机器判得定、存量零误报的片段；`.specrune/tasks/` 是下游合法路径，不在其中 | 本仓加：技能资产会被复制到外部项目（K8 的前提）；出自任务 12-08-agent-text-audit 的文本审核，它守护的三条预算规则以入库的预注册与评分卡为凭据（见附录）。守护 `TestAgentTextHasNoSourceRepoPaths`；判定函数的反例由 `TestAgentTextSourceRepoPathsDetectsViolations` 锁住 |
 
 **K7 的边界**：说的是**引用 workflow 步号**，不是技能自己的 Steps 1..N。技能内部
 流程可以编号；`--step <X.X>` 这种占位符也不算违规。
+
+**K12 对维护者的提醒**（只记在这里，不下发）：别往
+`core/internal/specrune/assets/skills/specrune-meta/references/agent-text-budget.md` 加回某个仓库的
+实现路径和实验计数——技能随二进制进任何仓库，那些东西在下游不存在。「实现路径」这一面
+由 K12 的守护测试判定，不必再写成散文；实验计数留在下面的附录。
 
 ## 4. 校验与错误矩阵
 
@@ -56,6 +62,7 @@ type SkillFile struct { Name, Rel, Content string }
 | references 嵌套第二层 | 模型可能只读前半截 | `TestSkillReferencesStayOneLevelDeep` |
 | 技能正文改了而安装副本没跟 | 用户拿到旧版 | `TestSpecCheckGateRepoInstalledSkillsMatchEmbeddedSource` |
 | 命令改了而仓库安装副本没跟 | 本仓 dogfood 敲到的还是旧命令 | `TestRepoInstalledCommandsMatchPluginSources` |
+| 技能正文点名了只存在于 SpecRune 源仓库的路径 | 下游 agent 照着去找，文件不存在；规则等于没下发 | `TestAgentTextHasNoSourceRepoPaths` |
 
 ## 5. 正例 / 基例 / 反例
 
@@ -86,6 +93,7 @@ type SkillFile struct { Name, Rel, Content string }
 | `TestCommandsAreThinPointers` | 三平台每条命令：三份文件必须齐、目标技能真实存在（`start`/`next` → `specrune-next`，`finish-work` → `specrune-finish-work`）、正文给出本宿主技能根与 `specrune skills install --adapter <host>`、不出现别的 adapter 或别的宿主根、CLI 调用只允许 `skills install`、frontmatter `description` 与目标技能逐字一致（K11）；检查条数必须等于三宿主 × 三命令。`.agents` 兜底只对 claude 断言，`~` 全局路径不校验 |
 | `TestClaudeFinishWorkCommandIsThinPointer` | Claude Code 的 `plugins/claude/commands/specrune-finish-work.md` 指向技能正文：正文出现技能名与 `<项目>/.claude/skills/specrune-finish-work/SKILL.md` 这个落位、不含 `specrune context --mode record` / `specrune session record` / `specrune task archive`、技能缺失时给出 `specrune skills install --adapter claude`（K11） |
 | `TestRepoInstalledCommandsMatchPluginSources` | 仓库 dogfood 安装副本 `.opencode/commands/specrune/*.md`、`.pi/prompts/specrune-*.md` 与 `plugins/` 对应源逐字节一致；缺失或不一致即红 |
+| `TestAgentTextHasNoSourceRepoPaths` | 嵌入技能的每个 .md 不含 K12 的源仓库路径片段；命中即红，报错点名文件、行号、片段与改法；一个文件都没检查到也红。判定函数 `sourceOnlyPaths` 的反例由 `TestAgentTextSourceRepoPathsDetectsViolations` 锁住：四类片段各一条必须被抓到，`.specrune/tasks/` 下的证据路径、用户项目自己的示例路径与裸后缀必须放过（K12） |
 
 **故意不做的**：真模型 eval（触发是否命中只能靠宿主行为观察）。结构断言只保证
 「合规且含触发词」，不保证「会唤醒」。
@@ -103,3 +111,37 @@ task's implementation is done but unverified, or before committing.
 
 判据：**技能里出现 `Phase N step N.N` 就是错的**，除非它是在说明「这些编号因模板
 而异」——`specrune-next` 的那一段正是唯一的例外。
+
+## 附录
+
+### K12 与 agent 文本规则的凭据
+
+`core/internal/specrune/assets/skills/specrune-meta/references/agent-text-budget.md` 的三条规则
+（能由检查判定的不写成散文、按需查阅的 skill 不进默认注入、删明显冗余）不是口味，来自任务
+12-08-agent-text-audit 的一次盲评对照实验。判定规则写定在任何一次正式运行之前，此后只允许追加
+偏离记录：
+
+| 凭据 | 内容 | 路径 |
+|---|---|---|
+| 预注册 | 问题、条件、运行协议、评分、判定规则、泄漏审计 | `.specrune/tasks/archive/2026-12/12-08-agent-text-audit/eval/preregistration.md` |
+| 最终评分卡 | 盘点、可强制面、主结果、泄漏审计、处置 | `.specrune/tasks/archive/2026-12/12-08-agent-text-audit/eval/scorecard-final.md` |
+
+实测要点（口径、单值与局限以评分卡为准）：
+
+- 177 个文件、约 1.8 MB 文本盘出 1,582 条主张：782 条重复、221 条可强制、579 条判断。
+  221 条可强制主张迁入 14 个守护测试与 lint，179 行被接管的散文删除；这一半不依赖实验结果。
+- 实验：2 个历史任务 × 3 种条件（A 全量 / B 领域 / C 最小根指令），每个条件按预注册跑
+  3 次隔离重复，盲评打分。所有「更大文本集」的收益都未达预先定下的 +2 分门槛（最大
+  +1.72，p≥0.33）。精简版是另跑的复现条件 A′（只在 A 的种子上替换被删改的文本文件），
+  与完整版 A 对比，在两个任务上都不劣于它（−0.53 / +0.23）。有效重复只有 2–3 例（A′ 在
+  T2 是 2/3，另一次因泄漏判无效），结论是低置信的。
+- 泄漏审计：按需文本几乎不被打开——一个条件下 47 个 agent 文本文件一次都没被读；
+  被稳定打开的是入口型文本（根指令、入口索引、`specrune-meta` 技能）。
+
+这两份凭据随任务归档入库（`.specrune/.gitignore` 只放行这两个文件名）；装置脚本、中间数据与
+逐条台账体积大且可复现，不入库。它们一旦被删，本页的路径引用会让 `specrune specs --check` 变红。
+
+K12 守的是同一份审核里机器判得定的「路径」一面。`core/internal/specrune/agenttext_gate_test.go`
+里的其余四个门禁同出自任务 12-08-agent-text-audit：`TestAgentTextBudgets`（体积棘轮）、
+`TestAgentTextHasNoLiveLineAnchors`（裸行号）、`TestAgentTextHasNoAbsenceSelfReports`（缺席自述）、
+`TestAgentTextHasNoPlaceholders`（占位符条目与空标题）。

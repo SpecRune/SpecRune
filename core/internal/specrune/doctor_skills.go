@@ -254,11 +254,15 @@ func doctorSkillsManifest(baseDir string, manifest *SkillsManifest, relPrefix st
 		for _, name := range names {
 			shared := filepath.Join(baseDir, filepath.FromSlash(relPrefix), name)
 			target := filepath.Join(extra.Root, name)
-			mode, valid, detail := InspectSkillInstall(shared, target)
+			mode, valid, behind, detail := InspectSkillInstallWithBaseline(shared, target, skillExtraFilesFor(extra.Files, name))
 			if valid {
 				continue
 			}
 			msg := fmt.Sprintf("%s: 额外落点 %s（adapter %s）不可用: %s", target, extra.Root, extra.Adapter, detail)
+			if behind {
+				// 只是落后不是不可用：技能照常可用，给出刷新出路即可。
+				msg = fmt.Sprintf("%s: 额外落点 %s（adapter %s）%s", target, extra.Root, extra.Adapter, detail)
+			}
 			switch {
 			case mode == SkillsModeCopy:
 				res.Warnings = append(res.Warnings, msg)

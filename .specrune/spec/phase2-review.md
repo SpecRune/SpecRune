@@ -15,6 +15,11 @@ fix → fresh check。每轮 findings 记入任务目录的 `review.md`（`<task
   都不算关闭。
 - 只追加：旧事件不删不改；finding 的当前状态 = 最后一条事件。`Round N` 是一次
   fresh check，fix 记录挂在 finding 下，不单独算轮。
+- 账本经 `task add-context` 进入 `implement.jsonl` / `check.jsonl` 后，与其它清单文件一样受
+  注入预算（req:guides/quality-guidelines 的篇幅预算节；
+  `go test -run TestSpecCheckGate ./internal/specrune/`）。账本只增不减，多轮之后要把已到终态的
+  finding 整段移入文件末尾的 `## 附录`，`## Findings` 只留未结案的；事件原文与顺序不变，
+  只挪位置，否则门禁必红、注入时被截断（来历：任务 12-10-agent-text-budget-generic）。
 - 角色不允许写文件时（如 Codex check 默认只报告），由子代理把账本内容返回主会话
   落账。
 
