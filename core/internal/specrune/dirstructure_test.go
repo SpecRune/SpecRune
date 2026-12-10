@@ -59,7 +59,7 @@ func TestInternalImportDirection(t *testing.T) {
 				}
 				continue
 			}
-			dep := strings.SplitN(rest, "/", 2)[0]
+			dep, _, _ := strings.Cut(rest, "/")
 			if dep == pkg || allowed[pkg+"->"+dep] {
 				continue
 			}

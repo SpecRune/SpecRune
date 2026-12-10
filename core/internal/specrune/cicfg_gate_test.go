@@ -24,7 +24,7 @@ func ciGateReadRepoFile(t *testing.T, rel string) string {
 // ciGateYAMLCode 返回 YAML 去掉注释后的非空行（已 trim），供「配置里不得出现某命令」这类断言使用。
 func ciGateYAMLCode(raw string) []string {
 	var lines []string
-	for _, line := range strings.Split(raw, "\n") {
+	for line := range strings.SplitSeq(raw, "\n") {
 		line = strings.TrimSpace(strings.SplitN(line, "#", 2)[0])
 		if line != "" {
 			lines = append(lines, line)

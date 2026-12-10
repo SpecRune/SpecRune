@@ -134,7 +134,7 @@ func agentPlaceholderItem(line string) bool {
 // （`path.go:123`）不算。
 func liveLineAnchors(content string, resolve func(base string) bool) []string {
 	var out []string
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		for _, m := range agentAnchorTokRe.FindAllStringSubmatch(line, -1) {
 			base := m[2]
 			if agentExtRe.MatchString(base) && resolve(base) {

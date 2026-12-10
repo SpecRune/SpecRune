@@ -131,20 +131,10 @@ func loadSpecTree(t *testing.T, root string) specTree {
 	return st
 }
 
-// lineBefore 返回 token 所在行的开头到 token 之前的部分，用来区分「定义」与「提到」。
-func lineBefore(src, tok string) string {
-	i := strings.Index(src, tok)
-	if i < 0 {
-		return ""
-	}
-	start := strings.LastIndexByte(src[:i], '\n') + 1
-	return src[start:i]
-}
-
 // deadTestRefs 返回页里点名但仓库中已不存在的测试名 / 测试文件（跳过退役记录行）。
 func deadTestRefs(page, body string, st specTree) []string {
 	var out []string
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		if retirementRe.MatchString(line) {
 			continue
 		}
@@ -211,7 +201,7 @@ func TestSpecPagesHaveMachineEnforcement(t *testing.T) {
 }
 
 func namesLiveTest(body string, st specTree) bool {
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		if retirementRe.MatchString(line) {
 			continue
 		}
@@ -249,7 +239,7 @@ func TestCoreHasNoLogPackage(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		for _, line := range strings.Split(string(b), "\n") {
+		for line := range strings.SplitSeq(string(b), "\n") {
 			if logImportRe.MatchString(line) {
 				rel, _ := filepath.Rel(root, p)
 				t.Errorf("%s 引入了 log 包：Go 侧只有 App.Stdout / App.Stderr（req:guides/logging-guidelines#two-output-streams）", filepath.ToSlash(rel))
