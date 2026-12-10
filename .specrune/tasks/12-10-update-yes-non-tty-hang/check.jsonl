@@ -1,0 +1,8 @@
+{"file":".specrune/spec/upgrade-contract.md","reason":"核对实现与改写后的升级契约逐条一致：update --yes 非交互动作、日志上限、轮转与失败降级"}
+{"file":".specrune/spec/core/ui-guidelines.md","reason":"核对终端判定只有一份、空设备判非终端、错误矩阵新增行与实现一致"}
+{"file":".specrune/spec/cli-contract.md","reason":"核对交互组件的非交互短路仍在构造表单之前，降级矩阵没有被改坏"}
+{"file":".specrune/spec/guides/logging-guidelines.md","reason":"核对 auto-update.log 的登记与实现一致"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"核对新增用例符合纪律：红先于绿、真机边界写明不覆盖、没有新增跳过、假命令夹具不碰真实用户目录"}
+{"file":".specrune/spec/engineering.md","reason":"核对依赖登记与 core/go.mod 的实际直接依赖一致"}
+{"file":".specrune/spec/core/error-handling.md","reason":"核对轮转失败的降级不吞掉应有信号"}
+{"file":".specrune/tasks/12-10-update-yes-non-tty-hang/research/update-nul-stdin-hang.md","reason":"核对修复后的复现数据与调查结论对得上：A 组应转绿，B 组行为不变"}

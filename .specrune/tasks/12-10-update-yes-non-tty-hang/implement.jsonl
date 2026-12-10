@@ -1,0 +1,8 @@
+{"file":".specrune/spec/upgrade-contract.md","reason":"自动跟随升级的触发、动作与日志契约：本任务兑现 update --yes 的非交互语义（冲突跳过、迁移按备份执行）并给日志一条补上限与轮转"}
+{"file":".specrune/spec/core/ui-guidelines.md","reason":"终端判定与交互组件错误矩阵的归属规范，判定实现就在 core/internal/ui；「各存一份」的条目要改成一份"}
+{"file":".specrune/spec/cli-contract.md","reason":"交互组件的非交互短路必须发生在构造表单之前、样式降级矩阵的硬要求"}
+{"file":".specrune/spec/guides/logging-guidelines.md","reason":"日志落盘位置与轮转策略的登记位置，auto-update.log 要补进去"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"TDD 与断言纪律：真机 TTY 边界不进单测、负向断言的前提、Windows 之外用 WSL 复核"}
+{"file":".specrune/spec/engineering.md","reason":"依赖选型原则与直接依赖登记：charmbracelet/x/term 提为直接依赖要同步"}
+{"file":".specrune/spec/core/error-handling.md","reason":"降级契约：日志轮转失败时照常触发、不把排障细节带进状态文件"}
+{"file":".specrune/tasks/12-10-update-yes-non-tty-hang/research/update-nul-stdin-hang.md","reason":"根因链、端到端复现数据、13 个调用点清单、测试盲区与规范现状"}
