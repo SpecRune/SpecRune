@@ -1,7 +1,7 @@
 # 样式与交互契约（`internal/ui`）
 
 > 覆盖 req:cli-contract#cli-interaction-style 在 `core/internal/ui/` 的落地：样式出口、符号表、
-> 降级矩阵、反馈行语法、交互表单与 huh 主题。
+> 降级矩阵、反馈行语法、交互表单与 huh 主题，以及全 CLI 共用的终端判定。
 > 不覆盖：色值的设计理由（`style.go` / `theme.go` 注释引用的 `design.md` **不在本仓**）、依赖选型
 > （req:guides/quality-guidelines#build-toolchain）。
 
@@ -21,8 +21,17 @@
   必须经 `Env` 的打印方法落地——降级剥离发生在出口处，直接 `fmt.Print` 到原始流会把 ANSI 漏进管道。
 - **零 ANSI 的实现取「不渲染」而非「渲染后剥离」**：降级档的 token 方法直接返回原文，不依赖任何
   转义序列剥离器的完备性。
-- `ui` **不反向依赖 `cli`**。TTY 判据 `isTerminalFile` 在 `core/internal/ui/env.go` 与 `cli` 侧各存一份，
-  就是为了避开这个环。
+- `ui` **不反向依赖 `cli`**。终端判定只有一份：`core/internal/ui/env.go` 的 `isTerminalFile`，经
+  `IsTerminal` 导出，`cli` 侧的交互判定（`stdinInteractive`）调它。判据是「句柄上能做终端操作」
+  （`term.IsTerminal`：Windows 查控制台模式，Unix 查 termios），**不是字符设备位**——空设备
+  （`os.DevNull`：Windows 的 `NUL`、Unix 的 dev/null）是字符设备，而 `exec.Cmd` 不设 `Stdin` 时
+  子进程拿到的正是它（2026-12-10 实测：detached 的 `update --yes` 因此进了交互表单并挂死）。
+  它与 huh / bubbletea 自己的终端判定同源。
+- **交互与否只看 stdin，不看 stdout**：13 个交互入口都建立在 `stdinInteractive` 上；纳入 stdout 会让
+  `specrune update | tee` 失去交互。样式降级另看各自的输出流（`isTTY`）。
+- **终端判定不改文件的 poller 状态**：描述符经 `SyscallConn` 取，不用 `f.Fd()`——后者会让同一个
+  `*os.File` 之后的 deadline 失效，而 `hook-serve` 的超时正压在 stdio 的 deadline 上
+  （req:core/error-handling#degradation-contract）。
 
 | 文件 | 内容 |
 |------|------|
@@ -112,9 +121,9 @@ unicodeSymbols = tty && !dumb && env["SPECRUNE_ASCII"] == ""  // :103
 | 条件 | 行为 |
 |------|------|
 | `Checkbox` 的 `items` 为空 | 返回 `(nil, nil)`，**不进 Bubble Tea** |
-| `Checkbox` 的 `in` 非真实终端 | 返回错误「stdin 不是终端，无法弹出勾选框」 |
+| `Checkbox` 的 `in` 非真实终端（管道、文件、空设备 `os.DevNull`） | 返回错误「stdin 不是终端，无法弹出勾选框」 |
 | huh 返回 `ErrUserAborted` / `ErrTimeout` | `mapFormErr`（`core/internal/ui/prompt.go`）统一映射为 `ErrCanceled` |
-| `Select` 的 `in` 非 TTY 或 `items` 为空 | 返回 `-1`，**绝不挂住等输入** |
+| `Select` 的 `in` 非真实终端（管道、文件、空设备）或 `items` 为空 | 返回 `-1`，**绝不挂住等输入** |
 | `Select` 的 `defaultIdx` 越界 | 归一到 `0` |
 | `Sym` 收到表外取值 | 返回空串，不 panic |
 | `Items` 的 `total <= 0` | 返回空串 |
@@ -158,6 +167,8 @@ a.ui().OK("", "完成")   // App.ui() 返回绑定 Stdout 的 *ui.Env（cli/cli.
 |------|--------|------|
 | 符号表完整性 | `Symbol` 常量数 == `symbolTable` 行数，两列非空 | `symbol_test.go` / `TestSymbolTableCompleteness` |
 | 降级矩阵 | 每行条件 → `styled` / `unicode` 布尔 | `env_test.go` |
+| 终端判定 | 空设备（`os.DevNull`）、普通文件判非终端；真终端判为终端那一侧走真机手测（req:guides/testing-guidelines#assertion-choice） | `env_test.go` / `TestIsTerminalRejectsCharacterDevices` |
+| 终端判定不动 poller | 判定之后 `os.Pipe` 的读 deadline 仍生效；只在 unix 编译，Windows 的匿名管道不支持 deadline | `terminal_unix_test.go` / `TestIsTerminalKeepsDeadlineWorking` |
 | 反馈行 | **剥离 ANSI 后**与期望文本逐字节一致 | `color_test.go` 的 `TestFeedbackLines` |
 | 帮助页叠加 | 剥离 ANSI 后与原文逐字节一致 | `help_test.go` |
 | 符号 / 色板 | 走 `NewEnvWith` 显式能力，**不依赖进程环境** | `color_test.go` / `symbol_test.go` |

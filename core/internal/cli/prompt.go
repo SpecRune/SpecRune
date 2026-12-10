@@ -19,8 +19,10 @@ import (
 // 终端读入分离：终端读入沿用本仓库惯例不进单测（交互路径需要真终端，见
 // init_test.go 顶部注释）。
 
+// stdinInteractive 是全部交互入口共用的判定：只看 stdin，终端与否只有
+// ui.IsTerminal 一份实现——非 *os.File（管道、测试注入）与空设备都不是终端。
 func (a *App) stdinInteractive() bool {
-	return a.Stdin != nil && isTerminal(a.Stdin)
+	return a.Stdin != nil && ui.IsTerminal(a.Stdin)
 }
 
 // lineReader 返回本 App 唯一的逐行读取器（惰性创建）。

@@ -66,6 +66,24 @@ func TestChooseOptionNonInteractiveReturnsEmpty(t *testing.T) {
 	}
 }
 
+// 空设备也不是终端：跟随链 spawn `update --yes` 时不设 cmd.Stdin，子进程拿到的
+// 正是 os.DevNull。按字符设备位它会被判成终端，交互入口因此被误开。
+func TestStdinInteractiveRejectsNullDevice(t *testing.T) {
+	devnull, err := os.OpenFile(os.DevNull, os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = devnull.Close() })
+
+	app := &App{Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: devnull}
+	if app.stdinInteractive() {
+		t.Fatalf("os.DevNull（%s）不是终端", os.DevNull)
+	}
+	if got := app.chooseOption("选一个：", conflictOptions(), 1); got != "" {
+		t.Errorf("空设备 stdin 上 chooseOption = %q, 期望空串", got)
+	}
+}
+
 func TestAskDeveloperNameReadsUntilNonEmpty(t *testing.T) {
 	// 空行不认（必答），第二行才是名字。
 	app := &App{Stdout: &strings.Builder{}, Stderr: &strings.Builder{}, Stdin: strings.NewReader("\nbob\n")}

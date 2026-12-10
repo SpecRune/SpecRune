@@ -22,7 +22,7 @@
 
 | 项 | 说明 | 应对 |
 |---|---|---|
-| 依赖面收敛 | 直接依赖 6 个（`charm.land/bubbletea/v2` / `huh/v2` / `lipgloss/v2` / `golang.org/x/sys` / `golang.org/x/text` / `modernc.org/sqlite`），其余全部 stdlib | SQLite 由 mem 历史会话检索引入（req:scope#what-is-in-scope），是依赖树与体积的最大单项；逐个核过维护状态与许可，见 req:engineering#dependency-selection |
+| 依赖面收敛 | 直接依赖 8 个（`charm.land/bubbletea/v2` / `huh/v2` / `lipgloss/v2` / `github.com/charmbracelet/x/term` / `github.com/klauspost/compress` / `golang.org/x/sys` / `golang.org/x/text` / `modernc.org/sqlite`），其余全部 stdlib | SQLite 由 mem 历史会话检索引入（req:scope#what-is-in-scope），是依赖树与体积的最大单项；逐个核过维护状态与许可，见 req:engineering#dependency-selection |
 | 二进制体积 | 静态单文件约 5–12MB | 自用场景不构成问题；不为此引入压缩或裁剪 |
 | 上游格式演化 | 0.7.x 仍在 beta，格式可能变动 | 读兼容 + 写扩展命名空间 |
 | Pi 扩展 API 未定版 | `@earendil-works` 与 `@mariozechner` 两套包名并存 | 扩展只依赖最小 `PiApi` 接口并对全部方法做可选探测 |
@@ -61,10 +61,13 @@
 | **跨平台会话读取（mem）** | **`modernc.org/sqlite`** | 纯 Go、无 CGO，`CGO_ENABLED=0` 静态交叉编译不受影响；代价是依赖树扩大与体积上升 |
 | **终端样式** | **`charm.land/lipgloss/v2`** | 颜色降级链、终端 profile 探测、NO_COLOR 支持是最难手写对的兼容性长尾；仅用于人类可读输出，`--json` 与非 TTY 路径禁用（req:cli-contract#cli-interaction-style） |
 | **交互组件** | **`charm.land/huh/v2`** | `MultiSelect` / `Select` + 可访问模式；自研输入循环手感明显更差。仅用于一次性问答，不用于输出 |
+| **终端判定** | **`github.com/charmbracelet/x/term`** | `IsTerminal` 以控制台模式 / termios 探测作判据；stdlib 的 `ModeCharDevice` 会把 `NUL`、`/dev/null` 判成终端。与 huh / bubbletea 自己的终端判定同源，`core/internal/ui` 是全 CLI 唯一入口（req:core/ui-guidelines#scope-and-boundaries） |
 | **JS 语义兼容** | **`golang.org/x/text`** | 逐位等价的大小写折叠与编码转换（req:architecture#components） |
 
 bubbletea / lipgloss / huh 随交互样式体系引入；`x/sys` 供平台差异收敛点（进程存活探测等）
-使用。各自维护状态与许可已核对，无 copyleft 传染风险。
+使用；`klauspost/compress` 供 mem 读 DSH 的 zstd 会话；`charmbracelet/x/term` 原是 lipgloss 的
+间接依赖，终端判定改用它之后提为直接依赖，模块图与 `go.sum` 不变。各自维护状态与许可已核对，
+无 copyleft 传染风险。
 
 ### 已退役：套接字传输、用户级运行时目录与守护进程形态 {#transport-af-unix-retired} {#runtime-directory-retired}
 
