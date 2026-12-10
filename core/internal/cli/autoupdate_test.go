@@ -856,6 +856,115 @@ func TestAutoUpdateSpawnFailureIsLogged(t *testing.T) {
 	}
 }
 
+// seedAutoUpdateLog 预置 auto-update.log（rotated 非空时再放一份上一代 .log.1），
+// 返回两条路径。
+func seedAutoUpdateLog(t *testing.T, root, log, rotated string) (logPath, rotatedPath string) {
+	t.Helper()
+	logPath = autoUpdateLogPath(root)
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(logPath, []byte(log), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rotatedPath = logPath + ".1"
+	if rotated != "" {
+		if err := os.WriteFile(rotatedPath, []byte(rotated), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return logPath, rotatedPath
+}
+
+func readAutoUpdateLogForTest(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读日志 %s 失败: %v", path, err)
+	}
+	return string(raw)
+}
+
+// TestAutoUpdateLogRotatesWhenOversize 钉住日志上限：达到上限的日志在下一次触发前
+// 整体改名为 .log.1（只留一代，旧的 .1 被覆盖），本次摘要写进新建的空日志。
+func TestAutoUpdateLogRotatesWhenOversize(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAutoUpdate, "")
+	// 恰好达到上限即轮转（规范：「达到上限」），锁住比较符的方向。
+	oversize := strings.Repeat("x", autoUpdateLogCap-1) + "\n"
+	logPath, rotatedPath := seedAutoUpdateLog(t, root, oversize, "older\n")
+	withAutoUpdateRecorder(t)
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+
+	if got := readAutoUpdateLogForTest(t, rotatedPath); got != oversize {
+		t.Fatalf("超限日志应整体改名为 .log.1 并覆盖上一代，实际 %d 字节（期望 %d）", len(got), len(oversize))
+	}
+	logText := readAutoUpdateLogForTest(t, logPath)
+	if !strings.HasPrefix(logText, "\n[") || !strings.Contains(logText, "specrune auto-update 0.9.4") {
+		t.Fatalf("轮转后新日志应只含本次摘要，实际:\n%q", logText)
+	}
+	if strings.Contains(logText, "xxxx") {
+		t.Fatal("轮转后旧内容不得留在新日志里")
+	}
+}
+
+// TestAutoUpdateLogBelowCapIsAppended 钉住未超限时不轮转：日志原样保留，本次摘要追加在后。
+func TestAutoUpdateLogBelowCapIsAppended(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAutoUpdate, "")
+	// 差一字节到上限不算达到，锁住边界的另一侧。
+	prefix := strings.Repeat("y", autoUpdateLogCap-2) + "\n"
+	logPath, rotatedPath := seedAutoUpdateLog(t, root, prefix, "")
+	withAutoUpdateRecorder(t)
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+
+	logText := readAutoUpdateLogForTest(t, logPath)
+	if !strings.HasPrefix(logText, prefix) || !strings.Contains(logText, "specrune auto-update 0.9.4") {
+		t.Fatalf("未超限的日志应原样保留并追加本次摘要，实际:\n%q", logText)
+	}
+	if _, err := os.Stat(rotatedPath); !os.IsNotExist(err) {
+		t.Fatalf("未超限不应产生 .log.1（stat err=%v）", err)
+	}
+}
+
+// TestAutoUpdateLogRotationFailureStillSpawns 钉住改名失败的降级：日志只服务排障，
+// 轮转不了就照常追加，触发与 spawn 不受影响。夹具用占着 .log.1 位置的目录让
+// rename 失败——Windows 上旧进程还握着日志句柄时是同一种失败。
+func TestAutoUpdateLogRotationFailureStillSpawns(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAutoUpdate, "")
+	oversize := strings.Repeat("x", autoUpdateLogCap) + "\n"
+	logPath, rotatedPath := seedAutoUpdateLog(t, root, oversize, "")
+	if err := os.Mkdir(rotatedPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rec := withAutoUpdateRecorder(t)
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+
+	if len(rec.commands) != 1 {
+		t.Fatalf("改名失败不得挡住触发，实际 spawn %d 条", len(rec.commands))
+	}
+	logText := readAutoUpdateLogForTest(t, logPath)
+	if !strings.HasPrefix(logText, oversize) || !strings.Contains(logText, "specrune auto-update 0.9.4") {
+		t.Fatalf("改名失败时本次摘要应追加进原日志，实际前缀是否保留=%v", strings.HasPrefix(logText, oversize))
+	}
+	if state := readAutoUpdateStateForTest(t, root); state.Result != autoUpdateResultStarted {
+		t.Fatalf("状态应照常记为 started，实际 %+v", state)
+	}
+}
+
 // TestAutoUpdateReleaseOnlyRemovesOwnLock 钉住 release 的内容校验：不能删别的进程
 // 接管后留下的锁。
 func TestAutoUpdateReleaseOnlyRemovesOwnLock(t *testing.T) {

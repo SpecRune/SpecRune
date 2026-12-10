@@ -40,6 +40,10 @@ const (
 	autoUpdateSchema  = 1
 	autoUpdateLockTTL = 30 * time.Minute
 
+	// autoUpdateLogCap 是 auto-update.log 触发轮转的大小。正常的自动升级一次写几 KB
+	// （update 的输出加各宿主安装器的输出），256 KiB 够几十次；超过它几乎只可能是子进程失控。
+	autoUpdateLogCap = 256 * 1024
+
 	autoUpdateResultStarted   = "started"
 	autoUpdateResultCompleted = "completed"
 	autoUpdateResultDisabled  = "disabled"
@@ -375,6 +379,7 @@ func runAutoUpdate(
 	if err := writeAutoUpdateState(repoRoot, state); err != nil {
 		return state
 	}
+	rotateAutoUpdateLog(repoRoot)
 	writeAutoUpdateLog(repoRoot, cliVersion, commands, state.Skipped)
 
 	started, failed := 0, 0
@@ -471,6 +476,21 @@ func quoteDisplayArg(value string) string {
 		return value
 	}
 	return `"` + value + `"`
+}
+
+// rotateAutoUpdateLog 在本次触发写摘要、spawn 之前调用一次：日志达到上限就改名为
+// auto-update.log.1，只留这一代。改名失败按「不轮转」处理——Windows 下旧进程还握着
+// 句柄时改名会被拒，而日志只服务排障，不能因为它挡住升级。
+//
+// 子进程直接持有日志句柄，这里挡不住一次正在进行的失控写入；它保证的是下一次触发
+// 之前一定回到上限以内。
+func rotateAutoUpdateLog(repoRoot string) {
+	path := autoUpdateLogPath(repoRoot)
+	info, err := os.Stat(path)
+	if err != nil || info.Size() < autoUpdateLogCap {
+		return
+	}
+	_ = os.Rename(path, path+".1")
 }
 
 // writeAutoUpdateLog 追加本次触发的摘要；子进程的 stdout/stderr 也写同一文件。

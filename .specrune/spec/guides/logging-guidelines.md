@@ -16,10 +16,16 @@
 | 含样式 token 的行 | `App.Stdout` / `App.Stderr` 绑定的 `ui.Env` | `core/internal/cli/cli.go` / `:37` 惰性构建 |
 | 注入链关键节点 | 宿主 stderr（TS 侧） | `SPECRUNE_PLUGIN_DEBUG=1` |
 | **注入桥自身** | **不写 stderr** | 业务错误**带内**返回进 `hookResponse.Error`（req:core/ipc-protocol#stream-ownership） |
+| **自动跟随升级**（detached） | **`.specrune/.state/auto-update.log`** | 触发摘要 + 子进程 stdout/stderr；256 KiB 时轮转为 `.log.1`（req:upgrade-contract#auto-update-actions） |
 
 **加日志前先答一句：写给谁看。** 本仓绝大多数「排障」需求由两个口覆盖——用户看 CLI stderr，开发者
 看 `SPECRUNE_PLUGIN_DEBUG`。真的出现第三个受众（长期运行、无人盯终端）时再引入日志文件，并在本节
 补落盘位置与轮转策略。
+
+**现有的日志文件只有一个**：`.specrune/.state/auto-update.log`，受众是「自动跟随升级出了问题、事后
+排障的人」——升级在后台跑，没人盯着终端。每次触发先写摘要（命令与跳过原因），detached 子进程的
+stdout/stderr 也写这里。达到 256 KiB 时下一次触发在写摘要前改名为 `auto-update.log.1`，只留一代；
+改名失败照常追加。契约见 req:upgrade-contract#auto-update-actions。
 
 **日志消息与用户消息是两个受众，格式不混用**；本仓库的默认选择是「不记」而不是「记到某个文件」。
 
