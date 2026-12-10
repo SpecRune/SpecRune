@@ -1,0 +1,5 @@
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"核对 K12 登记、description 预算、references 解析与层级等技能契约"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"核对规范页字节门与「结论写正文、来历写附录」在 K12 登记里是否遵守"}
+{"file":".specrune/spec/cli-commands.md","reason":"核对 R8 的实现与 #skills-command-contract 登记的判定表、证据来源、触发点、非交互行为逐条一致，--json 稳定字段只加不改"}
+{"file":".specrune/spec/core/directory-structure.md","reason":"核对 scope=global 时 update 不碰额外落点，与 #skills-landing 的既有陈述一致"}
+{"file":".specrune/tasks/12-10-agent-text-budget-generic/review.md","reason":"逐条核对 Round 1 留下的 open 项（F1–F4、N1、N3、N5）是否落地，F5 的任务文档改写是否自洽"}

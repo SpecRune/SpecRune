@@ -71,7 +71,7 @@ half-written `external_tracker` section behind.
    [Which layers](#which-layers-derive-them-from-the-repository) below.
 4. Fill each spec file with concrete patterns, file paths, examples and
    anti-patterns from this project.
-5. `specrune specs check` must pass before you report done.
+5. `specrune specs --check` must pass before you report done.
 
 ## Which layers? Derive them from the repository
 

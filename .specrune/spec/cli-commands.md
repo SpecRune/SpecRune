@@ -110,13 +110,55 @@ specrune skills migrate --scope <global|project> [--dir <路径>] [--skills-dir 
   **目标** scope，源是另一侧；migrate 不接受 `--adapter`，搬的是整份清单。
 - 退出码沿用全局契约：`0` 成功、`1` 执行/环境错误、`2` 用法错误。
 - `--json` 稳定字段：`adapter` `scope` `sharedRoot` `extraRoots[]` `created[]`
-  `updated[]` `skipped[]` `removed[]` `warnings[]`；migrate 另有 `moved[]` `kept[]`
-  （源侧绝对路径），`adapter` 为 `all`。
+  `updated[]` `skipped[]` `removed[]` `refreshed[]` `warnings[]`；migrate 另有 `moved[]`
+  `kept[]`（源侧绝对路径），`adapter` 为 `all`。`refreshed[]` 是被刷新或补进的副本
+  文件绝对路径，没有时省略（req:cli-commands#skills-copy-refresh）。
 - 清单是所有权记录：项目 `.specrune/.state/skills.json`，全局
   `~/.agents/skills/.specrune-managed.json`。删除/覆盖只认清单内且哈希匹配的文件；
   用户改过的保留并告警，`--force` 才删/覆盖。清单外文件永不碰。
 - 额外落点优先目录链接，失败回退真实副本并记录 `mode=symlink|copy`；DSH 路径由
-  安装器传入，CLI 不猜。
+  安装器传入，CLI 不猜。复制回退的副本不随共享根走，刷新规则见下。
+
+#### 复制形态副本的逐文件刷新 {#skills-copy-refresh}
+
+形态看磁盘不看清单 `mode`（它只是上次的汇总）：`mixed` 落点里的副本同样刷新。落点级
+判定先于逐文件判定；没带 `--force`：
+
+| 落点状态 | 处置 |
+|---|---|
+| 落点根目录已不存在 | `update` 不重建（多半是有意卸载），告警并提示 `specrune skills install`；`skills install` 照常新建，其下技能都算新增 |
+| 落点在，技能目录不存在，且是本次新增的技能（共享根里它的 `SKILL.md` 是本次新建） | 新建 |
+| 落点在，技能目录不存在，不是本次新增 | 按用户删除：不补回，告警；`skills install --force` 才重建 |
+
+链接形态不记逐文件基线，只凭记录分不出「被删」与「新技能」，所以新增与否看共享根。
+
+技能目录在（复制形态）时，对共享根和基线里的每个文件按下表判定，逐文件
+`WriteFileAtomic`，不整目录重建。
+
+| 副本文件 | 判定 | 动作 |
+|---|---|---|
+| 等于共享根当前内容 | 已对齐 | 只补基线 |
+| 等于基线；没有基线时等于覆盖前的共享根内容 | 没改过，只是落后 | 刷新为共享根当前内容，更新基线 |
+| 不存在，共享根有、基线里没有 | 本次新增 | 补进，记入基线 |
+| 不存在，基线里有 | 用户删的 | 不补回；告警 |
+| 有，共享根与基线都没有 | 用户新增 | 不动 |
+| 有，基线里有，共享根已不含 | 上游停分发 | 不删；保留并告警 |
+| 其它 | 用户改动、非普通文件，或拿不到证据 | 保留；告警点名该文件，`skills install --force` 才重建 |
+
+- **证据来源**：基线（清单 `extras[].files[]`，路径相对技能目录；可选字段，不升清单
+  版本）优先。无基线的旧清单只认「覆盖共享根之前读到的共享根内容」作一次性证据：
+  两个触发点在覆盖之前把「副本等于它」的文件固化进清单并保存，刷新中断后重跑才拿
+  得到证据；固化或读取失败只告警，拿不到证据的文件保留并提示 `skills install --force`。
+- **触发点**：`skills install`（project 与 global 两个 scope，覆盖共享根之前取快照）；
+  `update`（仅项目技能清单存在且 `scope=project`，全局落点不归它管；「已经是最新的」
+  出口同样执行，用来续跑；快照在写共享根之前取，取不到只告警、不阻断 update）。
+- **非交互路径**：`--dry-run` 只把计划列入输出，副本、共享根、清单都不写；计划按
+  本次将写出的共享根内容判定。`update --yes` 与自动升级
+  （req:upgrade-contract#auto-update-contract）照常执行刷新。
+- **中断续跑收敛**：已刷新的文件重跑时落在「已对齐」，没刷新的仍在「只是落后」，
+  重跑即补齐。
+- **输出**：逐文件说明走 `warnings[]`，点名「落点/技能/文件」。`doctor` 只是把落后
+  的副本报成「落后」并给刷新出路（不叫不可用、不报漂移）；与漂移并存时分开点名。
 
 ### `migrate` 的先写后删 {#skills-migrate-contract}
 
@@ -194,30 +236,6 @@ req:cli-commands#delete-decision-record。
 - 同批退役的技能，其更名条目必须按 `From` 精确匹配剔除，不做前缀匹配。
 - 守护测试双向：登记簿有而资产无 → 红；资产消失但登记簿没写 → 红。演练落字节用
   `git cat-file blob`，不要用会加 BOM 的 PowerShell `Set-Content`。
-
-### 已知边界 {#delete-known-limits}
-
-**`.pi/skills/` 那 6 条在多数仓库上会命中 `skip-missing`。** 这是正常且正确的：
-文件已被 rename-dir 迁移搬到 `.agents/skills/`，原地没有东西。保留这 6 条是为了
-覆盖「从未跑过 rename-dir 迁移」的存量仓库，而不是为了删两次。
-
-**channel 的 `.claude/skills/` 6 条同样经常 `skip-missing`。** 新安装模型把该根作为 Claude
-额外落点，链接优先、复制回退：链接或未安装时原地没有真实副本；旧版 Claude 安装层
-写过的真实副本若字节匹配则删除，改过的 `skip-modified`。
-
-**本节无法验证「别的仓库」是否真的被覆盖。** 单元测试只能证明分类逻辑对
-（哈希命中→delete、改过→skip-modified、缺失→skip-missing）。真实存量仓库的
-自愈需要外部样本才能验证，本节不声称已验证。
-
-### 非目标 {#delete-non-goals}
-
-- 不改 `ExecuteSafeFileDeletes` / `ClassifySafeFileDeletes` 的删除逻辑本身
-  （机制已完整，本节只是首次投用）。
-- 不给 `AnalyzeChanges` 加「清单有、模板集没有」的差集报告——**上一轮的判断有误**：
-  `PruneOrphanManifestKeys` 已覆盖该差集并自动剪除。误判源于把「`manifestprune.go`
-  里搜不到 `channel`」读成了「没有这个文件」，而它确实存在。
-- 不动其它 skill，不做孤儿文件的全仓扫描工具。
-- 不为「被用户改过的 channel 文件」提供迁移路径：那是用户数据，保留即可。
 
 ### 守护机制 {#delete-guard}
 
@@ -371,3 +389,27 @@ req:task-decomposition#task-decomposition-gate 落地的命令形态，规格与
 | 2 | 覆盖几个路径根 | **三个**：`.agents/skills/`、`.claude/skills/` 与 `.pi/skills/` | 只做 `.agents/` + `.pi/`：旧版 Claude 安装层真实写过 `.claude/skills/`，该根下未改动的副本会永久残留；`.pi/` 则服务 0.1.1 之前没跑过 rename-dir 迁移的用户 |
 | 3 | 要不要提升 `ScaffoldVersion` | **不提升** | 抬高会让新 init 的项目版本高于二进制，触发「安装版本高于工具」的降级闸门。safe-file-delete 的安全性由哈希保证，不属破坏性变更 |
 | 4 | 反向验证 | **必须**：改过内容的文件不被删 | 只测「能删」：哈希白名单一旦失效也不报错，留着比没有测试更坏 |
+
+### 已知边界 {#delete-known-limits}
+
+**`.pi/skills/` 那 6 条在多数仓库上会命中 `skip-missing`。** 这是正常且正确的：
+文件已被 rename-dir 迁移搬到 `.agents/skills/`，原地没有东西。保留这 6 条是为了
+覆盖「从未跑过 rename-dir 迁移」的存量仓库，而不是为了删两次。
+
+**channel 的 `.claude/skills/` 6 条同样经常 `skip-missing`。** 新安装模型把该根作为 Claude
+额外落点，链接优先、复制回退：链接或未安装时原地没有真实副本；旧版 Claude 安装层
+写过的真实副本若字节匹配则删除，改过的 `skip-modified`。
+
+**本节无法验证「别的仓库」是否真的被覆盖。** 单元测试只能证明分类逻辑对
+（哈希命中→delete、改过→skip-modified、缺失→skip-missing）。真实存量仓库的
+自愈需要外部样本才能验证，本节不声称已验证。
+
+### 非目标 {#delete-non-goals}
+
+- 不改 `ExecuteSafeFileDeletes` / `ClassifySafeFileDeletes` 的删除逻辑本身
+  （机制已完整，本节只是首次投用）。
+- 不给 `AnalyzeChanges` 加「清单有、模板集没有」的差集报告——**上一轮的判断有误**：
+  `PruneOrphanManifestKeys` 已覆盖该差集并自动剪除。误判源于把「`manifestprune.go`
+  里搜不到 `channel`」读成了「没有这个文件」，而它确实存在。
+- 不动其它 skill，不做孤儿文件的全仓扫描工具。
+- 不为「被用户改过的 channel 文件」提供迁移路径：那是用户数据，保留即可。

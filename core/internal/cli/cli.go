@@ -53,6 +53,9 @@ type App struct {
 
 // ui 返回绑定 Stdout 的样式环境（req:cli-contract#cli-interaction-style：业务代码不手写 ANSI，统一经 ui 出口）。
 // --json 路径不调用本方法——机器输出禁止接触样式层（req:cli-contract#cli-interaction-style）。
+//
+// 环境在首次使用时绑定当时的流并缓存在 App 上（uiErr 同理）。测试夹具不要替换
+// a.Stdout / a.Stderr：缓存的环境仍写旧流，断言读不到告警；重置同一个 writer。
 func (a *App) ui() *ui.Env {
 	if a.uiOut == nil {
 		probe := a.Stdout

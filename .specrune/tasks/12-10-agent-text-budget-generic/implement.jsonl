@@ -1,0 +1,6 @@
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"改技能正文前必读：K1–K11、错误矩阵与守护表；本任务在其上新增 K12"}
+{"file":".specrune/spec/cli-commands.md","reason":"R8 副本刷新规则全文的唯一落点（#skills-command-contract）：实现必须与判定表、证据来源、触发点逐条一致"}
+{"file":".specrune/spec/core/directory-structure.md","reason":"#skills-landing 写明 update 只在项目技能清单存在且 scope=project 时纳入技能；R8 只补一句指向"}
+{"file":".specrune/spec/upgrade-contract.md","reason":"自动跟随「不新增 CLI 命令，不改 update / doctor 主流程」是边界声明；R8 在 update 收尾加刷新前核对此句是否需要补指向"}
+{"file":".specrune/tasks/12-10-agent-text-budget-generic/research/skills-copy-refresh.md","reason":"R8 的代码事实、判定依据与规范落点（正文）；现有测试夹具、复制回退注入法与 12 个测试点在附录 A1/A2，附录不注入"}
+{"file":".specrune/tasks/12-10-agent-text-budget-generic/review.md","reason":"Round 2 的 open 发现（R2-A、R2-1 等）及其证据，修复必须逐条对应"}

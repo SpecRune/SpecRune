@@ -285,6 +285,13 @@ func (a *App) cmdUpdate(args []string) error {
 			"  即本工具现在不认领它们——可能是你自己的文件，也可能是本工具早已停分发的东西。）")
 	}
 
+	// 复制形态技能副本的刷新证据（req:cli-commands#skills-command-contract）：
+	// 旧共享根内容只在此刻、写模板之前读得到。拍不到不阻断 update——退化成
+	// 「没有基线就保留并提示 skills install --force」。
+	skillSnapshot, snapErr := specrune.SnapshotProjectSkillExtras(root)
+	if snapErr != nil {
+		a.uiErr().Warn("! 读取技能共享根快照失败，本次无法引导没有基线的技能副本：%v", snapErr)
+	}
 	templates := specrune.UpdateTemplateSet(root)
 	skipPaths := specrune.LoadUpdateSkipPaths(root)
 	templates = specrune.ApplyUpdateSkip(templates, skipPaths)
@@ -401,6 +408,10 @@ func (a *App) cmdUpdate(args []string) error {
 				return err
 			}
 		}
+		// 「已经最新」也要对齐副本：上一轮在共享根写完之后中断的刷新靠这里续跑。
+		if _, err := a.refreshSkillCopies(root, skillSnapshot, nil, addedSkillNames(changes), dryRun); err != nil {
+			return err
+		}
 		if cmp == 0 {
 			fmt.Fprintln(a.Stdout, "已经是最新的。")
 			return nil
@@ -422,6 +433,11 @@ func (a *App) cmdUpdate(args []string) error {
 	}
 
 	if dryRun {
+		// dry-run 不写共享根，副本刷新的计划得按「写出后的共享根」判定：
+		// 否则共享根和副本一起落后时会被读成无事可做。
+		if _, err := a.refreshSkillCopies(root, skillSnapshot, pendingSkillWrites(changes, force), addedSkillNames(changes), true); err != nil {
+			return err
+		}
 		fmt.Fprintln(a.Stdout, "[dry-run] 未做任何改动。")
 		return nil
 	}
@@ -442,6 +458,18 @@ func (a *App) cmdUpdate(args []string) error {
 		rel, _ := filepath.Rel(root, backupDir)
 		fmt.Fprintln(a.Stdout)
 		a.ui().OK(filepath.ToSlash(rel)+"/", "备份已建立")
+	}
+
+	// 旧清单没有逐文件基线，「副本没被改过」的证据只在共享根被覆盖之前读得到
+	// （skillSnapshot）。先把它固化进清单：刷新写到一半中断，重跑才拿得到证据。
+	// 固化不了只告警，退回本次进程里的一次性证据
+	// （req:cli-commands#skills-copy-refresh）。
+	if bootWarns, berr := specrune.BootstrapProjectSkillExtraBaselines(root, skillSnapshot); berr != nil {
+		a.uiErr().Warn("! 技能副本基线没有固化，没有基线的副本本次只能凭覆盖前的共享根内容刷新: %v", berr)
+	} else {
+		for _, w := range bootWarns {
+			a.uiErr().Warn("! %s", w)
+		}
 	}
 
 	if classified != nil {
@@ -588,6 +616,10 @@ func (a *App) cmdUpdate(args []string) error {
 	if err := specrune.SyncProjectSkillManifestHashes(root, filesToHash); err != nil {
 		return err
 	}
+	skillRefresh, err := a.refreshSkillCopies(root, skillSnapshot, nil, addedSkillNames(changes), false)
+	if err != nil {
+		return err
+	}
 
 	fmt.Fprintln(a.Stdout, "\n--- 汇总 ---")
 	summarize := func(label string, n int) {
@@ -601,6 +633,9 @@ func (a *App) cmdUpdate(args []string) error {
 	summarize("跳过", skipped)
 	summarize("生成 .new 副本", createdNew)
 	summarize("清理废弃文件", safeDeleted)
+	if skillRefresh != nil {
+		summarize("刷新副本文件", len(skillRefresh.Refreshed))
+	}
 	if backupDir != "" {
 		rel, _ := filepath.Rel(root, backupDir)
 		fmt.Fprintf(a.Stdout, "  备份: %s/\n", filepath.ToSlash(rel))
@@ -615,6 +650,95 @@ func (a *App) cmdUpdate(args []string) error {
 		fmt.Fprintln(a.Stdout, "\n提示：检查 .new 文件，必要时手工合并。")
 	}
 	return nil
+}
+
+// refreshSkillCopies 在 update 写完共享根之后，把项目 scope 复制形态的额外
+// 落点逐文件对齐到共享根（req:cli-commands#skills-copy-refresh）。snapshot 是
+// 写共享根之前取到的旧内容，只给没有逐文件基线的旧清单当一次性证据；pending
+// 只在 dry-run 下传入——那是本次还将写出的共享根内容，计划按它判定；added 是
+// 本次在共享根新建的技能名，额外落点里只有它们才新建目录。没有项目技能清单时
+// 返回 nil。
+func (a *App) refreshSkillCopies(root string, snapshot, pending specrune.SkillSharedSnapshot, added map[string]bool, dryRun bool) (*specrune.SkillsResult, error) {
+	res, err := specrune.RefreshProjectSkillExtras(root, snapshot, pending, added, dryRun)
+	if err != nil || res == nil || (len(res.Created) == 0 && len(res.Refreshed) == 0 && len(res.Kept) == 0 && len(res.Warnings) == 0) {
+		return res, err
+	}
+	if len(res.Created) > 0 {
+		// 形态此时未必可知（dry-run 下还没建），不说「复制形态」。
+		verb := "已新建技能目录"
+		if dryRun {
+			verb = "将新建技能目录"
+		}
+		fmt.Fprintf(a.Stdout, "\n%s %d 个：\n", verb, len(res.Created))
+		for _, abs := range res.Created {
+			fmt.Fprintf(a.Stdout, "  + %s\n", pathRelativeTo(root, abs))
+		}
+	}
+	if len(res.Refreshed) > 0 {
+		verb := "已刷新复制形态的技能副本"
+		if dryRun {
+			verb = "将刷新复制形态的技能副本"
+		}
+		fmt.Fprintf(a.Stdout, "\n%s %d 个文件：\n", verb, len(res.Refreshed))
+		for _, abs := range res.Refreshed {
+			fmt.Fprintf(a.Stdout, "  ↑ %s\n", pathRelativeTo(root, abs))
+		}
+	}
+	for _, w := range res.Warnings {
+		a.uiErr().Warn("! %s", w)
+	}
+	return res, nil
+}
+
+// pendingSkillWrites 收集本次 update 将写出的共享根技能文件（键相对共享根）。
+// 冲突文件只有 --force 才会被覆盖，其余开关下不动共享根。
+func pendingSkillWrites(changes *specrune.ChangeAnalysis, force bool) specrune.SkillSharedSnapshot {
+	prefix := specrune.SharedSkillDir + "/"
+	var out specrune.SkillSharedSnapshot
+	add := func(files []specrune.FileChange) {
+		for _, f := range files {
+			if rel, ok := strings.CutPrefix(f.RelativePath, prefix); ok {
+				if out == nil {
+					out = specrune.SkillSharedSnapshot{}
+				}
+				out[rel] = f.NewContent
+			}
+		}
+	}
+	add(changes.New)
+	add(changes.AutoUpdate)
+	if force {
+		add(changes.Conflict)
+	}
+	return out
+}
+
+// addedSkillNames 返回本次在共享根新建 SKILL.md 的技能名：额外落点里缺失的技能
+// 目录只有属于这里才新建，其余按用户删除处理。
+func addedSkillNames(changes *specrune.ChangeAnalysis) map[string]bool {
+	marker := specrune.SharedSkillDir + "/"
+	var out map[string]bool
+	for _, f := range changes.New {
+		rel, ok := strings.CutPrefix(f.RelativePath, marker)
+		if !ok {
+			continue
+		}
+		if name, rest, ok := strings.Cut(rel, "/"); ok && rest == "SKILL.md" {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[name] = true
+		}
+	}
+	return out
+}
+
+// pathRelativeTo 能相对 root 就相对显示，否则原样返回。
+func pathRelativeTo(root, abs string) string {
+	if rel, err := filepath.Rel(root, abs); err == nil {
+		return filepath.ToSlash(rel)
+	}
+	return abs
 }
 
 // resolveConflictAction 把批处理开关翻译成动作；返回 "" 表示需要交互。
