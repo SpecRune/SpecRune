@@ -25,6 +25,7 @@ import (
 	"sync"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/term"
 )
 
 // Env 绑定一个输出流的样式环境。每个流（stdout / stderr）各建一个实例；
@@ -144,8 +145,7 @@ func (e *Env) WithWriter(w io.Writer) *Env {
 }
 
 // isTTY 判断输出流是否直连终端；非 *os.File（测试 buffer、进程内注入）
-// 视为否。与 cli 侧 isTerminalWriter 同判据——两处独立存在是因为 ui
-// 不反向依赖 cli。
+// 视为否。
 func isTTY(w io.Writer) bool {
 	f, ok := w.(*os.File)
 	return ok && isTerminalFile(f)
@@ -157,13 +157,30 @@ func isTTYReader(r io.Reader) bool {
 	return ok && isTerminalFile(f)
 }
 
-// isTerminalFile 是两类 TTY 判定的共同内核。
+// IsTerminal 报告 r 是否直连终端，是整个 CLI 唯一的终端判定；cli 侧的交互
+// 判定经它走，不另存一份。非 *os.File（管道里注入的 bytes.Reader、测试 buffer）一律判否。
+// 它不改文件的 poller 状态，调用之后同一个 *os.File 的 deadline 照常生效。
+func IsTerminal(r any) bool {
+	f, ok := r.(*os.File)
+	return ok && isTerminalFile(f)
+}
+
+// isTerminalFile 是三类 TTY 判定的共同内核。判据是「句柄上能做终端操作」
+// （Windows 查控制台模式，Unix 查 termios），不是字符设备位：NUL 与 /dev/null
+// 都是字符设备，而 exec.Cmd 不设 Stdin 时子进程拿到的正是它。它与 huh /
+// bubbletea 自己的终端判定同源，不会出现「这里判是终端、表单库判不是」的组合。
+//
+// 描述符经 SyscallConn 取：它不动 poller 的状态。换成 f.Fd() 会让同一个 *os.File
+// 之后的 deadline 失效（os.File.Fd 的文档契约，Linux 上实测成立），而 hook-serve
+// 的超时正压在 stdio 的 deadline 上（req:core/error-handling#degradation-contract）。
 func isTerminalFile(f *os.File) bool {
-	fi, err := f.Stat()
+	conn, err := f.SyscallConn()
 	if err != nil {
 		return false
 	}
-	return fi.Mode()&os.ModeCharDevice != 0
+	terminal := false
+	_ = conn.Control(func(fd uintptr) { terminal = term.IsTerminal(fd) })
+	return terminal
 }
 
 // darkOnce / darkDetected 让背景探测在整个进程内只发生一次。

@@ -502,7 +502,77 @@ func TestUpdateMigrationNonInteractiveFallsBackToBackup(t *testing.T) {
 	if err := app.cmdUpdate([]string{"--yes"}); err != nil {
 		t.Fatalf("非交互 -y 应回落备份执行，实际报错: %v", err)
 	}
+	assertMigrationFellBackToBackup(t, root)
+}
 
+// 同一条回落，stdin 换成空设备：跟随链 spawn `update --yes` 时不设 cmd.Stdin，
+// 子进程拿到的正是 os.DevNull。它按字符设备位会被判成终端，update 于是进入交互
+// 表单并挂死——这条用例钉住「空设备也是非交互」。
+func TestUpdateNullDeviceStdinFallsBackToBackup(t *testing.T) {
+	root, app := setupPendingMigrationAt(t, ".pi/prompts/specrune-continue.md", false)
+	devnull, err := os.OpenFile(os.DevNull, os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = devnull.Close() })
+	app.Stdin = devnull
+
+	if err := app.cmdUpdate([]string{"--yes"}); err != nil {
+		t.Fatalf("空设备 stdin 下 -y 应回落备份执行，实际报错: %v", err)
+	}
+	assertMigrationFellBackToBackup(t, root)
+}
+
+// 冲突路径同理：stdin 是空设备时不进六选一，按最安全的跳过处理并告警，输出里
+// 不留任何转义序列——挂死时的 auto-update.log 就是被 ESC[J 帧写满的。
+func TestUpdateNullDeviceStdinSkipsConflicts(t *testing.T) {
+	root, app := initProject(t)
+	wf := filepath.Join(root, ".specrune", "workflow.md")
+	raw, err := os.ReadFile(wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wf, append(raw, []byte("\n\n# my own note\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	devnull, err := os.OpenFile(os.DevNull, os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = devnull.Close() })
+	app.Stdin = devnull
+
+	if err := app.cmdUpdate([]string{"--yes"}); err != nil {
+		t.Fatalf("空设备 stdin 下冲突应跳过后完成，实际报错: %v", err)
+	}
+
+	after, err := os.ReadFile(wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(after), "my own note") {
+		t.Fatal("空设备 stdin 下冲突文件应跳过，不得覆盖用户的改动")
+	}
+	stdout := app.Stdout.(*strings.Builder).String()
+	stderr := app.Stderr.(*strings.Builder).String()
+	if !strings.Contains(stdout, "跳过: "+workflowHashKey) {
+		t.Fatalf("输出应报告冲突被跳过:\n%s", stdout)
+	}
+	if !strings.Contains(stderr, "有冲突文件被跳过") {
+		t.Fatalf("跳过必须告警，stderr 实际:\n%s", stderr)
+	}
+	for name, out := range map[string]string{"stdout": stdout, "stderr": stderr} {
+		if strings.Contains(out, "\x1b[") {
+			t.Fatalf("%s 含转义序列，非交互路径不得进入表单:\n%q", name, out)
+		}
+	}
+	if got := specrune.ReadInstalledVersion(root); got != app.Version {
+		t.Fatalf("升级完成后版本戳应为 %q，实际 %q", app.Version, got)
+	}
+}
+
+func assertMigrationFellBackToBackup(t *testing.T, root string) {
+	t.Helper()
 	newAbs := filepath.Join(root, filepath.FromSlash(".pi/prompts/specrune-next.md"))
 	raw, err := os.ReadFile(newAbs)
 	if err != nil {

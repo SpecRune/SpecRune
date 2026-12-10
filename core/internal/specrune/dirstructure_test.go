@@ -14,7 +14,7 @@ import (
 // 依赖只允许自上而下，下层不得反向依赖上层，core 也不得 import plugins。
 
 // internalAllowedImports 是 core/internal 下包的允许边（自 → 它可依赖的包）。
-// ui 不反向依赖 cli：isTerminalFile 在两侧各存一份，就是为了断环。
+// ui 不反向依赖 cli：终端判定只有一份（ui.IsTerminal），cli 经 ui 调它，方向 cli→ui 在表里。
 var internalAllowedImports = map[string][]string{
 	"cli":      {"ipc", "jscompat", "mem", "specrune", "tracker", "ui"},
 	"ipc":      {"specrune"},

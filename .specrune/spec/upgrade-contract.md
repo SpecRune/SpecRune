@@ -128,8 +128,9 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
 
 ## 动作与幂等 {#auto-update-actions}
 
-- 项目骨架：spawn **当前可执行文件**的 `update --yes`（非交互下冲突跳过、迁移按备份
-  执行，保持「安全自动」）。这条 `update` 顺带把项目里复制形态的技能副本对齐到新
+- 项目骨架：spawn **当前可执行文件**的 `update --yes`。子进程不设 stdin，拿到的是空设备
+  （`NUL` / `/dev/null`），按非交互处理（req:core/ui-guidelines#scope-and-boundaries）：冲突跳过、
+  迁移按备份执行，保持「安全自动」。这条 `update` 顺带把项目里复制形态的技能副本对齐到新
   共享根（req:cli-commands#skills-copy-refresh），被改动的副本文件保留并告警。
 - 宿主插件：恒一条命令
   `npx --yes <包名>@<CLI 版本> install --scope project --dir <项目根>`，包名取自内置白名单
@@ -149,7 +150,10 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
   本来就不重试，失败原因已在日志里。
 - 子进程 env 固定 `SPECRUNE_AUTO_UPDATE=0`，安装器再调 CLI 时不会递归触发；Windows
   隐藏控制台窗口，`npx.cmd` 这类 `.cmd` 经 `cmd /d /s /c` 拉起。
-- 日志追加到 `.specrune/.state/auto-update.log`，含本次命令与跳过原因。
+- 日志追加到 `.specrune/.state/auto-update.log`，含本次命令与跳过原因；子进程的 stdout/stderr 也写
+  这里。日志达到 256 KiB 时，下一次触发在写摘要之前把它改名为 `auto-update.log.1`，只留一代；
+  改名失败（Windows 下旧进程仍握着句柄）照常追加，不阻断触发。轮转挡不住一次进行中的失控写入，
+  只保证每次触发之前回到上限以内。
 
 ## 可见性与存量 {#auto-update-visibility}
 

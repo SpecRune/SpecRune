@@ -36,8 +36,9 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 导入方向（实测图：`cli→{ipc,jscompat,mem,specrune,tracker,ui}`、`mem→{jscompat,specrune}`、
 `specrune→{jscompat,tracker}`、`ipc→specrune`，`tracker`/`ui`/`jscompat` 无内部依赖）由
 `core/internal/specrune/dirstructure_test.go` 的 `TestInternalImportDirection` 锁死；新增内部包要在
-该测试的允许表里登记。`ipc` 是被依赖的底座，不得反向依赖上层。**`ui` 不反向依赖 `cli`**：TTY 判据
-`isTerminalFile` 在 `ui` 与 `cli` 各存一份，正是因为反向依赖会形成环。
+该测试的允许表里登记。`ipc` 是被依赖的底座，不得反向依赖上层。**`ui` 不反向依赖 `cli`**：终端判定
+只有一份（`core/internal/ui` 的 `IsTerminal`），`cli` 经 `ui` 调它，方向 `cli→ui` 已在允许表里
+（req:core/ui-guidelines#scope-and-boundaries）。
 
 **零网络服务面**：daemon 与 console / platform 两个包都已整包删除
 （req:architecture#daemon-process-retired / req:scope#what-is-in-scope 墓碑）。注入链是宿主 popen

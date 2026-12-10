@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -88,6 +89,41 @@ func TestIsTTY(t *testing.T) {
 	var w ioWriterSpy
 	if isTTY(w) {
 		t.Fatal("非 *os.File 不应判为终端")
+	}
+}
+
+// 字符设备不是终端：exec.Cmd 不设 Stdin 时子进程拿到的 os.DevNull 正是字符设备，
+// 按字符设备位判定会把它当成终端，detached 的 `update --yes` 因此进了交互表单。
+//
+// 这里只钉「非终端」一侧。「真终端判为终端」需要真控制台，按
+// req:guides/testing-guidelines#assertion-choice 不进单测。
+func TestIsTerminalRejectsCharacterDevices(t *testing.T) {
+	devnull, err := os.OpenFile(os.DevNull, os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = devnull.Close() })
+	if fi, err := devnull.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+		t.Fatalf("夹具前提失效：%s 应是字符设备（err=%v）", os.DevNull, err)
+	}
+
+	if isTerminalFile(devnull) {
+		t.Fatalf("os.DevNull（%s）是字符设备，不是终端", os.DevNull)
+	}
+	if isTTYReader(devnull) {
+		t.Fatal("isTTYReader 不应把空设备判为终端")
+	}
+	if isTTY(devnull) {
+		t.Fatal("isTTY 不应把空设备判为终端")
+	}
+
+	plain, err := os.Create(filepath.Join(t.TempDir(), "plain.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = plain.Close() })
+	if isTerminalFile(plain) {
+		t.Fatal("普通文件不是终端")
 	}
 }
 

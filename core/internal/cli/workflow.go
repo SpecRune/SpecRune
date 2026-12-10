@@ -89,7 +89,7 @@ func (a *App) cmdWorkflow(args []string) error {
 	// 覆盖用户的手写改动。
 	if !*force {
 		if changed, reason := workflowModified(root, path, tmpl.Content); changed {
-			if !isTerminal(a.Stdin) {
+			if !ui.IsTerminal(a.Stdin) {
 				return fmt.Errorf("%s 已被改动（%s）。覆盖请加 --force 或改用 --create-new。", path, reason)
 			}
 			switch a.chooseOption(fmt.Sprintf("%s 已被改动（%s）：", path, reason), workflowConflictOptions(), 0) {
@@ -264,18 +264,4 @@ func workflowConflictOptions() []ui.Option {
 		{Label: "写入 workflow.md.new，保留当前文件", Value: "create-new"},
 		{Label: "跳过（不做任何改动）", Value: "skip"},
 	}
-}
-
-// 仅对 *os.File 做判断：测试与管道里注入的 Stdin 是 bytes.Reader 之类，
-// 类型断言失败即视为非终端，于是命令走「报错退出」分支而不是卡在等待输入。
-func isTerminal(r interface{ Read([]byte) (int, error) }) bool {
-	f, ok := r.(*os.File)
-	if !ok {
-		return false
-	}
-	fi, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return (fi.Mode() & os.ModeCharDevice) != 0
 }
