@@ -1,0 +1,3 @@
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"复核预算数字与闸门口径、分支纪律"}
+{"file":".specrune/spec/consistency.md","reason":"复核引用无悬空、锚点无跨文件二义、新页不孤儿"}
+{"file":".specrune/spec/index.md","reason":"复核索引登记与「何时读」"}
