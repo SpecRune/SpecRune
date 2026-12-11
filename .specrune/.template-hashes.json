@@ -3,8 +3,12 @@
   "hashes": {
     ".agents/skills/specrune-before-dev/SKILL.md": "e9a3f0bc9b74fc09e6b02cff1824e049dcb656aa440aba35289682856e70d2f0",
     ".agents/skills/specrune-board/assets/specrune-board.html": "4ebba630e61b8dd0130c21a55cd5278dcaebb3c2c5da9a1b6cd22a7b033d263d",
+    ".agents/skills/specrune-meta/references/agent-text-budget.md": "7dc0ac0f58e28ee98d432a48efbcb9776596ef04455f060635d2c2c4cc3ce385",
     ".agents/skills/specrune-review/SKILL.md": "edb92e8ced04531d8c46a9b0031809c318490d78514a4af933054533369e1828",
-    ".agents/skills/specrune-update-spec/SKILL.md": "f67e47bb1f06d03ebcfb12a9924563aab45b9626e94a088ac27d08fdc7677f3e",
+    ".agents/skills/specrune-setup/SKILL.md": "0309a4e924143c353cc152b2867eba3f387ac21932b19b9502ea4ab6eb502d64",
+    ".agents/skills/specrune-spec-health/SKILL.md": "fc939bc9756b4e46e831262345da32d1f4fe3e6f1689f57283dd90efa0a4b702",
+    ".agents/skills/specrune-spec-health/references/prose-audit.md": "ec2d70c8da4e7503ebc6343e055d757119bd95820c24925a269654afc61fbd2d",
+    ".agents/skills/specrune-update-spec/SKILL.md": "f8c48390cb78f35c71ca96caef51cb015a17353d134cbbba6cb5f7a2c3931d81",
     ".agents/skills/specrune-update-spec/references/code-spec-shape.md": "1e87900cabd8f21690c024fbaa0043549acb779a1a36a39bbb359021d7fe09c1",
     ".agents/skills/specrune-update-spec/references/go.md": "248e0f97b2ae55f01d46f42cf05cb30a4ccdff74d9c512556e564895f5fd73ae",
     ".specrune/.gitignore": "10d86f9f2d96cb9a1ae88814d700de8b3c88a554541bbfcdfae2aed6bc997daf",
