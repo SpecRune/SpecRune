@@ -285,8 +285,10 @@ review checklist; otherwise it is at most a nit. Do not invent new standards
 between rounds. A round that edited code, specs, task artifacts, or templates
 cannot be green: if it fixed a mechanical or local issue, its verdict stays red
 and the next fresh round verifies it. Writing review.md is the only permitted
-write and does not make the round red. Green requires no new blocker/major and
-every finding terminal (verified / rejected / deferred); open and fixed are
+write and does not make the round red. A blocker/major fix that changes runtime
+behavior is verified only when its Proof: line is there (see the specrune-review
+skill). Green requires no new blocker/major and every finding terminal
+(verified / rejected / deferred); open and fixed are
 still unfinished. The check agent records Candidate: green|red for the round;
 the main session confirms it and records the final Verdict: green|red. The
 main session caps the loop at 3 review rounds; if round 3 is still red, it hands
@@ -295,7 +297,9 @@ the ledger to the user instead of opening another round.
 #### 2.5 Fix findings and re-review [required · repeatable]
 
 Dispatch the implement sub-agent to read review.md, fix each open finding and
-append a fix record under it; when dispatch.implement is inline, fix them in
+append a fix record under it — for a blocker/major fix that changes runtime
+behavior, with a Proof: line (the test went red before the fix, or a mutation
+went red on an assertion); when dispatch.implement is inline, fix them in
 this session instead. It does not close findings; only the next fresh check can
 mark them verified. Then return to 2.4 with a new check dispatch.
 

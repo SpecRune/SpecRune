@@ -205,7 +205,8 @@ check 子代理只做**一轮** fresh 复审，循环由主会话驱动；账本
 - 新 finding 写入 `review.md`；角色不能写时（如 Codex 默认只报告）返回主会话落账。
 - 只修 mechanical/local 并标 `fixed`（待验证）；设计/判断 finding 交主会话 fix 轮。
 - 改过代码/规范/任务工件的一轮不能判绿（写 `review.md` 不算），确认修好的标
-  `verified`，修不完整的标 `reopened`。
+  `verified`——修复改变了运行时行为的 blocker/major 还要核对修复方留下的 `Proof:` 行（先红或变异，见
+  req:phase2-review#phase2-review-contract R7），check 只读证据、不重做变异；修不完整的标 `reopened`。
 - 只报 `Candidate: green|red`：不写最终 `Verdict`、不宣布任务 green/finished、
   不运行 `specrune task finish`；主会话确认候选并负责收尾。
 

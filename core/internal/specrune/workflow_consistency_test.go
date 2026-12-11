@@ -255,6 +255,7 @@ func TestPhase2ReviewLoopContract(t *testing.T) {
 				"verified",
 				"rejected",
 				"deferred",
+				"Proof:",
 			} {
 				if !containsFold(review, must) {
 					t.Errorf("步骤 %s 正文缺 %q（review 闭环失守）：\n%s", spec.review, must, review)
