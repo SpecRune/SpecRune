@@ -1,0 +1,4 @@
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"篇幅预算：拆页的处置顺序、贴顶线与两道闸门口径；分支纪律"}
+{"file":".specrune/spec/consistency.md","reason":"req: 引用校验、锚点文件内唯一、index 孤儿判据——改引用与登记新页要守的规则"}
+{"file":".specrune/spec/cli-commands.md","reason":"被拆的源文件：待搬的 skills 节（74-190 行）与原位置指向句"}
+{"file":".specrune/spec/index.md","reason":"新页登记处；锚点书写与纯搬运先例"}

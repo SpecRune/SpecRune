@@ -1,0 +1,29 @@
+{
+  "id": "cli-commands-split-pages",
+  "name": "cli-commands-split-pages",
+  "title": "cli-commands.md 按主题拆页，恢复注入预算余量",
+  "description": "把 .specrune/spec/cli-commands.md 的『技能安装模式与 skills 子命令』整节（#skills-command-contract、#skills-migrate-contract、#skills-disabled-legacy-setup、#skills-copy-refresh，约 7.5 KB）拆成独立规范页，cli-commands.md 留一句指向；同步代码注释里的 req:cli-commands#skills-* 引用，specs --check 通过。起因：该页正文 24332 B，距单文件注入上限 24576 B 仅余 244 B，活跃任务清单再引用它时 TestSpecCheckGateActiveManifestsFitBudget 会变红。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-10",
+  "completedAt": "2026-12-11",
+  "branch": "feature/cli-commands-split-pages",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "单次纯搬运：一个源节、一个新页、11 处引用、1 行索引，同一次提交才自洽（改了引用而没建页即悬空）；验收 5 条、无子任务，一个会话可完成。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "follow_ups": "两条线索，均不在本任务改：① req:\u003cfile\u003e#\u003cslug\u003e 断成两行时解析正则（按行匹配）只校验文件名、锚点段静默跳过，闸门与 consistency.md#spec-ref-check 都没有覆盖——应先给「行尾恰为 req:\u003cfile\u003e#」加告警并看它红，再写规范条款；② cli-contract.md:172 {#skills-contract} 与 skills-commands.md#skills-command-contract 内容重叠（四个子命令、--adapter、--scope 默认、--json 字段），且前者无任何引用方，属篇幅预算处置顺序里的「修重复」。"
+  }
+}

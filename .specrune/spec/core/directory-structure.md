@@ -120,7 +120,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 
 - `.agents/` 是受管根但**永远不由清理流程删除**：它可能早于本工具存在，用户自己的技能也住在那儿；删除面只认清单登记且哈希匹配的具体文件。
 - 项目清单的路径相对项目根（键带 `.agents/skills/` 前缀）；全局清单的路径相对共享根。两份清单都是所有权记录，清单外文件永不碰。
-- `update` 只在项目技能清单存在且 `scope=project` 时把 `.agents/skills` 纳入模板集合；全局技能由 `skills install` 或插件升级更新，`update` 不动。同一条件下 `update` 也把复制形态的额外落点逐文件对齐到新共享根（被改动的副本文件保留并告警），规则见 req:cli-commands#skills-copy-refresh。
+- `update` 只在项目技能清单存在且 `scope=project` 时把 `.agents/skills` 纳入模板集合；全局技能由 `skills install` 或插件升级更新，`update` 不动。同一条件下 `update` 也把复制形态的额外落点逐文件对齐到新共享根（被改动的副本文件保留并告警），规则见 req:skills-commands#skills-copy-refresh。
 - `skills migrate --scope global|project` 是整机切换：读源 scope 清单，先写目标共享根与额外落点、更新目标清单，再删源清单内哈希匹配的文件；用户改过的保留并告警。源清单与目标都为空时明确报「没有可迁移的受管技能」，不写盘；同方向重跑时目标已受管，按成功报告无需迁移（幂等）。项目与全局两处同时受管时 `init` / `update` 只提示，不自动搬。
   **波及面是所有仓库**：在任何一个项目里跑，其他仓库的项目级副本同时被删（11-09 实录：在 wallpaper 收拢后，开发仓自己的项目副本与 .codex 适配一并消失，删除差点混进无关提交）。先 `--dry-run` 看「从源删除」清单，跑完后涉及多仓工作区时逐仓核对 `git status`，不要整仓 `git add -A`。
 - 项目根 `.specrune-disabled` 是本地禁用标记：存在（或缺少 `.specrune/`）即关闭自动注入与宿主插件，删除即恢复；它不属于技能清单，也永不由技能清理流程删除。
@@ -128,7 +128,7 @@ CLI 与注入桥（`hook-serve`）共用 `core/cmd/specrune/` 一个 main 包。
 - CLI 二进制全局唯一：`project` 安装不把 CLI 复制进项目，插件 hook 指向全局 CLI；`doctor` 报告当前 CLI 与项目 `.specrune/.version` 的版本差；插件注入二进制的版本由各安装器 `status` 报告（`doctor` 不执行外部二进制）。
 - 宿主私有全局技能目录（`~/.codex/skills` / `~/.pi/agent/skills` / `~/.config/opencode/skills` / `$DSH_HOME/skills`）中的同名副本由 `doctor` 告警，不自动删除。
 - 链接与复制两种落点形态的行为不同：链接跟着共享根走、不记逐文件基线；复制才按
-  req:cli-commands#skills-copy-refresh 逐文件判定。改落点逻辑时两种形态都要实跑——Windows
+  req:skills-commands#skills-copy-refresh 逐文件判定。改落点逻辑时两种形态都要实跑——Windows
   普通用户天然是复制形态，WSL / Linux / CI 天然是链接形态；需要符号链接权限的用例在
   Windows 上 Skip，只在 Windows 上绿不算验证过（来历：任务 12-10-agent-text-budget-generic 的
   R2-A、R4-1，两条 major 都是在另一种形态上才暴露）。
