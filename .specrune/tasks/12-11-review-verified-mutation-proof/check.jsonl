@@ -1,0 +1,4 @@
+{"file":".specrune/spec/phase2-review.md","reason":"复核规范 R1/R7 与技能、模板、agent 的措辞一致"}
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"复核 references 一层、存在性、不点名源仓库路径"}
+{"file":".specrune/spec/workflow-surface-consistency.md","reason":"复核两套模板同步、面包屑块未动"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"复核技能里的判据句与规范原文同义"}
