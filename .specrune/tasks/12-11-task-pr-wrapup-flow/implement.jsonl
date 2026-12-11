@@ -1,0 +1,2 @@
+{"file":".specrune/spec/task-lifecycle.md","reason":"收尾提交随 PR 落地的契约与守门"}
+{"file":".specrune/spec/sessions-memory.md","reason":"会话记录的自动提交与 Pending 收敛"}

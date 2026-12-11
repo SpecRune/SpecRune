@@ -1,0 +1,31 @@
+{
+  "id": "task-pr-wrapup-flow",
+  "name": "task-pr-wrapup-flow",
+  "title": "收尾提交随任务 PR 落地：开 PR 之后停手，合并归人",
+  "description": "把 Phase 3 的顺序定死为「提交 → 开 PR → finish/record/archive 都在任务分支上 → 人合并」，并让 task archive / session record 拒绝在 base 分支上补收尾提交",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-11",
+  "completedAt": "2026-12-11",
+  "branch": "feature/task-pr-wrapup-flow",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/167",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "四件事其实是同一条契约的三张脸：一句话（收尾提交随 PR）在文本面（workflow/模板/技能/规范）与工具面（archive、session record、归档提醒）必须同时成立，拆开就会出现「文档说在分支上、工具却放行 base」的自相矛盾。范围已排除 PR review 与合并策略。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "pr_ref": "github:SpecRune/SpecRune#168",
+    "tracker": "github:SpecRune/SpecRune#167",
+    "tracker_remote_state": "open"
+  }
+}
