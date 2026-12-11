@@ -87,14 +87,16 @@ Rules:
   quality, naming, duplication, a missing edge test that does not change the
   requirement), `nit` (style, preference). Only blocker/major block green.
 - **Status**: `open` → `fixed` (edited, not yet verified) → `verified` (a fresh
-  round confirms it **and shows a mutation that turns red** — the judge is the
-  general rule at the top of `testing-guidelines`); or `rejected` / `deferred`
-  with the reason recorded. `reopened` is `open` again. `fixed` is not closed.
-  **A fix with no mutation evidence stays `fixed`, never `verified`** — except a
-  finding whose fix is words only (a spec sentence, a skill instruction): there
-  is no behavior to break, so a fresh round re-reading the text settles it as
-  `verified (prose)`. Keep that narrow: a code fix that also edits a comment is
-  still a code finding.
+  round confirms it); or `rejected` / `deferred` with the reason recorded.
+  `reopened` is `open` again. `fixed` is not closed.
+  **What "confirms it" means depends on the finding.** For a blocker or major
+  whose fix changes behavior, it means someone broke the fix and watched a test
+  go red — a green suite on its own proves nothing, because a test can pass with
+  the bug back: the fixture avoids the broken shape, the assertion never runs, or
+  the change that was supposed to break it never landed. For a minor, a nit, or a
+  fix with no behavior to break (a rename, a comment, a help string, an unused
+  parameter, a spec sentence), a fresh round reading the diff settles it.
+  Whichever it was, the round record says which.
 - **A round is one fresh check, not one fix.** Fix records hang under the
   finding; they do not open a round.
 - **Candidate vs verdict**: the check agent records `Candidate: green|red` for
@@ -107,6 +109,14 @@ Rules:
 1. Read `review.md` first. Verify every `open` / `fixed` finding against the
    current diff before looking for anything new: settle it by the `Status` rule
    above, reopen it, or carry it forward.
+
+   **Only the main session breaks a fix.** The check sub-agent may write nothing
+   but `review.md`, and a round that edits code is red — so a check agent records
+   "needs a mutation" in the ledger and the main session runs it between rounds.
+   **Leave the tree as you found it**: `git status` when the round ends must
+   match what it was when the round started. A fix that is still uncommitted is
+   what `git checkout` and `git stash` throw away — copy the file aside and put
+   it back, do not count on a clean state.
 2. Then look for new findings under a fixed rubric. A finding must trace to
    (a) an acceptance criterion or requirement in `prd.md`, (b) a spec or guide
    in `check.jsonl`, or (c) the checklist in this skill. Anything else is at
@@ -127,9 +137,8 @@ A round is green only when all of these hold:
    stays **red** and the ledger says the edits need a fresh round. **A round
    that edited code or artifacts cannot be green.**
 3. It has no new blocker/major finding.
-4. Every finding in the ledger is terminal: `verified` (including
-   `verified (prose)`), `rejected` or `deferred`. `open` and `fixed` are still
-   unfinished.
+4. Every finding in the ledger is terminal: `verified`, `rejected` or
+   `deferred`. `open` and `fixed` are still unfinished.
 5. The check agent records `Candidate: green` for the round; the main session
    confirms it and records the final `Verdict: green`. A check agent never
    records the final verdict and never declares the task green or finished.
