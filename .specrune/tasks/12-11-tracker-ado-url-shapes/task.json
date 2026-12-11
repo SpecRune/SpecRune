@@ -1,0 +1,31 @@
+{
+  "id": "tracker-ado-url-shapes",
+  "name": "tracker-ado-url-shapes",
+  "title": "Azure DevOps URL 形态：旧域名 org 段、ADO Server 探测、work item URL 解析",
+  "description": "修掉旧域名 o.visualstudio.com 下 org 被重复拼进路径（404）、ADO Server 仓库无法从 remote 探测且交互流程不问 base_url、ADO Server 的 work item URL 解析把路径段当组织",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-11",
+  "completedAt": "2026-12-11",
+  "branch": "feature/tracker-ado-url-shapes",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/164",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "四项都挂在同一个设计决定上——base_url 到底代表什么（到 collection 之前 / 到 tfs 为止 / host 自带 org）。路径模型、远程探测、init 追问、work item URL 解析都在实现这一条约定，拆开会得到四份互不一致的约定与四套 httptest 夹具；验收也必须一起跑才能证明四者拼起来是同一个模型。范围已排除凭据链（上一任务）。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "pr_ref": "github:SpecRune/SpecRune#166",
+    "tracker": "github:SpecRune/SpecRune#164",
+    "tracker_remote_state": "open"
+  }
+}
