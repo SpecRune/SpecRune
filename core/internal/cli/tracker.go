@@ -70,6 +70,7 @@ flag:
   --project <project> GitHub: repo；GitLab: project；Azure: project
   --token-env <VAR>   env 变量名（默认 GITHUB_TOKEN / GITLAB_TOKEN / AZURE_DEVOPS_TOKEN）
   --base-url <URL>    API base URL（默认 api.github.com / gitlab.com / dev.azure.com）
+                      自托管 Azure DevOps 写到 collection 之前（如 https://tfs.corp/tfs）
   --no-probe          写完配置段就停，不联网探测（token 缺失时也落盘；首次使用再验）
   --token-source <S>  令牌来源：auto（默认）/ env / gh / git-credential / az
                       缺省先读 env，落空后兜底本机已登录凭据；显式指定会跳过 host 闸
@@ -368,11 +369,106 @@ func (a *App) createRemoteIssue(root, taskDir, title, description, source string
 	return rel.String(), p.Source, nil
 }
 
+// azureSite 是 config 对应的站点三件套：scheme、host、base_url 里的路径前缀。
+// 空 base_url 就是 SaaS 云（`dev.azure.com`）。
+func azureSite(cfg *tracker.Config) (scheme, host, basePath string) {
+	raw := strings.TrimSpace(cfg.BaseURL)
+	if raw == "" {
+		return "https", "dev.azure.com", ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return "", "", ""
+	}
+	scheme = strings.ToLower(u.Scheme)
+	if scheme == "" {
+		scheme = "https"
+	}
+	return scheme, strings.ToLower(u.Hostname()), strings.Trim(u.Path, "/")
+}
+
+// splitPathSegments 把路径拆成非空段（首尾斜杠与重复斜杠都吃掉）。
+func splitPathSegments(p string) []string {
+	var out []string
+	for seg := range strings.SplitSeq(p, "/") {
+		if seg != "" {
+			out = append(out, seg)
+		}
+	}
+	return out
+}
+
+// parseADOWorkItemURL 把 Azure DevOps 的 work item URL 解成 (owner, project, number)。
+//
+// 判据来自 config，不是 URL：`/tfs/{project}/…` 与 `/{collection}/{project}/…` 同形，
+// 哪一段是 collection 只有 base_url/owner 知道（把 `tfs` 当 org 会拼出一条打到别处的
+// 路径）。先核 host 同源，再剥掉 base_url 的路径前缀，剩下的段必须正好是
+// `[{owner}/]{project}`——旧域名的 owner 在主机名里，路径里只有 project。
+func parseADOWorkItemURL(rawURL string, cfg *tracker.Config) (owner, project string, number int, err error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", "", 0, fmt.Errorf("URL 解析失败: %w", err)
+	}
+	scheme, host, basePath := azureSite(cfg)
+	if host == "" {
+		return "", "", 0, fmt.Errorf("external_tracker.base_url %q 不是合法 URL", cfg.BaseURL)
+	}
+	if got := strings.ToLower(u.Hostname()); got != host {
+		return "", "", 0, fmt.Errorf("URL 的主机 %s 与 external_tracker 的 %s 不一致——请检查 URL、或按 URL 修正 external_tracker 段", got, host)
+	}
+	head, tail, ok := strings.Cut(u.Path, "/_workitems/edit/")
+	if !ok {
+		return "", "", 0, fmt.Errorf("URL 缺少 _workitems/edit/: %s", rawURL)
+	}
+	id, convErr := strconv.Atoi(strings.Trim(tail, "/"))
+	if convErr != nil {
+		return "", "", 0, fmt.Errorf("URL 末尾不是 work item id: %s", rawURL)
+	}
+
+	segs := splitPathSegments(head)
+	prefix := splitPathSegments(basePath)
+	if len(prefix) > 0 {
+		if len(segs) < len(prefix) || !strings.EqualFold(strings.Join(segs[:len(prefix)], "/"), strings.Join(prefix, "/")) {
+			return "", "", 0, fmt.Errorf("URL 路径 %s 不以 external_tracker.base_url 的路径 /%s 开头——请检查两者", head, strings.Join(prefix, "/"))
+		}
+		segs = segs[len(prefix):]
+	}
+
+	want := []string{cfg.Owner, cfg.Project}
+	if tracker.AzureOrgInHost(cfg.BaseURL) {
+		want = []string{cfg.Project}
+	}
+	matched := len(segs) == len(want)
+	for i := 0; matched && i < len(want); i++ {
+		matched = strings.EqualFold(segs[i], want[i])
+	}
+	if !matched {
+		return "", "", 0, fmt.Errorf("URL 与 external_tracker 不一致：按当前配置期望 %s（收到 %s）",
+			expectedADOWorkItemURL(scheme, host, basePath, cfg), rawURL)
+	}
+	return cfg.Owner, cfg.Project, id, nil
+}
+
+// expectedADOWorkItemURL 拼一条「按当前 config 长什么样」的示例，让报错能直接对照。
+func expectedADOWorkItemURL(scheme, host, basePath string, cfg *tracker.Config) string {
+	parts := []string{scheme + "://" + host}
+	if basePath != "" {
+		parts = append(parts, basePath)
+	}
+	if !tracker.AzureOrgInHost(cfg.BaseURL) {
+		parts = append(parts, cfg.Owner)
+	}
+	parts = append(parts, cfg.Project, "_workitems", "edit", "{id}")
+	return strings.Join(parts, "/")
+}
+
 // parseIssueURL 从 URL 解析 (platform, owner, project, number)。
 //
 // GitHub: https://github.com/{owner}/{repo}/issues/{number}
 // GitLab: https://gitlab.com/{group}/{project}/-/issues/{number}
-// Azure:  https://dev.azure.com/{org}/{project}/_workitems/edit/{id}
+//
+// Azure DevOps 不在这里：`/tfs/{project}/…` 与 `/{collection}/{project}/…` 同形，
+// 哪段是 collection 只能由 config 裁定，见 parseADOWorkItemURL。
 func parseIssueURL(rawURL string) (platform, owner, project string, number int, err error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -380,26 +476,6 @@ func parseIssueURL(rawURL string) (platform, owner, project string, number int, 
 	}
 	segs := strings.Split(strings.Trim(u.Path, "/"), "/")
 	host := strings.ToLower(u.Hostname())
-
-	// Azure DevOps
-	if strings.Contains(u.Path, "/_workitems/edit/") {
-		head, tail, ok := strings.Cut(u.Path, "/_workitems/edit/")
-		if !ok {
-			return "", "", "", 0, fmt.Errorf("URL 缺少 _workitems/edit/: %s", rawURL)
-		}
-		tail = strings.Trim(tail, "/")
-		id, err := strconv.Atoi(tail)
-		if err != nil {
-			return "", "", "", 0, fmt.Errorf("URL 末尾不是 work item id: %s", rawURL)
-		}
-		headSegs := strings.Split(strings.Trim(head, "/"), "/")
-		if len(headSegs) < 2 {
-			return "", "", "", 0, fmt.Errorf("URL 格式应为 /org/project/_workitems/edit/id: %s", rawURL)
-		}
-		// 从尾部两段取 org/project：head 可能是 "org/project" 或更深（自托管多级路径）
-		org, proj := headSegs[len(headSegs)-2], headSegs[len(headSegs)-1]
-		return "azure-devops", org, proj, id, nil
-	}
 
 	// GitHub
 	if strings.Contains(host, "github.com") || strings.Contains(host, "github.dev") {

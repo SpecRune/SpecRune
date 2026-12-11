@@ -43,14 +43,26 @@ func (a *App) trackerLink(args []string) error {
 		return err
 	}
 
-	platform, owner, project, number, err := parseIssueURL(rawURL)
+	cfg, err := a.trackerLoadConfig(root)
 	if err != nil {
 		return err
 	}
 
-	cfg, err := a.trackerLoadConfig(root)
-	if err != nil {
-		return err
+	// Azure 的 work item URL 需要 config 才能解：哪一段是 collection 由 base_url/owner 裁定
+	// （URL 本身分不出 `/tfs/{project}` 与 `/{collection}/{project}`）。其余平台照旧只按 URL 解。
+	var platform, owner, project string
+	var number int
+	if strings.Contains(rawURL, "/_workitems/edit/") {
+		platform = "azure-devops"
+		owner, project, number, err = parseADOWorkItemURL(rawURL, cfg)
+		if err != nil {
+			return err
+		}
+	} else {
+		platform, owner, project, number, err = parseIssueURL(rawURL)
+		if err != nil {
+			return err
+		}
 	}
 	if cfg.Type != platform {
 		return fmt.Errorf("URL 指向 %s 的 issue，但 config 配置的是 %s——请检查 external_tracker.type 或 URL", platform, cfg.Type)

@@ -43,6 +43,52 @@ func (a *Azure) baseURL() string {
 	return azureDefaultBase
 }
 
+// projectPath 返回工单端点里 project 之前的那一段（含前导斜杠）。
+//
+// 旧域名 `{org}.visualstudio.com` 的 organization 已经在主机名里，再拼一段就是
+// `https://org.visualstudio.com/org/project/_apis/...` —— 必 404。云与 ADO Server
+// 的 owner（cloud 的 org / Server 的 collection）在路径里，与云形态同形。
+func (a *Azure) projectPath() string {
+	project := url.PathEscape(a.cfg.Project)
+	if AzureOrgInHost(a.cfg.BaseURL) {
+		return "/" + project
+	}
+	return "/" + url.PathEscape(a.cfg.Owner) + "/" + project
+}
+
+// AzureOrgInHost 报告 base_url 的主机名是否已经携带 organization（旧域名形态）。
+//
+// 旧域名 `{org}.visualstudio.com` 的 organization 在主机名里，请求路径不再拼 owner；
+// 云与自托管 Server 反之。CLI 侧解析 work item URL 时要用同一条判据。
+func AzureOrgInHost(baseURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil {
+		return false
+	}
+	return strings.HasSuffix(strings.ToLower(u.Hostname()), ".visualstudio.com")
+}
+
+// azureBaseURLIncludesOwner 报告 base_url 是否已经把 collection（owner）写进了路径。
+//
+// 契约是 base_url 到 collection 之前为止（`https://{server}/tfs`），collection 走路径段。
+// 写成 `.../tfs/DefaultCollection` 会让 client 拼出
+// `/DefaultCollection/DefaultCollection/{project}/_apis/...`。以路径至少两段为前提，
+// `https://server/tfs` 配一个恰好叫 tfs 的 collection 不会被误判。
+func azureBaseURLIncludesOwner(cfg Config) bool {
+	if cfg.Type != "azure-devops" || strings.TrimSpace(cfg.BaseURL) == "" {
+		return false
+	}
+	u, err := url.Parse(strings.TrimSpace(cfg.BaseURL))
+	if err != nil || u.Host == "" {
+		return false
+	}
+	segs := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(segs) < 2 || cfg.Owner == "" {
+		return false
+	}
+	return strings.EqualFold(segs[len(segs)-1], cfg.Owner)
+}
+
 func (a *Azure) newRequest(ctx context.Context, method, path string, body any, contentType string) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, method, a.baseURL()+path, nil)
 	if err != nil {
@@ -116,14 +162,12 @@ type azureWorkItem struct {
 
 func (a *Azure) Probe(ctx context.Context) error {
 	// workItemTypes 列出项目的工单类型（vso.work 可读），做最小探测。
-	path := fmt.Sprintf("/%s/%s/_apis/wit/workitemtypes?api-version=%s",
-		url.PathEscape(a.cfg.Owner), url.PathEscape(a.cfg.Project), azureAPIVersion)
+	path := a.projectPath() + "/_apis/wit/workitemtypes?api-version=" + azureAPIVersion
 	return a.do(ctx, http.MethodGet, path, "", nil, nil)
 }
 
 func (a *Azure) Get(ctx context.Context, number int) (*RemoteIssue, error) {
-	path := fmt.Sprintf("/%s/%s/_apis/wit/workitems/%d?api-version=%s",
-		url.PathEscape(a.cfg.Owner), url.PathEscape(a.cfg.Project), number, azureAPIVersion)
+	path := fmt.Sprintf("%s/_apis/wit/workitems/%d?api-version=%s", a.projectPath(), number, azureAPIVersion)
 	var raw azureWorkItem
 	if err := a.do(ctx, http.MethodGet, path, "", nil, &raw); err != nil {
 		return nil, err
@@ -137,10 +181,7 @@ func azurePatch(ops ...map[string]any) []map[string]any {
 }
 
 func (a *Azure) Create(ctx context.Context, in CreateInput) (*RemoteIssue, error) {
-	path := fmt.Sprintf("/%s/%s/_apis/wit/workitems/${type}?api-version=%s",
-		url.PathEscape(a.cfg.Owner), url.PathEscape(a.cfg.Project), azureAPIVersion)
-	// ${type} 是模板占位：Azure 的 create 端点是 /workitems/${type}（如 Task）。
-	path = strings.Replace(path, "${type}", azureDefaultType, 1)
+	path := fmt.Sprintf("%s/_apis/wit/workitems/%s?api-version=%s", a.projectPath(), azureDefaultType, azureAPIVersion)
 	body := azurePatch(
 		map[string]any{"op": "add", "path": "/fields/System.Title", "value": in.Title},
 		map[string]any{"op": "add", "path": "/fields/System.Description", "value": in.Body},
@@ -153,8 +194,7 @@ func (a *Azure) Create(ctx context.Context, in CreateInput) (*RemoteIssue, error
 }
 
 func (a *Azure) Update(ctx context.Context, number int, in UpdateInput) (*RemoteIssue, error) {
-	path := fmt.Sprintf("/%s/%s/_apis/wit/workitems/%d?api-version=%s",
-		url.PathEscape(a.cfg.Owner), url.PathEscape(a.cfg.Project), number, azureAPIVersion)
+	path := fmt.Sprintf("%s/_apis/wit/workitems/%d?api-version=%s", a.projectPath(), number, azureAPIVersion)
 	var ops []map[string]any
 	if in.Title != "" {
 		ops = append(ops, map[string]any{"op": "replace", "path": "/fields/System.Title", "value": in.Title})
@@ -196,8 +236,8 @@ func (a *Azure) AddComment(ctx context.Context, in CommentInput) (*Comment, erro
 	if in.PR {
 		return nil, fmt.Errorf("azure devops 没有 PR 评论端点（评论只能在 work item 上）；去掉 --pr 或改用 --issue")
 	}
-	path := fmt.Sprintf("/%s/%s/_apis/wit/workItems/%d/comments?api-version=%s",
-		url.PathEscape(a.cfg.Owner), url.PathEscape(a.cfg.Project), in.Number, azureCommentAPIVersion)
+	path := fmt.Sprintf("%s/_apis/wit/workItems/%d/comments?api-version=%s",
+		a.projectPath(), in.Number, azureCommentAPIVersion)
 	var raw azureComment
 	if err := a.do(ctx, http.MethodPost, path, "application/json", map[string]any{"text": in.Body}, &raw); err != nil {
 		return nil, err
@@ -211,8 +251,8 @@ func (a *Azure) ListComments(ctx context.Context, ref CommentRef) ([]Comment, er
 	}
 	// 显式带页大小，并用 X-MS-ContinuationToken 追页：Azure 默认分页会把
 	// 历史评论静默截掉。追不齐时报错而不是返回半份台账——少几轮比多几轮危险。
-	path := fmt.Sprintf("/%s/%s/_apis/wit/workItems/%d/comments?api-version=%s&$top=%d",
-		url.PathEscape(a.cfg.Owner), url.PathEscape(a.cfg.Project), ref.Number, azureCommentAPIVersion, azureCommentPageSize)
+	path := fmt.Sprintf("%s/_apis/wit/workItems/%d/comments?api-version=%s&$top=%d",
+		a.projectPath(), ref.Number, azureCommentAPIVersion, azureCommentPageSize)
 
 	var out []Comment
 	total := -1
