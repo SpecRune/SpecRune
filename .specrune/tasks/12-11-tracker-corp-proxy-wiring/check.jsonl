@@ -1,0 +1,1 @@
+{"file":".specrune/spec/external-tracker.md","reason":"在线模式的 CLI 级测试必须显式写 mode: online"}

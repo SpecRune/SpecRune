@@ -1,0 +1,31 @@
+{
+  "id": "tracker-corp-proxy-wiring",
+  "name": "tracker-corp-proxy-wiring",
+  "title": "追踪器在公司代理环境下的接线：原始 remote URL、凭据链超时、AAD 逃生口",
+  "description": "让 remote 坐标读未被 insteadOf 改写的原始 URL；让凭据子进程真正受预算约束并禁用交互提示；让云 ADO 走网关时可以用 az 令牌（显式 opt-in + 可诊断错误）",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-11",
+  "completedAt": "2026-12-11",
+  "branch": "feature/tracker-corp-proxy-wiring",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/163",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "四件事共用一个根因面——remote 坐标与凭据链的读取方式：原值 vs 改写值、子进程边界、判据来源。拆开会让每条修复都缺另一半的证据（例如超时修复没有真实 helper 就测不出来），验收也要一并跑。所以一个任务做完，范围已排除 ADO URL 形态。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "pr_ref": "github:SpecRune/SpecRune#165",
+    "tracker": "github:SpecRune/SpecRune#163",
+    "tracker_remote_state": "open"
+  }
+}
