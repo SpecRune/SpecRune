@@ -40,7 +40,7 @@
 | 形态 | 读点 | 语义 |
 |---|---|---|
 | `task tracker init [<任务>] [--type --owner --project --token-env --base-url] [--no-probe] [--token-source <来源>]` | `trackerInit` | 带配置旗标 = 首次配置，写 `external_tracker` 段，段已存在则**拒绝覆盖**（不做迁移）；不带旗标 = 读配置 + 探测平台，给了任务就写仓级引用。缺旗标的 usage 判定在 `requireRepo` 之前。`--no-probe` 写完段就停，不要求 token、不联网——setup 阶段只落「用哪种追踪」这个项目级决定，token 是机器级凭证；不带它时默认路径要拿到令牌（`env` → 本机已登录凭据的兜底链，见 [令牌来源与 host 闸](#tracker-credentials)）。`--json` 载荷的 `probed` 如实反映是否探测过，探测过时还带 `token_source` |
-| `task tracker link <任务> <issue URL>` | `trackerLink` | 从 URL 解析平台 / owner / project / 号码；与 config 不一致时**硬错**而不是警告——错位时 `meta.tracker` 记 URL 侧、push/pull 走 config 侧，push 会去更新**错仓库**的 issue |
+| `task tracker link <任务> <issue URL>` | `trackerLink` | 从 URL 解析平台 / owner / project / 号码；与 config 不一致时**硬错**而不是警告——错位时 `meta.tracker` 记 URL 侧、push/pull 走 config 侧，push 会去更新**错仓库**的 issue。Azure 的 work item URL 例外：owner/project 由 config 裁定（见 [ADO URL 形态](#ado-url-shapes)） |
 | `task tracker link-pr <任务> <PR/MR URL>` | `trackerLinkPR` | 记 `meta.pr_ref = 平台:owner/project#号码`，供 `comment` 选落点；URL 的平台或仓库与 config 不一致时硬错（评论会发到别处的号码上）。Azure 的 PR URL 与平台评论端点直接拒绝 |
 | `task tracker comment <任务> [<文件>] [--pr <号码>\|--issue] [--stdin] [--list] [--token-source <来源>]` | `trackerComment` | 落点优先级：显式 `--pr` > 显式 `--issue` > `meta.pr_ref` > `meta.tracker`；都没关联则报错（不建野 issue）。正文来自文件或 `--stdin`，**空正文是用法错**；`--pr` 与 `--issue` 互斥。只追加留言，**不提交 review 状态**（REQUEST_CHANGES / APPROVE）——用个人 token 冒充批准会把「agent 评审」记成「用户批准」，且只有 GitHub 有原生 review 状态（GitLab 要 Premium、Azure 只有投票）。`--list` 列已有评论，按时间正序全部打印；超过 20 条时打印**最新**窗口的 20 条，并在开头另报被省略的较早条数（`--json` 拿全量） |
 | `task tracker push <任务> [--token-source <来源>]` | `trackerPush` | 无 issue 号码 → 创建 issue 并把号码写回 `meta.tracker`；有号码 → 更新。状态映射：`completed` → closed，`canceled` → closed + not_planned，其余 → open。Azure DevOps 只推 title/body，不推状态（`System.State` 依赖 process）。**在线模式不推 body**：issue body 就是正文权威，用「描述 + PRD 路径」那份覆盖它等于一次收尾推送抹掉 prd/design/implement 三节；push 只推标题与状态，顺手把响应里的正文写进缓存。本地模式反之——issue 是 md 的镜像，body 跟着 md 走 |
@@ -89,7 +89,7 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
 `*.visualstudio.com` / `ssh.dev.azure.com` / `vs-ssh.visualstudio.com`，以及 host 名含 `github`
 或 `gitlab` 的自托管实例（这两种同时填 `base_url`：GitHub 写 `https://<host>/api/v3`，GitLab
 写 `https://<host>`，因为 GitLab 客户端自己会拼 `/api/v4`）。GitLab 的 owner 取完整 group
-路径（`g/sub`），Azure 的 `project` 取 project 段而非仓库名。host 同时含两个品牌名
+路径（`g/sub`），Azure 的 `project` 取 project 段而非仓库名。三朵云之外的 `_git` 形态（自托管 ADO Server）见 [ADO URL 形态](#ado-url-shapes)。host 同时含两个品牌名
 （`github-gitlab.corp`）时不猜，返回 false 让人来选；`www.` 前缀归一后不算自托管，否则会写出
 一个不存在的 `https://www.github.com/api/v3`。
 
@@ -130,6 +130,21 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
 - **在线模式下 `pr_url` 记 issue URL**：看板拿它做可点链接，`meta.tracker` 是结构化身份
   （`平台:owner/project#号码`）。两者同源，`pr_url` 不再是「PR 专用」。
 
+## Azure DevOps 的 URL 形态 {#ado-url-shapes}
+
+`external_tracker.base_url` 的语义只有一条：**到 collection 之前为止的前缀**。
+
+| 站点 | `base_url` | owner 在哪儿 | 请求路径 |
+|---|---|---|---|
+| 云 | 空（缺省） | 路径 | `/{owner}/{project}/_apis/...` |
+| 旧域名 | `https://{org}.visualstudio.com` | 主机名 | `/{project}/_apis/...` |
+| Server | `https://{server}[:port][/tfs]` | 路径（collection） | `/{owner}/{project}/_apis/...` |
+
+- 旧域名不拼 owner：`{org}` 已在主机名里。所有端点共用同一个前缀函数。
+- `tracker.New` 拒绝路径至少两段、末段等于 `owner` 的 `base_url`；以两段为前提，`https://server/tfs` 配同名的 collection 不误判。
+- 自托管 remote 探测：`_git` 前至少两段 → owner 取前第二段、project 取前一段、base_url 取 `_git` 之前；scheme 与端口保留（内网 http:8080），scp 按 https。
+- work item URL 按 config 解：`{base_url 路径}/[{owner}/]{project}/_workitems/edit/{id}`，错位时报错并给出期望形态——`/tfs/{project}/…` 与 `/{collection}/{project}/…` 同形，猜最后两段会打到别处。
+- 交互式 `init` 会追问空 `base_url`（回车 = 云）。
 ## 令牌来源与 host 闸 {#tracker-credentials}
 
 令牌只来自两处，**永远不读 `config.yaml`**：`external_tracker.token_env` 指向的环境变量，

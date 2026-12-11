@@ -273,6 +273,12 @@ func New(cfg Config, creds Credential, client *http.Client) (Platform, error) {
 		return nil, err
 	}
 	cfg = cfg.Normalize()
+	if cfg.Type == "azure-devops" && azureBaseURLIncludesOwner(cfg) {
+		// 不静默容忍：base_url 把 collection 写进去会让每个端点变成
+		// `/{collection}/{collection}/…`，打到同名前缀的另一条路径上。
+		return nil, fmt.Errorf("external_tracker.base_url 不能包含 collection（owner）：%q 已以 /%s 结尾；自托管实例应写成 https://{server}/tfs，collection 由 owner 字段提供",
+			cfg.BaseURL, cfg.Owner)
+	}
 	if creds.Scheme == SchemeAAD {
 		if cfg.Type != "azure-devops" {
 			return nil, fmt.Errorf("%s 令牌只用于 Azure DevOps，当前平台是 %s", SchemeAAD, cfg.Type)

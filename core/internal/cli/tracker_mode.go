@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"specrune/internal/specrune"
@@ -93,6 +94,7 @@ func (a *App) trackerModeHelp() {
   --tracker-project <名>   GitHub repo / GitLab project / Azure project
   --tracker-token-env <V>  读 token 的 env 变量名（缺省按平台）
   --tracker-base-url <URL> 自托管实例的 API base（缺省按平台）
+                           自托管 Azure DevOps 写到 collection 之前，如 https://tfs.corp/tfs
   --json                   给出时不弹交互询问，按旗标落盘
 
 不给 --tracker 但给了平台字段（--tracker-type / -owner / -project）时视为
@@ -404,11 +406,50 @@ func (a *App) resolveTrackerInit(root string, flags *argSet) (*trackerInitPlan, 
 		cfg.TokenEnv = tracker.DefaultTokenEnv(cfg.Type)
 	}
 
+	// 自托管 ADO 的 base_url 必须问一句：选完平台不等于站点信息就在手里，而漏了它
+	// 客户端会拿 dev.azure.com 去查一个内网项目。已给 --tracker-base-url 时
+	// cfg.BaseURL 非空，这条不会触发。
+	if shouldAskTrackerBaseURL(cfg, interactive) {
+		v, err := a.askTrackerBaseURL()
+		if err != nil {
+			return nil, err
+		}
+		cfg.BaseURL = v
+	}
+
 	cfg = cfg.Normalize()
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	return &trackerInitPlan{Config: &cfg, Source: source}, nil
+}
+
+// shouldAskTrackerBaseURL 报告是否该追问自托管实例的 API base。
+//
+// 只对 Azure DevOps 生效：其它平台没有自托管分支；云上（空 base_url）不需要问，
+// 回车就是云。
+func shouldAskTrackerBaseURL(cfg tracker.Config, interactive bool) bool {
+	return interactive && strings.EqualFold(cfg.Type, "azure-devops") && strings.TrimSpace(cfg.BaseURL) == ""
+}
+
+// askTrackerBaseURL 问一句自托管实例的 API base；空输入 = 云。
+//
+// 示例写进提示：填到 collection 一层是常见错误（会拼出 /{c}/{c}/…），
+// tracker.New 那边会拒，但提前给对形态更省一轮。
+func (a *App) askTrackerBaseURL() (string, error) {
+	v, err := a.askValue("自托管实例的 API base（云上留空直接回车；例 https://tfs.corp/tfs、https://ado.corp）", "", false)
+	if err != nil {
+		return "", err
+	}
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "", nil
+	}
+	u, parseErr := url.Parse(v)
+	if parseErr != nil || u.Scheme == "" || u.Host == "" {
+		return "", usagef("base_url 需要一个带 scheme 与主机的 URL（收到 %q）", v)
+	}
+	return v, nil
 }
 
 // trackerGapFill 算出「段里缺的那些字段应该填什么」。
