@@ -285,7 +285,7 @@ func (a *App) cmdUpdate(args []string) error {
 			"  即本工具现在不认领它们——可能是你自己的文件，也可能是本工具早已停分发的东西。）")
 	}
 
-	// 复制形态技能副本的刷新证据（req:cli-commands#skills-command-contract）：
+	// 复制形态技能副本的刷新证据（req:skills-commands#skills-command-contract）：
 	// 旧共享根内容只在此刻、写模板之前读得到。拍不到不阻断 update——退化成
 	// 「没有基线就保留并提示 skills install --force」。
 	skillSnapshot, snapErr := specrune.SnapshotProjectSkillExtras(root)
@@ -463,7 +463,7 @@ func (a *App) cmdUpdate(args []string) error {
 	// 旧清单没有逐文件基线，「副本没被改过」的证据只在共享根被覆盖之前读得到
 	// （skillSnapshot）。先把它固化进清单：刷新写到一半中断，重跑才拿得到证据。
 	// 固化不了只告警，退回本次进程里的一次性证据
-	// （req:cli-commands#skills-copy-refresh）。
+	// （req:skills-commands#skills-copy-refresh）。
 	if bootWarns, berr := specrune.BootstrapProjectSkillExtraBaselines(root, skillSnapshot); berr != nil {
 		a.uiErr().Warn("! 技能副本基线没有固化，没有基线的副本本次只能凭覆盖前的共享根内容刷新: %v", berr)
 	} else {
@@ -653,7 +653,7 @@ func (a *App) cmdUpdate(args []string) error {
 }
 
 // refreshSkillCopies 在 update 写完共享根之后，把项目 scope 复制形态的额外
-// 落点逐文件对齐到共享根（req:cli-commands#skills-copy-refresh）。snapshot 是
+// 落点逐文件对齐到共享根（req:skills-commands#skills-copy-refresh）。snapshot 是
 // 写共享根之前取到的旧内容，只给没有逐文件基线的旧清单当一次性证据；pending
 // 只在 dry-run 下传入——那是本次还将写出的共享根内容，计划按它判定；added 是
 // 本次在共享根新建的技能名，额外落点里只有它们才新建目录。没有项目技能清单时

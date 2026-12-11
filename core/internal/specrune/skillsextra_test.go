@@ -13,9 +13,9 @@ import (
 	"specrune/internal/specrune/assets"
 )
 
-// skillsextra_test.go 覆盖复制形态额外落点的逐文件刷新（req:cli-commands#
-// skills-command-contract）：清单逐文件基线、旧清单的一次性证据引导、用户改动
-// 保留、中断续跑、dry-run 不写盘，以及 doctor 对「落后」与「被改」的区分。
+// skillsextra_test.go 覆盖复制形态额外落点的逐文件刷新
+// （req:skills-commands#skills-command-contract）：清单逐文件基线、旧清单的一次性证据引导、
+// 用户改动保留、中断续跑、dry-run 不写盘，以及 doctor 对「落后」与「被改」的区分。
 
 var errNoSymlinkPrivilege = errors.New("no symlink privilege")
 

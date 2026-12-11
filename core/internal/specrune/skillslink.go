@@ -247,7 +247,7 @@ func assetSkillNames() []string {
 
 // refreshSkillCopy 按文件逐个把复制形态的副本对齐到共享根当前内容。
 //
-// 判定表（req:cli-commands#skills-command-contract）：
+// 判定表（req:skills-commands#skills-command-contract）：
 //
 //   - 副本 == 共享根当前内容：已对齐，只补基线；
 //   - 副本 == 逐文件基线（或没有基线时等于覆盖前的共享根内容）：没被改

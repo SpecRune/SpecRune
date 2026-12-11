@@ -13,7 +13,7 @@ import (
 )
 
 // skills_copy_refresh_test.go 锁住 `specrune update` 对复制形态技能副本的刷新
-// （req:cli-commands#skills-copy-refresh）：未改动的文件对齐到共享根并更新
+// （req:skills-commands#skills-copy-refresh）：未改动的文件对齐到共享根并更新
 // 基线、被改动的保留并点名、没有基线的旧清单靠覆盖前的共享根内容引导、
 // dry-run 只报计划且与 skills install 同口径、mixed 落点照样刷、被删的落点
 // 与技能目录不复活、global scope 的落点不归 update 管。

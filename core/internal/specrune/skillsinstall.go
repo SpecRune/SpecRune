@@ -105,7 +105,7 @@ type SkillsOptions struct {
 }
 
 // SkillsResult 是 skills 子命令的稳定输出。--json 的字段名是契约
-// （req:cli-commands#skills-command-contract 的 skills 契约）：adapter / scope / sharedRoot /
+// （req:skills-commands#skills-command-contract 的 skills 契约）：adapter / scope / sharedRoot /
 // extraRoots / created / updated / skipped / removed / warnings。
 type SkillsResult struct {
 	Adapter    string        `json:"adapter"`
@@ -869,7 +869,7 @@ func SnapshotProjectSkillExtras(projectRoot string) (SkillSharedSnapshot, error)
 }
 
 // RefreshProjectSkillExtras 把项目 scope 的额外落点对齐到共享根当前内容，
-// 逐文件判定规则与 skills install 相同（req:cli-commands#skills-command-contract）。
+// 逐文件判定规则与 skills install 相同（req:skills-commands#skills-command-contract）。
 //
 // update 写完共享根之后调用。snapshot 必须是 update 写共享根之前取到的
 // SnapshotProjectSkillExtras 结果：它给没有逐文件基线的旧清单提供「副本没被
