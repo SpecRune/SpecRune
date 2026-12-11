@@ -381,7 +381,8 @@ Full text: specrune context --mode phase --step N.N
 
 ### Phase 3: Finish
 
-Verify, update the specs that the change made stale, commit, and archive.
+Verify, update the specs the change made stale, commit, open the PR, then record and
+archive — all on the task branch, before it merges. Merging is the human's call.
 
 <!-- Per-turn breadcrumb: Phase 3 (status='completed') -->
 ` + "```" + `
@@ -389,8 +390,8 @@ Verify, update the specs that the change made stale, commit, and archive.
 Phase 3 — Finish. Active task: {task}
 Step 3.2 load specrune-update-spec. For each structured decision summary, promote only cross-task, long-lived, verifiable, currently valid rules with clear target/conflict/supersedes relation; otherwise prompt.
 Read the target spec before editing, skip typo-level changes, and auto-write only that summary; preserve source task and the supersedes relation, never scan whole design or write session/mem; failure must not block archive.
-Step 3.3 commit code and spec updates together.
-Step 3.4 verify every acceptance criterion, then: specrune task archive <task>
+Step 3.3 commit code and spec updates together, push the task branch, open the PR (body: Closes #<issue>). Never merge it, never push to base — merging is the user's call.
+Step 3.4 verify every acceptance criterion, then on the task branch: specrune task finish; specrune session record …; specrune task archive <task>; push. Those commits belong to this PR.
 Full text: specrune context --mode phase --step N.N
 [/workflow-state:completed]
 
@@ -626,18 +627,34 @@ duplicate section is worse than a missing one.
 Skip this for changes that introduce nothing new. Updating specs for a typo fix
 is noise that makes the real spec changes harder to find.
 
-#### 3.3 Commit changes ` + "`[required · once]`" + `
+#### 3.3 Commit and open the PR ` + "`[required · once]`" + `
 
 Commit the code and the spec updates together. A spec change without the code it
 describes cannot be reviewed.
 
-#### 3.4 Wrap-up reminder
+Then push the task branch and open the PR (body: "Closes #<issue>" when the task
+is tracked online). Stop there: **merging is the user's action.** Do not run
+gh pr merge, do not merge into the base branch yourself, and never push to base.
 
-Verify every acceptance criterion in ` + "`prd.md`" + ` before archiving. Then:
+No remote or no PR flow (local single-author repo)? Skip the push/PR half and keep
+the commit on the task branch.
+
+#### 3.4 Record and archive on the branch
+
+Verify every acceptance criterion in ` + "`prd.md`" + ` before archiving. Then, on the task
+branch and **before the PR merges**:
 
 ` + "```bash" + `
+specrune task finish
+specrune session record --title "…" --commit "<work commits>" …
 specrune task archive <task>
+git push
 ` + "```" + `
+
+The record and the archive commits belong to this PR — they are not two extra
+patches after it. Archiving on the base branch after a merge bypasses review, so
+the tool refuses it (and ` + "`session record`" + ` skips its auto-commit in the same
+situation).
 
 Archive flips the status to ` + "`completed`" + `, unlinks children, clears the session
 pointers aimed at it, moves the directory to ` + "`.specrune/tasks/archive/<YYYY-MM>/`" + `,

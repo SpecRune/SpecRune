@@ -260,6 +260,28 @@ req:injection-chain#task-state-machine-binding / req:task-set-status-pathway#set
 已就状态词表原地更新并标注本节；req:task-lifecycle#cancel-contract 中 `IsUnboundStatus` 的定义已由本节取代，
 该处保留原文并就地加注。
 
+## 收尾提交随任务 PR 落地 {#wrapup-rides-the-pr}
+
+收尾的三笔提交（工作提交、会话记录、归档）属于同一条任务分支、同一份 PR，在它**合并之前**完成。
+合并是人的动作：代理最多 push 与开 PR，`gh pr merge`、向 base 合并、向 base push 都不做。
+
+### 契约 {#wrapup-contract}
+
+- **归档**：当前分支 == 任务的 `base_branch`、而任务记着另一个工作分支 → `task archive` 拒绝
+  （会抬出「收尾提交会直接进 base」）。两条出路：切回工作分支收尾，或 `--skip-branch-validation`
+  明确放弃这条约束。分支已删除（合并后被删）不改变这条判据——那正是它要拦的形状。
+- **会话记录**：同一条件 → 不自动提交。记录照常落盘、`status` 改成 `Pending`，命令以非零退出
+  （与「被 `.gitignore` 拦住」同一处置，调用方不会误以为已提交）。回到工作分支重跑同一 session 即收敛。
+- **归档提醒**：任务有 `meta.pr_ref` 时不提示 `task tracker push`——issue 由 PR body 的 `Closes`
+  在合并时关闭，而收尾时远端必然还开着。
+- **工作流文本**：`workflow.md` 的 Phase 3 与 `specrune-finish-work` 技能必须写出上面的顺序；
+  没有远端 / 没有 PR 流程的项目省略 push 与开 PR，收尾提交仍在任务分支上。
+
+### 已知边界 {#wrapup-known-limits}
+
+- 判据只看 `branch` / `base_branch` 两个字段：任务从未记录分支时，`task start` 的既有校验负责提醒。
+- 纯本地、直提仓库（`branch == base_branch`）由既有的「两字段相同即拒绝」处理，不是本节范围。
+
 ## 附录
 
 > 本节是来历、权衡与实测记录；判据与契约在正文，锚点位置未变。
