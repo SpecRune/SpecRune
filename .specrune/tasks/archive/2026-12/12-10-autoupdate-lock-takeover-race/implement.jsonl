@@ -1,0 +1,7 @@
+{"file":".specrune/spec/upgrade-contract.md","reason":"自动升级的触发判据、动作与幂等契约；锁条款所在，本任务要按新实现修订"}
+{"file":".specrune/spec/core/storage-guidelines.md","reason":"本仓锁纪律的通用条款：平台差异分文件、Windows 上的互斥必须有真覆盖、不 skip"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"修 bug 先加复现测试；辅助进程写法；跳过必须先自证前提"}
+{"file":".specrune/spec/engineering.md","reason":"Go 依赖选型：标准库优先，x/sys 是平台差异收敛点"}
+{"file":".specrune/spec/core/error-handling.md","reason":"降级也要留日志：加锁失败且不是被占用时写一行"}
+{"file":".specrune/tasks/12-10-autoupdate-lock-takeover-race/review.md","reason":"评审账本：fix 轮按 open / fixed 的 finding 逐条处理"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"写代码时遵守注释与文档约定（非必要不写注释、只解释为什么）；lint 与 go fix 门禁"}

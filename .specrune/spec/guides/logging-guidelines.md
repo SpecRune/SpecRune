@@ -24,7 +24,10 @@
 
 **现有的日志文件只有一个**：`.specrune/.state/auto-update.log`，受众是「自动跟随升级出了问题、事后
 排障的人」——升级在后台跑，没人盯着终端。每次触发先写摘要（命令与跳过原因），detached 子进程的
-stdout/stderr 也写这里。达到 256 KiB 时下一次触发在写摘要前改名为 `auto-update.log.1`，只留一代；
+stdout/stderr 也写这里。没有触发但环境异常时也留一行：自动升级锁加不上且不是「被占用」（文件系统
+不支持文件锁），写锁文件路径与系统错误（req:core/error-handling#degradation-contract）；被占用是
+并发钩子的常态，不记。达到 256 KiB 时，下一次写日志之前（触发的摘要或加锁失败的那一行）改名为
+`auto-update.log.1`，只留一代；
 改名失败照常追加。契约见 req:upgrade-contract#auto-update-actions。
 
 **日志消息与用户消息是两个受众，格式不混用**；本仓库的默认选择是「不记」而不是「记到某个文件」。

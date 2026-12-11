@@ -1,0 +1,8 @@
+{"file":".specrune/spec/upgrade-contract.md","reason":"核对锁条款与实现一致：内核锁、无过期与接管、锁文件保留、不支持时的表现"}
+{"file":".specrune/spec/core/storage-guidelines.md","reason":"核对平台分文件与 Windows 互斥的真覆盖"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"核对复现测试先行、辅助进程不残留、没有用 skip 绕过"}
+{"file":".specrune/spec/phase2-review.md","reason":"review 闭环契约：账本、fresh 复审、green 判据"}
+{"file":".specrune/spec/engineering.md","reason":"核对没有新增依赖、标准库优先"}
+{"file":".specrune/spec/core/error-handling.md","reason":"核对降级留日志的落点有测试"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"质量门禁：lint、vet、go fix"}
+{"file":".specrune/tasks/12-10-autoupdate-lock-takeover-race/review.md","reason":"评审账本：每轮先验证未结案的 finding，再找新问题"}

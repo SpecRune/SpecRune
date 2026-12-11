@@ -139,8 +139,14 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
   `npx.cmd` / `npx.bat`），detached spawn、不设超时。不加 `--force`，覆盖仍由安装器的
   状态哈希判定。找不到 `npx` 或定位失败时只写状态与手工命令，不假装成功。
 - 每项目每 CLI 版本最多触发一次：`.specrune/.state/auto-update.json` 原子写
-  `lastCheckedVersion`；`.specrune/.state/auto-update.lock`（记录 pid/版本/时间）
-  防并发，30 分钟过期；`disabled` 状态也在锁内写入。抢到锁后重读状态：记录严格
+  `lastCheckedVersion`；`.specrune/.state/auto-update.lock` 上的**内核文件锁**（Unix
+  `flock`，Windows `LockFileEx`）防并发：谁持有由内核记录，持锁进程一退出（含被宿主
+  超时杀掉）就释放，没有过期锁，也没有接管。实现不去删锁文件（内核锁绑在这份文件上，
+  删了再建就是另一把互不相知的锁），内容记录最后一次拿到锁的 pid/版本/时间，只供
+  排障、不参与判定；`.state/` 可整目录删除的承诺（req:architecture#data-contract）
+  不变——删的那一刻恰好有进程持锁时，最多多触发一轮升级，不丢数据。被占用时本轮
+  跳过、不写状态；文件系统不支持文件锁时同样跳过，并在 `auto-update.log` 留一行。
+  `disabled` 状态也在锁内写入。抢到锁后重读状态：记录严格
   更新时较旧 CLI 无条件让位（含 `disabled`），同版本只在非 `disabled` 时放弃。
   失败不重试同一版本。
 - **完成判定只看项目骨架**：下一轮检测发现 `.version` 已不落后于记录的
@@ -151,7 +157,8 @@ npx --yes <包名>@<精确版本> <子命令> [参数]
 - 子进程 env 固定 `SPECRUNE_AUTO_UPDATE=0`，安装器再调 CLI 时不会递归触发；Windows
   隐藏控制台窗口，`npx.cmd` 这类 `.cmd` 经 `cmd /d /s /c` 拉起。
 - 日志追加到 `.specrune/.state/auto-update.log`，含本次命令与跳过原因；子进程的 stdout/stderr 也写
-  这里。日志达到 256 KiB 时，下一次触发在写摘要之前把它改名为 `auto-update.log.1`，只留一代；
+  这里。日志达到 256 KiB 时，下一次写日志之前（触发的摘要，或加锁失败的那一行）把它改名为
+  `auto-update.log.1`，只留一代；
   改名失败（Windows 下旧进程仍握着句柄）照常追加，不阻断触发。轮转挡不住一次进行中的失控写入，
   只保证每次触发之前回到上限以内。
 

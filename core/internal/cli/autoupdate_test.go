@@ -5,13 +5,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"specrune/internal/specrune"
 )
@@ -186,8 +188,10 @@ func TestAutoUpdateRunsOncePerCLIVersion(t *testing.T) {
 	}
 }
 
-// TestAutoUpdateLiveLockBlocksAndExpiredLockIsTakenOver 覆盖锁的两种归属。
-func TestAutoUpdateLiveLockBlocksAndExpiredLockIsTakenOver(t *testing.T) {
+// TestAutoUpdateLiveLockBlocksAndStaleLockFileDoesNot 覆盖锁的两面：别的进程持有时
+// 本轮不触发；锁文件里留着上一个进程的旧内容时照常触发——内容与修改时间都不
+// 参与，被杀的持锁者不会留下一把要等的锁。
+func TestAutoUpdateLiveLockBlocksAndStaleLockFileDoesNot(t *testing.T) {
 	root, _ := initProject(t)
 	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
 		t.Fatal(err)
@@ -199,26 +203,31 @@ func TestAutoUpdateLiveLockBlocksAndExpiredLockIsTakenOver(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	live, _ := json.Marshal(autoUpdateLockFile{PID: 42, Version: "0.9.4", CreatedAt: time.Now().UTC().Format(time.RFC3339)})
-	if err := os.WriteFile(lockPath, live, 0o644); err != nil {
+	stale, _ := json.Marshal(autoUpdateLockFile{PID: 7, Version: "0.9.4", CreatedAt: "2000-01-01T00:00:00Z"})
+	if err := os.WriteFile(lockPath, stale, 0o644); err != nil {
 		t.Fatal(err)
+	}
+
+	// 内容看着早就过期，但锁被另一个句柄持有：内核说了算，内容不算。
+	holder, ok := acquireAutoUpdateLock(root, "0.9.4")
+	if !ok {
+		t.Fatal("前提：本进程先持锁")
 	}
 	maybeTriggerAutoUpdate(root, "0.9.4")
 	if len(rec.commands) != 0 {
 		t.Fatalf("活锁期间不得 spawn: %+v", rec.commands)
 	}
+	holder.release()
 
-	expired, _ := json.Marshal(autoUpdateLockFile{PID: 43, Version: "0.9.4", CreatedAt: time.Now().Add(-autoUpdateLockTTL - time.Minute).UTC().Format(time.RFC3339)})
-	if err := os.WriteFile(lockPath, expired, 0o644); err != nil {
-		t.Fatal(err)
-	}
 	maybeTriggerAutoUpdate(root, "0.9.4")
 	if len(rec.commands) == 0 {
-		t.Fatal("过期锁必须被接管并继续升级")
+		t.Fatal("持锁者退出后必须能继续升级，不受锁文件里旧内容的影响")
 	}
-	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
-		t.Fatalf("检测结束后应释放锁，stat err=%v", err)
+	again, ok := acquireAutoUpdateLock(root, "0.9.4")
+	if !ok {
+		t.Fatal("检测结束后锁应可立即再次获取")
 	}
+	again.release()
 }
 
 // TestAutoUpdateConfigDisabledOnlyChecks 钉住开关：关闭时不 spawn，但状态可见；
@@ -699,9 +708,11 @@ func TestAutoUpdateDoesNotSpawnWhenStateCannotBeWritten(t *testing.T) {
 	if len(rec.commands) != 0 {
 		t.Fatalf("状态写不进去时不得 spawn: %+v", rec.commands)
 	}
-	if _, err := os.Stat(autoUpdateLockPath(root)); !os.IsNotExist(err) {
-		t.Fatalf("放弃 spawn 后仍应释放锁，stat err=%v", err)
+	lock, ok := acquireAutoUpdateLock(root, "0.9.4")
+	if !ok {
+		t.Fatal("放弃 spawn 后仍应释放锁")
 	}
+	lock.release()
 }
 
 // TestFindToolNearSelfPrefersPath 验证真实定位链能命中 PATH 上的 npx。
@@ -965,55 +976,21 @@ func TestAutoUpdateLogRotationFailureStillSpawns(t *testing.T) {
 	}
 }
 
-// TestAutoUpdateReleaseOnlyRemovesOwnLock 钉住 release 的内容校验：不能删别的进程
-// 接管后留下的锁。
-func TestAutoUpdateReleaseOnlyRemovesOwnLock(t *testing.T) {
+// TestAutoUpdateConcurrentAcquireOnlyOneWins 钉住抢锁的互斥：并发竞争者只能有一个
+// 拿到锁。前提是一把残留的旧锁文件——上一个持锁进程被杀后留下的就是它，它不能
+// 挡住后面的人，也不能让后面的人各拿一把。跨进程的那一半由
+// TestAutoUpdateLockReleasedWhenHolderKilled 覆盖，这里只测同进程的多个句柄。
+func TestAutoUpdateConcurrentAcquireOnlyOneWins(t *testing.T) {
 	root, _ := initProject(t)
 	path := autoUpdateLockPath(root)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := json.Marshal(autoUpdateLockFile{
-		PID:       1,
-		Version:   "0.9.4",
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-		Token:     "owner",
-	})
+	stale, err := json.Marshal(autoUpdateLockFile{PID: 7, Version: "0.9.3", CreatedAt: "2000-01-01T00:00:00Z"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, raw, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	(&autoUpdateLock{path: path, token: "other"}).release()
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("release 不得删除 token 不匹配的锁: %v", err)
-	}
-	(&autoUpdateLock{path: path, token: "owner"}).release()
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("release 应删除 token 匹配的锁，stat err=%v", err)
-	}
-}
-
-// TestAutoUpdateConcurrentTakeoverOnlyOneWins 钉住过期锁接管的原子性：并发进程
-// 只能有一个拿到锁，不能互删新锁后同时触发。
-func TestAutoUpdateConcurrentTakeoverOnlyOneWins(t *testing.T) {
-	root, _ := initProject(t)
-	path := autoUpdateLockPath(root)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := json.Marshal(autoUpdateLockFile{
-		PID:       7,
-		Version:   "0.9.3",
-		CreatedAt: time.Now().Add(-autoUpdateLockTTL - time.Minute).UTC().Format(time.RFC3339),
-		Token:     "stale",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, raw, 0o644); err != nil {
+	if err := os.WriteFile(path, stale, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1021,8 +998,10 @@ func TestAutoUpdateConcurrentTakeoverOnlyOneWins(t *testing.T) {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var acquired []*autoUpdateLock
+	start := make(chan struct{})
 	for range workers {
 		wg.Go(func() {
+			<-start
 			if lock, ok := acquireAutoUpdateLock(root, "0.9.4"); ok {
 				mu.Lock()
 				acquired = append(acquired, lock)
@@ -1030,15 +1009,205 @@ func TestAutoUpdateConcurrentTakeoverOnlyOneWins(t *testing.T) {
 			}
 		})
 	}
+	close(start)
 	wg.Wait()
 
 	if len(acquired) != 1 {
-		t.Fatalf("过期锁只能被一个进程接管，实际 %d 个", len(acquired))
+		for _, lock := range acquired {
+			lock.release()
+		}
+		t.Fatalf("并发抢锁只能有一个赢家，实际 %d 个", len(acquired))
 	}
-	for _, lock := range acquired {
+	acquired[0].release()
+
+	again, ok := acquireAutoUpdateLock(root, "0.9.4")
+	if !ok {
+		t.Fatal("释放后应能立即再次拿到锁")
+	}
+	again.release()
+}
+
+const autoUpdateLockHelperEnv = "SPECRUNE_TEST_AUTOUPDATE_LOCK_HOLDER"
+
+// TestAutoUpdateLockHelperProcess 不是用例，是被 TestAutoUpdateLockReleasedWhenHolderKilled
+// 拉起的辅助进程：拿到锁后打印一行，然后等 stdin 到 EOF。
+func TestAutoUpdateLockHelperProcess(t *testing.T) {
+	root := os.Getenv(autoUpdateLockHelperEnv)
+	if root == "" {
+		t.Skip("只在被 TestAutoUpdateLockReleasedWhenHolderKilled 拉起时运行")
+	}
+	lock, ok := acquireAutoUpdateLock(root, "0.9.4")
+	if !ok {
+		fmt.Fprintln(os.Stderr, "辅助进程没拿到锁")
+		os.Exit(3)
+	}
+	defer lock.release()
+	fmt.Println("held")
+	// 父进程不关管道，这里一直等；被杀时进程直接结束，锁随之释放。
+	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
+// TestAutoUpdateLockReleasedWhenHolderKilled 钉住真实场景：持锁的 hook-serve 被
+// 宿主超时杀掉后，下一个进程不必等任何时长就能触发升级。辅助进程持锁期间本进程
+// 抢不到，同时证明跨进程的互斥是真的。
+func TestAutoUpdateLockReleasedWhenHolderKilled(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	holder := exec.Command(os.Args[0], "-test.run=^TestAutoUpdateLockHelperProcess$")
+	holder.Env = append(os.Environ(), autoUpdateLockHelperEnv+"="+root)
+	stdin, err := holder.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = stdin.Close() })
+	stdout, err := holder.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var holderErr bytes.Buffer
+	holder.Stderr = &holderErr
+	if err := holder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = holder.Process.Kill(); _ = holder.Wait() })
+	if line, err := bufio.NewReader(stdout).ReadString('\n'); err != nil || strings.TrimSpace(line) != "held" {
+		t.Fatalf("辅助进程应先拿到锁再报告，实际 %q（%v）\n%s", line, err, holderErr.String())
+	}
+
+	if lock, ok := acquireAutoUpdateLock(root, "0.9.4"); ok {
 		lock.release()
+		t.Fatal("别的进程持锁时本进程不得拿到锁")
 	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("释放后锁应消失，stat err=%v", err)
+	if err := holder.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = holder.Wait()
+
+	// 真实场景的收尾：下一个 hook-serve 进来，不等任何时长就触发升级。
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) == 0 {
+		t.Fatal("持锁进程被杀后，下一个进程应立即触发升级")
+	}
+}
+
+// TestAutoUpdateUnlockMakesLockAvailableBeforeClose 钉住显式解锁本身生效：解锁之后、
+// 句柄还没关，另一个句柄就能拿到锁。release 忽略了解锁的返回值，关句柄也会放锁，
+// 解锁的范围要是和加锁对不上，只有这条用例看得见。
+func TestAutoUpdateUnlockMakesLockAvailableBeforeClose(t *testing.T) {
+	path := filepath.Join(t.TempDir(), autoUpdateLockName)
+	holder, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Close() }()
+	if err := lockAutoUpdateFile(holder); err != nil {
+		t.Fatalf("前提：先持锁，实际 %v", err)
+	}
+	if err := unlockAutoUpdateFile(holder); err != nil {
+		t.Fatalf("解锁失败: %v", err)
+	}
+
+	contender, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = contender.Close() }()
+	if err := lockAutoUpdateFile(contender); err != nil {
+		t.Fatalf("解锁后、关句柄前，另一个句柄应能拿到锁，实际 %v", err)
+	}
+}
+
+// TestAutoUpdateLockFailureLogRotatesWhenOversize 钉住加锁失败那一行也走轮转：这种错误
+// 每轮出现一次，没有轮转日志会无限长。
+func TestAutoUpdateLockFailureLogRotatesWhenOversize(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAutoUpdate, "")
+	withAutoUpdateRecorder(t)
+	oversize := strings.Repeat("x", autoUpdateLogCap) + "\n"
+	logPath, rotatedPath := seedAutoUpdateLog(t, root, oversize, "")
+	oldLock := tryLockAutoUpdateFile
+	t.Cleanup(func() { tryLockAutoUpdateFile = oldLock })
+	tryLockAutoUpdateFile = func(*os.File) error { return errors.New("operation not supported") }
+
+	maybeTriggerAutoUpdate(root, "0.9.4")
+
+	if got := readAutoUpdateLogForTest(t, rotatedPath); got != oversize {
+		t.Fatalf("超限日志应在写加锁失败那一行之前改名为 .log.1，实际 %d 字节（期望 %d）", len(got), len(oversize))
+	}
+	if got := readAutoUpdateLogForTest(t, logPath); strings.Contains(got, "xxxx") || !strings.Contains(got, "! lock:") {
+		t.Fatalf("新日志应只有加锁失败那一行，实际:\n%q", got)
+	}
+}
+
+// TestAutoUpdateLockUnavailableIsLogged 钉住降级也要留日志：文件系统不支持文件锁
+// 这类错误本机造不出来，用接缝替身。被占用是常态，不写日志；其他加锁错误本轮
+// 不触发、不写状态，日志里有一行。
+func TestAutoUpdateLockUnavailableIsLogged(t *testing.T) {
+	root, _ := initProject(t)
+	if err := specrune.WriteInstalledVersion(root, "0.9.3"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envAutoUpdate, "")
+	rec := withAutoUpdateRecorder(t)
+	oldLock := tryLockAutoUpdateFile
+	t.Cleanup(func() { tryLockAutoUpdateFile = oldLock })
+
+	tryLockAutoUpdateFile = func(*os.File) error { return errors.New("operation not supported") }
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if len(rec.commands) != 0 {
+		t.Fatalf("加锁失败时不得 spawn: %+v", rec.commands)
+	}
+	if _, err := os.Stat(autoUpdateStatePath(root)); !os.IsNotExist(err) {
+		t.Fatalf("加锁失败时不得写状态，stat err=%v", err)
+	}
+	logText := readAutoUpdateLogForTest(t, autoUpdateLogPath(root))
+	if !strings.Contains(logText, "! lock: "+autoUpdateLockPath(root)) || !strings.Contains(logText, "operation not supported") {
+		t.Fatalf("加锁失败应留一行带路径与原因的日志:\n%s", logText)
+	}
+
+	tryLockAutoUpdateFile = func(*os.File) error { return errAutoUpdateLockBusy }
+	maybeTriggerAutoUpdate(root, "0.9.4")
+	if got := strings.Count(readAutoUpdateLogForTest(t, autoUpdateLogPath(root)), "! lock:"); got != 1 {
+		t.Fatalf("被占用是常态，不得再写日志，实际 %d 行", got)
+	}
+}
+
+// TestAutoUpdateLockFileRecordsLastHolder 钉住锁文件内容只供排障：拿锁之后改写成
+// 本次持有者，旧内容被覆盖；持锁期间正文照常可读（Windows 的锁范围落在正文之外）。
+func TestAutoUpdateLockFileRecordsLastHolder(t *testing.T) {
+	root, _ := initProject(t)
+	path := autoUpdateLockPath(root)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// 旧内容比新内容长：截断没生效的话 JSON 就不合法。
+	stale := `{"pid":7,"version":"0.1.0","createdAt":"2000-01-01T00:00:00Z","token":"stale-and-long-enough-to-overflow"}`
+	if err := os.WriteFile(path, []byte(stale), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	lock, ok := acquireAutoUpdateLock(root, "0.9.4")
+	if !ok {
+		t.Fatal("旧锁文件不得挡住加锁")
+	}
+	defer lock.release()
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("持锁期间应能读锁文件内容: %v", err)
+	}
+	var recorded autoUpdateLockFile
+	if err := json.Unmarshal(raw, &recorded); err != nil {
+		t.Fatalf("锁文件不是合法 JSON（旧尾巴没截掉？）: %v\n%s", err, raw)
+	}
+	if recorded.PID != os.Getpid() || recorded.Version != "0.9.4" {
+		t.Fatalf("锁文件应记录本次持有者，实际 %+v", recorded)
 	}
 }

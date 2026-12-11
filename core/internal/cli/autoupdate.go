@@ -1,14 +1,12 @@
 package cli
 
 import (
+	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,7 +21,8 @@ import (
 
 // 项目安装自动跟随升级的触发点（req:upgrade-contract#auto-update-contract）。
 //
-// 这里只做四件事：比较版本、同版本去重、原子写状态/锁、detached spawn 现有命令。
+// 这里只做这几件事：比较版本、同版本去重、原子写状态、内核锁防并发、detached
+// spawn 现有命令。
 // 真正的升级逻辑仍属于 `specrune update` 与各宿主插件的 `install`（经 npx 取用，
 // 不依赖全局安装，req:npm/npm-distribution#install-awareness）；
 // 本文件不复制它们的语义，也不新增命令。任何检测或 spawn 失败都在内部吞掉，
@@ -37,8 +36,7 @@ const (
 	// manualProjectUpdate 是项目骨架升级的手工等价命令。
 	manualProjectUpdate = "specrune update --yes"
 
-	autoUpdateSchema  = 1
-	autoUpdateLockTTL = 30 * time.Minute
+	autoUpdateSchema = 1
 
 	// autoUpdateLogCap 是 auto-update.log 触发轮转的大小。正常的自动升级一次写几 KB
 	// （update 的输出加各宿主安装器的输出），256 KiB 够几十次；超过它几乎只可能是子进程失控。
@@ -83,16 +81,15 @@ type autoUpdateSkipState struct {
 	Reason  string `json:"reason,omitempty"`
 }
 
+// autoUpdateLockFile 只供排障，不参与任何判定。
 type autoUpdateLockFile struct {
 	PID       int    `json:"pid"`
 	Version   string `json:"version"`
 	CreatedAt string `json:"createdAt"`
-	Token     string `json:"token,omitempty"`
 }
 
 type autoUpdateLock struct {
-	path  string
-	token string
+	file *os.File
 }
 
 type autoUpdateInstaller struct {
@@ -478,11 +475,11 @@ func quoteDisplayArg(value string) string {
 	return `"` + value + `"`
 }
 
-// rotateAutoUpdateLog 在本次触发写摘要、spawn 之前调用一次：日志达到上限就改名为
+// rotateAutoUpdateLog 在每次往 auto-update.log 写东西之前调用：日志达到上限就改名为
 // auto-update.log.1，只留这一代。改名失败按「不轮转」处理——Windows 下旧进程还握着
 // 句柄时改名会被拒，而日志只服务排障，不能因为它挡住升级。
 //
-// 子进程直接持有日志句柄，这里挡不住一次正在进行的失控写入；它保证的是下一次触发
+// 子进程直接持有日志句柄，这里挡不住一次正在进行的失控写入；它保证的是下一次写日志
 // 之前一定回到上限以内。
 func rotateAutoUpdateLog(repoRoot string) {
 	path := autoUpdateLogPath(repoRoot)
@@ -559,130 +556,80 @@ func writeAutoUpdateState(repoRoot string, state autoUpdateState) error {
 	return specrune.WriteFileAtomic(autoUpdateStatePath(repoRoot), raw, 0o644)
 }
 
-// acquireAutoUpdateLock 用 O_EXCL 抢锁；活锁直接返回 false，超过 30 分钟的锁
-// 视为崩溃残留并接管一次。
+var errAutoUpdateLockBusy = errors.New("auto-update lock held by another process")
+
+// tryLockAutoUpdateFile 是测试接缝：用来造出「文件系统不支持文件锁」这种本机
+// 造不出来的加锁错误。真实路径按平台分文件。
+var tryLockAutoUpdateFile = lockAutoUpdateFile
+
+// withAutoUpdateLockFd 在锁文件的描述符上执行一次系统调用（加锁或解锁）。描述符经
+// SyscallConn 取，不改 poller 状态。回调只在 Control 成功时运行，所以回调里的错误
+// 优先，其次才是 Control 自己的错误。
+func withAutoUpdateLockFd(f *os.File, op func(fd uintptr) error) error {
+	var err error
+	conn, cerr := f.SyscallConn()
+	if cerr != nil {
+		return cerr
+	}
+	cerr = conn.Control(func(fd uintptr) { err = op(fd) })
+	return cmp.Or(err, cerr)
+}
+
+// acquireAutoUpdateLock 加内核排他锁：谁持有由内核记录，持锁进程一退出（含被宿主
+// 超时杀掉）就释放，不存在过期锁，也没有接管。
 //
-// 接管不能「check-then-remove」：两个进程同时看到过期锁时，A 删除并新建后 B 会
-// 再删掉 A 的新锁。这里先用 `<lock>.takeover` 这个独立 O_EXCL 文件把「判定并清除
-// 过期锁」串行化，清除后重试创建；release 也只删除内容 token 属于自己的锁。
+// 锁文件不删除——内核锁绑在这份文件上，删了再建就是另一把互不相知的锁。文件系统
+// 不支持文件锁这类错误留一行日志，不让自动升级无声失效。
 func acquireAutoUpdateLock(repoRoot, cliVersion string) (*autoUpdateLock, bool) {
 	path := autoUpdateLockPath(repoRoot)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, false
 	}
-	token, err := newAutoUpdateLockToken()
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, false
 	}
-	for range 2 {
-		created, err := createAutoUpdateLockFile(path, cliVersion, token)
-		if created {
-			return &autoUpdateLock{path: path, token: token}, true
-		}
-		if !errors.Is(err, fs.ErrExist) {
+	if err := tryLockAutoUpdateFile(file); err != nil {
+		_ = file.Close()
+		if errors.Is(err, errAutoUpdateLockBusy) {
 			return nil, false
 		}
-		if !autoUpdateLockExpired(path) {
-			return nil, false
-		}
-		if !takeOverExpiredAutoUpdateLock(path) {
-			return nil, false
-		}
+		// 这种错误会每轮出现一次，写之前照常轮转，日志不会无限长。
+		rotateAutoUpdateLog(repoRoot)
+		appendAutoUpdateLog(repoRoot, func(w io.Writer) {
+			fmt.Fprintf(w, "  ! lock: %s (%v)\n", path, err)
+		})
+		return nil, false
 	}
-	return nil, false
+	writeAutoUpdateLockInfo(file, cliVersion)
+	return &autoUpdateLock{file: file}, true
 }
 
-func createAutoUpdateLockFile(path, cliVersion, token string) (bool, error) {
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-	if err != nil {
-		return false, err
-	}
+// writeAutoUpdateLockInfo 写下的内容只供排障：读到它的人看到的是最后一次拿到锁的
+// 进程，不代表此刻有人在持有。
+func writeAutoUpdateLockInfo(file *os.File, cliVersion string) {
 	payload, err := json.Marshal(autoUpdateLockFile{
 		PID:       os.Getpid(),
 		Version:   cliVersion,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-		Token:     token,
 	})
 	if err != nil {
-		_ = file.Close()
-		_ = os.Remove(path)
-		return false, err
+		return
 	}
 	if _, err := file.Write(payload); err != nil {
-		_ = file.Close()
-		_ = os.Remove(path)
-		return false, err
+		return
 	}
-	_ = file.Close()
-	return true, nil
+	// 截掉比新内容长的旧尾巴。
+	_ = file.Truncate(int64(len(payload)))
 }
 
-// `<lock>.takeover` 是唯一有权删除过期锁的令牌：并发进程只有一个能创建它，
-// 其余直接放弃本轮。清除后由调用方重新竞争 O_EXCL——如果别的进程先建了新锁，
-// 它会看到一把活锁并正常退出，不会误删。
-func takeOverExpiredAutoUpdateLock(path string) bool {
-	takeoverPath := path + ".takeover"
-	file, err := os.OpenFile(takeoverPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-	if err != nil {
-		if errors.Is(err, fs.ErrExist) && autoUpdateTakeoverExpired(takeoverPath) {
-			_ = os.Remove(takeoverPath)
-		}
-		return false
-	}
-	_ = file.Close()
-	defer func() { _ = os.Remove(takeoverPath) }()
-
-	if !autoUpdateLockExpired(path) {
-		return false
-	}
-	return os.Remove(path) == nil
-}
-
-func autoUpdateTakeoverExpired(path string) bool {
-	info, err := os.Stat(path)
-	if err != nil {
-		return true
-	}
-	return time.Since(info.ModTime()) > time.Minute
-}
-
-func newAutoUpdateLockToken() (string, error) {
-	var buf [12]byte
-	if _, err := rand.Read(buf[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(buf[:]), nil
-}
-
-func autoUpdateLockExpired(path string) bool {
-	info, err := os.Stat(path)
-	if err != nil {
-		return true
-	}
-	created := info.ModTime()
-	var lock autoUpdateLockFile
-	if raw, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(raw, &lock)
-		if parsed, err := time.Parse(time.RFC3339, lock.CreatedAt); err == nil {
-			created = parsed
-		}
-	}
-	return time.Since(created) > autoUpdateLockTTL
-}
-
+// release 显式解锁再关句柄：内核在进程退出时也会放锁，这里不依赖那个时机。
 func (l *autoUpdateLock) release() {
 	if l == nil {
 		return
 	}
-	raw, err := os.ReadFile(l.path)
-	if err != nil {
-		return
-	}
-	var lock autoUpdateLockFile
-	if err := json.Unmarshal(raw, &lock); err != nil || lock.Token != l.token {
-		return
-	}
-	_ = os.Remove(l.path)
+	_ = unlockAutoUpdateFile(l.file)
+	_ = l.file.Close()
 }
 
 // 顺序：PATH → 当前可执行文件同级 → 同级 bin/。Windows 的 npm shim 是
