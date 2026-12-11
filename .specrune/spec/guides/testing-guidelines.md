@@ -207,6 +207,12 @@ styled 档的降级档位由 lipgloss 在**出口处读进程环境**推导，�
 `workflow.md` 的两种占位符（`{task}` 要填、`<task>` 不能填）与各自的计数见
 req:core/workflow-templates#placeholders。
 
+**不是逐字比对、而是断言「含关键句」的守护，关键句要取该面独有的短语。** 泛词（`R7`、`verified`、`逐字节`）
+在同一份文案里本就另有出现，删掉规则本体守护也不红——从没红过的检查什么都证明不了。写完守护做一次负例：
+逐面移除关键句，确认它点名变红，再逐字节还原。本仓的反例：`TestReviewVerifiedNeedsProofEverywhere` 第一版用
+`R7`、`逐字节` 做规范侧的 token，负例实测时删掉 R7 正文、还原纪律两处都不红，改成「R7 变异证据」「变异前逐字节一致」
+才抓得住。
+
 ---
 
 ## 跨平台跳过 {#skip-discipline}

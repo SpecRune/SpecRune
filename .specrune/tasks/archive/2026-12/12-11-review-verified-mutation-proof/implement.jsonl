@@ -1,0 +1,6 @@
+{"file":".specrune/spec/phase2-review.md","reason":"review 闭环契约的权威：R1 状态机、green 判定、守护机制——要改写并新增 R7"}
+{"file":".specrune/spec/subagents.md","reason":"check 子代理的账本与轮次边界（:207-208 要改写）"}
+{"file":".specrune/spec/guides/skill-docs-package.md","reason":"技能包契约 K4/K5/K6/K12 与拆 references 的正例、反例"}
+{"file":".specrune/spec/guides/testing-guidelines.md","reason":"变异验证判据的原文（那一句话要写进技能，不在技能里引用本仓）"}
+{"file":".specrune/spec/workflow-surface-consistency.md","reason":"两套模板文案必须同步的一致性判据与守护"}
+{"file":".specrune/spec/guides/quality-guidelines.md","reason":"分支纪律、提交前自查与 task pr 门禁"}

@@ -56,6 +56,7 @@ earlier events. A finding's current status is its last event.
 Evidence: <reproducible fact, spec clause or acceptance criterion>
 - R1 open: ...
 - Fix1 fixed: ... (needs a fresh round)
+  Proof: mutation — broke src/foo.go:42, `login_test` red on "token != nil"; restored, diff unchanged
 - R2 verified: ...
 
 ### F2 · minor · src/bar.go:17
@@ -88,6 +89,13 @@ Rules:
 - **Status**: `open` → `fixed` (edited, not yet verified) → `verified` (a fresh
   round confirms it); or `rejected` / `deferred` with the reason recorded.
   `reopened` is `open` again. `fixed` is not closed.
+  **What "confirms it" means depends on the finding.** A blocker/major fix that
+  changes runtime behavior needs the fixer's `Proof:` line, with `file:line`:
+  the test went red for the expected reason before the fix, or the fixer broke
+  the fix afterwards and watched a test go red on an assertion (a red build
+  does not count). Without the line the finding stays `fixed`. Minor/nit and
+  fixes with no behavior to break (a rename, a comment, a help string, a spec
+  sentence) are settled by reading the diff. Steps: references/mutation-proof.md.
 - **A round is one fresh check, not one fix.** Fix records hang under the
   finding; they do not open a round.
 - **Candidate vs verdict**: the check agent records `Candidate: green|red` for
@@ -98,8 +106,9 @@ Rules:
 ### Every round
 
 1. Read `review.md` first. Verify every `open` / `fixed` finding against the
-   current diff before looking for anything new: mark it `verified`, reopen it,
-   or carry it forward.
+   current diff before looking for anything new: settle it by the `Status` rule
+   above, reopen it, or carry it forward. A `Proof:` line is evidence to check,
+   not something the check re-performs.
 2. Then look for new findings under a fixed rubric. A finding must trace to
    (a) an acceptance criterion or requirement in `prd.md`, (b) a spec or guide
    in `check.jsonl`, or (c) the checklist in this skill. Anything else is at
@@ -137,7 +146,8 @@ a blocker/major needs the user's agreement.
 The main session drives the loop: fresh check → fix → fresh check. The fix
 round is executed by the **implement** sub-agent. It reads the open findings in
 `review.md`, fixes them one by one, and appends a fix record under each
-(`Fix1 fixed: …`). It does not close findings — only the next fresh check can
+(`Fix1 fixed: …`) and, for a blocker/major fix that changes runtime behavior,
+the `Proof:` line (see `Status`). It does not close findings — only the next fresh check can
 mark them `verified`. When `dispatch.implement` is `inline`, the main session
 executes the fix round itself.
 
@@ -152,29 +162,8 @@ final green.
 
 ### Cloud mirror
 
-`review.md` is the authority. A copy of a round may live on the PR or its issue
-as a comment, but only the **main session** posts it and only after the round is
-recorded. `review.md` is an append-only ledger, so post **just the round you are
-closing** — never re-post the whole file: each round would leave another copy
-and the PR would fill with a growing duplicate of every earlier round.
-
-```bash
-# one round, one comment — push only the latest round's section
-awk '/^### Round 3 /{f=1} f' review.md | specrune task tracker comment <task> --stdin
-specrune task tracker link-pr <task> <PR URL>       # once, to point later rounds at the PR
-```
-
-Adjust the `Round N` pattern to the round being pushed. **Posting one comment
-per round is a hard requirement**, not a style choice: the ledger is append-only
-and the cloud copy must mirror that structure. If a posted round needs a
-correction, post a new comment saying what changed — never edit or delete the
-old one.
-
-A round that posts to the tracker is not a fresh check any more (it wrote
-outside `review.md`), so the check agent never posts — it appends the round and
-returns. Posting is not a review action either: comments carry no review state
-(no approve / request changes), because those would record the agent's verdict as
-the user's.
+Online tracker mode only: one comment per round, only the main session posts.
+Rules: references/cloud-mirror.md.
 
 ## Step 1: Identify what changed
 

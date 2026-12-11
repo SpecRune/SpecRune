@@ -10,9 +10,9 @@ fix → fresh check。每轮 findings 记入任务目录的 `review.md`（`<task
 
 - finding 字段：id（`F1`、`F2`… 跨轮稳定、单调递增）、severity（`blocker` /
   `major` / `minor` / `nit`）、`file:line`、证据、状态。
-- 状态机：`open` → `fixed`（已改，未验证）→ `verified`（fresh 轮确认）；或
-  `rejected` / `deferred`（记录理由）。`reopened` 视为 `open`。`open` / `fixed`
-  都不算关闭。
+- 状态机：`open` → `fixed`（已改，未验证）→ `verified`（fresh 轮确认；修复改变了运行时行为的
+  blocker/major 还要有修复方留下的 `Proof:` 行，见 R7）；或 `rejected` / `deferred`（记录理由）。
+  `reopened` 视为 `open`。`open` / `fixed` 都不算关闭。
 - 只追加：旧事件不删不改；finding 的当前状态 = 最后一条事件。`Round N` 是一次
   fresh check，fix 记录挂在 finding 下，不单独算轮。
 - 账本经 `task add-context` 进入 `implement.jsonl` / `check.jsonl` 后，与其它清单文件一样受
@@ -71,6 +71,24 @@ green；check 子代理只报 `Candidate: green|red`，最终 `Verdict` 与 `tas
 `dispatch.implement=inline` 时 fix 轮由主会话就地执行，其余由 implement 子代理执行。文案权威
 在 `specrune-review` 技能，模板只承载流程与账本位置。
 
+**R7 变异证据**
+
+`verified` 对「修复改变了运行时行为的 blocker/major」多一道要求：修复方留下 `Proof:` 行，证明测试能抓到这个
+bug——测试在修复之前因预期原因红（先写的测试），或修复之后把修复改坏、看到用例红在断言上（红在编译上
+不算——那种变异只证明代码互相引用）。没有这一行的修复停在 `fixed`；其余 finding（minor/nit，以及改名、注释、
+文案、规范句子这类没有行为可改坏的修复）靠 fresh 轮读 diff 确认。终态枚举不因此增加。
+
+- **谁是修复方**：谁改的代码谁留证据——主会话派发的 implement 子代理、inline 模式的主会话，或就地修 mechanical/local 的
+  check 子代理（它那一轮已因编辑而 red，证据仍由它记）。证据紧跟该 finding 的 fix 记录：
+  `Proof: …`，带 `file:line`、测试名、红在哪个断言。变异后测试仍全绿等于没验证：finding 停在 `fixed`，缺的
+  或太弱的测试成为新 finding。
+- **还原纪律**：只还原自己改的那一处，不得用会冲掉未提交修复的 `git checkout -- .` / `git stash` /
+  `git reset --hard`；中途失败先还原再继续；还原后 `git diff` 与 `git diff --cached` 和变异前逐字节一致。
+- **check 只读证据**：核对测试存在、`file:line` 确是修复处、套件现在绿；可重跑测试，不重做变异（check 轮
+  零写入不变）。证据不充分则 reopen 并写明原因。
+- **成本边界**：范围只到行为类 blocker/major，因为每次变异是「改坏-跑-还原」；归档账本里代码类 minor/nit 过半
+  没有可改坏的断言，一刀切会让它们只剩 `deferred`。操作细则在 `specrune-review` 技能的 references，本节只定契约。
+
 ## 已知边界 {#phase2-review-known-limits}
 
 **没有硬闸门。** `task finish` 不检查 `review.md`；模型仍可能跳过循环。缓解是
@@ -106,11 +124,16 @@ green；check 子代理只报 `Candidate: green|red`，最终 `Verdict` 与 `tas
   五宿主源与安装副本都含账本/轮次边界，且锁定 `Candidate:`/`Verdict:` 分工
   （check 不写最终 verdict、不运行 `task finish`）；Codex 保持「默认只报告」。
 - `specrune-review` 三份副本逐字节一致（现有技能副本测试）。
+- `review_mutation_gate_test.go` 的 `TestReviewVerifiedNeedsProofEverywhere`：技能源与两份 references、本文件的
+  R1/R7、两套模板的 review 与 fix 步骤、`.specrune/workflow.md` 都含 `Proof:` 规则的 token，且都不引入新的终态词。
 
 ## 兼容与迁移 {#phase2-review-migration}
 
 `workflow sync` 只补缺失块、不改已有块正文；存量项目通过 `specrune update` 的
 三向合并（文件未被用户改过时）或 `specrune workflow --template native --force`
-拿到新 Phase 2。本仓库的 `.specrune/workflow.md` 是安装副本，同批刷新并更新
-`.template-hashes.json` 的 workflow 哈希（不手改哈希）。未跑过 check 的旧任务没有
-`review.md`；第一轮 check 创建它，trivial 任务不受影响。
+拿到新 Phase 2。本仓库的 `.specrune/workflow.md` 是安装副本**加本仓定制**（比 CLI 模板多 3 行：归档提交
+随 PR 合并），`.template-hashes.json` 记的 workflow 哈希是模板渲染结果，与它不一致是如实状态——工具据此
+把它当用户改过的文件保护。改模板时只手工同步变化的句子，逐字与渲染结果一致；不要 `--force`（会冲掉
+定制），不手改哈希。未跑过 check 的旧任务没有
+`review.md`；第一轮 check 创建它，trivial 任务不受影响。`Proof:` 行只是账本里的一种事件，存量 `review.md`
+不受影响；技能随 CLI 下发，本仓库的已安装副本同批改。

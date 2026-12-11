@@ -576,7 +576,9 @@ invent new standards between rounds.
 A round that edited code, specs, task artifacts, or templates cannot be green:
 if it fixed a mechanical or local issue, its verdict stays red and the next
 fresh round verifies the fix. Writing ` + "`review.md`" + ` is the only permitted
-write and does not make the round red. Green requires **no new blocker/major**
+write and does not make the round red. A blocker/major fix that changes runtime
+behavior is ` + "`verified`" + ` only when its ` + "`Proof:`" + ` line is there (see the
+` + "`specrune-review`" + ` skill). Green requires **no new blocker/major**
 and every finding terminal (` + "`verified`" + ` / ` + "`rejected`" + ` / ` + "`deferred`" + `); ` + "`open`" + ` and
 ` + "`fixed`" + ` are still unfinished. Minor/nit may be deferred with a reason;
 rejecting or deferring a blocker/major needs the user's agreement.
@@ -591,8 +593,11 @@ it hands the ledger to the user instead of opening another round.
 
 Dispatch the implement sub-agent to fix the open findings; when
 ` + "`dispatch.implement`" + ` is ` + "`inline`" + `, fix them in this session instead. The fixer
-reads ` + "`review.md`" + `, fixes each open finding, and appends a fix record under it.
-It does not close findings — only the next fresh check can mark them ` + "`verified`" + `.
+reads ` + "`review.md`" + `, fixes each open finding, and appends a fix record under it;
+for a blocker/major fix that changes runtime behavior it also records the
+` + "`Proof:`" + ` line — the test went red before the fix, or a mutation it ran went red on
+an assertion. It does not close findings — only the next fresh check can mark
+them ` + "`verified`" + `.
 
 Then return to 2.2 with a new check dispatch. Default cap: **3 review rounds**.
 If round 3 is still red, stop and hand the ledger to the user: extend the budget
