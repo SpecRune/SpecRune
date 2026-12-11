@@ -73,6 +73,7 @@ flag:
   --no-probe          写完配置段就停，不联网探测（token 缺失时也落盘；首次使用再验）
   --token-source <S>  令牌来源：auto（默认）/ env / gh / git-credential / az
                       缺省先读 env，落空后兜底本机已登录凭据；显式指定会跳过 host 闸
+                      az 对非云 base_url（公司网关 / 内网 Server）只在显式指定时真的尝试
   --json              机器可读输出
 
 token 从 env 或本机已登录的凭据（gh / git credential / az）来，config 只存变量名、不落 token；
@@ -117,6 +118,12 @@ func (a *App) trackerPlatform(root string, cfg *tracker.Config, explicitSource s
 	source, err := normalizeTokenSource(explicitSource)
 	if err != nil {
 		return trackerConn{}, err
+	}
+	// 显式要 az 但 base_url 不是云域：host 后缀只是「是不是云」的推断，云 ADO
+	// 走公司网关、内网实例只能走 PAT，都不是 host 能裁定的。不拦，但得说清楚
+	// 失败时回来的是什么（端点 401/403），否则用户会以为又踩了一次「静默跳过」。
+	if source == tokenSourceAz {
+		a.warnAADOffCloud(cfg)
 	}
 	if source == tokenSourceAuto || source == tokenSourceEnv {
 		// 旧行为：env 原值直发（凭证文件带换行是常见的）；修剪只用来判空。
@@ -173,7 +180,22 @@ func (a *App) warnCredentialHostMismatch(root string, cfg *tracker.Config) {
 	default:
 		return
 	}
+	if note := trackerRemoteRewriteNote(root); note != "" {
+		msg += "（" + note + "）"
+	}
 	fmt.Fprintf(a.Stderr, "! %s\n", msg) //nolint:errcheck // CLI 打印失败无补救动作
+}
+
+// warnAADOffCloud 在「显式用 az 但 base_url 不是云域」时提醒一句。
+//
+// 不拦：host 后缀是推断不是事实（云 ADO 也可以走公司网关），说明白了把裁定
+// 交给端点；提醒走明文 stderr，--json 载荷不被污染。
+func (a *App) warnAADOffCloud(cfg *tracker.Config) {
+	if cfg.Normalize().Type != "azure-devops" || tracker.IsAzureCloudBaseURL(cfg.BaseURL) {
+		return
+	}
+	fmt.Fprintf(a.Stderr, "! base_url %q 不是 Azure DevOps 云域：Entra（az）令牌只在云端点被接受，被拒绝时会以 401/403 回报；内网 Server 请用 PAT（export %s=<PAT>）\n",
+		cfg.BaseURL, cfg.TokenEnv) //nolint:errcheck // CLI 打印失败无补救动作
 }
 
 func (a *App) trackerInit(args []string) error {
@@ -208,6 +230,13 @@ func (a *App) trackerInit(args []string) error {
 	root, err := a.requireRepo(flags)
 	if err != nil {
 		return err
+	}
+	// 改写规则是配置里的事实，不是错误：一句话说清楚，否则后面的 host 报错
+	// （或不再报错）看起来都莫名其妙。
+	if !jsonMode {
+		if note := trackerRemoteRewriteNote(root); note != "" {
+			a.ui().Println(a.ui().Muted("注意: " + note))
+		}
 	}
 
 	var cfg *tracker.Config

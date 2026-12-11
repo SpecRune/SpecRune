@@ -40,9 +40,12 @@ func (c Credential) normalize() (Credential, error) {
 	}
 }
 
-// IsAzureCloudBaseURL 报告 base_url 是否指向 Azure DevOps 云。
-// 空 base_url 即云端默认地址。Azure DevOps Server（本地版）不支持 Entra 令牌，
-// 只认 PAT，所以它是 AAD 链路上必须拒绝的一侧。
+// IsAzureCloudBaseURL 报告 base_url 是否指向 Azure DevOps 云（按 host 后缀推断）。
+//
+// 这是**推断**，不是裁定：云 ADO 也可以走公司网关（host 不是云域），内网 Server
+// 确实只认 PAT。因此它只用于两件不影响结果的判断——自动凭据链跳过 `az`（白跑一趟
+// 不划算），以及显式 `--token-source az` 时往 stderr 提醒一句。AAD 能不能用由端点
+// 回答（401/403），不由主机名拒绝。
 func IsAzureCloudBaseURL(baseURL string) bool {
 	baseURL = strings.TrimSpace(baseURL)
 	if baseURL == "" {

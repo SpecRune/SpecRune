@@ -94,10 +94,12 @@ func TestNewUnknownPlatform(t *testing.T) {
 	}
 }
 
-func TestNewRejectsAADOffAzureCloud(t *testing.T) {
+// AAD 只跟平台绑定，不跟 host 后缀绑定：base_url 不是云域也可能是云 ADO 走公司
+// 网关，那是不是云由端点回答（401/403），不是由 host 名字推定。
+func TestNewAllowsAADOnAnyAzureBaseURL(t *testing.T) {
 	onprem := Config{Type: "azure-devops", Owner: "o", Project: "p", TokenEnv: "T", BaseURL: "https://tfs.example.com"}
-	if _, err := New(onprem, Credential{Token: "tok", Scheme: SchemeAAD}, nil); err == nil {
-		t.Error("AAD token accepted for Azure DevOps Server")
+	if _, err := New(onprem, Credential{Token: "tok", Scheme: SchemeAAD}, nil); err != nil {
+		t.Errorf("AAD 令牌不该被 host 后缀拒绝: %v", err)
 	}
 	gh := Config{Type: "github", Owner: "o", Project: "p", TokenEnv: "T"}
 	if _, err := New(gh, Credential{Token: "tok", Scheme: SchemeAAD}, nil); err == nil {

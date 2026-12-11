@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -280,16 +281,21 @@ func TestResolveTrackerCredentialSkipsAzOnSelfHostedAzure(t *testing.T) {
 	}
 }
 
-func TestResolveTrackerCredentialRejectsExplicitAzOnSelfHosted(t *testing.T) {
+// 显式要 az 时不再拿 host 后缀拒人：云 ADO 走公司网关时那个判据就是错的。
+// 用户的显式指定优先，裁定交给端点（401/403 带回来）。
+func TestResolveTrackerCredentialAllowsExplicitAzOnSelfHosted(t *testing.T) {
 	cfg := &tracker.Config{Mode: tracker.ModeOnline, Type: "azure-devops", Owner: "o", Project: "p",
 		TokenEnv: "TRACKER_TEST_TOKEN", BaseURL: "https://ado.corp/tfs/DefaultCollection"}
 	run, calls := fakeCredExec(t, map[string]string{"az": "entra\n"}, nil)
-	_, err := resolveTrackerCredential(t.TempDir(), cfg, tokenSourceAz, run)
-	if err == nil || !strings.Contains(err.Error(), "只认 PAT") {
-		t.Errorf("显式 az + 自托管应直接拒绝: %v", err)
+	cred, err := resolveTrackerCredential(t.TempDir(), cfg, tokenSourceAz, run)
+	if err != nil {
+		t.Fatalf("显式 az 应真的去取令牌，实际: %v", err)
 	}
-	if len(*calls) != 0 {
-		t.Errorf("拒绝时不该跑任何命令: %v", callNames(*calls))
+	if cred.Scheme != tracker.SchemeAAD || !strings.HasPrefix(cred.Source, "az:") {
+		t.Errorf("应拿到 AAD 令牌，实际: %+v", cred)
+	}
+	if len(*calls) != 1 || !strings.HasPrefix(callNames(*calls)[0], "az ") {
+		t.Errorf("应只跑一条 az 命令，实际: %v", callNames(*calls))
 	}
 }
 
@@ -302,8 +308,8 @@ func TestExecCredentialCommandHonorsContext(t *testing.T) {
 	}
 }
 
-// 出路提示只列当前平台真能用的来源：不该给 GitLab 用户推荐 gh，
-// 也不该给自托管 Azure 推荐 az。
+// 出路提示只列当前平台真能用的来源：不该给 GitLab 用户推荐 gh。
+// az 对 Azure 总是可显式指定的（host 后缀不裁定能不能用）。
 func TestUsableTokenSources(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -315,7 +321,7 @@ func TestUsableTokenSources(t *testing.T) {
 		{"gitlab", "gitlab", "", []string{"env", "git-credential"}},
 		{"azure-cloud", "azure-devops", "", []string{"env", "git-credential", "az"}},
 		{"azure-legacy-type", "azure", "", []string{"env", "git-credential", "az"}},
-		{"azure-on-prem", "azure-devops", "https://azure.example.com/tfs", []string{"env", "git-credential"}},
+		{"azure-on-prem", "azure-devops", "https://azure.example.com/tfs", []string{"env", "git-credential", "az"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -341,12 +347,69 @@ func TestCredentialCommandKillsHungCommand(t *testing.T) {
 }
 
 // TestCredentialHelperProcess 不是用例本体：它只在本包被当作子进程调用时干活。
+//
+//   - sleep：挂住，验预算到期
+//   - orphan：拉起一个握着 stdout 的孙进程后立刻退出，验 WaitDelay
+//   - env：把凭据子进程的环境变量打一行，验交互提示被关掉
 func TestCredentialHelperProcess(t *testing.T) {
+	mode := ""
 	for i, a := range os.Args {
-		if a == "--" && i+1 < len(os.Args) && os.Args[i+1] == "sleep" {
-			time.Sleep(5 * time.Second)
-			os.Exit(0)
+		if a == "--" && i+1 < len(os.Args) {
+			mode = os.Args[i+1]
+			break
 		}
+	}
+	switch mode {
+	case "sleep":
+		time.Sleep(5 * time.Second)
+		os.Exit(0)
+	case "orphan":
+		// 孙进程继承环境与 stdout：父进程退出后它仍握着管道。
+		child := exec.Command(os.Args[0], "-test.run=TestCredentialHelperProcess", "--", "sleep")
+		child.Stdout = os.Stdout
+		child.Stderr = os.Stderr
+		if err := child.Start(); err != nil {
+			t.Fatalf("spawn grandchild: %v", err)
+		}
+		os.Exit(0)
+	case "env":
+		// 不用 os.Getenv：环境变量读取要在 cli-contract#env-contract-table 登记，
+		// 这里只是把子进程实际拿到的环境打出来（本表只登记 CLI 真正消费的变量）。
+		for _, kv := range os.Environ() {
+			if strings.HasPrefix(kv, "GIT_TERMINAL_PROMPT=") || strings.HasPrefix(kv, "GCM_INTERACTIVE=") {
+				fmt.Println(kv)
+			}
+		}
+		os.Exit(0)
+	}
+}
+
+// 孙进程握着 stdout 时，Run 不能无限挂在读管道上：1s 预算下必须有界返回。
+func TestExecCredentialCommandBoundsOrphanedPipe(t *testing.T) {
+	oldTimeout := credentialCommandTimeout
+	credentialCommandTimeout = 1 * time.Second
+	t.Cleanup(func() { credentialCommandTimeout = oldTimeout })
+
+	start := time.Now()
+	_, err := execCredentialCommand(context.Background(), "", os.Args[0], "-test.run=TestCredentialHelperProcess", "--", "orphan")
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("孤儿管道应报错，而不是当成正常输出")
+	}
+	if limit := credentialCommandTimeout + credentialWaitDelay + 5*time.Second; elapsed > limit {
+		t.Fatalf("应在 %s 内返回，实际 %s——超时挂在孤儿管道上", limit, elapsed)
+	}
+}
+
+// 凭据子进程一律不许交互：git 会直接读 /dev/tty，重定向 stdin 拦不住；
+// GCM 则会弹 GUI。子进程环境里这三个变量必须显式关掉。
+func TestExecCredentialCommandDisablesPrompts(t *testing.T) {
+	out, err := execCredentialCommand(context.Background(), "", os.Args[0], "-test.run=TestCredentialHelperProcess", "--", "env")
+	if err != nil {
+		t.Fatalf("env 子进程应成功: %v", err)
+	}
+	if !strings.Contains(out, "GIT_TERMINAL_PROMPT=0") || !strings.Contains(out, "GCM_INTERACTIVE=never") {
+		t.Fatalf("凭据子进程必须关掉交互提示，实际环境: %q", out)
 	}
 }
 
@@ -485,5 +548,88 @@ func TestTaskDocReadPathRejectsTokenSource(t *testing.T) {
 	}
 	if err := app.cmdTask([]string{"doc", ref, "--token-source"}); err == nil || !strings.Contains(err.Error(), "需要一个取值") {
 		t.Fatalf("裸旗标在读路径也应先报用法错，实际: %v", err)
+	}
+}
+
+// 宿主闸要比对的是仓库真在哪个平台，而不是 git 用来连的地址。
+//
+// 公司环境用 `url.<base>.insteadOf` 把 dev.azure.com 指到本机镜像时，`git remote
+// get-url` 给出 127.0.0.1：拿它比会把「同源」判成「外发」，把已经登录的凭据拦在
+// 外面（用户看到的是一句莫名其妙的话）。
+func TestResolveTrackerCredentialGateUsesCanonicalHost(t *testing.T) {
+	root := t.TempDir()
+	addGitRemote(t, root, "https://dev.azure.com/org/proj/_git/repo")
+	setGitConfig(t, root, "url.http://127.0.0.1:8081/.insteadOf", "https://dev.azure.com/")
+
+	cfg := &tracker.Config{Mode: tracker.ModeOnline, Type: "azure-devops", Owner: "org", Project: "proj",
+		TokenEnv: "TRACKER_TEST_TOKEN", BaseURL: "https://dev.azure.com"}
+	run, calls := fakeCredExec(t, map[string]string{"git": "username=x\npassword=tok\n"}, nil)
+	cred, err := resolveTrackerCredential(root, cfg, "", run)
+	if err != nil {
+		t.Fatalf("同源仓库不该被宿主闸拦下: %v", err)
+	}
+	if cred.Token != "tok" {
+		t.Errorf("令牌 = %q", cred.Token)
+	}
+	// 向谁要凭据也必须是原 host：问 127.0.0.1 要 dev.azure.com 的密码本就没意义。
+	if len(*calls) != 1 || !strings.Contains((*calls)[0].stdin, "host=dev.azure.com") {
+		t.Fatalf("git credential 应针对 dev.azure.com，实际: %+v", *calls)
+	}
+}
+
+// 闸拒绝时把「这个主机名是 insteadOf 改出来的」一起说清楚：
+// 否则用户会去 .git/config 里找一个并不存在的 remote 配置。
+func TestReuseGateErrorExplainsInsteadOfRewrite(t *testing.T) {
+	root := t.TempDir()
+	addGitRemote(t, root, "https://dev.azure.com/org/proj/_git/repo")
+	setGitConfig(t, root, "url.http://127.0.0.1:8081/.insteadOf", "https://dev.azure.com/")
+
+	cfg := &tracker.Config{Mode: tracker.ModeOnline, Type: "azure-devops", Owner: "org", Project: "proj",
+		TokenEnv: "TRACKER_TEST_TOKEN", BaseURL: "https://contoso.visualstudio.com"}
+	run, _ := fakeCredExec(t, nil, nil)
+	_, err := resolveTrackerCredential(root, cfg, "", run)
+	if err == nil {
+		t.Fatal("异源 base_url 应被宿主闸拦下")
+	}
+	if !strings.Contains(err.Error(), "insteadOf") {
+		t.Fatalf("错误应点明 remote 被 insteadOf 改写，实际: %v", err)
+	}
+}
+
+// 显式 az + 非云 base_url：不拦，但要在 stderr 说清失败时的回包形态
+// （否则用户会以为又踩了一次「静默跳过」）；云域与其它平台不刷屏。
+// 警告走明文 stderr：--json 出口连 ANSI 都不允许有。
+func TestWarnAADOffCloud(t *testing.T) {
+	cfg := func(typ, baseURL string) *tracker.Config {
+		return &tracker.Config{Mode: tracker.ModeOnline, Type: typ, Owner: "o", Project: "p", TokenEnv: "TRACKER_TEST_TOKEN", BaseURL: baseURL}
+	}
+	cases := []struct {
+		name    string
+		typ     string
+		baseURL string
+		want    bool
+	}{
+		{"自托管 azure", "azure-devops", "https://ado.corp/tfs/DefaultCollection", true},
+		{"云 azure（空 base_url）", "azure-devops", "", false},
+		{"旧域域名", "azure-devops", "https://org.visualstudio.com", false},
+		{"自托管 github 不关 AAD 的事", "github", "https://ghe.corp/api/v3", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stderr strings.Builder
+			app := &App{Stdout: &strings.Builder{}, Stderr: &stderr, Cwd: t.TempDir()}
+			app.warnAADOffCloud(cfg(tc.typ, tc.baseURL))
+			msg := stderr.String()
+			if tc.want {
+				if !strings.Contains(msg, "401") || !strings.Contains(msg, "PAT") {
+					t.Fatalf("非云 azure 应提醒端点结论与出路，实际: %q", msg)
+				}
+			} else if msg != "" {
+				t.Fatalf("不该提醒，实际: %q", msg)
+			}
+			if strings.Contains(msg, "\x1b[") {
+				t.Fatalf("警告不能带 ANSI: %q", msg)
+			}
+		})
 	}
 }

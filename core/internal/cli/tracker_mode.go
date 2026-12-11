@@ -580,7 +580,7 @@ func (a *App) applyTrackerInit(root string, plan *trackerInitPlan, jsonOut bool)
 		a.ui().OKf("%s 追踪模式: online（%s:%s/%s，token 读 $%s）",
 			a.ui().OkMark(), plan.Config.Type, plan.Config.Owner, plan.Config.Project, plan.Config.TokenEnv)
 	}
-	writeTrackerSourceHint(a, plan)
+	writeTrackerSourceHint(a, root, plan)
 	return nil
 }
 
@@ -593,8 +593,12 @@ func trackerModeLabel(cfg *tracker.Config) string {
 }
 
 // writeTrackerSourceHint 补一行坐标来源：探测静默生效，不说明的话用户看到
-// `github:o/r` 会以为是自己刚敲进去的。
-func writeTrackerSourceHint(a *App, plan *trackerInitPlan) {
+// `github:o/r` 会以为是自己刚敲进去的。顺带说明 insteadOf 改写：setup 阶段
+// 说一次，后面所有 host 报错才看得懂。
+func writeTrackerSourceHint(a *App, root string, plan *trackerInitPlan) {
+	if note := trackerRemoteRewriteNote(root); note != "" {
+		a.ui().Println(a.ui().Muted("注意: " + note))
+	}
 	if plan.Source == "" || plan.Config == nil {
 		return
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -52,15 +53,48 @@ func execCredentialCommand(ctx context.Context, stdin, name string, args ...stri
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
+	// 交互提示必须关在子进程里：git 缺凭据时直接读 /dev/tty（重定向 stdin 拦不住），
+	// GCM 还会弹 GUI。在 agent / CI 里那等于永久挂起，而挂起的人看起来像
+	// 「命令在思考」。关掉之后助手会立刻失败并回落到下一个来源。
+	cmd.Env = append(os.Environ(), credentialEnv()...)
+	// 预算只杀直接子进程是不够的：助手孙进程握着继承来的管道时，Run 会一直挂在
+	// 读管道上，5 秒预算形同虚设（用 `!sleep 30` 复现过，1 秒预算挂了 120 秒）。
+	// 两道闸：进程树收尾 + WaitDelay 到点后由 stdlib 关管道。
+	cmd.WaitDelay = credentialWaitDelay
+	prepareCredentialCommand(cmd)
+	cmd.Cancel = func() error { return killCredentialTree(cmd) }
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	if err != nil {
 		if errors.Is(callCtx.Err(), context.DeadlineExceeded) {
 			return "", fmt.Errorf("%s 超过 %s 未返回（%s）", name, credentialCommandTimeout, credentialStderrSummary(stderr.String()))
+		}
+		if errors.Is(err, exec.ErrWaitDelay) {
+			return "", fmt.Errorf("%s 退出了，但助手子进程还握着输出管道（%s 后强制关闭；%s）",
+				name, credentialWaitDelay, credentialStderrSummary(stderr.String()))
 		}
 		return "", fmt.Errorf("%s: %w（%s）", name, err, credentialStderrSummary(stderr.String()))
 	}
 	return stdout.String(), nil
+}
+
+// credentialWaitDelay 是 ctx 到期后等待 I/O 关闭的上限。
+//
+// 与 specrune.gitWaitDelay 同一个道理：超时只杀直接子进程，孙进程握着管道时
+// Wait 不会返回。WaitDelay 到期后 stdlib 强制关管道，把「挂死」变成「有界失败」。
+const credentialWaitDelay = 2 * time.Second
+
+// credentialEnv 是凭据子进程强制带上的环境：一律不许交互。
+//
+// 变量名按各家助手的实际读法取：git 自己看 GIT_TERMINAL_PROMPT，Git Credential
+// Manager 看 GCM_INTERACTIVE / GCM_GUI_PROMPT。三个都设，任何一个助手都闭嘴。
+func credentialEnv() []string {
+	return []string{
+		"GIT_TERMINAL_PROMPT=0",
+		"GCM_INTERACTIVE=never",
+		"GCM_GUI_PROMPT=false",
+	}
 }
 
 // isSecretAssignment 判 `key=...` 形式的凭据回显（key 大小写无关）。
@@ -175,6 +209,8 @@ func remoteCredentialHost(root string) string {
 	if err != nil {
 		return ""
 	}
+	// 原始 URL：`git remote get-url` 会把公司镜像的 insteadOf 改写带进来，
+	// 拿改写后的 host 比会把「同源」判成「外发」。
 	raw, err := specrune.GitRemoteURL(root, name)
 	if err != nil {
 		return ""
@@ -184,6 +220,16 @@ func remoteCredentialHost(root string) string {
 		return ""
 	}
 	return host
+}
+
+// withRemoteRewriteNote 在「host 闸拒绝」这类主机名看不懂的错误后面补一句
+// 「那主机名是 git 改写出来的」，否则用户会去查一个并不存在的配置项。
+func withRemoteRewriteNote(root, reason string) string {
+	note := trackerRemoteRewriteNote(root)
+	if note == "" {
+		return reason
+	}
+	return reason + "\n  " + note
 }
 
 // reuseAllowed 是防外发的闸门：base_url 一旦显式指向别处，本机已登录的凭据
@@ -211,12 +257,8 @@ func reuseAllowed(cfg *tracker.Config, remoteHost string) (bool, string) {
 // 给 GitLab 用户推 gh 只会多一次无效尝试。
 func usableTokenSources(cfg tracker.Config) []string {
 	platform := cfg.Normalize().Type
-	azUsable := tracker.IsAzureCloudBaseURL(cfg.BaseURL)
 	var out []string
 	for _, source := range tokenSourceChoices {
-		if source == tokenSourceAz && !azUsable {
-			continue
-		}
 		if tokenSourceSupported(source, platform) == nil {
 			out = append(out, source)
 		}
@@ -261,11 +303,14 @@ func resolveTrackerCredential(root string, cfg *tracker.Config, explicit string,
 	if err := tokenSourceSupported(source, typ); err != nil {
 		return tracker.Credential{}, err
 	}
-	// az 拿的是 Entra 令牌，自托管 Azure DevOps Server 只认 PAT：显式指定就直接说清楚，
-	// auto 则干脆不试（跑一趟网络换一个构造期的错，比不跑还差）。
+	// az 拿的是 Entra 令牌，历史上只在云端点可用。但「云不云」由 base_url 的 host
+	// 后缀推定，而云 ADO 走公司网关、内网 Server 只认 PAT，都不是 host 能裁定的：
+	// 显式 --token-source az = 用户要求试一次，不拦（真裁定交给端点）；auto 链仍
+	// 不白跑一趟，但跳过理由要写清是推断，并给出强制尝试的入口。
 	azUsable := tracker.IsAzureCloudBaseURL(cfg.BaseURL)
 	if source == tokenSourceAz && !azUsable {
-		return tracker.Credential{}, fmt.Errorf("--token-source az 只覆盖 Azure DevOps 云：base_url %q 指向自托管 Server，那里只认 PAT。请 export %s=<PAT>", cfg.BaseURL, cfg.TokenEnv)
+		// 显式 opt-in 就放行：真裁定交给端点（401/403 带回来）。
+		azUsable = true
 	}
 	host, err := credentialHost(cfg)
 	if err != nil {
@@ -274,7 +319,7 @@ func resolveTrackerCredential(root string, cfg *tracker.Config, explicit string,
 	if source == tokenSourceAuto {
 		if ok, reason := reuseAllowed(cfg, remoteCredentialHost(root)); !ok {
 			return tracker.Credential{}, fmt.Errorf("%s\n  两条出路：export %s=<令牌>（env 始终直接发往 base_url），或用 --token-source %s 显式指定来源",
-				reason, cfg.TokenEnv, strings.Join(usableTokenSources(*cfg), "|"))
+				withRemoteRewriteNote(root, reason), cfg.TokenEnv, strings.Join(usableTokenSources(*cfg), "|"))
 		}
 	}
 
@@ -340,7 +385,7 @@ func resolveTrackerCredential(root string, cfg *tracker.Config, explicit string,
 		if azUsable {
 			chain = append(chain, credLink{tokenSourceAz, tryAz})
 		} else {
-			azSkipped = "az: 跳过（base_url 指向自托管 Azure DevOps Server，只认 PAT）"
+			azSkipped = "az: 跳过（base_url 不是云域，按 host 判据推断可能只认 PAT；要强制尝试请加 --token-source az）"
 		}
 	}
 

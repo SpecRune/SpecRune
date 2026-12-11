@@ -436,3 +436,74 @@ func addGitRemote(t *testing.T, root, url string) {
 	git("init", "-q")
 	git("remote", "add", "origin", url)
 }
+
+// setGitConfig 往仓库本地配置里写一条（键值两参数）。
+func setGitConfig(t *testing.T, root, key, value string) {
+	t.Helper()
+	cmd := exec.Command("git", "config", key, value)
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git config %s: %v\n%s", key, err, out)
+	}
+}
+
+// TestInitTrackerIgnoresInsteadOfRewrite：公司在 .git/config 里把 dev.azure.com
+// 重写到本机镜像时，`init --tracker online` 仍要能自动填出 azure-devops 坐标；
+// 读改写后的地址只会得到一个认不出的 127.0.0.1。
+func TestInitTrackerIgnoresInsteadOfRewrite(t *testing.T) {
+	app, root := newInitApp(t)
+	addGitRemote(t, root, "https://dev.azure.com/org/proj/_git/repo")
+	setGitConfig(t, root, "url.http://127.0.0.1:8081/.insteadOf", "https://dev.azure.com/")
+
+	if code := app.Run([]string{"init", "--tracker", "online"}); code != 0 {
+		t.Fatalf("退出码 = %d：%s", code, app.Stderr.(*strings.Builder).String())
+	}
+	cfg, err := specrune.LoadConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext, ok := cfg.ExternalTracker()
+	if !ok {
+		t.Fatal("应写入 external_tracker 段")
+	}
+	if ext.Type != "azure-devops" || ext.Owner != "org" || ext.Project != "proj" {
+		t.Fatalf("坐标应来自原始 URL，实际: %+v", *ext)
+	}
+	if ext.BaseURL != "" {
+		t.Errorf("云形态的 base_url 应留空，实际 %q", ext.BaseURL)
+	}
+	// 改写是配置事实，得在输出里说一声；静默会把下一句 host 报错变成谜语。
+	if !strings.Contains(app.out(), "insteadOf") {
+		t.Errorf("输出应点明 insteadOf 改写：%s", app.out())
+	}
+}
+
+// TestProbeTrackerRemoteUsesCanonicalURL：探测与提示共用同一条读法。
+func TestProbeTrackerRemoteUsesCanonicalURL(t *testing.T) {
+	root := t.TempDir()
+	addGitRemote(t, root, "https://dev.azure.com/org/proj/_git/repo")
+	setGitConfig(t, root, "url.http://127.0.0.1:8081/.insteadOf", "https://dev.azure.com/")
+
+	cfg, source, ok := probeTrackerRemote(root)
+	if !ok {
+		t.Fatal("带 insteadOf 改写的仓库仍应探测出平台")
+	}
+	if cfg.Owner != "org" || cfg.Project != "proj" || cfg.Type != "azure-devops" {
+		t.Errorf("探测结果 = %+v", cfg)
+	}
+	if source != "git-remote:origin" {
+		t.Errorf("来源 = %q", source)
+	}
+	if note := trackerRemoteRewriteNote(root); !strings.Contains(note, "insteadOf") {
+		t.Errorf("改写提示 = %q", note)
+	}
+}
+
+// TestTrackerRemoteRewriteNoteSilentWithoutRewrite：没改写就不该刷屏。
+func TestTrackerRemoteRewriteNoteSilentWithoutRewrite(t *testing.T) {
+	root := t.TempDir()
+	addGitRemote(t, root, "git@github.com:o/r.git")
+	if note := trackerRemoteRewriteNote(root); note != "" {
+		t.Errorf("无改写时的提示 = %q，应为空", note)
+	}
+}
