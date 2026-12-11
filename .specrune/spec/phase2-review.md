@@ -131,7 +131,9 @@ bug——测试在修复之前因预期原因红（先写的测试），或修�
 
 `workflow sync` 只补缺失块、不改已有块正文；存量项目通过 `specrune update` 的
 三向合并（文件未被用户改过时）或 `specrune workflow --template native --force`
-拿到新 Phase 2。本仓库的 `.specrune/workflow.md` 是安装副本，同批刷新并更新
-`.template-hashes.json` 的 workflow 哈希（不手改哈希）。未跑过 check 的旧任务没有
+拿到新 Phase 2。本仓库的 `.specrune/workflow.md` 是安装副本**加本仓定制**（比 CLI 模板多 3 行：归档提交
+随 PR 合并），`.template-hashes.json` 记的 workflow 哈希是模板渲染结果，与它不一致是如实状态——工具据此
+把它当用户改过的文件保护。改模板时只手工同步变化的句子，逐字与渲染结果一致；不要 `--force`（会冲掉
+定制），不手改哈希。未跑过 check 的旧任务没有
 `review.md`；第一轮 check 创建它，trivial 任务不受影响。`Proof:` 行只是账本里的一种事件，存量 `review.md`
 不受影响；技能随 CLI 下发，本仓库的已安装副本同批改。
