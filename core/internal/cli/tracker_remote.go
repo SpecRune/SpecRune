@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -143,6 +144,8 @@ func probeTrackerRemote(root string) (cfg tracker.Config, source string, ok bool
 	if err != nil {
 		return tracker.Config{}, "", false
 	}
+	// 读 .git/config 里的原值，不读 `git remote get-url`：后者会应用
+	// `url.<base>.insteadOf`，公司镜像/网关会把坐标改成本机地址。
 	raw, err := specrune.GitRemoteURL(root, name)
 	if err != nil {
 		return tracker.Config{}, "", false
@@ -152,4 +155,26 @@ func probeTrackerRemote(root string) (cfg tracker.Config, source string, ok bool
 		return tracker.Config{}, "", false
 	}
 	return cfg, "git-remote:" + name, true
+}
+
+// trackerRemoteRewriteNote 用一行话说明「remote 被 insteadOf 改写过」。
+//
+// 改写本身对 git 是正常的（公司镜像、网关常见），但它把「仓库在哪个平台」与
+// 「本机凭据该发给谁」都搅混了。探测与宿主闸现在都读原值，这句提示是给用户的
+// 解释：报错里的主机名可能是哪个、为什么不再报错。无改写时返回 ""。
+func trackerRemoteRewriteNote(root string) string {
+	name, err := specrune.DefaultRemoteName(root)
+	if err != nil {
+		return ""
+	}
+	canonical, err := specrune.GitRemoteURL(root, name)
+	if err != nil {
+		return ""
+	}
+	rewritten, err := specrune.RewrittenGitRemoteURL(root, name)
+	if err != nil || rewritten == "" || rewritten == canonical {
+		return ""
+	}
+	return fmt.Sprintf("%s 的 URL 被 git 的 url.*.insteadOf 改写为 %s；追踪坐标与凭据 host 都读原值 %s",
+		name, redactURLUserinfo(rewritten), redactURLUserinfo(canonical))
 }

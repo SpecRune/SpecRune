@@ -140,11 +140,43 @@ func HasGitRemote(dir string) bool {
 	return err == nil && code == 0 && strings.TrimSpace(out) != ""
 }
 
-// GitRemoteURL 返回某个 remote 的 URL。
+// GitRemoteURL 返回某个 remote 的**原始** URL（.git/config 里写的那一条）。
+//
+// 读 `git config --get-all remote.<name>.url` 的第一条，而不是 `git remote get-url`：
+// 后者会应用 `url.<base>.insteadOf` 重写，公司环境里把 github/dev.azure.com 指到本机
+// 镜像或网关是常见做法，于是「仓库在哪个平台」会被读成本机地址——探测认不出
+// 平台、宿主闸还会把已登录的凭据判成外发。原始值才是坐标；多条 URL 时第一条是
+// fetch 地址（`git config --get` 返回的反而是最后一条，即 push 地址）。
 //
 // 非 git 目录、remote 不存在、URL 为空都返回错误：调用方（init 的追踪探测）
 // 把这些一律当成「没探测到」并静默退化——git 不可用不该成为 init 的失败点。
 func GitRemoteURL(dir, name string) (string, error) {
+	if strings.TrimSpace(name) == "" {
+		return "", errors.New("remote 名为空")
+	}
+	code, out, err := RunGit([]string{"config", "--get-all", "remote." + name + ".url"}, dir)
+	if err != nil {
+		return "", err
+	}
+	if code != 0 {
+		return "", fmt.Errorf("remote %q 没有 URL", name)
+	}
+	// 一个 remote 可以配多条 URL（第一条 fetch、第二条 push）：`git config --get`
+	// 返回**最后**一条，也就是 push 地址。坐标要的是 fetch 那条，与
+	// `git remote get-url` 同一条，所以自己取第一条。
+	urls := nonEmptyLines(out)
+	if len(urls) == 0 {
+		return "", fmt.Errorf("remote %q 没有 URL", name)
+	}
+	return urls[0], nil
+}
+
+// RewrittenGitRemoteURL 返回 git 实际用来连的 URL（`git remote get-url`），
+// 即应用过 `url.<base>.insteadOf` 之后的值。
+//
+// 只用于诊断：它与 GitRemoteURL 不同就说明仓库配置里有一条改写规则，用户看到的
+// 报错里的主机名可能因此不是仓库真正的平台。把这条规则当成坐标用会认错平台。
+func RewrittenGitRemoteURL(dir, name string) (string, error) {
 	if strings.TrimSpace(name) == "" {
 		return "", errors.New("remote 名为空")
 	}

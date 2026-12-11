@@ -99,8 +99,14 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
 - **认错比不认坏**：host 认不出、路径段数不对、`file://` 与本地路径一律返回 false，调用方
   退回原来的交互问答/用法错，不新增错误。显式平台与探测平台不一致时也不混填
   owner/repo——那属于另一个平台，拼起来过不了 `Validate`。
-- 探测纯本地，不发网络请求、不读 `.git/config`、不向上或向下搜索其他 git 仓库（父目录不是
-  仓库时猜子目录会猜错），`--no-probe` 的语义不受影响。
+- 探测纯本地，不发网络请求、不向上或向下搜索其他 git 仓库（父目录不是
+  仓库时猜子目录会猜错），`--no-probe` 的语义不受影响。坐标读的是 `.git/config` 里的
+  **原始** `remote.<名>.url`，不是 `git remote get-url` 的输出：后者会应用
+  `url.<base>.insteadOf`，公司环境把 `dev.azure.com` 指到本机镜像/网关是常见做法，
+  用改写后的 host 当坐标会让平台认不出、宿主闸把已登录的凭据判成外发。一个 remote 配了
+  多条 URL 时取第一条（fetch 那条，与 `git remote get-url` 的缺省同一条；`git config --get`
+  返回的反而是最后一条，即 push 地址）。两者不同时
+  输出一行「origin 的 URL 被 git 的 url.*.insteadOf 改写为 X」，改写后的值只用于诊断。
 
 探测静默生效，所以结果必须可见：非 `--json` 时在 OK 行后打一行
 `追踪配置来自 git remote origin（github:o/r）`；`--json` 的输出多一个
@@ -137,7 +143,7 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
 | `env` | — | 全部 | `pat` |
 | `gh` | `gh auth token --hostname <host>` | GitHub | `pat` |
 | `git-credential` | `git credential fill`（stdin 给 `protocol=https` + `host`） | 全部（https 凭据） | `pat` |
-| `az` | `az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798` | Azure DevOps 云 | `aad` |
+| `az` | `az account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798` | Azure DevOps | `aad` |
 
 - **顺序**：`env` 命中即用（旧行为，优先级不变）；`auto` 兜底依次试 `gh`（仅 GitHub）/
   `git-credential`（全部）/ `az`（仅 Azure DevOps）。GitLab 没有命令行凭据助手，只剩 https 凭据。
@@ -150,18 +156,25 @@ API 地址），但 SaaS 平台的 `base_url` 本来就该空，所以「空位�
 - **`--token-source`**：`auto|env|gh|git-credential|az`。显式值跳过 host 闸、**不写** config；
   来源与平台不匹配（`gh` 对 GitLab、`az` 对 GitHub）在跑命令前就报错。`init --no-probe` 不取
   令牌也要先校验取值，`task doc` 只在 `--refresh` / `--set` 上认它（读路径不联网）。闸拒绝时
-  提示的「可显式指定的来源」按平台与云判据过滤（GitLab 不列 `gh`，自托管 Azure 不列 `az`）。
+  提示的「可显式指定的来源」只按平台过滤（GitLab 不列 `gh`），`az` 对 Azure 总是列出。
+- **AAD 与「云」的判据**：`az` 令牌是 Entra Bearer，PAT 走 `SetBasicAuth("", token)`、AAD 走
+  `Authorization: Bearer`，二选一不混发。`base_url` 的 host 后缀（`dev.azure.com` /
+  `*.visualstudio.com` / `*.azure.com`）只是「是不是云」的**推断**，不是事实：云 ADO 走公司
+  网关时 host 不是云域，内网 Server 本来就只认 PAT——两种都不是 host 名能裁定的。因此
+  `tracker.New` 不再按 `base_url` 拒 AAD（只保留「AAD 仅用于 azure-devops」这条平台校验）；
+  自动兜底链对非云 `base_url` 仍不追加 `az`（attempts 里记一行「按 host 判据推断可能只认 PAT；
+  要强制尝试请加 --token-source az」），而显式 `--token-source az` **真的会跑**，并在 stderr
+  警告一句「非云域失败会以 401/403 回报」。裁定权交给端点。
 - **`--token-source env`** 要求 env 已设置，落空直接报错，不退化到兜底——显式指定就是不许
   别的来源顶上。
-- **AAD 只对云**：`az` 令牌是 Entra Bearer，只在 `azure-devops` 且 `base_url` 指向云
-  （`dev.azure.com` / `*.visualstudio.com` / `*.azure.com`）时可用；Azure DevOps Server 只认 PAT，
-  这个组合在 `tracker.New` 里直接拒绝。PAT 走 `SetBasicAuth("", token)`，AAD 走
-  `Authorization: Bearer`，二选一，不混发。判据在 CLI 侧先过一次：非云的 azure 链**不追加** `az`
-  （attempts 里留一行「跳过」），显式 `--token-source az` 也直接报错，不去跑一条注定白跑的
-  命令。
 - **不缓存**：每次命令现取。`az` 的 Entra 令牌约 1 小时过期，缓存它等于自带一个过期时钟。
 - **子进程**：每次调用 5 秒超时、不经 shell、链预算 `3 × 5s`（hang 住的助手不能拖死整个命令）；
-  预算耗尽记「链预算耗尽，未执行」，不让后面没跑的命令背锅。stderr 摘要里形如 `password=` /
+  预算耗尽记「链预算耗尽，未执行」，不让后面没跑的命令背锅。**超时必须是真的**：只杀直接
+  子进程不够，助手孙进程握着继承来的 stdout 管道时 `cmd.Run` 会一直挂在读管道上，5 秒预算
+  形同虚设。因此每次调用都设 `WaitDelay`、按进程树收尾（Unix 新进程组 `-pid`，Windows
+  `taskkill /F /T`），并把 `GIT_TERMINAL_PROMPT=0` / `GCM_INTERACTIVE=never` /
+  `GCM_GUI_PROMPT=false` 强制写进子进程环境——git 缺凭据时直接读 `/dev/tty`（重定向 stdin
+  拦不住），GCM 还会弹 GUI，在 agent 里那等于永久挂起。stderr 摘要里形如 `password=` /
   `x-access-token=` / `username=` / `token=` / `Authorization:` 的行一律丢弃；保留行里 URL 的
   用户信息段（`user:pass@`，或令牌当用户名的 `<token>@`——CI 里常见）整体抹成 `***@`，因为
   凭据助手出错时常把整条 URL 回显进诊断句。

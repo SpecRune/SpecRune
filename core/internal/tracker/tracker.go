@@ -277,9 +277,10 @@ func New(cfg Config, creds Credential, client *http.Client) (Platform, error) {
 		if cfg.Type != "azure-devops" {
 			return nil, fmt.Errorf("%s 令牌只用于 Azure DevOps，当前平台是 %s", SchemeAAD, cfg.Type)
 		}
-		if !IsAzureCloudBaseURL(cfg.BaseURL) {
-			return nil, fmt.Errorf("%s 令牌只对 Azure DevOps 云有效，base_url %s 指向本地 Server，只能用 %s", SchemeAAD, cfg.BaseURL, SchemePAT)
-		}
+		// 不再拿 IsAzureCloudBaseURL 拦 AAD：base_url 的 host 只是「是不是云」的
+		// 间接推断，云 ADO 走公司网关时那个判断就是错的。两者要不要配对由 CLI
+		// 层据用户意图（--token-source az）决定，最终由端点回答（ADO Server 回
+		// 401，报错里带状态码）。
 	}
 	if client == nil {
 		client = &http.Client{Timeout: 60 * time.Second}
