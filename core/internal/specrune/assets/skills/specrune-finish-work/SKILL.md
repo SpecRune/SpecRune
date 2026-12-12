@@ -81,4 +81,19 @@ the directory to `.specrune/tasks/archive/<YYYY-MM>/`, clears session pointers,
 and commits. It marks the task `completed` — except `canceled`, which keeps its
 status and empty completion date. Skip when there is no task.
 
+## Where the wrap-up commits go
+
+All three commits — work, session record, `chore(task): archive …` — belong to
+the task branch and to its PR, before it merges. Two rules:
+
+- **Merging is the user's action.** Push the task branch and open the PR when the
+  project uses one; never `gh pr merge`, never merge into the base branch, never
+  push to base.
+- **Record and archive on the branch.** `task archive` refuses to archive on the
+  base branch when the task records another work branch, and `session record`
+  skips its auto-commit in the same situation (the record is written and left
+  `pending`, the command exits non-zero). Re-run on the task branch to converge.
+
+No remote or no PR flow: skip the push, keep the commits on the task branch.
+
 Final commit order: work commit → session record → `chore(task): archive ...`.

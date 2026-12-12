@@ -189,15 +189,17 @@ Full text: specrune context --mode phase --step N.N
 
 ### Phase 3: Finish
 
-Verify every acceptance criterion, update stale specs, commit, archive.
+Verify every acceptance criterion, update stale specs, commit, open the PR, then
+record and archive — all on the task branch, before it merges. Merging is the
+human's call.
 
 ~~~ Per-turn breadcrumb: Phase 3 (status='completed')
 [workflow-state:completed]
 Phase 3 — Finish. Active task: {task}
 Step 3.1 load specrune-update-spec. For each structured decision summary, promote only cross-task, long-lived, verifiable, currently valid rules with clear target/conflict/supersedes relation; otherwise prompt.
 Read the target spec before editing, skip typo-level changes, and auto-write only that summary; preserve source task and the supersedes relation, never scan whole design or write session/mem; failure must not block archive.
-Step 3.2 commit code and spec updates together.
-Step 3.3 every acceptance criterion backed by a passing test, then: specrune task archive <task>
+Step 3.2 commit code and spec updates together, push the task branch, open the PR (body: Closes #<issue>). Never merge it, never push to base — merging is the user's call.
+Step 3.3 every acceptance criterion backed by a passing test, then on the task branch: specrune task finish; specrune session record …; specrune task archive <task>; push. Those commits belong to this PR.
 Full text: specrune context --mode phase --step N.N
 [/workflow-state:completed]
 
@@ -314,15 +316,27 @@ deferring a blocker/major needs the user's agreement.
 
 If the change introduced a contract the specs do not describe, update them now.
 
-#### 3.2 Commit changes [required · once]
+#### 3.2 Commit and open the PR [required · once]
 
-Commit code and spec updates together.
+Commit code and spec updates together. Then push the task branch and open the
+PR (body: "Closes #<issue>" when the task is tracked online). Stop there:
+merging is the user's action — do not run gh pr merge, do not merge into the
+base branch yourself, and never push to base. No remote or no PR flow? Skip the
+push/PR half and keep the commit on the task branch.
 
-#### 3.3 Wrap-up
+#### 3.3 Record and archive on the branch
 
-Verify every acceptance criterion in prd.md is backed by a passing test, then:
+Verify every acceptance criterion in prd.md is backed by a passing test, then on
+the task branch and **before the PR merges**:
 
+    specrune task finish
+    specrune session record --title "…" --commit "<work commits>" …
     specrune task archive <task>
+    git push
+
+The record and the archive commits belong to this PR, not two patches after
+it. Archiving on the base branch after a merge bypasses review, so the tool
+refuses it, and session record skips its auto-commit in the same situation.
 
 Archive flips the status to completed and moves the directory to
 .specrune/tasks/archive/<YYYY-MM>/. A canceled task keeps its status and its

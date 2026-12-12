@@ -549,6 +549,14 @@ func (r *recorder) autoCommitWorkspace() string {
 
 	var paths []string
 	if taskName != "" {
+		// 收尾提交属于任务的那条 PR：在合并后的 base 分支上自动提交等于绕过 review。
+		// 不报错：记录已经落盘，报错会让调用方以为整件事失败；只跳过提交并说清楚去哪补。
+		if base, work := wrapupBranchConflict(r.repoRoot, taskName); base != "" {
+			r.logf("[WARN] 当前在 base_branch %q 上，而任务的工作分支是 %q。", base, work)
+			r.logf("[WARN] 收尾提交（会话记录 / 归档）属于那条 PR，跳过自动提交；记录已写入磁盘。")
+			r.logf("[WARN] 去任务分支补一次提交：git switch %s && git add .specrune/sessions && git commit", work)
+			return CommitOutcomeBlocked
+		}
 		paths = SafePathsToAdd(r.repoRoot, taskName, r.recordRel)
 	} else {
 		// 当前任务未知（0 个或 ≥2 个并行会话）。不要退回「遍历 tasks_dir」，那会把别的任务

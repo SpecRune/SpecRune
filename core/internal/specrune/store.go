@@ -1199,7 +1199,49 @@ func validateBranchMetadata(data map[string]any, taskName, repoRoot string, skip
 			"    specrune task archive %s --skip-branch-validation   # 不记录分支，只归档",
 			taskName, baseBranch, taskName, taskName)
 	}
+
+	// 收尾提交不能落到 base 分支上（req:task-lifecycle#wrapup-rides-the-pr）。
+	// 判据要窄：任务必须记着一个与 base_branch 不同的工作分支；纯本地仓库、直提
+	// 仓库（branch == baseBranch）早已被上一条拦住。命中这条通常意味着「已经合并、
+	// 在 master 上补收尾」，而那两笔提交于是绕过了这条任务的 PR。
+	if branch != "" && baseBranch != "" && branch != baseBranch {
+		if cur := CurrentBranchName(repoRoot); cur != "" && cur == baseBranch {
+			return warnings, fmt.Errorf("拒绝归档 %q：当前在 base_branch %q 上，而任务的工作分支是 %q。\n"+
+				"收尾提交（会话记录 / 归档）属于任务的那条 PR，必须在合并前、在任务分支上完成；"+
+				"在合并后的 %q 上补提等于绕过 review。\n"+
+				"  两条出路：\n"+
+				"    git switch %s && specrune session record … && specrune task archive %s\n"+
+				"    specrune task archive %s --skip-branch-validation   # 明确不要这条约束时",
+				taskName, baseBranch, branch, baseBranch, branch, taskName, taskName)
+		}
+	}
 	return warnings, nil
+}
+
+// wrapupBranchConflict 报告「现在提交收尾内容会落到 base_branch 上」。
+//
+// 会话记录与归档都是任务那条 PR 的一部分（req:task-lifecycle#wrapup-rides-the-pr），
+// 自动提交在合并后的 base 分支上补写等于绕过 review。判据与归档校验共用：任务
+// 记着一个与 base_branch 不同的工作分支，而当前恰好就在 base_branch 上。
+// 返回空串表示不冲突。
+func wrapupBranchConflict(repoRoot, taskName string) (baseBranch, workBranch string) {
+	taskDir, err := ResolveTaskDir(taskName, repoRoot)
+	if err != nil {
+		return "", ""
+	}
+	task, err := LoadTask(taskDir)
+	if err != nil || task == nil {
+		return "", ""
+	}
+	branch := StripBlank(str(task.Raw["branch"]))
+	base := StripBlank(str(task.Raw["base_branch"]))
+	if branch == "" || base == "" || branch == base {
+		return "", ""
+	}
+	if cur := CurrentBranchName(repoRoot); cur == "" || cur != base {
+		return "", ""
+	}
+	return base, branch
 }
 
 // 依赖表的小工具（req:task-decomposition#task-depends-on-contract）

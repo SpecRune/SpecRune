@@ -586,6 +586,33 @@ func TestRemoteStateHintOnlyForOpenRemote(t *testing.T) {
 	}
 }
 
+func TestRemoteStateHintSilentWhenPRLinked(t *testing.T) {
+	root := t.TempDir()
+	if _, err := specrune.InitProject(root, specrune.InitParams{Developer: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := specrune.CreateTask(root, specrune.CreateParams{Title: "任务", Description: "描述", Slug: "hint-pr"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]string{
+		"tracker_remote_state": "open",
+		"pr_ref":               "github:o/r#12",
+	} {
+		if err := specrune.SetTaskMeta(res.TaskDir, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	task, err := specrune.LoadTask(res.TaskDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 有 PR 就靠 PR body 的 Closes 关 issue；收尾又发生在合并之前，此时远端必然还开着。
+	if hint := remoteStateHint(task); hint != "" {
+		t.Errorf("有 pr_ref 时不该提醒 tracker push，得到 %q", hint)
+	}
+}
+
 func TestCacheBodyPrefersRemote(t *testing.T) {
 	if got := cacheBody("本地拼的", "远端回来的\n"); got != "远端回来的\n" {
 		t.Errorf("有远端正文时应用远端，得到 %q", got)

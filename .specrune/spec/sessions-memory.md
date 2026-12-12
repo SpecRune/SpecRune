@@ -262,6 +262,9 @@ title: 会话记录存储改造
    sessions 路径、移除 workspace 路径），提交与「无改动即跳过」幂等机制照旧。
 5. 记录默认 `status: Completed`；自动提交被 gitignore 挡住或失败时改写为
    `status: Pending`（记录已落盘但未提交），重跑同 session 覆盖并重试提交。
+   当前在任务的 `base_branch` 上而任务记着另一个工作分支时同样跳过自动提交
+   （收尾提交随任务 PR 落地，req:task-lifecycle#wrapup-rides-the-pr）：落盘、`Pending`、命令非零退出，
+   回到工作分支重跑即收敛。
 
 不再：追加 journal、生成 index、跨分支取号、并行 worktree 告警。
 

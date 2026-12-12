@@ -1289,6 +1289,12 @@ func remoteStateHint(t *specrune.TaskInfo) string {
 	if t == nil {
 		return ""
 	}
+	// 有 PR 就靠它关：PR body 里的 Closes 在合并时关 issue，再推一次是重复动作。
+	// 收尾发生在合并之前（req:task-lifecycle#wrapup-rides-the-pr），此刻远端必然
+	// 还开着——提醒只会让人以为漏了一步。
+	if ref, _ := t.Meta()["pr_ref"].(string); strings.TrimSpace(ref) != "" {
+		return ""
+	}
 	state, _ := t.Meta()["tracker_remote_state"].(string)
 	if !tracker.IsOpenState(state) {
 		return ""
