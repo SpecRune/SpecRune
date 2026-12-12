@@ -1,6 +1,6 @@
 # 规格索引（单层规格树）
 
-> `.specrune/spec/` 是**单层**规格树：
+> `.specrune/spec/` 是**单层**规格树（本仓库形态：未声明 `packages`）：
 >
 > - **根目录下的 `.md`**（本文件所在处）是产品行为与范围的**权威**（normative），读者是计划与
 >   实现阶段；
@@ -10,6 +10,8 @@
 >
 > 这两类曾经分处 `requirements/` 与 `backend/` 两棵并列子树，靠目录名区分谁是权威。合并成单层后
 > 判据改为**目录深度**：根目录 = 散文（行为契约），子目录 = 实现规范（`isRootProse`）。
+> monorepo 在 `spec/` 下多一层包目录（`<pkg>/<layer>/`），根 vs 子目录的分界不变；
+> 两种布局的判据与路径写法见 req:core/disk-format#spec-layout-shapes。
 > 散文文件的反引号 token 不参与 `path-ref` 校验（多是描述性引用与故意不存在的反例），
 > 但 markdown 链接 `[text](rel-path)` 照查：跳过围栏与行内反引号内的链接，目标剥
 > `#fragment` 后按链接所在目录解析；散文链接的 path-ref 不进 `specs --fix` 自动修复

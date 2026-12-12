@@ -39,14 +39,17 @@ req:core/workflow-templates#workflow-block-counts。
 不带行首锚点的 `rg -c` 会把后两种一起算上，实测得到 **14 / 13 / 12**（按上表顺序：
 scaffold.go / 安装副本 / tdd 模板）——那是「含前缀的行数」，不是块数。**两者没有固定倍数关系**：
 闭块数恒等于开块数，正文引用数则随模板措辞漂移，所以「行数 ÷ 2」也不是判据。规格里曾据此写出
-6 / 4 与 7 两组错误数字。**判据只能是行首开块行**：
+6 / 4 与 7 两组错误数字。**真值只能靠行首开块行数**——那个 `rg` 必须带字符类 `[a-z_-]+`：
+它把 `workflowtemplates.go` 里那行行首散文 `[workflow-state:*]` 排除在外，才得到 8；只写前缀
+`[workflow-state:` 加行首锚则会得到 9。
 
 ```bash
 cd core && rg -n '^\[workflow-state:[a-z_-]+' internal/specrune/scaffold.go \
   ../.specrune/workflow.md internal/specrune/workflowtemplates.go
 ```
 
-三个文件的命中数按上表顺序（scaffold.go / 安装副本 / tdd 模板）依次为 **10 / 10 / 8**。
+三个文件的块数由本节末尾的三条 `has-count` 断言判定；改完模板后跑上面那条命令，
+应该复现同一组数。
 
 **为什么单列成契约**：这份表被 `ValidateWorkflow`、`.specrune/spec/core/disk-format.md` 的
 占位符契约与 req:consistency#breadcrumb-routing 的块级断言同时引用。三处数字不一致时，读取方
@@ -63,11 +66,25 @@ has-count core/internal/specrune/workflowtemplates.go [workflow-state:no_task] 1
 has-count .specrune/workflow.md [workflow-state:no_task] 1
 ```
 
-`has-count` 数的是**整文件字节里的非重叠子串**，没有「行首锚点」概念，因而数不了开块行
-（闭块与正文引用它一并算上）。这也说明上面那条 `rg -n '^\[workflow-state:…'` 只能手工复跑、
-无法写成断言：**块数的自动化守护仍缺**，不是靠这三条补上的。
+`has-count` 数的是**整文件字节里的非重叠子串**，没有「行首锚点」概念。所以它数不了「行首开块行」，
+但**能数闭块**——每个块恰好有一条 `[/workflow-state:` 收尾，而正文引用从不带那个斜杠
+（实测三份副本 10 / 10 / 8，散文里零命中）。块数就由下面三条断言钉住：
 
-| 字符串字面量 | 需要拼接转义 | 全文件 `~~~`，不含反引号字符，是干净的 Go 原始字符串 |
+```assert
+has-count core/internal/specrune/scaffold.go [/workflow-state: 10
+has-count core/internal/specrune/workflowtemplates.go [/workflow-state: 8
+has-count .specrune/workflow.md [/workflow-state: 10
+```
+
+**它守什么、不守什么**：加 / 删 / 改名一个块都会红（计数只看前缀，块名不参与）；而
+**只开不闭**那一个位会漏——闭块数没变。那一侧由 `ValidateWorkflow` 的「每个状态块非空」
+与 `workflow_consistency_test.go` 的块内容断言兜。
+
+**为什么不干脆数开块行**：断言的语言只有字面量，写不出 `[a-z_-]+` 那种字符类。
+退一步只写字面量前缀 `[workflow-state:`：在 `scaffold.go` 与安装副本里它出现 **14 / 13** 次
+（多出的全是正文引用）；而 `workflowtemplates.go` 还有一行行首散文 `[workflow-state:*] blocks, …`，
+前缀 + 行首锚会把它数进去得到 **9**——那个数既不是块数也不是行数。要数的对象必须
+**只有它自己**（req:spec-assertion#spec-assertion-authoring）。
 
 **模板切换契约**（`core/internal/specrune/workflowtemplates.go`）：native 写入后**必须刷新哈希**；非 native 写入后
 **必须移除哈希条目**——否则 update 会静默把用户选定的变体覆盖回 native。
@@ -78,12 +95,20 @@ has-count .specrune/workflow.md [workflow-state:no_task] 1
 
 | 占位符 | 语义 | 处理 | 计数 |
 |---|---|---|---|
-| `{task}` | **待填的模板槽位** | 逐轮渲染填成 `TaskID`（`core/internal/specrune/workflow.go`，req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。**`TaskID` 为空时保留槽位原文** | 三处副本共 **22 处**：native **8**、tdd **6**、安装副本 **8**。**8 个含槽位的块各 1 处**——`no_task` 与 `delegated` **不含**槽位（`TestSlotlessBlocksRenderUnchanged` 钉住） |
-| `<task>` | **命令示例里的读法** | **不填** | 安装副本 **命中 7 行、共 8 处**。**5 处在含槽位的块内**（completed 1 + canceled 4），**另 3 处在步骤体里**（含 `no_task` 块 1 处） |
+| `{task}` | **待填的模板槽位** | 逐轮渲染填成 `TaskID`（`core/internal/specrune/workflow.go`，req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。**`TaskID` 为空时保留槽位原文** | 处数由 req:breadcrumb-task-placeholder#task-placeholder-contract 的三条断言判定。**8 个含槽位的块各 1 处**——`no_task` 与 `delegated` **不含**槽位（`TestSlotlessBlocksRenderUnchanged` 钉住） |
+| `<task>` | **命令示例里的读法** | **不填** | 安装副本 **命中 7 行**；处数由本节末尾的三条断言判定。**5 处在含槽位的块内**（completed 1 + canceled 4），**另 3 处在步骤体里**（含 `no_task` 块 1 处） |
 
 **`<task>` 不填的理由**：填了就是改写**交付给模型的命令原文**，与「输出格式逐字一致」冲突；
-模型能从首行 `Task: <id> (<status>)` 推出该代入什么。真实计数与块归属见
-req:core/disk-format#workflow-placeholders。
+模型能从首行 `Task: <id> (<status>)` 推出该代入什么。**计数与块归属的权威在本节**，
+req:core/disk-format#workflow-placeholders 只是转发，不再各存一份。
+
+处数由下面三条断言判定（`<task>` 与 `{task}` 的命中行不重合，字面量带上括号即可分开）：
+
+```assert
+has-count core/internal/specrune/scaffold.go <task> 8
+has-count core/internal/specrune/workflowtemplates.go <task> 9
+has-count .specrune/workflow.md <task> 8
+```
 
 > **计数纪律**：`grep -c '\-task'` 之类的计数会把两者算在一起。**数 `{task}` 必须带花括号**，
 > 数 `<task>` 必须带尖括号——两者命中行不重合，但 `task` 单词计数重合。

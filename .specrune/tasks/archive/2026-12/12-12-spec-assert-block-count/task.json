@@ -1,0 +1,31 @@
+{
+  "id": "spec-assert-block-count",
+  "name": "spec-assert-block-count",
+  "title": "规格断言支持行首开块行计数",
+  "description": "让 specs --check 能断言「行首开块行」的条数，把 workflow 模板的 10/10/8 块数与 \u003ctask\u003e 占位符计数纳入机械守护，替掉规格里只能靠人复跑 rg 的数字",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-12",
+  "completedAt": "2026-12-12",
+  "branch": "feature/spec-assert-block-count",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/169",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "只改两份规格文件加六条 has-count 断言，无 Go 代码改动；五条验收都落在同一个 specs --check 出口上，拆开只会让断言与散文不同批落地",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "pr_ref": "github:SpecRune/SpecRune#171",
+    "tracker": "github:SpecRune/SpecRune#169",
+    "tracker_remote_state": "open"
+  }
+}

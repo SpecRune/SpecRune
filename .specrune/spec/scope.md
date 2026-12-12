@@ -26,7 +26,7 @@
 | 产品形态 | **CLI（v0.4.0，2026-10-01）** | 零网络服务面；社区 fork（github.com/52mzd/SpecRune）的独立客户端改 Rust 直读 `.specrune/` 文件，磁盘格式契约以 `.specrune/spec/core/disk-format.md` 为锚点 |
 | 数据目录 | 兼容 `.specrune` 目录格式 | 可直接吃现有项目与社区模板 |
 | 核心语言 | **Go 1.27.3** | 作者最熟，以交付速度优先；关键依赖（YAML 子集、终端样式）成熟可用；交叉编译 47 个 target 出静态单二进制。详见 req:engineering#go-engineering-constraints |
-| 并发模型 | goroutine + `net.Conn` deadline | 全阻塞式 I/O 是 Go 的默认范式，不需要额外抽象层；超时用内核层 deadline 实现，不存在 Zig `io.async` 那种静默降级陷阱 |
+| 并发模型 | goroutine + 阻塞式 I/O（stdlib） | 全阻塞式 I/O 是 Go 的默认范式，不需要额外抽象层；传输载体是 stdio 管道（`os.File`），不存在「被寻址的长连接」这类对象，故也没有它的 deadline 语义（req:architecture#injection-bridge-process-shape） |
 | 进程形态 | **无常驻进程** | 注入链是宿主各自持有的 `specrune hook-serve` 子进程，**每次调用现开一个、父子同生共死**（req:architecture#injection-bridge-percall、req:architecture#bridge-no-cache） |
 | 子代理 | **派发归宿主的模型工具：扩展不注册工具、不自带运输层**，只按活动工具名识别本会话的派发面（`acp_delegate` → `subagent` → `Agent`）并把角色映射与纪律注入 prompt 稳定段（req:subagents#subagent-host-dispatch） | 自研 spawn 子进程链路（阻塞事件循环、冷启动、Windows 专有补丁）与 GG/NB 双适配器（约九百行接缝字面量、与宿主 delegate 工具互斥）都已删除。代价明确接受：curated context 改由子代理自己跑 `specrune context compile` 编译（快照与字段不变，记录者变了）。**明确放弃的能力**：主会话崩溃后子代理继续存活——宿主子会话随主进程消亡；没有派发工具的会话里工作流只能就地完成 |
 | 项目命名 | **SpecRune** | 三平台均无同域撞名（req:naming-review#naming-review）；「规范如符文，刻录即持久」贴合「写进 git、跨会话不丢」的本质 |

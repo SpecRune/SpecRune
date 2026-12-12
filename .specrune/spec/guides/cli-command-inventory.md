@@ -102,8 +102,8 @@
 
 ### `context --mode` 的取值校验
 
-取值：`default` / `stable` / `volatile` / `split` / `record` / `packages` /
-`phase`。
+取值与报错文本都从 `sessionModes` 表（`core/internal/cli/context.go`）投影，**本节不抄
+值集**：抄一次就多一处要记得改的地方。
 
 CLI 路径对未知值返 `UsageError`（退出码 2）并列出全部合法值，校验点落在
 `requireRepo` **之前**（`core/internal/cli/context.go` 的 `App.cmdContext`）。渲染层仍保留 default 兜底，供

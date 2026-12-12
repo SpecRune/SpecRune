@@ -12,7 +12,12 @@
 `specrune specs --check [--package PKG] [--verbose] [--json]` / `specrune specs --fix [--package PKG]`
 
 - **进程内实现**：检查无状态、纯只读、面向 CI，直接调进程内实现，无跨进程方法面（req:architecture#daemon-rpc-retired 已标废弃）。
-- 退出码：发现**真错误**（`index-ref` / `path-ref` / `anchor-ref` / `index-orphan` / `assertion`）= 1；干净 = 0；用法错误 = 2（既有约定）。`path-example` 是归类的文档示例，**不计入退出码**（req:consistency#example-classification-exit-code）——「分类」而不是「隐藏」。默认只报计数，`--verbose` 逐条输出；`--json` 始终包含全部条目。
+- 退出码：**警告级**（`IsExampleRef` 认的桶——归类为文档示例、退役块预算、裸行号引用，
+  且无其他问题）= 0；其余一律**真错误** = 1；用法错误 = 2（既有约定）。
+  **本节不列 kind 名单**：分档的唯一判据是 `core/internal/specrune/speccheck.go` 的
+  `IsExampleRef`，名单抄一次就会漏一个新加的类型（`anchor-duplicate` 曾因此不在退出码
+  清单里）。「分类」而不是「隐藏」——默认只报计数，`--verbose` 逐条输出，`--json`
+  始终包含全部条目（req:consistency#example-classification-exit-code）。
 - `--json`：单行 JSON `{"problems": [...]}`，每项含
   `specPath / line / kind / ref / message`；无问题时 `problems` 为空数组。
   来自 markdown 链接检查的条目另带可选 `prose: true` 标记——这类 Ref 的
@@ -37,7 +42,11 @@
   `spec_check.auto_commit: false` 关闭供 CI（只报告不提交）。非 git 仓库降级为只报告。
   修复后剩余真错误 > 0 退 1，干净退 0——CI 可 `--fix` 后直接续闸门。
 
-### 检查范围（六类问题） {#check-scope-classes}
+### 检查范围（按类） {#check-scope-classes}
+
+> 下表只列**有自有语义**的类型；`assertion` 见 req:spec-assertion#spec-assertion，
+> `line-anchor` 见 req:spec-assertion#spec-assertion-noline。不在这里再列一份总表——
+> 表名曾经写死一个类数，加一类就成了错数。
 
 | 类型 | 来源 | 判定 |
 |---|---|---|

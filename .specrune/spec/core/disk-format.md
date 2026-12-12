@@ -12,6 +12,20 @@
 
 ---
 
+## 规范树的两种布局：`<pkg>` 只在 monorepo 出现 {#spec-layout-shapes}
+
+下面目录树里 spec 那一行有两种形态，**同一份代码两种都支持**（`core/internal/specrune/spec.go`
+的 `LoadSpecFile` 按路径段数分流）：
+
+| 形态 | 路径 | 包 | 层 | 何时 |
+|---|---|---|---|---|
+| 单仓库 | `.specrune/spec/<layer>/<file>.md` | 空 | 第三段 | 未声明 `packages` 的项目，**本仓库即此形态** |
+| monorepo | `.specrune/spec/<pkg>/<layer>/<file>.md` | 第三段 | 第四段 | `config.yaml` 声明了 `packages`（`SpecDir(root, pkg)` 拼路径） |
+
+写路径引用时先看自己是哪种形态：把 `<pkg>` 写进单仓库项目的路径会指到一个不存在的目录，
+反过来则会让 monorepo 的层名解析成包名。根目录 vs 子目录的「散文 / 实现约定」分界两形态相同
+（req:consistency#spec-ref-check）。
+
 ## 目录布局 {#directory-layout}
 
 权威出处 `specrune/paths.go` 包注释：
@@ -21,7 +35,8 @@
 .specrune/.version                        项目版本号
 .specrune/.developer                      gitignore 的开发者身份（name=<x>）
 .specrune/workflow.md                     工作流定义 + [workflow-state:*] 面包屑块
-.specrune/spec/<pkg>/<layer>/index.md     规范索引（纯 markdown，无 frontmatter）
+.specrune/spec/<layer>/index.md          规范索引（纯 markdown，无 frontmatter）
+                                          monorepo 为 spec/<pkg>/<layer>/，见下面两种布局
 .specrune/tasks/<MM-DD-slug>/task.json    任务元数据
 .specrune/tasks/<MM-DD-slug>/prd.md       需求
 .specrune/tasks/<MM-DD-slug>/design.md    技术设计（可选）
@@ -124,7 +139,7 @@ req:sessions-memory#record-contract。本节不重复抄一份，否则两边迟
 | 占位符 | 语义 | 处理 | 计数 |
 |---|---|---|---|
 | `{task}` | 待填槽位 | 逐轮渲染填成 `in.TaskID`（`core/internal/specrune/workflow.go`，req:breadcrumb-task-placeholder#breadcrumb-task-placeholder）。**`TaskID` 为空时保留槽位原文** | native **8**、tdd **6**、安装副本 **8**，共 22 处。**8 个含槽位的块各 1 处**——`no_task` 与 `delegated` 不含槽位（`TestSlotlessBlocksRenderUnchanged` 钉住） |
-| `<task>` | 命令示例里的读法 | **不填** | 安装副本 6 行共 7 处。模板侧另有 `scaffold.go` 与 `workflowtemplates.go` 各 6 处 |
+| `<task>` | 命令示例里的读法 | **不填** | 不计入本节——计数与块归属的唯一权威是 req:core/workflow-templates#placeholders |
 
 **`<task>` 不填的理由**：填了就是改写**交付给模型的命令原文**，与「输出格式逐字一致」
 冲突；模型能从首行 `Task: <id> (<status>)` 推出该代入什么。**fork 侧注意：Rust 直读
@@ -281,7 +296,8 @@ push/pull 读到的远端状态。三者都是**缓存，不是权威**——本
 | `priority` | int |
 | `always` | bool |
 
-路径布局 `.specrune/spec/<pkg>/<layer>/<file>.md` 同时是包名与层的推导来源。
+路径布局 `.specrune/spec/<layer>/<file>.md`（monorepo 为 `.specrune/spec/<pkg>/<layer>/<file>.md`）
+同时是包名与层的推导来源，两形态的差别见 req:core/disk-format#spec-layout-shapes。
 
 ---
 
