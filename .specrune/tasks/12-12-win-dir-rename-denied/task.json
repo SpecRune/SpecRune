@@ -3,7 +3,7 @@
   "name": "win-dir-rename-denied",
   "title": "本机含子目录的目录改名被拒，迁移与测试红",
   "description": "定位并消除本机对「含子目录的目录改名」的文件系统级拦截（%TEMP%、仓库、桌面均 Access denied，C:\\Windows\\Temp 正常），让 specrune update 的 rename-dir 迁移与 internal/specrune 的两条迁移用例恢复可跑",
-  "status": "planning",
+  "status": "canceled",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -21,9 +21,9 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "",
+  "notes": "- [2026-12-12] 现场已自愈，实测不复现：含子目录的目录改名在 %TEMP% 恢复正常，internal/specrune 两条迁移用例 PASS、全包 ok 121s。原证据：干净 HEAD worktree 同样红、PowerShell 直接复现、C:\\Windows\\Temp 正常——指向第三方安全软件的按目录保护窗口，不是配置性拒绝。复发时按此查：1) go test ./internal/specrune -run TestExecuteMigrationsRemaps；2) PowerShell 建 a\\child\\f.txt 后改名 a→b，对比 %TEMP% / 仓库目录 / C:\\Windows\\Temp；3) 前三步都红时看安全软件的在访问扫描与受保护文件夹设置。台账见 PR #171 的 review.md F7。",
   "meta": {
     "tracker": "github:SpecRune/SpecRune#170",
-    "tracker_remote_state": "open"
+    "tracker_remote_state": "closed"
   }
 }
