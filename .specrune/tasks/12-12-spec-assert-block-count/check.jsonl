@@ -1,0 +1,3 @@
+{"file":".specrune/spec/core/workflow-templates.md","reason":"核对断言字面量、期望值与正文不再分头维护"}
+{"file":".specrune/spec/spec-assertion.md","reason":"核对裁决段说清了「为什么数闭块」"}
+{"file":".specrune/spec/spec-health.md","reason":"核对体积基线与块数口径不打架"}

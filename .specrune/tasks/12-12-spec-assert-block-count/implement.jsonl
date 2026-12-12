@@ -1,0 +1,5 @@
+{"file":".specrune/spec/core/workflow-templates.md","reason":"块数与占位符计数的权威，本次要被断言接管的表"}
+{"file":".specrune/spec/spec-assertion.md","reason":"断言语法/求值/作者规矩，R3 裁决的落点"}
+{"file":".specrune/spec/spec-health.md","reason":"退役块与体积基线，数块的相邻口径"}
+{"file":".specrune/spec/consistency.md","reason":"断言在退出码分层里的位置"}
+{"file":".specrune/spec/breadcrumb-task-placeholder.md","reason":"{task} 三条既有断言的先例"}

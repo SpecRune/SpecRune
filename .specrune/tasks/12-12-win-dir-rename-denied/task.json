@@ -1,0 +1,29 @@
+{
+  "id": "win-dir-rename-denied",
+  "name": "win-dir-rename-denied",
+  "title": "本机含子目录的目录改名被拒，迁移与测试红",
+  "description": "定位并消除本机对「含子目录的目录改名」的文件系统级拦截（%TEMP%、仓库、桌面均 Access denied，C:\\Windows\\Temp 正常），让 specrune update 的 rename-dir 迁移与 internal/specrune 的两条迁移用例恢复可跑",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-12",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/170",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "tracker": "github:SpecRune/SpecRune#170",
+    "tracker_remote_state": "open"
+  }
+}
