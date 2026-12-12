@@ -44,7 +44,9 @@ specrune skills migrate --scope <global|project> [--dir <路径>] [--skills-dir 
 - `--json` 稳定字段：`adapter` `scope` `sharedRoot` `extraRoots[]` `created[]`
   `updated[]` `skipped[]` `removed[]` `refreshed[]` `warnings[]`；migrate 另有 `moved[]`
   `kept[]`（源侧绝对路径），`adapter` 为 `all`。`refreshed[]` 是被刷新或补进的副本
-  文件绝对路径，没有时省略（req:skills-commands#skills-copy-refresh）。
+  文件绝对路径，没有时省略（req:skills-commands#skills-copy-refresh）。**其余数组字段即使为空
+  也必须是 `[]`、不能是 `null`**：消费方按「键恒在、可能空」写代码，`null` 会把它们逼进
+  双重判空；实现靠构造时初始化成空切片保证，不靠序列化层后处理。
 - 清单是所有权记录：项目 `.specrune/.state/skills.json`，全局
   `~/.agents/skills/.specrune-managed.json`。删除/覆盖只认清单内且哈希匹配的文件；
   用户改过的保留并告警，`--force` 才删/覆盖。清单外文件永不碰。

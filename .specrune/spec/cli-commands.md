@@ -183,7 +183,7 @@ initHelp 必须为三项各给出**条目行**，且关键语义落在条目行�
 | `session record --content-file <路径>` | `cmdSessionRecord`（`internal/cli/session.go`） | 从文件读正文 |
 | `session record --stdin` | `cmdSessionRecord`（`internal/cli/session.go`） | 从 stdin 读正文 |
 | `session record --idempotency-key <键>` | `cmdSessionRecord`（`internal/cli/session.go`） | 幂等键 |
-| `context --mode` 取值清单 | `sessionModes` 表（`internal/cli/context.go`，唯一来源） | 七值：`default / stable / volatile / split / record / packages / phase`；`--step` 仅 phase 用 |
+| `context --mode` 取值清单 | `sessionModes` 表（`internal/cli/context.go`，唯一来源） | 根帮助与报错文本都从这张表投影，**本节不抄值集**：抄一次就多一处要记得改。`--step` 仅 `phase` 用 |
 
 ### 裁决：五个未文档别名删除 {#undocumented-aliases-removed}
 

@@ -4,7 +4,7 @@
 
 ### 规范分层与清单注入 {#spec-layering-and-injection}
 
-规范文件位于 `.specrune/spec/**/*.md`，按目录分层：`.specrune/spec/<package>/<layer>/<file>.md`，包与层从路径推导。规范选取**沿用上游机制，不做自动匹配**：
+规范文件位于 `.specrune/spec/**/*.md`，包与层从**路径**推导，两种布局：单仓库 `.specrune/spec/<layer>/<file>.md`（本仓库即此形态），monorepo 多一层包 `.specrune/spec/<pkg>/<layer>/<file>.md`——判据见 req:core/disk-format#spec-layout-shapes。规范选取**沿用上游机制，不做自动匹配**：
 
 - **显式清单优先**：每个任务有 `implement.jsonl` / `check.jsonl` 两份清单（`task create` 时创建为空，由 AI 在规划阶段逐条填充「文件 + 选中原因」）。子代理注入时按清单逐条物化，受单文件上限与总字节预算裁剪
 - **任务产物**：任务的 `prd.md` / `design.md` / `implement.md` 存在即注入，顺序固定（prd → design → implement）

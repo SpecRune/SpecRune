@@ -65,9 +65,10 @@ has-count .specrune/workflow.md [workflow-state:no_task] 1
 
 `has-count` 数的是**整文件字节里的非重叠子串**，没有「行首锚点」概念，因而数不了开块行
 （闭块与正文引用它一并算上）。这也说明上面那条 `rg -n '^\[workflow-state:…'` 只能手工复跑、
-无法写成断言：**块数的自动化守护仍缺**，不是靠这三条补上的。
-
 | 字符串字面量 | 需要拼接转义 | 全文件 `~~~`，不含反引号字符，是干净的 Go 原始字符串 |
+
+**块数的自动化守护仍缺**（上面三条 `has-count` 只能钉 `no_task` 开块）：改模板时按上面那条
+`rg -n '^\[workflow-state:…'` 手工复跑一次，别读本节数字就当真。
 
 **模板切换契约**（`core/internal/specrune/workflowtemplates.go`）：native 写入后**必须刷新哈希**；非 native 写入后
 **必须移除哈希条目**——否则 update 会静默把用户选定的变体覆盖回 native。

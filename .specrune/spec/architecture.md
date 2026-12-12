@@ -11,10 +11,9 @@ plugins/            五个宿主插件包（opencode / pi / dsh / claude / codex
 core/               Go module 根（独立 module 的理由见下方说明）
   go.mod              module specrune，`toolchain go1.27.3`
   cmd/
-    specrune/        唯一可执行文件 `specrune`：命令 init / context / inject / task /
-                     session / mem / snapshot / subagent /
-                     update / uninstall / ablate / restore / platforms /
-                     workflow（specs / packages 为查询类别名）
+    specrune/        唯一可执行文件 `specrune`。命令**全集**的权威是 `App.Run` 的分发 switch
+                     与 `core/internal/cli/help_test.go` 的 `rootCommands`，本节不抄名单
+                     （req:cli-contract#root-help-contract）
   internal/
     ipc/              LSP 式 Content-Length 分帧（stdio 桥与 cli 共用）——
                       `hook-serve` 在用的传输底座（`frame.go`）
@@ -26,10 +25,11 @@ core/               Go module 根（独立 module 的理由见下方说明）
     cli/              各子命令实现
     mem/              跨平台历史会话检索：各宿主 JSONL / SQLite 的读取、清洗、
                       下钻与关键词检索（req:scope#what-is-in-scope）
+    tracker/          外部任务追踪平台客户端（GitHub / GitLab / Azure DevOps）：
+                      issue 与 work item 的建/改/评/状态映射，纯 HTTP + stdlib，
+                      不反向依赖 cli（req:external-tracker#tracker-command-surface）
     jscompat/         与 JS 运行时逐位等价的原语（大小写折叠、UTF-16 长度、
                       时间戳语义），保证与上游互相认得对方写下的磁盘格式
-    platform/         平台差异收敛点：**目录定位与进程存活探测**（build tag 分文件，
-                      见 req:engineering#windows-go-implementation）
 
 bin/                构建产物（gitignore 掉的 specrune[.exe] 与交叉编译包）
 ```
@@ -225,14 +225,15 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
   `platform.go` 那处紧挨着全 ASCII 的探测表，恰恰是最容易误判为安全的一处。
 - **不是** `cases.Lower` 直调：`SlugifyDeveloperName`（`core/internal/specrune/initbootstrap.go` 的 `lowerCaser`）是
   绕开唯一出处的既有写法，本节**不把它作为范本**，新代码走 `jscompat`。
-- **`Slugify` 与 `SlugifyDeveloperName` 的其余规则不必相同**：
-  后者额外做 NFKD 分解并保留 Unicode 字母数字（`SlugifyDeveloperName` 是全 Unicode
-  目录名），`Slugify` 是 ASCII slug（`[a-z0-9-]`）。**统一的只有大小写映射这一项**，
-  统一它是因为它决定「读不读得懂上游写下的键」，而非外观一致性。
-- **首尾连字符裁剪、空串语义不变**：`Slugify` 的 `Trim(out, "-")`（`core/internal/specrune/io.go` 的 `DefaultPRDContent`）与
-  `core/internal/specrune/store.go` 的 `CreateTask` 的 `slug == ""` 守卫均**保持现状**，本节不改。
-  全非 ASCII 标题（如中文、纯希腊文）得到空串、由守卫报错要求显式 `--slug`，
-  **这与上游一致**，是既定行为而非缺陷。
+- **`Slugify` 与 `SlugifyDeveloperName` 的其余规则不必相同**：后者额外做 NFKD 分解并
+  保留 Unicode 字母数字（`SlugifyDeveloperName` 是全 Unicode 目录名）。`Slugify` 本身
+  已随 slug 推导废除而删除（req:task-lifecycle#slug-explicit-contract），本文不再有
+  「ASCII slug」一侧可对。**统一的只有大小写映射这一项**，统一它是因为它决定
+  「读不读得懂上游写下的键」，而非外观一致性。
+- **`Slugify` 的一整条裁决已被取代**：原先的「首尾连字符裁剪、空串语义不变、
+  以空串守卫报错要求显式 `--slug`」已由 req:task-lifecycle#slug-explicit-contract 取代——
+  `--slug` 现在是必填输入，`CreateTask` 不再推导、`Slugify` 已删除。
+  那段正文保留在 git 历史与 `task-lifecycle.md` 的裁决记录里，本节不再声称有 slug 折叠。
 - **`SanitizeKey` 掩不住映射差异**：它的正则 `[^A-Za-z0-9._-]+` 只把 U+0307 换成
   `_`，`i_stanbul` 与 `istanbul` 照样是两个键。**不要因为「后面还有一层清洗」
   就认为差异被吸收了**。
@@ -246,8 +247,9 @@ req:engineering#runtime-directory-retired / req:engineering#go-engineering-const
 
 - `specrune` 包 `TestDetectPlatformFullCaseMapping`：U+0130 → `i_stanbul`，
   外加 ASCII 快路径；`TestDetectPlatformEnvPrecedence` 锁住两个 env 变量的取值顺序。
-- **`Slugify` 已删除，`TestSlugify` 随之消失**：它的唯一调用点随 `task create` 改用
-  `SlugifyDeveloperName` 而消失（裁决见 `task-lifecycle.md`）。本节不再声称有 slug 折叠覆盖。
+- **`Slugify` 已删除，`TestSlugify` 随之消失**：它是被 req:task-lifecycle#slug-explicit-contract
+  整体废除的（slug 不再推导），不是改成调 `SlugifyDeveloperName`——后者只给开发者工作
+  区与 join 任务命名，两件事没有继承关系。本节不再声称有 slug 折叠覆盖。
   仍活着的 slug 用例只有 `TestSlugifyDeveloperName`（`initbootstrap_test.go`）。
 - **U+03A3 在 `DetectPlatform` 上不可观测，测试不覆盖它**（见 28.2 第 2 类）：
   `SanitizeKey` 正则把 `σ` / `ς` 一并换成 `_`。

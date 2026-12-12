@@ -6,6 +6,10 @@
 
 ### 背景 {#set-status-background}
 
+> **本节是 2026-10-05 的现状描述，已被 req:task-lifecycle#terminal-state-done-merge 与 req:task-lifecycle#task-cancel-and-setmeta 改变**：
+> `task finish` 现在写 `completed` 并**保留**指针（第四个写入者），解绑只由 `IsUnboundStatus`
+> （当前仅 `canceled`）决定。以下正文保留为历史，现行契约见 req:task-set-status-pathway#set-status-contract。
+
 状态的写入者只有三个：`create` → `planning`、`start` → `in_progress`、`archive` → `completed`
 （req:injection-chain#task-state-machine-binding）。**`done` 没有任何写入者**，读侧（子任务进度计数、MY TASKS 过滤）却都认它；
 `notes` 字段同样只有 `create` 置空一处，没有任何写入口。`task finish` 只清会话指针、
@@ -48,10 +52,12 @@
   字段已有内容时换行接续，每条形如 `- [YYYY-MM-DD] <text>`。
 - `--note` 可随任意状态值使用；空文本不追加。不做 note 专用命令。
 
-**终态即解绑**
+**解绑只由 `IsUnboundStatus` 决定**
 
-- 写入 `completed` / `done` 后，解除**所有**指向该任务的会话指针——复用 archive 的
-  同一行为（ClearTaskFromSessions），并回报被清数量。
+- 解绑条件是「这个任务不会再需要上下文」，**不是「它完成了」**：写入 `canceled` 时解除
+  **所有**指向该任务的会话指针（复用 archive 的 `ClearTaskFromSessions`），并回报被清数量；
+  写入 `completed` **不清指针**——`completed` 面包屑靠指针存活才渲染得出来
+  （req:task-lifecycle#terminal-contract、req:task-lifecycle#terminal-state-done-merge）。
 - 写入 `planning` / `in_progress` 不触碰指针；已解绑的不会被自动恢复，需要重新绑定。
 - **req:task-lifecycle#task-cancel-and-setmeta 追记**：解绑条件由 `IsTerminalStatus` 改为 `IsUnboundStatus`——写入
   `canceled` 同样解除全部指针（它不再是在手工作），但它不写 `completedAt`、不计入
@@ -59,7 +65,8 @@
 
 **完成日期跟随状态**
 
-- 写终态 → `completedAt` = 今天；写 `planning` / `in_progress` → `completedAt` 置空。
+- 写终态 → `completedAt` = 今天，**已有值不覆盖**（首次完成日期不可变，
+  req:task-lifecycle#terminal-state-done-merge）；写 `planning` / `in_progress` → `completedAt` 置空。
 - 置空是为了可逆：把任务从终态拉回进行中时不留脏日期。
 - **req:task-lifecycle#task-cancel-and-setmeta 追记**：写 `canceled` 与写 `planning` / `in_progress` 同归「置空」——没做完
   就不留完成日期（req:task-lifecycle#cancel-contract）。
@@ -97,9 +104,10 @@
 
 ### 守护机制 {#set-status-guard}
 
-- `internal/cli` 的 set-status 端到端用例：`done` 一次写全（status / completedAt /
-  notes / 解绑）、`notes` 连续追加两行且首条原文完好、白名单报错（非法值与缺参各一，
-  断言错误文本含五个可用值——req:task-lifecycle#task-cancel-and-setmeta 追记，`canceled` 加入词表）、裸 `--note` 拒绝
+- `internal/cli` 的 set-status 端到端用例：`completed` 一次写全（status / completedAt /
+  notes）且**不解绑**、`canceled` 一次写全（含解绑）、`notes` 连续追加两行且首条原文完好、
+  白名单报错（非法值与缺参各一，断言错误文本含全部四个可用值——
+  req:task-lifecycle#task-cancel-and-setmeta 追记后词表为 `planning` / `in_progress` / `completed` / `canceled`）、裸 `--note` 拒绝
   （裸标志 / `--note=` / 后跟另一选项三态，
   UsageError + 退出码 2 + 不碰盘——吞参会静默丢备注）、`in_progress` 复原
   （completedAt 清空）、无会话身份仍可写、`--json` 五字段契约

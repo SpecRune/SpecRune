@@ -153,12 +153,11 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 根帮助（`specrune` 裸调用 / `help` / `-h` / `--help`）是 agent 从零起步的唯一
 入口，必须自洽、防漂移：
 
-- 覆盖全部根命令：`init` / `context` / `inject` / `packages` / `specs` / `task` /
-  `session` / `mem` / `snapshot` / `skills` /
-  `update` / `uninstall` / `ablate` / `restore` / `platforms` / `workflow` /
-  `version` / `help`，与 cli.go 的分发 switch 一一对应；**清单与帮助两侧必须同步**。
-  实录：`platforms` 与 `workflow` 在 switch 有分支、根帮助却无条目，agent 从根帮助
-  出发看不到它们。
+- 覆盖全部根命令，与 cli.go 的分发 switch 一一对应；**清单与帮助两侧必须同步**。
+  命令全集的唯一来源是 `App.Run` 的分发 switch 与 `core/internal/cli/help_test.go` 的
+  `rootCommands`（`TestDispatchCoversEveryRootCommand` / `TestRootHelpCoversCommands` 双向锁），
+  **本节不抄名单**——抄一次就多一处要记得改的地方，实录：`platforms` 与 `workflow` 在
+  switch 有分支、根帮助却无条目，agent 从根帮助出发看不到它们。
 - 任务组段落覆盖 task 全部子命令（实录：漏 `set-base-branch`）。
 - 文档化根级别名：`tasks` → `task list`、`spec` → `specs`、`snapshots` →
   `snapshot`。
@@ -171,39 +170,16 @@ repoRoot 被劫持、对真实仓库执行了 uninstall。这是**一类**风险
 
 ## 技能安装、scope 与禁用契约 {#skills-contract}
 
-- `specrune skills` 的四个子命令是 `install` / `remove` / `status` / `migrate`；
-  `--adapter` 只接受宿主适配器标识 `opencode` / `pi` / `claude` / `codex` / `dsh`，
-  不是 OS / 机器名；OS 二进制包（`specrune-windows-*`）不是安装器。
-- `--scope` 默认 `global`；`project` 要求目标目录已有 `.specrune/`。`migrate` 的
-  `--scope` 是目标 scope，源是另一侧，且不接受 `--adapter`。
-- `--json` 稳定字段：`adapter` `scope` `sharedRoot` `extraRoots[]` `created[]`
-  `updated[]` `skipped[]` `removed[]` `warnings[]`；migrate 另有 `moved[]` `kept[]`。
-  数组字段即使为空也必须是 `[]`，不能是 `null`。
-- 退出码沿用全局契约：`0` 成功、`1` 执行/环境错误、`2` 用法错误。
-- 清单是所有权记录：项目 `.specrune/.state/skills.json`，全局
-  `~/.agents/skills/.specrune-managed.json`；只删/覆盖清单内且哈希匹配的文件，
-  用户改过的保留并告警，`--force` 才删/覆盖。旧项目没有技能清单时，项目
-  `.specrune/.template-hashes.json` 里的同名条目是兼容基线；覆盖用户改动前
-  把原文件备份为 `<文件名>.bak`。
-- `migrate` 先写目标 scope、后删源清单内哈希匹配的文件；源清单与目标都为空时明确报
-  「没有可迁移的受管技能」，不写盘；同方向重跑时目标已受管，按成功报告无需迁移。
-  反向迁移与重跑收敛。
-- 同一宿主 global / project 互斥；`init` / `update` 检测到两处都有受管技能时只
-  提示迁移，不自动搬。
-- 禁用判据：`not isDir(root/.specrune) or exists(root/.specrune-disabled)`；只影响
-  自动注入与宿主插件，显式 CLI 命令照常可用；`doctor` 报告 `disabled` 与原因。
-- `update` 的 rename-dir 迁移自动清理 `.agents/skills` / `.claude/skills` / `.pi/skills`
-  下未改动的 `specrune-spec-bootstrap` 旧副本（目标已存在时只删源、不改目标）；
-  用户改过的副本保留并报告，`doctor` 对 `.claude/skills` / `.pi/skills` 的残留副本告警。
-- `specrune-setup` 仅显式调用：Claude / Pi / OpenCode 用
-  `disable-model-invocation`，Codex 用 `agents/openai.yaml` 的
-  `policy.allow_implicit_invocation: false`，DSH 以正文首行规则兜底。
-- CLI 二进制全局唯一：`project` 安装不把 CLI 复制进项目；插件 hook 指向全局 CLI
-  （npm 解析路径或 PATH 回退）。`doctor` 报告当前 CLI 与项目 `.specrune/.version`
-  的版本差；插件注入二进制的版本由各安装器 `status` 报告（`doctor` 不执行外部二进制）。
-- `doctor` 检测宿主私有全局技能目录（`~/.codex/skills` / `~/.pi/agent/skills` /
-  `~/.config/opencode/skills` / `$DSH_HOME/skills`）中的同名 `specrune-*` 副本；
-  只告警，不自动删除用户文件。
+> 本节正文已**并入** req:skills-commands#skills-install-modes——那里是技能安装模式、
+> 四个子命令、清单所有权与副本刷新的唯一权威；`:skills-contract` 锚点与本节名保留，
+> 供既有引用方解析。原先在此并列的一份描述缺 `refreshed[]`、且与 skills-commands 各自
+> 漂移，故整块收成一个指针（2026-12-11 规格体检）。
+
+- 本节不再复述子命令、`--adapter` 取值、`--scope` 缺省、`--json` 字段、退出码与清单语义。
+- 仍由本节保留的只有一条边界，因为它跨技能与 CLI 两面：**CLI 二进制全局唯一**——
+  `project` 安装不把 CLI 复制进项目，插件 hook 指向全局 CLI（npm 解析路径或 PATH 回退）；
+  `doctor` 报告当前 CLI 与项目 `.specrune/.version` 的版本差，插件注入二进制的版本由各
+  安装器 `status` 报告（`doctor` 不执行外部二进制）。见 req:core/directory-structure#skills-landing。
 
 ## 自动提交的如实报告 {#ipc-payload-autocommit-reporting}
 
