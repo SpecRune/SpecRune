@@ -418,11 +418,10 @@ func TestSessionLogTimelineExitCodes(t *testing.T) {
 
 // TestSessionLogTimelineNeverTouchesStyle 是「非 TTY / --json 路径零 ANSI」的断言。
 //
-// 强推 styled 档（CLICOLOR_FORCE + COLORTERM）——否则样式层在非 TTY 下压根不渲染，
+// 强推 styled 档（CLICOLOR_FORCE）——否则样式层在非 TTY 下压根不渲染，
 // 断言「输出里没有本来就不会有的东西」，是空转（见 json_style_test.go 文件头）。
 func TestSessionLogTimelineNeverTouchesStyle(t *testing.T) {
 	t.Setenv("CLICOLOR_FORCE", "1")
-	t.Setenv("COLORTERM", "truecolor")
 	root := sessionLogFixture(t, "alice", 3)
 
 	for _, args := range [][]string{

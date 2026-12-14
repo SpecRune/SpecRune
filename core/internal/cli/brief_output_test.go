@@ -606,7 +606,6 @@ func countTaskListRows(out string) int {
 // 沿用真实流的能力判定，而不是对 buffer 重新探测。
 func TestTaskListBudgetPreservesStyle(t *testing.T) {
 	t.Setenv("CLICOLOR_FORCE", "1")
-	t.Setenv("COLORTERM", "truecolor")
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("TERM", "xterm-256color")
 	t.Setenv(specrune.EnvContextID, "")

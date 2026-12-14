@@ -27,7 +27,7 @@ func stripANSI(s string) string {
 
 // TestItems：子任务阵列（1 ■ = 1 项）与边界（req:cli-contract#cli-style-guard：0/非整/满/越界锁死）。
 func TestItems(t *testing.T) {
-	e := NewEnvWith(nil, false, true, true)
+	e := NewEnvWith(nil, false, true)
 	tests := []struct {
 		done, total int
 		want        string
@@ -46,14 +46,14 @@ func TestItems(t *testing.T) {
 	}
 }
 
-// TestItemsCellColors：完成单元落成功色、待办单元落弱化色。
+// TestItemsCellColors：完成单元落成功色、待办单元落弱化色（16 色码，见 style.go）。
 func TestItemsCellColors(t *testing.T) {
-	e := NewEnvWith(nil, true, true, true)
+	e := NewEnvWith(nil, true, true)
 	got := e.Items(2, 5)
-	if strings.Count(got, "\x1b[38;2;86;197;150m■") != 2 {
+	if strings.Count(got, seqOK+"■"+seqReset) != 2 {
 		t.Errorf("完成单元应为成功色 ■×2: %q", got)
 	}
-	if strings.Count(got, "\x1b[2;38;2;139;147;158m□") != 3 {
+	if strings.Count(got, seqMuted+"□"+seqReset) != 3 {
 		t.Errorf("待办单元应为弱化色 □×3: %q", got)
 	}
 }
@@ -61,7 +61,7 @@ func TestItemsCellColors(t *testing.T) {
 // TestStatusPill：三态药丸的符号与语义色绑定，未知状态弱化。
 // ASCII 符号档断言行形（好写好读），styled 档断言同色渲染。
 func TestStatusPill(t *testing.T) {
-	e := NewEnvWith(nil, false, false, true)
+	e := NewEnvWith(nil, false, false)
 	cases := map[string]string{
 		"planning":    "o planning",
 		"in_progress": "* in_progress",
@@ -78,11 +78,11 @@ func TestStatusPill(t *testing.T) {
 	if got := stripANSI(e.StatusPill("planning", 12)); got != "o planning    " {
 		t.Errorf("定宽药丸 = %q", got)
 	}
-	// styled 档符号与标签同色（直接断言 token 返回值：出口链路的降采样
-	// 由库按真实 writer 决定，不属本断言范围）。
-	eStyled := NewEnvWith(nil, true, true, true)
+	// styled 档符号与标签同色（断言语义码本身：16 色是常量，没有 profile
+	// 降采样这一层，出口写什么这里就是什么）。
+	eStyled := NewEnvWith(nil, true, true)
 	pill := eStyled.StatusPill("completed", 0)
-	if !strings.Contains(pill, "✓ completed\x1b[m") || !strings.HasPrefix(pill, "\x1b[38;2;") {
+	if !strings.Contains(pill, "✓ completed"+seqReset) || !strings.HasPrefix(pill, seqOK) {
 		t.Errorf("药丸应整段同色: %q", pill)
 	}
 }
