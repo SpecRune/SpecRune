@@ -1,0 +1,30 @@
+{
+  "id": "cli-drop-charm",
+  "name": "cli-drop-charm",
+  "title": "CLI 交互与样式层去 charm：编号逐行问答 + 固定 16 色 ANSI",
+  "description": "删除 bubbletea/huh/lipgloss/x-term 四个模块：单选改编号逐行问答、样式改固定 16 色 ANSI；降级矩阵与 --json 契约不变，windows/amd64 产物 ≤14.6 MB（现状 16.35 MB）",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "Jia Sui",
+  "assignee": "Jia Sui",
+  "createdAt": "2026-12-14",
+  "completedAt": null,
+  "branch": "cli-drop-charm",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": "https://github.com/SpecRune/SpecRune/issues/172",
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "decompose_reason": "改动集中在一个包（core/internal/ui）与它的 5 个调用点，验收 5 条、交付物 3 项；再切也切不出独立可交付的单元——样式、终端判定、交互三者共用同一个 Env 和同一批测试，分开做每步都红。",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "tracker": "github:SpecRune/SpecRune#172",
+    "tracker_remote_state": "open"
+  }
+}
