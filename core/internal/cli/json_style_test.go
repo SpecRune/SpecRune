@@ -16,14 +16,13 @@ package cli
 //
 // **为什么必须强推 styled 档**：测试注入的 Stdout 是 buffer（非 TTY），
 // `ui.resolve` 因此给 styled=false，样式层在降级档压根不渲染——那样的
-// `--json` 用例即使分支漏了 `return` 也照样全绿，是**空转**的。下面的
-// CLICOLOR_FORCE / COLORTERM 是断言能成立的前提，不是被测行为的一部分：
+// `--json` 用例即使分支漏了 `return` 也照样全绿，是**空转**的。所以下面用
+// CLICOLOR_FORCE=1 把 styled 档强推起来（req:core/ui-guidelines#degradation-matrix）：
 //
-//	CLICOLOR_FORCE=1     resolve: (tty || force) → styled=true（req:core/ui-guidelines#degradation-matrix）
-//	COLORTERM=truecolor  lipgloss 在**出口处**按此推导 profile，才真吐转义序列
+//	CLICOLOR_FORCE=1     resolve: (tty || force) → styled=true
 //
-// 后者的必要性见 req:core/ui-guidelines#test-assertions「断言渲染输出必须钉死终端 profile」：
-// 不钉的话同一条断言本地绿、CI 红（探测输入按平台分叉）。
+// 16 色固定码之后不再需要钉 COLORTERM：序列是常量，出口不按环境推导 profile，
+// 同一句断言在 Windows / Linux / CI 结论一致（req:core/ui-guidelines#test-assertions）。
 
 import (
 	"encoding/json"
@@ -525,7 +524,6 @@ func jsonMemCLI(t *testing.T, sub string, rest ...string) jsonRun {
 func TestJSONCheckpointsNeverTouchStyle(t *testing.T) {
 	// 断言能成立的前提，见文件头：让样式层真的渲染转义序列。
 	t.Setenv("CLICOLOR_FORCE", "1")
-	t.Setenv("COLORTERM", "truecolor")
 
 	for _, tc := range jsonCheckpoints {
 		t.Run(tc.anchor, func(t *testing.T) {
@@ -560,14 +558,13 @@ func assertSingleJSON(t *testing.T, got jsonRun) {
 // 全绿——那时它们锁的是「输出里没有本来就不会有的东西」。
 func TestStyledPathIsObservable(t *testing.T) {
 	t.Setenv("CLICOLOR_FORCE", "1")
-	t.Setenv("COLORTERM", "truecolor")
 	// 宿主 NO_COLOR 一票否决且优先于 CLICOLOR_FORCE（ui/env.go 的
 	// no-color.org 惯例）——不隔离的话本哨兵在 NO_COLOR 宿主上必红
 	//（强制失效→无转义），而它要守护的「样式层活着」结论就环境相关了。
 	t.Setenv("NO_COLOR", "")
 	// TERM=dumb 同为一票否决（styled = (tty||force) && !noColor && !dumb）。
-	// 代理宿主常注入 TERM=dumb——不钉死 TERM，CLICOLOR_FORCE 与 COLORTERM
-	// 都白设，断言照样空转。
+	// 代理宿主常注入 TERM=dumb——不钉死 TERM，CLICOLOR_FORCE 也白设，
+	// 断言照样空转。
 	t.Setenv("TERM", "xterm-256color")
 
 	app, _ := jsonProject(t)

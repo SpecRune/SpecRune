@@ -22,8 +22,8 @@
 
 | 项 | 说明 | 应对 |
 |---|---|---|
-| 依赖面收敛 | 直接依赖 8 个（`charm.land/bubbletea/v2` / `huh/v2` / `lipgloss/v2` / `github.com/charmbracelet/x/term` / `github.com/klauspost/compress` / `golang.org/x/sys` / `golang.org/x/text` / `modernc.org/sqlite`），其余全部 stdlib | SQLite 由 mem 历史会话检索引入（req:scope#what-is-in-scope），是依赖树与体积的最大单项；逐个核过维护状态与许可，见 req:engineering#dependency-selection |
-| 二进制体积 | 静态单文件约 5–12MB | 自用场景不构成问题；不为此引入压缩或裁剪 |
+| 依赖面收敛 | 直接依赖 4 个（`github.com/klauspost/compress` / `golang.org/x/sys` / `golang.org/x/text` / `modernc.org/sqlite`），其余全部 stdlib | SQLite 由 mem 历史会话检索引入（req:scope#what-is-in-scope），是依赖树与体积的最大单项；逐个核过维护状态与许可，见 req:engineering#dependency-selection |
+| 二进制体积 | 静态单文件约 14.5MB（windows/amd64，`-trimpath -ldflags "-s -w"`） | 自用场景不构成问题；实测大头是 `modernc.org/sqlite`（3.24MB）、pclntab（4.37MB）与 stdlib，不为此引入压缩或裁剪 |
 | 上游格式演化 | 0.7.x 仍在 beta，格式可能变动 | 读兼容 + 写扩展命名空间 |
 | Pi 扩展 API 未定版 | `@earendil-works` 与 `@mariozechner` 两套包名并存 | 扩展只依赖最小 `PiApi` 接口并对全部方法做可选探测 |
 | 前缀缓存约束 | 字节稳定性要求需实测验证 | 用注入快照做回归验证 |
@@ -59,15 +59,18 @@
 | 命令行参数解析 | 手写 `parseArgs`（req:core/cli-command-surface#parse-args） | `flag` 在第一个位置参数后停止解析选项，不满足「子命令 + 位置参数 + 任意位置长选项」 |
 | **frontmatter YAML** | 自写子集解析器（`internal/specrune/yaml.go`） | config.yaml 与 frontmatter 只用到注释、`key: value` 标量、缩进嵌套、块/内联序列、引号字符串、布尔整数；`gopkg.in/yaml.v3` 的低维护判断仍然成立 |
 | **跨平台会话读取（mem）** | **`modernc.org/sqlite`** | 纯 Go、无 CGO，`CGO_ENABLED=0` 静态交叉编译不受影响；代价是依赖树扩大与体积上升 |
-| **终端样式** | **`charm.land/lipgloss/v2`** | 颜色降级链、终端 profile 探测、NO_COLOR 支持是最难手写对的兼容性长尾；仅用于人类可读输出，`--json` 与非 TTY 路径禁用（req:cli-contract#cli-interaction-style） |
-| **交互组件** | **`charm.land/huh/v2`** | `MultiSelect` / `Select` + 可访问模式；自研输入循环手感明显更差。仅用于一次性问答，不用于输出 |
-| **终端判定** | **`github.com/charmbracelet/x/term`** | `IsTerminal` 以控制台模式 / termios 探测作判据；stdlib 的 `ModeCharDevice` 会把 `NUL`、`/dev/null` 判成终端。与 huh / bubbletea 自己的终端判定同源，`core/internal/ui` 是全 CLI 唯一入口（req:core/ui-guidelines#scope-and-boundaries） |
+| **终端样式** | **自写（`internal/ui`）** | 五个语义域 = 五个固定 16 色 SGR 码，`styled` 档就是「码 + 原文 + 复位」。真彩需 color profile 推导与降采样链，那正是「同一条断言在 Windows / Linux / CI 结论不一」的根源；16 色由终端主题决定最终观感，跨平台一致（req:cli-contract#cli-interaction-style） |
+| **交互组件** | **自写编号逐行问答** | 选项最多 6 个、只在人手动忽略旗标时出现；打印一屏 + 读一行就够。第三方 TUI 库要接管终端（raw mode、DECRQM/kitty 查询），11-07 DSH 面板空转就是那一类（req:cli-contract#cli-style-contract） |
+| **终端判定** | **`golang.org/x/sys`** | Windows `GetConsoleMode`、Unix `IoctlGetTermios`（`TCGETS`/`TIOCGETA`）；stdlib 的 `ModeCharDevice` 会把 `NUL`、`/dev/null` 判成终端。`core/internal/ui` 是全 CLI 唯一入口（req:core/ui-guidelines#scope-and-boundaries） |
 | **JS 语义兼容** | **`golang.org/x/text`** | 逐位等价的大小写折叠与编码转换（req:architecture#components） |
 
-bubbletea / lipgloss / huh 随交互样式体系引入；`x/sys` 供平台差异收敛点（进程存活探测等）
-使用；`klauspost/compress` 供 mem 读 DSH 的 zstd 会话；`charmbracelet/x/term` 原是 lipgloss 的
-间接依赖，终端判定改用它之后提为直接依赖，模块图与 `go.sum` 不变。各自维护状态与许可已核对，
-无 copyleft 传染风险。
+`x/sys` 同时供平台差异收敛点（进程存活探测、终端判定）与老 conhost 开 VT；
+`klauspost/compress` 供 mem 读 DSH 的 zstd 会话；`golang.org/x/text` 供 JS 语义兼容。
+
+2026-12-14 起，bubbletea / huh / lipgloss / `charmbracelet/x/term` 四个模块连同各自的传递依赖
+（bubbles、ultraviolet、colorprofile、terminfo、runewidth、uniseg、clipboard、catppuccin、
+hashstructure 等）整体退出：样式改固定 16 色、单选改编号逐行问答、终端判定改 `x/sys` 直调。
+同一口径产物 windows/amd64 从 16.35MB 降到 14.5MB；各自维护状态与许可已核对，无 copyleft 传染风险。
 
 ### 已退役：套接字传输、用户级运行时目录与守护进程形态 {#transport-af-unix-retired} {#runtime-directory-retired}
 

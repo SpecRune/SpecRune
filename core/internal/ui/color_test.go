@@ -5,61 +5,56 @@ import (
 	"testing"
 )
 
-// 语义域 → ANSI 映射（req:cli-contract#cli-interaction-style 一色一义）。序列取自 lipgloss v2 的实际编码
-// （SGR 复位为 ESC[m），刻意写成精确断言：色值对被改动时测试先红，
-// 评审时对照 design.md §1 的色板表逐域核对。
+// 语义域 → 固定 16 色 SGR 码（req:cli-contract#cli-interaction-style 一色一义）。
+//
+// 断言写死字节：16 色码是常量，没有 profile 推导、没有背景自适应，同一份断言
+// 在 Windows / Linux / CI 结论一致（design.md D2 换掉真彩的直接目的）。
 
 const (
-	seqAccentDark = "\x1b[38;2;107;161;255m" // #6ba1ff
-	seqOkDark     = "\x1b[38;2;86;197;150m"  // #56c596
-	seqWarnDark   = "\x1b[38;2;224;179;65m"  // #e0b341
-	seqDangerDark = "\x1b[38;2;239;122;109m" // #ef7a6d
-	seqMutedDark  = "\x1b[2;38;2;139;147;158m"
-	seqAccentLite = "\x1b[38;2;43;95;158m" // #2b5f9e
-	seqOkLite     = "\x1b[38;2;39;105;58m" // #27693a
+	seqBold   = "\x1b[1m"
+	seqAccent = "\x1b[94m"
+	seqOK     = "\x1b[32m"
+	seqWarn   = "\x1b[33m"
+	seqDanger = "\x1b[31m"
+	seqMuted  = "\x1b[2;90m"
+	seqReset  = "\x1b[m"
 )
 
-// TestSemanticColorMapping：五语义域在深浅两套背景下各自落到自己的
-// 色值对；muted 额外携带 dim；bold 只加字重不落色。
+// TestSemanticColorMapping：五语义域各落到自己的 16 色码；muted 额外携带
+// dim（≤90 是「墨的减淡」，不算新色相）；bold 只加字重不落色。
 func TestSemanticColorMapping(t *testing.T) {
-	dark := NewEnvWith(nil, true, true, true)
-	if got := dark.Accent("x"); got != seqAccentDark+"x\x1b[m" {
-		t.Errorf("accent(dark) = %q, want %q", got, seqAccentDark+"x\x1b[m")
+	e := NewEnvWith(nil, true, true)
+	cases := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"accent", e.Accent("x"), seqAccent + "x" + seqReset},
+		{"ok", e.OkText("x"), seqOK + "x" + seqReset},
+		{"warn", e.WarnText("x"), seqWarn + "x" + seqReset},
+		{"danger", e.Danger("x"), seqDanger + "x" + seqReset},
+		{"muted", e.Muted("x"), seqMuted + "x" + seqReset},
+		{"bold", e.Bold("x"), seqBold + "x" + seqReset},
 	}
-	if got := dark.OkText("x"); got != seqOkDark+"x\x1b[m" {
-		t.Errorf("ok(dark) = %q, want %q", got, seqOkDark+"x\x1b[m")
-	}
-	if got := dark.WarnText("x"); got != seqWarnDark+"x\x1b[m" {
-		t.Errorf("warn(dark) = %q, want %q", got, seqWarnDark+"x\x1b[m")
-	}
-	if got := dark.Danger("x"); got != seqDangerDark+"x\x1b[m" {
-		t.Errorf("danger(dark) = %q, want %q", got, seqDangerDark+"x\x1b[m")
-	}
-	if got := dark.Muted("x"); got != seqMutedDark+"x\x1b[m" {
-		t.Errorf("muted(dark) = %q, want %q（应含 dim）", got, seqMutedDark+"x\x1b[m")
-	}
-	if got := dark.Bold("x"); got != "\x1b[1mx\x1b[m" {
-		t.Errorf("bold = %q, want 纯字重", got)
-	}
-
-	light := NewEnvWith(nil, true, true, false)
-	if got := light.Accent("x"); got != seqAccentLite+"x\x1b[m" {
-		t.Errorf("accent(light) = %q, want %q", got, seqAccentLite+"x\x1b[m")
-	}
-	if got := light.OkText("x"); got != seqOkLite+"x\x1b[m" {
-		t.Errorf("ok(light) = %q, want %q", got, seqOkLite+"x\x1b[m")
+	for _, c := range cases {
+		if c.got != c.want {
+			t.Errorf("%s = %q, want %q", c.name, c.got, c.want)
+		}
 	}
 }
 
-// TestSemanticColorsDistinct：同一终端档位下五语义色的 SGR 互不相同——
-// 「一色一义，绝不复用」的机器表达。
+// TestSemanticColorsDistinct：五语义色的 SGR 互不相同——「一色一义，绝不复用」
+// 的机器表达。同时钉住「不是真彩」：序列里不得出现 `38;2;`。
 func TestSemanticColorsDistinct(t *testing.T) {
-	dark := NewEnvWith(nil, true, true, true)
-	seqs := []string{dark.Accent("|"), dark.OkText("|"), dark.WarnText("|"), dark.Danger("|"), dark.Muted("|")}
+	e := NewEnvWith(nil, true, true)
+	seqs := []string{e.Accent("|"), e.OkText("|"), e.WarnText("|"), e.Danger("|"), e.Muted("|")}
 	seen := map[string]bool{}
 	for _, s := range seqs {
 		if seen[s] {
 			t.Fatalf("语义色出现复用: %q", s)
+		}
+		if strings.Contains(s, "38;2;") || strings.Contains(s, "38;5;") {
+			t.Fatalf("语义色应落固定 16 色，得到 %q", s)
 		}
 		seen[s] = true
 	}
@@ -67,7 +62,7 @@ func TestSemanticColorsDistinct(t *testing.T) {
 
 // TestZeroANSITokensArePlain：零 ANSI 档所有 token 返回原文。
 func TestZeroANSITokensArePlain(t *testing.T) {
-	plain := NewEnvWith(nil, false, true, true)
+	plain := NewEnvWith(nil, false, true)
 	for name, token := range map[string]func(string) string{
 		"bold": plain.Bold, "accent": plain.Accent, "ok": plain.OkText,
 		"warn": plain.WarnText, "danger": plain.Danger, "muted": plain.Muted,
@@ -78,12 +73,26 @@ func TestZeroANSITokensArePlain(t *testing.T) {
 	}
 }
 
+// TestPaintLeavesEmptyAlone：空串不产生「一对孤立转义序列」——否则拼接后
+// 会出现 `\x1b[32m\x1b[m` 这种看得见的噪音。
+func TestPaintLeavesEmptyAlone(t *testing.T) {
+	e := NewEnvWith(nil, true, true)
+	for name, token := range map[string]func(string) string{
+		"bold": e.Bold, "accent": e.Accent, "ok": e.OkText,
+		"warn": e.WarnText, "danger": e.Danger, "muted": e.Muted,
+	} {
+		if got := token(""); got != "" {
+			t.Errorf("%s(\"\") = %q, 期望空串", name, got)
+		}
+	}
+}
+
 // TestFeedbackLines：反馈行统一语法的行形（零 ANSI 档看文本，
 // styled 档看锚点符号携带语义色）。
 func TestFeedbackLines(t *testing.T) {
 	t.Run("零ANSI文本形", func(t *testing.T) {
 		var buf strings.Builder
-		e := NewEnvWith(&buf, false, false, true)
+		e := NewEnvWith(&buf, false, false)
 		e.OK("09-27-cli", "当前任务已设为")
 		e.OK("", "校验通过")
 		e.ERR("套接字路径超长")
@@ -97,26 +106,19 @@ func TestFeedbackLines(t *testing.T) {
 		}
 	})
 	t.Run("styled锚点", func(t *testing.T) {
-		// styled 档出口经 lipgloss 落地时会按真实 writer 再探测一次；
-		// 测试 buffer 非 TTY，用 CLICOLOR_FORCE=1 让库保留序列——这同时
-		// 验证了「显式穿透管道」链路上序列不被误剥。
+		// 样式判定只看「TTY 或 CLICOLOR_FORCE」，与终端 profile 无关：
+		// 不再需要钉 COLORTERM 才能断言序列（旧实现必须钉，否则 Linux 得
+		// ANSI256、CI 得 ANSI16、Windows 得真彩）。
 		t.Setenv("CLICOLOR_FORCE", "1")
-		// 断言写死 TrueColor 序列，而 profile 由 lipgloss 读进程环境推导：
-		// 无 COLORTERM 时 Windows 走 WT_SESSION 得真彩、Linux 得 ANSI256、
-		// CI(无 TERM) 得 ANSI16，同一份测试在三处结论不一（2026-09-28 CI 实测
-		// \x1b[91m 红）。显式钉死 COLORTERM 才让断言与运行机器无关。
-		// 不能改用 NO_COLOR：colorprofile 的 NO_COLOR 判定带 isatty 前置条件，
-		// 非 TTY 出口根本不认它——加了是空操作，真生效了反而剥掉序列让断言红。
-		t.Setenv("COLORTERM", "truecolor")
 		var buf strings.Builder
-		e := NewEnvWith(&buf, true, true, true)
+		e := NewEnvWith(&buf, true, true)
 		e.OK("", "完成")
-		if !strings.Contains(buf.String(), seqOkDark+"✓") {
+		if !strings.Contains(buf.String(), seqOK+"✓") {
 			t.Errorf("成功行应绿✓开头: %q", buf.String())
 		}
 		buf.Reset()
 		e.ERR("失败")
-		if !strings.Contains(buf.String(), seqDangerDark+"✗ 错误: 失败") {
+		if !strings.Contains(buf.String(), seqDanger+"✗ 错误: 失败") {
 			t.Errorf("错误行应整行红且带「错误: 」前缀: %q", buf.String())
 		}
 	})

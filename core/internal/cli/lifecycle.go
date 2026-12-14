@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"fmt"
 	"maps"
 	"os"
@@ -30,8 +29,9 @@ func (a *App) confirmPrompt(message string) bool {
 		return false
 	}
 	fmt.Fprintf(a.Stdout, "%s [Y/n] ", message)
-	reader := bufio.NewReader(a.Stdin)
-	line, err := reader.ReadString('\n')
+	// 用进程内唯一那只行读取器：另开一只 bufio.Reader 会与它抢同一批缓冲字节，
+	// 粘贴多行时后读的那一侧永远等不到数据（req:core/ui-guidelines#single-reader）。
+	line, err := a.lineReader().ReadString('\n')
 	// 把「是/否」的解释留在纯函数里，生产路径
 	// 与单测走同一份实现——两处各写一遍的话，改动真实行为的那份可以完全不红。
 	agree := confirmAnswer(line, err)

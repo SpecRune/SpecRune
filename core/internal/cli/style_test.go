@@ -12,8 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
-
 	"specrune/internal/ui"
 )
 
@@ -86,7 +84,7 @@ func TestNoColorDisablesANSI(t *testing.T) {
 // CLICOLOR_FORCE，而测试的 Stdout 是 buffer（非 TTY），`ui.resolve` 因此给
 // styled=false —— 样式层在降级档压根不渲染。于是即使 `--json` 分支漏了
 // `return`、走进 `a.ui().OK(...)`，输出里也不会有 `\x1b`，这条照样全绿。
-// 表里那行用 `CLICOLOR_FORCE=1` + `COLORTERM=truecolor` 强推 styled 档，
+// 表里那行用 `CLICOLOR_FORCE=1` 强推 styled 档，
 // 同一命令、断言更严（stderr 一并查、stdout 必须恰是一个 JSON 值）。
 // 见 json_style_test.go 的 TestStyledPathIsObservable——它专防这种空转。
 
@@ -94,7 +92,7 @@ func TestNoColorDisablesANSI(t *testing.T) {
 // 剥离 ANSI 后必须与 rootHelpText 逐字节一致（req:cli-contract#cli-self-discovery-contract 文本逐字不变）。
 // 与 help_test.go 的口径不同：那里验证覆盖度，这里验证「内容零漂移」。
 func TestRootHelpStylingKeepsContent(t *testing.T) {
-	styled := ui.NewEnvWith(nil, true, true, true).StyleHelp(rootHelpText)
+	styled := ui.NewEnvWith(nil, true, true).StyleHelp(rootHelpText)
 	if got := stripANSI(styled); got != rootHelpText {
 		t.Fatalf("根帮助样式叠加改变了文本内容:\n--- got ---\n%q\n--- want ---\n%q", got, rootHelpText)
 	}
@@ -119,6 +117,6 @@ func TestStyledHelpFallsBackOnDumbTerminal(t *testing.T) {
 	}
 }
 
-// 编译期锚点：cli 与 ui 共享同一 lipgloss 版本（req:engineering#dependency-selection 唯一样式依赖），
-// 防止将来有人绕过 ui 直接引第二套样式库。
-var _ = lipgloss.NewStyle
+// 编译期锁：cli 侧不直接引样式库。语义色与 SGR 码只在 internal/ui 里存在，
+// 业务代码只调 Env 的 token 方法——想绕过它手写转义，得先在这里有一份 import
+// （而那条路已被本注释附近的测试与 spec 明确禁止）。

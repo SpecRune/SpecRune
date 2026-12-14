@@ -28,8 +28,8 @@ func TestSymbolTableCompleteness(t *testing.T) {
 // TestSymFallbackSelection：unicode 档取 unicode 列，ASCII 档取 ASCII 列；
 // 越界访问安全返回空串。
 func TestSymFallbackSelection(t *testing.T) {
-	uni := NewEnvWith(nil, true, true, true)
-	ascii := NewEnvWith(nil, true, false, true)
+	uni := NewEnvWith(nil, true, true)
+	ascii := NewEnvWith(nil, true, false)
 	for s, row := range symbolTable {
 		if got := uni.Sym(Symbol(s)); got != row.uni {
 			t.Errorf("Sym(%d) unicode 档 = %q, want %q", s, got, row.uni)

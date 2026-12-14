@@ -23,7 +23,7 @@ const sampleHelp = `specrune task — 任务全生命周期管理
 // TestStyleHelpContentUnchanged：叠加样式后剥离 ANSI 必须与原文逐字一致
 // （含对齐空格）——req:cli-contract#cli-self-discovery-contract 帮助契约的机器表达。
 func TestStyleHelpContentUnchanged(t *testing.T) {
-	e := NewEnvWith(nil, true, true, true)
+	e := NewEnvWith(nil, true, true)
 	if got := stripANSI(e.StyleHelp(sampleHelp)); got != sampleHelp {
 		t.Fatalf("样式叠加改变了帮助内容:\n--- got ---\n%q\n--- want ---\n%q", got, sampleHelp)
 	}
@@ -32,7 +32,7 @@ func TestStyleHelpContentUnchanged(t *testing.T) {
 // TestStyleHelpSectionHeadersBold：无缩进的「节标题:」整行 bold，
 // 缩进行不受影响。
 func TestStyleHelpSectionHeadersBold(t *testing.T) {
-	e := NewEnvWith(nil, true, true, true)
+	e := NewEnvWith(nil, true, true)
 	styled := e.StyleHelp(sampleHelp)
 	for _, header := range []string{"用法:", "通用参数:"} {
 		if !strings.Contains(styled, "\x1b[1m"+header+"\x1b[m") {
@@ -47,7 +47,7 @@ func TestStyleHelpSectionHeadersBold(t *testing.T) {
 // TestStyleHelpOptionTokensMuted：行内选项 token 落 muted，且不误伤
 // 正文里的连字符词（set-base-branch、新slug）。
 func TestStyleHelpOptionTokensMuted(t *testing.T) {
-	e := NewEnvWith(nil, true, true, true)
+	e := NewEnvWith(nil, true, true)
 	styled := e.StyleHelp(sampleHelp)
 	for _, token := range []string{"--mine", "--status", "--json", "--dry-run", "-f", "--force"} {
 		if !strings.Contains(styled, e.Muted(token)) {

@@ -62,7 +62,7 @@ func (a *App) ui() *ui.Env {
 		if a.uiProbe != nil {
 			probe = a.uiProbe
 		}
-		env := ui.NewEnv(probe, a.Stdin, os.Environ())
+		env := ui.NewEnv(probe, os.Environ())
 		if a.uiProbe != nil {
 			// 能力判定沿用真实流，字节写进缓冲：否则预算缓冲会把 TTY 样式整体降级。
 			env = env.WithWriter(a.Stdout)
@@ -74,7 +74,7 @@ func (a *App) ui() *ui.Env {
 
 func (a *App) uiErr() *ui.Env {
 	if a.uiErrEnv == nil {
-		a.uiErrEnv = ui.NewEnv(a.Stderr, a.Stdin, os.Environ())
+		a.uiErrEnv = ui.NewEnv(a.Stderr, os.Environ())
 	}
 	return a.uiErrEnv
 }

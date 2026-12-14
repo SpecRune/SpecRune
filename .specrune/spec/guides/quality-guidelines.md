@@ -185,9 +185,9 @@ defer func() { _ = key.Close() }()
 
 ## 依赖纪律：stdlib 优先 {#dependency-discipline}
 
-判断流程与完整选型表见 req:engineering#dependency-selection。直接依赖仅 6 个：
-`charm.land/bubbletea/v2`、`charm.land/huh/v2`、`charm.land/lipgloss/v2`（TUI 呈现）、
-`golang.org/x/sys`、`golang.org/x/text`（jscompat 底座）、`modernc.org/sqlite`（纯 Go SQLite）。
+判断流程与完整选型表见 req:engineering#dependency-selection。直接依赖仅 4 个：
+`golang.org/x/sys`（平台差异与终端判定）、`golang.org/x/text`（jscompat 底座）、
+`modernc.org/sqlite`（纯 Go SQLite）、`github.com/klauspost/compress`（mem 读 zstd 会话）。
 加新依赖必须先回答：stdlib 为什么不够、维护状态如何、是否破坏 `CGO_ENABLED=0`。
 
 已被否的选型（防重犯）：
@@ -197,6 +197,7 @@ defer func() { _ = key.Close() }()
 | `flag` 包做子命令解析 | 在第一个位置参数后停止解析选项，`task create <title> --slug x` 直接失败 → 手写分发（req:core/cli-command-surface#parse-args） |
 | 第三方 YAML 库 | 子集解析器可控；`gopkg.in/yaml.v3` 维护不活跃（req:core/storage-guidelines#yaml-parser） |
 | cobra 类命令框架 | 手写分发已覆盖「子命令 + 位置参数 + 任意位置长选项 + 布尔短选项聚合 + 可重复选项」；若将来替换分发器，先写决策笔记并更新本表 |
+| TUI 库（bubbletea / huh / lipgloss） | 只服务最多 6 个选项的一次性问答，却要接管终端（raw mode、DECRQM/kitty 查询）并拖进一整棵依赖树；11-07 DSH 面板空转就是这一类（req:cli-contract#cli-style-contract） |
 
 ---
 
